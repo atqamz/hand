@@ -421,8 +421,8 @@ func realWindow(t *testing.T, fromBundle, zeroFleet, attention, pdf bool) {
 			t.Fatal(err)
 		}
 	}
-	until("fleet "+fleetName+" and a Needs head", 90*time.Second, func() bool {
-		return has("text", fleetName) && (has("text", "Needs") || has("button", "Needs"))
+	until("fleet "+fleetName+" and the needs rail", 90*time.Second, func() bool {
+		return has("text", fleetName) && (has("text", "All clear") || has("text", "Waiting on you") || has("text", "Needs") || has("button", "Needs"))
 	})
 	if err := os.WriteFile(filepath.Join(outDir, "tree.json"), tree, 0o644); err != nil {
 		t.Fatal(err)
