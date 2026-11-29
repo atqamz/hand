@@ -227,7 +227,7 @@ func TestTheModelPillShowsTheRunningHarnessAndOpensItsMenu(t *testing.T) {
 
 func TestTheMenuSwitchesTheModelWithTheRunningRef(t *testing.T) {
 	f := menuFixture(t, idleFixture)
-	tt := newTester(newApp(t, f))
+	tt := newTesterAt(newApp(t, f), windowWidth, 960)
 	openMenu(t, tt, f)
 	click(t, tt, "keep sonnet")
 	click(t, tt, "Opus 5.5 · opus")
@@ -750,7 +750,7 @@ func TestAControlDuringAModelReadReadsTheModelsAgain(t *testing.T) {
 	f.mu.Lock()
 	f.modelsBlock, f.modelsBlockFor, f.modelsEntered = make(chan struct{}), fleetID, make(chan struct{}, 8)
 	f.mu.Unlock()
-	tt := sized(t, app, 1100, 760, false)
+	tt := sized(t, app, 1100, 960, false)
 	openMenu(t, tt, f)
 	select {
 	case <-f.modelsEntered:
@@ -966,7 +966,7 @@ func renameFirstHarness(f *fixture, name string) {
 func TestFormEditsSurviveAModelRead(t *testing.T) {
 	f := menuFixture(t, nil)
 	app := newApp(t, f)
-	tt := newTester(app)
+	tt := newTesterAt(app, windowWidth, 960)
 	openMenu(t, tt, f)
 	click(t, tt, "keep sonnet")
 	click(t, tt, "Opus 5.5 · opus")
@@ -1403,7 +1403,7 @@ func topRight(t *testing.T, tt *ui.Tester, dark bool, text string) int {
 func TestTheSwitchButtonSpansTheMenuAsTheFieldsDo(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		f := menuFixture(t, idleFixture)
-		tt := darkTester(newApp(t, f), dark)
+		tt := darkTesterAt(newApp(t, f), dark, 960)
 		openMenu(t, tt, f)
 		tt.Frame()
 		field, button := topRight(t, tt, dark, "claude (running)"), topRight(t, tt, dark, "Switch now")

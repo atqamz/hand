@@ -382,21 +382,14 @@ func sceneFixture(t *testing.T) *fixture {
 }
 
 func TestScenesFleetMarks(t *testing.T) {
-	for _, open := range []bool{true, false} {
-		rail := "closed"
-		if open {
-			rail = "open"
-		}
-		for _, dark := range []bool{false, true} {
-			t.Run(rail+"-"+theme(dark), func(t *testing.T) {
-				app, clock, _ := markApp(t, sceneFixture(t))
-				app.RailOpen = open
-				tt := sized(t, app, windowWidth, windowHeight, dark)
-				clock.Advance(desktop.FocusedRefresh)
-				mustMark(t, tt, "golden, blocked", "second, waiting", "docs, waiting", "research, quiet", "api, unavailable")
-				shot(t, tt, "81-fleet-marks-"+rail+"-1100x760-"+theme(dark))
-			})
-		}
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			app, clock, _ := markApp(t, sceneFixture(t))
+			tt := sized(t, app, windowWidth, windowHeight, dark)
+			clock.Advance(desktop.FocusedRefresh)
+			mustMark(t, tt, "golden, blocked", "second, waiting", "docs, waiting", "research, quiet", "api, unavailable")
+			shot(t, tt, "81-fleet-marks-1100x760-"+theme(dark))
+		})
 	}
 }
 

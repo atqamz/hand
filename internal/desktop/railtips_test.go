@@ -21,7 +21,6 @@ var railKeyed = []struct{ label, does string }{
 	{"Alerts", "Open Alerts"},
 	{"Conversation", "Open the Conversation"},
 	{"Companion", "Open the Companion page"},
-	{"Show labels", "Show or hide the rail labels"},
 }
 
 func tableKeys(t *testing.T, does string) string {
@@ -107,7 +106,7 @@ var railPages = map[string]desktop.Screen{
 func railRows() []desktop.ShortcutRow {
 	var out []desktop.ShortcutRow
 	for _, row := range desktop.ShortcutRows() {
-		if row.Group == "Pages and fleets" {
+		if row.Group == "Pages" {
 			out = append(out, row)
 		}
 	}
@@ -116,8 +115,8 @@ func railRows() []desktop.ShortcutRow {
 
 func TestEveryKeyOfTheRailGroupDoesItsThing(t *testing.T) {
 	rows := railRows()
-	if len(rows) != len(railPages)+1 {
-		t.Fatalf("%d rows in the group, want %d", len(rows), len(railPages)+1)
+	if len(rows) != len(railPages) {
+		t.Fatalf("%d rows in the group, want %d", len(rows), len(railPages))
 	}
 	for _, row := range rows {
 		for _, apple := range []bool{false, true} {
@@ -126,19 +125,6 @@ func TestEveryKeyOfTheRailGroupDoesItsThing(t *testing.T) {
 				app := newApp(t, goldenFixture(t))
 				app.Apple = apple
 				tt := sized(t, app, windowWidth, windowHeight, false)
-				if row.Does == "Show or hide the rail labels" {
-					tt.Key(mods, key)
-					tt.Frame()
-					if !app.RailOpen {
-						t.Errorf("%s (%v %v) did not open the labels", row.Does, mods, key)
-					}
-					tt.Key(mods, key)
-					tt.Frame()
-					if app.RailOpen {
-						t.Errorf("%s (%v %v) did not close the labels", row.Does, mods, key)
-					}
-					continue
-				}
 				want, ok := railPages[row.Does]
 				if !ok {
 					t.Fatalf("no expected page for %q", row.Does)
@@ -278,12 +264,4 @@ func TestScenesRailTooltip(t *testing.T) {
 		mustText(t, tt, "Tasks · Ctrl 2")
 		shotSized(t, tt, "155-rail-tooltip-1100x760-"+name, windowWidth, windowHeight)
 	})
-}
-
-func TestTheOpenRailShowsTheKeyFromTheTable(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
-	app.Apple = false
-	app.RailOpen = true
-	tt := sized(t, app, windowWidth, 900, false)
-	mustText(t, tt, tableKeys(t, "Open Tasks"), tableKeys(t, "Open Skills"))
 }

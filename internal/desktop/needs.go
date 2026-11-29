@@ -430,11 +430,7 @@ func (a *App) trackRail(items []Need) {
 func (a *App) railWidth(c *ui.Context) float32 {
 	w, _ := c.Size()
 	if !a.narrow {
-		rail := float32(kit.RailWidth)
-		if a.RailOpen {
-			rail = kit.RailWidthOpen
-		}
-		w -= rail
+		w -= kit.RailWidth
 	}
 	return max(w-2*kit.Space14, 0)
 }

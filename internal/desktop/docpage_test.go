@@ -33,7 +33,7 @@ func TestADocumentIsAPageWithNoBackdropAndNoOpenAsAPage(t *testing.T) {
 		t.Fatalf("screen %v", app.Screen)
 	}
 	mustNotText(t, tt, "Open as a page")
-	mustText(t, tt, "Back", "Close the viewer", "Masthead")
+	mustText(t, tt, "Back", "Close the viewer", "Header")
 	tt.ClickAt(4, 4)
 	tt.Frame()
 	if app.Screen != desktop.DocScreen {

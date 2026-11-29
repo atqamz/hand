@@ -50,7 +50,7 @@ func TestTheZoomKeysStepTheLadder(t *testing.T) {
 			t.Fatalf("after Ctrl+%v zoom is %v, want %v", step.key, app.Zoom, step.want)
 		}
 		drawn := drawnZoom(step.want, 1440)
-		rail, ok := tt.Find("Pages and fleets")
+		rail, ok := tt.Find("Fleets")
 		if !ok || math.Abs(float64(rail.W/drawn)-kit.RailWidth) > 0.01 {
 			t.Fatalf("the rail is %v at requested zoom %v (drawn %v), want %d logical px", rail.W, step.want, drawn, kit.RailWidth)
 		}
@@ -208,22 +208,22 @@ func TestANarrowWindowLowersTheDrawnZoom(t *testing.T) {
 			if !strings.Contains(string(raw), `"zoom":1.5`) {
 				t.Fatalf("preferences hold %q, want the requested 1.5", raw)
 			}
-			mast, ok := tt.Find("Masthead")
-			wantMast := float32(48)
+			label, wantMast := "Header", float32(kit.HeaderHeight)
 			if float32(tc.width)/tc.drawn < kit.BoardWidth {
-				wantMast = 48 + kit.TabHeight
+				label, wantMast = "Masthead", 48+kit.TabHeight
 			}
+			mast, ok := tt.Find(label)
 			if !ok || math.Abs(float64(mast.H/tc.drawn-wantMast)) > .01 {
 				t.Fatalf("the masthead is %v at drawn zoom %v, want %v logical px", mast, tc.drawn, wantMast)
 			}
 			if float32(tc.width)/tc.drawn < kit.BoardWidth {
-				if _, ok := tt.Find("Pages and fleets"); ok {
+				if _, ok := tt.Find("Fleets"); ok {
 					t.Fatal("a rail below the Board's width")
 				}
 				mustText(t, tt, "Tabs", "Chat")
 				return
 			}
-			rail, ok := tt.Find("Pages and fleets")
+			rail, ok := tt.Find("Fleets")
 			if !ok {
 				t.Fatal("no rail")
 			}
@@ -262,7 +262,7 @@ func TestScenesAZoomedWindowKeepsTheBoardsLayout(t *testing.T) {
 				drawn := drawnZoom(zoom, width)
 				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "More", "Fix login", "Message")
 
-				rail, ok := tt.Find("Pages and fleets")
+				rail, ok := tt.Find("Fleets")
 				if !ok || math.Abs(float64(rail.W/drawn)-kit.RailWidth) > .01 || rail.X != 0 {
 					t.Fatalf("the rail is %v at requested zoom %v (drawn %v), want %d logical px from the left", rail, zoom, drawn, kit.RailWidth)
 				}

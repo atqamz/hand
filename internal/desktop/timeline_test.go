@@ -124,7 +124,7 @@ func TestScenesScrolledUpTheLatestButtonReturnsToTheNewestEntry(t *testing.T) {
 			mustNotText(t, tt, "Scroll to latest message")
 			chat, _ := tt.Find("Supervisor")
 			for range 4 {
-				tt.Scroll(chat.X+100, 300, 0, -400)
+				tt.Scroll(chat.X+100, chat.Y+150, 0, -400)
 				tt.Frame()
 			}
 			mustText(t, tt, "Scroll to latest message", "morning")
@@ -331,7 +331,7 @@ func TestTheLatestCountIsSpokenOnceItHolds(t *testing.T) {
 	tt := sized(t, app, 1100, 760, false)
 	chat, _ := tt.Find("Supervisor")
 	for range 4 {
-		tt.Scroll(chat.X+100, 300, 0, -400)
+		tt.Scroll(chat.X+100, chat.Y+150, 0, -400)
 		tt.Frame()
 	}
 	desktop.SetLatestNew(app, 2)
@@ -360,7 +360,7 @@ func TestTheLatestButtonMovesTheFocusToTheMessageBoxOnAKeyboardClick(t *testing.
 	tt := sized(t, app, 1100, 760, false)
 	chat, _ := tt.Find("Supervisor")
 	for range 4 {
-		tt.Scroll(chat.X+100, 300, 0, -400)
+		tt.Scroll(chat.X+100, chat.Y+150, 0, -400)
 		tt.Frame()
 	}
 	found := false
@@ -427,7 +427,7 @@ func TestTheLatestButtonKeepsTheKeyboardFocusOnAPointerClick(t *testing.T) {
 	tt := sized(t, app, 1100, 760, false)
 	chat, _ := tt.Find("Supervisor")
 	for range 4 {
-		tt.Scroll(chat.X+100, 300, 0, -400)
+		tt.Scroll(chat.X+100, chat.Y+150, 0, -400)
 		tt.Frame()
 	}
 	click(t, tt, "Message the supervisor")
@@ -484,7 +484,7 @@ func TestAnEntryArrivingWhileScrolledUpMovesNothing(t *testing.T) {
 	app, tt := filled(t, 40)
 	chat, _ := tt.Find("Supervisor")
 	for range 4 {
-		tt.Scroll(chat.X+100, 300, 0, -400)
+		tt.Scroll(chat.X+100, chat.Y+150, 0, -400)
 		tt.Frame()
 	}
 	mustText(t, tt, "Scroll to latest message")

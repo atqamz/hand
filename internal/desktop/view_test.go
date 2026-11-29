@@ -1959,22 +1959,6 @@ func TestTheConversationDotFollowsTheAgent(t *testing.T) {
 	}
 }
 
-func TestTheLabelButtonOpensAndClosesTheRail(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
-	tt := newTester(app)
-	click(t, tt, "Show labels")
-	if !app.RailOpen {
-		t.Fatal("rail did not open")
-	}
-	if _, ok := tt.Find("Hide labels"); !ok {
-		t.Fatalf("no Hide labels in %q", tt.Texts())
-	}
-	click(t, tt, "Hide labels")
-	if app.RailOpen {
-		t.Error("rail did not close")
-	}
-}
-
 func TestTheMastheadContextFigureIsMutedMono(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
 	r, ok := tt.Find("610K / 1M")
@@ -2023,12 +2007,8 @@ func TestTheRailBadgeIsTonedByTheWorstNeed(t *testing.T) {
 }
 
 func TestTheRailMarksCarryTheFleetsMonogram(t *testing.T) {
-	for _, open := range []bool{false, true} {
-		app := newApp(t, goldenFixture(t))
-		app.RailOpen = open
-		tt := newTester(app)
-		mustText(t, tt, "GO", "SE")
-	}
+	tt := newTester(newApp(t, goldenFixture(t)))
+	mustText(t, tt, "GO", "SE")
 }
 
 func TestTheOverflowButtonIsTheGearAndSaysWhatItHolds(t *testing.T) {

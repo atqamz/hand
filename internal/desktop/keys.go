@@ -29,15 +29,17 @@ const (
 	groupPage     = "On an open page"
 	groupDoc      = "On a document page"
 	groupFind     = "In the find box"
+	groupGo       = "In the go-to box"
 	groupDecision = "On an open decision"
 	groupMessage  = "In the message box"
 	groupHelp     = "In this list"
-	groupRail     = "Pages and fleets"
+	groupRail     = "Pages"
 	groupTickets  = "On the waiting tickets"
 )
 
 var (
 	keyHelp      = shortcut{Group: groupAnywhere, Does: "Show this list", Chords: []chord{{ui.Shift, ui.KeySlash}}}
+	keyCommand   = shortcut{Group: groupAnywhere, Does: "Go to a ref, a title or a document", Chords: []chord{{ui.Cmd, ui.KeyK}}}
 	keyZoomIn    = shortcut{Group: groupAnywhere, Does: "Zoom in", Chords: []chord{{ui.Ctrl, ui.KeyEqual}, {ui.Ctrl | ui.Shift, ui.KeyEqual}}}
 	keyZoomOut   = shortcut{Group: groupAnywhere, Does: "Zoom out", Chords: []chord{{ui.Ctrl, ui.KeyMinus}}}
 	keyZoomReset = shortcut{Group: groupAnywhere, Does: "Reset the zoom", Chords: []chord{{ui.Ctrl, ui.Key0}}}
@@ -55,6 +57,10 @@ var (
 	keyFindPrev  = shortcut{Group: groupFind, Does: "Previous match", Chords: []chord{{ui.Shift, ui.KeyEnter}}}
 	keyFindClear = shortcut{Group: groupFind, Does: "Clear the search; with nothing typed, close the page", Chords: []chord{{0, ui.KeyEscape}}}
 
+	keyGoNext = shortcut{Group: groupGo, Does: "Next match", Chords: []chord{{0, ui.KeyDown}}}
+	keyGoPrev = shortcut{Group: groupGo, Does: "Previous match", Chords: []chord{{0, ui.KeyUp}}}
+	keyGoOpen = shortcut{Group: groupGo, Does: "Open the match", Chords: []chord{{0, ui.KeyEnter}}}
+
 	keyChoose = shortcut{Group: groupDecision, Does: "Pick the option with that key", Text: "1–9, A–Z"}
 	keyAnswer = shortcut{Group: groupDecision, Does: "Send the picked answer", Chords: []chord{{0, ui.KeyEnter}}}
 
@@ -66,7 +72,6 @@ var (
 	keyPageAlerts    = shortcut{Group: groupRail, CmdApple: true, Does: "Open Alerts", Chords: []chord{{ui.Ctrl, ui.Key4}, {ui.Super, ui.Key4}}}
 	keyPageChat      = shortcut{Group: groupRail, CmdApple: true, Does: "Open the Conversation", Chords: []chord{{ui.Ctrl, ui.Key5}, {ui.Super, ui.Key5}}}
 	keyPageCompanion = shortcut{Group: groupRail, CmdApple: true, Does: "Open the Companion page", Chords: []chord{{ui.Ctrl, ui.Key6}, {ui.Super, ui.Key6}}}
-	keyRailToggle    = shortcut{Group: groupRail, CmdApple: true, Does: "Show or hide the rail labels", Chords: []chord{{ui.Ctrl, ui.KeyB}, {ui.Super, ui.KeyB}}}
 
 	keyTicketNext = shortcut{Group: groupTickets, Does: "Focus the next ticket", Chords: []chord{{0, ui.KeyJ}}}
 	keyTicketPrev = shortcut{Group: groupTickets, Does: "Focus the previous ticket", Chords: []chord{{0, ui.KeyK}}}
@@ -79,13 +84,14 @@ var (
 )
 
 var shortcuts = []shortcut{
-	keyHelp, keyZoomIn, keyZoomOut, keyZoomReset,
+	keyHelp, keyCommand, keyZoomIn, keyZoomOut, keyZoomReset,
 	keyBack, keyClosePage, keyFind, keyPrevDoc, keyNextDoc,
 	keyFindNext, keyFindPrev, keyFindClear,
+	keyGoNext, keyGoPrev, keyGoOpen,
 	keyChoose, keyAnswer,
 	keyTicketNext, keyTicketPrev, keyTicketPick, keyTicketRead, keyTicketOpen,
 	keySend,
-	keyPageBoard, keyPageTasks, keyPageSkills, keyPageAlerts, keyPageChat, keyPageCompanion, keyRailToggle,
+	keyPageBoard, keyPageTasks, keyPageSkills, keyPageAlerts, keyPageChat, keyPageCompanion,
 	keyHelpClose,
 }
 
@@ -147,7 +153,7 @@ func (s shortcut) on(e ui.Element, fn func()) ui.Element {
 
 var keyNames = map[ui.Key]string{
 	ui.KeyEscape: "Esc", ui.KeyEnter: "Enter", ui.KeySlash: "/", ui.KeyEqual: "=", ui.KeyMinus: "-",
-	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyLeft: "←", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
+	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
 }
 
 var shiftedNames = map[ui.Key]string{ui.KeySlash: "?", ui.KeyEqual: "+"}

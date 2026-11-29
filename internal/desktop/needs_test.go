@@ -25,7 +25,11 @@ func needsWith(t *testing.T, change func(*desktop.Status)) *fixture {
 }
 
 func darkTester(app *desktop.App, dark bool) *ui.Tester {
-	tt := newTester(app)
+	return darkTesterAt(app, dark, windowHeight)
+}
+
+func darkTesterAt(app *desktop.App, dark bool, height int) *ui.Tester {
+	tt := newTesterAt(app, windowWidth, height)
 	tt.SetDark(dark)
 	tt.Frame()
 	return tt

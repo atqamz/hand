@@ -134,6 +134,8 @@ func TestPairingCodeShowsWithCountdownLinkAndQR(t *testing.T) {
 			if _, ok := tt.Find("QR code for the pairing link"); !ok {
 				t.Fatalf("no QR in %q", tt.Texts())
 			}
+			tt.Scroll(600, 400, 0, 40)
+			tt.Frame()
 			mustInk(t, tt, phoneCode)
 		})
 	}
@@ -780,6 +782,8 @@ func TestScenesTheCompanionPage(t *testing.T) {
 	cases := map[string]func(t *testing.T, m *phoneModel, tt *ui.Tester){
 		"115-companion-code": func(t *testing.T, m *phoneModel, tt *ui.Tester) {
 			mint(t, tt)
+			tt.Scroll(600, 400, 0, 40)
+			tt.Frame()
 			mustInk(t, tt, phoneCode, "Copy link")
 		},
 		"116-companion-qr": func(t *testing.T, m *phoneModel, tt *ui.Tester) {
