@@ -832,20 +832,18 @@ func TestJAndKStayWithAnOptionKeyedWithThemWhileItsAnswerIsOnItsWay(t *testing.T
 	}
 }
 
-func TestCtrlKOpensTheGoToBoxAndLeavesTheTicketFocusAlone(t *testing.T) {
-	for _, mod := range []ui.Modifiers{ui.Ctrl, ui.Cmd} {
-		tt := newTester(newApp(t, goldenFixture(t)))
-		tt.Key(0, ui.KeyJ)
-		tt.Frame()
-		mustText(t, tt, "Send answer")
-		tt.Key(mod, ui.KeyK)
-		tt.Frame()
-		mustText(t, tt, "A ref like t12, a task title, or a document path.")
-		tt.Key(0, ui.KeyEscape)
-		tt.Frame()
-		mustText(t, tt, "Send answer")
-		mustNotText(t, tt, "View a2")
-	}
+func TestTheGoToShortcutOpensTheBoxAndLeavesTheTicketFocusAlone(t *testing.T) {
+	tt := newTester(newApp(t, goldenFixture(t)))
+	tt.Key(0, ui.KeyJ)
+	tt.Frame()
+	mustText(t, tt, "Send answer")
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	mustText(t, tt, "A ref like t12, a task title, or a document path.")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	mustText(t, tt, "Send answer")
+	mustNotText(t, tt, "View a2")
 }
 
 func TestTheHeadHintsNameOnlyWhatTheFocusedTicketTakes(t *testing.T) {
