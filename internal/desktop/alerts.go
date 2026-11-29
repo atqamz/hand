@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,6 +67,13 @@ func alertDelay(secs int64) string {
 	return (time.Duration(secs) * time.Second).String()
 }
 
+func alertShort(secs int) string {
+	if secs > 0 && secs%60 == 0 {
+		return strconv.Itoa(secs/60) + "m"
+	}
+	return alertDelay(int64(secs))
+}
+
 func alertRefLink(ref string) bool {
 	if len(ref) < 2 || !strings.ContainsRune("tadr", rune(ref[0])) {
 		return false
@@ -119,74 +128,255 @@ func (a *App) alertsBody(c *ui.Context, p palette) {
 		a.emptyCard(c, p, "No alerts", fmt.Sprintf("No alerts in the last %d days.", days))
 		return
 	}
-	ui.Column(c).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(p.line).Label("alert receipts").Children(func() {
+	a.alertChart(c, p, d.Alerts, slow)
+	scale := alertScale(d.Alerts, slow)
+	ui.Column(c).Gap(0).Label("alert receipts").Children(func() {
+		a.alertHead(c, p)
 		for _, r := range d.Alerts {
-			a.alertRow(c, p, r)
+			a.alertRow(c, p, r, scale)
 		}
 	})
 }
 
 func (a *App) alertStats(c *ui.Context, p palette, s AlertStats) {
-	stat := func(n, label string, warn bool) {
-		bg, fg := p.neutralBG, p.neutral
+	fig := func(n, label string, warn bool) {
+		fg := p.neutral
 		if warn {
-			bg, fg = p.waitBG, p.wait
+			fg = p.wait
 		}
-		ui.Row(c).Gap(kit.Space6).AlignItems(ui.Center).Label(label + " " + n).Children(func() {
-			ui.Badge(c, n).Background(bg).TextColor(fg)
+		ui.Column(c).Gap(kit.Space2).Label(label + " " + n).Children(func() {
+			ui.Text(c, n).Font(kit.Mono).Bold().FontSize(kit.Heading.Size).FontFeatures("tnum").TextColor(fg)
 			ui.Text(c, label).FontSize(kit.Meta.Size).TextColor(p.neutral)
 		})
 	}
-	ui.Row(c).Gap(kit.Space16).AlignItems(ui.Center).Wrap().Label("alert stats").Children(func() {
-		stat(strconv.Itoa(s.Total), "alerts", false)
-		stat(strconv.Itoa(s.Unacked), "not acknowledged", s.Unacked > 0)
-		stat(strconv.Itoa(s.Slow), "slow", s.Slow > 0)
+	ui.Row(c).Gap(kit.Space24).AlignItems(ui.Start).Wrap().Label("alert stats").Children(func() {
+		fig(strconv.Itoa(s.Total), "alerts", false)
+		fig(strconv.Itoa(s.Unacked), "not acknowledged", s.Unacked > 0)
+		fig(strconv.Itoa(s.Slow), "slow", s.Slow > 0)
 		if s.P50 != nil {
-			stat(alertDelay(*s.P50), "median delay", false)
+			fig(alertDelay(*s.P50), "median delay", false)
 		}
 		if s.P95 != nil {
-			stat(alertDelay(*s.P95), "95th percentile delay", false)
+			fig(alertDelay(*s.P95), "95th percentile delay", false)
 		}
 		if s.Max != nil {
-			stat(alertDelay(*s.Max), "longest delay", false)
+			fig(alertDelay(*s.Max), "longest delay", false)
 		}
 	})
 }
 
-func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt) {
+const (
+	alertChartH    = 72
+	alertBarW      = 7
+	alertBarMin    = 2
+	alertUnackedH  = 6
+	alertDelayBarW = 48
+	alertSlots     = 48
+)
+
+type alertBar struct {
+	frac   float32
+	pos    float32
+	height float32
+	slow   bool
+	unack  bool
+	label  string
+}
+
+func alertScale(rs []AlertReceipt, slow int) float64 {
+	top := float64(slow) * 2
+	for _, r := range rs {
+		if r.Delay != nil {
+			top = max(top, float64(*r.Delay))
+		}
+	}
+	return top
+}
+
+func alertSpan(rs []AlertReceipt) (first, last string, firstT, lastT time.Time, times []time.Time) {
+	times = make([]time.Time, len(rs))
+	for i, r := range rs {
+		t, ok := parseAt(r.At)
+		if !ok {
+			continue
+		}
+		times[i] = t
+		if firstT.IsZero() || t.Before(firstT) {
+			firstT, first = t, r.At
+		}
+		if t.After(lastT) {
+			lastT, last = t, r.At
+		}
+	}
+	return
+}
+
+func alertSlot(taken []bool, want int) int {
+	for s := want; s >= 0; s-- {
+		if !taken[s] {
+			return s
+		}
+	}
+	for s := want + 1; s < len(taken); s++ {
+		if !taken[s] {
+			return s
+		}
+	}
+	return want
+}
+
+func alertBars(rs []AlertReceipt, slow int, h float32) []alertBar {
+	_, _, first, last, times := alertSpan(rs)
+	span := last.Sub(first).Seconds()
+	scale := alertScale(rs, slow)
+	var out []alertBar
+	for i, r := range rs {
+		if times[i].IsZero() {
+			continue
+		}
+		b := alertBar{frac: 0.5, label: r.Kind + " " + r.Ref}
+		if span > 0 {
+			b.frac = float32(times[i].Sub(first).Seconds() / span)
+		}
+		switch {
+		case r.Delay == nil:
+			b.unack, b.height = true, alertUnackedH
+			b.label += " not acknowledged"
+		default:
+			b.slow = r.Slow
+			b.height = max(alertBarMin, float32(float64(*r.Delay)/scale)*h)
+			b.label += " " + alertDelay(*r.Delay)
+		}
+		out = append(out, b)
+	}
+	n := max(alertSlots, len(out))
+	order := make([]int, len(out))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(x, y int) int { return cmp.Compare(out[y].frac, out[x].frac) })
+	taken := make([]bool, n)
+	for _, i := range order {
+		s := alertSlot(taken, int(math.Round(float64(out[i].frac)*float64(n-1))))
+		taken[s] = true
+		out[i].pos = float32(s) / float32(n-1)
+	}
+	return out
+}
+
+func (a *App) alertChart(c *ui.Context, p palette, rs []AlertReceipt, slow int) {
+	bars := alertBars(rs, slow, alertChartH)
+	if len(bars) == 0 {
+		return
+	}
+	oldest, newest, _, _, _ := alertSpan(rs)
+	slowH := float32(float64(slow) / alertScale(rs, slow) * alertChartH)
+	ui.Column(c).Gap(kit.Space4).Label("delay per alert").Children(func() {
+		ui.Box(c).Height(alertChartH+kit.Space16).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(p.lineStrong).Children(func() {
+			ui.Box(c).Absolute().Left(0).Right(0).Bottom(slowH).Height(1).Background(p.wait)
+			ui.Text(c, alertShort(slow)+" slow").Absolute().Left(kit.Space16).Bottom(slowH + kit.Space2).
+				Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.wait)
+			ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(alertBarW).Children(func() {
+				for _, b := range bars {
+					e := ui.Box(c).Absolute().Bottom(0).Width(alertBarW).Height(b.height).Radius(1).
+						LeftPercent(b.pos * 100).Label(b.label).Tooltip(b.label)
+					switch {
+					case b.unack:
+						e.BorderWidth(1).BorderColor(p.neutral)
+					case b.slow:
+						e.Background(p.wait)
+					default:
+						e.Background(p.neutral)
+					}
+				}
+			})
+		})
+		ui.Row(c).Children(func() {
+			ui.Row(c).Label("oldest " + stamp(oldest)).Children(func() {
+				ui.Text(c, stamp(oldest)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
+			})
+			ui.Spacer(c)
+			ui.Row(c).Label("newest " + stamp(newest)).Children(func() {
+				ui.Text(c, stamp(newest)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
+			})
+		})
+	})
+}
+
+type alertCol struct {
+	title string
+	width float32
+}
+
+var alertCols = []alertCol{{"Sent", 104}, {"Kind", 140}, {"Ref", 40}, {"Alert", 0}, {"Delay", 140}, {"Fetched", 104}, {"Read", 104}}
+
+func alertCell(c *ui.Context, i int) ui.Element {
+	e := ui.Row(c).AlignItems(ui.Center).Gap(kit.Space6)
+	if w := alertCols[i].width; w > 0 {
+		return e.Width(w).Padding(0, kit.Space4)
+	}
+	return e.Grow(1).Padding(0, kit.Space4)
+}
+
+func (a *App) alertHead(c *ui.Context, p palette) {
+	ui.Row(c).Height(kit.Control).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.lineStrong).Label("alert columns").Children(func() {
+		for i, col := range alertCols {
+			alertCell(c, i).Children(func() {
+				ui.Text(c, col.title).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral)
+			})
+		}
+	})
+}
+
+func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) {
 	key := strconv.FormatInt(r.Seq, 10)
-	ui.Column(c).Gap(kit.Space4).Padding(kit.Space8, kit.Space4).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
+	ui.Row(c).Height(kit.Control).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
 		Role(ui.RoleListItem).Label("alert " + key).Children(func() {
-		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Text(c, stamp(r.At)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
-			ui.Text(c, r.Kind).Font(kit.Mono).FontSize(kit.Meta.Size)
+		alertCell(c, 0).Children(func() {
+			ui.Text(c, stamp(r.At)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
+		})
+		alertCell(c, 1).Children(func() {
+			ui.Text(c, r.Kind).Font(kit.Mono).FontSize(kit.Meta.Size).SingleLine().Ellipsis("…")
+		})
+		alertCell(c, 2).Children(func() {
 			if alertRefLink(r.Ref) {
 				a.taskLink(c, p, "alert-ref:"+key, r.Ref, r.Ref)
 			} else if r.Ref != "" {
 				ui.Text(c, r.Ref).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
 			}
 		})
-		ui.Text(c, r.Text).FontSize(kit.Body.Size)
-		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Text(c, "Fetched "+alertWhen(r.FetchedAt)).FontSize(kit.Meta.Size).TextColor(p.neutral)
-			ui.Text(c, "Acknowledged "+alertWhen(r.AckedAt)).FontSize(kit.Meta.Size).TextColor(p.neutral)
+		alertCell(c, 3).Children(func() {
+			ui.Text(c, r.Text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(r.Text)
+		})
+		alertCell(c, 4).Children(func() {
 			switch {
 			case r.Delay == nil:
-				ui.Text(c, "Delay no").FontSize(kit.Meta.Size).TextColor(p.neutral)
-			case r.Slow:
-				ui.Text(c, "Delay").FontSize(kit.Meta.Size).TextColor(p.neutral)
-				ui.Badge(c, alertDelay(*r.Delay)).Background(p.waitBG).TextColor(p.wait)
-				ui.Text(c, "slow").FontSize(kit.Meta.Size).Bold().TextColor(p.wait)
+				ui.Text(c, "unread").FontSize(kit.Meta.Size).TextColor(p.neutral)
 			default:
-				ui.Text(c, "Delay "+alertDelay(*r.Delay)).FontSize(kit.Meta.Size).TextColor(p.neutral)
+				tone := p.neutral
+				if r.Slow {
+					tone = p.wait
+				}
+				w := max(float32(alertBarMin), float32(float64(*r.Delay)/scale)*alertDelayBarW)
+				ui.Box(c).Width(w).Height(6).Radius(kit.RadiusXS).Background(tone)
+				ui.Text(c, alertDelay(*r.Delay)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(tone).SingleLine()
+				if r.Slow {
+					ui.Text(c, "slow").FontSize(kit.Meta.Size).Bold().TextColor(p.wait)
+				}
 			}
+		})
+		alertCell(c, 5).Children(func() {
+			ui.Text(c, alertWhen(r.FetchedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
+		})
+		alertCell(c, 6).Children(func() {
+			ui.Text(c, alertWhen(r.AckedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
 		})
 	})
 }
 
 func alertWhen(at string) string {
 	if at == "" {
-		return "no"
+		return "–"
 	}
 	return stamp(at)
 }
