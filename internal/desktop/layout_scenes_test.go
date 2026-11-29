@@ -105,7 +105,7 @@ func TestLayoutNoControlReachesPastItsClip(t *testing.T) {
 
 func TestLayoutControlsKeepTheirMinimumHitSize(t *testing.T) {
 	eachLayout(t, layoutScenes(), func(t *testing.T, sc layoutScene, sz layoutSize, dark bool, tt *ui.Tester) {
-		report(t, "hit size", smallTargets(hitsOf(tt), tolerances(), sz.w))
+		report(t, "hit size", smallTargets(hitsOf(tt), tolerances(), sz.w, railBands(tt)...))
 	})
 }
 
