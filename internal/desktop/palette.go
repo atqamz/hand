@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	commandHint  = "Go to t12, d5, a file…"
+	commandHint  = "Go to t12, d5, a path…"
 	commandMax   = 8
 	commandWidth = 560
 )

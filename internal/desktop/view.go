@@ -245,7 +245,7 @@ func (a *App) railKeys(c *ui.Context) {
 	if a.keysOpen {
 		return
 	}
-	if keyCommand.pressed(c) {
+	if !a.narrow && keyCommand.pressed(c) {
 		a.openCommand()
 		return
 	}

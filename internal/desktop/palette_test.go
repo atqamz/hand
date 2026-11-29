@@ -1,6 +1,7 @@
 package desktop_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -54,14 +55,14 @@ func TestCtrlKDoesNothingWithoutABoard(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
 	mustNotText(t, tt, "A ref like t12, a task title, or a document path.")
-	if hasMark(tt, "cmd:field") {
+	if tt.HasText(commandHintText) {
 		t.Fatal("the go-to field shows with no fleet")
 	}
 }
 
 func TestTheHeaderFieldOpensTheGoToBox(t *testing.T) {
 	_, tt := goldenApp(t)
-	click(t, tt, "Go to t12, d5, a file…")
+	click(t, tt, "Go to t12, d5, a path…")
 	tt.Frame()
 	mustText(t, tt, "A ref like t12, a task title, or a document path.")
 }
@@ -338,5 +339,116 @@ func TestScenesGoTo(t *testing.T) {
 			mustText(t, tt, "Fix login", "Search tasks for “t”")
 			shot(t, tt, "156-go-to-1100x760-"+theme(dark))
 		})
+	}
+}
+
+func TestScenesHeaderAtTheBreakpoint(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			app := newApp(t, withDocs(t, goldenFixture(t)))
+			tt := sized(t, app, kit.BoardWidth, windowHeight, dark)
+			tt.Frame()
+			tab, _ := tt.Find("Companion")
+			strip, ok := tt.Find("1 queued")
+			if !ok || tab.X+tab.W > strip.X {
+				t.Fatalf("the tabs run into the status strip: %v %v", tab, strip)
+			}
+			shotSized(t, tt, "157-header-900x760-"+theme(dark), kit.BoardWidth, windowHeight)
+		})
+	}
+}
+
+func bulkApp(t *testing.T) (*desktop.App, *ui.Tester) {
+	t.Helper()
+	f := withDocs(t, goldenFixture(t))
+	ts := f.tasks[fleetID]
+	for i := 101; i <= 110; i++ {
+		ts.Groups[0].Tasks = append(ts.Groups[0].Tasks, desktop.TaskRow{Ref: fmt.Sprintf("t%d", i), Title: fmt.Sprintf("Bulk %d", i)})
+	}
+	f.tasks[fleetID] = ts
+	app := newApp(t, f)
+	tt := newTester(app)
+	tt.Frame()
+	return app, tt
+}
+
+const commandHintText = "Go to t12, d5, a path…"
+
+func matchRows(tt *ui.Tester) []string {
+	texts := tt.Texts()
+	for i, s := range texts {
+		if s == "Matches" {
+			var rows []string
+			for j := i + 1; j < len(texts); j += 4 {
+				rows = append(rows, texts[j])
+			}
+			return rows
+		}
+	}
+	return nil
+}
+
+func TestARefListsItsTaskOnce(t *testing.T) {
+	_, tt := goldenApp(t)
+	goTo(t, tt, "t5")
+	mustText(t, tt, "Task t5 Add dark mode toggle")
+	if rows := matchRows(tt); len(rows) != 2 {
+		t.Fatalf("t5 lists %q", rows)
+	}
+}
+
+func TestMoreMatchesThanRowsAreCappedAndSearchStaysLast(t *testing.T) {
+	_, tt := bulkApp(t)
+	goTo(t, tt, "t1")
+	rows := matchRows(tt)
+	if len(rows) != 8 || rows[7] != "Tasks find Search tasks for “t1”" {
+		t.Fatalf("t1 lists %q", rows)
+	}
+}
+
+func TestTheQueryIsTrimmedAndFoldedToLowerCase(t *testing.T) {
+	for _, q := range []string{" t5", "T5", "t5 "} {
+		_, tt := goldenApp(t)
+		goTo(t, tt, q)
+		mustText(t, tt, "Task t5 Add dark mode toggle")
+	}
+}
+
+func TestEnterInTheSameFrameAsTheTypingRunsTheTypedQuery(t *testing.T) {
+	app, tt := goldenApp(t)
+	openGoTo(t, tt)
+	tt.Type("t5")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if app.Screen != desktop.TaskScreen || app.Ref != "t5" {
+		t.Fatalf("screen %v ref %q", app.Screen, app.Ref)
+	}
+}
+
+func TestTheGoToFieldIsHiddenWhileAFormIsOpen(t *testing.T) {
+	spy, p := &newFleetSpy{}, &folderPicker{}
+	_, tt := railApp(t, spy, p)
+	if !tt.HasText(commandHintText) {
+		t.Fatal("no go-to field before the form")
+	}
+	click(t, tt, "New fleet")
+	tt.Frame()
+	if tt.HasText(commandHintText) {
+		t.Fatal("the go-to field shows under the New fleet form")
+	}
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	mustNotText(t, tt, "A ref like t12, a task title, or a document path.")
+}
+
+func TestCtrlKOpensNothingOnTheNarrowLayout(t *testing.T) {
+	_, tt := goldenApp(t)
+	tt.SetSize(899, 760)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	mustNotText(t, tt, "A ref like t12, a task title, or a document path.")
+	if tt.HasText(commandHintText) {
+		t.Fatal("the go-to field shows on the narrow layout")
 	}
 }

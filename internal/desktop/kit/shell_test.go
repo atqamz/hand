@@ -85,7 +85,7 @@ func TestMastheadIsFortyEightHighWithItsFleetTint(t *testing.T) {
 		k := ColorsFor(dark)
 		for _, id := range []string{"f00000000e0aa", "f00000000e0ab", "f00000000e00d"} {
 			tt := ui.NewTester(func(c *ui.Context) {
-				Masthead(c, k, id, "busy", func() {})
+				MastheadTabs(c, k, id, "busy", nil, func() {}, nil, nil)
 			}, 400, 200)
 			if h := height(t, tt, "Masthead"); h != 48 {
 				t.Errorf("masthead is %v high", h)
@@ -368,7 +368,7 @@ func hoverShows(tt *ui.Tester, target, want string) bool {
 func TestTheMastheadShowsTheFleetIDOnlyInATooltipOnTheName(t *testing.T) {
 	k := ColorsFor(false)
 	const id = "f00000000e0b1"
-	tt := ui.NewTester(func(c *ui.Context) { Masthead(c, k, id, "golden", func() {}) }, 600, 200)
+	tt := ui.NewTester(func(c *ui.Context) { MastheadTabs(c, k, id, "golden", nil, func() {}, nil, nil) }, 600, 200)
 	tt.Frame()
 	if tt.HasText(FleetTip(id)) || tt.HasText(id) {
 		t.Errorf("the fleet ID is in the masthead: %q", tt.Texts())
@@ -380,7 +380,7 @@ func TestTheMastheadShowsTheFleetIDOnlyInATooltipOnTheName(t *testing.T) {
 
 func TestTheMastheadOffersNoTipWithoutAFleetID(t *testing.T) {
 	k := ColorsFor(false)
-	tt := ui.NewTester(func(c *ui.Context) { Masthead(c, k, "", "golden", func() {}) }, 600, 200)
+	tt := ui.NewTester(func(c *ui.Context) { MastheadTabs(c, k, "", "golden", nil, func() {}, nil, nil) }, 600, 200)
 	tt.Frame()
 	if hoverShows(tt, "golden", FleetTip("")) {
 		t.Errorf("a tooltip with no fleet ID, in %q", tt.Texts())

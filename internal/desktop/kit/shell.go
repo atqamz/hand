@@ -316,13 +316,6 @@ func Keycap(c *ui.Context, k Colors, text string) {
 	})
 }
 
-func Masthead(c *ui.Context, k Colors, id, name string, trailing func()) {
-	ui.Column(c).Height(Mast).BorderWidth(0, 0, 1, 0).BorderColor(k.Line).Label("Masthead").Children(func() {
-		ui.Box(c).Height(3).Background(k.Tint[TintOf(id)])
-		mastheadRow(c, k, id, name, Space24, nil, trailing)
-	})
-}
-
 type Tab struct {
 	Key, Label, Keys string
 	Current          bool
