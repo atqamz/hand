@@ -493,7 +493,7 @@ func TestCreateSendsTheFormAndOpensTheNewFleet(t *testing.T) {
 		t.Fatalf("selected %q, texts %q", app.Fleet.ID, tt.Texts())
 	}
 	tt.Frame()
-	mustText(t, tt, "Fix login", "Install Luvus, then pin it")
+	mustText(t, tt, "Show tasks", "Install Luvus, then pin it")
 	mustNotText(t, tt, "Create fleet")
 }
 

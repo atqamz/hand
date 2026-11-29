@@ -787,7 +787,8 @@ func TestAPushedPageAndTheCloseStartAtTheTopAndBackRestoresTheScroll(t *testing.
 	f := viewFixture(t)
 	app := newApp(t, f)
 	tt := newTesterAt(app, 1800, 420)
-	tt.Scroll(300, 300, 0, 120)
+	showTasks(t, tt)
+	tt.Scroll(300, 200, 0, 120)
 	boardY, boardMax := desktop.BoardScroll(app)
 	if boardMax == 0 || boardY == 0 {
 		t.Fatalf("the Board does not scroll: y=%v max=%v", boardY, boardMax)

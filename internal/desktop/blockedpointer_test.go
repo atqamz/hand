@@ -159,8 +159,8 @@ func TestThePointerScrollsTheBlockedItemIntoViewOnlyOnce(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint("dark=", dark), func(t *testing.T) {
 			app := newApp(t, blockedWithAnotherOpen(t))
-			tt := sized(t, app, 1100, 560, dark)
-			tt.Scroll(600, 300, 0, 4000)
+			tt := sized(t, app, 1100, 360, dark)
+			tt.Scroll(600, 200, 0, 4000)
 			_, max := desktop.BoardScroll(app)
 			if max == 0 {
 				t.Fatalf("the work pane does not scroll: max=%v", max)
@@ -171,7 +171,7 @@ func TestThePointerScrollsTheBlockedItemIntoViewOnlyOnce(t *testing.T) {
 			if y, _ := desktop.BoardScroll(app); y >= max {
 				t.Fatalf("the pointer left the work pane at y=%v of %v", y, max)
 			}
-			tt.Scroll(600, 300, 0, 4000)
+			tt.Scroll(600, 200, 0, 4000)
 			for range 5 {
 				tt.Frame()
 			}

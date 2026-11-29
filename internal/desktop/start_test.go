@@ -98,7 +98,7 @@ func TestTheWindowStartsTheBoardWhenNoneIsRunning(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "Starting the Board…")
 	deadline := time.After(5 * time.Second)
-	for !tt.HasText("Fix login") {
+	for !tt.HasText("Show tasks") {
 		select {
 		case fn := <-posted:
 			fn()
@@ -136,7 +136,7 @@ func TestTheWindowStartsNothingWhenSomethingAnswers(t *testing.T) {
 	tt := newTester(app)
 	app.StartRefresh()
 	tt.Frame()
-	mustText(t, tt, "golden", "Fix login")
+	mustText(t, tt, "golden", "Show tasks")
 	if spy.count() != 0 {
 		t.Fatalf("starts = %d, want 0", spy.count())
 	}
@@ -468,7 +468,7 @@ func TestABoardThatStopsAfterBootStartsOnce(t *testing.T) {
 	tt := newTester(app)
 	app.StartRefresh()
 	tt.Frame()
-	mustText(t, tt, "golden", "Fix login")
+	mustText(t, tt, "golden", "Show tasks")
 	app.Refresh()
 	deadline := time.After(5 * time.Second)
 	for spy.count() < 1 {

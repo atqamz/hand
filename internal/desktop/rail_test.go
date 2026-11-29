@@ -189,7 +189,7 @@ func TestAShortWindowKeepsTheStripWhereTheRailWouldEatTheBoard(t *testing.T) {
 		app := newApp(t, goldenFixture(t))
 		tt := sized(t, app, windowWidth, tc.height, false)
 		tt.Frame()
-		if got := hasTextNode(tt, "Enter"); got != tc.rail {
+		if got := hasTextNode(tt, "Waiting on you"); got != tc.rail {
 			t.Errorf("at %d high: rail %v, want %v in %q", tc.height, got, tc.rail, tt.Texts())
 		}
 		if !tc.rail && !hasTextNode(tt, "Waiting") {
@@ -562,6 +562,8 @@ func TestScenesTheRailAndTheStrip(t *testing.T) {
 			}
 			tt.Frame()
 		}, []string{"Report r7"}},
+		{"triage-next", windowWidth, windowHeight, nil, func(_ *desktop.App, tt *ui.Tester) { click(t, tt, "Next") }, []string{"Ticket 2 of", "Previous"}},
+		{"triage-tasks", windowWidth, windowHeight, nil, func(_ *desktop.App, tt *ui.Tester) { showTasks(t, tt) }, []string{"Fix login"}},
 		{"rail-all-clear", windowWidth, windowHeight, cleared, nil, []string{"All clear", "Cleared 4 today"}},
 		{"strip-tasks", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.ClearedToday = 2 }, func(app *desktop.App, tt *ui.Tester) {
 			app.Show(desktop.TasksScreen)

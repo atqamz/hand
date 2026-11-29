@@ -260,7 +260,7 @@ func TestScenesAZoomedWindowKeepsTheBoardsLayout(t *testing.T) {
 				app.Zoom = zoom
 				tt.Frame()
 				drawn := drawnZoom(zoom, width)
-				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "More", "Fix login", "Message")
+				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "More", "Show tasks", "Message")
 
 				rail, ok := tt.Find("Fleets")
 				if !ok || math.Abs(float64(rail.W/drawn)-kit.RailWidth) > .01 || rail.X != 0 {

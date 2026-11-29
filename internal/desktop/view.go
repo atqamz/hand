@@ -570,8 +570,9 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 			case a.Loading && a.Status.Pill == "" && len(a.Tasks.Groups) == 0:
 				a.emptyCard(c, p, "Reading the board", "The window waits for the board to answer.")
 			default:
-				a.needsDetail(c, k, p)
-				a.tasksScreen(c, p)
+				if shown := a.needsDetail(c, k, p); !shown || a.tasksReadErr() != "" {
+					a.tasksScreen(c, p)
+				}
 			}
 		})
 	})
