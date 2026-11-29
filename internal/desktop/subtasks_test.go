@@ -1,7 +1,6 @@
 package desktop_test
 
 import (
-	"math"
 	"strings"
 	"testing"
 
@@ -139,12 +138,8 @@ func TestTheTasksListUnderLinkOpensTheParent(t *testing.T) {
 func TestAPlainTaskRowHasNoNestingMarks(t *testing.T) {
 	app := newApp(t, subtaskTasksFixture(t))
 	tt := newTester(app)
-	row, ok := tt.Find("task t14")
-	if !ok {
+	if _, ok := tt.Find("task t14"); !ok {
 		t.Fatalf("no plain row in %q", tt.Texts())
-	}
-	if math.Abs(float64(row.H-48)) > .01 {
-		t.Errorf("plain row is %.0f high, want 48", row.H)
 	}
 	click(t, tt, "task t14")
 	mustOpen(t, app, tt, "t14")

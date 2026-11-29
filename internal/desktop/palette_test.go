@@ -379,8 +379,11 @@ func matchRows(tt *ui.Tester) []string {
 	for i, s := range texts {
 		if s == "Matches" {
 			var rows []string
-			for j := i + 1; j < len(texts); j += 4 {
-				rows = append(rows, texts[j])
+			for j := i + 1; j+3 < len(texts); j++ {
+				if texts[j] == texts[j+3]+" "+texts[j+1]+" "+texts[j+2] {
+					rows = append(rows, texts[j])
+					j += 3
+				}
 			}
 			return rows
 		}

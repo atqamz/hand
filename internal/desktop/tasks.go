@@ -34,59 +34,215 @@ func (a *App) tasksScreen(c *ui.Context, p palette) {
 		a.emptyCard(c, p, "No tasks", "The supervisor has not captured a task yet.")
 		return
 	}
-	ui.Column(c).Gap(0).Children(func() {
-		for _, group := range a.Tasks.Groups {
-			if len(group.Tasks) == 0 {
-				continue
-			}
-			a.taskGroup(c, p, group)
-		}
-		if n := a.Tasks.Hidden; n > 0 {
-			ui.Textf(c, "%d more %s not shown; use hand task list --status inbox,active,done,abandoned --limit 1000.", n, taskPlural(n)).
-				FontSize(kit.Meta.Size).TextColor(p.neutral).Padding(kit.Space4, 0)
-		}
-	})
-}
-
-func (a *App) taskGroup(c *ui.Context, p palette, g TaskGroup) {
-	ui.Row(c).Gap(kit.Space6).Padding(kit.Space14, 0, kit.Space4).Label("group " + g.Name).Children(func() {
-		ui.Text(c, g.Name).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral)
-		ui.Badge(c, fmt.Sprint(g.Count)).Background(p.neutralBG).TextColor(p.neutral).
-			Label(fmt.Sprintf("%s %d", g.Name, g.Count))
-	})
-	depths := taskDepths(g.Tasks)
-	inGroup := make(map[string]bool, len(g.Tasks))
-	for _, r := range g.Tasks {
-		inGroup[r.Ref] = true
+	lines := boardLines(a.Tasks.Groups)
+	_, h := c.Size()
+	room := max(float32(taskRowH*8), h-taskRowH*6)
+	a.taskTable(c, p, &a.taskList, lines, false).
+		Height(min(float32(len(lines)+1)*taskRowH, room))
+	if n := a.Tasks.Hidden; n > 0 {
+		ui.Textf(c, "%d more %s not shown; use hand task list --status inbox,active,done,abandoned --limit 1000.", n, taskPlural(n)).
+			FontSize(kit.Meta.Size).TextColor(p.neutral).Padding(kit.Space4, 0)
 	}
-	ui.Column(c).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(p.line).Children(func() {
-		for i, row := range g.Tasks {
-			under := ""
-			if row.Parent != "" && (!inGroup[row.Parent] || row.Parent == row.Ref) {
-				under = row.Parent
-			}
-			a.taskRow(c, p, row, depths[i], under)
+}
+
+const taskRowH = kit.Control
+
+type taskLine struct {
+	head      bool
+	name      string
+	count     int
+	row       TaskRow
+	depth     int
+	under     string
+	decisions int
+	finished  string
+}
+
+func boardLines(groups []TaskGroup) []taskLine {
+	var out []taskLine
+	for _, g := range groups {
+		if len(g.Tasks) == 0 {
+			continue
 		}
+		out = append(out, taskLine{head: true, name: g.Name, count: g.Count})
+		depths := taskDepths(g.Tasks)
+		inGroup := make(map[string]bool, len(g.Tasks))
+		for _, r := range g.Tasks {
+			inGroup[r.Ref] = true
+		}
+		for i, r := range g.Tasks {
+			l := taskLine{row: r, depth: depths[i]}
+			if r.Parent != "" && (!inGroup[r.Parent] || r.Parent == r.Ref) {
+				l.under = r.Parent
+			}
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func searchLines(groups []TaskSearchGroup) []taskLine {
+	var out []taskLine
+	for _, g := range groups {
+		if len(g.Tasks) == 0 {
+			continue
+		}
+		out = append(out, taskLine{head: true, name: g.Name, count: g.Count})
+		for _, r := range g.Tasks {
+			out = append(out, taskLine{row: r.TaskRow, under: r.Parent, decisions: r.OpenDecisions, finished: r.FinishedAt})
+		}
+	}
+	return out
+}
+
+type taskColumn struct {
+	kind string
+	ui.TableColumn
+}
+
+const taskTitleMin = 200
+
+func (a *App) tableWidth(search bool) *float32 {
+	if search {
+		return &a.searchW
+	}
+	return &a.taskW
+}
+
+func (a *App) taskRoom(c *ui.Context, search bool) float32 {
+	if got := *a.tableWidth(search); got > 0 {
+		return got
+	}
+	w, _ := c.Size()
+	return w
+}
+
+func (a *App) taskColumns(search bool, room float32) []taskColumn {
+	cols := []taskColumn{
+		{"state", ui.TableColumn{Title: "State", Width: 56, Fixed: true}},
+		{"ref", ui.TableColumn{Title: "Ref", Width: kit.RefWidth + kit.Space20, Fixed: true}},
+		{"title", ui.TableColumn{Title: "Title", MinWidth: taskTitleMin}},
+	}
+	if a.Status.Projects > 1 {
+		cols = append(cols, taskColumn{"project", ui.TableColumn{Title: "Project", Width: 96, MinWidth: 72}})
+	}
+	tail := []taskColumn{{"delivered", ui.TableColumn{Title: "Delivered", Width: 104, MinWidth: 80}}}
+	if search {
+		tail = append(tail,
+			taskColumn{"decisions", ui.TableColumn{Title: "Decisions", Width: 100, MinWidth: 60}},
+			taskColumn{"finished", ui.TableColumn{Title: "Finished", Width: 84, MinWidth: 72}},
+		)
+	}
+	activity := taskColumn{"activity", ui.TableColumn{Title: "Activity", Width: 132, MinWidth: 80}}
+	least := activity.Width
+	for _, col := range append(cols, tail...) {
+		least += max(col.Width, col.MinWidth)
+	}
+	if room >= least {
+		cols = append(cols, activity)
+	}
+	return append(cols, tail...)
+}
+
+func (a *App) taskTable(c *ui.Context, p palette, st *ui.ListState, lines []taskLine, search bool) ui.Element {
+	cols := a.taskColumns(search, a.taskRoom(c, search))
+	heads := make([]ui.TableColumn, len(cols))
+	for i, col := range cols {
+		heads[i] = col.TableColumn
+		heads[i].ID = col.kind
+	}
+	st.Header = func(i int) bool { return lines[i].head }
+	st.Key = func(i int) any {
+		if lines[i].head {
+			return "group:" + lines[i].name
+		}
+		return lines[i].row.Ref
+	}
+	var tbl ui.Element
+	box := ui.Column(c).Children(func() {
+		tbl = ui.Table(c, st, heads, len(lines), func(i, col int) {
+			l := lines[i]
+			if l.head {
+				a.taskGroupHead(c, p, l)
+				return
+			}
+			a.taskCell(c, p, l, cols[col].kind)
+		}).Label("Tasks")
+	})
+	if w, slot := box.Bounds().W, a.tableWidth(search); w > 0 && w != *slot {
+		*slot = w
+		c.Invalidate()
+	}
+	return tbl
+}
+
+func (a *App) taskGroupHead(c *ui.Context, p palette, l taskLine) {
+	ui.Row(c).Gap(kit.Space6).AlignItems(ui.Center).Label("group " + l.name).Children(func() {
+		ui.Text(c, l.name).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral)
+		ui.Badge(c, fmt.Sprint(l.count)).Background(p.neutralBG).TextColor(p.neutral).
+			Label(fmt.Sprintf("%s %d", l.name, l.count))
 	})
 }
 
-func (a *App) taskRow(c *ui.Context, p palette, r TaskRow, depth int, under string) {
-	indent := float32(min(depth, 3)) * kit.Space20
-	el := ui.ButtonBase(c.Key("task:"+r.Ref)).Height(kit.RowLG).Gap(kit.Space8).
-		Padding(kit.Space4, kit.Space4, kit.Space4, kit.Space4+indent).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).BorderWidth(0, 0, 1, 0).BorderColor(p.line).Role(ui.RoleListItem).Label("task " + r.Ref)
-	el.Children(func() {
+func (a *App) taskCell(c *ui.Context, p palette, l taskLine, kind string) {
+	r := l.row
+	switch kind {
+	case "state":
 		state := taskState(r)
-		ui.Icon(c, stateIcon(state)).TextColor(stateColor(state, p)).
-			Label("state " + stateWord(state))
+		ui.Icon(c, stateIcon(state)).TextColor(stateColor(state, p)).Label("state " + stateWord(state))
+	case "ref":
 		kit.Ref(c, r.Ref, p.accent)
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, r.Title).FontSize(kit.Body.Size).FixedLineHeight(20).SingleLine()
-			if (a.Status.Projects > 1 && r.Project != "") || r.Attempt != nil || r.Waits != nil ||
-				r.Delivered != nil || under != "" || r.Children > 0 || depth > 3 {
-				a.taskSubline(c, p, r, under, depth)
+	case "title":
+		a.taskTitle(c, p, l)
+	case "project":
+		if r.Project != "" {
+			ui.Badge(c, taskProject(r.Project)).Background(p.neutralBG).TextColor(p.neutral).
+				Label("project " + r.Project).Tooltip(r.Project).MinWidth(0)
+		}
+	case "activity":
+		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+			if r.Attempt != nil {
+				ui.Text(c, taskAttemptLine(r)).FontSize(kit.Meta.Size).TextColor(p.neutral).
+					SingleLine().Ellipsis("…").MinWidth(0)
+			}
+			if r.Waits != nil {
+				ui.Text(c, taskWaitsLine(*r.Waits)).FontSize(kit.Meta.Size).TextColor(p.neutral).
+					SingleLine().Ellipsis("…").MinWidth(0)
 			}
 		})
+	case "delivered":
+		if r.Delivered != nil {
+			a.taskDeliverable(c, p, *r.Delivered)
+		}
+	case "decisions":
+		if n := l.decisions; n > 0 {
+			ui.Badge(c, fmt.Sprintf("%d %s", n, decisionWord(n))).Background(p.waitBG).TextColor(p.wait).
+				Label(fmt.Sprintf("%d open %s", n, decisionWord(n))).Shrink(0)
+		}
+	case "finished":
+		if l.finished != "" {
+			ui.Text(c, taskClock(l.finished)).Font(kit.Mono).FontSize(kit.Meta.Size).
+				TextColor(p.neutral).FontFeatures("tnum").SingleLine()
+		}
+	}
+}
+
+func (a *App) taskTitle(c *ui.Context, p palette, l taskLine) {
+	r := l.row
+	indent := float32(min(l.depth, 3)) * kit.Space20
+	el := ui.ButtonBase(c.Key("task:"+r.Ref)).Height(taskRowH-2*c.Theme().Space(1.5)).Gap(kit.Space8).Padding(0, 0, 0, indent).
+		AlignItems(ui.Center).Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Label("task " + r.Ref)
+	el.Children(func() {
+		ui.Text(c, r.Title).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Tooltip(r.Title)
+		if l.depth > 3 {
+			ui.Textf(c, "depth %d", l.depth).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine().Shrink(0)
+		}
+		if l.under != "" {
+			a.taskLink(c, p, "under:"+r.Ref, l.under, "under "+l.under)
+		}
+		if r.Children > 0 {
+			a.taskLink(c, p, "subs:"+r.Ref, r.Ref, fmt.Sprintf("%d %s", r.Children, taskSubtasks(r.Children)))
+		}
 	})
 	if a.refocus == r.Ref {
 		a.refocus = ""
@@ -95,36 +251,6 @@ func (a *App) taskRow(c *ui.Context, p palette, r TaskRow, depth int, under stri
 	if el.Clicked() {
 		a.OpenRef(r.Ref)
 	}
-}
-
-func (a *App) taskSubline(c *ui.Context, p palette, r TaskRow, under string, depth int) {
-	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		if a.Status.Projects > 1 && r.Project != "" {
-			ui.Badge(c, taskProject(r.Project)).Background(p.neutralBG).TextColor(p.neutral).
-				Label("project " + r.Project).Tooltip(r.Project).Shrink(0)
-		}
-		if r.Attempt != nil {
-			ui.Text(c, taskAttemptLine(r)).FontSize(kit.Meta.Size).TextColor(p.neutral).
-				FixedLineHeight(18).SingleLine().MinWidth(0)
-		}
-		if r.Waits != nil {
-			ui.Text(c, taskWaitsLine(*r.Waits)).FontSize(kit.Meta.Size).TextColor(p.neutral).
-				FixedLineHeight(18).SingleLine().MinWidth(0)
-		}
-		if r.Delivered != nil {
-			a.taskDeliverable(c, p, *r.Delivered)
-		}
-		if depth > 3 {
-			ui.Textf(c, "depth %d", depth).FontSize(kit.Meta.Size).TextColor(p.neutral).
-				FixedLineHeight(18).SingleLine()
-		}
-		if under != "" {
-			a.taskLink(c, p, "under:"+r.Ref, under, "under "+under)
-		}
-		if r.Children > 0 {
-			a.taskLink(c, p, "subs:"+r.Ref, r.Ref, fmt.Sprintf("%d %s", r.Children, taskSubtasks(r.Children)))
-		}
-	})
 }
 
 func (a *App) taskLink(c *ui.Context, p palette, key, ref, text string) {
@@ -152,7 +278,7 @@ func (a *App) taskDeliverable(c *ui.Context, p palette, d Deliverable) {
 			color = p.accent
 		}
 		ui.Text(c, "file: "+taskFileBase(d.Ref)).Font(kit.Mono).FontSize(kit.Meta.Size).
-			TextColor(color).SingleLine().MaxWidth(200).Shrink(0).Tooltip(d.Ref)
+			TextColor(color).SingleLine().Ellipsis("…").MinWidth(0).Tooltip(d.Ref)
 		return
 	}
 	ui.Badge(c, d.Kind).Background(ui.Transparent).TextColor(p.accent).Border(1, p.line).

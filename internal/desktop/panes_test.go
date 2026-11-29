@@ -17,6 +17,7 @@ import (
 
 func sized(t *testing.T, app *desktop.App, width, height int, dark bool) *ui.Tester {
 	t.Helper()
+	desktop.NewWindow(app)
 	tt := ui.NewTester(app.View, width, height)
 	tt.SetDark(dark)
 	return tt
