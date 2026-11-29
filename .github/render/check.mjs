@@ -160,7 +160,7 @@ async function serve() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hand-render-home-'));
   const child = spawn(exe, ['-test.run=^TestRenderScenes$', '-test.timeout=30m', '-test.v'], {
     cwd: path.join(repo, 'internal', 'board'),
-    env: { ...process.env, SECONDHAND_HOME: home, SCENES_ADDR: addr, SCENES_READY: ready, SCENES_STOP: stop },
+    env: { ...process.env, HAND_WEB: '1', SECONDHAND_HOME: home, SCENES_ADDR: addr, SCENES_READY: ready, SCENES_STOP: stop },
     stdio: ['ignore', log, log],
   });
   const exited = new Promise((resolve) => child.once('exit', resolve));
