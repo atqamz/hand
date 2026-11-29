@@ -156,7 +156,7 @@ func layoutManyTasks(t *testing.T) *fixture {
 func layoutLongTask(t *testing.T) *fixture {
 	f := goldenFixture(t)
 	long := "Investigate why the nightly integration pipeline fails on the arm64 macOS runner with an opaque linker error after the toolchain bump and whether the cache key needs the compiler version too"
-	rows := f.tasks[fleetID].Groups[0].Tasks
+	rows := append([]desktop.TaskRow(nil), f.tasks[fleetID].Groups[0].Tasks...)
 	rows[0].Title = long
 	setTasks(f, desktop.TaskGroup{Name: "Active", Count: len(rows), Tasks: rows}, f.tasks[fleetID].Groups[1])
 	st := f.status[fleetID]
@@ -360,9 +360,9 @@ func layoutScenes() []layoutScene {
 		{name: "reply-first", web: "e01a", fresh: true, open: boardOpen(layoutReplyFirst, nil)},
 		{name: "long-reply", web: "e010 chat", fresh: true, open: boardOpen(layoutLongReply, nil)},
 		{name: "tasks", web: "e010 tasks", open: boardOpen(subtaskSearchFixture, showScreen(desktop.TasksScreen))},
-		{name: "task", modal: always, dialog: 95, web: "task, dialog", open: boardOpen(goldenFixture, openRef("t1"))},
-		{name: "attempt", modal: always, dialog: 55, web: "attempt", open: boardOpen(goldenFixture, openRef("a1"))},
-		{name: "decision", modal: always, dialog: 20, web: "decision", open: boardOpen(goldenFixture, openRef("d1"))},
+		{name: "task", web: "task, dialog", open: boardOpen(goldenFixture, openRef("t1"))},
+		{name: "attempt", web: "attempt", open: boardOpen(goldenFixture, openRef("a1"))},
+		{name: "decision", web: "decision", open: boardOpen(goldenFixture, openRef("d1"))},
 		{name: "document", web: "document, documents", open: func(t *testing.T, w, h int, dark bool) *ui.Tester {
 			t.Helper()
 			app := newApp(t, docFixture(t))

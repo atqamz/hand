@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"regexp"
 	"sort"
 	"strings"
@@ -98,7 +99,7 @@ func TestLayoutNothingOverflowsTheWindowOrItsPane(t *testing.T) {
 
 func TestLayoutControlsKeepTheirMinimumHitSize(t *testing.T) {
 	eachLayout(t, layoutScenes(), func(t *testing.T, sc layoutScene, sz layoutSize, dark bool, tt *ui.Tester) {
-		report(t, "hit size", smallTargets(hitsOf(tt), tolerances()))
+		report(t, "hit size", smallTargets(hitsOf(tt), tolerances(), sz.w))
 	})
 }
 
@@ -176,7 +177,14 @@ func ownBorder(p rulePair, hits []hitBox, tol tolerance) bool {
 		left, right := int(h.R.X), int(h.R.X+h.R.W)
 		switch {
 		case h.Flags&hitClickable != 0 && h.R.H > 0 && h.R.H <= 60:
-			if p.y2-p.y1 != 1 || p.lo-left < controlRadius-1 || p.lo-left > controlRadius+1+tol.arc || right-p.hi < controlRadius-1 {
+			if p.y2-p.y1 != 1 || p.lo-left < controlRadius-1 || p.lo-left > controlRadius+1+tol.arc {
+				continue
+			}
+			if cut, ok := clippedRight(h, hits); ok {
+				if cut-p.hi < 0 || cut-p.hi > 1 {
+					continue
+				}
+			} else if right-p.hi < controlRadius-1 || right-p.hi > controlRadius+1+tol.arc {
 				continue
 			}
 			if near(p.y1, top) || near(p.y2, bot-1) {
@@ -189,6 +197,20 @@ func ownBorder(p rulePair, hits []hitBox, tol tolerance) bool {
 		}
 	}
 	return false
+}
+
+func clippedRight(c hitBox, hits []hitBox) (int, bool) {
+	right := int(c.R.X + c.R.W)
+	cut := right
+	for _, h := range hits {
+		if h.Flags&hitClip == 0 || h.R.H < c.R.H || h.R.X > c.R.X || h.R.Y > c.R.Y || h.R.Y+h.R.H < c.R.Y+c.R.H {
+			continue
+		}
+		if r := int(h.R.X + h.R.W); r > int(c.R.X) && r < cut {
+			cut = r
+		}
+	}
+	return cut, cut < right
 }
 
 func near(a, b int) bool { return a-b >= -1 && a-b <= 1 }
@@ -264,9 +286,18 @@ func TestLayoutMenusAndSheetsStayInsideTheWindow(t *testing.T) {
 	open := map[string]func(t *testing.T, tt *ui.Tester, width int){
 		"overflow menu": func(t *testing.T, tt *ui.Tester, width int) { click(t, tt, menuButton(width)) },
 		"shortcut sheet": func(t *testing.T, tt *ui.Tester, width int) {
-			tt.Key(ui.Ctrl, ui.KeySlash)
+			tt.TypeKey(ui.Shift, ui.KeySlash, "?")
 			tt.Frame()
 		},
+	}
+	opened := func(name string, width int) string {
+		switch {
+		case name == "shortcut sheet":
+			return "Keyboard shortcuts"
+		case width < 900:
+			return "Pages and fleets"
+		}
+		return "Refresh now"
 	}
 	names := make([]string, 0, len(open))
 	for n := range open {
@@ -282,6 +313,9 @@ func TestLayoutMenusAndSheetsStayInsideTheWindow(t *testing.T) {
 					open[name](t, tt, sz.w)
 					if len(tt.Texts()) == 0 {
 						t.Fatal("nothing drawn")
+					}
+					if want := opened(name, sz.w); !tt.HasText(want) {
+						t.Fatalf("%s did not open: no %q in %q", name, want, tt.Texts())
 					}
 					report(t, name, noOverflow(tt, sz.w, sz.h, true, known))
 				})
@@ -343,9 +377,12 @@ func TestLayoutDayDividersFollowTheLocalZone(t *testing.T) {
 					t.Fatalf("no card time %q in the local zone", clock)
 				}
 			}
-			before, _ := tt.Find("line 2")
-			divider, _ := tt.Find("Sun, Nov 1")
-			after, _ := tt.Find("line 1")
+			before, okBefore := tt.Find("line 2")
+			divider, okDivider := tt.Find("Sun, Nov 1")
+			after, okAfter := tt.Find("line 1")
+			if !okBefore || !okDivider || !okAfter {
+				t.Fatalf("missing card or divider: line 2 %v, divider %v, line 1 %v in %q", okBefore, okDivider, okAfter, tt.Texts())
+			}
 			if !(before.Y < divider.Y && divider.Y < after.Y) {
 				t.Fatalf("divider not between the last Oct 31 line and the first Nov 1 line: %v %v %v", before.Y, divider.Y, after.Y)
 			}
@@ -357,13 +394,15 @@ func TestLayoutTheNavigationTargetsCanBeClicked(t *testing.T) {
 	for _, sz := range layoutSizes {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%s", sz, theme(dark)), func(t *testing.T) {
-				tt := sized(t, newApp(t, goldenFixture(t)), sz.w, sz.h, dark)
+				app := newApp(t, goldenFixture(t))
+				tt := sized(t, app, sz.w, sz.h, dark)
 				if sz.w < 900 {
 					click(t, tt, "Tasks")
-				} else {
-					tt = sized(t, newApp(t, goldenFixture(t)), sz.w, sz.h, dark)
 				}
 				click(t, tt, "Fix login")
+				if app.Screen != desktop.TaskScreen || app.Ref != "t1" {
+					t.Fatalf("Fix login opened %v %q, want the task screen for t1", app.Screen, app.Ref)
+				}
 			})
 		}
 	}
@@ -438,6 +477,82 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 	box := func(x, y, w, h float32, flags uint32) hitBox {
 		return hitBox{R: ui.Rect{X: x, Y: y, W: w, H: h}, Flags: flags}
 	}
+	paint := func(extra func(img *image.RGBA)) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 60, 20))
+		for i := 0; i < len(img.Pix); i += 4 {
+			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = 255, 255, 255, 255
+		}
+		for y := 5; y < 10; y++ {
+			for x := 10; x < 15; x++ {
+				img.SetRGBA(x, y, color.RGBA{200, 200, 200, 255})
+			}
+		}
+		extra(img)
+		return img
+	}
+	cell := ui.Rect{X: 0, Y: 0, W: 60, H: 20}
+	for _, c := range []struct {
+		name  string
+		extra func(img *image.RGBA)
+		low   bool
+	}{
+		{"light text alone", func(*image.RGBA) {}, true},
+		{"light text beside one black pixel", func(img *image.RGBA) { img.SetRGBA(40, 3, color.RGBA{0, 0, 0, 255}) }, true},
+		{"light text with a black rule across the label", func(img *image.RGBA) {
+			for x := 0; x < 60; x++ {
+				img.SetRGBA(x, 15, color.RGBA{0, 0, 0, 255})
+			}
+		}, true},
+		{"black text", func(img *image.RGBA) {
+			for y := 5; y < 10; y++ {
+				for x := 20; x < 25; x++ {
+					img.SetRGBA(x, y, color.RGBA{0, 0, 0, 255})
+				}
+			}
+		}, false},
+	} {
+		got := lowContrast(layer{texts: []textBox{label("Muted", cell.X, cell.Y, cell.W, cell.H)}}, paint(c.extra), tolerance{ink: 4.5})
+		if (len(got) == 1) != c.low {
+			t.Fatalf("%s: flagged %v, want %v: %q", c.name, len(got) == 1, c.low, got)
+		}
+	}
+	tied := image.NewRGBA(image.Rect(0, 0, 20, 10))
+	for y := 0; y < 10; y++ {
+		for x := 0; x < 20; x++ {
+			c := color.RGBA{0, 0, 0, 255}
+			if x >= 10 {
+				c = color.RGBA{0, 0, 255, 255}
+			}
+			if x >= 4 && x < 6 && y >= 4 && y < 6 {
+				c = color.RGBA{128, 128, 128, 255}
+			}
+			if x >= 14 && x < 16 && y >= 4 && y < 6 {
+				c = color.RGBA{128, 128, 128, 255}
+			}
+			tied.SetRGBA(x, y, c)
+		}
+	}
+	first, _ := inkContrast(tied, ui.Rect{W: 20, H: 10})
+	for i := 0; i < 40; i++ {
+		if got, _ := inkContrast(tied, ui.Rect{W: 20, H: 10}); got != first {
+			t.Fatalf("equal black and blue backgrounds measured %.2f and %.2f from the same pixels", first, got)
+		}
+	}
+	scroller := box(100, 150, 400, 400, hitScrollY|hitClip)
+	header := []textBox{label("Header", 160, 80, 0, 0)}
+	for _, c := range []struct {
+		name string
+		hits []hitBox
+		want int
+	}{
+		{"a collapsed header above a scroll panel it does not belong to", []hitBox{scroller}, 1},
+		{"a collapsed header outside the content box of the panel", []hitBox{scroller, box(100, 100, 400, 900, 0)}, 1},
+		{"a collapsed child scrolled above its own panel", []hitBox{scroller, box(100, 0, 400, 900, 0)}, 0},
+	} {
+		if got := collapsed(layer{texts: header, hits: c.hits}, 1000, 800); len(got) != c.want {
+			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
+		}
+	}
 	control := box(100, 400, 300, 32, hitClickable|hitFocusable)
 	viewer := box(100, 100, 800, 700, hitScrollY|hitClip)
 	linux, other := tolerance{}, otherTolerance(darwinInk)
@@ -451,6 +566,10 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 		{"a control's own top border", rulePair{400, 401, 106, 394}, []hitBox{control}, false, false},
 		{"a second rule inset 4 px under a control's border", rulePair{430, 431, 104, 396}, []hitBox{control}, true, true},
 		{"a second rule inset 2 px under a control's border", rulePair{430, 431, 102, 398}, []hitBox{control}, true, true},
+		{"a control's own top border, cut at the right by the card that clips it", rulePair{400, 401, 106, 350}, []hitBox{control, box(60, 380, 290, 120, hitClip)}, false, false},
+		{"a 120 px rule 1 px under a clipped control's border", rulePair{400, 401, 106, 226}, []hitBox{control, box(60, 380, 290, 120, hitClip)}, true, true},
+		{"a 150 px rule 1 px under a control's border, from its left inset", rulePair{400, 401, 106, 256}, []hitBox{control}, true, true},
+		{"a rule 1 px under a control's border, from its right inset", rulePair{400, 401, 244, 394}, []hitBox{control}, true, true},
 		{"a rule 3 px under a control's border", rulePair{428, 431, 106, 394}, []hitBox{control}, true, true},
 		{"the viewer's bottom border and the content's last rule", rulePair{797, 799, 120, 880}, []hitBox{viewer}, true, false},
 		{"a second rule under the viewer's top edge", rulePair{99, 101, 120, 880}, []hitBox{viewer}, true, true},

@@ -175,7 +175,7 @@ func without(hits, known []hitBox) []hitBox {
 
 func covered(hits []hitBox, width, height int) bool {
 	for _, h := range hits {
-		if h.R.W >= float32(width)-1 && h.R.H >= float32(height)-1 {
+		if h.R.X <= 1 && h.R.Y <= 1 && h.R.X+h.R.W >= float32(width)-1 && h.R.Y+h.R.H >= float32(height)-1 {
 			return true
 		}
 	}
@@ -189,7 +189,7 @@ func noOverflow(tt *ui.Tester, width, height int, vertical bool, known []hitBox)
 	win := ui.Rect{W: float32(width), H: float32(height)}
 	div, hasDiv := tt.Find("Divider")
 	edges := paneEdges(tt, width)
-	if covered(hits, width, height) {
+	if known != nil && covered(hits, width, height) {
 		edges = [][2]float32{{0, win.W}}
 	}
 	cross := func(what string, r ui.Rect) {
@@ -227,16 +227,18 @@ func noOverflow(tt *ui.Tester, width, height int, vertical bool, known []hitBox)
 	return out
 }
 
-func inChrome(h hitBox) bool { return h.R.Y+h.R.H/2 < chromeTop || inRail(h) }
+func inChrome(h hitBox, width int) bool {
+	return h.R.Y+h.R.H/2 < chromeTop || width >= kit.BoardWidth && inRail(h)
+}
 
-func smallTargets(hits []hitBox, tol tolerance) []string {
+func smallTargets(hits []hitBox, tol tolerance, width int) []string {
 	var out []string
 	for _, h := range hits {
 		if h.Flags&hitClickable == 0 || h.R.W <= 0 || h.R.H <= 0 {
 			continue
 		}
 		minW, minH, what := tol.linkW, tol.linkH, "link"
-		if inChrome(h) {
+		if inChrome(h, width) {
 			minW, minH, what = kit.Control, kit.Control, "control"
 		}
 		if h.R.W < minW || h.R.H < minH {
@@ -342,7 +344,19 @@ func clippedAway(x ui.Rect, hits []hitBox, width, height int) bool {
 		if h.Flags&(hitClip|hitScrollY) == 0 || h.R.W < 100 || h.R.H < 100 || x.X < h.R.X || x.X >= h.R.X+h.R.W {
 			continue
 		}
-		if x.Y >= h.R.Y+h.R.H-layoutSlack || h.Flags&hitScrollY != 0 && x.Y <= h.R.Y+layoutSlack {
+		if (x.Y >= h.R.Y+h.R.H-layoutSlack || h.Flags&hitScrollY != 0 && x.Y <= h.R.Y+layoutSlack) && inContent(x, h, hits) {
+			return true
+		}
+	}
+	return false
+}
+
+func inContent(x ui.Rect, view hitBox, hits []hitBox) bool {
+	for _, c := range hits {
+		if c == view || c.R.H <= view.R.H || c.R.X < view.R.X-layoutSlack || c.R.X+c.R.W > view.R.X+view.R.W+layoutSlack {
+			continue
+		}
+		if x.X >= c.R.X && x.X < c.R.X+c.R.W && x.Y >= c.R.Y && x.Y < c.R.Y+c.R.H {
 			return true
 		}
 	}
@@ -498,36 +512,78 @@ func ratio(a, b float64) float64 {
 	return (a + 0.05) / (b + 0.05)
 }
 
+func less(a, b [3]uint8) bool {
+	if a[0] != b[0] {
+		return a[0] < b[0]
+	}
+	if a[1] != b[1] {
+		return a[1] < b[1]
+	}
+	return a[2] < b[2]
+}
+
 func inkContrast(img *image.RGBA, r ui.Rect) (float64, bool) {
 	rect := image.Rect(int(r.X), int(r.Y), int(math.Ceil(float64(r.X+r.W))), int(math.Ceil(float64(r.Y+r.H)))).Intersect(img.Bounds())
 	if rect.Empty() {
 		return 0, false
 	}
 	counts := map[[3]uint8]int{}
+	px := func(x, y int) [3]uint8 {
+		c := img.RGBAAt(x, y)
+		return [3]uint8{c.R, c.G, c.B}
+	}
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		for x := rect.Min.X; x < rect.Max.X; x++ {
-			c := img.RGBAAt(x, y)
-			counts[[3]uint8{c.R, c.G, c.B}]++
+			counts[px(x, y)]++
 		}
 	}
 	var bg [3]uint8
 	best := 0
 	for c, n := range counts {
-		if n > best || n == best && (c[0] < bg[0] || c[0] == bg[0] && c[1] < bg[1]) {
+		if n > best || n == best && less(c, bg) {
 			bg, best = c, n
 		}
 	}
 	if len(counts) < 2 {
 		return 0, false
 	}
-	bl := luminance(bg[0], bg[1], bg[2])
-	worst := 0.0
-	for c := range counts {
-		if r := ratio(luminance(c[0], c[1], c[2]), bl); r > worst {
-			worst = r
+	ink := func(x, y int) bool { return image.Pt(x, y).In(rect) && px(x, y) != bg }
+	rows, cols := map[int]int{}, map[int]int{}
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		for x := rect.Min.X; x < rect.Max.X; x++ {
+			if ink(x, y) {
+				rows[y]++
+				cols[x]++
+			}
 		}
 	}
-	return worst, true
+	bl := luminance(bg[0], bg[1], bg[2])
+	worst, found := 0.0, false
+	for y := rect.Min.Y; y < rect.Max.Y; y++ {
+		for x := rect.Min.X; x < rect.Max.X; x++ {
+			if !ink(x, y) || rect.Dx() >= 4 && rows[y] == rect.Dx() || rect.Dy() >= 4 && cols[x] == rect.Dy() {
+				continue
+			}
+			joined := false
+			for dy := -1; dy <= 1 && !joined; dy++ {
+				for dx := -1; dx <= 1; dx++ {
+					if (dx != 0 || dy != 0) && ink(x+dx, y+dy) {
+						joined = true
+						break
+					}
+				}
+			}
+			if !joined {
+				continue
+			}
+			c := px(x, y)
+			found = true
+			if r := ratio(luminance(c[0], c[1], c[2]), bl); r > worst {
+				worst = r
+			}
+		}
+	}
+	return worst, found
 }
 
 func disabledAt(hits []hitBox, r ui.Rect) bool {
