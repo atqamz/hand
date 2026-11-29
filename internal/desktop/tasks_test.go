@@ -62,14 +62,22 @@ func taskFixture(t *testing.T) *fixture {
 func TestScenesTasks(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		name := "26-tasks-1100x760-light"
+		wide := "26-tasks-1440x900-light"
 		if dark {
 			name = "26-tasks-1100x760-dark"
+			wide = "26-tasks-1440x900-dark"
 		}
 		t.Run(name, func(t *testing.T) {
 			tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, dark)
-			mustText(t, tt, "Tasks", "Active", "Inbox", "Done", "Fix login", "Write docs",
-				"Waits until Nov 20: the API freeze", "1 sub-task", "under t1")
+			mustText(t, tt, "Tasks", "Active", "Inbox", "Done", "Fix login", "Write docs", "1 sub-task", "under t1")
+			mustNotText(t, tt, "Activity")
 			shotSized(t, tt, name, windowWidth, windowHeight)
+		})
+		t.Run(wide, func(t *testing.T) {
+			tt := sized(t, newApp(t, taskFixture(t)), 1440, 900, dark)
+			mustText(t, tt, "Tasks", "Active", "Inbox", "Done", "Fix login", "Write docs", "Activity",
+				"Waits until Nov 20: the API freeze", "1 sub-task", "under t1")
+			shotSized(t, tt, wide, 1440, 900)
 		})
 	}
 }
@@ -95,6 +103,7 @@ func TestTaskRowsAreThirtyTwoHigh(t *testing.T) {
 		}
 	}
 }
+
 func TestTheTaskIconFollowsItsState(t *testing.T) {
 	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
 	for _, want := range []string{"state waiting", "state failing", "state running", "state inbox", "state done"} {
@@ -105,16 +114,18 @@ func TestTheTaskIconFollowsItsState(t *testing.T) {
 }
 
 func TestTheTaskMetaLineCarriesTheAttemptRefs(t *testing.T) {
-	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
+	tt := sized(t, newApp(t, taskFixture(t)), 1440, 900, false)
 	mustText(t, tt, "a1 claude sonnet · working", "a2 codex gpt-6-luna · failed", "a3 claude sonnet · running")
 	mustNotText(t, tt, "a1 claude sonnet · running")
 }
 
 func TestTheTaskSublineCarriesTheWaitsAndNestingMarks(t *testing.T) {
-	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
+	tt := sized(t, newApp(t, taskFixture(t)), 1440, 900, false)
 	mustText(t, tt, "Waits until Nov 20: the API freeze", "1 sub-task", "under t1")
 	mustNotText(t, tt, "1 sub-tasks")
 }
+
+const taskRowHeight float32 = 32
 
 func TestTheTaskRowShowsItsProjectAndDeliverableInTheirColumns(t *testing.T) {
 	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
@@ -122,7 +133,8 @@ func TestTheTaskRowShowsItsProjectAndDeliverableInTheirColumns(t *testing.T) {
 	if !ok {
 		t.Fatal("no task t1")
 	}
-	for _, tc := range []struct{ badge, head string }{{"project web", "Project"}, {"deliverable PR", "Delivered"}} {
+	right := chatLeft(t, tt)
+	for _, tc := range []struct{ badge, head, next string }{{"project web", "Project", "Delivered"}, {"deliverable PR", "Delivered", ""}} {
 		b, ok := tt.Find(tc.badge)
 		if !ok {
 			t.Fatalf("no %q", tc.badge)
@@ -131,15 +143,28 @@ func TestTheTaskRowShowsItsProjectAndDeliverableInTheirColumns(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %q column head", tc.head)
 		}
+		edge := right
+		if tc.next != "" {
+			n, ok := tt.Find(tc.next)
+			if !ok {
+				t.Fatalf("no %q column head", tc.next)
+			}
+			edge = n.X
+		}
 		if b.X < h.X-1 || b.X > h.X+1 {
 			t.Errorf("%q starts at x=%.0f, the %q column at x=%.0f", tc.badge, b.X, tc.head, h.X)
 		}
-		if b.Y+b.H/2 < title.Y || b.Y+b.H/2 > title.Y+title.H {
-			t.Errorf("%q is at y=%.0f, off the row of %v", tc.badge, b.Y, title)
+		if b.X+b.W > edge {
+			t.Errorf("%q ends at x=%.0f, past its column's edge at x=%.0f", tc.badge, b.X+b.W, edge)
+		}
+		mid := title.Y + title.H/2
+		if b.Y < mid-taskRowHeight/2 || b.Y+b.H > mid+taskRowHeight/2 {
+			t.Errorf("%q is at %v, outside the %.0f-high row around y=%.0f", tc.badge, b, taskRowHeight, mid)
 		}
 	}
 	mustText(t, tt, "file: design.md", "file: plan.md")
 }
+
 func TestTheProjectBadgeIsCappedAtTwentyFourCharacters(t *testing.T) {
 	f := taskFixture(t)
 	ts := f.tasks[fleetID]
@@ -147,14 +172,42 @@ func TestTheProjectBadgeIsCappedAtTwentyFourCharacters(t *testing.T) {
 	ts.Groups[0].Tasks[0].Project = long
 	f.tasks[fleetID] = ts
 	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-	if _, ok := tt.Find("project " + long); !ok {
+	title, ok := tt.Find("task t1")
+	if !ok {
+		t.Fatal("no task t1")
+	}
+	b, ok := tt.Find("project " + long)
+	if !ok {
 		t.Fatalf("no %q", "project "+long)
 	}
 	cut := string([]rune(long)[:23]) + "…"
 	if _, ok := tt.Find(cut); !ok {
 		t.Errorf("the badge draws %q, want the 24-character %q", tt.Texts(), cut)
 	}
+	head, _ := tt.Find("Project")
+	next, ok := tt.Find("Delivered")
+	if !ok {
+		t.Fatal("no Delivered column head")
+	}
+	if b.W > 200 {
+		t.Errorf("the project badge is %.0f wide, want at most 200 for a %d-character name", b.W, len(long))
+	}
+	if b.X+b.W > next.X {
+		t.Errorf("the project badge ends at x=%.0f, past the Delivered column at x=%.0f (starts at %.0f)", b.X+b.W, next.X, head.X)
+	}
+	d, ok := tt.Find("deliverable PR")
+	if !ok {
+		t.Fatal("no deliverable badge")
+	}
+	if d.X < next.X-1 || d.X > next.X+1 {
+		t.Errorf("the deliverable starts at x=%.0f, the Delivered column at x=%.0f", d.X, next.X)
+	}
+	mid := title.Y + title.H/2
+	if b.Y < mid-taskRowHeight/2 || b.Y+b.H > mid+taskRowHeight/2 {
+		t.Errorf("the project badge is at %v, outside the row around y=%.0f", b, mid)
+	}
 }
+
 func TestTheProjectBadgeOnlyShowsForSeveralProjects(t *testing.T) {
 	multi := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
 	if _, ok := multi.Find("project web"); !ok {
@@ -183,6 +236,7 @@ func TestASubTaskIsIndentedUnderItsParent(t *testing.T) {
 		t.Errorf("the sub-task is at %.0f, not under its parent at %.0f", child.Y, parent.Y)
 	}
 }
+
 func TestTheTaskGroupHeadsCarryTheBoardsWordsCountsAndOrder(t *testing.T) {
 	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
 	last := float32(-1)
@@ -278,6 +332,7 @@ func TestARowWithoutActivityIsAsHighAsOneWithIt(t *testing.T) {
 		t.Errorf("rows are at y=%v, want 32 apart whatever their cells hold", ys)
 	}
 }
+
 func TestTheWaitsLineIsCutWithAnEllipsis(t *testing.T) {
 	f := taskFixture(t)
 	ts := f.tasks[fleetID]
@@ -287,7 +342,7 @@ func TestTheWaitsLineIsCutWithAnEllipsis(t *testing.T) {
 		Waits: &desktop.Waits{Ref: "w1", Due: "2026-11-20T00:00:00Z", Note: note, Status: "waiting", Waits: true},
 	}}}}
 	f.tasks[fleetID] = ts
-	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+	tt := sized(t, newApp(t, f), 1440, 900, false)
 	next, ok := tt.Find("Delivered")
 	if !ok {
 		t.Fatal("no Delivered column head")
@@ -303,12 +358,13 @@ func TestTheWaitsLineIsCutWithAnEllipsis(t *testing.T) {
 		t.Errorf("the waits line is %.0f high, want one %.0f px line: it wrapped instead of being cut", line.H, kit.Meta.Line)
 	}
 }
+
 func TestTheDeliverableFollowsTheActivity(t *testing.T) {
 	f := taskFixture(t)
 	ts := f.tasks[fleetID]
 	ts.Groups[0].Tasks[0].Waits = &desktop.Waits{Ref: "w1", Due: "2026-11-20T00:00:00Z", Note: "the API freeze"}
 	f.tasks[fleetID] = ts
-	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+	tt := sized(t, newApp(t, f), 1440, 900, false)
 	attempt, ok := tt.Find("a1 claude sonnet · working")
 	if !ok {
 		t.Fatal("no attempt")
@@ -330,6 +386,7 @@ func TestTheDeliverableFollowsTheActivity(t *testing.T) {
 		}
 	}
 }
+
 func TestAnEmptyTaskGroupShowsNoHead(t *testing.T) {
 	f := taskFixture(t)
 	ts := f.tasks[fleetID]
@@ -372,7 +429,7 @@ func TestALiveStateChangeRepaintsTheRow(t *testing.T) {
 }
 
 func TestTheTaskColumnsRunInTheBoardsOrder(t *testing.T) {
-	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
+	tt := sized(t, newApp(t, taskFixture(t)), 1440, 900, false)
 	var xs []float32
 	var mids []float32
 	for _, name := range []string{"state waiting", "t1", "Fix login", "project web", "a1 claude sonnet · working", "deliverable PR"} {
@@ -393,6 +450,7 @@ func TestTheTaskColumnsRunInTheBoardsOrder(t *testing.T) {
 		}
 	}
 }
+
 func TestTheFileChipNamesItsWholePathOnHover(t *testing.T) {
 	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
 	chip, ok := tt.Find("file: design.md")
@@ -441,7 +499,7 @@ func TestScenesTasksProjectsAndLongRows(t *testing.T) {
 		})
 		t.Run("long-"+mode, func(t *testing.T) {
 			tt := sized(t, newApp(t, taskLongFixture(t)), windowWidth, windowHeight, dark)
-			mustText(t, tt, "A wide task title", "Waits until Nov 20:")
+			mustText(t, tt, "A wide task title")
 			cut := string([]rune("platform-migration-and-the-very-long-project-name")[:23]) + "…"
 			mustText(t, tt, cut)
 			shotSized(t, tt, "35-tasks-long-1100x760-"+mode, windowWidth, windowHeight)
@@ -484,7 +542,7 @@ func TestTheWaitDateFollowsTheHostZone(t *testing.T) {
 		t.Run(c.zone, func(t *testing.T) {
 			f := taskFixture(t)
 			inZone(t, c.zone)
-			tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+			tt := sized(t, newApp(t, f), 1440, 900, false)
 			mustText(t, tt, "Waits until "+c.date+": the API freeze")
 			mustNotText(t, tt, "Waits until "+c.not)
 		})

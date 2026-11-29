@@ -281,12 +281,16 @@ func (a *App) projectOptions() []kit.Option {
 func (a *App) tasksPage(c *ui.Context, k kit.Colors, p palette) {
 	w, _ := c.Size()
 	m := max(float32(kit.Space20), (w-kit.Measure)/2)
-	ui.Column(c).Grow(1).MinHeight(0).Gap(kit.Space16).Padding(kit.Space20, m, kit.Space20).Children(func() {
-		ui.Text(c, "Fleets / "+fleetName(a.Fleet)+" / tasks").FontSize(kit.Body.Size).TextColor(p.neutral)
-		ui.Text(c, "Tasks").FontSize(kit.Display.Size).Bold()
-		a.taskFilters(c, k, p)
-		a.taskSummary(c, k, p)
-		a.taskResults(c, k, p)
+	page := ui.Scroll(c).Key("tasks-scroll").Grow(1).Padding(kit.Space20, m, 32).
+		TrackScroll(&a.searchScroll).Focusable().FocusRing(false).Label("Tasks")
+	page.Children(func() {
+		ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
+			ui.Text(c, "Fleets / "+fleetName(a.Fleet)+" / tasks").FontSize(kit.Body.Size).TextColor(p.neutral)
+			ui.Text(c, "Tasks").FontSize(kit.Display.Size).Bold()
+			a.taskFilters(c, k, p)
+			a.taskSummary(c, k, p)
+			a.taskResults(c, k, p)
+		})
 	})
 }
 
@@ -384,7 +388,8 @@ func (a *App) taskResults(c *ui.Context, k kit.Colors, p palette) {
 		ui.Text(c, "No tasks match.").FontSize(kit.Body.Size).TextColor(p.neutral)
 	}
 	if lines := searchLines(a.Search.Groups); len(lines) > 0 {
-		a.taskTable(c, p, &a.searchList, lines, true).Grow(1).MinHeight(taskRowH * 4)
+		_, h := c.Size()
+		a.taskTable(c, p, &a.searchList, lines, true).Height(max(float32(taskRowH*6), h-searchChrome))
 	}
 	a.taskPager(c, k, p)
 }
@@ -403,6 +408,8 @@ func taskClock(at string) string {
 	}
 	return t.Format("15:04")
 }
+
+const searchChrome = 400
 
 func (a *App) taskPager(c *ui.Context, k kit.Colors, p palette) {
 	page, pages := a.Search.Page, a.Search.Pages

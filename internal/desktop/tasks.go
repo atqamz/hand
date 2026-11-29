@@ -100,30 +100,48 @@ type taskColumn struct {
 	ui.TableColumn
 }
 
-func (a *App) taskColumns(search bool) []taskColumn {
+const taskTitleMin = 200
+
+func (a *App) taskRoom(c *ui.Context, page bool) float32 {
+	w, _ := c.Size()
+	if page || a.narrow {
+		return min(w-2*kit.Space20, kit.Measure)
+	}
+	if a.workW > 0 {
+		return a.workW - 2*kit.Space20
+	}
+	return w
+}
+
+func (a *App) taskColumns(search bool, room float32) []taskColumn {
 	cols := []taskColumn{
 		{"state", ui.TableColumn{Title: "State", Width: 56, Fixed: true}},
 		{"ref", ui.TableColumn{Title: "Ref", Width: kit.RefWidth + kit.Space20, Fixed: true}},
-		{"title", ui.TableColumn{Title: "Title", MinWidth: 120}},
+		{"title", ui.TableColumn{Title: "Title", MinWidth: taskTitleMin}},
 	}
 	if a.Status.Projects > 1 {
-		cols = append(cols, taskColumn{"project", ui.TableColumn{Title: "Project", Width: 112, MinWidth: 80}})
+		cols = append(cols, taskColumn{"project", ui.TableColumn{Title: "Project", Width: 96, MinWidth: 72}})
 	}
-	cols = append(cols,
-		taskColumn{"activity", ui.TableColumn{Title: "Activity", MinWidth: 100}},
-		taskColumn{"delivered", ui.TableColumn{Title: "Delivered", Width: 120, MinWidth: 80}},
-	)
+	tail := []taskColumn{{"delivered", ui.TableColumn{Title: "Delivered", Width: 104, MinWidth: 80}}}
 	if search {
-		cols = append(cols,
+		tail = append(tail,
 			taskColumn{"decisions", ui.TableColumn{Title: "Decisions", Width: 100, MinWidth: 60}},
-			taskColumn{"finished", ui.TableColumn{Title: "Finished", Width: 72, MinWidth: 60}},
+			taskColumn{"finished", ui.TableColumn{Title: "Finished", Width: 84, MinWidth: 72}},
 		)
 	}
-	return cols
+	activity := taskColumn{"activity", ui.TableColumn{Title: "Activity", Width: 132, MinWidth: 80}}
+	least := activity.Width
+	for _, col := range append(cols, tail...) {
+		least += max(col.Width, col.MinWidth)
+	}
+	if room >= least {
+		cols = append(cols, activity)
+	}
+	return append(cols, tail...)
 }
 
 func (a *App) taskTable(c *ui.Context, p palette, st *ui.ListState, lines []taskLine, search bool) ui.Element {
-	cols := a.taskColumns(search)
+	cols := a.taskColumns(search, a.taskRoom(c, search))
 	heads := make([]ui.TableColumn, len(cols))
 	for i, col := range cols {
 		heads[i] = col.TableColumn
@@ -203,7 +221,7 @@ func (a *App) taskTitle(c *ui.Context, p palette, l taskLine) {
 	el := ui.ButtonBase(c.Key("task:"+r.Ref)).Height(taskRowH-2*c.Theme().Space(1.5)).Gap(kit.Space8).Padding(0, 0, 0, indent).
 		AlignItems(ui.Center).Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Label("task " + r.Ref)
 	el.Children(func() {
-		ui.Text(c, r.Title).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Text(c, r.Title).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Tooltip(r.Title)
 		if l.depth > 3 {
 			ui.Textf(c, "depth %d", l.depth).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine().Shrink(0)
 		}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/desktop"
 )
@@ -64,7 +65,7 @@ func TestTheSearchTableBuildsOnlyTheRowsInView(t *testing.T) {
 	}
 	app, _ := searchApp(t, f)
 	tt := sized(t, app, windowWidth, windowHeight, false)
-	if got := builtRows(tt); got < 5 || got > 40 {
+	if got := builtRows(tt); got < 8 || got > 40 {
 		t.Errorf("500 results build %d rows, want only those in view", got)
 	}
 	mustNotText(t, tt, "Row 499")
@@ -122,4 +123,170 @@ func TestTheNextGroupRowPushesTheStuckOneAway(t *testing.T) {
 	if _, ok := tt.Find("group Sun 1 Nov UTC"); ok {
 		t.Errorf("the first group row is still pinned past its last row")
 	}
+}
+
+func TestTheTitleColumnKeepsItsRoomAtEverySize(t *testing.T) {
+	for _, sz := range [][2]int{{windowWidth, windowHeight}, {windowWidth, desktop.MinWindowHeight}, {1440, 900}} {
+		tt := sized(t, newApp(t, taskFixture(t)), sz[0], sz[1], false)
+		title, ok := tt.Find("task t1")
+		if !ok {
+			t.Fatalf("%v: no task t1", sz)
+		}
+		if title.W < 180 {
+			t.Errorf("%v: the title is %.0f wide, want at least 180", sz, title.W)
+		}
+	}
+}
+
+func TestActivityGivesWayToTheTitleInANarrowTable(t *testing.T) {
+	narrow := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
+	mustNotText(t, narrow, "Activity")
+	wide := sized(t, newApp(t, taskFixture(t)), 1440, 900, false)
+	mustText(t, wide, "Activity")
+}
+
+func TestACutTitleNamesItselfOnHover(t *testing.T) {
+	const long = "Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump"
+	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
+	count := func() (n int) {
+		for _, x := range tt.Texts() {
+			if x == long {
+				n++
+			}
+		}
+		return n
+	}
+	before := count()
+	if before == 0 {
+		t.Fatalf("no row draws %q in %q", long, tt.Texts())
+	}
+	row, ok := tt.Find("task t2")
+	if !ok {
+		t.Fatal("no task t2")
+	}
+	tt.Move(row.X+20, row.Y+row.H/2)
+	tt.Advance(time.Second)
+	tt.Frame()
+	if got := count(); got != before+1 {
+		t.Errorf("resting on a cut title shows %d copies of it, want %d with its tooltip", got, before+1)
+	}
+}
+
+func TestTheFinishedHeadIsNotCut(t *testing.T) {
+	app, _ := searchApp(t, twoGroupSearch(t, 4))
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	head, ok := tt.Find("Finished")
+	if !ok {
+		t.Fatal("no Finished column head")
+	}
+	if head.W < 56 {
+		t.Errorf("the Finished head is %.0f wide, want its whole word (56 or more)", head.W)
+	}
+}
+
+func TestThePagerIsReachableAtEverySize(t *testing.T) {
+	for _, sz := range [][2]int{{windowWidth, windowHeight}, {desktop.MinWindowWidth, desktop.MinWindowHeight}, {windowWidth, desktop.MinWindowHeight}} {
+		f := twoGroupSearch(t, 40)
+		q := desktop.TaskSearchQuery{Page: 1}
+		ts := f.search[q]
+		ts.Pages, ts.Total = 2, 160
+		f.search[q] = ts
+		app, _ := searchApp(t, f)
+		tt := sized(t, app, sz[0], sz[1], false)
+		for range 6 {
+			tt.Scroll(float32(sz[0])/2, 60, 0, 600)
+			tt.Frame()
+		}
+		next, ok := tt.Find("Next")
+		if !ok || next.W == 0 || next.H == 0 || next.Y < 0 || next.Y+next.H > float32(sz[1]) {
+			t.Errorf("%v: Next is at %v (found %v), want it inside the window", sz, next, ok)
+		}
+		if page, ok := tt.Find("Page 1 of 2"); !ok || page.W == 0 {
+			t.Errorf("%v: no visible page count, at %v", sz, page)
+		}
+	}
+}
+
+func TestTheFleetTableHeightIsTheWindowLessSixRows(t *testing.T) {
+	for _, h := range []int{desktop.MinWindowHeight, windowHeight} {
+		f := taskFixture(t)
+		ts := f.tasks[fleetID]
+		ts.Groups = []desktop.TaskGroup{{Name: "Active", Count: 1500, Tasks: manyTaskRows(1500)}}
+		f.tasks[fleetID] = ts
+		tt := sized(t, newApp(t, f), windowWidth, h, false)
+		want := (h - 6*int(taskRowHeight)) / int(taskRowHeight)
+		if got := builtRows(tt); got < want-1 || got > want+2 {
+			t.Errorf("at %d high the table builds %d rows, want about %d (the window less six rows)", h, got, want)
+		}
+	}
+}
+
+func TestTheFleetTableStartsAtTheTopAgainOnAnotherFleet(t *testing.T) {
+	f := taskFixture(t)
+	ts := f.tasks[fleetID]
+	ts.Groups = []desktop.TaskGroup{{Name: "Active", Count: 500, Tasks: manyTaskRows(500)}}
+	f.tasks[fleetID] = ts
+	app := newApp(t, f)
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	row, _ := tt.Find("task t1000")
+	tt.Scroll(row.X+20, row.Y+row.H/2, 0, 2000)
+	tt.Frame()
+	mustNotText(t, tt, "Row 0")
+	app.SelectFleet(secondID)
+	app.SelectFleet(fleetID)
+	tt.Frame()
+	mustText(t, tt, "Row 0")
+}
+
+func TestTheSearchTableStartsAtTheTopAgainOnEnteringTheTasksPage(t *testing.T) {
+	app, _ := searchApp(t, twoGroupSearch(t, 40))
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	row, ok := tt.Find("task t1000")
+	if !ok {
+		t.Fatal("no first row")
+	}
+	tt.Scroll(row.X+20, row.Y+row.H/2, 0, 500)
+	tt.Frame()
+	if _, ok := tt.Find("task t1000"); ok {
+		t.Fatal("the table did not scroll")
+	}
+	app.Show(desktop.TasksScreen)
+	tt.Frame()
+	if _, ok := tt.Find("task t1000"); !ok {
+		t.Errorf("entering the Tasks page again leaves the table scrolled, in %q", tt.Texts())
+	}
+}
+
+func TestAFleetGroupRowStaysAtTheTopWhileItsRowsScroll(t *testing.T) {
+	f := taskFixture(t)
+	ts := f.tasks[fleetID]
+	ts.Groups = []desktop.TaskGroup{
+		{Name: "Active", Count: 60, Tasks: manyTaskRows(60)},
+		{Name: "Done", Count: 60, Tasks: manyTaskRows(120)[60:]},
+	}
+	f.tasks[fleetID] = ts
+	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+	top, ok := tt.Find("group Active")
+	if !ok {
+		t.Fatal("no group row")
+	}
+	row, _ := tt.Find("task t1000")
+	tt.Scroll(row.X+20, row.Y+row.H/2, 0, 500)
+	tt.Frame()
+	head, ok := tt.Find("group Active")
+	if !ok || head.Y > top.Y+1 {
+		t.Errorf("the group row left y=%.0f for %v with its rows", top.Y, head)
+	}
+	if _, ok := tt.Find("task t1000"); ok {
+		t.Error("the first row is still in view: the table did not scroll")
+	}
+}
+
+func TestARowThatIsItsOwnParentLinksUnderItself(t *testing.T) {
+	f := taskFixture(t)
+	ts := f.tasks[fleetID]
+	ts.Groups[0].Tasks[2].Parent = "t3"
+	f.tasks[fleetID] = ts
+	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+	mustText(t, tt, "under t3")
 }
