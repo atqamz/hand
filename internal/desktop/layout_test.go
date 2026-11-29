@@ -474,7 +474,7 @@ func landmark(s string) bool {
 	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer":
 		return true
 	}
-	return named(s) || strings.HasPrefix(s, "Message from ")
+	return named(s) || strings.HasPrefix(s, "Message from ") || strings.HasPrefix(s, "alert ")
 }
 
 func overprinted(v layer) []string {
