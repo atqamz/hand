@@ -59,7 +59,7 @@ const (
 	linuxInk   = 4.4
 	darwinInk  = 4.0
 	windowsInk = 3.3
-	chromeTop  = 100
+	chromeTop  = kit.HeaderHeight + kit.Sheet
 )
 
 type textBox struct {
@@ -236,12 +236,15 @@ func inChrome(h hitBox, width int) bool {
 
 func smallTargets(hits []hitBox, tol tolerance, width int) []string {
 	var out []string
-	for _, h := range hits {
+	for i, h := range hits {
 		if h.Flags&hitClickable == 0 || h.R.W <= 0 || h.R.H <= 0 || resizeGrip(h) {
 			continue
 		}
 		minW, minH, what := tol.linkW, tol.linkH, "link"
 		if inChrome(h, width) {
+			if scrolledAway(hits[:i], h) {
+				continue
+			}
 			minW, minH, what = kit.Control, kit.Control, "control"
 		}
 		if h.R.W < minW || h.R.H < minH {
@@ -249,6 +252,38 @@ func smallTargets(hits []hitBox, tol tolerance, width int) []string {
 		}
 	}
 	return out
+}
+
+func pastClip(hits []hitBox) []string {
+	var out []string
+	for i, h := range hits {
+		if h.Flags&hitClickable == 0 {
+			continue
+		}
+		cy := h.R.Y + h.R.H/2
+		for _, c := range hits[:i] {
+			if c.Flags&hitClip == 0 || c.R.W < 100 || c.R.H < 30 {
+				continue
+			}
+			if h.R.X >= c.R.X && h.R.X < c.R.X+c.R.W && cy >= c.R.Y && cy < c.R.Y+c.R.H && h.R.X+h.R.W > c.R.X+c.R.W+layoutSlack {
+				out = append(out, fmt.Sprintf("hit target %s reaches past the clip %s", describe(h.R), describe(c.R)))
+			}
+		}
+	}
+	return out
+}
+
+func scrolledAway(before []hitBox, h hitBox) bool {
+	cy := h.R.Y + h.R.H/2
+	for _, v := range before {
+		if v.Flags&hitScrollY == 0 || v.R.W < 100 || v.R.H < 100 || h.R.X < v.R.X || h.R.X+h.R.W > v.R.X+v.R.W {
+			continue
+		}
+		if cy < v.R.Y || cy > v.R.Y+v.R.H {
+			return true
+		}
+	}
+	return false
 }
 
 func resizeGrip(h hitBox) bool {

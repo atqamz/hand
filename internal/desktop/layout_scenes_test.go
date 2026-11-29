@@ -97,6 +97,12 @@ func TestLayoutNothingOverflowsTheWindowOrItsPane(t *testing.T) {
 	})
 }
 
+func TestLayoutNoControlReachesPastItsClip(t *testing.T) {
+	eachLayout(t, layoutScenes(), func(t *testing.T, sc layoutScene, sz layoutSize, dark bool, tt *ui.Tester) {
+		report(t, "clip", pastClip(hitsOf(tt)))
+	})
+}
+
 func TestLayoutControlsKeepTheirMinimumHitSize(t *testing.T) {
 	eachLayout(t, layoutScenes(), func(t *testing.T, sc layoutScene, sz layoutSize, dark bool, tt *ui.Tester) {
 		report(t, "hit size", smallTargets(hitsOf(tt), tolerances(), sz.w))
@@ -503,6 +509,40 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 		{"a draggable absolute target wider than a grip", hitClickable | hitAbsolute | hitDraggable, 9, 1},
 	} {
 		if got := smallTargets([]hitBox{box(600, 589, c.w, 32, c.flags)}, tolerance{linkW: 12, linkH: 16}, 1440); len(got) != c.want {
+			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
+		}
+	}
+	scroll := box(625, 140, 399, 500, hitScrollY)
+	for _, c := range []struct {
+		name string
+		hits []hitBox
+		want int
+	}{
+		{"a 20x32 control in the supervisor head row", []hitBox{box(752, 94, 20, 32, hitClickable)}, 1},
+		{"a 32x32 control in the supervisor head row", []hitBox{box(752, 94, 32, 32, hitClickable)}, 0},
+		{"a 32x32 control in the supervisor head row with a 20 px high pill", []hitBox{box(752, 94, 32, 20, hitClickable)}, 1},
+		{"a link scrolled above its conversation viewport", []hitBox{scroll, box(752, 96, 13, 21, hitClickable)}, 0},
+		{"a link drawn above a viewport that comes later", []hitBox{box(752, 96, 13, 21, hitClickable), scroll}, 1},
+		{"a 10x32 target below a viewport that comes first", []hitBox{scroll, box(752, 700, 10, 32, hitClickable)}, 1},
+	} {
+		if got := smallTargets(c.hits, tolerance{linkW: 12, linkH: 16}, 1024); len(got) != c.want {
+			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
+		}
+	}
+	card := box(68, 182, 536, 427, hitClip)
+	for _, c := range []struct {
+		name string
+		hits []hitBox
+		want int
+	}{
+		{"a button wider than its card", []hitBox{card, box(110, 485, 505, 32, hitClickable)}, 1},
+		{"a button that ends at its card's edge", []hitBox{card, box(110, 485, 494, 32, hitClickable)}, 0},
+		{"a button 1 px past its card's edge", []hitBox{card, box(110, 485, 495, 32, hitClickable)}, 1},
+		{"a button wider than a card that comes after it", []hitBox{box(110, 485, 505, 32, hitClickable), card}, 0},
+		{"a wide button below its card", []hitBox{card, box(110, 640, 505, 32, hitClickable)}, 0},
+		{"a button that starts outside the card", []hitBox{card, box(20, 485, 700, 32, hitClickable)}, 0},
+	} {
+		if got := pastClip(c.hits); len(got) != c.want {
 			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
 		}
 	}
