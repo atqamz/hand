@@ -5,28 +5,30 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/atqamz/hand/internal/state"
 )
 
 type needsView struct {
 	supervisorView
-	Controls   bool
-	Base       string
-	Token      string
-	Local      func(string) string
-	Titles     func(string) string
-	Multi      bool
-	Notice     string
-	Waits      []waiting
-	Waiting    int
-	More       int
-	Worst      string
-	WorstText  string
-	WorstWord  string
-	WorstCount int
-	Cleared    string
-	Summary    string
+	Controls     bool
+	Base         string
+	Token        string
+	Local        func(string) string
+	Titles       func(string) string
+	Multi        bool
+	Notice       string
+	Waits        []waiting
+	Waiting      int
+	More         int
+	Worst        string
+	WorstText    string
+	WorstWord    string
+	WorstCount   int
+	Cleared      string
+	Summary      string
+	ClearedToday int
 }
 
 type waitView struct {
@@ -63,6 +65,8 @@ func pick(root any, d state.Decision, needs bool) decidePick {
 	}
 	return decidePick{R: r, D: d, Needs: needs}
 }
+
+var clearedKinds = []string{"decision.answered", "report.acked", "supervisor.keys", "attempt.keys"}
 
 func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView, c viewContext) (needsView, error) {
 	v := needsView{
@@ -217,8 +221,13 @@ func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView, c vi
 			add(waiting{Kind: "stalled", Ref: state.SupervisorRef(sv.Sup.ID), Title: "Supervisor idle for " + u.IdleFor() + " with " + tasks + " and no running attempt", Sup: sv.Sup})
 		}
 	}
+	now := b.now()
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if v.ClearedToday, err = b.st.CountEventsOf(ctx, clearedKinds, midnight); err != nil {
+		return v, err
+	}
 	if len(waits) == 0 {
-		cleared, err := b.st.RecentEventsOf(ctx, []string{"decision.answered", "report.acked", "supervisor.keys", "attempt.keys"}, 1)
+		cleared, err := b.st.RecentEventsOf(ctx, clearedKinds, 1)
 		if err != nil {
 			return v, err
 		}

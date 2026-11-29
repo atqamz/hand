@@ -249,14 +249,15 @@ type APINeedKeys struct {
 }
 
 type APINeeds struct {
-	Waiting    int       `json:"waiting"`
-	More       int       `json:"more"`
-	Worst      string    `json:"worst,omitempty"`
-	WorstWord  string    `json:"worst_word,omitempty"`
-	WorstCount int       `json:"worst_count"`
-	Cleared    string    `json:"cleared,omitempty"`
-	Summary    string    `json:"summary,omitempty"`
-	Items      []APINeed `json:"items"`
+	Waiting      int       `json:"waiting"`
+	More         int       `json:"more"`
+	Worst        string    `json:"worst,omitempty"`
+	WorstWord    string    `json:"worst_word,omitempty"`
+	WorstCount   int       `json:"worst_count"`
+	Cleared      string    `json:"cleared,omitempty"`
+	Summary      string    `json:"summary,omitempty"`
+	ClearedToday int       `json:"cleared_today,omitempty"`
+	Items        []APINeed `json:"items"`
 }
 
 type APIStatus struct {
@@ -2303,14 +2304,15 @@ func apiAsk(card *askCard) *APIAsk {
 
 func apiNeeds(v needsView, now time.Time) APINeeds {
 	out := APINeeds{
-		Waiting:    v.Waiting,
-		More:       v.More,
-		Worst:      v.Worst,
-		WorstWord:  v.WorstWord,
-		WorstCount: v.WorstCount,
-		Cleared:    v.Cleared,
-		Summary:    v.Summary,
-		Items:      make([]APINeed, 0, len(v.Waits)),
+		Waiting:      v.Waiting,
+		More:         v.More,
+		Worst:        v.Worst,
+		WorstWord:    v.WorstWord,
+		WorstCount:   v.WorstCount,
+		Cleared:      v.Cleared,
+		Summary:      v.Summary,
+		ClearedToday: v.ClearedToday,
+		Items:        make([]APINeed, 0, len(v.Waits)),
 	}
 	for _, w := range v.Waits {
 		n := apiNeed(w)

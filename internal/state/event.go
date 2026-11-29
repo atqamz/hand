@@ -100,6 +100,20 @@ func (s *Store) RecentEventsOf(ctx context.Context, kinds []string, limit int) (
 	return events, rows.Err()
 }
 
+func (s *Store) CountEventsOf(ctx context.Context, kinds []string, since time.Time) (int, error) {
+	if len(kinds) == 0 {
+		return 0, fmt.Errorf("%w: give kinds", ErrInvalid)
+	}
+	args := make([]any, 0, len(kinds)+1)
+	for _, k := range kinds {
+		args = append(args, k)
+	}
+	args = append(args, since.UTC().Format("2006-01-02T15:04:05"))
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM event WHERE kind IN (`+strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",")+`) AND at >= ?`, args...).Scan(&n)
+	return n, err
+}
+
 func (s *Store) NoteLuvus(ctx context.Context, kind, detail string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error { return emit(tx, s.stamp(), "luvus."+kind, 0, detail) })
 }

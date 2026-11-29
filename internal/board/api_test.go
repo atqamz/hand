@@ -3748,3 +3748,24 @@ func TestThePhoneDecodesTheNewAnswersWithoutAChange(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIStatusCountsWhatClearedToday(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	h := fx.handler()
+	_, before := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if before.Needs.ClearedToday != 0 {
+		t.Fatalf("cleared_today before any answer = %d", before.Needs.ClearedToday)
+	}
+	apiPost(t, h, "/api/v1/report/r1/ack", nil, token, true)
+	apiPost(t, h, "/api/v1/decision/d1/answer", map[string]string{"choice": "1. Yes, keep it"}, token, true)
+	_, after := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if after.Needs.ClearedToday != 2 {
+		t.Fatalf("cleared_today = %d, want the ack and the answer", after.Needs.ClearedToday)
+	}
+	nextDay := time.Date(frozen.Year(), frozen.Month(), frozen.Day()+1, 0, 1, 0, 0, frozen.Location())
+	fx.options.Now = func() time.Time { return nextDay }
+	_, tomorrow := apiInto[board.APIStatus](t, fx.handler(), "/api/v1/status")
+	if tomorrow.Needs.ClearedToday != 0 {
+		t.Fatalf("cleared_today just after midnight = %d, want 0 though the answers are under 24h old", tomorrow.Needs.ClearedToday)
+	}
+}
