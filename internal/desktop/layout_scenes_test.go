@@ -212,11 +212,25 @@ func rulePairs(img *image.RGBA, dark bool) []rulePair {
 	return out
 }
 
+func nearbyHits(p rulePair, hits []hitBox) string {
+	var b strings.Builder
+	for _, h := range hits {
+		if h.Flags&hitClickable == 0 || h.R.H <= 0 || h.R.H > 60 {
+			continue
+		}
+		if int(h.R.Y) < p.y1-45 || int(h.R.Y+h.R.H) > p.y2+45 || int(h.R.X) > p.hi || int(h.R.X+h.R.W) < p.lo {
+			continue
+		}
+		fmt.Fprintf(&b, "; control %.1f,%.1f %.1fx%.1f", h.R.X, h.R.Y, h.R.W, h.R.H)
+	}
+	return b.String()
+}
+
 func doubledRules(pairs []rulePair, hits []hitBox, tol tolerance) []string {
 	var out []string
 	for _, p := range pairs {
 		if !ownBorder(p, hits, tol) {
-			out = append(out, p.String())
+			out = append(out, p.String()+nearbyHits(p, hits))
 		}
 	}
 	return out
