@@ -555,7 +555,7 @@ func inkContrast(img *image.RGBA, r ui.Rect) (float64, bool) {
 			counts[px(x, y)]++
 		}
 	}
-	if inner := rect.Inset(1); rect.Dx() >= 5 && rect.Dy() >= 5 {
+	if inner := rect.Inset(2); rect.Dx() >= 7 && rect.Dy() >= 7 {
 		solid := true
 		first := px(inner.Min.X, inner.Min.Y)
 		for y := inner.Min.Y; y < inner.Max.Y && solid; y++ {

@@ -579,6 +579,17 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 			bar.SetRGBA(x, y, c)
 		}
 	}
+	outline := image.NewRGBA(bar.Bounds())
+	for i := 0; i < len(outline.Pix); i += 4 {
+		outline.Pix[i], outline.Pix[i+1], outline.Pix[i+2], outline.Pix[i+3] = 255, 255, 255, 255
+	}
+	for y := 2; y < 38; y++ {
+		for x := 6; x < 13; x++ {
+			if y < 4 || y >= 36 || x < 8 || x >= 11 {
+				outline.SetRGBA(x, y, color.RGBA{190, 190, 190, 255})
+			}
+		}
+	}
 	for _, c := range []struct {
 		name string
 		text string
@@ -586,11 +597,12 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 		low  bool
 	}{
 		{"a solid mark with a blended edge row", "supervisor.stopped 1m0s", bar, false},
+		{"an outlined mark whose border straddles two pixel rows", "supervisor.stopped 1m0s", outline, false},
 		{"a faint glyph with no letter or digit", "–", paint(func(*image.RGBA) {}), false},
 		{"the same faint ink under a word", "ab", paint(func(*image.RGBA) {}), true},
 	} {
 		r := ui.Rect{X: 0, Y: 0, W: 60, H: 20}
-		if c.img == bar {
+		if c.img == bar || c.img == outline {
 			r = ui.Rect{X: 6, Y: 2, W: 7, H: 36}
 		}
 		got := lowContrast(layer{texts: []textBox{{c.text, r}}}, c.img, tolerance{ink: 4.0})
