@@ -173,14 +173,65 @@ func TestACutTitleNamesItselfOnHover(t *testing.T) {
 }
 
 func TestTheFinishedHeadIsNotCut(t *testing.T) {
-	app, _ := searchApp(t, twoGroupSearch(t, 4))
-	tt := sized(t, app, windowWidth, windowHeight, false)
-	head, ok := tt.Find("Finished")
-	if !ok {
-		t.Fatal("no Finished column head")
+	for _, projects := range []int{1, 2} {
+		f := twoGroupSearch(t, 4)
+		st := f.status[fleetID]
+		st.Projects = projects
+		f.status[fleetID] = st
+		app, _ := searchApp(t, f)
+		tt := sized(t, app, windowWidth, windowHeight, false)
+		head, ok := tt.Find("Finished")
+		if !ok {
+			t.Fatalf("%d projects: no Finished column head", projects)
+		}
+		if head.W < 56 {
+			t.Errorf("%d projects: the Finished head is %.0f wide, want its whole word (56 or more)", projects, head.W)
+		}
 	}
-	if head.W < 56 {
-		t.Errorf("the Finished head is %.0f wide, want its whole word (56 or more)", head.W)
+}
+
+func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
+	for _, projects := range []int{1, 2} {
+		f := taskFixture(t)
+		st := f.status[fleetID]
+		st.Projects = projects
+		f.status[fleetID] = st
+		tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+		least := float32(56 + 68 + 200 + 104 + 132)
+		if projects > 1 {
+			least += 96
+		}
+		var shown, left int
+		for w := 860; w <= 1700; w += 3 {
+			tt.SetSize(w, windowHeight)
+			for range 4 {
+				tt.Frame()
+			}
+			state, ok1 := tt.Find("State")
+			title, ok2 := tt.Find("Title")
+			delivered, ok3 := tt.Find("Delivered")
+			if !ok1 || !ok2 || !ok3 {
+				continue
+			}
+			span := delivered.X - state.X + 104
+			if activity, has := tt.Find("Activity"); has {
+				shown++
+				if got := activity.X - title.X; got < 199 {
+					t.Fatalf("%d projects, width %d: Activity leaves the title %.0f, want at least 200", projects, w, got)
+				}
+				if got := delivered.X - activity.X; got < 79 {
+					t.Fatalf("%d projects, width %d: the Activity column is %.0f wide, want at least 80", projects, w, got)
+				}
+			} else {
+				left++
+				if span >= least+16 {
+					t.Fatalf("%d projects, width %d: Activity is left out of a table %.0f wide, which holds it with the title (%.0f)", projects, w, span, least)
+				}
+			}
+		}
+		if shown == 0 || left == 0 {
+			t.Errorf("%d projects: Activity was shown at %d widths and left out at %d, want both", projects, shown, left)
+		}
 	}
 }
 

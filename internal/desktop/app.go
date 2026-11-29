@@ -220,6 +220,7 @@ type App struct {
 	projectsFails  int
 	projectsSkip   int
 	searchScroll   ui.ScrollState
+	taskW, searchW float32
 	taskList       ui.ListState
 	searchList     ui.ListState
 	base           Screen

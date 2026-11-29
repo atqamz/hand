@@ -102,14 +102,18 @@ type taskColumn struct {
 
 const taskTitleMin = 200
 
-func (a *App) taskRoom(c *ui.Context, page bool) float32 {
+func (a *App) tableWidth(search bool) *float32 {
+	if search {
+		return &a.searchW
+	}
+	return &a.taskW
+}
+
+func (a *App) taskRoom(c *ui.Context, search bool) float32 {
+	if got := *a.tableWidth(search); got > 0 {
+		return got
+	}
 	w, _ := c.Size()
-	if page || a.narrow {
-		return min(w-2*kit.Space20, kit.Measure)
-	}
-	if a.workW > 0 {
-		return a.workW - 2*kit.Space20
-	}
 	return w
 }
 
@@ -154,14 +158,22 @@ func (a *App) taskTable(c *ui.Context, p palette, st *ui.ListState, lines []task
 		}
 		return lines[i].row.Ref
 	}
-	return ui.Table(c, st, heads, len(lines), func(i, col int) {
-		l := lines[i]
-		if l.head {
-			a.taskGroupHead(c, p, l)
-			return
-		}
-		a.taskCell(c, p, l, cols[col].kind)
-	}).Label("Tasks")
+	var tbl ui.Element
+	box := ui.Column(c).Children(func() {
+		tbl = ui.Table(c, st, heads, len(lines), func(i, col int) {
+			l := lines[i]
+			if l.head {
+				a.taskGroupHead(c, p, l)
+				return
+			}
+			a.taskCell(c, p, l, cols[col].kind)
+		}).Label("Tasks")
+	})
+	if w, slot := box.Bounds().W, a.tableWidth(search); w > 0 && w != *slot {
+		*slot = w
+		c.Invalidate()
+	}
+	return tbl
 }
 
 func (a *App) taskGroupHead(c *ui.Context, p palette, l taskLine) {
