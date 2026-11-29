@@ -23,6 +23,8 @@ const (
 	hitFocusable   = 1 << 1
 	hitEditable    = 1 << 2
 	hitScrollY     = 1 << 5
+	hitAbsolute    = 1 << 8
+	hitDraggable   = 1 << 12
 	hitClip        = 1<<6 | 1<<7
 	hitDisabled    = 1 << 9
 	hitModal       = 1 << 22
@@ -235,7 +237,7 @@ func inChrome(h hitBox, width int) bool {
 func smallTargets(hits []hitBox, tol tolerance, width int) []string {
 	var out []string
 	for _, h := range hits {
-		if h.Flags&hitClickable == 0 || h.R.W <= 0 || h.R.H <= 0 {
+		if h.Flags&hitClickable == 0 || h.R.W <= 0 || h.R.H <= 0 || resizeGrip(h) {
 			continue
 		}
 		minW, minH, what := tol.linkW, tol.linkH, "link"
@@ -249,7 +251,14 @@ func smallTargets(hits []hitBox, tol tolerance, width int) []string {
 	return out
 }
 
-const railWidth = 56
+func resizeGrip(h hitBox) bool {
+	return h.Flags&hitFocusable == 0 && h.Flags&hitAbsolute != 0 && h.Flags&hitDraggable != 0 && h.R.W <= gripWidth
+}
+
+const (
+	railWidth = 56
+	gripWidth = 8
+)
 
 func inRail(h hitBox) bool { return h.R.X+h.R.W <= railWidth+layoutSlack }
 
@@ -454,6 +463,9 @@ func strayed(v layer) []string {
 			}
 			mid := x.R.Y + x.R.H/2
 			if mid < l.R.Y || mid > l.R.Y+l.R.H || inside(x.R, l.R) {
+				continue
+			}
+			if strings.HasPrefix(l.Text, "task ") && x.R.X+x.R.W <= l.R.X+layoutSlack {
 				continue
 			}
 			held := false

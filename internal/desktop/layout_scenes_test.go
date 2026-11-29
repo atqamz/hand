@@ -267,10 +267,10 @@ func TestLayoutNestedTasksIndentPastTheirParent(t *testing.T) {
 					click(t, tt, "Tasks")
 				}
 				x := map[string]float32{}
-				for _, ref := range []string{"t10", "t11", "t12"} {
-					r, ok := tt.Find(ref)
+				for ref, title := range map[string]string{"t10": "Ship the nightly export pipeline", "t11": "Write the nightly job", "t12": "Retry the upload when the bucket is busy"} {
+					r, ok := tt.Find(title)
 					if !ok {
-						t.Fatalf("no row for %s in %q", ref, tt.Texts())
+						t.Fatalf("no title for %s in %q", ref, tt.Texts())
 					}
 					x[ref] = r.X
 				}
@@ -476,6 +476,35 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 
 	box := func(x, y, w, h float32, flags uint32) hitBox {
 		return hitBox{R: ui.Rect{X: x, Y: y, W: w, H: h}, Flags: flags}
+	}
+	for _, c := range []struct {
+		name string
+		ref  textBox
+		want int
+	}{
+		{"a ref in the column left of its task's title", label("t1", 142, 661, 52, 17), 0},
+		{"a ref drawn to the right of its task's title", label("t1", 640, 661, 20, 17), 1},
+		{"a ref straddling its task's title", label("t1", 200, 661, 52, 17), 1},
+	} {
+		got := strayed(layer{texts: []textBox{label("task t1", 214, 660, 412, 20), c.ref}})
+		if len(got) != c.want {
+			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		flags uint32
+		w     float32
+		want  int
+	}{
+		{"a pointer-only 8 px resize grip", hitClickable | hitAbsolute | hitDraggable, 8, 0},
+		{"a focusable draggable absolute 8 px target", hitClickable | hitFocusable | hitAbsolute | hitDraggable, 8, 1},
+		{"a clickable 8 px target that is not a grip", hitClickable, 8, 1},
+		{"a draggable absolute target wider than a grip", hitClickable | hitAbsolute | hitDraggable, 9, 1},
+	} {
+		if got := smallTargets([]hitBox{box(600, 589, c.w, 32, c.flags)}, tolerance{linkW: 12, linkH: 16}, 1440); len(got) != c.want {
+			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
+		}
 	}
 	paint := func(extra func(img *image.RGBA)) *image.RGBA {
 		img := image.NewRGBA(image.Rect(0, 0, 60, 20))
