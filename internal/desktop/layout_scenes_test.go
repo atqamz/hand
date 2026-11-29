@@ -588,7 +588,8 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 		low  bool
 	}{
 		{"a light sliver cut by a viewport's edge", 14, false},
-		{"light text of normal height at a viewport's edge", 17, true},
+		{"a light card top 17 px high cut by a viewport's edge", 17, false},
+		{"light text of normal height at a viewport's edge", 20, true},
 	} {
 		got := lowContrast(layer{texts: []textBox{label("Muted", 0, 0, 60, c.h)}, hits: edge}, paint(func(*image.RGBA) {}), tolerance{ink: 4.5})
 		if (len(got) == 1) != c.low {

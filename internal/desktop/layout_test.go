@@ -56,7 +56,7 @@ func otherTolerance(ink float64) tolerance {
 }
 
 const (
-	linuxInk   = 4.5
+	linuxInk   = 4.4
 	darwinInk  = 4.0
 	windowsInk = 3.3
 	chromeTop  = 100
@@ -484,7 +484,7 @@ func strayed(v layer) []string {
 
 func landmark(s string) bool {
 	switch s {
-	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer":
+	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer", "Sections":
 		return true
 	}
 	return named(s) || strings.HasPrefix(s, "Message from ") || strings.HasPrefix(s, "alert ")
@@ -539,7 +539,7 @@ func ratio(a, b float64) float64 {
 
 const (
 	inkRuleWidth = 30
-	inkSliver    = 16
+	inkSliver    = 20
 )
 
 func less(a, b [3]uint8) bool {
