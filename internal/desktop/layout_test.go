@@ -375,6 +375,18 @@ func atClipEdge(r ui.Rect, hits []hitBox) bool {
 	return false
 }
 
+func atScrollTop(r ui.Rect, hits []hitBox) bool {
+	for _, h := range hits {
+		if h.Flags&hitScrollY == 0 || h.R.W < 100 || h.R.H < 100 || r.X < h.R.X || r.X >= h.R.X+h.R.W {
+			continue
+		}
+		if r.Y <= h.R.Y+1 && r.Y+r.H > h.R.Y {
+			return true
+		}
+	}
+	return false
+}
+
 func abs32(f float32) float32 {
 	if f < 0 {
 		return -f
@@ -459,10 +471,10 @@ func strayed(v layer) []string {
 
 func landmark(s string) bool {
 	switch s {
-	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source":
+	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer":
 		return true
 	}
-	return named(s)
+	return named(s) || strings.HasPrefix(s, "Message from ")
 }
 
 func overprinted(v layer) []string {
@@ -603,7 +615,7 @@ func lowContrast(v layer, img *image.RGBA, tol tolerance) []string {
 	held := holders(v.texts)
 	var out []string
 	for i, a := range v.texts {
-		if disabledAt(v.hits, a.R) || held[i] > 0 || a.R.H < inkSliver && atClipEdge(a.R, v.hits) {
+		if disabledAt(v.hits, a.R) || held[i] > 0 || a.R.H < inkSliver && atClipEdge(a.R, v.hits) || atScrollTop(a.R, v.hits) {
 			continue
 		}
 		if strings.TrimSpace(a.Text) == "" || a.R.H > 120 || a.R.W*a.R.H > 60000 || a.R.W <= 0 || a.R.H < tol.textH {

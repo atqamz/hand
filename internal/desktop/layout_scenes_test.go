@@ -566,6 +566,20 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 			t.Fatalf("%s: flagged %v, want %v: %q", c.name, len(got) == 1, c.low, got)
 		}
 	}
+	for _, c := range []struct {
+		name string
+		top  float32
+		low  bool
+	}{
+		{"light text flush with the top of a scroll panel, under its fade", 0, false},
+		{"light text partly scrolled above a scroll panel", 10, false},
+		{"light text 20 px below the top of a scroll panel", -20, true},
+	} {
+		got := lowContrast(layer{texts: []textBox{label("Muted", 0, 0, 60, 17.4)}, hits: []hitBox{box(0, c.top, 300, 300, hitScrollY|hitClip)}}, paint(func(*image.RGBA) {}), tolerance{ink: 4.5})
+		if (len(got) == 1) != c.low {
+			t.Fatalf("%s: flagged %v, want %v: %q", c.name, len(got) == 1, c.low, got)
+		}
+	}
 	scroller := box(100, 150, 400, 400, hitScrollY|hitClip)
 	header := []textBox{label("Header", 160, 80, 0, 0)}
 	for _, c := range []struct {
