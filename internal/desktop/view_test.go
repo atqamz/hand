@@ -31,6 +31,7 @@ func newDesktop(connect func() (desktop.ReadModel, error)) *desktop.App {
 }
 
 func newTester(app *desktop.App) *ui.Tester {
+	desktop.NewWindow(app)
 	return ui.NewTester(app.View, windowWidth, windowHeight)
 }
 
