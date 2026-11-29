@@ -2,8 +2,10 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -178,6 +180,7 @@ func (a *App) taskMain(c *ui.Context, k kit.Colors, p palette, asideFirst bool) 
 				a.actionCard(c, p)
 				a.taskHead(c, p)
 				a.taskWaiting(c, p)
+				a.attemptTimeline(c, p)
 				if asideFirst {
 					a.taskAside(c, p)
 				}
@@ -539,6 +542,140 @@ func (a *App) answeredDecision(c *ui.Context, k kit.Colors, p palette, d Decisio
 			})
 		})
 	})
+}
+
+type attemptBar struct {
+	ref, state string
+	left       float32
+	width      float32
+	live       bool
+	took       time.Duration
+	row        AttemptRow
+}
+
+func attemptBars(rows []AttemptRow, now time.Time) (bars []attemptBar, first, last time.Time) {
+	type span struct {
+		row        AttemptRow
+		start, end time.Time
+		live       bool
+	}
+	var spans []span
+	for _, r := range rows {
+		start, ok := parseAt(r.CreatedAt)
+		if !ok {
+			continue
+		}
+		s := span{row: r, start: start, end: now, live: r.EndedAt == ""}
+		if !s.live {
+			s.end = start
+			if end, ok := parseAt(r.EndedAt); ok {
+				s.end = end
+			}
+		}
+		if s.end.Before(start) {
+			s.end = start
+		}
+		spans = append(spans, s)
+	}
+	slices.SortStableFunc(spans, func(x, y span) int { return x.start.Compare(y.start) })
+	if len(spans) > 0 {
+		first, last = spans[0].start, spans[0].end
+	}
+	for _, s := range spans {
+		if s.end.After(last) {
+			last = s.end
+		}
+	}
+	total := last.Sub(first).Seconds()
+	for _, s := range spans {
+		b := attemptBar{ref: s.row.Ref, state: s.row.State, live: s.live, took: s.end.Sub(s.start), row: s.row}
+		if total > 0 {
+			b.left = float32(s.start.Sub(first).Seconds() / total)
+			b.width = float32(s.end.Sub(s.start).Seconds() / total)
+		}
+		bars = append(bars, b)
+	}
+	return bars, first, last
+}
+
+func attemptElapsed(d time.Duration) string {
+	m := int(d / time.Minute)
+	switch {
+	case m < 1:
+		return "<1m"
+	case m < 60:
+		return strconv.Itoa(m) + "m"
+	}
+	return strconv.Itoa(m/60) + "h " + strconv.Itoa(m%60) + "m"
+}
+
+func (a *App) attemptTimeline(c *ui.Context, p palette) {
+	bars, first, last := attemptBars(a.Task.Attempts, a.now())
+	if len(bars) == 0 {
+		return
+	}
+	live := false
+	for _, b := range bars {
+		live = live || b.live
+	}
+	end := stamp(last.Format(time.RFC3339))
+	if live {
+		end = "now"
+	}
+	ui.Column(c).Gap(kit.Space4).Label("attempts over time").Children(func() {
+		a.asideHead(c, p, "Attempts over time")
+		ui.Column(c).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(p.line).Children(func() {
+			for _, b := range bars {
+				a.attemptLane(c, p, b)
+			}
+		})
+		ui.Row(c).Gap(kit.Space8).Children(func() {
+			ui.Box(c).Width(kit.AttemptLabel).Shrink(0)
+			ui.Row(c).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, stamp(first.Format(time.RFC3339))).Font(kit.Mono).FontSize(kit.Meta.Size).
+					TextColor(p.neutral).FontFeatures("tnum")
+				ui.Spacer(c)
+				ui.Text(c, end).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral).FontFeatures("tnum")
+			})
+			ui.Box(c).Width(kit.AttemptSpan).Shrink(0)
+		})
+	})
+}
+
+func (a *App) attemptLane(c *ui.Context, p palette, b attemptBar) {
+	tip := shownText(b.ref) + " " + attemptLine(AttemptRow(b.row)) + ", " + attemptStatus(b.row) + ", " +
+		attemptElapsed(b.took)
+	if b.live {
+		tip += " so far"
+	}
+	lane := ui.ButtonBase(c.Key("attempt-bar:"+b.ref)).FillWidth().Height(kit.AttemptLane).
+		Gap(kit.Space8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
+		Cursor(ui.CursorPointer).Label("attempt bar " + b.ref + ", " + stateWord(b.state))
+	lane.Children(func() {
+		ui.Row(c).Width(kit.AttemptLabel).Shrink(0).Gap(kit.Space6).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, stateIcon(b.state)).TextColor(stateColor(b.state, p))
+			ui.Text(c, shownText(b.ref)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.accent).SingleLine()
+			ui.Text(c, stateWord(b.state)).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine().
+				Ellipsis("…").MinWidth(0)
+		})
+		ui.Box(c).Grow(1).MinWidth(0).Height(kit.AttemptLane).Clip().Children(func() {
+			ui.Box(c).Absolute().Left(0).Right(0).Top((kit.AttemptLane - 1) / 2).Height(1).Background(p.line)
+			bar := ui.Box(c).Absolute().Top((kit.AttemptLane - kit.AttemptBar) / 2).Height(kit.AttemptBar).
+				Radius(kit.RadiusXS).LeftPercent(b.left * 100).WidthPercent(b.width * 100).
+				MinWidth(kit.AttemptMin).Tooltip(tip).Label(tip)
+			if b.live {
+				bg, fg := toneColors(b.state, p)
+				bar.Background(bg).BorderWidth(1).BorderColor(fg)
+			} else {
+				bar.Background(stateColor(b.state, p))
+			}
+		})
+		ui.Text(c, attemptElapsed(b.took)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral).
+			FontFeatures("tnum").Width(kit.AttemptSpan).Shrink(0).TextAlign(ui.End)
+	})
+	if lane.Clicked() {
+		a.OpenRef(b.ref)
+	}
 }
 
 func (a *App) taskWaiting(c *ui.Context, p palette) {
