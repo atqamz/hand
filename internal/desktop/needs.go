@@ -501,8 +501,27 @@ func (a *App) railHints(c *ui.Context, k kit.Colors, items []Need, open string) 
 	if len(items) > 1 {
 		hints = append(hints, hint{"J K", "J and K", "move"})
 	}
-	if isOpen && (focus.Kind == "blocked" || focus.Kind == "worker" || focus.Kind == "decision") {
+	switch {
+	case isOpen && (focus.Kind == "blocked" || focus.Kind == "worker"):
 		hints = append(hints, hint{"1–9", "1 to 9", "answer"})
+	case isOpen && focus.Kind == "decision":
+		var keys []string
+		digits := true
+		if a.Decision.Decision.Ref == focus.Decision && a.Decision.Decision.Status == "open" {
+			for _, o := range a.Decision.Options {
+				if _, _, ok := choicePress(o.Key); ok {
+					keys = append(keys, o.Key)
+					digits = digits && o.Key >= "0" && o.Key <= "9"
+				}
+			}
+		}
+		switch {
+		case len(keys) == 0:
+		case digits:
+			hints = append(hints, hint{"1–9", "1 to 9", "answer"})
+		default:
+			hints = append(hints, hint{strings.Join(keys, " "), "Keys " + strings.Join(keys, ", "), "answer"})
+		}
 	}
 	if focus.Kind == "report" {
 		hints = append(hints, hint{"A", "A", "mark read"})
@@ -572,7 +591,7 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 		return max(1, int((w+kit.TicketGap)/(kit.TicketWidth+kit.TicketGap)))
 	}
 	visible := fit(width)
-	if len(slots) > visible {
+	if len(slots) > visible || a.Status.Needs.More > 0 {
 		visible = fit(width - railMoreWidth)
 	}
 	at := slices.IndexFunc(slots, func(s railSlot) bool { return s.ghost < 0 && needKey(s.need) == focus })
@@ -601,7 +620,10 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 				if kit.TicketGhost(c, k, a.ticketSpec(g.need, false), g.leaving) {
 					gone = append(gone, s.ghost)
 				}
-				g.leaving = true
+				if !g.leaving {
+					g.leaving = true
+					c.Invalidate()
+				}
 				continue
 			}
 			key := needKey(s.need)
@@ -621,6 +643,9 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 		}
 	}
 	slices.Sort(gone)
+	if len(gone) > 0 {
+		c.Invalidate()
+	}
 	for i := len(gone) - 1; i >= 0; i-- {
 		a.railGhosts = slices.Delete(a.railGhosts, gone[i], gone[i]+1)
 	}

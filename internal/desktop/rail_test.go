@@ -728,8 +728,6 @@ func TestAGhostKeepsThePlaceOfTheTicketThatLeft(t *testing.T) {
 				before[ref] = ticketX(t, tt, label)
 			}
 			refreshWith(app, tt, f, without(gone))
-			tt.Advance(kit.SpikeFor / 4)
-			tt.Frame()
 			for ref, label := range labels {
 				if ref == gone {
 					continue
@@ -825,7 +823,8 @@ func TestJAndKStayWithAnOptionKeyedWithThemWhileItsAnswerIsOnItsWay(t *testing.T
 		tt.Frame()
 		drain()
 		mustText(t, tt, "Sending…")
-		mustText(t, tt, "1 to 9: answer")
+		mustText(t, tt, "Keys J, K: answer")
+		mustNotText(t, tt, "1 to 9: answer")
 		mustNotText(t, tt, "A: mark read")
 		mustNotText(t, tt, "Mark read")
 		mustNotText(t, tt, "View a2")
@@ -874,5 +873,45 @@ func TestTheHeadHintsNameOnlyWhatTheFocusedTicketTakes(t *testing.T) {
 	one := newTester(newApp(t, withItems(t, reportAged("r1", time.Hour))))
 	if has(one, "J and K: move") {
 		t.Fatalf("one ticket offers J and K: %q", one.Texts())
+	}
+}
+
+func TestTheOverflowCountKeepsRoomWhenEveryListedTicketFits(t *testing.T) {
+	items := make([]desktop.Need, 0, 5)
+	for i := range 5 {
+		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
+	}
+	f := needsWith(t, func(st *desktop.Status) {
+		st.Needs.Items = items
+		st.Needs.More = 3
+	})
+	tt := sized(t, newApp(t, f), 1180, windowHeight, false)
+	tt.Frame()
+	shown := 0
+	for i := 1; i <= 5; i++ {
+		if _, ok := tt.Find(fmt.Sprintf("Report r%d", i)); ok {
+			shown++
+		}
+	}
+	if shown != 4 {
+		t.Fatalf("%d tickets shown beside the count, want 4", shown)
+	}
+	mustText(t, tt, "4 more waiting")
+}
+
+func TestAGhostAsksForTheFramesOfItsExit(t *testing.T) {
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	tt := newTester(app)
+	f.mu.Lock()
+	st := f.status[fleetID]
+	without("d1")(&st)
+	st.Needs.Waiting = len(st.Needs.Items)
+	f.status[fleetID] = st
+	f.mu.Unlock()
+	app.Refresh()
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatal("no frame is pending after a ticket became a ghost, so its exit would wait for an unrelated frame")
 	}
 }
