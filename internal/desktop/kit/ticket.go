@@ -85,8 +85,6 @@ func Ticket(c *ui.Context, k Colors, s TicketSpec) bool {
 	return el.Clicked() && !s.Inert
 }
 
-// TicketGhost draws a ticket that left the rail and pulls it up and out;
-// leaving is false on the first frame, so the motion starts from the whole ticket.
 func TicketGhost(c *ui.Context, k Colors, s TicketSpec, leaving bool) (done bool) {
 	holder := ui.Row(c.Key("ghost:" + s.Key)).Shrink(0).Clip().AlignItems(ui.Start)
 	target := float32(0)

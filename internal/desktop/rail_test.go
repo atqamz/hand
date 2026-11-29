@@ -277,6 +277,70 @@ func TestDigitsPressTheAnswerOfTheOpenBlockedTicketLikeItsButton(t *testing.T) {
 	}
 }
 
+func rekeyed(t *testing.T, kind string, labels, keys []string) *fixture {
+	t.Helper()
+	var f *fixture
+	if kind == "blocked" {
+		f = blockedScreen(t, true)
+	} else {
+		f = workerScreen(t)
+	}
+	options := make([]desktop.AskOption, len(labels))
+	for i := range labels {
+		options[i] = desktop.AskOption{Label: labels[i], Keys: []string{keys[i]}}
+	}
+	st := f.status[fleetID]
+	if kind == "blocked" {
+		sup := *st.Supervisor
+		sup.Ask = &desktop.Ask{Question: "Do you want to proceed?", Options: options}
+		st.Supervisor = &sup
+	}
+	items := slices.Clone(st.Needs.Items)
+	items[0].Options = options
+	items[0].Keys = &desktop.NeedKeys{Options: options, Revision: items[0].Keys.Revision, Digest: items[0].Keys.Digest, Pressed: items[0].Keys.Pressed}
+	st.Needs.Items = items
+	f.status[fleetID] = st
+	return f
+}
+
+func pressed(f *fixture) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.attemptKey != "" {
+		return []string{f.attemptKey}
+	}
+	return slices.Clone(f.keys)
+}
+
+func TestADigitNoAnswerCarriesPressesNothingEvenWhenAnotherAnswerSitsAtThatPlace(t *testing.T) {
+	for _, kind := range []string{"blocked", "worker"} {
+		t.Run(kind, func(t *testing.T) {
+			f := rekeyed(t, kind, []string{"3 Yes", "1 No"}, []string{"3", "1"})
+			tt := newTester(newApp(t, f))
+			tt.Key(0, ui.Key2)
+			tt.Frame()
+			if got := pressed(f); len(got) != 0 {
+				t.Fatalf("2 pressed %q although no answer is labelled 2", got)
+			}
+			tt.Key(0, ui.Key1)
+			tt.Frame()
+			if got := pressed(f); !slices.Equal(got, []string{"1"}) {
+				t.Fatalf("1 pressed %q, want the answer keyed 1", got)
+			}
+		})
+	}
+}
+
+func TestADigitFallsBackToTheAnswerAtThatPlaceWhenNoAnswerIsKeyedWithDigits(t *testing.T) {
+	f := rekeyed(t, "blocked", []string{"Up", "Down"}, []string{"up", "down"})
+	tt := newTester(newApp(t, f))
+	tt.Key(0, ui.Key2)
+	tt.Frame()
+	if got := pressed(f); !slices.Equal(got, []string{"down"}) {
+		t.Fatalf("2 pressed %q, want the second answer", got)
+	}
+}
+
 func TestADigitPressesTheAnswerLabelledWithIt(t *testing.T) {
 	f := blockedScreen(t, true)
 	tt := newTester(newApp(t, f))
@@ -310,23 +374,35 @@ func TestDigitsDoNothingOnATicketThatTakesNoAnswer(t *testing.T) {
 }
 
 func TestTheRailKeysStayOutOfTheComposer(t *testing.T) {
-	f := goldenFixture(t)
-	app := newApp(t, f)
-	tt := newTester(app)
-	click(t, tt, "Message the supervisor")
-	for _, k := range []struct {
-		key  ui.Key
+	cases := []struct {
+		name string
+		f    func(t *testing.T) *fixture
+		keys []ui.Key
 		text string
-	}{{ui.KeyJ, "j"}, {ui.KeyK, "k"}, {ui.KeyA, "a"}, {ui.Key1, "1"}} {
-		tt.TypeKey(0, k.key, k.text)
+	}{
+		{"failure first", goldenFixture, []ui.Key{ui.KeyJ, ui.KeyK}, "jk"},
+		{"report first", func(t *testing.T) *fixture {
+			return withItems(t, reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour))
+		}, []ui.Key{ui.KeyJ, ui.KeyK, ui.KeyA}, "jka"},
+		{"blocked first", func(t *testing.T) *fixture { return blockedScreen(t, true) }, []ui.Key{ui.KeyJ, ui.KeyK, ui.Key1, ui.Key2}, "jk12"},
 	}
-	tt.Frame()
-	if app.Draft != "jka1" {
-		t.Fatalf("the composer holds %q, want jka1", app.Draft)
-	}
-	mustText(t, tt, "View a2")
-	if f.count("ack:r1") != 0 || len(f.keys) != 0 {
-		t.Fatalf("typing in the composer acted on a ticket")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := tc.f(t)
+			app := newApp(t, f)
+			tt := newTester(app)
+			click(t, tt, "Message the supervisor")
+			for i, k := range tc.keys {
+				tt.TypeKey(0, k, tc.text[i:i+1])
+			}
+			tt.Frame()
+			if app.Draft != tc.text {
+				t.Fatalf("the composer holds %q, want %q", app.Draft, tc.text)
+			}
+			if n := f.count("ack:r1") + f.count("ack:r2"); n != 0 || len(pressed(f)) != 0 {
+				t.Fatalf("typing in the composer acted on a ticket: %d acks, keys %q", n, pressed(f))
+			}
+		})
 	}
 }
 
@@ -610,5 +686,195 @@ func TestTwoTicketsLeavingInTheOtherOrderTheyWereClearedDoNotBreakTheRail(t *tes
 	}
 	if !hasTextNode(tt, "Report r3") {
 		t.Errorf("the live ticket is gone: %q", tt.Texts())
+	}
+}
+
+func TestTheSpikeLastsOneHundredAndEightyMilliseconds(t *testing.T) {
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	tt := newTester(app)
+	refreshWith(app, tt, f, without("d1"))
+	elapsed := 0
+	step := func(to int) {
+		for ; elapsed < to; elapsed += 10 {
+			tt.Advance(10 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	step(170)
+	if !hasTextNode(tt, "d1") {
+		t.Fatalf("the cleared ticket was gone after %dms: %q", elapsed, tt.Texts())
+	}
+	step(220)
+	if hasTextNode(tt, "d1") {
+		t.Fatalf("the cleared ticket was still there after %dms: %q", elapsed, tt.Texts())
+	}
+}
+
+func TestAGhostKeepsThePlaceOfTheTicketThatLeft(t *testing.T) {
+	labels := map[string]string{
+		"a2": "Failure a2: Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump",
+		"d1": "Decision d1: " + decisionTitle,
+		"r1": "Report r1: " + reportTitle,
+		"r2": "Report r2: Halfway there",
+	}
+	for _, gone := range []string{"a2", "d1", "r1", "r2"} {
+		t.Run(gone, func(t *testing.T) {
+			f := goldenFixture(t)
+			app := newApp(t, f)
+			tt := newTester(app)
+			before := map[string]float32{}
+			for ref, label := range labels {
+				before[ref] = ticketX(t, tt, label)
+			}
+			refreshWith(app, tt, f, without(gone))
+			tt.Advance(kit.SpikeFor / 4)
+			tt.Frame()
+			for ref, label := range labels {
+				if ref == gone {
+					continue
+				}
+				if x := ticketX(t, tt, label); x != before[ref] {
+					t.Errorf("with %s leaving, %s moved from %v to %v", gone, ref, before[ref], x)
+				}
+			}
+		})
+	}
+}
+
+func TestTheOverflowCountKeepsRoomBesideTheLastTicket(t *testing.T) {
+	items := make([]desktop.Need, 0, 8)
+	for i := range 8 {
+		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
+	}
+	tt := sized(t, newApp(t, withItems(t, items...)), 1180, windowHeight, false)
+	tt.Frame()
+	shown := 0
+	for i := 1; i <= 8; i++ {
+		if _, ok := tt.Find(fmt.Sprintf("Report r%d", i)); ok {
+			shown++
+		}
+	}
+	if shown != 4 {
+		t.Fatalf("%d tickets shown beside the count, want 4 (a fifth would push the count out of the rail)", shown)
+	}
+	mustText(t, tt, "4 more waiting")
+}
+
+func busyDecision(t *testing.T, f *fixture) (*ui.Tester, func()) {
+	t.Helper()
+	app := newApp(t, f)
+	posted := make(chan func(), 32)
+	app.Post = func(fn func()) { posted <- fn }
+	tt := newTester(app)
+	drain := func() {
+		for {
+			select {
+			case fn := <-posted:
+				fn()
+			case <-time.After(100 * time.Millisecond):
+				tt.Frame()
+				return
+			}
+		}
+	}
+	tt.Key(0, ui.KeyJ)
+	tt.Frame()
+	drain()
+	mustText(t, tt, "Send answer")
+	f.actionBlock = make(chan struct{})
+	t.Cleanup(func() { close(f.actionBlock) })
+	return tt, drain
+}
+
+func TestEnterDoesNotCloseTheTicketWhileItsAnswerIsOnItsWay(t *testing.T) {
+	f := goldenFixture(t)
+	tt, _ := busyDecision(t, f)
+	click(t, tt, "Yes, keep it")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if n := f.count("answer:d1"); n != 1 {
+		t.Fatalf("Enter sent the answer %d times, want once", n)
+	}
+	mustText(t, tt, "Sending…")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	mustText(t, tt, "Sending…")
+	mustText(t, tt, "Enter: send")
+}
+
+func TestJAndKStayWithAnOptionKeyedWithThemWhileItsAnswerIsOnItsWay(t *testing.T) {
+	f := goldenFixture(t)
+	d := f.decision[fleetID]
+	d.Options = slices.Clone(d.Options)
+	d.Options[0].Key, d.Options[1].Key = "J", "K"
+	f.decision[fleetID] = d
+	tt, drain := busyDecision(t, f)
+	tt.Key(0, ui.KeyJ)
+	tt.Frame()
+	if n := f.count("answer:d1"); n != 0 {
+		t.Fatalf("J sent the answer %d times, want a pick only", n)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if n := f.count("answer:d1"); n != 1 {
+		t.Fatalf("Enter sent the answer %d times, want once", n)
+	}
+	for _, k := range []ui.Key{ui.KeyJ, ui.KeyK} {
+		tt.Key(0, k)
+		tt.Frame()
+		drain()
+		mustText(t, tt, "Sending…")
+		mustText(t, tt, "1 to 9: answer")
+		mustNotText(t, tt, "A: mark read")
+		mustNotText(t, tt, "Mark read")
+		mustNotText(t, tt, "View a2")
+	}
+}
+
+func TestCtrlKOpensTheGoToBoxAndLeavesTheTicketFocusAlone(t *testing.T) {
+	for _, mod := range []ui.Modifiers{ui.Ctrl, ui.Cmd} {
+		tt := newTester(newApp(t, goldenFixture(t)))
+		tt.Key(0, ui.KeyJ)
+		tt.Frame()
+		mustText(t, tt, "Send answer")
+		tt.Key(mod, ui.KeyK)
+		tt.Frame()
+		mustText(t, tt, "A ref like t12, a task title, or a document path.")
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		mustText(t, tt, "Send answer")
+		mustNotText(t, tt, "View a2")
+	}
+}
+
+func TestTheHeadHintsNameOnlyWhatTheFocusedTicketTakes(t *testing.T) {
+	has := func(tt *ui.Tester, name string) bool { _, ok := tt.Find(name); return ok }
+	tt := newTester(newApp(t, goldenFixture(t)))
+	if !has(tt, "J and K: move") || !has(tt, "Enter: close") || has(tt, "Enter: expand") || has(tt, "A: mark read") || has(tt, "1 to 9: answer") {
+		t.Fatalf("open failure ticket: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !has(tt, "Enter: expand") || has(tt, "Enter: close") {
+		t.Fatalf("closed failure ticket: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyJ)
+	tt.Frame()
+	if !has(tt, "1 to 9: answer") || !has(tt, "Enter: close") || has(tt, "Enter: expand") || has(tt, "A: mark read") {
+		t.Fatalf("open decision: %q", tt.Texts())
+	}
+	click(t, tt, "Yes, keep it")
+	if !has(tt, "Enter: send") || has(tt, "Enter: close") {
+		t.Fatalf("decision with a pick: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyJ)
+	tt.Frame()
+	if !has(tt, "A: mark read") || has(tt, "1 to 9: answer") {
+		t.Fatalf("open report: %q", tt.Texts())
+	}
+	one := newTester(newApp(t, withItems(t, reportAged("r1", time.Hour))))
+	if has(one, "J and K: move") {
+		t.Fatalf("one ticket offers J and K: %q", one.Texts())
 	}
 }

@@ -3762,6 +3762,20 @@ func TestAPIStatusCountsWhatClearedToday(t *testing.T) {
 	if after.Needs.ClearedToday != 2 {
 		t.Fatalf("cleared_today = %d, want the ack and the answer", after.Needs.ClearedToday)
 	}
+	ctx := context.Background()
+	if err := fx.st.NoteSupervisor(ctx, 1, "keys", "s1: enter"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.st.NoteAttempt(ctx, 1, "keys", "enter"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.st.NoteAttempt(ctx, 1, "blocked", "Allow Bash?"); err != nil {
+		t.Fatal(err)
+	}
+	_, all := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if all.Needs.ClearedToday != 4 {
+		t.Fatalf("cleared_today = %d, want the ack, the answer, a supervisor key press and a worker key press (a blocked note is not a clearing)", all.Needs.ClearedToday)
+	}
 	nextDay := time.Date(frozen.Year(), frozen.Month(), frozen.Day()+1, 0, 1, 0, 0, frozen.Location())
 	fx.options.Now = func() time.Time { return nextDay }
 	_, tomorrow := apiInto[board.APIStatus](t, fx.handler(), "/api/v1/status")

@@ -457,7 +457,7 @@ func (a *App) fullRail(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	}
 	ui.Column(c).Shrink(0).Gap(kit.Space6).Padding(kit.Space8, kit.Space14, kit.Space12).
 		Background(k.Shell).BorderWidth(0, 0, 1, 0).BorderColor(k.ShellLine).Label("Waiting on you").Children(func() {
-		a.railHead(c, k, p, items)
+		a.railHead(c, k, p, items, open)
 		if len(items) == 0 && len(a.railGhosts) == 0 {
 			return
 		}
@@ -465,7 +465,7 @@ func (a *App) fullRail(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	})
 }
 
-func (a *App) railHead(c *ui.Context, k kit.Colors, p palette, items []Need) {
+func (a *App) railHead(c *ui.Context, k kit.Colors, p palette, items []Need, open string) {
 	ui.Row(c).Gap(kit.Space14).AlignItems(ui.Center).MinHeight(kit.Control - kit.Space8).Children(func() {
 		if len(items) == 0 {
 			if n := a.waitingNeeds(); n > 0 {
@@ -480,7 +480,7 @@ func (a *App) railHead(c *ui.Context, k kit.Colors, p palette, items []Need) {
 		ui.Box(c).Grow(1)
 		a.clearedToday(c, k)
 		if len(items) > 0 && a.railWidth(c) > railHintsMin {
-			a.railHints(c, k)
+			a.railHints(c, k, items, open)
 		}
 	})
 }
@@ -493,10 +493,29 @@ func (a *App) clearedToday(c *ui.Context, k kit.Colors) {
 	}
 }
 
-func (a *App) railHints(c *ui.Context, k kit.Colors) {
-	for _, h := range []struct{ keys, name, does string }{
-		{"J K", "J and K", "move"}, {"1–9", "1 to 9", "answer"}, {"A", "A", "mark read"}, {"Enter", "Enter", "expand"},
-	} {
+func (a *App) railHints(c *ui.Context, k kit.Colors, items []Need, open string) {
+	focus := items[slices.IndexFunc(items, func(n Need) bool { return needKey(n) == a.focusKey(items, open) })]
+	isOpen := needKey(focus) == open
+	type hint struct{ keys, name, does string }
+	var hints []hint
+	if len(items) > 1 {
+		hints = append(hints, hint{"J K", "J and K", "move"})
+	}
+	if isOpen && (focus.Kind == "blocked" || focus.Kind == "worker" || focus.Kind == "decision") {
+		hints = append(hints, hint{"1–9", "1 to 9", "answer"})
+	}
+	if focus.Kind == "report" {
+		hints = append(hints, hint{"A", "A", "mark read"})
+	}
+	switch {
+	case isOpen && focus.Kind == "decision" && a.AnswerChoice != "":
+		hints = append(hints, hint{"Enter", "Enter", "send"})
+	case isOpen:
+		hints = append(hints, hint{"Enter", "Enter", "close"})
+	case a.needOpens(focus):
+		hints = append(hints, hint{"Enter", "Enter", "expand"})
+	}
+	for _, h := range hints {
 		ui.Row(c).Gap(kit.Space4).AlignItems(ui.Center).Shrink(0).Label(h.name + ": " + h.does).Children(func() {
 			ui.Box(c).Padding(kit.Space2, kit.Space6).Radius(kit.RadiusSM).Border(1, k.LineStrong).Background(k.Ticket).Children(func() {
 				ui.Text(c, h.keys).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
@@ -742,8 +761,7 @@ func (a *App) pressNth(c *ui.Context, need Need) bool {
 	}
 	if j := slices.IndexFunc(choices, func(ch keyChoice) bool { return len(ch.Keys) == 1 && ch.Keys[0] == strconv.Itoa(i+1) }); j >= 0 {
 		i = j
-	}
-	if i >= len(choices) {
+	} else if i >= len(choices) || digitKeyed(choices[i]) {
 		return false
 	}
 	if need.Kind == "blocked" {
@@ -752,6 +770,10 @@ func (a *App) pressNth(c *ui.Context, need Need) bool {
 		a.pressWorker(need, choices[i])
 	}
 	return true
+}
+
+func digitKeyed(ch keyChoice) bool {
+	return len(ch.Keys) == 1 && len(ch.Keys[0]) == 1 && ch.Keys[0][0] >= '1' && ch.Keys[0][0] <= '9'
 }
 
 func (a *App) allClear(c *ui.Context, k kit.Colors) {
