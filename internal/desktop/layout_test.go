@@ -512,7 +512,10 @@ func ratio(a, b float64) float64 {
 	return (a + 0.05) / (b + 0.05)
 }
 
-const inkRuleWidth = 30
+const (
+	inkRuleWidth = 30
+	inkSliver    = 16
+)
 
 func less(a, b [3]uint8) bool {
 	if a[0] != b[0] {
@@ -600,7 +603,7 @@ func lowContrast(v layer, img *image.RGBA, tol tolerance) []string {
 	held := holders(v.texts)
 	var out []string
 	for i, a := range v.texts {
-		if disabledAt(v.hits, a.R) || held[i] > 0 {
+		if disabledAt(v.hits, a.R) || held[i] > 0 || a.R.H < inkSliver && atClipEdge(a.R, v.hits) {
 			continue
 		}
 		if strings.TrimSpace(a.Text) == "" || a.R.H > 120 || a.R.W*a.R.H > 60000 || a.R.W <= 0 || a.R.H < tol.textH {

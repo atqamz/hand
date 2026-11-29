@@ -552,6 +552,20 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 			t.Fatalf("equal black and blue backgrounds measured %.2f and %.2f from the same pixels", first, got)
 		}
 	}
+	edge := []hitBox{box(0, 0, 200, 200, hitClip)}
+	for _, c := range []struct {
+		name string
+		h    float32
+		low  bool
+	}{
+		{"a light sliver cut by a viewport's edge", 14, false},
+		{"light text of normal height at a viewport's edge", 17, true},
+	} {
+		got := lowContrast(layer{texts: []textBox{label("Muted", 0, 0, 60, c.h)}, hits: edge}, paint(func(*image.RGBA) {}), tolerance{ink: 4.5})
+		if (len(got) == 1) != c.low {
+			t.Fatalf("%s: flagged %v, want %v: %q", c.name, len(got) == 1, c.low, got)
+		}
+	}
 	scroller := box(100, 150, 400, 400, hitScrollY|hitClip)
 	header := []textBox{label("Header", 160, 80, 0, 0)}
 	for _, c := range []struct {
