@@ -194,6 +194,8 @@ func TestAnAnsweredDecisionSaysSentUntilTheStatusRemovesIt(t *testing.T) {
 	f.status[fleetID] = st
 	menu(t, tt, "Refresh now")
 	mustNotText(t, tt, "Sent 1 · waiting…")
+	tt.Advance(time.Second)
+	tt.Frame()
 	mustNotText(t, tt, "Keep the old cookie name?")
 }
 

@@ -120,6 +120,11 @@ type App struct {
 	needTop       string
 	needClosedTop string
 	needReveal    string
+	railFocus     string
+	railOpen      string
+	railFleet     string
+	railSeen      []Need
+	railGhosts    []railGhost
 	ackDone       map[string]bool
 	ackRef        string
 	sentNeeds     map[string]sentRecord
@@ -570,6 +575,7 @@ func (a *App) SelectFleet(id string) {
 	a.picks, a.change, a.modelsAgain, a.modelsBusy = nil, pick{}, false, false
 	a.modelsGen++
 	a.needChosen, a.needTop, a.needClosedTop, a.needReveal, a.ackDone, a.sentNeeds = nil, "", "", "", nil, nil
+	a.railFocus, a.railOpen, a.railSeen, a.railGhosts = "", "", nil, nil
 	a.misreadOpen = nil
 	a.resetDeny()
 	a.focusSend, a.focusNote = false, false

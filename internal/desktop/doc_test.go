@@ -134,7 +134,7 @@ func TestScenesTheMarkdownDocument(t *testing.T) {
 				"Shipped", "Export job retried clean", "Region split", "Blocked")
 			mustNotText(t, tt, "← Previous")
 			standupShape(t, tt, dark)
-			if !rowRun(tt.Image(), 600, kit.ColorsFor(dark).BG, 500) {
+			if !rowRun(tt.Image(), 720, kit.ColorsFor(dark).BG, 500) {
 				t.Error("the page under the text has no run of the ground")
 			}
 		})

@@ -52,10 +52,10 @@ func TestScenesNeeds(t *testing.T) {
 		want   []string
 	}{
 		{"bands-report-open", func(*desktop.Status) {}, func(t *testing.T, tt *ui.Tester) { click(t, tt, "Cookie fixed") },
-			[]string{"Failed", "Decision", "Report", "Mark read", "Open r1", "All tests pass."}},
+			[]string{"FAILED", "DECISION", "REPORT", "Mark read", "Open r1", "All tests pass."}},
 		{"decision-open", func(*desktop.Status) {}, func(t *testing.T, tt *ui.Tester) { click(t, tt, "Keep the old cookie name?") },
 			[]string{"Yes, keep it", "No, rename it", "Send answer", "Open d1"}},
-		{"failure-open", func(*desktop.Status) {}, nil, []string{"Failed", reason, "View a2"}},
+		{"failure-open", func(*desktop.Status) {}, nil, []string{"FAILED", reason, "View a2"}},
 		{"all-clear", cleared, nil, []string{"All clear", "since", "3 reports read, 1 decision answered"}},
 	}
 	for _, sc := range scenes {
@@ -88,11 +88,11 @@ func TestTheOpenNeedHasTheTonedHeaderOfItsBand(t *testing.T) {
 			if c.title != "Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump" {
 				click(t, tt, c.title)
 			}
-			r, ok := tt.Find(c.title)
+			r, ok := tt.Find("Nov 1, 04:40")
 			if !ok {
-				t.Fatalf("no %q", c.title)
+				t.Fatalf("no open header for %q", c.title)
 			}
-			got := tt.Image().RGBAAt(int(r.X)+2, int(r.Y+r.H/2))
+			got := tt.Image().RGBAAt(int(r.X)-3, int(r.Y+r.H/2))
 			if got.R != c.want.R || got.G != c.want.G || got.B != c.want.B {
 				t.Errorf("dark=%v %q: header fill %v, want %v", dark, c.title, got, c.want)
 			}
@@ -100,7 +100,7 @@ func TestTheOpenNeedHasTheTonedHeaderOfItsBand(t *testing.T) {
 	}
 }
 
-func TestBandsRunInTheBoardsOrderWithOneHeadEach(t *testing.T) {
+func TestTicketsRunInTheBoardsOrderAndTheHeaderCountsEachKind(t *testing.T) {
 	f := needsWith(t, func(st *desktop.Status) {
 		st.Needs.Items = []desktop.Need{
 			{Kind: "failure", Ref: "a2", Title: "Failing run", Word: "FAILED", Tone: "fail", Task: "t2", Attempt: "a2"},
@@ -110,36 +110,29 @@ func TestBandsRunInTheBoardsOrderWithOneHeadEach(t *testing.T) {
 			{Kind: "report", Ref: "r2", Title: "Second report", Word: "REPORT", Tone: "neutral", Task: "t3", Report: "r2", CreatedAt: "2026-11-01T05:40:00Z"},
 		}
 	})
-	tt := newTester(newApp(t, f))
-	order := []string{"Failed", "Failing run", "Decision", "First decision", "Second decision", "Report", "First report", "Second report"}
+	tt := sized(t, newApp(t, f), 1440, 900, false)
 	last := float32(-1)
-	for _, text := range order {
-		y := yOf(t, tt, text)
-		if y <= last {
-			t.Errorf("%q is at y=%v, not below the line before it (%v)", text, y, last)
+	for _, label := range []string{
+		"Failure a2: Failing run", "Decision d1: First decision", "Decision d2: Second decision",
+		"Report r1: First report", "Report r2: Second report",
+	} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no ticket %q in %q", label, tt.Texts())
 		}
-		last = y
+		if r.X <= last {
+			t.Errorf("%q is at x=%v, not right of the ticket before it (%v)", label, r.X, last)
+		}
+		if r.W != kit.TicketWidth {
+			t.Errorf("%q is %v wide, want %d", label, r.W, kit.TicketWidth)
+		}
+		last = r.X
 	}
-	for _, band := range []string{"Failed", "Decision", "Report"} {
-		if n := countText(t, tt, band); n != 1 {
-			t.Errorf("band %q is headed %d times, want once", band, n)
+	mustText(t, tt, "Waiting on you", "1 failed", "2 decisions", "2 reports")
+	for _, kind := range []string{"FAILED", "DECISION", "REPORT"} {
+		if n := countText(t, tt, kind); n == 0 {
+			t.Errorf("no %q word on a ticket", kind)
 		}
-	}
-	mustNotText(t, tt, "DECISION")
-}
-
-func TestAClosedNeedRowIs44High(t *testing.T) {
-	f := needsWith(t, func(st *desktop.Status) {
-		st.Needs.Items = []desktop.Need{
-			{Kind: "failure", Ref: "a2", Title: "Failing run", Word: "FAILED", Tone: "fail", Task: "t2", Attempt: "a2"},
-			{Kind: "decision", Ref: "d1", Title: "First decision", Word: "DECISION", Tone: "wait", Decision: "d1"},
-			{Kind: "decision", Ref: "d2", Title: "Second decision", Word: "DECISION", Tone: "wait", Decision: "d2"},
-		}
-	})
-	tt := newTester(newApp(t, f))
-	row, ok := tt.Find("Second decision")
-	if !ok || row.H != kit.Tap {
-		t.Errorf("a closed row is %v high, want %d", row.H, kit.Tap)
 	}
 }
 
@@ -411,14 +404,9 @@ func TestAKindWithNothingToShowStaysInert(t *testing.T) {
 		}
 	})
 	tt := newTester(newApp(t, f))
-	row, ok := tt.Find(title)
-	if !ok || row.H != kit.Tap {
-		t.Fatalf("a closed inert row is %v high, want %d", row.H, kit.Tap)
-	}
+	mustText(t, tt, title)
+	mustNotText(t, tt, "Mark read")
 	click(t, tt, title)
-	if row, _ = tt.Find(title); row.H != kit.Tap {
-		t.Errorf("an inert row opened to %v high, want %d", row.H, kit.Tap)
-	}
 	mustNotText(t, tt, "Mark read")
 	mustNotText(t, tt, "View a1")
 }
@@ -618,40 +606,8 @@ func TestAFailedStatusAfterMarkReadKeepsTheReportRead(t *testing.T) {
 	if hasTextNode(tt, "17") {
 		t.Errorf("the stale waiting count is still shown in %q", tt.Texts())
 	}
-	if n := countNode(t, tt, "16"); n != 2 {
-		t.Errorf("the waiting count is shown %d times, want once in Needs and once in the rail", n)
-	}
-}
-
-func borderRows(tt *ui.Tester, r ui.Rect, k kit.Colors) int {
-	img := tt.Image()
-	x := int(r.X) + 20
-	n := 0
-	for y := int(r.Y) - 14; y <= int(r.Y)+2; y++ {
-		if c := img.RGBAAt(x, y); c.R == k.Line.R && c.G == k.Line.G && c.B == k.Line.B {
-			n++
-		}
-	}
-	return n
-}
-
-func TestTheRowAfterTheOpenNeedKeepsItsTopBorder(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		k := kit.ColorsFor(dark)
-		tt := darkTester(newApp(t, goldenFixture(t)), dark)
-		click(t, tt, "Cookie fixed")
-		r, ok := tt.Find("Halfway there")
-		if !ok {
-			t.Fatal("no row below the open need")
-		}
-		if n := borderRows(tt, r, k); n < 2 {
-			t.Errorf("dark=%v: %d border rows above the row after the open need, want the card's and the row's", dark, n)
-		}
-		click(t, tt, "Cookie fixed")
-		r, _ = tt.Find("Halfway there")
-		if n := borderRows(tt, r, k); n > 1 {
-			t.Errorf("dark=%v: %d border rows above the row with no need open, want only the row before it", dark, n)
-		}
+	if n := countNode(t, tt, "16"); n != 1 {
+		t.Errorf("the waiting count is shown %d times, want once in the rail", n)
 	}
 }
 
@@ -1027,8 +983,8 @@ func TestTheBlockedCardSwitchesBetweenAskOptionsAndTheFixedKeys(t *testing.T) {
 			enters++
 		}
 	}
-	if enters != 1 {
-		t.Errorf("fixed keys shown %d times, want once in the card", enters)
+	if enters != 2 {
+		t.Errorf("fixed keys shown %d times, want once in the card and once in the rail's key hints", enters)
 	}
 	mustNotText(t, fixed, "1 Yes")
 }

@@ -43,7 +43,7 @@ func wordCases() []wordCase {
 		}, need: "blocked", open: "Blocked · s1"},
 		{name: "decision open", word: "working", sup: running, status: func(s *desktop.Status) {
 			s.AgentState, s.Pill, s.Line = "working", "working", "working"
-			s.Needs.Items = append([]desktop.Need{{Kind: "decision", Ref: "d1", Task: "t1", Title: "Keep the old cookie name?", Word: "DECISION", Tone: "wait", Decision: "d1"}}, s.Needs.Items...)
+			s.Needs.Items = append([]desktop.Need{{Kind: "decision", Ref: "d1", Task: "t1", Title: "Keep the old cookie name?", Word: "DECISION", Tone: "wait", Decision: "d1"}}, slices.DeleteFunc(slices.Clone(s.Needs.Items), func(n desktop.Need) bool { return n.Kind == "decision" && n.Ref == "d1" })...)
 		}},
 		{name: "limited", word: "limited", sup: running, status: func(s *desktop.Status) {
 			s.AgentState, s.Pill, s.Line = "ready", "ready", "ready"
@@ -117,9 +117,9 @@ func TestEverySurfaceShowsTheSupervisorsOneStateWord(t *testing.T) {
 					t.Errorf("dark=%v: state words on screen %q, want %q", dark, got, want)
 				}
 				if c.need != "" {
-					head := strings.ToUpper(c.word[:1]) + c.word[1:]
+					head := "1 " + c.word
 					if n := countExact(tt, head); n != 1 {
-						t.Errorf("dark=%v: the Needs group %q is shown %d times, want once", dark, head, n)
+						t.Errorf("dark=%v: the rail count %q is shown %d times, want once", dark, head, n)
 					}
 				}
 				if c.open != "" {
@@ -127,8 +127,8 @@ func TestEverySurfaceShowsTheSupervisorsOneStateWord(t *testing.T) {
 					if countExact(tt, badge) == 0 {
 						click(t, tt, c.open)
 					}
-					if n := countExact(tt, badge); n != 1 {
-						t.Errorf("dark=%v: the Needs badge %q is shown %d times, want once", dark, badge, n)
+					if n := countExact(tt, badge); n != 2 {
+						t.Errorf("dark=%v: the word %q is shown %d times, want once on the ticket and once on the open card", dark, badge, n)
 					}
 				}
 				working := countExact(tt, "s1 working")
@@ -168,8 +168,8 @@ func TestAWorkersLimitKeepsItsOwnWord(t *testing.T) {
 	st.Needs.Items = append([]desktop.Need{{Kind: "limited", Ref: "a2", Task: "t2", Title: "Usage limit", Word: "LIMITED", Tone: "wait"}}, st.Needs.Items...)
 	f.status[fleetID] = st
 	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-	if n := countExact(tt, "Limited"); n != 1 {
-		t.Errorf("the worker's limit group is shown %d times, want once", n)
+	if n := countExact(tt, "1 limited"); n != 1 {
+		t.Errorf("the worker's limit count is shown %d times, want once", n)
 	}
 	if n := countExact(tt, "Working"); n != 1 {
 		t.Errorf("Working is shown %d times, want only the Conversation dot", n)

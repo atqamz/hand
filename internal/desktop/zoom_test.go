@@ -260,7 +260,7 @@ func TestScenesAZoomedWindowKeepsTheBoardsLayout(t *testing.T) {
 				app.Zoom = zoom
 				tt.Frame()
 				drawn := drawnZoom(zoom, width)
-				mustText(t, tt, "Needs", "Tasks", "Supervisor", "More", "Fix login", "Message")
+				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "More", "Fix login", "Message")
 
 				rail, ok := tt.Find("Pages and fleets")
 				if !ok || math.Abs(float64(rail.W/drawn)-kit.RailWidth) > .01 || rail.X != 0 {
@@ -281,7 +281,7 @@ func TestScenesAZoomedWindowKeepsTheBoardsLayout(t *testing.T) {
 				if message.W/drawn > 760 {
 					t.Fatalf("the composer is %v logical px wide, more than the Board's 760", message.W/drawn)
 				}
-				for _, s := range []string{"Needs", "Tasks", "Supervisor", "Send", "More", "Composer"} {
+				for _, s := range []string{"Waiting on you", "Tasks", "Supervisor", "Send", "More", "Composer"} {
 					r, ok := tt.Find(s)
 					if !ok || r.X < 0 || r.Y < 0 || r.X+r.W > width || r.Y+r.H > height {
 						t.Errorf("%q is at %v, outside the %dx%d window", s, r, width, height)

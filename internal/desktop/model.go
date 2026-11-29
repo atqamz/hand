@@ -174,14 +174,15 @@ type NeedKeys struct {
 }
 
 type Needs struct {
-	Waiting    int    `json:"waiting"`
-	More       int    `json:"more"`
-	Worst      string `json:"worst,omitempty"`
-	WorstWord  string `json:"worst_word,omitempty"`
-	WorstCount int    `json:"worst_count"`
-	Cleared    string `json:"cleared,omitempty"`
-	Summary    string `json:"summary,omitempty"`
-	Items      []Need `json:"items"`
+	Waiting      int    `json:"waiting"`
+	More         int    `json:"more"`
+	Worst        string `json:"worst,omitempty"`
+	WorstWord    string `json:"worst_word,omitempty"`
+	WorstCount   int    `json:"worst_count"`
+	Cleared      string `json:"cleared,omitempty"`
+	Summary      string `json:"summary,omitempty"`
+	ClearedToday int    `json:"cleared_today,omitempty"`
+	Items        []Need `json:"items"`
 }
 
 type Status struct {

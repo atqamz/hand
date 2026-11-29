@@ -52,6 +52,9 @@ func states(t *testing.T) (*desktop.App, *time.Time) {
 	t.Helper()
 	inUTC(t)
 	f := goldenFixture(t)
+	st := f.status[fleetID]
+	st.Needs = desktop.Needs{}
+	f.status[fleetID] = st
 	tl := f.timeline[fleetID]
 	tl.Entries = []desktop.Entry{
 		{Role: "supervisor", Ref: "s1", Model: "sonnet low", No: 9, At: "2026-10-31T12:06:00Z", Text: "Pushed both. **t1** is green."},

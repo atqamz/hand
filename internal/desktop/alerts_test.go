@@ -183,7 +183,7 @@ func TestTheAlertsPageTabOrderFollowsTheRows(t *testing.T) {
 	for range 60 {
 		tt.Key(0, ui.KeyTab)
 		for _, ref := range []string{"d4", "a3", "r2"} {
-			if tt.Focused(ref) && !slices.Contains(order, ref) {
+			if tt.Focused(ref) && (ref == "d4" || len(order) > 0) && !slices.Contains(order, ref) {
 				order = append(order, ref)
 			}
 		}

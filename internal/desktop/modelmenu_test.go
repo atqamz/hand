@@ -264,7 +264,7 @@ func lastSwitch(f *fixture) desktop.Switch {
 
 func TestTheMenuSwitchesTheHarnessWithItsOwnModelAndEffort(t *testing.T) {
 	f := menuFixture(t, idleFixture)
-	tt := newTester(newApp(t, f))
+	tt := newTesterAt(newApp(t, f), windowWidth, 960)
 	openMenu(t, tt, f)
 	click(t, tt, "keep sonnet")
 	click(t, tt, "Opus 5.5 · opus")
@@ -326,7 +326,7 @@ func TestTheHarnessChoiceOffersOnlyHarnessesASupervisorCanRun(t *testing.T) {
 
 func TestTheHarnessSwitchWaitsForTheTurnAndSaysWhy(t *testing.T) {
 	f := menuFixture(t, nil)
-	tt := newTester(newApp(t, f))
+	tt := newTesterAt(newApp(t, f), windowWidth, 960)
 	openMenu(t, tt, f)
 	pickHarness(t, tt, "codex")
 	mustText(t, tt, "s1 is working; switch harness when its turn ends, or interrupt it first")
@@ -657,7 +657,7 @@ func blockedMenu(f *fixture) {
 
 func TestTheHarnessSwitchWaitsWhileTheSupervisorIsBlockedAndSaysWhy(t *testing.T) {
 	f := menuFixture(t, blockedMenu)
-	tt := newTester(newApp(t, f))
+	tt := newTesterAt(newApp(t, f), windowWidth, 960)
 	openMenu(t, tt, f)
 	pickHarness(t, tt, "codex")
 	mustText(t, tt, "s1 is blocked; answer its screen or wait until it is idle, then switch harness")
@@ -675,7 +675,7 @@ func TestTheHarnessSwitchIsOfferedToAHeldSupervisor(t *testing.T) {
 		st.AgentState = "blocked"
 		f.status[fleetID] = st
 	})
-	tt := newTester(newApp(t, f))
+	tt := newTesterAt(newApp(t, f), windowWidth, 960)
 	openMenu(t, tt, f)
 	pickHarness(t, tt, "codex")
 	mustNotText(t, tt, "s1 is blocked; answer its screen or wait until it is idle, then switch harness")
@@ -1077,7 +1077,7 @@ func TestTheHarnessSwitchOffersNoEffortSelectWithoutAModelOnRealShapedOpencodeDa
 		ms.Harnesses[2].Groups[0].Models[0].Efforts = []string{"high", "max"}
 		f.models[fleetID] = ms
 	})
-	tt := newTester(newApp(t, f))
+	tt := newTesterAt(newApp(t, f), windowWidth, 960)
 	openMenu(t, tt, f)
 	pickHarness(t, tt, "opencode")
 	if got, want := countText(t, tt, "default"), countText(t, pt, "default"); got != want {
@@ -1234,7 +1234,7 @@ func menuBottom(t *testing.T, tt *ui.Tester, dark bool, height int) int {
 }
 
 func TestTheModelMenuFitsAShortWindowAndScrollsInside(t *testing.T) {
-	for _, height := range []int{300, 480, 500, 760} {
+	for _, height := range []int{300, 480, 500, 760, 960} {
 		for _, dark := range []bool{false, true} {
 			for _, name := range []string{"claude", "codex", "opencode", "agy"} {
 				if height < desktop.MinWindowHeight && name != "claude" {
@@ -1260,8 +1260,8 @@ func TestTheModelMenuFitsAShortWindowAndScrollsInside(t *testing.T) {
 						lr, ok := tt.Find(tail)
 						return ok && lr.H > 0 && int(lr.Y+lr.H) <= bottom && bottom-int(lr.Y+lr.H) <= 24
 					}
-					if height == 760 && !atEnd() {
-						t.Fatalf("the end of the menu is cut off at 760 in a panel ending at %d", bottom)
+					if height == 960 && !atEnd() {
+						t.Fatalf("the end of the menu is cut off at 960 in a panel ending at %d", bottom)
 					}
 					if !atEnd() {
 						if bottom < height-14-4 {

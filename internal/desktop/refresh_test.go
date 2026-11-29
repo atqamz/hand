@@ -392,7 +392,7 @@ func TestRefreshKeepsAnErrorWhileTheBoardStillFailsAndClearsItOnceItAnswers(t *t
 			t.Fatal("a failed timeline read wiped the held conversation")
 		}
 		tt := newTester(app)
-		mustText(t, tt, "The conversation could not be read", "Needs", "Tasks")
+		mustText(t, tt, "The conversation could not be read", "Waiting on you", "Tasks")
 		mustNotText(t, tt, "The board could not be read")
 		b.setStatus(func(st *desktop.Status) { st.Line = "still moving" })
 		clock.Advance(desktop.FocusedRefresh)

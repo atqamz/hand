@@ -444,6 +444,7 @@ func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
 		})
 		return
 	}
+	a.needsRail(c, k, p)
 	if a.viewerOpen() {
 		a.objectLayout(c, k, p)
 		return
@@ -506,7 +507,7 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette) {
 				case a.Loading && a.Status.Pill == "" && len(a.Tasks.Groups) == 0:
 					a.emptyCard(c, p, "Reading the board", "The window waits for the board to answer.")
 				case a.tab() == tabNeeds:
-					a.needsScreen(c, k, p)
+					a.needsDetail(c, k, p)
 				default:
 					a.tasksScreen(c, p)
 				}
@@ -533,7 +534,7 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 			case a.Loading && a.Status.Pill == "" && len(a.Tasks.Groups) == 0:
 				a.emptyCard(c, p, "Reading the board", "The window waits for the board to answer.")
 			default:
-				a.needsScreen(c, k, p)
+				a.needsDetail(c, k, p)
 				a.tasksScreen(c, p)
 			}
 		})

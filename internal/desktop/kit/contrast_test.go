@@ -70,6 +70,7 @@ func TestColorsKeepWCAGContrast(t *testing.T) {
 		{"BG", func(c Colors) ui.Color { return c.BG }}, {"Panel", func(c Colors) ui.Color { return c.Panel }},
 		{"Card", func(c Colors) ui.Color { return c.Card }},
 		{"Hover", func(c Colors) ui.Color { return c.Hover }},
+		{"Ticket", func(c Colors) ui.Color { return c.Ticket }},
 	}
 	shellText := []tone{text[0], text[1], text[3]}
 	type pair struct {
