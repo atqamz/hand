@@ -160,7 +160,7 @@ func hitsOf(tt *ui.Tester) []hitBox {
 	return hits
 }
 
-func without(hits, known []hitBox) []hitBox {
+func withoutHits(hits, known []hitBox) []hitBox {
 	left := map[hitBox]int{}
 	for _, k := range known {
 		left[k]++
@@ -187,7 +187,7 @@ func covered(hits []hitBox, width, height int) bool {
 
 func noOverflow(tt *ui.Tester, width, height int, vertical bool, known []hitBox) []string {
 	texts, all := readBoxes(tt)
-	hits := without(all, known)
+	hits := withoutHits(all, known)
 	var out []string
 	win := ui.Rect{W: float32(width), H: float32(height)}
 	div, hasDiv := tt.Find("Divider")
