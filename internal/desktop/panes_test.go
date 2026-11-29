@@ -44,7 +44,7 @@ func TestScenesTwoPanes(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				tt := sized(t, newApp(t, goldenFixture(t)), tc.width, tc.height, dark)
-				mustText(t, tt, "Needs", "Tasks", "Fix login", "s1", "sonnet · low", "Interrupt", "Stop", "All good.", "Message")
+				mustText(t, tt, "Waiting on you", "Tasks", "Fix login", "s1", "sonnet · low", "Interrupt", "Stop", "All good.", "Message")
 				if got := float32(tc.width) - chatLeft(t, tt); got < tc.chat-2 || got > tc.chat+2 {
 					t.Errorf("the chat is %.0f wide, want the Board's default %.0f", got, tc.chat)
 				}
@@ -194,8 +194,9 @@ func TestTheBlockedKeysAreNotInTheChatPane(t *testing.T) {
 		chatTab(t, tt, width)
 		inPane(t, tt, width, 700, "Message the supervisor", "Send", "Force")
 		left := chatLeft(t, tt)
+		head, _ := tt.Find("Waiting on you")
 		for _, key := range []string{"Enter", "Esc", "1"} {
-			if r, ok := tt.Find(key); ok && r.H > 0 && r.X >= left {
+			if r, ok := tt.Find(key); ok && r.H > 0 && r.X >= left && r.Y > head.Y+head.H {
 				t.Errorf("%d wide: key %q is in the chat pane at %v", width, key, r)
 			}
 		}
@@ -319,7 +320,7 @@ func TestAFailedTimelineReadStaysInTheChatPane(t *testing.T) {
 		t.Fatalf("error %q, timeline error %q, %d of %d entries kept", app.Err, app.TimelineErr, len(app.Timeline.Entries), held)
 	}
 	tt := newTester(app)
-	mustText(t, tt, "The conversation could not be read", "Needs", "Fix login", "status?", "Retry")
+	mustText(t, tt, "The conversation could not be read", "Waiting on you", "Fix login", "status?", "Retry")
 	mustNotText(t, tt, "The board could not be read")
 }
 

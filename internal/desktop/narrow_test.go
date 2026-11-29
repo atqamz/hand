@@ -44,10 +44,10 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 					tc.width, rail, tabs, divider, tc.wide, !tc.wide, tc.wide)
 			}
 			if tc.wide {
-				mustText(t, tt, "Needs", "Tasks", "Supervisor", "Fix login")
+				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "Fix login")
 				return
 			}
-			mustText(t, tt, "Needs", "Tasks", "Chat", "Failed")
+			mustText(t, tt, "Needs", "Tasks", "Chat", "FAILED")
 			mustNotText(t, tt, "Supervisor")
 			mustNotText(t, tt, "Fix login")
 		})
@@ -108,7 +108,7 @@ func TestTheTabsHoldTheirPanelAcrossARepaintAndNeverSwitchThemselves(t *testing.
 		t.Fatalf("the repaint changed the draft to %q", app.Draft)
 	}
 	click(t, tt, "Needs")
-	mustText(t, tt, "Failed")
+	mustText(t, tt, "FAILED")
 	mustNotText(t, tt, "Message the supervisor")
 	click(t, tt, "Tasks")
 	mustText(t, tt, "Fix login")
@@ -679,7 +679,7 @@ func TestTheOpenCardKeepsTheChatColumnsMeasure(t *testing.T) {
 
 func TestOpeningATaskKeepsTheWorkPanesScrollAboveTheBreakpoint(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 1440, 900, false)
+	tt := sized(t, app, 1440, 640, false)
 	tt.Scroll(300, 400, 0, 400)
 	before, max := desktop.BoardScroll(app)
 	if before == 0 || max == 0 {

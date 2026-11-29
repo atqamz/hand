@@ -3748,3 +3748,67 @@ func TestThePhoneDecodesTheNewAnswersWithoutAChange(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIStatusCountsWhatClearedToday(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	h := fx.handler()
+	_, before := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if before.Needs.ClearedToday != 0 {
+		t.Fatalf("cleared_today before any answer = %d", before.Needs.ClearedToday)
+	}
+	apiPost(t, h, "/api/v1/report/r1/ack", nil, token, true)
+	apiPost(t, h, "/api/v1/decision/d1/answer", map[string]string{"choice": "1. Yes, keep it"}, token, true)
+	_, after := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if after.Needs.ClearedToday != 2 {
+		t.Fatalf("cleared_today = %d, want the ack and the answer", after.Needs.ClearedToday)
+	}
+	ctx := context.Background()
+	if err := fx.st.NoteSupervisor(ctx, 1, "keys", "s1: enter"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.st.NoteAttempt(ctx, 1, "keys", "enter"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.st.NoteAttempt(ctx, 1, "blocked", "Allow Bash?"); err != nil {
+		t.Fatal(err)
+	}
+	_, all := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if all.Needs.ClearedToday != 4 {
+		t.Fatalf("cleared_today = %d, want the ack, the answer, a supervisor key press and a worker key press (a blocked note is not a clearing)", all.Needs.ClearedToday)
+	}
+	nextDay := time.Date(frozen.Year(), frozen.Month(), frozen.Day()+1, 0, 1, 0, 0, frozen.Location())
+	fx.options.Now = func() time.Time { return nextDay }
+	_, tomorrow := apiInto[board.APIStatus](t, fx.handler(), "/api/v1/status")
+	if tomorrow.Needs.ClearedToday != 0 {
+		t.Fatalf("cleared_today just after midnight = %d, want 0 though the answers are under 24h old", tomorrow.Needs.ClearedToday)
+	}
+}
+
+func TestAPIStatusCursorChangesAtLocalMidnight(t *testing.T) {
+	now := frozen
+	fx := apiFixture(t, func() time.Time { return now })
+	h := fx.handler()
+	apiPost(t, h, "/api/v1/report/r1/ack", nil, token, true)
+	env, today := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if today.Needs.ClearedToday != 1 {
+		t.Fatalf("cleared_today = %d, want the ack", today.Needs.ClearedToday)
+	}
+	if rec := request(h, "GET", "/api/v1/status?since="+env.Cursor, nil, true); rec.Code != http.StatusNotModified {
+		t.Fatalf("same day, same data = %d, want 304", rec.Code)
+	}
+	now = time.Date(frozen.Year(), frozen.Month(), frozen.Day()+1, 0, 1, 0, 0, frozen.Location())
+	var rec *httptest.ResponseRecorder
+	for range 50 {
+		if rec = request(h, "GET", "/api/v1/status?since="+env.Cursor, nil, true); rec.Code == http.StatusOK {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("after midnight the old cursor still answers %d, want the new count", rec.Code)
+	}
+	_, tomorrow := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if tomorrow.Needs.ClearedToday != 0 {
+		t.Fatalf("cleared_today after midnight = %d, want 0", tomorrow.Needs.ClearedToday)
+	}
+}

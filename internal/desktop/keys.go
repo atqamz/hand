@@ -34,6 +34,7 @@ const (
 	groupMessage  = "In the message box"
 	groupHelp     = "In this list"
 	groupRail     = "Pages"
+	groupTickets  = "On the waiting tickets"
 )
 
 var (
@@ -72,6 +73,13 @@ var (
 	keyPageChat      = shortcut{Group: groupRail, CmdApple: true, Does: "Open the Conversation", Chords: []chord{{ui.Ctrl, ui.Key5}, {ui.Super, ui.Key5}}}
 	keyPageCompanion = shortcut{Group: groupRail, CmdApple: true, Does: "Open the Companion page", Chords: []chord{{ui.Ctrl, ui.Key6}, {ui.Super, ui.Key6}}}
 
+	keyTicketNext = shortcut{Group: groupTickets, Does: "Focus the next ticket", Chords: []chord{{0, ui.KeyJ}}}
+	keyTicketPrev = shortcut{Group: groupTickets, Does: "Focus the previous ticket", Chords: []chord{{0, ui.KeyK}}}
+	keyTicketPick = shortcut{Group: groupTickets, Does: "Press the answer with that number on the open ticket", Text: "1–9",
+		Chords: []chord{{0, ui.Key1}, {0, ui.Key2}, {0, ui.Key3}, {0, ui.Key4}, {0, ui.Key5}, {0, ui.Key6}, {0, ui.Key7}, {0, ui.Key8}, {0, ui.Key9}}}
+	keyTicketRead = shortcut{Group: groupTickets, Does: "Mark the focused report read", Chords: []chord{{0, ui.KeyA}}}
+	keyTicketOpen = shortcut{Group: groupTickets, Does: "Open or close the focused ticket", Chords: []chord{{0, ui.KeyEnter}}}
+
 	keyHelpClose = shortcut{Group: groupHelp, Does: "Close this list", Chords: []chord{{ui.Shift, ui.KeySlash}, {0, ui.KeyEscape}}}
 )
 
@@ -81,6 +89,7 @@ var shortcuts = []shortcut{
 	keyFindNext, keyFindPrev, keyFindClear,
 	keyGoNext, keyGoPrev, keyGoOpen,
 	keyChoose, keyAnswer,
+	keyTicketNext, keyTicketPrev, keyTicketPick, keyTicketRead, keyTicketOpen,
 	keySend,
 	keyPageBoard, keyPageTasks, keyPageSkills, keyPageAlerts, keyPageChat, keyPageCompanion,
 	keyHelpClose,
@@ -102,6 +111,15 @@ func (s shortcut) pressed(c *ui.Context) bool {
 		}
 	}
 	return false
+}
+
+func (s shortcut) nth(c *ui.Context) (int, bool) {
+	for i, ch := range s.Chords {
+		if c.Shortcut(ch.Mods, ch.Key) {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 func (s shortcut) bound(apple bool) []chord {
@@ -135,7 +153,7 @@ func (s shortcut) on(e ui.Element, fn func()) ui.Element {
 
 var keyNames = map[ui.Key]string{
 	ui.KeyEscape: "Esc", ui.KeyEnter: "Enter", ui.KeySlash: "/", ui.KeyEqual: "=", ui.KeyMinus: "-",
-	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.KeyF: "F", ui.KeyK: "K", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
+	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
 }
 
 var shiftedNames = map[ui.Key]string{ui.KeySlash: "?", ui.KeyEqual: "+"}

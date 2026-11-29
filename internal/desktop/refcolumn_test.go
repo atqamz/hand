@@ -95,24 +95,6 @@ func TestTasksPageRefsFormOneColumn(t *testing.T) {
 	eachRefTheme(t, app, func(t *testing.T, tt *ui.Tester) { mustAlignTitles(t, tt) })
 }
 
-func TestNeedsRefsFormOneColumn(t *testing.T) {
-	f := needsWith(t, func(st *desktop.Status) {
-		items := []desktop.Need{{Kind: "failure", Ref: "a9", Title: "Open first", Word: "FAILED", Tone: "fail", Task: "t9", Attempt: "a9"}}
-		for _, c := range refCases {
-			items = append(items, desktop.Need{Kind: "failure", Ref: c.ref, Headline: c.title, Word: "FAILED", Tone: "fail", Task: "t9", Attempt: c.ref})
-		}
-		items = append(items, desktop.Need{Kind: "quiet", Headline: "Delta without a ref", Word: "QUIET", Tone: "wait"})
-		st.Needs.Items = items
-	})
-	eachRefTheme(t, newApp(t, f), func(t *testing.T, tt *ui.Tester) {
-		want := mustAlignTitles(t, tt)
-		r, ok := tt.Find("Delta without a ref")
-		if !ok || r.X != want {
-			t.Errorf("a need with no ref starts its title at %v (found %v), want %v", r.X, ok, want)
-		}
-	})
-}
-
 func TestSubtaskRefsFormOneColumn(t *testing.T) {
 	f := goldenFixture(t)
 	td := f.task[fleetID]
@@ -182,8 +164,8 @@ func TestAFailedNeedShowsFAILEDOnce(t *testing.T) {
 		}}
 	})
 	eachRefTheme(t, newApp(t, f), func(t *testing.T, tt *ui.Tester) {
-		if n := exactCount(tt, "FAILED"); n != 1 {
-			t.Errorf("FAILED is printed %d times", n)
+		if n := exactCount(tt, "FAILED"); n != 2 {
+			t.Errorf("FAILED is printed %d times, want once on the ticket and once on the open card", n)
 		}
 		if !tt.HasText("kilo k9") {
 			t.Errorf("the attempt line is missing in %q", tt.Texts())

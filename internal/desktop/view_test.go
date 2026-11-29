@@ -130,7 +130,7 @@ func TestFleetSwitch(t *testing.T) {
 func TestThePanesShowNeedsTasksAndTheSupervisor(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	mustText(t, tt, "Needs", "Tasks", "s1", "sonnet · low", "Interrupt", "Stop", "status?", "Fix login")
+	mustText(t, tt, "Waiting on you", "Tasks", "s1", "sonnet · low", "Interrupt", "Stop", "status?", "Fix login")
 	mustNotText(t, tt, "Status")
 	mustNotText(t, tt, "Controls")
 }
@@ -238,7 +238,8 @@ func TestABlockedSupervisorShowsTheKeys(t *testing.T) {
 	app := newApp(t, f)
 	tt := newTester(app)
 	mustText(t, tt, "Enter", "Esc", "↑", "↓", "1", "2", "3")
-	click(t, tt, "Enter")
+	esc, _ := tt.Find("Esc")
+	tt.ClickAt(esc.X-40, esc.Y+esc.H/2)
 	if f.count("keys:enter") != 1 {
 		t.Fatalf("key calls = %d", f.count("keys:enter"))
 	}
@@ -405,7 +406,7 @@ func TestTheBoardScreenListsTheNeeds(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
 	click(t, tt, "Board")
-	mustText(t, tt, "Needs", "Failed", "Decision", "Report",
+	mustText(t, tt, "Waiting on you", "FAILED", "DECISION", "REPORT",
 		"Keep the old cookie name?",
 		"Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump",
 		"Cookie fixed")
@@ -1079,7 +1080,7 @@ func TestBackFromTheDecisionTaskReturnsToTheDecision(t *testing.T) {
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("the close left %v, want the Board screen", app.Screen)
 	}
-	mustText(t, tt, "Failed")
+	mustText(t, tt, "FAILED")
 	mustNotText(t, tt, "The board could not be read")
 }
 
@@ -1164,7 +1165,7 @@ func TestBackToATaskAtAReportsCardKeepsTheCard(t *testing.T) {
 func TestRefreshReadsTheScreenAgain(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
-	tt := newTester(app)
+	tt := newTesterAt(app, 1440, 900)
 	st := f.status[fleetID]
 	st.Needs.Items = append(st.Needs.Items, desktop.Need{Kind: "decision", Ref: "d9", Decision: "d9", Title: "A brand new need", Word: "DECISION", Tone: "wait"})
 	f.status[fleetID] = st
@@ -1206,7 +1207,7 @@ func TestAHungBoardDoesNotFreezeTheWindow(t *testing.T) {
 	f.block, f.entered = make(chan struct{}), make(chan struct{}, 1)
 	menu(t, tt, "Refresh now")
 	waitPost(t, posted)()
-	mustText(t, tt, "Needs", "s1 working")
+	mustText(t, tt, "Waiting on you", "s1 working")
 	waitPost(t, posted)()
 	select {
 	case <-f.entered:
@@ -1217,7 +1218,7 @@ func TestAHungBoardDoesNotFreezeTheWindow(t *testing.T) {
 	waitPost(t, posted)()
 	waitPost(t, posted)()
 	tt.Frame()
-	mustText(t, tt, "Needs", "s1 working")
+	mustText(t, tt, "Waiting on you", "s1 working")
 	mustNotText(t, tt, "Reading the board")
 }
 
@@ -1230,7 +1231,7 @@ func TestAFailedFetchShowsTheErrorOffTheRenderPath(t *testing.T) {
 	f.fail = &desktop.APIError{Status: 503, Code: "unavailable", Message: "the board is restarting"}
 	menu(t, tt, "Refresh now")
 	waitPost(t, posted)()
-	mustText(t, tt, "Needs", "s1 working")
+	mustText(t, tt, "Waiting on you", "s1 working")
 	waitPost(t, posted)()
 	waitPost(t, posted)()
 	waitPost(t, posted)()

@@ -33,7 +33,7 @@ func TestScenesTasksOnlyFailureDrawsTheErrorCard(t *testing.T) {
 				t.Fatalf("%d error cards, want 1", n)
 			}
 			if tc.width >= 1000 {
-				mustText(t, tt, "Needs", "Keep the old cookie name?", "Message")
+				mustText(t, tt, "Waiting on you", "Keep the old cookie name?", "Message")
 				mustNotText(t, tt, "No tasks")
 			}
 			if tc.width == windowWidth {
@@ -84,12 +84,12 @@ func TestATasksOnlyPollFailureDrawsTheCardAndRecovers(t *testing.T) {
 	app.StartRefresh()
 	clock.Advance(desktop.FocusedRefresh)
 	tt.Frame()
-	mustText(t, tt, "Stale · retrying", "The board could not be read", tasksFailed, "Retry", "Needs")
+	mustText(t, tt, "Stale · retrying", "The board could not be read", tasksFailed, "Retry", "Waiting on you")
 	model.err = nil
 	click(t, tt, "Retry")
 	tt.Frame()
 	mustNotText(t, tt, "The board could not be read")
-	mustText(t, tt, "Needs")
+	mustText(t, tt, "Waiting on you")
 }
 
 func TestAStatusFailureStillDrawsOneBoardCard(t *testing.T) {
