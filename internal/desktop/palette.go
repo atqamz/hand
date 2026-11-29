@@ -148,18 +148,17 @@ func (a *App) commandSheet(c *ui.Context, k kit.Colors, p palette) {
 		width := min(commandWidth, w-2*kit.Space16)
 		panel.Absolute().Top(kit.Space24*2).Left((w-width)/2).Width(width).Background(k.BG).
 			Border(1, k.LineStrong).Radius(kit.RadiusLG).Shadow(0, 8, 24, 0, k.Shadow).Label("Go to")
+		keyCommand.on(panel, func() { st.open = false })
 		panel.Children(func() {
 			ui.Column(c).Padding(kit.Space12).Gap(kit.Space8).Children(func() {
 				ui.TextInput(c, &st.text).Bind(&st.box).Placeholder(commandHint).Label("Go to a ref, a title or a document").
 					FontSize(kit.Body.Size).FillWidth().
 					OnTextKey(func(key ui.TextKey) bool {
 						switch {
-						case keyCommand.is(key.Mods, key.Key):
-							st.open = false
 						case keyGoNext.is(key.Mods, key.Key):
-							st.sel++
+							st.sel = min(st.sel+1, max(len(rows)-1, 0))
 						case keyGoPrev.is(key.Mods, key.Key):
-							st.sel--
+							st.sel = max(st.sel-1, 0)
 						case keyGoOpen.is(key.Mods, key.Key):
 							st.text = key.Text()
 							rows = a.commandRows(st.text)

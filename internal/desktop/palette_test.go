@@ -103,6 +103,27 @@ func TestARefThatIsNotListedStillOpens(t *testing.T) {
 	}
 }
 
+func TestCtrlKClosesTheBoxWhileARowHasFocus(t *testing.T) {
+	_, tt := goldenApp(t)
+	goTo(t, tt, "zzz")
+	tt.Key(0, ui.KeyTab)
+	tt.Key(ui.Cmd, ui.KeyK)
+	tt.Frame()
+	if _, open := tt.Find("Go to"); open {
+		t.Fatal("Ctrl K left the box open with a row focused")
+	}
+}
+
+func TestEnterRightAfterDownRunsTheLastRow(t *testing.T) {
+	app, tt := goldenApp(t)
+	goTo(t, tt, "zzz")
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	if app.Screen != desktop.TasksScreen || app.SearchQ != "zzz" {
+		t.Fatalf("screen %v query %q", app.Screen, app.SearchQ)
+	}
+}
+
 func TestATitleFragmentListsItsTaskAndOpensIt(t *testing.T) {
 	app, tt := goldenApp(t)
 	goTo(t, tt, "dark mode")
