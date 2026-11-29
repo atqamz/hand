@@ -62,29 +62,44 @@ func taskFixture(t *testing.T) *fixture {
 func TestScenesTasks(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		name := "26-tasks-1100x760-light"
+		wide := "26-tasks-1440x900-light"
 		if dark {
 			name = "26-tasks-1100x760-dark"
+			wide = "26-tasks-1440x900-dark"
 		}
 		t.Run(name, func(t *testing.T) {
 			tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, dark)
-			mustText(t, tt, "Tasks", "Active", "Inbox", "Done", "Fix login", "Write docs",
-				"Waits until Nov 20: the API freeze", "1 sub-task", "under t1")
+			mustText(t, tt, "Tasks", "Active", "Inbox", "Done", "Fix login", "Write docs", "1 sub-task", "under t1")
+			mustNotText(t, tt, "Activity")
 			shotSized(t, tt, name, windowWidth, windowHeight)
+		})
+		t.Run(wide, func(t *testing.T) {
+			tt := sized(t, newApp(t, taskFixture(t)), 1440, 900, dark)
+			mustText(t, tt, "Tasks", "Active", "Inbox", "Done", "Fix login", "Write docs", "Activity",
+				"Waits until Nov 20: the API freeze", "1 sub-task", "under t1")
+			shotSized(t, tt, wide, 1440, 900)
 		})
 	}
 }
 
-func TestTaskRowsAreFortyEightHigh(t *testing.T) {
+func TestTaskRowsAreThirtyTwoHigh(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, dark)
-		for _, ref := range []string{"task t1", "task t2", "task t4", "task t5"} {
-			r, ok := tt.Find(ref)
+		y := func(ref string) float32 {
+			r, ok := tt.Find("task " + ref)
 			if !ok {
-				t.Fatalf("dark=%v: no %q", dark, ref)
+				t.Fatalf("dark=%v: no row %s", dark, ref)
 			}
-			if r.H != 48 {
-				t.Errorf("dark=%v: %s is %.0f high, want 48", dark, ref, r.H)
-			}
+			return r.Y + r.H/2
+		}
+		if got := y("t2") - y("t1"); got != 32 {
+			t.Errorf("dark=%v: t2 is %.0f under t1, want 32", dark, got)
+		}
+		if got := y("t3") - y("t2"); got != 32 {
+			t.Errorf("dark=%v: t3 is %.0f under t2, want 32", dark, got)
+		}
+		if got := y("t4") - y("t3"); got != 64 {
+			t.Errorf("dark=%v: t4 is %.0f under t3 with a group row between, want 64", dark, got)
 		}
 	}
 }
@@ -99,30 +114,52 @@ func TestTheTaskIconFollowsItsState(t *testing.T) {
 }
 
 func TestTheTaskMetaLineCarriesTheAttemptRefs(t *testing.T) {
-	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
+	tt := sized(t, newApp(t, taskFixture(t)), 1440, 900, false)
 	mustText(t, tt, "a1 claude sonnet · working", "a2 codex gpt-6-luna · failed", "a3 claude sonnet · running")
 	mustNotText(t, tt, "a1 claude sonnet · running")
 }
 
 func TestTheTaskSublineCarriesTheWaitsAndNestingMarks(t *testing.T) {
-	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
+	tt := sized(t, newApp(t, taskFixture(t)), 1440, 900, false)
 	mustText(t, tt, "Waits until Nov 20: the API freeze", "1 sub-task", "under t1")
 	mustNotText(t, tt, "1 sub-tasks")
 }
 
-func TestTheTaskRowShowsItsProjectAndDeliverableBadges(t *testing.T) {
+const taskRowHeight float32 = 32
+
+func TestTheTaskRowShowsItsProjectAndDeliverableInTheirColumns(t *testing.T) {
 	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
-	row, ok := tt.Find("task t1")
+	title, ok := tt.Find("task t1")
 	if !ok {
 		t.Fatal("no task t1")
 	}
-	for _, want := range []string{"project web", "deliverable PR"} {
-		b, ok := tt.Find(want)
+	right := chatLeft(t, tt)
+	for _, tc := range []struct{ badge, head, next string }{{"project web", "Project", "Delivered"}, {"deliverable PR", "Delivered", ""}} {
+		b, ok := tt.Find(tc.badge)
 		if !ok {
-			t.Fatalf("no %q", want)
+			t.Fatalf("no %q", tc.badge)
 		}
-		if b.X < row.X || b.X+b.W > row.X+row.W || b.Y < row.Y || b.Y+b.H > row.Y+row.H {
-			t.Errorf("%q is at %v, outside its row %v", want, b, row)
+		h, ok := tt.Find(tc.head)
+		if !ok {
+			t.Fatalf("no %q column head", tc.head)
+		}
+		edge := right
+		if tc.next != "" {
+			n, ok := tt.Find(tc.next)
+			if !ok {
+				t.Fatalf("no %q column head", tc.next)
+			}
+			edge = n.X
+		}
+		if b.X < h.X-1 || b.X > h.X+1 {
+			t.Errorf("%q starts at x=%.0f, the %q column at x=%.0f", tc.badge, b.X, tc.head, h.X)
+		}
+		if b.X+b.W > edge {
+			t.Errorf("%q ends at x=%.0f, past its column's edge at x=%.0f", tc.badge, b.X+b.W, edge)
+		}
+		mid := title.Y + title.H/2
+		if b.Y < mid-taskRowHeight/2 || b.Y+b.H > mid+taskRowHeight/2 {
+			t.Errorf("%q is at %v, outside the %.0f-high row around y=%.0f", tc.badge, b, taskRowHeight, mid)
 		}
 	}
 	mustText(t, tt, "file: design.md", "file: plan.md")
@@ -135,7 +172,7 @@ func TestTheProjectBadgeIsCappedAtTwentyFourCharacters(t *testing.T) {
 	ts.Groups[0].Tasks[0].Project = long
 	f.tasks[fleetID] = ts
 	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-	row, ok := tt.Find("task t1")
+	title, ok := tt.Find("task t1")
 	if !ok {
 		t.Fatal("no task t1")
 	}
@@ -147,17 +184,27 @@ func TestTheProjectBadgeIsCappedAtTwentyFourCharacters(t *testing.T) {
 	if _, ok := tt.Find(cut); !ok {
 		t.Errorf("the badge draws %q, want the 24-character %q", tt.Texts(), cut)
 	}
+	head, _ := tt.Find("Project")
+	next, ok := tt.Find("Delivered")
+	if !ok {
+		t.Fatal("no Delivered column head")
+	}
 	if b.W > 200 {
 		t.Errorf("the project badge is %.0f wide, want at most 200 for a %d-character name", b.W, len(long))
 	}
-	for _, want := range []string{"project " + long, "deliverable PR"} {
-		b, ok := tt.Find(want)
-		if !ok {
-			t.Fatalf("no %q", want)
-		}
-		if b.X < row.X || b.X+b.W > row.X+row.W || b.Y < row.Y || b.Y+b.H > row.Y+row.H {
-			t.Errorf("%q is at %v, outside its row %v", want, b, row)
-		}
+	if b.X+b.W > next.X {
+		t.Errorf("the project badge ends at x=%.0f, past the Delivered column at x=%.0f (starts at %.0f)", b.X+b.W, next.X, head.X)
+	}
+	d, ok := tt.Find("deliverable PR")
+	if !ok {
+		t.Fatal("no deliverable badge")
+	}
+	if d.X < next.X-1 || d.X > next.X+1 {
+		t.Errorf("the deliverable starts at x=%.0f, the Delivered column at x=%.0f", d.X, next.X)
+	}
+	mid := title.Y + title.H/2
+	if b.Y < mid-taskRowHeight/2 || b.Y+b.H > mid+taskRowHeight/2 {
+		t.Errorf("the project badge is at %v, outside the row around y=%.0f", b, mid)
 	}
 }
 
@@ -174,13 +221,13 @@ func TestTheProjectBadgeOnlyShowsForSeveralProjects(t *testing.T) {
 
 func TestASubTaskIsIndentedUnderItsParent(t *testing.T) {
 	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
-	parent, ok := tt.Find("state waiting")
+	parent, ok := tt.Find("Fix login")
 	if !ok {
-		t.Fatal("no icon on the parent")
+		t.Fatal("no parent title")
 	}
-	child, ok := tt.Find("state failing")
+	child, ok := tt.Find("Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump")
 	if !ok {
-		t.Fatal("no icon on the sub-task")
+		t.Fatal("no sub-task title")
 	}
 	if got := child.X - parent.X; got != 20 {
 		t.Errorf("the sub-task is indented %.0f, want 20", got)
@@ -262,34 +309,27 @@ func TestTheTaskRowOpensItsTask(t *testing.T) {
 	}
 }
 
-func TestAMissingSlotLeavesNoGap(t *testing.T) {
+func TestARowWithoutActivityIsAsHighAsOneWithIt(t *testing.T) {
 	f := taskFixture(t)
 	ts := f.tasks[fleetID]
-	ts.Groups = []desktop.TaskGroup{{Name: "Active", Count: 2, Tasks: []desktop.TaskRow{
+	ts.Groups = []desktop.TaskGroup{{Name: "Active", Count: 3, Tasks: []desktop.TaskRow{
 		{Ref: "t22", Title: "A bare row", Project: "web", Status: "active", State: "idle"},
-		{Ref: "t23", Title: "A row with a meta line", Project: "web", Status: "inbox", State: "waiting",
+		{Ref: "t23", Title: "A row with a waits line", Project: "web", Status: "inbox", State: "waiting",
 			Waits: &desktop.Waits{Ref: "w1", Due: "2026-11-20T00:00:00Z", Note: "the API freeze"}},
+		{Ref: "t24", Title: "Another bare row", Project: "web", Status: "active", State: "idle"},
 	}}}
 	f.tasks[fleetID] = ts
 	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-	bare, ok := tt.Find("task t22")
-	if !ok {
-		t.Fatal("no bare row")
+	var ys []float32
+	for _, ref := range []string{"task t22", "task t23", "task t24"} {
+		r, ok := tt.Find(ref)
+		if !ok {
+			t.Fatalf("no %s", ref)
+		}
+		ys = append(ys, r.Y)
 	}
-	bareTitle, ok := tt.Find("A bare row")
-	if !ok {
-		t.Fatal("no bare title")
-	}
-	meta, ok := tt.Find("task t23")
-	if !ok {
-		t.Fatal("no row with a meta line")
-	}
-	metaTitle, ok := tt.Find("A row with a meta line")
-	if !ok {
-		t.Fatal("no title over a meta line")
-	}
-	if got, want := bareTitle.Y-bare.Y, metaTitle.Y-meta.Y; got <= want {
-		t.Errorf("the bare title sits %.0f below its row, the title over a meta line %.0f: an empty meta line is reserved", got, want)
+	if ys[1]-ys[0] != 32 || ys[2]-ys[1] != 32 {
+		t.Errorf("rows are at y=%v, want 32 apart whatever their cells hold", ys)
 	}
 }
 
@@ -302,36 +342,29 @@ func TestTheWaitsLineIsCutWithAnEllipsis(t *testing.T) {
 		Waits: &desktop.Waits{Ref: "w1", Due: "2026-11-20T00:00:00Z", Note: note, Status: "waiting", Waits: true},
 	}}}}
 	f.tasks[fleetID] = ts
-	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-	row, ok := tt.Find("task t30")
+	tt := sized(t, newApp(t, f), 1440, 900, false)
+	next, ok := tt.Find("Delivered")
 	if !ok {
-		t.Fatal("no waiting row")
+		t.Fatal("no Delivered column head")
 	}
 	line, ok := tt.Find("Waits until Nov 20: " + note)
 	if !ok {
 		t.Fatalf("no waits line in %q", tt.Texts())
 	}
-	if line.X+line.W > row.X+row.W {
-		t.Errorf("the waits line ends at %.0f, past its row at %.0f", line.X+line.W, row.X+row.W)
-	}
-	if line.W >= row.W {
-		t.Errorf("the waits line is %.0f wide in a %.0f row: nothing was cut", line.W, row.W)
+	if line.X+line.W > next.X {
+		t.Errorf("the waits line ends at %.0f, past its column at %.0f", line.X+line.W, next.X)
 	}
 	if line.H > kit.Meta.Line {
 		t.Errorf("the waits line is %.0f high, want one %.0f px line: it wrapped instead of being cut", line.H, kit.Meta.Line)
 	}
 }
 
-func TestTheDeliverableEndsTheMetaLine(t *testing.T) {
+func TestTheDeliverableFollowsTheActivity(t *testing.T) {
 	f := taskFixture(t)
 	ts := f.tasks[fleetID]
 	ts.Groups[0].Tasks[0].Waits = &desktop.Waits{Ref: "w1", Due: "2026-11-20T00:00:00Z", Note: "the API freeze"}
 	f.tasks[fleetID] = ts
-	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-	title, ok := tt.Find("Fix login")
-	if !ok {
-		t.Fatal("no title")
-	}
+	tt := sized(t, newApp(t, f), 1440, 900, false)
 	attempt, ok := tt.Find("a1 claude sonnet · working")
 	if !ok {
 		t.Fatal("no attempt")
@@ -345,15 +378,12 @@ func TestTheDeliverableEndsTheMetaLine(t *testing.T) {
 		t.Fatal("no deliverable badge")
 	}
 	if !(attempt.X < waits.X && waits.X < badge.X) {
-		t.Errorf("the meta line runs attempt %.0f, waits %.0f, deliverable %.0f: want that order", attempt.X, waits.X, badge.X)
+		t.Errorf("the row runs attempt %.0f, waits %.0f, deliverable %.0f: want that order", attempt.X, waits.X, badge.X)
 	}
 	for name, r := range map[string]ui.Rect{"attempt": attempt, "waits": waits, "deliverable": badge} {
-		if r.Y < attempt.Y-2 || r.Y > attempt.Y+2 {
-			t.Errorf("%s is at y=%.0f, off the meta line at y=%.0f", name, r.Y, attempt.Y)
+		if mid := r.Y + r.H/2; mid < attempt.Y-4 || mid > attempt.Y+attempt.H+4 {
+			t.Errorf("%s is at y=%.0f, off the row at y=%.0f", name, r.Y, attempt.Y)
 		}
-	}
-	if title.Y+title.H > attempt.Y+1 {
-		t.Errorf("the meta line at y=%.0f is not under the title ending at %.0f", attempt.Y, title.Y+title.H)
 	}
 }
 
@@ -398,32 +428,26 @@ func TestALiveStateChangeRepaintsTheRow(t *testing.T) {
 	app.Close()
 }
 
-func TestTheTaskSlotsRunInTheBoardsOrder(t *testing.T) {
-	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
-	icon, ok := tt.Find("state waiting")
-	if !ok {
-		t.Fatal("no state icon")
+func TestTheTaskColumnsRunInTheBoardsOrder(t *testing.T) {
+	tt := sized(t, newApp(t, taskFixture(t)), 1440, 900, false)
+	var xs []float32
+	var mids []float32
+	for _, name := range []string{"state waiting", "t1", "Fix login", "project web", "a1 claude sonnet · working", "deliverable PR"} {
+		r, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("no %q in %q", name, tt.Texts())
+		}
+		xs = append(xs, r.X)
+		mids = append(mids, r.Y+r.H/2)
 	}
-	ref, ok := tt.Find("t1")
-	if !ok {
-		t.Fatal("no ref")
-	}
-	title, ok := tt.Find("Fix login")
-	if !ok {
-		t.Fatal("no title")
-	}
-	meta, ok := tt.Find("web")
-	if !ok {
-		t.Fatal("no project badge at the start of the meta line")
-	}
-	if !(icon.X < ref.X && ref.X < title.X) {
-		t.Errorf("the slots run icon %.0f, ref %.0f, body %.0f: want icon, ref, body", icon.X, ref.X, title.X)
-	}
-	if meta.X < title.X || meta.X-title.X > 8 {
-		t.Errorf("the meta line starts at %.0f, the title at %.0f: they share the body column", meta.X, title.X)
-	}
-	if title.Y >= meta.Y {
-		t.Errorf("the title is at y=%.0f, the meta line at y=%.0f: the meta line goes under the title", title.Y, meta.Y)
+	for i := 1; i < len(xs); i++ {
+		if xs[i] <= xs[i-1] {
+			t.Errorf("columns run state, ref, title, project, activity, delivered; got x=%v", xs)
+			break
+		}
+		if d := mids[i] - mids[0]; d < -8 || d > 8 {
+			t.Errorf("cell %d is %.0f off the row's middle", i, d)
+		}
 	}
 }
 
@@ -475,7 +499,7 @@ func TestScenesTasksProjectsAndLongRows(t *testing.T) {
 		})
 		t.Run("long-"+mode, func(t *testing.T) {
 			tt := sized(t, newApp(t, taskLongFixture(t)), windowWidth, windowHeight, dark)
-			mustText(t, tt, "A wide task title", "Waits until Nov 20:")
+			mustText(t, tt, "A wide task title")
 			cut := string([]rune("platform-migration-and-the-very-long-project-name")[:23]) + "…"
 			mustText(t, tt, cut)
 			shotSized(t, tt, "35-tasks-long-1100x760-"+mode, windowWidth, windowHeight)
@@ -518,7 +542,7 @@ func TestTheWaitDateFollowsTheHostZone(t *testing.T) {
 		t.Run(c.zone, func(t *testing.T) {
 			f := taskFixture(t)
 			inZone(t, c.zone)
-			tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+			tt := sized(t, newApp(t, f), 1440, 900, false)
 			mustText(t, tt, "Waits until "+c.date+": the API freeze")
 			mustNotText(t, tt, "Waits until "+c.not)
 		})

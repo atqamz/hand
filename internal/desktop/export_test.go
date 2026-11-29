@@ -165,6 +165,8 @@ func BoundChords(does string, apple bool) []Chord {
 	return nil
 }
 
+func NewWindow(a *App) { a.taskList, a.searchList = ui.ListState{}, ui.ListState{} }
+
 type AlertBar struct {
 	Frac, Pos, Height float32
 	Slow, Unacked     bool
