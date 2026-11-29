@@ -731,7 +731,7 @@ func (a *App) historyRow(c *ui.Context, k kit.Colors, p palette, measure float32
 	if focused {
 		box.Padding(kit.Space6).Radius(kit.RadiusLG).Border(2, p.accent).Label("Matched entry " + a.hi.focusRef)
 	}
-	box.Children(func() { a.timelineRow(c, k, p, measure, measure, r) })
+	box.Children(func() { a.timelineRow(c, k, p, logGutter(c, measure), r) })
 	if focused && !a.hi.focusDone {
 		a.hi.focusDone = true
 		box.ScrollIntoView()

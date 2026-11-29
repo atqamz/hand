@@ -32,21 +32,33 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 		a.latest(c, k)
 		_, viewport := c.Size()
 		clip := c.Services()
-		message := ui.TextAreaBase(c, &a.Draft).Label("Message the supervisor").Placeholder("Message the supervisor").
-			Lines(1, composerLines(viewport)).FixedLineHeight(kit.Body.Line).
-			MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
-			TextColor(k.FG).PlaceholderColor(k.Muted).
-			OnChange(func() { a.saveDraft() }).
-			OnPaste(func(text string) bool { return text == "" && a.pasteImage(clip) }).
-			OnTextKey(func(key ui.TextKey) bool {
-				if !keySend.is(key.Mods, key.Key) {
-					return false
+		var message ui.Element
+		ui.Row(c).FillWidth().AlignItems(ui.End).Children(func() {
+			message = ui.TextAreaBase(c, &a.Draft).Label("Message the supervisor").Placeholder("Message the supervisor").
+				Lines(1, composerLines(viewport)).FixedLineHeight(kit.Body.Line).
+				MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
+				TextColor(k.FG).PlaceholderColor(k.Muted).
+				OnChange(func() { a.saveDraft() }).
+				OnPaste(func(text string) bool { return text == "" && a.pasteImage(clip) }).
+				OnTextKey(func(key ui.TextKey) bool {
+					if !keySend.is(key.Mods, key.Key) {
+						return false
+					}
+					a.Draft = key.Text()
+					a.saveDraft()
+					a.Send()
+					return true
+				})
+			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Padding(0, kit.Space6, kit.Space4, 0).Children(func() {
+				if kit.IconButton(c, k, "composer:attach", "Attach files", "attach") {
+					a.PickFiles()
 				}
-				a.Draft = key.Text()
-				a.saveDraft()
-				a.Send()
-				return true
+				if key := a.sendKeyHint(pane); key != "" {
+					kit.Keycap(c, k, key)
+				}
+				a.sendButton(c, k)
 			})
+		})
 		if a.focusComposer {
 			message.Focus()
 			a.focusComposer = false
@@ -61,18 +73,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 				ui.Text(c, a.SendErr).FontSize(kit.Meta.Size).TextColor(p.fail)
 			})
 		}
-		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Padding(0, kit.Space6, 0, kit.Space10).Children(func() {
-			a.composerHint(c, k, p)
-			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
-				if kit.IconButton(c, k, "composer:attach", "Attach files", "attach") {
-					a.PickFiles()
-				}
-				if key := a.sendKeyHint(pane); key != "" {
-					kit.Keycap(c, k, key)
-				}
-				a.sendButton(c, k)
-			})
-		})
+		a.composerHint(c, k, p)
 		if note := a.draftNote(); note != "" {
 			ui.Text(c, note).Absolute().Top(draftNoteTop).Right(draftNoteX).
 				Padding(0, kit.Space6).Background(k.BG).FontSize(kit.Meta.Size).TextColor(k.Muted).SingleLine()
@@ -94,9 +95,12 @@ func composerLines(viewport float32) int {
 func (a *App) composerHint(c *ui.Context, k kit.Colors, p palette) {
 	hint := a.Status.ComposerHint
 	if hint == "" {
-		ui.Spacer(c).Grow(1)
 		return
 	}
+	ui.Row(c).FillWidth().Padding(0, kit.Space10, kit.Space4).Children(func() { a.composerHintText(c, k, p, hint) })
+}
+
+func (a *App) composerHintText(c *ui.Context, k kit.Colors, p palette, hint string) {
 	if a.blockedHint() {
 		link := ui.ButtonBase(c.Key("composer:blocked")).Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Label(hint)
 		link.Children(func() {
