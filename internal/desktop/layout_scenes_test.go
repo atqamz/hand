@@ -503,6 +503,20 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 				img.SetRGBA(x, 15, color.RGBA{0, 0, 0, 255})
 			}
 		}, true},
+		{"light text of stems as tall as its label", func(img *image.RGBA) {
+			for y := 0; y < 20; y++ {
+				for x := 30; x < 32; x++ {
+					img.SetRGBA(x, y, color.RGBA{190, 190, 190, 255})
+				}
+			}
+		}, true},
+		{"black stems as tall as the label", func(img *image.RGBA) {
+			for y := 0; y < 20; y++ {
+				for x := 30; x < 32; x++ {
+					img.SetRGBA(x, y, color.RGBA{0, 0, 0, 255})
+				}
+			}
+		}, false},
 		{"black text", func(img *image.RGBA) {
 			for y := 5; y < 10; y++ {
 				for x := 20; x < 25; x++ {

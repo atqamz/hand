@@ -512,6 +512,8 @@ func ratio(a, b float64) float64 {
 	return (a + 0.05) / (b + 0.05)
 }
 
+const inkRuleWidth = 30
+
 func less(a, b [3]uint8) bool {
 	if a[0] != b[0] {
 		return a[0] < b[0]
@@ -548,12 +550,11 @@ func inkContrast(img *image.RGBA, r ui.Rect) (float64, bool) {
 		return 0, false
 	}
 	ink := func(x, y int) bool { return image.Pt(x, y).In(rect) && px(x, y) != bg }
-	rows, cols := map[int]int{}, map[int]int{}
+	rows := map[int]int{}
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		for x := rect.Min.X; x < rect.Max.X; x++ {
 			if ink(x, y) {
 				rows[y]++
-				cols[x]++
 			}
 		}
 	}
@@ -561,7 +562,7 @@ func inkContrast(img *image.RGBA, r ui.Rect) (float64, bool) {
 	worst, found := 0.0, false
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		for x := rect.Min.X; x < rect.Max.X; x++ {
-			if !ink(x, y) || rect.Dx() >= 4 && rows[y] == rect.Dx() || rect.Dy() >= 4 && cols[x] == rect.Dy() {
+			if !ink(x, y) || rect.Dx() >= inkRuleWidth && rows[y] == rect.Dx() {
 				continue
 			}
 			joined := false

@@ -461,9 +461,9 @@ func (a *App) keyButtons(c *ui.Context, p palette, choices []keyChoice, disabled
 		button := ui.ButtonBase(c.Key(option.Action)).Height(kit.Control).MinWidth(42).
 			Padding(0, kit.Space10).Radius(kit.RadiusMD).BorderWidth(1, 1, 2, 1).
 			BorderColor(p.lineStrong).Background(p.bg).Justify(ui.Center).AlignItems(ui.Center).
-			Disabled(disabled || a.Busy).Cursor(ui.CursorPointer)
+			Disabled(disabled || a.Busy).Cursor(ui.CursorPointer).Shrink(1)
 		button.Children(func() {
-			ui.Text(c, label).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral).SingleLine()
+			ui.Text(c, label).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		})
 		if button.Clicked() && !disabled && !a.Busy {
 			act(option)
