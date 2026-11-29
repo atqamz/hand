@@ -243,7 +243,7 @@ func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, column flo
 			}
 		}
 	}
-	measure := kit.MeasureOf(c)
+	g := logGutter(c, column)
 	quiet := false
 	for _, r := range timelineRows(a.Timeline.Entries) {
 		line := r.Day == "" && (r.Entry.Role == "hand" || r.Entry.Role == "wakes")
@@ -252,30 +252,42 @@ func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, column flo
 			gap = kit.Space6
 		}
 		quiet = line
-		ui.Column(c).Margin(gap, 0, 0).Children(func() { a.timelineRow(c, k, p, measure, column, r) })
+		ui.Column(c).Margin(gap, 0, 0).Children(func() { a.timelineRow(c, k, p, g, r) })
 	}
 	a.working(c, p)
 }
 
-func (a *App) timelineRow(c *ui.Context, k kit.Colors, p palette, measure, column float32, r row) {
+type gutter struct {
+	width float32
+	body  float32
+}
+
+func logGutter(c *ui.Context, column float32) gutter {
+	w, _ := c.MeasureText(1e6, ui.Span{Text: "Jan 00, 00:00", Font: kit.Mono, Size: kit.Meta.Size})
+	w = float32(math.Ceil(float64(w)))
+	body := min(column-w-kit.Space12, kit.MeasureOf(c))
+	return gutter{width: w, body: max(body, 0)}
+}
+
+func (a *App) logRow(c *ui.Context, p palette, g gutter, at string, dated bool, top float32, body func()) {
+	ui.Row(c).FillWidth().Gap(kit.Space12).AlignItems(ui.Start).Children(func() {
+		ui.Text(c, clockOf(at, dated)).Font(kit.Mono).FontSize(kit.Meta.Size).FixedLineHeight(kit.Meta.Line).
+			TextColor(p.neutral).SingleLine().Width(g.width).Shrink(0).Margin(top, 0, 0)
+		body()
+	})
+}
+
+func (a *App) timelineRow(c *ui.Context, k kit.Colors, p palette, g gutter, r row) {
 	e := r.Entry
 	switch {
 	case r.Day != "":
 		a.dayDivider(c, p, r.Day)
 	case e.Role == "hand":
-		a.handLine(c, p, e.Text, e.At, r.Dated)
+		a.handLine(c, p, g, e.Text, e.At, r.Dated)
 	case e.Role == "wakes" && len(e.Wakes) > 0:
-		a.wakes(c, p, e, r.Dated)
-	case e.Role == "supervisor":
-		ui.Row(c).FillWidth().Children(func() {
-			a.bubble(c, k, p, measure, column, r, false)
-			ui.Spacer(c)
-		})
+		a.wakes(c, p, g, e, r.Dated)
 	default:
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Spacer(c)
-			a.bubble(c, k, p, measure, column, r, true)
-		})
+		a.logEntry(c, k, p, g, r, e.Role != "supervisor")
 	}
 }
 
@@ -294,11 +306,12 @@ func (a *App) ring(c *ui.Context, p palette) {
 	ui.Box(c).Size(8, 8).Margin(5, 0, 0).Radius(kit.RadiusPill).Border(1.5, p.lineStrong)
 }
 
-func (a *App) handLine(c *ui.Context, p palette, text, at string, dated bool) {
-	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Start).Children(func() {
-		a.ring(c, p)
-		a.handText(c, p, text)
-		ui.Text(c, clockOf(at, dated)).FontSize(kit.Meta.Size).LineHeight(1.5).TextColor(p.neutral).SingleLine()
+func (a *App) handLine(c *ui.Context, p palette, g gutter, text, at string, dated bool) {
+	a.logRow(c, p, g, at, dated, 0, func() {
+		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Start).Grow(1).MinWidth(0).MaxWidth(g.body).Children(func() {
+			a.ring(c, p)
+			a.handText(c, p, text)
+		})
 	})
 }
 
@@ -328,88 +341,89 @@ func (a *App) handText(c *ui.Context, p palette, text string) {
 	})
 }
 
-func (a *App) wakes(c *ui.Context, p palette, e Entry, dated bool) {
+func (a *App) wakes(c *ui.Context, p palette, g gutter, e Entry, dated bool) {
 	key := "wakes/" + e.Wakes[0].At
 	open := a.wakesOpen[key]
-	head := ui.ButtonBase(c.Key("wakes:" + key)).Height(kit.Meta.Line).Gap(kit.Space8).Justify(ui.Start).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Label(fmt.Sprintf("%d wakes", len(e.Wakes)))
-	head.Children(func() {
-		fg := p.neutral
-		if head.Hovered() {
-			fg = c.Theme().Text
+	a.logRow(c, p, g, e.At, dated, 0, func() {
+		head := ui.ButtonBase(c.Key("wakes:" + key)).Height(kit.Meta.Line).Gap(kit.Space8).Justify(ui.Start).AlignItems(ui.Center).
+			Cursor(ui.CursorPointer).Label(fmt.Sprintf("%d wakes", len(e.Wakes)))
+		head.Children(func() {
+			fg := p.neutral
+			if head.Hovered() {
+				fg = c.Theme().Text
+			}
+			a.ring(c, p)
+			ui.Text(c, fmt.Sprintf("%d wakes", len(e.Wakes))).FontSize(kit.Meta.Size).TextColor(fg).SingleLine()
+			ui.Text(c, wakeSpan(e)).FontSize(kit.Meta.Size).TextColor(fg).SingleLine()
+		})
+		if head.Clicked() {
+			if a.wakesOpen == nil {
+				a.wakesOpen = map[string]bool{}
+			}
+			a.wakesOpen[key] = !open
 		}
-		a.ring(c, p)
-		ui.Text(c, fmt.Sprintf("%d wakes", len(e.Wakes))).FontSize(kit.Meta.Size).TextColor(fg).SingleLine()
-		ui.Text(c, wakeSpan(e)).FontSize(kit.Meta.Size).TextColor(fg).SingleLine()
 	})
-	if head.Clicked() {
-		if a.wakesOpen == nil {
-			a.wakesOpen = map[string]bool{}
-		}
-		a.wakesOpen[key] = !open
-	}
 	if open {
-		ui.Column(c).Gap(kit.Space6).Margin(kit.Space6, 0, 0, kit.Space16).Children(func() {
+		ui.Column(c).Gap(kit.Space6).Margin(kit.Space6, 0, 0).Children(func() {
 			for _, w := range e.Wakes {
-				a.handLine(c, p, w.Text, w.At, dated)
+				a.handLine(c, p, g, w.Text, w.At, dated)
 			}
 		})
 	}
 }
 
-func (a *App) bubble(c *ui.Context, k kit.Colors, p palette, measure, column float32, r row, you bool) {
+func (a *App) logEntry(c *ui.Context, k kit.Colors, p palette, g gutter, r row, you bool) {
 	e := r.Entry
-	who, tone, bg := roleName(e), p.neutral, p.card
-	box := ui.Column(c).Gap(kit.Space4).Label("Message from " + who)
-	maxW := min(column, measure+28)
+	who, tone := roleName(e), p.neutral
 	if you {
-		tone, bg = p.accent, p.accentBG
-		maxW = min(maxW, column*.88, 560)
-		box.Padding(kit.Space10, kit.Space14, kit.Space12).Radius(kit.RadiusLG, kit.RadiusLG, kit.RadiusSM, kit.RadiusLG).
-			Background(bg).MaxWidth(maxW)
-	} else {
-		box.Padding(9, 13, 11).Radius(kit.RadiusLG).Background(bg).Border(1, p.lineStrong).MaxWidth(maxW)
+		tone = p.accent
 	}
 	var (
 		parts  []inlinePart
 		placed []bool
 	)
-	box.Children(func() {
-		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Baseline).Children(func() {
-			ui.Text(c, who).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
-			ui.Text(c, clockOf(e.At, r.Dated)).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
-			if !you && r.ModelChanged {
-				ui.Text(c, e.Model).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
-			}
-			ui.Spacer(c)
-			if you {
-				switch {
-				case e.Queued || e.Delivery == "queued":
-					ui.Text(c, "queued").FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
-				case e.Delivery != "":
-					ui.Text(c, strings.TrimSpace(e.Delivery+" "+clockOf(e.Delivered, false))).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
-				}
-			}
-		})
-		switch {
-		case e.Text == "":
-		case you:
-			parts, placed = inlineParts(e.Text, e.Shots)
-			for i, part := range parts {
-				if part.shot >= 0 {
-					ui.Row(c).Children(func() {
-						a.shot(c, k, fmt.Sprintf("shot:%s:%d:%d", entryKey(e), part.shot, i), e.Shots[part.shot])
-					})
-				} else {
-					a.operatorText(c, part.text)
-				}
-			}
-		default:
-			a.md.Theme = &markdown.Theme{FontSize: kit.Message.Size, LineHeight: kit.Message.Line / kit.Message.Size}
-			a.markdown(c, e.Text)
-			a.md.Theme = nil
+	a.logRow(c, p, g, e.At, r.Dated, kit.Space4, func() {
+		box := ui.Column(c).Gap(kit.Space2).MinWidth(0).MaxWidth(g.body).Label("Message from "+who).
+			Padding(kit.Space4, kit.Space8, kit.Space6).Radius(kit.RadiusSM)
+		if you {
+			box.Background(p.accentBG)
 		}
-		a.shotRow(c, k, e, placed)
+		box.Children(func() {
+			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Baseline).Children(func() {
+				ui.Text(c, who).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
+				if !you && r.ModelChanged {
+					ui.Text(c, e.Model).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
+				}
+				ui.Spacer(c)
+				if you {
+					switch {
+					case e.Queued || e.Delivery == "queued":
+						ui.Text(c, "queued").FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
+					case e.Delivery != "":
+						ui.Text(c, strings.TrimSpace(e.Delivery+" "+clockOf(e.Delivered, false))).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
+					}
+				}
+			})
+			switch {
+			case e.Text == "":
+			case you:
+				parts, placed = inlineParts(e.Text, e.Shots)
+				for i, part := range parts {
+					if part.shot >= 0 {
+						ui.Row(c).Children(func() {
+							a.shot(c, k, fmt.Sprintf("shot:%s:%d:%d", entryKey(e), part.shot, i), e.Shots[part.shot])
+						})
+					} else {
+						a.operatorText(c, part.text)
+					}
+				}
+			default:
+				a.md.Theme = &markdown.Theme{FontSize: kit.Message.Size, LineHeight: kit.Message.Line / kit.Message.Size}
+				a.markdown(c, e.Text)
+				a.md.Theme = nil
+			}
+			a.shotRow(c, k, e, placed)
+		})
 	})
 }
 

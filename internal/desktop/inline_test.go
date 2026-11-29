@@ -97,6 +97,7 @@ func TestAChipInsertsItsTokenAtTheCaret(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	click(t, tt, "Message the supervisor")
+	tt.Key(0, ui.KeyEnd)
 	for range len(", it should be") {
 		tt.Key(0, ui.KeyLeft)
 	}
@@ -197,6 +198,7 @@ func TestScenesTheComposerWithATokenInTheText(t *testing.T) {
 			tt.Frame()
 			tt.Frame()
 			click(t, tt, "Message the supervisor")
+			tt.Key(0, ui.KeyEnd)
 			for range len("  , it should be like") - 1 {
 				tt.Key(0, ui.KeyLeft)
 			}
