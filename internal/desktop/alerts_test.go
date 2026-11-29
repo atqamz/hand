@@ -16,9 +16,9 @@ func TestTheAlertsPageShowsStatsAndReceiptsNewestFirst(t *testing.T) {
 			app := alertsApp(t, withAlerts(goldenFixture(t)))
 			tt := sized(t, app, windowWidth, windowHeight, dark)
 			mustText(t, tt, "Fleets / golden / alerts", "Alerts", "alerts", "not acknowledged", "slow",
-				"median delay", "95th percentile delay", "longest delay", "1m0s", "1m35s",
+				"median delay", "95th percentile delay", "longest delay", "1m0s", "1m35s", "Sent", "Kind", "Ref", "Alert", "Delay", "Read",
 				"decision.asked", "attempt.failed", "report.new", "supervisor.stopped",
-				"d4 asks: which build?", "a3 failed", "slow", "Delay no")
+				"d4 asks: which build?", "a3 failed", "slow", "unread", "delay per alert", "1m slow")
 			var seen []string
 			for _, s := range tt.Texts() {
 				for _, k := range []string{"worker.stuck", "worker.idle", "decision.asked", "attempt.failed", "report.new", "supervisor.stopped"} {
@@ -49,11 +49,70 @@ func TestTheAlertsPageMarksOnlyTheSlowReceipt(t *testing.T) {
 	app := alertsApp(t, withAlerts(goldenFixture(t)))
 	tt := sized(t, app, windowWidth, windowHeight, false)
 	if n := exactTexts(tt, "slow"); n != 2 {
-		t.Fatalf("%d \"slow\" texts, want the stat label and one marker", n)
+		t.Fatalf("%d \"slow\" texts, want the figure label and one row marker", n)
 	}
-	mustText(t, tt, "Delay 1m0s", "Delay 10s", "Delay 11s")
-	if n := exactTexts(tt, "Delay no"); n != 2 {
+	mustText(t, tt, "1m0s", "10s", "11s", "1m35s")
+	if n := exactTexts(tt, "unread"); n != 2 {
 		t.Fatalf("%d unacknowledged receipts shown, want 2", n)
+	}
+}
+
+func TestTheAlertsPageRowsAreThirtyTwoHigh(t *testing.T) {
+	app := alertsApp(t, withAlerts(goldenFixture(t)))
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	for _, label := range []string{"alert 6", "alert 4", "alert 1"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no row %q", label)
+		}
+		if r.H != 32 {
+			t.Errorf("%s is %v high, want 32", label, r.H)
+		}
+	}
+}
+
+func TestTheAlertsChartPlacesEachAlertByTimeAndSizesItByDelay(t *testing.T) {
+	d := withAlerts(goldenFixture(t)).alerts
+	bars := desktop.AlertBars(d.Alerts, 60, 72)
+	if len(bars) != 6 {
+		t.Fatalf("%d bars, want 6", len(bars))
+	}
+	newest, oldest := bars[0], bars[5]
+	if newest.Frac != 1 || oldest.Frac != 0 {
+		t.Fatalf("frac newest %v oldest %v, want 1 and 0", newest.Frac, oldest.Frac)
+	}
+	if !(bars[3].Frac > bars[4].Frac && bars[3].Frac < bars[2].Frac) {
+		t.Fatalf("a3 is not between r2 and d4 in time: %v", bars)
+	}
+	if !bars[3].Slow || bars[2].Slow || bars[1].Slow {
+		t.Fatalf("slow flags wrong: %v", bars)
+	}
+	if bars[3].Height <= bars[0].Height {
+		t.Fatalf("95s bar %v not taller than 11s bar %v", bars[3].Height, bars[0].Height)
+	}
+	if got := bars[5].Height; got != 72*60.0/120 {
+		t.Fatalf("a 60s delay is %v high, want the slow line at 36", got)
+	}
+	if !bars[2].Unacked || !bars[4].Unacked || bars[0].Unacked {
+		t.Fatalf("unacknowledged flags wrong: %v", bars)
+	}
+}
+
+func TestTheAlertsChartKeepsAFloorUnderTheSlowestDelay(t *testing.T) {
+	rs := []desktop.AlertReceipt{{At: "2026-11-24T10:00:00Z", Delay: secs(1)}, {At: "2026-11-24T11:00:00Z", Delay: secs(600)}}
+	bars := desktop.AlertBars(rs, 60, 72)
+	if bars[0].Height < 2 {
+		t.Fatalf("1s bar is %v high, want at least 2", bars[0].Height)
+	}
+	if bars[1].Height != 72 {
+		t.Fatalf("the longest delay is %v high, want the full 72", bars[1].Height)
+	}
+}
+
+func TestTheAlertsChartCentresASingleAlert(t *testing.T) {
+	bars := desktop.AlertBars([]desktop.AlertReceipt{{At: "2026-11-24T10:00:00Z", Delay: secs(5)}}, 60, 72)
+	if len(bars) != 1 || bars[0].Frac != 0.5 {
+		t.Fatalf("bars = %v", bars)
 	}
 }
 
