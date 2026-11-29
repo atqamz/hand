@@ -448,7 +448,7 @@ func TestNewLocalListsAFleetWithoutAToken(t *testing.T) {
 	if len(fleets) != 1 || fleets[0].ID != fleetID {
 		t.Fatalf("fleets = %+v", fleets)
 	}
-	if _, err := c.Token(fleetID); err == nil || !strings.Contains(err.Error(), "hand open") {
+	if _, err := c.Token(fleetID); err == nil || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("token error = %v", err)
 	}
 }
@@ -471,7 +471,8 @@ func TestATokenlessFleetIsNamedInTheError(t *testing.T) {
 	app := newDesktop(func() (desktop.ReadModel, error) { return c, nil })
 	app.Boot()
 	tt := newTester(app)
-	mustText(t, tt, "fleet "+fleetID+": no board.token", "hand open")
+	mustText(t, tt, "fleet "+fleetID+": no board.token", "hand board start")
+	mustNotText(t, tt, "hand open")
 	mustNotText(t, tt, "no fleets are registered")
 }
 
@@ -547,7 +548,7 @@ func TestAnUnreadableTokenStaysListedWithTheFix(t *testing.T) {
 	}
 	if _, err := c.Token(fleetID); err == nil ||
 		!strings.Contains(err.Error(), "board.token cannot be read") ||
-		!strings.Contains(err.Error(), "hand open") {
+		!strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("token error = %v", err)
 	}
 }

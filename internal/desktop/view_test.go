@@ -1364,7 +1364,8 @@ func TestBootWithoutABoard(t *testing.T) {
 	app := newDesktop(func() (desktop.ReadModel, error) { return nil, desktop.ErrNoBoard })
 	app.Boot()
 	tt := newTester(app)
-	mustText(t, tt, "The board could not be read", "no board is running; start it with `hand open` in a fleet")
+	mustText(t, tt, "The board could not be read", "no board is running; the window reads a fleet through its board, so start one with `hand board start` in a fleet")
+	mustNotText(t, tt, "hand open")
 	click(t, tt, "Retry")
 	mustText(t, tt, "The board could not be read")
 }
@@ -2025,6 +2026,9 @@ func TestTheOverflowButtonIsTheGearAndSaysWhatItHolds(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(desktop.OverflowTip) {
 		t.Errorf("no tooltip on the overflow button in %q", tt.Texts())
+	}
+	if desktop.OverflowTip != "Refresh, models, notifications" || strings.Contains(strings.ToLower(desktop.OverflowTip), "browser") {
+		t.Errorf("overflow tip = %q", desktop.OverflowTip)
 	}
 }
 
