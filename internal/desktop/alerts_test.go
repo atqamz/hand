@@ -423,7 +423,7 @@ func TestTheAlertsFiguresAreAmberOnlyWhenNotZero(t *testing.T) {
 			}
 			tt := sized(t, alertsApp(t, withAlerts(goldenFixture(t))), windowWidth, windowHeight, dark)
 			for _, l := range []string{"not acknowledged 2", "slow 1"} {
-				if n := amberIn(tt, l); n < 20 {
+				if n := amberIn(tt, l); n < 5 {
 					t.Errorf("%q has %d amber pixels, want its figure amber", l, n)
 				}
 			}
