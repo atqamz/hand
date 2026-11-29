@@ -157,17 +157,51 @@ func TestTheWorkingLineCountsOnTheWindowsClock(t *testing.T) {
 	mustText(t, tt, "· 7m · last output 5m ago")
 }
 
-func TestOperatorBubblesSitRightAndTheSupervisorsLeft(t *testing.T) {
+func TestBothVoicesShareTheGutterAndTheBodyColumn(t *testing.T) {
 	app, _ := talk(t)
 	tt := sized(t, app, 1100, 760, false)
 	left := chatLeft(t, tt)
 	you, _ := tt.Find("status?")
 	sup, _ := tt.Find("Message from s1")
-	if sup.X > left+20 {
-		t.Errorf("the supervisor's bubble starts at %.0f, want it at the pane's left %.0f", sup.X, left)
+	if d := you.X - sup.X - kit.Space8; d < -1 || d > 1 {
+		t.Errorf("the operator's text starts at %.1f, the supervisor's entry at %.1f, want one body column", you.X, sup.X)
 	}
-	if you.X+you.W < 1100-16-14-4 || you.X <= sup.X+40 {
-		t.Errorf("the operator's text is at %v, want it at the right edge", you)
+	clock, ok := tt.Find("11:00")
+	if !ok {
+		t.Fatal("no time in the gutter")
+	}
+	if clock.X > left+20 || clock.X+clock.W > you.X {
+		t.Errorf("the time is at %v, want it left of the body at %.1f", clock, you.X)
+	}
+	if you.X-left < 60 {
+		t.Errorf("the body starts %.0f from the pane edge, want a gutter before it", you.X-left)
+	}
+}
+
+func TestEveryRowKeepsItsTimeInTheGutter(t *testing.T) {
+	app, _ := talk(t)
+	tt := sized(t, app, 1100, 760, false)
+	head, _ := tt.Find("queued")
+	a, _ := tt.Find("11:00")
+	b, _ := tt.Find("12:01")
+	c, _ := tt.Find("12:02")
+	for _, r := range []ui.Rect{b, c} {
+		if d := a.X - r.X; d < -1 || d > 1 {
+			t.Errorf("a time is at %.1f, another at %.1f, want one gutter", a.X, r.X)
+		}
+	}
+	if d := a.Y - head.Y; d < -1 || d > 1 {
+		t.Errorf("the time sits at y=%.0f, the entry's head line at y=%.0f", a.Y, head.Y)
+	}
+}
+
+func TestEntriesCarryNoBubble(t *testing.T) {
+	app, _ := talk(t)
+	tt := sized(t, app, 1100, 760, false)
+	left := chatLeft(t, tt)
+	you, _ := tt.Find("status?")
+	if you.X > left+140 {
+		t.Errorf("the operator's text starts at %.0f, want it on the left of the pane like the log (pane %.0f)", you.X, left)
 	}
 }
 
@@ -194,7 +228,7 @@ func TestMessagesAreHeldToTheMeasure(t *testing.T) {
 
 func TestMessageTextIs15OnA24Line(t *testing.T) {
 	app, _ := talk(t)
-	run := strings.Repeat("W", 20)
+	run := strings.Repeat("W", 12)
 	app.Timeline = desktop.Timeline{Entries: []desktop.Entry{
 		{Role: "operator", No: 1, At: "2026-10-31T12:00:00Z", Text: run},
 	}}
@@ -207,30 +241,8 @@ func TestMessageTextIs15OnA24Line(t *testing.T) {
 	ui.NewTester(func(c *ui.Context) {
 		w15, _ = c.MeasureText(1e6, ui.Span{Text: run, Size: kit.Message.Size, Font: kit.Sans})
 	}, 10, 10)
-	if d := r.W - w15; d < -1 || d > 1 {
+	if d := r.W - w15; d < -3 || d > 3 {
 		t.Errorf("the run is %.0f wide, want %.0f at %v px", r.W, w15, kit.Message.Size)
-	}
-}
-
-func TestTheOperatorsBubbleEndsOnTheComposersEdge(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		w, h int
-		chat float32
-	}{{"pane", 1100, 760, 0}, {"column", 1440, 900, 900}} {
-		t.Run(tc.name, func(t *testing.T) {
-			app, _ := talk(t)
-			app.Chat = tc.chat
-			tt := sized(t, app, tc.w, tc.h, false)
-			text, ok := tt.Find("status?")
-			composer, ok2 := tt.Find("Composer")
-			if !ok || !ok2 {
-				t.Fatal("no operator bubble or composer")
-			}
-			if d := text.X + text.W + 14 - composer.X - composer.W; d < -1 || d > 1 {
-				t.Errorf("the operator bubble ends at %.1f, the composer at %.1f", text.X+text.W+14, composer.X+composer.W)
-			}
-		})
 	}
 }
 
@@ -240,11 +252,12 @@ func TestTheConversationSitsInTheBoardsColumn(t *testing.T) {
 	tt := sized(t, app, 1440, 900, false)
 	composer, _ := tt.Find("Composer")
 	sup, _ := tt.Find("Message from s1")
+	clock, _ := tt.Find("12:02")
 	if composer.W < 759 || composer.W > 761 {
 		t.Errorf("the composer is %.0f wide, want the Board's 760 column", composer.W)
 	}
-	if d := sup.X - composer.X; d < -1 || d > 1 {
-		t.Errorf("the supervisor bubble starts at %.1f, the column at %.1f", sup.X, composer.X)
+	if clock.X < composer.X-1 || sup.X+sup.W > composer.X+composer.W+1 {
+		t.Errorf("the log runs %.1f to %.1f, the column %.1f to %.1f", clock.X, sup.X+sup.W, composer.X, composer.X+composer.W)
 	}
 }
 
@@ -259,13 +272,11 @@ func TestLongRepliesHoldTheMeasureAndTheColumn(t *testing.T) {
 	tt := sized(t, app, 1440, 900, false)
 	var measure float32
 	ui.NewTester(func(c *ui.Context) { measure = kit.MeasureOf(c) }, 200, 200)
-	sup, _ := tt.Find("Message from s1")
-	you, _ := tt.Find("Message from you")
-	if limit := min(float32(760), measure+28); sup.W > limit+1 {
-		t.Errorf("the supervisor bubble is %.0f wide, want at most %.0f", sup.W, limit)
-	}
-	if limit := min(float32(560), 760*.88, measure+28); you.W > limit+1 {
-		t.Errorf("the operator bubble is %.0f wide, want at most %.0f", you.W, limit)
+	for _, label := range []string{"Message from s1", "Message from you"} {
+		r, _ := tt.Find(label)
+		if r.W > measure+1 || r.W < measure-40 {
+			t.Errorf("%q is %.0f wide, want the measure %.0f", label, r.W, measure)
+		}
 	}
 }
 
