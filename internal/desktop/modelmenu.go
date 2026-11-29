@@ -286,7 +286,7 @@ func (a *App) modelHead(c *ui.Context, k kit.Colors, p palette, sup *Supervisor)
 		return
 	}
 	pill := ui.ButtonBase(c.Key("model-menu")).Height(kit.Control).Padding(0, kit.Space10).Gap(kit.Space6).
-		Radius(kit.RadiusMD).Justify(ui.Center).AlignItems(ui.Center).Shrink(1).MinWidth(0).
+		Radius(kit.RadiusMD).Justify(ui.Center).AlignItems(ui.Center).Shrink(1).MinWidth(kit.Control).
 		Cursor(ui.CursorPointer).Label("Model: " + modelLine(sup))
 	pill.Children(func() {
 		ui.Text(c, modelLine(sup)).FontSize(kit.Body.Size).Bold().SingleLine().Ellipsis("…").Shrink(1)
