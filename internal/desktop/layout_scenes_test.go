@@ -566,6 +566,38 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 			t.Fatalf("%s: flagged %v, want %v: %q", c.name, len(got) == 1, c.low, got)
 		}
 	}
+	bar := image.NewRGBA(image.Rect(0, 0, 20, 40))
+	for i := 0; i < len(bar.Pix); i += 4 {
+		bar.Pix[i], bar.Pix[i+1], bar.Pix[i+2], bar.Pix[i+3] = 255, 255, 255, 255
+	}
+	for y := 2; y < 38; y++ {
+		for x := 6; x < 13; x++ {
+			c := color.RGBA{150, 150, 150, 255}
+			if y == 2 {
+				c = color.RGBA{210, 210, 210, 255}
+			}
+			bar.SetRGBA(x, y, c)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		text string
+		img  *image.RGBA
+		low  bool
+	}{
+		{"a solid mark with a blended edge row", "supervisor.stopped 1m0s", bar, false},
+		{"a faint glyph with no letter or digit", "–", paint(func(*image.RGBA) {}), false},
+		{"the same faint ink under a word", "ab", paint(func(*image.RGBA) {}), true},
+	} {
+		r := ui.Rect{X: 0, Y: 0, W: 60, H: 20}
+		if c.img == bar {
+			r = ui.Rect{X: 6, Y: 2, W: 7, H: 36}
+		}
+		got := lowContrast(layer{texts: []textBox{{c.text, r}}}, c.img, tolerance{ink: 4.0})
+		if (len(got) == 1) != c.low {
+			t.Fatalf("%s: flagged %v, want %v: %q", c.name, len(got) == 1, c.low, got)
+		}
+	}
 	for _, c := range []struct {
 		name string
 		top  float32

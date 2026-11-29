@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 	"unsafe"
 
 	"github.com/egoist/mygo/ui"
@@ -554,6 +555,21 @@ func inkContrast(img *image.RGBA, r ui.Rect) (float64, bool) {
 			counts[px(x, y)]++
 		}
 	}
+	if inner := rect.Inset(1); rect.Dx() >= 5 && rect.Dy() >= 5 {
+		solid := true
+		first := px(inner.Min.X, inner.Min.Y)
+		for y := inner.Min.Y; y < inner.Max.Y && solid; y++ {
+			for x := inner.Min.X; x < inner.Max.X; x++ {
+				if px(x, y) != first {
+					solid = false
+					break
+				}
+			}
+		}
+		if solid {
+			return 0, false
+		}
+	}
 	var bg [3]uint8
 	best := 0
 	for c, n := range counts {
@@ -618,7 +634,7 @@ func lowContrast(v layer, img *image.RGBA, tol tolerance) []string {
 		if disabledAt(v.hits, a.R) || held[i] > 0 || a.R.H < inkSliver && atClipEdge(a.R, v.hits) || atScrollTop(a.R, v.hits) {
 			continue
 		}
-		if strings.TrimSpace(a.Text) == "" || a.R.H > 120 || a.R.W*a.R.H > 60000 || a.R.W <= 0 || a.R.H < tol.textH {
+		if !strings.ContainsFunc(a.Text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || a.R.H > 120 || a.R.W*a.R.H > 60000 || a.R.W <= 0 || a.R.H < tol.textH {
 			continue
 		}
 		if r, ok := inkContrast(img, a.R); ok && r < tol.ink {
