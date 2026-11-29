@@ -219,7 +219,8 @@ type App struct {
 	projectsFor    string
 	projectsFails  int
 	projectsSkip   int
-	searchScroll   ui.ScrollState
+	taskList       ui.ListState
+	searchList     ui.ListState
 	base           Screen
 	Models         Models
 	modelErr       string
@@ -560,7 +561,7 @@ func (a *App) SelectFleet(id string) {
 	a.searchGen++
 	a.searchFor, a.projectsFor = TaskSearchQuery{}, ""
 	a.Projects = Projects{}
-	a.searchScroll = ui.ScrollState{}
+	a.taskList, a.searchList = ui.ListState{}, ui.ListState{}
 	a.resetSkills()
 	a.resetAlerts()
 	a.resetHistory()
@@ -685,7 +686,7 @@ func (a *App) Show(s Screen) {
 		a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}
 	}
 	if s == TasksScreen {
-		a.searchScroll = ui.ScrollState{}
+		a.searchList = ui.ListState{}
 	}
 	a.Reload()
 	if s == TasksScreen {

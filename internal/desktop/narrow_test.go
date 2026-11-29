@@ -702,11 +702,11 @@ func TestOpeningATaskKeepsTheWorkPanesScrollAboveTheBreakpoint(t *testing.T) {
 
 func TestPickingATabResetsTheWorkPanesScroll(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 880, 480, false)
+	tt := sized(t, app, 880, 300, false)
 	click(t, tt, "Tasks")
-	tt.Scroll(400, 400, 0, 400)
+	tt.Scroll(20, 150, 0, 400)
 	if y, m := desktop.BoardScroll(app); y == 0 {
-		t.Fatalf("the narrow Tasks tab does not scroll at 880x480: max %v", m)
+		t.Fatalf("the narrow Tasks tab does not scroll at 880x300: max %v", m)
 	}
 	click(t, tt, "Needs")
 	tt.Frame()

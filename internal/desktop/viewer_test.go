@@ -15,6 +15,7 @@ import (
 )
 
 func newTesterAt(app *desktop.App, width, height int) *ui.Tester {
+	desktop.NewWindow(app)
 	return ui.NewTester(app.View, width, height)
 }
 
