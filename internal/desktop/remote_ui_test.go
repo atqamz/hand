@@ -267,7 +267,7 @@ func occurrences(tt *ui.Tester, word string) int {
 	return n
 }
 
-func TestEachStateHasItsWordInTheRailAndTheHead(t *testing.T) {
+func TestEachStateHasItsWordInTheHeadAndTheMarkName(t *testing.T) {
 	cases := []struct {
 		name string
 		st   func(*remoteUI) sidecar.ClientStatus
@@ -286,19 +286,18 @@ func TestEachStateHasItsWordInTheRailAndTheHead(t *testing.T) {
 			t.Run(c.name, func(t *testing.T) {
 				r := newRemoteUI(t, false)
 				r.tt.SetDark(dark)
-				r.app.RailOpen = true
 				r.status(c.st(r))
 				r.tt.Frame()
-				if n := occurrences(r.tt, c.word); n != 1 {
-					t.Fatalf("the rail shows %q %d times in %q", c.word, n, r.tt.Texts())
+				if n := occurrences(r.tt, c.word); n != 0 {
+					t.Fatalf("the mark shows %q %d times in %q", c.word, n, r.tt.Texts())
 				}
 				if !hasMark(r.tt, "n, "+c.word) {
 					t.Fatalf("no rail mark with %q in %q", c.word, r.tt.Texts())
 				}
 				r.app.SelectFleet(rtA)
 				r.tt.Frame()
-				if n := occurrences(r.tt, c.word); n != 3 {
-					t.Fatalf("rail and head show %q %d times in %q", c.word, n, r.tt.Texts())
+				if n := occurrences(r.tt, c.word); n != 2 {
+					t.Fatalf("mark and head show %q %d times in %q", c.word, n, r.tt.Texts())
 				}
 			})
 		}
@@ -307,9 +306,8 @@ func TestEachStateHasItsWordInTheRailAndTheHead(t *testing.T) {
 
 func TestALocalFleetCarriesNoConnectionWord(t *testing.T) {
 	r := newRemoteUI(t, false)
-	r.app.RailOpen = true
 	r.tt.Frame()
-	if n := occurrences(r.tt, "Connected"); n != 1 {
+	if n := occurrences(r.tt, "Connected"); n != 0 {
 		t.Fatalf("Connected shown %d times for one remote fleet: %q", n, r.tt.Texts())
 	}
 	if !hasMark(r.tt, "n, quiet") || !hasMark(r.tt, "n, Connected") {
@@ -334,7 +332,6 @@ func remoteGolden(t *testing.T) (*desktop.App, *ui.Tester) {
 	app.Remote = &fakeDesk{store: remote.OpenStore(t.TempDir()), status: func(string) sidecar.ClientStatus {
 		return sidecar.ClientStatus{State: sidecar.Ready, Addr: "127.0.0.1:1", ID: rtClient, Link: sidecar.Connected}
 	}}
-	app.RailOpen = true
 	return app, newTester(app)
 }
 
@@ -347,8 +344,7 @@ func TestTheOverflowMenuOfARemoteFleetHasNoBrowserOrModelRefresh(t *testing.T) {
 }
 
 func TestARemoteFleetOfTheRichFixtureShowsNoRailScreenCompanionNorHandOpenText(t *testing.T) {
-	app, tt := remoteGolden(t)
-	app.RailOpen = true
+	_, tt := remoteGolden(t)
 	tt.Frame()
 	for _, name := range []string{"Companion"} {
 		if hasMark(tt, name) {

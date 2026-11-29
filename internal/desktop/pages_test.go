@@ -1000,7 +1000,7 @@ func TestAnOpenDecisionPageFollowsItsAnswer(t *testing.T) {
 	clock := newFakeClock()
 	app.Clock = clock
 	app.StartRefresh()
-	tt := newTesterAt(app, 1100, 420)
+	tt := newTesterAt(app, 1100, 460)
 	app.OpenRef("d1")
 	tt.Frame()
 	tt.Key(0, ui.Key1)

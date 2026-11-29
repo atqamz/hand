@@ -24,7 +24,6 @@ func TestScenesTheConnectFormAndItsConfirmation(t *testing.T) {
 		r := newRemoteUI(t, false)
 		r.tt.SetDark(dark)
 		openForm(t, r)
-		r.app.RailOpen = true
 		r.tt.Frame()
 		mustText(t, r.tt, "Connect to a remote fleet.", "Continue", "Cancel")
 		shot(t, r.tt, name)
@@ -47,7 +46,6 @@ func TestScenesEachConnectionStateInTheRailAndTheHead(t *testing.T) {
 		themed(t, "remote-indicator-"+state, func(t *testing.T, dark bool, name string) {
 			r := newRemoteUI(t, true)
 			r.tt.SetDark(dark)
-			r.app.RailOpen = true
 			r.status(st(r))
 			r.tt.Frame()
 			shot(t, r.tt, name)
@@ -56,7 +54,6 @@ func TestScenesEachConnectionStateInTheRailAndTheHead(t *testing.T) {
 	themed(t, "remote-indicator-board-not-running", func(t *testing.T, dark bool, name string) {
 		r := newRemoteUI(t, true)
 		r.tt.SetDark(dark)
-		r.app.RailOpen = true
 		r.status(up(r, sidecar.BoardDown))
 		r.host.fail = func(http.ResponseWriter) bool { panic(http.ErrAbortHandler) }
 		r.app.Refresh()
@@ -70,7 +67,6 @@ func TestScenesRevokedAndReplacedKey(t *testing.T) {
 	themed(t, "remote-revoked", func(t *testing.T, dark bool, name string) {
 		r := newRemoteUI(t, true)
 		r.tt.SetDark(dark)
-		r.app.RailOpen = true
 		r.host.fail = func(w http.ResponseWriter) bool {
 			w.Header().Set("X-Hand-Error", "no longer paired")
 			w.WriteHeader(http.StatusForbidden)
@@ -94,9 +90,8 @@ func TestScenesRevokedAndReplacedKey(t *testing.T) {
 
 func TestScenesARemoteFleetWithItsLocalOnlyButtonsHidden(t *testing.T) {
 	themed(t, "remote-hidden-buttons", func(t *testing.T, dark bool, name string) {
-		app, tt := remoteGolden(t)
+		_, tt := remoteGolden(t)
 		tt.SetDark(dark)
-		app.RailOpen = true
 		tt.Frame()
 		mustText(t, tt, "Connected")
 		shot(t, tt, name)
