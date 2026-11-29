@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -388,61 +387,11 @@ func (a *App) taskResults(c *ui.Context, k kit.Colors, p palette) {
 	if len(a.Search.Groups) == 0 {
 		ui.Text(c, "No tasks match.").FontSize(kit.Body.Size).TextColor(p.neutral)
 	}
-	for _, g := range a.Search.Groups {
-		if len(g.Tasks) == 0 {
-			continue
-		}
-		a.searchGroup(c, p, g)
+	if lines := searchLines(a.Search.Groups); len(lines) > 0 {
+		_, h := c.Size()
+		a.taskTable(c, p, &a.searchList, lines, true).Height(max(float32(taskRowH*6), h-searchChrome))
 	}
 	a.taskPager(c, k, p)
-}
-
-func (a *App) searchGroup(c *ui.Context, p palette, g TaskSearchGroup) {
-	ui.Row(c).Gap(kit.Space6).Padding(kit.Space14, 0, kit.Space4).Label("group " + g.Name).Children(func() {
-		ui.Text(c, g.Name).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral)
-		ui.Badge(c, fmt.Sprint(g.Count)).Background(p.neutralBG).TextColor(p.neutral).
-			Label(fmt.Sprintf("%s %d", g.Name, g.Count))
-	})
-	ui.Column(c).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(p.line).Children(func() {
-		for _, row := range g.Tasks {
-			a.searchRow(c, p, row, row.FinishedAt)
-		}
-	})
-}
-
-func (a *App) searchRow(c *ui.Context, p palette, sr TaskSearchRow, finished string) {
-	r := sr.TaskRow
-	el := ui.ButtonBase(c.Key("search-task:"+r.Ref)).Height(kit.RowLG).Gap(kit.Space8).
-		Padding(kit.Space4).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Role(ui.RoleListItem).Label("task " + r.Ref)
-	el.Children(func() {
-		state := taskState(r)
-		ui.Icon(c, stateIcon(state)).TextColor(stateColor(state, p)).
-			Label("state " + stateWord(state))
-		kit.Ref(c, r.Ref, p.accent)
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, r.Title).FontSize(kit.Body.Size).FixedLineHeight(20).SingleLine()
-			if a.Status.Projects > 1 && r.Project != "" || r.Attempt != nil || r.Waits != nil || r.Delivered != nil ||
-				r.Parent != "" || r.Children > 0 {
-				a.taskSubline(c, p, r, r.Parent, 0)
-			}
-		})
-		if n := sr.OpenDecisions; n > 0 {
-			ui.Badge(c, fmt.Sprintf("%d %s", n, decisionWord(n))).Background(p.waitBG).TextColor(p.wait).
-				Label(fmt.Sprintf("%d open %s", n, decisionWord(n))).Shrink(0)
-		}
-		if finished != "" {
-			ui.Text(c, taskClock(finished)).Font(kit.Mono).FontSize(kit.Meta.Size).
-				TextColor(p.neutral).FontFeatures("tnum").SingleLine()
-		}
-	})
-	if a.refocus == r.Ref {
-		a.refocus = ""
-		el.Focus()
-	}
-	if el.Clicked() {
-		a.OpenRef(r.Ref)
-	}
 }
 
 func decisionWord(n int) string {
@@ -459,6 +408,8 @@ func taskClock(at string) string {
 	}
 	return t.Format("15:04")
 }
+
+const searchChrome = 400
 
 func (a *App) taskPager(c *ui.Context, k kit.Colors, p palette) {
 	page, pages := a.Search.Page, a.Search.Pages
