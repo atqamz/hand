@@ -534,3 +534,81 @@ func TestTheRailKeysAreInertBehindTheKeysSheet(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "View a2")
 }
+
+func TestAStripThatHoldsEveryListedChipStillCountsWhatTheBoardLeftOut(t *testing.T) {
+	f := needsWith(t, func(st *desktop.Status) {
+		st.Needs.Items = []desktop.Need{reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour)}
+		st.Needs.More = 5
+	})
+	app := newApp(t, f)
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	app.Show(desktop.TasksScreen)
+	tt.Frame()
+	if !hasTextNode(tt, "r1") || !hasTextNode(tt, "r2") {
+		t.Fatalf("both chips should fit: %q", tt.Texts())
+	}
+	if !hasTextNode(tt, "+5") {
+		t.Errorf("no +5 for the needs the Board left out of the list: %q", tt.Texts())
+	}
+}
+
+func TestAChipClickedOnTheFirstVisitFromAnotherSectionOpensThatNeedNotTheTop(t *testing.T) {
+	f := withItems(t, reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour))
+	app := newApp(t, f)
+	app.Show(desktop.TasksScreen)
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	tt.Frame()
+	click(t, tt, "r2")
+	tt.Frame()
+	tt.Frame()
+	if app.Screen != desktop.BoardScreen {
+		t.Fatalf("the chip left the window on %v", app.Screen)
+	}
+	mustText(t, tt, "Body of r2")
+	mustNotText(t, tt, "Body of r1")
+}
+
+func TestTicketsClearedOutOfViewLeaveNoGhostWhenTheRailSlidesBack(t *testing.T) {
+	items := make([]desktop.Need, 0, 8)
+	for i := range 8 {
+		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
+	}
+	f := withItems(t, items...)
+	app := newApp(t, f)
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	tt.Frame()
+	for range 7 {
+		tt.Key(0, ui.KeyJ)
+	}
+	tt.Frame()
+	if hasTextNode(tt, "Report r2") {
+		t.Fatal("the second ticket is still in view beside the eighth")
+	}
+	refreshWith(app, tt, f, without("r2"))
+	tt.Frame()
+	for range 7 {
+		tt.Key(0, ui.KeyK)
+	}
+	tt.Frame()
+	if hasTextNode(tt, "Report r2") {
+		t.Errorf("a ticket cleared out of view came back as a ghost: %q", tt.Texts())
+	}
+}
+
+func TestTwoTicketsLeavingInTheOtherOrderTheyWereClearedDoNotBreakTheRail(t *testing.T) {
+	f := withItems(t, reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour), reportAged("r3", 3*time.Hour))
+	app := newApp(t, f)
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	tt.Frame()
+	refreshWith(app, tt, f, without("r2"))
+	refreshWith(app, tt, f, without("r1"))
+	tt.Advance(3 * kit.SpikeFor)
+	tt.Frame()
+	tt.Frame()
+	if hasTextNode(tt, "Report r1") || hasTextNode(tt, "Report r2") {
+		t.Errorf("a cleared ticket is still on the rail: %q", tt.Texts())
+	}
+	if !hasTextNode(tt, "Report r3") {
+		t.Errorf("the live ticket is gone: %q", tt.Texts())
+	}
+}

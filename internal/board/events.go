@@ -44,6 +44,7 @@ type version struct {
 	links       uint64
 	boot        int64
 	old         string
+	day         string
 }
 
 type sharedVersion struct {
@@ -127,7 +128,7 @@ func (b *Board) dropVersions() {
 }
 
 func (b *Board) version(ctx context.Context, screen bool) (version, error) {
-	v := version{models: b.refresh.done.Load(), boot: b.boot}
+	v := version{models: b.refresh.done.Load(), boot: b.boot, day: b.now().Format(time.DateOnly)}
 	var err error
 	if v.seq, err = b.st.LastEventSeq(ctx); err != nil {
 		return v, err

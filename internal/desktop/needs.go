@@ -145,7 +145,7 @@ func (a *App) reconcileAcked() {
 	}
 }
 
-func (a *App) openNeed(items []Need) string {
+func (a *App) syncTop(items []Need) string {
 	top := needKey(items[0])
 	if top != a.needTop {
 		a.needTop = top
@@ -153,6 +153,11 @@ func (a *App) openNeed(items []Need) string {
 			a.needChosen, a.needClosedTop = nil, ""
 		}
 	}
+	return top
+}
+
+func (a *App) openNeed(items []Need) string {
+	top := a.syncTop(items)
 	for _, n := range items {
 		if a.needChosen[needKey(n)] && a.needOpens(n) {
 			return needKey(n)
@@ -595,6 +600,12 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 				Padding(kit.Space8, kit.Space4).Label(fmt.Sprintf("%d more waiting", hidden))
 		}
 	})
+	for i, s := range slots {
+		if s.ghost >= 0 && (i < start || i >= end) {
+			gone = append(gone, s.ghost)
+		}
+	}
+	slices.Sort(gone)
 	for i := len(gone) - 1; i >= 0; i-- {
 		a.railGhosts = slices.Delete(a.railGhosts, gone[i], gone[i]+1)
 	}
@@ -610,11 +621,12 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	width := a.railWidth(c)
 	fit := max(1, int((width-stripFixed)/stripChipWidth))
 	kit.Strip(c, k, title, func() {
+		shown := 0
 		for i, n := range items {
 			if i == fit {
-				ui.Textf(c, "+%d", len(items)-fit+a.Status.Needs.More).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
 				break
 			}
+			shown++
 			if kit.StripButton(c, k, kit.StripChip{
 				Key: needKey(n), Ref: n.Ref, Age: needAge(n.CreatedAt, a.now()), Tone: ticketTone(n.Tone),
 				Icon: stateIcon(n.Tone), Label: needWord(n.Kind) + " " + n.Ref,
@@ -626,6 +638,8 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 			if n := a.waitingNeeds(); n > 0 {
 				ui.Textf(c, "%d more waiting", n).FontSize(kit.Meta.Size).TextColor(k.Muted)
 			}
+		} else if rest := len(items) - shown + a.Status.Needs.More; rest > 0 {
+			ui.Textf(c, "+%d", rest).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
 		}
 	}, func() { a.clearedToday(c, k) })
 }
@@ -639,6 +653,7 @@ func (a *App) showNeed(n Need, items []Need) {
 	a.Show(BoardScreen)
 	a.pickTab(tabNeeds)
 	a.railFocus = needKey(n)
+	a.syncTop(items)
 	if a.needOpens(n) {
 		a.toggleNeed(needKey(n), needKey(items[0]), false)
 	}

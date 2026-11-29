@@ -3769,3 +3769,32 @@ func TestAPIStatusCountsWhatClearedToday(t *testing.T) {
 		t.Fatalf("cleared_today just after midnight = %d, want 0 though the answers are under 24h old", tomorrow.Needs.ClearedToday)
 	}
 }
+
+func TestAPIStatusCursorChangesAtLocalMidnight(t *testing.T) {
+	now := frozen
+	fx := apiFixture(t, func() time.Time { return now })
+	h := fx.handler()
+	apiPost(t, h, "/api/v1/report/r1/ack", nil, token, true)
+	env, today := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if today.Needs.ClearedToday != 1 {
+		t.Fatalf("cleared_today = %d, want the ack", today.Needs.ClearedToday)
+	}
+	if rec := request(h, "GET", "/api/v1/status?since="+env.Cursor, nil, true); rec.Code != http.StatusNotModified {
+		t.Fatalf("same day, same data = %d, want 304", rec.Code)
+	}
+	now = time.Date(frozen.Year(), frozen.Month(), frozen.Day()+1, 0, 1, 0, 0, frozen.Location())
+	var rec *httptest.ResponseRecorder
+	for range 50 {
+		if rec = request(h, "GET", "/api/v1/status?since="+env.Cursor, nil, true); rec.Code == http.StatusOK {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("after midnight the old cursor still answers %d, want the new count", rec.Code)
+	}
+	_, tomorrow := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if tomorrow.Needs.ClearedToday != 0 {
+		t.Fatalf("cleared_today after midnight = %d, want 0", tomorrow.Needs.ClearedToday)
+	}
+}
