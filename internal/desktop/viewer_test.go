@@ -1402,3 +1402,31 @@ func TestAnAttemptThatTookNoTimeStillShowsABar(t *testing.T) {
 	}
 	mustText(t, tt, "<1m")
 }
+
+func TestAnAttemptAtTheLatestInstantStaysInsideTheTrack(t *testing.T) {
+	f := viewFixture(t)
+	td := f.task[fleetID]
+	td.Attempts = attemptRows(
+		[3]string{"a1", "2026-11-01T02:00:00Z", "2026-11-01T03:00:00Z"},
+		[3]string{"a2", "2026-11-01T04:00:00Z", "2026-11-01T04:00:00Z"},
+	)
+	f.task[fleetID] = td
+	app := newApp(t, f)
+	tt := newTesterAt(app, 1440, 900)
+	click(t, tt, "Fix login")
+	bar, ok := findBar(tt, "a2")
+	if !ok || bar.W < kit.AttemptMin {
+		t.Fatalf("bar %v (found %v), want at least %dpx wide", bar, ok, kit.AttemptMin)
+	}
+	span, ok := tt.Find("<1m")
+	if !ok {
+		t.Fatal("no duration column")
+	}
+	if bar.X+bar.W > span.X {
+		t.Errorf("the bar ends at %v, past the track's end at the duration column %v", bar.X+bar.W, span.X)
+	}
+	got := tt.Image().RGBAAt(int(bar.X+bar.W/2), int(bar.Y+bar.H/2))
+	if !rgbIs(got, kit.ColorsFor(false).Neutral) {
+		t.Errorf("the bar's middle paints %v, want the neutral fill: it is clipped away", got)
+	}
+}

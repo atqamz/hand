@@ -660,15 +660,17 @@ func (a *App) attemptLane(c *ui.Context, p palette, b attemptBar) {
 		})
 		ui.Box(c).Grow(1).MinWidth(0).Height(kit.AttemptLane).Clip().Children(func() {
 			ui.Box(c).Absolute().Left(0).Right(0).Top((kit.AttemptLane - 1) / 2).Height(1).Background(p.line)
-			bar := ui.Box(c).Absolute().Top((kit.AttemptLane - kit.AttemptBar) / 2).Height(kit.AttemptBar).
-				Radius(kit.RadiusXS).LeftPercent(b.left * 100).WidthPercent(b.width * 100).
-				MinWidth(kit.AttemptMin).Tooltip(tip).Label(tip)
-			if b.live {
-				bg, fg := toneColors(b.state, p)
-				bar.Background(bg).BorderWidth(1).BorderColor(fg)
-			} else {
-				bar.Background(stateColor(b.state, p))
-			}
+			ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(kit.AttemptMin).Children(func() {
+				bar := ui.Box(c).Absolute().Top((kit.AttemptLane - kit.AttemptBar) / 2).Height(kit.AttemptBar).
+					Radius(kit.RadiusXS).LeftPercent(b.left * 100).WidthPercent(b.width * 100).
+					MinWidth(kit.AttemptMin).Tooltip(tip).Label(tip)
+				if b.live {
+					bg, fg := toneColors(b.state, p)
+					bar.Background(bg).BorderWidth(1).BorderColor(fg)
+				} else {
+					bar.Background(stateColor(b.state, p))
+				}
+			})
 		})
 		ui.Text(c, attemptElapsed(b.took)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral).
 			FontFeatures("tnum").Width(kit.AttemptSpan).Shrink(0).TextAlign(ui.End)
