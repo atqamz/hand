@@ -166,14 +166,19 @@ func BoundChords(does string, apple bool) []Chord {
 }
 
 type AlertBar struct {
-	Frac, Height  float32
-	Slow, Unacked bool
+	Frac, Pos, Height float32
+	Slow, Unacked     bool
 }
 
 func AlertBars(rs []AlertReceipt, slow int, h float32) []AlertBar {
 	var out []AlertBar
 	for _, b := range alertBars(rs, slow, h) {
-		out = append(out, AlertBar{b.frac, b.height, b.slow, b.unack})
+		out = append(out, AlertBar{b.frac, b.pos, b.height, b.slow, b.unack})
 	}
 	return out
+}
+
+func AlertSpan(rs []AlertReceipt) (oldest, newest string) {
+	oldest, newest, _, _, _ = alertSpan(rs)
+	return
 }

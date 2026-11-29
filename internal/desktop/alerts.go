@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,10 +171,12 @@ const (
 	alertBarMin    = 2
 	alertUnackedH  = 6
 	alertDelayBarW = 48
+	alertSlots     = 48
 )
 
 type alertBar struct {
 	frac   float32
+	pos    float32
 	height float32
 	slow   bool
 	unack  bool
@@ -189,22 +193,40 @@ func alertScale(rs []AlertReceipt, slow int) float64 {
 	return top
 }
 
-func alertBars(rs []AlertReceipt, slow int, h float32) []alertBar {
-	var first, last time.Time
-	times := make([]time.Time, len(rs))
+func alertSpan(rs []AlertReceipt) (first, last string, firstT, lastT time.Time, times []time.Time) {
+	times = make([]time.Time, len(rs))
 	for i, r := range rs {
 		t, ok := parseAt(r.At)
 		if !ok {
 			continue
 		}
 		times[i] = t
-		if first.IsZero() || t.Before(first) {
-			first = t
+		if firstT.IsZero() || t.Before(firstT) {
+			firstT, first = t, r.At
 		}
-		if t.After(last) {
-			last = t
+		if t.After(lastT) {
+			lastT, last = t, r.At
 		}
 	}
+	return
+}
+
+func alertSlot(taken []bool, want int) int {
+	for s := want; s >= 0; s-- {
+		if !taken[s] {
+			return s
+		}
+	}
+	for s := want + 1; s < len(taken); s++ {
+		if !taken[s] {
+			return s
+		}
+	}
+	return want
+}
+
+func alertBars(rs []AlertReceipt, slow int, h float32) []alertBar {
+	_, _, first, last, times := alertSpan(rs)
 	span := last.Sub(first).Seconds()
 	scale := alertScale(rs, slow)
 	var out []alertBar
@@ -227,6 +249,18 @@ func alertBars(rs []AlertReceipt, slow int, h float32) []alertBar {
 		}
 		out = append(out, b)
 	}
+	n := max(alertSlots, len(out))
+	order := make([]int, len(out))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(x, y int) int { return cmp.Compare(out[y].frac, out[x].frac) })
+	taken := make([]bool, n)
+	for _, i := range order {
+		s := alertSlot(taken, int(math.Round(float64(out[i].frac)*float64(n-1))))
+		taken[s] = true
+		out[i].pos = float32(s) / float32(n-1)
+	}
 	return out
 }
 
@@ -235,7 +269,7 @@ func (a *App) alertChart(c *ui.Context, p palette, rs []AlertReceipt, slow int) 
 	if len(bars) == 0 {
 		return
 	}
-	oldest, newest := rs[len(rs)-1].At, rs[0].At
+	oldest, newest, _, _, _ := alertSpan(rs)
 	slowH := float32(float64(slow) / alertScale(rs, slow) * alertChartH)
 	ui.Column(c).Gap(kit.Space4).Label("delay per alert").Children(func() {
 		ui.Box(c).Height(alertChartH+kit.Space16).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(p.lineStrong).Children(func() {
@@ -245,7 +279,7 @@ func (a *App) alertChart(c *ui.Context, p palette, rs []AlertReceipt, slow int) 
 			ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(alertBarW).Children(func() {
 				for _, b := range bars {
 					e := ui.Box(c).Absolute().Bottom(0).Width(alertBarW).Height(b.height).Radius(1).
-						LeftPercent(b.frac * 100).Tooltip(b.label)
+						LeftPercent(b.pos * 100).Label(b.label).Tooltip(b.label)
 					switch {
 					case b.unack:
 						e.BorderWidth(1).BorderColor(p.neutral)
@@ -258,9 +292,13 @@ func (a *App) alertChart(c *ui.Context, p palette, rs []AlertReceipt, slow int) 
 			})
 		})
 		ui.Row(c).Children(func() {
-			ui.Text(c, stamp(oldest)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
+			ui.Row(c).Label("oldest " + stamp(oldest)).Children(func() {
+				ui.Text(c, stamp(oldest)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
+			})
 			ui.Spacer(c)
-			ui.Text(c, stamp(newest)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
+			ui.Row(c).Label("newest " + stamp(newest)).Children(func() {
+				ui.Text(c, stamp(newest)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
+			})
 		})
 	})
 }
@@ -270,7 +308,7 @@ type alertCol struct {
 	width float32
 }
 
-var alertCols = []alertCol{{"Sent", 112}, {"Kind", 150}, {"Ref", 44}, {"Alert", 0}, {"Delay", 152}, {"Read", 112}}
+var alertCols = []alertCol{{"Sent", 104}, {"Kind", 140}, {"Ref", 40}, {"Alert", 0}, {"Delay", 140}, {"Fetched", 104}, {"Read", 104}}
 
 func alertCell(c *ui.Context, i int) ui.Element {
 	e := ui.Row(c).AlignItems(ui.Center).Gap(kit.Space6)
@@ -308,7 +346,7 @@ func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) 
 			}
 		})
 		alertCell(c, 3).Children(func() {
-			ui.Text(c, r.Text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…")
+			ui.Text(c, r.Text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(r.Text)
 		})
 		alertCell(c, 4).Children(func() {
 			switch {
@@ -328,6 +366,9 @@ func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) 
 			}
 		})
 		alertCell(c, 5).Children(func() {
+			ui.Text(c, alertWhen(r.FetchedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
+		})
+		alertCell(c, 6).Children(func() {
 			ui.Text(c, alertWhen(r.AckedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
 		})
 	})

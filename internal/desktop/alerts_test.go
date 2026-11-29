@@ -2,12 +2,15 @@ package desktop_test
 
 import (
 	"errors"
+	"image"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop"
+	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 func TestTheAlertsPageShowsStatsAndReceiptsNewestFirst(t *testing.T) {
@@ -16,7 +19,7 @@ func TestTheAlertsPageShowsStatsAndReceiptsNewestFirst(t *testing.T) {
 			app := alertsApp(t, withAlerts(goldenFixture(t)))
 			tt := sized(t, app, windowWidth, windowHeight, dark)
 			mustText(t, tt, "Fleets / golden / alerts", "Alerts", "alerts", "not acknowledged", "slow",
-				"median delay", "95th percentile delay", "longest delay", "1m0s", "1m35s", "Sent", "Kind", "Ref", "Alert", "Delay", "Read",
+				"median delay", "95th percentile delay", "longest delay", "1m0s", "1m35s", "Sent", "Kind", "Ref", "Alert", "Delay", "Fetched", "Read",
 				"decision.asked", "attempt.failed", "report.new", "supervisor.stopped",
 				"d4 asks: which build?", "a3 failed", "slow", "unread", "delay per alert", "1m slow")
 			var seen []string
@@ -263,6 +266,198 @@ func TestTheAlertsRailItemIsCurrentOnlyOnThePage(t *testing.T) {
 	click(t, tt, "Alerts")
 	if app.Screen != desktop.AlertsScreen {
 		t.Fatalf("screen %v", app.Screen)
+	}
+}
+
+func TestTheAlertsPageShowsWhenEachAlertWasFetched(t *testing.T) {
+	f := withAlerts(goldenFixture(t))
+	f.alerts.Alerts[0].FetchedAt = "2026-11-24T10:07:30Z"
+	f.alerts.Alerts[2].FetchedAt = ""
+	app := alertsApp(t, f)
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	mustText(t, tt, "Fetched", "Nov 24, 10:07")
+	if n := exactTexts(tt, "–"); n != 3 {
+		t.Fatalf("%d dashes, want 2 empty Read cells and 1 empty Fetched cell: %q", n, tt.Texts())
+	}
+}
+
+func TestTheAlertsPageGivesTheWholeTextOfALongAlertOnHover(t *testing.T) {
+	long := "tx is stuck and has been stuck for forty minutes with no output after the last tool call, so the supervisor asked it to stop"
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			f := withAlerts(goldenFixture(t))
+			f.alerts.Alerts[0].Text = long
+			tt := sized(t, alertsApp(t, f), 700, 600, dark)
+			cell, ok := tt.Find(long)
+			if !ok {
+				t.Fatalf("no alert text in %q", tt.Texts())
+			}
+			if n := exactTexts(tt, long); n != 1 {
+				t.Fatalf("%d copies of the text before hover, want 1", n)
+			}
+			tt.Move(cell.X+4, cell.Y+cell.H/2)
+			tt.Advance(time.Second)
+			tt.Frame()
+			if n := exactTexts(tt, long); n != 2 {
+				t.Fatalf("%d copies of the text on hover, want the cell and a tooltip with the whole text", n)
+			}
+		})
+	}
+}
+
+func TestTheAlertsChartLabelsItsEndsWithTheOldestAndNewestTimeItDraws(t *testing.T) {
+	d := withAlerts(goldenFixture(t)).alerts
+	rs := slices.Clone(d.Alerts)
+	slices.Reverse(rs)
+	rs = append([]desktop.AlertReceipt{{Seq: 9, At: "garbled", Kind: "x"}}, rs...)
+	oldest, newest := desktop.AlertSpan(rs)
+	if oldest != "2026-11-22T08:00:00Z" || newest != "2026-11-24T10:06:00Z" {
+		t.Fatalf("span = %q to %q", oldest, newest)
+	}
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			tt := sized(t, alertsApp(t, withAlerts(goldenFixture(t))), windowWidth, windowHeight, dark)
+			o, ok1 := tt.Find("oldest Nov 22, 08:00")
+			n, ok2 := tt.Find("newest Nov 24, 10:06")
+			if !ok1 || !ok2 {
+				t.Fatalf("chart ends are not oldest Nov 22 and newest Nov 24, in %q", tt.Texts())
+			}
+			if o.X >= n.X {
+				t.Fatalf("oldest at x=%v, newest at x=%v: the oldest goes on the left", o.X, n.X)
+			}
+		})
+	}
+}
+
+func TestTheAlertsChartLaysABurstOutOneBarEach(t *testing.T) {
+	var rs []desktop.AlertReceipt
+	for i := 11; i >= 0; i-- {
+		rs = append(rs, desktop.AlertReceipt{At: time.Date(2026, 11, 24, 10, 0, i, 0, time.UTC).Format(time.RFC3339), Delay: secs(5)})
+	}
+	rs = append(rs, desktop.AlertReceipt{At: "2026-11-20T10:00:00Z", Delay: secs(5)})
+	bars := desktop.AlertBars(rs, 60, 72)
+	pos := make([]float32, len(bars))
+	for i, b := range bars {
+		pos[i] = b.Pos
+	}
+	if bars[0].Pos != 1 || bars[len(bars)-1].Pos != 0 {
+		t.Fatalf("the newest and oldest bars are not at the ends: %v", pos)
+	}
+	slices.Sort(pos)
+	for i := 1; i < len(pos); i++ {
+		if pos[i]-pos[i-1] < 0.015 {
+			t.Fatalf("bars %d and %d are %v apart, want a slot each: %v", i-1, i, pos[i]-pos[i-1], pos)
+		}
+	}
+	for i := 1; i < len(bars); i++ {
+		if bars[i].Pos > bars[i-1].Pos {
+			t.Fatalf("a later bar sits right of an earlier one: %v", pos)
+		}
+	}
+}
+
+func TestTheAlertsChartBarsDoNotOverlapOnScreen(t *testing.T) {
+	f := withAlerts(goldenFixture(t))
+	f.alerts.Alerts = append([]desktop.AlertReceipt{
+		{Seq: 8, At: "2026-11-24T10:06:20Z", Kind: "worker.stuck", Ref: "t8", Text: "t8", Delay: secs(8)},
+		{Seq: 7, At: "2026-11-24T10:06:10Z", Kind: "worker.stuck", Ref: "t7", Text: "t7", Delay: secs(9)},
+	}, f.alerts.Alerts...)
+	tt := sized(t, alertsApp(t, f), windowWidth, windowHeight, false)
+	var rects []image.Rectangle
+	for _, l := range []string{"worker.stuck t8 8s", "worker.stuck t7 9s", "worker.stuck tx 11s", "worker.idle s1 10s", "decision.asked d4 not acknowledged"} {
+		r, ok := tt.Find(l)
+		if !ok {
+			t.Fatalf("no bar %q in %q", l, tt.Texts())
+		}
+		rects = append(rects, image.Rect(int(r.X), int(r.Y), int(r.X+r.W), int(r.Y+r.H)))
+	}
+	for i := range rects {
+		for j := i + 1; j < len(rects); j++ {
+			if rects[i].Overlaps(rects[j]) {
+				t.Errorf("bars %d and %d overlap: %v %v", i, j, rects[i], rects[j])
+			}
+		}
+	}
+}
+
+func TestTheAlertsChartDrawsAnUnacknowledgedBarHollowAndASlowBarAmber(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			p := kit.ColorsFor(dark)
+			tt := sized(t, alertsApp(t, withAlerts(goldenFixture(t))), windowWidth, windowHeight, dark)
+			img := tt.Image()
+			px := func(label string, fx, fy float32) bool {
+				t.Helper()
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("no bar %q in %q", label, tt.Texts())
+				}
+				return rgbIs(img.RGBAAt(int(r.X+r.W*fx), int(r.Y+r.H*fy)), p.Neutral)
+			}
+			amber := func(label string) bool {
+				r, _ := tt.Find(label)
+				return rgbIs(img.RGBAAt(int(r.X+r.W/2), int(r.Y+r.H/2)), p.Wait)
+			}
+			if px("decision.asked d4 not acknowledged", 0.5, 0.5) {
+				t.Error("the unacknowledged bar is filled, want an outline")
+			}
+			if !px("decision.asked d4 not acknowledged", 0.02, 0.5) {
+				t.Error("the unacknowledged bar has no outline")
+			}
+			if !amber("attempt.failed a3 1m35s") {
+				t.Error("the slow bar is not amber")
+			}
+			if amber("worker.stuck tx 11s") || !px("worker.stuck tx 11s", 0.5, 0.5) {
+				t.Error("a bar under the slow line is not neutral")
+			}
+		})
+	}
+}
+
+func TestTheAlertsFiguresAreAmberOnlyWhenNotZero(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			p := kit.ColorsFor(dark)
+			amberIn := func(tt *ui.Tester, label string) int {
+				return countNear(tt.Image(), bandRect(t, tt, label), p.Wait, 12)
+			}
+			tt := sized(t, alertsApp(t, withAlerts(goldenFixture(t))), windowWidth, windowHeight, dark)
+			for _, l := range []string{"not acknowledged 2", "slow 1"} {
+				if n := amberIn(tt, l); n < 20 {
+					t.Errorf("%q has %d amber pixels, want its figure amber", l, n)
+				}
+			}
+			for _, l := range []string{"alerts 6", "median delay 11s"} {
+				if n := amberIn(tt, l); n != 0 {
+					t.Errorf("%q has %d amber pixels, want neutral", l, n)
+				}
+			}
+			f := withAlerts(goldenFixture(t))
+			f.alerts.Stats.Unacked, f.alerts.Stats.Slow = 0, 0
+			tt = sized(t, alertsApp(t, f), windowWidth, windowHeight, dark)
+			for _, l := range []string{"not acknowledged 0", "slow 0"} {
+				if n := amberIn(tt, l); n != 0 {
+					t.Errorf("%q has %d amber pixels at zero, want neutral", l, n)
+				}
+			}
+		})
+	}
+}
+
+func TestTheAlertsRowDrawsOnlyASlowDelayInAmber(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			p := kit.ColorsFor(dark)
+			tt := sized(t, alertsApp(t, withAlerts(goldenFixture(t))), windowWidth, windowHeight, dark)
+			slowRow := countNear(tt.Image(), bandRect(t, tt, "alert 3"), p.Wait, 12)
+			plainRow := countNear(tt.Image(), bandRect(t, tt, "alert 1"), p.Wait, 12)
+			if plainRow != 0 {
+				t.Errorf("a 60s row has %d amber pixels, want none", plainRow)
+			}
+			if slowRow < 150 {
+				t.Errorf("the slow row has %d amber pixels, want its bar, time and word amber", slowRow)
+			}
+		})
 	}
 }
 
