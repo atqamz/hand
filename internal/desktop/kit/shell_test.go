@@ -35,31 +35,21 @@ func width(t *testing.T, tt *ui.Tester, label string) float32 {
 	return r.W
 }
 
-func TestRailIsFiftySixWideAndOpensToTwoThirtyTwo(t *testing.T) {
-	open := false
+func TestRailIsFortyEightWide(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
-		Rail(c, ColorsFor(false), open, "", func() { open = !open }, func() {
-			Nav(c, ColorsFor(false), NavItem{Key: "a", Label: "Board", Icon: "board", Open: open})
+		Rail(c, ColorsFor(false), func() {
+			Nav(c, ColorsFor(false), NavItem{Key: "a", Label: "golden", Fleet: "f1", Mono: "GO"})
 		})
 	}, 400, 300)
-	if got := width(t, tt, "Pages and fleets"); got != 56 {
-		t.Errorf("closed rail is %v wide", got)
-	}
-	if err := tt.Click("Show labels"); err != nil {
-		t.Fatal(err)
-	}
-	if got := width(t, tt, "Pages and fleets"); got != 232 {
-		t.Errorf("open rail is %v wide", got)
-	}
-	if !tt.HasText("Board") {
-		t.Errorf("open rail shows no label in %q", tt.Texts())
+	if got := width(t, tt, "Fleets"); got != 48 {
+		t.Errorf("the rail is %v wide", got)
 	}
 }
 
 func nav(t *testing.T, n NavItem) *ui.Tester {
 	k := ColorsFor(false)
 	return ui.NewTester(func(c *ui.Context) {
-		Rail(c, k, false, "", func() {}, func() { Nav(c, k, n) })
+		Rail(c, k, func() { Nav(c, k, n) })
 	}, 400, 300)
 }
 
@@ -156,7 +146,7 @@ func TestAClosedRailNamesEveryItemOnHoverEvenAnInertOne(t *testing.T) {
 func inertRail(clicked *[]string) *ui.Tester {
 	k := ColorsFor(false)
 	return ui.NewTester(func(c *ui.Context) {
-		Rail(c, k, false, "", func() {}, func() {
+		Rail(c, k, func() {
 			for _, n := range []NavItem{
 				{Key: "board", Label: "Board", Icon: "board"},
 				{Key: "phone", Label: "Companion", Icon: "phone", Inert: true},
@@ -243,7 +233,7 @@ func TestAClosedRailDrawsTheLinkShapeAtTheLowerRightOfTheFleetMark(t *testing.T)
 		k := ColorsFor(dark)
 		mk := func(link string) *ui.Tester {
 			tt := ui.NewTester(func(c *ui.Context) {
-				Rail(c, k, false, "", func() {}, func() {
+				Rail(c, k, func() {
 					Nav(c, k, NavItem{Key: "f", Label: "lab", Fleet: "f00000000e0aa", Link: link, LinkIcon: "failure", LinkFG: probe})
 				})
 			}, 400, 300)
@@ -327,7 +317,7 @@ func TestAWideMonogramFitsTheTile(t *testing.T) {
 	k := ColorsFor(false)
 	for _, mono := range []string{"WW", "MW", "日", "AB"} {
 		tt := ui.NewTester(func(c *ui.Context) {
-			Rail(c, k, true, "", func() {}, func() { Nav(c, k, NavItem{Key: "f", Label: "fleet", Fleet: "f1", Mono: mono, Open: true}) })
+			Rail(c, k, func() { Nav(c, k, NavItem{Key: "f", Label: "fleet", Fleet: "f1", Mono: mono, Open: true}) })
 		}, 400, 300)
 		tt.Frame()
 		el, ok := tt.Find(mono)
@@ -343,7 +333,7 @@ func TestAWideMonogramFitsTheTile(t *testing.T) {
 func TestANavFleetDrawsItsMonogram(t *testing.T) {
 	k := ColorsFor(false)
 	tt := ui.NewTester(func(c *ui.Context) {
-		Rail(c, k, false, "", func() {}, func() { Nav(c, k, NavItem{Key: "f", Label: "golden", Fleet: "f1", Mono: "GO"}) })
+		Rail(c, k, func() { Nav(c, k, NavItem{Key: "f", Label: "golden", Fleet: "f1", Mono: "GO"}) })
 	}, 400, 300)
 	tt.Frame()
 	if !tt.HasText("GO") {
@@ -385,34 +375,6 @@ func TestTheMastheadShowsTheFleetIDOnlyInATooltipOnTheName(t *testing.T) {
 	}
 	if !hoverShows(tt, "golden", FleetTip(id)) {
 		t.Errorf("no tooltip on the name, in %q", tt.Texts())
-	}
-}
-
-func TestTheRailToggleNamesItselfOnHover(t *testing.T) {
-	k := ColorsFor(false)
-	for _, open := range []bool{false, true} {
-		label := "Show labels"
-		if open {
-			label = "Hide labels"
-		}
-		tt := ui.NewTester(func(c *ui.Context) { Rail(c, k, open, "", func() {}, func() {}) }, 400, 300)
-		tt.Frame()
-		el, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("no %q in %q", label, tt.Texts())
-		}
-		tt.Move(el.X+el.W/2, el.Y+el.H/2)
-		tt.Advance(time.Second)
-		tt.Frame()
-		n := 0
-		for _, s := range tt.Texts() {
-			if s == label {
-				n++
-			}
-		}
-		if n < 2 {
-			t.Errorf("open=%v: no tooltip, in %q", open, tt.Texts())
-		}
 	}
 }
 
@@ -469,7 +431,7 @@ func TestTheRailIsSteelWithItsOwnEdges(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		k := ColorsFor(dark)
 		tt := ui.NewTester(func(c *ui.Context) {
-			Rail(c, k, false, "", func() {}, func() {})
+			Rail(c, k, func() {})
 		}, 400, 300)
 		tt.Frame()
 		img := tt.Image()
@@ -480,13 +442,13 @@ func TestTheRailIsSteelWithItsOwnEdges(t *testing.T) {
 		if got := img.At(RailWidth/2, 200); !same(got, k.Shell) {
 			t.Errorf("dark=%v: the rail is %v, want the steel Shell %+v", dark, got, k.Shell)
 		}
-		if same(img.At(RailWidth-1, 200), k.Shell) || same(img.At(RailWidth/2, RowLG-1), k.Shell) {
+		if same(img.At(RailWidth-1, 200), k.Shell) || same(img.At(RailWidth/2, HeaderHeight-1), k.Shell) {
 			t.Errorf("dark=%v: the rail's edges are not told from the steel", dark)
 		}
 		if got := img.At(RailWidth-1, 200); !same(got, k.ShellLine) {
 			t.Errorf("dark=%v: the rail's edge is %v, want ShellLine %+v", dark, got, k.ShellLine)
 		}
-		if got := img.At(RailWidth/2, RowLG-1); !same(got, k.ShellLine) {
+		if got := img.At(RailWidth/2, HeaderHeight-1); !same(got, k.ShellLine) {
 			t.Errorf("dark=%v: the rail's header rule is %v, want ShellLine %+v", dark, got, k.ShellLine)
 		}
 	}
@@ -509,7 +471,7 @@ func TestAnOpenNavItemShowsItsKeyBesideABadgeAndADot(t *testing.T) {
 		"plain": {Key: "a", Label: "Tasks", Icon: "tasks", Keys: "Ctrl 2"},
 	} {
 		n.Open = true
-		tt := ui.NewTester(func(c *ui.Context) { Rail(c, k, true, "", func() {}, func() { Nav(c, k, n) }) }, 400, 300)
+		tt := ui.NewTester(func(c *ui.Context) { Rail(c, k, func() { Nav(c, k, n) }) }, 400, 300)
 		tt.Frame()
 		if !tt.HasText(n.Keys) {
 			t.Errorf("%s: no key %q in %q", name, n.Keys, tt.Texts())

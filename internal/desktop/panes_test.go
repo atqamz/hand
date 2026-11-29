@@ -98,7 +98,7 @@ func TestDraggingTheDividerResizesTheChatWithinTheLimits(t *testing.T) {
 	}
 	div, _ = tt.Find("Divider")
 	x = div.X + div.W/2
-	if got := drag(x - 1000); got != 1440-56-440-1 && (got < 942 || got > 945) {
+	if got := drag(x - 1000); got < 1440-kit.RailWidth-440-3 || got > 1440-kit.RailWidth-440+1 {
 		t.Fatalf("dragging far left made the chat %.0f, want the work pane held at 440", got)
 	}
 	div, _ = tt.Find("Divider")
@@ -388,18 +388,6 @@ func TestOlderMessagesSurviveOpeningATask(t *testing.T) {
 	mustText(t, tt, "the earlier message")
 }
 
-func TestTheLabelledRailStaysClosedWhereTheWorkPaneWouldShrink(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 900, 700, false)
-	click(t, tt, "Show labels")
-	if app.RailOpen {
-		t.Fatal("the rail opened in a 900 px window")
-	}
-	wide := sized(t, newApp(t, goldenFixture(t)), 1100, 700, false)
-	click(t, wide, "Show labels")
-	mustText(t, wide, "Hide labels")
-}
-
 type olderFails struct{ desktop.ReadModel }
 
 func (olderFails) Timeline(context.Context, string, int) (desktop.Timeline, error) {
@@ -459,18 +447,13 @@ func TestSendingKeepsTheOlderMessagesLoaded(t *testing.T) {
 	}
 }
 
-func TestARailLeftOpenInATooNarrowWindowCollapses(t *testing.T) {
+func TestTheWorkPaneKeepsItsWidthAt900(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
-	app.RailOpen = true
 	tt := sized(t, app, 900, 700, false)
-	if app.RailOpen {
-		t.Fatal("the rail stayed open in a 900 px window")
-	}
-	mustText(t, tt, "Show labels")
 	inPane(t, tt, 900, 700, "Send")
 	left := chatLeft(t, tt)
 	if work := left - kit.RailWidth; work < 440 {
-		t.Errorf("the work pane is %.0f wide after the collapse, want at least 440", work)
+		t.Errorf("the work pane is %.0f wide at 900 px, want at least 440", work)
 	}
 }
 

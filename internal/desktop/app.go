@@ -94,7 +94,6 @@ type App struct {
 	Fleet  Fleet
 
 	Screen      Screen
-	RailOpen    bool
 	Chat        float32
 	Zoom        float32
 	Tab         string
@@ -297,6 +296,7 @@ type App struct {
 	boardScroll   ui.ScrollState
 	viewerPage    ui.Handle
 	findBox       ui.Handle
+	cmd           commandState
 	lineBox       ui.Handle
 	viewerFocus   bool
 	restore       scrollMemo

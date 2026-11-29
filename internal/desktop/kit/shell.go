@@ -11,16 +11,15 @@ import (
 )
 
 const (
-	RailWidth     = 56
-	RailWidthOpen = 232
-	ContextWidth  = 48
-	BoardWidth    = 900
-	Measure       = 880
-	TabHeight     = 40
-	SheetWidth    = 300
-	railPad       = 7
-	monoTile      = 30
-	RefWidth      = 52
+	RailWidth    = 48
+	ContextWidth = 48
+	BoardWidth   = 900
+	Measure      = 880
+	TabHeight    = 40
+	SheetWidth   = 300
+	railPad      = 4
+	monoTile     = 30
+	RefWidth     = 52
 )
 
 func Ref(c *ui.Context, text string, fg ui.Color) {
@@ -54,27 +53,12 @@ func ContextBar(c *ui.Context, k Colors, pct int, fill ui.Color) {
 	})
 }
 
-func Rail(c *ui.Context, k Colors, open bool, keys string, toggle func(), body func()) {
-	w, label := float32(RailWidth), "Show labels"
-	if open {
-		w, label = RailWidthOpen, "Hide labels"
-	}
-	ui.Column(c).Width(w).FillHeight().Background(k.Shell).
-		BorderWidth(0, 1, 0, 0).BorderColor(k.ShellLine).Label("Pages and fleets").Children(func() {
-		ui.Row(c).Height(RowLG).Padding(0, railPad).AlignItems(ui.Center).
+func Rail(c *ui.Context, k Colors, body func()) {
+	ui.Column(c).Width(RailWidth).FillHeight().Background(k.Shell).
+		BorderWidth(0, 1, 0, 0).BorderColor(k.ShellLine).Label("Fleets").Children(func() {
+		ui.Row(c).Height(HeaderHeight).Padding(Space12, railPad, 0).Justify(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(k.ShellLine).Children(func() {
-			b := ui.ButtonBase(c.Key("rail-toggle")).Size(Row, Row).Radius(RadiusMD).
-				Background(ui.Transparent).Justify(ui.Center).AlignItems(ui.Center).
-				Cursor(ui.CursorPointer).Label(label)
-			b.Children(func() { ui.Icon(c, Icon("sidebar")).TextColor(k.Muted) })
-			tip := label
-			if keys != "" {
-				tip += " · " + keys
-			}
-			railTip(c, k, b, tip)
-			if b.Clicked() {
-				toggle()
-			}
+			ui.Icon(c, Icon("mark")).Size(22, 22).TextColor(k.FG).Label("Hand")
 		})
 		ui.Scroll(c).Grow(1).Padding(Space8, railPad, Space12).Children(func() {
 			ui.Column(c).Gap(Space2).Children(body)
@@ -340,7 +324,7 @@ func Masthead(c *ui.Context, k Colors, id, name string, trailing func()) {
 }
 
 type Tab struct {
-	Key, Label       string
+	Key, Label, Keys string
 	Current          bool
 	Count            int
 	CountBG, CountFG ui.Color
