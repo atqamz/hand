@@ -36,7 +36,7 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 	}{{899, false}, {900, true}} {
 		t.Run(fmt.Sprint(tc.width), func(t *testing.T) {
 			tt := sized(t, newApp(t, goldenFixture(t)), tc.width, 760, false)
-			_, rail := tt.Find("Pages and fleets")
+			_, rail := tt.Find("Fleets")
 			_, tabs := tt.Find("Tabs")
 			_, divider := tt.Find("Divider")
 			if rail != tc.wide || tabs == tc.wide || divider != tc.wide {
@@ -55,7 +55,7 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := sized(t, app, 900, 760, false)
 	tt.SetSize(899, 760)
-	if _, ok := tt.Find("Pages and fleets"); ok {
+	if _, ok := tt.Find("Fleets"); ok {
 		t.Error("the rail survived 899")
 	}
 	if _, ok := tt.Find("Divider"); ok {
@@ -68,7 +68,7 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 		t.Error("the chat sits beside the work column below 900")
 	}
 	tt.SetSize(900, 760)
-	if _, ok := tt.Find("Pages and fleets"); !ok {
+	if _, ok := tt.Find("Fleets"); !ok {
 		t.Error("900 shows no rail")
 	}
 	if _, ok := tt.Find("Divider"); !ok {
@@ -183,8 +183,8 @@ func TestTheDividerKeepsTheClampsAtTheBreakpoint(t *testing.T) {
 		t.Fatalf("dragging far right left the chat %.0f wide, want 360", app.Chat)
 	}
 	dragDivider(t, tt, 1)
-	if app.Chat < 403 || app.Chat > 405 {
-		t.Fatalf("dragging far left left the chat %.0f wide, want the room's widest 404", app.Chat)
+	if app.Chat < 411 || app.Chat > 413 {
+		t.Fatalf("dragging far left left the chat %.0f wide, want the room's widest 412", app.Chat)
 	}
 	if _, ok := tt.Find("Divider"); !ok {
 		t.Fatal("the divider went away")
@@ -199,8 +199,8 @@ func TestTheDividerKeepsTheClampsAtTheBreakpoint(t *testing.T) {
 	tt.SetSize(900, 760)
 	tt.Frame()
 	chat := float32(900) - chatLeft(t, tt)
-	if chat < 403 || chat > 405 {
-		t.Fatalf("a stored 5000 px chat renders %.0f wide at 900, want the room's widest 404", chat)
+	if chat < 411 || chat > 413 {
+		t.Fatalf("a stored 5000 px chat renders %.0f wide at 900, want the room's widest 412", chat)
 	}
 }
 
@@ -253,8 +253,8 @@ func TestAStoredWidthOutsideTheClampsIsCorrected(t *testing.T) {
 		t.Fatalf("a stored chat of 5000 loads as %.0f, want it kept for a wider window", app.Chat)
 	}
 	tt := sized(t, app, 900, 760, false)
-	if chat := float32(900) - chatLeft(t, tt); chat < 403 || chat > 405 {
-		t.Fatalf("the stored 5000 px chat renders %.0f wide at 900, want 404", chat)
+	if chat := float32(900) - chatLeft(t, tt); chat < 411 || chat > 413 {
+		t.Fatalf("the stored 5000 px chat renders %.0f wide at 900, want 412", chat)
 	}
 }
 

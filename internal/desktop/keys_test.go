@@ -324,7 +324,7 @@ func TestScenesShortcutSheetWholeList(t *testing.T) {
 		app.Apple = false
 		tt := sized(t, app, windowWidth, 1240, dark)
 		pressHelp(tt)
-		mustText(t, tt, sheetTitle, "Pages and fleets", "Show or hide the rail labels")
+		mustText(t, tt, sheetTitle, "Pages")
 		shotSized(t, tt, "129-shortcut-sheet-whole-1100x1240-"+name, windowWidth, 1240)
 	})
 }

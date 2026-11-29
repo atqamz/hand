@@ -11,14 +11,13 @@ import (
 )
 
 const (
-	minChat     = 360
-	minWork     = 440
-	firstW      = 1100
-	chatVW      = .38
-	chatLow     = 400
-	chatHigh    = 720
-	blockedMax  = 180
-	railOpenMin = kit.RailWidthOpen + minChat + minWork + 1
+	minChat    = 360
+	minWork    = 440
+	firstW     = 1100
+	chatVW     = .38
+	chatLow    = 400
+	chatHigh   = 720
+	blockedMax = 180
 )
 
 func chatWidth(pref, total, viewport float32) float32 {
@@ -31,18 +30,11 @@ func chatWidth(pref, total, viewport float32) float32 {
 func (a *App) panes(c *ui.Context, k kit.Colors, p palette, work func()) {
 	box := ui.Column(c).Grow(1).MinHeight(0)
 	total, rail := box.Bounds().W, float32(kit.RailWidth)
-	if a.RailOpen {
-		rail = kit.RailWidthOpen
-	}
 	if total <= 0 {
 		total = firstW - rail
 	}
 	if total != a.paneW {
 		a.paneW = total
-		c.Invalidate()
-	}
-	if a.RailOpen && total+rail < railOpenMin {
-		a.RailOpen = false
 		c.Invalidate()
 	}
 	if a.collapsedSupervisor() {
@@ -124,11 +116,7 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 		if a.narrow {
 			width, _ = c.Size()
 		} else {
-			rail := float32(kit.RailWidth)
-			if a.RailOpen {
-				rail = kit.RailWidthOpen
-			}
-			width = chatWidth(a.Chat, a.paneW, a.paneW+rail)
+			width = chatWidth(a.Chat, a.paneW, a.paneW+kit.RailWidth)
 		}
 	}
 	pane.Children(func() {
@@ -527,8 +515,4 @@ func headButton(c *ui.Context, key, label string, icon *ui.SVG, l look, disabled
 		ui.Text(c, label).FontSize(kit.Body.Size).TextColor(l.fg).SingleLine()
 	})
 	return el.Clicked()
-}
-
-func (a *App) toggleRail() {
-	a.RailOpen = !a.RailOpen && a.paneW+kit.RailWidth >= railOpenMin
 }

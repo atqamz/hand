@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/desktop"
+	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 func manyTaskRows(n int) []desktop.TaskRow {
@@ -245,7 +246,7 @@ func TestThePagerIsReachableAtEverySize(t *testing.T) {
 		app, _ := searchApp(t, f)
 		tt := sized(t, app, sz[0], sz[1], false)
 		for range 6 {
-			tt.Scroll(float32(sz[0])/2, 60, 0, 600)
+			tt.Scroll(float32(sz[0])/2, kit.HeaderHeight+60, 0, 600)
 			tt.Frame()
 		}
 		next, ok := tt.Find("Next")

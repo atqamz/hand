@@ -120,6 +120,7 @@ func (a *App) View(c *ui.Context) {
 		a.sheet(c, k, p)
 	}
 	a.keysSheet(c, k)
+	a.commandSheet(c, k, p)
 	a.toasts(c, k, p)
 }
 
@@ -161,41 +162,51 @@ func (a *App) underScreen() Screen {
 }
 
 func (a *App) rail(c *ui.Context, k kit.Colors, p palette) {
-	kit.Rail(c, k, a.RailOpen, keyRailToggle.label(a.Apple), a.toggleRail, func() {
-		a.nav(c, k, p, a.RailOpen, func(n kit.NavItem) bool { return kit.Nav(c, k, n) })
+	kit.Rail(c, k, func() {
+		a.navFleets(c, k, p, false, func(n kit.NavItem) bool { return kit.Nav(c, k, n) })
 	})
 }
 
-func (a *App) nav(c *ui.Context, k kit.Colors, p palette, open bool, item func(kit.NavItem) bool) {
+type section struct {
+	screen Screen
+	item   kit.NavItem
+}
+
+func (a *App) sections(p palette) []section {
 	bg, fg := toneColors(a.Status.Needs.Worst, p)
 	if a.Status.Needs.Worst == "" {
 		bg, fg = p.neutralBG, p.neutral
 	}
+	cur := func(s Screen) bool { return !a.formShown() && a.underScreen() == s }
+	out := []section{
+		{BoardScreen, kit.NavItem{Key: "page:board", Keys: keyPageBoard.label(a.Apple), Label: "Board", Icon: "board",
+			Current: cur(BoardScreen), Count: a.waitingNeeds(), CountBG: bg, CountFG: fg}},
+		{TasksScreen, kit.NavItem{Key: "page:tasks", Keys: keyPageTasks.label(a.Apple), Label: "Tasks", Icon: "tasks", Current: cur(TasksScreen)}},
+		{SkillsScreen, kit.NavItem{Key: "page:skills", Keys: keyPageSkills.label(a.Apple), Label: "Skills", Icon: "fleets", Current: cur(SkillsScreen)}},
+		{AlertsScreen, kit.NavItem{Key: "page:alerts", Keys: keyPageAlerts.label(a.Apple), Label: "Alerts", Icon: "waiting", Current: cur(AlertsScreen)}},
+		{HistoryScreen, kit.NavItem{Key: "page:chat", Keys: keyPageChat.label(a.Apple), Label: "Conversation", Icon: "chat",
+			Current: cur(HistoryScreen), Dot: a.Status.AgentState == "working"}},
+	}
+	if !a.remoteFleet() {
+		out = append(out, section{PhoneScreen, kit.NavItem{Key: "page:companion", Keys: keyPageCompanion.label(a.Apple), Label: "Companion", Icon: "phone", Current: cur(PhoneScreen)}})
+	}
+	return out
+}
+
+func (a *App) navPages(p palette, item func(kit.NavItem) bool) {
+	for _, s := range a.sections(p) {
+		if item(s.item) {
+			a.goPage(s.screen)
+		}
+	}
+}
+
+func (a *App) navFleets(c *ui.Context, k kit.Colors, p palette, open bool, item func(kit.NavItem) bool) {
 	draw := func(n kit.NavItem) bool {
 		n.Open = open
 		return item(n)
 	}
-	if draw(kit.NavItem{Key: "screen:needs", Keys: keyPageBoard.label(a.Apple), Label: "Board", Icon: "board", Current: !a.formShown() && a.underScreen() == BoardScreen,
-		Count: a.waitingNeeds(), CountBG: bg, CountFG: fg}) {
-		a.Show(BoardScreen)
-	}
-	if draw(kit.NavItem{Key: "screen:tasks", Keys: keyPageTasks.label(a.Apple), Label: "Tasks", Icon: "tasks", Current: !a.formShown() && a.underScreen() == TasksScreen}) {
-		a.resetTaskForm()
-		a.Show(TasksScreen)
-	}
-	if draw(kit.NavItem{Key: "screen:skills", Keys: keyPageSkills.label(a.Apple), Label: "Skills", Icon: "fleets", Current: !a.formShown() && a.underScreen() == SkillsScreen}) {
-		a.Show(SkillsScreen)
-	}
-	if draw(kit.NavItem{Key: "screen:alerts", Keys: keyPageAlerts.label(a.Apple), Label: "Alerts", Icon: "waiting", Current: !a.formShown() && a.underScreen() == AlertsScreen}) {
-		a.Show(AlertsScreen)
-	}
-	if draw(kit.NavItem{Key: "screen:conversation", Keys: keyPageChat.label(a.Apple), Label: "Conversation", Icon: "chat", Current: !a.formShown() && a.underScreen() == HistoryScreen, Dot: a.Status.AgentState == "working"}) {
-		a.Show(HistoryScreen)
-	}
-	if !a.remoteFleet() && draw(kit.NavItem{Key: "screen:phone", Keys: keyPageCompanion.label(a.Apple), Label: "Companion", Icon: "phone", Current: !a.formShown() && a.underScreen() == PhoneScreen}) {
-		a.Show(PhoneScreen)
-	}
-	if a.Model != nil {
+	if a.Model != nil && open {
 		kit.RailHead(c, k, open, "Fleets")
 	}
 	named := make([]kit.Named, len(a.Fleets))
@@ -234,6 +245,10 @@ func (a *App) railKeys(c *ui.Context) {
 	if a.keysOpen {
 		return
 	}
+	if !a.narrow && keyCommand.pressed(c) {
+		a.openCommand()
+		return
+	}
 	switch {
 	case keyPageBoard.pressedOn(c, a.Apple):
 		a.goPage(BoardScreen)
@@ -247,22 +262,22 @@ func (a *App) railKeys(c *ui.Context) {
 		a.goPage(HistoryScreen)
 	case keyPageCompanion.pressedOn(c, a.Apple) && !a.remoteFleet():
 		a.goPage(PhoneScreen)
-	case keyRailToggle.pressedOn(c, a.Apple):
-		a.toggleRail()
 	}
 }
 
 func (a *App) sheet(c *ui.Context, k kit.Colors, p palette) {
 	open, picked := true, false
 	dismissed := kit.NavSheet(c, k, &open, func() {
-		a.nav(c, k, p, true, func(n kit.NavItem) bool {
+		pick := func(n kit.NavItem) bool {
 			n.Keys = ""
 			if !kit.Nav(c, k, n) {
 				return false
 			}
 			picked = true
 			return true
-		})
+		}
+		a.navPages(p, func(n kit.NavItem) bool { n.Open = true; return pick(n) })
+		a.navFleets(c, k, p, true, pick)
 	})
 	if dismissed || picked || !open {
 		a.sheetOpen = false
@@ -377,7 +392,28 @@ func (a *App) masthead(c *ui.Context, k kit.Colors, p palette) {
 		kit.MastheadTabs(c, k, a.Fleet.ID, name, a.toggleSheet, func() { a.mastheadStrip(c, k, p) }, tabs, a.chooseTab)
 		return
 	}
-	kit.Masthead(c, k, a.Fleet.ID, name, func() { a.mastheadStrip(c, k, p) })
+	var tabs []kit.Tab
+	for _, s := range a.sections(p) {
+		n := s.item
+		tabs = append(tabs, kit.Tab{Key: n.Key, Label: n.Label, Keys: n.Keys, Current: n.Current,
+			Count: n.Count, CountBG: n.CountBG, CountFG: n.CountFG, Dot: n.Dot})
+	}
+	pick := func(key string) {
+		for _, s := range a.sections(p) {
+			if s.item.Key == key {
+				a.goPage(s.screen)
+			}
+		}
+	}
+	var field func()
+	if a.commandReady() {
+		field = func() {
+			if kit.CommandField(c, k, commandHint, keyCommand.label(a.Apple)) {
+				a.openCommand()
+			}
+		}
+	}
+	kit.Header(c, k, a.Fleet.ID, name, tabs, pick, field, func() { a.mastheadStrip(c, k, p) })
 }
 
 func (a *App) mastheadStrip(c *ui.Context, k kit.Colors, p palette) {
