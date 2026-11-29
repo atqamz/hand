@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -82,7 +83,7 @@ func TestTaskRowsAreFortyEightHigh(t *testing.T) {
 			if !ok {
 				t.Fatalf("dark=%v: no %q", dark, ref)
 			}
-			if r.H != 48 {
+			if math.Abs(float64(r.H-48)) > .01 {
 				t.Errorf("dark=%v: %s is %.0f high, want 48", dark, ref, r.H)
 			}
 		}

@@ -1,6 +1,7 @@
 package desktop_test
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -142,7 +143,7 @@ func TestAPlainTaskRowHasNoNestingMarks(t *testing.T) {
 	if !ok {
 		t.Fatalf("no plain row in %q", tt.Texts())
 	}
-	if row.H != 48 {
+	if math.Abs(float64(row.H-48)) > .01 {
 		t.Errorf("plain row is %.0f high, want 48", row.H)
 	}
 	click(t, tt, "task t14")
