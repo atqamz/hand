@@ -34,6 +34,7 @@ type tolerance struct {
 	linkW  float32
 	linkH  float32
 	textH  float32
+	arc    int
 	viewer bool
 }
 
@@ -48,7 +49,7 @@ func tolerances() tolerance {
 }
 
 func otherTolerance(ink float64) tolerance {
-	return tolerance{ink: ink, linkW: 11, linkH: 15, textH: 14, viewer: true}
+	return tolerance{ink: ink, linkW: 11, linkH: 15, textH: 14, arc: 4, viewer: true}
 }
 
 const (

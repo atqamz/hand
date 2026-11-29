@@ -176,7 +176,7 @@ func ownBorder(p rulePair, hits []hitBox, tol tolerance) bool {
 		left, right := int(h.R.X), int(h.R.X+h.R.W)
 		switch {
 		case h.Flags&hitClickable != 0 && h.R.H > 0 && h.R.H <= 60:
-			if p.y2-p.y1 != 1 || !near(p.lo-left, controlRadius) || right-p.hi < controlRadius-1 {
+			if p.y2-p.y1 != 1 || p.lo-left < controlRadius-1 || p.lo-left > controlRadius+1+tol.arc || right-p.hi < controlRadius-1 {
 				continue
 			}
 			if near(p.y1, top) || near(p.y2, bot-1) {
