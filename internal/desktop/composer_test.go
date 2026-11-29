@@ -46,8 +46,8 @@ func TestScenesTheComposerAtRest(t *testing.T) {
 			mustNotText(t, tt, "Clear")
 			mustNotText(t, tt, "Ctrl Enter")
 			box := composerBox(t, tt)
-			if box.W > 760 || box.H != 90 {
-				t.Errorf("the empty box is %.0f by %.0f, want at most 760 by 90", box.W, box.H)
+			if box.W > 760 || box.H != 58 {
+				t.Errorf("the empty box is %.0f by %.0f, want at most 760 by 58", box.W, box.H)
 			}
 			if bottom := box.Y + box.H; bottom > 760 || 760-bottom > 20 {
 				t.Errorf("the box ends at %.0f in a 760 px window", bottom)
@@ -83,8 +83,8 @@ func TestScenesTheComposerFocused(t *testing.T) {
 			if got := img.RGBAAt(int(box.X+box.W/2), int(box.Y)-1); !sameInk(got, k.Accent) {
 				t.Errorf("the ring above the focused box is %v, want the accent %v", got, k.Accent)
 			}
-			if box.H != 90 {
-				t.Errorf("the focused box is %.0f high, want 90", box.H)
+			if box.H != 58 {
+				t.Errorf("the focused box is %.0f high, want 58", box.H)
 			}
 			shotSized(t, tt, "30-composer-focused-"+theme, 1100, 760)
 		})
@@ -92,7 +92,7 @@ func TestScenesTheComposerFocused(t *testing.T) {
 }
 
 func TestScenesTheComposerHint(t *testing.T) {
-	const hint = "s1 is waiting on a screen in Needs; your message waits too."
+	const hint = "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."
 	for _, dark := range []bool{false, true} {
 		theme := "light"
 		if dark {
@@ -103,8 +103,8 @@ func TestScenesTheComposerHint(t *testing.T) {
 			app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
 			tt := sized(t, app, 1100, 760, dark)
 			mustText(t, tt, hint, "Send")
-			if box := composerBox(t, tt); box.H != 94 {
-				t.Errorf("the box with a wrapped hint is %.0f high, want 94", box.H)
+			if box := composerBox(t, tt); box.H != 98 {
+				t.Errorf("the box with a wrapped hint is %.0f high, want 98", box.H)
 			}
 			shotSized(t, tt, "28-composer-hint-"+theme, 1100, 760)
 		})
@@ -125,7 +125,7 @@ func TestScenesTheComposerDraftNote(t *testing.T) {
 			tt.Type("half a message")
 			tt.Frame()
 			mustText(t, tt, "Draft saved 14:32")
-			if box := composerBox(t, tt); box.H != 90 {
+			if box := composerBox(t, tt); box.H != 58 {
 				t.Errorf("the draft note grew the box to %.0f", box.H)
 			}
 			shotSized(t, tt, "29-composer-draft-"+theme, 1100, 760)
@@ -159,8 +159,8 @@ func TestScenesTheComposerSendDefault(t *testing.T) {
 			if got := img.RGBAAt(int(send.X+send.W/2), int(send.Y)); !sameInk(got, k.LineStrong) {
 				t.Errorf("Send's edge is %v, want the control edge %v", got, k.LineStrong)
 			}
-			if box := composerBox(t, tt); box.H != 90 {
-				t.Errorf("the box with Send default is %.0f high, want 90", box.H)
+			if box := composerBox(t, tt); box.H != 58 {
+				t.Errorf("the box with Send default is %.0f high, want 58", box.H)
 			}
 			shotSized(t, tt, "31-composer-default-"+theme, 1100, 760)
 		})
@@ -214,7 +214,7 @@ func blockedComposerFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := goldenFixture(t)
 	st := f.status[fleetID]
-	hint := "s1 is waiting on a screen in Needs; your message waits too."
+	hint := "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."
 	st.ComposerHint = hint
 	sup := *st.Supervisor
 	sup.Blocked = true
@@ -235,7 +235,7 @@ func TestTheComposerHintSaysWhyAMessageWaits(t *testing.T) {
 		{"starting", "s1 is starting; your message waits."},
 		{"stopped", "s1 stopped: test; your message waits."},
 		{"luvus", "Luvus restarted; your message waits."},
-		{"blocked", "s1 is waiting on a screen in Needs; your message waits too."},
+		{"blocked", "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."},
 		{"switching", "s1 switches to opus high after this turn; your message waits."},
 		{"ready", ""},
 		{"working", ""},
@@ -249,8 +249,8 @@ func TestTheComposerHintSaysWhyAMessageWaits(t *testing.T) {
 			tt := sized(t, newApp(t, f), 1100, 760, false)
 			if c.hint == "" {
 				mustNotText(t, tt, "your message waits")
-				if box := composerBox(t, tt); box.H != 90 {
-					t.Errorf("the empty hint row made the box %.0f high, want the send group's 32 plus the box, 90", box.H)
+				if box := composerBox(t, tt); box.H != 58 {
+					t.Errorf("the empty hint row made the box %.0f high, want the box, 58", box.H)
 				}
 				return
 			}
@@ -270,13 +270,13 @@ func TestTheComposerHintWrapsAndGrowsTheBox(t *testing.T) {
 	if !ok || hint.H != 18 {
 		t.Fatalf("the one-line hint is %v, want 18 high", hint)
 	}
-	if one.H != 90 {
-		t.Fatalf("the one-line hint box is %.0f high, want 90", one.H)
+	if one.H != 80 {
+		t.Fatalf("the one-line hint box is %.0f high, want 80", one.H)
 	}
 
 	f = goldenFixture(t)
 	st = f.status[fleetID]
-	st.ComposerHint = "s1 is waiting on a screen in Needs; your message waits too."
+	st.ComposerHint = "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."
 	f.status[fleetID] = st
 	tt = sized(t, newApp(t, f), 1100, 760, false)
 	two := composerBox(t, tt)
@@ -284,8 +284,8 @@ func TestTheComposerHintWrapsAndGrowsTheBox(t *testing.T) {
 	if !ok || hint.H != 36 {
 		t.Fatalf("the two-line hint is %v, want 36 high", hint)
 	}
-	if two.H != 94 {
-		t.Errorf("the two-line hint box is %.0f high, want 94", two.H)
+	if two.H != 98 {
+		t.Errorf("the two-line hint box is %.0f high, want 98", two.H)
 	}
 	if two.Y+two.H != one.Y+one.H {
 		t.Errorf("the box moved: %0.f then %0.f", one.Y+one.H, two.Y+two.H)
@@ -534,7 +534,7 @@ func TestTheDraftNoteSaysSavedOrRestoredAndHides(t *testing.T) {
 	tt := sized(t, app, 1100, 760, false)
 	mustText(t, tt, "Draft restored")
 	mustNotText(t, tt, "Draft saved")
-	if box := composerBox(t, tt); box.H != 90 {
+	if box := composerBox(t, tt); box.H != 58 {
 		t.Fatalf("a restored note grew the box to %.0f", box.H)
 	}
 	click(t, tt, "Message the supervisor")
@@ -770,5 +770,37 @@ func TestTheComposerEndsInsideTheWindow(t *testing.T) {
 				t.Errorf("the composer ends %.0f px above the bottom, want 16", gap)
 			}
 		})
+	}
+}
+
+func TestTheComposerIsOneLineWithSendBesideItAndGrowsUpward(t *testing.T) {
+	app := newApp(t, goldenFixture(t))
+	tt := sized(t, app, 1100, 760, false)
+	field, _ := tt.Find("Message the supervisor")
+	send, ok := tt.Find("Send")
+	if !ok || send.X < field.X+field.W-1 {
+		t.Fatalf("Send is at %v, want it right of the field %v", send, field)
+	}
+	if box := composerBox(t, tt); field.W < box.W/2 {
+		t.Errorf("the field is %.0f wide in a box %.0f wide, want it to take the width Send leaves", field.W, box.W)
+	}
+	if send.Y < field.Y-1 || send.Y+send.H > field.Y+field.H+1 {
+		t.Errorf("Send at y %.0f..%.0f, want it on the field's row %.0f..%.0f", send.Y, send.Y+send.H, field.Y, field.Y+field.H)
+	}
+	one := composerBox(t, tt)
+	click(t, tt, "Message the supervisor")
+	tt.Type("one")
+	tt.Type("\n")
+	tt.Type("two")
+	tt.Type("\n")
+	tt.Type("three")
+	tt.Frame()
+	three := composerBox(t, tt)
+	if three.H <= one.H || three.Y+three.H != one.Y+one.H {
+		t.Errorf("one line %v, three lines %v, want it taller with its bottom edge kept", one, three)
+	}
+	send, _ = tt.Find("Send")
+	if send.Y+send.H < three.Y+three.H-kit.Space16 {
+		t.Errorf("Send at %v, want it kept on the bottom line of %v", send, three)
 	}
 }
