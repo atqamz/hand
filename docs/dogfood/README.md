@@ -61,10 +61,11 @@ On each OS it runs:
 
 The same workflow also runs `[E2E (OS)] API and CLI` on the three systems: [`internal/e2eapi`](../../internal/e2eapi) is a Go test package that drives the same built `hand` in a temporary home with no browser, no Node and no new dependency. It skips unless `E2E_TMP` or `E2E_DIST` names the folder `.github/scripts/e2e-dist.sh` wrote, so `go test ./...` stays offline. The Node phases above keep running beside it.
 
-Both suites build every `hand` environment with `HAND_WEB=1` (`Box.env` in `.github/e2e/lib.mjs`, `box.env` in `internal/e2eapi/lib_test.go`, after the scrub of `HAND_*` variables), because they fetch the Board's HTML pages and the Board will serve them only when the web view is on; `.github/render/check.mjs` sets it for the render run too. A check of the pages-off behaviour passes `HAND_WEB` as an empty extra variable. `.github/e2e/lib.test.mjs` holds that rule for the Node box, and `check.yaml` runs it.
 - **`TestInstall`:** the installer checks of the Install phase above, for each shell.
 - **`TestFirstRun`:** the CLI checks of the First run phase, then the Board through its HTTP API with a session cookie and the `X-Hand-CSRF` header: the session and the HMAC proof, the envelope, the cursor and `304`, the task, project and decision reads, an answered decision, the `/events` beat, the document routes and what they refuse, the Funnel and proxy refusals, the `hand board stop` and `hand watch stop` process checks, and the Companion round trip through the stub sidecar (code, pairing through the peer listener, a spent code, sign-out, revoke, and the sidecar stopping with the Board). The status response, a Companion's too, is held to the JSON content type, `Cache-Control: no-store`, the `default-src 'none'` policy, `X-Frame-Options` and `Referrer-Policy`.
 - **`TestUpgrade`:** the Upgrade phase above, with the Board read through `GET /<fleet id>/api/v1/tasks` and `/status`.
+
+Both suites build every `hand` environment with `HAND_WEB=1` (`Box.env` in `.github/e2e/lib.mjs`, `box.env` in `internal/e2eapi/lib_test.go`, after the scrub of `HAND_*` variables), because they fetch the Board's HTML pages and the Board will serve them only when the web view is on. A check of the pages-off behaviour passes `HAND_WEB` as an empty extra variable. `.github/e2e/lib.test.mjs` holds that rule for the Node box, and `check.yaml` runs it.
 
 What stays manual, and is checked by the guides in this folder:
 - a real harness: its login, its trust screens, a worker that reports, a supervisor that wakes;
