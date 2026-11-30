@@ -42,7 +42,7 @@ func refreshWith(app *desktop.App, tt *ui.Tester, f *fixture, change func(*deskt
 	tt.Frame()
 }
 
-func without(ref string) func(*desktop.Status) {
+func withoutRef(ref string) func(*desktop.Status) {
 	return func(st *desktop.Status) {
 		st.Needs.Items = slices.DeleteFunc(slices.Clone(st.Needs.Items), func(n desktop.Need) bool { return n.Ref == ref })
 	}
@@ -483,7 +483,7 @@ func TestATicketThatLeavesSpikesOutBeforeItIsGone(t *testing.T) {
 	next := "Report r1: " + reportTitle
 	x0 := ticketX(t, tt, next)
 	settle := func() float32 { tt.Frame(); return ticketX(t, tt, next) }
-	refreshWith(app, tt, f, without("d1"))
+	refreshWith(app, tt, f, withoutRef("d1"))
 	if x := settle(); x != x0 {
 		t.Fatalf("the next ticket moved to %v at once, want it to stay at %v while the cleared one spikes", x, x0)
 	}
@@ -517,7 +517,7 @@ func TestAReducedMotionTicketLeavesWithoutAMotion(t *testing.T) {
 	tt := newTester(app)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	refreshWith(app, tt, f, without("d1"))
+	refreshWith(app, tt, f, withoutRef("d1"))
 	tt.Frame()
 	tt.Frame()
 	if hasTextNode(tt, "d1") {
@@ -531,7 +531,7 @@ func TestATicketClearedWhileAnotherSectionShowedLeavesNoGhost(t *testing.T) {
 	tt := newTester(app)
 	app.Show(desktop.TasksScreen)
 	tt.Frame()
-	refreshWith(app, tt, f, without("d1"))
+	refreshWith(app, tt, f, withoutRef("d1"))
 	app.Show(desktop.BoardScreen)
 	tt.Frame()
 	tt.Frame()
@@ -660,7 +660,7 @@ func TestTicketsClearedOutOfViewLeaveNoGhostWhenTheRailSlidesBack(t *testing.T) 
 	if hasTextNode(tt, "Report r2") {
 		t.Fatal("the second ticket is still in view beside the eighth")
 	}
-	refreshWith(app, tt, f, without("r2"))
+	refreshWith(app, tt, f, withoutRef("r2"))
 	tt.Frame()
 	for range 7 {
 		tt.Key(0, ui.KeyK)
@@ -676,8 +676,8 @@ func TestTwoTicketsLeavingInTheOtherOrderTheyWereClearedDoNotBreakTheRail(t *tes
 	app := newApp(t, f)
 	tt := sized(t, app, windowWidth, windowHeight, false)
 	tt.Frame()
-	refreshWith(app, tt, f, without("r2"))
-	refreshWith(app, tt, f, without("r1"))
+	refreshWith(app, tt, f, withoutRef("r2"))
+	refreshWith(app, tt, f, withoutRef("r1"))
 	tt.Advance(3 * kit.SpikeFor)
 	tt.Frame()
 	tt.Frame()
@@ -693,7 +693,7 @@ func TestTheSpikeLastsOneHundredAndEightyMilliseconds(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := newTester(app)
-	refreshWith(app, tt, f, without("d1"))
+	refreshWith(app, tt, f, withoutRef("d1"))
 	elapsed := 0
 	step := func(to int) {
 		for ; elapsed < to; elapsed += 10 {
@@ -727,7 +727,7 @@ func TestAGhostKeepsThePlaceOfTheTicketThatLeft(t *testing.T) {
 			for ref, label := range labels {
 				before[ref] = ticketX(t, tt, label)
 			}
-			refreshWith(app, tt, f, without(gone))
+			refreshWith(app, tt, f, withoutRef(gone))
 			for ref, label := range labels {
 				if ref == gone {
 					continue
@@ -905,7 +905,7 @@ func TestAGhostAsksForTheFramesOfItsExit(t *testing.T) {
 	tt := newTester(app)
 	f.mu.Lock()
 	st := f.status[fleetID]
-	without("d1")(&st)
+	withoutRef("d1")(&st)
 	st.Needs.Waiting = len(st.Needs.Items)
 	f.status[fleetID] = st
 	f.mu.Unlock()
