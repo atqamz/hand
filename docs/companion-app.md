@@ -154,12 +154,14 @@ What this does not defend is availability. A stranger who moves one byte on ever
 
 These need setup that Hand does not do. A Companion that uses them opens the Board in its browser and pairs on the Board's pair page; the Companion page's **Address the Companion opens** field takes the address and turns it into a pairing link and QR code. It is `http://` or `https://`, a host, an optional port and no path. The page warns when the address is plain HTTP on a network.
 
-| Path | Chat, files and supervisor control | HTTPS | Alert links | Who can reach the board |
-|---|---|---|---|---|
-| [SSH tunnel](#ssh-tunnel) | yes | no: plain HTTP on the phone's own loopback | `http://127.0.0.1:7777/...` while the tunnel is up | Whoever can log in over SSH |
-| [Cloudflare Tunnel with Access](#cloudflare-tunnel-with-access) | yes | yes | after you rewrite the link | Whoever the Access policy admits. Cloudflare can read the traffic |
-| [WireGuard, behind a TLS proxy](#wireguard-and-a-lan-address) | yes | yes, with a private CA on the phone | after you rewrite the link | Every WireGuard peer |
-| [WireGuard or a LAN address, read-only](#wireguard-and-a-lan-address) | no, decisions only | no: plain HTTP | none: the board listens on a network address | Every peer, or everyone on the network, who can also read the token |
+| Path | Chat, files and supervisor control | HTTPS | Who can reach the board |
+|---|---|---|---|
+| [SSH tunnel](#ssh-tunnel) | yes | no: plain HTTP on the phone's own loopback | Whoever can log in over SSH |
+| [Cloudflare Tunnel with Access](#cloudflare-tunnel-with-access) | yes | yes | Whoever the Access policy admits. Cloudflare can read the traffic |
+| [WireGuard, behind a TLS proxy](#wireguard-and-a-lan-address) | yes | yes, with a private CA on the phone | Every WireGuard peer |
+| [WireGuard or a LAN address, read-only](#wireguard-and-a-lan-address) | no, decisions only | no: plain HTTP | Every peer, or everyone on the network, who can also read the token |
+
+Alert links do not depend on the path: every alert carries `HAND_NOTIFY_APP_URL`, which the app opens, so a path needs no link of its own.
 
 "Chat, files and supervisor control" are the composer, attachments and the supervisor's Start, Resume, Stop, model and key controls. The board offers them only while it listens on a loopback address. On any other address they are off, and answering decisions and marking reports read still work.
 
