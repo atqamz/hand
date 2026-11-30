@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/desktopasset"
-	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/proc"
 )
 
@@ -18,7 +17,6 @@ const clickAction = "default"
 var (
 	clickTimeout = 10 * time.Minute
 	clickLimit   = 8
-	desktopWait  = 10 * time.Second
 )
 
 func notifyArgv(fleet, text string) (string, []string) {
@@ -36,11 +34,11 @@ func (w *watcher) notifyClick(ctx context.Context, bin, fleet, text, ref string)
 	var once sync.Once
 	release := func() { once.Do(func() { w.clicks.Add(-1) }) }
 	defer release()
-	url, openable := w.boardURL(ctx, ref)
-	if url == "" || !openable {
+	link := w.appURL(ctx, ref)
+	desktop := w.desktopBin()
+	if link == "" || desktop == "" {
 		return false
 	}
-	link := w.appURL(ctx, ref)
 	nctx, cancel := context.WithTimeout(w.clickCtx, clickTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(nctx, bin, notifyClickArgv(fleet, text)...)
@@ -50,7 +48,7 @@ func (w *watcher) notifyClick(ctx context.Context, bin, fleet, text, ref string)
 	out, err := cmd.Output()
 	if strings.TrimSpace(string(out)) == clickAction {
 		release()
-		w.openAlert(link, url)
+		w.openDesktop(desktop, link)
 		return true
 	}
 	return err == nil || nctx.Err() != nil
@@ -82,44 +80,14 @@ func (w *watcher) reserveClick() bool {
 	}
 }
 
-func (w *watcher) openAlert(link, url string) {
-	if link != "" && w.openDesktop(link) {
-		return
-	}
-	w.openBoard(url)
-}
-
-func (w *watcher) openDesktop(link string) bool {
+func (w *watcher) desktopBin() string {
 	self, _ := os.Executable()
-	bin, err := desktopasset.Locate(self, w.r.env.Getenv("PATH"), "linux", "")
-	if err != nil {
-		return false
-	}
-	cmd := exec.Command(bin, "--open", link)
-	cmd.Env = w.r.env.Environ()
-	proc.Detach(cmd)
-	if cmd.Start() != nil {
-		return false
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		return err == nil
-	case <-time.After(desktopWait):
-		return true
-	case <-w.clickCtx.Done():
-		return true
-	}
+	bin, _ := desktopasset.Locate(self, w.r.env.Getenv("PATH"), "linux", "")
+	return bin
 }
 
-func (w *watcher) openBoard(url string) {
-	opener := openerArgv[0]
-	bin, err := harness.LookPath(opener, w.r.env.Getenv("PATH"))
-	if err != nil {
-		return
-	}
-	cmd := exec.Command(bin, append(append([]string{}, openerArgv[1:]...), url)...)
+func (w *watcher) openDesktop(bin, link string) {
+	cmd := exec.Command(bin, "--open", link)
 	cmd.Env = w.r.env.Environ()
 	proc.Detach(cmd)
 	if cmd.Start() == nil {

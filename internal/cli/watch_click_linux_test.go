@@ -38,6 +38,7 @@ func installClick(t *testing.T, fx *attemptFixture, params map[string]string) (n
 	params["pids"] = pidLog
 	fakebin.Install(t, fx.h.vars["PATH"], "notify-send", "click", params)
 	fakebin.Install(t, fx.h.vars["PATH"], openerName(), "opener", nil)
+	fakebin.Install(t, fx.h.vars["PATH"], "hand-desktop", "joined", nil)
 	fx.h.vars["XDG_LOG"] = openLog
 	return notifyLog, helpLog, openLog, pidLog
 }
@@ -47,11 +48,6 @@ func writeBoardAddr(t *testing.T, fx *attemptFixture, addr string) {
 	if err := os.WriteFile(filepath.Join(fx.h.vars["SECONDHAND_HOME"], "board.addr"), []byte(addr), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func setBoardAddr(t *testing.T, fx *attemptFixture) {
-	t.Helper()
-	writeBoardAddr(t, fx, "127.0.0.1:7777\n")
 }
 
 func processRunning(pid int) bool {
@@ -128,55 +124,44 @@ func quietAlert(fx *attemptFixture) {
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
 }
 
-func TestWatchClickOpensTheBoardPage(t *testing.T) {
-	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
-	notifyLog, helpLog, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
-	fx.start()
-	stop := startWatch(t, fx)
-	defer stop()
-	quietAlert(fx)
-	eventually(t, func() bool { return len(readLines(notifyLog)) == 1 && readLines(notifyLog)[0] != "" })
-	eventually(t, func() bool { return len(readLines(openLog)) == 1 && readLines(openLog)[0] != "" })
-	if got := readLines(notifyLog)[0]; !strings.HasPrefix(got, "--app-name=hand|--action=default=Open|--wait|--|") {
-		t.Fatalf("notify args = %q", got)
-	}
-	if got := readLines(openLog)[0]; !strings.HasPrefix(got, "http://127.0.0.1:7777/") || !strings.HasSuffix(got, "/attempt/a1") {
-		t.Fatalf("opened %q", got)
-	}
-	if n := len(readLines(helpLog)); n != 1 {
-		t.Fatalf("probe ran %d times, want 1", n)
-	}
-}
-
 func TestWatchClickRunsTheDesktopWithTheAlertsOpenLink(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
-	_, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
-	fakebin.Install(t, fx.h.vars["PATH"], "hand-desktop", "joined", nil)
+	notifyLog, helpLog, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
 	fx.start()
 	stop := startWatch(t, fx)
 	defer stop()
 	quietAlert(fx)
 	eventually(t, func() bool { return len(readLines(openLog)) >= 1 && readLines(openLog)[0] != "" })
 	time.Sleep(100 * time.Millisecond)
+	if got := readLines(notifyLog)[0]; !strings.HasPrefix(got, "--app-name=hand|--action=default=Open|--wait|--|") {
+		t.Fatalf("notify args = %q", got)
+	}
+	if n := len(readLines(helpLog)); n != 1 {
+		t.Fatalf("probe ran %d times, want 1", n)
+	}
 	want := "--open handboard://open/" + fleetID(t, fx.h) + "/attempt/a1"
 	if got := readLines(openLog); len(got) != 1 || got[0] != want {
 		t.Fatalf("opened %q, want only the desktop with %q", got, want)
 	}
 }
 
-func TestWatchClickFallsBackToTheBrowserWithoutTheDesktop(t *testing.T) {
+func TestWatchClickWithoutTheDesktopUsesThePlainNotification(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
-	_, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
+	notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
+	if err := os.Remove(filepath.Join(fx.h.vars["PATH"], "hand-desktop")); err != nil {
+		t.Fatal(err)
+	}
 	fx.start()
 	stop := startWatch(t, fx)
 	defer stop()
 	quietAlert(fx)
-	eventually(t, func() bool { return len(readLines(openLog)) == 1 && readLines(openLog)[0] != "" })
-	if got := readLines(openLog)[0]; !strings.HasPrefix(got, "http://127.0.0.1:7777/") || !strings.HasSuffix(got, "/attempt/a1") {
-		t.Fatalf("opened %q", got)
+	eventually(t, func() bool { return len(readLines(notifyLog)) == 1 })
+	if got := readLines(notifyLog)[0]; strings.Contains(got, "--action") || !strings.HasPrefix(got, "--app-name=hand|--|") {
+		t.Fatalf("notify args = %q", got)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if _, err := os.Stat(openLog); !os.IsNotExist(err) {
+		t.Fatalf("opener ran without the desktop")
 	}
 }
 
@@ -194,7 +179,6 @@ func TestWatchClickFreesItsSlotWhileTheDesktopStarts(t *testing.T) {
 	*cli.ClickLimit = 1
 	t.Cleanup(func() { *cli.ClickLimit = old })
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
 	notifyLog, _, _, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
 	desktopStarted := lingeringDesktop(t, fx)
 	fx.start()
@@ -211,7 +195,6 @@ func TestWatchClickFreesItsSlotWhileTheDesktopStarts(t *testing.T) {
 
 func TestWatchStopsWaitingForTheDesktopAtShutdown(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
 	notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
 	desktopStarted := lingeringDesktop(t, fx)
 	fx.start()
@@ -234,24 +217,26 @@ func TestWatchStopsWaitingForTheDesktopAtShutdown(t *testing.T) {
 	}
 }
 
-func TestWatchClickFallsBackToTheBrowserWhenTheDesktopRefuses(t *testing.T) {
+func TestWatchClickOpensNoBrowserWhenTheDesktopRefuses(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
-	_, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
+	notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
 	fakebin.Install(t, fx.h.vars["PATH"], "hand-desktop", "quiet", nil)
 	fx.start()
 	stop := startWatch(t, fx)
 	defer stop()
 	quietAlert(fx)
-	eventually(t, func() bool { return len(readLines(openLog)) == 1 && readLines(openLog)[0] != "" })
-	if got := readLines(openLog)[0]; !strings.HasPrefix(got, "http://127.0.0.1:7777/") || !strings.HasSuffix(got, "/attempt/a1") {
-		t.Fatalf("opened %q", got)
+	eventually(t, func() bool { return len(readLines(notifyLog)) == 1 })
+	time.Sleep(300 * time.Millisecond)
+	if n := len(readLines(notifyLog)); n != 1 {
+		t.Fatalf("%d notifications, want 1", n)
+	}
+	if _, err := os.Stat(openLog); !os.IsNotExist(err) {
+		t.Fatalf("the browser opened after the desktop refused: %q", readLines(openLog))
 	}
 }
 
 func TestWatchFallsBackWhenNotifySendHasNoAction(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
 	notifyLog, helpLog, openLog, _ := installClick(t, fx, map[string]string{"help": "Usage: notify-send [OPTION…] <SUMMARY> [BODY]\n  -w, --wait\n", "print": "default\n"})
 	fx.start()
 	stop := startWatch(t, fx, "--every", "50ms")
@@ -279,7 +264,6 @@ func TestWatchFallsBackWhenNotifySendHasNoAction(t *testing.T) {
 
 func TestWatchCapsWaitingClickNotificationsAtEight(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
 	notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "clickhold": "30s"})
 	fx.start()
 	stop := startWatch(t, fx, "--every", "50ms")
@@ -306,7 +290,6 @@ func TestWatchCapsWaitingClickNotificationsAtEight(t *testing.T) {
 
 func TestWatchFreesAClickSlotWhenAClickEnds(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
 	releasedir := t.TempDir()
 	notifyLog, _, _, pidLog := installClick(t, fx, map[string]string{"help": clickHelp, "releasedir": releasedir})
 	fx.start()
@@ -344,7 +327,6 @@ func TestWatchFreesAClickSlotWhenAClickEnds(t *testing.T) {
 
 func TestWatchFallsBackWhenTheClickFails(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
 	notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "exit": "1"})
 	fx.start()
 	stop := startWatch(t, fx)
@@ -368,7 +350,6 @@ func TestWatchKillsTheClickProcessGroupAtTheTimeout(t *testing.T) {
 	*cli.ClickWait = 5 * time.Second
 	t.Cleanup(func() { *cli.ClickWait = old })
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
 	notifyLog, _, openLog, pidLog := installClick(t, fx, map[string]string{"help": clickHelp, "sleep": "30s", "child": "30", "print": "default\n"})
 	fx.start()
 	startWatch(t, fx)
@@ -404,7 +385,6 @@ func TestWatchKillsTheClickProcessGroupAtTheTimeout(t *testing.T) {
 
 func TestWatchKeepsAClickAcrossAStreamReconnect(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
 	notifyLog, _, _, pidLog := installClick(t, fx, map[string]string{"help": clickHelp, "sleep": "30s"})
 	fx.start()
 	stop := startWatch(t, fx)
@@ -437,84 +417,33 @@ func TestWatchKeepsAClickAcrossAStreamReconnect(t *testing.T) {
 	}
 }
 
-func TestWatchFallsBackWhenTheBoardAddrIsNotAnOpenableURL(t *testing.T) {
-	for name, addr := range map[string]string{"empty": "\n", "garbage": "not a host\n", "port only": ":7777\n", "userinfo": "127.0.0.1:7777@evil.example\n", "portless": "127.0.0.1\n", "query": "127.0.0.1:7777?x=1\n", "fragment": "127.0.0.1:7777#x\n", "path": "127.0.0.1:7777/elsewhere\n", "non-loopback": "192.168.1.5:7777\n", "shorthand": "192.168.1:7777\n", "dns": "evil.example:7777\n", "dns port 80": "evil.example\n"} {
+func TestWatchClickIgnoresTheBoardAddr(t *testing.T) {
+	for name, addr := range map[string]string{"none": "", "loopback": "127.0.0.1:7777\n", "network": "192.168.1.5:7777\n", "garbage": "not a host\n"} {
 		t.Run(name, func(t *testing.T) {
 			fx := newAttemptFixture(t)
-			writeBoardAddr(t, fx, addr)
+			if addr != "" {
+				writeBoardAddr(t, fx, addr)
+			}
 			notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
 			fx.start()
 			stop := startWatch(t, fx)
 			defer stop()
 			quietAlert(fx)
-			eventually(t, func() bool { return len(readLines(notifyLog)) == 1 })
-			if got := readLines(notifyLog)[0]; strings.Contains(got, "--action") || !strings.HasPrefix(got, "--app-name=hand|--|") {
+			eventually(t, func() bool { return len(readLines(openLog)) >= 1 && readLines(openLog)[0] != "" })
+			time.Sleep(100 * time.Millisecond)
+			if got := readLines(notifyLog)[0]; !strings.Contains(got, "--action=default=Open") {
 				t.Fatalf("notify args = %q", got)
 			}
-			time.Sleep(100 * time.Millisecond)
-			if _, err := os.Stat(openLog); !os.IsNotExist(err) {
-				t.Fatalf("opener ran for board.addr %q", addr)
+			want := "--open handboard://open/" + fleetID(t, fx.h) + "/attempt/a1"
+			if got := readLines(openLog); len(got) != 1 || got[0] != want {
+				t.Fatalf("opened %q, want only the desktop with %q", got, want)
 			}
 		})
-	}
-}
-
-func TestWatchClickOpensALoopbackBoardAddr(t *testing.T) {
-	for name, addr := range map[string]string{"localhost": "localhost:7777\n", "ipv6": "[::1]:7777\n"} {
-		t.Run(name, func(t *testing.T) {
-			fx := newAttemptFixture(t)
-			writeBoardAddr(t, fx, addr)
-			_, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
-			fx.start()
-			stop := startWatch(t, fx)
-			defer stop()
-			quietAlert(fx)
-			eventually(t, func() bool { return len(readLines(openLog)) == 1 && readLines(openLog)[0] != "" })
-			want := "http://" + strings.TrimSpace(addr) + "/"
-			if got := readLines(openLog)[0]; !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "/attempt/a1") {
-				t.Fatalf("opened %q, want prefix %q", got, want)
-			}
-		})
-	}
-}
-
-func TestWatchFallsBackWhenTheBoardIsOnANetworkAddress(t *testing.T) {
-	fx := newAttemptFixture(t)
-	writeBoardAddr(t, fx, "192.168.1.5:7777\n")
-	notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
-	fx.start()
-	stop := startWatch(t, fx)
-	defer stop()
-	quietAlert(fx)
-	eventually(t, func() bool { return len(readLines(notifyLog)) == 1 })
-	if got := readLines(notifyLog)[0]; strings.Contains(got, "--action") || !strings.HasPrefix(got, "--app-name=hand|--|") {
-		t.Fatalf("notify args = %q", got)
-	}
-	time.Sleep(100 * time.Millisecond)
-	if _, err := os.Stat(openLog); !os.IsNotExist(err) {
-		t.Fatalf("opener ran for a board on a network address")
-	}
-}
-
-func TestWatchClickWithoutABoardURLUsesThePlainNotification(t *testing.T) {
-	fx := newAttemptFixture(t)
-	notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
-	fx.start()
-	stop := startWatch(t, fx)
-	defer stop()
-	quietAlert(fx)
-	eventually(t, func() bool { return len(readLines(notifyLog)) == 1 })
-	if got := readLines(notifyLog)[0]; strings.Contains(got, "--action") || !strings.HasPrefix(got, "--app-name=hand|--|") {
-		t.Fatalf("notify args = %q", got)
-	}
-	if _, err := os.Stat(openLog); !os.IsNotExist(err) {
-		t.Fatalf("opener ran without a board URL")
 	}
 }
 
 func TestWatchDismissedClickOpensNothing(t *testing.T) {
 	fx := newAttemptFixture(t)
-	setBoardAddr(t, fx)
 	notifyLog, _, openLog, pidLog := installClick(t, fx, map[string]string{"help": clickHelp, "sleep": "50ms"})
 	fx.start()
 	stop := startWatch(t, fx)

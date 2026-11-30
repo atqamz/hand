@@ -114,6 +114,10 @@ The watcher now interrupts a supervisor's wait for a message that has gone unans
 
 A claude worker can compact earlier: `routing.json` takes `worker.compact_percent` or `worker.compact_tokens` ([Worker](vocabulary.md#worker)), absent by default; set only one. An older `hand` rejects the `worker` key, so remove it before you go back to an older build.
 
+## `HAND_NOTIFY_URL` is empty
+
+A custom `notify` command no longer gets the item's Board page in `HAND_NOTIFY_URL`: the variable is still set, to an empty string. Read `HAND_NOTIFY_APP_URL`, the `handboard://open/<fleet id>/…` link, instead ([a custom command](alerts.md#a-custom-command)). On Linux, the **Open** button of the desktop notification no longer falls back to the browser: it runs `hand-desktop --open` or does nothing.
+
 ## Options
 
 The options:
