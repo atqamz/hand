@@ -1717,7 +1717,7 @@ class ChatModelTest {
     assertTrue(keyboardShown(imeBottom = 800, navBottom = 48))
     assertTrue(tabsVisible(Tab.Chat, keyboard = false))
     assertFalse(tabsVisible(Tab.Chat, keyboard = true))
-    assertFalse(tabsVisible(null, keyboard = true))
+    assertTrue(tabsVisible(null, keyboard = true))
     assertTrue(tabsVisible(Tab.Tasks, keyboard = true))
     assertTrue(tabsVisible(Tab.Needs, keyboard = true))
     assertEquals(320, composerMaxDp(screenDp = 800, imeDp = 0))

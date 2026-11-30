@@ -114,6 +114,15 @@ The watcher now interrupts a supervisor's wait for a message that has gone unans
 
 A claude worker can compact earlier: `routing.json` takes `worker.compact_percent` or `worker.compact_tokens` ([Worker](vocabulary.md#worker)), absent by default; set only one. An older `hand` rejects the `worker` key, so remove it before you go back to an older build.
 
+## The web pages are off by default
+
+The Board's HTML pages are off. A page route answers a short landing page to a browser and `410` to any other request; `/api/v1`, `/alerts/feed`, `/proof`, `/sw.js` and `/static/` still answer. Use the Hand window (`hand open`) or the Android app. The pages are going away; `--web` or `HAND_WEB=1` turns them back on for this release ([The board](board.md)).
+
+- A Board that already runs is not switched. `hand board start` returns as soon as a Board answers, so run `hand board stop` first, then start it with `HAND_WEB=1`.
+- `hand board start` and the restart by `hand update` pass on only the variable, not `--web`.
+- A `secondhand-board.service` user unit needs its own `Environment=HAND_WEB=1` under `[Service]`, then `systemctl --user daemon-reload` and `systemctl --user restart secondhand-board` ([Autostart](autostart.md#linux)). `hand unit board` does not write it.
+- `HAND_NOTIFY_URL` is always empty and an alert no longer opens a browser: see the next section.
+
 ## `HAND_NOTIFY_URL` is empty
 
 A custom `notify` command no longer gets the item's Board page in `HAND_NOTIFY_URL`: the variable is still set, to an empty string. Read `HAND_NOTIFY_APP_URL`, the `handboard://open/<fleet id>/…` link, instead ([a custom command](alerts.md#a-custom-command)). On Linux, the **Open** button of the desktop notification no longer falls back to the browser: it runs `hand-desktop --open` or does nothing.

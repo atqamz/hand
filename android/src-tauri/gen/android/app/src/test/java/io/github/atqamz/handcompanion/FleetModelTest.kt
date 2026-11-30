@@ -209,13 +209,30 @@ private fun opensOf(json: String) =
 
 class FleetModelTest {
   @Test
-  fun needsIsTheFirstTabWhenAnythingWaitsAndChatOtherwise() {
+  fun theFleetOpensOnTasksWhetherOrNotAnythingWaits() {
     val waiting = model(Board({ status(listOf(report)) }))
     runBlocking { waiting.refresh() }
-    assertEquals(Tab.Needs, waiting.now().tab)
+    assertEquals(Tab.Tasks, waiting.now().tab)
     val quiet = model(Board({ status(emptyList(), "ready", "idle", "2026-11-01T12:41:00Z", "1 running") }))
     runBlocking { quiet.refresh() }
-    assertEquals(Tab.Chat, quiet.now().tab)
+    assertEquals(Tab.Tasks, quiet.now().tab)
+  }
+
+  @Test
+  fun theDefaultTabReadsTheTasksOnTheFirstPoll() {
+    val board = Board({ status(listOf(report)) })
+    val model = model(board)
+    runBlocking { model.refresh() }
+    assertEquals(1, board.calls.count { it.startsWith("GET /api/v1/tasks") })
+    assertEquals(Tab.Tasks, model.now().tab)
+  }
+
+  @Test
+  fun theNeedsCountStaysOnTheNeedsTabWhileTasksShows() {
+    val model = model(Board({ status(listOf(report, report)) }))
+    runBlocking { model.refresh() }
+    assertEquals(2, model.now().waiting)
+    assertEquals("Needs, 2 waiting", tabLabel(Tab.Needs, model.now()))
   }
 
   @Test
@@ -228,36 +245,10 @@ class FleetModelTest {
   }
 
   @Test
-  fun enteringPicksNeedsOverChatWithoutAPoll() {
-    val board = Board({ status(listOf(report)) })
-    val model = model(board)
-    runBlocking { model.refresh() }
-    model.select(Tab.Chat)
-    val polls = board.calls.size
-    model.enter()
-    assertEquals(Tab.Needs, model.now().tab)
-    assertEquals(polls, board.calls.size)
-  }
-
-  @Test
-  fun enteringKeepsATasksTabAndAnEmptyNeeds() {
-    val model = model(Board({ status(listOf(report)) }))
-    runBlocking { model.refresh() }
-    model.select(Tab.Tasks)
-    model.enter()
-    assertEquals(Tab.Tasks, model.now().tab)
-    val quiet = model(Board({ status(emptyList()) }))
-    runBlocking { quiet.refresh() }
-    quiet.enter()
-    assertEquals(Tab.Chat, quiet.now().tab)
-  }
-
-  @Test
-  fun aNotModifiedAfterEnteringDoesNotFlipAChatChoice() {
+  fun aChatChoiceSurvivesANotModified() {
     var calls = 0
     val model = model(Board({ if (calls++ == 0) status(listOf(report)) else Raw(304, "") }))
     runBlocking { model.refresh() }
-    model.enter()
     model.select(Tab.Chat)
     runBlocking { model.refresh() }
     assertEquals(Tab.Chat, model.now().tab)
@@ -1401,6 +1392,7 @@ class FleetModelTest {
   fun thePollReadsTasksOnlyWhileTheTasksTabIsVisible() {
     val board = Board({ status(listOf(report)) })
     val model = model(board)
+    model.select(Tab.Needs)
     runBlocking { model.refresh() }
     assertEquals(0, board.calls.count { it.startsWith("GET /api/v1/tasks") })
     model.select(Tab.Tasks)
