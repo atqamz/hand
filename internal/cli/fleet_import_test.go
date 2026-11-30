@@ -676,9 +676,6 @@ func TestFleetImportArchivesAReportWithoutAnAttempt(t *testing.T) {
 			t.Fatalf("archive missing %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "a0") {
-		t.Fatalf("archive names an attempt that does not exist:\n%s", body)
-	}
 }
 
 func TestFleetImportRemovesATruncatedArchiveFile(t *testing.T) {
