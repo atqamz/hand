@@ -16,11 +16,16 @@ def parse(+s: String) -> M.Op:
   pick(String.eq(s, "launch"), M.Launch{},
   pick(String.eq(s, "run"), M.Run{},
   pick(String.eq(s, "quit"), M.Quit{},
-  pick(String.eq(s, "wdone"), M.WReport{True{}},
-  pick(String.eq(s, "wprog"), M.WReport{False{}},
-  pick(String.eq(s, "sdone"), M.SReport{True{}},
-  pick(String.eq(s, "sprog"), M.SReport{False{}},
-  M.Ack{})))))))))))
+  pick(String.eq(s, "stop"), M.Quit{},
+  pick(String.eq(s, "interrupt"), M.Quit{},
+  pick(String.eq(s, "wdone"), M.WReport{M.Fin{}},
+  pick(String.eq(s, "wprog"), M.WReport{M.Progress{}},
+  pick(String.eq(s, "wstuck"), M.WReport{M.Stuck{}},
+  pick(String.eq(s, "sdone"), M.SReport{M.Fin{}},
+  pick(String.eq(s, "sprog"), M.SReport{M.Progress{}},
+  pick(String.eq(s, "sstuck"), M.SReport{M.Stuck{}},
+  pick(String.eq(s, "ackn"), M.AckNewest{},
+  M.Ack{}))))))))))))))))
 
 def parse_all(xs: List<String>) -> List<M.Op>:
   match xs:
@@ -49,7 +54,7 @@ def b01(b: Bool) -> String:
 
 def show(+s: M.St) -> String:
   match s:
-    case M.St{t, +a, r, w, u}:
+    case M.St{t, +a, r, w, n, o}:
       ts(t) ++ " live=" ++ b01(M.live(a)) ++ " closable=" ++ b01(M.closable(s))
 
 def body(args: List<String>) -> String:

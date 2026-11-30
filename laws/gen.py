@@ -5,9 +5,9 @@ import contextlib
 
 TS = ["Inbox{}", "Active{}", "Closed{}", "Gone{}"]
 AS = ["NoAtt{}", "Launching{}", "Running{}", "Ended{}"]
-RS = ["NoRep{}", "Progress{}", "Fin{}"]
+RS = ["NoRep{}", "Progress{}", "Fin{}", "Stuck{}"]
 B = ["True{}", "False{}"]
-OPS = ["Start{}", "Park{}", "Finish{}", "Abandon{}", "Launch{}", "Run{}", "Quit{}", "WReport{d}", "SReport{d}", "Ack{}"]
+OPS = ["Start{}", "Park{}", "Finish{}", "Abandon{}", "Launch{}", "Run{}", "Quit{}", "WReport{d}", "SReport{d}", "Ack{}", "AckNewest{}"]
 
 
 def m(c):
@@ -17,14 +17,14 @@ def m(c):
 def cases():
     print("def step_ok(op: M.Op, s: M.St) -> T(M.imp(good(s), good(M.step(s, op)))):")
     print("  match op s:")
-    for o, t, a, w, u in itertools.product(OPS, TS, AS, B, B):
-        print(f"    case {m(o)} M.St{{{m(t)}, {m(a)}, r, {w}, {u}}}:")
+    for o, t, a, w, n, k in itertools.product(OPS, TS, AS, B, B, B):
+        print(f"    case {m(o)} M.St{{{m(t)}, {m(a)}, r, {w}, {n}, {k}}}:")
         print("      Unit{}")
     print()
     print("def point_ok(s: M.St) -> T(M.imp(good(s), Bool.not(M.live_off_active(s)) && M.imp(M.closable(s), M.has_attempt(s)))):")
     print("  match s:")
-    for t, a, r, w, u in itertools.product(TS, AS, RS, B, B):
-        print(f"    case M.St{{{m(t)}, {m(a)}, {m(r)}, {w}, {u}}}:")
+    for t, a, r, w, n, k in itertools.product(TS, AS, RS, B, B, B):
+        print(f"    case M.St{{{m(t)}, {m(a)}, {m(r)}, {w}, {n}, {k}}}:")
         print("      Unit{}")
     print()
 

@@ -10,15 +10,24 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const (
 	conformanceSeed      = 1
 	conformanceRuns      = 400
-	conformanceMinClosed = 5
+	conformanceMinClosed = 20
+	oracleTimeout        = 60 * time.Second
 )
 
-var conformanceOps = []string{"start", "park", "finish", "abandon", "launch", "launch", "run", "run", "quit", "quit", "wdone", "wdone", "wprog", "ack", "ack"}
+var conformanceOps = []string{"start", "park", "finish", "abandon", "launch", "launch", "run", "run", "quit", "stop", "interrupt", "wdone", "wdone", "wprog", "wstuck", "ack", "ack", "ackn"}
+
+var conformancePrefixes = [][]string{
+	nil,
+	{"start", "launch", "run"},
+	{"start", "launch", "run", "wdone", "quit", "ack"},
+	{"start", "launch", "run", "wprog", "wdone", "ackn", "quit"},
+}
 
 func TestBendModelConformance(t *testing.T) {
 	oracle := os.Getenv("BEND_ORACLE")
@@ -35,13 +44,13 @@ func TestBendModelConformance(t *testing.T) {
 			for j := range seq {
 				seq[j] = conformanceOps[rng.Intn(len(conformanceOps))]
 			}
-			if i%2 == 0 {
-				seq = append([]string{"start", "launch", "run"}, seq...)
-			}
+			seq = append(slices.Clone(conformancePrefixes[i%len(conformancePrefixes)]), seq...)
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
 				t.Parallel()
 				got := runGo(t, seq)
-				out, err := exec.Command(oracle, seq...).Output()
+				ctx, cancel := context.WithTimeout(context.Background(), oracleTimeout)
+				defer cancel()
+				out, err := exec.CommandContext(ctx, oracle, seq...).Output()
 				if err != nil {
 					t.Fatalf("oracle %v: %v", seq, err)
 				}
@@ -106,21 +115,23 @@ func runGo(t *testing.T, seq []string) string {
 			}
 		case "run":
 			_, _ = s.AttemptRunning(ctx, att, term)
-		case "quit":
-			if _, err := s.EndAttempt(ctx, att, AttemptExited, "x"); err != nil {
+		case "quit", "stop", "interrupt":
+			to := map[string]string{"quit": AttemptExited, "stop": AttemptStopped, "interrupt": AttemptInterrupted}[op]
+			if _, err := s.EndAttempt(ctx, att, to, "x"); err != nil {
 				_, _ = s.EndAttempt(ctx, att, AttemptFailed, "x")
 			}
-		case "wdone", "wprog":
-			st := ReportProgress
-			if op == "wdone" {
-				st = ReportDone
-			}
+		case "wdone", "wprog", "wstuck":
+			st := map[string]string{"wdone": ReportDone, "wprog": ReportProgress, "wstuck": ReportStuck}[op]
 			if r, err := s.AddReport(ctx, att, st, "x"); err == nil {
 				reports = append(reports, r.ID)
 			}
 		case "ack":
 			for _, id := range reports {
 				_, _ = s.AckReport(ctx, id, "supervisor")
+			}
+		case "ackn":
+			if len(reports) > 0 {
+				_, _ = s.AckReport(ctx, reports[len(reports)-1], "supervisor")
 			}
 		default:
 			t.Fatalf("unknown op %q", op)
