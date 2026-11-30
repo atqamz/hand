@@ -103,3 +103,21 @@ func TestTheNarrowNeedsTabPagesToo(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "Ticket 2 of 4")
 }
+
+func TestATaskPageOpenedFromAnOpenNeedShowsItsTimelineAndTheTasksBesideIt(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		f := attemptsFixture(t)
+		st := f.status[fleetID]
+		st.Needs.Items = []desktop.Need{meetNeed("blocked")}
+		st.Needs.Waiting = 1
+		f.status[fleetID] = st
+		tt := sized(t, newApp(t, f), 1440, 900, dark)
+		mustText(t, tt, "Ticket 1 of 1")
+		mustNotText(t, tt, "Fix login")
+		showTasks(t, tt)
+		click(t, tt, "Fix login")
+		mustText(t, tt, "Attempts over time", "a1", "a2", "a3", "Fix login")
+		mustNotText(t, tt, "Ticket 1 of 1")
+		mustNotText(t, tt, "Show tasks")
+	}
+}
