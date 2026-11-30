@@ -123,7 +123,7 @@ class FleetLiveTest {
     val state = model.state.value
     assertEquals(1, state.waiting)
     assertEquals("atlas", state.name)
-    assertEquals(Tab.Needs, state.tab)
+    assertEquals(Tab.Tasks, state.tab)
     assertTrue(state.loaded)
     assertEquals(Badge("ready", Tone.Pass), state.pill)
     assertTrue(board.calls.isEmpty())
@@ -142,6 +142,7 @@ class FleetLiveTest {
   fun aStatusResyncRereadsTheVisibleScreen() = runBlocking {
     val board = LiveBoard()
     val model = model(board)
+    model.select(Tab.Needs)
     model.reduce(LiveEvent(FLEET, "resync", """{"topics":["status"]}"""))
     assertEquals(listOf("GET /api/v1/status"), board.calls)
     assertTrue(model.state.value.loaded)
@@ -182,6 +183,7 @@ class FleetLiveTest {
   fun aHostWithoutTheFeaturePollsInsteadOfOpeningAStream() = runBlocking {
     val board = LiveBoard(features = listOf("fleets", "pair"))
     val model = model(board)
+    model.select(Tab.Needs)
     val job = launch(Dispatchers.Default) { model.run() }
     withTimeout(5_000) { while (board.statusReads() < 3) delay(10) }
     job.cancelAndJoin()
@@ -382,7 +384,7 @@ class FleetLiveTest {
     withTimeout(5_000) { while (model.state.value.band?.title?.startsWith("Can't reach 4d92…6ed6 since") != true) delay(20) }
     assertFalse(model.state.value.unpaired)
     assertFalse(model.state.value.reachable)
-    assertEquals(Body.Needs, body(model.state.value))
+    assertEquals(Body.Tasks, body(model.state.value))
     bus.link(FLEET, "live", 0)
     withTimeout(5_000) { while (model.state.value.band != null) delay(5) }
     assertTrue(model.state.value.reachable)

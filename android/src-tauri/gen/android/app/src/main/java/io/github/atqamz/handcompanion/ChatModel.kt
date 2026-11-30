@@ -315,7 +315,7 @@ fun keyboardShown(imeBottom: Int, navBottom: Int) = imeBottom > navBottom
 fun composerMaxDp(screenDp: Int, imeDp: Int, floor: Int = 44) =
   maxOf(floor, (screenDp - imeDp) * 2 / 5)
 
-fun tabsVisible(tab: Tab?, keyboard: Boolean) = !(keyboard && (tab ?: Tab.Chat) == Tab.Chat)
+fun tabsVisible(tab: Tab?, keyboard: Boolean) = !(keyboard && (tab ?: Tab.Tasks) == Tab.Chat)
 
 fun latestCount(current: Int, above: Boolean, added: List<TimelineEntry>) =
   if (!above) 0 else current + added.count { it.role == "supervisor" }

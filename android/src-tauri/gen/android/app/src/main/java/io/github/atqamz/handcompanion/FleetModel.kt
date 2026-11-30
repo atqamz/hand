@@ -245,7 +245,6 @@ fun remaining(deadline: Long, now: Long): String? {
 
 private fun FleetState.filled(status: Status, name: String): FleetState {
   val needs = status.needs
-  val first = if (needs.waiting > 0) Tab.Needs else Tab.Chat
   val refs = needs.items.mapNotNull { it.report }.toSet()
   val next = copy(
     name = name,
@@ -254,7 +253,7 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
     tone = toneOf(needs.items.firstOrNull()?.tone),
     working = status.agentState == "working",
     loaded = true,
-    tab = tab ?: first,
+    tab = tab ?: Tab.Tasks,
     bands = bands(needs.items),
     more = needs.more,
     marking = marking intersect refs,
@@ -533,9 +532,6 @@ class FleetModel(
         }
       }
     }
-
-  fun enter() =
-    mutableState.update { if (it.tab == Tab.Chat && it.waiting > 0) it.copy(tab = Tab.Needs) else it }
 
   fun toggle(key: String) =
     mutableState.update { it.copy(open = if (it.openKey() == key) "" else key) }

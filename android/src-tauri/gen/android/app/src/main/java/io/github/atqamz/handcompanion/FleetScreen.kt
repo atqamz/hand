@@ -84,7 +84,7 @@ private fun RowScope.TabItem(
       Tab.Chat -> HandIcons.Chat
     }
   NavigationBarItem(
-    selected = (state.tab ?: Tab.Chat) == tab,
+    selected = (state.tab ?: Tab.Tasks) == tab,
     onClick = { onTab(tab) },
     modifier = Modifier.semantics { contentDescription = tabLabel(tab, state) },
     icon = {

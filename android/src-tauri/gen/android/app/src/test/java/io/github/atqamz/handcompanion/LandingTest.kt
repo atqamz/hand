@@ -27,6 +27,21 @@ private fun path(fleet: String, page: String) = """{"path":"/$fleet/$page"}"""
 
 class LandingTest {
   @Test
+  fun onlyTheFleetPageLinkPicksTheNeedsTab() {
+    assertEquals(Tab.Needs, Landing.Fleet(HOME).tab())
+    val others =
+      listOf(
+        Landing.Pairing("handboard://c"),
+        Landing.Decision(HOME, "d1"),
+        Landing.Thread(HOME, listOf("t1")),
+        Landing.Unshown(HOME, "page"),
+        Landing.Refused(REJECTED),
+        Landing.Phone
+      )
+    for (landing in others) assertNull(landing.toString(), landing.tab())
+  }
+
+  @Test
   fun aPairingLinkGoesToConfirmWithoutAskingTheCore() {
     val open = Opener(setOf(HOME))
     val link = "handboard://c#v1.abc"

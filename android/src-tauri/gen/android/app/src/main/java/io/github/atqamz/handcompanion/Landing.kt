@@ -24,6 +24,8 @@ sealed interface Landing {
   data object Phone : Landing
 }
 
+fun Landing.tab(): Tab? = if (this is Landing.Fleet) Tab.Needs else null
+
 fun Landing.Thread.stack() = refs.fold("", ::pushTask)
 
 fun incomingLink(action: String?, data: String?): String? =
