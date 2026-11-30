@@ -283,7 +283,7 @@ func TestTheClientWithholdsTheTokenFromAnotherService(t *testing.T) {
 	defer srv.Close()
 	c := goldenClient(t, srv.URL)
 	_, err := c.Status(context.Background(), fleetID)
-	if err == nil || !strings.Contains(err.Error(), "no board for fleet") {
+	if err == nil || !strings.Contains(err.Error(), "no board for fleet") || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("error = %v", err)
 	}
 	if cookies != 0 {
@@ -329,7 +329,7 @@ func TestTheClientRefusesAProofRedirect(t *testing.T) {
 	defer srv.Close()
 	c := goldenClient(t, srv.URL)
 	_, err := c.Status(context.Background(), fleetID)
-	if err == nil || !strings.Contains(err.Error(), "no board for fleet") {
+	if err == nil || !strings.Contains(err.Error(), "no board for fleet") || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("error = %v", err)
 	}
 	if cookies != 0 {
@@ -448,8 +448,11 @@ func TestNewLocalListsAFleetWithoutAToken(t *testing.T) {
 	if len(fleets) != 1 || fleets[0].ID != fleetID {
 		t.Fatalf("fleets = %+v", fleets)
 	}
-	if _, err := c.Token(fleetID); err == nil || !strings.Contains(err.Error(), "hand open") {
+	if _, err := c.Token(fleetID); err == nil || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("token error = %v", err)
+	}
+	if _, err := c.Token("f000000000000"); err == nil || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
+		t.Fatalf("unknown fleet token error = %v", err)
 	}
 }
 
@@ -471,7 +474,8 @@ func TestATokenlessFleetIsNamedInTheError(t *testing.T) {
 	app := newDesktop(func() (desktop.ReadModel, error) { return c, nil })
 	app.Boot()
 	tt := newTester(app)
-	mustText(t, tt, "fleet "+fleetID+": no board.token", "hand open")
+	mustText(t, tt, "fleet "+fleetID+": no board.token", "hand board start")
+	mustNotText(t, tt, "hand open")
 	mustNotText(t, tt, "no fleets are registered")
 }
 
@@ -546,8 +550,8 @@ func TestAnUnreadableTokenStaysListedWithTheFix(t *testing.T) {
 		t.Fatalf("fleets = %+v", fleets)
 	}
 	if _, err := c.Token(fleetID); err == nil ||
-		!strings.Contains(err.Error(), "board.token cannot be read") ||
-		!strings.Contains(err.Error(), "hand open") {
+		!strings.Contains(err.Error(), "board.token cannot be read") || !strings.Contains(err.Error(), "delete it, then start the board") ||
+		!strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("token error = %v", err)
 	}
 }

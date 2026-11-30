@@ -136,8 +136,8 @@ func TestThePointerBringsTheBlockedItemIntoViewOnAWideWindow(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint("dark=", dark), func(t *testing.T) {
 			app := newApp(t, blockedWithAnotherOpen(t))
-			tt := sized(t, app, 1100, 560, dark)
-			tt.Scroll(600, 300, 0, 4000)
+			tt := sized(t, app, 1100, 360, dark)
+			tt.Scroll(600, 200, 0, 4000)
 			if y, max := desktop.BoardScroll(app); y == 0 || max == 0 {
 				t.Fatalf("the work pane does not scroll: y=%v max=%v", y, max)
 			}
@@ -148,8 +148,8 @@ func TestThePointerBringsTheBlockedItemIntoViewOnAWideWindow(t *testing.T) {
 			if !ok || r.H == 0 {
 				t.Fatalf("the ask is not shown after the pointer: %q", brief(tt))
 			}
-			if r.Y < 0 || r.Y+r.H > 560 {
-				t.Errorf("the ask is at y=%v h=%v, outside the 560 px window", r.Y, r.H)
+			if r.Y < 0 || r.Y+r.H > 360 {
+				t.Errorf("the ask is at y=%v h=%v, outside the 360 px window", r.Y, r.H)
 			}
 		})
 	}
@@ -159,8 +159,8 @@ func TestThePointerScrollsTheBlockedItemIntoViewOnlyOnce(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint("dark=", dark), func(t *testing.T) {
 			app := newApp(t, blockedWithAnotherOpen(t))
-			tt := sized(t, app, 1100, 560, dark)
-			tt.Scroll(600, 300, 0, 4000)
+			tt := sized(t, app, 1100, 360, dark)
+			tt.Scroll(600, 200, 0, 4000)
 			_, max := desktop.BoardScroll(app)
 			if max == 0 {
 				t.Fatalf("the work pane does not scroll: max=%v", max)
@@ -171,7 +171,7 @@ func TestThePointerScrollsTheBlockedItemIntoViewOnlyOnce(t *testing.T) {
 			if y, _ := desktop.BoardScroll(app); y >= max {
 				t.Fatalf("the pointer left the work pane at y=%v of %v", y, max)
 			}
-			tt.Scroll(600, 300, 0, 4000)
+			tt.Scroll(600, 200, 0, 4000)
 			for range 5 {
 				tt.Frame()
 			}

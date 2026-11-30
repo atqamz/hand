@@ -699,13 +699,61 @@ func (a *App) showNeed(n Need, items []Need) {
 	}
 }
 
-func (a *App) needsDetail(c *ui.Context, k kit.Colors, p palette) {
+func (a *App) needsDetail(c *ui.Context, k kit.Colors, p palette) bool {
 	items := a.visibleNeeds()
-	for _, n := range items {
-		if needKey(n) == a.railOpen {
-			a.needRow(c, k, p, n, needKey(items[0]), true, false, true)
-			return
+	at := slices.IndexFunc(items, func(n Need) bool { return needKey(n) == a.railOpen })
+	if at < 0 {
+		return false
+	}
+	a.triageHead(c, k, items, at)
+	a.needRow(c, k, p, items[at], needKey(items[0]), true, false, true)
+	return true
+}
+
+func (a *App) triageHead(c *ui.Context, k kit.Colors, items []Need, at int) {
+	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Label("Triage").Children(func() {
+		ui.Textf(c, "Ticket %d of %d", at+1, len(items)).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().FontFeatures("tnum").
+			TextColor(k.FG).SingleLine()
+		ui.Box(c).Grow(1)
+		if a.triageButton(c, k, "triage:prev", "Previous", "K", at == 0, &a.pager[0]) {
+			a.moveNeed(items, a.railOpen, at, at-1)
 		}
+		if a.triageButton(c, k, "triage:next", "Next", "J", at == len(items)-1, &a.pager[1]) {
+			a.moveNeed(items, a.railOpen, at, at+1)
+		}
+		if a.triageButton(c, k, "triage:tasks", "Show tasks", "Enter", false, nil) {
+			a.toggleNeed(a.railOpen, needKey(items[0]), true)
+		}
+	})
+}
+
+func (a *App) triageButton(c *ui.Context, k kit.Colors, key, label, hint string, off bool, h *ui.Handle) bool {
+	b := ui.ButtonBase(c.Key(key)).Height(kit.Control-kit.Space8).Padding(0, kit.Space8).Gap(kit.Space6).
+		AlignItems(ui.Center).Radius(kit.RadiusMD).Border(1, k.LineStrong).Background(k.Ticket).
+		Disabled(off).Cursor(ui.CursorPointer).Label(label)
+	if off {
+		b.Opacity(.55)
+	}
+	if h != nil {
+		b.Bind(h)
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(kit.Meta.Size).TextColor(k.FG).SingleLine()
+		ui.Text(c, hint).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.Muted).SingleLine()
+	})
+	return b.Clicked()
+}
+
+func (a *App) moveNeed(items []Need, open string, at, to int) {
+	if to < 0 || to >= len(items) || to == at {
+		return
+	}
+	next := items[to]
+	a.railFocus = needKey(next)
+	if a.needOpens(next) {
+		a.toggleNeed(needKey(next), needKey(items[0]), false)
+	} else if open != "" {
+		a.toggleNeed(open, needKey(items[0]), true)
 	}
 }
 
@@ -719,27 +767,15 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 		return
 	}
 	need := items[at]
-	move := func(to int) {
-		if to < 0 || to >= len(items) || to == at {
-			return
-		}
-		next := items[to]
-		a.railFocus = needKey(next)
-		if a.needOpens(next) {
-			a.toggleNeed(needKey(next), needKey(items[0]), false)
-		} else if open != "" {
-			a.toggleNeed(open, needKey(items[0]), true)
-		}
-	}
 	switch {
 	case keyTicketNext.pressed(c) && !a.optionKeyed(need, open, keyTicketNext):
-		move(at + 1)
+		a.moveNeed(items, open, at, at+1)
 	case keyTicketPrev.pressed(c) && !a.optionKeyed(need, open, keyTicketPrev):
-		move(at - 1)
+		a.moveNeed(items, open, at, at-1)
 	case need.Kind == "report" && keyTicketRead.pressed(c):
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
-	case a.AnswerChoice == "" && keyTicketOpen.pressed(c):
+	case a.AnswerChoice == "" && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
 		if open == needKey(need) {
 			a.toggleNeed(open, needKey(items[0]), true)
 		} else if a.needOpens(need) {

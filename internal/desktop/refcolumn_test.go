@@ -77,7 +77,12 @@ func TestTaskListRefsFormOneColumn(t *testing.T) {
 		rows = append(rows, desktop.TaskRow{Ref: c.ref, Title: c.title, Status: "active", State: "idle"})
 	}
 	f.tasks[fleetID] = desktop.Tasks{Groups: []desktop.TaskGroup{{Name: "Active", Count: len(rows), Tasks: rows}}}
-	eachRefTheme(t, newApp(t, f), func(t *testing.T, tt *ui.Tester) { mustAlignTitles(t, tt) })
+	eachRefTheme(t, newApp(t, f), func(t *testing.T, tt *ui.Tester) {
+		if tt.HasText("Show tasks") {
+			showTasks(t, tt)
+		}
+		mustAlignTitles(t, tt)
+	})
 }
 
 func TestTasksPageRefsFormOneColumn(t *testing.T) {
