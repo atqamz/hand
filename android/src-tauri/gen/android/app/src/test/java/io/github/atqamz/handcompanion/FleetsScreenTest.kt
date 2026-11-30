@@ -5,6 +5,7 @@ import app.cash.paparazzi.Paparazzi
 import android.view.View
 import androidx.compose.ui.platform.LocalView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -160,5 +161,20 @@ class FleetsScreenTapTest {
     }
     assertEquals(listOf(Forgetting(VPS, "vps-berlin", 2)), asks)
     assertEquals(1, adds)
+  }
+
+  @Test
+  fun theAvatarIsNotAnnounced() {
+    lateinit var view: View
+    var labels = emptyList<String>()
+    frames.onFrame = { labels = Taps(view).labels() }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        FleetsScreen(connected, {}, {}, {}, {}, {}, {})
+      }
+    }
+    assertTrue("atlas" in labels)
+    assertTrue(listOf("AT", "OR", "HA", "ME").none { it in labels })
   }
 }
