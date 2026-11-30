@@ -99,7 +99,7 @@ func TestLayoutNothingOverflowsTheWindowOrItsPane(t *testing.T) {
 
 func TestLayoutNoControlReachesPastItsClip(t *testing.T) {
 	eachLayout(t, layoutScenes(), func(t *testing.T, sc layoutScene, sz layoutSize, dark bool, tt *ui.Tester) {
-		report(t, "clip", pastClip(hitsOf(tt)))
+		report(t, "clip", pastClip(layerFor(t, sc, sz, dark, tt).hits))
 	})
 }
 

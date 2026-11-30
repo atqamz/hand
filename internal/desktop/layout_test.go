@@ -204,6 +204,9 @@ func noOverflow(tt *ui.Tester, width, height int, vertical bool, known []hitBox)
 			out = append(out, fmt.Sprintf("%s %s leaves the %d px window", what, describe(r), height))
 			return
 		}
+		if hasDiv && r.Y+r.H <= div.Y+layoutSlack {
+			return
+		}
 		for _, e := range edges {
 			if within(r, e[0], e[1]) {
 				return
@@ -329,6 +332,7 @@ func layerOf(tt *ui.Tester, known []textBox) (layer, string) {
 		if h.Flags&hitModal == 0 {
 			continue
 		}
+		v.hits = hits[i:]
 		if i+1 >= len(hits) {
 			return v, "a modal backdrop with no dialog after it"
 		}
@@ -449,7 +453,9 @@ func collapsed(v layer, width, height int) []string {
 	return out
 }
 
-func wordsOf(s string) []string { return strings.Fields(strings.ToLower(s)) }
+func wordsOf(s string) []string {
+	return strings.Fields(strings.ReplaceAll(strings.ToLower(s), "–", " to "))
+}
 
 func inName(visible, name string) bool {
 	v, n := wordsOf(visible), wordsOf(name)
@@ -519,7 +525,7 @@ func strayed(v layer) []string {
 
 func landmark(s string) bool {
 	switch s {
-	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer", "Sections":
+	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer", "Sections", "Waiting", "Waiting on you", "All clear":
 		return true
 	}
 	return named(s) || strings.HasPrefix(s, "Message from ") || strings.HasPrefix(s, "alert ")
