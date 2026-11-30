@@ -987,8 +987,8 @@ func TestTheBlockedCardSwitchesBetweenAskOptionsAndTheFixedKeys(t *testing.T) {
 			enters++
 		}
 	}
-	if enters != 2 {
-		t.Errorf("fixed keys shown %d times, want once in the card and once in the rail's key hints", enters)
+	if enters != 3 {
+		t.Errorf("fixed keys shown %d times, want once in the card, once in the rail's key hints and once on the Show tasks button", enters)
 	}
 	mustNotText(t, fixed, "1 Yes")
 }

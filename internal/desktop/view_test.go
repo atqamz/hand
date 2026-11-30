@@ -30,6 +30,12 @@ func newDesktop(connect func() (desktop.ReadModel, error)) *desktop.App {
 	return app
 }
 
+func showTasks(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	click(t, tt, "Show tasks")
+	tt.Frame()
+}
+
 func newTester(app *desktop.App) *ui.Tester {
 	desktop.NewWindow(app)
 	return ui.NewTester(app.View, windowWidth, windowHeight)
@@ -103,6 +109,12 @@ func click(t *testing.T, tt *ui.Tester, text string) {
 		}
 		err = tt.Click(text)
 	}
+	if err != nil && tt.HasText("Show tasks") {
+		if oerr := tt.Click("Show tasks"); oerr != nil {
+			t.Fatalf("leave triage: %v", oerr)
+		}
+		err = tt.Click(text)
+	}
 	if err != nil {
 		t.Fatalf("click %q: %v", text, err)
 	}
@@ -130,7 +142,8 @@ func TestFleetSwitch(t *testing.T) {
 func TestThePanesShowNeedsTasksAndTheSupervisor(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	mustText(t, tt, "Waiting on you", "Tasks", "s1", "sonnet · low", "Interrupt", "Stop", "status?", "Fix login")
+	mustText(t, tt, "Waiting on you", "Tasks", "s1", "sonnet · low", "Interrupt", "Stop", "status?", "Show tasks")
+	mustNotText(t, tt, "Fix login")
 	mustNotText(t, tt, "Status")
 	mustNotText(t, tt, "Controls")
 }
@@ -803,6 +816,7 @@ func TestASendKeepsANewerDraft(t *testing.T) {
 func TestTasksOpenTheirDetail(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
+	showTasks(t, tt)
 	mustText(t, tt, "Tasks", "Fix login", "Write docs", "Active", "Inbox")
 	click(t, tt, "Fix login")
 	mustText(t, tt, "Fleets / golden / t1", "1.", "reproduce", "plan p1", "Cookie fixed",

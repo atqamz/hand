@@ -44,7 +44,7 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 					tc.width, rail, tabs, divider, tc.wide, !tc.wide, tc.wide)
 			}
 			if tc.wide {
-				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "Fix login")
+				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "Show tasks")
 				return
 			}
 			mustText(t, tt, "Needs", "Tasks", "Chat", "FAILED")
@@ -679,8 +679,9 @@ func TestTheOpenCardKeepsTheChatColumnsMeasure(t *testing.T) {
 
 func TestOpeningATaskKeepsTheWorkPanesScrollAboveTheBreakpoint(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 1440, 640, false)
-	tt.Scroll(300, 400, 0, 400)
+	tt := sized(t, app, 1440, 400, false)
+	showTasks(t, tt)
+	tt.Scroll(300, 150, 0, 400)
 	before, max := desktop.BoardScroll(app)
 	if before == 0 || max == 0 {
 		t.Fatalf("the work pane does not scroll at 1440: y=%v max=%v", before, max)

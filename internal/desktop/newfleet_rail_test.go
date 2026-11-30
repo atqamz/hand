@@ -161,7 +161,7 @@ func TestCancelLeavesTheFormAndTheNextOpenIsFresh(t *testing.T) {
 	click(t, tt, "Cancel")
 	tt.Frame()
 	mustNotText(t, tt, "Create fleet")
-	mustText(t, tt, "Fix login")
+	mustText(t, tt, "Show tasks")
 	if desktop.NewFleetOpen(app) || !hasMark(tt, "Current fleet") {
 		t.Fatal("cancel did not return to the fleet")
 	}

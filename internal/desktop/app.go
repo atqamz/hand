@@ -303,6 +303,7 @@ type App struct {
 	asideScroll   ui.ScrollState
 	boardScroll   ui.ScrollState
 	viewerPage    ui.Handle
+	pager         [2]ui.Handle
 	findBox       ui.Handle
 	cmd           commandState
 	lineBox       ui.Handle
