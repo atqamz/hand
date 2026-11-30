@@ -40,11 +40,12 @@ if [ "$computed" -eq 0 ]; then
 fi
 while IFS= read -r -d '' file; do
   case "$file" in
+    android/*/HandThemeTokens.kt) go=true ;;
     android/*) ;;
     *) go=true ;;
   esac
   case "$file" in
-    android/* | iroh/* | .github/* | docs/companion-vectors.json) android=true ;;
+    android/* | iroh/* | .github/* | docs/companion-vectors.json | docs/tokens.json) android=true ;;
   esac
   case "$file" in
     .github/workflows/* | .github/actions/*) workflows=true ;;
