@@ -770,7 +770,7 @@ func needWord(kind string) string {
 }
 
 func capitalize(s string) string {
-	if s == "" {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]

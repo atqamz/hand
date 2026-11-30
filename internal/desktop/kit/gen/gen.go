@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -49,6 +50,8 @@ type source struct {
 		Lengths map[string]float64 `json:"lengths"`
 	} `json:"desktop"`
 }
+
+var needRefKeys = map[string]bool{"decision": true, "report": true, "attempt": true, "task": true}
 
 var (
 	hex      = regexp.MustCompile(`^#[0-9a-f]{6}$`)
@@ -117,26 +120,67 @@ func (s *source) check() error {
 	if w.StateEmpty == "" {
 		return fmt.Errorf("words.stateEmpty is empty")
 	}
+	if err := plain("words.stateEmpty", w.StateEmpty); err != nil {
+		return err
+	}
 	if len(w.MonoAlphabet) < 2 || !alphabet.MatchString(w.MonoAlphabet) {
 		return fmt.Errorf("words.monoAlphabet %q is not two or more of A-Z and 0-9", w.MonoAlphabet)
 	}
+	for i := 1; i < len(w.MonoAlphabet); i++ {
+		if strings.IndexByte(w.MonoAlphabet[:i], w.MonoAlphabet[i]) >= 0 {
+			return fmt.Errorf("words.monoAlphabet %q repeats %q", w.MonoAlphabet, w.MonoAlphabet[i])
+		}
+	}
 	if utf8.RuneCountInString(w.MonoUnknown) != 1 {
 		return fmt.Errorf("words.monoUnknown %q is not one character", w.MonoUnknown)
+	}
+	if r, _ := utf8.DecodeRuneInString(w.MonoUnknown); r > 0xFFFF {
+		return fmt.Errorf("words.monoUnknown %q is outside the Basic Multilingual Plane", w.MonoUnknown)
+	}
+	if err := plain("words.monoUnknown", w.MonoUnknown); err != nil {
+		return err
 	}
 	for k, v := range w.Need {
 		if k == "" || v == "" {
 			return fmt.Errorf("words.need has an empty key or word")
 		}
+		if err := plain("words.need key", k); err != nil {
+			return err
+		}
+		if err := plain("words.need word", v); err != nil {
+			return err
+		}
 	}
 	if len(w.NeedRef) == 0 {
 		return fmt.Errorf("words.needRef is empty")
 	}
-	if len(s.Vectors) == 0 {
-		return fmt.Errorf("vectors is missing")
+	seen := map[string]bool{}
+	for _, k := range w.NeedRef {
+		switch {
+		case k == "":
+			return fmt.Errorf("words.needRef has an empty entry")
+		case !needRefKeys[k]:
+			return fmt.Errorf("words.needRef %q is not a ref the ports know", k)
+		case seen[k]:
+			return fmt.Errorf("words.needRef repeats %q", k)
+		}
+		seen[k] = true
+	}
+	if v := bytes.TrimSpace(s.Vectors); !bytes.HasPrefix(v, []byte("{")) {
+		return fmt.Errorf("vectors is missing or not an object")
 	}
 	for k, r := range s.Type {
 		if r.Size != float64(int(r.Size)) || r.Line != float64(int(r.Line)) {
 			return fmt.Errorf("type %s is not whole numbers", k)
+		}
+	}
+	return nil
+}
+
+func plain(label, v string) error {
+	for _, r := range v {
+		if r == '$' || !unicode.IsPrint(r) {
+			return fmt.Errorf("%s %q holds %q, which the generated Kotlin cannot quote", label, v, r)
 		}
 	}
 	return nil

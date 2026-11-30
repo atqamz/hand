@@ -11,7 +11,9 @@ internal fun fnv32a(text: String): UInt {
 internal fun stateWord(state: String) = state.ifEmpty { HandTokenWords.stateEmpty }
 
 internal fun needWord(kind: String) =
-  HandTokenWords.need[kind] ?: kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
+  HandTokenWords.need[kind] ?: kind.replace('_', ' ').let {
+    if (it.isNotEmpty() && it[0] in 'a'..'z') it[0].uppercaseChar() + it.substring(1) else it
+  }
 
 internal fun needRef(need: Need): String =
   HandTokenWords.needRef
@@ -43,6 +45,13 @@ private fun codePointsOf(text: String): List<Int> {
     at += Character.charCount(cp)
   }
   return out
+}
+
+private fun byCodePoint(a: String, b: String): Int {
+  val x = codePointsOf(a)
+  val y = codePointsOf(b)
+  for (i in 0 until minOf(x.size, y.size)) if (x[i] != y[i]) return x[i].compareTo(y[i])
+  return x.size.compareTo(y.size)
 }
 
 private fun textOf(cp: Int) = String(Character.toChars(cp))
@@ -95,7 +104,7 @@ internal fun monograms(fleets: List<Named>): Map<String, String> {
       clash += id
     }
   }
-  clash.sort()
+  clash.sortWith(::byCodePoint)
   val alphabet = HandTokenWords.monoAlphabet
   for (id in clash) {
     val head = textOf(codePointsOf(bases.getValue(id))[0])

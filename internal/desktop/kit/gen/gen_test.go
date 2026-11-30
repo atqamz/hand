@@ -29,22 +29,56 @@ func TestRenderIsDeterministic(t *testing.T) {
 
 func TestRenderRefusesBadSource(t *testing.T) {
 	src := tokensJSON(t)
-	for name, c := range map[string]struct{ from, to string }{
-		"colour":   {`"#1d55c4"`, `"#1D55C4"`},
-		"field":    {`"tints"`, `"tintz"`},
-		"fraction": {`"radiusLG": 10`, `"radiusLG": 10.5`},
-		"tints":    {`"#407acc", `, ``},
-		"mode":     {`"accentBg": "#e5edfc",`, ``},
-		"alpha":    {`"rgba(20, 23, 26, 0.12)"`, `"rgba(20, 23, 26)"`},
-		"alphabet": {`"monoAlphabet": "ABC`, `"monoAlphabet": "abc`},
-		"unknown":  {`"monoUnknown": "?"`, `"monoUnknown": "??"`},
-		"empty":    {`"stateEmpty": "idle"`, `"stateEmpty": ""`},
+	for name, c := range map[string]struct{ from, to, want string }{
+		"colour":          {`"#1d55c4"`, `"#1D55C4"`, ""},
+		"field":           {`"tints"`, `"tintz"`, ""},
+		"fraction":        {`"radiusLG": 10`, `"radiusLG": 10.5`, ""},
+		"tints":           {`"#407acc", `, ``, ""},
+		"mode":            {`"accentBg": "#e5edfc",`, ``, ""},
+		"alpha":           {`"rgba(20, 23, 26, 0.12)"`, `"rgba(20, 23, 26)"`, ""},
+		"alphabet":        {`"monoAlphabet": "ABC`, `"monoAlphabet": "abc`, "monoAlphabet"},
+		"alphabet repeat": {`"monoAlphabet": "ABC`, `"monoAlphabet": "AAC`, "repeats"},
+		"unknown":         {`"monoUnknown": "?"`, `"monoUnknown": "??"`, "monoUnknown"},
+		"unknown astral":  {`"monoUnknown": "?"`, `"monoUnknown": "🙂"`, "Basic Multilingual Plane"},
+		"unknown dollar":  {`"monoUnknown": "?"`, `"monoUnknown": "$"`, "cannot quote"},
+		"empty":           {`"stateEmpty": "idle"`, `"stateEmpty": ""`, "stateEmpty"},
+		"state dollar":    {`"stateEmpty": "idle"`, `"stateEmpty": "i$d"`, "cannot quote"},
+		"word dollar":     {`"Quiet turn"`, `"Quiet $turn"`, "cannot quote"},
+		"key dollar":      {`"nosup":`, `"no$up":`, "cannot quote"},
+		"word control":    {`"Long turn"`, `"Long\u0007turn"`, "cannot quote"},
+		"word newline":    {`"Long turn"`, `"Long\nturn"`, "cannot quote"},
+		"need empty key":  {`"long": "Long turn"`, `"": "Long turn"`, "empty key or word"},
+		"need empty word": {`"long": "Long turn"`, `"long": ""`, "empty key or word"},
+		"ref empty list":  {`["decision", "report", "attempt", "task"]`, `[]`, "needRef is empty"},
+		"ref empty entry": {`["decision", "report", "attempt", "task"]`, `["decision", "", "attempt", "task"]`, "empty entry"},
+		"ref unknown":     {`["decision", "report", "attempt", "task"]`, `["decision", "report", "attempt", "tsak"]`, "not a ref"},
+		"ref duplicate":   {`["decision", "report", "attempt", "task"]`, `["decision", "decision", "attempt", "task"]`, "repeats"},
 	} {
 		if !strings.Contains(src, c.from) {
 			t.Fatalf("%s: source has no %q", name, c.from)
 		}
-		if _, _, err := Render([]byte(strings.Replace(src, c.from, c.to, 1))); err == nil {
-			t.Errorf("%s: want an error", name)
+		_, _, err := Render([]byte(strings.Replace(src, c.from, c.to, 1)))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: want an error with %q, got %v", name, c.want, err)
+		}
+	}
+}
+
+func TestRenderRefusesBadVectors(t *testing.T) {
+	src := tokensJSON(t)
+	cut := strings.Index(src, ",\n  \"vectors\": {")
+	if cut < 0 {
+		t.Fatal("source has no vectors block")
+	}
+	for name, vectors := range map[string]string{
+		"missing": ``,
+		"null":    `,"vectors": null`,
+		"array":   `,"vectors": []`,
+		"string":  `,"vectors": "x"`,
+	} {
+		_, _, err := Render([]byte(src[:cut] + vectors + "\n}\n"))
+		if err == nil || !strings.Contains(err.Error(), "vectors") {
+			t.Errorf("%s: want a vectors error, got %v", name, err)
 		}
 	}
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -225,13 +226,21 @@ private fun past(row: FleetRow, seen: String) =
 @Composable
 private fun Avatar(mono: String, tint: Color, stale: Boolean) {
   Box(
-    Modifier.size(30.dp, 24.dp)
+    Modifier.widthIn(min = 30.dp)
+      .heightIn(min = 24.dp)
       .alpha(if (stale) 0.5f else 1f)
       .border(1.dp, tint, MaterialTheme.shapes.small)
+      .padding(horizontal = 4.dp)
       .clearAndSetSemantics {},
     contentAlignment = Alignment.Center
   ) {
-    Label(mono, LocalHand.current.fg)
+    Text(
+      mono,
+      color = LocalHand.current.fg,
+      style = type.labelMedium,
+      maxLines = 1,
+      softWrap = false
+    )
   }
 }
 

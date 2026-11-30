@@ -136,6 +136,35 @@ class FleetsScreenTest {
   @Test fun oneFleetUnpairedDark() = shot(true, oneUnpaired)
 }
 
+private val wideMonograms =
+  FleetsState(
+    listOf(
+      laptop(
+        rows.take(2) +
+          FleetRow(
+            "f000000000031",
+            "Mill Works",
+            clear = true,
+            since = "12:41",
+            pill = Badge("ready", Tone.Pass),
+            seen = "12:41"
+          ),
+        name = "4d92…6ed6"
+      )
+    ),
+    loaded = true
+  )
+
+class FleetsLargeFontTest {
+  @get:Rule
+  val paparazzi =
+    Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 2600, fontScale = 2f))
+
+  @Test
+  fun largeFontLight() =
+    paparazzi.snapshot { HandTheme(false) { FleetsScreen(wideMonograms, {}, {}, {}, {}, {}, {}) } }
+}
+
 class FleetsScreenTapTest {
   private val frames = Frames()
 
