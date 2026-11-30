@@ -474,7 +474,7 @@ func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
 				case a.Loading:
 					a.emptyCard(c, p, "Reading the board", "The window waits for the board to answer.")
 				default:
-					a.emptyCard(c, p, "Nothing to show", "Register a fleet and start its board with `hand open`.")
+					a.emptyCard(c, p, "Nothing to show", "Register a fleet and start its board with `hand board start`.")
 				}
 			})
 		})

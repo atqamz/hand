@@ -468,7 +468,7 @@ func (a *App) workerKeyButtons(c *ui.Context, p palette, need Need) {
 
 const (
 	overflowIcon = "gear"
-	overflowTip  = "Refresh, open in browser, models, notifications"
+	overflowTip  = "Refresh, models, notifications"
 )
 
 func (a *App) overflow(c *ui.Context, k kit.Colors, sup *Supervisor) {

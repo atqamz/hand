@@ -171,7 +171,7 @@ const (
 var (
 	fleetIDShape = regexp.MustCompile(`^f[0-9a-f]{12}$`)
 	// ErrNoBoard says why a window has nothing to read.
-	ErrNoBoard = errors.New("no board is running; start it with `hand open` in a fleet")
+	ErrNoBoard = errors.New("no board is running; the window reads a fleet through its board, so start one with `hand board start` in a fleet")
 )
 
 const (
@@ -341,14 +341,14 @@ func fleetHome(dir, id string) (string, error) {
 
 func readBoardToken(path string) (string, error) {
 	if path == "" {
-		return "", errors.New("no board.token yet; open it once with `hand open` in that fleet")
+		return "", errors.New("no board.token yet; start the board with `hand board start` in that fleet")
 	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", errors.New("no board.token yet; open it once with `hand open` in that fleet")
+		return "", errors.New("no board.token yet; start the board with `hand board start` in that fleet")
 	}
 	if err != nil {
-		return "", fmt.Errorf("board.token cannot be read: %w; open it once with `hand open` in that fleet", err)
+		return "", fmt.Errorf("board.token cannot be read: %w; delete it, then start the board with `hand board start` in that fleet", err)
 	}
 	token := strings.TrimSpace(string(b))
 	if len(token) != 48 {
@@ -1163,7 +1163,7 @@ func (c *HTTPClient) prove(ctx context.Context, fleet, token string) error {
 type refusedProof struct{ error }
 
 func (c *HTTPClient) noBoard(fleet string) error {
-	return fmt.Errorf("no board for fleet %s answers at %s; start it with `hand open` in that fleet", fleet, c.base())
+	return fmt.Errorf("no board for fleet %s answers at %s; start it with `hand board start` in that fleet", fleet, c.base())
 }
 
 func (c *HTTPClient) http() *http.Client {
