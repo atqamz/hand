@@ -1,0 +1,20 @@
+{{define "landing.html"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web pages off · hand</title>
+<link rel="stylesheet" href="{{asset "board.css"}}">
+<link rel="icon" href="{{asset "favicon.svg"}}">
+</head>
+<body>
+<main class="thread">
+<article class="card"><header class="slug"><span class="kind">web pages off</span></header>
+<p class="copy">The Board's web pages are off. Hand Desktop and the Android app do not need them.</p>
+<p class="copy">Run <code>hand open</code> inside a fleet to open it in the Hand window. Run <code>hand attach</code> to attach to the supervisor's terminal.</p>
+<p class="copy">To turn the pages back on for this release, start the Board with <code>--web</code> or set <code>HAND_WEB=1</code>. <code>hand board start</code> and <code>hand update</code> pass only the variable on to the Board. A Board run by a <code>secondhand-board.service</code> user unit needs <code>Environment=HAND_WEB=1</code> in the unit.</p>
+</article>
+</main>
+</body>
+</html>
+{{end}}

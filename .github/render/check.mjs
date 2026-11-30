@@ -46,6 +46,7 @@ const scenes = [
   ['task', `${fleet('010')}task/t1`],
   ['decision', `${fleet('011')}decision/d1`],
   ['attempt', `${fleet('010')}attempt/a1`],
+  ['landing', fleet('01b')],
 ].filter(([name]) => !only || only.includes(name));
 
 function measure() {
