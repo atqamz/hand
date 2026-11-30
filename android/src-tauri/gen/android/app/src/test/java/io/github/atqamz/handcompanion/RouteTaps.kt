@@ -34,6 +34,18 @@ internal class Taps(private val view: View) {
     return node.size.width / density to node.size.height / density
   }
 
+  fun undersized(minDp: Float = 48f): List<String> {
+    val density = view.resources.displayMetrics.density
+    return nodes()
+      .filter { SemanticsActions.OnClick in it.config }
+      .filter { node ->
+        val touch = node.touchBoundsInRoot
+        val reach = if (names(node).any { it == "Back" || it == "Menu" }) touch.height else node.size.height.toFloat()
+        reach / density < minDp
+      }
+      .map { "${names(it)} ${it.size.height / density}" }
+  }
+
   private fun walk(node: SemanticsNode): List<SemanticsNode> =
     listOf(node) + node.children.flatMap(::walk)
 

@@ -154,6 +154,27 @@ class NeedsTriageScreenTest {
   }
 
   @Test
+  fun theRevealedMisreadButtonIsAtLeast48dp() {
+    var height = 0f
+    var frame = 0
+    lateinit var view: View
+    frames.onFrame = {
+      val taps = Taps(view)
+      when (frame++) {
+        0 -> taps.tap("Screen misread?")
+        else -> if ("Type queued messages anyway" in taps.labels()) height = taps.size("Type queued messages anyway").second
+      }
+    }
+    paparazzi.gif(start = 0L, end = 100L, fps = 10) {
+      HandTheme(false) {
+        view = LocalView.current
+        FleetScreen("f000000000003", queue(null, blockedNeed), {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, chat = {}, choice = {})
+      }
+    }
+    assertTrue("height $height", height >= 48f)
+  }
+
+  @Test
   fun collapsedNeedRowsAreAtLeast48dp() {
     shown(queue("", blockedNeed, workerNeed, decisionNeed)) {
       listOf("Bash: rm -f \$r/\$f · proceed?", "Bash: git push --force · proceed?", "Pin the parser to which version?")
@@ -210,6 +231,36 @@ class NeedsTriageScreenTest {
   }
 
   @Test
+  fun showTasksOpensTheTasksTab() {
+    val tabs = mutableListOf<Tab>()
+    lateinit var view: View
+    frames.onFrame = { Taps(view).tap("Show tasks") }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        FleetScreen(
+          "f000000000003",
+          queue(null, blockedNeed),
+          {},
+          {},
+          { tabs += it },
+          {},
+          {},
+          {},
+          {},
+          {},
+          { _, _ -> },
+          {},
+          {},
+          chat = {},
+          choice = {}
+        )
+      }
+    }
+    assertEquals(listOf(Tab.Tasks), tabs)
+  }
+
+  @Test
   fun aDecisionsOptionsAndItsButtonsAreAtLeast48dp() {
     shown(
       queue("decision:d12", decisionNeed),
@@ -219,6 +270,105 @@ class NeedsTriageScreenTest {
         assertTrue(it, size(it).second >= 48f)
       }
     }
+  }
+}
+
+private fun failureOf(kind: String, word: String, ref: String?, title: String?, attempt: String? = null) =
+  Need(kind, ref, title, word, "fail", attempt?.let { "t39" }, attempt = attempt, attemptMeta = attempt?.let { NeedAttempt("codex") })
+
+private val otherNeeds =
+  listOf(
+    reportNeed,
+    failureOf("failure", "FAILED", "a62", "Flaky test in the nightly pipeline", "a62"),
+    failureOf("resume", "INTERRUPTED", "s2", "The supervisor stopped unexpectedly"),
+    failureOf("limited", "LIMITED", "s2", null),
+    failureOf("nosup", "NO SUPERVISOR", null, "Work is waiting for a supervisor"),
+    failureOf("stalled", "STALLED", "s2", "Supervisor idle with 2 inbox tasks"),
+    failureOf("quiet", "QUIET", "a8", "Its turn ended without a report", "a8"),
+    failureOf("artifacts", "OLD FILES", null, "3 old files in reports/ and shots/")
+  )
+
+private val asked =
+  Supervisor(
+    "s3",
+    "claude",
+    "opus",
+    "high",
+    "running",
+    true,
+    0,
+    false,
+    blocked = true,
+    keys = Keys(7, DIGEST, 0),
+    ask = Ask("Run it?", listOf(AskOption("Yes", listOf("1")), AskOption("No, tell it what to do", listOf("3"))))
+  )
+
+class NeedsTouchTargetsTest {
+  private val frames = Frames()
+
+  @get:Rule
+  val paparazzi =
+    Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 3200), snapshotHandler = frames)
+
+  private fun audit(state: FleetState): List<String> {
+    var found: List<String>? = null
+    lateinit var view: View
+    frames.onFrame = { found = Taps(view).undersized() }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        FleetScreen("f000000000003", state, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, chat = {}, choice = {})
+      }
+    }
+    return checkNotNull(found)
+  }
+
+  @Test
+  fun everyOtherNeedKindsRowIsAtLeast48dp() {
+    assertEquals(emptyList<String>(), audit(queue("", *otherNeeds.toTypedArray())))
+  }
+
+  @Test
+  fun aBlockedCardWithAnAskAndABusyWorkerCardAreAtLeast48dp() {
+    val ask = queue("blocked:s3", blockedNeed, workerNeed).copy(supervisor = asked)
+    assertEquals(emptyList<String>(), audit(ask))
+    assertEquals(emptyList<String>(), audit(ask.copy(pressing = setOf("blocked:s3"))))
+    assertEquals(
+      emptyList<String>(),
+      audit(queue("worker:a61", blockedNeed, workerNeed).copy(pressing = setOf("worker:a61"), pressed = mapOf("worker:a61" to "Sent 1")))
+    )
+  }
+
+  private fun auditDecision(state: DecisionState): List<String> {
+    var found: List<String>? = null
+    lateinit var view: View
+    frames.onFrame = { found = Taps(view).undersized() }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        DecisionScreen("d12", state, {}, {}, {}, {}, {})
+      }
+    }
+    return checkNotNull(found)
+  }
+
+  @Test
+  fun theDecisionScreenIsAtLeast48dpOpenSendingAnsweredAndFailed() {
+    val detail = checkNotNull(picking.detail)
+    val answered = detail.copy(decision = detail.decision.copy(status = "answered", answer = "2. Track 0.14.x"))
+    listOf(
+      picking,
+      picking.copy(sending = true),
+      picking.copy(message = "Could not send."),
+      DecisionState(answered, message = "d12 is already answered."),
+      DecisionState(failed = true),
+      DecisionState(unpaired = true)
+    ).forEach { assertEquals(emptyList<String>(), auditDecision(it)) }
+  }
+
+  @Test
+  fun theBandsRetryButtonIsAtLeast48dp() {
+    assertEquals(emptyList<String>(), audit(queue("", blockedNeed).copy(band = Band("Can't reach 4d92…6ed6 since 12:41"))))
   }
 }
 

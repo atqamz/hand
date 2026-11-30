@@ -187,7 +187,7 @@ private fun Misread(ref: String, onForce: () -> Unit) {
     }
     if (open) {
       Meta("Types the queued messages, or else the wakes, into its prompt.")
-      Action("Type queued messages anyway", onForce)
+      Action("Type queued messages anyway", onForce, Modifier.heightIn(min = KEY_ROW))
     }
   }
 }
