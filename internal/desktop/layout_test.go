@@ -160,7 +160,7 @@ func hitsOf(tt *ui.Tester) []hitBox {
 	return hits
 }
 
-func withoutHits(hits, known []hitBox) []hitBox {
+func without(hits, known []hitBox) []hitBox {
 	left := map[hitBox]int{}
 	for _, k := range known {
 		left[k]++
@@ -187,12 +187,11 @@ func covered(hits []hitBox, width, height int) bool {
 
 func noOverflow(tt *ui.Tester, width, height int, vertical bool, known []hitBox) []string {
 	texts, all := readBoxes(tt)
-	hits := withoutHits(all, known)
+	hits := without(all, known)
 	var out []string
 	win := ui.Rect{W: float32(width), H: float32(height)}
 	div, hasDiv := tt.Find("Divider")
 	edges := paneEdges(tt, width)
-	bands := railBands(tt)
 	if known != nil && covered(hits, width, height) {
 		edges = [][2]float32{{0, win.W}}
 	}
@@ -205,13 +204,13 @@ func noOverflow(tt *ui.Tester, width, height int, vertical bool, known []hitBox)
 			out = append(out, fmt.Sprintf("%s %s leaves the %d px window", what, describe(r), height))
 			return
 		}
+		if hasDiv && r.Y+r.H <= div.Y+layoutSlack {
+			return
+		}
 		for _, e := range edges {
 			if within(r, e[0], e[1]) {
 				return
 			}
-		}
-		if inBand(r, bands) {
-			return
 		}
 		out = append(out, fmt.Sprintf("%s %s is not inside one pane of %s", what, describe(r), describePanes(edges)))
 	}
@@ -238,14 +237,14 @@ func inChrome(h hitBox, width int) bool {
 	return h.R.Y+h.R.H/2 < chromeTop || width >= kit.BoardWidth && inRail(h)
 }
 
-func smallTargets(hits []hitBox, tol tolerance, width int, bands ...ui.Rect) []string {
+func smallTargets(hits []hitBox, tol tolerance, width int) []string {
 	var out []string
 	for i, h := range hits {
 		if h.Flags&hitClickable == 0 || h.R.W <= 0 || h.R.H <= 0 || resizeGrip(h) {
 			continue
 		}
 		minW, minH, what := tol.linkW, tol.linkH, "link"
-		if inChrome(h, width) && !inBand(h.R, bands) {
+		if inChrome(h, width) {
 			if scrolledAway(hits[:i], h) {
 				continue
 			}
@@ -266,7 +265,7 @@ func pastClip(hits []hitBox) []string {
 		}
 		cy := h.R.Y + h.R.H/2
 		for _, c := range hits[:i] {
-			if c.Flags&hitClip == 0 || c.R.W < 100 || c.R.H < 30 || c.R.W == kit.TicketWidth {
+			if c.Flags&hitClip == 0 || c.R.W < 100 || c.R.H < 30 {
 				continue
 			}
 			if h.R.X >= c.R.X && h.R.X < c.R.X+c.R.W && cy >= c.R.Y && cy < c.R.Y+c.R.H && h.R.X+h.R.W > c.R.X+c.R.W+layoutSlack {
@@ -298,25 +297,6 @@ const (
 	railWidth = 56
 	gripWidth = 8
 )
-
-func railBands(tt *ui.Tester) []ui.Rect {
-	var out []ui.Rect
-	for _, n := range []string{"Waiting on you", "Waiting", "All clear"} {
-		if r, ok := tt.Find(n); ok && r.W > 0 && r.H > 0 {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-func inBand(r ui.Rect, bands []ui.Rect) bool {
-	for _, b := range bands {
-		if inside(r, b) {
-			return true
-		}
-	}
-	return false
-}
 
 func inRail(h hitBox) bool { return h.R.X+h.R.W <= railWidth+layoutSlack }
 
@@ -352,6 +332,7 @@ func layerOf(tt *ui.Tester, known []textBox) (layer, string) {
 		if h.Flags&hitModal == 0 {
 			continue
 		}
+		v.hits = hits[i:]
 		if i+1 >= len(hits) {
 			return v, "a modal backdrop with no dialog after it"
 		}
@@ -472,7 +453,9 @@ func collapsed(v layer, width, height int) []string {
 	return out
 }
 
-func wordsOf(s string) []string { return strings.Fields(strings.ToLower(s)) }
+func wordsOf(s string) []string {
+	return strings.Fields(strings.ReplaceAll(strings.ToLower(s), "–", " to "))
+}
 
 func inName(visible, name string) bool {
 	v, n := wordsOf(visible), wordsOf(name)
@@ -542,7 +525,7 @@ func strayed(v layer) []string {
 
 func landmark(s string) bool {
 	switch s {
-	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer", "Sections", "Waiting on you", "Waiting", "All clear", "Triage", "1 to 9: answer":
+	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer", "Sections", "Waiting", "Waiting on you", "All clear", "Triage":
 		return true
 	}
 	return named(s) || strings.HasPrefix(s, "Message from ") || strings.HasPrefix(s, "alert ")

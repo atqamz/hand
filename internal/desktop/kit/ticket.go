@@ -131,14 +131,16 @@ func Strip(c *ui.Context, k Colors, title string, chips func(), right func()) {
 }
 
 func StripButton(c *ui.Context, k Colors, s StripChip) bool {
-	el := ui.ButtonBase(c.Key("strip:"+s.Key)).Height(22).Padding(0, Space8).Gap(Space6).
-		Radius(RadiusSM).Background(k.Ticket).Shadow(0, 1, 2, 0, k.Shadow).Cursor(ui.CursorPointer).Label(s.Label)
+	el := ui.ButtonBase(c.Key("strip:" + s.Key)).Height(Control).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(s.Label)
 	el.Children(func() {
-		ui.Icon(c, s.Icon).TextColor(s.ink(k))
-		ui.Text(c, s.Ref).Font(Mono).FontSize(Meta.Size).Bold().TextColor(k.FG).FontFeatures("tnum").SingleLine()
-		if s.Age != "" {
-			ui.Text(c, s.Age).Font(Mono).FontSize(Meta.Size).TextColor(k.Muted).FontFeatures("tnum").SingleLine()
-		}
+		ui.Row(c).Height(22).Padding(0, Space8).Gap(Space6).AlignItems(ui.Center).
+			Radius(RadiusSM).Background(k.Ticket).Shadow(0, 1, 2, 0, k.Shadow).Children(func() {
+			ui.Icon(c, s.Icon).TextColor(s.ink(k))
+			ui.Text(c, s.Ref).Font(Mono).FontSize(Meta.Size).Bold().TextColor(k.FG).FontFeatures("tnum").SingleLine()
+			if s.Age != "" {
+				ui.Text(c, s.Age).Font(Mono).FontSize(Meta.Size).TextColor(k.Muted).FontFeatures("tnum").SingleLine()
+			}
+		})
 	})
 	return el.Clicked()
 }
