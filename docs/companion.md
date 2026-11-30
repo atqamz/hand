@@ -280,13 +280,13 @@ The app's own screens say the left column. The app opens no Board page in a web 
 | A used code | The pair page's 403, or `code_used` | "That code was already used. A code works once. Show a new code on the Board." |
 | Too many wrong codes (all cancelled) | The pair page's 403, or `codes_cancelled` | "Too many wrong codes. Every code was cancelled. Show a new code on the Board." |
 | Too many wrong codes from this Companion | The pair page's 429, or `rate_limited` | "Too many wrong codes from this Companion. Wait a minute, then try again." |
-| The Companion is still paired in another fleet, and this fleet's pairing was removed on the host | The Board's 403 "no longer paired", with `X-Hand-Error` | The page, and the app adds two actions on that fleet's row: **Pair again** and **Forget this host** (that fleet's host) |
-| The Companion's only paired fleet was removed on the host, and it still sends that fleet's cookie | The Board's 403 "no longer paired", with `X-Hand-Error` | The page, and the app adds two actions on that fleet's row: **Pair again** and **Forget this host** (that fleet's host) |
-| A Companion that sends no cookie of the fleet it asks | The Board's 403 "Pair this Companion first", with `X-Hand-Error` only when a cookie of another fleet proves the request | The page, which says how to pair again. The app adds no actions |
-| A paired Companion whose key was replaced, sending this fleet's cookie from a new endpoint ID | The peer listener's 403 "Pair this Companion first", with no `X-Hand-Error` | The page, which says how to pair again. The app adds no actions |
-| Too much asked before pairing | The Board's 429 | The page; the web view reconnects, which opens a new stream |
+| The Companion is still paired in another fleet, and this fleet's pairing was removed on the host | The Board's 403 "no longer paired", with `X-Hand-Error` | The Board's message (the API's `message`), and the app adds two actions on that fleet's row: **Pair again** and **Forget this host** (that fleet's host) |
+| The Companion's only paired fleet was removed on the host, and it still sends that fleet's cookie | The Board's 403 "no longer paired", with `X-Hand-Error` | The Board's message (the API's `message`), and the app adds two actions on that fleet's row: **Pair again** and **Forget this host** (that fleet's host) |
+| A Companion that sends no cookie of the fleet it asks | The Board's 403 "Pair this Companion first", with `X-Hand-Error` only when a cookie of another fleet proves the request | The Board's message, which says how to pair again. The app adds no actions |
+| A paired Companion whose key was replaced, sending this fleet's cookie from a new endpoint ID | The peer listener's 403 "Pair this Companion first", with no `X-Hand-Error` | The Board's message, which says how to pair again. The app adds no actions |
+| Too much asked before pairing | The Board's 429 | Nothing: the app asks again on a new stream |
 
-A name the Board refuses is `bad_name`: the app limits the field to 40 characters and no control character, so the user never sees it. The pair page's texts on the right are the Board's, and the API's `message` carries the same text; the app may show them in its own words but must keep their meaning, and must not add the code.
+A name the Board refuses is `bad_name`: the app limits the field to 40 characters and no control character, so the user never sees it. The texts on the right are the Board's, and the API's `message` carries the same text; the app may show them in its own words but must keep their meaning, and must not add the code.
 
 ## Rules for the app
 
