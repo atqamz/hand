@@ -27,6 +27,7 @@ var conformancePrefixes = [][]string{
 	{"start", "launch", "run"},
 	{"start", "launch", "run", "wdone", "quit", "ack"},
 	{"start", "launch", "run", "wprog", "wdone", "ackn", "quit"},
+	{"start", "sdone", "launch", "run", "wdone", "ackn", "quit"},
 }
 
 func TestBendModelConformance(t *testing.T) {
