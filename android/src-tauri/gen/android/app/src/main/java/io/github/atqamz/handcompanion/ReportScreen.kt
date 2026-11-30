@@ -43,13 +43,15 @@ private fun ReportHead(detail: ReportDetail, fleet: String, onTarget: (ThreadTar
     Text(annotated(markdownInline(shown(report.summary)), fleet, onTarget), style = type.headlineMedium)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       Chip(report.status.ifEmpty { "report" }, tone, 24, glyph(tone))
-      Meta("from ")
-      Text(
-        report.attempt,
-        Modifier.clickable { onTarget(refTarget(report.attempt)) },
-        color = hand.ink(Tone.Accent),
-        style = HandMono
-      )
+      if (report.attempt.isNotEmpty()) {
+        Meta("from ")
+        Text(
+          report.attempt,
+          Modifier.clickable { onTarget(refTarget(report.attempt)) },
+          color = hand.ink(Tone.Accent),
+          style = HandMono
+        )
+      }
       localTime(report.createdAt)?.let { Meta("· $it") }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

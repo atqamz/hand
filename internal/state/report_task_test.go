@@ -170,6 +170,30 @@ func TestAVersion29DatabaseMigratesToReportsWithoutAnAttempt(t *testing.T) {
 		if _, err := s.db.Exec(`INSERT INTO report_fts(report_fts, rank) VALUES ('integrity-check', 1)`); err != nil {
 			t.Fatalf("report_fts does not match its rows: %v", err)
 		}
+		for typ, want := range map[string][]string{
+			"index":   {"report_attempt", "report_task", "report_unacked"},
+			"trigger": {"report_fts_delete", "report_fts_insert", "report_fts_update"},
+		} {
+			var names []string
+			rows, err := s.db.Query(`SELECT name FROM sqlite_master WHERE type = ? AND tbl_name = 'report' AND name NOT LIKE 'sqlite_%' ORDER BY name`, typ)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+				var n string
+				if err := rows.Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				names = append(names, n)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			rows.Close()
+			if !slices.Equal(names, want) {
+				t.Fatalf("round %d report %s names = %v, want %v", round, typ, names, want)
+			}
+		}
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
 		}
