@@ -429,9 +429,7 @@ func (a *App) mastheadStrip(c *ui.Context, k kit.Colors, p palette) {
 				if g.Level == "" {
 					fg = p.accent
 				}
-				if !a.narrow {
-					kit.ContextBar(c, k, g.Pct, fg)
-				}
+				kit.ContextBar(c, k, g.Pct, fg)
 				text := ui.Text(c, g.Text).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral).FontFeatures("tnum")
 				if g.Level != "" {
 					text.TextColor(fg)

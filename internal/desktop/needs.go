@@ -474,7 +474,7 @@ func (a *App) fullRail(c *ui.Context, k kit.Colors, p palette, items []Need) {
 }
 
 func narrowRows(h float32) int {
-	return min(max(int((h-narrowRowsBase)/(kit.RowHeight+kit.RowGap)), 2), narrowRowsMax)
+	return min(int((h-narrowRowsBase)/(kit.RowHeight+kit.RowGap)), narrowRowsMax)
 }
 
 const (
@@ -497,7 +497,6 @@ func (a *App) railList(c *ui.Context, k kit.Colors, items []Need, open, focus st
 		for _, n := range items[start:end] {
 			key := needKey(n)
 			if kit.TicketRow(c, k, a.ticketSpec(n, key == focus)) {
-				a.railFocus = key
 				a.toggleNeed(key, top, key == open)
 			}
 		}

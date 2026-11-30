@@ -37,8 +37,8 @@ func TestTheNarrowRailStacksItsTicketsDownTheWindow(t *testing.T) {
 	if first.W < 600 {
 		t.Errorf("a ticket is %v px wide, want a row across the window", first.W)
 	}
-	if first.H < kit.Control || second.H < kit.Control {
-		t.Errorf("a ticket is %v and %v px high, want at least %v", first.H, second.H, kit.Control)
+	if first.H < kit.RowHeight || second.H < kit.RowHeight || kit.RowHeight < 40 {
+		t.Errorf("a ticket is %v and %v px high, want at least %v and never under 40", first.H, second.H, kit.RowHeight)
 	}
 	wide := sized(t, newApp(t, goldenFixture(t)), 900, 760, false)
 	wide.Frame()
@@ -122,21 +122,6 @@ func TestANarrowTicketThatClearsLeavesAtOnce(t *testing.T) {
 	}
 }
 
-func TestTheNarrowSupervisorStripDropsTheContextBarAndKeepsItsWords(t *testing.T) {
-	_, tt := goldenApp(t)
-	tt.SetSize(1100, 760)
-	tt.Frame()
-	if _, ok := tt.Find("Context 61%"); !ok {
-		t.Fatalf("the wide masthead has no context bar: %q", tt.Texts())
-	}
-	tt.SetSize(880, 760)
-	tt.Frame()
-	if _, ok := tt.Find("Context 61%"); ok {
-		t.Error("the narrow masthead still draws the context bar")
-	}
-	mustText(t, tt, "working", "1 queued", "610K / 1M")
-}
-
 func TestANarrowTicketIsATabStopThatEnterOpens(t *testing.T) {
 	tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, false)
 	tt.Frame()
@@ -153,4 +138,53 @@ func TestANarrowTicketIsATabStopThatEnterOpens(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	mustText(t, tt, "Ticket 2 of 4", "Send answer")
+}
+
+func TestTheNarrowListHoldsTwoThreeOrFourRowsByHeight(t *testing.T) {
+	for _, tc := range []struct{ height, rows int }{{600, 2}, {637, 2}, {638, 3}, {683, 3}, {684, 4}, {900, 4}} {
+		t.Run(fmt.Sprint(tc.height), func(t *testing.T) {
+			tt := sized(t, newApp(t, withItems(t, manyReports(9)...)), 880, tc.height, false)
+			tt.Frame()
+			got := 0
+			for i := 1; i <= 9; i++ {
+				if _, ok := tt.Find(fmt.Sprintf("Report r%d: Report r%d", i, i)); ok {
+					got++
+				}
+			}
+			if got != tc.rows {
+				t.Fatalf("a %d high window lists %d tickets, want %d", tc.height, got, tc.rows)
+			}
+		})
+	}
+}
+
+func TestAnAnsweredNarrowTicketStaysInertOnAClick(t *testing.T) {
+	f := goldenFixture(t)
+	f.keepNeeds = true
+	tt := sized(t, newApp(t, f), 880, 760, false)
+	label := "Decision d1: " + decisionTitle
+	click(t, tt, label)
+	click(t, tt, "Yes, keep it")
+	click(t, tt, "Send answer")
+	tt.Frame()
+	mustNotText(t, tt, "Send answer")
+	click(t, tt, label)
+	tt.Frame()
+	mustText(t, tt, "Ticket 1 of 4")
+}
+
+func TestAClickOnTheOpenNarrowTicketClosesItAndKeepsTheFocusThere(t *testing.T) {
+	tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, false)
+	label := "Report r1: " + reportTitle
+	click(t, tt, label)
+	mustText(t, tt, "Ticket 3 of 4")
+	click(t, tt, label)
+	tt.Frame()
+	mustNotText(t, tt, "Ticket 3 of 4")
+	if tt.HasText("Triage") || tt.HasText("Mark read") {
+		t.Fatalf("a second click left the ticket open: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyJ)
+	tt.Frame()
+	mustText(t, tt, "Ticket 4 of 4")
 }
