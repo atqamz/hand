@@ -518,6 +518,7 @@ class HandActivity : ComponentActivity() {
             history = null
             alerts = null
             phone = false
+            to.tab()?.let { fleetModel(id).select(it) }
             open = id
           }
           model.say(null)

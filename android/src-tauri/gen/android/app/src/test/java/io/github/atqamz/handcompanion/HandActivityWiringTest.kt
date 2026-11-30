@@ -28,6 +28,12 @@ class HandActivityWiringTest {
   private val notifier = File("$sources/Notifier.kt").readText()
 
   @Test
+  fun aLandingSelectsItsTabBeforeTheFleetOpens() {
+    val show = activity.substringAfter("val show = { id: String ->").substringBefore("model.say(null)")
+    assertTrue(show.contains("to.tab()?.let { fleetModel(id).select(it) }"))
+  }
+
+  @Test
   fun aDocumentReleasesItsMediaWhenTheActivityStops() {
     assertTrue(
       body(activity, "private fun Doc(").contains("LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.release() }")
