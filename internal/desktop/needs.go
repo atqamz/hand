@@ -715,24 +715,27 @@ func (a *App) triageHead(c *ui.Context, k kit.Colors, items []Need, at int) {
 		ui.Textf(c, "Ticket %d of %d", at+1, len(items)).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().FontFeatures("tnum").
 			TextColor(k.FG).SingleLine()
 		ui.Box(c).Grow(1)
-		if a.triageButton(c, k, "triage:prev", "Previous", "K", at == 0) {
+		if a.triageButton(c, k, "triage:prev", "Previous", "K", at == 0, &a.pager[0]) {
 			a.moveNeed(items, a.railOpen, at, at-1)
 		}
-		if a.triageButton(c, k, "triage:next", "Next", "J", at == len(items)-1) {
+		if a.triageButton(c, k, "triage:next", "Next", "J", at == len(items)-1, &a.pager[1]) {
 			a.moveNeed(items, a.railOpen, at, at+1)
 		}
-		if a.triageButton(c, k, "triage:tasks", "Show tasks", "Enter", false) {
+		if a.triageButton(c, k, "triage:tasks", "Show tasks", "Enter", false, nil) {
 			a.toggleNeed(a.railOpen, needKey(items[0]), true)
 		}
 	})
 }
 
-func (a *App) triageButton(c *ui.Context, k kit.Colors, key, label, hint string, off bool) bool {
+func (a *App) triageButton(c *ui.Context, k kit.Colors, key, label, hint string, off bool, h *ui.Handle) bool {
 	b := ui.ButtonBase(c.Key(key)).Height(kit.Control-kit.Space8).Padding(0, kit.Space8).Gap(kit.Space6).
 		AlignItems(ui.Center).Radius(kit.RadiusMD).Border(1, k.LineStrong).Background(k.Ticket).
 		Disabled(off).Cursor(ui.CursorPointer).Label(label)
 	if off {
 		b.Opacity(.55)
+	}
+	if h != nil {
+		b.Bind(h)
 	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(kit.Meta.Size).TextColor(k.FG).SingleLine()
@@ -772,7 +775,7 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 	case need.Kind == "report" && keyTicketRead.pressed(c):
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
-	case a.AnswerChoice == "" && keyTicketOpen.pressed(c):
+	case a.AnswerChoice == "" && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
 		if open == needKey(need) {
 			a.toggleNeed(open, needKey(items[0]), true)
 		} else if a.needOpens(need) {

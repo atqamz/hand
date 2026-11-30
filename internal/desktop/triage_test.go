@@ -104,20 +104,125 @@ func TestTheNarrowNeedsTabPagesToo(t *testing.T) {
 	mustText(t, tt, "Ticket 2 of 4")
 }
 
-func TestATaskPageOpenedFromAnOpenNeedShowsItsTimelineAndTheTasksBesideIt(t *testing.T) {
+func needOverTaskPage(t *testing.T, dark bool) (*desktop.App, *ui.Tester) {
+	t.Helper()
+	f := attemptsFixture(t)
+	st := f.status[fleetID]
+	st.Needs.Items = []desktop.Need{meetNeed("blocked")}
+	st.Needs.Waiting = 1
+	f.status[fleetID] = st
+	app := newApp(t, f)
+	tt := sized(t, app, 1440, 900, dark)
+	mustText(t, tt, "Ticket 1 of 1", "Waiting on you")
+	app.OpenRef("t1")
+	tt.Frame()
+	return app, tt
+}
+
+func TestATaskPageOpenedOverAnOpenNeedHoldsOnlyThePageAndBackBringsTheNeedBack(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		f := attemptsFixture(t)
-		st := f.status[fleetID]
-		st.Needs.Items = []desktop.Need{meetNeed("blocked")}
-		st.Needs.Waiting = 1
-		f.status[fleetID] = st
-		tt := sized(t, newApp(t, f), 1440, 900, dark)
-		mustText(t, tt, "Ticket 1 of 1")
-		mustNotText(t, tt, "Fix login")
-		showTasks(t, tt)
-		click(t, tt, "Fix login")
-		mustText(t, tt, "Attempts over time", "a1", "a2", "a3", "Fix login")
+		_, tt := needOverTaskPage(t, dark)
+		mustText(t, tt, "Attempts over time", "a1", "a2", "a3", "Waiting")
+		for _, gone := range []string{"Ticket 1 of 1", "Show tasks", "Waiting on you", "Search tasks", "Write docs"} {
+			mustNotText(t, tt, gone)
+		}
+		click(t, tt, "Back")
+		tt.Frame()
+		mustText(t, tt, "Ticket 1 of 1", "Waiting on you")
+		mustNotText(t, tt, "Attempts over time")
+	}
+}
+
+func TestJOverATaskPageLeavesTheNeedAndThePageAlone(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		_, tt := needOverTaskPage(t, dark)
+		tt.Key(0, ui.KeyJ)
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		mustText(t, tt, "Attempts over time", "Waiting")
 		mustNotText(t, tt, "Ticket 1 of 1")
-		mustNotText(t, tt, "Show tasks")
+		mustNotText(t, tt, "Waiting on you")
+		click(t, tt, "Back")
+		tt.Frame()
+		mustText(t, tt, "Ticket 1 of 1")
+	}
+}
+
+func tabTo(tt *ui.Tester, label string) bool {
+	for range 80 {
+		if tt.Focused(label) && !tt.Focused("Triage") {
+			return true
+		}
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+	}
+	return false
+}
+
+func TestEnterOnTheDisabledNextAtTheLastTicketDoesNothing(t *testing.T) {
+	tt := newTester(newApp(t, goldenFixture(t)))
+	if !tabTo(tt, "Next") {
+		t.Fatal("Tab never reached Next")
+	}
+	for range 3 {
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+	}
+	mustText(t, tt, "Ticket 4 of 4")
+	for range 5 {
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		mustText(t, tt, "Ticket 4 of 4", "Show tasks")
+	}
+}
+
+func TestEnterOnThePreviousWhoseTicketIsTheFirstDoesNothing(t *testing.T) {
+	tt := newTester(newApp(t, goldenFixture(t)))
+	click(t, tt, "Next")
+	tt.Frame()
+	mustText(t, tt, "Ticket 2 of 4")
+	if !tabTo(tt, "Previous") {
+		t.Fatal("Tab never reached Previous")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	mustText(t, tt, "Ticket 1 of 4")
+	for range 5 {
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		mustText(t, tt, "Ticket 1 of 4", "Show tasks")
+	}
+}
+
+func pagerOff(t *testing.T, tt *ui.Tester, label string) bool {
+	t.Helper()
+	r, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("no %q button", label)
+	}
+	return disabledAt(hitsOf(tt), r)
+}
+
+func TestThePagerButtonThatHasNowhereToGoIsDisabledAndTheOtherIsNot(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		tt := sized(t, newApp(t, goldenFixture(t)), windowWidth, windowHeight, dark)
+		mustText(t, tt, "Ticket 1 of 4")
+		if !pagerOff(t, tt, "Previous") || pagerOff(t, tt, "Next") {
+			t.Fatalf("dark=%v ticket 1: Previous off %v, Next off %v", dark, pagerOff(t, tt, "Previous"), pagerOff(t, tt, "Next"))
+		}
+		click(t, tt, "Next")
+		tt.Frame()
+		if pagerOff(t, tt, "Previous") || pagerOff(t, tt, "Next") {
+			t.Fatalf("dark=%v ticket 2: a button is off", dark)
+		}
+		for range 2 {
+			click(t, tt, "Next")
+			tt.Frame()
+		}
+		mustText(t, tt, "Ticket 4 of 4")
+		if pagerOff(t, tt, "Previous") || !pagerOff(t, tt, "Next") {
+			t.Fatalf("dark=%v ticket 4: Previous off %v, Next off %v", dark, pagerOff(t, tt, "Previous"), pagerOff(t, tt, "Next"))
+		}
 	}
 }
