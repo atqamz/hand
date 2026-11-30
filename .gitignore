@@ -35,6 +35,8 @@
 !/android/**
 !/packaging/
 !/packaging/**
+!/laws/
+!/laws/**
 
 # Agent harnesses
 !/.github/
