@@ -550,7 +550,7 @@ func TestAnUnreadableTokenStaysListedWithTheFix(t *testing.T) {
 		t.Fatalf("fleets = %+v", fleets)
 	}
 	if _, err := c.Token(fleetID); err == nil ||
-		!strings.Contains(err.Error(), "board.token cannot be read") ||
+		!strings.Contains(err.Error(), "board.token cannot be read") || !strings.Contains(err.Error(), "delete it, then start the board") ||
 		!strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("token error = %v", err)
 	}

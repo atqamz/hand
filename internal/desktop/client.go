@@ -348,7 +348,7 @@ func readBoardToken(path string) (string, error) {
 		return "", errors.New("no board.token yet; start the board with `hand board start` in that fleet")
 	}
 	if err != nil {
-		return "", fmt.Errorf("board.token cannot be read: %w; start the board with `hand board start` in that fleet", err)
+		return "", fmt.Errorf("board.token cannot be read: %w; delete it, then start the board with `hand board start` in that fleet", err)
 	}
 	token := strings.TrimSpace(string(b))
 	if len(token) != 48 {
