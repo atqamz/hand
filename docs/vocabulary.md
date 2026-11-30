@@ -539,7 +539,7 @@ The row of Needs tickets across the top of the Hand [desktop](#desktop) window's
 
 ### Triage
 
-The Hand [desktop](#desktop) window's work pane while a need is open on the Board: the need fills the pane, the Tasks list waits behind **Show tasks**, and a head reads "Ticket N of M" with Previous and Next buttons (K and J). Answering a need opens the next one. Enter, or Show tasks, closes the need and shows the Tasks list.
+The Hand [desktop](#desktop) window's work pane while a need is open on the Board: the need fills the pane, the Tasks list waits behind **Show tasks**, and a head reads "Ticket N of M" with Previous and Next buttons (J and K). Answering a need opens the next one. Enter, or Show tasks, closes the need and shows the Tasks list.
 
 ### Supervisor controls
 
