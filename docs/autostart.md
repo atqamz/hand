@@ -120,6 +120,8 @@ Run on a real Mac with Hand 0.11.0: the recipe loads, runs the board and respawn
 </plist>
 ```
 
+The plist does not turn the web pages on: they are off here too. To keep them for this release, add `<key>HAND_WEB</key><string>1</string>` inside the `EnvironmentVariables` dict.
+
 Load and unload it with:
 
 ```sh
@@ -140,5 +142,7 @@ $link.Arguments = "board"
 $link.WindowStyle = 7
 $link.Save()
 ```
+
+The shortcut starts the Board with the web pages off. To keep them for this release, set `$link.Arguments = "board --web"`.
 
 `shell:startup` in the Run dialog opens the same folder, to move or delete the shortcut.

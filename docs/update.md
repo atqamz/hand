@@ -121,7 +121,7 @@ The Board's HTML pages are off. A page route answers a short landing page to a b
 - A Board that already runs is not switched. `hand board start` returns as soon as a Board answers, so run `hand board stop` first, then start it with `HAND_WEB=1`.
 - `hand board start` and the restart by `hand update` pass on only the variable, not `--web`.
 - A `secondhand-board.service` user unit needs its own `Environment=HAND_WEB=1` under `[Service]`, then `systemctl --user daemon-reload` and `systemctl --user restart secondhand-board` ([Autostart](autostart.md#linux)). `hand unit board` does not write it.
-- `HAND_NOTIFY_URL` is empty by default and an alert no longer opens a browser: see the next section.
+- `HAND_NOTIFY_URL` is always empty and an alert no longer opens a browser: see the next section.
 
 ## `HAND_NOTIFY_URL` is empty
 
