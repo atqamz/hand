@@ -577,10 +577,14 @@ class FleetModelTest {
   }
 
   @Test
-  fun aDecisionOpensInPlaceInsteadOfTheFirstCard() {
+  fun aDecisionFirstInTheListOpensByDefaultAndTheCardAfterItIsOneStepOn() {
     val model = model(Board({ status(listOf(decision, blocked)) }))
     runBlocking { model.refresh() }
+    assertEquals("decision:d1", model.now().openKey())
+    model.step(1)
     assertEquals("blocked:b1", model.now().openKey())
+    model.toggle("blocked:b1")
+    assertNull(model.now().openKey())
     model.toggle("decision:d1")
     assertEquals("decision:d1", model.now().openKey())
     model.toggle("decision:d1")
@@ -588,14 +592,82 @@ class FleetModelTest {
   }
 
   @Test
-  fun whenTheOpenCardLeavesTheFirstCardOpens() {
+  fun whenTheOpenCardLeavesTheFirstEntryThatOpensTakesOver() {
     var items = listOf(blocked, blocked2, decision)
     val model = model(Board({ status(items) }))
     runBlocking { model.refresh() }
     model.toggle("blocked:b2")
     items = listOf(decision, blocked)
     runBlocking { model.refresh() }
+    assertEquals("decision:d1", model.now().openKey())
+  }
+
+  @Test
+  fun entriesThatOpenElsewhereAreNeverTheDefaultOpenNorATicket() {
+    val model = model(Board({ status(listOf(report, failure, limited)) }))
+    runBlocking { model.refresh() }
+    assertNull(model.now().openKey())
+    assertNull(model.now().triage())
+    model.step(1)
+    assertNull(model.now().openKey())
+  }
+
+  @Test
+  fun previousAndNextStepTheOpenEntryInListOrderAndStopAtTheEnds() {
+    val model = model(Board({ status(listOf(blocked, report, blocked2, decision)) }))
+    runBlocking { model.refresh() }
+    assertEquals(Triage(1, 3), model.now().triage())
+    assertTrue(model.now().triage()!!.first)
+    model.step(-1)
     assertEquals("blocked:b1", model.now().openKey())
+    model.step(1)
+    assertEquals("blocked:b2", model.now().openKey())
+    assertEquals(Triage(2, 3), model.now().triage())
+    model.step(1)
+    assertEquals("decision:d1", model.now().openKey())
+    assertEquals(Triage(3, 3), model.now().triage())
+    assertTrue(model.now().triage()!!.last)
+    model.step(1)
+    assertEquals("decision:d1", model.now().openKey())
+    model.step(-1)
+    model.step(-1)
+    assertEquals("blocked:b1", model.now().openKey())
+  }
+
+  @Test
+  fun steppingWithNothingOpenOpensNothing() {
+    val model = model(Board({ status(listOf(blocked, blocked2)) }))
+    runBlocking { model.refresh() }
+    model.toggle("blocked:b1")
+    assertNull(model.now().triage())
+    model.step(1)
+    assertNull(model.now().openKey())
+  }
+
+  @Test
+  fun aClosedFirstEntryStaysClosedUntilTheFirstEntryChanges() {
+    var items = listOf(blocked, blocked2)
+    val model = model(Board({ status(items) }))
+    runBlocking { model.refresh() }
+    model.toggle("blocked:b1")
+    items = listOf(blocked, blocked2, decision)
+    runBlocking { model.refresh() }
+    assertNull(model.now().openKey())
+    items = listOf(blocked2, decision)
+    runBlocking { model.refresh() }
+    assertEquals("blocked:b2", model.now().openKey())
+  }
+
+  @Test
+  fun anEntryOpenedByHandStaysOpenWhileTheListChangesAroundIt() {
+    var items = listOf(blocked, blocked2)
+    val model = model(Board({ status(items) }))
+    runBlocking { model.refresh() }
+    model.step(1)
+    items = listOf(decision, blocked, blocked2)
+    runBlocking { model.refresh() }
+    assertEquals("blocked:b2", model.now().openKey())
+    assertEquals(Triage(3, 3), model.now().triage())
   }
 
   @Test

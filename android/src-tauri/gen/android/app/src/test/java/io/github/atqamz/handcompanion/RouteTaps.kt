@@ -28,6 +28,12 @@ internal class Frames : SnapshotHandler {
 
 @OptIn(InternalComposeUiApi::class)
 internal class Taps(private val view: View) {
+  fun size(label: String): Pair<Float, Float> {
+    val node = nodes().first { label in names(it) && SemanticsActions.OnClick in it.config }
+    val density = view.resources.displayMetrics.density
+    return node.size.width / density to node.size.height / density
+  }
+
   private fun walk(node: SemanticsNode): List<SemanticsNode> =
     listOf(node) + node.children.flatMap(::walk)
 

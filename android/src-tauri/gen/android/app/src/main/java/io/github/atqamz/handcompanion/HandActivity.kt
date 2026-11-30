@@ -779,7 +779,8 @@ class HandActivity : ComponentActivity() {
                   choice = { ref -> Choice(open.orEmpty(), ref) { decision = ref } },
                   onSkills = { skills = open },
                   onAlerts = { alerts = open },
-                  search = searchUi
+                  search = searchUi,
+                  onStep = fleet::step
                 )
               }
             }
