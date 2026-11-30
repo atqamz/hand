@@ -636,7 +636,6 @@ func scenes() []scene {
 				_, _ = fx.st.AddTask(ctx, "hand", title, "")
 			}
 		}},
-		{"f00000000e01b", "landing", func(t *testing.T, fx *fixture) { fx.options.NoPages = true }},
 	}
 	ids := map[string]string{}
 	for _, sc := range list {
@@ -647,6 +646,8 @@ func scenes() []scene {
 	}
 	return list
 }
+
+var landingScene = scene{"f00000000e01b", "landing", func(t *testing.T, fx *fixture) { fx.options.NoPages = true }}
 
 func TestRenderScenes(t *testing.T) {
 	addr := os.Getenv("SCENES_ADDR")
@@ -659,7 +660,7 @@ func TestRenderScenes(t *testing.T) {
 
 	handlers := map[string]http.Handler{}
 	var links []board.FleetLink
-	for _, sc := range scenes() {
+	for _, sc := range append(scenes(), landingScene) {
 		fx := newFixture(t)
 		fx.st = openNow(t, sc.id)
 		fx.options.Harness.CodexHome = codex
