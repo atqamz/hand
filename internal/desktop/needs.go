@@ -449,7 +449,11 @@ func (a *App) focusKey(items []Need, open string) string {
 
 func (a *App) fullRail(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	open := a.railOpen
-	a.trackRail(items)
+	if a.narrow {
+		a.railSeen, a.railGhosts = nil, nil
+	} else {
+		a.trackRail(items)
+	}
 	focus := ""
 	if len(items) > 0 {
 		focus = a.focusKey(items, open)
@@ -461,7 +465,45 @@ func (a *App) fullRail(c *ui.Context, k kit.Colors, p palette, items []Need) {
 		if len(items) == 0 && len(a.railGhosts) == 0 {
 			return
 		}
+		if a.narrow {
+			a.railList(c, k, items, open, focus)
+			return
+		}
 		a.railTickets(c, k, items, open, focus)
+	})
+}
+
+func narrowRows(h float32) int {
+	return min(int((h-narrowRowsBase)/(kit.RowHeight+kit.RowGap)), narrowRowsMax)
+}
+
+const (
+	narrowRowsBase = 500
+	narrowRowsMax  = 4
+)
+
+func (a *App) railList(c *ui.Context, k kit.Colors, items []Need, open, focus string) {
+	if len(items) == 0 {
+		return
+	}
+	_, h := c.Size()
+	rows := narrowRows(h)
+	at := max(slices.IndexFunc(items, func(n Need) bool { return needKey(n) == focus }), 0)
+	start := max(at-rows+1, 0)
+	end := min(start+rows, len(items))
+	hidden := a.Status.Needs.More + len(items) - (end - start)
+	top := needKey(items[0])
+	ui.Column(c).Gap(kit.RowGap).AlignItems(ui.Stretch).Label("Tickets").Children(func() {
+		for _, n := range items[start:end] {
+			key := needKey(n)
+			if kit.TicketRow(c, k, a.ticketSpec(n, key == focus)) {
+				a.toggleNeed(key, top, key == open)
+			}
+		}
+		if hidden > 0 {
+			ui.Textf(c, "+%d", hidden).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).
+				Padding(kit.Space4, kit.Space4).Label(fmt.Sprintf("%d more waiting", hidden))
+		}
 	})
 }
 
