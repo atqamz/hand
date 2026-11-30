@@ -134,7 +134,7 @@ func TestATaskPageOpenedOverAnOpenNeedHoldsOnlyThePageAndBackBringsTheNeedBack(t
 	}
 }
 
-func TestJOverATaskPageLeavesTheNeedAndThePageAlone(t *testing.T) {
+func TestKOverATaskPageLeavesTheNeedAndThePageAlone(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		_, tt := needOverTaskPage(t, dark)
 		tt.Key(0, ui.KeyK)

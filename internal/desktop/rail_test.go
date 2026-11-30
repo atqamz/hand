@@ -820,7 +820,7 @@ func TestJAndKStayWithAnOptionKeyedWithThemWhileItsAnswerIsOnItsWay(t *testing.T
 	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	if n := f.count("answer:d1"); n != 0 {
-		t.Fatalf("J sent the answer %d times, want a pick only", n)
+		t.Fatalf("K sent the answer %d times, want a pick only", n)
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
