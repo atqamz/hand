@@ -12,12 +12,12 @@ Any other phone, browser or second computer needs a tunnel you set up yourself: 
 
 The app is the path for alerts on a phone (no app release is published yet; build it from `android/`, see its [README](../android/README.md)): it reads the [alert feed](alerts.md#the-alert-feed) and shows each alert as an Android notification, and a tap opens the item. The fleet list shows one host as a single screen and two or more as a group per host, each with its own state ("connected", "Can't reach NAME since HH:MM" with Retry, or "Not paired anymore"), so one dead host never hides another host's fleets; with two or more hosts a notification's sub-text carries the host's name. **This Companion** lists the hosts, each with its short ID and fleet count and its own **Forget**. Setting the app's Battery to **Unrestricted** in Android's settings is recommended against Doze, which is not yet measured on a device. Known gaps: after a memory-pressure restart the app's alert service may stall until you open the app (not reproduced, not fixed), and the app does not start at boot, so after a reboot, an app update or a force stop alerts stay off until you open it; on Linux and macOS hosts the desktop notification, which is on while no `notify` key is set, covers both ([Alerts on your Companion](alerts.md#the-desktop-notification)).
 
-The `notify` command in `routing.json` is a generic hook for any other service ([a custom command](alerts.md#a-custom-command)). Hand puts two links in its environment:
+The `notify` command in `routing.json` is a generic hook for any other service ([a custom command](alerts.md#a-custom-command)). Hand puts one link in its environment, and `HAND_NOTIFY_URL`, which is always empty:
 
 - `HAND_NOTIFY_APP_URL` is `handboard://open/<fleet id>/<page>`, the link the Hand app opens ([The open link](companion.md#the-open-link)): `task/t3`, `decision/d3`, `attempt/a7`, `task/t3#r5` for a report, or the fleet page. It holds no token, no code and no endpoint ID, so it is safe to send through a service such as ntfy.sh, and it is set whether or not the board runs with `--iroh`.
-- `HAND_NOTIFY_URL` is the page on the host, `http://127.0.0.1:7777/<fleet id>/...`, from the address the board wrote to `board.addr`. It is empty when the board listens on a network address. A Companion cannot open it.
+- `HAND_NOTIFY_URL` was the page on the host. It is empty now, and a command that read it takes `HAND_NOTIFY_APP_URL`.
 
-With a service such as ntfy, put the app link in the `Click` header and fall back to the host's page: `Click: ${HAND_NOTIFY_APP_URL:-$HAND_NOTIFY_URL}`, as the example in [a custom command](alerts.md#a-custom-command) does. Tapping the alert opens the item in the app, which is already paired. If the app cannot reach the host, it says so; tap the alert again once the host is back. `hand open --print REF` prints the same link as `app`, beside the `url` that holds the fleet's token.
+With a service such as ntfy, put the app link in the `Click` header: `Click: ${HAND_NOTIFY_APP_URL}`, as the example in [a custom command](alerts.md#a-custom-command) does. Tapping the alert opens the item in the app, which is already paired. If the app cannot reach the host, it says so; tap the alert again once the host is back. `hand open --print REF` prints the same link as `app`, beside the `url` that holds the fleet's token.
 
 ntfy documents a custom scheme in `Click` as "the responsible app may open". If your phone does not open the app from the tap, send the link as a button instead: `-H "Actions: view, Open in Hand, $HAND_NOTIFY_APP_URL"`.
 
@@ -154,24 +154,20 @@ What this does not defend is availability. A stranger who moves one byte on ever
 
 These need setup that Hand does not do. A Companion that uses them opens the Board in its browser and pairs on the Board's pair page; the Companion page's **Address the Companion opens** field takes the address and turns it into a pairing link and QR code. It is `http://` or `https://`, a host, an optional port and no path. The page warns when the address is plain HTTP on a network.
 
-| Path | Chat, files and supervisor control | HTTPS | Alert links | Who can reach the board |
-|---|---|---|---|---|
-| [SSH tunnel](#ssh-tunnel) | yes | no: plain HTTP on the phone's own loopback | `http://127.0.0.1:7777/...` while the tunnel is up | Whoever can log in over SSH |
-| [Cloudflare Tunnel with Access](#cloudflare-tunnel-with-access) | yes | yes | after you rewrite the link | Whoever the Access policy admits. Cloudflare can read the traffic |
-| [WireGuard, behind a TLS proxy](#wireguard-and-a-lan-address) | yes | yes, with a private CA on the phone | after you rewrite the link | Every WireGuard peer |
-| [WireGuard or a LAN address, read-only](#wireguard-and-a-lan-address) | no, decisions only | no: plain HTTP | none: the board listens on a network address | Every peer, or everyone on the network, who can also read the token |
+| Path | Chat, files and supervisor control | HTTPS | Who can reach the board |
+|---|---|---|---|
+| [SSH tunnel](#ssh-tunnel) | yes | no: plain HTTP on the phone's own loopback | Whoever can log in over SSH |
+| [Cloudflare Tunnel with Access](#cloudflare-tunnel-with-access) | yes | yes | Whoever the Access policy admits. Cloudflare can read the traffic |
+| [WireGuard, behind a TLS proxy](#wireguard-and-a-lan-address) | yes | yes, with a private CA on the phone | Every WireGuard peer |
+| [WireGuard or a LAN address, read-only](#wireguard-and-a-lan-address) | no, decisions only | no: plain HTTP | Every peer, or everyone on the network, who can also read the token |
+
+Alert links do not depend on the path: every alert carries `HAND_NOTIFY_APP_URL`, which the app opens, so a path needs no link of its own.
 
 "Chat, files and supervisor control" are the composer, attachments and the supervisor's Start, Resume, Stop, model and key controls. The board offers them only while it listens on a loopback address. On any other address they are off, and answering decisions and marking reports read still work.
 
 The Android Companion reads and sends attachments. It draws a picture a message names at its `[attachment N]` token and a file as a card, fetching `GET /api/v1/inbox/{name}` through the sidecar under the fleet's cookie. It sends a file with `POST /api/v1/inbox` as `multipart/form-data` in the field `file`, at most 10 MiB and 10 files to a message, puts `[attachment N]` into the text at the caret and names the files in `attachments` of `POST /api/v1/message` (`android/README.md`). A post may take up to 120 seconds on its stream, longer than the 30 seconds of other requests, and the sidecar's 60 second idle reset still applies to a stream that moves no byte.
 
-The phone's session is a cookie per fleet it is paired with, `hand_phone_<fleet id>`; behind a proxy that sends `X-Forwarded-Proto: https` it is `__Host-hand_phone_<fleet id>` and has `Secure`. A proxy that sends `X-Forwarded-For` hides the fleet list at `/` from a request that holds no valid phone session. To open an alert link through a path with its own HTTPS name, rewrite the link in the `notify` command. With POSIX `sh`, and `https://board.example.com` as the address the phone opens:
-
-```json
-"notify": ["sh", "-c", "exec curl -s -H \"Title: $HAND_NOTIFY_REF\" -H \"Click: https://board.example.com/${HAND_NOTIFY_URL#http://*/}\" --data-raw \"$HAND_NOTIFY_TEXT\" https://ntfy.sh/CHOOSE-A-LONG-RANDOM-TOPIC"]
-```
-
-The recipe needs `sh`, so it is for Linux and macOS.
+The phone's session is a cookie per fleet it is paired with, `hand_phone_<fleet id>`; behind a proxy that sends `X-Forwarded-Proto: https` it is `__Host-hand_phone_<fleet id>` and has `Secure`. A proxy that sends `X-Forwarded-For` hides the fleet list at `/` from a request that holds no valid phone session.
 
 ### SSH tunnel
 
