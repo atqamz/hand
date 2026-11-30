@@ -118,3 +118,16 @@ internal object HandTokenType {
   const val titleSize = 15
   const val titleLine = 22
 }
+
+internal object HandTokenWords {
+  const val stateEmpty = "idle"
+  const val monoAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+  const val monoUnknown = '?'
+  val need =
+    mapOf(
+      "long" to "Long turn",
+      "nosup" to "No supervisor",
+      "quiet" to "Quiet turn"
+    )
+  val needRef = listOf("decision", "report", "attempt", "task")
+}

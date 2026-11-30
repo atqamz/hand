@@ -401,8 +401,8 @@ func TestEveryFleetGetsAMarkEvenPastTheFreeSlots(t *testing.T) {
 		}
 		seen[m] = true
 	}
-	if len(seen) != len(monoAlphabet) {
-		t.Errorf("%d distinct marks, want %d", len(seen), len(monoAlphabet))
+	if len(seen) != len(MonoAlphabet) {
+		t.Errorf("%d distinct marks, want %d", len(seen), len(MonoAlphabet))
 	}
 	if !maps.Equal(got, Monograms(fleets)) {
 		t.Error("not deterministic")
@@ -411,7 +411,7 @@ func TestEveryFleetGetsAMarkEvenPastTheFreeSlots(t *testing.T) {
 
 func TestAUniqueMarkIsNeverTakenByAClashingFleet(t *testing.T) {
 	fleets := []Named{{"u", "ha"}}
-	for i := 0; i < len(monoAlphabet)-1; i++ {
+	for i := 0; i < len(MonoAlphabet)-1; i++ {
 		fleets = append(fleets, Named{fmt.Sprintf("f%02d", i), "hx"})
 	}
 	got := Monograms(fleets)
