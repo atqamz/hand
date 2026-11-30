@@ -16,7 +16,7 @@ func (s *Store) ClosableTasks(ctx context.Context, limit int) ([]Closable, int, 
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.title, count(*) OVER () FROM task t
 WHERE t.status = ?
-AND (SELECT r.status FROM report r WHERE r.task_id = t.id ORDER BY r.id DESC LIMIT 1) = 'done'
+AND (SELECT r.status FROM report r WHERE r.task_id = t.id AND r.attempt_id IS NOT NULL ORDER BY r.id DESC LIMIT 1) = 'done'
 AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.task_id = t.id AND a.status IN (?, ?))
 AND NOT EXISTS (SELECT 1 FROM report r WHERE r.task_id = t.id AND r.acked_at = '')
 AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.task_id = t.id AND d.status = ?)

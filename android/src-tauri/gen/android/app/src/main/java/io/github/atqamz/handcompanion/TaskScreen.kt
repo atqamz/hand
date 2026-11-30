@@ -244,13 +244,15 @@ internal fun ReportCard(
         }
       }
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Meta("from ")
-        Text(
-          report.attempt,
-          Modifier.clickable { onTarget(refTarget(report.attempt)) },
-          color = hand.ink(Tone.Accent),
-          style = HandMono
-        )
+        if (report.attempt.isNotEmpty()) {
+          Meta("from ")
+          Text(
+            report.attempt,
+            Modifier.clickable { onTarget(refTarget(report.attempt)) },
+            color = hand.ink(Tone.Accent),
+            style = HandMono
+          )
+        }
         Chip(report.status, reportTone(report.status), 20)
         localTime(report.createdAt)?.let { Meta(it) }
       }

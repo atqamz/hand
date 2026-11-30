@@ -77,6 +77,19 @@ func unixFooterHead(exe string) string {
 		"Every temporary file, build output, log and download belongs in this attempt's scratch folder, which is `$TMPDIR` (and `$GOTMPDIR`), not directly under `$HOME`.\n"
 }
 
+func (r *runner) inWorktree(ctx context.Context) bool {
+	wd, err := r.getwd()
+	if err != nil {
+		return false
+	}
+	out, err := gitcfg.Toplevel(ctx, wd)
+	if err != nil {
+		return false
+	}
+	top := filepath.FromSlash(strings.TrimSpace(out))
+	return worktreeName.MatchString(filepath.Base(top)) && filepath.Base(filepath.Dir(filepath.Dir(top))) == "worktrees"
+}
+
 func (r *runner) attemptHere(ctx context.Context) (int64, string, error) {
 	wd, err := r.getwd()
 	if err != nil {
@@ -115,6 +128,7 @@ func (r *runner) attemptHere(ctx context.Context) (int64, string, error) {
 func cmdReportAdd(r *runner, args []string) error {
 	fs := flags("report add")
 	attempt := fs.String("attempt", "", "attempt id; default: the Hand worktree you are in")
+	task := fs.String("task", "", "task id: the supervisor's own report on a task with no attempt; not with --attempt, never from a worker's worktree")
 	status := fs.String("status", "", "progress, done or stuck")
 	text := fs.String("text", "", "report text")
 	file := fs.String("file", "", "file holding the report; - reads it from stdin")
@@ -132,6 +146,9 @@ func cmdReportAdd(r *runner, args []string) error {
 		}
 	}
 	ctx := context.Background()
+	if *task != "" {
+		return r.addTaskReport(ctx, *task, *attempt, *status, body)
+	}
 	id, top, hereErr := r.attemptHere(ctx)
 	if errors.Is(hereErr, state.ErrConflict) {
 		return hereErr
@@ -169,7 +186,35 @@ func cmdReportAdd(r *runner, args []string) error {
 	}
 	var d toon.Doc
 	d.Field("report", state.ReportRef(rep.ID))
-	d.Field("attempt", state.AttemptRef(rep.AttemptID))
+	d.Field("attempt", state.ReportAttemptRef(rep.AttemptID))
+	d.Field("status", rep.Status)
+	return r.print(&d)
+}
+
+func (r *runner) addTaskReport(ctx context.Context, task, attempt, status, body string) error {
+	if attempt != "" {
+		return usageError{"report add: --task and --attempt are exclusive"}
+	}
+	id, err := parseID("t", task)
+	if err != nil {
+		return err
+	}
+	if r.inWorktree(ctx) {
+		return fmt.Errorf("%w: a worker reports on its own attempt; --task is for the supervisor", state.ErrConflict)
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	rep, err := st.AddTaskReport(ctx, id, status, body)
+	if err != nil {
+		return err
+	}
+	var d toon.Doc
+	d.Field("report", state.ReportRef(rep.ID))
+	d.Field("task", state.TaskRef(rep.TaskID))
+	d.Field("attempt", state.ReportAttemptRef(rep.AttemptID))
 	d.Field("status", rep.Status)
 	return r.print(&d)
 }
@@ -196,7 +241,7 @@ func cmdReportShow(r *runner, args []string) error {
 	}
 	var d toon.Doc
 	d.Field("report", state.ReportRef(rep.ID))
-	d.Field("attempt", state.AttemptRef(rep.AttemptID))
+	d.Field("attempt", state.ReportAttemptRef(rep.AttemptID))
 	d.Field("task", state.TaskRef(rep.TaskID))
 	d.Field("status", rep.Status)
 	d.Field("created_at", rep.CreatedAt)
@@ -255,7 +300,7 @@ func cmdReportList(r *runner, args []string) error {
 		if rep.AckedAt != "" {
 			acked = "yes"
 		}
-		rows = append(rows, []string{state.ReportRef(rep.ID), state.AttemptRef(rep.AttemptID), state.TaskRef(rep.TaskID), rep.Status, acked, orient.Clip(rep.Summary(), orient.DefaultBudget.TitleBytes)})
+		rows = append(rows, []string{state.ReportRef(rep.ID), state.ReportAttemptRef(rep.AttemptID), state.TaskRef(rep.TaskID), rep.Status, acked, orient.Clip(rep.Summary(), orient.DefaultBudget.TitleBytes)})
 	}
 	var d toon.Doc
 	d.Rows("reports", []string{"id", "attempt", "task", "status", "acked", "summary"}, rows)

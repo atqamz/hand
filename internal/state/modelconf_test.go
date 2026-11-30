@@ -20,7 +20,7 @@ const (
 	oracleTimeout        = 60 * time.Second
 )
 
-var conformanceOps = []string{"start", "park", "finish", "abandon", "launch", "launch", "run", "run", "quit", "stop", "interrupt", "wdone", "wdone", "wprog", "wstuck", "ack", "ack", "ackn"}
+var conformanceOps = []string{"start", "park", "finish", "abandon", "launch", "launch", "run", "run", "quit", "stop", "interrupt", "wdone", "wdone", "wprog", "wstuck", "sdone", "sprog", "sstuck", "ack", "ack", "ackn"}
 
 var conformancePrefixes = [][]string{
 	nil,
@@ -123,6 +123,11 @@ func runGo(t *testing.T, seq []string) string {
 		case "wdone", "wprog", "wstuck":
 			st := map[string]string{"wdone": ReportDone, "wprog": ReportProgress, "wstuck": ReportStuck}[op]
 			if r, err := s.AddReport(ctx, att, st, "x"); err == nil {
+				reports = append(reports, r.ID)
+			}
+		case "sdone", "sprog", "sstuck":
+			st := map[string]string{"sdone": ReportDone, "sprog": ReportProgress, "sstuck": ReportStuck}[op]
+			if r, err := s.AddTaskReport(ctx, task.ID, st, "x"); err == nil {
 				reports = append(reports, r.ID)
 			}
 		case "ack":

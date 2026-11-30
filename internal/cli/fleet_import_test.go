@@ -663,6 +663,21 @@ func TestFleetImportReportsAReusedProjectLessonCollision(t *testing.T) {
 	}
 }
 
+func TestFleetImportArchivesAReportWithoutAnAttempt(t *testing.T) {
+	t.Parallel()
+	fx := importFixture(t)
+	fx.h.ok("--home", fx.src, "project", "add", "app", gitRepo(t))
+	fx.h.ok("--home", fx.src, "task", "add", "app", "one")
+	importExec(t, fx.src, `INSERT INTO report(id, attempt_id, task_id, status, body, created_at) VALUES(1, NULL, 1, 'done', 'the body', '2026-10-06T00:01:00Z')`)
+	fx.h.ok("fleet", "import", fx.srcID, "INTO", fx.destID)
+	body := readFileString(t, filepath.Join(fx.dest, "reports", "archive-"+fx.srcID, "r1-one.md"))
+	for _, want := range []string{"source_task: t1", "source_attempt: none (not imported)", "the body"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("archive missing %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestFleetImportRemovesATruncatedArchiveFile(t *testing.T) {
 	fx := importFixture(t)
 	fx.h.ok("--home", fx.src, "project", "add", "app", gitRepo(t))

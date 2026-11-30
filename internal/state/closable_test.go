@@ -74,6 +74,49 @@ func TestClosableTasksFollowTheRule(t *testing.T) {
 			}
 		}, false},
 		{"no attempt", func(*testing.T, *Store, Task) {}, false},
+		{"report without an attempt, acked", func(t *testing.T, s *Store, task Task) {
+			r, err := s.AddTaskReport(ctx, task.ID, ReportDone, "paperwork")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.AckReport(ctx, r.ID, "supervisor"); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"report without an attempt, then an attempt that exited without one", func(t *testing.T, s *Store, task Task) {
+			r, err := s.AddTaskReport(ctx, task.ID, ReportDone, "paperwork")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.AckReport(ctx, r.ID, "supervisor"); err != nil {
+				t.Fatal(err)
+			}
+			spec := claudeSpec
+			spec.TaskID = task.ID
+			a, err := s.AddAttempt(ctx, spec, "/w")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.EndAttempt(ctx, a.ID, AttemptFailed, "gone"); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"report without an attempt, then a finished attempt", func(t *testing.T, s *Store, task Task) {
+			r, err := s.AddTaskReport(ctx, task.ID, ReportStuck, "paperwork")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.AckReport(ctx, r.ID, "supervisor"); err != nil {
+				t.Fatal(err)
+			}
+			finished(t, s, task)
+		}, true},
+		{"unacked report without an attempt beside a finished attempt", func(t *testing.T, s *Store, task Task) {
+			if _, err := s.AddTaskReport(ctx, task.ID, ReportProgress, "paperwork"); err != nil {
+				t.Fatal(err)
+			}
+			finished(t, s, task)
+		}, false},
 		{"attempt exited without a report", func(t *testing.T, s *Store, task Task) {
 			spec := claudeSpec
 			spec.TaskID = task.ID

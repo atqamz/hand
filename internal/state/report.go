@@ -46,7 +46,7 @@ type ReportFilter struct {
 	Oldest    bool
 }
 
-const reportSelect = `SELECT id, attempt_id, task_id, status, body, created_at, acked_at, acked_by FROM report`
+const reportSelect = `SELECT id, COALESCE(attempt_id, 0), task_id, status, body, created_at, acked_at, acked_by FROM report`
 
 func scanReport(row scanner) (Report, error) {
 	var r Report
@@ -72,12 +72,48 @@ func (f ReportFilter) where() (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-func (s *Store) AddReport(ctx context.Context, attemptID int64, status, body string) (Report, error) {
+func checkReport(status, body string) error {
 	if !slices.Contains(reportStatuses, status) {
-		return Report{}, fmt.Errorf("%w: report status %q must be progress, done or stuck", ErrInvalid, status)
+		return fmt.Errorf("%w: report status %q must be progress, done or stuck", ErrInvalid, status)
 	}
 	if strings.TrimSpace(body) == "" || len(body) > MaxReportBytes {
-		return Report{}, fmt.Errorf("%w: report body must be 1-%d bytes", ErrInvalid, MaxReportBytes)
+		return fmt.Errorf("%w: report body must be 1-%d bytes", ErrInvalid, MaxReportBytes)
+	}
+	return nil
+}
+
+func (s *Store) AddTaskReport(ctx context.Context, taskID int64, status, body string) (Report, error) {
+	if err := checkReport(status, body); err != nil {
+		return Report{}, err
+	}
+	r := Report{TaskID: taskID, Status: status, Body: body, CreatedAt: s.stamp()}
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var n int64
+		err := tx.QueryRow(`SELECT COALESCE((SELECT min(id) FROM attempt WHERE task_id = t.id), 0) FROM task t WHERE t.id = ?`, taskID).Scan(&n)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: task %s", ErrNotFound, TaskRef(taskID))
+		}
+		if err != nil {
+			return err
+		}
+		if n != 0 {
+			return fmt.Errorf("%w: task %s has attempt %s; a report on it comes from its attempt", ErrConflict, TaskRef(taskID), AttemptRef(n))
+		}
+		res, err := tx.Exec(`INSERT INTO report(task_id, status, body, created_at) VALUES (?, ?, ?, ?)`, r.TaskID, r.Status, r.Body, r.CreatedAt)
+		if err != nil {
+			return err
+		}
+		if r.ID, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		return emit(tx, r.CreatedAt, "task.reported", r.TaskID, ReportRef(r.ID)+" "+status)
+	})
+	return r, err
+}
+
+func (s *Store) AddReport(ctx context.Context, attemptID int64, status, body string) (Report, error) {
+	if err := checkReport(status, body); err != nil {
+		return Report{}, err
 	}
 	r := Report{AttemptID: attemptID, Status: status, Body: body, CreatedAt: s.stamp()}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -176,7 +212,7 @@ func (s *Store) UnackedReportTasks(ctx context.Context) (map[int64]bool, error) 
 }
 
 func (s *Store) DoneReportAttempts(ctx context.Context) (map[int64]bool, error) {
-	return s.idSet(ctx, `SELECT DISTINCT attempt_id FROM report WHERE status = ?`, ReportDone)
+	return s.idSet(ctx, `SELECT DISTINCT attempt_id FROM report WHERE attempt_id IS NOT NULL AND status = ?`, ReportDone)
 }
 
 func (s *Store) ReportsMentioning(ctx context.Context, needles []string, taskIDs []int64) ([]Report, error) {

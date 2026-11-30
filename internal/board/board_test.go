@@ -201,6 +201,33 @@ func TestTaskPageShowsPlanReportsAndEvents(t *testing.T) {
 	}
 }
 
+func TestAReportWithoutAnAttemptNamesNoAttempt(t *testing.T) {
+	st := open(t)
+	ctx := context.Background()
+	if _, err := st.AddProject(ctx, "hand", handRepo, ""); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.AddTask(ctx, "hand", "Paperwork", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddTaskReport(ctx, task.ID, state.ReportDone, "Drafted"); err != nil {
+		t.Fatal(err)
+	}
+	h := board.New(st, token, board.Options{})
+	for _, path := range []string{"/task/" + state.TaskRef(task.ID), "/"} {
+		body := request(h, "GET", path, nil, true).Body.String()
+		if !strings.Contains(body, "Drafted") {
+			t.Fatalf("%s does not show the report:\n%s", path, body)
+		}
+		for _, bad := range []string{"/attempt/a0", ">a0<", "a0 · done", `<span class="meta">from `} {
+			if strings.Contains(body, bad) {
+				t.Fatalf("%s names an attempt that does not exist (%q):\n%s", path, bad, body)
+			}
+		}
+	}
+}
+
 func TestTaskPageCanAckEveryUnreadReport(t *testing.T) {
 	st := open(t)
 	seed(t, st)

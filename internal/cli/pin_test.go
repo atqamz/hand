@@ -41,13 +41,15 @@ func asOldSchema(t *testing.T, home string, version int) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`DROP TRIGGER task_fts_insert`, `DROP TRIGGER task_fts_delete`, `DROP TRIGGER task_fts_update`, `DROP VIEW history_task`,
-		`ALTER TABLE task DROP COLUMN former_titles`,
-		`CREATE VIEW history_task AS SELECT id, id AS task_id, created_at, title AS body FROM task`,
-		`INSERT INTO task_fts(task_fts) VALUES ('rebuild')`,
-		`CREATE TRIGGER task_fts_insert AFTER INSERT ON task BEGIN INSERT INTO task_fts(rowid, body) VALUES (new.id, new.title); END`,
-		`CREATE TRIGGER task_fts_delete AFTER DELETE ON task BEGIN INSERT INTO task_fts(task_fts, rowid, body) VALUES ('delete', old.id, old.title); END`,
-		`CREATE TRIGGER task_fts_update AFTER UPDATE OF title ON task BEGIN INSERT INTO task_fts(task_fts, rowid, body) VALUES ('delete', old.id, old.title); INSERT INTO task_fts(rowid, body) VALUES (new.id, new.title); END`,
+		`DROP TRIGGER report_fts_insert`, `DROP TRIGGER report_fts_delete`, `DROP TRIGGER report_fts_update`,
+		`CREATE TABLE report_old (id INTEGER PRIMARY KEY, attempt_id INTEGER NOT NULL REFERENCES attempt(id), task_id INTEGER NOT NULL REFERENCES task(id), status TEXT NOT NULL CHECK (status IN ('progress', 'done', 'stuck')), body TEXT NOT NULL CHECK (length(body) >= 1), created_at TEXT NOT NULL, acked_at TEXT NOT NULL DEFAULT '', acked_by TEXT NOT NULL DEFAULT '') STRICT`,
+		`INSERT INTO report_old SELECT * FROM report`,
+		`DROP TABLE report`,
+		`ALTER TABLE report_old RENAME TO report`,
+		`CREATE INDEX report_attempt ON report(attempt_id, id)`, `CREATE INDEX report_task ON report(task_id, id)`, `CREATE INDEX report_unacked ON report(acked_at, id)`,
+		`CREATE TRIGGER report_fts_insert AFTER INSERT ON report BEGIN INSERT INTO report_fts(rowid, body) VALUES (new.id, new.body); END`,
+		`CREATE TRIGGER report_fts_delete AFTER DELETE ON report BEGIN INSERT INTO report_fts(report_fts, rowid, body) VALUES ('delete', old.id, old.body); END`,
+		`CREATE TRIGGER report_fts_update AFTER UPDATE OF body ON report BEGIN INSERT INTO report_fts(report_fts, rowid, body) VALUES ('delete', old.id, old.body); INSERT INTO report_fts(rowid, body) VALUES (new.id, new.body); END`,
 		fmt.Sprintf(`PRAGMA user_version = %d`, version),
 	} {
 		if _, err := db.Exec(q); err != nil {

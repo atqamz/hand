@@ -59,11 +59,14 @@ var taskFileSchema string
 //go:embed task_retitle.sql
 var taskRetitleSchema string
 
-var migrations = []string{keptSchema, trackSchema, homeSchema, taskParentSchema, attemptStatusSchema, alertSchema, socketSchema, inputAnswerSchema, supervisorReplySchema, historyFTSSchema, historyDecisionTaskFTSSchema, taskFileSchema, taskRetitleSchema}
+//go:embed report_task.sql
+var reportTaskSchema string
+
+var migrations = []string{keptSchema, trackSchema, homeSchema, taskParentSchema, attemptStatusSchema, alertSchema, socketSchema, inputAnswerSchema, supervisorReplySchema, historyFTSSchema, historyDecisionTaskFTSSchema, taskFileSchema, taskRetitleSchema, reportTaskSchema}
 
 const MinSchemaVersion = 16
 
-const SchemaVersion = 29
+const SchemaVersion = 30
 
 const lastMigrating = "0.13.0"
 

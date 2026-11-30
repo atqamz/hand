@@ -207,3 +207,35 @@ func TestClosableBlockKeepsTheByteBudgetsAndDropsAfterTheRowsBelowIt(t *testing.
 		}
 	}
 }
+
+func TestAReportWithoutAnAttemptNeverMakesATaskClosable(t *testing.T) {
+	st, home := setup(t)
+	ctx := context.Background()
+	_, _ = st.AddProject(ctx, "hand", handRepo, "")
+	task, _ := st.AddTask(ctx, "hand", "Draft brief", "")
+	_, _ = st.Transition(ctx, task.ID, state.StatusActive)
+	other, _ := st.AddTask(ctx, "hand", "Unrelated", "")
+	_, _ = st.Transition(ctx, other.ID, state.StatusActive)
+	r, err := st.AddTaskReport(ctx, task.ID, state.ReportDone, "Drafted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	long, short := bothOutputs(t, st, home, 0, DefaultBudget)
+	for _, out := range []string{long, short} {
+		if !strings.Contains(out, "r1,none,done,Drafted") {
+			t.Fatalf("orient does not list the unread report:\n%s", out)
+		}
+	}
+	if _, err := st.AckReport(ctx, r.ID, "supervisor"); err != nil {
+		t.Fatal(err)
+	}
+	long, short = bothOutputs(t, st, home, 0, DefaultBudget)
+	for _, out := range []string{long, short} {
+		if hasClosable(out) {
+			t.Fatalf("an acked done report without an attempt made the task closable:\n%s", out)
+		}
+	}
+	if strings.Count(long, "r1 done") != 1 || !strings.Contains(long, "r1 done") {
+		t.Fatalf("the task row does not show its report:\n%s", long)
+	}
+}

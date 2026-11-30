@@ -308,7 +308,7 @@ func queues(ctx context.Context, st *state.Store, b Budget) (decisionRows [][]st
 	}
 	reportRows = make([][]string, 0, len(reports))
 	for _, rep := range reports {
-		reportRows = append(reportRows, []string{state.ReportRef(rep.ID), state.AttemptRef(rep.AttemptID), rep.Status, Clip(rep.Summary(), b.TitleBytes)})
+		reportRows = append(reportRows, []string{state.ReportRef(rep.ID), state.ReportAttemptRef(rep.AttemptID), rep.Status, Clip(rep.Summary(), b.TitleBytes)})
 	}
 	return decisionRows, openTotal, reportRows, unacked, nil
 }
@@ -359,14 +359,16 @@ func taskCells(ctx context.Context, st *state.Store, t state.Task, signals map[i
 	if w, waiting := waits[t.ID]; waiting {
 		c.attempt += " (waits until " + w.Due.Format(time.DateOnly) + ")"
 	}
+	f := state.ReportFilter{TaskID: t.ID}
 	if ok {
-		rep, found, err := st.LatestReport(ctx, state.ReportFilter{AttemptID: a.ID})
-		if err != nil {
-			return c, err
-		}
-		if found {
-			c.report = state.ReportRef(rep.ID) + " " + rep.Status
-		}
+		f = state.ReportFilter{AttemptID: a.ID}
+	}
+	rep, found, err := st.LatestReport(ctx, f)
+	if err != nil {
+		return c, err
+	}
+	if found {
+		c.report = state.ReportRef(rep.ID) + " " + rep.Status
 	}
 	return c, nil
 }

@@ -126,8 +126,8 @@ def step(s: St, op: Op) -> St:
       St{t, Ended{}, r, w, n, o}
     case St{t, Running{}, r, w, n, o} WReport{d}:
       St{t, Running{}, d, True{}, True{}, n || o}
-    case St{t, a, r, w, n, o} SReport{d}:
-      St{t, a, d, False{}, True{}, n || o}
+    case St{t, NoAtt{}, r, w, n, o} SReport{d}:
+      St{t, NoAtt{}, r, w, True{}, n || o}
     case St{t, a, r, w, n, o} Ack{}:
       St{t, a, r, w, False{}, False{}}
     case St{t, a, r, w, n, o} AckNewest{}:

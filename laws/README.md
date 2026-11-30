@@ -2,7 +2,7 @@
 
 A Bend model of the task, attempt and report rules behind `closable`, three laws about it, and a Go test that keeps the model equal to `internal/state`. Bend proves the laws about the model, not about the Go code; `TestBendModelConformance` is what ties the two.
 
-- `model.bend`: the state (task, newest attempt, newest report with its status `progress`, `done` or `stuck`, whether that report came from an attempt, whether the newest report is unread, whether an older one is unread), the eleven operations and `closable`. `SReport` is a report with no attempt behind it; the model covers attempt-less reports only once the store can make them.
+- `model.bend`: the state (task, newest attempt, newest report with its status `progress`, `done` or `stuck`, whether that report came from an attempt, whether the newest report is unread, whether an older one is unread), the eleven operations and `closable`. `SReport` is a supervisor report on a task that never had an attempt (`AddTaskReport`): it only sets the unread flags, and on a task with an attempt it changes nothing, as the store refuses it. The conformance test drives it as `sdone`, `sprog` and `sstuck`.
 - `LAWS.bend`: `live_only_on_active`, `closable_needs_attempt` (a report with no attempt never makes a task closable) and `closable_reachable` (the model is not vacuous).
 - `PROOF.bend`: the proof, in the shape of the upstream `app_win_is_bug_2d` demo. The two large matches are generated: `python3 -I laws/gen.py` rewrites them in place after a change to the state or the operations. Do not edit them by hand.
 - `oracle.bend`: replays operation names given as arguments and prints `<status> live=<0|1> closable=<0|1>`.
