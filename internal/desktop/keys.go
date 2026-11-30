@@ -73,8 +73,8 @@ var (
 	keyPageChat      = shortcut{Group: groupRail, CmdApple: true, Does: "Open the Conversation", Chords: []chord{{ui.Ctrl, ui.Key5}, {ui.Super, ui.Key5}}}
 	keyPageCompanion = shortcut{Group: groupRail, CmdApple: true, Does: "Open the Companion page", Chords: []chord{{ui.Ctrl, ui.Key6}, {ui.Super, ui.Key6}}}
 
-	keyTicketNext = shortcut{Group: groupTickets, Does: "Focus the next ticket", Chords: []chord{{0, ui.KeyJ}}}
-	keyTicketPrev = shortcut{Group: groupTickets, Does: "Focus the previous ticket", Chords: []chord{{0, ui.KeyK}}}
+	keyTicketNext = shortcut{Group: groupTickets, Does: "Focus the next ticket", Chords: []chord{{0, ui.KeyK}}}
+	keyTicketPrev = shortcut{Group: groupTickets, Does: "Focus the previous ticket", Chords: []chord{{0, ui.KeyJ}}}
 	keyTicketPick = shortcut{Group: groupTickets, Does: "Press the answer with that number on the open ticket", Text: "1–9",
 		Chords: []chord{{0, ui.Key1}, {0, ui.Key2}, {0, ui.Key3}, {0, ui.Key4}, {0, ui.Key5}, {0, ui.Key6}, {0, ui.Key7}, {0, ui.Key8}, {0, ui.Key9}}}
 	keyTicketRead = shortcut{Group: groupTickets, Does: "Mark the focused report read", Chords: []chord{{0, ui.KeyA}}}
