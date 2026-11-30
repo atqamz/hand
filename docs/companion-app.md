@@ -17,7 +17,7 @@ The `notify` command in `routing.json` is a generic hook for any other service (
 - `HAND_NOTIFY_APP_URL` is `handboard://open/<fleet id>/<page>`, the link the Hand app opens ([The open link](companion.md#the-open-link)): `task/t3`, `decision/d3`, `attempt/a7`, `task/t3#r5` for a report, or the fleet page. It holds no token, no code and no endpoint ID, so it is safe to send through a service such as ntfy.sh, and it is set whether or not the board runs with `--iroh`.
 - `HAND_NOTIFY_URL` was the page on the host. It is empty now, and a command that read it takes `HAND_NOTIFY_APP_URL`.
 
-With a service such as ntfy, put the app link in the `Click` header: `Click: ${HAND_NOTIFY_APP_URL}`, as the example in [a custom command](alerts.md#a-custom-command) does. Tapping the alert opens the item in the app, which is already paired. If the app cannot reach the host, it says so; tap the alert again once the host is back. `hand open --print REF` prints the same link as `app`, beside the `url` that holds the fleet's token.
+With a service such as ntfy, put the app link in the `Click` header: `Click: ${HAND_NOTIFY_APP_URL}`, as the example in [a custom command](alerts.md#a-custom-command) does. Tapping the alert opens the item in the app, which is already paired. If the app cannot reach the host, it says so; tap the alert again once the host is back. `hand open --print REF` prints the Hand window's `handboard://view/` link, not this one.
 
 ntfy documents a custom scheme in `Click` as "the responsible app may open". If your phone does not open the app from the tap, send the link as a button instead: `-H "Actions: view, Open in Hand, $HAND_NOTIFY_APP_URL"`.
 
@@ -152,7 +152,7 @@ What this does not defend is availability. A stranger who moves one byte on ever
 
 ## Other paths
 
-These need setup that Hand does not do. A Companion that uses them opens the Board in its browser and pairs on the Board's pair page; the Companion page's **Address the Companion opens** field takes the address and turns it into a pairing link and QR code. It is `http://` or `https://`, a host, an optional port and no path. The page warns when the address is plain HTTP on a network.
+These need setup that Hand does not do. A Companion that uses them opens the Board in its browser and pairs on the Board's pair page, so the Board must run with its web pages on (`--web` or `HAND_WEB=1`, off by default and going away; [The board](board.md)); the Companion page's **Address the Companion opens** field takes the address and turns it into a pairing link and QR code. It is `http://` or `https://`, a host, an optional port and no path. The page warns when the address is plain HTTP on a network.
 
 | Path | Chat, files and supervisor control | HTTPS | Who can reach the board |
 |---|---|---|---|

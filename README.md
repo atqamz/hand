@@ -8,7 +8,7 @@ Hand is a personal supervisor layer for agents. You talk to one supervisor agent
 
 <img src="docs/images/board-phone.png" width="260" alt="The same Board at phone width: the Needs tab with the decision's three choices, a note field and a Send answer button, and the worker's report below.">
 
-A native window, `hand-desktop` on Linux and macOS, can read the same fleet beside the browser: it refreshes the selected fleet's status, open screen and conversation every second while focused and every 5 seconds while not, and not at all while minimised, sending the API's change cursor so an unchanged board answers `304`, and it keeps the composer's draft across a refresh.
+The pictures above show the Board's web pages, which are off by default for this release and going away: `hand board --web` or `HAND_WEB=1` turns them back on, for a Board you start after `hand board stop` ([The board](docs/board.md)). The clients are the native window, `hand-desktop`, and the Android app, which both read the [JSON API](docs/api.md). The window, on Linux and macOS, reads the fleet: it refreshes the selected fleet's status, open screen and conversation every second while focused and every 5 seconds while not, and not at all while minimised, sending the API's change cursor so an unchanged board answers `304`, and it keeps the composer's draft across a refresh.
 
 ## Platform support
 
@@ -60,7 +60,7 @@ Read this before you start a supervisor:
 
 ## Getting started
 
-You use two commands, then the browser. The other `hand` commands are for the supervisor, the agent that runs your fleet.
+You use two commands, then the Hand window. The other `hand` commands are for the supervisor, the agent that runs your fleet.
 
 1. **Make a fleet.** In a folder of its own:
 
@@ -71,7 +71,7 @@ You use two commands, then the browser. The other `hand` commands are for the su
 
    This writes `hand.db`, the folder's `AGENTS.md` and `CLAUDE.md`, the `secondhand` skill, a starter `routing.json` and `memory/operator.md`, registers the folder under `~/.secondhand`, and pins Luvus in the folder's `luvus/<os>-<arch>/`, downloading the tested version when none is on `PATH`. The folder also keeps its own `backups/` and `cache/models/`. It starts nothing. Running it again is safe.
 2. **Open it.** `hand open` opens the Hand window at the fleet's page; with no window on the host it exits 1 and prints the link. `hand open --print` prints that link and starts nothing. When no board answers, `hand open` starts one first ([Keep the watcher and the board running](docs/autostart.md#keep-the-watcher-and-the-board-running)).
-3. **Work in the browser.** A new fleet has no supervisor yet: press **Start** on a harness, with the model and effort you want. That starts the supervisor in the fleet's Luvus session and its watcher. Then:
+3. **Work in the Hand window.** A new fleet has no supervisor yet: press **Start** on a harness, with the model and effort you want. That starts the supervisor in the fleet's Luvus session and its watcher. Then:
    - write to the supervisor in the **Chat** tab, and name the repositories it should work on by absolute path. A first message could be: *Register /abs/path/to/repo as project demo, add a task to fix a typo in its README, and start a quick worker.*
    - answer its decisions under **Needs**;
    - read its reports, and press **Mark read**.

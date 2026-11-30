@@ -16,6 +16,8 @@ Stopping a watcher while the board runs does not keep it down: the board starts 
 
 ## Open the Board without a terminal
 
+This section is about the Board's web pages, which are off by default and going away: the pages answer only when the Board runs with `--web` or `HAND_WEB=1` ([The board](board.md)). Without them, use the Hand window (`hand open`) or the Android app.
+
 No command prints a Board login link any more, so a bookmark opens the Board signed in only in a browser that already holds the fleet's cookie, which lasts 400 days on a loopback Board, or until `board.token` changes. A browser with no cookie, or one signed out by a changed `board.token`, cannot log in again from a command: use the Hand window, which `hand open` opens, or a paired Companion.
 
 1. Run the Board at login: [Linux](#linux), [macOS](#macos) or [Windows](#windows) below.
@@ -70,6 +72,8 @@ systemctl --user enable --now secondhand-board
 ```
 
 The unit starts with your graphical session: it is `After=` and `WantedBy=` `graphical-session.target`, which systemd reaches once the session manager has imported `WAYLAND_DISPLAY`, `DISPLAY` and the rest of the session environment. The Luvus server and every pane inherit that environment, so pinentry can prompt. It has no `PartOf=`, so ending the session does not stop the unit or the agents; they keep running while your user manager does, which after the last logout needs `loginctl enable-linger`. The target is started only by a session manager that integrates with systemd, such as uwsm, GNOME or KDE Plasma. A session that does not start it, and a host without a graphical session such as a headless server, never reaches that target, so the unit never starts there; edit `WantedBy=graphical-session.target` back to `WantedBy=default.target` and delete the `After=` line, then run `systemctl --user daemon-reload` and `systemctl --user reenable secondhand-board`, since the old link in `graphical-session.target.wants` stays until you do.
+
+The unit does not turn the web pages on: `hand unit board` writes no `HAND_WEB`, and the board reads it only from its own environment. To keep them for this release, add `Environment=HAND_WEB=1` under `[Service]` in `~/.config/systemd/user/secondhand-board.service` (or in a drop-in from `systemctl --user edit secondhand-board`), then run `systemctl --user daemon-reload` and `systemctl --user restart secondhand-board`. A board that is already running keeps its setting until it is restarted.
 
 The unit keeps the `PATH` of the shell you ran `hand unit board` from. systemd starts user units at boot, before your desktop session exports its `PATH`, and the board and the watchers and Luvus server it starts need it to find `claude`, `hand` and your tools. Run `hand unit board` again, and `systemctl --user daemon-reload`, after you install tools into a new folder.
 

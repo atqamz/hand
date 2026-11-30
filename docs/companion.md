@@ -83,7 +83,7 @@ The Board also bounds what an unpaired connection may do; see [What the Board do
 
 ## The pairing link
 
-The link is what the host's QR code and its text form carry. It is not the Companion page's `ADDRESS/<fleet id>/pair#CODE` link, which a browser opens.
+The link is what the host's QR code and its text form carry. It is not the Companion page's `ADDRESS/<fleet id>/pair#CODE` link, which a browser opens and which the Board serves only when its web pages are on (`--web` or `HAND_WEB=1`, [The board](board.md)).
 
 ### Grammar
 
@@ -141,17 +141,9 @@ The app shows the user the first four and last four characters of the host's ID 
 
 ### What the app opens
 
-After the user confirms, the app dials, starts its [loopback proxy](#the-loopback-proxy), and loads this in its web view:
+After the user confirms, the app dials and redeems the code itself with `POST /<fleet id>/api/v1/pair` and `{code, name}` as JSON ([Pairing a Companion](api.md#pairing-a-companion)), over the same stream and with the same limits. The app shows no Board page and loads no pair page in a web view. The answer holds the cookie name and value the app keeps as its device secret. The `cookie_value` is the device's number in digits with no leading zero, a dot, and the secret as 64 lowercase hexadecimal characters (`^[1-9][0-9]*\.[0-9a-f]{64}$`, the `cookie_value` of the `pair` vectors); an app accepts a stored value only in that shape, and `cookie_name` is `hand_phone_<fleet id>`. The app must not call this endpoint with a code or a name the user did not give.
 
-```
-http://localhost:PORT/<fleet id>/pair#<code>
-```
-
-with `PORT` the proxy's port. **The host is the name `localhost`, never an IP address.** On a real phone, an Android web view refused cleartext HTTP to `http://127.0.0.1:PORT`, and loaded the same page from `http://localhost:PORT` once the app's network security config allowed cleartext to `localhost`.
-
-The fragment keeps the code out of the request: the Board's pair page reads it with a script, puts it in the form's code field, and removes it from the address bar. The user then types a name for the Companion and taps the button. So the web view must have JavaScript on, and the app must not submit the form for the user.
-
-The app may instead redeem the code itself with `POST /<fleet id>/api/v1/pair` and `{code, name}` as JSON ([Pairing a Companion](api.md#pairing-a-companion)), over the same stream and with the same limits. The answer holds the cookie name and value the app keeps as its device secret. The `cookie_value` is the device's number in digits with no leading zero, a dot, and the secret as 64 lowercase hexadecimal characters (`^[1-9][0-9]*\.[0-9a-f]{64}$`, the `cookie_value` of the `pair` vectors); an app accepts a stored value only in that shape, and `cookie_name` is `hand_phone_<fleet id>`. The web form is still the user's: the app must not submit it, and must not call this endpoint with a code or a name the user did not give.
+The Board's HTML pair page, `/<fleet id>/pair#<code>`, is a web page: it answers only while the Board runs with `--web` or `HAND_WEB=1`, which is off by default and going away. A browser opens it from the Companion page's link; the app does not.
 
 ### The loopback proxy
 
@@ -206,8 +198,8 @@ An alert can open an item in the app. The link is `handboard://open/<fleet id>/<
 ### Today
 
 - **Where it arrives.** The sidecar's streams arrive at the [peer listener](companion-app.md#the-peer-listener) (`hand board --peer-addr 127.0.0.1:7778`), where every request counts as remote and proxy headers are dropped.
-- **Before pairing.** The connection may ask only for `/<fleet id>/pair`, `/<fleet id>/api/v1/pair` (only a `POST` pairs) and `/static/…`. It is closed after 32 requests or 64 KiB without a paired Companion's cookie, after a request body that takes over 10 seconds, and after 30 seconds with no request, paired or not. Each stream is one such connection, so a page that opens many streams starts each one capped.
-- **Pairing.** The pair page takes the code and a name of up to 40 characters. A code is 10 characters from the alphabet above, works once for 5 minutes, and a new code cancels the one before it. A wrong code counts against the Companion's endpoint ID: 5 wrong codes in a minute block that ID for a minute (the page answers 429), and 10 wrong codes from anyone cancel every code. A key costs nothing to make, so the second limit is the one that stops a guesser. The host shows the code only to its own login. The pair page's own texts, which the web view shows as they are, are in [Errors](#errors-and-what-the-user-should-see).
+- **Before pairing.** The connection may ask only for `/<fleet id>/pair` (a page, served only when the Board has its web pages on), `/<fleet id>/api/v1/pair` (only a `POST` pairs) and `/static/…`. It is closed after 32 requests or 64 KiB without a paired Companion's cookie, after a request body that takes over 10 seconds, and after 30 seconds with no request, paired or not. Each stream is one such connection, so a page that opens many streams starts each one capped.
+- **Pairing.** The pair endpoint (and the pair page, when the web pages are on) takes the code and a name of up to 40 characters. A code is 10 characters from the alphabet above, works once for 5 minutes, and a new code cancels the one before it. A wrong code counts against the Companion's endpoint ID: 5 wrong codes in a minute block that ID for a minute (the page answers 429), and 10 wrong codes from anyone cancel every code. A key costs nothing to make, so the second limit is the one that stops a guesser. The host shows the code only to its own login. The pair page's own texts, which the web view shows as they are, are in [Errors](#errors-and-what-the-user-should-see).
 - **The device.** A good code creates a device whose login is `iroh:<endpoint id>`, the name the user typed, and a hash of a secret. The page sets the cookie `hand_phone_<fleet id>`: `HttpOnly`, `SameSite=Lax`, path `/`, 90 days. It has neither `Secure` nor the `__Host-` prefix, because the Board dropped `X-Forwarded-Proto` and the origin is plain HTTP. Then it redirects to `/<fleet id>/`.
 - **The binding.** The cookie works only on a connection whose peer is the one in the device's login. From any other endpoint ID the peer listener refuses it with the same plain 403 "Pair this Companion first" that a Companion with no cookie gets, with no `X-Hand-Error` (only a revoked device carries that header), so a stolen cookie opens nothing without the Companion's key, and the key opens nothing without the cookie. Cookies are scoped to a host, not a port: every port of `localhost` in one web view sends the same cookie.
 - **After pairing.** The whole Board, with the supervisor's controls, except `/<fleet id>/proof`; and the host-level `/api/v1/fleets` and `/api/v1/meta`. A request that carries a cookie that no longer proves puts the connection's caps back.
@@ -273,7 +265,7 @@ The route answers as every other Board page does. An unpaired Companion, a cooki
 
 ## Errors and what the user should see
 
-The app's own screens say the left column. A page the Board serves appears in the web view as it is, and the app does not read or rewrite it.
+The app's own screens say the left column. The app opens no Board page in a web view.
 
 | Case | How the app knows | What the user sees |
 |---|---|---|
