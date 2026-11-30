@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,19 @@ func viewFixture(t *testing.T) *fixture {
 	}
 	td.Reports = reports
 	td.Unread = []desktop.Report{reports[0], reports[2]}
+	f.task[fleetID] = td
+	return f
+}
+
+func attemptsFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := viewFixture(t)
+	td := f.task[fleetID]
+	td.Attempts = append(td.Attempts,
+		desktop.AttemptRow{Attempt: desktop.Attempt{Ref: "a2", Task: "t1", Harness: "codex", Model: "gpt", Effort: "high",
+			Status: "stopped", Reason: "usage limit", CreatedAt: "2026-11-01T03:20:00Z", EndedAt: "2026-11-01T04:25:00Z"}, State: "idle"},
+		desktop.AttemptRow{Attempt: desktop.Attempt{Ref: "a3", Task: "t1", Harness: "claude", Model: "sonnet", Effort: "low",
+			Status: "failed", CreatedAt: "2026-11-01T02:00:00Z", EndedAt: "2026-11-01T03:05:00Z"}, State: "failing"})
 	f.task[fleetID] = td
 	return f
 }
@@ -161,7 +175,7 @@ func TestEveryCloseClosesTheWholeStack(t *testing.T) {
 			app := newApp(t, viewFixture(t))
 			tt := newTester(app)
 			click(t, tt, "Fix login")
-			click(t, tt, "attempt a1")
+			click(t, tt, "attempt bar a1, running")
 			if app.Screen != desktop.AttemptScreen {
 				t.Fatalf("the link left the viewer on %v", app.Screen)
 			}
@@ -184,7 +198,7 @@ func TestBackStepsOnePageThenClosesToTheOriginalView(t *testing.T) {
 	app := newApp(t, viewFixture(t))
 	tt := newTester(app)
 	click(t, tt, "Fix login")
-	click(t, tt, "attempt a1")
+	click(t, tt, "attempt bar a1, running")
 	if app.Screen != desktop.AttemptScreen {
 		t.Fatalf("the link left %v", app.Screen)
 	}
@@ -218,7 +232,7 @@ func TestEveryBackKeyStepsBackOnePage(t *testing.T) {
 			app := newApp(t, viewFixture(t))
 			tt := newTester(app)
 			click(t, tt, "Fix login")
-			click(t, tt, "attempt a1")
+			click(t, tt, "attempt bar a1, running")
 			tt.Key(tc.mods, tc.key)
 			tt.Frame()
 			if app.Screen != desktop.TaskScreen || app.Ref != "t1" {
@@ -237,7 +251,7 @@ func TestBackKeysDoNotFireOutsideThePage(t *testing.T) {
 	app := newApp(t, viewFixture(t))
 	tt := newTester(app)
 	click(t, tt, "Fix login")
-	click(t, tt, "attempt a1")
+	click(t, tt, "attempt bar a1, running")
 	click(t, tt, "Message the supervisor")
 	tt.Key(ui.Alt, ui.KeyLeft)
 	tt.Key(0, ui.KeyEscape)
@@ -927,9 +941,15 @@ func TestScenesViewer(t *testing.T) {
 			click(t, tt, "Fix login")
 			return nil
 		}},
+		{"attempts", func(t *testing.T, f *fixture, app *desktop.App, tt *ui.Tester) func() {
+			td := attemptsFixture(t).task[fleetID]
+			f.task[fleetID] = td
+			click(t, tt, "Fix login")
+			return nil
+		}},
 		{"cards", func(t *testing.T, f *fixture, app *desktop.App, tt *ui.Tester) func() {
 			click(t, tt, "Fix login")
-			tt.Scroll(400, 400, 0, 420)
+			tt.Scroll(400, 400, 0, 540)
 			tt.Frame()
 			posted := make(chan func(), 8)
 			app.Post = func(fn func()) { posted <- fn }
@@ -955,7 +975,7 @@ func TestScenesViewer(t *testing.T) {
 		}},
 		{"stack", func(t *testing.T, f *fixture, app *desktop.App, tt *ui.Tester) func() {
 			click(t, tt, "Fix login")
-			click(t, tt, "attempt a1")
+			click(t, tt, "attempt bar a1, running")
 			return nil
 		}},
 		{"attempt", func(t *testing.T, f *fixture, app *desktop.App, tt *ui.Tester) func() {
@@ -980,7 +1000,7 @@ func TestScenesViewer(t *testing.T) {
 		}},
 		{"report", func(t *testing.T, f *fixture, app *desktop.App, tt *ui.Tester) func() {
 			click(t, tt, "Fix login")
-			tt.Scroll(400, 400, 0, 760)
+			tt.Scroll(400, 400, 0, 880)
 			tt.Frame()
 			click(t, tt, "open report r3")
 			return nil
@@ -1189,5 +1209,224 @@ func TestAPageOpenedWhileBackIsStillLoadingKeepsTheScrollBackWillRestore(t *test
 	}
 	if y, _ := desktop.ViewerScroll(app); y != want {
 		t.Fatalf("the page came back at %v, want the scroll it left at %v", y, want)
+	}
+}
+
+func attemptRows(spans ...[3]string) []desktop.AttemptRow {
+	var rows []desktop.AttemptRow
+	for _, s := range spans {
+		rows = append(rows, desktop.AttemptRow{Attempt: desktop.Attempt{Ref: s[0], CreatedAt: s[1], EndedAt: s[2]}, State: "idle"})
+	}
+	return rows
+}
+
+func TestAttemptBarsPlaceEachAttemptAgainstTheClock(t *testing.T) {
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	bars, first, last := desktop.AttemptBars(attemptRows(
+		[3]string{"a2", "2026-11-01T04:00:00Z", "2026-11-01T06:00:00Z"},
+		[3]string{"a1", "2026-11-01T02:00:00Z", "2026-11-01T03:00:00Z"},
+		[3]string{"a3", "2026-11-01T08:00:00Z", ""},
+	), now)
+	if len(bars) != 3 || bars[0].Ref != "a1" || bars[1].Ref != "a2" || bars[2].Ref != "a3" {
+		t.Fatalf("bars = %+v, want a1, a2, a3 by start", bars)
+	}
+	if !first.Equal(time.Date(2026, 11, 1, 2, 0, 0, 0, time.UTC)) || !last.Equal(now) {
+		t.Fatalf("span %v to %v, want 02:00 to now", first, last)
+	}
+	want := []struct{ left, width float32 }{{0, .1}, {.2, .2}, {.6, .4}}
+	for i, w := range want {
+		if d := bars[i].Left - w.left; d > .001 || d < -.001 {
+			t.Errorf("%s left = %v, want %v", bars[i].Ref, bars[i].Left, w.left)
+		}
+		if d := bars[i].Width - w.width; d > .001 || d < -.001 {
+			t.Errorf("%s width = %v, want %v", bars[i].Ref, bars[i].Width, w.width)
+		}
+	}
+	if bars[0].Live || bars[1].Live || !bars[2].Live || bars[2].Took != 4*time.Hour {
+		t.Errorf("live/took wrong: %+v", bars)
+	}
+}
+
+func TestAttemptBarsSurviveBadTimes(t *testing.T) {
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	bars, _, _ := desktop.AttemptBars(attemptRows(
+		[3]string{"a1", "not a time", ""},
+		[3]string{"a2", "2026-11-01T04:00:00Z", "2026-11-01T03:00:00Z"},
+		[3]string{"a3", "2026-11-01T05:00:00Z", "garbled"},
+	), now)
+	if len(bars) != 2 {
+		t.Fatalf("bars = %+v, want the attempt without a start dropped", bars)
+	}
+	for _, b := range bars {
+		if b.Took != 0 || b.Live || b.Width != 0 {
+			t.Errorf("%s = %+v, want a zero-length closed bar", b.Ref, b)
+		}
+	}
+	one, first, last := desktop.AttemptBars(attemptRows([3]string{"a1", "2026-11-01T04:00:00Z", "2026-11-01T04:00:00Z"}), now)
+	if len(one) != 1 || one[0].Left != 0 || one[0].Width != 0 || !first.Equal(last) {
+		t.Errorf("a single instant = %+v %v %v, want one bar at 0 with no width", one, first, last)
+	}
+	none, _, _ := desktop.AttemptBars(nil, now)
+	if len(none) != 0 {
+		t.Errorf("no attempts drew %+v", none)
+	}
+}
+
+func findBar(tt *ui.Tester, ref string) (ui.Rect, bool) {
+	for _, text := range tt.Texts() {
+		if strings.HasPrefix(text, ref+" ") && strings.Contains(text, ", ") {
+			return tt.Find(text)
+		}
+	}
+	return ui.Rect{}, false
+}
+
+func TestTheTaskPageDrawsAttemptsAsBarsAgainstTheClock(t *testing.T) {
+	app := newApp(t, attemptsFixture(t))
+	tt := newTesterAt(app, 1440, 900)
+	click(t, tt, "Fix login")
+	mustText(t, tt, "Attempts over time", "a1", "a2", "a3", "running", "failing", "now", "Nov 1, 02:00", "1h 5m", "7h 20m")
+	var rects []ui.Rect
+	for _, ref := range []string{"a3", "a2", "a1"} {
+		bar, ok := findBar(tt, ref)
+		if !ok {
+			t.Fatalf("no bar for %s in %q", ref, tt.Texts())
+		}
+		rects = append(rects, bar)
+	}
+	a3, a2, a1 := rects[0], rects[1], rects[2]
+	if !(a3.X < a2.X && a2.X < a1.X) {
+		t.Errorf("bars start at %v, %v, %v, want them left to right in time order", a3.X, a2.X, a1.X)
+	}
+	if !(a3.Y < a2.Y && a2.Y < a1.Y) {
+		t.Errorf("lanes at %v, %v, %v, want one lane per attempt, oldest first", a3.Y, a2.Y, a1.Y)
+	}
+	if !(a1.W > a3.W*3) {
+		t.Errorf("the running bar is %v wide and the failed one %v, want the 7h20m bar over three times the 1h5m one", a1.W, a3.W)
+	}
+}
+
+func TestAnAttemptLaneOpensItsAttempt(t *testing.T) {
+	app := newApp(t, attemptsFixture(t))
+	tt := newTesterAt(app, 1440, 900)
+	click(t, tt, "Fix login")
+	click(t, tt, "attempt bar a2, idle")
+	if app.Screen != desktop.AttemptScreen || app.Ref != "a2" {
+		t.Fatalf("screen %v ref %q, want the attempt a2", app.Screen, app.Ref)
+	}
+}
+
+func TestTheTimelineEndsAtTheLastStopWhenNothingRuns(t *testing.T) {
+	f := attemptsFixture(t)
+	td := f.task[fleetID]
+	td.Attempts = slices.Clone(td.Attempts)
+	for i := range td.Attempts {
+		if td.Attempts[i].Ref == "a1" {
+			td.Attempts[i].EndedAt = "2026-11-01T06:00:00Z"
+			td.Attempts[i].State = "passing"
+		}
+	}
+	f.task[fleetID] = td
+	app := newApp(t, f)
+	tt := newTesterAt(app, 1440, 900)
+	click(t, tt, "Fix login")
+	mustText(t, tt, "Attempts over time", "Nov 1, 06:00", "1h 20m")
+	mustNotText(t, tt, "now")
+	mustNotText(t, tt, "so far")
+}
+
+func TestATaskWithoutAttemptsDrawsNoTimeline(t *testing.T) {
+	f := viewFixture(t)
+	td := f.task[fleetID]
+	td.Attempts = nil
+	f.task[fleetID] = td
+	app := newApp(t, f)
+	tt := newTesterAt(app, 1440, 900)
+	click(t, tt, "Fix login")
+	mustNotText(t, tt, "Attempts over time")
+	mustText(t, tt, "No attempts yet.")
+}
+
+func TestARunningBarIsOpenAndAClosedBarIsFilled(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		app := newApp(t, attemptsFixture(t))
+		tt := newTesterAt(app, 1440, 900)
+		tt.SetDark(dark)
+		click(t, tt, "Fix login")
+		k := kit.ColorsFor(dark)
+		img := tt.Image()
+		closed, ok := findBar(tt, "a3")
+		if !ok {
+			t.Fatal("no bar for a3")
+		}
+		if got := img.RGBAAt(int(closed.X+closed.W/2), int(closed.Y+closed.H/2)); !rgbIs(got, k.Fail) {
+			t.Errorf("dark=%v: the failed bar's middle paints %v, want fail %v", dark, got, k.Fail)
+		}
+		live, ok := findBar(tt, "a1")
+		if !ok {
+			t.Fatal("no bar for a1")
+		}
+		if got := img.RGBAAt(int(live.X+live.W/2), int(live.Y+live.H/2)); !rgbIs(got, k.PassBG) {
+			t.Errorf("dark=%v: the running bar's middle paints %v, want the open fill %v", dark, got, k.PassBG)
+		}
+		if got := img.RGBAAt(int(live.X), int(live.Y+live.H/2)); !rgbIs(got, k.Pass) {
+			t.Errorf("dark=%v: the running bar's left edge paints %v, want the pass outline %v", dark, got, k.Pass)
+		}
+	}
+}
+
+func TestTheTimelineHoldsAtANarrowWindow(t *testing.T) {
+	app := newApp(t, attemptsFixture(t))
+	tt := newTesterAt(app, 880, 760)
+	app.OpenRef("t1")
+	tt.Frame()
+	mustText(t, tt, "Attempts over time")
+	a3, ok3 := findBar(tt, "a3")
+	a1, ok1 := findBar(tt, "a1")
+	if !ok3 || !ok1 || a3.W <= 0 || a1.W <= a3.W || a1.X+a1.W > 880 {
+		t.Fatalf("a3 %v a1 %v, want both bars inside the 880px window and a1 the longer", a3, a1)
+	}
+}
+
+func TestAnAttemptThatTookNoTimeStillShowsABar(t *testing.T) {
+	f := viewFixture(t)
+	td := f.task[fleetID]
+	td.Attempts = attemptRows([3]string{"a1", "2026-11-01T04:40:00Z", "2026-11-01T04:40:00Z"})
+	f.task[fleetID] = td
+	app := newApp(t, f)
+	tt := newTesterAt(app, 1440, 900)
+	click(t, tt, "Fix login")
+	bar, ok := findBar(tt, "a1")
+	if !ok || bar.W < kit.AttemptMin {
+		t.Fatalf("bar %v (found %v), want at least %dpx wide", bar, ok, kit.AttemptMin)
+	}
+	mustText(t, tt, "<1m")
+}
+
+func TestAnAttemptAtTheLatestInstantStaysInsideTheTrack(t *testing.T) {
+	f := viewFixture(t)
+	td := f.task[fleetID]
+	td.Attempts = attemptRows(
+		[3]string{"a1", "2026-11-01T02:00:00Z", "2026-11-01T03:00:00Z"},
+		[3]string{"a2", "2026-11-01T04:00:00Z", "2026-11-01T04:00:00Z"},
+	)
+	f.task[fleetID] = td
+	app := newApp(t, f)
+	tt := newTesterAt(app, 1440, 900)
+	click(t, tt, "Fix login")
+	bar, ok := findBar(tt, "a2")
+	if !ok || bar.W < kit.AttemptMin {
+		t.Fatalf("bar %v (found %v), want at least %dpx wide", bar, ok, kit.AttemptMin)
+	}
+	span, ok := tt.Find("<1m")
+	if !ok {
+		t.Fatal("no duration column")
+	}
+	if bar.X+bar.W > span.X {
+		t.Errorf("the bar ends at %v, past the track's end at the duration column %v", bar.X+bar.W, span.X)
+	}
+	got := tt.Image().RGBAAt(int(bar.X+bar.W/2), int(bar.Y+bar.H/2))
+	if !rgbIs(got, kit.ColorsFor(false).Neutral) {
+		t.Errorf("the bar's middle paints %v, want the neutral fill: it is clipped away", got)
 	}
 }
