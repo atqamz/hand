@@ -209,13 +209,30 @@ private fun opensOf(json: String) =
 
 class FleetModelTest {
   @Test
-  fun needsIsTheFirstTabWhenAnythingWaitsAndChatOtherwise() {
+  fun theFleetOpensOnTasksWhetherOrNotAnythingWaits() {
     val waiting = model(Board({ status(listOf(report)) }))
     runBlocking { waiting.refresh() }
-    assertEquals(Tab.Needs, waiting.now().tab)
+    assertEquals(Tab.Tasks, waiting.now().tab)
     val quiet = model(Board({ status(emptyList(), "ready", "idle", "2026-11-01T12:41:00Z", "1 running") }))
     runBlocking { quiet.refresh() }
-    assertEquals(Tab.Chat, quiet.now().tab)
+    assertEquals(Tab.Tasks, quiet.now().tab)
+  }
+
+  @Test
+  fun theDefaultTabReadsTheTasksOnTheFirstPoll() {
+    val board = Board({ status(listOf(report)) })
+    val model = model(board)
+    runBlocking { model.refresh() }
+    assertEquals(1, board.calls.count { it.startsWith("GET /api/v1/tasks") })
+    assertEquals(Tab.Tasks, model.now().tab)
+  }
+
+  @Test
+  fun theNeedsCountStaysOnTheNeedsTabWhileTasksShows() {
+    val model = model(Board({ status(listOf(report, report)) }))
+    runBlocking { model.refresh() }
+    assertEquals(2, model.now().waiting)
+    assertEquals("Needs, 2 waiting", tabLabel(Tab.Needs, model.now()))
   }
 
   @Test
@@ -228,36 +245,10 @@ class FleetModelTest {
   }
 
   @Test
-  fun enteringPicksNeedsOverChatWithoutAPoll() {
-    val board = Board({ status(listOf(report)) })
-    val model = model(board)
-    runBlocking { model.refresh() }
-    model.select(Tab.Chat)
-    val polls = board.calls.size
-    model.enter()
-    assertEquals(Tab.Needs, model.now().tab)
-    assertEquals(polls, board.calls.size)
-  }
-
-  @Test
-  fun enteringKeepsATasksTabAndAnEmptyNeeds() {
-    val model = model(Board({ status(listOf(report)) }))
-    runBlocking { model.refresh() }
-    model.select(Tab.Tasks)
-    model.enter()
-    assertEquals(Tab.Tasks, model.now().tab)
-    val quiet = model(Board({ status(emptyList()) }))
-    runBlocking { quiet.refresh() }
-    quiet.enter()
-    assertEquals(Tab.Chat, quiet.now().tab)
-  }
-
-  @Test
-  fun aNotModifiedAfterEnteringDoesNotFlipAChatChoice() {
+  fun aChatChoiceSurvivesANotModified() {
     var calls = 0
     val model = model(Board({ if (calls++ == 0) status(listOf(report)) else Raw(304, "") }))
     runBlocking { model.refresh() }
-    model.enter()
     model.select(Tab.Chat)
     runBlocking { model.refresh() }
     assertEquals(Tab.Chat, model.now().tab)
@@ -577,10 +568,14 @@ class FleetModelTest {
   }
 
   @Test
-  fun aDecisionOpensInPlaceInsteadOfTheFirstCard() {
+  fun aDecisionFirstInTheListOpensByDefaultAndTheCardAfterItIsOneStepOn() {
     val model = model(Board({ status(listOf(decision, blocked)) }))
     runBlocking { model.refresh() }
+    assertEquals("decision:d1", model.now().openKey())
+    model.step(1)
     assertEquals("blocked:b1", model.now().openKey())
+    model.toggle("blocked:b1")
+    assertNull(model.now().openKey())
     model.toggle("decision:d1")
     assertEquals("decision:d1", model.now().openKey())
     model.toggle("decision:d1")
@@ -588,14 +583,82 @@ class FleetModelTest {
   }
 
   @Test
-  fun whenTheOpenCardLeavesTheFirstCardOpens() {
+  fun whenTheOpenCardLeavesTheFirstEntryThatOpensTakesOver() {
     var items = listOf(blocked, blocked2, decision)
     val model = model(Board({ status(items) }))
     runBlocking { model.refresh() }
     model.toggle("blocked:b2")
     items = listOf(decision, blocked)
     runBlocking { model.refresh() }
+    assertEquals("decision:d1", model.now().openKey())
+  }
+
+  @Test
+  fun entriesThatOpenElsewhereAreNeverTheDefaultOpenNorATicket() {
+    val model = model(Board({ status(listOf(report, failure, limited)) }))
+    runBlocking { model.refresh() }
+    assertNull(model.now().openKey())
+    assertNull(model.now().triage())
+    model.step(1)
+    assertNull(model.now().openKey())
+  }
+
+  @Test
+  fun previousAndNextStepTheOpenEntryInListOrderAndStopAtTheEnds() {
+    val model = model(Board({ status(listOf(blocked, report, blocked2, decision)) }))
+    runBlocking { model.refresh() }
+    assertEquals(Triage(1, 3), model.now().triage())
+    assertTrue(model.now().triage()!!.first)
+    model.step(-1)
     assertEquals("blocked:b1", model.now().openKey())
+    model.step(1)
+    assertEquals("blocked:b2", model.now().openKey())
+    assertEquals(Triage(2, 3), model.now().triage())
+    model.step(1)
+    assertEquals("decision:d1", model.now().openKey())
+    assertEquals(Triage(3, 3), model.now().triage())
+    assertTrue(model.now().triage()!!.last)
+    model.step(1)
+    assertEquals("decision:d1", model.now().openKey())
+    model.step(-1)
+    model.step(-1)
+    assertEquals("blocked:b1", model.now().openKey())
+  }
+
+  @Test
+  fun steppingWithNothingOpenOpensNothing() {
+    val model = model(Board({ status(listOf(blocked, blocked2)) }))
+    runBlocking { model.refresh() }
+    model.toggle("blocked:b1")
+    assertNull(model.now().triage())
+    model.step(1)
+    assertNull(model.now().openKey())
+  }
+
+  @Test
+  fun aClosedFirstEntryStaysClosedUntilTheFirstEntryChanges() {
+    var items = listOf(blocked, blocked2)
+    val model = model(Board({ status(items) }))
+    runBlocking { model.refresh() }
+    model.toggle("blocked:b1")
+    items = listOf(blocked, blocked2, decision)
+    runBlocking { model.refresh() }
+    assertNull(model.now().openKey())
+    items = listOf(blocked2, decision)
+    runBlocking { model.refresh() }
+    assertEquals("blocked:b2", model.now().openKey())
+  }
+
+  @Test
+  fun anEntryOpenedByHandStaysOpenWhileTheListChangesAroundIt() {
+    var items = listOf(blocked, blocked2)
+    val model = model(Board({ status(items) }))
+    runBlocking { model.refresh() }
+    model.step(1)
+    items = listOf(decision, blocked, blocked2)
+    runBlocking { model.refresh() }
+    assertEquals("blocked:b2", model.now().openKey())
+    assertEquals(Triage(3, 3), model.now().triage())
   }
 
   @Test
@@ -1329,6 +1392,7 @@ class FleetModelTest {
   fun thePollReadsTasksOnlyWhileTheTasksTabIsVisible() {
     val board = Board({ status(listOf(report)) })
     val model = model(board)
+    model.select(Tab.Needs)
     runBlocking { model.refresh() }
     assertEquals(0, board.calls.count { it.startsWith("GET /api/v1/tasks") })
     model.select(Tab.Tasks)

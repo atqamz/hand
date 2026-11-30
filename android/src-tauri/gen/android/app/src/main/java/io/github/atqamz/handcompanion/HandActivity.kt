@@ -509,7 +509,6 @@ class HandActivity : ComponentActivity() {
             return@LaunchedEffect
           }
           val show = { id: String ->
-            fleetModel(id).enter()
             adding = false
             scanning = false
             decision = null
@@ -519,6 +518,7 @@ class HandActivity : ComponentActivity() {
             history = null
             alerts = null
             phone = false
+            to.tab()?.let { fleetModel(id).select(it) }
             open = id
           }
           model.say(null)
@@ -623,7 +623,6 @@ class HandActivity : ComponentActivity() {
               },
               {
                 model.say(null)
-                fleetModel(it).enter()
                 threads = ""
                 docs = ""
                 skills = null
@@ -779,7 +778,8 @@ class HandActivity : ComponentActivity() {
                   choice = { ref -> Choice(open.orEmpty(), ref) { decision = ref } },
                   onSkills = { skills = open },
                   onAlerts = { alerts = open },
-                  search = searchUi
+                  search = searchUi,
+                  onStep = fleet::step
                 )
               }
             }

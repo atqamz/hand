@@ -84,7 +84,7 @@ private fun RowScope.TabItem(
       Tab.Chat -> HandIcons.Chat
     }
   NavigationBarItem(
-    selected = (state.tab ?: Tab.Chat) == tab,
+    selected = (state.tab ?: Tab.Tasks) == tab,
     onClick = { onTab(tab) },
     modifier = Modifier.semantics { contentDescription = tabLabel(tab, state) },
     icon = {
@@ -152,6 +152,7 @@ fun FleetScreen(
   onSkills: () -> Unit = {},
   onAlerts: () -> Unit = {},
   search: TaskSearchUi? = null,
+  onStep: (Int) -> Unit = {},
   chat: @Composable () -> Unit,
   choice: @Composable (String) -> Unit
 ) {
@@ -166,7 +167,9 @@ fun FleetScreen(
             Meta("Pair this Companion again on the host's Board.")
           }
         Body.Loading -> Loading()
-        Body.Needs -> NeedsScreen(state, onToggle, onReport, onNotice, onPress, onForce, onAttempt, choice)
+        Body.Needs -> NeedsScreen(state, onToggle, onReport, onNotice, onPress, onForce, onAttempt, choice, onStep) {
+          onTab(Tab.Tasks)
+        }
         Body.Tasks -> TasksScreen(state, onTask, onShowAll, onRetry, search)
         Body.Chat -> chat()
       }

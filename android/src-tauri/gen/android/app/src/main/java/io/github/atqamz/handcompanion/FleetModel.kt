@@ -208,15 +208,27 @@ fun body(state: FleetState) =
     else -> Body.Loading
   }
 
+private fun FleetState.expanding(): List<String> =
+  bands.flatMap { it.entries }.filter { it.opens == Opens.Card || it.opens == Opens.Choice }.map { it.key }
+
 fun FleetState.openKey(): String? {
-  val entries = bands.flatMap { it.entries }
-  val cards = entries.filter { it.opens == Opens.Card }.map { it.key }
+  val keys = expanding()
   return when (open) {
     "" -> null
-    in cards -> open
-    in entries.filter { it.opens == Opens.Choice }.map { it.key } -> open
-    else -> cards.firstOrNull()
+    in keys -> open
+    else -> keys.firstOrNull()
   }
+}
+
+data class Triage(val at: Int, val of: Int) {
+  val first = at == 1
+  val last = at == of
+}
+
+fun FleetState.triage(): Triage? {
+  val keys = expanding()
+  val at = keys.indexOf(openKey())
+  return if (at < 0) null else Triage(at + 1, keys.size)
 }
 
 fun FleetState.deadline(): Long? {
@@ -233,16 +245,15 @@ fun remaining(deadline: Long, now: Long): String? {
 
 private fun FleetState.filled(status: Status, name: String): FleetState {
   val needs = status.needs
-  val first = if (needs.waiting > 0) Tab.Needs else Tab.Chat
   val refs = needs.items.mapNotNull { it.report }.toSet()
-  return copy(
+  val next = copy(
     name = name,
     pill = pill(status),
     waiting = needs.waiting,
     tone = toneOf(needs.items.firstOrNull()?.tone),
     working = status.agentState == "working",
     loaded = true,
-    tab = tab ?: first,
+    tab = tab ?: Tab.Tasks,
     bands = bands(needs.items),
     more = needs.more,
     marking = marking intersect refs,
@@ -257,6 +268,8 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
     reachable = true,
     stopArmedUntil = if (supervisor == status.supervisor) stopArmedUntil else null
   )
+  val topMoved = next.expanding().firstOrNull() != expanding().firstOrNull()
+  return if (open == "" && topMoved) next.copy(open = null) else next
 }
 
 internal val SCREEN_KINDS = setOf("blocked", "worker")
@@ -520,11 +533,15 @@ class FleetModel(
       }
     }
 
-  fun enter() =
-    mutableState.update { if (it.tab == Tab.Chat && it.waiting > 0) it.copy(tab = Tab.Needs) else it }
-
   fun toggle(key: String) =
     mutableState.update { it.copy(open = if (it.openKey() == key) "" else key) }
+
+  fun step(by: Int) =
+    mutableState.update {
+      val keys = it.expanding()
+      val to = keys.indexOf(it.openKey()).takeIf { at -> at >= 0 }?.plus(by)
+      if (to == null || to !in keys.indices) it else it.copy(open = keys[to])
+    }
 
   fun dismiss(notice: Notice) =
     mutableState.update { if (it.notice === notice) it.noticed(null) else it }

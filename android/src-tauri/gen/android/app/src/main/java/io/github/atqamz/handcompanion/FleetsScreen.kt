@@ -215,7 +215,7 @@ internal fun BandView(band: Band, onRetry: () -> Unit) {
       Text(band.title, style = type.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
       band.body?.let { Text(it, style = type.bodyMedium) }
     }
-    if (band.retry) Action("Retry", onRetry)
+    if (band.retry) Action("Retry", onRetry, Modifier.heightIn(min = KEY_ROW))
   }
 }
 
