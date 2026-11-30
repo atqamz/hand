@@ -2,6 +2,7 @@ package io.github.atqamz.handcompanion
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +44,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -221,8 +224,30 @@ private fun past(row: FleetRow, seen: String) =
   else listOfNotNull(row.badge?.text, "${row.open} open").joinToString(" · ") + " at $seen"
 
 @Composable
+private fun Avatar(mono: String, tint: Color, stale: Boolean) {
+  Box(
+    Modifier.widthIn(min = 30.dp)
+      .heightIn(min = 24.dp)
+      .alpha(if (stale) 0.5f else 1f)
+      .border(1.dp, tint, MaterialTheme.shapes.small)
+      .padding(horizontal = 4.dp)
+      .clearAndSetSemantics {},
+    contentAlignment = Alignment.Center
+  ) {
+    Text(
+      mono,
+      color = LocalHand.current.fg,
+      style = type.labelMedium,
+      maxLines = 1,
+      softWrap = false
+    )
+  }
+}
+
+@Composable
 private fun Fleet(
   row: FleetRow,
+  mono: String,
   stale: Boolean,
   onOpen: (String) -> Unit,
   onPairAgain: () -> Unit,
@@ -237,12 +262,7 @@ private fun Fleet(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp)
   ) {
-    Icon(
-      HandIcons.Mark,
-      null,
-      Modifier.size(22.dp).alpha(if (stale) 0.5f else 1f),
-      hand.tints[tint(row.id)]
-    )
+    Avatar(mono, hand.tints[tint(row.id)], stale)
     Column(Modifier.weight(1f)) {
       Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = type.titleMedium)
       Row(
@@ -293,6 +313,10 @@ fun FleetsScreen(
 ) {
   val line = LocalHand.current.line
   val grouped = state.hosts.size > 1
+  val monos =
+    remember(state.hosts) {
+      monograms(state.hosts.flatMap { group -> group.rows.map { Named(it.id, it.name) } })
+    }
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
     Row(
       Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 4.dp),
@@ -331,6 +355,7 @@ fun FleetsScreen(
             items(group.rows, key = { it.id }) {
               Fleet(
                 it,
+                monos.getValue(it.id),
                 group.stale,
                 onOpen,
                 onAddFleet,

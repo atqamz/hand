@@ -5,6 +5,7 @@ import app.cash.paparazzi.Paparazzi
 import android.view.View
 import androidx.compose.ui.platform.LocalView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -135,6 +136,35 @@ class FleetsScreenTest {
   @Test fun oneFleetUnpairedDark() = shot(true, oneUnpaired)
 }
 
+private val wideMonograms =
+  FleetsState(
+    listOf(
+      laptop(
+        rows.take(2) +
+          FleetRow(
+            "f000000000031",
+            "Mill Works",
+            clear = true,
+            since = "12:41",
+            pill = Badge("ready", Tone.Pass),
+            seen = "12:41"
+          ),
+        name = "4d92…6ed6"
+      )
+    ),
+    loaded = true
+  )
+
+class FleetsLargeFontTest {
+  @get:Rule
+  val paparazzi =
+    Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 2600, fontScale = 2f))
+
+  @Test
+  fun largeFontLight() =
+    paparazzi.snapshot { HandTheme(false) { FleetsScreen(wideMonograms, {}, {}, {}, {}, {}, {}) } }
+}
+
 class FleetsScreenTapTest {
   private val frames = Frames()
 
@@ -160,5 +190,20 @@ class FleetsScreenTapTest {
     }
     assertEquals(listOf(Forgetting(VPS, "vps-berlin", 2)), asks)
     assertEquals(1, adds)
+  }
+
+  @Test
+  fun theAvatarIsNotAnnounced() {
+    lateinit var view: View
+    var labels = emptyList<String>()
+    frames.onFrame = { labels = Taps(view).labels() }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        FleetsScreen(connected, {}, {}, {}, {}, {}, {})
+      }
+    }
+    assertTrue("atlas" in labels)
+    assertTrue(listOf("AT", "OR", "HA", "ME").none { it in labels })
   }
 }

@@ -119,11 +119,7 @@ val DarkHand =
 
 val LocalHand = staticCompositionLocalOf { LightHand }
 
-fun tint(fleet: String): Int {
-  var hash = 0x811C9DC5.toInt()
-  for (byte in fleet.toByteArray()) hash = (hash xor (byte.toInt() and 0xFF)) * 0x01000193
-  return (hash.toUInt() % 12u).toInt()
-}
+fun tint(fleet: String) = if (fleet.isEmpty()) 0 else (fnv32a(fleet) % 12u).toInt()
 
 internal fun scheme(hand: HandColors, base: ColorScheme): ColorScheme {
   val accent = hand.ink(Tone.Accent)

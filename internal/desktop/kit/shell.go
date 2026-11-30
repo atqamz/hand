@@ -204,8 +204,6 @@ func railTip(c *ui.Context, k Colors, el ui.Element, text string) {
 
 type Named struct{ ID, Name string }
 
-const monoAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-
 func Monograms(fleets []Named) map[string]string {
 	bases := make(map[string]string, len(fleets))
 	count := make(map[string]int, len(fleets))
@@ -231,10 +229,10 @@ func Monograms(fleets []Named) map[string]string {
 		head := []rune(bases[id])[:1]
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(id))
-		start := int(h.Sum32() % uint32(len(monoAlphabet)))
-		out[id] = string(head) + string(monoAlphabet[start])
-		for i := range monoAlphabet {
-			m := string(head) + string(monoAlphabet[(start+i)%len(monoAlphabet)])
+		start := int(h.Sum32() % uint32(len(MonoAlphabet)))
+		out[id] = string(head) + string(MonoAlphabet[start])
+		for i := range MonoAlphabet {
+			m := string(head) + string(MonoAlphabet[(start+i)%len(MonoAlphabet)])
 			if !taken[m] {
 				out[id], taken[m] = m, true
 				break
@@ -273,7 +271,7 @@ func monoBase(name, id string) string {
 		}
 	}
 	for len(pick) < 2 {
-		pick = append(pick, '?')
+		pick = append(pick, MonoUnknown)
 	}
 	return string(pick[:2])
 }

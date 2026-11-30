@@ -160,3 +160,17 @@ var (
 	Meta    = Role{12, 18}
 	Title   = Role{15, 22}
 )
+
+const (
+	StateEmptyWord = "idle"
+	MonoAlphabet   = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	MonoUnknown    = '?'
+)
+
+var NeedWords = map[string]string{
+	"long":  "Long turn",
+	"nosup": "No supervisor",
+	"quiet": "Quiet turn",
+}
+
+var NeedRefOrder = []string{"decision", "report", "attempt", "task"}

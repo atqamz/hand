@@ -743,7 +743,7 @@ func stateColor(state string, p palette) ui.Color {
 
 func stateWord(state string) string {
 	if state == "" {
-		return "idle"
+		return kit.StateEmptyWord
 	}
 	return state
 }
@@ -763,36 +763,27 @@ func needLabel(need Need) string {
 }
 
 func needWord(kind string) string {
-	switch kind {
-	case "nosup":
-		return "No supervisor"
-	case "quiet":
-		return "Quiet turn"
-	case "long":
-		return "Long turn"
-	case "kept", "artifacts":
-		return capitalize(kind)
+	if word, ok := kit.NeedWords[kind]; ok {
+		return word
 	}
 	return capitalize(strings.ReplaceAll(kind, "_", " "))
 }
 
 func capitalize(s string) string {
-	if s == "" {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func needRef(need Need) string {
-	switch {
-	case need.Decision != "":
-		return need.Decision
-	case need.Report != "":
-		return need.Report
-	case need.Attempt != "":
-		return need.Attempt
+	refs := map[string]string{"decision": need.Decision, "report": need.Report, "attempt": need.Attempt, "task": need.Task}
+	for _, key := range kit.NeedRefOrder {
+		if refs[key] != "" {
+			return refs[key]
+		}
 	}
-	return need.Task
+	return ""
 }
 
 func roleName(e Entry) string {
