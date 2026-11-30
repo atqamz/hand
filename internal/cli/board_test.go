@@ -836,3 +836,12 @@ func TestTheBoardCachesItsHarnessLookupForFiveSeconds(t *testing.T) {
 		t.Fatal("the board kept the cached miss after the cache window")
 	}
 }
+
+func TestTheHarnessTurnsTheWebPagesOn(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	env := h.env(io.Discard, io.Discard)
+	if env.Getenv("HAND_WEB") != "1" || !slices.Contains(env.Environ(), "HAND_WEB=1") {
+		t.Fatalf("a harness board does not see HAND_WEB=1: %q %v", env.Getenv("HAND_WEB"), env.Environ())
+	}
+}
