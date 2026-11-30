@@ -207,15 +207,15 @@ func TestJAndKMoveTheFocusAndOpenTheTicketTheyLandOn(t *testing.T) {
 		tt.Frame()
 		mustText(t, tt, want)
 	}
-	press(ui.KeyJ, "Send answer")
-	mustNotText(t, tt, "View a2")
-	press(ui.KeyJ, "Mark read")
-	mustNotText(t, tt, "Send answer")
 	press(ui.KeyK, "Send answer")
-	press(ui.KeyK, "View a2")
-	press(ui.KeyK, "View a2")
+	mustNotText(t, tt, "View a2")
+	press(ui.KeyK, "Mark read")
+	mustNotText(t, tt, "Send answer")
+	press(ui.KeyJ, "Send answer")
+	press(ui.KeyJ, "View a2")
+	press(ui.KeyJ, "View a2")
 	for range 6 {
-		tt.Key(0, ui.KeyJ)
+		tt.Key(0, ui.KeyK)
 	}
 	tt.Frame()
 	mustText(t, tt, "Mark read")
@@ -243,13 +243,13 @@ func TestAMarksTheFocusedReportReadAndNothingElse(t *testing.T) {
 	if n := f.count("ack:r1") + f.count("ack:r2") + f.count("ack:"); n != 0 {
 		t.Fatalf("A on a failure acknowledged %d reports", n)
 	}
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Key(0, ui.KeyA)
 	tt.Frame()
 	if n := f.count("ack:r1") + f.count("ack:r2") + f.count("ack:"); n != 0 {
 		t.Fatalf("A on a decision acknowledged %d reports", n)
 	}
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	mustText(t, tt, "Mark read")
 	tt.Key(0, ui.KeyA)
@@ -380,11 +380,11 @@ func TestTheRailKeysStayOutOfTheComposer(t *testing.T) {
 		keys []ui.Key
 		text string
 	}{
-		{"failure first", goldenFixture, []ui.Key{ui.KeyJ, ui.KeyK}, "jk"},
+		{"failure first", goldenFixture, []ui.Key{ui.KeyK, ui.KeyJ}, "kj"},
 		{"report first", func(t *testing.T) *fixture {
 			return withItems(t, reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour))
-		}, []ui.Key{ui.KeyJ, ui.KeyK, ui.KeyA}, "jka"},
-		{"blocked first", func(t *testing.T) *fixture { return blockedScreen(t, true) }, []ui.Key{ui.KeyJ, ui.KeyK, ui.Key1, ui.Key2}, "jk12"},
+		}, []ui.Key{ui.KeyK, ui.KeyJ, ui.KeyA}, "kja"},
+		{"blocked first", func(t *testing.T) *fixture { return blockedScreen(t, true) }, []ui.Key{ui.KeyK, ui.KeyJ, ui.Key1, ui.Key2}, "kj12"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -410,7 +410,7 @@ func TestClickingATicketFocusesAndOpensIt(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
 	click(t, tt, reportTitle)
 	mustText(t, tt, "Mark read")
-	tt.Key(0, ui.KeyK)
+	tt.Key(0, ui.KeyJ)
 	tt.Frame()
 	mustText(t, tt, "Send answer")
 }
@@ -451,7 +451,7 @@ func TestARailThatOverflowsKeepsTheFocusedTicketInViewAndCountsTheRest(t *testin
 	}
 	mustText(t, tt, fmt.Sprintf("%d more waiting", hidden))
 	for range 7 {
-		tt.Key(0, ui.KeyJ)
+		tt.Key(0, ui.KeyK)
 	}
 	tt.Frame()
 	if _, ok := tt.Find(title(8)); !ok {
@@ -558,7 +558,7 @@ func TestScenesTheRailAndTheStrip(t *testing.T) {
 		{"rail-cleared-today", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.ClearedToday = 7 }, nil, []string{"Cleared 7 today", "Enter"}},
 		{"rail-overflow", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.Items = many }, func(_ *desktop.App, tt *ui.Tester) {
 			for range 6 {
-				tt.Key(0, ui.KeyJ)
+				tt.Key(0, ui.KeyK)
 			}
 			tt.Frame()
 		}, []string{"Report r7"}},
@@ -581,7 +581,7 @@ func TestScenesTheRailAndTheStrip(t *testing.T) {
 		{"rail-narrow", 780, 760, nil, nil, []string{"View a2"}},
 		{"rail-narrow-overflow", 880, 760, func(st *desktop.Status) { st.Needs.Items = many }, func(_ *desktop.App, tt *ui.Tester) {
 			for range 5 {
-				tt.Key(0, ui.KeyJ)
+				tt.Key(0, ui.KeyK)
 			}
 			tt.Frame()
 		}, []string{"Report r6"}},
@@ -613,7 +613,7 @@ func TestTheRailKeysAreInertBehindTheKeysSheet(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
 	pressHelp(tt)
 	mustText(t, tt, sheetTitle)
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -663,7 +663,7 @@ func TestTicketsClearedOutOfViewLeaveNoGhostWhenTheRailSlidesBack(t *testing.T) 
 	tt := sized(t, app, windowWidth, windowHeight, false)
 	tt.Frame()
 	for range 7 {
-		tt.Key(0, ui.KeyJ)
+		tt.Key(0, ui.KeyK)
 	}
 	tt.Frame()
 	if hasTextNode(tt, "Report r2") {
@@ -672,7 +672,7 @@ func TestTicketsClearedOutOfViewLeaveNoGhostWhenTheRailSlidesBack(t *testing.T) 
 	refreshWith(app, tt, f, withoutRef("r2"))
 	tt.Frame()
 	for range 7 {
-		tt.Key(0, ui.KeyK)
+		tt.Key(0, ui.KeyJ)
 	}
 	tt.Frame()
 	if hasTextNode(tt, "Report r2") {
@@ -785,7 +785,7 @@ func busyDecision(t *testing.T, f *fixture) (*ui.Tester, func()) {
 			}
 		}
 	}
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	drain()
 	mustText(t, tt, "Send answer")
@@ -817,7 +817,7 @@ func TestJAndKStayWithAnOptionKeyedWithThemWhileItsAnswerIsOnItsWay(t *testing.T
 	d.Options[0].Key, d.Options[1].Key = "J", "K"
 	f.decision[fleetID] = d
 	tt, drain := busyDecision(t, f)
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	if n := f.count("answer:d1"); n != 0 {
 		t.Fatalf("J sent the answer %d times, want a pick only", n)
@@ -827,7 +827,7 @@ func TestJAndKStayWithAnOptionKeyedWithThemWhileItsAnswerIsOnItsWay(t *testing.T
 	if n := f.count("answer:d1"); n != 1 {
 		t.Fatalf("Enter sent the answer %d times, want once", n)
 	}
-	for _, k := range []ui.Key{ui.KeyJ, ui.KeyK} {
+	for _, k := range []ui.Key{ui.KeyK, ui.KeyJ} {
 		tt.Key(0, k)
 		tt.Frame()
 		drain()
@@ -842,7 +842,7 @@ func TestJAndKStayWithAnOptionKeyedWithThemWhileItsAnswerIsOnItsWay(t *testing.T
 
 func TestTheGoToShortcutOpensTheBoxAndLeavesTheTicketFocusAlone(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	mustText(t, tt, "Send answer")
 	tt.Key(ui.Cmd, ui.KeyK)
@@ -865,7 +865,7 @@ func TestTheHeadHintsNameOnlyWhatTheFocusedTicketTakes(t *testing.T) {
 	if !has(tt, "Enter: expand") || has(tt, "Enter: close") {
 		t.Fatalf("closed failure ticket: %q", tt.Texts())
 	}
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	if !has(tt, "1 to 9: answer") || !has(tt, "Enter: close") || has(tt, "Enter: expand") || has(tt, "A: mark read") {
 		t.Fatalf("open decision: %q", tt.Texts())
@@ -874,7 +874,7 @@ func TestTheHeadHintsNameOnlyWhatTheFocusedTicketTakes(t *testing.T) {
 	if !has(tt, "Enter: send") || has(tt, "Enter: close") {
 		t.Fatalf("decision with a pick: %q", tt.Texts())
 	}
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	if !has(tt, "A: mark read") || has(tt, "1 to 9: answer") {
 		t.Fatalf("open report: %q", tt.Texts())

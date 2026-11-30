@@ -1,6 +1,7 @@
 package desktop_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func TestNextAndPreviousStepTheNeedInThePaneAndTheRail(t *testing.T) {
 	click(t, tt, "Previous")
 	tt.Frame()
 	mustText(t, tt, "Ticket 2 of 4", "Send answer")
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	mustText(t, tt, "Ticket 3 of 4")
 	click(t, tt, "Previous")
@@ -91,7 +92,7 @@ func TestPagingOntoATicketThatTakesNoBodyKeepsTheFocusThereForTheNextKey(t *test
 	tt.Frame()
 	mustNotText(t, tt, "Body of r1")
 	mustNotText(t, tt, "Triage")
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	mustText(t, tt, "Ticket 3 of 3", "Body of r2")
 }
@@ -136,7 +137,7 @@ func TestATaskPageOpenedOverAnOpenNeedHoldsOnlyThePageAndBackBringsTheNeedBack(t
 func TestJOverATaskPageLeavesTheNeedAndThePageAlone(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		_, tt := needOverTaskPage(t, dark)
-		tt.Key(0, ui.KeyJ)
+		tt.Key(0, ui.KeyK)
 		tt.Frame()
 		tt.Key(0, ui.KeyEnter)
 		tt.Frame()
@@ -224,5 +225,15 @@ func TestThePagerButtonThatHasNowhereToGoIsDisabledAndTheOtherIsNot(t *testing.T
 		if pagerOff(t, tt, "Previous") || !pagerOff(t, tt, "Next") {
 			t.Fatalf("dark=%v ticket 4: Previous off %v, Next off %v", dark, pagerOff(t, tt, "Previous"), pagerOff(t, tt, "Next"))
 		}
+	}
+}
+
+func TestTriageButtonsShowKForNextAndJForPrevious(t *testing.T) {
+	tt := newTester(newApp(t, goldenFixture(t)))
+	tt.Frame()
+	texts := tt.Texts()
+	pi, ni := slices.Index(texts, "Previous"), slices.Index(texts, "Next")
+	if pi < 0 || ni < 0 || texts[pi+2] != "J" || texts[ni+2] != "K" {
+		t.Fatalf("buttons do not show Previous J and Next K: %q", texts)
 	}
 }

@@ -53,11 +53,11 @@ func TestANarrowTicketClickOpensItAndJKMoveTheOpenOne(t *testing.T) {
 	tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, false)
 	click(t, tt, "Decision d1: "+decisionTitle)
 	mustText(t, tt, "Ticket 2 of 4", "Send answer")
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	mustText(t, tt, "Ticket 3 of 4", "Mark read")
-	tt.Key(0, ui.KeyK)
-	tt.Key(0, ui.KeyK)
+	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyJ)
 	tt.Frame()
 	mustText(t, tt, "Ticket 1 of 4")
 	click(t, tt, "Next")
@@ -85,7 +85,7 @@ func TestANarrowRailKeepsTheFocusedTicketInViewAndCountsTheRest(t *testing.T) {
 	}
 	mustText(t, tt, "5 more waiting")
 	for range 6 {
-		tt.Key(0, ui.KeyJ)
+		tt.Key(0, ui.KeyK)
 	}
 	tt.Frame()
 	if _, ok := tt.Find("Report r7: Report r7"); !ok {
@@ -184,7 +184,7 @@ func TestAClickOnTheOpenNarrowTicketClosesItAndKeepsTheFocusThere(t *testing.T) 
 	if tt.HasText("Triage") || tt.HasText("Mark read") {
 		t.Fatalf("a second click left the ticket open: %q", tt.Texts())
 	}
-	tt.Key(0, ui.KeyJ)
+	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	mustText(t, tt, "Ticket 4 of 4")
 }

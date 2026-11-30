@@ -757,10 +757,10 @@ func (a *App) triageHead(c *ui.Context, k kit.Colors, items []Need, at int) {
 		ui.Textf(c, "Ticket %d of %d", at+1, len(items)).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().FontFeatures("tnum").
 			TextColor(k.FG).SingleLine()
 		ui.Box(c).Grow(1)
-		if a.triageButton(c, k, "triage:prev", "Previous", "K", at == 0, &a.pager[0]) {
+		if a.triageButton(c, k, "triage:prev", "Previous", keyTicketPrev.label(false), at == 0, &a.pager[0]) {
 			a.moveNeed(items, a.railOpen, at, at-1)
 		}
-		if a.triageButton(c, k, "triage:next", "Next", "J", at == len(items)-1, &a.pager[1]) {
+		if a.triageButton(c, k, "triage:next", "Next", keyTicketNext.label(false), at == len(items)-1, &a.pager[1]) {
 			a.moveNeed(items, a.railOpen, at, at+1)
 		}
 		if a.triageButton(c, k, "triage:tasks", "Show tasks", "Enter", false, nil) {
