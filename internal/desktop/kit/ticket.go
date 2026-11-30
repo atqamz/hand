@@ -9,6 +9,8 @@ import (
 const (
 	TicketWidth = 212
 	TicketGap   = Space10
+	RowHeight   = Control + Space8
+	RowGap      = Space6
 	StripHeight = 34
 	SpikeFor    = 180 * time.Millisecond
 )
@@ -82,6 +84,32 @@ func Ticket(c *ui.Context, k Colors, s TicketSpec) bool {
 		el.Cursor(ui.CursorPointer)
 	}
 	el.Children(func() { ticketBody(c, k, s) })
+	return el.Clicked() && !s.Inert
+}
+
+func TicketRow(c *ui.Context, k Colors, s TicketSpec) bool {
+	fill, ink := toneInk(k, s.Tone)
+	el := ui.ButtonBase(c.Key("ticket:"+s.Key)).MinHeight(RowHeight).AlignItems(ui.Center).Gap(Space8).
+		Padding(0, Space10).Background(k.Ticket).Radius(RadiusSM).Shadow(0, 1, 3, 0, k.Shadow).Label(s.Label)
+	if s.Focus {
+		el.Border(2, k.Accent)
+	} else {
+		el.Border(1, k.Line)
+	}
+	if !s.Inert {
+		el.Cursor(ui.CursorPointer)
+	}
+	el.Children(func() {
+		ui.Box(c).Padding(0, Space6).Height(Badge - 4).Radius(RadiusXS).Background(fill).
+			Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Text(c, s.Word).FontSize(Meta.Size).Bold().TextColor(ink).SingleLine()
+		})
+		ui.Text(c, s.Ref).Font(Mono).FontSize(Meta.Size).Bold().TextColor(k.FG).FontFeatures("tnum").SingleLine().Shrink(0)
+		ui.Text(c, s.Title).FontSize(Body.Size).Bold().SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		if s.Age != "" {
+			ui.Text(c, s.Age).Font(Mono).FontSize(Meta.Size).TextColor(k.Muted).FontFeatures("tnum").SingleLine().Shrink(0)
+		}
+	})
 	return el.Clicked() && !s.Inert
 }
 

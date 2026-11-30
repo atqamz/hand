@@ -579,6 +579,13 @@ func TestScenesTheRailAndTheStrip(t *testing.T) {
 		}, []string{"All clear", "Cleared 4 today"}},
 		{"strip-narrow-tasks", 780, 760, nil, func(_ *desktop.App, tt *ui.Tester) { click(t, tt, "Tasks") }, []string{"Waiting"}},
 		{"rail-narrow", 780, 760, nil, nil, []string{"View a2"}},
+		{"rail-narrow-overflow", 880, 760, func(st *desktop.Status) { st.Needs.Items = many }, func(_ *desktop.App, tt *ui.Tester) {
+			for range 5 {
+				tt.Key(0, ui.KeyJ)
+			}
+			tt.Frame()
+		}, []string{"Report r6"}},
+		{"rail-narrow-short", 880, 600, func(st *desktop.Status) { st.Needs.Items = many }, nil, []string{"Report r1"}},
 		{"strip-short", windowWidth, 560, nil, nil, []string{"Waiting"}},
 	}
 	for _, sc := range scenes {

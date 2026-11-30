@@ -535,7 +535,7 @@ In CI the window's jobs carry the scope `Companion` (`[Companion (Linux)] Build`
 
 ### Ticket rail
 
-The row of Needs tickets across the top of the Hand [desktop](#desktop) window's Board, worst first in the Board's order. A ticket holds a state word, its ref, its age and its title; the focused one is open in the work pane, alone (see [triage](#triage)), and J, K, 1 to 9, A and Enter work it from the keyboard (the `?` sheet lists them). A ticket that clears leaves with a short motion, and the head shows how many things cleared since the Board's local midnight (`cleared_today` in the [JSON API](#json-api): answered decisions, acknowledged reports and key presses on a supervisor or attempt screen). Every other section, a page open over the Board and any window under 600 px high show the **strip** instead: one line with a chip per need and the same count.
+The row of Needs tickets across the top of the Hand [desktop](#desktop) window's Board, worst first in the Board's order; in a window under 900 px the same tickets are a vertical list of full-width rows, two to four at a time, over the work pane. A ticket holds a state word, its ref, its age and its title; the focused one is open in the work pane, alone (see [triage](#triage)), and J, K, 1 to 9, A and Enter work it from the keyboard (the `?` sheet lists them). A ticket that clears leaves with a short motion, and the head shows how many things cleared since the Board's local midnight (`cleared_today` in the [JSON API](#json-api): answered decisions, acknowledged reports and key presses on a supervisor or attempt screen). Every other section, a page open over the Board and any window under 600 px high show the **strip** instead: one line with a chip per need and the same count.
 
 ### Triage
 
