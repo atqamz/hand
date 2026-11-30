@@ -73,6 +73,7 @@ type Prover interface {
 }
 
 type HostOptions struct {
+	NoPages  bool
 	Loopback bool
 	Grace    time.Duration
 	Resolve  func(id string) (home string, err error)
@@ -147,6 +148,10 @@ func (h *Host) Close() error {
 }
 
 func (h *Host) list(w http.ResponseWriter, r *http.Request) {
+	if h.o.NoPages {
+		pagesOff(w, r)
+		return
+	}
 	loopback := h.o.Loopback && !forwarded(r)
 	data := map[string]any{"Title": "fleets", "Loopback": loopback}
 	var paired map[string]bool
@@ -170,6 +175,10 @@ func (h *Host) list(w http.ResponseWriter, r *http.Request) {
 func (h *Host) fleet(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	api := hostAPIPath(r.URL.Path)
+	if rest := "/" + fleetRest(r.URL.Path); h.o.NoPages && !api && rest != "/proof" && pageGated(rest) {
+		pagesOff(w, r)
+		return
+	}
 	if !state.FleetID.MatchString(id) {
 		if api {
 			hostAPIFail(w, http.StatusNotFound, "not_found", "fleet not found")

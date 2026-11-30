@@ -162,6 +162,7 @@ const (
 )
 
 type Options struct {
+	NoPages    bool
 	Controls   bool
 	Control    func(ctx context.Context, args ...string) (warn string, err error)
 	Luvus      luvus.Client
@@ -310,6 +311,10 @@ func (b *Board) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = io.WriteString(w, Proof(b.token, r.URL.Query().Get("nonce")))
+		return
+	}
+	if b.o.NoPages && pageGated(r.URL.Path) {
+		pagesOff(w, r)
 		return
 	}
 	if t := r.URL.Query().Get("token"); t != "" && peerOf(r) == nil {
