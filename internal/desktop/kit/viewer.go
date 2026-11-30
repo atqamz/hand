@@ -9,6 +9,12 @@ const (
 	ViewerAsideGap = 40
 	ViewerTop      = Control + 12
 	SupStrip       = 40
+
+	AttemptLane  = 28
+	AttemptBar   = 12
+	AttemptLabel = 120
+	AttemptSpan  = 72
+	AttemptMin   = 4
 )
 
 type ViewerOptions struct {
