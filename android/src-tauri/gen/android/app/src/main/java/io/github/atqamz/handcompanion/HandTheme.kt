@@ -49,60 +49,73 @@ class HandColors(
   fun fill(tone: Tone) = fill.getValue(tone)
 }
 
-private fun tones(fail: Long, wait: Long, pass: Long, neutral: Long, accent: Long) =
-  mapOf(
-    Tone.Fail to Color(fail),
-    Tone.Wait to Color(wait),
-    Tone.Pass to Color(pass),
-    Tone.Neutral to Color(neutral),
-    Tone.Accent to Color(accent)
-  )
-
-private fun tints(vararg values: Long) = values.map { Color(it) }
-
 val LightHand =
-  HandColors(
-    bg = Color(0xFFFFFFFF),
-    fg = Color(0xFF15171C),
-    panel = Color(0xFFF6F7F9),
-    card = Color(0xFFF1F3F5),
-    muted = Color(0xFF5B626E),
-    line = Color(0xFFE3E6EA),
-    lineStrong = Color(0xFF80889A),
-    primary = Color(0xFF15171C),
-    onPrimary = Color(0xFFFFFFFF),
-    screen = Color(0xFF111418),
-    screenFg = Color(0xFFD8DDE4),
-    tints =
-      tints(
-        0xFF407ACC, 0xFF736AD7, 0xFF9F58D3, 0xFFCA38BE, 0xFFCE4880, 0xFFCD4F44,
-        0xFFA1702B, 0xFF777F22, 0xFF4D8724, 0xFF258B2D, 0xFF24895F, 0xFF25848D
-      ),
-    ink = tones(0xFFC42B32, 0xFF8A5B00, 0xFF1A7A3E, 0xFF5B626E, 0xFF2457C5),
-    fill = tones(0xFFFDEEEE, 0xFFFCF3DC, 0xFFE4F4E9, 0xFFEEF0F3, 0xFFEBF1FD)
-  )
+  HandTokensLight.run {
+    HandColors(
+      bg = bg,
+      fg = fg,
+      panel = panel,
+      card = card,
+      muted = muted,
+      line = line,
+      lineStrong = lineStrong,
+      primary = primary,
+      onPrimary = onPrimary,
+      screen = screen,
+      screenFg = screenFg,
+      tints = tints,
+      ink =
+        mapOf(
+          Tone.Fail to fail,
+          Tone.Wait to wait,
+          Tone.Pass to pass,
+          Tone.Neutral to neutral,
+          Tone.Accent to accent
+        ),
+      fill =
+        mapOf(
+          Tone.Fail to failBg,
+          Tone.Wait to waitBg,
+          Tone.Pass to passBg,
+          Tone.Neutral to neutralBg,
+          Tone.Accent to accentBg
+        )
+    )
+  }
 
 val DarkHand =
-  HandColors(
-    bg = Color(0xFF111317),
-    fg = Color(0xFFE8EAEE),
-    panel = Color(0xFF15181D),
-    card = Color(0xFF1B1F25),
-    muted = Color(0xFFB0B6BF),
-    line = Color(0xFF262B32),
-    lineStrong = Color(0xFF6B7482),
-    primary = Color(0xFFE8EAEE),
-    onPrimary = Color(0xFF111317),
-    screen = Color(0xFF08090B),
-    screenFg = Color(0xFFD8DDE4),
-    tints =
-      tints(
-        0xFF5B8FE0, 0xFF8B82EA, 0xFFB06FE3, 0xFFD955CC, 0xFFE0628F, 0xFFE06A5E,
-        0xFFC18A3C, 0xFF9AA13A, 0xFF6EA73D, 0xFF45AD50, 0xFF3FAC7C, 0xFF3FA6B0
-      ),
-    ink = tones(0xFFFF9999, 0xFFE6AC45, 0xFF56C77A, 0xFFB0B6BF, 0xFF9BB6FF),
-    fill = tones(0xFF2C1719, 0xFF2A2212, 0xFF13281B, 0xFF1E232A, 0xFF172238)
-  )
+  HandTokensDark.run {
+    HandColors(
+      bg = bg,
+      fg = fg,
+      panel = panel,
+      card = card,
+      muted = muted,
+      line = line,
+      lineStrong = lineStrong,
+      primary = primary,
+      onPrimary = onPrimary,
+      screen = screen,
+      screenFg = screenFg,
+      tints = tints,
+      ink =
+        mapOf(
+          Tone.Fail to fail,
+          Tone.Wait to wait,
+          Tone.Pass to pass,
+          Tone.Neutral to neutral,
+          Tone.Accent to accent
+        ),
+      fill =
+        mapOf(
+          Tone.Fail to failBg,
+          Tone.Wait to waitBg,
+          Tone.Pass to passBg,
+          Tone.Neutral to neutralBg,
+          Tone.Accent to accentBg
+        )
+    )
+  }
 
 val LocalHand = staticCompositionLocalOf { LightHand }
 
@@ -185,25 +198,30 @@ private fun style(
 
 val HandType =
   Typography(
-    headlineMedium = style(22, 30, FontWeight.SemiBold, -0.01f),
-    headlineSmall = style(18, 24, FontWeight.SemiBold, -0.01f),
-    titleMedium = style(15, 22, FontWeight.SemiBold),
-    bodyLarge = style(15, 24, FontWeight.Normal),
-    bodyMedium = style(14, 20, FontWeight.Normal),
-    labelLarge = style(14, 20, FontWeight.SemiBold),
-    labelMedium = style(12, 18, FontWeight.SemiBold, features = "tnum"),
-    bodySmall = style(12, 18, FontWeight.Normal, features = "tnum")
+    headlineMedium =
+      style(HandTokenType.displaySize, HandTokenType.displayLine, FontWeight.SemiBold, -0.01f),
+    headlineSmall =
+      style(HandTokenType.headingSize, HandTokenType.headingLine, FontWeight.SemiBold, -0.01f),
+    titleMedium = style(HandTokenType.titleSize, HandTokenType.titleLine, FontWeight.SemiBold),
+    bodyLarge = style(HandTokenType.messageSize, HandTokenType.messageLine, FontWeight.Normal),
+    bodyMedium = style(HandTokenType.bodySize, HandTokenType.bodyLine, FontWeight.Normal),
+    labelLarge = style(HandTokenType.bodySize, HandTokenType.bodyLine, FontWeight.SemiBold),
+    labelMedium =
+      style(HandTokenType.metaSize, HandTokenType.metaLine, FontWeight.SemiBold, features = "tnum"),
+    bodySmall =
+      style(HandTokenType.metaSize, HandTokenType.metaLine, FontWeight.Normal, features = "tnum")
   )
 
 val HandMono =
-  style(12, 18, FontWeight.Normal, features = "tnum").copy(fontFamily = FontFamily.Monospace)
+  style(HandTokenType.metaSize, HandTokenType.metaLine, FontWeight.Normal, features = "tnum")
+    .copy(fontFamily = FontFamily.Monospace)
 
 val HandShapes =
   Shapes(
-    extraSmall = RoundedCornerShape(3.dp),
-    small = RoundedCornerShape(4.dp),
-    medium = RoundedCornerShape(6.dp),
-    large = RoundedCornerShape(10.dp)
+    extraSmall = RoundedCornerShape(HandTokenShapes.radiusXS.dp),
+    small = RoundedCornerShape(HandTokenShapes.radiusSM.dp),
+    medium = RoundedCornerShape(HandTokenShapes.radiusMD.dp),
+    large = RoundedCornerShape(HandTokenShapes.radiusLG.dp)
   )
 
 @Composable
