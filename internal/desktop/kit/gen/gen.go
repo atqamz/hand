@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -34,6 +35,14 @@ type source struct {
 	Shapes  map[string]float64 `json:"shapes"`
 	Lengths map[string]float64 `json:"lengths"`
 	Type    map[string]role    `json:"type"`
+	Words   struct {
+		MonoAlphabet string            `json:"monoAlphabet"`
+		MonoUnknown  string            `json:"monoUnknown"`
+		Need         map[string]string `json:"need"`
+		NeedRef      []string          `json:"needRef"`
+		StateEmpty   string            `json:"stateEmpty"`
+	} `json:"words"`
+	Vectors json.RawMessage `json:"vectors"`
 	Desktop struct {
 		Colors  palette            `json:"colors"`
 		Shapes  map[string]float64 `json:"shapes"`
@@ -42,8 +51,9 @@ type source struct {
 }
 
 var (
-	hex  = regexp.MustCompile(`^#[0-9a-f]{6}$`)
-	rgba = regexp.MustCompile(`^rgba\((\d{1,3}), (\d{1,3}), (\d{1,3}), (0|1|0\.\d+)\)$`)
+	hex      = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+	alphabet = regexp.MustCompile(`^[A-Z0-9]+$`)
+	rgba     = regexp.MustCompile(`^rgba\((\d{1,3}), (\d{1,3}), (\d{1,3}), (0|1|0\.\d+)\)$`)
 )
 
 func Render(data []byte) (goSrc, kotlinSrc []byte, err error) {
@@ -102,6 +112,27 @@ func (s *source) check() error {
 				return fmt.Errorf("%s = %v is not a whole number", k, v)
 			}
 		}
+	}
+	w := s.Words
+	if w.StateEmpty == "" {
+		return fmt.Errorf("words.stateEmpty is empty")
+	}
+	if len(w.MonoAlphabet) < 2 || !alphabet.MatchString(w.MonoAlphabet) {
+		return fmt.Errorf("words.monoAlphabet %q is not two or more of A-Z and 0-9", w.MonoAlphabet)
+	}
+	if utf8.RuneCountInString(w.MonoUnknown) != 1 {
+		return fmt.Errorf("words.monoUnknown %q is not one character", w.MonoUnknown)
+	}
+	for k, v := range w.Need {
+		if k == "" || v == "" {
+			return fmt.Errorf("words.need has an empty key or word")
+		}
+	}
+	if len(w.NeedRef) == 0 {
+		return fmt.Errorf("words.needRef is empty")
+	}
+	if len(s.Vectors) == 0 {
+		return fmt.Errorf("vectors is missing")
 	}
 	for k, r := range s.Type {
 		if r.Size != float64(int(r.Size)) || r.Line != float64(int(r.Line)) {
@@ -212,7 +243,24 @@ func (s *source) goFile() []byte {
 	for _, k := range keys(s.Type) {
 		b.WriteString("\t" + upper(k) + " = Role{" + num(s.Type[k].Size) + ", " + num(s.Type[k].Line) + "}\n")
 	}
-	b.WriteString(")\n")
+	b.WriteString(")\n\n")
+	w := s.Words
+	b.WriteString("const (\n\tStateEmptyWord = " + strconv.Quote(w.StateEmpty) + "\n")
+	b.WriteString("\tMonoAlphabet = " + strconv.Quote(w.MonoAlphabet) + "\n")
+	r, _ := utf8.DecodeRuneInString(w.MonoUnknown)
+	b.WriteString("\tMonoUnknown = " + strconv.QuoteRune(r) + "\n)\n\n")
+	b.WriteString("var NeedWords = map[string]string{\n")
+	for _, k := range keys(w.Need) {
+		b.WriteString("\t" + strconv.Quote(k) + ": " + strconv.Quote(w.Need[k]) + ",\n")
+	}
+	b.WriteString("}\n\nvar NeedRefOrder = []string{")
+	for i, k := range w.NeedRef {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(strconv.Quote(k))
+	}
+	b.WriteString("}\n")
 	return []byte(b.String())
 }
 
@@ -257,5 +305,26 @@ func (s *source) kotlinFile() []byte {
 		b.WriteString("  const val " + k + "Line = " + num(s.Type[k].Line) + "\n")
 	}
 	b.WriteString("}\n")
+	w := s.Words
+	b.WriteString("\ninternal object HandTokenWords {\n")
+	b.WriteString("  const val stateEmpty = " + strconv.Quote(w.StateEmpty) + "\n")
+	b.WriteString("  const val monoAlphabet = " + strconv.Quote(w.MonoAlphabet) + "\n")
+	b.WriteString("  const val monoUnknown = " + strconv.QuoteRune([]rune(w.MonoUnknown)[0]) + "\n")
+	b.WriteString("  val need =\n    mapOf(\n")
+	for i, k := range keys(w.Need) {
+		sep := ","
+		if i == len(w.Need)-1 {
+			sep = ""
+		}
+		b.WriteString("      " + strconv.Quote(k) + " to " + strconv.Quote(w.Need[k]) + sep + "\n")
+	}
+	b.WriteString("    )\n  val needRef = listOf(")
+	for i, k := range w.NeedRef {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(strconv.Quote(k))
+	}
+	b.WriteString(")\n}\n")
 	return []byte(b.String())
 }

@@ -31,11 +31,14 @@ func TestRenderRefusesBadSource(t *testing.T) {
 	src := tokensJSON(t)
 	for name, c := range map[string]struct{ from, to string }{
 		"colour":   {`"#1d55c4"`, `"#1D55C4"`},
-		"unknown":  {`"tints"`, `"tintz"`},
+		"field":    {`"tints"`, `"tintz"`},
 		"fraction": {`"radiusLG": 10`, `"radiusLG": 10.5`},
 		"tints":    {`"#407acc", `, ``},
 		"mode":     {`"accentBg": "#e5edfc",`, ``},
 		"alpha":    {`"rgba(20, 23, 26, 0.12)"`, `"rgba(20, 23, 26)"`},
+		"alphabet": {`"monoAlphabet": "ABC`, `"monoAlphabet": "abc`},
+		"unknown":  {`"monoUnknown": "?"`, `"monoUnknown": "??"`},
+		"empty":    {`"stateEmpty": "idle"`, `"stateEmpty": ""`},
 	} {
 		if !strings.Contains(src, c.from) {
 			t.Fatalf("%s: source has no %q", name, c.from)
