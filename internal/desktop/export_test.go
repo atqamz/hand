@@ -184,3 +184,18 @@ func AlertSpan(rs []AlertReceipt) (oldest, newest string) {
 	oldest, newest, _, _, _ = alertSpan(rs)
 	return
 }
+
+type AttemptSpanBar struct {
+	Ref         string
+	Left, Width float32
+	Live        bool
+	Took        time.Duration
+}
+
+func AttemptBars(rows []AttemptRow, now time.Time) (bars []AttemptSpanBar, first, last time.Time) {
+	got, first, last := attemptBars(rows, now)
+	for _, b := range got {
+		bars = append(bars, AttemptSpanBar{b.ref, b.left, b.width, b.live, b.took})
+	}
+	return bars, first, last
+}
