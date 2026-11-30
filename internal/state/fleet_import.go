@@ -437,7 +437,7 @@ func importFiles(ctx context.Context, q importQueryer, offset int64, ids map[int
 }
 
 func importReports(ctx context.Context, q importQueryer) ([]ImportReportRow, error) {
-	rows, err := q.QueryContext(ctx, `SELECT r.id, r.attempt_id, r.task_id, r.status, r.body, r.created_at, t.title FROM report r JOIN task t ON t.id = r.task_id ORDER BY r.id`)
+	rows, err := q.QueryContext(ctx, `SELECT r.id, COALESCE(r.attempt_id, 0), r.task_id, r.status, r.body, r.created_at, t.title FROM report r JOIN task t ON t.id = r.task_id ORDER BY r.id`)
 	if err != nil {
 		return nil, err
 	}

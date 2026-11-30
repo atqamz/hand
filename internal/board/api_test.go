@@ -881,6 +881,41 @@ func TestAPIAckReport(t *testing.T) {
 	testAPIError(t, apiPost(t, h, "/api/v1/report/r1/ack", nil, token, true), http.StatusConflict, "conflict")
 }
 
+func TestAPIAReportWithoutAnAttemptHasNoAttemptRef(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	ctx := context.Background()
+	task, err := fx.st.AddTask(ctx, "hand", "Paperwork", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := fx.st.AddTaskReport(ctx, task.ID, state.ReportDone, "Drafted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := fx.handler()
+	_, got := apiInto[board.APIReportDetail](t, h, "/api/v1/report/"+state.ReportRef(r.ID))
+	if got.Report.Attempt != "" || got.Report.Task != state.TaskRef(task.ID) || got.Report.Summary != "Drafted" {
+		t.Fatalf("report = %+v", got.Report)
+	}
+	_, status := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	found := false
+	for _, it := range status.Needs.Items {
+		if it.Report == state.ReportRef(r.ID) {
+			found = true
+			if it.Attempt != "" || it.Task != state.TaskRef(task.ID) {
+				t.Fatalf("need = %+v", it)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no report need in %+v", status.Needs.Items)
+	}
+	rec := apiPost(t, h, "/api/v1/report/"+state.ReportRef(r.ID)+"/ack", nil, token, true)
+	if _, acked := apiBody[board.APIReportDetail](t, rec); acked.Report.AckedAt == "" {
+		t.Fatalf("ack = %+v", acked.Report)
+	}
+}
+
 func TestAPISendMessage(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	var args []string

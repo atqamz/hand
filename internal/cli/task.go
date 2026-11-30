@@ -243,10 +243,12 @@ func cmdTaskShow(r *runner, args []string) error {
 	}
 	var rep state.Report
 	found := false
+	f := state.ReportFilter{TaskID: id}
 	if ok {
-		if rep, found, err = st.LatestReport(context.Background(), state.ReportFilter{AttemptID: a.ID}); err != nil {
-			return err
-		}
+		f = state.ReportFilter{AttemptID: a.ID}
+	}
+	if rep, found, err = st.LatestReport(context.Background(), f); err != nil {
+		return err
 	}
 	if !found {
 		d.Field("report", "none")
@@ -437,6 +439,17 @@ func transitionCommand(name, to string) handler {
 			}
 			if open > 0 {
 				d.Field("warn", fmt.Sprintf("%s has %d open sub-task(s); they stay as they are: `hand task list`", state.TaskRef(t.ID), open))
+			}
+		}
+		if to == state.StatusDone {
+			_, attempted, err := st.LatestAttempt(context.Background(), id)
+			if err != nil {
+				return err
+			}
+			if _, reported, err := st.LatestReport(context.Background(), state.ReportFilter{TaskID: id}); err != nil {
+				return err
+			} else if !attempted && !reported {
+				d.Field("note", fmt.Sprintf("%s has no report; `%s report add --task %s --status done --file -` adds one", state.TaskRef(t.ID), r.env.command(), state.TaskRef(t.ID)))
 			}
 		}
 		if len(delivered) > 0 {

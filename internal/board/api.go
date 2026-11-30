@@ -2358,7 +2358,9 @@ func apiNeed(w waiting) APINeed {
 	}
 	if w.Report != nil {
 		out.Report = state.ReportRef(w.Report.ID)
-		out.Attempt = state.AttemptRef(w.Report.AttemptID)
+		if w.Report.AttemptID != 0 {
+			out.Attempt = state.AttemptRef(w.Report.AttemptID)
+		}
 		out.Status = w.Report.Status
 		out.CreatedAt = w.Report.CreatedAt
 		out.Excerpt, out.Cut = w.Excerpt, w.Cut
@@ -2573,10 +2575,14 @@ func apiDecision(d state.Decision, pill string) APIDecision {
 }
 
 func apiReport(r state.Report) APIReport {
+	attempt := ""
+	if r.AttemptID != 0 {
+		attempt = state.AttemptRef(r.AttemptID)
+	}
 	return APIReport{
 		Ref:       state.ReportRef(r.ID),
 		Task:      state.TaskRef(r.TaskID),
-		Attempt:   state.AttemptRef(r.AttemptID),
+		Attempt:   attempt,
 		Status:    r.Status,
 		Summary:   r.Summary(),
 		Body:      r.Body,
