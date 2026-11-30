@@ -283,7 +283,7 @@ func TestTheClientWithholdsTheTokenFromAnotherService(t *testing.T) {
 	defer srv.Close()
 	c := goldenClient(t, srv.URL)
 	_, err := c.Status(context.Background(), fleetID)
-	if err == nil || !strings.Contains(err.Error(), "no board for fleet") {
+	if err == nil || !strings.Contains(err.Error(), "no board for fleet") || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("error = %v", err)
 	}
 	if cookies != 0 {
@@ -329,7 +329,7 @@ func TestTheClientRefusesAProofRedirect(t *testing.T) {
 	defer srv.Close()
 	c := goldenClient(t, srv.URL)
 	_, err := c.Status(context.Background(), fleetID)
-	if err == nil || !strings.Contains(err.Error(), "no board for fleet") {
+	if err == nil || !strings.Contains(err.Error(), "no board for fleet") || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("error = %v", err)
 	}
 	if cookies != 0 {
@@ -450,6 +450,9 @@ func TestNewLocalListsAFleetWithoutAToken(t *testing.T) {
 	}
 	if _, err := c.Token(fleetID); err == nil || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("token error = %v", err)
+	}
+	if _, err := c.Token("f000000000000"); err == nil || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
+		t.Fatalf("unknown fleet token error = %v", err)
 	}
 }
 
