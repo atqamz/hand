@@ -192,7 +192,12 @@ private fun OperatorBubble(entry: ChatEntry, fleet: String, zone: TimeZone) {
         Modifier.widthIn(max = OPERATOR_WIDTH)
           .background(
             hand.fill(Tone.Accent),
-            RoundedCornerShape(10.dp, 10.dp, 4.dp, 10.dp)
+            RoundedCornerShape(
+              HandTokenShapes.radiusLG.dp,
+              HandTokenShapes.radiusLG.dp,
+              HandTokenShapes.radiusSM.dp,
+              HandTokenShapes.radiusLG.dp
+            )
           )
           .padding(14.dp, 10.dp, 14.dp, 12.dp)
       ) {
@@ -756,7 +761,7 @@ internal fun ChatComposer(
   val accent = hand.ink(Tone.Accent)
   val interactions = remember { MutableInteractionSource() }
   val focused by interactions.collectIsFocusedAsState()
-  val shape = RoundedCornerShape(10.dp)
+  val shape = HandShapes.large
   val density = LocalDensity.current
   val imeDp = with(density) { WindowInsets.ime.getBottom(density).toDp().value.toInt() }
   val maxText = composerMaxDp(configuration.screenHeightDp, imeDp).dp
@@ -832,7 +837,7 @@ internal fun ChatComposer(
               )
             else -> Spacer(Modifier.weight(1f))
           }
-          val sendShape = RoundedCornerShape(6.dp)
+          val sendShape = HandShapes.medium
           val sendModifier = Modifier.heightIn(min = if (coarse) 44.dp else 32.dp)
           val send: @Composable () -> Unit = {
             Text(if (error.isEmpty()) "Send" else "Retry", style = type.labelLarge)

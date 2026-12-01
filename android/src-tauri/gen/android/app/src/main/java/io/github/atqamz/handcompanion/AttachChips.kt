@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,7 +33,7 @@ internal fun AttachChips(
 ) {
   val hand = LocalHand.current
   val coarse = LocalConfiguration.current.touchscreen != Configuration.TOUCHSCREEN_NOTOUCH
-  val shape = RoundedCornerShape(6.dp)
+  val shape = HandShapes.medium
   Row(
     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp)

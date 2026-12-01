@@ -216,8 +216,10 @@ class HandThemeTest {
       val pairs = mutableListOf<Triple<String, Pair<Color, Color>, Double>>()
       for ((ink, c) in inks) for ((ground, g) in grounds) pairs += Triple("$ink/$ground", c to g, 4.5)
       for (tone in Tone.values()) pairs += Triple("${tone.name}/own fill", hand.ink(tone) to hand.fill(tone), 4.5)
-      pairs += Triple("fg/neutral fill", hand.fg to hand.fill(Tone.Neutral), 4.5)
-      pairs += Triple("muted/neutral fill", hand.muted to hand.fill(Tone.Neutral), 4.5)
+      for (tone in Tone.values()) {
+        pairs += Triple("fg/${tone.name} fill", hand.fg to hand.fill(tone), 4.5)
+        pairs += Triple("muted/${tone.name} fill", hand.muted to hand.fill(tone), 4.5)
+      }
       pairs += Triple("screenFg/screen", hand.screenFg to hand.screen, 4.5)
       pairs += Triple("onPrimary/primary", hand.onPrimary to hand.primary, 4.5)
       for ((ground, g) in grounds) pairs += Triple("lineStrong/$ground", hand.lineStrong to g, 3.0)
