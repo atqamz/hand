@@ -198,7 +198,7 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 		st.Projects = projects
 		f.status[fleetID] = st
 		tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-		least := float32(56 + 68 + 200 + 104 + 132)
+		least := float32(56 + 68 + 260 + 104 + 132)
 		if projects > 1 {
 			least += 96
 		}
@@ -217,8 +217,8 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 			span := delivered.X - state.X + 104
 			if activity, has := tt.Find("Activity"); has {
 				shown++
-				if got := activity.X - title.X; got < 199 {
-					t.Fatalf("%d projects, width %d: Activity leaves the title %.0f, want at least 200", projects, w, got)
+				if got := activity.X - title.X; got < 259 {
+					t.Fatalf("%d projects, width %d: Activity leaves the title %.0f, want at least 260", projects, w, got)
 				}
 				if got := delivered.X - activity.X; got < 79 {
 					t.Fatalf("%d projects, width %d: the Activity column is %.0f wide, want at least 80", projects, w, got)

@@ -176,7 +176,7 @@ func TestAStripThatCannotHoldEveryChipCountsTheRest(t *testing.T) {
 	if shown == 0 || shown == 12 {
 		t.Fatalf("%d of 12 chips fit; want some but not all", shown)
 	}
-	if want := fmt.Sprintf("+%d", 12-shown); !hasTextNode(tt, want) {
+	if want := fmt.Sprintf("+%d more", 12-shown); !hasTextNode(tt, want) {
 		t.Errorf("no %q for the hidden chips in %q", want, tt.Texts())
 	}
 }
@@ -449,7 +449,7 @@ func TestARailThatOverflowsKeepsTheFocusedTicketInViewAndCountsTheRest(t *testin
 			hidden++
 		}
 	}
-	mustText(t, tt, fmt.Sprintf("%d more waiting", hidden))
+	mustText(t, tt, fmt.Sprintf("+%d more", hidden))
 	for range 7 {
 		tt.Key(0, ui.KeyK)
 	}
@@ -635,8 +635,8 @@ func TestAStripThatHoldsEveryListedChipStillCountsWhatTheBoardLeftOut(t *testing
 	if !hasTextNode(tt, "r1") || !hasTextNode(tt, "r2") {
 		t.Fatalf("both chips should fit: %q", tt.Texts())
 	}
-	if !hasTextNode(tt, "+5") {
-		t.Errorf("no +5 for the needs the Board left out of the list: %q", tt.Texts())
+	if !hasTextNode(tt, "+5 more") {
+		t.Errorf("no +5 more for the needs the Board left out of the list: %q", tt.Texts())
 	}
 }
 
@@ -768,7 +768,7 @@ func TestTheOverflowCountKeepsRoomBesideTheLastTicket(t *testing.T) {
 	if shown != 4 {
 		t.Fatalf("%d tickets shown beside the count, want 4 (a fifth would push the count out of the rail)", shown)
 	}
-	mustText(t, tt, "4 more waiting")
+	mustText(t, tt, "+4 more")
 }
 
 func busyDecision(t *testing.T, f *fixture) (*ui.Tester, func()) {
@@ -908,7 +908,7 @@ func TestTheOverflowCountKeepsRoomWhenEveryListedTicketFits(t *testing.T) {
 	if shown != 4 {
 		t.Fatalf("%d tickets shown beside the count, want 4", shown)
 	}
-	mustText(t, tt, "4 more waiting")
+	mustText(t, tt, "+4 more")
 }
 
 func TestAGhostAsksForTheFramesOfItsExit(t *testing.T) {

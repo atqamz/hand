@@ -366,17 +366,20 @@ func TestOnlyNewFleetIsSelectedWhileTheFormShows(t *testing.T) {
 					t.Fatalf("screen %v: New fleet looks like an unselected item", screen)
 				}
 			}
+			idleApp, _, _ := markApp(t, markFixture(t))
+			idleTT := sized(t, idleApp, windowWidth, windowHeight, dark)
+			idleTT.Frame()
+			idle := railPixel(t, idleTT)
 			for _, screen := range []desktop.Screen{desktop.BoardScreen, desktop.TasksScreen} {
 				app, tt := zeroFleetApp(t, noFleets, &newFleetSpy{})
 				tt.SetDark(dark)
 				app.Show(screen)
 				tt.Frame()
-				board, tasks, add := tabPixel(t, tt, "Board"), tabPixel(t, tt, "Tasks"), railPixel(t, tt)
-				if board != tasks {
-					t.Fatalf("with none, screen %v: Board %v and Tasks %v differ", screen, board, tasks)
+				if _, ok := tt.Find("Board"); ok {
+					t.Fatalf("with none, screen %v: a Board tab is drawn", screen)
 				}
-				if add == board {
-					t.Fatalf("with none, screen %v: New fleet looks unselected, or an item looks selected with it", screen)
+				if add := railPixel(t, tt); add == idle {
+					t.Fatalf("with none, screen %v: New fleet looks unselected", screen)
 				}
 			}
 		})

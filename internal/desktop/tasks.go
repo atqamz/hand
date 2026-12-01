@@ -100,7 +100,10 @@ type taskColumn struct {
 	ui.TableColumn
 }
 
-const taskTitleMin = 200
+const (
+	taskTitleMin          = 200
+	taskTitleWithActivity = 260
+)
 
 func (a *App) tableWidth(search bool) *float32 {
 	if search {
@@ -134,7 +137,7 @@ func (a *App) taskColumns(search bool, room float32) []taskColumn {
 		)
 	}
 	activity := taskColumn{"activity", ui.TableColumn{Title: "Activity", Width: 132, MinWidth: 80}}
-	least := activity.Width
+	least := activity.Width + taskTitleWithActivity - taskTitleMin
 	for _, col := range append(cols, tail...) {
 		least += max(col.Width, col.MinWidth)
 	}

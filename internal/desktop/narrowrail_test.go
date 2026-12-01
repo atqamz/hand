@@ -86,7 +86,7 @@ func TestANarrowRailKeepsTheFocusedTicketInViewAndCountsTheRest(t *testing.T) {
 	if got := shown(); got != 4 {
 		t.Fatalf("a 760 high window lists %d tickets, want 4", got)
 	}
-	mustText(t, tt, "5 more waiting")
+	mustText(t, tt, "+5 more")
 	for range 6 {
 		tt.Key(0, ui.KeyK)
 	}
@@ -97,9 +97,9 @@ func TestANarrowRailKeepsTheFocusedTicketInViewAndCountsTheRest(t *testing.T) {
 	if _, ok := tt.Find("Report r1: Report r1"); ok {
 		t.Error("the first ticket stayed beside the seventh")
 	}
-	mustText(t, tt, "5 more waiting")
+	mustText(t, tt, "+5 more")
 	refreshWith(app, tt, f, func(st *desktop.Status) { st.Needs.More = 3 })
-	mustText(t, tt, "8 more waiting")
+	mustText(t, tt, "+8 more")
 	tt.SetSize(880, 600)
 	tt.Frame()
 	if got := shown(); got != 2 {
