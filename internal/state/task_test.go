@@ -448,6 +448,8 @@ func TestReportDeliverablePathsMatchesAbsolutePathSegments(t *testing.T) {
 		{"/a/mydeliverables/x /a/subreports/y /a/reports /a/reports/ /a/reports//x /a/xreports/y", nil},
 		{"https://example.com/reports/x www.example.com/reports/x git@host:org/reports/x.git //host/reports/x", nil},
 		{"/home/a/My Docs/deliverables/out.pdf", nil},
+		{"\"/a/reports/final draft.pdf\" '/a/reports/other one.md' `/a/reports/third one.md`", nil},
+		{"\"/a/reports/final.pdf\" `/a/reports/result_` `/a/reports/x.md.`", []string{"/a/reports/final.pdf", "/a/reports/result_", "/a/reports/x.md."}},
 		{"", nil},
 	}
 	for _, c := range cases {

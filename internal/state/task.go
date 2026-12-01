@@ -369,12 +369,34 @@ func ReportDeliverablePaths(body string) []string {
 		if loc[0] > 0 && !pathStartsHere(body[:loc[0]]) {
 			continue
 		}
-		tok := strings.TrimRight(body[loc[0]:loc[1]], ".:*_!?")
+		tok, ok := pathToken(body, loc[0], loc[1])
+		if !ok {
+			continue
+		}
 		if absolutePath.MatchString(tok) && namesDeliverableDir(tok) && !slices.Contains(out, tok) {
 			out = append(out, tok)
 		}
 	}
 	return out
+}
+
+func pathToken(body string, start, end int) (string, bool) {
+	r, _ := utf8.DecodeLastRuneInString(body[:start])
+	if r == '"' || r == '\'' || r == '`' {
+		line := body[start:]
+		if nl := strings.IndexByte(line, '\n'); nl >= 0 {
+			line = line[:nl]
+		}
+		if i := strings.IndexRune(line, r); i >= 0 {
+			if strings.ContainsFunc(line[:i], unicode.IsSpace) {
+				return "", false
+			}
+			if r == '`' && start+i == end {
+				return line[:i], true
+			}
+		}
+	}
+	return strings.TrimRight(body[start:end], ".:*_!?"), true
 }
 
 func pathStartsHere(before string) bool {
