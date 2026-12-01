@@ -47,9 +47,9 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "Show tasks")
 				return
 			}
-			mustText(t, tt, "Needs", "Tasks", "Chat", "FAILED")
+			mustText(t, tt, "Needs", "Tasks", "Chat", "Fix login")
 			mustNotText(t, tt, "Supervisor")
-			mustNotText(t, tt, "Fix login")
+			mustNotText(t, tt, "FAILED")
 		})
 	}
 	app := newApp(t, goldenFixture(t))
@@ -86,9 +86,11 @@ func TestTheTabsHoldTheirPanelAcrossARepaintAndNeverSwitchThemselves(t *testing.
 	app.Clock = clock
 	app.StartRefresh()
 	tt := sized(t, app, 880, 760, false)
-	if app.Tab != "needs" {
-		t.Fatalf("a fresh window with something waiting opens on %q, want needs", app.Tab)
+	if app.Tab != "tasks" {
+		t.Fatalf("a fresh window with something waiting opens on %q, want tasks", app.Tab)
 	}
+	mustText(t, tt, "Fix login")
+	click(t, tt, "Needs")
 	click(t, tt, "Chat")
 	mustText(t, tt, "Message the supervisor")
 	click(t, tt, "Message the supervisor")
@@ -112,6 +114,27 @@ func TestTheTabsHoldTheirPanelAcrossARepaintAndNeverSwitchThemselves(t *testing.
 	mustNotText(t, tt, "Message the supervisor")
 	click(t, tt, "Tasks")
 	mustText(t, tt, "Fix login")
+}
+
+func TestAFreshNarrowWindowOpensOnTasksWhateverWaits(t *testing.T) {
+	for name, change := range map[string]func(*fixture){
+		"waiting": nil,
+		"quiet":   noNeeds,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := goldenFixture(t)
+			if change != nil {
+				change(f)
+			}
+			app := newApp(t, f)
+			tt := sized(t, app, 880, 760, false)
+			if app.Tab != "tasks" {
+				t.Fatalf("a fresh window opens on %q, want tasks", app.Tab)
+			}
+			mustText(t, tt, "Fix login")
+			mustNotText(t, tt, "Message the supervisor")
+		})
+	}
 }
 
 func TestTheSheetOpensFromTheMastheadAndClosesOnEscapeOrAPick(t *testing.T) {
@@ -615,7 +638,7 @@ func TestTheBoardErrorCardShowsOnNarrowChat(t *testing.T) {
 	f.fail = &desktop.APIError{Status: 503, Code: "unavailable", Message: "the board is restarting"}
 	app := newApp(t, f)
 	tt := sized(t, app, 880, 760, false)
-	tt.Frame()
+	click(t, tt, "Chat")
 	mustText(t, tt, "The board could not be read", "the board is restarting", "Message the supervisor")
 	st := f.status[fleetID]
 	st.Needs.Items, st.Needs.Waiting = nil, 0
@@ -728,7 +751,7 @@ func TestScenesNarrow(t *testing.T) {
 			height int
 			tab    string
 		}{
-			{"39-narrow-needs-880x760", 880, 760, ""},
+			{"39-narrow-needs-880x760", 880, 760, "Needs"},
 			{"40-narrow-tasks-880x760", 880, 760, "Tasks"},
 			{"41-narrow-chat-820x700", 820, 700, "Chat"},
 		} {

@@ -302,10 +302,7 @@ const (
 )
 
 func (a *App) defaultTab() string {
-	if a.waitingNeeds() > 0 {
-		return tabNeeds
-	}
-	return tabChat
+	return tabTasks
 }
 
 func (a *App) tab() string {

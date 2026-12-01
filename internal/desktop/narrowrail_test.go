@@ -21,6 +21,7 @@ func manyReports(n int) []desktop.Need {
 
 func TestTheNarrowRailStacksItsTicketsDownTheWindow(t *testing.T) {
 	tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, false)
+	click(t, tt, "Needs")
 	tt.Frame()
 	labels := []string{"Decision d1: " + decisionTitle, "Report r1: " + reportTitle}
 	first, ok := tt.Find(labels[0])
@@ -51,6 +52,7 @@ func TestTheNarrowRailStacksItsTicketsDownTheWindow(t *testing.T) {
 
 func TestANarrowTicketClickOpensItAndJKMoveTheOpenOne(t *testing.T) {
 	tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, false)
+	click(t, tt, "Needs")
 	click(t, tt, "Decision d1: "+decisionTitle)
 	mustText(t, tt, "Ticket 2 of 4", "Send answer")
 	tt.Key(0, ui.KeyK)
@@ -71,6 +73,7 @@ func TestANarrowRailKeepsTheFocusedTicketInViewAndCountsTheRest(t *testing.T) {
 	f := withItems(t, manyReports(9)...)
 	app := newApp(t, f)
 	tt := sized(t, app, 880, 760, false)
+	click(t, tt, "Needs")
 	tt.Frame()
 	shown := func() (n int) {
 		for i := 1; i <= 9; i++ {
@@ -108,6 +111,7 @@ func TestANarrowTicketThatClearsLeavesAtOnce(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := sized(t, app, 880, 760, false)
+	click(t, tt, "Needs")
 	tt.Frame()
 	mustText(t, tt, "Decision d1: "+decisionTitle)
 	refreshWith(app, tt, f, withoutRef("d1"))
@@ -124,6 +128,7 @@ func TestANarrowTicketThatClearsLeavesAtOnce(t *testing.T) {
 
 func TestANarrowTicketIsATabStopThatEnterOpens(t *testing.T) {
 	tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, false)
+	click(t, tt, "Needs")
 	tt.Frame()
 	label := "Decision d1: " + decisionTitle
 	for range 20 {
@@ -144,6 +149,7 @@ func TestTheNarrowListHoldsTwoThreeOrFourRowsByHeight(t *testing.T) {
 	for _, tc := range []struct{ height, rows int }{{600, 2}, {637, 2}, {638, 3}, {683, 3}, {684, 4}, {900, 4}} {
 		t.Run(fmt.Sprint(tc.height), func(t *testing.T) {
 			tt := sized(t, newApp(t, withItems(t, manyReports(9)...)), 880, tc.height, false)
+			click(t, tt, "Needs")
 			tt.Frame()
 			got := 0
 			for i := 1; i <= 9; i++ {
@@ -162,6 +168,7 @@ func TestAnAnsweredNarrowTicketStaysInertOnAClick(t *testing.T) {
 	f := goldenFixture(t)
 	f.keepNeeds = true
 	tt := sized(t, newApp(t, f), 880, 760, false)
+	click(t, tt, "Needs")
 	label := "Decision d1: " + decisionTitle
 	click(t, tt, label)
 	click(t, tt, "Yes, keep it")
@@ -175,6 +182,7 @@ func TestAnAnsweredNarrowTicketStaysInertOnAClick(t *testing.T) {
 
 func TestAClickOnTheOpenNarrowTicketClosesItAndKeepsTheFocusThere(t *testing.T) {
 	tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, false)
+	click(t, tt, "Needs")
 	label := "Report r1: " + reportTitle
 	click(t, tt, label)
 	mustText(t, tt, "Ticket 3 of 4")
