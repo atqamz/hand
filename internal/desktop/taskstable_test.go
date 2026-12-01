@@ -198,7 +198,7 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 		st.Projects = projects
 		f.status[fleetID] = st
 		tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-		least := float32(56 + 68 + 200 + 104 + 132)
+		least := float32(56 + 68 + 260 + 104 + 132)
 		if projects > 1 {
 			least += 96
 		}
@@ -217,8 +217,12 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 			span := delivered.X - state.X + 104
 			if activity, has := tt.Find("Activity"); has {
 				shown++
-				if got := activity.X - title.X; got < 199 {
-					t.Fatalf("%d projects, width %d: Activity leaves the title %.0f, want at least 200", projects, w, got)
+				next := activity.X
+				if project, ok := tt.Find("Project"); ok && projects > 1 {
+					next = project.X
+				}
+				if got := next - title.X; got < 259 {
+					t.Fatalf("%d projects, width %d: Activity leaves the title %.0f, want at least 260", projects, w, got)
 				}
 				if got := delivered.X - activity.X; got < 79 {
 					t.Fatalf("%d projects, width %d: the Activity column is %.0f wide, want at least 80", projects, w, got)
@@ -232,6 +236,36 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 		}
 		if shown == 0 || left == 0 {
 			t.Errorf("%d projects: Activity was shown at %d widths and left out at %d, want both", projects, shown, left)
+		}
+	}
+}
+
+func TestAResizedTitleKeepsActivityOutUntilItIsWideEnough(t *testing.T) {
+	has := func(titleW float32, width int) bool {
+		app := newApp(t, taskFixture(t))
+		view := sized(t, app, width, windowHeight, false)
+		desktop.SetTaskColumnWidth(app, "title", titleW)
+		for range 4 {
+			view.Frame()
+		}
+		_, ok := view.Find("Activity")
+		return ok
+	}
+	for _, c := range []struct {
+		title float32
+		width int
+		want  bool
+	}{
+		{200, 1700, false},
+		{259, 1700, false},
+		{300, 1700, true},
+		{300, desktop.MinWindowWidth, true},
+		{400, 1500, false},
+		{400, 1560, true},
+		{400, 1700, true},
+	} {
+		if got := has(c.title, c.width); got != c.want {
+			t.Errorf("title dragged to %.0f px in a %d px window: Activity shown %v, want %v", c.title, c.width, got, c.want)
 		}
 	}
 }

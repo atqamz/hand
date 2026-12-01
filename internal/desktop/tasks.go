@@ -100,7 +100,10 @@ type taskColumn struct {
 	ui.TableColumn
 }
 
-const taskTitleMin = 200
+const (
+	taskTitleMin          = 200
+	taskTitleWithActivity = 260
+)
 
 func (a *App) tableWidth(search bool) *float32 {
 	if search {
@@ -117,7 +120,7 @@ func (a *App) taskRoom(c *ui.Context, search bool) float32 {
 	return w
 }
 
-func (a *App) taskColumns(search bool, room float32) []taskColumn {
+func (a *App) taskColumns(search bool, room float32, user map[string]float32) []taskColumn {
 	cols := []taskColumn{
 		{"state", ui.TableColumn{Title: "State", Width: 56, Fixed: true}},
 		{"ref", ui.TableColumn{Title: "Ref", Width: kit.RefWidth + kit.Space20, Fixed: true}},
@@ -134,18 +137,29 @@ func (a *App) taskColumns(search bool, room float32) []taskColumn {
 		)
 	}
 	activity := taskColumn{"activity", ui.TableColumn{Title: "Activity", Width: 132, MinWidth: 80}}
+	title := float32(taskTitleWithActivity)
+	if w, ok := user["title"]; ok {
+		title = max(w, taskTitleMin)
+	}
 	least := activity.Width
 	for _, col := range append(cols, tail...) {
-		least += max(col.Width, col.MinWidth)
+		w := max(col.Width, col.MinWidth)
+		if u, ok := user[col.kind]; ok && !col.Fixed {
+			w = max(u, col.MinWidth)
+		}
+		if col.kind == "title" {
+			w = title
+		}
+		least += w
 	}
-	if room >= least {
+	if room >= least && title >= taskTitleWithActivity {
 		cols = append(cols, activity)
 	}
 	return append(cols, tail...)
 }
 
 func (a *App) taskTable(c *ui.Context, p palette, st *ui.ListState, lines []taskLine, search bool) ui.Element {
-	cols := a.taskColumns(search, a.taskRoom(c, search))
+	cols := a.taskColumns(search, a.taskRoom(c, search), st.Columns.Widths)
 	heads := make([]ui.TableColumn, len(cols))
 	for i, col := range cols {
 		heads[i] = col.TableColumn

@@ -501,8 +501,8 @@ func (a *App) railList(c *ui.Context, k kit.Colors, items []Need, open, focus st
 			}
 		}
 		if hidden > 0 {
-			ui.Textf(c, "+%d", hidden).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).
-				Padding(kit.Space4, kit.Space4).Label(fmt.Sprintf("%d more waiting", hidden))
+			ui.Textf(c, "+%d more", hidden).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).
+				Padding(kit.Space4, kit.Space4)
 		}
 	})
 }
@@ -675,8 +675,8 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 			}
 		}
 		if hidden > 0 {
-			ui.Textf(c, "+%d", hidden).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).
-				Padding(kit.Space8, kit.Space4).Label(fmt.Sprintf("%d more waiting", hidden))
+			ui.Textf(c, "+%d more", hidden).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).
+				Padding(kit.Space8, kit.Space4)
 		}
 	})
 	for i, s := range slots {
@@ -693,7 +693,7 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 	}
 }
 
-const railMoreWidth = 56
+const railMoreWidth = 88
 
 func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	title := "Waiting"
@@ -721,7 +721,7 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 				ui.Textf(c, "%d more waiting", n).FontSize(kit.Meta.Size).TextColor(k.Muted)
 			}
 		} else if rest := len(items) - shown + a.Status.Needs.More; rest > 0 {
-			ui.Textf(c, "+%d", rest).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
+			ui.Textf(c, "+%d more", rest).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
 		}
 	}, func() { a.clearedToday(c, k) })
 }

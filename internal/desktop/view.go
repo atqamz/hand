@@ -289,7 +289,11 @@ func (a *App) toggleSheet() {
 }
 
 func (a *App) boardShown() bool {
-	if a.Model == nil || a.Fleet.ID == "" || a.nfOpen || a.rfOpen || a.refusal() != "" {
+	return a.fleetOpen() && !a.nfOpen && !a.rfOpen
+}
+
+func (a *App) fleetOpen() bool {
+	if a.Model == nil || a.Fleet.ID == "" || a.refusal() != "" {
 		return false
 	}
 	return a.remoteFleet() || !a.auth && !a.Starting && a.StartErr == ""
@@ -390,10 +394,12 @@ func (a *App) masthead(c *ui.Context, k kit.Colors, p palette) {
 		return
 	}
 	var tabs []kit.Tab
-	for _, s := range a.sections(p) {
-		n := s.item
-		tabs = append(tabs, kit.Tab{Key: n.Key, Label: n.Label, Keys: n.Keys, Current: n.Current,
-			Count: n.Count, CountBG: n.CountBG, CountFG: n.CountFG, Dot: n.Dot})
+	if a.fleetOpen() {
+		for _, s := range a.sections(p) {
+			n := s.item
+			tabs = append(tabs, kit.Tab{Key: n.Key, Label: n.Label, Keys: n.Keys, Current: n.Current,
+				Count: n.Count, CountBG: n.CountBG, CountFG: n.CountFG, Dot: n.Dot})
+		}
 	}
 	pick := func(key string) {
 		for _, s := range a.sections(p) {
