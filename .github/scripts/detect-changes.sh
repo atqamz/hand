@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -eu
-go=false android=false workflows=false desktop=false render=false iroh=false setup=false e2e_install=false e2e_harness=false docs=false
+go=false android=false workflows=false desktop=false render=false iroh=false setup=false e2e_install=false e2e_harness=false laws=false docs=false
 emit() {
-  for line in "go=$go" "android=$android" "workflows=$workflows" "desktop=$desktop" "render=$render" "iroh=$iroh" "setup=$setup" "e2e_install=$e2e_install" "e2e_harness=$e2e_harness" "docs=$docs"; do
+  for line in "go=$go" "android=$android" "workflows=$workflows" "desktop=$desktop" "render=$render" "iroh=$iroh" "setup=$setup" "e2e_install=$e2e_install" "e2e_harness=$e2e_harness" "laws=$laws" "docs=$docs"; do
     echo "$line"
     echo "$line" >> "${GITHUB_OUTPUT:-/dev/null}"
   done
 }
 if [ "${EVENT:-}" = "workflow_dispatch" ]; then
   case "${AREA:-all}" in
-    all) go=true android=true workflows=true desktop=true render=true iroh=true setup=true e2e_install=true e2e_harness=true ;;
+    all) go=true android=true workflows=true desktop=true render=true iroh=true setup=true e2e_install=true e2e_harness=true laws=true ;;
     go) go=true ;;
     android) android=true workflows=true ;;
     desktop) desktop=true ;;
@@ -18,6 +18,7 @@ if [ "${EVENT:-}" = "workflow_dispatch" ]; then
     setup) setup=true ;;
     e2e-install) e2e_install=true ;;
     e2e-harness) e2e_harness=true ;;
+    laws) laws=true ;;
     *) echo "unknown area: $AREA" >&2; exit 1 ;;
   esac
   emit
@@ -69,10 +70,13 @@ while IFS= read -r -d '' file; do
     internal/harness/* | internal/luvus/* | internal/cli/attempt*.go | internal/cli/supervisor*.go | internal/e2e/* | .github/e2e/versions.env | .github/e2e/install-*.sh | .github/workflows/e2e-harness.yaml | .github/workflows/check.yaml) e2e_harness=true ;;
   esac
   case "$file" in
+    laws/* | internal/state/closable.go | internal/state/task.go | internal/state/attempt.go | internal/state/report.go | internal/state/modelconf_test.go | .github/workflows/check.yaml) laws=true ;;
+  esac
+  case "$file" in
     docs/* | README.md | www/* | .github/workflows/publish.yaml) docs=true ;;
   esac
 done <"$list"
 if [ "${EVENT:-}" = "push" ]; then
-  desktop=true render=false setup=false e2e_install=false e2e_harness=false
+  desktop=true render=false setup=false e2e_install=false e2e_harness=false laws=false
 fi
 emit

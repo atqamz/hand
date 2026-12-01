@@ -11,7 +11,7 @@ on:
         description: The area to run by hand.
         required: true
         type: choice
-        options: [all, go, android, desktop, render, iroh, setup, e2e-install, e2e-harness]
+        options: [all, go, android, desktop, render, iroh, setup, e2e-install, e2e-harness, laws]
         default: all
 
 permissions:
@@ -36,6 +36,7 @@ jobs:
       setup: ${{ steps.diff.outputs.setup }}
       e2e_install: ${{ steps.diff.outputs.e2e_install }}
       e2e_harness: ${{ steps.diff.outputs.e2e_harness }}
+      laws: ${{ steps.diff.outputs.laws }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -596,6 +597,58 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/setup.yaml
+
+  laws:
+    name: "[CI] Laws"
+    needs: detect-changes
+    if: github.event_name != 'push' && needs.detect-changes.outputs.laws == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BEND_NO_TELEMETRY: "1"
+      BEND_VERSION: 2.0.40
+      BEND_SHA256: c9ff8d67bd903fb6ad9a26b43d8a62c01021de82a44d55ce4a3dcd4732113d6b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install Bend
+        run: |
+          set -eu
+          name=bend-$BEND_VERSION-linux-x64.tar.gz
+          dir=$RUNNER_TEMP/bend
+          mkdir "$dir"
+          cd "$dir"
+          for attempt in 1 2 3 4; do
+            curl --proto '=https' --tlsv1.2 -fsSLO --connect-timeout 20 --max-time 120 "https://github.com/bendlang/bend/releases/download/v$BEND_VERSION/$name" && break
+            test "$attempt" -lt 4
+            sleep $((attempt * 5))
+          done
+          echo "$BEND_SHA256  $name" | sha256sum -c -
+          tar -xzf "$name"
+          echo "$dir/bend/bin" >> "$GITHUB_PATH"
+      - name: No bare constructor pattern
+        run: |
+          if grep -nE '^[[:space:]]*case[[:space:]]+[A-Z][A-Za-z0-9_]*[[:space:]]*:' laws/*.bend; then
+            echo "bare constructor pattern: write case C.Red{}: (upstream issue 1328)"
+            exit 1
+          fi
+      - name: The generated matches are current
+        run: |
+          python3 -I laws/gen.py
+          git diff --exit-code laws/
+      - name: The proof checks
+        run: |
+          out=$(bend laws/PROOF.bend --check-only)
+          echo "$out"
+          printf '%s\n' "$out" | grep -qx 'ALL PROOFS CHECK'
+      - run: bend laws/oracle.bend -o "$RUNNER_TEMP/oracle"
+      - run: go test -count=1 -run '^TestBendModelConformance$' ./internal/state
+        env:
+          BEND_ORACLE: ${{ runner.temp }}/oracle
 
   e2e-install:
     name: "[CI] E2E Install"
