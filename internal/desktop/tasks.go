@@ -141,11 +141,14 @@ func (a *App) taskColumns(search bool, room float32, user map[string]float32) []
 	if w, ok := user["title"]; ok {
 		title = max(w, taskTitleMin)
 	}
-	least := activity.Width + title - taskTitleMin
+	least := activity.Width
 	for _, col := range append(cols, tail...) {
 		w := max(col.Width, col.MinWidth)
 		if u, ok := user[col.kind]; ok && !col.Fixed {
 			w = max(u, col.MinWidth)
+		}
+		if col.kind == "title" {
+			w = title
 		}
 		least += w
 	}

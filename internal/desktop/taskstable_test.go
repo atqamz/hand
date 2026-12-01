@@ -241,9 +241,9 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 }
 
 func TestAResizedTitleKeepsActivityOutUntilItIsWideEnough(t *testing.T) {
-	has := func(titleW float32) bool {
+	has := func(titleW float32, width int) bool {
 		app := newApp(t, taskFixture(t))
-		view := sized(t, app, 1700, windowHeight, false)
+		view := sized(t, app, width, windowHeight, false)
 		desktop.SetTaskColumnWidth(app, "title", titleW)
 		for range 4 {
 			view.Frame()
@@ -251,14 +251,22 @@ func TestAResizedTitleKeepsActivityOutUntilItIsWideEnough(t *testing.T) {
 		_, ok := view.Find("Activity")
 		return ok
 	}
-	if has(200) {
-		t.Error("Activity shows with the title dragged to 200 px")
-	}
-	if has(259) {
-		t.Error("Activity shows with the title dragged to 259 px")
-	}
-	if !has(300) {
-		t.Error("Activity is left out of a 1700 px table with the title at 300 px")
+	for _, c := range []struct {
+		title float32
+		width int
+		want  bool
+	}{
+		{200, 1700, false},
+		{259, 1700, false},
+		{300, 1700, true},
+		{300, desktop.MinWindowWidth, true},
+		{400, 1500, false},
+		{400, 1560, true},
+		{400, 1700, true},
+	} {
+		if got := has(c.title, c.width); got != c.want {
+			t.Errorf("title dragged to %.0f px in a %d px window: Activity shown %v, want %v", c.title, c.width, got, c.want)
+		}
 	}
 }
 
