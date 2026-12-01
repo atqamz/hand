@@ -18,7 +18,7 @@ const (
 	chatLow    = 400
 	chatHigh   = 720
 	blockedMax = 180
-	headRow    = 460
+	headRow    = 470
 )
 
 func chatWidth(pref, total, viewport float32) float32 {
@@ -236,7 +236,11 @@ func (a *App) knownSupervisor() *Supervisor {
 
 func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 	sup := a.Status.Supervisor
-	own := sup != nil && sup.Status == "running" && a.Models.Switching == "" && width < headRow
+	need := float32(headRow)
+	if a.viewerOpen() && !a.narrow {
+		need += kit.Control + kit.Space8
+	}
+	own := sup != nil && sup.Status == "running" && a.Models.Switching == "" && width < need
 	below := a.known() && (sup == nil || a.Models.Switching != "" || own)
 	head := ui.Column(c).FillWidth().Label("Supervisor")
 	if below {

@@ -26,6 +26,13 @@ func headCases() []headCase {
 		{"chat-360", 1440, 900, 1, false, 360},
 		{"chat-459", 1440, 900, 1, false, 459},
 		{"chat-460", 1440, 900, 1, false, 460},
+		{"chat-464", 1440, 900, 1, false, 464},
+		{"chat-470", 1440, 900, 1, false, 470},
+		{"chat-464-page", 1440, 900, 1, true, 464},
+		{"chat-480-page", 1440, 900, 1, true, 480},
+		{"chat-504-page", 1440, 900, 1, true, 504},
+		{"chat-509-page", 1440, 900, 1, true, 509},
+		{"chat-510-page", 1440, 900, 1, true, 510},
 	}
 }
 
@@ -65,6 +72,42 @@ func TestTheSupervisorHeadShowsTheWholeModelName(t *testing.T) {
 				got := modelWidth(t, headTester(t, hc, dark))
 				if got < whole-0.5 {
 					t.Errorf("the model name is %.1f px wide, clipped from %.1f", got, whole)
+				}
+			})
+		}
+	}
+}
+
+func headHeight(t *testing.T, tt *ui.Tester) float32 {
+	t.Helper()
+	r, ok := tt.Find("Supervisor")
+	if !ok {
+		t.Fatal("no supervisor head")
+	}
+	return r.H
+}
+
+func TestTheModelNameStaysInTheHeadRowWhereItFits(t *testing.T) {
+	cases := []struct {
+		hc  headCase
+		own bool
+	}{
+		{headCase{"a", 1440, 900, 1, false, 464}, true},
+		{headCase{"b", 1440, 900, 1, false, 472}, false},
+		{headCase{"c", 1440, 900, 1, false, 640}, false},
+		{headCase{"d", 1440, 900, 1, true, 504}, true},
+		{headCase{"e", 1440, 900, 1, true, 512}, false},
+		{headCase{"f", 1440, 900, 1, true, 640}, false},
+	}
+	for _, c := range cases {
+		for _, dark := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s-%v-%v/%s", c.hc.name, c.hc.page, c.hc.chat, theme(dark)), func(t *testing.T) {
+				wide := c.hc
+				wide.chat = 720
+				one := headHeight(t, headTester(t, wide, dark))
+				got := headHeight(t, headTester(t, c.hc, dark))
+				if own := got > one+1; own != c.own {
+					t.Errorf("head is %.1f px high against %.1f in one row: own row %v, want %v", got, one, own, c.own)
 				}
 			})
 		}
