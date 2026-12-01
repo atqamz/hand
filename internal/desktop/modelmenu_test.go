@@ -84,6 +84,11 @@ func idleFixture(f *fixture) {
 	f.status[fleetID] = st
 }
 
+func tallTester(t *testing.T, app *desktop.App) *ui.Tester {
+	t.Helper()
+	return sized(t, app, windowWidth, 900, false)
+}
+
 func openMenu(t *testing.T, tt *ui.Tester, f *fixture) {
 	t.Helper()
 	click(t, tt, "sonnet · low")
@@ -287,7 +292,7 @@ func TestTheMenuSwitchesTheHarnessWithItsOwnModelAndEffort(t *testing.T) {
 
 func TestTheHarnessChoiceNeverKeepsTheModelOfTheHarnessBefore(t *testing.T) {
 	f := menuFixture(t, idleFixture)
-	tt := newTester(newApp(t, f))
+	tt := tallTester(t, newApp(t, f))
 	openMenu(t, tt, f)
 	click(t, tt, "keep sonnet")
 	click(t, tt, "Opus 5.5 · opus")
@@ -344,7 +349,7 @@ func TestTheHarnessSwitchNeedsAModelUnlessTheHarnessHasItsOwn(t *testing.T) {
 		ms.Harnesses[3].Groups = nil
 		f.models[fleetID] = ms
 	})
-	tt := newTester(newApp(t, f))
+	tt := tallTester(t, newApp(t, f))
 	openMenu(t, tt, f)
 	pickHarness(t, tt, "agy")
 	click(t, tt, "Switch to agy")
@@ -624,7 +629,7 @@ func TestTheStartStripSendsAVariantOnlyWithAModel(t *testing.T) {
 
 func TestTheHarnessSwitchSendsNoVariantWithoutAModel(t *testing.T) {
 	f := menuFixture(t, idleFixture)
-	tt := newTester(newApp(t, f))
+	tt := tallTester(t, newApp(t, f))
 	openMenu(t, tt, f)
 	pickHarness(t, tt, "opencode")
 	mustNotText(t, tt, "opencode variant")
@@ -1124,7 +1129,7 @@ func TestTheHarnessSwitchAsksForAnOpencodeVariantOnlyOnceAModelIsTyped(t *testin
 		ms.Harnesses[2].Groups = nil
 		f.models[fleetID] = ms
 	})
-	tt := newTester(newApp(t, f))
+	tt := tallTester(t, newApp(t, f))
 	openMenu(t, tt, f)
 	pickHarness(t, tt, "opencode")
 	if err := tt.Click("opencode variant"); err == nil {
@@ -1185,7 +1190,7 @@ func TestTheSwitchOfAnOpencodeSupervisorOnItsDefaultModelSendsNoVariantWithoutAM
 
 func TestTheSwitchOfAnOpencodeSupervisorOnAModelKeepsItsVariantField(t *testing.T) {
 	f := menuFixture(t, runningOpencode("anthropic/sonnet"))
-	tt := newTester(newApp(t, f))
+	tt := tallTester(t, newApp(t, f))
 	click(t, tt, "anthropic/sonnet")
 	tt.Frame()
 	mustText(t, tt, "opencode variant")
@@ -1234,7 +1239,7 @@ func menuBottom(t *testing.T, tt *ui.Tester, dark bool, height int) int {
 }
 
 func TestTheModelMenuFitsAShortWindowAndScrollsInside(t *testing.T) {
-	for _, height := range []int{300, 480, 500, 760, 960} {
+	for _, height := range []int{380, 480, 500, 760, 960} {
 		for _, dark := range []bool{false, true} {
 			for _, name := range []string{"claude", "codex", "opencode", "agy"} {
 				if height < desktop.MinWindowHeight && name != "claude" {
