@@ -1050,3 +1050,41 @@ func TestABareFleetDelegatesTheNoLongerPairedAnswer(t *testing.T) {
 		t.Fatalf("bare revoked: %d, notice %q", rep.Code, goneNotice(rep))
 	}
 }
+
+func TestAHostLevelReadWithOnlyRevokedCookiesIsAnsweredAsNoLongerPaired(t *testing.T) {
+	r := newPeerRig(t, "alpha", "bravo")
+	a, b := r.fleets[0], r.fleets[1]
+	cA, cB := r.mustPair(r.as(peerA), a), r.mustPair(r.as(peerA), b)
+	r.revoke(a, cA)
+	for _, path := range []string{"/api/v1/meta", "/api/v1/fleets"} {
+		rep := r.as(peerA).do("GET", path, nil, nil, cA)
+		if rep.Code != http.StatusForbidden || !strings.Contains(goneNotice(rep), "no longer paired") {
+			t.Fatalf("%s with the revoked cookie alone = %d, notice %q", path, rep.Code, goneNotice(rep))
+		}
+		if rep := r.as(peerA).do("GET", path, nil, nil, cA, cB); rep.Code != http.StatusOK {
+			t.Fatalf("%s beside a live cookie = %d", path, rep.Code)
+		}
+		if rep := r.as(peerB).do("GET", path, nil, nil, cB); rep.Code != http.StatusForbidden || goneNotice(rep) != "" {
+			t.Fatalf("%s from another endpoint = %d, notice %q", path, rep.Code, goneNotice(rep))
+		}
+		if rep := r.as(peerA).do("GET", path, nil, nil); rep.Code != http.StatusForbidden || goneNotice(rep) != "" {
+			t.Fatalf("%s with no cookie = %d, notice %q", path, rep.Code, goneNotice(rep))
+		}
+	}
+}
+
+func TestAFleetReadWithOnlyTheRevokedCookieIsAnsweredAsNoLongerPaired(t *testing.T) {
+	r := newPeerRig(t, "alpha", "bravo")
+	a, b := r.fleets[0], r.fleets[1]
+	cA, cB := r.mustPair(r.as(peerA), a), r.mustPair(r.as(peerA), b)
+	r.revoke(a, cA)
+	for _, path := range []string{"status", "events"} {
+		rep := r.as(peerA).do("GET", "/"+a.id+"/api/v1/"+path, nil, nil, cA)
+		if rep.Code != http.StatusForbidden || !strings.Contains(goneNotice(rep), "no longer paired") {
+			t.Fatalf("%s with the revoked cookie alone = %d, notice %q", path, rep.Code, goneNotice(rep))
+		}
+		if rep := r.as(peerA).do("GET", "/"+a.id+"/api/v1/"+path, nil, nil, cA, cB); rep.Code != http.StatusUnauthorized {
+			t.Fatalf("%s beside a live cookie = %d", path, rep.Code)
+		}
+	}
+}

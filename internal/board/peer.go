@@ -221,6 +221,16 @@ func carriesCompanionCookie(r *http.Request) bool {
 	return slices.ContainsFunc(r.Cookies(), func(c *http.Cookie) bool { return strings.HasPrefix(c.Name, companionName+"_") })
 }
 
+func (p *Peer) gone(r *http.Request) bool {
+	if r.URL.Path != apiPrefix+"/meta" && r.URL.Path != apiPrefix+"/fleets" {
+		return p.h.companionGone(fleetID(r.URL.Path), r)
+	}
+	return slices.ContainsFunc(r.Cookies(), func(c *http.Cookie) bool {
+		id, ok := strings.CutPrefix(c.Name, companionName+"_")
+		return ok && p.h.companionGone(id, r)
+	})
+}
+
 func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	harden(w)
 	c := peerOf(r)
@@ -264,7 +274,7 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		hostFail(w, http.StatusTooManyRequests, "This connection has asked for too much before pairing. Pair this Companion first, or open a new connection.")
 	case funnel:
 		hostFail(w, http.StatusForbidden, funnelRefusal)
-	case !public && !proved && p.h.companionGone(fleetID(r.URL.Path), r):
+	case !public && !proved && p.gone(r):
 		msg := sessionFaults(companionGone, true)
 		w.Header().Set("X-Hand-Error", url.PathEscape(msg))
 		hostFail(w, http.StatusForbidden, msg)
