@@ -56,6 +56,10 @@
 !/.opencode/
 !/.opencode/**
 
+# The Impeccable engine binary is not tracked: its launcher finds it in
+# ~/.impeccable or downloads it, checked against engine-checksums.txt.
+/.*/skills/impeccable/scripts/bin/
+
 # Impeccable artifacts: the folder is entered, its children are ignored
 # except the ones named here.
 !/.impeccable/
