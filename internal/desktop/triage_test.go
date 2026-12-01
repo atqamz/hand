@@ -99,6 +99,7 @@ func TestPagingOntoATicketThatTakesNoBodyKeepsTheFocusThereForTheNextKey(t *test
 
 func TestTheNarrowNeedsTabPagesToo(t *testing.T) {
 	tt := sized(t, newApp(t, goldenFixture(t)), 780, 760, false)
+	click(t, tt, "Needs")
 	mustText(t, tt, "Ticket 1 of 4")
 	click(t, tt, "Next")
 	tt.Frame()

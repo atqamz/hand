@@ -465,7 +465,7 @@ func TestARailThatOverflowsKeepsTheFocusedTicketInViewAndCountsTheRest(t *testin
 func TestTheNarrowNeedsTabHoldsTheRailAndOtherTabsTheStrip(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := sized(t, app, 780, 760, false)
-	tt.Frame()
+	click(t, tt, "Needs")
 	mustText(t, tt, "View a2")
 	if hasTextNode(tt, "Waiting") {
 		t.Fatalf("the Needs tab shows the strip: %q", tt.Texts())
@@ -598,6 +598,9 @@ func TestScenesTheRailAndTheStrip(t *testing.T) {
 				}
 				app := newApp(t, needsWith(t, change))
 				tt := sized(t, app, sc.width, sc.height, dark)
+				if sc.width < kit.BoardWidth {
+					click(t, tt, "Needs")
+				}
 				tt.Frame()
 				if sc.play != nil {
 					sc.play(app, tt)
