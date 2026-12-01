@@ -199,3 +199,10 @@ func AttemptBars(rows []AttemptRow, now time.Time) (bars []AttemptSpanBar, first
 	}
 	return bars, first, last
 }
+
+func SetTaskColumnWidth(a *App, id string, w float32) {
+	if a.taskList.Columns.Widths == nil {
+		a.taskList.Columns.Widths = map[string]float32{}
+	}
+	a.taskList.Columns.Widths[id] = w
+}

@@ -693,7 +693,7 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 	}
 }
 
-const railMoreWidth = 56
+const railMoreWidth = 88
 
 func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	title := "Waiting"

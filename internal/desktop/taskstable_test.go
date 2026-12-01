@@ -217,7 +217,11 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 			span := delivered.X - state.X + 104
 			if activity, has := tt.Find("Activity"); has {
 				shown++
-				if got := activity.X - title.X; got < 259 {
+				next := activity.X
+				if project, ok := tt.Find("Project"); ok && projects > 1 {
+					next = project.X
+				}
+				if got := next - title.X; got < 259 {
 					t.Fatalf("%d projects, width %d: Activity leaves the title %.0f, want at least 260", projects, w, got)
 				}
 				if got := delivered.X - activity.X; got < 79 {
@@ -233,6 +237,28 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 		if shown == 0 || left == 0 {
 			t.Errorf("%d projects: Activity was shown at %d widths and left out at %d, want both", projects, shown, left)
 		}
+	}
+}
+
+func TestAResizedTitleKeepsActivityOutUntilItIsWideEnough(t *testing.T) {
+	has := func(titleW float32) bool {
+		app := newApp(t, taskFixture(t))
+		view := sized(t, app, 1700, windowHeight, false)
+		desktop.SetTaskColumnWidth(app, "title", titleW)
+		for range 4 {
+			view.Frame()
+		}
+		_, ok := view.Find("Activity")
+		return ok
+	}
+	if has(200) {
+		t.Error("Activity shows with the title dragged to 200 px")
+	}
+	if has(259) {
+		t.Error("Activity shows with the title dragged to 259 px")
+	}
+	if !has(300) {
+		t.Error("Activity is left out of a 1700 px table with the title at 300 px")
 	}
 }
 
