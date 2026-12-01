@@ -393,7 +393,7 @@ func transitionCommand(name, to string) handler {
 			fs.StringVar(&note, "note", "", "why the task is parked: one line of at most 200 characters")
 		}
 		if to == state.StatusDone {
-			fs.BoolVar(&noDelivery, "no-delivery", false, "close although the newest report names a deliverables/ or reports/ path and no delivered entry exists")
+			fs.BoolVar(&noDelivery, "no-delivery", false, "close although the newest report names an absolute path with a deliverables or reports segment and no delivered entry exists")
 			fs.Func("deliverable", "a file or link the supervisor produced: an http(s) URL or an absolute path; repeat for each", func(ref string) error {
 				if board.DeliverableKind(ref) == "" {
 					return errors.New("want an http(s) URL or an absolute path")

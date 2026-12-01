@@ -358,25 +358,44 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 	return out, err
 }
 
-var deliverablePath = regexp.MustCompile("[^\\s\"'`()<>\\[\\],;]+")
+var (
+	absolutePathRun = regexp.MustCompile("(?:\\b[A-Za-z]:[\\\\/]|\\\\\\\\|/)[^\\s\\p{Z}\"'`()<>\\[\\]{},;|]*")
+	absolutePath    = regexp.MustCompile(`^(?:/|[A-Za-z]:[\\/]|\\\\)[^\s/\\]`)
+)
 
 func ReportDeliverablePaths(body string) []string {
 	var out []string
-	for _, tok := range deliverablePath.FindAllString(body, -1) {
-		tok = strings.TrimRight(tok, ".:")
-		if strings.Contains(tok, "://") || !hasDirFile(tok, "deliverables/") && !hasDirFile(tok, "reports/") {
+	for _, loc := range absolutePathRun.FindAllStringIndex(body, -1) {
+		if loc[0] > 0 && !pathStartsHere(body[:loc[0]]) {
 			continue
 		}
-		if !slices.Contains(out, tok) {
+		tok := strings.TrimRight(body[loc[0]:loc[1]], ".:*_!?")
+		if absolutePath.MatchString(tok) && namesDeliverableDir(tok) && !slices.Contains(out, tok) {
 			out = append(out, tok)
 		}
 	}
 	return out
 }
 
-func hasDirFile(tok, dir string) bool {
-	_, after, ok := strings.Cut(tok, dir)
-	return ok && after != ""
+func pathStartsHere(before string) bool {
+	r, _ := utf8.DecodeLastRuneInString(before)
+	switch {
+	case unicode.IsSpace(r), strings.ContainsRune("\"'`([{<*_|!?=>", r):
+		return true
+	case r == ':':
+		return strings.HasSuffix(strings.ToLower(before), "delivered:")
+	}
+	return false
+}
+
+func namesDeliverableDir(tok string) bool {
+	segs := strings.Split(strings.ReplaceAll(tok, "\\", "/"), "/")
+	for i := 0; i+1 < len(segs); i++ {
+		if (strings.EqualFold(segs[i], "reports") || strings.EqualFold(segs[i], "deliverables")) && segs[i+1] != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func requireDelivery(tx *sql.Tx, id int64) error {

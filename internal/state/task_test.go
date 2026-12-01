@@ -400,7 +400,7 @@ func TestDoneRequiresDeliveryWhenTheReportNamesAFile(t *testing.T) {
 		}
 		return task
 	}
-	named := mk("Final files:\n- /home/me/x/deliverables/a.pdf\n- `/home/me/x/reports/b.md`.\nSee https://example.com/reports/c and reports/ too.")
+	named := mk("Final files:\n- /home/me/x/deliverables/a.pdf\n- `/home/me/x/reports/b.md`.\nSee https://example.com/reports/c and /home/me/x/reports/ and reports/rel.md too.")
 	_, err := s.Transition(ctx, named.ID, StatusDone)
 	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "/home/me/x/deliverables/a.pdf, /home/me/x/reports/b.md;") || !strings.Contains(err.Error(), "hand task deliver t1 PATH...") || strings.Contains(err.Error(), "example.com") {
 		t.Fatalf("done without delivery err = %v", err)
@@ -412,7 +412,7 @@ func TestDoneRequiresDeliveryWhenTheReportNamesAFile(t *testing.T) {
 		t.Fatalf("--no-delivery err = %v", err)
 	}
 
-	registered := mk("Final: deliverables/a.pdf")
+	registered := mk("Final: /home/me/x/deliverables/a.pdf")
 	if _, _, err := s.Deliver(ctx, registered.ID, "/home/me/x/deliverables/a.pdf"); err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +420,7 @@ func TestDoneRequiresDeliveryWhenTheReportNamesAFile(t *testing.T) {
 		t.Fatalf("done with a delivered entry err = %v", err)
 	}
 
-	given := mk("Final: deliverables/a.pdf")
+	given := mk("Final: /home/me/x/deliverables/a.pdf")
 	if _, err := s.Transition(ctx, given.ID, StatusDone, TransitionOpts{Delivered: []string{"/home/me/x/deliverables/a.pdf"}}); err != nil {
 		t.Fatalf("done with --deliverable err = %v", err)
 	}
@@ -428,5 +428,113 @@ func TestDoneRequiresDeliveryWhenTheReportNamesAFile(t *testing.T) {
 	plain := mk("Merged https://github.com/o/r/pull/3, docs/reports.md updated")
 	if _, err := s.Transition(ctx, plain.ID, StatusDone); err != nil {
 		t.Fatalf("done without a path err = %v", err)
+	}
+}
+
+func TestReportDeliverablePathsMatchesAbsolutePathSegments(t *testing.T) {
+	cases := []struct {
+		body string
+		want []string
+	}{
+		{"**/home/a/fleet/reports/t1/review.md**", []string{"/home/a/fleet/reports/t1/review.md"}},
+		{"*/a/reports/x.md* _/a/deliverables/out.pdf_", []string{"/a/reports/x.md", "/a/deliverables/out.pdf"}},
+		{"{/a/reports/x.md} |/a/reports/y.md| /a/reports/z.md! /a/reports/w.md?", []string{"/a/reports/x.md", "/a/reports/y.md", "/a/reports/z.md", "/a/reports/w.md"}},
+		{"path=/a/reports/x.md Delivered:/a/deliverables/y.pdf\u00a0", []string{"/a/reports/x.md", "/a/deliverables/y.pdf"}},
+		{"`/a/Reports/x.md`, (/a/DELIVERABLES/y.pdf).", []string{"/a/Reports/x.md", "/a/DELIVERABLES/y.pdf"}},
+		{`C:\Users\a\fleet\reports\t1\review.md and D:/x/deliverables/o.pdf`, []string{`C:\Users\a\fleet\reports\t1\review.md`, "D:/x/deliverables/o.pdf"}},
+		{`\\srv\share\deliverables\o.pdf`, []string{`\\srv\share\deliverables\o.pdf`}},
+		{"/a/reports/x.md /a/reports/x.md", []string{"/a/reports/x.md"}},
+		{"reports/t1/x.md ./deliverables/o.pdf ~/reports/x.md internal/reports/handler.go docs/reports/x.md", nil},
+		{"/a/mydeliverables/x /a/subreports/y /a/reports /a/reports/ /a/reports//x /a/xreports/y", nil},
+		{"https://example.com/reports/x www.example.com/reports/x git@host:org/reports/x.git //host/reports/x", nil},
+		{"/home/a/My Docs/deliverables/out.pdf", nil},
+		{"", nil},
+	}
+	for _, c := range cases {
+		if got := ReportDeliverablePaths(c.body); !slices.Equal(got, c.want) {
+			t.Errorf("ReportDeliverablePaths(%q) = %q, want %q", c.body, got, c.want)
+		}
+	}
+}
+
+func TestDoneDeliveryGuardListsThreePathsAndCountsTheRest(t *testing.T) {
+	s, _ := openTest(t)
+	seedProject(t, s)
+	ctx := context.Background()
+	task, _ := s.AddTask(ctx, "hand", "T", "")
+	_, _ = s.Transition(ctx, task.ID, StatusActive)
+	r, _ := s.AddTaskReport(ctx, task.ID, ReportDone, "/a/reports/1 /a/reports/2 /a/reports/3 /a/reports/4 /a/reports/5")
+	_, _ = s.AckReport(ctx, r.ID, "supervisor")
+	_, err := s.Transition(ctx, task.ID, StatusDone)
+	if err == nil || !strings.Contains(err.Error(), "names /a/reports/1, /a/reports/2, /a/reports/3 and 2 more;") {
+		t.Fatalf("err = %v", err)
+	}
+	r, _ = s.AddTaskReport(ctx, task.ID, ReportDone, "/a/reports/1 /a/reports/2 /a/reports/3")
+	_, _ = s.AckReport(ctx, r.ID, "supervisor")
+	_, err = s.Transition(ctx, task.ID, StatusDone)
+	if err == nil || !strings.Contains(err.Error(), "names /a/reports/1, /a/reports/2, /a/reports/3;") || strings.Contains(err.Error(), "more") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDoneDeliveryGuardReadsTheNewestReportOnly(t *testing.T) {
+	s, _ := openTest(t)
+	seedProject(t, s)
+	ctx := context.Background()
+	mk := func(bodies ...string) Task {
+		task, _ := s.AddTask(ctx, "hand", "T", "")
+		_, _ = s.Transition(ctx, task.ID, StatusActive)
+		for _, b := range bodies {
+			r, err := s.AddTaskReport(ctx, task.ID, ReportDone, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.AckReport(ctx, r.ID, "supervisor"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return task
+	}
+	oldNamed := mk("/a/reports/old.md", "No files, merged.")
+	if _, err := s.Transition(ctx, oldNamed.ID, StatusDone); err != nil {
+		t.Fatalf("older report named a path: %v", err)
+	}
+	newNamed := mk("No files yet.", "/a/reports/new.md")
+	if _, err := s.Transition(ctx, newNamed.ID, StatusDone); !errors.Is(err, ErrConflict) {
+		t.Fatalf("newest report named a path: %v", err)
+	}
+}
+
+func TestDoneDeliveryGuardOrderAndScope(t *testing.T) {
+	s, _ := openTest(t)
+	seedProject(t, s)
+	ctx := context.Background()
+	mk := func(ack bool) Task {
+		task, _ := s.AddTask(ctx, "hand", "T", "")
+		_, _ = s.Transition(ctx, task.ID, StatusActive)
+		r, _ := s.AddTaskReport(ctx, task.ID, ReportDone, "/a/reports/x.md")
+		if ack {
+			_, _ = s.AckReport(ctx, r.ID, "supervisor")
+		}
+		return task
+	}
+	unread := mk(false)
+	if _, err := s.Transition(ctx, unread.ID, StatusDone); err == nil || !strings.Contains(err.Error(), "unread report") {
+		t.Fatalf("unread report must be named first: %v", err)
+	}
+	abandoned := mk(true)
+	if _, err := s.Transition(ctx, abandoned.ID, StatusAbandoned); err != nil {
+		t.Fatalf("abandon: %v", err)
+	}
+	parked := mk(true)
+	if _, err := s.Transition(ctx, parked.ID, StatusInbox); err != nil {
+		t.Fatalf("park: %v", err)
+	}
+	both := mk(true)
+	if _, err := s.Transition(ctx, both.ID, StatusDone, TransitionOpts{Delivered: []string{"/a/o.pdf"}, NoDelivery: true}); err != nil {
+		t.Fatalf("--deliverable with --no-delivery: %v", err)
+	}
+	if ev, _ := s.DeliveredEvents(ctx, both.ID); len(ev) != 1 || ev[0].Detail != "/a/o.pdf" {
+		t.Fatalf("delivered events = %v", ev)
 	}
 }
