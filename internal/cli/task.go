@@ -388,10 +388,12 @@ func transitionCommand(name, to string) handler {
 		fs := flags("task " + name)
 		var delivered []string
 		var note string
+		var noDelivery bool
 		if to == state.StatusInbox {
 			fs.StringVar(&note, "note", "", "why the task is parked: one line of at most 200 characters")
 		}
 		if to == state.StatusDone {
+			fs.BoolVar(&noDelivery, "no-delivery", false, "close although the newest report names a deliverables/ or reports/ path and no delivered entry exists")
 			fs.Func("deliverable", "a file or link the supervisor produced: an http(s) URL or an absolute path; repeat for each", func(ref string) error {
 				if board.DeliverableKind(ref) == "" {
 					return errors.New("want an http(s) URL or an absolute path")
@@ -422,7 +424,7 @@ func transitionCommand(name, to string) handler {
 			return err
 		}
 		defer st.Close()
-		t, err := st.Transition(context.Background(), id, to, state.TransitionOpts{Delivered: delivered, Note: note})
+		t, err := st.Transition(context.Background(), id, to, state.TransitionOpts{Delivered: delivered, Note: note, NoDelivery: noDelivery})
 		if err != nil {
 			if len(delivered) > 0 {
 				err = fmt.Errorf("%w; no deliverable was recorded", err)

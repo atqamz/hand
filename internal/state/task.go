@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -30,8 +31,9 @@ var transitions = map[string][]string{
 }
 
 type TransitionOpts struct {
-	Delivered []string
-	Note      string
+	Delivered  []string
+	Note       string
+	NoDelivery bool
 }
 
 type Task struct {
@@ -313,6 +315,11 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 				if !errors.Is(err, sql.ErrNoRows) {
 					return err
 				}
+				if !o.NoDelivery && len(o.Delivered) == 0 {
+					if err := requireDelivery(tx, id); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		from, now := cur.Status, s.stamp()
@@ -349,6 +356,51 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 		return nil
 	})
 	return out, err
+}
+
+var deliverablePath = regexp.MustCompile("[^\\s\"'`()<>\\[\\],;]+")
+
+func ReportDeliverablePaths(body string) []string {
+	var out []string
+	for _, tok := range deliverablePath.FindAllString(body, -1) {
+		tok = strings.TrimRight(tok, ".:")
+		if strings.Contains(tok, "://") || !hasDirFile(tok, "deliverables/") && !hasDirFile(tok, "reports/") {
+			continue
+		}
+		if !slices.Contains(out, tok) {
+			out = append(out, tok)
+		}
+	}
+	return out
+}
+
+func hasDirFile(tok, dir string) bool {
+	_, after, ok := strings.Cut(tok, dir)
+	return ok && after != ""
+}
+
+func requireDelivery(tx *sql.Tx, id int64) error {
+	var have int
+	if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'task.delivered' AND task_id = ?`, id).Scan(&have); err != nil || have > 0 {
+		return err
+	}
+	var body string
+	err := tx.QueryRow(`SELECT body FROM report WHERE task_id = ? ORDER BY id DESC LIMIT 1`, id).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	paths := ReportDeliverablePaths(body)
+	if len(paths) == 0 {
+		return nil
+	}
+	shown := strings.Join(paths[:min(3, len(paths))], ", ")
+	if len(paths) > 3 {
+		shown += fmt.Sprintf(" and %d more", len(paths)-3)
+	}
+	return fmt.Errorf("%w: task %s has no delivered entry and its newest report names %s; record them with `hand task deliver %s PATH...`, or pass --no-delivery to close without", ErrConflict, TaskRef(id), shown, TaskRef(id))
 }
 
 func (s *Store) Deliver(ctx context.Context, id int64, refs ...string) (Task, []string, error) {

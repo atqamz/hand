@@ -278,11 +278,27 @@ func closableSection(ctx context.Context, st *state.Store, b Budget) (*section, 
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]int64, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+	events, err := st.DeliveredEvents(ctx, ids...)
+	if err != nil {
+		return nil, err
+	}
+	delivered := map[int64]int{}
+	for _, e := range events {
+		delivered[e.TaskID]++
+	}
 	rows := make([][]string, 0, len(tasks))
 	for _, t := range tasks {
-		rows = append(rows, []string{state.TaskRef(t.ID), Clip(t.Title, b.TitleBytes)})
+		cell := "none"
+		if n := delivered[t.ID]; n > 0 {
+			cell = strconv.Itoa(n)
+		}
+		rows = append(rows, []string{state.TaskRef(t.ID), Clip(t.Title, b.TitleBytes), cell})
 	}
-	return &section{"closable", []string{"id", "title"}, rows, total, "hand task list --status active --limit 500"}, nil
+	return &section{"closable", []string{"id", "title", "delivered"}, rows, total, "hand task list --status active --limit 500"}, nil
 }
 
 func queues(ctx context.Context, st *state.Store, b Budget) (decisionRows [][]string, openTotal int, reportRows [][]string, unacked int, err error) {

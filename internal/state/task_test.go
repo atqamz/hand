@@ -383,3 +383,50 @@ func TestDeliverRecordsOnActiveAndDoneTasksOnly(t *testing.T) {
 		t.Fatalf("abandoned = %v, %v", added, err)
 	}
 }
+
+func TestDoneRequiresDeliveryWhenTheReportNamesAFile(t *testing.T) {
+	s, _ := openTest(t)
+	seedProject(t, s)
+	ctx := context.Background()
+	mk := func(body string) Task {
+		task, _ := s.AddTask(ctx, "hand", "T", "")
+		_, _ = s.Transition(ctx, task.ID, StatusActive)
+		r, err := s.AddTaskReport(ctx, task.ID, ReportDone, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AckReport(ctx, r.ID, "supervisor"); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	named := mk("Final files:\n- /home/me/x/deliverables/a.pdf\n- `/home/me/x/reports/b.md`.\nSee https://example.com/reports/c and reports/ too.")
+	_, err := s.Transition(ctx, named.ID, StatusDone)
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "/home/me/x/deliverables/a.pdf, /home/me/x/reports/b.md;") || !strings.Contains(err.Error(), "hand task deliver t1 PATH...") || strings.Contains(err.Error(), "example.com") {
+		t.Fatalf("done without delivery err = %v", err)
+	}
+	if got, _ := s.Task(ctx, named.ID); got.Status != StatusActive {
+		t.Fatalf("status = %s", got.Status)
+	}
+	if _, err := s.Transition(ctx, named.ID, StatusDone, TransitionOpts{NoDelivery: true}); err != nil {
+		t.Fatalf("--no-delivery err = %v", err)
+	}
+
+	registered := mk("Final: deliverables/a.pdf")
+	if _, _, err := s.Deliver(ctx, registered.ID, "/home/me/x/deliverables/a.pdf"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Transition(ctx, registered.ID, StatusDone); err != nil {
+		t.Fatalf("done with a delivered entry err = %v", err)
+	}
+
+	given := mk("Final: deliverables/a.pdf")
+	if _, err := s.Transition(ctx, given.ID, StatusDone, TransitionOpts{Delivered: []string{"/home/me/x/deliverables/a.pdf"}}); err != nil {
+		t.Fatalf("done with --deliverable err = %v", err)
+	}
+
+	plain := mk("Merged https://github.com/o/r/pull/3, docs/reports.md updated")
+	if _, err := s.Transition(ctx, plain.ID, StatusDone); err != nil {
+		t.Fatalf("done without a path err = %v", err)
+	}
+}
