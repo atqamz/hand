@@ -487,7 +487,7 @@ func TestTheConversationErrorsStayInViewOverALongHistory(t *testing.T) {
 	tt := sized(t, app, 1100, 760, false)
 	inPane(t, tt, 1100, 760, "Retry")
 	r, _ := tt.Find("Retry")
-	if r.Y > 400 {
+	if r.Y > 440 {
 		t.Errorf("Retry is at y=%.0f, want it above the history", r.Y)
 	}
 }

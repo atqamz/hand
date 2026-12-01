@@ -18,6 +18,7 @@ const (
 	chatLow    = 400
 	chatHigh   = 720
 	blockedMax = 180
+	headRow    = 460
 )
 
 func chatWidth(pref, total, viewport float32) float32 {
@@ -235,7 +236,8 @@ func (a *App) knownSupervisor() *Supervisor {
 
 func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 	sup := a.Status.Supervisor
-	below := a.known() && (sup == nil || a.Models.Switching != "")
+	own := sup != nil && sup.Status == "running" && a.Models.Switching == "" && width < headRow
+	below := a.known() && (sup == nil || a.Models.Switching != "" || own)
 	head := ui.Column(c).FillWidth().Label("Supervisor")
 	if below {
 		head.BorderWidth(0, 0, 1, 0).BorderColor(k.Line)
@@ -257,7 +259,9 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 					ui.Text(c, modelLine(sup)).FontSize(kit.Body.Size).Bold().SingleLine().Ellipsis("…").Grow(1)
 				} else {
 					ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-						a.modelHead(c, k, p, sup)
+						if !own {
+							a.modelHead(c, k, p, sup)
+						}
 					})
 				}
 				a.headWord(c, p)
@@ -276,6 +280,11 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 				a.startStrip(c, k, p, width)
 			})
 			return
+		}
+		if own {
+			ui.Row(c).FillWidth().Padding(0, kit.Space16, kit.Space8).AlignItems(ui.Center).Children(func() {
+				a.modelHead(c, k, p, sup)
+			})
 		}
 		a.blockedPointer(c, k)
 		if a.Models.Switching != "" {
