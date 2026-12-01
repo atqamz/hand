@@ -128,3 +128,19 @@ func TestTaskDoneAfterAnAttemptWithoutAReportPrintsNoNote(t *testing.T) {
 		t.Fatalf("task done after an attempt prints a note: %q", out)
 	}
 }
+
+func TestTaskDoneRefusesAReportedFileWithoutDelivery(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	h.ok("task", "add", "hand", "Draft")
+	h.ok("task", "start", "t1")
+	h.in = strings.NewReader("Final at /home/me/deliverables/out.pdf")
+	h.ok("report", "add", "--task", "t1", "--status", "done", "--file", "-")
+	h.ok("report", "ack", "r1")
+	if _, errOut, code := h.run("task", "done", "t1"); code != 3 || !strings.Contains(errOut, "/home/me/deliverables/out.pdf") || !strings.Contains(errOut, "hand task deliver t1 PATH...") {
+		t.Fatalf("done: code=%d stderr=%q", code, errOut)
+	}
+	if out := h.ok("task", "done", "--no-delivery", "t1"); !strings.Contains(out, "status: done") {
+		t.Fatalf("done --no-delivery = %q", out)
+	}
+}

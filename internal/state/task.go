@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -30,8 +31,9 @@ var transitions = map[string][]string{
 }
 
 type TransitionOpts struct {
-	Delivered []string
-	Note      string
+	Delivered  []string
+	Note       string
+	NoDelivery bool
 }
 
 type Task struct {
@@ -313,6 +315,11 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 				if !errors.Is(err, sql.ErrNoRows) {
 					return err
 				}
+				if !o.NoDelivery && len(o.Delivered) == 0 {
+					if err := requireDelivery(tx, id); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		from, now := cur.Status, s.stamp()
@@ -349,6 +356,92 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 		return nil
 	})
 	return out, err
+}
+
+var (
+	absolutePathRun = regexp.MustCompile("(?:\\b[A-Za-z]:[\\\\/]|\\\\\\\\|/)[^\\s\\p{Z}\"'`()<>\\[\\]{},;|]*")
+	absolutePath    = regexp.MustCompile(`^(?:/|[A-Za-z]:[\\/]|\\\\)[^\s/\\]`)
+)
+
+func ReportDeliverablePaths(body string) []string {
+	var out []string
+	for _, loc := range absolutePathRun.FindAllStringIndex(body, -1) {
+		if loc[0] > 0 && !pathStartsHere(body[:loc[0]]) {
+			continue
+		}
+		tok, ok := pathToken(body, loc[0], loc[1])
+		if !ok {
+			continue
+		}
+		if absolutePath.MatchString(tok) && namesDeliverableDir(tok) && !slices.Contains(out, tok) {
+			out = append(out, tok)
+		}
+	}
+	return out
+}
+
+func pathToken(body string, start, end int) (string, bool) {
+	r, _ := utf8.DecodeLastRuneInString(body[:start])
+	if r == '"' || r == '\'' || r == '`' {
+		line := body[start:]
+		if nl := strings.IndexByte(line, '\n'); nl >= 0 {
+			line = line[:nl]
+		}
+		if i := strings.IndexRune(line, r); i >= 0 {
+			if strings.ContainsFunc(line[:i], unicode.IsSpace) {
+				return "", false
+			}
+			if r == '`' && start+i == end {
+				return line[:i], true
+			}
+		}
+	}
+	return strings.TrimRight(body[start:end], ".:*_!?"), true
+}
+
+func pathStartsHere(before string) bool {
+	r, _ := utf8.DecodeLastRuneInString(before)
+	switch {
+	case unicode.IsSpace(r), strings.ContainsRune("\"'`([{<*_|!?=>", r):
+		return true
+	case r == ':':
+		return strings.HasSuffix(strings.ToLower(before), "delivered:")
+	}
+	return false
+}
+
+func namesDeliverableDir(tok string) bool {
+	segs := strings.Split(strings.ReplaceAll(tok, "\\", "/"), "/")
+	for i := 0; i+1 < len(segs); i++ {
+		if (strings.EqualFold(segs[i], "reports") || strings.EqualFold(segs[i], "deliverables")) && segs[i+1] != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func requireDelivery(tx *sql.Tx, id int64) error {
+	var have int
+	if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'task.delivered' AND task_id = ?`, id).Scan(&have); err != nil || have > 0 {
+		return err
+	}
+	var body string
+	err := tx.QueryRow(`SELECT body FROM report WHERE task_id = ? ORDER BY id DESC LIMIT 1`, id).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	paths := ReportDeliverablePaths(body)
+	if len(paths) == 0 {
+		return nil
+	}
+	shown := strings.Join(paths[:min(3, len(paths))], ", ")
+	if len(paths) > 3 {
+		shown += fmt.Sprintf(" and %d more", len(paths)-3)
+	}
+	return fmt.Errorf("%w: task %s has no delivered entry and its newest report names %s; record them with `hand task deliver %s PATH...`, or pass --no-delivery to close without", ErrConflict, TaskRef(id), shown, TaskRef(id))
 }
 
 func (s *Store) Deliver(ctx context.Context, id int64, refs ...string) (Task, []string, error) {

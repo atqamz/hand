@@ -73,7 +73,7 @@ func TestClosableBlockListsOneRowAfterTheUnackedReports(t *testing.T) {
 	_, _ = st.AddProject(ctx, "hand", handRepo, "")
 	finishedTask(t, st, "Fix login")
 	long, short := bothOutputs(t, st, home, 0, DefaultBudget)
-	block := "closable[1]{id,title}:\n  t1,Fix login\n"
+	block := "closable[1]{id,title,delivered}:\n  t1,Fix login,none\n"
 	if !strings.Contains(long, "unacked_reports[0]{id,attempt,status,summary}:\n"+block+"inbox[0]") {
 		t.Fatalf("orient =\n%s", long)
 	}
@@ -100,7 +100,7 @@ func TestClosableBlockCapsRowsAndClipsTitles(t *testing.T) {
 	long, short := bothOutputs(t, st, home, 0, DefaultBudget)
 	more := "closable_more: 5 of 7 shown; run `hand task list --status active --limit 500`\n"
 	for _, out := range []string{long, short} {
-		if !strings.Contains(out, "closable[5]{id,title}:\n  t1,"+Clip(longTitle, DefaultBudget.TitleBytes)+"\n  t2,Task 1\n") || !strings.Contains(out, "  t5,Task 4\n"+more) {
+		if !strings.Contains(out, "closable[5]{id,title,delivered}:\n  t1,"+Clip(longTitle, DefaultBudget.TitleBytes)+",none\n  t2,Task 1,none\n") || !strings.Contains(out, "  t5,Task 4,none\n"+more) {
 			t.Fatalf("output =\n%s", out)
 		}
 		if strings.Contains(out, longTitle) {
@@ -119,7 +119,7 @@ func TestShortClosableListsTheWholeFleetNotOnlyWhatChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, short := bothOutputs(t, st, home, cursor, DefaultBudget)
-	if !strings.Contains(short, "closable[1]{id,title}:\n  t1,Old finished\n") || strings.Contains(short, "changed") {
+	if !strings.Contains(short, "closable[1]{id,title,delivered}:\n  t1,Old finished,none\n") || strings.Contains(short, "changed") {
 		t.Fatalf("short =\n%s", short)
 	}
 }
@@ -152,7 +152,7 @@ func TestClosableBlockKeepsTheByteBudgetsAndDropsAfterTheRowsBelowIt(t *testing.
 		t.Fatalf("orient %d bytes, short %d bytes", len(long), len(short))
 	}
 	for _, out := range []string{long, short} {
-		if !strings.Contains(out, "closable[5]{id,title}:") {
+		if !strings.Contains(out, "closable[5]{id,title,delivered}:") {
 			t.Fatalf("closable cut too early:\n%s", out)
 		}
 	}
@@ -161,7 +161,7 @@ func TestClosableBlockKeepsTheByteBudgetsAndDropsAfterTheRowsBelowIt(t *testing.
 	b.ShortBytes = len(short) - 1
 	cutLong, cutShort := bothOutputs(t, st, home, 0, b)
 	for _, out := range []string{cutLong, cutShort} {
-		if !strings.Contains(out, "closable[5]{id,title}:") {
+		if !strings.Contains(out, "closable[5]{id,title,delivered}:") {
 			t.Fatalf("closable dropped before the rows below it:\n%s", out)
 		}
 	}
@@ -237,5 +237,22 @@ func TestAReportWithoutAnAttemptNeverMakesATaskClosable(t *testing.T) {
 	}
 	if strings.Count(long, "r1 done") != 1 || !strings.Contains(long, "r1 done") {
 		t.Fatalf("the task row does not show its report:\n%s", long)
+	}
+}
+
+func TestClosableRowShowsDeliveredCount(t *testing.T) {
+	st, home := setup(t)
+	ctx := context.Background()
+	_, _ = st.AddProject(ctx, "hand", handRepo, "")
+	finishedTask(t, st, "No files")
+	delivered := finishedTask(t, st, "With files")
+	if _, _, err := st.Deliver(ctx, delivered.ID, "/abs/out.pdf", "https://example.com/pull/3"); err != nil {
+		t.Fatal(err)
+	}
+	long, short := bothOutputs(t, st, home, 0, DefaultBudget)
+	for _, out := range []string{long, short} {
+		if !strings.Contains(out, "closable[2]{id,title,delivered}:\n  t1,No files,none\n  t2,With files,2\n") {
+			t.Fatalf("output =\n%s", out)
+		}
 	}
 }
