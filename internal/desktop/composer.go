@@ -36,7 +36,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 		ui.Row(c).FillWidth().AlignItems(ui.End).Children(func() {
 			message = ui.TextAreaBase(c, &a.Draft).Label("Message the supervisor").Placeholder("Message the supervisor").
 				Lines(1, composerLines(viewport)).FixedLineHeight(kit.Body.Line).
-				MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
+				Grow(1).MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
 				TextColor(k.FG).PlaceholderColor(k.Muted).
 				OnChange(func() { a.saveDraft() }).
 				OnPaste(func(text string) bool { return text == "" && a.pasteImage(clip) }).
@@ -190,15 +190,12 @@ func (a *App) sendButton(c *ui.Context, k kit.Colors) {
 	bg, fg, edge := a.sendStyle(k)
 	_, names := a.readyChips()
 	disabled := a.Busy || a.attaching() > 0 || strings.TrimSpace(a.Draft) == "" && len(names) == 0
+	if disabled {
+		bg, fg, edge = k.BG, k.Muted, k.Line
+	}
 	b := ui.ButtonBase(c.Key("composer:send")).Height(kit.Control).Padding(0, kit.Space12).
 		Radius(kit.RadiusMD).Background(bg).Border(1, edge).Justify(ui.Center).AlignItems(ui.Center).
 		Disabled(disabled).Cursor(ui.CursorPointer).Label(label)
-	if disabled {
-		b.Opacity(.55)
-	}
-	if a.Busy {
-		b.Opacity(.6)
-	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(kit.Body.Size).TextColor(fg).Bold().SingleLine()
 	})

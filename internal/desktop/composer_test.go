@@ -804,3 +804,61 @@ func TestTheComposerIsOneLineWithSendBesideItAndGrowsUpward(t *testing.T) {
 		t.Errorf("Send at %v, want it kept on the bottom line of %v", send, three)
 	}
 }
+
+func TestTheComposerFieldFillsTheBoxAndSendSitsAtTheRightEdge(t *testing.T) {
+	for _, width := range []int{1100, 1440} {
+		for _, dark := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%d-%v", width, dark), func(t *testing.T) {
+				app := newApp(t, goldenFixture(t))
+				tt := sized(t, app, width, 760, dark)
+				box := composerBox(t, tt)
+				field := composerText(t, tt)
+				if field.W < box.W*0.55 {
+					t.Errorf("the field is %.0f of a %.0f box, want at least 55%%", field.W, box.W)
+				}
+				attach, ok := tt.Find("Attach files")
+				if !ok {
+					t.Fatal("no Attach files")
+				}
+				if gap := attach.X - (field.X + field.W); gap < 0 || gap > 16 {
+					t.Errorf("the field ends %.0f before the buttons, want at most 16", gap)
+				}
+				send, ok := tt.Find("Send")
+				if !ok {
+					t.Fatal("no Send")
+				}
+				if gap := box.X + box.W - (send.X + send.W); gap < 0 || gap > 16 {
+					t.Errorf("Send ends %.0f before the box edge, want at most 16", gap)
+				}
+				if send.X < field.X+field.W {
+					t.Errorf("Send at %v overlaps the field %v", send, field)
+				}
+			})
+		}
+	}
+}
+
+func TestADisabledSendReadsAsQuietText(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprint(dark), func(t *testing.T) {
+			k := colorsFor(dark)
+			app := newApp(t, goldenFixture(t))
+			tt := sized(t, app, 1100, 760, dark)
+			send, ok := tt.Find("Send")
+			if !ok {
+				t.Fatal("no Send")
+			}
+			img := tt.Image()
+			if got := img.RGBAAt(int(send.X)+4, int(send.Y+send.H/2)); !sameInk(got, k.BG) {
+				t.Errorf("disabled Send's fill is %v, want the ground %v", got, k.BG)
+			}
+			click(t, tt, "Message the supervisor")
+			tt.Type("go")
+			tt.Frame()
+			send, _ = tt.Find("Send")
+			if got := tt.Image().RGBAAt(int(send.X)+4, int(send.Y+send.H/2)); !sameInk(got, k.Primary) {
+				t.Errorf("enabled Send's fill is %v, want primary %v", got, k.Primary)
+			}
+		})
+	}
+}
