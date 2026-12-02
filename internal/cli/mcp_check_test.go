@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -182,5 +183,68 @@ func TestDoctorMCPRows(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func plantNamedSecrets(t *testing.T, home, tok string) {
+	t.Helper()
+	writeSet(t, home, "web", `{"mcpServers":{"docs":{"env":{"`+tok+`":"abcdefghijklmnop"},"headers":{"X-`+tok+`":"abcdefghijklmnop"}},"`+tok+`":{"url":"https://h.example/mcp?k=`+tok+`"}}}`, 0o600)
+	writeSet(t, home, "UPPER_"+tok, `{"mcpServers":{}}`, 0o600)
+}
+
+func TestMCPNamesThatLookLikeSecretsAreNotPrinted(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	tok := "gh" + "p_" + strings.Repeat("z", 36)
+	plantNamedSecrets(t, fx.h.home, tok)
+	list := fx.h.ok("mcp", "list")
+	check := fx.h.ok("mcp", "check")
+	for name, out := range map[string]string{"list": list, "check": check} {
+		if strings.Contains(out, tok) || strings.Contains(out, "zzzz") {
+			t.Fatalf("%s printed a name: %q", name, out)
+		}
+	}
+	for _, want := range []string{"\n  set #1,", "\n  web,\"docs,server #2\",", "web.server #2.url", "web.docs.env.key #1", "web.docs.headers.key #1"} {
+		if !strings.Contains(list+check, want) {
+			t.Fatalf("no %q in %q", want, list+check)
+		}
+	}
+}
+
+func TestDoctorNamesThatLookLikeSecretsAreNotPrinted(t *testing.T) {
+	fx := newDoctorFixture(t)
+	tok := "gh" + "p_" + strings.Repeat("z", 36)
+	plantNamedSecrets(t, fx.h.home, tok)
+	out, _, _ := fx.h.run("doctor")
+	rows := checkRows(t, out)
+	if strings.Contains(out, tok) || strings.Contains(out, "zzzz") {
+		t.Fatalf("doctor printed a name: %q", out)
+	}
+	if row := rows["mcp secrets"]; row[0] != "warn" || !strings.Contains(row[1], "web.server #2.url") {
+		t.Fatalf("mcp secrets = %q", row)
+	}
+	if row := rows["mcp sets"]; row[0] != "warn" || strings.Contains(row[1], tok) {
+		t.Fatalf("mcp sets = %q", row)
+	}
+}
+
+func TestDoctorKeepsMCPSecretsWhenTheDefaultsCannotBeRead(t *testing.T) {
+	fx := newDoctorFixture(t)
+	plantBrowser(fx.h.t, fx.h.home)
+	db, err := sql.Open("sqlite", filepath.Join(fx.h.home, "hand.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`ALTER TABLE fleet RENAME COLUMN mcp TO mcp_gone`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	out, _, _ := fx.h.run("doctor")
+	rows := checkRows(t, out)
+	if row := rows["mcp sets"]; row[0] != "warn" || row[1] == "" {
+		t.Fatalf("mcp sets = %q in %q", row, out)
+	}
+	if row := rows["mcp secrets"]; row[0] != "warn" || !strings.Contains(row[1], "browser.web.env.API_TOKEN") {
+		t.Fatalf("mcp secrets = %q in %q", row, out)
 	}
 }

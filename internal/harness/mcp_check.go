@@ -27,10 +27,36 @@ type MCPSetInfo struct {
 	Loose    bool
 }
 
-var mcpEnvRef = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*`)
+var (
+	mcpEnvRef   = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
+	mcpWholeRef = regexp.MustCompile(`^(?:\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*)$`)
+	mcpSafeName = regexp.MustCompile(`^[A-Za-z0-9_.@:/ -]{1,64}$`)
+)
+
+func mcpName(name, standIn string) string {
+	if !mcpSafeName.MatchString(name) {
+		return standIn
+	}
+	for i := range name {
+		if redact.Text(name[i:]) != name[i:] {
+			return standIn
+		}
+	}
+	return name
+}
 
 func ReadMCPSets(home string) ([]MCPSetInfo, error) {
-	entries, err := os.ReadDir(filepath.Join(home, "mcp"))
+	dir := filepath.Join(home, "mcp")
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		realHome, err := filepath.EvalSymlinks(home)
+		if err != nil {
+			return nil, fmt.Errorf("%w: cannot read mcp/: %v", state.ErrInvalid, err)
+		}
+		if rel, err := filepath.Rel(realHome, real); err != nil || !filepath.IsLocal(rel) {
+			return nil, fmt.Errorf("%w: mcp/ resolves outside the fleet home; make it a folder inside it", state.ErrInvalid)
+		}
+	}
+	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -40,7 +66,7 @@ func ReadMCPSets(home string) ([]MCPSetInfo, error) {
 	var sets []MCPSetInfo
 	for _, e := range entries {
 		name, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || e.IsDir() {
+		if !ok || e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		set := MCPSetInfo{Name: name}
@@ -53,6 +79,9 @@ func ReadMCPSets(home string) ([]MCPSetInfo, error) {
 		sets = append(sets, set)
 	}
 	slices.SortFunc(sets, func(a, b MCPSetInfo) int { return strings.Compare(a.Name, b.Name) })
+	for i := range sets {
+		sets[i].Name = mcpName(sets[i].Name, fmt.Sprintf("set #%d", i+1))
+	}
 	return sets, nil
 }
 
@@ -94,12 +123,13 @@ func readMCPSet(home string, set *MCPSetInfo) {
 		set.Error = "has no mcpServers object"
 		return
 	}
-	for name, v := range servers {
-		set.Servers = append(set.Servers, name)
-		server, _ := v.(map[string]any)
-		set.Findings = append(set.Findings, mcpServerFindings(set.Name+"."+name, server)...)
+	names := sortedKeys(servers)
+	for i, name := range names {
+		shown := mcpName(name, fmt.Sprintf("server #%d", i+1))
+		set.Servers = append(set.Servers, shown)
+		server, _ := servers[name].(map[string]any)
+		set.Findings = append(set.Findings, mcpServerFindings(set.Name+"."+shown, server)...)
 	}
-	slices.Sort(set.Servers)
 	slices.Sort(set.Findings)
 }
 
@@ -121,14 +151,14 @@ func mcpServerFindings(prefix string, server map[string]any) []string {
 	}
 	for _, field := range []string{"env", "headers"} {
 		values, _ := server[field].(map[string]any)
-		for key, v := range values {
-			s, ok := v.(string)
-			if !ok {
+		for i, key := range sortedKeys(values) {
+			s, ok := values[key].(string)
+			if !ok || mcpWholeRef.MatchString(s) {
 				continue
 			}
 			authorization := field == "headers" && (strings.EqualFold(key, "authorization") || strings.EqualFold(key, "proxy-authorization"))
 			if mcpSecret(key+"="+s) || mcpSecret(s) || authorization && len(strings.TrimSpace(mcpEnvRef.ReplaceAllString(s, ""))) >= 8 {
-				out = append(out, prefix+"."+field+"."+key)
+				out = append(out, prefix+"."+field+"."+mcpName(key, fmt.Sprintf("key #%d", i+1)))
 			}
 		}
 	}
@@ -136,8 +166,20 @@ func mcpServerFindings(prefix string, server map[string]any) []string {
 }
 
 func mcpSecret(s string) bool {
-	s = mcpEnvRef.ReplaceAllString(s, "")
+	if mcpWholeRef.MatchString(s) {
+		return false
+	}
+	s = strings.ReplaceAll(mcpEnvRef.ReplaceAllString(s, ""), "$", "S")
 	return redact.Text(s) != s
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 func MCPSecretsFix(sets []MCPSetInfo) string {
@@ -155,5 +197,5 @@ func MCPSecretsFix(sets []MCPSetInfo) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "looks like a literal secret at " + strings.Join(parts, "; ") + "; every worker can read these files, so keep them out of git and share only what a worker may hold; a ${VAR} reference is not flagged"
+	return "looks like a literal secret at " + strings.Join(parts, "; ") + "; every worker can read these files, so keep them out of git and share only what a worker may hold; a value that is only a variable reference (${VAR}, ${VAR:-default} or $VAR) is not flagged, and ${VAR} inside a value is ignored"
 }

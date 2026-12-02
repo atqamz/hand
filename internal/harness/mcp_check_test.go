@@ -1,12 +1,15 @@
 package harness
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/atqamz/hand/internal/state"
 )
 
 func writeSetFile(t *testing.T, home, name, body string, mode os.FileMode) {
@@ -121,33 +124,40 @@ func TestMCPSecretHeuristic(t *testing.T) {
 		server string
 		want   []string
 	}{
-		"1 token prefix in env":        {`{"env":{"GH":"` + gh + `"}}`, []string{"web.s.env.GH"}},
-		"1 token prefix in url":        {`{"url":"https://h.example/mcp?k=` + sk + `"}`, []string{"web.s.url"}},
-		"1 token prefix in args":       {`{"args":["-y","pkg","--key",` + `"` + aws + `"]}`, []string{"web.s.args"}},
-		"1 jwt in header":              {`{"headers":{"X-Session":"` + jwt + `"}}`, []string{"web.s.headers.X-Session"}},
-		"1 bearer in header value":     {`{"headers":{"X-Auth":"` + bearer + `"}}`, []string{"web.s.headers.X-Auth"}},
-		"1 url userinfo":               {`{"url":"https://user:hunter22@h.example/mcp"}`, []string{"web.s.url"}},
-		"1 private key in env":         {`{"env":{"K":` + jsonString(key) + `}}`, []string{"web.s.env.K"}},
-		"3 secret-named key, 12 chars": {`{"env":{"API_TOKEN":"abcdefghijkl"}}`, []string{"web.s.env.API_TOKEN"}},
-		"3 secret-named key, 11 chars": {`{"env":{"API_TOKEN":"abcdefghijk"}}`, nil},
-		"3 secret-named key, digits":   {`{"env":{"API_TOKEN":"123456789012345"}}`, nil},
-		"3 plain key, long value":      {`{"env":{"NODE_PATH":"/usr/lib/node_modules/some/pkg"}}`, nil},
-		"3 secret-named header":        {`{"headers":{"X-Api-Key":"abcdefghijklmnop"}}`, []string{"web.s.headers.X-Api-Key"}},
-		"2 env reference braces":       {`{"env":{"API_TOKEN":"${API_TOKEN}"}}`, nil},
-		"2 env reference default":      {`{"env":{"API_TOKEN":"${API_TOKEN:-fallbackvalue12}"}}`, nil},
-		"2 env reference bare":         {`{"env":{"API_TOKEN":"$API_TOKEN"}}`, nil},
-		"2 env reference in url":       {`{"url":"https://u:${PASS}@h.example/mcp"}`, nil},
-		"2 env reference in bearer":    {`{"headers":{"Authorization":"Bearer ${TOKEN}"}}`, nil},
-		"2 env reference whole auth":   {`{"headers":{"Authorization":"${AUTH_HEADER}"}}`, nil},
-		"4 authorization 8 chars":      {`{"headers":{"Authorization":"abcdefgh"}}`, []string{"web.s.headers.Authorization"}},
-		"4 authorization 7 chars":      {`{"headers":{"Authorization":"abcdefg"}}`, nil},
-		"4 authorization any case":     {`{"headers":{"AUTHORIZATION":"abcdefgh"}}`, []string{"web.s.headers.AUTHORIZATION"}},
-		"4 proxy-authorization":        {`{"headers":{"proxy-authorization":"abcdefgh"}}`, []string{"web.s.headers.proxy-authorization"}},
-		"4 other header, 8 chars":      {`{"headers":{"X-Trace":"abcdefghij"}}`, nil},
-		"4 authorization in env":       {`{"env":{"Authorization":"abcdefgh"}}`, nil},
-		"non-string values":            {`{"env":{"A":1,"B":null,"C":["x"]},"headers":{"D":true},"args":[1,{"a":"b"}],"url":5}`, nil},
-		"server not an object":         {`"just text"`, nil},
-		"clean server":                 {`{"command":"npx","args":["-y","@playwright/mcp@0.0.84"],"env":{"PLAYWRIGHT_BROWSERS_PATH":"/home/me/pw"}}`, nil},
+		"1 token prefix in env":           {`{"env":{"GH":"` + gh + `"}}`, []string{"web.s.env.GH"}},
+		"1 token prefix in url":           {`{"url":"https://h.example/mcp?k=` + sk + `"}`, []string{"web.s.url"}},
+		"1 token prefix in args":          {`{"args":["-y","pkg","--key",` + `"` + aws + `"]}`, []string{"web.s.args"}},
+		"1 jwt in header":                 {`{"headers":{"X-Session":"` + jwt + `"}}`, []string{"web.s.headers.X-Session"}},
+		"1 bearer in header value":        {`{"headers":{"X-Auth":"` + bearer + `"}}`, []string{"web.s.headers.X-Auth"}},
+		"1 url userinfo":                  {`{"url":"https://user:hunter22@h.example/mcp"}`, []string{"web.s.url"}},
+		"1 private key in env":            {`{"env":{"K":` + jsonString(key) + `}}`, []string{"web.s.env.K"}},
+		"3 secret-named key, 12 chars":    {`{"env":{"API_TOKEN":"abcdefghijkl"}}`, []string{"web.s.env.API_TOKEN"}},
+		"3 secret-named key, 11 chars":    {`{"env":{"API_TOKEN":"abcdefghijk"}}`, nil},
+		"3 secret-named key, digits":      {`{"env":{"API_TOKEN":"123456789012345"}}`, nil},
+		"3 plain key, long value":         {`{"env":{"NODE_PATH":"/usr/lib/node_modules/some/pkg"}}`, nil},
+		"3 secret-named header":           {`{"headers":{"X-Api-Key":"abcdefghijklmnop"}}`, []string{"web.s.headers.X-Api-Key"}},
+		"2 env reference braces":          {`{"env":{"API_TOKEN":"${API_TOKEN}"}}`, nil},
+		"2 env reference default":         {`{"env":{"API_TOKEN":"${API_TOKEN:-fallbackvalue12}"}}`, nil},
+		"2 env reference bare":            {`{"env":{"API_TOKEN":"$API_TOKEN"}}`, nil},
+		"2 env reference in url":          {`{"url":"https://u:${PASS}@h.example/mcp"}`, nil},
+		"2 env reference in bearer":       {`{"headers":{"Authorization":"Bearer ${TOKEN}"}}`, nil},
+		"2 env reference whole auth":      {`{"headers":{"Authorization":"${AUTH_HEADER}"}}`, nil},
+		"2 literal with $word, key name":  {`{"env":{"API_TOKEN":"abc$defghijklmnop"}}`, []string{"web.s.env.API_TOKEN"}},
+		"2 bearer with $word":             {`{"headers":{"X-Auth":"Bearer abc$def12345678901234567890"}}`, []string{"web.s.headers.X-Auth"}},
+		"2 key prefix with $word":         {`{"env":{"OPENAI_API_KEY":"sk-abc$defghijklmnopqrstuvwxyz"}}`, []string{"web.s.env.OPENAI_API_KEY"}},
+		"2 long $NAME as the whole value": {`{"env":{"API_TOKEN":"$A_VERY_LONG_VARIABLE_NAME"}}`, nil},
+		"2 default as the whole value":    {`{"env":{"API_TOKEN":"${API_TOKEN:-fallbackvalue12}"}}`, nil},
+		"2 bare $NAME in a bearer":        {`{"headers":{"Authorization":"Bearer $TOKEN"}}`, []string{"web.s.headers.Authorization"}},
+		"2 braced in a literal":           {`{"env":{"API_TOKEN":"${X}abcdefghijkl"}}`, []string{"web.s.env.API_TOKEN"}},
+		"4 authorization 8 chars":         {`{"headers":{"Authorization":"abcdefgh"}}`, []string{"web.s.headers.Authorization"}},
+		"4 authorization 7 chars":         {`{"headers":{"Authorization":"abcdefg"}}`, nil},
+		"4 authorization any case":        {`{"headers":{"AUTHORIZATION":"abcdefgh"}}`, []string{"web.s.headers.AUTHORIZATION"}},
+		"4 proxy-authorization":           {`{"headers":{"proxy-authorization":"abcdefgh"}}`, []string{"web.s.headers.proxy-authorization"}},
+		"4 other header, 8 chars":         {`{"headers":{"X-Trace":"abcdefghij"}}`, nil},
+		"4 authorization in env":          {`{"env":{"Authorization":"abcdefgh"}}`, nil},
+		"non-string values":               {`{"env":{"A":1,"B":null,"C":["x"]},"headers":{"D":true},"args":[1,{"a":"b"}],"url":5}`, nil},
+		"server not an object":            {`"just text"`, nil},
+		"clean server":                    {`{"command":"npx","args":["-y","@playwright/mcp@0.0.84"],"env":{"PLAYWRIGHT_BROWSERS_PATH":"/home/me/pw"}}`, nil},
 	} {
 		set := readOne(t, `{"mcpServers":{"s":`+c.server+`}}`)
 		if set.Error != "" || !slices.Equal(set.Findings, c.want) {
@@ -187,5 +197,71 @@ func TestMCPSecretsFixNamesPathsAndTheModeOnUnixOnly(t *testing.T) {
 	}
 	if MCPSecretsFix(sets[:1]) != "" {
 		t.Fatalf("a clean set has no fix")
+	}
+}
+
+func TestMCPNamesFromAFileAreShownOnlyWhenTheyLookSafe(t *testing.T) {
+	home := t.TempDir()
+	tok := "gh" + "p_" + strings.Repeat("z", 36)
+	body := `{"mcpServers":{"docs":{"env":{"` + tok + `":"abcdefghijklmnop","API_TOKEN":"abcdefghijklmnop"},"headers":{"X-` + tok + `":"abcdefghijklmnop"}},"` + tok + `":{"url":"https://h.example/mcp?k=` + tok + `"},"` + strings.Repeat("n", 65) + `":{},"a,b\nc":{},"x y.z@h:p/q-1":{}}}`
+	writeSetFile(t, home, "web", body, 0o600)
+	writeSetFile(t, home, "UPPER_"+tok, `{"mcpServers":{}}`, 0o600)
+	writeSetFile(t, home, tok, `{"mcpServers":{}}`, 0o600)
+	writeSetFile(t, home, "Upper", `{"mcpServers":{}}`, 0o600)
+	sets, err := ReadMCPSets(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, s := range sets {
+		names = append(names, s.Name)
+	}
+	if want := []string{"set #1", "Upper", "set #3", "web"}; !slices.Equal(names, want) {
+		t.Fatalf("set names = %q, want %q", names, want)
+	}
+	web := sets[3]
+	if want := []string{"server #1", "docs", "server #3", "server #4", "x y.z@h:p/q-1"}; !slices.Equal(web.Servers, want) {
+		t.Fatalf("servers = %q, want %q", web.Servers, want)
+	}
+	wantFindings := []string{"web.docs.env.API_TOKEN", "web.docs.env.key #2", "web.docs.headers.key #1", "web.server #3.url"}
+	if !slices.Equal(web.Findings, wantFindings) {
+		t.Fatalf("findings = %q, want %q", web.Findings, wantFindings)
+	}
+	all := strings.Join(append(append(names, web.Servers...), web.Findings...), "\n") + MCPSecretsFix(sets)
+	for _, leak := range []string{tok, "zzzz", strings.Repeat("n", 65)} {
+		if strings.Contains(all, leak) {
+			t.Fatalf("a name leaked %q: %s", leak, all)
+		}
+	}
+}
+
+func TestReadMCPSetsSkipsDotFilesAndRefusesAFolderLinkedOutside(t *testing.T) {
+	home := t.TempDir()
+	writeSetFile(t, home, "web", `{"mcpServers":{}}`, 0o600)
+	writeSetFile(t, home, "._web", `{"mcpServers":{}}`, 0o600)
+	writeSetFile(t, home, ".hidden", `{"mcpServers":{}}`, 0o600)
+	sets, err := ReadMCPSets(home)
+	if err != nil || len(sets) != 1 || sets[0].Name != "web" {
+		t.Fatalf("sets = %+v, %v", sets, err)
+	}
+	other := t.TempDir()
+	writeSetFile(t, other, "elsewhere", `{"mcpServers":{}}`, 0o600)
+	linked := t.TempDir()
+	if err := os.Symlink(filepath.Join(other, "mcp"), filepath.Join(linked, "mcp")); err != nil {
+		t.Skip("symlinks are not available:", err)
+	}
+	if sets, err := ReadMCPSets(linked); err == nil || !errors.Is(err, state.ErrInvalid) || sets != nil || strings.Contains(err.Error(), "elsewhere") {
+		t.Fatalf("outside link = %+v, %v", sets, err)
+	}
+	inside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(inside, "real"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSetFile(t, filepath.Join(inside, "real"), "kept", `{"mcpServers":{}}`, 0o600)
+	if err := os.Symlink(filepath.Join(inside, "real", "mcp"), filepath.Join(inside, "mcp")); err != nil {
+		t.Fatal(err)
+	}
+	if sets, err := ReadMCPSets(inside); err != nil || len(sets) != 1 || sets[0].Name != "kept" {
+		t.Fatalf("inside link = %+v, %v", sets, err)
 	}
 }

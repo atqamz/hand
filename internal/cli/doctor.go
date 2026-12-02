@@ -319,20 +319,19 @@ func doctorMCP(ctx context.Context, st *state.Store, c *checks, home string) {
 			problems = append(problems, "mcp/"+s.Name+".json is invalid: "+s.Error)
 		}
 	}
-	defaults, err := st.MCPDefaults(ctx)
-	if err != nil {
-		c.add("mcp sets", "warn", err.Error())
-		return
-	}
 	has := func(name string) bool {
 		return slices.ContainsFunc(sets, func(s harness.MCPSetInfo) bool { return s.Name == name })
 	}
-	if d := defaults.Fleet; d != "" && d != harness.MCPNone && !has(d) {
-		problems = append(problems, "the fleet default names set "+d+", which has no mcp/"+d+".json; fix: `hand mcp default --clear`")
-	}
-	for _, p := range defaults.Projects {
-		if p.Set != harness.MCPNone && !has(p.Set) {
-			problems = append(problems, "project "+p.Name+" defaults to set "+p.Set+", which has no mcp/"+p.Set+".json; fix: `hand mcp default --project "+p.Name+" --clear`")
+	if defaults, err := st.MCPDefaults(ctx); err != nil {
+		problems = append(problems, err.Error())
+	} else {
+		if d := defaults.Fleet; d != "" && d != harness.MCPNone && !has(d) {
+			problems = append(problems, "the fleet default names set "+d+", which has no mcp/"+d+".json; fix: `hand mcp default --clear`")
+		}
+		for _, p := range defaults.Projects {
+			if p.Set != harness.MCPNone && !has(p.Set) {
+				problems = append(problems, "project "+p.Name+" defaults to set "+p.Set+", which has no mcp/"+p.Set+".json; fix: `hand mcp default --project "+p.Name+" --clear`")
+			}
 		}
 	}
 	switch {

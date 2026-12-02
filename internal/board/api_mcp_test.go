@@ -210,3 +210,26 @@ func TestAPIMCPWithoutAFolderHasEmptyListsNotNull(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIMCPNamesThatLookLikeSecretsAreNotReturned(t *testing.T) {
+	fx, h := mcpFixture(t)
+	tok := "gh" + "p_" + strings.Repeat("z", 36)
+	files := map[string]string{
+		"leaky":        `{"mcpServers":{"docs":{"env":{"` + tok + `":"abcdefghijklmnop"}},"` + tok + `":{"url":"https://h.example/mcp?k=` + tok + `"}}}`,
+		"UPPER_" + tok: `{"mcpServers":{}}`,
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(fx.options.Home, "mcp", name+".json"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw := request(h, "GET", "/api/v1/mcp", nil, true).Body.String()
+	if strings.Contains(raw, tok) || strings.Contains(raw, "zzzz") {
+		t.Fatalf("the response holds a name: %s", raw)
+	}
+	for _, want := range []string{`"name":"server #2"`, `"path":"leaky.docs.env.key #1"`, `"path":"leaky.server #2.url"`, `"name":"set #`} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("%s lacks %s", raw, want)
+		}
+	}
+}
