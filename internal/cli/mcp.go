@@ -136,7 +136,7 @@ func cmdMCPList(r *runner, args []string) error {
 		if s.Error != "" {
 			status = "invalid"
 		}
-		rows = append(rows, []string{s.Name, strings.Join(s.Servers, ","), "", mcpDefaultFor(defaults, s.Name), status, s.Error})
+		rows = append(rows, []string{s.Name, strings.Join(s.Servers, ","), "", mcpDefaultFor(defaults, s.File), status, s.Error})
 	}
 	var d toon.Doc
 	d.Rows("sets", []string{"set", "servers", "shared", "default_for", "state", "error"}, rows)
@@ -160,7 +160,7 @@ func cmdMCPCheck(r *runner, args []string) error {
 		return err
 	}
 	if name := fs.Arg(0); name != "" {
-		i := slices.IndexFunc(sets, func(s harness.MCPSetInfo) bool { return s.Name == name })
+		i := slices.IndexFunc(sets, func(s harness.MCPSetInfo) bool { return s.File == name })
 		if i < 0 {
 			return fmt.Errorf("%w: no set mcp/%s.json", state.ErrNotFound, name)
 		}

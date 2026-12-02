@@ -265,3 +265,66 @@ func TestReadMCPSetsSkipsDotFilesAndRefusesAFolderLinkedOutside(t *testing.T) {
 		t.Fatalf("inside link = %+v, %v", sets, err)
 	}
 }
+
+func secretShapedSetNames() []string {
+	return []string{
+		"s" + "k-" + strings.Repeat("a", 24),
+		"glp" + "at-" + strings.Repeat("a", 20),
+		"xox" + "b-" + strings.Repeat("a", 24),
+	}
+}
+
+func TestAValidSetNamedLikeASecretKeepsItsFileAndShowsAStandIn(t *testing.T) {
+	for _, file := range secretShapedSetNames() {
+		home := t.TempDir()
+		writeSetFile(t, home, file, `{"mcpServers":{"a":{"env":{"API_TOKEN":"abcdefghijklmnop"}}}}`, 0o644)
+		sets, err := ReadMCPSets(home)
+		if err != nil || len(sets) != 1 {
+			t.Fatalf("%s: %v %v", file, sets, err)
+		}
+		set := sets[0]
+		if set.File != file || set.Name != "set #1" || set.Error != "" {
+			t.Fatalf("%s: file %q name %q error %q", file, set.File, set.Name, set.Error)
+		}
+		if want := []string{"set #1.a.env.API_TOKEN"}; !slices.Equal(set.Findings, want) {
+			t.Fatalf("%s: findings = %q, want %q", file, set.Findings, want)
+		}
+		fix := MCPSecretsFix(sets)
+		if strings.Contains(fix, file) || strings.Contains(fix, "mcp/set #1.json") {
+			t.Fatalf("%s: fix = %q", file, fix)
+		}
+		if got := strings.Contains(fix, "(chmod 600 the file)"); got != (runtime.GOOS != "windows") {
+			t.Fatalf("%s: chmod hint = %v on %s: %q", file, got, runtime.GOOS, fix)
+		}
+	}
+}
+
+func TestMCPNameCatchesATokenAfterEachSeparatorAndInsideAWord(t *testing.T) {
+	tok := func(prefix string) string { return prefix + strings.Repeat("z", 36) }
+	for _, c := range []struct{ name, in string }{
+		{"plain", tok("gh" + "p_")},
+		{"upper prefix", "UPPER_" + tok("gh"+"p_")},
+		{"dash", "my-" + tok("gh"+"p_")},
+		{"dot", "a." + tok("gh"+"p_")},
+		{"colon", "a:" + tok("gh"+"p_")},
+		{"slash", "a/" + tok("gh"+"p_")},
+		{"at", "a@" + tok("gh"+"p_")},
+		{"space", "a " + tok("gh"+"p_")},
+		{"sk live", "s" + "k_live_" + strings.Repeat("z", 24)},
+		{"x sk live", "xs" + "k_live_" + strings.Repeat("z", 24)},
+		{"aiza", "Q_" + "AI" + "za" + strings.Repeat("z", 35)},
+		{"github pat", "x_" + "github_" + "pat_" + strings.Repeat("z", 30)},
+		{"npm", "Zx_" + "npm_" + strings.Repeat("z", 36)},
+		{"gitlab", "A_" + "glp" + "at-" + strings.Repeat("z", 20)},
+		{"jwt", "ey" + "Jx.a.b"},
+	} {
+		if got := MCPName(c.in, "X"); got != "X" {
+			t.Errorf("%s: %q shown", c.name, got)
+		}
+	}
+	for _, ok := range []string{"docs", "x y.z@h:p/q-1", "my-server", strings.Repeat("a", 64)} {
+		if got := MCPName(ok, "X"); got != ok {
+			t.Errorf("%q became %q", ok, got)
+		}
+	}
+}

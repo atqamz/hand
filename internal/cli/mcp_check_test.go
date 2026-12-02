@@ -248,3 +248,82 @@ func TestDoctorKeepsMCPSecretsWhenTheDefaultsCannotBeRead(t *testing.T) {
 		t.Fatalf("mcp secrets = %q in %q", row, out)
 	}
 }
+
+func secretShapedSetNames() []string {
+	return []string{
+		"s" + "k-" + strings.Repeat("a", 24),
+		"glp" + "at-" + strings.Repeat("a", 20),
+		"xox" + "b-" + strings.Repeat("a", 24),
+	}
+}
+
+const namedSetBody = `{"mcpServers":{"a":{"env":{"API_TOKEN":"abcdefghijklmnop"}}}}`
+
+func TestAValidSetNamedLikeASecretIsOneSetWhateverTheCommand(t *testing.T) {
+	t.Parallel()
+	for _, file := range secretShapedSetNames() {
+		fx := newAttemptFixture(t)
+		writeSet(t, fx.h.home, file, namedSetBody, 0o644)
+		fx.h.ok("mcp", "default", file)
+		list := fx.h.ok("mcp", "list")
+		check := fx.h.ok("mcp", "check")
+		one := fx.h.ok("mcp", "check", file)
+		for name, out := range map[string]string{"list": list, "check": check, "check NAME": one} {
+			if strings.Contains(out, file) {
+				t.Fatalf("%s printed the name: %q", name, out)
+			}
+		}
+		if !strings.Contains(list, "\n  set #1,a,\"\",fleet,ok,") {
+			t.Fatalf("list = %q", list)
+		}
+		for name, out := range map[string]string{"check": check, "check NAME": one} {
+			for _, want := range []string{"set #1.a.env.API_TOKEN", "(chmod 600 the file)"} {
+				if runtime.GOOS == "windows" && strings.Contains(want, "chmod") {
+					continue
+				}
+				if !strings.Contains(out, want) {
+					t.Fatalf("%s lacks %q: %q", name, want, out)
+				}
+			}
+			if strings.Contains(out, "mcp/set #1.json") {
+				t.Fatalf("%s names a file that does not exist: %q", name, out)
+			}
+		}
+	}
+}
+
+func TestDoctorTakesASetNamedLikeASecretForTheFileItIs(t *testing.T) {
+	for _, file := range secretShapedSetNames() {
+		fx := newDoctorFixture(t)
+		writeSet(t, fx.h.home, file, namedSetBody, 0o644)
+		fx.h.ok("mcp", "default", file)
+		out, _, _ := fx.h.run("doctor")
+		rows := checkRows(t, out)
+		if strings.Contains(out, file) {
+			t.Fatalf("doctor printed the name: %q", out)
+		}
+		if row := rows["mcp sets"]; row[0] != "ok" {
+			t.Fatalf("mcp sets = %q", row)
+		}
+		if row := rows["mcp secrets"]; row[0] != "warn" || !strings.Contains(row[1], "set #1.a.env.API_TOKEN") || strings.Contains(row[1], "set #1.json") {
+			t.Fatalf("mcp secrets = %q", row)
+		}
+	}
+}
+
+func TestDoctorDoesNotPrintADefaultNamedLikeASecretWhoseFileIsGone(t *testing.T) {
+	fx := newDoctorFixture(t)
+	file := secretShapedSetNames()[0]
+	writeSet(t, fx.h.home, file, namedSetBody, 0o644)
+	fx.h.ok("mcp", "default", file)
+	if err := os.Remove(filepath.Join(fx.h.home, "mcp", file+".json")); err != nil {
+		t.Fatal(err)
+	}
+	out, _, _ := fx.h.run("doctor")
+	if strings.Contains(out, file) {
+		t.Fatalf("doctor printed the default: %q", out)
+	}
+	if row := checkRows(t, out)["mcp sets"]; row[0] != "warn" || !strings.Contains(row[1], "has no mcp/") {
+		t.Fatalf("mcp sets = %q", row)
+	}
+}

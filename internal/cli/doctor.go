@@ -320,17 +320,19 @@ func doctorMCP(ctx context.Context, st *state.Store, c *checks, home string) {
 		}
 	}
 	has := func(name string) bool {
-		return slices.ContainsFunc(sets, func(s harness.MCPSetInfo) bool { return s.Name == name })
+		return slices.ContainsFunc(sets, func(s harness.MCPSetInfo) bool { return s.File == name })
 	}
 	if defaults, err := st.MCPDefaults(ctx); err != nil {
 		problems = append(problems, err.Error())
 	} else {
 		if d := defaults.Fleet; d != "" && d != harness.MCPNone && !has(d) {
-			problems = append(problems, "the fleet default names set "+d+", which has no mcp/"+d+".json; fix: `hand mcp default --clear`")
+			shown := harness.MCPName(d, "[hidden]")
+			problems = append(problems, "the fleet default names set "+shown+", which has no mcp/"+shown+".json; fix: `hand mcp default --clear`")
 		}
 		for _, p := range defaults.Projects {
 			if p.Set != harness.MCPNone && !has(p.Set) {
-				problems = append(problems, "project "+p.Name+" defaults to set "+p.Set+", which has no mcp/"+p.Set+".json; fix: `hand mcp default --project "+p.Name+" --clear`")
+				shown := harness.MCPName(p.Set, "[hidden]")
+				problems = append(problems, "project "+p.Name+" defaults to set "+shown+", which has no mcp/"+shown+".json; fix: `hand mcp default --project "+p.Name+" --clear`")
 			}
 		}
 	}

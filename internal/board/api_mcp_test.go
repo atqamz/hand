@@ -233,3 +233,26 @@ func TestAPIMCPNamesThatLookLikeSecretsAreNotReturned(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIMCPAValidSetNamedLikeASecretShowsAStandInInFindings(t *testing.T) {
+	for _, file := range []string{"s" + "k-" + strings.Repeat("a", 24), "glp" + "at-" + strings.Repeat("a", 20), "xox" + "b-" + strings.Repeat("a", 24)} {
+		fx, h := mcpFixture(t)
+		body := `{"mcpServers":{"a":{"env":{"API_TOKEN":"abcdefghijklmnop"}}}}`
+		if err := os.WriteFile(filepath.Join(fx.options.Home, "mcp", file+".json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		raw := request(h, "GET", "/api/v1/mcp", nil, true).Body.String()
+		if strings.Contains(raw, file) {
+			t.Fatalf("the response holds the name: %s", raw)
+		}
+		n := "2"
+		if file > "web" {
+			n = "3"
+		}
+		for _, want := range []string{`"name":"set #` + n + `"`, `"path":"set #` + n + `.a.env.API_TOKEN"`} {
+			if !strings.Contains(raw, want) {
+				t.Fatalf("%s lacks %s", raw, want)
+			}
+		}
+	}
+}
