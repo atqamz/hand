@@ -117,6 +117,10 @@ async function board(box, srv, made) {
   check(Boolean(envelope.cursor) && envelope.cursor === api.headers.get('x-hand-cursor'), 'the API response carries the same cursor header');
   equal((await host.get(`/${id}/api/v1/status?since=${encodeURIComponent(envelope.cursor)}`)).status, 304, 'the same cursor is not modified');
   equal((await new Client(origin).get(`/${id}/api/v1/status`)).status, 401, '/api/v1 refuses a request without a session');
+  const mcp = await host.get(`/${id}/api/v1/mcp`);
+  equal(mcp.status, 200, '/api/v1/mcp answers with the board session');
+  equal(typeof JSON.parse(mcp.text).data.default, 'string', '/api/v1/mcp holds the fleet default as a string');
+  equal((await new Client(origin).get(`/${id}/api/v1/mcp`)).status, 401, '/api/v1/mcp refuses a request without a session');
 
   const events = await host.get(`/${id}/events?page=supervisor`, { stream: true, timeout: 40_000 });
   equal(events.status, 200, '/events answers 200');

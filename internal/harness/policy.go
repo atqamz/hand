@@ -253,7 +253,33 @@ func LoadPolicy(home string) (Policy, error) {
 	return p, nil
 }
 
-const MCPNone = "none"
+const MCPNone = state.MCPNone
+
+var ErrNoSet = errors.New("no set")
+
+func ResolveMCP(flag, typeSet, projectSet, fleetSet string) (set, source string) {
+	for _, l := range []struct{ set, source string }{{flag, "flag"}, {typeSet, "type"}, {projectSet, "project"}, {fleetSet, "fleet"}} {
+		if l.set != "" {
+			return l.set, l.source
+		}
+	}
+	return "", ""
+}
+
+func MCPDefault(home, set string) (string, error) {
+	if set == MCPNone {
+		return "", nil
+	}
+	if !state.ValidProjectName(set) {
+		return "", fmt.Errorf("%w: mcp default %q must be a set name or %s", state.ErrInvalid, set, MCPNone)
+	}
+	if _, err := os.Stat(filepath.Join(home, "mcp", set+".json")); errors.Is(err, fs.ErrNotExist) {
+		return "", ErrNoSet
+	} else if err != nil {
+		return "", fmt.Errorf("%w: mcp default %s: cannot read set mcp/%s.json: %v", state.ErrInvalid, set, set, err)
+	}
+	return MCPPath(home, filepath.Join("mcp", set+".json"))
+}
 
 func MCPFlag(home, value string) (string, error) {
 	switch {

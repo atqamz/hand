@@ -67,6 +67,7 @@ var apiRoutes = []apiRoute{
 	{http.MethodGet, "/phone", func(b *Board) http.HandlerFunc { return b.apiPhone }},
 	{http.MethodGet, "/projects", func(b *Board) http.HandlerFunc { return b.apiProjects }},
 	{http.MethodGet, "/skills", func(b *Board) http.HandlerFunc { return b.apiSkills }},
+	{http.MethodGet, "/mcp", func(b *Board) http.HandlerFunc { return b.apiMCP }},
 	{http.MethodGet, "/task/{id}", func(b *Board) http.HandlerFunc { return b.apiTask }},
 	{http.MethodGet, "/attempt/{id}", func(b *Board) http.HandlerFunc { return b.apiAttempt }},
 	{http.MethodGet, "/decision/{id}", func(b *Board) http.HandlerFunc { return b.apiDecision }},
@@ -109,6 +110,7 @@ var apiRoutes = []apiRoute{
 	{http.MethodPost, "/skills/remove", func(b *Board) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) { b.apiSkillsAction(w, r, "remove") }
 	}},
+	{http.MethodPost, "/mcp/default", func(b *Board) http.HandlerFunc { return b.apiMCPDefault }},
 	{http.MethodPost, "/attempt/{id}/keys", func(b *Board) http.HandlerFunc { return b.apiAttemptKeys }},
 	{http.MethodPost, "/decision/{id}/answer", func(b *Board) http.HandlerFunc { return b.apiAnswer }},
 	{http.MethodPost, "/report/{id}/ack", func(b *Board) http.HandlerFunc { return b.apiAck }},
