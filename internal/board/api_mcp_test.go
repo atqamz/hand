@@ -1,6 +1,7 @@
 package board_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"os"
@@ -119,5 +120,93 @@ func TestAPairedPhoneReadsMCPDefaultsButCannotChangeThem(t *testing.T) {
 	rep := r.post(c, f, "mcp/default", `{"set":"none"}`, csrf, companion)
 	if rep.Code != http.StatusForbidden || !strings.Contains(rep.Body, `"code":"forbidden"`) || !strings.Contains(rep.Body, "a paired Companion cannot change MCP defaults; use the host's Board") {
 		t.Fatalf("a phone's change = %d:\n%s", rep.Code, rep.Body)
+	}
+}
+
+func TestAPIMCPListsSetsAndFindingsWithoutValues(t *testing.T) {
+	fx, h := mcpFixture(t)
+	planted := "ghp_" + strings.Repeat("Z", 36)
+	body := `{"mcpServers":{"web":{"command":"npx","args":["--key","` + planted + `"],"env":{"API_TOKEN":"plantedvalue1234"}},"docs":{"url":"https://u:plantedvalue1234@planted.example/mcp","headers":{"Authorization":"abcdefghijk"}},"safe":{"env":{"API_TOKEN":"${API_TOKEN}"}}}}`
+	for name, content := range map[string]string{"browser": body, "broken": `{"mcpServers":{"a":"` + planted + `"`, "noservers": `{}`} {
+		if err := os.WriteFile(filepath.Join(fx.options.Home, "mcp", name+".json"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env, data := apiInto[board.APIMCP](t, h, "/api/v1/mcp")
+	byName := map[string]board.APIMCPSet{}
+	for _, s := range data.Sets {
+		byName[s.Name] = s
+	}
+	if len(data.Sets) != 4 {
+		t.Fatalf("sets = %+v", data.Sets)
+	}
+	wantServers := []board.APIMCPServer{{Name: "docs"}, {Name: "safe"}, {Name: "web"}}
+	if b := byName["browser"]; b.State != "ok" || b.Error != "" || !slices.Equal(b.Servers, wantServers) {
+		t.Fatalf("browser = %+v", b)
+	}
+	if e := byName["web"]; e.State != "ok" || len(e.Servers) != 0 {
+		t.Fatalf("web = %+v", e)
+	}
+	for name, want := range map[string]string{"broken": "not valid JSON at byte ", "noservers": "has no mcpServers object"} {
+		if s := byName[name]; s.State != "invalid" || !strings.HasPrefix(s.Error, want) || len(s.Servers) != 0 {
+			t.Fatalf("%s = %+v", name, s)
+		}
+	}
+	wantFindings := []board.APIMCPFinding{{Path: "browser.docs.headers.Authorization"}, {Path: "browser.docs.url"}, {Path: "browser.web.args"}, {Path: "browser.web.env.API_TOKEN"}}
+	if !slices.Equal(data.Findings, wantFindings) {
+		t.Fatalf("findings = %+v", data.Findings)
+	}
+	raw := request(h, "GET", "/api/v1/mcp", nil, true).Body.String()
+	for _, secret := range []string{planted, "plantedvalue1234", "planted.example", "abcdefghijk", "npx"} {
+		if strings.Contains(raw, secret) {
+			t.Fatalf("the response holds %q: %s", secret, raw)
+		}
+	}
+	var generic struct {
+		Data struct {
+			Sets     []map[string]any `json:"sets"`
+			Findings []map[string]any `json:"findings"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(raw), &generic); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range generic.Data.Sets {
+		for _, field := range []string{"name", "state", "error"} {
+			if _, ok := s[field].(string); !ok {
+				t.Fatalf("set field %s is not a string in %v", field, s)
+			}
+		}
+		servers, ok := s["servers"].([]any)
+		if !ok {
+			t.Fatalf("servers is not an array in %v", s)
+		}
+		for _, v := range servers {
+			if server, _ := v.(map[string]any); server["name"] == nil || server["shared"] != false {
+				t.Fatalf("server = %v", v)
+			}
+		}
+	}
+	if len(generic.Data.Findings) != 4 {
+		t.Fatalf("findings = %v", generic.Data.Findings)
+	}
+	if rec := request(h, "GET", "/api/v1/mcp?since="+url.QueryEscape(env.Cursor), nil, true); rec.Code != http.StatusNotModified {
+		t.Fatalf("unchanged files, same cursor = %d", rec.Code)
+	}
+	if err := os.WriteFile(filepath.Join(fx.options.Home, "mcp", "noservers.json"), []byte(`{"mcpServers":{"x":{}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(h, "GET", "/api/v1/mcp?since="+url.QueryEscape(env.Cursor), nil, true); rec.Code != http.StatusOK {
+		t.Fatalf("an edited set with the old cursor = %d", rec.Code)
+	}
+}
+
+func TestAPIMCPWithoutAFolderHasEmptyListsNotNull(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	raw := request(fx.handler(), "GET", "/api/v1/mcp", nil, true).Body.String()
+	for _, want := range []string{`"sets":[]`, `"findings":[]`, `"projects":[]`} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("%s lacks %s", raw, want)
+		}
 	}
 }

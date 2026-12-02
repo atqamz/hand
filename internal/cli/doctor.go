@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -266,6 +267,7 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 	} else {
 		c.add(harness.PolicyFile, "ok", "")
 	}
+	doctorMCP(ctx, st, c, r.home)
 	doctorMemory(c, r.home)
 	version, err := r.client(fleet.Session(f.ID)).Version(ctx)
 	server, match := luvus.Match(pin, pinned, version, err)
@@ -302,6 +304,52 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 		c.add("watcher", "warn", "a supervisor runs but no watcher does; a running board starts one within 30 seconds, or run `hand watch`")
 	default:
 		c.add("watcher", "info", "none runs, and none is needed until a supervisor starts")
+	}
+}
+
+func doctorMCP(ctx context.Context, st *state.Store, c *checks, home string) {
+	sets, err := harness.ReadMCPSets(home)
+	if err != nil {
+		c.add("mcp sets", "warn", err.Error())
+		return
+	}
+	var problems []string
+	for _, s := range sets {
+		if s.Error != "" {
+			problems = append(problems, "mcp/"+s.Name+".json is invalid: "+s.Error)
+		}
+	}
+	defaults, err := st.MCPDefaults(ctx)
+	if err != nil {
+		c.add("mcp sets", "warn", err.Error())
+		return
+	}
+	has := func(name string) bool {
+		return slices.ContainsFunc(sets, func(s harness.MCPSetInfo) bool { return s.Name == name })
+	}
+	if d := defaults.Fleet; d != "" && d != harness.MCPNone && !has(d) {
+		problems = append(problems, "the fleet default names set "+d+", which has no mcp/"+d+".json; fix: `hand mcp default --clear`")
+	}
+	for _, p := range defaults.Projects {
+		if p.Set != harness.MCPNone && !has(p.Set) {
+			problems = append(problems, "project "+p.Name+" defaults to set "+p.Set+", which has no mcp/"+p.Set+".json; fix: `hand mcp default --project "+p.Name+" --clear`")
+		}
+	}
+	switch {
+	case len(problems) > 0:
+		c.add("mcp sets", "warn", strings.Join(problems, "; "))
+	case len(sets) == 0:
+		c.add("mcp sets", "info", "create mcp/NAME.json; see docs/vocabulary.md#mcp")
+	default:
+		c.add("mcp sets", "ok", "")
+	}
+	if len(sets) == 0 {
+		return
+	}
+	if fix := harness.MCPSecretsFix(sets); fix != "" {
+		c.add("mcp secrets", "warn", fix)
+	} else {
+		c.add("mcp secrets", "ok", "")
 	}
 }
 

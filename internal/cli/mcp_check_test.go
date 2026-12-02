@@ -1,0 +1,186 @@
+package cli_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atqamz/hand/internal/state"
+)
+
+const (
+	plantedToken = "ghp_PLANTEDsecretPLANTEDsecretPLANTEDsecret"
+	plantedKey   = "PLANTEDapikeyvalue99"
+	plantedHost  = "planted-host.example"
+)
+
+func writeSet(t *testing.T, home, name, body string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(home, "mcp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(home, "mcp", name+".json")
+	if err := os.WriteFile(file, []byte(body), mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func plantSets(t *testing.T, home string) {
+	t.Helper()
+	plantBrowser(t, home)
+	writeSet(t, home, "clean", `{"mcpServers":{"fs":{"command":"npx","env":{"API_TOKEN":"${API_TOKEN}"}}}}`, 0o600)
+	writeSet(t, home, "broken", `{"mcpServers":{"a":{"env":{"K":"`+plantedToken+`"`, 0o600)
+}
+
+func plantBrowser(t *testing.T, home string) {
+	t.Helper()
+	writeSet(t, home, "browser", `{"mcpServers":{"web":{"command":"npx","args":["--key","`+plantedToken+`"],"env":{"API_TOKEN":"`+plantedKey+`"}},"docs":{"type":"http","url":"https://u:`+plantedKey+`@`+plantedHost+`/mcp","headers":{"Authorization":"Basic `+plantedKey+`"}}}}`, 0o644)
+}
+
+func TestMCPListShowsServersDefaultsAndInvalidFiles(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	if out := fx.h.ok("mcp", "list"); !strings.Contains(out, "sets[0]{set,servers,shared,default_for,state,error}:") {
+		t.Fatalf("no sets = %q", out)
+	}
+	plantSets(t, fx.h.home)
+	fx.h.ok("mcp", "default", "browser")
+	fx.h.ok("mcp", "default", "--project", "app", "browser")
+	out := fx.h.ok("mcp", "list")
+	for _, want := range []string{
+		"sets[3]{set,servers,shared,default_for,state,error}:",
+		"\n  broken,\"\",\"\",\"\",invalid,not valid JSON at byte ",
+		"\n  browser,\"docs,web\",\"\",\"fleet,project:app\",ok,\"\"\n",
+		"\n  clean,fs,\"\",\"\",ok,\"\"\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("list lacks %q in %q", want, out)
+		}
+	}
+	for _, secret := range []string{plantedToken, plantedKey, plantedHost, "npx"} {
+		if strings.Contains(out, secret) {
+			t.Fatalf("list printed %q: %q", secret, out)
+		}
+	}
+}
+
+func TestMCPCheckNamesPathsNeverValues(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	plantSets(t, fx.h.home)
+	out := fx.h.ok("mcp", "check")
+	for _, want := range []string{
+		"checked: 3\n",
+		"findings[5]{set,path,problem}:",
+		"\n  broken,\"\",\"invalid: not valid JSON at byte ",
+		"\n  browser,browser.docs.headers.Authorization,looks like a literal secret\n",
+		"\n  browser,browser.docs.url,looks like a literal secret\n",
+		"\n  browser,browser.web.args,looks like a literal secret\n",
+		"\n  browser,browser.web.env.API_TOKEN,looks like a literal secret\n",
+		"mcp/browser.json: browser.docs.headers.Authorization",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("check lacks %q in %q", want, out)
+		}
+	}
+	if runtime.GOOS != "windows" && !strings.Contains(out, "chmod 600 mcp/browser.json") {
+		t.Fatalf("no chmod hint for the 0644 file in %q", out)
+	}
+	if strings.Contains(out, "mcp/clean.json") || strings.Contains(out, "mcp/broken.json") {
+		t.Fatalf("a clean or invalid set is in the secret fix: %q", out)
+	}
+	for _, secret := range []string{plantedToken, plantedKey, plantedHost} {
+		if strings.Contains(out, secret) {
+			t.Fatalf("check printed %q: %q", secret, out)
+		}
+	}
+	one := fx.h.ok("mcp", "check", "clean")
+	if !strings.Contains(one, "checked: 1\n") || !strings.Contains(one, "findings[0]{set,path,problem}:") || strings.Contains(one, "chmod") {
+		t.Fatalf("check clean = %q", one)
+	}
+	if _, errOut, code := fx.h.run("mcp", "check", "absent"); code == 0 || !strings.Contains(errOut, "no set mcp/absent.json") {
+		t.Fatalf("check absent = %d, %q", code, errOut)
+	}
+	if _, _, code := fx.h.run("mcp", "check", "a", "b"); code == 0 {
+		t.Fatal("two names accepted")
+	}
+}
+
+func TestDoctorMCPRows(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		sets, secret [2]string
+		arrange      func(fx *doctorFixture)
+	}{
+		{"no folder", [2]string{"info", "create mcp/NAME.json"}, [2]string{}, func(*doctorFixture) {}},
+		{"clean set", [2]string{"ok", ""}, [2]string{"ok", ""}, func(fx *doctorFixture) {
+			writeSet(fx.h.t, fx.h.home, "clean", `{"mcpServers":{"fs":{"env":{"API_TOKEN":"${API_TOKEN}"}}}}`, 0o600)
+		}},
+		{"invalid set", [2]string{"warn", "mcp/broken.json is invalid: not valid JSON at byte "}, [2]string{"ok", ""}, func(fx *doctorFixture) {
+			writeSet(fx.h.t, fx.h.home, "ok", `{"mcpServers":{}}`, 0o600)
+			writeSet(fx.h.t, fx.h.home, "broken", `{"mcpServers":{"a":{"env":{"K":"`+plantedToken+`"`, 0o600)
+		}},
+		{"only an invalid set", [2]string{"warn", "mcp/broken.json is invalid: has no mcpServers object"}, [2]string{"ok", ""}, func(fx *doctorFixture) {
+			writeSet(fx.h.t, fx.h.home, "broken", `{}`, 0o600)
+		}},
+		{"default names a missing set", [2]string{"warn", "the fleet default names set gone, which has no mcp/gone.json; fix: `hand mcp default --clear`"}, [2]string{}, func(fx *doctorFixture) {
+			writeSet(fx.h.t, fx.h.home, "gone", `{"mcpServers":{}}`, 0o600)
+			fx.h.ok("mcp", "default", "gone")
+			fx.remove(filepath.Join(fx.h.home, "mcp", "gone.json"))
+		}},
+		{"project default names a missing set", [2]string{"warn", "project app defaults to set gone, which has no mcp/gone.json; fix: `hand mcp default --project app --clear`"}, [2]string{}, func(fx *doctorFixture) {
+			st, err := state.Open(filepath.Join(fx.h.home, "hand.db"), time.Now)
+			if err != nil {
+				fx.h.t.Fatal(err)
+			}
+			defer st.Close()
+			if _, err := st.AddProject(context.Background(), "app", "/repo", ""); err != nil {
+				fx.h.t.Fatal(err)
+			}
+			writeSet(fx.h.t, fx.h.home, "gone", `{"mcpServers":{}}`, 0o600)
+			fx.h.ok("mcp", "default", "--project", "app", "gone")
+			fx.remove(filepath.Join(fx.h.home, "mcp", "gone.json"))
+		}},
+		{"secret", [2]string{"ok", ""}, [2]string{"warn", "looks like a literal secret at mcp/browser.json: browser.docs.headers.Authorization, browser.docs.url, browser.web.args, browser.web.env.API_TOKEN"}, func(fx *doctorFixture) {
+			plantBrowser(fx.h.t, fx.h.home)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fx := newDoctorFixture(t)
+			c.arrange(fx)
+			out, errOut, code := fx.h.run("doctor")
+			rows := checkRows(t, out)
+			if code != 0 {
+				t.Fatalf("code = %d, stderr = %q", code, errOut)
+			}
+			if row := rows["mcp sets"]; row[0] != c.sets[0] || !strings.Contains(row[1], c.sets[1]) {
+				t.Fatalf("mcp sets = %q, want %q in %q", row, c.sets, out)
+			}
+			row, has := rows["mcp secrets"]
+			if c.secret == [2]string{} {
+				if has {
+					t.Fatalf("mcp secrets = %q, want no row", row)
+				}
+			} else if row[0] != c.secret[0] || !strings.Contains(row[1], c.secret[1]) {
+				t.Fatalf("mcp secrets = %q, want %q in %q", row, c.secret, out)
+			}
+			for _, secret := range []string{plantedToken, plantedKey, plantedHost} {
+				if strings.Contains(out, secret) {
+					t.Fatalf("doctor printed %q: %q", secret, out)
+				}
+			}
+			for _, level := range []string{rows["mcp sets"][0], row[0]} {
+				if level == "fail" {
+					t.Fatalf("an mcp row failed: %q", out)
+				}
+			}
+		})
+	}
+}

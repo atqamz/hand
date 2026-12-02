@@ -131,6 +131,8 @@ func cliChecks(t *testing.T, b *box) made {
 	for _, name := range []string{"luvus pin", "hand.version", "schema", "fleet", "routing.json", "memory", "project alpha", "project beta"} {
 		equal(t, state(name), "ok", "hand doctor: "+name+" is ok")
 	}
+	equal(t, state("mcp sets"), "info", "hand doctor: mcp sets is information only while the fleet has no set")
+	equal(t, state("mcp secrets"), "(absent)", "hand doctor: there is no mcp secrets row without a set")
 	if !win {
 		check(t, state("modes") == "ok" || state("modes") == "warn", "hand doctor: the mode check reports a state")
 	}
@@ -248,7 +250,30 @@ func boardChecks(t *testing.T, b *box, m made) {
 		check(t, isStr, what+": default is a string")
 		return s
 	}
-	equal(t, mcpDefault(dataOf(t, host.get(t, fb.api("/mcp")), "/api/v1/mcp answers with the board session"), "GET /mcp"), "", "a fresh fleet has no MCP default")
+	mcpData := dataOf(t, host.get(t, fb.api("/mcp")), "/api/v1/mcp answers with the board session")
+	equal(t, mcpDefault(mcpData, "GET /mcp"), "", "a fresh fleet has no MCP default")
+	equal(t, [2]int{len(list(at(mcpData, "sets"))), len(list(at(mcpData, "findings")))}, [2]int{0, 0}, "a fresh fleet lists no MCP set and no finding")
+	planted := "gh" + "p_" + strings.Repeat("E2E", 12)
+	mcpDir := filepath.Join(b.fleet, "mcp")
+	check(t, os.MkdirAll(mcpDir, 0o700) == nil, "the fleet gets an mcp folder")
+	check(t, os.WriteFile(filepath.Join(mcpDir, "web.json"), []byte(`{"mcpServers":{"s":{"command":"npx","env":{"API_TOKEN":"`+planted+`"}}}}`), 0o600) == nil, "a set with a literal secret is written")
+	check(t, os.WriteFile(filepath.Join(mcpDir, "bad.json"), []byte(`{"mcpServers": {"s": "`+planted+`"`), 0o600) == nil, "an invalid set is written")
+	setsResp := host.get(t, fb.api("/mcp"))
+	setsData := dataOf(t, setsResp, "/api/v1/mcp lists the sets")
+	var gotSets []string
+	for _, s := range list(at(setsData, "sets")) {
+		gotSets = append(gotSets, str(at(s, "name"))+":"+str(at(s, "state")))
+	}
+	equal(t, gotSets, []string{"bad:invalid", "web:ok"}, "/api/v1/mcp lists each set with its state")
+	var gotFindings []string
+	for _, f := range list(at(setsData, "findings")) {
+		gotFindings = append(gotFindings, str(at(f, "path")))
+	}
+	equal(t, gotFindings, []string{"web.s.env.API_TOKEN"}, "/api/v1/mcp names the path of a literal secret")
+	check(t, !strings.Contains(setsResp.body, planted) && !strings.Contains(setsResp.body, "npx"), "/api/v1/mcp holds no value of a set file")
+	mcpList := ok(t, b.hand(t, "mcp", "list"), "hand mcp list").out
+	check(t, !strings.Contains(mcpList, planted) && len(toon(mcpList).tables["sets"]) == 2, "hand mcp list shows both sets and no value")
+	check(t, os.RemoveAll(mcpDir) == nil, "the mcp folder is removed again")
 	refused(t, host.post(t, fb.api("/mcp/default"), `{"set":"none"}`, ""), 403, "csrf_required", "an MCP default without the form token is refused")
 	refused(t, anon.post(t, fb.api("/mcp/default"), `{"set":"none"}`, csrf), 401, "unauthorized", "an MCP default without the session cookie is 401")
 	refused(t, host.post(t, fb.api("/mcp/default"), `{"set":"absent"}`, csrf), 400, "bad_request", "an MCP default naming a missing set is 400")

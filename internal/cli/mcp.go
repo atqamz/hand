@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/atqamz/hand/internal/harness"
@@ -11,7 +12,9 @@ import (
 )
 
 var mcpCommands = map[string]handler{
+	"check":   cmdMCPCheck,
 	"default": cmdMCPDefault,
+	"list":    cmdMCPList,
 }
 
 func init() {
@@ -92,4 +95,93 @@ func mcpDefaultRefusal(source, project, set string, err error) error {
 		reason = "has no mcp/" + set + ".json"
 	}
 	return fmt.Errorf("%w: %s: default set %q %s; fix: %s", state.ErrInvalid, where, set, reason, fix)
+}
+
+func mcpDefaultFor(d state.MCPDefaults, set string) string {
+	var where []string
+	if d.Fleet == set {
+		where = append(where, "fleet")
+	}
+	for _, p := range d.Projects {
+		if p.Set == set {
+			where = append(where, "project:"+p.Name)
+		}
+	}
+	return strings.Join(where, ",")
+}
+
+func cmdMCPList(r *runner, args []string) error {
+	if _, err := parse(flags("mcp list"), args, 0); err != nil {
+		return err
+	}
+	if err := r.needHome(); err != nil {
+		return err
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	defaults, err := st.MCPDefaults(r.ctx())
+	if err != nil {
+		return err
+	}
+	sets, err := harness.ReadMCPSets(r.home)
+	if err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(sets))
+	for _, s := range sets {
+		status := "ok"
+		if s.Error != "" {
+			status = "invalid"
+		}
+		rows = append(rows, []string{s.Name, strings.Join(s.Servers, ","), "", mcpDefaultFor(defaults, s.Name), status, s.Error})
+	}
+	var d toon.Doc
+	d.Rows("sets", []string{"set", "servers", "shared", "default_for", "state", "error"}, rows)
+	d.Help("`hand mcp check` lists what looks like a literal secret in a set; `hand mcp default` sets a default")
+	return r.print(&d)
+}
+
+func cmdMCPCheck(r *runner, args []string) error {
+	fs := flags("mcp check")
+	if err := fs.Parse(args); err != nil {
+		return helpOr(fs, err, usageError{fmt.Sprintf("mcp check: %v", err)})
+	}
+	if fs.NArg() > 1 {
+		return usageError{"mcp check: give one set name, or none for every set"}
+	}
+	if err := r.needHome(); err != nil {
+		return err
+	}
+	sets, err := harness.ReadMCPSets(r.home)
+	if err != nil {
+		return err
+	}
+	if name := fs.Arg(0); name != "" {
+		i := slices.IndexFunc(sets, func(s harness.MCPSetInfo) bool { return s.Name == name })
+		if i < 0 {
+			return fmt.Errorf("%w: no set mcp/%s.json", state.ErrNotFound, name)
+		}
+		sets = sets[i : i+1]
+	}
+	var rows [][]string
+	for _, s := range sets {
+		if s.Error != "" {
+			rows = append(rows, []string{s.Name, "", "invalid: " + s.Error})
+		}
+		for _, f := range s.Findings {
+			rows = append(rows, []string{s.Name, f, "looks like a literal secret"})
+		}
+	}
+	var d toon.Doc
+	d.Field("checked", fmt.Sprint(len(sets)))
+	d.Rows("findings", []string{"set", "path", "problem"}, rows)
+	help := []string{"A finding is a guess from the shape of a value, not proof, and a secret it does not recognise is not listed"}
+	if fix := harness.MCPSecretsFix(sets); fix != "" {
+		help = append(help, fix)
+	}
+	d.Help(help...)
+	return r.print(&d)
 }
