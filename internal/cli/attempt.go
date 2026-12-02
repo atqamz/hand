@@ -47,7 +47,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 	promptFile := fs.String("prompt-file", "", "file holding the worker's briefing")
 	base := fs.String("base", "", "git ref the worktree starts from (default origin/main, fetched first)")
 	cont := fs.String("continue", "", "ended, cleaned attempt whose branch the worktree checks out; an omitted --harness, --model or --effort comes from it (a flag, then it, then the harness default)")
-	mcpFile := fs.String("mcp", "", "claude only: an MCP config inside the fleet home, started with --strict-mcp-config")
+	mcpFile := fs.String("mcp", "", "claude only: a set name (mcp/NAME.json in the fleet home), a path to an MCP config inside it, or none; started with --strict-mcp-config")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -127,7 +127,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if spec.Harness != "claude" {
 			return fmt.Errorf("%w: attempt start: --mcp is only available for claude, not %s: Hand knows no strict MCP mode for it", state.ErrInvalid, spec.Harness)
 		}
-		if mcp, err = harness.MCPPath(r.home, *mcpFile); err != nil {
+		if mcp, err = harness.MCPFlag(r.home, *mcpFile); err != nil {
 			return err
 		}
 	}
@@ -995,7 +995,11 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("continues", state.AttemptRef(a.Continues))
 		}
 		if i := slices.IndexFunc(a.Argv[:len(a.Argv)-1], func(arg string) bool { return strings.HasPrefix(arg, "--mcp-config=") }); i >= 0 {
-			d.Field("mcp", strings.TrimPrefix(a.Argv[i], "--mcp-config="))
+			path := strings.TrimPrefix(a.Argv[i], "--mcp-config=")
+			d.Field("mcp", path)
+			if set := harness.MCPSetName(r.home, path); set != "" {
+				d.Field("mcp_set", set)
+			}
 		}
 		d.Field("launch", strings.Join(a.Argv[:len(a.Argv)-1], " "))
 		d.Field("prompt_bytes", strconv.Itoa(len(a.Argv[len(a.Argv)-1])))

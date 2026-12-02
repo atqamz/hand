@@ -159,7 +159,7 @@ Claude Code may reach the network on its own while it answers (an authenticated 
 
 ## MCP servers in workers
 
-A Claude worker starts with `--strict-mcp-config` and no MCP server. Before, it inherited every server in your own Claude config, and one such server can drive a logged-in browser: a worker that follows text from an untrusted issue then had a path to it. `hand attempt start --mcp mcp.json` adds one MCP config, a path inside the fleet home to a file you maintain, for the tasks that need a credentialed or logged-in browser; see [MCP](vocabulary.md#mcp). Hand never reads your Claude config. Only `claude` supports the flag; Codex, opencode, agy and Copilot keep loading the servers of their own configuration, and Hand claims no isolation for them. Put in `mcp.json` only servers you would let any instruction in that task's text reach.
+A Claude worker starts with `--strict-mcp-config` and no MCP server. Before, it inherited every server in your own Claude config, and one such server can drive a logged-in browser: a worker that follows text from an untrusted issue then had a path to it. `hand attempt start --mcp browser` adds one MCP config, the set `mcp/browser.json` of the fleet home (or a path inside it, like `--mcp mcp.json`) that you maintain, for the tasks that need a credentialed or logged-in browser; see [MCP](vocabulary.md#mcp). Hand never reads your Claude config. Only `claude` supports the flag; Codex, opencode, agy and Copilot keep loading the servers of their own configuration, and Hand claims no isolation for them. `--mcp none` is the same as no flag: no server. Put in a set only servers you would let any instruction in that task's text reach.
 
 ## Planned, not built
 
