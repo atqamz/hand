@@ -70,6 +70,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `GET /api/v1/projects` | `Projects`: the project names in the Tasks filter's order | the Tasks filter's Project list |
 | `GET /api/v1/alerts` | `Alerts`: the last 7 days of alert receipts, newest first, and the delay stats; see [`Alerts.data`](#alertsdata) | `/alerts`, the alerts page, the Android Companion's Alerts screen and the Desktop Alerts page; `/alerts/feed` is not this route |
 | `GET /api/v1/skills[?scope=SCOPE[&project=NAME]]` | `Skills`: each scope's skills with source, ref, commit, latest commit, trust, drift state and the pending diff; see [Skills](#skills) | none yet; `hand skills list` for every scope |
+| `GET /api/v1/mcp` | `MCP`: the fleet's `default` set and the `projects` that have their own; see [MCP defaults](#mcp-defaults) | none; `hand mcp default` |
 | `GET /api/v1/doc/{path}[?page=N]` | `DocFolder` for a folder (entries and pager) or `DocFile` for a file (name, kind, size, time, neighbours); see [Documents](#documents) | `/doc/{path}`, the document viewer |
 | `GET /api/v1/doc/{path}?raw` | not an envelope: the file's bytes, as the page's `?raw` serves them, except a PDF's policy and `?raw&frame` (see `?raw` below) | `/doc/{path}?raw` |
 | `GET /api/v1/doc/{path}?from=N` or `?lines=M` (either, or both) | `DocWindow`: those lines of a text file and where the next ones start | the viewer's text lines |
@@ -104,6 +105,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `POST /api/v1/skills/propose` | the same `SkillsRun`, with the pull request's address | none yet; `hand skills propose` |
 | `POST /api/v1/skills/add` | the same `SkillsRun`, one `added` row; for an `https` source, a `review` row with the new skill's diff first | none yet; `hand skills add` |
 | `POST /api/v1/skills/remove` | the same `SkillsRun`, one `removed` or `refused` row | none yet; `hand skills remove` |
+| `POST /api/v1/mcp/default` | the same `MCP` the GET returns, after the change | none; `hand mcp default` |
 | `POST /api/v1/models/refresh` | the same `Models` the GET returns, after the refresh started | the overflow menu's Refresh models |
 | `POST /api/v1/attempt/{aN}/keys` | the same `AttemptDetail` the GET returns, after the key press | `/attempt/aN`'s key buttons |
 
@@ -589,7 +591,7 @@ The call is idempotent: a record that is already gone is success, so two racing 
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["alerts", "events", "fleets", "history", "host", "links", "pair", "phone", "skills", "skills_manage", "skills_sync"],
+    "features": ["alerts", "events", "fleets", "history", "host", "links", "mcp", "pair", "phone", "skills", "skills_manage", "skills_sync"],
     "sidecar": {"state": "ready", "id": "9f2c…(64 hex characters)", "relay": "https://relay.example"}
   }
 }
@@ -605,6 +607,7 @@ The call is idempotent: a record that is already gone is success, so two racing 
 | `history` | `GET /api/v1/history/search` and `GET /api/v1/history/{ref}` |
 | `host` | `host` in `GET /api/v1/meta` |
 | `links` | `GET /api/v1/links` |
+| `mcp` | `GET /api/v1/mcp` and `POST /api/v1/mcp/default` |
 | `pair` | `POST /api/v1/pair` |
 | `phone` | `GET /api/v1/phone`, and its `code`, `app` and `revoke` actions |
 | `skills` | `GET /api/v1/skills` and its `sync`, `update` and `propose` actions |
@@ -768,6 +771,14 @@ Trust and drift behave as the command does. `sync` applies Hand's own repository
 A paired Companion reads `GET /api/v1/skills` like any other read, and may run `POST /api/v1/skills/sync` in the `fleet` and `project` scopes without `yes` (`skills_sync` in `features`). It gets `403 forbidden` for `update`, `propose`, `add` and `remove` ("a paired Companion cannot update, propose, add or remove skills; use the host's Board"), for `sync` with a `yes` ("a paired Companion cannot apply a third-party update; read the diff, then tell the supervisor or use the host's Board") and for `sync` of the `user` scope ("a paired Companion cannot sync the user scope; use the host's Board"). `update`, `propose`, `add` and `remove` are refused before the body is read; the other two after it is validated, so a malformed `sync` from a Companion answers `400` before `403`. A refusal comes before the one-at-a-time lock and before any fetch. For a Companion, a local source is never applied: its row is `behind` with the detail "local source; apply it from the host's Board or CLI". A third-party source stays `behind` with its diff in `diffs`, as for the host, and the Companion cannot apply it. The reason for the limits: `update`, `propose`, `add`, `remove` and a `yes` run `git` and `gh` with the host's credentials on content nobody on the host read, or publish it, as `models/refresh` and the Companion actions do; `sync` without `yes` moves only what the host already trusts. Every `sync`, from the host or a Companion, records one `skills.synced` event: the scope (and the project, when it ran), `by` the host's session or `phone (NAME)`, and the receipt's counts, or `failed` and the error's kind (`conflict`, `bad_request`, `internal`); never a source address, a diff, a path or an error message. A refusal (`400`, `403`, `409`) writes none. If the event cannot be written, the request answers `500` with that error, after the sync ran. Every `add` that installs a skill and every `remove` that completes with no error and no refusal records one `skills.added` or `skills.removed` event the same way: the scope (and the project, when it ran), `by` the host's session, and the skill's name (`fleet by operator (desktop): triage`; for an `https` source the address and `as NAME@COMMIT`). An `add` that answers `review`, a `refused` row or an error, a `remove` that fails or answers `refused`, or a request that is refused (`400`, `403`, `409`) writes none, even when an I/O error left a partial change; a failed write of the event answers `500` after the change was made. Only the host's session can add or remove, so `by` is never a phone. A mutation needs the session's cookie and `X-Hand-CSRF`.
 
 The Board runs one skills request at a time, a read or an action: a second one answers `409 conflict` ("another skills request is running on this board; try again when it ends") instead of queueing another fetch. An action is not cancelled when the client leaves; it runs to its own limits, and it stops when the Board shuts down: the `git` or `gh` step is cancelled, its clone folder is removed and the request ends: a `sync` or `update` answers `200` with a `refused` row for the skill it was on, and a `propose` an error. Error kinds follow the CLI's exit codes: an invalid scope, name or `yes` is `400 bad_request`, a project that is not registered `404 not_found`, a skill the command refuses before it reads any (no lock, a name that is not a skill name, a folder that exists) `400` or `409 conflict`, a skills lock that another process (such as `hand skills` in a terminal) still holds when the request ends or the Board shuts down `409 conflict` ("gave up waiting for the skills lock, which another process holds"), with nothing changed,, and any other failure `500 internal`. A request-level error carries the command's sentence with no path and no login (a `user:password@` in a URL is removed from it, whatever command or tool printed it).
+
+### MCP defaults
+
+`GET /api/v1/mcp` answers `{default, projects}`: `default` is the fleet's default MCP set, `""` when there is none, and `projects` is `[{name, set}]` for each project that has its own, in name order. A set is a name for a file in `mcp/` of the fleet home, or `none`; the endpoint names sets and never reads a file. It takes `since` like the other reads.
+
+`POST /api/v1/mcp/default` takes `{"set": NAME}` for the fleet, or `{"project": NAME, "set": NAME}` for a project. `set` is a set name, `none` (a worker starts with no MCP server) or `""` (clear it, so the level below applies). A set name must be a file `mcp/NAME.json` in the fleet home now, and a name that is not a valid set name is `400`, as is a body with no `set`, an unknown field or a second value. An unknown project is `404`. The answer is the same `MCP` the GET returns, with a receipt: `Fleet MCP default set to NAME`, `... already NAME` or `... cleared`, and `Project NAME` for a project. A change records one `fleet.mcp_set` or `project.mcp_set` event; a repeat of the current value records none. The default applies to the next `hand attempt start` on the `claude` harness, never to a running worker; `--mcp` wins over it, a project's default over the fleet's, and `none` is a default like any other ([MCP in the vocabulary](vocabulary.md)).
+
+A paired Companion reads `GET /api/v1/mcp`, and gets `403 forbidden` ("a paired Companion cannot change MCP defaults; use the host's Board") for the `POST`, before the body is read. With the board's controls off the `POST` is `403` too. A mutation needs the session's cookie and `X-Hand-CSRF`.
 
 ## Errors
 

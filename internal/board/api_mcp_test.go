@@ -1,0 +1,121 @@
+package board_test
+
+import (
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/atqamz/hand/internal/board"
+)
+
+func mcpFixture(t *testing.T) (*fixture, http.Handler) {
+	t.Helper()
+	fx := apiFixture(t, func() time.Time { return frozen })
+	if err := os.MkdirAll(filepath.Join(fx.options.Home, "mcp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"web", "browser"} {
+		if err := os.WriteFile(filepath.Join(fx.options.Home, "mcp", n+".json"), []byte(`{"mcpServers":{}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return fx, fx.handler()
+}
+
+func TestAPIMCPReadsTheDefaultsAndAnswersNotModified(t *testing.T) {
+	fx, h := mcpFixture(t)
+	env, data := apiInto[board.APIMCP](t, h, "/api/v1/mcp")
+	if data.Default != "" || data.Projects == nil || len(data.Projects) != 0 || env.Cursor == "" {
+		t.Fatalf("fresh = %+v, %+v", env, data)
+	}
+	if rec := request(h, "GET", "/api/v1/mcp?since="+url.QueryEscape(env.Cursor), nil, true); rec.Code != http.StatusNotModified {
+		t.Fatalf("an unchanged read with its own cursor = %d", rec.Code)
+	}
+	if _, err := fx.st.SetMCPDefault(t.Context(), "", "web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.SetMCPDefault(t.Context(), "hand", "none"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(h, "GET", "/api/v1/mcp?since="+url.QueryEscape(env.Cursor), nil, true); rec.Code != http.StatusOK {
+		t.Fatalf("a changed read with the old cursor = %d", rec.Code)
+	}
+	_, data = apiInto[board.APIMCP](t, h, "/api/v1/mcp")
+	if data.Default != "web" || !slices.Equal(data.Projects, []board.APIMCPProject{{Name: "hand", Set: "none"}}) {
+		t.Fatalf("defaults = %+v", data)
+	}
+	testAPIError(t, request(h, "GET", "/api/v1/mcp", nil, false), http.StatusUnauthorized, "unauthorized")
+	testAPIError(t, request(h, "GET", "/api/v1/mcp?since=nope", nil, true), http.StatusBadRequest, "bad_cursor")
+}
+
+func TestAPIMCPDefaultSetsClearsAndAnswersWithAReceipt(t *testing.T) {
+	_, h := mcpFixture(t)
+	for _, c := range []struct {
+		body    map[string]string
+		receipt string
+		want    board.APIMCP
+	}{
+		{map[string]string{"set": "web"}, "Fleet MCP default set to web", board.APIMCP{Default: "web", Projects: []board.APIMCPProject{}}},
+		{map[string]string{"set": "web"}, "Fleet MCP default already web", board.APIMCP{Default: "web", Projects: []board.APIMCPProject{}}},
+		{map[string]string{"project": "hand", "set": "browser"}, "Project hand MCP default set to browser", board.APIMCP{Default: "web", Projects: []board.APIMCPProject{{Name: "hand", Set: "browser"}}}},
+		{map[string]string{"project": "hand", "set": "none"}, "Project hand MCP default set to none", board.APIMCP{Default: "web", Projects: []board.APIMCPProject{{Name: "hand", Set: "none"}}}},
+		{map[string]string{"project": "hand", "set": ""}, "Project hand MCP default cleared", board.APIMCP{Default: "web", Projects: []board.APIMCPProject{}}},
+		{map[string]string{"set": ""}, "Fleet MCP default cleared", board.APIMCP{Default: "", Projects: []board.APIMCPProject{}}},
+	} {
+		env, got := apiBody[board.APIMCP](t, apiPost(t, h, "/api/v1/mcp/default", c.body, token, true))
+		if env.Receipt != c.receipt || got.Default != c.want.Default || !slices.Equal(got.Projects, c.want.Projects) || got.Projects == nil {
+			t.Fatalf("%v = %q, %+v; want %q, %+v", c.body, env.Receipt, got, c.receipt, c.want)
+		}
+	}
+}
+
+func TestAPIMCPDefaultRefusals(t *testing.T) {
+	fx, h := mcpFixture(t)
+	testAPIError(t, apiPost(t, h, "/api/v1/mcp/default", map[string]string{"set": "web"}, "", true), http.StatusForbidden, "csrf_required")
+	testAPIError(t, apiPost(t, h, "/api/v1/mcp/default", map[string]string{"set": "web"}, "wrong", true), http.StatusForbidden, "csrf_required")
+	testAPIError(t, apiPost(t, h, "/api/v1/mcp/default", map[string]string{"set": "web"}, token, false), http.StatusUnauthorized, "unauthorized")
+	testAPIError(t, request(h, "GET", "/api/v1/mcp/default", nil, true), http.StatusNotFound, "not_found")
+	testAPIError(t, apiPost(t, h, "/api/v1/mcp/default", nil, token, true), http.StatusBadRequest, "bad_request")
+	testAPIError(t, apiPost(t, h, "/api/v1/mcp/default", map[string]string{"project": "hand"}, token, true), http.StatusBadRequest, "bad_request")
+	testAPIError(t, apiPostRaw(t, h, "/api/v1/mcp/default", `{"set":"web"} {}`, token, true), http.StatusBadRequest, "bad_request")
+	testAPIError(t, apiPostRaw(t, h, "/api/v1/mcp/default", `{"set":1}`, token, true), http.StatusBadRequest, "bad_request")
+	for _, set := range []string{"../x", "Web", "a b"} {
+		testAPIError(t, apiPost(t, h, "/api/v1/mcp/default", map[string]string{"set": set}, token, true), http.StatusBadRequest, "bad_request")
+	}
+	e := testAPIError(t, apiPost(t, h, "/api/v1/mcp/default", map[string]string{"set": "gone"}, token, true), http.StatusBadRequest, "bad_request")
+	if !strings.Contains(e.Message, "no set mcp/gone.json in the fleet home") {
+		t.Fatalf("message = %q", e.Message)
+	}
+	testAPIError(t, apiPost(t, h, "/api/v1/mcp/default", map[string]string{"project": "nope", "set": "web"}, token, true), http.StatusNotFound, "not_found")
+	if d, err := fx.st.MCPDefaults(t.Context()); err != nil || d.Fleet != "" || len(d.Projects) != 0 {
+		t.Fatalf("a refused write changed the defaults: %+v, %v", d, err)
+	}
+	fx.options.Controls = false
+	testAPIError(t, apiPost(t, fx.handler(), "/api/v1/mcp/default", map[string]string{"set": "web"}, token, true), http.StatusForbidden, "forbidden")
+	fx.options.Controls = true
+	fx.options.Control = nil
+	testAPIError(t, apiPost(t, fx.handler(), "/api/v1/mcp/default", map[string]string{"set": "web"}, token, true), http.StatusForbidden, "forbidden")
+	if d, err := fx.st.MCPDefaults(t.Context()); err != nil || d.Fleet != "" {
+		t.Fatalf("a controls-off write changed the defaults: %+v, %v", d, err)
+	}
+}
+
+func TestAPairedPhoneReadsMCPDefaultsButCannotChangeThem(t *testing.T) {
+	r := newPeerRig(t, "alpha")
+	f := r.fleets[0]
+	c := r.as(peerA)
+	companion := r.mustPair(c, f)
+	if rep := r.apiGet(c, f, "mcp", nil, companion); rep.Code != http.StatusOK {
+		t.Fatalf("a phone's read = %d:\n%s", rep.Code, rep.Body)
+	}
+	csrf := r.csrfOf(c, f, companion)
+	rep := r.post(c, f, "mcp/default", `{"set":"none"}`, csrf, companion)
+	if rep.Code != http.StatusForbidden || !strings.Contains(rep.Body, `"code":"forbidden"`) || !strings.Contains(rep.Body, "a paired Companion cannot change MCP defaults; use the host's Board") {
+		t.Fatalf("a phone's change = %d:\n%s", rep.Code, rep.Body)
+	}
+}

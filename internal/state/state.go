@@ -62,11 +62,14 @@ var taskRetitleSchema string
 //go:embed report_task.sql
 var reportTaskSchema string
 
-var migrations = []string{keptSchema, trackSchema, homeSchema, taskParentSchema, attemptStatusSchema, alertSchema, socketSchema, inputAnswerSchema, supervisorReplySchema, historyFTSSchema, historyDecisionTaskFTSSchema, taskFileSchema, taskRetitleSchema, reportTaskSchema}
+//go:embed mcp_default.sql
+var mcpDefaultSchema string
+
+var migrations = []string{keptSchema, trackSchema, homeSchema, taskParentSchema, attemptStatusSchema, alertSchema, socketSchema, inputAnswerSchema, supervisorReplySchema, historyFTSSchema, historyDecisionTaskFTSSchema, taskFileSchema, taskRetitleSchema, reportTaskSchema, mcpDefaultSchema}
 
 const MinSchemaVersion = 16
 
-const SchemaVersion = 30
+const SchemaVersion = 31
 
 const lastMigrating = "0.13.0"
 

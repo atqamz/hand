@@ -174,6 +174,25 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
+		defaults, err := st.MCPDefaults(ctx)
+		if err != nil {
+			return err
+		}
+		var mcpReceipt string
+		if set, source := harness.ResolveMCP(*mcpFile, "", defaults.Project(project.Name), defaults.Fleet); source != "flag" && set != "" {
+			switch {
+			case set == harness.MCPNone:
+			case spec.Harness != "claude":
+				r.warn(fmt.Sprintf("mcp default %s not applied: %s has no strict MCP mode", set, spec.Harness))
+			default:
+				if mcp, err = harness.MCPDefault(r.home, set); err != nil {
+					return mcpDefaultRefusal(source, project.Name, set, err)
+				}
+			}
+			if spec.Harness == "claude" {
+				mcpReceipt = set + " (" + source + " default)"
+			}
+		}
 		argvFor := func(worktree string) ([]string, error) { return harness.Argv(bin, spec, text, worktree, mcp) }
 		if continues != 0 {
 			prev, err := st.Attempt(ctx, continues)
@@ -225,6 +244,9 @@ func cmdAttemptStart(r *runner, args []string) error {
 		}
 		if warning != "" {
 			d.Field("warning", warning)
+		}
+		if mcpReceipt != "" {
+			d.Field("mcp", mcpReceipt)
 		}
 		r.fieldWarn(&d)
 		d.Field("pane", running.PaneID)

@@ -243,9 +243,18 @@ func boardChecks(t *testing.T, b *box, m made) {
 	refused(t, host.post(t, fb.api("/decision/d1/answer"), `{"choice":"1. Comma — what most tools expect"}`, csrf), 409, "conflict", "a second answer is a conflict")
 	equal(t, toon(ok(t, b.hand(t, "decision", "show", "d1"), "hand decision show d1").out).fields["status"], "answered", "the CLI reads the API's answer")
 
+	equal(t, str(at(dataOf(t, host.get(t, fb.api("/mcp")), "/api/v1/mcp answers with the board session"), "default")), "", "a fresh fleet has no MCP default")
+	refused(t, host.post(t, fb.api("/mcp/default"), `{"set":"none"}`, ""), 403, "csrf_required", "an MCP default without the form token is refused")
+	refused(t, anon.post(t, fb.api("/mcp/default"), `{"set":"none"}`, csrf), 401, "unauthorized", "an MCP default without the session cookie is 401")
+	refused(t, host.post(t, fb.api("/mcp/default"), `{"set":"absent"}`, csrf), 400, "bad_request", "an MCP default naming a missing set is 400")
+	equal(t, str(at(dataOf(t, host.post(t, fb.api("/mcp/default"), `{"set":"none"}`, csrf), "the host sets the MCP default"), "default")), "none", "the API sets the fleet's MCP default")
+	equal(t, toon(ok(t, b.hand(t, "mcp", "default"), "hand mcp default").out).fields["default"], "none", "the CLI reads the API's MCP default")
+	equal(t, str(at(dataOf(t, host.post(t, fb.api("/mcp/default"), `{"set":""}`, csrf), "the host clears the MCP default"), "default")), "", "the API clears the fleet's MCP default")
+
 	metaData := dataOf(t, host.get(t, "/api/v1/meta"), "/api/v1/meta answers with the board session")
 	refused(t, anon.get(t, "/api/v1/meta"), 401, "unauthorized", "/api/v1/meta refuses a request without a session")
 	check(t, str(at(metaData, "version")) != "" && len(list(at(metaData, "features"))) > 0, "meta names the version and the features")
+	check(t, slices.Contains(list(at(metaData, "features")), any("mcp")), "meta lists the mcp feature")
 	dataOf(t, host.get(t, "/api/v1/fleets"), "/api/v1/fleets answers with the board session")
 	check(t, strings.Contains(host.get(t, "/api/v1/fleets").body, `"`+id+`"`), "the fleet list holds the fleet")
 	check(t, !strings.Contains(anon.get(t, "/api/v1/fleets").body, id), "the fleet list names no fleet without a session")
