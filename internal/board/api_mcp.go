@@ -98,10 +98,12 @@ func (b *Board) apiMCPDefault(w http.ResponseWriter, r *http.Request) {
 	}
 	receipt := scope + " MCP default set to " + set
 	switch {
-	case old == set:
-		receipt = scope + " MCP default already " + set
+	case set == "" && old == "":
+		receipt = scope + " MCP default already clear"
 	case set == "":
 		receipt = scope + " MCP default cleared"
+	case old == set:
+		receipt = scope + " MCP default already " + set
 	}
 	b.apiMutationOK(w, f, ctx, apiReply{receipt: receipt}, "the default was saved, but could not be read back", func() (any, error) { return b.apiMCPData(ctx) })
 }

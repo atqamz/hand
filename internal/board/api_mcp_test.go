@@ -65,7 +65,9 @@ func TestAPIMCPDefaultSetsClearsAndAnswersWithAReceipt(t *testing.T) {
 		{map[string]string{"project": "hand", "set": "browser"}, "Project hand MCP default set to browser", board.APIMCP{Default: "web", Projects: []board.APIMCPProject{{Name: "hand", Set: "browser"}}}},
 		{map[string]string{"project": "hand", "set": "none"}, "Project hand MCP default set to none", board.APIMCP{Default: "web", Projects: []board.APIMCPProject{{Name: "hand", Set: "none"}}}},
 		{map[string]string{"project": "hand", "set": ""}, "Project hand MCP default cleared", board.APIMCP{Default: "web", Projects: []board.APIMCPProject{}}},
+		{map[string]string{"project": "hand", "set": ""}, "Project hand MCP default already clear", board.APIMCP{Default: "web", Projects: []board.APIMCPProject{}}},
 		{map[string]string{"set": ""}, "Fleet MCP default cleared", board.APIMCP{Default: "", Projects: []board.APIMCPProject{}}},
+		{map[string]string{"set": ""}, "Fleet MCP default already clear", board.APIMCP{Default: "", Projects: []board.APIMCPProject{}}},
 	} {
 		env, got := apiBody[board.APIMCP](t, apiPost(t, h, "/api/v1/mcp/default", c.body, token, true))
 		if env.Receipt != c.receipt || got.Default != c.want.Default || !slices.Equal(got.Projects, c.want.Projects) || got.Projects == nil {

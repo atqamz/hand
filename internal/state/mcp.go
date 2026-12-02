@@ -34,27 +34,29 @@ func ValidMCPDefault(set string) bool {
 
 func (s *Store) MCPDefaults(ctx context.Context) (MCPDefaults, error) {
 	var d MCPDefaults
-	if err := s.db.QueryRowContext(ctx, `SELECT mcp FROM fleet`).Scan(&d.Fleet); errors.Is(err, sql.ErrNoRows) {
-		return d, errNoFleet
-	} else if err != nil {
-		return d, err
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT name, mcp FROM project WHERE mcp != '' ORDER BY name`)
-	if err != nil {
-		return d, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var p ProjectMCP
-		if err := rows.Scan(&p.Name, &p.Set); err != nil {
-			return d, err
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRow(`SELECT mcp FROM fleet`).Scan(&d.Fleet); errors.Is(err, sql.ErrNoRows) {
+			return errNoFleet
+		} else if err != nil {
+			return err
 		}
-		d.Projects = append(d.Projects, p)
-	}
-	return d, rows.Err()
+		rows, err := tx.Query(`SELECT name, mcp FROM project WHERE mcp != '' ORDER BY name`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p ProjectMCP
+			if err := rows.Scan(&p.Name, &p.Set); err != nil {
+				return err
+			}
+			d.Projects = append(d.Projects, p)
+		}
+		return rows.Err()
+	})
+	return d, err
 }
 
-// SetMCPDefault stores set for project, or for the fleet when project is empty, and returns what it replaced; an empty set clears it.
 func (s *Store) SetMCPDefault(ctx context.Context, project, set string) (string, error) {
 	if set != "" && !ValidMCPDefault(set) {
 		return "", fmt.Errorf("%w: mcp default %q must be a set name (%s) or %s", ErrInvalid, set, projectName, MCPNone)
