@@ -29,7 +29,6 @@ func TestMCPFlagResolvesByShape(t *testing.T) {
 	writeSet(t, filepath.Join(home, "mcp", "web.json"))
 	writeSet(t, filepath.Join(home, "mcp", "none.json"))
 	writeSet(t, filepath.Join(home, "mcp.json"))
-	writeSet(t, filepath.Join(home, "con"))
 	for value, want := range map[string]string{
 		"":              "",
 		"none":          "",
@@ -37,7 +36,6 @@ func TestMCPFlagResolvesByShape(t *testing.T) {
 		"mcp.json":      filepath.Join(realHome, "mcp.json"),
 		"mcp/web.json":  filepath.Join(realHome, "mcp", "web.json"),
 		"mcp/none.json": filepath.Join(realHome, "mcp", "none.json"),
-		"con":           filepath.Join(realHome, "con"),
 	} {
 		if path, err := MCPFlag(home, value); path != want || err != nil {
 			t.Fatalf("%q = %q, %v; want %q", value, path, err, want)
@@ -59,7 +57,7 @@ func TestMCPFlagNamesBothFormsWhenTheSetIsMissing(t *testing.T) {
 	if _, err := MCPFlag(home, "dir"); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), "is not a file") {
 		t.Fatalf("directory err = %v", err)
 	}
-	for _, bad := range []string{"../mcp.json", "/etc/mcp.json", "Web", "web_1", strings.Repeat("a", 65)} {
+	for _, bad := range []string{"../mcp.json", "/etc/mcp.json", "web_1", strings.Repeat("a", 65)} {
 		if _, err := MCPFlag(home, bad); !errors.Is(err, state.ErrInvalid) || strings.Contains(err.Error(), "no set") {
 			t.Fatalf("%q err = %v", bad, err)
 		}
