@@ -34,27 +34,29 @@ func ValidMCPDefault(set string) bool {
 
 func (s *Store) MCPDefaults(ctx context.Context) (MCPDefaults, error) {
 	var d MCPDefaults
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRow(`SELECT mcp FROM fleet`).Scan(&d.Fleet); errors.Is(err, sql.ErrNoRows) {
-			return errNoFleet
-		} else if err != nil {
-			return err
+	rows, err := s.db.QueryContext(ctx, `SELECT f.mcp, p.name, p.mcp FROM fleet f LEFT JOIN project p ON p.mcp != '' ORDER BY p.name`)
+	if err != nil {
+		return d, err
+	}
+	defer rows.Close()
+	seen := false
+	for rows.Next() {
+		var name, set sql.NullString
+		if err := rows.Scan(&d.Fleet, &name, &set); err != nil {
+			return d, err
 		}
-		rows, err := tx.Query(`SELECT name, mcp FROM project WHERE mcp != '' ORDER BY name`)
-		if err != nil {
-			return err
+		seen = true
+		if name.Valid {
+			d.Projects = append(d.Projects, ProjectMCP{Name: name.String, Set: set.String})
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var p ProjectMCP
-			if err := rows.Scan(&p.Name, &p.Set); err != nil {
-				return err
-			}
-			d.Projects = append(d.Projects, p)
-		}
-		return rows.Err()
-	})
-	return d, err
+	}
+	if err := rows.Err(); err != nil {
+		return d, err
+	}
+	if !seen {
+		return d, errNoFleet
+	}
+	return d, nil
 }
 
 func (s *Store) SetMCPDefault(ctx context.Context, project, set string) (string, error) {

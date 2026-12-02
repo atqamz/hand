@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func mcpEvents(t *testing.T, s *Store) []string {
@@ -228,5 +229,38 @@ func TestMoveHomeKeepsTheMCPDefaults(t *testing.T) {
 	d, err := s.MCPDefaults(ctx)
 	if err != nil || d.Fleet != "web" || !slices.Equal(d.Projects, []ProjectMCP{{"app", "browser"}}) {
 		t.Fatalf("defaults after the move = %+v, %v", d, err)
+	}
+}
+
+func TestMCPDefaultsReadsWhileAWriterHoldsTheLock(t *testing.T) {
+	s := mcpFleet(t)
+	ctx := context.Background()
+	if _, err := s.SetMCPDefault(ctx, "app", "web"); err != nil {
+		t.Fatal(err)
+	}
+	held, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.tx(ctx, func(*sql.Tx) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	defer func() {
+		close(release)
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	d, err := s.MCPDefaults(short)
+	if err != nil {
+		t.Fatalf("MCPDefaults while a writer holds the lock: %v", err)
+	}
+	if len(d.Projects) != 1 || d.Projects[0] != (ProjectMCP{Name: "app", Set: "web"}) {
+		t.Fatalf("projects = %+v", d.Projects)
 	}
 }
