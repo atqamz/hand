@@ -49,7 +49,6 @@ func TestMCPFlagStartsTheWorkerWithOnlyThatFile(t *testing.T) {
 }
 
 func TestMCPFlagNamesASetInTheFleetHome(t *testing.T) {
-	t.Parallel()
 	fx := newAttemptFixture(t)
 	if err := os.Mkdir(filepath.Join(fx.h.home, "mcp"), 0o700); err != nil {
 		t.Fatal(err)

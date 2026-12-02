@@ -267,8 +267,10 @@ func MCPFlag(home, value string) (string, error) {
 
 func MCPSet(home, name string) (string, error) {
 	file := filepath.Join("mcp", name+".json")
-	if _, err := os.Stat(filepath.Join(home, file)); err != nil {
+	if _, err := os.Stat(filepath.Join(home, file)); errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("%w: --mcp %s: no set %s (a path like mcp.json is also accepted)", state.ErrInvalid, name, filepath.ToSlash(file))
+	} else if err != nil {
+		return "", fmt.Errorf("%w: --mcp %s: cannot read set %s: %v", state.ErrInvalid, name, filepath.ToSlash(file), err)
 	}
 	return MCPPath(home, file)
 }

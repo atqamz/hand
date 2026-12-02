@@ -153,3 +153,16 @@ func TestMCPSetNameReadsTheSetFromTheResolvedPath(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPFlagReadsOnlyAValidNameAsASet(t *testing.T) {
+	home := t.TempDir()
+	writeSet(t, filepath.Join(home, "mcp", "zzz.json"))
+	writeSet(t, filepath.Join(home, "mcp", "nul.json"))
+	writeSet(t, filepath.Join(home, "mcp", "con.json"))
+	for _, value := range []string{"Zzz", "ZZZ", "nul", "NUL", "con", "Con", "com1", "lpt9"} {
+		path, err := MCPFlag(home, value)
+		if path != "" || !errors.Is(err, state.ErrInvalid) || strings.Contains(err.Error(), "no set") {
+			t.Fatalf("%q = %q, %v", value, path, err)
+		}
+	}
+}
