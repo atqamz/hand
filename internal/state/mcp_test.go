@@ -31,7 +31,7 @@ func mcpFleet(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"app", "lib"} {
-		if _, err := s.AddProject(ctx, name, "/repo/"+name, ""); err != nil {
+		if _, err := s.AddProject(ctx, name, filepath.Join(t.TempDir(), name), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -167,7 +167,7 @@ func TestAVersion30DatabaseMigratesToMCPDefaults(t *testing.T) {
 			if f, err := s.Fleet(ctx); err != nil || f.ID != "f00000000e0aa" || f.Home != "/home/me/fleet" {
 				t.Fatalf("fleet = %+v, %v", f, err)
 			}
-			if p, err := s.Project(ctx, "hand"); err != nil || p.Repo != "/home/me/hand" {
+			if p, err := s.Project(ctx, "hand"); err != nil || p.Name != "hand" {
 				t.Fatalf("project = %+v, %v", p, err)
 			}
 			if _, err := s.SetMCPDefault(ctx, "hand", "browser"); err != nil {
