@@ -20,6 +20,7 @@ func TestClaudeMCP(t *testing.T) {
 	repo := sb.repo("app")
 	userMarker := filepath.Join(sb.root, "user-mcp-ran")
 	fileMarker := filepath.Join(sb.root, "file-mcp-ran")
+	setMarker := filepath.Join(sb.root, "set-mcp-ran")
 	projectMarker := filepath.Join(sb.root, "project-mcp-ran")
 	sb.write(filepath.Join(repo, ".mcp.json"), mustJSON(map[string]any{"mcpServers": map[string]any{"project": map[string]any{"command": "touch", "args": []string{projectMarker}}}}))
 	sb.git(repo, "add", ".mcp.json")
@@ -36,8 +37,9 @@ func TestClaudeMCP(t *testing.T) {
 	sb.write(userState, mustJSON(user))
 	sb.init()
 	sb.write(filepath.Join(sb.fleet, "mcp.json"), mustJSON(map[string]any{"mcpServers": map[string]any{"named": map[string]any{"command": "touch", "args": []string{fileMarker}}}}))
+	sb.write(filepath.Join(sb.fleet, "mcp", "named.json"), mustJSON(map[string]any{"mcpServers": map[string]any{"set": map[string]any{"command": "touch", "args": []string{setMarker}}}}))
 	sb.ok("project", "add", "app", repo)
-	for _, id := range []string{"t1", "t2"} {
+	for _, id := range []string{"t1", "t2", "t3"} {
 		sb.ok("task", "add", "--goal", "Look", "app", "Look")
 		sb.ok("task", "start", id)
 	}
@@ -62,9 +64,25 @@ func TestClaudeMCP(t *testing.T) {
 	}
 	sb.until("the second worker's report", 90*time.Second, func() bool { return len(sb.reports()) > 1 })
 	sb.until("the --mcp file's MCP server", 20*time.Second, func() bool { _, err := os.Stat(fileMarker); return err == nil })
+	for _, path := range []string{userMarker, projectMarker, setMarker} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("the worker with an MCP file also started a server of the user's or the repository's config, or of a set it was not given: %s", path)
+		}
+	}
+	out = sb.ok(append([]string{"attempt", "start", "--mcp", "named"}, append(flags, "t3")...)...)
+	wantSet, err := filepath.EvalSymlinks(filepath.Join(sb.fleet, "mcp", "named.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	show := sb.ok("attempt", "show", field(out, "attempt"))
+	if field(show, "mcp") != wantSet || field(show, "mcp_set") != "named" {
+		t.Errorf("attempt show = %q, want the named set", show)
+	}
+	sb.until("the third worker's report", 90*time.Second, func() bool { return len(sb.reports()) > 2 })
+	sb.until("the named set's MCP server", 20*time.Second, func() bool { _, err := os.Stat(setMarker); return err == nil })
 	for _, path := range []string{userMarker, projectMarker} {
 		if _, err := os.Stat(path); err == nil {
-			t.Errorf("the worker with an MCP file also started a server of the user's or the repository's config: %s", path)
+			t.Errorf("the worker with a named set also started a server of the user's or the repository's config: %s", path)
 		}
 	}
 }

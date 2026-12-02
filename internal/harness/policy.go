@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/fleet"
@@ -250,6 +251,42 @@ func LoadPolicy(home string) (Policy, error) {
 		return Policy{}, fmt.Errorf("%w: %s: \"profiles\" was removed; delete the key and start workers with --harness, --model and --effort (see docs/update.md)", state.ErrInvalid, path)
 	}
 	return p, nil
+}
+
+const MCPNone = "none"
+
+func MCPFlag(home, value string) (string, error) {
+	switch {
+	case value == "" || value == MCPNone:
+		return "", nil
+	case state.ValidProjectName(value):
+		return MCPSet(home, value)
+	}
+	return MCPPath(home, value)
+}
+
+func MCPSet(home, name string) (string, error) {
+	file := filepath.Join("mcp", name+".json")
+	if _, err := os.Stat(filepath.Join(home, file)); err != nil {
+		return "", fmt.Errorf("%w: --mcp %s: no set %s (a path like mcp.json is also accepted)", state.ErrInvalid, name, filepath.ToSlash(file))
+	}
+	return MCPPath(home, file)
+}
+
+func MCPSetName(home, path string) string {
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(realHome, path)
+	if err != nil || filepath.Dir(rel) != "mcp" {
+		return ""
+	}
+	name, ok := strings.CutSuffix(filepath.Base(rel), ".json")
+	if !ok || name == MCPNone || !state.ValidProjectName(name) {
+		return ""
+	}
+	return name
 }
 
 func MCPPath(home, file string) (string, error) {
