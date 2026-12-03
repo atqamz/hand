@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -610,7 +611,9 @@ func TestMCPSharedServiceStopAfterTheServiceDiedNamesAShownFile(t *testing.T) {
 			if err != nil || proc.Kill() != nil {
 				t.Fatalf("kill: %v", err)
 			}
-			mcpEventually(t, "the lock to drop", func() bool { return strings.Contains(fx.h.ok("mcp", "status"), ",stopped") })
+			mcpEventually(t, "the service process to be gone", func() bool {
+				return proc.Signal(syscall.Signal(0)) != nil && strings.Contains(fx.h.ok("mcp", "status"), ",stopped")
+			})
 			out := fx.h.ok("mcp", "stop", name)
 			want := "Removed " + harnessShown(name) + ".pid: it named a process that is gone"
 			if !strings.Contains(out, want) {
