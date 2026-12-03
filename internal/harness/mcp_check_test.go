@@ -274,7 +274,7 @@ func secretShapedSetNames() []string {
 	}
 }
 
-func TestAValidSetNamedLikeASecretKeepsItsFileAndShowsAStandIn(t *testing.T) {
+func TestMCPValidSetNamedLikeASecretKeepsItsFileAndShowsAStandIn(t *testing.T) {
 	for _, file := range secretShapedSetNames() {
 		home := t.TempDir()
 		writeSetFile(t, home, file, `{"mcpServers":{"a":{"env":{"API_TOKEN":"abcdefghijklmnop"}}}}`, 0o644)

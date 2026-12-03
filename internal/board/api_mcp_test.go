@@ -256,3 +256,42 @@ func TestAPIMCPAValidSetNamedLikeASecretShowsAStandInInFindings(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIMCPDefaultNamingASecretShapedFileShowsAStandIn(t *testing.T) {
+	for _, file := range []string{"s" + "k-" + strings.Repeat("a", 24), "glp" + "at-" + strings.Repeat("a", 20)} {
+		fx, h := mcpFixture(t)
+		if err := os.WriteFile(filepath.Join(fx.options.Home, "mcp", file+".json"), []byte(`{"mcpServers":{}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		n := "set #2"
+		if file > "web" {
+			n = "set #3"
+		}
+		for _, c := range []struct {
+			body    map[string]string
+			receipt string
+		}{
+			{map[string]string{"set": file}, "Fleet MCP default set to " + n},
+			{map[string]string{"set": file}, "Fleet MCP default already " + n},
+			{map[string]string{"project": "hand", "set": file}, "Project hand MCP default set to " + n},
+		} {
+			rec := apiPost(t, h, "/api/v1/mcp/default", c.body, token, true)
+			if strings.Contains(rec.Body.String(), file) {
+				t.Fatalf("the answer holds the name: %s", rec.Body.String())
+			}
+			env, got := apiBody[board.APIMCP](t, rec)
+			if env.Receipt != c.receipt || got.Default != n {
+				t.Fatalf("%v = %q, default %q; want %q, %q", c.body, env.Receipt, got.Default, c.receipt, n)
+			}
+		}
+		raw := request(h, "GET", "/api/v1/mcp", nil, true).Body.String()
+		if strings.Contains(raw, file) {
+			t.Fatalf("the response holds the name: %s", raw)
+		}
+		for _, want := range []string{`"default":"` + n + `"`, `"set":"` + n + `"`, `"name":"` + n + `"`} {
+			if !strings.Contains(raw, want) {
+				t.Fatalf("%s lacks %s", raw, want)
+			}
+		}
+	}
+}

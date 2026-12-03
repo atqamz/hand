@@ -49,11 +49,12 @@ func cmdMCPDefault(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
+		sets, _ := harness.ReadMCPSets(r.home)
 		rows := make([][]string, 0, len(defaults.Projects))
 		for _, p := range defaults.Projects {
-			rows = append(rows, []string{p.Name, p.Set})
+			rows = append(rows, []string{p.Name, harness.MCPShown(sets, p.Set)})
 		}
-		d.Field("default", defaults.Fleet)
+		d.Field("default", harness.MCPShown(sets, defaults.Fleet))
 		d.Rows("projects", []string{"name", "set"}, rows)
 		return r.print(&d)
 	}
@@ -80,7 +81,8 @@ func cmdMCPDefault(r *runner, args []string) error {
 	if *project != "" {
 		d.Field("project", *project)
 	}
-	d.Field("default", set)
+	sets, _ := harness.ReadMCPSets(r.home)
+	d.Field("default", harness.MCPShown(sets, set))
 	d.Field("status", status)
 	return r.print(&d)
 }

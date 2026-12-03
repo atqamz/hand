@@ -316,7 +316,11 @@ func doctorMCP(ctx context.Context, st *state.Store, c *checks, home string) {
 	var problems []string
 	for _, s := range sets {
 		if s.Error != "" {
-			problems = append(problems, "mcp/"+s.Name+".json is invalid: "+s.Error)
+			where := "mcp/" + s.Name + ".json"
+			if s.Name != s.File {
+				where = s.Name + " (mcp/*.json)"
+			}
+			problems = append(problems, where+" is invalid: "+s.Error)
 		}
 	}
 	has := func(name string) bool {

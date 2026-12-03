@@ -259,7 +259,7 @@ func secretShapedSetNames() []string {
 
 const namedSetBody = `{"mcpServers":{"a":{"env":{"API_TOKEN":"abcdefghijklmnop"}}}}`
 
-func TestAValidSetNamedLikeASecretIsOneSetWhateverTheCommand(t *testing.T) {
+func TestMCPValidSetNamedLikeASecretIsOneSetWhateverTheCommand(t *testing.T) {
 	t.Parallel()
 	for _, file := range secretShapedSetNames() {
 		fx := newAttemptFixture(t)
@@ -324,6 +324,40 @@ func TestDoctorDoesNotPrintADefaultNamedLikeASecretWhoseFileIsGone(t *testing.T)
 		t.Fatalf("doctor printed the default: %q", out)
 	}
 	if row := checkRows(t, out)["mcp sets"]; row[0] != "warn" || !strings.Contains(row[1], "has no mcp/") {
+		t.Fatalf("mcp sets = %q", row)
+	}
+}
+
+func TestMCPDefaultCommandShowsAStandInForASetNamedLikeASecret(t *testing.T) {
+	t.Parallel()
+	for _, file := range secretShapedSetNames() {
+		fx := newAttemptFixture(t)
+		writeSet(t, fx.h.home, file, namedSetBody, 0o600)
+		set := fx.h.ok("mcp", "default", file)
+		project := fx.h.ok("mcp", "default", "--project", "app", file)
+		show := fx.h.ok("mcp", "default")
+		for name, out := range map[string]string{"set": set, "project": project, "show": show} {
+			if strings.Contains(out, file) {
+				t.Fatalf("%s printed the name: %q", name, out)
+			}
+		}
+		if !strings.Contains(set, "default: set #1\nstatus: set\n") || !strings.Contains(project, "project: app\ndefault: set #1\n") || !strings.Contains(show, "default: set #1\n") || !strings.Contains(show, "app,set #1") {
+			t.Fatalf("set = %q, project = %q, show = %q", set, project, show)
+		}
+	}
+}
+
+func TestDoctorNamesAMaskedInvalidSetWithoutAFileName(t *testing.T) {
+	fx := newDoctorFixture(t)
+	file := "gh" + "p_" + strings.Repeat("z", 36)
+	writeSet(t, fx.h.home, file, namedSetBody, 0o600)
+	writeSet(t, fx.h.home, "broken", `{}`, 0o600)
+	out, _, _ := fx.h.run("doctor")
+	if strings.Contains(out, file) {
+		t.Fatalf("doctor printed the name: %q", out)
+	}
+	row := checkRows(t, out)["mcp sets"]
+	if row[0] != "warn" || !strings.Contains(row[1], "set #2 (mcp/*.json) is invalid: ") || !strings.Contains(row[1], "mcp/broken.json is invalid: ") || strings.Contains(row[1], "set #2.json") {
 		t.Fatalf("mcp sets = %q", row)
 	}
 }

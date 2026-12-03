@@ -49,6 +49,18 @@ func MCPName(name, standIn string) string {
 	return name
 }
 
+func MCPShown(sets []MCPSetInfo, value string) string {
+	if value == "" {
+		return ""
+	}
+	for _, s := range sets {
+		if s.File == value {
+			return s.Name
+		}
+	}
+	return MCPName(value, "[hidden]")
+}
+
 func ReadMCPSets(home string) ([]MCPSetInfo, error) {
 	dir := filepath.Join(home, "mcp")
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
