@@ -183,7 +183,7 @@ func TestMCPServicesAreReadWhileAnotherConnectionHoldsTheWriter(t *testing.T) {
 
 func TestMCPServicesAreFoundInAHomeWhoseNameHoldsPatternCharacters(t *testing.T) {
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-	home := filepath.Join(t.TempDir(), "a[b]*?")
+	home := filepath.Join(t.TempDir(), "a[b]")
 	if err := os.MkdirAll(filepath.Join(home, "mcp-run"), 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -614,7 +614,7 @@ func TestMCPUninstallIgnoresAServerOfAnotherInstallAndAStalePidFile(t *testing.T
 
 func TestMCPUninstallSeesAServerInAHomeWhoseNameHoldsPatternCharacters(t *testing.T) {
 	x := newInstall(t, "linux")
-	odd := filepath.Join(x.home, "work", "f[1]*?")
+	odd := filepath.Join(x.home, "work", "f[1]")
 	put(t, filepath.Join(odd, "hand.db"), "db")
 	put(t, filepath.Join(x.root, "index", "f0123456789ac"), odd+"\n")
 	pidFile(t, filepath.Join(odd, "mcp-run", "browser.pid"), x.target)

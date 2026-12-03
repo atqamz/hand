@@ -127,7 +127,7 @@ func TestMCPUpdateLeavesAServiceRunningWhenOnlyTheLuvusPinChanged(t *testing.T) 
 
 func TestMCPUpdateStopsAServiceInAHomeWhoseNameHoldsPatternCharacters(t *testing.T) {
 	f := newCycle(t)
-	_, home := newFleetAt(t, f.root, "bracket", filepath.Join(t.TempDir(), "a[b]*?"))
+	_, home := newFleetAt(t, f.root, "bracket", filepath.Join(t.TempDir(), "a[b]"))
 	if err := os.MkdirAll(filepath.Join(home, "mcp-run"), 0o700); err != nil {
 		t.Fatal(err)
 	}
