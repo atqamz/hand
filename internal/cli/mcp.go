@@ -138,7 +138,7 @@ func cmdMCPList(r *runner, args []string) error {
 		if s.Error != "" {
 			status = "invalid"
 		}
-		rows = append(rows, []string{s.Name, strings.Join(s.Servers, ","), "", mcpDefaultFor(defaults, s.File), status, s.Error})
+		rows = append(rows, []string{s.Name, strings.Join(s.Servers, ","), strings.Join(s.Shared, ","), mcpDefaultFor(defaults, s.File), status, s.Error})
 	}
 	var d toon.Doc
 	d.Rows("sets", []string{"set", "servers", "shared", "default_for", "state", "error"}, rows)

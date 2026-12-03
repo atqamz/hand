@@ -56,6 +56,8 @@ func Session(id string) string { return "secondhand-" + id }
 
 func WatchUnit(id string) string { return "secondhand-watch-" + id }
 
+func MCPUnit(id, name string) string { return "secondhand-mcp-" + id + "-" + name }
+
 func Worktrees(root, id string) string { return filepath.Join(root, "worktrees", id) }
 
 func IndexDir(root string) string { return filepath.Join(root, "index") }

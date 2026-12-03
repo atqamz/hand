@@ -165,6 +165,19 @@ A default saves typing `--mcp`: `hand mcp default browser` makes `browser` the s
 
 A set file is not hidden from a worker: workers run as your user with no sandbox, so any worker can read every file in `mcp/`, and a token written into one is a token every worker holds. `hand mcp list`, `hand mcp check`, `hand doctor` and the API read a set file, read-only, and print server names and the path of a value that looks like a literal secret (`SET.SERVER.env.KEY`), never the value, a URL or a command. A name is shown only when it looks safe: 1 to 64 of letters, digits and `_ . @ : / space -`, and unchanged by `internal/redact`; any other server, key or set name shows as `server #N`, `key #N` or `set #N`, N counting in name order, so a secret written as a name is not printed. That check is a guess from the value's shape: it misses a short or oddly named secret, so a clean `mcp secrets` row is not proof. Keep a set file out of git, mode 0600 on Unix, and put in it only what a worker may hold.
 
+### Shared MCP servers
+
+A set with a `hand.shared` key makes Hand run one copy of a stdio server as a local HTTP service that every worker with that set connects to, instead of one process per worker ([MCP](vocabulary.md#mcp)). That widens what a worker can reach, in these ways:
+
+- The service listens on `127.0.0.1` and has no authentication. Any process of any user on the machine can connect to its port and call its tools, not only the workers: a local web page cannot be stopped from sending requests to it by Hand. Hand refuses to keep a service that also accepts connections on another address of the machine, but it does not check what the server does with the connections it gets.
+- Workers share one server state. A shared browser server is one logged-in browser: a worker that follows text from an untrusted issue can read or change what another worker's task left open in it. Share a server only where that is acceptable, and keep a browser that holds a login out of a set you give to tasks that read untrusted text.
+- The service outlives the attempt that started it, for `idle` (10 minutes by default; `0` is never) after its last worker ends, and keeps running whatever the fleet is doing. `hand mcp status` lists it and `hand mcp stop NAME` ends it.
+- The server's `env` from the set file reaches the service process, and so a token in it is in that process's environment, readable by your user's other processes as before. The config a worker is given never holds the server's `env`, only the service's URL, but the set file itself stays readable by every worker, as above.
+- On Linux the server is killed when its service process dies, even by SIGKILL. On other systems, and for a process that a `bridge` command started in turn, a service that was killed without a chance to stop it leaves the server running with its port and, for a browser, its windows; `hand mcp stop NAME` does not find that process, so end it yourself.
+- The service's output goes to `mcp-run/NAME.log` in the fleet home, readable by workers; a server that prints a credential writes it there. Hand does not read or filter it.
+- A `bridge` command runs whatever the set file says, with a POSIX shell for `{cmd}`: put in it only what you would run yourself.
+
+
 ## Planned, not built
 
 None of this exists yet. The operator's safe-mode study describes them. It is not in this repository. Which of them get built is decided after this page has been read.
