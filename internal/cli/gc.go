@@ -12,7 +12,7 @@ import (
 	"github.com/atqamz/hand/internal/toon"
 )
 
-const gcUsage = "usage: hand gc --older-than DURATION [--yes] [SCOPE...]; DURATION is a number of days from 1d to 9999d, like 30d; a SCOPE is reports, shots or a path inside one, like reports/t12; flags come before scopes"
+const gcUsage = "usage: hand gc --older-than DURATION [--yes] [SCOPE...]; DURATION is a number of days from 1d to 9999d, like 30d; a SCOPE is reports, shots or a path inside one, like reports/t12, and with no SCOPE the generated MCP configs in mcp-run/gen are also listed; flags come before scopes"
 
 var gcFields = []string{"path", "files", "bytes", "oldest"}
 
@@ -22,7 +22,7 @@ func init() {
 
 func cmdGC(r *runner, args []string) error {
 	set := flags("gc")
-	older := set.String("older-than", "", "list the files in reports/ and shots/ not modified for this many days, like 30d")
+	older := set.String("older-than", "", "list the files in reports/, shots/ and, with no scope, mcp-run/gen not modified for this many days, like 30d")
 	yes := set.Bool("yes", false, "scan again and delete the files found; without it nothing is deleted")
 	if err := set.Parse(args); err != nil {
 		return helpOr(set, err, usageError{fmt.Sprintf("gc: %v", err)})

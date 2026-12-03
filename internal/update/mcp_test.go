@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/atqamz/hand/internal/fleet"
 )
 
 func (f *fixture) mcpRuns(t *testing.T, name, exe string) string {
@@ -93,4 +95,50 @@ func TestMCPUpdateCheckOnlySaysWhatItWouldStop(t *testing.T) {
 	if len(rep.Units) != 1 || rep.Units[0] != (UnitResult{"mcp alpha browser", "stop", "would run"}) {
 		t.Fatalf("units = %+v", rep.Units)
 	}
+}
+
+func TestMCPUpdateLeavesAServiceRunningWhenOnlyTheLuvusPinChanged(t *testing.T) {
+	for _, check := range []bool{false, true} {
+		f := newCycle(t)
+		f.current()
+		keepLuvusIn(t, fleet.LuvusStore(f.alpha), "0.14.3")
+		f.o.Check = check
+		path := f.mcpRuns(t, "browser", f.target)
+		rep, err := Run(context.Background(), f.o)
+		if err != nil || rep.Failed {
+			t.Fatalf("check=%v: report = %+v, %v", check, rep, err)
+		}
+		if got := f.log(t, "kill"); len(got) != 0 {
+			t.Fatalf("check=%v: calls = %q", check, got)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("check=%v: a Luvus repin removed the pid file: %v", check, err)
+		}
+		for _, u := range rep.Units {
+			if strings.HasPrefix(u.Name, "mcp ") {
+				t.Fatalf("check=%v: units = %+v", check, rep.Units)
+			}
+		}
+		if slices.Contains(rep.Help, mcpLine) {
+			t.Fatalf("check=%v: help = %q", check, rep.Help)
+		}
+	}
+}
+
+func TestMCPUpdateStopsAServiceInAHomeWhoseNameHoldsPatternCharacters(t *testing.T) {
+	f := newCycle(t)
+	_, home := newFleetAt(t, f.root, "bracket", filepath.Join(t.TempDir(), "a[b]*?"))
+	if err := os.MkdirAll(filepath.Join(home, "mcp-run"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "mcp-run", "browser.pid")
+	f.running(t, path, f.target)
+	rep, err := Run(context.Background(), f.o)
+	if err != nil || rep.Failed {
+		t.Fatalf("report = %+v, %v", rep, err)
+	}
+	if !slices.Contains(unitNames(rep.Units), "mcp bracket browser") {
+		t.Fatalf("units = %+v", rep.Units)
+	}
+	absent(t, path)
 }

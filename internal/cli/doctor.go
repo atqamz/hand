@@ -372,7 +372,7 @@ func doctorMCPServices(ctx context.Context, st *state.Store, c *checks, home str
 		case s.State == "failed":
 			c.add(row, "warn", fmt.Sprintf("the server keeps failing (%d restarts in 10 minutes) with %d worker(s) attached; %s", harness.MCPFailRestarts, s.Attempts, mcpLogHint(s.Name)))
 		case s.State == "down":
-			c.add(row, "warn", fmt.Sprintf("the service does not answer while %d worker(s) use it; they have no tools until it runs again, which the next `hand attempt start` with its set does; %s", s.Attempts, mcpLogHint(s.Name)))
+			c.add(row, "warn", fmt.Sprintf("the service does not answer while %d worker(s) use it; they have no tools until it answers again: a service that is gone starts again with the next `hand attempt start` with its set, and one that still runs is restarting its server or is hung; %s", s.Attempts, mcpLogHint(s.Name)))
 		case s.State == "stopped":
 			c.add(row, "info", "not running; a `hand attempt start` with its set starts it")
 		case s.State == "starting":

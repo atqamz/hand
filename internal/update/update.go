@@ -274,7 +274,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			hold()
 		}
 		if len(stale) > 0 {
-			rep.cycle(ctx, o, stale, false, server)
+			rep.cycle(ctx, o, stale, false, false, server)
 		}
 		if len(stale) > 0 && !o.Check {
 			rep.clearJournal(o)
@@ -296,7 +296,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		return rep, nil
 	}
 	if o.Check {
-		rep.cycle(ctx, o, fleets, true, server)
+		rep.cycle(ctx, o, fleets, true, !current, server)
 		rep.Status = "checked"
 		return rep, nil
 	}
@@ -370,7 +370,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			rep.Help = append(rep.Help, fmt.Sprintf("could not remove old backups (%v)", err))
 		}
 	}
-	rep.cycle(ctx, o, fleets, true, server)
+	rep.cycle(ctx, o, fleets, true, !current, server)
 	var inited []string
 	for i, e := range fleets {
 		if e.State != "ok" {
@@ -492,7 +492,7 @@ func (r *Report) clearJournal(o Options) {
 	}
 }
 
-func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, full bool, server func(fleet.Entry) string) {
+func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, full, replaced bool, server func(fleet.Entry) string) {
 	init := "ok"
 	switch {
 	case o.Check:
@@ -524,7 +524,7 @@ func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, ful
 		if full || switchable && why == "" && !o.KeepLuvus {
 			stopped, did = r.stopPID(o, "watch "+e.Name, filepath.Join(e.Home, "watch.pid"), func(j *journal) { j.Watcher = append(j.Watcher, e.Home) })
 		}
-		if full {
+		if full && replaced {
 			r.stopMCP(o, e)
 		}
 		switch {
@@ -594,12 +594,10 @@ func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, ful
 }
 
 func (r *Report) stopMCP(o Options, e fleet.Entry) {
-	pids, _ := filepath.Glob(filepath.Join(e.Home, "mcp-run", "*.pid"))
-	slices.Sort(pids)
 	stopped := false
-	for i, path := range pids {
-		shown := harness.MCPName(strings.TrimSuffix(filepath.Base(path), ".pid"), fmt.Sprintf("service #%d", i+1))
-		if _, did := r.stopPID(o, "mcp "+e.Name+" "+shown, path, nil); did {
+	for i, name := range harness.MCPRunNames(e.Home, "pid") {
+		shown := harness.MCPName(name, fmt.Sprintf("service #%d", i+1))
+		if _, did := r.stopPID(o, "mcp "+e.Name+" "+shown, harness.MCPRunFile(e.Home, name, "pid"), nil); did {
 			stopped = true
 		}
 	}

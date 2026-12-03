@@ -3,6 +3,7 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -280,5 +281,66 @@ func TestMCPGcRemovesOnlyOldGeneratedConfigsNoAttemptNamesAndLeavesScopedRunsAlo
 		if _, err := os.Stat(keep); err != nil {
 			t.Fatalf("gc removed %s: %v", keep, err)
 		}
+	}
+}
+
+func (fx *mcpFixture) assertNoRestart(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(fx.h.home, "mcp-run", fx.name+".restarts")); err == nil {
+		t.Fatal("an end on purpose noted a restart time")
+	}
+	for _, e := range fx.events(t) {
+		if strings.HasPrefix(e, "mcp.service_restarted ") || strings.HasPrefix(e, "mcp.service_failed ") {
+			t.Fatalf("event %q after an end on purpose", e)
+		}
+	}
+	if alerts := fx.mcpAlerts(t); len(alerts) != 0 {
+		t.Fatalf("alerts = %+v after an end on purpose", alerts)
+	}
+}
+
+func TestMCPSharedServiceStopWithAWorkerAddsNoRestartAndNoAlert(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	fx.realClock()
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	fx.h.ok("mcp", "stop", "browser")
+	mcpEventually(t, "the stop event", func() bool { return slices.Contains(fx.events(t), "mcp.service_stopped browser signal") })
+	fx.assertNoRestart(t)
+}
+
+func TestMCPSharedServiceIdleExitAddsNoRestartAndNoAlert(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"600ms"}`)
+	fx.realClock()
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	fx.h.ok("attempt", "stop", "a1")
+	mcpEventually(t, "the idle exit", func() bool { return slices.Contains(fx.events(t), "mcp.service_stopped browser idle") })
+	fx.assertNoRestart(t)
+}
+
+func TestMCPSharedServiceStartedInsideAFlappingRunRaisesNoSecondAlert(t *testing.T) {
+	stop := filepath.Join(t.TempDir(), "stop")
+	fx := newMCPFixture(t, map[string]string{"stopfile": stop}, `{`+mcpHandArgs+`,"idle":"0"}`)
+	fx.h.vars["HAND_TEST_MCP_BACKOFF"] = "10ms"
+	fx.realClock()
+	if err := os.MkdirAll(filepath.Join(fx.h.home, "mcp-run"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var five string
+	for i := 1; i <= hmcp.MCPFailRestarts; i++ {
+		five += time.Now().Add(-time.Duration(i)*time.Minute).UTC().Format(time.RFC3339) + "\n"
+	}
+	if err := os.WriteFile(filepath.Join(fx.h.home, "mcp-run", "browser.restarts"), []byte(five), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	fx.crash(t, stop, 2)
+	if alerts := fx.mcpAlerts(t); len(alerts) != 0 || fx.failedEvents(t) != 0 {
+		t.Fatalf("alerts = %+v: the run was alerted before this service process began", alerts)
 	}
 }

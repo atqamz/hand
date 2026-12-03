@@ -611,3 +611,15 @@ func TestMCPUninstallIgnoresAServerOfAnotherInstallAndAStalePidFile(t *testing.T
 	}
 	gone(t, x.target)
 }
+
+func TestMCPUninstallSeesAServerInAHomeWhoseNameHoldsPatternCharacters(t *testing.T) {
+	x := newInstall(t, "linux")
+	odd := filepath.Join(x.home, "work", "f[1]*?")
+	put(t, filepath.Join(odd, "hand.db"), "db")
+	put(t, filepath.Join(x.root, "index", "f0123456789ac"), odd+"\n")
+	pidFile(t, filepath.Join(odd, "mcp-run", "browser.pid"), x.target)
+	rep, err := x.run(true)
+	if err != nil || len(rep.Blocked) != 1 || !strings.Contains(rep.Blocked[0], "the shared MCP server browser") {
+		t.Fatalf("err = %v blocked = %v", err, rep.Blocked)
+	}
+}

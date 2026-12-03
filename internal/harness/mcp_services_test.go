@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -176,5 +178,80 @@ func TestMCPServicesAreReadWhileAnotherConnectionHoldsTheWriter(t *testing.T) {
 	defer cancel()
 	if got, err := ReadMCPServices(ctx, st, home, now); err != nil || len(got) != 1 {
 		t.Fatalf("services = %+v, %v: a read must not wait for the writer", got, err)
+	}
+}
+
+func TestMCPServicesAreFoundInAHomeWhoseNameHoldsPatternCharacters(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	home := filepath.Join(t.TempDir(), "a[b]*?")
+	if err := os.MkdirAll(filepath.Join(home, "mcp-run"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(MCPRunFile(home, "browser", "lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadMCPServices(context.Background(), openMCPStore(t, now), home, now)
+	if err != nil || len(got) != 1 || got[0].Name != "browser" || got[0].State != "stopped" {
+		t.Fatalf("services = %+v, %v", got, err)
+	}
+	if names := MCPRunNames(home, "lock"); len(names) != 1 || names[0] != "browser" {
+		t.Fatalf("names = %q", names)
+	}
+}
+
+func TestMCPServicesErrorNamesTheShownNameNeverTheLockPath(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	token := "sk-" + strings.Repeat("a", 24)
+	for name, want := range map[string]string{"browser": "browser", token: "service #1"} {
+		home := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(home, "mcp-run"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		lock := MCPRunFile(home, name, "lock")
+		if err := os.WriteFile(lock, nil, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		_, err := ReadMCPServices(context.Background(), openMCPStore(t, now), home, now)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), home) || name != "browser" && strings.Contains(err.Error(), token) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestMCPServicesDialAServiceOnce(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "mcp-run"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dials atomic.Int32
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			dials.Add(1)
+			c.Close()
+		}
+	}()
+	holdLock(t, MCPRunFile(home, "browser", "lock"))
+	if err := os.WriteFile(MCPRunFile(home, "browser", "port"), []byte(strconv.Itoa(l.Addr().(*net.TCPAddr).Port)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadMCPServices(context.Background(), openMCPStore(t, now), home, now)
+	l.Close()
+	if err != nil || len(got) != 1 || got[0].State != "idle" {
+		t.Fatalf("services = %+v, %v", got, err)
+	}
+	if n := dials.Load(); n != 1 {
+		t.Fatalf("dials = %d", n)
 	}
 }

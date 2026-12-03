@@ -166,7 +166,7 @@ func cmdMCPServe(r *runner, args []string) error {
 	if svc.Idle > 0 {
 		go r.mcpIdle(ctx, cancel, st, svc)
 	}
-	backoff, alerted := mcpBackoff, false
+	backoff, alerted := mcpBackoff, harness.MCPFlapping(harness.MCPRestarts(r.home, name, r.env.Now()), r.env.Now())
 	for ctx.Err() == nil {
 		if svc.Port == 0 && !mcpFree(port) {
 			if n, uerr := harness.MCPUsers(ctx, st, port); uerr == nil && n == 0 {

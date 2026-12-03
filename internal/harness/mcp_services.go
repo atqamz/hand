@@ -2,7 +2,9 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -36,6 +38,18 @@ type MCPServiceInfo struct {
 
 func MCPRunFile(home, name, ext string) string {
 	return filepath.Join(home, "mcp-run", name+"."+ext)
+}
+
+func MCPRunNames(home, ext string) []string {
+	entries, _ := os.ReadDir(filepath.Join(home, "mcp-run"))
+	var out []string
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), "."+ext); ok && !e.IsDir() {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func MCPServedPath(p string) bool {
@@ -101,19 +115,22 @@ func MCPFlapping(times []time.Time, now time.Time) bool {
 }
 
 func ReadMCPServices(ctx context.Context, st *state.Store, home string, now time.Time) ([]MCPServiceInfo, error) {
-	locks, _ := filepath.Glob(filepath.Join(home, "mcp-run", "*.lock"))
-	slices.Sort(locks)
-	out := make([]MCPServiceInfo, 0, len(locks))
-	for i, l := range locks {
-		name := strings.TrimSuffix(filepath.Base(l), ".lock")
+	names := MCPRunNames(home, "lock")
+	out := make([]MCPServiceInfo, 0, len(names))
+	for i, name := range names {
 		if !state.ValidProjectName(name) {
 			continue
 		}
-		held, err := flock.Held(l)
+		shown := MCPName(name, fmt.Sprintf("service #%d", i+1))
+		held, err := flock.Held(MCPRunFile(home, name, "lock"))
 		if err != nil {
-			return nil, err
+			var pe *fs.PathError
+			if errors.As(err, &pe) {
+				err = pe.Err
+			}
+			return nil, fmt.Errorf("the lock of shared MCP server %s: %w", shown, err)
 		}
-		s := MCPServiceInfo{Name: name, Shown: MCPName(name, fmt.Sprintf("service #%d", i+1)), Port: MCPReadPort(home, name)}
+		s := MCPServiceInfo{Name: name, Shown: shown, Port: MCPReadPort(home, name)}
 		times := MCPRestarts(home, name, now)
 		s.Restarts, s.Failing = len(times), MCPFlapping(times, now)
 		if s.Port > 0 {
@@ -124,6 +141,7 @@ func ReadMCPServices(ctx context.Context, st *state.Store, home string, now time
 		if info, err := os.Stat(MCPRunFile(home, name, "pid")); held && err == nil {
 			s.Since = info.ModTime()
 		}
+		answered := held && !s.Failing && mcpDial(s.Port)
 		switch {
 		case !held && s.Attempts > 0:
 			s.State = "down"
@@ -131,9 +149,9 @@ func ReadMCPServices(ctx context.Context, st *state.Store, home string, now time
 			s.State = "stopped"
 		case s.Failing:
 			s.State = "failed"
-		case mcpDial(s.Port) && s.Attempts > 0:
+		case answered && s.Attempts > 0:
 			s.State = "up"
-		case mcpDial(s.Port):
+		case answered:
 			s.State = "idle"
 		case now.Sub(s.Since) < MCPStartWait:
 			s.State = "starting"
