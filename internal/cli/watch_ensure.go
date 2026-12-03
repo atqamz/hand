@@ -26,8 +26,9 @@ var (
 
 func (r *runner) watchHeld() (bool, error) { return watchLocked(r.home) }
 
-func watchLocked(home string) (bool, error) {
-	path := filepath.Join(home, "watch.lock")
+func watchLocked(home string) (bool, error) { return lockHeld(filepath.Join(home, "watch.lock")) }
+
+func lockHeld(path string) (bool, error) {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if runtime.GOOS != "windows" && (errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS)) {
 		f, err = os.Open(path)

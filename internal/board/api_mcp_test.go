@@ -295,3 +295,26 @@ func TestAPIMCPDefaultNamingASecretShapedFileShowsAStandIn(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIMCPMarksTheServersASetSharesAndShowsAnInvalidHandKey(t *testing.T) {
+	fx, h := mcpFixture(t)
+	good := `{"mcpServers":{"web":{"command":"npx"},"docs":{"command":"docs"}},"hand":{"shared":{"web":{}}}}`
+	bad := `{"mcpServers":{"web":{"command":"npx"}},"hand":{"shared":{"nope":{}}}}`
+	for name, content := range map[string]string{"shared": good, "badhand": bad} {
+		if err := os.WriteFile(filepath.Join(fx.options.Home, "mcp", name+".json"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, data := apiInto[board.APIMCP](t, h, "/api/v1/mcp")
+	byName := map[string]board.APIMCPSet{}
+	for _, s := range data.Sets {
+		byName[s.Name] = s
+	}
+	want := []board.APIMCPServer{{Name: "docs"}, {Name: "web", Shared: true}}
+	if s := byName["shared"]; s.State != "ok" || !slices.Equal(s.Servers, want) {
+		t.Fatalf("shared = %+v", s)
+	}
+	if s := byName["badhand"]; s.State != "invalid" || !strings.HasPrefix(s.Error, "hand: ") || !slices.Equal(s.Servers, []board.APIMCPServer{{Name: "web"}}) {
+		t.Fatalf("badhand = %+v", s)
+	}
+}

@@ -54,6 +54,9 @@ var (
 	PreemptEvery       = &preemptEvery
 	InterruptSettle    = &interruptSettle
 	InterruptPoll      = &interruptPoll
+	MCPBackoff         = &mcpBackoff
+	MCPIdleTick        = &mcpIdleTick
+	MCPReadyWait       = &mcpReadyWait
 )
 
 func Control(env Env, home string) func(context.Context, ...string) (string, error) {

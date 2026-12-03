@@ -207,6 +207,11 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if start == "" && continues == 0 {
 			start, warning = defaultBase(ctx, g)
 		}
+		if mcp != "" {
+			if mcp, err = r.mcpGenerate(ctx, st, mcp); err != nil {
+				return err
+			}
+		}
 		live, err := st.LiveAttempts(ctx)
 		if err != nil {
 			return err

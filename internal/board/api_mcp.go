@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/atqamz/hand/internal/harness"
@@ -63,7 +64,7 @@ func (b *Board) apiMCPData(ctx context.Context) (APIMCP, error) {
 			set.State = "invalid"
 		}
 		for _, name := range s.Servers {
-			set.Servers = append(set.Servers, APIMCPServer{Name: name})
+			set.Servers = append(set.Servers, APIMCPServer{Name: name, Shared: slices.Contains(s.Shared, name)})
 		}
 		for _, f := range s.Findings {
 			out.Findings = append(out.Findings, APIMCPFinding{Path: f})

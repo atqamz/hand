@@ -23,6 +23,7 @@ type MCPSetInfo struct {
 	File     string
 	Name     string
 	Servers  []string
+	Shared   []string
 	Error    string
 	Findings []string
 	Loose    bool
@@ -145,6 +146,14 @@ func readMCPSet(home string, set *MCPSetInfo) {
 		set.Servers = append(set.Servers, shown)
 		server, _ := servers[name].(map[string]any)
 		set.Findings = append(set.Findings, mcpServerFindings(set.Name+"."+shown, server)...)
+	}
+	services, err := mcpServices(doc)
+	if err != nil {
+		set.Error = strings.TrimPrefix(err.Error(), state.ErrInvalid.Error()+": ")
+		return
+	}
+	for _, svc := range services {
+		set.Shared = append(set.Shared, set.Servers[slices.Index(names, svc.Name)])
 	}
 	slices.Sort(set.Findings)
 }
