@@ -232,7 +232,9 @@ func TestMCPServicesDialAServiceOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	var dials atomic.Int32
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		for {
 			c, err := l.Accept()
 			if err != nil {
@@ -247,7 +249,11 @@ func TestMCPServicesDialAServiceOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := ReadMCPServices(context.Background(), openMCPStore(t, now), home, now)
+	for end := time.Now().Add(2 * time.Second); dials.Load() < 1 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
 	l.Close()
+	<-done
 	if err != nil || len(got) != 1 || got[0].State != "idle" {
 		t.Fatalf("services = %+v, %v", got, err)
 	}
