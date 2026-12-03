@@ -14,6 +14,24 @@ import (
 type APIMCP struct {
 	Default  string          `json:"default"`
 	Projects []APIMCPProject `json:"projects"`
+	Sets     []APIMCPSet     `json:"sets"`
+	Findings []APIMCPFinding `json:"findings"`
+}
+
+type APIMCPSet struct {
+	Name    string         `json:"name"`
+	Servers []APIMCPServer `json:"servers"`
+	State   string         `json:"state"`
+	Error   string         `json:"error"`
+}
+
+type APIMCPServer struct {
+	Name   string `json:"name"`
+	Shared bool   `json:"shared"`
+}
+
+type APIMCPFinding struct {
+	Path string `json:"path"`
 }
 
 type APIMCPProject struct {
@@ -31,9 +49,26 @@ func (b *Board) apiMCPData(ctx context.Context) (APIMCP, error) {
 	if err != nil {
 		return APIMCP{}, err
 	}
-	out := APIMCP{Default: d.Fleet, Projects: make([]APIMCPProject, 0, len(d.Projects))}
+	sets, err := harness.ReadMCPSets(b.o.Home)
+	if err != nil {
+		return APIMCP{}, err
+	}
+	out := APIMCP{Default: harness.MCPShown(sets, d.Fleet), Projects: make([]APIMCPProject, 0, len(d.Projects)), Sets: make([]APIMCPSet, 0, len(sets)), Findings: []APIMCPFinding{}}
 	for _, p := range d.Projects {
-		out.Projects = append(out.Projects, APIMCPProject{Name: p.Name, Set: p.Set})
+		out.Projects = append(out.Projects, APIMCPProject{Name: p.Name, Set: harness.MCPShown(sets, p.Set)})
+	}
+	for _, s := range sets {
+		set := APIMCPSet{Name: s.Name, Servers: make([]APIMCPServer, 0, len(s.Servers)), State: "ok", Error: s.Error}
+		if s.Error != "" {
+			set.State = "invalid"
+		}
+		for _, name := range s.Servers {
+			set.Servers = append(set.Servers, APIMCPServer{Name: name})
+		}
+		for _, f := range s.Findings {
+			out.Findings = append(out.Findings, APIMCPFinding{Path: f})
+		}
+		out.Sets = append(out.Sets, set)
 	}
 	return out, nil
 }
@@ -92,18 +127,20 @@ func (b *Board) apiMCPDefault(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
+	sets, _ := harness.ReadMCPSets(b.o.Home)
+	shown := harness.MCPShown(sets, set)
 	scope := "Fleet"
 	if project != "" {
 		scope = "Project " + project
 	}
-	receipt := scope + " MCP default set to " + set
+	receipt := scope + " MCP default set to " + shown
 	switch {
 	case set == "" && old == "":
 		receipt = scope + " MCP default already clear"
 	case set == "":
 		receipt = scope + " MCP default cleared"
 	case old == set:
-		receipt = scope + " MCP default already " + set
+		receipt = scope + " MCP default already " + shown
 	}
 	b.apiMutationOK(w, f, ctx, apiReply{receipt: receipt}, "the default was saved, but could not be read back", func() (any, error) { return b.apiMCPData(ctx) })
 }

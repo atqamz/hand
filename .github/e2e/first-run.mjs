@@ -65,6 +65,8 @@ async function cli(box, srv) {
   equal(state('iroh'), 'info', 'hand doctor: iroh is information only while the Board runs without --iroh');
   matches(toon(doctor.out).fields.iroh ?? '', new RegExp(`^${irohVersion.replace(/\./g, '\\.')} `), 'hand doctor: the installed sidecar and its version are listed');
   equal(state('skills'), 'ok', 'hand doctor: skills is ok with no managed skill');
+  equal(state('mcp sets'), 'info', 'hand doctor: mcp sets is information only while the fleet has no set');
+  equal(state('mcp secrets'), undefined, 'hand doctor: there is no mcp secrets row without a set');
   check(['ok', 'info'].includes(state('desktop')), 'hand doctor: the desktop row is ok or information only');
   return made;
 }
@@ -120,6 +122,19 @@ async function board(box, srv, made) {
   const mcp = await host.get(`/${id}/api/v1/mcp`);
   equal(mcp.status, 200, '/api/v1/mcp answers with the board session');
   equal(typeof JSON.parse(mcp.text).data.default, 'string', '/api/v1/mcp holds the fleet default as a string');
+  equal([JSON.parse(mcp.text).data.sets, JSON.parse(mcp.text).data.findings], [[], []], '/api/v1/mcp lists no set and no finding in a fresh fleet');
+  const planted = ['gh', 'p_', 'E2E'.repeat(12)].join('');
+  fs.mkdirSync(path.join(box.fleet, 'mcp'), { recursive: true });
+  fs.writeFileSync(path.join(box.fleet, 'mcp', 'web.json'), JSON.stringify({ mcpServers: { s: { command: 'npx', env: { API_TOKEN: planted } } } }));
+  fs.writeFileSync(path.join(box.fleet, 'mcp', 'bad.json'), `{"mcpServers": {"s": "${planted}"`);
+  const sets = await host.get(`/${id}/api/v1/mcp`);
+  const setsData = JSON.parse(sets.text).data;
+  equal(setsData.sets.map((s) => [s.name, s.state, s.servers.map((v) => v.name)]), [['bad', 'invalid', []], ['web', 'ok', ['s']]], '/api/v1/mcp lists each set with its state and server names');
+  equal(setsData.findings, [{ path: 'web.s.env.API_TOKEN' }], '/api/v1/mcp names the path of a literal secret');
+  check(!sets.text.includes(planted) && !sets.text.includes('npx'), '/api/v1/mcp holds no value of a set file');
+  const mcpList = await ok(await box.hand(['mcp', 'list']), 'hand mcp list');
+  check(!mcpList.out.includes(planted) && toon(mcpList.out).tables.sets.length === 2, 'hand mcp list shows both sets and no value');
+  fs.rmSync(path.join(box.fleet, 'mcp'), { recursive: true, force: true });
   equal((await new Client(origin).get(`/${id}/api/v1/mcp`)).status, 401, '/api/v1/mcp refuses a request without a session');
 
   const events = await host.get(`/${id}/events?page=supervisor`, { stream: true, timeout: 40_000 });
