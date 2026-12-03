@@ -253,6 +253,8 @@ func boardChecks(t *testing.T, b *box, m made) {
 	mcpData := dataOf(t, host.get(t, fb.api("/mcp")), "/api/v1/mcp answers with the board session")
 	equal(t, mcpDefault(mcpData, "GET /mcp"), "", "a fresh fleet has no MCP default")
 	equal(t, [2]int{len(list(at(mcpData, "sets"))), len(list(at(mcpData, "findings")))}, [2]int{0, 0}, "a fresh fleet lists no MCP set and no finding")
+	services, isList := at(mcpData, "services").([]any)
+	check(t, isList && len(services) == 0, "a fresh fleet lists no shared MCP service, as an empty list")
 	planted := "gh" + "p_" + strings.Repeat("E2E", 12)
 	mcpDir := filepath.Join(b.fleet, "mcp")
 	check(t, os.MkdirAll(mcpDir, 0o700) == nil, "the fleet gets an mcp folder")

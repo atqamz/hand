@@ -2,13 +2,10 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/atqamz/hand/internal/fleet"
@@ -28,21 +25,7 @@ func (r *runner) watchHeld() (bool, error) { return watchLocked(r.home) }
 
 func watchLocked(home string) (bool, error) { return lockHeld(filepath.Join(home, "watch.lock")) }
 
-func lockHeld(path string) (bool, error) {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if runtime.GOOS != "windows" && (errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS)) {
-		f, err = os.Open(path)
-	}
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer flock.Release(f)
-	ok, err := flock.Lock(f, false)
-	return !ok && err == nil, err
-}
+func lockHeld(path string) (bool, error) { return flock.Held(path) }
 
 func (r *runner) watcherGeneration() string {
 	b, err := os.ReadFile(filepath.Join(r.home, watchGenerationFile))

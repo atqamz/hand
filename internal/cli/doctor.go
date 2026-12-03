@@ -268,6 +268,7 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 		c.add(harness.PolicyFile, "ok", "")
 	}
 	doctorMCP(ctx, st, c, r.home)
+	doctorMCPServices(ctx, st, c, r.home, r.env.Now())
 	doctorMemory(c, r.home)
 	version, err := r.client(fleet.Session(f.ID)).Version(ctx)
 	server, match := luvus.Match(pin, pinned, version, err)
@@ -355,6 +356,32 @@ func doctorMCP(ctx context.Context, st *state.Store, c *checks, home string) {
 		c.add("mcp secrets", "warn", fix)
 	} else {
 		c.add("mcp secrets", "ok", "")
+	}
+}
+
+func doctorMCPServices(ctx context.Context, st *state.Store, c *checks, home string, now time.Time) {
+	services, err := harness.ReadMCPServices(ctx, st, home, now)
+	if err != nil {
+		c.add("mcp service", "warn", err.Error())
+		return
+	}
+	for _, s := range services {
+		row := "mcp service " + s.Shown
+		restarts := fmt.Sprintf("the server restarted %d time(s) in the last hour; %s", s.Restarts, mcpLogHint(s.Name))
+		switch {
+		case s.State == "failed":
+			c.add(row, "warn", fmt.Sprintf("the server keeps failing (%d restarts in 10 minutes) with %d worker(s) attached; %s", harness.MCPFailRestarts, s.Attempts, mcpLogHint(s.Name)))
+		case s.State == "down":
+			c.add(row, "warn", fmt.Sprintf("the service does not answer while %d worker(s) use it; they have no tools until it runs again, which the next `hand attempt start` with its set does; %s", s.Attempts, mcpLogHint(s.Name)))
+		case s.State == "stopped":
+			c.add(row, "info", "not running; a `hand attempt start` with its set starts it")
+		case s.State == "starting":
+			c.add(row, "info", "starting")
+		case s.Restarts > 0:
+			c.add(row, "warn", restarts)
+		default:
+			c.add(row, "ok", "")
+		}
 	}
 }
 

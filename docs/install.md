@@ -52,7 +52,7 @@ To try it next to an older Hand, build it under another name such as `~/.local/b
 
 ## Uninstall
 
-`hand uninstall` removes what `hand update` and the install scripts placed, prints every path it removed and every path it kept, and removes `hand` itself last. `hand uninstall --dry-run` prints the same two lists and changes nothing, not even creating `~/.secondhand`; a folder that does not exist is not listed.
+`hand uninstall` removes what `hand update` and the install scripts placed, prints every path it removed and every path it kept, and removes `hand` itself last. It refuses, exit 3, while a Board, a watcher or a shared MCP server of this install runs, naming `hand board stop`, `hand watch stop` and `hand mcp stop NAME`. `hand uninstall --dry-run` prints the same two lists and changes nothing, not even creating `~/.secondhand`; a folder that does not exist is not listed.
 
 - **Removed:** `hand`, `hand-iroh` and the window `hand-desktop` that sit beside it, and the window's launcher entry. A file that is not a regular file, such as a symlink or a folder with one of those names, is kept and listed; the command never follows a symlink.
 - **Kept when they belong to another install:** the launcher entry goes only when it points at the window beside the `hand` that runs the command, so a `go build` copy in another folder leaves the entry of your installed `hand` alone, and it is listed as kept. A `hand` under another name (`hand-next`) that sits beside a file named `hand` removes only itself: `hand`, `hand-iroh`, `hand-desktop`, `hand.ico`, the launcher entry and the Windows `PATH` entry belong to that `hand`, and are kept and listed.

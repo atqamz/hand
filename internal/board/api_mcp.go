@@ -17,6 +17,16 @@ type APIMCP struct {
 	Projects []APIMCPProject `json:"projects"`
 	Sets     []APIMCPSet     `json:"sets"`
 	Findings []APIMCPFinding `json:"findings"`
+	Services []APIMCPService `json:"services"`
+}
+
+type APIMCPService struct {
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Port     int    `json:"port"`
+	Since    string `json:"since"`
+	Restarts int    `json:"restarts"`
+	Attempts int    `json:"attempts"`
 }
 
 type APIMCPSet struct {
@@ -54,7 +64,7 @@ func (b *Board) apiMCPData(ctx context.Context) (APIMCP, error) {
 	if err != nil {
 		return APIMCP{}, err
 	}
-	out := APIMCP{Default: harness.MCPShown(sets, d.Fleet), Projects: make([]APIMCPProject, 0, len(d.Projects)), Sets: make([]APIMCPSet, 0, len(sets)), Findings: []APIMCPFinding{}}
+	out := APIMCP{Default: harness.MCPShown(sets, d.Fleet), Projects: make([]APIMCPProject, 0, len(d.Projects)), Sets: make([]APIMCPSet, 0, len(sets)), Findings: []APIMCPFinding{}, Services: []APIMCPService{}}
 	for _, p := range d.Projects {
 		out.Projects = append(out.Projects, APIMCPProject{Name: p.Name, Set: harness.MCPShown(sets, p.Set)})
 	}
@@ -70,6 +80,13 @@ func (b *Board) apiMCPData(ctx context.Context) (APIMCP, error) {
 			out.Findings = append(out.Findings, APIMCPFinding{Path: f})
 		}
 		out.Sets = append(out.Sets, set)
+	}
+	services, err := harness.ReadMCPServices(ctx, b.st, b.o.Home, b.now())
+	if err != nil {
+		return APIMCP{}, err
+	}
+	for _, s := range services {
+		out.Services = append(out.Services, APIMCPService{Name: s.Shown, State: s.State, Port: s.Port, Since: apiAlertTime(s.Since), Restarts: s.Restarts, Attempts: s.Attempts})
 	}
 	return out, nil
 }

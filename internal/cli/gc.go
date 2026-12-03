@@ -58,20 +58,25 @@ func cmdGC(r *runner, args []string) error {
 		}
 		defer unlock()
 	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
 	all, err := retention.Scan(r.home)
 	if err != nil {
 		return err
 	}
+	gen, err := mcpUnusedGenerated(r.ctx(), st, r.home)
+	if err != nil {
+		return err
+	}
+	all = append(all, gen...)
 	now := r.env.Now()
 	found := retention.Within(retention.Older(all, now, age), scopes)
 	var failed []retention.Failure
 	var audit error
 	if *yes {
-		st, err := r.store()
-		if err != nil {
-			return err
-		}
-		defer st.Close()
 		var removed []retention.File
 		removed, failed = retention.Remove(r.home, found)
 		if len(removed) > 0 {

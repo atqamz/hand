@@ -567,3 +567,47 @@ func TestRemoteHostsFolderIsKeptAndNamedWithItsWarning(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPUninstallRefusesWhileASharedServerOfThisInstallRuns(t *testing.T) {
+	token := "sk-" + strings.Repeat("a", 24)
+	cases := map[string]struct{ file, want, hidden string }{
+		"named":  {"browser", "run `hand mcp stop browser` in that folder", ""},
+		"hidden": {token, "run `hand mcp stop NAME` in that folder for each shared server", token},
+	}
+	for name, c := range cases {
+		for _, dry := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s dry=%v", name, dry), func(t *testing.T) {
+				x := newInstall(t, "linux")
+				pidFile(t, filepath.Join(x.fleet, "mcp-run", c.file+".pid"), x.target)
+				before := x.snapshot()
+				rep, err := x.run(dry)
+				if len(rep.Blocked) != 1 || !strings.Contains(rep.Blocked[0], "the shared MCP server") || !strings.Contains(rep.Blocked[0], c.want) {
+					t.Fatalf("blocked = %v", rep.Blocked)
+				}
+				if c.hidden != "" && (strings.Contains(strings.Join(rep.Blocked, "\n"), c.hidden) || strings.Contains(Render(rep).String(), c.hidden) || (err != nil && strings.Contains(err.Error(), c.hidden))) {
+					t.Fatalf("a token-shaped name was printed: %v, %v", rep.Blocked, err)
+				}
+				if dry {
+					if err != nil || !strings.Contains(Render(rep).String(), "status: would refuse") {
+						t.Fatalf("err = %v\n%s", err, Render(rep))
+					}
+				} else if !errors.Is(err, state.ErrConflict) {
+					t.Fatalf("err = %v", err)
+				}
+				if x.snapshot() != before || x.calls.launcher != 0 {
+					t.Fatal("a refused uninstall changed something")
+				}
+			})
+		}
+	}
+}
+
+func TestMCPUninstallIgnoresAServerOfAnotherInstallAndAStalePidFile(t *testing.T) {
+	x := newInstall(t, "linux")
+	pidFile(t, filepath.Join(x.fleet, "mcp-run", "other.pid"), filepath.Join(t.TempDir(), "hand"))
+	put(t, filepath.Join(x.fleet, "mcp-run", "stale.pid"), "999999 not-a-marker "+x.target+"\n")
+	if rep, err := x.run(false); err != nil || len(rep.Blocked) != 0 {
+		t.Fatalf("err = %v blocked = %v", err, rep.Blocked)
+	}
+	gone(t, x.target)
+}

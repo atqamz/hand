@@ -17,6 +17,7 @@ import (
 	"github.com/atqamz/hand/internal/desktopasset"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/launcher"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/proc"
@@ -523,6 +524,9 @@ func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, ful
 		if full || switchable && why == "" && !o.KeepLuvus {
 			stopped, did = r.stopPID(o, "watch "+e.Name, filepath.Join(e.Home, "watch.pid"), func(j *journal) { j.Watcher = append(j.Watcher, e.Home) })
 		}
+		if full {
+			r.stopMCP(o, e)
+		}
 		switch {
 		case sv == "not running":
 			fr.Luvus = sv
@@ -589,6 +593,21 @@ func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, ful
 	}
 }
 
+func (r *Report) stopMCP(o Options, e fleet.Entry) {
+	pids, _ := filepath.Glob(filepath.Join(e.Home, "mcp-run", "*.pid"))
+	slices.Sort(pids)
+	stopped := false
+	for i, path := range pids {
+		shown := harness.MCPName(strings.TrimSuffix(filepath.Base(path), ".pid"), fmt.Sprintf("service #%d", i+1))
+		if _, did := r.stopPID(o, "mcp "+e.Name+" "+shown, path, nil); did {
+			stopped = true
+		}
+	}
+	if stopped && !slices.Contains(r.Help, mcpLine) {
+		r.Help = append(r.Help, mcpLine)
+	}
+}
+
 func (r *Report) fail(help string) {
 	r.Failed = true
 	r.Help = append(r.Help, help)
@@ -630,9 +649,11 @@ func (r *Report) stopPID(o Options, name, path string, mark func(*journal)) (sto
 		r.Units = append(r.Units, res)
 		return true, true
 	}
-	if err := r.record(o, mark); err != nil {
-		r.fail(fmt.Sprintf("could not write %s (%v), so %s keeps running and its Luvus server is left alone", journalPath(o.Root), err, name))
-		return false, false
+	if mark != nil {
+		if err := r.record(o, mark); err != nil {
+			r.fail(fmt.Sprintf("could not write %s (%v), so %s keeps running and its Luvus server is left alone", journalPath(o.Root), err, name))
+			return false, false
+		}
 	}
 	err := o.Stop(e.pid, e.marker)
 	if err != nil {
@@ -646,6 +667,7 @@ func (r *Report) stopPID(o Options, name, path string, mark func(*journal)) (sto
 }
 
 const (
+	mcpLine     = "`hand update` stops a running shared MCP server: workers attached to it lose its tools, and the next `hand attempt start` that needs it starts it again"
 	pendingLine = "`hand update` switches a pending fleet once it is quiet and settled; the board's timer (`hand board --update-every`) runs it for you"
 	settledFor  = 15 * time.Minute
 	StillFor    = 30 * time.Second
