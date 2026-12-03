@@ -174,20 +174,23 @@ func cmdMCPServe(r *runner, args []string) error {
 	backoff := mcpBackoff
 	for ctx.Err() == nil {
 		if svc.Port == 0 && !mcpFree(port) {
-			if port, err = mcpProbePort(); err != nil {
-				return err
-			}
-			if err := writeFile(filepath.Join(r.home, "mcp-run"), mcpRunFile(r.home, name, "port"), strconv.Itoa(port)+"\n"); err != nil {
-				return err
+			if n, uerr := r.mcpUsers(ctx, st, port); uerr == nil && n == 0 {
+				if port, err = mcpProbePort(); err != nil {
+					return err
+				}
+				if err := writeFile(filepath.Join(r.home, "mcp-run"), mcpRunFile(r.home, name, "port"), strconv.Itoa(port)+"\n"); err != nil {
+					return err
+				}
 			}
 		}
 		exe, argv := svc.Argv(port)
 		cmd := exec.CommandContext(ctx, exe, argv...)
 		proc.KillGroupOnCancel(cmd)
+		proc.DieWithParent(cmd)
 		cmd.Env = withEnv(os.Environ(), svc.Env...)
 		cmd.Stdout, cmd.Stderr = logFile, logFile
 		began := time.Now()
-		runErr := cmd.Run()
+		runErr := runOnThread(cmd)
 		if ctx.Err() != nil {
 			break
 		}
@@ -211,6 +214,12 @@ func cmdMCPServe(r *runner, args []string) error {
 	return nil
 }
 
+func runOnThread(cmd *exec.Cmd) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	return cmd.Run()
+}
+
 func (r *runner) mcpIdle(ctx context.Context, cancel context.CancelCauseFunc, st *state.Store, svc harness.MCPService) {
 	zero := time.Now()
 	tick := time.NewTicker(mcpIdleTick)
@@ -221,7 +230,7 @@ func (r *runner) mcpIdle(ctx context.Context, cancel context.CancelCauseFunc, st
 			return
 		case <-tick.C:
 		}
-		if n, err := r.mcpUsers(ctx, st, svc, mcpReadPort(r.home, svc.Name)); err != nil || n > 0 {
+		if n, err := r.mcpUsers(ctx, st, mcpReadPort(r.home, svc.Name)); err != nil || n > 0 {
 			zero = time.Now()
 		}
 		last := zero
@@ -235,19 +244,19 @@ func (r *runner) mcpIdle(ctx context.Context, cancel context.CancelCauseFunc, st
 	}
 }
 
-func (r *runner) mcpUsers(ctx context.Context, st *state.Store, svc harness.MCPService, port int) (int, error) {
+func (r *runner) mcpUsers(ctx context.Context, st *state.Store, port int) (int, error) {
 	live, err := st.LiveAttempts(ctx)
 	if err != nil {
 		return 0, err
 	}
-	url, n := svc.URL(port), 0
+	n := 0
 	for _, a := range live {
 		for _, arg := range a.Argv {
 			path, ok := strings.CutPrefix(arg, "--mcp-config=")
 			if !ok || filepath.Base(filepath.Dir(path)) != "gen" || filepath.Base(filepath.Dir(filepath.Dir(path))) != "mcp-run" {
 				continue
 			}
-			if b, err := os.ReadFile(path); err == nil && harness.MCPUsesURL(b, url) {
+			if b, err := os.ReadFile(path); err == nil && harness.MCPUsesPort(b, port) {
 				n++
 			}
 		}
@@ -290,25 +299,58 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 }
 
 func (r *runner) ensureService(ctx context.Context, st *state.Store, set string, svc harness.MCPService) (int, error) {
+	for try := 0; ; try++ {
+		port, gone, err := r.ensureOnce(ctx, st, set, svc)
+		if gone && try == 0 {
+			continue
+		}
+		return port, err
+	}
+}
+
+type mcpShownError struct {
+	error
+	text string
+}
+
+func (e mcpShownError) Error() string { return e.text }
+
+func (e mcpShownError) Unwrap() error { return e.error }
+
+func (r *runner) mcpScrub(svc harness.MCPService, err error) error {
+	shown := mcpShown(svc.Name)
+	if err == nil || shown == svc.Name {
+		return err
+	}
+	text := strings.ReplaceAll(err.Error(), "read "+mcpRunFile(r.home, svc.Name, "log"), mcpLogHint(svc.Name))
+	text = strings.ReplaceAll(text, "-u "+fleet.MCPUnit(r.fleet.ID, svc.Name)+"`", "-u '"+fleet.MCPUnit(r.fleet.ID, "*")+"'`")
+	return mcpShownError{err, strings.ReplaceAll(text, svc.Name, shown)}
+}
+
+func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, svc harness.MCPService) (int, bool, error) {
 	shown := mcpShown(svc.Name)
 	if err := os.MkdirAll(filepath.Join(r.home, "mcp-run", "gen"), 0o700); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	lockPath := mcpRunFile(r.home, svc.Name, "lock")
 	held, err := lockHeld(lockPath)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if held {
-		if b, _ := os.ReadFile(mcpRunFile(r.home, svc.Name, "hash")); strings.TrimSpace(string(b)) != svc.Hash() {
-			n, err := r.mcpUsers(ctx, st, svc, mcpReadPort(r.home, svc.Name))
+		if b, _ := os.ReadFile(mcpRunFile(r.home, svc.Name, "hash")); strings.TrimSpace(string(b)) != "" && strings.TrimSpace(string(b)) != svc.Hash() {
+			n, err := r.mcpUsers(ctx, st, mcpReadPort(r.home, svc.Name))
 			if err != nil {
-				return 0, err
+				return 0, false, err
 			}
 			if n > 0 {
-				r.warn(fmt.Sprintf("shared server %s runs an older definition than its set; restart when idle with `%s mcp stop %s`", shown, r.env.command(), svc.Name))
+				stopName := svc.Name
+				if shown != svc.Name {
+					stopName = "NAME"
+				}
+				r.warn(fmt.Sprintf("shared server %s runs an older definition than its set; restart when idle with `%s mcp stop %s`", shown, r.env.command(), stopName))
 			} else if _, _, err := stopPIDFile("service", mcpRunFile(r.home, svc.Name, "pid")); err != nil {
-				return 0, err
+				return 0, false, err
 			}
 		}
 	}
@@ -319,7 +361,7 @@ func (r *runner) ensureService(ctx context.Context, st *state.Store, set string,
 	}
 	started := false
 	if held, err = lockHeld(lockPath); err != nil {
-		return 0, err
+		return 0, false, err
 	} else if !held {
 		running := func() (bool, error) { return lockHeld(lockPath) }
 		started = true
@@ -333,15 +375,19 @@ func (r *runner) ensureService(ctx context.Context, st *state.Store, set string,
 				return awaitLock(ctx, running, "the shared server "+shown+" did not take its lock", look)
 			},
 		}); err != nil {
-			return 0, err
+			return 0, false, r.mcpScrub(svc, err)
 		}
 	}
 	touch := mcpRunFile(r.home, svc.Name, "seen")
 	if err := os.WriteFile(touch, nil, 0o600); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	_ = os.Chtimes(touch, time.Now(), time.Now())
-	port, err := r.awaitMCP(ctx, svc, lockPath, log, from)
+	grace := time.Duration(0)
+	if started {
+		grace = watcherStartWait
+	}
+	port, gone, err := r.awaitMCP(ctx, svc, lockPath, log, from, grace)
 	if err == nil && mcpBeyondLoopback(port) {
 		started = true
 		err = fmt.Errorf("%w: shared server %s listens beyond loopback; pass {host} to its host flag in hand.shared args", state.ErrInvalid, shown)
@@ -350,9 +396,9 @@ func (r *runner) ensureService(ctx context.Context, st *state.Store, set string,
 		if started {
 			_, _, _ = stopPIDFile("service", mcpRunFile(r.home, svc.Name, "pid"))
 		}
-		return 0, err
+		return 0, gone && !started, err
 	}
-	return port, nil
+	return port, false, nil
 }
 
 func awaitLock(ctx context.Context, held func() (bool, error), what, look string) error {
@@ -372,32 +418,36 @@ func awaitLock(ctx context.Context, held func() (bool, error), what, look string
 	}
 }
 
-func (r *runner) awaitMCP(ctx context.Context, svc harness.MCPService, lockPath, log string, from int64) (int, error) {
+func (r *runner) awaitMCP(ctx context.Context, svc harness.MCPService, lockPath, log string, from int64, grace time.Duration) (int, bool, error) {
 	shown := mcpShown(svc.Name)
-	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+	client := &http.Client{
+		Timeout:       2 * time.Second,
+		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	defer client.CloseIdleConnections()
 	deadline, gone := time.Now().Add(mcpReadyWait), time.Time{}
 	for {
 		held, err := lockHeld(lockPath)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		if held {
 			gone = time.Time{}
 			if port := mcpReadPort(r.home, svc.Name); port > 0 && mcpAnswers(ctx, client, svc.URL(port)) {
-				return port, nil
+				return port, false, nil
 			}
 		} else if gone.IsZero() {
 			gone = time.Now()
-		} else if time.Since(gone) > watcherStartWait {
-			return 0, fmt.Errorf("%w: shared server %s exited before it answered%s; %s", state.ErrConflict, shown, lastLine(log, from), mcpLogHint(svc.Name))
+		} else if time.Since(gone) > grace {
+			return 0, true, fmt.Errorf("%w: shared server %s exited before it answered%s; %s", state.ErrConflict, shown, lastLine(log, from), mcpLogHint(svc.Name))
 		}
 		if time.Now().After(deadline) {
-			return 0, fmt.Errorf("%w: shared server %s did not answer within %s%s; %s", state.ErrConflict, shown, mcpReadyWait, lastLine(log, from), mcpLogHint(svc.Name))
+			return 0, false, fmt.Errorf("%w: shared server %s did not answer within %s%s; %s", state.ErrConflict, shown, mcpReadyWait, lastLine(log, from), mcpLogHint(svc.Name))
 		}
 		select {
 		case <-ctx.Done():
-			return 0, ctx.Err()
+			return 0, false, ctx.Err()
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
@@ -418,16 +468,28 @@ func mcpAnswers(ctx context.Context, client *http.Client, url string) bool {
 
 func mcpBeyondLoopback(port int) bool {
 	addrs, _ := net.InterfaceAddrs()
+	return mcpAnyAnswers(mcpOtherAddrs(addrs), port)
+}
+
+func mcpOtherAddrs(addrs []net.Addr) []net.IP {
+	var out []net.IP
 	for _, a := range addrs {
 		ip, ok := a.(*net.IPNet)
-		if !ok || ip.IP.To4() == nil || ip.IP.IsLoopback() || ip.IP.IsLinkLocalUnicast() {
+		if !ok || ip.IP.IsLoopback() || ip.IP.IsLinkLocalUnicast() || ip.IP.IsUnspecified() {
 			continue
 		}
-		c, err := net.DialTimeout("tcp", net.JoinHostPort(ip.IP.String(), strconv.Itoa(port)), time.Second)
+		out = append(out, ip.IP)
+	}
+	return out
+}
+
+func mcpAnyAnswers(ips []net.IP, port int) bool {
+	for _, ip := range ips {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(ip.String(), strconv.Itoa(port)), time.Second)
 		if err == nil {
 			_ = c.Close()
+			return true
 		}
-		return err == nil
 	}
 	return false
 }
@@ -444,8 +506,8 @@ func cmdMCPStop(r *runner, args []string) error {
 	if err := r.needHome(); err != nil {
 		return err
 	}
-	return r.stopReport("service", mcpRunFile(r.home, name, "pid"),
-		"Workers attached to it lose its tools now; the next `attempt start` that needs it starts it again")
+	return r.stopReportAs("service", mcpRunFile(r.home, name, "pid"), mcpShown(name)+".pid",
+		"Workers attached to it lose its tools now; the next `hand attempt start` that needs it starts it again")
 }
 
 func cmdMCPStatus(r *runner, args []string) error {

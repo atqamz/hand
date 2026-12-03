@@ -69,6 +69,10 @@ func removeIfSame(path string, recorded []byte) error {
 }
 
 func (r *runner) stopReport(name, path string, help ...string) error {
+	return r.stopReportAs(name, path, filepath.Base(path), help...)
+}
+
+func (r *runner) stopReportAs(name, path, file string, help ...string) error {
 	host, foreign := update.Foreign(path)
 	got, stale, err := stopPIDFile(name, path)
 	if err != nil {
@@ -78,11 +82,11 @@ func (r *runner) stopReport(name, path string, help ...string) error {
 	d.Field(name, got)
 	switch {
 	case foreign && !stale && got == notRunning:
-		d.Help("Left " + filepath.Base(path) + ": it names a process of host " + host + ", which this command never signals; stop it there")
+		d.Help("Left " + file + ": it names a process of host " + host + ", which this command never signals; stop it there")
 	case stale && foreign:
-		d.Help("Removed " + filepath.Base(path) + ": it names a process of another host or boot, which this command never signals")
+		d.Help("Removed " + file + ": it names a process of another host or boot, which this command never signals")
 	case stale:
-		d.Help("Removed " + filepath.Base(path) + ": it named a process that is gone")
+		d.Help("Removed " + file + ": it named a process that is gone")
 	}
 	if got == stoppedNow {
 		d.Help(help...)

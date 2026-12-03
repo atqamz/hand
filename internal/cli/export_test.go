@@ -57,6 +57,8 @@ var (
 	MCPBackoff         = &mcpBackoff
 	MCPIdleTick        = &mcpIdleTick
 	MCPReadyWait       = &mcpReadyWait
+	MCPOtherAddrs      = mcpOtherAddrs
+	MCPAnyAnswers      = mcpAnyAnswers
 )
 
 func Control(env Env, home string) func(context.Context, ...string) (string, error) {

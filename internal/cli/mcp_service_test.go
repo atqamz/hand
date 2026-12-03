@@ -15,6 +15,7 @@ import (
 
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -40,6 +41,16 @@ func mcpServerMain(args []string) int {
 			return 1
 		}
 	}
+	if plan := p["plan"]; plan != "" {
+		b, _ := os.ReadFile(p["count"])
+		n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		_ = os.WriteFile(p["count"], []byte(strconv.Itoa(n+1)), 0o600)
+		if steps := strings.Split(plan, ","); n < len(steps) {
+			ms, _ := strconv.Atoi(steps[n])
+			time.Sleep(time.Duration(ms) * time.Millisecond)
+			return 1
+		}
+	}
 	if p["die"] != "" {
 		fmt.Fprintln(os.Stderr, "boom: cannot start")
 		return 1
@@ -48,6 +59,26 @@ func mcpServerMain(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	if sf := p["stopfile"]; sf != "" {
+		go func() {
+			for {
+				if _, err := os.Stat(sf); err == nil {
+					_ = os.Remove(sf)
+					os.Exit(1)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}()
+	}
+	if p["reap"] != "" {
+		parent := os.Getppid()
+		go func() {
+			for os.Getppid() == parent {
+				time.Sleep(50 * time.Millisecond)
+			}
+			os.Exit(1)
+		}()
 	}
 	for {
 		c, err := l.Accept()
@@ -97,6 +128,40 @@ func newMCPFixture(t *testing.T, server map[string]string, hand string) *mcpFixt
 	return fx
 }
 
+func (fx *mcpFixture) rename(t *testing.T, name string) {
+	t.Helper()
+	body, err := os.ReadFile(fx.set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fx.set, []byte(strings.ReplaceAll(string(body), fx.name, name)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fx.name = name
+}
+
+func noToken(t *testing.T, texts ...string) {
+	t.Helper()
+	for _, text := range texts {
+		if strings.Contains(text, mcpToken) {
+			t.Fatalf("a token-shaped service name was printed: %s", text)
+		}
+	}
+}
+
+func (fx *mcpFixture) servePID(t *testing.T) int {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(fx.h.home, "mcp-run", fx.name+".pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.Fields(string(b))[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pid
+}
+
 func server2(m map[string]string, log string) map[string]string {
 	out := map[string]string{"log": log}
 	for k, v := range m {
@@ -104,6 +169,8 @@ func server2(m map[string]string, log string) map[string]string {
 	}
 	return out
 }
+
+const mcpToken = "sk-aaaaaaaaaaaaaaaaaaaaaaaa"
 
 const mcpHandArgs = `"args":["--host","{host}","--port","{port}"]`
 
@@ -266,8 +333,12 @@ func TestMCPSharedServiceFirstUseRaceStartsOneProcess(t *testing.T) {
 			results <- result{out, errOut, code}
 		}()
 	}
+	var got []result
 	for range tasks {
-		if r := <-results; r.code != 0 {
+		got = append(got, <-results)
+	}
+	for _, r := range got {
+		if r.code != 0 {
 			t.Fatalf("start = %d %s %s", r.code, r.out, r.errOut)
 		}
 	}
@@ -455,15 +526,8 @@ func TestMCPSetWithoutAHandKeyIsPassedThroughUntouched(t *testing.T) {
 
 func TestMCPSharedServiceNamedLikeASecretIsNeverPrinted(t *testing.T) {
 	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
-	token := "sk-aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	fx.name = token
-	body, err := os.ReadFile(fx.set)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(fx.set, []byte(strings.ReplaceAll(string(body), "browser", token)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	token := mcpToken
+	fx.rename(t, token)
 	out, errOut, code := fx.start("t1")
 	if code != 0 {
 		t.Fatalf("start = %d %s %s", code, out, errOut)
@@ -484,5 +548,283 @@ func TestMCPSharedServiceNamedLikeASecretIsNeverPrinted(t *testing.T) {
 	}
 	if _, _, code := fx.h.run("mcp", "stop", "Not A Name"); code != 2 {
 		t.Fatalf("stop with a bad name = %d", code)
+	}
+}
+
+func TestMCPSharedServiceTokenNamedFixedPortTakenNeverPrintsTheName(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	port := l.Addr().(*net.TCPAddr).Port
+	fx := newMCPFixture(t, nil, fmt.Sprintf(`{%s,"port":%d,"idle":"0"}`, mcpHandArgs, port))
+	fx.rename(t, mcpToken)
+	out, errOut, code := fx.start("t1")
+	if code == 0 || !strings.Contains(errOut+out, "port "+strconv.Itoa(port)+" of shared server service is taken") {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	noToken(t, out, errOut)
+	fx.noAttempts(t)
+}
+
+func TestMCPSharedServiceTokenNamedUnreadyServerNeverPrintsTheName(t *testing.T) {
+	fx := newMCPFixture(t, map[string]string{"die": "1"}, `{`+mcpHandArgs+`,"idle":"0"}`)
+	fx.rename(t, mcpToken)
+	*cli.MCPReadyWait = time.Second
+	out, errOut, code := fx.start("t1")
+	if code == 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	noToken(t, out, errOut)
+}
+
+func TestMCPSharedServiceTokenNamedBusyChangedDefinitionNeverPrintsTheName(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	fx.rename(t, mcpToken)
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	edited, _ := os.ReadFile(fx.set)
+	if err := os.WriteFile(fx.set, []byte(strings.Replace(string(edited), `"idle":"0"`, `"idle":"5m"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := fx.start(fx.task())
+	if code != 0 || !strings.Contains(errOut+out, "restart when idle") || !strings.Contains(errOut+out, "mcp stop NAME") {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	noToken(t, out, errOut)
+}
+
+func TestMCPSharedServiceStopAfterTheServiceDiedNamesAShownFile(t *testing.T) {
+	for _, name := range []string{"browser", mcpToken} {
+		t.Run(harnessShown(name), func(t *testing.T) {
+			fx := newMCPFixture(t, map[string]string{"reap": "1"}, `{`+mcpHandArgs+`,"idle":"0"}`)
+			if name != "browser" {
+				fx.rename(t, name)
+			}
+			if out, errOut, code := fx.start("t1"); code != 0 {
+				t.Fatalf("start = %d %s %s", code, out, errOut)
+			}
+			proc, err := os.FindProcess(fx.servePID(t))
+			if err != nil || proc.Kill() != nil {
+				t.Fatalf("kill: %v", err)
+			}
+			mcpEventually(t, "the lock to drop", func() bool { return strings.Contains(fx.h.ok("mcp", "status"), ",stopped") })
+			out := fx.h.ok("mcp", "stop", name)
+			want := "Removed " + harnessShown(name) + ".pid: it named a process that is gone"
+			if !strings.Contains(out, want) {
+				t.Fatalf("stop = %s, want %q", out, want)
+			}
+			if name == mcpToken {
+				noToken(t, out)
+			}
+		})
+	}
+}
+
+func harnessShown(name string) string {
+	if name == mcpToken {
+		return "service"
+	}
+	return name
+}
+
+func TestMCPSharedServiceChangedPathStillCountsTheWorkersOfTheRunningURL(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	edited, _ := os.ReadFile(fx.set)
+	if err := os.WriteFile(fx.set, []byte(strings.Replace(string(edited), `"idle":"0"`, `"path":"/other","idle":"0"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := fx.start(fx.task())
+	if code != 0 || !strings.Contains(errOut+out, "restart when idle") || len(fx.starts()) != 1 {
+		t.Fatalf("start = %d %s %s, starts %q: the service must not be stopped under a worker", code, out, errOut, fx.starts())
+	}
+	if !strings.Contains(fx.h.ok("mcp", "status"), "browser,running") {
+		t.Fatal("the service was stopped under a live worker")
+	}
+}
+
+func TestMCPSharedServiceServerEndsWhenItsServiceIsKilled(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the server child dies with its parent only on Linux")
+	}
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	port := portOf(t, filepath.Join(fx.h.home, "mcp-run", "browser.port"))
+	proc, err := os.FindProcess(fx.servePID(t))
+	if err != nil || proc.Kill() != nil {
+		t.Fatalf("kill: %v", err)
+	}
+	mcpEventually(t, "the server to end with its service", func() bool {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 200*time.Millisecond)
+		if err != nil {
+			return true
+		}
+		_ = c.Close()
+		return false
+	})
+}
+
+func TestMCPSharedServiceRestartsWhenTheServiceLeavesBetweenTheCheckAndTheWait(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	run := filepath.Join(fx.h.home, "mcp-run")
+	if err := os.MkdirAll(filepath.Join(run, "gen"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(filepath.Join(run, "browser.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := flock.Lock(lock, false); !ok || err != nil {
+		t.Fatalf("lock = %v, %v", ok, err)
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		_ = flock.Release(lock)
+	}()
+	out, errOut, code := fx.start("t1")
+	if code != 0 || len(fx.starts()) != 1 {
+		t.Fatalf("start = %d %s %s, starts %q", code, out, errOut, fx.starts())
+	}
+}
+
+func TestMCPSharedServiceKeepsItsPortWhileAWorkerUsesIt(t *testing.T) {
+	stop := filepath.Join(t.TempDir(), "stop")
+	fx := newMCPFixture(t, map[string]string{"stopfile": stop}, `{`+mcpHandArgs+`,"idle":"0"}`)
+	fx.h.vars["HAND_TEST_MCP_BACKOFF"] = "400ms"
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	portFile := filepath.Join(fx.h.home, "mcp-run", "browser.port")
+	port := portOf(t, portFile)
+	if err := os.WriteFile(stop, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var hold net.Listener
+	mcpEventually(t, "the port to be free", func() bool {
+		l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		hold = l
+		return err == nil
+	})
+	time.Sleep(600 * time.Millisecond)
+	_ = hold.Close()
+	mcpEventually(t, "the server to answer on its first port", func() bool {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 200*time.Millisecond)
+		if err != nil {
+			return false
+		}
+		_ = c.Close()
+		return true
+	})
+	if got := portOf(t, portFile); got != port {
+		t.Fatalf("port %d then %d: a worker holds the first one", port, got)
+	}
+}
+
+func mcpRestartGaps(t *testing.T, fx *mcpFixture, lives []int) []time.Duration {
+	t.Helper()
+	var times []int64
+	b, _ := os.ReadFile(fx.log)
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var port, at int64
+		if _, err := fmt.Sscanf(line, "start %d %d", &port, &at); err != nil {
+			t.Fatal(err)
+		}
+		times = append(times, at)
+	}
+	if len(times) != len(lives)+1 {
+		t.Fatalf("starts = %d, want %d", len(times), len(lives)+1)
+	}
+	gaps := make([]time.Duration, len(lives))
+	for i, life := range lives {
+		gaps[i] = time.Duration(times[i+1]-times[i]) - time.Duration(life)*time.Millisecond
+	}
+	return gaps
+}
+
+func TestMCPSharedServiceBackoffStopsDoublingAtThirtyTimesTheFirstWait(t *testing.T) {
+	plan := "0,0,0,0,0,0,0,0"
+	fx := newMCPFixture(t, map[string]string{"plan": plan, "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
+	fx.h.vars["HAND_TEST_MCP_BACKOFF"] = "20ms"
+	*cli.MCPReadyWait = 15 * time.Second
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	gaps := mcpRestartGaps(t, fx, make([]int, 8))
+	if gaps[7] < 500*time.Millisecond || gaps[7] > 1200*time.Millisecond || gaps[6] > 1200*time.Millisecond {
+		t.Fatalf("gaps = %v: want the wait to stop at 600ms, not double to 1.28s and 2.56s", gaps)
+	}
+}
+
+func TestMCPSharedServiceBackoffResetsAfterALongRun(t *testing.T) {
+	plan := "0,0,0,0,0,0,800"
+	fx := newMCPFixture(t, map[string]string{"plan": plan, "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
+	fx.h.vars["HAND_TEST_MCP_BACKOFF"] = "20ms"
+	*cli.MCPReadyWait = 15 * time.Second
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	gaps := mcpRestartGaps(t, fx, []int{0, 0, 0, 0, 0, 0, 800})
+	if gaps[5] < 400*time.Millisecond || gaps[6] > 300*time.Millisecond {
+		t.Fatalf("gaps = %v: the wait after a run of 800ms must start again at 20ms, not stay at 600ms", gaps)
+	}
+}
+
+func TestMCPBeyondLoopbackAnswersOnAnyAddressOfEitherFamily(t *testing.T) {
+	v4, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v4.Close()
+	p4 := v4.Addr().(*net.TCPAddr).Port
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	none := closed.Addr().(*net.TCPAddr).Port
+	_ = closed.Close()
+	lo4, lo6 := net.ParseIP("127.0.0.1"), net.ParseIP("::1")
+	if !cli.MCPAnyAnswers([]net.IP{lo6, lo4}, p4) {
+		t.Fatal("an answer on the second address was missed")
+	}
+	if cli.MCPAnyAnswers([]net.IP{lo6, lo4}, none) || cli.MCPAnyAnswers(nil, p4) {
+		t.Fatal("an answer was invented")
+	}
+	v6, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 loopback to listen on")
+	}
+	defer v6.Close()
+	p6 := v6.Addr().(*net.TCPAddr).Port
+	if !cli.MCPAnyAnswers([]net.IP{lo4, lo6}, p6) {
+		t.Fatal("an IPv6 listener was missed")
+	}
+}
+
+func TestMCPBeyondLoopbackCandidatesAreEveryRoutableAddress(t *testing.T) {
+	cidr := func(s string) net.Addr {
+		ip, n, err := net.ParseCIDR(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.IP = ip
+		return n
+	}
+	got := cli.MCPOtherAddrs([]net.Addr{
+		cidr("10.1.1.1/24"), cidr("127.0.0.1/8"), cidr("169.254.1.1/16"), cidr("192.168.1.5/24"),
+		cidr("fd00::5/64"), cidr("fe80::1/64"), cidr("::1/128"), cidr("2001:db8::7/64"),
+	})
+	var shown []string
+	for _, ip := range got {
+		shown = append(shown, ip.String())
+	}
+	if want := []string{"10.1.1.1", "192.168.1.5", "fd00::5", "2001:db8::7"}; !slices.Equal(shown, want) {
+		t.Fatalf("candidates = %q, want %q", shown, want)
 	}
 }

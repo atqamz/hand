@@ -2,11 +2,14 @@ package harness
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/atqamz/hand/internal/state"
 )
 
 const sharedSet = `{"mcpServers":{"browser":{"command":"npx","args":["-y","pw"],"env":{"K":"v"}},"docs":{"type":"http","url":"https://d.example/mcp"}},"hand":{"shared":{"browser":{"args":["--host","{host}","--port","{port}"],"path":"/x","port":4100,"idle":"0"}}}}`
@@ -154,7 +157,37 @@ func TestMCPGenerateKeepsOtherServersAndDropsEnvAndHand(t *testing.T) {
 	if string(again) != string(out) || MCPGeneratedFile(out) != MCPGeneratedFile(again) {
 		t.Fatal("generation must be deterministic")
 	}
-	if !MCPUsesURL(out, "http://127.0.0.1:4100/x") || MCPUsesURL(out, "http://127.0.0.1:4101/x") || MCPUsesURL([]byte("nope"), "x") {
-		t.Fatal("MCPUsesURL")
+	if !MCPUsesPort(out, 4100) || MCPUsesPort(out, 4101) || MCPUsesPort([]byte("nope"), 4100) {
+		t.Fatal("MCPUsesPort")
+	}
+	if !MCPUsesPort([]byte(`{"mcpServers":{"b":{"type":"http","url":"http://127.0.0.1:4100/other"}}}`), 4100) || MCPUsesPort([]byte(`{"mcpServers":{"b":{"type":"http","url":"http://127.0.0.1:41000/x"}}}`), 4100) {
+		t.Fatal("MCPUsesPort must follow the port and not the path")
+	}
+}
+
+func TestMCPReadFilePassesASetWithoutAHandKeyThroughAtAnySize(t *testing.T) {
+	read := func(body string) (MCPFile, error) {
+		file := filepath.Join(t.TempDir(), "set.json")
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return ReadMCPFile(file)
+	}
+	for name, body := range map[string]string{
+		"out of range": `{"mcpServers":{},"port":1e400}`,
+		"too large":    `{"mcpServers":{},"pad":"` + strings.Repeat("x", mcpSetLimit) + `"}`,
+		"not json":     `not json`,
+	} {
+		if f, err := read(body); err != nil || f.Hand || len(f.Services) != 0 {
+			t.Fatalf("%s: file = %+v, %v", name, f, err)
+		}
+	}
+	for name, body := range map[string]string{
+		"out of range": `{"mcpServers":{},"port":1e400,"hand":{}}`,
+		"too large":    `{"mcpServers":{},"pad":"` + strings.Repeat("x", mcpSetLimit) + `","hand":{}}`,
+	} {
+		if _, err := read(body); !errors.Is(err, state.ErrInvalid) {
+			t.Fatalf("%s: err = %v, want invalid", name, err)
+		}
 	}
 }

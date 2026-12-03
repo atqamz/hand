@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -79,17 +81,49 @@ func ReadMCPFile(path string) (MCPFile, error) {
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, mcpSetLimit+1))
-	if err != nil || len(data) > mcpSetLimit {
-		return MCPFile{}, fmt.Errorf("%w: mcp set cannot be read or is larger than 1 MiB", state.ErrInvalid)
+	if err != nil {
+		return MCPFile{}, fmt.Errorf("%w: mcp set cannot be read", state.ErrInvalid)
 	}
-	var doc map[string]any
-	var raw map[string]json.RawMessage
-	if json.Unmarshal(data, &doc) != nil || json.Unmarshal(data, &raw) != nil {
+	if len(data) > mcpSetLimit {
+		if hasTopLevelKey(io.MultiReader(bytes.NewReader(data), f), "hand") {
+			return MCPFile{}, fmt.Errorf("%w: mcp set with a hand key is larger than 1 MiB", state.ErrInvalid)
+		}
 		return MCPFile{}, nil
 	}
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(data, &raw) != nil {
+		return MCPFile{}, nil
+	}
+	if _, hand := raw["hand"]; !hand {
+		return MCPFile{Raw: raw}, nil
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return MCPFile{}, fmt.Errorf("%w: hand: the set holds a value Hand cannot read", state.ErrInvalid)
+	}
 	services, err := mcpServices(doc)
-	_, hand := raw["hand"]
-	return MCPFile{Raw: raw, Services: services, Hand: hand}, err
+	return MCPFile{Raw: raw, Services: services, Hand: true}, err
+}
+
+func hasTopLevelKey(r io.Reader, key string) bool {
+	dec := json.NewDecoder(r)
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if t == key {
+			return true
+		}
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return false
+		}
+	}
+	return false
 }
 
 func mcpServices(doc map[string]any) ([]MCPService, error) {
@@ -239,7 +273,7 @@ func MCPGeneratedFile(content []byte) string {
 	return "mcp-run/gen/" + hex.EncodeToString(sum[:8]) + ".json"
 }
 
-func MCPUsesURL(content []byte, url string) bool {
+func MCPUsesPort(content []byte, port int) bool {
 	var doc struct {
 		Servers map[string]struct {
 			URL string `json:"url"`
@@ -248,8 +282,9 @@ func MCPUsesURL(content []byte, url string) bool {
 	if json.NewDecoder(bytes.NewReader(content)).Decode(&doc) != nil {
 		return false
 	}
+	want := net.JoinHostPort(MCPServiceHost, strconv.Itoa(port))
 	for _, s := range doc.Servers {
-		if s.URL == url {
+		if u, err := url.Parse(s.URL); err == nil && u.Scheme == "http" && u.Host == want {
 			return true
 		}
 	}
