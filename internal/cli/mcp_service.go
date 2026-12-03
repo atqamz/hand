@@ -150,6 +150,9 @@ func cmdMCPServe(r *runner, args []string) error {
 		logf("%v", err)
 		return err
 	}
+	if err := writeFile(filepath.Join(r.home, "mcp-run"), mcpRunFile(r.home, name, "path"), svc.Path+"\n"); err != nil {
+		return err
+	}
 	if err := writeFile(filepath.Join(r.home, "mcp-run"), mcpRunFile(r.home, name, "port"), strconv.Itoa(port)+"\n"); err != nil {
 		return err
 	}
@@ -280,6 +283,9 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 		port, err := r.ensureService(ctx, st, set, svc)
 		if err != nil {
 			return "", err
+		}
+		if b, err := os.ReadFile(mcpRunFile(r.home, svc.Name, "path")); err == nil && strings.TrimSpace(string(b)) != "" {
+			svc.Path = strings.TrimSpace(string(b))
 		}
 		urls[svc.Name] = svc.URL(port)
 	}

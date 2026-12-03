@@ -2,10 +2,15 @@ package cli_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -17,6 +22,7 @@ import (
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -648,6 +654,122 @@ func TestMCPSharedServiceChangedPathStillCountsTheWorkersOfTheRunningURL(t *test
 	}
 	if !strings.Contains(fx.h.ok("mcp", "status"), "browser,running") {
 		t.Fatal("the service was stopped under a live worker")
+	}
+}
+
+func TestMCPSharedServiceChangedPathWhileBusyKeepsTheRunningPathForNewWorkers(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	port := strconv.Itoa(portOf(t, filepath.Join(fx.h.home, "mcp-run", "browser.port")))
+	edited, _ := os.ReadFile(fx.set)
+	if err := os.WriteFile(fx.set, []byte(strings.Replace(string(edited), `"idle":"0"`, `"path":"/other","idle":"0"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, code := fx.start(fx.task()); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	for _, a := range []string{"a1", "a2"} {
+		if gen := fx.generated(t, a); !strings.Contains(gen, `"http://127.0.0.1:`+port+`/mcp"`) {
+			t.Fatalf("%s config = %s: a worker must get the path the running server serves", a, gen)
+		}
+	}
+	fx.h.ok("mcp", "stop", fx.name)
+	if out, errOut, code := fx.start(fx.task()); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	if gen := fx.generated(t, "a3"); !strings.Contains(gen, `/other"`) || regexp.MustCompile(`127\.0\.0\.1:\d+/mcp"`).MatchString(gen) {
+		t.Fatalf("a3 config = %s: a restarted service serves the new path", gen)
+	}
+}
+
+func holdMCPService(t *testing.T, fx *mcpFixture, handler http.Handler) {
+	t.Helper()
+	run := filepath.Join(fx.h.home, "mcp-run")
+	if err := os.MkdirAll(filepath.Join(run, "gen"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(filepath.Join(run, "browser.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := flock.Lock(lock, false); !ok || err != nil {
+		t.Fatalf("lock = %v, %v", ok, err)
+	}
+	t.Cleanup(func() { _ = flock.Release(lock); _ = lock.Close() })
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	if err := os.WriteFile(filepath.Join(run, "browser.port"), []byte(strconv.Itoa(port)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMCPSharedServiceWithoutAHashIsNotJudgedAChangedDefinition(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hand.shared is refused on Windows")
+	}
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	holdMCPService(t, fx, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	sleeper := exec.Command("sleep", "60")
+	if err := sleeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	gone := make(chan struct{})
+	go func() { _ = sleeper.Wait(); close(gone) }()
+	t.Cleanup(func() { _ = sleeper.Process.Kill(); <-gone })
+	marker, err := luvus.ProcStartMarker(sleeper.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pidFile := filepath.Join(fx.h.home, "mcp-run", "browser.pid")
+	if err := os.WriteFile(pidFile, []byte(fmt.Sprintf("%d %s\n", sleeper.Process.Pid, marker)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	select {
+	case <-gone:
+		t.Fatal("a service that had not written its hash yet was stopped as a changed definition")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestMCPSharedServiceReadinessDoesNotFollowARedirect(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	hit := make(chan struct{}, 1)
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit <- struct{}{} }))
+	defer elsewhere.Close()
+	holdMCPService(t, fx, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL, http.StatusFound)
+	}))
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	select {
+	case <-hit:
+		t.Fatal("the readiness check followed a redirect to another address")
+	default:
+	}
+}
+
+func TestMCPScrubRewritesTheLogAndUnitHintsOfAHiddenName(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	unit := "secondhand-mcp-f1-" + mcpToken
+	log := filepath.Join(home, "mcp-run", mcpToken+".log")
+	cause := fmt.Errorf("unit failed; read %s or run `journalctl --user -u %s`", log, unit)
+	got := cli.MCPScrub(home, "f1", mcpToken, cause).Error()
+	want := "unit failed; read the log in mcp-run/ or run `journalctl --user -u 'secondhand-mcp-f1-*'`"
+	if got != want {
+		t.Fatalf("shown = %q, want %q", got, want)
+	}
+	if shown := cli.MCPScrub(home, "f1", "browser", cause); shown != cause {
+		t.Fatalf("a safe name must pass the error through unchanged, got %v", shown)
+	}
+	if !errors.Is(cli.MCPScrub(home, "f1", mcpToken, state.ErrConflict), state.ErrConflict) {
+		t.Fatal("the shown error lost its cause")
 	}
 }
 
