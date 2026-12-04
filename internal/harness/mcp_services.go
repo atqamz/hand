@@ -73,14 +73,16 @@ func MCPUsers(ctx context.Context, st *state.Store, port int) (int, error) {
 	}
 	n := 0
 	for _, a := range live {
-		for _, arg := range a.Argv {
-			path, ok := strings.CutPrefix(arg, "--mcp-config=")
-			if !ok || filepath.Base(filepath.Dir(path)) != "gen" || filepath.Base(filepath.Dir(filepath.Dir(path))) != "mcp-run" {
-				continue
-			}
+		m := ArgvMCP(a.Argv)
+		path := m.File
+		if path != "" && filepath.Base(filepath.Dir(path)) == "gen" && filepath.Base(filepath.Dir(filepath.Dir(path))) == "mcp-run" {
 			if b, err := os.ReadFile(path); err == nil && MCPUsesPort(b, port) {
 				n++
+				continue
 			}
+		}
+		if slices.ContainsFunc(m.URLs, func(u string) bool { return MCPURLUsesPort(u, port) }) {
+			n++
 		}
 	}
 	return n, nil
