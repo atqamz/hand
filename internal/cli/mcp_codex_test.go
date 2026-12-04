@@ -164,7 +164,6 @@ func TestCodexMCPKeepsValuesOutOfEveryRecord(t *testing.T) {
 }
 
 func TestCodexMCPSetIsCheckedBeforeAnyServiceStarts(t *testing.T) {
-	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("hand.shared is refused on Windows")
 	}
