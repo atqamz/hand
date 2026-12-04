@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -342,5 +344,38 @@ func TestMCPSharedServiceStartedInsideAFlappingRunRaisesNoSecondAlert(t *testing
 	fx.crash(t, stop, 2)
 	if alerts := fx.mcpAlerts(t); len(alerts) != 0 || fx.failedEvents(t) != 0 {
 		t.Fatalf("alerts = %+v: the run was alerted before this service process began", alerts)
+	}
+}
+
+func TestMCPGcIgnoresACodexRowsUrlsForGeneratedConfigs(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	argv, err := json.Marshal([]string{"codex", "-c", `mcp_servers.browser.url="http://127.0.0.1:4100/mcp"`, "prompt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(fx.h.home, "hand.db")+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE attempt SET argv = ? WHERE id = 1`, string(argv)); err != nil {
+		t.Fatal(err)
+	}
+	gen := filepath.Join(fx.h.home, "mcp-run", "gen")
+	unused := filepath.Join(gen, strings.Repeat("c", 16)+".json")
+	if err := os.WriteFile(unused, []byte(`{"mcpServers":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-90 * 24 * time.Hour)
+	if err := os.Chtimes(unused, past, past); err != nil {
+		t.Fatal(err)
+	}
+	fx.realClock()
+	dry := fx.h.ok("gc", "--older-than", "30d")
+	if !strings.Contains(dry, "mcp-run/gen,1,") {
+		t.Fatalf("dry run = %s: want the unused config removable beside a codex row", dry)
 	}
 }

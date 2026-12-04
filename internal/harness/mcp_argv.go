@@ -67,7 +67,7 @@ func mcpOverride(s string) (name, key, val string, ok bool) {
 			return "", "", "", false
 		}
 		n, err := strconv.Unquote(rest[:end+1])
-		if err != nil || !strings.HasPrefix(rest[end+1:], ".") {
+		if err != nil || n == "" || !strings.HasPrefix(rest[end+1:], ".") {
 			return "", "", "", false
 		}
 		name, rest = n, rest[end+2:]

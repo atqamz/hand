@@ -20,6 +20,9 @@ func TestArgvMCP(t *testing.T) {
 	if g := ArgvMCP([]string{"codex", "-c", "mcp_servers.p.url=\"http://127.0.0.1:1/\""}); g.Servers != nil {
 		t.Fatalf("prompt read: %+v", g)
 	}
+	if g := ArgvMCP([]string{"codex", "-c", `mcp_servers."".k=1`, "prompt"}); g.Servers != nil || g.Keys != nil {
+		t.Fatalf("empty quoted name: %+v", g)
+	}
 	if g := ArgvMCP(nil); g.File != "" {
 		t.Fatal("nil")
 	}
