@@ -35,6 +35,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	dir := fs.String("dir", "", "")
 	root := fs.String("root", "", "")
 	compact := fs.Int("compact-percent", 0, "")
+	codexMCP := fs.Bool("codex-mcp", false, "")
 	if err := fs.Parse(args); err != nil {
 		return usageError{fmt.Sprintf("attempt _exec: %v", err)}
 	}
@@ -52,7 +53,20 @@ func cmdAttemptExec(r *runner, args []string) error {
 	if err := makePrivate(scratch); err != nil {
 		return err
 	}
-	err = replaceProcess(argv, scratchEnvironment(r.environ(), scratch, *compact))
+	env := scratchEnvironment(r.environ(), scratch, *compact)
+	if *codexMCP {
+		amended, err := codexMCPStep(argv, env)
+		var failed execFailure
+		if errors.As(err, &failed) {
+			fmt.Fprintln(r.env.Stderr, "attempt _exec: "+failed.line)
+			return exitStatus{failed.code}
+		}
+		if err != nil {
+			return err
+		}
+		argv = amended
+	}
+	err = replaceProcess(argv, env)
 	if code, ok := processExitCode(err); ok {
 		return exitStatus{code}
 	}
