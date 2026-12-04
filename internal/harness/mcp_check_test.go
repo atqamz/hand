@@ -127,6 +127,8 @@ func TestMCPSecretHeuristic(t *testing.T) {
 		"1 token prefix in env":           {`{"env":{"GH":"` + gh + `"}}`, []string{"web.s.env.GH"}},
 		"1 token prefix in url":           {`{"url":"https://h.example/mcp?k=` + sk + `"}`, []string{"web.s.url"}},
 		"1 token prefix in args":          {`{"args":["-y","pkg","--key",` + `"` + aws + `"]}`, []string{"web.s.args"}},
+		"1 token prefix in command":       {`{"command":"` + gh + `"}`, []string{"web.s.command"}},
+		"2 command reference":             {`{"command":"${BIN}"}`, nil},
 		"1 jwt in header":                 {`{"headers":{"X-Session":"` + jwt + `"}}`, []string{"web.s.headers.X-Session"}},
 		"1 bearer in header value":        {`{"headers":{"X-Auth":"` + bearer + `"}}`, []string{"web.s.headers.X-Auth"}},
 		"1 url userinfo":                  {`{"url":"https://user:hunter22@h.example/mcp"}`, []string{"web.s.url"}},

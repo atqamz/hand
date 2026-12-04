@@ -287,6 +287,18 @@ func TestArgvIsExact(t *testing.T) {
 	if _, err := Argv("/bin/codex", Spec{"codex", "gpt-6-luna", "medium"}, "fix it", "relative/dir", ""); !errors.Is(err, state.ErrInvalid) {
 		t.Fatalf("relative dir err = %v", err)
 	}
+	set := filepath.Join(t.TempDir(), "web.json")
+	if err := os.WriteFile(set, []byte(`{"mcpServers":{"docs":{"url":"https://d.example/mcp","headers":{"X-Key":"${DOCS_KEY}"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantMCP := []string{"/bin/codex", "--dangerously-bypass-approvals-and-sandbox", "--disable", "hooks", "--cd", "/w", "-m", "gpt-6-luna", "-c", "model_reasoning_effort=medium",
+		"-c", "mcp_servers.docs.enabled=true", "-c", `mcp_servers.docs.url="https://d.example/mcp"`, "-c", `mcp_servers.docs.env_http_headers={"X-Key"="DOCS_KEY"}`, "fix it"}
+	if x, err := Argv("/bin/codex", Spec{"codex", "gpt-6-luna", "medium"}, "fix it", "/w", set); err != nil || !slices.Equal(x, wantMCP) {
+		t.Fatalf("codex mcp argv = %q, %v", x, err)
+	}
+	if err := CheckMCPSet("codex", set); err != nil {
+		t.Fatalf("CheckMCPSet = %v", err)
+	}
 	for _, bad := range []string{"", "  ", "-p trick", "a\x00b", strings.Repeat("x", MaxPromptBytes+1)} {
 		if _, err := Argv("/bin/claude", Spec{"claude", "sonnet", "low"}, bad, "", ""); !errors.Is(err, state.ErrInvalid) {
 			t.Fatalf("prompt %.10q err = %v", bad, err)
