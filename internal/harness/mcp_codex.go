@@ -160,6 +160,9 @@ func codexServer(set, name, standIn string, v any) ([]string, error) {
 		}
 	}
 	if findings := mcpServerFindings(set+"."+name, server); len(findings) > 0 {
+		if findings[0] == set+"."+name+".command" {
+			return nil, codexRefuse(name, "looks like a literal secret at "+findings[0]+"; a command cannot hold a variable, put the secret in an env value")
+		}
 		return nil, codexRefuse(name, "looks like a literal secret at "+findings[0]+"; use ${VAR}")
 	}
 	value, ok := server[main].(string)
@@ -190,6 +193,9 @@ func codexArgs(name string, v any) ([]string, error) {
 	list, ok := v.([]any)
 	if !ok {
 		return nil, codexUnsupported(name, "args")
+	}
+	if len(list) == 0 {
+		return nil, nil
 	}
 	items := make([]string, len(list))
 	for i, a := range list {
