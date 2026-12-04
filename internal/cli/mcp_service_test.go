@@ -210,7 +210,7 @@ func (fx *mcpFixture) events(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	events, err := st.EventsAfter(context.Background(), 0, []string{"mcp.service_started", "mcp.service_restarted", "mcp.service_stopped"}, 100)
+	events, err := st.EventsAfter(context.Background(), 0, []string{"mcp.service_started", "mcp.service_restarted", "mcp.service_stopped", "mcp.service_failed"}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestMCPSharedServiceIsStartedOnceAndConfigHoldsOnlyItsURL(t *testing.T) {
 	}
 	status := fx.h.ok("mcp", "status")
 	port := strconv.Itoa(portOf(t, filepath.Join(fx.h.home, "mcp-run", "browser.port")))
-	if !strings.Contains(status, "browser,running,"+port) {
+	if !strings.Contains(status, "browser,up,"+port) {
 		t.Fatalf("status = %s, port %s", status, port)
 	}
 	config := fx.generated(t, "a1")
@@ -304,7 +304,7 @@ func TestMCPSharedServiceIsStartedOnceAndConfigHoldsOnlyItsURL(t *testing.T) {
 	if out := fx.h.ok("mcp", "stop", "browser"); !strings.Contains(out, "service: stopped") {
 		t.Fatalf("stop = %s", out)
 	}
-	if !strings.Contains(fx.h.ok("mcp", "status"), "browser,stopped") {
+	if !strings.Contains(fx.h.ok("mcp", "status"), "browser,down,") {
 		t.Fatalf("status after stop = %s", fx.h.ok("mcp", "status"))
 	}
 	mcpEventually(t, "the stop event", func() bool { return slices.Contains(fx.events(t), "mcp.service_stopped browser signal") })
@@ -363,7 +363,7 @@ func TestMCPSharedServiceStopsWhenIdleAndNotBeforeItsLastWorkerEnds(t *testing.T
 		t.Fatalf("start = %d %s %s", code, out, errOut)
 	}
 	time.Sleep(1500 * time.Millisecond)
-	if !strings.Contains(fx.h.ok("mcp", "status"), "browser,running") {
+	if !strings.Contains(fx.h.ok("mcp", "status"), "browser,up,") {
 		t.Fatal("the service stopped while an attempt used it")
 	}
 	fx.h.ok("attempt", "stop", "a1")
@@ -540,7 +540,7 @@ func TestMCPSharedServiceNamedLikeASecretIsNeverPrinted(t *testing.T) {
 		t.Fatalf("start = %d %s %s", code, out, errOut)
 	}
 	status := fx.h.ok("mcp", "status")
-	if !strings.Contains(status, "service #1,running,") {
+	if !strings.Contains(status, "service #1,up,") {
 		t.Fatalf("status = %s", status)
 	}
 	stop := fx.h.ok("mcp", "stop", token)
@@ -618,7 +618,7 @@ func TestMCPSharedServiceStopAfterTheServiceDiedNamesAShownFile(t *testing.T) {
 				t.Fatalf("kill: %v", err)
 			}
 			mcpEventually(t, "the service process to be gone", func() bool {
-				return proc.Signal(syscall.Signal(0)) != nil && strings.Contains(fx.h.ok("mcp", "status"), ",stopped")
+				return proc.Signal(syscall.Signal(0)) != nil && strings.Contains(fx.h.ok("mcp", "status"), ",down,")
 			})
 			out := fx.h.ok("mcp", "stop", name)
 			want := "Removed " + harnessShown(name) + ".pid: it named a process that is gone"
@@ -652,7 +652,7 @@ func TestMCPSharedServiceChangedPathStillCountsTheWorkersOfTheRunningURL(t *test
 	if code != 0 || !strings.Contains(errOut+out, "restart when idle") || len(fx.starts()) != 1 {
 		t.Fatalf("start = %d %s %s, starts %q: the service must not be stopped under a worker", code, out, errOut, fx.starts())
 	}
-	if !strings.Contains(fx.h.ok("mcp", "status"), "browser,running") {
+	if !strings.Contains(fx.h.ok("mcp", "status"), "browser,up,") {
 		t.Fatal("the service was stopped under a live worker")
 	}
 }

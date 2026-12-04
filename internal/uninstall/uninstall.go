@@ -11,6 +11,7 @@ import (
 	"github.com/atqamz/hand/internal/desktopasset"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/fsx"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/launcher"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
@@ -283,6 +284,13 @@ func (o Options) running() []string {
 	homes, _ := fleet.Homes(o.Root)
 	for _, home := range homes {
 		live(filepath.Join(home, "watch.pid"), "the watcher in "+home, "run `hand watch stop` in that folder")
+		for i, name := range harness.MCPRunNames(home, "pid") {
+			stop := "run `hand mcp stop " + name + "` in that folder"
+			if harness.MCPName(name, "") == "" {
+				stop = "run `hand mcp stop NAME` in that folder for each shared server"
+			}
+			live(harness.MCPRunFile(home, name, "pid"), fmt.Sprintf("the shared MCP server %s in %s", harness.MCPName(name, fmt.Sprintf("service #%d", i+1)), home), stop)
+		}
 	}
 	return out
 }

@@ -20,7 +20,14 @@ func longAgo() time.Time { return stamp.Add(-time.Hour) }
 
 func newFleet(t *testing.T, root, name string) (string, string) {
 	t.Helper()
-	home := t.TempDir()
+	return newFleetAt(t, root, name, t.TempDir())
+}
+
+func newFleetAt(t *testing.T, root, name, home string) (string, string) {
+	t.Helper()
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	st, err := state.Open(filepath.Join(home, "hand.db"), longAgo)
 	if err != nil {
 		t.Fatal(err)

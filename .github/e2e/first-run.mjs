@@ -123,6 +123,7 @@ async function board(box, srv, made) {
   equal(mcp.status, 200, '/api/v1/mcp answers with the board session');
   equal(typeof JSON.parse(mcp.text).data.default, 'string', '/api/v1/mcp holds the fleet default as a string');
   equal([JSON.parse(mcp.text).data.sets, JSON.parse(mcp.text).data.findings], [[], []], '/api/v1/mcp lists no set and no finding in a fresh fleet');
+  equal(JSON.parse(mcp.text).data.services, [], '/api/v1/mcp lists no shared service in a fresh fleet');
   const planted = ['gh', 'p_', 'E2E'.repeat(12)].join('');
   fs.mkdirSync(path.join(box.fleet, 'mcp'), { recursive: true });
   fs.writeFileSync(path.join(box.fleet, 'mcp', 'web.json'), JSON.stringify({ mcpServers: { s: { command: 'npx', env: { API_TOKEN: planted } } } }));

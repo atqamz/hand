@@ -1,17 +1,21 @@
 package board_test
 
 import (
+	"database/sql"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/board"
+	"github.com/atqamz/hand/internal/flock"
 )
 
 func mcpFixture(t *testing.T) (*fixture, http.Handler) {
@@ -316,5 +320,115 @@ func TestAPIMCPMarksTheServersASetSharesAndShowsAnInvalidHandKey(t *testing.T) {
 	}
 	if s := byName["badhand"]; s.State != "invalid" || !strings.HasPrefix(s.Error, "hand: ") || !slices.Equal(s.Servers, []board.APIMCPServer{{Name: "web"}}) {
 		t.Fatalf("badhand = %+v", s)
+	}
+}
+
+func holdMCPServiceFile(t *testing.T, home, name string) int {
+	t.Helper()
+	run := filepath.Join(home, "mcp-run")
+	if err := os.MkdirAll(run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(filepath.Join(run, name+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := flock.Lock(lock, false); !ok || err != nil {
+		t.Fatalf("lock = %v, %v", ok, err)
+	}
+	t.Cleanup(func() { _ = flock.Release(lock); _ = lock.Close() })
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	port := l.Addr().(*net.TCPAddr).Port
+	for ext, body := range map[string]string{"port": strconv.Itoa(port) + "\n", "pid": "1\n", "restarts": frozen.Add(-time.Minute).Format(time.RFC3339) + "\n"} {
+		if err := os.WriteFile(filepath.Join(run, name+"."+ext), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(filepath.Join(run, name+".pid"), frozen, frozen); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func TestAPIMCPServicesAreAnEmptyListOnAFreshFleet(t *testing.T) {
+	_, h := mcpFixture(t)
+	rec := request(h, "GET", "/api/v1/mcp", nil, true)
+	var raw struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(raw.Data["services"]); got != "[]" {
+		t.Fatalf("services = %s, body %s", got, rec.Body.String())
+	}
+}
+
+func TestAPIMCPServicesShowTheStateAndHideATokenName(t *testing.T) {
+	fx, h := mcpFixture(t)
+	port := holdMCPServiceFile(t, fx.options.Home, "browser")
+	token := "sk-" + strings.Repeat("a", 24)
+	holdMCPServiceFile(t, fx.options.Home, token)
+	_, data := apiInto[board.APIMCP](t, h, "/api/v1/mcp")
+	want := []board.APIMCPService{
+		{Name: "browser", State: "idle", Port: port, Since: frozen.UTC().Format(time.RFC3339Nano), Restarts: 1},
+		{Name: "service #2", State: "idle", Port: data.Services[1].Port, Since: frozen.UTC().Format(time.RFC3339Nano), Restarts: 1},
+	}
+	if !slices.Equal(data.Services, want) {
+		t.Fatalf("services = %+v, want %+v", data.Services, want)
+	}
+	rec := request(h, "GET", "/api/v1/mcp", nil, true)
+	if strings.Contains(rec.Body.String(), token) {
+		t.Fatalf("a token-shaped service name is in the body: %s", rec.Body.String())
+	}
+	var raw struct {
+		Data struct {
+			Services []map[string]any `json:"services"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"name", "state", "since"} {
+		if s, ok := raw.Data.Services[0][key].(string); !ok || s == "" {
+			t.Fatalf("service %s = %v", key, raw.Data.Services[0][key])
+		}
+	}
+	for _, key := range []string{"port", "restarts", "attempts"} {
+		if _, ok := raw.Data.Services[0][key].(float64); !ok {
+			t.Fatalf("service %s = %v", key, raw.Data.Services[0][key])
+		}
+	}
+}
+
+func TestAPIMCPServicesAreReadWhileAWriterHoldsTheStore(t *testing.T) {
+	fx, h := mcpFixture(t)
+	holdMCPServiceFile(t, fx.options.Home, "browser")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(fx.options.Home, "hand.db")+"?_pragma=busy_timeout(10000)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS held(x)`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string, 1)
+	go func() { done <- request(h, "GET", "/api/v1/mcp", nil, true).Body.String() }()
+	select {
+	case body := <-done:
+		if !strings.Contains(body, `"services":[{"name":"browser"`) {
+			t.Fatalf("body = %s", body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the read waited for the writer")
 	}
 }

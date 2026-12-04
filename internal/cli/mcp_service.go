@@ -21,6 +21,7 @@ import (
 	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/proc"
+	"github.com/atqamz/hand/internal/retention"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
@@ -38,9 +39,7 @@ func init() {
 	mcpCommands["status"] = cmdMCPStatus
 }
 
-func mcpRunFile(home, name, ext string) string {
-	return filepath.Join(home, "mcp-run", name+"."+ext)
-}
+func mcpRunFile(home, name, ext string) string { return harness.MCPRunFile(home, name, ext) }
 
 func mcpShown(name string) string { return harness.MCPName(name, "service") }
 
@@ -69,14 +68,7 @@ func mcpProbePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
-func mcpReadPort(home, name string) int {
-	b, err := os.ReadFile(mcpRunFile(home, name, "port"))
-	if err != nil {
-		return 0
-	}
-	port, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-	return port
-}
+func mcpReadPort(home, name string) int { return harness.MCPReadPort(home, name) }
 
 func mcpPickPort(home string, svc harness.MCPService) (int, error) {
 	if svc.Port != 0 {
@@ -174,10 +166,10 @@ func cmdMCPServe(r *runner, args []string) error {
 	if svc.Idle > 0 {
 		go r.mcpIdle(ctx, cancel, st, svc)
 	}
-	backoff := mcpBackoff
+	backoff, alerted := mcpBackoff, harness.MCPFlapping(harness.MCPRestarts(r.home, name, r.env.Now()), r.env.Now())
 	for ctx.Err() == nil {
 		if svc.Port == 0 && !mcpFree(port) {
-			if n, uerr := r.mcpUsers(ctx, st, port); uerr == nil && n == 0 {
+			if n, uerr := harness.MCPUsers(ctx, st, port); uerr == nil && n == 0 {
 				if port, err = mcpProbePort(); err != nil {
 					return err
 				}
@@ -202,6 +194,21 @@ func cmdMCPServe(r *runner, args []string) error {
 		}
 		logf("the server exited (%v); restarting in %s", runErr, backoff)
 		note("service_restarted", fmt.Sprintf("%s exited (%v); restart in %s", shown, runErr, backoff))
+		now := r.env.Now()
+		flapping := harness.MCPFlapping(harness.MCPNoteRestart(r.home, name, now), now)
+		if !flapping {
+			alerted = false
+		}
+		if flapping && !alerted {
+			if n, uerr := harness.MCPUsers(ctx, st, port); uerr == nil && n > 0 {
+				alerted = true
+				text := fmt.Sprintf("Shared MCP server %s keeps failing: %d restarts in 10 minutes, %d worker(s) use it; read its log in mcp-run/", shown, harness.MCPFailRestarts, n)
+				note("service_failed", text)
+				if err := st.RecordAlert(context.Background(), "mcp.down", "mcp", text, ""); err != nil {
+					logf("cannot record the alert: %v", err)
+				}
+			}
+		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(backoff):
@@ -233,7 +240,7 @@ func (r *runner) mcpIdle(ctx context.Context, cancel context.CancelCauseFunc, st
 			return
 		case <-tick.C:
 		}
-		if n, err := r.mcpUsers(ctx, st, mcpReadPort(r.home, svc.Name)); err != nil || n > 0 {
+		if n, err := harness.MCPUsers(ctx, st, mcpReadPort(r.home, svc.Name)); err != nil || n > 0 {
 			zero = time.Now()
 		}
 		last := zero
@@ -247,24 +254,35 @@ func (r *runner) mcpIdle(ctx context.Context, cancel context.CancelCauseFunc, st
 	}
 }
 
-func (r *runner) mcpUsers(ctx context.Context, st *state.Store, port int) (int, error) {
-	live, err := st.LiveAttempts(ctx)
+func mcpUnusedGenerated(ctx context.Context, st *state.Store, home string) ([]retention.File, error) {
+	entries, err := os.ReadDir(filepath.Join(home, "mcp-run", "gen"))
 	if err != nil {
-		return 0, err
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
 	}
-	n := 0
-	for _, a := range live {
+	attempts, err := st.AllAttempts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	named := map[string]bool{}
+	for _, a := range attempts {
 		for _, arg := range a.Argv {
-			path, ok := strings.CutPrefix(arg, "--mcp-config=")
-			if !ok || filepath.Base(filepath.Dir(path)) != "gen" || filepath.Base(filepath.Dir(filepath.Dir(path))) != "mcp-run" {
-				continue
-			}
-			if b, err := os.ReadFile(path); err == nil && harness.MCPUsesPort(b, port) {
-				n++
+			if path, ok := strings.CutPrefix(arg, "--mcp-config="); ok && filepath.Base(filepath.Dir(path)) == "gen" {
+				named[filepath.Base(path)] = true
 			}
 		}
 	}
-	return n, nil
+	var out []retention.File
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() || named[e.Name()] {
+			continue
+		}
+		out = append(out, retention.File{Path: "mcp-run/gen/" + e.Name(), Size: info.Size(), Mod: info.ModTime()})
+	}
+	return out, nil
 }
 
 func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (string, error) {
@@ -284,7 +302,7 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 		if err != nil {
 			return "", err
 		}
-		if b, err := os.ReadFile(mcpRunFile(r.home, svc.Name, "path")); err == nil && strings.TrimSpace(string(b)) != "" {
+		if b, err := os.ReadFile(mcpRunFile(r.home, svc.Name, "path")); err == nil && harness.MCPServedPath(strings.TrimSpace(string(b))) {
 			svc.Path = strings.TrimSpace(string(b))
 		}
 		urls[svc.Name] = svc.URL(port)
@@ -345,7 +363,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 	}
 	if held {
 		if b, _ := os.ReadFile(mcpRunFile(r.home, svc.Name, "hash")); strings.TrimSpace(string(b)) != "" && strings.TrimSpace(string(b)) != svc.Hash() {
-			n, err := r.mcpUsers(ctx, st, mcpReadPort(r.home, svc.Name))
+			n, err := harness.MCPUsers(ctx, st, mcpReadPort(r.home, svc.Name))
 			if err != nil {
 				return 0, false, err
 			}
@@ -523,26 +541,28 @@ func cmdMCPStatus(r *runner, args []string) error {
 	if err := r.needHome(); err != nil {
 		return err
 	}
-	locks, _ := filepath.Glob(filepath.Join(r.home, "mcp-run", "*.lock"))
-	slices.Sort(locks)
-	rows := make([][]string, 0, len(locks))
-	for i, l := range locks {
-		name := strings.TrimSuffix(filepath.Base(l), ".lock")
-		held, err := lockHeld(l)
-		if err != nil {
-			return err
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	services, err := harness.ReadMCPServices(r.ctx(), st, r.home, r.env.Now())
+	if err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(services))
+	for _, s := range services {
+		port, since := "", ""
+		if s.Port > 0 {
+			port = strconv.Itoa(s.Port)
 		}
-		status, port := "stopped", ""
-		if held {
-			status = "running"
-			if p := mcpReadPort(r.home, name); p > 0 {
-				port = strconv.Itoa(p)
-			}
+		if !s.Since.IsZero() {
+			since = s.Since.UTC().Format(time.RFC3339)
 		}
-		rows = append(rows, []string{harness.MCPName(name, fmt.Sprintf("service #%d", i+1)), status, port})
+		rows = append(rows, []string{s.Shown, s.State, port, since, strconv.Itoa(s.Restarts), strconv.Itoa(s.Attempts)})
 	}
 	var d toon.Doc
-	d.Rows("services", []string{"service", "state", "port"}, rows)
-	d.Help("`hand mcp stop NAME` stops one; a shared server stops itself after its idle time with no live worker using it")
+	d.Rows("services", []string{"service", "state", "port", "since", "restarts", "attempts"}, rows)
+	d.Help("`hand mcp stop NAME` stops one; a shared server stops itself after its idle time with no live worker using it; `restarts` counts the last hour, `attempts` the live workers using it")
 	return r.print(&d)
 }
