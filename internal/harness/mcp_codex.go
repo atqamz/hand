@@ -24,7 +24,7 @@ const (
 var (
 	codexBareName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	codexWholeVar = regexp.MustCompile(`^(?:\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*))$`)
-	codexBearer   = regexp.MustCompile(`^Bearer (?:\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*))$`)
+	codexBearer   = regexp.MustCompile(`^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
 	codexEnvKey   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	codexVarStart = regexp.MustCompile(`\$[A-Za-z_{]`)
 )
@@ -43,6 +43,9 @@ func CheckMCPSet(harness, file string) error {
 	if MCPMode(harness) != MCPModeOverrides {
 		return CheckMCP(harness, file)
 	}
+	if file == "" {
+		return nil
+	}
 	_, err := codexServers(file, true)
 	return err
 }
@@ -56,26 +59,31 @@ func codexServers(file string, source bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	skip := map[string]bool{}
+	skip := map[string]string{}
 	if source {
 		services, err := mcpServices(doc)
 		if err != nil {
 			return nil, err
 		}
 		for _, svc := range services {
-			skip[svc.Name] = true
+			skip[svc.Name] = svc.Path
 		}
 	}
 	servers, _ := doc["mcpServers"].(map[string]any)
 	set := MCPName(strings.TrimSuffix(filepath.Base(file), ".json"), "set")
 	var argv []string
 	for i, name := range sortedKeys(servers) {
-		if skip[name] {
-			continue
+		entry := servers[name]
+		path, shared := skip[name]
+		if shared {
+			entry = map[string]any{"url": "http://127.0.0.1:1" + path}
 		}
-		pairs, err := codexServer(set, name, fmt.Sprintf("#%d", i+1), servers[name])
+		pairs, err := codexServer(set, name, fmt.Sprintf("#%d", i+1), entry)
 		if err != nil {
 			return nil, err
+		}
+		if shared {
+			continue
 		}
 		for _, p := range pairs {
 			argv = append(argv, "-c", "mcp_servers."+name+"."+p)
@@ -127,9 +135,9 @@ func codexServer(set, name, standIn string, v any) ([]string, error) {
 	if !ok {
 		return nil, codexUnsupported(name, "type")
 	}
-	for _, k := range sortedKeys(server) {
+	for i, k := range sortedKeys(server) {
 		if !slices.Contains([]string{"type", "url", "command", "args", "env", "headers"}, k) {
-			return nil, codexUnsupported(name, k)
+			return nil, codexRefuse(name, "type or key "+MCPName(k, fmt.Sprintf("key #%d", i+1))+" is not supported")
 		}
 	}
 	_, hasURL := server["url"]
@@ -155,7 +163,7 @@ func codexServer(set, name, standIn string, v any) ([]string, error) {
 		return nil, codexRefuse(name, "looks like a literal secret at "+findings[0]+"; use ${VAR}")
 	}
 	value, ok := server[main].(string)
-	if !ok {
+	if !ok || value == "" {
 		return nil, codexUnsupported(name, main)
 	}
 	if !codexPlain(value) {
@@ -231,7 +239,7 @@ func codexHeaders(name string, v any) ([]string, error) {
 			if slices.ContainsFunc(pairs, func(p string) bool { return strings.HasPrefix(p, "bearer_token_env_var=") }) {
 				return nil, codexRefuse(name, "header "+MCPName(key, "key")+` must be wholly ${VAR} or Authorization: Bearer ${VAR}`)
 			}
-			pairs = append(pairs, "bearer_token_env_var="+tomlString(bearer[1]+bearer[2]))
+			pairs = append(pairs, "bearer_token_env_var="+tomlString(bearer[1]))
 			continue
 		}
 		if ref := codexWholeVar.FindStringSubmatch(value); ref != nil {

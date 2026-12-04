@@ -104,6 +104,11 @@ func TestCodexMCPRefusesWithOneOfSixReasons(t *testing.T) {
 		{"DEL in url", "{\"mcpServers\":{\"a\":{\"url\":\"https://a.example/\x7f\"}}}", "codex server a: " + variable},
 		{"DEL in env value", "{\"mcpServers\":{\"a\":{\"command\":\"x\",\"env\":{\"K\":\"a\x7f\"}}}}", "codex server a: " + variable},
 		{"control in a header name", `{"mcpServers":{"a":{"url":"https://a.example","headers":{"X\u0001":"v"}}}}`, "codex server a: " + variable},
+		{"empty url", `{"mcpServers":{"a":{"url":""}}}`, "codex server a: " + unsupported + "url is not supported"},
+		{"empty command", `{"mcpServers":{"a":{"command":""}}}`, "codex server a: " + unsupported + "command is not supported"},
+		{"unsafe unknown key", `{"mcpServers":{"a":{"command":"x","$x":1}}}`, "codex server a: " + unsupported + "key #1 is not supported"},
+		{"secret as an unknown key", `{"mcpServers":{"a":{"command":"x","` + secret + `":1}}}`, "codex server a: " + unsupported + "key #2 is not supported"},
+		{"bearer with a bare variable", `{"mcpServers":{"a":{"url":"https://a.example","headers":{"Authorization":"Bearer $V"}}}}`, "codex server a: " + literal + "a.headers.Authorization; use ${VAR}"},
 		{"not JSON", `{"mcpServers":{"a":`, "mcp set is not valid JSON"},
 		{"no mcpServers", `{"servers":{}}`, "mcp set has no mcpServers object"},
 		{"mcpServers an array", `{"mcpServers":[]}`, "mcp set has no mcpServers object"},
@@ -146,6 +151,33 @@ func TestCodexMCPReadsTheGeneratedFileForASharedServer(t *testing.T) {
 	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("generated = %q, %v; want %q", got, err, want)
 	}
+	secret := "ghp_" + strings.Repeat("q", 36)
+	for _, row := range []struct{ name, set string }{
+		{"variable in the path", `{"mcpServers":{"svc":{"command":"npx"}},"hand":{"shared":{"svc":{"path":"/$x"}}}}`},
+		{"braced variable in the path", `{"mcpServers":{"svc":{"command":"npx"}},"hand":{"shared":{"svc":{"path":"/${x}"}}}}`},
+		{"tab in the path", `{"mcpServers":{"svc":{"command":"npx"}},"hand":{"shared":{"svc":{"path":"/\t"}}}}`},
+		{"DEL in the path", `{"mcpServers":{"svc":{"command":"npx"}},"hand":{"shared":{"svc":{"path":"/\u007f"}}}}`},
+		{"secret in the path", `{"mcpServers":{"svc":{"command":"npx"}},"hand":{"shared":{"svc":{"path":"/` + secret + `"}}}}`},
+		{"secret as the name", `{"mcpServers":{"sk-` + strings.Repeat("a", 30) + `":{"command":"npx"}},"hand":{"shared":{"sk-` + strings.Repeat("a", 30) + `":{}}}}`},
+	} {
+		file := writeCodexSet(t, row.set)
+		checkErr := CheckMCPSet("codex", file)
+		src, err := ReadMCPFile(file)
+		if err != nil {
+			t.Fatalf("%s: %v", row.name, err)
+		}
+		if len(src.Services) != 1 {
+			t.Fatalf("%s: services = %v", row.name, src.Services)
+		}
+		content, err := MCPGenerate(src, map[string]string{src.Services[0].Name: "http://127.0.0.1:4100" + src.Services[0].Path})
+		if err != nil {
+			t.Fatalf("%s: %v", row.name, err)
+		}
+		_, buildErr := codexMCP(writeCodexSet(t, string(content)))
+		if checkErr == nil || buildErr == nil || checkErr.Error() != buildErr.Error() || strings.Contains(checkErr.Error(), secret) {
+			t.Errorf("%s: CheckMCPSet = %v, builder = %v", row.name, checkErr, buildErr)
+		}
+	}
 	other := writeCodexSet(t, strings.Replace(source, `"docs":{"url":"https://d.example"}`, `"docs":{"url":"https://d.example","cwd":"/"}`, 1))
 	if err := CheckMCPSet("codex", other); err == nil || !strings.Contains(err.Error(), "codex server docs: type or key cwd") {
 		t.Fatalf("CheckMCPSet with a bad non-shared server = %v", err)
@@ -169,6 +201,9 @@ func TestMCPModeAndCheckMCPSetFollowTheHarness(t *testing.T) {
 		if err := CheckMCPSet(h, bad); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), "mcp is only available for claude and codex, not "+h+": Hand knows no strict MCP mode for it") {
 			t.Errorf("CheckMCPSet(%s) = %v", h, err)
 		}
+	}
+	if err := CheckMCPSet("codex", ""); err != nil {
+		t.Fatalf("CheckMCPSet(codex, empty) = %v", err)
 	}
 	if err := CheckMCP("codex", "x.json"); err != nil {
 		t.Fatalf("CheckMCP(codex) = %v", err)
