@@ -6,14 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
@@ -932,4 +937,228 @@ func TestAttemptStartWithoutRoutingJSONStartsSilently(t *testing.T) {
 	if env, _ := readScratchEnv(t, out); env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] != "90" {
 		t.Errorf("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = %q, want the inherited 90", env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"])
 	}
+}
+
+const codexSentinel = "SENTINEL-4f9c1e"
+
+const codexGlobals = `[
+ {"name":"glob","enabled":true,"disabled_reason":null,"transport":{"type":"stdio","command":"gcmd","args":[],"env":{"K":"` + codexSentinel + `"},"env_vars":[],"cwd":null}},
+ {"name":"other","enabled":true,"disabled_reason":null,"transport":{"type":"streamable_http","url":"http://g.example/mcp","bearer_token_env_var":null,"http_headers":{"X":"` + codexSentinel + `"},"env_http_headers":null,"http_headers_helper":null}}
+]`
+
+type codexExec struct {
+	fx      *attemptFixture
+	scratch string
+	codex   string
+	log     string
+}
+
+func newCodexExec(t *testing.T, params map[string]string) *codexExec {
+	t.Helper()
+	fx := newAttemptFixture(t)
+	fx.start()
+	scratch := scratchOf(fx.h, fx.h.worktree("t1-a1"))
+	eventually(t, func() bool { return exists(scratch) })
+	log := filepath.Join(t.TempDir(), "log")
+	p := map[string]string{"log": log, "envlog": log + ".env"}
+	maps.Copy(p, params)
+	params = p
+	if _, ok := params["fixture"]; !ok {
+		params["fixture"] = codexGlobals
+	}
+	return &codexExec{fx, scratch, fakebin.Install(t, t.TempDir(), "codex", "codexmcp", params), log}
+}
+
+func (c *codexExec) argv(set ...string) []string {
+	argv := []string{c.codex, "exec"}
+	for _, kv := range set {
+		argv = append(argv, "-c", "mcp_servers."+kv)
+	}
+	return append(argv, "PROMPT")
+}
+
+func (c *codexExec) args(argv []string) []string {
+	return append([]string{"attempt", "_exec", "--root", c.fx.h.vars["SECONDHAND_HOME"], "--dir", c.scratch, "--codex-mcp", "--"}, argv...)
+}
+
+func (c *codexExec) calls(t *testing.T) [][]string {
+	t.Helper()
+	b, err := os.ReadFile(c.log)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls [][]string
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var call []string
+		if err := json.Unmarshal([]byte(line), &call); err != nil {
+			t.Fatal(err)
+		}
+		calls = append(calls, call)
+	}
+	return calls
+}
+
+func withoutWarning(stderr string) string {
+	var kept []string
+	for _, line := range strings.SplitAfter(stderr, "\n") {
+		if !strings.HasPrefix(line, "warning: ") {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "")
+}
+
+func (c *codexExec) real(t *testing.T, env []string, argv []string) (string, int) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], c.args(argv)...)
+	cmd.Env = environment(os.Environ(), append([]string{"HAND_TEST_AS_HAND=1", "SECONDHAND_HOME=" + c.fx.h.vars["SECONDHAND_HOME"]}, env...)...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	var exited *exec.ExitError
+	if errors.As(err, &exited) {
+		return withoutWarning(stderr.String()), exited.ExitCode()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return withoutWarning(stderr.String()), 0
+}
+
+func TestAttemptExecCodexMCP(t *testing.T) {
+	list := func(overlays ...string) []string {
+		out := []string{"mcp", "list", "--json"}
+		for _, o := range overlays {
+			out = append(out, "-c", "mcp_servers."+o)
+		}
+		return out
+	}
+	disable := func(names ...string) []string {
+		var out []string
+		for _, n := range names {
+			out = append(out, "-c", "mcp_servers."+n+".enabled=false")
+		}
+		return out
+	}
+	url := `set.url="http://127.0.0.1:9/mcp"`
+	t.Run("a set server stays and every other listed server is disabled", func(t *testing.T) {
+		c := newCodexExec(t, nil)
+		stderr, code := c.real(t, nil, c.argv(url, "set.enabled=true"))
+		if code != 0 || stderr != "" {
+			t.Fatalf("exit %d, stderr %q", code, stderr)
+		}
+		envs, err := os.ReadFile(c.log + ".env")
+		if err != nil || string(envs) != "mcp "+c.scratch+"\nexec "+c.scratch+"\n" {
+			t.Fatalf("scratch environment of the calls = %q, %v", envs, err)
+		}
+		want := [][]string{
+			list(url, "set.enabled=true"),
+			append(append([]string{"exec", "-c", "mcp_servers." + url, "-c", "mcp_servers.set.enabled=true"}, disable("glob", "other")...), "PROMPT"),
+		}
+		if got := c.calls(t); !slices.EqualFunc(got, want, slices.Equal) {
+			t.Fatalf("calls = %q, want %q", got, want)
+		}
+	})
+	t.Run("no set server disables every listed server", func(t *testing.T) {
+		c := newCodexExec(t, nil)
+		if stderr, code := c.real(t, nil, c.argv()); code != 0 || stderr != "" {
+			t.Fatalf("exit %d, stderr %q", code, stderr)
+		}
+		want := [][]string{list(), append(append([]string{"exec"}, disable("glob", "other")...), "PROMPT")}
+		if got := c.calls(t); !slices.EqualFunc(got, want, slices.Equal) {
+			t.Fatalf("calls = %q, want %q", got, want)
+		}
+	})
+	t.Run("a variable the pane holds passes, and the pane environment reaches the list call", func(t *testing.T) {
+		c := newCodexExec(t, map[string]string{"fixture": "[]"})
+		argv := c.argv(url, `set.bearer_token_env_var="HAND_T_TOK"`, `set.env_http_headers={"X-A"="HAND_T_HDR"}`)
+		stderr, code := c.real(t, []string{"HAND_T_TOK=a", "HAND_T_HDR=b"}, argv)
+		if code != 0 || stderr != "" {
+			t.Fatalf("exit %d, stderr %q", code, stderr)
+		}
+		if got := c.calls(t); len(got) != 2 || got[1][0] != "exec" {
+			t.Fatalf("calls = %q", got)
+		}
+	})
+	failures := []struct {
+		name   string
+		params map[string]string
+		set    []string
+		env    []string
+		code   int
+		line   string
+	}{
+		{"the list exits non-zero", map[string]string{"exit": "7", "stderr": codexSentinel}, []string{url}, nil, 1, "codex mcp list failed (exit 7)"},
+		{"the list prints a document that is not JSON", map[string]string{"stdout": "not json " + codexSentinel}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
+		{"the list prints null and no server is set", map[string]string{"stdout": "null"}, nil, nil, 1, "codex mcp list printed output Hand cannot read"},
+		{"the list prints null and a server is set", map[string]string{"stdout": "null"}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
+		{"the list prints an object", map[string]string{"stdout": "{}"}, nil, nil, 1, "codex mcp list printed output Hand cannot read"},
+		{"the list prints more than 1 MiB", map[string]string{"big": "1048577"}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
+		{"a global of the set's name has another transport", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":null,"env_vars":[],"cwd":null}}]`}, []string{url}, nil, 1, "codex mcp list failed (exit 1)"},
+		{"codex does not list a set server", map[string]string{"stdout": "[]"}, []string{url}, nil, 2, "codex does not list server set of the set"},
+		{"a global of the set's name merges a field in", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":{"K":"` + codexSentinel + `"},"env_vars":[],"cwd":null}}]`}, []string{`set.command="c"`}, nil, 2, "codex lists server set with env that the set did not give: a global server of that name merges into it"},
+		{"codex ignores a key the set gave", map[string]string{"stdout": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"c","args":[],"env":null,"env_vars":[],"cwd":null}}]`}, []string{`set.command="c"`, `set.args=["a"]`}, nil, 2, "codex lists server set without args"},
+		{"a variable is not set", map[string]string{}, []string{url, `set.bearer_token_env_var="HAND_T_TOK"`}, nil, 2, "server set needs environment variable HAND_T_TOK, which is not set in this pane"},
+		{"a variable is empty", map[string]string{}, []string{url, `set.env_http_headers={"X-A"="HAND_T_HDR"}`}, []string{"HAND_T_HDR="}, 2, "server set needs environment variable HAND_T_HDR, which is not set in this pane"},
+		{"a variable of env_vars is not set", map[string]string{}, []string{`set.command="c"`, `set.env_vars=["HAND_T_V"]`}, nil, 2, "server set needs environment variable HAND_T_V, which is not set in this pane"},
+		{"a listed name cannot be disabled", map[string]string{"fixture": `[{"name":"glob","enabled":true,"transport":{"type":"stdio","command":"x"}},{"name":"has space","enabled":true,"transport":{"type":"stdio","command":"x"}}]`}, []string{url}, nil, 2, "codex lists server #2, whose name Hand cannot disable"},
+	}
+	for _, tc := range failures {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCodexExec(t, tc.params)
+			stderr, code := c.real(t, tc.env, c.argv(tc.set...))
+			if code != tc.code || stderr != "attempt _exec: "+tc.line+"\n" {
+				t.Fatalf("exit %d, stderr %q; want exit %d, %q", code, stderr, tc.code, tc.line)
+			}
+			if strings.Contains(stderr, codexSentinel) {
+				t.Fatalf("stderr holds the sentinel: %q", stderr)
+			}
+			for _, call := range c.calls(t) {
+				if call[0] != "mcp" {
+					t.Fatalf("a non-mcp call ran: %q", call)
+				}
+			}
+		})
+	}
+	t.Run("the list takes longer than the limit", func(t *testing.T) {
+		setWait(t, cli.CodexListWait, 300*time.Millisecond)
+		pids := filepath.Join(t.TempDir(), "pids")
+		c := newCodexExec(t, map[string]string{"delay": "1m", "stdout": "[]", "child": pids})
+		start := time.Now()
+		_, stderr, code := c.fx.h.run(c.args(c.argv(url))...)
+		stderr = withoutWarning(stderr)
+		if code != 1 || stderr != "attempt _exec: codex mcp list took more than 300ms\n" {
+			t.Fatalf("exit %d, stderr %q", code, stderr)
+		}
+		if took := time.Since(start); took > 10*time.Second {
+			t.Fatalf("took %v: the child was not killed", took)
+		}
+		if got := c.calls(t); len(got) != 1 || got[0][0] != "mcp" {
+			t.Fatalf("calls = %q", got)
+		}
+		if runtime.GOOS == "windows" {
+			return
+		}
+		raw, err := os.ReadFile(pids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		alive := func() bool {
+			p, err := os.FindProcess(pid)
+			return err == nil && p.Signal(syscall.Signal(0)) == nil
+		}
+		t.Cleanup(func() {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		})
+		eventually(t, func() bool { return !alive() })
+	})
 }
