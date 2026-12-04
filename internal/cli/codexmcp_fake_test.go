@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +25,7 @@ func codexMCPMain(args []string) int {
 	if len(args) == 0 || args[0] != "mcp" {
 		return 0
 	}
-	if p["child"] != "" {
+	if p["child"] != "" && runtime.GOOS != "windows" {
 		c := exec.Command("/bin/sleep", "120")
 		if err := c.Start(); err != nil {
 			return 3
