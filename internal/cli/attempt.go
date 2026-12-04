@@ -1021,8 +1021,7 @@ func cmdAttemptShow(r *runner, args []string) error {
 		if a.Continues != 0 {
 			d.Field("continues", state.AttemptRef(a.Continues))
 		}
-		if i := slices.IndexFunc(a.Argv[:len(a.Argv)-1], func(arg string) bool { return strings.HasPrefix(arg, "--mcp-config=") }); i >= 0 {
-			path := strings.TrimPrefix(a.Argv[i], "--mcp-config=")
+		if path := harness.ArgvMCP(a.Argv).File; path != "" {
 			d.Field("mcp", path)
 			if set := harness.MCPSetName(r.home, path); set != "" {
 				d.Field("mcp_set", set)

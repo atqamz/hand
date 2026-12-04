@@ -268,10 +268,8 @@ func mcpUnusedGenerated(ctx context.Context, st *state.Store, home string) ([]re
 	}
 	named := map[string]bool{}
 	for _, a := range attempts {
-		for _, arg := range a.Argv {
-			if path, ok := strings.CutPrefix(arg, "--mcp-config="); ok && filepath.Base(filepath.Dir(path)) == "gen" {
-				named[filepath.Base(path)] = true
-			}
+		if path := harness.ArgvMCP(a.Argv).File; path != "" && filepath.Base(filepath.Dir(path)) == "gen" {
+			named[filepath.Base(path)] = true
 		}
 	}
 	var out []retention.File

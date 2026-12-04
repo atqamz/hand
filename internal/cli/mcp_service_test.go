@@ -2,6 +2,8 @@ package cli_test
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -951,5 +953,29 @@ func TestMCPBeyondLoopbackCandidatesAreEveryRoutableAddress(t *testing.T) {
 	}
 	if want := []string{"10.1.1.1", "192.168.1.5", "fd00::5", "2001:db8::7"}; !slices.Equal(shown, want) {
 		t.Fatalf("candidates = %q, want %q", shown, want)
+	}
+}
+
+func TestMCPSharedServiceCountsACodexWorker(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"600ms"}`)
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d %s %s", code, out, errOut)
+	}
+	port := strconv.Itoa(portOf(t, filepath.Join(fx.h.home, "mcp-run", "browser.port")))
+	argv, err := json.Marshal([]string{"codex", "-c", `mcp_servers.browser.url="http://127.0.0.1:` + port + `/mcp"`, "prompt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(fx.h.home, "hand.db")+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE attempt SET argv = ? WHERE id = 1`, string(argv)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if !strings.Contains(fx.h.ok("mcp", "status"), "browser,up,"+port) {
+		t.Fatal("the service stopped while a codex worker used it")
 	}
 }
