@@ -163,6 +163,10 @@ func Append(path, line string) {
 }
 
 func RecordArgs(args []string) int {
+	if len(args) > 1 && args[0] == "mcp" && args[1] == "list" {
+		fmt.Println("[]")
+		return 0
+	}
 	out := Params()["out"]
 	b, err := json.Marshal(args)
 	if err == nil {

@@ -3,6 +3,7 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -174,6 +175,27 @@ func TestMCPDefaultPrecedenceEndToEnd(t *testing.T) {
 	if got := mcpConfigArg(t, fx); got != path("fleetset") {
 		t.Fatalf("after project clear config = %q", got)
 	}
+
+	stopClean(fx, "a7")
+	writeCodexSet(t, fx, "cfleet", `{"mcpServers":{"b":{"url":"http://127.0.0.1:9/b"},"a":{"url":"http://127.0.0.1:9/a"}}}`)
+	writeCodexSet(t, fx, "cproj", `{"mcpServers":{"p":{"command":"ptool"}}}`)
+	fx.h.ok("mcp", "default", "cfleet")
+	codexShow := func(wantReceipt, wantShow string) {
+		t.Helper()
+		out := startCodex(fx)
+		ref := regexp.MustCompile(`attempt: (a\d+)\n`).FindStringSubmatch(out)
+		if ref == nil || !strings.Contains(out, "mcp: "+toon.Value(wantReceipt)+"\n") {
+			t.Fatalf("codex receipt = %q, want %q", out, wantReceipt)
+		}
+		show := fx.h.ok("attempt", "show", ref[1])
+		if !strings.Contains(show, "mcp: "+toon.Value(wantShow)+"\n") || strings.Contains(show, "mcp_set") {
+			t.Fatalf("codex show = %q, want %q", show, wantShow)
+		}
+		stopClean(fx, ref[1])
+	}
+	codexShow("cfleet (fleet default)", "codex overrides (servers a, b)")
+	fx.h.ok("mcp", "default", "--project", "app", "cproj")
+	codexShow("cproj (project default)", "codex overrides (servers p)")
 }
 
 func TestMCPDefaultContinueResolvesAgain(t *testing.T) {
@@ -199,30 +221,86 @@ func TestMCPDefaultContinueResolvesAgain(t *testing.T) {
 	}
 }
 
-func TestMCPDefaultIsSkippedWithAWarningOnOtherHarnesses(t *testing.T) {
+func TestMCPDefaultAppliesOnCodexAndRefusesWithoutAMode(t *testing.T) {
 	t.Parallel()
 	fx := newAttemptFixture(t)
-	writeSets(t, fx, "web")
+	writeCodexSet(t, fx, "web", codexSetBody)
 	fx.h.ok("mcp", "default", "web")
-	out := fx.h.ok("attempt", "start", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low", "--prompt-file", fx.brief, "t1")
-	if !strings.Contains(out, "mcp default web not applied: codex has no strict MCP mode") {
+	out := startCodex(fx)
+	if want := "mcp: " + toon.Value("web (fleet default)") + "\n"; !strings.Contains(out, want) || strings.Contains(out, "not applied") {
 		t.Fatalf("out = %q", out)
 	}
-	if strings.Contains(out, "mcp:") {
-		t.Fatalf("receipt on codex: %q", out)
+	if !slices.Contains(fx.rt.lastCreate().Command, `mcp_servers.docs.url="http://127.0.0.1:9/mcp"`) || !slices.Contains(wrapperFlags(t, fx), "--codex-mcp") {
+		t.Fatalf("codex command = %q", fx.rt.lastSent().Command)
 	}
-	for _, arg := range fx.rt.lastCreate().Command {
-		if strings.Contains(arg, "mcp") {
-			t.Fatalf("codex argv = %q", fx.rt.lastCreate().Command)
-		}
-	}
-	if show := fx.h.ok("attempt", "show", "a1"); strings.Contains(show, "mcp:") || strings.Contains(show, "mcp_set") {
+	if show := fx.h.ok("attempt", "show", "a1"); !strings.Contains(show, "mcp: "+toon.Value("codex overrides (servers docs, tools)")+"\n") || strings.Contains(show, "mcp_set") {
 		t.Fatalf("show = %q", show)
 	}
 	stopClean(fx, "a1")
+
 	fx.h.ok("mcp", "default", "none")
-	if out := fx.h.ok("attempt", "start", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low", "--prompt-file", fx.brief, "t1"); strings.Contains(out, "not applied") {
-		t.Fatalf("none warned: %q", out)
+	out = startCodex(fx)
+	if want := "mcp: " + toon.Value("none (fleet default)") + "\n"; !strings.Contains(out, want) {
+		t.Fatalf("none receipt = %q", out)
+	}
+	for _, arg := range fx.rt.lastCreate().Command {
+		if strings.Contains(arg, "mcp_servers") {
+			t.Fatalf("none default argv = %q", fx.rt.lastCreate().Command)
+		}
+	}
+	if !slices.Contains(wrapperFlags(t, fx), "--codex-mcp") {
+		t.Fatalf("none default wrapper = %q", fx.rt.lastSent().Command)
+	}
+	stopClean(fx, "a2")
+
+	creates := len(fx.rt.creates)
+	for _, h := range [][]string{
+		{"opencode"},
+		{"agy", "--model", "gemini-3.8-flash-low"},
+		{"copilot", "--model", "auto"},
+		{"omp", "--model", "m"},
+	} {
+		for _, set := range []string{"web", "none"} {
+			fx.h.ok("mcp", "default", set)
+			_, errOut, code := fx.h.run(append(append([]string{"attempt", "start", "--harness"}, h...), "--prompt-file", fx.brief, "t1")...)
+			want := `fleet: default set "` + set + `" cannot apply: ` + h[0] + ` has no strict MCP mode; fix: hand mcp default --clear`
+			if code != 2 || !strings.Contains(errOut, want) {
+				t.Fatalf("%s default %s: code=%d stderr=%q", h[0], set, code, errOut)
+			}
+		}
+	}
+	fx.h.ok("mcp", "default", "--project", "app", "web")
+	_, errOut, code := fx.h.run("attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1")
+	if want := `project app: default set "web" cannot apply: opencode has no strict MCP mode; fix: hand mcp default --project app --clear`; code != 2 || !strings.Contains(errOut, want) {
+		t.Fatalf("project: code=%d stderr=%q", code, errOut)
+	}
+	if len(fx.rt.creates) != creates {
+		t.Fatal("a pane was created")
+	}
+	if _, _, code := fx.h.run("attempt", "show", "a3"); code == 0 {
+		t.Fatal("a refused start recorded an attempt")
+	}
+	fx.h.ok("mcp", "default", "--project", "app", "--clear")
+	fx.h.ok("mcp", "default", "--clear")
+	if out := fx.h.ok("attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1"); strings.Contains(out, "mcp:") {
+		t.Fatalf("no default, receipt = %q", out)
+	}
+}
+
+func TestMCPDefaultRefusesACodexSetItCannotMap(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	writeCodexSet(t, fx, "bad", `{"mcpServers":{"a":{"url":"http://127.0.0.1:9/mcp","cwd":"x"}}}`)
+	fx.h.ok("mcp", "default", "bad")
+	_, errOut, code := fx.h.run("attempt", "start", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low", "--prompt-file", fx.brief, "t1")
+	if want := `fleet: default set "bad" codex server a: type or key cwd is not supported; fix: hand mcp default --clear`; code != 2 || !strings.Contains(errOut, want) {
+		t.Fatalf("code=%d stderr=%q", code, errOut)
+	}
+	if len(fx.rt.creates) != 0 {
+		t.Fatal("a pane was created")
+	}
+	if out := startCodex(fx, "--mcp", "none"); strings.Contains(out, "mcp:") {
+		t.Fatalf("flag override: %q", out)
 	}
 }
 
@@ -254,10 +332,9 @@ func TestMCPDefaultMissingSetIsRefusedNamingSourceAndFix(t *testing.T) {
 	if len(fx.rt.creates) != 0 {
 		t.Fatal("a pane was created")
 	}
-	if _, errOut, code := fx.h.run("attempt", "start", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low", "--prompt-file", fx.brief, "t1"); code != 0 {
-		t.Fatalf("codex refused by a default: code=%d stderr=%q", code, errOut)
+	if _, errOut, code := fx.h.run("attempt", "start", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low", "--prompt-file", fx.brief, "t1"); code != 2 || !strings.Contains(errOut, `fleet: default set "web" has no mcp/web.json`) {
+		t.Fatalf("codex: code=%d stderr=%q", code, errOut)
 	}
-	stopClean(fx, "a1")
 	if out := startClaude(fx, "--mcp", "none"); strings.Contains(out, "default)") {
 		t.Fatalf("flag override: %q", out)
 	}

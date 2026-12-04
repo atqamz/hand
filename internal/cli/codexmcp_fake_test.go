@@ -95,6 +95,9 @@ func codexMCPMain(args []string) int {
 		}
 		transport[key] = v
 	}
+	if list == nil {
+		list = []map[string]any{}
+	}
 	b, _ := json.MarshalIndent(list, "", "  ")
 	fmt.Println(string(b))
 	return 0
