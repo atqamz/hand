@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/state"
@@ -103,15 +105,19 @@ func TestCodexMCPKeepsValuesOutOfEveryRecord(t *testing.T) {
 	const sentinel = "SENTINEL-4f9c1e"
 	fx := newAttemptFixture(t)
 	fx.h.vars["HAND_T_TOKEN"] = sentinel
-	writeCodexSet(t, fx, "web", `{"mcpServers":{"docs":{"url":"http://127.0.0.1:9/mcp","headers":{"Authorization":"Bearer ${HAND_T_TOKEN}","X-Key":"${HAND_T_TOKEN}"}}}}`)
+	writeCodexSet(t, fx, "web", `{"mcpServers":{"docs":{"url":"http://127.0.0.1:9/mcp","headers":{"Authorization":"Bearer ${HAND_T_TOKEN}","X-Key":"${HAND_T_TOKEN}"}},"tools":{"command":"mytool","env":{"HAND_T_TOKEN":"${HAND_T_TOKEN}","MODE":"plain"}}}}`)
 	writeCodexSet(t, fx, "leak", `{"mcpServers":{"docs":{"url":"http://127.0.0.1:9/mcp","headers":{"Authorization":"Bearer `+sentinel+`"}}}}`)
+	writeCodexSet(t, fx, "leakenv", `{"mcpServers":{"tools":{"command":"mytool","env":{"API_KEY":"`+sentinel+`"}}}}`)
+	writeCodexSet(t, fx, "leakvars", `{"mcpServers":{"tools":{"command":"mytool","env_vars":["`+sentinel+`"]}}}`)
 
-	_, errOut, code := fx.h.run("attempt", "start", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low", "--mcp", "leak", "--prompt-file", fx.brief, "t1")
-	if code != 2 || !strings.Contains(errOut, "looks like a literal secret") || strings.Contains(errOut, sentinel) {
-		t.Fatalf("leak: code=%d stderr=%q", code, errOut)
-	}
-	if len(fx.rt.creates) != 0 {
-		t.Fatal("a pane was created for a literal secret")
+	for _, c := range []struct{ set, want string }{{"leak", "looks like a literal secret"}, {"leakenv", "looks like a literal secret"}, {"leakvars", "type or key env_vars is not supported"}} {
+		_, errOut, code := fx.h.run("attempt", "start", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low", "--mcp", c.set, "--prompt-file", fx.brief, "t1")
+		if code != 2 || !strings.Contains(errOut, c.want) || strings.Contains(errOut, sentinel) {
+			t.Fatalf("%s: code=%d stderr=%q", c.set, code, errOut)
+		}
+		if len(fx.rt.creates) != 0 {
+			t.Fatalf("%s: a pane was created", c.set)
+		}
 	}
 
 	startCodex(fx, "--mcp", "web")
@@ -149,7 +155,34 @@ func TestCodexMCPKeepsValuesOutOfEveryRecord(t *testing.T) {
 	if !strings.Contains(got[0], `mcp_servers.docs.bearer_token_env_var="HAND_T_TOKEN"`) || !strings.Contains(got[0], `mcp_servers.docs.env_http_headers={"X-Key"="HAND_T_TOKEN"}`) {
 		t.Fatalf("pane command lacks the variable names: %q", got[0])
 	}
+	if !strings.Contains(got[0], `mcp_servers.tools.env_vars=["HAND_T_TOKEN"]`) || !strings.Contains(got[0], `mcp_servers.tools.env={MODE="plain"}`) {
+		t.Fatalf("pane command lacks the env entries: %q", got[0])
+	}
 	if regexp.MustCompile(`(?i)bearer\s+[a-z0-9]`).MatchString(got[0]) {
 		t.Fatalf("pane command = %q", got[0])
+	}
+}
+
+func TestCodexMCPSetIsCheckedBeforeAnyServiceStarts(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("hand.shared is refused on Windows")
+	}
+	fx := newAttemptFixture(t)
+	writeCodexSet(t, fx, "shared", `{"mcpServers":{"browser":{"command":"npx","args":["-y","pw"]},"bad":{"command":"x","cwd":"y"}},"hand":{"shared":{"browser":{"args":["--port","{port}"],"idle":"0"}}}}`)
+	fx.h.ok("mcp", "default", "shared")
+	for _, extra := range [][]string{nil, {"--mcp", "shared"}} {
+		args := append([]string{"attempt", "start", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low"}, extra...)
+		start := time.Now()
+		_, errOut, code := fx.h.run(append(args, "--prompt-file", fx.brief, "t1")...)
+		if code != 2 || !strings.Contains(errOut, "type or key cwd is not supported") || time.Since(start) > 20*time.Second {
+			t.Fatalf("%q: code=%d after %s stderr=%q", extra, code, time.Since(start), errOut)
+		}
+		if _, err := os.Stat(filepath.Join(fx.h.home, "mcp-run")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%q: mcp-run: %v", extra, err)
+		}
+		if len(fx.rt.creates) != 0 {
+			t.Fatalf("%q: a pane was created", extra)
+		}
 	}
 }

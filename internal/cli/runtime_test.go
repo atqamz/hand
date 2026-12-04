@@ -629,7 +629,11 @@ func fakeBin(t *testing.T) string {
 		return m
 	}
 	for name, listing := range map[string]string{"claude": "on -p", "codex": "on debug", "opencode": "on models"} {
-		fakebin.Install(t, dir, name, "fake", withPids(map[string]string{"on --version": "fake 1.0\n", listing: "", "on api": "", "sleep": "300s"}))
+		params := map[string]string{"on --version": "fake 1.0\n", listing: "", "on api": "", "sleep": "300s"}
+		if name == "codex" {
+			params["codexmcp"] = "1"
+		}
+		fakebin.Install(t, dir, name, "fake", withPids(params))
 	}
 	fakebin.Install(t, dir, "agy", "fake", withPids(map[string]string{"on --version": "fake 1.0\n", "on models": "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n", "sleep": "300s"}))
 	fakebin.Install(t, dir, "copilot", "fake", withPids(map[string]string{"on --version": "fake 1.0\n", "on help": copilotHelp, "sleep": "300s"}))
