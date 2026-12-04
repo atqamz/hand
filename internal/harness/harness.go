@@ -328,8 +328,8 @@ func CheckMCP(harness, mcp string) error {
 	switch {
 	case mcp == "":
 		return nil
-	case harness != "claude":
-		return fmt.Errorf("%w: mcp is only available for claude, not %s: Hand knows no strict MCP mode for it", state.ErrInvalid, harness)
+	case MCPMode(harness) == MCPModeNone:
+		return fmt.Errorf("%w: mcp is only available for claude and codex, not %s: Hand knows no strict MCP mode for it", state.ErrInvalid, harness)
 	}
 	return nil
 }
@@ -383,6 +383,13 @@ func workerArgv(bin string, s Spec, prompt, dir, mcp string) ([]string, error) {
 		argv := []string{bin, "--dangerously-bypass-approvals-and-sandbox", "--disable", "hooks", "--cd", dir, "-m", s.Model}
 		if s.Effort != "" {
 			argv = append(argv, "-c", "model_reasoning_effort="+s.Effort)
+		}
+		if mcp != "" {
+			pairs, err := codexMCP(mcp)
+			if err != nil {
+				return nil, err
+			}
+			argv = append(argv, pairs...)
 		}
 		return append(argv, prompt), nil
 	case "omp":

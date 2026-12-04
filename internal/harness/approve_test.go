@@ -219,8 +219,8 @@ func TestMCPFileAddsExactlyOneConfigToEveryClaudeLaunch(t *testing.T) {
 }
 
 func TestMCPIsRefusedForOtherHarnessesAndOutsideTheFleetHome(t *testing.T) {
-	for _, s := range []Spec{{"codex", "gpt-6-luna", "low"}, {Harness: "opencode"}, {"agy", "gemini-3.8-flash-low", ""}, {"copilot", "auto", ""}} {
-		if _, err := Argv("/bin/x", s, "fix it", "/w", "mcp.json"); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), "mcp is only available for claude, not "+s.Harness) {
+	for _, s := range []Spec{{Harness: "opencode"}, {"agy", "gemini-3.8-flash-low", ""}, {"copilot", "auto", ""}, {"omp", "m", ""}} {
+		if _, err := Argv("/bin/x", s, "fix it", "/w", "mcp.json"); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), "mcp is only available for claude and codex, not "+s.Harness) {
 			t.Fatalf("%s err = %v", s.Harness, err)
 		}
 	}

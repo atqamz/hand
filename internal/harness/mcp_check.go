@@ -160,8 +160,10 @@ func readMCPSet(home string, set *MCPSetInfo) {
 
 func mcpServerFindings(prefix string, server map[string]any) []string {
 	var out []string
-	if s, ok := server["url"].(string); ok && mcpSecret(s) {
-		out = append(out, prefix+".url")
+	for _, field := range []string{"url", "command"} {
+		if s, ok := server[field].(string); ok && mcpSecret(s) {
+			out = append(out, prefix+"."+field)
+		}
 	}
 	if args, ok := server["args"].([]any); ok {
 		parts := make([]string, 0, len(args))
