@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/proc"
 )
 
 var codexListWait = 10 * time.Second
@@ -91,6 +92,7 @@ func codexList(argv, env []string) ([]codexListed, error) {
 	defer cancel()
 	out := &capWriter{cancel: cancel}
 	cmd := exec.CommandContext(ctx, argv[0], args...)
+	proc.KillGroupOnCancel(cmd)
 	cmd.Env = env
 	cmd.Stdout = out
 	cmd.WaitDelay = time.Second
@@ -108,7 +110,7 @@ func codexList(argv, env []string) ([]codexListed, error) {
 		return nil, execFailure{1, fmt.Sprintf("codex mcp list failed (exit %d)", code)}
 	}
 	var list []codexListed
-	if json.Unmarshal(out.buf.Bytes(), &list) != nil {
+	if json.Unmarshal(out.buf.Bytes(), &list) != nil || list == nil {
 		return nil, execFailure{1, "codex mcp list printed output Hand cannot read"}
 	}
 	return list, nil

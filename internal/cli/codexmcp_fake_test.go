@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,13 @@ func codexMCPMain(args []string) int {
 	}
 	if len(args) == 0 || args[0] != "mcp" {
 		return 0
+	}
+	if p["child"] != "" {
+		c := exec.Command("/bin/sleep", "120")
+		if err := c.Start(); err != nil {
+			return 3
+		}
+		fakebin.Append(p["child"], strconv.Itoa(c.Process.Pid))
 	}
 	if d, err := time.ParseDuration(p["delay"]); err == nil {
 		time.Sleep(d)

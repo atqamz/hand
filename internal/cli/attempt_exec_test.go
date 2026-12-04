@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/atqamz/hand/internal/cli"
 	"io/fs"
 	"maps"
 	"os"
@@ -13,10 +12,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
@@ -1091,6 +1093,9 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 	}{
 		{"the list exits non-zero", map[string]string{"exit": "7", "stderr": codexSentinel}, []string{url}, nil, 1, "codex mcp list failed (exit 7)"},
 		{"the list prints a document that is not JSON", map[string]string{"stdout": "not json " + codexSentinel}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
+		{"the list prints null and no server is set", map[string]string{"stdout": "null"}, nil, nil, 1, "codex mcp list printed output Hand cannot read"},
+		{"the list prints null and a server is set", map[string]string{"stdout": "null"}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
+		{"the list prints an object", map[string]string{"stdout": "{}"}, nil, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"the list prints more than 1 MiB", map[string]string{"big": "1048577"}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"a global of the set's name has another transport", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":null,"env_vars":[],"cwd":null}}]`}, []string{url}, nil, 1, "codex mcp list failed (exit 1)"},
 		{"codex does not list a set server", map[string]string{"stdout": "[]"}, []string{url}, nil, 2, "codex does not list server set of the set"},
@@ -1104,14 +1109,9 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 	for _, tc := range failures {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCodexExec(t, tc.params)
-			for _, kv := range tc.env {
-				k, v, _ := strings.Cut(kv, "=")
-				c.fx.h.vars[k] = v
-			}
-			stdout, stderr, code := c.fx.h.run(c.args(c.argv(tc.set...))...)
-			stderr = withoutWarning(stderr)
-			if code != tc.code || stderr != "attempt _exec: "+tc.line+"\n" || stdout != "" {
-				t.Fatalf("exit %d, stdout %q, stderr %q; want exit %d, %q", code, stdout, stderr, tc.code, tc.line)
+			stderr, code := c.real(t, tc.env, c.argv(tc.set...))
+			if code != tc.code || stderr != "attempt _exec: "+tc.line+"\n" {
+				t.Fatalf("exit %d, stderr %q; want exit %d, %q", code, stderr, tc.code, tc.line)
 			}
 			if strings.Contains(stderr, codexSentinel) {
 				t.Fatalf("stderr holds the sentinel: %q", stderr)
@@ -1125,7 +1125,8 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 	}
 	t.Run("the list takes longer than the limit", func(t *testing.T) {
 		setWait(t, cli.CodexListWait, 300*time.Millisecond)
-		c := newCodexExec(t, map[string]string{"delay": "1m"})
+		pids := filepath.Join(t.TempDir(), "pids")
+		c := newCodexExec(t, map[string]string{"delay": "1m", "stdout": "[]", "child": pids})
 		start := time.Now()
 		_, stderr, code := c.fx.h.run(c.args(c.argv(url))...)
 		stderr = withoutWarning(stderr)
@@ -1138,5 +1139,26 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		if got := c.calls(t); len(got) != 1 || got[0][0] != "mcp" {
 			t.Fatalf("calls = %q", got)
 		}
+		if runtime.GOOS == "windows" {
+			return
+		}
+		raw, err := os.ReadFile(pids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		alive := func() bool {
+			p, err := os.FindProcess(pid)
+			return err == nil && p.Signal(syscall.Signal(0)) == nil
+		}
+		t.Cleanup(func() {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		})
+		eventually(t, func() bool { return !alive() })
 	})
 }
