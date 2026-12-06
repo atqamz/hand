@@ -248,7 +248,7 @@ The app sends it as any other request through the sidecar: `Host: localhost`, th
 - **Which alerts.** Those of the last 24 hours that come after `after`. The Board keeps 7 days of alerts and answers only the last 24 hours, so a Companion that was off for two days is not buried, and a cursor older than the window simply skips what has aged out.
 - **Empty.** An answer with `alerts: []` at the end of the wait is the heartbeat. Send the next request at once.
 - **`kind`.** One of the kinds in [Alerts on your Companion](alerts.md), as `kinds` in the vectors lists. The set can grow inside this version: treat a kind you do not know as an ordinary alert, never as an error.
-- **`ref`.** `tN`, `dN`, `aN` or `supervisor`.
+- **`ref`.** `tN`, `dN`, `aN` or `supervisor`, and `mcp` for the alert of a shared MCP server that keeps failing (kind `mcp.down`, `link` empty).
 - **`text`.** What `notify` gets as `HAND_NOTIFY_TEXT`, with control characters replaced by spaces and cut to 200 characters. It is plain text; show it as text. It can hold a line from a worker's screen, as a custom-command recipe can send.
 - **`link`.** A `handboard://open/<fleet id>/<page>` link for the app's own open-link entry point: `<page>` is `task/tN`, `decision/dN`, `attempt/aN`, or empty for the fleet's root (`supervisor` alerts). The numbers have 1 to 9 digits and no leading zero. The app must check the link with its own parser, and that its fleet is the one it polled, before it opens anything; a link that fails the check is no link, and the alert is still shown. `link` is empty when Hand cannot place the ref. The `open` vectors are the grammar. The link holds no secret.
 - **Nothing else.** No token, cookie, pairing code, endpoint ID or path is in any field.

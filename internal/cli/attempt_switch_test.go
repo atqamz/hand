@@ -170,6 +170,21 @@ func TestAttemptSwitchRefusesAClaudeAttempt(t *testing.T) {
 	}
 }
 
+func TestAttemptSwitchRefusesACodexAttempt(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	writeCodexSet(t, fx, "web", codexSetBody)
+	startCodex(fx, "--mcp", "web")
+	sent := len(fx.rt.creates)
+	_, errOut, code := fx.h.run("attempt", "switch", "a1", "--model", "local/m2")
+	if code != 3 || !strings.Contains(errOut, "only an opencode attempt") {
+		t.Fatalf("code=%d stderr=%q", code, errOut)
+	}
+	if len(fx.rt.creates) != sent {
+		t.Fatal("a pane was created")
+	}
+}
+
 func TestAttemptSwitchFailureRelaunchesOnTheOldModel(t *testing.T) {
 	t.Parallel()
 	fx, o, session := runningWorker(t, map[string]string{"swreject": "Unknown provider nope"})

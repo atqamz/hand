@@ -5,6 +5,7 @@ import (
 
 	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -54,7 +55,18 @@ var (
 	PreemptEvery       = &preemptEvery
 	InterruptSettle    = &interruptSettle
 	InterruptPoll      = &interruptPoll
+	MCPBackoff         = &mcpBackoff
+	MCPIdleTick        = &mcpIdleTick
+	MCPReadyWait       = &mcpReadyWait
+	CodexListWait      = &codexListWait
+	MCPOtherAddrs      = mcpOtherAddrs
+	MCPAnyAnswers      = mcpAnyAnswers
 )
+
+func MCPScrub(home, fleetID, name string, err error) error {
+	r := &runner{home: home, fleet: state.Fleet{ID: fleetID}}
+	return r.mcpScrub(harness.MCPService{Name: name}, err)
+}
 
 func Control(env Env, home string) func(context.Context, ...string) (string, error) {
 	return control(env, home, "")

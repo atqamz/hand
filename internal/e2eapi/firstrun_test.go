@@ -131,6 +131,8 @@ func cliChecks(t *testing.T, b *box) made {
 	for _, name := range []string{"luvus pin", "hand.version", "schema", "fleet", "routing.json", "memory", "project alpha", "project beta"} {
 		equal(t, state(name), "ok", "hand doctor: "+name+" is ok")
 	}
+	equal(t, state("mcp sets"), "info", "hand doctor: mcp sets is information only while the fleet has no set")
+	equal(t, state("mcp secrets"), "(absent)", "hand doctor: there is no mcp secrets row without a set")
 	if !win {
 		check(t, state("modes") == "ok" || state("modes") == "warn", "hand doctor: the mode check reports a state")
 	}
@@ -243,9 +245,48 @@ func boardChecks(t *testing.T, b *box, m made) {
 	refused(t, host.post(t, fb.api("/decision/d1/answer"), `{"choice":"1. Comma — what most tools expect"}`, csrf), 409, "conflict", "a second answer is a conflict")
 	equal(t, toon(ok(t, b.hand(t, "decision", "show", "d1"), "hand decision show d1").out).fields["status"], "answered", "the CLI reads the API's answer")
 
+	mcpDefault := func(d any, what string) string {
+		s, isStr := at(d, "default").(string)
+		check(t, isStr, what+": default is a string")
+		return s
+	}
+	mcpData := dataOf(t, host.get(t, fb.api("/mcp")), "/api/v1/mcp answers with the board session")
+	equal(t, mcpDefault(mcpData, "GET /mcp"), "", "a fresh fleet has no MCP default")
+	equal(t, [2]int{len(list(at(mcpData, "sets"))), len(list(at(mcpData, "findings")))}, [2]int{0, 0}, "a fresh fleet lists no MCP set and no finding")
+	services, isList := at(mcpData, "services").([]any)
+	check(t, isList && len(services) == 0, "a fresh fleet lists no shared MCP service, as an empty list")
+	planted := "gh" + "p_" + strings.Repeat("E2E", 12)
+	mcpDir := filepath.Join(b.fleet, "mcp")
+	check(t, os.MkdirAll(mcpDir, 0o700) == nil, "the fleet gets an mcp folder")
+	check(t, os.WriteFile(filepath.Join(mcpDir, "web.json"), []byte(`{"mcpServers":{"s":{"command":"npx","env":{"API_TOKEN":"`+planted+`"}}}}`), 0o600) == nil, "a set with a literal secret is written")
+	check(t, os.WriteFile(filepath.Join(mcpDir, "bad.json"), []byte(`{"mcpServers": {"s": "`+planted+`"`), 0o600) == nil, "an invalid set is written")
+	setsResp := host.get(t, fb.api("/mcp"))
+	setsData := dataOf(t, setsResp, "/api/v1/mcp lists the sets")
+	var gotSets []string
+	for _, s := range list(at(setsData, "sets")) {
+		gotSets = append(gotSets, str(at(s, "name"))+":"+str(at(s, "state")))
+	}
+	equal(t, gotSets, []string{"bad:invalid", "web:ok"}, "/api/v1/mcp lists each set with its state")
+	var gotFindings []string
+	for _, f := range list(at(setsData, "findings")) {
+		gotFindings = append(gotFindings, str(at(f, "path")))
+	}
+	equal(t, gotFindings, []string{"web.s.env.API_TOKEN"}, "/api/v1/mcp names the path of a literal secret")
+	check(t, !strings.Contains(setsResp.body, planted) && !strings.Contains(setsResp.body, "npx"), "/api/v1/mcp holds no value of a set file")
+	mcpList := ok(t, b.hand(t, "mcp", "list"), "hand mcp list").out
+	check(t, !strings.Contains(mcpList, planted) && len(toon(mcpList).tables["sets"]) == 2, "hand mcp list shows both sets and no value")
+	check(t, os.RemoveAll(mcpDir) == nil, "the mcp folder is removed again")
+	refused(t, host.post(t, fb.api("/mcp/default"), `{"set":"none"}`, ""), 403, "csrf_required", "an MCP default without the form token is refused")
+	refused(t, anon.post(t, fb.api("/mcp/default"), `{"set":"none"}`, csrf), 401, "unauthorized", "an MCP default without the session cookie is 401")
+	refused(t, host.post(t, fb.api("/mcp/default"), `{"set":"absent"}`, csrf), 400, "bad_request", "an MCP default naming a missing set is 400")
+	equal(t, mcpDefault(dataOf(t, host.post(t, fb.api("/mcp/default"), `{"set":"none"}`, csrf), "the host sets the MCP default"), "POST set"), "none", "the API sets the fleet's MCP default")
+	equal(t, toon(ok(t, b.hand(t, "mcp", "default"), "hand mcp default").out).fields["default"], "none", "the CLI reads the API's MCP default")
+	equal(t, mcpDefault(dataOf(t, host.post(t, fb.api("/mcp/default"), `{"set":""}`, csrf), "the host clears the MCP default"), "POST clear"), "", "the API clears the fleet's MCP default")
+
 	metaData := dataOf(t, host.get(t, "/api/v1/meta"), "/api/v1/meta answers with the board session")
 	refused(t, anon.get(t, "/api/v1/meta"), 401, "unauthorized", "/api/v1/meta refuses a request without a session")
 	check(t, str(at(metaData, "version")) != "" && len(list(at(metaData, "features"))) > 0, "meta names the version and the features")
+	check(t, slices.Contains(list(at(metaData, "features")), any("mcp")), "meta lists the mcp feature")
 	dataOf(t, host.get(t, "/api/v1/fleets"), "/api/v1/fleets answers with the board session")
 	check(t, strings.Contains(host.get(t, "/api/v1/fleets").body, `"`+id+`"`), "the fleet list holds the fleet")
 	check(t, !strings.Contains(anon.get(t, "/api/v1/fleets").body, id), "the fleet list names no fleet without a session")

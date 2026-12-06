@@ -33,6 +33,10 @@ func TestMain(m *testing.M) {
 	*cli.ScreenWait, *cli.PrefillWait = 300*time.Millisecond, 600*time.Millisecond
 	*cli.APICheckWait, *cli.NoteWait = time.Second, 500*time.Millisecond
 	*cli.LaunchWait, *cli.ExitWait, *cli.KillGrace = 100*time.Millisecond, 300*time.Millisecond, 300*time.Millisecond
+	*cli.MCPBackoff, *cli.MCPIdleTick = 100*time.Millisecond, 100*time.Millisecond
+	if d, err := time.ParseDuration(os.Getenv("HAND_TEST_MCP_BACKOFF")); err == nil {
+		*cli.MCPBackoff = d
+	}
 	if len(os.Args) > 2 && os.Args[1] == "board" && os.Getenv("HAND_TEST_REAL_BOARD") != "" {
 		realBoard()
 	}

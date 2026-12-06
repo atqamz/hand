@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -266,6 +267,8 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 	} else {
 		c.add(harness.PolicyFile, "ok", "")
 	}
+	doctorMCP(ctx, st, c, r.home)
+	doctorMCPServices(ctx, st, c, r.home, r.env.Now())
 	doctorMemory(c, r.home)
 	version, err := r.client(fleet.Session(f.ID)).Version(ctx)
 	server, match := luvus.Match(pin, pinned, version, err)
@@ -302,6 +305,83 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 		c.add("watcher", "warn", "a supervisor runs but no watcher does; a running board starts one within 30 seconds, or run `hand watch`")
 	default:
 		c.add("watcher", "info", "none runs, and none is needed until a supervisor starts")
+	}
+}
+
+func doctorMCP(ctx context.Context, st *state.Store, c *checks, home string) {
+	sets, err := harness.ReadMCPSets(home)
+	if err != nil {
+		c.add("mcp sets", "warn", err.Error())
+		return
+	}
+	var problems []string
+	for _, s := range sets {
+		if s.Error != "" {
+			where := "mcp/" + s.Name + ".json"
+			if s.Name != s.File {
+				where = s.Name + " (mcp/*.json)"
+			}
+			problems = append(problems, where+" is invalid: "+s.Error)
+		}
+	}
+	has := func(name string) bool {
+		return slices.ContainsFunc(sets, func(s harness.MCPSetInfo) bool { return s.File == name })
+	}
+	if defaults, err := st.MCPDefaults(ctx); err != nil {
+		problems = append(problems, err.Error())
+	} else {
+		if d := defaults.Fleet; d != "" && d != harness.MCPNone && !has(d) {
+			shown := harness.MCPName(d, "[hidden]")
+			problems = append(problems, "the fleet default names set "+shown+", which has no mcp/"+shown+".json; fix: `hand mcp default --clear`")
+		}
+		for _, p := range defaults.Projects {
+			if p.Set != harness.MCPNone && !has(p.Set) {
+				shown := harness.MCPName(p.Set, "[hidden]")
+				problems = append(problems, "project "+p.Name+" defaults to set "+shown+", which has no mcp/"+shown+".json; fix: `hand mcp default --project "+p.Name+" --clear`")
+			}
+		}
+	}
+	switch {
+	case len(problems) > 0:
+		c.add("mcp sets", "warn", strings.Join(problems, "; "))
+	case len(sets) == 0:
+		c.add("mcp sets", "info", "create mcp/NAME.json; see docs/vocabulary.md#mcp")
+	default:
+		c.add("mcp sets", "ok", "")
+	}
+	if len(sets) == 0 {
+		return
+	}
+	if fix := harness.MCPSecretsFix(sets); fix != "" {
+		c.add("mcp secrets", "warn", fix)
+	} else {
+		c.add("mcp secrets", "ok", "")
+	}
+}
+
+func doctorMCPServices(ctx context.Context, st *state.Store, c *checks, home string, now time.Time) {
+	services, err := harness.ReadMCPServices(ctx, st, home, now)
+	if err != nil {
+		c.add("mcp service", "warn", err.Error())
+		return
+	}
+	for _, s := range services {
+		row := "mcp service " + s.Shown
+		restarts := fmt.Sprintf("the server restarted %d time(s) in the last hour; %s", s.Restarts, mcpLogHint(s.Name))
+		switch {
+		case s.State == "failed":
+			c.add(row, "warn", fmt.Sprintf("the server keeps failing (%d restarts in 10 minutes) with %d worker(s) attached; %s", harness.MCPFailRestarts, s.Attempts, mcpLogHint(s.Name)))
+		case s.State == "down":
+			c.add(row, "warn", fmt.Sprintf("the service does not answer while %d worker(s) use it; they have no tools until it answers again: a service that is gone starts again with the next `hand attempt start` with its set, and one that still runs is restarting its server or is hung; %s", s.Attempts, mcpLogHint(s.Name)))
+		case s.State == "stopped":
+			c.add(row, "info", "not running; a `hand attempt start` with its set starts it")
+		case s.State == "starting":
+			c.add(row, "info", "starting")
+		case s.Restarts > 0:
+			c.add(row, "warn", restarts)
+		default:
+			c.add(row, "ok", "")
+		}
 	}
 }
 

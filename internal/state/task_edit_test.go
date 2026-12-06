@@ -347,7 +347,7 @@ func TestAVersion28DatabaseMigratesToFormerTitles(t *testing.T) {
 		t.Fatal(err)
 	}
 	stmts := []string{schema}
-	stmts = append(stmts, migrations[:len(migrations)-2]...)
+	stmts = append(stmts, migrations[:len(migrations)-3]...)
 	stmts = append(stmts,
 		`PRAGMA user_version = 28`,
 		`INSERT INTO project(name, repo, created_at) VALUES ('hand', '/home/me/hand', '2026-09-26T00:00:00Z')`,

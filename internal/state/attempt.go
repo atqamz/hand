@@ -445,6 +445,10 @@ func (s *Store) UncleanedAttempts(ctx context.Context) ([]Attempt, error) {
 	return s.queryAttempts(ctx, attemptSelect+` WHERE cleaned_at = '' ORDER BY id`)
 }
 
+func (s *Store) AllAttempts(ctx context.Context) ([]Attempt, error) {
+	return s.queryAttempts(ctx, attemptSelect+` ORDER BY id`)
+}
+
 func (s *Store) LiveAttempts(ctx context.Context) ([]Attempt, error) {
 	return s.queryAttempts(ctx, attemptSelect+` WHERE status IN (?, ?) ORDER BY id`, AttemptLaunching, AttemptRunning)
 }

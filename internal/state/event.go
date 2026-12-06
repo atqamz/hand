@@ -122,6 +122,10 @@ func (s *Store) NoteSkills(ctx context.Context, kind, detail string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error { return emit(tx, s.stamp(), "skills."+kind, 0, detail) })
 }
 
+func (s *Store) NoteMCPService(ctx context.Context, kind, detail string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error { return emit(tx, s.stamp(), "mcp."+kind, 0, detail) })
+}
+
 func (s *Store) InboxPruned(ctx context.Context, detail string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error { return emit(tx, s.stamp(), "inbox.pruned", 0, detail) })
 }
