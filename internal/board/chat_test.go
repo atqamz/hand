@@ -43,7 +43,7 @@ func TestHandLinesAreOneLine(t *testing.T) {
 	fx := newFixture(t)
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
 	claudeLog(t, fx, []string{userRecord(`[hand v1 wake]\ndecision.answered d1`)})
-	contains(t, "hand line", region(get(t, fx.handler(), "/"), "timeline"), `<p class="hand-line" data-no="1"><span class="ring" aria-hidden="true"></span>`, `decision answered <a class="ref" target="_blank" rel="noopener" href="/ref/d1">d1</a>`)
+	contains(t, "hand line", region(get(t, fx.handler(), "/"), "timeline"), `<p class="hand-line" data-no="1"><span class="ring" aria-hidden="true"></span>`, `decision answered d1`)
 	lacks(t, "hand line", region(get(t, fx.handler(), "/"), "timeline"), "wake:")
 }
 
@@ -78,11 +78,13 @@ func TestTheWorkingLineNamesTheSupervisor(t *testing.T) {
 	lacks(t, "working", tl, "printhead")
 }
 
-func TestRefsLinkInDispatches(t *testing.T) {
+func TestRefsStayPlainInDispatches(t *testing.T) {
 	fx := newFixture(t)
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
 	claudeLog(t, fx, []string{userRecord("go"), reply("started t1 for you")})
-	contains(t, "refs", region(get(t, fx.handler(), "/"), "timeline"), `<a class="ref" target="_blank" rel="noopener" href="/ref/t1">t1</a>`)
+	tl := region(get(t, fx.handler(), "/"), "timeline")
+	contains(t, "refs", tl, "started t1 for you")
+	lacks(t, "refs", tl, `class="ref"`, "/ref/")
 }
 
 func at(record, ts string) string {
@@ -133,14 +135,6 @@ func TestWakesGroup(t *testing.T) {
 	if n := strings.Count(group, `<p class="hand-line"`); n != 3 {
 		t.Fatalf("the group holds %d wake lines:\n%s", n, group)
 	}
-}
-
-func TestLaterRefsLeaveTheTabOrder(t *testing.T) {
-	fx := newFixture(t)
-	fx.supervisor(t, state.AttemptRunning, "gen-1")
-	claudeLog(t, fx, []string{userRecord("go"), reply("see t1, t2 and t3")})
-	tl := region(get(t, fx.handler(), "/"), "timeline")
-	contains(t, "refs", tl, `<a class="ref" target="_blank" rel="noopener" href="/ref/t1"`, `<a class="ref" tabindex="-1" target="_blank" rel="noopener" href="/ref/t2"`, `<a class="ref" tabindex="-1" target="_blank" rel="noopener" href="/ref/t3"`)
 }
 
 func TestTheWorkingLineLinksYourMessage(t *testing.T) {
@@ -215,8 +209,8 @@ func TestWakeLinesNameTheKindAndDropDanglingColons(t *testing.T) {
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
 	claudeLog(t, fx, []string{userRecord(`[hand v1 wake]\nattempt.reported a1: r1 progress\nattempt.quiet a1:`)})
 	tl := region(get(t, fx.handler(), "/"), "timeline")
-	contains(t, "wake line", tl, `attempt reported <a class="ref" target="_blank" rel="noopener" href="/ref/a1">a1</a>: `, `progress; attempt quiet <a class="ref" tabindex="-1" target="_blank" rel="noopener" href="/ref/a1">a1</a></span>`)
-	lacks(t, "wake line", tl, "wake:", "</a>:</span>")
+	contains(t, "wake line", tl, `attempt reported a1: `, `progress; attempt quiet a1</span>`)
+	lacks(t, "wake line", tl, "wake:", "a1:</span>")
 }
 
 func TestOperatorBubblesEndOnTheComposerEdge(t *testing.T) {

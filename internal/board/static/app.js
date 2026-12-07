@@ -1289,7 +1289,7 @@
 		const back = dlg.querySelector(".viewer-back");
 		tab.target = "_blank";
 		tab.rel = "noopener";
-		const route = /^\/(?:doc\/.|(?:task\/t|attempt\/a|decision\/d)\d+$|ref\/[tdar]\d+$)/;
+		const route = /^\/doc\/./;
 		const pic = /\.(png|jpe?g|webp|gif)$/i;
 		const stackMax = 20;
 		const pollEvery = 10000;
@@ -1408,7 +1408,7 @@
 			}
 			const to = res.redirected ? viewable(res.url) : null;
 			if (to) {
-				to.hash = u.hash || (/^\/ref\/r\d+$/.test(u.pathname.slice(base.length)) ? `#${u.pathname.split("/").pop()}` : "");
+				to.hash = u.hash;
 				at = to;
 				tab.href = to.href;
 				history.replaceState(entry(to.href, level), "", to.href);

@@ -3,7 +3,6 @@ package board_test
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -117,7 +116,7 @@ func TestQueueOrdersWhatNeedsYou(t *testing.T) {
 	contains(t, "queue", region(body, "queue"), `data-waiting="5"`)
 }
 
-func TestDecisionsAnswerInPlace(t *testing.T) {
+func TestADecisionWaitsInTheQueueUntilItIsAnswered(t *testing.T) {
 	st := open(t)
 	task := active(t, st, "Fix login")
 	if _, err := st.Ask(context.Background(), task.ID, "Keep the old cookie name?"); err != nil {
@@ -125,13 +124,10 @@ func TestDecisionsAnswerInPlace(t *testing.T) {
 	}
 	h := board.New(st, token, board.Options{})
 	q := region(get(t, h, "/"), "queue")
-	contains(t, "decision item", q, `action="/decision/d1/answer" data-fetch`, `name="csrf" value="`+token+`"`, `<textarea name="answer"`, "Keep the old cookie name?")
-	lacks(t, "decision item", q, "data-draft-key", `name="harness"`)
-	if n := strings.Count(q, `type="hidden"`); n != 1 {
-		t.Fatalf("decision form hidden inputs = %d, want only csrf:\n%s", n, q)
-	}
-	if res := post(h, "/decision/d1/answer", url.Values{"answer": {"yes"}}); res.StatusCode != 303 {
-		t.Fatalf("answer = %d", res.StatusCode)
+	contains(t, "decision item", q, `data-kind="decision"`, "Keep the old cookie name?", "<code>hand decision answer d1 \"your answer\"</code>")
+	lacks(t, "decision item", q, "<form", "<textarea", `name="csrf"`)
+	if _, err := st.Answer(context.Background(), 1, "yes", "operator"); err != nil {
+		t.Fatal(err)
 	}
 	if kinds, _, _ := waits(get(t, h, "/")); slices.Contains(kinds, "decision") {
 		t.Fatalf("after the answer the queue holds %q", kinds)
@@ -171,7 +167,7 @@ func TestFailingChecksComeAndGo(t *testing.T) {
 	attempt(t, st, task.ID, state.AttemptInterrupted, "pane gone")
 	h := board.New(st, token, board.Options{})
 	q := region(get(t, h, "/"), "queue")
-	contains(t, "failure item", q, `data-kind="failure"`, `href="/attempt/a1"`, "pane gone")
+	contains(t, "failure item", q, `data-kind="failure"`, "pane gone")
 	attempt(t, st, task.ID, state.AttemptRunning, "")
 	if kinds, _, _ := waits(get(t, h, "/")); slices.Contains(kinds, "failure") {
 		t.Fatalf("a running attempt left the failure in the queue: %q", kinds)
@@ -193,45 +189,6 @@ func TestFailingChecksComeAndGo(t *testing.T) {
 	}
 }
 
-func TestReportsAckInPlace(t *testing.T) {
-	st := open(t)
-	task := active(t, st, "Docs")
-	a := attempt(t, st, task.ID, state.AttemptRunning, "")
-	if _, err := st.AddReport(context.Background(), a.ID, state.ReportDone, "Docs written\n**All** pages"); err != nil {
-		t.Fatal(err)
-	}
-	h := board.New(st, token, board.Options{})
-	q := region(get(t, h, "/"), "queue")
-	contains(t, "report item", q, `data-kind="report"`, `action="/report/r1/ack" data-fetch`, "<strong>All</strong>", ">Mark read</button>")
-	if res := post(h, "/report/r1/ack", nil); res.StatusCode != 303 {
-		t.Fatalf("ack = %d", res.StatusCode)
-	}
-	if kinds, _, _ := waits(get(t, h, "/")); slices.Contains(kinds, "report") {
-		t.Fatalf("after the ack the queue holds %q", kinds)
-	}
-}
-
-func TestAnInterruptedSupervisorAsksToResume(t *testing.T) {
-	fx := newFixture(t)
-	fx.supervisor(t, state.AttemptInterrupted, "gen-1")
-	body := get(t, fx.handler(), "/")
-	kinds, refs, _ := waits(body)
-	if !slices.Equal(kinds, []string{"resume"}) || !slices.Equal(refs, []string{"s1"}) {
-		t.Fatalf("queue = %q %q", kinds, refs)
-	}
-	contains(t, "resume item", region(body, "queue"), `action="/supervisor/resume" data-fetch`, `action="/supervisor/start" data-fetch`)
-	contains(t, "console region", region(body, "console"), `action="/supervisor/resume"`)
-	fx.options.Controls = false
-	lacks(t, "read-only resume item", region(get(t, fx.handler(), "/"), "queue"), `action="/supervisor/resume"`)
-	stopped := newFixture(t)
-	stopped.supervisor(t, state.AttemptStopped, "gen-1")
-	body = get(t, stopped.handler(), "/")
-	if kinds, _, _ := waits(body); len(kinds) != 0 {
-		t.Fatalf("a supervisor stopped on purpose waits: %q", kinds)
-	}
-	contains(t, "stopped console", region(body, "console"), `action="/supervisor/resume"`)
-}
-
 func TestLongWaitingContentIsBounded(t *testing.T) {
 	st := open(t)
 	task := active(t, st, "Big report")
@@ -244,7 +201,7 @@ func TestLongWaitingContentIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := region(get(t, board.New(st, token, board.Options{}), "/"), "queue")
-	contains(t, "report excerpt", q, "line 13", `href="/task/t1#r1"`, "read more")
+	contains(t, "report excerpt", q, "line 13")
 	lacks(t, "report excerpt", q, "line 14")
 	fx := newFixture(t)
 	fx.status = "blocked"
@@ -288,6 +245,46 @@ func TestLongWaitingContentIsBounded(t *testing.T) {
 			t.Fatalf("board.css lacks %q", want)
 		}
 	}
+}
+
+func TestAReportWaitsInTheQueueUntilItIsRead(t *testing.T) {
+	st := open(t)
+	task := active(t, st, "Docs")
+	a := attempt(t, st, task.ID, state.AttemptRunning, "")
+	if _, err := st.AddReport(context.Background(), a.ID, state.ReportDone, "Docs written\n**All** pages"); err != nil {
+		t.Fatal(err)
+	}
+	h := board.New(st, token, board.Options{})
+	q := region(get(t, h, "/"), "queue")
+	contains(t, "report item", q, `data-kind="report"`, "<strong>All</strong>")
+	lacks(t, "report item", q, "<form", "Mark read")
+	if _, err := st.AckReport(context.Background(), 1, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if kinds, _, _ := waits(get(t, h, "/")); slices.Contains(kinds, "report") {
+		t.Fatalf("after the ack the queue holds %q", kinds)
+	}
+}
+
+func TestAnInterruptedSupervisorAsksToResume(t *testing.T) {
+	fx := newFixture(t)
+	fx.supervisor(t, state.AttemptInterrupted, "gen-1")
+	body := get(t, fx.handler(), "/")
+	kinds, refs, _ := waits(body)
+	if !slices.Equal(kinds, []string{"resume"}) || !slices.Equal(refs, []string{"s1"}) {
+		t.Fatalf("queue = %q %q", kinds, refs)
+	}
+	contains(t, "resume item", region(body, "queue"), `action="/supervisor/resume" data-fetch`, `action="/supervisor/start" data-fetch`)
+	contains(t, "console region", region(body, "console"), `action="/supervisor/resume"`)
+	fx.options.Controls = false
+	lacks(t, "read-only resume item", region(get(t, fx.handler(), "/"), "queue"), `action="/supervisor/resume"`)
+	stopped := newFixture(t)
+	stopped.supervisor(t, state.AttemptStopped, "gen-1")
+	body = get(t, stopped.handler(), "/")
+	if kinds, _, _ := waits(body); len(kinds) != 0 {
+		t.Fatalf("a supervisor stopped on purpose waits: %q", kinds)
+	}
+	contains(t, "stopped console", region(body, "console"), `action="/supervisor/resume"`)
 }
 
 func TestTheQueueShowsAtMostFifty(t *testing.T) {

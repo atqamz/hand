@@ -1043,28 +1043,6 @@ func TestAPairedPhoneReadsTheAPIAndAnswersADecision(t *testing.T) {
 	}
 }
 
-func TestAPageRecordsAPairedPhoneByNameLikeTheAPI(t *testing.T) {
-	r := newPeerRig(t, "alpha")
-	f := r.fleets[0]
-	seed(t, f.st)
-	c := r.as(peerA)
-	companion := r.mustPair(c, f)
-	csrf := r.csrfOf(c, f, companion)
-	if rep := c.do("POST", "/"+f.id+"/decision/d1/answer", url.Values{"csrf": {csrf}, "answer": {"yes"}}, nil, companion); rep.Code >= 400 {
-		t.Fatalf("page answer = %d:\n%s", rep.Code, rep.Body)
-	}
-	if rep := c.do("POST", "/"+f.id+"/report/r1/ack", url.Values{"csrf": {csrf}}, nil, companion); rep.Code >= 400 {
-		t.Fatalf("page ack = %d:\n%s", rep.Code, rep.Body)
-	}
-	var d apiReply[board.APIDecisionDetail]
-	var rp apiReply[board.APIReportDetail]
-	_ = json.Unmarshal([]byte(r.apiGet(c, f, "decision/d1", nil, companion).Body), &d)
-	_ = json.Unmarshal([]byte(r.apiGet(c, f, "report/r1", nil, companion).Body), &rp)
-	if d.Data.Decision.AnsweredBy != "phone (Pixel)" || rp.Data.Report.AckedBy != "phone (Pixel)" {
-		t.Fatalf("answered_by %q, acked_by %q", d.Data.Decision.AnsweredBy, rp.Data.Report.AckedBy)
-	}
-}
-
 func TestThePeerListenerRefusesTheAPIToAnUnpairedPeerAnAnonymousDeviceAndARevokedPhone(t *testing.T) {
 	r := newPeerRig(t, "alpha")
 	f := r.fleets[0]

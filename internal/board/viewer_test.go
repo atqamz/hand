@@ -2,7 +2,6 @@ package board_test
 
 import (
 	"context"
-	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,7 +16,7 @@ func TestTheViewerDialogSitsAfterTheToastOutsideEveryRegion(t *testing.T) {
 	fx := newFixture(t)
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
 	h := fx.handler()
-	for _, page := range []string{"/", "/tasks", "/missing/page"} {
+	for _, page := range []string{"/", "/supervisor", "/missing/page"} {
 		body := request(h, "GET", page, nil, true).Body.String()
 		if n := strings.Count(body, "<dialog"); n != 1 {
 			t.Fatalf("%s holds %d dialogs", page, n)
@@ -42,24 +41,6 @@ func TestTheViewerDialogSitsAfterTheToastOutsideEveryRegion(t *testing.T) {
 		for _, name := range []string{"status", "console", "timeline", "queue", "tasks"} {
 			lacks(t, page+" "+name, region(body, name), `id="viewer"`, "<dialog")
 		}
-	}
-}
-
-func TestEveryLinkToTheViewerKeepsItsHrefAndNewTab(t *testing.T) {
-	st := open(t)
-	home := fleetFolder(t, map[string]string{"reports/t1/design.md": design, "reports/t1/run.log": "ok\n"})
-	task := active(t, st, "Export")
-	a := attempt(t, st, task.ID, state.AttemptRunning, "")
-	if _, err := st.AddReport(context.Background(), a.ID, state.ReportProgress, "The log is "+home+"/reports/t1/run.log\n\nDelivered: "+home+"/reports/t1/design.md"); err != nil {
-		t.Fatal(err)
-	}
-	page := get(t, board.New(st, token, board.Options{Home: home}), "/task/t1")
-	links := regexp.MustCompile(`<a [^>]*href="/doc/[^"]*"[^>]*>`).FindAllString(page, -1)
-	if len(links) < 3 {
-		t.Fatalf("task page holds %d viewer links:\n%s", len(links), page)
-	}
-	for _, l := range links {
-		contains(t, "link", l, `target="_blank" rel="noopener"`)
 	}
 }
 
@@ -91,7 +72,7 @@ func TestTheViewerDialogOpensThingsInPlace(t *testing.T) {
 		`tab.target = "_blank";`,
 		`const within = (id) => id && [...pane.querySelectorAll("[id]")].find((el) => el.id === id);`,
 		"const to = res.redirected ? viewable(res.url) : null;",
-		"to.hash = u.hash || (/^\\/ref\\/r\\d+$/.test(u.pathname.slice(base.length)) ? `#${u.pathname.split(\"/\").pop()}` : \"\");")
+		"to.hash = u.hash;")
 	lacks(t, "app.js", js, "docURL", "document.getElementById(u.hash", "document.getElementById(a.hash")
 }
 
@@ -104,15 +85,15 @@ func TestTheViewerRouteTable(t *testing.T) {
 	}
 	route := regexp.MustCompile(m[1])
 	for path, want := range map[string]bool{
-		"/task/t1":                    true,
-		"/task/t420":                  true,
-		"/attempt/a1":                 true,
-		"/attempt/a12":                true,
-		"/decision/d3":                true,
-		"/ref/t1":                     true,
-		"/ref/a2":                     true,
-		"/ref/d3":                     true,
-		"/ref/r4":                     true,
+		"/task/t1":                    false,
+		"/task/t420":                  false,
+		"/attempt/a1":                 false,
+		"/attempt/a12":                false,
+		"/decision/d3":                false,
+		"/ref/t1":                     false,
+		"/ref/a2":                     false,
+		"/ref/d3":                     false,
+		"/ref/r4":                     false,
 		"/doc/reports/t1/design.md":   true,
 		"/doc/shots":                  true,
 		"/doc/inbox/20261001-1-a.pdf": true,
@@ -142,32 +123,6 @@ func TestTheViewerRouteTable(t *testing.T) {
 	} {
 		if got := route.MatchString(path); got != want {
 			t.Errorf("route %s = %v, want %v", path, got, want)
-		}
-	}
-}
-
-func TestEveryViewerRouteAnswersWithAThreadPage(t *testing.T) {
-	m := routeLiteral.FindStringSubmatch(asset(t, "app.js"))
-	if m == nil {
-		t.Fatal("app.js has no route pattern")
-	}
-	route := regexp.MustCompile(m[1])
-	st := open(t)
-	seed(t, st)
-	h := board.New(st, token, board.Options{})
-	for _, path := range []string{"/task/t1", "/attempt/a1", "/decision/d1"} {
-		if !route.MatchString(path) {
-			t.Errorf("%s is not a viewer route", path)
-		}
-		contains(t, path, get(t, h, path), `<main class="thread`)
-	}
-	for ref, to := range map[string]string{"t1": "/task/t1", "a1": "/attempt/a1", "d1": "/decision/d1", "r1": "/task/t1#r1"} {
-		rec := request(h, "GET", "/ref/"+ref, nil, true)
-		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != to {
-			t.Errorf("/ref/%s = %d to %q, want %q", ref, rec.Code, rec.Header().Get("Location"), to)
-		}
-		if !route.MatchString("/ref/"+ref) || !route.MatchString(strings.SplitN(to, "#", 2)[0]) {
-			t.Errorf("/ref/%s or %s is not a viewer route", ref, to)
 		}
 	}
 }
@@ -279,35 +234,6 @@ func TestTheViewerDialogPostTable(t *testing.T) {
 
 var postForm = regexp.MustCompile(`<form\b[^>]*\bmethod="post"[^>]*>`)
 var formAction = regexp.MustCompile(`\baction="([^"]*)"`)
-
-func TestEveryPostFormOnAThingsPageIsInTheDialogTable(t *testing.T) {
-	table := postTable(t)
-	st := open(t)
-	seed(t, st)
-	h := board.New(st, token, board.Options{})
-	if _, err := st.Ask(context.Background(), 1, "Second?"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Answer(context.Background(), 2, "yes", "operator"); err != nil {
-		t.Fatal(err)
-	}
-	seen := map[string]bool{}
-	for _, path := range []string{"/task/t1", "/attempt/a1", "/decision/d1", "/decision/d2"} {
-		for _, f := range postForm.FindAllString(get(t, h, path), -1) {
-			m := formAction.FindStringSubmatch(f)
-			if m == nil {
-				t.Fatalf("%s: a post form with no action: %s", path, f)
-			}
-			if !table.MatchString(m[1]) {
-				t.Errorf("%s: the form posting to %s is not in the dialog table, so the dialog would freeze it", path, m[1])
-			}
-			seen[regexp.MustCompile(`\d+`).ReplaceAllString(m[1], "N")] = true
-		}
-	}
-	if len(seen) != 2 || !seen["/decision/dN/answer"] || !seen["/report/rN/ack"] {
-		t.Errorf("the posting forms on a task, attempt, decision or report page are %v, want the answer and Mark read only", seen)
-	}
-}
 
 func TestTheViewerDialogPostsThroughItsTable(t *testing.T) {
 	js := asset(t, "app.js")

@@ -2,27 +2,12 @@ package board
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
 )
-
-func shown(s string) string {
-	var out strings.Builder
-	for _, r := range strings.ReplaceAll(s, "\r\n", "\n") {
-		if bidi(r) || unicode.IsControl(r) && r != '\n' && r != '\t' || r == 0x2028 || r == 0x2029 {
-			fmt.Fprintf(&out, "U+%04X", r)
-		} else {
-			out.WriteRune(r)
-		}
-	}
-	return out.String()
-}
 
 func attemptState(a state.Attempt, done map[int64]bool) string {
 	switch {
@@ -34,24 +19,6 @@ func attemptState(a state.Attempt, done map[int64]bool) string {
 		return "passing"
 	}
 	return "idle"
-}
-
-func (b *Board) attempt(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id, err := pathID(r, "a")
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	v, err := b.buildAttempt(ctx, id)
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	b.render(w, http.StatusOK, "attempt.html", map[string]any{
-		"Title": state.AttemptRef(id), "Page": "attempt", "Fleets": b.fleets(ctx), "Detail": v,
-		"StripData": b.stripData(ctx), "Token": b.csrf(ctx), "Titles": b.refTitle(ctx),
-	})
 }
 
 type workerView struct {

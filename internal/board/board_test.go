@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -155,14 +154,13 @@ func TestIndexShowsOneCheckPerOpenTask(t *testing.T) {
 	for _, want := range []string{
 		"Fix login", `a1 <span class="model">claude sonnet</span></span><span class="meta"> · running</span>`,
 		"r1", "Cookie fixed", `href="https://github.com/atqamz/hand/pull/42"`,
-		"Keep the old cookie name?", `href="/decision/d1"`, "Write docs",
-		`action="/report/r1/ack"`, `name="csrf" value="` + token + `"`,
+		"Keep the old cookie name?", "Write docs",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("index missing %q:\n%s", want, body)
 		}
 	}
-	for _, want := range []string{"Old chore", "Finished", `href="/tasks">Browse finished tasks (1)`} {
+	for _, want := range []string{"Old chore", "Finished", "1 finished"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("rail lacks %q", want)
 		}
@@ -180,80 +178,6 @@ func TestBoardEscapesUserText(t *testing.T) {
 	body := request(board.New(st, token, board.Options{}), "GET", "/", nil, true).Body.String()
 	if strings.Contains(body, "<script>alert") || strings.Contains(body, "<img src=x") || !strings.Contains(body, "&lt;script&gt;") {
 		t.Fatalf("user text not escaped:\n%s", body)
-	}
-}
-
-func TestTaskPageShowsPlanReportsAndEvents(t *testing.T) {
-	st := open(t)
-	seed(t, st)
-	h := board.New(st, token, board.Options{})
-	body := request(h, "GET", "/task/t1", nil, true).Body.String()
-	for _, want := range []string{"<ol><li>reproduce</li><li>fix the cookie</li></ol>", `PR: <a href="https://github.com/atqamz/hand/pull/42"`, "attempt reported", "decision asked"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("task page missing %q:\n%s", want, body)
-		}
-	}
-	if rec := request(h, "GET", "/task/t99", nil, true); rec.Code != http.StatusNotFound {
-		t.Fatalf("missing task = %d", rec.Code)
-	}
-	if rec := request(h, "GET", "/task/nope", nil, true); rec.Code != http.StatusNotFound {
-		t.Fatalf("bad id = %d", rec.Code)
-	}
-}
-
-func TestAReportWithoutAnAttemptNamesNoAttempt(t *testing.T) {
-	st := open(t)
-	ctx := context.Background()
-	if _, err := st.AddProject(ctx, "hand", handRepo, ""); err != nil {
-		t.Fatal(err)
-	}
-	task, err := st.AddTask(ctx, "hand", "Paperwork", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.AddTaskReport(ctx, task.ID, state.ReportDone, "Drafted"); err != nil {
-		t.Fatal(err)
-	}
-	h := board.New(st, token, board.Options{})
-	for _, path := range []string{"/task/" + state.TaskRef(task.ID), "/"} {
-		body := request(h, "GET", path, nil, true).Body.String()
-		if !strings.Contains(body, "Drafted") {
-			t.Fatalf("%s does not show the report:\n%s", path, body)
-		}
-		for _, bad := range []string{"/attempt/a0", ">a0<", "a0 · done", `<span class="meta">from `} {
-			if strings.Contains(body, bad) {
-				t.Fatalf("%s names an attempt that does not exist (%q):\n%s", path, bad, body)
-			}
-		}
-	}
-}
-
-func TestTaskPageCanAckEveryUnreadReport(t *testing.T) {
-	st := open(t)
-	seed(t, st)
-	if _, err := st.AddReport(context.Background(), 1, state.ReportProgress, "halfway"); err != nil {
-		t.Fatal(err)
-	}
-	body := request(board.New(st, token, board.Options{}), "GET", "/task/t1", nil, true).Body.String()
-	if !strings.Contains(body, `action="/report/r1/ack"`) || !strings.Contains(body, `action="/report/r2/ack"`) {
-		t.Fatalf("task page cannot ack every unread report:\n%s", body)
-	}
-}
-
-func TestTaskPageSaysWhenHistoryIsCut(t *testing.T) {
-	st := open(t)
-	seed(t, st)
-	ctx := context.Background()
-	for i := range 55 {
-		if _, err := st.AddReport(ctx, 1, state.ReportProgress, "step "+strconv.Itoa(i)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	body := request(board.New(st, token, board.Options{}), "GET", "/task/t1", nil, true).Body.String()
-	for _, want := range []string{"Older reports are not shown", "Only the latest 50 events are shown"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("task page missing %q", want)
-		}
 	}
 }
 
@@ -288,20 +212,6 @@ func TestIndexShowsActiveTasksBeforeOldInboxTasks(t *testing.T) {
 	_, _ = st.Transition(ctx, late.ID, state.StatusActive)
 	if body := request(board.New(st, token, board.Options{}), "GET", "/", nil, true).Body.String(); !strings.Contains(body, "Urgent active work") {
 		t.Fatal("a newer active task was pushed out by older inbox tasks")
-	}
-}
-
-func TestTaskPageCanAckOlderUnreadReports(t *testing.T) {
-	st := open(t)
-	seed(t, st)
-	ctx := context.Background()
-	for i := range 55 {
-		if _, err := st.AddReport(ctx, 1, state.ReportProgress, "step "+strconv.Itoa(i)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if body := request(board.New(st, token, board.Options{}), "GET", "/task/t1", nil, true).Body.String(); !strings.Contains(body, `action="/report/r1/ack"`) {
-		t.Fatal("an unread report older than the history window cannot be acknowledged")
 	}
 }
 

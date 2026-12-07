@@ -16,9 +16,7 @@ type needsView struct {
 	Base         string
 	Token        string
 	Local        func(string) string
-	Titles       func(string) string
 	Multi        bool
-	Notice       string
 	Waits        []waiting
 	Waiting      int
 	More         int
@@ -41,31 +39,6 @@ func view(root needsView, w waiting, open bool) waitView {
 	return waitView{R: root, W: w, Open: open}
 }
 
-type decideRoot struct {
-	Base   string
-	Token  string
-	Notice string
-}
-
-type decidePick struct {
-	R     decideRoot
-	D     state.Decision
-	Needs bool
-}
-
-func pick(root any, d state.Decision, needs bool) decidePick {
-	var r decideRoot
-	switch root := root.(type) {
-	case needsView:
-		r = decideRoot{Base: root.Base, Token: root.Token, Notice: root.Notice}
-	case map[string]any:
-		r.Base, _ = root["Base"].(string)
-		r.Token, _ = root["Token"].(string)
-		r.Notice, _ = root["Notice"].(string)
-	}
-	return decidePick{R: r, D: d, Needs: needs}
-}
-
 var clearedKinds = []string{"decision.answered", "report.acked", "supervisor.keys", "attempt.keys"}
 
 func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView, c viewContext) (needsView, error) {
@@ -75,7 +48,6 @@ func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView, c vi
 		Base:           c.Base,
 		Token:          c.Token,
 		Local:          c.Local,
-		Titles:         c.Titles,
 		Multi:          c.Multi,
 	}
 	counts, err := b.st.CountTasks(ctx)

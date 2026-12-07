@@ -2,7 +2,6 @@ package board_test
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -51,65 +50,6 @@ func TestDeliverables(t *testing.T) {
 	}
 }
 
-func TestTaskCardChipsByKind(t *testing.T) {
-	st := open(t)
-	ctx := context.Background()
-	task := active(t, st, "Mixed deliverables")
-	a := attempt(t, st, task.ID, state.AttemptRunning, "")
-	for _, body := range []string{
-		"First.\nDelivered: https://github.com/atqamz/hand/pull/800",
-		"Second.\nDelivered: https://gitlab.com/g/p/-/merge_requests/4\nDelivered: https://docs.example.com/q3\nDelivered: /home/me/out/notes.md",
-		"Old style https://github.com/atqamz/hand/pull/9",
-	} {
-		if _, err := st.AddReport(ctx, a.ID, state.ReportProgress, body); err != nil {
-			t.Fatal(err)
-		}
-	}
-	slug := get(t, board.New(st, token, board.Options{}), "/task/t1")
-	var seen []string
-	for _, want := range []string{
-		`<a class="badge" data-tone="link" href="https://github.com/atqamz/hand/pull/9" target="_blank" rel="noopener noreferrer">PR</a>`,
-		`<span class="file" title="/home/me/out/notes.md">file: notes.md</span>`,
-		`<a class="badge" data-tone="link" href="https://docs.example.com/q3" target="_blank" rel="noopener noreferrer">link</a>`,
-		`<a class="badge" data-tone="link" href="https://gitlab.com/g/p/-/merge_requests/4" target="_blank" rel="noopener noreferrer">MR</a>`,
-		`<a class="badge" data-tone="link" href="https://github.com/atqamz/hand/pull/800" target="_blank" rel="noopener noreferrer">PR</a>`,
-	} {
-		i := strings.Index(slug, want)
-		if i < 0 {
-			t.Fatalf("task page lacks %q:\n%s", want, slug)
-		}
-		seen = append(seen, want)
-		if len(seen) > 1 && i < strings.Index(slug, seen[len(seen)-2]) {
-			t.Fatalf("chips are not newest first at %q", want)
-		}
-	}
-	if strings.Contains(slug, `href="/home/me/out/notes.md"`) {
-		t.Fatalf("a path chip is a link:\n%s", slug)
-	}
-}
-
-func TestPathChipIsEscapedText(t *testing.T) {
-	home := fleetFolder(t, map[string]string{"reports/a&b'c.md": "x"})
-	odd := filepath.Join(home, "reports", "a&b'c.md")
-	for _, c := range []struct{ name, ref, want, not string }{
-		{"outside", `/tmp/a<b&c"d.md`, `<span class="file" title="/tmp/a&lt;b&amp;c&#34;d.md">file: a&lt;b&amp;c&#34;d.md</span>`, "a<b"},
-		{"missing", filepath.Join(home, `gone<b&c"d.md`), `<span class="file" title="` + filepath.Join(home, "gone&lt;b&amp;c&#34;d.md") + `">file: gone&lt;b&amp;c&#34;d.md</span>`, "gone<b"},
-		{"inside", odd, `<a class="file" href="/doc/reports/a&amp;b%27c.md" title="` + filepath.Join(home, "reports", "a&amp;b&#39;c.md") + `" target="_blank" rel="noopener">file: a&amp;b&#39;c.md</a>`, "a&b'c"},
-	} {
-		st := open(t)
-		task := active(t, st, "Odd path")
-		a := attempt(t, st, task.ID, state.AttemptRunning, "")
-		if _, err := st.AddReport(context.Background(), a.ID, state.ReportProgress, "Delivered: "+c.ref); err != nil {
-			t.Fatal(err)
-		}
-		h := board.New(st, token, board.Options{Home: home})
-		for _, page := range []string{get(t, h, "/task/t1"), checks(get(t, h, "/"))["t1"]} {
-			contains(t, c.name, page, c.want)
-			lacks(t, c.name, page, c.not, `href="/tmp`, `href="`+home)
-		}
-	}
-}
-
 func TestQueueRowShowsTheNewestDeliverableOnly(t *testing.T) {
 	st := open(t)
 	ctx := context.Background()
@@ -123,24 +63,6 @@ func TestQueueRowShowsTheNewestDeliverableOnly(t *testing.T) {
 	row := checks(get(t, board.New(st, token, board.Options{}), "/"))["t1"]
 	if n := strings.Count(row, `data-tone="link"`); n != 1 || !strings.Contains(row, `href="https://docs.example.com/b" target="_blank" rel="noopener noreferrer">link</a>`) {
 		t.Fatalf("row = %s", row)
-	}
-}
-
-func TestOldReportWithOnlyAPullRequestKeepsItsPRChip(t *testing.T) {
-	st := open(t)
-	ctx := context.Background()
-	task := active(t, st, "Old report")
-	a := attempt(t, st, task.ID, state.AttemptRunning, "")
-	if _, err := st.AddReport(ctx, a.ID, state.ReportDone, "Cookie fixed\nPR: https://github.com/atqamz/hand/pull/42"); err != nil {
-		t.Fatal(err)
-	}
-	h := board.New(st, token, board.Options{})
-	want := `<a class="badge" data-tone="link" href="https://github.com/atqamz/hand/pull/42" target="_blank" rel="noopener noreferrer">PR</a>`
-	if row := checks(get(t, h, "/"))["t1"]; !strings.Contains(row, want) {
-		t.Fatalf("row lacks the PR chip: %s", row)
-	}
-	if page := get(t, h, "/task/t1"); !strings.Contains(page, want) {
-		t.Fatalf("task page lacks the PR chip:\n%s", page)
 	}
 }
 
@@ -192,26 +114,4 @@ func TestNewestMergesReportsAndSupervisorEventsByTime(t *testing.T) {
 	if got := board.Newest(nil, nil); got != nil {
 		t.Fatalf("none = %v", got)
 	}
-}
-
-func TestSupervisorDeliverablesShowOnTheCardAndTaskPage(t *testing.T) {
-	st := open(t)
-	ctx := context.Background()
-	task := active(t, st, "Supervisor made a PDF")
-	if _, err := st.Transition(ctx, task.ID, state.StatusDone, state.TransitionOpts{Delivered: []string{"/home/me/out/brief.pdf", "https://docs.example.com/brief"}}); err != nil {
-		t.Fatal(err)
-	}
-	h := board.New(st, token, board.Options{})
-	link := `<a class="badge" data-tone="link" href="https://docs.example.com/brief" target="_blank" rel="noopener noreferrer">link</a>`
-	file := `<span class="file" title="/home/me/out/brief.pdf">file: brief.pdf</span>`
-	for name, row := range map[string]string{"fleet": checks(get(t, h, "/"))["t1"], "tasks": get(t, h, "/tasks")} {
-		if !strings.Contains(row, link) || strings.Contains(row, file) {
-			t.Fatalf("%s card does not show only the newest deliverable: %s", name, row)
-		}
-	}
-	page := get(t, h, "/task/t1")
-	if l, f := strings.Index(page, link), strings.Index(page, file); l < 0 || f < l {
-		t.Fatalf("task page does not list both, newest first:\n%s", page)
-	}
-	contains(t, "task page", page, `<span class="url">/home/me/out/brief.pdf</span>`, `<span class="url">https://docs.example.com/brief</span>`)
 }

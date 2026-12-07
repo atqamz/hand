@@ -385,7 +385,7 @@ func (b *Board) doc(w http.ResponseWriter, r *http.Request) {
 			data["Notice"] = notText
 			break
 		}
-		data["Body"] = markdown.RenderDoc(string(md), b.o.Base, b.refTitle(ctx), b.local())
+		data["Body"] = markdown.RenderDoc(string(md), b.local())
 	case "html":
 		data["Frame"] = map[string]string{"Src": self + "?frame", "Kind": "html"}
 	case "svg":

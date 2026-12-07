@@ -1,7 +1,6 @@
 package board_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -68,16 +67,11 @@ func TestArchiveDayGroupsFollowTheBoardZone(t *testing.T) {
 			if len(got.Groups) != len(c.want) {
 				t.Fatalf("groups = %+v, want %+v", got.Groups, c.want)
 			}
-			body := get(t, h, "/tasks")
 			for i, g := range got.Groups {
 				have := dayGroup{g.Day, g.Name, g.Count}
 				if have != c.want[i] {
 					t.Fatalf("group %d = %+v, want %+v", i, have, c.want[i])
 				}
-				contains(t, "archive page", body, `<h3 class="group">`+strings.ReplaceAll(g.Name, "+", "&#43;")+` <span class="badge">`)
-			}
-			for _, v := range c.times {
-				contains(t, "row clock", body, `datetime="`+v+`" data-clock>`+at(v).In(loc).Format("15:04")+`</time>`)
 			}
 		})
 	}

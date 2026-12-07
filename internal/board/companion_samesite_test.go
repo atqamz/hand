@@ -66,7 +66,7 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	}
 	seq, devices, decision, report := before()
 
-	reads := []string{"/", "/tasks", "/task/t1", "/attempt/a1", "/ref/t1", "/decision/d1", "/pair", "/doc/", "/inbox/20261022-120000-1.png", "/static/app.js"}
+	reads := []string{"/", "/supervisor", "/pair", "/doc/", "/inbox/20261022-120000-1.png", "/static/app.js"}
 	for _, path := range reads {
 		for _, method := range []string{"GET", "HEAD"} {
 			if rec := p.do(method, path, nil, companion, viaServe); rec.Code >= 500 {
@@ -84,7 +84,7 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	}
 	p.h.ServeHTTP(httptest.NewRecorder(), req)
 
-	actions := []string{"/decision/d1/answer", "/report/r1/ack", "/supervisor/start", "/supervisor/resume", "/supervisor/stop", "/supervisor/interrupt", "/supervisor/force", "/supervisor/keys", "/supervisor/send", "/supervisor/image", "/supervisor/switch", "/models/refresh", "/attempt/a1/keys"}
+	actions := []string{"/supervisor/start", "/supervisor/resume", "/supervisor/stop", "/supervisor/interrupt", "/supervisor/force", "/supervisor/keys", "/supervisor/send", "/supervisor/image", "/supervisor/switch", "/models/refresh", "/attempt/a1/keys"}
 	for _, path := range actions {
 		for _, method := range []string{"GET", "HEAD"} {
 			if rec := p.do(method, path, nil, companion, viaServe); rec.Code != http.StatusMethodNotAllowed {
@@ -107,15 +107,13 @@ func TestAPhonePostNeedsItsTokenWhateverCookieItCarries(t *testing.T) {
 	seed(t, p.fx.st)
 	companion, other := p.pair(), p.pair()
 	own := csrfRe.FindStringSubmatch(p.do("GET", "/", nil, companion, viaServe).Body.String())[1]
-	ctx := context.Background()
 
 	routes := []struct {
 		name, path string
 		form       url.Values
 		done       int
 	}{
-		{"answer", "/decision/d1/answer", url.Values{"answer": {"yes"}}, http.StatusSeeOther},
-		{"ack", "/report/r1/ack", url.Values{}, http.StatusSeeOther},
+		{"stop", "/supervisor/stop", url.Values{}, http.StatusSeeOther},
 	}
 	with := func(form url.Values, key, value string) url.Values {
 		out := url.Values{}
@@ -142,12 +140,6 @@ func TestAPhonePostNeedsItsTokenWhateverCookieItCarries(t *testing.T) {
 			}
 		}
 	}
-	if d, _ := p.fx.st.Decision(ctx, 1); d.Status != state.DecisionOpen {
-		t.Fatalf("a refused POST answered the decision: %+v", d)
-	}
-	if rep, _ := p.fx.st.Report(ctx, 1); rep.AckedAt != "" {
-		t.Fatalf("a refused POST acknowledged the report: %+v", rep)
-	}
 	if rec := p.do("GET", "/", nil, companion, viaServe); rec.Code != http.StatusOK {
 		t.Fatalf("a refused POST signed the phone out = %d", rec.Code)
 	}
@@ -156,9 +148,6 @@ func TestAPhonePostNeedsItsTokenWhateverCookieItCarries(t *testing.T) {
 		if rec := p.do("POST", r.path, with(r.form, "csrf", own), companion, viaServe); rec.Code != r.done {
 			t.Errorf("%s with its token = %d, want %d", r.name, rec.Code, r.done)
 		}
-	}
-	if d, _ := p.fx.st.Decision(ctx, 1); d.Status != state.DecisionAnswered {
-		t.Fatalf("the decision after its own token: %+v", d)
 	}
 }
 

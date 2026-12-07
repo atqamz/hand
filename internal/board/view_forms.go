@@ -8,8 +8,3 @@ type startForm struct {
 type resumeForm struct {
 	Base, Token, Starting string
 }
-
-type ackForm struct {
-	Base, Token, Ref string
-	Fetch            bool
-}

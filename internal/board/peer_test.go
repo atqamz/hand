@@ -235,7 +235,7 @@ func TestAPairedPeerReachesTheWholeBoardWithControls(t *testing.T) {
 	f := r.fleets[0]
 	c := r.as(peerA)
 	companion := r.mustPair(c, f)
-	for _, path := range []string{"/" + f.id + "/", "/" + f.id + "/api/v1/status", "/" + f.id + "/tasks"} {
+	for _, path := range []string{"/" + f.id + "/", "/" + f.id + "/api/v1/status", "/" + f.id + "/supervisor"} {
 		if rep := c.do("GET", path, nil, nil, companion); rep.Code != http.StatusOK {
 			t.Fatalf("%s = %d", path, rep.Code)
 		}
@@ -362,7 +362,7 @@ func TestThePeerListenerNeverTakesTheHostToken(t *testing.T) {
 	if rep := c.do("GET", "/"+b.id+"/?token="+b.token, nil, nil, companion); rep.Code != http.StatusForbidden || len(rep.Cookies) != 0 {
 		t.Fatalf("a paired peer logged in to another fleet with its token: %d, %d cookies", rep.Code, len(rep.Cookies))
 	}
-	if rep := c.do("GET", "/"+b.id+"/tasks", nil, nil, companion, r.host(b)); rep.Code != http.StatusForbidden {
+	if rep := c.do("GET", "/"+b.id+"/supervisor", nil, nil, companion, r.host(b)); rep.Code != http.StatusForbidden {
 		t.Fatalf("a paired peer opened another fleet with its host cookie: %d", rep.Code)
 	}
 	if rep := c.do("GET", "/"+a.id+"/api/v1/phone", nil, nil, companion, r.host(a)); rep.Code != http.StatusForbidden {
@@ -623,7 +623,7 @@ func TestAPairedConnectionHasNoCap(t *testing.T) {
 	companion := r.mustPair(c, f)
 	pad := map[string]string{"X-Pad": strings.Repeat("p", 8000)}
 	for i := 0; i < 100; i++ {
-		if rep, err := c.send("GET", "/"+f.id+"/tasks", nil, pad, companion); err != nil || rep.Code != http.StatusOK {
+		if rep, err := c.send("GET", "/"+f.id+"/supervisor", nil, pad, companion); err != nil || rep.Code != http.StatusOK {
 			t.Fatalf("request %d = %v, %v", i+1, rep.Code, err)
 		}
 	}
@@ -793,7 +793,7 @@ func TestAPeerPairedWithOneFleetSeesNothingOfAnotherThroughItsHostCookie(t *test
 	a, b := r.fleets[0], r.fleets[1]
 	c := r.as(peerA)
 	companion := r.mustPair(c, a)
-	for _, path := range []string{"/" + a.id + "/", "/" + a.id + "/api/v1/status", "/" + a.id + "/tasks", "/"} {
+	for _, path := range []string{"/" + a.id + "/", "/" + a.id + "/api/v1/status", "/" + a.id + "/supervisor", "/"} {
 		rep := c.do("GET", path, nil, nil, companion, r.host(b))
 		if rep.Code != http.StatusOK || strings.Contains(rep.Body, "bravo") || strings.Contains(rep.Body, b.id) {
 			t.Fatalf("%s with a host cookie of another fleet = %d and names it: %v", path, rep.Code, strings.Contains(rep.Body, "bravo"))
@@ -872,14 +872,14 @@ func TestARequestWithNoCookieDoesNotUnpairAConnection(t *testing.T) {
 	companion := r.mustPair(c, f)
 	pad := map[string]string{"X-Pad": strings.Repeat("p", 8000)}
 	for i := 0; i < 20; i++ {
-		if rep, err := c.send("GET", "/"+f.id+"/tasks", nil, pad, companion); err != nil || rep.Code != http.StatusOK {
+		if rep, err := c.send("GET", "/"+f.id+"/supervisor", nil, pad, companion); err != nil || rep.Code != http.StatusOK {
 			t.Fatalf("request %d = %v, %v", i+1, rep.Code, err)
 		}
 	}
 	if rep := c.do("GET", "/sw.js", nil, nil); rep.Code != http.StatusForbidden {
 		t.Fatalf("a cookie-less worker request = %d", rep.Code)
 	}
-	if rep, err := c.send("GET", "/"+f.id+"/tasks", nil, nil, companion); err != nil || rep.Code != http.StatusOK {
+	if rep, err := c.send("GET", "/"+f.id+"/supervisor", nil, nil, companion); err != nil || rep.Code != http.StatusOK {
 		t.Fatalf("the request after a cookie-less one = %v, %v", rep.Code, err)
 	}
 }
@@ -895,7 +895,7 @@ func TestTheRequestThatProvesAPhoneIsServedPastTheCap(t *testing.T) {
 		}
 	}
 	for i := 33; i <= 35; i++ {
-		if rep := c.do("GET", "/"+f.id+"/tasks", nil, nil, companion); rep.Code != http.StatusOK {
+		if rep := c.do("GET", "/"+f.id+"/supervisor", nil, nil, companion); rep.Code != http.StatusOK {
 			t.Fatalf("request %d with the phone's cookie = %d", i, rep.Code)
 		}
 	}
@@ -966,7 +966,7 @@ func TestRevokeClosesTheEndpointsConnectionsAndLeavesOnlyThePairPage(t *testing.
 			if rep := again.do("GET", "/"+f.id+"/", nil, nil, companion); rep.Code != http.StatusForbidden {
 				t.Fatalf("a revoked endpoint reached the board: %d", rep.Code)
 			}
-			if rep := again.do("GET", "/"+f.id+"/tasks", nil, nil, companion); rep.Code != http.StatusForbidden {
+			if rep := again.do("GET", "/"+f.id+"/supervisor", nil, nil, companion); rep.Code != http.StatusForbidden {
 				t.Fatalf("a revoked endpoint reached the tasks: %d", rep.Code)
 			}
 			pair := again.do("GET", "/"+f.id+"/pair", nil, nil)

@@ -1,11 +1,11 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +14,7 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
-func TestTaskListAndTheTasksPageAgree(t *testing.T) {
+func TestTaskListAndTheTaskSearchAPIAgree(t *testing.T) {
 	t.Parallel()
 	h := initWithProject(t)
 	for _, title := range []string{"Fix login", "Fix inbox", "Fix search", "Write docs", "Fix docs links", "Fix runner"} {
@@ -32,8 +32,7 @@ func TestTaskListAndTheTasksPageAgree(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	const token = "0123456789abcdef0123456789abcdef"
-	page := board.New(st, token, board.Options{})
-	pageRefs := regexp.MustCompile(`class="ref"[^>]*>(t\d+)<`)
+	api := board.New(st, token, board.Options{Controls: true})
 	for _, tc := range []struct{ q, status string }{
 		{"fix", ""},
 		{"fix", "all"},
@@ -60,19 +59,27 @@ func TestTaskListAndTheTasksPageAgree(t *testing.T) {
 				want = append(want, id)
 			}
 		}
-		req := httptest.NewRequest("GET", "/tasks?"+query.Encode(), nil)
+		req := httptest.NewRequest("GET", "/api/v1/tasks/search?"+query.Encode(), nil)
 		req.AddCookie(&http.Cookie{Name: "hand_board", Value: token})
 		rec := httptest.NewRecorder()
-		page.ServeHTTP(rec, req)
+		api.ServeHTTP(rec, req)
 		var got []string
-		for _, m := range pageRefs.FindAllStringSubmatch(rec.Body.String(), -1) {
-			got = append(got, m[1])
+		var env struct {
+			Data board.APITaskSearch `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+			t.Fatalf("q=%q status=%q: %v: %s", tc.q, tc.status, err, rec.Body.String())
+		}
+		for _, g := range env.Data.Groups {
+			for _, r := range g.Tasks {
+				got = append(got, r.Ref)
+			}
 		}
 		if tc.q == "fix" && tc.status == "" && len(got) != 5 {
-			t.Errorf("the page lists %v for a query that matches five tasks", got)
+			t.Errorf("the API lists %v for a query that matches five tasks", got)
 		}
 		if !slices.Equal(got, want) {
-			t.Errorf("q=%q status=%q: page %v, hand task list %v", tc.q, tc.status, got, want)
+			t.Errorf("q=%q status=%q: api %v, hand task list %v", tc.q, tc.status, got, want)
 		}
 	}
 }

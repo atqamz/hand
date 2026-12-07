@@ -139,32 +139,3 @@ func TestAWaitingTaskLeavesTheStalledItemAndComesBackWhenTheWaitFires(t *testing
 		t.Fatalf("after the wait fired: stalled = %q", got)
 	}
 }
-
-func TestTheTaskCardAndTheTasksRowSayWhenTheTaskWaits(t *testing.T) {
-	st, _ := clocked(t)
-	one := active(t, st, "Review outside PR")
-	two := active(t, st, "Write docs")
-	w := wait(t, st, one.ID, "outside PR")
-	h := board.New(st, token, board.Options{Zone: time.UTC})
-	const line = `Waits until Sep 29: outside PR`
-	tasks := region(get(t, h, "/"), "tasks")
-	contains(t, "tasks row", tasks, line)
-	if strings.Count(tasks, "Waits until") != 1 {
-		t.Fatalf("only t1 waits:\n%s", tasks)
-	}
-	contains(t, "task card", get(t, h, "/task/t1"), line)
-	lacks(t, "other task card", get(t, h, "/task/"+state.TaskRef(two.ID)), "Waits until")
-	contains(t, "tasks page", get(t, h, "/tasks?status=active"), line)
-	if _, err := st.CancelTimer(context.Background(), w.ID); err != nil {
-		t.Fatal(err)
-	}
-	lacks(t, "task card after cancel", get(t, h, "/task/t1"), "Waits until")
-	lacks(t, "tasks after cancel", region(get(t, h, "/"), "tasks"), "Waits until")
-}
-
-func TestAWaitWithNoNoteSaysOnlyWhen(t *testing.T) {
-	st, _ := clocked(t)
-	one := active(t, st, "Review outside PR")
-	wait(t, st, one.ID, "")
-	contains(t, "task card", get(t, board.New(st, token, board.Options{Zone: time.UTC}), "/task/t1"), "Waits until Sep 29</span>")
-}

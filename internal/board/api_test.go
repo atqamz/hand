@@ -382,40 +382,18 @@ func TestAPITaskSearchDaysGolden(t *testing.T) {
 	}
 }
 
-var (
-	pageFound  = regexp.MustCompile(`<p class="found" role="status">(\d+) tasks?</p>`)
-	pageGroups = regexp.MustCompile(`<h3 class="group">([^<]+) <span class="badge">(\d+)</span></h3>`)
-)
-
-func searchMatchesThePage(t *testing.T, h http.Handler, q url.Values) board.APITaskSearch {
+func searchTasks(t *testing.T, h http.Handler, q url.Values) board.APITaskSearch {
 	t.Helper()
-	body := get(t, h, "/tasks?"+q.Encode())
 	_, got := apiInto[board.APITaskSearch](t, h, "/api/v1/tasks/search?"+q.Encode())
-	var rows []string
+	count := 0
 	for _, g := range got.Groups {
-		for _, row := range g.Tasks {
-			rows = append(rows, row.Title)
+		if g.Count != len(g.Tasks) {
+			t.Fatalf("%q group %q counts %d, has %d rows", q.Encode(), g.Name, g.Count, len(g.Tasks))
 		}
+		count += g.Count
 	}
-	var want []string
-	for _, title := range titles(body) {
-		want = append(want, html.UnescapeString(title))
-	}
-	if !slices.Equal(rows, want) {
-		t.Fatalf("%q rows = %q, page = %q", q.Encode(), rows, want)
-	}
-	total := pageFound.FindStringSubmatch(body)
-	if total == nil || total[1] != strconv.Itoa(got.Total) {
-		t.Fatalf("%q total = %v, API = %d", q.Encode(), total, got.Total)
-	}
-	headings := pageGroups.FindAllStringSubmatch(body, -1)
-	if len(headings) != len(got.Groups) {
-		t.Fatalf("%q groups = %v, API = %+v", q.Encode(), headings, got.Groups)
-	}
-	for i, g := range got.Groups {
-		if headings[i][1] != g.Name || headings[i][2] != strconv.Itoa(g.Count) {
-			t.Fatalf("%q group %d = %v, API = %q/%d", q.Encode(), i, headings[i], g.Name, g.Count)
-		}
+	if count > got.Total {
+		t.Fatalf("%q rows = %d, total = %d", q.Encode(), count, got.Total)
 	}
 	if got.Q != strings.TrimSpace(q.Get("q")) || got.Status != q.Get("status") || got.Project != q.Get("project") ||
 		got.Since != q.Get("since") || got.Until != q.Get("until") {
@@ -424,7 +402,7 @@ func searchMatchesThePage(t *testing.T, h http.Handler, q url.Values) board.APIT
 	return got
 }
 
-func TestAPITasksSearchMatchesThePage(t *testing.T) {
+func TestAPITasksSearchEchoesItsQuery(t *testing.T) {
 	fx, now := apiSearchFixture(t)
 	ctx := context.Background()
 	for _, p := range []string{"hand", "docs"} {
@@ -493,7 +471,7 @@ func TestAPITasksSearchMatchesThePage(t *testing.T) {
 		{"q": {"boundary"}, "until": {"2026-10-05"}},
 		{"q": {"boundary"}, "since": {"2026-10-05"}, "until": {"2026-10-06"}},
 	} {
-		searchMatchesThePage(t, h, q)
+		searchTasks(t, h, q)
 	}
 }
 
@@ -517,7 +495,7 @@ func TestAPITasksSearchRowCarriesThePageBadges(t *testing.T) {
 	}
 }
 
-func TestAPITasksSearchPages(t *testing.T) {
+func TestAPITasksSearchPagesTheRows(t *testing.T) {
 	fx, now := apiSearchFixture(t)
 	ctx := context.Background()
 	if _, err := fx.st.AddProject(ctx, "hand", filepath.Join(t.TempDir(), "hand"), ""); err != nil {
@@ -567,7 +545,7 @@ func TestAPITasksSearchPages(t *testing.T) {
 		first string
 		count int
 	}{1: {"Parent chore", 50}, 2: {"Chore 070", 50}, 3: {"Chore 021", 22}} {
-		got := searchMatchesThePage(t, h, url.Values{"page": {strconv.Itoa(page)}})
+		got := searchTasks(t, h, url.Values{"page": {strconv.Itoa(page)}})
 		var titles []string
 		for _, g := range got.Groups {
 			for _, row := range g.Tasks {
@@ -636,18 +614,6 @@ func TestAPIProjectsFollowTheFilterOrder(t *testing.T) {
 	}
 	if rec := pollCursor(t, h, "/api/v1/projects", env.Cursor); rec.Code != http.StatusNotModified || rec.Header().Get("X-Hand-Cursor") != env.Cursor {
 		t.Fatalf("unchanged projects = %d, cursor %q", rec.Code, rec.Header().Get("X-Hand-Cursor"))
-	}
-	page := get(t, h, "/tasks")
-	selects := regexp.MustCompile(`(?s)<select name="project">(.*?)</select>`).FindStringSubmatch(page)
-	if selects == nil {
-		t.Fatal("the Tasks page has no project filter")
-	}
-	var pageNames []string
-	for _, m := range regexp.MustCompile(`<option value="([^"]+)">`).FindAllStringSubmatch(selects[1], -1) {
-		pageNames = append(pageNames, m[1])
-	}
-	if !slices.Equal(pageNames, got.Projects) {
-		t.Fatalf("filter = %q, API = %q", pageNames, got.Projects)
 	}
 	empty := &fixture{st: openNow(t, "f00000000e0aa"), options: board.Options{Controls: true, Now: func() time.Time { return frozen }, Tick: apiTick}}
 	_, none := apiInto[board.APIProjects](t, empty.handler(), "/api/v1/projects")
@@ -2774,30 +2740,6 @@ func TestWebAndAPIAgree(t *testing.T) {
 	})
 }
 
-func deliveredItems(page string) int {
-	i := strings.Index(page, "<h3>Delivered</h3>")
-	if i < 0 {
-		return 0
-	}
-	j := strings.Index(page[i:], "</ul>")
-	if j < 0 {
-		return -1
-	}
-	return strings.Count(page[i:i+j], "<li>")
-}
-
-func transcriptItems(page string) int {
-	i := strings.Index(page, "<h3>Transcript</h3>")
-	if i < 0 {
-		return 0
-	}
-	j := strings.Index(page[i:], "<h3>Timeline</h3>")
-	if j < 0 {
-		return -1
-	}
-	return strings.Count(page[i:i+j], `<li class="event">`)
-}
-
 func agreeWebAndAPI(t *testing.T, h http.Handler) {
 	t.Helper()
 	page := get(t, h, "/")
@@ -2850,11 +2792,10 @@ func agreeWebAndAPI(t *testing.T, h http.Handler) {
 		}
 	}
 	var taskRows []board.APITaskRow
-	var attemptCases []struct{ task, ref string }
 	for _, g := range tasks.Groups {
 		taskRows = append(taskRows, g.Tasks...)
 		for _, row := range g.Tasks {
-			if !strings.Contains(page, `data-state="`+row.State+`"`) || !strings.Contains(page, "/task/"+row.Ref) || !strings.Contains(page, html.EscapeString(row.Title)) {
+			if !strings.Contains(page, `data-state="`+row.State+`"`) || !strings.Contains(page, html.EscapeString(row.Title)) {
 				t.Fatalf("task %s is not in the page as the API says", row.Ref)
 			}
 		}
@@ -2895,118 +2836,6 @@ func agreeWebAndAPI(t *testing.T, h http.Handler) {
 			if row.FinishedAt == "" {
 				t.Fatalf("task %s is %s but its row has no finished_at", row.Ref, row.Status)
 			}
-		}
-		detailPage := get(t, h, "/task/"+row.Ref)
-		_, detail := apiInto[board.APITaskDetail](t, h, "/api/v1/task/"+row.Ref)
-		if detail.Task.Ref != row.Ref || !strings.Contains(detailPage, html.EscapeString(detail.Task.Title)) || !strings.Contains(detailPage, detail.Task.Status) {
-			t.Fatalf("task %s detail disagrees with its page", row.Ref)
-		}
-		if got, want := strings.Count(detailPage, `class="card report"`), len(detail.Reports); got != want {
-			t.Fatalf("task %s has %d reports in HTML, %d in API", row.Ref, got, want)
-		}
-		if got, want := strings.Count(detailPage, `class="row wrap decision"`), len(detail.Decisions); got != want {
-			t.Fatalf("task %s has %d decisions in HTML, %d in API", row.Ref, got, want)
-		}
-		if (detail.Plan != nil) != strings.Contains(detailPage, `data-role="plan"`) {
-			t.Fatalf("task %s plan = %v, HTML = %v", row.Ref, detail.Plan != nil, strings.Contains(detailPage, `data-role="plan"`))
-		}
-		if (detail.Waits != nil) != strings.Contains(detailPage, "Waits until") {
-			t.Fatalf("task %s waits = %v, HTML = %v", row.Ref, detail.Waits != nil, strings.Contains(detailPage, "Waits until"))
-		}
-		if detail.Waits != nil && detail.Waits.Note != "" && !strings.Contains(detailPage, html.EscapeString(detail.Waits.Note)) {
-			t.Fatalf("task %s waits note is not in its page", row.Ref)
-		}
-		for _, d := range detail.Delivered {
-			if !strings.Contains(detailPage, html.EscapeString(d.Ref)) {
-				t.Fatalf("task %s deliverable %q is not in its page", row.Ref, d.Ref)
-			}
-		}
-		if got := deliveredItems(detailPage); got != len(detail.Delivered) {
-			t.Fatalf("task %s has %d deliverables in HTML, %d in API", row.Ref, got, len(detail.Delivered))
-		}
-		if got := strings.Count(detailPage, `data-tone="neutral">REPORT`); got != len(detail.Unread) {
-			t.Fatalf("task %s has %d unread reports in HTML, %d in API", row.Ref, got, len(detail.Unread))
-		}
-		if detail.MoreReports != strings.Contains(detailPage, "Older reports are not shown") {
-			t.Fatalf("task %s more_reports = %v", row.Ref, detail.MoreReports)
-		}
-		if detail.MoreEvents != strings.Contains(detailPage, "Only the latest 50 events are shown.") {
-			t.Fatalf("task %s more_events = %v", row.Ref, detail.MoreEvents)
-		}
-		if got, want := strings.Count(detailPage, `class="row check sub"`), len(detail.Children); got != want {
-			t.Fatalf("task %s has %d sub-tasks in HTML, %d in API", row.Ref, got, want)
-		}
-		if got, want := strings.Count(detailPage, `class="row check"`), len(detail.Attempts); got != want {
-			t.Fatalf("task %s has %d attempts in HTML, %d in API", row.Ref, got, want)
-		}
-		if got, want := strings.Count(detailPage, `<li class="event">`), len(detail.Events); got != want {
-			t.Fatalf("task %s has %d events in HTML, %d in API", row.Ref, got, want)
-		}
-		for _, e := range detail.Events {
-			if !strings.Contains(detailPage, `datetime="`+e.At+`"`) || !strings.Contains(detailPage, `>`+strings.NewReplacer(".", " ", "_", " ").Replace(e.Kind)+`<`) {
-				t.Fatalf("task %s event %d is not in its page", row.Ref, e.Seq)
-			}
-		}
-		for _, a := range detail.Attempts {
-			if a.Ref == row.Ref || !strings.Contains(detailPage, `/attempt/`+a.Ref) {
-				t.Fatalf("task %s attempt row names %s", row.Ref, a.Ref)
-			}
-			attemptCases = append(attemptCases, struct{ task, ref string }{row.Ref, a.Ref})
-		}
-	}
-
-	for _, row := range attemptCases {
-		attemptPage := get(t, h, "/attempt/"+row.ref)
-		_, attempt := apiInto[board.APIAttemptDetail](t, h, "/api/v1/attempt/"+row.ref)
-		if attempt.Attempt.Ref != row.ref || attempt.Task.Ref != row.task || !strings.Contains(attemptPage, attempt.Attempt.Status) || !strings.Contains(attemptPage, html.EscapeString(attempt.Task.Title)) {
-			t.Fatalf("attempt %s disagrees with its page", row.ref)
-		}
-		if got, want := strings.Count(attemptPage, `class="card report"`), len(attempt.Reports); got != want {
-			t.Fatalf("attempt %s has %d reports in HTML, %d in API", row.ref, got, want)
-		}
-		if got := deliveredItems(attemptPage); got != len(attempt.Delivered) {
-			t.Fatalf("attempt %s has %d deliverables in HTML, %d in API", row.ref, got, len(attempt.Delivered))
-		}
-		if attempt.MoreReports != strings.Contains(attemptPage, "Older reports are not shown") {
-			t.Fatalf("attempt %s more_reports = %v", row.ref, attempt.MoreReports)
-		}
-		if attempt.MoreEvents != strings.Contains(attemptPage, "Only the latest 50 events are shown.") {
-			t.Fatalf("attempt %s more_events = %v", row.ref, attempt.MoreEvents)
-		}
-		if attempt.Transcript.Shown != strings.Contains(attemptPage, "<h3>Transcript</h3>") {
-			t.Fatalf("attempt %s transcript shown = %v", row.ref, attempt.Transcript.Shown)
-		}
-		if attempt.Transcript.More != strings.Contains(attemptPage, "Only the latest 50 entries are shown.") {
-			t.Fatalf("attempt %s transcript more = %v", row.ref, attempt.Transcript.More)
-		}
-		if got := transcriptItems(attemptPage); got != len(attempt.Transcript.Turns) {
-			t.Fatalf("attempt %s has %d transcript turns in HTML, %d in API", row.ref, got, len(attempt.Transcript.Turns))
-		}
-		for _, e := range attempt.Events {
-			if !strings.Contains(attemptPage, `datetime="`+e.At+`"`) || !strings.Contains(attemptPage, `>`+strings.NewReplacer(".", " ", "_", " ").Replace(e.Kind)+`<`) {
-				t.Fatalf("attempt %s event %d is not in its page", row.ref, e.Seq)
-			}
-		}
-	}
-
-	for _, item := range status.Needs.Items {
-		if item.Decision == "" {
-			continue
-		}
-		decisionPage := get(t, h, "/decision/"+item.Decision)
-		_, decision := apiInto[board.APIDecisionDetail](t, h, "/api/v1/decision/"+item.Decision)
-		if !strings.Contains(decisionPage, html.EscapeString(decision.Decision.Headline)) || !strings.Contains(decisionPage, decision.Decision.Status) || !strings.Contains(decisionPage, html.EscapeString(decision.Task.Title)) {
-			t.Fatalf("decision %s disagrees with its page", item.Decision)
-		}
-	}
-	for _, item := range status.Needs.Items {
-		if item.Report == "" {
-			continue
-		}
-		_, report := apiInto[board.APIReportDetail](t, h, "/api/v1/report/"+item.Report)
-		reportPage := get(t, h, "/task/"+report.Report.Task)
-		if !strings.Contains(reportPage, `id="`+item.Report+`"`) || !strings.Contains(reportPage, html.EscapeString(report.Task.Title)) {
-			t.Fatalf("report %s disagrees with its task page", item.Report)
 		}
 	}
 }
