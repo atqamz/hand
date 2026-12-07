@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use hand_android_core::{Companion, CompanionConfig, Paired, Polled, Sessions};
 use support::{
-    Behavior, Board, MemoryJar, PlainCipher, Sidecar, SidecarOptions, TempDir, body, request,
-    sidecar_bin,
+    Behavior, Board, PlainCipher, Sidecar, SidecarOptions, TempDir, body, request, sidecar_bin,
 };
 use tokio::net::TcpStream;
 use tokio::time::timeout;
@@ -37,7 +36,7 @@ async fn start(bin: &std::path::Path) -> (Companion, Sidecar, TempDir, Board) {
     .await
     .unwrap();
     let host = sidecar.id().to_string();
-    let sessions = Sessions::open(dir.path(), MemoryJar::default(), Arc::new(PlainCipher)).unwrap();
+    let sessions = Sessions::open(dir.path(), Arc::new(PlainCipher)).unwrap();
     sessions
         .pair(
             &host,

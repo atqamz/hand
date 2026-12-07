@@ -38,10 +38,6 @@ impl Link {
         format!("/{}/pair#{}", self.fleet, self.code)
     }
 
-    pub fn open_url(&self, port: u16) -> String {
-        format!("http://localhost:{port}{}", self.open_path())
-    }
-
     pub fn target(&self) -> Result<EndpointAddr, String> {
         parse_target(&self.endpoint_id, self.relay.as_deref())
     }
@@ -347,15 +343,6 @@ mod tests {
         let link = parse_link(&link()).unwrap();
         assert_eq!(link.confirmation(), "4d92…6ed6");
         assert!(!link.confirmation().contains(&link.code));
-    }
-
-    #[test]
-    fn a_canonical_link_opens_the_pair_page_at_localhost() {
-        let link = parse_link(&link()).unwrap();
-        assert_eq!(
-            link.open_url(51_234),
-            "http://localhost:51234/f0123456789ab/pair#K7QM3XRD2P"
-        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use crate::companion::Companion;
 use crate::http::{Method, Request, RequestError, Response};
-use crate::sessions::{Jar, Sessions};
+use crate::sessions::Sessions;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fate {
@@ -64,9 +64,9 @@ fn judge(result: Result<Response, RequestError>) -> Result<Response, Verdict> {
     }
 }
 
-async fn send<J: Jar>(
+async fn send(
     companion: &Companion,
-    sessions: &Sessions<J>,
+    sessions: &Sessions,
     fleet: &str,
     method: Method,
     path: &str,
@@ -82,9 +82,9 @@ fn csrf_of(session: &Response) -> Option<String> {
     body["data"]["csrf"].as_str().map(str::to_owned)
 }
 
-pub(crate) async fn sign_out_fleet<J: Jar>(
+pub(crate) async fn sign_out_fleet(
     companion: &Companion,
-    sessions: &Sessions<J>,
+    sessions: &Sessions,
     fleet: &str,
 ) -> Verdict {
     let session = send(

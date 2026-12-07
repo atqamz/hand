@@ -333,13 +333,12 @@ class NoWebSourceTest {
   }
 
   @Test
-  fun aWebViewIsBuiltOnlyForTheDocPreviewAndTheStorageClearer() {
-    val allowed = mapOf("DocHtml.kt" to 1, "AppHost.kt" to 1)
+  fun aWebViewIsBuiltOnlyForTheDocPreview() {
+    val allowed = mapOf("DocHtml.kt" to 1)
     val construction = Regex("""\bWebView\(""")
     for (file in files) {
       assertEquals(file.name, allowed[file.name] ?: 0, construction.findAll(file.readText()).count())
     }
-    assertTrue(File(SOURCES, "AppHost.kt").readText().substringAfter("fun clearCookies").substringBefore("fun stopService").contains("destroy()"))
   }
 
   @Test

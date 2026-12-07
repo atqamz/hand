@@ -14,8 +14,7 @@ use hand_android_core::{
 };
 use serde_json::json;
 use support::{
-    FeedBoard, MemoryJar, PlainCipher, Reply, Seen, Sidecar, SidecarOptions, TempDir, route,
-    sidecar_bin,
+    FeedBoard, PlainCipher, Reply, Seen, Sidecar, SidecarOptions, TempDir, route, sidecar_bin,
 };
 use tokio::time::sleep;
 
@@ -144,8 +143,8 @@ fn responder(
 
 struct Rig {
     companion: Arc<Companion>,
-    sessions: Arc<Sessions<MemoryJar>>,
-    supervisor: Arc<Supervisor<Arc<Sessions<MemoryJar>>, Sink>>,
+    sessions: Arc<Sessions>,
+    supervisor: Arc<Supervisor<Arc<Sessions>, Sink>>,
     sink: Sink,
     board: FeedBoard,
     _sidecar: Sidecar,
@@ -171,8 +170,7 @@ async fn rig(
         .await
         .unwrap(),
     );
-    let sessions =
-        Arc::new(Sessions::open(dir.path(), MemoryJar::default(), Arc::new(PlainCipher)).unwrap());
+    let sessions = Arc::new(Sessions::open(dir.path(), Arc::new(PlainCipher)).unwrap());
     let paired: Vec<Paired> = fleets
         .iter()
         .map(|(id, _)| Paired {

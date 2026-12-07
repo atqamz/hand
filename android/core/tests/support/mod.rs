@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hand_android_core::proxy::Slot;
 use hand_android_core::{
-    ALPN, CipherError, Companion, Dialer, Held, Jar, KeyCipher, Proxy, Route, Sessions,
+    ALPN, CipherError, Companion, Dialer, Held, KeyCipher, Proxy, Route, Sessions,
 };
 use iroh::endpoint::{Endpoint, PortmapperConfig, presets};
 use iroh::{EndpointAddr, EndpointId, RelayMode};
@@ -412,16 +412,15 @@ fn valid_preface(line: &[u8], secret: &str) -> bool {
         && fields[3] == secret
 }
 
-pub async fn proxy(dialer: Dialer) -> (TempDir, u16) {
-    let dir = TempDir::new();
-    let (proxy, listeners) = Proxy::bind(dir.path()).await.unwrap();
+pub async fn proxy(dialer: Dialer) -> u16 {
+    let (proxy, listeners) = Proxy::bind().await.unwrap();
     for listener in listeners {
         tokio::spawn(hand_android_core::proxy::serve(
             listener,
             Slot::holding(dialer.clone()),
         ));
     }
-    (dir, proxy.port())
+    proxy.port()
 }
 
 pub async fn request(port: u16, path: &str) -> std::io::Result<(Vec<u8>, Duration)> {
@@ -671,7 +670,7 @@ async fn serve_feed(
     let _ = stream.shutdown().await;
 }
 
-pub fn route(companion: &Arc<Companion>, sessions: &Arc<Sessions<MemoryJar>>) -> Route {
+pub fn route(companion: &Arc<Companion>, sessions: &Arc<Sessions>) -> Route {
     let (companion, sessions) = (companion.clone(), sessions.clone());
     Arc::new(move |fleet, cookie| {
         let (companion, sessions) = (companion.clone(), sessions.clone());
@@ -715,31 +714,6 @@ impl KeyCipher for PlainCipher {
     fn probe(&self) -> Result<(), CipherError> {
         Ok(())
     }
-}
-
-#[derive(Clone, Default)]
-pub struct MemoryJar(Arc<Mutex<Option<String>>>);
-
-impl MemoryJar {
-    pub fn set(&self, header: Option<&str>) {
-        *self.0.lock().unwrap() = header.map(str::to_owned);
-    }
-}
-
-impl Jar for MemoryJar {
-    fn cookies(&self) -> std::io::Result<Option<String>> {
-        Ok(self.0.lock().unwrap().clone())
-    }
-
-    fn clear(&self) -> std::io::Result<()> {
-        self.set(None);
-        Ok(())
-    }
-}
-
-pub fn sessions(dir: &Path, host: EndpointId, jar: &MemoryJar) -> Arc<Sessions<MemoryJar>> {
-    fs::write(dir.join("laptop"), format!("{host}\n")).unwrap();
-    Arc::new(Sessions::open(dir, jar.clone(), Arc::new(PlainCipher)).unwrap())
 }
 
 struct Parked {
