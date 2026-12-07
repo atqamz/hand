@@ -81,8 +81,12 @@ func fleetFiles(t *testing.T, home string) map[string][]byte {
 }
 
 func TestATempDirInsideAFleetHomeNeverTouchesIt(t *testing.T) {
-	for _, linked := range []bool{false, true} {
-		t.Run(fmt.Sprintf("symlink=%v", linked), func(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		linked, goOnly bool
+	}{{"direct", false, false}, {"symlink", true, false}, {"GOTMPDIR only", false, true}} {
+		linked := c.linked
+		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.ok("init")
 			if err := os.WriteFile(filepath.Join(h.home, "hand.version"), []byte(`{"version":"0.0.1","commit":"sentinel","schema":1}`), 0o600); err != nil {
@@ -105,13 +109,19 @@ func TestATempDirInsideAFleetHomeNeverTouchesIt(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(exe, "-test.run=^TestLuvusShowOutsideAFleet$")
-			cmd.Env = environment(os.Environ(), "GOTMPDIR="+tmp, "TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp, "HAND_HOME="+h.home)
+			outside := tmp
+			if c.goOnly {
+				outside = t.TempDir()
+			}
+			cmd.Env = environment(os.Environ(), "GOTMPDIR="+tmp, "TMPDIR="+outside, "TMP="+outside, "TEMP="+outside, "HAND_HOME="+h.home)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("child: %v\n%s", err, out)
 			}
 			after := fleetFiles(t, h.home)
 			for path, b := range before {
-				if !bytes.Equal(b, after[path]) {
+				if a, ok := after[path]; !ok {
+					t.Errorf("%s removed", path)
+				} else if !bytes.Equal(b, a) {
 					t.Errorf("%s changed", path)
 				}
 			}
