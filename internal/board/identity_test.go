@@ -580,30 +580,3 @@ func TestATableKeepsItsFirstColumnUnpinnedUntilPinned(t *testing.T) {
 	body := get(t, fx.handler(), "/")
 	lacks(t, "markup", body, `class="table-pin"`, `class="table pinned"`, "Pin first column")
 }
-
-func TestTheDocumentWidthToggleIsAButtonAndIsRemembered(t *testing.T) {
-	h, _ := viewer(t, map[string]string{"reports/t1/design.md": design, "reports/a.log": "x\n", "reports/p.csv": "a,b\n1,2\n", "reports/e.zip": "PK\x00\x01\x02"})
-	const button = `<button type="button" class="doc-wide" aria-pressed="false" hidden>Wide</button>`
-	for _, page := range []string{"/doc/reports/t1/design.md", "/doc/reports/a.log"} {
-		body := get(t, h, page)
-		contains(t, page, body, `class="doc-copy" data-copy="path"`, `Copy path</button>`+button)
-		lacks(t, page, body, `data-wide`, ` style=`)
-	}
-	for _, page := range []string{"/doc/reports/p.csv", "/doc/reports/e.zip", "/doc/reports"} {
-		lacks(t, page, get(t, h, page), `class="doc-wide"`)
-	}
-	css := asset(t, "board.css")
-	contains(t, "board.css", css,
-		"[data-wide] .doc-body{max-width:none}",
-		".thread.doc[data-wide]{max-width:none;padding-inline:var(--space-24)}",
-		"@media (min-width:600px){dialog.viewer[data-wide]{width:calc(100vw - 48px)}}",
-		"@media (max-width:699px){.doc-wide{display:none}}")
-	js := asset(t, "app.js")
-	contains(t, "app.js", js,
-		`const wideKey = "hand.doc.wide";`,
-		`localStorage.getItem(wideKey)`, `localStorage.setItem(wideKey, on ? "on" : "off")`,
-		`root.querySelector(".doc-wide")`, `scope.toggleAttribute("data-wide", on)`,
-		`scope.toggleAttribute("data-wide", wideSaved() === "on")`,
-		`dlg.toggleAttribute("data-wide", wideSaved() !== "off")`)
-	lacks(t, "app.js", js, `.doc-wide").style`, "hand.doc.wide${")
-}

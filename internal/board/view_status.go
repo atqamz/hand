@@ -93,7 +93,6 @@ type viewContext struct {
 	Token    string
 	Session  string
 	Multi    bool
-	Local    func(string) string
 }
 
 func (b *Board) buildSupervisor(ctx context.Context, q url.Values) (supervisorView, error) {

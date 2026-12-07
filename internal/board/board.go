@@ -46,7 +46,7 @@ func newPages(zone func() *time.Location) *template.Template {
 		"report":   state.ReportRef,
 		"decision": state.DecisionRef,
 		"asset":    assetURL,
-		"md":       markdown.Render,
+		"md":       func(s string) template.HTML { return markdown.Render(s, nil) },
 		"inline":   markdown.Inline,
 		"when":     func(stamp string) string { return whenIn(zone(), stamp) },
 		"reason":   state.ReasonText,
@@ -205,7 +205,6 @@ func New(st *state.Store, token string, o Options) http.Handler {
 	b.mux.HandleFunc("POST /supervisor/send", b.send)
 	b.mux.HandleFunc("POST /supervisor/image", b.image)
 	b.mux.HandleFunc("GET /inbox/{name}", b.inbox)
-	b.mux.HandleFunc("GET /doc/{path...}", b.doc)
 	b.mux.HandleFunc("POST /supervisor/switch", b.switchModel)
 	b.mux.HandleFunc("POST /models/refresh", b.refreshModels)
 	b.mux.HandleFunc("GET /alerts/feed", b.alertFeed)
@@ -473,9 +472,6 @@ func (b *Board) render(w http.ResponseWriter, status int, name string, data map[
 
 func (b *Board) pageData(data map[string]any) map[string]any {
 	data["Base"], data["Controls"] = b.o.Base, b.o.Controls
-	if _, ok := data["Local"]; !ok {
-		data["Local"] = b.local()
-	}
 	data["Fleet"] = "hand"
 	if neutral, _ := data["Neutral"].(bool); neutral {
 		data["Fleet"] = "this Board"

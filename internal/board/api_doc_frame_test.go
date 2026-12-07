@@ -12,9 +12,9 @@ const pdfPolicy = "default-src 'none'; object-src 'none'; base-uri 'none'; form-
 
 func TestAPIDocFrameInlinesImagesUnderTheBoardsFrameHeaders(t *testing.T) {
 	h, _ := apiDocBoard(t, docFiles())
-	want := request(h, "GET", "/doc/reports/t1/page.html?frame", nil, true)
+	want := request(h, "GET", "/api/v1/doc/reports/t1/page.html?raw&frame", nil, true)
 	if !strings.Contains(want.Body.String(), "data:image/png;base64,") {
-		t.Fatalf("the Board's frame no longer inlines pictures, so this test pins nothing:\n%s", want.Body)
+		t.Fatalf("the frame no longer inlines pictures, so this test pins nothing:\n%s", want.Body)
 	}
 	for _, q := range []string{"?raw&frame", "?frame&raw", "?raw&frame=1"} {
 		rec := request(h, "GET", "/api/v1/doc/reports/t1/page.html"+q, nil, true)
@@ -118,14 +118,6 @@ func TestAPIDocPDFHasNoSandboxAndEveryOtherKindKeepsIt(t *testing.T) {
 	rec = request(h, "GET", "/api/v1/doc/reports/t1/fake.pdf?raw", nil, true)
 	if rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" || !strings.HasPrefix(rec.Header().Get("Content-Security-Policy"), "sandbox;") {
 		t.Errorf("a text file named .pdf = %q under %q", rec.Header().Get("Content-Type"), rec.Header().Get("Content-Security-Policy"))
-	}
-}
-
-func TestTheWebPDFKeepsItsSandbox(t *testing.T) {
-	h, _ := apiDocBoard(t, docFiles())
-	rec := request(h, "GET", "/doc/reports/t1/spec.pdf?raw", nil, true)
-	if got := rec.Header().Get("Content-Security-Policy"); got != "sandbox; default-src 'none'" {
-		t.Errorf("web pdf policy = %q", got)
 	}
 }
 

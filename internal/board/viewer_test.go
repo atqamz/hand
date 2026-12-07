@@ -59,7 +59,6 @@ func TestTheViewerDialogOpensThingsInPlace(t *testing.T) {
 		`const dlg = document.getElementById("viewer");`,
 		`if (dlg && body.dataset.page !== "doc") {`,
 		"if (u.origin !== location.origin || !u.pathname.startsWith(`${base}/`)) return null;",
-		"const sent = u.pathname.startsWith(`${base}/inbox/`) && u.pathname.slice(base.length + \"/inbox/\".length);",
 		"if (!route.test(u.pathname.slice(base.length)) || u.searchParams.has(\"raw\") || u.searchParams.has(\"download\")) return null;",
 		`if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;`,
 		`if (!a || a.hasAttribute("download") || a.matches(".viewer-tab")) return;`,
@@ -73,7 +72,7 @@ func TestTheViewerDialogOpensThingsInPlace(t *testing.T) {
 		`const within = (id) => id && [...pane.querySelectorAll("[id]")].find((el) => el.id === id);`,
 		"const to = res.redirected ? viewable(res.url) : null;",
 		"to.hash = u.hash;")
-	lacks(t, "app.js", js, "docURL", "document.getElementById(u.hash", "document.getElementById(a.hash")
+	lacks(t, "app.js", js, "docURL", "/doc/inbox/", "document.getElementById(u.hash", "document.getElementById(a.hash")
 }
 
 var routeLiteral = regexp.MustCompile(`const route = /(.+)/;`)

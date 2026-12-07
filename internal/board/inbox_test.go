@@ -329,17 +329,17 @@ func TestAMessageShowsAFileCardForEachFile(t *testing.T) {
 	}
 	timeline := region(get(t, fx.handler(), "/"), "timeline")
 	contains(t, "timeline", timeline,
-		`<a class="sent-file" href="/doc/inbox/20261001-120000-1-report.pdf" target="_blank" rel="noopener" title="`+template.HTMLEscapeString(pdf)+`"><span class="badge" aria-hidden="true">PDF</span><span class="sent-name">report.pdf</span><span class="meta">PDF · 305 KiB</span></a>`,
+		`<span class="sent-file" title="`+template.HTMLEscapeString(pdf)+`"><span class="badge" aria-hidden="true">PDF</span><span class="sent-name">report.pdf</span><span class="meta">PDF · 305 KiB</span></span>`,
 		`<img src="/inbox/20261001-120000-2-shot.png" alt="Attached image shot.png" loading="lazy">`,
 		`<span class="sent-file missing" title="`+template.HTMLEscapeString(gone)+`"><span class="badge" aria-hidden="true">TXT</span><span class="sent-name">notes.txt</span><span class="meta">no longer in inbox/</span></span>`,
 		`<span class="badge" aria-hidden="true">PNG</span><span class="sent-name">20261001-120000-4.png</span><span class="meta">no longer in inbox/</span>`,
 		template.HTMLEscapeString("[file: "+outside+"]"),
 		template.HTMLEscapeString("[file: "+fx.options.Home+"/inbox/../hand.db]"),
 	)
-	lacks(t, "timeline", timeline, "[file: "+template.HTMLEscapeString(pdf), `src="/inbox/20261001-120000-4.png"`, `href="/inbox/20261001-120000-3-notes.txt"`, `download=`)
+	lacks(t, "timeline", timeline, "[file: "+template.HTMLEscapeString(pdf), `src="/inbox/20261001-120000-4.png"`, `href="/inbox/20261001-120000-3-notes.txt"`, `href="/doc/`, `download=`)
 }
 
-func TestAFileCardLinksTheViewerByThePolicy(t *testing.T) {
+func TestAFileCardIsNotALinkAndTheDocPolicyStays(t *testing.T) {
 	fx := newFixture(t)
 	home := fx.options.Home
 	name := "20261001-120000-1-run.log"
@@ -362,8 +362,8 @@ func TestAFileCardLinksTheViewerByThePolicy(t *testing.T) {
 		t.Fatal("DocHref linked the trash")
 	}
 	timeline := region(get(t, fx.handler(), "/"), "timeline")
-	contains(t, "timeline", timeline, `<a class="sent-file" href="`+board.DocHref(home, "", log)+`" target="_blank" rel="noopener"`, `<span class="sent-file missing" title="`+template.HTMLEscapeString(pruned)+`">`)
-	lacks(t, "timeline", timeline, `/doc/inbox/.trash`, `href="/doc/inbox/20261001-120000-2-old.log"`, "download=")
+	contains(t, "timeline", timeline, `<span class="sent-file" title="`+template.HTMLEscapeString(log)+`">`, `<span class="sent-file missing" title="`+template.HTMLEscapeString(pruned)+`">`)
+	lacks(t, "timeline", timeline, `/doc/`, "download=")
 }
 
 func TestShotsAreStyledInTheStylesheet(t *testing.T) {

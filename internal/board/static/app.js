@@ -1309,8 +1309,6 @@
 		const viewable = (href) => {
 			const u = new URL(href, location.href);
 			if (u.origin !== location.origin || !u.pathname.startsWith(`${base}/`)) return null;
-			const sent = u.pathname.startsWith(`${base}/inbox/`) && u.pathname.slice(base.length + "/inbox/".length);
-			if (sent && !sent.includes("/")) u.pathname = `${base}/doc/inbox/${sent}`;
 			if (!route.test(u.pathname.slice(base.length)) || u.searchParams.has("raw") || u.searchParams.has("download")) return null;
 			if (pic.test(u.pathname) && !u.search) u.search = "?view";
 			return u;

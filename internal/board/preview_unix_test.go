@@ -18,7 +18,7 @@ func TestAnHTMLPreviewDoesNotInlineAnImageBehindASymlinkOut(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := request(h, "GET", "/doc/r/page.html?frame", nil, true).Body.String()
+	got := request(h, "GET", "/api/v1/doc/r/page.html?raw&frame", nil, true).Body.String()
 	if !strings.HasPrefix(got, `<img src="out.png"><img src="dir/x.png"><img src="data:image/png;base64,`) {
 		t.Errorf("body = %.300s", got)
 	}
