@@ -16,7 +16,7 @@ func TestTheViewerDialogSitsAfterTheToastOutsideEveryRegion(t *testing.T) {
 	fx := newFixture(t)
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
 	h := fx.handler()
-	for _, page := range []string{"/", "/supervisor", "/missing/page"} {
+	for _, page := range []string{"/", "/missing/page"} {
 		body := request(h, "GET", page, nil, true).Body.String()
 		if n := strings.Count(body, "<dialog"); n != 1 {
 			t.Fatalf("%s holds %d dialogs", page, n)
@@ -154,7 +154,6 @@ func TestTheViewerDialogFollowsTheHistory(t *testing.T) {
 		"if (announce.parentElement !== hosted()) hosted().append(announce);",
 		"const res = await fetch(home, { credentials: \"same-origin\" }).catch(() => null);",
 		`const events = new URLSearchParams(new URL(home).search);`,
-		`events.set("page", body.dataset.page || "");`,
 		"new EventSource(`${base}/events?${events}`)")
 	lacks(t, "app.js", js, "fetch(location.href", "location.search", "if (history.state?.viewer) history.back();")
 }

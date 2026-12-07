@@ -30,10 +30,7 @@ type version struct {
 	agent, hint string
 	limited     string
 	stale       string
-	screen      string
-	digest      string
 	revision    int64
-	screenNote  string
 	entries     uint64
 	note        string
 	context     transcript.Status
@@ -64,11 +61,8 @@ type versionCall struct {
 
 const versionBudget = 30 * time.Second
 
-func (b *Board) sharedVersion(ctx context.Context, screen bool) (version, error) {
-	s := &b.versions[0]
-	if screen {
-		s = &b.versions[1]
-	}
+func (b *Board) sharedVersion(ctx context.Context) (version, error) {
+	s := &b.versions
 	s.mu.Lock()
 	if s.ok && time.Since(s.at) < b.o.Tick*3/4 {
 		defer s.mu.Unlock()
@@ -78,7 +72,7 @@ func (b *Board) sharedVersion(ctx context.Context, screen bool) (version, error)
 	if c == nil {
 		c = &versionCall{done: make(chan struct{})}
 		s.call = c
-		go b.computeVersion(s, c, s.gen, screen)
+		go b.computeVersion(s, c, s.gen)
 	}
 	s.mu.Unlock()
 	select {
@@ -89,10 +83,10 @@ func (b *Board) sharedVersion(ctx context.Context, screen bool) (version, error)
 	}
 }
 
-func (b *Board) computeVersion(s *sharedVersion, c *versionCall, gen uint64, screen bool) {
+func (b *Board) computeVersion(s *sharedVersion, c *versionCall, gen uint64) {
 	ctx, cancel := context.WithTimeout(context.Background(), versionBudget)
 	defer cancel()
-	v, err := b.safeVersion(ctx, screen)
+	v, err := b.safeVersion(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.call == c {
@@ -108,26 +102,24 @@ func (b *Board) computeVersion(s *sharedVersion, c *versionCall, gen uint64, scr
 	close(c.done)
 }
 
-func (b *Board) safeVersion(ctx context.Context, screen bool) (v version, err error) {
+func (b *Board) safeVersion(ctx context.Context) (v version, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("reading the board version: %v", r)
 		}
 	}()
-	return b.version(ctx, screen)
+	return b.version(ctx)
 }
 
 func (b *Board) dropVersions() {
-	for i := range b.versions {
-		s := &b.versions[i]
-		s.mu.Lock()
-		s.ok, s.call = false, nil
-		s.gen++
-		s.mu.Unlock()
-	}
+	s := &b.versions
+	s.mu.Lock()
+	s.ok, s.call = false, nil
+	s.gen++
+	s.mu.Unlock()
 }
 
-func (b *Board) version(ctx context.Context, screen bool) (version, error) {
+func (b *Board) version(ctx context.Context) (version, error) {
 	v := version{models: b.refresh.done.Load(), boot: b.boot, day: b.now().Format(time.DateOnly)}
 	var err error
 	if v.seq, err = b.st.LastEventSeq(ctx); err != nil {
@@ -147,10 +139,7 @@ func (b *Board) version(ctx context.Context, screen bool) (version, error) {
 		if sup.Status == state.AttemptRunning {
 			live := b.pane(ctx, sup)
 			v.agent, v.hint, v.limited, v.stale = live.Agent, live.Hint, live.Limited, live.Stale
-			if screen {
-				v.screen, v.digest, v.revision = live.Screen, live.Digest, live.Revision
-				v.screenNote = live.ScreenNote
-			} else if live.Blocked {
+			if live.Blocked {
 				v.revision = live.Revision
 			}
 		}
@@ -187,27 +176,13 @@ func (b *Board) version(ctx context.Context, screen bool) (version, error) {
 	return v, err
 }
 
-func pageRegions(page string) []string {
-	if page == "supervisor" {
-		return []string{"status", "sup"}
-	}
-	return regionNames
-}
-
-func (b *Board) regions(ctx context.Context, page string, q url.Values) (map[string]string, error) {
-	var data map[string]any
-	var err error
-	if page == "supervisor" {
-		data, err = b.supervisorScreenData(ctx, q)
-	} else {
-		data, err = b.fleetData(ctx, q)
-	}
+func (b *Board) regions(ctx context.Context, q url.Values) (map[string]string, error) {
+	data, err := b.fleetData(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	names := pageRegions(page)
-	out := make(map[string]string, len(names))
-	for _, name := range names {
+	out := make(map[string]string, len(regionNames))
+	for _, name := range regionNames {
 		var dot any = data
 		switch name {
 		case "status":
@@ -216,8 +191,6 @@ func (b *Board) regions(ctx context.Context, page string, q url.Values) (map[str
 			dot = data["Console"]
 		case "queue":
 			dot = data["Needs"]
-		case "sup":
-			dot = data["Screen"]
 		case "timeline":
 			dot = data["Timeline"]
 		case "tasks":
@@ -234,8 +207,6 @@ func (b *Board) regions(ctx context.Context, page string, q url.Values) (map[str
 
 func (b *Board) events(w http.ResponseWriter, r *http.Request) {
 	ctx, q := r.Context(), r.URL.Query()
-	page := q.Get("page")
-	names := pageRegions(page)
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -248,16 +219,16 @@ func (b *Board) events(w http.ResponseWriter, r *http.Request) {
 		if !b.stillSignedIn(ctx) {
 			return
 		}
-		v, err := b.sharedVersion(ctx, page == "supervisor")
+		v, err := b.sharedVersion(ctx)
 		if err != nil {
 			return
 		}
 		if len(sent) == 0 || v != last {
-			html, err := b.regions(ctx, page, q)
+			html, err := b.regions(ctx, q)
 			if err != nil {
 				return
 			}
-			for _, name := range names {
+			for _, name := range regionNames {
 				if old, ok := sent[name]; ok && old == html[name] {
 					continue
 				}

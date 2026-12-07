@@ -1573,7 +1573,7 @@
 	setInterval(since, 30000);
 	setInterval(tick, 1000);
 	if (regions.size === 0) return;
-	const live = regions.has("queue") || regions.has("sup");
+	const live = regions.has("queue");
 	if (live) reflect();
 	const timeline = regions.get("timeline");
 	const aimed = !!timeline?.contains(document.getElementById(location.hash.slice(1)));
@@ -1660,7 +1660,6 @@
 		poll = 0;
 		if (source) return;
 		const events = new URLSearchParams(new URL(home).search);
-		events.set("page", body.dataset.page || "");
 		source = new EventSource(`${base}/events?${events}`);
 		heard = Date.now();
 		source.addEventListener("open", () => {

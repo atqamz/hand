@@ -1828,7 +1828,7 @@ func (b *Board) apiRead(w http.ResponseWriter, r *http.Request) (state.Fleet, st
 	if !ok {
 		return f, "", false
 	}
-	v, err := b.sharedVersion(r.Context(), false)
+	v, err := b.sharedVersion(r.Context())
 	if err != nil {
 		b.apiFailErr(w, err)
 		return f, "", false

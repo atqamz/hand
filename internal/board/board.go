@@ -167,7 +167,7 @@ type Board struct {
 	pages      *template.Template
 	artifacts  artifactCache
 	links      linkSet
-	versions   [2]sharedVersion
+	versions   sharedVersion
 	computed   atomic.Int64
 	boot       int64
 }
@@ -193,7 +193,6 @@ func New(st *state.Store, token string, o Options) http.Handler {
 	b.pages = newPages(b.zone)
 	b.boot = b.now().UnixNano()
 	b.mux.HandleFunc("GET /{$}", b.fleet)
-	b.mux.HandleFunc("GET /supervisor", b.supervisorPage)
 	b.mux.HandleFunc("GET /events", b.events)
 	b.mux.HandleFunc("POST /supervisor/start", b.start)
 	b.mux.HandleFunc("POST /supervisor/resume", b.simple("resume"))

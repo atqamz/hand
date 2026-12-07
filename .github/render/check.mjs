@@ -36,7 +36,6 @@ const scenes = [
   ['worker-list', fleet('019')],
   ['reply-first', fleet('01a')],
   ['cleanup', fleet('014')],
-  ['screen', `${fleet('016')}supervisor`],
   ['menu', fleet('010'), ['details.nav-menu > summary'], 600],
   ['landing', fleet('01b')],
 ].filter(([name]) => !only || only.includes(name));
