@@ -21,7 +21,6 @@ import org.junit.Test
 private const val FLEET = "f0123456789ab"
 private val VECTORS = Json.parseToJsonElement(File("../../../../../docs/companion-vectors.json").readText()).jsonObject
 private val SOURCES = File("src/main/java/io/github/atqamz/handcompanion")
-private val FALLBACK_FILES = setOf("Fallback.kt", "FallbackScreen.kt")
 
 private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
 
@@ -290,14 +289,12 @@ class MenuRouteTest {
 class NoWebSourceTest {
   private val files = SOURCES.listFiles { file -> file.extension == "kt" }.orEmpty().sortedBy { it.name }
 
-  private fun outsideTheFallback() = files.filter { it.name !in FALLBACK_FILES }
-
   @Test
   fun noScreenOrRouteReachesTheWebFallback() {
     assertTrue(files.size > 50)
     val banned =
       listOf("WebBoard(", "FallbackScreen(", "openBoard(", "Landing.Web", "Opens.Web", "ThreadTarget.Web", "onWeb", "web = ", "Core.fallback(")
-    for (file in outsideTheFallback()) {
+    for (file in files) {
       val text = file.readText()
       for (word in banned) {
         if (word == "Core.fallback(" && file.name == "DocVideo.kt") continue
@@ -308,7 +305,7 @@ class NoWebSourceTest {
 
   @Test
   fun noMenuItemOrButtonOpensTheWebBoard() {
-    for (file in outsideTheFallback()) {
+    for (file in files) {
       val text = file.readText()
       assertFalse("${file.name} Open web Board", "Open web Board" in text)
       assertFalse("${file.name} web Board has it", "The web Board has it" in text)
@@ -321,7 +318,7 @@ class NoWebSourceTest {
   @Test
   fun aBrowserIntentHasOneCallSiteAndItIsFedByTheExternalTarget() {
     val views = arrayOf("ACTION_VIEW", "intent.action.VIEW", "\"VIEW\"")
-    val holders = outsideTheFallback().filter { lines(it, *views) > 0 }
+    val holders = files.filter { lines(it, *views) > 0 }
     assertEquals(listOf("AlertNotice.kt", "HandActivity.kt"), holders.map { it.name })
     val activity = File(SOURCES, "HandActivity.kt")
     assertEquals(1, lines(activity, *views))
@@ -331,7 +328,7 @@ class NoWebSourceTest {
     assertEquals(1, lines(notice, *views))
     assertTrue(notice.readText().contains("OPEN_PREFIX = \"handboard://open/\""))
     val browser = Regex("""(?<!is )ThreadTarget\.Browser\(""")
-    val builders = outsideTheFallback().filter { browser.containsMatchIn(it.readText()) }
+    val builders = files.filter { browser.containsMatchIn(it.readText()) }
     assertEquals(listOf("ExternalTarget.kt"), builders.map { it.name })
   }
 
@@ -339,7 +336,7 @@ class NoWebSourceTest {
   fun aWebViewIsBuiltOnlyForTheDocPreviewAndTheStorageClearer() {
     val allowed = mapOf("DocHtml.kt" to 1, "AppHost.kt" to 1)
     val construction = Regex("""\bWebView\(""")
-    for (file in outsideTheFallback()) {
+    for (file in files) {
       assertEquals(file.name, allowed[file.name] ?: 0, construction.findAll(file.readText()).count())
     }
     assertTrue(File(SOURCES, "AppHost.kt").readText().substringAfter("fun clearCookies").substringBefore("fun stopService").contains("destroy()"))
@@ -347,7 +344,7 @@ class NoWebSourceTest {
 
   @Test
   fun noSourceLoadsAnAddressIntoAWebView() {
-    for (file in outsideTheFallback()) {
+    for (file in files) {
       val text = file.readText()
       assertFalse("${file.name} loadUrl", "loadUrl(" in text)
       assertFalse("${file.name} loadData", "loadData(" in text)
@@ -360,18 +357,12 @@ class NoWebSourceTest {
   fun noSourceReachesTheFallbackByReflectionOrByName() {
     val names = listOf("FallbackScreen", "WebBoard", "FallbackKt", "Fallback.kt", "BoardBody", "navigation(", "CookieJar")
     val words = Regex("""\b(OPEN_FAILED|COOKIE_REFUSED|BOARD_TIMED_OUT|OPEN_MILLIS)\b""")
-    for (file in outsideTheFallback()) {
+    for (file in files) {
       val text = file.readText()
       assertFalse("${file.name} Class.forName", "Class.forName" in text)
       assertFalse("${file.name} loadClass", "loadClass(" in text)
       for (name in names) assertFalse("${file.name} holds $name", name in text)
       assertFalse("${file.name} holds a fallback constant", words.containsMatchIn(text))
     }
-  }
-
-  @Test
-  fun theFallbackScreenIsKeptAndNothingReachesIt() {
-    assertTrue(File(SOURCES, "FallbackScreen.kt").readText().contains("fun WebBoard("))
-    for (file in outsideTheFallback()) assertFalse(file.name, "WebBoard" in file.readText())
   }
 }

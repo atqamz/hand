@@ -1,6 +1,5 @@
 package io.github.atqamz.handcompanion
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -15,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 
@@ -53,7 +51,7 @@ private fun Over(menu: List<Pair<String, () -> Unit>>, screen: @Composable () ->
   }
 }
 
-class FallbackScreenTest {
+class FleetChromeScreenTest {
   @get:Rule
   val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 1500))
 
@@ -61,62 +59,6 @@ class FallbackScreenTest {
     paparazzi.snapshot { HandTheme(dark) { content() } }
 
   private val fleets: @Composable (FleetsState) -> Unit = { FleetsScreen(it, {}, {}, {}, {}, {}, {}) }
-
-  private val web: @Composable () -> Unit = {
-    FallbackScreen("f000000000003", "atlas", "/f000000000003/task/t40#r91", {}) {
-      Box(Modifier.fillMaxSize().background(LocalHand.current.bg).padding(16.dp)) {
-        Meta("The Board's page loads here.")
-      }
-    }
-  }
-
-  @Test fun fallbackLight() = shot(false, web)
-
-  @Test fun fallbackDark() = shot(true, web)
-
-  private val webLoading: @Composable () -> Unit = {
-    FallbackScreen("f000000000003", "atlas", "/f000000000003/task/t40#r91", {}) { BoardBody(null, {}) {} }
-  }
-
-  @Test fun webLoadingLight() = shot(false, webLoading)
-
-  @Test fun webLoadingDark() = shot(true, webLoading)
-
-  private val openFailed: Page =
-    runBlocking { openBoard("/f000000000003/", { "{}" }, Cookies { _, _ -> true }) }
-
-  private val cookieRefused: Page =
-    runBlocking {
-      openBoard(
-        "/f000000000003/",
-        { """{"port":50123,"cookie":"hand_phone_f000000000003=7.0"}""" },
-        Cookies { _, _ -> false }
-      )
-    }
-
-  private fun failed(page: Page): @Composable () -> Unit = {
-    FallbackScreen("f000000000003", "atlas", "/f000000000003/task/t40#r91", {}) {
-      BoardBody(page, {}, onRetry = {}) {}
-    }
-  }
-
-  @Test fun openFailedLight() = shot(false, failed(openFailed))
-
-  @Test fun openFailedDark() = shot(true, failed(openFailed))
-
-  @Test fun cookieRefusedLight() = shot(false, failed(cookieRefused))
-
-  @Test fun cookieRefusedDark() = shot(true, failed(cookieRefused))
-
-  private val webTimedOut: @Composable () -> Unit = {
-    FallbackScreen("f000000000003", "atlas", "/f000000000003/task/t40#r91", {}) {
-      BoardBody(Page.Failed(BOARD_TIMED_OUT, retry = true), {}, onRetry = {}) {}
-    }
-  }
-
-  @Test fun webTimedOutLight() = shot(false, webTimedOut)
-
-  @Test fun webTimedOutDark() = shot(true, webTimedOut)
 
   @Test
   fun fleetMenuLight() =

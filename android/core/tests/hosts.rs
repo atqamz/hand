@@ -305,7 +305,7 @@ async fn until_within(limit: Duration, mut condition: impl FnMut() -> bool) -> b
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_fallback_clears_the_jar_first_and_moves_nothing_when_it_cannot() {
+async fn a_fallback_moves_the_slot_and_leaves_the_jar() {
     let Some(bin) = sidecar_bin() else {
         return;
     };
@@ -324,23 +324,22 @@ async fn a_fallback_clears_the_jar_first_and_moves_nothing_when_it_cannot() {
         .await
         .unwrap();
     assert_eq!(cookie, rig.a.cookie());
-    assert_eq!(rig.jar.cookies().unwrap(), None);
+    assert_eq!(rig.jar.cookies().unwrap().as_deref(), Some(both.as_str()));
     through_proxy(port, &format!("/{FLEET_A}/page"), &cookie)
         .await
         .unwrap();
 
-    rig.jar.set(Some(&both));
-    rig.jar.refuse_clear();
-    assert!(
-        rig.companion
-            .fallback(&rig.sessions, FLEET_B)
-            .await
-            .is_none()
-    );
-    through_proxy(port, &format!("/{FLEET_B}/page"), &rig.b.cookie())
+    let (_, cookie) = rig
+        .companion
+        .fallback(&rig.sessions, FLEET_B)
         .await
         .unwrap();
-    assert_eq!(rig.b.requests("/page").len(), 0);
+    assert_eq!(cookie, rig.b.cookie());
+    through_proxy(port, &format!("/{FLEET_B}/page"), &cookie)
+        .await
+        .unwrap();
+    assert_eq!(rig.a.requests("/page").len(), 1);
+    assert_eq!(rig.b.requests("/page").len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
