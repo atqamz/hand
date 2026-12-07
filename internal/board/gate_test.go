@@ -101,7 +101,7 @@ func TestWithThePagesOffEverythingElseGets410(t *testing.T) {
 
 func TestWithThePagesOnTheGatedRoutesServeTheirPages(t *testing.T) {
 	h := gateBoard(t, false)
-	for path, want := range map[string]string{"/": `data-page="fleet"`, "/tasks": `data-page="tasks"`, "/task/t1": `data-page="task"`} {
+	for path, want := range map[string]string{"/": `data-page="fleet"`} {
 		for _, header := range []map[string]string{navigate, nil} {
 			rec := ask(h, "GET", path, header, true)
 			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) || strings.Contains(rec.Body.String(), "web pages off") {

@@ -2,7 +2,6 @@ package board_test
 
 import (
 	"bytes"
-	"context"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/atqamz/hand/internal/board"
-	"github.com/atqamz/hand/internal/state"
 )
 
 const secret = "fixture-secret-never-served"
@@ -71,7 +69,7 @@ func TestTheViewerRendersMarkdown(t *testing.T) {
 		`<button type="button" class="doc-copy" data-copy="path" data-text="`+filepath.Join(home, "reports", "t1", "design.md")+`">Copy path</button>`,
 		`<button type="button" class="doc-copy" data-copy="contents" data-src="/doc/reports/t1/design.md?raw">Copy contents</button>`,
 		`<article class="doc-body copy md"><h3 id="doc-export-design">Export design</h3>`,
-		`Proposal for <a class="ref" href="/ref/t1">t1</a>`,
+		`Proposal for t1.`,
 		`<a href="api.md">API notes</a>`, `<a href="../t0/notes.md">old notes</a>`,
 		`<ul><li class="task done"><span class="sr">done: </span>one job per night</li><li class="task"><span class="sr">to do: </span>a backfill</li></ul>`,
 		`<th class="r">runtime</th>`, "<pre><code>{&#34;rows&#34;: 1}</code></pre>",
@@ -320,38 +318,6 @@ func TestLinksInADocumentReachOnlyTheViewer(t *testing.T) {
 		rec := request(h, "GET", target, nil, true)
 		if rec.Code != want[l[1]] || strings.Contains(rec.Body.String(), secret) {
 			t.Errorf("%s -> %s = %d, want %d", l[1], target, rec.Code, want[l[1]])
-		}
-	}
-}
-
-func TestFileChipsInsideTheFleetOpenTheViewer(t *testing.T) {
-	home := fleetFolder(t, map[string]string{"reports/t1/design.md": design, "shots/t2/a.png": string(flowPNG), "hand.db": secret, ".secret/key": secret})
-	st := open(t)
-	ctx := context.Background()
-	for _, c := range []struct{ title, ref, chip string }{
-		{"Design", filepath.Join(home, "reports", "t1", "design.md"), `<a class="file" href="/doc/reports/t1/design.md" title="` + filepath.Join(home, "reports", "t1", "design.md") + `" target="_blank" rel="noopener">file: design.md</a>`},
-		{"Shots", filepath.Join(home, "shots", "t2") + string(filepath.Separator), `<a class="file" href="/doc/shots/t2" title="` + filepath.Join(home, "shots", "t2") + string(filepath.Separator) + `" target="_blank" rel="noopener">file: t2</a>`},
-		{"Missing", filepath.Join(home, "reports", "t3", "gone.md"), `<span class="file" title="` + filepath.Join(home, "reports", "t3", "gone.md") + `">file: gone.md</span>`},
-		{"Database", filepath.Join(home, "hand.db"), `<span class="file" title="` + filepath.Join(home, "hand.db") + `">file: hand.db</span>`},
-		{"Dot", filepath.Join(home, ".secret", "key"), `<span class="file" title="` + filepath.Join(home, ".secret", "key") + `">file: key</span>`},
-		{"Outside", filepath.Join(filepath.Dir(home), "elsewhere.md"), `<span class="file" title="` + filepath.Join(filepath.Dir(home), "elsewhere.md") + `">file: elsewhere.md</span>`},
-	} {
-		task := active(t, st, c.title)
-		a := attempt(t, st, task.ID, state.AttemptRunning, "")
-		if _, err := st.AddReport(ctx, a.ID, state.ReportDone, "Done.\n\nDelivered: "+c.ref); err != nil {
-			t.Fatal(err)
-		}
-		ref := state.TaskRef(task.ID)
-		h := board.New(st, token, board.Options{Home: home})
-		contains(t, c.title+" row", checks(get(t, h, "/"))[ref], c.chip)
-		page := get(t, h, "/task/"+ref)
-		contains(t, c.title+" task page", page, c.chip)
-		if strings.HasPrefix(c.chip, "<a ") {
-			href := regexp.MustCompile(`href="([^"]+)"`).FindStringSubmatch(c.chip)[1]
-			contains(t, c.title+" task page", page, `<a class="url" href="`+href+`" tabindex="-1" target="_blank" rel="noopener">`)
-			get(t, h, href)
-		} else {
-			lacks(t, c.title+" task page", page, `<a class="url"`)
 		}
 	}
 }

@@ -103,7 +103,7 @@ func TestInPageAnchorsRender(t *testing.T) {
 	if got := string(markdown.RenderSite("[x](#x)")); got != `<p><a href="#x">x</a></p>` {
 		t.Errorf("site got %s", got)
 	}
-	if got := string(markdown.RenderDoc("[x](#x)", "/f1", nil, nil)); got != `<p><a href="#doc-x">x</a></p>` {
+	if got := string(markdown.RenderDoc("[x](#x)", nil)); got != `<p><a href="#doc-x">x</a></p>` {
 		t.Errorf("doc got %s", got)
 	}
 }
@@ -231,10 +231,10 @@ func safeWithPaths(t *testing.T, in string, fail func(string, ...any)) {
 	if msg := active(string(markdown.RenderRefs(in, "/f1", nil, stub))); msg != "" {
 		fail("RenderRefs(%q) with paths: %s", in, msg)
 	}
-	if msg := activeDoc(string(markdown.RenderDoc(in, "/f1", nil, nil))); msg != "" {
+	if msg := activeDoc(string(markdown.RenderDoc(in, nil))); msg != "" {
 		fail("RenderDoc(%q): %s", in, msg)
 	}
-	if msg := activeDoc(string(markdown.RenderDoc(in, "/f1", nil, stub))); msg != "" {
+	if msg := activeDoc(string(markdown.RenderDoc(in, stub))); msg != "" {
 		fail("RenderDoc(%q) with paths: %s", in, msg)
 	}
 	if msg := activeDoc(string(markdown.RenderSite(in))); msg != "" {
@@ -392,7 +392,7 @@ func TestRenderIsLinearOnUnclosedMarkers(t *testing.T) {
 			start := time.Now()
 			for range reps {
 				markdown.Render(in, nil)
-				markdown.RenderDoc(in, "/f1", nil, stub)
+				markdown.RenderDoc(in, stub)
 				markdown.RenderRefs(in, "/f1", nil, deny)
 			}
 			best = min(best, time.Since(start))
@@ -414,13 +414,6 @@ func TestRenderRefsAddsTitles(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("RenderRefs = %s, want %s", got, want)
 		}
-	}
-}
-
-func TestRefsLinksOneLineWithoutBlocks(t *testing.T) {
-	got := string(markdown.Refs("wake: attempt.quiet a7: <turn> ended", "", nil))
-	if got != `wake: attempt.quiet <a class="ref" href="/ref/a7">a7</a>: &lt;turn&gt; ended` {
-		t.Fatalf("Refs = %s", got)
 	}
 }
 
@@ -493,10 +486,10 @@ func TestDocumentModeKeepsRelativeLinks(t *testing.T) {
 		{"[**b**](shots/)", `<p><a href="shots/"><strong>b</strong></a></p>`},
 		{`[x](a.md"onmouseover="y)`, `<p><a href="a.md&#34;onmouseover=&#34;y">x</a></p>`},
 		{"[PR](https://github.com/a/b/pull/1)", `<p><a href="https://github.com/a/b/pull/1" target="_blank" rel="noopener noreferrer">PR</a></p>`},
-		{"see t12", `<p>see <a class="ref" href="/f1/ref/t12">t12</a></p>`},
+		{"see t12", `<p>see t12</p>`},
 		{"| doc |\n|---|\n| [a](a.md) |", wrap + `<thead><tr><th>doc</th></tr></thead><tbody><tr><td><a href="a.md">a</a></td></tr></tbody></table></div>`},
 	} {
-		if got := string(markdown.RenderDoc(c.in, "/f1", nil, nil)); got != c.want {
+		if got := string(markdown.RenderDoc(c.in, nil)); got != c.want {
 			t.Errorf("RenderDoc(%q)\n got %s\nwant %s", c.in, got, c.want)
 		}
 	}
@@ -509,7 +502,7 @@ func TestDocumentModeRefusesSchemesHostsAndBackslashes(t *testing.T) {
 	for _, u := range []string{"javascript:alert(1)", "JaVaScRiPt:alert(1)", " javascript:alert(1)", "java\tscript:alert(1)", "data:text/html,x", "vbscript:x", "mailto:a@b.c", "c:/x",
 		"//evil.io/x", "  //evil.io/x", "https:///nohost", `\\evil.io\x`, `/\evil.io`, `a\..\..\x`, `C:\x`, "/abs/path", ""} {
 		for _, in := range []string{"[x](" + u + ")", "![x](" + u + ")"} {
-			if got := string(markdown.RenderDoc(in, "/f1", nil, nil)); strings.Contains(got, "<a") || strings.Contains(got, "<img") {
+			if got := string(markdown.RenderDoc(in, nil)); strings.Contains(got, "<a") || strings.Contains(got, "<img") {
 				t.Errorf("RenderDoc(%q) = %s", in, got)
 			}
 		}
@@ -525,7 +518,7 @@ func TestDocumentModeShowsRelativeImages(t *testing.T) {
 		{"![x](data:image/png;base64,AAAA)", `<p>![x](data:image/png;base64,AAAA)</p>`},
 		{"![x", `<p>![x</p>`},
 	} {
-		if got := string(markdown.RenderDoc(c.in, "/f1", nil, nil)); got != c.want {
+		if got := string(markdown.RenderDoc(c.in, nil)); got != c.want {
 			t.Errorf("RenderDoc(%q)\n got %s\nwant %s", c.in, got, c.want)
 		}
 	}
@@ -541,7 +534,7 @@ func TestTaskListItems(t *testing.T) {
 		{"1. [ ] first\n   - [x] nested", `<ol><li class="task"><span class="sr">to do: </span>first<ul><li class="task done"><span class="sr">done: </span>nested</li></ul></li></ol>`},
 		{"- [y] no\n- [ ]\n- [x]done", `<ul><li>[y] no</li><li>[ ]</li><li>[x]done</li></ul>`},
 	} {
-		if got := string(markdown.RenderDoc(c.in, "/f1", nil, nil)); got != c.want {
+		if got := string(markdown.RenderDoc(c.in, nil)); got != c.want {
 			t.Errorf("RenderDoc(%q)\n got %s\nwant %s", c.in, got, c.want)
 		}
 	}

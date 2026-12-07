@@ -38,11 +38,8 @@ const scenes = [
   ['cleanup', fleet('014')],
   ['screen', `${fleet('016')}supervisor`],
   ['menu', fleet('010'), ['details.nav-menu > summary'], 600],
-  ['dialog', fleet('012'), ['?nav.tabs a[data-tab="tasks"]', '[data-region="tasks"] a[href*="/task/"]']],
+  ['dialog', fleet('012'), ['.timeline a[href*="/doc/"]']],
   ['document', `${fleet('012')}doc/reports/t287/design.md`],
-  ['task', `${fleet('010')}task/t1`],
-  ['decision', `${fleet('011')}decision/d1`],
-  ['attempt', `${fleet('010')}attempt/a1`],
   ['landing', fleet('01b')],
 ].filter(([name]) => !only || only.includes(name));
 

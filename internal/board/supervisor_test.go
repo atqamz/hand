@@ -330,7 +330,6 @@ func TestALanBoardIsReadOnly(t *testing.T) {
 	}
 	lacks(t, "LAN shell", get(t, h, "/"), `method="post"`, "<textarea")
 	lacks(t, "LAN page", get(t, h, "/"), `action="/supervisor/`)
-	contains(t, "LAN search", get(t, h, "/"), `<form class="task-search" role="search" method="get" action="/tasks">`)
 }
 
 func TestTheBoardRefusesBadInputBeforeTheCLI(t *testing.T) {
@@ -510,24 +509,10 @@ func receipt(t *testing.T, rec *httptest.ResponseRecorder, want string) {
 
 func TestActionsReturnReceipts(t *testing.T) {
 	fx := newFixture(t)
-	ctx := context.Background()
 	task := active(t, fx.st, "Fix login")
-	if _, err := fx.st.Ask(ctx, task.ID, "Keep it?"); err != nil {
-		t.Fatal(err)
-	}
-	receipt(t, fetchPost(fx.handler(), "/decision/d1/answer", url.Values{"answer": {"yes"}}), "d1 answered · no supervisor is running; it waits")
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
-	if _, err := fx.st.Ask(ctx, task.ID, "Ship it?"); err != nil {
-		t.Fatal(err)
-	}
 	h := fx.handler()
-	receipt(t, fetchPost(h, "/decision/d2/answer", url.Values{"answer": {"no"}}), "d2 answered · s1 reads it now")
-	a := workerAttempt(t, fx.st, task.ID)
-	r, err := fx.st.AddReport(ctx, a.ID, state.ReportDone, "Fixed")
-	if err != nil {
-		t.Fatal(err)
-	}
-	receipt(t, fetchPost(h, "/report/"+state.ReportRef(r.ID)+"/ack", nil), "r1 marked read")
+	workerAttempt(t, fx.st, task.ID)
 	receipt(t, fetchPost(h, "/supervisor/keys", url.Values{"revision": {"7"}, "key": {"2"}}), "Sent 2 to s1")
 	receipt(t, fetchPost(h, "/attempt/a1/keys", url.Values{"revision": {"7"}, "key": {"esc"}}), "Sent esc to a1")
 	receipt(t, fetchPost(h, "/supervisor/stop", nil), "s1 stopping")
@@ -688,15 +673,6 @@ func TestChatKeepsAnEarlierSession(t *testing.T) {
 	lacks(t, "older page", older, "new question")
 }
 
-func TestRefChipsCarryTheirTitle(t *testing.T) {
-	fx := newFixture(t)
-	fx.supervisor(t, state.AttemptRunning, "gen-1")
-	workerAttempt(t, fx.st, active(t, fx.st, "Fix login").ID)
-	claudeLog(t, fx, []string{userRecord(`[hand v1 wake]\nattempt.quiet a1: turn ended`), reply("t1 is done")})
-	tl := region(get(t, fx.handler(), "/"), "timeline")
-	contains(t, "timeline", tl, `href="/ref/t1" title="Fix login"`, `href="/ref/a1" title="on t1 &#34;Fix login&#34; · claude sonnet"`)
-}
-
 func TestModelMenuListsModels(t *testing.T) {
 	fx := newFixture(t)
 	fx.options.Harness.CodexHome = t.TempDir()
@@ -716,26 +692,6 @@ func TestAnInterruptedSupervisorOffersResumeInTheComposer(t *testing.T) {
 	contains(t, "console", region(page, "console"), `action="/supervisor/resume"`)
 	contains(t, "composer hint", page, `<span class="hint">s1 stopped: test; your message waits.</span>`)
 	contains(t, "needs", region(page, "queue"), `data-kind="resume"`)
-}
-
-func TestHeadersSurviveNonASCIIText(t *testing.T) {
-	fx := newFixture(t)
-	if _, err := fx.st.Ask(context.Background(), active(t, fx.st, "Fix login").ID, "Keep it?"); err != nil {
-		t.Fatal(err)
-	}
-	rec := fetchPost(fx.handler(), "/decision/d1/answer", url.Values{"answer": {"ya · lanjut"}})
-	raw := rec.Header().Get("X-Hand-Receipt")
-	for i := range len(raw) {
-		if raw[i] >= 0x80 {
-			t.Fatalf("receipt header %q is not ASCII, so a browser reads it as Latin-1", raw)
-		}
-	}
-	if got, err := url.PathUnescape(raw); err != nil || got != "d1 answered · no supervisor is running; it waits" {
-		t.Fatalf("receipt decodes to %q, %v", got, err)
-	}
-	if !strings.Contains(asset(t, "app.js"), "decodeURIComponent") {
-		t.Fatal("app.js does not decode the headers")
-	}
 }
 
 func TestTheStartFormMarksAHarnessThatIsMissing(t *testing.T) {

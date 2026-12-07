@@ -59,8 +59,8 @@ func TestTaskRowsNameTheirProjectWhenTheFleetHasSeveral(t *testing.T) {
 	fx := twoProjects(t)
 	tasks := region(get(t, fx.handler(), "/"), "tasks")
 	contains(t, "tasks", tasks,
-		`<a class="check-title" title="Fix login" href="/task/t1" target="_blank" rel="noopener">Fix login</a><span class="check-sub">`+badge("hand")+`<span class="meta">a1 <span class="model">codex gpt-6-luna</span></span><span class="meta"> · running</span></span>`,
-		`<a class="check-title" title="Write docs" href="/task/t2" target="_blank" rel="noopener">Write docs</a><span class="check-sub">`+badge("docs")+`</span></span>`,
+		`<span class="check-title" title="Fix login">Fix login</span><span class="check-sub">`+badge("hand")+`<span class="meta">a1 <span class="model">codex gpt-6-luna</span></span><span class="meta"> · running</span></span>`,
+		`<span class="check-title" title="Write docs">Write docs</span><span class="check-sub">`+badge("docs")+`</span></span>`,
 		badge(longProject))
 	if n := strings.Count(tasks, `class="badge project"`); n != 3 {
 		t.Fatalf("project badges = %d, want one per row:\n%s", n, tasks)
@@ -74,17 +74,7 @@ func TestTaskRowsKeepTheirMarkupWithOneProject(t *testing.T) {
 	taskIn(t, fx.st, "hand", "Write docs")
 	page := get(t, fx.handler(), "/")
 	lacks(t, "page", page, `badge project`)
-	contains(t, "tasks", region(page, "tasks"), `<span class="check-body"><a class="check-title" title="Write docs" href="/task/t2" target="_blank" rel="noopener">Write docs</a></span>`)
-}
-
-func TestTheBadgeCountsRegisteredProjectsNotProjectsWithTasks(t *testing.T) {
-	fx := newFixture(t)
-	taskIn(t, fx.st, "hand", "Fix login")
-	if _, err := fx.st.AddProject(context.Background(), "docs", repoOf("docs"), ""); err != nil {
-		t.Fatal(err)
-	}
-	contains(t, "tasks", region(get(t, fx.handler(), "/"), "tasks"), badge("hand"))
-	contains(t, "archive", get(t, fx.handler(), "/tasks?status=active"), badge("hand"))
+	contains(t, "tasks", region(page, "tasks"), `<span class="check-body"><span class="check-title" title="Write docs">Write docs</span></span>`)
 }
 
 func TestNeedsNameTheProjectOfADecisionAndAReport(t *testing.T) {
@@ -119,23 +109,6 @@ func TestNeedsLeaveOtherKindsWithoutAProjectBadge(t *testing.T) {
 	queue := region(get(t, fx.handler(), "/"), "queue")
 	contains(t, "queue", queue, `data-kind="failure"`, a.Reason)
 	lacks(t, "queue", queue, `badge project`)
-}
-
-func TestTheArchiveNamesTheProjectWhenTheFleetHasSeveral(t *testing.T) {
-	a := newArchive(t)
-	a.finish(t, "hand", "Fix login", state.StatusDone, a.now)
-	body := get(t, a.handler(), "/tasks")
-	lacks(t, "one project", body, `badge project`, `<option value="docs"`)
-	if _, err := a.st.AddProject(context.Background(), "docs", repoOf("docs"), ""); err != nil {
-		t.Fatal(err)
-	}
-	a.finish(t, "docs", "Write docs", state.StatusDone, a.now)
-	a.finish(t, "hand", "Fix search", state.StatusDone, a.now)
-	body = get(t, a.handler(), "/tasks")
-	contains(t, "archive", body, `<span class="check-sub">`+badge("docs")+`</span>`, `<span class="check-sub">`+badge("hand")+`</span>`, `<label class="field"><span>Project</span>`)
-	if n := strings.Count(body, `class="badge project"`); n != 3 {
-		t.Fatalf("project badges = %d, want one per row:\n%s", n, body)
-	}
 }
 
 func TestTheLiveRegionsCarryTheProjectBadges(t *testing.T) {

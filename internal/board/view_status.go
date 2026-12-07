@@ -93,7 +93,6 @@ type viewContext struct {
 	Token    string
 	Session  string
 	Multi    bool
-	Titles   func(string) string
 	Local    func(string) string
 }
 

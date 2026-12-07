@@ -172,10 +172,3 @@ func (b *Board) buildDecision(ctx context.Context, id int64) (decisionView, erro
 	}
 	return decisionView{Decision: d, Task: t, Pill: decisionPill[d.Status]}, nil
 }
-
-type reportView struct {
-	R   any
-	Rep state.Report
-}
-
-func rep(root any, r state.Report) reportView { return reportView{R: root, Rep: r} }

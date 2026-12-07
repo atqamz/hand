@@ -3,7 +3,6 @@ package board
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -156,36 +155,25 @@ func nest(checks []check, subs map[int64]int, exists func(int64) bool) []check {
 }
 
 type archiveView struct {
-	Base     string
-	Live     bool
-	Multi    bool
-	Groups   []taskGroup
-	Total    int
-	Projects []state.Project
-	Chips    []chip
-	Q        string
-	Scope    string
-	Scopes   []taskscope.Scope
-	Project  string
-	Since    string
-	Until    string
-	Page     int
-	Prev     string
-	Next     string
+	Groups  []taskGroup
+	Total   int
+	Q       string
+	Project string
+	Since   string
+	Until   string
+	Page    int
 }
 
 func (b *Board) buildArchive(ctx context.Context, v url.Values) (archiveView, error) {
 	q := strings.TrimSpace(v.Get("q"))
-	statuses, scope := finished, ""
+	statuses := finished
 	switch s := v.Get("status"); {
 	case s == "all":
-		statuses, scope = nil, s
+		statuses = nil
 	case s == "" && q != "":
 		statuses = nil
 	case slices.ContainsFunc(taskscope.Scopes[3:], func(o taskscope.Scope) bool { return o.Value == s }):
-		statuses, scope = []string{s}, s
-	case s != "":
-		scope = "finished"
+		statuses = []string{s}
 	}
 	page := 1
 	if n, err := strconv.Atoi(v.Get("page")); err == nil && n > 1 && n <= maxArchivePage {
@@ -193,10 +181,6 @@ func (b *Board) buildArchive(ctx context.Context, v url.Values) (archiveView, er
 	}
 	query := state.TaskQuery{Q: q, Statuses: statuses, Project: v.Get("project"), Since: v.Get("since"), Until: v.Get("until"), Limit: archivePage, Offset: (page - 1) * archivePage}
 	tasks, total, err := b.st.SearchTasks(ctx, query)
-	if err != nil {
-		return archiveView{}, err
-	}
-	projects, err := b.st.Projects(ctx)
 	if err != nil {
 		return archiveView{}, err
 	}
@@ -208,17 +192,12 @@ func (b *Board) buildArchive(ctx context.Context, v url.Values) (archiveView, er
 		return archiveView{}, err
 	}
 	out := archiveView{
-		Base:     b.o.Base,
-		Multi:    len(projects) > 1,
-		Total:    total,
-		Projects: projects,
-		Q:        query.Q,
-		Scope:    scope,
-		Scopes:   taskscope.Scopes,
-		Project:  query.Project,
-		Since:    query.Since,
-		Until:    query.Until,
-		Page:     page,
+		Total:   total,
+		Q:       query.Q,
+		Project: query.Project,
+		Since:   query.Since,
+		Until:   query.Until,
+		Page:    page,
 	}
 	for _, t := range tasks {
 		c := f.check(t)
@@ -236,42 +215,6 @@ func (b *Board) buildArchive(ctx context.Context, v url.Values) (archiveView, er
 		}
 		g := &out.Groups[len(out.Groups)-1]
 		g.Checks, g.Count = append(g.Checks, c), g.Count+1
-	}
-	keep := url.Values{}
-	for _, k := range []string{"q", "status", "project", "since", "until"} {
-		if s := strings.TrimSpace(v.Get(k)); s != "" {
-			keep.Set(k, s)
-		}
-	}
-	for _, c := range chipNames {
-		val := keep.Get(c.key)
-		if val == "" {
-			continue
-		}
-		if c.key == "q" {
-			val = "“" + val + "”"
-		}
-		if c.key == "status" {
-			val = taskscope.Label(scope)
-		}
-		rest := maps.Clone(keep)
-		rest.Del(c.key)
-		href := b.o.Base + "/tasks"
-		if len(rest) > 0 {
-			href += "?" + rest.Encode()
-		}
-		out.Chips = append(out.Chips, chip{Label: clip(c.name+" "+val, 40), Href: href})
-	}
-	link := func(n int) string {
-		q := maps.Clone(keep)
-		q.Set("page", strconv.Itoa(n))
-		return b.o.Base + "/tasks?" + q.Encode()
-	}
-	if page > 1 {
-		out.Prev = link(page - 1)
-	}
-	if query.Offset+len(tasks) < total {
-		out.Next = link(page + 1)
 	}
 	return out, nil
 }

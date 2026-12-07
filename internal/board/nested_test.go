@@ -40,7 +40,7 @@ func finish(t *testing.T, st *state.Store, id int64) {
 	}
 }
 
-var rowRef = regexp.MustCompile(`<li class="row check task-row([^"]*)" data-state="[a-z]+" data-tone="[a-z]+">[\s\S]*?href="[^"]*/task/(t[0-9]+)"`)
+var rowRef = regexp.MustCompile(`<li class="row check task-row([^"]*)" data-state="[a-z]+" data-tone="[a-z]+">[\s\S]*?<span class="ref">(t[0-9]+)</span>`)
 
 func order(body string) []string {
 	var out []string
@@ -68,7 +68,7 @@ func TestNestedCardsFollowTheirParentAndIndentByDepthClass(t *testing.T) {
 		t.Fatalf("order = %q, want %q (other = %s)", got, want, state.TaskRef(other.ID))
 	}
 	tasks := region(body, "tasks")
-	contains(t, "tasks", tasks, `<span class="meta depth-mark">depth 4</span>`, `<span class="meta depth-mark">depth 5</span>`, ">2 sub-tasks</a>", ">1 sub-task</a>")
+	contains(t, "tasks", tasks, `<span class="meta depth-mark">depth 4</span>`, `<span class="meta depth-mark">depth 5</span>`, ">2 sub-tasks</span>", ">1 sub-task</span>")
 	if n := strings.Count(tasks, "depth-mark"); n != 2 {
 		t.Fatalf("depth markers = %d, want 2 (depth 4 and 5 only)", n)
 	}
@@ -77,7 +77,7 @@ func TestNestedCardsFollowTheirParentAndIndentByDepthClass(t *testing.T) {
 	if n := len(regexp.MustCompile(`<script[^>]*>`).FindAllString(body, -1)); n != 1 {
 		t.Fatalf("scripts = %d, want the one external app.js", n)
 	}
-	contains(t, "parent card", checks(body)["t1"], `<a class="meta rel" href="/task/t1" target="_blank" rel="noopener">2 sub-tasks</a>`)
+	contains(t, "parent card", checks(body)["t1"], `<span class="meta">2 sub-tasks</span>`)
 }
 
 func TestNestedChildInAnotherGroupIsARootWithAnUnderLink(t *testing.T) {
@@ -96,11 +96,11 @@ func TestNestedChildInAnotherGroupIsARootWithAnUnderLink(t *testing.T) {
 	h := board.New(st, token, board.Options{})
 	body := get(t, h, "/")
 	rows := checks(body)
-	contains(t, "inbox child", rows[state.TaskRef(inboxKid.ID)], `>under t1</a>`)
-	contains(t, "active under done", rows["t4"], `>under t3</a>`)
-	contains(t, "done child", rows["t5"], `>under t1</a>`)
-	contains(t, "parent", rows["t1"], ">2 sub-tasks</a>")
-	contains(t, "done parent", rows["t3"], ">1 sub-task</a>")
+	contains(t, "inbox child", rows[state.TaskRef(inboxKid.ID)], `<span class="meta">under t1</span>`)
+	contains(t, "active under done", rows["t4"], `<span class="meta">under t3</span>`)
+	contains(t, "done child", rows["t5"], `<span class="meta">under t1</span>`)
+	contains(t, "parent", rows["t1"], ">2 sub-tasks</span>")
+	contains(t, "done parent", rows["t3"], ">1 sub-task</span>")
 	if got := strings.Join(order(body), " "); got != "t1 t4 t2 t5 t3" {
 		t.Fatalf("order = %q", got)
 	}
@@ -128,7 +128,7 @@ func TestNestedChildWhoseParentIsOffThePageIsARoot(t *testing.T) {
 	if _, ok := rows[state.TaskRef(parent.ID)]; ok {
 		t.Fatal("the parent is on the page")
 	}
-	contains(t, "child", rows["t1"], `>under `+state.TaskRef(parent.ID)+`</a>`)
+	contains(t, "child", rows["t1"], `<span class="meta">under `+state.TaskRef(parent.ID)+`</span>`)
 }
 
 func TestNestedChildWhoseParentLeftTheFinishedRailIsARoot(t *testing.T) {
@@ -144,40 +144,7 @@ func TestNestedChildWhoseParentLeftTheFinishedRailIsARoot(t *testing.T) {
 	if _, ok := rows["t1"]; ok {
 		t.Fatal("the old parent is on the rail")
 	}
-	contains(t, "child", rows[state.TaskRef(kid.ID)], `>under t1</a>`)
-}
-
-func TestNestedTaskPageNamesTheParentAndListsChildren(t *testing.T) {
-	st := open(t)
-	parent := active(t, st, "Parent")
-	one := under(t, st, parent.ID, "First child")
-	two := under(t, st, parent.ID, "Second child")
-	finish(t, st, two.ID)
-	under(t, st, one.ID, "Grandchild")
-	h := board.New(st, token, board.Options{})
-
-	page := get(t, h, "/task/t1")
-	contains(t, "parent page", page, "<h3>Sub-tasks</h3>", `href="/task/t2">t2</a>`, "First child", "Second child", `data-state="passing"`)
-	lacks(t, "parent page", page, "Sub-task of", "Grandchild")
-
-	kid := get(t, h, "/task/t2")
-	contains(t, "child page", kid, `Sub-task of <a class="ref" href="/task/t1">t1</a>`, "Grandchild")
-
-	root := get(t, h, "/task/t4")
-	contains(t, "grandchild page", root, `Sub-task of <a class="ref" href="/task/t2">t2</a>`)
-	lacks(t, "grandchild page", root, "<h3>Sub-tasks</h3>")
-}
-
-func TestNestedArchiveStaysFlat(t *testing.T) {
-	st := open(t)
-	parent := active(t, st, "Parent")
-	kid := under(t, st, parent.ID, "Child")
-	finish(t, st, kid.ID)
-	finish(t, st, parent.ID)
-	h := board.New(st, token, board.Options{})
-	body := get(t, h, "/tasks?status=done")
-	contains(t, "archive", body, "Parent", "Child")
-	lacks(t, "archive", body, "depth-", "sub-task", "under t")
+	contains(t, "child", rows[state.TaskRef(kid.ID)], `<span class="meta">under t1</span>`)
 }
 
 func TestNestedAPICarriesParentAndChildren(t *testing.T) {

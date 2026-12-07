@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -37,30 +36,6 @@ func TestTheFleetPageRendersEveryRegionInline(t *testing.T) {
 			end := strings.Index(page[m[0]:], "</section>")
 			if at > m[0] && at < m[0]+end {
 				t.Fatalf("%s sits inside a region:\n%s", el, page)
-			}
-		}
-	}
-}
-
-func TestNoInlineScriptOrStyle(t *testing.T) {
-	st := open(t)
-	seed(t, st)
-	fx := newFixture(t)
-	fx.st = st
-	h := fx.handler()
-	pages := map[string]string{
-		"fleet":    get(t, h, "/"),
-		"task":     get(t, h, "/task/t1"),
-		"attempt":  get(t, h, "/attempt/a1"),
-		"decision": get(t, h, "/decision/d1"),
-		"error":    request(h, "GET", "/task/t99", nil, true).Body.String(),
-	}
-	script := regexp.MustCompile(`<script(\s[^>]*)?>`)
-	for name, body := range pages {
-		lacks(t, name, body, "<style", ` style="`, "http-equiv")
-		for _, tag := range script.FindAllString(body, -1) {
-			if !strings.Contains(tag, "src=") {
-				t.Fatalf("%s has an inline script %q", name, tag)
 			}
 		}
 	}
@@ -133,56 +108,6 @@ func TestThePageCSPGainedOnlyMediaAndFrameSources(t *testing.T) {
 	lacks(t, "csp", rec.Header().Get("Content-Security-Policy"), "manifest-src", "worker-src")
 }
 
-func TestLinksFollowTheBase(t *testing.T) {
-	st := open(t)
-	seed(t, st)
-	fleet, err := st.Fleet(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := "/" + fleet.ID
-	fx := newFixture(t)
-	fx.st = st
-	fx.options.Base = base
-	h := fx.handler()
-	link := regexp.MustCompile(`(?:href|action)="([^"]*)"`)
-	call := func(method, p string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, p, strings.NewReader("csrf="+token))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.AddCookie(&http.Cookie{Name: "hand_board_" + fleet.ID, Value: token})
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec
-	}
-	for _, p := range []string{"/", "/task/t1", "/decision/d1"} {
-		rec := call("GET", p)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET %s = %d", p, rec.Code)
-		}
-		body := rec.Body.String()
-		for _, m := range link.FindAllStringSubmatch(body, -1) {
-			u := m[1]
-			if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "/static/") || strings.HasPrefix(u, "#") || u == "/" {
-				continue
-			}
-			if !strings.HasPrefix(u, base+"/") {
-				t.Fatalf("%s links %q outside the base", p, u)
-			}
-		}
-	}
-	rec := request(h, "GET", "/?token="+token, nil, false)
-	if c := rec.Header().Get("Set-Cookie"); !strings.HasPrefix(c, "hand_board_"+fleet.ID+"="+token) || !strings.Contains(c, "Path=/;") {
-		t.Fatalf("cookie = %q", c)
-	}
-	if loc := rec.Header().Get("Location"); loc != base+"/" {
-		t.Fatalf("token redirect = %q", loc)
-	}
-	if loc := call("POST", "/supervisor/stop").Header().Get("Location"); loc != base+"/" {
-		t.Fatalf("control redirect = %q", loc)
-	}
-	_ = board.New
-}
-
 func TestWaitingCountsAreNotCapped(t *testing.T) {
 	st := open(t)
 	ctx := context.Background()
@@ -206,14 +131,5 @@ func TestProofAnswersWithoutLogin(t *testing.T) {
 	rec := request(board.New(open(t), token, board.Options{}), "GET", "/proof?nonce=abc123", nil, false)
 	if rec.Code != http.StatusOK || rec.Body.String() != board.Proof(token, "abc123") || strings.Contains(rec.Body.String(), token) || board.Proof(token, "abc123") == board.Proof(token, "abc124") {
 		t.Fatalf("proof = %d %q", rec.Code, rec.Body.String())
-	}
-}
-
-func TestTheTaskPageIsOneRegion(t *testing.T) {
-	st := open(t)
-	seed(t, st)
-	body := get(t, board.New(st, token, board.Options{}), "/task/t1")
-	if strings.Count(body, "data-region=") != 1 || !strings.Contains(body, `<main class="thread" data-region="task">`) || strings.Contains(body, "http-equiv") {
-		t.Fatalf("task page regions:\n%s", body)
 	}
 }

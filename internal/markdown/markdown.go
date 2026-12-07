@@ -44,8 +44,8 @@ func RenderRefs(text, base string, title, local func(string) string) template.HT
 	return render(text, opts{refs: base + "/ref/", local: local}, title)
 }
 
-func RenderDoc(text, base string, title, local func(string) string) template.HTML {
-	return render(text, opts{refs: base + "/ref/", doc: true, local: local}, title)
+func RenderDoc(text string, local func(string) string) template.HTML {
+	return render(text, opts{doc: true, local: local}, nil)
 }
 
 func render(text string, o opts, title func(ref string) string) template.HTML {
@@ -62,11 +62,6 @@ func render(text string, o opts, title func(ref string) string) template.HTML {
 
 func Inline(text string) template.HTML {
 	return template.HTML(inline(strings.Join(strings.Fields(text), " "), false, opts{}))
-}
-
-func Refs(text, base string, title func(ref string) string) template.HTML {
-	line := strings.Join(strings.Fields(text), " ")
-	return template.HTML(titled(inline(line, false, opts{refs: base + "/ref/"}), title))
 }
 
 var refLink = regexp.MustCompile(`<a class="ref" href="([^"]*)">([a-z][0-9]+)</a>`)

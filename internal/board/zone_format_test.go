@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -86,21 +85,6 @@ func TestTheWorkingLineClockFollowsTheBoardZone(t *testing.T) {
 			}
 			tl := region(get(t, fx.handler(), "/"), "timeline")
 			contains(t, "working line", tl, `data-clock>`+c.clock+`</time> message</a>`)
-		})
-	}
-}
-
-func TestAWaitDateFollowsTheBoardZone(t *testing.T) {
-	for _, c := range []struct{ zone, date string }{{"UTC", "Sep 29"}, {"Asia/Jakarta", "Sep 29"}, {"America/New_York", "Sep 28"}, {"Asia/Kathmandu", "Sep 29"}} {
-		t.Run(c.zone, func(t *testing.T) {
-			st, _ := clocked(t)
-			one := active(t, st, "Review outside PR")
-			wait(t, st, one.ID, "outside PR")
-			h := board.New(st, token, board.Options{Zone: zone(t, c.zone)})
-			line := `Waits until ` + c.date + `: outside PR`
-			contains(t, "task card", get(t, h, "/task/t1"), line)
-			contains(t, "tasks row", region(get(t, h, "/"), "tasks"), line)
-			contains(t, "tasks page", get(t, h, "/tasks?status=active"), line)
 		})
 	}
 }

@@ -3,7 +3,6 @@
 package board_test
 
 import (
-	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/board"
-	"github.com/atqamz/hand/internal/state"
 )
 
 func link(t *testing.T, target, at string) {
@@ -73,33 +71,6 @@ func TestAFifoIsRefused(t *testing.T) {
 	if _, _, _, err := board.Resolve(home, "reports/t1/pipe"); err == nil {
 		t.Fatal("Resolve allowed a FIFO")
 	}
-}
-
-func TestAFleetFolderBehindASymlinkStillLinks(t *testing.T) {
-	real, err := filepath.EvalSymlinks(fleetFolder(t, map[string]string{"reports/t1/design.md": design}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := filepath.Join(t.TempDir(), "fleet")
-	link(t, real, home)
-	st := open(t)
-	task := active(t, st, "Design")
-	a := attempt(t, st, task.ID, state.AttemptRunning, "")
-	if _, err := st.AddReport(context.Background(), a.ID, state.ReportDone, "Delivered: "+filepath.Join(real, "reports", "t1", "design.md")); err != nil {
-		t.Fatal(err)
-	}
-	h := board.New(st, token, board.Options{Home: home})
-	contains(t, "task page", get(t, h, "/task/t1"), `<a class="file" href="/doc/reports/t1/design.md"`)
-	contains(t, "viewer", get(t, h, "/doc/reports/t1/design.md"), "<h3 id=\"doc-export-design\">Export design</h3>")
-}
-
-func TestASymlinkOutOfTheFleetStaysText(t *testing.T) {
-	outside := fleetFolder(t, map[string]string{"secrets/id_ed25519": secret})
-	home := fleetFolder(t, pathFiles)
-	link(t, filepath.Join(outside, "secrets"), filepath.Join(home, "reports", "t1", "escape"))
-	link(t, "../../hand.db", filepath.Join(home, "reports", "t1", "db-link"))
-	link(t, "../../projects", filepath.Join(home, "reports", "t1", "clones"))
-	staysText(t, home, filepath.Join(home, "reports", "t1", "escape", "id_ed25519"), filepath.Join(home, "reports", "t1", "escape"), filepath.Join(home, "reports", "t1", "db-link"), filepath.Join(home, "reports", "t1", "clones", "app", "README.md"))
 }
 
 func TestARelativePathThroughASymlinkOutIsNotLinked(t *testing.T) {

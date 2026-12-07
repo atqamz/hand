@@ -348,7 +348,7 @@ func TestFleetLinksKeepTheirTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := get(t, fx.handler(), "/")
-	contains(t, "fleet page", body, `href="/tasks">Browse finished tasks (1)`, `href="/?pick=1#chat"`)
+	contains(t, "fleet page", body, `<p class="finished">1 finished: <code>hand task list --status`, `href="/?pick=1#chat"`)
 	if strings.Contains(body, "Show finished tasks") {
 		t.Fatal("the rail still offers Show finished tasks")
 	}
@@ -425,12 +425,13 @@ func TestTheSupervisorControlsRenderInThePaneHead(t *testing.T) {
 	}
 }
 
-func TestTheTasksHeadCarriesTheSearch(t *testing.T) {
+func TestTheTasksHeadHasNoSearch(t *testing.T) {
 	body := get(t, newFixture(t).handler(), "/")
 	head := body[strings.Index(body, `<div class="panel" id="tasks">`):]
 	head = head[:strings.Index(head, `data-region="tasks"`)]
-	contains(t, "tasks head", head, `<h2>Tasks</h2>`, `<form class="task-search" role="search" method="get" action="/tasks">`, `<input type="search" name="q" placeholder="Search tasks" aria-label="Search tasks"`)
-	lacks(t, "tasks region", region(body, "tasks"), "task-search", "<h2>")
+	contains(t, "tasks head", head, `<h2>Tasks</h2>`)
+	lacks(t, "tasks panel", body, "task-search", "Search tasks")
+	lacks(t, "tasks region", region(body, "tasks"), "<h2>")
 }
 
 func TestTheChatPaneResizesInsideTheClamp(t *testing.T) {

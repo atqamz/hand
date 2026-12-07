@@ -113,7 +113,7 @@ func TestTheRailListsOnlyTheFleetsTheViewerCanProve(t *testing.T) {
 		{"an unknown fleet", alpha, map[string]string{alpha.id: alpha.token, "f0000000000ff": bravo.token}, []railFleet{alpha}, []railFleet{bravo, charlie}},
 	}
 	for _, c := range cases {
-		for _, path := range []string{"/", "/tasks"} {
+		for _, path := range []string{"/", "/supervisor"} {
 			body := visit(t, h, "/"+c.on.id+path, c.held)
 			rail := railOf(t, body)
 			for _, s := range c.seen {
@@ -152,7 +152,7 @@ func TestANetworkBoardListsOnlyItsOwnFleet(t *testing.T) {
 	h := railHost(f, false, nil)
 	body := visit(t, h, "/"+alpha.id+"/", map[string]string{alpha.id: alpha.token, bravo.id: bravo.token})
 	rail := railOf(t, body)
-	contains(t, "network rail", rail, listed(alpha), `<span class="label">Board</span>`, `<span class="label">Tasks</span>`, `<span class="label">Screen</span>`)
+	contains(t, "network rail", rail, listed(alpha), `<span class="label">Board</span>`, `<span class="label">Screen</span>`)
 	lacks(t, "network board", body, bravo.id, "bravo", "All fleets")
 }
 
@@ -176,9 +176,7 @@ func TestTheRailMarksTheCurrentPage(t *testing.T) {
 	current := regexp.MustCompile(`<a href="([^"]*)"[^>]* aria-current="page"`)
 	for _, c := range []struct{ path, want string }{
 		{"/", "/"},
-		{"/tasks", "/tasks"},
-		{"/task/t1", "/tasks"},
-		{"/decision/d1", ""},
+		{"/supervisor", "/supervisor"},
 	} {
 		body := get(t, h, c.path)
 		var marked []string
@@ -197,14 +195,13 @@ func TestTheRailNamesTheBoardAndKeepsItsNeedsCountLive(t *testing.T) {
 	h := board.New(st, token, board.Options{Controls: true})
 	body := get(t, h, "/")
 	rail := railOf(t, body)
-	contains(t, "rail", rail, `<span class="label">Board</span>`, `<span class="label">Tasks</span>`, `<span class="label">Screen</span>`, `<span class="badge" data-needs data-waiting="`)
+	contains(t, "rail", rail, `<span class="label">Board</span>`, `<span class="label">Screen</span>`, `<span class="badge" data-needs data-waiting="`)
 	lacks(t, "board page", body, "Desk")
 	tab := regexp.MustCompile(`data-tab="needs">Needs <span class="badge n" data-waiting="(\d+)" data-worst="(\w*)" data-tone="(\w*)"`).FindStringSubmatch(body)
 	if tab == nil || tab[1] == "0" {
 		t.Fatalf("the Needs tab shows no count:\n%s", body)
 	}
 	contains(t, "badge", rail, `<span class="badge" data-needs data-waiting="`+tab[1]+`" data-worst="`+tab[2]+`" data-tone="`+tab[3]+`">`+tab[1]+`</span>`)
-	lacks(t, "badge", get(t, h, "/tasks"), "data-needs")
 	calm := get(t, board.New(open(t), token, board.Options{Controls: true}), "/")
 	contains(t, "calm", railOf(t, calm), `<span class="badge" data-needs data-waiting="0" data-worst="" data-tone="neutral" hidden>0</span>`)
 	js := asset(t, "app.js")
@@ -224,7 +221,7 @@ func TestThePhoneSheetHoldsTheRailsLinks(t *testing.T) {
 		return out
 	}
 	rail := railOf(t, body)
-	if r, s := links(rail[:strings.Index(rail, "</nav>")]), links(sheetOf(t, body)); len(r) != 6 || strings.Join(r, " ") != strings.Join(s, " ") {
+	if r, s := links(rail[:strings.Index(rail, "</nav>")]), links(sheetOf(t, body)); len(r) != 5 || strings.Join(r, " ") != strings.Join(s, " ") {
 		t.Fatalf("rail %q, sheet %q", r, s)
 	}
 	css := asset(t, "board.css")
@@ -242,17 +239,17 @@ func TestThePhoneSheetHoldsTheRailsLinks(t *testing.T) {
 	}
 }
 
-func TestTheRailIsSevenTabStopsBeforeTheMasthead(t *testing.T) {
+func TestTheRailIsSixTabStopsBeforeTheMasthead(t *testing.T) {
 	fx := newFixture(t)
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
 	body := get(t, fx.handler(), "/")
 	before := body[:strings.Index(body, `<header class="masthead">`)]
 	before = before[strings.Index(before, `<a class="skip"`):]
 	stops := regexp.MustCompile(`<(?:a|button)\b[^>]*>`).FindAllString(before, -1)
-	if len(stops) != 7 {
-		t.Fatalf("%d links and buttons before the masthead, want the skip link, the label button, three pages and two fleet links: %q", len(stops), stops)
+	if len(stops) != 6 {
+		t.Fatalf("%d links and buttons before the masthead, want the skip link, the label button, two pages and two fleet links: %q", len(stops), stops)
 	}
-	for i, want := range []string{`class="skip"`, `class="rail-toggle"`, `href="/"`, `href="/tasks"`, `href="/supervisor"`} {
+	for i, want := range []string{`class="skip"`, `class="rail-toggle"`, `href="/"`, `href="/supervisor"`} {
 		if !strings.Contains(stops[i], want) {
 			t.Fatalf("stop %d = %s, want %s", i, stops[i], want)
 		}

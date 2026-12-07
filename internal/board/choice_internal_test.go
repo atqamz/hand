@@ -117,24 +117,3 @@ func TestALineWithoutALabelIsNeitherAnOptionNorLostFromTheQuestion(t *testing.T)
 		t.Fatalf("prose = %q", rest)
 	}
 }
-
-func TestChosenAndNoteReadAnAnswerBack(t *testing.T) {
-	opts := options("1. Pin\n2. Track\nC. Other (write your own)")
-	cases := []struct{ answer, key, note string }{
-		{"2. Track", "2", ""},
-		{"2. Track\n\nuse the patch channel", "2", "use the patch channel"},
-		{"C. Other (write your own)\n\nvendor it", "C", "vendor it"},
-		{"yes, pin it", "", "yes, pin it"},
-		{"9. Nine\n\nnot an option here", "", "9. Nine\n\nnot an option here"},
-		{"2", "", "2"},
-		{"", "", ""},
-	}
-	for _, c := range cases {
-		if gotKey, gotNote := chosen(opts, c.answer), note(opts, c.answer); gotKey != c.key || gotNote != c.note {
-			t.Errorf("answer %q: chosen %q, note %q, want %q, %q", c.answer, gotKey, gotNote, c.key, c.note)
-		}
-	}
-	if chosen(nil, "2. Track") != "" || note(nil, "2. Track") != "2. Track" {
-		t.Fatal("an answer to a question without options is all note")
-	}
-}

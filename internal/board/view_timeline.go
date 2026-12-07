@@ -15,7 +15,6 @@ import (
 
 type timelineView struct {
 	Base     string
-	Titles   func(string) string
 	Local    func(string) string
 	Live     bool
 	Controls bool
@@ -28,7 +27,7 @@ type timelineView struct {
 }
 
 func (b *Board) buildTimeline(ctx context.Context, q url.Values, sv supervisorView, c viewContext) (timelineView, error) {
-	v := timelineView{Base: c.Base, Titles: c.Titles, Local: c.Local, Live: true, Controls: c.Controls, Token: c.Token}
+	v := timelineView{Base: c.Base, Local: c.Local, Live: true, Controls: c.Controls, Token: c.Token}
 	sup, ok, err := b.st.LatestSupervisor(ctx)
 	if err != nil {
 		return v, err

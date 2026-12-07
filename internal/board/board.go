@@ -48,20 +48,13 @@ func newPages(zone func() *time.Location) *template.Template {
 		"plan":     func(rev int) string { return state.PlanRef(rev) },
 		"asset":    assetURL,
 		"md":       markdown.Render,
-		"mdrefs":   markdown.RenderRefs,
-		"refs":     markdown.Refs,
 		"inline":   markdown.Inline,
 		"when":     func(stamp string) string { return whenIn(zone(), stamp) },
 		"reason":   state.ReasonText,
 		"until":    func(t time.Time) string { return t.In(zone()).Format("Jan 2") },
 		"options":  options,
 		"prose":    prose,
-		"chosen":   chosen,
-		"note":     note,
-		"tabonce":  tabOnce,
-		"away":     away,
 		"plain":    plain,
-		"shown":    shown,
 		"tone":     tone,
 		"rest": func(s string) string {
 			_, rest, _ := strings.Cut(strings.TrimSpace(s), "\n")
@@ -72,8 +65,6 @@ func newPages(zone func() *time.Location) *template.Template {
 		"base":  base,
 		"tint":  tint,
 		"view":  view,
-		"rep":   rep,
-		"pick":  pick,
 		"dict": func(kv ...any) map[string]any {
 			m := make(map[string]any, len(kv)/2)
 			for i := 0; i+1 < len(kv); i += 2 {
@@ -86,9 +77,6 @@ func newPages(zone func() *time.Location) *template.Template {
 		},
 		"resume": func(base, token, starting string) resumeForm {
 			return resumeForm{Base: base, Token: token, Starting: starting}
-		},
-		"ack": func(base, token, ref string, fetch bool) ackForm {
-			return ackForm{Base: base, Token: token, Ref: ref, Fetch: fetch}
 		},
 	}).ParseFS(files, "templates/*.html"))
 }
@@ -108,25 +96,6 @@ var refColon = regexp.MustCompile(`\b([adprst][0-9]+):\s*(;|$)`)
 func plain(s string) string {
 	s = eventKind.ReplaceAllString(strings.TrimPrefix(s, "wake: "), "$1 $2")
 	return strings.TrimSpace(refColon.ReplaceAllString(s, "$1$2"))
-}
-
-var refAnchor = regexp.MustCompile(`<a class="ref" `)
-
-func away(on any, h template.HTML) template.HTML {
-	if on != true {
-		return h
-	}
-	return template.HTML(strings.ReplaceAll(string(h), `<a class="ref" href=`, `<a class="ref" target="_blank" rel="noopener" href=`))
-}
-
-func tabOnce(h template.HTML) template.HTML {
-	n := 0
-	return template.HTML(refAnchor.ReplaceAllStringFunc(string(h), func(m string) string {
-		if n++; n == 1 {
-			return m
-		}
-		return `<a class="ref" tabindex="-1" `
-	}))
 }
 
 var finished = []string{state.StatusDone, state.StatusAbandoned}
@@ -247,13 +216,6 @@ func New(st *state.Store, token string, o Options) http.Handler {
 	b.mux.HandleFunc("GET /doc/{path...}", b.doc)
 	b.mux.HandleFunc("POST /supervisor/switch", b.switchModel)
 	b.mux.HandleFunc("POST /models/refresh", b.refreshModels)
-	b.mux.HandleFunc("GET /task/{id}", b.task)
-	b.mux.HandleFunc("GET /attempt/{id}", b.attempt)
-	b.mux.HandleFunc("GET /tasks", b.archive)
-	b.mux.HandleFunc("GET /ref/{ref}", b.ref)
-	b.mux.HandleFunc("GET /decision/{id}", b.decision)
-	b.mux.HandleFunc("POST /decision/{id}/answer", b.answer)
-	b.mux.HandleFunc("POST /report/{id}/ack", b.ack)
 	b.mux.HandleFunc("GET /alerts/feed", b.alertFeed)
 	add := func(rt apiRoute) {
 		if rt.handle == nil {
@@ -489,69 +451,6 @@ func prose(body string) string {
 	return rest
 }
 
-func chosen(opts []option, answer string) string {
-	first, _, _ := strings.Cut(answer, "\n")
-	if m := optionLine.FindStringSubmatch(first); m != nil {
-		for _, o := range opts {
-			if o.Key == m[1] {
-				return o.Key
-			}
-		}
-	}
-	return ""
-}
-
-func note(opts []option, answer string) string {
-	if chosen(opts, answer) == "" {
-		return strings.TrimSpace(answer)
-	}
-	_, rest, _ := strings.Cut(answer, "\n")
-	return strings.TrimSpace(rest)
-}
-
-func (b *Board) refTitle(ctx context.Context) func(string) string {
-	seen := map[string]string{}
-	return func(ref string) string {
-		if t, ok := seen[ref]; ok {
-			return t
-		}
-		t := shown(b.describe(ctx, ref))
-		seen[ref] = t
-		return t
-	}
-}
-
-func (b *Board) describe(ctx context.Context, ref string) string {
-	if len(ref) < 2 {
-		return ""
-	}
-	id, err := strconv.ParseInt(ref[1:], 10, 64)
-	if err != nil {
-		return ""
-	}
-	switch ref[0] {
-	case 't':
-		if t, err := b.st.Task(ctx, id); err == nil {
-			return t.Title
-		}
-	case 'a':
-		if a, err := b.st.Attempt(ctx, id); err == nil {
-			if t, err := b.st.Task(ctx, a.TaskID); err == nil {
-				return strings.Join(strings.Fields("on "+state.TaskRef(t.ID)+` "`+t.Title+`" · `+a.Harness+" "+a.Model), " ")
-			}
-		}
-	case 'd':
-		if d, err := b.st.Decision(ctx, id); err == nil {
-			return d.Headline()
-		}
-	case 'r':
-		if r, err := b.st.Report(ctx, id); err == nil {
-			return r.Summary()
-		}
-	}
-	return ""
-}
-
 func (b *Board) zone() *time.Location {
 	if b.o.Zone != nil {
 		return b.o.Zone
@@ -582,9 +481,6 @@ func (b *Board) render(w http.ResponseWriter, status int, name string, data map[
 
 func (b *Board) pageData(data map[string]any) map[string]any {
 	data["Base"], data["Controls"] = b.o.Base, b.o.Controls
-	if _, ok := data["Titles"]; !ok {
-		data["Titles"] = b.refTitle(context.Background())
-	}
 	if _, ok := data["Local"]; !ok {
 		data["Local"] = b.local()
 	}
@@ -686,40 +582,6 @@ func Scrub(msg string) string {
 	})
 }
 
-func (b *Board) ref(w http.ResponseWriter, r *http.Request) {
-	ctx, ref := r.Context(), r.PathValue("ref")
-	missing := fmt.Errorf("%w: %q is not a known ref", state.ErrNotFound, ref)
-	id, err := strconv.ParseInt(ref[min(1, len(ref)):], 10, 64)
-	if err != nil || id <= 0 {
-		b.failErr(w, missing)
-		return
-	}
-	var to string
-	switch ref[0] {
-	case 't':
-		_, err = b.st.Task(ctx, id)
-		to = "/task/" + ref
-	case 'd':
-		_, err = b.st.Decision(ctx, id)
-		to = "/decision/" + ref
-	case 'a':
-		var a state.Attempt
-		a, err = b.st.Attempt(ctx, id)
-		to = "/attempt/" + state.AttemptRef(a.ID)
-	case 'r':
-		var rep state.Report
-		rep, err = b.st.Report(ctx, id)
-		to = "/task/" + state.TaskRef(rep.TaskID) + "#" + ref
-	default:
-		err = missing
-	}
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	http.Redirect(w, r, b.o.Base+to, http.StatusSeeOther)
-}
-
 func pathID(r *http.Request, prefix string) (int64, error) {
 	n, err := strconv.ParseInt(strings.TrimPrefix(r.PathValue("id"), prefix), 10, 64)
 	if err != nil || n <= 0 {
@@ -766,112 +628,9 @@ func (b *Board) card(ctx context.Context, t state.Task, attempts int) (card, err
 	return c, nil
 }
 
-func (b *Board) task(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id, err := pathID(r, "t")
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	t, err := b.st.Task(ctx, id)
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	v, err := b.buildTask(ctx, t)
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	b.render(w, http.StatusOK, "task.html", map[string]any{
-		"Title": state.TaskRef(id), "Page": "task", "Fleets": b.fleets(ctx), "Detail": v,
-		"StripData": b.stripData(ctx), "Token": b.csrf(ctx), "Titles": b.refTitle(ctx),
-	})
-}
-
-func (b *Board) decision(w http.ResponseWriter, r *http.Request) {
-	id, err := pathID(r, "d")
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	b.decisionPage(w, r, id, http.StatusOK, "")
-}
-
-func (b *Board) decisionPage(w http.ResponseWriter, r *http.Request, id int64, status int, notice string) {
-	ctx := r.Context()
-	v, err := b.buildDecision(ctx, id)
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	b.render(w, status, "decision.html", map[string]any{
-		"Title": state.DecisionRef(id), "Page": "decision", "Fleets": b.fleets(ctx), "Detail": v,
-		"StripData": b.stripData(ctx), "Token": b.csrf(ctx), "Titles": b.refTitle(ctx), "Notice": notice,
-	})
-}
-
-func (b *Board) rejected(w http.ResponseWriter, r *http.Request, id int64, status int, msg, notice string) {
-	w.Header().Set("X-Hand-Error", url.PathEscape(strings.Join(strings.Fields(msg), " ")))
-	b.decisionPage(w, r, id, status, notice)
-}
-
 func (b *Board) asksForANote(ctx context.Context, id int64, choice string) bool {
 	d, err := b.st.Decision(ctx, id)
 	return err == nil && slices.ContainsFunc(options(d.Body()), func(o option) bool { return o.Other && o.Value == choice })
-}
-
-func (b *Board) answer(w http.ResponseWriter, r *http.Request) {
-	id, err := pathID(r, "d")
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	note := strings.TrimSpace(r.PostFormValue("answer"))
-	choice := strings.TrimSpace(r.PostFormValue("choice"))
-	answer := strings.TrimSpace(choice + "\n\n" + note)
-	if answer == "" {
-		const msg = "pick an option or write an answer"
-		b.rejected(w, r, id, http.StatusBadRequest, msg, sentence(msg))
-		return
-	}
-	if note == "" && b.asksForANote(r.Context(), id, choice) {
-		const msg = "write your answer: that option asks for one"
-		b.rejected(w, r, id, http.StatusBadRequest, msg, sentence(msg))
-		return
-	}
-	if _, err := b.st.Answer(r.Context(), id, answer, actor(r.Context(), "operator (board)")); err != nil {
-		if d, derr := b.st.Decision(r.Context(), id); derr == nil && errors.Is(err, state.ErrConflict) && d.Status != state.DecisionOpen {
-			msg := state.DecisionRef(id) + " is already " + d.Status
-			notice := msg + "."
-			if d.Answer != "" {
-				msg += ": " + d.Answer
-			}
-			b.rejected(w, r, id, http.StatusConflict, msg, notice)
-			return
-		}
-		b.failErr(w, err)
-		return
-	}
-	receipt := state.DecisionRef(id) + " answered · no supervisor is running; it waits"
-	if ref, running := b.supRef(r.Context()); running {
-		receipt = state.DecisionRef(id) + " answered · " + ref + " reads it now"
-	}
-	b.done(w, r, b.o.Base+"/decision/"+state.DecisionRef(id), receipt)
-}
-
-func (b *Board) ack(w http.ResponseWriter, r *http.Request) {
-	id, err := pathID(r, "r")
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	rep, err := b.st.AckReport(r.Context(), id, actor(r.Context(), "operator (board)"))
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	b.done(w, r, b.o.Base+"/task/"+state.TaskRef(rep.TaskID), state.ReportRef(id)+" marked read")
 }
 
 func hmIn(z *time.Location, at string) string { return parse(at).In(z).Format("15:04") }

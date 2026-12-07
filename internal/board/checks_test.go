@@ -10,12 +10,14 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
+var taskRef = regexp.MustCompile(`<span class="ref">(t[0-9]+)</span>`)
+
 var checkRow = regexp.MustCompile(`<li class="row check task-row[^"]*" data-state="([a-z]+)" data-tone="[a-z]+">([\s\S]*?)</li>`)
 
 func checks(body string) map[string]string {
 	out := map[string]string{}
 	for _, m := range checkRow.FindAllStringSubmatch(region(body, "tasks"), -1) {
-		ref := regexp.MustCompile(`href="[^"]*/task/(t[0-9]+)"`).FindStringSubmatch(m[2])
+		ref := taskRef.FindStringSubmatch(m[2])
 		if ref != nil {
 			out[ref[1]] = m[1] + "|" + m[2]
 		}
@@ -62,7 +64,7 @@ func TestChecksAreOneLinePerTask(t *testing.T) {
 		}
 	}
 	contains(t, "running row", rows["t1"], "Running work", `a1 <span class="model">codex gpt-6-luna</span>`, `href="https://github.com/atqamz/hand/pull/7"`)
-	contains(t, "running row", rows["t1"], `<a class="check-title" title="Running work" href="/task/t1" target="_blank" rel="noopener">Running work</a>`, `<span class="check-body">`)
+	contains(t, "running row", rows["t1"], `<span class="check-title" title="Running work">Running work</span>`, `<span class="check-body">`)
 	if strings.Contains(rows["t1"], "\n") {
 		t.Fatalf("a check row spans lines: %q", rows["t1"])
 	}
@@ -119,7 +121,6 @@ func TestATaskRowShowsTheShortModel(t *testing.T) {
 		`a10 <span class="model">omp commandcode//</span></span><span class="meta"> · running</span>`)
 	lacks(t, "task rows", region(get(t, h, "/"), "tasks"), `<span class="model"></span>`)
 	lacks(t, "long model row", rows["t1"], "commandcode/deepseek/deepseek-v4.1-flash")
-	contains(t, "task page", get(t, h, "/task/t1"), "omp commandcode/deepseek/deepseek-v4.1-flash high")
 }
 
 func TestTimelineCommentsAndEvents(t *testing.T) {
@@ -137,7 +138,7 @@ func TestTimelineCommentsAndEvents(t *testing.T) {
 	contains(t, "timeline", tl,
 		`<article class="card from-sup" data-role="supervisor" data-no=`, "<strong>shipped</strong>",
 		`<article class="card from-you" data-role="operator" data-no=`, "please **look**",
-		`<p class="hand-line" data-no=`, `<a class="ref" target="_blank" rel="noopener" href="/ref/r3">r3</a> from <a class="ref" tabindex="-1" target="_blank" rel="noopener" href="/ref/a2">a2</a> done`,
+		`<p class="hand-line" data-no=`, `r3 from a2 done`,
 		"queued", "later please")
 	lacks(t, "timeline", tl, "<strong>look</strong>", "queued: later please")
 }
@@ -146,15 +147,6 @@ func TestTheWholeTaskRowIsTheLink(t *testing.T) {
 	css := asset(t, "board.css")
 	contains(t, "board.css", css, ".task-row{position:relative;min-height:var(--row-lg)}", `.task-row .check-title::after{content:"";position:absolute;inset:0}`, ".task-row :is(.ref,.badge,a.file){position:relative;z-index:1}", ".check-sub{display:flex;align-items:baseline;gap:var(--space-8);min-width:0}", ".check-sub .meta{min-width:0;overflow:hidden;text-overflow:ellipsis}", ".check-sub :is(.badge,.file){flex:none;max-width:24ch}", ".row{display:flex;align-items:center;gap:var(--space-8);")
 	contains(t, "board.css phone block", block(t, css, "@media (max-width:599px){"), ".check-sub{flex-wrap:wrap;row-gap:var(--space-2)}")
-}
-
-func TestAttemptRowsKeepTheirOwnLayout(t *testing.T) {
-	fx := newFixture(t)
-	task := active(t, fx.st, "Fix login")
-	attempt(t, fx.st, task.ID, state.AttemptRunning, "")
-	page := get(t, fx.handler(), "/task/t1")
-	contains(t, "task page", page, `<li class="row check" data-state="running" data-tone="pass" id="a1">`)
-	lacks(t, "task page", page, "task-row")
 }
 
 func TestRowsHaveFiveSlotsAndTheFleetIDFollowsItsName(t *testing.T) {
