@@ -1,11 +1,13 @@
 package board
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"hash/fnv"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/atqamz/hand/internal/sidecar"
@@ -300,12 +302,33 @@ func (b *Board) apiSessionRevoke(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
-	if _, err := b.revokeDevice(ctx, s.Device.ID); err != nil {
+	revoked, err := b.revokeDevice(ctx, s.Device.ID)
+	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
-	b.apiOK(w, f, "", APIAccepted{Accepted: true})
+	held := &heldReply{ResponseWriter: w, code: http.StatusOK}
+	b.apiOK(held, f, "", APIAccepted{Accepted: true})
+	w.Header().Set("Content-Length", strconv.Itoa(held.body.Len()))
+	w.WriteHeader(held.code)
+	_, _ = w.Write(held.body.Bytes())
+	if revoked != nil {
+		if fl, ok := w.(http.Flusher); ok {
+			fl.Flush()
+		}
+		b.closePeers(*revoked)
+	}
 }
+
+type heldReply struct {
+	http.ResponseWriter
+	body bytes.Buffer
+	code int
+}
+
+func (h *heldReply) WriteHeader(code int) { h.code = code }
+
+func (h *heldReply) Write(p []byte) (int, error) { return h.body.Write(p) }
 
 func (b *Board) apiPhoneRevoke(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
