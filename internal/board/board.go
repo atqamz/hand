@@ -45,26 +45,18 @@ func newPages(zone func() *time.Location) *template.Template {
 		"attempt":  state.AttemptRef,
 		"report":   state.ReportRef,
 		"decision": state.DecisionRef,
-		"plan":     func(rev int) string { return state.PlanRef(rev) },
 		"asset":    assetURL,
 		"md":       markdown.Render,
 		"inline":   markdown.Inline,
 		"when":     func(stamp string) string { return whenIn(zone(), stamp) },
 		"reason":   state.ReasonText,
 		"until":    func(t time.Time) string { return t.In(zone()).Format("Jan 2") },
-		"options":  options,
-		"prose":    prose,
 		"plain":    plain,
 		"tone":     tone,
-		"rest": func(s string) string {
-			_, rest, _ := strings.Cut(strings.TrimSpace(s), "\n")
-			return strings.TrimSpace(rest)
-		},
-		"words": func(kind string) string { return strings.NewReplacer(".", " ", "_", " ").Replace(kind) },
-		"hm":    func(at string) string { return hmIn(zone(), at) },
-		"base":  base,
-		"tint":  tint,
-		"view":  view,
+		"hm":       func(at string) string { return hmIn(zone(), at) },
+		"base":     base,
+		"tint":     tint,
+		"view":     view,
 		"dict": func(kv ...any) map[string]any {
 			m := make(map[string]any, len(kv)/2)
 			for i := 0; i+1 < len(kv); i += 2 {

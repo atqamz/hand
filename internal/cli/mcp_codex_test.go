@@ -135,6 +135,9 @@ func TestCodexMCPKeepsValuesOutOfEveryRecord(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("board detail: status %d", rec.Code)
 	}
+	if !strings.Contains(rec.Body.String(), `"a1"`) {
+		t.Fatalf("board detail is not attempt a1: %q", rec.Body.String())
+	}
 	got = append(got, rec.Body.String())
 	files, err := filepath.Glob(filepath.Join(fx.h.home, "hand.db*"))
 	if err != nil || len(files) == 0 {
