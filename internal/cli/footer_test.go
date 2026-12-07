@@ -46,7 +46,7 @@ func TestReportFooterNamesTheScratchFolderOnce(t *testing.T) {
 
 func TestReportFooterAsksToScriptRepeats(t *testing.T) {
 	t.Parallel()
-	for _, want := range []string{"never cookies or tokens", "arguments or the environment"} {
+	for _, want := range []string{"never cookies or tokens", "arguments or the environment", "never from an argument", "never saves or prints it"} {
 		if !strings.Contains(scriptNote, want) {
 			t.Errorf("scriptNote lacks %q", want)
 		}
