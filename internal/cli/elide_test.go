@@ -220,5 +220,8 @@ func TestReportFooterStaysUnderThePromptCap(t *testing.T) {
 		if !strings.Contains(footer, bigOutputNote) {
 			t.Errorf("%s footer lacks the big output note", goos)
 		}
+		if !strings.Contains(footer, scriptNote) {
+			t.Errorf("%s footer lacks the script note", goos)
+		}
 	}
 }
