@@ -195,7 +195,7 @@ func TestNoPageAPhoneLoadsHoldsTheFleetToken(t *testing.T) {
 	seed(t, p.fx.st)
 	companion := p.pair()
 	own := csrfRe.FindStringSubmatch(p.do("GET", "/", nil, companion, viaServe).Body.String())[1]
-	paths := []string{"/", "/?all=1", "/?pick=1", "/tasks", "/tasks?q=fix", "/task/t1", "/task/t2", "/attempt/a1", "/ref/a1", "/decision/d1", "/ref/t1", "/ref/d1", "/supervisor/log", "/pair"}
+	paths := []string{"/", "/?all=1", "/?pick=1", "/tasks", "/tasks?q=fix", "/task/t1", "/task/t2", "/attempt/a1", "/ref/a1", "/decision/d1", "/ref/t1", "/ref/d1", "/pair"}
 	hostSaw := 0
 	for _, path := range paths {
 		rec := p.do("GET", path, nil, companion, viaServe)

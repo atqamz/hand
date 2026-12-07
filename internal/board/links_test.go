@@ -11,10 +11,7 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
-const (
-	newTab     = `target="_blank" rel="noopener"`
-	refInPlace = `<a class="ref" href="/ref/t1">t1</a>`
-)
+const newTab = `target="_blank" rel="noopener"`
 
 func TestAwayOpensLiveRefsInANewTab(t *testing.T) {
 	fx := newFixture(t)
@@ -30,14 +27,8 @@ func TestAwayOpensLiveRefsInANewTab(t *testing.T) {
 		`<a href="https://github.com/a/b/pull/1" target="_blank" rel="noopener noreferrer">the PR</a>`)
 }
 
-func TestTheLogAndThreadPagesKeepRefsInPlace(t *testing.T) {
+func TestTheThreadPagesKeepRefsInPlace(t *testing.T) {
 	fx := newFixture(t)
-	fx.supervisor(t, state.AttemptRunning, "gen-1")
-	claudeLog(t, fx, []string{userRecord("go"), reply("started t1, see [the PR](https://github.com/a/b/pull/1)")})
-	log := get(t, fx.handler(), "/supervisor/log")
-	contains(t, "log", log, refInPlace, `<a href="https://github.com/a/b/pull/1" target="_blank" rel="noopener noreferrer">the PR</a>`)
-	lacks(t, "log", log, `<a class="ref" `+newTab)
-
 	task := active(t, fx.st, "Fix login")
 	if _, err := fx.st.Ask(context.Background(), task.ID, "Keep it?\n\nDoes t1 still hold?"); err != nil {
 		t.Fatal(err)

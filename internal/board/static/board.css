@@ -262,7 +262,6 @@ pre.screen::-webkit-scrollbar-thumb{background:var(--screen-thumb);border-radius
 .working-line{display:flex;align-items:center;gap:var(--space-8);font-size:12px;line-height:18px;color:var(--muted)}
 .working-line b{color:var(--fg);font-weight:600}
 .pulse{flex:none;width:8px;height:8px;border-radius:50%;background:var(--accent);animation:lamp 2s ease-in-out infinite}
-.older{text-align:center;font-size:12px}
 .md>:last-child{margin-bottom:0}
 .md p,.md ul,.md ol,.md pre{margin:0 0 var(--space-8)}
 .md ul,.md ol{padding-left:1.5em}

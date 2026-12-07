@@ -27,8 +27,8 @@ type timelineView struct {
 	Note     string
 }
 
-func (b *Board) buildTimeline(ctx context.Context, q url.Values, sv supervisorView, c viewContext, live bool) (timelineView, error) {
-	v := timelineView{Base: c.Base, Titles: c.Titles, Local: c.Local, Live: live, Controls: c.Controls, Token: c.Token}
+func (b *Board) buildTimeline(ctx context.Context, q url.Values, sv supervisorView, c viewContext) (timelineView, error) {
+	v := timelineView{Base: c.Base, Titles: c.Titles, Local: c.Local, Live: true, Controls: c.Controls, Token: c.Token}
 	sup, ok, err := b.st.LatestSupervisor(ctx)
 	if err != nil {
 		return v, err

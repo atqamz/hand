@@ -331,7 +331,7 @@ func (b *Board) fleetData(ctx context.Context, q url.Values) (map[string]any, er
 	if device != "" {
 		data["Session"] = device
 	}
-	tl, err := b.buildTimeline(ctx, q, sv, c, true)
+	tl, err := b.buildTimeline(ctx, q, sv, c)
 	if err != nil {
 		return nil, err
 	}
@@ -346,19 +346,6 @@ func (b *Board) fleetData(ctx context.Context, q url.Values) (map[string]any, er
 	}
 	data["Tasks"] = tv
 	return data, nil
-}
-
-func (b *Board) history(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	c := viewContext{Controls: b.o.Controls, Base: b.o.Base, Titles: b.refTitle(ctx), Local: b.local()}
-	tl, err := b.buildTimeline(ctx, r.URL.Query(), supervisorView{}, c, false)
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	data := map[string]any{"Title": "conversation", "Page": "log", "Fleets": b.fleets(ctx), "Timeline": tl}
-	data["StripData"] = b.stripData(ctx)
-	b.render(w, http.StatusOK, "log.html", data)
 }
 
 type screenView struct {

@@ -571,7 +571,7 @@ func TestEveryFleetOfAPairedPhoneSeesOnlyItsOwnSessionAndNeverAToken(t *testing.
 	if own[a.id] == own[b.id] || own[b.id] == own[c.id] || own[a.id] == own[c.id] {
 		t.Fatalf("two fleets give one phone the same form token: %v", own)
 	}
-	paths := []string{"/", "/?all=1", "/?pick=1", "/tasks", "/tasks?q=fix", "/task/t1", "/decision/d1", "/ref/t1", "/supervisor/log", "/pair"}
+	paths := []string{"/", "/?all=1", "/?pick=1", "/tasks", "/tasks?q=fix", "/task/t1", "/decision/d1", "/ref/t1", "/pair"}
 	check := func(what string, r *httptest.ResponseRecorder, csrf string) {
 		t.Helper()
 		if r.Code >= 500 {

@@ -472,7 +472,7 @@ func TestTheLabelsOfSeveralPhonesAreNeverShownToAPhone(t *testing.T) {
 	label := p.labelOf(a, "Pixel")
 	sent := []*http.Cookie{cookies[a.id], cookies[b.id]}
 	for _, f := range p.fleets {
-		for _, path := range []string{"/", "/tasks", "/supervisor/log", "/pair"} {
+		for _, path := range []string{"/", "/tasks", "/pair"} {
 			rec := p.send("GET", "/"+f.id+path, nil, sent, operator)
 			lacks(t, "GET /"+f.name+path, rec.Body.String(), label)
 			for k, v := range rec.Result().Header {

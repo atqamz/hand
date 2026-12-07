@@ -630,7 +630,7 @@ func TestTheBoardNeverRunsAHarness(t *testing.T) {
 	for _, fx := range []*fixture{none, running} {
 		vars := map[string]string{"PATH": bin, "HOME": t.TempDir(), "SECONDHAND_HOME": t.TempDir()}
 		fx.options.Harness = harness.EnvOf(func(k string) string { return vars[k] })
-		for _, path := range []string{"/", "/?pick=1", "/supervisor/log"} {
+		for _, path := range []string{"/", "/?pick=1"} {
 			get(t, fx.handler(), path)
 		}
 	}

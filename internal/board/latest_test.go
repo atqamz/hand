@@ -80,7 +80,7 @@ func TestTheScrollToLatestButtonIsNotInTheMarkup(t *testing.T) {
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
 	claudeLog(t, fx, []string{userRecord("go"), reply("done")})
 	h := fx.handler()
-	for _, path := range []string{"/", "/supervisor/log"} {
+	for _, path := range []string{"/"} {
 		if m := regexp.MustCompile(`class="latest"|Scroll to latest`).FindString(get(t, h, path)); m != "" {
 			t.Fatalf("%s has %q without script", path, m)
 		}

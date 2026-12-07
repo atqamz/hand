@@ -40,7 +40,7 @@ func TestIconsMatchBoard(t *testing.T) {
 		board["down"] = svg("", `<path d="`+m[1]+`"/><path d="`+m[2]+`"/>`)
 	}
 	for name, src := range sources {
-		if name == "gear" || name == "phone" {
+		if name == "gear" || name == "phone" || name == "chat" {
 			continue
 		}
 		want, ok := board[name]

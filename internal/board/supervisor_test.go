@@ -331,7 +331,6 @@ func TestALanBoardIsReadOnly(t *testing.T) {
 	lacks(t, "LAN shell", get(t, h, "/"), `method="post"`, "<textarea")
 	lacks(t, "LAN page", get(t, h, "/"), `action="/supervisor/`)
 	contains(t, "LAN search", get(t, h, "/"), `<form class="task-search" role="search" method="get" action="/tasks">`)
-	get(t, h, "/supervisor/log")
 }
 
 func TestTheBoardRefusesBadInputBeforeTheCLI(t *testing.T) {
@@ -406,12 +405,12 @@ func TestConversationShowsTheCalmViewAndTheQueue(t *testing.T) {
 	fx := newFixture(t)
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
 	h := fx.handler()
-	contains(t, "no session file", get(t, h, "/supervisor/log"), "waiting for the session…")
+	contains(t, "no session file", get(t, h, "/"), "waiting for the session…")
 	claudeLog(t, fx, []string{
 		userRecord("hello <b>there</b>"),
 		`{"type":"assistant","timestamp":"2026-09-28T01:00:01Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"Hi, operator."}]}}`,
 	})
-	for start := time.Now(); !strings.Contains(get(t, h, "/supervisor/log"), "Hi, operator."); time.Sleep(50 * time.Millisecond) {
+	for start := time.Now(); !strings.Contains(get(t, h, "/"), "Hi, operator."); time.Sleep(50 * time.Millisecond) {
 		if time.Since(start) > 3*time.Second {
 			t.Fatal("conversation did not appear within 3s of the session file")
 		}
@@ -422,7 +421,7 @@ func TestConversationShowsTheCalmViewAndTheQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	body := get(t, h, "/supervisor/log")
+	body := get(t, h, "/")
 	contains(t, "log", body, "hello &lt;b&gt;there&lt;/b&gt;", "Hi, operator.", "first queued", "second queued", ">queued<", `class="timeline"`)
 	lacks(t, "log", body, "#end")
 	if !(strings.Index(body, "second queued") < strings.Index(body, "first queued") && strings.Index(body, "first queued") < strings.Index(body, "Hi, operator.")) {
@@ -435,10 +434,10 @@ func TestConversationShowsTheCalmViewAndTheQueue(t *testing.T) {
 		lines = append(lines, userRecord(fmt.Sprintf("m%02d", i)))
 	}
 	claudeLog(t, fresh, lines)
-	page := get(t, fresh.handler(), "/supervisor/log")
-	contains(t, "last page", page, "m11", "m60", `href="/supervisor/log?before=11`)
+	page := get(t, fresh.handler(), "/")
+	contains(t, "last page", page, "m11", "m60")
 	lacks(t, "last page", page, "m10<")
-	older := get(t, fresh.handler(), "/supervisor/log?before=11")
+	older := get(t, fresh.handler(), "/?before=11")
 	contains(t, "older page", older, "m01", "m10")
 	lacks(t, "older page", older, "m11")
 }
@@ -552,7 +551,7 @@ func TestKeysAndLifecycleShowInChat(t *testing.T) {
 	if _, err := fx.st.EndSupervisor(ctx, 1, state.AttemptStopped, "stopped by operator"); err != nil {
 		t.Fatal(err)
 	}
-	body := get(t, fx.handler(), "/supervisor/log")
+	body := get(t, fx.handler(), "/")
 	contains(t, "log", body, `title="s1 blocked: `+held, "s1 started · claude sonnet low", "You pressed 2 on s1&#39;s screen", "s1 stopped by operator")
 	if !(strings.Index(body, "s1 stopped") < strings.Index(body, "You pressed 2") && strings.Index(body, "You pressed 2") < strings.Index(body, "s1 started")) {
 		t.Fatalf("lifecycle lines out of order (newest first):\n%s", body)
@@ -567,7 +566,7 @@ func TestAFreshSupervisorSaysWhyInChat(t *testing.T) {
 	if err := fx.st.NoteSupervisor(ctx, 1, "fresh", why); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, "log", get(t, fx.handler(), "/supervisor/log"), "s1 fresh: "+why)
+	contains(t, "log", get(t, fx.handler(), "/"), "s1 fresh: "+why)
 }
 
 func TestLuvusSwitchShowsInChat(t *testing.T) {
@@ -579,7 +578,7 @@ func TestLuvusSwitchShowsInChat(t *testing.T) {
 	if err := fx.st.NoteLuvus(ctx, "switched", "0.14.3 -> 0.15.0"); err != nil {
 		t.Fatal(err)
 	}
-	body := get(t, fx.handler(), "/supervisor/log")
+	body := get(t, fx.handler(), "/")
 	contains(t, "log", body, "Luvus 0.14.3 → 0.15.0 (switched while quiet)", "Luvus switch to 0.15.0 failed: the server came back as")
 }
 
@@ -595,7 +594,7 @@ func TestDeliveredMessagesShowTheirTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	claudeLog(t, fx, []string{userRecord("ship it")})
-	contains(t, "log", get(t, fx.handler(), "/supervisor/log"), "delivered <time")
+	contains(t, "log", get(t, fx.handler(), "/"), "delivered <time")
 }
 
 func writeOmpChat(t *testing.T, agent, id, cwd string) {
@@ -679,12 +678,12 @@ func TestChatKeepsAnEarlierSession(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, second+".jsonl"), []byte(`{"type":"user","timestamp":"2026-09-27T01:00:00Z","message":{"role":"user","content":"new question"}}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	body := get(t, fx.handler(), "/supervisor/log")
+	body := get(t, fx.handler(), "/")
 	contains(t, "log", body, "old question", "old answer", "s2 started · claude haiku low", "new question")
 	if !(strings.Index(body, "new question") < strings.Index(body, "s2 started") && strings.Index(body, "s2 started") < strings.Index(body, "old answer")) {
 		t.Fatalf("sessions out of order (newest first):\n%s", body)
 	}
-	older := get(t, fx.handler(), "/supervisor/log?before=2")
+	older := get(t, fx.handler(), "/?before=2")
 	contains(t, "older page", older, "old question", "old answer")
 	lacks(t, "older page", older, "new question")
 }

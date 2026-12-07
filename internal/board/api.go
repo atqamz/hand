@@ -2042,7 +2042,7 @@ func (b *Board) apiTimelineData(ctx context.Context, q url.Values) (APITimeline,
 	if err != nil {
 		return APITimeline{}, err
 	}
-	v, err := b.buildTimeline(ctx, q, sv, viewContext{Controls: b.o.Controls, Base: b.o.Base}, true)
+	v, err := b.buildTimeline(ctx, q, sv, viewContext{Controls: b.o.Controls, Base: b.o.Base})
 	if err != nil {
 		return APITimeline{}, err
 	}

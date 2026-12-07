@@ -40,7 +40,6 @@ const scenes = [
   ['menu', fleet('010'), ['details.nav-menu > summary'], 600],
   ['dialog', fleet('012'), ['?nav.tabs a[data-tab="tasks"]', '[data-region="tasks"] a[href*="/task/"]']],
   ['document', `${fleet('012')}doc/reports/t287/design.md`],
-  ['log', `${fleet('010')}supervisor/log`],
   ['task', `${fleet('010')}task/t1`],
   ['decision', `${fleet('011')}decision/d1`],
   ['attempt', `${fleet('010')}attempt/a1`],
@@ -243,7 +242,6 @@ function problem(r) {
   if (r.overflow > 0) found.push(`horizontal overflow of ${r.overflow} px`);
   for (const o of r.outside) found.push(`${o.what} leaves the viewport: ${o.box}`);
   if (r.small.length) found.push(`${r.small.length} tap targets under 44 px, first ${JSON.stringify(r.small.slice(0, 3))}`);
-  if (r.file.startsWith('log-') && !r.dividers) found.push('no day dividers');
   for (const z of r.zone) found.push(`day dividers and card times differ in zone: ${z}`);
   if (r.lowCount) found.push(`${r.lowCount} texts under contrast 4.5, first ${JSON.stringify(r.low.slice(0, 3))}`);
   if (r.file.startsWith('nested-tasks-')) {

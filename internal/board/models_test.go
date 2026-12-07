@@ -345,7 +345,7 @@ func TestTheBoardNeverRunsAHarnessToReadTheModelLists(t *testing.T) {
 	r.fx.status = "idle"
 	r.fx.supervisor(t, state.AttemptRunning, "gen-1")
 	h := r.fx.handler()
-	for _, path := range []string{"/", "/?pick=1", "/supervisor/log"} {
+	for _, path := range []string{"/", "/?pick=1"} {
 		get(t, h, path)
 	}
 	req := httptest.NewRequest("GET", "/models/refresh", nil)

@@ -53,7 +53,6 @@ func TestNoInlineScriptOrStyle(t *testing.T) {
 		"task":     get(t, h, "/task/t1"),
 		"attempt":  get(t, h, "/attempt/a1"),
 		"decision": get(t, h, "/decision/d1"),
-		"history":  get(t, h, "/supervisor/log"),
 		"error":    request(h, "GET", "/task/t99", nil, true).Body.String(),
 	}
 	script := regexp.MustCompile(`<script(\s[^>]*)?>`)
@@ -87,7 +86,7 @@ func TestStaticAssetsAreHashedAndCached(t *testing.T) {
 
 func TestHeadersAreStrict(t *testing.T) {
 	h := newFixture(t).handler()
-	for _, p := range []string{"/", "/supervisor/log", "/task/t9"} {
+	for _, p := range []string{"/", "/task/t9"} {
 		rec := request(h, "GET", p, nil, true)
 		if got := rec.Header().Get("Content-Security-Policy"); got != strictCSP {
 			t.Fatalf("%s CSP = %q", p, got)

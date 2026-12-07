@@ -233,7 +233,6 @@ func New(st *state.Store, token string, o Options) http.Handler {
 	b.boot = b.now().UnixNano()
 	b.mux.HandleFunc("GET /{$}", b.fleet)
 	b.mux.HandleFunc("GET /supervisor", b.supervisorPage)
-	b.mux.HandleFunc("GET /supervisor/log", b.history)
 	b.mux.HandleFunc("GET /events", b.events)
 	b.mux.HandleFunc("POST /supervisor/start", b.start)
 	b.mux.HandleFunc("POST /supervisor/resume", b.simple("resume"))

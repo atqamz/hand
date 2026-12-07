@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	gatedGets  = []string{"/", "/supervisor", "/supervisor/log", "/events", "/inbox/notes", "/doc/a.md", "/task/t1", "/attempt/a1", "/tasks", "/ref/t1", "/decision/d1", "/pair", "/nope"}
+	gatedGets  = []string{"/", "/supervisor", "/events", "/inbox/notes", "/doc/a.md", "/task/t1", "/attempt/a1", "/tasks", "/ref/t1", "/decision/d1", "/pair", "/nope"}
 	gatedPosts = []string{"/supervisor/start", "/supervisor/resume", "/supervisor/stop", "/supervisor/interrupt", "/supervisor/force", "/supervisor/keys", "/supervisor/send", "/supervisor/image", "/supervisor/switch", "/attempt/a1/keys", "/models/refresh", "/decision/d1/answer", "/report/r1/ack", "/pair"}
 	keptGets   = []string{"/api/v1/status", "/api/v1/tasks", "/alerts/feed?after=0", "/proof?nonce=x"}
 	stylesheet = regexp.MustCompile(`href="(/static/[^"]+\.css)"`)
