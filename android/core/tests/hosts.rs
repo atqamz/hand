@@ -9,13 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use hand_android_core::{
-    Alert, AlertSink, Cancel, Companion, CompanionConfig, Feed, Fleet, Jar, Live, LiveEnd,
-    LiveSink, Method, Paired, Polled, Request, RequestError, Route, Sessions, Supervisor,
+    Alert, AlertSink, Cancel, Companion, CompanionConfig, Feed, Fleet, Live, LiveEnd, LiveSink,
+    Method, Paired, Polled, Request, RequestError, Route, Sessions, Supervisor,
 };
 use serde_json::json;
 use support::{
-    FeedBoard, MemoryJar, PlainCipher, Reply, Seen, Sidecar, SidecarOptions, TempDir, route,
-    sidecar_bin,
+    FeedBoard, PlainCipher, Reply, Seen, Sidecar, SidecarOptions, TempDir, route, sidecar_bin,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -180,8 +179,7 @@ impl Side {
 
 struct Rig {
     companion: Arc<Companion>,
-    sessions: Arc<Sessions<MemoryJar>>,
-    jar: MemoryJar,
+    sessions: Arc<Sessions>,
     a: Side,
     b: Side,
     dir: TempDir,
@@ -199,13 +197,10 @@ async fn rig(bin: &Path, b_reachable: bool) -> Rig {
         .await
         .unwrap(),
     );
-    let jar = MemoryJar::default();
-    let sessions =
-        Arc::new(Sessions::open(dir.path(), jar.clone(), Arc::new(PlainCipher)).unwrap());
+    let sessions = Arc::new(Sessions::open(dir.path(), Arc::new(PlainCipher)).unwrap());
     Rig {
         companion,
         sessions,
-        jar,
         a,
         b,
         dir,
@@ -228,7 +223,7 @@ impl Rig {
         self.companion.dialers().host(&side.host, target).await;
     }
 
-    fn supervisor(&self, sink: &Sink) -> Arc<Supervisor<Arc<Sessions<MemoryJar>>, Sink>> {
+    fn supervisor(&self, sink: &Sink) -> Arc<Supervisor<Arc<Sessions>, Sink>> {
         let feed = Feed::routed(
             route(&self.companion, &self.sessions),
             self.dir.path().join("alerts"),
@@ -305,7 +300,7 @@ async fn until_within(limit: Duration, mut condition: impl FnMut() -> bool) -> b
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_fallback_moves_the_slot_and_leaves_the_jar() {
+async fn a_fallback_moves_the_slot() {
     let Some(bin) = sidecar_bin() else {
         return;
     };
@@ -315,16 +310,13 @@ async fn a_fallback_moves_the_slot_and_leaves_the_jar() {
     rig.pair(&rig.b, rig.b.sidecar.as_ref().unwrap().target())
         .await;
     let port = rig.companion.port();
-    let both = format!("{}; {}", rig.a.cookie(), rig.b.cookie());
 
-    rig.jar.set(Some(&both));
     let (_, cookie) = rig
         .companion
         .fallback(&rig.sessions, FLEET_A)
         .await
         .unwrap();
     assert_eq!(cookie, rig.a.cookie());
-    assert_eq!(rig.jar.cookies().unwrap().as_deref(), Some(both.as_str()));
     through_proxy(port, &format!("/{FLEET_A}/page"), &cookie)
         .await
         .unwrap();
@@ -467,8 +459,7 @@ async fn a_proxy_with_no_host_chosen_serves_nothing_and_a_forgotten_host_is_not_
 #[tokio::test]
 async fn a_live_stream_stops_on_cancel_while_its_route_is_still_resolving() {
     let dir = TempDir::new();
-    let sessions =
-        Arc::new(Sessions::open(dir.path(), MemoryJar::default(), Arc::new(PlainCipher)).unwrap());
+    let sessions = Arc::new(Sessions::open(dir.path(), Arc::new(PlainCipher)).unwrap());
     sessions
         .pair(
             "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",

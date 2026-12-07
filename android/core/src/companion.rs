@@ -23,7 +23,7 @@ use crate::link::{Link, short_id};
 use crate::pair::{PairError, redeem};
 use crate::pairing::{Offer, OfferError, Pairing};
 use crate::proxy::{self, Proxy, Slot};
-use crate::sessions::{Jar, Paired, Refusal, Sessions};
+use crate::sessions::{Paired, Refusal, Sessions};
 use crate::signout::{Fate, Left, SignOut, sign_out_fleet};
 
 pub const POLL_DEADLINE: Duration = Duration::from_secs(30);
@@ -133,7 +133,7 @@ impl Companion {
             transport,
         });
         let endpoint = binding.bind().await?;
-        let (proxy, listeners) = Proxy::bind(&config.data_dir).await?;
+        let (proxy, listeners) = Proxy::bind().await?;
         let slot = Slot::default();
         for listener in listeners {
             tokio::spawn(proxy::serve(listener, slot.clone()));
@@ -152,12 +152,7 @@ impl Companion {
         })
     }
 
-    pub async fn route<J: Jar>(
-        &self,
-        sessions: &Sessions<J>,
-        fleet: &str,
-        cookie: &str,
-    ) -> Option<Dialer> {
+    pub async fn route(&self, sessions: &Sessions, fleet: &str, cookie: &str) -> Option<Dialer> {
         let (endpoint, relay) = sessions.route_of(fleet, cookie)?;
         let target = parse_target(&endpoint, relay.as_deref()).ok()?;
         let dialer = self.dialers.host(&endpoint, target).await;
@@ -172,9 +167,9 @@ impl Companion {
         Some(dialer)
     }
 
-    pub async fn request<J: Jar>(
+    pub async fn request(
         &self,
-        sessions: &Sessions<J>,
+        sessions: &Sessions,
         fleet: &str,
         cookie: &str,
         request: &Request,
@@ -186,11 +181,7 @@ impl Companion {
         exchange(&dialer, request).await
     }
 
-    pub async fn fallback<J: Jar>(
-        &self,
-        sessions: &Sessions<J>,
-        fleet: &str,
-    ) -> Option<(u16, String)> {
+    pub async fn fallback(&self, sessions: &Sessions, fleet: &str) -> Option<(u16, String)> {
         let cookie = sessions.cookie(fleet)?;
         let dialer = self.route(sessions, fleet, &cookie).await?;
         self.slot.set(Some(dialer));
@@ -205,11 +196,7 @@ impl Companion {
         self.port
     }
 
-    pub fn offer_link<J: Jar>(
-        &self,
-        sessions: &Sessions<J>,
-        text: &str,
-    ) -> Result<Offer, OfferError> {
+    pub fn offer_link(&self, sessions: &Sessions, text: &str) -> Result<Offer, OfferError> {
         self.pairing
             .lock()
             .unwrap()
@@ -218,7 +205,7 @@ impl Companion {
             })
     }
 
-    pub fn pending_offer<J: Jar>(&self, sessions: &Sessions<J>) -> Option<Offer> {
+    pub fn pending_offer(&self, sessions: &Sessions) -> Option<Offer> {
         self.pairing
             .lock()
             .unwrap()
@@ -273,15 +260,14 @@ impl Companion {
         cleared.map(|()| true)
     }
 
-    pub async fn sign_out_host<J, C, S>(
+    pub async fn sign_out_host<C, S>(
         &self,
-        sessions: &Sessions<J>,
+        sessions: &Sessions,
         supervisor: &Arc<Supervisor<C, S>>,
         endpoint: &str,
         clear: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<SignOut>
     where
-        J: Jar,
         C: CookieSource + Send + 'static,
         S: AlertSink + Send + 'static,
     {
@@ -378,11 +364,7 @@ impl Companion {
         }
     }
 
-    pub async fn pair<J: Jar>(
-        &self,
-        sessions: &Sessions<J>,
-        name: &str,
-    ) -> Result<Vec<Paired>, PairError> {
+    pub async fn pair(&self, sessions: &Sessions, name: &str) -> Result<Vec<Paired>, PairError> {
         let pending = self.pairing.lock().unwrap().pending().cloned();
         if pending.is_some_and(|link| sessions.held_elsewhere(&link.fleet, &link.endpoint_id)) {
             return Err(PairError::Held);
@@ -409,9 +391,9 @@ impl Companion {
         }
     }
 
-    async fn settle<J: Jar>(
+    async fn settle(
         &self,
-        sessions: &Sessions<J>,
+        sessions: &Sessions,
         link: &Link,
         generation: u64,
         paired: Vec<Paired>,
@@ -689,32 +671,8 @@ mod tests {
         }
     }
 
-    struct EmptyJar;
-
-    impl Jar for EmptyJar {
-        fn cookies(&self) -> io::Result<Option<String>> {
-            Ok(None)
-        }
-
-        fn clear(&self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    struct UnreadableJar;
-
-    impl Jar for UnreadableJar {
-        fn cookies(&self) -> io::Result<Option<String>> {
-            Err(io::Error::other("the jar is unreadable"))
-        }
-
-        fn clear(&self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    fn sessions(dir: &TempDir) -> Sessions<EmptyJar> {
-        Sessions::open(dir.path(), EmptyJar, Arc::new(TestCipher::default())).unwrap()
+    fn sessions(dir: &TempDir) -> Sessions {
+        Sessions::open(dir.path(), Arc::new(TestCipher::default())).unwrap()
     }
 
     fn answered(id: &str) -> Vec<Paired> {
@@ -741,21 +699,12 @@ mod tests {
             .map(|target| target.id.to_string())
     }
 
-    async fn routed(
-        companion: &Companion,
-        sessions: &Sessions<EmptyJar>,
-        fleet: &str,
-    ) -> Option<Dialer> {
+    async fn routed(companion: &Companion, sessions: &Sessions, fleet: &str) -> Option<Dialer> {
         let cookie = sessions.cookie(fleet).unwrap_or_default();
         companion.route(sessions, fleet, &cookie).await
     }
 
-    async fn paired_with(
-        companion: &Companion,
-        sessions: &Sessions<EmptyJar>,
-        link: &str,
-        fleet: &str,
-    ) {
+    async fn paired_with(companion: &Companion, sessions: &Sessions, link: &str, fleet: &str) {
         companion.offer_link(sessions, link).unwrap();
         let (link, generation) = take(companion);
         companion
@@ -985,7 +934,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let sessions = Sessions::open(dir.path(), EmptyJar, cipher.clone()).unwrap();
+        let sessions = Sessions::open(dir.path(), cipher.clone()).unwrap();
         companion.offer_link(&sessions, SECOND_LINK).unwrap();
         let (link, generation) = take(&companion);
         cipher.0.store(true, Ordering::SeqCst);
@@ -996,23 +945,6 @@ mod tests {
 
         assert_eq!(result.err(), Some(PairError::NotSaved));
         assert!(sessions.hosts().is_empty());
-        assert!(companion.dialers().all().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_pairing_whose_jar_cannot_be_read_is_not_saved_and_changes_nothing() {
-        let dir = TempDir::new();
-        let companion = Companion::start(config(&dir)).await.unwrap();
-        let sessions =
-            Sessions::open(dir.path(), UnreadableJar, Arc::new(TestCipher::default())).unwrap();
-        companion.offer_link(&sessions, SECOND_LINK).unwrap();
-        let (link, generation) = take(&companion);
-
-        let result = companion
-            .settle(&sessions, &link, generation, answered(OTHER_FLEET))
-            .await;
-
-        assert_eq!(result.err(), Some(PairError::NotSaved));
         assert!(companion.dialers().all().is_empty());
     }
 

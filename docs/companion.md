@@ -148,7 +148,7 @@ The Board's HTML pair page, `/<fleet id>/pair#<code>`, is a web page: it answers
 ### The loopback proxy
 
 - It listens on `127.0.0.1` and `[::1]`, never on any other address, because the name `localhost` resolves to either one.
-- Its port is chosen once at install from 49152 to 65535 and kept. If the port is taken at launch, the app picks and keeps another one.
+- Its port is any free loopback port, taken at launch.
 - It adds no header and removes none. The Board drops every proxy header itself, and reads the identity from the connection.
 - Any app on the Companion can reach the port while the proxy runs. It gets what an unpaired Companion gets, `/<fleet id>/pair`, `/<fleet id>/api/v1/pair` and `/static/…`, unless it also holds the fleet's cookie. The proxy therefore must not be on the LAN, and the app must use the cookie only as the rules for the app allow.
 

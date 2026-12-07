@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use hand_android_core::{
-    Alert, AlertSink, Cancel, CipherError, Companion, CompanionConfig, Feed, Fleet, Jar, KeyCipher,
+    Alert, AlertSink, Cancel, CipherError, Companion, CompanionConfig, Feed, Fleet, KeyCipher,
     Live, LiveSink, Method, OPEN_REJECTED, POLL_HOST, PairError, Polled, RESCAN, Reporter, Request,
     RequestError, Response, Route, Sessions, SignOut, Supervisor, VERSION, open_paired,
 };
@@ -21,12 +21,12 @@ const PROBE: i32 = 0;
 const SEAL: i32 = 1;
 const OPEN: i32 = 2;
 
-type Alerts = Supervisor<Arc<Sessions<HostJar>>, HostSink>;
+type Alerts = Supervisor<Arc<Sessions>, HostSink>;
 
 struct Core {
     companion: Arc<Companion>,
     alerts: Arc<Alerts>,
-    sessions: Arc<Sessions<HostJar>>,
+    sessions: Arc<Sessions>,
     host: Arc<Host>,
     route: Route,
     live: Mutex<Option<RunningLive>>,
@@ -119,7 +119,7 @@ pub fn forget_alerts() -> io::Result<()> {
     let _ = core.host.stop_service();
     if cleared.is_err() {
         core.alerts.stop();
-        warn("the web view's cookies or the session store could not be cleared");
+        warn("the session store could not be cleared");
     }
     cleared
 }
@@ -147,7 +147,7 @@ pub fn forget_host_alerts(endpoint: &str) -> io::Result<()> {
         if core.reporter.lock().unwrap().is_some() {
             core.alerts.start();
         }
-        warn("the web view's cookies or the session store could not be cleared");
+        warn("the session store could not be cleared");
     }
     cleared
 }
@@ -242,24 +242,6 @@ impl Host {
         })
     }
 
-    fn cookies(&self) -> io::Result<Option<String>> {
-        self.call(|env| {
-            let header = env
-                .call_method(
-                    &self.object,
-                    jni_str!("cookies"),
-                    jni_sig!("()Ljava/lang/String;"),
-                    &[],
-                )?
-                .l()?;
-            if header.as_raw().is_null() {
-                return Ok(None);
-            }
-            let header = env.cast_local::<JString>(header)?;
-            Ok(Some(header.try_to_string(env)?))
-        })
-    }
-
     fn alert(&self, fleet: &Fleet, alert: &Alert) -> io::Result<bool> {
         self.call(|env| {
             let id = env.new_string(&fleet.id)?;
@@ -285,13 +267,6 @@ impl Host {
                 ],
             )?
             .z()
-        })
-    }
-
-    fn clear_cookies(&self) -> io::Result<bool> {
-        self.call(|env| {
-            env.call_method(&self.object, jni_str!("clearCookies"), jni_sig!("()Z"), &[])?
-                .z()
         })
     }
 
@@ -409,22 +384,6 @@ impl KeyCipher for HostCipher {
     }
 }
 
-struct HostJar(Arc<Host>);
-
-impl Jar for HostJar {
-    fn cookies(&self) -> io::Result<Option<String>> {
-        self.0.cookies()
-    }
-
-    fn clear(&self) -> io::Result<()> {
-        if self.0.clear_cookies()? {
-            Ok(())
-        } else {
-            Err(io::Error::other("the web view's cookies were not cleared"))
-        }
-    }
-}
-
 struct HostSink(Arc<Host>);
 
 impl AlertSink for HostSink {
@@ -480,7 +439,7 @@ fn start(
                 .map_err(|error| error.to_string())?,
         });
         let cipher = Arc::new(HostCipher(host.clone()));
-        let sessions = Sessions::open(&data_dir, HostJar(host.clone()), cipher.clone())
+        let sessions = Sessions::open(&data_dir, cipher.clone())
             .map(Arc::new)
             .map_err(|error| format!("this Companion's pairings could not be read: {error}"))?;
         if sessions.quarantined() {
@@ -907,7 +866,7 @@ fn fleet_json(fleet: &hand_android_core::Listed) -> serde_json::Value {
     serde_json::json!({ "id": fleet.id, "name": fleet.name, "paired": fleet.paired })
 }
 
-fn fleet_ids(sessions: &Sessions<HostJar>) -> Vec<String> {
+fn fleet_ids(sessions: &Sessions) -> Vec<String> {
     sessions
         .listed()
         .into_iter()

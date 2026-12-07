@@ -1,16 +1,6 @@
 package io.github.atqamz.handcompanion
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.webkit.CookieManager
-import android.webkit.WebStorage
-import android.webkit.WebView
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-
-const val COOKIE_URL = "http://localhost/"
 
 class AppHost(private val context: Context) {
   fun keystore(operation: Int, data: ByteArray): ByteArray =
@@ -25,8 +15,6 @@ class AppHost(private val context: Context) {
     } catch (error: SealError) {
       byteArrayOf(1) + "${error.code}\n${error.message}".toByteArray()
     }
-
-  fun cookies(): String? = CookieManager.getInstance().getCookie(COOKIE_URL)
 
   fun alert(
     fleetId: String,
@@ -49,33 +37,6 @@ class AppHost(private val context: Context) {
     LiveBus.shared.link(fleet, state, since)
   }
 
-  fun clearCookies(): Boolean {
-    val done = CountDownLatch(1)
-    val storage = AtomicBoolean(true)
-    Handler(Looper.getMainLooper()).post {
-      try {
-        try {
-          WebStorage.getInstance().deleteAllData()
-          WebView(context).apply {
-            clearCache(true)
-            destroy()
-          }
-        } catch (_: Exception) {
-          storage.set(false)
-        }
-        val manager = CookieManager.getInstance()
-        manager.removeAllCookies {
-          manager.flush()
-          done.countDown()
-        }
-      } catch (_: Exception) {
-        storage.set(false)
-        done.countDown()
-      }
-    }
-    return done.await(COOKIE_CLEAR_SECONDS, TimeUnit.SECONDS) && storage.get()
-  }
-
   fun stopService() {
     AlertService.stop(context)
   }
@@ -91,6 +52,5 @@ class AppHost(private val context: Context) {
   private companion object {
     const val PROBE = 0
     const val SEAL = 1
-    const val COOKIE_CLEAR_SECONDS = 5L
   }
 }

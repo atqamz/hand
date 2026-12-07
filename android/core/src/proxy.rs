@@ -1,6 +1,5 @@
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr};
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -9,10 +8,6 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
 use crate::dialer::Dialer;
-
-const PORT_FILE: &str = "proxy.port";
-const PORT_MIN: u16 = 49_152;
-const PORT_MAX: u16 = 65_535;
 
 pub struct Proxy {
     port: u16,
@@ -23,31 +18,15 @@ impl Proxy {
         self.port
     }
 
-    pub async fn bind(data_dir: &Path) -> io::Result<(Self, Vec<TcpListener>)> {
-        let stored = read_port(data_dir);
-        let mut candidate = stored;
+    pub async fn bind() -> io::Result<(Self, Vec<TcpListener>)> {
         for _ in 0..20 {
-            let port = candidate.unwrap_or_else(|| rand::random_range(PORT_MIN..=PORT_MAX));
-            let v4 = match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
-                Ok(listener) => listener,
-                Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
-                    candidate = None;
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
+            let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
             let port = v4.local_addr()?.port();
             let v6 = match TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await {
                 Ok(listener) => Some(listener),
-                Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
-                    candidate = None;
-                    continue;
-                }
+                Err(error) if error.kind() == io::ErrorKind::AddrInUse => continue,
                 Err(_) => None,
             };
-            if stored != Some(port) {
-                write_port(data_dir, port)?;
-            }
             let mut listeners = vec![v4];
             listeners.extend(v6);
             return Ok((Self { port }, listeners));
@@ -248,20 +227,9 @@ pub(crate) fn unpaired_403(head: &[u8]) -> bool {
     })
 }
 
-fn read_port(data_dir: &Path) -> Option<u16> {
-    let text = std::fs::read_to_string(data_dir.join(PORT_FILE)).ok()?;
-    let port = text.trim().parse::<u16>().ok()?;
-    (PORT_MIN..=PORT_MAX).contains(&port).then_some(port)
-}
-
-fn write_port(data_dir: &Path, port: u16) -> io::Result<()> {
-    std::fs::write(data_dir.join(PORT_FILE), format!("{port}\n"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::TempDir;
 
     #[test]
     fn a_no_longer_paired_refusal_is_recognised_by_its_header() {
@@ -273,17 +241,5 @@ mod tests {
         assert!(!unpaired_403(other));
         let ok = b"HTTP/1.1 200 OK\r\nX-Hand-Error: no longer paired\r\n\r\n";
         assert!(!unpaired_403(ok));
-    }
-
-    #[tokio::test]
-    async fn keeps_the_port_across_a_restart() {
-        let dir = TempDir::new();
-        let (first, listeners) = Proxy::bind(dir.path()).await.unwrap();
-        let port = first.port();
-        assert!((PORT_MIN..=PORT_MAX).contains(&port));
-        drop(listeners);
-        let (second, listeners) = Proxy::bind(dir.path()).await.unwrap();
-        assert_eq!(second.port(), port);
-        drop(listeners);
     }
 }

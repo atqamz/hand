@@ -36,7 +36,7 @@ async fn proxied_http_requests_and_responses_cross_one_connection() {
     let board = Board::start(secret, Behavior::Http).await;
     let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()).max_connections(1));
     let dialer = dialer(sidecar.target()).await;
-    let (_dir, port) = proxy(dialer).await;
+    let port = proxy(dialer).await;
 
     let mut tasks = Vec::new();
     for path in ["/one", "/two", "/three"] {
@@ -62,7 +62,7 @@ async fn half_close_reaches_the_board_and_the_answer_ends_the_client_side() {
     let board = Board::start(secret, Behavior::HalfClose).await;
     let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()));
     let dialer = dialer(sidecar.target()).await;
-    let (_dir, port) = proxy(dialer).await;
+    let port = proxy(dialer).await;
 
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
@@ -110,7 +110,7 @@ async fn a_board_that_is_down_resets_with_code_three_and_the_connection_stays_op
     }
     assert_eq!(dialer.notice(), Notice::BoardUnreachable);
 
-    let (_dir, port) = proxy(dialer).await;
+    let port = proxy(dialer).await;
     let (response, ttfb) = timeout(WAIT, request(port, "/")).await.unwrap().unwrap();
     assert!(response.is_empty());
     assert!(ttfb < Duration::from_secs(2), "{ttfb:?}");
@@ -214,7 +214,7 @@ async fn the_thirteenth_stream_waits_for_one_to_end() {
     let board = Board::start(secret, Behavior::Hold).await;
     let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()));
     let dialer = dialer(sidecar.target()).await;
-    let (_dir, port) = proxy(dialer).await;
+    let port = proxy(dialer).await;
 
     let mut held = Vec::new();
     for _ in 0..STREAMS_PER_CONNECTION {
@@ -261,7 +261,7 @@ async fn the_stream_opens_on_the_first_byte_and_not_before() {
     let board = Board::start(secret, Behavior::Http).await;
     let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()));
     let dialer = dialer(sidecar.target()).await;
-    let (_dir, port) = proxy(dialer).await;
+    let port = proxy(dialer).await;
 
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
@@ -403,7 +403,7 @@ async fn the_proxy_delivers_an_answer_when_the_board_closes_while_the_client_sen
     let board = Board::start(secret, Behavior::AnswerThenClose).await;
     let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()));
     let dialer = dialer(sidecar.target()).await;
-    let (_dir, port) = proxy(dialer).await;
+    let port = proxy(dialer).await;
 
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await

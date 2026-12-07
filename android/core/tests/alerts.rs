@@ -14,8 +14,8 @@ use hand_android_core::{
 };
 use serde_json::{Value, json};
 use support::{
-    FeedBoard, Manual, ManualClock, MemoryJar, Reply, Seen, Sidecar, SidecarOptions, TempDir,
-    cookie_of, dialer, endpoint, held_of, sessions, sidecar_bin,
+    FeedBoard, Manual, ManualClock, Reply, Seen, Sidecar, SidecarOptions, TempDir, cookie_of,
+    dialer, endpoint, held_of, sidecar_bin,
 };
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
@@ -1278,37 +1278,6 @@ async fn forgetting_while_the_cookie_read_blocks_posts_no_unpaired_notice() {
 
     assert_eq!(timeout(WAIT, task).await.unwrap().unwrap(), Stop::Forgotten);
     assert!(harness.sink.unpaired().is_empty());
-}
-
-#[tokio::test]
-async fn the_feed_sends_the_imported_cookie_and_keeps_it_when_the_jar_changes() {
-    let Some(bin) = sidecar_bin() else {
-        return;
-    };
-    let harness = Harness::start(&bin, 60, |_, _| answer(5, vec![])).await;
-    let stored = format!("hand_phone_{FLEET}=7.{}", "ab".repeat(32));
-    let jar = MemoryJar::default();
-    jar.set(Some(&format!("session=zzz; {stored}")));
-    let store = sessions(harness.dir.path(), harness._sidecar.id(), &jar);
-    let task = harness.run_with(harness.feed(), store);
-
-    assert!(harness.until(|| !harness.board.seen().is_empty()).await);
-    jar.set(Some(&format!("hand_phone_{FLEET}=x.junk")));
-    assert!(harness.until(|| harness.board.seen().len() >= 3).await);
-    assert!(!task.is_finished());
-    for request in harness.board.seen() {
-        assert_eq!(request.cookie.as_deref(), Some(stored.as_str()));
-    }
-
-    jar.set(None);
-    assert!(harness.until(|| harness.board.seen().len() >= 5).await);
-
-    assert!(!task.is_finished());
-    assert!(harness.sink.unpaired().is_empty());
-    for request in harness.board.seen() {
-        assert_eq!(request.cookie.as_deref(), Some(stored.as_str()));
-    }
-    task.abort();
 }
 
 impl Harness {
