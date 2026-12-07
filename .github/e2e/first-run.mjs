@@ -224,7 +224,8 @@ async function board(box, srv, made) {
   const strange = await new Client(origin, proxy).get('/');
   equal(strange.status, 200, 'a proxied request without a session gets the fleet list page');
   check(!strange.text.includes(id), 'it names no fleet');
-  const mine = JSON.parse((await phone.get(`/${id}/api/v1/session`)).text).data.csrf;
+  const mine = home.text.match(/name="csrf" value="([0-9a-f]+)"/)?.[1];
+  check(Boolean(mine), 'the Companion page carries its own form token');
   equal((await phone.get(`/${id}/api/v1/phone`)).status, 403, 'a paired Companion cannot read the Companion state');
   const nested = await phone.api(`/${id}/api/v1/phone/code`, { base: origin }, mine);
   equal(nested.status, 403, 'a paired Companion cannot mint a code');
