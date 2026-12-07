@@ -24,10 +24,6 @@ func setCookie(t *testing.T, rec *httptest.ResponseRecorder) (string, []string) 
 	return parts[0], parts[1:]
 }
 
-func withoutMaxAge(attrs []string) []string {
-	return slices.DeleteFunc(slices.Clone(attrs), func(a string) bool { return strings.HasPrefix(a, "Max-Age=") })
-}
-
 func TestThePhoneCookieIsLaxSoALinkFromAnotherAppKeepsTheSession(t *testing.T) {
 	p := newCompanionRig(t)
 	rec := p.tryPair(p.code(), "100.64.0.7")
@@ -35,20 +31,12 @@ func TestThePhoneCookieIsLaxSoALinkFromAnotherAppKeepsTheSession(t *testing.T) {
 	if !strings.HasPrefix(first, "__Host-hand_phone=") || !slices.Equal(attrs, []string{"HttpOnly", "Max-Age=7776000", "Path=/", "SameSite=Lax", "Secure"}) {
 		t.Fatalf("pairing over https sets %q with %q", first, attrs)
 	}
-	companion := companionCookieOf(rec)
-
 	plain := p.do("POST", "/pair", url.Values{"code": {p.code()}}, nil, map[string]string{"X-Forwarded-For": "127.0.0.1"})
 	first, attrsPlain := setCookie(t, plain)
 	if !strings.HasPrefix(first, "hand_phone=") || !slices.Equal(attrsPlain, []string{"HttpOnly", "Max-Age=7776000", "Path=/", "SameSite=Lax"}) {
 		t.Fatalf("pairing over plain http sets %q with %q", first, attrsPlain)
 	}
 
-	own := csrfRe.FindStringSubmatch(p.do("GET", "/connect", nil, companion, viaServe).Body.String())[1]
-	out := p.do("POST", "/connect/revoke", url.Values{"csrf": {own}, "id": {p.deviceID(companion)}}, companion, viaServe)
-	first, cleared := setCookie(t, out)
-	if first != "__Host-hand_phone=" || !slices.Contains(cleared, "Max-Age=0") || !slices.Equal(withoutMaxAge(cleared), withoutMaxAge(attrs)) {
-		t.Fatalf("sign out clears %q with %q, want the attributes of %q", first, cleared, attrs)
-	}
 }
 
 func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
@@ -78,7 +66,7 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	}
 	seq, devices, decision, report := before()
 
-	reads := []string{"/", "/supervisor/log", "/tasks", "/task/t1", "/attempt/a1", "/ref/t1", "/decision/d1", "/connect", "/pair", "/doc/", "/inbox/20261022-120000-1.png", "/static/app.js"}
+	reads := []string{"/", "/supervisor/log", "/tasks", "/task/t1", "/attempt/a1", "/ref/t1", "/decision/d1", "/pair", "/doc/", "/inbox/20261022-120000-1.png", "/static/app.js"}
 	for _, path := range reads {
 		for _, method := range []string{"GET", "HEAD"} {
 			if rec := p.do(method, path, nil, companion, viaServe); rec.Code >= 500 {
@@ -96,7 +84,7 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	}
 	p.h.ServeHTTP(httptest.NewRecorder(), req)
 
-	actions := []string{"/decision/d1/answer", "/report/r1/ack", "/connect/code", "/connect/revoke", "/connect/revoke/in", "/connect/revoke/everywhere", "/supervisor/start", "/supervisor/resume", "/supervisor/stop", "/supervisor/interrupt", "/supervisor/force", "/supervisor/keys", "/supervisor/send", "/supervisor/image", "/supervisor/switch", "/models/refresh", "/attempt/a1/keys"}
+	actions := []string{"/decision/d1/answer", "/report/r1/ack", "/supervisor/start", "/supervisor/resume", "/supervisor/stop", "/supervisor/interrupt", "/supervisor/force", "/supervisor/keys", "/supervisor/send", "/supervisor/image", "/supervisor/switch", "/models/refresh", "/attempt/a1/keys"}
 	for _, path := range actions {
 		for _, method := range []string{"GET", "HEAD"} {
 			if rec := p.do(method, path, nil, companion, viaServe); rec.Code != http.StatusMethodNotAllowed {
@@ -118,7 +106,7 @@ func TestAPhonePostNeedsItsTokenWhateverCookieItCarries(t *testing.T) {
 	p := newCompanionRig(t)
 	seed(t, p.fx.st)
 	companion, other := p.pair(), p.pair()
-	own := csrfRe.FindStringSubmatch(p.do("GET", "/connect", nil, companion, viaServe).Body.String())[1]
+	own := csrfRe.FindStringSubmatch(p.do("GET", "/", nil, companion, viaServe).Body.String())[1]
 	ctx := context.Background()
 
 	routes := []struct {
@@ -128,7 +116,6 @@ func TestAPhonePostNeedsItsTokenWhateverCookieItCarries(t *testing.T) {
 	}{
 		{"answer", "/decision/d1/answer", url.Values{"answer": {"yes"}}, http.StatusSeeOther},
 		{"ack", "/report/r1/ack", url.Values{}, http.StatusSeeOther},
-		{"sign out", "/connect/revoke", url.Values{"id": {p.deviceID(companion)}}, http.StatusOK},
 	}
 	with := func(form url.Values, key, value string) url.Values {
 		out := url.Values{}
@@ -145,7 +132,7 @@ func TestAPhonePostNeedsItsTokenWhateverCookieItCarries(t *testing.T) {
 			"no token":                  p.do("POST", r.path, with(r.form, "", ""), companion, viaServe),
 			"an empty token":            p.do("POST", r.path, with(r.form, "csrf", ""), companion, viaServe),
 			"the fleet token":           p.do("POST", r.path, with(r.form, "csrf", token), companion, viaServe),
-			"another Companion's token": p.do("POST", r.path, with(r.form, "csrf", csrfRe.FindStringSubmatch(p.do("GET", "/connect", nil, other, viaServe).Body.String())[1]), companion, viaServe),
+			"another Companion's token": p.do("POST", r.path, with(r.form, "csrf", csrfRe.FindStringSubmatch(p.do("GET", "/", nil, other, viaServe).Body.String())[1]), companion, viaServe),
 			"the token in the URL":      p.do("POST", r.path+"?csrf="+own, with(r.form, "", ""), companion, viaServe),
 			"its token, no cookie":      p.do("POST", r.path, with(r.form, "csrf", own), nil, viaServe),
 		}

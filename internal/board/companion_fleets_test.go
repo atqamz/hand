@@ -96,8 +96,12 @@ func TestAPhoneListsExactlyTheFleetsItIsPairedWith(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.what, func(t *testing.T) {
-			p := newCompanionHost(t, !c.network, "alpha", "bravo", "charlie")
+			p := newCompanionHost(t, true, "alpha", "bravo", "charlie")
 			cookies, headers := c.setup(p)
+			if c.network {
+				p.loopback = false
+				p.restart()
+			}
 			on := p.fleets[c.on]
 			rec := p.send("GET", "/"+on.id+"/", nil, cookies, headers)
 			body := rec.Body.String()
@@ -132,9 +136,9 @@ func TestAPhoneListsExactlyTheFleetsItIsPairedWith(t *testing.T) {
 				t.Fatalf("GET / = %d:\n%s", rec.Code, body)
 			}
 			if c.home == nil {
-				contains(t, c.what, body, "pair it on the host, on the fleet's Companion page")
+				contains(t, c.what, body, "pair it on the host, on the Companion page of the Hand window")
 			} else {
-				lacks(t, c.what, body, "pair it on the host, on the fleet's Companion page", "No fleets yet")
+				lacks(t, c.what, body, "pair it on the host, on the Companion page of the Hand window", "No fleets yet")
 			}
 			for i, f := range p.fleets {
 				if slices.Contains(c.home, i) {
@@ -153,11 +157,11 @@ func TestOnlyAProxyHidesTheFleetListAndAPhoneBringsItBack(t *testing.T) {
 		p := newCompanionHost(t, true, "alpha", "bravo", "charlie")
 		companions := []*http.Cookie{p.pair(p.fleets[0], headers), p.pair(p.fleets[1], headers)}
 		bare := p.send("GET", "/", nil, nil, headers).Body.String()
-		contains(t, fmt.Sprint(headers), bare, "pair it on the host, on the fleet's Companion page")
+		contains(t, fmt.Sprint(headers), bare, "pair it on the host, on the Companion page of the Hand window")
 		lacks(t, fmt.Sprint(headers), bare, "alpha", "bravo", "charlie")
 		listed := p.send("GET", "/", nil, companions, headers).Body.String()
 		contains(t, fmt.Sprint(headers), listed, `href="/`+p.fleets[0].id+`/"`, `href="/`+p.fleets[1].id+`/"`)
-		lacks(t, fmt.Sprint(headers), listed, "charlie", p.fleets[2].id, "pair it on the host, on the fleet's Companion page")
+		lacks(t, fmt.Sprint(headers), listed, "charlie", p.fleets[2].id, "pair it on the host, on the Companion page of the Hand window")
 		direct := p.send("GET", "/", nil, companions, nil).Body.String()
 		contains(t, "direct", direct, "alpha", "bravo", "charlie")
 	}
@@ -179,7 +183,7 @@ func TestAFunnelRequestWithPhoneSessionsGetsOnlyTheRefusal(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "bravo")
 	cookies := []*http.Cookie{p.pair(p.fleets[0], op), p.pair(p.fleets[1], op)}
 	funnel := map[string]string{"Tailscale-Funnel-Request": "?1", "X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "https"}
-	for _, path := range []string{"/", "/" + p.fleets[0].id + "/", "/" + p.fleets[1].id + "/connect", "/" + p.fleets[0].id + "/pair"} {
+	for _, path := range []string{"/", "/" + p.fleets[0].id + "/", "/" + p.fleets[0].id + "/pair"} {
 		rec := p.send("GET", path, nil, cookies, funnel)
 		body := rec.Body.String()
 		if rec.Code != http.StatusForbidden || !strings.Contains(body, "does not answer the public internet") {

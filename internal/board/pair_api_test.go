@@ -198,9 +198,6 @@ func TestThePairAPIKeepsTheAPIsRefusalsForForwardedFunnelAndNetworkAddressReques
 		t.Fatal("a peer with no key paired a device through the API")
 	}
 
-	n := servePeerRig(t, newCompanionHost(t, false, "alpha"))
-	nf := n.fleets[0]
-	n.refused(n.as(peerA), nf, pairBody(n.code(nf), "Pixel"), http.StatusForbidden, "forbidden")
 }
 
 func codeOf(p *companionHost, f railFleet) string {

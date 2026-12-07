@@ -1570,22 +1570,6 @@
 		}
 		(code.value ? pairForm.querySelector("#name") : code).focus();
 	}
-	const addressForm = document.querySelector("form[data-address]");
-	if (addressForm) {
-		const field = addressForm.querySelector("#base");
-		const addressKey = `hand.phone.address${body.dataset.base}`;
-		const detected = field.dataset.detected ?? "";
-		try {
-			if (!field.value || field.value === detected) field.value = localStorage.getItem(addressKey) || field.value;
-		} catch {}
-		addressForm.addEventListener("submit", () => {
-			try {
-				const typed = field.value.trim();
-				if (typed && typed !== detected) localStorage.setItem(addressKey, typed);
-				else localStorage.removeItem(addressKey);
-			} catch {}
-		});
-	}
 	since();
 	tick();
 	setInterval(since, 30000);
@@ -1642,7 +1626,7 @@
 		}
 		title();
 		const at = new Date(lost).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-		const message = status === 403 ? (body.dataset.session === "phone" ? "Signed out: pair again from the host's Board" : "Signed out: use the Hand window, or pair a Companion") : Date.now() - lost > 30000 ? `Connection lost since ${at}` : "";
+		const message = status === 403 ? (body.dataset.session === "phone" ? "Signed out: pair again from the Hand window on the host" : "Signed out: use the Hand window, or pair a Companion") : Date.now() - lost > 30000 ? `Connection lost since ${at}` : "";
 		if (!message) {
 			link.textContent = "Reconnecting…";
 			return;

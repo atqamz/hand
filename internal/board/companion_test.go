@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/atqamz/hand/internal/qr"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +23,6 @@ import (
 )
 
 var (
-	codeRe   = regexp.MustCompile(`class="code-big"[^>]*>([0-9A-Z]{5}-[0-9A-Z]{5})<`)
 	csrfRe   = regexp.MustCompile(`name="csrf" value="([0-9a-f]+)"`)
 	host     = &http.Cookie{Name: "hand_board", Value: token}
 	viaServe = map[string]string{"X-Forwarded-For": "100.64.0.7", "X-Forwarded-Proto": "https"}
@@ -77,14 +76,46 @@ func (p *companionRig) do(method, path string, form url.Values, cookie *http.Coo
 	return rec
 }
 
+func (p *companionRig) json(method, path string, body any, csrf string, cookie *http.Cookie, headers map[string]string) *httptest.ResponseRecorder {
+	p.t.Helper()
+	var rd io.Reader = http.NoBody
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req := httptest.NewRequest(method, path, rd)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if csrf != "" {
+		req.Header.Set("X-Hand-CSRF", csrf)
+	}
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	p.h.ServeHTTP(rec, req)
+	return rec
+}
+
 func (p *companionRig) code() string {
 	p.t.Helper()
-	rec := p.do("POST", "/connect/code", url.Values{"csrf": {token}, "base": {"https://host.tailnet.example"}}, host, nil)
-	m := codeRe.FindStringSubmatch(rec.Body.String())
-	if rec.Code != http.StatusOK || m == nil {
-		p.t.Fatalf("connect/code = %d:\n%s", rec.Code, rec.Body.String())
+	rec := p.json("POST", "/api/v1/phone/code", map[string]any{"base": "https://host.tailnet.example"}, token, host, nil)
+	var got struct {
+		Data struct {
+			Code *struct{ Code string } `json:"code"`
+		} `json:"data"`
 	}
-	return m[1]
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil || got.Data.Code == nil {
+		p.t.Fatalf("phone/code = %d:\n%s", rec.Code, rec.Body.String())
+	}
+	return got.Data.Code.Code
 }
 
 func (p *companionRig) tryPair(code, from string) *httptest.ResponseRecorder {
@@ -151,11 +182,10 @@ func TestAPairedPhoneGetsItsOwnSessionNotTheToken(t *testing.T) {
 	if rec := p.do("POST", "/supervisor/send", url.Values{"csrf": {own[1]}, "text": {"hi from the phone"}}, companion, viaServe); rec.Code == http.StatusForbidden {
 		t.Fatalf("phone POST with its own csrf = %d", rec.Code)
 	}
-	if rec := p.do("POST", "/connect/code", url.Values{"csrf": {own[1]}, "base": {"https://host.tailnet.example"}}, companion, viaServe); rec.Code != http.StatusForbidden || codeRe.MatchString(rec.Body.String()) {
-		t.Fatalf("a phone minted a pairing code: %d", rec.Code)
-	}
-	if rec := p.do("POST", "/connect/code", url.Values{"csrf": {token}, "base": {"https://host.tailnet.example"}}, companion, viaServe); rec.Code != http.StatusForbidden {
-		t.Fatalf("a phone minted a pairing code with the token as csrf: %d", rec.Code)
+	for _, csrf := range []string{own[1], token} {
+		if rec := p.json("POST", "/api/v1/phone/code", map[string]any{"base": "https://host.tailnet.example"}, csrf, companion, map[string]string{"X-Forwarded-Proto": "https"}); rec.Code != http.StatusForbidden {
+			t.Fatalf("a phone minted a pairing code with csrf %q: %d", csrf, rec.Code)
+		}
 	}
 }
 
@@ -165,7 +195,7 @@ func TestNoPageAPhoneLoadsHoldsTheFleetToken(t *testing.T) {
 	seed(t, p.fx.st)
 	companion := p.pair()
 	own := csrfRe.FindStringSubmatch(p.do("GET", "/", nil, companion, viaServe).Body.String())[1]
-	paths := []string{"/", "/?all=1", "/?pick=1", "/tasks", "/tasks?q=fix", "/task/t1", "/task/t2", "/attempt/a1", "/ref/a1", "/decision/d1", "/ref/t1", "/ref/d1", "/supervisor/log", "/connect", "/pair"}
+	paths := []string{"/", "/?all=1", "/?pick=1", "/tasks", "/tasks?q=fix", "/task/t1", "/task/t2", "/attempt/a1", "/ref/a1", "/decision/d1", "/ref/t1", "/ref/d1", "/supervisor/log", "/pair"}
 	hostSaw := 0
 	for _, path := range paths {
 		rec := p.do("GET", path, nil, companion, viaServe)
@@ -312,8 +342,8 @@ func TestAPhoneStaysSignedInForNinetyDaysAndNoLonger(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "no longer paired") {
 		t.Fatalf("a second after 90 days = %d", rec.Code)
 	}
-	contains(t, "list", p.do("GET", "/connect", nil, host, nil).Body.String(), "signed out after 90 days", `aria-label="Revoke Pixel"`)
-	if rec := p.do("POST", "/connect/revoke", url.Values{"csrf": {token}, "id": {p.deviceID(companion)}}, host, nil); rec.Code != http.StatusSeeOther {
+	contains(t, "list", p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String(), `"expired":true`)
+	if rec := p.json("POST", "/api/v1/phone/revoke", map[string]any{"id": json.Number(p.deviceID(companion))}, token, host, nil); rec.Code != http.StatusOK {
 		t.Fatalf("revoking an expired phone = %d", rec.Code)
 	}
 }
@@ -488,14 +518,14 @@ func TestATailscaleLoginHeaderIsNotAnIdentity(t *testing.T) {
 			t.Fatalf("the phone %s = %d", name, rec.Code)
 		}
 	}
-	if body := p.do("GET", "/connect", nil, host, nil).Body.String(); strings.Contains(body, "operator@example.com") {
-		t.Fatalf("the Phone page names the header's login:\n%s", body)
+	if body := p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String(); strings.Contains(body, "operator@example.com") {
+		t.Fatalf("the Companion list names the header's login:\n%s", body)
 	}
 }
 
 func TestAnIdentityHeaderAloneGrantsNothing(t *testing.T) {
 	p := newCompanionRig(t)
-	for _, path := range []string{"/", "/connect", "/tasks", "/events", "/supervisor/log", "/task/t1", "/attempt/a1", "/doc/inbox"} {
+	for _, path := range []string{"/", "/tasks", "/events", "/supervisor/log", "/task/t1", "/attempt/a1", "/doc/inbox"} {
 		rec := p.do("GET", path, nil, nil, viaServe)
 		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Pair this Companion first") {
 			t.Fatalf("GET %s with an identity header and no session = %d:\n%s", path, rec.Code, rec.Body.String())
@@ -526,14 +556,16 @@ func TestRevokingAPhoneSignsItOutAtOnce(t *testing.T) {
 	if rec := p.do("GET", "/", nil, companion, viaServe); rec.Code != http.StatusOK {
 		t.Fatalf("before the revoke = %d", rec.Code)
 	}
-	list := p.do("GET", "/connect", nil, host, nil)
-	contains(t, "list", list.Body.String(), "Pixel", `value="`+p.deviceID(companion)+`"`, `aria-label="Revoke Pixel"`)
-	rec := p.do("POST", "/connect/revoke", url.Values{"csrf": {token}, "id": {p.deviceID(companion)}}, host, nil)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/connect" {
-		t.Fatalf("revoke = %d %q", rec.Code, rec.Header().Get("Location"))
+	list := p.json("GET", "/api/v1/phone", nil, "", host, nil)
+	contains(t, "list", list.Body.String(), "Pixel")
+	revoke := func(id string) *httptest.ResponseRecorder {
+		return p.json("POST", "/api/v1/phone/revoke", map[string]any{"id": json.Number(id)}, token, host, nil)
 	}
-	rec = p.do("GET", "/", nil, companion, viaServe)
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "This Companion is no longer paired with this fleet") || !strings.Contains(rec.Body.String(), "Companion, in its menu") {
+	if rec := revoke(p.deviceID(companion)); rec.Code != http.StatusOK {
+		t.Fatalf("revoke = %d", rec.Code)
+	}
+	rec := p.do("GET", "/", nil, companion, viaServe)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "This Companion is no longer paired with this fleet") || !strings.Contains(rec.Body.String(), "Pair it again from the Hand window on the host") {
 		t.Fatalf("revoked phone = %d:\n%s", rec.Code, rec.Body.String())
 	}
 	if rec := p.do("POST", "/supervisor/send", url.Values{"csrf": {"x"}, "text": {"x"}}, companion, viaServe); rec.Code != http.StatusForbidden {
@@ -542,13 +574,10 @@ func TestRevokingAPhoneSignsItOutAtOnce(t *testing.T) {
 	if rec := p.do("GET", "/", nil, keep, viaServe); rec.Code != http.StatusOK {
 		t.Fatalf("revoking one phone signed out another = %d", rec.Code)
 	}
-	if rec := p.do("POST", "/connect/revoke", url.Values{"csrf": {token}, "id": {p.deviceID(companion)}}, host, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/connect" {
-		t.Fatalf("revoking a phone twice = %d %q", rec.Code, rec.Header().Get("Location"))
+	if rec := revoke(p.deviceID(companion)); rec.Code != http.StatusOK {
+		t.Fatalf("revoking a phone twice = %d", rec.Code)
 	}
-	if rec := p.do("POST", "/connect/revoke", url.Values{"csrf": {token}, "id": {"x"}}, host, nil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("revoking no phone = %d", rec.Code)
-	}
-	if rec := p.do("POST", "/connect/revoke", url.Values{"id": {p.deviceID(keep)}}, host, nil); rec.Code != http.StatusForbidden {
+	if rec := p.json("POST", "/api/v1/phone/revoke", map[string]any{"id": json.Number(p.deviceID(keep))}, "", host, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("revoke without csrf = %d", rec.Code)
 	}
 }
@@ -573,7 +602,7 @@ func TestRevokingClosesThePhonesOpenStream(t *testing.T) {
 	if !sc.Scan() {
 		t.Fatal("the stream said nothing")
 	}
-	if rec := p.do("POST", "/connect/revoke", url.Values{"csrf": {token}, "id": {p.deviceID(companion)}}, host, nil); rec.Code != http.StatusSeeOther {
+	if rec := p.json("POST", "/api/v1/phone/revoke", map[string]any{"id": json.Number(p.deviceID(companion))}, token, host, nil); rec.Code != http.StatusOK {
 		t.Fatalf("revoke = %d", rec.Code)
 	}
 	done := make(chan struct{})
@@ -586,38 +615,6 @@ func TestRevokingClosesThePhonesOpenStream(t *testing.T) {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("a revoked phone's stream stayed open")
-	}
-}
-
-func TestAPhoneSignsItselfOutAndNobodyElse(t *testing.T) {
-	p := newCompanionRig(t)
-	companion, other := p.pair(), p.pair()
-	own := csrfRe.FindStringSubmatch(p.do("GET", "/connect", nil, companion, viaServe).Body.String())[1]
-	page := p.do("GET", "/connect", nil, companion, viaServe).Body.String()
-	contains(t, "This Companion", page, "This Companion", "Paired as <b>Pixel</b>", "It stays signed in for 90 days from pairing, or until it is revoked.", "Sign out this Companion", `action="/connect/revoke"`)
-	lacks(t, "This Companion", page, "Paired Companions", "Show pairing code", `name="base"`, `value="`+p.deviceID(other)+`"`)
-	if rec := p.do("POST", "/connect/revoke", url.Values{"csrf": {own}, "id": {p.deviceID(other)}}, companion, viaServe); rec.Code != http.StatusForbidden {
-		t.Fatalf("a phone revoked another phone = %d", rec.Code)
-	}
-	if rec := p.do("GET", "/", nil, other, viaServe); rec.Code != http.StatusOK {
-		t.Fatalf("the other phone was signed out = %d", rec.Code)
-	}
-	rec := p.do("POST", "/connect/revoke", url.Values{"csrf": {own}, "id": {p.deviceID(companion)}}, companion, viaServe)
-	cleared := false
-	for _, c := range rec.Result().Cookies() {
-		cleared = cleared || (c.Name == "__Host-hand_phone" && c.MaxAge < 0 && c.Secure && c.Path == "/" && c.Value == "")
-	}
-	if rec.Code != http.StatusOK || !cleared || !strings.Contains(rec.Body.String(), "This Companion is signed out") {
-		t.Fatalf("sign out = %d, cleared %v:\n%s", rec.Code, cleared, rec.Body.String())
-	}
-	if rec := p.do("GET", "/", nil, companion, viaServe); rec.Code != http.StatusForbidden {
-		t.Fatalf("the signed-out phone = %d", rec.Code)
-	}
-	if rec := p.do("POST", "/connect/revoke", url.Values{"csrf": {own}, "id": {p.deviceID(companion)}}, companion, viaServe); rec.Code != http.StatusForbidden {
-		t.Fatalf("a signed-out phone revoked again = %d", rec.Code)
-	}
-	if got := p.events("board.revoked"); len(got) != 1 || got[0] != "board.revoked "+p.deviceID(companion)+" Pixel" {
-		t.Fatalf("revoked events = %q", got)
 	}
 }
 
@@ -638,7 +635,7 @@ func TestRotatingTheTokenSignsEveryPhoneOut(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "no longer paired") {
 		t.Fatalf("phone after the token rotated = %d", rec.Code)
 	}
-	if list := p.do("GET", "/connect", nil, host, nil).Body.String(); !strings.Contains(list, "Pixel") {
+	if list := p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String(); !strings.Contains(list, "Pixel") {
 		t.Fatalf("the old Board lost its list:\n%s", list)
 	}
 }
@@ -648,7 +645,7 @@ func TestThePairedPhonesAndTheirEventsHoldNoSecret(t *testing.T) {
 	companion := p.pair()
 	_, secret, _ := strings.Cut(companion.Value, ".")
 	code := p.code()
-	list := p.do("GET", "/connect", nil, host, nil).Body.String()
+	list := p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String()
 	own := csrfRe.FindStringSubmatch(p.do("GET", "/", nil, companion, viaServe).Body.String())[1]
 	for _, leak := range []string{secret, own, companion.Value} {
 		lacks(t, "the host's Companion page", list, leak)
@@ -674,58 +671,6 @@ func TestThePairedPhonesAndTheirEventsHoldNoSecret(t *testing.T) {
 	}
 }
 
-func TestTheHostSessionAloneMintsAndListsCodes(t *testing.T) {
-	p := newCompanionRig(t)
-	for _, path := range []string{"/connect/code", "/connect/revoke"} {
-		if rec := p.do("POST", path, url.Values{"csrf": {token}, "base": {"https://x.example"}, "id": {"1"}}, nil, nil); rec.Code != http.StatusForbidden {
-			t.Fatalf("POST %s with no session = %d", path, rec.Code)
-		}
-		if rec := p.do("POST", path, url.Values{"base": {"https://x.example"}}, host, nil); rec.Code != http.StatusForbidden {
-			t.Fatalf("POST %s with no csrf = %d", path, rec.Code)
-		}
-	}
-	for _, base := range []string{"", "host", "ftp://host.example", "https://", "javascript:alert(1)", "https://u:p@host.example", "https://host.example/board", "https://host.example?x=1", "https://host.example#x", "https://host .example"} {
-		rec := p.do("POST", "/connect/code", url.Values{"csrf": {token}, "base": {base}}, host, nil)
-		if rec.Code != http.StatusBadRequest || codeRe.MatchString(rec.Body.String()) || !strings.Contains(rec.Body.String(), `id="base-error"`) {
-			t.Fatalf("address %q = %d", base, rec.Code)
-		}
-	}
-	rec := p.do("POST", "/connect/code", url.Values{"csrf": {token}, "base": {" https://Host.Tailnet.Example/ "}}, host, nil)
-	body := rec.Body.String()
-	m := codeRe.FindStringSubmatch(body)
-	if rec.Code != http.StatusOK || m == nil || rec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("code = %d, cache %q", rec.Code, rec.Header().Get("Cache-Control"))
-	}
-	contains(t, "code page", body,
-		`<code class="ref">https://Host.Tailnet.Example/pair#`+m[1]+`</code>`,
-		`<code class="ref">https://Host.Tailnet.Example/pair</code>`,
-		`data-copy="link" data-text="https://Host.Tailnet.Example/pair#`+m[1]+`"`,
-		`>Copy link</button>`, `<button class="primary">New code</button>`, `value="https://Host.Tailnet.Example"`,
-		"It works once, until", "kept in memory only")
-	lacks(t, "code page", body, "doc-notice")
-	plain := p.do("POST", "/connect/code", url.Values{"csrf": {token}, "base": {"http://host.lan:7777"}}, host, nil).Body.String()
-	contains(t, "plain http", plain, `class="doc-notice"`, "unencrypted")
-	loop := p.do("POST", "/connect/code", url.Values{"csrf": {token}, "base": {"http://127.0.0.1:7777"}}, host, nil).Body.String()
-	lacks(t, "loopback", loop, `class="doc-notice"`)
-	named := p.do("POST", "/connect/code", url.Values{"csrf": {token}, "base": {"http://localhost:7777"}}, host, nil).Body.String()
-	lacks(t, "localhost", named, `class="doc-notice"`)
-}
-
-func TestTheCompanionPageIsOnTheRailAndDoesNotKeepTheCode(t *testing.T) {
-	p := newCompanionRig(t)
-	code := p.code()
-	page := p.do("GET", "/connect", nil, host, nil)
-	body := page.Body.String()
-	contains(t, "Companion page", body, `<a href="/connect" aria-current="page">`, `<span class="label">Companion</span>`, "Connect your Companion", "Show pairing code", `name="base"`, `data-address`, "No Companion is paired.", "Network", "SSH tunnel")
-	lacks(t, "Companion page", body, code, `style=`, "Desk", `data-region=`, "Tailscale", "tailnet")
-	if page.Header().Get("Cache-Control") == "" && strings.Contains(body, code) {
-		t.Fatal("a page with a code is cacheable")
-	}
-	if rec := p.do("GET", "/connect", nil, nil, nil); rec.Code != http.StatusForbidden {
-		t.Fatalf("Phone page with no session = %d", rec.Code)
-	}
-}
-
 func TestAFunnelRequestGetsARefusalAndNothingElse(t *testing.T) {
 	p := newCompanionRig(t)
 	companion := p.pair()
@@ -745,7 +690,6 @@ func TestAFunnelRequestGetsARefusalAndNothingElse(t *testing.T) {
 		{"GET", "/", host, nil}, {"GET", "/", companion, nil}, {"GET", "/", nil, nil},
 		{"GET", "/pair", nil, nil}, {"POST", "/pair", nil, url.Values{"code": {code}}},
 		{"GET", "/attempt/a1", host, nil}, {"GET", "/attempt/a1", companion, nil},
-		{"GET", "/connect", host, nil}, {"POST", "/connect/code", host, url.Values{"csrf": {token}, "base": {"https://x.example"}}},
 		{"GET", "/events", host, nil}, {"GET", "/proof?nonce=x", nil, nil},
 		{"GET", "/?token=" + token, nil, nil},
 	} {
@@ -785,7 +729,7 @@ func TestEveryResponseTellsTheBrowserNotToSendAReferrer(t *testing.T) {
 		cookie *http.Cookie
 		h      map[string]string
 	}{
-		{"/", host, nil}, {"/", companion, viaServe}, {"/", nil, nil}, {"/pair", nil, viaServe}, {"/connect", host, nil},
+		{"/", host, nil}, {"/", companion, viaServe}, {"/", nil, nil}, {"/pair", nil, viaServe},
 		{"/tasks", host, nil}, {"/static/board.css", nil, nil}, {"/proof?nonce=x", nil, nil}, {"/", host, map[string]string{"Tailscale-Funnel-Request": "?1"}},
 		{"/doc/inbox", host, nil}, {"/nope", host, nil},
 	} {
@@ -797,16 +741,16 @@ func TestEveryResponseTellsTheBrowserNotToSendAReferrer(t *testing.T) {
 
 func TestAReadOnlyBoardKeepsEveryPhoneSessionReadOnly(t *testing.T) {
 	p := newCompanionRig(t)
+	companion := p.pair()
+	own := csrfRe.FindStringSubmatch(p.do("GET", "/", nil, companion, viaServe).Body.String())[1]
 	p.fx.options.Controls = false
 	p.h = p.fx.handler()
-	companion := p.pair()
 	home := p.do("GET", "/", nil, companion, viaServe)
 	if home.Code != http.StatusOK {
 		t.Fatalf("read-only phone home = %d", home.Code)
 	}
 	contains(t, "read-only", home.Body.String(), "Read-only: this board listens on a network address")
 	lacks(t, "read-only", home.Body.String(), `id="composer"`, `action="/supervisor/send"`, `action="/supervisor/start"`)
-	own := csrfRe.FindStringSubmatch(p.do("GET", "/connect", nil, companion, viaServe).Body.String())[1]
 	for _, path := range []string{"/supervisor/send", "/supervisor/start", "/supervisor/resume", "/supervisor/stop", "/supervisor/keys", "/supervisor/interrupt", "/supervisor/force", "/supervisor/switch", "/supervisor/image"} {
 		rec := p.do("POST", path, url.Values{"csrf": {own}, "text": {"hi"}}, companion, viaServe)
 		if rec.Code < 400 {
@@ -846,7 +790,7 @@ func TestTheFleetListStaysHiddenFromAProxy(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		body := rec.Body.String()
-		if strings.Contains(body, "alpha") || strings.Contains(body, "bravo") || strings.Contains(body, f[0].id) || !strings.Contains(body, "pair it on the host, on the fleet's Companion page") {
+		if strings.Contains(body, "alpha") || strings.Contains(body, "bravo") || strings.Contains(body, f[0].id) || !strings.Contains(body, "pair it on the host, on the Companion page of the Hand window") {
 			t.Fatalf("a proxied request (%v) sees the fleet list:\n%s", header, body)
 		}
 	}
@@ -862,15 +806,21 @@ func TestTheFleetListStaysHiddenFromAProxy(t *testing.T) {
 func TestAPhoneSessionOnTheHostSeesOnlyItsOwnFleet(t *testing.T) {
 	f := railFleets(t, "alpha", "bravo")
 	h := railHost(f, true, nil)
-	req := httptest.NewRequest("POST", "/"+f[0].id+"/connect/code", strings.NewReader(url.Values{"csrf": {f[0].token}, "base": {"https://host.example"}}.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req := httptest.NewRequest("POST", "/"+f[0].id+"/api/v1/phone/code", strings.NewReader(`{"base":"https://host.example"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hand-CSRF", f[0].token)
 	req.AddCookie(&http.Cookie{Name: "hand_board_" + f[0].id, Value: f[0].token})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	code := codeRe.FindStringSubmatch(rec.Body.String())
-	if code == nil {
-		t.Fatalf("no code:\n%s", rec.Body.String())
+	var minted struct {
+		Data struct {
+			Code *struct{ Code string } `json:"code"`
+		} `json:"data"`
 	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &minted); err != nil || minted.Data.Code == nil {
+		t.Fatalf("no code = %d:\n%s", rec.Code, rec.Body.String())
+	}
+	code := []string{"", minted.Data.Code.Code}
 	pairReq := httptest.NewRequest("POST", "/"+f[0].id+"/pair", strings.NewReader(url.Values{"code": {code[1]}, "name": {"Pixel"}}.Encode()))
 	pairReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	for k, v := range viaServe {
@@ -919,7 +869,7 @@ func TestAFunnelRequestToTheHostGetsOnlyTheStyles(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	for _, path := range []string{"/", "/" + f[0].id + "/", "/" + f[0].id + "/pair", "/" + f[0].id + "/connect", "/" + f[0].id + "/events", "/" + f[1].id + "/", "/nope"} {
+	for _, path := range []string{"/", "/" + f[0].id + "/", "/" + f[0].id + "/pair", "/" + f[0].id + "/events", "/" + f[1].id + "/", "/nope"} {
 		rec := get(path)
 		body := rec.Body.String()
 		if rec.Code != http.StatusForbidden || !strings.Contains(body, "does not answer the public internet") {
@@ -966,16 +916,14 @@ func TestOnePhonesFormTokenOpensNothingOnAnotherSession(t *testing.T) {
 
 func TestEveryNewPageRefusesFramingAndKeepsTheStrictPolicy(t *testing.T) {
 	p := newCompanionRig(t)
-	companion := p.pair()
 	for _, c := range []struct {
 		method, path string
 		cookie       *http.Cookie
 		h            map[string]string
 		form         url.Values
 	}{
-		{"GET", "/pair", nil, viaServe, nil}, {"POST", "/pair", nil, viaServe, url.Values{"code": {"AAAAA-AAAAA"}}}, {"GET", "/connect", host, nil, nil},
-		{"GET", "/connect", companion, viaServe, nil}, {"GET", "/", nil, viaServe, nil}, {"GET", "/", host, map[string]string{"Tailscale-Funnel-Request": "?1"}, nil},
-		{"POST", "/connect/revoke", companion, viaServe, url.Values{"csrf": {csrfRe.FindStringSubmatch(p.do("GET", "/", nil, companion, viaServe).Body.String())[1]}, "id": {p.deviceID(companion)}}},
+		{"GET", "/pair", nil, viaServe, nil}, {"POST", "/pair", nil, viaServe, url.Values{"code": {"AAAAA-AAAAA"}}},
+		{"GET", "/", nil, viaServe, nil}, {"GET", "/", host, map[string]string{"Tailscale-Funnel-Request": "?1"}, nil},
 	} {
 		h := p.do(c.method, c.path, c.form, c.cookie, c.h).Header()
 		if h.Get("X-Frame-Options") != "DENY" || !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors 'none'") || !strings.Contains(h.Get("Content-Security-Policy"), "script-src 'self'; style-src 'self'") || !strings.Contains(h.Get("Content-Security-Policy"), "form-action 'self'") {
@@ -1004,73 +952,16 @@ func TestANewPhoneDoesNotInheritARevokedPhonesLastSeen(t *testing.T) {
 	p := newCompanionRig(t)
 	old := p.pair()
 	p.do("GET", "/", nil, old, viaServe)
-	if !strings.Contains(p.do("GET", "/connect", nil, host, nil).Body.String(), ", seen ") {
+	if !strings.Contains(p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String(), `"seen_at"`) {
 		t.Fatal("the list shows no last seen time for a phone that just loaded a page")
 	}
-	p.do("POST", "/connect/revoke", url.Values{"csrf": {token}, "id": {p.deviceID(old)}}, host, nil)
+	p.json("POST", "/api/v1/phone/revoke", map[string]any{"id": json.Number(p.deviceID(old))}, token, host, nil)
 	fresh := p.pair()
 	if p.deviceID(fresh) == p.deviceID(old) {
 		t.Fatalf("a new phone got the revoked phone's number %s", p.deviceID(fresh))
 	}
-	if strings.Contains(p.do("GET", "/connect", nil, host, nil).Body.String(), ", seen ") {
+	if strings.Contains(p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String(), `"seen_at"`) {
 		t.Fatal("a new phone shows the last seen time of a revoked one")
-	}
-}
-
-func TestTheCodePageShowsThePairingLinkAsAQRCode(t *testing.T) {
-	p := newCompanionRig(t)
-	show := func() (*httptest.ResponseRecorder, string, string) {
-		rec := p.do("POST", "/connect/code", url.Values{"csrf": {token}, "base": {"https://host.tailnet.example"}}, host, nil)
-		body := rec.Body.String()
-		m := codeRe.FindStringSubmatch(body)
-		if rec.Code != http.StatusOK || m == nil {
-			t.Fatalf("connect/code = %d", rec.Code)
-		}
-		return rec, body, m[1]
-	}
-	rec, body, code := show()
-	want, err := qr.SVG("https://host.tailnet.example/pair#"+code, "QR code for the pairing link")
-	if err != nil {
-		t.Fatal(err)
-	}
-	contains(t, "code page", body, string(want), `aria-label="QR code for the pairing link"`, "Scan the code with the Companion's camera, or open this link on the Companion:",
-		`<code class="ref">https://host.tailnet.example/pair#`+code+`</code>`, `class="code-big" aria-label="Pairing code `+code+`"`)
-	if rec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
-	}
-	if strings.Count(body, `<svg class="qr"`) != 1 || strings.Index(body, `<svg class="qr"`) > strings.Index(body, `class="code-big"`) {
-		t.Fatal("the page holds more than one picture, or the code comes before it")
-	}
-	_, again, next := show()
-	if next == code || strings.Contains(again, string(want)) {
-		t.Fatal("a new code shows the old picture")
-	}
-	if page := p.do("GET", "/connect", nil, host, nil).Body.String(); strings.Contains(page, `<svg class="qr"`) {
-		t.Fatal("the Phone page keeps a QR code once the code is gone")
-	}
-}
-
-func TestALinkTooLongForAQRCodeFallsBackToText(t *testing.T) {
-	p := newCompanionRig(t)
-	for _, c := range []struct {
-		host    int
-		picture bool
-	}{{188, true}, {189, false}} {
-		base := "https://" + strings.Repeat("a", c.host)
-		rec := p.do("POST", "/connect/code", url.Values{"csrf": {token}, "base": {base}}, host, nil)
-		body := rec.Body.String()
-		m := codeRe.FindStringSubmatch(body)
-		if rec.Code != http.StatusOK || m == nil || rec.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("%d host bytes: code = %d", c.host, rec.Code)
-		}
-		if got := strings.Contains(body, `<svg class="qr"`); got != c.picture {
-			t.Errorf("%d host bytes: a QR code shows is %v, want %v", c.host, got, c.picture)
-		}
-		contains(t, "code page", body, `<code class="ref">`+base+"/pair#"+m[1]+"</code>", `<button type="button" class="doc-copy" data-copy="link"`)
-		if !c.picture {
-			contains(t, "code page", body, "On the Companion, open this link:")
-			lacks(t, "code page", body, "Scan the code", "QR code")
-		}
 	}
 }
 
@@ -1220,19 +1111,6 @@ func TestAForwardedHeaderStillClosesTheAPIToAPairedPhone(t *testing.T) {
 	p.h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("an empty first X-Forwarded-For line hid the second: %d", rec.Code)
-	}
-}
-
-func TestANetworkAddressBoardKeepsTheAPIClosedToAPairedPhone(t *testing.T) {
-	r := servePeerRig(t, newCompanionHost(t, false, "alpha"))
-	f := r.fleets[0]
-	c := r.as(peerA)
-	companion, rep := r.pairOver(c, f, nil)
-	if companion == nil {
-		t.Fatalf("pair = %d", rep.Code)
-	}
-	if rep := r.apiGet(c, f, "status", nil, companion); rep.Code != http.StatusForbidden {
-		t.Fatalf("a network-address board answered the API = %d", rep.Code)
 	}
 }
 

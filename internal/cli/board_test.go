@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -377,12 +378,11 @@ func TestAPairedPhoneListsItsFleetsThroughTheRealBoard(t *testing.T) {
 	}
 	pair := func(fleetURL, token, id string) *http.Cookie {
 		t.Helper()
-		_, page := send("POST", fleetURL+"/connect/code", url.Values{"csrf": {token}, "base": {"https://host.example"}}, []*http.Cookie{{Name: "hand_board_" + id, Value: token}})
-		m := regexp.MustCompile(`class="code-big"[^>]*>([0-9A-Z]{5}-[0-9A-Z]{5})<`).FindStringSubmatch(page)
-		if m == nil {
-			t.Fatalf("no pairing code:\n%s", page)
+		code, _, _, raw := hostCode(t, fleetURL, token, []*http.Cookie{{Name: "hand_board_" + id, Value: token}})
+		if code == "" {
+			t.Fatalf("no pairing code:\n%s", raw)
 		}
-		res, _ := send("POST", fleetURL+"/pair", url.Values{"code": {m[1]}, "name": {"Pixel"}}, nil)
+		res, _ := send("POST", fleetURL+"/pair", url.Values{"code": {code}, "name": {"Pixel"}}, nil)
 		for _, ck := range res.Cookies() {
 			if ck.Name == "hand_phone_"+id {
 				return ck
@@ -453,16 +453,14 @@ func TestOneCodePairsAPhoneWithSeveralFleetsThroughTheRealBoard(t *testing.T) {
 		return res, string(out)
 	}
 	host := []*http.Cookie{{Name: "hand_board_" + idA, Value: tokenA}, {Name: "hand_board_" + idB, Value: tokenB}}
-	_, page := send("POST", urlA+"/connect/code", url.Values{"csrf": {tokenA}, "base": {"https://host.example"}, "fleet": {idC}}, host)
-	if strings.Contains(page, "pairing link") || !strings.Contains(page, "not signed in to every fleet you chose") {
-		t.Fatalf("a fleet the host holds no token for:\n%s", page)
+	if code, _, res, raw := hostCode(t, urlA, tokenA, host, idC); code != "" || res.StatusCode != http.StatusForbidden {
+		t.Fatalf("a fleet the host holds no token for = %d:\n%s", res.StatusCode, raw)
 	}
-	_, page = send("POST", urlA+"/connect/code", url.Values{"csrf": {tokenA}, "base": {"https://host.example"}, "fleet": {idB}}, host)
-	m := regexp.MustCompile(`class="code-big"[^>]*>([0-9A-Z]{5}-[0-9A-Z]{5})<`).FindStringSubmatch(page)
-	if m == nil || !strings.Contains(page, "It pairs the Companion with alpha and beta.") {
-		t.Fatalf("no code for two fleets:\n%s", page)
+	code, minted, _, raw := hostCode(t, urlA, tokenA, host, idB)
+	if code == "" || len(minted.Data.Code.Fleets) != 2 || minted.Data.Code.Fleets[0].Name != "alpha" || minted.Data.Code.Fleets[1].Name != "beta" {
+		t.Fatalf("no code for two fleets:\n%s", raw)
 	}
-	res, result := send("POST", urlA+"/pair", url.Values{"code": {m[1]}, "name": {"Pixel"}}, nil)
+	res, result := send("POST", urlA+"/pair", url.Values{"code": {code}, "name": {"Pixel"}}, nil)
 	if res.StatusCode != http.StatusOK || !strings.Contains(result, "Paired with alpha and beta.") || strings.Contains(result, "gamma") {
 		t.Fatalf("pair = %d:\n%s", res.StatusCode, result)
 	}
@@ -684,6 +682,81 @@ func TestASecondBoardOnTheSameAddressLeavesTheFirstAlone(t *testing.T) {
 	stop()
 }
 
+type phoneData struct {
+	Data struct {
+		Code *struct {
+			Code   string `json:"code"`
+			Fleets []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"fleets"`
+		} `json:"code"`
+		App *struct {
+			Link string `json:"link"`
+		} `json:"app"`
+		Iroh *struct {
+			State string `json:"state"`
+			Tone  string `json:"tone"`
+			Text  string `json:"text"`
+			ID    string `json:"id"`
+		} `json:"iroh"`
+		Devices []struct {
+			Phone  string `json:"phone"`
+			Name   string `json:"name"`
+			Fleets []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"fleets"`
+		} `json:"devices"`
+	} `json:"data"`
+}
+
+func hostAPI(t *testing.T, method, fleetURL, route string, body any, csrf string, cookies []*http.Cookie) (*http.Response, phoneData, string) {
+	t.Helper()
+	var rd io.Reader = http.NoBody
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, fleetURL+"/api/v1"+route, rd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if csrf != "" {
+		req.Header.Set("X-Hand-CSRF", csrf)
+	}
+	for _, ck := range cookies {
+		req.AddCookie(ck)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got phoneData
+	_ = json.Unmarshal(raw, &got)
+	return res, got, string(raw)
+}
+
+func hostCode(t *testing.T, fleetURL, token string, cookies []*http.Cookie, fleets ...string) (string, phoneData, *http.Response, string) {
+	t.Helper()
+	res, got, raw := hostAPI(t, "POST", fleetURL, "/phone/code", map[string]any{"base": "https://host.example", "fleets": fleets}, token, cookies)
+	if got.Data.Code == nil {
+		return "", got, res, raw
+	}
+	return got.Data.Code.Code, got, res, raw
+}
+
 func proxiedSend(t *testing.T, method, u string, form url.Values, cookies []*http.Cookie) (*http.Response, string) {
 	t.Helper()
 	var body io.Reader
@@ -734,12 +807,11 @@ func TestARevokeEverywhereReachesEveryFleetThroughTheRealBoard(t *testing.T) {
 	idA, idB, idC, idD := path.Base(urlA), path.Base(urlB), path.Base(urlC), path.Base(urlD)
 	login := func(id, token string) *http.Cookie { return &http.Cookie{Name: "hand_board_" + id, Value: token} }
 	all := []*http.Cookie{login(idA, tokenA), login(idB, tokenB), login(idC, tokenC), login(idD, tokenD)}
-	_, page := proxiedSend(t, "POST", urlA+"/connect/code", url.Values{"csrf": {tokenA}, "base": {"https://host.example"}, "fleet": {idB, idC}}, all)
-	m := regexp.MustCompile(`class="code-big"[^>]*>([0-9A-Z]{5}-[0-9A-Z]{5})<`).FindStringSubmatch(page)
-	if m == nil {
-		t.Fatalf("no code:\n%s", page)
+	code, _, _, raw := hostCode(t, urlA, tokenA, all, idB, idC)
+	if code == "" {
+		t.Fatalf("no code:\n%s", raw)
 	}
-	res, result := proxiedSend(t, "POST", urlA+"/pair", url.Values{"code": {m[1]}, "name": {"Pixel"}}, nil)
+	res, result := proxiedSend(t, "POST", urlA+"/pair", url.Values{"code": {code}, "name": {"Pixel"}}, nil)
 	if res.StatusCode != http.StatusOK || !strings.Contains(result, "Paired with alpha, beta and gamma.") {
 		t.Fatalf("pair = %d:\n%s", res.StatusCode, result)
 	}
@@ -756,35 +828,35 @@ func TestARevokeEverywhereReachesEveryFleetThroughTheRealBoard(t *testing.T) {
 		res, _ := proxiedSend(t, "GET", fleetURL+"/", nil, companion)
 		return res.StatusCode
 	}
-	_, list := proxiedSend(t, "GET", urlA+"/connect", nil, all[:3])
-	for _, want := range []string{`class="device device-group"`, `aria-label="Revoke Pixel in alpha"`, `aria-label="Revoke Pixel in beta"`, `aria-label="Revoke Pixel in gamma"`, `action="/` + idA + `/connect/revoke/everywhere"`} {
-		if !strings.Contains(list, want) {
-			t.Fatalf("the Phone page lacks %q:\n%s", want, list)
-		}
+	_, list, raw := hostAPI(t, "GET", urlA, "/phone", nil, "", all[:3])
+	if len(list.Data.Devices) != 1 || len(list.Data.Devices[0].Fleets) != 3 {
+		t.Fatalf("the Companion list:\n%s", raw)
 	}
-	if strings.Contains(list, "delta") {
-		t.Fatalf("the Phone page names a fleet the phone is not in:\n%s", list)
+	var held []string
+	for _, f := range list.Data.Devices[0].Fleets {
+		held = append(held, f.Name)
 	}
-	label := regexp.MustCompile(`name="phone" value="([0-9a-f]{16})"`).FindStringSubmatch(list)
-	if label == nil {
-		t.Fatalf("no label in the forms:\n%s", list)
+	sort.Strings(held)
+	if strings.Join(held, ",") != "alpha,beta,gamma" {
+		t.Fatalf("the Companion list:\n%s", raw)
 	}
-	res, _ = proxiedSend(t, "POST", urlA+"/connect/revoke/in", url.Values{"csrf": {tokenA}, "phone": {label[1]}, "fleet": {idB}}, all[:1])
-	if res.StatusCode != http.StatusForbidden {
+	if strings.Contains(raw, "delta") {
+		t.Fatalf("the Companion list names a fleet the phone is not in:\n%s", raw)
+	}
+	label := list.Data.Devices[0].Phone
+	if res, _, _ := hostAPI(t, "POST", urlA, "/phone/revoke", map[string]any{"phone": label, "fleet": idB}, tokenA, all[:1]); res.StatusCode != http.StatusForbidden {
 		t.Fatalf("a revoke in beta with no login for beta = %d", res.StatusCode)
 	}
 	if got := opens(urlB); got != http.StatusOK {
 		t.Fatalf("beta after a refused revoke = %d", got)
 	}
-	res, _ = proxiedSend(t, "POST", urlA+"/connect/revoke/in", url.Values{"csrf": {tokenA}, "phone": {label[1]}, "fleet": {idB}}, all[:2])
-	if res.StatusCode != http.StatusSeeOther {
+	if res, _, _ := hostAPI(t, "POST", urlA, "/phone/revoke", map[string]any{"phone": label, "fleet": idB}, tokenA, all[:2]); res.StatusCode != http.StatusOK {
 		t.Fatalf("revoke in beta = %d", res.StatusCode)
 	}
 	if opens(urlB) != http.StatusForbidden || opens(urlA) != http.StatusOK || opens(urlC) != http.StatusOK {
 		t.Fatalf("revoking in beta left alpha %d, beta %d, gamma %d", opens(urlA), opens(urlB), opens(urlC))
 	}
-	res, _ = proxiedSend(t, "POST", urlA+"/connect/revoke/everywhere", url.Values{"csrf": {tokenA}, "phone": {label[1]}}, []*http.Cookie{all[0], all[2]})
-	if res.StatusCode != http.StatusSeeOther {
+	if res, _, _ := hostAPI(t, "POST", urlA, "/phone/revoke", map[string]any{"phone": label}, tokenA, []*http.Cookie{all[0], all[2]}); res.StatusCode != http.StatusOK {
 		t.Fatalf("revoke everywhere = %d", res.StatusCode)
 	}
 	for name, fleetURL := range map[string]string{"alpha": urlA, "beta": urlB, "gamma": urlC} {
@@ -792,9 +864,8 @@ func TestARevokeEverywhereReachesEveryFleetThroughTheRealBoard(t *testing.T) {
 			t.Fatalf("a revoked phone opens %s = %d", name, got)
 		}
 	}
-	_, after := proxiedSend(t, "GET", urlA+"/connect", nil, all[:3])
-	if !strings.Contains(after, "No Companion is paired.") {
-		t.Fatalf("the Phone page after a revoke everywhere:\n%s", after)
+	if _, after, raw := hostAPI(t, "GET", urlA, "/phone", nil, "", all[:3]); len(after.Data.Devices) != 0 {
+		t.Fatalf("the Companion list after a revoke everywhere:\n%s", raw)
 	}
 }
 

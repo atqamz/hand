@@ -344,12 +344,6 @@ func TestAPIPhoneANewCodeCancelsTheLastLikeTheBoards(t *testing.T) {
 	if got.Code == nil || got.Code.Code != second || got.Code.Address != "https://other.example" {
 		t.Fatalf("the phone data shows %+v", got.Code)
 	}
-	page := p.send("POST", "/"+a.id+"/connect/code", url.Values{"csrf": {a.token}, "base": {"http://192.0.2.7:7777"}}, p.hosts(a, b), nil)
-	pageCode := p.codeOf(page)
-	_, got = apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, p.hosts(a, b)))
-	if got.Code == nil || got.Code.Code != pageCode || !got.Code.PlainHTTP || got.Code.URL != "http://192.0.2.7:7777/"+a.id+"/pair" {
-		t.Fatalf("a code the page showed is not the one the phone data shows: %+v", got.Code)
-	}
 }
 
 func TestAPIPhoneCodeRefusals(t *testing.T) {
@@ -559,12 +553,6 @@ func TestAPIPhoneListsWhatThePageLists(t *testing.T) {
 	}
 	if old.Name != "Old phone" || old.Phone != "" || old.ID == 0 || old.Fleets != nil {
 		t.Fatalf("a phone paired before one code could pair several = %+v", old)
-	}
-	page := p.send("GET", "/"+a.id+"/connect", nil, p.hosts(a, b, c), nil).Body.String()
-	for _, name := range []string{pixel.Name, old.Name, "alpha (this fleet)", "beta"} {
-		if !strings.Contains(page, name) {
-			t.Fatalf("the page lacks %q that the API lists", name)
-		}
 	}
 	p.setDown(b)
 	_, got = apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, p.hosts(a, b, c)))
@@ -1138,9 +1126,6 @@ func TestAPIPhoneListsAndRevokesEveryFleetButACodeNamesEight(t *testing.T) {
 	_, got := apiBody[board.APIPhone](t, p.papi(home, "GET", "/phone", nil, all))
 	if len(got.Devices) != 1 || len(got.Devices[0].Fleets) != 9 || len(got.Unreachable) != 0 {
 		t.Fatalf("phone = %d devices, %+v, unreachable %v", len(got.Devices), got.Devices, got.Unreachable)
-	}
-	if page := p.phonePage(home, all...); !strings.Contains(page, "ninthfleet") || len(checkboxRe.FindAllString(page, -1)) != 8 {
-		t.Fatalf("the page does not list the ninth fleet's phone, or offers a code more than this fleet and 7 others")
 	}
 	if len(got.Fleets) != 8 || !got.Fleets[0].Current {
 		t.Fatalf("a code is offered %d fleets, want this one and 7 others: %+v", len(got.Fleets), got.Fleets)

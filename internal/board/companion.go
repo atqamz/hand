@@ -8,7 +8,6 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
-	"github.com/atqamz/hand/internal/qr"
 	"net"
 	"net/http"
 	"net/url"
@@ -256,13 +255,13 @@ func (b *Board) companionIdentify(r *http.Request) (session, sessionFault) {
 func sessionFaults(f sessionFault, viaProxy bool) string {
 	switch {
 	case f == companionGone || f == companionFailed:
-		return "This Companion is no longer paired with this fleet. Pair it again from the host's Board: Companion, in its menu."
+		return "This Companion is no longer paired with this fleet. Pair it again from the Hand window on the host, on its Companion page."
 	case f == companionOther:
-		return "This Companion was paired on another connection, or reached the Board another way. Open the address it was paired with, or pair it again from the host's Board."
+		return "This Companion was paired on another connection, or reached the Board another way. Open the address it was paired with, or pair it again from the Hand window on the host."
 	case viaProxy:
-		return "Pair this Companion first: open this fleet's Board, choose Companion in its menu, and show a pairing code."
+		return "Pair this Companion first: open the Companion page of the Hand window on the host and show a pairing code."
 	}
-	return "This browser has no login for this fleet, and no command signs one in. Use the Hand window, or pair a Companion from the Companion page."
+	return "This browser has no login for this fleet, and no command signs one in. Use the Hand window, or pair a Companion on its Companion page."
 }
 
 func (b *Board) closePeers(devices ...state.Device) {
@@ -429,10 +428,6 @@ func plainHTTP(base string) bool {
 	return ip == nil || !ip.IsLoopback()
 }
 
-func (b *Board) connect(w http.ResponseWriter, r *http.Request) {
-	b.connectPage(w, r, http.StatusOK, nil)
-}
-
 type fleetChoice struct {
 	ID, Name        string
 	Current, Ticked bool
@@ -482,41 +477,6 @@ func irohView(st sidecar.Status) *irohInfo {
 	return nil
 }
 
-func (b *Board) connectPage(w http.ResponseWriter, r *http.Request, status int, extra map[string]any) {
-	ctx := r.Context()
-	s, _ := ctx.Value(sessionKey{}).(session)
-	data := map[string]any{"Title": "companion", "Page": "connect", "Fleets": b.fleets(ctx), "StripData": b.stripData(ctx), "Token": s.CSRF, "Phone": s.Device}
-	if s.Device == nil {
-		own, err := b.PhoneRecords(ctx)
-		if err != nil {
-			b.failErr(w, err)
-			return
-		}
-		entries, unread := b.phoneEntries(ctx, own)
-		data["Devices"], data["Unread"] = entries, joined(unread)
-		var named []string
-		for _, d := range own {
-			if strings.HasPrefix(d.Login, "iroh:") {
-				named = append(named, d.Name)
-			}
-		}
-		data["AppPaired"] = joined(named)
-		if b.o.Iroh != nil {
-			data["Iroh"] = irohView(b.o.Iroh())
-		}
-		set, _ := extra["Set"].([]string)
-		data["Choices"] = b.pairChoices(ctx, set)
-	}
-	for k, v := range extra {
-		data[k] = v
-	}
-	b.render(w, status, "connect.html", data)
-}
-
-func (b *Board) chosenFleets(r *http.Request) ([]string, bool) {
-	return b.chosenFleetsFrom(r.Context(), r.PostForm["fleet"])
-}
-
 func (b *Board) chosenFleetsFrom(ctx context.Context, ids []string) ([]string, bool) {
 	own := b.fleetID()
 	offered := map[string]bool{}
@@ -556,93 +516,6 @@ func (b *Board) fleetNames(ctx context.Context, set []string) []string {
 		names = append(names, byID[id])
 	}
 	return names
-}
-
-func (b *Board) connectCode(w http.ResponseWriter, r *http.Request) {
-	if s, _ := r.Context().Value(sessionKey{}).(session); s.Device != nil {
-		b.fail(w, http.StatusForbidden, "a paired Companion cannot pair another device; show the code on the host's Board")
-		return
-	}
-	set, ok := b.chosenFleets(r)
-	if !ok {
-		b.fail(w, http.StatusForbidden, "this browser is not signed in to every fleet you chose; reload the Companion page and choose again")
-		return
-	}
-	base, err := cleanBase(r.PostFormValue("base"))
-	if err != nil {
-		b.connectPage(w, r, http.StatusBadRequest, map[string]any{"AddressError": err.Error(), "Address": r.PostFormValue("base"), "Set": set})
-		return
-	}
-	code, until := b.mint(b.now(), set, base, false)
-	link := base + b.o.Base + "/pair#" + code
-	qr, _ := qr.SVG(link, "QR code for the pairing link")
-	w.Header().Set("Cache-Control", "no-store")
-	extra := map[string]any{"Code": code, "PairLink": link, "QR": qr, "Expires": until, "Address": base, "Plain": plainHTTP(base), "PairURL": base + b.o.Base + "/pair", "Set": set}
-	if len(set) > 1 {
-		extra["PairsWith"] = joined(b.fleetNames(r.Context(), set))
-	}
-	b.connectPage(w, r, http.StatusOK, extra)
-}
-
-func (b *Board) connectApp(w http.ResponseWriter, r *http.Request) {
-	if s, _ := r.Context().Value(sessionKey{}).(session); s.Device != nil {
-		b.fail(w, http.StatusForbidden, "a paired Companion cannot pair another device; show the link on the host's Board")
-		return
-	}
-	var st sidecar.Status
-	if b.o.Iroh != nil {
-		st = b.o.Iroh()
-	}
-	if st.State != sidecar.Ready || st.ID == "" || st.Relay == "" || st.Relay == "none" {
-		b.connectPage(w, r, http.StatusBadRequest, map[string]any{"AppError": "Companion access over iroh is not ready with a relay, so a Companion cannot reach this host yet. Start the Board with `--iroh`, or check the sidecar's state above."})
-		return
-	}
-	if _, err := appLink(st.ID, st.Relay, b.fleetID(), "K7QM3XRD2P", ""); err != nil {
-		b.connectPage(w, r, http.StatusInternalServerError, map[string]any{"AppError": "This host cannot show a pairing link: its iroh relay address does not fit one."})
-		return
-	}
-	code, until := b.mint(b.now(), []string{b.fleetID()}, "", true)
-	link, err := appLink(st.ID, st.Relay, b.fleetID(), code, b.o.HostName)
-	if err != nil {
-		b.connectPage(w, r, http.StatusInternalServerError, map[string]any{"AppError": "This host cannot show a pairing link: its iroh relay address does not fit one."})
-		return
-	}
-	qr, _ := qr.SVG(link, "QR code for the Hand app pairing link")
-	w.Header().Set("Cache-Control", "no-store")
-	b.connectPage(w, r, http.StatusOK, map[string]any{"AppLink": link, "AppQR": qr, "AppExpires": until})
-}
-
-func (b *Board) connectRevoke(w http.ResponseWriter, r *http.Request) {
-	s, _ := r.Context().Value(sessionKey{}).(session)
-	id, err := strconv.ParseInt(r.PostFormValue("id"), 10, 64)
-	if err != nil {
-		b.fail(w, http.StatusBadRequest, "no Companion was named")
-		return
-	}
-	if s.Device != nil && s.Device.ID != id {
-		b.fail(w, http.StatusForbidden, "a paired Companion can sign out only itself")
-		return
-	}
-	revoked, err := b.revokeDevice(r.Context(), id)
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	if s.Device != nil {
-		http.SetCookie(w, &http.Cookie{Name: b.companionCookie(r), Path: "/", MaxAge: -1, HttpOnly: true, Secure: secure(r), SameSite: http.SameSiteLaxMode})
-		b.fail(w, http.StatusOK, "This Companion is signed out. Pair it again from the host's Board: Companion, in its menu.")
-		if f, ok := w.(http.Flusher); ok {
-			f.Flush()
-		}
-		if revoked != nil {
-			b.closePeers(*revoked)
-		}
-		return
-	}
-	if revoked != nil {
-		b.closePeers(*revoked)
-	}
-	http.Redirect(w, r, b.o.Base+"/connect", http.StatusSeeOther)
 }
 
 var pairFailure = map[pairResult]struct {

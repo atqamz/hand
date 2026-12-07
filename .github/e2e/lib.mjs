@@ -368,8 +368,10 @@ export class Client {
 
   async req(method, p, o = {}) {
     const headers = { ...this.headers, ...(o.headers ?? {}) };
+    if (o.json !== undefined) headers['content-type'] = 'application/json';
+    if (o.csrf) headers['x-hand-csrf'] = o.csrf;
     if (this.jar.size) headers.cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
-    const res = await fetch(new URL(p, this.base), { method, redirect: 'manual', headers, body: o.form ? new URLSearchParams(o.form) : undefined, signal: AbortSignal.timeout(o.timeout ?? 20_000) }).catch((e) => {
+    const res = await fetch(new URL(p, this.base), { method, redirect: 'manual', headers, body: o.json !== undefined ? JSON.stringify(o.json) : o.form ? new URLSearchParams(o.form) : undefined, signal: AbortSignal.timeout(o.timeout ?? 20_000) }).catch((e) => {
       throw new Error(`${method} ${this.base}${p}: ${e.message}: ${e.cause?.message ?? e.cause ?? ''}`);
     });
     for (const c of res.headers.getSetCookie()) {
@@ -404,6 +406,10 @@ export class Client {
 
   post(p, form, o = {}) {
     return this.req('POST', p, { ...o, form });
+  }
+
+  api(p, json, csrf) {
+    return this.req('POST', p, { json, csrf });
   }
 }
 

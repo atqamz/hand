@@ -2,7 +2,9 @@ package board_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -116,6 +118,30 @@ func (c *peerClient) send(method, path string, form url.Values, headers map[stri
 	return c.exchange(req)
 }
 
+func (c *peerClient) sendJSON(method, path string, body any, csrf string, cookies ...*http.Cookie) (peerReply, error) {
+	c.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, "http://localhost"+path, rd)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("X-Hand-CSRF", csrf)
+	for _, ck := range cookies {
+		req.AddCookie(ck)
+	}
+	return c.exchange(req)
+}
+
 func (c *peerClient) exchange(req *http.Request) (peerReply, error) {
 	_ = c.conn.SetDeadline(time.Now().Add(5 * time.Second))
 	if c.line != "" {
@@ -209,7 +235,7 @@ func TestAPairedPeerReachesTheWholeBoardWithControls(t *testing.T) {
 	f := r.fleets[0]
 	c := r.as(peerA)
 	companion := r.mustPair(c, f)
-	for _, path := range []string{"/" + f.id + "/", "/" + f.id + "/connect", "/" + f.id + "/tasks"} {
+	for _, path := range []string{"/" + f.id + "/", "/" + f.id + "/api/v1/status", "/" + f.id + "/tasks"} {
 		if rep := c.do("GET", path, nil, nil, companion); rep.Code != http.StatusOK {
 			t.Fatalf("%s = %d", path, rep.Code)
 		}
@@ -225,9 +251,9 @@ func TestAPairedPeerThatEndsItsSendSideStillGetsTheAnswer(t *testing.T) {
 	companion := r.mustPair(r.as(peerA), f)
 	c := r.as(peerA)
 	c.half = true
-	rep := c.do("GET", "/"+f.id+"/connect", nil, nil, companion)
+	rep := c.do("GET", "/"+f.id+"/api/v1/status", nil, nil, companion)
 	if rep.Code != http.StatusOK {
-		t.Fatalf("/connect after a half-close = %d:\n%s", rep.Code, rep.Body)
+		t.Fatalf("/api/v1/status after a half-close = %d:\n%s", rep.Code, rep.Body)
 	}
 }
 
@@ -308,7 +334,7 @@ func TestAnUnpairedPeerReachesOnlyThePairPageAndItsAssets(t *testing.T) {
 		if rep := c.do("GET", asset, nil, nil); rep.Code != http.StatusOK {
 			t.Fatalf("%s: %s = %d", name, asset, rep.Code)
 		}
-		for _, path := range []string{"/", "/" + f.id + "/", "/" + f.id + "/connect", "/" + f.id + "/events", "/" + f.id + "/proof?nonce=x", "/" + f.id + "/pair/", "/sw.js", "//static/x"} {
+		for _, path := range []string{"/", "/" + f.id + "/", "/" + f.id + "/api/v1/status", "/" + f.id + "/events", "/" + f.id + "/proof?nonce=x", "/" + f.id + "/pair/", "/sw.js", "//static/x"} {
 			if rep := c.do("GET", path, nil, nil); rep.Code == http.StatusOK || strings.Contains(rep.Body, "alpha") {
 				t.Fatalf("%s: %s = %d for an unpaired peer", name, path, rep.Code)
 			}
@@ -336,11 +362,11 @@ func TestThePeerListenerNeverTakesTheHostToken(t *testing.T) {
 	if rep := c.do("GET", "/"+b.id+"/?token="+b.token, nil, nil, companion); rep.Code != http.StatusForbidden || len(rep.Cookies) != 0 {
 		t.Fatalf("a paired peer logged in to another fleet with its token: %d, %d cookies", rep.Code, len(rep.Cookies))
 	}
-	if rep := c.do("GET", "/"+b.id+"/connect", nil, nil, companion, r.host(b)); rep.Code != http.StatusForbidden {
+	if rep := c.do("GET", "/"+b.id+"/tasks", nil, nil, companion, r.host(b)); rep.Code != http.StatusForbidden {
 		t.Fatalf("a paired peer opened another fleet with its host cookie: %d", rep.Code)
 	}
-	if rep := c.do("GET", "/"+a.id+"/connect", nil, nil, companion, r.host(a)); rep.Code != http.StatusOK || strings.Contains(rep.Body, "Show pairing code") {
-		t.Fatalf("a host cookie beside the phone's gave the host's Phone page: %d", rep.Code)
+	if rep := c.do("GET", "/"+a.id+"/api/v1/phone", nil, nil, companion, r.host(a)); rep.Code != http.StatusForbidden {
+		t.Fatalf("a host cookie beside the phone's gave the host's phone data: %d", rep.Code)
 	}
 }
 
@@ -767,7 +793,7 @@ func TestAPeerPairedWithOneFleetSeesNothingOfAnotherThroughItsHostCookie(t *test
 	a, b := r.fleets[0], r.fleets[1]
 	c := r.as(peerA)
 	companion := r.mustPair(c, a)
-	for _, path := range []string{"/" + a.id + "/", "/" + a.id + "/connect", "/" + a.id + "/tasks", "/"} {
+	for _, path := range []string{"/" + a.id + "/", "/" + a.id + "/api/v1/status", "/" + a.id + "/tasks", "/"} {
 		rep := c.do("GET", path, nil, nil, companion, r.host(b))
 		if rep.Code != http.StatusOK || strings.Contains(rep.Body, "bravo") || strings.Contains(rep.Body, b.id) {
 			t.Fatalf("%s with a host cookie of another fleet = %d and names it: %v", path, rep.Code, strings.Contains(rep.Body, "bravo"))
@@ -782,7 +808,10 @@ func TestAHostCookieOverAPeerCannotRevokeAnotherFleetsPhones(t *testing.T) {
 	companion := r.mustPair(c, a)
 	r.companionWith("Pixel B", b)
 	label := r.labelOf(b, "Pixel B")
-	rep := c.do("POST", "/"+a.id+"/connect/revoke/in", url.Values{"csrf": {a.token}, "phone": {label}, "fleet": {b.id}}, nil, companion, r.host(a), r.host(b))
+	rep, err := c.sendJSON("POST", "/"+a.id+"/api/v1/phone/revoke", map[string]any{"phone": label, "fleet": b.id}, a.token, companion, r.host(a), r.host(b))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := holds(r.companionHost, b); len(got) != 1 {
 		t.Fatalf("a peer revoked a phone of another fleet: %d, %v", rep.Code, got)
 	}
@@ -899,14 +928,13 @@ func TestOnlyARealFleetsPairPageIsOpenToAnUnpairedPeer(t *testing.T) {
 
 func TestRevokeClosesTheEndpointsConnectionsAndLeavesOnlyThePairPage(t *testing.T) {
 	for name, revoke := range map[string]struct {
-		path string
-		form func(f railFleet, label string) url.Values
+		body func(f railFleet, label string) map[string]any
 	}{
-		"revoke": {"/connect/revoke/in", func(f railFleet, label string) url.Values {
-			return url.Values{"csrf": {f.token}, "phone": {label}, "fleet": {f.id}}
+		"revoke": {func(f railFleet, label string) map[string]any {
+			return map[string]any{"phone": label, "fleet": f.id}
 		}},
-		"revoke everywhere": {"/connect/revoke/everywhere", func(f railFleet, label string) url.Values {
-			return url.Values{"csrf": {f.token}, "phone": {label}}
+		"revoke everywhere": {func(f railFleet, label string) map[string]any {
+			return map[string]any{"phone": label}
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -924,9 +952,9 @@ func TestRevokeClosesTheEndpointsConnectionsAndLeavesOnlyThePairPage(t *testing.
 			label := devices[0].Phone
 			other := r.as(peerB)
 			otherCompanion := r.mustPair(other, f)
-			rec := r.send("POST", "/"+f.id+revoke.path, revoke.form(f, label), []*http.Cookie{r.host(f)}, nil)
-			if rec.Code != http.StatusSeeOther {
-				t.Fatalf("%s = %d:\n%s", revoke.path, rec.Code, rec.Body.String())
+			rec := r.sendJSON("POST", "/"+f.id+"/api/v1/phone/revoke", revoke.body(f, label), f.token, []*http.Cookie{r.host(f)}, nil)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("revoke = %d:\n%s", rec.Code, rec.Body.String())
 			}
 			if !c.closed() {
 				t.Fatal("revoke left the endpoint's connection open")
@@ -983,8 +1011,8 @@ func TestRevokeClosesEveryConnectionOfAnEndpoint(t *testing.T) {
 	if label == "" {
 		t.Fatal("the paired endpoint holds no device label")
 	}
-	rec := r.send("POST", "/"+f.id+"/connect/revoke/in", url.Values{"csrf": {f.token}, "phone": {label}, "fleet": {f.id}}, []*http.Cookie{r.host(f)}, nil)
-	if rec.Code != http.StatusSeeOther {
+	rec := r.sendJSON("POST", "/"+f.id+"/api/v1/phone/revoke", map[string]any{"phone": label, "fleet": f.id}, f.token, []*http.Cookie{r.host(f)}, nil)
+	if rec.Code != http.StatusOK {
 		t.Fatalf("revoke = %d:\n%s", rec.Code, rec.Body.String())
 	}
 	if !first.closed() || !second.closed() {
@@ -992,32 +1020,6 @@ func TestRevokeClosesEveryConnectionOfAnEndpoint(t *testing.T) {
 	}
 	if rep := other.do("GET", "/"+f.id+"/", nil, nil, otherCompanion); rep.Code != http.StatusOK {
 		t.Fatalf("revoking one endpoint closed another: %d", rep.Code)
-	}
-}
-
-func TestASignOutOverAPeerConnectionIsAcknowledged(t *testing.T) {
-	r := newPeerRig(t, "alpha")
-	f := r.fleets[0]
-	c := r.as(peerA)
-	companion := r.mustPair(c, f)
-	page := c.do("GET", "/"+f.id+"/connect", nil, nil, companion)
-	csrf := csrfRe.FindStringSubmatch(page.Body)
-	if csrf == nil {
-		t.Fatalf("the phone's own page holds no form token:\n%s", page.Body)
-	}
-	id := strings.SplitN(companion.Value, ".", 2)[0]
-	rep, err := c.send("POST", "/"+f.id+"/connect/revoke", url.Values{"csrf": {csrf[1]}, "id": {id}}, nil, companion)
-	if err != nil {
-		t.Fatalf("signing out over the peer connection: %v", err)
-	}
-	if rep.Code != http.StatusOK || !strings.Contains(rep.Body, "This Companion is signed out") {
-		t.Fatalf("the sign-out = %d:\n%s", rep.Code, rep.Body)
-	}
-	if !c.closed() {
-		t.Fatal("the sign-out left the phone's connection open")
-	}
-	if rep := r.as(peerA).do("GET", "/"+f.id+"/", nil, nil, companion); rep.Code != http.StatusForbidden {
-		t.Fatalf("a signed-out phone reopened the board: %d", rep.Code)
 	}
 }
 
@@ -1029,10 +1031,18 @@ func TestAHandAppCodePairsOverAPeerConnection(t *testing.T) {
 	}
 	p.restart()
 	r := servePeerRig(t, p)
-	rec := r.send("POST", "/"+f.id+"/connect/app", url.Values{"csrf": {f.token}}, []*http.Cookie{r.host(f)}, nil)
-	m := appCodeRe.FindStringSubmatch(rec.Body.String())
+	rec := r.sendJSON("POST", "/"+f.id+"/api/v1/phone/app", nil, f.token, []*http.Cookie{r.host(f)}, nil)
+	var minted struct {
+		Data struct {
+			App *struct{ Link string } `json:"app"`
+		} `json:"data"`
+	}
+	var m []string
+	if json.Unmarshal(rec.Body.Bytes(), &minted) == nil && minted.Data.App != nil {
+		m = appCodeRe.FindStringSubmatch(minted.Data.App.Link)
+	}
 	if rec.Code != http.StatusOK || m == nil {
-		t.Fatalf("connect/app = %d:\n%s", rec.Code, redactAppPage(rec.Body.String()))
+		t.Fatalf("phone/app = %d:\n%s", rec.Code, redactAppPage(rec.Body.String()))
 	}
 	c := r.as(peerA)
 	rep := c.do("POST", "/"+f.id+"/pair", url.Values{"code": {m[1]}, "name": {"Pixel"}}, nil)

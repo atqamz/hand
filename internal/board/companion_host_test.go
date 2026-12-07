@@ -1,7 +1,9 @@
 package board_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -233,6 +236,34 @@ func (p *companionHost) send(method, path string, form url.Values, cookies []*ht
 	return rec
 }
 
+func (p *companionHost) sendJSON(method, path string, body any, csrf string, cookies []*http.Cookie, headers map[string]string) *httptest.ResponseRecorder {
+	p.t.Helper()
+	var rd io.Reader = http.NoBody
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req := httptest.NewRequest(method, path, rd)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if csrf != "" {
+		req.Header.Set("X-Hand-CSRF", csrf)
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	p.h.ServeHTTP(rec, req)
+	return rec
+}
+
 func serving() map[string]string {
 	return map[string]string{"X-Forwarded-For": "100.64.0.7", "X-Forwarded-Proto": "https"}
 }
@@ -243,12 +274,9 @@ func (p *companionHost) host(f railFleet) *http.Cookie {
 
 func (p *companionHost) pair(f railFleet, headers map[string]string) *http.Cookie {
 	p.t.Helper()
-	rec := p.send("POST", "/"+f.id+"/connect/code", url.Values{"csrf": {f.token}, "base": {"https://host.example"}}, []*http.Cookie{p.host(f)}, nil)
-	m := codeRe.FindStringSubmatch(rec.Body.String())
-	if m == nil {
-		p.t.Fatalf("no code for %s = %d:\n%s", f.name, rec.Code, rec.Body.String())
-	}
-	rec = p.send("POST", "/"+f.id+"/pair", url.Values{"code": {m[1]}, "name": {"Pixel"}}, nil, headers)
+	rec := p.mint(f, []*http.Cookie{p.host(f)})
+	code := p.codeOf(rec)
+	rec = p.send("POST", "/"+f.id+"/pair", url.Values{"code": {code}, "name": {"Pixel"}}, nil, headers)
 	var cookie *http.Cookie
 	for _, c := range rec.Result().Cookies() {
 		if c.MaxAge > 0 {
@@ -264,8 +292,9 @@ func (p *companionHost) pair(f railFleet, headers map[string]string) *http.Cooki
 func (p *companionHost) revoke(f railFleet, companion *http.Cookie) {
 	p.t.Helper()
 	id := strings.SplitN(companion.Value, ".", 2)[0]
-	rec := p.send("POST", "/"+f.id+"/connect/revoke", url.Values{"csrf": {f.token}, "id": {id}}, []*http.Cookie{p.host(f)}, nil)
-	if rec.Code != http.StatusSeeOther {
+	n, _ := strconv.ParseInt(id, 10, 64)
+	rec := p.sendJSON("POST", "/"+f.id+"/api/v1/phone/revoke", map[string]any{"id": n}, f.token, []*http.Cookie{p.host(f)}, nil)
+	if rec.Code != http.StatusOK {
 		p.t.Fatalf("revoke %s = %d", f.name, rec.Code)
 	}
 }
