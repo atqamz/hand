@@ -42,7 +42,6 @@ type fixture struct {
 	hint     string
 	revision int
 	screen   string
-	readErr  error
 	claude   string
 	options  board.Options
 }
@@ -66,9 +65,6 @@ func newFixture(t *testing.T) *fixture {
 	fx.srv.Handle("agent.read", func(raw json.RawMessage) (any, error) {
 		fx.mu.Lock()
 		defer fx.mu.Unlock()
-		if fx.readErr != nil {
-			return nil, fx.readErr
-		}
 		var p struct{ Target string }
 		_ = json.Unmarshal(raw, &p)
 		text := fx.screen

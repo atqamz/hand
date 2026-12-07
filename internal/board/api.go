@@ -2260,7 +2260,7 @@ func apiSupervisor(v supervisorView, pressed int64) *APISupervisor {
 	}
 	if v.Blocked {
 		out.Keys = &APIKeys{Revision: v.Revision, Digest: v.Digest, Pressed: pressed}
-		if v.Stale == "" && v.ScreenNote == "" {
+		if v.Stale == "" {
 			out.Ask = apiAsk(ask(v.Screen, v.Agent))
 		}
 	}

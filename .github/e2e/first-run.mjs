@@ -145,7 +145,7 @@ async function board(box, srv, made) {
   }
   await reader.cancel();
   matches(seen, /event: status/, '/events sends the status first');
-  matches(seen, /event: status/, '/events sends the status region');
+  matches(seen, /event: console/, '/events sends the console region');
   matches(seen, /event: beat/, '/events sends a heartbeat when nothing else changed');
   equal((await new Client(origin).get(`/${id}/events`)).status, 403, '/events refuses a request without a session');
 
