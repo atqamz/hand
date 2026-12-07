@@ -124,7 +124,7 @@ func TestADecisionWaitsInTheQueueUntilItIsAnswered(t *testing.T) {
 	}
 	h := board.New(st, token, board.Options{})
 	q := region(get(t, h, "/"), "queue")
-	contains(t, "decision item", q, `data-kind="decision"`, "Keep the old cookie name?", "<code>hand decision answer d1</code>")
+	contains(t, "decision item", q, `data-kind="decision"`, "Keep the old cookie name?", "<code>hand decision answer d1 \"your answer\"</code>")
 	lacks(t, "decision item", q, "<form", "<textarea", `name="csrf"`)
 	if _, err := st.Answer(context.Background(), 1, "yes", "operator"); err != nil {
 		t.Fatal(err)

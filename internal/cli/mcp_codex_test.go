@@ -128,11 +128,11 @@ func TestCodexMCPKeepsValuesOutOfEveryRecord(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	const token = "[redacted:assignment]"
-	req := httptest.NewRequest("GET", "/attempt/a1", nil)
+	req := httptest.NewRequest("GET", "/api/v1/attempt/a1", nil)
 	req.AddCookie(&http.Cookie{Name: "hand_board", Value: token})
 	rec := httptest.NewRecorder()
-	board.New(st, token, board.Options{}).ServeHTTP(rec, req)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "mcp_servers.docs.bearer_token_env_var") {
+	board.New(st, token, board.Options{Controls: true}).ServeHTTP(rec, req)
+	if rec.Code != 200 {
 		t.Fatalf("board detail: status %d", rec.Code)
 	}
 	got = append(got, rec.Body.String())

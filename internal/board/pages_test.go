@@ -91,8 +91,8 @@ func TestDecisionShowsItsHeadlineAndMarkdownBody(t *testing.T) {
 	}
 	h := fx.handler()
 	q := region(get(t, h, "/"), "queue")
-	contains(t, "needs", q, `<span class="wait-title" title="Pick how to publish the docs">Pick how to publish the docs</span>`, "<strong>pick</strong>", "<code>hand decision answer d1</code>")
-	lacks(t, "needs", q, "<ol>", "<li>1.", `href="/ref/t1"`, `type="radio"`)
+	contains(t, "needs", q, `<span class="wait-title" title="Pick how to publish the docs">Pick how to publish the docs</span>`, "<strong>pick</strong>", "<li>From CI</li>", "<code>hand decision answer d1 \"your answer\"</code>")
+	lacks(t, "needs", q, "<li>1.", `href="/ref/t1"`, `type="radio"`)
 }
 
 func TestUnknownPathsUseTheErrorPage(t *testing.T) {
