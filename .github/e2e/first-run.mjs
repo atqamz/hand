@@ -245,7 +245,7 @@ async function board(box, srv, made) {
   equal(typeof JSON.parse(alerts.text).data.slow_after_seconds, 'number', 'the alerts say when a receipt is slow');
   const listed = JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data.devices;
   equal(listed.map((d) => d.name), ['E2E phone'], 'the host lists the paired Companion');
-  const revoked = await host.api(`/${id}/api/v1/phone/revoke`, { id: listed[0].id }, csrf);
+  const revoked = await host.api(`/${id}/api/v1/phone/revoke`, { phone: listed[0].phone }, csrf);
   equal(revoked.status, 200, 'the host revokes the Companion');
   const gone = await phone.get(`/${id}/`);
   equal(gone.status, 403, 'the revoked Companion is refused at once');
