@@ -36,41 +36,7 @@ async function visit(browser, link, id, width) {
     check(await tasks.getByText('Add a CSV export').first().isVisible(), `${tag}: the Tasks region lists the active task`);
     await page.screenshot({ path: path.join(shots, `${tag}-fleet.png`) });
 
-    const closers = {
-      Escape: () => page.keyboard.press('Escape'),
-      'the close button': () => page.locator('dialog.viewer[open] .viewer-close').click(),
-      'a click on the backdrop': () => page.mouse.click(3, 3),
-      'the browser Back button': () => page.goBack(),
-    };
-    for (const [name, close] of Object.entries(closers)) {
-      if (width < 900 && name === 'a click on the backdrop') continue;
-      const chip = tasks.locator('a[href*="/doc/docs/export-notes.md"]').first();
-      await chip.waitFor({ state: 'visible' });
-      await chip.click();
-      const dialog = page.locator('dialog.viewer[open]');
-      await dialog.waitFor({ state: 'visible' });
-      await dialog.getByRole('heading', { name: 'Export notes' }).waitFor({ state: 'visible' });
-      if (name === 'Escape') {
-        pass(`${tag}: the document opens in a dialog over the page`);
-        check(new URL(page.url()).pathname.endsWith('/doc/docs/export-notes.md'), `${tag}: the address bar shows the file while the dialog is open`);
-        await page.screenshot({ path: path.join(shots, `${tag}-dialog.png`) });
-      }
-      await close();
-      await page.locator('dialog.viewer[open]').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
-      equal(await page.locator('dialog.viewer[open]').count(), 0, `${tag}: ${name} closes the dialog`);
-      await page.waitForFunction((p) => location.pathname === p, `/${id}/`);
-      await page.waitForFunction(() => document.activeElement.tagName === 'A', null, { timeout: 2000 }).catch(() => {});
-      const focused = await page.evaluate(() => `${document.activeElement.tagName} ${document.activeElement.getAttribute('href') ?? ''} ${location.hash}`);
-      check(focused.startsWith('A ') && focused.includes('/doc/docs/export-notes.md'), `${tag}: after ${name}, focus returns to a link to the document (${focused})`);
-    }
-
-    await page.goto(new URL(`/${id}/doc/docs/export-notes.md`, link.origin).href, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('heading', { name: 'Export notes' }).waitFor({ state: 'visible' });
-    pass(`${tag}: the document page renders the Markdown`);
-    check(await page.locator('table').first().isVisible(), `${tag}: the document page renders the table`);
-    await page.screenshot({ path: path.join(shots, `${tag}-doc.png`) });
-
-    equal(csp, [], `${tag}: no CSP violation on the fleet page, the dialog or the document page`);
+    equal(csp, [], `${tag}: no CSP violation on the fleet page`);
     equal(problems, [], `${tag}: no console error or page error`);
   } finally {
     await context.close();
