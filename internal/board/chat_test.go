@@ -23,7 +23,7 @@ func TestChatKeepsOrderWithoutNumbers(t *testing.T) {
 	}
 	contains(t, "head", tl, `<header class="msg-head"><span class="who">s1</span>`)
 	lacks(t, "numbers", tl, "NO. ")
-	older := get(t, fx.handler(), "/supervisor/log?before=4")
+	older := get(t, fx.handler(), "/?before=4")
 	contains(t, "paging", older, "second reply", "first reply")
 	lacks(t, "paging", older, "third reply")
 }

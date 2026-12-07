@@ -160,12 +160,12 @@ func TestThreadPagesCarryAStaticStrip(t *testing.T) {
 	st := open(t)
 	seed(t, st)
 	h := board.New(st, token, board.Options{})
-	for _, path := range []string{"/task/t1", "/decision/d1", "/supervisor/log"} {
+	for _, path := range []string{"/task/t1", "/decision/d1"} {
 		body := get(t, h, path)
 		contains(t, path, body, `<div class="strip"><div class="status-line"`, `<span class="word">no supervisor</span>`)
 		lacks(t, path, body, `data-region="status"`)
 	}
-	for _, path := range []string{"/task/t1", "/decision/d1", "/supervisor/log"} {
+	for _, path := range []string{"/task/t1", "/decision/d1"} {
 		lacks(t, path+" read-only", get(t, h, path), `<a href="/">Fleets</a>`)
 		contains(t, path+" loopback", get(t, board.New(st, token, board.Options{Controls: true}), path), `<p class="crumbs"><a href="/">Fleets</a> / `)
 	}

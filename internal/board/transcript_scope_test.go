@@ -49,7 +49,7 @@ func TestTheTaskPanelDoesNotReadTheTranscript(t *testing.T) {
 	}
 }
 
-func TestTheConversationPageRendersTheGaugeOfItsConversation(t *testing.T) {
+func TestTheFleetPageRendersTheGaugeOfItsConversation(t *testing.T) {
 	count := filepath.Join(t.TempDir(), "count")
 	bin := fakebin.Install(t, t.TempDir(), "opencode", "opencode", map[string]string{
 		"args":   "session export --standalone ses_1",
@@ -68,9 +68,9 @@ func TestTheConversationPageRendersTheGaugeOfItsConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := fx.handler()
-	page := get(t, h, "/supervisor/log")
+	page := get(t, h, "/")
 	if b, err := os.ReadFile(count); err != nil || strings.Count(string(b), "run") != 1 {
-		t.Fatalf("the conversation page exports = %q, %v; want 1", b, err)
+		t.Fatalf("the fleet page exports = %q, %v; want 1", b, err)
 	}
 	contains(t, "conversation", page, `class="ctx live"`, "508K")
 	get(t, h, "/task/t1")

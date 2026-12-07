@@ -66,7 +66,7 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	}
 	seq, devices, decision, report := before()
 
-	reads := []string{"/", "/supervisor/log", "/tasks", "/task/t1", "/attempt/a1", "/ref/t1", "/decision/d1", "/pair", "/doc/", "/inbox/20261022-120000-1.png", "/static/app.js"}
+	reads := []string{"/", "/tasks", "/task/t1", "/attempt/a1", "/ref/t1", "/decision/d1", "/pair", "/doc/", "/inbox/20261022-120000-1.png", "/static/app.js"}
 	for _, path := range reads {
 		for _, method := range []string{"GET", "HEAD"} {
 			if rec := p.do(method, path, nil, companion, viaServe); rec.Code >= 500 {

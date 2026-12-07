@@ -63,12 +63,11 @@ func pathPages(t *testing.T, home, text string) map[string]string {
 	h := fx.handler()
 	fleet := get(t, h, "/")
 	pages := map[string]string{
-		"chat":         region(fleet, "timeline"),
-		"needs":        region(fleet, "queue"),
-		"conversation": get(t, h, "/supervisor/log"),
-		"decision":     get(t, h, "/decision/d1"),
-		"task":         get(t, h, "/task/t1"),
-		"document":     get(t, h, "/doc/reports/t1/index.md"),
+		"chat":     region(fleet, "timeline"),
+		"needs":    region(fleet, "queue"),
+		"decision": get(t, h, "/decision/d1"),
+		"task":     get(t, h, "/task/t1"),
+		"document": get(t, h, "/doc/reports/t1/index.md"),
 	}
 	base := serve(t, quick(fx.st, fx.options))
 	ch, _ := stream(t, base+"/events")
@@ -84,7 +83,7 @@ func pathPages(t *testing.T, home, text string) map[string]string {
 	return pages
 }
 
-var copies = map[string]int{"chat": 1, "needs": 2, "conversation": 1, "decision": 1, "task": 2, "document": 1, "live queue": 2, "live timeline": 1, "answered decision": 1}
+var copies = map[string]int{"chat": 1, "needs": 2, "decision": 1, "task": 2, "document": 1, "live queue": 2, "live timeline": 1, "answered decision": 1}
 
 func linksEverywhere(t *testing.T, pages map[string]string, want string) {
 	t.Helper()

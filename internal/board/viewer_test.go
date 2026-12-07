@@ -17,7 +17,7 @@ func TestTheViewerDialogSitsAfterTheToastOutsideEveryRegion(t *testing.T) {
 	fx := newFixture(t)
 	fx.supervisor(t, state.AttemptRunning, "gen-1")
 	h := fx.handler()
-	for _, page := range []string{"/", "/tasks", "/supervisor/log", "/missing/page"} {
+	for _, page := range []string{"/", "/tasks", "/missing/page"} {
 		body := request(h, "GET", page, nil, true).Body.String()
 		if n := strings.Count(body, "<dialog"); n != 1 {
 			t.Fatalf("%s holds %d dialogs", page, n)
@@ -118,7 +118,6 @@ func TestTheViewerRouteTable(t *testing.T) {
 		"/doc/inbox/20261001-1-a.pdf": true,
 		"/":                           false,
 		"/tasks":                      false,
-		"/supervisor/log":             false,
 		"/events":                     false,
 		"/inbox/20261001-1-a.pdf":     false,
 		"/static/app.js":              false,
