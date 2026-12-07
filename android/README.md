@@ -447,7 +447,7 @@ The package, the signing key and the iroh key stay. The session store starts emp
 ## Dependencies
 
 - `iroh` 1.4.1 and `tokio` 1.54.1: the dialer and the runtime, pinned to the sidecar's versions. `src-tauri/src/host.rs` builds and owns the one multi-threaded runtime, starts it on the first `Core.start`, and runs every core future on it.
-- `rand` 0.10.3: the proxy port and the backoff jitter; the standard library has no random source.
+- `rand` 0.10.3: the backoff jitter; the standard library has no random source.
 - `serde` 1.0.229: the session store's format and the alert feed's `Deserialize` derives.
 - `serde_json` 1.0.154: the core reads the alert feed's and the store's JSON with it, its tests read the contract's vectors, and the JNI replies are JSON.
 - `socket2` 0.6.5, tests only: sets `SO_LINGER` so the fixture Board can send the reset that becomes code 5.

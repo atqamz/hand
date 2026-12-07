@@ -119,7 +119,7 @@ pub fn forget_alerts() -> io::Result<()> {
     let _ = core.host.stop_service();
     if cleared.is_err() {
         core.alerts.stop();
-        warn("the web view's cookies or the session store could not be cleared");
+        warn("the session store could not be cleared");
     }
     cleared
 }
@@ -147,7 +147,7 @@ pub fn forget_host_alerts(endpoint: &str) -> io::Result<()> {
         if core.reporter.lock().unwrap().is_some() {
             core.alerts.start();
         }
-        warn("the web view's cookies or the session store could not be cleared");
+        warn("the session store could not be cleared");
     }
     cleared
 }
