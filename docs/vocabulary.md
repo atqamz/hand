@@ -595,7 +595,7 @@ A task, attempt, decision or document of the fleet opened in `hand-desktop`, as 
 
 ### Rail
 
-The web pages' navigation (on only with `--web` or `HAND_WEB=1`): a 56px column of icons at the left edge from 900px, and below that a sheet opened from the masthead's menu button. It holds Board (with the live Needs count), Tasks, Conversation, Screen, Companion and the fleets. A name shows on hover, on focus, or for every item at once from the label button. It lists the current fleet and only the other fleets whose token the browser holds, or whose pairing the Companion holds, and that fleet still accepts; it shows no other fleet's Needs count. On a network address it lists only its own fleet.
+The web pages' navigation (on only with `--web` or `HAND_WEB=1`): a 56px column of icons at the left edge from 900px, and below that a sheet opened from the masthead's menu button. It holds Board (with the live Needs count), Tasks, Screen, Companion and the fleets. A name shows on hover, on focus, or for every item at once from the label button. It lists the current fleet and only the other fleets whose token the browser holds, or whose pairing the Companion holds, and that fleet still accepts; it shows no other fleet's Needs count. On a network address it lists only its own fleet.
 
 ### Board token
 
