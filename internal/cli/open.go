@@ -213,8 +213,6 @@ func boardPage(ctx context.Context, st *state.Store, ref string) (string, string
 		return "/", "", nil
 	}
 	switch ref {
-	case "screen":
-		return "/supervisor", "", nil
 	case "tasks":
 		return "/tasks", "", nil
 	}

@@ -132,7 +132,7 @@ func (b *Board) apiEvents(w http.ResponseWriter, r *http.Request) {
 		if !b.stillSignedIn(ctx) {
 			return
 		}
-		v, err := b.sharedVersion(ctx, false)
+		v, err := b.sharedVersion(ctx)
 		if err != nil {
 			return
 		}

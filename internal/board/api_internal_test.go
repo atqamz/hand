@@ -220,7 +220,7 @@ func TestAPanicWhileReadingTheVersionIsAnError(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	b := &Board{st: st, o: Options{Now: func() time.Time { panic("clock") }}}
-	if _, err := b.sharedVersion(context.Background(), false); err == nil || !strings.Contains(err.Error(), "clock") {
+	if _, err := b.sharedVersion(context.Background()); err == nil || !strings.Contains(err.Error(), "clock") {
 		t.Fatalf("a version read that panicked = %v", err)
 	}
 }

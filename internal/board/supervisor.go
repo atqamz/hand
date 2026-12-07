@@ -346,92 +346,6 @@ func (b *Board) fleetData(ctx context.Context, q url.Values) (map[string]any, er
 	return data, nil
 }
 
-type screenView struct {
-	supervisorView
-	Controls     bool
-	Base         string
-	Token        string
-	Pressed      int64
-	Ask          *askCard
-	NoSupervisor bool
-}
-
-func (b *Board) buildScreen(ctx context.Context, sv supervisorView, c viewContext) (screenView, error) {
-	v := screenView{supervisorView: sv, Controls: c.Controls, Base: c.Base, Token: c.Token}
-	switch {
-	case sv.Sup == nil:
-		v.NoSupervisor = true
-		return v, nil
-	case sv.Sup.Status != state.AttemptRunning:
-		v.ScreenNote = state.SupervisorRef(sv.Sup.ID) + " is " + sv.Sup.Status + "; there is no live screen."
-		return v, nil
-	case sv.Stale != "":
-		v.ScreenNote = sv.Stale
-		return v, nil
-	case sv.ScreenNote != "":
-		return v, nil
-	case sv.Screen == "":
-		return v, nil
-	}
-	pressed, err := b.st.LastKeys(ctx, state.SupervisorRef(sv.Sup.ID))
-	if err != nil {
-		return v, err
-	}
-	v.Pressed, v.Ask = pressed, ask(sv.Screen, sv.Agent)
-	return v, nil
-}
-
-func (b *Board) supervisorScreenData(ctx context.Context, q url.Values) (map[string]any, error) {
-	f, err := b.facts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	projects, err := b.st.Projects(ctx)
-	if err != nil {
-		return nil, err
-	}
-	sv, err := b.buildSupervisor(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	c := viewContext{
-		Controls: b.o.Controls,
-		Base:     b.o.Base,
-		Token:    b.csrf(ctx),
-		Multi:    len(projects) > 1,
-	}
-	needs, err := b.buildNeeds(ctx, f, sv, c)
-	if err != nil {
-		return nil, err
-	}
-	status := b.buildStatus(ctx, sv)
-	status.Worst, status.WorstText, status.WorstWord, status.WorstCount, status.Waiting = needs.Worst, needs.WorstText, needs.WorstWord, needs.WorstCount, needs.Waiting
-	status.NeedsHref = c.Base + "/#needs"
-	screen, err := b.buildScreen(ctx, sv, c)
-	if err != nil {
-		return nil, err
-	}
-	data := map[string]any{
-		"Title": "supervisor", "Page": "supervisor", "Controls": c.Controls, "Token": c.Token,
-		"Live": true, "Base": c.Base, "Multi": c.Multi,
-		"Status": status, "Screen": screen, "Needs": needs,
-	}
-	if s, ok := ctx.Value(sessionKey{}).(session); ok && s.Device != nil {
-		data["Session"] = "phone"
-	}
-	return data, nil
-}
-
-func (b *Board) supervisorPage(w http.ResponseWriter, r *http.Request) {
-	data, err := b.supervisorScreenData(r.Context(), url.Values{})
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	data["Fleets"] = b.fleets(r.Context())
-	b.render(w, http.StatusOK, "supervisor.html", data)
-}
-
 func lineWord(label string) string {
 	switch label {
 	case "launching":
@@ -966,7 +880,7 @@ func (b *Board) start(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *Board) keys(w http.ResponseWriter, r *http.Request) {
-	b.press(w, r, "supervisor", "", b.o.Base+"/supervisor")
+	b.press(w, r, "supervisor", "", b.o.Base+"/")
 }
 
 func (b *Board) attemptKeys(w http.ResponseWriter, r *http.Request) {

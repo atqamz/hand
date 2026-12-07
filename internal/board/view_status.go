@@ -18,7 +18,6 @@ type gaugeView struct {
 
 type paneState struct {
 	Stale, Agent, Hint, Limited string
-	ScreenNote                  string
 	Blocked                     bool
 	Screen                      string
 	Revision                    int64
@@ -46,12 +45,6 @@ func (b *Board) pane(ctx context.Context, sup state.Supervisor) paneState {
 			if line, ok := harness.Limit(sup.Harness, s.Text); ok {
 				v.Limited, _, _ = strings.Cut(line, " (~")
 			}
-		}
-	} else if ag.Status != "blocked" {
-		if err != nil {
-			v.ScreenNote = "The supervisor's screen could not be read: " + Scrub(err.Error())
-		} else {
-			v.ScreenNote = "The pane no longer holds " + state.SupervisorRef(sup.ID) + "; there is no live screen."
 		}
 	}
 	if ag.Status != "blocked" {

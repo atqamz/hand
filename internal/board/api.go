@@ -1828,7 +1828,7 @@ func (b *Board) apiRead(w http.ResponseWriter, r *http.Request) (state.Fleet, st
 	if !ok {
 		return f, "", false
 	}
-	v, err := b.sharedVersion(r.Context(), false)
+	v, err := b.sharedVersion(r.Context())
 	if err != nil {
 		b.apiFailErr(w, err)
 		return f, "", false
@@ -2260,7 +2260,7 @@ func apiSupervisor(v supervisorView, pressed int64) *APISupervisor {
 	}
 	if v.Blocked {
 		out.Keys = &APIKeys{Revision: v.Revision, Digest: v.Digest, Pressed: pressed}
-		if v.Stale == "" && v.ScreenNote == "" {
+		if v.Stale == "" {
 			out.Ask = apiAsk(ask(v.Screen, v.Agent))
 		}
 	}

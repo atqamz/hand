@@ -12,8 +12,7 @@
 {{end}}
 
 {{define "nav"}}<ul class="nav-pages">
-<li><a href="{{.Base}}/"{{if eq .Page "fleet"}} aria-current="page"{{end}}>{{template "icon-board"}}<span class="label">Board</span>{{if or (eq .Page "fleet") (eq .Page "supervisor")}}<span class="badge" data-needs data-waiting="{{.Needs.Waiting}}" data-worst="{{.Needs.Worst}}" data-tone="{{tone .Needs.Worst}}"{{if not .Needs.Waiting}} hidden{{end}}>{{.Needs.Waiting}}</span>{{end}}</a></li>
-<li><a href="{{.Base}}/supervisor"{{if eq .Page "supervisor"}} aria-current="page"{{end}}>{{template "icon-screen"}}<span class="label">Screen</span></a></li>
+<li><a href="{{.Base}}/"{{if eq .Page "fleet"}} aria-current="page"{{end}}>{{template "icon-board"}}<span class="label">Board</span>{{if eq .Page "fleet"}}<span class="badge" data-needs data-waiting="{{.Needs.Waiting}}" data-worst="{{.Needs.Worst}}" data-tone="{{tone .Needs.Worst}}"{{if not .Needs.Waiting}} hidden{{end}}>{{.Needs.Waiting}}</span>{{end}}</a></li>
 </ul>
 {{with .Fleets}}<p class="nav-head">Fleets</p><ul class="nav-fleets">{{range $f := .}}<li><a class="tint-{{tint $f.ID}}" href="{{if $f.Current}}{{$.Base}}{{else}}/{{$f.ID}}{{end}}/"{{if $f.Current}} aria-current="true"{{end}}>{{template "icon-mark"}}<span class="label">{{$f.Name}}</span></a></li>{{end}}{{if $.Controls}}<li><a href="/">{{template "icon-fleets"}}<span class="label">All fleets</span></a></li>{{end}}</ul>
 {{end}}{{end}}
