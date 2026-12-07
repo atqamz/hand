@@ -44,6 +44,24 @@ func TestReportFooterNamesTheScratchFolderOnce(t *testing.T) {
 	}
 }
 
+func TestReportFooterAsksToScriptRepeats(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{"never cookies or tokens", "arguments or the environment"} {
+		if !strings.Contains(scriptNote, want) {
+			t.Errorf("scriptNote lacks %q", want)
+		}
+	}
+	for _, goos := range []string{"linux", "windows"} {
+		footer := reportFooterFor(goos, "/bin/hand")
+		if n := strings.Count(footer, scriptNote); n != 1 {
+			t.Errorf("%s footer has %d script notes, want 1", goos, n)
+		}
+		if n := strings.Count(footer, "scratch folder, which is"); n != 1 {
+			t.Errorf("%s footer has %d scratch sentences, want 1", goos, n)
+		}
+	}
+}
+
 func TestReportFooterAsksForDeliveredLines(t *testing.T) {
 	t.Parallel()
 	const ask = "Say what changed and list any commits. End with one line `Delivered: <link or absolute path>` for each thing you delivered: a PR, a merge request, a document, a file."
