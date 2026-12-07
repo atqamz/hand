@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -117,21 +116,11 @@ func within(t *testing.T, what string, ok func() bool) {
 
 func phonePage(t *testing.T, fleetURL, token string) string {
 	t.Helper()
-	req, err := http.NewRequest("GET", fleetURL+"/connect", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.AddCookie(&http.Cookie{Name: "hand_board_" + filepath.Base(fleetURL), Value: token})
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	b, _ := io.ReadAll(res.Body)
+	res, _, raw := hostAPI(t, "GET", fleetURL, "/phone", nil, "", []*http.Cookie{{Name: "hand_board_" + filepath.Base(fleetURL), Value: token}})
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("the Companion page = %d:\n%s", res.StatusCode, b)
+		t.Fatalf("the Companion state = %d:\n%s", res.StatusCode, raw)
 	}
-	return string(b)
+	return raw
 }
 
 func TestBoardIrohStartsTheSidecarAsItsChildAndShowsItsState(t *testing.T) {
@@ -146,37 +135,21 @@ func TestBoardIrohStartsTheSidecarAsItsChildAndShowsItsState(t *testing.T) {
 	} else {
 		secret = strings.TrimSpace(string(b))
 	}
-	page := phonePage(t, fleetURL, token)
-	for _, want := range []string{"Companion access over iroh is online", irohID, "The Companion can pair with this host", `data-tone="pass"`} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the Companion page lacks %q", want)
-		}
+	id := filepath.Base(fleetURL)
+	host := []*http.Cookie{{Name: "hand_board_" + id, Value: token}}
+	res, got, page := hostAPI(t, "GET", fleetURL, "/phone", nil, "", host)
+	if res.StatusCode != http.StatusOK || got.Data.Iroh == nil || got.Data.Iroh.State != "ready" || got.Data.Iroh.Tone != "pass" || got.Data.Iroh.ID != irohID || !strings.Contains(got.Data.Iroh.Text, "Companion access over iroh is online") || !strings.Contains(got.Data.Iroh.Text, "The Companion can pair with this host") {
+		t.Fatalf("the Companion state = %d:\n%s", res.StatusCode, page)
 	}
 	if strings.Contains(page, secret) {
-		t.Fatal("the Companion page shows the peer secret")
+		t.Fatal("the Companion state shows the peer secret")
 	}
-	csrf := regexp.MustCompile(`name="csrf" value="([0-9a-f]+)"`).FindStringSubmatch(page)
-	id := filepath.Base(fleetURL)
-	if csrf == nil {
-		t.Fatal("the Companion page holds no form token")
+	res, got, appPage := hostAPI(t, "POST", fleetURL, "/phone/app", map[string]any{}, token, host)
+	if res.StatusCode != http.StatusOK || got.Data.App == nil || !strings.HasPrefix(got.Data.App.Link, "handboard://c#v=1&e="+irohID+"&f="+id+"&c=") || !strings.Contains(got.Data.App.Link, "&r=https%3A%2F%2Frelay.test.%2F") {
+		t.Fatalf("the Hand app link = %d:\n%s", res.StatusCode, redactAppPage(appPage))
 	}
-	req, err := http.NewRequest("POST", fleetURL+"/connect/app", strings.NewReader(url.Values{"csrf": {csrf[1]}}.Encode()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: "hand_board_" + id, Value: token})
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	appPage, _ := io.ReadAll(res.Body)
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusOK || !strings.Contains(string(appPage), "handboard://c#v=1&amp;e="+irohID+"&amp;f="+id+"&amp;c=") || !strings.Contains(string(appPage), "&amp;r=https%3A%2F%2Frelay.test.%2F") || !strings.Contains(string(appPage), `<svg class="qr"`) {
-		t.Fatalf("the Hand app link = %d:\n%s", res.StatusCode, redactAppPage(string(appPage)))
-	}
-	if host, _ := os.Hostname(); regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`).MatchString(host) && !strings.Contains(string(appPage), "&amp;n="+host+"<") && !strings.Contains(string(appPage), "&amp;n="+host+"\"") {
-		t.Fatalf("the Hand app link lacks the host name %q:\n%s", host, redactAppPage(string(appPage)))
+	if host, _ := os.Hostname(); regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`).MatchString(host) && !strings.HasSuffix(got.Data.App.Link, "&n="+host) {
+		t.Fatalf("the Hand app link lacks the host name %q:\n%s", host, redactAppPage(appPage))
 	}
 	if got := fx.log0(); strings.Contains(got, secret) || strings.Contains(got, "stdin closed") {
 		t.Fatalf("sidecar log while the board runs = %q", got)
@@ -251,7 +224,7 @@ func TestBoardIrohWithNoSidecarStillServesAndSaysWhyItIsOff(t *testing.T) {
 		t.Fatalf("board.iroh = %q", got)
 	}
 	page := phonePage(t, fleetURL, token)
-	for _, want := range []string{`data-tone="fail"`, "Companion access over iroh is hand-iroh not found"} {
+	for _, want := range []string{`"tone":"fail"`, "Companion access over iroh is hand-iroh not found"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the Companion page lacks %q", want)
 		}

@@ -55,7 +55,7 @@ func TestNoPageOffersTheApp(t *testing.T) {
 	https := serving()
 	companion := p.pair(f, https)
 	for name, headers := range map[string]map[string]string{"loopback": nil, "proxied https": https} {
-		for _, path := range []string{"/", "/" + f.id + "/", "/" + f.id + "/connect", "/" + f.id + "/tasks", "/" + f.id + "/pair"} {
+		for _, path := range []string{"/", "/" + f.id + "/", "/" + f.id + "/tasks", "/" + f.id + "/pair"} {
 			rec := p.send("GET", path, nil, []*http.Cookie{p.host(f), companion}, headers)
 			whole := wholeResponse(rec)
 			for _, bad := range retiredMarkers {

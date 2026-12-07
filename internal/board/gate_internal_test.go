@@ -42,8 +42,8 @@ func TestNavigationIsDecidedByTheFetchHeadersThenAccept(t *testing.T) {
 func TestOnlyTheNativeRoutesStayOutOfThePageGate(t *testing.T) {
 	for path, want := range map[string]bool{
 		"/": true, "/supervisor": true, "/supervisor/log": true, "/events": true, "/inbox/a": true, "/doc/a.md": true,
-		"/task/t1": true, "/attempt/a1": true, "/tasks": true, "/ref/t1": true, "/decision/d1": true, "/connect": true,
-		"/alerts": true, "/pair": true, "/models/refresh": true, "/nope": true, "/api": true, "/apiv1": true,
+		"/task/t1": true, "/attempt/a1": true, "/tasks": true, "/ref/t1": true, "/decision/d1": true,
+		"/pair": true, "/models/refresh": true, "/nope": true, "/api": true, "/apiv1": true,
 		"/api/v1": false, "/api/v1/status": false, "/alerts/feed": false, "/alerts/feeds": true, "/sw.js": false,
 		"/static/board.css": false, "/static": true,
 	} {

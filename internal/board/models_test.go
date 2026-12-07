@@ -370,7 +370,7 @@ func TestTheRefreshRowIsInTheOverflowMenuForTheHostOnly(t *testing.T) {
 	more = running[strings.Index(running, `id="more-menu"`):]
 	contains(t, "running", more[:strings.Index(more, "</details>")], row)
 	companion := p.pair()
-	own := csrfRe.FindStringSubmatch(p.do("GET", "/connect", nil, companion, viaServe).Body.String())[1]
+	own := csrfRe.FindStringSubmatch(p.do("GET", "/", nil, companion, viaServe).Body.String())[1]
 	lacks(t, "phone", region(p.do("GET", "/", nil, companion, viaServe).Body.String(), "console"), "/models/refresh", "Refresh models")
 	rec := p.do("POST", "/models/refresh", url.Values{"csrf": {own}, "harness": {"agy"}}, companion, map[string]string{"X-Hand-Fetch": "1", "X-Forwarded-For": "100.64.0.7", "X-Forwarded-Proto": "https"})
 	if rec.Code != http.StatusForbidden {

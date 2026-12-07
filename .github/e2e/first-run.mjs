@@ -183,16 +183,14 @@ async function board(box, srv, made) {
   equal(funnel.status, 403, 'a Tailscale Funnel request is refused');
   matches(textOf(funnel.text), /does not answer the public internet/, 'the Funnel refusal says why');
 
-  const connect = await host.get(`/${id}/connect`);
-  equal(connect.status, 200, 'the host opens the Companion page');
-  const csrf = connect.text.match(/name="csrf" value="([^"]+)"/)?.[1];
-  check(Boolean(csrf), 'the Companion page carries a form token');
-  const minted = await host.post(`/${id}/connect/code`, { csrf, base: origin });
+  const csrf = JSON.parse((await host.get(`/${id}/api/v1/session`)).text).data.csrf;
+  check(Boolean(csrf), 'the host session carries a form token');
+  const minted = await host.api(`/${id}/api/v1/phone/code`, { base: origin }, csrf);
   equal(minted.status, 200, 'the host mints a pairing code');
-  const code = minted.text.match(/class="code-big"[^>]*>([A-Z0-9]{5}-[A-Z0-9]{5})</)?.[1];
-  check(Boolean(code), `the page shows a pairing code (${code?.replace(/./g, '*')})`);
-  matches(minted.text, new RegExp(`${origin.replace(/[.]/g, '\\.')}/${id}/pair#${code}`), 'the pairing link holds the code after the #');
-  matches(minted.text, /<svg[^>]*QR code/, 'the page draws a QR code on its own');
+  const mintedCode = JSON.parse(minted.text).data.code;
+  const code = mintedCode.code;
+  check(/^[A-Z0-9]{5}-[A-Z0-9]{5}$/.test(code ?? ''), `the API returns a pairing code (${code?.replace(/./g, '*')})`);
+  equal(mintedCode.link, `${origin}/${id}/pair#${code}`, 'the pairing link holds the code after the #');
 
   const proxy = { 'X-Forwarded-For': '100.64.0.2', 'X-Forwarded-Proto': 'https' };
   const phone = new Client(origin, proxy);
@@ -226,9 +224,9 @@ async function board(box, srv, made) {
   const strange = await new Client(origin, proxy).get('/');
   equal(strange.status, 200, 'a proxied request without a session gets the fleet list page');
   check(!strange.text.includes(id), 'it names no fleet');
-  const mine = await phone.get(`/${id}/connect`);
-  matches(textOf(mine.text), /This Companion/, 'the Companion page reads "This Companion" on the Companion');
-  const nested = await phone.post(`/${id}/connect/code`, { csrf: mine.text.match(/name="csrf" value="([^"]+)"/)?.[1], base: origin });
+  const mine = JSON.parse((await phone.get(`/${id}/api/v1/session`)).text).data.csrf;
+  equal((await phone.get(`/${id}/api/v1/phone`)).status, 403, 'a paired Companion cannot read the Companion state');
+  const nested = await phone.api(`/${id}/api/v1/phone/code`, { base: origin }, mine);
   equal(nested.status, 403, 'a paired Companion cannot mint a code');
 
   for (const route of ['/manifest.webmanifest', '/offline']) {
@@ -241,15 +239,13 @@ async function board(box, srv, made) {
   matches(worker.text, /registration\.unregister\(\)/, 'the worker unregisters itself');
   lacks(worker.text, /"fetch"/, 'the worker has no fetch handler');
 
-  const alerts = await host.get(`/${id}/alerts`);
-  equal(alerts.status, 200, 'the host opens the Alerts page');
-  matches(textOf(alerts.text), /Alerts The last 7 days/, 'the Alerts page says what it lists');
-  const listed = await host.get(`/${id}/connect`);
-  matches(textOf(listed.text), /E2E phone/, 'the host lists the paired Companion');
-  const phoneId = listed.text.match(/action="[^"]*\/connect\/revoke"><input type="hidden" name="csrf" value="[^"]*"><input type="hidden" name="id" value="(\d+)"/)?.[1];
-  check(Boolean(phoneId), 'the host offers Revoke for the Companion');
-  const revoked = await host.post(`/${id}/connect/revoke`, { csrf: listed.text.match(/name="csrf" value="([^"]+)"/)[1], id: phoneId });
-  equal(revoked.status, 303, 'the host revokes the Companion');
+  const alerts = await host.get(`/${id}/api/v1/alerts`);
+  equal(alerts.status, 200, 'the host reads the alerts');
+  equal(typeof JSON.parse(alerts.text).data.slow_after_seconds, 'number', 'the alerts say when a receipt is slow');
+  const listed = JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data.devices;
+  equal(listed.map((d) => d.name), ['E2E phone'], 'the host lists the paired Companion');
+  const revoked = await host.api(`/${id}/api/v1/phone/revoke`, { id: listed[0].id }, csrf);
+  equal(revoked.status, 200, 'the host revokes the Companion');
   const gone = await phone.get(`/${id}/`);
   equal(gone.status, 403, 'the revoked Companion is refused at once');
   matches(textOf(gone.text), /no longer paired/, 'the refusal says the Companion is no longer paired');
@@ -286,15 +282,14 @@ async function iroh(box, made) {
   equal(doctor.fields.iroh_id, endpoint, 'hand doctor prints the endpoint ID');
   const host = new Client(link.origin);
   await host.get(`${link.pathname}${link.search}`);
-  const connect = await host.get(`/${id}/connect`);
-  matches(textOf(connect.text), new RegExp(`Companion access over iroh is online\\. The Companion can pair with this host\\. Endpoint ID ${endpoint}`), 'the Companion page shows the sidecar ready, with its endpoint ID');
-  const csrf = connect.text.match(/name="csrf" value="([^"]+)"/)?.[1];
-  const app = await host.post(`/${id}/connect/app`, { csrf });
+  const phoneState = JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data;
+  equal([phoneState.iroh.state, phoneState.iroh.id], ['ready', endpoint], 'the Companion state shows the sidecar ready, with its endpoint ID');
+  const csrf = JSON.parse((await host.get(`/${id}/api/v1/session`)).text).data.csrf;
+  const app = await host.api(`/${id}/api/v1/phone/app`, undefined, csrf);
   equal(app.status, 200, 'the host asks for a Hand app link');
-  const appText = textOf(app.text);
-  const appShown = appText.replace(/handboard:\/\/[^"<\s]+/g, 'handboard://…');
-  matches(appText, new RegExp(`handboard://c#v=1&e=${endpoint}&f=${id}&c=[0-9A-Z]{10}&r=https%3A%2F%2Frelay\\.example\\.test\\.%2F`), 'the Hand app link is canonical, with this fleet and the relay', appShown);
-  matches(app.text, /<svg class="qr"/, 'the Hand app link has a QR code', appShown);
+  const appLink = JSON.parse(app.text).data.app.link;
+  const appShown = appLink.replace(/handboard:\/\/[^"<\s]+/g, 'handboard://…');
+  matches(appLink, new RegExp(`^handboard://c#v=1&e=${endpoint}&f=${id}&c=[0-9A-Z]{10}&r=https%3A%2F%2Frelay\\.example\\.test\\.%2F$`), 'the Hand app link is canonical, with this fleet and the relay', appShown);
   const args = fs.readFileSync(stub('stub.args'), 'utf8').split('\n');
   equal(args.slice(0, 6).filter((_, i) => i % 2 === 0), ['--board', '--secret-file', '--key-dir'], 'the sidecar was started with the board address, the secret file and the key folder');
   equal([path.basename(args[3]), path.basename(args[5]), path.dirname(args[3]) === path.dirname(args[5])], ['board.peer', 'iroh', true], 'the secret file and the key folder sit together in the Hand home');

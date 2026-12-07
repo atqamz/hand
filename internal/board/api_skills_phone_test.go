@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -200,8 +201,9 @@ func TestAPhonesMalformedSyncAnswers400Before403(t *testing.T) {
 func TestARevokedPhoneAndAnotherDevicesCookieAreRefusedBeforeTheSkillsHandler(t *testing.T) {
 	p := newPhoneSkills(t)
 	other := p.pair()
-	rec := p.do("POST", "/connect/revoke", map[string][]string{"csrf": {token}, "id": {p.deviceID(p.cookie)}}, host, nil)
-	if rec.Code != http.StatusSeeOther {
+	id, _ := strconv.Atoi(p.deviceID(p.cookie))
+	rec := p.json("POST", "/api/v1/phone/revoke", map[string]any{"id": id}, token, host, nil)
+	if rec.Code != http.StatusOK {
 		t.Fatalf("revoke = %d", rec.Code)
 	}
 	if rec := p.phone("sync", `{"scope":"fleet"}`); rec.Code != http.StatusForbidden && rec.Code != http.StatusUnauthorized {

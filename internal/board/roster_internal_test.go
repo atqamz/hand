@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -107,7 +106,7 @@ func TestTheHostChecksTheHostsLoginAgainForEveryFleetAndEveryCall(t *testing.T) 
 	}
 	valid := func(id, token string) bool { return id == there && token == good }
 	request := func(cookies ...*http.Cookie) *http.Request {
-		r := httptest.NewRequest("POST", "/"+here+"/connect/revoke/everywhere", nil)
+		r := httptest.NewRequest("POST", "/"+here+"/api/v1/phone/revoke", nil)
 		for _, c := range cookies {
 			r.AddCookie(c)
 		}
@@ -194,7 +193,8 @@ func TestAHandlerWithoutTheMethodsIsNeverTakenForAFleetItCanReach(t *testing.T) 
 
 func TestEveryFleetOfARevokeEverywhereGetsItsOwnDeadline(t *testing.T) {
 	const token = "00000000000000000000000000000001"
-	b, st, id := pairBoard(t, token)
+	_, st, id := pairBoard(t, token)
+	b := New(st, token, Options{Base: "/" + id, Controls: true}).(*Board)
 	label := "0123456789abcdef"
 	labelled(t, st, "Pixel", label)
 	others := []FleetLink{{ID: id, Name: "alpha"}, {ID: "f000000000002", Name: "beta"}, {ID: "f000000000003", Name: "gamma"}}
@@ -211,14 +211,15 @@ func TestEveryFleetOfARevokeEverywhereGetsItsOwnDeadline(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 		return 0, nil
 	})
-	r := httptest.NewRequest("POST", "/connect/revoke/everywhere", strings.NewReader(url.Values{"csrf": {token}, "phone": {label}}.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r := httptest.NewRequest("POST", "/api/v1/phone/revoke", strings.NewReader(`{"phone":"`+label+`"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Hand-CSRF", token)
 	r.AddCookie(&http.Cookie{Name: cookieFor("/" + id), Value: token})
 	ctx := context.WithValue(r.Context(), hostKey{}, func() []FleetLink { return others })
 	ctx = context.WithValue(ctx, revokeKey{}, revoke)
 	rec := httptest.NewRecorder()
 	b.ServeHTTP(rec, r.WithContext(ctx))
-	if rec.Code != http.StatusSeeOther {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("revoke everywhere = %d:\n%s", rec.Code, rec.Body.String())
 	}
 	if len(deadlines) != 2 || !deadlines["f000000000003"].After(deadlines["f000000000002"]) {

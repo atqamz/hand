@@ -215,8 +215,6 @@ func boardPage(ctx context.Context, st *state.Store, ref string) (string, string
 	switch ref {
 	case "screen":
 		return "/supervisor", "", nil
-	case "companion", "phone":
-		return "/connect", "", nil
 	case "tasks":
 		return "/tasks", "", nil
 	}

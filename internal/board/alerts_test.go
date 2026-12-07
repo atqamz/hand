@@ -350,66 +350,6 @@ func TestAPairedPeerGetsTheFeedWithALengthAndNoSecret(t *testing.T) {
 	}
 }
 
-func TestTheAlertsPageListsTheWeekWithItsReceipts(t *testing.T) {
-	p := alertHost(t, "alpha")
-	f := p.fleets[0]
-	if empty := p.send("GET", "/"+f.id+"/alerts", nil, []*http.Cookie{p.host(f)}, nil).Body.String(); !strings.Contains(empty, "No alerts in the last 7 days.") {
-		t.Fatalf("empty page:\n%s", empty)
-	}
-	raise(t, f, 4)
-	decode(t, p.feed(f, "?after=0"))
-	p.advance(4 * time.Second)
-	decode(t, p.feed(f, "?after=2"))
-	p.advance(90 * time.Second)
-	decode(t, p.feed(f, "?after=3"))
-	rec := p.send("GET", "/"+f.id+"/alerts", nil, []*http.Cookie{p.host(f)}, nil)
-	page := rec.Body.String()
-	if rec.Code != http.StatusOK {
-		t.Fatalf("page = %d", rec.Code)
-	}
-	for _, want := range []string{
-		`<span class="badge">4</span><span>alerts</span>`,
-		`data-tone="wait">1</span><span>not acknowledged</span>`,
-		`data-tone="wait">1</span><span>slow</span>`,
-		`<span class="badge">4s</span><span>median delay</span>`,
-		`<span class="badge">1m34s</span><span>95th percentile delay</span>`,
-		`<span class="badge">1m34s</span><span>longest delay</span>`,
-		"<td>a4 failed: boom</td>",
-		`<span class="badge" data-tone="wait">1m34s</span>`,
-		"Oct 22 12:00 UTC",
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the page lacks %q", want)
-		}
-	}
-	if !strings.Contains(page, "<td>no</td>") {
-		t.Error("the unacknowledged alert shows no receipt")
-	}
-}
-
-func TestTheAlertsPageShowsItsTimesInTheBoardZone(t *testing.T) {
-	p := newCompanionHost(t, true, "alpha")
-	p.tick = 10 * time.Millisecond
-	p.zone = zone(t, "Asia/Jakarta")
-	p.restart()
-	f := p.fleets[0]
-	raise(t, f, 4)
-	decode(t, p.feed(f, "?after=0"))
-	p.advance(4 * time.Second)
-	decode(t, p.feed(f, "?after=2"))
-	p.advance(90 * time.Second)
-	decode(t, p.feed(f, "?after=3"))
-	page := p.send("GET", "/"+f.id+"/alerts", nil, []*http.Cookie{p.host(f)}, nil).Body.String()
-	for _, want := range []string{"Oct 22 19:00 WIB", "Oct 22 19:01 WIB"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the page lacks %q", want)
-		}
-	}
-	if strings.Contains(page, "UTC") {
-		t.Error("the page shows a time in UTC")
-	}
-}
-
 func TestTheLargestPossibleResponseStaysUnder64KiB(t *testing.T) {
 	p := alertHost(t, "alpha")
 	f := p.fleets[0]

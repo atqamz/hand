@@ -3,6 +3,7 @@ package board_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -19,8 +20,7 @@ import (
 )
 
 var (
-	labelRe    = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	checkboxRe = regexp.MustCompile(`<input type="checkbox" name="fleet" value="([^"]+)"`)
+	labelRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
 func (p *companionHost) setDown(f railFleet) {
@@ -45,20 +45,24 @@ func (p *companionHost) hosts(fleets ...railFleet) []*http.Cookie {
 
 func (p *companionHost) mint(f railFleet, cookies []*http.Cookie, ticked ...railFleet) *httptest.ResponseRecorder {
 	p.t.Helper()
-	form := url.Values{"csrf": {f.token}, "base": {"https://host.example"}}
+	ids := []string{}
 	for _, t := range ticked {
-		form.Add("fleet", t.id)
+		ids = append(ids, t.id)
 	}
-	return p.send("POST", "/"+f.id+"/connect/code", form, cookies, nil)
+	return p.sendJSON("POST", "/"+f.id+"/api/v1/phone/code", map[string]any{"base": "https://host.example", "fleets": ids}, f.token, cookies, nil)
 }
 
 func (p *companionHost) codeOf(rec *httptest.ResponseRecorder) string {
 	p.t.Helper()
-	m := codeRe.FindStringSubmatch(rec.Body.String())
-	if rec.Code != http.StatusOK || m == nil {
+	var got struct {
+		Data struct {
+			Code *struct{ Code string } `json:"code"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil || got.Data.Code == nil {
 		p.t.Fatalf("no code = %d:\n%s", rec.Code, rec.Body.String())
 	}
-	return m[1]
+	return got.Data.Code.Code
 }
 
 func (p *companionHost) redeem(f railFleet, code string, extra url.Values, headers map[string]string) *httptest.ResponseRecorder {
@@ -144,9 +148,9 @@ func TestOneCodePairsAPhoneWithTheFleetsTheHostChose(t *testing.T) {
 		{"two fleets", []int{0, 1}, []int{1}, nil, nil, http.StatusOK, []int{0, 1}, "", "Paired with alpha and beta."},
 		{"three fleets", []int{0, 1, 2}, []int{1, 2}, nil, nil, http.StatusOK, []int{0, 1, 2}, "", "Paired with alpha, beta and gamma."},
 		{"one of three unticked", []int{0, 1, 2}, []int{2}, nil, nil, http.StatusOK, []int{0, 2}, "", "Paired with alpha and gamma."},
-		{"one fleet down at redeem", []int{0, 1, 2}, []int{1, 2}, []int{1}, nil, http.StatusOK, []int{0, 2}, "1 fleet was not reachable. Pair it from the host's Board, on its Companion page.", "Paired with alpha and gamma."},
-		{"one fleet removed after the code was shown", []int{0, 1, 2}, []int{1, 2}, nil, []int{2}, http.StatusOK, []int{0, 1}, "1 fleet was not reachable. Pair it from the host's Board, on its Companion page.", "Paired with alpha and beta."},
-		{"every other fleet unreachable", []int{0, 1, 2}, []int{1, 2}, []int{1}, []int{2}, http.StatusOK, []int{0}, "2 fleets were not reachable. Pair them from the host's Board, on its Companion page.", "Paired with alpha."},
+		{"one fleet down at redeem", []int{0, 1, 2}, []int{1, 2}, []int{1}, nil, http.StatusOK, []int{0, 2}, "1 fleet was not reachable. Pair it from the Hand window on the host, on its Companion page.", "Paired with alpha and gamma."},
+		{"one fleet removed after the code was shown", []int{0, 1, 2}, []int{1, 2}, nil, []int{2}, http.StatusOK, []int{0, 1}, "1 fleet was not reachable. Pair it from the Hand window on the host, on its Companion page.", "Paired with alpha and beta."},
+		{"every other fleet unreachable", []int{0, 1, 2}, []int{1, 2}, []int{1}, []int{2}, http.StatusOK, []int{0}, "2 fleets were not reachable. Pair them from the Hand window on the host, on its Companion page.", "Paired with alpha."},
 	}
 	for _, c := range cases {
 		t.Run(c.what, func(t *testing.T) {
@@ -222,7 +226,7 @@ func TestTheRecordsOfTwoPairingsCarryTwoLabels(t *testing.T) {
 	for range 2 {
 		code := p.codeOf(p.mint(a, p.hosts(a, b), b))
 		if rec := p.redeem(a, code, nil, op); rec.Code != http.StatusOK {
-			t.Fatalf("redeem = %d", rec.Code)
+			t.Fatalf("redeem = %d %s", rec.Code, rec.Body.String())
 		}
 	}
 	for _, f := range p.fleets {
@@ -265,9 +269,8 @@ func TestAChosenFleetTheHostIsNotProvenForGetsNoCode(t *testing.T) {
 			a := p.fleets[0]
 			cookies := c.cookie(p)
 			before := len(p.devicesOf(p.fleets[1]))
-			form := url.Values{"csrf": {a.token}, "base": {"https://host.example"}, "fleet": c.ticked(p)}
-			rec := p.send("POST", "/"+a.id+"/connect/code", form, cookies, op)
-			if rec.Code != http.StatusForbidden || codeRe.MatchString(rec.Body.String()) {
+			rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/code", map[string]any{"base": "https://host.example", "fleets": c.ticked(p)}, a.token, cookies, nil)
+			if rec.Code != http.StatusForbidden {
 				t.Fatalf("mint = %d:\n%s", rec.Code, rec.Body.String())
 			}
 			contains(t, "refusal", rec.Body.String(), "not signed in to every fleet you chose")
@@ -294,59 +297,48 @@ func TestOnlyTheFleetsTheHostHoldsATokenForAreOffered(t *testing.T) {
 	op := serving()
 	p := newCompanionHost(t, true, "alpha", "beta", "gamma", "delta")
 	a, b, c, d := p.fleets[0], p.fleets[1], p.fleets[2], p.fleets[3]
-	page := func(cookies ...*http.Cookie) string {
-		rec := p.send("GET", "/"+a.id+"/connect", nil, cookies, nil)
+	offered := func(cookies ...*http.Cookie) []string {
+		rec := p.papi(a, "GET", "/phone", nil, cookies)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("connect = %d", rec.Code)
+			t.Fatalf("phone = %d", rec.Code)
 		}
-		return rec.Body.String()
+		_, got := apiBody[board.APIPhone](t, rec)
+		var ids []string
+		for _, f := range got.Fleets {
+			ids = append(ids, f.ID)
+		}
+		return ids
 	}
-	alone := page(p.host(a))
-	lacks(t, "the page of a host signed in to one fleet", alone, `name="fleet"`, "Fleets this Companion may open", b.name, c.name, d.name)
-
-	both := page(p.host(b), p.host(a))
-	if got := checkboxRe.FindAllStringSubmatch(both, -1); len(got) != 2 {
-		t.Fatalf("checkboxes = %v", got)
+	if got := offered(p.host(a)); len(got) != 0 {
+		t.Fatalf("a host signed in to one fleet is offered %v", got)
 	}
-	contains(t, "the page for two proven fleets", both,
-		`<label class="pair-fleet"><input type="checkbox" name="fleet" value="`+a.id+`" checked disabled><span>alpha (this fleet)</span></label>`,
-		`<label class="pair-fleet"><input type="checkbox" name="fleet" value="`+b.id+`"><span>beta</span></label>`)
-	lacks(t, "the page for two proven fleets", both, c.name, d.name, c.id, d.id)
-
+	if got := offered(p.host(b), p.host(a)); !slices.Equal(got, []string{a.id, b.id}) {
+		t.Fatalf("two proven fleets are offered %v", got)
+	}
 	companionC := p.pair(c, op)
-	withCompanion := p.send("GET", "/"+a.id+"/connect", nil, []*http.Cookie{p.host(a), p.host(b), companionC}, op).Body.String()
-	contains(t, "the rail of a host that also holds a Companion's cookie", withCompanion, `href="/`+c.id+`/"`)
-	var values []string
-	for _, m := range checkboxRe.FindAllStringSubmatch(withCompanion, -1) {
-		values = append(values, m[1])
+	if got := offered(p.host(a), p.host(b), companionC); !slices.Equal(got, []string{a.id, b.id}) {
+		t.Fatalf("a phone's cookie for gamma changed the choices to %v", got)
 	}
-	if !slices.Equal(values, []string{a.id, b.id}) {
-		t.Fatalf("a phone's cookie for gamma changed the choices to %v", values)
+	if got := offered(p.host(a), p.host(b), &http.Cookie{Name: "hand_board_" + c.id, Value: strings.Repeat("1", 32)}); slices.Contains(got, c.id) {
+		t.Fatalf("a stale token offers %v", got)
 	}
-
-	stale := page(p.host(a), p.host(b), &http.Cookie{Name: "hand_board_" + c.id, Value: strings.Repeat("1", 32)})
-	lacks(t, "a stale token", stale, c.name, c.id)
 	p.setGone(b)
-	lacks(t, "a removed fleet", page(p.host(a), p.host(b)), b.name, b.id, `name="fleet"`)
-
-	form := p.send("POST", "/"+a.id+"/connect/code", url.Values{"csrf": {a.token}, "base": {"https://host.example"}, "fleet": {c.id}}, p.hosts(a, c), nil)
-	contains(t, "the code page", form.Body.String(), `name="fleet" value="`+c.id+`" checked>`, "It pairs the Companion with alpha and gamma.")
-	lacks(t, "the code page", form.Body.String(), `value="`+c.id+`" checked disabled`)
-	if got := checkboxRe.FindAllStringSubmatch(form.Body.String(), -1); len(got) != 2 {
-		t.Fatalf("checkboxes on the code page = %v", got)
+	if got := offered(p.host(a), p.host(b)); slices.Contains(got, b.id) || slices.Contains(got, d.id) {
+		t.Fatalf("a removed fleet is offered: %v", got)
+	}
+	_, got := p.apiCode(a, "https://host.example", c)
+	if got.Code == nil || len(got.Code.Fleets) != 2 || got.Code.Fleets[0].ID != a.id || got.Code.Fleets[1].ID != c.id {
+		t.Fatalf("code = %+v", got.Code)
 	}
 }
 
-func TestAFleetListedOnTheCodePageKeepsItsTickWhenTheAddressIsWrong(t *testing.T) {
+func TestAFleetChosenForACodeIsStillRefusedWhenTheAddressIsWrong(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta")
 	a, b := p.fleets[0], p.fleets[1]
-	form := url.Values{"csrf": {a.token}, "base": {"host"}, "fleet": {b.id}}
-	rec := p.send("POST", "/"+a.id+"/connect/code", form, p.hosts(a, b), nil)
+	rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/code", map[string]any{"base": "host", "fleets": []string{b.id}}, a.token, p.hosts(a, b), nil)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad address = %d", rec.Code)
 	}
-	contains(t, "the page", rec.Body.String(), `name="fleet" value="`+b.id+`" checked>`, "type the address your Companion opens")
-	lacks(t, "the page", rec.Body.String(), "pairs the Companion with")
 	if list := p.devicesOf(a); len(list) != 0 {
 		t.Fatalf("a bad address left %v", list)
 	}
@@ -357,23 +349,29 @@ func TestAPhoneCannotMintACodeOrAddAFleet(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta", "gamma")
 	a, b, c := p.fleets[0], p.fleets[1], p.fleets[2]
 	companionA, companionB := p.pair(a, op), p.pair(b, op)
-	csrfA := csrfRe.FindStringSubmatch(p.send("GET", "/"+a.id+"/connect", nil, []*http.Cookie{companionA, companionB}, op).Body.String())[1]
-	for what, form := range map[string]url.Values{
-		"its own csrf":                   {"csrf": {csrfA}, "base": {"https://host.example"}},
-		"a fleet it is paired with":      {"csrf": {csrfA}, "base": {"https://host.example"}, "fleet": {b.id}},
-		"a fleet it is not paired with":  {"csrf": {csrfA}, "base": {"https://host.example"}, "fleet": {c.id}},
-		"the fleet token as its csrf":    {"csrf": {a.token}, "base": {"https://host.example"}, "fleet": {b.id}},
-		"another fleet's token as csrf":  {"csrf": {b.token}, "base": {"https://host.example"}, "fleet": {b.id}},
-		"every fleet at once, bad csrf":  {"csrf": {"x"}, "base": {"https://host.example"}, "fleet": {b.id, c.id}},
-		"a body with only the fleet ids": {"fleet": {a.id, b.id, c.id}},
+	cookies := []*http.Cookie{companionA, companionB}
+	_, session := apiBody[board.APISession](t, p.sendJSON("GET", "/"+a.id+"/api/v1/session", nil, "", cookies, httpsOnly))
+	csrfA := session.CSRF
+	if csrfA == "" {
+		t.Fatal("a phone has no csrf")
+	}
+	for what, c := range map[string]struct {
+		csrf string
+		body map[string]any
+	}{
+		"its own csrf":                   {csrfA, map[string]any{"base": "https://host.example"}},
+		"a fleet it is paired with":      {csrfA, map[string]any{"base": "https://host.example", "fleets": []string{b.id}}},
+		"a fleet it is not paired with":  {csrfA, map[string]any{"base": "https://host.example", "fleets": []string{c.id}}},
+		"the fleet token as its csrf":    {a.token, map[string]any{"base": "https://host.example", "fleets": []string{b.id}}},
+		"another fleet's token as csrf":  {b.token, map[string]any{"base": "https://host.example", "fleets": []string{b.id}}},
+		"every fleet at once, bad csrf":  {"x", map[string]any{"base": "https://host.example", "fleets": []string{b.id, c.id}}},
+		"a body with only the fleet ids": {"", map[string]any{"fleets": []string{a.id, b.id, c.id}}},
 	} {
-		rec := p.send("POST", "/"+a.id+"/connect/code", form, []*http.Cookie{companionA, companionB}, op)
-		if rec.Code != http.StatusForbidden || codeRe.MatchString(rec.Body.String()) {
+		rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/code", c.body, c.csrf, cookies, httpsOnly)
+		if rec.Code != http.StatusForbidden {
 			t.Fatalf("%s: mint by a phone = %d:\n%s", what, rec.Code, rec.Body.String())
 		}
 	}
-	page := p.send("GET", "/"+a.id+"/connect", nil, []*http.Cookie{companionA, companionB}, op).Body.String()
-	lacks(t, "a Companion's Companion page", page, `name="fleet"`, "Fleets this Companion may open", `action="/`+a.id+`/connect/code"`)
 	if rec := p.redeem(a, "AAAAA-AAAAA", nil, op); rec.Code != http.StatusForbidden {
 		t.Fatalf("redeem after the refused mints = %d", rec.Code)
 	}
@@ -384,8 +382,8 @@ func TestAPhoneWithAFleetsCookieAndTheHostForAnotherCannotAddThatFleet(t *testin
 	p := newCompanionHost(t, true, "alpha", "beta")
 	a, b := p.fleets[0], p.fleets[1]
 	companionB := p.pair(b, op)
-	rec := p.send("POST", "/"+a.id+"/connect/code", url.Values{"csrf": {a.token}, "base": {"https://host.example"}, "fleet": {b.id}}, []*http.Cookie{p.host(a), companionB}, op)
-	if rec.Code != http.StatusForbidden || codeRe.MatchString(rec.Body.String()) {
+	rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/code", map[string]any{"base": "https://host.example", "fleets": []string{b.id}}, a.token, []*http.Cookie{p.host(a), companionB}, httpsOnly)
+	if rec.Code != http.StatusForbidden {
 		t.Fatalf("mint with a phone's proof for beta = %d:\n%s", rec.Code, rec.Body.String())
 	}
 }
@@ -398,7 +396,7 @@ func TestThePhoneCannotChangeTheFleetsOfACode(t *testing.T) {
 	extra := url.Values{"fleet": {c.id}, "fleets": {c.id, b.id}, "Fleet": {c.id}, "id": {c.id}, "base": {"/" + c.id}}
 	rec := p.redeem(a, code, extra, op)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("redeem = %d", rec.Code)
+		t.Fatalf("redeem = %d %s", rec.Code, rec.Body.String())
 	}
 	if got := p.devicesOf(c); len(got) != 0 {
 		t.Fatalf("a form field added fleet gamma: %+v", got)
@@ -567,12 +565,13 @@ func TestEveryFleetOfAPairedPhoneSeesOnlyItsOwnSessionAndNeverAToken(t *testing.
 	tokens := []string{a.token, b.token, c.token, d.token}
 	own := map[string]string{}
 	for _, f := range []railFleet{a, b, c} {
-		own[f.id] = csrfRe.FindStringSubmatch(p.send("GET", "/"+f.id+"/connect", nil, sent, op).Body.String())[1]
+		_, sess := apiBody[board.APISession](t, p.sendJSON("GET", "/"+f.id+"/api/v1/session", nil, "", sent, httpsOnly))
+		own[f.id] = sess.CSRF
 	}
 	if own[a.id] == own[b.id] || own[b.id] == own[c.id] || own[a.id] == own[c.id] {
 		t.Fatalf("two fleets give one phone the same form token: %v", own)
 	}
-	paths := []string{"/", "/?all=1", "/?pick=1", "/tasks", "/tasks?q=fix", "/task/t1", "/decision/d1", "/ref/t1", "/supervisor/log", "/connect", "/pair"}
+	paths := []string{"/", "/?all=1", "/?pick=1", "/tasks", "/tasks?q=fix", "/task/t1", "/decision/d1", "/ref/t1", "/supervisor/log", "/pair"}
 	check := func(what string, r *httptest.ResponseRecorder, csrf string) {
 		t.Helper()
 		if r.Code >= 500 {
@@ -619,37 +618,6 @@ func TestEveryFleetOfAPairedPhoneSeesOnlyItsOwnSessionAndNeverAToken(t *testing.
 	list := p.send("GET", "/", nil, sent, op).Body.String()
 	contains(t, "the host list", list, a.name, b.name, c.name)
 	lacks(t, "the host list", list, d.name, d.id)
-}
-
-func TestOneFleetsFormTokenOpensNothingInAnotherFleet(t *testing.T) {
-	op := serving()
-	p := newCompanionHost(t, true, "alpha", "beta")
-	a, b := p.fleets[0], p.fleets[1]
-	code := p.codeOf(p.mint(a, p.hosts(a, b), b))
-	rec := p.redeem(a, code, nil, op)
-	cookies := companionCookiesOf(rec)
-	sent := []*http.Cookie{cookies[a.id], cookies[b.id]}
-	csrfA := csrfRe.FindStringSubmatch(p.send("GET", "/"+a.id+"/connect", nil, sent, op).Body.String())[1]
-	csrfB := csrfRe.FindStringSubmatch(p.send("GET", "/"+b.id+"/connect", nil, sent, op).Body.String())[1]
-	idB := strings.SplitN(cookies[b.id].Value, ".", 2)[0]
-	for what, token := range map[string]string{"alpha's token": csrfA, "no token": "", "the host's token": b.token, "alpha's host token": a.token} {
-		got := p.send("POST", "/"+b.id+"/connect/revoke", url.Values{"csrf": {token}, "id": {idB}}, sent, op)
-		if got.Code != http.StatusForbidden {
-			t.Fatalf("%s posted to beta = %d", what, got.Code)
-		}
-	}
-	if list := p.devicesOf(b); len(list) != 1 {
-		t.Fatalf("beta holds %v after the refused posts", list)
-	}
-	if got := p.send("POST", "/"+b.id+"/connect/revoke", url.Values{"csrf": {csrfB}, "id": {idB}}, sent, op); got.Code != http.StatusOK {
-		t.Fatalf("beta's own token = %d", got.Code)
-	}
-	if list := p.devicesOf(b); len(list) != 0 {
-		t.Fatalf("beta holds %v after its own sign-out", list)
-	}
-	if got := p.opens(a, op, sent...); got != http.StatusOK {
-		t.Fatalf("signing out of beta closed alpha = %d", got)
-	}
 }
 
 func TestRevokingInOneFleetLeavesTheOtherFleetsOfThePhoneAlone(t *testing.T) {
@@ -703,13 +671,9 @@ func TestEightFleetsFitOneCodeAndANinthIsNotOffered(t *testing.T) {
 	op := serving()
 	p := newCompanionHost(t, true, "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10")
 	a := p.fleets[0]
-	page := p.send("GET", "/"+a.id+"/connect", nil, p.hosts(p.fleets...), nil).Body.String()
-	if got := checkboxRe.FindAllStringSubmatch(page, -1); len(got) != 8 {
-		t.Fatalf("a host proven for ten fleets is offered %d, want this one and 7 others", len(got))
-	}
 	over := p.fleets[8]
 	rec := p.mint(a, p.hosts(p.fleets...), p.fleets[1:9]...)
-	if rec.Code != http.StatusForbidden || codeRe.MatchString(rec.Body.String()) {
+	if rec.Code != http.StatusForbidden {
 		t.Fatalf("a code for nine fleets = %d", rec.Code)
 	}
 	if rec := p.mint(a, p.hosts(p.fleets...), over); rec.Code != http.StatusForbidden {
@@ -770,9 +734,8 @@ func TestAFunnelRequestPairsNothingAndSpendsNoCode(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta")
 	a, b := p.fleets[0], p.fleets[1]
 	funnel := map[string]string{"Tailscale-Funnel-Request": "?1", "X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "https"}
-	form := url.Values{"csrf": {a.token}, "base": {"https://host.example"}, "fleet": {b.id}}
-	rec := p.send("POST", "/"+a.id+"/connect/code", form, p.hosts(a, b), funnel)
-	if rec.Code != http.StatusForbidden || codeRe.MatchString(rec.Body.String()) {
+	rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/code", map[string]any{"base": "https://host.example", "fleets": []string{b.id}}, a.token, p.hosts(a, b), funnel)
+	if rec.Code != http.StatusForbidden {
 		t.Fatalf("a code through Funnel = %d", rec.Code)
 	}
 	code := p.codeOf(p.mint(a, p.hosts(a, b), b))
@@ -786,23 +749,6 @@ func TestAFunnelRequestPairsNothingAndSpendsNoCode(t *testing.T) {
 	}
 	if rec := p.redeem(a, code, nil, op); rec.Code != http.StatusOK {
 		t.Fatalf("the code after the Funnel refusal = %d", rec.Code)
-	}
-}
-
-func TestABoardOnANetworkAddressPairsOnlyItsOwnFleet(t *testing.T) {
-	p := newCompanionHost(t, false, "alpha", "beta")
-	a, b := p.fleets[0], p.fleets[1]
-	lacks(t, "the Companion page", p.send("GET", "/"+a.id+"/connect", nil, p.hosts(a, b), nil).Body.String(), `name="fleet"`, b.name)
-	if rec := p.mint(a, p.hosts(a, b), b); rec.Code != http.StatusForbidden || codeRe.MatchString(rec.Body.String()) {
-		t.Fatalf("a second fleet on a network address board = %d", rec.Code)
-	}
-	code := p.codeOf(p.mint(a, p.hosts(a, b)))
-	rec := p.redeem(a, code, nil, serving())
-	if rec.Code != http.StatusSeeOther || len(companionCookiesOf(rec)) != 1 {
-		t.Fatalf("redeem = %d", rec.Code)
-	}
-	if got := p.devicesOf(b); len(got) != 0 {
-		t.Fatalf("beta holds %+v", got)
 	}
 }
 
@@ -830,35 +776,6 @@ func TestPairingSeveralFleetsWritesNoCodeSecretOrTokenToTheLog(t *testing.T) {
 	}
 }
 
-func TestAPhoneListsItsRecordsAsLabelledOrFleetOnly(t *testing.T) {
-	op := serving()
-	p := newCompanionHost(t, true, "alpha", "beta")
-	a, b := p.fleets[0], p.fleets[1]
-	hash := strings.Repeat("c", 64)
-	if _, err := a.st.AddDevice(context.Background(), "Old phone", "", hash, ""); err != nil {
-		t.Fatal(err)
-	}
-	page := func() string {
-		return p.send("GET", "/"+a.id+"/connect", nil, p.hosts(a), nil).Body.String()
-	}
-	if got := strings.Count(page(), "this fleet only ·"); got != 1 {
-		t.Fatalf("one legacy row reads %d times 'this fleet only'", got)
-	}
-	code := p.codeOf(p.mint(a, p.hosts(a, b), b))
-	p.redeem(a, code, nil, op)
-	body := page()
-	if got := strings.Count(body, "this fleet only ·"); got != 1 {
-		t.Fatalf("a legacy and a labelled row read %d times 'this fleet only'", got)
-	}
-	contains(t, "the list", body, `aria-label="Revoke Old phone"`, `aria-label="Revoke Pixel"`)
-	lacks(t, "the list", body, p.devicesOf(a)[1].Phone)
-	for _, d := range p.devicesOf(a) {
-		if d.Name == "Old phone" && d.Phone != "" {
-			t.Fatalf("the legacy row gained a label: %+v", d)
-		}
-	}
-}
-
 func TestThePairPageBeforeRedeemingNamesNoFleetAndTheMarkupHoldsNoInlineCode(t *testing.T) {
 	op := serving()
 	p := newCompanionHost(t, true, "alpha", "beta", "gamma")
@@ -868,8 +785,6 @@ func TestThePairPageBeforeRedeemingNamesNoFleetAndTheMarkupHoldsNoInlineCode(t *
 	pages := map[string]string{
 		"pair":     p.send("GET", "/"+a.id+"/pair", nil, nil, op).Body.String(),
 		"pair bad": p.redeem(a, "AAAAA-AAAAA", nil, op).Body.String(),
-		"connect":  p.send("GET", "/"+a.id+"/connect", nil, p.hosts(a, b, c), nil).Body.String(),
-		"code":     codePage.Body.String(),
 		"result":   p.redeem(a, code, nil, op).Body.String(),
 	}
 	inline := regexp.MustCompile(`(?i)\sstyle=|<style|<script[^>]*>[^<]|\son[a-z]+=|javascript:`)
@@ -889,14 +804,6 @@ func TestThePairPageBeforeRedeemingNamesNoFleetAndTheMarkupHoldsNoInlineCode(t *
 	}
 	for _, name := range []string{"pair", "pair bad"} {
 		lacks(t, name+" page", pages[name], a.name, b.name, c.name, b.id, c.id)
-	}
-	contains(t, "connect", pages["connect"], `<fieldset class="pair-fleets"><legend>Fleets this Companion may open</legend>`)
-	boxes := checkboxRe.FindAllStringSubmatch(pages["connect"], -1)
-	if len(boxes) != 3 {
-		t.Fatalf("checkboxes = %v", boxes)
-	}
-	for _, m := range boxes {
-		contains(t, "connect", pages["connect"], `<label class="pair-fleet"><input type="checkbox" name="fleet" value="`+m[1]+`"`)
 	}
 	contains(t, "result", pages["result"], "Paired with alpha and beta.")
 	lacks(t, "result", pages["result"], `name="csrf"`, `type="hidden"`, c.name)

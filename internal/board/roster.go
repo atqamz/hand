@@ -3,7 +3,6 @@ package board
 import (
 	"context"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -50,10 +49,6 @@ type phoneAt struct {
 type phoneEntry struct {
 	PhoneRecord
 	Fleets []phoneAt
-}
-
-type revokeNote struct {
-	Text, Action, Fleet, Phone, Button string
 }
 
 func (b *Board) PhoneRecords(ctx context.Context) ([]PhoneRecord, error) {
@@ -188,22 +183,6 @@ func (b *Board) phoneEntries(ctx context.Context, own []PhoneRecord) ([]phoneEnt
 	return entries, unread
 }
 
-func linkNames(ls []railLink) []string {
-	out := make([]string, len(ls))
-	for i, l := range ls {
-		out[i] = l.Name
-	}
-	return out
-}
-
-func failedNames(fs []revokeFailure) []string {
-	out := make([]string, len(fs))
-	for i, f := range fs {
-		out[i] = f.Name
-	}
-	return out
-}
-
 func laterOf(a, b time.Time) time.Time {
 	if b.After(a) {
 		return b
@@ -227,36 +206,4 @@ func revokeText(done, failed []string, again string) string {
 	}
 	sb.WriteString("Press " + again + " again when " + back + ".")
 	return sb.String()
-}
-
-func (b *Board) connectRevokePhone(everywhere bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		if s, _ := ctx.Value(sessionKey{}).(session); s.Device != nil {
-			b.fail(w, http.StatusForbidden, "a paired Companion can sign out only itself")
-			return
-		}
-		label := r.PostFormValue("phone")
-		if !state.ValidPhoneLabel(label) {
-			b.fail(w, http.StatusBadRequest, "no Companion was named")
-			return
-		}
-		targets, note := b.hostFleets(ctx), revokeNote{Action: "everywhere", Phone: label, Button: "Revoke everywhere"}
-		if !everywhere {
-			id := r.PostFormValue("fleet")
-			i := slices.IndexFunc(targets, func(l railLink) bool { return l.ID == id })
-			if i < 0 {
-				b.fail(w, http.StatusForbidden, "this browser is not signed in to that fleet; reload the Companion page")
-				return
-			}
-			targets, note = targets[i:i+1], revokeNote{Action: "in", Fleet: id, Phone: label, Button: "Revoke"}
-		}
-		done, failed := b.revokeAcross(ctx, targets, label)
-		if len(failed) == 0 {
-			http.Redirect(w, r, b.o.Base+"/connect", http.StatusSeeOther)
-			return
-		}
-		note.Text = revokeText(linkNames(done), failedNames(failed), note.Button)
-		b.connectPage(w, r, http.StatusOK, map[string]any{"Revoked": note})
-	}
 }
