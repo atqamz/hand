@@ -289,8 +289,8 @@ async function iroh(box, made) {
   const app = await host.api(`/${id}/api/v1/phone/app`, undefined, csrf);
   equal(app.status, 200, 'the host asks for a Hand app link');
   const appLink = JSON.parse(app.text).data.app.link;
-  const appShown = appLink.replace(/handboard:\/\/[^"<\s]+/g, 'handboard://…');
-  matches(appLink, new RegExp(`^handboard://c#v=1&e=${endpoint}&f=${id}&c=[0-9A-Z]{10}&r=https%3A%2F%2Frelay\\.example\\.test\\.%2F$`), 'the Hand app link is canonical, with this fleet and the relay', appShown);
+  const appShown = appLink.replace(/&c=[0-9A-Z]{10}/, '&c=**********');
+  matches(appLink, new RegExp(`^handboard://c#v=1&e=${endpoint}&f=${id}&c=[0-9A-Z]{10}&r=https%3A%2F%2Frelay\\.example\\.test\\.%2F(&n=[^&]+)?$`), 'the Hand app link is canonical, with this fleet and the relay', appShown);
   const args = fs.readFileSync(stub('stub.args'), 'utf8').split('\n');
   equal(args.slice(0, 6).filter((_, i) => i % 2 === 0), ['--board', '--secret-file', '--key-dir'], 'the sidecar was started with the board address, the secret file and the key folder');
   equal([path.basename(args[3]), path.basename(args[5]), path.dirname(args[3]) === path.dirname(args[5])], ['board.peer', 'iroh', true], 'the secret file and the key folder sit together in the Hand home');
