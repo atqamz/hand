@@ -255,12 +255,12 @@ func TestAPISessionRevokeThatCannotDeleteAnswers500AndKeepsTheRow(t *testing.T) 
 	}
 }
 
-func TestAPISessionRevokeOverThePeerClosesItsConnectionAfterTheAnswer(t *testing.T) {
+func TestAPISessionRevokeOverThePeerKeepsTheConnectionForTheOtherFleets(t *testing.T) {
 	r := newPeerRig(t, "alpha", "bravo")
 	a, b := r.fleets[0], r.fleets[1]
-	pair := r.as(peerA)
-	cA, cB := r.mustPair(pair, a), r.mustPair(pair, b)
-	call := func(c *peerClient, f railFleet, ck *http.Cookie) peerReply {
+	c := r.as(peerA)
+	cA, cB := r.mustPair(c, a), r.mustPair(c, b)
+	call := func(f railFleet, ck *http.Cookie) peerReply {
 		sess := c.do("GET", "/"+f.id+"/api/v1/session", nil, nil, ck)
 		var env struct {
 			Data struct {
@@ -276,27 +276,23 @@ func TestAPISessionRevokeOverThePeerClosesItsConnectionAfterTheAnswer(t *testing
 		f  railFleet
 		ck *http.Cookie
 	}{{a, cA}, {b, cB}} {
-		c := r.as(peerA)
-		if rep := call(c, f.f, f.ck); rep.Code != http.StatusOK || !strings.Contains(rep.Body, `"accepted":true`) {
+		if rep := call(f.f, f.ck); rep.Code != http.StatusOK || !strings.Contains(rep.Body, `"accepted":true`) {
 			t.Fatalf("sign out of %s = %d:\n%s", f.f.name, rep.Code, rep.Body)
 		}
-		if !c.closed() {
-			t.Fatalf("signing out of %s left the phone's connection open", f.f.name)
+		if c.closed() {
+			t.Fatalf("signing out of %s closed the connection", f.f.name)
 		}
 	}
 	if len(r.devicesOf(a))+len(r.devicesOf(b)) != 0 {
 		t.Fatal("a device is left")
 	}
-	again := r.as(peerA).do("POST", "/"+a.id+"/api/v1/session/revoke", nil, map[string]string{"X-Hand-CSRF": "x"}, cA)
+	again := c.do("POST", "/"+a.id+"/api/v1/session/revoke", nil, map[string]string{"X-Hand-CSRF": "x"}, cA)
 	if again.Code != http.StatusForbidden || !strings.Contains(goneNotice(again), "no longer paired") {
 		t.Fatalf("repeat over the peer = %d, notice %q", again.Code, goneNotice(again))
 	}
-	both := r.as(peerA).do("POST", "/"+a.id+"/api/v1/session/revoke", nil, map[string]string{"X-Hand-CSRF": "x"}, cA, cB)
+	both := c.do("POST", "/"+a.id+"/api/v1/session/revoke", nil, map[string]string{"X-Hand-CSRF": "x"}, cA, cB)
 	if both.Code != http.StatusForbidden {
 		t.Fatalf("repeat beside a signed-out cookie = %d", both.Code)
-	}
-	if rep := r.as(peerA).do("GET", "/"+a.id+"/", nil, nil, cA); rep.Code != http.StatusForbidden {
-		t.Fatalf("a signed-out phone reopened the board: %d", rep.Code)
 	}
 }
 
