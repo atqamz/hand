@@ -38,8 +38,6 @@ const scenes = [
   ['cleanup', fleet('014')],
   ['screen', `${fleet('016')}supervisor`],
   ['menu', fleet('010'), ['details.nav-menu > summary'], 600],
-  ['dialog', fleet('012'), ['?nav.tabs a[data-tab="chat"]', '.timeline a[href*="/doc/"]']],
-  ['document', `${fleet('012')}doc/reports/t287/design.md`],
   ['landing', fleet('01b')],
 ].filter(([name]) => !only || only.includes(name));
 

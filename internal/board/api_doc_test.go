@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -83,25 +81,20 @@ func TestAPIDocFolderIsTheBoardsListing(t *testing.T) {
 	if got.Path != "reports/t1" || got.Name != "t1" || got.Kind != "folder" || got.At != "2026-10-30T08:15:00Z" || got.Page != 1 || got.PageSize != 500 || got.Total != 13 || got.Pages != 1 {
 		t.Fatalf("folder = %+v", got)
 	}
-	var names, labels []string
+	var names []string
 	for _, e := range got.Entries {
 		suffix := ""
 		if e.Dir {
 			suffix = "/"
 		}
 		names = append(names, e.Name+suffix)
-		labels = append(labels, e.Label)
 		if e.Path != "reports/t1/"+e.Name {
 			t.Errorf("entry %s path = %q", e.Name, e.Path)
 		}
 	}
-	page := get(t, h, "/doc/reports/t1")
-	var want []string
-	for _, m := range regexp.MustCompile(`<span class="name">([^<]*)</span>`).FindAllStringSubmatch(page, -1) {
-		want = append(want, html.UnescapeString(m[1]))
-	}
+	want := []string{"sub/", "api.md", "blob.bin", "clip.mp4", "data.csv", "data.tsv", "design.md", "flow.png", "logo.svg", "notes.txt", "page.html", "song.mp3", "spec.pdf"}
 	if !slices.Equal(names, want) {
-		t.Fatalf("API order %q, page order %q", names, want)
+		t.Fatalf("order %q, want %q", names, want)
 	}
 	if got.Entries[0].Name != "sub" || got.Entries[0].Kind != "folder" || got.Entries[0].Label != "DIR" || got.Entries[0].Size != nil {
 		t.Errorf("a folder comes first with no size: %+v", got.Entries[0])
@@ -131,7 +124,6 @@ func TestAPIDocRegularFileNamedLinkIsNotALink(t *testing.T) {
 	if e.Name != "a.link" || e.Kind != "file" || e.Label != "LINK" || e.Size == nil || *e.Size != 2 {
 		t.Errorf("a regular file named a.link = %+v", e)
 	}
-	contains(t, "the page's badge", get(t, h, "/doc/reports/t1"), `<span class="badge" aria-hidden="true">LINK</span><span class="name">a.link</span>`)
 }
 
 func TestAPIDocEmptyFolderHasNoEntriesNotNull(t *testing.T) {
@@ -163,13 +155,6 @@ func TestAPIDocPagerMatchesTheBoards(t *testing.T) {
 		files[k] = v
 	}
 	h, _ := apiDocBoard(t, files)
-	pageNames := func(body string) []string {
-		var out []string
-		for _, m := range regexp.MustCompile(`<span class="name">([^<]*)</span>`).FindAllStringSubmatch(body, -1) {
-			out = append(out, m[1])
-		}
-		return out
-	}
 	for _, c := range []struct {
 		query              string
 		page, pages, count int
@@ -184,17 +169,6 @@ func TestAPIDocPagerMatchesTheBoards(t *testing.T) {
 		_, got := apiInto[board.APIDocFolder](t, h, "/api/v1/doc/reports/many"+c.query)
 		if got.Page != c.page || got.Pages != c.pages || len(got.Entries) != c.count || got.Total != 1001 || got.PageSize != 500 {
 			t.Fatalf("many%s = page %d of %d, %d entries, total %d", c.query, got.Page, got.Pages, len(got.Entries), got.Total)
-		}
-		body := get(t, h, "/doc/reports/many"+c.query)
-		if !strings.Contains(body, c.text) {
-			t.Errorf("the page %s does not say %q", c.query, c.text)
-		}
-		var names []string
-		for _, e := range got.Entries {
-			names = append(names, e.Name)
-		}
-		if want := pageNames(body); !slices.Equal(names, want) {
-			t.Errorf("many%s: API names differ from the page's (%d vs %d)", c.query, len(names), len(want))
 		}
 	}
 	_, exact := apiInto[board.APIDocFolder](t, h, "/api/v1/doc/reports/exact?page=2")
@@ -219,22 +193,21 @@ func TestAPIDocFileKindsAreWhatTheBoardShows(t *testing.T) {
 	files["reports/t1/big.md"] = big
 	h, _ := apiDocBoard(t, files)
 	for _, c := range []struct {
-		name, kind, query string
-		text              bool
-		marker            string
+		name, kind string
+		text       bool
 	}{
-		{"design.md", "markdown", "", true, `class="doc-body`},
-		{"big.md", "text", "", true, `class="text-view"`},
-		{"flow.png", "image", "?view", false, `class="doc-picture`},
-		{"logo.svg", "svg", "", true, `class="doc-picture`},
-		{"page.html", "html", "", true, "Preview without scripts"},
-		{"spec.pdf", "pdf", "", false, `<iframe class="doc-frame" src="/doc/reports/t1/spec.pdf?raw"`},
-		{"data.csv", "csv", "", true, `class="doc-table`},
-		{"data.tsv", "tsv", "", true, `class="doc-table`},
-		{"notes.txt", "text", "", true, `class="text-view"`},
-		{"blob.bin", "binary", "", false, notTextSentence},
-		{"clip.mp4", "video", "", false, "<video"},
-		{"song.mp3", "audio", "", false, "<audio"},
+		{"design.md", "markdown", true},
+		{"big.md", "text", true},
+		{"flow.png", "image", false},
+		{"logo.svg", "svg", true},
+		{"page.html", "html", true},
+		{"spec.pdf", "pdf", false},
+		{"data.csv", "csv", true},
+		{"data.tsv", "tsv", true},
+		{"notes.txt", "text", true},
+		{"blob.bin", "binary", false},
+		{"clip.mp4", "video", false},
+		{"song.mp3", "audio", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, got := apiInto[board.APIDocFile](t, h, "/api/v1/doc/reports/t1/"+c.name)
@@ -244,11 +217,7 @@ func TestAPIDocFileKindsAreWhatTheBoardShows(t *testing.T) {
 			if want := int64(len(files["reports/t1/"+c.name])); got.Size != want {
 				t.Errorf("size = %d, want %d", got.Size, want)
 			}
-			contains(t, "the Board's page for "+c.name, get(t, h, "/doc/reports/t1/"+c.name+c.query), c.marker)
 		})
-	}
-	if rec := request(h, "GET", "/doc/reports/t1/flow.png", nil, true); rec.Header().Get("Content-Type") != "image/png" {
-		t.Errorf("the Board serves a picture's bytes without ?view: %q", rec.Header().Get("Content-Type"))
 	}
 }
 
@@ -262,7 +231,6 @@ func TestAPIDocNeighboursAreTheBoardsPreviousAndNext(t *testing.T) {
 	}
 	files["reports/n/sub/q.txt"] = "q"
 	h, _ := apiDocBoard(t, files)
-	step := regexp.MustCompile(`href="([^"]+)" rel="(prev|next)"`)
 	for _, c := range []struct{ name, query, prev, next string }{
 		{"a.txt", "", "", "b.png"},
 		{"c.md", "", "b.png", "d.png"},
@@ -289,18 +257,6 @@ func TestAPIDocNeighboursAreTheBoardsPreviousAndNext(t *testing.T) {
 		if prev != c.prev || next != c.next {
 			t.Errorf("%s: prev %q next %q, want %q %q", c.name, prev, next, c.prev, c.next)
 		}
-		var page, boardNext string
-		for _, m := range step.FindAllStringSubmatch(get(t, h, "/doc/reports/n/"+c.name+c.query), -1) {
-			name := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(m[1], "/doc/reports/n/"), "?view"), "?as=text"), "?view=actual")
-			if m[2] == "prev" {
-				page = name
-			} else {
-				boardNext = name
-			}
-		}
-		if page != prev || boardNext != next {
-			t.Errorf("%s: API %q %q, Board %q %q", c.name, prev, next, page, boardNext)
-		}
 	}
 	_, only := apiInto[board.APIDocFile](t, h, "/api/v1/doc/reports/n/sub/q.txt")
 	if only.Prev != nil || only.Next != nil {
@@ -318,30 +274,16 @@ func TestAPIDocFileKnowsItsFolderPage(t *testing.T) {
 		if got.FolderPage != c.page {
 			t.Errorf("%s folder_page = %d, want %d", c.name, got.FolderPage, c.page)
 		}
-		want := fmt.Sprintf(`<a href="/doc/reports/many?page=%d">many</a>`, c.page)
-		if c.page == 1 {
-			want = `<a href="/doc/reports/many">many</a>`
-		}
-		contains(t, c.name, get(t, h, "/doc/reports/many/"+c.name), want)
 	}
 }
 
-func TestAPIDocRawIsTheBoardsRaw(t *testing.T) {
+func TestAPIDocRawIsTheFileBytes(t *testing.T) {
 	h, _ := apiDocBoard(t, docFiles())
 	for _, name := range []string{"design.md", "flow.png", "logo.svg", "page.html", "data.csv", "notes.txt", "spec.pdf", "blob.bin", "clip.mp4", "song.mp3"} {
 		t.Run(name, func(t *testing.T) {
-			want := request(h, "GET", "/doc/reports/t1/"+name+"?raw", nil, true)
 			got := request(h, "GET", "/api/v1/doc/reports/t1/"+name+"?raw", nil, true)
-			if got.Code != http.StatusOK || want.Code != http.StatusOK || got.Body.String() != docFiles()["reports/t1/"+name] || got.Body.String() != want.Body.String() {
-				t.Fatalf("%s: API %d %q, Board %d", name, got.Code, got.Body.String(), want.Code)
-			}
-			for _, k := range []string{"Content-Type", "Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options", "Content-Disposition", "Cache-Control"} {
-				if name == "spec.pdf" && k == "Content-Security-Policy" {
-					continue
-				}
-				if got.Header().Get(k) != want.Header().Get(k) {
-					t.Errorf("%s: %s = %q, Board %q", name, k, got.Header().Get(k), want.Header().Get(k))
-				}
+			if got.Code != http.StatusOK || got.Body.String() != docFiles()["reports/t1/"+name] {
+				t.Fatalf("%s: API %d %q", name, got.Code, got.Body.String())
 			}
 			if got.Header().Get("X-Content-Type-Options") != "nosniff" || strings.Contains(got.Header().Get("Content-Security-Policy"), "sandbox") != (name != "spec.pdf") {
 				t.Errorf("%s: unsafe headers %v", name, got.Header())
@@ -395,13 +337,9 @@ func rows(n int, tail string) string {
 func TestAPIDocWindowIsTheBoardsLines(t *testing.T) {
 	body := rows(1200, "")
 	h, _ := apiDocBoard(t, map[string]string{"reports/t1/lines.txt": body})
-	page := get(t, h, "/doc/reports/t1/lines.txt")
-	var shown []string
-	for _, m := range regexp.MustCompile(`(?s)<pre class="src">(.*?)</pre>`).FindAllStringSubmatch(page, -1) {
-		shown = append(shown, strings.Split(strings.TrimSuffix(html.UnescapeString(m[1]), "\n"), "\n")...)
-	}
+	shown := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
 	if len(shown) != 1200 {
-		t.Fatalf("the Board shows %d lines", len(shown))
+		t.Fatalf("%d lines", len(shown))
 	}
 	_, all := apiInto[board.APIDocWindow](t, h, "/api/v1/doc/reports/t1/lines.txt?from=1&lines=2000")
 	if all.From != 1 || !slices.Equal(all.Lines, shown) || all.Next != 0 || all.Partial {
@@ -485,7 +423,6 @@ func TestAPIDocWindowEnds(t *testing.T) {
 	if got := win("long.txt", "?from=2"); got.Cut != nil || got.Lines[0] != "short" {
 		t.Errorf("a window past the long line = %+v", got)
 	}
-	contains(t, "the Board's cut note", get(t, h, "/doc/reports/t1/long.txt"), "… 44 KiB more on this line")
 }
 
 func TestAPIDocWindowRefusals(t *testing.T) {
@@ -513,7 +450,6 @@ func TestAPIDocWindowRefusals(t *testing.T) {
 			t.Errorf("%s = %q, want %q", c.path, e.Message, c.message)
 		}
 	}
-	contains(t, "the Board's own sentence", get(t, h, "/doc/reports/t1/blob.bin"), notTextSentence)
 	if rec := request(h, "GET", "/api/v1/doc/reports/t1/notes.txt?from=1&lines=1&raw", nil, true); rec.Body.String() != "one\ntwo\nthree\n" {
 		t.Errorf("raw wins over a window: %q", rec.Body)
 	}
@@ -550,27 +486,19 @@ func sameAsTheBoard(t *testing.T, h http.Handler, home string, probes []probe) {
 	real, _ := filepath.EvalSymlinks(home)
 	for _, p := range probes {
 		for _, q := range []string{"", "?raw", "?from=1", "?page=2"} {
-			viaBoard := request(h, "GET", "/doc/"+p.rel+q, nil, true)
 			api := request(h, "GET", "/api/v1/doc/"+p.rel+q, nil, true)
-			if viaBoard.Code == http.StatusOK && q != "" {
+			if p.code == http.StatusOK && q != "" {
 				continue
 			}
-			want := p.code
-			if viaBoard.Code != want && q == "" {
-				t.Errorf("/doc/%s = %d, the table says %d", p.rel, viaBoard.Code, want)
-			}
-			if api.Code != viaBoard.Code && !(viaBoard.Code == http.StatusOK && api.Code == http.StatusBadRequest) {
-				t.Errorf("/doc/%s%s: Board %d, API %d:\n%s", p.rel, q, viaBoard.Code, api.Code, api.Body)
+			if api.Code != p.code {
+				t.Errorf("/api/v1/doc/%s%s = %d, the table says %d:\n%s", p.rel, q, api.Code, p.code, api.Body)
 				continue
 			}
 			if strings.Contains(api.Body.String(), secret) || strings.Contains(api.Body.String(), home) || strings.Contains(api.Body.String(), real) {
 				t.Errorf("/api/v1/doc/%s%s leaks:\n%s", p.rel, q, api.Body)
 			}
-			if code, ok := codes[viaBoard.Code]; ok {
-				e := testAPIError(t, api, viaBoard.Code, code)
-				if e.Message != hint(viaBoard.Result()) {
-					t.Errorf("/doc/%s%s: Board says %q, API says %q", p.rel, q, hint(viaBoard.Result()), e.Message)
-				}
+			if code, ok := codes[p.code]; ok {
+				testAPIError(t, api, p.code, code)
 			}
 		}
 	}

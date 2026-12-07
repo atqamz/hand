@@ -57,10 +57,6 @@ func TestAPIDocRefusesLinksAndSpecialFilesLikeTheBoard(t *testing.T) {
 			t.Errorf("%s refused as %q, want %q", name, refusedBy[name], why)
 		}
 	}
-	page := get(t, h, "/doc/reports/t1")
-	for name, why := range refusedBy {
-		contains(t, name, page, `<span class="name">`+name+`</span><span class="meta">`+why+`</span>`)
-	}
 	rec := request(h, "GET", "/api/v1/doc/reports/t1", nil, true)
 	if strings.Contains(rec.Body.String(), outside) || strings.Contains(rec.Body.String(), "secrets") {
 		t.Errorf("the listing names a link's target:\n%s", rec.Body)

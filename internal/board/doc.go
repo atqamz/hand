@@ -1,29 +1,23 @@
 package board
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
 	"io/fs"
 	"maps"
-	"mime"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
-	"time"
-	"unicode/utf8"
 
 	"github.com/atqamz/hand/internal/fsx"
-	"github.com/atqamz/hand/internal/markdown"
 )
 
 const maxMarkdown = 1 << 20
@@ -193,18 +187,6 @@ func docLink(home, base, p string) (rel, href string, dir, ok bool) {
 	return real, docURL(base, hr), fi.IsDir(), true
 }
 
-func (b *Board) local() func(string) string {
-	seen := map[string]string{}
-	return func(p string) string {
-		if h, ok := seen[p]; ok {
-			return h
-		}
-		h := DocHref(b.o.Home, b.o.Base, p)
-		seen[p] = h
-		return h
-	}
-}
-
 func (b *Board) linked(ds []Deliverable) []Deliverable {
 	for i, d := range ds {
 		if d.Kind == "file" {
@@ -254,8 +236,6 @@ func (b *Board) linkDigest() uint64 {
 	return sum
 }
 
-type crumb struct{ Name, Href string }
-
 const notText = "This file is not text, so the Board does not show it; download it to open it."
 
 func openDoc(home, rel string) (root, real string, f *os.File, fi fs.FileInfo, err error) {
@@ -285,143 +265,4 @@ func readHead(f io.Reader) ([]byte, error) {
 		return nil, err
 	}
 	return head[:n], nil
-}
-
-func (b *Board) doc(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	root, real, f, fi, err := openDoc(b.o.Home, r.PathValue("path"))
-	if err != nil {
-		status, msg := docRefusal(err)
-		b.fail(w, status, msg)
-		return
-	}
-	defer f.Close()
-	rel := path.Clean(r.PathValue("path"))
-	name := path.Base(rel)
-	data := map[string]any{"Title": name, "Page": "doc", "Fleets": b.fleets(ctx), "StripData": b.stripData(ctx), "Name": name, "Path": filepath.Join(b.o.Home, filepath.FromSlash(rel)), "Crumbs": b.crumbs(rel), "At": fi.ModTime().UTC().Format(time.RFC3339), "Self": docURL(b.o.Base, rel)}
-	if fi.IsDir() {
-		data["Folder"] = true
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		data["Entries"], data["Pager"] = b.listing(root, real, f, rel, page)
-		b.render(w, http.StatusOK, "doc.html", data)
-		return
-	}
-	head, err := readHead(f)
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	sniffed := http.DetectContentType(head)
-	_, image := imageExt[sniffed]
-	image = image && imageLike.MatchString(name)
-	text := textHead(head)
-	q := r.URL.Query()
-	if q.Has("raw") || q.Has("frame") && !q.Has("download") {
-		b.raw(w, r, f, fi, rel, sniffed, head, false)
-		return
-	}
-	if q.Has("from") && text {
-		b.follow(w, r, f, fi)
-		return
-	}
-	view := image && q.Has("view")
-	if download := q.Has("download"); download || image && !view {
-		h := w.Header()
-		h.Set("Content-Type", sniffed)
-		if download {
-			h.Set("Content-Type", "application/octet-stream")
-			h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-		}
-		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Cache-Control", "private, no-cache")
-		http.ServeContent(w, r, "", fi.ModTime(), f)
-		return
-	}
-	data["Size"] = size(fi.Size())
-	self := data["Self"].(string)
-	data["Download"] = self + "?download"
-	zoom := q.Get("view") == "actual"
-	tail := "?view"
-	if zoom {
-		tail = "?view=actual"
-	}
-	ext := strings.ToLower(path.Ext(name))
-	asText := q.Get("as") == "text"
-	prev, next, at := b.around(rel, view, tail, asText && isMarkdown(name))
-	if prev != nil || next != nil {
-		data["Prev"], data["Next"] = prev, next
-	}
-	if crumbs := data["Crumbs"].([]crumb); at > 1 && len(crumbs) > 0 {
-		crumbs[len(crumbs)-1].Href += "?page=" + strconv.Itoa(at)
-	}
-	if v, ok := views[ext]; ok && text && (ext != ".json" || fi.Size() <= maxPretty) && (!isMarkdown(name) || fi.Size() <= maxMarkdown) {
-		data["Views"] = []choice{{v[0], self, !asText}, {v[1], self + "?as=text", asText}}
-		data["Remember"] = isMarkdown(name)
-	}
-	kind := docKind(head, sniffed, fi.Size(), name)
-	if asText && slices.Contains([]string{"markdown", "html", "svg", "csv", "tsv"}, kind) {
-		kind = "text"
-	}
-	switch kind {
-	case "image":
-		data["Picture"], data["Zoom"] = self, zoom
-		data["Views"] = []choice{{"Fit", self + "?view", !zoom}, {"Actual size", self + "?view=actual", zoom}}
-	case "video", "audio":
-		data["Media"] = map[string]string{"Tag": kind, "Src": self + "?raw"}
-	case "pdf":
-		data["Frame"] = map[string]string{"Src": self + "?raw", "Kind": "pdf"}
-	case "binary":
-		data["Notice"] = notText
-	case "markdown":
-		md, err := io.ReadAll(io.NewSectionReader(f, 0, maxMarkdown))
-		if err != nil {
-			b.failErr(w, err)
-			return
-		}
-		if !utf8.Valid(md) || bytes.IndexByte(md, 0) >= 0 {
-			delete(data, "Views")
-			delete(data, "Remember")
-			data["Notice"] = notText
-			break
-		}
-		data["Body"] = markdown.RenderDoc(string(md), b.local())
-	case "html":
-		data["Frame"] = map[string]string{"Src": self + "?frame", "Kind": "html"}
-	case "svg":
-		data["Picture"] = self + "?raw"
-	case "csv", "tsv":
-		comma := ','
-		if ext == ".tsv" {
-			comma = '\t'
-		}
-		rows, numeric, cut, err := table(io.NewSectionReader(f, 0, fi.Size()), comma)
-		if err != nil || len(rows) == 0 {
-			delete(data, "Views")
-			b.textPage(w, r, f, fi, data, nil)
-			return
-		}
-		data["Rows"], data["Numeric"], data["Cut"] = rows, numeric, cut
-	default:
-		var pretty []byte
-		if ext == ".json" && !asText && data["Views"] != nil {
-			var note string
-			if pretty, note = indented(io.NewSectionReader(f, 0, maxPretty)); pretty == nil {
-				delete(data, "Views")
-				data["Notice"] = note
-			}
-		}
-		b.textPage(w, r, f, fi, data, pretty)
-		return
-	}
-	b.render(w, http.StatusOK, "doc.html", data)
-}
-
-func (b *Board) crumbs(rel string) []crumb {
-	parts := strings.Split(rel, "/")
-	out := make([]crumb, 0, len(parts)-1)
-	for i := range parts[:len(parts)-1] {
-		out = append(out, crumb{parts[i], docURL(b.o.Base, strings.Join(parts[:i+1], "/"))})
-	}
-	return out
 }

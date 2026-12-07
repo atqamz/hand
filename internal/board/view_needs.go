@@ -15,7 +15,6 @@ type needsView struct {
 	Controls     bool
 	Base         string
 	Token        string
-	Local        func(string) string
 	Multi        bool
 	Waits        []waiting
 	Waiting      int
@@ -47,7 +46,6 @@ func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView, c vi
 		Controls:       c.Controls,
 		Base:           c.Base,
 		Token:          c.Token,
-		Local:          c.Local,
 		Multi:          c.Multi,
 	}
 	counts, err := b.st.CountTasks(ctx)

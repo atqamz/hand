@@ -155,26 +155,23 @@ async function board(box, srv, made) {
   matches(seen, /event: beat/, '/events sends a heartbeat when nothing else changed');
   equal((await new Client(origin).get(`/${id}/events`)).status, 403, '/events refuses a request without a session');
 
-  const doc = await host.get(`/${id}/doc/docs/export-notes.md`);
-  equal(doc.status, 200, 'the document viewer serves a file inside the fleet folder');
-  matches(doc.text, /<h[1-6][^>]*>Export notes<\/h[1-6]>/, 'the viewer renders the Markdown');
-  matches((await host.get(`/${id}/doc/docs/export-notes.md?raw`)).text, /^# Export notes/, 'the raw file is served too');
-  matches(textOf((await host.get(`/${id}/doc/docs/nested/log.txt`)).text), /line one/, 'the viewer shows a text file');
+  const doc = await host.get(`/${id}/api/v1/doc/docs/export-notes.md`);
+  equal(doc.status, 200, 'the document endpoint serves a file inside the fleet folder');
+  equal([JSON.parse(doc.text).data.kind, JSON.parse(doc.text).data.name], ['markdown', 'export-notes.md'], 'the document endpoint names the Markdown file');
+  matches((await host.get(`/${id}/api/v1/doc/docs/export-notes.md?raw`)).text, /^# Export notes/, 'the raw file is served too');
+  matches(JSON.parse((await host.get(`/${id}/api/v1/doc/docs/nested/log.txt?from=1&lines=5`)).text).data.lines.join('\n'), /line one/, 'the document endpoint shows a text file by lines');
   const token = fs.readFileSync(path.join(box.fleet, 'board.token'), 'utf8').trim();
   for (const refused of ['hand.db', 'board.token', 'AGENTS.md', 'luvus/note.txt', 'locks/note.txt', 'projects/note.txt', 'backups/note.txt', 'cache/note.txt', '.claude']) {
-    const res = await host.get(`/${id}/doc/${refused}`);
-    check(res.status === 403 && /does not show Hand&#39;s own files/.test(res.text) && !res.text.includes('SQLite format') && !res.text.includes(token) && !res.text.includes('inside '), `the viewer refuses ${refused} with the reason`);
+    const res = await host.get(`/${id}/api/v1/doc/${refused}`);
+    check(res.status === 403 && JSON.parse(res.text).error.code === 'forbidden' && !res.text.includes('SQLite format') && !res.text.includes(token), `the document endpoint refuses ${refused}`);
   }
-  const climbed = await host.raw(`/${id}/doc/docs/../hand.db`);
-  check(climbed.status !== 200 && !climbed.text.includes('SQLite format'), `the viewer does not serve hand.db through a .. segment (${climbed.status})`);
-  const encoded = await host.raw(`/${id}/doc/docs/%2e%2e/hand.db`);
-  check(encoded.status !== 200 && !encoded.text.includes('SQLite format'), `the viewer does not serve hand.db through an encoded .. segment (${encoded.status})`);
-  equal((await new Client(origin).get(`/${id}/doc/docs/export-notes.md`)).status, 403, 'the viewer refuses a request without a session');
+  const climbed = await host.raw(`/${id}/api/v1/doc/docs/../hand.db`);
+  check(climbed.status !== 200 && !climbed.text.includes('SQLite format'), `the document endpoint does not serve hand.db through a .. segment (${climbed.status})`);
+  const encoded = await host.raw(`/${id}/api/v1/doc/docs/%2e%2e/hand.db`);
+  check(encoded.status !== 200 && !encoded.text.includes('SQLite format'), `the document endpoint does not serve hand.db through an encoded .. segment (${encoded.status})`);
+  equal((await new Client(origin).get(`/${id}/api/v1/doc/docs/export-notes.md`)).status, 401, 'the document endpoint refuses a request without a session');
 
   equal(toon((await box.hand(['open', '--print', '--doc', 'docs/export-notes.md'])).out).fields.link, `handboard://view/${id}/doc/docs/export-notes.md`, 'hand open --print --doc links the Desktop document viewer');
-  const docLink = new URL(`/${id}/doc/docs/export-notes.md?token=${link.searchParams.get('token')}`, origin);
-  const docLogin = await new Client(origin).get(`${docLink.pathname}${docLink.search}`);
-  equal([docLogin.status, docLogin.location], [303, `/${id}/doc/docs/export-notes.md`], 'the --doc login link lands on the document');
   for (const refused of ['../hand.db', '/etc/hosts', 'hand.db', 'luvus/note.txt', 'locks/note.txt', 'projects/note.txt', 'backups/note.txt', 'cache/note.txt', '.claude']) {
     await fails(await box.hand(['open', '--print', '--doc', refused]), `hand open --doc refuses ${refused}`, 2);
   }

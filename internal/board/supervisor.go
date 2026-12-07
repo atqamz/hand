@@ -316,7 +316,6 @@ func (b *Board) fleetData(ctx context.Context, q url.Values) (map[string]any, er
 		Token:    b.csrf(ctx),
 		Session:  device,
 		Multi:    len(projects) > 1,
-		Local:    b.local(),
 	}
 	needs, err := b.buildNeeds(ctx, f, sv, c)
 	if err != nil {
@@ -324,7 +323,7 @@ func (b *Board) fleetData(ctx context.Context, q url.Values) (map[string]any, er
 	}
 	data := map[string]any{
 		"Title": "board", "All": q.Get("all") == "1", "Controls": b.o.Controls,
-		"Token": c.Token, "Live": true, "Base": c.Base, "Local": c.Local,
+		"Token": c.Token, "Live": true, "Base": c.Base,
 		"Multi": c.Multi, "Console": buildConsole(sv, c), "Needs": needs,
 	}
 	if device != "" {
@@ -400,7 +399,6 @@ func (b *Board) supervisorScreenData(ctx context.Context, q url.Values) (map[str
 		Base:     b.o.Base,
 		Token:    b.csrf(ctx),
 		Multi:    len(projects) > 1,
-		Local:    b.local(),
 	}
 	needs, err := b.buildNeeds(ctx, f, sv, c)
 	if err != nil {
@@ -415,7 +413,7 @@ func (b *Board) supervisorScreenData(ctx context.Context, q url.Values) (map[str
 	}
 	data := map[string]any{
 		"Title": "supervisor", "Page": "supervisor", "Controls": c.Controls, "Token": c.Token,
-		"Live": true, "Base": c.Base, "Local": c.Local, "Multi": c.Multi,
+		"Live": true, "Base": c.Base, "Multi": c.Multi,
 		"Status": status, "Screen": screen, "Needs": needs,
 	}
 	if s, ok := ctx.Value(sessionKey{}).(session); ok && s.Device != nil {

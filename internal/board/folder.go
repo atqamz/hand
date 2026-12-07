@@ -2,13 +2,11 @@ package board
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,18 +19,6 @@ type item struct {
 	name, key string
 	dir, link bool
 }
-
-type entry struct {
-	Name, Href, Thumb, Kind, Size, At, Refused string
-	Dir, Image                                 bool
-}
-
-type pager struct {
-	Text, Self, First, Prev, Next, Last string
-	Pages                               int
-}
-
-type step struct{ Name, Href string }
 
 func order(x, y item) int {
 	if x.dir != y.dir {
@@ -62,14 +48,6 @@ func readItems(f *os.File) []item {
 	}
 	slices.SortFunc(items, order)
 	return items
-}
-
-func thousands(n int) string {
-	s := strconv.Itoa(n)
-	for i := len(s) - 3; i > 0; i -= 3 {
-		s = s[:i] + "," + s[i:]
-	}
-	return s
 }
 
 func whyRefused(err error) string {
@@ -138,48 +116,6 @@ func (b *Board) members(root, real string, f *os.File, rel string, page int) (ou
 	return out, at, pages, len(items)
 }
 
-func (b *Board) listing(root, real string, f *os.File, rel string, page int) ([]entry, *pager) {
-	ms, page, pages, total := b.members(root, real, f, rel, page)
-	self := docURL(b.o.Base, rel)
-	var pg *pager
-	if pages > 1 {
-		at := func(n int) string {
-			if n == 1 {
-				return self
-			}
-			return fmt.Sprintf("%s?page=%d", self, n)
-		}
-		pg = &pager{Text: fmt.Sprintf("%s entries, page %d of %d", thousands(total), page, pages), Self: self, Pages: pages}
-		if page > 1 {
-			pg.Prev = at(page - 1)
-		}
-		if page > 2 {
-			pg.First = at(1)
-		}
-		if page < pages {
-			pg.Next = at(page + 1)
-		}
-		if page < pages-1 {
-			pg.Last = at(pages)
-		}
-	}
-	out := make([]entry, 0, len(ms))
-	for _, m := range ms {
-		e := entry{Name: m.name, Href: docURL(b.o.Base, rel+"/"+m.name), Dir: m.dir, Kind: m.kind, Image: m.image, At: m.at, Refused: m.refused}
-		e.Thumb = e.Href
-		if m.refused != "" {
-			e.Href = ""
-		} else if m.image {
-			e.Href += "?view"
-		}
-		if m.size >= 0 {
-			e.Size = size(m.size)
-		}
-		out = append(out, e)
-	}
-	return out, pg
-}
-
 func (b *Board) neighbours(rel string, images bool) (prev, next string, page int) {
 	dir, name := path.Split(rel)
 	root, real, fi, err := Resolve(b.o.Home, path.Clean(dir))
@@ -210,25 +146,4 @@ func (b *Board) neighbours(rel string, images bool) (prev, next string, page int
 		return ""
 	}
 	return pick(i-1, -1), pick(i+1, 1), i/folderPage + 1
-}
-
-func (b *Board) around(rel string, images bool, tail string, source bool) (prev, next *step, page int) {
-	p, n, page := b.neighbours(rel, images)
-	dir := path.Dir(rel) + "/"
-	if dir == "./" {
-		dir = ""
-	}
-	at := func(name string) *step {
-		if name == "" {
-			return nil
-		}
-		href := docURL(b.o.Base, dir+name)
-		if imageLike.MatchString(name) {
-			href += tail
-		} else if source && isMarkdown(name) {
-			href += "?as=text"
-		}
-		return &step{name, href}
-	}
-	return at(p), at(n), page
 }

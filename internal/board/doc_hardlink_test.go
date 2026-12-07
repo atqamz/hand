@@ -30,13 +30,6 @@ func TestAHardLinkToAProtectedFileIsRefused(t *testing.T) {
 	hardLink(t, filepath.Join(home, "board.token"), filepath.Join(t1, "token"))
 	hardLink(t, filepath.Join(home, "locks", "watch.lock"), filepath.Join(t1, "lock.txt"))
 	for _, name := range []string{"db", "token", "lock.txt"} {
-		refused(t, h, "/doc/reports/t1/"+name, linkedWords)
-		for _, q := range []string{"?raw", "?download", "?from=1"} {
-			rec := request(h, "GET", "/doc/reports/t1/"+name+q, nil, true)
-			if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), secret) {
-				t.Errorf("/doc/reports/t1/%s%s = %d", name, q, rec.Code)
-			}
-		}
 		for _, q := range []string{"", "?raw", "?from=1"} {
 			rec := request(h, "GET", "/api/v1/doc/reports/t1/"+name+q, nil, true)
 			e := testAPIError(t, rec, http.StatusForbidden, "forbidden")
@@ -49,21 +42,21 @@ func TestAHardLinkToAProtectedFileIsRefused(t *testing.T) {
 	if got.Prev == nil || got.Prev.Name != "a.txt" || got.Next == nil || got.Next.Name != "z.txt" {
 		t.Errorf("ok.txt neighbours = %+v %+v", got.Prev, got.Next)
 	}
-	contains(t, "ok.txt", get(t, h, "/doc/reports/t1/ok.txt"), "fine")
+	contains(t, "ok.txt", get(t, h, "/api/v1/doc/reports/t1/ok.txt?raw"), "fine")
 }
 
 func TestAFileWithOneLinkIsStillServed(t *testing.T) {
 	h, home := apiDocBoard(t, map[string]string{"reports/t1/design.md": design, "reports/t1/data.txt": "payload\n"})
 	t1 := filepath.Join(home, "reports", "t1")
-	contains(t, "plain", get(t, h, "/doc/reports/t1/data.txt"), "payload")
+	contains(t, "plain", get(t, h, "/api/v1/doc/reports/t1/data.txt?raw"), "payload")
 	other := filepath.Join(t1, "again.txt")
 	hardLink(t, filepath.Join(t1, "data.txt"), other)
-	refused(t, h, "/doc/reports/t1/data.txt", linkedWords)
-	refused(t, h, "/doc/reports/t1/again.txt", linkedWords)
+	refused(t, h, "/api/v1/doc/reports/t1/data.txt", linkedWords)
+	refused(t, h, "/api/v1/doc/reports/t1/again.txt", linkedWords)
 	if err := os.Remove(other); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, "after the other name is gone", get(t, h, "/doc/reports/t1/data.txt"), "payload")
+	contains(t, "after the other name is gone", get(t, h, "/api/v1/doc/reports/t1/data.txt?raw"), "payload")
 	_, file := apiInto[board.APIDocFile](t, h, "/api/v1/doc/reports/t1/data.txt")
 	if file.Kind != "text" || file.Size != 8 {
 		t.Errorf("one link = %+v", file)
@@ -75,9 +68,6 @@ func TestAListingRefusesALinkedFileBeforeItIsOpened(t *testing.T) {
 	t1 := filepath.Join(home, "reports", "t1")
 	hardLink(t, filepath.Join(home, "hand.db"), filepath.Join(t1, "db.txt"))
 	hardLink(t, filepath.Join(t1, "pic.png"), filepath.Join(t1, "pic2.png"))
-	body := get(t, h, "/doc/reports/t1")
-	contains(t, "listing", body, `<span class="name">db.txt</span><span class="meta">has more than one hard link</span>`, `<span class="name">pic2.png</span><span class="meta">has more than one hard link</span>`, `<li><a href="/doc/reports/t1/ok.txt">`)
-	lacks(t, "listing", body, `href="/doc/reports/t1/db.txt"`, `href="/doc/reports/t1/pic.png`, `href="/doc/reports/t1/pic2.png`)
 	_, folder := apiInto[board.APIDocFolder](t, h, "/api/v1/doc/reports/t1")
 	refusedBy := map[string]board.APIDocEntry{}
 	for _, e := range folder.Entries {
