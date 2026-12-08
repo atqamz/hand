@@ -129,7 +129,7 @@ func TestOneCodePairsAPhoneWithSeveralFleetsAndARevokeReachesEachThroughTheRealB
 			t.Fatalf("a revoked phone opens %s = %d", id, got)
 		}
 	}
-	if _, after, out := hostAPI(t, "GET", urlA, "/phone", nil, "", host); len(after.Data.Devices) != 0 {
+	if res, after, out := hostAPI(t, "GET", urlA, "/phone", nil, "", host); res.StatusCode != http.StatusOK || !strings.Contains(out, `"devices":[]`) || len(after.Data.Devices) != 0 {
 		t.Fatalf("the Companion list after a revoke everywhere:\n%s", out)
 	}
 }
