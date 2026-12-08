@@ -1051,6 +1051,10 @@ func (b *Board) apiObjectStrict(w http.ResponseWriter, r *http.Request, v any, b
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return true
 	}
+	if strict && bytes.TrimSpace(raw)[0] != '{' {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", bad)
+		return false
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if strict {
 		dec.DisallowUnknownFields()
