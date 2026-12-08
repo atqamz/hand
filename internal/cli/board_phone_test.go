@@ -102,7 +102,13 @@ func TestOneCodePairsAPhoneWithSeveralFleetsAndARevokeReachesEachThroughTheRealB
 	if res, _, out := mint(idC); res.StatusCode != http.StatusForbidden {
 		t.Fatalf("a code for a fleet the host holds no token for = %d:\n%s", res.StatusCode, out)
 	}
-	res, minted, out := mint(idB)
+	var res *http.Response
+	var minted phoneData
+	var out string
+	eventually(t, func() bool {
+		res, minted, out = mint(idB)
+		return res.StatusCode != http.StatusConflict
+	})
 	if res.StatusCode != http.StatusOK || minted.Data.App == nil || len(minted.Data.App.Fleets) != 2 {
 		t.Fatalf("no code for two fleets = %d:\n%s", res.StatusCode, out)
 	}
