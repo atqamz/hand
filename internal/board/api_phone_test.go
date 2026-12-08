@@ -151,7 +151,7 @@ func TestAPIPhoneRoutes(t *testing.T) {
 	}
 }
 
-func TestAPIPhoneCodeRouteIsGone(t *testing.T) {
+func TestAPIPhoneRetiredCodeRouteAnswers404(t *testing.T) {
 	_, h := phoneFixture(t, &readyIroh)
 	for _, body := range []any{nil, map[string]any{"base": "https://host.example"}} {
 		rec := phoneDo(h, "POST", "/api/v1/phone/code", body, token, true)

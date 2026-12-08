@@ -1042,8 +1042,6 @@ func (b *Board) apiObject(w http.ResponseWriter, r *http.Request, v any, bad str
 	return b.apiObjectStrict(w, r, v, bad, false)
 }
 
-// apiObjectStrict is apiObject that, when strict, also refuses a key v has no
-// field for, so a stale client fails loudly.
 func (b *Board) apiObjectStrict(w http.ResponseWriter, r *http.Request, v any, bad string, strict bool) bool {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
 	if err != nil || len(raw) > 64<<10 {
