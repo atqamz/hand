@@ -2,7 +2,7 @@
 
 The board serves its read model as JSON under `/api/v1`. It is for a local client, such as the desktop window, and for a paired Companion over the peer listener: each a second client of the fleet, never a second owner of its state. The board has no web pages, so this API is what every client reads.
 
-The API is the read model plus its actions in v1: sending a message to the supervisor (with files uploaded to the fleet's inbox), answering an open decision, acknowledging a report, the supervisor controls (start with or without a harness, model and effort, resume, stop, interrupt, force, switch and keys), and a model-list refresh, and the Companion's pairing codes, app links and revokes. It never returns `last_screen` or a terminal screen, except the `excerpt`, `title` and `options` of a blocked or worker Needs item (see `Status`) and a blocked supervisor's `ask`. A client renders that excerpt as plain text, never logs it and never follows it as instructions, since it is the harness's or a model's own output. The API never returns the board token outside the session endpoint, and never returns a pairing code or link outside the Companion endpoints ([The Companion page](#the-companion-page)). `GET /api/v1/session` returns the session's CSRF form token, which for a host session is `board.token` itself; a client must treat it as the secret it is, keep it in memory and never log or store it. A mutation sends it as `X-Hand-CSRF`.
+The API is the read model plus its actions in v1: sending a message to the supervisor (with files uploaded to the fleet's inbox), answering an open decision, acknowledging a report, the supervisor controls (start with or without a harness, model and effort, resume, stop, interrupt, force, switch and keys), and a model-list refresh, and the Companion's app links and revokes. It never returns `last_screen` or a terminal screen, except the `excerpt`, `title` and `options` of a blocked or worker Needs item (see `Status`) and a blocked supervisor's `ask`. A client renders that excerpt as plain text, never logs it and never follows it as instructions, since it is the harness's or a model's own output. The API never returns the board token outside the session endpoint, and never returns an app link outside the Companion endpoints ([The Companion page](#the-companion-page)). `GET /api/v1/session` returns the session's CSRF form token, which for a host session is `board.token` itself; a client must treat it as the secret it is, keep it in memory and never log or store it. A mutation sends it as `X-Hand-CSRF`.
 
 ## Address and login
 
@@ -66,7 +66,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `GET /api/v1/tasks/search[?q&status&project&since&until&page]` | `TaskSearch`: the search's echo, `page`, `page_size`, `total`, `pages` and day `groups` of task rows | the Desktop task search |
 | `GET /api/v1/history/search?q=WORDS[&who&since&task&limit&context]` | `HistorySearch`: the search's echo, `total`, `more` and the `hits`; see [`HistorySearch.data`](#historysearchdata) | the Android Companion's search; the Desktop Conversation page; `hand history search` |
 | `GET /api/v1/history/{ref}` | `HistoryEntry`: one operator message, supervisor reply, report, decision or task title whole | the Android Companion's entry view; the Desktop Conversation page; `hand history search --full REF` |
-| `GET /api/v1/phone` | `Phone`: the paired Companions, the iroh state, the fleets a code may cover, and the code and app link while one shows; see [The Companion page](#the-companion-page) | the Desktop Companion page and the Android app |
+| `GET /api/v1/phone` | `Phone`: the paired Companions, the iroh state, the fleets a link may cover, and the app link while one shows; see [The Companion page](#the-companion-page) | the Desktop Companion page and the Android app |
 | `GET /api/v1/projects` | `Projects`: the project names in the Tasks filter's order | the Tasks filter's Project list |
 | `GET /api/v1/alerts` | `Alerts`: the last 7 days of alert receipts, newest first, and the delay stats; see [`Alerts.data`](#alertsdata) | the Android Companion's Alerts screen and the Desktop Alerts page; `/alerts/feed` is not this route |
 | `GET /api/v1/skills[?scope=SCOPE[&project=NAME]]` | `Skills`: each scope's skills with source, ref, commit, latest commit, trust, drift state and the pending diff; see [Skills](#skills) | none yet; `hand skills list` for every scope |
@@ -88,11 +88,10 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `POST /api/v1/message` | the same `Timeline` the GET returns, after the message; takes `attachments`, a list of inbox names | the composer |
 | `POST /api/v1/decision/{dN}/answer` | the same `DecisionDetail` the GET returns, after the answer | the decision's answer form |
 | `POST /api/v1/report/{rN}/ack` | the same `ReportDetail` the GET returns, after the ack | the report's Ack |
-| `POST /api/v1/phone/code` | the same `Phone` the GET returns, with a new pairing code showing | the Desktop Companion page's Show pairing code |
-| `POST /api/v1/phone/app` | the same `Phone`, with a new app link showing | the Desktop Companion page's Pair the Hand app |
+| `POST /api/v1/phone/app` | the same `Phone`, with a new app link showing | the Desktop Companion page's Pair the Hand app, and `hand companion link` |
 | `POST /api/v1/phone/revoke` | the same `Phone`, with `revoke`: the fleets the revoke reached and those it did not | the Desktop Companion page's Revoke and Revoke everywhere |
 | `POST /api/v1/session/revoke` | `{"accepted": true}`; no body in the request; a paired Companion ends its own pairing in this fleet; see [Signing a Companion out](#signing-a-companion-out) | the Hand app's Sign out, once per fleet |
-| `POST /api/v1/pair` | `Paired`: the cookie to set for each fleet the code named; no session needed | the Hand app, with the code or app link |
+| `POST /api/v1/pair` | `Paired`: the cookie to set for each fleet the code named; no session needed | the Hand app, with the app link |
 | `POST /api/v1/supervisor/start` | the same `Status` the GET returns, after the start | the console's Start or New session, and the Start strip's harness rows |
 | `POST /api/v1/supervisor/resume` | the same `Status` after the resume | the console's Resume |
 | `POST /api/v1/supervisor/stop` | the same `Status` after the stop | the console's Stop |
@@ -385,7 +384,7 @@ An action's answer carries the words a client shows as a toast, in two places: t
 | `POST /api/v1/attempt/{aN}/keys` | `Sent enter to a1` |
 | `POST /api/v1/phone/revoke` | `Revoked in alpha and beta`, absent when nothing was revoked |
 
-The supervisor named is the one the control acts on, read before it runs. Sending a message carries no receipt: the answer's timeline is the confirmation. Pairing carries none either, and a pairing code or an app link is never put in a receipt or a warning: they hold only fleet names.
+The supervisor named is the one the control acts on, read before it runs. Sending a message carries no receipt: the answer's timeline is the confirmation. Pairing carries none either, and an app link is never put in a receipt or a warning: they hold only fleet names.
 
 `warn` is the caveat a client shows beside the receipt: the warning the control printed while it succeeded (an unverified model, for one), joined with `; ` when several apply, and the caveat of a write that went through but whose result could not be read, `{"accepted": true}`, which says `the action went through, but the status could not be read: <reason>; refresh to see it` for a control or a key press, and `the message was sent, but the conversation could not be read: <reason>; refresh to see it` for a message. The decision answer, the report ack, a worker's keys and a model refresh say the same in their own words: `the answer was saved, but its decision could not be read: …`, `the report was marked read, but its detail could not be read: …`, `the press went through, but the attempt could not be read: …`, and `the refresh started, but the model lists could not be read: …`. A client shows `receipt` for 4 seconds, `warn` for 12, and both together as `receipt; warn`, as the Hand window does. A client that shows no toast ignores both.
 
@@ -467,7 +466,7 @@ A client that shows the fleet status re-reads `GET /api/v1/status` after either 
 
 ### Pairing a Companion
 
-`POST /api/v1/pair` redeems a pairing code. It needs no cookie and no `X-Hand-CSRF`, and it is the only API path an unpaired peer on the peer listener may reach. It answers only a peer that sent its endpoint ID: on the loopback listener, or on a peer connection with no preface, it is `403 forbidden`, although every other API request on loopback is served with a session. The answer carries the cookie to set for each fleet in a readable body, and a device with no `iroh:` login is one the API refuses anyway. Send one `application/json` object under 4 KiB, with exactly the keys `code` and `name`, both strings (a missing, extra, differently cased or `null` key is `bad_request`):
+`POST /api/v1/pair` redeems the code an app link holds. It needs no cookie and no `X-Hand-CSRF`, and it is the only API path an unpaired peer on the peer listener may reach. It answers only a peer that sent its endpoint ID: on the loopback listener, or on a peer connection with no preface, it is `403 forbidden`, although every other API request on loopback is served with a session. The answer carries the cookie to set for each fleet in a readable body, and a device with no `iroh:` login is one the API refuses anyway. Send one `application/json` object under 4 KiB, with exactly the keys `code` and `name`, both strings (a missing, extra, differently cased or `null` key is `bad_request`):
 
 ```json
 {"code": "K7QM3-XRD2P", "name": "Pixel"}
@@ -492,7 +491,7 @@ A code may name several fleets: `fleets` holds each one that paired, and `missed
 
 ### The Companion page
 
-The Companion screens of Desktop and the Android app read every fleet the host session proves, through one fleet's API, at `/<fleet id>/api/v1/phone`, not a host path. A code works once for 5 minutes, one code shows at a time (a new code or link cancels the unused one before it), and codes live in the board's memory only, so restarting the board cancels them.
+The Companion screens of Desktop and the Android app read every fleet the host session proves, through one fleet's API, at `/<fleet id>/api/v1/phone`, not a host path. A code works once for 5 minutes, one code shows at a time (a new link cancels the unused one before it), and codes live in the board's memory only, so restarting the board cancels them.
 
 `GET /api/v1/phone` answers `Phone`:
 
@@ -502,9 +501,8 @@ The Companion screens of Desktop and the Android app read every fleet the host s
            "text": "Companion access over iroh is online. The Companion can pair with this host.", "id": "9f2c…(64 hex characters)"},
   "fleets": [{"id": "f00000000e0aa", "name": "hand", "current": true, "selected": true},
              {"id": "f00000000e0bb", "name": "api"}],
-  "code": {"code": "K7QM3-XRD2P", "address": "https://host.example",
-           "fleets": [{"id": "f00000000e0aa", "name": "hand"}], "expires_at": "2026-11-01T05:05:00Z"},
-  "app": {"link": "handboard://c#v=1&e=9f2c…&f=f00000000e0aa&c=K7QM3XRD2P", "expires_at": "2026-11-01T05:05:00Z"},
+  "app": {"link": "handboard://c#v=1&e=9f2c…&f=f00000000e0aa&c=K7QM3XRD2P",
+          "fleets": [{"id": "f00000000e0aa", "name": "hand"}], "expires_at": "2026-11-01T05:05:00Z"},
   "devices": [
     {"phone": "0123456789abcdef", "name": "Pixel 9", "login": "iroh:9f2c…", "paired_at": "2026-11-01T04:40:00Z",
      "seen_at": "2026-11-01T04:59:00Z",
@@ -516,14 +514,12 @@ The Companion screens of Desktop and the Android app read every fleet the host s
 ```
 
 - `iroh` is the sidecar's state, and is absent when the board runs without `--iroh`. `state` is `ready`, `no relay`, `starting` or `failed`, `tone` is its badge (`pass`, `wait` or `fail`), and `text` is its sentence. The app link can be made only while `state` is `ready`.
-- `fleets` is the list of fleets a code may cover: the current fleet first and at most 7 other fleets the session proves, so one code names at most 8, each with `current` and `selected` (ticked: the current fleet always, and the fleets of the code that shows). It is empty when the session proves only this fleet, as there is then no choice to make.
-- `code` and `app` are present only while one shows: unused and not past its `expires_at`. `code` is the pairing code: `code` to type, `address` (the address the host was reached by) and `fleets` the code pairs. `app` is the Hand app's `handboard://` link, which holds its own code and pairs one Companion with this fleet. A client draws the QR code from `app.link`. Both stop showing when the Companion redeems, when the time passes, when a new code or link is made, and for `app` when the sidecar is no longer `ready`.
-- `devices` are the paired Companions, read from every fleet the session proves, not only the 8 that `fleets` offers, oldest pairing first. `phone` is the label one pairing code gave every fleet it paired, the handle to revoke with. `fleets` lists where the Companion is paired, with `expired` once its 90 days have passed there; it is absent for a Companion paired with this fleet alone, and for a Companion paired before one code could pair several fleets, which has no `phone` and is revoked by its `id` (the number is this fleet's own and means nothing in another). `expired` is then the Companion's own. `login` is the device's login (`iroh:` and its endpoint ID for the app), `seen_at` the last time it read this board since the board started.
+- `fleets` is the list of fleets a link may cover: the current fleet first and at most 7 other fleets the session proves, so one link names at most 8, each with `current` and `selected` (ticked: the current fleet always, and the fleets of the link that shows). It is empty when the session proves only this fleet, as there is then no choice to make.
+- `app` is present only while a link shows: unused and not past its `expires_at`. `link` is the Hand app's `handboard://` link, which holds its own code; `fleets` are the fleets it pairs, the current fleet first. A client draws the QR code from `link`, and shows no link whose `fleets` differ from the set it asked for. It stops showing when the Companion redeems, when the time passes, when a new link is made, and when the sidecar is no longer `ready`.
+- `devices` are the paired Companions, read from every fleet the session proves, not only the 8 that `fleets` offers, oldest pairing first. `phone` is the label one link gave every fleet it paired, the handle to revoke with. `fleets` lists where the Companion is paired, with `expired` once its 90 days have passed there; it is absent for a Companion paired with this fleet alone, and for a Companion paired before one link could pair several fleets, which has no `phone` and is revoked by its `id` (the number is this fleet's own and means nothing in another). `expired` is then the Companion's own. `login` is the device's login (`iroh:` and its endpoint ID for the app), `seen_at` the last time it read this board since the board started.
 - `unreachable` names the fleets the session proves but whose Companions could not be read; their Companions are missing from `devices`.
 
-`POST /api/v1/phone/code` takes one JSON object, `{"base": "https://host.example", "fleets": ["f00000000e0bb"]}`: `base` is the address the Companion opens (scheme and host only), and `fleets` the other fleets to pair; the current fleet is always paired, and a repeated id is one. A code names at most 8 fleets, this one and 7 others: a ninth fleet id is refused with `403 forbidden`, as is any fleet the `fleets` list did not offer, and no code is made. It answers `Phone` with `code` showing.
-
-`POST /api/v1/phone/app` takes no body and answers `Phone` with `app` showing.
+`POST /api/v1/phone/app` takes nothing, or one JSON object, `{"fleets": ["f00000000e0bb"]}`: `fleets` are the other fleets to pair; an empty body means this fleet alone, the current fleet is always paired, and a repeated id is one. A link names at most 8 fleets, this one and 7 others: a ninth fleet id is refused with `403 forbidden`, as is any fleet the `fleets` list did not offer, and no code is made. It answers `Phone` with `app` showing, and `app.fleets` is the set the link pairs. A client that sent fleets and reads back a different set is talking to a host that ignores the body, and shows no link. `POST /api/v1/phone/code` is gone: the route answers `405 method_not_allowed`.
 
 `POST /api/v1/phone/revoke` takes one JSON object, `{"phone": "0123456789abcdef"}` to revoke that Companion in every fleet the session proves, `{"phone": "...", "fleet": "f00000000e0bb"}` for one fleet, or `{"id": 3}` for a Companion with no label in this fleet. It answers `Phone` as it stands after, with `revoke`:
 
@@ -534,17 +530,17 @@ The Companion screens of Desktop and the Android app read every fleet the host s
 
 `revoked` holds the fleets where a record was removed; a fleet that held none is in neither list. `failed` holds the fleets the revoke could not reach, whose record of the Companion, if it has one, is still active: `reason` is `the fleet did not answer`, in fixed words, never the error's own text or a path. The answer is `200` when some or all failed, so a client reads `revoke.failed`; `warn` then carries the Board's sentence ("Revoked in hand. web could not be reached: … Press Revoke everywhere again when it is back."), and `receipt` is absent. Press Revoke everywhere again for the same Companion when the fleet is back: the call repeats safely, and a Companion already revoked is an empty report. Revoking an `id` that is not there is an empty report too.
 
-A paired Companion is refused on all four `/phone` paths: it manages no Companions. It ends only its own pairing, through [`POST /api/v1/session/revoke`](#signing-a-companion-out). The board reads what an answer needs before it acts, so every refusal below leaves everything as it was, and none mints a code or revokes a device. The answer to an action is built from that read, with the revoked records removed, not read again: a Companion that pairs or is seen in this fleet between the read and the answer is missing from that one answer, and the next read has it.
+A paired Companion is refused on all three `/phone` paths: it manages no Companions. It ends only its own pairing, through [`POST /api/v1/session/revoke`](#signing-a-companion-out). The board reads what an answer needs before it acts, so every refusal below leaves everything as it was, and none mints a link or revokes a device. The answer to an action is built from that read, with the revoked records removed, not read again: a Companion that pairs or is seen in this fleet between the read and the answer is missing from that one answer, and the next read has it.
 
-- `400 bad_request`: a body that is not one JSON object as above; for `code`, a `base` that is not `scheme://host` (no path, login, query or fragment); for `revoke`, a body without exactly one of `phone` (16 lowercase hex characters) and `id` (positive), or with `fleet` and no `phone`.
+- `400 bad_request`: a body that is not one JSON object as above (for `app`, nothing or an object with only `fleets`); for `revoke`, a body without exactly one of `phone` (16 lowercase hex characters) and `id` (positive), or with `fleet` and no `phone`.
 - `403 csrf_required`: no or a wrong `X-Hand-CSRF`.
-- `403 forbidden`: a paired Companion; a network board or a proxied request; for `code`, a fleet id the `fleets` list did not offer: one this session does not prove, or one beyond the 7 others a code may name; for `revoke`, a fleet that this session does not prove (revoke reaches every fleet the session proves, with no cap of 8).
+- `403 forbidden`: a paired Companion; a network board or a proxied request; for `app`, a fleet id the `fleets` list did not offer: one this session does not prove, or one beyond the 7 others a code may name; for `revoke`, a fleet that this session does not prove (revoke reaches every fleet the session proves, with no cap of 8).
 - `409 conflict`: `app` while the sidecar is not `ready` with a relay.
 - `500 internal`: the Companion list could not be read; the message names no path.
 
-The code and the app link are credentials: a Companion that holds either becomes a paired device of this fleet. They are returned only by these endpoints, to the host's session behind the same cookie, CSRF and loopback rules as every action, in `code.code` and `app.link` and nowhere else: not in `receipt`, `warn`, an error, the event stream, another endpoint, the database or a log. A client keeps them in memory, never logs or stores them, and stops showing them at `expires_at`. The `cursor` of `phone` fingerprints a keyed digest of the code, not the code, so it is safe to log.
+The app link is a credential: a Companion that holds it becomes a paired device of each fleet it names. It is returned only by these endpoints, to the host's session behind the same cookie, CSRF and loopback rules as every action, in `app.link` and nowhere else: not in `receipt`, `warn`, an error, the event stream, another endpoint, the database or a log. A client keeps it in memory, never logs or stores it, and stops showing it at `expires_at`. The `cursor` of `phone` fingerprints a keyed digest of the link's code, not the code, so it is safe to log.
 
-Poll `GET /api/v1/phone` every 2 seconds while a code or link shows, so the client learns when the Companion paired (the code leaves, the device arrives) or the time passed, sending the cursor it last read: an unchanged answer is `304`. Without a code showing it reads once when the screen opens and after each action, which already answers the fresh data.
+Poll `GET /api/v1/phone` every 2 seconds while a link shows, so the client learns when the Companion paired (the link leaves, the device arrives) or the time passed, sending the cursor it last read: an unchanged answer is `304`. Without a link showing it reads once when the screen opens and after each action, which already answers the fresh data.
 
 ### Signing a Companion out
 
@@ -608,7 +604,7 @@ The call is idempotent: a record that is already gone is success, so two racing 
 | `links` | `GET /api/v1/links` |
 | `mcp` | `GET /api/v1/mcp` and `POST /api/v1/mcp/default` |
 | `pair` | `POST /api/v1/pair` |
-| `phone` | `GET /api/v1/phone`, and its `code`, `app` and `revoke` actions |
+| `phone` | `GET /api/v1/phone`, and its `app` and `revoke` actions |
 | `skills` | `GET /api/v1/skills` and its `sync`, `update` and `propose` actions |
 | `skills_manage` | `POST /api/v1/skills/add` and `remove`, with the `https` source and its `review` step; a client that finds it missing (an older Board) draws no add or remove control |
 | `skills_sync` | a paired Companion may run `POST /api/v1/skills/sync` under the rules in [Skills](#skills) |
