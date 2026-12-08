@@ -84,7 +84,7 @@ func TestAPairedHostOnAnOlderBoardDrawsNoUpdateLine(t *testing.T) {
 	f := scopes(goldenFixture(t), "project/hand")
 	f.fleets[0].Host = "hostid"
 	_, tt := skillsApp(t, f)
-	mustText(t, tt, "This fleet is on a paired host. A paired Companion cannot change skills; use the host's Board.")
+	mustText(t, tt, "This fleet is on a paired host. A paired Companion cannot change skills; use the Hand window on the host.")
 	mustNotText(t, tt, "This board does not offer add or remove")
 }
 
@@ -108,7 +108,7 @@ func TestAPairedHostDrawsNoAddFormAndNoRemove(t *testing.T) {
 	f := scopes(goldenFixture(t), "project/hand")
 	f.fleets[0].Host = "hostid"
 	_, tt := manageApp(t, f)
-	mustText(t, tt, "This fleet is on a paired host. A paired Companion cannot change skills; use the host's Board.", "review", "notes")
+	mustText(t, tt, "This fleet is on a paired host. A paired Companion cannot change skills; use the Hand window on the host.", "review", "notes")
 	mustNotText(t, tt, "This board does not offer add or remove")
 	for _, gone := range []string{"Add a skill", "Source", "Remove", "Add", "Delete files"} {
 		if _, ok := tt.Find(gone); ok {

@@ -133,11 +133,6 @@ func (h fakeHand) calls(t *testing.T) []string {
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
 }
 
-func (h fakeHand) want(t *testing.T, argv ...string) {
-	t.Helper()
-	h.wantIn(t, h.home, argv...)
-}
-
 func (h fakeHand) wantIn(t *testing.T, dir string, argv ...string) {
 	t.Helper()
 	got := h.calls(t)

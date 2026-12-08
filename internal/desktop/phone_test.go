@@ -119,7 +119,7 @@ func TestThePhonePageWithNoCompanionsSaysSo(t *testing.T) {
 	}
 }
 
-func TestPairingCodeShowsWithCountdownLinkAndQR(t *testing.T) {
+func TestPairingCodeShowsWithCountdown(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(theme(dark), func(t *testing.T) {
 			m := phoneFixture(t)
@@ -128,11 +128,10 @@ func TestPairingCodeShowsWithCountdownLinkAndQR(t *testing.T) {
 			if len(m.codeReqs) != 1 || m.codeReqs[0].Base != phoneBase || len(m.codeReqs[0].Fleets) != 0 {
 				t.Fatalf("code requests = %+v", m.codeReqs)
 			}
-			mustText(t, tt, phoneCode, phoneLink, "5:00 left", "Copy link", "New code",
-				"Scan the code with the Companion's camera, or open this link on the Companion:",
-				"Or open "+phoneBase+"/"+fleetID+"/pair and type the code:")
-			if _, ok := tt.Find("QR code for the pairing link"); !ok {
-				t.Fatalf("no QR in %q", tt.Texts())
+			mustText(t, tt, phoneCode, "5:00 left", "Copy code", "New code", "Type this code on the Companion:")
+			mustNotText(t, tt, "Copy link")
+			if _, ok := tt.Find("QR code for the pairing link"); ok {
+				t.Fatalf("a QR for the pairing code in %q", tt.Texts())
 			}
 			tt.Scroll(600, 400, 0, 40)
 			tt.Frame()
@@ -172,16 +171,12 @@ func TestPairingCodeCountsDownAndIsClearedWhenItExpires(t *testing.T) {
 			*m.clock = m.clock.Add(90 * time.Second)
 			tt.Advance(time.Second)
 			tt.Frame()
-			mustText(t, tt, "3:30 left", phoneCode, phoneLink)
+			mustText(t, tt, "3:30 left", phoneCode)
 			*m.clock = m.clock.Add(3*time.Minute + 30*time.Second)
 			tt.Advance(time.Second)
 			tt.Frame()
 			mustNotText(t, tt, phoneCode)
-			mustNotText(t, tt, phoneLink)
-			mustNotText(t, tt, "Copy link")
-			if _, ok := tt.Find("QR code for the pairing link"); ok {
-				t.Fatal("the QR of an expired code is still on screen")
-			}
+			mustNotText(t, tt, "Copy code")
 			mustText(t, tt, "Show pairing code")
 			for _, s := range tt.Texts() {
 				if strings.Contains(s, phoneCode) {
@@ -195,32 +190,28 @@ func TestPairingCodeCountsDownAndIsClearedWhenItExpires(t *testing.T) {
 
 func TestAnExpiredCodeFromTheBoardIsNeverShown(t *testing.T) {
 	m := phoneFixture(t)
-	m.data.Code = &desktop.PhoneCode{Code: phoneCode, Link: phoneLink, URL: phoneBase + "/pair", Address: phoneBase,
+	m.data.Code = &desktop.PhoneCode{Code: phoneCode, Address: phoneBase,
 		Fleets: []desktop.PhoneFleetRef{{ID: fleetID, Name: "golden"}}, ExpiresAt: m.clock.Add(-time.Second).Format(time.RFC3339)}
 	_, tt := phoneTester(t, m, false)
 	mustNotText(t, tt, phoneCode)
-	mustNotText(t, tt, phoneLink)
-	if _, ok := tt.Find("QR code for the pairing link"); ok {
-		t.Fatal("a QR was drawn for a code that has expired")
-	}
 }
 
-func TestCopyLinkFillsTheClipboardOnlyOnTheClick(t *testing.T) {
+func TestCopyCodeFillsTheClipboardOnlyOnTheClick(t *testing.T) {
 	m := phoneFixture(t)
 	_, tt := phoneTester(t, m, false)
 	mint(t, tt)
 	if tt.Clipboard() != "" {
 		t.Fatalf("clipboard holds %q before any click", tt.Clipboard())
 	}
-	click(t, tt, "Copy link")
-	if tt.Clipboard() != phoneLink {
-		t.Fatalf("clipboard = %q, want the pairing link", tt.Clipboard())
+	click(t, tt, "Copy code")
+	if tt.Clipboard() != phoneCode {
+		t.Fatalf("clipboard = %q, want the pairing code", tt.Clipboard())
 	}
 	tt.Frame()
 	mustText(t, tt, "Copied")
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	mustText(t, tt, "Copy link")
+	mustText(t, tt, "Copy code")
 }
 
 func TestQRBytesMatchTheQRPackageForAFixedLink(t *testing.T) {
@@ -285,48 +276,27 @@ func qrModulesOnScreen(t *testing.T, tt *ui.Tester, label string, want [][]bool)
 	return wrong
 }
 
-func TestTheQRDrawnOnScreenIsTheQROfThePairingLink(t *testing.T) {
-	want := goldenQR(t)
+func TestTheQRDrawnOnScreenIsTheQROfTheAppLink(t *testing.T) {
+	want, err := qr.Matrix(appLink)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, dark := range []bool{false, true} {
 		t.Run(theme(dark), func(t *testing.T) {
 			m := phoneFixture(t)
 			_, tt := phoneTester(t, m, dark)
-			mint(t, tt)
-			tt.Scroll(600, 400, 0, 220)
+			click(t, tt, "Pair the Hand app")
 			tt.Frame()
-			if wrong := qrModulesOnScreen(t, tt, "QR code for the pairing link", want); wrong != 0 {
-				t.Fatalf("%d modules on screen differ from the QR of %s", wrong, "the fixed link")
+			tt.Scroll(600, 400, 0, 400)
+			tt.Frame()
+			if wrong := qrModulesOnScreen(t, tt, "QR code for the Hand app pairing link", want); wrong != 0 {
+				t.Fatalf("%d modules on screen differ from the QR of the app link", wrong)
 			}
 		})
 	}
 }
 
-func TestTheQRFollowsTheLinkWhenANewCodeReplacesTheOld(t *testing.T) {
-	m := phoneFixture(t)
-	_, tt := phoneTester(t, m, false)
-	mint(t, tt)
-	tt.Scroll(600, 400, 0, 220)
-	tt.Frame()
-	if wrong := qrModulesOnScreen(t, tt, "QR code for the pairing link", goldenQR(t)); wrong != 0 {
-		t.Fatalf("%d modules differ before the link changes", wrong)
-	}
-	other := phoneLink[:len(phoneLink)-1] + "Q"
-	m.mu.Lock()
-	m.link = other
-	m.mu.Unlock()
-	tt.Scroll(600, 400, 0, -4000)
-	tt.Frame()
-	click(t, tt, "New code")
-	tt.Frame()
-	mustText(t, tt, other)
-	tt.Scroll(600, 400, 0, 220)
-	tt.Frame()
-	if wrong := qrModulesOnScreen(t, tt, "QR code for the pairing link", goldenQR(t)); wrong == 0 {
-		t.Fatal("the QR still shows the old link after the link changed")
-	}
-}
-
-func TestThePairingLinkIsNeverLoggedPrintedOrKeptAfterTheCodeIsGone(t *testing.T) {
+func TestThePairingCodeIsNeverLoggedPrintedOrKeptAfterTheCodeIsGone(t *testing.T) {
 	var buf bytes.Buffer
 	old := slog.Default()
 	var jbuf bytes.Buffer
@@ -336,13 +306,13 @@ func TestThePairingLinkIsNeverLoggedPrintedOrKeptAfterTheCodeIsGone(t *testing.T
 	m := phoneFixture(t)
 	app, tt := phoneTester(t, m, false)
 	mint(t, tt)
-	click(t, tt, "Copy link")
+	click(t, tt, "Copy code")
 	d, err := m.Phone(nil, fleetID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	slog.Info("phone", "data", d, "code", d.Code.Code, "link", d.Code.Link)
-	jlog.Info("phone", "data", d, "code", d.Code.Code, "link", d.Code.Link)
+	slog.Info("phone", "data", d, "code", d.Code.Code)
+	jlog.Info("phone", "data", d, "code", d.Code.Code)
 	raw, err := json.Marshal(d)
 	if err != nil {
 		t.Fatal(err)
@@ -350,11 +320,11 @@ func TestThePairingLinkIsNeverLoggedPrintedOrKeptAfterTheCodeIsGone(t *testing.T
 	for _, s := range []string{
 		string(raw),
 		jbuf.String(),
-		fmt.Sprintf("%v %+v %#v %s", d, d, d, d.Code.Link),
+		fmt.Sprintf("%v %+v %#v", d, d, d),
 		fmt.Sprintf("%v %+v %#v", *d.Code, *d.Code, *d.Code),
 		buf.String(),
 	} {
-		if strings.Contains(s, phoneCode) || strings.Contains(s, "K7QM3") || strings.Contains(s, "host.example/"+fleetID+"/pair#") {
+		if strings.Contains(s, phoneCode) || strings.Contains(s, "K7QM3") {
 			t.Fatalf("a secret reached output: %q", s)
 		}
 	}
@@ -590,7 +560,7 @@ func TestAReadStartedBeforeAnActionIsDroppedWhenItLandsAfter(t *testing.T) {
 			click(t, tt, "Address the Companion opens")
 			tt.Type(phoneBase)
 			click(t, tt, "Show pairing code")
-			run(func() bool { tt.Frame(); return tt.HasText(phoneLink) })
+			run(func() bool { tt.Frame(); return tt.HasText(phoneCode) })
 			m.mu.Lock()
 			m.data.Code = nil
 			m.mu.Unlock()
@@ -606,7 +576,7 @@ func TestAReadStartedBeforeAnActionIsDroppedWhenItLandsAfter(t *testing.T) {
 				break
 			}
 			tt.Frame()
-			mustText(t, tt, phoneLink)
+			mustText(t, tt, phoneCode)
 		})
 	}
 }
@@ -749,19 +719,6 @@ func TestAnUnreachableFleetIsNamedAboveTheList(t *testing.T) {
 	mustText(t, tt, "kiln could not be reached, so its Companions are not listed here.")
 }
 
-func TestAPlainHTTPAddressCarriesItsWarning(t *testing.T) {
-	const warning = "This address is plain HTTP on a network. The code and the Companion's session cross it unencrypted unless the tunnel encrypts them, as SSH and WireGuard do."
-	m := phoneFixture(t)
-	_, tt := phoneTester(t, m, false)
-	mint(t, tt)
-	mustNotText(t, tt, warning)
-	m2 := phoneFixture(t)
-	m2.plain = true
-	_, tt2 := phoneTester(t, m2, true)
-	mint(t, tt2)
-	mustText(t, tt2, warning)
-}
-
 func TestTheCompanionRailItemOpensThePhonePage(t *testing.T) {
 	m := phoneFixture(t)
 	inUTC(t)
@@ -784,13 +741,18 @@ func TestScenesTheCompanionPage(t *testing.T) {
 			mint(t, tt)
 			tt.Scroll(600, 400, 0, 40)
 			tt.Frame()
-			mustInk(t, tt, phoneCode, "Copy link")
+			mustInk(t, tt, phoneCode, "Copy code")
 		},
-		"116-companion-qr": func(t *testing.T, m *phoneModel, tt *ui.Tester) {
-			mint(t, tt)
-			tt.Scroll(600, 400, 0, 220)
+		"116-companion-app-qr": func(t *testing.T, m *phoneModel, tt *ui.Tester) {
+			click(t, tt, "Pair the Hand app")
 			tt.Frame()
-			if wrong := qrModulesOnScreen(t, tt, "QR code for the pairing link", goldenQR(t)); wrong != 0 {
+			tt.Scroll(600, 400, 0, 400)
+			tt.Frame()
+			want, err := qr.Matrix(appLink)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wrong := qrModulesOnScreen(t, tt, "QR code for the Hand app pairing link", want); wrong != 0 {
 				t.Fatalf("%d modules differ", wrong)
 			}
 		},
@@ -837,7 +799,7 @@ func TestScenesTheCompanionPage(t *testing.T) {
 	}
 }
 
-func TestLeavingThePageDropsTheCodeAndTheQR(t *testing.T) {
+func TestLeavingThePageDropsTheCode(t *testing.T) {
 	m := phoneFixture(t)
 	app, tt := phoneTester(t, m, false)
 	mint(t, tt)
@@ -850,23 +812,23 @@ func TestLeavingThePageDropsTheCodeAndTheQR(t *testing.T) {
 	}
 }
 
-func TestAnExpiredCodeInAReplyLeavesNoQRBehind(t *testing.T) {
+func TestAnExpiredCodeInAReplyLeavesNothingBehind(t *testing.T) {
 	m := phoneFixture(t)
-	m.data.Code = &desktop.PhoneCode{Code: phoneCode, Link: phoneLink, URL: phoneBase + "/pair", Address: phoneBase,
+	m.data.Code = &desktop.PhoneCode{Code: phoneCode, Address: phoneBase,
 		Fleets: []desktop.PhoneFleetRef{{ID: fleetID, Name: "golden"}}, ExpiresAt: m.clock.Add(-time.Second).Format(time.RFC3339)}
 	m.data.App = &desktop.PhoneApp{Link: appLink, ExpiresAt: m.clock.Add(-time.Second).Format(time.RFC3339)}
 	app, _ := phoneTester(t, m, false)
 	if desktop.PhoneHeld(app) {
-		t.Fatal("an expired reply left a code, link or QR in memory")
+		t.Fatal("an expired reply left a code or link in memory")
 	}
 }
 
-func TestCopyLinkAfterTheCodeExpiredWritesNothing(t *testing.T) {
+func TestCopyCodeAfterTheCodeExpiredWritesNothing(t *testing.T) {
 	m := phoneFixture(t)
 	_, tt := phoneTester(t, m, false)
 	mint(t, tt)
 	*m.clock = m.clock.Add(10 * time.Minute)
-	click(t, tt, "Copy link")
+	click(t, tt, "Copy code")
 	if tt.Clipboard() != "" {
 		t.Fatalf("clipboard = %q after the code expired", tt.Clipboard())
 	}
@@ -944,18 +906,15 @@ func TestAnEmptyListWithAnUnreachableFleetDoesNotClaimNoneArePaired(t *testing.T
 }
 
 func codeOnScreen(tt *ui.Tester) bool {
-	if _, ok := tt.Find("QR code for the pairing link"); ok {
-		return true
-	}
 	for _, s := range tt.Texts() {
-		if strings.Contains(s, phoneCode) || strings.Contains(s, "pair#") || s == "Copy link" {
+		if strings.Contains(s, phoneCode) || s == "Copy code" {
 			return true
 		}
 	}
 	return false
 }
 
-func TestOpeningAPageOverTheCompanionPageDropsTheCodeLinkAndQR(t *testing.T) {
+func TestOpeningAPageOverTheCompanionPageDropsTheCode(t *testing.T) {
 	cases := []struct {
 		name string
 		open func(*desktop.App)
@@ -982,11 +941,11 @@ func TestOpeningAPageOverTheCompanionPageDropsTheCodeLinkAndQR(t *testing.T) {
 					t.Fatalf("%s did not leave the Companion page", tc.name)
 				}
 				if desktop.PhoneHeld(app) {
-					t.Fatal("the code, link or QR is still held under the opened page")
+					t.Fatal("the code is still held under the opened page")
 				}
 				tt.Frame()
 				if codeOnScreen(tt) {
-					t.Fatal("the code, link or QR shows with a page open over the Companion page")
+					t.Fatal("the code shows with a page open over the Companion page")
 				}
 				if !tc.back {
 					return
@@ -994,7 +953,7 @@ func TestOpeningAPageOverTheCompanionPageDropsTheCodeLinkAndQR(t *testing.T) {
 				app.CloseViewer()
 				tt.Frame()
 				if desktop.PhoneHeld(app) || codeOnScreen(tt) {
-					t.Fatal("the closed viewer brought the code, link or QR back with no read")
+					t.Fatal("the closed viewer brought the code back with no read")
 				}
 				mustText(t, tt, "The board could not be read")
 			})

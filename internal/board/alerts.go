@@ -40,7 +40,7 @@ type alertFeed struct {
 
 func (b *Board) alertFeed(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		b.failNeutral(w, http.StatusForbidden, "The alert feed is not served to requests from other sites.")
+		b.failWith(w, http.StatusForbidden, "The alert feed is not served to requests from other sites.")
 		return
 	}
 	ctx := r.Context()
@@ -100,7 +100,7 @@ func (b *Board) alertFeed(w http.ResponseWriter, r *http.Request) {
 			rows = rows[:min(len(rows), alertBatch)]
 			feed.Cursor = rows[len(rows)-1].Seq
 			if !b.stillSignedIn(ctx) {
-				b.failNeutral(w, http.StatusForbidden, sessionFaults(companionGone, true))
+				b.failWith(w, http.StatusForbidden, sessionFaults(companionGone, true))
 				return
 			}
 			if stamp {
@@ -124,7 +124,7 @@ func (b *Board) alertFeed(w http.ResponseWriter, r *http.Request) {
 		case <-tick.C:
 		}
 		if !b.stillSignedIn(ctx) {
-			b.failNeutral(w, http.StatusForbidden, sessionFaults(companionGone, true))
+			b.failWith(w, http.StatusForbidden, sessionFaults(companionGone, true))
 			return
 		}
 	}

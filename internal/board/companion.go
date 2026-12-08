@@ -412,18 +412,6 @@ func cleanBase(raw string) (string, error) {
 	return u.Scheme + "://" + u.Host, nil
 }
 
-func plainHTTP(base string) bool {
-	u, _ := url.Parse(base)
-	if u == nil || u.Scheme != "http" {
-		return false
-	}
-	if u.Hostname() == "localhost" {
-		return false
-	}
-	ip := net.ParseIP(u.Hostname())
-	return ip == nil || !ip.IsLoopback()
-}
-
 type fleetChoice struct {
 	ID, Name        string
 	Current, Ticked bool
@@ -518,10 +506,10 @@ var pairFailure = map[pairResult]struct {
 	status     int
 	code, text string
 }{
-	pairWrong:   {http.StatusForbidden, "wrong_code", "That code is not right. Check it against the one on the Board, or show a new code there."},
-	pairExpired: {http.StatusForbidden, "code_expired", "That code has expired. A code works for 5 minutes. Show a new code on the Board."},
-	pairUsed:    {http.StatusForbidden, "code_used", "That code was already used. A code works once. Show a new code on the Board."},
-	pairBurned:  {http.StatusForbidden, "codes_cancelled", "Too many wrong codes. Every code was cancelled. Show a new code on the Board."},
+	pairWrong:   {http.StatusForbidden, "wrong_code", "That code is not right. Check it against the one in the Hand window on the host, or show a new code there."},
+	pairExpired: {http.StatusForbidden, "code_expired", "That code has expired. A code works for 5 minutes. Show a new code in the Hand window on the host."},
+	pairUsed:    {http.StatusForbidden, "code_used", "That code was already used. A code works once. Show a new code in the Hand window on the host."},
+	pairBurned:  {http.StatusForbidden, "codes_cancelled", "Too many wrong codes. Every code was cancelled. Show a new code in the Hand window on the host."},
 	pairBlocked: {http.StatusTooManyRequests, "rate_limited", "Too many wrong codes from this Companion. Wait a minute, then try again."},
 }
 

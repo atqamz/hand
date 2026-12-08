@@ -41,7 +41,6 @@ type waiting struct {
 	Excerpt          string
 	Cut              bool
 	Prompt           prompt
-	Command          string
 	Refused          bool
 }
 
@@ -403,12 +402,9 @@ type check struct {
 	Agent      string
 	Attempt    *state.Attempt
 	FinishedAt string
-	Clock      string
 	Delivered  *Deliverable
 	Waits      *state.Timer
 	Asked      int
-	Depth      int
-	Under      int64
 	Subs       int
 }
 

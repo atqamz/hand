@@ -395,8 +395,6 @@ func layoutScenes() []layoutScene {
 	}
 }
 
-func always(int) bool { return true }
-
 func narrow(width int) bool { return width < 900 }
 
 func menuButton(width int) string {

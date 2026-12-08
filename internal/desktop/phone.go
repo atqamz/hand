@@ -53,10 +53,7 @@ type PhoneFleetRef struct {
 
 type PhoneCode struct {
 	Code      Secret          `json:"code"`
-	Link      Secret          `json:"link"`
-	URL       string          `json:"url"`
 	Address   string          `json:"address"`
-	PlainHTTP bool            `json:"plain_http,omitempty"`
 	Fleets    []PhoneFleetRef `json:"fleets"`
 	ExpiresAt string          `json:"expires_at"`
 }

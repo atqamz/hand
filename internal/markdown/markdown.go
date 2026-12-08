@@ -14,8 +14,6 @@ import (
 const maxPaths = 50
 
 type opts struct {
-	refs  string
-	doc   bool
 	site  bool
 	local func(path string) string
 	left  *int
@@ -23,11 +21,11 @@ type opts struct {
 }
 
 func Render(text string, local func(path string) string) template.HTML {
-	return render(text, opts{local: local}, nil)
+	return render(text, opts{local: local})
 }
 
 func RenderSite(text string) template.HTML {
-	return render(text, opts{site: true}, nil)
+	return render(text, opts{site: true})
 }
 
 type Slugger struct{ seen map[string]int }
@@ -37,18 +35,10 @@ func NewSlugger() *Slugger {
 }
 
 func RenderSiteWith(text string, slugs *Slugger) template.HTML {
-	return render(text, opts{site: true, slugs: slugs}, nil)
+	return render(text, opts{site: true, slugs: slugs})
 }
 
-func RenderRefs(text, base string, title, local func(string) string) template.HTML {
-	return render(text, opts{refs: base + "/ref/", local: local}, title)
-}
-
-func RenderDoc(text string, local func(string) string) template.HTML {
-	return render(text, opts{doc: true, local: local}, nil)
-}
-
-func render(text string, o opts, title func(ref string) string) template.HTML {
+func render(text string, o opts) template.HTML {
 	lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
 	left := maxPaths
 	o.left = &left
@@ -57,14 +47,8 @@ func render(text string, o opts, title func(ref string) string) template.HTML {
 	}
 	var b strings.Builder
 	blocks(&b, lines, true, o, 0)
-	return template.HTML(titled(b.String(), title))
+	return template.HTML(b.String())
 }
-
-func Inline(text string) template.HTML {
-	return template.HTML(inline(strings.Join(strings.Fields(text), " "), false, opts{}))
-}
-
-var refLink = regexp.MustCompile(`<a class="ref" href="([^"]*)">([a-z][0-9]+)</a>`)
 
 var linkDest = regexp.MustCompile(`\]\([^)]*\)`)
 
@@ -88,22 +72,6 @@ func (s *Slugger) slug(text string) string {
 	}
 	s.seen[slug] = 1
 	return slug
-}
-
-const docID = "doc-"
-
-func titled(out string, title func(ref string) string) string {
-	if title == nil {
-		return out
-	}
-	return refLink.ReplaceAllStringFunc(out, func(m string) string {
-		sub := refLink.FindStringSubmatch(m)
-		t := title(sub[2])
-		if t == "" {
-			return m
-		}
-		return `<a class="ref" href="` + sub[1] + `" title="` + html.EscapeString(t) + `">` + sub[2] + `</a>`
-	})
 }
 
 const maxListDepth = 6
@@ -139,12 +107,8 @@ func blocks(b *strings.Builder, lines []string, quotes bool, refs opts, depth in
 			}
 			text := strings.TrimSpace(line[heading(line):])
 			b.WriteString("<" + tag)
-			if refs.doc || refs.site {
-				id := refs.slugs.slug(text)
-				if refs.doc {
-					id = docID + id
-				}
-				b.WriteString(` id="` + id + `"`)
+			if refs.site {
+				b.WriteString(` id="` + refs.slugs.slug(text) + `"`)
 			}
 			b.WriteString(">" + inline(text, true, refs) + "</" + tag + ">")
 			i++
@@ -318,7 +282,7 @@ func list(b *strings.Builder, lines []string, i int, tag string, ordered bool, r
 	}
 	b.WriteString(open)
 	for i < len(lines) && item(lines[i], ordered) != "" {
-		if class, label, rest := task(item(lines[i], ordered)); (refs.doc || refs.site) && class != "" {
+		if class, label, rest := task(item(lines[i], ordered)); refs.site && class != "" {
 			b.WriteString(`<li class="` + class + `"><span class="sr">` + label + "</span>" + inline(rest, true, refs))
 		} else {
 			b.WriteString("<li>" + inline(item(lines[i], ordered), true, refs))
@@ -459,14 +423,14 @@ func (sc scan) marker(i int) (string, int) {
 		} else if j < 0 {
 			sc.dead[rest[:1]] = true
 		}
-	case strings.HasPrefix(rest, "![") && links && (sc.o.doc || sc.o.site) && !sc.dead["["]:
+	case strings.HasPrefix(rest, "![") && links && sc.o.site && !sc.dead["["]:
 		if out, n := picture(rest[1:]); n > 0 {
 			return out, n + 1
 		} else if n < 0 {
 			sc.dead["["] = true
 		}
 	case rest[0] == '[' && links && !sc.dead["["]:
-		if out, n := link(rest, sc.o.doc, sc.o.site); n > 0 {
+		if out, n := link(rest, sc.o.site); n > 0 {
 			return out, n
 		} else if n < 0 {
 			sc.dead["["] = true
@@ -479,10 +443,6 @@ func (sc scan) marker(i int) (string, int) {
 		p := rest[:PathAt(s, i)]
 		if href := sc.path(p); href != "" {
 			return pathLink(href, html.EscapeString(p)), len(p)
-		}
-	case sc.o.refs != "":
-		if n := RefAt(s, i); n > 0 {
-			return `<a class="ref" href="` + html.EscapeString(sc.o.refs+rest[:n]) + `">` + rest[:n] + `</a>`, n
 		}
 	}
 	return "", 0
@@ -547,7 +507,7 @@ func closing(s string, i int) int {
 	return -1
 }
 
-func link(rest string, doc, site bool) (string, int) {
+func link(rest string, site bool) (string, int) {
 	mid := strings.Index(rest, "](")
 	if mid < 0 {
 		return "", -1
@@ -560,17 +520,7 @@ func link(rest string, doc, site bool) (string, int) {
 		return "", -1
 	}
 	u := rest[mid+2 : mid+2+end]
-	if doc && relative(u) {
-		if base, frag, ok := strings.Cut(u, "#"); ok && frag != "" && (strings.HasSuffix(strings.ToLower(base), ".md") || strings.HasSuffix(strings.ToLower(base), ".markdown")) {
-			u = base + "#" + docID + frag
-		}
-		return `<a href="` + html.EscapeString(u) + `">` + inline(rest[1:mid], false, opts{}) + "</a>", mid + 3 + end
-	}
 	if site && relative(u) {
-		return `<a href="` + html.EscapeString(u) + `">` + inline(rest[1:mid], false, opts{}) + "</a>", mid + 3 + end
-	}
-	if doc && strings.HasPrefix(u, "#") {
-		u = "#" + docID + u[1:]
 		return `<a href="` + html.EscapeString(u) + `">` + inline(rest[1:mid], false, opts{}) + "</a>", mid + 3 + end
 	}
 	if site && strings.HasPrefix(u, "#") {

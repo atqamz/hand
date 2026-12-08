@@ -21,17 +21,14 @@ type taskGroup struct {
 }
 
 type tasksView struct {
-	Base          string
-	Live          bool
-	Multi         bool
 	All           bool
 	Groups        []taskGroup
 	Hidden        int
 	FinishedCount int
 }
 
-func (b *Board) buildTasks(ctx context.Context, q url.Values, f facts, c viewContext, live bool) (tasksView, error) {
-	v := tasksView{Base: c.Base, Live: live, Multi: c.Multi, All: q.Get("all") == "1"}
+func (b *Board) buildTasks(ctx context.Context, q url.Values, f facts) (tasksView, error) {
+	v := tasksView{All: q.Get("all") == "1"}
 	groups := []string{state.StatusActive, state.StatusInbox}
 	if v.All {
 		groups = append(groups, state.StatusDone, state.StatusAbandoned)
@@ -125,31 +122,27 @@ func nest(checks []check, subs map[int64]int, exists func(int64) bool) []check {
 			kids[p] = append(kids[p], c)
 			continue
 		}
-		if p != 0 && exists(p) {
-			c.Under = p
-		}
 		roots = append(roots, c)
 	}
 	out := make([]check, 0, len(checks))
 	seen := make(map[int64]bool, len(checks))
-	var walk func(c check, depth int)
-	walk = func(c check, depth int) {
+	var walk func(c check)
+	walk = func(c check) {
 		if seen[c.Task.ID] {
 			return
 		}
 		seen[c.Task.ID] = true
-		c.Depth = depth
 		out = append(out, c)
 		for _, k := range kids[c.Task.ID] {
-			walk(k, depth+1)
+			walk(k)
 		}
 	}
 	for _, c := range roots {
-		walk(c, 0)
+		walk(c)
 	}
 	for _, c := range checks {
 		c.Subs = subs[c.Task.ID]
-		walk(c, 0)
+		walk(c)
 	}
 	return out
 }
@@ -209,9 +202,6 @@ func (b *Board) buildArchive(ctx context.Context, v url.Values) (archiveView, er
 		day := local.Format(time.DateOnly)
 		if n := len(out.Groups); n == 0 || out.Groups[n-1].Day != day {
 			out.Groups = append(out.Groups, taskGroup{Day: day, Name: local.Format("Mon 2 Jan MST")})
-		}
-		if c.FinishedAt != "" {
-			c.Clock = parse(c.FinishedAt).In(b.zone()).Format("15:04")
 		}
 		g := &out.Groups[len(out.Groups)-1]
 		g.Checks, g.Count = append(g.Checks, c), g.Count+1

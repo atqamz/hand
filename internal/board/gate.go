@@ -11,7 +11,7 @@ import (
 //go:embed landing.html
 var landing []byte
 
-const pagesOffText = "The Board has no web pages. Use Hand Desktop or the Android app.\n"
+const noPagesText = "The Board has no web pages. Use Hand Desktop or the Android app.\n"
 
 func pageGated(rest string) bool {
 	return !apiPath(rest) && rest != "/alerts/feed" && rest != "/sw.js"
@@ -27,7 +27,7 @@ func navigation(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-func pagesOff(w http.ResponseWriter, r *http.Request) {
+func noPages(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if navigation(r) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -37,5 +37,5 @@ func pagesOff(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusGone)
-	_, _ = io.WriteString(w, pagesOffText)
+	_, _ = io.WriteString(w, noPagesText)
 }

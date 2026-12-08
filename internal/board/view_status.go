@@ -70,7 +70,6 @@ type supervisorView struct {
 	DropRef        string
 	Switchable     bool
 	Current        *harnessChoice
-	OtherHarnesses []harnessChoice
 	ModelNote      string
 	AgentState     string
 	ComposerHint   string
@@ -78,14 +77,6 @@ type supervisorView struct {
 	Line           string
 	Held           bool
 	paneState
-}
-
-type viewContext struct {
-	Controls bool
-	Base     string
-	Token    string
-	Session  string
-	Multi    bool
 }
 
 func (b *Board) buildSupervisor(ctx context.Context, q url.Values) (supervisorView, error) {
@@ -135,7 +126,6 @@ func (b *Board) buildSupervisor(ctx context.Context, q url.Values) (supervisorVi
 			v.Switchable = true
 			current := b.picker(sup.Harness)
 			v.Current = &current
-			v.OtherHarnesses = b.choices(sup.Harness)
 			note, err := b.st.ModelNote(ctx, state.SupervisorRef(sup.ID), sup.Model, sup.Effort)
 			if err != nil {
 				return v, err
@@ -144,7 +134,7 @@ func (b *Board) buildSupervisor(ctx context.Context, q url.Values) (supervisorVi
 		}
 	}
 	if v.Pick {
-		v.StartHarnesses = b.choices("")
+		v.StartHarnesses = b.choices()
 		if ok {
 			prefill(v.StartHarnesses, sup)
 		}
@@ -162,7 +152,6 @@ type statusView struct {
 	WorstText   string
 	WorstWord   string
 	WorstCount  int
-	NeedsHref   string
 }
 
 func (b *Board) readGauge(ctx context.Context) (gaugeView, int) {

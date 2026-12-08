@@ -15,9 +15,9 @@ import (
 	"time"
 )
 
-func peerCall(t *testing.T, peer, secret, method, p string, body any, cookies []*http.Cookie) (int, string) {
+func peerRequest(t *testing.T, addr, preface, method, p string, body any, cookies []*http.Cookie) (int, string, error) {
 	t.Helper()
-	conn, err := net.Dial("tcp", peer)
+	conn, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,22 +41,31 @@ func peerCall(t *testing.T, peer, secret, method, p string, body any, cookies []
 	for _, ck := range cookies {
 		req.AddCookie(ck)
 	}
-	if _, err := io.WriteString(conn, "HAND-PEER 1 "+peerID+" "+secret+"\n"); err != nil {
+	if _, err := io.WriteString(conn, preface); err != nil {
 		t.Fatal(err)
 	}
 	if err := req.Write(conn); err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	res, err := http.ReadResponse(bufio.NewReader(conn), req)
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	defer res.Body.Close()
 	out, err := io.ReadAll(res.Body)
 	if err != nil {
+		return 0, "", err
+	}
+	return res.StatusCode, string(out), nil
+}
+
+func peerCall(t *testing.T, peer, secret, method, p string, body any, cookies []*http.Cookie) (int, string) {
+	t.Helper()
+	status, out, err := peerRequest(t, peer, "HAND-PEER 1 "+peerID+" "+secret+"\n", method, p, body, cookies)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return res.StatusCode, string(out)
+	return status, out
 }
 
 func TestOneCodePairsAPhoneWithSeveralFleetsAndARevokeReachesEachThroughTheRealBoard(t *testing.T) {

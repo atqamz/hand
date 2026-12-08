@@ -39,7 +39,6 @@ type parsed struct {
 	Name       *string `json:"name"`
 	Fleet      string  `json:"fleet"`
 	Code       string  `json:"code"`
-	OpenPath   string  `json:"open_path"`
 }
 
 func encode(s string) string {
@@ -161,7 +160,6 @@ func parse(link string) (parsed, string) {
 		return p, "code"
 	}
 	p = parsed{Version: 1, EndpointID: values["e"], Fleet: values["f"], Code: values["c"]}
-	p.OpenPath = "/" + p.Fleet + "/pair#" + p.Code
 	if r, ok := values["r"]; ok {
 		url, good := validRelay(r)
 		if !good {

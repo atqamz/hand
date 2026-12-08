@@ -46,10 +46,7 @@ type APIPhoneDevice struct {
 
 type APIPhoneCode struct {
 	Code      string     `json:"code"`
-	Link      string     `json:"link"`
-	URL       string     `json:"url"`
 	Address   string     `json:"address"`
-	PlainHTTP bool       `json:"plain_http,omitempty"`
 	Fleets    []APIFleet `json:"fleets"`
 	ExpiresAt string     `json:"expires_at"`
 }
@@ -152,8 +149,7 @@ func (b *Board) apiPhoneDataFrom(ctx context.Context, own []PhoneRecord) APIPhon
 }
 
 func (b *Board) apiPhoneCode(ctx context.Context, code string, live pairCode) *APIPhoneCode {
-	url := live.base + b.o.Base + "/pair"
-	out := &APIPhoneCode{Code: code, Link: url + "#" + code, URL: url, Address: live.base, PlainHTTP: plainHTTP(live.base), Fleets: []APIFleet{}, ExpiresAt: apiClock(live.until)}
+	out := &APIPhoneCode{Code: code, Address: live.base, Fleets: []APIFleet{}, ExpiresAt: apiClock(live.until)}
 	names := b.fleetNames(ctx, live.fleets)
 	for i, id := range live.fleets {
 		out.Fleets = append(out.Fleets, APIFleet{ID: id, Name: names[i]})
@@ -166,7 +162,7 @@ func (b *Board) apiPhoneCode(ctx context.Context, code string, live pairCode) *A
 func (b *Board) apiPhoneFingerprint(v APIPhone) uint64 {
 	if v.Code != nil {
 		c := *v.Code
-		c.Code, c.Link = b.mac("phone-code:"+c.Code), ""
+		c.Code = b.mac("phone-code:" + c.Code)
 		v.Code = &c
 	}
 	if v.App != nil {

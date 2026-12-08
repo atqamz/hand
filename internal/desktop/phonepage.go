@@ -24,9 +24,9 @@ const (
 	phoneQuiet     = 4
 	phoneQRMax     = 280
 	phoneBaseHint  = "Type the address your Companion opens, like https://host.example"
-	phoneTooLong   = "The link is too long for a QR code. Copy the link, or open the address and type the code."
+	phoneTooLong   = "The link is too long for a QR code. Copy the link."
 	phoneOld       = "Update hand on the host and restart its Board to pair and manage Companions here."
-	phoneRemote    = "This fleet is on a paired host. A paired Companion cannot manage Companions; use the host's Board."
+	phoneRemote    = "This fleet is on a paired host. A paired Companion cannot manage Companions; use the host's Hand window."
 )
 
 type phoneTick struct {
@@ -61,7 +61,7 @@ type phoneState struct {
 	ticks       []phoneTick
 	confirm     string
 	note        *phoneNote
-	qr, appQR   phoneQR
+	appQR       phoneQR
 	scroll      ui.ScrollState
 	fails, skip int
 	tick        int
@@ -121,7 +121,7 @@ func (a *App) phoneApp() *PhoneApp {
 
 func (a *App) expirePhone() {
 	if a.ph.data.Code != nil && a.phoneCode() == nil {
-		a.ph.data.Code, a.ph.qr = nil, phoneQR{}
+		a.ph.data.Code = nil
 	}
 	if a.ph.data.App != nil && a.phoneApp() == nil {
 		a.ph.data.App, a.ph.appQR = nil, phoneQR{}
@@ -172,14 +172,10 @@ func (a *App) setPhone(d Phone) {
 		a.ph.base = d.Code.Address
 	}
 	a.expirePhone()
-	var code, app Secret
-	if a.ph.data.Code != nil {
-		code = a.ph.data.Code.Link
-	}
+	var app Secret
 	if a.ph.data.App != nil {
 		app = a.ph.data.App.Link
 	}
-	a.ph.qr = phoneQRFor(a.ph.qr, code)
 	a.ph.appQR = phoneQRFor(a.ph.appQR, app)
 }
 
@@ -555,8 +551,7 @@ func (a *App) phoneActState(c *ui.Context, p palette, kind, busy string) {
 	}
 }
 
-func (a *App) phoneCopy(c *ui.Context, k kit.Colors, key string, link Secret, expires string) {
-	label := "Copy link"
+func (a *App) phoneCopy(c *ui.Context, k kit.Colors, key, label string, secret Secret, expires string) {
 	if a.copiedKey == key && !a.copiedAt.IsZero() && c.Now().Sub(a.copiedAt) < copyReceipt {
 		label = "Copied"
 	}
@@ -565,7 +560,7 @@ func (a *App) phoneCopy(c *ui.Context, k kit.Colors, key string, link Secret, ex
 			a.expirePhone()
 			return
 		}
-		c.WriteClipboard(link.Reveal())
+		c.WriteClipboard(secret.Reveal())
 		a.copiedKey, a.copiedAt = key, c.Now()
 		c.After(copyReceipt)
 	}
@@ -628,31 +623,18 @@ func (a *App) phoneUntil(c *ui.Context, p palette, expires, what string) {
 }
 
 func (a *App) phoneCodeBlock(c *ui.Context, k kit.Colors, p palette, code *PhoneCode) {
-	ui.Row(c).Gap(kit.Space16).AlignItems(ui.Start).Label("pairing code").Children(func() {
-		a.phoneQRView(c, p, a.ph.qr, "QR code for the pairing link")
-		ui.Column(c).Gap(kit.Space8).Grow(1).MinWidth(0).Children(func() {
-			lead := "On the Companion, open this link:"
-			if a.ph.qr.bmp != nil {
-				lead = "Scan the code with the Companion's camera, or open this link on the Companion:"
+	ui.Column(c).Gap(kit.Space8).Label("pairing code").Children(func() {
+		ui.Text(c, "Type this code on the Companion:").FontSize(kit.Body.Size)
+		ui.Text(c, code.Code.Reveal()).Font(kit.Mono).FontSize(kit.Display.Size).Bold().Selectable()
+		a.phoneCopy(c, k, "phone:copy", "Copy code", code.Code, code.ExpiresAt)
+		if len(code.Fleets) > 1 {
+			names := make([]string, len(code.Fleets))
+			for i, f := range code.Fleets {
+				names[i] = f.Name
 			}
-			ui.Text(c, lead).FontSize(kit.Body.Size)
-			ui.Text(c, code.Link.Reveal()).Font(kit.Mono).FontSize(kit.Meta.Size).Selectable()
-			a.phoneCopy(c, k, "phone:copy", code.Link, code.ExpiresAt)
-			ui.Text(c, "Or open "+code.URL+" and type the code:").FontSize(kit.Body.Size)
-			ui.Text(c, code.Code.Reveal()).Font(kit.Mono).FontSize(kit.Display.Size).Bold().Selectable()
-			if len(code.Fleets) > 1 {
-				names := make([]string, len(code.Fleets))
-				for i, f := range code.Fleets {
-					names[i] = f.Name
-				}
-				ui.Text(c, "It pairs the Companion with "+joinNames(names)+".").FontSize(kit.Body.Size)
-			}
-			a.phoneUntil(c, p, code.ExpiresAt, "It works once,")
-			if code.PlainHTTP {
-				ui.Text(c, "This address is plain HTTP on a network. The code and the Companion's session cross it unencrypted unless the tunnel encrypts them, as SSH and WireGuard do.").
-					FontSize(kit.Meta.Size).TextColor(p.wait)
-			}
-		})
+			ui.Text(c, "It pairs the Companion with "+joinNames(names)+".").FontSize(kit.Body.Size)
+		}
+		a.phoneUntil(c, p, code.ExpiresAt, "It works once,")
 	})
 }
 
@@ -683,7 +665,7 @@ func (a *App) phoneAppPair(c *ui.Context, k kit.Colors, p palette, d Phone) {
 			ui.Column(c).Gap(kit.Space8).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, "Scan the code with the Hand app, or open this link on the Companion:").FontSize(kit.Body.Size)
 				ui.Text(c, app.Link.Reveal()).Font(kit.Mono).FontSize(kit.Meta.Size).Selectable()
-				a.phoneCopy(c, k, "phone:app:copy", app.Link, app.ExpiresAt)
+				a.phoneCopy(c, k, "phone:app:copy", "Copy link", app.Link, app.ExpiresAt)
 				a.phoneUntil(c, p, app.ExpiresAt, "It pairs one Companion with this fleet, once,")
 				ui.Text(c, "A QR code that may have leaked is worth revoking after the Companion pairs.").
 					FontSize(kit.Meta.Size).TextColor(p.neutral)

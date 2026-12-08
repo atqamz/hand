@@ -48,7 +48,7 @@ func skillsServer(t *testing.T, delay time.Duration) (*httptest.Server, *[]strin
 			io.WriteString(w, `{"version":1,"fleet":{"id":"`+fleetID+`","name":"golden"},"cursor":"c","generated_at":"2026-11-01T05:00:00Z","receipt":"Skills remove: 1 removed","data":{"scope":"fleet","results":[{"name":"x","state":"removed"}],"refused":0}}`)
 		case r.Method == http.MethodPost && rest == "/api/v1/skills/propose":
 			w.WriteHeader(http.StatusForbidden)
-			io.WriteString(w, `{"error":{"status":403,"code":"forbidden","message":"a paired Companion cannot change skills; use the host's Board"}}`)
+			io.WriteString(w, `{"error":{"status":403,"code":"forbidden","message":"a paired Companion cannot change skills; use the Hand window on the host"}}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			io.WriteString(w, `{"error":{"status":404,"code":"not_found","message":"not found"}}`)
@@ -112,7 +112,7 @@ func TestHTTPClientKeepsTheBoardsSentenceForARefusedSkillsAction(t *testing.T) {
 	srv, _ := skillsServer(t, 0)
 	_, err := goldenClient(t, srv.URL).SkillsRun(context.Background(), fleetID, "propose", desktop.SkillsRequest{Scope: "fleet", Name: "x"})
 	api, ok := err.(*desktop.APIError)
-	if !ok || api.Status != 403 || api.Code != "forbidden" || api.Message != "a paired Companion cannot change skills; use the host's Board" {
+	if !ok || api.Status != 403 || api.Code != "forbidden" || api.Message != "a paired Companion cannot change skills; use the Hand window on the host" {
 		t.Fatalf("err = %#v", err)
 	}
 }

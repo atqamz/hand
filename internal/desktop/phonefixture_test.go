@@ -46,8 +46,6 @@ type phoneModel struct {
 	codeReqs                            []desktop.PhoneCodeRequest
 	revokes                             []desktop.PhoneRevokeRequest
 	apps                                int
-	plain                               bool
-	link                                string
 
 	gate    chan struct{}
 	entered chan struct{}
@@ -92,11 +90,7 @@ func (m *phoneModel) PhoneCode(ctx context.Context, id string, req desktop.Phone
 		}
 	}
 	d := m.data
-	link := phoneLink
-	if m.link != "" {
-		link = m.link
-	}
-	d.Code = &desktop.PhoneCode{Code: phoneCode, Link: desktop.Secret(link), URL: req.Base + "/" + fleetID + "/pair", Address: req.Base, PlainHTTP: m.plain, Fleets: fleets, ExpiresAt: m.expiry()}
+	d.Code = &desktop.PhoneCode{Code: phoneCode, Address: req.Base, Fleets: fleets, ExpiresAt: m.expiry()}
 	m.data = d
 	return d, nil
 }

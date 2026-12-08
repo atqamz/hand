@@ -617,7 +617,7 @@ func TestEveryAnswerRefusesFramingAndKeepsTheStrictPolicy(t *testing.T) {
 		{"GET", "/", nil, viaServe, nil}, {"GET", "/", host, map[string]string{"Tailscale-Funnel-Request": "?1"}, nil},
 	} {
 		h := p.do(c.method, c.path, c.form, c.cookie, c.h).Header()
-		if h.Get("X-Frame-Options") != "DENY" || !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors 'none'") || !strings.Contains(h.Get("Content-Security-Policy"), "script-src 'self'; style-src 'self'") || !strings.Contains(h.Get("Content-Security-Policy"), "form-action 'self'") {
+		if h.Get("X-Frame-Options") != "DENY" || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") || !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors 'none'") || !strings.Contains(h.Get("Content-Security-Policy"), "form-action 'none'") {
 			t.Errorf("%s %s sends X-Frame-Options %q and CSP %q", c.method, c.path, h.Get("X-Frame-Options"), h.Get("Content-Security-Policy"))
 		}
 	}

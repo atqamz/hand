@@ -216,7 +216,7 @@ func (a *App) skillsPage(c *ui.Context, k kit.Colors, p palette) {
 					FontSize(kit.Meta.Size).TextColor(p.neutral)
 			}
 			if a.remoteFleet() {
-				ui.Text(c, "This fleet is on a paired host. A paired Companion cannot change skills; use the host's Board.").
+				ui.Text(c, "This fleet is on a paired host. A paired Companion cannot change skills; use the Hand window on the host.").
 					FontSize(kit.Meta.Size).TextColor(p.wait)
 			}
 			a.skillsBody(c, k, p)

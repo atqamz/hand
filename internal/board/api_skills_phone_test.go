@@ -100,9 +100,9 @@ func (p *phoneSkills) refuses(rec *httptest.ResponseRecorder, status int, code, 
 }
 
 const (
-	phoneNoUpdate = "a paired Companion cannot update, propose, add or remove skills; use the host's Board"
-	phoneNoYes    = "a paired Companion cannot apply a third-party update; read the diff, then tell the supervisor or use the host's Board"
-	phoneNoUser   = "a paired Companion cannot sync the user scope; use the host's Board"
+	phoneNoUpdate = "a paired Companion cannot update, propose, add or remove skills; use the Hand window on the host"
+	phoneNoYes    = "a paired Companion cannot apply a third-party update; read the diff, then tell the supervisor or use the Hand window on the host"
+	phoneNoUser   = "a paired Companion cannot sync the user scope; use the Hand window on the host"
 )
 
 func TestAPhoneSyncsTheFleetScopeWithoutAYes(t *testing.T) {

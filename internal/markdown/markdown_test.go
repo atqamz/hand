@@ -103,43 +103,12 @@ func TestInPageAnchorsRender(t *testing.T) {
 	if got := string(markdown.RenderSite("[x](#x)")); got != `<p><a href="#x">x</a></p>` {
 		t.Errorf("site got %s", got)
 	}
-	if got := string(markdown.RenderDoc("[x](#x)", nil)); got != `<p><a href="#doc-x">x</a></p>` {
-		t.Errorf("doc got %s", got)
-	}
 }
 
 func TestRenderTables(t *testing.T) {
 	for _, c := range tables {
 		if got := string(markdown.Render(c.in, nil)); got != c.want {
 			t.Errorf("Render(%q)\n got %s\nwant %s", c.in, got, c.want)
-		}
-	}
-}
-
-func TestRenderRefs(t *testing.T) {
-	link := func(ref string) string { return `<a class="ref" href="/f1/ref/` + ref + `">` + ref + `</a>` }
-	for _, c := range []struct{ in, want string }{
-		{"see t12 and d3", `<p>see ` + link("t12") + ` and ` + link("d3") + `</p>`},
-		{"`t12`", `<p><code>t12</code></p>`},
-		{"[x](https://a.io/t12)", `<p><a href="https://a.io/t12" target="_blank" rel="noopener noreferrer">x</a></p>`},
-		{"at12 t12x", `<p>at12 t12x</p>`},
-		{"r7.", `<p>` + link("r7") + `.</p>`},
-		{"**a5** done", `<p><strong>` + link("a5") + `</strong> done</p>`},
-		{"- t1\n- t0", `<ul><li>` + link("t1") + `</li><li>t0</li></ul>`},
-		{"see test_d3.go and t1_done and t3.micro", `<p>see test_d3.go and t1_done and t3.micro</p>`},
-		{"t3. next", `<p>` + link("t3") + `. next</p>`},
-		{`C:\x\t12\a.md and /x/t3/a.md`, `<p>C:\x\t12\a.md and /x/t3/a.md</p>`},
-	} {
-		if got := string(markdown.RenderRefs(c.in, "/f1", nil, nil)); got != c.want {
-			t.Errorf("RenderRefs(%q)\n got %s\nwant %s", c.in, got, c.want)
-		}
-	}
-	if got := string(markdown.Render("see t12", nil)); got != `<p>see t12</p>` {
-		t.Errorf("Render links refs: %s", got)
-	}
-	for _, in := range seeds() {
-		if msg := active(string(markdown.RenderRefs(in+" t1 d2", "/f1", nil, nil))); msg != "" {
-			t.Errorf("RenderRefs(%q): %s", in, msg)
 		}
 	}
 }
@@ -227,15 +196,6 @@ func safeWithPaths(t *testing.T, in string, fail func(string, ...any)) {
 	}
 	if msg := active(string(markdown.Render(in, stub))); msg != "" {
 		fail("Render(%q) with paths: %s", in, msg)
-	}
-	if msg := active(string(markdown.RenderRefs(in, "/f1", nil, stub))); msg != "" {
-		fail("RenderRefs(%q) with paths: %s", in, msg)
-	}
-	if msg := activeDoc(string(markdown.RenderDoc(in, nil))); msg != "" {
-		fail("RenderDoc(%q): %s", in, msg)
-	}
-	if msg := activeDoc(string(markdown.RenderDoc(in, stub))); msg != "" {
-		fail("RenderDoc(%q) with paths: %s", in, msg)
 	}
 	if msg := activeDoc(string(markdown.RenderSite(in))); msg != "" {
 		fail("RenderSite(%q): %s", in, msg)
@@ -392,8 +352,7 @@ func TestRenderIsLinearOnUnclosedMarkers(t *testing.T) {
 			start := time.Now()
 			for range reps {
 				markdown.Render(in, nil)
-				markdown.RenderDoc(in, stub)
-				markdown.RenderRefs(in, "/f1", nil, deny)
+				markdown.RenderSite(in)
 			}
 			best = min(best, time.Since(start))
 		}
@@ -403,16 +362,6 @@ func TestRenderIsLinearOnUnclosedMarkers(t *testing.T) {
 		small, large := cost(strings.Repeat(unit, smallSize/len(unit)), largeSize/smallSize, 2), cost(strings.Repeat(unit, largeSize/len(unit)), 1, 2)
 		if large*100 > linearLimit*small {
 			t.Errorf("rendering %q took %v for %d renders of %d bytes and %v for one of %d: the same bytes in one piece must not cost more than %d%% (linear is 100%%, quadratic %d%%)", unit, small, largeSize/smallSize, smallSize, large, largeSize, linearLimit, 100*largeSize/smallSize)
-		}
-	}
-}
-
-func TestRenderRefsAddsTitles(t *testing.T) {
-	title := func(ref string) string { return map[string]string{"t1": `Fix "login"`}[ref] }
-	got := string(markdown.RenderRefs("see t1 and a2", "/f1", title, nil))
-	for _, want := range []string{`<a class="ref" href="/f1/ref/t1" title="Fix &#34;login&#34;">t1</a>`, `<a class="ref" href="/f1/ref/a2">a2</a>`} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("RenderRefs = %s, want %s", got, want)
 		}
 	}
 }
@@ -475,22 +424,22 @@ func TestRenderCapsListNestingKeepingText(t *testing.T) {
 	}
 }
 
-func TestDocumentModeKeepsRelativeLinks(t *testing.T) {
+func TestSiteModeKeepsRelativeLinks(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"[API notes](api.md)", `<p><a href="api.md">API notes</a></p>`},
 		{"[notes](../t286/notes.md)", `<p><a href="../t286/notes.md">notes</a></p>`},
 		{"[x](sub/a b.md)", `<p><a href="sub/a b.md">x</a></p>`},
-		{"[x](a.md#h)", `<p><a href="a.md#doc-h">x</a></p>`},
+		{"[x](a.md#h)", `<p><a href="a.md#h">x</a></p>`},
 		{"[x](../logs/x.log#L42)", `<p><a href="../logs/x.log#L42">x</a></p>`},
-		{"[x](#top)", `<p><a href="#doc-top">x</a></p>`},
+		{"[x](#top)", `<p><a href="#top">x</a></p>`},
 		{"[**b**](shots/)", `<p><a href="shots/"><strong>b</strong></a></p>`},
 		{`[x](a.md"onmouseover="y)`, `<p><a href="a.md&#34;onmouseover=&#34;y">x</a></p>`},
 		{"[PR](https://github.com/a/b/pull/1)", `<p><a href="https://github.com/a/b/pull/1" target="_blank" rel="noopener noreferrer">PR</a></p>`},
 		{"see t12", `<p>see t12</p>`},
 		{"| doc |\n|---|\n| [a](a.md) |", wrap + `<thead><tr><th>doc</th></tr></thead><tbody><tr><td><a href="a.md">a</a></td></tr></tbody></table></div>`},
 	} {
-		if got := string(markdown.RenderDoc(c.in, nil)); got != c.want {
-			t.Errorf("RenderDoc(%q)\n got %s\nwant %s", c.in, got, c.want)
+		if got := string(markdown.RenderSite(c.in)); got != c.want {
+			t.Errorf("RenderSite(%q)\n got %s\nwant %s", c.in, got, c.want)
 		}
 	}
 	if got := string(markdown.Render("[API notes](api.md)", nil)); got != `<p>[API notes](api.md)</p>` {
@@ -498,18 +447,18 @@ func TestDocumentModeKeepsRelativeLinks(t *testing.T) {
 	}
 }
 
-func TestDocumentModeRefusesSchemesHostsAndBackslashes(t *testing.T) {
+func TestSiteModeRefusesSchemesHostsAndBackslashes(t *testing.T) {
 	for _, u := range []string{"javascript:alert(1)", "JaVaScRiPt:alert(1)", " javascript:alert(1)", "java\tscript:alert(1)", "data:text/html,x", "vbscript:x", "mailto:a@b.c", "c:/x",
 		"//evil.io/x", "  //evil.io/x", "https:///nohost", `\\evil.io\x`, `/\evil.io`, `a\..\..\x`, `C:\x`, "/abs/path", ""} {
 		for _, in := range []string{"[x](" + u + ")", "![x](" + u + ")"} {
-			if got := string(markdown.RenderDoc(in, nil)); strings.Contains(got, "<a") || strings.Contains(got, "<img") {
-				t.Errorf("RenderDoc(%q) = %s", in, got)
+			if got := string(markdown.RenderSite(in)); strings.Contains(got, "<a") || strings.Contains(got, "<img") {
+				t.Errorf("RenderSite(%q) = %s", in, got)
 			}
 		}
 	}
 }
 
-func TestDocumentModeShowsRelativeImages(t *testing.T) {
+func TestSiteModeShowsRelativeImages(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"![The flow](images/flow.png)", `<p><img src="images/flow.png" alt="The flow" loading="lazy"></p>`},
 		{`![a"b<c>](x.png)`, `<p><img src="x.png" alt="a&#34;b&lt;c&gt;" loading="lazy"></p>`},
@@ -518,8 +467,8 @@ func TestDocumentModeShowsRelativeImages(t *testing.T) {
 		{"![x](data:image/png;base64,AAAA)", `<p>![x](data:image/png;base64,AAAA)</p>`},
 		{"![x", `<p>![x</p>`},
 	} {
-		if got := string(markdown.RenderDoc(c.in, nil)); got != c.want {
-			t.Errorf("RenderDoc(%q)\n got %s\nwant %s", c.in, got, c.want)
+		if got := string(markdown.RenderSite(c.in)); got != c.want {
+			t.Errorf("RenderSite(%q)\n got %s\nwant %s", c.in, got, c.want)
 		}
 	}
 	if got := string(markdown.Render("![x](x.png)", nil)); got != `<p>![x](x.png)</p>` {
@@ -534,8 +483,8 @@ func TestTaskListItems(t *testing.T) {
 		{"1. [ ] first\n   - [x] nested", `<ol><li class="task"><span class="sr">to do: </span>first<ul><li class="task done"><span class="sr">done: </span>nested</li></ul></li></ol>`},
 		{"- [y] no\n- [ ]\n- [x]done", `<ul><li>[y] no</li><li>[ ]</li><li>[x]done</li></ul>`},
 	} {
-		if got := string(markdown.RenderDoc(c.in, nil)); got != c.want {
-			t.Errorf("RenderDoc(%q)\n got %s\nwant %s", c.in, got, c.want)
+		if got := string(markdown.RenderSite(c.in)); got != c.want {
+			t.Errorf("RenderSite(%q)\n got %s\nwant %s", c.in, got, c.want)
 		}
 	}
 	if got := string(markdown.Render("- [ ] todo", nil)); got != `<ul><li>[ ] todo</li></ul>` {
@@ -630,15 +579,6 @@ func TestRenderLinksSpacesAndUnicodeInPaths(t *testing.T) {
 		if got := string(markdown.Render(c.in, local)); got != c.want {
 			t.Errorf("Render(%q)\n got %s\nwant %s", c.in, got, c.want)
 		}
-	}
-}
-
-func TestRenderRefsAndPathsTogether(t *testing.T) {
-	local, _ := hook("/fleet/reports/t1/a.md")
-	got := string(markdown.RenderRefs("t1 wrote /fleet/reports/t1/a.md and /fleet/reports/t2/b.md", "/f1", nil, local))
-	want := `<p><a class="ref" href="/f1/ref/t1">t1</a> wrote ` + path("/fleet/reports/t1/a.md", "/fleet/reports/t1/a.md") + ` and /fleet/reports/t2/b.md</p>`
-	if got != want {
-		t.Fatalf("RenderRefs\n got %s\nwant %s", got, want)
 	}
 }
 

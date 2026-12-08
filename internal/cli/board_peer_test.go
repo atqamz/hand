@@ -73,28 +73,8 @@ func peerFile(h *harness) string { return filepath.Join(h.vars["SECONDHAND_HOME"
 
 func peerGet(t *testing.T, addr, preface, path string) (int, error) {
 	t.Helper()
-	conn, err := net.Dial("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	req, err := http.NewRequest("GET", "http://localhost"+path, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.WriteString(conn, preface); err != nil {
-		t.Fatal(err)
-	}
-	if err := req.Write(conn); err != nil {
-		return 0, err
-	}
-	res, err := http.ReadResponse(bufio.NewReader(conn), req)
-	if err != nil {
-		return 0, err
-	}
-	_ = res.Body.Close()
-	return res.StatusCode, nil
+	status, _, err := peerRequest(t, addr, preface, "GET", path, nil, nil)
+	return status, err
 }
 
 func TestBoardOpensNoPeerListenerAndNoSecretByDefault(t *testing.T) {

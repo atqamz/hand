@@ -19,7 +19,6 @@ type inboxBoard struct {
 	mu      sync.Mutex
 	csrf    []string
 	ctype   string
-	field   string
 	label   string
 	bytes   []byte
 	message string

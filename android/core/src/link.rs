@@ -5,7 +5,7 @@ use std::fmt;
 use crate::dialer::parse_target;
 
 pub const MAX_LEN: usize = 213;
-pub const LINK_REJECTED: &str = "This is not a Hand pairing code. Show a new one on the Board.";
+pub const LINK_REJECTED: &str = "This is not a Hand pairing code. Show a new one on the host.";
 pub const LINK_NEEDS_UPDATE: &str = "This code needs a newer Hand app. Update the app.";
 
 const CODE_ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -32,10 +32,6 @@ pub(crate) fn short_id(endpoint_id: &str) -> String {
 impl Link {
     pub fn confirmation(&self) -> String {
         short_id(&self.endpoint_id)
-    }
-
-    pub fn open_path(&self) -> String {
-        format!("/{}/pair#{}", self.fleet, self.code)
     }
 
     pub fn target(&self) -> Result<EndpointAddr, String> {

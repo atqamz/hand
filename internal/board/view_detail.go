@@ -90,7 +90,6 @@ type attemptView struct {
 	Task        state.Task
 	State       string
 	Brief       string
-	Launch      string
 	Reports     []state.Report
 	MoreReports bool
 	Events      []state.Event
@@ -137,11 +136,9 @@ func (b *Board) buildAttempt(ctx context.Context, id int64) (attemptView, error)
 	if a.EndedAt != "" {
 		end = parse(a.EndedAt)
 	}
-	var brief, launch string
+	var brief string
 	if n := len(a.Argv); n > 1 {
-		brief, launch = a.Argv[n-1], strings.Join(a.Argv[:n-1], " ")
-	} else {
-		launch = strings.Join(a.Argv, " ")
+		brief = a.Argv[n-1]
 	}
 	note, err := b.st.ModelNote(ctx, state.AttemptRef(id), a.Model, a.Effort)
 	if err != nil {
@@ -149,7 +146,7 @@ func (b *Board) buildAttempt(ctx context.Context, id int64) (attemptView, error)
 	}
 	return attemptView{
 		Attempt: a, ModelNote: note, Task: t, State: attemptState(a, done),
-		Brief: brief, Launch: launch, Reports: reports, MoreReports: moreReports, Events: events, MoreEvents: moreEvents,
+		Brief: brief, Reports: reports, MoreReports: moreReports, Events: events, MoreEvents: moreEvents,
 		Delivered: b.linked(Newest(reports, nil)), Duration: elapsed(end.Sub(parse(a.CreatedAt))),
 		Transcript: b.workerTurns(ctx, a),
 	}, nil
