@@ -44,16 +44,10 @@ type APIPhoneDevice struct {
 	Fleets   []APIPhoneAt `json:"fleets,omitempty"`
 }
 
-type APIPhoneCode struct {
-	Code      string     `json:"code"`
-	Address   string     `json:"address"`
+type APIPhoneApp struct {
+	Link      string     `json:"link"`
 	Fleets    []APIFleet `json:"fleets"`
 	ExpiresAt string     `json:"expires_at"`
-}
-
-type APIPhoneApp struct {
-	Link      string `json:"link"`
-	ExpiresAt string `json:"expires_at"`
 }
 
 type APIPhoneFailed struct {
@@ -70,15 +64,13 @@ type APIPhoneRevoke struct {
 type APIPhone struct {
 	Iroh        *APIPhoneIroh    `json:"iroh,omitempty"`
 	Fleets      []APIPhoneFleet  `json:"fleets"`
-	Code        *APIPhoneCode    `json:"code,omitempty"`
 	App         *APIPhoneApp     `json:"app,omitempty"`
 	Devices     []APIPhoneDevice `json:"devices"`
 	Unreachable []string         `json:"unreachable,omitempty"`
 	Revoke      *APIPhoneRevoke  `json:"revoke,omitempty"`
 }
 
-type apiPhoneCodeBody struct {
-	Base   string   `json:"base"`
+type apiPhoneAppBody struct {
 	Fleets []string `json:"fleets"`
 }
 
@@ -132,13 +124,8 @@ func (b *Board) apiPhoneDataFrom(ctx context.Context, own []PhoneRecord) APIPhon
 	var set []string
 	if showing {
 		set = live.fleets
-		switch {
-		case live.app:
-			if link, err := appLink(st.ID, st.Relay, b.fleetID(), code, b.o.HostName); err == nil {
-				out.App = &APIPhoneApp{Link: link, ExpiresAt: apiClock(live.until)}
-			}
-		default:
-			out.Code = b.apiPhoneCode(ctx, code, live)
+		if link, err := appLink(st.ID, st.Relay, b.fleetID(), code, b.o.HostName); err == nil {
+			out.App = &APIPhoneApp{Link: link, Fleets: b.apiPhoneFleets(ctx, live.fleets), ExpiresAt: apiClock(live.until)}
 		}
 	}
 	out.Fleets = []APIPhoneFleet{}
@@ -148,11 +135,11 @@ func (b *Board) apiPhoneDataFrom(ctx context.Context, own []PhoneRecord) APIPhon
 	return out
 }
 
-func (b *Board) apiPhoneCode(ctx context.Context, code string, live pairCode) *APIPhoneCode {
-	out := &APIPhoneCode{Code: code, Address: live.base, Fleets: []APIFleet{}, ExpiresAt: apiClock(live.until)}
-	names := b.fleetNames(ctx, live.fleets)
-	for i, id := range live.fleets {
-		out.Fleets = append(out.Fleets, APIFleet{ID: id, Name: names[i]})
+func (b *Board) apiPhoneFleets(ctx context.Context, ids []string) []APIFleet {
+	out := make([]APIFleet, 0, len(ids))
+	names := b.fleetNames(ctx, ids)
+	for i, id := range ids {
+		out = append(out, APIFleet{ID: id, Name: names[i]})
 	}
 	return out
 }
@@ -160,11 +147,6 @@ func (b *Board) apiPhoneCode(ctx context.Context, code string, live pairCode) *A
 // shortcut: the cursor hashes a keyed digest of the code, never the code, so a
 // cursor is safe to log; the fingerprint changes with every new code.
 func (b *Board) apiPhoneFingerprint(v APIPhone) uint64 {
-	if v.Code != nil {
-		c := *v.Code
-		c.Code = b.mac("phone-code:" + c.Code)
-		v.Code = &c
-	}
 	if v.App != nil {
 		a := *v.App
 		a.Link = b.mac("phone-app:" + a.Link)
@@ -234,34 +216,17 @@ func (b *Board) apiPhoneAnswer(ctx context.Context, w http.ResponseWriter, f sta
 	b.apiPhoneSend(w, f, "", v)
 }
 
-func (b *Board) apiPhoneCodeNew(w http.ResponseWriter, r *http.Request) {
+func (b *Board) apiPhoneApp(w http.ResponseWriter, r *http.Request) {
 	if !b.apiCSRF(w, r) || !b.apiPhoneHost(w, r) {
 		return
 	}
-	var in apiPhoneCodeBody
-	if !b.apiObject(w, r, &in, "send one JSON object with base and, optionally, fleets") {
-		return
-	}
-	base, err := cleanBase(in.Base)
-	if err != nil {
-		b.apiFail(w, http.StatusBadRequest, "bad_request", err.Error())
+	var in apiPhoneAppBody
+	if !b.apiObjectStrict(w, r, &in, "send nothing, or one JSON object with, optionally, fleets and no other key", true) {
 		return
 	}
 	set, ok := b.chosenFleetsFrom(r.Context(), in.Fleets)
 	if !ok {
 		b.apiFail(w, http.StatusForbidden, "forbidden", "this session is not signed in to every fleet you chose; read the Companion again and choose from its fleets")
-		return
-	}
-	f, own, ok := b.apiPhonePrepare(w, r)
-	if !ok {
-		return
-	}
-	b.mint(b.now(), set, base, false)
-	b.apiPhoneAnswer(r.Context(), w, f, own, apiReply{}, nil)
-}
-
-func (b *Board) apiPhoneApp(w http.ResponseWriter, r *http.Request) {
-	if !b.apiCSRF(w, r) || !b.apiPhoneHost(w, r) {
 		return
 	}
 	st := b.irohStatus()
@@ -277,7 +242,7 @@ func (b *Board) apiPhoneApp(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	b.mint(b.now(), []string{b.fleetID()}, "", true)
+	b.mint(b.now(), set)
 	b.apiPhoneAnswer(r.Context(), w, f, own, apiReply{}, nil)
 }
 

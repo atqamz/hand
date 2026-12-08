@@ -82,8 +82,7 @@ type ReadModel interface {
 	HistorySearch(ctx context.Context, fleet, q string, limit int) (HistorySearch, error)
 	HistoryEntry(ctx context.Context, fleet, ref string) (HistoryEntry, error)
 	Phone(ctx context.Context, fleet string) (Phone, error)
-	PhoneCode(ctx context.Context, fleet string, req PhoneCodeRequest) (Phone, error)
-	PhoneApp(ctx context.Context, fleet string) (Phone, error)
+	PhoneApp(ctx context.Context, fleet string, req PhoneAppRequest) (Phone, error)
 	PhoneRevoke(ctx context.Context, fleet string, req PhoneRevokeRequest) (Phone, error)
 }
 

@@ -119,7 +119,7 @@ func (p *companionHost) advance(d time.Duration) {
 
 func newCompanionHost(t *testing.T, loopback bool, names ...string) *companionHost {
 	t.Helper()
-	p := &companionHost{t: t, loopback: loopback, now: companionEpoch, name: "workstation", down: map[string]bool{}, gone: map[string]bool{}, bare: map[string]bool{}, paths: map[string]string{}, boards: map[string]*board.Board{}}
+	p := &companionHost{t: t, loopback: loopback, now: companionEpoch, name: "workstation", iroh: func() sidecar.Status { return readyIroh }, down: map[string]bool{}, gone: map[string]bool{}, bare: map[string]bool{}, paths: map[string]string{}, boards: map[string]*board.Board{}}
 	for i, name := range names {
 		path := filepath.Join(t.TempDir(), "hand.db")
 		st, err := state.Open(path, p.clock)

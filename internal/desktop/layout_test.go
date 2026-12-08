@@ -478,7 +478,7 @@ func isControl(r ui.Rect, hits []hitBox) bool {
 }
 
 func named(s string) bool {
-	return strings.HasPrefix(s, "group ") || strings.HasPrefix(s, "task ") || strings.HasPrefix(s, "skill ")
+	return strings.HasPrefix(s, "group ") || strings.HasPrefix(s, "task ") || strings.HasPrefix(s, "skill ") || strings.HasPrefix(s, "device ")
 }
 
 func exactWords(visible, name string) bool {

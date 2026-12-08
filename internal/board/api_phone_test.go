@@ -117,11 +117,8 @@ func TestAPIPhoneGolden(t *testing.T) {
 	fx, h := phoneFixture(t, &readyIroh)
 	seedPhones(t, fx)
 	phoneGolden(t, "phone", phoneDo(h, "GET", "/api/v1/phone", nil, "", true))
-	rec := phoneDo(h, "POST", "/api/v1/phone/code", map[string]any{"base": "https://host.example"}, token, true)
+	rec := phoneDo(h, "POST", "/api/v1/phone/app", nil, token, true)
 	_, shown := apiBody[board.APIPhone](t, rec)
-	phoneGolden(t, "phone-code", rec, shown.Code.Code)
-	rec = phoneDo(h, "POST", "/api/v1/phone/app", nil, token, true)
-	_, shown = apiBody[board.APIPhone](t, rec)
 	phoneGolden(t, "phone-app", rec, phoneAppCodeRe.FindStringSubmatch(shown.App.Link)[1])
 	fx, h = phoneFixture(t, &readyIroh)
 	seedPhones(t, fx)
@@ -129,7 +126,7 @@ func TestAPIPhoneGolden(t *testing.T) {
 }
 
 func TestAPIPhoneRoutes(t *testing.T) {
-	want := map[string]bool{"GET /phone": true, "POST /phone/code": true, "POST /phone/app": true, "POST /phone/revoke": true}
+	want := map[string]bool{"GET /phone": true, "POST /phone/app": true, "POST /phone/revoke": true}
 	for _, rt := range board.APIRoutes() {
 		delete(want, rt.Method+" "+rt.Path)
 	}
@@ -139,7 +136,6 @@ func TestAPIPhoneRoutes(t *testing.T) {
 	_, h := phoneFixture(t, nil)
 	for path, c := range map[string]struct{ method, allow string }{
 		"/api/v1/phone":        {http.MethodPost, "GET, HEAD"},
-		"/api/v1/phone/code":   {http.MethodPut, "POST"},
 		"/api/v1/phone/app":    {http.MethodPut, "POST"},
 		"/api/v1/phone/revoke": {http.MethodPut, "POST"},
 	} {
@@ -148,15 +144,27 @@ func TestAPIPhoneRoutes(t *testing.T) {
 			t.Errorf("%s %s = %d, Allow %q, want 405 %q", c.method, path, rec.Code, rec.Header().Get("Allow"), c.allow)
 		}
 	}
-	for _, path := range []string{"/api/v1/phone/code", "/api/v1/phone/app", "/api/v1/phone/revoke"} {
+	for _, path := range []string{"/api/v1/phone/app", "/api/v1/phone/revoke"} {
 		if rec := phoneDo(h, "GET", path, nil, "", true); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404: an action path has no read", path, rec.Code)
 		}
 	}
 }
 
+func TestAPIPhoneRetiredCodeRouteAnswers404(t *testing.T) {
+	_, h := phoneFixture(t, &readyIroh)
+	for _, body := range []any{nil, map[string]any{"base": "https://host.example"}} {
+		rec := phoneDo(h, "POST", "/api/v1/phone/code", body, token, true)
+		testAPIError(t, rec, http.StatusNotFound, "not_found")
+		if rec.Header().Get("Allow") != "" {
+			t.Errorf("Allow = %q on a route the API does not have", rec.Header().Get("Allow"))
+		}
+	}
+	testAPIError(t, phoneDo(h, "GET", "/api/v1/phone/code", nil, "", true), http.StatusNotFound, "not_found")
+}
+
 func TestAPIPhoneNeedsTheSessionTheTokenAndALoopbackBoard(t *testing.T) {
-	posts := map[string]any{"/api/v1/phone/code": map[string]any{"base": "https://host.example"}, "/api/v1/phone/app": nil, "/api/v1/phone/revoke": map[string]any{"phone": phoneLabel}}
+	posts := map[string]any{"/api/v1/phone/app": nil, "/api/v1/phone/revoke": map[string]any{"phone": phoneLabel}}
 	t.Run("no session", func(t *testing.T) {
 		fx, h := phoneFixture(t, &readyIroh)
 		seedPhones(t, fx)
@@ -174,7 +182,7 @@ func TestAPIPhoneNeedsTheSessionTheTokenAndALoopbackBoard(t *testing.T) {
 			}
 		}
 		_, shown := apiBody[board.APIPhone](t, phoneDo(h, "GET", "/api/v1/phone", nil, "", true))
-		if shown.Code != nil || shown.App != nil || len(shown.Devices) != 2 {
+		if shown.App != nil || len(shown.Devices) != 2 {
 			t.Fatalf("a refused action changed the phone data: %+v", shown)
 		}
 	})
@@ -229,8 +237,8 @@ func TestAPIPhoneAPairedPhoneCannotManagePhones(t *testing.T) {
 	id := strings.SplitN(owner.Value, ".", 2)[0]
 	for _, c := range []*httptest.ResponseRecorder{
 		call("GET", "/phone", nil),
-		call("POST", "/phone/code", map[string]any{"base": "https://host.example"}),
 		call("POST", "/phone/app", nil),
+		call("POST", "/phone/app", map[string]any{"fleets": []string{a.id}}),
 		call("POST", "/phone/revoke", map[string]any{"id": 1}),
 		call("POST", "/phone/revoke", map[string]any{"id": json.Number(id)}),
 	} {
@@ -240,8 +248,8 @@ func TestAPIPhoneAPairedPhoneCannotManagePhones(t *testing.T) {
 		t.Fatalf("a phone's revoke changed the fleet's devices: %d left", n)
 	}
 	_, host := apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, p.hosts(a, b)))
-	if host.Code != nil {
-		t.Fatalf("a paired phone's refused code was minted: %+v", host.Code)
+	if host.App != nil {
+		t.Fatalf("a paired phone's refused link was minted: %+v", host.App)
 	}
 }
 
@@ -270,38 +278,35 @@ func (p *companionHost) papi(f railFleet, method, path string, body any, cookies
 	return rec
 }
 
-func (p *companionHost) apiCode(f railFleet, base string, ticked ...railFleet) (string, board.APIPhone) {
+func (p *companionHost) apiCode(f railFleet, ticked ...railFleet) (string, board.APIPhone) {
 	p.t.Helper()
 	ids := []string{}
 	for _, t := range ticked {
 		ids = append(ids, t.id)
 	}
-	_, got := apiBody[board.APIPhone](p.t, p.papi(f, "POST", "/phone/code", map[string]any{"base": base, "fleets": ids}, p.hosts(p.fleets...)))
-	if got.Code == nil {
-		p.t.Fatalf("no code: %+v", got)
+	_, got := apiBody[board.APIPhone](p.t, p.papi(f, "POST", "/phone/app", map[string]any{"fleets": ids}, p.hosts(p.fleets...)))
+	if got.App == nil {
+		p.t.Fatalf("no link: %+v", got)
 	}
-	return got.Code.Code, got
+	return appCodeRe.FindStringSubmatch(got.App.Link)[1], got
 }
 
-func TestAPIPhoneCodeIsTheBoardsCode(t *testing.T) {
+func TestAPIPhoneLinkCarriesTheBoardsCode(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta", "gamma")
 	a, b, c := p.fleets[0], p.fleets[1], p.fleets[2]
-	code, shown := p.apiCode(a, "https://host.example", b, c)
-	if !regexp.MustCompile(`^[0-9A-Z]{5}-[0-9A-Z]{5}$`).MatchString(code) {
+	code, shown := p.apiCode(a, b, c)
+	if !regexp.MustCompile(`^[0-9A-Z]{10}$`).MatchString(code) {
 		t.Fatalf("code = %q", code)
 	}
-	if shown.Code.Address != "https://host.example" {
-		t.Fatalf("code = %+v", shown.Code)
-	}
-	if shown.Code.ExpiresAt != companionEpoch.Add(5*time.Minute).Format(time.RFC3339) {
-		t.Fatalf("expires_at = %q", shown.Code.ExpiresAt)
+	if shown.App.ExpiresAt != companionEpoch.Add(5*time.Minute).Format(time.RFC3339) {
+		t.Fatalf("expires_at = %q", shown.App.ExpiresAt)
 	}
 	ids := []string{}
-	for _, f := range shown.Code.Fleets {
+	for _, f := range shown.App.Fleets {
 		ids = append(ids, f.ID)
 	}
-	if !slices.Equal(ids, []string{a.id, b.id, c.id}) || shown.Code.Fleets[0].Name != "alpha" {
-		t.Fatalf("code fleets = %+v", shown.Code.Fleets)
+	if !slices.Equal(ids, []string{a.id, b.id, c.id}) || shown.App.Fleets[0].Name != "alpha" {
+		t.Fatalf("app fleets = %+v", shown.App.Fleets)
 	}
 	selected := map[string]bool{}
 	for _, f := range shown.Fleets {
@@ -320,7 +325,7 @@ func TestAPIPhoneCodeIsTheBoardsCode(t *testing.T) {
 		}
 	}
 	_, after := apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, p.hosts(a, b, c)))
-	if after.Code != nil || len(after.Devices) != 1 || len(after.Devices[0].Fleets) != 3 || after.Devices[0].Phone == "" || after.Devices[0].ID != 0 {
+	if after.App != nil || len(after.Devices) != 1 || len(after.Devices[0].Fleets) != 3 || after.Devices[0].Phone == "" || after.Devices[0].ID != 0 {
 		t.Fatalf("after the phone paired: %+v", after)
 	}
 	if rec := p.redeem(a, code, nil, nil); rec.Code != http.StatusForbidden {
@@ -331,8 +336,8 @@ func TestAPIPhoneCodeIsTheBoardsCode(t *testing.T) {
 func TestAPIPhoneANewCodeCancelsTheLastLikeTheBoards(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta")
 	a, b := p.fleets[0], p.fleets[1]
-	first, _ := p.apiCode(a, "https://host.example")
-	second, _ := p.apiCode(a, "https://other.example", b)
+	first, _ := p.apiCode(a)
+	second, _ := p.apiCode(a, b)
 	if first == second {
 		t.Fatal("two codes are the same")
 	}
@@ -340,12 +345,12 @@ func TestAPIPhoneANewCodeCancelsTheLastLikeTheBoards(t *testing.T) {
 		t.Fatalf("the cancelled code redeemed = %d", rec.Code)
 	}
 	_, got := apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, p.hosts(a, b)))
-	if got.Code == nil || got.Code.Code != second || got.Code.Address != "https://other.example" {
-		t.Fatalf("the phone data shows %+v", got.Code)
+	if got.App == nil || !strings.Contains(got.App.Link, "&c="+second) || len(got.App.Fleets) != 2 {
+		t.Fatalf("the phone data shows %+v", got.App)
 	}
 }
 
-func TestAPIPhoneCodeRefusals(t *testing.T) {
+func TestAPIPhoneLinkRefusals(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta")
 	a, b := p.fleets[0], p.fleets[1]
 	p.setGone(b)
@@ -355,64 +360,72 @@ func TestAPIPhoneCodeRefusals(t *testing.T) {
 		status int
 		code   string
 	}{
-		"no address":     {`{}`, 400, "bad_request"},
-		"not a url":      {`{"base": "host.example"}`, 400, "bad_request"},
-		"wrong scheme":   {`{"base": "ftp://host.example"}`, 400, "bad_request"},
-		"has a path":     {`{"base": "https://host.example/x"}`, 400, "bad_request"},
-		"has a login":    {`{"base": "https://me@host.example"}`, 400, "bad_request"},
-		"has a query":    {`{"base": "https://host.example?x=1"}`, 400, "bad_request"},
-		"not an object":  {`["https://host.example"]`, 400, "bad_request"},
-		"two objects":    {`{"base": "https://host.example"}{}`, 400, "bad_request"},
-		"fleets a list":  {`{"base": "https://host.example", "fleets": "x"}`, 400, "bad_request"},
-		"unknown fleet":  {`{"base": "https://host.example", "fleets": ["f0000000000ff"]}`, 403, "forbidden"},
-		"a gone fleet":   {`{"base": "https://host.example", "fleets": ["` + b.id + `"]}`, 403, "forbidden"},
-		"a malformed id": {`{"base": "https://host.example", "fleets": ["../x"]}`, 403, "forbidden"},
+		"no body":        {``, 200, ""},
+		"an empty set":   {`{}`, 200, ""},
+		"not an object":  {`["x"]`, 400, "bad_request"},
+		"null":           {`null`, 400, "bad_request"},
+		"an empty list":  {`[]`, 400, "bad_request"},
+		"a number":       {`1`, 400, "bad_request"},
+		"two objects":    {`{}{}`, 400, "bad_request"},
+		"fleets a list":  {`{"fleets": "x"}`, 400, "bad_request"},
+		"the old base":   {`{"base": "https://host.example"}`, 400, "bad_request"},
+		"an extra key":   {`{"fleets": [], "extra": 1}`, 400, "bad_request"},
+		"unknown fleet":  {`{"fleets": ["f0000000000ff"]}`, 403, "forbidden"},
+		"a gone fleet":   {`{"fleets": ["` + b.id + `"]}`, 403, "forbidden"},
+		"a malformed id": {`{"fleets": ["../x"]}`, 403, "forbidden"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			req := httptest.NewRequest("POST", "/"+a.id+"/api/v1/phone/code", strings.NewReader(c.body))
+			p.advance(6 * time.Minute)
+			req := httptest.NewRequest("POST", "/"+a.id+"/api/v1/phone/app", strings.NewReader(c.body))
 			req.Header.Set("X-Hand-CSRF", a.token)
 			for _, ck := range cookies {
 				req.AddCookie(ck)
 			}
 			rec := httptest.NewRecorder()
 			p.h.ServeHTTP(rec, req)
-			testAPIError(t, rec, c.status, c.code)
 			_, got := apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, cookies))
-			if got.Code != nil {
-				t.Fatalf("a refused request minted a code: %+v", got.Code)
+			if c.status == 200 {
+				if rec.Code != 200 || got.App == nil {
+					t.Fatalf("%q = %d, link %+v", c.body, rec.Code, got.App)
+				}
+				return
+			}
+			testAPIError(t, rec, c.status, c.code)
+			if got.App != nil {
+				t.Fatalf("a refused request minted a link: %+v", got.App)
 			}
 		})
 	}
 }
 
-func TestAPIPhoneCodeKeepsTheOwnFleetAndDeduplicates(t *testing.T) {
+func TestAPIPhoneLinkKeepsTheOwnFleetAndDeduplicates(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta")
 	a, b := p.fleets[0], p.fleets[1]
-	_, got := p.apiCode(a, "https://host.example", a, b, b)
-	if len(got.Code.Fleets) != 2 {
-		t.Fatalf("fleets = %+v", got.Code.Fleets)
+	_, got := p.apiCode(a, a, b, b)
+	if len(got.App.Fleets) != 2 {
+		t.Fatalf("fleets = %+v", got.App.Fleets)
 	}
-	_, got = p.apiCode(a, "https://host.example")
-	if len(got.Code.Fleets) != 1 || got.Code.Fleets[0].ID != a.id {
-		t.Fatalf("a code that ticks nothing must cover its own fleet: %+v", got.Code.Fleets)
+	_, got = p.apiCode(a)
+	if len(got.App.Fleets) != 1 || got.App.Fleets[0].ID != a.id {
+		t.Fatalf("a link that ticks nothing must cover its own fleet: %+v", got.App.Fleets)
 	}
 }
 
-func TestAPIPhoneCodeExpiresWithTheBoardsFiveMinutes(t *testing.T) {
+func TestAPIPhoneLinkExpiresWithTheBoardsFiveMinutes(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha")
 	a := p.fleets[0]
-	code, _ := p.apiCode(a, "https://host.example")
+	code, _ := p.apiCode(a)
 	read := func() board.APIPhone {
 		_, got := apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, p.hosts(a)))
 		return got
 	}
 	p.advance(5 * time.Minute)
-	if got := read(); got.Code == nil || got.Code.Code != code {
-		t.Fatalf("a code at its last second is gone: %+v", got.Code)
+	if got := read(); got.App == nil || !strings.Contains(got.App.Link, "&c="+code) {
+		t.Fatalf("a link at its last second is gone: %+v", got.App)
 	}
 	p.advance(time.Second)
-	if got := read(); got.Code != nil {
-		t.Fatalf("an expired code is still shown: %+v", got.Code)
+	if got := read(); got.App != nil {
+		t.Fatalf("an expired link is still shown: %+v", got.App)
 	}
 	rec := p.redeem(a, code, nil, nil)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "expired") {
@@ -423,12 +436,12 @@ func TestAPIPhoneCodeExpiresWithTheBoardsFiveMinutes(t *testing.T) {
 func TestAPIPhoneUsedCodeLeavesThePhoneData(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha")
 	a := p.fleets[0]
-	code, _ := p.apiCode(a, "https://host.example")
+	code, _ := p.apiCode(a)
 	if rec := p.redeem(a, code, nil, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("redeem = %d", rec.Code)
 	}
 	_, got := apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, p.hosts(a)))
-	if got.Code != nil || len(got.Devices) != 1 {
+	if got.App != nil || len(got.Devices) != 1 {
 		t.Fatalf("a spent code is still shown, or the phone is not listed: %+v", got)
 	}
 }
@@ -452,7 +465,7 @@ func TestAPIPhoneAppLink(t *testing.T) {
 	p.iroh = func() sidecar.Status { return iroh }
 	p.restart()
 	_, got := apiBody[board.APIPhone](t, p.papi(a, "POST", "/phone/app", nil, p.hosts(a)))
-	if got.App == nil || got.Code != nil {
+	if got.App == nil {
 		t.Fatalf("app answer = %+v", got)
 	}
 	m := regexp.MustCompile(`^handboard://c#v=1&e=` + irohEndpoint + `&f=` + a.id + `&c=([0-9A-Z]{10})&r=https%3A%2F%2Frelay\.example&n=workstation$`).FindStringSubmatch(got.App.Link)
@@ -498,7 +511,7 @@ func TestAPIPhoneAppNeedsTheSidecarReady(t *testing.T) {
 				t.Fatalf("message = %q", e.Message)
 			}
 			_, got := apiBody[board.APIPhone](t, phoneDo(h, "GET", "/api/v1/phone", nil, "", true))
-			if got.App != nil || got.Code != nil {
+			if got.App != nil {
 				t.Fatalf("a refused app request minted %+v", got)
 			}
 		})
@@ -533,7 +546,7 @@ func TestAPIPhoneIrohStateIsThePagesWords(t *testing.T) {
 func TestAPIPhoneListsWhatThePageLists(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta", "gamma")
 	a, b, c := p.fleets[0], p.fleets[1], p.fleets[2]
-	code, _ := p.apiCode(a, "https://host.example", b)
+	code, _ := p.apiCode(a, b)
 	if len(companionCookiesOf(p.redeem(a, code, nil, nil))) != 2 {
 		t.Fatal("the code did not pair two fleets")
 	}
@@ -588,7 +601,7 @@ func TestAPIPhoneSeenAndExpired(t *testing.T) {
 
 func pairedAcross(t *testing.T, p *companionHost, ticked ...railFleet) (string, map[string]*http.Cookie) {
 	t.Helper()
-	code, _ := p.apiCode(p.fleets[0], "https://host.example", ticked...)
+	code, _ := p.apiCode(p.fleets[0], ticked...)
 	cookies := companionCookiesOf(p.redeem(p.fleets[0], code, nil, nil))
 	if len(cookies) != len(ticked)+1 {
 		t.Fatalf("paired %d fleets", len(cookies))
@@ -827,13 +840,13 @@ func TestAPIPhoneCursor(t *testing.T) {
 	if rec := read(cursor); rec.Code != http.StatusNotModified || rec.Body.Len() != 0 || rec.Header().Get("X-Hand-Cursor") != cursor {
 		t.Fatalf("a poll with the current cursor = %d %q", rec.Code, rec.Body)
 	}
-	code1, _ := p.apiCode(a, "https://host.example")
+	code1, _ := p.apiCode(a)
 	rec := read(cursor)
 	cursor1 := rec.Header().Get("X-Hand-Cursor")
 	if rec.Code != http.StatusOK || cursor1 == cursor {
 		t.Fatalf("a new code did not move the cursor: %d", rec.Code)
 	}
-	code2, _ := p.apiCode(a, "https://host.example")
+	code2, _ := p.apiCode(a)
 	rec = read(cursor1)
 	cursor2 := rec.Header().Get("X-Hand-Cursor")
 	if rec.Code != http.StatusOK || cursor2 == cursor1 || !strings.Contains(rec.Body.String(), code2) {
@@ -854,7 +867,7 @@ func TestAPIPhoneCursor(t *testing.T) {
 		t.Fatalf("a poll after the code expired = %d:\n%s", rec.Code, rec.Body)
 	}
 	testAPIError(t, read("junk"), http.StatusBadRequest, "bad_cursor")
-	post := p.papi(a, "POST", "/phone/code?since="+cursor2, map[string]any{"base": "https://host.example"}, p.hosts(a))
+	post := p.papi(a, "POST", "/phone/app?since="+cursor2, nil, p.hosts(a))
 	if post.Code != http.StatusOK {
 		t.Fatalf("a mutation with ?since= = %d", post.Code)
 	}
@@ -898,17 +911,24 @@ func withoutOwnFields(t *testing.T, raw []byte) string {
 		t.Fatal(err)
 	}
 	data, _ := root["data"].(map[string]any)
-	for _, k := range []string{"code", "app"} {
-		if m, ok := data[k].(map[string]any); ok {
-			delete(m, "code")
-			delete(m, "link")
-		}
+	if m, ok := data["app"].(map[string]any); ok {
+		delete(m, "link")
 	}
 	out, err := json.Marshal(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(out)
+}
+
+func named(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie("hand_board"); err == nil {
+			r.Header.Del("Cookie")
+			r.AddCookie(&http.Cookie{Name: "hand_board_" + phoneFleet, Value: c.Value})
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 func secretsOf(code string) []string {
@@ -922,17 +942,19 @@ func TestAPINeverReturnsAPairingCodeOutsideItsOwnFields(t *testing.T) {
 	t.Run("one fleet", func(t *testing.T) {
 		fx := apiFixture(t, func() time.Time { return frozen })
 		fx.options.Beat = 20 * time.Millisecond
-		h := fx.handler()
-		rec := apiPost(t, h, "/api/v1/phone/code", map[string]any{"base": "https://host.example"}, token, true)
+		fx.options.Iroh = func() sidecar.Status { return readyIroh }
+		fx.options.Base = "/" + phoneFleet
+		h := named(fx.handler())
+		rec := apiPost(t, h, "/api/v1/phone/app", nil, token, true)
 		_, shown := apiBody[board.APIPhone](t, rec)
-		secrets := secretsOf(shown.Code.Code)
+		secrets := secretsOf(phoneAppCodeRe.FindStringSubmatch(shown.App.Link)[1])
 		scanFor(t, "the answer's own fields", withoutOwnFields(t, rec.Body.Bytes()), secrets)
-		scanResponse(t, "POST /phone/code, its headers", &httptest.ResponseRecorder{Body: new(bytes.Buffer), HeaderMap: rec.Header()}, secrets)
+		scanResponse(t, "POST /phone/app, its headers", &httptest.ResponseRecorder{Body: new(bytes.Buffer), HeaderMap: rec.Header()}, secrets)
 		get := request(h, "GET", "/api/v1/phone", nil, true)
 		scanFor(t, "GET /phone", withoutOwnFields(t, get.Body.Bytes()), secrets)
 		scanResponse(t, "GET /phone, its headers", &httptest.ResponseRecorder{Body: new(bytes.Buffer), HeaderMap: get.Header()}, secrets)
-		if !strings.Contains(get.Body.String(), shown.Code.Code) {
-			t.Fatal("GET /phone does not show the code, so the scan below proves nothing")
+		if !strings.Contains(get.Body.String(), secrets[0]) {
+			t.Fatal("GET /phone does not show the link, so the scan below proves nothing")
 		}
 		paths := []string{"/api/v1", "/api/v1/alerts", "/api/v1/status", "/api/v1/models", "/api/v1/timeline", "/api/v1/tasks", "/api/v1/tasks/search", "/api/v1/tasks/search?q=cookie", "/api/v1/projects", "/api/v1/skills", "/api/v1/mcp", "/api/v1/history/search", "/api/v1/history/search?q=cookie", "/api/v1/history/r1", "/api/v1/links", "/api/v1/links?path=reports/x",
 			"/api/v1/task/t1", "/api/v1/attempt/a1", "/api/v1/decision/d1", "/api/v1/report/r1", "/api/v1/session", "/api/v1/doc/reports", "/api/v1/inbox/x",
@@ -950,10 +972,9 @@ func TestAPINeverReturnsAPairingCodeOutsideItsOwnFields(t *testing.T) {
 			body any
 			csrf string
 		}{
-			"a refused address":  {"/api/v1/phone/code", map[string]any{"base": "nope"}, token},
-			"a refused fleet":    {"/api/v1/phone/code", map[string]any{"base": "https://host.example", "fleets": []string{"f0000000000ff"}}, token},
-			"a missing token":    {"/api/v1/phone/code", map[string]any{"base": "https://host.example"}, ""},
-			"an app refusal":     {"/api/v1/phone/app", nil, token},
+			"a refused fleet":    {"/api/v1/phone/app", map[string]any{"fleets": []string{"f0000000000ff"}}, token},
+			"a missing token":    {"/api/v1/phone/app", nil, ""},
+			"a new link":         {"/api/v1/phone/app", nil, token},
 			"a refused revoke":   {"/api/v1/phone/revoke", map[string]any{"phone": "x"}, token},
 			"an unknown revoke":  {"/api/v1/phone/revoke", map[string]any{"id": 77}, token},
 			"another action":     {"/api/v1/message", map[string]any{"text": "hello"}, token},
@@ -967,7 +988,7 @@ func TestAPINeverReturnsAPairingCodeOutsideItsOwnFields(t *testing.T) {
 			}
 			scanResponse(t, name, rec, secrets)
 		}
-		ch, _ := stream(t, serve(t, board.New(fx.st, token, fx.options))+eventsPath)
+		ch, _ := stream(t, serve(t, named(board.New(fx.st, token, fx.options)))+eventsPath)
 		for _, e := range first(t, ch, 6) {
 			scanFor(t, "the stream's "+e.name+" event", e.name+e.data, secrets)
 		}
@@ -983,11 +1004,9 @@ func TestAPINeverReturnsAPairingCodeOutsideItsOwnFields(t *testing.T) {
 	t.Run("a host with iroh", func(t *testing.T) {
 		p := newCompanionHost(t, true, "alpha", "beta")
 		a, b := p.fleets[0], p.fleets[1]
-		p.iroh = func() sidecar.Status { return readyIroh }
-		p.restart()
 		all := p.hosts(a, b)
-		_, web := apiBody[board.APIPhone](t, p.papi(a, "POST", "/phone/code", map[string]any{"base": "https://host.example", "fleets": []string{b.id}}, all))
-		secrets := secretsOf(web.Code.Code)
+		code, _ := p.apiCode(a, b)
+		secrets := secretsOf(code)
 		scan := func(rounds string) {
 			t.Helper()
 			for _, f := range p.fleets {
@@ -1037,7 +1056,7 @@ func TestThePhoneDecodesThePhoneAnswersWithoutAChange(t *testing.T) {
 		}
 	}
 	status := phoneRequired(t, "Status")
-	for _, name := range []string{"phone", "phone-code", "phone-app", "phone-revoked"} {
+	for _, name := range []string{"phone", "phone-app", "phone-revoked"} {
 		raw, err := os.ReadFile(filepath.Join("testdata", "api", name+".json"))
 		if err != nil {
 			t.Fatal(err)
@@ -1076,7 +1095,7 @@ func TestAPIDocsNameThePhoneRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rt := range []string{"GET /api/v1/phone", "POST /api/v1/phone/code", "POST /api/v1/phone/app", "POST /api/v1/phone/revoke"} {
+	for _, rt := range []string{"GET /api/v1/phone", "POST /api/v1/phone/app", "POST /api/v1/phone/revoke"} {
 		if !strings.Contains(string(doc), "| `"+rt+"` |") {
 			t.Errorf("docs/api.md has no row for %s", rt)
 		}
@@ -1086,7 +1105,7 @@ func TestAPIDocsNameThePhoneRoutes(t *testing.T) {
 func TestAPIPhoneCursorIsNotAPlainHashOfTheCode(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha")
 	a := p.fleets[0]
-	p.apiCode(a, "https://host.example")
+	p.apiCode(a)
 	rec := p.papi(a, "GET", "/phone", nil, p.hosts(a))
 	env, _ := apiBody[board.APIPhone](t, rec)
 	head, _, _ := strings.Cut(env.Cursor, ".")
@@ -1134,7 +1153,7 @@ func TestAPIPhoneListsAndRevokesEveryFleetButACodeNamesEight(t *testing.T) {
 		for _, f := range c.ticked {
 			ids = append(ids, f.id)
 		}
-		rec := p.papi(home, "POST", "/phone/code", map[string]any{"base": "https://host.example", "fleets": ids}, all)
+		rec := p.papi(home, "POST", "/phone/app", map[string]any{"fleets": ids}, all)
 		if rec.Code != c.status {
 			t.Fatalf("a code for %d other fleets = %d, want %d:\n%s", len(c.ticked), rec.Code, c.status, rec.Body)
 		}
@@ -1143,8 +1162,8 @@ func TestAPIPhoneListsAndRevokesEveryFleetButACodeNamesEight(t *testing.T) {
 			continue
 		}
 		_, shown := apiBody[board.APIPhone](t, rec)
-		if shown.Code == nil || len(shown.Code.Fleets) != 8 {
-			t.Fatalf("code = %+v", shown.Code)
+		if shown.App == nil || len(shown.App.Fleets) != 8 {
+			t.Fatalf("link = %+v", shown.App)
 		}
 	}
 	_, got = apiBody[board.APIPhone](t, p.papi(home, "POST", "/phone/revoke", map[string]any{"phone": phoneLabel}, all))
@@ -1180,26 +1199,20 @@ func phoneBrokenDB(t *testing.T) (http.Handler, *state.Store, *sql.DB) {
 
 func TestAPIPhoneAnActionThatCannotBeAnsweredChangesNothing(t *testing.T) {
 	h, _, db := phoneBrokenDB(t)
-	body := map[string]any{"base": "https://host.example"}
-	_, first := apiBody[board.APIPhone](t, phoneDo(h, "POST", "/api/v1/phone/code", body, token, true))
-	if first.Code == nil {
-		t.Fatalf("no first code: %+v", first)
+	_, first := apiBody[board.APIPhone](t, phoneDo(h, "POST", "/api/v1/phone/app", nil, token, true))
+	if first.App == nil {
+		t.Fatalf("no first link: %+v", first)
 	}
 	if _, err := db.Exec(`ALTER TABLE device RENAME TO device_away`); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		path string
-		body any
-	}{{"/phone/code", body}, {"/phone/app", nil}} {
-		testAPIError(t, phoneDo(h, "POST", "/api/v1"+c.path, c.body, token, true), http.StatusInternalServerError, "internal")
-	}
+	testAPIError(t, phoneDo(h, "POST", "/api/v1/phone/app", nil, token, true), http.StatusInternalServerError, "internal")
 	if _, err := db.Exec(`ALTER TABLE device_away RENAME TO device`); err != nil {
 		t.Fatal(err)
 	}
 	_, got := apiBody[board.APIPhone](t, phoneDo(h, "GET", "/api/v1/phone", nil, "", true))
-	if got.Code == nil || got.Code.Code != first.Code.Code || got.App != nil {
-		t.Fatalf("a failed action changed the code: %+v app %+v", got.Code, got.App)
+	if got.App == nil || got.App.Link != first.App.Link {
+		t.Fatalf("a failed action changed the link: %+v", got.App)
 	}
 }
 

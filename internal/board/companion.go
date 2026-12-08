@@ -50,8 +50,6 @@ type pairCode struct {
 	until  time.Time
 	used   bool
 	fleets []string
-	base   string
-	app    bool
 }
 
 type Redeemed struct {
@@ -313,7 +311,7 @@ func normCode(s string) string {
 	return s[:5] + "-" + s[5:]
 }
 
-func (b *Board) mint(now time.Time, fleets []string, base string, app bool) (string, time.Time) {
+func (b *Board) mint(now time.Time, fleets []string) (string, time.Time) {
 	code, until := newCode(), now.Add(pairLife)
 	b.companions.mu.Lock()
 	defer b.companions.mu.Unlock()
@@ -323,7 +321,7 @@ func (b *Board) mint(now time.Time, fleets []string, base string, app bool) (str
 			delete(b.companions.codes, c)
 		}
 	}
-	b.companions.codes[code] = pairCode{until: until, fleets: slices.Clone(fleets), base: base, app: app}
+	b.companions.codes[code] = pairCode{until: until, fleets: slices.Clone(fleets)}
 	return code, until
 }
 
@@ -402,14 +400,6 @@ func (b *Board) redeem(addr, typed string, now time.Time) (pairResult, []string)
 		return pairUsed, nil
 	}
 	return pairExpired, nil
-}
-
-func cleanBase(raw string) (string, error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return "", errors.New("type the address your Companion opens, like https://host.example")
-	}
-	return u.Scheme + "://" + u.Host, nil
 }
 
 type fleetChoice struct {
@@ -506,10 +496,10 @@ var pairFailure = map[pairResult]struct {
 	status     int
 	code, text string
 }{
-	pairWrong:   {http.StatusForbidden, "wrong_code", "That code is not right. Check it against the one in the Hand window on the host, or show a new code there."},
-	pairExpired: {http.StatusForbidden, "code_expired", "That code has expired. A code works for 5 minutes. Show a new code in the Hand window on the host."},
-	pairUsed:    {http.StatusForbidden, "code_used", "That code was already used. A code works once. Show a new code in the Hand window on the host."},
-	pairBurned:  {http.StatusForbidden, "codes_cancelled", "Too many wrong codes. Every code was cancelled. Show a new code in the Hand window on the host."},
+	pairWrong:   {http.StatusForbidden, "wrong_code", "That code is not right. Check the link, or show a new link in the Hand window on the host."},
+	pairExpired: {http.StatusForbidden, "code_expired", "That code has expired. A code works for 5 minutes. Show a new link in the Hand window on the host."},
+	pairUsed:    {http.StatusForbidden, "code_used", "That code was already used. A code works once. Show a new link in the Hand window on the host."},
+	pairBurned:  {http.StatusForbidden, "codes_cancelled", "Too many wrong codes. Every code was cancelled. Show a new link in the Hand window on the host."},
 	pairBlocked: {http.StatusTooManyRequests, "rate_limited", "Too many wrong codes from this Companion. Wait a minute, then try again."},
 }
 

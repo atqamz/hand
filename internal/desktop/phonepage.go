@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,7 +24,6 @@ const (
 	phoneActWait   = 30 * time.Second
 	phoneQuiet     = 4
 	phoneQRMax     = 280
-	phoneBaseHint  = "Type the address your Companion opens, like https://host.example"
 	phoneTooLong   = "The link is too long for a QR code. Copy the link."
 	phoneOld       = "Update hand on the host and restart its Board to pair and manage Companions here."
 	phoneRemote    = "This fleet is on a paired host. A paired Companion cannot manage Companions; use the host's Hand window."
@@ -57,7 +57,7 @@ type phoneState struct {
 	busy        string
 	actFor      string
 	actErr      string
-	base        string
+	appOld      bool
 	ticks       []phoneTick
 	confirm     string
 	note        *phoneNote
@@ -105,13 +105,6 @@ func (a *App) phoneLive(expires string) bool {
 	return ok && a.now().Before(t)
 }
 
-func (a *App) phoneCode() *PhoneCode {
-	if c := a.ph.data.Code; c != nil && a.phoneLive(c.ExpiresAt) {
-		return c
-	}
-	return nil
-}
-
 func (a *App) phoneApp() *PhoneApp {
 	if c := a.ph.data.App; c != nil && a.phoneLive(c.ExpiresAt) {
 		return c
@@ -120,9 +113,6 @@ func (a *App) phoneApp() *PhoneApp {
 }
 
 func (a *App) expirePhone() {
-	if a.ph.data.Code != nil && a.phoneCode() == nil {
-		a.ph.data.Code = nil
-	}
 	if a.ph.data.App != nil && a.phoneApp() == nil {
 		a.ph.data.App, a.ph.appQR = nil, phoneQR{}
 	}
@@ -168,8 +158,11 @@ func (a *App) setPhone(d Phone) {
 	a.ph.data, a.ph.loaded = d, true
 	a.ph.err, a.ph.stale, a.ph.fails, a.ph.skip = "", "", 0, 0
 	a.syncTicks(d)
-	if a.ph.base == "" && d.Code != nil {
-		a.ph.base = d.Code.Address
+	if d.App != nil && len(d.App.Fleets) == 0 {
+		a.ph.appOld = true
+	}
+	if a.ph.appOld {
+		a.ph.data.App = nil
 	}
 	a.expirePhone()
 	var app Secret
@@ -270,7 +263,7 @@ func (a *App) pollPhone() {
 			return
 		}
 		a.loadPhone()
-	case (a.ph.data.Code != nil || a.ph.data.App != nil) && a.ph.tick%a.phoneEvery(phoneReadEvery) == 0:
+	case a.ph.data.App != nil && a.ph.tick%a.phoneEvery(phoneReadEvery) == 0:
 		a.loadPhone()
 	case a.ph.tick%a.phoneEvery(phoneIdleEvery) == 0:
 		a.loadPhone()
@@ -313,29 +306,33 @@ func (a *App) setPhone2(d Phone, after func(Phone)) {
 	a.setPhone(d)
 }
 
-func (a *App) mintPhoneCode() {
-	base := strings.TrimSpace(a.ph.base)
-	if base == "" {
-		a.ph.actFor, a.ph.actErr = "code", phoneBaseHint
-		return
-	}
+func (a *App) mintPhoneApp() {
 	var ids []string
 	for _, t := range a.ph.ticks {
 		if t.on && !t.current {
 			ids = append(ids, t.id)
 		}
 	}
-	a.ph.note = nil
-	a.phoneAct("code", func(ctx context.Context, m ReadModel, fleet string) (Phone, error) {
-		return m.PhoneCode(ctx, fleet, PhoneCodeRequest{Base: base, Fleets: ids})
-	}, func(Phone) {})
+	a.ph.note, a.ph.appOld = nil, false
+	a.phoneAct("app", func(ctx context.Context, m ReadModel, fleet string) (Phone, error) {
+		return m.PhoneApp(ctx, fleet, PhoneAppRequest{Fleets: ids})
+	}, func(d Phone) {
+		if d.App != nil && !sameFleets(d.App.Fleets, a.Fleet.ID, ids) {
+			a.ph.appOld = true
+		}
+	})
 }
 
-func (a *App) mintPhoneApp() {
-	a.ph.note = nil
-	a.phoneAct("app", func(ctx context.Context, m ReadModel, fleet string) (Phone, error) {
-		return m.PhoneApp(ctx, fleet)
-	}, func(Phone) {})
+func sameFleets(got []PhoneFleetRef, current string, ids []string) bool {
+	want := map[string]bool{current: true}
+	for _, id := range ids {
+		want[id] = true
+	}
+	have := map[string]bool{}
+	for _, f := range got {
+		have[f.ID] = true
+	}
+	return maps.Equal(want, have)
 }
 
 func (a *App) revokePhone(req PhoneRevokeRequest) {
@@ -444,7 +441,6 @@ func (a *App) phoneBody(c *ui.Context, k kit.Colors, p palette) {
 		})
 	}
 	a.phoneNetwork(c, k, p, d)
-	a.phonePair(c, k, p, d)
 	a.phoneAppPair(c, k, p, d)
 	a.phoneDevices(c, k, p, d)
 }
@@ -511,37 +507,6 @@ func (a *App) phoneNetwork(c *ui.Context, k kit.Colors, p palette, d Phone) {
 	})
 }
 
-func (a *App) phonePair(c *ui.Context, k kit.Colors, p palette, d Phone) {
-	a.phoneSection(c, k, p, "Pair a Companion", func() {
-		kit.Field(c, k, "Address the Companion opens", "https://host.example", &a.ph.base)
-		if len(a.ph.ticks) > 1 {
-			ui.Text(c, "Fleets this Companion may open").FontSize(kit.Meta.Size).Bold().TextColor(k.Muted)
-			for i := range a.ph.ticks {
-				t := &a.ph.ticks[i]
-				label := t.name
-				if t.current {
-					label += " (this fleet)"
-				}
-				ui.Checkbox(c.Key("phone:fleet:"+t.id), &t.on, label).Disabled(t.current)
-			}
-			ui.Text(c, "The Companion can read every fleet you tick and message its supervisor. Tick only the fleets it needs.").
-				FontSize(kit.Meta.Size).TextColor(p.neutral)
-		}
-		label := "Show pairing code"
-		code := a.phoneCode()
-		if code != nil {
-			label = "New code"
-		}
-		if kit.PrimaryButton(c, k, "phone:code", label, 160, a.ph.busy != "") {
-			a.mintPhoneCode()
-		}
-		a.phoneActState(c, p, "code", "Making the code…")
-		if code != nil {
-			a.phoneCodeBlock(c, k, p, code)
-		}
-	})
-}
-
 func (a *App) phoneActState(c *ui.Context, p palette, kind, busy string) {
 	switch {
 	case a.ph.busy == kind:
@@ -576,9 +541,9 @@ func shortEndpointID(id string) string {
 
 func phoneReach(i *PhoneIroh) string {
 	if i != nil && i.State == "ready" {
-		return "The Hand app reaches this computer over iroh with no address to type; any other Companion needs a tunnel you set up to the address you type below."
+		return "The Hand app reaches this computer over iroh with no address to type."
 	}
-	return "A Companion reaches this computer only through a tunnel you set up to the address you type below."
+	return "The Hand app reaches this computer only over iroh, which is not ready."
 }
 
 func (a *App) phoneCopyID(c *ui.Context, k kit.Colors, id string) {
@@ -622,41 +587,44 @@ func (a *App) phoneUntil(c *ui.Context, p palette, expires, what string) {
 	})
 }
 
-func (a *App) phoneCodeBlock(c *ui.Context, k kit.Colors, p palette, code *PhoneCode) {
-	ui.Column(c).Gap(kit.Space8).Label("pairing code").Children(func() {
-		ui.Text(c, "Type this code on the Companion:").FontSize(kit.Body.Size)
-		ui.Text(c, code.Code.Reveal()).Font(kit.Mono).FontSize(kit.Display.Size).Bold().Selectable()
-		a.phoneCopy(c, k, "phone:copy", "Copy code", code.Code, code.ExpiresAt)
-		if len(code.Fleets) > 1 {
-			names := make([]string, len(code.Fleets))
-			for i, f := range code.Fleets {
-				names[i] = f.Name
-			}
-			ui.Text(c, "It pairs the Companion with "+joinNames(names)+".").FontSize(kit.Body.Size)
-		}
-		a.phoneUntil(c, p, code.ExpiresAt, "It works once,")
-	})
-}
-
 func (a *App) phoneAppPair(c *ui.Context, k kit.Colors, p palette, d Phone) {
-	if d.Iroh == nil {
-		return
-	}
-	a.phoneSection(c, k, p, "The Hand app", func() {
-		if d.Iroh.State != "ready" {
+	a.phoneSection(c, k, p, "Pair a Companion", func() {
+		switch {
+		case d.Iroh == nil:
+			ui.Text(c, "Pairing needs the iroh sidecar, and this board runs none.").
+				FontSize(kit.Body.Size).TextColor(p.neutral)
+			return
+		case d.Iroh.State != "ready":
 			ui.Text(c, "Pairing the Hand app needs the iroh sidecar ready with a relay. "+d.Iroh.Text).
 				FontSize(kit.Body.Size).TextColor(p.neutral)
 			return
 		}
+		if len(a.ph.ticks) > 1 {
+			ui.Text(c, "Fleets this Companion may open").FontSize(kit.Meta.Size).Bold().TextColor(k.Muted)
+			for i := range a.ph.ticks {
+				t := &a.ph.ticks[i]
+				label := t.name
+				if t.current {
+					label += " (this fleet)"
+				}
+				ui.Checkbox(c.Key("phone:fleet:"+t.id), &t.on, label).Disabled(t.current)
+			}
+			ui.Text(c, "The Companion can read every fleet you tick and message its supervisor. Tick only the fleets it needs.").
+				FontSize(kit.Meta.Size).TextColor(p.neutral)
+		}
 		app := a.phoneApp()
 		label := "Pair the Hand app"
 		if app != nil {
-			label = "New app code"
+			label = "New link"
 		}
 		if kit.PrimaryButton(c, k, "phone:app", label, 180, a.ph.busy != "") {
 			a.mintPhoneApp()
 		}
 		a.phoneActState(c, p, "app", "Making the link…")
+		if a.ph.appOld {
+			ui.Text(c, phoneOld).FontSize(kit.Meta.Size).TextColor(p.wait)
+			return
+		}
 		if app == nil {
 			return
 		}
@@ -666,7 +634,14 @@ func (a *App) phoneAppPair(c *ui.Context, k kit.Colors, p palette, d Phone) {
 				ui.Text(c, "Scan the code with the Hand app, or open this link on the Companion:").FontSize(kit.Body.Size)
 				ui.Text(c, app.Link.Reveal()).Font(kit.Mono).FontSize(kit.Meta.Size).Selectable()
 				a.phoneCopy(c, k, "phone:app:copy", "Copy link", app.Link, app.ExpiresAt)
-				a.phoneUntil(c, p, app.ExpiresAt, "It pairs one Companion with this fleet, once,")
+				if len(app.Fleets) > 1 {
+					names := make([]string, len(app.Fleets))
+					for i, f := range app.Fleets {
+						names[i] = f.Name
+					}
+					ui.Text(c, "It pairs the Companion with "+joinNames(names)+".").FontSize(kit.Body.Size)
+				}
+				a.phoneUntil(c, p, app.ExpiresAt, "It works once,")
 				ui.Text(c, "A QR code that may have leaked is worth revoking after the Companion pairs.").
 					FontSize(kit.Meta.Size).TextColor(p.neutral)
 			})
@@ -740,7 +715,7 @@ func (a *App) phoneNote2(d PhoneDevice) string {
 func (a *App) phoneDevice(c *ui.Context, k kit.Colors, p palette, d PhoneDevice) {
 	key := phoneDeviceKey(d)
 	ui.Column(c).Gap(kit.Space6).Padding(kit.Space10, kit.Space4).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
-		Role(ui.RoleListItem).Label("Companion " + d.Name).Children(func() {
+		Role(ui.RoleListItem).Label("device " + d.Name).Children(func() {
 		ui.Row(c).Gap(kit.Space10).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(kit.Space2).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, d.Name).FontSize(kit.Body.Size).Bold()

@@ -49,20 +49,20 @@ func (p *companionHost) mint(f railFleet, cookies []*http.Cookie, ticked ...rail
 	for _, t := range ticked {
 		ids = append(ids, t.id)
 	}
-	return p.sendJSON("POST", "/"+f.id+"/api/v1/phone/code", map[string]any{"base": "https://host.example", "fleets": ids}, f.token, cookies, nil)
+	return p.sendJSON("POST", "/"+f.id+"/api/v1/phone/app", map[string]any{"fleets": ids}, f.token, cookies, nil)
 }
 
 func (p *companionHost) codeOf(rec *httptest.ResponseRecorder) string {
 	p.t.Helper()
 	var got struct {
 		Data struct {
-			Code *struct{ Code string } `json:"code"`
+			App *struct{ Link string } `json:"app"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil || got.Data.Code == nil {
-		p.t.Fatalf("no code = %d:\n%s", rec.Code, rec.Body.String())
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil || got.Data.App == nil {
+		p.t.Fatalf("no link = %d:\n%s", rec.Code, redactAppPage(rec.Body.String()))
 	}
-	return got.Data.Code.Code
+	return appCodeRe.FindStringSubmatch(got.Data.App.Link)[1]
 }
 
 func (p *companionHost) redeem(f railFleet, code string, extra url.Values, headers map[string]string) *httptest.ResponseRecorder {
@@ -130,7 +130,7 @@ func fleetsAt(p *companionHost, idx ...int) []railFleet {
 	return out
 }
 
-func TestOneCodePairsAPhoneWithTheFleetsTheHostChose(t *testing.T) {
+func TestOneLinkPairsAPhoneWithTheFleetsTheHostChose(t *testing.T) {
 	op := serving()
 	cases := []struct {
 		what   string
@@ -271,7 +271,7 @@ func TestAChosenFleetTheHostIsNotProvenForGetsNoCode(t *testing.T) {
 			a := p.fleets[0]
 			cookies := c.cookie(p)
 			before := len(p.devicesOf(p.fleets[1]))
-			rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/code", map[string]any{"base": "https://host.example", "fleets": c.ticked(p)}, a.token, cookies, nil)
+			rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/app", map[string]any{"fleets": c.ticked(p)}, a.token, cookies, nil)
 			if rec.Code != http.StatusForbidden {
 				t.Fatalf("mint = %d:\n%s", rec.Code, rec.Body.String())
 			}
@@ -328,21 +328,9 @@ func TestOnlyTheFleetsTheHostHoldsATokenForAreOffered(t *testing.T) {
 	if got := offered(p.host(a), p.host(b)); slices.Contains(got, b.id) || slices.Contains(got, d.id) {
 		t.Fatalf("a removed fleet is offered: %v", got)
 	}
-	_, got := p.apiCode(a, "https://host.example", c)
-	if got.Code == nil || len(got.Code.Fleets) != 2 || got.Code.Fleets[0].ID != a.id || got.Code.Fleets[1].ID != c.id {
-		t.Fatalf("code = %+v", got.Code)
-	}
-}
-
-func TestAFleetChosenForACodeIsStillRefusedWhenTheAddressIsWrong(t *testing.T) {
-	p := newCompanionHost(t, true, "alpha", "beta")
-	a, b := p.fleets[0], p.fleets[1]
-	rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/code", map[string]any{"base": "host", "fleets": []string{b.id}}, a.token, p.hosts(a, b), nil)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad address = %d", rec.Code)
-	}
-	if list := p.devicesOf(a); len(list) != 0 {
-		t.Fatalf("a bad address left %v", list)
+	_, got := p.apiCode(a, c)
+	if got.App == nil || len(got.App.Fleets) != 2 || got.App.Fleets[0].ID != a.id || got.App.Fleets[1].ID != c.id {
+		t.Fatalf("link = %+v", got.App)
 	}
 }
 
@@ -361,15 +349,15 @@ func TestAPhoneCannotMintACodeOrAddAFleet(t *testing.T) {
 		csrf string
 		body map[string]any
 	}{
-		"its own csrf":                   {csrfA, map[string]any{"base": "https://host.example"}},
-		"a fleet it is paired with":      {csrfA, map[string]any{"base": "https://host.example", "fleets": []string{b.id}}},
-		"a fleet it is not paired with":  {csrfA, map[string]any{"base": "https://host.example", "fleets": []string{c.id}}},
-		"the fleet token as its csrf":    {a.token, map[string]any{"base": "https://host.example", "fleets": []string{b.id}}},
-		"another fleet's token as csrf":  {b.token, map[string]any{"base": "https://host.example", "fleets": []string{b.id}}},
-		"every fleet at once, bad csrf":  {"x", map[string]any{"base": "https://host.example", "fleets": []string{b.id, c.id}}},
+		"its own csrf":                   {csrfA, map[string]any{}},
+		"a fleet it is paired with":      {csrfA, map[string]any{"fleets": []string{b.id}}},
+		"a fleet it is not paired with":  {csrfA, map[string]any{"fleets": []string{c.id}}},
+		"the fleet token as its csrf":    {a.token, map[string]any{"fleets": []string{b.id}}},
+		"another fleet's token as csrf":  {b.token, map[string]any{"fleets": []string{b.id}}},
+		"every fleet at once, bad csrf":  {"x", map[string]any{"fleets": []string{b.id, c.id}}},
 		"a body with only the fleet ids": {"", map[string]any{"fleets": []string{a.id, b.id, c.id}}},
 	} {
-		rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/code", c.body, c.csrf, cookies, httpsOnly)
+		rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/app", c.body, c.csrf, cookies, httpsOnly)
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("%s: mint by a phone = %d:\n%s", what, rec.Code, rec.Body.String())
 		}
@@ -384,7 +372,7 @@ func TestAPhoneWithAFleetsCookieAndTheHostForAnotherCannotAddThatFleet(t *testin
 	p := newCompanionHost(t, true, "alpha", "beta")
 	a, b := p.fleets[0], p.fleets[1]
 	companionB := p.pair(b, op)
-	rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/code", map[string]any{"base": "https://host.example", "fleets": []string{b.id}}, a.token, []*http.Cookie{p.host(a), companionB}, httpsOnly)
+	rec := p.sendJSON("POST", "/"+a.id+"/api/v1/phone/app", map[string]any{"fleets": []string{b.id}}, a.token, []*http.Cookie{p.host(a), companionB}, httpsOnly)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("mint with a phone's proof for beta = %d:\n%s", rec.Code, rec.Body.String())
 	}
