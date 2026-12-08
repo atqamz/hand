@@ -205,7 +205,7 @@ func (a *App) remoteTitle() (title, body string) {
 		title, body = "Add "+remote.Short(l.Host)+"?", "This window will pair with that host and list its fleet."
 	}
 	if a.rf.again != "" && a.rf.pending == nil {
-		title, body = "Pair again.", "Show a new code on the host's Companion page and paste its link."
+		title, body = "Pair again.", "Show a new link on the host's Companion page and paste it."
 	}
 	return
 }
@@ -213,7 +213,7 @@ func (a *App) remoteTitle() (title, body string) {
 type refusalText struct{ title, body string }
 
 var refusals = map[string]refusalText{
-	CodeRevoked:       {"Revoked on the host.", "The host removed this device. Pair it again with a new code, or forget the host."},
+	CodeRevoked:       {"Revoked on the host.", "The host removed this device. Pair it again with a new link, or forget the host."},
 	CodeNotRecognised: {"The host does not recognise this device.", "Its pairing may have lapsed after 90 days, or the host removed it. Pair it again, or forget the host."},
 	CodeKeyChanged:    {"This device's key is not the one the host paired.", "The key in this window's remote folder was replaced. Pair it again, or forget the host."},
 }

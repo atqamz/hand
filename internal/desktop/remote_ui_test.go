@@ -242,9 +242,9 @@ func TestACodeRefusalReturnsToTheLinkFieldAndATransientOneOffersTryAgain(t *test
 		click(t, r.tt, "Add")
 		r.tt.Frame()
 	}
-	r.desk.err = &desktop.PairError{Code: "code_used", Message: "That code was already used. A code works once. Show a new code in the Hand window on the host."}
+	r.desk.err = &desktop.PairError{Code: "code_used", Message: "That code was already used. A code works once. Show a new link in the Hand window on the host."}
 	paste()
-	mustText(t, r.tt, "That code was already used. A code works once. Show a new code in the Hand window on the host.", "Continue")
+	mustText(t, r.tt, "That code was already used. A code works once. Show a new link in the Hand window on the host.", "Continue")
 	r.desk.err = &desktop.PairError{Code: "unreachable", Message: "Can't reach host.", Transient: true}
 	paste()
 	mustText(t, r.tt, "Can't reach host.", "Try again")
@@ -560,7 +560,7 @@ func TestTheParsedLinkIsHeldOnlyWhileTheConfirmationOrARetryNeedsIt(t *testing.T
 	if !desktop.RemoteLinkPending(r.app) {
 		t.Fatal("a retry has nothing to send")
 	}
-	r.desk.err = &desktop.PairError{Code: "code_used", Message: "That code was already used. A code works once. Show a new code in the Hand window on the host."}
+	r.desk.err = &desktop.PairError{Code: "code_used", Message: "That code was already used. A code works once. Show a new link in the Hand window on the host."}
 	click(t, r.tt, "Try again")
 	r.tt.Frame()
 	gone("a refusal")

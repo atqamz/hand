@@ -496,10 +496,10 @@ var pairFailure = map[pairResult]struct {
 	status     int
 	code, text string
 }{
-	pairWrong:   {http.StatusForbidden, "wrong_code", "That code is not right. Check it against the one in the Hand window on the host, or show a new code there."},
-	pairExpired: {http.StatusForbidden, "code_expired", "That code has expired. A code works for 5 minutes. Show a new code in the Hand window on the host."},
-	pairUsed:    {http.StatusForbidden, "code_used", "That code was already used. A code works once. Show a new code in the Hand window on the host."},
-	pairBurned:  {http.StatusForbidden, "codes_cancelled", "Too many wrong codes. Every code was cancelled. Show a new code in the Hand window on the host."},
+	pairWrong:   {http.StatusForbidden, "wrong_code", "That code is not right. Check the link, or show a new link in the Hand window on the host."},
+	pairExpired: {http.StatusForbidden, "code_expired", "That code has expired. A code works for 5 minutes. Show a new link in the Hand window on the host."},
+	pairUsed:    {http.StatusForbidden, "code_used", "That code was already used. A code works once. Show a new link in the Hand window on the host."},
+	pairBurned:  {http.StatusForbidden, "codes_cancelled", "Too many wrong codes. Every code was cancelled. Show a new link in the Hand window on the host."},
 	pairBlocked: {http.StatusTooManyRequests, "rate_limited", "Too many wrong codes from this Companion. Wait a minute, then try again."},
 }
 

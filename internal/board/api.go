@@ -942,7 +942,7 @@ func (b *Board) apiPair(w http.ResponseWriter, r *http.Request) {
 			b.apiFailErr(w, failed)
 			return
 		}
-		b.apiFail(w, http.StatusInternalServerError, "internal", "No fleet could be paired, and the code is spent. Show a new code in the Hand window on the host.")
+		b.apiFail(w, http.StatusInternalServerError, "internal", "No fleet could be paired, and the code is spent. Show a new link in the Hand window on the host.")
 		return
 	}
 	out := APIPaired{Fleets: make([]APIPairedFleet, len(paired)), Missed: len(set) - len(paired)}
