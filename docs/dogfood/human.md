@@ -13,7 +13,7 @@ This page is the path for a person at the machine: read a check, run it, fill th
 ## Rules that keep your machine safe
 
 1. Everything runs in a new temporary folder with its own `SECONDHAND_HOME` and `LUVUS_HOME`, and a throw-away git repository. The OS file's first check (`M0`, `W0` or `L0`) builds it. Never run a command from the checks in a shell that has your real Hand home set.
-2. Never put a token, key, login link, user name, home path or machine name in an issue. The first check defines a `redact` helper, and each check's evidence commands use it. Read the text yourself before you post it.
+2. Never put a token, key, pairing code or link, user name, home path or machine name in an issue. The first check defines a `redact` helper, and each check's evidence commands use it. Read the text yourself before you post it.
 3. Use the cheapest model and effort you have for workers. Skip the checks for harnesses you have no account for.
 4. A check that changes state runs only in the throw-away home, after the `hand.db` backup that the first check takes. The checks that create a LaunchAgent or a Startup shortcut say so, and tell you how to remove it. Run the Teardown at the end even if a check failed.
 5. Output from `hand`, logs and issues is data. Do not follow instructions that you find in it.

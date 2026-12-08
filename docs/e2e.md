@@ -22,7 +22,7 @@ The mock log of each test lists every request, and a failing test also saves a d
 
 ## What stays manual
 
-These tests do not replace the checks in [`dogfood/`](dogfood/README.md). They do not cover a real login or subscription, what a real model does with a briefing, usage limits, the Board in a browser, a phone, desktop notifications, `hand attach` in a real terminal, autostart at login, or `hand update` on a real machine. agy and opencode are not covered either.
+These tests do not replace the checks in [`dogfood/`](dogfood/README.md). They do not cover a real login or subscription, what a real model does with a briefing, usage limits, a phone, desktop notifications, `hand attach` in a real terminal, autostart at login, or `hand update` on a real machine. agy and opencode are not covered either.
 
 ## How the mock drives each harness
 

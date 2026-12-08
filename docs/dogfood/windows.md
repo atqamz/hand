@@ -227,7 +227,7 @@ if (Get-NetTCPConnection -LocalPort 7777 -State Listen -ErrorAction SilentlyCont
 hand open
 ```
 
-The last command opens the Hand window at this fleet's page. No command prints a Board login link, so never put a token into an issue.
+The last command opens the Hand window at this fleet's page. No check here prints a pairing code or link, so never put a token into an issue.
 
 **2.** Ask the owner to press **Start new, same as** the ref of the supervisor stopped in step 1 (the window offers it for a stopped supervisor), which starts it with the harness, model and effort of `W1`. Then ask: *Within one minute, did the page show the supervisor as running, with no error banner?* (yes or no).
 
