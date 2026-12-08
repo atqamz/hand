@@ -34,12 +34,12 @@ In Hand, the supervisor handles judgement and `hand` handles the mechanics. Work
 
 What you do:
 
-1. Open the fleet's page with `hand open`. The **Needs** tab lists what waits on you: open decisions, the supervisor's blocked screens, unread reports, failed, exited or interrupted attempts, a supervisor that idles with unwatched work, and a supervisor that stopped unexpectedly.
-2. Ask for work in the **Chat** tab. The supervisor captures each request as a task before doing anything else.
-3. Answer decisions on their card or their page, or with `hand decision answer dN "ANSWER"`.
+1. Open the fleet in the Hand window with `hand open`, or open the Hand app on your phone. **Needs** lists what waits on you: open decisions, the supervisor's blocked screens, unread reports, failed, exited or interrupted attempts, a supervisor that idles with unwatched work, and a supervisor that stopped unexpectedly.
+2. Ask for work in **Chat**. The supervisor captures each request as a task before doing anything else.
+3. Answer decisions on their card or in their detail, or with `hand decision answer dN "ANSWER"`.
 4. Read reports, and press **Mark read** once you have read one.
-5. Follow a task on its page, or open its newest deliverable with `hand open tN --delivered`.
-6. Find a task with **Browse finished tasks** under the task list, or the search field above it. The Tasks page searches titles, goals and refs over every task: with a query it covers every status, and the Status filter narrows it to finished, active, inbox, done or abandoned. It also filters by project and by date (a date is a UTC day, shown when you hover the field), and groups the results by day, 50 to a page.
+5. Follow a task in its detail, or open its newest deliverable with `hand open tN --delivered`.
+6. Find a task on the Tasks screen of the window, which searches titles, goals and refs over every task, or with `hand task list` and `hand history search`.
 
 What the supervisor does, following the `secondhand` skill:
 

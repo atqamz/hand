@@ -81,7 +81,7 @@ A check that ends the session (a logoff and logon, a reboot) cannot be finished 
 
 ### Redaction
 
-1. Every text that leaves the machine goes through `redact`: it replaces your user name, home path and machine name with `<user>`, `<home>` and `<machine>`, and a token, a login link's `token=` value or a GitHub token with `<token>`.
+1. Every text that leaves the machine goes through `redact`: it replaces your user name, home path and machine name with `<user>`, `<home>` and `<machine>`, and a board token or a GitHub token with `<token>`.
 2. Before you post, check the final text yourself. Search it for the owner's user name, the home path, the machine name, the strings `token=`, `ghp_`, `gho_`, `github_pat_`, `sk-`, `-----BEGIN`, and the contents of every `*.token` file under the temporary folder. If any is present, redact it by hand, and search again. Do not post a text that fails the search.
 3. Never print `hand open --print` output, a `board.token` file or an environment dump into an issue.
 

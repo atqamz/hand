@@ -197,14 +197,14 @@ If it fails: file the output above. If `trust` is `not pressed` or the attempt i
 
 ## L3: The board starts without a unit, and keeps the watcher alive
 
-- **Proves:** the Start the watcher on demand, and the board keeps watchers alive row, and the `hand open` starts the board and opens the window row, on a host that may have no browser.
+- **Proves:** the Start the watcher on demand, and the board keeps watchers alive row, and the `hand open` starts the board and opens the window row, on a host that may have no display.
 - **Run:** agent.
 - **Real sessions:** 0.
 - **Preconditions:** `L1` passed, and the supervisor runs, so that the board has a fleet to keep. No board of this home runs. Nothing listens on port 7777: `ss -ltn 'sport = :7777'` lists no listener (or `lsof -nP -iTCP:7777 -sTCP:LISTEN` prints nothing). Otherwise `skip` with `port 7777 busy`, and do not stop what listens.
 
 Steps:
 
-**1.** Open the fleet. On a host without `xdg-open`, or without a display, the command cannot open a browser: that is expected, and it must still start the board and say what to do:
+**1.** Open the fleet. On a host without a display, or without `hand-desktop`, the command cannot open the window: that is expected, and it must still start the board and say what to do:
 
 ```sh
 . $D/env.sh; cd $D/fleet
@@ -228,7 +228,7 @@ Expected:
 - `hand open` either prints `opened: "handboard://view/<fleet id>/"` with exit 0 after `hand-desktop` takes the link, or exits 1 with one reason line and that link when the window is missing or cannot open it (with the board still started); a hang is a failure;
 - `watch: running` returns within 60 seconds of the kill.
 
-Evidence: `{ hand board start; cat $SECONDHAND_HOME/board.addr; tail -5 $SECONDHAND_HOME/board.log; hand orient | sed -n 1,5p; } 2>&1 | ev L3`. Never put a login link or a board token into an issue.
+Evidence: `{ hand board start; cat $SECONDHAND_HOME/board.addr; tail -5 $SECONDHAND_HOME/board.log; hand orient | sed -n 1,5p; } 2>&1 | ev L3`. Never put a board token into an issue.
 
 If it fails: file the output above and the end of `$SECONDHAND_HOME/board.log`.
 

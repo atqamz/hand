@@ -4,11 +4,11 @@
 
 Hand is a personal supervisor layer for agents. You talk to one supervisor agent. It captures every request as a task, starts Claude Code, Codex, opencode, Antigravity, GitHub Copilot or oh-my-pi workers in isolated git worktrees through [Luvus](https://github.com/RizRiyz/luvus), waits for them with zero tokens, reads their reports, and asks you only through decisions. Each fleet is a folder with its own SQLite state, and one `hand board` shows every fleet.
 
-![The Board in a browser, dark theme. On the left, Needs holds one open decision, "Which theme should new users get?", with three choices and a Send answer button, and one unread worker report; below it, the task list shows two active tasks and one in the inbox. On the right, the chat with the supervisor: a request to register a project and fix a typo, the worker's report, and the supervisor's replies.](docs/images/board-desktop.png)
+![The Hand window, light theme. The Board screen lists what waits on the operator as tickets: a failed attempt, a decision and two reports, with the failed attempt open below. On the right, the chat with the supervisor: a status request, its reply and a message field.](docs/images/desktop/02-panes.png)
 
-<img src="docs/images/board-phone.png" width="260" alt="The same Board at phone width: the Needs tab with the decision's three choices, a note field and a Send answer button, and the worker's report below.">
+<img src="android/src-tauri/gen/android/app/src/test/snapshots/images/io.github.atqamz.handcompanion_DecisionScreenTest_needsInPlaceLight.png" width="260" alt="The Hand app on Android: the Needs screen with a decision, its four choices, a note field and a Send answer button.">
 
-The pictures above show the Board's web pages, which are off by default for this release and going away: `hand board --web` or `HAND_WEB=1` turns them back on, for a Board you start after `hand board stop` ([The board](docs/board.md)). The clients are the native window, `hand-desktop`, and the Android app, which both read the [JSON API](docs/api.md). The window, on Linux and macOS, reads the fleet: it refreshes the selected fleet's status, open screen and conversation every second while focused and every 5 seconds while not, and not at all while minimised, sending the API's change cursor so an unchanged board answers `304`, and it keeps the composer's draft across a refresh.
+The pictures show the Hand window on Linux and the Hand app on Android. The board has no web pages: both clients read its [JSON API](docs/api.md) ([The board: API host](docs/board.md)). The window, on Linux and macOS, reads the fleet: it refreshes the selected fleet's status, open screen and conversation every second while focused and every 5 seconds while not, and not at all while minimised, sending the API's change cursor so an unchanged board answers `304`, and it keeps the composer's draft across a refresh.
 
 ## Platform support
 
@@ -70,7 +70,7 @@ You use two commands, then the Hand window. The other `hand` commands are for th
    ```
 
    This writes `hand.db`, the folder's `AGENTS.md` and `CLAUDE.md`, the `secondhand` skill, a starter `routing.json` and `memory/operator.md`, registers the folder under `~/.secondhand`, and pins Luvus in the folder's `luvus/<os>-<arch>/`, downloading the tested version when none is on `PATH`. The folder also keeps its own `backups/` and `cache/models/`. It starts nothing. Running it again is safe.
-2. **Open it.** `hand open` opens the Hand window at the fleet's page; with no window on the host it exits 1 and prints the link, which opens nothing in a browser. The install scripts do not place `hand-desktop`: `hand update` fetches it. `hand open --print` prints that link and starts nothing. When no board answers, `hand open` starts one first ([Keep the watcher and the board running](docs/autostart.md#keep-the-watcher-and-the-board-running)).
+2. **Open it.** `hand open` opens the Hand window at the fleet; with no window on the host it exits 1 and prints the link, which opens nothing in a browser. The install scripts do not place `hand-desktop`: `hand update` fetches it. `hand open --print` prints that link and starts nothing. When no board answers, `hand open` starts one first ([Keep the watcher and the board running](docs/autostart.md#keep-the-watcher-and-the-board-running)).
 3. **Work in the Hand window.** A new fleet has no supervisor yet: press **Start** on a harness, with the model and effort you want. That starts the supervisor in the fleet's Luvus session and its watcher. Then:
    - write to the supervisor in the **Chat** tab, and name the repositories it should work on by absolute path. A first message could be: *Register /abs/path/to/repo as project demo, add a task to fix a typo in its README, and start a quick worker.*
    - answer its decisions under **Needs**;
@@ -100,9 +100,9 @@ If you have a Mac or a Windows machine, you can help by running the checks in [`
 - [Platform support](docs/platforms.md): how each part is verified on Linux, macOS and Windows.
 - [Fleets](docs/fleets.md): where Hand finds a fleet, and what its folder and `~/.secondhand` hold.
 - [Autostart](docs/autostart.md): how the watcher and the board keep running, and how to start the board at login.
-- [The board](docs/board.md): the fleet page, `hand open` and reaching the board from a Companion.
+- [The board: API host](docs/board.md): what the board serves, `hand open` and pairing a Companion.
 - [JSON API](docs/api.md): the board's `/api/v1` views and its actions (a message, a decision's answer, a report's ack and the supervisor controls), the keys guards, the change cursor, and the auth, CSRF and error contract.
-- [Reach the board from a Companion](docs/companion-app.md): the Hand app over iroh, and an SSH tunnel, Cloudflare Tunnel with Access, WireGuard and a LAN address, with what each exposes.
+- [Reach the board from a Companion](docs/companion-app.md): the Hand app over iroh, the peer listener and the `hand-iroh` sidecar.
 - [The supervisor](docs/supervisor.md): its harness flags, trust screens, attachments, reboots, idle wakes and timers.
 - [Alerts on your Companion](docs/alerts.md): send every alert to your own command.
 - [Clean the inbox](docs/inbox.md): prune old attachments.

@@ -14,49 +14,12 @@ The stop is a clean exit, so an installed systemd unit (`Restart=on-failure`) or
 
 Stopping a watcher while the board runs does not keep it down: the board starts it again within 30 seconds when the fleet has a live supervisor, or has `autoresume` set and an ended one, and `hand supervisor start`, `resume` and `switch` start it too. `hand watch stop` says so when a board runs. To keep a fleet's watcher down, run `hand board stop` first, then `hand watch stop`. Stopping the board leaves every watcher running. Neither command starts anything: use `hand board` or `hand open` for the board, and `hand watch` or `hand supervisor start` for a watcher. A supervisor never stops the board or a watcher by itself.
 
-## Open the Board without a terminal
+## Open the window without a terminal
 
-This section is about the Board's web pages, which are off by default and going away: the pages answer only when the Board runs with `--web` or `HAND_WEB=1` ([The board](board.md)). Without them, use the Hand window (`hand open`) or the Android app.
+1. Run the board at login: [Linux](#linux), [macOS](#macos) or [Windows](#windows) below.
+2. Open Hand from the launcher entry that `hand update` keeps: the application menu entry on Linux, the Start Menu shortcut `Hand` on Windows and `~/Applications/Hand.app` on macOS ([Install](install.md)).
 
-No command prints a Board login link any more, so a bookmark opens the Board signed in only in a browser that already holds the fleet's cookie, which lasts 400 days on a loopback Board, or until `board.token` changes. A browser with no cookie, or one signed out by a changed `board.token`, cannot log in again from a command: use the Hand window, which `hand open` opens, or a paired Companion.
-
-1. Run the Board at login: [Linux](#linux), [macOS](#macos) or [Windows](#windows) below.
-2. Use a browser that is already signed in to the fleet.
-3. Bookmark `http://127.0.0.1:7777/`, or install it as an app, then click the fleet.
-
-Use `127.0.0.1`, not `localhost`: the browser treats `localhost` as a different site, and it does not hold the login.
-
-Install as an app per browser:
-
-- Chrome: **Install page as app** from the menu.
-- Edge: **Install this site as an app** from the menu.
-- Safari: **Add to Dock**. Sign in to the fleet in Safari first, then add it. Not tried on a Mac.
-- Firefox: a bookmark. It installs web apps only on Windows, in version 143 and later.
-
-### As an app window
-
-A Chromium browser shows the Board in its own window, with no tab strip and no address bar, from `--app=`. No manifest is needed. On Linux, save this as `~/.local/share/applications/hand.desktop`:
-
-```ini
-[Desktop Entry]
-Type=Application
-Name=Hand
-Exec=chromium --app=http://127.0.0.1:7777/
-Terminal=false
-```
-
-Use `google-chrome-stable` in place of `chromium` for Chrome, and `microsoft-edge-stable` for Edge. The same `--app=` flag works for Chrome and Edge on the other platforms; this was measured on Linux only. The window runs the browser you already have, in the profile you start it with, so run `hand open` in that browser first and the window opens signed in.
-
-Chrome and Edge also install the page as an app from their menu (**Install page as app** in Chrome, **Install this site as an app** in Edge). That needs no manifest either, and the installed app uses the browser profile and its login.
-
-Measured on Linux with Chrome 157: the `--app` window was usable 500–535 ms after the process started, and 659 ms on a new profile; a tab in a browser that is already running takes 100–120 ms. F5 and Ctrl+R reload the page, Ctrl+plus and Ctrl+minus zoom, and a link that opens a new tab, such as a PR link, opens another window. There is no address bar or tab strip.
-
-The login is per browser profile. The 400-day cookie belongs to that profile, so the app window shares it, and another browser, profile or private window does not.
-
-Two pages mean something is missing:
-
-- Connection refused: the Board is not running. Run `hand open` or `hand board start`, which start it, or start the autostart in step 1.
-- "Open this fleet with the Hand window": this browser has no login for the fleet. No command prints a Board login link any more: use the Hand window (`hand open`), or pair a Companion from the Companion page.
+The window reads the board's address from `board.addr` and the fleet's `board.token`, so it needs no login. When no board runs, it starts one with `hand board start`. The board has no web pages, so a browser has nothing to open.
 
 ## Run the board at login
 
@@ -73,7 +36,6 @@ systemctl --user enable --now secondhand-board
 
 The unit starts with your graphical session: it is `After=` and `WantedBy=` `graphical-session.target`, which systemd reaches once the session manager has imported `WAYLAND_DISPLAY`, `DISPLAY` and the rest of the session environment. The Luvus server and every pane inherit that environment, so pinentry can prompt. It has no `PartOf=`, so ending the session does not stop the unit or the agents; they keep running while your user manager does, which after the last logout needs `loginctl enable-linger`. The target is started only by a session manager that integrates with systemd, such as uwsm, GNOME or KDE Plasma. A session that does not start it, and a host without a graphical session such as a headless server, never reaches that target, so the unit never starts there; edit `WantedBy=graphical-session.target` back to `WantedBy=default.target` and delete the `After=` line, then run `systemctl --user daemon-reload` and `systemctl --user reenable secondhand-board`, since the old link in `graphical-session.target.wants` stays until you do.
 
-The unit does not turn the web pages on: `hand unit board` writes no `HAND_WEB`, and the board reads it only from its own environment. To keep them for this release, add `Environment=HAND_WEB=1` under `[Service]` in `~/.config/systemd/user/secondhand-board.service` (or in a drop-in from `systemctl --user edit secondhand-board`), then run `systemctl --user daemon-reload` and `systemctl --user restart secondhand-board`. A board that is already running keeps its setting until it is restarted. Running `hand unit board > …` again replaces the whole file and drops a line added to it, so keep the line in a drop-in instead.
 
 The unit keeps the `PATH` of the shell you ran `hand unit board` from. systemd starts user units at boot, before your desktop session exports its `PATH`, and the board and the watchers and Luvus server it starts need it to find `claude`, `hand` and your tools. Run `hand unit board` again, and `systemctl --user daemon-reload`, after you install tools into a new folder.
 
@@ -120,7 +82,6 @@ Run on a real Mac with Hand 0.11.0: the recipe loads, runs the board and respawn
 </plist>
 ```
 
-The plist does not turn the web pages on: they are off here too. To keep them for this release, add `<key>HAND_WEB</key><string>1</string>` inside the `EnvironmentVariables` dict.
 
 Load and unload it with:
 
@@ -143,6 +104,5 @@ $link.WindowStyle = 7
 $link.Save()
 ```
 
-The shortcut starts the Board with the web pages off. To keep them for this release, set `$link.Arguments = "board --web"`.
 
 `shell:startup` in the Run dialog opens the same folder, to move or delete the shortcut.
