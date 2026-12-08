@@ -130,7 +130,7 @@ func fleetsAt(p *companionHost, idx ...int) []railFleet {
 	return out
 }
 
-func TestOneCodePairsAPhoneWithTheFleetsTheHostChose(t *testing.T) {
+func TestOneLinkPairsAPhoneWithTheFleetsTheHostChose(t *testing.T) {
 	op := serving()
 	cases := []struct {
 		what   string

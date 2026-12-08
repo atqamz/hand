@@ -72,7 +72,7 @@ func peerCall(t *testing.T, peer, secret, method, p string, body any, cookies []
 	return status, out
 }
 
-func TestOneCodePairsAPhoneWithSeveralFleetsAndARevokeReachesEachThroughTheRealBoard(t *testing.T) {
+func TestOneLinkPairsAPhoneWithSeveralFleetsAndARevokeReachesEachThroughTheRealBoard(t *testing.T) {
 	t.Parallel()
 	a := newHarness(t)
 	a.ok("init", "--name", "alpha")
