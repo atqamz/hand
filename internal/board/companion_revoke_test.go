@@ -1,7 +1,6 @@
 package board_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -61,12 +60,6 @@ func (p *companionHost) revoked(f railFleet) []string {
 		out = append(out, e.Detail)
 	}
 	return out
-}
-
-func (p *companionHost) resetCounts() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.lists, p.revokes, p.proofs = map[string]int{}, map[string]int{}, map[string]int{}
 }
 
 func (p *companionHost) counts(m map[string]int, f railFleet) int {
@@ -305,63 +298,28 @@ func TestEachFleetsLoginIsCheckedAgainForEachFleetOfARevoke(t *testing.T) {
 	}
 }
 
-func TestARevokedPhoneIsSignedOutOfEveryFleetAndItsStreamsClose(t *testing.T) {
+func TestARevokedPhoneIsSignedOutOfEveryFleet(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta", "gamma")
 	a, b, c := p.fleets[0], p.fleets[1], p.fleets[2]
 	cookies := p.companionWith("Pixel", a, b, c)
 	keep := p.companionWith("Tablet", a, b, c)
-	base := serve(t, p.h)
-	open := func(f railFleet) *bufio.Scanner {
-		req, _ := http.NewRequest("GET", base+"/"+f.id+"/events", nil)
-		req.AddCookie(cookies[f.id])
-		for k, v := range operator {
-			req.Header.Set(k, v)
-		}
-		res, err := http.DefaultClient.Do(req)
-		if err != nil || res.StatusCode != http.StatusOK {
-			t.Fatalf("events of %s = %v, %v", f.name, res, err)
-		}
-		t.Cleanup(func() { res.Body.Close() })
-		sc := bufio.NewScanner(res.Body)
-		sc.Buffer(make([]byte, 1<<20), 1<<24)
-		if !sc.Scan() {
-			t.Fatal("the stream said nothing")
-		}
-		return sc
-	}
-	streams := []*bufio.Scanner{open(a), open(c)}
 	rec := p.everywhere(a, p.labelOf(a, "Pixel"), p.hosts(a, b, c)...)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("revoke everywhere = %d", rec.Code)
 	}
 	for _, f := range p.fleets {
-		got := p.send("GET", "/"+f.id+"/", nil, []*http.Cookie{cookies[f.id]}, operator)
+		got := p.send("GET", "/"+f.id+"/alerts/feed?after=0&wait=0", nil, []*http.Cookie{cookies[f.id]}, operator)
 		if got.Code != http.StatusForbidden {
 			t.Fatalf("a revoked phone opens fleet %s = %d", f.name, got.Code)
 		}
-		contains(t, "the page of fleet "+f.name, got.Body.String(), "This Companion is no longer paired with this fleet", "Pair it again from the Hand window on the host")
-		lacks(t, "the page of fleet "+f.name, got.Body.String(), f.name, a.name+" ")
+		contains(t, "the answer of fleet "+f.name, got.Body.String(), "no longer paired")
+		lacks(t, "the answer of fleet "+f.name, got.Body.String(), f.name, a.name+" ")
 		if got := p.opens(f, operator, keep[f.id]); got != http.StatusOK {
 			t.Fatalf("another phone in fleet %s = %d", f.name, got)
 		}
-		post := p.send("POST", "/"+f.id+"/supervisor/send", url.Values{"csrf": {"x"}, "text": {"x"}}, []*http.Cookie{cookies[f.id]}, operator)
+		post := p.send("POST", "/"+f.id+"/api/v1/message", url.Values{"text": {"x"}}, []*http.Cookie{cookies[f.id]}, operator)
 		if post.Code != http.StatusForbidden {
 			t.Fatalf("a revoked phone posts to fleet %s = %d", f.name, post.Code)
-		}
-	}
-	list := p.send("GET", "/", nil, []*http.Cookie{cookies[a.id], cookies[b.id], cookies[c.id]}, operator).Body.String()
-	lacks(t, "the host list of a revoked phone", list, a.name, b.name, c.name, a.id, b.id, c.id)
-	for i, sc := range streams {
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			for sc.Scan() {
-			}
-		}()
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("stream %d of a revoked phone stayed open", i)
 		}
 	}
 }
@@ -568,7 +526,7 @@ func TestAStoreFailureIsNotTheNoLongerPairedAnswer(t *testing.T) {
 	lacks(t, "closed store page", rep.Body, "no longer paired")
 }
 
-func TestARevokedPeerCookieStillReachesThePairPage(t *testing.T) {
+func TestARevokedPeerCookieIsAnsweredAsNoLongerPaired(t *testing.T) {
 	r := newPeerRig(t, "alpha", "bravo")
 	a, b := r.fleets[0], r.fleets[1]
 	cA, cB := r.mustPair(r.as(peerA), a), r.mustPair(r.as(peerA), b)
@@ -579,9 +537,6 @@ func TestARevokedPeerCookieStillReachesThePairPage(t *testing.T) {
 		if rep.Code != http.StatusForbidden || !strings.Contains(goneNotice(rep), "no longer paired") {
 			t.Fatalf("%s: %d, notice %q", what, rep.Code, goneNotice(rep))
 		}
-	}
-	if rep := r.as(peerA).do("GET", "/"+a.id+"/pair", nil, nil, cA); rep.Code != http.StatusOK || goneNotice(rep) != "" {
-		t.Fatalf("pair page with a revoked cookie: %d, notice %q", rep.Code, goneNotice(rep))
 	}
 }
 

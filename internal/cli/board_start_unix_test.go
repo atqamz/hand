@@ -75,26 +75,3 @@ func TestBoardStartStartsATransientUnitWithTheRecordedPath(t *testing.T) {
 		t.Fatalf("boards started = %d, want 1", n)
 	}
 }
-
-func TestBoardStartPassesHandWebToATransientUnit(t *testing.T) {
-	for _, tc := range []struct{ name, value, want string }{{"set", "1", "--setenv=HAND_WEB=1"}, {"unset", "", ""}} {
-		t.Run(tc.name, func(t *testing.T) {
-			fx := newBoardStartFixture(t)
-			log := unitShim(t, fx, "not-found")
-			delete(fx.h.vars, "HAND_WEB")
-			if tc.value != "" {
-				fx.h.vars["HAND_WEB"] = tc.value
-			}
-			if _, errOut, code := fx.h.run("board", "start"); code != 0 {
-				t.Fatalf("code=%d stderr=%q", code, errOut)
-			}
-			got, _ := os.ReadFile(log)
-			if !strings.Contains(string(got), "systemd-run --user") {
-				t.Fatalf("no transient unit: %q", got)
-			}
-			if tc.want == "" && strings.Contains(string(got), "HAND_WEB") || tc.want != "" && strings.Count(string(got), tc.want) != 1 {
-				t.Fatalf("calls = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}

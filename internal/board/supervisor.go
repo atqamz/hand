@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -274,16 +273,6 @@ func keyButtons() []key {
 	return out
 }
 
-func (b *Board) fleet(w http.ResponseWriter, r *http.Request) {
-	data, err := b.fleetData(r.Context(), r.URL.Query())
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	data["Page"], data["Fleets"] = "fleet", b.fleets(r.Context())
-	b.render(w, http.StatusOK, "index.html", data)
-}
-
 func (b *Board) stripData(ctx context.Context) *statusView {
 	sv, err := b.buildSupervisor(ctx, url.Values{})
 	if err != nil {
@@ -291,59 +280,6 @@ func (b *Board) stripData(ctx context.Context) *statusView {
 	}
 	v := b.buildStatus(ctx, sv)
 	return &v
-}
-
-func (b *Board) fleetData(ctx context.Context, q url.Values) (map[string]any, error) {
-	device := ""
-	if s, ok := ctx.Value(sessionKey{}).(session); ok && s.Device != nil {
-		device = "phone"
-	}
-	f, err := b.facts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	projects, err := b.st.Projects(ctx)
-	if err != nil {
-		return nil, err
-	}
-	sv, err := b.buildSupervisor(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	c := viewContext{
-		Controls: b.o.Controls,
-		Base:     b.o.Base,
-		Token:    b.csrf(ctx),
-		Session:  device,
-		Multi:    len(projects) > 1,
-	}
-	needs, err := b.buildNeeds(ctx, f, sv, c)
-	if err != nil {
-		return nil, err
-	}
-	data := map[string]any{
-		"Title": "board", "All": q.Get("all") == "1", "Controls": b.o.Controls,
-		"Token": c.Token, "Live": true, "Base": c.Base,
-		"Multi": c.Multi, "Console": buildConsole(sv, c), "Needs": needs,
-	}
-	if device != "" {
-		data["Session"] = device
-	}
-	tl, err := b.buildTimeline(ctx, q, sv, c)
-	if err != nil {
-		return nil, err
-	}
-	data["Timeline"] = tl
-	status := b.buildStatus(ctx, sv)
-	status.Worst, status.WorstText, status.WorstWord, status.WorstCount, status.Waiting = needs.Worst, needs.WorstText, needs.WorstWord, needs.WorstCount, needs.Waiting
-	status.NeedsHref = "#needs"
-	data["Status"] = status
-	tv, err := b.buildTasks(ctx, q, f, c, true)
-	if err != nil {
-		return nil, err
-	}
-	data["Tasks"] = tv
-	return data, nil
 }
 
 func lineWord(label string) string {
@@ -798,199 +734,10 @@ func (b *Board) conversation(ctx context.Context, sup state.Supervisor, ok, ende
 	return entries, ""
 }
 
-func (b *Board) allowed(w http.ResponseWriter) bool {
-	if b.o.Controls && b.o.Control != nil {
-		return true
-	}
-	b.fail(w, http.StatusForbidden, controlsOff)
-	return false
-}
-
-func (b *Board) run(w http.ResponseWriter, r *http.Request, receipt string, args ...string) {
-	warn, err := b.o.Control(r.Context(), args...)
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	if warn != "" {
-		w.Header().Set("X-Hand-Warn", url.PathEscape(warn))
-	}
-	b.done(w, r, b.o.Base+"/", receipt)
-}
-
-func (b *Board) done(w http.ResponseWriter, r *http.Request, next, receipt string) {
-	if r.Header.Get("X-Hand-Fetch") != "1" {
-		http.Redirect(w, r, next, http.StatusSeeOther)
-		return
-	}
-	if receipt != "" {
-		w.Header().Set("X-Hand-Receipt", url.PathEscape(receipt))
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
 func (b *Board) supRef(ctx context.Context) (string, bool) {
 	sup, ok, err := b.st.LatestSupervisor(ctx)
 	if err != nil || !ok {
 		return "the supervisor", false
 	}
 	return state.SupervisorRef(sup.ID), sup.Status == state.AttemptRunning
-}
-
-var simpleReceipts = map[string]string{"resume": "Starting the supervisor…", "stop": "%s stopping", "interrupt": "Interrupt sent to %s", "force": "Typed into %s"}
-
-func (b *Board) simple(verb string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if b.allowed(w) {
-			ref, _ := b.supRef(r.Context())
-			receipt := simpleReceipts[verb]
-			if strings.Contains(receipt, "%s") {
-				receipt = fmt.Sprintf(receipt, ref)
-			}
-			b.run(w, r, receipt, "supervisor", verb)
-		}
-	}
-}
-
-func modelEffortArgs(r *http.Request) []string {
-	var args []string
-	model := strings.TrimSpace(r.PostFormValue("other"))
-	if model == "" {
-		model = strings.TrimSpace(r.PostFormValue("model"))
-	}
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-	if v := strings.TrimSpace(r.PostFormValue("effort")); v != "" {
-		args = append(args, "--effort", v)
-	}
-	return args
-}
-
-func (b *Board) start(w http.ResponseWriter, r *http.Request) {
-	if !b.allowed(w) {
-		return
-	}
-	args := []string{"supervisor", "start"}
-	if h := r.PostFormValue("harness"); h != "" {
-		args = append(args, "--harness", h)
-		args = append(args, modelEffortArgs(r)...)
-	}
-	b.run(w, r, "Starting the supervisor…", args...)
-}
-
-func (b *Board) keys(w http.ResponseWriter, r *http.Request) {
-	b.press(w, r, "supervisor", "", b.o.Base+"/")
-}
-
-func (b *Board) attemptKeys(w http.ResponseWriter, r *http.Request) {
-	ref := r.PathValue("ref")
-	if n, err := strconv.ParseInt(strings.TrimPrefix(ref, "a"), 10, 64); err != nil || n < 1 || !strings.HasPrefix(ref, "a") {
-		b.fail(w, http.StatusBadRequest, "press keys on an attempt shown by this page")
-		return
-	}
-	b.press(w, r, "attempt", ref, b.o.Base+"/")
-}
-
-func (b *Board) press(w http.ResponseWriter, r *http.Request, group, target, next string) {
-	if !b.allowed(w) {
-		return
-	}
-	keys := strings.Fields(strings.Join(r.PostForm["keys"], " "))
-	if len(keys) == 0 {
-		keys = strings.Fields(strings.Join(r.PostForm["key"], " "))
-	}
-	rev := r.PostFormValue("revision")
-	ok := len(keys) > 0
-	if n, err := strconv.ParseInt(rev, 10, 64); err != nil || n < 0 {
-		ok = false
-	}
-	for _, k := range keys {
-		if !slices.Contains(state.SupervisorKeys, k) && !(group == "attempt" && len(k) == 1 && k[0] >= '4' && k[0] <= '9') {
-			ok = false
-		}
-	}
-	if !ok {
-		b.fail(w, http.StatusBadRequest, "press one of the listed keys on a screen shown by this page")
-		return
-	}
-	args := []string{group, "keys", "--revision", rev}
-	if d := r.PostFormValue("screen"); digest.MatchString(d) {
-		args = append(args, "--screen", d)
-	}
-	if a, err := strconv.ParseInt(r.PostFormValue("after"), 10, 64); err == nil && a >= 0 {
-		args = append(args, "--after", strconv.FormatInt(a, 10))
-	}
-	to := target
-	if target != "" {
-		args = append(args, target)
-	} else {
-		to, _ = b.supRef(r.Context())
-	}
-	if _, err := b.o.Control(r.Context(), append(args, keys...)...); err != nil {
-		if errors.Is(err, state.ErrConflict) {
-			b.fail(w, http.StatusConflict, staleScreen)
-			return
-		}
-		b.failErr(w, err)
-		return
-	}
-	b.done(w, r, next, "Sent "+strings.Join(keys, " ")+" to "+to)
-}
-
-func (b *Board) send(w http.ResponseWriter, r *http.Request) {
-	if !b.allowed(w) {
-		return
-	}
-	text := strings.ReplaceAll(r.PostFormValue("text"), "\r\n", "\n")
-	if err := state.CheckMessage(text); err != nil {
-		b.failErr(w, err)
-		return
-	}
-	b.run(w, r, "", "supervisor", "send", "--text", text)
-}
-
-func (b *Board) switchModel(w http.ResponseWriter, r *http.Request) {
-	if !b.allowed(w) {
-		return
-	}
-	args := []string{"supervisor", "switch"}
-	if ref := strings.TrimSpace(r.PostFormValue("ref")); supervisorRef.MatchString(ref) {
-		args = append(args, "--expect", ref)
-	}
-	settled := len(args)
-	switch {
-	case r.PostFormValue("cancel") == "1":
-		args = append(args, "--cancel")
-	default:
-		if v := strings.TrimSpace(r.PostFormValue("harness")); v != "" {
-			args = append(args, "--harness", v)
-		}
-		args = append(args, modelEffortArgs(r)...)
-	}
-	if len(args) == settled {
-		b.fail(w, http.StatusBadRequest, "give a model or effort")
-		return
-	}
-	warn, err := b.o.Control(r.Context(), args...)
-	if err != nil {
-		b.failErr(w, err)
-		return
-	}
-	receipt := "Switch applied"
-	sup, ok, _ := b.st.LatestSupervisor(r.Context())
-	switch h := strings.TrimSpace(r.PostFormValue("harness")); {
-	case r.PostFormValue("cancel") == "1":
-		receipt = "Switch canceled"
-	case h != "":
-		receipt = "Switching to " + h + "…"
-	case ok && sup.Switching():
-		receipt = "Switch set for after this turn"
-	case strings.Contains(warn, state.NoteLost):
-		receipt = "Switch applied, not answered"
-	}
-	if warn != "" {
-		w.Header().Set("X-Hand-Warn", url.PathEscape(warn))
-	}
-	b.done(w, r, b.o.Base+"/", receipt)
 }

@@ -2,7 +2,6 @@ package board_test
 
 import (
 	"net/http"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -18,8 +17,8 @@ func TestTheManifestAndTheOfflinePageAreGone(t *testing.T) {
 			if rec.Code == http.StatusTemporaryRedirect {
 				rec = p.send("GET", rec.Header().Get("Location"), nil, []*http.Cookie{p.host(f)}, headers)
 			}
-			if rec.Code != http.StatusNotFound {
-				t.Errorf("%s GET %s = %d, want 404", name, path, rec.Code)
+			if rec.Code != http.StatusGone {
+				t.Errorf("%s GET %s = %d, want 410", name, path, rec.Code)
 			}
 		}
 	}
@@ -71,22 +70,6 @@ func TestNoPageOffersTheApp(t *testing.T) {
 			if strings.Contains(wholeResponse(rec), bad) {
 				t.Errorf("signed-out GET %s holds %q", path, bad)
 			}
-		}
-	}
-}
-
-func TestTheScriptNoLongerRegistersAWorker(t *testing.T) {
-	p := newCompanionHost(t, true, "alpha")
-	f := p.fleets[0]
-	page := p.send("GET", "/"+f.id+"/", nil, []*http.Cookie{p.host(f)}, nil).Body.String()
-	app := regexp.MustCompile(`/static/app\.[0-9a-f]{12}\.js`).FindString(page)
-	if app == "" {
-		t.Fatal("the fleet page names no app.js")
-	}
-	src := p.send("GET", app, nil, nil, nil).Body.String()
-	for _, bad := range []string{"serviceWorker", "beforeinstallprompt", "data-worker", "data-install"} {
-		if strings.Contains(src, bad) {
-			t.Errorf("app.js holds %q", bad)
 		}
 	}
 }

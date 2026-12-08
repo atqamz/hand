@@ -9,16 +9,12 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
-	"io"
-	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -597,72 +593,4 @@ func scenes() []scene {
 		ids[sc.id] = sc.name
 	}
 	return list
-}
-
-var landingScene = scene{"f00000000e01b", "landing", func(t *testing.T, fx *fixture) { fx.options.NoPages = true }}
-
-func TestRenderScenes(t *testing.T) {
-	addr := os.Getenv("SCENES_ADDR")
-	if addr == "" {
-		t.Skip("SCENES_ADDR not set")
-	}
-	codex := t.TempDir()
-	_ = os.WriteFile(filepath.Join(codex, "models_cache.json"), []byte(`{"models":[{"slug":"gpt-6-luna","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"}]},{"slug":"gpt-6","supported_reasoning_levels":[{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"}]}]}`), 0o644)
-	policy, _ := json.Marshal(harness.StarterPolicy)
-
-	handlers := map[string]http.Handler{}
-	var links []board.FleetLink
-	for _, sc := range append(scenes(), landingScene) {
-		fx := newFixture(t)
-		fx.st = openNow(t, sc.id)
-		fx.options.Harness.CodexHome = codex
-		fx.options.Home = sceneHome(t, sc.id)
-		fx.options.Base = "/" + sc.id
-		fx.options.Tick = 2 * time.Second
-		fx.options.Now = func() time.Time { return frozen }
-		fx.options.Controls = sc.name != "network"
-		_ = os.WriteFile(filepath.Join(fx.options.Home, harness.PolicyFile), policy, 0o644)
-		sc.build(t, fx)
-		control := fx.options.Control
-		fx.options.Control = func(ctx context.Context, args ...string) (string, error) {
-			if len(args) == 4 && args[0] == "supervisor" && args[1] == "send" {
-				_, err := fx.st.AddSupervisorInput(ctx, args[3])
-				return "", err
-			}
-			return control(ctx, args...)
-		}
-		if _, err := fx.st.RenameFleet(context.Background(), sc.name); err != nil {
-			t.Fatal(err)
-		}
-		handlers[sc.id] = board.New(fx.st, token, fx.options)
-		links = append(links, board.FleetLink{ID: sc.id, Name: sc.name})
-	}
-	host := board.NewHost(board.HostOptions{
-		Loopback: true,
-		Resolve:  func(id string) (string, error) { return "/h/" + id, nil },
-		Open: func(id, home string) (http.Handler, io.Closer, error) {
-			h, ok := handlers[id]
-			if !ok {
-				return nil, nil, fmt.Errorf("%w: fleet %s", state.ErrNotFound, id)
-			}
-			return h, closer(func() error { return nil }), nil
-		},
-		List: func() ([]board.FleetLink, error) { return links, nil },
-	})
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: host}
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() { _ = srv.Close() })
-	if err := os.WriteFile(os.Getenv("SCENES_READY"), []byte(token), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(os.Getenv("SCENES_STOP")); err == nil {
-			return
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
 }

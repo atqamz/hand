@@ -305,7 +305,7 @@ func TestTheBoardRefusesAFleetPinnedNewerAndWritesNothingInIt(t *testing.T) {
 	putPin(t, home, "99.0.0", state.SchemaVersion)
 	before := snapshotTree(t, home)
 	base, _ := startBoard(t, h, "127.0.0.1")
-	res, err := http.Get(base + "/" + id + "/")
+	res, err := http.Get(base + "/" + id + "/proof?nonce=x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestTheBoardMigratesAnOlderFleetAndRepinsIt(t *testing.T) {
 	asOldSchema(t, home, state.SchemaVersion-1)
 	putPin(t, home, "0.1.0", state.SchemaVersion-1)
 	base, _ := startBoard(t, h, "127.0.0.1")
-	res, err := http.Get(base + "/" + id + "/")
+	res, err := http.Get(base + "/" + id + "/proof?nonce=x")
 	if err != nil {
 		t.Fatal(err)
 	}

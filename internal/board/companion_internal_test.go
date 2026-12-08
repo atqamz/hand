@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/atqamz/hand/internal/qr"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/atqamz/hand/internal/qr"
 
 	"github.com/atqamz/hand/internal/state"
 )

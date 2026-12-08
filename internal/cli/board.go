@@ -46,7 +46,6 @@ func cmdBoard(r *runner, args []string) error {
 	addr := fs.String("addr", "127.0.0.1:7777", "listen address; 0.0.0.0:7777 makes it reachable from a Companion on the LAN")
 	peerAddr := fs.String("peer-addr", "", "a second loopback address for a local tunnel or sidecar; every request on it counts as remote; off by default")
 	iroh := fs.Bool("iroh", false, "start hand-iroh so a Companion can reach the board over iroh; opens the peer listener on a free loopback port unless --peer-addr names one; off by default")
-	web := fs.Bool("web", false, "serve the Board's HTML pages; they are off by default, and HAND_WEB=1 does the same, which is the only form `hand board start` and `hand update` pass on")
 	every := fs.Duration("update-every", 0, "run `hand update` this often, which also switches a quiet fleet's Luvus server; 0 is off, the least is "+updateMin.String())
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
@@ -96,13 +95,11 @@ func cmdBoard(r *runner, args []string) error {
 	}
 	transcripts := &transcript.Reader{Paths: r.transcriptPaths()}
 	var peer *board.Peer
-	noPages := !*web && r.env.Getenv("HAND_WEB") != "1"
 	host := board.NewHost(board.HostOptions{
-		NoPages:  noPages,
 		Loopback: loopback,
 		Resolve:  func(id string) (string, error) { return boardHome(root, id) },
 		Open: func(id, home string) (http.Handler, io.Closer, error) {
-			return r.openBoard(ctx, id, home, local, loopback, noPages, transcripts, irohStatus, func(endpoint string) {
+			return r.openBoard(ctx, id, home, local, loopback, transcripts, irohStatus, func(endpoint string) {
 				if peer != nil {
 					peer.CloseEndpoint(endpoint)
 				}
@@ -250,7 +247,7 @@ func boardHome(root, id string) (string, error) {
 	return home, nil
 }
 
-func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback, noPages bool, transcripts *transcript.Reader, iroh func() sidecar.Status, closePeer func(string)) (http.Handler, io.Closer, error) {
+func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback bool, transcripts *transcript.Reader, iroh func() sidecar.Status, closePeer func(string)) (http.Handler, io.Closer, error) {
 	if err := r.pinRefusal(home); err != nil {
 		return nil, nil, err
 	}
@@ -270,7 +267,6 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 	henv.Cache = fleet.ModelsCache(home)
 	henv.Finds = harness.NewFindCache(5*time.Second, r.env.Now)
 	fb := &fleetBoard{home: home, st: st, opts: board.Options{
-		NoPages:    noPages,
 		Controls:   loopback,
 		Control:    control(r.env, home, r.generation),
 		Harness:    henv,

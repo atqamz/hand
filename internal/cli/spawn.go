@@ -49,7 +49,7 @@ func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
 			args = append(args, "--setenv="+kv)
 		}
 		args = append(args, "--setenv=PATH="+path)
-		for _, name := range []string{"SECONDHAND_HOME", "LUVUS_HOME", "HAND_LUVUS_SOCKET", "HAND_WEB", "HOME"} {
+		for _, name := range []string{"SECONDHAND_HOME", "LUVUS_HOME", "HAND_LUVUS_SOCKET", "HOME"} {
 			if v := r.env.Getenv(name); v != "" {
 				args = append(args, "--setenv="+name+"="+v)
 			}

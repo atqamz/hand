@@ -93,7 +93,7 @@ func TestAnUnpairedRequestThatStallsInsideItsBodyIsCutByTheBodyDeadline(t *testi
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if _, err := io.WriteString(conn, "POST /f0123456789ab/pair HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\ncode="); err != nil {
+	if _, err := io.WriteString(conn, "POST /f0123456789ab/api/v1/pair HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\ncode="); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -125,7 +125,7 @@ func TestTheBodyDeadlineDoesNotKillAnIdleKeepAliveConnection(t *testing.T) {
 	br := bufio.NewReader(conn)
 	get := func() int {
 		_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-		if _, err := io.WriteString(conn, "GET /f0123456789ab/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		if _, err := io.WriteString(conn, "GET /f0123456789ab/api/v1/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
 			t.Fatal(err)
 		}
 		res, err := http.ReadResponse(br, nil)
@@ -168,7 +168,7 @@ func TestAnIdleKeepAliveConnectionIsClosedByTheIdleTimeout(t *testing.T) {
 	defer conn.Close()
 	br := bufio.NewReader(conn)
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-	if _, err := io.WriteString(conn, "GET /f0123456789ab/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+	if _, err := io.WriteString(conn, "GET /f0123456789ab/api/v1/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
 	res, err := http.ReadResponse(br, nil)
@@ -232,7 +232,7 @@ func TestAPairedRequestMayTakeLongerThanTheBodyDeadlineToSendItsBody(t *testing.
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	if _, err := io.WriteString(conn, "POST /f0123456789ab/supervisor/send HTTP/1.1\r\nHost: x\r\nCookie: hand_phone_f0123456789ab=1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 9\r\n\r\ntext="); err != nil {
+	if _, err := io.WriteString(conn, "POST /f0123456789ab/api/v1/message HTTP/1.1\r\nHost: x\r\nCookie: hand_phone_f0123456789ab=1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 9\r\n\r\ntext="); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(400 * time.Millisecond)
@@ -289,7 +289,7 @@ func TestARequestHeldPastItsPeersHalfCloseIsAnsweredNormally(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if _, err := io.WriteString(conn, "GET /f0123456789ab/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+	if _, err := io.WriteString(conn, "GET /f0123456789ab/api/v1/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
@@ -316,7 +316,7 @@ func TestARequestIsCanceledWhenItsPeerResetsTheConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.WriteString(conn, "GET /f0123456789ab/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+	if _, err := io.WriteString(conn, "GET /f0123456789ab/api/v1/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -339,7 +339,7 @@ func TestSequentialRequestsOnOneConnectionLeaveNoGoroutineBehind(t *testing.T) {
 	br := bufio.NewReader(conn)
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	get := func() {
-		if _, err := io.WriteString(conn, "GET /f0123456789ab/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		if _, err := io.WriteString(conn, "GET /f0123456789ab/api/v1/pair HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
 			t.Fatal(err)
 		}
 		res, err := http.ReadResponse(br, nil)

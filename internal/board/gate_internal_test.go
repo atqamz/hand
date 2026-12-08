@@ -45,7 +45,7 @@ func TestOnlyTheNativeRoutesStayOutOfThePageGate(t *testing.T) {
 		"/task/t1": true, "/attempt/a1": true, "/tasks": true, "/ref/t1": true, "/decision/d1": true,
 		"/pair": true, "/models/refresh": true, "/nope": true, "/api": true, "/apiv1": true,
 		"/api/v1": false, "/api/v1/status": false, "/alerts/feed": false, "/alerts/feeds": true, "/sw.js": false,
-		"/static/board.css": false, "/static": true,
+		"/static/board.css": true, "/static": true,
 	} {
 		if got := pageGated(path); got != want {
 			t.Errorf("pageGated(%q) = %v, want %v", path, got, want)

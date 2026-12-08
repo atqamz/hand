@@ -28,16 +28,6 @@ type needsView struct {
 	ClearedToday int
 }
 
-type waitView struct {
-	R    needsView
-	W    waiting
-	Open bool
-}
-
-func view(root needsView, w waiting, open bool) waitView {
-	return waitView{R: root, W: w, Open: open}
-}
-
 var clearedKinds = []string{"decision.answered", "report.acked", "supervisor.keys", "attempt.keys"}
 
 func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView, c viewContext) (needsView, error) {

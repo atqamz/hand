@@ -1,9 +1,7 @@
 package board_test
 
 import (
-	"context"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/atqamz/hand/internal/board"
@@ -48,44 +46,6 @@ func TestDeliverables(t *testing.T) {
 			t.Errorf("%s: Deliverables = %v, want %v", c.name, got, c.want)
 		}
 	}
-}
-
-func TestQueueRowShowsTheNewestDeliverableOnly(t *testing.T) {
-	st := open(t)
-	ctx := context.Background()
-	task := active(t, st, "Two deliverables")
-	a := attempt(t, st, task.ID, state.AttemptRunning, "")
-	for _, body := range []string{"https://github.com/atqamz/hand/pull/7", "Delivered: https://docs.example.com/a\nDelivered: https://docs.example.com/b"} {
-		if _, err := st.AddReport(ctx, a.ID, state.ReportProgress, body); err != nil {
-			t.Fatal(err)
-		}
-	}
-	row := checks(get(t, board.New(st, token, board.Options{}), "/"))["t1"]
-	if n := strings.Count(row, `data-tone="link"`); n != 1 || !strings.Contains(row, `href="https://docs.example.com/b" target="_blank" rel="noopener noreferrer">link</a>`) {
-		t.Fatalf("row = %s", row)
-	}
-}
-
-func TestLongPathChipStaysOnTheMetaLine(t *testing.T) {
-	st := open(t)
-	ctx := context.Background()
-	task := active(t, st, "Long path")
-	a := attempt(t, st, task.ID, state.AttemptRunning, "")
-	name := strings.Repeat("n", 190) + ".md"
-	if _, err := st.AddReport(ctx, a.ID, state.ReportProgress, "Delivered: /"+strings.Repeat("d/", 3)+name); err != nil {
-		t.Fatal(err)
-	}
-	row := checks(get(t, board.New(st, token, board.Options{}), "/"))["t1"]
-	chip := `<span class="file" title="/d/d/d/` + name + `">file: ` + name + `</span>`
-	if body := strings.Index(row, `<span class="check-body">`); body < 0 || !strings.Contains(row[body:], chip+`</span></span>`) {
-		t.Fatalf("chip is outside .check-body: %s", row)
-	}
-}
-
-func TestFileChipIsCappedTextAndALinkInsideTheFleet(t *testing.T) {
-	css := asset(t, "board.css")
-	contains(t, "board.css", css, ".file{display:inline-block;max-width:32ch;overflow:hidden;color:var(--muted);font-family:var(--mono);font-size:12px;line-height:18px;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}", "a.file,.delivered a.url{color:var(--accent)}")
-	lacks(t, "board.css", css, "min(100%,32ch)", ".archive .task-row{")
 }
 
 func TestNewestMergesReportsAndSupervisorEventsByTime(t *testing.T) {

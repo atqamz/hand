@@ -8,14 +8,6 @@ import (
 )
 
 func TestAttachChipMatchesTheBoardsChip(t *testing.T) {
-	wantDecls(t, ".att", "grid-template-columns:auto minmax(0,1fr) auto", "column-gap:var(--space-8)", "max-width:min(100%,280px)",
-		"padding:var(--space-2) var(--space-2) var(--space-2) var(--space-8)", "border:1px solid var(--line)", "border-radius:var(--r-md)",
-		"background:var(--panel)", "line-height:20px")
-	wantDecls(t, ".att-meta", "color:var(--muted)", "font-size:12px")
-	wantDecls(t, ".att-x", "width:var(--control)")
-	wantDecls(t, ".att[data-tone=fail]", "border-color:var(--fail)", "background:var(--fail-bg)")
-	wantDecls(t, ".att[data-tone=fail]>.att-meta", "color:var(--fail)", "line-height:16px")
-	wantDecls(t, ".attachments", "gap:var(--space-6)", "padding:var(--space-2) var(--space-6) var(--space-8)")
 	if AttachMax != 280 {
 		t.Errorf("AttachMax = %d", AttachMax)
 	}
@@ -39,10 +31,6 @@ func TestAttachChipMatchesTheBoardsChip(t *testing.T) {
 }
 
 func TestSentFileMatchesTheBoardsFileChip(t *testing.T) {
-	wantDecls(t, ".shots .sent-file", "column-gap:var(--space-10)", "max-width:min(100%,280px)",
-		"padding:var(--space-2) var(--space-12) var(--space-2) var(--space-8)", "border:1px solid var(--line)", "border-radius:var(--r-md)",
-		"background:var(--bg)", "line-height:20px")
-	wantDecls(t, ".shots .sent-file.missing", "border-style:dashed", "color:var(--muted)")
 	tt := host(func(c *ui.Context) {
 		SentFile(c, ColorsFor(false), "f", "LOG", "server.log", "LOG · 1.4 MiB", false)
 	})
@@ -52,7 +40,6 @@ func TestSentFileMatchesTheBoardsFileChip(t *testing.T) {
 }
 
 func TestSentPictureFitsTheBoardsBox(t *testing.T) {
-	wantDecls(t, ".shots img", "max-width:240px", "max-height:180px", "border:1px solid var(--line)", "border-radius:var(--r-md)", "background:var(--card)")
 	if ShotWidth != 240 || ShotHeight != 180 {
 		t.Errorf("the box is %dx%d", ShotWidth, ShotHeight)
 	}
@@ -71,8 +58,6 @@ func TestSentPictureFitsTheBoardsBox(t *testing.T) {
 }
 
 func TestPaperclipMatchesTheBoardsAttachButton(t *testing.T) {
-	wantDecls(t, ".attach", "width:var(--control)", "height:var(--control)", "border:1px solid var(--line-strong)", "border-radius:var(--r-md)",
-		"background:var(--bg)", "color:var(--muted)")
 	tt := host(func(c *ui.Context) { IconButton(c, ColorsFor(false), "a", "Attach files", "attach") })
 	r := rect(t, tt, "Attach files")
 	if r.W != Control || r.H != Control {
@@ -81,9 +66,6 @@ func TestPaperclipMatchesTheBoardsAttachButton(t *testing.T) {
 }
 
 func TestDropVeilMatchesTheBoardsVeil(t *testing.T) {
-	wantDecls(t, ".drop-veil", "inset:8px", "gap:var(--space-6)", "padding:var(--space-24)", "border:2px dashed var(--accent)", "border-radius:var(--r-lg)")
-	wantDecls(t, ".drop-title", "font-size:15px", "font-weight:600", "color:var(--accent)")
-	wantDecls(t, ".drop-rule", "font-size:12px", "color:var(--muted)")
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() { DropVeil(c, ColorsFor(false)) })
 	}, 600, 400)

@@ -75,35 +75,32 @@ async function board(box, srv, made) {
   const link = await startBoard(box);
   const id = toon(made.init.out).fields.id;
   const origin = link.origin;
-  equal(link.pathname, `/${id}/`, 'the login link points at the fleet page');
+  equal(link.id, id, 'the Board serves the fleet hand init named');
   equal(toon((await box.hand(['open', '--print'])).out).fields.link, `handboard://view/${id}/`, 'hand open --print prints the Desktop link, which holds no token');
-  matches(link.searchParams.get('token') ?? '', /^[0-9a-f]{48}$/, 'the login link carries the fleet token');
+  matches(link.token, /^[0-9a-f]{48}$/, 'the fleet token is 48 hex digits');
   const addr = box.read('board.addr').trim();
-  equal(`http://${addr}`, origin, 'board.addr names the address the link uses');
+  equal(`http://${addr}`, origin, 'board.addr names the address the Board answers on');
 
-  const host = new Client(origin);
-  const anon = await host.get(`/${id}/`);
-  equal(anon.status, 403, 'the fleet page refuses a request without the token');
+  const host = new Client(origin).signIn(link);
+  const proof = await new Client(origin).get(`/${id}/proof?nonce=e2e`);
+  equal(proof.status, 200, 'the fleet proof answers without a session');
+  matches(proof.text.trim(), /^[0-9a-f]{64}$/, 'the proof is 64 hex digits');
+  const anon = await new Client(origin).get(`/${id}/api/v1/status`);
+  equal(anon.status, 401, 'the API refuses a request without the session cookie');
   check(!anon.text.includes('Fix the login redirect'), 'the refusal shows nothing of the fleet');
-  const wrong = await host.get(`/${id}/?token=${'0'.repeat(48)}`);
-  equal(wrong.status, 403, 'a wrong token is refused');
-  const login = await host.get(`${link.pathname}${link.search}`);
-  equal([login.status, login.location], [303, `/${id}/`], 'the login link redirects to the fleet page');
-  check(login.cookies.some((c) => c.startsWith(`hand_board_${id}=`) && /HttpOnly/i.test(c) && /SameSite=Strict/i.test(c)), 'the login sets an HttpOnly, SameSite=Strict cookie');
-  check(!link.searchParams.has('keep'), 'the printed login link does not ask to be kept');
-  check(login.cookies.every((c) => !/Max-Age/i.test(c)), 'a login without keep=1 is a session cookie');
-  const kept = await host.get(`${link.pathname}${link.search}&keep=1`);
-  equal([kept.status, kept.location], [303, `/${id}/`], 'the keep=1 login link redirects to the fleet page');
-  check(kept.cookies.some((c) => c.startsWith(`hand_board_${id}=`) && /Max-Age=34560000/i.test(c)), 'a keep=1 login on loopback lasts 400 days');
-
-  const page = await host.get(`/${id}/`);
-  equal(page.status, 200, 'the fleet page answers 200 with the cookie');
-  for (const region of ['status', 'console', 'timeline', 'queue', 'tasks']) matches(page.text, new RegExp(`data-region="${region}"`), `the fleet page has the ${region} region`);
-  matches(textOf(page.text), /Fix the login redirect/, 'the fleet page lists a task');
-  matches(page.headers.get('content-security-policy') ?? '', /default-src 'none'; script-src 'self'; style-src 'self'/, 'the page carries the strict CSP');
-  lacks(page.text, /rel="manifest"|data-worker/, 'a loopback page offers no install manifest');
-  equal((await host.get('/')).status, 200, 'the fleet list answers on loopback');
-  matches((await host.get('/')).text, new RegExp(`href="/${id}/"`), 'the fleet list links the fleet');
+  const wrong = await new Client(origin).signIn({ id, token: '0'.repeat(48) }).get(`/${id}/api/v1/status`);
+  equal(wrong.status, 401, 'a wrong token is refused');
+  const noPages = await host.get(`/${id}/`);
+  equal(noPages.status, 410, 'a page route answers 410 to a request that is not a navigation, even with the session');
+  matches(noPages.text, /no web pages/, 'the 410 says the Board has no web pages');
+  for (const route of ['/', `/${id}/`, `/${id}/tasks`, `/${id}/pair`]) {
+    const landing = await new Client(origin, { Accept: 'text/html' }).get(route);
+    equal(landing.status, 200, `a browser navigation to ${route} answers the landing page`);
+    matches(landing.text, /<code>hand open<\/code>/, `the landing page at ${route} points to hand open`);
+    lacks(landing.text, /<script|Fix the login redirect/, `the landing page at ${route} has no script and nothing of the fleet`);
+  }
+  equal((await host.get(`/${id}/events`)).status, 410, '/events is not served');
+  equal((await host.get('/')).status, 410, 'the fleet list page is not served');
 
   const api = await host.get(`/${id}/api/v1/status`);
   equal(api.status, 200, '/api/v1/status answers with the board session');
@@ -132,23 +129,6 @@ async function board(box, srv, made) {
   fs.rmSync(path.join(box.fleet, 'mcp'), { recursive: true, force: true });
   equal((await new Client(origin).get(`/${id}/api/v1/mcp`)).status, 401, '/api/v1/mcp refuses a request without a session');
 
-  const events = await host.get(`/${id}/events`, { stream: true, timeout: 40_000 });
-  equal(events.status, 200, '/events answers 200');
-  matches(events.headers.get('content-type') ?? '', /text\/event-stream/, '/events streams');
-  const reader = events.res.body.getReader();
-  let seen = '';
-  const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline && !seen.includes('event: beat')) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    seen += Buffer.from(value).toString();
-  }
-  await reader.cancel();
-  matches(seen, /event: status/, '/events sends the status first');
-  matches(seen, /event: console/, '/events sends the console region');
-  matches(seen, /event: beat/, '/events sends a heartbeat when nothing else changed');
-  equal((await new Client(origin).get(`/${id}/events`)).status, 403, '/events refuses a request without a session');
-
   const doc = await host.get(`/${id}/api/v1/doc/docs/export-notes.md`);
   equal(doc.status, 200, 'the document endpoint serves a file inside the fleet folder');
   equal([JSON.parse(doc.text).data.kind, JSON.parse(doc.text).data.name], ['markdown', 'export-notes.md'], 'the document endpoint names the Markdown file');
@@ -170,7 +150,7 @@ async function board(box, srv, made) {
     await fails(await box.hand(['open', '--print', '--doc', refused]), `hand open --doc refuses ${refused}`, 2);
   }
 
-  const funnel = await new Client(origin, { 'Tailscale-Funnel-Request': '?1' }).get(`/${id}/`);
+  const funnel = await new Client(origin, { 'Tailscale-Funnel-Request': '?1' }).signIn(link).get(`/${id}/api/v1/status`);
   equal(funnel.status, 403, 'a Tailscale Funnel request is refused');
   matches(textOf(funnel.text), /does not answer the public internet/, 'the Funnel refusal says why');
 
@@ -185,47 +165,19 @@ async function board(box, srv, made) {
 
   const proxy = { 'X-Forwarded-For': '100.64.0.2', 'X-Forwarded-Proto': 'https' };
   const phone = new Client(origin, proxy);
-  const form = await phone.get(`/${id}/pair`);
-  equal(form.status, 200, 'the Companion opens the pairing form');
-  matches(form.text, /name="code"/, 'the form asks for the code');
-  equal((await phone.get(`/${id}/`)).status, 403, 'an unpaired Companion is refused');
-  const wrongCode = await phone.post(`/${id}/pair`, { code: 'AAAAA-AAAAA', name: 'E2E phone' });
-  equal(wrongCode.status, 403, 'a wrong code is refused');
-  const paired = await phone.post(`/${id}/pair`, { code: code.toLowerCase(), name: 'E2E phone' });
-  equal([paired.status, paired.location], [303, `/${id}/`], 'the right code pairs the Companion and redirects to the fleet');
-  check(paired.cookies.some((c) => c.startsWith(`__Host-hand_phone_${id}=`) && /HttpOnly/i.test(c) && /SameSite=Lax/i.test(c) && /Secure/i.test(c)), 'the Companion gets its own HttpOnly, Secure, SameSite=Lax cookie');
-  check(!paired.cookies.some((c) => c.includes(fs.readFileSync(path.join(box.fleet, 'board.token'), 'utf8').trim())), 'the Companion never receives the fleet token');
-  const reuse = await new Client(origin, proxy).post(`/${id}/pair`, { code, name: 'second phone' });
-  equal(reuse.status, 403, 'the code works once');
-  matches(textOf(reuse.text), /already used/, 'a spent code says so');
-
-  const home = await phone.get(`/${id}/`);
-  equal(home.status, 200, 'the paired Companion opens the fleet page');
-  lacks(home.text, /rel="manifest"|data-worker/, 'behind the proxy headers the page offers no install manifest');
-  const feed = await phone.get(`/${id}/alerts/feed?wait=0`);
-  equal(feed.status, 200, 'the paired Companion reads the alert feed');
+  equal((await phone.get(`/${id}/api/v1/status`)).status, 403, 'a proxied request is refused the API');
+  const refusedPair = await phone.api(`/${id}/api/v1/pair`, { code, name: 'E2E phone' });
+  equal(refusedPair.status, 403, 'a proxied request cannot pair: only a peer with its own key can');
+  equal((await phone.get(`/${id}/alerts/feed?wait=0`)).status, 403, 'an unpaired request is refused the alert feed');
+  const listedNone = JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data.devices;
+  equal(listedNone, [], 'the refused pairing spent no code and paired no Companion');
+  const feed = await host.get(`/${id}/alerts/feed?wait=0`);
+  equal(feed.status, 200, 'the host reads the alert feed');
   matches(feed.headers.get('content-type') ?? '', /^application\/json/, 'the feed is JSON');
   check(feed.headers.get('content-length') === String(Buffer.byteLength(feed.text)), 'the feed has a Content-Length');
   const feedBody = JSON.parse(feed.text);
   equal([feedBody.version, feedBody.fleet.id, Array.isArray(feedBody.alerts), typeof feedBody.cursor], [1, id, true, 'number'], 'the feed names its version and fleet');
-  const rail = await phone.get('/');
-  equal(rail.status, 200, 'the paired Companion opens the fleet list');
-  matches(rail.text, new RegExp(`href="/${id}/"`), 'the rail lists the fleet the Companion is paired with');
-  equal(phone.cookie(`__Host-hand_phone_${id}`)?.length > 20, true, 'the Companion keeps its secret in the cookie');
-  const strange = await new Client(origin, proxy).get('/');
-  equal(strange.status, 200, 'a proxied request without a session gets the fleet list page');
-  check(!strange.text.includes(id), 'it names no fleet');
-  const mine = home.text.match(/name="csrf" value="([0-9a-f]+)"/)?.[1];
-  check(Boolean(mine), 'the Companion page carries its own form token');
-  equal((await phone.get(`/${id}/api/v1/phone`)).status, 403, 'a paired Companion cannot read the Companion state');
-  const nested = await phone.api(`/${id}/api/v1/phone/code`, { base: origin }, mine);
-  equal(nested.status, 403, 'a paired Companion cannot mint a code');
 
-  for (const route of ['/manifest.webmanifest', '/offline']) {
-    const first = await new Client(origin, proxy).get(route);
-    const last = first.status === 307 ? await new Client(origin, proxy).get(first.location) : first;
-    equal(last.status, 404, `${route} ends in 404`);
-  }
   const worker = await new Client(origin, proxy).get('/sw.js');
   check(worker.status === 200 && /javascript/.test(worker.headers.get('content-type') ?? ''), '/sw.js answers 200 as JavaScript');
   matches(worker.text, /registration\.unregister\(\)/, 'the worker unregisters itself');
@@ -234,16 +186,7 @@ async function board(box, srv, made) {
   const alerts = await host.get(`/${id}/api/v1/alerts`);
   equal(alerts.status, 200, 'the host reads the alerts');
   equal(typeof JSON.parse(alerts.text).data.slow_after_seconds, 'number', 'the alerts say when a receipt is slow');
-  const listed = JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data.devices;
-  equal(listed.map((d) => d.name), ['E2E phone'], 'the host lists the paired Companion');
-  const revoked = await host.api(`/${id}/api/v1/phone/revoke`, { phone: listed[0].phone }, csrf);
-  equal(revoked.status, 200, 'the host revokes the Companion');
-  const gone = await phone.get(`/${id}/`);
-  equal(gone.status, 403, 'the revoked Companion is refused at once');
-  matches(textOf(gone.text), /no longer paired/, 'the refusal says the Companion is no longer paired');
-  check(!gone.text.includes('Fix the login redirect'), 'the refusal shows nothing of the fleet');
-  equal((await phone.get(`/${id}/alerts/feed?wait=0`)).status, 403, 'the revoked Companion is refused the alert feed');
-  equal((await host.get(`/${id}/`)).status, 200, 'the host stays signed in after the revoke');
+  equal((await host.get(`/${id}/api/v1/status`)).status, 200, 'the host stays signed in');
 
   const doctor = toon((await box.hand(['doctor'])).out).tables.checks;
   equal(doctor.find((c) => c.check === 'board')?.state, 'ok', 'hand doctor: the board answers');
@@ -272,8 +215,7 @@ async function iroh(box, made) {
   const doctor = toon((await ok(await box.hand(['doctor']), 'hand doctor with the sidecar running')).out);
   equal(doctor.tables.checks.find((c) => c.check === 'iroh')?.state, 'ok', 'hand doctor: iroh is ok while the sidecar is ready');
   equal(doctor.fields.iroh_id, endpoint, 'hand doctor prints the endpoint ID');
-  const host = new Client(link.origin);
-  await host.get(`${link.pathname}${link.search}`);
+  const host = new Client(link.origin).signIn(link);
   const phoneState = JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data;
   equal([phoneState.iroh.state, phoneState.iroh.id], ['ready', endpoint], 'the Companion state shows the sidecar ready, with its endpoint ID');
   const csrf = JSON.parse((await host.get(`/${id}/api/v1/session`)).text).data.csrf;

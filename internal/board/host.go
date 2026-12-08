@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,10 +26,6 @@ type railLink struct {
 }
 
 const railOthers = 7
-
-func (b *Board) fleets(ctx context.Context) []railLink {
-	return capRail(b.fleetsFrom(ctx, fleetsKey{}))
-}
 
 func (b *Board) hostFleets(ctx context.Context) []railLink { return b.fleetsFrom(ctx, hostKey{}) }
 
@@ -73,7 +68,6 @@ type Prover interface {
 }
 
 type HostOptions struct {
-	NoPages  bool
 	Loopback bool
 	Grace    time.Duration
 	Resolve  func(id string) (home string, err error)
@@ -110,7 +104,6 @@ func NewHost(o HostOptions) *Host {
 	h.mux.HandleFunc("GET /{$}", h.list)
 	h.mux.HandleFunc(apiPrefix+"/fleets", h.apiFleets)
 	h.mux.HandleFunc(apiPrefix+"/meta", h.apiMeta)
-	h.mux.HandleFunc("/static/", ServeStatic)
 	h.mux.HandleFunc("GET /sw.js", retireWorker)
 	h.mux.HandleFunc("/{id}/", h.fleet)
 	return h
@@ -147,35 +140,12 @@ func (h *Host) Close() error {
 	return errors.Join(errs...)
 }
 
-func (h *Host) list(w http.ResponseWriter, r *http.Request) {
-	if h.o.NoPages {
-		pagesOff(w, r)
-		return
-	}
-	loopback := h.o.Loopback && !forwarded(r)
-	data := map[string]any{"Title": "fleets", "Loopback": loopback}
-	var paired map[string]bool
-	if !loopback && h.o.Loopback && h.o.List != nil {
-		paired = h.companionFleets(r, "")
-	}
-	if loopback || len(paired) > 0 {
-		fleets, err := h.o.List()
-		if err != nil {
-			hostFail(w, http.StatusInternalServerError, Scrub(err.Error()))
-			return
-		}
-		if !loopback {
-			fleets = within(fleets, paired)
-		}
-		data["Fleets"] = fleets
-	}
-	hostPage(w, http.StatusOK, "fleets.html", data)
-}
+func (h *Host) list(w http.ResponseWriter, r *http.Request) { pagesOff(w, r) }
 
 func (h *Host) fleet(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	api := hostAPIPath(r.URL.Path)
-	if rest := "/" + fleetRest(r.URL.Path); h.o.NoPages && !api && rest != "/proof" && pageGated(rest) {
+	if rest := "/" + fleetRest(r.URL.Path); !api && rest != "/proof" && pageGated(rest) {
 		pagesOff(w, r)
 		return
 	}
@@ -476,12 +446,6 @@ func (h *Host) retire(id string) {
 	}()
 }
 
-func hostPage(w http.ResponseWriter, status int, name string, data map[string]any) {
-	data["Base"] = ""
-	data["Fleet"] = "hand"
-	renderPage(w, pages, status, name, data)
-}
-
 func (h *Host) apiSignedIn(id string, r *http.Request) bool {
 	if h.o.Valid == nil {
 		return false
@@ -509,6 +473,4 @@ func hostAPIFail(w http.ResponseWriter, status int, code, msg string) {
 	_ = json.NewEncoder(w).Encode(APIErrorResponse{Error: APIError{Status: status, Code: code, Message: Scrub(msg)}})
 }
 
-func hostFail(w http.ResponseWriter, status int, msg string) {
-	hostPage(w, status, "error.html", map[string]any{"Title": strconv.Itoa(status), "Status": status, "Message": msg})
-}
+func hostFail(w http.ResponseWriter, status int, msg string) { plainFail(w, status, msg) }

@@ -468,7 +468,7 @@ func (b *box) env(extra map[string]string, dirs []string, harness string) []stri
 		}
 	}
 	env[key] = strings.Join(own, string(os.PathListSeparator))
-	for k, v := range map[string]string{"HOME": b.home, "SECONDHAND_HOME": b.root, "TMPDIR": b.tmp, "TMP": b.tmp, "TEMP": b.tmp, "LANG": "C.UTF-8", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "HAND_WEB": "1"} {
+	for k, v := range map[string]string{"HOME": b.home, "SECONDHAND_HOME": b.root, "TMPDIR": b.tmp, "TMP": b.tmp, "TEMP": b.tmp, "LANG": "C.UTF-8", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"} {
 		env[k] = v
 	}
 	if win {

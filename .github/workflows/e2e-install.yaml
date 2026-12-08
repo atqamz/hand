@@ -16,7 +16,6 @@ permissions:
   contents: read
 
 env:
-  PLAYWRIGHT_VERSION: "1.63.0"
 
 jobs:
   e2e-build:
@@ -73,7 +72,6 @@ jobs:
         shell: bash
         run: |
           echo "E2E_TMP=$RUNNER_TEMP/hand-e2e" >> "$GITHUB_ENV"
-          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/hand-e2e/browsers" >> "$GITHUB_ENV"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -85,36 +83,13 @@ jobs:
         with:
           path: ${{ runner.temp }}/hand-e2e/luvus-cache
           key: luvus-${{ runner.os }}-${{ hashFiles('internal/luvus/pin.go') }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/hand-e2e/browsers
-          key: playwright-${{ env.PLAYWRIGHT_VERSION }}-${{ runner.os }}
       - name: Install the installers' way
         timeout-minutes: 10
         run: node .github/e2e/install.mjs
-      - name: First run, Board and Companion pairing
+      - name: First run and the Board API
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node .github/e2e/first-run.mjs
-      - name: Install Playwright
-        if: ${{ !cancelled() }}
-        shell: bash
-        timeout-minutes: 10
-        run: |
-          set -eu
-          mkdir -p "$E2E_TMP/pw"
-          cd "$E2E_TMP/pw"
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
-          if [ "$RUNNER_OS" = Linux ]; then
-            npx playwright install --with-deps chromium
-          else
-            npx playwright install chromium
-          fi
-      - name: Board in a browser
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: node .github/e2e/smoke.mjs
       - name: Upgrade from the last release
         if: ${{ !cancelled() }}
         timeout-minutes: 15

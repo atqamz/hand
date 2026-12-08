@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -376,12 +377,11 @@ func boardStopsAnAddWhenItShutsDown(t *testing.T, name, from, body string) {
 	fleetURL, token := fleetPage(t, base, f.h)
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}
-	res, err := client.Get(fleetURL + "/?token=" + token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = res.Body.Close()
-	res, err = client.Get(fleetURL + "/api/v1/session")
+	ck := hostCookie(fleetURL, token)
+	ck.Path = "/"
+	fu, _ := url.Parse(fleetURL)
+	jar.SetCookies(fu, []*http.Cookie{ck})
+	res, err := client.Get(fleetURL + "/api/v1/session")
 	if err != nil {
 		t.Fatal(err)
 	}

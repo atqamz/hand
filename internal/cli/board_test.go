@@ -6,15 +6,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -91,7 +87,7 @@ func startBoardLive(t *testing.T, h *harness, host string, extra ...string) (str
 func fleetPage(t *testing.T, base string, h *harness) (string, string) {
 	t.Helper()
 	id := field(h.ok("init"), "id")
-	res, err := http.Get(base + "/" + id + "/")
+	res, err := http.Get(base + "/" + id + "/proof?nonce=x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,11 +101,12 @@ func fleetPage(t *testing.T, base string, h *harness) (string, string) {
 
 func login(t *testing.T, fleetURL, token string) (int, string) {
 	t.Helper()
-	jar, err := cookiejar.New(nil)
+	req, err := http.NewRequest("GET", fleetURL+"/api/v1/status", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := (&http.Client{Jar: jar}).Get(fleetURL + "/?token=" + token)
+	req.AddCookie(&http.Cookie{Name: "hand_board_" + fleetURL[strings.LastIndex(fleetURL, "/")+1:], Value: token})
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +116,31 @@ func login(t *testing.T, fleetURL, token string) (int, string) {
 		t.Fatal(err)
 	}
 	return res.StatusCode, string(body)
+}
+
+func hostCookie(fleetURL, token string) *http.Cookie {
+	return &http.Cookie{Name: "hand_board_" + fleetURL[strings.LastIndex(fleetURL, "/")+1:], Value: token}
+}
+
+func fleetList(t *testing.T, base string, cookies ...*http.Cookie) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest("GET", base+"/api/v1/fleets", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ck := range cookies {
+		req.AddCookie(ck)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(b)
 }
 
 func TestBoardPrintsTheHostAndKeepsAStableToken(t *testing.T) {
@@ -169,7 +191,7 @@ func TestBoardFixesTokenPermissionsAndRefusesAMalformedToken(t *testing.T) {
 			t.Fatal(err)
 		}
 		base, stop := startBoard(t, h, "127.0.0.1")
-		res, err := http.Get(base + id + "/")
+		res, err := http.Get(base + id + "/proof?nonce=x")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -206,23 +228,18 @@ func TestOneBoardServesTwoFleets(t *testing.T) {
 	if tokenA == tokenB {
 		t.Fatal("two fleets share one token")
 	}
-	if code, body := login(t, urlA, tokenA); code != http.StatusOK || !strings.Contains(body, `<h1 class="fleet-name" title="alpha">alpha</h1>`) {
+	if code, body := login(t, urlA, tokenA); code != http.StatusOK || !strings.Contains(body, `"name":"alpha"`) {
 		t.Fatalf("alpha = %d\n%s", code, body)
 	}
-	if code, body := login(t, urlB, tokenB); code != http.StatusOK || !strings.Contains(body, `<h1 class="fleet-name" title="beta">beta</h1>`) {
+	if code, body := login(t, urlB, tokenB); code != http.StatusOK || !strings.Contains(body, `"name":"beta"`) {
 		t.Fatalf("beta = %d\n%s", code, body)
 	}
-	if code, _ := login(t, urlB, tokenA); code != http.StatusForbidden {
+	if code, _ := login(t, urlB, tokenA); code != http.StatusUnauthorized {
 		t.Fatalf("beta with alpha's token = %d", code)
 	}
-	res, err := http.Get(base + "/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	list, _ := io.ReadAll(res.Body)
-	_ = res.Body.Close()
-	if !strings.Contains(string(list), "alpha") || !strings.Contains(string(list), "beta") {
-		t.Fatalf("fleet list:\n%s", list)
+	code, list := fleetList(t, base, hostCookie(urlA, tokenA), hostCookie(urlB, tokenB))
+	if code != http.StatusOK || !strings.Contains(list, "alpha") || !strings.Contains(list, "beta") {
+		t.Fatalf("fleet list = %d:\n%s", code, list)
 	}
 }
 
@@ -240,38 +257,26 @@ func TestTheRailListsOnlyFleetsTheBrowserHoldsALiveTokenFor(t *testing.T) {
 	urlA, tokenA := fleetPage(t, base, a)
 	urlB, tokenB := fleetPage(t, base, b)
 	fleetPage(t, base, c)
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	get := func(u string) string {
+	listed := func(cookies ...*http.Cookie) string {
 		t.Helper()
-		res, err := (&http.Client{Jar: jar}).Get(u)
-		if err != nil {
-			t.Fatal(err)
+		code, body := fleetList(t, base, cookies...)
+		if code != http.StatusOK {
+			t.Fatalf("fleets = %d:\n%s", code, body)
 		}
-		defer res.Body.Close()
-		body, err := io.ReadAll(res.Body)
-		if err != nil || res.StatusCode != http.StatusOK {
-			t.Fatalf("GET %s = %d %v", u, res.StatusCode, err)
-		}
-		return string(body)
+		return body
 	}
-	label := func(name string) string { return `<span class="label">` + name + `</span>` }
-	get(urlA + "/?token=" + tokenA)
-	if body := get(urlA + "/"); !strings.Contains(body, label("alpha")) || strings.Contains(body, "beta") || strings.Contains(body, "gamma") {
+	if body := listed(hostCookie(urlA, tokenA)); !strings.Contains(body, `"name":"alpha"`) || strings.Contains(body, "beta") || strings.Contains(body, "gamma") {
 		t.Fatalf("one login lists more than its fleet:\n%s", body)
 	}
-	get(urlB + "/?token=" + tokenB)
-	body := get(urlA + "/")
-	if !strings.Contains(body, label("alpha")) || !strings.Contains(body, label("beta")) || strings.Contains(body, "gamma") {
+	body := listed(hostCookie(urlA, tokenA), hostCookie(urlB, tokenB))
+	if !strings.Contains(body, `"name":"alpha"`) || !strings.Contains(body, `"name":"beta"`) || strings.Contains(body, "gamma") {
 		t.Fatalf("two logins:\n%s", body)
 	}
 	path := filepath.Join(b.home, "board.token")
 	if err := os.WriteFile(path, []byte(strings.Repeat("e", 48)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if body := get(urlA + "/"); strings.Contains(body, "beta") {
+	if body := listed(hostCookie(urlA, tokenA), hostCookie(urlB, tokenB)); strings.Contains(body, "beta") {
 		t.Fatalf("a rotated token still lists its fleet:\n%s", body)
 	}
 }
@@ -331,171 +336,6 @@ func TestTheRealBoardListsItsFleetsAndFeaturesInTheAPI(t *testing.T) {
 	}
 }
 
-func TestAPairedPhoneListsItsFleetsThroughTheRealBoard(t *testing.T) {
-	t.Parallel()
-	a := newHarness(t)
-	a.ok("init", "--name", "alpha")
-	b := newHarness(t)
-	b.vars = a.vars
-	b.ok("init", "--name", "beta")
-	c := newHarness(t)
-	c.vars = a.vars
-	c.ok("init", "--name", "gamma")
-	base, _ := startBoard(t, a, "127.0.0.1")
-	urlA, tokenA := fleetPage(t, base, a)
-	urlB, tokenB := fleetPage(t, base, b)
-	fleetPage(t, base, c)
-	proxied := map[string]string{"X-Forwarded-For": "100.64.0.7"}
-	send := func(method, u string, form url.Values, cookies []*http.Cookie) (*http.Response, string) {
-		t.Helper()
-		var body io.Reader
-		if form != nil {
-			body = strings.NewReader(form.Encode())
-		}
-		req, err := http.NewRequest(method, u, body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if form != nil {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		}
-		for k, v := range proxied {
-			req.Header.Set(k, v)
-		}
-		for _, ck := range cookies {
-			req.AddCookie(ck)
-		}
-		res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		out, err := io.ReadAll(res.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res, string(out)
-	}
-	pair := func(fleetURL, token, id string) *http.Cookie {
-		t.Helper()
-		code, _, _, raw := hostCode(t, fleetURL, token, []*http.Cookie{{Name: "hand_board_" + id, Value: token}})
-		if code == "" {
-			t.Fatalf("no pairing code:\n%s", raw)
-		}
-		res, _ := send("POST", fleetURL+"/pair", url.Values{"code": {code}, "name": {"Pixel"}}, nil)
-		for _, ck := range res.Cookies() {
-			if ck.Name == "hand_phone_"+id {
-				return ck
-			}
-		}
-		t.Fatalf("pair = %d, no phone cookie", res.StatusCode)
-		return nil
-	}
-	idA, idB := path.Base(urlA), path.Base(urlB)
-	companion := []*http.Cookie{pair(urlA, tokenA, idA), pair(urlB, tokenB, idB)}
-	_, home := send("GET", base+"/", nil, companion)
-	if !strings.Contains(home, ">alpha</a>") || !strings.Contains(home, ">beta</a>") || strings.Contains(home, "gamma") {
-		t.Fatalf("the phone's fleet list:\n%s", home)
-	}
-	if _, nobody := send("GET", base+"/", nil, nil); strings.Contains(nobody, "alpha") || strings.Contains(nobody, "beta") {
-		t.Fatalf("a proxied request with no phone session sees fleets:\n%s", nobody)
-	}
-	res, page := send("GET", urlA+"/", nil, companion)
-	if res.StatusCode != http.StatusOK || !strings.Contains(page, `<span class="label">beta</span>`) || strings.Contains(page, "gamma") {
-		t.Fatalf("alpha's rail on the phone = %d:\n%s", res.StatusCode, page)
-	}
-}
-
-func TestOneCodePairsAPhoneWithSeveralFleetsThroughTheRealBoard(t *testing.T) {
-	t.Parallel()
-	a := newHarness(t)
-	a.ok("init", "--name", "alpha")
-	b := newHarness(t)
-	b.vars = a.vars
-	b.ok("init", "--name", "beta")
-	c := newHarness(t)
-	c.vars = a.vars
-	c.ok("init", "--name", "gamma")
-	base, _ := startBoard(t, a, "127.0.0.1")
-	urlA, tokenA := fleetPage(t, base, a)
-	urlB, tokenB := fleetPage(t, base, b)
-	urlC, _ := fleetPage(t, base, c)
-	idA, idB, idC := path.Base(urlA), path.Base(urlB), path.Base(urlC)
-	proxied := map[string]string{"X-Forwarded-For": "100.64.0.7"}
-	send := func(method, u string, form url.Values, cookies []*http.Cookie) (*http.Response, string) {
-		t.Helper()
-		var body io.Reader
-		if form != nil {
-			body = strings.NewReader(form.Encode())
-		}
-		req, err := http.NewRequest(method, u, body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if form != nil {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		}
-		for k, v := range proxied {
-			req.Header.Set(k, v)
-		}
-		for _, ck := range cookies {
-			req.AddCookie(ck)
-		}
-		res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		out, err := io.ReadAll(res.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res, string(out)
-	}
-	host := []*http.Cookie{{Name: "hand_board_" + idA, Value: tokenA}, {Name: "hand_board_" + idB, Value: tokenB}}
-	if code, _, res, raw := hostCode(t, urlA, tokenA, host, idC); code != "" || res.StatusCode != http.StatusForbidden {
-		t.Fatalf("a fleet the host holds no token for = %d:\n%s", res.StatusCode, raw)
-	}
-	code, minted, _, raw := hostCode(t, urlA, tokenA, host, idB)
-	if code == "" || len(minted.Data.Code.Fleets) != 2 || minted.Data.Code.Fleets[0].Name != "alpha" || minted.Data.Code.Fleets[1].Name != "beta" {
-		t.Fatalf("no code for two fleets:\n%s", raw)
-	}
-	res, result := send("POST", urlA+"/pair", url.Values{"code": {code}, "name": {"Pixel"}}, nil)
-	if res.StatusCode != http.StatusOK || !strings.Contains(result, "Paired with alpha and beta.") || strings.Contains(result, "gamma") {
-		t.Fatalf("pair = %d:\n%s", res.StatusCode, result)
-	}
-	var companion []*http.Cookie
-	for _, ck := range res.Cookies() {
-		if ck.MaxAge > 0 {
-			companion = append(companion, ck)
-		}
-	}
-	if len(companion) != 2 {
-		t.Fatalf("cookies = %v", companion)
-	}
-	for _, fleetURL := range []string{urlA, urlB} {
-		res, page := send("GET", fleetURL+"/", nil, companion)
-		if res.StatusCode != http.StatusOK || !strings.Contains(page, `href="/`+idA+`/"`) || !strings.Contains(page, `href="/`+idB+`/"`) || strings.Contains(page, "gamma") {
-			t.Fatalf("%s on the phone = %d:\n%s", fleetURL, res.StatusCode, page)
-		}
-		if strings.Contains(page, tokenA) || strings.Contains(page, tokenB) {
-			t.Fatalf("%s holds a fleet token", fleetURL)
-		}
-	}
-	if res, _ := send("GET", urlC+"/", nil, companion); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("a fleet outside the code = %d", res.StatusCode)
-	}
-	if err := os.WriteFile(filepath.Join(b.home, "board.token"), []byte(strings.Repeat("d", 48)+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if res, _ := send("GET", urlB+"/", nil, companion); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("beta after its token changed = %d", res.StatusCode)
-	}
-	if res, _ := send("GET", urlA+"/", nil, companion); res.StatusCode != http.StatusOK {
-		t.Fatalf("alpha after beta's token changed = %d", res.StatusCode)
-	}
-}
-
 func TestAMovedFleetIsFollowed(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -511,7 +351,7 @@ func TestAMovedFleetIsFollowed(t *testing.T) {
 	if err := os.Rename(h.home, moved); err != nil {
 		t.Fatal(err)
 	}
-	res, err := http.Get(fleetURL + "/")
+	res, err := http.Get(fleetURL + "/api/v1/status")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,10 +372,10 @@ func TestAMovedFleetIsFollowed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(moved, "board.token"), []byte(fresh+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := login(t, fleetURL, token); code != http.StatusForbidden {
+	if code, _ := login(t, fleetURL, token); code != http.StatusUnauthorized {
 		t.Fatalf("the old home's token still works: %d", code)
 	}
-	if code, body := login(t, fleetURL, fresh); code != http.StatusOK || !strings.Contains(body, "Filed after the move") {
+	if code, body := login(t, fleetURL, fresh); code != http.StatusOK || !strings.Contains(body, `"inbox":1`) {
 		t.Fatalf("after the move = %d\n%s", code, body)
 	}
 }
@@ -548,7 +388,12 @@ func TestBoardAddrIsWrittenAndRemoved(t *testing.T) {
 	if err != nil || !regexp.MustCompile(`^127\.0\.0\.1:[0-9]+\n$`).Match(b) || "http://"+strings.TrimSpace(string(b)) != base {
 		t.Fatalf("board.addr = %q, %v", b, err)
 	}
-	res, err := http.Get(base + "/")
+	req, err := http.NewRequest("GET", base+"/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "text/html")
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -579,55 +424,6 @@ func TestANetworkBoardRecordsALoopbackAddress(t *testing.T) {
 	}
 }
 
-func postBoard(t *testing.T, base, token, path string, form url.Values) int {
-	t.Helper()
-	form.Set("csrf", token)
-	req, err := http.NewRequest("POST", base+path, strings.NewReader(form.Encode()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: "hand_board_" + base[strings.LastIndex(base, "/")+1:], Value: token})
-	res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = res.Body.Close()
-	return res.StatusCode
-}
-
-func TestALoopbackBoardServesControls(t *testing.T) {
-	h, rt := newSupervisorFixture(t)
-	startClaudeSupervisor(h)
-	base, stop := startBoard(t, h, "127.0.0.1")
-	fleetURL, token := fleetPage(t, base, h)
-	if code := postBoard(t, fleetURL, token, "/supervisor/send", url.Values{"text": {"hello from the board"}}); code != http.StatusSeeOther {
-		t.Fatalf("send = %d", code)
-	}
-	if got := rt.prompts(); !slices.Equal(got, []string{"hello from the board"}) {
-		t.Fatalf("prompts = %q", got)
-	}
-	if out := stop(); !strings.Contains(out, "Chat with the supervisor") {
-		t.Fatalf("board out = %q", out)
-	}
-}
-
-func TestANetworkBoardIsReadOnly(t *testing.T) {
-	h, rt := newSupervisorFixture(t)
-	startClaudeSupervisor(h)
-	base, stop := startBoard(t, h, "0.0.0.0")
-	fleetURL, token := fleetPage(t, base, h)
-	if code := postBoard(t, fleetURL, token, "/supervisor/send", url.Values{"text": {"hello"}}); code != http.StatusForbidden {
-		t.Fatalf("send on a network board = %d", code)
-	}
-	if got := rt.prompts(); len(got) != 0 {
-		t.Fatalf("prompts = %q", got)
-	}
-	if out := stop(); !strings.Contains(out, "Supervisor controls are off on a network address; answering decisions and acknowledging reports still work") {
-		t.Fatalf("board out = %q", out)
-	}
-}
-
 func TestARotatedTokenWorksWithoutARestart(t *testing.T) {
 	t.Parallel()
 	h := initWithProject(t)
@@ -647,7 +443,7 @@ func TestARotatedTokenWorksWithoutARestart(t *testing.T) {
 	if code, _ := login(t, fleetURL, fresh); code != http.StatusOK {
 		t.Fatalf("rotated token = %d", code)
 	}
-	if code, _ := login(t, fleetURL, old); code != http.StatusForbidden {
+	if code, _ := login(t, fleetURL, old); code != http.StatusUnauthorized {
 		t.Fatalf("the old token still works: %d", code)
 	}
 	if err := os.Remove(path); err != nil {
@@ -748,127 +544,6 @@ func hostAPI(t *testing.T, method, fleetURL, route string, body any, csrf string
 	return res, got, string(raw)
 }
 
-func hostCode(t *testing.T, fleetURL, token string, cookies []*http.Cookie, fleets ...string) (string, phoneData, *http.Response, string) {
-	t.Helper()
-	res, got, raw := hostAPI(t, "POST", fleetURL, "/phone/code", map[string]any{"base": "https://host.example", "fleets": fleets}, token, cookies)
-	if got.Data.Code == nil {
-		return "", got, res, raw
-	}
-	return got.Data.Code.Code, got, res, raw
-}
-
-func proxiedSend(t *testing.T, method, u string, form url.Values, cookies []*http.Cookie) (*http.Response, string) {
-	t.Helper()
-	var body io.Reader
-	if form != nil {
-		body = strings.NewReader(form.Encode())
-	}
-	req, err := http.NewRequest(method, u, body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
-	req.Header.Set("X-Forwarded-For", "100.64.0.7")
-	for _, ck := range cookies {
-		req.AddCookie(ck)
-	}
-	res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	out, err := io.ReadAll(res.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return res, string(out)
-}
-
-func TestARevokeEverywhereReachesEveryFleetThroughTheRealBoard(t *testing.T) {
-	t.Parallel()
-	a := newHarness(t)
-	a.ok("init", "--name", "alpha")
-	b := newHarness(t)
-	b.vars = a.vars
-	b.ok("init", "--name", "beta")
-	c := newHarness(t)
-	c.vars = a.vars
-	c.ok("init", "--name", "gamma")
-	d := newHarness(t)
-	d.vars = a.vars
-	d.ok("init", "--name", "delta")
-	base, _ := startBoard(t, a, "127.0.0.1")
-	urlA, tokenA := fleetPage(t, base, a)
-	urlB, tokenB := fleetPage(t, base, b)
-	urlC, tokenC := fleetPage(t, base, c)
-	urlD, tokenD := fleetPage(t, base, d)
-	idA, idB, idC, idD := path.Base(urlA), path.Base(urlB), path.Base(urlC), path.Base(urlD)
-	login := func(id, token string) *http.Cookie { return &http.Cookie{Name: "hand_board_" + id, Value: token} }
-	all := []*http.Cookie{login(idA, tokenA), login(idB, tokenB), login(idC, tokenC), login(idD, tokenD)}
-	code, _, _, raw := hostCode(t, urlA, tokenA, all, idB, idC)
-	if code == "" {
-		t.Fatalf("no code:\n%s", raw)
-	}
-	res, result := proxiedSend(t, "POST", urlA+"/pair", url.Values{"code": {code}, "name": {"Pixel"}}, nil)
-	if res.StatusCode != http.StatusOK || !strings.Contains(result, "Paired with alpha, beta and gamma.") {
-		t.Fatalf("pair = %d:\n%s", res.StatusCode, result)
-	}
-	var companion []*http.Cookie
-	for _, ck := range res.Cookies() {
-		if ck.MaxAge > 0 {
-			companion = append(companion, ck)
-		}
-	}
-	if len(companion) != 3 {
-		t.Fatalf("cookies = %v", companion)
-	}
-	opens := func(fleetURL string) int {
-		res, _ := proxiedSend(t, "GET", fleetURL+"/", nil, companion)
-		return res.StatusCode
-	}
-	_, list, raw := hostAPI(t, "GET", urlA, "/phone", nil, "", all[:3])
-	if len(list.Data.Devices) != 1 || len(list.Data.Devices[0].Fleets) != 3 {
-		t.Fatalf("the Companion list:\n%s", raw)
-	}
-	var held []string
-	for _, f := range list.Data.Devices[0].Fleets {
-		held = append(held, f.Name)
-	}
-	sort.Strings(held)
-	if strings.Join(held, ",") != "alpha,beta,gamma" {
-		t.Fatalf("the Companion list:\n%s", raw)
-	}
-	if strings.Contains(raw, "delta") {
-		t.Fatalf("the Companion list names a fleet the phone is not in:\n%s", raw)
-	}
-	label := list.Data.Devices[0].Phone
-	if res, _, _ := hostAPI(t, "POST", urlA, "/phone/revoke", map[string]any{"phone": label, "fleet": idB}, tokenA, all[:1]); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("a revoke in beta with no login for beta = %d", res.StatusCode)
-	}
-	if got := opens(urlB); got != http.StatusOK {
-		t.Fatalf("beta after a refused revoke = %d", got)
-	}
-	if res, _, _ := hostAPI(t, "POST", urlA, "/phone/revoke", map[string]any{"phone": label, "fleet": idB}, tokenA, all[:2]); res.StatusCode != http.StatusOK {
-		t.Fatalf("revoke in beta = %d", res.StatusCode)
-	}
-	if opens(urlB) != http.StatusForbidden || opens(urlA) != http.StatusOK || opens(urlC) != http.StatusOK {
-		t.Fatalf("revoking in beta left alpha %d, beta %d, gamma %d", opens(urlA), opens(urlB), opens(urlC))
-	}
-	if res, _, _ := hostAPI(t, "POST", urlA, "/phone/revoke", map[string]any{"phone": label}, tokenA, []*http.Cookie{all[0], all[2]}); res.StatusCode != http.StatusOK {
-		t.Fatalf("revoke everywhere = %d", res.StatusCode)
-	}
-	for name, fleetURL := range map[string]string{"alpha": urlA, "beta": urlB, "gamma": urlC} {
-		if got := opens(fleetURL); got != http.StatusForbidden {
-			t.Fatalf("a revoked phone opens %s = %d", name, got)
-		}
-	}
-	if _, after, raw := hostAPI(t, "GET", urlA, "/phone", nil, "", all[:3]); len(after.Data.Devices) != 0 {
-		t.Fatalf("the Companion list after a revoke everywhere:\n%s", raw)
-	}
-}
-
 func TestTheBoardCachesItsHarnessLookupForFiveSeconds(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -876,14 +551,14 @@ func TestTheBoardCachesItsHarnessLookupForFiveSeconds(t *testing.T) {
 	h.vars["PATH"] = bin
 	base, _ := startBoard(t, h, "127.0.0.1")
 	fleetURL, token := fleetPage(t, base, h)
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &http.Client{Jar: jar}
 	page := func() string {
 		t.Helper()
-		res, err := client.Get(fleetURL + "/?token=" + token)
+		req, err := http.NewRequest("GET", fleetURL+"/api/v1/models", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.AddCookie(hostCookie(fleetURL, token))
+		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -894,7 +569,7 @@ func TestTheBoardCachesItsHarnessLookupForFiveSeconds(t *testing.T) {
 		}
 		return string(b)
 	}
-	const missing = "codex not found on the board&#39;s PATH"
+	const missing = "codex not found on the board"
 	if !strings.Contains(page(), missing) {
 		t.Fatalf("codex was found before it was installed")
 	}
@@ -905,14 +580,5 @@ func TestTheBoardCachesItsHarnessLookupForFiveSeconds(t *testing.T) {
 	h.advance(6 * time.Second)
 	if strings.Contains(page(), missing) {
 		t.Fatal("the board kept the cached miss after the cache window")
-	}
-}
-
-func TestTheHarnessTurnsTheWebPagesOn(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	env := h.env(io.Discard, io.Discard)
-	if env.Getenv("HAND_WEB") != "1" || !slices.Contains(env.Environ(), "HAND_WEB=1") {
-		t.Fatalf("a harness board does not see HAND_WEB=1: %q %v", env.Getenv("HAND_WEB"), env.Environ())
 	}
 }
