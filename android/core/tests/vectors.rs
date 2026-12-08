@@ -6,7 +6,7 @@ fn vectors() -> Value {
 }
 
 #[test]
-fn every_valid_vector_yields_its_fields_and_open_path() {
+fn every_valid_vector_yields_its_fields() {
     let data = vectors();
     assert_eq!(data["contract"], 1);
     let valid = data["valid"].as_array().unwrap();
@@ -30,11 +30,6 @@ fn every_valid_vector_yields_its_fields_and_open_path() {
             "{name}"
         );
         assert_eq!(parsed["code"].as_str(), Some(link.code.as_str()), "{name}");
-        assert_eq!(
-            parsed["open_path"].as_str(),
-            Some(link.open_path().as_str()),
-            "{name}"
-        );
         match &parsed["relay"] {
             Value::Null => assert!(link.relay.is_none(), "{name}"),
             Value::String(relay) => {

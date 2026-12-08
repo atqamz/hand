@@ -31,7 +31,7 @@ import (
 
 const (
 	cookieName = "hand_board"
-	csp        = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self'; form-action 'self'; frame-ancestors 'none'"
+	csp        = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 func cookieFor(base string) string { return cookieName + strings.ReplaceAll(base, "/", "_") }
@@ -153,7 +153,7 @@ func (b *Board) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if apiPath(r.URL.Path) {
 			b.apiFail(w, http.StatusForbidden, "forbidden", funnelRefusal)
 		} else {
-			b.failNeutral(w, http.StatusForbidden, funnelRefusal)
+			b.failWith(w, http.StatusForbidden, funnelRefusal)
 		}
 		return
 	}
@@ -168,12 +168,12 @@ func (b *Board) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if pageGated(r.URL.Path) {
-		pagesOff(w, r)
+		noPages(w, r)
 		return
 	}
 	s, fault := b.session(r)
 	if fault != signedIn {
-		b.failNeutral(w, http.StatusForbidden, sessionFaults(fault, forwarded(r)))
+		b.failWith(w, http.StatusForbidden, sessionFaults(fault, forwarded(r)))
 		return
 	}
 	r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, s))
@@ -247,9 +247,8 @@ func parseOption(line string) (option, bool) {
 	return o, o.Label != ""
 }
 
-func parseBody(body string) ([]option, string) {
+func options(body string) []option {
 	var opts []option
-	var keep []string
 	seen := map[string]bool{}
 	fenced := false
 	for _, line := range strings.Split(body, "\n") {
@@ -258,24 +257,9 @@ func parseBody(body string) ([]option, string) {
 		} else if o, ok := parseOption(line); ok && !fenced && !seen[o.Key] {
 			seen[o.Key] = true
 			opts = append(opts, o)
-			continue
 		}
-		keep = append(keep, line)
 	}
-	if len(opts) == 0 {
-		return nil, body
-	}
-	return opts, strings.TrimSpace(strings.Join(keep, "\n"))
-}
-
-func options(body string) []option {
-	opts, _ := parseBody(body)
 	return opts
-}
-
-func prose(body string) string {
-	_, rest := parseBody(body)
-	return rest
 }
 
 func (b *Board) zone() *time.Location {
@@ -300,10 +284,6 @@ func Proof(token, nonce string) string {
 
 func (b *Board) valid(t string) bool {
 	return subtle.ConstantTimeCompare([]byte(t), []byte(b.token)) == 1
-}
-
-func (b *Board) failNeutral(w http.ResponseWriter, status int, msg string) {
-	b.failWith(w, status, msg)
 }
 
 func (b *Board) failWith(w http.ResponseWriter, status int, msg string) {

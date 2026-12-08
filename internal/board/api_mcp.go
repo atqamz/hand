@@ -110,7 +110,7 @@ func (b *Board) apiMCPDefault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s, _ := ctx.Value(sessionKey{}).(session); s.Device != nil {
-		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot change MCP defaults; use the host's Board")
+		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot change MCP defaults; use the Hand window on the host")
 		return
 	}
 	if b.o.Control == nil {

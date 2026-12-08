@@ -13,10 +13,9 @@ import (
 )
 
 type pathCase struct {
-	name       string
-	dark       bool
-	w, h       int
-	sizeNarrow bool
+	name string
+	dark bool
+	w, h int
 }
 
 var pathSizes = func() []pathCase {

@@ -31,7 +31,6 @@ type companionVectors struct {
 			Name       *string `json:"name"`
 			Fleet      string  `json:"fleet"`
 			Code       string  `json:"code"`
-			OpenPath   string  `json:"open_path"`
 		} `json:"parsed"`
 	} `json:"valid"`
 }

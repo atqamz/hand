@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/atqamz/hand/internal/markdown"
 )
 
 func refsOnly(fleet, src string) string {
@@ -73,17 +71,6 @@ var refCases = []struct {
 	{"empty", "", nil},
 }
 
-var boardDiffers = map[string]string{
-	"tilde fence":         "d1 d2",
-	"indented code":       "t1 t2",
-	"link to a bare name": "t3",
-	"reference link":      "t1",
-	"inline html":         "t1 t2",
-	"html block":          "t1 t2",
-	"double underscore":   "",
-	"already linked":      "t1 t2",
-}
-
 func TestLinkRefsGrammar(t *testing.T) {
 	for _, tc := range refCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,25 +87,6 @@ func TestLinkRefsGrammar(t *testing.T) {
 			}
 			if len(tc.want) == 0 && got != tc.in {
 				t.Fatalf("refsOnly(%q) changed the text: %q", tc.in, got)
-			}
-		})
-	}
-}
-
-func TestLinkRefsAgreesWithTheBoard(t *testing.T) {
-	board := regexp.MustCompile(`<a class="ref" href="/f1/ref/[^"]*">([tdar][0-9]+)</a>`)
-	for _, tc := range refCases {
-		t.Run(tc.name, func(t *testing.T) {
-			var want []string
-			for _, m := range board.FindAllStringSubmatch(string(markdown.RenderRefs(tc.in, "/f1", nil, nil)), -1) {
-				want = append(want, m[1])
-			}
-			expect := strings.Join(tc.want, " ")
-			if d, ok := boardDiffers[tc.name]; ok {
-				expect = d
-			}
-			if strings.Join(want, " ") != expect {
-				t.Fatalf("Board links %q in %q, expected %q", want, tc.in, expect)
 			}
 		})
 	}

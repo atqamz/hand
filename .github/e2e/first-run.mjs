@@ -161,7 +161,7 @@ async function board(box, srv, made) {
   const mintedCode = JSON.parse(minted.text).data.code;
   const code = mintedCode.code;
   check(/^[A-Z0-9]{5}-[A-Z0-9]{5}$/.test(code ?? ''), `the API returns a pairing code (${code?.replace(/./g, '*')})`);
-  equal(mintedCode.link, `${origin}/${id}/pair#${code}`, 'the pairing link holds the code after the #');
+  check(!('link' in mintedCode) && !('url' in mintedCode), 'the pairing code carries no browser link');
 
   const proxy = { 'X-Forwarded-For': '100.64.0.2', 'X-Forwarded-Proto': 'https' };
   const phone = new Client(origin, proxy);

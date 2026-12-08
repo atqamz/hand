@@ -307,7 +307,7 @@ func TestAPairedHostsSkillsAreReadWithNoActionOffered(t *testing.T) {
 	f := scopes(goldenFixture(t), "project/hand")
 	f.fleets[0].Host = "hostid"
 	_, tt := skillsApp(t, f)
-	mustText(t, tt, "review", "notes", "deploy", "This fleet is on a paired host. A paired Companion cannot change skills; use the host's Board.",
+	mustText(t, tt, "review", "notes", "deploy", "This fleet is on a paired host. A paired Companion cannot change skills; use the Hand window on the host.",
 		"Review diff")
 	for _, gone := range []string{"Sync", "Update", "Propose"} {
 		if _, ok := tt.Find(gone); ok {
@@ -370,7 +370,7 @@ func TestARefusedActionShowsTheBoardsSentenceNotACannedOne(t *testing.T) {
 		err    error
 		status string
 	}{
-		{"companion", &desktop.APIError{Status: 403, Code: "forbidden", Message: "a paired Companion cannot change skills; use the host's Board"}, "a paired Companion cannot change skills; use the host's Board"},
+		{"companion", &desktop.APIError{Status: 403, Code: "forbidden", Message: "a paired Companion cannot change skills; use the Hand window on the host"}, "a paired Companion cannot change skills; use the Hand window on the host"},
 		{"controls", &desktop.APIError{Status: 403, Code: "forbidden", Message: "the board's controls are off"}, "the board's controls are off"},
 		{"busy", &desktop.APIError{Status: 409, Code: "conflict", Message: "another skills request is running on this board; try again when it ends"}, "another skills request is running on this board; try again when it ends"},
 		{"shutdown", errors.New("the board shut down while this ran"), "the board shut down while this ran"},

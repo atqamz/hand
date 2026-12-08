@@ -155,12 +155,12 @@ func cmdBoard(r *runner, args []string) error {
 	if side != nil {
 		d.Field("iroh", sidecar.Starting)
 	}
-	control := "Chat with the supervisor and control it from its fleet's page; reach it from a Companion with the Hand app, or through ssh -L"
+	control := "Chat with the supervisor and control it from the Hand window; reach it from a Companion with the Hand app, or through ssh -L"
 	if !loopback {
 		d.Field("warning", "plain HTTP on a network address: anyone who can see this traffic can take a fleet's token; prefer a loopback board behind ssh -L")
 		control = "Supervisor controls are off on a network address; answering decisions and acknowledging reports still work"
 	}
-	help := []string{"Open a fleet's page in the Hand window with `hand open` from inside the fleet; the token in `board.token` is the only thing guarding that fleet, so keep it private", control}
+	help := []string{"Open a fleet in the Hand window with `hand open` from inside the fleet; the token in `board.token` is the only thing guarding that fleet, so keep it private", control}
 	if side != nil {
 		help = append(help, "`hand doctor` shows the iroh row and, once it is ready, the endpoint ID a Companion dials")
 	}

@@ -12,10 +12,6 @@ import (
 
 type needsView struct {
 	supervisorView
-	Controls     bool
-	Base         string
-	Token        string
-	Multi        bool
 	Waits        []waiting
 	Waiting      int
 	More         int
@@ -30,14 +26,8 @@ type needsView struct {
 
 var clearedKinds = []string{"decision.answered", "report.acked", "supervisor.keys", "attempt.keys"}
 
-func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView, c viewContext) (needsView, error) {
-	v := needsView{
-		supervisorView: sv,
-		Controls:       c.Controls,
-		Base:           c.Base,
-		Token:          c.Token,
-		Multi:          c.Multi,
-	}
+func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView) (needsView, error) {
+	v := needsView{supervisorView: sv}
 	counts, err := b.st.CountTasks(ctx)
 	if err != nil {
 		return v, err
@@ -126,8 +116,8 @@ func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView, c vi
 		}
 		add(waiting{Kind: "kept", Ref: state.AttemptRef(a.ID), Title: "Worktree kept: " + a.Kept, Task: t, Attempt: &a})
 	}
-	if text, cmd := b.artifactWarning(); text != "" {
-		add(waiting{Kind: "artifacts", Title: text, Command: cmd})
+	if text, _ := b.artifactWarning(); text != "" {
+		add(waiting{Kind: "artifacts", Title: text})
 	}
 	unread, err := b.st.Reports(ctx, state.ReportFilter{Unacked: true, Oldest: true}, maxWaits)
 	if err != nil {

@@ -48,9 +48,9 @@ func isLanding(t *testing.T, what string, rec *httptest.ResponseRecorder) {
 		t.Fatalf("%s = %d %q, want the landing page:\n%s", what, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}
 	body := rec.Body.String()
-	contains(t, what, body, "Web pages off", "<code>hand open</code>", "<code>hand attach</code>")
+	contains(t, what, body, "No web pages", "<code>hand open</code>", "<code>hand attach</code>")
 	lacks(t, what, body, "<script", "<style", " style=", "onclick=", "<form", "<link", "HAND_WEB", "--web")
-	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "default-src 'none'") {
+	if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" {
 		t.Fatalf("%s CSP = %q", what, csp)
 	}
 	if rec.Header().Get("Cache-Control") != "no-store" {
@@ -65,7 +65,7 @@ func isGone(t *testing.T, what string, rec *httptest.ResponseRecorder) {
 	}
 }
 
-func TestWithThePagesOffANavigationGetsTheLandingPage(t *testing.T) {
+func TestANavigationGetsTheLandingPage(t *testing.T) {
 	h := gateBoard(t)
 	for _, p := range gatedGets {
 		for _, cookie := range []bool{true, false} {
@@ -83,7 +83,7 @@ func TestWithThePagesOffANavigationGetsTheLandingPage(t *testing.T) {
 	}
 }
 
-func TestWithThePagesOffEverythingElseGets410(t *testing.T) {
+func TestEverythingElseGets410(t *testing.T) {
 	h := gateBoard(t)
 	fetches := []map[string]string{{"Sec-Fetch-Mode": "cors", "Accept": "text/html"}, {"Sec-Fetch-Mode": "same-origin"}, {"Accept": "application/json"}, {"Accept": "*/*"}, nil}
 	for _, p := range gatedGets {
@@ -102,12 +102,12 @@ func TestTheNativeRoutesAnswerWithTheLandingPageOnEveryOtherRoute(t *testing.T) 
 	for _, p := range keptGets {
 		for _, header := range []map[string]string{navigate, {"Sec-Fetch-Mode": "cors"}, nil} {
 			got := ask(h, "GET", p, header, true)
-			if got.Code != http.StatusOK || strings.Contains(got.Body.String(), "Web pages off") || strings.Contains(got.Header().Get("Content-Type"), "text/html") {
+			if got.Code != http.StatusOK || strings.Contains(got.Body.String(), "No web pages") || strings.Contains(got.Header().Get("Content-Type"), "text/html") {
 				t.Fatalf("GET %s = %d %q:\n%s", p, got.Code, got.Header().Get("Content-Type"), got.Body.String())
 			}
 		}
 	}
-	if rec := ask(h, "POST", "/api/v1/supervisor/resume", nil, true); rec.Code == http.StatusGone || rec.Code == http.StatusOK && strings.Contains(rec.Body.String(), "Web pages off") {
+	if rec := ask(h, "POST", "/api/v1/supervisor/resume", nil, true); rec.Code == http.StatusGone || rec.Code == http.StatusOK && strings.Contains(rec.Body.String(), "No web pages") {
 		t.Fatalf("API POST = %d", rec.Code)
 	}
 }
@@ -137,10 +137,10 @@ func TestTheHostGateTurnsOffTheFleetsIndexAndEveryFleetPage(t *testing.T) {
 			t.Fatalf("GET %s = %d %q, want the API's own refusal", p, rec.Code, rec.Header().Get("Content-Type"))
 		}
 	}
-	if rec := ask(h, "GET", "/sw.js", navigate, false); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Web pages off") {
+	if rec := ask(h, "GET", "/sw.js", navigate, false); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "No web pages") {
 		t.Fatalf("GET /sw.js = %d", rec.Code)
 	}
-	if rec := ask(h, "GET", "/static/board.css", navigate, false); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Web pages off") {
+	if rec := ask(h, "GET", "/static/board.css", navigate, false); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "No web pages") {
 		t.Fatalf("GET /static/board.css = %d, want the landing page", rec.Code)
 	}
 	if rec := ask(h, "GET", "/nope/api/v1/status", nil, false); rec.Code != http.StatusNotFound || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {

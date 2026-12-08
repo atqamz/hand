@@ -278,12 +278,12 @@ func TestAPairedPhoneReadsSkillsAndSyncsOnlyWithoutAYes(t *testing.T) {
 	}
 	csrf := r.csrfOf(c, f, companion)
 	for _, refused := range []struct{ verb, body, sentence string }{
-		{"update", `{"scope":"fleet","name":"triage"}`, "a paired Companion cannot update, propose, add or remove skills; use the host's Board"},
-		{"propose", `{"scope":"fleet","name":"triage"}`, "a paired Companion cannot update, propose, add or remove skills; use the host's Board"},
-		{"add", `{"scope":"fleet","source":"triage"}`, "a paired Companion cannot update, propose, add or remove skills; use the host's Board"},
-		{"remove", `{"scope":"fleet","name":"triage"}`, "a paired Companion cannot update, propose, add or remove skills; use the host's Board"},
+		{"update", `{"scope":"fleet","name":"triage"}`, "a paired Companion cannot update, propose, add or remove skills; use the Hand window on the host"},
+		{"propose", `{"scope":"fleet","name":"triage"}`, "a paired Companion cannot update, propose, add or remove skills; use the Hand window on the host"},
+		{"add", `{"scope":"fleet","source":"triage"}`, "a paired Companion cannot update, propose, add or remove skills; use the Hand window on the host"},
+		{"remove", `{"scope":"fleet","name":"triage"}`, "a paired Companion cannot update, propose, add or remove skills; use the Hand window on the host"},
 		{"sync", `{"scope":"fleet","yes":"triage@abc"}`, "a paired Companion cannot apply a third-party update"},
-		{"sync", `{"scope":"user"}`, "a paired Companion cannot sync the user scope; use the host's Board"},
+		{"sync", `{"scope":"user"}`, "a paired Companion cannot sync the user scope; use the Hand window on the host"},
 	} {
 		rep := r.post(c, f, "skills/"+refused.verb, refused.body, csrf, companion)
 		if rep.Code != http.StatusForbidden || !strings.Contains(rep.Body, `"code":"forbidden"`) || !strings.Contains(rep.Body, refused.sentence) {

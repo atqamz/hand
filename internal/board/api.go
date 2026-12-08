@@ -942,7 +942,7 @@ func (b *Board) apiPair(w http.ResponseWriter, r *http.Request) {
 			b.apiFailErr(w, failed)
 			return
 		}
-		b.apiFail(w, http.StatusInternalServerError, "internal", "No fleet could be paired, and the code is spent. Show a new code on the Board.")
+		b.apiFail(w, http.StatusInternalServerError, "internal", "No fleet could be paired, and the code is spent. Show a new code in the Hand window on the host.")
 		return
 	}
 	out := APIPaired{Fleets: make([]APIPairedFleet, len(paired)), Missed: len(set) - len(paired)}
@@ -1210,7 +1210,7 @@ func (b *Board) apiRefreshModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s, _ := ctx.Value(sessionKey{}).(session); s.Device != nil {
-		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot refresh model lists; use the host's Board")
+		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot refresh model lists; use the Hand window on the host")
 		return
 	}
 	var in apiHarnessBody
@@ -1956,7 +1956,7 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 	if err != nil {
 		return APIStatus{}, err
 	}
-	needs, err := b.buildNeeds(ctx, f, sv, viewContext{Controls: b.o.Controls, Base: b.o.Base, Multi: len(projects) > 1})
+	needs, err := b.buildNeeds(ctx, f, sv)
 	if err != nil {
 		return APIStatus{}, err
 	}
@@ -2042,11 +2042,11 @@ func (b *Board) apiTimelineData(ctx context.Context, q url.Values) (APITimeline,
 	if err != nil {
 		return APITimeline{}, err
 	}
-	v, err := b.buildTimeline(ctx, q, sv, viewContext{Controls: b.o.Controls, Base: b.o.Base})
+	v, err := b.buildTimeline(ctx, q, sv)
 	if err != nil {
 		return APITimeline{}, err
 	}
-	out := APITimeline{Live: v.Live, Older: v.Older, Note: v.Note, Entries: make([]APIEntry, 0, len(v.Entries))}
+	out := APITimeline{Live: true, Older: v.Older, Note: v.Note, Entries: make([]APIEntry, 0, len(v.Entries))}
 	if v.Working != nil {
 		w := APIWorking{Ref: v.Working.Ref, Since: v.Working.Since, On: v.Working.On, From: v.Working.From, Last: v.Working.Last, Input: v.Working.Input}
 		out.Working = &w
@@ -2062,11 +2062,7 @@ func (b *Board) apiTasksData(ctx context.Context, q url.Values) (APITasks, error
 	if err != nil {
 		return APITasks{}, err
 	}
-	projects, err := b.st.Projects(ctx)
-	if err != nil {
-		return APITasks{}, err
-	}
-	v, err := b.buildTasks(ctx, q, f, viewContext{Controls: b.o.Controls, Base: b.o.Base, Multi: len(projects) > 1}, true)
+	v, err := b.buildTasks(ctx, q, f)
 	if err != nil {
 		return APITasks{}, err
 	}

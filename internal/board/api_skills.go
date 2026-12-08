@@ -160,7 +160,7 @@ func (b *Board) apiSkillsAction(w http.ResponseWriter, r *http.Request, verb str
 	s, _ := r.Context().Value(sessionKey{}).(session)
 	phone := s.Device != nil
 	if phone && verb != "sync" {
-		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot update, propose, add or remove skills; use the host's Board")
+		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot update, propose, add or remove skills; use the Hand window on the host")
 		return
 	}
 	var in apiSkillsBody
@@ -197,10 +197,10 @@ func (b *Board) apiSkillsAction(w http.ResponseWriter, r *http.Request, verb str
 	}
 	switch {
 	case phone && in.Yes != "":
-		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot apply a third-party update; read the diff, then tell the supervisor or use the host's Board")
+		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot apply a third-party update; read the diff, then tell the supervisor or use the Hand window on the host")
 		return
 	case phone && in.Scope == "user":
-		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot sync the user scope; use the host's Board")
+		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot sync the user scope; use the Hand window on the host")
 		return
 	}
 	f, err := b.st.Fleet(r.Context())

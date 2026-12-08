@@ -379,8 +379,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": null,
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -392,8 +391,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": "https://aps1-1.relay.example.test./",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -405,8 +403,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": "https://relay.example.test:7842/",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -418,8 +415,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": "https://relay.example.test",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -431,8 +427,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": "https://relay.example.test/",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -444,8 +439,7 @@
         "endpoint_id": "b6fcff633c251a1f5a8598247c85986e1acc1d0a8d6a3e055f7c4f737843783b",
         "relay": null,
         "fleet": "fa1b2c3d4e5f6",
-        "code": "0123456789",
-        "open_path": "/fa1b2c3d4e5f6/pair#0123456789"
+        "code": "0123456789"
       }
     },
     {
@@ -457,8 +451,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": null,
         "fleet": "f0123456789ab",
-        "code": "0123456789",
-        "open_path": "/f0123456789ab/pair#0123456789"
+        "code": "0123456789"
       }
     },
     {
@@ -470,8 +463,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": null,
         "fleet": "f0123456789ab",
-        "code": "ABCDEFGHJK",
-        "open_path": "/f0123456789ab/pair#ABCDEFGHJK"
+        "code": "ABCDEFGHJK"
       }
     },
     {
@@ -483,8 +475,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": null,
         "fleet": "f0123456789ab",
-        "code": "YZVWXTSRQP",
-        "open_path": "/f0123456789ab/pair#YZVWXTSRQP"
+        "code": "YZVWXTSRQP"
       }
     },
     {
@@ -496,8 +487,7 @@
         "endpoint_id": "d6e458a66697094c1bc7b54cb83fea66a8db57c49f37514944579712cd7e43c5",
         "relay": "https://relay.example.test/",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -509,8 +499,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": null,
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -522,8 +511,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": null,
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -535,8 +523,7 @@
         "endpoint_id": "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6",
         "relay": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -549,8 +536,7 @@
         "relay": null,
         "name": "work-laptop",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -563,8 +549,7 @@
         "relay": "https://relay.example.test:7842/",
         "name": "work-laptop",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -577,8 +562,7 @@
         "relay": null,
         "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaz",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -591,8 +575,7 @@
         "relay": null,
         "name": "Build.Host-2_b",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -605,8 +588,7 @@
         "relay": "https://relay.example.test:7842/",
         "name": "work-laptop",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -619,8 +601,7 @@
         "relay": null,
         "name": null,
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -633,8 +614,7 @@
         "relay": null,
         "name": null,
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -647,8 +627,7 @@
         "relay": null,
         "name": null,
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -661,8 +640,7 @@
         "relay": null,
         "name": null,
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     },
     {
@@ -675,8 +653,7 @@
         "relay": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/",
         "name": "laptop",
         "fleet": "f0123456789ab",
-        "code": "K7QM3XRD2P",
-        "open_path": "/f0123456789ab/pair#K7QM3XRD2P"
+        "code": "K7QM3XRD2P"
       }
     }
   ],

@@ -35,15 +35,6 @@ func darkTesterAt(app *desktop.App, dark bool, height int) *ui.Tester {
 	return tt
 }
 
-func yOf(t *testing.T, tt *ui.Tester, text string) float32 {
-	t.Helper()
-	r, ok := tt.Find(text)
-	if !ok {
-		t.Fatalf("no %q in %q", text, tt.Texts())
-	}
-	return r.Y
-}
-
 func TestScenesNeeds(t *testing.T) {
 	const reason = "launch did not finish: the worktree already exists at a path that is not ours"
 	cleared := func(st *desktop.Status) {

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/board"
-	"github.com/atqamz/hand/internal/qr"
 	"github.com/atqamz/hand/internal/toon"
 )
 
@@ -55,20 +54,10 @@ func cmdCompanionCode(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	matrix, err := qr.Matrix(code.Link)
-	if err != nil {
-		return errors.New("the pairing link is too long for a QR code; use a shorter --base")
-	}
 	var d toon.Doc
-	d.Field("link", code.Link)
 	d.Field("code", code.Code)
 	d.Field("expires", code.ExpiresAt)
-	if err := r.print(&d); err != nil {
-		return err
-	}
-	color := r.terminal() && r.env.Getenv("NO_COLOR") == ""
-	_, err = io.WriteString(r.env.Stdout, "qr: |\n"+renderQR(matrix, color))
-	return err
+	return r.print(&d)
 }
 
 func mintPhoneCode(ctx context.Context, api, cookie, token, base string) (*board.APIPhoneCode, error) {
@@ -127,36 +116,4 @@ func boardCall(ctx context.Context, method, url, cookie, token, csrf string, bod
 		return errors.New("the board's answer is not an API envelope")
 	}
 	return nil
-}
-
-func renderQR(m [][]bool, color bool) string {
-	const quiet = 4
-	size := len(m) + 2*quiet
-	dark := func(x, y int) bool {
-		x, y = x-quiet, y-quiet
-		return y >= 0 && y < len(m) && x >= 0 && x < len(m) && m[y][x]
-	}
-	glyph := [4]string{" ", "▄", "▀", "█"}
-	var b strings.Builder
-	for y := 0; y < size; y += 2 {
-		b.WriteString("  ")
-		if color {
-			b.WriteString("\x1b[30;47m")
-		}
-		for x := range size {
-			i := 0
-			if dark(x, y) {
-				i += 2
-			}
-			if dark(x, y+1) {
-				i++
-			}
-			b.WriteString(glyph[i])
-		}
-		if color {
-			b.WriteString("\x1b[0m")
-		}
-		b.WriteByte('\n')
-	}
-	return b.String()
 }

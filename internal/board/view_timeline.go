@@ -14,19 +14,15 @@ import (
 )
 
 type timelineView struct {
-	Base     string
-	Live     bool
-	Controls bool
-	Token    string
-	Blocked  bool
-	Working  *working
-	Entries  []chatItem
-	Older    int
-	Note     string
+	Blocked bool
+	Working *working
+	Entries []chatItem
+	Older   int
+	Note    string
 }
 
-func (b *Board) buildTimeline(ctx context.Context, q url.Values, sv supervisorView, c viewContext) (timelineView, error) {
-	v := timelineView{Base: c.Base, Live: true, Controls: c.Controls, Token: c.Token}
+func (b *Board) buildTimeline(ctx context.Context, q url.Values, sv supervisorView) (timelineView, error) {
+	v := timelineView{}
 	sup, ok, err := b.st.LatestSupervisor(ctx)
 	if err != nil {
 		return v, err
@@ -43,7 +39,7 @@ func (b *Board) buildTimeline(ctx context.Context, q url.Values, sv supervisorVi
 		}
 		for i := len(entries) - 1; i >= 0; i-- {
 			if entries[i].Role == "supervisor" {
-				w.Last, w.LastLabel = entries[i].At, elapsed(b.now().Sub(parse(entries[i].At)))
+				w.Last = entries[i].At
 				break
 			}
 		}
@@ -129,15 +125,9 @@ func (b *Board) buildTimeline(ctx context.Context, q url.Values, sv supervisorVi
 	start := max(0, end-pageSize)
 	page := slices.Clone(all[start:end])
 	slices.Reverse(page)
-	under := false
 	for i := len(page) - 2; i >= 0; i-- {
 		if day := parse(page[i].At).In(b.zone()); day.Format(time.DateOnly) != parse(page[i+1].At).In(b.zone()).Format(time.DateOnly) {
 			page[i].Day = day.Format("Mon 2 Jan MST")
-			under = true
-		}
-		page[i].Clock = under
-		for j := range page[i].Wakes {
-			page[i].Wakes[j].Clock = under
 		}
 	}
 	v.Entries, v.Older = page, start

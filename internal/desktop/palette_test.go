@@ -10,8 +10,6 @@ import (
 	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
-const goBox = "Go to a ref, a title or a document"
-
 func openGoTo(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	tt.Key(ui.Cmd, ui.KeyK)

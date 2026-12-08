@@ -122,7 +122,7 @@ func TestAPairedPhoneReadsMCPDefaultsButCannotChangeThem(t *testing.T) {
 	}
 	csrf := r.csrfOf(c, f, companion)
 	rep := r.post(c, f, "mcp/default", `{"set":"none"}`, csrf, companion)
-	if rep.Code != http.StatusForbidden || !strings.Contains(rep.Body, `"code":"forbidden"`) || !strings.Contains(rep.Body, "a paired Companion cannot change MCP defaults; use the host's Board") {
+	if rep.Code != http.StatusForbidden || !strings.Contains(rep.Body, `"code":"forbidden"`) || !strings.Contains(rep.Body, "a paired Companion cannot change MCP defaults; use the Hand window on the host") {
 		t.Fatalf("a phone's change = %d:\n%s", rep.Code, rep.Body)
 	}
 }

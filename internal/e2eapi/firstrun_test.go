@@ -357,7 +357,7 @@ func boardChecks(t *testing.T, b *box, m made) {
 	refused(t, host.post(t, fb.api("/phone/code"), `{"base":"http://127.0.0.1/path"}`, csrf), 400, "bad_request", "a pairing base with a path is refused")
 	minted := dataOf(t, host.post(t, fb.api("/phone/code"), `{"base":"`+fb.origin+`"}`, csrf), "the host mints a pairing code")
 	matches(t, str(at(minted, "code.code")), `^[A-Z0-9]{5}-[A-Z0-9]{5}$`, "the code has the pairing shape")
-	check(t, strings.Contains(str(at(minted, "code.link")), "/"+id+"/pair#"), "the pairing link holds the code after the #")
+	check(t, at(minted, "code.link") == nil && at(minted, "code.url") == nil, "the pairing code carries no browser link")
 	refused(t, host.post(t, fb.api("/pair"), `{"code":"`+str(at(minted, "code.code"))+`","name":"loopback"}`, ""), 403, "forbidden", "a pairing request on the loopback listener is refused and spends no code")
 	refused(t, anon.post(t, fb.api("/phone/code"), `{"base":"`+fb.origin+`"}`, csrf), 401, "unauthorized", "a pairing code is not minted without the session")
 

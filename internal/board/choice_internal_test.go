@@ -46,9 +46,6 @@ func TestOptionsSkipCodeFences(t *testing.T) {
 	if got := options(body); len(got) != 2 || got[0].Label != "Ship it" {
 		t.Fatalf("options = %+v", got)
 	}
-	if got := prose(body); !strings.Contains(got, "1. make build\n2. make test") || strings.Contains(got, "Ship it") || strings.Contains(got, "Wait") {
-		t.Fatalf("prose = %q", got)
-	}
 }
 
 func TestOptionsLeaveAHyphenatedWordAlone(t *testing.T) {
@@ -79,21 +76,8 @@ func TestABodyWithoutNumberedLinesHasNoOptions(t *testing.T) {
 	if got := options(body); got != nil {
 		t.Fatalf("options = %+v", got)
 	}
-	if got := prose(body); got != body {
-		t.Fatalf("prose = %q, want the body untouched", got)
-	}
 	if got := options(""); got != nil {
 		t.Fatalf("options of nothing = %+v", got)
-	}
-}
-
-func TestProseDropsOnlyTheOptionLines(t *testing.T) {
-	body := "Context line.\n\n1. A\n2. B\n\nAfter the list."
-	if got, want := prose(body), "Context line.\n\n\nAfter the list."; got != want {
-		t.Fatalf("prose = %q, want %q", got, want)
-	}
-	if got := prose("1. A\n2. B"); got != "" {
-		t.Fatalf("prose of only options = %q", got)
 	}
 }
 
@@ -103,17 +87,11 @@ func TestASecondListThatReusesAKeyStaysInTheQuestion(t *testing.T) {
 	if len(got) != 2 || got[0].Label != "A" || got[1].Label != "B" {
 		t.Fatalf("options = %+v", got)
 	}
-	if rest := prose(body); !strings.Contains(rest, "Then the steps:\n1. do x\n2. do y") || strings.Contains(rest, "1. A") {
-		t.Fatalf("prose = %q", rest)
-	}
 }
 
 func TestALineWithoutALabelIsNeitherAnOptionNorLostFromTheQuestion(t *testing.T) {
 	body := "Pick one\n\n1. (recommended)\n2. B\n3. C"
 	if got := options(body); len(got) != 2 || got[0].Key != "2" || got[1].Key != "3" {
 		t.Fatalf("options = %+v", got)
-	}
-	if rest := prose(body); !strings.Contains(rest, "1. (recommended)") || strings.Contains(rest, "2. B") {
-		t.Fatalf("prose = %q", rest)
 	}
 }

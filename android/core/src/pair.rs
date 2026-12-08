@@ -16,19 +16,19 @@ const REFUSALS: [(&str, &str); 6] = [
     ),
     (
         "wrong_code",
-        "That code is not right. Check it against the one on the Board, or show a new code there.",
+        "That code is not right. Check it against the one on the host, or show a new code there.",
     ),
     (
         "code_expired",
-        "That code has expired. A code works for 5 minutes. Show a new code on the Board.",
+        "That code has expired. A code works for 5 minutes. Show a new code on the host.",
     ),
     (
         "code_used",
-        "That code was already used. A code works once. Show a new code on the Board.",
+        "That code was already used. A code works once. Show a new code on the host.",
     ),
     (
         "codes_cancelled",
-        "Too many wrong codes. Every code was cancelled. Show a new code on the Board.",
+        "Too many wrong codes. Every code was cancelled. Show a new code on the host.",
     ),
     (
         "rate_limited",
@@ -36,7 +36,7 @@ const REFUSALS: [(&str, &str); 6] = [
     ),
 ];
 const REFUSED: &str =
-    "The host did not pair this Companion. Show a new code on the Board and try again.";
+    "The host did not pair this Companion. Show a new code on the host and try again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PairError {
@@ -65,7 +65,7 @@ impl PairError {
             Self::NoPending => "This pairing was closed. Scan or paste the code again.",
             Self::NotSaved => concat!(
                 "The phone could not save the pairing. Check its storage. ",
-                "The host may hold an unfinished device: remove it on the Board's Companion page, then show a new code and try again."
+                "The host may hold an unfinished device: remove it in the Hand window on the host, then show a new code and try again."
             ),
             Self::Held => concat!(
                 "This fleet is already paired through another host. ",
@@ -73,7 +73,7 @@ impl PairError {
             ),
             Self::HeldAfter => concat!(
                 "The host accepted the pairing, but this Companion already holds one of its fleets through another host, so nothing was saved. ",
-                "The host may hold an unfinished device: remove it on the Board's Companion page, show a new code and pair only the fleets that are not held elsewhere."
+                "The host may hold an unfinished device: remove it in the Hand window on the host, show a new code and pair only the fleets that are not held elsewhere."
             ),
             Self::Request(RequestError::Busy) => "Your host is busy. Try again in a moment.",
             Self::Request(RequestError::NoHost | RequestError::Unreachable) => {
@@ -83,11 +83,11 @@ impl PairError {
                 "Your host answers, but the Board is not running. Start it on the host."
             }
             Self::Request(RequestError::Lost | RequestError::TimedOut) => {
-                "The connection broke while pairing. If it fails again, show a new code on the Board."
+                "The connection broke while pairing. If it fails again, show a new code on the host."
             }
             Self::Request(_) => concat!(
                 "The host's answer could not be read. ",
-                "The host may hold an unfinished device: remove it on the Board's Companion page, then show a new code and try again."
+                "The host may hold an unfinished device: remove it in the Hand window on the host, then show a new code and try again."
             ),
             Self::Refused(code) => REFUSALS
                 .iter()
@@ -234,19 +234,19 @@ mod tests {
         };
         assert_eq!(
             sentence("wrong_code"),
-            "That code is not right. Check it against the one on the Board, or show a new code there."
+            "That code is not right. Check it against the one on the host, or show a new code there."
         );
         assert_eq!(
             sentence("code_expired"),
-            "That code has expired. A code works for 5 minutes. Show a new code on the Board."
+            "That code has expired. A code works for 5 minutes. Show a new code on the host."
         );
         assert_eq!(
             sentence("code_used"),
-            "That code was already used. A code works once. Show a new code on the Board."
+            "That code was already used. A code works once. Show a new code on the host."
         );
         assert_eq!(
             sentence("codes_cancelled"),
-            "Too many wrong codes. Every code was cancelled. Show a new code on the Board."
+            "Too many wrong codes. Every code was cancelled. Show a new code on the host."
         );
         assert_eq!(
             sentence("rate_limited"),
@@ -258,7 +258,7 @@ mod tests {
         );
         assert_eq!(
             sentence("forbidden"),
-            "The host did not pair this Companion. Show a new code on the Board and try again."
+            "The host did not pair this Companion. Show a new code on the host and try again."
         );
         assert_eq!(
             parse_answer(500, b"not json").err(),
@@ -282,7 +282,7 @@ mod tests {
             message(RequestError::TooLarge),
             PairError::NotSaved.message(),
         ] {
-            assert!(unfinished.contains("remove it on the Board's Companion page"));
+            assert!(unfinished.contains("remove it in the Hand window on the host"));
         }
     }
 

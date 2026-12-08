@@ -688,13 +688,3 @@ func notifierName() string {
 	}
 	return "notify-send"
 }
-
-func withoutApp(out string) string {
-	var kept []string
-	for _, l := range strings.SplitAfter(out, "\n") {
-		if !strings.HasPrefix(l, "app:") {
-			kept = append(kept, l)
-		}
-	}
-	return strings.Join(kept, "")
-}

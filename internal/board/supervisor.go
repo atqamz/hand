@@ -368,8 +368,8 @@ func hint(sup state.Supervisor, live paneState, held bool) (string, string) {
 }
 
 type working struct {
-	Ref, Since, Label, On, From, FromLabel, Last, LastLabel string
-	Input                                                   int64
+	Ref, Since, Label, On, From, FromLabel, Last string
+	Input                                        int64
 }
 
 func (b *Board) working(ctx context.Context, sup state.Supervisor) (working, error) {
@@ -430,10 +430,10 @@ type harnessChoice struct {
 	Effort  string
 }
 
-func (b *Board) choices(except string) []harnessChoice {
+func (b *Board) choices() []harnessChoice {
 	var out []harnessChoice
 	for _, h := range state.Harnesses {
-		if h != except && harness.CheckSupervisor(harness.Spec{Harness: h}) == nil {
+		if harness.CheckSupervisor(harness.Spec{Harness: h}) == nil {
 			out = append(out, b.picker(h))
 		}
 	}
@@ -600,7 +600,6 @@ type chatItem struct {
 	Status, Answered    string
 	Reason, Detail      string
 	Keys                []string
-	Clock               bool
 	Input               int64
 	Wakes               []chatItem
 	Shots               []attachment

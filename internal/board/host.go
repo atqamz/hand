@@ -140,13 +140,13 @@ func (h *Host) Close() error {
 	return errors.Join(errs...)
 }
 
-func (h *Host) list(w http.ResponseWriter, r *http.Request) { pagesOff(w, r) }
+func (h *Host) list(w http.ResponseWriter, r *http.Request) { noPages(w, r) }
 
 func (h *Host) fleet(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	api := hostAPIPath(r.URL.Path)
 	if rest := "/" + fleetRest(r.URL.Path); !api && rest != "/proof" && pageGated(rest) {
-		pagesOff(w, r)
+		noPages(w, r)
 		return
 	}
 	if !state.FleetID.MatchString(id) {
@@ -276,7 +276,7 @@ func (h *Host) listIn(current string, r *http.Request) func(context.Context, str
 		}
 		f, err := h.handler(id)
 		if err != nil {
-			log.Printf("board: the Companion page could not reach fleet %s: %v", id, err)
+			log.Printf("board: listing a Companion's fleets could not reach fleet %s: %v", id, err)
 			return nil, err
 		}
 		defer f.busy.Done()

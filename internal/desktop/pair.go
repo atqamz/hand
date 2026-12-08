@@ -49,10 +49,10 @@ type PairError struct {
 func (e *PairError) Error() string { return e.Message }
 
 var pairTexts = map[string]string{
-	"wrong_code":      "That code is not right. Check it against the one on the Board, or show a new code there.",
-	"code_expired":    "That code has expired. A code works for 5 minutes. Show a new code on the Board.",
-	"code_used":       "That code was already used. A code works once. Show a new code on the Board.",
-	"codes_cancelled": "Too many wrong codes. Every code was cancelled. Show a new code on the Board.",
+	"wrong_code":      "That code is not right. Check it against the one in the Hand window on the host, or show a new code there.",
+	"code_expired":    "That code has expired. A code works for 5 minutes. Show a new code in the Hand window on the host.",
+	"code_used":       "That code was already used. A code works once. Show a new code in the Hand window on the host.",
+	"codes_cancelled": "Too many wrong codes. Every code was cancelled. Show a new code in the Hand window on the host.",
 	"rate_limited":    "Too many wrong codes from this device. Wait a minute, then try again.",
 	"fleet_held":      "This window already holds that fleet. Forget its host first if you mean to pair it again.",
 	"other_host":      "This link is for another host than the one being paired again.",
@@ -64,7 +64,7 @@ func LinkText(err error) string {
 	if errors.As(err, &le) && le.Reason == "version_unsupported" {
 		return "This code needs a newer Hand. Update Hand."
 	}
-	return "This is not a Hand pairing code. Show a new one on the Board."
+	return "This is not a Hand pairing code. Show a new one in the Hand window on the host."
 }
 
 func (r *Remotes) Hosts() ([]remote.Host, error) { return r.Store.Hosts() }
@@ -218,7 +218,7 @@ func (r *Remotes) redeem(ctx context.Context, st sidecar.ClientStatus, l remote.
 		if res.StatusCode == http.StatusTooManyRequests {
 			return nil, pairFail("rate_limited")
 		}
-		return nil, &PairError{Code: "refused", Message: "The host refused the code. Show a new code on the Board."}
+		return nil, &PairError{Code: "refused", Message: "The host refused the code. Show a new code in the Hand window on the host."}
 	}
 	var env struct {
 		Data struct {

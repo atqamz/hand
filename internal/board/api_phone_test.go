@@ -290,8 +290,7 @@ func TestAPIPhoneCodeIsTheBoardsCode(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9A-Z]{5}-[0-9A-Z]{5}$`).MatchString(code) {
 		t.Fatalf("code = %q", code)
 	}
-	want := "https://host.example/" + a.id + "/pair"
-	if shown.Code.URL != want || shown.Code.Link != want+"#"+code || shown.Code.Address != "https://host.example" || shown.Code.PlainHTTP {
+	if shown.Code.Address != "https://host.example" {
 		t.Fatalf("code = %+v", shown.Code)
 	}
 	if shown.Code.ExpiresAt != companionEpoch.Add(5*time.Minute).Format(time.RFC3339) {
@@ -927,9 +926,6 @@ func TestAPINeverReturnsAPairingCodeOutsideItsOwnFields(t *testing.T) {
 		rec := apiPost(t, h, "/api/v1/phone/code", map[string]any{"base": "https://host.example"}, token, true)
 		_, shown := apiBody[board.APIPhone](t, rec)
 		secrets := secretsOf(shown.Code.Code)
-		if !strings.Contains(shown.Code.Link, shown.Code.Code) {
-			t.Fatalf("link = %q", shown.Code.Link)
-		}
 		scanFor(t, "the answer's own fields", withoutOwnFields(t, rec.Body.Bytes()), secrets)
 		scanResponse(t, "POST /phone/code, its headers", &httptest.ResponseRecorder{Body: new(bytes.Buffer), HeaderMap: rec.Header()}, secrets)
 		get := request(h, "GET", "/api/v1/phone", nil, true)
