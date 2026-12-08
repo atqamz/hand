@@ -18,21 +18,21 @@ type phoneBoard struct {
 	id     string
 	token  string
 	status int
-	posted chan string
+	posted chan bool
 }
 
 func newPhoneBoard(t *testing.T) *phoneBoard {
 	t.Helper()
 	h := newHarness(t)
 	id := field(h.ok("init"), "id")
-	if _, _, code := h.run("companion", "code", "--base", "https://host.tailnet.example"); code != 3 {
+	if _, _, code := h.run("companion", "link"); code != 3 {
 		t.Fatalf("no board: code=%d", code)
 	}
 	raw, err := os.ReadFile(filepath.Join(h.home, "board.token"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &phoneBoard{h: h, id: id, token: strings.TrimSpace(string(raw)), status: http.StatusOK, posted: make(chan string, 1)}
+	p := &phoneBoard{h: h, id: id, token: strings.TrimSpace(string(raw)), status: http.StatusOK, posted: make(chan bool, 1)}
 	srv := httptest.NewServer(p)
 	t.Cleanup(srv.Close)
 	if err := os.WriteFile(addrFile(h), []byte(strings.TrimPrefix(srv.URL, "http://")+"\n"), 0o600); err != nil {
@@ -59,19 +59,17 @@ func (p *phoneBoard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == prefix+"/api/v1/session":
 		reply(http.StatusOK, board.APIEnvelope{Version: 1, Data: board.APISession{CSRF: "csrf-1"}})
-	case r.Method == http.MethodPost && r.URL.Path == prefix+"/api/v1/phone/code":
+	case r.Method == http.MethodPost && r.URL.Path == prefix+"/api/v1/phone/app":
 		if r.Header.Get("X-Hand-CSRF") != "csrf-1" {
 			reply(http.StatusForbidden, board.APIErrorResponse{Error: board.APIError{Status: 403, Code: "csrf_required", Message: "csrf"}})
 			return
 		}
-		var in map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		p.posted <- in["base"]
+		p.posted <- true
 		if p.status != http.StatusOK {
 			reply(p.status, board.APIErrorResponse{Error: board.APIError{Status: p.status, Code: "forbidden", Message: "a paired Companion cannot manage Companions;\nuse the host's session"}})
 			return
 		}
-		reply(http.StatusOK, board.APIEnvelope{Version: 1, Data: board.APIPhone{Code: &board.APIPhoneCode{Code: "K7QM3XRD2P", ExpiresAt: "2026-11-24T10:05:00Z"}}})
+		reply(http.StatusOK, board.APIEnvelope{Version: 1, Data: board.APIPhone{App: &board.APIPhoneApp{Link: companionLink, ExpiresAt: "2026-11-24T10:05:00Z"}}})
 	default:
 		http.NotFound(w, r)
 	}
@@ -79,23 +77,23 @@ func (p *phoneBoard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (p *phoneBoard) run() (string, string, int) {
 	var out, errOut strings.Builder
-	code := cli.Run([]string{"companion", "code", "--base", "https://host.tailnet.example"}, p.h.env(&out, &errOut))
+	code := cli.Run([]string{"companion", "link"}, p.h.env(&out, &errOut))
 	return out.String(), errOut.String(), code
 }
 
-func TestCompanionCodeOutput(t *testing.T) {
+const companionLink = "handboard://c#v=1&e=4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6&f=f00000000e0aa&c=K7QM3XRD2P&r=https%3A%2F%2Frelay.example"
+
+func TestCompanionLinkOutput(t *testing.T) {
 	t.Parallel()
 	p := newPhoneBoard(t)
 	out, _, code := p.run()
-	if base := <-p.posted; base != "https://host.tailnet.example" {
-		t.Fatalf("posted base %q", base)
-	}
-	if code != 0 || field(out, "code") != "K7QM3XRD2P" || field(out, "expires") != "2026-11-24T10:05:00Z" || strings.Contains(out, "link") || strings.Contains(out, "qr") {
+	<-p.posted
+	if code != 0 || field(out, "link") != companionLink || field(out, "expires") != "2026-11-24T10:05:00Z" || strings.Contains(out, "code") || strings.Contains(out, "qr") {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
 }
 
-func TestCompanionCodeRefusals(t *testing.T) {
+func TestCompanionLinkRefusals(t *testing.T) {
 	t.Parallel()
 	p := newPhoneBoard(t)
 	p.status = http.StatusForbidden
@@ -113,23 +111,20 @@ func TestCompanionCodeRefusals(t *testing.T) {
 	}
 	h := newHarness(t)
 	h.ok("init")
-	for _, args := range [][]string{{"companion"}, {"companion", "code"}, {"companion", "code", "extra", "--base", "https://x.example"}, {"companion", "nope"}} {
+	for _, args := range [][]string{{"companion"}, {"companion", "link", "extra"}, {"companion", "link", "--base", "https://x.example"}, {"companion", "code"}, {"companion", "nope"}} {
 		if _, _, code := h.run(args...); code != 2 {
 			t.Fatalf("%q: code=%d, want 2", args, code)
 		}
 	}
 }
 
-func TestCompanionCodeLive(t *testing.T) {
+func TestCompanionLinkLive(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.ok("init")
 	startBoard(t, h, "127.0.0.1")
-	out, errOut, code := h.run("companion", "code", "--base", "https://host.example")
-	if code != 0 || errOut != "" {
-		t.Fatalf("code=%d stderr=%q", code, errOut)
-	}
-	if field(out, "code") == "" || strings.Contains(out, "link") || strings.Contains(out, "/pair") {
-		t.Fatalf("out=%q", out)
+	out, errOut, code := h.run("companion", "link")
+	if code != 1 || out != "" || !strings.Contains(errOut, "refused (409)") || strings.Contains(errOut, "handboard://") {
+		t.Fatalf("a board with no sidecar: code=%d out=%q stderr=%q", code, out, errOut)
 	}
 }

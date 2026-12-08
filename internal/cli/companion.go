@@ -15,10 +15,10 @@ import (
 	"github.com/atqamz/hand/internal/toon"
 )
 
-const companionCodeUsage = "usage: hand companion code --base https://host.example"
+const companionLinkUsage = "usage: hand companion link; the link is a one-time credential, so it goes to stdout only: keep it out of logs, reports and chat"
 
 var companionCommands = map[string]handler{
-	"code": cmdCompanionCode,
+	"link": cmdCompanionLink,
 }
 
 func init() {
@@ -27,14 +27,13 @@ func init() {
 	}
 }
 
-func cmdCompanionCode(r *runner, args []string) error {
-	set := flags("companion code")
-	base := set.String("base", "", "the address the Companion opens, scheme and host only, like https://host.example")
+func cmdCompanionLink(r *runner, args []string) error {
+	set := flags("companion link")
 	if err := set.Parse(args); err != nil {
-		return helpOr(set, err, usageError{fmt.Sprintf("companion code: %v; %s", err, companionCodeUsage)})
+		return helpOr(set, err, usageError{fmt.Sprintf("companion link: %v; %s", err, companionLinkUsage)})
 	}
-	if set.NArg() > 0 || *base == "" {
-		return usageError{companionCodeUsage}
+	if set.NArg() > 0 {
+		return usageError{companionLinkUsage}
 	}
 	st, err := r.store()
 	if err != nil {
@@ -50,35 +49,31 @@ func cmdCompanionCode(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	code, err := mintPhoneCode(ctx, "http://"+addr+"/"+r.fleet.ID+"/api/v1", "hand_board_"+r.fleet.ID, token, *base)
+	app, err := mintAppLink(ctx, "http://"+addr+"/"+r.fleet.ID+"/api/v1", "hand_board_"+r.fleet.ID, token)
 	if err != nil {
 		return err
 	}
 	var d toon.Doc
-	d.Field("code", code.Code)
-	d.Field("expires", code.ExpiresAt)
+	d.Field("link", app.Link)
+	d.Field("expires", app.ExpiresAt)
 	return r.print(&d)
 }
 
-func mintPhoneCode(ctx context.Context, api, cookie, token, base string) (*board.APIPhoneCode, error) {
+func mintAppLink(ctx context.Context, api, cookie, token string) (*board.APIPhoneApp, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var sess board.APISession
 	if err := boardCall(ctx, http.MethodGet, api+"/session", cookie, token, "", nil, &sess); err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(map[string]string{"base": base})
-	if err != nil {
-		return nil, err
-	}
 	var phone board.APIPhone
-	if err := boardCall(ctx, http.MethodPost, api+"/phone/code", cookie, token, sess.CSRF, body, &phone); err != nil {
+	if err := boardCall(ctx, http.MethodPost, api+"/phone/app", cookie, token, sess.CSRF, nil, &phone); err != nil {
 		return nil, err
 	}
-	if phone.Code == nil {
-		return nil, errors.New("the board made no pairing code")
+	if phone.App == nil {
+		return nil, errors.New("the board made no pairing link")
 	}
-	return phone.Code, nil
+	return phone.App, nil
 }
 
 func boardCall(ctx context.Context, method, url, cookie, token, csrf string, body []byte, data any) error {
