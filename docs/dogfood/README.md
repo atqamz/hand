@@ -64,8 +64,6 @@ The same workflow also runs `[E2E (OS)] API and CLI` on the three systems: [`int
 - **`TestFirstRun`:** the CLI checks of the First run phase, then the Board through its HTTP API with a session cookie and the `X-Hand-CSRF` header: the session and the HMAC proof, the envelope, the cursor and `304`, the task, project and decision reads, an answered decision, the `/events` beat, the document routes and what they refuse, the Funnel and proxy refusals, the `hand board stop` and `hand watch stop` process checks, and the Companion round trip through the stub sidecar (code, pairing through the peer listener, a spent code, sign-out, revoke, and the sidecar stopping with the Board). The status response, a Companion's too, is held to the JSON content type, `Cache-Control: no-store`, the `default-src 'none'` policy, `X-Frame-Options` and `Referrer-Policy`.
 - **`TestUpgrade`:** the Upgrade phase above, with the Board read through `GET /<fleet id>/api/v1/tasks` and `/status`.
 
-The Node box sets `HAND_WEB=1` in the environment of every `hand` it runs (`Box.env` in `.github/e2e/lib.mjs`), for the older release the upgrade phase installs; the candidate build ignores it.
-
 What stays manual, and is checked by the guides in this folder:
 - a real harness: its login, its trust screens, a worker that reports, a supervisor that wakes;
 - a real phone and a real tunnel (`ssh -L`, Cloudflare): CI sends the proxy headers itself;
