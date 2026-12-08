@@ -18,7 +18,7 @@ import (
 	"github.com/atqamz/hand/internal/qr"
 )
 
-const phoneBase = "https://host.example"
+const goldenQRLink = "https://host.example/f00000000e0aa/pair#K7QM3-XRD2P"
 
 func phoneTester(t *testing.T, m *phoneModel, dark bool) (*desktop.App, *ui.Tester) {
 	t.Helper()
@@ -28,9 +28,7 @@ func phoneTester(t *testing.T, m *phoneModel, dark bool) (*desktop.App, *ui.Test
 
 func mint(t *testing.T, tt *ui.Tester) {
 	t.Helper()
-	click(t, tt, "Address the Companion opens")
-	tt.Type(phoneBase)
-	click(t, tt, "Show pairing code")
+	click(t, tt, "Pair the Hand app")
 	tt.Frame()
 }
 
@@ -119,50 +117,78 @@ func TestThePhonePageWithNoCompanionsSaysSo(t *testing.T) {
 	}
 }
 
-func TestPairingCodeShowsWithCountdown(t *testing.T) {
+func TestAppLinkShowsWithCountdown(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(theme(dark), func(t *testing.T) {
 			m := phoneFixture(t)
 			_, tt := phoneTester(t, m, dark)
 			mint(t, tt)
-			if len(m.codeReqs) != 1 || m.codeReqs[0].Base != phoneBase || len(m.codeReqs[0].Fleets) != 0 {
-				t.Fatalf("code requests = %+v", m.codeReqs)
+			if len(m.appReqs) != 1 || len(m.appReqs[0].Fleets) != 0 {
+				t.Fatalf("app requests = %+v", m.appReqs)
 			}
-			mustText(t, tt, phoneCode, "5:00 left", "Copy code", "New code", "Type this code on the Companion:")
-			mustNotText(t, tt, "Copy link")
-			if _, ok := tt.Find("QR code for the pairing link"); ok {
-				t.Fatalf("a QR for the pairing code in %q", tt.Texts())
+			mustText(t, tt, appLink, "5:00 left", "Copy link", "New link")
+			mustNotText(t, tt, "Copy code")
+			if _, ok := tt.Find("QR code for the Hand app pairing link"); !ok {
+				t.Fatalf("no QR in %q", tt.Texts())
 			}
 			tt.Scroll(600, 400, 0, 40)
 			tt.Frame()
-			mustInk(t, tt, phoneCode)
+			mustInk(t, tt, "Copy link")
 		})
 	}
 }
 
-func TestPairingCodeRequestNamesTheTickedFleets(t *testing.T) {
+func TestAppLinkRequestNamesTheTickedFleets(t *testing.T) {
 	m := phoneFixture(t)
 	_, tt := phoneTester(t, m, false)
 	click(t, tt, "kiln")
 	mint(t, tt)
-	if len(m.codeReqs) != 1 || fmt.Sprint(m.codeReqs[0].Fleets) != "["+secondID+"]" {
-		t.Fatalf("code requests = %+v", m.codeReqs)
+	if len(m.appReqs) != 1 || fmt.Sprint(m.appReqs[0].Fleets) != "["+secondID+"]" {
+		t.Fatalf("app requests = %+v", m.appReqs)
 	}
 	mustText(t, tt, "It pairs the Companion with golden and kiln.")
+	mustNotText(t, tt, "Pairing could not")
 }
 
-func TestPairingCodeWithoutAnAddressAsksForOneAndMintsNothing(t *testing.T) {
-	m := phoneFixture(t)
-	_, tt := phoneTester(t, m, false)
-	click(t, tt, "Show pairing code")
-	tt.Frame()
-	mustText(t, tt, "Type the address your Companion opens, like https://host.example")
-	if len(m.codeReqs) != 0 {
-		t.Fatalf("a code was requested with no address: %+v", m.codeReqs)
+func TestAnAnsweredSetShorterThanTheTickedSetShowsTheOldHostSentenceNotTheLink(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			m := phoneFixture(t)
+			m.ignoreFleets = true
+			app, tt := phoneTester(t, m, dark)
+			click(t, tt, "kiln")
+			mint(t, tt)
+			mustText(t, tt, "Update hand on the host and restart its Board to pair and manage Companions here.")
+			mustNotText(t, tt, appLink)
+			if _, ok := tt.Find("QR code for the Hand app pairing link"); ok {
+				t.Fatal("a QR for a link that pairs fewer fleets than ticked")
+			}
+			if desktop.PhoneHeld(app) {
+				t.Fatal("the link is held after the answer was refused")
+			}
+			click(t, tt, "kiln")
+			mint(t, tt)
+			mustText(t, tt, appLink)
+		})
 	}
 }
 
-func TestPairingCodeCountsDownAndIsClearedWhenItExpires(t *testing.T) {
+func TestNoWidgetOnThePageIsLabelledAddress(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			m := phoneFixture(t)
+			_, tt := phoneTester(t, m, dark)
+			mint(t, tt)
+			for _, s := range tt.Texts() {
+				if strings.Contains(s, "Address") || strings.Contains(s, "tunnel") || strings.Contains(s, "pairing code") {
+					t.Fatalf("text %q is left of the code path", s)
+				}
+			}
+		})
+	}
+}
+
+func TestAppLinkCountsDownAndIsClearedWhenItExpires(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(theme(dark), func(t *testing.T) {
 			m := phoneFixture(t)
@@ -171,15 +197,15 @@ func TestPairingCodeCountsDownAndIsClearedWhenItExpires(t *testing.T) {
 			*m.clock = m.clock.Add(90 * time.Second)
 			tt.Advance(time.Second)
 			tt.Frame()
-			mustText(t, tt, "3:30 left", phoneCode)
+			mustText(t, tt, "3:30 left", appLink)
 			*m.clock = m.clock.Add(3*time.Minute + 30*time.Second)
 			tt.Advance(time.Second)
 			tt.Frame()
-			mustNotText(t, tt, phoneCode)
-			mustNotText(t, tt, "Copy code")
-			mustText(t, tt, "Show pairing code")
+			mustNotText(t, tt, appLink)
+			mustNotText(t, tt, "Copy link")
+			mustText(t, tt, "Pair the Hand app")
 			for _, s := range tt.Texts() {
-				if strings.Contains(s, phoneCode) {
+				if strings.Contains(s, appLink) {
 					t.Fatalf("expired code left in %q", s)
 				}
 			}
@@ -188,42 +214,42 @@ func TestPairingCodeCountsDownAndIsClearedWhenItExpires(t *testing.T) {
 	}
 }
 
-func TestAnExpiredCodeFromTheBoardIsNeverShown(t *testing.T) {
+func TestAnExpiredLinkFromTheBoardIsNeverShown(t *testing.T) {
 	m := phoneFixture(t)
-	m.data.Code = &desktop.PhoneCode{Code: phoneCode, Address: phoneBase,
+	m.data.App = &desktop.PhoneApp{Link: appLink,
 		Fleets: []desktop.PhoneFleetRef{{ID: fleetID, Name: "golden"}}, ExpiresAt: m.clock.Add(-time.Second).Format(time.RFC3339)}
 	_, tt := phoneTester(t, m, false)
-	mustNotText(t, tt, phoneCode)
+	mustNotText(t, tt, appLink)
 }
 
-func TestCopyCodeFillsTheClipboardOnlyOnTheClick(t *testing.T) {
+func TestCopyLinkFillsTheClipboardOnlyOnTheClick(t *testing.T) {
 	m := phoneFixture(t)
 	_, tt := phoneTester(t, m, false)
 	mint(t, tt)
 	if tt.Clipboard() != "" {
 		t.Fatalf("clipboard holds %q before any click", tt.Clipboard())
 	}
-	click(t, tt, "Copy code")
-	if tt.Clipboard() != phoneCode {
-		t.Fatalf("clipboard = %q, want the pairing code", tt.Clipboard())
+	click(t, tt, "Copy link")
+	if tt.Clipboard() != appLink {
+		t.Fatalf("clipboard = %q, want the link", tt.Clipboard())
 	}
 	tt.Frame()
 	mustText(t, tt, "Copied")
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	mustText(t, tt, "Copy code")
+	mustText(t, tt, "Copy link")
 }
 
 func TestQRBytesMatchTheQRPackageForAFixedLink(t *testing.T) {
 	want := goldenQR(t)
-	got, err := qr.Matrix(phoneLink)
+	got, err := qr.Matrix(goldenQRLink)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatal("internal/qr no longer draws the golden matrix for the fixed link")
 	}
-	img, ok := desktop.QRImage(phoneLink)
+	img, ok := desktop.QRImage(goldenQRLink)
 	if !ok {
 		t.Fatal("no image for a link that fits")
 	}
@@ -296,7 +322,7 @@ func TestTheQRDrawnOnScreenIsTheQROfTheAppLink(t *testing.T) {
 	}
 }
 
-func TestThePairingCodeIsNeverLoggedPrintedOrKeptAfterTheCodeIsGone(t *testing.T) {
+func TestTheAppLinkIsNeverLoggedPrintedOrKeptAfterTheLinkIsGone(t *testing.T) {
 	var buf bytes.Buffer
 	old := slog.Default()
 	var jbuf bytes.Buffer
@@ -306,13 +332,13 @@ func TestThePairingCodeIsNeverLoggedPrintedOrKeptAfterTheCodeIsGone(t *testing.T
 	m := phoneFixture(t)
 	app, tt := phoneTester(t, m, false)
 	mint(t, tt)
-	click(t, tt, "Copy code")
+	click(t, tt, "Copy link")
 	d, err := m.Phone(nil, fleetID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	slog.Info("phone", "data", d, "code", d.Code.Code)
-	jlog.Info("phone", "data", d, "code", d.Code.Code)
+	slog.Info("phone", "data", d, "link", d.App.Link)
+	jlog.Info("phone", "data", d, "link", d.App.Link)
 	raw, err := json.Marshal(d)
 	if err != nil {
 		t.Fatal(err)
@@ -321,10 +347,10 @@ func TestThePairingCodeIsNeverLoggedPrintedOrKeptAfterTheCodeIsGone(t *testing.T
 		string(raw),
 		jbuf.String(),
 		fmt.Sprintf("%v %+v %#v", d, d, d),
-		fmt.Sprintf("%v %+v %#v", *d.Code, *d.Code, *d.Code),
+		fmt.Sprintf("%v %+v %#v", *d.App, *d.App, *d.App),
 		buf.String(),
 	} {
-		if strings.Contains(s, phoneCode) || strings.Contains(s, "K7QM3") {
+		if strings.Contains(s, appLink) || strings.Contains(s, "K7QM3") {
 			t.Fatalf("a secret reached output: %q", s)
 		}
 	}
@@ -332,24 +358,23 @@ func TestThePairingCodeIsNeverLoggedPrintedOrKeptAfterTheCodeIsGone(t *testing.T
 		t.Fatalf("the log did not mark the hidden value: %q", buf.String())
 	}
 	for _, a := range tt.Announcements() {
-		if strings.Contains(a, phoneCode) || strings.Contains(a, phoneLink) {
-			t.Fatalf("announcement %q carries the code", a)
+		if strings.Contains(a, appLink) || strings.Contains(a, "K7QM3") {
+			t.Fatalf("announcement %q carries the link", a)
 		}
 	}
 	app.Show(desktop.BoardScreen)
 	tt.Frame()
 	for _, s := range tt.Texts() {
-		if strings.Contains(s, phoneCode) || strings.Contains(s, "pair#") {
-			t.Fatalf("the code outlived its page in %q", s)
+		if strings.Contains(s, "handboard://c") || strings.Contains(s, "K7QM3") {
+			t.Fatalf("the link outlived its page in %q", s)
 		}
 	}
 	m.mu.Lock()
-	m.data.Code = nil
+	m.data.App = nil
 	m.mu.Unlock()
 	app.Show(desktop.PhoneScreen)
 	tt.Frame()
-	mustNotText(t, tt, phoneCode)
-	mustNotText(t, tt, phoneLink)
+	mustNotText(t, tt, appLink)
 }
 
 func TestAHostWithoutThePhoneRoutesGetsOneSentence(t *testing.T) {
@@ -358,7 +383,7 @@ func TestAHostWithoutThePhoneRoutesGetsOneSentence(t *testing.T) {
 	_, tt := phoneTester(t, m, true)
 	mustText(t, tt, "This host is too old for the Companion page", "Update hand on the host and restart its Board to pair and manage Companions here.")
 	mustNotText(t, tt, "The board could not be read")
-	mustNotText(t, tt, "Show pairing code")
+	mustNotText(t, tt, "Pair the Hand app")
 	if m.reads != 0 {
 		t.Fatalf("an old host was asked for the Companions %d times", m.reads)
 	}
@@ -557,12 +582,10 @@ func TestAReadStartedBeforeAnActionIsDroppedWhenItLandsAfter(t *testing.T) {
 			m.entered = make(chan struct{}, 2)
 			app.RetryPhone()
 			<-m.entered
-			click(t, tt, "Address the Companion opens")
-			tt.Type(phoneBase)
-			click(t, tt, "Show pairing code")
-			run(func() bool { tt.Frame(); return tt.HasText(phoneCode) })
+			click(t, tt, "Pair the Hand app")
+			run(func() bool { tt.Frame(); return tt.HasText(appLink) })
 			m.mu.Lock()
-			m.data.Code = nil
+			m.data.App = nil
 			m.mu.Unlock()
 			m.gate <- struct{}{}
 			deadline := time.After(200 * time.Millisecond)
@@ -576,7 +599,7 @@ func TestAReadStartedBeforeAnActionIsDroppedWhenItLandsAfter(t *testing.T) {
 				break
 			}
 			tt.Frame()
-			mustText(t, tt, phoneCode)
+			mustText(t, tt, appLink)
 		})
 	}
 }
@@ -639,7 +662,7 @@ func TestTabVisitsThePageInReadingOrderAndEnterActs(t *testing.T) {
 		t.Run(theme(dark), func(t *testing.T) {
 			m := phoneFixture(t)
 			_, tt := phoneTester(t, m, dark)
-			labels := []string{"Address the Companion opens", "kiln", "Show pairing code", "Pair the Hand app", "Revoke Pixel 8 everywhere", "Revoke Pixel 8 in golden", "Revoke Pixel 8 in kiln", "Revoke Old tablet"}
+			labels := []string{"kiln", "Pair the Hand app", "Revoke Pixel 8 everywhere", "Revoke Pixel 8 in golden", "Revoke Pixel 8 in kiln", "Revoke Old tablet"}
 			var order []string
 			for range 40 {
 				tt.Key(0, ui.KeyTab)
@@ -655,17 +678,15 @@ func TestTabVisitsThePageInReadingOrderAndEnterActs(t *testing.T) {
 			if fmt.Sprint(order) != fmt.Sprint(labels) {
 				t.Fatalf("tab order = %q, want %q", order, labels)
 			}
-			click(t, tt, "Address the Companion opens")
-			tt.Type(phoneBase)
+			click(t, tt, "kiln")
 			tt.Key(0, ui.KeyTab)
-			tt.Key(0, ui.KeyTab)
-			if !tt.Focused("Show pairing code") {
-				t.Fatalf("focus is not on the code button")
+			if !tt.Focused("Pair the Hand app") {
+				t.Fatalf("focus is not on the pair button")
 			}
 			tt.Key(0, ui.KeyEnter)
 			tt.Frame()
-			if len(m.codeReqs) != 1 {
-				t.Fatalf("Enter on the button made %d code requests", len(m.codeReqs))
+			if len(m.appReqs) != 1 {
+				t.Fatalf("Enter on the button made %d app requests", len(m.appReqs))
 			}
 		})
 	}
@@ -689,7 +710,7 @@ func TestTheHandAppLinkShowsWithAQRAndExpires(t *testing.T) {
 			_, tt := phoneTester(t, m, dark)
 			click(t, tt, "Pair the Hand app")
 			tt.Frame()
-			mustText(t, tt, appLink, "New app code", "5:00 left")
+			mustText(t, tt, appLink, "New link", "5:00 left")
 			if _, ok := tt.Find("QR code for the Hand app pairing link"); !ok {
 				t.Fatalf("no app QR in %q", tt.Texts())
 			}
@@ -709,6 +730,14 @@ func TestTheHandAppSectionExplainsAnIrohThatIsNotReady(t *testing.T) {
 	m.data.Iroh = &desktop.PhoneIroh{State: "off", Tone: "neutral", Text: "Companion access over iroh is off."}
 	_, tt := phoneTester(t, m, false)
 	mustText(t, tt, "Pairing the Hand app needs the iroh sidecar ready with a relay. Companion access over iroh is off.")
+	mustNotText(t, tt, "Pair the Hand app")
+}
+
+func TestAHostWithNoIrohSaysPairingNeedsIt(t *testing.T) {
+	m := phoneFixture(t)
+	m.data.Iroh = nil
+	_, tt := phoneTester(t, m, false)
+	mustText(t, tt, "Pairing needs the iroh sidecar, and this board runs none.")
 	mustNotText(t, tt, "Pair the Hand app")
 }
 
@@ -737,11 +766,12 @@ func TestTheCompanionRailItemOpensThePhonePage(t *testing.T) {
 
 func TestScenesTheCompanionPage(t *testing.T) {
 	cases := map[string]func(t *testing.T, m *phoneModel, tt *ui.Tester){
-		"115-companion-code": func(t *testing.T, m *phoneModel, tt *ui.Tester) {
+		"115-companion-app-fleets": func(t *testing.T, m *phoneModel, tt *ui.Tester) {
+			click(t, tt, "kiln")
 			mint(t, tt)
 			tt.Scroll(600, 400, 0, 40)
 			tt.Frame()
-			mustInk(t, tt, phoneCode, "Copy code")
+			mustInk(t, tt, "Copy link", "It pairs the Companion with golden and kiln.")
 		},
 		"116-companion-app-qr": func(t *testing.T, m *phoneModel, tt *ui.Tester) {
 			click(t, tt, "Pair the Hand app")
@@ -804,7 +834,7 @@ func TestLeavingThePageDropsTheCode(t *testing.T) {
 	app, tt := phoneTester(t, m, false)
 	mint(t, tt)
 	if !desktop.PhoneHeld(app) {
-		t.Fatal("no code held after minting")
+		t.Fatal("no link held after minting")
 	}
 	app.Show(desktop.BoardScreen)
 	if desktop.PhoneHeld(app) {
@@ -812,23 +842,21 @@ func TestLeavingThePageDropsTheCode(t *testing.T) {
 	}
 }
 
-func TestAnExpiredCodeInAReplyLeavesNothingBehind(t *testing.T) {
+func TestAnExpiredLinkInAReplyLeavesNothingBehind(t *testing.T) {
 	m := phoneFixture(t)
-	m.data.Code = &desktop.PhoneCode{Code: phoneCode, Address: phoneBase,
-		Fleets: []desktop.PhoneFleetRef{{ID: fleetID, Name: "golden"}}, ExpiresAt: m.clock.Add(-time.Second).Format(time.RFC3339)}
 	m.data.App = &desktop.PhoneApp{Link: appLink, ExpiresAt: m.clock.Add(-time.Second).Format(time.RFC3339)}
 	app, _ := phoneTester(t, m, false)
 	if desktop.PhoneHeld(app) {
-		t.Fatal("an expired reply left a code or link in memory")
+		t.Fatal("an expired reply left a link in memory")
 	}
 }
 
-func TestCopyCodeAfterTheCodeExpiredWritesNothing(t *testing.T) {
+func TestCopyLinkAfterTheLinkExpiredWritesNothing(t *testing.T) {
 	m := phoneFixture(t)
 	_, tt := phoneTester(t, m, false)
 	mint(t, tt)
 	*m.clock = m.clock.Add(10 * time.Minute)
-	click(t, tt, "Copy code")
+	click(t, tt, "Copy link")
 	if tt.Clipboard() != "" {
 		t.Fatalf("clipboard = %q after the code expired", tt.Clipboard())
 	}
@@ -907,7 +935,7 @@ func TestAnEmptyListWithAnUnreachableFleetDoesNotClaimNoneArePaired(t *testing.T
 
 func codeOnScreen(tt *ui.Tester) bool {
 	for _, s := range tt.Texts() {
-		if strings.Contains(s, phoneCode) || s == "Copy code" {
+		if strings.Contains(s, appLink) || s == "Copy link" {
 			return true
 		}
 	}
@@ -979,7 +1007,7 @@ func TestSwitchingFleetDropsTheCompanionPageData(t *testing.T) {
 	app, tt := phoneTester(t, m, false)
 	mint(t, tt)
 	if !desktop.PhoneHeld(app) {
-		t.Fatal("no code held after minting")
+		t.Fatal("no link held after minting")
 	}
 	m.mu.Lock()
 	m.readErr = errors.New("the board did not answer in time")
@@ -1039,10 +1067,10 @@ func TestShortEndpointIDsAreShownWhole(t *testing.T) {
 func TestNetworkSentenceFollowsTheSidecar(t *testing.T) {
 	m := phoneFixture(t)
 	_, tt := phoneTester(t, m, false)
-	mustText(t, tt, "The Hand app reaches this computer over iroh with no address to type; any other Companion needs a tunnel you set up to the address you type below.")
+	mustText(t, tt, "The Hand app reaches this computer over iroh with no address to type.")
 	m = phoneFixture(t)
 	m.data.Iroh = &desktop.PhoneIroh{State: "off", Tone: "neutral", Text: "Companion access over iroh is off."}
 	_, tt = phoneTester(t, m, false)
-	mustText(t, tt, "A Companion reaches this computer only through a tunnel you set up to the address you type below.")
+	mustText(t, tt, "The Hand app reaches this computer only over iroh, which is not ready.")
 	mustNotText(t, tt, "Copy endpoint ID")
 }

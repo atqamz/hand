@@ -12,20 +12,14 @@ import (
 )
 
 const (
-	phoneLink = "https://host.example/f00000000e0aa/pair#K7QM3-XRD2P"
-	phoneCode = "K7QM3-XRD2P"
-	appLink   = "hand://pair/ABCDEFGH0123456789"
+	appLink = "handboard://c#v=1&e=0123456789abcdef&f=f00000000e0aa&c=K7QM3XRD2P&r=https%3A%2F%2Frelay.example"
 )
 
 func (f *fixture) Phone(ctx context.Context, id string) (desktop.Phone, error) {
 	return desktop.Phone{}, errors.New("no phone in this fixture")
 }
 
-func (f *fixture) PhoneCode(ctx context.Context, id string, req desktop.PhoneCodeRequest) (desktop.Phone, error) {
-	return desktop.Phone{}, errors.New("no phone in this fixture")
-}
-
-func (f *fixture) PhoneApp(ctx context.Context, id string) (desktop.Phone, error) {
+func (f *fixture) PhoneApp(ctx context.Context, id string, req desktop.PhoneAppRequest) (desktop.Phone, error) {
 	return desktop.Phone{}, errors.New("no phone in this fixture")
 }
 
@@ -40,12 +34,13 @@ type phoneModel struct {
 	features []string
 	clock    *time.Time
 
-	readErr, codeErr, appErr, revokeErr error
-	revokeOut                           *desktop.Phone
-	reads                               int
-	codeReqs                            []desktop.PhoneCodeRequest
-	revokes                             []desktop.PhoneRevokeRequest
-	apps                                int
+	readErr, appErr, revokeErr error
+	revokeOut                  *desktop.Phone
+	reads                      int
+	appReqs                    []desktop.PhoneAppRequest
+	ignoreFleets               bool
+	revokes                    []desktop.PhoneRevokeRequest
+	apps                       int
 
 	gate    chan struct{}
 	entered chan struct{}
@@ -76,34 +71,22 @@ func (m *phoneModel) expiry() string {
 	return m.clock.Add(5 * time.Minute).UTC().Format(time.RFC3339)
 }
 
-func (m *phoneModel) PhoneCode(ctx context.Context, id string, req desktop.PhoneCodeRequest) (desktop.Phone, error) {
+func (m *phoneModel) PhoneApp(ctx context.Context, id string, req desktop.PhoneAppRequest) (desktop.Phone, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.codeReqs = append(m.codeReqs, req)
-	if m.codeErr != nil {
-		return desktop.Phone{}, m.codeErr
+	m.apps++
+	m.appReqs = append(m.appReqs, req)
+	if m.appErr != nil {
+		return desktop.Phone{}, m.appErr
 	}
 	fleets := []desktop.PhoneFleetRef{{ID: fleetID, Name: "golden"}}
 	for _, f := range req.Fleets {
-		if f == secondID {
+		if f == secondID && !m.ignoreFleets {
 			fleets = append(fleets, desktop.PhoneFleetRef{ID: secondID, Name: "kiln"})
 		}
 	}
 	d := m.data
-	d.Code = &desktop.PhoneCode{Code: phoneCode, Address: req.Base, Fleets: fleets, ExpiresAt: m.expiry()}
-	m.data = d
-	return d, nil
-}
-
-func (m *phoneModel) PhoneApp(ctx context.Context, id string) (desktop.Phone, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.apps++
-	if m.appErr != nil {
-		return desktop.Phone{}, m.appErr
-	}
-	d := m.data
-	d.App = &desktop.PhoneApp{Link: appLink, ExpiresAt: m.expiry()}
+	d.App = &desktop.PhoneApp{Link: appLink, Fleets: fleets, ExpiresAt: m.expiry()}
 	m.data = d
 	return d, nil
 }

@@ -51,16 +51,10 @@ type PhoneFleetRef struct {
 	Name string `json:"name"`
 }
 
-type PhoneCode struct {
-	Code      Secret          `json:"code"`
-	Address   string          `json:"address"`
+type PhoneApp struct {
+	Link      Secret          `json:"link"`
 	Fleets    []PhoneFleetRef `json:"fleets"`
 	ExpiresAt string          `json:"expires_at"`
-}
-
-type PhoneApp struct {
-	Link      Secret `json:"link"`
-	ExpiresAt string `json:"expires_at"`
 }
 
 type PhoneFailed struct {
@@ -77,7 +71,6 @@ type PhoneRevoked struct {
 type Phone struct {
 	Iroh        *PhoneIroh    `json:"iroh,omitempty"`
 	Fleets      []PhoneFleet  `json:"fleets"`
-	Code        *PhoneCode    `json:"code,omitempty"`
 	App         *PhoneApp     `json:"app,omitempty"`
 	Devices     []PhoneDevice `json:"devices"`
 	Unreachable []string      `json:"unreachable,omitempty"`
@@ -86,8 +79,7 @@ type Phone struct {
 	Warn        string        `json:"-"`
 }
 
-type PhoneCodeRequest struct {
-	Base   string   `json:"base"`
+type PhoneAppRequest struct {
 	Fleets []string `json:"fleets,omitempty"`
 }
 
@@ -103,12 +95,8 @@ func (c *HTTPClient) Phone(ctx context.Context, fleet string) (Phone, error) {
 	return out, err
 }
 
-func (c *HTTPClient) PhoneCode(ctx context.Context, fleet string, req PhoneCodeRequest) (Phone, error) {
-	return c.phoneAct(ctx, fleet, "/phone/code", req)
-}
-
-func (c *HTTPClient) PhoneApp(ctx context.Context, fleet string) (Phone, error) {
-	return c.phoneAct(ctx, fleet, "/phone/app", nil)
+func (c *HTTPClient) PhoneApp(ctx context.Context, fleet string, req PhoneAppRequest) (Phone, error) {
+	return c.phoneAct(ctx, fleet, "/phone/app", req)
 }
 
 func (c *HTTPClient) PhoneRevoke(ctx context.Context, fleet string, req PhoneRevokeRequest) (Phone, error) {
@@ -126,12 +114,8 @@ func (r *Router) Phone(ctx context.Context, fleet string) (Phone, error) {
 	return route(r, fleet, func(m ReadModel) (Phone, error) { return m.Phone(ctx, fleet) })
 }
 
-func (r *Router) PhoneCode(ctx context.Context, fleet string, req PhoneCodeRequest) (Phone, error) {
-	return route(r, fleet, func(m ReadModel) (Phone, error) { return m.PhoneCode(ctx, fleet, req) })
-}
-
-func (r *Router) PhoneApp(ctx context.Context, fleet string) (Phone, error) {
-	return route(r, fleet, func(m ReadModel) (Phone, error) { return m.PhoneApp(ctx, fleet) })
+func (r *Router) PhoneApp(ctx context.Context, fleet string, req PhoneAppRequest) (Phone, error) {
+	return route(r, fleet, func(m ReadModel) (Phone, error) { return m.PhoneApp(ctx, fleet, req) })
 }
 
 func (r *Router) PhoneRevoke(ctx context.Context, fleet string, req PhoneRevokeRequest) (Phone, error) {
