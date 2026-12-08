@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -271,15 +270,6 @@ func keyButtons() []key {
 		out = append(out, key{k, label})
 	}
 	return out
-}
-
-func (b *Board) stripData(ctx context.Context) *statusView {
-	sv, err := b.buildSupervisor(ctx, url.Values{})
-	if err != nil {
-		return nil
-	}
-	v := b.buildStatus(ctx, sv)
-	return &v
 }
 
 func lineWord(label string) string {

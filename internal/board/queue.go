@@ -412,8 +412,6 @@ type check struct {
 	Subs       int
 }
 
-func (c check) Indent() int { return min(c.Depth, 3) }
-
 func (c check) Model() string {
 	a := c.Attempt
 	if a == nil {

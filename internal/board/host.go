@@ -117,7 +117,7 @@ func harden(w http.ResponseWriter) {
 
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	harden(w)
-	if viaFunnel(r) && !strings.HasPrefix(r.URL.Path, "/static/") {
+	if viaFunnel(r) {
 		if hostAPIPath(r.URL.Path) {
 			hostAPIFail(w, http.StatusForbidden, "forbidden", funnelRefusal)
 		} else {

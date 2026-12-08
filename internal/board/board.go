@@ -31,7 +31,6 @@ import (
 
 const (
 	cookieName = "hand_board"
-	hostLife   = 400 * 24 * time.Hour
 	csp        = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self'; form-action 'self'; frame-ancestors 'none'"
 )
 
@@ -304,10 +303,10 @@ func (b *Board) valid(t string) bool {
 }
 
 func (b *Board) failNeutral(w http.ResponseWriter, status int, msg string) {
-	b.failWith(w, status, msg, map[string]any{"Neutral": true})
+	b.failWith(w, status, msg)
 }
 
-func (b *Board) failWith(w http.ResponseWriter, status int, msg string, extra map[string]any) {
+func (b *Board) failWith(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("X-Hand-Error", url.PathEscape(strings.Join(strings.Fields(msg), " ")))
 	plainFail(w, status, sentence(msg))
 }
@@ -336,7 +335,7 @@ func sentence(msg string) string {
 
 func (b *Board) failErr(w http.ResponseWriter, err error) {
 	status, msg := failure(err)
-	b.failWith(w, status, msg, map[string]any{"StripData": b.stripData(context.Background())})
+	b.failWith(w, status, msg)
 }
 
 func failure(err error) (int, string) {

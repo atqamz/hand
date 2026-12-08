@@ -147,3 +147,19 @@ func TestTheHostGateTurnsOffTheFleetsIndexAndEveryFleetPage(t *testing.T) {
 		t.Fatalf("an API path of an unknown fleet = %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }
+
+func TestAProxiedStaticPathAnswersWhatEveryOtherPagePathAnswers(t *testing.T) {
+	f := newFakeFleets()
+	h := board.NewHost(board.HostOptions{Loopback: true, Resolve: f.resolve, Open: f.open, List: func() ([]board.FleetLink, error) { return nil, nil }})
+	proxied := map[string]string{"Tailscale-Funnel-Request": "?1", "Sec-Fetch-Mode": "navigate"}
+	want := ask(h, "GET", "/"+fleetA+"/tasks", proxied, false)
+	if want.Code != http.StatusForbidden {
+		t.Fatalf("a proxied page path = %d, want 403", want.Code)
+	}
+	for _, p := range []string{"/static/board.css", "/static/x"} {
+		got := ask(h, "GET", p, proxied, false)
+		if got.Code != want.Code || got.Body.String() != want.Body.String() {
+			t.Fatalf("a proxied GET %s = %d %q, want %d %q", p, got.Code, got.Body.String(), want.Code, want.Body.String())
+		}
+	}
+}
