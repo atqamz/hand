@@ -480,15 +480,12 @@ func TestASecondBoardOnTheSameAddressLeavesTheFirstAlone(t *testing.T) {
 
 type phoneData struct {
 	Data struct {
-		Code *struct {
-			Code   string `json:"code"`
+		App *struct {
+			Link   string `json:"link"`
 			Fleets []struct {
 				ID   string `json:"id"`
 				Name string `json:"name"`
 			} `json:"fleets"`
-		} `json:"code"`
-		App *struct {
-			Link string `json:"link"`
 		} `json:"app"`
 		Iroh *struct {
 			State string `json:"state"`

@@ -115,16 +115,7 @@ func (p *companionRig) json(method, path string, body any, csrf string, cookie *
 
 func (p *companionRig) code() string {
 	p.t.Helper()
-	rec := p.json("POST", "/api/v1/phone/code", map[string]any{"base": "https://host.tailnet.example"}, token, host, nil)
-	var got struct {
-		Data struct {
-			Code *struct{ Code string } `json:"code"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); rec.Code != http.StatusOK || err != nil || got.Data.Code == nil {
-		p.t.Fatalf("phone/code = %d:\n%s", rec.Code, rec.Body.String())
-	}
-	return got.Data.Code.Code
+	return board.MintForTest(p.h)
 }
 
 func (p *companionRig) tryPair(code, from string) *httptest.ResponseRecorder {

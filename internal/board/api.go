@@ -74,7 +74,6 @@ var apiRoutes = []apiRoute{
 	{http.MethodGet, "/report/{id}", func(b *Board) http.HandlerFunc { return b.apiReport }},
 	{http.MethodPost, "/pair", nil},
 	{http.MethodPost, "/inbox", func(b *Board) http.HandlerFunc { return b.apiInboxUpload }},
-	{http.MethodPost, "/phone/code", func(b *Board) http.HandlerFunc { return b.apiPhoneCodeNew }},
 	{http.MethodPost, "/phone/app", func(b *Board) http.HandlerFunc { return b.apiPhoneApp }},
 	{http.MethodPost, "/phone/revoke", func(b *Board) http.HandlerFunc { return b.apiPhoneRevoke }},
 	{http.MethodPost, "/session/revoke", func(b *Board) http.HandlerFunc { return b.apiSessionRevoke }},

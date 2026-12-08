@@ -10,9 +10,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/sidecar"
 )
 
 func peerRequest(t *testing.T, addr, preface, method, p string, body any, cookies []*http.Cookie) (int, string, error) {
@@ -78,7 +82,10 @@ func TestOneCodePairsAPhoneWithSeveralFleetsAndARevokeReachesEachThroughTheRealB
 	c := newHarness(t)
 	c.vars = a.vars
 	c.ok("init", "--name", "gamma")
-	base, peer, _ := startPeerBoard(t, a)
+	tools := t.TempDir()
+	fakebin.Install(t, tools, "hand-iroh", "sidecar", map[string]string{"log": filepath.Join(t.TempDir(), "log"), "version": sidecar.Version})
+	a.vars["PATH"] = tools
+	base, peer, _ := startPeerBoard(t, a, "--iroh")
 	urlA, tokenA := fleetPage(t, base, a)
 	urlB, tokenB := fleetPage(t, base, b)
 	urlC, _ := fleetPage(t, base, c)
@@ -90,16 +97,16 @@ func TestOneCodePairsAPhoneWithSeveralFleetsAndARevokeReachesEachThroughTheRealB
 	secret := strings.TrimSpace(string(raw))
 	host := []*http.Cookie{hostCookie(urlA, tokenA), hostCookie(urlB, tokenB)}
 	mint := func(fleets ...string) (*http.Response, phoneData, string) {
-		return hostAPI(t, "POST", urlA, "/phone/code", map[string]any{"base": "https://host.example", "fleets": fleets}, tokenA, host)
+		return hostAPI(t, "POST", urlA, "/phone/app", map[string]any{"fleets": fleets}, tokenA, host)
 	}
 	if res, _, out := mint(idC); res.StatusCode != http.StatusForbidden {
 		t.Fatalf("a code for a fleet the host holds no token for = %d:\n%s", res.StatusCode, out)
 	}
 	res, minted, out := mint(idB)
-	if res.StatusCode != http.StatusOK || minted.Data.Code == nil || len(minted.Data.Code.Fleets) != 2 {
+	if res.StatusCode != http.StatusOK || minted.Data.App == nil || len(minted.Data.App.Fleets) != 2 {
 		t.Fatalf("no code for two fleets = %d:\n%s", res.StatusCode, out)
 	}
-	status, out := peerCall(t, peer, secret, "POST", "/"+idA+"/api/v1/pair", map[string]string{"code": minted.Data.Code.Code, "name": "Pixel"}, nil)
+	status, out := peerCall(t, peer, secret, "POST", "/"+idA+"/api/v1/pair", map[string]string{"code": regexp.MustCompile(`&c=([0-9A-Z]{10})`).FindStringSubmatch(minted.Data.App.Link)[1], "name": "Pixel"}, nil)
 	var paired struct {
 		Data struct {
 			Fleets []struct {

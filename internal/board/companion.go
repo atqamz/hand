@@ -50,8 +50,6 @@ type pairCode struct {
 	until  time.Time
 	used   bool
 	fleets []string
-	base   string
-	app    bool
 }
 
 type Redeemed struct {
@@ -313,7 +311,7 @@ func normCode(s string) string {
 	return s[:5] + "-" + s[5:]
 }
 
-func (b *Board) mint(now time.Time, fleets []string, base string, app bool) (string, time.Time) {
+func (b *Board) mint(now time.Time, fleets []string) (string, time.Time) {
 	code, until := newCode(), now.Add(pairLife)
 	b.companions.mu.Lock()
 	defer b.companions.mu.Unlock()
@@ -323,7 +321,7 @@ func (b *Board) mint(now time.Time, fleets []string, base string, app bool) (str
 			delete(b.companions.codes, c)
 		}
 	}
-	b.companions.codes[code] = pairCode{until: until, fleets: slices.Clone(fleets), base: base, app: app}
+	b.companions.codes[code] = pairCode{until: until, fleets: slices.Clone(fleets)}
 	return code, until
 }
 
@@ -402,14 +400,6 @@ func (b *Board) redeem(addr, typed string, now time.Time) (pairResult, []string)
 		return pairUsed, nil
 	}
 	return pairExpired, nil
-}
-
-func cleanBase(raw string) (string, error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return "", errors.New("type the address your Companion opens, like https://host.example")
-	}
-	return u.Scheme + "://" + u.Host, nil
 }
 
 type fleetChoice struct {

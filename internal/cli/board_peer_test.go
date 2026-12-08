@@ -39,7 +39,7 @@ func (l *liveBuffer) String() string {
 	return l.b.String()
 }
 
-func startPeerBoard(t *testing.T, h *harness) (string, string, func() string) {
+func startPeerBoard(t *testing.T, h *harness, extra ...string) (string, string, func() string) {
 	t.Helper()
 	_ = os.Remove(addrFile(h))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -49,7 +49,7 @@ func startPeerBoard(t *testing.T, h *harness) (string, string, func() string) {
 		defer close(done)
 		env := h.env(&out, &out)
 		env.Context = ctx
-		cli.Run([]string{"board", "--addr", "127.0.0.1:0", "--peer-addr", "127.0.0.1:0"}, env)
+		cli.Run(append([]string{"board", "--addr", "127.0.0.1:0", "--peer-addr", "127.0.0.1:0"}, extra...), env)
 	}()
 	var addr, peer string
 	eventually(t, func() bool {
