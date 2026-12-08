@@ -155,7 +155,10 @@ func TestAPIPhoneCodeRouteIsGone(t *testing.T) {
 	_, h := phoneFixture(t, &readyIroh)
 	for _, body := range []any{nil, map[string]any{"base": "https://host.example"}} {
 		rec := phoneDo(h, "POST", "/api/v1/phone/code", body, token, true)
-		testAPIError(t, rec, http.StatusMethodNotAllowed, "method_not_allowed")
+		testAPIError(t, rec, http.StatusNotFound, "not_found")
+		if rec.Header().Get("Allow") != "" {
+			t.Errorf("Allow = %q on a route the API does not have", rec.Header().Get("Allow"))
+		}
 	}
 	testAPIError(t, phoneDo(h, "GET", "/api/v1/phone/code", nil, "", true), http.StatusNotFound, "not_found")
 }
@@ -288,7 +291,7 @@ func (p *companionHost) apiCode(f railFleet, ticked ...railFleet) (string, board
 	return appCodeRe.FindStringSubmatch(got.App.Link)[1], got
 }
 
-func TestAPIPhoneCodeIsTheBoardsCode(t *testing.T) {
+func TestAPIPhoneLinkCarriesTheBoardsCode(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta", "gamma")
 	a, b, c := p.fleets[0], p.fleets[1], p.fleets[2]
 	code, shown := p.apiCode(a, b, c)
@@ -347,7 +350,7 @@ func TestAPIPhoneANewCodeCancelsTheLastLikeTheBoards(t *testing.T) {
 	}
 }
 
-func TestAPIPhoneCodeRefusals(t *testing.T) {
+func TestAPIPhoneLinkRefusals(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta")
 	a, b := p.fleets[0], p.fleets[1]
 	p.setGone(b)
@@ -362,6 +365,8 @@ func TestAPIPhoneCodeRefusals(t *testing.T) {
 		"not an object":  {`["x"]`, 400, "bad_request"},
 		"two objects":    {`{}{}`, 400, "bad_request"},
 		"fleets a list":  {`{"fleets": "x"}`, 400, "bad_request"},
+		"the old base":   {`{"base": "https://host.example"}`, 400, "bad_request"},
+		"an extra key":   {`{"fleets": [], "extra": 1}`, 400, "bad_request"},
 		"unknown fleet":  {`{"fleets": ["f0000000000ff"]}`, 403, "forbidden"},
 		"a gone fleet":   {`{"fleets": ["` + b.id + `"]}`, 403, "forbidden"},
 		"a malformed id": {`{"fleets": ["../x"]}`, 403, "forbidden"},
@@ -390,7 +395,7 @@ func TestAPIPhoneCodeRefusals(t *testing.T) {
 	}
 }
 
-func TestAPIPhoneCodeKeepsTheOwnFleetAndDeduplicates(t *testing.T) {
+func TestAPIPhoneLinkKeepsTheOwnFleetAndDeduplicates(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha", "beta")
 	a, b := p.fleets[0], p.fleets[1]
 	_, got := p.apiCode(a, a, b, b)
@@ -403,7 +408,7 @@ func TestAPIPhoneCodeKeepsTheOwnFleetAndDeduplicates(t *testing.T) {
 	}
 }
 
-func TestAPIPhoneCodeExpiresWithTheBoardsFiveMinutes(t *testing.T) {
+func TestAPIPhoneLinkExpiresWithTheBoardsFiveMinutes(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha")
 	a := p.fleets[0]
 	code, _ := p.apiCode(a)

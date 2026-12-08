@@ -221,7 +221,7 @@ func (b *Board) apiPhoneApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in apiPhoneAppBody
-	if !b.apiObject(w, r, &in, "send nothing, or one JSON object with, optionally, fleets") {
+	if !b.apiObjectStrict(w, r, &in, "send nothing, or one JSON object with, optionally, fleets and no other key", true) {
 		return
 	}
 	set, ok := b.chosenFleetsFrom(r.Context(), in.Fleets)

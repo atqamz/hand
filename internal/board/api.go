@@ -116,6 +116,7 @@ var apiRoutes = []apiRoute{
 }
 
 var apiFallbacks = []apiRoute{
+	{http.MethodPost, "/phone/code", func(b *Board) http.HandlerFunc { return b.apiUnknown }},
 	{http.MethodGet, "/", func(b *Board) http.HandlerFunc { return b.apiUnknown }},
 	{http.MethodPost, "/", func(b *Board) http.HandlerFunc { return b.apiMethod }},
 	{http.MethodPost, "", func(b *Board) http.HandlerFunc { return b.apiMethod }},
@@ -1038,6 +1039,12 @@ func (b *Board) apiMessage(w http.ResponseWriter, r *http.Request) {
 // apiObject reads one JSON object under the same limit and shape every action
 // body keeps; an empty body leaves v at its zero value.
 func (b *Board) apiObject(w http.ResponseWriter, r *http.Request, v any, bad string) bool {
+	return b.apiObjectStrict(w, r, v, bad, false)
+}
+
+// apiObjectStrict is apiObject that, when strict, also refuses a key v has no
+// field for, so a stale client fails loudly.
+func (b *Board) apiObjectStrict(w http.ResponseWriter, r *http.Request, v any, bad string, strict bool) bool {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
 	if err != nil || len(raw) > 64<<10 {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", bad)
@@ -1047,6 +1054,9 @@ func (b *Board) apiObject(w http.ResponseWriter, r *http.Request, v any, bad str
 		return true
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
+	if strict {
+		dec.DisallowUnknownFields()
+	}
 	if err := dec.Decode(v); err != nil {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", bad)
 		return false
