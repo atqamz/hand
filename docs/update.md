@@ -124,7 +124,7 @@ A claude worker can compact earlier: `routing.json` takes `worker.compact_percen
 
 ## The board has no web pages
 
-The Board serves no HTML pages. A browser that opens any address other than the API routes gets a short landing page, and any other request gets `410`; `/<fleet id>/api/v1`, `/api/v1/fleets`, `/api/v1/meta`, `/<fleet id>/alerts/feed`, `/<fleet id>/proof` and `/sw.js` answer. Use the Hand window (`hand open`) or the Android app.
+The Board serves no HTML pages. `/<fleet id>/api/v1`, `/api/v1/fleets`, `/api/v1/meta`, `/<fleet id>/alerts/feed`, `/<fleet id>/proof` and `/sw.js` answer, `/sw.js` with the script that retires an old service worker, even to a browser navigation. A browser that opens another address the Board does not serve gets a short landing page, and any other request to such an address gets `410`, except `POST /`, which gets `405`. Use the Hand window (`hand open`) or the Android app.
 
 `--web` and `HAND_WEB` no longer exist. `hand board` stops with a usage error on `--web`, so remove it from a command that passes it. Remove `HAND_WEB=1` from a unit, plist or shortcut you added it to; the variable is ignored. On Linux, after you edit `~/.config/systemd/user/secondhand-board.service`, run `systemctl --user daemon-reload` and then `systemctl --user restart secondhand-board`.
 
