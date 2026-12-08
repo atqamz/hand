@@ -736,7 +736,7 @@ Supervisor replies render a safe subset: paragraphs and lists 8px apart, where a
 
 **The One Badge And One Row Rule.** Every pill, count and tag is the one `.badge`, and every line of the task, attempt, event, decision and fleet lists is the one `.row`. A new component sets a slot or a tone on them; it never draws a third shape.
 
-**The Black On White Rule.** The QR code is the one picture the Board colours with literals, never with tokens: black modules on a white ground with a quiet zone of at least 4 modules, in the light and in the dark theme. A scanner needs the dark-on-light contrast whatever the page does, and a themed QR would fail it. The colours are `fill` attributes in the SVG; `board.css` holds no `#fff` or `#000` for it.
+**The Black On White Rule.** The QR code on the Companion page is the one picture the window colours with literals, never with tokens: black modules on a white ground with a quiet zone of 4 modules, in the light and in the dark theme. A scanner needs the dark-on-light contrast whatever the theme does, and a themed QR would fail it. The window draws it as a grayscale image of 0x00 modules on 0xff, so no token touches it.
 
 ## The Desktop Window
 

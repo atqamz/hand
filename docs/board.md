@@ -22,7 +22,7 @@ The board listens on `127.0.0.1:7777`. Each fleet keeps its own token in `board.
 - **The Android app** reaches the board over iroh through the `hand-iroh` sidecar ([Reach the board from a Companion](companion-app.md)). It pairs once with a code and then holds a `hand_phone_<fleet id>` cookie for each fleet.
 - **`hand`** commands that need the board sign in with the fleet's token the same way.
 
-The token in `board.token` is the host's session: never paste it into a chat, and pair a Companion with a pairing link instead.
+The token in `board.token` is the host's session: never paste it into a chat, and pair a Companion with the app link instead.
 
 ## Controls and what a network address allows
 
@@ -57,7 +57,7 @@ The request, the change cursor, the receipts, the model lists and every action a
 
 ## Pair a Companion
 
-A Companion signs in without being given the fleet's token. The Hand window's Companion screen (`hand open companion`) shows a pairing link as a QR code and as text. The board still listens on loopback: the Hand app reaches it over iroh, and the host needs the sidecar running (`hand board --iroh`, [The `hand-iroh` sidecar](companion-app.md#the-hand-iroh-sidecar)).
+A Companion signs in without being given the fleet's token. The Hand window's Companion screen (`hand open companion`) shows the app link as a QR code and as text. The board still listens on loopback: the Hand app reaches it over iroh, and the host needs the sidecar running (`hand board --iroh`, [The `hand-iroh` sidecar](companion-app.md#the-hand-iroh-sidecar)).
 
 1. **On the host,** make a link: choose **Pair the Hand app** on the Companion screen, or call `POST /api/v1/phone/app` ([The Companion page](api.md#the-companion-page)). Only the host's session can. The link, `handboard://c#v=1&e=ID&f=FLEET&c=CODE`, holds the host's iroh endpoint ID, the fleet and a code of 10 characters that works once for 5 minutes; it is as private as the code, so show it only to the Companion. A new code cancels the unused one before it, and codes live in the board's memory, so a restart cancels them.
 2. **On the Companion,** scan or paste the link. The app shows the first and last four characters of the host's ID, asks for confirmation, dials the host and redeems the code with `POST /<fleet id>/api/v1/pair` and a name ([Pairing a Companion](api.md#pairing-a-companion)). A code works once; 5 wrong codes in a minute from one endpoint block it, and 10 wrong codes from anyone cancel every code.
