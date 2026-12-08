@@ -62,7 +62,7 @@ To restore a backup:
 3. remove `hand.db-wal` and `hand.db-shm` next to the fleet's `hand.db`;
 4. copy the backup over `hand.db`: a `hand.db.<stamp>` from `hand update`, or a daily `hand-YYYYMMDD.db` from the watcher, both in `backups/` in the fleet folder. Backups made before the fleet kept its own (an older `hand`, or the daily snapshot of a watcher that has not restarted yet) are in `$SECONDHAND_HOME/backups/<fleet id>/` (`~/.secondhand/backups/<fleet id>/` unless you set it): Hand copies them into the fleet once and leaves the originals, and `hand doctor` prints the newest restore point of either place, newest by the stamp in the file name, in its `restore points` row. If the `hand` you go back to is older than the one that last opened the fleet, also delete `hand.version` in the fleet folder (with the supervisor and board stopped, as in steps 1 and 2): that older `hand` refuses the fleet while the pin names a newer one, no backup holds the pin, and it writes a new pin at its next open. When both read the same schema, deleting `hand.version` is enough and the `hand.db` restore can be skipped, which keeps what the fleet recorded since the backup;
 5. put the old binary back from `~/.secondhand/backups/hand.<stamp>` if the new one is the problem (Hand backs up `hand`, not the sidecar: an older `hand` that pins another sidecar version shows `hand-iroh` as failed in `hand doctor` until you install the matching one); an older `hand` refuses a database that a newer one migrated (`newer than this hand`), so step 4 is not optional with it;
-6. run `hand open` to start the board again, then start or resume the supervisor from the window. On a host with no window, run `hand board start`, then `hand supervisor resume` to continue the last session or `hand supervisor start` to begin one.
+6. run `hand open` to start the board again, then start or resume the supervisor from the window. On a host with no window, run `hand board start`, then `hand supervisor resume` to continue the last session or `hand supervisor start --harness H --model M --effort E` to begin one when the fleet has no earlier supervisor.
 
 ## Schema 26: the history index
 
@@ -124,9 +124,9 @@ A claude worker can compact earlier: `routing.json` takes `worker.compact_percen
 
 ## The board has no web pages
 
-The Board serves no HTML pages. A browser that opens any address other than the API routes gets a short landing page, and any other request gets `410`; `/api/v1`, `/alerts/feed`, `/proof` and `/sw.js` answer. Use the Hand window (`hand open`) or the Android app.
+The Board serves no HTML pages. A browser that opens any address other than the API routes gets a short landing page, and any other request gets `410`; `/<fleet id>/api/v1`, `/api/v1/fleets`, `/api/v1/meta`, `/<fleet id>/alerts/feed`, `/<fleet id>/proof` and `/sw.js` answer. Use the Hand window (`hand open`) or the Android app.
 
-`--web` and `HAND_WEB` no longer exist. `hand board` stops with a usage error on `--web`, so remove it from a command that passes it, and remove `HAND_WEB=1` from a unit, plist or shortcut you added it to; the variable is ignored.
+`--web` and `HAND_WEB` no longer exist. `hand board` stops with a usage error on `--web`, so remove it from a command that passes it. Remove `HAND_WEB=1` from a unit, plist or shortcut you added it to; the variable is ignored. On Linux, after you edit `~/.config/systemd/user/secondhand-board.service`, run `systemctl --user daemon-reload` and then `systemctl --user restart secondhand-board`.
 
 ## `HAND_NOTIFY_URL` is empty
 
