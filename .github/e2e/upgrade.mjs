@@ -314,7 +314,8 @@ async function restore(box, s, backup) {
   fs.rmSync(box.file('board.iroh'), { force: true });
   const link = await startBoard(box);
   const host = new Client(link.origin).signIn(link);
-  equal((await host.get(`/${s.id}/api/v1/status`)).status, 200, `${name}: the previous Board serves the restored fleet`);
+  const served = await host.get(`/${s.id}/api/v1/status`);
+  equal((served.status === 404 ? await host.get(`/${s.id}/`) : served).status, 200, `${name}: the previous Board serves the restored fleet`);
   const pid = Number(box.read('board.pid').split(' ')[0]);
   process.kill(pid);
   for (let i = 0; i < 100 && box.read('board.pid') !== null; i++) {

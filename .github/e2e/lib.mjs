@@ -215,7 +215,8 @@ export class Box {
     if (harness) own.unshift(harness);
     else if (stray.length) throw new Error(`a harness is on PATH, so the no-harness checks cannot run: ${stray.join(', ')}`);
     env[key] = own.join(path.delimiter);
-    Object.assign(env, { HOME: this.home, SECONDHAND_HOME: this.root, TMPDIR: this.tmp, TMP: this.tmp, TEMP: this.tmp, LANG: 'C.UTF-8', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' });
+    // Releases before the web pages went away read HAND_WEB; the candidate ignores it.
+    Object.assign(env, { HOME: this.home, SECONDHAND_HOME: this.root, TMPDIR: this.tmp, TMP: this.tmp, TEMP: this.tmp, LANG: 'C.UTF-8', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', HAND_WEB: '1' });
     if (win) Object.assign(env, { USERPROFILE: this.home, LOCALAPPDATA: path.join(this.home, 'AppData', 'Local'), APPDATA: path.join(this.home, 'AppData', 'Roaming') });
     return Object.assign(env, extra);
   }
@@ -438,7 +439,7 @@ export async function startBoard(box) {
   }
   const id = toon((await ok(await box.hand(['init']), 'hand init names the fleet')).out).fields.id;
   const host = box.read('board.addr').trim();
-  await fetch(`http://${host}/${id}/proof?nonce=e2e`, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+  for (const p of ['/', '/api/v1/status', '/proof?nonce=e2e']) await fetch(`http://${host}/${id}${p}`, { signal: AbortSignal.timeout(10000) }).catch(() => null);
   let token = '';
   for (let i = 0; i < 50 && !token; i++) {
     try {

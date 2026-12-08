@@ -955,7 +955,9 @@ func startBoard(t *testing.T, b *box) fleetBox {
 	addr, _ := b.read("board.addr")
 	addr = strings.TrimSpace(addr)
 	origin := "http://" + addr
-	_, _ = (&http.Client{Timeout: 10 * time.Second}).Get(origin + "/" + id + "/")
+	for _, p := range []string{"/", "/api/v1/status", "/proof?nonce=e2e"} {
+		_, _ = (&http.Client{Timeout: 10 * time.Second}).Get(origin + "/" + id + p)
+	}
 	var token string
 	for range 50 {
 		if token = strings.TrimSpace(read(filepath.Join(b.fleet, "board.token"))); token != "" {

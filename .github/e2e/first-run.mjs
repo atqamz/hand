@@ -94,7 +94,7 @@ async function board(box, srv, made) {
   equal(noPages.status, 410, 'a page route answers 410 to a request that is not a navigation, even with the session');
   matches(noPages.text, /no web pages/, 'the 410 says the Board has no web pages');
   for (const route of ['/', `/${id}/`, `/${id}/tasks`, `/${id}/pair`]) {
-    const landing = await new Client(origin, { Accept: 'text/html' }).get(route);
+    const landing = await new Client(origin, { 'Sec-Fetch-Mode': 'navigate' }).raw(route);
     equal(landing.status, 200, `a browser navigation to ${route} answers the landing page`);
     matches(landing.text, /<code>hand open<\/code>/, `the landing page at ${route} points to hand open`);
     lacks(landing.text, /<script|Fix the login redirect/, `the landing page at ${route} has no script and nothing of the fleet`);
