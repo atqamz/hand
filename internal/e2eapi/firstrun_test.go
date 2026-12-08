@@ -354,9 +354,8 @@ func boardChecks(t *testing.T, b *box, m made) {
 	check(t, at(phone, "iroh") == nil, "the Companion state has no iroh section while the Board runs without --iroh")
 	equal(t, len(list(at(phone, "devices"))), 0, "no Companion is paired yet")
 	refused(t, host.post(t, fb.api("/phone/app"), ``, csrf), 409, "conflict", "no app link is made while the sidecar is not ready")
-	refused(t, host.post(t, fb.api("/phone/code"), `{"base":"`+fb.origin+`"}`, csrf), 405, "method_not_allowed", "the pairing code route is gone")
+	refused(t, host.post(t, fb.api("/phone/code"), `{"base":"`+fb.origin+`"}`, csrf), 404, "not_found", "the pairing code route is gone")
 	refused(t, host.post(t, fb.api("/phone/app"), `{"fleets":["`+m.id+`x"]}`, csrf), 403, "forbidden", "a fleet the session does not prove is refused before anything is made")
-	refused(t, host.post(t, fb.api("/pair"), `{"code":"AAAAAAAAAA","name":"loopback"}`, ""), 403, "forbidden", "a pairing request on the loopback listener is refused")
 	refused(t, anon.post(t, fb.api("/phone/app"), ``, csrf), 401, "unauthorized", "an app link is not made without the session")
 
 	doctor := toon(b.hand(t, "doctor").out).tables["checks"]
@@ -391,7 +390,7 @@ func companionChecks(t *testing.T, b *box, m made) {
 	equal(t, []any{str(at(phone, "iroh.state")), str(at(phone, "iroh.id"))}, []any{"ready", endpoint}, "the Companion state shows the sidecar ready, with its endpoint ID")
 	app := dataOf(t, host.post(t, fb.api("/phone/app"), ``, csrf), "the host asks for a Hand app link")
 	equal(t, len(list(at(app, "app.fleets"))), 1, "the app link answers the fleets it pairs: this fleet alone")
-	refused(t, host.post(t, fb.api("/phone/code"), `{"base":"`+fb.origin+`"}`, csrf), 405, "method_not_allowed", "the pairing code route stays gone with the sidecar ready")
+	refused(t, host.post(t, fb.api("/phone/code"), `{"base":"`+fb.origin+`"}`, csrf), 404, "not_found", "the pairing code route stays gone with the sidecar ready")
 	matches(t, str(at(app, "app.link")), `^handboard://c#v=1&e=`+endpoint+`&f=`+id+`&c=[0-9A-Z]{10}&r=https%3A%2F%2Frelay\.example\.test\.%2F`, "the Hand app link is canonical, with this fleet and the relay")
 
 	args := strings.Split(read(b.file("iroh", "stub.args")), "\n")
@@ -423,6 +422,11 @@ func companionChecks(t *testing.T, b *box, m made) {
 		return c.post(t, fb.api("/pair"), body, "")
 	}
 	code := mint()
+	refused(t, host.post(t, fb.api("/phone/app"), `{"base":"`+fb.origin+`"}`, csrf), 400, "bad_request", "an app link request with the old base key is refused")
+	proxied := newClient(fb.origin, map[string]string{"X-Forwarded-For": "100.64.0.2", "X-Forwarded-Proto": "https"})
+	refused(t, host.post(t, fb.api("/pair"), `{"code":"`+code+`","name":"loopback"}`, ""), 403, "forbidden", "a pairing request on the loopback listener is refused")
+	refused(t, proxied.post(t, fb.api("/pair"), `{"code":"`+code+`","name":"proxied"}`, ""), 403, "forbidden", "a proxied pairing request is refused")
+	equal(t, len(list(at(dataOf(t, host.get(t, fb.api("/phone")), "the host lists the Companions"), "devices"))), 0, "the refused pairings paired no Companion")
 	phoneA := peer(endpoint)
 	refused(t, pair(phoneA, "AAAAAAAAAA", "E2E phone"), 403, "wrong_code", "a wrong code is refused")
 	refused(t, phoneA.post(t, fb.api("/pair"), `{"code":"`+code+`"}`, ""), 400, "bad_request", "a pairing body with no name is bad_request")

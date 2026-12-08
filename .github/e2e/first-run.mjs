@@ -1,9 +1,28 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fixture } from './fixture.mjs';
 import { Box, candidate, check, Client, commit, distDir, equal, exe, fails, irohVersion, lacks, luvusTested, matches, ok, phase, schema, serve, startBoard, stopAll, textOf, toon, version, win } from './lib.mjs';
 
 const missing = (h) => `${h} not found on PATH`;
+
+const peerPost = (addr, endpoint, secret, p, json) =>
+  new Promise((resolve, reject) => {
+    const [host, port] = addr.split(':');
+    const body = JSON.stringify(json);
+    const s = net.connect(Number(port), host, () => {
+      s.write(`HAND-PEER 1 ${endpoint} ${secret}\nPOST ${p} HTTP/1.0\r\nHost: ${addr}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+    });
+    let data = '';
+    s.setEncoding('utf8');
+    s.setTimeout(20_000, () => s.destroy(new Error('peer request timed out')));
+    s.on('data', (d) => (data += d));
+    s.on('error', reject);
+    s.on('end', () => {
+      const i = data.indexOf('\r\n\r\n');
+      resolve({ status: Number(data.match(/^HTTP\/1\.\d (\d+)/)?.[1]), text: data.slice(i + 4) });
+    });
+  });
 
 async function cli(box, srv) {
   const v = toon((await ok(await box.hand(['version']), 'hand version')).out).fields;
@@ -157,21 +176,16 @@ async function board(box, srv, made) {
   const csrf = JSON.parse((await host.get(`/${id}/api/v1/session`)).text).data.csrf;
   check(Boolean(csrf), 'the host session carries a form token');
   const gone = await host.api(`/${id}/api/v1/phone/code`, { base: origin }, csrf);
-  equal([gone.status, JSON.parse(gone.text).error.code], [405, 'method_not_allowed'], 'the pairing code route is gone');
+  equal([gone.status, JSON.parse(gone.text).error.code], [404, 'not_found'], 'the pairing code route is gone');
   const noSidecar = await host.api(`/${id}/api/v1/phone/app`, undefined, csrf);
   equal([noSidecar.status, JSON.parse(noSidecar.text).error.code], [409, 'conflict'], 'no app link is made while the sidecar is not ready');
   const unproved = await host.api(`/${id}/api/v1/phone/app`, { fleets: ['f00000000e0aa'] }, csrf);
   equal([unproved.status, JSON.parse(unproved.text).error.code], [403, 'forbidden'], 'a fleet the session does not prove is refused before anything is made');
-  const code = 'AAAAAAAAAA';
 
   const proxy = { 'X-Forwarded-For': '100.64.0.2', 'X-Forwarded-Proto': 'https' };
   const phone = new Client(origin, proxy);
   equal((await phone.get(`/${id}/api/v1/status`)).status, 403, 'a proxied request is refused the API');
-  const refusedPair = await phone.api(`/${id}/api/v1/pair`, { code, name: 'E2E phone' });
-  equal(refusedPair.status, 403, 'a proxied request cannot pair: only a peer with its own key can');
   equal((await phone.get(`/${id}/alerts/feed?wait=0`)).status, 403, 'an unpaired request is refused the alert feed');
-  const listedNone = JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data.devices;
-  equal(listedNone, [], 'the refused pairing paired no Companion');
   const feed = await host.get(`/${id}/alerts/feed?wait=0`);
   equal(feed.status, 200, 'the host reads the alert feed');
   matches(feed.headers.get('content-type') ?? '', /^application\/json/, 'the feed is JSON');
@@ -225,7 +239,9 @@ async function iroh(box, made) {
   const appLink = JSON.parse(app.text).data.app.link;
   equal(JSON.parse(app.text).data.app.fleets.map((f) => f.id), [id], 'the app link answers the fleets it pairs: this fleet alone');
   const goneAgain = await host.api(`/${id}/api/v1/phone/code`, { base: link.origin }, csrf);
-  equal(goneAgain.status, 405, 'the pairing code route stays gone with the sidecar ready');
+  equal([goneAgain.status, JSON.parse(goneAgain.text).error.code], [404, 'not_found'], 'the pairing code route stays gone with the sidecar ready');
+  const staleBase = await host.api(`/${id}/api/v1/phone/app`, { base: link.origin }, csrf);
+  equal([staleBase.status, JSON.parse(staleBase.text).error.code], [400, 'bad_request'], 'an app link request with the old base key is refused');
   const appShown = appLink.replace(/&c=[0-9A-Z]{10}/, '&c=**********');
   matches(appLink, new RegExp(`^handboard://c#v=1&e=${endpoint}&f=${id}&c=[0-9A-Z]{10}&r=https%3A%2F%2Frelay\\.example\\.test\\.%2F(&n=[^&]+)?$`), 'the Hand app link is canonical, with this fleet and the relay', appShown);
   const args = fs.readFileSync(stub('stub.args'), 'utf8').split('\n');
@@ -235,6 +251,17 @@ async function iroh(box, made) {
   const secret = fs.readFileSync(box.file('board.peer'), 'utf8').trim();
   check(!args.join('\n').includes(secret), 'the secret is in neither the sidecar arguments nor its environment');
   check(args.slice(6).every((l) => l === '' || /^SystemRoot=/i.test(l)), 'the sidecar runs with an empty environment');
+  const code = appLink.match(/&c=([0-9A-Z]{10})/)[1];
+  const pairBody = { code, name: 'E2E phone' };
+  equal((await host.api(`/${id}/api/v1/pair`, pairBody)).status, 403, 'a pairing request on the loopback listener is refused');
+  const proxied = new Client(link.origin, { 'X-Forwarded-For': '100.64.0.2', 'X-Forwarded-Proto': 'https' });
+  equal((await proxied.api(`/${id}/api/v1/pair`, pairBody)).status, 403, 'a proxied request cannot pair: only a peer with its own key can');
+  equal(JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data.devices, [], 'the refused pairings paired no Companion');
+  const paired = await peerPost(args[1], endpoint, secret, `/${id}/api/v1/pair`, pairBody);
+  equal(paired.status, 200, 'the same code, refused twice, still pairs a peer with its own key');
+  equal(JSON.parse(paired.text).data.fleets[0].cookie_name, `hand_phone_${id}`, 'the pair answer carries the fleet cookie name');
+  equal(JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data.devices.length, 1, 'the host lists the paired Companion');
+  equal((await peerPost(args[1], endpoint, secret, `/${id}/api/v1/pair`, pairBody)).status, 403, 'a code works once');
   fs.rmSync(stub('stub.stopped'), { force: true });
   equal(toon((await ok(await box.hand(['board', 'stop']), 'hand board stop with the sidecar running')).out).fields.board, 'stopped', 'hand board stop stops the board');
   await wait('the sidecar exits when the Board is gone: its input closed', () => fs.existsSync(stub('stub.stopped')));
