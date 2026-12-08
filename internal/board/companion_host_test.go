@@ -43,6 +43,7 @@ type companionHost struct {
 	gone      map[string]bool
 	failWith  map[string]error
 	paths     map[string]string
+	boards    map[string]*board.Board
 	closePeer func(string)
 	control   func(ctx context.Context, args ...string) (string, error)
 	iroh      func() sidecar.Status
@@ -118,7 +119,7 @@ func (p *companionHost) advance(d time.Duration) {
 
 func newCompanionHost(t *testing.T, loopback bool, names ...string) *companionHost {
 	t.Helper()
-	p := &companionHost{t: t, loopback: loopback, now: companionEpoch, name: "workstation", down: map[string]bool{}, gone: map[string]bool{}, bare: map[string]bool{}, paths: map[string]string{}}
+	p := &companionHost{t: t, loopback: loopback, now: companionEpoch, name: "workstation", down: map[string]bool{}, gone: map[string]bool{}, bare: map[string]bool{}, paths: map[string]string{}, boards: map[string]*board.Board{}}
 	for i, name := range names {
 		path := filepath.Join(t.TempDir(), "hand.db")
 		st, err := state.Open(path, p.clock)
@@ -190,6 +191,9 @@ func (p *companionHost) restart() {
 				return board.APISkillsRun{}, nil
 			}
 			b := board.New(f.st, f.token, opts)
+			p.mu.Lock()
+			p.boards[id] = b.(*board.Board)
+			p.mu.Unlock()
 			if p.bare[id] {
 				return bare{b}, closer(func() error { return nil }), nil
 			}
@@ -221,8 +225,14 @@ func (p *companionHost) send(method, path string, form url.Values, cookies []*ht
 	if form != nil {
 		body = strings.NewReader(form.Encode())
 	}
+	asPair := false
+	if to, raw, ok := pairFormTarget(method, path, form); ok {
+		path, body, asPair = to, strings.NewReader(raw), true
+	}
 	req := httptest.NewRequest(method, path, body)
-	if form != nil {
+	if asPair {
+		req.Header.Set("Content-Type", "application/json")
+	} else if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	for _, c := range cookies {
@@ -232,6 +242,14 @@ func (p *companionHost) send(method, path string, form url.Values, cookies []*ht
 		req.Header.Set(k, v)
 	}
 	rec := httptest.NewRecorder()
+	if asPair {
+		https := req.Header.Get("X-Forwarded-Proto") == "https"
+		p.mu.Lock()
+		b := p.boards[strings.Split(path, "/")[1]]
+		p.mu.Unlock()
+		board.PairWithoutKey(p.h, b, rec, req)
+		return pairRecorder(rec, https)
+	}
 	p.h.ServeHTTP(rec, req)
 	return rec
 }

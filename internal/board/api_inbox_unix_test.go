@@ -40,16 +40,12 @@ func TestAPIInboxRefusesALinkOutOfTheInboxLikeTheBoard(t *testing.T) {
 		}
 	}
 	for name := range links {
-		page := request(h, "GET", "/inbox/"+name, nil, true)
 		api := request(h, "GET", "/api/v1/inbox/"+name, nil, true)
 		if strings.Contains(api.Body.String(), secret) {
 			t.Fatalf("%s: a link served the file it points to", name)
 		}
 		if name != "20261101-050000-7-sibling.txt" {
 			testAPIError(t, api, http.StatusNotFound, "not_found")
-		}
-		if api.Code != page.Code {
-			t.Errorf("%s: Board %d, API %d", name, page.Code, api.Code)
 		}
 		rec := apiPost(t, h, "/api/v1/message", map[string]any{"text": "look", "attachments": []string{name}}, token, true)
 		testAPIError(t, rec, http.StatusNotFound, "not_found")

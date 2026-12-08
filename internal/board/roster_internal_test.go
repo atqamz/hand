@@ -63,7 +63,6 @@ func TestARevocationRevokesOnlyInTheFleetItNamesAndOnlyAValidLabel(t *testing.T)
 
 type rosterStub struct {
 	mu      sync.Mutex
-	opened  int
 	listed  []string
 	revoked []Revocation
 }

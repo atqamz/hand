@@ -214,7 +214,7 @@ func fleetRest(path string) string {
 
 func unpairedPath(path string) bool {
 	rest := fleetRest(path)
-	return strings.HasPrefix(path, "/static/") || rest == "pair" || rest == apiPrefix[1:]+"/pair"
+	return rest == apiPrefix[1:]+"/pair"
 }
 
 func carriesCompanionCookie(r *http.Request) bool {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -234,12 +235,9 @@ func apiTasks(t *testing.T, f fleetBox) string {
 
 func login(t *testing.T, f fleetBox) resp {
 	t.Helper()
-	c := newClient(f.origin, nil)
-	first := c.get(t, "/"+f.id+"/?token="+f.token)
-	for _, line := range first.header.Values("Set-Cookie") {
-		if kv := strings.SplitN(strings.SplitN(line, ";", 2)[0], "=", 2); len(kv) == 2 {
-			c.jar[kv[0]] = kv[1]
-		}
+	c := f.host()
+	if api := c.get(t, f.api("/status")); api.status != http.StatusNotFound {
+		return api
 	}
 	return c.get(t, "/"+f.id+"/")
 }

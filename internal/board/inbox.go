@@ -1,7 +1,6 @@
 package board
 
 import (
-	"encoding/json"
 	"fmt"
 	"mime"
 	"net/http"
@@ -39,38 +38,11 @@ func isImage(name string) bool {
 	return ok
 }
 
-func (b *Board) image(w http.ResponseWriter, r *http.Request) {
-	if !b.allowed(w) {
-		return
-	}
-	f, h, err := r.FormFile("image")
-	if err != nil {
-		b.fail(w, http.StatusBadRequest, "attach one file in the field image")
-		return
-	}
-	defer f.Close()
-	dir := filepath.Join(b.o.Home, "inbox")
-	name, err := inbox.Save(dir, b.now(), h.Filename, f)
-	switch {
-	case inbox.TooBig(err):
-		b.fail(w, http.StatusRequestEntityTooLarge, err.Error())
-	case err != nil:
-		b.failErr(w, err)
-	default:
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"path": filepath.Join(dir, name), "name": name, "kind": attachKind(name)})
-	}
-}
-
 func attachKind(name string) string {
 	if isImage(name) {
 		return "image"
 	}
 	return "file"
-}
-
-func (b *Board) inbox(w http.ResponseWriter, r *http.Request) {
-	b.serveInbox(w, r, func() { http.NotFound(w, r) })
 }
 
 func (b *Board) serveInbox(w http.ResponseWriter, r *http.Request, notFound func()) {

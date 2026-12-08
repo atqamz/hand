@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/board"
+	"github.com/atqamz/hand/internal/inbox"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -78,7 +79,7 @@ func TestAPIInboxGolden(t *testing.T) {
 	}
 }
 
-func TestAPIInboxStoresWhatTheBoardStores(t *testing.T) {
+func TestAPIInboxStoresWhatItIsGiven(t *testing.T) {
 	long := strings.Repeat("long", 40) + ".pdf"
 	cases := []struct {
 		name string
@@ -91,22 +92,19 @@ func TestAPIInboxStoresWhatTheBoardStores(t *testing.T) {
 		{"a.png", pngBytes}, {"a.png", pngBytes}, {"b.png", pngBytes},
 		{"report.pdf", []byte(anyFiles["report.pdf"])}, {"blob.bin", []byte(anyFiles["blob.bin"])},
 	}
-	api, page := apiInboxFixture(t), newFixture(t)
-	page.options.Now = api.options.Now
+	api := apiInboxFixture(t)
 	for _, c := range cases {
 		got := apiStored(t, api.handler(), c.name, c.data)
-		path, name, kind := saved(t, upload(page.handler(), c.name, c.data, token))
-		if got.Name != name || got.Kind != kind || got.Label != name[len("20261101-050000-1-"):] || got.Size != int64(len(c.data)) {
-			t.Errorf("%q: API %+v, Board %q %q", c.name, got, name, kind)
+		if !inbox.Stored.MatchString(got.Name) || got.Label != got.Name[len("20261101-050000-1-"):] || got.Size != int64(len(c.data)) {
+			t.Errorf("%q: API %+v", c.name, got)
 		}
 		a, _ := os.ReadFile(filepath.Join(api.options.Home, "inbox", got.Name))
-		b, _ := os.ReadFile(path)
-		if !bytes.Equal(a, c.data) || !bytes.Equal(b, c.data) {
+		if !bytes.Equal(a, c.data) {
 			t.Errorf("%q: stored bytes differ", c.name)
 		}
 	}
-	if a, b := inboxFiles(t, api.options.Home), inboxFiles(t, page.options.Home); !slices.Equal(a, b) {
-		t.Fatalf("API inbox %q, Board inbox %q", a, b)
+	if got := inboxFiles(t, api.options.Home); len(got) != len(cases) {
+		t.Fatalf("API inbox %q holds %d files, want %d", got, len(got), len(cases))
 	}
 }
 
@@ -176,12 +174,10 @@ func TestAPIInboxUploadRefusals(t *testing.T) {
 }
 
 func TestAPIInboxEmptyUploads(t *testing.T) {
-	api, page := apiInboxFixture(t), newFixture(t)
-	page.options.Now = api.options.Now
+	api := apiInboxFixture(t)
 	got := apiStored(t, api.handler(), "empty.txt", nil)
-	_, name, kind := saved(t, upload(page.handler(), "empty.txt", nil, token))
-	if got.Name != name || got.Kind != kind || got.Size != 0 || got.Label != "empty.txt" {
-		t.Fatalf("an empty file: API %+v, Board %q %q", got, name, kind)
+	if got.Kind != "file" || got.Size != 0 || got.Label != "empty.txt" {
+		t.Fatalf("an empty file: API %+v", got)
 	}
 	if b, err := os.ReadFile(filepath.Join(api.options.Home, "inbox", got.Name)); err != nil || len(b) != 0 {
 		t.Fatalf("stored %d bytes (%v), want an empty file", len(b), err)
@@ -248,7 +244,7 @@ func TestAPIInboxRoutes(t *testing.T) {
 	}
 }
 
-func TestAPIInboxServesWhatTheBoardServes(t *testing.T) {
+func TestAPIInboxServesWhatItStored(t *testing.T) {
 	fx := apiInboxFixture(t)
 	h := fx.handler()
 	files := map[string][]byte{"shot.png": pngBytes, "evil.png": []byte(anyFiles["page.html"])}
@@ -258,17 +254,16 @@ func TestAPIInboxServesWhatTheBoardServes(t *testing.T) {
 	for orig, data := range files {
 		got := apiStored(t, h, orig, data)
 		for _, method := range []string{"GET", "HEAD"} {
-			page := request(h, method, "/inbox/"+got.Name, nil, true)
 			api := request(h, method, "/api/v1/inbox/"+got.Name, nil, true)
-			if api.Code != http.StatusOK || page.Code != http.StatusOK || !bytes.Equal(api.Body.Bytes(), page.Body.Bytes()) {
-				t.Fatalf("%s %s: API %d, Board %d", method, orig, api.Code, page.Code)
+			if api.Code != http.StatusOK {
+				t.Fatalf("%s %s: API %d", method, orig, api.Code)
 			}
 			if method == "GET" && !bytes.Equal(api.Body.Bytes(), data) {
 				t.Errorf("%s: bytes differ from the upload", orig)
 			}
-			for _, k := range []string{"Content-Type", "Content-Disposition", "Content-Security-Policy", "X-Content-Type-Options", "Cache-Control", "Content-Length", "Accept-Ranges"} {
-				if api.Header().Get(k) != page.Header().Get(k) {
-					t.Errorf("%s %s: %s is %q, the Board's is %q", method, orig, k, api.Header().Get(k), page.Header().Get(k))
+			for _, k := range []string{"Content-Type", "Content-Security-Policy", "X-Content-Type-Options", "Content-Length", "Accept-Ranges"} {
+				if api.Header().Get(k) == "" {
+					t.Errorf("%s %s: no %s", method, orig, k)
 				}
 			}
 		}
@@ -332,10 +327,9 @@ func TestAPIInboxServesOnlyInboxNames(t *testing.T) {
 		{"20261101-050000-9-gone.png", 404}, {"20261101-050000-9.png", 404}, {"", 404},
 	}
 	for _, p := range probes {
-		page := request(h, "GET", "/inbox/"+p.raw, nil, true)
 		api := request(h, "GET", "/api/v1/inbox/"+p.raw, nil, true)
-		if page.Code != p.code || api.Code != p.code {
-			t.Errorf("%q: Board %d, API %d, the table says %d:\n%s", p.raw, page.Code, api.Code, p.code, api.Body)
+		if api.Code != p.code {
+			t.Errorf("%q: API %d, the table says %d:\n%s", p.raw, api.Code, p.code, api.Body)
 			continue
 		}
 		if strings.Contains(api.Body.String(), secret) || strings.Contains(api.Body.String(), home) {
@@ -349,7 +343,7 @@ func TestAPIInboxServesOnlyInboxNames(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(home, "inbox", dir), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"/inbox/", "/api/v1/inbox/"} {
+	for _, p := range []string{"/api/v1/inbox/"} {
 		if rec := request(h, "GET", p+dir, nil, true); rec.Code != http.StatusNotFound {
 			t.Errorf("a folder in the inbox answered %s %d", p, rec.Code)
 		}
@@ -388,8 +382,7 @@ func pageComposerText(prose string, lines ...string) string {
 	return strings.ReplaceAll(prose, "\r\n", "\n")
 }
 
-func TestAPIMessageAttachmentsWriteTheLinesThePageWritesPlusANumber(t *testing.T) {
-	contains(t, "app.js", asset(t, "app.js"), "(prose && !prose.endsWith(\"\\n\") ? `${prose}\\n` : prose) + sending.map((l) => `${l}\\n`).join(\"\")", "const l = r && `[${r.kind}: ${r.path}]`;")
+func TestAPIMessageAttachmentsWriteTheirLinesWithANumber(t *testing.T) {
 	for _, c := range []struct {
 		what, prose string
 		files       []string
@@ -412,24 +405,21 @@ func TestAPIMessageAttachmentsWriteTheLinesThePageWritesPlusANumber(t *testing.T
 				if orig != "shot.png" {
 					data = []byte(anyFiles[orig])
 				}
-				path, name, kind := saved(t, upload(h, orig, data, token))
-				lines, names = append(lines, "["+kind+": "+path+"]"), append(names, name)
+				got := apiStored(t, h, orig, data)
+				lines, names = append(lines, "["+got.Kind+": "+filepath.Join(fx.options.Home, "inbox", got.Name)+"]"), append(names, got.Name)
 			}
 			want := pageComposerText(c.prose, lines...)
-			if res := post(h, "/supervisor/send", url.Values{"text": {want}}); res.StatusCode != http.StatusSeeOther {
-				t.Fatalf("the page's send = %d", res.StatusCode)
-			}
 			body := map[string]any{"attachments": names}
 			if c.prose != "" {
 				body["text"] = c.prose
 			}
 			env, tl := apiBody[board.APITimeline](t, apiPost(t, h, "/api/v1/message", body, token, true))
-			if len(sent.texts) != 2 || sent.texts[0] != want {
-				t.Fatalf("the page sent %q, the rule says %q", sent.texts, want)
+			if len(sent.texts) != 1 {
+				t.Fatalf("the API sent %q", sent.texts)
 			}
-			numbered := regexp.MustCompile(`\[(image|file) [0-9]+: `).ReplaceAllString(sent.texts[1], "[$1: ")
+			numbered := regexp.MustCompile(`\[(image|file) [0-9]+: `).ReplaceAllString(sent.texts[0], "[$1: ")
 			if numbered != want {
-				t.Fatalf("the API sent %q, the page's lines with numbers added would be %q", sent.texts[1], want)
+				t.Fatalf("the API sent %q, want %q once its numbers are removed", sent.texts[0], want)
 			}
 			var carried []board.APIEntry
 			for _, e := range tl.Entries {
@@ -437,7 +427,7 @@ func TestAPIMessageAttachmentsWriteTheLinesThePageWritesPlusANumber(t *testing.T
 					carried = append(carried, e)
 				}
 			}
-			if len(carried) != 2 {
+			if len(carried) != 1 {
 				t.Fatalf("the answer holds %d queued messages: %+v", len(carried), tl.Entries)
 			}
 			for _, e := range carried {
@@ -667,52 +657,39 @@ func TestThePhoneDecodesTheInboxAnswersWithoutAChange(t *testing.T) {
 }
 
 func TestAPIInboxConcurrentUploadsKeepEveryFile(t *testing.T) {
-	for _, c := range []struct {
-		what    string
-		viaPage func(i int) bool
-	}{
-		{"through the API", func(int) bool { return false }},
-		{"through the API and the page", func(i int) bool { return i%2 == 1 }},
-	} {
-		t.Run(c.what, func(t *testing.T) {
-			fx := apiInboxFixture(t)
-			h := fx.handler()
-			const n = 24
-			names := make([]string, n)
-			var wg sync.WaitGroup
-			for i := range names {
-				wg.Go(func() {
-					data := append(append([]byte{}, pngBytes...), byte(i))
-					if c.viaPage(i) {
-						_, names[i], _ = saved(t, upload(h, "a.png", data, token))
-						return
-					}
-					rec := apiUpload(h, "file", "a.png", data, token, true)
-					if rec.Code != http.StatusOK {
-						t.Errorf("upload %d = %d:\n%s", i, rec.Code, rec.Body)
-						return
-					}
-					_, got := apiBody[board.APIInboxFile](t, rec)
-					names[i] = got.Name
-				})
+	fx := apiInboxFixture(t)
+	h := fx.handler()
+	const n = 24
+	names := make([]string, n)
+	var wg sync.WaitGroup
+	for i := range names {
+		wg.Go(func() {
+			data := append(append([]byte{}, pngBytes...), byte(i))
+			rec := apiUpload(h, "file", "a.png", data, token, true)
+			if rec.Code != http.StatusOK {
+				t.Errorf("upload %d = %d:\n%s", i, rec.Code, rec.Body)
+				return
 			}
-			wg.Wait()
-			seen := map[string]bool{}
-			for i, name := range names {
-				if name == "" || seen[name] {
-					t.Fatalf("upload %d got the name %q, which is empty or taken", i, name)
-				}
-				seen[name] = true
-				b, err := os.ReadFile(filepath.Join(fx.options.Home, "inbox", name))
-				if err != nil || len(b) != len(pngBytes)+1 || b[len(b)-1] != byte(i) {
-					t.Fatalf("%s does not hold upload %d (%v, %d bytes)", name, i, err, len(b))
-				}
-			}
-			if got := inboxFiles(t, fx.options.Home); len(got) != n {
-				t.Fatalf("inbox = %q, want %d files and no .upload-* leftovers", got, n)
-			}
+			_, got := apiBody[board.APIInboxFile](t, rec)
+			names[i] = got.Name
 		})
 	}
+	wg.Wait()
+	seen := map[string]bool{}
+	for i, name := range names {
+		if name == "" || seen[name] {
+			t.Fatalf("upload %d got the name %q, which is empty or taken", i, name)
+		}
+		seen[name] = true
+		b, err := os.ReadFile(filepath.Join(fx.options.Home, "inbox", name))
+		if err != nil || len(b) != len(pngBytes)+1 || b[len(b)-1] != byte(i) {
+			t.Fatalf("%s does not hold upload %d (%v, %d bytes)", name, i, err, len(b))
+		}
+	}
+	if got := inboxFiles(t, fx.options.Home); len(got) != n {
+		t.Fatalf("inbox = %q, want %d files and no .upload-* leftovers", got, n)
+	}
+
 }
 
 func TestAPITaskDetailListsTheAttachedFilesWithoutAHostPath(t *testing.T) {
@@ -752,4 +729,24 @@ func TestAPITaskDetailListsTheAttachedFilesWithoutAHostPath(t *testing.T) {
 	if strings.Contains(rec.Body.String(), fx.options.Home) {
 		t.Error("the task detail names the host folder")
 	}
+}
+
+func inboxFiles(t *testing.T, home string) []string {
+	t.Helper()
+	entries, _ := os.ReadDir(filepath.Join(home, "inbox"))
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+var pngBytes = append(pngOfSize(1, 1), make([]byte, 7)...)
+
+var anyFiles = map[string]string{
+	"page.html":  "<html><body><script>alert(1)</script></body></html>",
+	"logo.svg":   `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
+	"app.js":     "alert(1)",
+	"report.pdf": "%PDF-1.4\n%%EOF\n",
+	"blob.bin":   "\x00\x01\x02\xff",
 }

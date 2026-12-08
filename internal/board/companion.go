@@ -173,10 +173,6 @@ func (b *Board) companionCookie(r *http.Request) string {
 	return companionCookieName(b.fleetID(), secure(r))
 }
 
-func setCompanionCookie(w http.ResponseWriter, r *http.Request, id string, device int64, secret string) {
-	http.SetCookie(w, &http.Cookie{Name: companionCookieName(id, secure(r)), Value: strconv.FormatInt(device, 10) + "." + secret, Path: "/", MaxAge: int(companionLife / time.Second), HttpOnly: true, Secure: secure(r), SameSite: http.SameSiteLaxMode})
-}
-
 func deviceLogin(r *http.Request) string {
 	if c := peerOf(r); c != nil {
 		return c.login()
@@ -529,11 +525,6 @@ var pairFailure = map[pairResult]struct {
 	pairBlocked: {http.StatusTooManyRequests, "rate_limited", "Too many wrong codes from this Companion. Wait a minute, then try again."},
 }
 
-func (b *Board) pairPage(w http.ResponseWriter, r *http.Request, status int, msg, name string) {
-	w.Header().Set("Cache-Control", "no-store")
-	b.render(w, status, "pair.html", map[string]any{"Title": "pair", "Page": "", "Error": msg, "Name": name, "Login": deviceLogin(r), "Neutral": true})
-}
-
 func (b *Board) pairFleet(ctx context.Context, rd *Redeemed, id string) (Paired, error) {
 	if id == b.fleetID() {
 		return b.PairCompanion(ctx, rd)
@@ -578,47 +569,6 @@ func (b *Board) pairSet(r *http.Request, set []string, name string) (*Redeemed, 
 		paired = append(paired, p)
 	}
 	return rd, paired, failed
-}
-
-func (b *Board) pair(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		b.pairPage(w, r, http.StatusOK, "", "Companion")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	if err := r.ParseForm(); err != nil {
-		b.pairPage(w, r, http.StatusBadRequest, "That form could not be read. Reload the page and try again.", "Companion")
-		return
-	}
-	name := r.PostFormValue("name")
-	res, set := b.redeem(remote(r), r.PostFormValue("code"), b.now())
-	if res != pairOK {
-		f := pairFailure[res]
-		b.pairPage(w, r, f.status, f.text, name)
-		return
-	}
-	rd, paired, failed := b.pairSet(r, set, name)
-	if len(paired) == 0 {
-		if len(set) == 1 {
-			b.failNeutralErr(w, failed)
-			return
-		}
-		b.failNeutral(w, http.StatusInternalServerError, "No fleet could be paired, and the code is spent. Show a new code on the Board.")
-		return
-	}
-	for _, p := range paired {
-		setCompanionCookie(w, r, p.ID, p.Device, rd.secret)
-	}
-	if len(set) == 1 {
-		http.Redirect(w, r, b.o.Base+"/", http.StatusSeeOther)
-		return
-	}
-	names := make([]string, len(paired))
-	for i, p := range paired {
-		names[i] = p.Name
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	b.render(w, http.StatusOK, "pair.html", map[string]any{"Title": "paired", "Page": "", "Neutral": true, "Paired": paired, "PairedWith": joined(names), "Missed": len(set) - len(paired)})
 }
 
 func appLink(endpoint, relay, fleet, code, name string) (string, error) {

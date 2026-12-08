@@ -128,15 +128,15 @@ func TestBoardPeerAddrServesTheSameBoardAsRemoteWithAPrivateSecret(t *testing.T)
 	}
 	good := "HAND-PEER 1 " + peerID + " " + secret + "\n"
 	for name, preface := range map[string]string{"no preface": "", "the right preface": good} {
-		if code, err := peerGet(t, peer, preface, "/"+id+"/pair"); err != nil || code != http.StatusOK {
-			t.Fatalf("%s: the pair page = %d, %v", name, code, err)
+		if code, err := peerGet(t, peer, preface, "/"+id+"/api/v1/pair"); err != nil || code != http.StatusUnauthorized && code != http.StatusForbidden {
+			t.Fatalf("%s: the pair api without a key = %d, %v", name, code, err)
 		}
-		if code, err := peerGet(t, peer, preface, "/"+id+"/?token="+token); err != nil || code != http.StatusForbidden {
-			t.Fatalf("%s: a token link over the peer listener = %d, %v", name, code, err)
+		if code, err := peerGet(t, peer, preface, "/"+id+"/api/v1/status"); err != nil || code != http.StatusUnauthorized && code != http.StatusForbidden {
+			t.Fatalf("%s: an unsigned api call over the peer listener = %d, %v", name, code, err)
 		}
 	}
 	bad := "HAND-PEER 1 " + peerID + " " + strings.Repeat("0", 48) + "\n"
-	if code, err := peerGet(t, peer, bad, "/"+id+"/pair"); err == nil {
+	if code, err := peerGet(t, peer, bad, "/"+id+"/api/v1/pair"); err == nil {
 		t.Fatalf("a wrong preface was answered %d", code)
 	}
 	if code, _ := login(t, fleetURL, token); code != http.StatusOK {

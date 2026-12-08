@@ -5,39 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/state"
 )
-
-func setCookie(t *testing.T, rec *httptest.ResponseRecorder) (string, []string) {
-	t.Helper()
-	got := rec.Result().Header.Values("Set-Cookie")
-	if len(got) != 1 {
-		t.Fatalf("Set-Cookie = %q", got)
-	}
-	parts := strings.Split(got[0], "; ")
-	slices.Sort(parts[1:])
-	return parts[0], parts[1:]
-}
-
-func TestThePhoneCookieIsLaxSoALinkFromAnotherAppKeepsTheSession(t *testing.T) {
-	p := newCompanionRig(t)
-	rec := p.tryPair(p.code(), "100.64.0.7")
-	first, attrs := setCookie(t, rec)
-	if !strings.HasPrefix(first, "__Host-hand_phone=") || !slices.Equal(attrs, []string{"HttpOnly", "Max-Age=7776000", "Path=/", "SameSite=Lax", "Secure"}) {
-		t.Fatalf("pairing over https sets %q with %q", first, attrs)
-	}
-	plain := p.do("POST", "/pair", url.Values{"code": {p.code()}}, nil, map[string]string{"X-Forwarded-For": "127.0.0.1"})
-	first, attrsPlain := setCookie(t, plain)
-	if !strings.HasPrefix(first, "hand_phone=") || !slices.Equal(attrsPlain, []string{"HttpOnly", "Max-Age=7776000", "Path=/", "SameSite=Lax"}) {
-		t.Fatalf("pairing over plain http sets %q with %q", first, attrsPlain)
-	}
-
-}
 
 func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	p := newCompanionRig(t)
@@ -66,7 +38,7 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	}
 	seq, devices, decision, report := before()
 
-	reads := []string{"/", "/supervisor", "/pair", "/doc/", "/inbox/20261022-120000-1.png", "/static/app.js"}
+	reads := []string{"/api/v1/status", "/api/v1/tasks", "/api/v1/supervisor", "/api/v1/doc/", "/alerts/feed?after=0"}
 	for _, path := range reads {
 		for _, method := range []string{"GET", "HEAD"} {
 			if rec := p.do(method, path, nil, companion, viaServe); rec.Code >= 500 {
@@ -74,7 +46,7 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 			}
 		}
 	}
-	req := httptest.NewRequest("GET", "/events", nil)
+	req := httptest.NewRequest("GET", "/api/v1/events", nil)
 	watch, cancel := context.WithTimeout(req.Context(), 200*time.Millisecond)
 	defer cancel()
 	req = req.WithContext(watch)
@@ -84,11 +56,11 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	}
 	p.h.ServeHTTP(httptest.NewRecorder(), req)
 
-	actions := []string{"/supervisor/start", "/supervisor/resume", "/supervisor/stop", "/supervisor/interrupt", "/supervisor/force", "/supervisor/keys", "/supervisor/send", "/supervisor/image", "/supervisor/switch", "/models/refresh", "/attempt/a1/keys"}
+	actions := []string{"/api/v1/supervisor/start", "/api/v1/supervisor/resume", "/api/v1/supervisor/stop", "/api/v1/supervisor/interrupt", "/api/v1/supervisor/force", "/api/v1/supervisor/keys", "/api/v1/supervisor/switch", "/api/v1/models/refresh", "/api/v1/attempt/a1/keys"}
 	for _, path := range actions {
 		for _, method := range []string{"GET", "HEAD"} {
-			if rec := p.do(method, path, nil, companion, viaServe); rec.Code != http.StatusMethodNotAllowed {
-				t.Errorf("%s %s = %d, want 405", method, path, rec.Code)
+			if rec := p.do(method, path, nil, companion, viaServe); rec.Code < http.StatusBadRequest {
+				t.Errorf("%s %s = %d, want a refusal", method, path, rec.Code)
 			}
 		}
 	}
@@ -99,55 +71,6 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	}
 	if len(p.fx.srv.Calls("agent.send")) != 0 {
 		t.Fatal("a GET reached the supervisor")
-	}
-}
-
-func TestAPhonePostNeedsItsTokenWhateverCookieItCarries(t *testing.T) {
-	p := newCompanionRig(t)
-	seed(t, p.fx.st)
-	companion, other := p.pair(), p.pair()
-	own := csrfRe.FindStringSubmatch(p.do("GET", "/", nil, companion, viaServe).Body.String())[1]
-
-	routes := []struct {
-		name, path string
-		form       url.Values
-		done       int
-	}{
-		{"stop", "/supervisor/stop", url.Values{}, http.StatusSeeOther},
-	}
-	with := func(form url.Values, key, value string) url.Values {
-		out := url.Values{}
-		for k, v := range form {
-			out[k] = v
-		}
-		if key != "" {
-			out.Set(key, value)
-		}
-		return out
-	}
-	for _, r := range routes {
-		refused := map[string]*httptest.ResponseRecorder{
-			"no token":                  p.do("POST", r.path, with(r.form, "", ""), companion, viaServe),
-			"an empty token":            p.do("POST", r.path, with(r.form, "csrf", ""), companion, viaServe),
-			"the fleet token":           p.do("POST", r.path, with(r.form, "csrf", token), companion, viaServe),
-			"another Companion's token": p.do("POST", r.path, with(r.form, "csrf", csrfRe.FindStringSubmatch(p.do("GET", "/", nil, other, viaServe).Body.String())[1]), companion, viaServe),
-			"the token in the URL":      p.do("POST", r.path+"?csrf="+own, with(r.form, "", ""), companion, viaServe),
-			"its token, no cookie":      p.do("POST", r.path, with(r.form, "csrf", own), nil, viaServe),
-		}
-		for what, rec := range refused {
-			if rec.Code != http.StatusForbidden {
-				t.Errorf("%s with %s = %d", r.name, what, rec.Code)
-			}
-		}
-	}
-	if rec := p.do("GET", "/", nil, companion, viaServe); rec.Code != http.StatusOK {
-		t.Fatalf("a refused POST signed the phone out = %d", rec.Code)
-	}
-
-	for _, r := range routes {
-		if rec := p.do("POST", r.path, with(r.form, "csrf", own), companion, viaServe); rec.Code != r.done {
-			t.Errorf("%s with its token = %d, want %d", r.name, rec.Code, r.done)
-		}
 	}
 }
 

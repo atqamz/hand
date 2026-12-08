@@ -456,7 +456,7 @@ func TestAnEventStreamIsEndedByItsPeersPlainClose(t *testing.T) {
 	f := r.fleets[0]
 	companion := r.mustPair(r.as(peerA), f)
 	d := r.as(peerA)
-	req := "GET /" + f.id + "/events?page= HTTP/1.1\r\nHost: localhost\r\nCookie: " + companion.Name + "=" + companion.Value + "\r\n\r\n"
+	req := "GET /" + f.id + "/api/v1/events HTTP/1.1\r\nHost: localhost\r\nCookie: " + companion.Name + "=" + companion.Value + "\r\n\r\n"
 	if _, err := io.WriteString(d.conn, d.line+req); err != nil {
 		t.Fatal(err)
 	}

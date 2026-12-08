@@ -1,15 +1,20 @@
 package board
 
 import (
+	_ "embed"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
-const pagesOffText = "The Board's web pages are off. Use Hand Desktop or the Android app, or start the Board with HAND_WEB=1 to turn the pages back on for this release.\n"
+//go:embed landing.html
+var landing []byte
+
+const pagesOffText = "The Board has no web pages. Use Hand Desktop or the Android app.\n"
 
 func pageGated(rest string) bool {
-	return !apiPath(rest) && rest != "/alerts/feed" && rest != "/sw.js" && !strings.HasPrefix(rest, "/static/")
+	return !apiPath(rest) && rest != "/alerts/feed" && rest != "/sw.js"
 }
 
 func navigation(r *http.Request) bool {
@@ -25,7 +30,9 @@ func navigation(r *http.Request) bool {
 func pagesOff(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if navigation(r) {
-		renderPage(w, pages, http.StatusOK, "landing.html", map[string]any{})
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Length", strconv.Itoa(len(landing)))
+		_, _ = w.Write(landing)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")

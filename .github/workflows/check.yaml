@@ -11,7 +11,7 @@ on:
         description: The area to run by hand.
         required: true
         type: choice
-        options: [all, go, android, desktop, render, iroh, setup, e2e-install, e2e-harness, laws]
+        options: [all, go, android, desktop, iroh, setup, e2e-install, e2e-harness, laws]
         default: all
 
 permissions:
@@ -31,7 +31,6 @@ jobs:
       android: ${{ steps.diff.outputs.android }}
       workflows: ${{ steps.diff.outputs.workflows }}
       desktop: ${{ steps.diff.outputs.desktop }}
-      render: ${{ steps.diff.outputs.render }}
       iroh: ${{ steps.diff.outputs.iroh }}
       setup: ${{ steps.diff.outputs.setup }}
       e2e_install: ${{ steps.diff.outputs.e2e_install }}
@@ -77,10 +76,6 @@ jobs:
         if: needs.detect-changes.outputs.go == 'true'
         with:
           go-version-file: go.mod
-      - run: node --check internal/board/static/app.js
-        if: needs.detect-changes.outputs.go == 'true'
-      - run: node --test .github/e2e/lib.test.mjs
-        if: needs.detect-changes.outputs.go == 'true'
       - run: test -z "$(gofmt -l .)"
         if: needs.detect-changes.outputs.go == 'true'
       - run: go vet ./...
@@ -573,12 +568,6 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yaml
-
-  board-render:
-    name: "[CI] Render"
-    needs: detect-changes
-    if: needs.detect-changes.outputs.render == 'true'
-    uses: ./.github/workflows/render.yaml
 
   iroh:
     name: "[CI] Iroh"

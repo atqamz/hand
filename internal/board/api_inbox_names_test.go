@@ -34,16 +34,10 @@ func TestAPIInboxRefusesAPictureOverThePixelCapAsTooLarge(t *testing.T) {
 	if e.Message != "an image can be at most 36 megapixels" {
 		t.Errorf("message = %q", e.Message)
 	}
-	if res := upload(h, "map.png", pngOfSize(6001, 6000), token); res.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Errorf("the Board page took a picture over the cap: %d", res.StatusCode)
-	}
 	for _, d := range []uint32{1 << 30, 1<<31 - 1} {
 		e := testAPIError(t, apiUpload(h, "file", "map.png", pngOfSize(d, d), token, true), http.StatusRequestEntityTooLarge, "too_large")
 		if e.Message != "an image whose size cannot be read is refused" {
 			t.Errorf("%d: message = %q", d, e.Message)
-		}
-		if res := upload(h, "map.png", pngOfSize(d, d), token); res.StatusCode != http.StatusRequestEntityTooLarge {
-			t.Errorf("%d: the Board page took a picture whose size overflows: %d", d, res.StatusCode)
 		}
 	}
 	if got := len(inboxFiles(t, fx.options.Home)); got != before {
@@ -63,7 +57,7 @@ func TestAUTF8NameSurvivesUploadFetchAndMessage(t *testing.T) {
 	if !inbox.Stored.MatchString(up.Name) {
 		t.Fatalf("%q is not in the name grammar", up.Name)
 	}
-	for _, prefix := range []string{"/api/v1/inbox/", "/inbox/"} {
+	for _, prefix := range []string{"/api/v1/inbox/"} {
 		res := request(h, "GET", prefix+url.PathEscape(up.Name), nil, true)
 		_, params, err := mime.ParseMediaType(res.Header().Get("Content-Disposition"))
 		if res.Code != 200 || res.Body.String() != "memo" || err != nil || params["filename"] != up.Label {
@@ -84,10 +78,4 @@ func TestAUTF8NameSurvivesUploadFetchAndMessage(t *testing.T) {
 	if len(shots) != 1 || shots[0].Name != up.Name || shots[0].Label != up.Label || shots[0].Missing {
 		t.Fatalf("shots %+v", shots)
 	}
-}
-
-func TestTheAppScriptReadsTheSameNameGrammarAsTheServer(t *testing.T) {
-	js := asset(t, "app.js")
-	contains(t, "app.js", js, inbox.StoredExpr)
-	contains(t, "app.js", js, "inbox[\\\\/]("+inbox.StoredExpr+"))\\]$/u;")
 }

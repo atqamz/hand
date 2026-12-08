@@ -148,3 +148,34 @@ func TestDarkSecondaryColorsReachAPCA60(t *testing.T) {
 		}
 	}
 }
+
+func TestThePassPaletteKeepsItsRoles(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		k := ColorsFor(dark)
+		name := map[bool]string{false: "light", true: "dark"}[dark]
+		light := func(c ui.Color) float64 { return float64(c.R) + float64(c.G) + float64(c.B) }
+		if dark {
+			if !(light(k.Shell) > light(k.BG) && light(k.BG) > light(k.Panel)) {
+				t.Errorf("%s: want Shell > BG > Panel in lightness, got %+v %+v %+v", name, k.Shell, k.BG, k.Panel)
+			}
+		} else {
+			if k.BG != ui.Hex("#ffffff") || !(light(k.BG) > light(k.Panel) && light(k.Panel) > light(k.Shell)) {
+				t.Errorf("%s: want white BG, then Panel, then the steel Shell, got %+v %+v %+v", name, k.BG, k.Panel, k.Shell)
+			}
+		}
+		for _, c := range []struct {
+			what string
+			col  ui.Color
+			ok   bool
+		}{
+			{"Fail is red", k.Fail, k.Fail.R > k.Fail.G && k.Fail.R > k.Fail.B},
+			{"Wait is amber", k.Wait, k.Wait.R > k.Wait.G && k.Wait.G > k.Wait.B},
+			{"Pass is green", k.Pass, k.Pass.G > k.Pass.R && k.Pass.G > k.Pass.B},
+			{"Accent is blue", k.Accent, k.Accent.B > k.Accent.R && k.Accent.B > k.Accent.G},
+		} {
+			if !c.ok {
+				t.Errorf("%s: %s, got %+v", name, c.what, c.col)
+			}
+		}
+	}
+}

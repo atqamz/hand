@@ -468,7 +468,7 @@ func (b *box) env(extra map[string]string, dirs []string, harness string) []stri
 		}
 	}
 	env[key] = strings.Join(own, string(os.PathListSeparator))
-	for k, v := range map[string]string{"HOME": b.home, "SECONDHAND_HOME": b.root, "TMPDIR": b.tmp, "TMP": b.tmp, "TEMP": b.tmp, "LANG": "C.UTF-8", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "HAND_WEB": "1"} {
+	for k, v := range map[string]string{"HOME": b.home, "SECONDHAND_HOME": b.root, "TMPDIR": b.tmp, "TMP": b.tmp, "TEMP": b.tmp, "LANG": "C.UTF-8", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1"} {
 		env[k] = v
 	}
 	if win {
@@ -955,7 +955,9 @@ func startBoard(t *testing.T, b *box) fleetBox {
 	addr, _ := b.read("board.addr")
 	addr = strings.TrimSpace(addr)
 	origin := "http://" + addr
-	_, _ = (&http.Client{Timeout: 10 * time.Second}).Get(origin + "/" + id + "/")
+	for _, p := range []string{"/", "/api/v1/status", "/proof?nonce=e2e"} {
+		_, _ = (&http.Client{Timeout: 10 * time.Second}).Get(origin + "/" + id + p)
+	}
 	var token string
 	for range 50 {
 		if token = strings.TrimSpace(read(filepath.Join(b.fleet, "board.token"))); token != "" {

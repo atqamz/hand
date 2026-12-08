@@ -1,24 +1,14 @@
 package board
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"hash/fnv"
-	"io"
-	"net/http"
-	"net/url"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
-)
-
-var (
-	regionNames = []string{"status", "console", "timeline", "queue", "tasks"}
-	lineBreaks  = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 )
 
 type version struct {
@@ -174,98 +164,4 @@ func (b *Board) version(ctx context.Context) (version, error) {
 	workers, err := b.workers(ctx, live, signals, ok && sup.Status == state.AttemptRunning, false)
 	v.workers = len(workers)
 	return v, err
-}
-
-func (b *Board) regions(ctx context.Context, q url.Values) (map[string]string, error) {
-	data, err := b.fleetData(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]string, len(regionNames))
-	for _, name := range regionNames {
-		var dot any = data
-		switch name {
-		case "status":
-			dot = data["Status"]
-		case "console":
-			dot = data["Console"]
-		case "queue":
-			dot = data["Needs"]
-		case "timeline":
-			dot = data["Timeline"]
-		case "tasks":
-			dot = data["Tasks"]
-		}
-		var buf bytes.Buffer
-		if err := b.pages.ExecuteTemplate(&buf, "region-"+name, dot); err != nil {
-			return nil, err
-		}
-		out[name] = buf.String()
-	}
-	return out, nil
-}
-
-func (b *Board) events(w http.ResponseWriter, r *http.Request) {
-	ctx, q := r.Context(), r.URL.Query()
-	rc := http.NewResponseController(w)
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
-	tick := time.NewTicker(b.o.Tick)
-	defer tick.Stop()
-	sent := map[string]string{}
-	var last version
-	wrote := time.Now()
-	for {
-		if !b.stillSignedIn(ctx) {
-			return
-		}
-		v, err := b.sharedVersion(ctx)
-		if err != nil {
-			return
-		}
-		if len(sent) == 0 || v != last {
-			html, err := b.regions(ctx, q)
-			if err != nil {
-				return
-			}
-			for _, name := range regionNames {
-				if old, ok := sent[name]; ok && old == html[name] {
-					continue
-				}
-				if _, err := w.Write(event(name, html[name])); err != nil {
-					return
-				}
-				sent[name] = html[name]
-				wrote = time.Now()
-			}
-			if err := rc.Flush(); err != nil {
-				return
-			}
-			last = v
-		}
-		if time.Since(wrote) >= b.o.Beat {
-			if _, err := io.WriteString(w, "event: beat\ndata:\n\n"); err != nil {
-				return
-			}
-			if err := rc.Flush(); err != nil {
-				return
-			}
-			wrote = time.Now()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
-}
-
-func event(name, html string) []byte {
-	var buf bytes.Buffer
-	buf.WriteString("event: " + name + "\n")
-	for line := range strings.SplitSeq(lineBreaks.Replace(html), "\n") {
-		buf.WriteString("data: " + line + "\n")
-	}
-	buf.WriteString("\n")
-	return buf.Bytes()
 }

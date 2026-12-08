@@ -1,17 +1,13 @@
 package board
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
-	"embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash/fnv"
-	"html/template"
 	"io"
 	"net/http"
 	"net/url"
@@ -28,50 +24,10 @@ import (
 
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
-	"github.com/atqamz/hand/internal/markdown"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
 )
-
-//go:embed templates/*.html
-var files embed.FS
-
-var pages = newPages(func() *time.Location { return time.Local })
-
-func newPages(zone func() *time.Location) *template.Template {
-	return template.Must(template.New("").Funcs(template.FuncMap{
-		"task":     state.TaskRef,
-		"attempt":  state.AttemptRef,
-		"report":   state.ReportRef,
-		"decision": state.DecisionRef,
-		"asset":    assetURL,
-		"md":       func(s string) template.HTML { return markdown.Render(s, nil) },
-		"inline":   markdown.Inline,
-		"when":     func(stamp string) string { return whenIn(zone(), stamp) },
-		"reason":   state.ReasonText,
-		"until":    func(t time.Time) string { return t.In(zone()).Format("Jan 2") },
-		"plain":    plain,
-		"tone":     tone,
-		"hm":       func(at string) string { return hmIn(zone(), at) },
-		"base":     base,
-		"tint":     tint,
-		"view":     view,
-		"dict": func(kv ...any) map[string]any {
-			m := make(map[string]any, len(kv)/2)
-			for i := 0; i+1 < len(kv); i += 2 {
-				m[kv[i].(string)] = kv[i+1]
-			}
-			return m
-		},
-		"start": func(d map[string]any) startForm {
-			return startForm{Base: d["base"].(string), Token: d["token"].(string), Label: d["label"].(string), Inline: d["inline"].(bool), Starting: d["starting"].(string), Primary: d["primary"].(bool)}
-		},
-		"resume": func(base, token, starting string) resumeForm {
-			return resumeForm{Base: base, Token: token, Starting: starting}
-		},
-	}).ParseFS(files, "templates/*.html"))
-}
 
 const (
 	cookieName = "hand_board"
@@ -83,36 +39,12 @@ func cookieFor(base string) string { return cookieName + strings.ReplaceAll(base
 
 var eventKind = regexp.MustCompile(`\b(attempt|decision|report|supervisor|task|timer)\.([a-z]+)\b`)
 
-var refColon = regexp.MustCompile(`\b([adprst][0-9]+):\s*(;|$)`)
-
-func plain(s string) string {
-	s = eventKind.ReplaceAllString(strings.TrimPrefix(s, "wake: "), "$1 $2")
-	return strings.TrimSpace(refColon.ReplaceAllString(s, "$1$2"))
-}
-
 var finished = []string{state.StatusDone, state.StatusAbandoned}
 
 var (
 	taskPill     = map[string]string{state.StatusActive: "running", state.StatusInbox: "neutral", state.StatusDone: "passing", state.StatusAbandoned: "neutral"}
 	decisionPill = map[string]string{state.DecisionOpen: "waiting", state.DecisionAnswered: "passing", state.DecisionWithdrawn: "neutral"}
 )
-
-func tone(name string) string {
-	if s, ok := severity[name]; ok {
-		return s.tone
-	}
-	switch name {
-	case "failing", "stuck":
-		return "fail"
-	case "waiting", "progress":
-		return "wait"
-	case "ready", "running", "passing", "done":
-		return "pass"
-	case "working":
-		return "accent"
-	}
-	return "neutral"
-}
 
 const (
 	maxCards       = 500
@@ -123,7 +55,6 @@ const (
 )
 
 type Options struct {
-	NoPages    bool
 	Controls   bool
 	Control    func(ctx context.Context, args ...string) (warn string, err error)
 	Luvus      luvus.Client
@@ -164,7 +95,6 @@ type Board struct {
 	companions companions
 	refresh    refresher
 	skillsBusy sync.Mutex
-	pages      *template.Template
 	artifacts  artifactCache
 	links      linkSet
 	versions   sharedVersion
@@ -190,22 +120,7 @@ func New(st *state.Store, token string, o Options) http.Handler {
 		o.Beat = 15 * time.Second
 	}
 	b := &Board{st: st, token: token, o: o, mux: &trackedMux{ServeMux: http.NewServeMux()}, companions: companions{codes: map[string]pairCode{}, tries: map[string]burst{}, seen: map[int64]time.Time{}}, refresh: refresher{busy: map[string]bool{}, started: map[string]time.Time{}}}
-	b.pages = newPages(b.zone)
 	b.boot = b.now().UnixNano()
-	b.mux.HandleFunc("GET /{$}", b.fleet)
-	b.mux.HandleFunc("GET /events", b.events)
-	b.mux.HandleFunc("POST /supervisor/start", b.start)
-	b.mux.HandleFunc("POST /supervisor/resume", b.simple("resume"))
-	b.mux.HandleFunc("POST /supervisor/stop", b.simple("stop"))
-	b.mux.HandleFunc("POST /supervisor/interrupt", b.simple("interrupt"))
-	b.mux.HandleFunc("POST /supervisor/force", b.simple("force"))
-	b.mux.HandleFunc("POST /attempt/{ref}/keys", b.attemptKeys)
-	b.mux.HandleFunc("POST /supervisor/keys", b.keys)
-	b.mux.HandleFunc("POST /supervisor/send", b.send)
-	b.mux.HandleFunc("POST /supervisor/image", b.image)
-	b.mux.HandleFunc("GET /inbox/{name}", b.inbox)
-	b.mux.HandleFunc("POST /supervisor/switch", b.switchModel)
-	b.mux.HandleFunc("POST /models/refresh", b.refreshModels)
 	b.mux.HandleFunc("GET /alerts/feed", b.alertFeed)
 	add := func(rt apiRoute) {
 		if rt.handle == nil {
@@ -235,10 +150,6 @@ func (b *Board) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", csp)
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if strings.HasPrefix(r.URL.Path, "/static/") {
-		ServeStatic(w, r)
-		return
-	}
 	if viaFunnel(r) {
 		if apiPath(r.URL.Path) {
 			b.apiFail(w, http.StatusForbidden, "forbidden", funnelRefusal)
@@ -257,32 +168,8 @@ func (b *Board) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, Proof(b.token, r.URL.Query().Get("nonce")))
 		return
 	}
-	if b.o.NoPages && pageGated(r.URL.Path) {
+	if pageGated(r.URL.Path) {
 		pagesOff(w, r)
-		return
-	}
-	if t := r.URL.Query().Get("token"); t != "" && peerOf(r) == nil {
-		if !b.valid(t) {
-			b.failNeutral(w, http.StatusForbidden, "this board link is not valid")
-			return
-		}
-		c := &http.Cookie{Name: cookieFor(b.o.Base), Value: t, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}
-		if r.URL.Query().Get("keep") == "1" && b.o.Controls && !forwarded(r) {
-			c.MaxAge = int(hostLife / time.Second)
-		}
-		http.SetCookie(w, c)
-		q := r.URL.Query()
-		q.Del("token")
-		q.Del("keep")
-		next := b.o.Base + r.URL.EscapedPath()
-		if len(q) > 0 {
-			next += "?" + q.Encode()
-		}
-		http.Redirect(w, r, next, http.StatusSeeOther)
-		return
-	}
-	if r.URL.Path == "/pair" && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
-		b.pair(w, r)
 		return
 	}
 	s, fault := b.session(r)
@@ -292,23 +179,7 @@ func (b *Board) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, s))
 	markAuthed(w)
-	if r.Method == http.MethodPost {
-		r.Body = http.MaxBytesReader(w, r.Body, maxPost)
-		err := r.ParseForm()
-		if err == nil {
-			err = r.ParseMultipartForm(maxPost)
-		}
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			b.fail(w, http.StatusRequestEntityTooLarge, "the request is too large")
-			return
-		}
-	}
-	if r.Method == http.MethodPost && subtle.ConstantTimeCompare([]byte(r.PostFormValue("csrf")), []byte(s.CSRF)) != 1 {
-		b.fail(w, http.StatusForbidden, "this form is stale; reload the page and try again")
-		return
-	}
-	b.mux.ServeHTTP(&pageErrors{ResponseWriter: w, b: b}, r)
+	b.mux.ServeHTTP(w, r)
 }
 
 type writeStatus struct {
@@ -347,39 +218,6 @@ func markAuthed(w http.ResponseWriter) {
 		sw.authed = true
 	}
 }
-
-type pageErrors struct {
-	http.ResponseWriter
-	b    *Board
-	skip bool
-}
-
-var pageErrorText = map[int]string{http.StatusNotFound: "there is no page here", http.StatusMethodNotAllowed: "this page does not take that kind of request"}
-
-func (p *pageErrors) WriteHeader(code int) {
-	if msg, ok := pageErrorText[code]; ok && strings.HasPrefix(p.Header().Get("Content-Type"), "text/plain") {
-		p.skip = true
-		p.Header().Del("X-Content-Type-Options")
-		p.b.fail(p.ResponseWriter, code, msg)
-		return
-	}
-	p.ResponseWriter.WriteHeader(code)
-}
-
-func (p *pageErrors) Write(b []byte) (int, error) {
-	if p.skip {
-		return len(b), nil
-	}
-	return p.ResponseWriter.Write(b)
-}
-
-func (p *pageErrors) Flush() {
-	if f, ok := p.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-func (p *pageErrors) Unwrap() http.ResponseWriter { return p.ResponseWriter }
 
 var (
 	optionLine  = regexp.MustCompile(`^\s*(\d+|[A-Z])[.)]\s+(.+)$`)
@@ -465,48 +303,20 @@ func (b *Board) valid(t string) bool {
 	return subtle.ConstantTimeCompare([]byte(t), []byte(b.token)) == 1
 }
 
-func (b *Board) render(w http.ResponseWriter, status int, name string, data map[string]any) {
-	renderPage(w, b.pages, status, name, b.pageData(data))
-}
-
-func (b *Board) pageData(data map[string]any) map[string]any {
-	data["Base"], data["Controls"] = b.o.Base, b.o.Controls
-	data["Fleet"] = "hand"
-	if neutral, _ := data["Neutral"].(bool); neutral {
-		data["Fleet"] = "this Board"
-	} else if f, err := b.st.Fleet(context.Background()); err == nil {
-		data["Fleet"], data["FleetID"] = f.Name, f.ID
-	}
-	return data
-}
-
-func renderPage(w http.ResponseWriter, pages *template.Template, status int, name string, data map[string]any) {
-	var buf bytes.Buffer
-	if err := pages.ExecuteTemplate(&buf, name, data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
-	w.WriteHeader(status)
-	_, _ = buf.WriteTo(w)
-}
-
-func (b *Board) fail(w http.ResponseWriter, status int, msg string) {
-	b.failWith(w, status, msg, nil)
-}
-
 func (b *Board) failNeutral(w http.ResponseWriter, status int, msg string) {
 	b.failWith(w, status, msg, map[string]any{"Neutral": true})
 }
 
 func (b *Board) failWith(w http.ResponseWriter, status int, msg string, extra map[string]any) {
 	w.Header().Set("X-Hand-Error", url.PathEscape(strings.Join(strings.Fields(msg), " ")))
-	data := map[string]any{"Title": strconv.Itoa(status), "Status": status, "Message": sentence(msg)}
-	for k, v := range extra {
-		data[k] = v
-	}
-	b.render(w, status, "error.html", data)
+	plainFail(w, status, sentence(msg))
+}
+
+func plainFail(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, msg+"\n")
 }
 
 func sentence(msg string) string {
@@ -529,11 +339,6 @@ func (b *Board) failErr(w http.ResponseWriter, err error) {
 	b.failWith(w, status, msg, map[string]any{"StripData": b.stripData(context.Background())})
 }
 
-func (b *Board) failNeutralErr(w http.ResponseWriter, err error) {
-	status, msg := failure(err)
-	b.failNeutral(w, status, msg)
-}
-
 func failure(err error) (int, string) {
 	status, msg := http.StatusInternalServerError, Scrub(err.Error())
 	switch {
@@ -547,16 +352,6 @@ func failure(err error) (int, string) {
 		status, msg = http.StatusInsufficientStorage, "the disk is full; free some space and try again"
 	}
 	return status, msg
-}
-
-func tint(id any) int {
-	s, _ := id.(string)
-	if s == "" {
-		return 0
-	}
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(s))
-	return int(h.Sum32() % 12)
 }
 
 var absPath = regexp.MustCompile(`(^|[\s"'(=])(?:/|[A-Za-z]:[\\/]|\\\\[?]\\[A-Za-z]:[\\/]|\\\\)(?:[^\s"'():,/\\]+(?: [^\s"'():,/\\]+)*[/\\])*[^\s"'():,]+`)

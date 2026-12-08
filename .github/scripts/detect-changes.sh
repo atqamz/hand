@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 set -eu
-go=false android=false workflows=false desktop=false render=false iroh=false setup=false e2e_install=false e2e_harness=false laws=false docs=false
+go=false android=false workflows=false desktop=false iroh=false setup=false e2e_install=false e2e_harness=false laws=false docs=false
 emit() {
-  for line in "go=$go" "android=$android" "workflows=$workflows" "desktop=$desktop" "render=$render" "iroh=$iroh" "setup=$setup" "e2e_install=$e2e_install" "e2e_harness=$e2e_harness" "laws=$laws" "docs=$docs"; do
+  for line in "go=$go" "android=$android" "workflows=$workflows" "desktop=$desktop" "iroh=$iroh" "setup=$setup" "e2e_install=$e2e_install" "e2e_harness=$e2e_harness" "laws=$laws" "docs=$docs"; do
     echo "$line"
     echo "$line" >> "${GITHUB_OUTPUT:-/dev/null}"
   done
 }
 if [ "${EVENT:-}" = "workflow_dispatch" ]; then
   case "${AREA:-all}" in
-    all) go=true android=true workflows=true desktop=true render=true iroh=true setup=true e2e_install=true e2e_harness=true laws=true ;;
+    all) go=true android=true workflows=true desktop=true iroh=true setup=true e2e_install=true e2e_harness=true laws=true ;;
     go) go=true ;;
     android) android=true workflows=true ;;
     desktop) desktop=true ;;
-    render) render=true ;;
     iroh) iroh=true ;;
     setup) setup=true ;;
     e2e-install) e2e_install=true ;;
@@ -55,9 +54,6 @@ while IFS= read -r -d '' file; do
     internal/desktop/* | docs/images/desktop/* | internal/desktopasset/* | internal/launcher/* | internal/update/* | internal/board/* | cmd/hand-desktop/* | internal/cli/cli.go | internal/buildstamp/* | .github/desktop/* | .github/scripts/build-desktop.sh | go.mod | go.sum | .github/workflows/desktop.yaml | .github/workflows/check.yaml) desktop=true ;;
   esac
   case "$file" in
-    internal/board/* | .github/render/* | .github/scripts/windows-stack-reserve.sh | go.mod | go.sum | .github/workflows/render.yaml | .github/workflows/check.yaml) render=true ;;
-  esac
-  case "$file" in
     iroh/* | internal/board/peer.go | internal/board/iroh_client_test.go | internal/board/companion_host_test.go | internal/sidecar/* | internal/desktop/remote/* | .github/workflows/iroh.yaml | .github/workflows/check.yaml) iroh=true ;;
   esac
   case "$file" in
@@ -77,6 +73,6 @@ while IFS= read -r -d '' file; do
   esac
 done <"$list"
 if [ "${EVENT:-}" = "push" ]; then
-  desktop=true render=false setup=false e2e_install=false e2e_harness=false laws=false
+  desktop=true setup=false e2e_install=false e2e_harness=false laws=false
 fi
 emit
