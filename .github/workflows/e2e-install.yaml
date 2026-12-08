@@ -15,8 +15,6 @@ on:
 permissions:
   contents: read
 
-env:
-
 jobs:
   e2e-build:
     name: "[E2E] Build Dist"
