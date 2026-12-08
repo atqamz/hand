@@ -158,6 +158,9 @@ func (a *App) setPhone(d Phone) {
 	a.ph.data, a.ph.loaded = d, true
 	a.ph.err, a.ph.stale, a.ph.fails, a.ph.skip = "", "", 0, 0
 	a.syncTicks(d)
+	if d.App != nil && len(d.App.Fleets) == 0 {
+		a.ph.appOld = true
+	}
 	if a.ph.appOld {
 		a.ph.data.App = nil
 	}

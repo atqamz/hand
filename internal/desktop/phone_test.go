@@ -222,6 +222,21 @@ func TestAnExpiredLinkFromTheBoardIsNeverShown(t *testing.T) {
 	mustNotText(t, tt, appLink)
 }
 
+func TestALinkFromTheBoardNamingNoFleetsIsNeverShown(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			m := phoneFixture(t)
+			m.data.App = &desktop.PhoneApp{Link: appLink, ExpiresAt: m.expiry()}
+			app, tt := phoneTester(t, m, dark)
+			mustNotText(t, tt, appLink)
+			mustText(t, tt, "Update hand on the host and restart its Board to pair and manage Companions here.")
+			if desktop.PhoneHeld(app) {
+				t.Fatal("the link is held although it names no fleets")
+			}
+		})
+	}
+}
+
 func TestCopyLinkFillsTheClipboardOnlyOnTheClick(t *testing.T) {
 	m := phoneFixture(t)
 	_, tt := phoneTester(t, m, false)
