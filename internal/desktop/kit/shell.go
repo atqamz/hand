@@ -429,14 +429,18 @@ func MenuPanel(c *ui.Context, k Colors, panel ui.Element, width, height float32)
 type Option struct{ Value, Label string }
 
 func Select(c *ui.Context, k Colors, value *string, options []Option) {
-	selectField(c, k, "", value, options)
+	selectField(c, k, "", value, options, nil)
+}
+
+func SelectScrolling(c *ui.Context, k Colors, value *string, options []Option, state *ui.ScrollState) {
+	selectField(c, k, "", value, options, state)
 }
 
 func SelectLabel(c *ui.Context, k Colors, label string, value *string, options []Option) {
-	selectField(c, k, label, value, options)
+	selectField(c, k, label, value, options, nil)
 }
 
-func selectField(c *ui.Context, k Colors, name string, value *string, options []Option) {
+func selectField(c *ui.Context, k Colors, name string, value *string, options []Option, state *ui.ScrollState) {
 	sel := ui.SelectBase(c, value)
 	label := ""
 	for _, o := range options {
@@ -457,18 +461,40 @@ func selectField(c *ui.Context, k Colors, name string, value *string, options []
 	sel.Popup(func(panel ui.Element) {
 		panel.Padding(Space4).Radius(RadiusMD).Background(k.BG).Border(1, k.Line).
 			Shadow(0, 6, 20, 0, k.Shadow)
-		for _, o := range options {
-			option := o
-			item := sel.Item(option.Value).Height(Control).Padding(0, Space10).Radius(RadiusSM).
-				Cursor(ui.CursorPointer).Label(option.Label)
-			if item.Highlighted() {
-				item.Background(k.Hover)
+		_, h := c.Size()
+		b := sel.Trigger.Bounds()
+		room := max(max(b.Y, float32(h)-(b.Y+b.H))-4-2*Space4-2, 0)
+		scroll := ui.Scroll(c).MaxHeight(room)
+		if state != nil {
+			if state.MaxY == 0 && float32(len(options))*Control > room {
+				row := float32(0)
+				for i, o := range options {
+					if o.Value == *value {
+						row = float32(i)
+						break
+					}
+				}
+				state.Y = min(row*Control, max(row*Control-(room-Control), 0))
 			}
-			item.Children(func() {
-				ui.Text(c, option.Label).FontSize(Body.Size).SingleLine().Ellipsis("…")
-			})
+			scroll.TrackScroll(state)
 		}
+		scroll.Children(func() {
+			for _, o := range options {
+				option := o
+				item := sel.Item(option.Value).Height(Control).Padding(0, Space10).Radius(RadiusSM).
+					Cursor(ui.CursorPointer).Label(option.Label)
+				if item.Highlighted() {
+					item.Background(k.Hover)
+				}
+				item.Children(func() {
+					ui.Text(c, option.Label).FontSize(Body.Size).SingleLine().Ellipsis("…")
+				})
+			}
+		})
 	})
+	if state != nil && !sel.Open() {
+		*state = ui.ScrollState{}
+	}
 }
 
 func Button(c *ui.Context, k Colors, key, label string, width float32, disabled bool) bool {

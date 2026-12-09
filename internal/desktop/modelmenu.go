@@ -12,6 +12,7 @@ import (
 type pick struct {
 	model, other, effort, harness string
 	fold                          int
+	scroll                        ui.ScrollState
 }
 
 const (
@@ -482,7 +483,7 @@ func (a *App) menuFields(c *ui.Context, k kit.Colors, p palette, h Harness, pk *
 		return
 	}
 	kit.FieldLabel(c, k, "Model")
-	kit.Select(c, k, &pk.model, modelOptions(h, keepModel))
+	kit.SelectScrolling(c, k, &pk.model, modelOptions(h, keepModel), &pk.scroll)
 	kit.FieldLabel(c, k, "Other model")
 	ui.TextInput(c, &pk.other).Placeholder("Other model").Label(h.Name + " other model")
 	if noVariant(h, pk, bare) {
@@ -632,7 +633,9 @@ func (a *App) stripFields(c *ui.Context, k kit.Colors, h Harness, pk *pick, wide
 		}
 		return
 	}
-	field(modelGrow).Children(func() { kit.Select(c, k, &pk.model, modelOptions(h, keepDefault(h))) })
+	field(modelGrow).Children(func() {
+		kit.SelectScrolling(c, k, &pk.model, modelOptions(h, keepDefault(h)), &pk.scroll)
+	})
 	if wide {
 		field(otherGrow).Children(func() {
 			ui.TextInput(c, &pk.other).Placeholder("Other model").Label(h.Name + " other model")

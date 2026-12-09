@@ -1511,3 +1511,79 @@ func TestTheStartStripOpenRowTurnsItsChevron(t *testing.T) {
 		}
 	}
 }
+
+func manyModelOptions(n int) []desktop.ModelOption {
+	models := []desktop.ModelOption{{Name: "sonnet", Text: "Sonnet 5.5 · sonnet",
+		Efforts: []string{"low", "medium", "high", "xhigh", "max"}}}
+	for i := 2; i <= n; i++ {
+		models = append(models, desktop.ModelOption{
+			Name:    fmt.Sprintf("model-%02d", i),
+			Text:    fmt.Sprintf("Model %02d · model-%02d", i, i),
+			Efforts: []string{"low", "medium", "high", "xhigh", "max"},
+		})
+	}
+	return models
+}
+
+func TestTheModelListStaysInsideTheWindowAndScrolls(t *testing.T) {
+	f := menuFixture(t, func(f *fixture) {
+		ms := f.models[fleetID]
+		ms.Harnesses[0].Groups[0].Models = manyModelOptions(60)
+		f.models[fleetID] = ms
+	})
+	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+	openMenu(t, tt, f)
+	click(t, tt, "keep sonnet")
+	tt.Frame()
+	visible := func(name string) bool {
+		r, ok := tt.Find(name)
+		return ok && r.H >= kit.Control-2 && r.Y >= 0 && float32(r.Y+r.H) <= windowHeight
+	}
+	if !visible("Model 02 · model-02") {
+		r, _ := tt.Find("Model 02 · model-02")
+		t.Fatalf("the start of the list is not inside the window: %v", r)
+	}
+	first, _ := tt.Find("Model 02 · model-02")
+	if last, ok := tt.Find("Model 60 · model-60"); ok && last.H > 0 && last.Y > first.Y {
+		t.Fatalf("the whole list shows at once: %q at %v below %q at %v",
+			"Model 60 · model-60", last, "Model 02 · model-02", first)
+	}
+	for i := 0; i < 20 && !visible("Model 60 · model-60"); i++ {
+		tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 400)
+		tt.Frame()
+	}
+	if !visible("Model 60 · model-60") {
+		r, _ := tt.Find("Model 60 · model-60")
+		t.Fatalf("the end of the list is out of reach: %v", r)
+	}
+	tt.Key(0, ui.KeyEnd)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !tt.HasText("Model 60 · model-60") {
+		t.Fatalf("the switch to the last model is not shown: %q", tt.Texts())
+	}
+	click(t, tt, "Model 60 · model-60")
+	tt.Frame()
+	if !visible("Model 60 · model-60") {
+		r, _ := tt.Find("Model 60 · model-60")
+		t.Fatalf("the chosen model is not scrolled into view: %v", r)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	for i := 0; i < 20; i++ {
+		if sw, _ := tt.Find("Switch after this turn"); sw.H > 0 {
+			break
+		}
+		tt.Scroll(850, 500, 0, 200)
+		tt.Frame()
+	}
+	click(t, tt, "Switch after this turn")
+	tt.Frame()
+	f.mu.Lock()
+	sw := f.switchReq
+	f.mu.Unlock()
+	if sw.Model != "model-60" {
+		t.Fatalf("switch sent %+v", sw)
+	}
+}
