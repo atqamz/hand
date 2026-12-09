@@ -1565,9 +1565,19 @@ func TestTheModelListStaysInsideTheWindowAndScrolls(t *testing.T) {
 	}
 	click(t, tt, "Model 60 · model-60")
 	tt.Frame()
-	if !visible("Model 60 · model-60") {
-		r, _ := tt.Find("Model 60 · model-60")
+	for i := 0; i < 20 && !visible("Model 30 · model-30"); i++ {
+		tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, -200)
+		tt.Frame()
+	}
+	click(t, tt, "Model 30 · model-30")
+	tt.Frame()
+	click(t, tt, "Model 30 · model-30")
+	tt.Frame()
+	if r, _ := tt.Find("Model 29 · model-29"); !visible("Model 29 · model-29") {
 		t.Fatalf("the chosen model is not scrolled into view: %v", r)
+	}
+	if visible("keep sonnet") {
+		t.Fatal("the list opened at its start, not at the chosen model")
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
@@ -1583,7 +1593,7 @@ func TestTheModelListStaysInsideTheWindowAndScrolls(t *testing.T) {
 	f.mu.Lock()
 	sw := f.switchReq
 	f.mu.Unlock()
-	if sw.Model != "model-60" {
+	if sw.Model != "model-30" {
 		t.Fatalf("switch sent %+v", sw)
 	}
 }
