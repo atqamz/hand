@@ -69,6 +69,18 @@ func drainPosts(t *testing.T, posted chan func()) {
 	}
 }
 
+func applyUntil(t *testing.T, posted chan func(), what string, done func() bool) {
+	t.Helper()
+	for !done() {
+		select {
+		case fn := <-posted:
+			fn()
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s never arrived", what)
+		}
+	}
+}
+
 func asyncApp(t *testing.T, f *fixture) (*desktop.App, chan func()) {
 	t.Helper()
 	app := newApp(t, f)
@@ -975,13 +987,19 @@ func TestAFailedChipRetriedWhileASendRunsIsNotSentAndSurvivesIt(t *testing.T) {
 		t.Fatalf("%d chips, want the ready one and the failed one", len(app.Chips))
 	}
 	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 2)
+	f.uploadBlock, f.uploadEntered = make(chan struct{}), make(chan struct{}, 2)
 	app.Draft = "one"
 	app.Send()
 	<-f.actionEntered
 	fileOf(t, dir, "later.txt", 10)
 	app.RetryChip(2)
+	<-f.uploadEntered
 	close(f.actionBlock)
-	drainPosts(t, posted)
+	applyUntil(t, posted, "the send's answer", func() bool { return !app.Busy })
+	close(f.uploadBlock)
+	applyUntil(t, posted, "the retried chip", func() bool {
+		return len((desktop.Drafts{Dir: app.DraftDir}).LoadFiles(fleetID)) == 1
+	})
 	if len(f.sentFiles) != 1 || strings.Contains(f.sentFiles[0], "later.txt") {
 		t.Fatalf("the send carried %v, want only the picture", f.sentFiles)
 	}
