@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/toon"
 )
 
 func seedReusableReport(t *testing.T, h *harness, project, title, body string) (state.Task, state.Report) {
@@ -56,9 +57,9 @@ func TestProjectScriptsListsFieldsAndState(t *testing.T) {
 	}
 	taskRef, reportRef := state.TaskRef(task.ID), state.ReportRef(report.ID)
 	for _, want := range []string{
-		"app," + script + ",screenshot the board at 1280 wide," + taskRef + "," + reportRef + ",file",
-		"app," + absent + ",gone," + taskRef + "," + reportRef + ",missing",
-		"app," + worktree + ",worktree," + taskRef + "," + reportRef + ",worktree",
+		"app," + toon.Value(script) + ",screenshot the board at 1280 wide," + taskRef + "," + reportRef + ",file",
+		"app," + toon.Value(absent) + ",gone," + taskRef + "," + reportRef + ",missing",
+		"app," + toon.Value(worktree) + ",worktree," + taskRef + "," + reportRef + ",worktree",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -86,11 +87,11 @@ func TestProjectScriptsBareListsEveryProject(t *testing.T) {
 	if !strings.Contains(out, "scripts[2]{project,path,usage,task,report,state}:") {
 		t.Fatalf("header missing from %q", out)
 	}
-	if !strings.Contains(out, "app,"+appScript+",shots,"+state.TaskRef(appTask.ID)+","+state.ReportRef(appReport.ID)+",file") ||
-		!strings.Contains(out, "web,"+webScript+",deploy,"+state.TaskRef(webTask.ID)+","+state.ReportRef(webReport.ID)+",file") {
+	if !strings.Contains(out, "app,"+toon.Value(appScript)+",shots,"+state.TaskRef(appTask.ID)+","+state.ReportRef(appReport.ID)+",file") ||
+		!strings.Contains(out, "web,"+toon.Value(webScript)+",deploy,"+state.TaskRef(webTask.ID)+","+state.ReportRef(webReport.ID)+",file") {
 		t.Fatalf("bare output = %q", out)
 	}
-	if strings.Index(out, "app,"+appScript) > strings.Index(out, "web,"+webScript) {
+	if strings.Index(out, "app,"+toon.Value(appScript)) > strings.Index(out, "web,"+toon.Value(webScript)) {
 		t.Errorf("projects are not sorted: %q", out)
 	}
 }
