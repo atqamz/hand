@@ -3,11 +3,13 @@ package state
 import (
 	"context"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -23,8 +25,10 @@ const (
 )
 
 var (
-	reusableLine = regexp.MustCompile(`(?m)^[ \t]*(?:[-*][ \t]+)?Reusable:(.*)$`)
-	worktreeName = regexp.MustCompile(`^t[0-9]+-a[0-9]+$`)
+	reusableLine    = regexp.MustCompile(`^[ \t]*(?:[-*][ \t]+)?Reusable:(.*)$`)
+	reusableHeading = regexp.MustCompile(`^[ \t]*(?:#{1,6}[ \t]+)?Reusable[ \t]*:?[ \t]*$`)
+	reusableBullet  = regexp.MustCompile(`^[ \t]*[-*][ \t]+(.*)$`)
+	worktreeName    = regexp.MustCompile(`^t[0-9]+-a[0-9]+$`)
 )
 
 type ScriptEntry struct {
@@ -52,24 +56,44 @@ type reusableWinner struct {
 	at    time.Time
 }
 
-// ProjectScripts lists the reusable scripts the reports of a project name,
-// newest report per path.
 func (s *Store) ProjectScripts(ctx context.Context, project string) ([]ScriptEntry, error) {
 	p, err := s.Project(ctx, project)
 	if err != nil {
 		return nil, err
 	}
+	return s.scripts(ctx, project, map[string]string{p.Name: p.Repo})
+}
+
+func (s *Store) AllProjectScripts(ctx context.Context) ([]ScriptEntry, error) {
+	ps, err := s.Projects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	repos := make(map[string]string, len(ps))
+	for _, p := range ps {
+		repos[p.Name] = p.Repo
+	}
+	return s.scripts(ctx, "", repos)
+}
+
+func (s *Store) scripts(ctx context.Context, project string, repos map[string]string) ([]ScriptEntry, error) {
 	winners, err := s.reusableWinners(ctx, project)
 	if err != nil {
 		return nil, err
 	}
-	roots := []string{s.home, filepath.Clean(p.Repo)}
 	out := make([]ScriptEntry, 0, len(winners))
 	for _, w := range winners {
-		w.entry.State = scriptState(w.entry.Path, roots)
+		repo, ok := repos[w.entry.Project]
+		if !ok {
+			continue
+		}
+		w.entry.State = scriptState(w.entry.Path, repo, s.home)
 		out = append(out, w.entry)
 	}
 	slices.SortFunc(out, func(a, b ScriptEntry) int {
+		if c := strings.Compare(a.Project, b.Project); c != 0 {
+			return c
+		}
 		return strings.Compare(a.Path, b.Path)
 	})
 	return out, nil
@@ -99,7 +123,7 @@ func (s *Store) reusableWinners(ctx context.Context, project string) (map[reusab
 		}
 		parsed, _ := time.Parse(time.RFC3339Nano, at)
 		for _, ref := range parseReusable(body) {
-			clean := filepath.Clean(ref.Path)
+			clean := cleanScriptPath(ref.Path)
 			key := reusableKey{Project: name, Path: clean}
 			w := out[key]
 			if w == nil {
@@ -118,9 +142,27 @@ func (s *Store) reusableWinners(ctx context.Context, project string) (map[reusab
 
 func parseReusable(body string) []reusableRef {
 	var out []reusableRef
-	for _, m := range reusableLine.FindAllStringSubmatch(body, -1) {
-		if path, usage, ok := reusableValue(m[1]); ok {
-			out = append(out, reusableRef{Path: path, Usage: usage})
+	inSection := false
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if reusableHeading.MatchString(line) {
+			inSection = true
+			continue
+		}
+		if inSection {
+			if m := reusableBullet.FindStringSubmatch(line); m != nil {
+				if path, usage, ok := reusableValue(m[1]); ok {
+					out = append(out, reusableRef{Path: path, Usage: usage})
+					continue
+				}
+			} else if strings.TrimSpace(line) != "" {
+				inSection = false
+			}
+		}
+		if m := reusableLine.FindStringSubmatch(line); m != nil {
+			if path, usage, ok := reusableValue(m[1]); ok {
+				out = append(out, reusableRef{Path: path, Usage: usage})
+			}
 		}
 	}
 	return out
@@ -146,7 +188,19 @@ func reusableValue(raw string) (path, usage string, ok bool) {
 }
 
 func splitReusable(v string) (path, usage string) {
-	dash, hyphen := strings.Index(v, " — "), strings.Index(v, " - ")
+	from := 0
+	if strings.HasPrefix(v, "`") {
+		if end := strings.IndexByte(v[1:], '`'); end >= 0 {
+			from = end + 2
+		}
+	}
+	dash, hyphen := strings.Index(v[from:], " — "), strings.Index(v[from:], " - ")
+	if dash >= 0 {
+		dash += from
+	}
+	if hyphen >= 0 {
+		hyphen += from
+	}
 	switch {
 	case dash < 0 && hyphen < 0:
 		return strings.TrimSpace(v), ""
@@ -162,20 +216,24 @@ func reusablePath(path string) bool {
 		return false
 	}
 	for _, r := range path {
-		if r < 0x20 {
+		if unicode.IsControl(r) {
 			return false
 		}
 	}
 	switch {
 	case strings.HasPrefix(path, "/"):
 		return true
-	case len(path) >= 3 && isDriveLetter(path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/'):
+	case isDrivePath(path):
 		return true
 	case strings.HasPrefix(path, `\\`):
 		segs := strings.Split(strings.TrimPrefix(path, `\\`), `\`)
 		return len(segs) >= 2 && segs[0] != "" && segs[1] != ""
 	}
 	return false
+}
+
+func isDrivePath(path string) bool {
+	return len(path) >= 3 && isDriveLetter(path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/')
 }
 
 func isDriveLetter(c byte) bool {
@@ -186,7 +244,7 @@ func reusableUsage(usage string) string {
 	var b strings.Builder
 	for _, r := range usage {
 		switch {
-		case r < 0x20, r == 0x7f, r == '\u2028', r == '\u2029', r == '`':
+		case unicode.IsControl(r), r == '\u2028', r == '\u2029', r == '`':
 		default:
 			b.WriteRune(r)
 		}
@@ -208,32 +266,34 @@ func reusableUsage(usage string) string {
 	return u[:cut] + reusableEllipsis
 }
 
-func scriptState(path string, roots []string) string {
-	if isWorktreePath(path) {
+func cleanScriptPath(p string) string {
+	switch {
+	case isDrivePath(p):
+		return p[:2] + path.Clean("/"+strings.ReplaceAll(p[2:], `\`, "/"))
+	case strings.HasPrefix(p, `\\`):
+		return p
+	default:
+		return path.Clean(p)
+	}
+}
+
+func scriptState(p, repo, home string) string {
+	resolved := p
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		resolved = real
+	}
+	repoRoots := []string{repo, resolvedRoot(repo)}
+	roots := append([]string{home, resolvedRoot(home)}, repoRoots...)
+	if isWorktreePath(resolved) && !underAnyRoot(resolved, repoRoots) {
 		return ScriptWorktree
 	}
-	inside := false
-	for _, root := range roots {
-		if underRoot(path, root) {
-			inside = true
-			break
-		}
+	if isWorktreePath(p) && !underAnyRoot(p, repoRoots) {
+		return ScriptWorktree
 	}
-	if !inside {
+	if !underAnyRoot(p, roots) && !underAnyRoot(resolved, roots) {
 		return ScriptOutside
 	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return ScriptMissing
-	}
-	kept := false
-	for _, root := range roots {
-		if underRoot(resolved, root) || underRoot(resolved, resolvedRoot(root)) {
-			kept = true
-			break
-		}
-	}
-	if !kept {
+	if !underAnyRoot(resolved, roots) {
 		return ScriptMissing
 	}
 	info, err := os.Stat(resolved)
@@ -250,11 +310,20 @@ func resolvedRoot(root string) string {
 	return root
 }
 
+func underAnyRoot(p string, roots []string) bool {
+	for _, root := range roots {
+		if underRoot(p, root) {
+			return true
+		}
+	}
+	return false
+}
+
 func underRoot(path, root string) bool {
 	if root == "" || path == "" {
 		return false
 	}
-	rel, err := filepath.Rel(root, path)
+	rel, err := filepath.Rel(filepath.FromSlash(root), filepath.FromSlash(path))
 	if err != nil || filepath.IsAbs(rel) {
 		return false
 	}

@@ -102,7 +102,18 @@ func TestProjectScriptsRefusesAnUnknownProject(t *testing.T) {
 	h.ok("init")
 	h.ok("project", "add", "app", t.TempDir())
 	out, errOut, code := h.run("project", "scripts", "nope")
-	if code != 2 || !strings.Contains(errOut, "not found: project nope; known projects: app") {
+	if code != 3 || !strings.Contains(errOut, "not found: project nope; known projects: app") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestProjectScriptsRefusesAnEmptyName(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.ok("init")
+	h.ok("project", "add", "app", t.TempDir())
+	out, errOut, code := h.run("project", "scripts", "")
+	if code != 2 || !strings.Contains(errOut, "project scripts: the project name is empty") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errOut)
 	}
 }

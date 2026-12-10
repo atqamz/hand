@@ -43,6 +43,8 @@ func TestReusableParsesTheGrammar(t *testing.T) {
 		{"Reusable: /home/atqa/proj/scripts/shots.sh — screenshot the board at 1280 wide", "/home/atqa/proj/scripts/shots.sh", "screenshot the board at 1280 wide"},
 		{"Reusable: /home/atqa/fleet/scripts/ci.sh - print the failing job once checks end", "/home/atqa/fleet/scripts/ci.sh", "print the failing job once checks end"},
 		{`Reusable: ` + "`/home/atqa/proj/scripts/x.sh`" + ` — backticked, usage with "—" inside is fine`, "/home/atqa/proj/scripts/x.sh", `backticked, usage with "—" inside is fine`},
+		{"Reusable: `" + "/a/check - local.sh" + "` — smoke", "/a/check - local.sh", "smoke"},
+		{"Reusable: /a/b.sh — run\u0085it", "/a/b.sh", "runit"},
 		{"Reusable: /home/atqa/proj/scripts/two words.sh — path with spaces", "/home/atqa/proj/scripts/two words.sh", "path with spaces"},
 		{"- Reusable: /home/atqa/proj/scripts/bullet.sh — bullet", "/home/atqa/proj/scripts/bullet.sh", "bullet"},
 		{"  * Reusable: /a/b.sh — indented", "/a/b.sh", "indented"},
@@ -69,6 +71,7 @@ func TestReusableParsesTheGrammar(t *testing.T) {
 		"Reusable:",
 		"reusable: /a/b.sh — lowercase",
 		"Reusable: /a/\x00b.sh — control character in the path",
+		"Reusable: /a/\u0085b.sh — unicode control character in the path",
 	}
 	for _, line := range dropped {
 		if got := parseReusable(line); len(got) != 0 {
@@ -298,6 +301,105 @@ func TestReusableClassifiesWorktreeOutsideMissingFile(t *testing.T) {
 			if e.Path == link && e.State != ScriptMissing {
 				t.Errorf("symlink resolving outside state = %q, want missing", e.State)
 			}
+		}
+	}
+}
+
+func TestReusableParsesAHeadingList(t *testing.T) {
+	t.Parallel()
+	body := strings.Join([]string{
+		"Done.",
+		"",
+		"## Reusable",
+		"- /a/one.sh — first",
+		"- /a/two words.sh - second",
+		"",
+		"## Notes",
+		"- /a/not.sh — not an entry",
+	}, "\n")
+	got := parseReusable(body)
+	want := []reusableRef{
+		{Path: "/a/one.sh", Usage: "first"},
+		{Path: "/a/two words.sh", Usage: "second"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("parseReusable = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("entry %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if inline := parseReusable("Reusable: /a/inline.sh — inline"); len(inline) != 1 || inline[0].Path != "/a/inline.sh" {
+		t.Errorf("inline form = %+v", inline)
+	}
+}
+
+func TestReusableResolvesASymlinkedProject(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks needs a privilege Windows CI does not grant")
+	}
+	ctx := context.Background()
+	home := t.TempDir()
+	s, err := Open(filepath.Join(home, "hand.db"), clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link-repo")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddProject(ctx, "app", link, ""); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(real, "run.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reusableTask(t, s, "app", "Real", "Reusable: "+script+" — real path under a linked project")
+	entries, err := s.ProjectScripts(ctx, "app")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries = %+v, %v", entries, err)
+	}
+	if entries[0].State != ScriptFile {
+		t.Fatalf("state = %q, want file", entries[0].State)
+	}
+}
+
+func TestReusableKeepsAReposWorktreeShapedFile(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := t.TempDir()
+	s := reusableSetup(t, "app", repo)
+	script := filepath.Join(repo, "fixtures", "worktrees", "t9-a9", "run.sh")
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reusableTask(t, s, "app", "Fixture", "Reusable: "+script+" — a repo fixture")
+	entries, err := s.ProjectScripts(ctx, "app")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries = %+v, %v", entries, err)
+	}
+	if entries[0].State != ScriptFile {
+		t.Fatalf("state = %q, want file", entries[0].State)
+	}
+}
+
+func TestReusableCleansForeignPathsByTheirOwnSyntax(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ in, want string }{
+		{"C:/../x.sh", "C:/x.sh"},
+		{`C:\repo\scripts\..\x.sh`, "C:/repo/x.sh"},
+		{`\\host\share\..\x.sh`, `\\host\share\..\x.sh`},
+	} {
+		if got := cleanScriptPath(tc.in); got != tc.want {
+			t.Errorf("cleanScriptPath(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -204,11 +203,12 @@ func cmdProjectScripts(r *runner, args []string) error {
 	defer st.Close()
 	ctx := r.ctx()
 	var entries []state.ScriptEntry
-	if name := fs.Arg(0); name != "" {
-		p, err := projectByName(ctx, st, name)
-		if errors.Is(err, state.ErrNotFound) {
-			return usageError{err.Error()}
+	if fs.NArg() == 1 {
+		name := fs.Arg(0)
+		if name == "" {
+			return usageError{"project scripts: the project name is empty"}
 		}
+		p, err := projectByName(ctx, st, name)
 		if err != nil {
 			return err
 		}
@@ -216,23 +216,10 @@ func cmdProjectScripts(r *runner, args []string) error {
 			return err
 		}
 	} else {
-		ps, err := st.Projects(ctx)
+		entries, err = st.AllProjectScripts(ctx)
 		if err != nil {
 			return err
 		}
-		for _, p := range ps {
-			more, err := st.ProjectScripts(ctx, p.Name)
-			if err != nil {
-				return err
-			}
-			entries = append(entries, more...)
-		}
-		slices.SortFunc(entries, func(a, b state.ScriptEntry) int {
-			if c := strings.Compare(a.Project, b.Project); c != 0 {
-				return c
-			}
-			return strings.Compare(a.Path, b.Path)
-		})
 	}
 	var d toon.Doc
 	if len(entries) == 0 {
