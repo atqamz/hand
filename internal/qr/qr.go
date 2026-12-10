@@ -1,11 +1,6 @@
 package qr
 
-import (
-	"errors"
-	"fmt"
-	"html/template"
-	"strings"
-)
+import "errors"
 
 var (
 	qrECC    = [...]int{0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26}
@@ -376,32 +371,6 @@ func qrAbs(x int) int {
 		return -x
 	}
 	return x
-}
-
-func SVG(text, label string) (template.HTML, error) {
-	q, err := qrEncode(text)
-	if err != nil {
-		return "", err
-	}
-	side := q.size + 8
-	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="qr" viewBox="0 0 %d %d" role="img" aria-label="%s" shape-rendering="crispEdges"><rect width="%d" height="%d" fill="#fff"/><path fill="#000" d="`, side, side, template.HTMLEscapeString(label), side, side)
-	for y := range q.size {
-		for x := 0; x < q.size; {
-			if !q.dark[y][x] {
-				x++
-				continue
-			}
-			w := 1
-			for x+w < q.size && q.dark[y][x+w] {
-				w++
-			}
-			fmt.Fprintf(&b, "M%d %dh%dv1h-%dz", x+4, y+4, w, w)
-			x += w
-		}
-	}
-	b.WriteString(`"/></svg>`)
-	return template.HTML(b.String()), nil
 }
 
 func Matrix(text string) ([][]bool, error) {

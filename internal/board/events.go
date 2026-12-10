@@ -146,7 +146,7 @@ func (b *Board) version(ctx context.Context) (version, error) {
 	if v.alerts, err = b.st.LatestAlertSeq(ctx); err != nil {
 		return v, err
 	}
-	v.old, _ = b.artifactWarning()
+	v.old = b.artifactWarning()
 	v.links = b.linkDigest()
 	live, err := b.st.LiveAttempts(ctx)
 	if err != nil {
