@@ -96,6 +96,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          HAND_CODEX_EXPAND: 1
         run: .github/e2e/install-codex.sh "$CODEX_VERSION"
       - name: Show the harness binary
         shell: bash

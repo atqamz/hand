@@ -36,10 +36,23 @@ if [ ! -x "$dir/bin/$exe" ] || ! env -u GH_TOKEN "$dir/bin/$exe" --version | gre
     echo "$asset: sha256 ${got%% *}, want $want" >&2
     exit 1
   fi
-  if [ "${asset%.zip}" != "$asset" ]; then unzip -q -o "$asset"; else tar -xzf "$asset"; fi
+  if [ "${asset%.zip}" != "$asset" ]; then
+    if [ -n "${HAND_CODEX_EXPAND:-}" ] || ! command -v unzip >/dev/null; then
+      echo "extracting with Expand-Archive"
+      if command -v pwsh >/dev/null; then ps=pwsh; else ps=powershell; fi
+      # shellcheck disable=SC2016
+      CODEX_ZIP="$(cygpath -w "$asset")" CODEX_DIR="$(cygpath -w "$dir")" \
+        "$ps" -NoProfile -NonInteractive -Command 'Expand-Archive -LiteralPath $env:CODEX_ZIP -DestinationPath $env:CODEX_DIR -Force'
+    else
+      unzip -q -o "$asset"
+    fi
+  else
+    tar -xzf "$asset"
+  fi
   rm -f "$asset"
   mv "codex-$triple${exe#codex}" "bin/$exe"
   chmod +x "bin/$exe"
+  test -f "bin/$exe"
 fi
 env -u GH_TOKEN "$dir/bin/$exe" --version
 if [ -n "${GITHUB_PATH:-}" ]; then
