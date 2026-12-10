@@ -74,7 +74,7 @@ func TestAttemptStartListsItsProjectsScripts(t *testing.T) {
 			t.Fatalf("prompt lacks %q:\n%s", want, prompt)
 		}
 	}
-	if strings.Index(prompt, header) > strings.Index(prompt, "HAND_REPORT_") {
+	if footer := strings.Index(prompt, "When you finish, report to Hand"); footer < 0 || strings.Index(prompt, header) > footer {
 		t.Fatalf("the scripts block is not last before the footer:\n%s", prompt)
 	}
 }
