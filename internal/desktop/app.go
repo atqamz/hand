@@ -2172,6 +2172,7 @@ func discover(connect func() (ReadModel, error), ctx context.Context, wait time.
 	}
 	fleets := m.Fleets()
 	f := found{Model: m, Fleets: fleets}
+	names := map[string]string{}
 	for i := range fleets {
 		if ctx.Err() != nil {
 			break
@@ -2182,12 +2183,16 @@ func discover(connect func() (ReadModel, error), ctx context.Context, wait time.
 		switch {
 		case err == nil && name != "":
 			fleets[i].Name = name
+			names[fleets[i].ID] = name
 		case fleets[i].Host != "":
 		case isAuth(err):
 			f.Auth = true
 		case isOffline(err):
 			f.Offline = true
 		}
+	}
+	if n, ok := m.(interface{ LearnNames(map[string]string) }); ok {
+		n.LearnNames(names)
 	}
 	return f
 }
