@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -267,6 +268,9 @@ func reusableUsage(usage string) string {
 }
 
 func cleanScriptPath(p string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Clean(p)
+	}
 	switch {
 	case isDrivePath(p):
 		return p[:2] + path.Clean("/"+strings.ReplaceAll(p[2:], `\`, "/"))

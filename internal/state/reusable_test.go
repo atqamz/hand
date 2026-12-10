@@ -393,6 +393,9 @@ func TestReusableKeepsAReposWorktreeShapedFile(t *testing.T) {
 
 func TestReusableCleansForeignPathsByTheirOwnSyntax(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("drive paths are native on Windows; this rule keeps a foreign one absolute elsewhere")
+	}
 	for _, tc := range []struct{ in, want string }{
 		{"C:/../x.sh", "C:/x.sh"},
 		{`C:\repo\scripts\..\x.sh`, "C:/repo/x.sh"},
