@@ -1150,25 +1150,35 @@ func scriptsText(entries []state.ScriptEntry, project string, room int) string {
 	}
 	more := "\nMore: hand project scripts " + project
 	limit := min(scriptsBytes, room)
-	if limit < len(scriptsHeader)+len(more)+len(lines[0]) {
-		return ""
-	}
-	limit -= len(more)
-	var b strings.Builder
-	b.WriteString(scriptsHeader)
-	n := 0
-	for _, line := range lines {
-		if n == scriptsCap || b.Len()+len(line) > limit {
-			break
-		}
-		b.WriteString(line)
-		n++
-	}
+	n := scriptLinesFit(lines, limit)
 	if n == 0 {
 		return ""
 	}
-	if n < len(lines) {
+	if n < len(entries) {
+		n = scriptLinesFit(lines, limit-len(more))
+		if n == 0 {
+			return ""
+		}
+	}
+	var b strings.Builder
+	b.WriteString(scriptsHeader)
+	for _, line := range lines[:n] {
+		b.WriteString(line)
+	}
+	if n < len(entries) {
 		b.WriteString(more)
 	}
 	return b.String()
+}
+
+func scriptLinesFit(lines []string, limit int) int {
+	size, n := len(scriptsHeader), 0
+	for _, line := range lines {
+		if n == scriptsCap || size+len(line) > limit {
+			break
+		}
+		size += len(line)
+		n++
+	}
+	return n
 }

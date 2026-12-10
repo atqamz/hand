@@ -101,7 +101,7 @@ func (s *Store) scripts(ctx context.Context, project string, repos map[string]st
 }
 
 func (s *Store) reusableWinners(ctx context.Context, project string) (map[reusableKey]*reusableWinner, error) {
-	q := `SELECT r.id, r.task_id, r.body, r.created_at, t.project FROM report r JOIN task t ON t.id = r.task_id WHERE instr(r.body, 'Reusable:') > 0`
+	q := `SELECT r.id, r.task_id, r.body, r.created_at, t.project FROM report r JOIN task t ON t.id = r.task_id WHERE instr(r.body, 'Reusable') > 0`
 	var args []any
 	if project != "" {
 		q += ` AND t.project = ?`

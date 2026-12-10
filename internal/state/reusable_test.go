@@ -406,3 +406,22 @@ func TestReusableCleansForeignPathsByTheirOwnSyntax(t *testing.T) {
 		}
 	}
 }
+
+func TestReusableFindsAHeadingOnlyReport(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := t.TempDir()
+	s := reusableSetup(t, "app", repo)
+	script := filepath.Join(repo, "check.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reusableTask(t, s, "app", "Heading", "## Reusable\n- "+script+" — run checks")
+	entries, err := s.ProjectScripts(ctx, "app")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries = %+v, %v", entries, err)
+	}
+	if entries[0].Path != script || entries[0].State != ScriptFile {
+		t.Fatalf("entry = %+v", entries[0])
+	}
+}
