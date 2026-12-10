@@ -69,14 +69,50 @@ func RemoveHost(home string) error {
 	return nil
 }
 
+// ErrHostLockBusy is returned by TryHostLock when another process holds the lock.
+var ErrHostLockBusy = errors.New("fleet: host marker lock is held")
+
+var errLockNotHeld = errors.New("fleet: host marker lock returned without holding it")
+
+// lockHeld fails closed: it never returns nil unless f's lock is held.
+func lockHeld(f *os.File, wait bool) error {
+	ok, err := flock.Lock(f, wait)
+	switch {
+	case err != nil:
+		return err
+	case !ok && wait:
+		return errLockNotHeld
+	case !ok:
+		return ErrHostLockBusy
+	}
+	return nil
+}
+
 // WithHostLock serializes a read and a write of the marker with every other
 // host, so a beat cannot clobber a takeover that lands between its read and write.
+// It waits while another process holds the lock: a critical section is one read
+// and one rename, and the kernel drops the lock when its holder exits.
 func WithHostLock(home string, fn func() error) error {
 	f, err := os.OpenFile(filepath.Join(home, hostLock), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err := flock.Lock(f, true); err != nil {
+	if err := lockHeld(f, true); err != nil {
+		_ = f.Close()
+		return err
+	}
+	defer func() { _ = flock.Release(f) }()
+	return fn()
+}
+
+// TryHostLock is WithHostLock without waiting for another process: it returns
+// ErrHostLockBusy rather than blocking.
+func TryHostLock(home string, fn func() error) error {
+	f, err := os.OpenFile(filepath.Join(home, hostLock), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := lockHeld(f, false); err != nil {
 		_ = f.Close()
 		return err
 	}

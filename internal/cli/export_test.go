@@ -99,16 +99,18 @@ func Force(ctx context.Context, env Env, home string) error {
 }
 
 var (
-	HostIdentity = &hostIdentity
-	HostName     = hostName
-	RealIdentity = hostIdentity
-	HostBeat     = &hostBeatEvery
-	ErrHostLost  = errHostLost
+	HostIdentity     = &hostIdentity
+	HostName         = hostName
+	RealIdentity     = hostIdentity
+	HostBeat         = &hostBeatEvery
+	HostReleaseWait  = &hostReleaseWait
+	HostReleaseEvery = &hostReleaseEvery
+	ErrHostLost      = errHostLost
 )
 
 func BeatHost(env Env, home string) error { return (&runner{env: env, home: home}).beatHost() }
 
-func ReleaseHost(env Env, home string) { (&runner{env: env, home: home}).releaseHost() }
+func ReleaseHost(env Env, home string) error { return (&runner{env: env, home: home}).releaseHost() }
 
 func WritePin(env Env, home string) { (&runner{env: env, home: home}).writePin(home) }
 

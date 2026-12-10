@@ -133,7 +133,7 @@ Limits:
 
 ### Which host has the fleet open
 
-The watcher writes `fleet.host` in the fleet folder when it starts and rewrites it every 15 seconds: the host name, the boot id of the running system, the watcher's pid and the time. The file is written to a temporary name and renamed, so it works on exFAT. A beat reads and writes the marker under `.fleet.host.lock`, so it cannot overwrite a marker another host wrote between its read and its write. A clean stop removes it. A fleet with no watcher has no marker, and `hand doctor`, `hand fleet list` and `hand fleet adopt --check` never write it.
+The watcher writes `fleet.host` in the fleet folder when it starts and rewrites it every 15 seconds: the host name, the boot id of the running system, the watcher's pid and the time. The file is written to a temporary name and renamed, so it works on exFAT. A beat reads and writes the marker under `.fleet.host.lock`, so it cannot overwrite a marker another host wrote between its read and its write. A clean stop removes it. `.fleet.host.lock` stays behind after a stop and is inert, because the kernel drops the lock when its holder exits, so it never needs deleting. A fleet with no watcher has no marker, and `hand doctor`, `hand fleet list` and `hand fleet adopt --check` never write it.
 
 The boot id is `/proc/sys/kernel/random/boot_id` on Linux, `kern.bootsessionuuid` on macOS, and on Windows `ticks:<unix second of the boot>`, computed from `GetTickCount64`; two Windows ids are the same boot when they are within 5 seconds. The Windows form moves with the wall clock, so only `fleet.host` uses it, never a pid file.
 
