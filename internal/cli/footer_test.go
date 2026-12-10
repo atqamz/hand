@@ -78,3 +78,30 @@ func TestReportFooterAsksForDeliveredLines(t *testing.T) {
 		}
 	}
 }
+
+func TestReportFooterAsksForReusableLines(t *testing.T) {
+	t.Parallel()
+	const ask = "Name each reusable script on its own `Reusable: <absolute path> — <one-line usage>` line in your report, or `Reusable: none`."
+	if !strings.Contains(scriptNote, ask) {
+		t.Fatalf("scriptNote lacks %q", ask)
+	}
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		footer := reportFooterFor(goos, "/bin/hand")
+		if n := strings.Count(footer, ask); n != 1 {
+			t.Errorf("%s footer has %d reusable sentences, want 1", goos, n)
+		}
+	}
+}
+
+func TestReportFooterStaysUnderCeiling(t *testing.T) {
+	t.Parallel()
+	for goos, exe := range map[string]string{
+		"linux":   "/usr/local/bin/hand",
+		"darwin":  "/usr/local/bin/hand",
+		"windows": `C:\Users\me\bin\hand.exe`,
+	} {
+		if n := len(reportFooterFor(goos, exe)); n > 2800 {
+			t.Errorf("%s footer is %d bytes, want at most 2800", goos, n)
+		}
+	}
+}
