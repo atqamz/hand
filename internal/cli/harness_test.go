@@ -372,12 +372,15 @@ func listerMain(args []string) int {
 
 func fakeMain(args []string) int {
 	p := fakebin.Params()
+	// codexMCPStep gives its helper its own process group, so it can outlive
+	// the terminal kill and rewrite the pid log inside a temp dir the test is
+	// already removing; it is no worker, so it is not recorded.
+	if p["codexmcp"] != "" && len(args) > 0 && args[0] == "mcp" {
+		return codexMCPMain(args)
+	}
 	if out := p["pidout"]; out != "" {
 		marker, _ := luvus.ProcStartMarker(os.Getpid())
 		fakebin.Append(out, strconv.Itoa(os.Getpid())+" "+marker)
-	}
-	if p["codexmcp"] != "" && len(args) > 0 && args[0] == "mcp" {
-		return codexMCPMain(args)
 	}
 	if len(args) > 0 {
 		if out, ok := p["on "+args[0]]; ok {

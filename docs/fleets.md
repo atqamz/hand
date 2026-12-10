@@ -25,6 +25,7 @@ A fleet folder looks like this:
 ├── hand.db            the fleet's state
 ├── fleet.home         the homes this fleet has lived at
 ├── .fleet.home.lock   serialises writes to fleet.home
+├── .fleet.host.lock   serialises reads and writes of fleet.host
 ├── fleet.host         which host has the fleet open; only while a watcher runs
 ├── hand.version       the hand that last opened the fleet
 ├── routing.json       fleet settings
@@ -132,7 +133,7 @@ Limits:
 
 ### Which host has the fleet open
 
-The watcher writes `fleet.host` in the fleet folder when it starts and rewrites it every 15 seconds: the host name, the boot id of the running system, the watcher's pid and the time. The file is written to a temporary name and renamed, so it works on exFAT. A clean stop removes it. A fleet with no watcher has no marker, and `hand doctor`, `hand fleet list` and `hand fleet adopt --check` never write it.
+The watcher writes `fleet.host` in the fleet folder when it starts and rewrites it every 15 seconds: the host name, the boot id of the running system, the watcher's pid and the time. The file is written to a temporary name and renamed, so it works on exFAT. A beat reads and writes the marker under `.fleet.host.lock`, so it cannot overwrite a marker another host wrote between its read and its write. A clean stop removes it. A fleet with no watcher has no marker, and `hand doctor`, `hand fleet list` and `hand fleet adopt --check` never write it.
 
 The boot id is `/proc/sys/kernel/random/boot_id` on Linux, `kern.bootsessionuuid` on macOS, and on Windows `ticks:<unix second of the boot>`, computed from `GetTickCount64`; two Windows ids are the same boot when they are within 5 seconds. The Windows form moves with the wall clock, so only `fleet.host` uses it, never a pid file.
 

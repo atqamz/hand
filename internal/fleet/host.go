@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/boot"
+	"github.com/atqamz/hand/internal/flock"
 )
 
 const (
 	HostFile  = "fleet.host"
 	HostStale = 90 * time.Second
+	hostLock  = ".fleet.host.lock"
 )
 
 type HostMarker struct {
@@ -65,6 +67,21 @@ func RemoveHost(home string) error {
 		return err
 	}
 	return nil
+}
+
+// WithHostLock serializes a read and a write of the marker with every other
+// host, so a beat cannot clobber a takeover that lands between its read and write.
+func WithHostLock(home string, fn func() error) error {
+	f, err := os.OpenFile(filepath.Join(home, hostLock), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := flock.Lock(f, true); err != nil {
+		_ = f.Close()
+		return err
+	}
+	defer func() { _ = flock.Release(f) }()
+	return fn()
 }
 
 func (m HostMarker) SameBoot(self HostMarker) bool {

@@ -157,7 +157,7 @@ A fleet home holds:
 - `scratch/`: each attempt's scratch folder, `scratch/tN-aM` (see Scratch);
 - `board.token`, made the first time the board serves the fleet;
 - `fleet.home`: the homes the fleet has lived at, with `.fleet.home.lock` beside it, which serialises its writes;
-- `fleet.host`: the [host marker](#host-marker), present while a watcher runs;
+- `fleet.host`: the [host marker](#host-marker), present while a watcher runs, with `.fleet.host.lock` beside it, which serialises its reads and writes;
 - `hand.version`: the [version pin](#version-pin);
 - run-time files such as `luvus/`, `locks/`, `backups/`, `cache/`, `watch.lock` and `watch.log`.
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -30,7 +31,7 @@ func asHost(t *testing.T, name, boot string) {
 func putMarker(t *testing.T, h *harness, host, boot string, age time.Duration) {
 	t.Helper()
 	m := fleet.HostMarker{Host: host, Boot: boot, PID: 31337, At: h.clock().Add(-age)}
-	if err := fleet.WriteHost(h.home, m); err != nil {
+	if err := fleet.WithHostLock(h.home, func() error { return fleet.WriteHost(h.home, m) }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -366,6 +367,38 @@ func TestBeatHostKeepsOneMarkerAndNoticesATakeover(t *testing.T) {
 	cli.ReleaseHost(env, h.home)
 	if markerBytes(t, h) == nil {
 		t.Fatal("release removed a marker of another process")
+	}
+}
+
+func TestBeatWaitsForTheMarkerLock(t *testing.T) {
+	h, _, _ := initMoveFleet(t)
+	asHost(t, "desk", "boot-b")
+	env := h.env(&bytes.Buffer{}, &bytes.Buffer{})
+	held, release, written := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		if err := fleet.WithHostLock(h.home, func() error {
+			close(held)
+			<-release
+			defer close(written)
+			return fleet.WriteHost(h.home, fleet.HostMarker{Host: "bench", Boot: "boot-x", PID: 31337, At: h.clock()})
+		}); err != nil {
+			t.Errorf("hold the marker lock: %v", err)
+		}
+	}()
+	<-held
+	done := make(chan error, 1)
+	go func() { done <- cli.BeatHost(env, h.home) }()
+	select {
+	case err := <-done:
+		close(release)
+		<-written
+		t.Fatalf("the beat wrote the marker while another host held the lock: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	<-written
+	if err := <-done; !errors.Is(err, cli.ErrHostLost) {
+		t.Fatalf("beat after the takeover = %v", err)
 	}
 }
 
