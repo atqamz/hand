@@ -208,6 +208,8 @@ jobs:
       - name: Install Luvus
         if: needs.detect-changes.outputs.go == 'true'
         shell: bash
+        env:
+          HAND_LUVUS_EXPAND: 1
         run: |
           set -eu
           version=$(sed -n 's/^const Tested = "\(.*\)"$/\1/p' internal/luvus/pin.go)
@@ -225,7 +227,16 @@ jobs:
             done
           done
           sha256sum -c "$name.sha256"
-          unzip -q "$name.zip"
+          if [ -n "${HAND_LUVUS_EXPAND:-}" ] || ! command -v unzip >/dev/null; then
+            echo "extracting with Expand-Archive"
+            if command -v pwsh >/dev/null; then ps=pwsh; else ps=powershell; fi
+            # shellcheck disable=SC2016
+            LUVUS_ZIP="$(cygpath -w "$name.zip")" LUVUS_DIR="$(cygpath -w "$dir")" \
+              "$ps" -NoProfile -NonInteractive -Command 'Expand-Archive -LiteralPath $env:LUVUS_ZIP -DestinationPath $env:LUVUS_DIR -Force'
+          else
+            unzip -q "$name.zip"
+          fi
+          test -f luvus.exe
           cygpath -w "$dir" >> "$GITHUB_PATH"
       - run: go test -timeout 30m ./...
         if: needs.detect-changes.outputs.go == 'true'
