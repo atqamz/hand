@@ -486,6 +486,23 @@ func TestARevokeSendsTheExactTargetAfterAConfirmation(t *testing.T) {
 	}
 }
 
+func TestRevokeEverywhereLeavesTheModelOneRequestAfterAConfirmation(t *testing.T) {
+	m := phoneFixture(t)
+	_, tt := phoneTester(t, m, false)
+	pressBottom(t, tt, "Revoke Pixel 8 everywhere")
+	if len(m.revokes) != 0 {
+		t.Fatalf("the press revoked before the confirmation: %+v", m.revokes)
+	}
+	mustText(t, tt, "Revoke now")
+	click(t, tt, "Revoke now")
+	tt.Frame()
+	want := desktop.PhoneRevokeRequest{Phone: "ph-pixel"}
+	if len(m.revokes) != 1 || m.revokes[0] != want {
+		t.Fatalf("revokes = %+v, want one request for every fleet %+v", m.revokes, want)
+	}
+	mustNotText(t, tt, "Revoke now")
+}
+
 func TestARevokeUpdatesTheList(t *testing.T) {
 	m := phoneFixture(t)
 	_, tt := phoneTester(t, m, false)

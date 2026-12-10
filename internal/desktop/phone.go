@@ -91,7 +91,15 @@ type PhoneRevokeRequest struct {
 
 func (c *HTTPClient) Phone(ctx context.Context, fleet string) (Phone, error) {
 	var out Phone
-	_, err := c.get(ctx, fleet, "/phone", &out)
+	token, err := c.prepare(ctx, fleet)
+	if err != nil {
+		return out, err
+	}
+	extra, err := c.fleetCookies(ctx, fleet, token)
+	if err != nil {
+		return out, err
+	}
+	_, err = c.getAsExtra(ctx, fleet, token, "/phone", &out, extra)
 	return out, err
 }
 
@@ -105,7 +113,15 @@ func (c *HTTPClient) PhoneRevoke(ctx context.Context, fleet string, req PhoneRev
 
 func (c *HTTPClient) phoneAct(ctx context.Context, fleet, path string, body any) (Phone, error) {
 	var out Phone
-	env, err := c.post(ctx, fleet, path, body, &out)
+	token, err := c.prepare(ctx, fleet)
+	if err != nil {
+		return out, err
+	}
+	extra, err := c.fleetCookies(ctx, fleet, token)
+	if err != nil {
+		return out, err
+	}
+	env, err := c.postExtra(ctx, fleet, path, body, &out, extra)
 	out.Receipt, out.Warn = env.Receipt, env.Warn
 	return out, err
 }
