@@ -159,7 +159,9 @@ func cmdWatch(r *runner, args []string) error {
 	defer func() {
 		lost(nil)
 		<-beating
-		r.releaseHost()
+		if err := r.releaseHost(); err != nil {
+			fmt.Fprintf(r.env.Stderr, "warning: cannot clear %s: %v; the next host to open this fleet takes over\n", filepath.Join(r.home, fleet.HostFile), err)
+		}
 	}()
 	r.exits = &exitLog{m: map[string]exitRecord{}}
 	r.screens = &screenLog{m: map[int64]string{}}

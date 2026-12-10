@@ -402,6 +402,77 @@ func TestBeatWaitsForTheMarkerLock(t *testing.T) {
 	}
 }
 
+func TestReleaseHostWaitsForAShortLivedLockHolder(t *testing.T) {
+	h, _, _ := initMoveFleet(t)
+	asHost(t, "desk", "boot-b")
+	env := h.env(&bytes.Buffer{}, &bytes.Buffer{})
+	if err := cli.BeatHost(env, h.home); err != nil {
+		t.Fatal(err)
+	}
+	setWait(t, cli.HostReleaseWait, 2*time.Second)
+	setWait(t, cli.HostReleaseEvery, 5*time.Millisecond)
+	held, release := make(chan struct{}), make(chan struct{})
+	holding := make(chan error, 1)
+	go func() {
+		holding <- fleet.WithHostLock(h.home, func() error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	released := make(chan error, 1)
+	go func() { released <- cli.ReleaseHost(env, h.home) }()
+	time.Sleep(25 * time.Millisecond)
+	close(release)
+	if err := <-holding; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-released; err != nil {
+		t.Fatalf("release after the lock freed = %v", err)
+	}
+	if markerBytes(t, h) != nil {
+		t.Fatal("release left this watcher's marker")
+	}
+}
+
+func TestReleaseHostLeavesTheMarkerWhenTheLockCannotBeTaken(t *testing.T) {
+	h, _, _ := initMoveFleet(t)
+	asHost(t, "desk", "boot-b")
+	env := h.env(&bytes.Buffer{}, &bytes.Buffer{})
+	if err := cli.BeatHost(env, h.home); err != nil {
+		t.Fatal(err)
+	}
+	setWait(t, cli.HostReleaseWait, 40*time.Millisecond)
+	setWait(t, cli.HostReleaseEvery, 5*time.Millisecond)
+	held, release := make(chan struct{}), make(chan struct{})
+	holding := make(chan error, 1)
+	go func() {
+		holding <- fleet.WithHostLock(h.home, func() error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	if err := cli.ReleaseHost(env, h.home); !errors.Is(err, fleet.ErrHostLockBusy) {
+		t.Fatalf("release behind a held lock = %v; want ErrHostLockBusy", err)
+	}
+	if markerBytes(t, h) == nil {
+		t.Fatal("release removed the marker without the lock")
+	}
+	close(release)
+	if err := <-holding; err != nil {
+		t.Fatal(err)
+	}
+	if err := cli.ReleaseHost(env, h.home); err != nil {
+		t.Fatal(err)
+	}
+	if markerBytes(t, h) != nil {
+		t.Fatal("release left this watcher's marker once the lock was free")
+	}
+}
+
 func TestWatchHoldsTheMarkerAndStopsWhenAnotherHostTakesOver(t *testing.T) {
 	asHost(t, "desk", "boot-b")
 	old := *cli.HostBeat

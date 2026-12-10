@@ -89,7 +89,7 @@ func lockHomes(home string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := flock.Lock(f, true); err != nil {
+	if err := lockHeld(f, true); err != nil {
 		_ = f.Close()
 		return nil, err
 	}

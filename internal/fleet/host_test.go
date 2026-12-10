@@ -127,3 +127,29 @@ func TestSameMachineToleratesWindowsTickDrift(t *testing.T) {
 		t.Fatal("a Windows boot an hour apart read as the same machine")
 	}
 }
+
+func TestTryHostLockFailsClosed(t *testing.T) {
+	home := t.TempDir()
+	held, release := make(chan struct{}), make(chan struct{})
+	holding := make(chan error, 1)
+	go func() {
+		holding <- fleet.WithHostLock(home, func() error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	ran := false
+	err := fleet.TryHostLock(home, func() error { ran = true; return nil })
+	close(release)
+	if herr := <-holding; herr != nil {
+		t.Fatal(herr)
+	}
+	if !errors.Is(err, fleet.ErrHostLockBusy) || ran {
+		t.Fatalf("TryHostLock while held = %v, ran %v; want ErrHostLockBusy and no call", err, ran)
+	}
+	if err := fleet.TryHostLock(home, func() error { ran = true; return nil }); err != nil || !ran {
+		t.Fatalf("TryHostLock after the release = %v, ran %v", err, ran)
+	}
+}

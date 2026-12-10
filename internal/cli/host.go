@@ -17,8 +17,10 @@ import (
 )
 
 var (
-	hostBeatEvery = 15 * time.Second
-	hostIdentity  = func() (string, string) {
+	hostBeatEvery    = 15 * time.Second
+	hostReleaseWait  = time.Second
+	hostReleaseEvery = 20 * time.Millisecond
+	hostIdentity     = func() (string, string) {
 		return hostName(), boot.ID()
 	}
 	errHostLost = fmt.Errorf("%w: another host took this fleet over", state.ErrConflict)
@@ -113,14 +115,27 @@ func (r *runner) beatHost() error {
 	})
 }
 
-func (r *runner) releaseHost() {
-	_ = fleet.WithHostLock(r.home, func() error {
-		m, found, err := fleet.ReadHost(r.home)
-		if err == nil && found && m.PID == os.Getpid() && m.SameMachine(r.selfHost()) {
-			return fleet.RemoveHost(r.home)
+// releaseHost clears this watcher's marker. It never removes the marker without
+// the lock: a failed lock means another process is inside the critical section,
+// and removing the marker unlocked could delete one that host just wrote.
+func (r *runner) releaseHost() error {
+	deadline := time.Now().Add(hostReleaseWait)
+	for {
+		err := fleet.TryHostLock(r.home, func() error {
+			m, found, err := fleet.ReadHost(r.home)
+			if err != nil {
+				return err
+			}
+			if found && m.PID == os.Getpid() && m.SameMachine(r.selfHost()) {
+				return fleet.RemoveHost(r.home)
+			}
+			return nil
+		})
+		if !errors.Is(err, fleet.ErrHostLockBusy) || !time.Now().Before(deadline) {
+			return err
 		}
-		return nil
-	})
+		time.Sleep(hostReleaseEvery)
+	}
 }
 
 func (r *runner) heartbeat(ctx context.Context, lost context.CancelCauseFunc) {
