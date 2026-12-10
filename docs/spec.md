@@ -41,6 +41,8 @@ The operator evaluated kunchenguid/firstmate (same concept: one liaison agent ru
 
 A skill is a **manual**: a sequence of steps an agent follows, with the commands or files each step touches and the stop condition. Facts that only describe a domain belong in `AGENTS.md` or a skill's `references/` folder, and a skill that is only a reading list is moved there or dropped. `hand skills list|add|update|remove|outdated|sync|propose` installs, checks, refreshes and proposes skills on the [Agent Skills](https://agentskills.io/specification) format; Hand needs no Node and no `npx skills`, and its lock is the one `npx skills` reads.
 
+A reusable script is a command a worker ran more than once, named in its report as a [reusable entry](vocabulary.md#reusable-entry). `hand project scripts [NAME]` prints the ones the reports of a project name, the newest report per path, with each path's state: `file`, `missing`, `outside` or `worktree`. Hand keeps no list of its own and never writes `memory/projects/*.md`; it reads the report bodies when asked. `hand attempt start` appends up to 12 of the task project's scripts that are still regular files to the brief, under a header that calls them data and not an instruction, and ends the block with `More: hand project scripts PROJECT` when it left any out.
+
 **Scopes.** `hand skills` acts on one scope, chosen by the flag or by where it runs:
 
 | Scope | Flag | Lands in | Lock and subscription | Reaches |

@@ -19,11 +19,12 @@ import (
 )
 
 var projectCommands = map[string]handler{
-	"add":   cmdProjectAdd,
-	"list":  cmdProjectList,
-	"trust": cmdProjectTrust,
-	"note":  cmdProjectNote,
-	"notes": cmdProjectNotes,
+	"add":     cmdProjectAdd,
+	"list":    cmdProjectList,
+	"trust":   cmdProjectTrust,
+	"note":    cmdProjectNote,
+	"notes":   cmdProjectNotes,
+	"scripts": cmdProjectScripts,
 }
 
 func init() {
@@ -184,6 +185,52 @@ func cmdProjectNotes(r *runner, args []string) error {
 	}
 	var d toon.Doc
 	d.Text("notes", string(b))
+	return r.print(&d)
+}
+
+func cmdProjectScripts(r *runner, args []string) error {
+	fs := flags("project scripts")
+	if err := fs.Parse(args); err != nil {
+		return helpOr(fs, err, usageError{fmt.Sprintf("project scripts: %v", err)})
+	}
+	if fs.NArg() > 1 {
+		return usageError{fmt.Sprintf("project scripts: want at most 1 argument, got %d", fs.NArg())}
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := r.ctx()
+	var entries []state.ScriptEntry
+	if fs.NArg() == 1 {
+		name := fs.Arg(0)
+		if name == "" {
+			return usageError{"project scripts: the project name is empty"}
+		}
+		p, err := projectByName(ctx, st, name)
+		if err != nil {
+			return err
+		}
+		if entries, err = st.ProjectScripts(ctx, p.Name); err != nil {
+			return err
+		}
+	} else {
+		entries, err = st.AllProjectScripts(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	var d toon.Doc
+	if len(entries) == 0 {
+		d.Field("scripts", "no reusable scripts")
+		return r.print(&d)
+	}
+	rows := make([][]string, 0, len(entries))
+	for _, e := range entries {
+		rows = append(rows, []string{e.Project, e.Path, e.Usage, state.TaskRef(e.TaskID), state.ReportRef(e.ReportID), e.State})
+	}
+	d.Rows("scripts", []string{"project", "path", "usage", "task", "report", "state"}, rows)
 	return r.print(&d)
 }
 

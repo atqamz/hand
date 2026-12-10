@@ -51,6 +51,10 @@ func TestReportFooterAsksToScriptRepeats(t *testing.T) {
 			t.Errorf("scriptNote lacks %q", want)
 		}
 	}
+	const ask = "Name each reusable script on its own `Reusable: <absolute path> — <one-line usage>` line in your report, or `Reusable: none`."
+	if !strings.HasSuffix(strings.TrimSpace(scriptNote), ask) {
+		t.Errorf("scriptNote does not end with %q", ask)
+	}
 	for _, goos := range []string{"linux", "windows"} {
 		footer := reportFooterFor(goos, "/bin/hand")
 		if n := strings.Count(footer, scriptNote); n != 1 {
