@@ -410,18 +410,18 @@ func found(name string, dirs []string) []string {
 }
 
 type box struct {
-	name, dir, home, root, fleet, tmp, bin string
+	name, dir, home, root, fleet, second, tmp, bin string
 }
 
 func newBox(t *testing.T, name string) *box {
 	t.Helper()
 	c := enabled(t)
 	d := filepath.Join(c.tmp, name)
-	b := &box{name: name, dir: d, home: filepath.Join(d, "home"), root: filepath.Join(d, "sh"), fleet: filepath.Join(d, "fleet"), tmp: filepath.Join(d, "tmp"), bin: c.bin}
+	b := &box{name: name, dir: d, home: filepath.Join(d, "home"), root: filepath.Join(d, "sh"), fleet: filepath.Join(d, "fleet"), second: filepath.Join(d, "second"), tmp: filepath.Join(d, "tmp"), bin: c.bin}
 	if err := os.RemoveAll(d); err != nil {
 		t.Fatal(err)
 	}
-	dirs := []string{b.home, b.tmp, b.fleet}
+	dirs := []string{b.home, b.tmp, b.fleet, b.second}
 	if win {
 		dirs = append(dirs, filepath.Join(b.home, "AppData", "Local"), filepath.Join(b.home, "AppData", "Roaming"))
 	}
@@ -434,9 +434,15 @@ func newBox(t *testing.T, name string) *box {
 		if t.Failed() {
 			b.diagnostics(t)
 		}
-		if exists(filepath.Join(b.bin, "hand"+exe)) && exists(b.fleet) {
-			b.handWith(t, opts{}, "board", "stop")
-			b.handWith(t, opts{}, "watch", "stop")
+		if !exists(filepath.Join(b.bin, "hand"+exe)) {
+			return
+		}
+		for _, home := range []string{b.fleet, b.second} {
+			if !exists(home) {
+				continue
+			}
+			b.handWith(t, handOpts{cwd: home}, "board", "stop")
+			b.handWith(t, handOpts{cwd: home}, "watch", "stop")
 		}
 	})
 	return b
