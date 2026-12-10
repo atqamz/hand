@@ -225,7 +225,11 @@ jobs:
             done
           done
           sha256sum -c "$name.sha256"
-          unzip -q "$name.zip"
+          if command -v unzip >/dev/null; then
+            unzip -q "$name.zip"
+          else
+            powershell -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$(cygpath -w "$name.zip")' -DestinationPath '$(cygpath -w "$dir")' -Force"
+          fi
           cygpath -w "$dir" >> "$GITHUB_PATH"
       - run: go test -timeout 30m ./...
         if: needs.detect-changes.outputs.go == 'true'

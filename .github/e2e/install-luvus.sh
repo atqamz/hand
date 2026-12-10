@@ -23,7 +23,16 @@ if [ ! -x luvus ] && [ ! -x luvus.exe ]; then
     done
   done
   if command -v sha256sum >/dev/null; then sha256sum -c "$name.sha256"; else shasum -a 256 -c "$name.sha256"; fi
-  if [ "$ext" = zip ]; then unzip -q "$name.zip"; else tar -xzf "$name.tar.gz"; chmod +x luvus; fi
+  if [ "$ext" = zip ]; then
+    if command -v unzip >/dev/null; then
+      unzip -q "$name.zip"
+    else
+      powershell -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$(cygpath -w "$name.zip")' -DestinationPath '$(cygpath -w "$dir")' -Force"
+    fi
+  else
+    tar -xzf "$name.tar.gz"
+    chmod +x luvus
+  fi
   rm -f "$name.$ext" "$name.sha256"
 fi
 if [ "$ext" = zip ]; then ./luvus.exe --version; else ./luvus --version; fi
