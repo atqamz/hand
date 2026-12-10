@@ -527,6 +527,46 @@ func TestARevokeThatSkippedAFleetDoesNotClaimSuccessAlone(t *testing.T) {
 	}
 }
 
+func TestAScopedRevokeDoesNotWarnAboutAFleetItNeverContacted(t *testing.T) {
+	const sentence = "Revoked in kiln."
+	m := phoneFixture(t)
+	d := m.data
+	d.Revoke = &desktop.PhoneRevoked{Revoked: []desktop.PhoneFleetRef{{ID: secondID, Name: "kiln"}}}
+	d.Receipt = sentence
+	d.Unverified = []string{"forge"}
+	m.revokeOut = &d
+	_, tt := phoneTester(t, m, false)
+	pressBottom(t, tt, "Revoke Pixel 8 in kiln")
+	click(t, tt, "Revoke now")
+	tt.Frame()
+	scrollToBottom(tt)
+	mustText(t, tt, sentence)
+	mustNotText(t, tt, sentence+" forge could not be verified, so its Companion may still be signed in.")
+	if len(m.revokes) != 1 || m.revokes[0] != (desktop.PhoneRevokeRequest{Phone: "ph-pixel", Fleet: secondID}) {
+		t.Fatalf("revokes = %+v, want one request for the fleet named", m.revokes)
+	}
+}
+
+func TestAByIDRevokeDoesNotWarnAboutAFleetItNeverContacted(t *testing.T) {
+	const sentence = "Revoked in golden."
+	m := phoneFixture(t)
+	d := m.data
+	d.Revoke = &desktop.PhoneRevoked{Revoked: []desktop.PhoneFleetRef{{ID: fleetID, Name: "golden"}}}
+	d.Receipt = sentence
+	d.Unverified = []string{"kiln"}
+	m.revokeOut = &d
+	_, tt := phoneTester(t, m, false)
+	pressBottom(t, tt, "Revoke Old tablet")
+	click(t, tt, "Revoke now")
+	tt.Frame()
+	scrollToBottom(tt)
+	mustText(t, tt, sentence)
+	mustNotText(t, tt, sentence+" kiln could not be verified, so its Companion may still be signed in.")
+	if len(m.revokes) != 1 || m.revokes[0] != (desktop.PhoneRevokeRequest{ID: 7}) {
+		t.Fatalf("revokes = %+v, want one request for the record's fleet", m.revokes)
+	}
+}
+
 func TestARevokeUpdatesTheList(t *testing.T) {
 	m := phoneFixture(t)
 	_, tt := phoneTester(t, m, false)

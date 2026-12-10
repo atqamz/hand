@@ -356,7 +356,7 @@ func phoneRevokeNote(req PhoneRevokeRequest, d Phone) *phoneNote {
 		again = "Revoke"
 	}
 	skipped := ""
-	if len(d.Unverified) > 0 {
+	if req.Fleet == "" && req.ID == 0 && len(d.Unverified) > 0 {
 		own := "its"
 		if len(d.Unverified) > 1 {
 			own = "their"
@@ -377,8 +377,6 @@ func phoneRevokeNote(req PhoneRevokeRequest, d Phone) *phoneNote {
 		text := skipped
 		if len(done) > 0 {
 			text = "Revoked in " + joinNames(done) + ". " + skipped
-		} else if d.Receipt != "" {
-			text = d.Receipt + " " + skipped
 		}
 		return &phoneNote{text: text, warn: true, again: &req, label: again}
 	case d.Receipt != "":

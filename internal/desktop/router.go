@@ -185,6 +185,14 @@ func (r *Router) HostsErr() error { return r.hostErr }
 
 func (r *Router) Fleets() []Fleet { return append([]Fleet(nil), r.fleets...) }
 
+func (r *Router) LearnNames(names map[string]string) {
+	for _, m := range r.members {
+		if n, ok := m.model.(interface{ LearnNames(map[string]string) }); ok {
+			n.LearnNames(names)
+		}
+	}
+}
+
 func (r *Router) of(fleet string) ReadModel {
 	if m, ok := r.byFleet[fleet]; ok {
 		return m.model

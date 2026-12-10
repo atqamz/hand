@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -205,5 +207,145 @@ func TestAFleetWhoseProofIsRefusedIsLeftOutOfTheCompanionRead(t *testing.T) {
 				t.Fatalf("unverified = %v, want kiln", got.Unverified)
 			}
 		})
+	}
+}
+
+func writeLocalFleets(t *testing.T, tokens map[string]string, base string) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "index"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for id, token := range tokens {
+		home := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(home, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, "hand.db"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			if err := os.WriteFile(filepath.Join(home, "board.token"), []byte(token+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(root, "index", id), []byte(home+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "board.addr"), []byte(strings.TrimPrefix(base, "http://")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func localCompanionServer(t *testing.T, tokens, names map[string]string, refuse func(string) int) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, tail, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		envelope := func(data string) {
+			io.WriteString(w, `{"version":1,"fleet":{"id":"`+id+`","name":"`+names[id]+`"},"cursor":"c","generated_at":"x","data":`+data+`}`)
+		}
+		switch "/" + tail {
+		case "/proof":
+			if code := refuse(id); code != 0 {
+				w.WriteHeader(code)
+				return
+			}
+			mac := hmac.New(sha256.New, []byte(tokens[id]))
+			mac.Write([]byte(r.URL.Query().Get("nonce")))
+			io.WriteString(w, hex.EncodeToString(mac.Sum(nil)))
+		case "/api/v1/status":
+			if names[id] == "" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			envelope(`{}`)
+		default:
+			envelope(`{"fleets":[],"devices":[]}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func localClient(t *testing.T, tokens, names map[string]string, refuse func(string) int) *desktop.HTTPClient {
+	t.Helper()
+	root := writeLocalFleets(t, tokens, localCompanionServer(t, tokens, names, refuse))
+	c, err := desktop.NewLocal(func(key string) string {
+		if key == "SECONDHAND_HOME" {
+			return root
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := desktop.New(func() (desktop.ReadModel, error) { return c, nil })
+	app.Refresh()
+	return c
+}
+
+func namedFleet(c *desktop.HTTPClient, id string) string {
+	for _, f := range c.Fleets() {
+		if f.ID == id {
+			return f.Name
+		}
+	}
+	return ""
+}
+
+func TestAnUnverifiedFleetIsNamedByItsDiscoveredName(t *testing.T) {
+	tokens := map[string]string{fleetID: testToken, secondID: secondToken}
+	names := map[string]string{fleetID: "golden", secondID: "kiln"}
+	var mu sync.Mutex
+	refused := ""
+	c := localClient(t, tokens, names, func(id string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		if id == refused {
+			return http.StatusNotFound
+		}
+		return 0
+	})
+	if got := namedFleet(c, secondID); got != "kiln" {
+		t.Fatalf("the discovered fleet is named %q, want the board's name", got)
+	}
+	mu.Lock()
+	refused = secondID
+	mu.Unlock()
+	got, err := c.Phone(context.Background(), fleetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Unverified) != 1 || got.Unverified[0] != "kiln" {
+		t.Fatalf("unverified = %v, want the name the page shows", got.Unverified)
+	}
+}
+
+func TestAnUnverifiedFleetWithoutADiscoveredNameIsNamedByItsID(t *testing.T) {
+	tokens := map[string]string{fleetID: testToken, secondID: ""}
+	names := map[string]string{fleetID: "golden", secondID: "kiln"}
+	c := localClient(t, tokens, names, func(string) int { return 0 })
+	if got := namedFleet(c, secondID); got != secondID {
+		t.Fatalf("the tokenless fleet is named %q, want its id", got)
+	}
+	got, err := c.Phone(context.Background(), fleetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Unverified) != 1 || got.Unverified[0] != secondID {
+		t.Fatalf("unverified = %v, want the fleet's id when it has no name", got.Unverified)
+	}
+}
+
+func TestTheRouterHandsDiscoveredNamesToTheClientsItReads(t *testing.T) {
+	tokens := map[string]string{fleetID: testToken, secondID: secondToken}
+	c := localClient(t, tokens, map[string]string{fleetID: "golden", secondID: "kiln"}, func(string) int { return 0 })
+	r := desktop.NewRouter(c)
+	r.LearnNames(map[string]string{secondID: "forge"})
+	if got := namedFleet(c, secondID); got != "forge" {
+		t.Fatalf("the client reads the fleet as %q, want the name the router handed on", got)
 	}
 }

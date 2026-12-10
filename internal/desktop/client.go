@@ -210,7 +210,19 @@ func (c *HTTPClient) cookie(fleet string) string {
 }
 
 func (c *HTTPClient) Fleets() []Fleet {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return append([]Fleet(nil), c.Known...)
+}
+
+func (c *HTTPClient) LearnNames(names map[string]string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.Known {
+		if name := names[c.Known[i].ID]; name != "" {
+			c.Known[i].Name = name
+		}
+	}
 }
 
 func NewLocal(getenv func(string) string) (*HTTPClient, error) {
@@ -1020,7 +1032,7 @@ func (c *HTTPClient) Attention(ctx context.Context) ([]FleetSignal, error) {
 	tokens := map[string]string{}
 	var order []string
 	var out []FleetSignal
-	for _, f := range c.Known {
+	for _, f := range c.Fleets() {
 		if !fleetIDShape.MatchString(f.ID) {
 			continue
 		}
@@ -1170,7 +1182,7 @@ func (c *HTTPClient) fleetCookies(ctx context.Context, current, token string) ([
 		return cookies, nil, nil
 	}
 	var unverified []string
-	for _, f := range c.Known {
+	for _, f := range c.Fleets() {
 		if f.ID == current || !fleetIDShape.MatchString(f.ID) {
 			continue
 		}
