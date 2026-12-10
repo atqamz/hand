@@ -267,9 +267,9 @@ func TestReplacePathFindsJSONEscapedBackslashes(t *testing.T) {
 	escapedTo := strings.ReplaceAll(to, `\`, `\\`)
 	in := `["--dir","` + escapedFrom + `\\reports","` + escapedFrom + `x"]`
 	want := `["--dir","` + escapedTo + `\\reports","` + escapedFrom + `x"]`
-	got, n := replacePath(in, escapedFrom, escapedTo)
+	got, n := replacePathSep(in, escapedFrom, escapedTo, false, "")
 	if got != want || n != 1 {
-		t.Fatalf("replacePath = %q, %d; want %q, 1", got, n, want)
+		t.Fatalf("replacePathSep = %q, %d; want %q, 1", got, n, want)
 	}
 }
 

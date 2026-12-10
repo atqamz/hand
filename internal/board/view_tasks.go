@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"slices"
 	"strconv"
@@ -79,16 +78,6 @@ func (b *Board) buildTasks(ctx context.Context, q url.Values, f facts) (tasksVie
 	if err != nil {
 		return v, err
 	}
-	known := map[int64]bool{}
-	exists := func(id int64) bool {
-		ok, seen := known[id]
-		if !seen {
-			_, err := b.st.Task(ctx, id)
-			ok = !errors.Is(err, state.ErrNotFound)
-			known[id] = ok
-		}
-		return ok
-	}
 	for _, status := range groups {
 		g := taskGroup{Name: strings.ToUpper(status[:1]) + status[1:], Count: counts[status]}
 		for _, c := range checks[:shown] {
@@ -97,18 +86,18 @@ func (b *Board) buildTasks(ctx context.Context, q url.Values, f facts) (tasksVie
 			}
 		}
 		if len(g.Checks) > 0 {
-			g.Checks = nest(g.Checks, subs, exists)
+			g.Checks = nest(g.Checks, subs)
 			v.Groups = append(v.Groups, g)
 		}
 	}
 	if recent := checks[shown:]; len(recent) > 0 {
-		v.Groups = append(v.Groups, taskGroup{Name: "Finished", Count: counts[state.StatusDone] + counts[state.StatusAbandoned], Checks: nest(recent, subs, exists)})
+		v.Groups = append(v.Groups, taskGroup{Name: "Finished", Count: counts[state.StatusDone] + counts[state.StatusAbandoned], Checks: nest(recent, subs)})
 	}
 	v.Hidden, v.FinishedCount = total-shown, counts[state.StatusDone]+counts[state.StatusAbandoned]
 	return v, nil
 }
 
-func nest(checks []check, subs map[int64]int, exists func(int64) bool) []check {
+func nest(checks []check, subs map[int64]int) []check {
 	shown := make(map[int64]bool, len(checks))
 	for _, c := range checks {
 		shown[c.Task.ID] = true

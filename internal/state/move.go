@@ -820,14 +820,6 @@ func moveIsTo(v, to string) bool {
 	return foldHome() && sameHome(v, to)
 }
 
-func replacePath(s, from, to string) (string, int) {
-	return replacePathFold(s, from, to, false)
-}
-
-func replacePathFold(s, from, to string, fold bool) (string, int) {
-	return replacePathSep(s, from, to, fold, "")
-}
-
 func replacePathSep(s, from, to string, fold bool, sep string) (string, int) {
 	if s == "" || from == "" {
 		return s, 0

@@ -116,7 +116,7 @@ func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView) (nee
 		}
 		add(waiting{Kind: "kept", Ref: state.AttemptRef(a.ID), Title: "Worktree kept: " + a.Kept, Task: t, Attempt: &a})
 	}
-	if text, _ := b.artifactWarning(); text != "" {
+	if text := b.artifactWarning(); text != "" {
 		add(waiting{Kind: "artifacts", Title: text})
 	}
 	unread, err := b.st.Reports(ctx, state.ReportFilter{Unacked: true, Oldest: true}, maxWaits)

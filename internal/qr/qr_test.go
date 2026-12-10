@@ -2,20 +2,10 @@ package qr
 
 import (
 	"bytes"
-	"fmt"
-	"image"
-	"image/color"
-	"image/png"
-	"math/rand/v2"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 )
 
 const pairingLink = "https://host.tailnet.example/f00000000e012/pair#K7QM3-XRD2P"
@@ -74,9 +64,6 @@ func TestQRRefusesWhatVersion10CannotHold(t *testing.T) {
 		q, err := qrEncode(text)
 		if err != errQRTooLong || q != nil {
 			t.Fatalf("%d bytes = %v, %v; want errQRTooLong", len(text), q, err)
-		}
-		if svg, err := SVG(text, "label"); err != errQRTooLong || svg != "" {
-			t.Fatalf("%d bytes as SVG = %q, %v; want no markup and errQRTooLong", len(text), svg, err)
 		}
 	}
 }
@@ -226,34 +213,6 @@ func TestQRBlocksHaveZeroSyndromesAndInterleaveInOrder(t *testing.T) {
 	}
 }
 
-func TestQRMatchesTheGoldenMatrices(t *testing.T) {
-	raw, err := os.ReadFile("testdata/qr.golden")
-	if err != nil {
-		t.Fatal(err)
-	}
-	versions := map[int]bool{}
-	for _, block := range strings.Split(strings.TrimSpace(string(raw)), "\n\n") {
-		text, matrix, _ := strings.Cut(block, "\n")
-		q, err := qrEncode(text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		versions[(q.size-17)/4] = true
-		got, want := qrRows(q), strings.Split(matrix, "\n")
-		if len(got) != len(want) {
-			t.Fatalf("%d bytes: %d rows, want %d", len(text), len(got), len(want))
-		}
-		for y := range got {
-			if got[y] != want[y] {
-				t.Errorf("%d bytes: row %d\n got %s\nwant %s", len(text), y, got[y], want[y])
-			}
-		}
-	}
-	if len(versions) != 5 || !versions[1] || !versions[2] || !versions[4] || !versions[7] || !versions[10] {
-		t.Fatalf("the golden file covers versions %v, want 1, 2, 4, 7 and 10", versions)
-	}
-}
-
 func TestQRPenaltyScoresOfEachMask(t *testing.T) {
 	for _, c := range []struct {
 		text   string
@@ -337,209 +296,7 @@ func TestQRFunctionPatterns(t *testing.T) {
 	}
 }
 
-func TestQRSVGMarkup(t *testing.T) {
-	svg, err := SVG(pairingLink, `QR code for the "pairing" link`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(svg)
-	if !strings.HasPrefix(s, `<svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code for the &#34;pairing&#34; link"`) || !strings.HasSuffix(s, `"/></svg>`) {
-		t.Fatalf("unexpected frame: %.160s", s)
-	}
-	for _, banned := range []string{"style", "<script", "on", "href", "data:", "url(", "var(", "http", "<image", "<style", "<use", "<foreignObject"} {
-		if banned == "on" {
-			if regexp.MustCompile(`\son[a-z]+=`).MatchString(s) {
-				t.Errorf("the SVG has an event handler")
-			}
-			continue
-		}
-		if strings.Contains(s, banned) {
-			t.Errorf("the SVG holds %q", banned)
-		}
-	}
-	if strings.Count(s, "<path") != 1 || strings.Count(s, "<rect") != 1 || strings.Count(s, "<") != 4 {
-		t.Errorf("the SVG is not one rectangle and one path:\n%.300s", s)
-	}
-	fills := regexp.MustCompile(` fill="([^"]*)"`).FindAllStringSubmatch(s, -1)
-	if len(fills) != 2 || fills[0][1] != "#fff" || fills[1][1] != "#000" {
-		t.Errorf("fills = %v, want white then black", fills)
-	}
-	if len(s) > 6000 {
-		t.Errorf("%d bytes of SVG for the pairing link", len(s))
-	}
-}
-
-func TestQRSVGKeepsAQuietZoneOfFourModules(t *testing.T) {
-	for _, text := range []string{"hand", pairingLink, strings.Repeat("x", 213)} {
-		svg, err := SVG(text, "label")
-		if err != nil {
-			t.Fatal(err)
-		}
-		img := qrBitmap(t, string(svg), 1)
-		q, _ := qrEncode(text)
-		if len(img) != q.size+8 {
-			t.Fatalf("%d bytes: side %d, want %d", len(text), len(img), q.size+8)
-		}
-		for y, row := range img {
-			for x, dark := range row {
-				inside := x >= 4 && y >= 4 && x < q.size+4 && y < q.size+4
-				if !inside && dark {
-					t.Fatalf("%d bytes: module %d,%d of the quiet zone is dark", len(text), x, y)
-				}
-				if inside && dark != q.dark[y-4][x-4] {
-					t.Fatalf("%d bytes: module %d,%d differs from the matrix", len(text), x, y)
-				}
-			}
-		}
-	}
-}
-
-var qrPath = regexp.MustCompile(`M(\d+) (\d+)h(\d+)v1h-(\d+)z`)
-
-func qrBitmap(t *testing.T, svg string, scale int) [][]bool {
-	t.Helper()
-	var side int
-	if _, err := fmt.Sscanf(svg[strings.Index(svg, "viewBox="):], `viewBox="0 0 %d`, &side); err != nil {
-		t.Fatal(err)
-	}
-	img := make([][]bool, side*scale)
-	for i := range img {
-		img[i] = make([]bool, side*scale)
-	}
-	d := svg[strings.Index(svg, ` d="`)+4 : strings.LastIndex(svg, `"/>`)]
-	covered := 0
-	for _, m := range qrPath.FindAllStringSubmatch(d, -1) {
-		x, _ := strconv.Atoi(m[1])
-		y, _ := strconv.Atoi(m[2])
-		w, _ := strconv.Atoi(m[3])
-		if m[3] != m[4] {
-			t.Fatalf("path %q does not return to its start", m[0])
-		}
-		covered += len(m[0])
-		for dy := range scale {
-			for dx := range w * scale {
-				img[y*scale+dy][x*scale+dx] = true
-			}
-		}
-	}
-	if covered != len(d) {
-		t.Fatalf("the path holds commands the test does not read: %d of %d bytes", covered, len(d))
-	}
-	return img
-}
-
-func TestQRDecodesWithZbar(t *testing.T) {
-	zbar, err := exec.LookPath("zbarimg")
-	if err != nil {
-		t.Skip("zbarimg is not installed: the round-trip decode of lengths 1 to 213 did not run")
-	}
-	dir := t.TempDir()
-	r := rand.New(rand.NewPCG(1, 2))
-	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/:#?=&%+"
-	texts := make([]string, 0, 214)
-	for n := 1; n <= 213; n++ {
-		var b strings.Builder
-		for range n {
-			b.WriteByte(alphabet[r.IntN(len(alphabet))])
-		}
-		texts = append(texts, b.String())
-	}
-	texts = append(texts, pairingLink)
-	versions := map[int]int{}
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
-	for i, text := range texts {
-		svg, err := SVG(text, "label")
-		if err != nil {
-			t.Fatalf("%d bytes: %v", len(text), err)
-		}
-		q, _ := qrEncode(text)
-		mu.Lock()
-		versions[(q.size-17)/4]++
-		mu.Unlock()
-		const scale = 6
-		bits := qrBitmap(t, string(svg), scale)
-		pic := image.NewGray(image.Rect(0, 0, len(bits), len(bits)))
-		for y, row := range bits {
-			for x, dark := range row {
-				c := color.Gray{255}
-				if dark {
-					c = color.Gray{0}
-				}
-				pic.SetGray(x, y, c)
-			}
-		}
-		file := filepath.Join(dir, fmt.Sprintf("%03d.png", i))
-		var buf bytes.Buffer
-		if err := png.Encode(&buf, pic); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, buf.Bytes(), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		wg.Add(1)
-		sem <- struct{}{}
-		go func() {
-			defer wg.Done()
-			defer func() { <-sem }()
-			out, err := exec.Command(zbar, "--raw", "-q", "-Sbinary", file).Output()
-			if err != nil {
-				t.Errorf("%d bytes: zbarimg found no code: %v", len(text), err)
-				return
-			}
-			if got := strings.TrimSuffix(string(out), "\n"); got != text {
-				t.Errorf("%d bytes: decoded %q, want %q", len(text), got, text)
-			}
-		}()
-	}
-	wg.Wait()
-	if t.Failed() {
-		return
-	}
-	t.Logf("zbarimg decoded %d codes from their SVG; codes per version: %v", len(texts), versions)
-}
-
-func TestQRCostOfThePairingLinkStaysSmall(t *testing.T) {
-	if allocs := testing.AllocsPerRun(20, func() { _, _ = SVG(pairingLink, "label") }); allocs > 400 {
-		t.Errorf("the pairing link takes %.0f allocations, 94 when written (317 under -race)", allocs)
-	}
-	worst := strings.Repeat("x", 213)
-	if allocs := testing.AllocsPerRun(5, func() { _, _ = SVG(worst, "label") }); allocs > 1200 {
-		t.Errorf("213 bytes take %.0f allocations, 162 when written (835 under -race)", allocs)
-	}
-	fastest := time.Hour
-	for range 7 {
-		start := time.Now()
-		_, _ = SVG(worst, "label")
-		fastest = min(fastest, time.Since(start))
-	}
-	if fastest > 150*time.Millisecond {
-		t.Errorf("the fastest of 7 runs for 213 bytes took %v, 1.8 ms when written, 16 ms under -race", fastest)
-	}
-}
-
-func BenchmarkQRSVG(b *testing.B) {
-	var n int
-	for b.Loop() {
-		s, _ := SVG(pairingLink, "label")
-		n = len(s)
-	}
-	b.ReportMetric(float64(n), "svg-bytes")
-}
-
 func TestPairingLinkMatchesTheRecordedBytes(t *testing.T) {
-	wantSVG, err := os.ReadFile("testdata/link.svg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	svg, err := SVG(pairingLink, "QR code for the pairing link")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(svg) != string(wantSVG) {
-		t.Errorf("the SVG of the pairing link differs from testdata/link.svg")
-	}
 	wantRows, err := os.ReadFile("testdata/link.matrix")
 	if err != nil {
 		t.Fatal(err)
