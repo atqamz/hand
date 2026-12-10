@@ -2,9 +2,16 @@ package qr
 
 import (
 	"bytes"
+	"fmt"
+	"image"
+	"image/png"
+	"math/rand/v2"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -324,4 +331,114 @@ func TestMatrixIsACopy(t *testing.T) {
 	if a[0][0] == b[0][0] {
 		t.Errorf("Matrix shares storage between calls")
 	}
+}
+
+func TestQRMatchesTheGoldenMatrices(t *testing.T) {
+	raw, err := os.ReadFile("testdata/qr.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions := map[int]bool{}
+	for _, block := range strings.Split(strings.TrimSpace(string(raw)), "\n\n") {
+		text, matrix, _ := strings.Cut(block, "\n")
+		q, err := qrEncode(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		versions[(q.size-17)/4] = true
+		got, want := qrRows(q), strings.Split(matrix, "\n")
+		if len(got) != len(want) {
+			t.Fatalf("%d bytes: %d rows, want %d", len(text), len(got), len(want))
+		}
+		for y := range got {
+			if got[y] != want[y] {
+				t.Errorf("%d bytes: row %d\n got %s\nwant %s", len(text), y, got[y], want[y])
+			}
+		}
+	}
+	if len(versions) != 5 || !versions[1] || !versions[2] || !versions[4] || !versions[7] || !versions[10] {
+		t.Fatalf("the golden file covers versions %v, want 1, 2, 4, 7 and 10", versions)
+	}
+}
+
+func qrPNG(t *testing.T, text string, scale, quiet int) []byte {
+	t.Helper()
+	m, err := Matrix(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	side := (len(m) + 2*quiet) * scale
+	pic := image.NewGray(image.Rect(0, 0, side, side))
+	for i := range pic.Pix {
+		pic.Pix[i] = 255
+	}
+	for y, row := range m {
+		for x, dark := range row {
+			if !dark {
+				continue
+			}
+			for dy := range scale {
+				start := ((y+quiet)*scale+dy)*side + (x+quiet)*scale
+				for dx := range scale {
+					pic.Pix[start+dx] = 0
+				}
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, pic); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestQRDecodesWithZbar(t *testing.T) {
+	zbar, err := exec.LookPath("zbarimg")
+	if err != nil {
+		t.Skip("zbarimg is not installed: the round-trip decode of lengths 1 to 213 did not run")
+	}
+	dir := t.TempDir()
+	r := rand.New(rand.NewPCG(1, 2))
+	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/:#?=&%+"
+	texts := make([]string, 0, 213)
+	for n := 1; n <= 213; n++ {
+		var b strings.Builder
+		for range n {
+			b.WriteByte(alphabet[r.IntN(len(alphabet))])
+		}
+		texts = append(texts, b.String())
+	}
+	versions := map[int]int{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8)
+	for i, text := range texts {
+		file := filepath.Join(dir, fmt.Sprintf("%03d.png", i))
+		if err := os.WriteFile(file, qrPNG(t, text, 6, 4), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		q, _ := qrEncode(text)
+		mu.Lock()
+		versions[(q.size-17)/4]++
+		mu.Unlock()
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			out, err := exec.Command(zbar, "--raw", "-q", "-Sbinary", file).Output()
+			if err != nil {
+				t.Errorf("%d bytes: zbarimg found no code: %v", len(text), err)
+				return
+			}
+			if got := strings.TrimSuffix(string(out), "\n"); got != text {
+				t.Errorf("%d bytes: decoded %q, want %q", len(text), got, text)
+			}
+		}()
+	}
+	wg.Wait()
+	if t.Failed() {
+		return
+	}
+	t.Logf("zbarimg decoded %d codes from their PNGs; codes per version: %v", len(texts), versions)
 }

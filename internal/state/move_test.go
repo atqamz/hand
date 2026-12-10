@@ -260,7 +260,7 @@ func TestReplacePathBoundaries(t *testing.T) {
 	}
 }
 
-func TestReplacePathFindsJSONEscapedBackslashes(t *testing.T) {
+func TestReplacePathSepFindsJSONEscapedBackslashes(t *testing.T) {
 	from := `C:\Users\a\fleet-hand`
 	to := `C:\Users\a\fleet-personal`
 	escapedFrom := strings.ReplaceAll(from, `\`, `\\`)
@@ -269,7 +269,7 @@ func TestReplacePathFindsJSONEscapedBackslashes(t *testing.T) {
 	want := `["--dir","` + escapedTo + `\\reports","` + escapedFrom + `x"]`
 	got, n := replacePathSep(in, escapedFrom, escapedTo, false, "")
 	if got != want || n != 1 {
-		t.Fatalf("replacePathSep = %q, %d; want %q, 1", got, n, want)
+		t.Fatalf("replacePathSep(%q, %q, %q, false, \"\") = %q, %d; want %q, 1", in, escapedFrom, escapedTo, got, n, want)
 	}
 }
 
