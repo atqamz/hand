@@ -195,6 +195,7 @@ export class Box {
     this.home = path.join(this.dir, 'home');
     this.root = path.join(this.dir, 'sh');
     this.fleet = path.join(this.dir, 'fleet');
+    this.second = path.join(this.dir, 'second');
     this.tmp = path.join(this.dir, 'tmp');
     this.bin = binDir;
     boxes.push(this);
@@ -202,7 +203,7 @@ export class Box {
 
   prepare() {
     fs.rmSync(this.dir, { recursive: true, force: true });
-    for (const d of [this.home, this.tmp, this.fleet]) fs.mkdirSync(d, { recursive: true });
+    for (const d of [this.home, this.tmp, this.fleet, this.second]) fs.mkdirSync(d, { recursive: true });
     if (win) for (const d of ['AppData\\Local', 'AppData\\Roaming']) fs.mkdirSync(path.join(this.home, d), { recursive: true });
     return this;
   }
@@ -452,8 +453,11 @@ export async function startBoard(box) {
 }
 
 export async function stopAll(box) {
-  await box.hand(['board', 'stop']);
-  await box.hand(['watch', 'stop']);
+  for (const cwd of [box.fleet, box.second]) {
+    if (!fs.existsSync(cwd)) continue;
+    await box.hand(['board', 'stop'], { cwd });
+    await box.hand(['watch', 'stop'], { cwd });
+  }
 }
 
 export function stub(box) {

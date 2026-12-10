@@ -216,6 +216,15 @@ async function board(box, srv, made) {
   equal(toon((await ok(await box.hand(['board', 'stop']), 'a second hand board stop')).out).fields.board, 'not running', 'a second stop says not running');
 }
 
+async function secondFleet(box, link) {
+  const init = toon((await ok(await box.hand(['init', '--name', 'second'], { cwd: box.second }), 'hand init makes a second local fleet')).out).fields;
+  check(Boolean(init.id) && init.id !== link.id, `the second fleet has an identity of its own: ${init.id} beside ${link.id}`);
+  equal(toon((await ok(await box.hand(['board', 'start'], { cwd: box.second }), 'the running Board answers for the second fleet')).out).fields.board, 'running', "the second fleet's hand board start finds the running Board");
+  const token = fs.readFileSync(path.join(box.second, 'board.token'), 'utf8').trim();
+  check(Boolean(token) && token !== link.token, "the second fleet has a token of its own, not the first fleet's");
+  return { id: init.id, token };
+}
+
 async function iroh(box, made) {
   const id = toon(made.init.out).fields.id;
   const stub = (name) => path.join(box.file('iroh'), name);
@@ -263,6 +272,29 @@ async function iroh(box, made) {
   equal(JSON.parse(paired.text).data.fleets[0].cookie_name, `hand_phone_${id}`, 'the pair answer carries the fleet cookie name');
   equal(JSON.parse((await host.get(`/${id}/api/v1/phone`)).text).data.devices.length, 1, 'the host lists the paired Companion');
   equal(await codeOf(peerPost(args[1], endpoint, secret, `/${id}/api/v1/pair`, pairBody)), [403, 'code_used'], 'a code works once');
+  const other = await secondFleet(box, link);
+  const foreign = `f${'0'.repeat(12)}`;
+  const both = new Client(link.origin);
+  both.jar.set(`hand_board_${id}`, link.token);
+  both.jar.set(`hand_board_${other.id}`, other.token);
+  both.jar.set(`hand_board_${foreign}`, '0'.repeat(48));
+  const twoState = JSON.parse((await both.get(`/${id}/api/v1/phone`)).text).data;
+  const proven = twoState.fleets.map((f) => f.id);
+  check(proven.includes(id), `the Companion state covers ${id}, the fleet its hand_board_${id} cookie proves`);
+  check(proven.includes(other.id), `the Companion state covers ${other.id}, the fleet its hand_board_${other.id} cookie proves`);
+  equal(proven, [id, other.id], `the Companion state covers exactly the fleets the two cookies prove: ${id} and ${other.id}`);
+  equal(twoState.fleets.map((f) => [f.name, Boolean(f.current)]), [['fleet', true], ['second', false]], 'the Companion state names each fleet it covers and marks the fleet the request is for');
+  check(!twoState.fleets.some((f) => f.id === foreign), `the Companion state does not address ${foreign}, a fleet the cookies do not prove`);
+  const without = await new Client(link.origin).signIn(link).api(`/${id}/api/v1/phone/app`, { fleets: [other.id] }, csrf);
+  equal([without.status, JSON.parse(without.text).error.code], [403, 'forbidden'], `an app link for the second fleet is refused without its cookie: ${other.id}`);
+  const withBoth = await both.api(`/${id}/api/v1/phone/app`, { fleets: [other.id] }, csrf);
+  equal(withBoth.status, 200, "the host mints an app link with both fleets' cookies");
+  const pairedBoth = JSON.parse(withBoth.text).data;
+  equal(pairedBoth.app.fleets.map((f) => f.id), [id, other.id], `the app link pairs the fleets the two cookies prove: ${id} and ${other.id}`);
+  matches(pairedBoth.app.link, new RegExp(`^handboard://c#v=1&e=${endpoint}&f=${id}&c=[0-9A-Z]{10}&r=`), 'the app link names this fleet as the host, with a code for both', pairedBoth.app.link.replace(/&c=[0-9A-Z]{10}/, '&c=**********'));
+  const foreignLink = await both.api(`/${id}/api/v1/phone/app`, { fleets: [foreign] }, csrf);
+  equal([foreignLink.status, JSON.parse(foreignLink.text).error.code], [403, 'forbidden'], `an app link naming ${foreign} is refused: the cookies do not prove it`);
+
   fs.rmSync(stub('stub.stopped'), { force: true });
   equal(toon((await ok(await box.hand(['board', 'stop']), 'hand board stop with the sidecar running')).out).fields.board, 'stopped', 'hand board stop stops the board');
   await wait('the sidecar exits when the Board is gone: its input closed', () => fs.existsSync(stub('stub.stopped')));

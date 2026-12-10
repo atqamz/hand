@@ -369,6 +369,17 @@ func boardChecks(t *testing.T, b *box, m made) {
 	equal(t, toon(ok(t, b.hand(t, "board", "stop"), "a second hand board stop").out).fields["board"], "not running", "a second stop says not running")
 }
 
+func secondFleet(t *testing.T, b *box, fb fleetBox) fleetBox {
+	t.Helper()
+	init := toon(ok(t, b.handWith(t, handOpts{cwd: b.second}, "init", "--name", "second"), "hand init makes a second local fleet").out).fields
+	id := init["id"]
+	check(t, id != "" && id != fb.id, "the second fleet has an identity of its own: "+id+" beside "+fb.id)
+	equal(t, toon(ok(t, b.handWith(t, handOpts{cwd: b.second}, "board", "start"), "the running Board answers for the second fleet").out).fields["board"], "running", "the second fleet's hand board start finds the running Board")
+	token := strings.TrimSpace(read(filepath.Join(b.second, "board.token")))
+	check(t, token != "" && token != fb.token, "the second fleet has a token of its own, not the first fleet's")
+	return fleetBox{origin: fb.origin, id: id, token: token}
+}
+
 func companionChecks(t *testing.T, b *box, m made) {
 	id := m.id
 	endpoint := strings.Repeat("ab", 32)
@@ -497,6 +508,33 @@ func companionChecks(t *testing.T, b *box, m made) {
 	check(t, lostFeed.status == 403 && lostFeed.header.Get("X-Hand-Error") != "", "the revoked Companion is refused the alert feed, with the reason in X-Hand-Error")
 	equal(t, host.get(t, fb.api("/status")).status, 200, "the host stays signed in after the revoke")
 	equal(t, len(list(at(dataOf(t, host.get(t, fb.api("/phone")), "the host lists no Companion"), "devices"))), 0, "no Companion is left")
+
+	spare := secondFleet(t, b, fb)
+	foreign := "f" + strings.Repeat("0", 12)
+	both := newClient(fb.origin, nil)
+	both.jar["hand_board_"+id] = fb.token
+	both.jar["hand_board_"+spare.id] = spare.token
+	both.jar["hand_board_"+foreign] = strings.Repeat("0", 48)
+	fleetIDs := func(v any) []string {
+		out := []string{}
+		for _, f := range list(v) {
+			out = append(out, str(at(f, "id")))
+		}
+		return out
+	}
+	state := dataOf(t, both.get(t, fb.api("/phone")), "the host reads the Companion state with both fleets' cookies")
+	proven := fleetIDs(at(state, "fleets"))
+	check(t, slices.Contains(proven, id), "the Companion state covers "+id+", the fleet its hand_board_"+id+" cookie proves")
+	check(t, slices.Contains(proven, spare.id), "the Companion state covers "+spare.id+", the fleet its hand_board_"+spare.id+" cookie proves")
+	equal(t, proven, []string{id, spare.id}, "the Companion state covers exactly the fleets the two cookies prove: "+id+" and "+spare.id)
+	equal(t, []any{str(at(list(at(state, "fleets"))[0], "name")), str(at(list(at(state, "fleets"))[1], "name"))}, []any{"fleet", "second"}, "the Companion state names each fleet it covers")
+	equal(t, []any{at(list(at(state, "fleets"))[0], "current"), at(list(at(state, "fleets"))[1], "current")}, []any{true, nil}, "the Companion state marks only the fleet the request is for as current")
+	check(t, !slices.Contains(fleetIDs(at(state, "fleets")), foreign), "the Companion state does not address "+foreign+", a fleet the cookies do not prove")
+	refused(t, host.post(t, fb.api("/phone/app"), `{"fleets":["`+spare.id+`"]}`, csrf), 403, "forbidden", "an app link for the second fleet is refused without its cookie: "+spare.id)
+	minted := dataOf(t, both.post(t, fb.api("/phone/app"), `{"fleets":["`+spare.id+`"]}`, csrf), "the host mints an app link with both fleets' cookies")
+	equal(t, fleetIDs(at(minted, "app.fleets")), []string{id, spare.id}, "the app link pairs the fleets the two cookies prove: "+id+" and "+spare.id)
+	matches(t, str(at(minted, "app.link")), `^handboard://c#v=1&e=`+endpoint+`&f=`+id+`&c=[0-9A-Z]{10}&r=`, "the app link names this fleet as the host, with a code for both")
+	refused(t, both.post(t, fb.api("/phone/app"), `{"fleets":["`+foreign+`"]}`, csrf), 403, "forbidden", "an app link naming "+foreign+" is refused: the cookies do not prove it")
 
 	_ = os.Remove(b.file("iroh", "stub.stopped"))
 	equal(t, toon(ok(t, b.hand(t, "board", "stop"), "hand board stop with the sidecar running").out).fields["board"], "stopped", "hand board stop stops the board")
