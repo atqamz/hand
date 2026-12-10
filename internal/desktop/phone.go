@@ -74,6 +74,7 @@ type Phone struct {
 	App         *PhoneApp     `json:"app,omitempty"`
 	Devices     []PhoneDevice `json:"devices"`
 	Unreachable []string      `json:"unreachable,omitempty"`
+	Unverified  []string      `json:"-"`
 	Revoke      *PhoneRevoked `json:"revoke,omitempty"`
 	Receipt     string        `json:"-"`
 	Warn        string        `json:"-"`
@@ -95,11 +96,12 @@ func (c *HTTPClient) Phone(ctx context.Context, fleet string) (Phone, error) {
 	if err != nil {
 		return out, err
 	}
-	extra, err := c.fleetCookies(ctx, fleet, token)
+	extra, unverified, err := c.fleetCookies(ctx, fleet, token)
 	if err != nil {
 		return out, err
 	}
 	_, err = c.getAsExtra(ctx, fleet, token, "/phone", &out, extra)
+	out.Unverified = unverified
 	return out, err
 }
 
@@ -117,12 +119,13 @@ func (c *HTTPClient) phoneAct(ctx context.Context, fleet, path string, body any)
 	if err != nil {
 		return out, err
 	}
-	extra, err := c.fleetCookies(ctx, fleet, token)
+	extra, unverified, err := c.fleetCookies(ctx, fleet, token)
 	if err != nil {
 		return out, err
 	}
-	env, err := c.postExtra(ctx, fleet, path, body, &out, extra)
+	env, err := c.postAs(ctx, fleet, token, path, body, &out, extra)
 	out.Receipt, out.Warn = env.Receipt, env.Warn
+	out.Unverified = unverified
 	return out, err
 }
 

@@ -123,6 +123,14 @@ func (m *phoneModel) PhoneRevoke(ctx context.Context, id string, req desktop.Pho
 		kept = append(kept, x)
 	}
 	d.Devices = kept
+	if req.Phone != "" {
+		d.Revoke = &desktop.PhoneRevoked{}
+		for _, f := range d.Fleets {
+			if req.Fleet == "" || f.ID == req.Fleet {
+				d.Revoke.Revoked = append(d.Revoke.Revoked, desktop.PhoneFleetRef{ID: f.ID, Name: f.Name})
+			}
+		}
+	}
 	m.data = d
 	return d, nil
 }

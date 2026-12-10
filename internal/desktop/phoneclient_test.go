@@ -28,7 +28,7 @@ type companionBoard struct {
 	cookie map[string]string
 }
 
-func companionBoardServer(t *testing.T, tokens map[string]string) (*httptest.Server, *companionBoard) {
+func companionBoardServer(t *testing.T, tokens map[string]string, refuse map[string]int) (*httptest.Server, *companionBoard) {
 	t.Helper()
 	board := &companionBoard{proofs: map[string]int{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,14 +37,18 @@ func companionBoardServer(t *testing.T, tokens map[string]string) (*httptest.Ser
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		switch tail {
 		case "/proof":
+			board.mu.Lock()
+			board.proofs[id]++
+			board.mu.Unlock()
+			if code, refused := refuse[id]; refused {
+				w.WriteHeader(code)
+				return
+			}
 			token, ok := tokens[id]
 			if !ok {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			board.mu.Lock()
-			board.proofs[id]++
-			board.mu.Unlock()
 			mac := hmac.New(sha256.New, []byte(token))
 			mac.Write([]byte(r.URL.Query().Get("nonce")))
 			io.WriteString(w, hex.EncodeToString(mac.Sum(nil)))
@@ -90,7 +94,7 @@ func twoFleetClient(t *testing.T, base string, tokens map[string]string, paired 
 
 func TestHTTPClientSendsTheTickedFleetsToThePhoneAppRoute(t *testing.T) {
 	tokens := map[string]string{fleetID: testToken, secondID: secondToken}
-	srv, board := companionBoardServer(t, tokens)
+	srv, board := companionBoardServer(t, tokens, nil)
 	c := twoFleetClient(t, srv.URL, tokens, false)
 	got, err := c.PhoneApp(context.Background(), fleetID, desktop.PhoneAppRequest{Fleets: []string{secondID}})
 	if err != nil {
@@ -114,7 +118,7 @@ func TestHTTPClientSendsTheTickedFleetsToThePhoneAppRoute(t *testing.T) {
 
 func TestHTTPClientProvesAndSendsEveryLocalFleetOnTheCompanionRead(t *testing.T) {
 	tokens := map[string]string{fleetID: testToken, secondID: secondToken}
-	srv, board := companionBoardServer(t, tokens)
+	srv, board := companionBoardServer(t, tokens, nil)
 	c := twoFleetClient(t, srv.URL, tokens, false)
 	if _, err := c.Phone(context.Background(), fleetID); err != nil {
 		t.Fatal(err)
@@ -134,7 +138,7 @@ func TestHTTPClientProvesAndSendsEveryLocalFleetOnTheCompanionRead(t *testing.T)
 
 func TestAPairedClientSendsOnlyItsOwnPhoneCookie(t *testing.T) {
 	tokens := map[string]string{fleetID: testToken, secondID: secondToken}
-	srv, board := companionBoardServer(t, tokens)
+	srv, board := companionBoardServer(t, tokens, nil)
 	c := twoFleetClient(t, srv.URL, tokens, true)
 	if _, err := c.Phone(context.Background(), fleetID); err != nil {
 		t.Fatal(err)
@@ -151,9 +155,10 @@ func TestAPairedClientSendsOnlyItsOwnPhoneCookie(t *testing.T) {
 
 func TestAFleetWithNoTokenIsLeftOutOfTheCompanionRead(t *testing.T) {
 	tokens := map[string]string{fleetID: testToken, secondID: secondToken}
-	srv, board := companionBoardServer(t, tokens)
+	srv, board := companionBoardServer(t, tokens, nil)
 	c := twoFleetClient(t, srv.URL, map[string]string{fleetID: testToken}, false)
-	if _, err := c.Phone(context.Background(), fleetID); err != nil {
+	got, err := c.Phone(context.Background(), fleetID)
+	if err != nil {
 		t.Fatal(err)
 	}
 	board.mu.Lock()
@@ -163,5 +168,42 @@ func TestAFleetWithNoTokenIsLeftOutOfTheCompanionRead(t *testing.T) {
 	}
 	if board.proofs[secondID] != 0 {
 		t.Fatalf("the fleet with no token was proved: %v", board.proofs)
+	}
+	if len(got.Unverified) != 1 || got.Unverified[0] != "kiln" {
+		t.Fatalf("unverified = %v, want the fleet whose token could not be read", got.Unverified)
+	}
+}
+
+func TestAFleetWhoseProofIsRefusedIsLeftOutOfTheCompanionRead(t *testing.T) {
+	for _, refusal := range []struct {
+		name string
+		code int
+	}{
+		{"not found", http.StatusNotFound},
+		{"server error", http.StatusInternalServerError},
+	} {
+		t.Run(refusal.name, func(t *testing.T) {
+			tokens := map[string]string{fleetID: testToken, secondID: secondToken}
+			srv, board := companionBoardServer(t, tokens, map[string]int{secondID: refusal.code})
+			c := twoFleetClient(t, srv.URL, tokens, false)
+			got, err := c.Phone(context.Background(), fleetID)
+			if err != nil {
+				t.Fatalf("the read failed over a refused fleet: %v", err)
+			}
+			board.mu.Lock()
+			defer board.mu.Unlock()
+			if len(board.cookie) != 1 || board.cookie["hand_board_"+fleetID] != testToken {
+				t.Fatalf("the board saw cookies %v", board.cookie)
+			}
+			if _, sent := board.cookie["hand_board_"+secondID]; sent {
+				t.Fatalf("the refused fleet's cookie was sent: %v", board.cookie)
+			}
+			if board.proofs[secondID] == 0 {
+				t.Fatalf("the refused fleet was not proved: %v", board.proofs)
+			}
+			if len(got.Unverified) != 1 || got.Unverified[0] != "kiln" {
+				t.Fatalf("unverified = %v, want kiln", got.Unverified)
+			}
+		})
 	}
 }

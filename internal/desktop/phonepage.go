@@ -355,11 +355,30 @@ func phoneRevokeNote(req PhoneRevokeRequest, d Phone) *phoneNote {
 	if req.Fleet != "" || req.Phone == "" {
 		again = "Revoke"
 	}
+	skipped := ""
+	if len(d.Unverified) > 0 {
+		own := "its"
+		if len(d.Unverified) > 1 {
+			own = "their"
+		}
+		skipped = joinNames(d.Unverified) + " could not be verified, so " + own + " Companion may still be signed in."
+	}
 	switch {
 	case len(failed) > 0 || d.Warn != "":
 		text := d.Warn
 		if text == "" {
 			text = phoneRevokeText(done, failed, again)
+		}
+		if skipped != "" {
+			text += " " + skipped
+		}
+		return &phoneNote{text: text, warn: true, again: &req, label: again}
+	case skipped != "":
+		text := skipped
+		if len(done) > 0 {
+			text = "Revoked in " + joinNames(done) + ". " + skipped
+		} else if d.Receipt != "" {
+			text = d.Receipt + " " + skipped
 		}
 		return &phoneNote{text: text, warn: true, again: &req, label: again}
 	case d.Receipt != "":
@@ -660,9 +679,22 @@ func (a *App) phoneDevices(c *ui.Context, k kit.Colors, p palette, d Phone) {
 			ui.Text(c, who+" could not be reached, so "+own+" Companions are not listed here.").
 				FontSize(kit.Meta.Size).TextColor(p.wait)
 		}
+		if len(d.Unverified) > 0 {
+			who, own := joinNames(d.Unverified), "its"
+			if len(d.Unverified) > 1 {
+				own = "their"
+			}
+			ui.Text(c, who+" could not be verified, so "+own+" Companion is not listed here.").
+				FontSize(kit.Meta.Size).TextColor(p.wait)
+		}
 		if len(d.Devices) == 0 {
 			none := "No Companion is paired."
-			if len(d.Unreachable) > 0 {
+			switch {
+			case len(d.Unreachable) > 0 && len(d.Unverified) > 0:
+				none = "No Companion was found in the fleets that could be read and verified."
+			case len(d.Unverified) > 0:
+				none = "No Companion was found in the fleets that could be verified."
+			case len(d.Unreachable) > 0:
 				none = "No Companion was found in the fleets that could be read."
 			}
 			ui.Text(c, none).FontSize(kit.Body.Size).TextColor(p.neutral)

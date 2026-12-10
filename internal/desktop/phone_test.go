@@ -501,6 +501,30 @@ func TestRevokeEverywhereLeavesTheModelOneRequestAfterAConfirmation(t *testing.T
 		t.Fatalf("revokes = %+v, want one request for every fleet %+v", m.revokes, want)
 	}
 	mustNotText(t, tt, "Revoke now")
+	mustText(t, tt, "Revoked in golden and kiln")
+}
+
+func TestARevokeThatSkippedAFleetDoesNotClaimSuccessAlone(t *testing.T) {
+	const sentence = "Revoked in golden. kiln could not be verified, so its Companion may still be signed in."
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			m := phoneFixture(t)
+			d := m.data
+			d.Revoke = &desktop.PhoneRevoked{Revoked: []desktop.PhoneFleetRef{{ID: fleetID, Name: "golden"}}}
+			d.Unverified = []string{"kiln"}
+			m.revokeOut = &d
+			_, tt := phoneTester(t, m, dark)
+			pressBottom(t, tt, "Revoke Pixel 8 everywhere")
+			click(t, tt, "Revoke now")
+			tt.Frame()
+			scrollToBottom(tt)
+			mustText(t, tt, sentence)
+			mustInk(t, tt, sentence)
+			if len(m.revokes) != 1 || m.revokes[0] != (desktop.PhoneRevokeRequest{Phone: "ph-pixel"}) {
+				t.Fatalf("revokes = %+v, want one request for every proven fleet", m.revokes)
+			}
+		})
+	}
 }
 
 func TestARevokeUpdatesTheList(t *testing.T) {
@@ -780,6 +804,22 @@ func TestAnUnreachableFleetIsNamedAboveTheList(t *testing.T) {
 	mustText(t, tt, "kiln could not be reached, so its Companions are not listed here.")
 }
 
+func TestAnUnverifiedFleetIsNamedAboveTheList(t *testing.T) {
+	for _, tc := range []struct {
+		names []string
+		want  string
+	}{
+		{[]string{"kiln"}, "kiln could not be verified, so its Companion is not listed here."},
+		{[]string{"kiln", "forge"}, "kiln and forge could not be verified, so their Companion is not listed here."},
+	} {
+		m := phoneFixture(t)
+		m.data.Unverified = tc.names
+		_, tt := phoneTester(t, m, false)
+		mustText(t, tt, tc.want)
+		mustInk(t, tt, tc.want)
+	}
+}
+
 func TestTheCompanionRailItemOpensThePhonePage(t *testing.T) {
 	m := phoneFixture(t)
 	inUTC(t)
@@ -962,6 +1002,25 @@ func TestAnEmptyListWithAnUnreachableFleetDoesNotClaimNoneArePaired(t *testing.T
 	m.data.Unreachable = []string{"kiln"}
 	_, tt := phoneTester(t, m, false)
 	mustText(t, tt, "No Companion was found in the fleets that could be read.")
+	mustNotText(t, tt, "No Companion is paired.")
+}
+
+func TestAnEmptyListWithAnUnverifiedFleetDoesNotClaimNoneArePaired(t *testing.T) {
+	m := phoneFixture(t)
+	m.data.Devices = nil
+	m.data.Unverified = []string{"kiln"}
+	_, tt := phoneTester(t, m, false)
+	mustText(t, tt, "No Companion was found in the fleets that could be verified.")
+	mustNotText(t, tt, "No Companion is paired.")
+}
+
+func TestAnEmptyListWithAnUnreachableAndAnUnverifiedFleetNamesBoth(t *testing.T) {
+	m := phoneFixture(t)
+	m.data.Devices = nil
+	m.data.Unreachable = []string{"kiln"}
+	m.data.Unverified = []string{"forge"}
+	_, tt := phoneTester(t, m, false)
+	mustText(t, tt, "No Companion was found in the fleets that could be read and verified.")
 	mustNotText(t, tt, "No Companion is paired.")
 }
 

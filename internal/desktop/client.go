@@ -958,6 +958,14 @@ func (c *HTTPClient) post(ctx context.Context, fleet, path string, body, out any
 }
 
 func (c *HTTPClient) postExtra(ctx context.Context, fleet, path string, body, out any, extra []*http.Cookie) (Envelope, error) {
+	token, err := c.prepare(ctx, fleet)
+	if err != nil {
+		return Envelope{}, err
+	}
+	return c.postAs(ctx, fleet, token, path, body, out, extra)
+}
+
+func (c *HTTPClient) postAs(ctx context.Context, fleet, token, path string, body, out any, extra []*http.Cookie) (Envelope, error) {
 	var raw io.Reader
 	ctype := ""
 	if body != nil {
@@ -967,18 +975,18 @@ func (c *HTTPClient) postExtra(ctx context.Context, fleet, path string, body, ou
 		}
 		raw, ctype = bytes.NewReader(b), "application/json"
 	}
-	return c.postRawExtra(ctx, fleet, path, ctype, raw, out, extra)
+	return c.postRawAs(ctx, fleet, token, path, ctype, raw, out, extra)
 }
 
 func (c *HTTPClient) postRaw(ctx context.Context, fleet, path, ctype string, raw io.Reader, out any) (Envelope, error) {
-	return c.postRawExtra(ctx, fleet, path, ctype, raw, out, nil)
-}
-
-func (c *HTTPClient) postRawExtra(ctx context.Context, fleet, path, ctype string, raw io.Reader, out any, extra []*http.Cookie) (Envelope, error) {
 	token, err := c.prepare(ctx, fleet)
 	if err != nil {
 		return Envelope{}, err
 	}
+	return c.postRawAs(ctx, fleet, token, path, ctype, raw, out, nil)
+}
+
+func (c *HTTPClient) postRawAs(ctx context.Context, fleet, token, path, ctype string, raw io.Reader, out any, extra []*http.Cookie) (Envelope, error) {
 	var sess struct {
 		CSRF string `json:"csrf"`
 	}
@@ -1156,30 +1164,32 @@ func (c *HTTPClient) decode(res *http.Response, fleet, path string, out any) (En
 	return env, nil
 }
 
-// fleetCookies adds every local fleet whose proof verified; a paired client sends only its own.
-func (c *HTTPClient) fleetCookies(ctx context.Context, current, token string) ([]*http.Cookie, error) {
+func (c *HTTPClient) fleetCookies(ctx context.Context, current, token string) ([]*http.Cookie, []string, error) {
 	cookies := []*http.Cookie{{Name: c.cookie(current), Value: token}}
 	if c.Paired {
-		return cookies, nil
+		return cookies, nil, nil
 	}
+	var unverified []string
 	for _, f := range c.Known {
 		if f.ID == current || !fleetIDShape.MatchString(f.ID) {
 			continue
 		}
 		other, err := c.Token(f.ID)
 		if err != nil {
+			unverified = append(unverified, fleetName(f))
 			continue
 		}
 		if err := c.prove(ctx, f.ID, other); err != nil {
 			var refused refusedProof
 			if !errors.As(err, &refused) {
-				return nil, err
+				return nil, nil, err
 			}
+			unverified = append(unverified, fleetName(f))
 			continue
 		}
 		cookies = append(cookies, &http.Cookie{Name: c.cookie(f.ID), Value: other})
 	}
-	return cookies, nil
+	return cookies, unverified, nil
 }
 
 // prove asks the service at Base for HMAC(board.token, nonce) before the
