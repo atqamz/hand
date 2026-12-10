@@ -82,35 +82,45 @@ func (r *runner) takeOver(st *state.Store, from, self fleet.HostMarker) error {
 	if err := st.HostHandover(ctx, "fleet.took_over", detail, reason, gone); err != nil {
 		return err
 	}
-	switch cur, found, err := fleet.ReadHost(r.home); {
-	case err != nil:
-		fmt.Fprintf(r.env.Stderr, "warning: cannot read %s: %v; leaving it, so the next command takes over again\n", filepath.Join(r.home, fleet.HostFile), err)
-	case found && sameMarker(cur, from):
-		if err := fleet.RemoveHost(r.home); err != nil {
-			return err
+	err = fleet.WithHostLock(r.home, func() error {
+		cur, found, err := fleet.ReadHost(r.home)
+		switch {
+		case err != nil:
+			fmt.Fprintf(r.env.Stderr, "warning: cannot read %s: %v; leaving it, so the next command takes over again\n", filepath.Join(r.home, fleet.HostFile), err)
+		case found && sameMarker(cur, from):
+			return fleet.RemoveHost(r.home)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	fmt.Fprintf(r.env.Stderr, "hand: took over from host %s: %d live attempts marked interrupted\n", from.Host, len(gone))
 	return nil
 }
 
 func (r *runner) beatHost() error {
-	self := r.selfHost()
-	m, found, err := fleet.ReadHost(r.home)
-	if err != nil {
-		return err
-	}
-	if found && !strings.EqualFold(m.Host, self.Host) && (m.Boot == "" || !m.SameBoot(self)) {
-		return fmt.Errorf("%w: host %s holds it now", errHostLost, hostLabel(m))
-	}
-	return fleet.WriteHost(r.home, self)
+	return fleet.WithHostLock(r.home, func() error {
+		self := r.selfHost()
+		m, found, err := fleet.ReadHost(r.home)
+		if err != nil {
+			return err
+		}
+		if found && !strings.EqualFold(m.Host, self.Host) && (m.Boot == "" || !m.SameBoot(self)) {
+			return fmt.Errorf("%w: host %s holds it now", errHostLost, hostLabel(m))
+		}
+		return fleet.WriteHost(r.home, self)
+	})
 }
 
 func (r *runner) releaseHost() {
-	m, found, err := fleet.ReadHost(r.home)
-	if err == nil && found && m.PID == os.Getpid() && m.SameMachine(r.selfHost()) {
-		_ = fleet.RemoveHost(r.home)
-	}
+	_ = fleet.WithHostLock(r.home, func() error {
+		m, found, err := fleet.ReadHost(r.home)
+		if err == nil && found && m.PID == os.Getpid() && m.SameMachine(r.selfHost()) {
+			return fleet.RemoveHost(r.home)
+		}
+		return nil
+	})
 }
 
 func (r *runner) heartbeat(ctx context.Context, lost context.CancelCauseFunc) {

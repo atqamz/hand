@@ -117,7 +117,6 @@ func startWatch(t *testing.T, fx *attemptFixture, flags ...string) func() (strin
 		}
 		done <- result{out, code}
 	}()
-	eventuallyWithin(t, 30*time.Second, func() bool { return fx.rt.srv.Subscribers() == 1 })
 	stop := sync.OnceValues(func() (string, int) {
 		cancel()
 		r := <-done
@@ -125,6 +124,7 @@ func startWatch(t *testing.T, fx *attemptFixture, flags ...string) func() (strin
 		return r.out, r.code
 	})
 	t.Cleanup(func() { stop() })
+	eventuallyWithin(t, 30*time.Second, func() bool { return fx.rt.srv.Subscribers() == 1 })
 	return stop
 }
 
