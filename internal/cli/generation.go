@@ -55,12 +55,28 @@ func (r *runner) requester() requester {
 }
 
 func (r *runner) recordGeneration() {
+	r.adoptGeneration()
 	if r.generation != "" {
 		return
 	}
 	if root, err := r.rootDir(); err == nil {
 		r.generation = savedGeneration(root)
 	}
+}
+
+func (r *runner) adoptGeneration() {
+	if r.generation == "" || generationAlive(r.generation) {
+		return
+	}
+	root, err := r.rootDir()
+	if err != nil {
+		return
+	}
+	saved := savedGeneration(root)
+	if saved == "" || saved == r.generation || !generationAlive(saved) {
+		return
+	}
+	r.generation = saved
 }
 
 func savedGeneration(root string) string {
@@ -125,6 +141,7 @@ func generationAlive(generation string) bool {
 }
 
 func (r *runner) checkGeneration(ctx context.Context, st *state.Store, sup state.Supervisor) (bool, error) {
+	r.adoptGeneration()
 	if r.generation == "" {
 		return true, nil
 	}
