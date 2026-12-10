@@ -24,10 +24,14 @@ if [ ! -x luvus ] && [ ! -x luvus.exe ]; then
   done
   if command -v sha256sum >/dev/null; then sha256sum -c "$name.sha256"; else shasum -a 256 -c "$name.sha256"; fi
   if [ "$ext" = zip ]; then
-    if command -v unzip >/dev/null; then
-      unzip -q "$name.zip"
+    if [ -n "${HAND_LUVUS_EXPAND:-}" ] || ! command -v unzip >/dev/null; then
+      echo "extracting with Expand-Archive"
+      if command -v pwsh >/dev/null; then ps=pwsh; else ps=powershell; fi
+      # shellcheck disable=SC2016
+      LUVUS_ZIP="$(cygpath -w "$name.zip")" LUVUS_DIR="$(cygpath -w "$dir")" \
+        "$ps" -NoProfile -NonInteractive -Command 'Expand-Archive -LiteralPath $env:LUVUS_ZIP -DestinationPath $env:LUVUS_DIR -Force'
     else
-      powershell -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$(cygpath -w "$name.zip")' -DestinationPath '$(cygpath -w "$dir")' -Force"
+      unzip -q "$name.zip"
     fi
   else
     tar -xzf "$name.tar.gz"
@@ -35,6 +39,8 @@ if [ ! -x luvus ] && [ ! -x luvus.exe ]; then
   fi
   rm -f "$name.$ext" "$name.sha256"
 fi
+if [ "$ext" = zip ]; then bin=luvus.exe; else bin=luvus; fi
+test -f "$bin"
 if [ "$ext" = zip ]; then ./luvus.exe --version; else ./luvus --version; fi
 if [ -n "${GITHUB_PATH:-}" ]; then
   case "$(uname -s)" in MINGW*) cygpath -w "$dir" >> "$GITHUB_PATH" ;; *) echo "$dir" >> "$GITHUB_PATH" ;; esac
