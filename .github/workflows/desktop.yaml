@@ -39,6 +39,9 @@ jobs:
         run: sh .github/scripts/windows-stack-reserve.sh
       - name: Test the window headless
         run: go test ./internal/desktop ./cmd/hand-desktop
+      - name: Repeat the chip retry flake on macOS
+        if: runner.os == 'macOS'
+        run: go test ./internal/desktop -run '^TestAFailedChipRetriedWhileASendRunsIsNotSentAndSurvivesIt$' -count=50
       - name: Check the committed scene images against fresh renders
         if: runner.os == 'Linux'
         env:
