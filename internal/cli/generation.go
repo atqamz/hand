@@ -73,10 +73,22 @@ func (r *runner) adoptGeneration() {
 		return
 	}
 	saved := savedGeneration(root)
-	if saved == "" || saved == r.generation || !generationAlive(saved) {
+	if saved == "" || saved == r.generation || !generationVerifiedAlive(saved) {
 		return
 	}
 	r.generation = saved
+}
+
+func generationVerifiedAlive(generation string) bool {
+	pidText, marker, marked := strings.Cut(generation, " ")
+	if !marked || marker == "" {
+		return false
+	}
+	pid, err := strconv.Atoi(pidText)
+	if err != nil || pid <= 0 {
+		return false
+	}
+	return rootAlive(pid, marker)
 }
 
 func savedGeneration(root string) string {

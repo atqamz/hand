@@ -87,6 +87,31 @@ func TestADeadGenerationAdoptsTheLiveBoardAndClosesTheSupervisorPane(t *testing.
 	}
 }
 
+func TestADeadBareSavedGenerationIsNotAdopted(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	startClaudeSupervisor(h)
+	term := rt.terms[0]
+	held := "2147483645 stale-marker"
+	writeGeneration(t, h, "2147483646")
+	h.vars["HAND_GENERATION"] = held
+	out, errOut, code := h.run("supervisor", "stop")
+	if code == 0 || !strings.Contains(errOut, "generation") {
+		t.Fatalf("dead bare saved generation stop = %d %q %q", code, out, errOut)
+	}
+	if rt.isClosed(term.id) {
+		t.Fatal("the dead bare saved generation closed the supervisor pane")
+	}
+	events, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.refused"}, 10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("refusals = %+v, %v", events, err)
+	}
+	for _, want := range []string{"held generation " + held, "current 2147483646"} {
+		if !strings.Contains(events[0].Detail, want) {
+			t.Fatalf("refusal detail = %q, missing %q", events[0].Detail, want)
+		}
+	}
+}
+
 func TestALiveOtherGenerationRefusesToCloseTheSupervisorPane(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
 	startClaudeSupervisor(h)
