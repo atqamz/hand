@@ -88,7 +88,7 @@ func generationVerifiedAlive(generation string) bool {
 	if err != nil || pid <= 0 {
 		return false
 	}
-	return rootAlive(pid, marker)
+	return generationAdoptable(pid, marker)
 }
 
 func savedGeneration(root string) string {
