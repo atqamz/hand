@@ -55,12 +55,40 @@ func (r *runner) requester() requester {
 }
 
 func (r *runner) recordGeneration() {
+	r.adoptGeneration()
 	if r.generation != "" {
 		return
 	}
 	if root, err := r.rootDir(); err == nil {
 		r.generation = savedGeneration(root)
 	}
+}
+
+func (r *runner) adoptGeneration() {
+	if r.generation == "" || generationAlive(r.generation) {
+		return
+	}
+	root, err := r.rootDir()
+	if err != nil {
+		return
+	}
+	saved := savedGeneration(root)
+	if saved == "" || saved == r.generation || !generationVerifiedAlive(saved) {
+		return
+	}
+	r.generation = saved
+}
+
+func generationVerifiedAlive(generation string) bool {
+	pidText, marker, marked := strings.Cut(generation, " ")
+	if !marked || marker == "" {
+		return false
+	}
+	pid, err := strconv.Atoi(pidText)
+	if err != nil || pid <= 0 {
+		return false
+	}
+	return generationAdoptable(pid, marker)
 }
 
 func savedGeneration(root string) string {
@@ -125,6 +153,7 @@ func generationAlive(generation string) bool {
 }
 
 func (r *runner) checkGeneration(ctx context.Context, st *state.Store, sup state.Supervisor) (bool, error) {
+	r.adoptGeneration()
 	if r.generation == "" {
 		return true, nil
 	}

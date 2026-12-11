@@ -56,26 +56,83 @@ func watchGeneration(home string) string {
 	return strings.TrimSpace(string(b))
 }
 
-func TestAStaleGenerationRefusesToCloseTheSupervisorPane(t *testing.T) {
+func TestADeadGenerationAdoptsTheLiveBoardAndClosesTheSupervisorPane(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
 	startClaudeSupervisor(h)
 	term := rt.terms[0]
+	dead := "2147483646 stale-marker"
+	live := liveGeneration(t, os.Getpid())
+	writeGeneration(t, h, dead)
+	h.vars["HAND_GENERATION"] = dead
+	writeGeneration(t, h, live)
+	out := h.ok("supervisor", "stop")
+	has(t, "stop", out, "supervisor: s1", "status: stopped")
+	if !rt.isClosed(term.id) {
+		t.Fatal("the adopted generation did not close the supervisor pane")
+	}
+	events, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.stopped"}, 10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("stopped events = %+v, %v", events, err)
+	}
+	if refusals, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.refused"}, 10); err != nil || len(refusals) != 0 {
+		t.Fatalf("refusals after adoption = %+v, %v", refusals, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(h.vars["SECONDHAND_HOME"], "board.generation")); err != nil || strings.TrimSpace(string(b)) != live {
+		t.Fatalf("board.generation after adoption = %q, %v", b, err)
+	}
+	startClaudeSupervisor(h)
+	h.ok("supervisor", "stop")
+	if refusals, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.refused"}, 10); err != nil || len(refusals) != 0 {
+		t.Fatalf("refusals on the next invocation = %+v, %v", refusals, err)
+	}
+}
 
-	writeGeneration(t, h, "dead 1")
-	h.vars["HAND_GENERATION"] = "dead 1"
-	writeGeneration(t, h, "live 2")
+func TestADeadBareSavedGenerationIsNotAdopted(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	startClaudeSupervisor(h)
+	term := rt.terms[0]
+	held := "2147483645 stale-marker"
+	writeGeneration(t, h, "2147483646")
+	h.vars["HAND_GENERATION"] = held
 	out, errOut, code := h.run("supervisor", "stop")
 	if code == 0 || !strings.Contains(errOut, "generation") {
-		t.Fatalf("stale stop = %d %q %q", code, out, errOut)
+		t.Fatalf("dead bare saved generation stop = %d %q %q", code, out, errOut)
 	}
 	if rt.isClosed(term.id) {
-		t.Fatal("the stale process closed the supervisor pane")
+		t.Fatal("the dead bare saved generation closed the supervisor pane")
 	}
 	events, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.refused"}, 10)
 	if err != nil || len(events) != 1 {
 		t.Fatalf("refusals = %+v, %v", events, err)
 	}
-	for _, want := range []string{"s1", "dead 1", "live 2", "hand supervisor stop", "pid "} {
+	for _, want := range []string{"held generation " + held, "current 2147483646"} {
+		if !strings.Contains(events[0].Detail, want) {
+			t.Fatalf("refusal detail = %q, missing %q", events[0].Detail, want)
+		}
+	}
+}
+
+func TestALiveOtherGenerationRefusesToCloseTheSupervisorPane(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	startClaudeSupervisor(h)
+	term := rt.terms[0]
+	held := liveGeneration(t, os.Getpid())
+	current := liveGeneration(t, holdProcess(t))
+	writeGeneration(t, h, held)
+	h.vars["HAND_GENERATION"] = held
+	writeGeneration(t, h, current)
+	out, errOut, code := h.run("supervisor", "stop")
+	if code == 0 || !strings.Contains(errOut, "generation") {
+		t.Fatalf("live other generation stop = %d %q %q", code, out, errOut)
+	}
+	if rt.isClosed(term.id) {
+		t.Fatal("the live other generation closed the supervisor pane")
+	}
+	events, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.refused"}, 10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("refusals = %+v, %v", events, err)
+	}
+	for _, want := range []string{"held generation " + held, "current " + current, "hand supervisor stop"} {
 		if !strings.Contains(events[0].Detail, want) {
 			t.Fatalf("refusal detail = %q, missing %q", events[0].Detail, want)
 		}
@@ -130,6 +187,67 @@ func TestADeadGenerationRefusesToCloseTheSupervisorPane(t *testing.T) {
 		if !strings.Contains(events[0].Detail, want) {
 			t.Fatalf("refusal detail = %q, missing %q", events[0].Detail, want)
 		}
+	}
+}
+
+func TestAStaleGenerationLeavesTheWatcherOfTheLiveBoardAlone(t *testing.T) {
+	h, _ := newSupervisorFixture(t)
+	enableWatcher(t, h.home)
+	root := h.vars["SECONDHAND_HOME"]
+	live := liveGeneration(t, os.Getpid())
+	dead := "2147483646 stale-marker"
+	env := h.env(io.Discard, io.Discard)
+	if started, err := cli.EnsureWatcher(context.Background(), env, h.home, root, live); err != nil || !started {
+		t.Fatalf("first watcher = %v, %v", started, err)
+	}
+	waitLive(t, "the watcher of the live board", func() bool { return watchGeneration(h.home) == live })
+	child, err := os.ReadFile(filepath.Join(h.home, "watch.child"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeGeneration(t, h, live)
+	if started, err := cli.EnsureWatcher(context.Background(), env, h.home, root, dead); err != nil || started {
+		t.Fatalf("stale ensure = %v, %v", started, err)
+	}
+	if got := watchGeneration(h.home); got != live {
+		t.Fatalf("watch.generation = %q, want %q", got, live)
+	}
+	if after, err := os.ReadFile(filepath.Join(h.home, "watch.child")); err != nil || !bytes.Equal(after, child) {
+		t.Fatalf("the watcher restarted or died: %q, %v", after, err)
+	}
+}
+
+func TestAStaleGenerationRestartsTheWatcherWithTheLiveBoard(t *testing.T) {
+	h, _ := newSupervisorFixture(t)
+	enableWatcher(t, h.home)
+	h.vars["HAND_TEST_REAL_WATCH"] = "1"
+	t.Cleanup(func() { h.run("watch", "stop") })
+	root := h.vars["SECONDHAND_HOME"]
+	was := *cli.WatcherStartWait
+	*cli.WatcherStartWait = time.Minute
+	t.Cleanup(func() { *cli.WatcherStartWait = was })
+	other := liveGeneration(t, holdProcess(t))
+	live := liveGeneration(t, os.Getpid())
+	dead := "2147483646 stale-marker"
+	env := h.env(io.Discard, io.Discard)
+	if started, err := cli.EnsureWatcher(context.Background(), env, h.home, root, other); err != nil || !started {
+		t.Fatalf("first watcher = %v, %v", started, err)
+	}
+	waitLive(t, "the watcher of the other board", func() bool { return watchGeneration(h.home) == other })
+	old, err := os.ReadFile(filepath.Join(h.home, "watch.pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeGeneration(t, h, live)
+	if started, err := cli.EnsureWatcher(context.Background(), env, h.home, root, dead); err != nil || !started {
+		t.Fatalf("stale ensure = %v, %v", started, err)
+	}
+	waitLive(t, "the watcher of the live board", func() bool {
+		pid, err := os.ReadFile(filepath.Join(h.home, "watch.pid"))
+		return err == nil && !bytes.Equal(pid, old) && watchGeneration(h.home) == live
+	})
+	if got := watchGeneration(h.home); got == dead || got == other {
+		t.Fatalf("watch.generation = %q", got)
 	}
 }
 
