@@ -11,8 +11,10 @@ import (
 )
 
 const (
-	videoMissing = "A video cannot be shown in this window: the system web engine is not available (WebKitGTK on Linux, WebView2 on Windows). Download the file to open it elsewhere."
-	videoGone    = "A video stopped playing: the web view's process ended. Download the file to open it elsewhere."
+	videoMissing     = "A video cannot be shown in this window: the system web engine is not available (WebKitGTK on Linux, WebView2 on Windows). Download the file to open it elsewhere."
+	videoGone        = "A video stopped playing: the web view's process ended. Download the file to open it elsewhere."
+	videoUndecodable = "A video could not be played in this window: the system web engine could not decode it. On Linux the view may need the GStreamer plugins gst-plugins-base, gst-plugins-good and gst-libav. Download the file to open it elsewhere."
+	videoUnloaded    = "A video could not be played in this window: the file could not be loaded. Download the file to open it elsewhere."
 )
 
 func TestAVideoOpensInTheWebViewAsAVideoFrameWithDownloadBeside(t *testing.T) {
@@ -95,6 +97,49 @@ func TestAVideoWhoseProcessEndsOrLoadFailsShowsTheNoticeAndDownload(t *testing.T
 			t.Fatalf("Download is %.1f below the notice text, want it inside the notice box (at most %d)", gap, kit.Space10)
 		}
 	})
+}
+
+func TestAVideoThatCannotBePlayedSaysWhyWithDownload(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code int
+		want string
+	}{
+		{"undecodable", 4, videoUndecodable},
+		{"decode error", 3, videoUndecodable},
+		{"not loaded", 2, videoUnloaded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			both(t, func(t *testing.T, dark bool) {
+				w := &fakeWeb{}
+				app := webApp(t, &framedModel{fixture: kindsFixture(t)}, w)
+				app.OpenDoc(clipPath)
+				tt := sized(t, app, windowWidth, windowHeight, dark)
+				w.fail(0, tc.code)
+				tt.Frame()
+				mustText(t, tt, tc.want, "Download")
+				mustNotText(t, tt, pdfPlaceholder)
+				if w.closes() != 1 {
+					t.Fatalf("closes = %d, want the failed view released once", w.closes())
+				}
+				if err := tt.Click("Download"); err != nil {
+					t.Fatalf("Download beside the failure: %v", err)
+				}
+			})
+		})
+	}
+}
+
+func TestAVideoFailureAfterLeavingTheDocumentIsIgnored(t *testing.T) {
+	w := &fakeWeb{}
+	app := webApp(t, &framedModel{fixture: kindsFixture(t)}, w)
+	app.OpenDoc(clipPath)
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	app.Back()
+	tt.Frame()
+	w.fail(0, 4)
+	tt.Frame()
+	mustNotText(t, tt, videoUndecodable)
 }
 
 func TestAVideoWithNoSignalHookStillShowsTheViewAndDownload(t *testing.T) {

@@ -14,15 +14,18 @@ const (
 	webPlaceholder   = "The system web view draws the file here. A scene cannot show a real web view."
 	webGone          = " stopped drawing: the web view's process ended. The source is shown instead. Choose Rendered to try again."
 	webGoneVideo     = " stopped playing: the web view's process ended. Download the file to open it elsewhere."
+	webVideoCodec    = " could not be played in this window: the system web engine could not decode it. On Linux the view may need the GStreamer plugins gst-plugins-base, gst-plugins-good and gst-libav. Download the file to open it elsewhere."
+	webVideoFailed   = " could not be played in this window: the file could not be loaded. Download the file to open it elsewhere."
 	webMinHeight     = 360
 )
 
 var ErrWebUnconfined = errors.New("the web view could not be limited to the Board's origin")
 
 type WebHandle struct {
-	View   ui.NativeWebView
-	Close  func()
-	OnGone func(func())
+	View          ui.NativeWebView
+	Close         func()
+	OnGone        func(func())
+	OnMediaFailed func(func(code int))
 }
 
 type webState struct {
@@ -61,6 +64,10 @@ func (a *App) openWeb(rel, noun string, f DocFrame) {
 		gen := a.webGen
 		h.OnGone(func() { a.later(func() { a.webEnded(rel, gen, noun) }) })
 	}
+	if h.OnMediaFailed != nil {
+		gen := a.webGen
+		h.OnMediaFailed(func(code int) { a.later(func() { a.webMediaFailed(rel, gen, noun, code) }) })
+	}
 }
 
 func (a *App) later(f func()) {
@@ -81,6 +88,18 @@ func (a *App) webEnded(rel string, gen int, noun string) {
 		return
 	}
 	a.web = webState{path: rel, notice: noun + webGone}
+}
+
+func (a *App) webMediaFailed(rel string, gen int, noun string, code int) {
+	if a.webGen != gen || a.web.path != rel || a.web.handle.Close == nil {
+		return
+	}
+	a.releaseMedia()
+	notice := webVideoFailed
+	if code == 3 || code == 4 {
+		notice = webVideoCodec
+	}
+	a.web = webState{path: rel, notice: noun + notice}
 }
 
 func (a *App) htmlNotice() string {

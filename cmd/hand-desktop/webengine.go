@@ -31,6 +31,8 @@ type webPage interface {
 	OnRenderProcessGone(func(string)) func()
 	OnDidFailLoad(func(*mygo.LoadError)) func()
 	OnContextMenu(func(*mygo.ContextMenuEvent)) func()
+	OnDOMReady(func()) func()
+	Eval(string) (any, error)
 }
 
 type webParts struct {
@@ -129,6 +131,27 @@ func (v mygoView) OnFailed(fn func()) {
 	if fn != nil {
 		v.p.page.OnDidFailLoad(func(*mygo.LoadError) { fn() })
 	}
+}
+
+// watchVideo resolves with the media element's own error code, or 0 when it
+// loaded, plays, never appeared or never said either within the wait. The
+// page has no other channel to Go: a decode error is not a load failure.
+const watchVideo = `new Promise(function(resolve){var v=document.querySelector('video');if(!v)return resolve(0);function bad(){resolve(v.error?v.error.code:0)}if(v.error)return bad();v.addEventListener('error',bad,{once:true});v.addEventListener('loadeddata',function(){resolve(0)},{once:true});setTimeout(function(){resolve(0)},15000)})`
+
+func (v mygoView) OnMediaFailed(fn func(code int)) {
+	if fn == nil {
+		return
+	}
+	v.p.page.OnDOMReady(func() {
+		go func() {
+			code, err := v.p.page.Eval(watchVideo)
+			n, ok := code.(float64)
+			if err != nil || !ok || n <= 0 {
+				return
+			}
+			fn(int(n))
+		}()
+	})
 }
 
 type ruleCache struct {

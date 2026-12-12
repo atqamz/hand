@@ -42,6 +42,7 @@ type fakeView struct {
 	origins   []string
 	originErr error
 	gone      func()
+	media     func(int)
 	order     []string
 	destroyed int
 }
@@ -58,6 +59,7 @@ func (v *fakeView) WillDownload(allow func(string) bool)      { v.download = all
 func (v *fakeView) WillOpenWindow(allow func(string) bool)    { v.window = allow }
 func (v *fakeView) WillUsePermission(allow func(string) bool) { v.permit = allow }
 func (v *fakeView) OnGone(fn func())                          { v.gone = fn }
+func (v *fakeView) OnMediaFailed(fn func(int))                { v.media = fn }
 func (v *fakeView) Destroy()                                  { v.destroyed++ }
 
 func (v *fakeView) OnlyOrigin(o string) error {
@@ -526,6 +528,25 @@ func TestAVideoReportsALoadFailureAndAGoneProcessThroughOneHook(t *testing.T) {
 	}
 }
 
+func TestAVideoReportsItsOwnDecodeFailure(t *testing.T) {
+	e := &fakeEngine{}
+	h := &webhost.Host{Engine: e}
+	handle, err := h.Open(videoFrame("http://127.0.0.1:4100/f0/api/v1/doc/a.mp4?raw"))
+	if err != nil || handle.OnMediaFailed == nil {
+		t.Fatalf("err = %v, media hook = %v", err, handle.OnMediaFailed != nil)
+	}
+	var codes []int
+	handle.OnMediaFailed(func(code int) { codes = append(codes, code) })
+	v := e.views[0]
+	if v.media == nil {
+		t.Fatal("the decode failure hook is not wired")
+	}
+	v.media(4)
+	if len(codes) != 1 || codes[0] != 4 {
+		t.Fatalf("codes = %v, want the media error code", codes)
+	}
+}
+
 func TestADocumentViewDoesNotWatchLoadFailuresAndKeepsItsOwnPolicy(t *testing.T) {
 	e := &fakeEngine{}
 	h := &webhost.Host{Engine: e}
@@ -535,7 +556,7 @@ func TestADocumentViewDoesNotWatchLoadFailuresAndKeepsItsOwnPolicy(t *testing.T)
 	}
 	handle.OnGone(func() {})
 	v := e.views[0]
-	if v.failed != nil || len(v.pages) != 0 {
-		t.Fatalf("a document view got the video path: failed set = %v, pages = %d", v.failed != nil, len(v.pages))
+	if v.failed != nil || v.media != nil || len(v.pages) != 0 {
+		t.Fatalf("a document view got the video path: failed set = %v, media set = %v, pages = %d", v.failed != nil, v.media != nil, len(v.pages))
 	}
 }

@@ -29,6 +29,7 @@ type View interface {
 	OnlyOrigin(origin string) error
 	OnGone(fn func())
 	OnFailed(fn func())
+	OnMediaFailed(fn func(code int))
 	Destroy()
 }
 
@@ -91,7 +92,12 @@ func (h *Host) Open(f desktop.DocFrame) (desktop.WebHandle, error) {
 		return desktop.WebHandle{View: v.Native(), Close: v.Destroy, OnGone: v.OnGone}, nil
 	}
 	v.LoadHTML(VideoPage(f.URL), origin(u)+"/")
-	return desktop.WebHandle{View: v.Native(), Close: v.Destroy, OnGone: func(fn func()) { v.OnGone(fn); v.OnFailed(fn) }}, nil
+	return desktop.WebHandle{
+		View:          v.Native(),
+		Close:         v.Destroy,
+		OnGone:        func(fn func()) { v.OnGone(fn); v.OnFailed(fn) },
+		OnMediaFailed: v.OnMediaFailed,
+	}, nil
 }
 
 func VideoPage(src string) string {

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -22,6 +23,9 @@ type recordedPage struct {
 	rules      [][]*mygo.ContentRules
 	gone       func(string)
 	failed     func(*mygo.LoadError)
+	domReady   func()
+	eval       func(string) (any, error)
+	evaled     []string
 	html, base []string
 	menu       func(*mygo.ContextMenuEvent)
 }
@@ -61,6 +65,19 @@ func (p *recordedPage) SetContentRules(r ...*mygo.ContentRules) { p.rules = appe
 func (p *recordedPage) OnRenderProcessGone(fn func(string)) func() {
 	p.gone = fn
 	return func() {}
+}
+
+func (p *recordedPage) OnDOMReady(fn func()) func() {
+	p.domReady = fn
+	return func() {}
+}
+
+func (p *recordedPage) Eval(js string) (any, error) {
+	p.evaled = append(p.evaled, js)
+	if p.eval == nil {
+		return nil, errors.New("no eval")
+	}
+	return p.eval(js)
 }
 
 type recordedEngine struct {
@@ -342,8 +359,29 @@ func TestAMissingSignalHandlerIsNoSignalAndNeverACrash(t *testing.T) {
 	r, v := newRecordedView(t)
 	v.OnGone(nil)
 	v.OnFailed(nil)
-	if r.page.gone != nil || r.page.failed != nil {
+	v.OnMediaFailed(nil)
+	if r.page.gone != nil || r.page.failed != nil || r.page.domReady != nil {
 		t.Error("a nil handler was registered")
+	}
+}
+
+func TestAVideoViewAsksTheMediaElementForItsErrorCode(t *testing.T) {
+	t.Parallel()
+	r, v := newRecordedView(t)
+	codes := make(chan int, 1)
+	v.OnMediaFailed(func(code int) { codes <- code })
+	r.page.eval = func(string) (any, error) { return float64(4), nil }
+	r.page.domReady()
+	select {
+	case code := <-codes:
+		if code != 4 {
+			t.Fatalf("code = %d, want the element's own 4", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the media element's error was never read")
+	}
+	if len(r.page.evaled) != 1 || !strings.Contains(r.page.evaled[0], "querySelector('video')") || !strings.Contains(r.page.evaled[0], "'error'") {
+		t.Fatalf("the page was asked %v, want the video element's own error", r.page.evaled)
 	}
 }
 
