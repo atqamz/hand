@@ -98,6 +98,18 @@ jobs:
       - name: Install GTK, WebKitGTK, a virtual display and Mesa
         if: runner.os == 'Linux'
         run: |
+          # ubuntu-latest now resolves to 26.04 (resolute), where the Microsoft
+          # prod repo the image adds answers 403 on InRelease and is no longer
+          # signed, so apt-get update fails before these packages are installed.
+          # We do not use that repo and the image is not ours to fix, so drop
+          # only the source files that name it and keep the rest of the index.
+          for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            [ -e "$f" ] || continue
+            if grep -qi 'packages\.microsoft\.com' "$f"; then
+              echo "Removing $f"
+              sudo rm -f "$f"
+            fi
+          done
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-3-0 xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl-mesa0 x11-utils xdotool dbus libwebkit2gtk-4.1-0 imagemagick
       - name: Set the output folder

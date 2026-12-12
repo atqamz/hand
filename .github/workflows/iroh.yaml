@@ -103,6 +103,18 @@ jobs:
       - name: Install the musl C compiler
         if: runner.os == 'Linux'
         run: |
+          # ubuntu-latest now resolves to 26.04 (resolute), where the Microsoft
+          # prod repo the image adds answers 403 on InRelease and is no longer
+          # signed, so apt-get update fails before these packages are installed.
+          # We do not use that repo and the image is not ours to fix, so drop
+          # only the source files that name it and keep the rest of the index.
+          for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            [ -e "$f" ] || continue
+            if grep -qi 'packages\.microsoft\.com' "$f"; then
+              echo "Removing $f"
+              sudo rm -f "$f"
+            fi
+          done
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl-tools
       - run: cargo test --locked --target "$TARGET"
@@ -156,6 +168,18 @@ jobs:
       - name: Install the musl C compiler
         if: runner.os == 'Linux'
         run: |
+          # ubuntu-latest now resolves to 26.04 (resolute), where the Microsoft
+          # prod repo the image adds answers 403 on InRelease and is no longer
+          # signed, so apt-get update fails before these packages are installed.
+          # We do not use that repo and the image is not ours to fix, so drop
+          # only the source files that name it and keep the rest of the index.
+          for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            [ -e "$f" ] || continue
+            if grep -qi 'packages\.microsoft\.com' "$f"; then
+              echo "Removing $f"
+              sudo rm -f "$f"
+            fi
+          done
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl-tools
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
