@@ -13,7 +13,7 @@ import (
 const (
 	videoMissing     = "A video cannot be shown in this window: the system web engine is not available (WebKitGTK on Linux, WebView2 on Windows). Download the file to open it elsewhere."
 	videoGone        = "A video stopped playing: the web view's process ended. Download the file to open it elsewhere."
-	videoUndecodable = "A video could not be played in this window: the system web engine could not decode it. On Linux the view may need the GStreamer plugins gst-plugins-base, gst-plugins-good and gst-libav. Download the file to open it elsewhere."
+	videoUndecodable = "A video could not be played in this window: the system web engine could not decode it. On Linux the view may need the GStreamer plugins gst-plugins-base, gst-plugins-good and gst-libav (Debian and Ubuntu: gstreamer1.0-plugins-base, gstreamer1.0-plugins-good and gstreamer1.0-libav). Download the file to open it elsewhere."
 	videoUnloaded    = "A video could not be played in this window: the file could not be loaded. Download the file to open it elsewhere."
 )
 

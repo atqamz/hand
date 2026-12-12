@@ -385,6 +385,75 @@ func TestAVideoViewAsksTheMediaElementForItsErrorCode(t *testing.T) {
 	}
 }
 
+const mediaProbe = `
+const out = [];
+const nativeTimeout = setTimeout;
+const timers = [];
+globalThis.setTimeout = (fn, ms) => { timers.push(ms); return 0; };
+const delay = (ms) => new Promise((r) => nativeTimeout(r, ms));
+const element = () => {
+  const seen = {};
+  return {
+    error: null,
+    addEventListener: (n, fn) => { (seen[n] = seen[n] || []).push(fn); },
+    fire: (n) => { for (const fn of seen[n] || []) fn(); },
+  };
+};
+let current = null;
+globalThis.document = { querySelector: () => current };
+const track = (p) => {
+  const s = { state: "pending", value: null };
+  p.then((v) => { s.state = "resolved"; s.value = v; }, (e) => { s.state = "rejected"; s.value = String(e); });
+  return s;
+};
+const script = () => %s;
+(async () => {
+  current = null;
+  let s = track(script());
+  await delay(10);
+  out.push(["none", s.state, s.value === 0]);
+  let v = element();
+  v.error = { code: 4 };
+  current = v;
+  s = track(script());
+  await delay(10);
+  out.push(["ready", s.state, s.value]);
+  v = element();
+  current = v;
+  s = track(script());
+  v.fire("loadeddata");
+  await delay(30);
+  out.push(["after-loadeddata", s.state]);
+  v.error = { code: 3 };
+  v.fire("error");
+  await delay(10);
+  out.push(["later-error", s.state, s.value]);
+  out.push(["timers", timers.length]);
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });
+`
+
+func TestTheMediaWatchListensForTheElementsErrorForTheViewsWholeLife(t *testing.T) {
+	t.Parallel()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("node is needed to run the media watch script: %v", err)
+		}
+		t.Skip("node is not installed")
+	}
+	cmd := exec.Command(node, "-")
+	cmd.Stdin = strings.NewReader(strings.Replace(mediaProbe, "%s", watchVideo, 1))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	want := `[["none","resolved",true],["ready","resolved",4],["after-loadeddata","pending"],["later-error","resolved",3],["timers",0]]`
+	if strings.TrimSpace(string(out)) != want {
+		t.Errorf("media probe = %s\nwant %s", strings.TrimSpace(string(out)), want)
+	}
+}
+
 const printProbe = `
 const calls = [];
 const window = { print: function () { calls.push("native"); } };

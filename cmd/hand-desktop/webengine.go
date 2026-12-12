@@ -133,10 +133,10 @@ func (v mygoView) OnFailed(fn func()) {
 	}
 }
 
-// watchVideo resolves with the media element's own error code, or 0 when it
-// loaded, plays, never appeared or never said either within the wait. The
-// page has no other channel to Go: a decode error is not a load failure.
-const watchVideo = `new Promise(function(resolve){var v=document.querySelector('video');if(!v)return resolve(0);function bad(){resolve(v.error?v.error.code:0)}if(v.error)return bad();v.addEventListener('error',bad,{once:true});v.addEventListener('loadeddata',function(){resolve(0)},{once:true});setTimeout(function(){resolve(0)},15000)})`
+// watchVideo resolves with the media element's own error code whenever it
+// reports one, before or during playback; 0 means no video element at DOM ready.
+// The page has no other channel to Go: a decode error is not a load failure.
+const watchVideo = `new Promise(function(resolve){var v=document.querySelector('video');if(!v)return resolve(0);function bad(){resolve(v.error?v.error.code:0)}if(v.error)return bad();v.addEventListener('error',bad)})`
 
 func (v mygoView) OnMediaFailed(fn func(code int)) {
 	if fn == nil {

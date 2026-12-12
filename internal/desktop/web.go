@@ -14,7 +14,7 @@ const (
 	webPlaceholder   = "The system web view draws the file here. A scene cannot show a real web view."
 	webGone          = " stopped drawing: the web view's process ended. The source is shown instead. Choose Rendered to try again."
 	webGoneVideo     = " stopped playing: the web view's process ended. Download the file to open it elsewhere."
-	webVideoCodec    = " could not be played in this window: the system web engine could not decode it. On Linux the view may need the GStreamer plugins gst-plugins-base, gst-plugins-good and gst-libav. Download the file to open it elsewhere."
+	webVideoCodec    = " could not be played in this window: the system web engine could not decode it. On Linux the view may need the GStreamer plugins gst-plugins-base, gst-plugins-good and gst-libav (Debian and Ubuntu: gstreamer1.0-plugins-base, gstreamer1.0-plugins-good and gstreamer1.0-libav). Download the file to open it elsewhere."
 	webVideoFailed   = " could not be played in this window: the file could not be loaded. Download the file to open it elsewhere."
 	webMinHeight     = 360
 )
