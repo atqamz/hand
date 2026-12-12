@@ -4,7 +4,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use hand_android_core::{Dialer, Method, Request, RequestError, Response, exchange};
+use hand_android_core::{Dialer, Method, Request, RequestError, Response, exchange, range_of};
 use support::{
     Behavior, Board, FeedBoard, Reply, Seen, Sidecar, SidecarOptions, dialer, endpoint, sidecar_bin,
 };
@@ -89,6 +89,42 @@ async fn a_post_carries_its_csrf_token_and_body() {
     assert_eq!(seen[0].method, "POST");
     assert_eq!(seen[0].csrf.as_deref(), Some("tok123"));
     assert_eq!(seen[0].body, br#"{"text":"hi"}"#);
+}
+
+#[tokio::test]
+async fn a_range_returns_its_block_through_range_of() {
+    let Some(bin) = sidecar_bin() else {
+        return;
+    };
+    let (board, _sidecar, dialer) = serve(&bin, |_, _| {
+        Reply::raw(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 262144-262147/900000\r\nContent-Length: 4\r\nConnection: close\r\n\r\nABCD")
+    })
+    .await;
+    let request =
+        Request::range(FLEET, "/api/v1/doc/clip.mp4?raw", COOKIES, 262_144, 262_147).unwrap();
+
+    let response = ask(&dialer, request).await.unwrap();
+
+    assert_eq!(range_of(&response, 262_144, 262_147).unwrap(), b"ABCD");
+    let seen = board.seen();
+    assert_eq!(seen[0].method, "GET");
+    assert_eq!(seen[0].target, format!("/{FLEET}/api/v1/doc/clip.mp4?raw"));
+    assert_eq!(seen[0].connection.as_deref(), Some("close"));
+    assert_eq!(
+        seen[0].cookie.as_deref(),
+        Some("hand_phone_f0123456789ab=abc.def")
+    );
+}
+
+#[tokio::test]
+async fn a_whole_body_over_the_range_block_is_too_large() {
+    let Some(bin) = sidecar_bin() else {
+        return;
+    };
+    let (_board, _sidecar, dialer) = serve(&bin, |_, _| Reply::json("ABCDE".to_owned())).await;
+    let request = Request::range(FLEET, "/api/v1/doc/clip.mp4?raw", COOKIES, 0, 3).unwrap();
+
+    assert_eq!(ask(&dialer, request).await, Err(RequestError::TooLarge));
 }
 
 #[tokio::test]

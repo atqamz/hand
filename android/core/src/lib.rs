@@ -31,7 +31,9 @@ pub use dialer::{
     StreamRecv, StreamSend, parse_target,
 };
 pub use dialers::{Dialers, Route, fixed};
-pub use http::{MAX_BODY, Method, REQUEST_TIMEOUT, Request, RequestError, Response, exchange};
+pub use http::{
+    MAX_BODY, Method, REQUEST_TIMEOUT, Request, RequestError, Response, exchange, range_of,
+};
 pub use key::{CipherError, KeyCipher, key_path, load_or_create as load_or_create_key};
 pub use link::{
     LINK_NEEDS_UPDATE, LINK_REJECTED, Link, MAX_LEN, Reject, parse_link, parse_link_with,

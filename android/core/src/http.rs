@@ -15,6 +15,7 @@ pub const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 // The Board stops a skills read or sync after 5 minutes (skillsWait in internal/board); 10 s of slack.
 pub const SKILLS_TIMEOUT: Duration = Duration::from_secs(310);
 pub const MAX_UPLOAD: usize = 10 << 20;
+pub const MAX_RANGE: usize = 1 << 20;
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_LINE: usize = 64;
 
@@ -127,25 +128,14 @@ impl Request {
         content_type: &str,
         body: &[u8],
     ) -> Result<Self, RequestError> {
-        if !valid_fleet(fleet)
-            || !allowed_path(path)
-            || csrf.is_some_and(|token| !valid_cookie_value(token))
-            || (method == Method::Get && !body.is_empty())
-        {
+        if method == Method::Get && !body.is_empty() {
             return Err(RequestError::Malformed);
         }
         let verb = match method {
             Method::Get => "GET",
             Method::Post => "POST",
         };
-        let mut head = format!("{verb} /{fleet}{path} HTTP/1.1\r\nHost: localhost\r\n");
-        if let Some(cookies) = cookies {
-            let cookie = fleet_cookie(cookies, fleet).ok_or(RequestError::Unpaired)?;
-            head.push_str(&format!("Cookie: {cookie}\r\n"));
-        }
-        if let Some(token) = csrf {
-            head.push_str(&format!("X-Hand-CSRF: {token}\r\n"));
-        }
+        let mut head = request_head(verb, fleet, path, cookies, csrf)?;
         if method == Method::Post {
             head.push_str(&format!(
                 "Content-Type: {content_type}\r\nContent-Length: {}\r\n",
@@ -196,6 +186,29 @@ impl Request {
         })
     }
 
+    pub fn range(
+        fleet: &str,
+        path: &str,
+        cookies: &str,
+        from: u64,
+        to: u64,
+    ) -> Result<Self, RequestError> {
+        if to < from || to - from >= MAX_RANGE as u64 {
+            return Err(RequestError::Malformed);
+        }
+        let length = (to - from + 1) as usize;
+        let mut head = request_head("GET", fleet, path, Some(cookies), None)?;
+        head.push_str(&format!(
+            "Range: bytes={from}-{to}\r\nConnection: close\r\n\r\n"
+        ));
+        Ok(Self {
+            bytes: head.into_bytes(),
+            timeout: REQUEST_TIMEOUT,
+            max_body: length,
+            by_length: false,
+        })
+    }
+
     pub fn within(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -233,6 +246,30 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|window| window == needle)
 }
 
+fn request_head(
+    verb: &str,
+    fleet: &str,
+    path: &str,
+    cookies: Option<&str>,
+    csrf: Option<&str>,
+) -> Result<String, RequestError> {
+    if !valid_fleet(fleet)
+        || !allowed_path(path)
+        || csrf.is_some_and(|token| !valid_cookie_value(token))
+    {
+        return Err(RequestError::Malformed);
+    }
+    let mut head = format!("{verb} /{fleet}{path} HTTP/1.1\r\nHost: localhost\r\n");
+    if let Some(cookies) = cookies {
+        let cookie = fleet_cookie(cookies, fleet).ok_or(RequestError::Unpaired)?;
+        head.push_str(&format!("Cookie: {cookie}\r\n"));
+    }
+    if let Some(token) = csrf {
+        head.push_str(&format!("X-Hand-CSRF: {token}\r\n"));
+    }
+    Ok(head)
+}
+
 fn allowed_path(path: &str) -> bool {
     if !path
         .bytes()
@@ -257,7 +294,24 @@ pub struct Response {
     pub content_type: Option<String>,
     pub cursor: Option<String>,
     pub error: Option<String>,
+    pub content_range: Option<String>,
     pub body: Vec<u8>,
+}
+
+pub fn range_of(response: &Response, from: u64, to: u64) -> Result<&[u8], RequestError> {
+    let length = to
+        .checked_sub(from)
+        .and_then(|span| span.checked_add(1))
+        .ok_or(RequestError::Malformed)?;
+    let names = format!("bytes {from}-{to}/");
+    let right_range = response
+        .content_range
+        .as_deref()
+        .is_some_and(|range| range.starts_with(&names));
+    if response.status != 206 || !right_range || response.body.len() as u64 != length {
+        return Err(RequestError::Malformed);
+    }
+    Ok(&response.body)
 }
 
 pub async fn exchange(dialer: &Dialer, request: &Request) -> Result<Response, RequestError> {
@@ -582,6 +636,7 @@ struct Head {
     content_type: Option<String>,
     cursor: Option<String>,
     error: Option<String>,
+    content_range: Option<String>,
 }
 
 fn parse_head(head: &[u8]) -> Option<Head> {
@@ -606,6 +661,7 @@ fn parse_head(head: &[u8]) -> Option<Head> {
         content_type: None,
         cursor: None,
         error: None,
+        content_range: None,
     };
     for line in lines {
         let (name, value) = line.split_once(':')?;
@@ -629,6 +685,8 @@ fn parse_head(head: &[u8]) -> Option<Head> {
             parsed.cursor.get_or_insert_with(|| value.to_owned());
         } else if name.eq_ignore_ascii_case("x-hand-error") {
             parsed.error.get_or_insert_with(|| value.to_owned());
+        } else if name.eq_ignore_ascii_case("content-range") {
+            parsed.content_range.get_or_insert_with(|| value.to_owned());
         }
     }
     (!(parsed.chunked && parsed.length.is_some())).then_some(parsed)
@@ -793,6 +851,7 @@ impl Parser {
                 content_type: head.content_type,
                 cursor: head.cursor,
                 error: head.error,
+                content_range: head.content_range,
                 body: self.body,
             }),
             _ => Err(RequestError::Lost),
@@ -1688,5 +1747,107 @@ mod tests {
         );
         let mut body = StreamBody::new(&head);
         assert_eq!(body.feed(b"2\r\nhiXX"), Err(RequestError::Malformed));
+    }
+
+    fn ranged(status: u16, content_range: Option<&str>, body: &[u8]) -> Response {
+        Response {
+            status,
+            content_type: None,
+            cursor: None,
+            error: None,
+            content_range: content_range.map(str::to_owned),
+            body: body.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_range_request_asks_for_exactly_its_bytes() {
+        let request =
+            Request::range(FLEET, "/api/v1/doc/clip.mp4?raw", COOKIES, 0, 262_143).unwrap();
+        assert_eq!(
+            text(&request),
+            "GET /f0123456789ab/api/v1/doc/clip.mp4?raw HTTP/1.1\r\nHost: localhost\r\nCookie: hand_phone_f0123456789ab=abc.def\r\nRange: bytes=0-262143\r\nConnection: close\r\n\r\n"
+        );
+        assert_eq!(text(&request).matches("hand_phone_").count(), 1);
+        assert_eq!(request.max_body, 262_144);
+        assert_eq!(request.timeout, REQUEST_TIMEOUT);
+        assert!(!request.by_length);
+        assert_eq!(
+            Request::range(
+                FLEET,
+                "/api/v1/doc/clip.mp4?raw",
+                "hand_phone_f999999999999=abc",
+                0,
+                1
+            )
+            .map(|_| ()),
+            Err(RequestError::Unpaired)
+        );
+    }
+
+    #[test]
+    fn a_range_block_is_bounded_and_never_inverted() {
+        let ask = |from: u64, to: u64| {
+            Request::range(FLEET, "/api/v1/doc/x.mp4?raw", COOKIES, from, to).map(|_| ())
+        };
+        assert_eq!(ask(0, MAX_RANGE as u64 - 1), Ok(()));
+        for (from, to) in [
+            (5, 4),
+            (0, MAX_RANGE as u64),
+            (u64::MAX, u64::MAX - 1),
+            (0, u64::MAX),
+        ] {
+            assert_eq!(ask(from, to), Err(RequestError::Malformed), "{from}-{to}");
+        }
+        assert_eq!(
+            Request::range(FLEET, "/api/v1/../pair?raw", COOKIES, 0, 1).map(|_| ()),
+            Err(RequestError::Malformed)
+        );
+        assert_eq!(
+            Request::range(FLEET, "/api/v1/doc/x.mp4", COOKIES, 0, 1).map(|_| ()),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn range_of_takes_only_the_block_it_asked_for() {
+        let block = |status: u16, content_range: Option<&str>, body: &[u8]| {
+            range_of(&ranged(status, content_range, body), 10, 13).map(|bytes| bytes.to_vec())
+        };
+        assert_eq!(
+            block(206, Some("bytes 10-13/900"), b"abcd"),
+            Ok(b"abcd".to_vec())
+        );
+        for (status, content_range, body) in [
+            (200, Some("bytes 10-13/900"), &b"abcd"[..]),
+            (416, Some("bytes */900"), b""),
+            (206, Some("bytes 0-1/900"), b"abcd"),
+            (206, Some("bytes 10-12/900"), b"abcd"),
+            (206, Some("bytes 10-13/900"), b"abc"),
+            (206, None, b"abcd"),
+        ] {
+            assert_eq!(
+                block(status, content_range, body),
+                Err(RequestError::Malformed),
+                "{status} {content_range:?}"
+            );
+        }
+        assert_eq!(
+            range_of(&ranged(206, Some("bytes 13-10/900"), b"abcd"), 13, 10),
+            Err(RequestError::Malformed)
+        );
+    }
+
+    #[test]
+    fn the_head_parser_takes_content_range_beside_the_cursor_and_the_error() {
+        let wire = b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/900\r\nX-Hand-Cursor: c7\r\nX-Hand-Error: why\r\nContent-Length: 4\r\n\r\nabcd";
+        for response in [bytewise(wire, 100).unwrap(), parse(&[wire], 100).unwrap()] {
+            assert_eq!(response.content_range.as_deref(), Some("bytes 0-3/900"));
+            assert_eq!(response.cursor.as_deref(), Some("c7"));
+            assert_eq!(response.error.as_deref(), Some("why"));
+            assert_eq!(response.body, b"abcd");
+        }
+        let ok = parse(&[b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"], 100).unwrap();
+        assert_eq!(ok.content_range, None);
     }
 }
