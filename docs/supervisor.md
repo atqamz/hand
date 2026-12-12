@@ -152,10 +152,12 @@ A worker's prompt (the brief, and the instructions for reporting back that Hand 
 - Luvus takes at most 16 KiB (16384 bytes) in one argument, on every OS.
 - On Windows the whole command line, quoted the way Windows reads it (a `"` becomes `\"`, and a backslash before a quote doubles), may be at most 32,766 characters. Ordinary text stays far below that; only a prompt that is mostly quotes comes near it.
 
+Hand keeps the report footer (about 2.7 kB) and 1,200 bytes for the scripts block out of the prompt cap, so a brief may spend about 12,500 bytes, and anything longer belongs in a file the brief names.
+
 Hand checks both before it creates a worktree or a pane, and refuses with exit code 2:
 
 ```text
-error: invalid: prompt is 17021 bytes; luvus accepts at most 16384 per argument; shorten it, or write the long text to a file and make the prompt say to read that file
+error: invalid: attempt start: the brief is 17021 bytes but only 12492 are left for it: the report footer is 2692 bytes, the attached-files block is 0 bytes and 1200 bytes are kept for the scripts block; shorten the brief, or write the long text to a file and make the brief say to read that file
 error: invalid: starting codex.exe takes a 32779 character command line once quoted, and Windows allows 32766; shorten the prompt, or write the long text to a file and make the prompt say to read that file
 ```
 

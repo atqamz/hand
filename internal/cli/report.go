@@ -38,7 +38,7 @@ var worktreeName = regexp.MustCompile(`^t[0-9]+-a([0-9]+)$`)
 const bigOutputNote = "Every turn resends the whole transcript, so keep big tool output out of it: read narrowly (`rg -n`, `sed -n`, `head`/`tail`, `git diff --stat` then per file, `gh ... --json FIELDS --jq`), send long command output to a file and grep it, and treat a result over about 4 KB as a smell. Report changed lines and evidence, not whole files or logs.\n"
 const scriptNote = "Script repeated operations. Before driving a browser or command sequence step by step, run the script your brief names or one in the repo's `scripts/`. Once the same steps have worked twice, save them as one script that checks the expected page or output, fails loudly and prints only a short status, never cookies or tokens: Playwright code as `async (page) => {...}`, which a browser tool's run-code runs in its logged-in browser, or shell for commands. Take hosts and accounts from arguments or the environment, never write them into it; a secret comes only from the environment or the tool's own login, never from an argument, and the script never saves or prints it. Commit it, or keep it beside your deliverable if commits are forbidden; fix it when it fails. Name each reusable script on its own `Reusable: <absolute path> — <one-line usage>` line in your report, or `Reusable: none`.\n"
 
-func reportFooter(exe string) string { return reportFooterFor(runtime.GOOS, exe) }
+func ReportFooter(exe string) string { return reportFooterFor(runtime.GOOS, exe) }
 
 func reportFooterFor(goos, exe string) string {
 	if goos == "windows" {

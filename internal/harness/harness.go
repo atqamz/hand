@@ -37,6 +37,12 @@ func (e Env) get(key string) string {
 
 const MaxPromptBytes = 16384
 
+const BriefHeadroom = 1200
+
+func BriefBytes(footer, attached, scripts int) int {
+	return MaxPromptBytes - footer - attached - scripts
+}
+
 const startingAnyway = "; starting anyway"
 
 var (
