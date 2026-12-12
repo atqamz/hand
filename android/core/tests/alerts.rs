@@ -940,7 +940,7 @@ async fn the_supervisor_starts_a_fleet_when_its_cookie_appears_and_runs_one_loop
     }
     assert!(harness.board.seen().is_empty());
     cookies.set(Some(&format!("session=zzz; {OWN}")));
-    harness.scan().await;
+    harness.clock.advance(TICK);
     harness.polling().await;
     assert_eq!(harness.board.seen().len(), 1);
     for round in 2..=4 {
@@ -1007,7 +1007,7 @@ async fn forgetting_stops_the_loops_and_the_cursors_and_posts_nothing() {
     cookies.set(None);
     harness.scan().await;
     cookies.set(Some(OWN));
-    harness.scan().await;
+    harness.clock.advance(TICK);
     harness.polling().await;
     assert_eq!(harness.board.seen().len(), 2);
     supervisor.stop();
@@ -1068,7 +1068,7 @@ async fn a_fleet_the_board_refused_is_not_started_again_until_its_cookie_returns
     cookies.set(None);
     harness.scan().await;
     cookies.set(Some(OWN));
-    harness.scan().await;
+    harness.clock.advance(TICK);
     harness.polling().await;
     assert_eq!(harness.board.seen().len(), 3);
     supervisor.stop();
@@ -1162,7 +1162,7 @@ async fn a_changed_cookie_value_restarts_a_refused_fleet_at_once() {
     assert_eq!(harness.board.seen().len(), 2);
 
     cookies.set(Some("hand_phone_f0123456789ab=def456"));
-    harness.scan().await;
+    harness.clock.advance(TICK);
     harness.polling().await;
     supervisor.stop();
     let seen = harness.board.seen();
