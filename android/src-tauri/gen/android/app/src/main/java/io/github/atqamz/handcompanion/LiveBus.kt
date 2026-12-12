@@ -3,6 +3,7 @@ package io.github.atqamz.handcompanion
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
@@ -38,6 +39,9 @@ class LiveBus(capacity: Int = 64) {
       onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
   val links: SharedFlow<LinkState> = mutableLink.asSharedFlow()
+
+  internal val linkSubscribers: StateFlow<Int> get() = mutableLink.subscriptionCount
+  internal val eventSubscribers: StateFlow<Int> get() = mutable.subscriptionCount
 
   private val pages = mutableMapOf<String, Int>()
 
