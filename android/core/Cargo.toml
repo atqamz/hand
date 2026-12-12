@@ -8,6 +8,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
+# Kept equal to iroh/Cargo.toml by iroh/tests/pins.rs.
 iroh = "=1.6.0"
 rand = "=0.10.4"
 serde = { version = "=1.0.229", features = ["derive"] }
