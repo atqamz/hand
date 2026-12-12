@@ -35,7 +35,7 @@ The order is by risk, riskiest first. `W0` comes first because every other check
 | W3 | A worker reports, from PowerShell and Git Bash, and the supervisor wakes | A worker reports through the footer | agent | 1 |
 | W4a | codex (the standalone `codex.exe`), agy and opencode start | Start codex or agy; Start opencode; Keys reach an agent whose program has an extension; Accept Codex's trust screens for its own worktree and project | agent, per harness | 1 each, 2 for codex |
 | W4b | A codex found only as a `.cmd` shim is refused | Hand refuses a harness found only as a `.cmd` or `.bat` | agent | 0 |
-| W4c | A long, awkward brief reaches codex whole, and a brief over 16 KiB is refused | A prompt reaches the harness byte for byte when it fits both limits, and Hand refuses one that does not | agent | 1 |
+| W4c | A long, awkward brief reaches codex whole, and a brief over its budget is refused | A prompt reaches the harness byte for byte when it fits both limits, and Hand refuses one that does not | agent | 1 |
 | W5 | `hand update` renames the running `hand.exe` | `hand update` | agent, then needs human | 0 |
 | W6 | `hand open` starts the board, and no console window flashes | `hand open` starts the board and opens the window | needs human | 0 |
 | W7 | `hand attach supervisor` in Windows Terminal | `hand attach` | needs human | 0 |
@@ -434,14 +434,14 @@ Evidence: `& { Get-Command codex -All | Select-Object Name, Source; hand doctor 
 
 If it fails: file the output above as `W4b: ...`. If Hand started codex through the shim, add `hand supervisor show` and `hand supervisor stop`.
 
-## W4c: A long, awkward brief reaches codex whole, and a brief over 16 KiB is refused
+## W4c: A long, awkward brief reaches codex whole, and a brief over its budget is refused
 
-- **Proves:** the row of the Platform support table about a prompt of up to 16 KiB, with the real Codex: a brief of about 12 KB that holds many paragraphs, quotes, backslashes, `%PATH%`, `&`, `|`, `<`, `>`, `!`, `^`, accented letters and an emoji comes through whole, and Hand refuses a brief over 16 KiB before it creates anything.
+- **Proves:** the row of the Platform support table about a prompt of up to 16 KiB, with the real Codex: a brief of about 11.5 KB that holds many paragraphs, quotes, backslashes, `%PATH%`, `&`, `|`, `<`, `>`, `!`, `^`, accented letters and an emoji comes through whole, and Hand refuses a brief over its budget before it creates anything.
 - **Run:** agent.
 - **Real sessions:** 1.
 - **Preconditions:** `W0` and `W4a` passed for codex, so that `$model` and `$effort` are set and `codex.exe` is the standalone one. No supervisor runs.
 
-The limits are measured in [Long prompts](../supervisor.md#long-prompts): Luvus takes 16384 bytes in one argument, and Windows starts a command line of at most 32,766 characters once quoted.
+The limits are measured in [Long prompts](../supervisor.md#long-prompts): Luvus takes 16384 bytes in one argument, and Windows starts a command line of at most 32,766 characters once quoted. Hand keeps a report footer of 2,802 bytes on this install and 1,200 bytes for the scripts block out of that cap, so a brief may spend at most `16384 − 2802 − 1200 = 12382` bytes.
 
 Steps:
 
@@ -450,12 +450,12 @@ Steps:
 ```powershell
 . "$D\env.ps1"; Set-Location "$D\fleet"
 $filler = 'Keep "double" and ''single'' quotes, C:\Users\dev\tides\ and a path ending in \, %PATH% ^ & | < > ! and the letters é, 日本語 and 🌊.'
-$text = "Head word: ALPHA-7431`n`n" + ((1..80 | ForEach-Object { "Paragraph ${_}: $filler" }) -join "`n`n") + "`n`nCreate head.txt in the repository root containing exactly the head word on the first line of this brief, and tail.txt containing exactly: OMEGA-9152`nCommit both with the message: dogfood`nDo nothing else.`n"
+$text = "Head word: ALPHA-7431`n`n" + ((1..75 | ForEach-Object { "Paragraph ${_}: $filler" }) -join "`n`n") + "`n`nCreate head.txt in the repository root containing exactly the head word on the first line of this brief, and tail.txt containing exactly: OMEGA-9152`nCommit both with the message: dogfood`nDo nothing else.`n"
 [IO.File]::WriteAllText("$D\long.md", $text, [Text.UTF8Encoding]::new($false))
 (Get-Item "$D\long.md").Length
 ```
 
-The size must print between 11000 and 14000.
+The size must print between 11000 and 12000, under the 12,382-byte budget above.
 
 **2.** Start a codex worker on it, and wait for the report:
 
@@ -494,7 +494,7 @@ hand attempt list
 Expected:
 - the attempt of step 2 is `running` right after the start and reports `done`;
 - `head.txt` holds `ALPHA-7431` and `tail.txt` holds `OMEGA-9152`, and the last commit is `dogfood`: the first line and the last line of the brief both arrived, and nothing in the middle stopped Codex;
-- step 4 prints `exit 2` and `error: invalid: prompt is 20xxx bytes; luvus accepts at most 16384 per argument; shorten it, or write the long text to a file and make the prompt say to read that file`, and `hand attempt list` shows no new attempt.
+- step 4 prints `exit 2` and `error: invalid: attempt start: the brief is 20000 bytes but only 12xxx are left for it: the report footer is 28xx bytes, the attached-files block is 0 bytes and 1200 bytes are kept for the scripts block; shorten the brief, or write the long text to a file and make the brief say to read that file`, and `hand attempt list` shows no new attempt.
 
 Evidence: `& { (Get-Item "$D\long.md").Length; hand attempt show $a; Get-Content "$wt\head.txt", "$wt\tail.txt" } 2>&1 | Ev W4c`, and the output of step 4.
 

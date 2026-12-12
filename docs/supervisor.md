@@ -157,7 +157,7 @@ Hand keeps the report footer (about 2.7 kB) and 1,200 bytes for the scripts bloc
 Hand checks both before it creates a worktree or a pane, and refuses with exit code 2:
 
 ```text
-error: invalid: prompt is 17021 bytes; luvus accepts at most 16384 per argument; shorten it, or write the long text to a file and make the prompt say to read that file
+error: invalid: attempt start: the brief is 17021 bytes but only 12492 are left for it: the report footer is 2692 bytes, the attached-files block is 0 bytes and 1200 bytes are kept for the scripts block; shorten the brief, or write the long text to a file and make the brief say to read that file
 error: invalid: starting codex.exe takes a 32779 character command line once quoted, and Windows allows 32766; shorten the prompt, or write the long text to a file and make the prompt say to read that file
 ```
 
