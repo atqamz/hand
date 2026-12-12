@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private const val REJECTED = "This is not a Hand pairing code. Show a new one on the Board."
+private const val REJECTED = "This is not a Hand pairing code. Show a new one on the host."
 private const val NEWER = "This code needs a newer Hand app. Update the app."
 private const val WRONG =
   "That code is not right. Check it against the one on your host, or show a new code there."
@@ -190,9 +190,9 @@ class PairModelTest {
   fun everyFailureTheCoreNamesShowsItsOwnSentence() {
     for (message in
       listOf(
-        "That code has expired. A code works for 5 minutes. Show a new code on the Board.",
-        "That code was already used. A code works once. Show a new code on the Board.",
-        "Too many wrong codes. Every code was cancelled. Show a new code on the Board.",
+        "That code has expired. A code works for 5 minutes. Show a new code on the host.",
+        "That code was already used. A code works once. Show a new code on the host.",
+        "Too many wrong codes. Every code was cancelled. Show a new code on the host.",
         "Too many wrong codes from this Companion. Wait a minute, then try again.",
         "Your host is busy. Try again in a moment.",
         "Can't reach your host. Check that it is on, that Hand's Board is running, and that this phone has internet."

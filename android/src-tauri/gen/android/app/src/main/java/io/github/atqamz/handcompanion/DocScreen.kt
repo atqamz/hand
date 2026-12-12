@@ -542,7 +542,7 @@ fun DocScreen(
       when (body) {
         DocBody.Loading -> Loading()
         DocBody.Unpaired ->
-          DocMessage("No longer paired", "Pair this Companion again on the host's Board.", Tone.Fail) {}
+          DocMessage("No longer paired", "Pair this Companion again in the Hand window on the host.", Tone.Fail) {}
         DocBody.TooOld ->
           DocMessage("This host cannot show documents", "Update Hand on the host, then try again.") {
             Action("Retry", onRetry)

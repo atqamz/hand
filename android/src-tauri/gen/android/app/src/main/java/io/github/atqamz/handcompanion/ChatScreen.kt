@@ -460,7 +460,7 @@ private fun ChatUnpaired() {
       color = LocalHand.current.ink(Tone.Fail),
       style = type.titleMedium
     )
-    Meta("Pair this Companion again on the host's Board.")
+    Meta("Pair this Companion again in the Hand window on the host.")
   }
 }
 

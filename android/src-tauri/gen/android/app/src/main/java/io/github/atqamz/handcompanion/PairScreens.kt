@@ -78,7 +78,7 @@ const val START_MILLIS = 15_000L
 
 enum class Scan(val message: String) {
   Starting("Starting the camera…"),
-  Preview("Point the camera at the code on the Board."),
+  Preview("Point the camera at the QR code in the Hand window on the host."),
   Refused(CAMERA_REFUSED),
   Failed("The camera could not start. Try again, or paste the link."),
   TimedOut("The camera took too long to start. Try again, or paste the link.")
@@ -151,7 +151,7 @@ fun AddFleetScreen(
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
       Text(
         buildAnnotatedString {
-          append("On the host, open the fleet's Companion page and choose ")
+          append("On the host, open the fleet's Companion page in the Hand window and choose ")
           withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Pair the Hand app") }
           append(". Scan the code it shows.")
         },
@@ -207,9 +207,9 @@ fun ConfirmScreen(
         }
         Meta(
           if (confirm.claim == null) {
-            "Check these characters against the Companion page on that host."
+            "Check these characters in the Hand window on that host."
           } else {
-            "Only the ID identifies the host. Check it against the Companion page on that host."
+            "Only the ID identifies the host. Check it in the Hand window on that host."
           }
         )
       }

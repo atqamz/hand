@@ -298,7 +298,7 @@ class SkillsModelTest {
 
   @Test
   fun aForbiddenSyncShowsTheBoardsSentenceAndHidesSyncForTheSession() = runBlocking {
-    val sentence = "a paired Companion cannot sync the user scope; use the host's Board"
+    val sentence = "a paired Companion cannot sync the user scope; use the Hand window on the host"
     val board = SkillsBoard(sync = { refused(403, "forbidden", sentence) })
     val model = synced(board)
     model.runSync(SyncKey("fleet"))

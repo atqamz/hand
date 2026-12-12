@@ -480,7 +480,7 @@ fun TaskScreen(
         state.unpaired ->
           Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Text("No longer paired", color = hand.ink(Tone.Fail), style = type.titleMedium)
-            Meta("Pair this Companion again on the host's Board.")
+            Meta("Pair this Companion again in the Hand window on the host.")
           }
         else ->
           when (taskBody(state)) {

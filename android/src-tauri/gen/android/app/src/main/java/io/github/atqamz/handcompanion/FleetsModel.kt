@@ -93,7 +93,7 @@ fun signOutResult(text: String?): SignOutResult {
 }
 
 const val SIGN_OUT_TOO_OLD =
-  "This host is too old to sign out. Update it, or Forget only and revoke this Companion on its Companion page."
+  "This host is too old to sign out. Update it, or Forget only and revoke this Companion in the Hand window on the host."
 
 fun signOutFailure(host: String, result: SignOutResult): SignOutFailure {
   val misses = (result as? SignOutResult.Failed)?.fleets.orEmpty()
@@ -102,8 +102,8 @@ fun signOutFailure(host: String, result: SignOutResult): SignOutFailure {
     silent.isNotEmpty() ->
       SignOutFailure(
         "$host did not answer for ${silent.joinToString(", ") { it.name.ifBlank { it.id } }}. " +
-          "This Companion is still paired there. Try again, or Forget only and revoke it from " +
-          "the host's Companion page.",
+          "This Companion is still paired there. Try again, or Forget only and revoke it in " +
+          "the Hand window on the host.",
         true
       )
     misses.any { it.reason == "too_old" } -> SignOutFailure(SIGN_OUT_TOO_OLD, false)
