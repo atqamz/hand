@@ -152,6 +152,8 @@ A worker's prompt (the brief, and the instructions for reporting back that Hand 
 - Luvus takes at most 16 KiB (16384 bytes) in one argument, on every OS.
 - On Windows the whole command line, quoted the way Windows reads it (a `"` becomes `\"`, and a backslash before a quote doubles), may be at most 32,766 characters. Ordinary text stays far below that; only a prompt that is mostly quotes comes near it.
 
+Hand keeps the report footer (about 2.7 kB) and 1,200 bytes for the scripts block out of the prompt cap, so a brief may spend about 12,500 bytes, and anything longer belongs in a file the brief names.
+
 Hand checks both before it creates a worktree or a pane, and refuses with exit code 2:
 
 ```text

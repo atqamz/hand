@@ -86,7 +86,7 @@ func TestAttemptStartRefusesABriefTooLongForTheArgumentBeforeAnythingStarts(t *t
 	if code != 2 {
 		t.Fatalf("code=%d stderr=%q, want exit 2", code, errOut)
 	}
-	for _, want := range []string{"luvus accepts at most 16384 per argument", "write the long text to a file and make the prompt say to read that file"} {
+	for _, want := range []string{"but only ", "are left for it", "write the long text to a file and make the brief say to read that file"} {
 		if !strings.Contains(errOut, want) {
 			t.Fatalf("stderr=%q, want %q", errOut, want)
 		}

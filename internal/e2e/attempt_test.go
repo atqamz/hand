@@ -10,13 +10,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/e2e/mockllm"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
 
 const reportBody = "Created hello.txt as briefed.\n\nThe e2e worker ran the scripted report command."
 
-const briefTarget = 13000
+func briefTarget() int {
+	return harness.BriefBytes(len(cli.ReportFooter(handBin)), 0, harness.BriefHeadroom)
+}
 
 func longBrief() string {
 	paragraphs := []string{
@@ -27,9 +31,10 @@ func longBrief() string {
 		"A path with spaces: C:\\Program Files\\Some App\\bin and /home/user/my project/src",
 	}
 	var b strings.Builder
+	target := briefTarget()
 	for i := 0; ; i++ {
 		p := fmt.Sprintf("Paragraph %d. %s", i+1, paragraphs[i%len(paragraphs)])
-		if b.Len()+len(p)+2 > briefTarget {
+		if b.Len()+len(p)+2 > target {
 			return b.String()
 		}
 		if i > 0 {
@@ -55,6 +60,9 @@ func runAttempt(t *testing.T, k kit) {
 	sb.ok("task", "add", "--goal", "Say hello", "app", "Hello")
 	sb.ok("task", "start", "t1")
 	brief := longBrief()
+	if n := len(brief); n > briefTarget() {
+		t.Fatalf("the e2e brief is %d bytes but the derived budget is %d", n, briefTarget())
+	}
 	briefFile := filepath.Join(sb.root, "brief.md")
 	sb.write(briefFile, brief)
 
