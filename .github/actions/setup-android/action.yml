@@ -1,0 +1,51 @@
+name: Set up the Android toolchain
+description: Installs the JDK, the Android SDK packages, the NDK and the pinned Rust target
+
+inputs:
+  java-version:
+    description: The JDK to install
+    required: true
+  sdk-packages:
+    description: Extra SDK packages to install, one per line
+    required: false
+    default: ""
+  ndk-version:
+    description: The NDK to install
+    required: true
+  ndk-home:
+    description: Point Gradle at the NDK
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+    - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+    - name: Install the Android SDK packages
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.sdk-packages }}
+        NDK_VERSION: ${{ inputs.ndk-version }}
+      run: |
+        args=()
+        while IFS= read -r package; do
+          test -z "$package" || args+=("$package")
+        done <<< "$PACKAGES"
+        sdkmanager --install "${args[@]}" "ndk;$NDK_VERSION"
+    - name: Point Gradle at the NDK
+      if: inputs.ndk-home == 'true'
+      shell: bash
+      env:
+        NDK_VERSION: ${{ inputs.ndk-version }}
+      run: echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+    - name: Install the pinned toolchain
+      shell: bash
+      working-directory: android
+      run: rustup show active-toolchain || rustup toolchain install
+    - shell: bash
+      working-directory: android
+      run: rustup target add aarch64-linux-android
