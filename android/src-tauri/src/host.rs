@@ -1039,30 +1039,6 @@ pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_open<'local>(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_fallback<'local>(
-    mut unowned_env: EnvUnowned<'local>,
-    _class: JClass<'local>,
-    fleet: JString<'local>,
-) -> JString<'local> {
-    unowned_env
-        .with_env_no_catch(|env| {
-            let answer = catch_unwind(AssertUnwindSafe(|| {
-                let board = text(env, &fleet).ok().flatten().and_then(|fleet| {
-                    let core = core()?;
-                    runtime().block_on(core.companion.fallback(&core.sessions, &fleet))
-                });
-                match board {
-                    Some((port, cookie)) => serde_json::json!({ "port": port, "cookie": cookie }),
-                    None => serde_json::json!({}),
-                }
-            }))
-            .unwrap_or_else(|_| serde_json::json!({}));
-            reply(env, answer)
-        })
-        .resolve::<LogErrorAndDefault>()
-}
-
-#[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_forget<'local>(
     _env: EnvUnowned<'local>,
     _class: JClass<'local>,

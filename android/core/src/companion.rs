@@ -22,7 +22,6 @@ use crate::key::{self, KeyCipher};
 use crate::link::{Link, short_id};
 use crate::pair::{PairError, redeem};
 use crate::pairing::{Offer, OfferError, Pairing};
-use crate::proxy::{self, Proxy, Slot};
 use crate::sessions::{Paired, Refusal, Sessions};
 use crate::signout::{Fate, Left, SignOut, sign_out_fleet};
 
@@ -77,8 +76,6 @@ pub struct CompanionConfig {
 #[derive(Clone)]
 pub struct Companion {
     dialers: Dialers,
-    slot: Slot,
-    port: u16,
     pairing: std::sync::Arc<StdMutex<Pairing>>,
     store: std::sync::Arc<StdMutex<()>>,
     network_changes: Arc<AtomicU64>,
@@ -133,15 +130,8 @@ impl Companion {
             transport,
         });
         let endpoint = binding.bind().await?;
-        let (proxy, listeners) = Proxy::bind().await?;
-        let slot = Slot::default();
-        for listener in listeners {
-            tokio::spawn(proxy::serve(listener, slot.clone()));
-        }
         Ok(Self {
             dialers: Dialers::new(endpoint),
-            slot,
-            port: proxy.port(),
             pairing: std::sync::Arc::new(StdMutex::new(Pairing::default())),
             store: std::sync::Arc::new(StdMutex::new(())),
             network_changes: Arc::new(AtomicU64::new(0)),
@@ -181,19 +171,8 @@ impl Companion {
         exchange(&dialer, request).await
     }
 
-    pub async fn fallback(&self, sessions: &Sessions, fleet: &str) -> Option<(u16, String)> {
-        let cookie = sessions.cookie(fleet)?;
-        let dialer = self.route(sessions, fleet, &cookie).await?;
-        self.slot.set(Some(dialer));
-        Some((self.port, cookie))
-    }
-
     pub fn phone_id(&self) -> String {
         short_id(&self.dialers.endpoint().id().to_string())
-    }
-
-    pub fn port(&self) -> u16 {
-        self.port
     }
 
     pub fn offer_link(&self, sessions: &Sessions, text: &str) -> Result<Offer, OfferError> {
@@ -223,7 +202,6 @@ impl Companion {
             self.pairing.lock().unwrap().forget();
             cleared
         };
-        self.slot.set(None);
         self.dialers.clear().await;
         cleared
     }
@@ -253,9 +231,6 @@ impl Companion {
             self.pairing.lock().unwrap().forget_host(endpoint);
             cleared
         };
-        if let Some(dialer) = self.dialers.get(endpoint) {
-            self.slot.clear_if(&dialer);
-        }
         self.dialers.remove(endpoint).await;
         cleared.map(|()| true)
     }
@@ -1059,15 +1034,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn forgetting_one_host_drops_its_dialer_and_slot_and_leaves_the_other() {
+    async fn forgetting_one_host_drops_its_dialer_and_leaves_the_other() {
         let dir = TempDir::new();
         let companion = Companion::start(config(&dir)).await.unwrap();
         let sessions = sessions(&dir);
         paired_with(&companion, &sessions, LINK, FLEET).await;
         paired_with(&companion, &sessions, SECOND_LINK, OTHER_FLEET).await;
         let kept = routed(&companion, &sessions, OTHER_FLEET).await.unwrap();
-        companion.fallback(&sessions, FLEET).await.unwrap();
-        assert!(companion.slot.get().is_some());
+        let dropped = routed(&companion, &sessions, FLEET).await.unwrap();
 
         companion
             .forget_host(HOST, || sessions.forget_host(HOST))
@@ -1075,7 +1049,7 @@ mod tests {
             .unwrap();
 
         assert!(companion.dialers().get(HOST).is_none());
-        assert!(companion.slot.get().is_none());
+        assert!(dropped.target().await.is_none());
         assert!(companion.dialers().get(OTHER_HOST).unwrap().same(&kept));
         assert_eq!(kept.target().await.unwrap().id.to_string(), OTHER_HOST);
         assert!(routed(&companion, &sessions, FLEET).await.is_none());
@@ -1136,67 +1110,72 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn forgetting_the_host_another_fallback_serves_keeps_that_slot() {
+    async fn forgetting_the_host_leaves_the_other_dialer_reachable() {
         let dir = TempDir::new();
         let companion = Companion::start(config(&dir)).await.unwrap();
         let sessions = sessions(&dir);
         paired_with(&companion, &sessions, LINK, FLEET).await;
         paired_with(&companion, &sessions, SECOND_LINK, OTHER_FLEET).await;
-        companion.fallback(&sessions, OTHER_FLEET).await.unwrap();
+        let other = routed(&companion, &sessions, OTHER_FLEET).await.unwrap();
 
         companion
             .forget_host(HOST, || sessions.forget_host(HOST))
             .await
             .unwrap();
 
-        let slot = companion.slot.get().unwrap();
-        assert!(slot.same(&companion.dialers().get(OTHER_HOST).unwrap()));
+        assert!(companion.dialers().get(OTHER_HOST).unwrap().same(&other));
+        assert_eq!(other.target().await.unwrap().id.to_string(), OTHER_HOST);
+        assert!(companion.dialers().get(HOST).is_none());
     }
 
     #[tokio::test]
-    async fn forgetting_everything_drops_every_dialer_target_and_the_slot() {
+    async fn forgetting_everything_drops_every_dialer_target() {
         let dir = TempDir::new();
         let companion = Companion::start(config(&dir)).await.unwrap();
         let sessions = sessions(&dir);
         paired_with(&companion, &sessions, LINK, FLEET).await;
         paired_with(&companion, &sessions, SECOND_LINK, OTHER_FLEET).await;
-        companion.fallback(&sessions, FLEET).await.unwrap();
+        let first = routed(&companion, &sessions, FLEET).await.unwrap();
+        let second = routed(&companion, &sessions, OTHER_FLEET).await.unwrap();
 
         companion.forget_all(|| sessions.forget()).await.unwrap();
 
-        assert!(companion.slot.get().is_none());
         assert!(companion.dialers().all().is_empty());
+        assert!(first.target().await.is_none());
+        assert!(second.target().await.is_none());
         assert!(sessions.hosts().is_empty());
     }
 
     #[tokio::test]
-    async fn a_fallback_serves_the_host_of_its_fleet_with_only_that_fleets_cookie() {
+    async fn routing_finds_the_host_of_its_fleet_with_only_that_fleets_cookie() {
         let dir = TempDir::new();
         let companion = Companion::start(config(&dir)).await.unwrap();
         let sessions = sessions(&dir);
-        assert!(companion.fallback(&sessions, FLEET).await.is_none());
+        assert!(
+            companion
+                .route(&sessions, FLEET, "hand_phone_f0123456789ab=1.x")
+                .await
+                .is_none()
+        );
         paired_with(&companion, &sessions, LINK, FLEET).await;
         paired_with(&companion, &sessions, SECOND_LINK, OTHER_FLEET).await;
 
-        let (port, cookie) = companion.fallback(&sessions, FLEET).await.unwrap();
-        assert_eq!(port, companion.port());
+        let cookie = sessions.cookie(FLEET).unwrap();
         assert_eq!(cookie, format!("hand_phone_{FLEET}=7.{}", "ab".repeat(32)));
-        assert!(
-            companion
-                .slot
-                .get()
-                .unwrap()
-                .same(&companion.dialers().get(HOST).unwrap())
-        );
+        let dialer = companion.route(&sessions, FLEET, &cookie).await.unwrap();
+        assert_eq!(dialer.target().await.unwrap().id.to_string(), HOST);
 
-        let (_, cookie) = companion.fallback(&sessions, OTHER_FLEET).await.unwrap();
-        assert!(cookie.starts_with(&format!("hand_phone_{OTHER_FLEET}=")));
+        let other = sessions.cookie(OTHER_FLEET).unwrap();
+        let dialer = companion
+            .route(&sessions, OTHER_FLEET, &other)
+            .await
+            .unwrap();
+        assert_eq!(dialer.target().await.unwrap().id.to_string(), OTHER_HOST);
         assert!(
             companion
-                .slot
-                .get()
-                .unwrap()
-                .same(&companion.dialers().get(OTHER_HOST).unwrap())
+                .route(&sessions, OTHER_FLEET, &cookie)
+                .await
+                .is_none()
         );
     }
 

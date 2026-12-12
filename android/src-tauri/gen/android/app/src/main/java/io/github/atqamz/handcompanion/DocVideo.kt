@@ -33,16 +33,6 @@ fun interface VideoOpener {
   fun open(fleet: String, route: String, size: Long, events: AudioEvents): VideoPlayer
 }
 
-class ProxyLink(val base: String, val cookie: String)
-
-fun proxyLink(answer: String?, fleet: String): ProxyLink? {
-  val json = parse(answer)
-  val port = json.field("port")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-  val cookie = json.field("cookie") ?: return null
-  if (!Regex("hand_phone_${Regex.escape(fleet)}=[1-9][0-9]*\\.[0-9a-f]{64}").matches(cookie)) return null
-  return ProxyLink("http://localhost:$port", cookie)
-}
-
 class RangedReader(
   val size: Long,
   private val fetch: (Long, Long) -> ByteArray?

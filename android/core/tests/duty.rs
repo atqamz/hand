@@ -5,27 +5,24 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hand_android_core::{Companion, CompanionConfig, Paired, Polled, Sessions};
-use support::{
-    Behavior, Board, PlainCipher, Sidecar, SidecarOptions, TempDir, body, request, sidecar_bin,
-};
-use tokio::net::TcpStream;
+use hand_android_core::{Companion, CompanionConfig, Method, Paired, Polled, Request, Sessions};
+use support::{Behavior, Board, PlainCipher, Sidecar, SidecarOptions, TempDir, sidecar_bin};
 use tokio::time::timeout;
 
 const SECRET: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 const WAIT: Duration = Duration::from_secs(10);
 const HELLO: &[u8] = b"hello from the board\n";
-
-async fn served(port: u16, path: &str) -> bool {
-    match timeout(WAIT, request(port, path)).await {
-        Ok(Ok((response, _))) => response.starts_with(b"HTTP/1.1 200") && body(&response) == HELLO,
-        _ => false,
-    }
-}
-
 const FLEET: &str = "f0123456789ab";
 
-async fn start(bin: &std::path::Path) -> (Companion, Sidecar, TempDir, Board) {
+struct Rig {
+    companion: Companion,
+    sessions: Sessions,
+    _sidecar: Sidecar,
+    _dir: TempDir,
+    _board: Board,
+}
+
+async fn start(bin: &std::path::Path) -> Rig {
     let board = Board::start(SECRET, Behavior::Http).await;
     let sidecar = Sidecar::start(bin, SidecarOptions::new(board.addr()).secret(SECRET));
     let dir = TempDir::new();
@@ -49,55 +46,76 @@ async fn start(bin: &std::path::Path) -> (Companion, Sidecar, TempDir, Board) {
         )
         .unwrap();
     companion.dialers().host(&host, sidecar.target()).await;
-    companion.fallback(&sessions, FLEET).await.unwrap();
-    (companion, sidecar, dir, board)
+    Rig {
+        companion,
+        sessions,
+        _sidecar: sidecar,
+        _dir: dir,
+        _board: board,
+    }
+}
+
+async fn served(rig: &Rig, path: &str) -> bool {
+    let cookie = rig.sessions.cookie(FLEET).unwrap_or_default();
+    let Ok(request) = Request::new(Method::Get, FLEET, path, Some(&cookie), None, b"") else {
+        return false;
+    };
+    match timeout(
+        WAIT,
+        rig.companion
+            .request(&rig.sessions, FLEET, &cookie, &request),
+    )
+    .await
+    {
+        Ok(Ok(response)) => response.status == 200 && response.body == HELLO,
+        _ => false,
+    }
 }
 
 #[tokio::test]
-async fn a_companion_asleep_keeps_its_port_and_identity_and_serves_again_after_wake() {
+async fn a_companion_asleep_keeps_its_identity_and_serves_again_after_wake() {
     let Some(bin) = sidecar_bin() else {
         return;
     };
-    let (companion, _sidecar, _dir, _board) = start(&bin).await;
-    let (port, phone) = (companion.port(), companion.phone_id());
-    assert!(served(port, "/one").await);
+    let rig = start(&bin).await;
+    let phone = rig.companion.phone_id();
+    assert!(served(&rig, "/api/v1/status").await);
     assert!(
-        companion
+        rig.companion
             .report()
             .await
             .contains(" state=live sleeps=0 wakes=0 polls=0")
     );
 
-    companion.sleep().await;
+    rig.companion.sleep().await;
 
-    assert!(companion.asleep());
-    assert!(companion.dialers().is_down());
-    assert!(companion.dialers().endpoint().is_closed());
-    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_ok());
-    assert!(!served(port, "/two").await);
+    assert!(rig.companion.asleep());
+    assert!(rig.companion.dialers().is_down());
+    assert!(rig.companion.dialers().endpoint().is_closed());
+    assert!(!served(&rig, "/api/v1/status").await);
     assert!(
-        companion
+        rig.companion
             .report()
             .await
             .contains(" state=asleep sleeps=1 wakes=0 polls=0")
     );
 
-    companion.wake().await.unwrap();
+    rig.companion.wake().await.unwrap();
 
-    assert!(!companion.asleep());
-    assert!(!companion.dialers().endpoint().is_closed());
-    assert_eq!((companion.port(), companion.phone_id()), (port, phone));
-    assert!(served(port, "/three").await);
+    assert!(!rig.companion.asleep());
+    assert!(!rig.companion.dialers().endpoint().is_closed());
+    assert_eq!(rig.companion.phone_id(), phone);
+    assert!(served(&rig, "/api/v1/status").await);
     assert!(
-        companion
+        rig.companion
             .report()
             .await
             .contains(" state=live sleeps=1 wakes=1 polls=0")
     );
 
-    companion.sleep().await;
-    companion.sleep().await;
-    assert!(companion.report().await.contains(" sleeps=2 wakes=1 "));
+    rig.companion.sleep().await;
+    rig.companion.sleep().await;
+    assert!(rig.companion.report().await.contains(" sleeps=2 wakes=1 "));
 }
 
 #[tokio::test]
@@ -105,11 +123,11 @@ async fn a_poll_binds_for_its_work_and_sleeps_again_and_a_live_companion_is_not_
     let Some(bin) = sidecar_bin() else {
         return;
     };
-    let (companion, _sidecar, _dir, _board) = start(&bin).await;
-    let port = companion.port();
+    let rig = start(&bin).await;
 
     let ran = std::sync::atomic::AtomicBool::new(false);
-    let live = companion
+    let live = rig
+        .companion
         .poll_asleep(async {
             ran.store(true, std::sync::atomic::Ordering::SeqCst);
             true
@@ -118,27 +136,24 @@ async fn a_poll_binds_for_its_work_and_sleeps_again_and_a_live_companion_is_not_
         .unwrap();
     assert!(live == Polled::Live && !ran.load(std::sync::atomic::Ordering::SeqCst));
 
-    companion.sleep().await;
-    let mut seen = false;
-    let polled = companion
-        .poll_asleep(async {
-            seen = served(port, "/poll").await;
-            seen
-        })
+    rig.companion.sleep().await;
+    let polled = rig
+        .companion
+        .poll_asleep(async { served(&rig, "/api/v1/status").await })
         .await
         .unwrap();
 
-    assert!(polled == Polled::Reached && seen);
-    assert!(companion.asleep());
-    assert!(companion.dialers().is_down());
+    assert!(polled == Polled::Reached);
+    assert!(rig.companion.asleep());
+    assert!(rig.companion.dialers().is_down());
     assert!(
-        companion
+        rig.companion
             .report()
             .await
             .contains(" state=asleep sleeps=1 wakes=0 polls=1")
     );
-    assert!(!served(port, "/after").await);
+    assert!(!served(&rig, "/api/v1/status").await);
 
-    companion.wake().await.unwrap();
-    assert!(served(port, "/live").await);
+    rig.companion.wake().await.unwrap();
+    assert!(served(&rig, "/api/v1/status").await);
 }

@@ -17,8 +17,6 @@ mod signout;
 #[cfg(test)]
 mod testutil;
 
-pub mod proxy;
-
 pub use alerts::{
     Alert, AlertSink, CookieSource, Feed, Fleet, Held, Once, POLL_HOST, RESCAN, Stop, Supervisor,
     WAIT, paired_fleets,
@@ -42,7 +40,6 @@ pub use live::{Cancel, Live, LiveEnd, LiveSink, WATCHDOG as LIVE_WATCHDOG};
 pub use open::{NOT_PAIRED, OPEN_REJECTED, OpenLink, is_open_link, open_paired, parse_open};
 pub use pair::{NAME_MAX, PairError, parse_answer, redeem, valid_name};
 pub use pairing::{Offer, OfferError, PAIRING_PENDING, Pairing};
-pub use proxy::Proxy;
 pub use sessions::{HostInfo, Listed, Paired, Refusal, Sessions};
 pub use signout::{Fate, Left, SignOut};
 

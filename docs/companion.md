@@ -22,8 +22,8 @@ Every host sees the same Companion endpoint ID: one key is one identity, and a C
 
 ### Streams
 
-- A TCP connection to the app's loopback proxy that sends bytes becomes **one bidirectional QUIC stream**, opened on the connection above. Its bytes are the TCP bytes: no framing, no header, no length. A connection that sends no byte opens no stream, and one that arrives while the proxy serves no host, or whose stream cannot be opened, is shut down. The app must not open unidirectional streams: the sidecar grants none.
-- The sidecar learns of a stream when its first byte (or its end) arrives, not when it is opened. The app must open the stream when the first bytes of the TCP connection are ready to send, and not earlier. A stream that holds no byte still counts toward the 12 open streams.
+- Each request the app makes becomes **one bidirectional QUIC stream**, opened on the connection above. Its bytes are HTTP/1.1: the app writes the request head and body and ends its send side, except on the event stream, which keeps it open for the Board's live push. A stream whose request cannot be sent is shut down. The app must not open unidirectional streams: the sidecar grants none.
+- The sidecar learns of a stream when its first byte (or its end) arrives, not when it is opened. A stream that holds no byte still counts toward the 12 open streams.
 - The app speaks first. The bytes it sends are HTTP/1.1 requests. It must not send the [peer preface](vocabulary.md#peer-preface), and a line that looks like one is only malformed HTTP to the Board.
 
 ### What the sidecar writes toward the Board
@@ -43,9 +43,9 @@ If the sidecar cannot connect to the Board, or cannot do it within the idle time
 | Event | What the sidecar does | What the app must do |
 |---|---|---|
 | The app ends its send side (its client half-closed) | Shuts down the write half of the Board connection and keeps copying the answer; the Board answers the request as it would with the send side open, a held request such as a long poll included. The `/events` stream, and `/api/v1/events` where the peer listener serves the API, are the exception: it has no answer to wait for, so the Board ends it | Keep reading until the stream ends |
-| The Board closes its write half | Ends its send side after the last byte | Deliver every byte, then shut down the write half of the proxy connection |
-| The Board closes the connection while the app is still sending | Delivers the answer, then stops the app's send side with code 5 | Stop sending without an error if an answer arrived; the proxy's client sees a normal response |
-| The proxy's client closes its connection at once | Nothing: the app resets its send side with any code, and the sidecar closes the Board connection. The Board cancels the request when that close is a reset or a read error, and cancels an `/events` stream, or an `/api/v1/events` stream where the peer listener serves the API, on any close, plain or half; any other request that sees a close that looks like a half-close finishes and ends the connection at the answer | Reset the stream, and do not retry it |
+| The Board closes its write half | Ends its send side after the last byte | Deliver every byte, then end the stream |
+| The Board closes the connection while the app is still sending | Delivers the answer, then stops the app's send side with code 5 | Stop sending without an error if an answer arrived, and keep the answer |
+| The app resets its stream at once | Nothing: the sidecar closes the Board connection. The Board cancels the request when that close is a reset or a read error, and cancels an `/events` stream, or an `/api/v1/events` stream where the peer listener serves the API, on any close, plain or half; any other request that sees a close that looks like a half-close finishes and ends the connection at the answer | Reset the stream, and do not retry it |
 
 ### Close and reset codes
 
@@ -142,13 +142,6 @@ The app shows the user the first four and last four characters of the host's ID 
 ### What the app opens
 
 After the user confirms, the app dials and redeems the code itself with `POST /<fleet id>/api/v1/pair` and `{code, name}` as JSON ([Pairing a Companion](api.md#pairing-a-companion)), over the same stream and with the same limits. The app loads no Board page in a web view. The answer holds the cookie name and value the app keeps as its device secret. The `cookie_value` is the device's number in digits with no leading zero, a dot, and the secret as 64 lowercase hexadecimal characters (`^[1-9][0-9]*\.[0-9a-f]{64}$`, the `cookie_value` of the `pair` vectors); an app accepts a stored value only in that shape, and `cookie_name` is `hand_phone_<fleet id>`. The app must not call this endpoint with a code or a name the user did not give.
-
-### The loopback proxy
-
-- It listens on `127.0.0.1` and `[::1]`, never on any other address, because the name `localhost` resolves to either one.
-- Its port is any free loopback port, taken at launch.
-- It adds no header and removes none. The Board drops every proxy header itself, and reads the identity from the connection.
-- Any app on the Companion can reach the port while the proxy runs. It gets what an unpaired Companion gets, `/<fleet id>/api/v1/pair`, unless it also holds the fleet's cookie. The proxy therefore must not be on the LAN, and the app must use the cookie only as the rules for the app allow.
 
 ## The open link
 
@@ -292,9 +285,8 @@ A name the Board refuses is `bad_name`: the app limits the field to 40 character
 - **The app never holds the sidecar's secret.** It is in `board.peer` on the host and the app is never given it. The device's secret is the cookie value the pair answer carries. The app reads only the `hand_phone_<fleet id>` cookie, and may send it only on that fleet's own `/<fleet id>/alerts/feed` and `/<fleet id>/api/v1` requests (the [JSON API](api.md)) and on `GET /api/v1/meta`. It may keep the secret in a file of its own sealed by a Keystore key, and nowhere else. It never logs it and never sends it to any other path or fleet. It must not read, copy or export any other cookie of the web view.
 - **Block screenshots, recents thumbnails and screen recording of the pairing screen** where the OS can (on Android, `FLAG_SECURE` on that screen), because the code is on it in clear.
 - **Keep the app's iroh key in the keystore.** Make 32 random bytes on first run and keep them encrypted under a non-exportable key of the Android Keystore (hardware-backed when the Companion has it), in storage private to the app and excluded from backups and device-to-device transfer, so that a copy of the Companion does not copy the identity. A reinstall makes a new key, which the Board treats as a new Companion.
-- **One host's cookie at the proxy at a time.** Cookies are scoped to the name `localhost`, not a port, so a client of the loopback proxy that held the cookies of several hosts would send each one to whichever host the proxy serves. The video player asks the core for the proxy: the core points the loopback proxy at that fleet's host, and hands back the port and only that fleet's cookie, which the player sends itself on `/<fleet id>/api/v1/doc/…?raw`. A fleet with no cookie or a failed `route` is refused, and the app says the video could not be reached. Loopback connections already open to the proxy are closed when it is pointed at another host, so a kept-alive connection cannot carry the next fleet's cookie to the old host; native requests, the alert feeds and the live stream use each host's own connection and are not affected. A fleet's secret is written only to a stream on its own host's connection.
+- **One fleet's cookie per request, chosen by the core.** A request names a fleet, and the core writes only that fleet's own `hand_phone_<fleet id>` cookie, on that fleet's host connection. Kotlin never holds a cookie: a video block is asked for as `(route, from, to)` through `Core.range`, and the core builds the request head, the `Range` and the cookie itself. A fleet with no cookie or a failed `route` is refused, and the app says the video could not be reached. Native requests, the alert feeds and the live stream use each host's own connection and are not affected. A fleet's secret is written only to a stream on its own host's connection.
 - **Load no address in a web view.** The app opens no Board page in one. The one web view that shows content is the HTML preview of a document: JavaScript, file access, content access, network loads, cache and DOM storage off, and every navigation, window and download refused. Do not add a JavaScript bridge. A Board address never goes to the system browser, and an `http`, `https`, `mailto` or `tel` address elsewhere does, unless its host has a non-ASCII character.
-- **Cleartext only to `localhost`.** The network security config allows cleartext to that name and to nothing else.
 - **Pace itself.** Follow the caps and the backoff above.
 - **Prefer the scanner to the link.** Another app can register the scheme `handboard`, and a link opened from outside the app cannot prove where it came from. The code is worth little after 5 minutes or one use, and the confirmation step above covers the rest.
 

@@ -11,10 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use hand_android_core::proxy::Slot;
-use hand_android_core::{
-    ALPN, CipherError, Companion, Dialer, Held, KeyCipher, Proxy, Route, Sessions,
-};
+use hand_android_core::{ALPN, CipherError, Companion, Dialer, Held, KeyCipher, Route, Sessions};
 use iroh::endpoint::{Endpoint, PortmapperConfig, presets};
 use iroh::{EndpointAddr, EndpointId, RelayMode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -410,34 +407,6 @@ fn valid_preface(line: &[u8], secret: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'z').contains(&byte))
         && fields[3] == secret
-}
-
-pub async fn proxy(dialer: Dialer) -> u16 {
-    let (proxy, listeners) = Proxy::bind().await.unwrap();
-    for listener in listeners {
-        tokio::spawn(hand_android_core::proxy::serve(
-            listener,
-            Slot::holding(dialer.clone()),
-        ));
-    }
-    proxy.port()
-}
-
-pub async fn request(port: u16, path: &str) -> std::io::Result<(Vec<u8>, Duration)> {
-    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
-    let started = Instant::now();
-    stream
-        .write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes())
-        .await?;
-    let mut first = [0u8; 1];
-    let read = stream.read(&mut first).await?;
-    let ttfb = started.elapsed();
-    let mut body = Vec::new();
-    if read > 0 {
-        body.push(first[0]);
-        stream.read_to_end(&mut body).await?;
-    }
-    Ok((body, ttfb))
 }
 
 pub fn body(response: &[u8]) -> &[u8] {

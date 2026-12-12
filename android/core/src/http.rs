@@ -7,7 +7,6 @@ use crate::alerts::{fleet_cookie, valid_cookie_value};
 use crate::codes;
 use crate::dialer::{Dialer, Notice, OpenError, StreamRecv, StreamSend};
 use crate::open::valid_fleet;
-use crate::proxy::unpaired_403;
 
 pub const MAX_BODY: usize = 16 << 20;
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -286,6 +285,28 @@ fn allowed_path(path: &str) -> bool {
                 && !segment.contains("%5c")
                 && !segment.contains('\\')
         })
+}
+
+pub(crate) fn unpaired_403(head: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(head) else {
+        return false;
+    };
+    let mut lines = text.split("\r\n");
+    let Some(status) = lines.next() else {
+        return false;
+    };
+    if status.split_whitespace().nth(1) != Some("403") {
+        return false;
+    }
+    lines.any(|line| {
+        let Some((name, value)) = line.split_once(':') else {
+            return false;
+        };
+        name.eq_ignore_ascii_case("x-hand-error") && {
+            let value = value.trim().to_ascii_lowercase();
+            value.contains("no longer paired") || value.contains("no%20longer%20paired")
+        }
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
