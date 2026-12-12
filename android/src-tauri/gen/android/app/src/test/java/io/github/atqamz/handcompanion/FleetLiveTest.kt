@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -46,7 +47,7 @@ private class LiveBoard(
   private val features: List<String> = listOf("events"),
   private val answer: () -> Raw = { statusAnswer() }
 ) : Transport {
-  val calls = mutableListOf<String>()
+  val calls = CopyOnWriteArrayList<String>()
   var liveStarted = false
   var liveStopped = 0
   val started = CompletableDeferred<Unit>()
@@ -220,6 +221,7 @@ class FleetLiveTest {
       }
       board.stopped.await()
     }
+    withTimeout(5_000) { while (board.statusReads() < 4) delay(10) }
     job.cancelAndJoin()
     assertTrue(board.liveStarted)
     assertEquals(1, board.liveStopped)
@@ -240,6 +242,7 @@ class FleetLiveTest {
       }
       board.stopped.await()
     }
+    withTimeout(5_000) { while (board.statusReads() < 4) delay(10) }
     job.cancelAndJoin()
     assertEquals(1, board.liveStopped)
   }
@@ -341,6 +344,7 @@ class FleetLiveTest {
     awaitStream(board, bus)
     bus.link(FLEET, "stopped", 0)
     withTimeout(10_000) { board.stopped.await() }
+    withTimeout(5_000) { while (board.statusReads() < 3) delay(10) }
     job.cancelAndJoin()
     assertEquals(1, board.liveStopped)
   }
