@@ -2,6 +2,8 @@ name: "[Labeler] Label"
 
 on:
   pull_request_target:
+  issues:
+    types: [opened, edited, reopened]
 
 permissions: {}
 
@@ -16,3 +18,43 @@ jobs:
       - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
           sync-labels: true
+
+  label-issue:
+    name: "[Labeler] Label Issue"
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const issue = context.payload.issue
+            if (!issue || issue.pull_request) return
+
+            const sections = {}
+            for (const part of (issue.body ?? '').split(/^### /m)) {
+              const end = part.indexOf('\n')
+              if (end > 0) sections[part.slice(0, end).trim()] = part.slice(end + 1).trim()
+            }
+
+            const platforms = [
+              ['platform: linux', /(^|[^a-z])linux([^a-z]|$)/],
+              ['platform: macos', /(^|[^a-z])(mac ?os( ?x)?|os ?x|darwin)([^a-z]|$)/],
+              ['platform: windows', /(^|[^a-z])windows([^a-z]|$)/],
+            ]
+            const os = (sections['OS, version and architecture'] ?? '').toLowerCase()
+            const matched = platforms.filter(([, test]) => test.test(os)).map(([label]) => label)
+
+            const wanted = [sections['Area'] ?? '', ...(matched.length === 1 ? matched : [])]
+              .map((name) => name.trim())
+              .filter((name) => /^(area|platform): [a-z]+$/.test(name))
+
+            if (wanted.length === 0) return
+            const known = (await github.paginate(github.rest.issues.listLabelsForRepo, {
+              ...context.repo,
+              per_page: 100,
+            })).map((label) => label.name)
+            const labels = wanted.filter((name) => known.includes(name))
+            if (labels.length === 0) return
+            core.info(`adding ${labels.join(', ')}`)
+            await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels })
