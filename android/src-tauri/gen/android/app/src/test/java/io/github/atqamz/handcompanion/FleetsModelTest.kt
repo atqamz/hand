@@ -794,7 +794,7 @@ class FleetsModelTest {
     assertEquals(
       SignOutFailure(
         "vps-berlin did not answer for orchard. This Companion is still paired there. " +
-          "Try again, or Forget only and revoke it in the Hand window on the host.",
+          "Try again, or Forget only and revoke it on the Companion page in the Hand window on the host.",
         true
       ),
       model.state.value.failure
@@ -830,7 +830,7 @@ class FleetsModelTest {
     val replaced = SignOutResult.Failed(listOf(SignOutMiss(THREE, "orchard", "not_recognised")))
     assertEquals(
       SignOutFailure(
-        "vps-berlin no longer recognises this Companion. Forget only, then revoke it on the host.",
+        "vps-berlin no longer recognises this Companion. Forget only, then revoke it on the Companion page in the Hand window on the host.",
         false
       ),
       signOutFailure("vps-berlin", replaced)

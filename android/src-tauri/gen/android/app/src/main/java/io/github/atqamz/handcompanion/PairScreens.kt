@@ -151,7 +151,7 @@ fun AddFleetScreen(
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
       Text(
         buildAnnotatedString {
-          append("On the host, open the fleet's Companion page in the Hand window and choose ")
+          append("In the Hand window on the host, open the fleet's Companion page and choose ")
           withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Pair the Hand app") }
           append(". Scan the code it shows.")
         },
