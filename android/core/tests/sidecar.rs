@@ -4,54 +4,12 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use hand_android_core::{
-    BOARD_ERROR, BOARD_UNREACHABLE, Notice, STREAM_IDLE, STREAMS_PER_CONNECTION, parse_target,
-};
+use hand_android_core::{BOARD_ERROR, BOARD_UNREACHABLE, Notice, STREAM_IDLE, parse_target};
 use iroh::endpoint::{ReadError, WriteError};
-use support::{
-    Behavior, Board, Sidecar, SidecarOptions, body, dialer, endpoint, proxy, request, sidecar_bin,
-};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use support::{Behavior, Board, Sidecar, SidecarOptions, body, dialer, endpoint, sidecar_bin};
 use tokio::time::{sleep, timeout};
 
 const WAIT: Duration = Duration::from_secs(10);
-
-async fn wait_for(mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + WAIT;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        sleep(Duration::from_millis(20)).await;
-    }
-    condition()
-}
-
-#[tokio::test]
-async fn proxied_http_requests_and_responses_cross_one_connection() {
-    let Some(bin) = sidecar_bin() else {
-        return;
-    };
-    let secret = "0123456789abcdef0123456789abcdef0123456789abcdef";
-    let board = Board::start(secret, Behavior::Http).await;
-    let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()).max_connections(1));
-    let dialer = dialer(sidecar.target()).await;
-    let port = proxy(dialer).await;
-
-    let mut tasks = Vec::new();
-    for path in ["/one", "/two", "/three"] {
-        tasks.push(tokio::spawn(async move { request(port, path).await }));
-    }
-    let mut slowest = Duration::ZERO;
-    for task in tasks {
-        let (response, ttfb) = timeout(WAIT, task).await.unwrap().unwrap().unwrap();
-        slowest = slowest.max(ttfb);
-        assert_eq!(body(&response), b"hello from the board\n");
-        assert!(response.starts_with(b"HTTP/1.1 200 OK\r\n"));
-    }
-    eprintln!("proxy time to first byte, slowest of three: {slowest:?}");
-    assert_eq!(board.accepted(), 3);
-}
 
 #[tokio::test]
 async fn half_close_reaches_the_board_and_the_answer_ends_the_client_side() {
@@ -62,21 +20,14 @@ async fn half_close_reaches_the_board_and_the_answer_ends_the_client_side() {
     let board = Board::start(secret, Behavior::HalfClose).await;
     let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()));
     let dialer = dialer(sidecar.target()).await;
-    let port = proxy(dialer).await;
 
-    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+    let (mut send, mut recv) = dialer
+        .open_with(b"GET /half HTTP/1.1\r\nHost: localhost\r\n")
         .await
         .unwrap();
-    stream
-        .write_all(b"GET /half HTTP/1.1\r\nHost: localhost\r\n\r\n")
-        .await
-        .unwrap();
-    stream.shutdown().await.unwrap();
+    send.finish().unwrap();
     let mut response = Vec::new();
-    timeout(WAIT, stream.read_to_end(&mut response))
-        .await
-        .unwrap()
-        .unwrap();
+    recv_read_to_end(&mut recv, &mut response).await;
     assert_eq!(body(&response), b"hello from the board\n");
 }
 
@@ -109,11 +60,6 @@ async fn a_board_that_is_down_resets_with_code_three_and_the_connection_stays_op
         send.finish().unwrap();
     }
     assert_eq!(dialer.notice(), Notice::BoardUnreachable);
-
-    let port = proxy(dialer).await;
-    let (response, ttfb) = timeout(WAIT, request(port, "/")).await.unwrap().unwrap();
-    assert!(response.is_empty());
-    assert!(ttfb < Duration::from_secs(2), "{ttfb:?}");
 }
 
 #[tokio::test]
@@ -203,84 +149,6 @@ async fn an_idle_connection_closes_with_code_two_and_dials_again_on_the_next_str
         .await
         .unwrap()
         .unwrap();
-}
-
-#[tokio::test]
-async fn the_thirteenth_stream_waits_for_one_to_end() {
-    let Some(bin) = sidecar_bin() else {
-        return;
-    };
-    let secret = "0123456789abcdef0123456789abcdef0123456789abcdef";
-    let board = Board::start(secret, Behavior::Hold).await;
-    let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()));
-    let dialer = dialer(sidecar.target()).await;
-    let port = proxy(dialer).await;
-
-    let mut held = Vec::new();
-    for _ in 0..STREAMS_PER_CONNECTION {
-        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
-            .await
-            .unwrap();
-        stream
-            .write_all(b"GET /hold HTTP/1.1\r\nHost: localhost\r\n\r\n")
-            .await
-            .unwrap();
-        held.push(stream);
-    }
-    assert!(
-        wait_for(|| board.accepted() == STREAMS_PER_CONNECTION).await,
-        "the board saw {} streams",
-        board.accepted()
-    );
-
-    let mut thirteenth = tokio::net::TcpStream::connect(("127.0.0.1", port))
-        .await
-        .unwrap();
-    thirteenth
-        .write_all(b"GET /thirteen HTTP/1.1\r\nHost: localhost\r\n\r\n")
-        .await
-        .unwrap();
-    sleep(Duration::from_millis(500)).await;
-    assert_eq!(board.accepted(), STREAMS_PER_CONNECTION);
-
-    board.release_all();
-    drop(held);
-    assert!(
-        wait_for(|| board.accepted() == STREAMS_PER_CONNECTION + 1).await,
-        "the board still saw {} streams",
-        board.accepted()
-    );
-}
-
-#[tokio::test]
-async fn the_stream_opens_on_the_first_byte_and_not_before() {
-    let Some(bin) = sidecar_bin() else {
-        return;
-    };
-    let secret = "0123456789abcdef0123456789abcdef0123456789abcdef";
-    let board = Board::start(secret, Behavior::Http).await;
-    let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()));
-    let dialer = dialer(sidecar.target()).await;
-    let port = proxy(dialer).await;
-
-    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
-        .await
-        .unwrap();
-    sleep(Duration::from_millis(300)).await;
-    assert_eq!(board.accepted(), 0);
-
-    stream.write_all(b"G").await.unwrap();
-    assert!(wait_for(|| board.accepted() == 1).await);
-    stream
-        .write_all(b"ET /first HTTP/1.1\r\nHost: localhost\r\n\r\n")
-        .await
-        .unwrap();
-    let mut response = Vec::new();
-    timeout(WAIT, stream.read_to_end(&mut response))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(body(&response), b"hello from the board\n");
 }
 
 #[tokio::test]
@@ -392,31 +260,4 @@ async fn a_parseable_target_carries_the_relay_as_a_hint() {
     let target = parse_target(id, Some("https://relay.example.test:7842/")).unwrap();
     assert_eq!(target.relay_urls().count(), 1);
     assert!(target.ip_addrs().next().is_none());
-}
-
-#[tokio::test]
-async fn the_proxy_delivers_an_answer_when_the_board_closes_while_the_client_sends() {
-    let Some(bin) = sidecar_bin() else {
-        return;
-    };
-    let secret = "0123456789abcdef0123456789abcdef0123456789abcdef";
-    let board = Board::start(secret, Behavior::AnswerThenClose).await;
-    let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()));
-    let dialer = dialer(sidecar.target()).await;
-    let port = proxy(dialer).await;
-
-    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
-        .await
-        .unwrap();
-    stream
-        .write_all(b"POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 8388608\r\n\r\n")
-        .await
-        .unwrap();
-    stream.write_all(&[b'u'; 64 << 10]).await.unwrap();
-    let mut response = Vec::new();
-    timeout(WAIT, stream.read_to_end(&mut response))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(body(&response), b"accepted before the body\n");
 }

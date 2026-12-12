@@ -297,7 +297,6 @@ class NoWebSourceTest {
     for (file in files) {
       val text = file.readText()
       for (word in banned) {
-        if (word == "Core.fallback(" && file.name == "DocVideo.kt") continue
         assertFalse("${file.name} holds $word", word in text)
       }
     }

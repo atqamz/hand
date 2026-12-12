@@ -77,4 +77,12 @@ class ManifestTest {
   fun noBuildTypeAddsItsOwnManifest() {
     assertFalse(File("src/debug/AndroidManifest.xml").exists())
   }
+
+  @Test
+  fun theAppPermitsNoCleartext() {
+    val application = root.children("application").single()
+    assertEquals("", application.getAttributeNS(ANDROID, "networkSecurityConfig"))
+    assertEquals("", application.getAttributeNS(ANDROID, "usesCleartextTraffic"))
+    assertFalse(File("src/main/res/xml/network_security_config.xml").exists())
+  }
 }

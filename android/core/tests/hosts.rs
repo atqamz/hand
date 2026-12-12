@@ -16,8 +16,6 @@ use serde_json::json;
 use support::{
     FeedBoard, PlainCipher, Reply, Seen, Sidecar, SidecarOptions, TempDir, route, sidecar_bin,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
 
 const FLEET_A: &str = "f0123456789ab";
@@ -121,9 +119,6 @@ fn responder(fleet: &'static str) -> impl Fn(usize, &Seen) -> Reply + Send + Syn
                 ),
                 Some(after) => answer(fleet, after, vec![]),
             }
-        } else if seen.target.contains("/keepalive") {
-            Reply::raw(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-                .held_after(Duration::from_secs(60))
         } else if seen.target.contains("/api/v1/events") {
             Reply::raw(&sse()).held_after(Duration::from_secs(30))
         } else {
@@ -271,19 +266,6 @@ fn clean(side: &Side, other: &Side) {
     }
 }
 
-async fn through_proxy(port: u16, path: &str, cookie: &str) -> io::Result<Vec<u8>> {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
-    stream
-        .write_all(
-            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n")
-                .as_bytes(),
-        )
-        .await?;
-    let mut body = Vec::new();
-    stream.read_to_end(&mut body).await?;
-    Ok(body)
-}
-
 async fn until(condition: impl FnMut() -> bool) -> bool {
     until_within(WAIT, condition).await
 }
@@ -297,41 +279,6 @@ async fn until_within(limit: Duration, mut condition: impl FnMut() -> bool) -> b
         sleep(Duration::from_millis(20)).await;
     }
     condition()
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_fallback_moves_the_slot() {
-    let Some(bin) = sidecar_bin() else {
-        return;
-    };
-    let rig = rig(&bin, true).await;
-    rig.pair(&rig.a, rig.a.sidecar.as_ref().unwrap().target())
-        .await;
-    rig.pair(&rig.b, rig.b.sidecar.as_ref().unwrap().target())
-        .await;
-    let port = rig.companion.port();
-
-    let (_, cookie) = rig
-        .companion
-        .fallback(&rig.sessions, FLEET_A)
-        .await
-        .unwrap();
-    assert_eq!(cookie, rig.a.cookie());
-    through_proxy(port, &format!("/{FLEET_A}/page"), &cookie)
-        .await
-        .unwrap();
-
-    let (_, cookie) = rig
-        .companion
-        .fallback(&rig.sessions, FLEET_B)
-        .await
-        .unwrap();
-    assert_eq!(cookie, rig.b.cookie());
-    through_proxy(port, &format!("/{FLEET_B}/page"), &cookie)
-        .await
-        .unwrap();
-    assert_eq!(rig.a.requests("/page").len(), 1);
-    assert_eq!(rig.b.requests("/page").len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -349,28 +296,6 @@ async fn a_cookie_for_one_host_never_reaches_the_other_on_any_path() {
     assert_eq!(rig.get(&rig.b).await.unwrap(), 200);
     assert_eq!(rig.a.requests("/api/v1/status").len(), 1);
     assert_eq!(rig.b.requests("/api/v1/status").len(), 1);
-
-    let port = rig.companion.port();
-    let (_, cookie) = rig
-        .companion
-        .fallback(&rig.sessions, FLEET_A)
-        .await
-        .unwrap();
-    assert_eq!(cookie, rig.a.cookie());
-    through_proxy(port, &format!("/{FLEET_A}/page"), &cookie)
-        .await
-        .unwrap();
-    let (_, cookie) = rig
-        .companion
-        .fallback(&rig.sessions, FLEET_B)
-        .await
-        .unwrap();
-    assert_eq!(cookie, rig.b.cookie());
-    through_proxy(port, &format!("/{FLEET_B}/page"), &cookie)
-        .await
-        .unwrap();
-    assert_eq!(rig.a.requests("/page").len(), 1);
-    assert_eq!(rig.b.requests("/page").len(), 1);
 
     let events = Events::default();
     let live = Live::routed(route(&rig.companion, &rig.sessions));
@@ -415,7 +340,7 @@ async fn a_cookie_for_one_host_never_reaches_the_other_on_any_path() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_proxy_with_no_host_chosen_serves_nothing_and_a_forgotten_host_is_not_served() {
+async fn a_forgotten_host_answers_unpaired_and_the_other_still_answers() {
     let Some(bin) = sidecar_bin() else {
         return;
     };
@@ -424,35 +349,17 @@ async fn a_proxy_with_no_host_chosen_serves_nothing_and_a_forgotten_host_is_not_
         .await;
     rig.pair(&rig.b, rig.b.sidecar.as_ref().unwrap().target())
         .await;
-    let port = rig.companion.port();
 
-    let none = through_proxy(port, &format!("/{FLEET_A}/page"), &rig.a.cookie()).await;
-    assert!(none.unwrap().is_empty());
-
-    rig.companion
-        .fallback(&rig.sessions, FLEET_A)
-        .await
-        .unwrap();
-    let served = through_proxy(port, &format!("/{FLEET_A}/page"), &rig.a.cookie())
-        .await
-        .unwrap();
-    assert!(served.starts_with(b"HTTP/1.1 200"));
+    assert_eq!(rig.get(&rig.a).await.unwrap(), 200);
 
     rig.companion
         .forget_host(&rig.a.host, || rig.sessions.forget_host(&rig.a.host))
         .await
         .unwrap();
-    let gone = through_proxy(port, &format!("/{FLEET_A}/page"), &rig.a.cookie()).await;
-    assert!(gone.unwrap().is_empty());
-    assert_eq!(rig.a.requests("/page").len(), 1);
-    assert!(
-        rig.companion
-            .fallback(&rig.sessions, FLEET_A)
-            .await
-            .is_none()
-    );
+
     assert_eq!(rig.get(&rig.a).await.err(), Some(RequestError::Unpaired));
     assert_eq!(rig.get(&rig.b).await.unwrap(), 200);
+    assert_eq!(rig.a.requests("/api/v1/status").len(), 1);
     clean(&rig.b, &rig.a);
 }
 
@@ -490,52 +397,6 @@ async fn a_live_stream_stops_on_cancel_while_its_route_is_still_resolving() {
             .unwrap(),
         LiveEnd::Stopped
     );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_kept_alive_proxy_connection_is_closed_when_another_host_is_chosen() {
-    let Some(bin) = sidecar_bin() else {
-        return;
-    };
-    let rig = rig(&bin, true).await;
-    rig.pair(&rig.a, rig.a.sidecar.as_ref().unwrap().target())
-        .await;
-    rig.pair(&rig.b, rig.b.sidecar.as_ref().unwrap().target())
-        .await;
-    let port = rig.companion.port();
-    rig.companion
-        .fallback(&rig.sessions, FLEET_A)
-        .await
-        .unwrap();
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    let request = |fleet: &str, cookie: &str| {
-        format!("GET /{fleet}/keepalive HTTP/1.1\r\nHost: localhost\r\nCookie: {cookie}\r\n\r\n")
-    };
-    stream
-        .write_all(request(FLEET_A, &rig.a.cookie()).as_bytes())
-        .await
-        .unwrap();
-    let mut first = [0u8; 12];
-    timeout(WAIT, stream.read_exact(&mut first))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(&first, b"HTTP/1.1 200");
-
-    rig.companion
-        .fallback(&rig.sessions, FLEET_B)
-        .await
-        .unwrap();
-    let _ = stream
-        .write_all(request(FLEET_B, &rig.b.cookie()).as_bytes())
-        .await;
-    let mut rest = Vec::new();
-    let _ = timeout(WAIT, stream.read_to_end(&mut rest)).await.unwrap();
-
-    assert!(!String::from_utf8_lossy(&rest).contains(FLEET_B));
-    assert_eq!(rig.a.requests("/keepalive").len(), 1);
-    assert!(rig.b.requests("/keepalive").is_empty());
-    clean(&rig.a, &rig.b);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
