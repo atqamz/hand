@@ -98,6 +98,16 @@ jobs:
       - name: Install GTK, WebKitGTK, a virtual display and Mesa
         if: runner.os == 'Linux'
         run: |
+          # The runner image ships packages.microsoft.com sources whose 403
+          # kills apt-get update; drop only those files. The install below
+          # must still fail loudly if anything else is broken.
+          for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            [ -e "$f" ] || continue
+            if grep -qi 'packages\.microsoft\.com' "$f"; then
+              echo "Removing $f"
+              sudo rm -f "$f"
+            fi
+          done
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-3-0 xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl-mesa0 x11-utils xdotool dbus libwebkit2gtk-4.1-0 imagemagick
       - name: Set the output folder
