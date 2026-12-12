@@ -67,6 +67,8 @@ object Core {
 
   @JvmStatic external fun file(fleet: String, path: String): ByteArray?
 
+  @JvmStatic external fun range(fleet: String, route: String, from: Long, to: Long): ByteArray?
+
   @JvmStatic
   external fun upload(fleet: String, csrf: String, name: String, bytes: ByteArray): String?
 }

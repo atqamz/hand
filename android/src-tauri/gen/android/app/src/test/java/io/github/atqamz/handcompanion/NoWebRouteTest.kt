@@ -304,6 +304,17 @@ class NoWebSourceTest {
   }
 
   @Test
+  fun noMainSourceHoldsAnHttpClientOrASocket() {
+    for (file in files) {
+      val text = file.readText()
+      assertFalse("${file.name} HttpURLConnection", "HttpURLConnection" in text)
+      assertFalse("${file.name} openConnection", "openConnection(" in text)
+      assertFalse("${file.name} ServerSocket", "ServerSocket" in text)
+      assertFalse("${file.name} Socket", "java.net.Socket" in text)
+    }
+  }
+
+  @Test
   fun noMenuItemOrButtonOpensTheWebBoard() {
     for (file in files) {
       val text = file.readText()

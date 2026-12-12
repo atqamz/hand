@@ -1,18 +1,10 @@
 package io.github.atqamz.handcompanion
 
-import java.io.ByteArrayInputStream
 import java.io.Closeable
 import java.io.File
-import java.io.FilterInputStream
 import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.URL
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -31,9 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private const val END_OF_HEADERS = 0x0D0A0D0A
 private const val FLEET = "f000000000007"
-private const val COOKIE = "hand_phone_f000000000007=1.0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 private fun clip(kind: String, size: Long, name: String) =
   Raw(
@@ -342,340 +332,135 @@ class DocVideoTest {
     assertFalse(model.state.value.audio!!.playing)
   }
 
-  @Test
-  fun theProxyAnswerIsAcceptedOnlyForThisFleetOnLoopback() {
-    val good = """{"port":"41234","cookie":"$COOKIE"}"""
-    val link = proxyLink(good, FLEET)
-    assertNotNull(link)
-    assertEquals("http://localhost:41234", link!!.base)
-    assertEquals(COOKIE, link.cookie)
-    assertNull(proxyLink(null, FLEET))
-    assertNull(proxyLink("""{"port":"0","cookie":"$COOKIE"}""", FLEET))
-    assertNull(proxyLink("""{"port":"70000","cookie":"$COOKIE"}""", FLEET))
-    assertNull(proxyLink("""{"port":"x","cookie":"$COOKIE"}""", FLEET))
-    assertNull(proxyLink("""{"cookie":"$COOKIE"}""", FLEET))
-    assertNull(proxyLink("""{"port":"41234"}""", FLEET))
-    assertNull(proxyLink(good, "f000000000008"))
-    assertNull(proxyLink("""{"port":"41234","cookie":"$COOKIE; a=b"}""", FLEET))
-    assertNull(proxyLink("""{"port":"41234","cookie":"hand_phone_$FLEET=1.zz"}""", FLEET))
-  }
+  private class Blocks(val size: Long) {
+    val asked = CopyOnWriteArrayList<Pair<Long, Long>>()
+    val body = ByteArray(size.toInt()) { (it % 251).toByte() }
 
-  private class Wire(val handler: (Map<String, String>) -> ByteArray) : AutoCloseable {
-    val hits = CopyOnWriteArrayList<Map<String, String>>()
-    private val socket = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
-    val port get() = socket.localPort
-    private val thread =
-      Thread {
-        while (!socket.isClosed) {
-          val client = try { socket.accept() } catch (_: IOException) { break }
-          answer(client)
-        }
-      }
-
-    init {
-      thread.isDaemon = true
-      thread.start()
-    }
-
-    private fun answer(client: Socket) {
-      client.use {
-        client.soTimeout = 5000
-        val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
-        val head = mutableMapOf<String, String>()
-        head["line"] = input.readLine() ?: return
-        while (true) {
-          val line = input.readLine() ?: break
-          if (line.isEmpty()) break
-          head[line.substringBefore(':').lowercase()] = line.substringAfter(':').trim()
-        }
-        hits += head
-        client.getOutputStream().apply {
-          write(handler(head))
-          flush()
-        }
-      }
-    }
-
-    override fun close() = socket.close()
-  }
-
-  private fun ranged(body: ByteArray, status: String = "206 Partial Content", header: (Long, Long) -> String? = { a, b -> "bytes $a-$b/${body.size}" }) =
-    Wire { head ->
-      val match = Regex("bytes=(\\d+)-(\\d+)").matchEntire(head["range"] ?: "")
-      if (match == null) {
-        "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()
-      } else {
-        val a = match.groupValues[1].toLong()
-        val b = minOf(match.groupValues[2].toLong(), body.size - 1L)
-        val slice = body.copyOfRange(a.toInt(), b.toInt() + 1)
-        val range = header(a, b)?.let { "Content-Range: $it\r\n" } ?: ""
-        ("HTTP/1.1 $status\r\n$range" + "Content-Length: ${slice.size}\r\nConnection: close\r\n\r\n").toByteArray() + slice
-      }
-    }
-
-  private fun reader(port: Int, size: Int) = RangedReader("http://localhost:$port", FLEET, "reports/a.mp4", COOKIE, size.toLong())
-
-  private fun bytes(count: Int) = ByteArray(count) { (it % 251).toByte() }
-
-  @Test
-  fun aRangeIsFetchedWithTheCookieOnTheRouteAndCachedPerBlock() {
-    val body = bytes(STREAM_BLOCK * 2 + 100)
-    ranged(body).use { rig ->
-      val reader = reader(rig.port, body.size)
-      val out = ByteArray(1000)
-      assertEquals(1000, reader.read(10, out, 0, 1000))
-      assertEquals(body.copyOfRange(10, 1010).toList(), out.toList())
-      assertEquals(1000, reader.read(2000, out, 0, 1000))
-      assertEquals(1, rig.hits.size)
-      assertEquals("GET /$FLEET/api/v1/doc/reports/a.mp4?raw HTTP/1.1", rig.hits[0]["line"])
-      assertEquals(COOKIE, rig.hits[0]["cookie"])
-      assertEquals("identity", rig.hits[0]["accept-encoding"])
-      assertEquals("close", rig.hits[0]["connection"])
-      assertEquals("bytes=0-${STREAM_BLOCK - 1}", rig.hits[0]["range"])
-      assertEquals(100, reader.read(STREAM_BLOCK * 2L, out, 0, 1000))
-      assertEquals(2, rig.hits.size)
-      assertEquals("bytes=${STREAM_BLOCK * 2}-${body.size - 1}", rig.hits[1]["range"])
-      assertEquals(-1, reader.read(body.size.toLong(), out, 0, 10))
-      assertEquals(2, rig.hits.size)
+    fun fetch(from: Long, to: Long): ByteArray? {
+      asked += from to to
+      if (from >= body.size) return ByteArray(0)
+      val end = minOf(to, body.size - 1L)
+      return body.copyOfRange(from.toInt(), end.toInt() + 1)
     }
   }
 
   @Test
-  fun aWholeBodyAnswerOrAWrongRangeIsRefusedAndRemembered() {
-    val body = bytes(5000)
-    for ((status, header) in listOf<Pair<String, (Long, Long) -> String?>>(
-      "200 OK" to { a, b -> "bytes $a-$b/5000" },
-      "206 Partial Content" to { _, _ -> null },
-      "206 Partial Content" to { _, _ -> "bytes 1-4999/5000" }
-    )) {
-      ranged(body, status, header).use { rig ->
-        val reader = reader(rig.port, body.size)
-        try {
-          reader.read(0, ByteArray(10), 0, 10)
-          throw AssertionError("expected a refusal for $status")
-        } catch (_: IOException) {}
-        assertNotNull(reader.broke)
-      }
-    }
+  fun aBlockIsFetchedForItsRangeAndCachedUntilTheReadMovesOutOfIt() {
+    val blocks = Blocks(STREAM_BLOCK * 2L + 100)
+    val reader = RangedReader(blocks.size) { from, to -> blocks.fetch(from, to) }
+    val out = ByteArray(1000)
+    assertEquals(1000, reader.read(10, out, 0, 1000))
+    assertEquals(blocks.body.copyOfRange(10, 1010).toList(), out.toList())
+    assertEquals(listOf(0L to STREAM_BLOCK.toLong() - 1), blocks.asked)
+    assertEquals(1000, reader.read(2000, out, 0, 1000))
+    assertEquals(1, blocks.asked.size)
+    assertEquals(100, reader.read(STREAM_BLOCK * 2L, out, 0, 1000))
+    assertEquals(2, blocks.asked.size)
+    assertEquals(STREAM_BLOCK * 2L to STREAM_BLOCK * 2L + 99, blocks.asked[1])
   }
 
   @Test
-  fun aRedirectToAnotherHostIsNeverFollowedAndTheCookieNeverLeaves() {
-    ranged(bytes(100)).use { other ->
-      Wire { "HTTP/1.1 302 Found\r\nLocation: http://localhost:${other.port}/stolen\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray() }.use { first ->
-        val reader = reader(first.port, 100)
-        try {
-          reader.read(0, ByteArray(10), 0, 10)
-          throw AssertionError("expected a refusal")
-        } catch (_: IOException) {}
-        assertEquals(1, first.hits.size)
-        assertEquals(0, other.hits.size)
-      }
-    }
-  }
-
-  @Test
-  fun everyConnectionTargetsLocalhostAndTheCookieGoesNowhereElse() {
-    val seen = CopyOnWriteArrayList<URL>()
-    val reader =
-      RangedReader("http://localhost:4242", FLEET, "reports/a.mp4", COOKIE, 10) { url ->
-        seen += url
-        throw IOException("stop")
-      }
-    try {
-      reader.read(0, ByteArray(1), 0, 1)
-    } catch (_: IOException) {}
-    assertEquals(listOf("localhost"), seen.map { it.host })
-    assertEquals(listOf(4242), seen.map { it.port })
-    for (base in listOf(
-      "http://example.com:4242",
-      "http://127.0.0.1:4242",
-      "https://localhost:4242",
-      "http://user@localhost:4242",
-      "http://localhost.evil.test:4242",
-      "http://localhost:0"
-    )) {
-      val touched = CopyOnWriteArrayList<URL>()
-      try {
-        RangedReader(base, FLEET, "reports/a.mp4", COOKIE, 10) { url ->
-          touched += url
-          throw IOException("must not connect")
-        }
-        throw AssertionError("expected a refusal for $base")
-      } catch (_: IOException) {}
-      assertTrue(base, touched.isEmpty())
-    }
-  }
-
-  @Test
-  fun aClosedReaderDropsItsBlockAndRefusesMoreReads() {
-    val body = bytes(5000)
-    ranged(body).use { rig ->
-      val reader = reader(rig.port, body.size)
-      reader.read(0, ByteArray(10), 0, 10)
-      reader.close()
+  fun aNullOrShortAnswerIsRefusedAndRemembered() {
+    val answers = listOf<(Long, Long) -> ByteArray?>(
+      { _, _ -> null },
+      { _, to -> ByteArray((to + 1).toInt() - 1) },
+      { _, to -> ByteArray((to + 1).toInt() + 1) }
+    )
+    for (answer in answers) {
+      val reader = RangedReader(1000) { from, to -> answer(from, to) }
       try {
         reader.read(0, ByteArray(10), 0, 10)
         throw AssertionError("expected a refusal")
       } catch (_: IOException) {}
-      assertEquals(1, rig.hits.size)
-    }
-  }
-
-  @Test
-  fun closeDoesNotWaitForAStalledFetchAndTheReadFailsCleanly() {
-    val held = CopyOnWriteArrayList<Socket>()
-    val accepted = CountDownLatch(1)
-    val silent = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
-    val acceptor =
-      Thread {
-        try {
-          val socket = silent.accept()
-          held += socket
-          val input = socket.getInputStream()
-          var tail = 0
-          while (tail != END_OF_HEADERS) tail = (tail shl 8) or input.read().also { if (it < 0) throw IOException() }
-          accepted.countDown()
-        } catch (_: IOException) {}
-      }
-    acceptor.isDaemon = true
-    acceptor.start()
-    try {
-      val reader = reader(silent.localPort, 1000)
-      val failure = CopyOnWriteArrayList<Throwable>()
-      val worker =
-        Thread {
-          try {
-            reader.read(0, ByteArray(10), 0, 10)
-          } catch (error: IOException) {
-            failure += error
-          }
-        }
-      worker.isDaemon = true
-      worker.start()
-      assertTrue(accepted.await(5, TimeUnit.SECONDS))
-      val closer = Thread { reader.close() }
-      closer.isDaemon = true
-      closer.start()
-      closer.join(2000)
-      assertFalse("close waited for the fetch", closer.isAlive)
-      worker.join(5000)
-      assertFalse("the stalled read never ended", worker.isAlive)
-      assertEquals(1, failure.size)
-      try {
-        reader.read(0, ByteArray(10), 0, 10)
-        throw AssertionError("expected a refusal")
-      } catch (_: IOException) {}
-    } finally {
-      silent.close()
-      held.forEach { it.close() }
+      assertNotNull(reader.broke)
     }
   }
 
   @Test
   fun readsOutsideTheFileAnswerEndOfFileWithoutAFetch() {
-    val reader = RangedReader("http://localhost:4242", FLEET, "reports/a.mp4", COOKIE, 10) { throw IOException("no") }
+    var asked = 0
+    val reader =
+      RangedReader(10) { _, _ ->
+        asked++
+        throw AssertionError("a read outside the file must not fetch")
+      }
     assertEquals(-1, reader.read(10, ByteArray(1), 0, 1))
     assertEquals(-1, reader.read(-1, ByteArray(1), 0, 1))
+    assertEquals(0, asked)
     assertNull(reader.broke)
   }
 
-  private class Scripted(
-    url: URL,
-    private val body: ByteArray,
-    private val start: Long,
-    private val onResponse: () -> Unit = {},
-    private val onRead: () -> Unit = {}
-  ) : HttpURLConnection(url) {
-    var responses = 0
-
-    override fun connect() {}
-
-    override fun disconnect() {}
-
-    override fun usingProxy() = false
-
-    override fun getResponseCode(): Int {
-      responses++
-      onResponse()
-      return 206
-    }
-
-    override fun getHeaderField(name: String?) =
-      if (name == "Content-Range") "bytes $start-${start + body.size - 1}/${body.size}" else null
-
-    override fun getInputStream(): InputStream =
-      object : FilterInputStream(ByteArrayInputStream(body)) {
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-          onRead()
-          return super.read(buffer, offset, length)
-        }
-      }
-  }
-
-  private fun scripted(
-    size: Int,
-    onResponse: (RangedReader) -> Unit = {},
-    onRead: (RangedReader) -> Unit = {},
-    onConnect: (RangedReader) -> Unit = {}
-  ): Triple<RangedReader, CopyOnWriteArrayList<Scripted>, () -> Int> {
-    val made = CopyOnWriteArrayList<Scripted>()
-    val holder = arrayOfNulls<RangedReader>(1)
+  @Test
+  fun aClosedReaderDropsItsBlockAndRefusesMoreReads() {
+    var asked = 0
     val reader =
-      RangedReader("http://localhost:1", FLEET, "reports/a.mp4", COOKIE, size.toLong()) { url ->
-        holder[0]?.let(onConnect)
-        Scripted(url, ByteArray(size), 0, { onResponse(holder[0]!!) }, { onRead(holder[0]!!) }).also { made += it }
+      RangedReader(5000) { _, to ->
+        asked++
+        ByteArray((to + 1).toInt())
       }
-    holder[0] = reader
-    return Triple(reader, made) { made.size }
-  }
-
-  private fun refused(reader: RangedReader) {
+    reader.read(0, ByteArray(10), 0, 10)
+    reader.close()
     try {
       reader.read(0, ByteArray(10), 0, 10)
       throw AssertionError("expected a refusal")
     } catch (_: IOException) {}
+    assertEquals(1, asked)
   }
 
   @Test
-  fun aReadAfterCloseOpensNoConnection() {
-    val (reader, made, count) = scripted(100)
+  fun closeDoesNotWaitForAStalledFetchAndTheReadFailsCleanly() {
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val reader =
+      RangedReader(1000) { _, to ->
+        started.countDown()
+        release.await(30, TimeUnit.SECONDS)
+        ByteArray((to + 1).toInt())
+      }
+    val failure = CopyOnWriteArrayList<Throwable>()
+    val worker =
+      Thread {
+        try {
+          reader.read(0, ByteArray(10), 0, 10)
+        } catch (error: IOException) {
+          failure += error
+        }
+      }
+    worker.isDaemon = true
+    worker.start()
+    assertTrue(started.await(5, TimeUnit.SECONDS))
+    val closer = Thread { reader.close() }
+    closer.isDaemon = true
+    closer.start()
+    closer.join(2000)
+    assertFalse("close waited for the fetch", closer.isAlive)
+    worker.join(5000)
+    assertFalse("the stalled read never ended", worker.isAlive)
+    assertEquals(1, failure.size)
+    assertNotNull(reader.broke)
+    release.countDown()
+  }
+
+  @Test
+  fun aReadAfterCloseFetchesNothing() {
+    var asked = 0
+    val reader =
+      RangedReader(100) { _, _ ->
+        asked++
+        throw IOException("must not fetch")
+      }
     reader.close()
-    refused(reader)
-    assertEquals(0, count())
-    assertTrue(made.isEmpty())
-  }
-
-  @Test
-  fun aCloseDuringTheConnectSendsNoRequestAndFailsTheRead() {
-    val (reader, made, _) = scripted(100, onConnect = { it.close() })
-    refused(reader)
-    assertEquals(1, made.size)
-    assertEquals(0, made[0].responses)
-    assertNotNull(reader.broke)
-  }
-
-  @Test
-  fun aCloseDuringTheResponseFailsTheReadAndKeepsNothing() {
-    val (reader, _, _) = scripted(100, onResponse = { it.close() })
-    refused(reader)
-    assertNotNull(reader.broke)
-    assertBlockDropped(reader)
-  }
-
-  @Test
-  fun aCloseDuringTheStreamFailsTheReadAndKeepsNothing() {
-    val (reader, _, _) = scripted(100, onRead = { it.close() })
-    refused(reader)
-    assertNotNull(reader.broke)
-    assertBlockDropped(reader)
+    try {
+      reader.read(0, ByteArray(10), 0, 10)
+      throw AssertionError("expected a refusal")
+    } catch (_: IOException) {}
+    assertEquals(0, asked)
   }
 
   @Test
   fun closingDropsTheCachedBlockAndItsPosition() {
-    val (reader, _, count) = scripted(100)
+    val reader = RangedReader(100) { _, to -> ByteArray((to + 1).toInt()) }
     assertEquals(10, reader.read(0, ByteArray(10), 0, 10))
-    assertEquals(1, count())
     assertEquals(100, blockSize(reader))
     reader.close()
     assertBlockDropped(reader)
