@@ -25,6 +25,25 @@ body:
       description: The steps that show the problem, with the exact commands.
     validations:
       required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The part of Hand that has the problem. This sets the same `area:` label a pull request gets.
+      options:
+        - 'area: android'
+        - 'area: board'
+        - 'area: ci'
+        - 'area: cli'
+        - 'area: desktop'
+        - 'area: docs'
+        - 'area: harness'
+        - 'area: iroh'
+        - 'area: luvus'
+        - 'area: state'
+        - 'area: update'
+    validations:
+      required: true
   - type: textarea
     id: version
     attributes:
