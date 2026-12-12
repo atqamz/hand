@@ -415,11 +415,11 @@ jobs:
             test "$r" = success || { echo "need result: $r"; exit 1; }
           done
 
-  android-check:
-    name: "[Android] Check"
+  android-lint:
+    name: "[Android] Lint"
     needs: detect-changes
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: "0"
@@ -470,8 +470,6 @@ jobs:
         run: scripts/check-store-metadata.sh
       - if: needs.detect-changes.outputs.android == 'true'
         run: cargo fmt --all --check
-      - if: needs.detect-changes.outputs.android == 'true'
-        run: cargo test --locked --workspace
       - name: Clippy for Android
         if: needs.detect-changes.outputs.android == 'true'
         run: |
@@ -480,6 +478,72 @@ jobs:
           export AR_aarch64_linux_android="$toolchain/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$toolchain/aarch64-linux-android24-clang"
           cargo clippy --locked --workspace --all-targets --target aarch64-linux-android -- -D warnings
+
+  android-test:
+    name: "[Android] Test"
+    needs: detect-changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+      DEBUG_KEY_SHA256: 083a53cf027c8b4ccc94a0ea3894174ffcf8726b0c49d6b3728dc298fbabd6da
+      NDK_VERSION: 27.3.13750724
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: needs.detect-changes.outputs.android == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: needs.detect-changes.outputs.android == 'true'
+      - name: Install the Android SDK packages
+        if: needs.detect-changes.outputs.android == 'true'
+        run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0" "ndk;$NDK_VERSION"
+      - name: Point Gradle at the NDK
+        if: needs.detect-changes.outputs.android == 'true'
+        run: echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Install the pinned toolchain
+        if: needs.detect-changes.outputs.android == 'true'
+        run: rustup show active-toolchain || rustup toolchain install
+      - if: needs.detect-changes.outputs.android == 'true'
+        run: rustup target add aarch64-linux-android
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.detect-changes.outputs.android == 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/target
+            android/src-tauri/gen/android/.gradle
+            android/src-tauri/gen/android/app/build
+          key: paparazzi-${{ hashFiles('android/Cargo.lock', 'android/rust-toolchain.toml', 'android/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            paparazzi-
+            apk-
+      - name: Build the hand-iroh sidecar from iroh/
+        if: needs.detect-changes.outputs.android == 'true'
+        working-directory: iroh
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin hand-iroh
+          target/debug/hand-iroh --version
+          echo "HAND_IROH_BIN=$GITHUB_WORKSPACE/iroh/target/debug/hand-iroh" >> "$GITHUB_ENV"
+      - if: needs.detect-changes.outputs.android == 'true'
+        run: cargo test --locked --workspace
+      - name: Run the JVM tests and check the screen images
+        if: needs.detect-changes.outputs.android == 'true'
+        run: ./gradlew :app:verifyPaparazziUniversalDebug
+        working-directory: android/src-tauri/gen/android
 
   android-build:
     name: "[Android] Build"
@@ -534,10 +598,6 @@ jobs:
         if: needs.detect-changes.outputs.android == 'true'
         run: ./gradlew :app:assembleDebug
         working-directory: android/src-tauri/gen/android
-      - name: Run the JVM tests and check the screen images
-        if: needs.detect-changes.outputs.android == 'true'
-        run: ./gradlew :app:verifyPaparazziUniversalDebug
-        working-directory: android/src-tauri/gen/android
       - name: Check the APK's signer
         if: needs.detect-changes.outputs.android == 'true'
         run: |
@@ -562,7 +622,7 @@ jobs:
 
   android-gate:
     name: "[Android] Gate"
-    needs: [android-check, android-build]
+    needs: [android-lint, android-test, android-build]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
