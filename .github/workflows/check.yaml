@@ -542,7 +542,7 @@ jobs:
         run: cargo test --locked --workspace
       - name: Run the JVM tests and check the screen images
         if: needs.detect-changes.outputs.android == 'true'
-        run: ./gradlew :app:testUniversalDebugUnitTest :app:verifyPaparazziUniversalDebug
+        run: ./gradlew :app:verifyPaparazziUniversalDebug
         working-directory: android/src-tauri/gen/android
 
   android-build:
