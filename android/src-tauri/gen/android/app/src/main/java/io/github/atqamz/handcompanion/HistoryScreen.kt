@@ -145,7 +145,7 @@ private fun SearchBody(
   onOpen: (HistoryHit) -> Unit
 ) {
   when {
-    state.unpaired -> Notice("No longer paired", "Pair this Companion again on the host's Board.")
+    state.unpaired -> Notice("No longer paired", "Pair this Companion again in the Hand window on the host.")
     state.searching && state.hits.isEmpty() -> Loading()
     state.problem != null && state.hits.isEmpty() ->
       Notice("Couldn't search.", state.problem) { Action("Retry", onRetry) }

@@ -16,7 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 const val NAME_MAX = 40
 const val UNREAD =
-  "This Companion could not read the host's answer. If the fleet is missing, show a new code on the Board and try again."
+  "This Companion could not read the host's answer. If the fleet is missing, show a new link in the Hand window on the host and try again."
 
 interface Pairing {
   fun offer(link: String): String?

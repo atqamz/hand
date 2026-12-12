@@ -794,7 +794,7 @@ class FleetsModelTest {
     assertEquals(
       SignOutFailure(
         "vps-berlin did not answer for orchard. This Companion is still paired there. " +
-          "Try again, or Forget only and revoke it from the host's Companion page.",
+          "Try again, or Forget only and revoke it in the Hand window on the host.",
         true
       ),
       model.state.value.failure

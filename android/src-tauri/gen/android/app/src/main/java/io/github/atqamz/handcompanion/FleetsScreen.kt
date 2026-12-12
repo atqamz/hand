@@ -155,10 +155,10 @@ internal fun ForgetDialog(asking: Forgetting, onConfirm: () -> Unit, onCancel: (
   val text =
     if (asking.endpoint == null) {
       "This Companion leaves every host and all ${asking.fleets} fleets. Alerts stop. " +
-        "To use it again, pair with a new code from the Board."
+        "To use it again, pair with a new link from the Hand window on the host."
     } else {
       "This Companion leaves ${asking.name ?: "your host"}$fleets. Alerts stop. " +
-        "To use it again, pair with a new code from the Board."
+        "To use it again, pair with a new link from the Hand window on the host."
     }
   AlertDialog(
     onDismissRequest = onCancel,

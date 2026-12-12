@@ -189,8 +189,8 @@ internal fun signOutContent(
       else ->
         "This Companion ends its pairing on $who$fleets, then leaves. Alerts stop. " +
           "Forget only leaves without telling the host, which keeps listing this Companion " +
-          "until it is revoked on the host's Companion page. " +
-          "To use it again, pair with a new code from the Board."
+          "until it is revoked in the Hand window on the host. " +
+          "To use it again, pair with a new link from the Hand window on the host."
     }
   val choices = signOutChoices(failure, signing)
   return SignOutContent(

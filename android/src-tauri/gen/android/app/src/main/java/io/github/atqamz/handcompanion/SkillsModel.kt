@@ -73,7 +73,7 @@ const val SKILLS_READ_ONLY =
   "Sync moves Hand's own skills. The user scope, third-party updates, update and propose stay on the host."
 
 const val SKILLS_HOST_ONLY =
-  "Read-only here. A paired Companion cannot change skills; use the host's Board."
+  "Read-only here. A paired Companion cannot change skills; use the Hand window on the host."
 
 const val SKILLS_NO_FEATURE = "This Board has no skills endpoints. Update Hand on the host."
 
