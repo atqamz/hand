@@ -10,12 +10,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.Closeable
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.RejectedExecutionException
 
 const val STREAM_BLOCK = 256 * 1024
-private const val CONNECT_MILLIS = 10_000
-private const val READ_MILLIS = 30_000
 
 class Unplayable : IOException()
 
@@ -42,14 +44,13 @@ fun proxyLink(answer: String?, fleet: String): ProxyLink? {
 }
 
 class RangedReader(
-  base: String,
-  fleet: String,
-  route: String,
-  private val cookie: String,
   val size: Long,
-  private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }
+  private val fetch: (Long, Long) -> ByteArray?
 ) : Closeable {
-  private val url = URL("$base/$fleet/api/v1/doc/$route?raw")
+  private val thread =
+    Executors.newSingleThreadExecutor { runnable ->
+      Thread(runnable, "hand-video-block").apply { isDaemon = true }
+    }
 
   @Volatile private var from = -1L
 
@@ -57,17 +58,11 @@ class RangedReader(
 
   @Volatile private var closed = false
 
-  @Volatile private var live: HttpURLConnection? = null
+  @Volatile private var waiting: FutureTask<ByteArray?>? = null
 
   @Volatile
   var broke: IOException? = null
     private set
-
-  init {
-    if (url.protocol != "http" || url.host != "localhost" || url.port !in 1..65535 || url.userInfo != null) {
-      throw IOException("The video is not reachable here.")
-    }
-  }
 
   @Synchronized
   fun read(position: Long, buffer: ByteArray, offset: Int, count: Int): Int {
@@ -76,8 +71,29 @@ class RangedReader(
       if (closed) throw IOException("The video was closed.")
       if (position < from || position >= from + block.size) {
         val start = position / STREAM_BLOCK * STREAM_BLOCK
-        val fetched = fetch(start, minOf(start + STREAM_BLOCK, size) - 1)
+        val end = minOf(start + STREAM_BLOCK, size) - 1
+        val task = FutureTask(Callable { fetch(start, end) })
+        waiting = task
+        val fetched =
+          try {
+            thread.execute(task)
+            task.get()
+          } catch (stopped: CancellationException) {
+            throw IOException("The video was closed.", stopped)
+          } catch (failed: ExecutionException) {
+            throw failed.cause as? IOException ?: IOException("The video could not be read.", failed.cause)
+          } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("The video was closed.", interrupted)
+          } catch (rejected: RejectedExecutionException) {
+            throw IOException("The video was closed.", rejected)
+          } finally {
+            waiting = null
+          }
         if (closed) throw IOException("The video was closed.")
+        if (fetched == null || fetched.size.toLong() != end - start + 1) {
+          throw IOException("The Board did not answer the range.")
+        }
         block = fetched
         from = start
         if (closed) block = ByteArray(0)
@@ -96,41 +112,10 @@ class RangedReader(
     return readSlice(held, position - at, buffer, offset, count)
   }
 
-  private fun fetch(start: Long, end: Long): ByteArray {
-    val link = connect(url)
-    live = link
-    try {
-      if (closed) throw IOException("The video was closed.")
-      link.instanceFollowRedirects = false
-      link.connectTimeout = CONNECT_MILLIS
-      link.readTimeout = READ_MILLIS
-      link.setRequestProperty("Cookie", cookie)
-      link.setRequestProperty("Range", "bytes=$start-$end")
-      link.setRequestProperty("Accept-Encoding", "identity")
-      link.setRequestProperty("Connection", "close")
-      val length = (end - start + 1).toInt()
-      if (link.responseCode != 206 || link.getHeaderField("Content-Range")?.startsWith("bytes $start-$end/") != true) {
-        throw IOException("The Board did not answer the range.")
-      }
-      val bytes = ByteArray(length)
-      link.inputStream.use { stream ->
-        var read = 0
-        while (read < length) {
-          val got = stream.read(bytes, read, length - read)
-          if (got < 0) throw IOException("The range ended early.")
-          read += got
-        }
-      }
-      return bytes
-    } finally {
-      live = null
-      link.disconnect()
-    }
-  }
-
   override fun close() {
     closed = true
-    live?.disconnect()
+    waiting?.cancel(true)
+    thread.shutdownNow()
     block = ByteArray(0)
     from = -1
   }
@@ -155,8 +140,7 @@ internal fun releaseStream(reader: Closeable, release: () -> Unit) {
 
 object PlatformVideo : VideoOpener {
   override fun open(fleet: String, route: String, size: Long, events: AudioEvents): VideoPlayer {
-    val link = proxyLink(Core.fallback(fleet), fleet) ?: throw IOException("The video could not be reached.")
-    val reader = RangedReader(link.base, fleet, route, link.cookie, size)
+    val reader = RangedReader(size) { from, to -> Core.range(fleet, route, from, to) }
     val player = MediaPlayer()
     try {
       player.setAudioAttributes(

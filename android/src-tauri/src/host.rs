@@ -9,7 +9,7 @@ use std::time::Duration;
 use hand_android_core::{
     Alert, AlertSink, Cancel, CipherError, Companion, CompanionConfig, Feed, Fleet, KeyCipher,
     Live, LiveSink, Method, OPEN_REJECTED, POLL_HOST, PairError, Polled, RESCAN, Reporter, Request,
-    RequestError, Response, Route, Sessions, SignOut, Supervisor, VERSION, open_paired,
+    RequestError, Response, Route, Sessions, SignOut, Supervisor, VERSION, open_paired, range_of,
 };
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{Global, JByteArray, JClass, JObject, JString, JValue};
@@ -852,6 +852,53 @@ pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_file<'local>(
             }
         })
         .resolve::<LogErrorAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_range<'local>(
+    mut unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    fleet: JString<'local>,
+    route: JString<'local>,
+    from: jlong,
+    to: jlong,
+) -> JByteArray<'local> {
+    unowned_env
+        .with_env_no_catch(|env| {
+            let got = catch_unwind(AssertUnwindSafe(|| range(env, &fleet, &route, from, to)));
+            match got {
+                Ok(Ok(block)) => env.byte_array_from_slice(&block),
+                _ => Ok(JByteArray::null()),
+            }
+        })
+        .resolve::<LogErrorAndDefault>()
+}
+
+fn range(
+    env: &Env,
+    fleet: &JString,
+    route: &JString,
+    from: jlong,
+    to: jlong,
+) -> Result<Vec<u8>, RequestError> {
+    let core = core().ok_or(RequestError::NoHost)?;
+    let from = u64::try_from(from).map_err(|_| RequestError::Malformed)?;
+    let to = u64::try_from(to).map_err(|_| RequestError::Malformed)?;
+    let route = text(env, route)?.ok_or(RequestError::Malformed)?;
+    let printed = route.bytes().all(|byte| (0x20..=0x7e).contains(&byte));
+    if route.is_empty() || route.starts_with('/') || route.contains(['?', '#']) || !printed {
+        return Err(RequestError::Malformed);
+    }
+    let fleet = text(env, fleet)?.ok_or(RequestError::Malformed)?;
+    let cookie = core.sessions.cookie(&fleet).ok_or(RequestError::Unpaired)?;
+    let path = format!("/api/v1/doc/{route}?raw");
+    let request = Request::range(&fleet, &path, &cookie, from, to)?;
+    let response =
+        runtime().block_on(
+            core.companion
+                .request(&core.sessions, &fleet, &cookie, &request),
+        )?;
+    range_of(&response, from, to).map(<[u8]>::to_vec)
 }
 
 fn reply<'local>(
