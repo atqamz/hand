@@ -6,7 +6,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -314,7 +314,7 @@ class FleetModel(
   private var supported: Boolean? = null
   private var slow: Job? = null
   private var clockOffset: Long = 0
-  internal val liveFailures = AtomicInteger(0)
+  internal val liveFailures = MutableStateFlow(0)
   private val noteTokens = AtomicLong(0)
 
   suspend fun run() {
@@ -347,7 +347,7 @@ class FleetModel(
   }
 
   private suspend fun live(): Boolean {
-    liveFailures.set(0)
+    liveFailures.value = 0
     var fallback = false
     coroutineScope {
       val stopped = CompletableDeferred<Unit>()
@@ -362,7 +362,7 @@ class FleetModel(
               }
             }
             "reconnecting" -> {
-              val count = liveFailures.incrementAndGet()
+              val count = liveFailures.updateAndGet { it + 1 }
               mutableState.update {
                 it.copy(band = Band("Reconnecting…", retry = false, live = true))
               }
@@ -399,7 +399,7 @@ class FleetModel(
       val events = launch {
         bus.events.filter { it.fleet == fleet }.collect {
           if (it.topic == "status" || (it.topic == "resync" && "status" in topics(it.json))) {
-            liveFailures.set(0)
+            liveFailures.value = 0
           }
           reduce(it)
         }

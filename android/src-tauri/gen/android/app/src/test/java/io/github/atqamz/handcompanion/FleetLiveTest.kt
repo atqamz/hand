@@ -4,9 +4,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -44,9 +47,11 @@ private class LiveBoard(
   private val features: List<String> = listOf("events"),
   private val answer: () -> Raw = { statusAnswer() }
 ) : Transport {
-  val calls = mutableListOf<String>()
+  val calls = CopyOnWriteArrayList<String>()
   var liveStarted = false
   var liveStopped = 0
+  val started = CompletableDeferred<Unit>()
+  val stopped = CompletableDeferred<Unit>()
 
   override fun request(
     fleet: String,
@@ -103,15 +108,25 @@ private fun model(
     nowMillis = nowMillis,
     bus = bus,
     pollMillis = 20,
-    startLive = { board.liveStarted = true },
-    stopLive = { board.liveStopped++ },
+    startLive = {
+      board.liveStarted = true
+      board.started.complete(Unit)
+    },
+    stopLive = {
+      board.liveStopped++
+      board.stopped.complete(Unit)
+    },
     slowMillis = slowMillis
   )
 
 private suspend fun awaitFailures(model: FleetModel, count: Int) {
-  withTimeout(5_000) {
-    while (model.liveFailures.get() != count) delay(5)
-  }
+  withTimeout(5_000) { model.liveFailures.first { it == count } }
+}
+
+private suspend fun awaitStream(board: LiveBoard, bus: LiveBus) {
+  withTimeout(5_000) { board.started.await() }
+  withTimeout(5_000) { bus.linkSubscribers.first { it > 0 } }
+  withTimeout(5_000) { bus.eventSubscribers.first { it > 0 } }
 }
 
 class FleetLiveTest {
@@ -198,13 +213,15 @@ class FleetLiveTest {
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
+    awaitStream(board, bus)
     withTimeout(10_000) {
-      while (!board.liveStarted) delay(5)
-      while (board.statusReads() < 4) {
+      repeat(3) { index ->
         bus.link(FLEET, "reconnecting", 1_700_000_000_000)
-        delay(50)
+        awaitFailures(model, index + 1)
       }
+      board.stopped.await()
     }
+    withTimeout(5_000) { while (board.statusReads() < 4) delay(10) }
     job.cancelAndJoin()
     assertTrue(board.liveStarted)
     assertEquals(1, board.liveStopped)
@@ -216,15 +233,16 @@ class FleetLiveTest {
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
-    var live = true
+    awaitStream(board, bus)
     withTimeout(10_000) {
-      while (!board.liveStarted) delay(5)
-      while (board.statusReads() < 4) {
-        bus.link(FLEET, if (live) "live" else "reconnecting", 1_700_000_000_000)
-        live = !live
-        delay(30)
+      repeat(3) { index ->
+        bus.link(FLEET, "live", 1_700_000_000_000)
+        bus.link(FLEET, "reconnecting", 1_700_000_000_000)
+        awaitFailures(model, index + 1)
       }
+      board.stopped.await()
     }
+    withTimeout(5_000) { while (board.statusReads() < 4) delay(10) }
     job.cancelAndJoin()
     assertEquals(1, board.liveStopped)
   }
@@ -235,7 +253,7 @@ class FleetLiveTest {
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
-    withTimeout(5_000) { while (!board.liveStarted) delay(5) }
+    awaitStream(board, bus)
     val other = "f999999999999"
     bus.link(other, "unpaired", 0)
     bus.link(other, "reconnecting", 1_700_000_000_000)
@@ -246,7 +264,7 @@ class FleetLiveTest {
     assertEquals(1, board.statusReads())
     assertEquals(0, board.liveStopped)
     bus.link(FLEET, "reconnecting", 1_700_000_000_000)
-    withTimeout(5_000) { while (model.state.value.band == null) delay(5) }
+    withTimeout(5_000) { model.state.first { it.band != null } }
     assertEquals("Reconnecting…", model.state.value.band?.title)
     job.cancelAndJoin()
   }
@@ -257,15 +275,15 @@ class FleetLiveTest {
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
-    withTimeout(5_000) { while (!board.liveStarted) delay(5) }
+    awaitStream(board, bus)
     bus.link(FLEET, "reconnecting", 1_700_000_000_000)
     awaitFailures(model, 1)
     bus.link(FLEET, "reconnecting", 1_700_000_000_000)
     awaitFailures(model, 2)
     bus.link(FLEET, "live", 0)
     bus.publish(FLEET, "status", statusData(waiting = 0))
-    withTimeout(5_000) { while (model.state.value.waiting != 0) delay(5) }
-    assertEquals(0, model.liveFailures.get())
+    withTimeout(5_000) { model.state.first { it.waiting == 0 } }
+    assertEquals(0, model.liveFailures.value)
     bus.link(FLEET, "reconnecting", 1_700_000_000_000)
     awaitFailures(model, 1)
     bus.link(FLEET, "reconnecting", 1_700_000_000_000)
@@ -282,7 +300,7 @@ class FleetLiveTest {
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
-    withTimeout(5_000) { while (!board.liveStarted) delay(5) }
+    awaitStream(board, bus)
     bus.link(FLEET, "reconnecting", 1_700_000_000_000)
     awaitFailures(model, 1)
     bus.link(FLEET, "reconnecting", 1_700_000_000_000)
@@ -304,15 +322,14 @@ class FleetLiveTest {
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
-    withTimeout(5_000) { while (!board.liveStarted) delay(5) }
+    awaitStream(board, bus)
     for (waiting in 0..2) {
       bus.link(FLEET, "reconnecting", 1_700_000_000_000)
       awaitFailures(model, 1)
       bus.publish(FLEET, "status", statusData(waiting = waiting))
-      withTimeout(5_000) { while (model.state.value.waiting != waiting) delay(5) }
+      withTimeout(5_000) { model.state.first { it.waiting == waiting } }
       awaitFailures(model, 0)
     }
-    delay(200)
     assertEquals(0, board.liveStopped)
     assertEquals(1, board.statusReads())
     job.cancelAndJoin()
@@ -324,13 +341,10 @@ class FleetLiveTest {
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
-    withTimeout(10_000) {
-      while (!board.liveStarted) delay(5)
-      while (board.statusReads() < 3) {
-        bus.link(FLEET, "stopped", 0)
-        delay(30)
-      }
-    }
+    awaitStream(board, bus)
+    bus.link(FLEET, "stopped", 0)
+    withTimeout(10_000) { board.stopped.await() }
+    withTimeout(5_000) { while (board.statusReads() < 3) delay(10) }
     job.cancelAndJoin()
     assertEquals(1, board.liveStopped)
   }
@@ -356,13 +370,9 @@ class FleetLiveTest {
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
-    withTimeout(10_000) {
-      while (!board.liveStarted) delay(5)
-      while (!model.state.value.unpaired) {
-        bus.link(FLEET, "unpaired", 0)
-        delay(50)
-      }
-    }
+    awaitStream(board, bus)
+    bus.link(FLEET, "unpaired", 0)
+    withTimeout(10_000) { model.state.first { it.unpaired } }
     val reads = board.statusReads()
     delay(100)
     job.cancelAndJoin()
@@ -377,16 +387,18 @@ class FleetLiveTest {
     val bus = LiveBus(8)
     val model = model(board, bus, slowMillis = 100)
     val job = launch(Dispatchers.Default) { model.run() }
-    withTimeout(5_000) { while (!board.liveStarted) delay(5) }
+    awaitStream(board, bus)
     bus.link(FLEET, "reconnecting", 1_700_000_000_000)
-    withTimeout(5_000) { while (model.state.value.band?.title != "Reconnecting…") delay(5) }
+    withTimeout(5_000) { model.state.first { it.band?.title == "Reconnecting…" } }
     assertTrue(model.state.value.reachable)
-    withTimeout(5_000) { while (model.state.value.band?.title?.startsWith("Can't reach 4d92…6ed6 since") != true) delay(20) }
+    withTimeout(5_000) {
+      model.state.first { it.band?.title?.startsWith("Can't reach 4d92…6ed6 since") == true }
+    }
     assertFalse(model.state.value.unpaired)
     assertFalse(model.state.value.reachable)
     assertEquals(Body.Tasks, body(model.state.value))
     bus.link(FLEET, "live", 0)
-    withTimeout(5_000) { while (model.state.value.band != null) delay(5) }
+    withTimeout(5_000) { model.state.first { it.band == null } }
     assertTrue(model.state.value.reachable)
     assertFalse(model.state.value.unpaired)
     job.cancelAndJoin()
