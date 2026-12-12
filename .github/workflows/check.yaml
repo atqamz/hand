@@ -17,6 +17,9 @@ on:
 permissions:
   contents: read
 
+env:
+  NDK_VERSION: 27.3.13750724
+
 concurrency:
   group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -424,7 +427,6 @@ jobs:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: "0"
       DEBUG_KEY_SHA256: 083a53cf027c8b4ccc94a0ea3894174ffcf8726b0c49d6b3728dc298fbabd6da
-      NDK_VERSION: 27.3.13750724
     defaults:
       run:
         working-directory: android
@@ -432,21 +434,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Android
         if: needs.detect-changes.outputs.android == 'true'
+        uses: ./.github/actions/setup-android
         with:
-          distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: needs.detect-changes.outputs.android == 'true'
-      - name: Install the NDK
-        if: needs.detect-changes.outputs.android == 'true'
-        run: sdkmanager --install "ndk;$NDK_VERSION"
-      - name: Install the pinned toolchain
-        if: needs.detect-changes.outputs.android == 'true'
-        run: rustup show active-toolchain || rustup toolchain install
-      - if: needs.detect-changes.outputs.android == 'true'
-        run: rustup target add aarch64-linux-android
+          java-version: "21"
+          ndk-version: ${{ env.NDK_VERSION }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.detect-changes.outputs.android == 'true'
         with:
@@ -488,7 +481,6 @@ jobs:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: "0"
       DEBUG_KEY_SHA256: 083a53cf027c8b4ccc94a0ea3894174ffcf8726b0c49d6b3728dc298fbabd6da
-      NDK_VERSION: 27.3.13750724
     defaults:
       run:
         working-directory: android
@@ -496,25 +488,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Android
         if: needs.detect-changes.outputs.android == 'true'
+        uses: ./.github/actions/setup-android
         with:
-          distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: needs.detect-changes.outputs.android == 'true'
-      - name: Install the Android SDK packages
-        if: needs.detect-changes.outputs.android == 'true'
-        run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0" "ndk;$NDK_VERSION"
-      - name: Point Gradle at the NDK
-        if: needs.detect-changes.outputs.android == 'true'
-        run: echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-      - name: Install the pinned toolchain
-        if: needs.detect-changes.outputs.android == 'true'
-        run: rustup show active-toolchain || rustup toolchain install
-      - if: needs.detect-changes.outputs.android == 'true'
-        run: rustup target add aarch64-linux-android
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          ndk-version: ${{ env.NDK_VERSION }}
+          sdk-packages: |
+            platforms;android-37.1
+            build-tools;36.0.0
+          ndk-home: "true"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.detect-changes.outputs.android == 'true'
         with:
           path: |
@@ -526,10 +510,9 @@ jobs:
             android/target
             android/src-tauri/gen/android/.gradle
             android/src-tauri/gen/android/app/build
-          key: paparazzi-${{ hashFiles('android/Cargo.lock', 'android/rust-toolchain.toml', 'android/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            paparazzi-
-            apk-
+            iroh/target
+          key: apk-${{ hashFiles('android/Cargo.lock', 'android/rust-toolchain.toml', 'android/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'iroh/Cargo.lock', 'iroh/rust-toolchain.toml') }}
+          restore-keys: apk-
       - name: Build the hand-iroh sidecar from iroh/
         if: needs.detect-changes.outputs.android == 'true'
         working-directory: iroh
@@ -554,7 +537,6 @@ jobs:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: "0"
       DEBUG_KEY_SHA256: 083a53cf027c8b4ccc94a0ea3894174ffcf8726b0c49d6b3728dc298fbabd6da
-      NDK_VERSION: 27.3.13750724
     defaults:
       run:
         working-directory: android
@@ -562,24 +544,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Android
         if: needs.detect-changes.outputs.android == 'true'
+        uses: ./.github/actions/setup-android
         with:
-          distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: needs.detect-changes.outputs.android == 'true'
-      - name: Install the Android SDK packages
-        if: needs.detect-changes.outputs.android == 'true'
-        run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0" "ndk;$NDK_VERSION"
-      - name: Point Gradle at the NDK
-        if: needs.detect-changes.outputs.android == 'true'
-        run: echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-      - name: Install the pinned toolchain
-        if: needs.detect-changes.outputs.android == 'true'
-        run: rustup show active-toolchain || rustup toolchain install
-      - if: needs.detect-changes.outputs.android == 'true'
-        run: rustup target add aarch64-linux-android
+          ndk-version: ${{ env.NDK_VERSION }}
+          sdk-packages: |
+            platforms;android-37.1
+            build-tools;36.0.0
+          ndk-home: "true"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.detect-changes.outputs.android == 'true'
         with:
@@ -592,8 +566,17 @@ jobs:
             android/target
             android/src-tauri/gen/android/.gradle
             android/src-tauri/gen/android/app/build
-          key: apk-${{ hashFiles('android/Cargo.lock', 'android/rust-toolchain.toml', 'android/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+            iroh/target
+          key: apk-${{ hashFiles('android/Cargo.lock', 'android/rust-toolchain.toml', 'android/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'iroh/Cargo.lock', 'iroh/rust-toolchain.toml') }}
           restore-keys: apk-
+      - name: Build the hand-iroh sidecar from iroh/
+        if: needs.detect-changes.outputs.android == 'true'
+        working-directory: iroh
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin hand-iroh
+          target/debug/hand-iroh --version
+          echo "HAND_IROH_BIN=$GITHUB_WORKSPACE/iroh/target/debug/hand-iroh" >> "$GITHUB_ENV"
       - name: Build the debug APK
         if: needs.detect-changes.outputs.android == 'true'
         run: ./gradlew :app:assembleDebug
