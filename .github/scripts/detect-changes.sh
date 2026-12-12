@@ -53,8 +53,9 @@ while IFS= read -r -d '' file; do
   case "$file" in
     internal/desktop/* | docs/images/desktop/* | internal/desktopasset/* | internal/launcher/* | internal/update/* | internal/board/* | cmd/hand-desktop/* | internal/cli/cli.go | internal/buildstamp/* | .github/desktop/* | .github/scripts/build-desktop.sh | go.mod | go.sum | .github/workflows/desktop.yaml | .github/workflows/check.yaml) desktop=true ;;
   esac
+  # android/core/Cargo.toml pins the same iroh (iroh/tests/pins.rs).
   case "$file" in
-    iroh/* | internal/board/peer.go | internal/board/iroh_client_test.go | internal/board/companion_host_test.go | internal/sidecar/* | internal/desktop/remote/* | .github/workflows/iroh.yaml | .github/workflows/check.yaml) iroh=true ;;
+    iroh/* | internal/board/peer.go | internal/board/iroh_client_test.go | internal/board/companion_host_test.go | internal/sidecar/* | internal/desktop/remote/* | android/core/Cargo.toml | .github/workflows/iroh.yaml | .github/workflows/check.yaml) iroh=true ;;
   esac
   case "$file" in
     packaging/windows/* | .github/windows/* | .github/scripts/build-dist.sh | .github/scripts/build-desktop.sh | internal/launcher/* | go.mod | go.sum | .github/workflows/setup.yaml | .github/workflows/check.yaml) setup=true ;;
