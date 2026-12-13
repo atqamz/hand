@@ -24,7 +24,7 @@ Desktop is a native MyGo window (package `ui`; the system web view only through 
 
 ## Rules
 
-- Colours, lengths and type come from `internal/desktop/kit` only: `kit.ColorsFor(dark)`, `kit.Body`, `kit.Heading`, `kit.Message`. No literal colours or sizes in views.
+- Colours come from `internal/desktop/kit` only: `kit.ColorsFor(dark)` through the palette. Lengths and type come from its roles and token constants (`kit.Body`, `kit.Heading`, `kit.Message`), with a few one-off sizes literal.
 - `kit` colours and fonts are the window's own; `kit/contrast_test.go` holds every text pair to WCAG AA. Lengths and type sizes come from `docs/tokens.json` through `go generate ./internal/desktop/kit`, which writes `kit/tokens_gen.go`, and `kit/tokens_gen_test.go` keeps the generated file in step. Fonts are Noto Sans and JetBrains Mono (`kit.Sans`, `kit.Mono`), embedded from `kit/fonts/` with their OFL texts; never name `"monospace"`.
 - No code comments unless a hidden constraint needs one (3 lines at most). Keep existing comments.
 - Light and dark parity: every new scene and test runs both `tt.SetDark(false)` and `tt.SetDark(true)`; no state is legible in only one theme. Status uses shape or text as well as colour.

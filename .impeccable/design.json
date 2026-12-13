@@ -1413,7 +1413,7 @@
       {
         "name": "lift",
         "value": "0 8px 24px var(--shadow)",
-        "purpose": "The open model menu, the overflow menu, the toast and the viewer dialog."
+        "purpose": "The open model menu, the overflow menu, the toast, the keyboard shortcuts sheet and the Go to palette."
       },
       {
         "name": "focus-frame",
@@ -1627,7 +1627,7 @@
       }
     ],
     "icons": {
-      "source": "internal/board/templates/icons.html",
+      "source": "internal/desktop/kit/icons.go",
       "names": [
         "mark",
         "failure",
@@ -1677,7 +1677,7 @@
         "sidebar",
         "menu"
       ],
-      "test": "TestIconsAreOwnInlineSVG"
+      "test": "TestIconNames"
     },
     "fleetTint": {
       "function": "tint() in internal/board/board.go",
@@ -1776,7 +1776,7 @@
       "title": "\"(!) s1 blocked\", \"(n) fleet\", \"● fleet\", or the fleet name"
     },
     "constraints": {
-      "csp": "no web page and no stylesheet; a file's PDF or HTML draws in a `ui.WebView` under `internal/desktop/webhost`, which blocks every request outside the Board's origin",
+      "csp": "no app page: the window draws every screen with MyGo; the only HTML is the file viewer's own (a file's HTML or its video page, `internal/desktop/webhost`) and the Board's landing page (`internal/board/landing.html`, served by `internal/board/gate.go`), and the viewer blocks every request outside the Board's origin",
       "fonts": "Noto Sans and JetBrains Mono, embedded from internal/desktop/kit/fonts; no web font is loaded",
       "regions": [
         "status",
@@ -1900,7 +1900,7 @@
       "name": "Refs, Badges and Counts",
       "kind": "chip",
       "refersTo": "ref",
-      "description": "A linked mono ref with no box, a deliverable badge opening in a new tab with its corner mark, a severity badge, and the Needs count in its worst tone.",
+      "description": "A linked mono ref with no box, a deliverable badge opening in the system browser with its corner mark, a severity badge, and the Needs count in its worst tone.",
       "html": "<span class=\"ds-row\"><a class=\"ds-ref\" href=\"#\">t12</a><a class=\"ds-badge\" data-tone=\"link\" href=\"#\">PR</a><span class=\"ds-code\" data-tone=\"wait\">DECISION</span><span class=\"ds-count\" data-tone=\"fail\">3</span></span>",
       "css": ".ds-row{display:flex;align-items:center;gap:8px;font:14px/1.5 system-ui,-apple-system,\"Segoe UI\",\"Noto Sans\",Helvetica,Arial,sans-serif}.ds-ref{color:inherit;font:12px/18px ui-monospace,SFMono-Regular,\"SF Mono\",Menlo,Consolas,\"Liberation Mono\",monospace;text-decoration:none}a.ds-ref{color:var(--accent,#2457c5)}a.ds-ref:hover{text-decoration:underline}.ds-badge{display:inline-flex;align-items:center;height:20px;min-width:20px;padding:0 8px;border:1px solid transparent;border-radius:999px;background:var(--tone-bg,var(--neutral-bg,#eef0f3));color:var(--tone,var(--neutral,#5b626e));font-size:12px;font-weight:600;line-height:18px;text-align:center;white-space:nowrap}.ds-badge[data-tone=fail]{--tone:var(--fail,#c42b32);--tone-bg:var(--fail-bg,#fdeeee)}.ds-badge[data-tone=wait]{--tone:var(--wait,#8a5b00);--tone-bg:var(--wait-bg,#fcf3dc)}.ds-badge[data-tone=link]{--tone:var(--accent,#2457c5);--tone-bg:transparent;border-color:var(--line,#e3e6ea)}.ds-badge[data-tone=link]:hover{border-color:var(--accent,#2457c5)}.ds-badge[data-tone=link][target=_blank]::after{content:'';display:inline-block;width:5px;height:5px;margin:0 1px 0 4px;border-top:1.5px solid currentColor;border-right:1.5px solid currentColor;vertical-align:.3em;opacity:.7}.ds-ref:focus-visible,.ds-badge:focus-visible{outline:2px solid var(--accent,#2457c5);outline-offset:2px;border-radius:4px}.ds-code{padding:0 6px;border-radius:999px;background:var(--neutral-bg,#eef0f3);color:var(--neutral,#5b626e);font:600 12px/18px ui-monospace,SFMono-Regular,\"SF Mono\",Menlo,Consolas,\"Liberation Mono\",monospace;letter-spacing:.03em;text-transform:uppercase}.ds-code[data-tone=wait]{background:var(--wait-bg,#fcf3dc);color:var(--wait,#8a5b00)}.ds-count{display:inline-block;min-width:22px;padding:0 7px;border-radius:999px;background:var(--neutral-bg,#eef0f3);color:var(--fg,#15171c);font-size:12px;font-weight:600;line-height:20px;text-align:center;font-variant-numeric:tabular-nums}.ds-count[data-tone=fail]{background:var(--fail-bg,#fdeeee);color:var(--fail,#c42b32)}"
     },
@@ -1908,7 +1908,7 @@
       "name": "Viewer Dialog",
       "kind": "custom",
       "refersTo": "menu",
-      "description": "The page of a thing opened in place: one dialog after the toast on every page, filled by app.js with the main of the page route it fetches, so the dialog shows what the page shows.",
+      "description": "The page of a thing opened in the window: `OpenRef` gives a ref its screen in the work pane and `openDocLink` gives a path its document page, never a dialog or a new tab; a report's ref opens its task's page at the report's card (`openReport`).",
       "html": "<dialog class=\"ds-viewer\" aria-label=\"task/t12\"><div class=\"ds-viewer-top\"><button class=\"ds-back\" aria-label=\"Back\" disabled><svg class=\"ds-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9.75 4.5L6 8l3.75 3.5\"/></svg></button><span class=\"ds-viewer-name\">task/t12</span><a class=\"ds-open\" href=\"#\">Open as a page</a><button class=\"ds-close\" aria-label=\"Close the viewer\"><svg class=\"ds-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.5 4.5l7 7M11.5 4.5l-7 7\"/></svg></button></div><div class=\"ds-viewer-body\">Split the report parser</div></dialog>",
       "css": ".ds-viewer{width:min(1200px,calc(100vw - 48px));height:calc(100dvh - 48px);padding:0;border:1px solid var(--line,#e3e6ea);border-radius:10px;background:var(--bg,#fff);color:var(--fg,#15171c);box-shadow:0 8px 24px var(--shadow,rgba(21,23,28,.12));overflow:hidden}.ds-viewer::backdrop{background:rgba(10,12,16,.32)}.ds-viewer-top{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px;border-bottom:1px solid var(--line,#e3e6ea);background:var(--panel,#f6f7f9)}.ds-viewer-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted,#5b626e);font:12px/18px ui-monospace,monospace}.ds-back,.ds-close{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:1px solid var(--line-strong,#80889a);border-radius:6px;background:var(--bg,#fff);color:var(--fg,#15171c)}.ds-back:disabled{opacity:.55}.ds-open{display:inline-flex;align-items:center;height:32px;padding:0 12px;border:1px solid var(--line-strong,#80889a);border-radius:6px;color:var(--fg,#15171c);font-size:12px;font-weight:600;text-decoration:none}.ds-viewer-body{padding:20px;overflow:auto}"
     },
@@ -1916,7 +1916,7 @@
       "name": "Code Copy Button",
       "kind": "button",
       "refersTo": "code-copy",
-      "description": "The copy button app.js adds to every rendered code block: three icons on the block's own surface, shown on hover or focus and always on a coarse pointer.",
+      "description": "The copy button MyGo's markdown view draws on every code block (`ui/markdown` `CopyButton`): an icon and its Copy label on the block's head, Copied for two seconds after the press, which puts the block's code on the clipboard.",
       "html": "<div class=\"ds-code\"><pre><code>go test ./...</code></pre><button class=\"ds-copy\" type=\"button\" aria-label=\"Copy code\"><svg class=\"ds-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5.75 5.75V3.5a1 1 0 0 1 1-1h5.5a1 1 0 0 1 1 1V9a1 1 0 0 1-1 1h-2.25\"/><path d=\"M2.75 6.75h6.5a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1h-6.5a1 1 0 0 1-1-1v-4.5a1 1 0 0 1 1-1z\"/></svg></button></div>",
       "css": ".ds-code{position:relative;margin:0 0 8px;border-radius:6px;background:var(--card,#f1f3f5)}.ds-code>pre{margin:0;padding:10px calc(32px + 12px) 10px 12px;overflow-x:auto;border-radius:6px;background:var(--card,#f1f3f5);font:12px/18px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.ds-copy{position:absolute;top:4px;right:4px;width:32px;height:32px;padding:0;border:1px solid var(--line-strong,#80889a);border-radius:6px;background:var(--card,#f1f3f5);color:var(--muted,#5b626e);opacity:0;cursor:pointer;transition:opacity .15s}.ds-code:hover .ds-copy,.ds-copy:focus-visible{opacity:1}.ds-copy:focus-visible{outline:2px solid var(--accent,#2457c5);outline-offset:2px}.ds-copy[data-copied]{color:var(--pass,#1a7a3e)}@media (pointer:coarse){.ds-copy{opacity:1}}@media (prefers-reduced-motion:reduce){.ds-copy{transition:none}}"
     },
@@ -1940,7 +1940,7 @@
       "The conversation is not a stack of cards: the supervisor's replies are bordered `card` bubbles on the left with their head line inside, the operator's messages are accent-bg bubbles on the right, and Hand's own events are one-line ringed notes.",
       "A decision is a choice list: numbered options with their consequences, one marked recommended, and a note.",
       "Acknowledge in place: a pressed key collapses its item to \"Sent 2 · waiting…\", and every action leaves a receipt, a Hand line and a link back.",
-      "Things open in the viewer dialog and places in place; the composer's draft survives either.",
+      "A ref or a path opens its page in the work pane, and the composer's draft survives it.",
       "A 44px masthead that answers the supervisor's state, model and context window.",
       "Five type sizes, tabular numerals for live figures, no web fonts, and a strict CSP."
     ],
@@ -1977,7 +1977,7 @@
       },
       {
         "name": "The Chat Width Clamp Rule",
-        "body": "The chat's width is the custom property `--chat`, and only `--pane` turns it into a grid track, clamped to 360px at least and everything but 440px at most. `app.js` sets `--chat` through the CSSOM, which the CSP allows, and never lays the pane out itself (`TestTheChatPaneResizesInsideTheClamp`).",
+        "body": "The chat's width is the remembered `Chat` value the separator sets; `chatWidth` (`internal/desktop/panes.go`) gives it 38vw between 400px and 720px with nothing set, never under 360px, and never leaves the work pane under 440px, so a width stored on a large screen cannot break a smaller one (`TestTheDividerKeepsTheClampsAtTheBreakpoint`).",
         "section": "layout"
       },
       {
@@ -1996,13 +1996,13 @@
         "section": "layout"
       },
       {
-        "name": "The Things In The Viewer Rule",
-        "body": "From the Board, things open in the viewer dialog over the page, places navigate in place, and an outside page or PR opens in a new tab. A thing is a task, attempt, report, decision, deliverable or document named by a path link; a place is a fleet, the Board, Tasks, Conversation, a crumb, a pager step or an anchor, and on the document page a folder row or a link to another document. The one route table in `app.js` (`route`, checked by `TestTheViewerRouteTable`) decides what a thing is: `/task/tN`, `/attempt/aN`, `/decision/dN`, `/ref/` followed by a t, a, d or r ref (a report's page is its task's page at the report's card, which `/ref/rN` resolves to), and `/doc/...`. Ctrl, Cmd, Shift and middle clicks, a page without the script and a failed fetch keep the link's own behaviour.",
+        "name": "The Things Open In The Window Rule",
+        "body": "In the window a ref opens its item's page in the work pane (`OpenRef`), a path opens the document page (`openDocLink`), and an outside link opens in the system browser (`OpenURL`). A report has no page of its own: its ref opens its task's page at the report's card (`openReport`). A Board link with no screen in the window shows this Board page has no page in this window (`internal/desktop/open.go`), and nothing opens a new tab.",
         "section": "layout"
       },
       {
         "name": "The Flat Board Rule",
-        "body": "Resting surfaces carry a hairline and no shadow. `TestTheOnCallPalette` fails on any `box-shadow` outside the composer box, the menus, the toast, the viewer dialog, the keys and `kbd`.",
+        "body": "Resting surfaces carry a hairline and no shadow; only the open menus, the toast, the keyboard shortcuts sheet and the Go to palette lift.",
         "section": "elevation"
       },
       {
@@ -2022,7 +2022,7 @@
       },
       {
         "name": "The Copy Stays With The Code Rule",
-        "body": "A code block is copied from its own button, added by `app.js` and never by the renderer, which also serves the CLI. The button copies the block's text byte for byte, says what happened in words and in the live region, and is reachable by keyboard.",
+        "body": "A code block is copied from its own button, drawn by the MyGo markdown view with the block (`ui/markdown` `CopyButton`): it puts the block's code on the clipboard and reads Copied for two seconds (`TestReportCodeBlockCopyFillsTheClipboard`).",
         "section": "components"
       },
       {
@@ -2032,7 +2032,7 @@
       },
       {
         "name": "The Black On White Rule",
-        "body": "The QR code is the one picture the Board colours with literals, never with tokens: black modules on a white ground with a quiet zone of at least 4 modules, in the light and in the dark theme. A scanner needs the dark-on-light contrast whatever the screen does, and a themed QR would fail it. `internal/qr` writes the colours as `fill` attributes in the SVG and holds no theme colour for it.",
+        "body": "The QR code on the Companion page is the one picture the window colours with literals, never with tokens: black modules on a white ground with a quiet zone of 4 modules, in the light and in the dark theme. A scanner needs the dark-on-light contrast whatever the theme does, and a themed QR would fail it. `internal/qr` returns only a boolean matrix; `internal/desktop/phonepage.go` draws it as an `image.Gray` of 0x00 modules on 0xff, shown through a pixelated bitmap, so no token touches it.",
         "section": "components"
       }
     ],
@@ -2043,16 +2043,16 @@
       "**Do** keep font sizes to 22, 18, 15, 14 and 12px, and set figures that update in place in tabular numerals.",
       "**Do** leave a trace for every action: a receipt, a Hand line in Chat, and a link back to the item.",
       "**Do** keep one primary button per form, and keep Stop behind a second press.",
-      "**Do** draw every screen with `internal/desktop/kit` and the MyGo widgets: no view sets a literal colour or size, and no screen is a web page.",
+      "**Do** draw every screen with `internal/desktop/kit` and the MyGo widgets: take every colour from `kit.ColorsFor` through the palette, take lengths and type from the kit's token constants (a few one-off paddings and widths are literal), and make no screen a web page.",
       "**Do** stop every animation under `prefers-reduced-motion`: the working pulse, the feed, the arrival wash, the open and close transition, the copy button's fade and the scroll to latest button's fade."
     ],
     "donts": [
       "**Don't** use fail red for decisions, reports, links or ordinary states.",
-      "**Don't** put a shadow on a resting surface; only the open menus, the toast and the viewer dialog lift.",
+      "**Don't** put a shadow on a resting surface; only the open menus, the toast, the keyboard shortcuts sheet and the Go to palette lift.",
       "**Don't** colour copy or fill a surface with the fleet tint.",
       "**Don't** bring back the newsroom words (WIRE, FLASH, BULLETIN, URGENT, ROUTINE, SERVICE, dispatch, news budget, tray) or the canary, carbon, ink band, `h-*` and `pencil` tokens.",
-      "**Don't** load web fonts or images from the stylesheet.",
-      "**Don't** draw an icon as a text glyph or pull in an icon library; add it to `icons.html` in the 16px, 1.5-stroke family.",
+      "**Don't** add a web font; Noto Sans and JetBrains Mono are embedded from `internal/desktop/kit/fonts` and registered through `ui.RegisterFont`.",
+      "**Don't** draw an icon as a text glyph or pull in an icon library; add it to the `sources` map in `internal/desktop/kit/icons.go`, in the 16px, 1.5-stroke family.",
       "**Don't** show both panes below 900px or resize anything there, and don't switch tabs for the operator.",
       "**Don't** add a text sidebar or a third column beside the two panes. Navigation is the 56px icon rail, its names showing on hover, on focus or on request, and the work pane stays the widest thing on the page. Don't make a green-on-black terminal look beyond the screen excerpt.",
       "**Don't** list a fleet in the rail, or show its name or count anywhere in a page, unless the browser holds a valid token for it."
