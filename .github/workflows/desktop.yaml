@@ -161,7 +161,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  desktop-assets:
+  companion-desktop-assets:
     name: "[Companion (Desktop)] Assets"
     needs: desktop-smoke
     runs-on: ubuntu-latest
