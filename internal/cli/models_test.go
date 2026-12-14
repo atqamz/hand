@@ -3,6 +3,7 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -13,10 +14,11 @@ import (
 const invented = "INVENTED-SECRET-DO-NOT-LEAK"
 
 const (
-	codexBundled = `{"models":[{"slug":"gpt-6-luna","display_name":"GPT-6-Luna","visibility":"list","base_instructions":"` + invented + `","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"}]},{"slug":"codex-auto-review","visibility":"hide","supported_reasoning_levels":[{"effort":"low"}]}]}`
-	copilotHelp  = "  `model`: AI model to use for Copilot CLI\n    - \"gpt-6-luna\"\n    - \"claude-sonnet-5.5\"\n\n  `contextTier`: x\n"
-	codexLater   = `{"models":[{"slug":"gpt-5.6-sol","visibility":"list","supported_reasoning_levels":[{"effort":"low"}]}]}`
-	ompModels    = `{"models":[{"provider":"commandcode","kind":"chat","id":"deepseek/deepseek-v4.1-flash","selector":"commandcode/deepseek/deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash","reasoning":true,"thinking":["low","high","max"]},{"provider":"commandcode","kind":"chat","id":"plain","selector":"commandcode/plain","name":"Plain","reasoning":false,"thinking":null}]}`
+	codexBundled    = `{"models":[{"slug":"gpt-6-luna","display_name":"GPT-6-Luna","visibility":"list","base_instructions":"` + invented + `","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"}]},{"slug":"codex-auto-review","visibility":"hide","supported_reasoning_levels":[{"effort":"low"}]}]}`
+	copilotHelp     = "  `model`: AI model to use for Copilot CLI\n    - \"gpt-6-luna\"\n    - \"claude-sonnet-5.5\"\n\n  `contextTier`: x\n"
+	codexLater      = `{"models":[{"slug":"gpt-5.6-sol","visibility":"list","supported_reasoning_levels":[{"effort":"low"}]}]}`
+	commandCodeList = "Available models  ·  2 models\n\nOpen Source\n\ndeepseek/deepseek-v4-pro                hybrid-attention long-context reasoning\nclaude-opus-5-5                         most intelligent Opus\n"
+	ompModels       = `{"models":[{"provider":"commandcode","kind":"chat","id":"deepseek/deepseek-v4.1-flash","selector":"commandcode/deepseek/deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash","reasoning":true,"thinking":["low","high","max"]},{"provider":"commandcode","kind":"chat","id":"plain","selector":"commandcode/plain","name":"Plain","reasoning":false,"thinking":null}]}`
 )
 
 func listers(t *testing.T, h *harness, log string) string {
@@ -35,6 +37,7 @@ func listers(t *testing.T, h *harness, log string) string {
 	install("agy", "Fetching...\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n", nil)
 	install("copilot", copilotHelp, nil)
 	install("omp", ompModels, nil)
+	install("command-code", commandCodeList, nil)
 	h.vars["PATH"] = dir
 	h.vars["HOME"] = t.TempDir()
 	h.vars["CODEX_HOME"] = t.TempDir()
@@ -46,13 +49,13 @@ func TestModelsPrintsTheListPerHarnessWithoutAFleet(t *testing.T) {
 	h := newHarness(t)
 	listers(t, h, "")
 	cold := h.ok("models")
-	has(t, "cold models", cold, "claude,opus,\"\",low medium high xhigh max,built-in", "listings[6]{harness,version,age,state}:", "claude,\"\",\"\",no list yet; run `hand models --refresh claude`", "opencode,\"\",\"\",no list yet; run `hand models --refresh opencode`", "omp,\"\",\"\",no list yet; run `hand models --refresh omp`")
+	has(t, "cold models", cold, "claude,opus,\"\",low medium high xhigh max,built-in", "listings[7]{harness,version,age,state}:", "claude,\"\",\"\",no list yet; run `hand models --refresh claude`", "opencode,\"\",\"\",no list yet; run `hand models --refresh opencode`", "omp,\"\",\"\",no list yet; run `hand models --refresh omp`")
 	if strings.Contains(cold, "agy,gemini") {
 		t.Fatalf("cold models ran agy: %q", cold)
 	}
 	out := h.ok("models", "--refresh")
-	has(t, "models", out,
-		"models[11]{harness,model,label,efforts,source}:",
+	want := []string{
+		"models[13]{harness,model,label,efforts,source}:",
 		"claude,opus,Opus,low medium high xhigh max,built-in",
 		"claude,acme-opus,Acme,low medium high xhigh max (unverified),custom",
 		"codex,gpt-6-luna,GPT-6-Luna,low medium,built-in",
@@ -62,13 +65,26 @@ func TestModelsPrintsTheListPerHarnessWithoutAFleet(t *testing.T) {
 		"copilot,gpt-6-luna,\"\",none minimal low medium high xhigh max (unverified),discovered",
 		"omp,commandcode/deepseek/deepseek-v4.1-flash,DeepSeek V4.1 Flash,low high max,discovered",
 		"omp,commandcode/plain,Plain,\"\",discovered",
-		"listings[6]{harness,version,age,state}:",
+	}
+	last := "commandcode,command-code 9.9,<1m,ok"
+	if runtime.GOOS == "windows" {
+		want[0] = "models[11]{harness,model,label,efforts,source}:"
+		last = "commandcode,\"\",\"\",commandcode is unsupported on Windows"
+	} else {
+		want = append(want,
+			"commandcode,deepseek/deepseek-v4-pro,hybrid-attention long-context reasoning,off low medium high xhigh max (unverified),discovered",
+			"commandcode,claude-opus-5-5,most intelligent Opus,off low medium high xhigh max (unverified),discovered")
+	}
+	want = append(want,
+		"listings[7]{harness,version,age,state}:",
 		"claude,claude 9.9,<1m,ok",
 		"codex,codex 9.9,<1m,ok",
 		"opencode,opencode 9.9,<1m,ok",
 		"agy,agy 9.9,<1m,ok",
 		"copilot,copilot 9.9,<1m,ok",
-		"omp,omp 9.9,<1m,ok")
+		"omp,omp 9.9,<1m,ok",
+		last)
+	has(t, "models", out, want...)
 	if strings.Contains(out, "codex-auto-review") || strings.Contains(out, "Run each harness") {
 		t.Fatalf("a hidden model is offered, or the refresh hint stayed: %q", out)
 	}
@@ -88,7 +104,7 @@ func TestModelsOneHarnessAndUsage(t *testing.T) {
 		want string
 		code int
 	}{
-		{[]string{"models", "gemini"}, `harness "gemini" must be one of claude, codex, opencode, agy, copilot, omp`, 2},
+		{[]string{"models", "gemini"}, `harness "gemini" must be one of claude, codex, opencode, agy, copilot, omp, commandcode`, 2},
 		{[]string{"models", "agy", "codex"}, "want at most 1 argument", 2},
 		{[]string{"models", "--bogus"}, "models:", 2},
 	} {
@@ -144,7 +160,11 @@ func TestModelsNeverPrintOrCacheASecret(t *testing.T) {
 		}
 	}
 	files, err := filepath.Glob(filepath.Join(h.vars["SECONDHAND_HOME"], "models", "*"))
-	if err != nil || len(files) != 12 {
+	wantFiles := 14
+	if runtime.GOOS == "windows" {
+		wantFiles = 12
+	}
+	if err != nil || len(files) != wantFiles {
 		t.Fatalf("cache files = %v, %v", files, err)
 	}
 	for _, f := range files {

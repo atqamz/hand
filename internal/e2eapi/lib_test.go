@@ -44,8 +44,8 @@ var (
 	irohAsset   = map[bool]string{true: "hand-iroh-windows-amd64.zip", false: "hand-iroh-" + runtime.GOOS + "-" + goarch + ".tar.gz"}[win]
 	sums        = map[bool]string{true: "hand-windows-amd64.sha256", false: "checksums.txt"}[win]
 	shells      = map[bool][]string{true: {"powershell", "pwsh"}, false: {"sh"}}[win]
-	harnesses   = []string{"claude", "codex", "opencode", "agy", "copilot", "omp"}
-	dropped     = regexp.MustCompile(`(?i)^(PSModulePath$|LUVUS_|HAND_|SECONDHAND_|CLAUDE|ANTHROPIC|OPENAI|CODEX|GH_|GITHUB_|ACTIONS_|RUNNER_|XDG_|DBUS_SESSION_BUS_ADDRESS$|NODE_OPTIONS$)`)
+	harnesses   = []string{"claude", "codex", "opencode", "agy", "copilot", "omp", "commandcode"}
+	dropped     = regexp.MustCompile(`(?i)^(PSModulePath$|LUVUS_|HAND_|SECONDHAND_|CLAUDE|ANTHROPIC|OPENAI|CODEX|GH_|GITHUB_|ACTIONS_|RUNNER_|XDG_|DBUS_SESSION_BUS_ADDRESS$|NODE_OPTIONS$|COMMAND_CODE|COMMANDCODE|CMD_)`)
 	contentType = map[string]string{".sh": "text/plain; charset=utf-8", ".ps1": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".sha256": "text/plain; charset=utf-8", ".gz": "application/gzip", ".zip": "application/zip"}
 )
 

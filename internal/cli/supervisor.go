@@ -48,7 +48,7 @@ func (r *runner) supervisorLock(wait bool) (func(), bool, error) { return r.lock
 
 func cmdSupervisorStart(r *runner, args []string) error {
 	fs := flags("supervisor start")
-	name := fs.String("harness", "", "claude, codex, opencode, agy or omp")
+	name := fs.String("harness", "", "claude, codex, opencode, agy, omp or commandcode")
 	model := fs.String("model", "", "model alias or name")
 	effort := fs.String("effort", "", "reasoning effort")
 	if _, err := parse(fs, args, 0); err != nil {
@@ -457,7 +457,7 @@ func cmdSupervisorSwitch(r *runner, args []string) error {
 	model := fs.String("model", "", "model alias or name")
 	effort := fs.String("effort", "", "reasoning effort")
 	cancel := fs.Bool("cancel", false, "cancel the pending switch")
-	other := fs.String("harness", "", "switch to another harness between turns: claude, codex, opencode, agy or omp")
+	other := fs.String("harness", "", "switch to another harness between turns: claude, codex, opencode, agy, omp or commandcode")
 	expect := fs.String("expect", "", "the supervisor the operator saw; refuse when another one is running")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
@@ -694,6 +694,9 @@ func installText(name string) string {
 	}
 	if name == "omp" {
 		return "omp (`s=$(curl -fsSL https://omp.sh/install) && sh -c \"$s\"`)"
+	}
+	if name == "commandcode" {
+		return "commandcode (`npm install -g command-code`, then `commandcode login`; Linux and macOS only)"
 	}
 	return name
 }
@@ -1099,6 +1102,8 @@ func (r *runner) findSession(ctx context.Context, st *state.Store, sup *state.Su
 		id, err = harness.AgySession(harness.AgyConversations(r.env.Getenv), dir, since, marker+r.fleet.Name+".")
 	case "omp":
 		id, err = harness.OmpSession(harness.OmpAgent(r.env.Getenv, r.home), dir, since, marker)
+	case "commandcode":
+		id, err = harness.CommandCodeSession(harness.CommandCodeHome(r.env.Getenv), dir, since, marker)
 	}
 	if err != nil || id == "" {
 		return err

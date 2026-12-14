@@ -16,7 +16,7 @@ const (
 	refreshWait  = time.Minute
 )
 
-var refreshable = []string{"claude", "codex", "agy", "copilot", "omp"}
+var refreshable = []string{"claude", "codex", "agy", "copilot", "omp", "commandcode"}
 
 type refresher struct {
 	mu      sync.Mutex

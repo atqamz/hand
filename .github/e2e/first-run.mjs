@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fixture } from './fixture.mjs';
 import { Box, candidate, check, Client, commit, distDir, equal, exe, fails, irohVersion, lacks, luvusTested, matches, ok, phase, schema, serve, startBoard, stopAll, textOf, toon, version, win } from './lib.mjs';
 
-const missing = (h) => `${h} not found on PATH`;
+const missing = (h) => (h === 'commandcode' && win ? 'commandcode is unsupported on Windows' : `${h} not found on PATH`);
 
 const peerPost = (addr, endpoint, secret, p, json) =>
   new Promise((resolve, reject) => {
@@ -64,7 +64,7 @@ async function cli(box, srv) {
   equal(fs.readFileSync(path.join(box.fleet, 'routing.json'), 'utf8'), '{}\n', 'hand init wrote an empty routing.json');
 
   const models = toon((await ok(await box.hand(['models']), 'hand models exits 0 with no harness installed')).out);
-  equal(models.tables.listings.map((l) => [l.harness, l.state]), ['claude', 'codex', 'opencode', 'agy', 'copilot', 'omp'].map((h) => [h, missing(h)]), 'hand models gives each harness a reason, not an error');
+  equal(models.tables.listings.map((l) => [l.harness, l.state]), ['claude', 'codex', 'opencode', 'agy', 'copilot', 'omp', 'commandcode'].map((h) => [h, missing(h)]), 'hand models gives each harness a reason, not an error');
   check(models.tables.models.some((m) => m.harness === 'claude' && m.source === 'built-in'), 'hand models lists the built-in Claude models');
   check(!models.tables.models.some((m) => m.source === 'discovered'), 'hand models discovers no model without a harness');
 

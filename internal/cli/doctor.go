@@ -54,6 +54,10 @@ func cmdDoctor(r *runner, args []string) error {
 	r.doctorGit(ctx, &d, &c, path)
 	installed := 0
 	for _, name := range state.Harnesses {
+		if name == "commandcode" && runtime.GOOS == "windows" {
+			c.add("harness commandcode", "info", harness.CommandCodeWindows)
+			continue
+		}
 		_, err := harness.Find(name, harness.EnvOf(r.env.Getenv))
 		var batch *harness.BatchFileError
 		if errors.As(err, &batch) {
@@ -67,7 +71,11 @@ func cmdDoctor(r *runner, args []string) error {
 		c.add("models "+name, "info", r.modelSummary(name))
 	}
 	if installed == 0 {
-		c.add("harness", "warn", "install one of "+strings.Join(state.Harnesses[:len(state.Harnesses)-1], ", ")+" or "+state.Harnesses[len(state.Harnesses)-1]+", or add its folder to PATH")
+		names := state.Harnesses
+		if runtime.GOOS == "windows" {
+			names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == "commandcode" })
+		}
+		c.add("harness", "warn", "install one of "+strings.Join(names[:len(names)-1], ", ")+" or "+names[len(names)-1]+", or add its folder to PATH")
 		c.help = append(c.help, "The board searches the PATH it started with: restart it after you install a harness or change PATH")
 	}
 	if runtime.GOOS == "linux" {

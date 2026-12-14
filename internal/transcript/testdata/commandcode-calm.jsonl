@@ -1,0 +1,12 @@
+{"type":"session","version":3,"id":"cc-1","timestamp":"2026-09-28T01:00:00.000Z","cwd":"/fleets/demo"}
+{"type":"model_change","id":"m0","parentId":null,"timestamp":"2026-09-28T01:00:00.500Z","model":"deepseek/deepseek-v4.1-flash"}
+{"type":"effort_change","id":"e0","parentId":"m0","timestamp":"2026-09-28T01:00:00.600Z","effort":"low"}
+{"type":"message","id":"u0","parentId":"e0","timestamp":"2026-09-28T01:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"You are supervisor s1 of the Hand fleet demo. Follow AGENTS.md: run `hand orient` now."}]}}
+{"type":"message","id":"a0","parentId":"u0","timestamp":"2026-09-28T01:00:02.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"private reasoning","signature":""},{"type":"text","text":"Two tasks:\n- t1"},{"type":"tool_use","id":"call-1","name":"shell","input":{"command":"hand orient"}}]},"usage":{"inputTokens":8664,"outputTokens":3,"cacheReadTokens":46,"cacheWriteTokens":0},"model":"deepseek/deepseek-v4.1-flash","effort":"low"}
+{"type":"message","id":"u1","parentId":"a0","timestamp":"2026-09-28T01:00:03.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-1","content":[{"type":"text","text":"tool output that must not show"}]}]}}
+{"type":"message","id":"u2","parentId":"u1","timestamp":"2026-09-28T01:00:03.500Z","message":{"role":"user","content":[{"type":"text","text":"injected by a tool"}],"meta":{"source":"tool"}}}
+{"type":"message","id":"u3","parentId":"u2","timestamp":"2026-09-28T01:00:04.000Z","message":{"role":"user","content":"hi"}}
+{"type":"effort_change","id":"e1","parentId":"u3","timestamp":"2026-09-28T01:00:04.500Z","effort":"high"}
+{"type":"message","id":"a1","parentId":"e1","timestamp":"2026-09-28T01:00:05.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Hello."}]},"usage":{"inputTokens":9000,"outputTokens":4,"cacheReadTokens":0,"cacheWriteTokens":0},"model":"deepseek/deepseek-v4-pro"}
+{"type":"compaction","id":"c0","parentId":"a1","timestamp":"2026-09-28T01:00:06.000Z","summary":"earlier work","firstKeptEntryId":"a1","tokensBefore":9000}
+{"type":"session_info","id":"i0","parentId":"c0","timestamp":"2026-09-28T01:00:07.000Z","name":"hand-s1"}

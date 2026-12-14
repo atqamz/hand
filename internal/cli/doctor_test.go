@@ -100,6 +100,9 @@ func (fx *doctorFixture) removeAll(path string) {
 
 func (fx *doctorFixture) removeHarnesses() {
 	for _, name := range state.Harnesses {
+		if name == "commandcode" {
+			name = "command-code"
+		}
 		fx.remove(exe(fx.tools, name))
 	}
 }
@@ -143,17 +146,23 @@ func TestDoctorPassesOnAHealthyFleet(t *testing.T) {
 		want = append(want, "systemd")
 	}
 	if runtime.GOOS != "windows" {
-		want = append(want, "modes")
+		want = append(want, "modes", "harness commandcode")
 	}
 	for _, check := range want {
 		if rows[check] != [2]string{"ok", `""`} {
 			t.Fatalf("%s = %q in %q", check, rows[check], out)
 		}
 	}
+	if row := rows["harness commandcode"]; runtime.GOOS == "windows" && (row[0] != "info" || !strings.Contains(row[1], "unsupported on Windows") || !strings.Contains(row[1], "node script")) {
+		t.Fatalf("harness commandcode = %q in %q", row, out)
+	}
 	if row, ok := rows["phone"]; ok {
 		t.Fatalf("phone row = %q in %q", row, out)
 	}
 	for _, name := range state.Harnesses {
+		if _, listed := rows["models "+name]; name == "commandcode" && runtime.GOOS == "windows" && !listed {
+			continue
+		}
 		if row := rows["models "+name]; row[0] != "info" || !strings.Contains(row[1], "no list yet; run `hand models --refresh "+name+"`") {
 			t.Fatalf("models %s = %q in %q", name, row, out)
 		}
@@ -164,8 +173,8 @@ func TestDoctorPassesOnAHealthyFleet(t *testing.T) {
 	if row := rows["desktop"]; row[0] != "info" || !(strings.Contains(row[1], "not installed") || strings.Contains(row[1], "unsupported on ")) {
 		t.Fatalf("desktop = %q in %q", row, out)
 	}
-	if len(rows) != len(want)+11 {
-		t.Fatalf("rows = %d, want %d: %q", len(rows), len(want)+11, out)
+	if len(rows) != len(want)+12 {
+		t.Fatalf("rows = %d, want %d: %q", len(rows), len(want)+12, out)
 	}
 }
 
@@ -196,6 +205,13 @@ func TestDoctorReportsWhatEachHarnessListed(t *testing.T) {
 	if row := checkRows(t, fx.h.ok("doctor"))["models claude"]; !strings.Contains(row[1], "cache 2h old; stale") {
 		t.Fatalf("models claude after 2 hours = %q", row)
 	}
+}
+
+func noHarnessFix() string {
+	if runtime.GOOS == "windows" {
+		return "install one of claude, codex, opencode, agy, copilot or omp, or add its folder to PATH"
+	}
+	return "install one of claude, codex, opencode, agy, copilot, omp or commandcode, or add its folder to PATH"
 }
 
 func TestDoctorNamesTheFixForEachProblem(t *testing.T) {
@@ -238,7 +254,7 @@ func TestDoctorNamesTheFixForEachProblem(t *testing.T) {
 			fx.remove(filepath.Join(fx.h.vars["SECONDHAND_HOME"], "index", fx.id))
 		}},
 		{"bad routing.json", "routing.json", "fail", "routing.json", 1, func(fx *doctorFixture) { fx.write(filepath.Join(fx.h.home, "routing.json"), "{") }},
-		{"no harness installed", "harness", "warn", "install one of claude, codex, opencode, agy, copilot or omp, or add its folder to PATH", 0, (*doctorFixture).removeHarnesses},
+		{"no harness installed", "harness", "warn", noHarnessFix(), 0, (*doctorFixture).removeHarnesses},
 		{"routing.json with profiles", "routing.json", "fail", `was removed; delete the key and start workers with --harness, --model and --effort`, 1, func(fx *doctorFixture) {
 			fx.write(filepath.Join(fx.h.home, "routing.json"), `{"profiles":{}}`)
 		}},

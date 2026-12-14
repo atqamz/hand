@@ -3,11 +3,14 @@ package harness
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/atqamz/hand/internal/state"
 )
 
 var (
@@ -23,12 +26,35 @@ func Find(name string, env Env) (string, error) {
 }
 
 func search(name string, env Env) (string, error) {
-	bin, err := LookPath(name, env.Path)
+	if name == "commandcode" {
+		return findCommandCode(env, runtime.GOOS)
+	}
+	return searchBin(name, name, env)
+}
+
+type unsupportedError struct{ harness, why string }
+
+func (e *unsupportedError) Error() string { return e.harness + " is " + e.why }
+
+func findCommandCode(env Env, goos string) (string, error) {
+	if goos == "windows" {
+		return "", fmt.Errorf("%w: %w", state.ErrInvalid, &unsupportedError{harness: "commandcode", why: CommandCodeWindows})
+	}
+	for _, bin := range []string{"command-code", "commandcode", "cmd"} {
+		if found, err := searchBin(bin, "commandcode", env); err == nil {
+			return found, nil
+		}
+	}
+	return "", fmt.Errorf("%w: commandcode not found on PATH (looked for command-code, commandcode and cmd)", state.ErrInvalid)
+}
+
+func searchBin(bin, name string, env Env) (string, error) {
+	found, err := LookPath(bin, env.Path)
 	if err == nil {
-		return bin, nil
+		return found, nil
 	}
 	for _, dir := range fallbackDirs(name, env) {
-		if found, lookErr := LookPath(name, dir); lookErr == nil {
+		if found, lookErr := LookPath(bin, dir); lookErr == nil {
 			return found, nil
 		}
 	}
@@ -40,7 +66,7 @@ func fallbackDirs(name string, env Env) []string {
 	if dir := miseShimsDir(env.get, runtime.GOOS); dir != "" {
 		dirs = append(dirs, dir)
 	}
-	if name != "copilot" {
+	if name != "copilot" && name != "commandcode" {
 		return dirs
 	}
 	prefix := env.get("NPM_CONFIG_PREFIX")
@@ -53,7 +79,7 @@ func fallbackDirs(name string, env Env) []string {
 	if dir := npmBinDir(prefix, runtime.GOOS); dir != "" {
 		dirs = append(dirs, dir)
 	}
-	if dir := ghCopilotDir(env.get, runtime.GOOS); dir != "" {
+	if dir := ghCopilotDir(env.get, runtime.GOOS); dir != "" && name == "copilot" {
 		dirs = append(dirs, dir)
 	}
 	return dirs

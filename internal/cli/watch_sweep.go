@@ -34,11 +34,12 @@ func (w *watcher) sweepModels(ctx context.Context) {
 			w.transcripts = &transcript.Reader{Paths: w.r.transcriptPaths()}
 			w.modelSessions = map[int64]modelSession{}
 			w.sources = map[string]modelSource{
-				"opencode": &opencodeSource{w: w, read: map[string]bool{}},
-				"codex":    &codexSource{transcriptSource{w, "codex"}},
-				"claude":   &claudeSource{transcriptSource{w, "claude"}},
-				"copilot":  &copilotSource{transcriptSource{w, "copilot"}},
-				"omp":      &ompSource{transcriptSource{w, "omp"}},
+				"opencode":    &opencodeSource{w: w, read: map[string]bool{}},
+				"codex":       &codexSource{transcriptSource{w, "codex"}},
+				"claude":      &claudeSource{transcriptSource{w, "claude"}},
+				"copilot":     &copilotSource{transcriptSource{w, "copilot"}},
+				"omp":         &ompSource{transcriptSource{w, "omp"}},
+				"commandcode": &commandCodeSource{transcriptSource{w, "commandcode"}},
 			}
 		}
 		labels := map[string]func(string, time.Time) (string, string){}
@@ -171,7 +172,7 @@ func settle(name, storedModel, storedEffort, model, effort string) (string, stri
 	if name == "omp" {
 		return model, storedEffort
 	}
-	if effort == "" && (name == "claude" || name == "copilot") {
+	if effort == "" && (name == "claude" || name == "copilot" || name == "commandcode") {
 		effort = storedEffort
 	}
 	return model, effort
@@ -226,6 +227,21 @@ func (o *ompSource) attemptSession(_ context.Context, a state.Attempt) string {
 		dir = real
 	}
 	id, _ := harness.OmpSession(harness.OmpAgent(o.w.r.env.Getenv, a.Worktree), dir, created.Truncate(time.Second), a.Argv[len(a.Argv)-1])
+	return id
+}
+
+type commandCodeSource struct{ transcriptSource }
+
+func (c *commandCodeSource) attemptSession(_ context.Context, a state.Attempt) string {
+	created, err := time.Parse(time.RFC3339Nano, a.CreatedAt)
+	if err != nil || len(a.Argv) == 0 {
+		return ""
+	}
+	dir := a.Worktree
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	id, _ := harness.CommandCodeSession(harness.CommandCodeHome(c.w.r.env.Getenv), dir, created.Truncate(time.Second), a.Argv[len(a.Argv)-1])
 	return id
 }
 

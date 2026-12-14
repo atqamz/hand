@@ -638,6 +638,7 @@ func fakeBin(t *testing.T) string {
 	fakebin.Install(t, dir, "agy", "fake", withPids(map[string]string{"on --version": "fake 1.0\n", "on models": "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n", "sleep": "300s"}))
 	fakebin.Install(t, dir, "copilot", "fake", withPids(map[string]string{"on --version": "fake 1.0\n", "on help": copilotHelp, "sleep": "300s"}))
 	fakebin.Install(t, dir, "omp", "fake", withPids(map[string]string{"on --version": "omp/18.16.0\n", "on models": ompModels, "sleep": "300s"}))
+	fakebin.Install(t, dir, "command-code", "fake", withPids(map[string]string{"on --version": "1.93.0\n", "on --list-models": commandCodeList, "sleep": "300s"}))
 	return dir
 }
 

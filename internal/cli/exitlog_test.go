@@ -10,8 +10,8 @@ import (
 func TestExitLogIgnoresARecordOlderThanExitKeep(t *testing.T) {
 	t.Parallel()
 	l := &exitLog{m: map[string]exitRecord{
-		"old":   {"terminal exited (code 3)", time.Now().Add(-exitKeep - time.Second)},
-		"fresh": {"terminal exited (code 4)", time.Now()},
+		"old":   {reason: "terminal exited (code 3)", code: 3, at: time.Now().Add(-exitKeep - time.Second)},
+		"fresh": {reason: "terminal exited (code 4)", code: 4, at: time.Now()},
 	}}
 	l.budget()
 	if got := l.wait(context.Background(), "old"); got != "terminal exited" {
@@ -24,13 +24,17 @@ func TestExitLogIgnoresARecordOlderThanExitKeep(t *testing.T) {
 
 func TestExitLogNoteReportsSignalOverCode(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, detail, want string }{
-		{"signal", `{"exit_code":null,"signal":"SIGKILL"}`, "terminal exited (signal SIGKILL)"},
-		{"signal beats code", `{"exit_code":9,"signal":"SIGTERM"}`, "terminal exited (signal SIGTERM)"},
-		{"code", `{"exit_code":3,"signal":null}`, "terminal exited (code 3)"},
-		{"zero code", `{"exit_code":0}`, "terminal exited (code 0)"},
-		{"empty signal", `{"exit_code":2,"signal":""}`, "terminal exited (code 2)"},
-		{"neither", `{}`, "terminal exited"},
+	for _, tc := range []struct {
+		name, detail, want string
+		code               int
+		hasCode            bool
+	}{
+		{"signal", `{"exit_code":null,"signal":"SIGKILL"}`, "terminal exited (signal SIGKILL)", 0, false},
+		{"signal beats code", `{"exit_code":9,"signal":"SIGTERM"}`, "terminal exited (signal SIGTERM)", 0, false},
+		{"code", `{"exit_code":3,"signal":null}`, "terminal exited (code 3)", 3, true},
+		{"zero code", `{"exit_code":0}`, "terminal exited (code 0)", 0, true},
+		{"empty signal", `{"exit_code":2,"signal":""}`, "terminal exited (code 2)", 2, true},
+		{"neither", `{}`, "terminal exited", 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := &exitLog{m: map[string]exitRecord{}}
@@ -38,6 +42,9 @@ func TestExitLogNoteReportsSignalOverCode(t *testing.T) {
 			l.budget()
 			if got := l.wait(context.Background(), "t"); got != tc.want {
 				t.Fatalf("reason = %q, want %q", got, tc.want)
+			}
+			if code, ok := l.codeOf("t"); ok != tc.hasCode || (tc.hasCode && code != tc.code) {
+				t.Fatalf("code = %d, %v", code, ok)
 			}
 		})
 	}

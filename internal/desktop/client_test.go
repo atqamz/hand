@@ -896,11 +896,14 @@ func TestHTTPClientReadsTheModelList(t *testing.T) {
 	if ms.Current != "claude" || ms.Model != "sonnet" || ms.Effort != "low" || !ms.Switchable {
 		t.Fatalf("models = %+v", ms)
 	}
-	if len(ms.Harnesses) != 5 || ms.Harnesses[0].Name != "claude" || len(ms.Harnesses[0].Groups[0].Models) != 4 {
+	if len(ms.Harnesses) != 6 || ms.Harnesses[0].Name != "claude" || len(ms.Harnesses[0].Groups[0].Models) != 4 {
 		t.Fatalf("harnesses = %+v", ms.Harnesses)
 	}
 	if ms.Harnesses[1].Name != "codex" || len(ms.Harnesses[1].Groups) != 0 {
 		t.Fatalf("codex = %+v", ms.Harnesses[1])
+	}
+	if ms.Harnesses[5].Name != "commandcode" {
+		t.Fatalf("commandcode = %+v", ms.Harnesses[5])
 	}
 }
 

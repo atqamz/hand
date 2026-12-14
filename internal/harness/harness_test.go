@@ -368,11 +368,11 @@ func TestCopilotArgvIsExact(t *testing.T) {
 func TestCopilotStartsWorkersOnly(t *testing.T) {
 	spec := Spec{Harness: "copilot", Model: "auto"}
 	for _, resume := range []bool{false, true} {
-		if _, err := SupervisorArgv("/bin/copilot", spec, "", "You are supervisor s1", "", resume); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), "run the supervisor on claude, codex, opencode, agy or omp") {
+		if _, err := SupervisorArgv("/bin/copilot", spec, "", "You are supervisor s1", "", resume); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), "run the supervisor on claude, codex, opencode, agy, omp or commandcode") {
 			t.Fatalf("resume %v: err = %v", resume, err)
 		}
 	}
-	for _, name := range []string{"agy", "omp"} {
+	for _, name := range []string{"agy", "omp", "commandcode"} {
 		if err := CheckSupervisor(Spec{Harness: name}); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
