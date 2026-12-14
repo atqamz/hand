@@ -542,7 +542,7 @@ The Board is flat. Depth comes from tone and hairlines: cards and header strips 
 - **Keycap edge** (`box-shadow: inset 0 -1px 0 var(--line)`): the bottom edge of each key under a blocked screen.
 
 ### Named Rules
-**The Flat Board Rule.** Resting surfaces carry a hairline and no shadow. Only the composer box, the menus, the keys and `kbd` lift.
+**The Flat Board Rule.** Resting surfaces carry a hairline and no shadow. Only the model menu, the keyboard shortcuts sheet, the Go to palette and the toast lift; the composer box takes a focus frame, and the keys and `kbd` take their keycap edges.
 
 ## Shapes
 
@@ -566,7 +566,7 @@ Icons are Hand's own, drawn as 16 by 16 shapes.
 - **Size and colour:** 16px, except the mark at 22px and the pill's icon at 12px. They take their colour from the surrounding state.
 - **The state family:** failure is a circle with an X, passing a circle with a tick, waiting a circle with three dots, running an open arc around a solid dot, and idle a dashed circle.
 - **The rail's six:** Board is a panel with a divider, Tasks a checklist, Conversation a speech bubble, All fleets four squares, the label button a panel with a narrow strip at its left, and the menu button three lines.
-- **The rest:** the mark is a dial with a needle. The chevron beside the model menu turns 180° when the menu opens. Interrupt is a solid rounded square and the overflow icon is three solid dots. Attach is a paperclip and Search a magnifier. Notify in the overflow menu has no icon.
+- **The rest:** the mark is a dial with a needle. The chevron beside the model menu turns 180° when the menu opens. Interrupt is a solid rounded square and the overflow icon is a gear. Attach is a paperclip and Search a magnifier. Notify in the overflow menu has no icon.
 
 ## Components
 
@@ -698,7 +698,7 @@ The overflow menu and the document viewer's actions menu are MyGo `PopoverMenuBu
 ### Buttons
 - **Shape:** gently rounded corners (6px).
 - **Height:** every button, input, select, the paperclip and the model menu's summary is `--control` high (32px; 44px on coarse pointers), and a key is at least that wide. The text of a button without an icon is trimmed to its cap height (`text-box: trim-both cap alphabetic`) and the box padded by `(--control - 1cap) / 2`, so capitals sit on the box's centre whatever the font; browsers without `text-box` fall back to centring the line. The trim is a default, `button:where(:not(:has(.icon)))` and Stop, with the specificity of a plain `button` and set after it, so a component's own box overrides it.
-- **Default:** ground fill, control-edge border, ink text in Control type, padded 0 by 12px; hover takes the hover wash.
+- **Default:** ground fill, control-edge border, ink text in Control type, padded 0 by 10px; hover draws it unchanged.
 - **Primary:** Ink with `on-primary` text at 600 and no visible border, one per form; hover mixes 14% of the ground into it.
 - **Disabled and busy:** disabled buttons fade to 55%; a form in flight fades its buttons to 60% with a progress cursor.
 - **Focus:** a 2px accent outline, 2px out, with 4px corners, on every focusable element.
