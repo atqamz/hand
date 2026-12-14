@@ -3,7 +3,7 @@
   "generatedAt": "2026-11-13T19:04:10+00:00",
   "title": "Design System: Hand board",
   "extensions": {
-    "source": "docs/tokens.json, generated into internal/desktop/kit",
+    "source": "docs/tokens.json, generated into internal/desktop/kit; colorMeta below is the earlier web palette, kept for DESIGN.md's frontmatter token names, and docs/tokens.json is the palette to use",
     "themes": {
       "light": "the light palette in docs/tokens.json",
       "dark": "the dark palette in docs/tokens.json, generated into internal/desktop/kit/tokens_gen.go",
