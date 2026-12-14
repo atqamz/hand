@@ -511,13 +511,13 @@ For the window, `docs/tokens.json` is the single source of colour, type, spacing
 - **Code block** (400, 12px, 18px, mono): terminal excerpts and preformatted blocks.
 
 ### Named Rules
-**The Five Sizes Rule.** Every type role is 22, 18, 15, 14 or 12px; MyGo's markdown sets inline code at 0.875em of the copy.
+**The Five Sizes Rule.** Every type role is 22, 18, 15, 14 or 12px; MyGo's markdown sets inline code at 0.875em of its body size, which is 12.25px in a reply drawn from Body's 14px and 13.125px in a plan or report drawn from Copy's 15px.
 
 **The Tabular Figures Rule.** Figures that update in place are set in tabular numerals so the row never shifts: the context figure, the countdown, every time, counts, meta and refs.
 
 ## Layout
 
-- **Rail (900px and wider):** a column fixed to the left edge, 48px wide (`RailWidth`, `internal/desktop/kit/shell.go:14`) and the full height, on `Shell` with a `ShellLine` hairline on its right. The page sits to its right: the rail is a sibling of the masthead and the grid, so the pane clamp is a percentage of the space that is left. Its top cell is 88px high (`HeaderHeight`, the masthead and its tabs), with the mark and a hairline under it (`internal/desktop/kit/shell.go:57-63`). The rail has no shadow and stays 48px at every window width: at 900px the work pane is 452px and the chat 400px.
+- **Rail (900px and wider):** a column fixed to the left edge, 48px wide (`RailWidth`, `internal/desktop/kit/shell.go:14`) and the full height, on `Shell` with a `ShellLine` hairline on its right. The page sits to its right: the rail is a sibling of the masthead and the grid, so the pane clamp is a percentage of the space that is left. Its top cell is 88px high (`HeaderHeight`, the masthead and its tabs), with the mark and a hairline under it (`internal/desktop/kit/shell.go:57-63`). The rail has no shadow and stays 48px at every window width: at 900px the work pane is 452px and the chat 400px with no width stored.
 - **Fleet page below 900px:** three tabs switch between Needs (the open items), Tasks (the search field, then the task list) and Chat (the supervisor's pane head, the timeline, then the composer), one full-height panel each. Needs and Tasks are held to an 880px column centred in the page, and Chat sets its timeline and composer in a 760px one. Desktop opens on Tasks, and an opened ref selects the tab that holds it (`tabHolding`); the Companion opens on Needs for a fleet link and on Tasks otherwise (`Landing.tab`, `FleetScreen`). A client never switches tabs for the operator except for a link it was sent. Nothing resizes below 900px.
 - **Fleet page at 900px and wider:** the work pane and the supervisor pane sit side by side, split by the separator. The work pane scrolls on its own and holds the open need or the Tasks list, padded 20px by 32px. The supervisor pane is a column on `panel`: the pane head, the timeline, then the composer. The three tabs are hidden and the masthead's top row is padded 16px.
 - **Chat width:** the chat's width is the remembered `Chat` value: `chatWidth` (`internal/desktop/panes.go:24`) gives it 38vw between 400px and 720px with nothing set, never under 360px, and never leaves the work pane under 440px (`internal/desktop/panes.go:28`). With the rail's 48px (`RailWidth`, `internal/desktop/kit/shell.go:14`) out of 900px (`BoardWidth`, `internal/desktop/kit/shell.go:16`), the range at 900px is 360px to 412px, asserted by `TestTheDividerKeepsTheClampsAtTheBreakpoint` (`internal/desktop/narrow_test.go:201`). The separator sets `Chat` and nothing else (`internal/desktop/panes.go:55`); the clamp runs at every frame (`internal/desktop/panes.go:51`), so a width stored on a large screen cannot break a smaller one (a stored 5000px renders at the widest the window allows) and the limits follow every window resize.
@@ -559,13 +559,13 @@ The Board is flat. Depth comes from tone and hairlines: cards and header strips 
   - Borders and rules are 1px hairlines. A list of rows (tasks, attempts, events, decisions, fleets) has a hairline above its first row and after each row.
   - A bordered item's header strip ends on a hairline.
   - In Chat, day dividers are the only full-width rules; each carries its date in a pill.
-  - A quote in a reply carries a 1px hairline on its left, not a coloured stripe.
+  - A quote in a reply carries a `line-strong` bar on its left, not a coloured stripe: 3px in the window and 2px on the Companion.
   - The masthead has a 3px rule in the fleet tint on top and a hairline below. The rail has a hairline on its right and one under its top cell, and the fleets sit under a hairline instead of a heading.
 
 ### Icons
 Icons are Hand's own, drawn as 16 by 16 shapes.
 - **Construction:** each uses a 16 by 16 viewBox, with one to four paths. Line icons stroke in `currentColor` at 1.5 with round caps and joins; solid icons fill in `currentColor`. `TestIconNames` holds the set.
-- **Size and colour:** 16px, except the mark at 22px and the small link and clear icons at 12px. They take their colour from the surrounding state.
+- **Size and colour:** 16px, except the mark at 22px, the command field's magnifier at 14px, and the small link and clear icons at 12px. They take their colour from the surrounding state.
 - **The state family:** failure is a circle with an X, passing a circle with a tick, waiting a circle with three dots, running an open arc around a solid dot, and idle a dashed circle.
 - **The rail's six:** Board is a panel with a divider, Tasks a checklist, Skills four squares, Alerts a waiting circle, Conversation a speech bubble and Companion a phone; a fleet is a monogram tile, New fleet a plus, and Connect remote fleet four squares. The narrow masthead's menu button is three lines.
 - **The rest:** the mark is a dial with a needle. The chevron beside the model menu turns 180° when the menu opens. Interrupt is a solid rounded square and the overflow icon is a gear. Attach is a paperclip and Search a magnifier. Notify in the overflow menu has no icon.
@@ -598,7 +598,7 @@ Below 900px, a bar under the masthead row with a hairline between.
 - **Chat:** a 6px accent dot while the supervisor works.
 
 ### Needs items
-The signature component. Needs orders its items by severity word, most severe first: Blocked, Failed, Decision, Report, and the rarer Limited, No supervisor, Stalled, Interrupted, Quiet and Long turn, so a blocked supervisor screen and a blocked worker screen share the Blocked rank. The window draws a collapsed item as a ticket with the word in its tone; the rail shows as many as fit, counts the rest (`+N more`) and counts the words over it, and a short window shows the strip instead.
+The signature component. Needs orders its items by severity rank, most severe first: Blocked, Failed, Limited, No supervisor, Stalled, Interrupted, Decision, Report, and the rarer Quiet and Long turn, so a blocked supervisor screen and a blocked worker screen both read Blocked at the first two ranks. The window draws a collapsed item as a ticket with the word in its tone; the rail shows as many as fit, counts the rest (`+N more`) and counts the words over it, and a short window shows the strip instead.
 
 Each item is a button. A ticket holds the word chip, the ref, the age and the title on two lines; the open item is a card in the work pane, and the strip's chip holds the state icon, the ref and the age. There is no hover wash. The ticket carries the word, so no row repeats the severity code; an open item's slug line keeps the refs, harness, model, status and time. The focus ring is MyGo's, drawn 3px outside the head.
 
@@ -718,7 +718,7 @@ One `.row` serves the attempt and task rows, the waiting rows and decision rows 
 - **meta:** the muted meta text (`.meta`), shrinking before the body;
 - **tail:** everything else, in markup order: a time, a form, a link or an answer.
 
-A slot that is missing leaves no gap. `.wrap` lets the waiting and decision rows wrap their body onto its own line on a narrow screen, and a decision's answer takes a line of its own. Task rows are 32px high and the whole row is the link; fleet rows are 48px. A task that waits on an outside party (`hand wake --waits`) adds `Waits until Nov 3: reason` to its row's meta line, in the muted `.meta` text and cut with an ellipsis, with no new colour or icon; the task page's slug line carries the same words. A sub-task row follows its parent in the same group and takes `.depth-1` to `.depth-3`, which move its padding by one `--space-20` step per level; a fourth or deeper level keeps the third indent and adds a muted mono `depth N` in its meta line. "N sub-tasks" and "under tM" are accent `a.rel` links in that line, above the row's whole-row link, with the same touch height as a file chip.
+A slot that is missing leaves no gap. `.wrap` lets the waiting and decision rows wrap their body onto its own line on a narrow screen, and a decision's answer takes a line of its own. Task rows are 32px high in the window's table, where only the title is the button, and at least 48px on the Companion, where the whole row is the link; fleet rows are 48px. A task that waits on an outside party (`hand wake --waits`) adds `Waits until Nov 3: reason` to its row's meta line, in the muted `.meta` text and cut with an ellipsis, with no new colour or icon; the task page's slug line carries the same words. A sub-task row follows its parent in the same group and takes `.depth-1` to `.depth-3`, which move its padding by one `--space-20` step per level; a fourth or deeper level keeps the third indent and adds a muted mono `depth N` in its meta line. "N sub-tasks" and "under tM" are accent `a.rel` links in that line, above the row's whole-row link, with the same touch height as a file chip.
 
 ### Inputs
 Inputs and selects are `--control` high on the ground with a control-edge border, 6px corners and 0 by 10px padding; text boxes pad 8px by 10px. Focus draws a 2px accent outline inset by 1px and hides the border. Placeholders are muted. A select and its options set their own ground and ink (`bg`, `fg`), and `:root` declares `color-scheme: light dark`, so the native list opens in the theme's colours.
@@ -761,7 +761,7 @@ Supervisor replies render a safe subset: paragraphs and lists 8px apart, where a
 - **Do** keep font sizes to 22, 18, 15, 14 and 12px, and set figures that update in place in tabular numerals.
 - **Do** leave a trace for every action: a receipt, a Hand line in Chat, and a link back to the item.
 - **Do** keep one primary button per form, and keep Stop behind a second press.
-- **Do** stop every animation under `prefers-reduced-motion`: MyGo completes its transitions at once, and the scroll to latest button is the window's own motion.
+- **Do** stop every animation under `prefers-reduced-motion`: MyGo completes movement and resizing at once, keeps only a fade that does not collapse and still eases colours, and the scroll to the latest message goes at once.
 
 ### Don't:
 - **Don't** use fail red for decisions, reports, links or ordinary states.
