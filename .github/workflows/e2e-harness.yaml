@@ -148,7 +148,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  e2e-result:
+  e2e-harness-result:
     name: "[E2E] Harness Result"
     needs: e2e-harness
     if: always()

@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
 
-  detect-changes:
+  ci-detect-changes:
     name: "[CI] Detect Changes"
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -43,8 +43,8 @@ jobs:
 
   www-build:
     name: "[WWW] Build"
-    needs: detect-changes
-    if: github.ref == 'refs/heads/main' && needs.detect-changes.outputs.docs == 'true'
+    needs: ci-detect-changes
+    if: github.ref == 'refs/heads/main' && needs.ci-detect-changes.outputs.docs == 'true'
     permissions:
       contents: read
       pages: write
@@ -108,7 +108,7 @@ jobs:
             *) echo "not a release tag: $TAG" >&2; exit 1 ;;
           esac
 
-  release-e2e:
+  release-e2e-install:
     name: "[Release] E2E Install"
     needs: release-tag
     permissions:
@@ -119,7 +119,7 @@ jobs:
 
   release-binaries:
     name: "[Release] Binaries"
-    needs: release-e2e
+    needs: release-e2e-install
     runs-on: ubuntu-latest
     outputs:
       iroh: ${{ steps.iroh.outputs.present }}
@@ -145,7 +145,7 @@ jobs:
           go-version-file: go.mod
       - name: Check the tag still names the tested commit
         env:
-          TESTED: ${{ needs.release-e2e.outputs.sha }}
+          TESTED: ${{ needs.release-e2e-install.outputs.sha }}
         run: test "$(git rev-parse HEAD)" = "$TESTED"
       - id: iroh
         run: |
@@ -184,7 +184,7 @@ jobs:
 
   release-iroh:
     name: "[Release] Iroh"
-    needs: [release-e2e, release-binaries]
+    needs: [release-e2e-install, release-binaries]
     if: needs.release-binaries.outputs.iroh == 'true'
     permissions:
       contents: write
@@ -192,10 +192,10 @@ jobs:
       attestations: write
     uses: ./.github/workflows/iroh.yaml
     with:
-      ref: ${{ needs.release-e2e.outputs.sha }}
+      ref: ${{ needs.release-e2e-install.outputs.sha }}
       tag: ${{ inputs.tag || github.ref_name }}
 
-  release-setup:
+  release-windows-setup:
     name: "[Release] Windows Setup"
     needs: [release-binaries, release-iroh]
     if: ${{ !cancelled() && needs.release-binaries.result == 'success' }}

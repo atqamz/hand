@@ -8,7 +8,7 @@ on:
 permissions: {}
 
 jobs:
-  label-pr:
+  labeler-label-pr:
     name: "[Labeler] Label PR"
     runs-on: ubuntu-latest
     permissions:
@@ -19,7 +19,7 @@ jobs:
         with:
           sync-labels: true
 
-  label-issue:
+  labeler-label-issue:
     name: "[Labeler] Label Issue"
     runs-on: ubuntu-latest
     permissions:

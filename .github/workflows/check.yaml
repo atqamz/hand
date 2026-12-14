@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  detect-changes:
+  ci-detect-changes:
     name: "[CI] Detect Changes"
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -52,10 +52,10 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash .github/scripts/detect-changes.sh
 
-  lint-workflows:
+  ci-lint-workflows:
     name: "[CI] Lint Workflows"
-    needs: detect-changes
-    if: needs.detect-changes.outputs.workflows == 'true'
+    needs: ci-detect-changes
+    if: needs.ci-detect-changes.outputs.workflows == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -71,29 +71,29 @@ jobs:
 
   linux-test:
     name: "[Linux] Test"
-    needs: detect-changes
+    needs: ci-detect-changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         with:
           go-version-file: go.mod
       - run: test -z "$(gofmt -l .)"
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
       - run: go vet ./...
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
       - run: GOOS=windows GOARCH=amd64 go vet ./...
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
       - run: go test -race -timeout 40m ./...
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
       - name: Install the Luvus build
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           LUVUS_DIR: ${{ runner.temp }}/luvus
         run: bash .github/e2e/install-luvus.sh
       - name: Start a systemd user manager
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         continue-on-error: true
         run: |
           sudo loginctl enable-linger "$USER"
@@ -105,41 +105,41 @@ jobs:
           echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
           systemd-run --user --scope --collect --quiet true
       - run: go test -race -count=1 -v -run '^TestLive' ./internal/luvus ./internal/cli
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           HAND_LUVUS_IT: "1"
 
   macos-test:
     name: "[MacOS] Test"
-    needs: detect-changes
+    needs: ci-detect-changes
     runs-on: macos-latest
     env:
       TMPDIR: /private/tmp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         with:
           go-version-file: go.mod
       - run: test -z "$(gofmt -l .)"
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
       - run: go vet ./...
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
       - run: go test -timeout 20m ./...
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
       - name: Install the Luvus build
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           LUVUS_DIR: ${{ runner.temp }}/luvus
         run: bash .github/e2e/install-luvus.sh
       - run: go test -race -count=1 -v -run '^TestLive' ./internal/luvus ./internal/cli
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           HAND_LUVUS_IT: "1"
 
   windows-test:
     name: "[Windows] Test"
-    needs: detect-changes
+    needs: ci-detect-changes
     runs-on: windows-latest
     env:
       CGO_ENABLED: "1"
@@ -147,17 +147,17 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         with:
           go-version-file: go.mod
       - name: Reserve the Windows exception stack (golang/go#81238)
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         shell: bash
         run: sh .github/scripts/windows-stack-reserve.sh
       - run: go vet ./...
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
       - name: Lint install.ps1
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         shell: pwsh
         run: |
           Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force
@@ -165,25 +165,25 @@ jobs:
           $found | Format-Table -AutoSize | Out-String | Write-Output
           if ($found) { exit 1 }
       - name: Install the Luvus build
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         shell: bash
         env:
           LUVUS_DIR: ${{ runner.temp }}/luvus
           HAND_LUVUS_EXPAND: 1
         run: bash .github/e2e/install-luvus.sh
       - run: go test -timeout 30m ./...
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
       - run: go test -race -count=1 -v -run '^TestLive' ./internal/luvus ./internal/cli
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           HAND_LUVUS_IT: "1"
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
       - name: Smoke the installer
-        if: needs.detect-changes.outputs.go == 'true'
+        if: needs.ci-detect-changes.outputs.go == 'true'
         shell: pwsh
         env:
           CGO_ENABLED: "0"
@@ -350,7 +350,7 @@ jobs:
 
   android-lint:
     name: "[Android] Lint"
-    needs: detect-changes
+    needs: ci-detect-changes
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -365,13 +365,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Android
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         uses: ./.github/actions/setup-android
         with:
           java-version: "21"
           ndk-version: ${{ env.NDK_VERSION }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         with:
           path: |
             ~/.cargo/registry/index
@@ -382,19 +382,19 @@ jobs:
           key: check-${{ hashFiles('android/Cargo.lock', 'android/rust-toolchain.toml', 'iroh/Cargo.lock', 'iroh/rust-toolchain.toml') }}
           restore-keys: check-
       - name: Build the hand-iroh sidecar from iroh/
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         working-directory: iroh
         run: |
           rustup show active-toolchain || rustup toolchain install
           cargo build --locked --bin hand-iroh
           target/debug/hand-iroh --version
           echo "HAND_IROH_BIN=$GITHUB_WORKSPACE/iroh/target/debug/hand-iroh" >> "$GITHUB_ENV"
-      - if: needs.detect-changes.outputs.android == 'true'
+      - if: needs.ci-detect-changes.outputs.android == 'true'
         run: scripts/check-store-metadata.sh
-      - if: needs.detect-changes.outputs.android == 'true'
+      - if: needs.ci-detect-changes.outputs.android == 'true'
         run: cargo fmt --all --check
       - name: Clippy for Android
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         run: |
           toolchain="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$toolchain/aarch64-linux-android24-clang"
@@ -404,7 +404,7 @@ jobs:
 
   android-test:
     name: "[Android] Test"
-    needs: detect-changes
+    needs: ci-detect-changes
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -419,7 +419,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Android
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         uses: ./.github/actions/setup-android
         with:
           java-version: "21"
@@ -429,7 +429,7 @@ jobs:
             build-tools;36.0.0
           ndk-home: "true"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         with:
           path: |
             ~/.cargo/registry/index
@@ -444,23 +444,23 @@ jobs:
           key: apk-${{ hashFiles('android/Cargo.lock', 'android/rust-toolchain.toml', 'android/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'iroh/Cargo.lock', 'iroh/rust-toolchain.toml') }}
           restore-keys: apk-
       - name: Build the hand-iroh sidecar from iroh/
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         working-directory: iroh
         run: |
           rustup show active-toolchain || rustup toolchain install
           cargo build --locked --bin hand-iroh
           target/debug/hand-iroh --version
           echo "HAND_IROH_BIN=$GITHUB_WORKSPACE/iroh/target/debug/hand-iroh" >> "$GITHUB_ENV"
-      - if: needs.detect-changes.outputs.android == 'true'
+      - if: needs.ci-detect-changes.outputs.android == 'true'
         run: cargo test --locked --workspace
       - name: Run the JVM tests and check the screen images
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         run: ./gradlew :app:verifyPaparazziUniversalDebug
         working-directory: android/src-tauri/gen/android
 
   android-build:
     name: "[Android] Build"
-    needs: detect-changes
+    needs: ci-detect-changes
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -475,7 +475,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Android
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         uses: ./.github/actions/setup-android
         with:
           java-version: "21"
@@ -485,7 +485,7 @@ jobs:
             build-tools;36.0.0
           ndk-home: "true"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         with:
           path: |
             ~/.cargo/registry/index
@@ -500,7 +500,7 @@ jobs:
           key: apk-${{ hashFiles('android/Cargo.lock', 'android/rust-toolchain.toml', 'android/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'iroh/Cargo.lock', 'iroh/rust-toolchain.toml') }}
           restore-keys: apk-
       - name: Build the hand-iroh sidecar from iroh/
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         working-directory: iroh
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -508,25 +508,25 @@ jobs:
           target/debug/hand-iroh --version
           echo "HAND_IROH_BIN=$GITHUB_WORKSPACE/iroh/target/debug/hand-iroh" >> "$GITHUB_ENV"
       - name: Build the debug APK
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         run: ./gradlew :app:assembleDebug
         working-directory: android/src-tauri/gen/android
       - name: Check the APK's signer
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         run: |
           apk=src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certs"
           grep -qx "Signer #1 certificate SHA-256 digest: $DEBUG_KEY_SHA256" "$RUNNER_TEMP/certs"
           test "$(grep -c "^Signer #.* certificate SHA-256 digest:" "$RUNNER_TEMP/certs")" -eq 1
       - name: Build the unsigned release APK
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         run: ./gradlew :app:assembleUniversalRelease
         working-directory: android/src-tauri/gen/android
       - name: Check that R8 kept what Rust calls
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         run: scripts/check-jni-keep.sh src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.detect-changes.outputs.android == 'true'
+        if: needs.ci-detect-changes.outputs.android == 'true'
         with:
           name: hand-android-debug-apk
           path: android/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
@@ -547,34 +547,34 @@ jobs:
             test "$r" = success || { echo "need result: $r"; exit 1; }
           done
 
-  desktop:
+  ci-desktop:
     name: "[CI] Desktop"
-    needs: detect-changes
-    if: needs.detect-changes.outputs.desktop == 'true'
+    needs: ci-detect-changes
+    if: needs.ci-detect-changes.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yaml
 
-  iroh:
+  ci-iroh:
     name: "[CI] Iroh"
-    needs: detect-changes
-    if: github.event_name != 'push' && needs.detect-changes.outputs.iroh == 'true'
+    needs: ci-detect-changes
+    if: github.event_name != 'push' && needs.ci-detect-changes.outputs.iroh == 'true'
     permissions:
       contents: write
       id-token: write
       attestations: write
     uses: ./.github/workflows/iroh.yaml
 
-  setup:
+  ci-setup:
     name: "[CI] Setup"
-    needs: detect-changes
-    if: needs.detect-changes.outputs.setup == 'true'
+    needs: ci-detect-changes
+    if: needs.ci-detect-changes.outputs.setup == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/setup.yaml
 
-  laws:
+  ci-laws:
     name: "[CI] Laws"
-    needs: detect-changes
-    if: github.event_name != 'push' && needs.detect-changes.outputs.laws == 'true'
+    needs: ci-detect-changes
+    if: github.event_name != 'push' && needs.ci-detect-changes.outputs.laws == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -623,22 +623,22 @@ jobs:
         env:
           BEND_ORACLE: ${{ runner.temp }}/oracle
 
-  e2e-install:
+  ci-e2e-install:
     name: "[CI] E2E Install"
-    needs: detect-changes
-    if: needs.detect-changes.outputs.e2e_install == 'true'
+    needs: ci-detect-changes
+    if: needs.ci-detect-changes.outputs.e2e_install == 'true'
     uses: ./.github/workflows/e2e-install.yaml
 
-  e2e-harness:
+  ci-e2e-harness:
     name: "[CI] E2E Harness"
-    needs: detect-changes
-    if: needs.detect-changes.outputs.e2e_harness == 'true'
+    needs: ci-detect-changes
+    if: needs.ci-detect-changes.outputs.e2e_harness == 'true'
     uses: ./.github/workflows/e2e-harness.yaml
 
   edge-publish:
     name: "[Edge] Publish"
-    needs: [detect-changes, linux-test, macos-test, windows-test]
-    if: github.event_name == 'push' && needs.detect-changes.outputs.go == 'true'
+    needs: [ci-detect-changes, linux-test, macos-test, windows-test]
+    if: github.event_name == 'push' && needs.ci-detect-changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
