@@ -161,26 +161,26 @@ jobs:
           sh .github/scripts/build-dist.sh "${TAG#v}" stable "$(git rev-parse HEAD)"
           sh .github/scripts/build-desktop.sh "${TAG#v}" stable "$(git rev-parse HEAD)"
       - name: Publish
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          {
+            echo "attest<<RELEASE_ASSETS"
+            sh .github/scripts/release-assets.sh attest
+            echo "RELEASE_ASSETS"
+          } >> "$GITHUB_OUTPUT"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --draft --title "$TAG" --notes "Draft: write the notes, then publish." --verify-tag
           fi
-          gh release upload "$TAG" hand-linux-amd64.tar.gz hand-linux-arm64.tar.gz hand-darwin-amd64.tar.gz hand-darwin-arm64.tar.gz checksums.txt hand-windows-amd64.zip hand-windows-amd64.sha256 hand-desktop-linux-amd64.tar.gz hand-desktop-linux-amd64.sha256 hand-desktop-linux-arm64.tar.gz hand-desktop-linux-arm64.sha256 hand-desktop-darwin-arm64.tar.gz hand-desktop-darwin-arm64.sha256 hand-desktop-darwin-amd64.tar.gz hand-desktop-darwin-amd64.sha256 hand-desktop-windows-amd64.zip hand-desktop-windows-amd64.sha256 --clobber
+          mapfile -t assets < <(sh .github/scripts/release-assets.sh upload)
+          gh release upload "$TAG" "${assets[@]}" --clobber
       - name: Attest
         continue-on-error: true
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: |
-            hand-*.tar.gz
-            checksums.txt
-            hand-windows-amd64.zip
-            hand-windows-amd64.sha256
-            hand-desktop-*.tar.gz
-            hand-desktop-windows-amd64.zip
-            hand-desktop-*.sha256
+          subject-path: ${{ steps.publish.outputs.attest }}
 
   release-iroh:
     name: "[Release] Iroh"

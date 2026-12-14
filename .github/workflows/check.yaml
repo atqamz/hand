@@ -87,33 +87,11 @@ jobs:
         if: needs.detect-changes.outputs.go == 'true'
       - run: go test -race -timeout 40m ./...
         if: needs.detect-changes.outputs.go == 'true'
-      - name: Install Luvus
+      - name: Install the Luvus build
         if: needs.detect-changes.outputs.go == 'true'
-        run: |
-          set -eu
-          version=$(sed -n 's/^const Tested = "\(.*\)"$/\1/p' internal/luvus/pin.go)
-          test -n "$version"
-          case "$(uname -s)-$(uname -m)" in
-            Linux-x86_64) triple=x86_64-unknown-linux-musl ;;
-            Darwin-arm64) triple=aarch64-apple-darwin ;;
-            *) echo "no Luvus build for $(uname -s)-$(uname -m)"; exit 1 ;;
-          esac
-          name=luvus-v$version-$triple
-          base=https://github.com/RizRiyz/luvus/releases/download/v$version
-          dir=$RUNNER_TEMP/luvus
-          mkdir "$dir"
-          cd "$dir"
-          for file in "$name.tar.gz" "$name.sha256"; do
-            for attempt in 1 2 3 4; do
-              curl -fsSLO --connect-timeout 20 --max-time 120 "$base/$file" && break
-              test "$attempt" -lt 4
-              sleep $((attempt * 5))
-            done
-          done
-          shasum -a 256 -c "$name.sha256"
-          tar -xzf "$name.tar.gz"
-          chmod +x luvus
-          echo "$dir" >> "$GITHUB_PATH"
+        env:
+          LUVUS_DIR: ${{ runner.temp }}/luvus
+        run: bash .github/e2e/install-luvus.sh
       - name: Start a systemd user manager
         if: needs.detect-changes.outputs.go == 'true'
         continue-on-error: true
@@ -149,33 +127,11 @@ jobs:
         if: needs.detect-changes.outputs.go == 'true'
       - run: go test -timeout 20m ./...
         if: needs.detect-changes.outputs.go == 'true'
-      - name: Install Luvus
+      - name: Install the Luvus build
         if: needs.detect-changes.outputs.go == 'true'
-        run: |
-          set -eu
-          version=$(sed -n 's/^const Tested = "\(.*\)"$/\1/p' internal/luvus/pin.go)
-          test -n "$version"
-          case "$(uname -s)-$(uname -m)" in
-            Linux-x86_64) triple=x86_64-unknown-linux-musl ;;
-            Darwin-arm64) triple=aarch64-apple-darwin ;;
-            *) echo "no Luvus build for $(uname -s)-$(uname -m)"; exit 1 ;;
-          esac
-          name=luvus-v$version-$triple
-          base=https://github.com/RizRiyz/luvus/releases/download/v$version
-          dir=$RUNNER_TEMP/luvus
-          mkdir "$dir"
-          cd "$dir"
-          for file in "$name.tar.gz" "$name.sha256"; do
-            for attempt in 1 2 3 4; do
-              curl -fsSLO --connect-timeout 20 --max-time 120 "$base/$file" && break
-              test "$attempt" -lt 4
-              sleep $((attempt * 5))
-            done
-          done
-          shasum -a 256 -c "$name.sha256"
-          tar -xzf "$name.tar.gz"
-          chmod +x luvus
-          echo "$dir" >> "$GITHUB_PATH"
+        env:
+          LUVUS_DIR: ${{ runner.temp }}/luvus
+        run: bash .github/e2e/install-luvus.sh
       - run: go test -race -count=1 -v -run '^TestLive' ./internal/luvus ./internal/cli
         if: needs.detect-changes.outputs.go == 'true'
         env:
@@ -208,39 +164,13 @@ jobs:
           $found = Invoke-ScriptAnalyzer -Path install.ps1 -Severity Error, Warning
           $found | Format-Table -AutoSize | Out-String | Write-Output
           if ($found) { exit 1 }
-      - name: Install Luvus
+      - name: Install the Luvus build
         if: needs.detect-changes.outputs.go == 'true'
         shell: bash
         env:
+          LUVUS_DIR: ${{ runner.temp }}/luvus
           HAND_LUVUS_EXPAND: 1
-        run: |
-          set -eu
-          version=$(sed -n 's/^const Tested = "\(.*\)"$/\1/p' internal/luvus/pin.go)
-          test -n "$version"
-          name=luvus-v$version-x86_64-pc-windows-msvc
-          base=https://github.com/RizRiyz/luvus/releases/download/v$version
-          dir=$(cygpath -u "$RUNNER_TEMP")/luvus
-          mkdir "$dir"
-          cd "$dir"
-          for file in "$name.zip" "$name.sha256"; do
-            for attempt in 1 2 3 4; do
-              curl -fsSLO --connect-timeout 20 --max-time 120 "$base/$file" && break
-              test "$attempt" -lt 4
-              sleep $((attempt * 5))
-            done
-          done
-          sha256sum -c "$name.sha256"
-          if [ -n "${HAND_LUVUS_EXPAND:-}" ] || ! command -v unzip >/dev/null; then
-            echo "extracting with Expand-Archive"
-            if command -v pwsh >/dev/null; then ps=pwsh; else ps=powershell; fi
-            # shellcheck disable=SC2016
-            LUVUS_ZIP="$(cygpath -w "$name.zip")" LUVUS_DIR="$(cygpath -w "$dir")" \
-              "$ps" -NoProfile -NonInteractive -Command 'Expand-Archive -LiteralPath $env:LUVUS_ZIP -DestinationPath $env:LUVUS_DIR -Force'
-          else
-            unzip -q "$name.zip"
-          fi
-          test -f luvus.exe
-          cygpath -w "$dir" >> "$GITHUB_PATH"
+        run: bash .github/e2e/install-luvus.sh
       - run: go test -timeout 30m ./...
         if: needs.detect-changes.outputs.go == 'true'
         env:
@@ -739,6 +669,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          {
+            echo "attest<<RELEASE_ASSETS"
+            sh .github/scripts/release-assets.sh attest
+            echo "RELEASE_ASSETS"
+          } >> "$GITHUB_OUTPUT"
           old=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/edge" --jq '.[] | select(.ref == "refs/tags/edge") | .object.sha')
           if [ -n "$old" ] && [ "$old" != "$GITHUB_SHA" ]; then
             status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$old" --jq .status)
@@ -759,12 +694,11 @@ jobs:
             git push --force origin "$GITHUB_SHA:refs/tags/edge"
             gh release create edge --prerelease --title Edge --notes "$notes" --verify-tag
           fi
-          gh release upload edge hand-linux-amd64.tar.gz hand-linux-arm64.tar.gz hand-darwin-amd64.tar.gz hand-darwin-arm64.tar.gz checksums.txt hand-windows-amd64.zip hand-windows-amd64.sha256 hand-desktop-linux-amd64.tar.gz hand-desktop-linux-amd64.sha256 hand-desktop-linux-arm64.tar.gz hand-desktop-linux-arm64.sha256 hand-desktop-darwin-arm64.tar.gz hand-desktop-darwin-arm64.sha256 hand-desktop-darwin-amd64.tar.gz hand-desktop-darwin-amd64.sha256 hand-desktop-windows-amd64.zip hand-desktop-windows-amd64.sha256 --clobber
+          mapfile -t assets < <(sh .github/scripts/release-assets.sh upload)
+          gh release upload edge "${assets[@]}" --clobber
           for name in $(gh release view edge --json assets --jq '.assets[].name'); do
-            case "$name" in
-              hand-linux-amd64.tar.gz | hand-linux-arm64.tar.gz | hand-darwin-amd64.tar.gz | hand-darwin-arm64.tar.gz | checksums.txt | hand-windows-amd64.zip | hand-windows-amd64.sha256 | hand-desktop-linux-amd64.tar.gz | hand-desktop-linux-amd64.sha256 | hand-desktop-linux-arm64.tar.gz | hand-desktop-linux-arm64.sha256 | hand-desktop-darwin-arm64.tar.gz | hand-desktop-darwin-arm64.sha256 | hand-desktop-darwin-amd64.tar.gz | hand-desktop-darwin-amd64.sha256 | hand-desktop-windows-amd64.zip | hand-desktop-windows-amd64.sha256 | Hand-Setup-*-x64.exe | Hand-Setup-*-x64.sha256) ;;
-              *) gh release delete-asset edge "$name" -y ;;
-            esac
+            sh .github/scripts/release-assets.sh keep "$name" ||
+              gh release delete-asset edge "$name" -y
           done
           git push --force origin "$GITHUB_SHA:refs/tags/edge"
           gh release edit edge --prerelease --title Edge --notes "$notes"
@@ -773,14 +707,7 @@ jobs:
         continue-on-error: true
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: |
-            hand-*.tar.gz
-            checksums.txt
-            hand-windows-amd64.zip
-            hand-windows-amd64.sha256
-            hand-desktop-*.tar.gz
-            hand-desktop-windows-amd64.zip
-            hand-desktop-*.sha256
+          subject-path: ${{ steps.publish.outputs.attest }}
 
   edge-iroh:
     name: "[Edge] Iroh"
