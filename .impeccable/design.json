@@ -1776,7 +1776,7 @@
       "title": "\"(!) s1 blocked\", \"(n) fleet\", \"● fleet\", or the fleet name"
     },
     "constraints": {
-      "csp": "no app page: the window draws every screen with MyGo; the only HTML is the file viewer's own (a file's HTML or its video page, `internal/desktop/webhost`) and the Board's landing page (`internal/board/landing.html`, served by `internal/board/gate.go`), and the viewer blocks every request outside the Board's origin",
+      "csp": "no app page: the window draws its screens with MyGo; the HTML is the file viewer's own (a file's HTML or its video page, `internal/desktop/webhost`) and the Board's landing page (`internal/board/landing.html`, served by `internal/board/gate.go`), and the viewer blocks requests outside the Board's origin (`internal/desktop/webhost`)",
       "fonts": "Noto Sans and JetBrains Mono, embedded from internal/desktop/kit/fonts; no web font is loaded",
       "regions": [
         "status",
@@ -1905,18 +1905,18 @@
       "css": ".ds-row{display:flex;align-items:center;gap:8px;font:14px/1.5 system-ui,-apple-system,\"Segoe UI\",\"Noto Sans\",Helvetica,Arial,sans-serif}.ds-ref{color:inherit;font:12px/18px ui-monospace,SFMono-Regular,\"SF Mono\",Menlo,Consolas,\"Liberation Mono\",monospace;text-decoration:none}a.ds-ref{color:var(--accent,#2457c5)}a.ds-ref:hover{text-decoration:underline}.ds-badge{display:inline-flex;align-items:center;height:20px;min-width:20px;padding:0 8px;border:1px solid transparent;border-radius:999px;background:var(--tone-bg,var(--neutral-bg,#eef0f3));color:var(--tone,var(--neutral,#5b626e));font-size:12px;font-weight:600;line-height:18px;text-align:center;white-space:nowrap}.ds-badge[data-tone=fail]{--tone:var(--fail,#c42b32);--tone-bg:var(--fail-bg,#fdeeee)}.ds-badge[data-tone=wait]{--tone:var(--wait,#8a5b00);--tone-bg:var(--wait-bg,#fcf3dc)}.ds-badge[data-tone=link]{--tone:var(--accent,#2457c5);--tone-bg:transparent;border-color:var(--line,#e3e6ea)}.ds-badge[data-tone=link]:hover{border-color:var(--accent,#2457c5)}.ds-badge[data-tone=link][target=_blank]::after{content:'';display:inline-block;width:5px;height:5px;margin:0 1px 0 4px;border-top:1.5px solid currentColor;border-right:1.5px solid currentColor;vertical-align:.3em;opacity:.7}.ds-ref:focus-visible,.ds-badge:focus-visible{outline:2px solid var(--accent,#2457c5);outline-offset:2px;border-radius:4px}.ds-code{padding:0 6px;border-radius:999px;background:var(--neutral-bg,#eef0f3);color:var(--neutral,#5b626e);font:600 12px/18px ui-monospace,SFMono-Regular,\"SF Mono\",Menlo,Consolas,\"Liberation Mono\",monospace;letter-spacing:.03em;text-transform:uppercase}.ds-code[data-tone=wait]{background:var(--wait-bg,#fcf3dc);color:var(--wait,#8a5b00)}.ds-count{display:inline-block;min-width:22px;padding:0 7px;border-radius:999px;background:var(--neutral-bg,#eef0f3);color:var(--fg,#15171c);font-size:12px;font-weight:600;line-height:20px;text-align:center;font-variant-numeric:tabular-nums}.ds-count[data-tone=fail]{background:var(--fail-bg,#fdeeee);color:var(--fail,#c42b32)}"
     },
     {
-      "name": "Viewer Dialog",
+      "name": "Document Viewer Screen",
       "kind": "custom",
       "refersTo": "menu",
-      "description": "The page of a thing opened in the window: `OpenRef` gives a ref its screen in the work pane and `openDocLink` gives a path its document page, never a dialog or a new tab; a report's ref opens its task's page at the report's card (`openReport`).",
-      "html": "<dialog class=\"ds-viewer\" aria-label=\"task/t12\"><div class=\"ds-viewer-top\"><button class=\"ds-back\" aria-label=\"Back\" disabled><svg class=\"ds-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9.75 4.5L6 8l3.75 3.5\"/></svg></button><span class=\"ds-viewer-name\">task/t12</span><a class=\"ds-open\" href=\"#\">Open as a page</a><button class=\"ds-close\" aria-label=\"Close the viewer\"><svg class=\"ds-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.5 4.5l7 7M11.5 4.5l-7 7\"/></svg></button></div><div class=\"ds-viewer-body\">Split the report parser</div></dialog>",
-      "css": ".ds-viewer{width:min(1200px,calc(100vw - 48px));height:calc(100dvh - 48px);padding:0;border:1px solid var(--line,#e3e6ea);border-radius:10px;background:var(--bg,#fff);color:var(--fg,#15171c);box-shadow:0 8px 24px var(--shadow,rgba(21,23,28,.12));overflow:hidden}.ds-viewer::backdrop{background:rgba(10,12,16,.32)}.ds-viewer-top{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px;border-bottom:1px solid var(--line,#e3e6ea);background:var(--panel,#f6f7f9)}.ds-viewer-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted,#5b626e);font:12px/18px ui-monospace,monospace}.ds-back,.ds-close{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:1px solid var(--line-strong,#80889a);border-radius:6px;background:var(--bg,#fff);color:var(--fg,#15171c)}.ds-back:disabled{opacity:.55}.ds-open{display:inline-flex;align-items:center;height:32px;padding:0 12px;border:1px solid var(--line-strong,#80889a);border-radius:6px;color:var(--fg,#15171c);font-size:12px;font-weight:600;text-decoration:none}.ds-viewer-body{padding:20px;overflow:auto}"
+      "description": "The document viewer screen: `OpenRef` (`internal/desktop/app.go:719`) gives a ref its screen in the work pane, `openDocLink` (`internal/desktop/doc.go:353`) gives a path its document page, and a report's ref opens its task's page at the report's card (`openReport`, `internal/desktop/app.go:737`). The `html` field below is a legacy stylesheet mock; the app does not render it.",
+      "html": "<div class=\"ds-viewer\" role=\"region\" aria-label=\"task/t12\"><div class=\"ds-viewer-top\"><button class=\"ds-back\" aria-label=\"Back\" disabled><svg class=\"ds-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9.75 4.5L6 8l3.75 3.5\"/></svg></button><span class=\"ds-viewer-name\">task/t12</span><button class=\"ds-close\" aria-label=\"Close the viewer\"><svg class=\"ds-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.5 4.5l7 7M11.5 4.5l-7 7\"/></svg></button></div><div class=\"ds-viewer-body\">Split the report parser</div></div>",
+      "css": ".ds-viewer{display:flex;flex-direction:column;height:100%;background:var(--bg,#fff);color:var(--fg,#15171c);overflow:hidden}.ds-viewer-top{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px;border-bottom:1px solid var(--line,#e3e6ea);background:var(--panel,#f6f7f9)}.ds-viewer-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted,#5b626e);font:12px/18px ui-monospace,monospace}.ds-back,.ds-close{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:1px solid var(--line-strong,#80889a);border-radius:6px;background:var(--bg,#fff);color:var(--fg,#15171c)}.ds-back:disabled{opacity:.55}.ds-viewer-body{flex:1;padding:20px;overflow:auto}"
     },
     {
       "name": "Code Copy Button",
       "kind": "button",
       "refersTo": "code-copy",
-      "description": "The copy button MyGo's markdown view draws on every code block (`ui/markdown` `CopyButton`): an icon and its Copy label on the block's head, Copied for two seconds after the press, which puts the block's code on the clipboard.",
+      "description": "The copy button MyGo's markdown view draws on a code block (`ui/markdown` `CopyButton`): an icon and its Copy label on the block's head, Copied for two seconds after the press, which puts the block's code on the clipboard.",
       "html": "<div class=\"ds-code\"><pre><code>go test ./...</code></pre><button class=\"ds-copy\" type=\"button\" aria-label=\"Copy code\"><svg class=\"ds-icon\" viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5.75 5.75V3.5a1 1 0 0 1 1-1h5.5a1 1 0 0 1 1 1V9a1 1 0 0 1-1 1h-2.25\"/><path d=\"M2.75 6.75h6.5a1 1 0 0 1 1 1v4.5a1 1 0 0 1-1 1h-6.5a1 1 0 0 1-1-1v-4.5a1 1 0 0 1 1-1z\"/></svg></button></div>",
       "css": ".ds-code{position:relative;margin:0 0 8px;border-radius:6px;background:var(--card,#f1f3f5)}.ds-code>pre{margin:0;padding:10px calc(32px + 12px) 10px 12px;overflow-x:auto;border-radius:6px;background:var(--card,#f1f3f5);font:12px/18px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.ds-copy{position:absolute;top:4px;right:4px;width:32px;height:32px;padding:0;border:1px solid var(--line-strong,#80889a);border-radius:6px;background:var(--card,#f1f3f5);color:var(--muted,#5b626e);opacity:0;cursor:pointer;transition:opacity .15s}.ds-code:hover .ds-copy,.ds-copy:focus-visible{opacity:1}.ds-copy:focus-visible{outline:2px solid var(--accent,#2457c5);outline-offset:2px}.ds-copy[data-copied]{color:var(--pass,#1a7a3e)}@media (pointer:coarse){.ds-copy{opacity:1}}@media (prefers-reduced-motion:reduce){.ds-copy{transition:none}}"
     },
@@ -1977,7 +1977,7 @@
       },
       {
         "name": "The Chat Width Clamp Rule",
-        "body": "The chat's width is the remembered `Chat` value the separator sets; `chatWidth` (`internal/desktop/panes.go`) gives it 38vw between 400px and 720px with nothing set, never under 360px, and never leaves the work pane under 440px, so a width stored on a large screen cannot break a smaller one (`TestTheDividerKeepsTheClampsAtTheBreakpoint`).",
+        "body": "The chat's width is the remembered `Chat` value the separator sets; `chatWidth` (`internal/desktop/panes.go:24`) gives it 38vw between 400px and 720px with nothing set, clamps it to 360px or more, and never lets the work pane fall under 440px (`internal/desktop/panes.go:28`), so a width stored on a large screen cannot break a smaller one (`TestTheDividerKeepsTheClampsAtTheBreakpoint`, `internal/desktop/narrow_test.go:201`).",
         "section": "layout"
       },
       {
@@ -2002,7 +2002,7 @@
       },
       {
         "name": "The Flat Board Rule",
-        "body": "Resting surfaces carry a hairline and no shadow; only the open menus, the toast, the keyboard shortcuts sheet and the Go to palette lift.",
+        "body": "Resting surfaces carry a hairline and no lift shadow; the open menus (`internal/desktop/kit/shell.go:426`), the toast (`internal/desktop/view.go:142`), the keyboard shortcuts sheet (`internal/desktop/keys.go:244`) and the Go to palette (`internal/desktop/palette.go:150`) are what lift.",
         "section": "elevation"
       },
       {
@@ -2027,28 +2027,28 @@
       },
       {
         "name": "The One Source Rule",
-        "body": "Colours, lengths and type come from `docs/tokens.json` alone: `go generate ./internal/desktop/kit` writes `kit/tokens_gen.go` and the Companion's `HandThemeTokens.kt`, and `TestGeneratedTokensMatchSource` fails when either differs from the source.",
+        "body": "Colours and type come from `docs/tokens.json`: `go generate ./internal/desktop/kit` writes `kit/tokens_gen.go` (colours, type roles, spacing and radii) and the Companion's `HandThemeTokens.kt`, and `TestGeneratedTokensMatchSource` fails when either differs from the source. Structural lengths are Go constants, not token entries: `RailWidth` 48, `BoardWidth` 900 and `Measure` 880 in `internal/desktop/kit/shell.go:14-17`, `minChat` 360 and `minWork` 440 in `internal/desktop/panes.go:14-15`. A named few one-offs are literal (`internal/desktop/boardstart.go:162`, `internal/desktop/docfind.go:644`, `internal/desktop/needs.go:1192`, `internal/desktop/alerts.go:361`), and the Companion QR's black and white is literal too (Black On White Rule).",
         "section": "components"
       },
       {
         "name": "The Black On White Rule",
-        "body": "The QR code on the Companion page is the one picture the window colours with literals, never with tokens: black modules on a white ground with a quiet zone of 4 modules, in the light and in the dark theme. A scanner needs the dark-on-light contrast whatever the theme does, and a themed QR would fail it. `internal/qr` returns only a boolean matrix; `internal/desktop/phonepage.go` draws it as an `image.Gray` of 0x00 modules on 0xff, shown through a pixelated bitmap, so no token touches it.",
+        "body": "The QR code on the Companion page is the one picture the window colours with literals, never with tokens: black modules on a white ground with a quiet zone of 4 modules, in the light and in the dark theme. A scanner needs the dark-on-light contrast whatever the theme does, and a themed QR would fail it. `internal/qr` (`Matrix`, `internal/qr/qr.go:376`) returns a boolean matrix; `internal/desktop/phonepage.go:129,134` draws it as an `image.Gray` of 0x00 modules on 0xff, shown through a pixelated bitmap, so no token touches it.",
         "section": "components"
       }
     ],
     "dos": [
-      "**Do** take every colour from `internal/desktop/kit` (`kit.Fail`, `kit.AccentBG`) through `kit.ColorsFor`, and give any new token both a light and a dark value that keeps 4.5:1 for text.",
+      "**Do** take colours from `internal/desktop/kit` (`kit.Fail`, `kit.AccentBG`) through `kit.ColorsFor` (the Companion QR is the exception, Black On White Rule), and give any new token both a light and a dark value that keeps 4.5:1 for text.",
       "**Do** order anything that needs the operator by the severity ramp in `internal/board/queue.go`, group it under one head per severity word, and fill the open item's header with its tone's pale fill.",
       "**Do** give every state a word and an icon shape as well as its colour.",
       "**Do** keep font sizes to 22, 18, 15, 14 and 12px, and set figures that update in place in tabular numerals.",
       "**Do** leave a trace for every action: a receipt, a Hand line in Chat, and a link back to the item.",
       "**Do** keep one primary button per form, and keep Stop behind a second press.",
-      "**Do** draw every screen with `internal/desktop/kit` and the MyGo widgets: take every colour from `kit.ColorsFor` through the palette, take lengths and type from the kit's token constants (a few one-off paddings and widths are literal), and make no screen a web page.",
+      "**Do** draw each screen with `internal/desktop/kit` and the MyGo widgets: take colours from `kit.ColorsFor` through the palette, except the Companion QR's fixed 0x00 and 0xff (`internal/desktop/phonepage.go:129`, Black On White Rule), take lengths and type from the kit's token constants (a few one-off paddings and widths are literal), and make no screen a web page.",
       "**Do** stop every animation under `prefers-reduced-motion`: the working pulse, the feed, the arrival wash, the open and close transition, the copy button's fade and the scroll to latest button's fade."
     ],
     "donts": [
       "**Don't** use fail red for decisions, reports, links or ordinary states.",
-      "**Don't** put a shadow on a resting surface; only the open menus, the toast, the keyboard shortcuts sheet and the Go to palette lift.",
+      "**Don't** put a lift shadow on a resting surface; the open menus (`internal/desktop/kit/shell.go:426`), the toast (`internal/desktop/view.go:142`), the keyboard shortcuts sheet (`internal/desktop/keys.go:244`) and the Go to palette (`internal/desktop/palette.go:150`) lift.",
       "**Don't** colour copy or fill a surface with the fleet tint.",
       "**Don't** bring back the newsroom words (WIRE, FLASH, BULLETIN, URGENT, ROUTINE, SERVICE, dispatch, news budget, tray) or the canary, carbon, ink band, `h-*` and `pencil` tokens.",
       "**Don't** add a web font; Noto Sans and JetBrains Mono are embedded from `internal/desktop/kit/fonts` and registered through `ui.RegisterFont`.",

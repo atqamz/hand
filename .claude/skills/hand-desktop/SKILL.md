@@ -24,8 +24,8 @@ Desktop is a native MyGo window (package `ui`; the system web view only through 
 
 ## Rules
 
-- Colours come from `internal/desktop/kit` only: `kit.ColorsFor(dark)` through the palette. Lengths and type come from its roles and token constants (`kit.Body`, `kit.Heading`, `kit.Message`), with a few one-off sizes literal.
-- `kit` colours and fonts are the window's own; `kit/contrast_test.go` holds every text pair to WCAG AA. Lengths and type sizes come from `docs/tokens.json` through `go generate ./internal/desktop/kit`, which writes `kit/tokens_gen.go`, and `kit/tokens_gen_test.go` keeps the generated file in step. Fonts are Noto Sans and JetBrains Mono (`kit.Sans`, `kit.Mono`), embedded from `kit/fonts/` with their OFL texts; never name `"monospace"`.
+- Colours come from `internal/desktop/kit`: `kit.ColorsFor(dark)` through the palette, except the Companion QR's fixed black and white (the Black On White Rule in `.impeccable/design.json`). Lengths and type come from its roles and token constants (`kit.Body`, `kit.Heading`, `kit.Message`), with a few one-off sizes literal.
+- `kit` colours and fonts are the window's own; `kit/contrast_test.go` holds its text pairs to WCAG AA. Lengths and type sizes come from `docs/tokens.json` through `go generate ./internal/desktop/kit`, which writes `kit/tokens_gen.go`, and `kit/tokens_gen_test.go` keeps the generated file in step. Fonts are Noto Sans and JetBrains Mono (`kit.Sans`, `kit.Mono`), embedded from `kit/fonts/` with their OFL texts; do not name `"monospace"`.
 - No code comments unless a hidden constraint needs one (3 lines at most). Keep existing comments.
 - Light and dark parity: every new scene and test runs both `tt.SetDark(false)` and `tt.SetDark(true)`; no state is legible in only one theme. Status uses shape or text as well as colour.
 - Elements expire each build: store data and `ui.Handle`, never an element. Slow I/O off the UI thread, results through `Window.Update`.
