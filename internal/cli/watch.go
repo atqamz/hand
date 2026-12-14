@@ -332,6 +332,7 @@ func (w *watcher) handle(ctx context.Context, c luvus.Client, caps luvus.Capabil
 
 type exitRecord struct {
 	reason string
+	code   int
 	at     time.Time
 }
 
@@ -411,11 +412,13 @@ func (l *exitLog) note(data json.RawMessage) {
 		return
 	}
 	var reason string
+	code := -1
 	switch {
 	case ev.Detail.Signal != nil && *ev.Detail.Signal != "":
 		reason = "terminal exited (signal " + *ev.Detail.Signal + ")"
 	case ev.Detail.ExitCode != nil:
-		reason = "terminal exited (code " + strconv.Itoa(*ev.Detail.ExitCode) + ")"
+		code = *ev.Detail.ExitCode
+		reason = "terminal exited (code " + strconv.Itoa(code) + ")"
 	default:
 		return
 	}
@@ -427,7 +430,14 @@ func (l *exitLog) note(data json.RawMessage) {
 			delete(l.m, id)
 		}
 	}
-	l.m[ev.TerminalID] = exitRecord{reason, now}
+	l.m[ev.TerminalID] = exitRecord{reason: reason, code: code, at: now}
+}
+
+func (l *exitLog) codeOf(id string) (int, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	rec, ok := l.m[id]
+	return rec.code, ok && rec.code >= 0
 }
 
 func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capabilities) error {

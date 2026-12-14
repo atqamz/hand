@@ -51,6 +51,7 @@ type Paths struct {
 	Agy          string
 	Copilot      string
 	Omp          string
+	CommandCode  string
 }
 
 type Reader struct {
@@ -188,6 +189,8 @@ func (r *Reader) load(harness, id, dir string) (*session, error) {
 		err = r.copilot(s, id)
 	case "omp":
 		err = r.omp(s, id, dir)
+	case "commandcode":
+		err = r.commandCode(s, id)
 	default:
 		err = fmt.Errorf("transcript: harness %q has no reader", harness)
 	}

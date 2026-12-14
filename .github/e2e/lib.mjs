@@ -168,7 +168,7 @@ export function toon(text) {
   return doc;
 }
 
-const harnesses = ['claude', 'codex', 'opencode', 'agy', 'copilot', 'omp'];
+const harnesses = ['claude', 'codex', 'opencode', 'agy', 'copilot', 'omp', 'command-code', 'commandcode'];
 
 function found(name, dirs) {
   const exts = win ? ['', '.exe', '.cmd', '.bat', '.com', '.ps1'] : [''];
@@ -182,7 +182,7 @@ function pathKey(env) {
 export function cleanEnv() {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (/^(PSModulePath$|LUVUS_|HAND_|SECONDHAND_|CLAUDE|ANTHROPIC|OPENAI|CODEX|GH_|GITHUB_|ACTIONS_|RUNNER_|XDG_RUNTIME_DIR$|DBUS_SESSION_BUS_ADDRESS$|NODE_OPTIONS$)/i.test(k)) continue;
+    if (/^(PSModulePath$|LUVUS_|HAND_|SECONDHAND_|CLAUDE|ANTHROPIC|OPENAI|CODEX|GH_|GITHUB_|ACTIONS_|RUNNER_|XDG_RUNTIME_DIR$|DBUS_SESSION_BUS_ADDRESS$|NODE_OPTIONS$|COMMAND_CODE|COMMANDCODE)/i.test(k)) continue;
     env[k] = v;
   }
   return env;

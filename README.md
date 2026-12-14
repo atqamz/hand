@@ -23,6 +23,7 @@ Hand is built for one operator, who runs it every day on Linux. macOS (Apple sil
 > - **Codex** (`codex`): install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`
 > - **opencode 2.x** (`opencode`): install [opencode 2](https://opencode.ai/v2/docs/) and run `opencode auth login`
 > - **oh-my-pi** (`omp`, optional; measured on Linux only): install [oh-my-pi](https://omp.sh) and run `omp login`
+> - **Command Code** (`commandcode`, optional; Linux and macOS, measured on Linux only): `npm install -g command-code`, then `commandcode login`
 > - **Antigravity** (`agy`, optional): install [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli), then run `agy` once and sign in
 > - **GitHub Copilot** (`copilot`, workers only): install [Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) and run `copilot login`
 

@@ -830,3 +830,83 @@ func TestAShortReplyBeforeAToolCallIsTheFirstReplyForEveryHarness(t *testing.T) 
 		}
 	})
 }
+
+func commandCodeSession(t *testing.T, home, id, body string) string {
+	t.Helper()
+	dir := filepath.Join(home, "projects", "-fleets-demo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, id+".jsonl")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestCommandCodeTranscriptShowsMessagesAndNoToolResults(t *testing.T) {
+	home := t.TempDir()
+	fixture, err := os.ReadFile(filepath.Join("testdata", "commandcode-calm.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	commandCodeSession(t, home, "cc-1", string(fixture))
+	r := &Reader{Paths: Paths{CommandCode: home}}
+	got, err := r.Read(context.Background(), "commandcode", "cc-1", "/fleets/demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"hand: supervisor s1 started", "supervisor: Two tasks:\n- t1", "tool: shell: hand orient", "operator: hi", "supervisor: Hello.", "hand: context compacted"}
+	if !slices.Equal(texts(got), want) {
+		t.Fatalf("entries = %q", texts(got))
+	}
+	st := r.Status("commandcode", "cc-1")
+	if st.Model != "deepseek/deepseek-v4-pro" || st.Effort != "high" || st.ModelAt != "2026-09-28T01:00:05.000Z" || st.Context != 9000 || st.Compactions != 1 {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestCommandCodeTranscriptReadsTheEffortOfAnAssistantEntry(t *testing.T) {
+	home := t.TempDir()
+	body := `{"type":"session","version":3,"id":"cc-2","timestamp":"2026-09-28T01:00:00.000Z","cwd":"/x"}` + "\n" +
+		`{"type":"message","id":"a0","parentId":null,"timestamp":"2026-09-28T01:00:01.000Z","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]},"model":"m/one","effort":"max"}` + "\n"
+	commandCodeSession(t, home, "cc-2", body)
+	r := &Reader{Paths: Paths{CommandCode: home}}
+	if _, err := r.Read(context.Background(), "commandcode", "cc-2", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.Status("commandcode", "cc-2"); st.Model != "m/one" || st.Effort != "max" {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestCommandCodeTranscriptWaitsForAFileThatIsNotThereYet(t *testing.T) {
+	r := &Reader{Paths: Paths{CommandCode: t.TempDir()}}
+	if _, err := r.Read(context.Background(), "commandcode", "cc-9", ""); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("error = %v", err)
+	}
+	r = &Reader{}
+	if _, err := r.Read(context.Background(), "commandcode", "cc-9", ""); err == nil || errors.Is(err, ErrNoSession) {
+		t.Fatalf("no home: error = %v", err)
+	}
+}
+
+func TestCommandCodeTranscriptFollowsAGrowingFile(t *testing.T) {
+	home := t.TempDir()
+	head := `{"type":"session","version":3,"id":"cc-3","timestamp":"2026-09-28T01:00:00.000Z","cwd":"/x"}` + "\n" +
+		`{"type":"message","id":"u0","parentId":null,"timestamp":"2026-09-28T01:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"first"}]}}` + "\n"
+	path := commandCodeSession(t, home, "cc-3", head)
+	r := &Reader{Paths: Paths{CommandCode: home}}
+	if got, err := r.Read(context.Background(), "commandcode", "cc-3", ""); err != nil || !slices.Equal(texts(got), []string{"operator: first"}) {
+		t.Fatalf("first read = %q, %v", texts(got), err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"type":"message","id":"u1","parentId":"u0","timestamp":"2026-09-28T01:00:02.000Z","message":{"role":"user","content":[{"type":"text","text":"second"}]}}` + "\n")
+	f.Close()
+	if got, err := r.Read(context.Background(), "commandcode", "cc-3", ""); err != nil || !slices.Equal(texts(got), []string{"operator: first", "operator: second"}) {
+		t.Fatalf("second read = %q, %v", texts(got), err)
+	}
+}

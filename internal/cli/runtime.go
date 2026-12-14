@@ -14,6 +14,7 @@ import (
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/gitcfg"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -207,6 +208,16 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		}
 		return nil
 	}
+	if a.Harness == "commandcode" && to == state.AttemptExited {
+		if code, ok := r.exitCode(a.TerminalID); ok {
+			if kind, detail, ok := harness.CommandCodeExit(code); ok {
+				if err := st.NoteAttempt(ctx, a.ID, kind, detail); err != nil && !errors.Is(err, state.ErrConflict) {
+					return err
+				}
+				reason += "; " + detail
+			}
+		}
+	}
 	if sock := r.foreignSocket(a.Terminal); sock != "" {
 		note := r.requester().noteSettled(foreignNote(sock), false)
 		if _, err := st.EndAttemptWithScreen(ctx, a.ID, state.AttemptInterrupted, note, r.screens.take(a.ID)); err != nil && !errors.Is(err, state.ErrConflict) {
@@ -289,6 +300,13 @@ func (r *runner) exitReason(ctx context.Context, terminalID string) string {
 		return "terminal exited"
 	}
 	return r.exits.wait(ctx, terminalID)
+}
+
+func (r *runner) exitCode(terminalID string) (int, bool) {
+	if r.exits == nil {
+		return 0, false
+	}
+	return r.exits.codeOf(terminalID)
 }
 
 func closeLabelled(ctx context.Context, c luvus.Client, label, terminalID string, who requester) (requester, error) {

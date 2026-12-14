@@ -21,8 +21,12 @@ var (
 )
 
 func (r *Reader) claude(s *session, id string) error {
+	return s.globbed(filepath.Join(r.Paths.Claude, "projects", "*", id+".jsonl"), s.claudeLine)
+}
+
+func (s *session) globbed(pattern string, line func([]byte)) error {
 	if s.file != "" {
-		err := s.follow(s.file, s.claudeLine)
+		err := s.follow(s.file, line)
 		if !errors.Is(err, ErrNoSession) {
 			return err
 		}
@@ -30,7 +34,7 @@ func (r *Reader) claude(s *session, id string) error {
 	} else if time.Now().Before(s.retryAt) {
 		return ErrNoSession
 	}
-	paths, err := globFiles(filepath.Join(r.Paths.Claude, "projects", "*", id+".jsonl"))
+	paths, err := globFiles(pattern)
 	if err != nil {
 		return err
 	}
@@ -41,7 +45,7 @@ func (r *Reader) claude(s *session, id string) error {
 	}
 	s.retryAt, s.wait = time.Time{}, 0
 	s.file = paths[0]
-	return s.follow(s.file, s.claudeLine)
+	return s.follow(s.file, line)
 }
 
 func (s *session) claudeLine(line []byte) {

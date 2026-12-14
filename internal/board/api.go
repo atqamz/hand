@@ -1231,7 +1231,7 @@ func (b *Board) apiRefreshModels(w http.ResponseWriter, r *http.Request) {
 	names := refreshable
 	if h := strings.TrimSpace(in.Harness); h != "" {
 		if !slices.Contains(refreshable, h) {
-			b.apiFail(w, http.StatusBadRequest, "bad_request", "refresh the models of claude, codex, agy, copilot or omp")
+			b.apiFail(w, http.StatusBadRequest, "bad_request", "refresh the models of claude, codex, agy, copilot, omp or commandcode")
 			return
 		}
 		names = []string{h}

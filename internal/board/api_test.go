@@ -3000,7 +3000,7 @@ func TestAPIModelsServesTheBoardsOwnMenu(t *testing.T) {
 	for _, h := range models.Harnesses {
 		names = append(names, h.Name)
 	}
-	if want := []string{"claude", "codex", "opencode", "agy", "omp"}; !slices.Equal(names, want) {
+	if want := []string{"claude", "codex", "opencode", "agy", "omp", "commandcode"}; !slices.Equal(names, want) {
 		t.Fatalf("harnesses = %q, want %q", names, want)
 	}
 	if models.Current != "claude" || models.Model != "opus" || models.Effort != "high" || !models.Switchable || models.Resumable {
@@ -3143,8 +3143,8 @@ func TestAPIStartWithAHarnessModelAndEffort(t *testing.T) {
 		}
 	}
 	refuse(map[string]string{"model": "opus"}, "give a harness to start with a model or an effort")
-	refuse(map[string]string{"harness": "gemini"}, `harness "gemini" must be one of claude, codex, opencode, agy, copilot, omp`)
-	refuse(map[string]string{"harness": "copilot", "model": "gpt-6-luna"}, "copilot starts workers only; run the supervisor on claude, codex, opencode, agy or omp")
+	refuse(map[string]string{"harness": "gemini"}, `harness "gemini" must be one of claude, codex, opencode, agy, copilot, omp, commandcode`)
+	refuse(map[string]string{"harness": "copilot", "model": "gpt-6-luna"}, "copilot starts workers only; run the supervisor on claude, codex, opencode, agy, omp or commandcode")
 	refuse(map[string]string{"harness": "claude", "model": "nope", "effort": "high"}, "claude model nope is not an alias (opus, sonnet, haiku, fable), a claude-* name or in Claude Code's model list")
 	refuse(map[string]string{"harness": "claude", "model": "opus", "effort": "ultra"}, "claude model opus: effort ultra is not one of low, medium, high, xhigh, max")
 	refuse(map[string]string{"harness": "claude", "model": "opus", "effort": "Very High"}, `claude effort "Very High" must be 1 to 32 lowercase letters, digits, _ or -, starting with a letter`)
@@ -3255,8 +3255,8 @@ func TestAPISwitchModelOrHarness(t *testing.T) {
 		{map[string]any{}, "give the supervisor the status showed, as ref"},
 		{map[string]string{"ref": "nope"}, "give the supervisor the status showed, as ref"},
 		{map[string]string{"ref": "s1"}, "give a model or effort"},
-		{map[string]string{"ref": "s1", "harness": "gemini"}, `harness "gemini" must be one of claude, codex, opencode, agy, copilot, omp`},
-		{map[string]string{"ref": "s1", "harness": "copilot", "model": "gpt-6-luna"}, "copilot starts workers only; run the supervisor on claude, codex, opencode, agy or omp"},
+		{map[string]string{"ref": "s1", "harness": "gemini"}, `harness "gemini" must be one of claude, codex, opencode, agy, copilot, omp, commandcode`},
+		{map[string]string{"ref": "s1", "harness": "copilot", "model": "gpt-6-luna"}, "copilot starts workers only; run the supervisor on claude, codex, opencode, agy, omp or commandcode"},
 	} {
 		before := len(calls)
 		got := testAPIError(t, apiPost(t, h, "/api/v1/supervisor/switch", c.body, token, true), http.StatusBadRequest, "bad_request")
@@ -3295,7 +3295,7 @@ func TestAPIRefreshModels(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	h := fx.handler()
 	env, models := apiBody[board.APIModels](t, apiPost(t, h, "/api/v1/models/refresh", map[string]string{"harness": "copilot"}, token, true))
-	if env.Receipt != "Refreshing models…" || env.Warn != "" || len(models.Harnesses) != 5 {
+	if env.Receipt != "Refreshing models…" || env.Warn != "" || len(models.Harnesses) != 6 {
 		t.Fatalf("refresh = %+v, models = %+v", env, models)
 	}
 	deadline := time.Now().Add(10 * time.Second)
@@ -3315,7 +3315,7 @@ func TestAPIRefreshModels(t *testing.T) {
 		t.Fatalf("cooldown = %q", cooled.Message)
 	}
 	bad := testAPIError(t, apiPost(t, h, "/api/v1/models/refresh", map[string]string{"harness": "opencode"}, token, true), http.StatusBadRequest, "bad_request")
-	if bad.Message != "refresh the models of claude, codex, agy, copilot or omp" {
+	if bad.Message != "refresh the models of claude, codex, agy, copilot, omp or commandcode" {
 		t.Fatalf("unknown harness = %q", bad.Message)
 	}
 	testAPIError(t, apiPostRaw(t, h, "/api/v1/models/refresh", `{"harness":"copilot"} x`, token, true), http.StatusBadRequest, "bad_request")

@@ -60,12 +60,13 @@ type lister struct {
 }
 
 var listers = map[string]lister{
-	"claude":   claudeLister,
-	"codex":    codexLister,
-	"opencode": opencodeLister,
-	"agy":      agyLister,
-	"copilot":  copilotLister,
-	"omp":      ompLister,
+	"claude":      claudeLister,
+	"codex":       codexLister,
+	"opencode":    opencodeLister,
+	"agy":         agyLister,
+	"copilot":     copilotLister,
+	"omp":         ompLister,
+	"commandcode": commandCodeLister,
 }
 
 const (
@@ -190,7 +191,10 @@ func StatusOf(name string, env Env, now time.Time) Status {
 
 func missing(name string, err error) string {
 	var batch *BatchFileError
+	var unsupported *unsupportedError
 	switch {
+	case errors.As(err, &unsupported):
+		return unsupported.harness + " is unsupported on Windows"
 	case errors.As(err, &batch):
 		return name + " found only as a batch file"
 	case err != nil:

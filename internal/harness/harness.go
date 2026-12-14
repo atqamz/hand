@@ -52,6 +52,8 @@ var (
 	effortToken   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 	claudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 	ompEfforts    = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"}
+
+	commandCodeEfforts = []string{"off", "low", "medium", "high", "xhigh", "max"}
 )
 
 func validModel(harness, model string) bool {
@@ -72,7 +74,7 @@ type Warn struct {
 
 func Check(s Spec, env Env) (Warn, error) {
 	switch s.Harness {
-	case "claude", "codex", "agy", "copilot", "omp":
+	case "claude", "codex", "agy", "copilot", "omp", "commandcode":
 	case "opencode":
 		return checkOpencode(s, env)
 	default:
@@ -99,6 +101,8 @@ func Check(s Spec, env Env) (Warn, error) {
 		return joinWarns(checkCopilot(s, env)), nil
 	case "omp":
 		return joinWarns(checkOmp(s, env)), nil
+	case "commandcode":
+		return joinWarns(checkCommandCode(s, env)), nil
 	}
 	return joinWarns(checkAgy(s, env)), nil
 }
@@ -225,6 +229,24 @@ func checkOmp(s Spec, env Env) []Warn {
 	return nil
 }
 
+func checkCommandCode(s Spec, env Env) []Warn {
+	l, err := catalog("commandcode", env)
+	switch {
+	case err != nil:
+		return unreadWarn(fmt.Sprintf("commandcode model %s could not be checked: %s", s.Model, plainReason(err)))
+	case slices.Contains(l.Gone, s.Model):
+		return []Warn{{Text: goneText(s)}}
+	}
+	_, ok := find(l.Models, s.Model)
+	switch {
+	case !ok:
+		return []Warn{{Text: fmt.Sprintf("commandcode model %s is not in `cmd --list-models`; commandcode exits on an unknown model", s.Model)}}
+	case s.Effort != "" && !slices.Contains(commandCodeEfforts, s.Effort):
+		return []Warn{{Text: fmt.Sprintf("commandcode model %s: effort %s is not one of %s; commandcode exits on an effort its model does not take", s.Model, s.Effort, strings.Join(commandCodeEfforts, ", "))}}
+	}
+	return nil
+}
+
 func unreadWarn(text string) []Warn {
 	return []Warn{{Text: text, Unread: true}}
 }
@@ -237,7 +259,7 @@ func Prefills(name string) bool { return name == "opencode" }
 
 func CheckSupervisor(s Spec) error {
 	if s.Harness == "copilot" {
-		return fmt.Errorf("%w: copilot starts workers only; run the supervisor on claude, codex, opencode, agy or omp", state.ErrInvalid)
+		return fmt.Errorf("%w: copilot starts workers only; run the supervisor on claude, codex, opencode, agy, omp or commandcode", state.ErrInvalid)
 	}
 	return nil
 }
@@ -296,6 +318,10 @@ func CodexHome(getenv func(string) string) string {
 		return h
 	}
 	return filepath.Join(getenv("HOME"), ".codex")
+}
+
+func CommandCodeHome(getenv func(string) string) string {
+	return filepath.Join(getenv("HOME"), ".commandcode")
 }
 
 func CopilotHome(getenv func(string) string) string {
@@ -407,6 +433,8 @@ func workerArgv(bin string, s Spec, prompt, dir, mcp string) ([]string, error) {
 			argv = append(argv, "--thinking", s.Effort)
 		}
 		return append(argv, "--", prompt), nil
+	case "commandcode":
+		return append(commandCodeArgv(bin, s), prompt), nil
 	}
 	return nil, fmt.Errorf("%w: harness %q has no launch command", state.ErrInvalid, s.Harness)
 }

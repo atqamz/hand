@@ -50,7 +50,7 @@ const (
 	AttemptFailed      = "failed"
 )
 
-var Harnesses = []string{"claude", "codex", "opencode", "agy", "copilot", "omp"}
+var Harnesses = []string{"claude", "codex", "opencode", "agy", "copilot", "omp", "commandcode"}
 
 var attemptEnds = map[string][]string{
 	AttemptLaunching: {AttemptFailed},

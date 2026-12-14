@@ -12,7 +12,12 @@ import (
 	"time"
 )
 
-func missing(h string) string { return h + " not found on PATH" }
+func missing(h string) string {
+	if h == "commandcode" && win {
+		return "commandcode is unsupported on Windows"
+	}
+	return h + " not found on PATH"
+}
 
 func first(row map[string]string, keys ...string) string {
 	for _, k := range keys {

@@ -125,12 +125,21 @@ func supervisorArgv(bin string, s Spec, session, prompt, dir string, resume bool
 			return append(argv, "--resume", session), nil
 		}
 		return append(argv, "--", prompt), nil
+	case "commandcode":
+		argv := commandCodeArgv(bin, s)
+		if resume {
+			return append(argv, "--resume", session), nil
+		}
+		return append(argv, prompt), nil
 	}
 	return nil, fmt.Errorf("%w: harness %q has no launch command", state.ErrInvalid, s.Harness)
 }
 
 func OmpSession(agentDir, cwd string, since time.Time, marker string) (string, error) {
-	base := filepath.Join(agentDir, "sessions")
+	return jsonlSession(filepath.Join(agentDir, "sessions"), cwd, since, marker, nil)
+}
+
+func jsonlSession(base, cwd string, since time.Time, marker string, skip func(name string) bool) (string, error) {
 	dirs, err := os.ReadDir(base)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -145,7 +154,7 @@ func OmpSession(agentDir, cwd string, since time.Time, marker string) (string, e
 			continue
 		}
 		for _, entry := range entries {
-			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".jsonl") {
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".jsonl") && (skip == nil || !skip(entry.Name())) {
 				files = append(files, filepath.Join(base, dir.Name(), entry.Name()))
 			}
 		}
@@ -154,14 +163,14 @@ func OmpSession(agentDir, cwd string, since time.Time, marker string) (string, e
 	var id string
 	var newest time.Time
 	for _, file := range files {
-		gotID, at, from, err := ompMeta(file)
+		gotID, at, from, err := sessionMeta(file)
 		if err != nil {
 			continue
 		}
 		if from == "" || realPath(from) != want || at.Before(since) || (id != "" && !at.Before(newest)) {
 			continue
 		}
-		ok, err := ompLaunched(file, marker)
+		ok, err := messageLaunched(file, marker)
 		if err != nil {
 			continue
 		}
@@ -172,7 +181,7 @@ func OmpSession(agentDir, cwd string, since time.Time, marker string) (string, e
 	return id, nil
 }
 
-func ompMeta(file string) (string, time.Time, string, error) {
+func sessionMeta(file string) (string, time.Time, string, error) {
 	f, err := os.Open(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", time.Time{}, "", nil
@@ -203,7 +212,7 @@ func ompMeta(file string) (string, time.Time, string, error) {
 	}
 }
 
-func ompLaunched(file, marker string) (bool, error) {
+func messageLaunched(file, marker string) (bool, error) {
 	f, err := os.Open(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -218,9 +227,7 @@ func ompLaunched(file, marker string) (bool, error) {
 			Type    string `json:"type"`
 			Message struct {
 				Role    string `json:"role"`
-				Content []struct {
-					Text string `json:"text"`
-				} `json:"content"`
+				Content blocks `json:"content"`
 			} `json:"message"`
 		}
 		if err := dec.Decode(&rec); err != nil {
@@ -229,12 +236,38 @@ func ompLaunched(file, marker string) (bool, error) {
 		if rec.Type != "message" || rec.Message.Role != "user" {
 			continue
 		}
-		for _, c := range rec.Message.Content {
-			if launches(c.Text, marker) {
+		for _, text := range rec.Message.Content {
+			if launches(text, marker) {
 				return true, nil
 			}
 		}
 	}
+}
+
+type blocks []string
+
+func (b *blocks) UnmarshalJSON(data []byte) error {
+	var one string
+	if json.Unmarshal(data, &one) == nil {
+		*b = blocks{one}
+		return nil
+	}
+	var many []struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(data, &many); err != nil {
+		return err
+	}
+	for _, m := range many {
+		*b = append(*b, m.Text)
+	}
+	return nil
+}
+
+func CommandCodeSession(commandCodeHome, cwd string, since time.Time, marker string) (string, error) {
+	return jsonlSession(filepath.Join(commandCodeHome, "projects"), cwd, since, marker, func(name string) bool {
+		return strings.HasSuffix(name, ".checkpoints.jsonl") || strings.HasSuffix(name, ".prompts.jsonl")
+	})
 }
 
 func AgySession(dir, cwd string, since time.Time, marker string) (string, error) {

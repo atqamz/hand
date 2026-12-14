@@ -11,7 +11,7 @@ func TestCopilotIsRefusedAsASupervisor(t *testing.T) {
 	for _, args := range [][]string{
 		{"supervisor", "start", "--harness", "copilot", "--model", "auto"},
 	} {
-		if _, errOut, code := h.run(args...); code != 2 || !strings.Contains(errOut, "copilot starts workers only; run the supervisor on claude, codex, opencode, agy or omp") {
+		if _, errOut, code := h.run(args...); code != 2 || !strings.Contains(errOut, "copilot starts workers only; run the supervisor on claude, codex, opencode, agy, omp or commandcode") {
 			t.Fatalf("%q: code=%d stderr=%q", args, code, errOut)
 		}
 	}
