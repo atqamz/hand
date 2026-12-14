@@ -801,7 +801,7 @@ func (a *App) warnLine(c *ui.Context, p palette, text string) {
 	ui.Text(c, shownText(text)).FontSize(kit.Body.Size).TextColor(p.wait)
 }
 
-// briefMax is board.css's 24em .brief box at the window's 12px mono.
+// briefMax is the brief box's 24em at the window's 12px mono.
 var briefMax = 24 * kit.Meta.Size
 
 func (a *App) preBox(c *ui.Context, p palette, text string) {
