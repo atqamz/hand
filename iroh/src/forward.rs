@@ -624,7 +624,7 @@ mod tests {
         recv.read_to_end(1 << 20).await.unwrap()
     }
 
-    async fn dropping_proxy(to: SocketAddr, pass: u64) -> SocketAddr {
+    async fn dropping_proxy(to: SocketAddr, up_pass: u64, down_pass: u64) -> SocketAddr {
         let front = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
         let addr = front.local_addr().unwrap();
         tokio::spawn(async move {
@@ -643,7 +643,7 @@ mod tests {
                                 let mut seen = 0;
                                 while let Ok(n) = up.recv(&mut buf).await {
                                     seen += 1;
-                                    if seen <= pass {
+                                    if seen <= down_pass {
                                         let _ = front.send_to(&buf[..n], from).await;
                                     }
                                 }
@@ -653,7 +653,7 @@ mod tests {
                     }
                 };
                 *sent += 1;
-                if *sent <= pass {
+                if *sent <= up_pass {
                     let _ = up.send(&buf[..n]).await;
                 }
             }
@@ -959,7 +959,7 @@ mod tests {
             per_source: 100,
         };
         let sidecar = sidecar_with(board.addr, 8, WAIT, limits).await;
-        let proxy = dropping_proxy(sidecar.endpoint.bound_sockets()[0], 2).await;
+        let proxy = dropping_proxy(sidecar.endpoint.bound_sockets()[0], u64::MAX, 1).await;
         let _stuck = half_open(proxy, &sidecar, 2);
         sleep(Duration::from_millis(300)).await;
         assert!(!served_soon(&sidecar).await);
@@ -983,7 +983,7 @@ mod tests {
             ..Limits::default()
         };
         let sidecar = sidecar_with(board.addr, 1, WAIT, limits).await;
-        let proxy = dropping_proxy(sidecar.endpoint.bound_sockets()[0], 2).await;
+        let proxy = dropping_proxy(sidecar.endpoint.bound_sockets()[0], u64::MAX, 1).await;
         let _stuck = half_open(proxy, &sidecar, 3);
         sleep(Duration::from_millis(300)).await;
         assert!(served_soon(&sidecar).await);
@@ -998,7 +998,7 @@ mod tests {
             ..Limits::default()
         };
         let sidecar = sidecar_with(board.addr, 8, WAIT, limits).await;
-        let proxy = dropping_proxy(sidecar.endpoint.bound_sockets()[0], 1).await;
+        let proxy = dropping_proxy(sidecar.endpoint.bound_sockets()[0], 1, 1).await;
         let _stuck = half_open(proxy, &sidecar, 6);
         sleep(Duration::from_millis(300)).await;
         assert!(served_soon(&sidecar).await);
