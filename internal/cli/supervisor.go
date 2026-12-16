@@ -74,8 +74,10 @@ func cmdSupervisorStart(r *runner, args []string) error {
 			}
 			spec = lastSpec(last)
 		}
-		cursor, err := st.LastEventSeq(ctx)
-		if err != nil {
+		var cursor int64
+		if ok {
+			cursor = last.WakeCursor
+		} else if cursor, err = st.LastEventSeq(ctx); err != nil {
 			return err
 		}
 		sup, err := r.startSupervisor(ctx, st, c, spec, "", cursor)
@@ -169,11 +171,7 @@ func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Cli
 	if _, err := st.EndSupervisor(ctx, sup.ID, state.AttemptStopped, who.note("switched to "+spec.Harness)); err != nil {
 		return err
 	}
-	cursor, err := st.LastEventSeq(ctx)
-	if err != nil {
-		return err
-	}
-	next, err := r.startSupervisor(ctx, st, c, spec, "You replace "+ref+", which ran on "+sup.Harness+"; `"+r.env.command()+" orient` has the fleet's state.", cursor)
+	next, err := r.startSupervisor(ctx, st, c, spec, "You replace "+ref+", which ran on "+sup.Harness+"; `"+r.env.command()+" orient` has the fleet's state.", sup.WakeCursor)
 	if err != nil {
 		return fmt.Errorf("%w; %s stopped, continue it with `%s supervisor resume`", err, ref, r.env.command())
 	}
