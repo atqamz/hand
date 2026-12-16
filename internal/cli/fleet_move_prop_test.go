@@ -128,7 +128,8 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template s
 	}
 	forms := propHomeForms(home)
 	untouched := []string{sibling, filepath.Join(sibling, "work"), "pre" + home, home + "x", "~/" + filepath.Base(home) + "x"}
-	propSeed(t, home, id, forms, untouched)
+	dest := filepath.Join(parent, fmt.Sprintf("moved-%d", i))
+	propSeed(t, home, dest, id, forms, untouched)
 	count := i % 4
 	var gits []propGitfile
 	var noGit []string
@@ -190,7 +191,6 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template s
 	if len(beforeSibling) == 0 {
 		t.Fatal("seed did not store the sibling path")
 	}
-	dest := filepath.Join(parent, fmt.Sprintf("moved-%d", i))
 	out, errOut, code := h.run("fleet", "move", "--yes", dest)
 	wantCode := 0
 	if len(noGit) > 0 {
@@ -337,7 +337,7 @@ func propSeedAll(forms, untouched []string) string {
 	return strings.Join(forms, "\n") + "\n" + strings.Join(untouched, "\n")
 }
 
-func propSeed(t *testing.T, home, id string, forms, untouched []string) {
+func propSeed(t *testing.T, home, dest, id string, forms, untouched []string) {
 	t.Helper()
 	db := openMoveDB(t, home)
 	defer db.Close()
@@ -352,10 +352,11 @@ func propSeed(t *testing.T, home, id string, forms, untouched []string) {
 		t.Fatal(err)
 	}
 	all := propSeedAll(forms, untouched)
-	title := propBounded("Move "+forms[0], 200)
-	note := propBounded(forms[0], 200)
-	login := propBounded(forms[0], 254)
-	body := propBounded(all, 16384)
+	wantAll := propSeedAll(propDestForms(dest), untouched)
+	title, _ := propBoundedPair("Move "+forms[0], "Move "+dest, "Move fixture", 200)
+	note, _ := propBoundedPair(forms[0], dest, "fixture note", 200)
+	login, _ := propBoundedPair(forms[0], dest, "fixture login", 254)
+	body, _ := propBoundedPair(all, wantAll, "fixture body", 16384)
 	moveExec(t, db, `INSERT INTO project(name, repo, created_at, settings) VALUES ('app', ?, ?, ?)`, forms[0]+"/repo", moveAt, string(settings))
 	moveExec(t, db, `INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'app', ?, ?, 'active', ?, ?)`, title, all, moveAt, moveAt)
 	moveExec(t, db, `INSERT INTO plan(task_id, revision, body, created_at) VALUES (1, 1, ?, ?)`, all, moveAt)
@@ -388,6 +389,10 @@ func propCheckCells(t *testing.T, d propData, id, home, dest string, forms, unto
 		t.Fatalf("destination forms = %d, want %d", len(wantForms), len(forms))
 	}
 	wantAll := propSeedAll(wantForms, untouched)
+	_, wantTitle := propBoundedPair("Move "+forms[0], "Move "+dest, "Move fixture", 200)
+	_, wantNote := propBoundedPair(forms[0], dest, "fixture note", 200)
+	_, wantLogin := propBoundedPair(forms[0], dest, "fixture login", 254)
+	_, wantBody := propBoundedPair(propSeedAll(forms, untouched), wantAll, "fixture body", 16384)
 	wantBase := filepath.Base(dest)
 	wantJSONForms := []string{dest, filepath.Join(dest, "j"), "~/" + wantBase, "~/" + wantBase + "/j"}
 	wantAllJSON, err := json.Marshal(append(wantJSONForms, untouched...))
@@ -401,7 +406,7 @@ func propCheckCells(t *testing.T, d propData, id, home, dest string, forms, unto
 	for _, c := range []struct{ table, keyCol, keyVal, col, want string }{
 		{"project", "name", "app", "repo", dest + "/repo"},
 		{"project", "name", "app", "settings", string(wantSettings)},
-		{"task", "id", "1", "title", propBounded("Move "+dest, 200)},
+		{"task", "id", "1", "title", wantTitle},
 		{"task", "id", "1", "goal", wantAll},
 		{"plan", "task_id", "1", "body", wantAll},
 		{"decision", "id", "1", "question", "q " + wantAll},
@@ -416,11 +421,11 @@ func propCheckCells(t *testing.T, d propData, id, home, dest string, forms, unto
 		{"attempt", "id", "1", "kept", dest + "/kept"},
 		{"report", "id", "1", "body", wantAll},
 		{"supervisor", "id", "1", "argv", string(wantAllJSON)},
-		{"supervisor_input", "id", "1", "body", wantAll},
+		{"supervisor_input", "id", "1", "body", wantBody},
 		{"supervisor_reply", "id", "1", "session", dest + "/session"},
 		{"supervisor_reply", "id", "1", "body", wantAll},
-		{"timer", "id", "1", "note", propBounded(dest, 200)},
-		{"device", "id", "1", "login", propBounded(dest, 254)},
+		{"timer", "id", "1", "note", wantNote},
+		{"device", "id", "1", "login", wantLogin},
 		{"project_grant", "id", "1", "pattern", dest + "/bin"},
 		{"alert", "kind", "test", "ref", dest + "/ref"},
 		{"alert", "kind", "test", "text", wantAll},
@@ -454,6 +459,14 @@ func propCell(d propData, table, keyCol, keyVal, col string) (string, bool) {
 		return "", false
 	}
 	return "", false
+}
+
+func propBoundedPair(old, next, fallback string, max int) (string, string) {
+	if len(old) <= max && len(next) <= max {
+		return old, next
+	}
+	v := propBounded(fallback, max)
+	return v, v
 }
 
 func propBounded(s string, max int) string {
@@ -1019,7 +1032,7 @@ func propCheckWatchUnits(t *testing.T, root, id, want string) {
 	}
 	unit := "secondhand-watch-probe.service"
 	show := filepath.Join(base, "show")
-	body := fmt.Sprintf("Id=%s\nLoadState=loaded\nTransient=no\nFragmentPath=%s\nExecStart={ path=/bin/sh ; argv[]=/bin/sh watch ; ignore_errors=no }\nEnvironment=HAND_HOME=%s\nDescription=watch probe\n\n",
+	body := fmt.Sprintf("Id=%s\nLoadState=loaded\nTransient=no\nFragmentPath=%s\nExecStart={ path=/bin/sh ; argv[]=/bin/sh watch ; ignore_errors=no }\nEnvironment=HAND_HOME=\"%s\"\nDescription=watch probe\n\n",
 		unit, filepath.Join(base, unit), want)
 	if err := os.WriteFile(show, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
