@@ -592,10 +592,10 @@ func (r *runner) fileRows(d *toon.Doc, files []state.TaskFile) {
 
 func (r *runner) taskFileChange(name string, args []string, mustExist bool, apply func(context.Context, *state.Store, int64, []string) (int, error)) error {
 	fs := flags("task " + name)
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	pos := fs.Args()
 	if len(pos) < 2 {
 		return usageError{fmt.Sprintf("usage: hand task %s tN FILE...; FILE is a name in inbox/, or an absolute path (attach copies a file outside inbox/ into it)", name)}
 	}

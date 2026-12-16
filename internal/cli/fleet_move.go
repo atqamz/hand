@@ -26,10 +26,10 @@ func cmdFleetMove(r *runner, args []string) error {
 	yes := set.Bool("yes", false, "rewrite the database, then move the folder")
 	fromFlag := set.String("from", "", "recorded home to rewrite; default: the folder this fleet is in")
 	rewriteOnly := set.Bool("rewrite-only", false, "rewrite the recorded home to this folder without moving it")
-	if err := set.Parse(args); err != nil {
-		return helpOr(set, err, usageError{fmt.Sprintf("fleet move: %v", err)})
+	rest, err := parseArgs(set, args)
+	if err != nil {
+		return err
 	}
-	rest := set.Args()
 	if *dry == *yes {
 		return usageError{"fleet move: pass --dry-run to list the changes, or --yes to rewrite the database"}
 	}

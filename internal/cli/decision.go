@@ -33,17 +33,21 @@ const maxQuestionBytes = 4 * state.MaxQuestion
 func cmdDecisionAsk(r *runner, args []string) error {
 	fs := flags("decision ask")
 	file := fs.String("file", "", "file holding the question, or - for stdin")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("decision ask: %v", err)})
-	}
-	if fs.NArg() < 1 || (*file == "") != (fs.NArg() == 2) || fs.NArg() > 2 {
-		return usageError{"usage: hand decision ask [--file PATH|-] tN [QUESTION]; give exactly one of --file or QUESTION"}
-	}
-	id, err := parseID("t", fs.Arg(0))
+	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
-	question := fs.Arg(1)
+	if len(pos) < 1 || (*file == "") != (len(pos) == 2) || len(pos) > 2 {
+		return usageError{"usage: hand decision ask [--file PATH|-] tN [QUESTION]; give exactly one of --file or QUESTION"}
+	}
+	id, err := parseID("t", pos[0])
+	if err != nil {
+		return err
+	}
+	question := ""
+	if len(pos) == 2 {
+		question = pos[1]
+	}
 	if *file != "" {
 		if question, err = r.readText(*file, maxQuestionBytes+1); err != nil {
 			return err

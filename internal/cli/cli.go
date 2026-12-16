@@ -224,6 +224,17 @@ func flags(name string) *flag.FlagSet {
 }
 
 func parse(fs *flag.FlagSet, args []string, want int) ([]string, error) {
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return nil, err
+	}
+	if len(pos) != want {
+		return nil, usageError{fmt.Sprintf("%s: want %d argument(s) after flags, got %d", fs.Name(), want, len(pos))}
+	}
+	return pos, nil
+}
+
+func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 	bare := -1
 	needsValue := false
 	for i, arg := range args {
@@ -257,7 +268,7 @@ func parse(fs *flag.FlagSet, args []string, want int) ([]string, error) {
 	if bare >= 0 {
 		args, tail = args[:bare], args[bare+1:]
 	}
-	pos := make([]string, 0, want)
+	pos := make([]string, 0, len(args))
 	for len(args) > 0 {
 		if err := fs.Parse(args); err != nil {
 			return nil, helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
@@ -270,9 +281,6 @@ func parse(fs *flag.FlagSet, args []string, want int) ([]string, error) {
 		args = rest[1:]
 	}
 	pos = append(pos, tail...)
-	if len(pos) != want {
-		return nil, usageError{fmt.Sprintf("%s: want %d argument(s) after flags, got %d", fs.Name(), want, len(pos))}
-	}
 	return pos, nil
 }
 

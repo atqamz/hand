@@ -18,13 +18,17 @@ func init() {
 
 func cmdAttach(r *runner, args []string) error {
 	fs := flags("attach")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("attach: %v; %s", err, attachUsage)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() > 1 {
+	if len(pos) > 1 {
 		return usageError{attachUsage}
 	}
-	target := fs.Arg(0)
+	target := ""
+	if len(pos) == 1 {
+		target = pos[0]
+	}
 	var attemptID int64
 	switch {
 	case target == "", target == "supervisor":

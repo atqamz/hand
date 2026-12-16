@@ -60,11 +60,12 @@ func (r *runner) scopeFlags(cmd string, args []string, most int, extra func(*fla
 	if extra != nil {
 		extra(set)
 	}
-	if err := set.Parse(args); err != nil {
-		return f, nil, helpOr(set, err, usageError{fmt.Sprintf("skills %s: %v", cmd, err)})
+	pos, err := parseArgs(set, args)
+	if err != nil {
+		return f, nil, err
 	}
 	usage := usageError{fmt.Sprintf("usage: hand skills %s [--project NAME|--fleet|--user]%s", cmd, map[string]string{"list": "", "add": " [--ref REF] NAME|PATH|URL", "update": " [NAME]", "remove": " [NAME]", "outdated": " [--all]", "sync": " [--yes NAME@COMMIT] [NAME]", "propose": " NAME"}[cmd])}
-	if set.NArg() > most || (most == 1 && (cmd == "add" || cmd == "propose") && set.NArg() == 0) {
+	if len(pos) > most || (most == 1 && (cmd == "add" || cmd == "propose") && len(pos) == 0) {
 		return f, nil, usage
 	}
 	chosen := 0
@@ -77,7 +78,7 @@ func (r *runner) scopeFlags(cmd string, args []string, most int, extra func(*fla
 		return f, nil, usage
 	}
 	r.scopeArg = f.arg()
-	return f, set.Args(), nil
+	return f, pos, nil
 }
 
 func (f scopeFlags) arg() string {

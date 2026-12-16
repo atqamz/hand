@@ -33,15 +33,9 @@ func cmdHistorySearch(r *runner, args []string) error {
 	task := fs.String("task", "", "only this task: its reports, decisions and title, and messages and replies that name it, like t12")
 	around := fs.Int("context", 0, "entries before and after each message or reply hit, 0 to 5")
 	full := fs.String("full", "", "print this entry whole, iN, yN, rN, dN or tN, capped at 16 KiB; no QUERY needed")
-	var words []string
-	for rest := args; ; {
-		if err := fs.Parse(rest); err != nil {
-			return helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		words, rest = append(words, fs.Arg(0)), fs.Args()[1:]
+	words, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
 	if *full != "" {
 		if len(words) > 0 {
@@ -53,7 +47,6 @@ func cmdHistorySearch(r *runner, args []string) error {
 		return usageError{"usage: hand history search QUERY [--limit N] [--since 7d] [--who operator|supervisor|report|decision|task] [--task tN] [--context N] [--full REF]"}
 	}
 	q := state.HistoryQuery{Q: strings.Join(words, " "), Who: *who, Limit: *limit, Context: *around}
-	var err error
 	if q.Since, err = state.ParseSince(*since, r.env.Now()); err != nil {
 		return err
 	}

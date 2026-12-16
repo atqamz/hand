@@ -75,10 +75,11 @@ func (r *runner) fetchLuvus(store string) (luvus.Pin, error) {
 
 func cmdLuvusPin(r *runner, args []string) error {
 	fs := flags("luvus pin")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("luvus pin: %v", err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() > 1 {
+	if len(pos) > 1 {
 		return usageError{"usage: hand luvus pin [BIN]"}
 	}
 	if err := r.needHome(); err != nil {
@@ -97,7 +98,10 @@ func cmdLuvusPin(r *runner, args []string) error {
 	case err != nil:
 		return err
 	}
-	bin, fetch, lookErr := fs.Arg(0), false, error(nil)
+	bin, fetch, lookErr := "", false, error(nil)
+	if len(pos) == 1 {
+		bin = pos[0]
+	}
 	if bin == "" {
 		if bin, lookErr = harness.LookPath("luvus", r.env.Getenv("PATH")); lookErr != nil {
 			if had || err != nil {
