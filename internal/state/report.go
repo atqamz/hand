@@ -88,6 +88,9 @@ func (s *Store) AddTaskReport(ctx context.Context, taskID int64, status, body st
 	}
 	r := Report{TaskID: taskID, Status: status, Body: body, CreatedAt: s.stamp()}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if err := requireOpenTask(tx, taskID); err != nil {
+			return err
+		}
 		var n int64
 		err := tx.QueryRow(`SELECT COALESCE((SELECT min(id) FROM attempt WHERE task_id = t.id), 0) FROM task t WHERE t.id = ?`, taskID).Scan(&n)
 		if errors.Is(err, sql.ErrNoRows) {
