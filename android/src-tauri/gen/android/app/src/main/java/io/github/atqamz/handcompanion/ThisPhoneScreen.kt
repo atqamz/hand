@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +79,7 @@ fun ThisPhoneScreen(
   onForget: () -> Unit,
   onSettings: () -> Unit
 ) {
+  val uri = LocalUriHandler.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
     Row(
       Modifier.fillMaxWidth().height(56.dp).padding(end = 16.dp),
@@ -130,6 +132,11 @@ fun ThisPhoneScreen(
         Section("About")
         Line("This Companion's ID", phone.phoneId ?: "unknown", monoDetail = true)
         Line("Hand's Companion ${phone.app}", phone.core?.let { "core $it" })
+        phone.update?.let { version ->
+          Line("Version $version is out", "This is ${phone.app}. Get $version from the release page.") {
+            Action("Release page", { uri.openUri(releasePage(version)) })
+          }
+        }
       }
     }
   }

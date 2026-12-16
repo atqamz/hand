@@ -597,6 +597,7 @@ class HandActivity : ComponentActivity() {
               phone = false
             }
             BackHandler(onBack = leave)
+            LaunchedEffect(Unit) { model.checkApp() }
             ThisPhoneScreen(
               thisPhone(state, BuildConfig.VERSION_NAME),
               leave,
