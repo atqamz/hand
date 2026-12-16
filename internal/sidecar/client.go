@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"sync"
 	"time"
 
+	"github.com/atqamz/hand/internal/lazy"
 	"github.com/atqamz/hand/internal/proc"
 )
 
@@ -24,11 +24,11 @@ const (
 var (
 	ErrClientOptions = errors.New("hand-iroh client options")
 
-	hostID        = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	relayValue    = regexp.MustCompile(`^(default|none|https?://[!-~]{1,200})$`)
-	loopbackAddr  = regexp.MustCompile(`^127\.0\.0\.1:[0-9]{1,5}$`)
-	listeningLine = regexp.MustCompile(`^listening addr=(127\.0\.0\.1:[0-9]{1,5}) id=([0-9a-f]{64})$`)
-	linkLine      = regexp.MustCompile(`^state (connecting|connected|busy|unreachable|board_down|lost)$`)
+	hostID        = lazy.MustCompile(`^[0-9a-f]{64}$`)
+	relayValue    = lazy.MustCompile(`^(default|none|https?://[!-~]{1,200})$`)
+	loopbackAddr  = lazy.MustCompile(`^127\.0\.0\.1:[0-9]{1,5}$`)
+	listeningLine = lazy.MustCompile(`^listening addr=(127\.0\.0\.1:[0-9]{1,5}) id=([0-9a-f]{64})$`)
+	linkLine      = lazy.MustCompile(`^state (connecting|connected|busy|unreachable|board_down|lost)$`)
 )
 
 type ClientStatus struct {

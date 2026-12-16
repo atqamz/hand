@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/atqamz/hand/internal/desktop/kit"
+	"github.com/atqamz/hand/internal/inbox"
 )
 
 const awayBy = 48
@@ -238,7 +239,7 @@ func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, column flo
 	}
 	for _, e := range a.Timeline.Entries {
 		for _, s := range e.Shots {
-			if s.Image && !s.Missing && inboxName.MatchString(s.Name) {
+			if s.Image && !s.Missing && inbox.Stored.MatchString(s.Name) {
 				a.shotFor(s.Name)
 			}
 		}

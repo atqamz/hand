@@ -1,10 +1,11 @@
 package harness
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
 type Permission struct {
@@ -18,18 +19,18 @@ type Permission struct {
 }
 
 var (
-	optionLine  = regexp.MustCompile(`^(?:[❯›]\s*)?([1-9])\.\s+(.+?)$`)
-	ruleLine    = regexp.MustCompile(`^[─━]{10,}\s*$`)
-	dashRule    = regexp.MustCompile(`^\s*╌{10,}\s*$`)
-	boxEdge     = regexp.MustCompile(`^\s*[│┃]|\s*[│┃]?\s*$`)
-	autoDenyRun = regexp.MustCompile(`deny this request in \d+:\d{2}`)
-	alwaysText  = regexp.MustCompile(`^Yes, and (?:don't|don’t) ask again for: (.+) \*$`)
-	patternText = regexp.MustCompile(`^[A-Za-z0-9_./=@%+-]+(?: [A-Za-z0-9_./=@%+-]+)*$`)
-	questionRun = regexp.MustCompile(`^Do you want `)
-	unreviewed  = regexp.MustCompile(`cannot be shown in full|cannot be reviewed`)
-	tipLine     = regexp.MustCompile(`^\s*Tip:`)
-	footerMark  = regexp.MustCompile(`Tab to amend|\(esc\)\s*$`)
-	otherDialog = regexp.MustCompile(`^(?:(?:New MCP server found|\d+ new MCP servers found) in this project\b|Exit plan mode\?|Allow external CLAUDE\.md file imports\?)`)
+	optionLine  = lazy.MustCompile(`^(?:[❯›]\s*)?([1-9])\.\s+(.+?)$`)
+	ruleLine    = lazy.MustCompile(`^[─━]{10,}\s*$`)
+	dashRule    = lazy.MustCompile(`^\s*╌{10,}\s*$`)
+	boxEdge     = lazy.MustCompile(`^\s*[│┃]|\s*[│┃]?\s*$`)
+	autoDenyRun = lazy.MustCompile(`deny this request in \d+:\d{2}`)
+	alwaysText  = lazy.MustCompile(`^Yes, and (?:don't|don’t) ask again for: (.+) \*$`)
+	patternText = lazy.MustCompile(`^[A-Za-z0-9_./=@%+-]+(?: [A-Za-z0-9_./=@%+-]+)*$`)
+	questionRun = lazy.MustCompile(`^Do you want `)
+	unreviewed  = lazy.MustCompile(`cannot be shown in full|cannot be reviewed`)
+	tipLine     = lazy.MustCompile(`^\s*Tip:`)
+	footerMark  = lazy.MustCompile(`Tab to amend|\(esc\)\s*$`)
+	otherDialog = lazy.MustCompile(`^(?:(?:New MCP server found|\d+ new MCP servers found) in this project\b|Exit plan mode\?|Allow external CLAUDE\.md file imports\?)`)
 )
 
 const routineNote = "This command requires approval"

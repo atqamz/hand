@@ -1,16 +1,17 @@
 package harness
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
 const QuestionPrefix = "question"
 
 var (
-	codexQuestion  = regexp.MustCompile(`(?m)^[ \t]*\?[ \t]+\d+[ \t]+questions?\b`)
-	queuedHeader   = regexp.MustCompile(`^\W*Queued follow-up inputs\b`)
-	questionBullet = regexp.MustCompile(`^[•●\-*\s]+`)
+	codexQuestion  = lazy.MustCompile(`(?m)^[ \t]*\?[ \t]+\d+[ \t]+questions?\b`)
+	queuedHeader   = lazy.MustCompile(`^\W*Queued follow-up inputs\b`)
+	questionBullet = lazy.MustCompile(`^[•●\-*\s]+`)
 )
 
 const questionMax = 200

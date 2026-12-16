@@ -12,21 +12,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/agydb"
+	"github.com/atqamz/hand/internal/lazy"
 	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/state"
 )
 
 var (
-	uuidPattern    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	sessionPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
-	opencodeID     = regexp.MustCompile(`^ses_hand[0-9a-f]{26}$`)
+	uuidPattern    = lazy.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	sessionPattern = lazy.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+	opencodeID     = lazy.MustCompile(`^ses_hand[0-9a-f]{26}$`)
 )
 
 func SupervisorArgv(bin string, s Spec, session, prompt, dir string, resume bool) ([]string, error) {

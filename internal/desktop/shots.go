@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop/kit"
+	"github.com/atqamz/hand/internal/inbox"
 )
 
 const shotRetry = 30 * time.Second
@@ -46,7 +47,7 @@ func (a *App) shot(c *ui.Context, k kit.Colors, key string, s Shot) {
 		meta += " · " + s.Size
 	}
 	switch {
-	case s.Missing || !inboxName.MatchString(s.Name):
+	case s.Missing || !inbox.Stored.MatchString(s.Name):
 		kit.SentFile(c, k, key, s.Kind, label, "no longer in inbox/", true)
 	case s.Image && a.shotFor(s.Name).bmp != nil:
 		if kit.SentPicture(c, k, key, a.shots[s.Name].bmp, label) {

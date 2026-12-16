@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
 var commandCodeTimeout = 15 * time.Second
 
-var commandCodeModelLine = regexp.MustCompile(`^(\S+) {2,}(\S.*)$`)
+var commandCodeModelLine = lazy.MustCompile(`^(\S+) {2,}(\S.*)$`)
 
 var commandCodeLister = lister{
 	ttl:      6 * time.Hour,

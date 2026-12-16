@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -20,13 +21,65 @@ const (
 	mark      = ".pruned"
 )
 
-const StoredExpr = `[0-9]{8}-[0-9]{6}-[0-9]+(?:\.(?:png|jpg|webp|gif)|-[\p{L}\p{M}\p{N}_][\p{L}\p{M}\p{N}._-]{0,79})`
-
 var (
-	Stored = regexp.MustCompile(`^` + StoredExpr + `$`)
-	Name   = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9]+(-.+|\.[A-Za-z0-9]+)$`)
-	days   = regexp.MustCompile(`^[1-9][0-9]{0,3}d$`)
+	Name = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9]+(-.+|\.[A-Za-z0-9]+)$`)
+	days = regexp.MustCompile(`^[1-9][0-9]{0,3}d$`)
 )
+
+type storedName struct{}
+
+func (storedName) MatchString(name string) bool {
+	if len(name) < 19 {
+		return false
+	}
+	for i := range 8 {
+		if name[i] < '0' || name[i] > '9' {
+			return false
+		}
+	}
+	if name[8] != '-' {
+		return false
+	}
+	for i := 9; i < 15; i++ {
+		if name[i] < '0' || name[i] > '9' {
+			return false
+		}
+	}
+	if name[15] != '-' {
+		return false
+	}
+	i := 16
+	for i < len(name) && name[i] >= '0' && name[i] <= '9' {
+		i++
+	}
+	if i == 16 || i == len(name) {
+		return false
+	}
+	rest := name[i:]
+	if rest[0] == '.' {
+		return rest == ".png" || rest == ".jpg" || rest == ".webp" || rest == ".gif"
+	}
+	if rest[0] != '-' {
+		return false
+	}
+	label := rest[1:]
+	if len(label) == 0 || len(label) > 4*MaxName {
+		return false
+	}
+	n := 0
+	for _, r := range label {
+		n++
+		if n > MaxName {
+			return false
+		}
+		if !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsNumber(r) && r != '_' && !(n > 1 && (r == '.' || r == '-')) {
+			return false
+		}
+	}
+	return n > 0
+}
+
+var Stored storedName
 
 type File struct {
 	Name string

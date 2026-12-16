@@ -3,12 +3,12 @@ package harness
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/atqamz/hand/internal/lazy"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -46,10 +46,10 @@ func BriefBytes(footer, attached, scripts int) int {
 const startingAnyway = "; starting anyway"
 
 var (
-	claudeModel   = regexp.MustCompile(`^(default|opus|sonnet|haiku|fable|claude-[a-z0-9.-]+)(\[1m\])?$`)
-	modelToken    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]#+-]{0,199}$`)
-	opencodeName  = regexp.MustCompile(`^[^\s/#\p{Cc}][^/#\p{Cc}]*/[^\s#\p{Cc}][^#\p{Cc}]*$`)
-	effortToken   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	claudeModel   = lazy.MustCompile(`^(default|opus|sonnet|haiku|fable|claude-[a-z0-9.-]+)(\[1m\])?$`)
+	modelToken    = lazy.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]#+-]{0,199}$`)
+	opencodeName  = lazy.MustCompile(`^[^\s/#\p{Cc}][^/#\p{Cc}]*/[^\s#\p{Cc}][^#\p{Cc}]*$`)
+	effortToken   = lazy.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 	claudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 	ompEfforts    = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"}
 
@@ -266,8 +266,8 @@ func CheckSupervisor(s Spec) error {
 
 var (
 	claudeAliases = []string{"opus", "sonnet", "haiku", "fable"}
-	claudeLegacy  = regexp.MustCompile(`^claude-3(?:-[0-9]+)?-([a-z]+)-`)
-	claudeDated   = regexp.MustCompile(`^-[0-9]{8}$`)
+	claudeLegacy  = lazy.MustCompile(`^claude-3(?:-[0-9]+)?-([a-z]+)-`)
+	claudeDated   = lazy.MustCompile(`^-[0-9]{8}$`)
 )
 
 func Resolves(requested, served string) bool {
