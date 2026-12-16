@@ -20,7 +20,6 @@ const (
 )
 
 var (
-	shotName  = regexp.MustCompile(`^` + inbox.StoredExpr + `$`)
 	imageExt  = inbox.ImageExt
 	shotTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 	imageLike = inbox.ImageLike
@@ -47,7 +46,7 @@ func attachKind(name string) string {
 
 func (b *Board) serveInbox(w http.ResponseWriter, r *http.Request, notFound func()) {
 	name := r.PathValue("name")
-	if !shotName.MatchString(name) {
+	if !inbox.Stored.MatchString(name) {
 		notFound()
 		return
 	}
@@ -105,7 +104,7 @@ func shotMatcher(dir string) *regexp.Regexp {
 	if re, ok := shotMatchers.Load(dir); ok {
 		return re.(*regexp.Regexp)
 	}
-	re := regexp.MustCompile(`\[(image|file)(?: ([1-9][0-9]{0,3}))?: ` + shotPrefix(dir, filepath.Separator == '\\') + `(` + inbox.StoredExpr + `)\]`)
+	re := regexp.MustCompile(`\[(image|file)(?: ([1-9][0-9]{0,3}))?: ` + shotPrefix(dir, filepath.Separator == '\\') + `([^\]\n]+)\]`)
 	shotMatchers.Store(dir, re)
 	return re
 }
@@ -118,7 +117,11 @@ func shots(text, home, base string) (string, []attachment) {
 	whole := make([]bool, len(lines))
 	reserved := map[int]bool{}
 	for i, line := range lines {
-		locs[i] = re.FindAllStringSubmatchIndex(line, -1)
+		for _, m := range re.FindAllStringSubmatchIndex(line, -1) {
+			if inbox.Stored.MatchString(line[m[6]:m[7]]) {
+				locs[i] = append(locs[i], m)
+			}
+		}
 		whole[i] = len(locs[i]) == 1 && strings.TrimSpace(line[:locs[i][0][0]]) == "" && strings.TrimSpace(line[locs[i][0][1]:]) == ""
 		for _, m := range locs[i] {
 			if m[4] >= 0 {

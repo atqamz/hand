@@ -8,11 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 
+	"github.com/atqamz/hand/internal/lazy"
 	"github.com/atqamz/hand/internal/redact"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -30,9 +30,9 @@ type MCPSetInfo struct {
 }
 
 var (
-	mcpEnvRef   = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
-	mcpWholeRef = regexp.MustCompile(`^(?:\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*)$`)
-	mcpSafeName = regexp.MustCompile(`^[A-Za-z0-9_.@:/ -]{1,64}$`)
+	mcpEnvRef   = lazy.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
+	mcpWholeRef = lazy.MustCompile(`^(?:\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*)$`)
+	mcpSafeName = lazy.MustCompile(`^[A-Za-z0-9_.@:/ -]{1,64}$`)
 )
 
 func MCPName(name, standIn string) string {

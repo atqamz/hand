@@ -96,7 +96,7 @@ func (b *Board) apiAttach(w http.ResponseWriter, text string, names []string) (s
 	dir := filepath.Join(b.o.Home, "inbox")
 	refs := make([]string, len(names))
 	for i, name := range names {
-		if !shotName.MatchString(name) {
+		if !inbox.Stored.MatchString(name) {
 			b.apiFail(w, http.StatusBadRequest, "bad_request", "an attachment must be the name of a file in inbox/, as POST /inbox answered it")
 			return "", false
 		}

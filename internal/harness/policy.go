@@ -9,13 +9,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/inbox"
+	"github.com/atqamz/hand/internal/lazy"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -161,7 +161,7 @@ var DefaultRetention = Retention{Worktrees: 7 * 24 * time.Hour, WarnSize: 20 << 
 
 const retentionForm = `retention must be "off" or {"worktrees": "7d", "warn_size": "20GB", "warn_days": "30d"}, each value or "off"`
 
-var sizeText = regexp.MustCompile(`^([1-9][0-9]{0,5})(MB|GB|TB)$`)
+var sizeText = lazy.MustCompile(`^([1-9][0-9]{0,5})(MB|GB|TB)$`)
 
 func (r *Retention) UnmarshalJSON(b []byte) error {
 	var word string

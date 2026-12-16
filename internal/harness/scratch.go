@@ -6,14 +6,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
-var scratchKey = regexp.MustCompile(`^(-.*worktrees)-(f[0-9a-f]{12})-(t[0-9]+-a[0-9]+)$`)
+var scratchKey = lazy.MustCompile(`^(-.*worktrees)-(f[0-9a-f]{12})-(t[0-9]+-a[0-9]+)$`)
 
 func claudeScratchRoots(goos string, getenv func(string) string, uid int) []string {
 	if uid < 0 {

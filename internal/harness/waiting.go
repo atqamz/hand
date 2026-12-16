@@ -1,16 +1,17 @@
 package harness
 
 import (
-	"regexp"
 	"strings"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
 var (
-	waitingChoice = regexp.MustCompile(`^(?:[❯›>]\s*)?(?:[1-9]\.\s+\S|(?:Yes|No)(?:,|$)|Trust and continue|Trust this folder|Continue\b|Cancel\b|Quit\b|Enter\b|Esc\b)`)
-	waitingAction = regexp.MustCompile(`^(?:Allow once|Allow always|Always allow|Approve|Deny|Reject)\b`)
-	waitingAsk    = regexp.MustCompile(`\?\s*$`)
-	waitingTrust  = regexp.MustCompile(`(?:Quick safety check:|trust this folder\?|Do you trust .*\?)`)
-	waitingFooter = regexp.MustCompile(`(?i)(Enter to confirm|Enter to select|Enter continue|Esc to cancel|Esc to close|Tab to amend|Press enter)`)
+	waitingChoice = lazy.MustCompile(`^(?:[❯›>]\s*)?(?:[1-9]\.\s+\S|(?:Yes|No)(?:,|$)|Trust and continue|Trust this folder|Continue\b|Cancel\b|Quit\b|Enter\b|Esc\b)`)
+	waitingAction = lazy.MustCompile(`^(?:Allow once|Allow always|Always allow|Approve|Deny|Reject)\b`)
+	waitingAsk    = lazy.MustCompile(`\?\s*$`)
+	waitingTrust  = lazy.MustCompile(`(?:Quick safety check:|trust this folder\?|Do you trust .*\?)`)
+	waitingFooter = lazy.MustCompile(`(?i)(Enter to confirm|Enter to select|Enter continue|Esc to cancel|Esc to close|Tab to amend|Press enter)`)
 )
 
 const waitingBottom = 8

@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/lazy"
 	"github.com/atqamz/hand/internal/proc"
 )
 
@@ -44,8 +44,8 @@ var (
 )
 
 var (
-	versionLine = regexp.MustCompile(`^hand-iroh (\d+\.\d+\.\d+) iroh \S+$`)
-	readyLine   = regexp.MustCompile(`^ready id=([0-9a-f]{64}) relay=(none|https?://\S{1,200})$`)
+	versionLine = lazy.MustCompile(`^hand-iroh (\d+\.\d+\.\d+) iroh \S+$`)
+	readyLine   = lazy.MustCompile(`^ready id=([0-9a-f]{64}) relay=(none|https?://\S{1,200})$`)
 )
 
 type Status struct{ State, ID, Relay, Reason string }

@@ -8,10 +8,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/atqamz/hand/internal/lazy"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -22,11 +22,11 @@ const (
 )
 
 var (
-	codexBareName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-	codexWholeVar = regexp.MustCompile(`^(?:\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*))$`)
-	codexBearer   = regexp.MustCompile(`^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
-	codexEnvKey   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	codexVarStart = regexp.MustCompile(`\$[A-Za-z_{]`)
+	codexBareName = lazy.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	codexWholeVar = lazy.MustCompile(`^(?:\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*))$`)
+	codexBearer   = lazy.MustCompile(`^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
+	codexEnvKey   = lazy.MustCompile(`^[A-Za-z0-9_-]+$`)
+	codexVarStart = lazy.MustCompile(`\$[A-Za-z_{]`)
 )
 
 func MCPMode(harness string) string {
