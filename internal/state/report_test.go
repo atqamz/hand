@@ -338,7 +338,7 @@ func TestATurnEndAfterTheMoveOutOfQuietIsIdle(t *testing.T) {
 func TestWakeEventsLeaveOutWhatTheSupervisorAlreadyHandled(t *testing.T) {
 	s, _ := openTest(t)
 	ctx := context.Background()
-	kinds := []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.long", "attempt.reported", "attempt.exited", "attempt.interrupted"}
+	kinds := []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted"}
 	wakes := func() string {
 		events, err := s.WakeEventsAfter(ctx, 0, kinds, 50)
 		if err != nil {
@@ -363,7 +363,7 @@ func TestWakeEventsLeaveOutWhatTheSupervisorAlreadyHandled(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := wakes()
-	for _, want := range []string{"attempt.blocked a1: x", "attempt.limited a1: x", "attempt.long a1: x", "attempt.quiet a1:", "attempt.reported a1: r1 done"} {
+	for _, want := range []string{"attempt.blocked a1: x", "attempt.limited a1: x", "attempt.quiet a1:", "attempt.reported a1: r1 done"} {
 		if !strings.Contains(live, want) {
 			t.Fatalf("a live attempt's wakes lack %q: %q", want, live)
 		}
@@ -384,7 +384,7 @@ func TestWakeEventsLeaveOutWhatTheSupervisorAlreadyHandled(t *testing.T) {
 
 func wakeLines(t *testing.T, s *Store) string {
 	t.Helper()
-	kinds := []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.long", "attempt.exited", "attempt.interrupted"}
+	kinds := []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.exited", "attempt.interrupted"}
 	events, err := s.WakeEventsAfter(context.Background(), 0, kinds, 50)
 	if err != nil {
 		t.Fatal(err)

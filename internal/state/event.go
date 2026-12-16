@@ -319,7 +319,7 @@ func (s *Store) TouchedAfter(ctx context.Context, after int64, limit int) ([]int
 	return ids, total, rows.Err()
 }
 
-var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.long", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired"}
+var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired"}
 
 func (s *Store) NewestEventsAfter(ctx context.Context, after int64, first []string, limit int) ([]Event, int, int, error) {
 	if limit < 1 {
@@ -355,7 +355,7 @@ func (s *Store) EventsAfter(ctx context.Context, after int64, kinds []string, li
 }
 
 const staleWake = ` AND NOT EXISTS (SELECT 1 FROM attempt a WHERE event.kind LIKE 'attempt.%' AND event.detail LIKE 'a%' AND a.id = CAST(substr(event.detail, 2) AS INTEGER) AND (
-	(event.kind IN ('attempt.blocked', 'attempt.long') OR event.kind = 'attempt.quiet' AND event.detail NOT LIKE 'a%: api error: %') AND a.status NOT IN ('launching', 'running')
+	(event.kind = 'attempt.blocked' OR event.kind = 'attempt.quiet' AND event.detail NOT LIKE 'a%: api error: %') AND a.status NOT IN ('launching', 'running')
 	OR event.kind IN ('attempt.limited', 'attempt.quiet') AND (a.status = 'stopped' OR a.cleaned_at != '')
 	OR event.kind IN ('attempt.exited', 'attempt.interrupted', 'attempt.failed') AND a.cleaned_at != ''))`
 
