@@ -124,6 +124,105 @@ func countImport(t *testing.T, home, query string) int {
 	return n
 }
 
+func TestImportFleetTwoDestinationsImportOnce(t *testing.T) {
+	fx := newImportStateFixture(t)
+	otherHome := t.TempDir()
+	otherStore, err := Open(filepath.Join(otherHome, "hand.db"), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := otherStore.CreateFleet(context.Background(), "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := otherStore.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportFleet(context.Background(), fx.options()); err != nil {
+		t.Fatal(err)
+	}
+	opts := fx.options()
+	opts.DestID = other.ID
+	opts.DestHome = otherHome
+	if _, err := ImportFleet(context.Background(), opts); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "marker") {
+		t.Fatalf("second destination: %v", err)
+	}
+	if n := countImport(t, otherHome, `SELECT count(*) FROM task`); n != 0 {
+		t.Fatalf("second destination tasks = %d, want 0", n)
+	}
+	if body, err := os.ReadFile(ImportMarker(fx.srcHome)); err != nil || !strings.Contains(string(body), fx.dstID) {
+		t.Fatalf("marker = %q, %v", body, err)
+	}
+}
+
+func TestImportFleetRefusesAPendingMarkerForAnotherDestination(t *testing.T) {
+	fx := newImportStateFixture(t)
+	otherHome := t.TempDir()
+	otherStore, err := Open(filepath.Join(otherHome, "hand.db"), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := otherStore.CreateFleet(context.Background(), "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := otherStore.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ImportMarker(fx.srcHome), []byte("pending "+other.ID+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportFleet(context.Background(), fx.options()); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "pending") || !strings.Contains(err.Error(), other.ID) {
+		t.Fatalf("pending marker: %v", err)
+	}
+	if n := countImport(t, fx.dstHome, `SELECT count(*) FROM task`); n != 0 {
+		t.Fatalf("tasks imported into the refused destination: %d", n)
+	}
+	opts := fx.options()
+	opts.DestID = other.ID
+	opts.DestHome = otherHome
+	if _, err := ImportFleet(context.Background(), opts); err != nil {
+		t.Fatalf("same destination pending import: %v", err)
+	}
+	body, err := os.ReadFile(ImportMarker(fx.srcHome))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "pending") || !strings.Contains(string(body), other.ID) {
+		t.Fatalf("marker was not finalized: %q", body)
+	}
+}
+
+func TestImportFleetRollbackRemovesPendingMarker(t *testing.T) {
+	fx := newImportStateFixture(t)
+	src, err := Open(filepath.Join(fx.srcHome, "hand.db"), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.db.Exec(`UPDATE task SET title = 'unimportable' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dst, err := Open(filepath.Join(fx.dstHome, "hand.db"), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.db.Exec(`CREATE TRIGGER fail_import BEFORE INSERT ON task WHEN NEW.title = 'unimportable' BEGIN SELECT RAISE(ABORT, 'import failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := dst.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportFleet(context.Background(), fx.options()); err == nil {
+		t.Fatal("import succeeded despite the trigger")
+	}
+	if _, err := os.Stat(ImportMarker(fx.srcHome)); !os.IsNotExist(err) {
+		t.Fatalf("rollback left the pending marker: %v", err)
+	}
+}
+
 func TestImportFleetRechecksTheMarkerInsideTheTransaction(t *testing.T) {
 	fx := newImportStateFixture(t)
 	if err := os.WriteFile(ImportMarker(fx.srcHome), []byte("elsewhere\n"), 0o600); err != nil {
