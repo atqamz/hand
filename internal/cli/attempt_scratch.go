@@ -75,7 +75,7 @@ type scratchDir struct {
 	newest time.Time
 }
 
-func scanScratch(paths []string, older time.Duration) []scratchDir {
+func scanScratch(paths []string, older time.Duration, now time.Time) []scratchDir {
 	var out []scratchDir
 	for _, p := range paths {
 		if _, err := os.Lstat(p); err != nil {
@@ -96,7 +96,7 @@ func scanScratch(paths []string, older time.Duration) []scratchDir {
 			}
 			return nil
 		})
-		if time.Since(d.newest) >= older {
+		if older <= 0 || now.Sub(d.newest) >= older {
 			out = append(out, d)
 		}
 	}
@@ -119,13 +119,37 @@ func (r *runner) leftovers(name, worktree string) []string {
 
 func removeScratch(dirs []scratchDir) (removed []scratchDir, warns []string) {
 	for _, d := range dirs {
-		if err := os.RemoveAll(d.path); err != nil {
+		err := os.RemoveAll(d.path)
+		if err != nil {
+			relaxScratch(d.path)
+			err = os.RemoveAll(d.path)
+		}
+		if err != nil {
 			warns = append(warns, "scratch not removed: "+err.Error())
 		} else {
 			removed = append(removed, d)
 		}
 	}
 	return removed, warns
+}
+
+func relaxScratch(dir string) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	_ = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || info.Mode().Perm()&0o200 != 0 {
+			return nil
+		}
+		_ = root.Chmod(name, info.Mode().Perm()|0o200)
+		return nil
+	})
 }
 
 func cmdAttemptGC(r *runner, args []string) error {
@@ -156,7 +180,7 @@ func cmdAttemptGC(r *runner, args []string) error {
 		return slices.Contains(running, p)
 	})
 	orphans = append(orphans, r.scratchOrphans(live)...)
-	dirs := scanScratch(orphans, *older)
+	dirs := scanScratch(orphans, *older, time.Now())
 	var warns []string
 	if *apply {
 		dirs, warns = removeScratch(dirs)

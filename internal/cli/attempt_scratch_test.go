@@ -230,10 +230,103 @@ func undeletable(t *testing.T, scratch string) {
 	if err := os.WriteFile(filepath.Join(sub, "f"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(sub, 0o500); err != nil {
+	if err := os.Chmod(sub, 0o000); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
+}
+
+func moduleCache(t *testing.T, root string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a Unix user that cannot delete a read-only subtree")
+	}
+	mod := filepath.Join(root, "gopath", "pkg", "mod", "example.com", "x@v1")
+	if err := os.MkdirAll(mod, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mod, "f"), []byte("0123456789"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{
+		filepath.Join(root, "gopath"),
+		filepath.Join(root, "gopath", "pkg"),
+		filepath.Join(root, "gopath", "pkg", "mod"),
+		filepath.Join(root, "gopath", "pkg", "mod", "example.com"),
+		mod,
+	} {
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+			if err == nil && e.IsDir() {
+				_ = os.Chmod(p, 0o755)
+			}
+			return nil
+		})
+	})
+}
+
+func TestCleanRemovesAReadOnlyModuleCacheTree(t *testing.T) {
+	fx := newScratchFixture(t)
+	fx.start()
+	wt := fx.h.worktree("t1-a1")
+	eventually(t, func() bool { return exists(scratchOf(fx.h, wt)) })
+	fx.h.ok("attempt", "stop", "a1")
+	scratch := scratchOf(fx.h, wt)
+	moduleCache(t, scratch)
+	out := fx.h.ok("attempt", "clean", "a1")
+	if strings.Contains(out, "warn:") || !strings.Contains(out, "scratch_removed[1]{path,bytes}") {
+		t.Fatalf("clean = %q", out)
+	}
+	if exists(scratch) {
+		t.Fatal("read-only module cache scratch stayed")
+	}
+}
+
+func TestGCApplyRemovesAReadOnlyModuleCacheTree(t *testing.T) {
+	t.Parallel()
+	fx := newScratchFixture(t)
+	orphan := fx.scratch(fx.h.worktree("t5-a9"))
+	moduleCache(t, orphan)
+	out := fx.h.ok("attempt", "gc", "--apply")
+	if strings.Contains(out, "warn:") || !strings.Contains(out, orphan+",20") {
+		t.Fatalf("gc --apply = %q", out)
+	}
+	if exists(orphan) {
+		t.Fatal("read-only module cache scratch stayed")
+	}
+}
+
+func TestScratchCleanupDoesNotFollowASymlinkOutOfIt(t *testing.T) {
+	fx := newScratchFixture(t)
+	fx.start()
+	wt := fx.h.worktree("t1-a1")
+	eventually(t, func() bool { return exists(scratchOf(fx.h, wt)) })
+	fx.h.ok("attempt", "stop", "a1")
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.Mkdir(outside, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(outside, 0o755) })
+	scratch := scratchOf(fx.h, wt)
+	if err := os.Symlink(outside, filepath.Join(scratch, "link")); err != nil {
+		t.Skip("symlinks are not available: " + err.Error())
+	}
+	moduleCache(t, scratch)
+	out := fx.h.ok("attempt", "clean", "a1")
+	if strings.Contains(out, "warn:") || exists(scratch) {
+		t.Fatalf("clean = %q, scratch exists = %v", out, exists(scratch))
+	}
+	info, err := os.Lstat(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o555 {
+		t.Fatalf("symlink target mode = %o, want 555", info.Mode().Perm())
+	}
 }
 
 func TestGCApplyRemovesWhatItCanAndWarnsOnTheRest(t *testing.T) {
