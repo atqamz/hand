@@ -350,6 +350,53 @@ func TestSupervisorFreshStartKeepsPendingWakes(t *testing.T) {
 	}
 }
 
+func TestSupervisorStartKeepsPendingWakes(t *testing.T) {
+	fx := newAttemptFixture(t)
+	startClaudeSupervisor(fx.h)
+	fx.h.ok("decision", "ask", "t1", "Keep it?")
+	fx.h.ok("decision", "answer", "d1", "yes")
+	cursor := wakeCursor(t, fx.h)
+	fx.h.ok("supervisor", "stop")
+	fx.h.ok("supervisor", "start")
+	if got := wakeCursor(t, fx.h); got != cursor {
+		t.Fatalf("wake_cursor = %d, want the old %d", got, cursor)
+	}
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "idle", "" })
+	stop := startWatch(t, fx, "--every", "1h")
+	eventually(t, func() bool { return len(fx.rt.prompts()) == 1 })
+	stop()
+	if wake := fx.rt.prompts()[0]; !strings.HasPrefix(wake, "[hand v1 wake]\n") || !strings.Contains(wake, "\ndecision.answered d1 (t1 \"Fix login\")") {
+		t.Fatalf("wake = %q", wake)
+	}
+}
+
+func TestSwitchingHarnessKeepsPendingWakes(t *testing.T) {
+	fx := newAttemptFixture(t)
+	startClaudeSupervisor(fx.h)
+	cursor := wakeCursor(t, fx.h)
+	fx.h.ok("wake", "--after", "30m", "--note", "check PR 909")
+	fx.h.advance(30 * time.Minute)
+	st := openStore(t, fx.h)
+	fired, err := st.FireTimers(context.Background())
+	if err != nil || len(fired) != 1 {
+		t.Fatalf("fire = %q, %v", fired, err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "idle", "" })
+	fx.h.ok("supervisor", "switch", "--harness", "opencode")
+	if got := wakeCursor(t, fx.h); got != cursor {
+		t.Fatalf("wake_cursor = %d, want the old %d", got, cursor)
+	}
+	stop := startWatch(t, fx, "--every", "1h")
+	eventually(t, func() bool { return len(fx.rt.prompts()) == 1 })
+	stop()
+	if wake := fx.rt.prompts()[0]; !strings.HasPrefix(wake, "[hand v1 wake]\n") || !strings.Contains(wake, "\ntimer.fired w1: check PR 909") {
+		t.Fatalf("wake = %q", wake)
+	}
+}
+
 func TestSupervisorResumeStartsFreshAfterASecondMove(t *testing.T) {
 	h, rt := newMovedSupervisorFixture(t)
 	origin := h.home
