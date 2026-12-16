@@ -81,9 +81,7 @@ func cmdFleetImport(r *runner, args []string) error {
 		defer release()
 	}
 	marker := state.ImportMarker(src.Home)
-	if _, err := os.Stat(marker); err == nil {
-		return fmt.Errorf("%w: fleet %s was already imported (marker %s)", state.ErrConflict, src.ID, marker)
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	if err := state.CheckImportMarker(src.Home, src.ID, dst.ID); err != nil {
 		return err
 	}
 	recorded, err := state.ImportRecorded(ctx, dst.Home, src.ID)
@@ -119,7 +117,7 @@ func cmdFleetImport(r *runner, args []string) error {
 		}
 	}
 	res, err := state.ImportFleet(ctx, state.ImportOptions{SourceID: src.ID, SourceHome: src.Home, DestID: dst.ID, DestHome: dst.Home, DryRun: *dry})
-	if err != nil {
+	if err != nil && !res.Committed {
 		return err
 	}
 	if *dry {
@@ -131,16 +129,12 @@ func cmdFleetImport(r *runner, args []string) error {
 		}
 		return printErr
 	}
-	printErr := printImportDatabase(r, src, dst, false, res, marker)
-	writeErr := writeImportMarker(marker, dst.ID, res)
 	files := importContent(src.Home, dst.Home, src.ID, res, false)
+	printErr := printImportDatabase(r, src, dst, false, res, marker)
 	printErr = errors.Join(printErr, printImportFiles(r, files))
-	var done error
-	switch {
-	case writeErr != nil:
-		done = fmt.Errorf("the database import committed, but the source marker failed: %w", writeErr)
-	case len(files.Failed) > 0:
-		done = fmt.Errorf("the database import committed, but %d file(s) failed to copy", len(files.Failed))
+	done := err
+	if len(files.Failed) > 0 {
+		done = errors.Join(done, fmt.Errorf("the database import committed, but %d file(s) failed to copy", len(files.Failed)))
 	}
 	return errors.Join(done, printErr)
 }
@@ -172,16 +166,6 @@ func sameHome(a, b string) bool {
 	}
 	y, err := os.Stat(b)
 	return err == nil && os.SameFile(x, y)
-}
-
-func writeImportMarker(path, destID string, res state.ImportResult) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, werr := fmt.Fprintf(f, "%s projects %d tasks %d offset %d text %s\n", destID, addedProjects(res), taskCount(res), res.Offset, res.TextSHA256)
-	cerr := f.Close()
-	return errors.Join(werr, cerr)
 }
 
 func addedProjects(res state.ImportResult) int {
