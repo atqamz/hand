@@ -76,18 +76,9 @@ func cmdTaskParent(r *runner, args []string) error {
 	fs := flags("task parent")
 	parent := fs.String("parent", "", "task this one belongs under")
 	root := fs.Bool("root", false, "make it a root task")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
-	}
-	pos := fs.Args()
-	if len(pos) > 0 {
-		if err := fs.Parse(pos[1:]); err != nil {
-			return helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
-		}
-		pos = append(pos[:1:1], fs.Args()...)
-	}
-	if len(pos) != 1 {
-		return usageError{fmt.Sprintf("%s: want 1 argument(s) after flags, got %d", fs.Name(), len(pos))}
+	pos, err := parse(fs, args, 1)
+	if err != nil {
+		return err
 	}
 	if (*parent == "") == !*root {
 		return usageError{"task parent: give exactly one of --parent tM or --root"}
@@ -125,18 +116,9 @@ func cmdTaskEdit(r *runner, args []string) error {
 	fs := flags("task edit")
 	title := fs.String("title", "", "new title")
 	goal := fs.String("goal", "", "new goal; empty clears it")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
-	}
-	pos := fs.Args()
-	if len(pos) > 0 {
-		if err := fs.Parse(pos[1:]); err != nil {
-			return helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
-		}
-		pos = append(pos[:1:1], fs.Args()...)
-	}
-	if len(pos) != 1 {
-		return usageError{fmt.Sprintf("%s: want 1 argument(s) after flags, got %d", fs.Name(), len(pos))}
+	pos, err := parse(fs, args, 1)
+	if err != nil {
+		return err
 	}
 	var newTitle, newGoal *string
 	fs.Visit(func(f *flag.Flag) {
@@ -402,18 +384,9 @@ func transitionCommand(name, to string) handler {
 				return nil
 			})
 		}
-		if err := fs.Parse(args); err != nil {
-			return helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
-		}
-		pos := fs.Args()
-		if len(pos) > 0 {
-			if err := fs.Parse(pos[1:]); err != nil {
-				return helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
-			}
-			pos = append(pos[:1:1], fs.Args()...)
-		}
-		if len(pos) != 1 {
-			return usageError{fmt.Sprintf("%s: want 1 argument(s) after flags, got %d", fs.Name(), len(pos))}
+		pos, err := parse(fs, args, 1)
+		if err != nil {
+			return err
 		}
 		id, err := parseID("t", pos[0])
 		if err != nil {
@@ -619,10 +592,10 @@ func (r *runner) fileRows(d *toon.Doc, files []state.TaskFile) {
 
 func (r *runner) taskFileChange(name string, args []string, mustExist bool, apply func(context.Context, *state.Store, int64, []string) (int, error)) error {
 	fs := flags("task " + name)
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	pos := fs.Args()
 	if len(pos) < 2 {
 		return usageError{fmt.Sprintf("usage: hand task %s tN FILE...; FILE is a name in inbox/, or an absolute path (attach copies a file outside inbox/ into it)", name)}
 	}

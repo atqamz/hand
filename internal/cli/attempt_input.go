@@ -136,17 +136,18 @@ func cmdAttemptKeys(r *runner, args []string) error {
 	revision := fs.Int64("revision", -1, "content revision printed by `hand attempt read`")
 	screen := fs.String("screen", "", "digest of the screen the keys answer; lets a press survive a countdown tick")
 	after := fs.Int64("after", -1, "seq of the last key press the screen showed; refuses when someone pressed since")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("attempt keys: %v", err)})
-	}
-	if fs.NArg() < 2 || *revision < 0 {
-		return usageError{"usage: hand attempt keys --revision N ATTEMPT KEY..."}
-	}
-	id, err := parseID("a", fs.Arg(0))
+	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
-	keys := fs.Args()[1:]
+	if len(pos) < 2 || *revision < 0 {
+		return usageError{"usage: hand attempt keys --revision N ATTEMPT KEY..."}
+	}
+	id, err := parseID("a", pos[0])
+	if err != nil {
+		return err
+	}
+	keys := pos[1:]
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
 		unlock, _, err := r.attemptLock(id, true)
 		if err != nil {

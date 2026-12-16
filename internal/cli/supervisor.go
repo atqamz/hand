@@ -949,13 +949,14 @@ func cmdSupervisorKeys(r *runner, args []string) error {
 	screen := fs.String("screen", "", "digest of the screen the keys answer; lets a press survive a countdown tick")
 	after := fs.Int64("after", -1, "seq of the last key press the screen showed; refuses when someone pressed since")
 	expect := fs.String("expect", "", "the supervisor the operator saw; refuse when another one is running")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("supervisor keys: %v", err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() == 0 || *revision < 0 {
+	if len(pos) == 0 || *revision < 0 {
 		return usageError{"usage: hand supervisor keys --revision N KEY..."}
 	}
-	keys := fs.Args()
+	keys := pos
 	for _, k := range keys {
 		if !slices.Contains(state.SupervisorKeys, k) {
 			return fmt.Errorf("%w: key %q is not allowed; use %s", state.ErrInvalid, k, strings.Join(state.SupervisorKeys, ", "))

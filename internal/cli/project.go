@@ -190,11 +190,12 @@ func cmdProjectNotes(r *runner, args []string) error {
 
 func cmdProjectScripts(r *runner, args []string) error {
 	fs := flags("project scripts")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("project scripts: %v", err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() > 1 {
-		return usageError{fmt.Sprintf("project scripts: want at most 1 argument, got %d", fs.NArg())}
+	if len(pos) > 1 {
+		return usageError{fmt.Sprintf("project scripts: want at most 1 argument, got %d", len(pos))}
 	}
 	st, err := r.store()
 	if err != nil {
@@ -203,8 +204,8 @@ func cmdProjectScripts(r *runner, args []string) error {
 	defer st.Close()
 	ctx := r.ctx()
 	var entries []state.ScriptEntry
-	if fs.NArg() == 1 {
-		name := fs.Arg(0)
+	if len(pos) == 1 {
+		name := pos[0]
 		if name == "" {
 			return usageError{"project scripts: the project name is empty"}
 		}

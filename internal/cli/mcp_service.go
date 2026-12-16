@@ -86,10 +86,11 @@ func mcpPickPort(home string, svc harness.MCPService) (int, error) {
 func cmdMCPServe(r *runner, args []string) error {
 	fs := flags("mcp _serve")
 	file := fs.String("file", "", "the set file that declares the service")
-	if _, err := parse(fs, args, 1); err != nil {
+	pos, err := parse(fs, args, 1)
+	if err != nil {
 		return err
 	}
-	name := fs.Arg(0)
+	name := pos[0]
 	if err := r.needHome(); err != nil {
 		return err
 	}
@@ -518,10 +519,11 @@ func mcpAnyAnswers(ips []net.IP, port int) bool {
 
 func cmdMCPStop(r *runner, args []string) error {
 	fs := flags("mcp stop")
-	if _, err := parse(fs, args, 1); err != nil {
+	pos, err := parse(fs, args, 1)
+	if err != nil {
 		return err
 	}
-	name := fs.Arg(0)
+	name := pos[0]
 	if !state.ValidProjectName(name) {
 		return usageError{"mcp stop: give the name of a shared server, 1-64 of a-z, 0-9 and -"}
 	}

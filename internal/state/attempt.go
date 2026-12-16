@@ -405,13 +405,43 @@ func (s *Store) AttemptScreen(ctx context.Context, id int64) (string, error) {
 }
 
 func (s *Store) Attempts(ctx context.Context, taskID int64, limit int) ([]Attempt, error) {
+	return s.attempts(ctx, taskID, nil, limit)
+}
+
+func (s *Store) AttemptsByStatus(ctx context.Context, taskID int64, statuses []string, limit int) ([]Attempt, error) {
+	return s.attempts(ctx, taskID, statuses, limit)
+}
+
+func (s *Store) attempts(ctx context.Context, taskID int64, statuses []string, limit int) ([]Attempt, error) {
 	if limit < 1 {
 		return nil, fmt.Errorf("%w: limit must be at least 1", ErrInvalid)
 	}
 	q, args := attemptSelect, []any{}
+	var where []string
 	if taskID != 0 {
-		q += ` WHERE task_id = ?`
+		where = append(where, `task_id = ?`)
 		args = append(args, taskID)
+	}
+	if len(statuses) > 0 {
+		parts := make([]string, 0, len(statuses))
+		for _, word := range statuses {
+			switch word {
+			case "live":
+				parts = append(parts, `(status IN (?, ?))`)
+				args = append(args, AttemptLaunching, AttemptRunning)
+			case "stopped":
+				parts = append(parts, `(status NOT IN (?, ?) AND cleaned_at = '')`)
+				args = append(args, AttemptLaunching, AttemptRunning)
+			case "cleaned":
+				parts = append(parts, `cleaned_at != ''`)
+			default:
+				return nil, fmt.Errorf("%w: unknown attempt status %q; want one of live, stopped, cleaned", ErrInvalid, word)
+			}
+		}
+		where = append(where, `(`+strings.Join(parts, " OR ")+`)`)
+	}
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, " AND ")
 	}
 	args = append(args, limit)
 	return s.queryAttempts(ctx, `SELECT * FROM (`+q+` ORDER BY id DESC LIMIT ?) ORDER BY id`, args...)

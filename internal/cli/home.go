@@ -207,11 +207,12 @@ func (r *runner) stillHome() error {
 func cmdInit(r *runner, args []string) error {
 	set := flags("init")
 	name := set.String("name", "", "fleet name people see; default: the folder name")
-	if err := set.Parse(args); err != nil {
-		return helpOr(set, err, usageError{fmt.Sprintf("init: %v", err)})
+	pos, err := parseArgs(set, args)
+	if err != nil {
+		return err
 	}
-	if set.NArg() > 1 {
-		return usageError{fmt.Sprintf("init: want at most one folder, got %d", set.NArg())}
+	if len(pos) > 1 {
+		return usageError{fmt.Sprintf("init: want at most one folder, got %d", len(pos))}
 	}
 	if *name != "" {
 		if err := state.ValidFleetName(*name); err != nil {
@@ -219,8 +220,8 @@ func cmdInit(r *runner, args []string) error {
 		}
 	}
 	dir := r.home
-	if set.NArg() == 1 {
-		dir = set.Arg(0)
+	if len(pos) == 1 {
+		dir = pos[0]
 	}
 	if dir == "" {
 		wd, err := r.getwd()
@@ -229,7 +230,7 @@ func cmdInit(r *runner, args []string) error {
 		}
 		dir = wd
 	}
-	dir, err := canonical(dir)
+	dir, err = canonical(dir)
 	if err != nil {
 		return err
 	}
