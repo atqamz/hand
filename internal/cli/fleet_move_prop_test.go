@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -26,14 +25,41 @@ func TestFleetMoveProperty(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Setenv("USERPROFILE", parent)
 	}
+	template := propTemplate(t)
 	bases := []string{"Fleet-Hand", "alpha", "project-x", "beta"}
 	for i := range bases {
 		t.Run(fmt.Sprintf("%02d", i), func(t *testing.T) {
 			t.Parallel()
 			rng := rand.New(rand.NewSource(int64(1604 + i)))
-			propFleetMove(t, rng, i, bases[i], parent)
+			propFleetMove(t, rng, i, bases[i], parent, template, false)
 		})
 	}
+}
+
+func TestFleetMoveRoundTripRestoresRows(t *testing.T) {
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", parent)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", parent)
+	}
+	propFleetMove(t, rand.New(rand.NewSource(1606)), 2, "project-x", parent, propTemplate(t), true)
+}
+
+func propTemplate(t *testing.T) string {
+	t.Helper()
+	h := newHarness(t)
+	path := filepath.Join(t.TempDir(), "hand.db")
+	st, err := state.Open(path, h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 type propGitfile struct {
@@ -46,7 +72,7 @@ type propSnap struct {
 	rows  []string
 }
 
-func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent string) {
+func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template string, roundTrip bool) {
 	t.Helper()
 	h := newHarness(t)
 	h.vars["HOME"] = parent
@@ -59,18 +85,18 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent string) {
 	if i%2 == 1 {
 		name = fmt.Sprintf("Custom %d fleet", i)
 	}
-	st, err := state.Open(filepath.Join(home, "hand.db"), h.clock)
+	data, err := os.ReadFile(template)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := st.CreateFleet(context.Background(), name)
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(home, "hand.db"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	id, origName := f.ID, f.Name
+	id, origName := fmt.Sprintf("f%012x", 1604+i), name
+	propReadDB(t, home, func(db *sql.DB) {
+		moveExec(t, db, `INSERT INTO fleet(only, id, name, home) VALUES (1, ?, ?, ?)`, id, name, home)
+		moveExec(t, db, `INSERT INTO event(at, kind, task_id, detail) VALUES (?, 'fleet.created', 0, ?)`, moveAt, id+" "+name)
+	})
 	root, err := fleet.Root(func(k string) string { return h.vars[k] })
 	if err != nil {
 		t.Fatal(err)
@@ -145,16 +171,13 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent string) {
 			gits = append(gits, propGitfile{wt: wt, before: body})
 		}
 	}
+	before := propDump(t, home)
 	var beforeSnap []propSnap
-	var beforeSibling map[string]string
-	var beforeSeq int64
-	propReadDB(t, home, func(db *sql.DB) {
-		beforeSnap = propSnapshot(t, db, home)
-		beforeSibling = propCellsWith(t, db, sibling)
-		if err := db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM event`).Scan(&beforeSeq); err != nil {
-			t.Fatal(err)
-		}
-	})
+	if roundTrip {
+		beforeSnap = propSnapshot(t, before, home)
+	}
+	beforeSibling := propCellsWith(t, before, sibling)
+	beforeSeq := propMaxSeq(before)
 	if len(beforeSibling) == 0 {
 		t.Fatal("seed did not store the sibling path")
 	}
@@ -193,51 +216,46 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent string) {
 	if renamed {
 		wantName = filepath.Base(dest)
 	}
-	propReadDB(t, dest, func(db *sql.DB) {
-		var gotName, gotHome string
-		if err := db.QueryRow(`SELECT name, home FROM fleet`).Scan(&gotName, &gotHome); err != nil {
-			t.Fatal(err)
+	after := propDump(t, dest)
+	gotName, gotHome := propFleetRow(t, after)
+	if gotName != wantName || !propSameDir(gotHome, dest) {
+		t.Fatalf("fleet row = %q at %q, want %q at %q", gotName, gotHome, wantName, dest)
+	}
+	if renames := propRenames(t, after, beforeSeq); renamed != (renames == 1) {
+		t.Fatalf("renamed events = %d, want rename=%v", renames, renamed)
+	}
+	propCheckNoBoundary(t, after, home)
+	afterSibling := propCellsWith(t, after, sibling)
+	if len(afterSibling) != len(beforeSibling) {
+		t.Fatalf("sibling cells = %d, want %d", len(afterSibling), len(beforeSibling))
+	}
+	for key, want := range beforeSibling {
+		got, ok := afterSibling[key]
+		if !ok {
+			t.Fatalf("sibling cell %s disappeared: %q", key, want)
 		}
-		if gotName != wantName || !propSameDir(gotHome, dest) {
-			t.Fatalf("fleet row = %q at %q, want %q at %q", gotName, gotHome, wantName, dest)
+		if strings.Count(got, sibling) != strings.Count(want, sibling) {
+			t.Fatalf("sibling cell %s changed: %q, want %d occurrences of %s", key, got, strings.Count(want, sibling), sibling)
 		}
-		var renames int
-		if err := db.QueryRow(`SELECT COUNT(*) FROM event WHERE kind = 'fleet.renamed' AND seq > ?`, beforeSeq).Scan(&renames); err != nil {
-			t.Fatal(err)
+	}
+	goal := propTaskGoal(t, after)
+	for _, u := range untouched {
+		if !strings.Contains(goal, u) {
+			t.Fatalf("goal lost untouched path %q: %q", u, goal)
 		}
-		if renamed != (renames == 1) {
-			t.Fatalf("renamed events = %d, want rename=%v", renames, renamed)
-		}
-		propCheckNoBoundary(t, db, home)
-		afterSibling := propCellsWith(t, db, sibling)
-		if len(afterSibling) != len(beforeSibling) {
-			t.Fatalf("sibling cells = %d, want %d", len(afterSibling), len(beforeSibling))
-		}
-		for key, want := range beforeSibling {
-			got, ok := afterSibling[key]
-			if !ok {
-				t.Fatalf("sibling cell %s disappeared: %q", key, want)
-			}
-			if strings.Count(got, sibling) != strings.Count(want, sibling) {
-				t.Fatalf("sibling cell %s changed: %q, want %d occurrences of %s", key, got, strings.Count(want, sibling), sibling)
-			}
-		}
-		var goal string
-		if err := db.QueryRow(`SELECT goal FROM task WHERE id = 1`).Scan(&goal); err != nil {
-			t.Fatal(err)
-		}
-		for _, u := range untouched {
-			if !strings.Contains(goal, u) {
-				t.Fatalf("goal lost untouched path %q: %q", u, goal)
-			}
-		}
-	})
+	}
 	propCheckWorktrees(t, gits, home, dest)
 	propCheckNoGit(t, noGit)
 	propCheckSibling(t, sibling, markerPath, marker)
 	propCheckPlace(t, h, id, dest, home)
 	if _, err := os.Stat(dest); err != nil {
 		t.Fatalf("moved home missing: %v", err)
+	}
+	if _, err := os.Stat(home); err == nil {
+		t.Fatalf("the old home still exists: %s", home)
+	}
+	if !roundTrip {
+		return
 	}
 	out, errOut, code = h.run("fleet", "move", "--yes", home)
 	if code != wantCode || !strings.Contains(out, "move: moved") {
@@ -248,10 +266,8 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent string) {
 	propCheckNoGit(t, noGit)
 	propCheckSibling(t, sibling, markerPath, marker)
 	propCheckPlace(t, h, id, home, home)
-	propReadDB(t, home, func(db *sql.DB) {
-		afterSnap := propSnapshot(t, db, home)
-		propCompareSnapshots(t, beforeSnap, afterSnap)
-	})
+	back := propDump(t, home)
+	propCompareSnapshots(t, beforeSnap, propSnapshot(t, back, home))
 	if _, err := os.Stat(dest); err == nil {
 		t.Fatalf("the old destination still exists: %s", dest)
 	}
@@ -440,12 +456,137 @@ func propRender(v any) string {
 	return fmt.Sprint(v)
 }
 
-func propCheckNoBoundary(t *testing.T, db *sql.DB, old string) {
+type propData struct {
+	tables []propTable
+	rows   map[string][][]any
+}
+
+func propDump(t *testing.T, home string) propData {
+	t.Helper()
+	var d propData
+	propReadDB(t, home, func(db *sql.DB) {
+		d.tables = propSchema(t, db)
+		d.rows = make(map[string][][]any, len(d.tables))
+		for _, table := range d.tables {
+			d.rows[table.name] = propReadRows(t, db, table.name, table.cols)
+		}
+	})
+	return d
+}
+
+func propInt(v any) int64 {
+	switch x := v.(type) {
+	case int64:
+		return x
+	case int:
+		return int64(x)
+	case float64:
+		return int64(x)
+	}
+	return 0
+}
+
+func propColIndex(table propTable, name string) int {
+	for i, c := range table.cols {
+		if c.name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func propMaxSeq(d propData) int64 {
+	var max int64
+	for _, table := range d.tables {
+		if table.name != "event" {
+			continue
+		}
+		si := propColIndex(table, "seq")
+		if si < 0 {
+			return 0
+		}
+		for _, row := range d.rows[table.name] {
+			if seq := propInt(row[si]); seq > max {
+				max = seq
+			}
+		}
+	}
+	return max
+}
+
+func propFleetRow(t *testing.T, d propData) (string, string) {
+	t.Helper()
+	for _, table := range d.tables {
+		if table.name != "fleet" {
+			continue
+		}
+		ni, hi := propColIndex(table, "name"), propColIndex(table, "home")
+		if ni < 0 || hi < 0 {
+			t.Fatal("fleet table missing name or home")
+		}
+		rows := d.rows[table.name]
+		if len(rows) != 1 {
+			t.Fatalf("fleet rows = %d, want 1", len(rows))
+		}
+		name, _ := propText(rows[0][ni])
+		home, _ := propText(rows[0][hi])
+		return name, home
+	}
+	t.Fatal("fleet table missing")
+	return "", ""
+}
+
+func propRenames(t *testing.T, d propData, after int64) int {
+	t.Helper()
+	for _, table := range d.tables {
+		if table.name != "event" {
+			continue
+		}
+		ki, si := propColIndex(table, "kind"), propColIndex(table, "seq")
+		if ki < 0 || si < 0 {
+			t.Fatal("event table missing kind or seq")
+		}
+		n := 0
+		for _, row := range d.rows[table.name] {
+			kind, _ := propText(row[ki])
+			if kind == "fleet.renamed" && propInt(row[si]) > after {
+				n++
+			}
+		}
+		return n
+	}
+	t.Fatal("event table missing")
+	return 0
+}
+
+func propTaskGoal(t *testing.T, d propData) string {
+	t.Helper()
+	for _, table := range d.tables {
+		if table.name != "task" {
+			continue
+		}
+		ii, gi := propColIndex(table, "id"), propColIndex(table, "goal")
+		if ii < 0 || gi < 0 {
+			t.Fatal("task table missing id or goal")
+		}
+		for _, row := range d.rows[table.name] {
+			if propInt(row[ii]) == 1 {
+				goal, _ := propText(row[gi])
+				return goal
+			}
+		}
+		t.Fatal("task 1 missing")
+	}
+	t.Fatal("task table missing")
+	return ""
+}
+
+func propCheckNoBoundary(t *testing.T, d propData, old string) {
 	t.Helper()
 	fold := runtime.GOOS == "windows"
 	forms := propOldForms(old)
-	for _, table := range propSchema(t, db) {
-		rows := propReadRows(t, db, table.name, table.cols)
+	for _, table := range d.tables {
+		rows := d.rows[table.name]
 		kindIdx := -1
 		if table.name == "event" {
 			for i, c := range table.cols {
@@ -510,11 +651,11 @@ func propOldForms(old string) []string {
 	return out
 }
 
-func propCellsWith(t *testing.T, db *sql.DB, needle string) map[string]string {
+func propCellsWith(t *testing.T, d propData, needle string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for _, table := range propSchema(t, db) {
-		rows := propReadRows(t, db, table.name, table.cols)
+	for _, table := range d.tables {
+		rows := d.rows[table.name]
 		for ri, row := range rows {
 			for ci, col := range table.cols {
 				if !strings.EqualFold(col.typ, "TEXT") {
@@ -530,10 +671,10 @@ func propCellsWith(t *testing.T, db *sql.DB, needle string) map[string]string {
 	return out
 }
 
-func propSnapshot(t *testing.T, db *sql.DB, oldHome string) []propSnap {
+func propSnapshot(t *testing.T, d propData, oldHome string) []propSnap {
 	t.Helper()
 	var out []propSnap
-	for _, table := range propSchema(t, db) {
+	for _, table := range d.tables {
 		if table.name == "event" {
 			continue
 		}
@@ -544,7 +685,7 @@ func propSnapshot(t *testing.T, db *sql.DB, oldHome string) []propSnap {
 			}
 			keep = append(keep, ci)
 		}
-		rows := propReadRows(t, db, table.name, table.cols)
+		rows := d.rows[table.name]
 		var lines []string
 		for _, row := range rows {
 			var b strings.Builder
