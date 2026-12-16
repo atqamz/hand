@@ -263,13 +263,17 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 			om.topics = om.topics[:len(om.topics)-1]
 			continue
 		}
-		if dropLast(sections) {
+		if dropLast(sections[5:]) {
 			continue
 		}
-		if len(om.lines) == 0 {
-			return d, nil
+		if len(om.lines) > 0 {
+			om.lines = om.lines[:len(om.lines)-1]
+			continue
 		}
-		om.lines = om.lines[:len(om.lines)-1]
+		if dropLast(sections[:5]) {
+			continue
+		}
+		return d, nil
 	}
 }
 
