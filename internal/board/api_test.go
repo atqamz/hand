@@ -2133,6 +2133,56 @@ func TestACursorMovesWhenOnlyThePaneChanges(t *testing.T) {
 	}
 }
 
+func TestTheTimelineCursorMovesWhenTheUnreadGraceEnds(t *testing.T) {
+	base := frozen.Add(-20 * time.Minute)
+	var mu sync.Mutex
+	now := base.Add(30 * time.Second)
+	fx := apiFixture(t, func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	})
+	fx.status = "idle"
+	h := fx.handler()
+	id := sendInput(t, fx, "hello")
+	if err := fx.st.DeliverSupervisorInput(context.Background(), id, false); err != nil {
+		t.Fatal(err)
+	}
+	has := func(tl board.APITimeline) bool {
+		return slices.ContainsFunc(tl.Entries, func(e board.APIEntry) bool { return e.Input == id })
+	}
+	env, before := apiInto[board.APITimeline](t, h, "/api/v1/timeline")
+	if !has(before) {
+		t.Fatalf("the timeline inside the grace has no input %d: %+v", id, before.Entries)
+	}
+	mu.Lock()
+	now = base.Add(3 * time.Minute)
+	mu.Unlock()
+	nextTick()
+	_, fresh := apiInto[board.APITimeline](t, h, "/api/v1/timeline")
+	if has(fresh) {
+		t.Fatalf("the timeline after the grace still has input %d: %+v", id, fresh.Entries)
+	}
+	rec := request(h, "GET", "/api/v1/timeline?since="+url.QueryEscape(env.Cursor), nil, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("after the grace, since = %d:\n%s", rec.Code, rec.Body.String())
+	}
+	var next struct {
+		Cursor string          `json:"cursor"`
+		Data   json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &next); err != nil {
+		t.Fatal(err)
+	}
+	if next.Cursor == env.Cursor {
+		t.Fatal("the cursor did not move when the grace ended")
+	}
+	want, _ := json.Marshal(fresh)
+	if !bytes.Equal(want, next.Data) {
+		t.Fatalf("since = %s, fresh = %s", next.Data, want)
+	}
+}
+
 func TestAPIAuthContract(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	h := fx.handler()
