@@ -19,6 +19,8 @@ type Entry struct {
 	ID, Name, Home, State string
 }
 
+var errRetry = errors.New("fleet: bookmark changed")
+
 func Root(getenv func(string) string) (string, error) {
 	root, err := rootPath(getenv)
 	if err != nil {
@@ -89,7 +91,11 @@ func Check(root, id, home string) error {
 		defer unlock()
 		return WriteHomes(home, home)
 	case sameDir(target, home):
-		return point(root, id, home, "")
+		err := point(root, id, home, "", target)
+		if errors.Is(err, errRetry) {
+			return Check(root, id, home)
+		}
+		return err
 	}
 	if err := refuseCopy(target, id); err != nil {
 		return err
@@ -98,34 +104,47 @@ func Check(root, id, home string) error {
 }
 
 func Register(root, id, home string) (string, error) {
-	target, err := readLink(root, id)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if err := claim(root, id, home); errors.Is(err, fs.ErrExist) {
-			return Register(root, id, home)
-		} else if err != nil {
+	for {
+		target, err := readLink(root, id)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			if err := claim(root, id, home); errors.Is(err, fs.ErrExist) {
+				continue
+			} else if err != nil {
+				return "", err
+			}
+			return "", nil
+		case err != nil:
+			return "", err
+		case target == home:
+			if err := refuseRecordCopy(home, id); err != nil {
+				return "", err
+			}
+			unlock, err := lockIndex(root)
+			if err != nil {
+				return "", err
+			}
+			defer unlock()
+			return "", WriteHomes(home, home)
+		case sameDir(target, home):
+			err := point(root, id, home, "", target)
+			if errors.Is(err, errRetry) {
+				continue
+			}
 			return "", err
 		}
-		return "", nil
-	case err != nil:
-		return "", err
-	case target == home:
-		if err := refuseRecordCopy(home, id); err != nil {
+		if err := refuseCopy(target, id); err != nil {
 			return "", err
 		}
-		unlock, err := lockIndex(root)
+		err = point(root, id, home, target, target)
+		if errors.Is(err, errRetry) {
+			continue
+		}
 		if err != nil {
-			return "", err
+			return target, err
 		}
-		defer unlock()
-		return "", WriteHomes(home, home)
-	case sameDir(target, home):
-		return "", point(root, id, home, "")
+		return target, nil
 	}
-	if err := refuseCopy(target, id); err != nil {
-		return "", err
-	}
-	return target, point(root, id, home, target)
 }
 
 func Moved(root, id, home string) (string, error) {
@@ -448,13 +467,17 @@ func claim(root, id, home string) error {
 	return WriteHomes(home, home)
 }
 
-func point(root, id, home, old string) error {
+func point(root, id, home, old, want string) error {
 	unlock, err := lockIndex(root)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	migrate(root)
+	current, err := readLinkLocked(root, id)
+	if err != nil || current != want {
+		return errRetry
+	}
 	if err := refuseRecordCopy(home, id); err != nil {
 		return err
 	}
