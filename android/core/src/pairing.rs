@@ -15,6 +15,7 @@ pub struct Pairing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
     pub host: String,
+    pub endpoint: String,
     pub claim: Option<String>,
     pub clash: bool,
 }
@@ -23,6 +24,7 @@ impl Offer {
     fn of(link: &Link, clashes: impl Fn(&str, &str) -> bool) -> Self {
         Self {
             host: link.confirmation(),
+            endpoint: link.endpoint_id.clone(),
             claim: link.name.clone(),
             clash: link
                 .name
@@ -137,6 +139,7 @@ mod tests {
         let mut pairing = Pairing::default();
         let offer = pairing.offer(&link(FIRST), never).unwrap();
         assert_eq!(offer.host, "4d92…6ed6");
+        assert_eq!(offer.endpoint, FIRST);
         assert!(pairing.pending().is_some());
     }
 

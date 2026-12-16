@@ -85,6 +85,9 @@ fun noticeHost(info: PhoneInfo?, fleet: String): String? =
     ?.firstOrNull { host -> host.fleets.any { it.id == fleet } }
     ?.name
 
+fun heldHostName(info: PhoneInfo?, endpoint: String): String? =
+  info?.hosts?.firstOrNull { it.endpoint == endpoint }?.name
+
 fun signOutSeconds(paired: Long) = paired + SIGN_OUT_DAYS * DAY_SECONDS
 
 private fun day(seconds: Long) =

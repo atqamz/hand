@@ -935,7 +935,11 @@ fn offered(text: &str) -> serde_json::Value {
     };
     match core.companion.offer_link(&core.sessions, text) {
         Ok(offer) => {
-            let mut answer = serde_json::json!({ "host": offer.host, "clash": offer.clash });
+            let mut answer = serde_json::json!({
+                "host": offer.host,
+                "endpoint": offer.endpoint,
+                "clash": offer.clash,
+            });
             if let Some(claim) = offer.claim {
                 answer["claim"] = claim.into();
             }
