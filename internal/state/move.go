@@ -213,14 +213,20 @@ func (s *Store) rewriteTx(ctx context.Context, tx *sql.Tx, froms []string, to st
 		return err
 	}
 	rep.Cells, rep.Absolute, rep.Tilde = pass.Cells, pass.Absolute, pass.Tilde
+	hits := pass.Hits
+	rescan := after != nil
 	if after != nil {
 		if err := after(tx); err != nil {
 			return err
 		}
-	}
-	hits, err := moveHitsColumns(ctx, tx, cols, froms, to, userHome(), strict)
-	if err != nil {
+	} else if rescan, err = moveHasRewriteTriggers(ctx, tx); err != nil {
 		return err
+	}
+	if rescan {
+		hits, err = moveHitsColumns(ctx, tx, cols, froms, to, userHome(), strict)
+		if err != nil {
+			return err
+		}
 	}
 	if len(hits) != 0 {
 		return fmt.Errorf("%w: the move verification found %d old home path(s) after the rewrite: %s; edit them to name %s by hand in %s, then run again; nothing changed", ErrConflict, len(hits), moveHitList(hits), to, filepath.Join(s.home, "hand.db"))
@@ -236,6 +242,15 @@ func (s *Store) rewriteTx(ctx context.Context, tx *sql.Tx, froms []string, to st
 	n, err := res.RowsAffected()
 	rep.HomeSet = n > 0
 	return err
+}
+
+func moveHasRewriteTriggers(ctx context.Context, q moveQueryer) (bool, error) {
+	var one int
+	err := q.QueryRowContext(ctx, `SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name NOT LIKE '%\_fts\_%' ESCAPE '\' LIMIT 1`).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func fleetName(ctx context.Context, q moveQueryer) (string, error) {
@@ -487,7 +502,7 @@ const moveBatch = 512
 type moveRow struct {
 	rowid  int64
 	ref    string
-	values []string
+	values []sql.NullString
 }
 
 type moveTable struct {
@@ -524,7 +539,7 @@ func moveQueryRows(ctx context.Context, q moveQueryer, query string, cols int, a
 	}
 	var found []moveRow
 	for rows.Next() {
-		r := moveRow{values: make([]string, cols)}
+		r := moveRow{values: make([]sql.NullString, cols)}
 		dest := make([]any, cols+2)
 		dest[0], dest[1] = &r.rowid, &r.ref
 		for i := range r.values {
@@ -556,18 +571,32 @@ func moveScan(ctx context.Context, q moveWriter, froms []string, to, home string
 	return moveScanColumns(ctx, q, cols, froms, to, home, apply, strict)
 }
 
+func moveValue(v sql.NullString) string {
+	if v.Valid {
+		return v.String
+	}
+	return ""
+}
+
+type moveChange struct {
+	rowid int64
+	value string
+	cell  MoveCell
+}
+
 func moveScanColumns(ctx context.Context, q moveWriter, cols []moveTextColumn, froms []string, to, home string, apply, strict bool) (movePass, error) {
 	var pass movePass
 	patterns := moveHitAll(froms, to, home, strict)
 	fold := foldHome()
 	for _, table := range moveTables(cols) {
-		order := make(map[string]int, len(table.columns))
-		for i, column := range table.columns {
-			order[column] = i
+		changes := make([][]moveChange, len(table.columns))
+		hits := make([][]MoveCell, len(table.columns))
+		var refs map[int64]string
+		if table.name == "project" {
+			refs = make(map[int64]string)
 		}
 		limit := moveBatchSize(len(table.columns))
 		query := moveTableQuery(table)
-		cellStart, hitStart := len(pass.Cells), len(pass.Hits)
 		last := int64(-1 << 63)
 		for {
 			found, err := moveQueryRows(ctx, q, query, len(table.columns), last, limit)
@@ -575,26 +604,37 @@ func moveScanColumns(ctx context.Context, q moveWriter, cols []moveTextColumn, f
 				return pass, err
 			}
 			for _, r := range found {
-				for ci, value := range r.values {
+				for ci, raw := range r.values {
+					value := moveValue(raw)
 					column := table.columns[ci]
+					ref := r.ref
+					if refs != nil {
+						if renamed, ok := refs[r.rowid]; ok {
+							ref = renamed
+						}
+					}
 					out, absolute, tilde := value, 0, 0
 					for _, from := range froms {
 						var a, t int
 						out, a, t = rewriteHome(out, from, to, home)
 						absolute, tilde = absolute+a, tilde+t
 					}
+					if column == "name" && refs != nil && out != value {
+						refs[r.rowid] = out
+					}
 					if out != value {
-						if apply {
-							if _, err := q.ExecContext(ctx, `UPDATE `+quoteIdent(table.name)+` SET `+quoteIdent(column)+` = ? WHERE rowid = ?`, out, r.rowid); err != nil {
-								return pass, fmt.Errorf("%w: rewriting %s.%s of %s to name %s failed: %v; edit that cell by hand so the rewritten value fits, then run again; nothing changed", ErrConflict, table.name, column, r.ref, to, err)
-							}
-						}
-						pass.Cells = append(pass.Cells, MoveCell{Table: table.name, Column: column, Ref: r.ref, Absolute: absolute, Tilde: tilde})
-						pass.Absolute += absolute
-						pass.Tilde += tilde
+						changes[ci] = append(changes[ci], moveChange{
+							rowid: r.rowid,
+							value: out,
+							cell:  MoveCell{Table: table.name, Column: column, Ref: ref, Absolute: absolute, Tilde: tilde},
+						})
 					}
 					if !moveIsTo(out, to) && countHits(out, patterns, fold) > 0 {
-						pass.Hits = append(pass.Hits, MoveCell{Table: table.name, Column: column, Ref: r.ref})
+						hitRef := ref
+						if apply && table.name == "project" && column == "name" && out != value {
+							hitRef = out
+						}
+						hits[ci] = append(hits[ci], MoveCell{Table: table.name, Column: column, Ref: hitRef})
 					}
 				}
 			}
@@ -603,12 +643,19 @@ func moveScanColumns(ctx context.Context, q moveWriter, cols []moveTextColumn, f
 			}
 			last = found[len(found)-1].rowid
 		}
-		slices.SortStableFunc(pass.Cells[cellStart:], func(a, b MoveCell) int {
-			return cmp.Compare(order[a.Column], order[b.Column])
-		})
-		slices.SortStableFunc(pass.Hits[hitStart:], func(a, b MoveCell) int {
-			return cmp.Compare(order[a.Column], order[b.Column])
-		})
+		for ci, column := range table.columns {
+			for _, change := range changes[ci] {
+				if apply {
+					if _, err := q.ExecContext(ctx, `UPDATE `+quoteIdent(table.name)+` SET `+quoteIdent(column)+` = ? WHERE rowid = ?`, change.value, change.rowid); err != nil {
+						return pass, fmt.Errorf("%w: rewriting %s.%s of %s to name %s failed: %v; edit that cell by hand so the rewritten value fits, then run again; nothing changed", ErrConflict, table.name, column, change.cell.Ref, to, err)
+					}
+				}
+				pass.Cells = append(pass.Cells, change.cell)
+				pass.Absolute += change.cell.Absolute
+				pass.Tilde += change.cell.Tilde
+			}
+			pass.Hits = append(pass.Hits, hits[ci]...)
+		}
 	}
 	return pass, nil
 }
@@ -646,7 +693,8 @@ func moveHitsColumns(ctx context.Context, q moveQueryer, cols []moveTextColumn, 
 				return nil, err
 			}
 			for _, r := range found {
-				for ci, value := range r.values {
+				for ci, raw := range r.values {
+					value := moveValue(raw)
 					if moveIsTo(value, to) {
 						continue
 					}
@@ -670,7 +718,7 @@ func moveHitsColumns(ctx context.Context, q moveQueryer, cols []moveTextColumn, 
 func moveTableQuery(table moveTable) string {
 	selected := make([]string, len(table.columns))
 	for i, column := range table.columns {
-		selected[i] = moveNullSafe(column)
+		selected[i] = quoteIdent(column)
 	}
 	return `SELECT rowid, ` + moveRef(table.name) + `, ` + strings.Join(selected, ", ") +
 		` FROM ` + quoteIdent(table.name) + ` WHERE rowid > ?` + moveHistory(table.name) + ` ORDER BY rowid LIMIT ?`
@@ -690,8 +738,6 @@ func moveHitList(hits []MoveCell) string {
 }
 
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
-
-func moveNullSafe(column string) string { return `COALESCE(` + quoteIdent(column) + `, '')` }
 
 func moveRef(table string) string {
 	if ref := moveRefs[table]; ref != "" {

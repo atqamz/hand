@@ -591,11 +591,7 @@ func propSchema(t *testing.T, db *sql.DB) []propTable {
 
 func propReadRows(t *testing.T, db *sql.DB, table string, cols []propCol) [][]any {
 	t.Helper()
-	names := make([]string, len(cols))
-	for i, c := range cols {
-		names[i] = propQuote(c.name)
-	}
-	rows, err := db.Query(`SELECT ` + strings.Join(names, ", ") + ` FROM ` + propQuote(table) + ` ORDER BY rowid`)
+	rows, err := db.Query(`SELECT * FROM ` + propQuote(table) + ` ORDER BY rowid`)
 	if err != nil {
 		t.Fatal(err)
 	}
