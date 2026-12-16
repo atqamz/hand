@@ -1,0 +1,220 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/state"
+)
+
+var (
+	slotPoll   = 100 * time.Millisecond
+	slotNotice = 5 * time.Minute
+)
+
+var errRunInterrupted = errors.New("interrupted")
+
+func init() {
+	commands["run"] = cmdRun
+}
+
+func cmdRun(r *runner, args []string) error {
+	fs := flags("run")
+	slot := fs.String("slot", "heavy", "slot name from routing.json")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return usageError{"run: no command given; usage: hand run [--slot NAME] -- COMMAND..."}
+	}
+	slots, err := runSlots(r)
+	if err != nil {
+		return err
+	}
+	places, ok := slots[*slot]
+	if !ok {
+		names := make([]string, 0, len(slots))
+		for name := range slots {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		list := strings.Join(names, ", ")
+		if list == "" {
+			list = "none"
+		}
+		return usageError{fmt.Sprintf("run: unknown slot %q; slots: %s", *slot, list)}
+	}
+	root, err := fleet.Root(r.env.Getenv)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(root, "slots")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt)
+	defer signal.Stop(sigCh)
+	lock, err := acquireSlot(dir, *slot, places, r.env.Stderr, r.ctx(), sigCh)
+	if errors.Is(err, errRunInterrupted) {
+		return exitStatus{130}
+	}
+	if err != nil {
+		return err
+	}
+	defer flock.Release(lock)
+	code, err := runCommand(r, pos, sigCh)
+	if err != nil {
+		return err
+	}
+	if code == 0 {
+		return nil
+	}
+	return exitStatus{code}
+}
+
+func runSlots(r *runner) (map[string]int, error) {
+	def := map[string]int{"heavy": 1}
+	if r.home == "" {
+		return def, nil
+	}
+	p, err := harness.LoadPolicy(r.home)
+	if errors.Is(err, os.ErrNotExist) {
+		return def, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if p.Slots == nil {
+		return def, nil
+	}
+	return p.Slots, nil
+}
+
+func acquireSlot(dir, slot string, places int, stderr io.Writer, ctx context.Context, sig <-chan os.Signal) (*os.File, error) {
+	waiting := false
+	var nextNotice time.Time
+	for {
+		f, err := trySlot(dir, slot, places)
+		if err != nil {
+			return nil, err
+		}
+		if f != nil {
+			return f, nil
+		}
+		now := time.Now()
+		if !waiting {
+			waiting = true
+			nextNotice = now.Add(slotNotice)
+			unit := "places"
+			if places == 1 {
+				unit = "place"
+			}
+			fmt.Fprintf(stderr, "hand run: waiting for slot %s (all %d %s in use)\n", slot, places, unit)
+		}
+		delay := slotPoll
+		if until := nextNotice.Sub(now); until < delay {
+			delay = until
+		}
+		if delay < 0 {
+			delay = 0
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-sig:
+			timer.Stop()
+			return nil, errRunInterrupted
+		case <-timer.C:
+		}
+		if !time.Now().Before(nextNotice) {
+			fmt.Fprintf(stderr, "hand run: still waiting for slot %s\n", slot)
+			nextNotice = time.Now().Add(slotNotice)
+		}
+	}
+}
+
+func trySlot(dir, slot string, places int) (*os.File, error) {
+	for i := range places {
+		path := filepath.Join(dir, fmt.Sprintf("%s.%d.lock", slot, i))
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		ok, err := flock.Lock(f, false)
+		if err != nil {
+			_ = f.Close()
+			return nil, err
+		}
+		if ok {
+			return f, nil
+		}
+		_ = f.Close()
+	}
+	return nil, nil
+}
+
+func runCommand(r *runner, argv []string, sig <-chan os.Signal) (int, error) {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdin = r.env.Stdin
+	cmd.Stdout = r.env.Stdout
+	cmd.Stderr = r.env.Stderr
+	cmd.Env = r.environ()
+	if wd, err := r.getwd(); err == nil {
+		cmd.Dir = wd
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case s := <-sig:
+				_ = cmd.Process.Signal(s)
+			case <-done:
+				return
+			}
+		}
+	}()
+	err := cmd.Wait()
+	close(done)
+	if err == nil {
+		return 0, nil
+	}
+	var exited *exec.ExitError
+	if errors.As(err, &exited) {
+		code, ok := waitExitCode(exited.ProcessState)
+		if !ok {
+			return 1, nil
+		}
+		return code, nil
+	}
+	return 0, err
+}
+
+func liveWorkerNames(live []state.Attempt) string {
+	if len(live) == 0 {
+		return "none"
+	}
+	names := make([]string, 0, len(live))
+	for _, a := range live {
+		names = append(names, state.AttemptRef(a.ID)+" ("+state.TaskRef(a.TaskID)+")")
+	}
+	return strings.Join(names, ", ")
+}

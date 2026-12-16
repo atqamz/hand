@@ -62,6 +62,9 @@ var (
 	CodexListWait      = &codexListWait
 	MCPOtherAddrs      = mcpOtherAddrs
 	MCPAnyAnswers      = mcpAnyAnswers
+	AvailableMemory    = &availableMemory
+	SlotPoll           = &slotPoll
+	SlotNotice         = &slotNotice
 )
 
 func MCPScrub(home, fleetID, name string, err error) error {

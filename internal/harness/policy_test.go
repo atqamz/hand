@@ -3,6 +3,7 @@ package harness
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,7 +24,7 @@ func writePolicy(t *testing.T, body string) string {
 }
 
 func TestLoadPolicyAcceptsEveryKeyButProfiles(t *testing.T) {
-	for _, body := range []string{`{}`, `{"notify":["x"]}`, `{"stall":"off","inbox":"off","retention":"off","supervisor":{"autoresume":true}}`} {
+	for _, body := range []string{`{}`, `{"notify":["x"]}`, `{"stall":"off","inbox":"off","retention":"off","supervisor":{"autoresume":true}}`, `{"slots":{"heavy":1,"browser":2},"worker":{"min_free_mib":1024,"display":false}}`} {
 		if _, err := LoadPolicy(writePolicy(t, body)); err != nil {
 			t.Fatalf("policy %s err = %v", body, err)
 		}
@@ -36,6 +37,11 @@ func TestLoadPolicyRejectsBadFiles(t *testing.T) {
 		`{"temperature":1}`,
 		`{}{`,
 		`{} {"notify":[]}`,
+		`{"slots":{"heavy":0}}`,
+		`{"slots":{"heavy":-1}}`,
+		`{"slots":{"../x":1}}`,
+		`{"slots":{"Heavy":1}}`,
+		`{"worker":{"min_free_mib":-1}}`,
 	} {
 		if _, err := LoadPolicy(writePolicy(t, body)); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), PolicyFile) {
 			t.Fatalf("policy %q err = %v", body, err)
@@ -57,6 +63,33 @@ func TestLoadPolicyRejectsProfilesByName(t *testing.T) {
 		if !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), want) {
 			t.Fatalf("policy %s err = %v, want %q", body, err, want)
 		}
+	}
+}
+
+func TestPolicyReadsSlotsAndWorkerSettings(t *testing.T) {
+	p, err := LoadPolicy(writePolicy(t, `{"slots":{"heavy":1,"browser":2},"worker":{"min_free_mib":1024,"display":false}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(slices.Sorted(maps.Keys(p.Slots)), []string{"browser", "heavy"}) || p.Slots["heavy"] != 1 || p.Slots["browser"] != 2 {
+		t.Fatalf("slots = %v", p.Slots)
+	}
+	if p.Worker.MinFreeMiB != 1024 || p.Worker.Display == nil || *p.Worker.Display {
+		t.Fatalf("worker = %+v", p.Worker)
+	}
+	def, err := LoadPolicy(writePolicy(t, `{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.Slots != nil || def.Worker.MinFreeMiB != 0 || def.Worker.Display != nil {
+		t.Fatalf("default policy = %+v", def)
+	}
+	on, err := LoadPolicy(writePolicy(t, `{"worker":{"display":true}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on.Worker.Display == nil || !*on.Worker.Display {
+		t.Fatalf("display true = %v", on.Worker.Display)
 	}
 }
 

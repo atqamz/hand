@@ -19,6 +19,7 @@ import (
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/inbox"
 	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/memory"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 	"github.com/atqamz/hand/internal/transcript"
@@ -27,6 +28,8 @@ import (
 const liveAttemptsWarn = 5
 
 var errLaunchUnknown = errors.New("launch outcome unknown")
+
+var availableMemory = memory.AvailableMiB
 
 var attemptCommands = map[string]handler{
 	"start": cmdAttemptStart,
@@ -48,6 +51,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 	base := fs.String("base", "", "git ref the worktree starts from (default origin/main, fetched first)")
 	cont := fs.String("continue", "", "ended, cleaned attempt whose branch the worktree checks out; an omitted --harness, --model or --effort comes from it (a flag, then it, then the harness default)")
 	mcpFile := fs.String("mcp", "", "claude and codex only: a set name (mcp/NAME.json in the fleet home), a path to an MCP config inside it, or none; claude starts with --strict-mcp-config, codex with the set's servers as -c overrides and every global server disabled")
+	anyway := fs.Bool("anyway", false, "start even when available memory is below worker.min_free_mib")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -135,8 +139,10 @@ func cmdAttemptStart(r *runner, args []string) error {
 		}
 	}
 	var compact int
-	if spec.Harness == "claude" {
-		if p, err := harness.LoadPolicy(r.home); err == nil {
+	var minFree int64
+	var noDisplay bool
+	if p, err := harness.LoadPolicy(r.home); err == nil {
+		if spec.Harness == "claude" {
 			compact = p.Worker.CompactPercent
 			if p.Worker.CompactTokens > 0 {
 				var perr error
@@ -144,8 +150,14 @@ func cmdAttemptStart(r *runner, args []string) error {
 					r.warn(fmt.Sprintf("the worker starts without worker.compact_tokens: %v", perr))
 				}
 			}
-		} else if !errors.Is(err, os.ErrNotExist) {
+		}
+		minFree = p.Worker.MinFreeMiB
+		noDisplay = p.Worker.Display != nil && !*p.Worker.Display
+	} else if !errors.Is(err, os.ErrNotExist) {
+		if spec.Harness == "claude" {
 			r.warn(fmt.Sprintf("the worker starts without worker.compact_percent: %v", err))
+		} else {
+			r.warn(fmt.Sprintf("the worker starts without worker settings: %v", err))
 		}
 	}
 	exe, err := os.Executable()
@@ -184,6 +196,15 @@ func cmdAttemptStart(r *runner, args []string) error {
 		g, err := repoGit(ctx, st, project)
 		if err != nil {
 			return err
+		}
+		if minFree > 0 && !*anyway {
+			if avail, ok := availableMemory(); ok && avail < minFree {
+				live, err := st.LiveAttempts(ctx)
+				if err != nil {
+					return err
+				}
+				return fmt.Errorf("%w: attempt start: %d MiB available memory is below worker.min_free_mib (%d MiB); live workers: %s; pass --anyway to start anyway, or stop one with `hand attempt stop aN`", state.ErrInvalid, avail, minFree, liveWorkerNames(live))
+			}
 		}
 		defaults, err := st.MCPDefaults(ctx)
 		if err != nil {
@@ -238,6 +259,9 @@ func cmdAttemptStart(r *runner, args []string) error {
 		wrapper := []string{exe, "attempt", "_exec", "--root", r.root, "--dir", r.scratchDir(a)}
 		if compact > 0 {
 			wrapper = append(wrapper, "--compact-percent", strconv.Itoa(compact))
+		}
+		if noDisplay {
+			wrapper = append(wrapper, "--no-display")
 		}
 		if spec.Harness == "codex" {
 			wrapper = append(wrapper, "--codex-mcp")

@@ -97,6 +97,17 @@ func TestReportFooterAsksForReusableLines(t *testing.T) {
 	}
 }
 
+func TestReportFooterAsksToWrapHeavyRunsInHandRun(t *testing.T) {
+	t.Parallel()
+	const ask = "Wrap full test suites, builds and browsers in `hand run`."
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		footer := reportFooterFor(goos, "/bin/hand")
+		if n := strings.Count(footer, ask); n != 1 {
+			t.Errorf("%s footer has %d run asks, want 1", goos, n)
+		}
+	}
+}
+
 func TestReportFooterStaysUnderCeiling(t *testing.T) {
 	t.Parallel()
 	for goos, exe := range map[string]string{

@@ -36,6 +36,7 @@ const reportMarker = "When you finish, report to Hand"
 var worktreeName = regexp.MustCompile(`^t[0-9]+-a([0-9]+)$`)
 
 const bigOutputNote = "Every turn resends the whole transcript, so keep big tool output out of it: read narrowly (`rg -n`, `sed -n`, `head`/`tail`, `git diff --stat` then per file, `gh ... --json FIELDS --jq`), send long command output to a file and grep it, and treat a result over about 4 KB as a smell. Report changed lines and evidence, not whole files or logs.\n"
+const runNote = "Wrap full test suites, builds and browsers in `hand run`.\n"
 const scriptNote = "Script repeated operations. Before driving a browser or command sequence step by step, run the script your brief names or one in the repo's `scripts/`. Once the same steps have worked twice, save them as one script that checks the expected page or output, fails loudly and prints only a short status, never cookies or tokens: Playwright code as `async (page) => {...}`, which a browser tool's run-code runs in its logged-in browser, or shell for commands. Take hosts and accounts from arguments or the environment, never write them into it; a secret comes only from the environment or the tool's own login, never from an argument, and the script never saves or prints it. Commit it, or keep it beside your deliverable if commits are forbidden; fix it when it fails. Name each reusable script on its own `Reusable: <absolute path> — <one-line usage>` line in your report, or `Reusable: none`.\n"
 
 func ReportFooter(exe string) string { return reportFooterFor(runtime.GOOS, exe) }
@@ -58,12 +59,13 @@ func reportFooterFor(goos, exe string) string {
 func windowsFooterHead(exe string) string {
 	name := strings.TrimSuffix(filepath.Base(exe), ".exe")
 	full := "If `" + name + "` is not on PATH, call it by its full path: `\"" + exe + "\" report add ...`, with `& ` in front in PowerShell.\n"
-	return "\n\n---\n" + reportMarker + ". Write the report to a file outside the worktree, so none is left in it, then run this in PowerShell or Git Bash:\n" +
+	return "\n\n---\n" + reportMarker + ". Write the report to a file outside the worktree, then run this in PowerShell or Git Bash:\n" +
 		name + " report add --status done --file PATH\n" + full +
 		"Use --status stuck instead if you cannot continue, or --status progress for a milestone. " +
 		"Say what changed and list any commits. End with one line `Delivered: <link or absolute path>` for each thing you delivered: a PR, a merge request, a document, a file. Keep large machine files (`.obb`, `.pack`, `.apk`, `.aab`, bundles) out of the fleet's `reports/` and `shots/`: write their path and hash in the report instead, and keep that file outside your worktree: Hand removes a finished worktree, ignored files included. Hand reads your report, not your terminal.\n" +
 		bigOutputNote +
 		scriptNote +
+		runNote +
 		"Every temporary file, build output, log and download belongs in this attempt's scratch folder, which is `%TEMP%` (and `%TMP%`), not directly under `%USERPROFILE%`.\n"
 }
 
@@ -77,6 +79,7 @@ func unixFooterHead(exe string) string {
 		"Say what changed and list any commits. End with one line `Delivered: <link or absolute path>` for each thing you delivered: a PR, a merge request, a document, a file. Keep large machine files (`.obb`, `.pack`, `.apk`, `.aab`, bundles) out of the fleet's `reports/` and `shots/`: write their path and hash in the report instead, and keep that file outside your worktree: Hand removes a finished worktree, ignored files included. Hand reads your report, not your terminal.\n" +
 		bigOutputNote +
 		scriptNote +
+		runNote +
 		"Every temporary file, build output, log and download belongs in this attempt's scratch folder, which is `$TMPDIR` (and `$GOTMPDIR`), not directly under `$HOME`.\n"
 }
 
