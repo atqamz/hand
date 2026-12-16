@@ -14,7 +14,9 @@ private const val REJECTED = "This is not a Hand pairing code. Show a new one on
 private const val NEWER = "This code needs a newer Hand app. Update the app."
 private const val WRONG =
   "That code is not right. Check it against the one on your host, or show a new code there."
-private const val OFFERED = """{"host":"7c1e…a2f9"}"""
+private const val ENDPOINT = "7c1e000000000000000000000000000000000000000000000000000000a2f9"
+private const val OTHER_ENDPOINT = "d6e458a66697094c1bc7b54cb83fea66a8db57c49f37514944579712cd7e43c5"
+private val OFFERED = """{"host":"7c1e…a2f9","endpoint":"$ENDPOINT"}"""
 private const val PAIRED = """{"fleets":[{"id":"f000000000003","name":"atlas"}]}"""
 
 private fun failure(name: String, message: String) =
@@ -94,7 +96,7 @@ class PairModelTest {
 
   @Test
   fun theLinksClaimIsKeptBesideTheIdAndNeverInTheTitle() {
-    val model = model(FakeCore(offer = """{"host":"7c1e…a2f9","claim":"work-laptop","clash":false}"""))
+    val model = model(FakeCore(offer = """{"host":"7c1e…a2f9","endpoint":"$ENDPOINT","claim":"work-laptop","clash":false}"""))
     model.offer("link")
     val confirm = model.state.value.confirm!!
     assertEquals("work-laptop", confirm.claim)
@@ -104,7 +106,7 @@ class PairModelTest {
 
   @Test
   fun aClashIsKeptWithTheClaim() {
-    val model = model(FakeCore(offer = """{"host":"7c1e…a2f9","claim":"atqa-laptop","clash":true}"""))
+    val model = model(FakeCore(offer = """{"host":"7c1e…a2f9","endpoint":"$ENDPOINT","claim":"atqa-laptop","clash":true}"""))
     model.offer("link")
     val confirm = model.state.value.confirm!!
     assertEquals("atqa-laptop", confirm.claim)
@@ -114,7 +116,7 @@ class PairModelTest {
   @Test
   fun aHostAlreadyHeldIgnoresTheClaimAndTheClash() {
     val model =
-      model(FakeCore(offer = """{"host":"7c1e…a2f9","claim":"evil","clash":true}""")) { "atqa-laptop" }
+      model(FakeCore(offer = """{"host":"7c1e…a2f9","endpoint":"$ENDPOINT","claim":"evil","clash":true}""")) { "atqa-laptop" }
     model.offer("link")
     val confirm = model.state.value.confirm!!
     assertEquals("Add fleets to atqa-laptop?", confirm.title)
@@ -125,11 +127,33 @@ class PairModelTest {
   @Test
   fun aHostAlreadyHeldIsAskedForByNameAndOnlyGainsFleets() {
     val asked = mutableListOf<String>()
-    val model = model(FakeCore()) { short -> asked += short; "atqa-laptop" }
+    val model = model(FakeCore()) { endpoint -> asked += endpoint; "atqa-laptop" }
     model.offer("link")
     val confirm = model.state.value.confirm!!
-    assertEquals(listOf("7c1e…a2f9"), asked)
+    assertEquals(listOf(ENDPOINT), asked)
     assertEquals("Add fleets to atqa-laptop?", confirm.title)
+    assertEquals("7c1e…a2f9", confirm.host)
+  }
+
+  @Test
+  fun twoHeldHostsWithTheSameShortIdAreToldApartByTheirEndpoint() {
+    val held =
+      PhoneInfo(
+        "9ab2…11fe",
+        "0.1.0",
+        listOf(
+          PairedHost(ENDPOINT, "7c1e…a2f9", "atqa-laptop", emptyList()),
+          PairedHost(OTHER_ENDPOINT, "7c1e…a2f9", "work-laptop", emptyList())
+        )
+      )
+    val model =
+      model(FakeCore(offer = """{"host":"7c1e…a2f9","endpoint":"$OTHER_ENDPOINT"}""")) { endpoint ->
+        heldHostName(held, endpoint)
+      }
+    model.offer("link")
+    val confirm = model.state.value.confirm!!
+    assertEquals("Add fleets to work-laptop?", confirm.title)
+    assertEquals("work-laptop", confirm.known)
     assertEquals("7c1e…a2f9", confirm.host)
   }
 

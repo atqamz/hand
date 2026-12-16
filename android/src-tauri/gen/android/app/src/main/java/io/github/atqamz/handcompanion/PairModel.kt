@@ -82,11 +82,12 @@ class PairModel(
     if (mutableState.value.busy) return
     val answer = parse(core.offer(text))
     val host = answer.field("host")
+    val endpoint = answer.field("endpoint")
     mutableState.update {
-      if (host == null) {
+      if (host == null || endpoint == null) {
         it.copy(link = text, error = answer.field("message") ?: UNREAD)
       } else {
-        it.copy(link = "", error = null, confirm = confirm(host, held(host), answer))
+        it.copy(link = "", error = null, confirm = confirm(host, held(endpoint), answer))
       }
     }
   }

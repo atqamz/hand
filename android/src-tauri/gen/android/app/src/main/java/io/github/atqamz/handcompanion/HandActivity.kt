@@ -80,8 +80,8 @@ class HandActivity : ComponentActivity() {
   private val pair by viewModels<PairModel> {
     viewModelFactory {
       initializer {
-        PairModel(CorePairing, Build.MODEL, { short ->
-          phoneInfo(Core.phone())?.hosts?.firstOrNull { it.id == short }?.name
+        PairModel(CorePairing, Build.MODEL, { endpoint ->
+          heldHostName(phoneInfo(Core.phone()), endpoint)
         })
       }
     }

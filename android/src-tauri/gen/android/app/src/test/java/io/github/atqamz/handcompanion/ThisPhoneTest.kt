@@ -276,6 +276,21 @@ class ThisPhoneTest {
   }
 
   @Test
+  fun aHeldHostIsFoundByFullEndpointWhenTwoShareAShortId() {
+    val other = "d6e458a66697094c1bc7b54cb83fea66a8db57c49f37514944579712cd7e43c5"
+    val info =
+      phoneInfo(
+        answer(
+          """{"endpoint":"$ENDPOINT","id":"$HOST","name":"atqa-laptop","fleets":[]}""",
+          """{"endpoint":"$other","id":"$HOST","name":"vps-berlin","fleets":[]}"""
+        )
+      )!!
+    assertEquals("atqa-laptop", heldHostName(info, ENDPOINT))
+    assertEquals("vps-berlin", heldHostName(info, other))
+    assertNull(heldHostName(info, HOST))
+  }
+
+  @Test
   fun aNoticeNamesItsHostOnlyWhenTwoOrMoreHostsArePaired() {
     assertEquals("atqa-laptop", noticeHost(twoHosts, ONE))
     assertEquals("vps-berlin", noticeHost(twoHosts, TWO))
