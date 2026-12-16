@@ -89,6 +89,22 @@ func asyncApp(t *testing.T, f *fixture) (*desktop.App, chan func()) {
 	return app, posted
 }
 
+func waitAttached(t *testing.T, app *desktop.App, posted chan func(), n int) {
+	t.Helper()
+	applyUntil(t, posted, "the attached files to land in the draft", func() bool {
+		return len((desktop.Drafts{Dir: app.DraftDir}).LoadFiles(fleetID)) == n
+	})
+}
+
+func waitActionEntered(t *testing.T, f *fixture, app *desktop.App) {
+	t.Helper()
+	select {
+	case <-f.actionEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the action never started: %d chips, busy=%v, draft=%q, fleet=%q", len(app.Chips), app.Busy, app.Draft, app.Fleet.ID)
+	}
+}
+
 func sentFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := docFixture(t)
@@ -210,7 +226,11 @@ func TestSendWaitsForTheUploadsInFlight(t *testing.T) {
 	_, img, log := twoFiles(t)
 	app.Draft = "look at these"
 	app.Attach(img)
-	<-f.uploadEntered
+	select {
+	case <-f.uploadEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the upload never started")
+	}
 	app.Send()
 	drainPosts(t, posted)
 	if got := f.count("send:" + fleetID); got != 0 {
@@ -220,15 +240,19 @@ func TestSendWaitsForTheUploadsInFlight(t *testing.T) {
 		t.Fatalf("the draft is %q", app.Draft)
 	}
 	f.uploadBlock <- struct{}{}
-	drainPosts(t, posted)
+	waitAttached(t, app, posted, 1)
 	app.Attach(log)
-	<-f.uploadEntered
+	select {
+	case <-f.uploadEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second upload never started")
+	}
 	app.Send()
 	if got := f.count("send:" + fleetID); got != 0 {
 		t.Fatal("Send went out while the second upload was in flight")
 	}
 	f.uploadBlock <- struct{}{}
-	drainPosts(t, posted)
+	waitAttached(t, app, posted, 2)
 	app.Send()
 	drainPosts(t, posted)
 	f.mu.Lock()
@@ -913,14 +937,14 @@ func TestASendFinishingAfterAFleetSwitchRemovesItsFilesFromTheFirstFleetsDraft(t
 	app, posted := asyncApp(t, f)
 	_, img, log := twoFiles(t)
 	app.Attach(img, log)
-	drainPosts(t, posted)
+	waitAttached(t, app, posted, 2)
 	if len(app.Chips) != 2 {
 		t.Fatalf("%d chips", len(app.Chips))
 	}
 	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 2)
 	app.Draft = "both"
 	app.Send()
-	<-f.actionEntered
+	waitActionEntered(t, f, app)
 	app.SelectFleet(secondID)
 	close(f.actionBlock)
 	drainPosts(t, posted)
@@ -934,16 +958,40 @@ func TestASendFinishingAfterAFleetSwitchRemovesItsFilesFromTheFirstFleetsDraft(t
 	}
 }
 
+func TestASendStartsAfterAnUploadFinishesPastThePostIdleGap(t *testing.T) {
+	f := sentFixture(t)
+	f.uploadBlock, f.uploadEntered = make(chan struct{}), make(chan struct{}, 2)
+	app, posted := asyncApp(t, f)
+	_, img, _ := twoFiles(t)
+	app.Attach(img)
+	select {
+	case <-f.uploadEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the upload never started")
+	}
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		close(f.uploadBlock)
+	}()
+	waitAttached(t, app, posted, 1)
+	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 2)
+	app.Draft = "one"
+	app.Send()
+	waitActionEntered(t, f, app)
+	close(f.actionBlock)
+	drainPosts(t, posted)
+}
+
 func TestASendFinishingAfterALeaveAndReturnDropsTheRestoredSentChips(t *testing.T) {
 	f := sentFixture(t)
 	app, posted := asyncApp(t, f)
 	_, img, _ := twoFiles(t)
 	app.Attach(img)
-	drainPosts(t, posted)
+	waitAttached(t, app, posted, 1)
 	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 2)
 	app.Draft = "one"
 	app.Send()
-	<-f.actionEntered
+	waitActionEntered(t, f, app)
 	app.SelectFleet(secondID)
 	app.SelectFleet(fleetID)
 	drainPosts(t, posted)
@@ -962,11 +1010,11 @@ func TestAFailedChipAddedWhileASendRunsSurvivesIt(t *testing.T) {
 	app, posted := asyncApp(t, f)
 	dir, img, _ := twoFiles(t)
 	app.Attach(img)
-	drainPosts(t, posted)
+	waitAttached(t, app, posted, 1)
 	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 2)
 	app.Draft = "one"
 	app.Send()
-	<-f.actionEntered
+	waitActionEntered(t, f, app)
 	app.Attach(filepath.Join(dir, "gone.txt"))
 	close(f.actionBlock)
 	drainPosts(t, posted)
@@ -981,7 +1029,7 @@ func TestAFailedChipRetriedWhileASendRunsIsNotSentAndSurvivesIt(t *testing.T) {
 	dir, img, _ := twoFiles(t)
 	later := filepath.Join(dir, "later.txt")
 	app.Attach(img)
-	drainPosts(t, posted)
+	waitAttached(t, app, posted, 1)
 	app.Attach(later)
 	if len(app.Chips) != 2 {
 		t.Fatalf("%d chips, want the ready one and the failed one", len(app.Chips))
@@ -990,10 +1038,14 @@ func TestAFailedChipRetriedWhileASendRunsIsNotSentAndSurvivesIt(t *testing.T) {
 	f.uploadBlock, f.uploadEntered = make(chan struct{}), make(chan struct{}, 2)
 	app.Draft = "one"
 	app.Send()
-	<-f.actionEntered
+	waitActionEntered(t, f, app)
 	fileOf(t, dir, "later.txt", 10)
 	app.RetryChip(2)
-	<-f.uploadEntered
+	select {
+	case <-f.uploadEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the retried upload never started")
+	}
 	close(f.actionBlock)
 	applyUntil(t, posted, "the send's answer", func() bool { return !app.Busy })
 	close(f.uploadBlock)
