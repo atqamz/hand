@@ -148,6 +148,8 @@ Each running attempt is a whole agent plus whatever it starts. On one machine, m
 
 Hand limits a task to one live attempt and sets no limit per fleet. `hand attempt start` prints a `warn` field when 5 or more attempts are already live in the fleet, and starts anyway. The lever is the brief: ask a worker to run one dev server and one browser at a time, and to close them when it is done.
 
+Workers wrap full test suites, builds and browsers in `hand run [--slot NAME] -- COMMAND...` so they wait for one of the slot's places instead of piling up; `routing.json` sets places per name in `slots` (`heavy` with 1 place when `slots` is absent), and the locks are shared by every fleet of the user under `~/.secondhand/slots/`. `worker.min_free_mib` (Linux only, off by default) refuses a start with exit 2 and names the live workers when available memory is below it; `--anyway` starts it. `worker.display: false` removes `DISPLAY` and `WAYLAND_DISPLAY` from a worker's environment, at the cost of a signing prompt that needs the display.
+
 ## Long prompts
 
 A worker's prompt (the brief, and the instructions for reporting back that Hand adds) and the supervisor's first message reach the harness as the last argument of its command line. Two limits apply:
