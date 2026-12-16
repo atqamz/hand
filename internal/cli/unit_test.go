@@ -90,3 +90,39 @@ func TestBoardUnitKeepsTheCallersPath(t *testing.T) {
 		t.Fatalf("quoted PATH: code=%d stderr=%q", code, errOut)
 	}
 }
+
+func TestBoardUnitFlags(t *testing.T) {
+	linuxUnits(t)
+	h := newHarness(t)
+	h.vars["HAND_HOME"] = ""
+	delete(h.vars, "SECONDHAND_HOME")
+	h.vars["PATH"] = "/usr/bin"
+	exe, _ := os.Executable()
+	unit := func(after, target, args string) string {
+		return "[Unit]\nDescription=Hand board\n" + after + "\n[Service]\n" +
+			`Environment="PATH=/usr/bin"` + "\n" +
+			`ExecStart="` + exe + `" board --addr 127.0.0.1:7777` + args + "\n" +
+			"Restart=on-failure\nRestartSec=5\nRestartPreventExitStatus=3\n\n" +
+			"[Install]\nWantedBy=" + target + "\n"
+	}
+	graphical := "After=graphical-session.target\n"
+	for _, c := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"default", []string{"unit", "board"}, unit(graphical, "graphical-session.target", "")},
+		{"headless", []string{"unit", "board", "--headless"}, unit("", "default.target", "")},
+		{"headless iroh", []string{"unit", "--headless", "--iroh", "board"}, unit("", "default.target", " --iroh")},
+		{"iroh on the graphical session", []string{"unit", "board", "--iroh"}, unit(graphical, "graphical-session.target", " --iroh")},
+	} {
+		if got := h.ok(c.args...); got != c.want {
+			t.Fatalf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+	for _, addr := range []string{"0.0.0.0:7777", "localhost:7777", "192.168.1.5:7777"} {
+		if _, errOut, code := h.run("unit", "board", "--iroh", "--addr", addr); code != 2 || !strings.Contains(errOut, "--iroh needs --addr on a loopback address") {
+			t.Fatalf("--iroh with --addr %s: code=%d stderr=%q", addr, code, errOut)
+		}
+	}
+}
