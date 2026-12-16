@@ -47,9 +47,13 @@ func initMoveFleet(t *testing.T) (*harness, string, string) {
 	return h, home, id
 }
 
+var moveURIPath = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
+
+func moveDBURI(path string) string { return "file:" + moveURIPath.Replace(path) }
+
 func openMoveDB(t *testing.T, home string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "hand.db")+"?_pragma=busy_timeout(10000)")
+	db, err := sql.Open("sqlite", moveDBURI(filepath.Join(home, "hand.db"))+"?_pragma=busy_timeout(10000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +61,11 @@ func openMoveDB(t *testing.T, home string) *sql.DB {
 	return db
 }
 
-func moveExec(t *testing.T, db *sql.DB, q string, args ...any) {
+type moveExecer interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func moveExec(t *testing.T, db moveExecer, q string, args ...any) {
 	t.Helper()
 	if _, err := db.Exec(q, args...); err != nil {
 		t.Fatalf("%s: %v", q, err)
@@ -222,7 +230,7 @@ func TestFleetMoveRewritesTheDatabaseThenMovesTheFolder(t *testing.T) {
 	if _, err := os.Stat(backup); err != nil {
 		t.Fatalf("backup missing: %v", err)
 	}
-	pre, err := sql.Open("sqlite", "file:"+backup+"?mode=ro")
+	pre, err := sql.Open("sqlite", moveDBURI(backup)+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}
