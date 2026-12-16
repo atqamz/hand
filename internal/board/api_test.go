@@ -2789,7 +2789,7 @@ func TestACursorFollowsTheOldFilesWarning(t *testing.T) {
 	var offset time.Duration
 	fx := apiFixture(t, func() time.Time { return start.Add(offset) })
 	home := fx.options.Home
-	policy := `{"retention":{"warn_size":"off","warn_days":"30d"}}`
+	policy := `{"retention":{"warn_size":"1MB","warn_days":"30d"}}`
 	if err := os.WriteFile(filepath.Join(home, "routing.json"), []byte(policy), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2809,14 +2809,27 @@ func TestACursorFollowsTheOldFilesWarning(t *testing.T) {
 	offset = 6 * time.Minute
 	nextTick()
 	rec := pollCursor(t, h, "/api/v1/status", env.Cursor)
+	if (rec.Code != http.StatusOK && rec.Code != http.StatusNotModified) || strings.Contains(rec.Body.String(), `"kind":"artifacts"`) {
+		t.Fatalf("an old file under the size limit raised the warning (%d):\n%s", rec.Code, rec.Body.String())
+	}
+	env, _ = apiInto[json.RawMessage](t, h, "/api/v1/status")
+	if err := os.WriteFile(old, make([]byte, 1<<20+100), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(old, when, when); err != nil {
+		t.Fatal(err)
+	}
+	offset = 12 * time.Minute
+	nextTick()
+	rec = pollCursor(t, h, "/api/v1/status", env.Cursor)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"kind":"artifacts"`) {
-		t.Fatalf("the warning did not reach the poll (%d):\n%s", rec.Code, rec.Body.String())
+		t.Fatalf("the warning over the size limit did not reach the poll (%d):\n%s", rec.Code, rec.Body.String())
 	}
 	env, _ = apiInto[json.RawMessage](t, h, "/api/v1/status")
 	if err := os.Remove(old); err != nil {
 		t.Fatal(err)
 	}
-	offset = 12 * time.Minute
+	offset = 18 * time.Minute
 	nextTick()
 	rec = pollCursor(t, h, "/api/v1/status", env.Cursor)
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"kind":"artifacts"`) {

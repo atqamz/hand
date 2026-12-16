@@ -24,13 +24,13 @@ func (b *Board) artifactWarning() string {
 	}
 	b.artifacts.at, b.artifacts.text = b.now(), ""
 	p, err := harness.LoadPolicy(b.o.Home)
-	if err != nil || (p.Retention.WarnSize == 0 && p.Retention.WarnDays == 0) {
+	if err != nil || p.Retention.WarnSize == 0 {
 		return ""
 	}
 	if files, err := retention.Scan(b.o.Home); err != nil {
 		b.artifacts.text = "Could not check reports/ and shots/: " + clip(err.Error(), 160)
 	} else {
-		b.artifacts.text = retention.Warning(files, b.now(), p.Retention.WarnSize, p.Retention.WarnDays)
+		b.artifacts.text = retention.Warning(files, b.now(), p.Retention.WarnSize, 0)
 	}
 	return b.artifacts.text
 }
