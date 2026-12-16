@@ -235,6 +235,8 @@ jobs:
           test "$(sed -n 's/^version=//p' "$version_file")" = "$version"
           test "$(sed -n 's/^versionCode=//p' "$version_file")" -eq $((major * 1000000 + minor * 1000 + patch))
           [[ "$(cat android/release-key.sha256)" =~ ^[0-9a-f]{64}$ ]]
+          awk -v head="## $version" '$0 == head {on = 1; next} /^## / {on = 0} on' android/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "android/CHANGELOG.md has no section for $version" >&2; exit 1; }
           { echo "VERSION=$version"; echo "APK=hand-android-$version.apk"; } >> "$GITHUB_ENV"
       - uses: ./.github/actions/build-signed-apk
         id: build
@@ -254,7 +256,7 @@ jobs:
       - name: Attach the APK to a draft GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --latest=false --title "$GITHUB_REF_NAME" --generate-notes "$RUNNER_TEMP/$APK"
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --latest=false --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/$APK"
       - name: Check that the app release did not take the latest slot
         env:
           GH_TOKEN: ${{ github.token }}

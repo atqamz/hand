@@ -2,7 +2,7 @@
 
 Reach a Hand Board from an Android phone over iroh.
 
-Status: the app keeps an iroh key, takes a `handboard://` pairing link from an intent, a paste or a QR scan, pairs natively and draws the fleet list, Needs, Tasks, a Task, an Attempt, a Report, a Decision, Chat, conversation search, Alerts, Skills and pairing in Jetpack Compose. A report body is drawn as the Board's Markdown subset: paragraphs, `###` and `####` heads, lists, inline code, fenced code with a copy button, quotes and tables that scroll sideways. A fleet screen follows the Board's `/api/v1/events` stream while it is open and falls back to the 5-second `status` poll when the Board's `meta.features` lacks `events` or the stream keeps failing. An attempt reads its detail every 5 seconds while its state is `running`, because a transcript moves without a board version, and stops once the state is finished. Chat draws the supervisor's conversation: its bubbles, Hand's one-line events, folded wakes, day dividers, the working line, older pages loaded on scroll without moving the reader, and the latest button; a `timeline` delta is applied by `key`, and a gap, a `resync` naming `timeline` or a `touched` naming it reads the page again. A composer under the timeline sends one message, shows the Board's `composer_hint` and keeps a per-fleet draft on the phone for 30 days. The app has no web view of the Board: no link, alert, delivered item or menu item opens one, and a target with no native screen (Screen, the Companion page, a page or queue kind this app does not know) shows "This app does not show …" in a notice and opens nothing (see Pages with no native screen). A delivered HTML file still draws in the doc viewer's content-only `WebView`. The signed release build exists (see Release build) and nothing is published yet. A foreground service polls Hand's alert feed and posts each alert as a notification, with the app open or not; it is built and passes its host and JVM tests, and its device check is still to do (see Alerts in the Companion).
+Status: the app keeps an iroh key, takes a `handboard://` pairing link from an intent, a paste or a QR scan, pairs natively and draws the fleet list, Needs, Tasks, a Task, an Attempt, a Report, a Decision, Chat, conversation search, Alerts, Skills and pairing in Jetpack Compose. A report body is drawn as the Board's Markdown subset: paragraphs, `###` and `####` heads, lists, inline code, fenced code with a copy button, quotes and tables that scroll sideways. A fleet screen follows the Board's `/api/v1/events` stream while it is open and falls back to the 5-second `status` poll when the Board's `meta.features` lacks `events` or the stream keeps failing. An attempt reads its detail every 5 seconds while its state is `running`, because a transcript moves without a board version, and stops once the state is finished. Chat draws the supervisor's conversation: its bubbles, Hand's one-line events, folded wakes, day dividers, the working line, older pages loaded on scroll without moving the reader, and the latest button; a `timeline` delta is applied by `key`, and a gap, a `resync` naming `timeline` or a `touched` naming it reads the page again. A composer under the timeline sends one message, shows the Board's `composer_hint` and keeps a per-fleet draft on the phone for 30 days. The app has no web view of the Board: no link, alert, delivered item or menu item opens one, and a target with no native screen (Screen, the Companion page, a page or queue kind this app does not know) shows "This app does not show …" in a notice and opens nothing (see Pages with no native screen). A delivered HTML file still draws in the doc viewer's content-only `WebView`. The signed release build exists (see Release build); its APK is on the [release page](https://github.com/atqamz/hand/releases) once the maintainer publishes a tag. A foreground service polls Hand's alert feed and posts each alert as a notification, with the app open or not; it is built and passes its host and JVM tests, and its device check is still to do (see Alerts in the Companion).
 
 ## What it is
 
@@ -101,15 +101,39 @@ keytool -list -v -keystore release.jks -alias handcompanion -storepass:env RELEA
 
 Print `ok` before you open the pull request: the file must hold one line of 64 lowercase hex digits (trailing newlines are ignored), and the job refuses anything else.
 
-Forget the password in this shell, then tag a commit of `main` whose CI is green, and approve the run in the Actions tab. The run leaves a draft release. Install its APK on the phone, pair, see an alert, and only then publish:
+### Release steps
+
+Only the maintainer runs these: the tag is signed, the run is approved on the `release` environment, and the APK is tried on a phone before it is published. Agents prepare everything up to the tag.
+
+1. The commit the tag names is on `main`, its `android/version.properties` holds the release's `version` and `versionCode`, and `android/CHANGELOG.md` has a `## MAJOR.MINOR.PATCH` section for it (the job refuses a tag with none, and the section is the release's notes). `gh run list --repo atqamz/hand --branch main --commit "$(git rev-parse origin/main)" --json name,conclusion` shows every run `success`, and `gh pr checks` of the last pull request is green.
+2. Forget the password in this shell, then tag and push (`-s` signs with your Git signing key; never `--no-sign`):
 
 ```sh
 unset RELEASE_KEYSTORE_PASSWORD
-git tag -s android-v0.1.0 -m android-v0.1.0 && git push origin android-v0.1.0
-gh release download android-v0.1.0 --repo atqamz/hand --pattern '*.apk' --dir /tmp/hand-android-release
-adb install -r /tmp/hand-android-release/hand-android-0.1.0.apk
-gh release edit android-v0.1.0 --repo atqamz/hand --draft=false --latest=false
+git fetch origin && git tag -s android-v0.1.0 -m android-v0.1.0 origin/main && git push origin android-v0.1.0
 ```
+
+3. Read `publish.yaml` at the tag, then approve the `[Android] Release` run waiting on the `release` environment, in the Actions tab or with `gh api -X POST repos/atqamz/hand/actions/runs/RUN_ID/pending_deployments -F 'environment_ids[]=ENV_ID' -f state=approved -f comment=ok` (the ids come from `gh api repos/atqamz/hand/actions/runs/RUN_ID/pending_deployments`). The run leaves a draft release with `--latest=false` and fails when it took Hand's latest slot.
+4. Download the draft's APK, check the signer and install it on the phone, pair, and see one alert:
+
+```sh
+gh release download android-v0.1.0 --repo atqamz/hand --pattern '*.apk' --dir /tmp/hand-android-release
+apksigner verify --print-certs /tmp/hand-android-release/hand-android-0.1.0.apk
+adb install -r /tmp/hand-android-release/hand-android-0.1.0.apk
+```
+
+5. Publish, then check that Hand's own latest did not move:
+
+```sh
+gh release edit android-v0.1.0 --repo atqamz/hand --draft=false --latest=false
+gh api repos/atqamz/hand/releases/latest --jq .tag_name
+```
+
+6. For the first release only, try the update path on the phone: follow [Install and update the app](../docs/companion-app.md#install-and-update-the-app) with the tag filter `android-v` and check that it offers `android-v0.1.0` and no other release. With `android-v0.1.1` published, it installs over 0.1.0 and keeps the pairing; before that install This Companion shows the update line, after it not.
+
+### When to raise the version
+
+Raise `version` and `versionCode` in `android/version.properties` in the pull request that changes what an installed app does: a change under `android/` that ends up in the APK, or a Board API read it depends on. Do not raise it for documentation, tests or CI. A fix is a patch, a screen or feature is a minor, and a change that cannot keep an old pairing or key is a major. Add the version's section to `android/CHANGELOG.md` in the same pull request. Raising the version does not publish anything: a release exists only when the maintainer tags it, and a phone is told about a release only after it is published.
 
 The first release-signed install replaces a debug-signed one only after `adb uninstall io.github.atqamz.handcompanion`: Android refuses a different signer, and the uninstall deletes the Keystore key and the iroh identity, so pair again once.
 
