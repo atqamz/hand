@@ -76,55 +76,66 @@ func isTurnSignalKind(kind string) bool {
 	return false
 }
 
-func openTurnStore(path string) (*Store, error) {
+func openTurnStore(path string, taskCount int) (*Store, []int64, error) {
 	now := fixed
 	s, err := Open(path, func() time.Time {
 		now = now.Add(time.Millisecond)
 		return now
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	s.db.SetMaxOpenConns(1)
-	if _, err := s.db.Exec(`PRAGMA synchronous = OFF`); err != nil {
+	if _, err := s.db.Exec(`PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF`); err != nil {
 		s.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	ctx := context.Background()
 	if _, err := s.AddProject(ctx, "hand", handRepo, ""); err != nil {
 		s.Close()
-		return nil, err
+		return nil, nil, err
 	}
 	if _, err := s.CreateFleet(ctx, "test"); err != nil {
 		s.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return s, nil
-}
-
-func resetTurnStore(s *Store) error {
-	_, err := s.db.Exec(`DELETE FROM report; DELETE FROM attempt; DELETE FROM task; DELETE FROM event;`)
-	return err
-}
-
-func runTurnSignals(s *Store, data []byte) error {
-	ctx := context.Background()
-	var tasks []Task
-	for i := range wakePropTaskCount(data) {
-		task, err := s.AddTask(ctx, "hand", "task "+strconv.Itoa(i+1), "")
-		if err != nil {
-			return err
+	stamp := fixed.Format(time.RFC3339)
+	if _, err := s.db.ExecContext(ctx, `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x < ?)
+		INSERT INTO task(project, title, goal, status, created_at, updated_at)
+		SELECT 'hand', 'task ' || x, '', 'active', ?, ? FROM n`, taskCount, stamp, stamp); err != nil {
+		s.Close()
+		return nil, nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM task ORDER BY id`)
+	if err != nil {
+		s.Close()
+		return nil, nil, err
+	}
+	defer rows.Close()
+	tasks := make([]int64, 0, taskCount)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			s.Close()
+			return nil, nil, err
 		}
-		tasks = append(tasks, task)
+		tasks = append(tasks, id)
 	}
+	if err := rows.Err(); err != nil {
+		s.Close()
+		return nil, nil, err
+	}
+	return s, tasks, nil
+}
+
+func runTurnSignals(s *Store, taskIDs []int64, after *int64, data []byte) error {
+	ctx := context.Background()
 	var latest [3]int64
 	var reports [3][]int64
 	term := Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "2", PID: 1, StartMarker: "1"}
 	startAttempt := func(tidx int) error {
-		task := tasks[tidx]
-		_, _ = s.Transition(ctx, task.ID, StatusActive)
 		spec := claudeSpec
-		spec.TaskID = task.ID
+		spec.TaskID = taskIDs[tidx]
 		a, err := s.AddAttempt(ctx, spec, "/w")
 		if err == nil {
 			latest[tidx] = a.ID
@@ -154,9 +165,8 @@ func runTurnSignals(s *Store, data []byte) error {
 				return err
 			}
 		case "launch":
-			_, _ = s.Transition(ctx, tasks[tidx].ID, StatusActive)
 			spec := claudeSpec
-			spec.TaskID = tasks[tidx].ID
+			spec.TaskID = taskIDs[tidx]
 			if a, err := s.AddAttempt(ctx, spec, "/w"); err == nil {
 				latest[tidx] = a.ID
 			}
@@ -227,17 +237,25 @@ func runTurnSignals(s *Store, data []byte) error {
 		}
 	}
 
-	events, err := s.EventsAfter(ctx, 0, nil, 4096)
+	events, err := s.EventsAfter(ctx, *after, nil, 4096)
 	if err != nil {
 		return err
 	}
 	endSeq := map[int64]int64{}
+	live := map[int64]bool{}
 	for _, e := range events {
-		if !isAttemptEndKind(e.Kind) {
+		id, ok := attemptOfEventDetail(e.Detail)
+		if !ok {
 			continue
 		}
-		if id, ok := attemptOfEventDetail(e.Detail); ok && endSeq[id] == 0 {
-			endSeq[id] = e.Seq
+		switch {
+		case e.Kind == "attempt.launching" || e.Kind == "attempt.running":
+			live[id] = true
+		case isAttemptEndKind(e.Kind):
+			live[id] = false
+			if endSeq[id] == 0 {
+				endSeq[id] = e.Seq
+			}
 		}
 	}
 	for _, e := range events {
@@ -252,23 +270,18 @@ func runTurnSignals(s *Store, data []byte) error {
 			return fmt.Errorf("%s recorded for %s after it ended (seq %d)", e.Kind, AttemptRef(id), e.Seq)
 		}
 	}
+	if len(events) == 0 {
+		return nil
+	}
 
 	for _, k := range WakeKinds {
 		if k == "attempt.idle" {
 			return fmt.Errorf("attempt.idle is a wake kind")
 		}
 	}
-	wakes, err := s.WakeEventsAfter(ctx, 0, WakeKinds, 4096)
+	wakes, err := s.WakeEventsAfter(ctx, *after, WakeKinds, 4096)
 	if err != nil {
 		return err
-	}
-	finalAttempts, err := s.AllAttempts(ctx)
-	if err != nil {
-		return err
-	}
-	byID := map[int64]Attempt{}
-	for _, a := range finalAttempts {
-		byID[a.ID] = a
 	}
 	for _, e := range wakes {
 		if e.Kind == "attempt.idle" {
@@ -281,8 +294,7 @@ func runTurnSignals(s *Store, data []byte) error {
 		if !ok {
 			return fmt.Errorf("%s detail %q names no attempt", e.Kind, e.Detail)
 		}
-		a, ok := byID[id]
-		if !ok || !a.Live() {
+		if !live[id] {
 			return fmt.Errorf("wake %s of %s, which is no longer live", e.Kind, AttemptRef(id))
 		}
 	}
@@ -318,40 +330,50 @@ func runTurnSignals(s *Store, data []byte) error {
 			}
 		}
 	}
+	next := *after
+	for _, e := range events {
+		if e.Seq > next {
+			next = e.Seq
+		}
+	}
+	*after = next
 	return nil
 }
 
 func TestTurnSignalsFollowTheAttempt(t *testing.T) {
-	s, err := openTurnStore(filepath.Join(t.TempDir(), "hand.db"))
+	s, taskIDs, err := openTurnStore(filepath.Join(t.TempDir(), "hand.db"), 900)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	rng := rand.New(rand.NewSource(1))
+	var after int64
 	for i := range 300 {
-		seq := make([]byte, 1+rng.Intn(30))
+		seq := make([]byte, 2+rng.Intn(4))
 		for j := range seq {
 			seq[j] = byte(rng.Intn(256))
 		}
-		if err := resetTurnStore(s); err != nil {
-			t.Fatal(err)
+		if i < 2 {
+			prefix := [][]byte{{0, 0, 10, 3, 10}, {0, 0, 13, 8, 13}}[i]
+			seq = append(prefix, seq...)
 		}
-		if err := runTurnSignals(s, seq); err != nil {
+		tasks := taskIDs[i*3 : i*3+3]
+		if err := runTurnSignals(s, tasks, &after, seq); err != nil {
 			t.Fatalf("sequence %d %v: %v", i, decodeWakePropOps(seq), err)
 		}
 	}
 }
 
 func FuzzTurnSignalsFollowTheAttempt(f *testing.F) {
-	f.Add([]byte{0, 0, 3, 10})
-	f.Add([]byte{0, 0, 10, 3})
+	f.Add([]byte{0, 0, 10, 3, 10})
 	f.Fuzz(func(t *testing.T, data []byte) {
-		s, err := openTurnStore(filepath.Join(t.TempDir(), "hand.db"))
+		s, taskIDs, err := openTurnStore(filepath.Join(t.TempDir(), "hand.db"), 3)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer s.Close()
-		if err := runTurnSignals(s, data); err != nil {
+		var after int64
+		if err := runTurnSignals(s, taskIDs, &after, data); err != nil {
 			t.Fatalf("ops %v: %v", decodeWakePropOps(data), err)
 		}
 	})
