@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/transfer"
@@ -959,27 +960,33 @@ func TestASendFinishingAfterAFleetSwitchRemovesItsFilesFromTheFirstFleetsDraft(t
 }
 
 func TestASendStartsAfterAnUploadFinishesPastThePostIdleGap(t *testing.T) {
-	f := sentFixture(t)
-	f.uploadBlock, f.uploadEntered = make(chan struct{}), make(chan struct{}, 2)
-	app, posted := asyncApp(t, f)
-	_, img, _ := twoFiles(t)
-	app.Attach(img)
-	select {
-	case <-f.uploadEntered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the upload never started")
-	}
-	go func() {
-		time.Sleep(500 * time.Millisecond)
-		close(f.uploadBlock)
-	}()
-	waitAttached(t, app, posted, 1)
-	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 2)
-	app.Draft = "one"
-	app.Send()
-	waitActionEntered(t, f, app)
-	close(f.actionBlock)
-	drainPosts(t, posted)
+	synctest.Test(t, func(t *testing.T) {
+		f := sentFixture(t)
+		f.uploadBlock, f.uploadEntered = make(chan struct{}), make(chan struct{}, 2)
+		app := newApp(t, f)
+		app.Draft = "seed"
+		app.Send()
+		posted := make(chan func(), 64)
+		app.Post = func(fn func()) { posted <- fn }
+		_, img, _ := twoFiles(t)
+		app.Attach(img)
+		select {
+		case <-f.uploadEntered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the upload never started")
+		}
+		go func() {
+			<-time.After(500 * time.Millisecond)
+			close(f.uploadBlock)
+		}()
+		waitAttached(t, app, posted, 1)
+		f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 2)
+		app.Draft = "one"
+		app.Send()
+		waitActionEntered(t, f, app)
+		close(f.actionBlock)
+		drainPosts(t, posted)
+	})
 }
 
 func TestASendFinishingAfterALeaveAndReturnDropsTheRestoredSentChips(t *testing.T) {
