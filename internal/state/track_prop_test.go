@@ -26,14 +26,19 @@ type trackPropTask struct {
 	attempts []trackPropAttempt
 }
 
-func trackPropFleet(t *testing.T, rng *rand.Rand) {
+func openTrackStore(t *testing.T) *Store {
 	t.Helper()
-	ctx := context.Background()
 	s, err := Open(filepath.Join(t.TempDir(), "hand.db"), func() time.Time { return fixed })
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func trackPropFleet(t *testing.T, s *Store, rng *rand.Rand) {
+	t.Helper()
+	ctx := context.Background()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -43,6 +48,9 @@ func trackPropFleet(t *testing.T, rng *rand.Rand) {
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}
+	}
+	for _, table := range []string{"report", "event", "attempt", "task", "project"} {
+		exec(`DELETE FROM ` + table)
 	}
 	exec(`INSERT INTO project(name, repo, created_at) VALUES ('hand', '/r', ?)`, fixed.Format(time.RFC3339Nano))
 	now := fixed
@@ -212,9 +220,10 @@ func trackPropReference(tasks []trackPropTask) []Track {
 }
 
 func TestTrackRecordMatchesReferenceModel(t *testing.T) {
+	s := openTrackStore(t)
 	rng := rand.New(rand.NewSource(1))
 	for range 100 {
-		trackPropFleet(t, rng)
+		trackPropFleet(t, s, rng)
 	}
 }
 
@@ -223,8 +232,9 @@ func FuzzTrackRecordMatchesReferenceModel(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
+		s := openTrackStore(t)
 		h := fnv.New64a()
 		_, _ = h.Write([]byte(input))
-		trackPropFleet(t, rand.New(rand.NewSource(int64(h.Sum64()))))
+		trackPropFleet(t, s, rand.New(rand.NewSource(int64(h.Sum64()))))
 	})
 }

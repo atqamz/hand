@@ -2,53 +2,79 @@ package board
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math/rand"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/state"
+	_ "modernc.org/sqlite"
 )
 
 func TestNeedsItemIDsAreUniqueAcrossKinds(t *testing.T) {
 	ctx := context.Background()
 	rng := rand.New(rand.NewSource(1))
 	now := time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC)
+	path := filepath.Join(t.TempDir(), "hand.db")
+	st, err := state.Open(path, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.CreateFleet(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddProject(ctx, "hand", t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	uri := strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path)
+	db, err := sql.Open("sqlite", "file:"+uri+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)&_pragma=synchronous(OFF)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	stamp := now.Format(time.RFC3339Nano)
 	for range 50 {
-		st, err := state.Open(filepath.Join(t.TempDir(), "hand.db"), func() time.Time { return now })
+		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = st.Close() })
-		if _, err := st.CreateFleet(ctx, "test"); err != nil {
+		for _, table := range []string{"report", "event", "decision", "attempt", "task"} {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'hand', 'task', '', 'active', ?, ?)`, stamp, stamp); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.AddProject(ctx, "hand", t.TempDir(), ""); err != nil {
-			t.Fatal(err)
-		}
-		task, err := st.AddTask(ctx, "hand", "task", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := st.Transition(ctx, task.ID, state.StatusActive); err != nil {
-			t.Fatal(err)
-		}
-		var decisions []state.Decision
+		var decisionIDs, reportIDs []int64
 		for range rng.Intn(3) {
-			d, err := st.Ask(ctx, task.ID, "Which way?")
+			res, err := tx.ExecContext(ctx, `INSERT INTO decision(task_id, question, status, created_at) VALUES (1, 'Which way?', 'open', ?)`, stamp)
 			if err != nil {
 				t.Fatal(err)
 			}
-			decisions = append(decisions, d)
-		}
-		var reports []state.Report
-		for range rng.Intn(3) {
-			r, err := st.AddTaskReport(ctx, task.ID, state.ReportProgress, "body")
+			id, err := res.LastInsertId()
 			if err != nil {
 				t.Fatal(err)
 			}
-			reports = append(reports, r)
+			decisionIDs = append(decisionIDs, id)
+		}
+		for range rng.Intn(3) {
+			res, err := tx.ExecContext(ctx, `INSERT INTO report(task_id, status, body, created_at) VALUES (1, 'progress', 'body', ?)`, stamp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, err := res.LastInsertId()
+			if err != nil {
+				t.Fatal(err)
+			}
+			reportIDs = append(reportIDs, id)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
 		}
 		blocked, resume := rng.Intn(2) == 0, rng.Intn(2) == 0
 		sup := &state.Supervisor{ID: 1, Harness: "claude", Model: "sonnet", Effort: "low", Status: state.AttemptRunning, Session: "session"}
@@ -76,11 +102,11 @@ func TestNeedsItemIDsAreUniqueAcrossKinds(t *testing.T) {
 		if resume {
 			want["resume-s1"] = true
 		}
-		for _, d := range decisions {
-			want[fmt.Sprintf("decision-%s", state.DecisionRef(d.ID))] = true
+		for _, id := range decisionIDs {
+			want[fmt.Sprintf("decision-%s", state.DecisionRef(id))] = true
 		}
-		for _, r := range reports {
-			want[fmt.Sprintf("report-%s", state.ReportRef(r.ID))] = true
+		for _, id := range reportIDs {
+			want[fmt.Sprintf("report-%s", state.ReportRef(id))] = true
 		}
 		got := map[string]bool{}
 		for _, item := range items {
