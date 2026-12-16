@@ -92,6 +92,51 @@ func TestTaskReportIsRefusedOnATaskWithAnAttempt(t *testing.T) {
 	}
 }
 
+func TestTaskReportIsRefusedOnAClosedTask(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct{ name, to string }{{"done", StatusDone}, {"abandoned", StatusAbandoned}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := openTest(t)
+			task := activeTask(t, s)
+			if _, err := s.Transition(ctx, task.ID, tc.to); err != nil {
+				t.Fatal(err)
+			}
+			before, err := s.RecentEvents(ctx, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.AddTaskReport(ctx, task.ID, ReportDone, "x"); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "task t1 is "+tc.to) {
+				t.Fatalf("AddTaskReport on %s task err = %v", tc.to, err)
+			}
+			after, err := s.RecentEvents(ctx, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(after) != len(before) {
+				t.Fatalf("a refused report appended %d events", len(after)-len(before))
+			}
+			if n, _ := s.UnackedReportCount(ctx); n != 0 {
+				t.Fatalf("a refused report left %d rows", n)
+			}
+		})
+	}
+	s, _ := openTest(t)
+	seedProject(t, s)
+	inbox, err := s.AddTask(ctx, "hand", "Inbox", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTaskReport(ctx, inbox.ID, ReportProgress, "x"); err != nil {
+		t.Fatalf("inbox task err = %v", err)
+	}
+	if _, err := s.Transition(ctx, inbox.ID, StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTaskReport(ctx, inbox.ID, ReportProgress, "x"); err != nil {
+		t.Fatalf("active task err = %v", err)
+	}
+}
+
 func TestTaskReportDoesNotChangeAnAttemptsReport(t *testing.T) {
 	s, _ := openTest(t)
 	ctx := context.Background()
