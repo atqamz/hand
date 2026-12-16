@@ -153,7 +153,7 @@ func cmdAttemptClean(r *runner, args []string) error {
 		var d toon.Doc
 		d.Field("attempt", ref)
 		d.Field("removed", a.Worktree)
-		if dirs := scanScratch(append(r.leftovers(a.Harness, a.Worktree), r.scratchDir(a)), 0); len(dirs) > 0 {
+		if dirs := scanScratch(append(r.leftovers(a.Harness, a.Worktree), r.scratchDir(a)), 0, time.Now()); len(dirs) > 0 {
 			if *keep {
 				rows, _ := scratchRows(dirs)
 				d.Rows("scratch_kept", scratchFields, rows)
