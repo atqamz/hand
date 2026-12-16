@@ -379,28 +379,48 @@ func TestOrientJoinsOnlyTheSupervisorPartsThatExist(t *testing.T) {
 	}
 }
 
-func TestOperatorMemoryOutlastsTheLists(t *testing.T) {
+func TestOrientKeepsActiveAndInboxRowsBeforeTrimmingOperatorMemory(t *testing.T) {
 	st, home := setup(t)
 	ctx := context.Background()
 	if _, err := st.AddProject(ctx, "hand", handRepo, ""); err != nil {
 		t.Fatal(err)
 	}
-	for i := range 200 {
-		task, err := st.AddTask(ctx, "hand", "task "+strconv.Itoa(i), "")
+	var active []string
+	for i := range 12 {
+		title := "active " + strconv.Itoa(i) + " " + strings.Repeat("x", 180)
+		task, err := st.AddTask(ctx, "hand", title, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = st.Transition(ctx, task.ID, state.StatusActive)
-		if i < 50 {
-			_, _ = st.Ask(ctx, task.ID, strings.Repeat("why ", 20))
+		if _, err := st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+			t.Fatal(err)
+		}
+		active = append(active, state.TaskRef(task.ID)+",hand,"+Clip(title, DefaultBudget.TitleBytes)+",none,none,none,0")
+	}
+	var inbox []string
+	for i := range 5 {
+		title := "inbox " + strconv.Itoa(i) + " " + strings.Repeat("y", 180)
+		task, err := st.AddTask(ctx, "hand", title, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		inbox = append(inbox, state.TaskRef(task.ID)+",hand,"+Clip(title, DefaultBudget.TitleBytes))
+		for j := range 3 {
+			if _, err := st.Ask(ctx, task.ID, "Question "+strconv.Itoa(i)+"-"+strconv.Itoa(j)+" "+strings.Repeat("?", 40)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.AddTaskReport(ctx, task.ID, state.ReportProgress, "Report "+strconv.Itoa(i)+"-"+strconv.Itoa(j)+" "+strings.Repeat("r", 40)); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	var constraints []string
-	for i := range 5 {
-		constraints = append(constraints, "- constraint "+strconv.Itoa(i)+": "+strings.Repeat("keep this in mind ", 38))
+	var rules []string
+	for i := range 40 {
+		prefix := "- rule " + strconv.Itoa(i) + ": "
+		rules = append(rules, prefix+strings.Repeat("k", 99-len(prefix)))
 	}
-	body := "# Operator memory\n" + strings.Join(constraints, "\n") + "\n"
-	if len(body) < 3200 || len(body) > 3600 {
+	body := strings.Join(rules, "\n") + "\n"
+	if len(body) != 4000 {
 		t.Fatalf("fixture is %d bytes", len(body))
 	}
 	if err := os.WriteFile(filepath.Join(home, "memory", memory.OperatorFile), []byte(body), 0o644); err != nil {
@@ -412,19 +432,31 @@ func TestOperatorMemoryOutlastsTheLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := doc.String()
-	if len(out) >= 6000 {
-		t.Fatalf("orient is %d bytes, want < 6000", len(out))
+	if len(out) >= DefaultBudget.Bytes {
+		t.Fatalf("orient is %d bytes, want < %d", len(out), DefaultBudget.Bytes)
 	}
 	if strings.Contains(out, "operator_topics[") || !strings.Contains(out, "operator_topics_more: 0 of 12 shown") {
-		t.Fatalf("topic rows outlast the core:\n%s", out)
+		t.Fatalf("topic rows outlast the core and the task rows:\n%s", out)
 	}
-	if strings.Contains(out, "operator_memory_over") || !strings.Contains(out, "constraint 4: keep this in mind") {
-		t.Fatalf("a 3.4 KB operator memory is cut while list rows remain:\n%s", out)
-	}
-	for _, want := range []string{"active_more:", "open_decisions_more:"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("orient missing %q:\n%s", want, out)
+	for _, row := range active {
+		if !strings.Contains(out, "  "+row+"\n") {
+			t.Fatalf("active row %q dropped:\n%s", row, out)
 		}
+	}
+	for _, row := range inbox {
+		if !strings.Contains(out, "  "+row+"\n") {
+			t.Fatalf("inbox row %q dropped:\n%s", row, out)
+		}
+	}
+	if strings.Contains(out, "active_more:") || strings.Contains(out, "inbox_more:") {
+		t.Fatalf("active or inbox rows cut:\n%s", out)
+	}
+	if !strings.Contains(out, "operator_memory_over:") || !strings.Contains(out, "within budget, cut by the output size cap") {
+		t.Fatalf("operator memory was not trimmed by the output cap:\n%s", out)
+	}
+	got := shownMemory(out)
+	if len(got) == 0 || len(got) >= len(rules) || got[0] != rules[0] {
+		t.Fatalf("shown memory = %d lines, first %q; want the first lines of %d", len(got), got, len(rules))
 	}
 }
 
