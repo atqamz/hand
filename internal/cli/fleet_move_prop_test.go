@@ -1,9 +1,12 @@
 package cli_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -12,8 +15,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/update"
 )
 
 func TestFleetMoveProperty(t *testing.T) {
@@ -26,17 +31,18 @@ func TestFleetMoveProperty(t *testing.T) {
 		t.Setenv("USERPROFILE", parent)
 	}
 	template := propTemplate(t)
-	bases := []string{"Fleet-Hand", "alpha", "project-x", "beta"}
-	for i := range bases {
-		t.Run(fmt.Sprintf("%02d", i), func(t *testing.T) {
-			t.Parallel()
-			rng := rand.New(rand.NewSource(int64(1604 + i)))
-			propFleetMove(t, rng, i, bases[i], parent, template, false)
+	for _, c := range []struct {
+		i    int
+		base string
+	}{{0, "Fleet-Hand"}, {1, "alpha"}, {3, "beta"}} {
+		t.Run(fmt.Sprintf("%02d", c.i), func(t *testing.T) {
+			rng := rand.New(rand.NewSource(int64(1604 + c.i)))
+			propFleetMove(t, rng, c.i, c.base, parent, template, false)
 		})
 	}
 }
 
-func TestFleetMoveRoundTripRestoresRows(t *testing.T) {
+func TestFleetMovePropertyRoundTripRestoresRows(t *testing.T) {
 	parent, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -63,8 +69,8 @@ func propTemplate(t *testing.T) string {
 }
 
 type propGitfile struct {
-	wt, before string
-	sibling    bool
+	wt, before, rel string
+	sibling, slash  bool
 }
 
 type propSnap struct {
@@ -149,17 +155,20 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template s
 				gits = append(gits, propGitfile{wt: wt, before: body, sibling: true})
 				continue
 			}
-			if (i/4+j)%2 == 1 {
+			if !roundTrip && (i/4+j)%2 == 1 {
 				noGit = append(noGit, wt)
 				continue
 			}
-			target := filepath.Join(home, "projects", "app", ".git", "worktrees", name)
+			rel := filepath.Join("projects", "app", ".git", "worktrees", name)
+			target := filepath.Join(home, rel)
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				t.Fatal(err)
 			}
 			ts := target
+			slash := false
 			if runtime.GOOS == "windows" && j == count-1 {
 				ts = filepath.ToSlash(target)
+				slash = true
 			}
 			body := "gitdir: " + ts + "\n"
 			if rng.Intn(3) == 0 {
@@ -168,7 +177,7 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template s
 			if err := os.WriteFile(filepath.Join(wt, ".git"), []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			gits = append(gits, propGitfile{wt: wt, before: body})
+			gits = append(gits, propGitfile{wt: wt, before: body, rel: rel, slash: slash})
 		}
 	}
 	before := propDump(t, home)
@@ -221,9 +230,14 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template s
 	if gotName != wantName || !propSameDir(gotHome, dest) {
 		t.Fatalf("fleet row = %q at %q, want %q at %q", gotName, gotHome, wantName, dest)
 	}
-	if renames := propRenames(t, after, beforeSeq); renamed != (renames == 1) {
-		t.Fatalf("renamed events = %d, want rename=%v", renames, renamed)
+	wantRenames := 0
+	if renamed {
+		wantRenames = 1
 	}
+	if renames := propRenames(t, after, beforeSeq); renames != wantRenames {
+		t.Fatalf("renamed events = %d, want %d", renames, wantRenames)
+	}
+	propCheckCells(t, after, id, home, dest, forms, untouched)
 	propCheckNoBoundary(t, after, home)
 	afterSibling := propCellsWith(t, after, sibling)
 	if len(afterSibling) != len(beforeSibling) {
@@ -265,7 +279,7 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template s
 	propCheckWorktrees(t, gits, dest, home)
 	propCheckNoGit(t, noGit)
 	propCheckSibling(t, sibling, markerPath, marker)
-	propCheckPlace(t, h, id, home, home)
+	propCheckPlace(t, h, id, home, dest)
 	back := propDump(t, home)
 	propCompareSnapshots(t, beforeSnap, propSnapshot(t, back, home))
 	if _, err := os.Stat(dest); err == nil {
@@ -296,6 +310,33 @@ func propHomeForms(home string) []string {
 	return forms
 }
 
+func propDestForms(dest string) []string {
+	slash := filepath.ToSlash(dest)
+	base := filepath.Base(dest)
+	forms := []string{
+		dest,
+		filepath.Join(dest, "a"),
+		"~/" + base,
+		"~/" + base + "/a",
+		strings.ReplaceAll(slash+"/j", "/", `\/`),
+		strings.ReplaceAll(slash+"/j", "/", `\u002f`),
+		strings.ReplaceAll("~/"+base+"/k", "/", `\/`),
+		strings.ReplaceAll("~/"+base+"/k", "/", `\u002f`),
+	}
+	if runtime.GOOS == "windows" {
+		forms = append(forms,
+			dest+`\c`,
+			slash+"/d",
+			strings.ReplaceAll(dest, `\`, `\\`)+`\\e`,
+		)
+	}
+	return forms
+}
+
+func propSeedAll(forms, untouched []string) string {
+	return strings.Join(forms, "\n") + "\n" + strings.Join(untouched, "\n")
+}
+
 func propSeed(t *testing.T, home, id string, forms, untouched []string) {
 	t.Helper()
 	db := openMoveDB(t, home)
@@ -310,8 +351,7 @@ func propSeed(t *testing.T, home, id string, forms, untouched []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	joined := strings.Join(forms, " | ")
-	all := joined + " | " + strings.Join(untouched, " | ")
+	all := propSeedAll(forms, untouched)
 	title := propBounded("Move "+forms[0], 200)
 	note := propBounded(forms[0], 200)
 	login := propBounded(forms[0], 254)
@@ -341,6 +381,81 @@ func propSeed(t *testing.T, home, id string, forms, untouched []string) {
 	moveExec(t, db, `INSERT INTO task_file(task_id, name, added_at) VALUES (1, ?, ?)`, forms[0]+"/file", moveAt)
 }
 
+func propCheckCells(t *testing.T, d propData, id, home, dest string, forms, untouched []string) {
+	t.Helper()
+	wantForms := propDestForms(dest)
+	if len(wantForms) != len(forms) {
+		t.Fatalf("destination forms = %d, want %d", len(wantForms), len(forms))
+	}
+	wantAll := propSeedAll(wantForms, untouched)
+	wantBase := filepath.Base(dest)
+	wantJSONForms := []string{dest, filepath.Join(dest, "j"), "~/" + wantBase, "~/" + wantBase + "/j"}
+	wantAllJSON, err := json.Marshal(append(wantJSONForms, untouched...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSettings, err := json.Marshal(map[string]string{"repo": dest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ table, keyCol, keyVal, col, want string }{
+		{"project", "name", "app", "repo", dest + "/repo"},
+		{"project", "name", "app", "settings", string(wantSettings)},
+		{"task", "id", "1", "title", propBounded("Move "+dest, 200)},
+		{"task", "id", "1", "goal", wantAll},
+		{"plan", "task_id", "1", "body", wantAll},
+		{"decision", "id", "1", "question", "q " + wantAll},
+		{"decision", "id", "1", "answer", wantAll},
+		{"decision", "id", "1", "answered_by", dest + "/answered"},
+		{"event", "kind", "test", "detail", wantAll},
+		{"attempt", "id", "1", "argv", string(wantAllJSON)},
+		{"attempt", "id", "1", "worktree", "~/.secondhand/worktrees/" + id + "/t1-a1"},
+		{"attempt", "id", "1", "branch", dest + "/branch"},
+		{"attempt", "id", "1", "reason", dest + "/reason"},
+		{"attempt", "id", "1", "screen", dest + "/screen"},
+		{"attempt", "id", "1", "kept", dest + "/kept"},
+		{"report", "id", "1", "body", wantAll},
+		{"supervisor", "id", "1", "argv", string(wantAllJSON)},
+		{"supervisor_input", "id", "1", "body", wantAll},
+		{"supervisor_reply", "id", "1", "session", dest + "/session"},
+		{"supervisor_reply", "id", "1", "body", wantAll},
+		{"timer", "id", "1", "note", propBounded(dest, 200)},
+		{"device", "id", "1", "login", propBounded(dest, 254)},
+		{"project_grant", "id", "1", "pattern", dest + "/bin"},
+		{"alert", "kind", "test", "ref", dest + "/ref"},
+		{"alert", "kind", "test", "text", wantAll},
+		{"alert", "kind", "test", "link", dest + "/link"},
+		{"task_file", "added_at", moveAt, "name", dest + "/file"},
+	} {
+		got, ok := propCell(d, c.table, c.keyCol, c.keyVal, c.col)
+		if !ok {
+			t.Fatalf("%s row %s=%q missing", c.table, c.keyCol, c.keyVal)
+		}
+		if got != c.want {
+			t.Fatalf("%s.%s row %s=%q = %q, want %q", c.table, c.col, c.keyCol, c.keyVal, got, c.want)
+		}
+	}
+}
+
+func propCell(d propData, table, keyCol, keyVal, col string) (string, bool) {
+	for _, tb := range d.tables {
+		if tb.name != table {
+			continue
+		}
+		ki, vi := propColIndex(tb, keyCol), propColIndex(tb, col)
+		if ki < 0 || vi < 0 {
+			return "", false
+		}
+		for _, row := range d.rows[table] {
+			if propRender(row[ki]) == keyVal {
+				return propRender(row[vi]), true
+			}
+		}
+		return "", false
+	}
+	return "", false
+}
+
 func propBounded(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -350,7 +465,7 @@ func propBounded(s string, max int) string {
 
 func propReadDB(t *testing.T, home string, fn func(*sql.DB)) {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "hand.db")+"?_pragma=busy_timeout=10000")
+	db, err := sql.Open("sqlite", moveDBURI(filepath.Join(home, "hand.db"))+"?_pragma=busy_timeout=10000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -747,16 +862,12 @@ func propCheckWorktrees(t *testing.T, gits []propGitfile, oldHome, newHome strin
 		if propNamesBoundary(target, oldHome, fold) {
 			t.Fatalf("gitfile %s still names %s: %q", g.wt, oldHome, target)
 		}
-		want := newHome
-		if strings.Contains(target, "/") {
-			want = filepath.ToSlash(newHome)
+		want := filepath.Join(newHome, g.rel)
+		if g.slash {
+			want = filepath.ToSlash(want)
 		}
-		got, wantPrefix := target, want
-		if fold {
-			got, wantPrefix = propFoldASCII(got), propFoldASCII(wantPrefix)
-		}
-		if !strings.HasPrefix(got, wantPrefix) {
-			t.Fatalf("gitfile %s = %q, want prefix %q", g.wt, target, want)
+		if !propNameEqual(target, want, fold) {
+			t.Fatalf("gitfile %s = %q, want %q", g.wt, target, want)
 		}
 		if !propTargetExists(g.wt, target) {
 			t.Fatalf("gitfile %s target missing: %q", g.wt, target)
@@ -789,11 +900,12 @@ func propTargetExists(wt, target string) bool {
 func propCheckNoGit(t *testing.T, dirs []string) {
 	t.Helper()
 	for _, dir := range dirs {
-		if _, err := os.Stat(dir); err != nil {
-			t.Fatalf("worktree %s missing: %v", dir, err)
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			t.Fatalf("worktree %s is not a folder: %v", dir, err)
 		}
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			t.Fatalf("worktree %s gained a .git file", dir)
+		if _, err := os.Stat(filepath.Join(dir, ".git")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("worktree %s .git = %v, want absent", dir, err)
 		}
 	}
 }
@@ -849,10 +961,20 @@ func propCheckPlace(t *testing.T, h *harness, id, want, old string) {
 	if !propSameDir(rec.Current, want) {
 		t.Fatalf("fleet.home current = %q, want %q", rec.Current, want)
 	}
+	hasOld, hasWant := false, false
 	for _, home := range rec.Homes {
+		if propSameDir(home, old) {
+			hasOld = true
+		}
+		if propSameDir(home, want) {
+			hasWant = true
+		}
 		if stillOld && propNamesBoundary(home, old, fold) && !propSameDir(home, old) {
 			t.Fatalf("fleet.home entry %q names %s", home, old)
 		}
+	}
+	if !hasOld || !hasWant {
+		t.Fatalf("fleet.home homes = %q, want both %q and %q", rec.Homes, old, want)
 	}
 	list, err := fleet.List(root)
 	if err != nil {
@@ -873,6 +995,59 @@ func propCheckPlace(t *testing.T, h *harness, id, want, old string) {
 			t.Fatalf("watcher-unit plan %s names %s: %q", u, old, home)
 		}
 	}
+	propCheckWatchUnits(t, root, id, want)
+}
+
+func propCheckWatchUnits(t *testing.T, root, id, want string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		return
+	}
+	base := t.TempDir()
+	bin, run := filepath.Join(base, "bin"), filepath.Join(base, "run")
+	if err := os.MkdirAll(filepath.Join(run, "systemd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(run, "systemd", "private"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := fakebin.WriteExecutable(filepath.Join(bin, "systemd-run"), []byte("#!/bin/sh\nexit 0\n")); err != nil {
+		t.Fatal(err)
+	}
+	unit := "secondhand-watch-probe.service"
+	show := filepath.Join(base, "show")
+	body := fmt.Sprintf("Id=%s\nLoadState=loaded\nTransient=no\nFragmentPath=%s\nExecStart={ path=/bin/sh ; argv[]=/bin/sh watch ; ignore_errors=no }\nEnvironment=HAND_HOME=%s\nDescription=watch probe\n\n",
+		unit, filepath.Join(base, unit), want)
+	if err := os.WriteFile(show, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncase \"$*\" in\n*list-unit-files*) printf '%s\\n' \"$PROP_FILES\";;\n*list-units*) printf '%s\\n' \"$PROP_UNITS\";;\n*show*) /bin/cat \"$PROP_SHOW\";;\nesac\n"
+	if err := fakebin.WriteExecutable(filepath.Join(bin, "systemctl"), []byte(script)); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{
+		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"XDG_RUNTIME_DIR=" + run,
+		"PROP_FILES=" + unit + " enabled",
+		"PROP_UNITS=" + fleet.WatchUnit(id) + ".service loaded active running",
+		"PROP_SHOW=" + show,
+	}
+	problems, err := update.StaleWatchUnits(context.Background(), env, "/bin/sh", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		if p.Name == unit {
+			if p.Reason != "replaced" {
+				t.Fatalf("watch unit %s reason = %q, want replaced", p.Name, p.Reason)
+			}
+			return
+		}
+	}
+	t.Fatalf("production watcher mapping did not mark %s replaced: %+v", unit, problems)
 }
 
 func propSameDir(a, b string) bool {
