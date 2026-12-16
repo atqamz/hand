@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/atqamz/hand/internal/androidrel"
 	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
@@ -110,6 +111,7 @@ func cmdBoard(r *runner, args []string) error {
 		Version: Version,
 		Name:    hostName(),
 		Iroh:    irohStatus,
+		Android: (&androidrel.Latest{URL: androidrel.API, Client: &http.Client{}, Now: r.env.Now}).Version,
 	})
 	defer host.Close()
 	srv := &http.Server{Handler: host, ReadHeaderTimeout: 10 * time.Second}
