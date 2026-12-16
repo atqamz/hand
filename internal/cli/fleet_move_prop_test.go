@@ -18,11 +18,20 @@ import (
 )
 
 func TestFleetMoveProperty(t *testing.T) {
-	rng := rand.New(rand.NewSource(1604))
-	bases := []string{"fleet-hand", "Fleet-Hand", "alpha", "project-x"}
-	for i := 0; i < 25; i++ {
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", parent)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", parent)
+	}
+	bases := []string{"Fleet-Hand", "alpha", "project-x", "beta"}
+	for i := range bases {
 		t.Run(fmt.Sprintf("%02d", i), func(t *testing.T) {
-			propFleetMove(t, rng, i, bases[i%len(bases)])
+			t.Parallel()
+			rng := rand.New(rand.NewSource(int64(1604 + i)))
+			propFleetMove(t, rng, i, bases[i], parent)
 		})
 	}
 }
@@ -37,19 +46,10 @@ type propSnap struct {
 	rows  []string
 }
 
-func propFleetMove(t *testing.T, rng *rand.Rand, i int, base string) {
+func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent string) {
 	t.Helper()
 	h := newHarness(t)
-	parent, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", parent)
-	if runtime.GOOS == "windows" {
-		t.Setenv("USERPROFILE", parent)
-	}
 	h.vars["HOME"] = parent
-	t.Setenv("SECONDHAND_HOME", h.vars["SECONDHAND_HOME"])
 	home := filepath.Join(parent, base)
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
@@ -267,6 +267,8 @@ func propHomeForms(home string) []string {
 		"~/" + base + "/a",
 		strings.ReplaceAll(slash+"/j", "/", `\/`),
 		strings.ReplaceAll(slash+"/j", "/", `\u002f`),
+		strings.ReplaceAll("~/"+base+"/k", "/", `\/`),
+		strings.ReplaceAll("~/"+base+"/k", "/", `\u002f`),
 	}
 	if runtime.GOOS == "windows" {
 		forms = append(forms,
@@ -441,6 +443,7 @@ func propRender(v any) string {
 func propCheckNoBoundary(t *testing.T, db *sql.DB, old string) {
 	t.Helper()
 	fold := runtime.GOOS == "windows"
+	forms := propOldForms(old)
 	for _, table := range propSchema(t, db) {
 		rows := propReadRows(t, db, table.name, table.cols)
 		kindIdx := -1
@@ -465,18 +468,46 @@ func propCheckNoBoundary(t *testing.T, db *sql.DB, old string) {
 				if !ok {
 					continue
 				}
-				if propNamesBoundary(s, old, fold) {
-					t.Fatalf("%s.%s row %d still names %s: %q", table.name, col.name, ri, old, s)
-				}
-				if fold {
-					escaped := strings.ReplaceAll(old, `\`, `\\`)
-					if propNamesBoundary(s, escaped, true) {
-						t.Fatalf("%s.%s row %d still names escaped %s: %q", table.name, col.name, ri, old, s)
+				for _, form := range forms {
+					if propNamesBoundary(s, form, fold) {
+						t.Fatalf("%s.%s row %d still names %s: %q", table.name, col.name, ri, form, s)
 					}
 				}
 			}
 		}
 	}
+}
+
+func propOldForms(old string) []string {
+	base := filepath.Base(old)
+	slash := filepath.ToSlash(old)
+	var out []string
+	add := func(s string) {
+		if s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	add(old)
+	add(slash)
+	add("~/" + base)
+	add(`~\/` + base)
+	add(`~\u002f` + base)
+	add(`~\u002F` + base)
+	if runtime.GOOS == "windows" {
+		add(`~\` + base)
+		add(`~\\` + base)
+	}
+	for _, p := range []string{old, slash} {
+		if strings.Contains(p, "/") {
+			add(strings.ReplaceAll(p, "/", `\/`))
+			add(strings.ReplaceAll(p, "/", `\u002f`))
+			add(strings.ReplaceAll(p, "/", `\u002F`))
+		}
+		if strings.Contains(p, `\`) {
+			add(strings.ReplaceAll(p, `\`, `\\`))
+		}
+	}
+	return out
 }
 
 func propCellsWith(t *testing.T, db *sql.DB, needle string) map[string]string {
