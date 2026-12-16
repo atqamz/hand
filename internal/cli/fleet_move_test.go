@@ -61,7 +61,11 @@ func openMoveDB(t *testing.T, home string) *sql.DB {
 	return db
 }
 
-func moveExec(t *testing.T, db *sql.DB, q string, args ...any) {
+type moveExecer interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func moveExec(t *testing.T, db moveExecer, q string, args ...any) {
 	t.Helper()
 	if _, err := db.Exec(q, args...); err != nil {
 		t.Fatalf("%s: %v", q, err)

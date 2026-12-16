@@ -13,7 +13,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/fleet"
@@ -54,18 +56,67 @@ func TestFleetMovePropertyRoundTripRestoresRows(t *testing.T) {
 	propFleetMove(t, rand.New(rand.NewSource(1606)), 2, "project-x", parent, propTemplate(t), true)
 }
 
-func propTemplate(t *testing.T) string {
+var propTemplateOnce = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "hand-fleet-move-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "hand.db")
+	st, err := state.Open(path, func() time.Time { return time.Date(2026, 9, 26, 0, 0, 0, 0, time.UTC) })
+	if err != nil {
+		return nil, err
+	}
+	if err := st.Close(); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", moveDBURI(path)+"?_pragma=busy_timeout=10000")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(`SELECT 0, 'DROP TRIGGER IF EXISTS "' || replace(name, '"', '""') || '"' FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%\_fts\_%' ESCAPE '\' UNION ALL SELECT 1, 'DROP TABLE IF EXISTS "' || replace(name, '"', '""') || '"' FROM sqlite_master WHERE type = 'table' AND lower(sql) LIKE 'create virtual table%using fts5%' ORDER BY 1`)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	var drops []string
+	for rows.Next() {
+		var order int
+		var stmt string
+		if err := rows.Scan(&order, &stmt); err != nil {
+			_ = rows.Close()
+			_ = db.Close()
+			return nil, err
+		}
+		drops = append(drops, stmt)
+	}
+	if err := rows.Close(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if len(drops) > 0 {
+		if _, err := db.Exec("BEGIN;\n" + strings.Join(drops, ";\n") + ";\nCOMMIT"); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
+	if err := db.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
+func propTemplate(t *testing.T) []byte {
 	t.Helper()
-	h := newHarness(t)
-	path := filepath.Join(t.TempDir(), "hand.db")
-	st, err := state.Open(path, h.clock)
+	b, err := propTemplateOnce()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return b
 }
 
 type propGitfile struct {
@@ -78,7 +129,7 @@ type propSnap struct {
 	rows  []string
 }
 
-func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template string, roundTrip bool) {
+func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent string, template []byte, roundTrip bool) {
 	t.Helper()
 	h := newHarness(t)
 	h.vars["HOME"] = parent
@@ -91,18 +142,10 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template s
 	if i%2 == 1 {
 		name = fmt.Sprintf("Custom %d fleet", i)
 	}
-	data, err := os.ReadFile(template)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, "hand.db"), data, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "hand.db"), template, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	id, origName := fmt.Sprintf("f%012x", 1604+i), name
-	propReadDB(t, home, func(db *sql.DB) {
-		moveExec(t, db, `INSERT INTO fleet(only, id, name, home) VALUES (1, ?, ?, ?)`, id, name, home)
-		moveExec(t, db, `INSERT INTO event(at, kind, task_id, detail) VALUES (?, 'fleet.created', 0, ?)`, moveAt, id+" "+name)
-	})
 	root, err := fleet.Root(func(k string) string { return h.vars[k] })
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +172,11 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template s
 	forms := propHomeForms(home)
 	untouched := []string{sibling, filepath.Join(sibling, "work"), "pre" + home, home + "x", "~/" + filepath.Base(home) + "x"}
 	dest := filepath.Join(parent, fmt.Sprintf("moved-%d", i))
-	propSeed(t, home, dest, id, forms, untouched)
+	db := propSeed(t, home, dest, id, name, forms, untouched)
+	before := propDumpDB(t, db)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	count := i % 4
 	var gits []propGitfile
 	var noGit []string
@@ -181,7 +228,6 @@ func propFleetMove(t *testing.T, rng *rand.Rand, i int, base, parent, template s
 			gits = append(gits, propGitfile{wt: wt, before: body, rel: rel, slash: slash})
 		}
 	}
-	before := propDump(t, home)
 	var beforeSnap []propSnap
 	if roundTrip {
 		beforeSnap = propSnapshot(t, before, home)
@@ -337,10 +383,16 @@ func propSeedAll(forms, untouched []string) string {
 	return strings.Join(forms, "\n") + "\n" + strings.Join(untouched, "\n")
 }
 
-func propSeed(t *testing.T, home, dest, id string, forms, untouched []string) {
+func propSeed(t *testing.T, home, dest, id, name string, forms, untouched []string) *sql.DB {
 	t.Helper()
 	db := openMoveDB(t, home)
-	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	moveExec(t, tx, `INSERT INTO fleet(only, id, name, home) VALUES (1, ?, ?, ?)`, id, name, home)
+	moveExec(t, tx, `INSERT INTO event(at, kind, task_id, detail) VALUES (?, 'fleet.created', 0, ?)`, moveAt, id+" "+name)
 	base := filepath.Base(home)
 	jsonForms := []string{home, filepath.Join(home, "j"), "~/" + base, "~/" + base + "/j"}
 	allJSON, err := json.Marshal(append(jsonForms, untouched...))
@@ -357,13 +409,13 @@ func propSeed(t *testing.T, home, dest, id string, forms, untouched []string) {
 	note, _ := propBoundedPair(forms[0], dest, "fixture note", 200)
 	login, _ := propBoundedPair(forms[0], dest, "fixture login", 254)
 	body, _ := propBoundedPair(all, wantAll, "fixture body", 16384)
-	moveExec(t, db, `INSERT INTO project(name, repo, created_at, settings) VALUES ('app', ?, ?, ?)`, forms[0]+"/repo", moveAt, string(settings))
-	moveExec(t, db, `INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'app', ?, ?, 'active', ?, ?)`, title, all, moveAt, moveAt)
-	moveExec(t, db, `INSERT INTO plan(task_id, revision, body, created_at) VALUES (1, 1, ?, ?)`, all, moveAt)
-	moveExec(t, db, `INSERT INTO decision(id, task_id, question, status, answer, answered_by, created_at, closed_at) VALUES (1, 1, ?, 'answered', ?, ?, ?, ?)`,
+	moveExec(t, tx, `INSERT INTO project(name, repo, created_at, settings) VALUES ('app', ?, ?, ?)`, forms[0]+"/repo", moveAt, string(settings))
+	moveExec(t, tx, `INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'app', ?, ?, 'active', ?, ?)`, title, all, moveAt, moveAt)
+	moveExec(t, tx, `INSERT INTO plan(task_id, revision, body, created_at) VALUES (1, 1, ?, ?)`, all, moveAt)
+	moveExec(t, tx, `INSERT INTO decision(id, task_id, question, status, answer, answered_by, created_at, closed_at) VALUES (1, 1, ?, 'answered', ?, ?, ?, ?)`,
 		"q "+all, all, forms[0]+"/answered", moveAt, moveAt)
-	moveExec(t, db, `INSERT INTO event(at, kind, task_id, detail) VALUES (?, 'test', 1, ?)`, moveAt, all)
-	moveExec(t, db, `INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, reason, created_at, screen, kept) VALUES (1, 1, 'claude', 'sonnet', 'low', ?, ?, ?, 'stopped', ?, ?, ?, ?)`,
+	moveExec(t, tx, `INSERT INTO event(at, kind, task_id, detail) VALUES (?, 'test', 1, ?)`, moveAt, all)
+	moveExec(t, tx, `INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, reason, created_at, screen, kept) VALUES (1, 1, 'claude', 'sonnet', 'low', ?, ?, ?, 'stopped', ?, ?, ?, ?)`,
 		string(allJSON),
 		"~/.secondhand/worktrees/"+id+"/t1-a1",
 		forms[0]+"/branch",
@@ -371,15 +423,19 @@ func propSeed(t *testing.T, home, dest, id string, forms, untouched []string) {
 		moveAt,
 		forms[0]+"/screen",
 		forms[0]+"/kept")
-	moveExec(t, db, `INSERT INTO report(id, attempt_id, task_id, status, body, created_at) VALUES (1, 1, 1, 'done', ?, ?)`, all, moveAt)
-	moveExec(t, db, `INSERT INTO supervisor(id, harness, model, effort, argv, status, created_at) VALUES (1, 'claude', 'sonnet', 'low', ?, 'stopped', ?)`, string(allJSON), moveAt)
-	moveExec(t, db, `INSERT INTO supervisor_input(id, body, created_at, delivered_at) VALUES (1, ?, ?, ?)`, body, moveAt, moveAt)
-	moveExec(t, db, `INSERT INTO supervisor_reply(id, supervisor_id, session, at, n, body) VALUES (1, 1, ?, ?, 0, ?)`, forms[0]+"/session", moveAt, all)
-	moveExec(t, db, `INSERT INTO timer(id, due_at, task_id, note, status, created_at) VALUES (1, ?, 1, ?, 'fired', ?)`, moveAt, note, moveAt)
-	moveExec(t, db, `INSERT INTO device(id, name, login, secret_hash, paired_at) VALUES (1, 'phone', ?, ?, ?)`, login, strings.Repeat("a", 64), moveAt)
-	moveExec(t, db, `INSERT INTO project_grant(id, project, harness, pattern, created_at) VALUES (1, 'app', 'claude', ?, ?)`, forms[0]+"/bin", moveAt)
-	moveExec(t, db, `INSERT INTO alert(at, kind, ref, task_id, text, link) VALUES (?, 'test', ?, 1, ?, ?)`, moveAt, forms[0]+"/ref", all, forms[0]+"/link")
-	moveExec(t, db, `INSERT INTO task_file(task_id, name, added_at) VALUES (1, ?, ?)`, forms[0]+"/file", moveAt)
+	moveExec(t, tx, `INSERT INTO report(id, attempt_id, task_id, status, body, created_at) VALUES (1, 1, 1, 'done', ?, ?)`, all, moveAt)
+	moveExec(t, tx, `INSERT INTO supervisor(id, harness, model, effort, argv, status, created_at) VALUES (1, 'claude', 'sonnet', 'low', ?, 'stopped', ?)`, string(allJSON), moveAt)
+	moveExec(t, tx, `INSERT INTO supervisor_input(id, body, created_at, delivered_at) VALUES (1, ?, ?, ?)`, body, moveAt, moveAt)
+	moveExec(t, tx, `INSERT INTO supervisor_reply(id, supervisor_id, session, at, n, body) VALUES (1, 1, ?, ?, 0, ?)`, forms[0]+"/session", moveAt, all)
+	moveExec(t, tx, `INSERT INTO timer(id, due_at, task_id, note, status, created_at) VALUES (1, ?, 1, ?, 'fired', ?)`, moveAt, note, moveAt)
+	moveExec(t, tx, `INSERT INTO device(id, name, login, secret_hash, paired_at) VALUES (1, 'phone', ?, ?, ?)`, login, strings.Repeat("a", 64), moveAt)
+	moveExec(t, tx, `INSERT INTO project_grant(id, project, harness, pattern, created_at) VALUES (1, 'app', 'claude', ?, ?)`, forms[0]+"/bin", moveAt)
+	moveExec(t, tx, `INSERT INTO alert(at, kind, ref, task_id, text, link) VALUES (?, 'test', ?, 1, ?, ?)`, moveAt, forms[0]+"/ref", all, forms[0]+"/link")
+	moveExec(t, tx, `INSERT INTO task_file(task_id, name, added_at) VALUES (1, ?, ?)`, forms[0]+"/file", moveAt)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	return db
 }
 
 func propCheckCells(t *testing.T, d propData, id, home, dest string, forms, untouched []string) {
@@ -485,6 +541,9 @@ func propReadDB(t *testing.T, home string, fn func(*sql.DB)) {
 	defer db.Close()
 	fn(db)
 }
+
+var propSchemaOnce sync.Once
+var propSchemaTables []propTable
 
 type propCol struct{ name, typ string }
 
@@ -593,12 +652,20 @@ func propDump(t *testing.T, home string) propData {
 	t.Helper()
 	var d propData
 	propReadDB(t, home, func(db *sql.DB) {
-		d.tables = propSchema(t, db)
-		d.rows = make(map[string][][]any, len(d.tables))
-		for _, table := range d.tables {
-			d.rows[table.name] = propReadRows(t, db, table.name, table.cols)
-		}
+		d = propDumpDB(t, db)
 	})
+	return d
+}
+
+func propDumpDB(t *testing.T, db *sql.DB) propData {
+	t.Helper()
+	var d propData
+	propSchemaOnce.Do(func() { propSchemaTables = propSchema(t, db) })
+	d.tables = propSchemaTables
+	d.rows = make(map[string][][]any, len(d.tables))
+	for _, table := range d.tables {
+		d.rows[table.name] = propReadRows(t, db, table.name, table.cols)
+	}
 	return d
 }
 

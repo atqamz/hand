@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -202,7 +204,11 @@ func (s *Store) moveHome(ctx context.Context, from, to string, inPlace bool, aft
 }
 
 func (s *Store) rewriteTx(ctx context.Context, tx *sql.Tx, froms []string, to string, rep *MoveReport, after func(moveWriter) error, strict bool) error {
-	pass, err := moveScan(ctx, tx, froms, to, userHome(), true, strict)
+	cols, err := moveColumns(ctx, tx)
+	if err != nil {
+		return err
+	}
+	pass, err := moveScanColumns(ctx, tx, cols, froms, to, userHome(), true, strict)
 	if err != nil {
 		return err
 	}
@@ -212,7 +218,7 @@ func (s *Store) rewriteTx(ctx context.Context, tx *sql.Tx, froms []string, to st
 			return err
 		}
 	}
-	hits, err := moveHits(ctx, tx, froms, to, userHome(), strict)
+	hits, err := moveHitsColumns(ctx, tx, cols, froms, to, userHome(), strict)
 	if err != nil {
 		return err
 	}
@@ -479,71 +485,52 @@ func moveColumns(ctx context.Context, q moveQueryer) ([]moveTextColumn, error) {
 const moveBatch = 512
 
 type moveRow struct {
-	rowid int64
-	ref   string
-	value string
+	rowid  int64
+	ref    string
+	values []string
 }
 
-type movePass struct {
-	Cells           []MoveCell
-	Absolute, Tilde int
-	Hits            []MoveCell
+type moveTable struct {
+	name    string
+	columns []string
 }
 
-func moveScan(ctx context.Context, q moveWriter, froms []string, to, home string, apply, strict bool) (movePass, error) {
-	var pass movePass
-	cols, err := moveColumns(ctx, q)
-	if err != nil {
-		return pass, err
-	}
-	patterns := moveHitAll(froms, to, home, strict)
-	fold := foldHome()
+func moveTables(cols []moveTextColumn) []moveTable {
+	var tables []moveTable
 	for _, c := range cols {
-		last := int64(-1 << 63)
-		for {
-			found, err := moveBatchRows(ctx, q, `SELECT rowid, `+moveRef(c.table)+`, `+moveNullSafe(c.column)+` FROM `+quoteIdent(c.table)+` WHERE rowid > ?`+moveHistory(c.table)+` ORDER BY rowid LIMIT ?`, last, moveBatch)
-			if err != nil {
-				return pass, err
-			}
-			for _, r := range found {
-				out, absolute, tilde := r.value, 0, 0
-				for _, from := range froms {
-					var a, t int
-					out, a, t = rewriteHome(out, from, to, home)
-					absolute, tilde = absolute+a, tilde+t
-				}
-				if out != r.value {
-					if apply {
-						if _, err := q.ExecContext(ctx, `UPDATE `+quoteIdent(c.table)+` SET `+quoteIdent(c.column)+` = ? WHERE rowid = ?`, out, r.rowid); err != nil {
-							return pass, fmt.Errorf("%w: rewriting %s.%s of %s to name %s failed: %v; edit that cell by hand so the rewritten value fits, then run again; nothing changed", ErrConflict, c.table, c.column, r.ref, to, err)
-						}
-					}
-					pass.Cells = append(pass.Cells, MoveCell{Table: c.table, Column: c.column, Ref: r.ref, Absolute: absolute, Tilde: tilde})
-					pass.Absolute += absolute
-					pass.Tilde += tilde
-				}
-				if !moveIsTo(out, to) && countHits(out, patterns, fold) > 0 {
-					pass.Hits = append(pass.Hits, MoveCell{Table: c.table, Column: c.column, Ref: r.ref})
-				}
-			}
-			if len(found) < moveBatch {
-				break
-			}
-			last = found[len(found)-1].rowid
+		if len(tables) == 0 || tables[len(tables)-1].name != c.table {
+			tables = append(tables, moveTable{name: c.table})
 		}
+		t := &tables[len(tables)-1]
+		t.columns = append(t.columns, c.column)
 	}
-	return pass, nil
+	return tables
 }
 
-func moveBatchRows(ctx context.Context, q moveQueryer, query string, args ...any) ([]moveRow, error) {
+func moveBatchSize(cols int) int {
+	if cols < 1 {
+		return moveBatch
+	}
+	if n := moveBatch / cols; n >= 1 {
+		return n
+	}
+	return 1
+}
+
+func moveQueryRows(ctx context.Context, q moveQueryer, query string, cols int, args ...any) ([]moveRow, error) {
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	var found []moveRow
 	for rows.Next() {
-		var r moveRow
-		if err := rows.Scan(&r.rowid, &r.ref, &r.value); err != nil {
+		r := moveRow{values: make([]string, cols)}
+		dest := make([]any, cols+2)
+		dest[0], dest[1] = &r.rowid, &r.ref
+		for i := range r.values {
+			dest[i+2] = &r.values[i]
+		}
+		if err := rows.Scan(dest...); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -555,53 +542,138 @@ func moveBatchRows(ctx context.Context, q moveQueryer, query string, args ...any
 	return found, rows.Err()
 }
 
-func moveHits(ctx context.Context, q moveQueryer, froms []string, to, home string, strict bool) ([]MoveCell, error) {
+type movePass struct {
+	Cells           []MoveCell
+	Absolute, Tilde int
+	Hits            []MoveCell
+}
+
+func moveScan(ctx context.Context, q moveWriter, froms []string, to, home string, apply, strict bool) (movePass, error) {
+	cols, err := moveColumns(ctx, q)
+	if err != nil {
+		return movePass{}, err
+	}
+	return moveScanColumns(ctx, q, cols, froms, to, home, apply, strict)
+}
+
+func moveScanColumns(ctx context.Context, q moveWriter, cols []moveTextColumn, froms []string, to, home string, apply, strict bool) (movePass, error) {
+	var pass movePass
 	patterns := moveHitAll(froms, to, home, strict)
-	if len(patterns) == 0 {
+	fold := foldHome()
+	for _, table := range moveTables(cols) {
+		order := make(map[string]int, len(table.columns))
+		for i, column := range table.columns {
+			order[column] = i
+		}
+		limit := moveBatchSize(len(table.columns))
+		query := moveTableQuery(table)
+		cellStart, hitStart := len(pass.Cells), len(pass.Hits)
+		last := int64(-1 << 63)
+		for {
+			found, err := moveQueryRows(ctx, q, query, len(table.columns), last, limit)
+			if err != nil {
+				return pass, err
+			}
+			for _, r := range found {
+				for ci, value := range r.values {
+					column := table.columns[ci]
+					out, absolute, tilde := value, 0, 0
+					for _, from := range froms {
+						var a, t int
+						out, a, t = rewriteHome(out, from, to, home)
+						absolute, tilde = absolute+a, tilde+t
+					}
+					if out != value {
+						if apply {
+							if _, err := q.ExecContext(ctx, `UPDATE `+quoteIdent(table.name)+` SET `+quoteIdent(column)+` = ? WHERE rowid = ?`, out, r.rowid); err != nil {
+								return pass, fmt.Errorf("%w: rewriting %s.%s of %s to name %s failed: %v; edit that cell by hand so the rewritten value fits, then run again; nothing changed", ErrConflict, table.name, column, r.ref, to, err)
+							}
+						}
+						pass.Cells = append(pass.Cells, MoveCell{Table: table.name, Column: column, Ref: r.ref, Absolute: absolute, Tilde: tilde})
+						pass.Absolute += absolute
+						pass.Tilde += tilde
+					}
+					if !moveIsTo(out, to) && countHits(out, patterns, fold) > 0 {
+						pass.Hits = append(pass.Hits, MoveCell{Table: table.name, Column: column, Ref: r.ref})
+					}
+				}
+			}
+			if len(found) < limit {
+				break
+			}
+			last = found[len(found)-1].rowid
+		}
+		slices.SortStableFunc(pass.Cells[cellStart:], func(a, b MoveCell) int {
+			return cmp.Compare(order[a.Column], order[b.Column])
+		})
+		slices.SortStableFunc(pass.Hits[hitStart:], func(a, b MoveCell) int {
+			return cmp.Compare(order[a.Column], order[b.Column])
+		})
+	}
+	return pass, nil
+}
+
+func moveHits(ctx context.Context, q moveQueryer, froms []string, to, home string, strict bool) ([]MoveCell, error) {
+	if len(moveHitAll(froms, to, home, strict)) == 0 {
 		return nil, nil
 	}
 	cols, err := moveColumns(ctx, q)
 	if err != nil {
 		return nil, err
 	}
+	return moveHitsColumns(ctx, q, cols, froms, to, home, strict)
+}
+
+func moveHitsColumns(ctx context.Context, q moveQueryer, cols []moveTextColumn, froms []string, to, home string, strict bool) ([]MoveCell, error) {
+	patterns := moveHitAll(froms, to, home, strict)
+	if len(patterns) == 0 {
+		return nil, nil
+	}
 	fold := foldHome()
 	var hits []MoveCell
-	for _, c := range cols {
-		where := make([]string, 0, len(patterns))
-		args := make([]any, 0, len(patterns))
-		for _, p := range patterns {
-			if fold {
-				where = append(where, `instr(lower(`+moveNullSafe(c.column)+`), lower(?)) > 0`)
-			} else {
-				where = append(where, `instr(`+moveNullSafe(c.column)+`, ?) > 0`)
-			}
-			args = append(args, p)
+	for _, table := range moveTables(cols) {
+		order := make(map[string]int, len(table.columns))
+		for i, column := range table.columns {
+			order[column] = i
 		}
-		query := `SELECT rowid, ` + moveRef(c.table) + `, ` + moveNullSafe(c.column) + ` FROM ` + quoteIdent(c.table) +
-			` WHERE rowid > ?` + moveHistory(c.table) + ` AND (` + strings.Join(where, " OR ") + `) ORDER BY rowid LIMIT ?`
+		query := moveTableQuery(table)
+		limit := moveBatchSize(len(table.columns))
+		hitStart := len(hits)
 		last := int64(-1 << 63)
 		for {
-			batch := append([]any{last}, args...)
-			batch = append(batch, moveBatch)
-			found, err := moveBatchRows(ctx, q, query, batch...)
+			found, err := moveQueryRows(ctx, q, query, len(table.columns), last, limit)
 			if err != nil {
 				return nil, err
 			}
 			for _, r := range found {
-				if moveIsTo(r.value, to) {
-					continue
-				}
-				if countHits(r.value, patterns, fold) > 0 {
-					hits = append(hits, MoveCell{Table: c.table, Column: c.column, Ref: r.ref})
+				for ci, value := range r.values {
+					if moveIsTo(value, to) {
+						continue
+					}
+					if countHits(value, patterns, fold) > 0 {
+						hits = append(hits, MoveCell{Table: table.name, Column: table.columns[ci], Ref: r.ref})
+					}
 				}
 			}
-			if len(found) < moveBatch {
+			if len(found) < limit {
 				break
 			}
 			last = found[len(found)-1].rowid
 		}
+		slices.SortStableFunc(hits[hitStart:], func(a, b MoveCell) int {
+			return cmp.Compare(order[a.Column], order[b.Column])
+		})
 	}
 	return hits, nil
+}
+
+func moveTableQuery(table moveTable) string {
+	selected := make([]string, len(table.columns))
+	for i, column := range table.columns {
+		selected[i] = moveNullSafe(column)
+	}
+	return `SELECT rowid, ` + moveRef(table.name) + `, ` + strings.Join(selected, ", ") +
+		` FROM ` + quoteIdent(table.name) + ` WHERE rowid > ?` + moveHistory(table.name) + ` ORDER BY rowid LIMIT ?`
 }
 
 func moveHitList(hits []MoveCell) string {
