@@ -122,8 +122,8 @@ func TestEveryRenderedLinkResolves(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages := readPages(t, out)
-	if len(pages) != 16 {
-		t.Fatalf("built %d pages, want 16", len(pages))
+	if len(pages) != 17 {
+		t.Fatalf("built %d pages, want 17", len(pages))
 	}
 	ids := map[string]map[string]bool{}
 	for url, body := range pages {

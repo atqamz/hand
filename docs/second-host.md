@@ -1,0 +1,142 @@
+# Run a fleet on a second host
+
+This page takes an empty Linux machine with no desktop, such as a server or a virtual machine, to a fleet that keeps running after a reboot and that the Hand app on your phone opens. The commands for the unit, `hand doctor` and the Board's flags are covered by tests. The whole path, with a reboot, has not yet been run on a real headless machine, so report any step that does not match what you see ([Platform support](platforms.md)).
+
+What you need:
+
+- Linux with systemd, a user you can log in as over SSH, and `sudo` once, for the packages and the linger step.
+- `git`, `curl` and `sh`.
+- Internet access from the host: the Hand app reaches the Board through [iroh](companion-app.md#the-hand-iroh-sidecar) and a public relay, so the host opens no port and needs no public address.
+- The Hand app on the phone. No release is published yet: build it from `android/` ([README](../android/README.md)).
+- A harness you can sign in to, and a GitHub account if the workers open pull requests.
+
+Hand installs no harness and signs in for no one. It never copies a login from another machine: you sign in on the host yourself.
+
+## 1. A user for the fleet
+
+Use your own account, or make a dedicated one so a hijacked worker reaches less ([Safe use](safe-use.md#2-keep-secrets-out-of-reach)). From an account with `sudo`, make the user and turn on linger, which keeps its user manager, and so its services, running from boot with no login:
+
+```sh
+sudo useradd --create-home --shell /bin/bash hand-agent
+sudo loginctl enable-linger hand-agent
+```
+
+For your own account, run only the second command with your name. Then log in as that user. The rest of the page runs as that user over SSH (add your key to its `~/.ssh/authorized_keys`), or in `sudo machinectl shell hand-agent@`. `sudo -iu hand-agent` starts no user session, so `systemctl --user` fails there with `Failed to connect to bus`.
+
+## 2. Install Hand
+
+```sh
+s=$(curl -fsSL https://raw.githubusercontent.com/atqamz/hand/main/install.sh) && sh -c "$s"
+export PATH="$HOME/.local/bin:$PATH"
+hand update
+```
+
+The installer puts `hand` and `hand-iroh`, the sidecar that carries the app's connection, in `~/.local/bin`. Add that folder to the `PATH` of your shell profile too: the unit in step 6 keeps the `PATH` of the shell that writes it. `hand update` also installs the Hand window, which a host with no display never opens.
+
+## 3. Install a harness and sign in
+
+Install a harness by its own instructions ([Install](install.md#requirements)), then sign in with its own command. Run it from the SSH session.
+
+```sh
+claude auth login
+codex login
+```
+
+`hand doctor` has a `signed in` row for each installed harness and for `gh`. It runs the tool's own status command, prints nothing the tool answers, and reads no credential file. `claude` and `codex` have one. Another harness shows `unknown`, because it has no status command that Hand can run: a signed-out one shows only when a worker stops at its login prompt.
+
+## 4. A narrow GitHub token
+
+Skip this when no worker opens a pull request. A worker uses the `gh` login of this account, so give the account a token that can do little ([Safe use](safe-use.md#2-keep-secrets-out-of-reach)):
+
+1. In GitHub, create a fine-grained personal access token. Limit it to the repositories the fleet works on, give it the **Contents** and **Pull requests** permissions (read and write), nothing else, and set an expiry date.
+2. Copy it into `token.txt` on the host through a channel you trust, then pass it on standard input so it stays out of your shell history and `ps`:
+
+```sh
+gh auth login --with-token < token.txt
+gh auth setup-git
+rm token.txt
+```
+
+`gh auth setup-git` lets `git push` to an `https://` remote use that login. Keep the default branch protected, so a hijacked worker can propose a change and cannot land one.
+
+## 5. Make the fleet
+
+```sh
+mkdir -p ~/fleets/demo
+cd ~/fleets/demo
+hand init
+hand doctor
+```
+
+`hand doctor` runs here without a desktop. Every `fail` row names its fix. A `signed in` row that says `fail` shows the exact login command to run; one that says `ok` has a login the tool accepts. Rows for `linger` and `board at boot` appear on a Linux host with no `DISPLAY` or `WAYLAND_DISPLAY`; the `board at boot` row is `fail` until you finish step 6, and `linger` is `fail` when step 1 did not enable it.
+
+## 6. Start the Board at boot
+
+A headless host has no desktop session to start the Board, so the unit must not wait for one.
+
+```sh
+mkdir -p ~/.config/systemd/user
+hand unit board --headless --iroh > ~/.config/systemd/user/secondhand-board.service
+systemctl --user daemon-reload
+systemctl --user enable --now secondhand-board
+```
+
+`--headless` writes `WantedBy=default.target` and no `After=graphical-session.target`, which a host with no desktop never reaches. `--iroh` adds `--iroh` to the Board's command, so the Board starts the sidecar the app dials; it needs the default loopback `--addr`. Without `--headless`, the unit is the one [Autostart](autostart.md#linux) describes.
+
+Run `hand unit board --headless --iroh` again, and `systemctl --user daemon-reload`, after you install a harness into a new folder.
+
+## 7. Check it
+
+```sh
+hand doctor
+```
+
+The `linger` row and the `board at boot` row are `ok`, and the `iroh` row is `ok` while the sidecar is ready and shows its endpoint ID in `iroh_id`. `unknown` in either row means Hand could not run `loginctl` or `systemctl`; the row says why.
+
+Then reboot the host from an account with `sudo` (`sudo reboot`), and **do not log in as the fleet user**. Wait for it to come back, log in over SSH, and run `hand doctor` again: the `board` row is `ok` and `systemctl --user status secondhand-board` shows the unit running since the boot, not since your login.
+
+## 8. Pair the phone
+
+On the host:
+
+```sh
+hand companion link
+```
+
+The link, `handboard://c#…`, is a credential for 5 minutes and one use. It prints to your terminal only: do not paste it into an issue, a report or a log. It prints no QR code. Move it to the phone through a private channel, or draw it as a QR code with `qrencode -t ansiutf8` if you have installed `qrencode`, and then open it in the Hand app, scan it, or paste it there. The app shows the host it is about to pair with. Confirm that it is yours.
+
+The fleet opens in the app. After a reboot with no login, the app opens it again: nothing on the host needs you.
+
+## What differs on NixOS
+
+Not verified on NixOS: no run exists. What is known from the code:
+
+- `hand` and `hand-iroh` are static binaries, so `install.sh` works in `~/.local/bin` with no packaging. There is no Nix package or flake ([#794](https://github.com/atqamz/hand/issues/794) tracks it).
+- `/usr/bin` holds only `env`, so reach for `git`, `curl` and a harness through `environment.systemPackages` or your user profile, then run step 6 from a shell where they are on `PATH`. The unit keeps that `PATH`, so a `PATH` that holds a `nix shell` store path, which a garbage collection removes, breaks the unit later. Write the unit from a login shell whose `PATH` holds `/run/current-system/sw/bin` and `/etc/profiles/per-user/NAME/bin`.
+- Luvus, which `hand init` downloads, and some harness binaries are dynamically linked and fail to start on NixOS with `No such file or directory` for a file that exists. If `hand doctor` shows that in `luvus pin`, enable `programs.nix-ld.enable = true;` in `configuration.nix` and rebuild, or install the program through Nix.
+- `loginctl enable-linger` works. If you declare users in `configuration.nix`, a rebuild can remove the linger you set by hand: set it in the configuration as your release allows, or run the command again after a rebuild, and watch the `linger` row of `hand doctor`.
+
+## Undo it
+
+As the fleet user, in this order:
+
+```sh
+systemctl --user disable --now secondhand-board
+rm ~/.config/systemd/user/secondhand-board.service
+systemctl --user daemon-reload
+hand watch stop
+hand uninstall
+gh auth logout
+```
+
+Then, from an account with `sudo`:
+
+```sh
+sudo loginctl disable-linger hand-agent
+```
+
+- `hand watch stop` runs in each fleet folder, and `gh auth logout` only if you signed in to `gh`. `hand uninstall` refuses while a Board or watcher of this install runs, and keeps `~/.secondhand` and the fleet folders ([Install](install.md#uninstall)).
+- Delete the fleet folder and `~/.secondhand` for good. That removes the paired Companion records and the sidecar's key (`~/.secondhand/iroh/hand-iroh.key`), so the host gets a new endpoint ID if you set it up again and the phone must pair again.
+- In the app, **Forget** removes the host from the phone. To revoke one Companion and keep the fleet, use the Companion page of a Hand window ([Revoke a Companion everywhere](board.md#revoke-a-companion-everywhere)), before you stop the Board.
+- Delete the GitHub token in your GitHub settings. `gh auth logout` removes only this machine's copy.
+- Harness logins are the harnesses' own: sign out with each one's command. To remove the dedicated user, run `sudo userdel --remove hand-agent` after `disable-linger` and once its processes end.

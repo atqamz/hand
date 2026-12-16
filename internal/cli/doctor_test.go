@@ -69,6 +69,8 @@ func newDoctorFixture(t *testing.T) *doctorFixture {
 			t.Fatal(err)
 		}
 		fakebin.Install(t, fx.tools, "systemd-run", "fake", nil)
+		fakebin.Install(t, fx.tools, "loginctl", "fake", map[string]string{"on show-user": "yes\n"})
+		fakebin.Install(t, fx.tools, "systemctl", "fake", map[string]string{"on --user": "LoadState=loaded\nUnitFileState=enabled\nWantedBy=default.target\n"})
 		h.vars["XDG_RUNTIME_DIR"] = run
 	}
 	return fx
@@ -141,9 +143,9 @@ func TestDoctorPassesOnAHealthyFleet(t *testing.T) {
 		t.Fatalf("luvus = %q", field(out, "luvus"))
 	}
 	rows := checkRows(t, out)
-	want := []string{"hand", "git", "harness claude", "harness codex", "harness opencode", "harness agy", "harness copilot", "harness omp", "luvus pin", "hand.version", "schema", "fleet", "routing.json", "skills", "memory", "luvus server", "board", "watcher"}
+	want := []string{"hand", "git", "harness claude", "harness codex", "harness opencode", "harness agy", "harness copilot", "harness omp", "signed in claude", "signed in codex", "luvus pin", "hand.version", "schema", "fleet", "routing.json", "skills", "memory", "luvus server", "board", "watcher"}
 	if runtime.GOOS == "linux" {
-		want = append(want, "systemd")
+		want = append(want, "systemd", "linger", "board at boot")
 	}
 	if runtime.GOOS != "windows" {
 		want = append(want, "modes", "harness commandcode")
@@ -173,8 +175,17 @@ func TestDoctorPassesOnAHealthyFleet(t *testing.T) {
 	if row := rows["desktop"]; row[0] != "info" || !(strings.Contains(row[1], "not installed") || strings.Contains(row[1], "unsupported on ")) {
 		t.Fatalf("desktop = %q in %q", row, out)
 	}
-	if len(rows) != len(want)+12 {
-		t.Fatalf("rows = %d, want %d: %q", len(rows), len(want)+12, out)
+	unknown := []string{"signed in opencode", "signed in agy", "signed in copilot", "signed in omp"}
+	if runtime.GOOS != "windows" {
+		unknown = append(unknown, "signed in commandcode")
+	}
+	for _, check := range unknown {
+		if row := rows[check]; row[0] != "unknown" || !strings.Contains(row[1], "has no status command Hand can run") {
+			t.Fatalf("%s = %q in %q", check, row, out)
+		}
+	}
+	if len(rows) != len(want)+len(unknown)+12 {
+		t.Fatalf("rows = %d, want %d: %q", len(rows), len(want)+len(unknown)+12, out)
 	}
 }
 
@@ -214,6 +225,12 @@ func noHarnessFix() string {
 	return "install one of claude, codex, opencode, agy, copilot, omp or commandcode, or add its folder to PATH"
 }
 
+func headlessOnly(fx *doctorFixture) {
+	if runtime.GOOS != "linux" {
+		fx.h.t.Skip("linger and the boot unit are checked on Linux only")
+	}
+}
+
 func TestDoctorNamesTheFixForEachProblem(t *testing.T) {
 	for _, c := range []struct {
 		name, check, level, fix string
@@ -233,6 +250,53 @@ func TestDoctorNamesTheFixForEachProblem(t *testing.T) {
 				fx.h.t.Skip("systemd is checked on Linux only")
 			}
 			delete(fx.h.vars, "XDG_RUNTIME_DIR")
+		}},
+		{"claude signed out", "signed in claude", "fail", "not signed in; run `claude auth login`", 1, func(fx *doctorFixture) {
+			fakebin.Install(fx.h.t, fx.tools, "claude", "fake", map[string]string{"on --version": "claude 9.9\n", "exit": "1", "stderr": "INVENTED-SECRET-DO-NOT-LEAK\n"})
+		}},
+		{"codex signed out", "signed in codex", "fail", "not signed in; run `codex login`", 1, func(fx *doctorFixture) {
+			fakebin.Install(fx.h.t, fx.tools, "codex", "fake", map[string]string{"on --version": "codex 9.9\n", "exit": "1", "stderr": "INVENTED-SECRET-DO-NOT-LEAK\n"})
+		}},
+		{"claude signed in", "signed in claude", "ok", "", 0, func(fx *doctorFixture) {
+			fakebin.Install(fx.h.t, fx.tools, "claude", "fake", map[string]string{"on --version": "claude 9.9\n", "on auth": "{\"loggedIn\":true,\"token\":\"INVENTED-SECRET-DO-NOT-LEAK\"}\n"})
+		}},
+		{"claude status cannot run", "signed in claude", "unknown", "could not be run", 0, func(fx *doctorFixture) {
+			fakebin.Install(fx.h.t, fx.tools, "claude", "fake", map[string]string{"on --version": "claude 9.9\n", "exit": "2", "stderr": "INVENTED-SECRET-DO-NOT-LEAK\n"})
+		}},
+		{"gh signed out", "signed in gh", "warn", "not signed in; run `gh auth login`", 0, func(fx *doctorFixture) {
+			fakebin.Install(fx.h.t, fx.tools, "gh", "fake", map[string]string{"exit": "1", "stderr": "INVENTED-SECRET-DO-NOT-LEAK\n"})
+		}},
+		{"gh signed in", "signed in gh", "ok", "", 0, func(fx *doctorFixture) {
+			fakebin.Install(fx.h.t, fx.tools, "gh", "fake", map[string]string{"on auth": "Token: INVENTED-SECRET-DO-NOT-LEAK\n"})
+		}},
+		{"no gh", "signed in gh", "", "", 0, func(*doctorFixture) {}},
+		{"no linger", "linger", "fail", "run `loginctl enable-linger`", 1, func(fx *doctorFixture) {
+			headlessOnly(fx)
+			fakebin.Install(fx.h.t, fx.tools, "loginctl", "fake", map[string]string{"on show-user": "no\n"})
+		}},
+		{"loginctl fails", "linger", "unknown", "could not be run", 0, func(fx *doctorFixture) {
+			headlessOnly(fx)
+			fakebin.Install(fx.h.t, fx.tools, "loginctl", "fake", map[string]string{"exit": "1"})
+		}},
+		{"no board unit", "board at boot", "fail", "hand unit board --headless", 1, func(fx *doctorFixture) {
+			headlessOnly(fx)
+			fakebin.Install(fx.h.t, fx.tools, "systemctl", "fake", map[string]string{"on --user": "LoadState=not-found\nUnitFileState=\nWantedBy=\n"})
+		}},
+		{"board unit disabled", "board at boot", "fail", "systemctl --user enable --now secondhand-board", 1, func(fx *doctorFixture) {
+			headlessOnly(fx)
+			fakebin.Install(fx.h.t, fx.tools, "systemctl", "fake", map[string]string{"on --user": "LoadState=loaded\nUnitFileState=disabled\nWantedBy=\n"})
+		}},
+		{"board unit waits for a graphical session", "board at boot", "fail", "reenable secondhand-board", 1, func(fx *doctorFixture) {
+			headlessOnly(fx)
+			fakebin.Install(fx.h.t, fx.tools, "systemctl", "fake", map[string]string{"on --user": "LoadState=loaded\nUnitFileState=enabled\nWantedBy=graphical-session.target\n"})
+		}},
+		{"no user session", "linger", "unknown", "no systemd user session", 0, func(fx *doctorFixture) {
+			headlessOnly(fx)
+			delete(fx.h.vars, "XDG_RUNTIME_DIR")
+		}},
+		{"desktop session", "linger", "", "", 0, func(fx *doctorFixture) {
+			headlessOnly(fx)
+			fx.h.vars["WAYLAND_DISPLAY"] = "wayland-1"
 		}},
 		{"pin changed", "luvus pin", "fail", "changed on disk", 1, func(fx *doctorFixture) {
 			pinned := strings.TrimPrefix(field(fx.h.ok("luvus", "show"), "pin"), "0.14.3 ")
@@ -300,6 +364,9 @@ func TestDoctorNamesTheFixForEachProblem(t *testing.T) {
 			out, errOut, code := fx.h.run("doctor")
 			if row := checkRows(t, out)[c.check]; code != c.exit || row[0] != c.level || !strings.Contains(row[1], c.fix) {
 				t.Fatalf("code=%d %s=%q stderr=%q out=%q", code, c.check, row, errOut, out)
+			}
+			if strings.Contains(out+errOut, "INVENTED-SECRET-DO-NOT-LEAK") {
+				t.Fatalf("doctor printed the secret: %q %q", out, errOut)
 			}
 			if c.exit != 0 && !strings.Contains(errOut, "check(s) failed; follow their fix lines") {
 				t.Fatalf("stderr = %q", errOut)
@@ -400,7 +467,8 @@ func TestDoctorReportsAStaleWatchUnit(t *testing.T) {
 		if err := os.WriteFile(shown, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n*list-unit-files*) printf '%%s\\n' '%s';;\n*list-units*) printf '%%s\\n' '%s';;\n*show*) /bin/cat %s;;\nesac\n", files, units, shown)
+		script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n*secondhand-board.service*) printf 'LoadState=loaded\\nUnitFileState=enabled\\nWantedBy=default.target\\n';;\n*list-unit-files*) printf '%%s\\n' '%s';;\n*list-units*) printf '%%s\\n' '%s';;\n*show*) /bin/cat %s;;\nesac\n", files, units, shown)
+		_ = os.Remove(filepath.Join(fx.tools, "systemctl"))
 		if err := fakebin.WriteExecutable(filepath.Join(fx.tools, "systemctl"), []byte(script)); err != nil {
 			t.Fatal(err)
 		}
