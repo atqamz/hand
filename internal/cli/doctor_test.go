@@ -468,6 +468,7 @@ func TestDoctorReportsAStaleWatchUnit(t *testing.T) {
 			t.Fatal(err)
 		}
 		script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n*secondhand-board.service*) printf 'LoadState=loaded\\nUnitFileState=enabled\\nWantedBy=default.target\\n';;\n*list-unit-files*) printf '%%s\\n' '%s';;\n*list-units*) printf '%%s\\n' '%s';;\n*show*) /bin/cat %s;;\nesac\n", files, units, shown)
+		_ = os.Remove(filepath.Join(fx.tools, "systemctl"))
 		if err := fakebin.WriteExecutable(filepath.Join(fx.tools, "systemctl"), []byte(script)); err != nil {
 			t.Fatal(err)
 		}
