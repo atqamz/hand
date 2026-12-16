@@ -577,7 +577,22 @@ The call is idempotent: a record that is already gone is success, so two racing 
 
 `fleets` holds every fleet the request's cookies prove, in the Board's fleet order, and nothing else: a fleet it does not prove never appears, not by id, name or count. A host session proves each fleet whose `hand_board_<fleet id>` cookie holds that fleet's token, a paired Companion each fleet whose `hand_phone_<fleet id>` cookie proves it from this endpoint. `pill` and `line` are `Status.pill` and `Status.line` of that fleet, and `needs` carries `waiting`, `worst`, `worst_word`, `worst_count` and `summary` as `Status.needs` does; the two are one computation, so a list and a status read agree. A proven fleet that will not open has `unavailable: true` and no `pill` or `needs`. A fleet that has left the Board's list, and a Companion's fleet that will not open, are not listed, as the rail does not list them. The list carries no path, ref or item text.
 
-`GET /api/v1/meta` answers any caller that can read a fleet's `status`:
+`GET /api/v1/meta` answers any caller that can read a fleet's `status`. A paired Companion on the peer listener receives `android_latest` when the host knows one:
+
+```json
+{
+  "version": 1,
+  "generated_at": "2026-11-01T05:00:00Z",
+  "data": {
+    "version": "0.14.0",
+    "host": "workstation",
+    "features": ["alerts", "events", "fleets", "history", "host", "links", "mcp", "pair", "phone", "skills", "skills_manage", "skills_sync"],
+    "android_latest": "0.1.1"
+  }
+}
+```
+
+A caller on the Board's own address, such as Hand Desktop or a host session, receives `sidecar` instead when the Board runs with `--iroh`:
 
 ```json
 {
@@ -592,7 +607,7 @@ The call is idempotent: a record that is already gone is success, so two racing 
 }
 ```
 
-`version` is what `hand version` prints. `host` is the machine's host name as the operating system reports it (`os.Hostname()`), trimmed of white space, with whatever length the operating system allows, and read when the Board starts: a renamed machine shows its new name after a Board restart. It can contain a person's name (a Mac's default name does), so it goes only to a caller that can already read `meta`, a Companion on the peer listener among them. It is `""` when the machine has none, and a client then names the host by something else. `features` is a sorted list of short names, one for each optional capability a client must check before it uses it. A name is added when its endpoint lands, and it is never renamed or removed inside v1; a client shows a feature only when its name is listed, so an app that updates before the host does hides what the host lacks. `sidecar` is the iroh sidecar's `state` (`starting`, `ready`, `failed` or `stopped`), with `id`, `relay` and a scrubbed `reason` when it has them; it is absent when the Board runs without `--iroh`, and for a caller on the peer listener, which has no use for the host's own sidecar. An unpaired caller cannot read `meta`: the pair path stays the only one that needs no session, so an app pairs first and checks `features` after.
+`version` is what `hand version` prints. `host` is the machine's host name as the operating system reports it (`os.Hostname()`), trimmed of white space, with whatever length the operating system allows, and read when the Board starts: a renamed machine shows its new name after a Board restart. It can contain a person's name (a Mac's default name does), so it goes only to a caller that can already read `meta`, a Companion on the peer listener among them. It is `""` when the machine has none, and a client then names the host by something else. `features` is a sorted list of short names, one for each optional capability a client must check before it uses it. A name is added when its endpoint lands, and it is never renamed or removed inside v1; a client shows a feature only when its name is listed, so an app that updates before the host does hides what the host lacks. `android_latest` is the newest published `android-vMAJOR.MINOR.PATCH` release of the app (`0.1.1`, no tag prefix; drafts and pre-releases never count), looked up on GitHub by the host and cached for 6 hours, or for 30 minutes after a failed lookup, which keeps the last answer; only a paired Companion on the peer listener receives it and triggers the lookup, and it is absent until a first lookup succeeds, so a caller on the Board's own address gets none and never triggers a lookup. The app shows its update line when this is newer than its own version (see [Install and update the app](companion-app.md#install-and-update-the-app)). `sidecar` is the iroh sidecar's `state` (`starting`, `ready`, `failed` or `stopped`), with `id`, `relay` and a scrubbed `reason` when it has them; it is absent when the Board runs without `--iroh`, and for a caller on the peer listener, which has no use for the host's own sidecar; `android_latest` and `sidecar` never appear together. An unpaired caller cannot read `meta`: the pair path stays the only one that needs no session, so an app pairs first and checks `features` after.
 
 | Feature | Means |
 |---|---|

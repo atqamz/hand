@@ -47,6 +47,7 @@ type companionHost struct {
 	closePeer func(string)
 	control   func(ctx context.Context, args ...string) (string, error)
 	iroh      func() sidecar.Status
+	android   func() string
 	name      string
 	tick      time.Duration
 	zone      *time.Location
@@ -156,6 +157,7 @@ func (p *companionHost) restart() {
 		Version:  "9.9.9-test",
 		Name:     p.name,
 		Iroh:     p.iroh,
+		Android:  p.android,
 		Resolve: func(id string) (string, error) {
 			p.mu.Lock()
 			p.resolved = append(p.resolved, id)

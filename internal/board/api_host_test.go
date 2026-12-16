@@ -269,6 +269,30 @@ func TestMetaNamesTheVersionTheFeaturesAndTheSidecar(t *testing.T) {
 	}
 }
 
+func TestMetaNamesTheNewestAppReleaseToAPhoneOnly(t *testing.T) {
+	p := newCompanionHost(t, true, "alpha")
+	a := p.fleets[0]
+	p.android = func() string { return "0.1.1" }
+	p.restart()
+	rec := p.send("GET", "/api/v1/meta", nil, cookies(p.host(a)), nil)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "android_latest") {
+		t.Fatalf("a host session's meta = %d:\n%s", rec.Code, rec.Body)
+	}
+	r := servePeerRig(t, p)
+	c := r.as(peerA)
+	rep := c.do("GET", "/api/v1/meta", nil, nil, r.mustPair(c, a))
+	if rep.Code != http.StatusOK || !strings.Contains(rep.Body, `"android_latest":"0.1.1"`) {
+		t.Fatalf("a phone's meta = %d:\n%s", rep.Code, rep.Body)
+	}
+	p.android = func() string { return "" }
+	p.restart()
+	r = servePeerRig(t, p)
+	c = r.as(peerA)
+	if rep := c.do("GET", "/api/v1/meta", nil, nil, r.mustPair(c, a)); rep.Code != http.StatusOK || strings.Contains(rep.Body, "android_latest") {
+		t.Fatalf("a phone's meta with no release = %d:\n%s", rep.Code, rep.Body)
+	}
+}
+
 func TestMetaHostIsEmptyWhenTheMachineHasNoName(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha")
 	p.name = " \t"

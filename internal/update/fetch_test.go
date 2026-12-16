@@ -288,6 +288,11 @@ func TestFetchHandReadsTheBuild(t *testing.T) {
 		if !slices.Contains(srv.asked(), prefix+handAsset()) || !slices.Contains(srv.asked(), prefix+handSums()) {
 			t.Fatalf("%s asked %q", channel, srv.asked())
 		}
+		for _, p := range srv.asked() {
+			if strings.Contains(p, "android") {
+				t.Fatalf("%s asked for an app release: %q", channel, p)
+			}
+		}
 	}
 }
 
