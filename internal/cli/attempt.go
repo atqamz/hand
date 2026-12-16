@@ -976,6 +976,7 @@ func discard(ctx context.Context, g gitcfg.Repo, a state.Attempt, err error) err
 func cmdAttemptList(r *runner, args []string) error {
 	fs := flags("attempt list")
 	task := fs.String("task", "", "only this task's attempts")
+	status := fs.String("status", "", "comma-separated: live, stopped or cleaned")
 	limit := fs.Int("limit", 20, "maximum rows")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
@@ -988,8 +989,16 @@ func cmdAttemptList(r *runner, args []string) error {
 		}
 		taskID = id
 	}
+	var statuses []string
+	if *status != "" {
+		for _, word := range strings.Split(*status, ",") {
+			if word = strings.TrimSpace(word); word != "" {
+				statuses = append(statuses, word)
+			}
+		}
+	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, _ luvus.Client) error {
-		as, err := st.Attempts(ctx, taskID, *limit)
+		as, err := st.AttemptsByStatus(ctx, taskID, statuses, *limit)
 		if err != nil {
 			return err
 		}
