@@ -19,7 +19,7 @@ To have the phone follow the release page, install one app that tracks GitHub re
 
 These names are Obtainium's as of this writing; they were read from its source and not tried on a phone. The filter check on the maintainer's phone is still an operator step: add the app, and it must offer the newest `android-v` release and no other.
 
-The app also says when it is old. Under **This Companion** → About, when a paired host knows a newer app release than the installed version, one line reads "Version X is out" with a **Release page** button that opens that release's page in the phone's browser. The host asks GitHub for the newest published `android-v` release (drafts and pre-releases never count), keeps the answer for 6 hours (30 minutes after a failure, with the last answer kept) and returns it as `android_latest` in `GET /api/v1/meta` to a Companion only; a host that cannot reach GitHub returns none and the app shows no line. The lookup never delays a request. It does not install anything: the app only links.
+The app also says when it is old. Under **This Companion** → About, when a paired host knows a newer app release than the installed version, one line reads "Version X is out" with a **Release page** button that opens that release's page in the phone's browser. The host asks GitHub for the newest published `android-v` release (drafts and pre-releases never count), keeps the answer for 6 hours (30 minutes after a failure, with the last answer kept) and returns it as `android_latest` in `GET /api/v1/meta` to a paired Companion on the peer listener only; until a lookup first succeeds it returns none and the app shows no line. The lookup never delays a request. It does not install anything: the app only links.
 
 ## Alerts that open the app
 

@@ -1059,6 +1059,23 @@ class FleetsModelTest {
   }
 
   @Test
+  fun checkingTheAppBeforeThePhoneLoadsNamesTheUpdateOnceItDoes() {
+    var loaded: PhoneInfo? = null
+    val answers =
+      Host { fleet, path -> if (path.endsWith("/meta")) meta("0.1.1") else both(fleet) }
+    val model = FleetsModel(answers, { loaded })
+    runBlocking {
+      model.checkApp()
+      assertEquals(0, answers.paths.count { it.endsWith("/meta") })
+      loaded = phone(laptop(ONE))
+      model.refresh()
+      model.checkApp()
+    }
+    assertEquals("0.1.1", model.state.value.appLatest)
+    assertEquals(1, answers.paths.count { it.endsWith("/meta") })
+  }
+
+  @Test
   fun aHostThatNamesNoReleaseLeavesNoUpdate() {
     val model = FleetsModel(Host { fleet, path -> if (path.endsWith("/meta")) meta(null) else both(fleet) }, { phone(laptop(ONE)) })
     runBlocking {

@@ -1,5 +1,6 @@
 package io.github.atqamz.handcompanion
 
+import android.content.ActivityNotFoundException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -134,7 +135,11 @@ fun ThisPhoneScreen(
         Line("Hand's Companion ${phone.app}", phone.core?.let { "core $it" })
         phone.update?.let { version ->
           Line("Version $version is out", "This is ${phone.app}. Get $version from the release page.") {
-            Action("Release page", { uri.openUri(releasePage(version)) })
+            Action("Release page", {
+              try {
+                uri.openUri(releasePage(version))
+              } catch (_: ActivityNotFoundException) {}
+            })
           }
         }
       }
