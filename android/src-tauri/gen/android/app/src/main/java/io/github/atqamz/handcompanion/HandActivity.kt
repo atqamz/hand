@@ -618,7 +618,7 @@ class HandActivity : ComponentActivity() {
               shared = null
               refused = SHARE_NO_FLEET
             }
-            plan is SharePlan.To && pair.state.value.confirm != null -> {
+            (plan is SharePlan.To || plan is SharePlan.Ask) && pair.state.value.confirm != null -> {
               shared = null
               refused = PAIRING_PENDING
             }
