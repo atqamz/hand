@@ -86,7 +86,7 @@ This build migrates `hand.db` only from schema 28, the one Hand 0.15.0 writes. I
 
 ## Updating from 0.15.0
 
-`hand update` runs the code of the build you have until it has swapped the binary, and restarts the watcher and the board with that code. From 0.15.0, with both a watcher and the board running, the new watcher migrates `hand.db` first, and 0.15.0 then refuses to open the migrated database to start the board. The update still replaces the binary, backs everything up and refreshes the fleet, restarts the watcher, and then exits 1 with the unit row `board,start,"failed: invalid: state schema N is newer than this hand (28)"` and the help line `could not start board`. Nothing is lost: run `hand open` to start the board on the new binary. With only the board running, or with neither, the update succeeds without that line.
+`hand update` runs the code of the build you have until it has swapped the binary, and restarts the board and then the watcher with the new code. From 0.15.0 it succeeds whichever of the watcher and the board run, and the new build migrates `hand.db` when it first opens it. 0.15.0 then refuses the migrated database, as it refuses any fleet that a newer `hand` opened (the `hand.version` pin: `this fleet was last opened by hand ..., newer than this hand, hand 0.15.0 ...`), so going back needs the backup of `hand.db` and the deleted `hand.version` (see [Fleets](fleets.md)).
 
 ## Workers start without MCP servers
 

@@ -54,7 +54,6 @@ type scenario struct {
 	to                    target
 	running               running
 	report, sidecar, iroh bool
-	known                 bool
 	before                snap
 	dbBackup, binBackup   string
 }
@@ -276,13 +275,8 @@ func update(t *testing.T, s *scenario) {
 	check(t, !exists(b.file("update.json")), name+": --check wrote no journal")
 
 	to.srv.take()
-	s.known = run.board && run.watcher && from.schema < state.SchemaVersion
 	res := b.handWith(t, handOpts{cwd: b.dir, extra: base, timeout: 5 * time.Minute}, "update")
-	if s.known {
-		fails(t, res, name+": hand update exits non-zero", 1)
-	} else {
-		ok(t, res, name+": hand update")
-	}
+	ok(t, res, name+": hand update")
 	doc := toon(res.out)
 	equal(t, doc.fields["status"], "updated", name+": the update says updated")
 	equal(t, doc.fields["from"], from.version+" stable "+from.commit, name+": it started from the installed build")
@@ -329,25 +323,14 @@ func update(t *testing.T, s *scenario) {
 	if run.watcher {
 		wanted = append(wanted, []string{"watch", "stop", "ok"})
 	}
-	if run.watcher && s.known {
-		wanted = append(wanted, []string{"watch", "start", "ok"})
-	}
 	if run.board {
 		wanted = append(wanted, []string{"board", "stop", "ok"}, []string{"board", "start", "ok"})
 	}
-	if run.watcher && !s.known {
+	if run.watcher {
 		wanted = append(wanted, []string{"watch", "start", "ok"})
 	}
-	if s.known {
-		check(t, len(units) > 0, name+": the update lists its units")
-		equal(t, units[len(units)-1][:2], []string{"board", "start"}, name+": the step that failed is the Board's start")
-		matches(t, units[len(units)-1][2], fmt.Sprintf(`^failed: invalid: state schema %d is newer than this hand \(%d\)$`, state.SchemaVersion, from.schema), name+": the old updater cannot restart the Board once the watcher migrated the database")
-		equal(t, units[:len(units)-1], wanted[:len(wanted)-1], name+": every other step ran")
-		t.Logf("known - %s: the Board did not restart: %s's update opens hand.db after the new watcher migrated it; run hand board start after the update", name, from.version)
-	} else {
-		equal(t, units, wanted, name+": the stop and start steps are the ones that were running")
-		check(t, len(doc.lists["help"]) == 0 && !strings.Contains(res.out, "failed"), name+": no step failed and no help line")
-	}
+	equal(t, units, wanted, name+": the stop and start steps are the ones that were running")
+	check(t, len(doc.lists["help"]) == 0 && !strings.Contains(res.out, "failed"), name+": no step failed and no help line")
 	check(t, !exists(b.file("update.json")), name+": the journal is gone after a clean update")
 	if win {
 		check(t, exists(bin+".old"), name+": Windows renamed the running executable to hand.exe.old")
@@ -383,7 +366,7 @@ func afterwards(t *testing.T, s *scenario) {
 	b, name, to, run := s.b, s.name, s.to, s.running
 	bin := filepath.Join(b.bin, "hand"+exe)
 	restarted := ""
-	if run.board && !s.known {
+	if run.board {
 		restarted, _ = b.read("board.pid")
 		matches(t, restarted, `(?m)^\d+ \S+ `+quote(bin)+`\s*$`, name+": the updater left a Board running on the updated binary")
 		check(t, pidOf(restarted) != run.boardPid, name+": the updater restarted the Board as a new process")
@@ -466,7 +449,7 @@ func afterwards(t *testing.T, s *scenario) {
 	f := startBoard(t, b)
 	marker, _ := b.read("board.pid")
 	matches(t, marker, `(?m)^\d+ \S+ `+quote(bin)+`\s*$`, name+": board.pid names the updated binary")
-	if run.board && !s.known {
+	if run.board {
 		check(t, pidOf(marker) == pidOf(restarted), name+": starting the Board again kept the updater's process")
 	}
 	body := apiTasks(t, f)

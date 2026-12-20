@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { initialize } from './fixture.mjs';
-import { asset, Box, candidate, check, cleaned, Client, commit, distDir, equal, exe, fails, goarch, goos, install, irohAsset, irohVersion, luvusTested, matches, nextCommit, ok, phase, run, saveLuvus, schema, seedLuvus, serve, sha256, shells, soft, startBoard, stopAll, stub, sums, tmpRoot, toon, version, win } from './lib.mjs';
+import { asset, Box, candidate, check, cleaned, Client, commit, distDir, equal, exe, fails, goarch, goos, install, irohAsset, irohVersion, luvusTested, matches, nextCommit, ok, phase, run, saveLuvus, schema, seedLuvus, serve, sha256, shells, startBoard, stopAll, stub, sums, tmpRoot, toon, version, win } from './lib.mjs';
 
 const previous = 'v0.15.0';
 const previousSchema = 28;
@@ -144,11 +144,8 @@ async function update(box, s) {
   check(!fs.existsSync(box.file('update.json')), `${name}: --check wrote no journal`);
 
   to.srv.requests.splice(0);
-  const known = running.board && running.watcher && from.schema < schema;
-  s.known = known;
   const res = await box.hand(['update'], { cwd: box.dir, env: { HAND_INSTALL_BASE: to.srv.base }, timeout: 300_000 });
-  if (known) await fails(res, `${name}: hand update exits non-zero`, 1);
-  else await ok(res, `${name}: hand update`);
+  await ok(res, `${name}: hand update`);
   const doc = toon(res.out);
   equal(doc.fields.status, 'updated', `${name}: the update says updated`);
   equal(doc.fields.from, `${from.version} stable ${from.commit}`, `${name}: it started from the installed build`);
@@ -174,17 +171,10 @@ async function update(box, s) {
   const units = doc.tables.units.map((u) => [u.name.split(' ')[0], u.action, u.result]);
   const wanted = [];
   if (running.watcher) wanted.push(['watch', 'stop', 'ok']);
-  if (running.watcher && known) wanted.push(['watch', 'start', 'ok']);
   if (running.board) wanted.push(['board', 'stop', 'ok'], ['board', 'start', 'ok']);
-  if (running.watcher && !known) wanted.push(['watch', 'start', 'ok']);
-  if (known) {
-    matches(units.at(-1)[2], new RegExp(`^failed: invalid: state schema ${schema} is newer than this hand \\(${from.schema}\\)$`), `${name}: the old updater cannot restart the Board once the watcher migrated the database`);
-    equal(units.slice(0, -1), wanted.slice(0, -1), `${name}: every other step ran`);
-    soft(false, `${name}: the Board did not restart: ${from.version}'s update opens hand.db after the new watcher migrated it; run hand open after the update`);
-  } else {
-    equal(units, wanted, `${name}: the stop and start steps are the ones that were running`);
-    check(!doc.lists.help && !/failed/.test(res.out), `${name}: no step failed and no help line`);
-  }
+  if (running.watcher) wanted.push(['watch', 'start', 'ok']);
+  equal(units, wanted, `${name}: the stop and start steps are the ones that were running`);
+  check(!doc.lists.help && !/failed/.test(res.out), `${name}: no step failed and no help line`);
   check(!fs.existsSync(box.file('update.json')), `${name}: the journal is gone after a clean update`);
   if (win) check(fs.existsSync(`${bin}.old`), `${name}: Windows renamed the running executable to hand.exe.old`);
 
@@ -243,7 +233,7 @@ async function afterwards(box, s) {
   const link = await startBoard(box);
   const marker = box.read('board.pid') ?? '';
   matches(marker, new RegExp(`^\\d+ \\S+ ${escape(bin)}\\s*$`, 'm'), `${name}: board.pid names the updated binary`);
-  if (running.board && !s.known) equal(Number(marker.split(' ')[0]) !== running.boardPid, true, `${name}: the Board is a new process`);
+  if (running.board) equal(Number(marker.split(' ')[0]) !== running.boardPid, true, `${name}: the Board is a new process`);
   const host = new Client(link.origin).signIn(link);
   const page = await host.get(`/${id}/api/v1/tasks`);
   equal(page.status, 200, `${name}: the Board serves the fleet from the updated binary`);
