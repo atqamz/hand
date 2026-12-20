@@ -187,14 +187,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 	if err != nil {
 		return nil, err
 	}
-	eventRows := make([][]string, 0, len(events))
-	for _, e := range events {
-		task := ""
-		if e.TaskID != 0 {
-			task = state.TaskRef(e.TaskID)
-		}
-		eventRows = append(eventRows, []string{strconv.FormatInt(e.Seq, 10), e.Kind, task})
-	}
+	eventFields, eventRows := eventTable(events)
 
 	unwatched, err := st.Unwatched(ctx, managed)
 	if err != nil {
@@ -252,7 +245,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		{"unacked_reports", []string{"id", "attempt", "status", "summary"}, reportRows, unacked, "hand report list --unacked --limit 500"},
 		closable,
 		{"inbox", inboxFields, inboxRows, counts[state.StatusInbox], "hand task list --status inbox --limit 500"},
-		{"recent", []string{"seq", "kind", "task"}, eventRows, len(eventRows), ""},
+		{"recent", eventFields, eventRows, len(eventRows), ""},
 	}
 	for {
 		d := render(home, f, move, supervisor, you, turn, watch, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, folder, artifacts, gcCommand, sections, om)
@@ -393,6 +386,27 @@ func taskCells(ctx context.Context, st *state.Store, t state.Task, signals map[i
 	return c, nil
 }
 
+func eventTable(events []state.Event) ([]string, [][]string) {
+	fields := []string{"seq", "kind", "task"}
+	ruled := slices.ContainsFunc(events, func(e state.Event) bool { return e.Rule != "" })
+	if ruled {
+		fields = append(fields, "rule")
+	}
+	rows := make([][]string, 0, len(events))
+	for _, e := range events {
+		task := ""
+		if e.TaskID != 0 {
+			task = state.TaskRef(e.TaskID)
+		}
+		row := []string{strconv.FormatInt(e.Seq, 10), e.Kind, task}
+		if ruled {
+			row = append(row, e.Rule)
+		}
+		rows = append(rows, row)
+	}
+	return fields, rows
+}
+
 func Short(ctx context.Context, st *state.Store, since int64, pane string, watch, managed bool, turn Turn, b Budget) (*toon.Doc, error) {
 	cursor, err := st.LastEventSeq(ctx)
 	if err != nil {
@@ -409,17 +423,12 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	if err != nil {
 		return nil, err
 	}
-	eventRows := make([][]string, 0, len(events))
+	eventFields, eventRows := eventTable(events)
 	wakes := 0
 	for _, e := range events {
-		task := ""
-		if e.TaskID != 0 {
-			task = state.TaskRef(e.TaskID)
-		}
-		if slices.Contains(state.WakeKinds, e.Kind) {
+		if state.WakeEvent(e.Kind, e.Rule) {
 			wakes++
 		}
-		eventRows = append(eventRows, []string{strconv.FormatInt(e.Seq, 10), e.Kind, task})
 	}
 	counts, err := st.CountTasks(ctx)
 	if err != nil {
@@ -475,7 +484,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 		{"unacked_reports", []string{"id", "attempt", "status", "summary"}, reportRows, unacked, "hand report list --unacked --limit 500"},
 		closable,
 		{"changed", []string{"id", "project", "title", "status", "plan", "attempt", "report", "open_decisions"}, taskRows, touchedTotal, "hand orient"},
-		{"events", []string{"seq", "kind", "task"}, eventRows, eventsTotal, "hand orient"},
+		{"events", eventFields, eventRows, eventsTotal, "hand orient"},
 	}
 	for {
 		d := renderShort(since, cursor, you, turn, watch, counts, unwatched, unwatchedTotal, sections, wakeTotal)
@@ -531,7 +540,11 @@ func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts 
 	}
 	kept := 0
 	for _, r := range sections[len(sections)-1].rows {
-		if slices.Contains(state.WakeKinds, r[1]) {
+		rule := ""
+		if len(r) > 3 {
+			rule = r[3]
+		}
+		if state.WakeEvent(r[1], rule) {
 			kept++
 		}
 	}

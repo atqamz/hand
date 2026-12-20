@@ -279,3 +279,45 @@ func TestReportShowLeavesAShortBodyAlone(t *testing.T) {
 		t.Fatalf("body = %q", got)
 	}
 }
+
+func TestReportNextDecidesWhatWakesTheSupervisor(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	fx.start()
+	fx.h.cwd = fx.h.worktree("t1-a1")
+	for _, c := range []struct {
+		name string
+		args []string
+		code int
+		want string
+	}{
+		{"bad who", []string{"--next", "worker"}, 2, "--next"},
+		{"until without outside", []string{"--next", "none", "--until", "2999-01-01T00:00:00Z"}, 2, "--until"},
+		{"bad time", []string{"--next", "outside", "--until", "soon"}, 2, "--until"},
+		{"too soon", []string{"--next", "outside", "--until", "2000-01-01T00:00:00Z"}, 2, ""},
+		{"own task", []string{"--next", "task:t1"}, 2, ""},
+		{"supervisor report", []string{"--task", "t1", "--next", "none"}, 2, "--next"},
+	} {
+		args := append([]string{"report", "add", "--status", "progress", "--text", "x"}, c.args...)
+		if _, errOut, code := fx.h.run(args...); code != c.code || !strings.Contains(errOut, c.want) {
+			t.Fatalf("%s: code=%d stderr=%q", c.name, code, errOut)
+		}
+	}
+	out := fx.h.ok("report", "add", "--status", "progress", "--text", "still going", "--next", "none")
+	if !strings.Contains(out, "next: none") {
+		t.Fatalf("report add = %q", out)
+	}
+	if show := fx.h.ok("report", "show", "r1"); !strings.Contains(show, "next: none") {
+		t.Fatalf("show = %q", show)
+	}
+	if woke := fx.h.ok("wait", "--after", "0", "--timeout", "1ms"); strings.Contains(woke, "attempt.reported") {
+		t.Fatalf("a progress report with --next none woke the supervisor: %q", woke)
+	}
+	if o := fx.h.ok("orient", "--since", "0"); !strings.Contains(o, "working") {
+		t.Fatalf("orient lacks the rule: %q", o)
+	}
+	fx.h.ok("report", "add", "--status", "progress", "--text", "stuck on review", "--next", "supervisor")
+	if woke := fx.h.ok("wait", "--after", "0", "--timeout", "1ms"); !strings.Contains(woke, `attempt.reported,t1,"a1: r2 progress"`) {
+		t.Fatalf("--next supervisor did not wake: %q", woke)
+	}
+}

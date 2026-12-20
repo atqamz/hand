@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/gitcfg"
@@ -34,6 +35,9 @@ func init() {
 const reportMarker = "When you finish, report to Hand"
 
 var worktreeName = regexp.MustCompile(`^t[0-9]+-a([0-9]+)$`)
+
+const nextNote = "Add `--next supervisor|operator|task:tN|outside|none` to `report add` when you stop; Hand wakes the supervisor only when needed.\n" +
+	"`--next outside --until TIME` (RFC 3339) wakes it then.\n"
 
 const bigOutputNote = "Every turn resends the whole transcript, so keep big tool output out of it: read narrowly (`rg -n`, `sed -n`, `head`/`tail`, `git diff --stat` then per file, `gh ... --json FIELDS --jq`), send long command output to a file and grep it, and treat a result over about 4 KB as a smell. Report changed lines and evidence, not whole files or logs.\n"
 const deliveryNote = "Before the first edit, name what you need to deliver and to prove the work, and test each with a call that changes nothing, such as `git push --dry-run`. If something only the operator can give is missing, report `stuck` now.\n"
@@ -66,6 +70,7 @@ func windowsFooterHead(exe string) string {
 		name + " report add --status done --file PATH\n" + full +
 		"Use --status stuck instead if you cannot continue, or --status progress for a milestone. " +
 		"Say what changed and list any commits. End with one line `Delivered: <link or absolute path>` for each thing you delivered: a PR, a merge request, a document, a file. Keep large machine files (`.obb`, `.pack`, `.apk`, `.aab`, bundles) out of the fleet's `reports/` and `shots/`: write their path and hash in the report instead, and keep that file outside your worktree: Hand removes a finished worktree, ignored files included. Hand reads your report, not your terminal.\n" +
+		nextNote +
 		bigOutputNote +
 		scriptNote +
 		runNote +
@@ -80,6 +85,7 @@ func unixFooterHead(exe string) string {
 		end + "\n" +
 		"Use --status stuck instead if you cannot continue, or --status progress for a milestone. " +
 		"Say what changed and list any commits. End with one line `Delivered: <link or absolute path>` for each thing you delivered: a PR, a merge request, a document, a file. Keep large machine files (`.obb`, `.pack`, `.apk`, `.aab`, bundles) out of the fleet's `reports/` and `shots/`: write their path and hash in the report instead, and keep that file outside your worktree: Hand removes a finished worktree, ignored files included. Hand reads your report, not your terminal.\n" +
+		nextNote +
 		bigOutputNote +
 		scriptNote +
 		runNote +
@@ -141,6 +147,8 @@ func cmdReportAdd(r *runner, args []string) error {
 	status := fs.String("status", "", "progress, done or stuck")
 	text := fs.String("text", "", "report text")
 	file := fs.String("file", "", "file holding the report; - reads it from stdin")
+	next := fs.String("next", "", "who acts after this turn: supervisor, operator, task:tN, outside or none; default: Hand wakes the supervisor as before")
+	until := fs.String("until", "", "with --next outside: RFC 3339 time to wake the supervisor, 1m to 30d ahead")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
 	}
@@ -154,8 +162,18 @@ func cmdReportAdd(r *runner, args []string) error {
 			return err
 		}
 	}
+	var untilAt time.Time
+	if *until != "" {
+		var err error
+		if untilAt, err = time.Parse(time.RFC3339, *until); err != nil {
+			return usageError{fmt.Sprintf("report add: --until %q is not an RFC 3339 time like YYYY-MM-DDTHH:MM:SSZ", *until)}
+		}
+	}
 	ctx := context.Background()
 	if *task != "" {
+		if *next != "" || *until != "" {
+			return usageError{"report add: --next and --until are for a worker's report, not --task"}
+		}
 		return r.addTaskReport(ctx, *task, *attempt, *status, body)
 	}
 	id, top, hereErr := r.attemptHere(ctx)
@@ -189,7 +207,7 @@ func cmdReportAdd(r *runner, args []string) error {
 			return fmt.Errorf("%w: %s is not the worktree of attempt %s", state.ErrConflict, top, state.AttemptRef(id))
 		}
 	}
-	rep, err := st.AddReport(ctx, id, *status, body)
+	rep, err := st.AddReportNext(ctx, id, *status, body, *next, untilAt)
 	if err != nil {
 		return err
 	}
@@ -197,7 +215,17 @@ func cmdReportAdd(r *runner, args []string) error {
 	d.Field("report", state.ReportRef(rep.ID))
 	d.Field("attempt", state.ReportAttemptRef(rep.AttemptID))
 	d.Field("status", rep.Status)
+	nextFields(&d, rep)
 	return r.print(&d)
+}
+
+func nextFields(d *toon.Doc, rep state.Report) {
+	if rep.Next != "" {
+		d.Field("next", rep.Next)
+	}
+	if rep.UntilAt != "" {
+		d.Field("until", rep.UntilAt)
+	}
 }
 
 func (r *runner) addTaskReport(ctx context.Context, task, attempt, status, body string) error {
@@ -253,6 +281,7 @@ func cmdReportShow(r *runner, args []string) error {
 	d.Field("attempt", state.ReportAttemptRef(rep.AttemptID))
 	d.Field("task", state.TaskRef(rep.TaskID))
 	d.Field("status", rep.Status)
+	nextFields(&d, rep)
 	d.Field("created_at", rep.CreatedAt)
 	if rep.AckedAt == "" {
 		d.Field("acked", "no")
