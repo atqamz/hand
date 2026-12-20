@@ -369,6 +369,14 @@ A line of a decision, report or reply that is only `![caption](PATH)`, with `PAT
 | `answered` | the operator answered on the board or with `hand decision answer dN "ANSWER"` |
 | `withdrawn` | the supervisor withdrew it with `hand decision withdraw dN`, or its task became `done`, `abandoned` or `inbox` (parked) |
 
+### Merge approval
+
+A decision asked with `hand decision ask --pr URL --approve-option N tN`, where `URL` is a GitHub pull request (`https://HOST/OWNER/REPO/pull/N`, read through `gh`) or a GitLab merge request (`https://HOST/GROUP/PROJECT/-/merge_requests/N`, read through `glab`) and `N` is a numbered option of the question. It is schema 33: the decision stores the URL, the head commit, the state of the required checks (`green`, `red`, `running`, or `none` when the provider reports none; with no required checks it reads all of them) and the approving option, read when the question is asked; the ask is refused, with exit 2 and nothing stored, when the option is missing from the question, the address is not one of those forms, the request is not open or the provider cannot be read. Clients show the short commit and "checks green", "checks red" or "checks running" with the decision.
+
+An approval counts for the commit it was asked about and for nothing later. `hand decision check dN` reads the request again and exits 0 only when the decision is answered with the approving option, the request is open, its head is the stored commit and its required checks are green (none reported is not green); it then prints the merge command with the commit fixed (`gh pr merge URL --match-head-commit SHA`, or `glab mr merge N --repo HOST/GROUP/PROJECT --sha SHA`). Otherwise it exits 2 and says why, for example `approved 1a2b3c4, head is now 5d6e7f8`; a provider that cannot be reached, or whose CLI is not installed, is a refusal too, never a yes. `check` writes nothing and Hand never merges.
+
+An **override** is a new decision, asked with `--override` while the checks are `red`, `running` or `none` (it is refused when they are green): the supervisor names the hold in the question, the stored decision marks the override, and `check` then accepts that decision's non-green checks, still only while the head is the commit stored with it. A push after it needs a new decision.
+
 ## Runtime
 
 ### Luvus
