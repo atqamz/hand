@@ -260,6 +260,9 @@ func (w *watcher) session(ctx context.Context) error {
 	if err := w.timers(sctx, c, caps); err != nil {
 		return err
 	}
+	if err := w.limits(sctx, c, caps); err != nil {
+		return err
+	}
 	w.refreshModels(ctx)
 	w.sweepModels(ctx)
 	tick := time.NewTicker(w.every)
@@ -289,6 +292,9 @@ func (w *watcher) session(ctx context.Context) error {
 			}
 			if err == nil {
 				err = w.timers(sctx, c, caps)
+			}
+			if err == nil {
+				err = w.limits(sctx, c, caps)
 			}
 			if err == nil {
 				err = w.stall(sctx, c, caps)
@@ -833,7 +839,7 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 			return err
 		}
 		w.r.screens.put(a.ID, s.Text)
-		line, ok := harness.Limit(a.Harness, s.Text)
+		line, ok := harness.LimitAt(a.Harness, s.Text, time.Local, w.r.env.Now())
 		refusal, refused := harness.Refusal(a.Harness, s.Text)
 		if refused {
 			line, ok = state.Refused+refusal, true
@@ -844,7 +850,13 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 				return err
 			}
 			if shown(seen) != shown(line) {
-				err := w.st.NoteAttempt(ctx, a.ID, "limited", line)
+				var err error
+				if refused {
+					err = w.st.NoteAttempt(ctx, a.ID, "limited", line)
+				} else {
+					until, _ := harness.LimitUntil(a.Harness, line, time.Local, w.r.env.Now())
+					err = w.st.NoteAttemptLimited(ctx, a.ID, line, harness.LimitProvider(a.Harness), until)
+				}
 				if errors.Is(err, state.ErrConflict) {
 					return nil
 				}

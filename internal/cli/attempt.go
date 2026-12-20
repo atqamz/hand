@@ -61,7 +61,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 	base := fs.String("base", "", "git ref the worktree starts from (default origin/main, fetched first)")
 	cont := fs.String("continue", "", "ended, cleaned attempt whose branch the worktree checks out; an omitted --harness, --model or --effort comes from it (a flag, then it, then the harness default)")
 	mcpFile := fs.String("mcp", "", "claude and codex only: a set name (mcp/NAME.json in the fleet home), a path to an MCP config inside it, or none; claude starts with --strict-mcp-config, codex with the set's servers as -c overrides and every global server disabled")
-	anyway := fs.Bool("anyway", false, "start even when available memory is below worker.min_free_mib")
+	anyway := fs.Bool("anyway", false, "start even when the harness is at a usage limit or available memory is below worker.min_free_mib")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -211,6 +211,11 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
+		if !*anyway {
+			if err := r.limitRefusal(ctx, st, spec.Harness); err != nil {
+				return err
+			}
+		}
 		if minFree > 0 && !*anyway {
 			if avail, ok := availableMemory(); ok && avail < minFree {
 				live, err := st.LiveAttempts(ctx)
@@ -346,6 +351,42 @@ type launched struct {
 	thing, who, look, keys, screen, model       string
 	submitted                                   func(context.Context) bool
 	repos                                       []string
+}
+
+func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name string) error {
+	limit, ok, err := st.ActiveLimit(ctx, name)
+	if err != nil || !ok {
+		return err
+	}
+	limits, err := st.Limits(ctx)
+	if err != nil {
+		return err
+	}
+	limited := map[string]bool{}
+	for _, l := range limits {
+		limited[l.Harness] = true
+	}
+	var free []string
+	for _, h := range state.Harnesses {
+		if limited[h] || (h == "commandcode" && runtime.GOOS == "windows") {
+			continue
+		}
+		if _, err := harness.Find(h, harness.EnvOf(r.env.Getenv)); err == nil {
+			free = append(free, h)
+		}
+	}
+	alt := "no other harness is installed without a limit"
+	if len(free) > 0 {
+		alt = "installed without a limit: " + strings.Join(free, ", ")
+	}
+	return fmt.Errorf("%w: attempt start: %s is at its usage limit, %s; %s; pass --anyway to start on %s anyway", state.ErrInvalid, name, limitUntil(limit, r.env.Now()), alt, name)
+}
+
+func limitUntil(l state.Limit, now time.Time) string {
+	if !l.Known() {
+		return "reset unknown (held until " + l.End().UTC().Format(time.RFC3339) + ")"
+	}
+	return "resets " + l.Until.UTC().Format(time.RFC3339) + " (in " + state.Span(l.Until.Sub(now).Round(time.Minute)) + ")"
 }
 
 func afterLaunch(ctx context.Context, c luvus.Client, l launched, note func(kind, detail string) error) (fields [][2]string, help []string, err error) {

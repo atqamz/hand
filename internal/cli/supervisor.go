@@ -1309,7 +1309,13 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 				why, busy = "supervisor terminal changed", true
 			}
 			if line, lerr := supervisorLimit(ctx, c, sup); lerr == nil && line != "" {
-				return hold(ctx, st, state.ReasonLimited, line, supervisorLimited+line)
+				held, err := r.supervisorLimited(ctx, st, sup, line)
+				if err != nil {
+					return "", err
+				}
+				if held {
+					return hold(ctx, st, state.ReasonLimited, shown(line), supervisorLimited+shown(line))
+				}
 			}
 			if busy && status == "working" {
 				since, err := st.TurnSince(ctx, sup)
@@ -1337,7 +1343,13 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 		return "cannot read the supervisor's screen: " + err.Error(), nil
 	}
 	if line != "" {
-		return hold(ctx, st, state.ReasonLimited, line, supervisorLimited+line)
+		held, err := r.supervisorLimited(ctx, st, sup, line)
+		if err != nil {
+			return "", err
+		}
+		if held {
+			return hold(ctx, st, state.ReasonLimited, shown(line), supervisorLimited+shown(line))
+		}
 	}
 	events, err := wakeEvents(ctx, st, sup.WakeCursor)
 	if err != nil || len(events) == 0 {
@@ -1408,8 +1420,14 @@ func supervisorLimit(ctx context.Context, c luvus.Client, sup state.Supervisor) 
 	if err != nil {
 		return "", err
 	}
-	line, _ := harness.Limit(sup.Harness, s.Text)
-	return shown(line), nil
+	line, _ := harness.LimitAt(sup.Harness, s.Text, time.Local, time.Now())
+	return line, nil
+}
+
+func (r *runner) supervisorLimited(ctx context.Context, st *state.Store, sup state.Supervisor, line string) (bool, error) {
+	until, _ := harness.LimitUntil(sup.Harness, line, time.Local, r.env.Now())
+	stale, err := st.NoteSupervisorLimited(ctx, sup.ID, sup.Harness, harness.LimitProvider(sup.Harness), line, until)
+	return !stale, err
 }
 
 func wakeDigest(events []state.Event, title func(taskID int64) string) (string, int64) {

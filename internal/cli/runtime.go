@@ -211,7 +211,13 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 	if a.Harness == "commandcode" && to == state.AttemptExited {
 		if code, ok := r.exitCode(a.TerminalID); ok {
 			if kind, detail, ok := harness.CommandCodeExit(code); ok {
-				if err := st.NoteAttempt(ctx, a.ID, kind, detail); err != nil && !errors.Is(err, state.ErrConflict) {
+				var err error
+				if kind == "limited" && !strings.HasPrefix(detail, state.Refused) {
+					err = st.NoteAttemptLimited(ctx, a.ID, detail, harness.LimitProvider(a.Harness), time.Time{})
+				} else {
+					err = st.NoteAttempt(ctx, a.ID, kind, detail)
+				}
+				if err != nil && !errors.Is(err, state.ErrConflict) {
 					return err
 				}
 				reason += "; " + detail
