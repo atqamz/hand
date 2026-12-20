@@ -26,6 +26,7 @@ type version struct {
 	context     transcript.Status
 	workers     int
 	signals     uint64
+	unread      uint64
 	alerts      int64
 	models      int64
 	links       uint64
@@ -140,6 +141,25 @@ func (b *Board) version(ctx context.Context) (version, error) {
 		_, _ = fmt.Fprintf(sum, "%s\x00%s\x00%t\x00%s\x00", e.Role, e.At, e.Queued, e.Text)
 	}
 	v.entries, v.note = sum.Sum64(), note
+	delivered, err := b.st.DeliveredSupervisorInputs(ctx, deliveredLookback)
+	if err != nil {
+		return v, err
+	}
+	sent := make([]transcript.Sent, len(delivered))
+	for i, in := range delivered {
+		sent[i] = transcript.Sent{ID: in.ID, Body: in.Body, CreatedAt: in.CreatedAt}
+	}
+	took, latest := map[int64]bool{}, int64(0)
+	for id := range transcript.Pair(entries, sent) {
+		took[id], latest = true, max(latest, id)
+	}
+	now, grace := b.now(), fnv.New64a()
+	for _, in := range delivered {
+		if !took[in.ID] && in.AnsweredAt == "" && in.ID > latest && now.Sub(parse(in.DeliveredAt)) < unreadGrace {
+			_, _ = fmt.Fprintf(grace, "%d\x00", in.ID)
+		}
+	}
+	v.unread = grace.Sum64()
 	if ok && b.o.Transcript != nil {
 		v.context = b.o.Transcript.Status(sup.Harness, sup.Session)
 	}

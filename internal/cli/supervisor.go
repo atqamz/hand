@@ -74,8 +74,10 @@ func cmdSupervisorStart(r *runner, args []string) error {
 			}
 			spec = lastSpec(last)
 		}
-		cursor, err := st.LastEventSeq(ctx)
-		if err != nil {
+		var cursor int64
+		if ok {
+			cursor = last.WakeCursor
+		} else if cursor, err = st.LastEventSeq(ctx); err != nil {
 			return err
 		}
 		sup, err := r.startSupervisor(ctx, st, c, spec, "", cursor)
@@ -169,11 +171,7 @@ func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Cli
 	if _, err := st.EndSupervisor(ctx, sup.ID, state.AttemptStopped, who.note("switched to "+spec.Harness)); err != nil {
 		return err
 	}
-	cursor, err := st.LastEventSeq(ctx)
-	if err != nil {
-		return err
-	}
-	next, err := r.startSupervisor(ctx, st, c, spec, "You replace "+ref+", which ran on "+sup.Harness+"; `"+r.env.command()+" orient` has the fleet's state.", cursor)
+	next, err := r.startSupervisor(ctx, st, c, spec, "You replace "+ref+", which ran on "+sup.Harness+"; `"+r.env.command()+" orient` has the fleet's state.", sup.WakeCursor)
 	if err != nil {
 		return fmt.Errorf("%w; %s stopped, continue it with `%s supervisor resume`", err, ref, r.env.command())
 	}
@@ -951,13 +949,14 @@ func cmdSupervisorKeys(r *runner, args []string) error {
 	screen := fs.String("screen", "", "digest of the screen the keys answer; lets a press survive a countdown tick")
 	after := fs.Int64("after", -1, "seq of the last key press the screen showed; refuses when someone pressed since")
 	expect := fs.String("expect", "", "the supervisor the operator saw; refuse when another one is running")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("supervisor keys: %v", err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() == 0 || *revision < 0 {
+	if len(pos) == 0 || *revision < 0 {
 		return usageError{"usage: hand supervisor keys --revision N KEY..."}
 	}
-	keys := fs.Args()
+	keys := pos
 	for _, k := range keys {
 		if !slices.Contains(state.SupervisorKeys, k) {
 			return fmt.Errorf("%w: key %q is not allowed; use %s", state.ErrInvalid, k, strings.Join(state.SupervisorKeys, ", "))

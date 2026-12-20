@@ -1302,3 +1302,42 @@ func TestAttemptStartContinueRefusesAMissingBranchBeforeRecordingAnAttempt(t *te
 		t.Fatalf("refused start left an attempt: %q", list)
 	}
 }
+
+func TestAttemptListFiltersByStatus(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	start := func() {
+		fx.h.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t1")
+	}
+	start()
+	fx.h.ok("attempt", "stop", "a1")
+	fx.h.ok("attempt", "clean", "a1")
+	start()
+	fx.h.ok("attempt", "stop", "a2")
+	start()
+	for _, tc := range []struct {
+		status string
+		want   []string
+		omit   []string
+	}{
+		{"live", []string{"a3,t1"}, []string{"a1,t1", "a2,t1"}},
+		{"stopped", []string{"a2,t1"}, []string{"a1,t1", "a3,t1"}},
+		{"cleaned", []string{"a1,t1"}, []string{"a2,t1", "a3,t1"}},
+		{"live,stopped", []string{"a2,t1", "a3,t1"}, []string{"a1,t1"}},
+	} {
+		out := fx.h.ok("attempt", "list", "--status", tc.status)
+		for _, want := range tc.want {
+			if !strings.Contains(out, want) {
+				t.Fatalf("attempt list --status %s = %q, want %q", tc.status, out, want)
+			}
+		}
+		for _, omit := range tc.omit {
+			if strings.Contains(out, omit) {
+				t.Fatalf("attempt list --status %s = %q, got %q", tc.status, out, omit)
+			}
+		}
+	}
+	if _, errOut, code := fx.h.run("attempt", "list", "--status", "bogus"); code != 2 || !strings.Contains(errOut, `unknown attempt status "bogus"`) {
+		t.Fatalf("bad status: code=%d stderr=%q", code, errOut)
+	}
+}

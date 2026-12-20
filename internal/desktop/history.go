@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop/kit"
+	"github.com/atqamz/hand/internal/inbox"
 )
 
 const (
@@ -691,7 +692,7 @@ func (a *App) historyTimeline(c *ui.Context, k kit.Colors, p palette) {
 	}
 	for _, e := range h.tl.Entries {
 		for _, s := range e.Shots {
-			if s.Image && !s.Missing && inboxName.MatchString(s.Name) {
+			if s.Image && !s.Missing && inbox.Stored.MatchString(s.Name) {
 				a.shotFor(s.Name)
 			}
 		}

@@ -1026,6 +1026,8 @@ mod tests {
             tapped.expect("the offer and the cancel waited behind the clear"),
             Ok(Offer {
                 host: "4d92…6ed6".to_owned(),
+                endpoint: "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6"
+                    .to_owned(),
                 claim: None,
                 clash: false,
             })

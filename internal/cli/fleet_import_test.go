@@ -571,6 +571,79 @@ type errorWriter struct{ err error }
 
 func (w errorWriter) Write([]byte) (int, error) { return 0, w.err }
 
+func TestFleetImportFinishesTheMarkerAndFilesWhenStdoutPipeIsClosed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGPIPE on Windows")
+	}
+	t.Parallel()
+	fx := importFixture(t)
+	fx.h.ok("--home", fx.src, "project", "add", "app", gitRepo(t))
+	fx.h.ok("--home", fx.src, "task", "add", "app", "one")
+	writeImportFile(t, fx.src, "deliverables/kept.txt", "kept\n")
+	other := t.TempDir()
+	otherID := field(fx.h.ok("init", "--name", "other", other), "id")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "fleet", "import", fx.srcID, "INTO", fx.destID)
+	cmd.Env = append(os.Environ(), "HAND_TEST_AS_HAND=1", "SECONDHAND_HOME="+fx.h.vars["SECONDHAND_HOME"])
+	var errOut bytes.Buffer
+	cmd.Stdout = w
+	cmd.Stderr = &errOut
+	runErr := cmd.Run()
+	_ = w.Close()
+	if runErr == nil {
+		t.Fatalf("import with a closed stdout exited 0 (stderr %q)", errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(fx.src, "imported-into")); err != nil {
+		t.Fatalf("closed stdout skipped the marker: %v (stderr %q)", err, errOut.String())
+	}
+	if got := readFileString(t, filepath.Join(fx.dest, "deliverables", "kept.txt")); got != "kept\n" {
+		t.Fatalf("closed stdout skipped the files: %q", got)
+	}
+	if got := importQuery(t, fx.dest, `SELECT count(*) FROM task`); got != "1" {
+		t.Fatalf("tasks = %s, want 1", got)
+	}
+	if got := importQuery(t, fx.dest, `SELECT count(*) FROM event WHERE kind = 'fleet.imported'`); got != "1" {
+		t.Fatalf("fleet.imported rows = %s, want 1", got)
+	}
+	_, secondErr, code := fx.h.run("fleet", "import", fx.srcID, "INTO", otherID)
+	if code != 3 || !strings.Contains(secondErr, "marker") {
+		t.Fatalf("second destination after closed stdout: code=%d stderr=%q", code, secondErr)
+	}
+	if got := importQuery(t, other, `SELECT count(*) FROM task`); got != "0" {
+		t.Fatalf("second destination tasks = %s, want 0", got)
+	}
+}
+
+func TestFleetImportRefusesASecondDestinationAfterStdoutFails(t *testing.T) {
+	t.Parallel()
+	fx := importFixture(t)
+	other := t.TempDir()
+	otherID := field(fx.h.ok("init", "--name", "other", other), "id")
+	fx.h.ok("--home", fx.src, "project", "add", "app", gitRepo(t))
+	fx.h.ok("--home", fx.src, "task", "add", "app", "one")
+	var errOut bytes.Buffer
+	if code := cli.Run([]string{"fleet", "import", fx.srcID, "INTO", fx.destID}, fx.h.env(errorWriter{errors.New("stdout is full")}, &errOut)); code != 1 {
+		t.Fatalf("failing stdout: code=%d stderr=%q", code, errOut.String())
+	}
+	_, secondErr, code := fx.h.run("fleet", "import", fx.srcID, "INTO", otherID)
+	if code != 3 || !strings.Contains(secondErr, "marker") {
+		t.Fatalf("second destination after stdout failure: code=%d stderr=%q", code, secondErr)
+	}
+	if got := importQuery(t, other, `SELECT count(*) FROM task`); got != "0" {
+		t.Fatalf("second destination tasks = %s, want 0", got)
+	}
+}
+
 func TestFleetImportFinishesTheMarkerAndFilesWhenStdoutFails(t *testing.T) {
 	t.Parallel()
 	fx := importFixture(t)

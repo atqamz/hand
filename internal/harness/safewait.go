@@ -2,14 +2,15 @@ package harness
 
 import (
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
 var (
-	sleepArg = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?[smhd]?$`)
-	loopName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	seqSub   = regexp.MustCompile(`^\$\(seq( -?[0-9]+){1,3}\)$`)
+	sleepArg = lazy.MustCompile(`^[0-9]+(\.[0-9]+)?[smhd]?$`)
+	loopName = lazy.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	seqSub   = lazy.MustCompile(`^\$\(seq( -?[0-9]+){1,3}\)$`)
 )
 
 type shellTok struct {

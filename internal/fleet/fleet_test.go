@@ -175,6 +175,65 @@ func TestTwoCopiesRegisteringAtOnceCannotBothWin(t *testing.T) {
 	}
 }
 
+func TestTwoCopiesRegisteringAMovedFleetAtOnceCannotBothWin(t *testing.T) {
+	root, dir := t.TempDir(), t.TempDir()
+	f := home(t, dir, "alpha")
+	if err := fleet.Check(root, f.ID, dir); err != nil {
+		t.Fatal(err)
+	}
+	db, err := os.ReadFile(filepath.Join(dir, "hand.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := os.ReadFile(filepath.Join(dir, fleet.HomeFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := t.TempDir(), t.TempDir()
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	mark := filepath.Join(fleet.IndexDir(root), f.ID)
+	for range 50 {
+		for _, h := range []string{a, b} {
+			if err := os.WriteFile(filepath.Join(h, "hand.db"), db, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(h, fleet.HomeFile), record, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(mark, []byte(dir+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		for i, h := range []string{a, b} {
+			wg.Go(func() {
+				<-start
+				_, errs[i] = fleet.Register(root, f.ID, h)
+			})
+		}
+		close(start)
+		wg.Wait()
+		ok, conflict := 0, 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				ok++
+			case errors.Is(err, state.ErrConflict) && strings.Contains(err.Error(), "copy"):
+				conflict++
+			default:
+				t.Fatalf("register = %v, want success or copy conflict", err)
+			}
+		}
+		if ok != 1 || conflict != 1 {
+			t.Fatalf("ok=%d conflict=%d; want exactly one of each (errs: %v)", ok, conflict, errs)
+		}
+	}
+}
+
 func TestListShowsEachFleetAndItsState(t *testing.T) {
 	root := t.TempDir()
 	a, b, c := t.TempDir(), t.TempDir(), t.TempDir()

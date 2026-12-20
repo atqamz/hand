@@ -52,3 +52,44 @@ func TestHelpFlagPrintsFlagsAndExitsZero(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupHelpPrintsUsageAndExitsZero(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	for _, group := range []string{"attempt", "companion", "decision", "fleet", "history", "inbox", "luvus", "mcp", "plan", "project", "report", "skills", "supervisor", "task"} {
+		for _, word := range []string{"-h", "--help", "help"} {
+			out, errOut, code := h.run(group, word)
+			if code != 0 || errOut != "" || !strings.HasPrefix(out, "usage: hand "+group+" SUBCOMMAND; subcommands: ") || !strings.HasSuffix(out, "\n") {
+				t.Fatalf("%s %s: code=%d stdout=%q stderr=%q", group, word, code, out, errOut)
+			}
+		}
+	}
+}
+
+func TestRootVersionFlagPrintsVersion(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	out, errOut, code := h.run("--version")
+	if code != 0 || errOut != "" || out != h.ok("version") {
+		t.Fatalf("--version: code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+}
+
+func TestFlagsAfterPositionalArguments(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	h.ok("task", "add", "hand", "Fix login")
+	h.ok("report", "add", "--task", "t1", "--status", "done", "--text", "hello")
+	for _, tc := range []struct {
+		name, before, after string
+	}{
+		{"task show", "task show --full t1", "task show t1 --full"},
+		{"plan show", "plan show --full t1", "plan show t1 --full"},
+		{"report show", "report show --full r1", "report show r1 --full"},
+	} {
+		want := h.ok(strings.Fields(tc.before)...)
+		if got := h.ok(strings.Fields(tc.after)...); got != want {
+			t.Fatalf("%s: after = %q, before = %q", tc.name, got, want)
+		}
+	}
+}

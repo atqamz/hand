@@ -34,6 +34,102 @@ type ImportLock struct {
 
 func ImportMarker(home string) string { return filepath.Join(home, "imported-into") }
 
+func readImportMarker(path string) (bool, bool, string, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, false, "", nil
+	}
+	if err != nil {
+		return false, false, "", err
+	}
+	s := strings.TrimSpace(string(b))
+	if strings.HasPrefix(s, "pending ") {
+		fields := strings.Fields(s)
+		if len(fields) >= 2 {
+			return true, true, fields[1], nil
+		}
+	}
+	return true, false, "", nil
+}
+
+func importMarkerConflict(path, sourceID string, pending bool, markerDest string) error {
+	if pending {
+		return fmt.Errorf("%w: fleet %s has a pending import into %s (marker %s)", ErrConflict, sourceID, markerDest, path)
+	}
+	return fmt.Errorf("%w: fleet %s was already imported (marker %s)", ErrConflict, sourceID, path)
+}
+
+func CheckImportMarker(home, sourceID, destID string) error {
+	path := ImportMarker(home)
+	exists, pending, markerDest, err := readImportMarker(path)
+	if err != nil || !exists {
+		return err
+	}
+	if pending && markerDest == destID {
+		return nil
+	}
+	return importMarkerConflict(path, sourceID, pending, markerDest)
+}
+
+func beginImportMarker(home, sourceID, destID string) (bool, error) {
+	path := ImportMarker(home)
+	for {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_, werr := fmt.Fprintf(f, "pending %s\n", destID)
+			cerr := f.Close()
+			if werr != nil || cerr != nil {
+				_ = os.Remove(path)
+				return false, errors.Join(werr, cerr)
+			}
+			return true, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return false, err
+		}
+		exists, pending, markerDest, rerr := readImportMarker(path)
+		if rerr != nil {
+			return false, rerr
+		}
+		if !exists {
+			continue
+		}
+		if pending && markerDest == destID {
+			return false, nil
+		}
+		return false, importMarkerConflict(path, sourceID, pending, markerDest)
+	}
+}
+
+func finalizeImportMarker(home, destID string, res ImportResult) error {
+	path := ImportMarker(home)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := fmt.Fprintf(f, "%s projects %d tasks %d offset %d text %s\n", destID, importAddedProjects(res), importTaskCount(res), res.Offset, res.TextSHA256)
+	cerr := f.Close()
+	return errors.Join(werr, cerr)
+}
+
+func importAddedProjects(res ImportResult) int {
+	n := 0
+	for _, p := range res.Projects {
+		if p.Action == "added" {
+			n++
+		}
+	}
+	return n
+}
+
+func importTaskCount(res ImportResult) int {
+	n := 0
+	for _, c := range res.Tasks {
+		n += c
+	}
+	return n
+}
+
 func LockImport(home string) (*ImportLock, error) {
 	f, err := os.OpenFile(filepath.Join(home, "hand.db.import.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -92,6 +188,7 @@ type ImportResult struct {
 	Reports                []ImportReportRow
 	TextSHA256             string
 	EventSeq               int64
+	Committed              bool
 }
 
 type importFile struct {
@@ -201,11 +298,16 @@ func ImportFleet(ctx context.Context, o ImportOptions) (ImportResult, error) {
 	}
 	defer store.Close()
 	var out ImportResult
+	markerCreated := false
 	err = store.tx(ctx, func(tx *sql.Tx) error {
 		if err := checkImportRecorded(ctx, tx, o); err != nil {
 			return err
 		}
 		p, err := planImport(ctx, src, tx, o)
+		if err != nil {
+			return err
+		}
+		markerCreated, err = beginImportMarker(o.SourceHome, o.SourceID, o.DestID)
 		if err != nil {
 			return err
 		}
@@ -219,14 +321,21 @@ func ImportFleet(ctx context.Context, o ImportOptions) (ImportResult, error) {
 		out.EventSeq, err = lastEventSeq(tx)
 		return err
 	})
-	return out, err
+	if err != nil {
+		if markerCreated {
+			_ = os.Remove(ImportMarker(o.SourceHome))
+		}
+		return out, err
+	}
+	out.Committed = true
+	if err := finalizeImportMarker(o.SourceHome, o.DestID, out); err != nil {
+		return out, fmt.Errorf("the database import committed, but the source marker failed: %w", err)
+	}
+	return out, nil
 }
 
 func checkImportRecorded(ctx context.Context, tx *sql.Tx, o ImportOptions) error {
-	marker := ImportMarker(o.SourceHome)
-	if _, err := os.Stat(marker); err == nil {
-		return fmt.Errorf("%w: fleet %s was already imported (marker %s)", ErrConflict, o.SourceID, marker)
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	if err := CheckImportMarker(o.SourceHome, o.SourceID, o.DestID); err != nil {
 		return err
 	}
 	var n int

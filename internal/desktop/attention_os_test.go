@@ -410,6 +410,25 @@ func TestAMinimizedWindowShowsTheAttentionReadForTheSelectedFleet(t *testing.T) 
 	}
 }
 
+func TestRestoreDoesNotStepBackToThePreMinimizeCount(t *testing.T) {
+	f := quietPair(t)
+	setNeeds(f, fleetID, blockedNeed)
+	app, clock, s := osApp(t, f)
+	tickFor(clock, 5*time.Second)
+	app.SetFocused(false)
+	app.SetMinimized(true)
+	setNeeds(f, fleetID, desktop.Needs{})
+	tickFor(clock, 20*time.Second)
+	app.SetMinimized(false)
+	tickFor(clock, 10*time.Second)
+	if want := []int{1, 0}; !slices.Equal(s.badge, want) {
+		t.Fatalf("badge %v, want %v: restore stepped back to the pre-minimize count", s.badge, want)
+	}
+	if got := app.Title(); got != "Hand · golden" {
+		t.Fatalf("title = %q, want no stale need after restore", got)
+	}
+}
+
 func TestARiseWhileMinimizedFlashesAndRestoreAfterwardsDoesNot(t *testing.T) {
 	f := quietPair(t)
 	app, clock, s := osApp(t, f)

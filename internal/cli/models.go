@@ -21,19 +21,20 @@ func init() {
 func cmdModels(r *runner, args []string) error {
 	fs := flags("models")
 	refresh := fs.Bool("refresh", false, "run each harness's listing command now and rewrite its cache")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("models: %v", err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
 	targets := state.Harnesses
-	switch fs.NArg() {
+	switch len(pos) {
 	case 0:
 	case 1:
-		if !slices.Contains(state.Harnesses, fs.Arg(0)) {
-			return fmt.Errorf("%w: harness %q must be one of %s", state.ErrInvalid, fs.Arg(0), strings.Join(state.Harnesses, ", "))
+		if !slices.Contains(state.Harnesses, pos[0]) {
+			return fmt.Errorf("%w: harness %q must be one of %s", state.ErrInvalid, pos[0], strings.Join(state.Harnesses, ", "))
 		}
-		targets = fs.Args()
+		targets = pos
 	default:
-		return usageError{fmt.Sprintf("models: want at most 1 argument after flags, got %d", fs.NArg())}
+		return usageError{fmt.Sprintf("models: want at most 1 argument after flags, got %d", len(pos))}
 	}
 	env, opts := r.modelOptions()
 	if *refresh {

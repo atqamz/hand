@@ -7,16 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"time"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
 const initializeID = "hand-models"
 
 var (
 	initializeRequest = `{"type":"control_request","request_id":"` + initializeID + `","request":{"subtype":"initialize"}}` + "\n"
-	claudeBuiltin     = regexp.MustCompile(`^((default|opus|sonnet|haiku|fable)|([a-z]+\.)*claude-[a-z0-9.@:-]+)(\[1m\])?$`)
+	claudeBuiltin     = lazy.MustCompile(`^((default|opus|sonnet|haiku|fable)|([a-z]+\.)*claude-[a-z0-9.@:-]+)(\[1m\])?$`)
 )
 
 var claudeTimeout = 15 * time.Second

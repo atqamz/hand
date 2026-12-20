@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/atqamz/hand/internal/inbox"
 )
 
 const maxDraft = 64 << 10
@@ -125,7 +127,7 @@ func (d Drafts) LoadFiles(fleet string) []InboxFile {
 		return nil
 	}
 	for _, f := range files {
-		if inboxName.MatchString(f.Name) {
+		if inbox.Stored.MatchString(f.Name) {
 			kept = append(kept, f)
 		}
 	}

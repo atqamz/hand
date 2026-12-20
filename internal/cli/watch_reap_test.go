@@ -110,6 +110,47 @@ func mustExist(t *testing.T, path string, want bool) {
 
 func quiet(d time.Duration) { time.Sleep(d) }
 
+func TestWatchSweepsOldOrphanScratchAndKeepsYoung(t *testing.T) {
+	fx := newAttemptFixture(t)
+	home, err := filepath.EvalSymlinks(fx.h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := fx.h.clock()
+	mk := func(name string, when time.Time) string {
+		dir := filepath.Join(home, "scratch", name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(dir, "f")
+		if err := os.WriteFile(file, []byte("0123456789"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{file, dir} {
+			if err := os.Chtimes(p, when, when); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	old := mk("t5-a8", now.Add(-8*24*time.Hour))
+	young := mk("t5-a9", now)
+	stop := startWatch(t, fx, "--every", "20ms")
+	eventually(t, func() bool { return !exists(old) })
+	stop()
+	mustExist(t, old, false)
+	mustExist(t, young, true)
+	st, err := state.Open(filepath.Join(fx.h.home, "hand.db"), fx.h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	events, err := st.RecentEventsOf(context.Background(), []string{"gc.removed"}, 10)
+	if err != nil || len(events) != 1 || !strings.Contains(events[0].Detail, "1 scratch folder(s), 10 bytes removed") {
+		t.Fatalf("events = %+v, %v", events, err)
+	}
+}
+
 func TestWatchKeepsAWorktreeWithATerminalOpenInIt(t *testing.T) {
 	fx := newAttemptFixture(t)
 	wt := endAttempts(fx, 1)

@@ -1223,22 +1223,32 @@ func TestWatchCatchesUpOnAnIdleTurnOnce(t *testing.T) {
 	}
 }
 
-func longEvents(fx *attemptFixture) int {
-	out, _, _ := fx.h.run("wait", "--after", "0", "--timeout", "1ms")
-	return strings.Count(out, ",attempt.long,")
+func longEvents(t *testing.T, fx *attemptFixture) []state.Event {
+	t.Helper()
+	events, err := openStore(t, fx.h).EventsAfter(context.Background(), 0, []string{"attempt.long"}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return events
 }
 
-func TestLongTurnWakesOnce(t *testing.T) {
+func TestLongTurnRecordsButDoesNotWake(t *testing.T) {
 	fx := newAttemptFixture(t)
 	fx.start()
 	stop := startWatch(t, fx, "--every", "30ms")
 	defer stop()
 	fx.h.advance(61 * time.Minute)
-	eventually(t, func() bool { return woken(fx, "attempt.long") })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 	waitTicks(t, fx)
-	out := fx.h.ok("wait", "--after", "0", "--timeout", "1ms")
-	if n := strings.Count(out, ",attempt.long,"); n != 1 || !strings.Contains(out, `,attempt.long,t1,"a1: working for 60m"`) {
-		t.Fatalf("a turn that kept working recorded attempt.long %d times: %q", n, out)
+	events := longEvents(t, fx)
+	if len(events) != 1 || events[0].Kind != "attempt.long" || events[0].Detail != "a1: working for 60m" {
+		t.Fatalf("a turn that kept working recorded attempt.long %v", events)
+	}
+	if woken(fx, "attempt.long") {
+		t.Fatal("attempt.long woke the supervisor")
+	}
+	if out := fx.h.ok("orient", "--since", "0"); !strings.Contains(out, ",attempt.long,") {
+		t.Fatalf("orient --since does not show the long turn: %q", out)
 	}
 }
 
@@ -1248,13 +1258,13 @@ func TestLongTurnResetsPerTurn(t *testing.T) {
 	stop := startWatch(t, fx, "--every", "30ms")
 	defer stop()
 	fx.h.advance(61 * time.Minute)
-	eventually(t, func() bool { return longEvents(fx) == 1 })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 	publishStatus(fx, "2", "idle")
 	eventually(t, func() bool { return len(turnEvents(t, fx)) == 1 })
 	publishStatus(fx, "2", "working")
 	eventually(t, func() bool {
 		fx.h.advance(61 * time.Minute)
-		return longEvents(fx) == 2
+		return len(longEvents(t, fx)) == 2
 	})
 }
 
@@ -1264,14 +1274,14 @@ func TestAConfirmedBlockEndsTheLongTurn(t *testing.T) {
 	stop := startWatch(t, fx, "--every", "30ms")
 	defer stop()
 	fx.h.advance(61 * time.Minute)
-	eventually(t, func() bool { return longEvents(fx) == 1 })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.hint = "blocked", "Do you want to proceed?" })
 	publishBlocked(fx, "2", "claude")
 	eventually(t, func() bool { return woken(fx, "attempt.blocked") })
 	publishStatus(fx, "2", "working")
 	eventually(t, func() bool {
 		fx.h.advance(61 * time.Minute)
-		return longEvents(fx) == 2
+		return len(longEvents(t, fx)) == 2
 	})
 }
 
@@ -1284,21 +1294,21 @@ func TestAOnePollBlockKeepsTheLongTurn(t *testing.T) {
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "blocked", "agent": "claude"})
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "working", "agent": "claude"})
 	fx.h.advance(30 * time.Minute)
-	eventually(t, func() bool { return longEvents(fx) == 1 })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 	if woken(fx, "attempt.blocked") {
 		t.Fatal("a one-poll block woke the supervisor")
 	}
 }
 
-func TestShortTurnDoesNotWake(t *testing.T) {
+func TestShortTurnRecordsNoLongEvent(t *testing.T) {
 	fx := newAttemptFixture(t)
 	fx.start()
 	stop := startWatch(t, fx, "--every", "30ms")
 	defer stop()
 	fx.h.advance(59 * time.Minute)
 	waitTicks(t, fx)
-	if woken(fx, "attempt.long") {
-		t.Fatal("a turn shorter than the threshold woke the supervisor")
+	if events := longEvents(t, fx); len(events) != 0 {
+		t.Fatalf("a turn shorter than the threshold recorded %v", events)
 	}
 }
 
@@ -1307,7 +1317,7 @@ func TestWatchCatchesUpOnATurnThatEndedAfterALongTurn(t *testing.T) {
 	fx.start()
 	stop := startWatch(t, fx, "--every", "30ms")
 	fx.h.advance(61 * time.Minute)
-	eventually(t, func() bool { return longEvents(fx) == 1 })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 	stop()
 	fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
 	stop = startWatch(t, fx, "--every", "30ms")
@@ -1331,9 +1341,9 @@ func TestRestartedWatchKeepsTheTurnClock(t *testing.T) {
 	fx.h.advance(2 * time.Hour)
 	stop := startWatch(t, fx, "--every", "30ms")
 	defer stop()
-	eventually(t, func() bool { return longEvents(fx) == 1 })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 	waitTicks(t, fx)
-	if n := longEvents(fx); n != 1 {
+	if n := len(longEvents(t, fx)); n != 1 {
 		t.Fatalf("a turn begun before the watcher started recorded attempt.long %d times", n)
 	}
 }
@@ -1343,12 +1353,12 @@ func TestRestartedWatchDoesNotRepeatALongTurn(t *testing.T) {
 	fx.start()
 	fx.h.advance(2 * time.Hour)
 	stop := startWatch(t, fx, "--every", "30ms")
-	eventually(t, func() bool { return longEvents(fx) == 1 })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 	stop()
 	stop = startWatch(t, fx, "--every", "30ms")
 	defer stop()
 	waitTicks(t, fx)
-	if n := longEvents(fx); n != 1 {
+	if n := len(longEvents(t, fx)); n != 1 {
 		t.Fatalf("a restart after attempt.long recorded %d of them", n)
 	}
 }
@@ -1593,7 +1603,7 @@ func TestOpencodeTurnEndWhileASubagentRunsIsHeldUntilItFinishes(t *testing.T) {
 	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
 }
 
-func TestALongOpencodeTurnHeldForASubagentStillWakes(t *testing.T) {
+func TestALongOpencodeTurnHeldForASubagentStillRecordsLong(t *testing.T) {
 	fx := newAttemptFixture(t)
 	subagent := opencodeSubagent(t, fx)
 	subagent(true)
@@ -1604,7 +1614,7 @@ func TestALongOpencodeTurnHeldForASubagentStillWakes(t *testing.T) {
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "idle", "agent": "opencode"})
 	time.Sleep(300 * time.Millisecond)
 	fx.h.advance(61 * time.Minute)
-	eventually(t, func() bool { return woken(fx, "attempt.long") })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 	if woken(fx, "attempt.quiet") {
 		t.Fatalf("a held turn was recorded quiet: %s", fx.h.ok("wait", "--after", "0", "--timeout", "1ms"))
 	}
@@ -1735,7 +1745,7 @@ func TestHeldIdleTurnKeepsItsClockAcrossAWatcherRestart(t *testing.T) {
 	defer stop()
 	time.Sleep(700 * time.Millisecond)
 	fx.h.advance(61 * time.Minute)
-	eventually(t, func() bool { return woken(fx, "attempt.long") })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 	if woken(fx, "attempt.quiet") {
 		t.Fatalf("a held turn was recorded quiet: %s", fx.h.ok("wait", "--after", "0", "--timeout", "1ms"))
 	}
@@ -1768,7 +1778,7 @@ func TestAnIdleOpencodeWorkerWithASubagentIsHeldAfterARestart(t *testing.T) {
 		t.Fatalf("a restart recorded a held worker: %s", fx.h.ok("wait", "--after", "0", "--timeout", "1ms"))
 	}
 	fx.h.advance(61 * time.Minute)
-	eventually(t, func() bool { return woken(fx, "attempt.long") })
+	eventually(t, func() bool { return len(longEvents(t, fx)) == 1 })
 }
 
 func TestAnOlderBusyListDoesNotReleaseANewerHold(t *testing.T) {

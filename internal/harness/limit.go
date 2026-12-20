@@ -1,27 +1,28 @@
 package harness
 
 import (
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
 var (
-	limitLines = map[string]*regexp.Regexp{
-		"claude":      regexp.MustCompile(`(?m)^[^\w\n]*(You've hit your [^\n]*limit[^\n]*)`),
-		"codex":       regexp.MustCompile(`(?m)^[^\w\n]*(You've hit your usage limit[^\n]*)`),
-		"agy":         regexp.MustCompile(`(?m)^[^\w\n]*(Individual quota reached\.(?:[^\n]*\n){0,2}?[^\n]*?Resets\s+in\s+(\w+)\.)`),
-		"commandcode": regexp.MustCompile(`(?m)^[^\w\n]*(?:Error: )?((?:Insufficient credits|Usage limit reached|Spend limit reached|Premium credits exhausted|Premium requests used up)[^\n]*)`),
-		"copilot":     regexp.MustCompile(`(?m)^[ \t]*(?:●[ \t]*)?(Session\s+limit\s+reached\.\s+Increase\s+or\s+unset\s+the\s+session\s+limit\s+to\s+continue\.)`),
+	limitLines = map[string]*lazy.Regexp{
+		"claude":      lazy.MustCompile(`(?m)^[^\w\n]*(You've hit your [^\n]*limit[^\n]*)`),
+		"codex":       lazy.MustCompile(`(?m)^[^\w\n]*(You've hit your usage limit[^\n]*)`),
+		"agy":         lazy.MustCompile(`(?m)^[^\w\n]*(Individual quota reached\.(?:[^\n]*\n){0,2}?[^\n]*?Resets\s+in\s+(\w+)\.)`),
+		"commandcode": lazy.MustCompile(`(?m)^[^\w\n]*(?:Error: )?((?:Insufficient credits|Usage limit reached|Spend limit reached|Premium credits exhausted|Premium requests used up)[^\n]*)`),
+		"copilot":     lazy.MustCompile(`(?m)^[ \t]*(?:●[ \t]*)?(Session\s+limit\s+reached\.\s+Increase\s+or\s+unset\s+the\s+session\s+limit\s+to\s+continue\.)`),
 	}
-	apiErrorLines = map[string]*regexp.Regexp{
-		"claude": regexp.MustCompile(`(?m)^[^\w\n]*(API Error:[^\n]*)`),
+	apiErrorLines = map[string]*lazy.Regexp{
+		"claude": lazy.MustCompile(`(?m)^[^\w\n]*(API Error:[^\n]*)`),
 	}
-	turnBullet = regexp.MustCompile(`(?m)^●`)
-	ompBanner  = regexp.MustCompile(`(?m)^((?:Error: |✘ )[^\n]*(?:\n[ \t]*\S[^\n]*)*?)\nDismissed when you send your next message\.[ \t]*(?:\n(?:[ \t]*|[^\w\n●][^\n]*)){0,7}\z`)
-	ompEntry   = regexp.MustCompile(`^(?:Error: |✘ Retry failed after \d+ attempts?: )(.*)$`)
-	ompNoRetry = regexp.MustCompile(`(?i)^(?:[a-z][\w .-]{0,40}: )?(?:40[12]\b|4\d\d\b.*(?:insufficient[_ ](?:balance|funds|credits?|quota)|credit balance|payment[_ ](?:required|method)|billing[_ ]details|billing_(?:hard_limit|not_active)|(?:invalid|expired)[_ ](?:x-)?api[_ -]?key|api[_ -]?key[_ ](?:is[_ ])?(?:invalid|expired)))`)
-	wrapped    = regexp.MustCompile(`\s*\n\s*`)
+	turnBullet = lazy.MustCompile(`(?m)^●`)
+	ompBanner  = lazy.MustCompile(`(?m)^((?:Error: |✘ )[^\n]*(?:\n[ \t]*\S[^\n]*)*?)\nDismissed when you send your next message\.[ \t]*(?:\n(?:[ \t]*|[^\w\n●][^\n]*)){0,7}\z`)
+	ompEntry   = lazy.MustCompile(`^(?:Error: |✘ Retry failed after \d+ attempts?: )(.*)$`)
+	ompNoRetry = lazy.MustCompile(`(?i)^(?:[a-z][\w .-]{0,40}: )?(?:40[12]\b|4\d\d\b.*(?:insufficient[_ ](?:balance|funds|credits?|quota)|credit balance|payment[_ ](?:required|method)|billing[_ ]details|billing_(?:hard_limit|not_active)|(?:invalid|expired)[_ ](?:x-)?api[_ -]?key|api[_ -]?key[_ ](?:is[_ ])?(?:invalid|expired)))`)
+	wrapped    = lazy.MustCompile(`\s*\n\s*`)
 )
 
 func Limit(name, screen string) (string, bool) {

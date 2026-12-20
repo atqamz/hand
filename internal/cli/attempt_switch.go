@@ -38,17 +38,11 @@ func cmdAttemptSwitch(r *runner, args []string) error {
 	fs := flags("attempt switch")
 	model := fs.String("model", "", "opencode model as provider/id")
 	effort := fs.String("effort", "", "opencode variant of the model")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("attempt switch: %v", err)})
+	pos, err := parse(fs, args, 1)
+	if err != nil {
+		return err
 	}
-	pos := fs.Args()
-	if len(pos) > 0 {
-		if err := fs.Parse(pos[1:]); err != nil {
-			return helpOr(fs, err, usageError{fmt.Sprintf("attempt switch: %v", err)})
-		}
-		pos = append(pos[:1:1], fs.Args()...)
-	}
-	if len(pos) != 1 || *model == "" {
+	if *model == "" {
 		return usageError{"usage: hand attempt switch aN --model provider/id [--effort VARIANT]"}
 	}
 	id, err := parseID("a", pos[0])

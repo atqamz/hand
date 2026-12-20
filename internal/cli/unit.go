@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"runtime"
 	"strings"
@@ -24,6 +25,8 @@ func cmdUnit(r *runner, args []string) error {
 	}
 	set := flags("unit")
 	addr := set.String("addr", "127.0.0.1:7777", "listen address baked into the board unit")
+	headless := set.Bool("headless", false, "start with the user manager (default.target) for a host with no graphical session")
+	iroh := set.Bool("iroh", false, "add --iroh to the board's command so a Companion can reach it over iroh")
 	pos, err := parse(set, args, 1)
 	if err != nil {
 		return err
@@ -35,6 +38,8 @@ func cmdUnit(r *runner, args []string) error {
 		return usageError{"unit: want board, got " + pos[0]}
 	case strings.ContainsFunc(*addr, unicode.IsSpace):
 		return usageError{"unit: --addr must not contain spaces"}
+	case *iroh && !loopbackAddr(*addr):
+		return usageError{"unit: --iroh needs --addr on a loopback address"}
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -64,18 +69,31 @@ func cmdUnit(r *runner, args []string) error {
 	if path != "" {
 		service += `Environment="PATH=` + path + "\"\n"
 	}
+	after, target, boardArgs := "After=graphical-session.target\n", "graphical-session.target", ""
+	if *headless {
+		after, target = "", "default.target"
+	}
+	if *iroh {
+		boardArgs = " --iroh"
+	}
 	_, err = io.WriteString(r.env.Stdout, "[Unit]\n"+
 		"Description=Hand board\n"+
-		"After=graphical-session.target\n\n"+
+		after+"\n"+
 		"[Service]\n"+
 		service+
-		`ExecStart="`+exe+`" board --addr `+*addr+"\n"+
+		`ExecStart="`+exe+`" board --addr `+*addr+boardArgs+"\n"+
 		"Restart=on-failure\n"+
 		"RestartSec=5\n"+
 		"RestartPreventExitStatus=3\n\n"+
 		"[Install]\n"+
-		"WantedBy=graphical-session.target\n")
+		"WantedBy="+target+"\n")
 	return err
+}
+
+func loopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	ip := net.ParseIP(host)
+	return err == nil && ip != nil && ip.IsLoopback()
 }
 
 func unitValue(s string) (string, error) {

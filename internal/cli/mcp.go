@@ -25,10 +25,11 @@ func cmdMCPDefault(r *runner, args []string) error {
 	fs := flags("mcp default")
 	project := fs.String("project", "", "set the default of this project instead of the fleet's")
 	clear := fs.Bool("clear", false, "remove the default, so the level below applies")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("mcp default: %v", err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() > 1 || *clear && fs.NArg() > 0 {
+	if len(pos) > 1 || *clear && len(pos) > 0 {
 		return usageError{"mcp default: give one set name or none, or --clear, not both"}
 	}
 	if err := r.needHome(); err != nil {
@@ -41,7 +42,7 @@ func cmdMCPDefault(r *runner, args []string) error {
 	defer st.Close()
 	ctx := r.ctx()
 	var d toon.Doc
-	if fs.NArg() == 0 && !*clear {
+	if len(pos) == 0 && !*clear {
 		if *project != "" {
 			return usageError{"mcp default: --project needs a set name, none or --clear"}
 		}
@@ -58,7 +59,10 @@ func cmdMCPDefault(r *runner, args []string) error {
 		d.Rows("projects", []string{"name", "set"}, rows)
 		return r.print(&d)
 	}
-	set := fs.Arg(0)
+	set := ""
+	if len(pos) == 1 {
+		set = pos[0]
+	}
 	if set != "" {
 		if _, err := harness.MCPDefault(r.home, set); err != nil {
 			if errors.Is(err, harness.ErrNoSet) {
@@ -148,10 +152,11 @@ func cmdMCPList(r *runner, args []string) error {
 
 func cmdMCPCheck(r *runner, args []string) error {
 	fs := flags("mcp check")
-	if err := fs.Parse(args); err != nil {
-		return helpOr(fs, err, usageError{fmt.Sprintf("mcp check: %v", err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() > 1 {
+	if len(pos) > 1 {
 		return usageError{"mcp check: give one set name, or none for every set"}
 	}
 	if err := r.needHome(); err != nil {
@@ -161,7 +166,8 @@ func cmdMCPCheck(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	if name := fs.Arg(0); name != "" {
+	if len(pos) == 1 && pos[0] != "" {
+		name := pos[0]
 		i := slices.IndexFunc(sets, func(s harness.MCPSetInfo) bool { return s.File == name })
 		if i < 0 {
 			return fmt.Errorf("%w: no set mcp/%s.json", state.ErrNotFound, name)

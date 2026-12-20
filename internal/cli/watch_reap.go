@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -55,6 +56,7 @@ func (w *watcher) reap(ctx context.Context) bool {
 		}
 	}
 	if len(due) == 0 {
+		w.reapScratch(ctx, window)
 		return true
 	}
 	c, _, err := w.r.luvus(ctx)
@@ -71,7 +73,33 @@ func (w *watcher) reap(ctx context.Context) bool {
 		}
 		w.reapOne(ctx, c, terms, a, window)
 	}
+	w.reapScratch(ctx, window)
 	return true
+}
+
+func (w *watcher) reapScratch(ctx context.Context, window time.Duration) {
+	live, err := w.st.LiveAttempts(ctx)
+	if err != nil {
+		return
+	}
+	dirs := scanScratch(w.r.scratchOrphans(live), window, w.r.env.Now())
+	if len(dirs) == 0 {
+		return
+	}
+	removed, warns := removeScratch(dirs)
+	for _, warn := range warns {
+		w.say(warn)
+	}
+	if len(removed) == 0 {
+		return
+	}
+	var bytes int64
+	for _, d := range removed {
+		bytes += d.bytes
+	}
+	if err := w.st.GcRemoved(ctx, fmt.Sprintf("%d scratch folder(s), %d bytes removed", len(removed), bytes)); err != nil && ctx.Err() == nil {
+		w.say("scratch sweep: " + err.Error())
+	}
 }
 
 func (w *watcher) reapOne(ctx context.Context, c luvus.Client, terms []luvus.Terminal, a state.Attempt, window time.Duration) {
@@ -136,7 +164,7 @@ func (w *watcher) reapRemove(ctx context.Context, c luvus.Client, a state.Attemp
 	if err := removeWorktree(ctx, c, g, a.Worktree, false, false); err != nil {
 		return err
 	}
-	_, warns := removeScratch(scanScratch(append(w.r.leftovers(a.Harness, a.Worktree), w.r.scratchDir(a)), 0))
+	_, warns := removeScratch(scanScratch(append(w.r.leftovers(a.Harness, a.Worktree), w.r.scratchDir(a)), 0, w.r.env.Now()))
 	for _, warn := range warns {
 		w.say(state.AttemptRef(a.ID) + ": " + warn)
 	}

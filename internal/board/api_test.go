@@ -2133,6 +2133,56 @@ func TestACursorMovesWhenOnlyThePaneChanges(t *testing.T) {
 	}
 }
 
+func TestTheTimelineCursorMovesWhenTheUnreadGraceEnds(t *testing.T) {
+	base := frozen.Add(-20 * time.Minute)
+	var mu sync.Mutex
+	now := base.Add(30 * time.Second)
+	fx := apiFixture(t, func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	})
+	fx.status = "idle"
+	h := fx.handler()
+	id := sendInput(t, fx, "hello")
+	if err := fx.st.DeliverSupervisorInput(context.Background(), id, false); err != nil {
+		t.Fatal(err)
+	}
+	has := func(tl board.APITimeline) bool {
+		return slices.ContainsFunc(tl.Entries, func(e board.APIEntry) bool { return e.Input == id })
+	}
+	env, before := apiInto[board.APITimeline](t, h, "/api/v1/timeline")
+	if !has(before) {
+		t.Fatalf("the timeline inside the grace has no input %d: %+v", id, before.Entries)
+	}
+	mu.Lock()
+	now = base.Add(3 * time.Minute)
+	mu.Unlock()
+	nextTick()
+	_, fresh := apiInto[board.APITimeline](t, h, "/api/v1/timeline")
+	if has(fresh) {
+		t.Fatalf("the timeline after the grace still has input %d: %+v", id, fresh.Entries)
+	}
+	rec := request(h, "GET", "/api/v1/timeline?since="+url.QueryEscape(env.Cursor), nil, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("after the grace, since = %d:\n%s", rec.Code, rec.Body.String())
+	}
+	var next struct {
+		Cursor string          `json:"cursor"`
+		Data   json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &next); err != nil {
+		t.Fatal(err)
+	}
+	if next.Cursor == env.Cursor {
+		t.Fatal("the cursor did not move when the grace ended")
+	}
+	want, _ := json.Marshal(fresh)
+	if !bytes.Equal(want, next.Data) {
+		t.Fatalf("since = %s, fresh = %s", next.Data, want)
+	}
+}
+
 func TestAPIAuthContract(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	h := fx.handler()
@@ -2789,7 +2839,7 @@ func TestACursorFollowsTheOldFilesWarning(t *testing.T) {
 	var offset time.Duration
 	fx := apiFixture(t, func() time.Time { return start.Add(offset) })
 	home := fx.options.Home
-	policy := `{"retention":{"warn_size":"off","warn_days":"30d"}}`
+	policy := `{"retention":{"warn_size":"1MB","warn_days":"30d"}}`
 	if err := os.WriteFile(filepath.Join(home, "routing.json"), []byte(policy), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2809,14 +2859,27 @@ func TestACursorFollowsTheOldFilesWarning(t *testing.T) {
 	offset = 6 * time.Minute
 	nextTick()
 	rec := pollCursor(t, h, "/api/v1/status", env.Cursor)
+	if (rec.Code != http.StatusOK && rec.Code != http.StatusNotModified) || strings.Contains(rec.Body.String(), `"kind":"artifacts"`) {
+		t.Fatalf("an old file under the size limit raised the warning (%d):\n%s", rec.Code, rec.Body.String())
+	}
+	env, _ = apiInto[json.RawMessage](t, h, "/api/v1/status")
+	if err := os.WriteFile(old, make([]byte, 1<<20+100), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(old, when, when); err != nil {
+		t.Fatal(err)
+	}
+	offset = 12 * time.Minute
+	nextTick()
+	rec = pollCursor(t, h, "/api/v1/status", env.Cursor)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"kind":"artifacts"`) {
-		t.Fatalf("the warning did not reach the poll (%d):\n%s", rec.Code, rec.Body.String())
+		t.Fatalf("the warning over the size limit did not reach the poll (%d):\n%s", rec.Code, rec.Body.String())
 	}
 	env, _ = apiInto[json.RawMessage](t, h, "/api/v1/status")
 	if err := os.Remove(old); err != nil {
 		t.Fatal(err)
 	}
-	offset = 12 * time.Minute
+	offset = 18 * time.Minute
 	nextTick()
 	rec = pollCursor(t, h, "/api/v1/status", env.Cursor)
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"kind":"artifacts"`) {

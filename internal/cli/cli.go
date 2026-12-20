@@ -157,6 +157,9 @@ func dispatch(args []string, env Env) error {
 	if len(args) == 0 {
 		return usageError{"usage: hand [--home DIR] COMMAND; commands: " + names(commands)}
 	}
+	if len(args) == 1 && args[0] == "--version" {
+		args[0] = "version"
+	}
 	h, ok := commands[args[0]]
 	if !ok {
 		return usageError{fmt.Sprintf("unknown command %q; commands: %s", args[0], names(commands))}
@@ -183,6 +186,9 @@ func dispatch(args []string, env Env) error {
 func sub(r *runner, args []string, name string, table map[string]handler) error {
 	if len(args) == 0 {
 		return usageError{fmt.Sprintf("usage: hand %s SUBCOMMAND; subcommands: %s", name, names(table))}
+	}
+	if args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		return helpError{fmt.Sprintf("usage: hand %s SUBCOMMAND; subcommands: %s\n", name, names(table))}
 	}
 	h, ok := table[args[0]]
 	if !ok {
@@ -218,13 +224,64 @@ func flags(name string) *flag.FlagSet {
 }
 
 func parse(fs *flag.FlagSet, args []string, want int) ([]string, error) {
-	if err := fs.Parse(args); err != nil {
-		return nil, helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return nil, err
 	}
-	if fs.NArg() != want {
-		return nil, usageError{fmt.Sprintf("%s: want %d argument(s) after flags, got %d", fs.Name(), want, fs.NArg())}
+	if len(pos) != want {
+		return nil, usageError{fmt.Sprintf("%s: want %d argument(s) after flags, got %d", fs.Name(), want, len(pos))}
 	}
-	return fs.Args(), nil
+	return pos, nil
+}
+
+func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
+	bare := -1
+	needsValue := false
+	for i, arg := range args {
+		if needsValue {
+			needsValue = false
+			continue
+		}
+		if arg == "--" {
+			bare = i
+			break
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			continue
+		}
+		name := arg[1:]
+		if strings.HasPrefix(name, "-") {
+			name = name[1:]
+		}
+		if name == "" || name[0] == '-' || name[0] == '=' || strings.IndexByte(name, '=') >= 0 {
+			continue
+		}
+		f := fs.Lookup(name)
+		if f == nil {
+			continue
+		}
+		if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); !ok || !bf.IsBoolFlag() {
+			needsValue = true
+		}
+	}
+	var tail []string
+	if bare >= 0 {
+		args, tail = args[:bare], args[bare+1:]
+	}
+	pos := make([]string, 0, len(args))
+	for len(args) > 0 {
+		if err := fs.Parse(args); err != nil {
+			return nil, helpOr(fs, err, usageError{fmt.Sprintf("%s: %v", fs.Name(), err)})
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			break
+		}
+		pos = append(pos, rest[0])
+		args = rest[1:]
+	}
+	pos = append(pos, tail...)
+	return pos, nil
 }
 
 func (r *runner) print(d *toon.Doc) error {

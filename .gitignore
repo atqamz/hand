@@ -17,6 +17,7 @@
 !/install.sh
 !/install.ps1
 !/install_test.go
+!/workflows_test.go
 
 # Trees
 !/internal/

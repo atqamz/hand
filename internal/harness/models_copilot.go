@@ -4,16 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
 var copilotTimeout = 10 * time.Second
 
 var copilotEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 
-var copilotModelLine = regexp.MustCompile(`^\s+- "([^"]+)"\s*$`)
+var copilotModelLine = lazy.MustCompile(`^\s+- "([^"]+)"\s*$`)
 
 var copilotLister = lister{
 	ttl:      6 * time.Hour,

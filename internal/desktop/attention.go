@@ -313,7 +313,7 @@ func (a *App) attended(gen int, sigs []FleetSignal, err error) {
 			}
 		}
 		_, ok := a.attn[a.Fleet.ID]
-		a.attnSel = a.Minimized && ok
+		a.attnSel = ok && (a.Minimized || a.attnSel)
 	}
 	if a.attnDown {
 		for id := range a.seen {
