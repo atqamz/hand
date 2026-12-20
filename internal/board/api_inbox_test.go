@@ -771,6 +771,12 @@ func TestAPIAnswerAttachments(t *testing.T) {
 			if strings.Contains(retry.Message, fx.options.Home) {
 				t.Errorf("the retry names the host folder: %q", retry.Message)
 			}
+			for _, name := range names {
+				if err := os.Remove(filepath.Join(fx.options.Home, "inbox", name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			testAPIError(t, apiPost(t, h, "/api/v1/decision/d1/answer", body, token, true), http.StatusConflict, "conflict")
 			d, err := fx.st.Decision(context.Background(), 1)
 			if err != nil || d.Answer != got.Decision.Answer {
 				t.Fatalf("a retry changed the stored answer: %q, %v", d.Answer, err)

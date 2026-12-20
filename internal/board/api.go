@@ -889,6 +889,12 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", "write your answer: that option asks for one")
 		return
 	}
+	if len(in.Attachments) > 0 {
+		if d, err := b.st.Decision(ctx, id); err == nil && d.Status != state.DecisionOpen {
+			b.apiFailErr(w, fmt.Errorf("%w: decision %s is %s", state.ErrConflict, state.DecisionRef(id), d.Status))
+			return
+		}
+	}
 	note, ok := b.apiAttach(w, note, in.Attachments)
 	if !ok {
 		return
