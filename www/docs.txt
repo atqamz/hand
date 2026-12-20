@@ -5,6 +5,7 @@ docs/update.md
 docs/platforms.md
 docs/board.md
 docs/fleets.md
+docs/export.md
 docs/supervisor.md
 docs/companion.md
 docs/companion-app.md
