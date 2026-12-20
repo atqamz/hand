@@ -24,6 +24,7 @@ import (
 
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/markdown"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
@@ -228,6 +229,7 @@ var (
 type option struct {
 	Key, Label, Note, Value  string
 	Recommended, Other, Long bool
+	Picture                  *markdown.Picture
 }
 
 func parseOption(line string) (option, bool) {
@@ -251,11 +253,17 @@ func options(body string) []option {
 	var opts []option
 	seen := map[string]bool{}
 	fenced := false
-	for _, line := range strings.Split(body, "\n") {
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
 		if strings.HasPrefix(strings.TrimSpace(line), "```") {
 			fenced = !fenced
 		} else if o, ok := parseOption(line); ok && !fenced && !seen[o.Key] {
 			seen[o.Key] = true
+			if i+1 < len(lines) {
+				if p, ok := markdown.PictureLine(lines[i+1]); ok {
+					o.Picture = &p
+				}
+			}
 			opts = append(opts, o)
 		}
 	}

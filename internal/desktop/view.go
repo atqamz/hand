@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/atqamz/hand/internal/desktop/kit"
+	pictures "github.com/atqamz/hand/internal/markdown"
 )
 
 type palette struct {
@@ -75,6 +76,7 @@ func (a *App) View(c *ui.Context) {
 	if a.sheetOpen && !a.narrow {
 		a.sheetOpen = false
 	}
+	a.picSeq = 0
 	dark := c.Theme().Dark
 	p, k := paletteFor(dark), kit.ColorsFor(dark)
 	c.SetTheme(boardTheme(dark))
@@ -815,19 +817,26 @@ func optionKey(line string) (string, bool) {
 	return m[1], true
 }
 
-func questionBody(question, headline string, options bool) string {
+func questionBody(question, headline string, options []Option) string {
 	body := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(question), strings.TrimSpace(headline)))
-	if !options {
+	if len(options) == 0 {
 		return body
 	}
 	seen := map[string]bool{}
 	var keep []string
 	fenced := false
-	for _, line := range strings.Split(body, "\n") {
+	lines := strings.Split(body, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
 		if strings.HasPrefix(strings.TrimSpace(line), "```") {
 			fenced = !fenced
 		} else if key, ok := optionKey(line); ok && !fenced && !seen[key] {
 			seen[key] = true
+			if optionPicture(options, key) && i+1 < len(lines) {
+				if _, ok := pictures.PictureLine(lines[i+1]); ok {
+					i++
+				}
+			}
 			continue
 		}
 		keep = append(keep, line)
@@ -868,7 +877,13 @@ func (a *App) markdownCopy(c *ui.Context, src string) {
 }
 
 func (a *App) markdownAt(c *ui.Context, src string, theme *markdown.Theme) {
-	a.markdownOf(c, a.linked(src), theme)
+	for _, s := range pictures.Segments(src) {
+		if s.Text != "" {
+			a.markdownOf(c, a.linked(s.Text), theme)
+		} else {
+			a.pictureRow(c, s.Pictures)
+		}
+	}
 }
 
 func (a *App) markdownOf(c *ui.Context, linked string, theme *markdown.Theme) {

@@ -1,6 +1,7 @@
 package desktop_test
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
@@ -17,7 +18,15 @@ func reportApp(t *testing.T, body string) (*desktop.App, *ui.Tester) {
 
 func reportAppAt(t *testing.T, body, home string) (*desktop.App, *ui.Tester) {
 	t.Helper()
+	return reportAppWith(t, body, home, nil)
+}
+
+func reportAppWith(t *testing.T, body, home string, tweak func(*fixture)) (*desktop.App, *ui.Tester) {
+	t.Helper()
 	f := goldenFixture(t)
+	if tweak != nil {
+		tweak(f)
+	}
 	f.fleets[0].Home = home
 	rd := f.report[fleetID]
 	rd.Report.Body = body
@@ -335,6 +344,22 @@ func TestReportRefTextIsUnchanged(t *testing.T) {
 	for _, raw := range tt.Texts() {
 		if strings.Contains(raw, "](") || strings.Contains(raw, "/ref/") {
 			t.Fatalf("link syntax on screen: %q", raw)
+		}
+	}
+}
+
+func TestReportPictureLineDrawsThePictureOrItsCaptionAndPath(t *testing.T) {
+	body := "Proof:\n\n![Login screen](reports/t1/login.png)\n![Gone](reports/t1/gone.png)\n\n![Web](https://example.com/a.png)\n"
+	_, tt := reportAppWith(t, "Result\n\n"+body, "", func(f *fixture) {
+		f.docBytes = map[string][]byte{}
+		f.docBytes["reports/t1/login.png"] = stripes(t, 40, 30, color.RGBA{R: 200, A: 255}, color.RGBA{B: 200, A: 255})
+	})
+	tt.Frame()
+	mustText(t, tt, "Login screen", "Gone", "reports/t1/gone.png", "Web")
+	mustNotText(t, tt, "reports/t1/login.png")
+	for _, raw := range tt.Texts() {
+		if strings.Contains(raw, "![") {
+			t.Fatalf("raw picture Markdown on screen: %q", raw)
 		}
 	}
 }

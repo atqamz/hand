@@ -463,13 +463,19 @@ type AttemptDetail struct {
 }
 
 type Option struct {
-	Key         string `json:"key"`
-	Label       string `json:"label"`
-	Note        string `json:"note,omitempty"`
-	Value       string `json:"value"`
-	Recommended bool   `json:"recommended,omitempty"`
-	Other       bool   `json:"other,omitempty"`
-	Long        bool   `json:"long,omitempty"`
+	Key         string   `json:"key"`
+	Label       string   `json:"label"`
+	Note        string   `json:"note,omitempty"`
+	Value       string   `json:"value"`
+	Recommended bool     `json:"recommended,omitempty"`
+	Other       bool     `json:"other,omitempty"`
+	Long        bool     `json:"long,omitempty"`
+	Picture     *Picture `json:"picture,omitempty"`
+}
+
+type Picture struct {
+	Caption string `json:"caption"`
+	Path    string `json:"path"`
 }
 
 type DecisionDetail struct {

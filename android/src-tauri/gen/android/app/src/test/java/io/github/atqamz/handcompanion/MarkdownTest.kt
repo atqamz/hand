@@ -30,6 +30,7 @@ private fun block(block: MdBlock): String =
     is MdQuote -> "<blockquote>" + html(block.blocks) + "</blockquote>"
     is MdTable -> table(block)
     is MdList -> list(block)
+    is MdPictures -> ""
   }
 
 private fun head(level: Int) = if (level <= 2) "h3" else "h4"
