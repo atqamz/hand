@@ -269,6 +269,41 @@ func TestAResumeItemShowsTheSupervisorsLineAndEnd(t *testing.T) {
 	mustText(t, tt, "Starting the supervisor…")
 }
 
+func TestNeedsNewSessionFollowsWhetherTheSupervisorCanStart(t *testing.T) {
+	item := desktop.Need{Kind: "nosup", Title: "Work is waiting for a supervisor", Word: "NO SUPERVISOR", Tone: "wait"}
+	for _, tc := range []struct {
+		name string
+		sup  func(*desktop.Supervisor)
+		off  bool
+	}{
+		{"live", func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "launching", true, false }, true},
+		{"ended", func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "stopped", false, true }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := needsWith(t, func(st *desktop.Status) {
+				sup := *st.Supervisor
+				tc.sup(&sup)
+				st.Supervisor = &sup
+				st.Needs.Items = []desktop.Need{reportAged("r1", time.Hour), item}
+			})
+			tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+			click(t, tt, item.Title)
+			tt.Frame()
+			mustText(t, tt, "New session")
+			if got := pagerOff(t, tt, "New session"); got != tc.off {
+				t.Fatalf("New session disabled=%v, want %v", got, tc.off)
+			}
+			if !tc.off {
+				click(t, tt, "New session")
+				tt.Frame()
+				if f.count("control:start") != 1 {
+					t.Fatalf("New session ran %d starts", f.count("control:start"))
+				}
+			}
+		})
+	}
+}
+
 func TestAFailureShowsItsReasonWithoutReadingTheAttempt(t *testing.T) {
 	f := goldenFixture(t)
 	f.attemptRefs = nil
