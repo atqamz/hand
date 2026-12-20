@@ -66,6 +66,14 @@ private fun opened(need: Need, supervisor: Supervisor?) =
 
 private val interrupted = queue(failure, resume, limited, limitedAttempt, nosup, stalled)
 private val background = queue(quiet, long, kept, artifacts)
+private val withLimits =
+  queue(limited).copy(
+    limits =
+      listOf(
+        "claude is at its usage limit, resets at 15:30 UTC · a3 a5 s1",
+        "codex is at its usage limit, reset unknown · a4"
+      )
+  )
 
 class NeedKindsScreenTest {
   @get:Rule
@@ -95,6 +103,10 @@ class NeedKindsScreenTest {
   @Test fun limitedCardLight() = shot(false, opened(limited, running))
 
   @Test fun limitedCardDark() = shot(true, opened(limited, running))
+
+  @Test fun limitsLight() = shot(false, withLimits)
+
+  @Test fun limitsDark() = shot(true, withLimits)
 
   @Test fun artifactsCardLight() = shot(false, opened(artifacts, null))
 
