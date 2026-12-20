@@ -61,6 +61,9 @@ func cmdDecisionAsk(r *runner, args []string) error {
 		return err
 	}
 	defer st.Close()
+	if err := r.checkPictures(question); err != nil {
+		return err
+	}
 	d, err := st.Ask(context.Background(), id, question)
 	if err != nil {
 		return err

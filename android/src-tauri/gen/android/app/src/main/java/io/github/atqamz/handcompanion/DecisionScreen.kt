@@ -52,7 +52,14 @@ private fun KeyDot(key: String, on: Boolean) {
 }
 
 @Composable
-private fun Options(options: List<ChoiceOption>, picked: String?, answered: Boolean, onPick: (String) -> Unit) {
+private fun Options(
+  options: List<ChoiceOption>,
+  picked: String?,
+  answered: Boolean,
+  onPick: (String) -> Unit,
+  fleet: String,
+  onTarget: (ThreadTarget) -> Unit
+) {
   val hand = LocalHand.current
   val shape = MaterialTheme.shapes.large
   Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, hand.line, shape).selectableGroup()) {
@@ -82,6 +89,7 @@ private fun Options(options: List<ChoiceOption>, picked: String?, answered: Bool
             }
           }
           if (option.note.isNotEmpty()) Text(option.note, color = hand.muted, style = type.bodyMedium)
+          option.picture?.let { PictureBlock(fleet, it, onTarget, Modifier.fillMaxWidth()) }
         }
       }
     }
@@ -121,6 +129,8 @@ fun ChoiceForm(
   onNote: (String) -> Unit,
   onSend: () -> Unit,
   onRetry: () -> Unit,
+  fleet: String = "",
+  onTarget: (ThreadTarget) -> Unit = {},
   onOpen: (() -> Unit)? = null
 ) {
   val detail = state.detail
@@ -132,10 +142,10 @@ fun ChoiceForm(
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (state.answered) {
           state.message?.let { Problem(it) }
-          Options(detail.options, chosenKey(detail.options, detail.decision.answer), true, onPick)
+          Options(detail.options, chosenKey(detail.options, detail.decision.answer), true, onPick, fleet, onTarget)
           Answered(detail)
         } else {
-          Options(detail.options, state.picked, false, onPick)
+          Options(detail.options, state.picked, false, onPick, fleet, onTarget)
           val other = detail.options.firstOrNull { it.key == state.picked }?.other == true
           OutlinedTextField(
             state.note,
@@ -178,7 +188,9 @@ fun DecisionScreen(
   onPick: (String) -> Unit,
   onNote: (String) -> Unit,
   onSend: () -> Unit,
-  onRetry: () -> Unit
+  onRetry: () -> Unit,
+  fleet: String = "",
+  onTarget: (ThreadTarget) -> Unit = {}
 ) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -202,12 +214,13 @@ fun DecisionScreen(
           Chip(info.status, if (info.status == "open") Tone.Wait else Tone.Neutral, 24)
           info.createdAt?.let(::localTime)?.let { Meta(it) }
         }
-        prose(detail.body, detail.options).takeIf { it.isNotEmpty() }?.let {
-          Text(it, style = type.bodyLarge)
+        pictureSegments(prose(detail.body, detail.options)).forEach {
+          if (it.pictures.isEmpty()) Text(it.text, style = type.bodyLarge)
+          else PictureRow(fleet, it.pictures, onTarget)
         }
         Meta("for ${detail.task.ref} ${detail.task.title}")
       }
-      ChoiceForm(ref, state, onPick, onNote, onSend, onRetry)
+      ChoiceForm(ref, state, onPick, onNote, onSend, onRetry, fleet, onTarget)
     }
   }
 }

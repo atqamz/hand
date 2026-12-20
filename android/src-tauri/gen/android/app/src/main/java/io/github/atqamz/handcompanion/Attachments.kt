@@ -94,14 +94,22 @@ class AttachmentLoader(
 
   fun cached(fleet: String, name: String): Bitmap? = cache.get("$fleet/$name")
 
-  suspend fun image(fleet: String, name: String): Bitmap? {
-    val key = "$fleet/$name"
+  suspend fun image(fleet: String, name: String): Bitmap? =
+    load(fleet, "$fleet/$name") {
+      "/api/v1/inbox/" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+    }
+
+  fun cachedPicture(fleet: String, path: String): Bitmap? = cache.get("$fleet/doc/$path")
+
+  suspend fun picture(fleet: String, path: String): Bitmap? =
+    load(fleet, "$fleet/doc/$path") { "/api/v1/doc/${docRoute(path)}?raw" }
+
+  private suspend fun load(fleet: String, key: String, route: () -> String): Bitmap? {
     cache.get(key)?.let { return it }
     return gate.withPermit {
       cache.get(key)
         ?: withContext(io) {
-          val path = "/api/v1/inbox/" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-          source.file(fleet, path)?.let(decode)
+          source.file(fleet, route())?.takeIf { it.size <= IMAGE_LIMIT }?.let(decode)
         }?.also { cache.put(key, it) }
     }
   }

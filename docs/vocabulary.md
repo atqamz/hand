@@ -345,6 +345,10 @@ A line in a report that names a script worth running again: `Reusable: <absolute
 
 Hand reads these lines when asked, with no stored column: `hand project scripts [NAME]` prints `project`, `path`, `usage`, `task`, `report` and `state` per script, the newest report per cleaned path, attributed to the reporting task's project. `state` is `file` (a regular file inside the project's repository or the fleet home), `missing` (inside one but absent, a directory, or a symlink resolving outside), `worktree` (under `worktrees/<fleet id>/tN-aM`, outside the project's repository) or `outside` (neither repository nor fleet home). Hand never writes `memory/projects/*.md` from these lines, and keeps no table, migration or event for them.
 
+### Picture
+
+A line of a decision, report or reply that is only `![caption](PATH)`, with `PATH` a file inside the fleet folder. The window and the Companion draw it from `/api/v1/doc/PATH?raw`; the supervisor reads the caption and the path. At most 6 a text; a web address is a link, not a picture. See [Pictures](api.md#pictures).
+
 ### Decision
 
 `dN`. A question the supervisor asks the operator about one `inbox` or `active` task: `hand decision ask tN "QUESTION"`, or `hand decision ask --file - tN` with a longer question on stdin; a question holds at most 8000 characters. The question's first line is its headline, at most 120 characters; the lines after it are the body, shown with the board's markdown. A numbered line in the body that reads `N. Label — consequence (recommended)` is an option: the board lists the options as rows (the label in bold, the consequence under it, a Recommended badge) with an optional note and one Send, and answers with `N. Label`, then a blank line and the note. The note is optional, except that an option whose label starts with `Other` needs one. The consequence and the badge are optional, and a body without numbered lines gets a plain answer box. The `secondhand` skill makes it the only way the supervisor asks the operator anything.
