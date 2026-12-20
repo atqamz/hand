@@ -9,6 +9,49 @@ import { fileURLToPath } from 'node:url';
 export const win = process.platform === 'win32';
 export const exe = win ? '.exe' : '';
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+function resolvedPath(p) {
+  const abs = path.resolve(p);
+  try {
+    return fs.realpathSync(abs);
+  } catch {}
+  const rest = [];
+  let cur = abs;
+  for (;;) {
+    const parent = path.dirname(cur);
+    if (parent === cur) return abs;
+    rest.unshift(path.basename(cur));
+    cur = parent;
+    try {
+      return path.join(fs.realpathSync(cur), ...rest);
+    } catch {}
+  }
+}
+
+export function fleetHomeError(variable, value) {
+  if (!value) return null;
+  const resolved = resolvedPath(value);
+  for (let dir = resolved; ; dir = path.dirname(dir)) {
+    let isFile = false;
+    try {
+      isFile = !fs.statSync(path.join(dir, 'hand.db')).isDirectory();
+    } catch {}
+    if (isFile) {
+      const shown = value === resolved ? value : `${value} (resolved to ${resolved})`;
+      if (dir === resolved) return `${variable} ${shown} is a fleet home (holds hand.db)`;
+      return `${variable} ${shown} is inside the fleet home ${dir} (holds hand.db)`;
+    }
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
+export function refuseFleetHome(variable, value) {
+  const err = fleetHomeError(variable, value);
+  if (err) throw new Error(`refusing to run: ${err}`);
+}
+
+for (const name of ['E2E_TMP', 'E2E_DIST', 'HAND_HOME']) refuseFleetHome(name, process.env[name]);
+
 export const tmpRoot = path.resolve(process.env.E2E_TMP ?? path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'hand-e2e'));
 export const distDir = path.resolve(process.env.E2E_DIST ?? path.join(tmpRoot, 'dist'));
 export const logDir = path.join(tmpRoot, 'logs');
