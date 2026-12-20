@@ -124,4 +124,30 @@ class KeptAttemptTest {
     assertEquals("Discard 1 file in a62 and remove the worktree? The branch is kept.", discardQuestion("a62", 1))
     assertEquals("Discard 3 files in a62 and remove the worktree? The branch is kept.", discardQuestion("a62", 3))
   }
+
+  @Test
+  fun aMissingWorktreeDecodesAnEmptyDirtyList() {
+    val json =
+      """{"attempt":{"ref":"a62","task":"t40","harness":"copilot","status":"stopped",""" +
+        """"created_at":"2026-11-11T11:10:00Z","kept":"$REASON"},""" +
+        """"task":{"ref":"t40","title":"Pin the luvus version","project":"hand","status":"active"},""" +
+        """"state":"ended","dirty":{"paths":[],"total":0,"digest":"$DIGEST"}}"""
+    val detail = boardJson.decodeFromString(AttemptDetail.serializer(), json)
+    val dirty = detail.dirty!!
+    assertEquals(emptyList<String>(), dirty.paths)
+    assertTrue(dirty.paths.isEmpty())
+    assertEquals(0, dirty.total)
+    assertEquals(REASON, keptReason(detail))
+  }
+
+  @Test
+  fun aDirtyListWithoutPathsDecodesToAnEmptyList() {
+    val json =
+      """{"attempt":{"ref":"a62","task":"t40","harness":"copilot","status":"stopped",""" +
+        """"created_at":"2026-11-11T11:10:00Z","kept":"$REASON"},""" +
+        """"task":{"ref":"t40","title":"Pin the luvus version","project":"hand","status":"active"},""" +
+        """"state":"ended","dirty":{"total":0,"digest":"$DIGEST"}}"""
+    val detail = boardJson.decodeFromString(AttemptDetail.serializer(), json)
+    assertEquals(emptyList<String>(), detail.dirty!!.paths)
+  }
 }

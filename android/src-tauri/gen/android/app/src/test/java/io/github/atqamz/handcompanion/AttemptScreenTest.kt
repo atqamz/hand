@@ -94,14 +94,48 @@ private fun detail(
     transcript = transcript
   )
 
+private val keptDetail =
+  detail(state = "ended", status = "stopped", endedAt = "2026-11-11T11:31:04Z").copy(
+    attempt =
+      attempt.copy(
+        status = "stopped",
+        endedAt = "2026-11-11T11:31:04Z",
+        kept = "it has uncommitted changes"
+      ),
+    dirty =
+      AttemptDirty(
+        paths =
+          listOf(
+            " M internal/session/cookie.go",
+            " M internal/session/cookie_test.go",
+            "?? notes/wip.txt"
+          ),
+        total = 3,
+        digest = "0123456789abcdef0123456789abcdef"
+      )
+  )
+
 private fun state(
   detail: AttemptDetail? = detail(),
   loading: Boolean = false,
   failed: Boolean = false,
   refused: String? = null,
   briefOpen: Boolean = false,
-  marking: Set<String> = emptySet()
-) = AttemptState(detail, loading, failed, refused, false, marking, briefOpen = briefOpen)
+  marking: Set<String> = emptySet(),
+  cleaning: Boolean = false,
+  discardArmed: Boolean = false
+) =
+  AttemptState(
+    detail,
+    loading,
+    failed,
+    refused,
+    false,
+    marking,
+    briefOpen = briefOpen,
+    cleaning = cleaning,
+    discardArmed = discardArmed
+  )
 
 class AttemptScreenTest {
   @get:Rule
@@ -207,4 +241,12 @@ class AttemptScreenTest {
   @Test fun refusedLight() = shot(false, state(detail = null, refused = "not found: attempt a99"))
 
   @Test fun refusedDark() = shot(true, state(detail = null, refused = "not found: attempt a99"))
+
+  @Test fun keptLight() = shot(false, state(detail = keptDetail))
+
+  @Test fun keptDark() = shot(true, state(detail = keptDetail))
+
+  @Test fun keptDiscardLight() = shot(false, state(detail = keptDetail, discardArmed = true))
+
+  @Test fun keptDiscardDark() = shot(true, state(detail = keptDetail, discardArmed = true))
 }
