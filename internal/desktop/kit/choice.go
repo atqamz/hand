@@ -12,6 +12,7 @@ type Choice struct {
 	Picked      bool
 	Answer      bool
 	Disabled    bool
+	Picture     func()
 }
 
 func ChoiceList(c *ui.Context, k Colors, choices []Choice) (picked string) {
@@ -61,6 +62,9 @@ func ChoiceList(c *ui.Context, k Colors, choices []Choice) (picked string) {
 					})
 					if choice.Note != "" {
 						ui.Text(c, choice.Note).FontSize(Body.Size).TextColor(k.Muted)
+					}
+					if choice.Picture != nil {
+						choice.Picture()
 					}
 				})
 			})

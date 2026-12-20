@@ -472,7 +472,7 @@ func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 }
 
 func decisionProse(d DecisionDetail) string {
-	return shownText(questionBody(d.Body, "", len(d.Options) > 0))
+	return shownText(questionBody(d.Body, "", d.Options))
 }
 
 func decisionAnswer(d DecisionDetail) (key, note string) {
