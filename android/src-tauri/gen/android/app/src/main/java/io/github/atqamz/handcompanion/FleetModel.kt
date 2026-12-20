@@ -77,6 +77,7 @@ data class FleetState(
   val hint: String = "",
   val hintBlocked: Boolean = false,
   val supervisor: Supervisor? = null,
+  val limits: List<String> = emptyList(),
   val controlBusy: HeadControl? = null,
   val stopArmedUntil: Long? = null,
   val headNote: HeadNote? = null,
@@ -266,12 +267,20 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
     hint = status.composerHint,
     hintBlocked = status.agentState == "blocked",
     supervisor = status.supervisor,
+    limits = status.limits.map(::limitLine),
     agentState = status.agentState,
     reachable = true,
     stopArmedUntil = if (supervisor == status.supervisor) stopArmedUntil else null
   )
   val topMoved = next.expanding().firstOrNull() != expanding().firstOrNull()
   return if (open == "" && topMoved) next.copy(open = null) else next
+}
+
+fun limitLine(limit: Limit): String {
+  val reset = limit.until?.let(::localTime)?.let { "resets at $it" } ?: "reset unknown"
+  return listOf("${limit.harness} is at its usage limit, $reset", limit.stopped.joinToString(" "))
+    .filter(String::isNotEmpty)
+    .joinToString(" · ")
 }
 
 internal val SCREEN_KINDS = setOf("blocked", "worker")

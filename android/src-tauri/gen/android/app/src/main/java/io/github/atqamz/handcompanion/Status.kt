@@ -109,5 +109,15 @@ data class Status(
   val compactions: Int,
   val needs: Needs,
   val tasks: TaskCounts,
-  val projects: Int
+  val projects: Int,
+  val limits: List<Limit> = emptyList()
+)
+
+@Serializable
+data class Limit(
+  val harness: String,
+  val provider: String,
+  val since: String,
+  val until: String? = null,
+  val stopped: List<String> = emptyList()
 )
