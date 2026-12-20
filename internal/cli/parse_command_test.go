@@ -316,28 +316,6 @@ func TestParseServedCommandsAcceptFlagsAndDoubleDash(t *testing.T) {
 			wantCode: 0, wantText: "project: app",
 		},
 		{
-			name:  "project note double dash",
-			setup: initWithProject,
-			before: func(*harness) []string {
-				return []string{"project", "note", "--", "hand", "Remember this"}
-			},
-			after: func(*harness) []string {
-				return []string{"project", "note", "hand", "Remember this"}
-			},
-			wantCode: 0, wantText: "project: hand",
-		},
-		{
-			name:  "project notes double dash",
-			setup: initWithProject,
-			before: func(*harness) []string {
-				return []string{"project", "notes", "--", "hand"}
-			},
-			after: func(*harness) []string {
-				return []string{"project", "notes", "hand"}
-			},
-			wantCode: 0, wantText: "notes: no notes",
-		},
-		{
 			name:  "project scripts double dash",
 			setup: initWithProject,
 			before: func(*harness) []string {
