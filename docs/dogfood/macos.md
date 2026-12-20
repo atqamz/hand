@@ -513,7 +513,7 @@ lsof -t -nP -iTCP:$(cut -d: -f2 $H2/board.addr) -sTCP:LISTEN | grep -qx $(head -
 **3.** Ask the owner: *During the update, did macOS show any dialog or notification about `hand`, such as "cannot be opened" or "malware"?* (yes or no, and its text).
 
 Expected:
-- the check prints `status: checked`; the update prints `status: updated`, `from: 0.15.0 stable ...` and `to: 0.13.0 edge ...` (`to` can be newer, and `from` is the release you installed), a `backups` list, and `init ok` for the fleet;
+- the check prints `status: checked`; the update prints `status: updated`, `from: 0.15.0 stable ...` and `to: 0.16.0 edge ...` (`to` can be newer, and `from` is the release you installed), a `backups` list, and `init ok` for the fleet;
 - `hand version` now prints `channel: edge`;
 - the watcher's PID file changed and `orient` prints `watch: running`; `board-answers` prints only when the board of `$H2` still runs after the update: the listener on the port in its `board.addr` is the process in its `board.pid`;
 - the answer is no.

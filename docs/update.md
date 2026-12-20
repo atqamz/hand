@@ -78,7 +78,7 @@ Schema 31 adds one column to `project` and one to `fleet`, both named `mcp`, tex
 
 ## Schema 32: attempt.approve and attempt.access dropped
 
-Schema 32 drops two columns of `attempt`, `approve` and `access`, that nothing has read since `approve ask` and `access readonly` were removed. It runs two `ALTER TABLE ... DROP COLUMN` statements in the migration's transaction and rewrites no other row, so it is instant. A `hand` older than this refuses a database migrated to it (`newer than this hand (31)`), and going back needs a restored backup.
+Schema 32 drops two columns of `attempt`, `approve` and `access`, that nothing has read since `approve ask` and `access readonly` were removed. It runs two `ALTER TABLE ... DROP COLUMN` statements in the migration's transaction; SQLite rewrites the whole `attempt` table for each statement, under the transaction's write lock, so the migration takes longer the more attempts the fleet has. A `hand` older than this refuses a database migrated to it (`newer than this hand (31)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)).
 
 ## Updating from before 0.15.0
 
