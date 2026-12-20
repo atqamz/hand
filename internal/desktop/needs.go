@@ -24,7 +24,7 @@ func needKey(n Need) string { return n.Kind + ":" + n.Ref }
 
 func needHasBody(n Need) bool {
 	switch n.Kind {
-	case "blocked", "decision", "report", "resume":
+	case "blocked", "decision", "report", "resume", "nosup", "stalled", "limited", "artifacts":
 		return true
 	}
 	return n.Attempt != "" || n.Excerpt != "" || n.Status != ""
@@ -757,11 +757,11 @@ func (a *App) triageHead(c *ui.Context, k kit.Colors, items []Need, at int) {
 		ui.Textf(c, "Ticket %d of %d", at+1, len(items)).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().FontFeatures("tnum").
 			TextColor(k.FG).SingleLine()
 		ui.Box(c).Grow(1)
-		if a.triageButton(c, k, "triage:prev", "Previous", keyTicketPrev.label(false), at == 0, &a.pager[0]) {
-			a.moveNeed(items, a.railOpen, at, at-1)
+		if a.triageButton(c, k, "triage:prev", "Previous", keyTicketPrev.label(false), a.stepTo(items, at, -1) < 0, &a.pager[0]) {
+			a.moveNeed(items, a.railOpen, at, a.stepTo(items, at, -1))
 		}
-		if a.triageButton(c, k, "triage:next", "Next", keyTicketNext.label(false), at == len(items)-1, &a.pager[1]) {
-			a.moveNeed(items, a.railOpen, at, at+1)
+		if a.triageButton(c, k, "triage:next", "Next", keyTicketNext.label(false), a.stepTo(items, at, 1) < 0, &a.pager[1]) {
+			a.moveNeed(items, a.railOpen, at, a.stepTo(items, at, 1))
 		}
 		if a.triageButton(c, k, "triage:tasks", "Show tasks", "Enter", false, nil) {
 			a.toggleNeed(a.railOpen, needKey(items[0]), true)
@@ -784,6 +784,15 @@ func (a *App) triageButton(c *ui.Context, k kit.Colors, key, label, hint string,
 		ui.Text(c, hint).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.Muted).SingleLine()
 	})
 	return b.Clicked()
+}
+
+func (a *App) stepTo(items []Need, at, dir int) int {
+	for i := at + dir; i >= 0 && i < len(items); i += dir {
+		if a.needOpens(items[i]) {
+			return i
+		}
+	}
+	return -1
 }
 
 func (a *App) moveNeed(items []Need, open string, at, to int) {
@@ -811,9 +820,9 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 	need := items[at]
 	switch {
 	case keyTicketNext.pressed(c) && !a.optionKeyed(need, open, keyTicketNext):
-		a.moveNeed(items, open, at, at+1)
+		a.moveNeed(items, open, at, a.stepTo(items, at, 1))
 	case keyTicketPrev.pressed(c) && !a.optionKeyed(need, open, keyTicketPrev):
-		a.moveNeed(items, open, at, at-1)
+		a.moveNeed(items, open, at, a.stepTo(items, at, -1))
 	case need.Kind == "report" && keyTicketRead.pressed(c):
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
@@ -1136,6 +1145,18 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 			link(need.Attempt)
 		case "resume":
 			a.resumeNeedBody(c, need)
+		case "nosup":
+			a.nosupNeedBody(c, k, need)
+		case "stalled":
+			a.stalledNeedBody(c, need)
+		case "limited":
+			if need.Attempt != "" {
+				link(need.Attempt)
+			} else {
+				a.limitedNeedBody(c, k, need)
+			}
+		case "artifacts":
+			a.artifactsNeedBody(c, k)
 		default:
 			link(need.Attempt)
 		}
@@ -1147,13 +1168,88 @@ func (a *App) resumeNeedBody(c *ui.Context, need Need) {
 	if a.Busy {
 		label = "Resuming…"
 	}
+	sup := a.Status.Supervisor
 	ui.Row(c).Gap(kit.Space8).Children(func() {
-		if ui.Button(c.Key("sup-resume:"+need.Ref), label).Disabled(a.Busy).Clicked() {
+		if (need.Kind == "resume" || sup != nil && sup.Resumable) &&
+			ui.Button(c.Key("sup-resume:"+need.Kind+need.Ref), label).Disabled(a.Busy).Clicked() {
 			a.Supervise("resume")
 		}
-		if ui.Button(c.Key("sup-start:"+need.Ref), "New session").Disabled(a.Busy).Clicked() {
+		if ui.Button(c.Key("sup-start:"+need.Kind+need.Ref), "New session").Disabled(a.Busy).Clicked() {
 			a.Supervise("start")
 		}
+	})
+}
+
+func (a *App) nosupNeedBody(c *ui.Context, k kit.Colors, need Need) {
+	if a.Status.Supervisor != nil {
+		a.resumeNeedBody(c, need)
+		return
+	}
+	ui.Text(c, "No supervisor has run in this fleet. Start one:").FontSize(kit.Body.Size).TextColor(k.Muted)
+	ui.Row(c).Gap(kit.Space8).Wrap().Children(func() {
+		for _, h := range a.Models.Harnesses {
+			pk := a.pickFor(h)
+			off := a.Busy || h.Missing != "" || needsModel(h) && !hasModel(pk)
+			if ui.Button(c.Key("nosup-start:"+h.Name), "Start "+h.Name).Disabled(off).Clicked() {
+				model, effort := a.chosenBare(h, pk, true)
+				a.startSupervisor(h.Name, model, effort)
+			}
+		}
+	})
+}
+
+func (a *App) messageSupervisor() {
+	if a.narrow {
+		a.chooseTab(tabChat)
+	}
+	a.focusComposer = true
+}
+
+func (a *App) interruptButton(c *ui.Context, need Need) {
+	label := "Interrupt"
+	if a.BusyAction == "interrupt" {
+		label = "Interrupting…"
+	}
+	sup := a.Status.Supervisor
+	off := a.Busy || sup == nil || !canSupervise(sup, "interrupt")
+	if ui.Button(c.Key("sup-interrupt:"+need.Ref), label).Disabled(off).Clicked() {
+		a.Supervise("interrupt")
+	}
+}
+
+func (a *App) stalledNeedBody(c *ui.Context, need Need) {
+	ui.Row(c).Gap(kit.Space8).Children(func() {
+		if ui.Button(c.Key("sup-message:"+need.Ref), "Message the supervisor").Clicked() {
+			a.messageSupervisor()
+		}
+		a.interruptButton(c, need)
+	})
+}
+
+func (a *App) canSwitchModel() bool {
+	sup := a.Status.Supervisor
+	return sup != nil && sup.Status == "running" && a.Models.Switching == "" && (a.Models.Current == "" || a.Models.Switchable)
+}
+
+func (a *App) limitedNeedBody(c *ui.Context, k kit.Colors, need Need) {
+	ui.Text(c, "The supervisor hit its usage limit.").FontSize(kit.Body.Size)
+	if sup := a.Status.Supervisor; sup != nil {
+		if line := strings.TrimSpace(sup.Harness + " " + sup.Model); line != "" {
+			ui.Text(c, line).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(k.Muted)
+		}
+	}
+	if ui.Button(c.Key("sup-switch:"+need.Ref), "Switch model").Disabled(a.Busy || !a.canSwitchModel()).Clicked() {
+		if a.narrow {
+			a.chooseTab(tabChat)
+		}
+		a.openModelMenu()
+	}
+}
+
+func (a *App) artifactsNeedBody(c *ui.Context, k kit.Colors) {
+	ui.Text(c, "List what is old, then delete it:").FontSize(kit.Body.Size).TextColor(k.Muted)
+	ui.Column(c).Selectable().Children(func() {
+		ui.Text(c, "hand gc --older-than 30d").Font(kit.Mono).FontSize(kit.Meta.Size)
 	})
 }
 

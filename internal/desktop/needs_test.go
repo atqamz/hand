@@ -40,6 +40,9 @@ func TestScenesNeeds(t *testing.T) {
 	cleared := func(st *desktop.Status) {
 		st.Needs = desktop.Needs{Cleared: "2026-11-01T04:40:00Z", Summary: "3 reports read, 1 decision answered"}
 	}
+	only := func(n desktop.Need) func(*desktop.Status) {
+		return func(st *desktop.Status) { st.Needs.Items = []desktop.Need{n} }
+	}
 	scenes := []struct {
 		name   string
 		change func(*desktop.Status)
@@ -52,6 +55,10 @@ func TestScenesNeeds(t *testing.T) {
 			[]string{"Yes, keep it", "No, rename it", "Send answer", "Open d1"}},
 		{"failure-open", func(*desktop.Status) {}, nil, []string{"FAILED", reason, "View a2"}},
 		{"all-clear", cleared, nil, []string{"All clear", "since", "3 reports read, 1 decision answered"}},
+		{"nosup-open", only(supervisorKinds[0].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[0].controls...)},
+		{"stalled-open", only(supervisorKinds[1].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[1].controls...)},
+		{"limited-open", only(supervisorKinds[2].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[2].controls...)},
+		{"artifacts-open", only(supervisorKinds[3].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[3].controls...)},
 	}
 	for _, sc := range scenes {
 		for _, dark := range []bool{false, true} {
@@ -391,10 +398,10 @@ func TestAFreshTopNeedOpensAfterTheOldOneCloses(t *testing.T) {
 }
 
 func TestAKindWithNothingToShowStaysInert(t *testing.T) {
-	const title = "Supervisor idle for 1h with 2 active tasks"
+	const title = "Worker a9 is quiet"
 	f := needsWith(t, func(st *desktop.Status) {
 		st.Needs.Items = []desktop.Need{
-			{Kind: "stalled", Ref: "s1", Title: title, Word: "STALLED", Tone: "wait"},
+			{Kind: "quiet", Ref: "a9", Title: title, Word: "QUIET", Tone: "neutral"},
 			{Kind: "report", Ref: "r1", Title: "Cookie fixed", Word: "REPORT", Tone: "neutral", Task: "t1", Report: "r1", Attempt: "a1", Status: "done", Excerpt: "All tests pass."},
 		}
 	})
