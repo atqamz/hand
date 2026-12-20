@@ -220,6 +220,54 @@ func TestASupervisorLineAfterAKnownResetIsStaleAndNeverHoldsAgain(t *testing.T) 
 	}
 }
 
+func TestASupervisorBannerAfterTheResetIsFreshForANewSupervisorOrAfterADelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		deliver bool
+		other   bool
+	}{
+		{"same screen", false, false},
+		{"new supervisor", false, true},
+		{"after a delivery", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := openLimits(t)
+			ctx := context.Background()
+			sup, err := f.s.AddSupervisor(ctx, supervisorSpec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			until := f.now.Add(time.Hour)
+			line := "You've hit your limit · resets 11am (UTC)"
+			if _, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line, until); err != nil {
+				t.Fatal(err)
+			}
+			*f.now = until.Add(time.Minute)
+			if tc.deliver {
+				if err := f.s.AdvanceWakeCursor(ctx, sup.ID, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			id := sup.ID
+			if tc.other {
+				id++
+			}
+			next := f.now.Add(24 * time.Hour)
+			stale, err := f.s.NoteSupervisorLimited(ctx, id, "claude", "anthropic", line, next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stale != (!tc.deliver && !tc.other) {
+				t.Fatalf("stale = %v", stale)
+			}
+			_, active, err := f.s.ActiveLimit(ctx, "claude")
+			if err != nil || active == stale {
+				t.Fatalf("active = %v, stale = %v, %v", active, stale, err)
+			}
+		})
+	}
+}
+
 func TestAnOlderHomeGainsTheLimitTableAndKeepsItsRows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hand.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")

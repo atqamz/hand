@@ -121,8 +121,14 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 	}
 	if len(rows) > 0 {
 		l := rows[0]
-		if !l.Active(now) && l.Known() && l.Line == cutStamp(line) {
-			return true, nil
+		if !l.Active(now) && l.Known() && l.Line == cutStamp(line) && slices.Contains(l.Stopped, ref) {
+			used, err := s.deliveredSince(ctx, l.Until)
+			if err != nil {
+				return false, err
+			}
+			if !used {
+				return true, nil
+			}
 		}
 		if l.Active(now) && slices.Contains(l.Stopped, ref) && (until.IsZero() || l.Known() && !until.After(l.Until)) {
 			return false, nil
@@ -135,6 +141,15 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 		}
 		return emit(tx, s.stamp(), "supervisor.limited", 0, ref+": "+line)
 	})
+}
+
+func (s *Store) deliveredSince(ctx context.Context, t time.Time) (bool, error) {
+	e, ok, err := s.LatestEvent(ctx, "supervisor.delivered")
+	if err != nil || !ok {
+		return false, err
+	}
+	at, err := time.Parse(time.RFC3339Nano, e.At)
+	return err == nil && at.After(t), nil
 }
 
 func cutStamp(line string) string {
