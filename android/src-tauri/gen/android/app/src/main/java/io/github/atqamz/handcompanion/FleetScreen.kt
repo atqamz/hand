@@ -153,6 +153,7 @@ fun FleetScreen(
   onAlerts: () -> Unit = {},
   search: TaskSearchUi? = null,
   onStep: (Int) -> Unit = {},
+  onControl: (HeadControl) -> Unit = {},
   chat: @Composable () -> Unit,
   choice: @Composable (String) -> Unit
 ) {
@@ -167,9 +168,21 @@ fun FleetScreen(
             Meta("Pair this Companion again in the Hand window on the host.")
           }
         Body.Loading -> Loading()
-        Body.Needs -> NeedsScreen(state, onToggle, onReport, onNotice, onPress, onForce, onAttempt, choice, onStep) {
-          onTab(Tab.Tasks)
-        }
+        Body.Needs ->
+          NeedsScreen(
+            state,
+            onToggle,
+            onReport,
+            onNotice,
+            onPress,
+            onForce,
+            onAttempt,
+            choice,
+            onStep,
+            { onTab(Tab.Tasks) },
+            onControl,
+            { onTab(Tab.Chat) }
+          )
         Body.Tasks -> TasksScreen(state, onTask, onShowAll, onRetry, search)
         Body.Chat -> chat()
       }

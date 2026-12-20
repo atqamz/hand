@@ -741,6 +741,14 @@ class HandActivity : ComponentActivity() {
                   { name -> models.pick(name, state.supervisor?.ref) { fleet.refresh() } },
                   models::reload
                 )
+              val onControl = { control: HeadControl ->
+                when (control) {
+                  HeadControl.Interrupt -> fleet.interrupt()
+                  HeadControl.Stop -> fleet.stop()
+                  HeadControl.Resume -> fleet.resume()
+                  HeadControl.Start -> fleet.start()
+                }
+              }
               holder.SaveableStateProvider("fleet:$open") {
                 FleetScreen(
                   open.orEmpty(),
@@ -769,20 +777,14 @@ class HandActivity : ComponentActivity() {
                       { fleet.select(Tab.Needs) },
                       { history = open },
                       modelsUi
-                    ) { control ->
-                      when (control) {
-                        HeadControl.Interrupt -> fleet.interrupt()
-                        HeadControl.Stop -> fleet.stop()
-                        HeadControl.Resume -> fleet.resume()
-                        HeadControl.Start -> fleet.start()
-                      }
-                    }
+                    ) { control -> onControl(control) }
                   },
                   choice = { ref -> Choice(open.orEmpty(), ref) { decision = ref } },
                   onSkills = { skills = open },
                   onAlerts = { alerts = open },
                   search = searchUi,
-                  onStep = fleet::step
+                  onStep = fleet::step,
+                  onControl = onControl
                 )
               }
             }

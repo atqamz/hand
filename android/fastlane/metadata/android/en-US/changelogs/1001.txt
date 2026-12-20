@@ -1,0 +1,1 @@
+Needs items for no supervisor, stalled, usage limit and old files now open a card with an action instead of saying the app does not show them.

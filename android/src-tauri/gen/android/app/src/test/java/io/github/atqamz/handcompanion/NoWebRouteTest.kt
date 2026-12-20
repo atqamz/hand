@@ -221,16 +221,16 @@ class QueueRouteTest {
   private fun opensOf(need: Need) = bands(listOf(need)).single().entries.single().opens
 
   @Test
-  fun everyQueueKindOpensANativeScreenOrTheNotice() {
+  fun everyQueueKindOpensANativeScreenAndOnlyAFutureKindTheNotice() {
     val native = setOf(Opens.Card, Opens.Choice, Opens.Row, Opens.Report)
     val kinds =
       listOf("blocked", "worker", "decision", "failure", "report", "limited", "resume", "stalled", "nosup", "quiet", "long", "kept", "artifacts")
     for (kind in kinds) {
       val opens = opensOf(need(kind))
-      assertTrue("$kind $opens", opens in native || opens == Opens.Unshown)
+      assertTrue("$kind $opens", opens in native)
     }
     assertEquals(Opens.Unshown, opensOf(need("a-future-kind")))
-    assertEquals(Opens.Unshown, opensOf(need("worker")))
+    assertEquals(Opens.Row, opensOf(need("worker")))
   }
 
   @Test

@@ -2,6 +2,10 @@
 
 The release job takes the section of the tag's version as the release notes; a tag with no section here fails it. Add the section in the commit the tag names, newest first, under `## MAJOR.MINOR.PATCH`.
 
+## 0.1.1
+
+- No supervisor, Stalled, Limited and Old files items in Needs open a card with an action: Start or Resume, Message the supervisor and Interrupt, Switch model, and the command that lists old files. Previously a tap said this app does not show them.
+
 ## 0.1.0
 
 First published release of Hand's Companion, an Android app for a Hand Board on your host, reached over iroh.
