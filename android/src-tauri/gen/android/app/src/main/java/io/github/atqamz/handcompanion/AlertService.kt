@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
-class AlertService : Service(), IdleEffects {
+class AlertService : Service(), IdleEffects, WatchdogEffects {
   private var watching = false
   private var started = false
   private var listening = false
@@ -32,6 +32,8 @@ class AlertService : Service(), IdleEffects {
   private val pending = AtomicBoolean(false)
   private val worker = Executors.newSingleThreadExecutor()
   private val idle = IdleCycle(this)
+  private val watchdog = Watchdog(this)
+  @Volatile private var shown: String? = null
   private val tell = Runnable {
     pending.set(false)
     if (!idle.asleep) Core.networkChange()
@@ -49,6 +51,21 @@ class AlertService : Service(), IdleEffects {
       PendingIntent.FLAG_IMMUTABLE
     )
   }
+  private val watchdogIntent by lazy {
+    PendingIntent.getBroadcast(
+      this,
+      2,
+      Intent(this, PollReceiver::class.java).setAction(ACTION_WATCHDOG),
+      PendingIntent.FLAG_IMMUTABLE
+    )
+  }
+  private val ticker =
+    object : Runnable {
+      override fun run() {
+        refreshNotice()
+        handler.postDelayed(this, TICK_MS)
+      }
+    }
   private val graceIntent by lazy {
     PendingIntent.getBroadcast(
       this,
@@ -118,11 +135,56 @@ class AlertService : Service(), IdleEffects {
     current = this
     if (!started) {
       started = true
+      since = System.currentTimeMillis()
       awaken()
       watchNetwork()
       watchInputs()
+      watchdog.start(since ?: 0L, idle.asleep)
+      handler.postDelayed(ticker, TICK_MS)
     }
     return true
+  }
+
+  private fun lastCheck(): Long? = parseChecks(Core.checks()).values.maxOrNull()
+
+  fun watchdogDue() {
+    worker.execute {
+      val last = lastCheck()
+      onMain { watchdog.onAlarm(System.currentTimeMillis(), last, idle.asleep) }
+      refreshNotice()
+    }
+  }
+
+  override fun armWatchdog(delayMs: Long) = arm(watchdogIntent, delayMs)
+
+  override fun restart(reason: String) {
+    Log.w(TAG, "feed restart: $reason")
+    if (idle.asleep) {
+      idle.onAlarm()
+    } else {
+      worker.execute {
+        Core.unwatch()
+        if (Core.wake()) {
+          Core.watch()
+          Core.resume()
+        }
+      }
+    }
+  }
+
+  private fun refreshNotice() {
+    try {
+      worker.execute {
+        val checks = AlertChecks(parseChecks(Core.checks()), since, System.currentTimeMillis())
+        val line = noticeLine(hostChecks(phoneInfo(Core.phone()), checks))
+        if (line != shown) {
+          shown = line
+          Notifier.refreshPermanent(this, line)
+        }
+      }
+    } catch (error: RejectedExecutionException) {
+      Log.w(TAG, "notice refresh after stop")
+    }
   }
 
   private fun watchInputs() {
@@ -151,11 +213,13 @@ class AlertService : Service(), IdleEffects {
 
   override fun sleep() {
     Log.i(TAG, "idle sleep")
+    watchdog.arm(true)
     held { Core.sleep() }
   }
 
   override fun wake() {
     Log.i(TAG, "idle wake")
+    watchdog.arm(false)
     awaken()
   }
 
@@ -187,6 +251,7 @@ class AlertService : Service(), IdleEffects {
     held {
       val reached = Core.poll()
       onMain { idle.onPolled(reached) }
+      refreshNotice()
     }
   }
 
@@ -221,6 +286,7 @@ class AlertService : Service(), IdleEffects {
 
   override fun onDestroy() {
     running = false
+    since = null
     if (current === this) current = null
     if (listening) {
       unregisterReceiver(inputs)
@@ -229,6 +295,8 @@ class AlertService : Service(), IdleEffects {
     if (started) {
       cancelAlarm()
       cancelGrace()
+      getSystemService(AlarmManager::class.java).cancel(watchdogIntent)
+      handler.removeCallbacks(ticker)
     }
     if (watching) {
       try {
@@ -250,7 +318,12 @@ class AlertService : Service(), IdleEffects {
     private const val TAG = "HandAlerts"
     private const val COALESCE_MS = 1000L
     private const val WORK_LOCK_MS = 60_000L
+    private const val TICK_MS = 60_000L
     const val ACTION_GRACE = "io.github.atqamz.handcompanion.GRACE"
+    const val ACTION_WATCHDOG = "io.github.atqamz.handcompanion.WATCHDOG"
+
+    @Volatile var since: Long? = null
+      private set
 
     @Volatile private var current: AlertService? = null
 
@@ -269,6 +342,11 @@ class AlertService : Service(), IdleEffects {
     fun alarm(context: Context) {
       val service = current
       if (service == null) start(context) else service.idle.onAlarm()
+    }
+
+    fun watchdogAlarm(context: Context) {
+      val service = current
+      if (service == null) start(context) else service.watchdogDue()
     }
 
     fun graceAlarm(context: Context) {

@@ -459,6 +459,41 @@ async fn a_server_error_or_throttle_backs_off_one_two_then_resets_on_success() {
 }
 
 #[tokio::test]
+async fn only_an_answered_poll_counts_as_a_check_and_forgetting_the_fleet_clears_it() {
+    let Some(bin) = sidecar_bin() else {
+        return;
+    };
+    let harness = Harness::start(&bin, 60, |n, _| match n {
+        0 => Reply::status(503),
+        _ => answer(1, vec![]),
+    })
+    .await;
+    let feed = harness.feed();
+
+    assert_eq!(
+        feed.once(FLEET, &Cookies, &harness.sink, false).await,
+        Once::Retry
+    );
+    assert!(feed.checks().is_empty());
+
+    assert_eq!(
+        feed.once(FLEET, &Cookies, &harness.sink, false).await,
+        Once::Answered
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let checks = feed.checks();
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0].0, FLEET);
+    assert!(checks[0].1 <= now && now - checks[0].1 < 60, "{checks:?}");
+
+    feed.forget_cursor(FLEET);
+    assert!(feed.checks().is_empty());
+}
+
+#[tokio::test]
 async fn a_connection_the_host_closed_with_code_two_is_dialed_again() {
     let Some(bin) = sidecar_bin() else {
         return;

@@ -71,7 +71,10 @@ class HandActivity : ComponentActivity() {
           forgetter = Core::forget,
           hostForgetter = Core::forgetHost,
           signer = { signOutResult(Core.signOutHost(it)) },
-          dropped = { clearFleetDrafts(applicationContext.getSharedPreferences("drafts", MODE_PRIVATE), it) }
+          dropped = { clearFleetDrafts(applicationContext.getSharedPreferences("drafts", MODE_PRIVATE), it) },
+          checks = {
+            AlertChecks(parseChecks(Core.checks()), AlertService.since, System.currentTimeMillis())
+          }
         )
       }
     }

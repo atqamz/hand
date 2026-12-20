@@ -13,6 +13,7 @@ import (
 type PhoneRecord struct {
 	state.Device
 	Seen    time.Time
+	Asked   time.Time
 	Expired bool
 }
 
@@ -60,7 +61,7 @@ func (b *Board) PhoneRecords(ctx context.Context) ([]PhoneRecord, error) {
 	defer b.companions.mu.Unlock()
 	out := make([]PhoneRecord, len(devices))
 	for i, d := range devices {
-		out[i] = PhoneRecord{d, b.companions.seen[d.ID], b.lapsed(d)}
+		out[i] = PhoneRecord{d, b.companions.seen[d.ID], b.companions.asked[d.ID], b.lapsed(d)}
 	}
 	return out, nil
 }
@@ -77,6 +78,7 @@ func (b *Board) revokeLabel(ctx context.Context, label string) (int, error) {
 	b.companions.mu.Lock()
 	for _, d := range gone {
 		delete(b.companions.seen, d.ID)
+		delete(b.companions.asked, d.ID)
 	}
 	b.companions.mu.Unlock()
 	if err == nil {
@@ -93,6 +95,7 @@ func (b *Board) revokeDevice(ctx context.Context, id int64) (*state.Device, erro
 	}
 	b.companions.mu.Lock()
 	delete(b.companions.seen, id)
+	delete(b.companions.asked, id)
 	b.companions.mu.Unlock()
 	if missing {
 		return nil, nil
@@ -147,6 +150,7 @@ func (b *Board) phoneEntries(ctx context.Context, own []PhoneRecord) ([]phoneEnt
 		if e := byLabel[r.Phone]; e != nil {
 			e.Fleets = append(e.Fleets, at)
 			e.Seen = laterOf(e.Seen, r.Seen)
+			e.Asked = laterOf(e.Asked, r.Asked)
 			if r.PairedAt.Before(e.PairedAt) {
 				e.PairedAt = r.PairedAt
 			}

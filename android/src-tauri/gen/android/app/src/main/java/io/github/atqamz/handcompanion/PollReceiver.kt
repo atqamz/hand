@@ -6,6 +6,9 @@ import android.content.Intent
 
 class PollReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) =
-    if (intent.action == AlertService.ACTION_GRACE) AlertService.graceAlarm(context)
-    else AlertService.alarm(context)
+    when (intent.action) {
+      AlertService.ACTION_GRACE -> AlertService.graceAlarm(context)
+      AlertService.ACTION_WATCHDOG -> AlertService.watchdogAlarm(context)
+      else -> AlertService.alarm(context)
+    }
 }

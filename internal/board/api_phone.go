@@ -40,6 +40,7 @@ type APIPhoneDevice struct {
 	Login    string       `json:"login,omitempty"`
 	PairedAt string       `json:"paired_at"`
 	SeenAt   string       `json:"seen_at,omitempty"`
+	AlertsAt string       `json:"alerts_at,omitempty"`
 	Expired  bool         `json:"expired,omitempty"`
 	Fleets   []APIPhoneAt `json:"fleets,omitempty"`
 }
@@ -104,6 +105,9 @@ func (b *Board) apiPhoneDataFrom(ctx context.Context, own []PhoneRecord) APIPhon
 		d := APIPhoneDevice{Phone: e.Phone, Name: e.Name, Login: e.Login, PairedAt: apiClock(e.PairedAt)}
 		if !e.Seen.IsZero() {
 			d.SeenAt = apiClock(e.Seen)
+		}
+		if !e.Asked.IsZero() {
+			d.AlertsAt = apiClock(e.Asked)
 		}
 		if e.Phone == "" {
 			d.ID = e.ID

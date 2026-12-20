@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use tokio::sync::watch;
@@ -112,6 +112,7 @@ pub struct Feed {
     clock: Arc<dyn Clock>,
     generation: Mutex<Generations>,
     nudges: watch::Sender<u64>,
+    checked: Mutex<HashMap<String, u64>>,
 }
 
 #[derive(Default)]
@@ -178,6 +179,7 @@ impl Feed {
             clock: Arc::new(Real),
             generation: Mutex::new(Generations::default()),
             nudges: watch::channel(0).0,
+            checked: Mutex::new(HashMap::new()),
         }
     }
 
@@ -202,7 +204,27 @@ impl Feed {
         self
     }
 
+    pub fn checks(&self) -> Vec<(String, u64)> {
+        let mut checks: Vec<(String, u64)> = self
+            .checked
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(fleet, at)| (fleet.clone(), *at))
+            .collect();
+        checks.sort();
+        checks
+    }
+
+    fn record_check(&self, fleet: &str) {
+        let at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        self.checked.lock().unwrap().insert(fleet.to_owned(), at);
+    }
+
     pub fn forget_cursor(&self, fleet: &str) {
+        self.checked.lock().unwrap().remove(fleet);
         let mut generation = self.generation.lock().unwrap();
         *generation.fleets.entry(fleet.to_owned()).or_default() += 1;
         if valid_fleet(fleet) {
@@ -211,6 +233,7 @@ impl Feed {
     }
 
     pub fn forget_cursors(&self) {
+        self.checked.lock().unwrap().clear();
         let mut generation = self.generation.lock().unwrap();
         generation.all += 1;
         let Ok(entries) = fs::read_dir(&self.dir) else {
@@ -341,6 +364,9 @@ impl Feed {
         };
         cycle.refused_before = false;
         cycle.name = Some(answer.fleet.name.clone());
+        if self.generation(cycle.fleet) == cycle.generation {
+            self.record_check(cycle.fleet);
+        }
         for alert in &answer.alerts {
             if self.generation(cycle.fleet) != cycle.generation {
                 return Step::Stop(Stop::Forgotten);
@@ -483,6 +509,10 @@ impl<C: CookieSource + Send + 'static, S: AlertSink + Send + 'static> Supervisor
 
     pub fn nudge(&self) {
         self.feed.nudge();
+    }
+
+    pub fn checks(&self) -> Vec<(String, u64)> {
+        self.feed.checks()
     }
 
     pub fn forget_all(&self) {

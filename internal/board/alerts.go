@@ -44,6 +44,11 @@ func (b *Board) alertFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if s, _ := ctx.Value(sessionKey{}).(session); s.Device != nil {
+		b.companions.mu.Lock()
+		b.companions.asked[s.Device.ID] = b.now()
+		b.companions.mu.Unlock()
+	}
 	stamp := r.Method == http.MethodGet
 	f, err := b.st.Fleet(ctx)
 	if err != nil {

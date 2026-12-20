@@ -101,6 +101,7 @@ type companions struct {
 	fails int
 	tries map[string]burst
 	seen  map[int64]time.Time
+	asked map[int64]time.Time
 }
 
 type pairResult int

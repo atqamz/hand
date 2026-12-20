@@ -570,6 +570,31 @@ pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_phone<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_checks<'local>(
+    mut unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) -> JString<'local> {
+    let answer = catch_unwind(AssertUnwindSafe(|| {
+        let core = core()?;
+        Some(serde_json::Value::Object(
+            core.alerts
+                .checks()
+                .into_iter()
+                .map(|(fleet, at)| (fleet, serde_json::Value::from(at)))
+                .collect(),
+        ))
+    }))
+    .ok()
+    .flatten();
+    unowned_env
+        .with_env_no_catch(|env| match answer {
+            Some(answer) => reply(env, answer),
+            None => Ok(JString::null()),
+        })
+        .resolve::<LogErrorAndDefault>()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_watch<'local>(
     _env: EnvUnowned<'local>,
     _class: JClass<'local>,
