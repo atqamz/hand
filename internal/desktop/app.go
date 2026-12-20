@@ -187,6 +187,7 @@ type App struct {
 	shotQueue []string
 	shotBusy  bool
 	shotGen   int
+	picSeq    int
 
 	Draft     string
 	TaskQuery string

@@ -169,19 +169,29 @@ class HandActivity : ComponentActivity() {
     )["$fleet/$ref", DecisionModel::class.java]
 
   @Composable
-  private fun Choice(fleet: String, ref: String, onOpen: (() -> Unit)?) {
+  private fun Choice(
+    fleet: String,
+    ref: String,
+    onTarget: (ThreadTarget) -> Unit,
+    onOpen: (() -> Unit)?
+  ) {
     val model = remember(fleet, ref) { choiceModel(fleet, ref) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.reload() }
-    ChoiceForm(ref, state, model::pick, model::edit, model::send, model::reload, onOpen)
+    ChoiceForm(ref, state, model::pick, model::edit, model::send, model::reload, fleet, onTarget, onOpen)
   }
 
   @Composable
-  private fun Decision(fleet: String, ref: String, onBack: () -> Unit) {
+  private fun Decision(
+    fleet: String,
+    ref: String,
+    onTarget: (ThreadTarget) -> Unit,
+    onBack: () -> Unit
+  ) {
     val model = remember(fleet, ref) { choiceModel(fleet, ref) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.reload() }
-    DecisionScreen(ref, state, onBack, model::pick, model::edit, model::send, model::reload)
+    DecisionScreen(ref, state, onBack, model::pick, model::edit, model::send, model::reload, fleet, onTarget)
   }
 
   private fun taskModel(fleet: String, ref: String): TaskModel =
@@ -597,6 +607,9 @@ class HandActivity : ComponentActivity() {
               phone = false
             }
             BackHandler(onBack = leave)
+            LaunchedEffect(state.phone != null) {
+              if (state.phone != null) model.checkApp()
+            }
             ThisPhoneScreen(
               thisPhone(state, BuildConfig.VERSION_NAME),
               leave,
@@ -676,7 +689,7 @@ class HandActivity : ComponentActivity() {
               }
             } else if (shown != null) {
               BackHandler { decision = null }
-              Decision(open.orEmpty(), shown) { decision = null }
+              Decision(open.orEmpty(), shown, target) { decision = null }
             } else if (reportRef != null) {
               BackHandler(onBack = back)
               holder.SaveableStateProvider("report:$open:$reportRef") {
@@ -775,7 +788,7 @@ class HandActivity : ComponentActivity() {
                       }
                     }
                   },
-                  choice = { ref -> Choice(open.orEmpty(), ref) { decision = ref } },
+                  choice = { ref -> Choice(open.orEmpty(), ref, target) { decision = ref } },
                   onSkills = { skills = open },
                   onAlerts = { alerts = open },
                   search = searchUi,

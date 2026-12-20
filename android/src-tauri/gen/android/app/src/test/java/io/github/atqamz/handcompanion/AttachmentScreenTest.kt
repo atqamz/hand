@@ -245,6 +245,31 @@ class AttachmentScreenTest {
   }
 
   @Test
+  fun aDocPictureIsAskedForByItsPathAndKeptApartFromTheInbox() = runBlocking {
+    val asked = mutableListOf<String>()
+    val loader =
+      AttachmentLoader(
+        { _, path ->
+          asked += path
+          inbox.file(FLEET, "/api/v1/inbox/$FIRST")
+        },
+        Dispatchers.Unconfined
+      )
+    assertNotNull(loader.picture(FLEET, "reports/t1/my pic.png"))
+    assertNotNull(loader.cachedPicture(FLEET, "reports/t1/my pic.png"))
+    assertNull(loader.cached(FLEET, "reports/t1/my pic.png"))
+    assertNotNull(loader.picture(FLEET, "reports/t1/my pic.png"))
+    assertEquals(listOf("/api/v1/doc/reports/t1/my%20pic.png?raw"), asked)
+  }
+
+  @Test
+  fun aDocPictureOverTheSizeLimitIsNotDecoded() = runBlocking {
+    val loader =
+      AttachmentLoader({ _, _ -> ByteArray(IMAGE_LIMIT.toInt() + 1) }, Dispatchers.Unconfined)
+    assertNull(loader.picture(FLEET, "reports/t1/big.png"))
+  }
+
+  @Test
   fun aNameIsEncodedAsOnePathSegment() = runBlocking {
     val loader = AttachmentLoader(inbox, Dispatchers.Unconfined)
     assertNull(loader.image(FLEET, "a b/../c?d"))

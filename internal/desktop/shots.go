@@ -94,7 +94,13 @@ func (a *App) pumpShots() {
 	a.offload(func() func() {
 		ctx, cancel := context.WithTimeout(a.Context, timeout)
 		defer cancel()
-		b, err := model.InboxBytes(ctx, fleet, name)
+		var b []byte
+		var err error
+		if rel, ok := strings.CutPrefix(name, pictureKey); ok {
+			b, err = model.DocBytes(ctx, fleet, rel)
+		} else {
+			b, err = model.InboxBytes(ctx, fleet, name)
+		}
 		var bmp *ui.Bitmap
 		if err == nil {
 			bmp, _ = shotDecode(b, room)

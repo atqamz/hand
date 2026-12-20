@@ -53,6 +53,7 @@ type APIMeta struct {
 	Version  string      `json:"version"`
 	Host     string      `json:"host"`
 	Features []string    `json:"features"`
+	Android  string      `json:"android_latest,omitempty"`
 	Sidecar  *APISidecar `json:"sidecar,omitempty"`
 }
 
@@ -185,6 +186,9 @@ func (h *Host) apiMeta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := APIMeta{Version: h.o.Version, Host: strings.TrimSpace(h.o.Name), Features: apiFeatures}
+	if h.o.Android != nil && peerOf(r) != nil {
+		out.Android = h.o.Android()
+	}
 	if h.o.Iroh != nil && peerOf(r) == nil {
 		st := h.o.Iroh()
 		out.Sidecar = &APISidecar{State: st.State, ID: st.ID, Relay: st.Relay, Reason: Scrub(st.Reason)}

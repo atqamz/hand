@@ -1,0 +1,32 @@
+package kit
+
+import "github.com/egoist/mygo/ui"
+
+const (
+	PictureWidth  = 480
+	PictureHeight = 360
+	PairWidth     = 280
+	PairHeight    = 210
+)
+
+func Picture(c *ui.Context, k Colors, key string, img ui.ImageSource, caption string, pair bool) (clicked bool) {
+	iw, ih := ui.ImageSize(img)
+	if iw <= 0 || ih <= 0 {
+		return false
+	}
+	w, h := float32(PictureWidth), float32(PictureHeight)
+	if pair {
+		w, h = PairWidth, PairHeight
+	}
+	scale := min(1, (w-2)/iw, (h-2)/ih)
+	ui.Column(c).Gap(Space4).MinWidth(0).Children(func() {
+		el := ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).Radius(RadiusMD).Border(1, k.Line).Background(k.Card).Clip().
+			Cursor(ui.CursorPointer).Label("Picture " + caption)
+		el.Children(func() { ui.Image(c, img).Size(iw*scale, ih*scale) })
+		clicked = el.Clicked()
+		if caption != "" {
+			ui.Text(c, caption).FontSize(Meta.Size).TextColor(k.Muted).MaxWidth(iw*scale + 2)
+		}
+	})
+	return clicked
+}

@@ -9,6 +9,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,7 +124,8 @@ data class FleetsState(
   val failure: SignOutFailure? = null,
   val notice: String? = null,
   val loaded: Boolean = false,
-  val phone: PhoneInfo? = null
+  val phone: PhoneInfo? = null,
+  val appLatest: String? = null
 ) {
   val rows get() = hosts.flatMap(HostGroup::rows)
 
@@ -325,6 +328,25 @@ class FleetsModel(
   }
 
   suspend fun refresh() = lock.withLock { round() }
+
+  suspend fun checkApp() {
+    val fleets = mutableState.value.phone?.hosts.orEmpty().mapNotNull { it.fleets.firstOrNull() }
+    val found =
+      coroutineScope {
+        fleets
+          .map { fleet ->
+            async {
+              try {
+                clients.getOrPut(fleet.id) { BoardClient(fleet.id, transport) }.meta().androidLatest
+              } catch (_: BoardError) {
+                null
+              }
+            }
+          }
+          .awaitAll()
+      }
+    mutableState.update { it.copy(appLatest = newestApp(found.filterNotNull())) }
+  }
 
   private suspend fun round() {
     val info = withContext(Dispatchers.IO) { phone() }

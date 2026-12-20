@@ -125,7 +125,7 @@ private fun ReportContent(
   val detail = state.detail ?: return
   val hand = LocalHand.current
   val report = detail.report
-  val blocks = remember(report.body) { markdown(reportRest(report.body)) }
+  val blocks = remember(report.body) { markdownWithPictures(reportRest(report.body)) }
   Column(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
       item(key = "head") { ReportHead(detail, fleet, onTarget) }

@@ -80,6 +80,15 @@ class ThisPhoneTest {
   }
 
   @Test
+  fun theUpdateLineShowsOnlyWhenTheHostsReleaseIsNewerThanTheApp() {
+    val base = state(phone = held(PairedFleet(ONE, "hand", 1)))
+    assertNull(thisPhone(base, "0.1.0").update)
+    assertNull(thisPhone(base.copy(appLatest = "0.1.0"), "0.1.0").update)
+    assertNull(thisPhone(base.copy(appLatest = "0.1.0"), "0.1.1").update)
+    assertEquals("0.1.1", thisPhone(base.copy(appLatest = "0.1.1"), "0.1.0").update)
+  }
+
+  @Test
   fun anAnswerThatIsNotTheCoresIsNoInfo() {
     for (text in listOf(null, "", "{}", "garbage", """{"hosts":[]}""")) {
       assertNull(text, phoneInfo(text))
