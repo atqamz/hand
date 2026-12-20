@@ -439,4 +439,17 @@ class ChatAttachTest {
     assertEquals(emptyList<Attached>(), decodeFiles("garbage", 1_000L, 100L))
     assertEquals(emptyList<Attached>(), decodeFiles("1000\n{not json", 1_000L, 100L))
   }
+
+  @Test
+  fun aPictureTooBigForMemoryIsOneErrorAndTheNextOneStillGoesUp() = runBlocking {
+    val uploads = Uploaded()
+    val model = chat(Posts(), uploads)
+    model.attachNow(listOf({ Picked("huge.jpg", -1L) { throw OutOfMemoryError() } }, pick("b.png")))
+    val state = model.state.value
+    assertEquals(listOf("b.png"), state.attached.map { it.label })
+    assertEquals(1, uploads.sent.size)
+    assertEquals(emptyList<String>(), state.uploading)
+    model.attachNow(listOf({ Picked("huge.jpg", -1L) { throw OutOfMemoryError() } }))
+    assertEquals("Could not read that picture.", model.state.value.attachError)
+  }
 }

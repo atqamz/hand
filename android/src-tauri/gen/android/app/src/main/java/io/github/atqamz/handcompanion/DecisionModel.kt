@@ -206,6 +206,8 @@ class DecisionModel(
       throw error
     } catch (_: Exception) {
       attachProblem("Could not read that picture.")
+    } catch (_: OutOfMemoryError) {
+      attachProblem("Could not read that picture.")
     } finally {
       mutableState.update { it.copy(uploading = it.uploading - label) }
     }

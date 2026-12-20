@@ -590,6 +590,8 @@ class ChatModel(
       throw error
     } catch (_: Exception) {
       mutableState.update { it.copy(attachError = "Could not read that file.") }
+    } catch (_: OutOfMemoryError) {
+      mutableState.update { it.copy(attachError = "Could not read that picture.") }
     } finally {
       mutableState.update { it.copy(uploading = it.uploading - label) }
     }

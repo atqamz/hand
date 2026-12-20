@@ -181,4 +181,27 @@ class DecisionPictureTest {
       board.bodies.single()
     )
   }
+
+  @Test
+  fun aPictureTooBigForMemoryIsOneSentenceAndTheNextOneStillGoesUp() = runBlocking {
+    val uploads = Pictures()
+    val model = model(PictureBoard(), uploads)
+    model.load()
+    model.checkPictures()
+    model.attachNow(listOf({ Picked("huge.jpg", -1L) { throw OutOfMemoryError() } }, pic("b.png")))
+    val state = model.state.value
+    assertEquals(listOf("b.png"), state.attached.map { it.label })
+    assertEquals(listOf("b.png"), uploads.names.toList())
+    assertEquals(emptyList<String>(), state.uploading)
+  }
+
+  @Test
+  fun aPictureTooBigForMemorySaysSo() = runBlocking {
+    val model = model(PictureBoard())
+    model.load()
+    model.checkPictures()
+    model.attachNow(listOf({ Picked("huge.jpg", -1L) { throw OutOfMemoryError() } }))
+    assertEquals("Could not read that picture.", model.state.value.attachError)
+    assertEquals(emptyList<Attached>(), model.state.value.attached)
+  }
 }
