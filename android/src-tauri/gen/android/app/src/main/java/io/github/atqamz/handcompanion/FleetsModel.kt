@@ -125,7 +125,8 @@ data class FleetsState(
   val notice: String? = null,
   val loaded: Boolean = false,
   val phone: PhoneInfo? = null,
-  val appLatest: String? = null
+  val appLatest: String? = null,
+  val checks: AlertChecks? = null
 ) {
   val rows get() = hosts.flatMap(HostGroup::rows)
 
@@ -230,6 +231,7 @@ class FleetsModel(
   private val hostForgetter: (String) -> Boolean = { true },
   private val signer: (String) -> SignOutResult = { SignOutResult.Done },
   private val dropped: (Set<String>) -> Unit = {},
+  private val checks: () -> AlertChecks? = { null },
   private val clock: () -> String = { hhmm(Date()) }
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(FleetsState())
@@ -351,6 +353,7 @@ class FleetsModel(
   private suspend fun round() {
     val info = withContext(Dispatchers.IO) { phone() }
     val unsaved = withContext(Dispatchers.IO) { unsaved() }
+    val seen = withContext(Dispatchers.IO) { checks() }
     val now = clock()
     val known = mutableState.value.rows.associateBy { it.id }
     val hosts = info?.hosts.orEmpty()
@@ -362,6 +365,7 @@ class FleetsModel(
         hosts = it.hosts.filter { group -> group.endpoint in order },
         loaded = it.loaded || hosts.isEmpty(),
         phone = info,
+        checks = seen,
         band = UNSAVED.takeIf { unsaved }
       )
     }

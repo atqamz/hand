@@ -123,13 +123,20 @@ fun thisPhone(state: FleetsState, app: String): ThisPhone {
       hosts.none { it.link == "connected" } -> "not connected"
       else -> "partly connected"
     }
+  val checked = state.checks?.let { hostChecks(info, it) }.orEmpty()
+  val stalled = notArriving(checked)
   val (alerts, detail) =
     when {
       state.alertsOff -> "Alerts are off" to "Allow notifications in Settings."
       fleets.isEmpty() -> "Alerts are off" to "No fleet is paired."
+      stalled != null -> "Alerts are not arriving" to stalled
       else ->
         "Alerts are on" to
-          "Hand is $link · watching ${fleets.size} fleet${if (fleets.size == 1) "" else "s"}"
+          listOfNotNull(
+              "Hand is $link · watching ${fleets.size} fleet${if (fleets.size == 1) "" else "s"}",
+              lastChecked(checked)
+            )
+            .joinToString("\n")
     }
   return ThisPhone(
     loaded = state.loaded,

@@ -67,10 +67,25 @@ class ManifestTest {
 
   @Test
   fun theAlarmReceiverIsPrivateAndTakesNoIntentFilter() {
-    val receiver = root.children("receiver").single()
-    assertTrue(receiver.named(".PollReceiver"))
+    val receiver = root.children("receiver").single { it.named(".PollReceiver") }
     assertEquals("false", receiver.getAttributeNS(ANDROID, "exported"))
     assertTrue(receiver.children("intent-filter").isEmpty())
+  }
+
+  @Test
+  fun theBootReceiverIsPrivateAndHearsOnlyBootAndUpdate() {
+    val receivers = root.children("receiver")
+    assertEquals(2, receivers.size)
+    val receiver = receivers.single { it.named(".BootReceiver") }
+    assertEquals("false", receiver.getAttributeNS(ANDROID, "exported"))
+    val actions =
+      receiver.children("intent-filter").single().children("action").map {
+        it.getAttributeNS(ANDROID, "name")
+      }
+    assertEquals(
+      setOf("android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED"),
+      actions.toSet()
+    )
   }
 
   @Test

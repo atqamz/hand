@@ -22,13 +22,19 @@ object Notifier {
     )
   }
 
-  fun permanent(context: Context): Notification =
+  fun permanent(context: Context, line: String? = null): Notification =
     NotificationCompat.Builder(context, Channels.SERVICE)
       .setSmallIcon(R.drawable.ic_stat)
       .setContentTitle("Hand is watching for alerts")
+      .setContentText(line)
       .setOngoing(true)
       .setContentIntent(open(context, null))
       .build()
+
+  fun refreshPermanent(context: Context, line: String?) {
+    context.getSystemService(NotificationManager::class.java)
+      .notify(SERVICE_ID, permanent(context, line))
+  }
 
   fun post(context: Context, spec: NoticeSpec): Boolean {
     val manager = context.getSystemService(NotificationManager::class.java)

@@ -42,14 +42,16 @@ private fun state(
   rows: List<FleetRow> = emptyList(),
   phone: PhoneInfo? = null,
   band: Band? = null,
-  alertsOff: Boolean = false
+  alertsOff: Boolean = false,
+  checks: AlertChecks? = null
 ) =
   FleetsState(
     listOf(HostGroup(ENDPOINT, HOST, NAME, rows, band.takeIf { it != UNSAVED })),
     band.takeIf { it == UNSAVED },
     alertsOff,
     loaded = true,
-    phone = phone
+    phone = phone,
+    checks = checks
   )
 
 class ThisPhoneTest {
@@ -174,6 +176,39 @@ class ThisPhoneTest {
       assertEquals("Alerts are off", it.alerts)
       assertEquals("No fleet is paired.", it.alertsDetail)
     }
+  }
+
+  @Test
+  fun theAlertsLineShowsTheLastCheckAndSaysSoAfterThirtyMinutesWithoutOne() {
+    val one = held(PairedFleet(ONE, "a", 0))
+    val noon = Instant.parse("2026-12-20T12:00:00Z").toEpochMilli()
+    val minute = 60 * 1000L
+    fun phone(checks: AlertChecks) = thisPhone(state(phone = one, checks = checks), "0.2.0")
+
+    phone(AlertChecks(mapOf(ONE to noon - 2 * minute), noon - 90 * minute, noon)).let {
+      assertEquals("Alerts are on", it.alerts)
+      assertEquals(
+        "Hand is connected · watching 1 fleet\nLast checked 11:58",
+        it.alertsDetail
+      )
+    }
+    phone(AlertChecks(mapOf(ONE to noon - 29 * minute), null, noon)).let {
+      assertEquals("Alerts are on", it.alerts)
+    }
+    phone(AlertChecks(mapOf(ONE to noon - 30 * minute), null, noon)).let {
+      assertEquals("Alerts are not arriving", it.alerts)
+      assertEquals("No check reached $NAME since 11:30 in 30 minutes.", it.alertsDetail)
+    }
+    phone(AlertChecks(emptyMap(), noon - 45 * minute, noon)).let {
+      assertEquals("Alerts are not arriving", it.alerts)
+      assertEquals("No check reached $NAME since 11:15 in 30 minutes.", it.alertsDetail)
+    }
+    phone(AlertChecks(emptyMap(), noon - 5 * minute, noon)).let {
+      assertEquals("Alerts are on", it.alerts)
+      assertEquals("Hand is connected · watching 1 fleet", it.alertsDetail)
+    }
+    thisPhone(state(phone = one, alertsOff = true, checks = AlertChecks(emptyMap(), noon - 45 * minute, noon)), "0.2.0")
+      .let { assertEquals("Alerts are off", it.alerts) }
   }
 
   @Test
