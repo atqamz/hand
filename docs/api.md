@@ -86,7 +86,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `GET /api/v1/meta` | `Meta`: Hand's version, the `features` list and the sidecar's state; host level | none; what a client checks before it shows a feature |
 | `POST /api/v1/inbox` | `InboxFile`: the stored file's inbox `name`, `label`, `kind` and `size`; see [Attachments](#attachments) | the composer's paperclip, drop and paste |
 | `POST /api/v1/message` | the same `Timeline` the GET returns, after the message; takes `attachments`, a list of inbox names | the composer |
-| `POST /api/v1/decision/{dN}/answer` | the same `DecisionDetail` the GET returns, after the answer | the decision's answer form |
+| `POST /api/v1/decision/{dN}/answer` | the same `DecisionDetail` the GET returns, after the answer; takes `attachments`, a list of inbox names | the decision's answer form |
 | `POST /api/v1/report/{rN}/ack` | the same `ReportDetail` the GET returns, after the ack | the report's Ack |
 | `POST /api/v1/phone/app` | the same `Phone`, with a new app link showing | the Desktop Companion page's Pair the Hand app, and `hand companion link` |
 | `POST /api/v1/phone/revoke` | the same `Phone`, with `revoke`: the fleets the revoke reached and those it did not | the Desktop Companion page's Revoke and Revoke everywhere |
@@ -457,11 +457,11 @@ A client that shows the fleet status re-reads `GET /api/v1/status` after a messa
 {"choice": "1. Yes, keep it", "note": "the docs keep the old name"}
 ```
 
-`choice` is an option's `value` from the decision detail; `note` is the operator's note. Either may be empty, though an option marked `other` needs a note. Send one JSON object under 64 KiB: a second object or trailing text is refused before the board changes anything. The board trims both and stores `choice`, a blank line, then `note`. `answered_by` is `operator (desktop)` for the host's session and `phone (<device name>)` for a paired Companion.
+`choice` is an option's `value` from the decision detail; `note` is the operator's note. Either may be empty, though an option marked `other` needs a note. `attachments` is optional, a list of inbox names as `POST /api/v1/inbox` answered them, with the grammar and the refusals of [Attachments](#attachments) for `POST /api/v1/message`: the board checks every name before it changes anything, puts each file into the note as the message does (an `[attachment N]` becomes `[image N: PATH]` or `[file N: PATH]`, and a file no token names gets a line after the note), and the supervisor reads the answer with them. A picture alone is an answer. A host that lists no `answer_attachments` in `meta.features` ignores the field and stores the answer without the files, so a client offers the picture only when the name is listed. Send one JSON object under 64 KiB: a second object or trailing text is refused before the board changes anything. The board trims both and stores `choice`, a blank line, then `note`. `answered_by` is `operator (desktop)` for the host's session and `phone (<device name>)` for a paired Companion.
 
-- `400 bad_request`: an empty answer, an `other` option with no note, or a body that is not a JSON object.
-- `404 not_found`: an unknown ref.
-- `409 conflict`: the decision is no longer open.
+- `400 bad_request`: an empty answer, an `other` option with no note, a body that is not a JSON object, or an `attachments` name that is not one an upload could have answered.
+- `404 not_found`: an unknown ref, or an attachment that is not in `inbox/`.
+- `409 conflict`: the decision is no longer open. This is the answer to a retry: the first request stored the answer once, a second one with the same body changes nothing and adds no event, so a client that lost the connection reads the decision and treats `409` as "already answered".
 - `200` with the updated `DecisionDetail`.
 
 ### Acknowledging a report
@@ -592,7 +592,7 @@ The call is idempotent: a record that is already gone is success, so two racing 
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["alerts", "events", "fleets", "history", "host", "links", "mcp", "pair", "phone", "skills", "skills_manage", "skills_sync"],
+    "features": ["alerts", "answer_attachments", "events", "fleets", "history", "host", "links", "mcp", "pair", "phone", "skills", "skills_manage", "skills_sync"],
     "android_latest": "0.1.1"
   }
 }
@@ -607,7 +607,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["alerts", "events", "fleets", "history", "host", "links", "mcp", "pair", "phone", "skills", "skills_manage", "skills_sync"],
+    "features": ["alerts", "answer_attachments", "events", "fleets", "history", "host", "links", "mcp", "pair", "phone", "skills", "skills_manage", "skills_sync"],
     "sidecar": {"state": "ready", "id": "9f2c…(64 hex characters)", "relay": "https://relay.example"}
   }
 }
@@ -618,6 +618,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
 | Feature | Means |
 |---|---|
 | `alerts` | `GET /api/v1/alerts` |
+| `answer_attachments` | `attachments` in the body of `POST /api/v1/decision/{ref}/answer` |
 | `events` | `GET /api/v1/events`, the change stream |
 | `fleets` | `GET /api/v1/fleets` |
 | `history` | `GET /api/v1/history/search` and `GET /api/v1/history/{ref}` |

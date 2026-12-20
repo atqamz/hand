@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -728,6 +729,89 @@ func TestAPITaskDetailListsTheAttachedFilesWithoutAHostPath(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), fx.options.Home) {
 		t.Error("the task detail names the host folder")
+	}
+}
+
+func TestAPIAnswerAttachments(t *testing.T) {
+	for _, c := range []struct {
+		what, choice, note string
+		files              []string
+		want               func(lines []string) string
+	}{
+		{"option, note and picture", "1. Yes, keep it", "like this", []string{"shot.png"},
+			func(l []string) string { return "1. Yes, keep it\n\nlike this\n" + l[0] }},
+		{"option and picture", "1. Yes, keep it", "", []string{"shot.png"},
+			func(l []string) string { return "1. Yes, keep it\n\n" + l[0] }},
+		{"picture alone", "", "", []string{"shot.png"},
+			func(l []string) string { return l[0] }},
+		{"a token and a file", "2. No, rename it", "see [attachment 1], then", []string{"shot.png", "report.pdf"},
+			func(l []string) string { return "2. No, rename it\n\nsee " + l[0] + ", then\n" + l[1] }},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			fx := apiInboxFixture(t)
+			h := fx.handler()
+			var lines, names []string
+			for _, orig := range c.files {
+				data := pngBytes
+				if orig != "shot.png" {
+					data = []byte(anyFiles[orig])
+				}
+				got := apiStored(t, h, orig, data)
+				lines, names = append(lines, "["+got.Kind+" "+strconv.Itoa(len(names)+1)+": "+filepath.Join(fx.options.Home, "inbox", got.Name)+"]"), append(names, got.Name)
+			}
+			body := map[string]any{"choice": c.choice, "note": c.note, "attachments": names}
+			_, got := apiBody[board.APIDecisionDetail](t, apiPost(t, h, "/api/v1/decision/d1/answer", body, token, true))
+			if want := c.want(lines); got.Decision.Status != "answered" || got.Decision.Answer != want {
+				t.Fatalf("the decision = %q (%s), want %q", got.Decision.Answer, got.Decision.Status, want)
+			}
+			if bytes.Contains(mustJSON(t, got), []byte(`"attachments"`)) {
+				t.Errorf("the decision answers a field the API does not define")
+			}
+			retry := testAPIError(t, apiPost(t, h, "/api/v1/decision/d1/answer", body, token, true), http.StatusConflict, "conflict")
+			if strings.Contains(retry.Message, fx.options.Home) {
+				t.Errorf("the retry names the host folder: %q", retry.Message)
+			}
+			d, err := fx.st.Decision(context.Background(), 1)
+			if err != nil || d.Answer != got.Decision.Answer {
+				t.Fatalf("a retry changed the stored answer: %q, %v", d.Answer, err)
+			}
+			events, err := fx.st.RecentEventsOf(context.Background(), []string{"decision.answered"}, 10)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("a retry stored the answer %d times: %v", len(events), err)
+			}
+		})
+	}
+}
+
+func TestAPIAnswerRefusesAnAttachmentBeforeAnswering(t *testing.T) {
+	fx := apiInboxFixture(t)
+	h := fx.handler()
+	home := fx.options.Home
+	for _, c := range []struct {
+		what   string
+		names  []string
+		status int
+		code   string
+	}{
+		{"a name that is not in the inbox", []string{"20261101-050000-9-gone.png"}, 404, "not_found"},
+		{"the host path the page writes", []string{filepath.Join(home, "inbox", "20261101-050000-9-gone.png")}, 400, "bad_request"},
+		{"a path out of the inbox", []string{"../hand.db"}, 400, "bad_request"},
+		{"an empty name", []string{""}, 400, "bad_request"},
+	} {
+		rec := apiPost(t, h, "/api/v1/decision/d1/answer", map[string]any{"choice": "1. Yes, keep it", "attachments": c.names}, token, true)
+		if e := testAPIError(t, rec, c.status, c.code); strings.Contains(e.Message, home) {
+			t.Errorf("%s: the refusal leaks: %q", c.what, e.Message)
+		}
+	}
+	for _, raw := range []string{`{"choice":"1. Yes, keep it","attachments":"x"}`, `{"choice":"1. Yes, keep it","attachments":[1]}`} {
+		testAPIError(t, apiPostRaw(t, h, "/api/v1/decision/d1/answer", raw, token, true), http.StatusBadRequest, "bad_request")
+	}
+	testAPIError(t, apiPost(t, h, "/api/v1/decision/d1/answer", map[string]any{"attachments": []string{}}, token, true), http.StatusBadRequest, "bad_request")
+	if d, err := fx.st.Decision(context.Background(), 1); err != nil || d.Status != state.DecisionOpen {
+		t.Fatalf("a refused answer changed the decision: %+v, %v", d, err)
+	}
+	if got := inboxFiles(t, home); len(got) != 0 {
+		t.Fatalf("a refused answer left files: %v", got)
 	}
 }
 
