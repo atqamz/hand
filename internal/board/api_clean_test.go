@@ -2,10 +2,12 @@ package board_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,12 +56,24 @@ func TestAPIAttemptCleanGuardsTheDirtyList(t *testing.T) {
 	if fresh.Dirty.Total != 61 || fresh.Dirty.Digest == digest {
 		t.Fatalf("dirty = %+v", fresh.Dirty)
 	}
-	env, done := apiBody[board.APIAttemptDetail](t, apiPost(t, h, "/api/v1/attempt/a1/clean", map[string]any{"discard": true, "digest": fresh.Dirty.Digest}, token, true))
+	rec := apiPost(t, h, "/api/v1/attempt/a1/clean", map[string]any{"discard": true, "digest": fresh.Dirty.Digest}, token, true)
+	env, done := apiBody[board.APIAttemptDetail](t, rec)
 	if want := [][]string{{"attempt", "clean", "--discard", "a1"}}; fmt.Sprint(calls) != fmt.Sprint(want) {
 		t.Fatalf("control called %q, want %q", calls, want)
 	}
-	if env.Receipt != "Cleaned a1" || done.Attempt.CleanedAt == "" || done.Dirty != nil {
+	if env.Receipt != "Cleaned a1" || done.Attempt.CleanedAt == "" || done.Attempt.Kept != "" || done.Dirty != nil {
 		t.Fatalf("receipt %q, attempt %+v, dirty %+v", env.Receipt, done.Attempt, done.Dirty)
+	}
+	var raw struct {
+		Data struct {
+			Attempt map[string]any `json:"attempt"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := raw.Data.Attempt["kept"]; present {
+		t.Fatalf("kept is still sent after a clean:\n%s", rec.Body)
 	}
 	_, st := apiInto[board.APIStatus](t, h, "/api/v1/status")
 	for _, n := range st.Needs.Items {
@@ -69,5 +83,33 @@ func TestAPIAttemptCleanGuardsTheDirtyList(t *testing.T) {
 	}
 	if st.Needs.ClearedToday != 1 {
 		t.Fatalf("cleared_today = %d, want 1", st.Needs.ClearedToday)
+	}
+}
+
+func TestAPIDirtyListIsAnArrayWhenTheWorktreeIsMissing(t *testing.T) {
+	fx := newFixture(t)
+	ctx := context.Background()
+	a := attempt(t, fx.st, active(t, fx.st, "Fix login").ID, state.AttemptStopped, "stopped by operator")
+	if err := fx.st.KeepAttempt(ctx, a.ID, "it has uncommitted changes"); err != nil {
+		t.Fatal(err)
+	}
+	fx.options.Dirty = func(context.Context, int64) ([]string, error) { return nil, nil }
+	h := fx.handler()
+	rec := request(h, "GET", "/api/v1/attempt/a1", nil, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET attempt = %d:\n%s", rec.Code, rec.Body.String())
+	}
+	var env struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(env.Data), `"paths":[]`) || strings.Contains(string(env.Data), `"paths":null`) {
+		t.Fatalf("missing-worktree dirty list is not an empty array: %s", env.Data)
+	}
+	_, got := apiInto[board.APIAttemptDetail](t, h, "/api/v1/attempt/a1")
+	if got.Dirty == nil || got.Dirty.Paths == nil || len(got.Dirty.Paths) != 0 || got.Dirty.Total != 0 {
+		t.Fatalf("dirty = %+v", got.Dirty)
 	}
 }

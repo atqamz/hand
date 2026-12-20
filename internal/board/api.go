@@ -2326,7 +2326,9 @@ func dirtyDigest(lines []string) string {
 }
 
 func apiDirty(lines []string) *APIDirty {
-	return &APIDirty{Paths: slices.Clone(lines[:min(len(lines), maxDirtyPaths)]), Total: len(lines), Digest: dirtyDigest(lines)}
+	paths := make([]string, min(len(lines), maxDirtyPaths))
+	copy(paths, lines)
+	return &APIDirty{Paths: paths, Total: len(lines), Digest: dirtyDigest(lines)}
 }
 
 func (b *Board) apiDecisionData(ctx context.Context, id int64) (APIDecisionDetail, error) {
@@ -2680,7 +2682,9 @@ func apiAttempt(a state.Attempt) APIAttempt {
 		CreatedAt: a.CreatedAt,
 		EndedAt:   a.EndedAt,
 		CleanedAt: a.CleanedAt,
-		Kept:      a.Kept,
+	}
+	if a.CleanedAt == "" {
+		out.Kept = a.Kept
 	}
 	if a.Continues != 0 {
 		out.Continues = state.AttemptRef(a.Continues)

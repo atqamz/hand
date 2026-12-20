@@ -1179,7 +1179,7 @@ func fileCount(n int) string {
 }
 
 func keptReason(need Need, d AttemptDetail) string {
-	if d.Attempt.Ref == need.Attempt && d.Attempt.Kept != "" {
+	if d.Attempt.Ref == need.Attempt && d.Attempt.CleanedAt == "" && d.Attempt.Kept != "" {
 		return d.Attempt.Kept
 	}
 	return strings.TrimPrefix(need.Title, "Worktree kept: ")

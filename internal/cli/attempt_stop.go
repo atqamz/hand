@@ -264,7 +264,7 @@ func worktreeDirty(st *state.Store) func(context.Context, int64) ([]string, erro
 			return nil, err
 		}
 		if _, err := os.Stat(a.Worktree); errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
+			return []string{}, nil
 		} else if err != nil {
 			return nil, err
 		}

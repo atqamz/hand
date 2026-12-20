@@ -149,3 +149,14 @@ func TestAskingTheSupervisorToSettleFillsTheComposer(t *testing.T) {
 		t.Fatal("asking the supervisor cleaned the worktree")
 	}
 }
+
+func TestAStaleKeptTicketIgnoresTheCleanedAttemptsKeptReason(t *testing.T) {
+	f := keptFixture(t, dirtyThree())
+	d := f.attemptRefs["a2"]
+	d.Attempt.CleanedAt = "2026-11-01T05:00:00Z"
+	d.Attempt.Kept = "a newer reason"
+	f.attemptRefs["a2"] = d
+	tt := darkTester(newApp(t, f), false)
+	mustText(t, tt, keptReason, "Clean worktree")
+	mustNotText(t, tt, "a newer reason")
+}
