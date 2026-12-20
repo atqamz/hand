@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/atqamz/hand/internal/cli"
+	"github.com/atqamz/hand/internal/state"
 )
 
 type exportManifestRead struct {
@@ -548,7 +549,7 @@ func TestFleetExportRefusesANonEmptyOrInsideDirectory(t *testing.T) {
 	}
 	importExec(t, home, `PRAGMA user_version = 24`)
 	oldOut := filepath.Join(t.TempDir(), "old-schema")
-	if _, errOut, code := h.run("fleet", "export", "--out", oldOut); code != 2 || !strings.Contains(errOut, "schema 24") || !strings.Contains(errOut, "older than this hand reads") || !strings.Contains(errOut, "28 to 32") {
+	if _, errOut, code := h.run("fleet", "export", "--out", oldOut); code != 2 || !strings.Contains(errOut, "schema 24") || !strings.Contains(errOut, "older than this hand reads") || !strings.Contains(errOut, fmt.Sprintf("%d to %d", state.MinSchemaVersion, state.SchemaVersion)) {
 		t.Fatalf("old schema: code=%d stderr=%q", code, errOut)
 	}
 	if _, err := os.Lstat(oldOut); !os.IsNotExist(err) {

@@ -34,32 +34,35 @@ func (a Alert) Delay() (time.Duration, bool) {
 }
 
 func (s *Store) RecordAlert(ctx context.Context, kind, ref, text, link string) error {
-	now := s.now().UTC()
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`DELETE FROM alert WHERE at < ?`, now.Add(-AlertKeep).Format(time.RFC3339Nano)); err != nil {
-			return err
-		}
-		var task sql.NullInt64
-		if len(ref) > 1 {
-			var q string
-			switch ref[0] {
-			case 't':
-				q = `SELECT id FROM task WHERE id = ?`
-			case 'd':
-				q = `SELECT task_id FROM decision WHERE id = ?`
-			case 'a':
-				q = `SELECT task_id FROM attempt WHERE id = ?`
-			}
-			if id, err := strconv.ParseInt(ref[1:], 10, 64); q != "" && err == nil {
-				if err := tx.QueryRow(q, id).Scan(&task); err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return err
-				}
-			}
-		}
-		_, err := tx.Exec(`INSERT INTO alert(at, kind, ref, task_id, text, link) VALUES (?, ?, ?, ?, ?, ?)`,
-			now.Format(time.RFC3339Nano), kind, ref, task, cleanDeviceText(text, MaxAlertText), link)
+		_, err := insertAlert(tx, s.now().UTC(), sql.NullInt64{}, kind, ref, text, link)
 		return err
 	})
+}
+
+func insertAlert(tx *sql.Tx, now time.Time, eventSeq sql.NullInt64, kind, ref, text, link string) (sql.Result, error) {
+	if _, err := tx.Exec(`DELETE FROM alert WHERE at < ?`, now.Add(-AlertKeep).Format(time.RFC3339Nano)); err != nil {
+		return nil, err
+	}
+	var task sql.NullInt64
+	if len(ref) > 1 {
+		var q string
+		switch ref[0] {
+		case 't':
+			q = `SELECT id FROM task WHERE id = ?`
+		case 'd':
+			q = `SELECT task_id FROM decision WHERE id = ?`
+		case 'a':
+			q = `SELECT task_id FROM attempt WHERE id = ?`
+		}
+		if id, err := strconv.ParseInt(ref[1:], 10, 64); q != "" && err == nil {
+			if err := tx.QueryRow(q, id).Scan(&task); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+		}
+	}
+	return tx.Exec(`INSERT INTO alert(at, kind, ref, task_id, text, link, event_seq) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_seq) DO NOTHING`,
+		now.Format(time.RFC3339Nano), kind, ref, task, cleanDeviceText(text, MaxAlertText), link, eventSeq)
 }
 
 func (s *Store) LatestAlertSeq(ctx context.Context) (int64, error) {
@@ -109,4 +112,48 @@ func (s *Store) AckAlerts(ctx context.Context, upTo int64) error {
 		_, err := tx.Exec(`UPDATE alert SET acked_at = ? WHERE seq <= ? AND fetched_at != '' AND acked_at = ''`, s.stamp(), upTo)
 		return err
 	})
+}
+
+var AlertEventKinds = []string{"decision.asked", "attempt.exited", "attempt.interrupted", "attempt.failed"}
+
+func (s *Store) AlertEventsAfterCursor(ctx context.Context, limit int) ([]Event, error) {
+	window := s.now().UTC().Add(-AlertWindow).Format(time.RFC3339Nano)
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE alert_cursor SET event_seq = max(event_seq, COALESCE((SELECT max(seq) FROM event WHERE at < ?), 0))`, window)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	var after int64
+	if err := s.db.QueryRowContext(ctx, `SELECT event_seq FROM alert_cursor`).Scan(&after); err != nil {
+		return nil, err
+	}
+	return s.EventsAfter(ctx, after, AlertEventKinds, limit)
+}
+
+func (s *Store) RecordEventAlert(ctx context.Context, seq int64, kind, ref, text, link string) (bool, error) {
+	var inserted bool
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := insertAlert(tx, s.now().UTC(), sql.NullInt64{Int64: seq, Valid: true}, kind, ref, text, link)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		inserted = n > 0
+		if err != nil {
+			return err
+		}
+		return advanceAlertCursor(tx, seq)
+	})
+	return inserted, err
+}
+
+func (s *Store) SkipAlertEvent(ctx context.Context, seq int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error { return advanceAlertCursor(tx, seq) })
+}
+
+func advanceAlertCursor(tx *sql.Tx, seq int64) error {
+	_, err := tx.Exec(`UPDATE alert_cursor SET event_seq = max(event_seq, ?)`, seq)
+	return err
 }
