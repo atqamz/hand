@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func moveFixture(t *testing.T, s *Store, old, tilde string) {
@@ -202,6 +204,97 @@ func TestMoveHomeRollsBackACellAddedAfterTheScan(t *testing.T) {
 	}
 	if n != 0 {
 		t.Fatalf("move event count = %d", n)
+	}
+}
+
+func TestMoveHomeKeepsTheOldProjectNameRefForLaterColumns(t *testing.T) {
+	parent := t.TempDir()
+	setUserHome(t, parent)
+	old := filepath.Join(parent, "old")
+	s := openAt(t, old)
+	ctx := context.Background()
+	if _, err := s.CreateFleet(ctx, "fleet"); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := json.Marshal(map[string]string{"repo": old})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO project(name, repo, created_at, settings) VALUES (?, ?, ?, ?)`,
+		old+"/proj", old+"/repo", "2026-09-26T00:00:00Z", string(settings)); err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(parent, "new")
+	plan, err := s.PlanHome(ctx, old, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planRefs := map[string]string{}
+	for _, c := range plan.Cells {
+		if c.Table == "project" {
+			planRefs[c.Column] = c.Ref
+		}
+	}
+	for _, column := range []string{"name", "repo", "settings"} {
+		if planRefs[column] != old+"/proj" {
+			t.Fatalf("dry-run project.%s ref = %q, want %q (cells %+v)", column, planRefs[column], old+"/proj", plan.Cells)
+		}
+	}
+	rep, err := s.MoveHome(ctx, old, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := map[string]string{}
+	for _, c := range rep.Cells {
+		if c.Table == "project" {
+			refs[c.Column] = c.Ref
+		}
+	}
+	for column, want := range map[string]string{
+		"name":     old + "/proj",
+		"repo":     to + "/proj",
+		"settings": to + "/proj",
+	} {
+		if refs[column] != want {
+			t.Fatalf("project.%s ref = %q, want %q (cells %+v)", column, refs[column], want, rep.Cells)
+		}
+	}
+	var name, repo, gotSettings string
+	if err := s.db.QueryRowContext(ctx, `SELECT name, repo, settings FROM project`).Scan(&name, &repo, &gotSettings); err != nil {
+		t.Fatal(err)
+	}
+	if name != to+"/proj" || repo != to+"/repo" || gotSettings == "" {
+		t.Fatalf("project row = %q %q %q", name, repo, gotSettings)
+	}
+}
+
+func TestMoveHomeReportsTheFirstConstraintFailureInColumnOrder(t *testing.T) {
+	parent := t.TempDir()
+	setUserHome(t, parent)
+	old := filepath.Join(parent, "fleet")
+	s := openAt(t, old)
+	ctx := context.Background()
+	if _, err := s.CreateFleet(ctx, "fleet"); err != nil {
+		t.Fatal(err)
+	}
+	to := old + "x"
+	limit := utf8.RuneCountInString(old)
+	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`CREATE TABLE c(id INTEGER PRIMARY KEY, a TEXT CHECK(length(a) <= %d), b TEXT CHECK(length(b) <= %d))`, limit, limit)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO c(id, a, b) VALUES (1, 'ok', ?), (2, ?, 'ok')`, old, old); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.MoveHome(ctx, old, to)
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "rewriting c.a of rowid 2") || !strings.Contains(err.Error(), "length(a)") {
+		t.Fatalf("err = %v", err)
+	}
+	var a1, b1, a2, b2 string
+	if err := s.db.QueryRowContext(ctx, `SELECT a, b, (SELECT a FROM c WHERE id = 2), (SELECT b FROM c WHERE id = 2) FROM c WHERE id = 1`).Scan(&a1, &b1, &a2, &b2); err != nil {
+		t.Fatal(err)
+	}
+	if a1 != "ok" || b1 != old || a2 != old || b2 != "ok" {
+		t.Fatalf("failed move changed c: (%q,%q) (%q,%q)", a1, b1, a2, b2)
 	}
 }
 
