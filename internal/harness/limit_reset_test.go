@@ -58,15 +58,21 @@ func TestLimitUntilReadsTheResetOfEachHarnessInUTC(t *testing.T) {
 }
 
 func TestLimitUntilSaysUnknownWhenTheLineHasNoReadableTime(t *testing.T) {
-	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	for _, tc := range []struct{ name, screen string }{
-		{"copilot", "● Session limit reached. Increase or unset the session limit to continue.\n❯\n"},
-		{"commandcode", "  Usage limit reached\n❯ Ask your question...\n"},
-		{"commandcode", "⚠ Error: Insufficient credits for Opus.\n"},
-		{"claude", "  ⎿  You've hit your session limit · resets soon (Asia/Jakarta)\n> "},
-		{"claude", "  ⎿  You've hit your session limit · resets 6:10am (Nowhere/Land)\n> "},
-		{"claude", "  ⎿  You've hit your session limit · resets 13:10am (Asia/Jakarta)\n> "},
+	fallback := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ name, screen, now string }{
+		{"copilot", "● Session limit reached. Increase or unset the session limit to continue.\n❯\n", ""},
+		{"commandcode", "  Usage limit reached\n❯ Ask your question...\n", ""},
+		{"commandcode", "⚠ Error: Insufficient credits for Opus.\n", ""},
+		{"claude", "  ⎿  You've hit your session limit · resets soon (Asia/Jakarta)\n> ", ""},
+		{"claude", "  ⎿  You've hit your session limit · resets 6:10am (Nowhere/Land)\n> ", ""},
+		{"claude", "  ⎿  You've hit your session limit · resets 13:10am (Asia/Jakarta)\n> ", ""},
+		{"claude", "  ⎿  You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)\n> ", "2026-12-20T10:00:00Z"},
+		{"claude", "  ⎿  You've hit your weekly limit · resets Jan 2, 5pm (Asia/Jakarta)\n> ", "2026-08-01T00:00:00Z"},
 	} {
+		now := fallback
+		if tc.now != "" {
+			now, _ = time.Parse(time.RFC3339, tc.now)
+		}
 		line, ok := LimitAt(tc.name, tc.screen, time.UTC, now)
 		if !ok || strings.Contains(line, resetMark) {
 			t.Errorf("%s %q: line %q, %v; want a line with no reset time", tc.name, tc.screen, line, ok)

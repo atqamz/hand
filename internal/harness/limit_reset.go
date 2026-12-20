@@ -13,11 +13,11 @@ import (
 const resetMark = " (~"
 
 var (
-	resetStamp   = lazy.MustCompile(`\(~([0-9T:.+-]+Z)\)$`)
-	resetClock   = lazy.MustCompile(`(?i)(?:resets|try again at)\s+(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:,|\s+at)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b(?:\s*\(([A-Za-z0-9_+/-]+)\))?`)
-	resetAfter   = lazy.MustCompile(`(?i)Resets\s+in\s+(\w+)`)
-	resetMonths  = "janfebmaraprmayjunjulaugsepoctnovdec"
-	resetPastCut = 180 * 24 * time.Hour
+	resetStamp      = lazy.MustCompile(`\(~([0-9T:.+-]+Z)\)$`)
+	resetClock      = lazy.MustCompile(`(?i)(?:resets|try again at)\s+(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:,|\s+at)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b(?:\s*\(([A-Za-z0-9_+/-]+)\))?`)
+	resetAfter      = lazy.MustCompile(`(?i)Resets\s+in\s+(\w+)`)
+	resetMonths     = "janfebmaraprmayjunjulaugsepoctnovdec"
+	resetYearWindow = 8 * 24 * time.Hour
 )
 
 func LimitUntil(name, line string, loc *time.Location, now time.Time) (time.Time, bool) {
@@ -92,9 +92,13 @@ func clockReset(line string, loc *time.Location, now time.Time) (time.Time, bool
 		t, _ := firstAfter(at(year, month, day), now)
 		return t.UTC(), true
 	}
-	t, _ := firstAfter(at(year, month, day), now)
-	if t.Before(now.Add(-resetPastCut)) {
-		t, _ = firstAfter(at(year+1, month, day), now)
+	t, ok := firstAfter(at(year, month, day), now)
+	if !ok {
+		next, _ := firstAfter(at(year+1, month, day), now)
+		if next.Sub(now) > resetYearWindow {
+			return time.Time{}, false
+		}
+		t = next
 	}
 	return t.UTC(), true
 }
