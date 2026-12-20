@@ -123,7 +123,10 @@ func TestCommandCodeExitFiresAPendingResetBeforeNotingItsLimit(t *testing.T) {
 	}
 	eventually(t, func() bool { return exited(term) })
 	fx.rt.srv.Publish("terminal.exited", map[string]any{"pane_id": term.pane, "terminal_id": term.id, "server_generation": fx.rt.srv.Generation(), "detail": map[string]any{"exit_code": 5, "signal": nil}})
-	eventually(t, func() bool { return woken(fx, "limit.reset") && woken(fx, "attempt.limited") })
+	eventually(t, func() bool {
+		out := fx.h.ok("wait", "--after", "0", "--timeout", "1ms")
+		return strings.Contains(out, ",limit.reset,") && strings.Contains(out, "a2: rate limited")
+	})
 	out := fx.h.ok("wait", "--after", "0", "--timeout", "1ms")
 	if strings.Index(out, ",limit.reset,") > strings.Index(out, "a2: rate limited") {
 		t.Fatalf("limit.reset was not recorded before the commandcode attempt.limited:\n%s", out)
