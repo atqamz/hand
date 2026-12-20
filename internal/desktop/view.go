@@ -542,6 +542,7 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette) {
 		}
 		page.Children(func() {
 			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
+				a.limitCards(c, p)
 				switch {
 				case a.Err != "" && !a.errScreen:
 					a.errorCard(c, p)
@@ -569,6 +570,7 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 			if a.Screen == BoardScreen {
 				a.openCard(c, p)
 			}
+			a.limitCards(c, p)
 			switch {
 			case a.Err != "" && !a.errScreen:
 				a.errorCard(c, p)
