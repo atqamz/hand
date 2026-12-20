@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -50,17 +51,77 @@ type Decision struct {
 	AnsweredBy string
 	CreatedAt  string
 	ClosedAt   string
+	PR         PRApproval
 }
 
-const decisionSelect = `SELECT id, task_id, question, status, answer, answered_by, created_at, closed_at FROM decision`
+type PRApproval struct {
+	URL      string
+	Head     string
+	Checks   string
+	Approve  string
+	Override bool
+}
+
+const (
+	ChecksGreen   = "green"
+	ChecksRed     = "red"
+	ChecksRunning = "running"
+	ChecksNone    = "none"
+)
+
+var prHead = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+var prApprove = regexp.MustCompile(`^([0-9]+|[A-Z])$`)
+
+func (p PRApproval) Set() bool { return p.URL != "" }
+
+func (p PRApproval) Short() string { return ShortHead(p.Head) }
+
+func ShortHead(head string) string {
+	if len(head) > 7 {
+		return head[:7]
+	}
+	return head
+}
+
+func (p PRApproval) validate() error {
+	switch {
+	case !p.Set():
+		if p != (PRApproval{}) {
+			return fmt.Errorf("%w: a pull request approval needs the URL", ErrInvalid)
+		}
+		return nil
+	case strings.ContainsAny(p.URL, " \t\r\n") || strings.HasPrefix(p.URL, "-"):
+		return fmt.Errorf("%w: pull request URL must be one address", ErrInvalid)
+	case !prHead.MatchString(p.Head):
+		return fmt.Errorf("%w: pull request head must be a full commit hash", ErrInvalid)
+	case p.Checks != ChecksGreen && p.Checks != ChecksRed && p.Checks != ChecksRunning && p.Checks != ChecksNone:
+		return fmt.Errorf("%w: pull request checks must be green, red, running or none", ErrInvalid)
+	case !prApprove.MatchString(p.Approve):
+		return fmt.Errorf("%w: approving option must be an option number or capital letter", ErrInvalid)
+	case p.Override && p.Checks == ChecksGreen:
+		return fmt.Errorf("%w: checks are green, so there is no hold to override", ErrInvalid)
+	}
+	return nil
+}
+
+const decisionSelect = `SELECT id, task_id, question, status, answer, answered_by, created_at, closed_at, pr_url, pr_head, pr_checks, pr_approve, pr_override FROM decision`
 
 func scanDecision(row scanner) (Decision, error) {
 	var d Decision
-	err := row.Scan(&d.ID, &d.TaskID, &d.Question, &d.Status, &d.Answer, &d.AnsweredBy, &d.CreatedAt, &d.ClosedAt)
+	err := row.Scan(&d.ID, &d.TaskID, &d.Question, &d.Status, &d.Answer, &d.AnsweredBy, &d.CreatedAt, &d.ClosedAt,
+		&d.PR.URL, &d.PR.Head, &d.PR.Checks, &d.PR.Approve, &d.PR.Override)
 	return d, err
 }
 
 func (s *Store) Ask(ctx context.Context, taskID int64, question string) (Decision, error) {
+	return s.AskPR(ctx, taskID, question, PRApproval{})
+}
+
+func (s *Store) AskPR(ctx context.Context, taskID int64, question string, pr PRApproval) (Decision, error) {
+	if err := pr.validate(); err != nil {
+		return Decision{}, err
+	}
 	question = strings.TrimSpace(question)
 	if question == "" || utf8.RuneCountInString(question) > MaxQuestion {
 		return Decision{}, fmt.Errorf("%w: question must be 1-%d characters", ErrInvalid, MaxQuestion)
@@ -68,13 +129,13 @@ func (s *Store) Ask(ctx context.Context, taskID int64, question string) (Decisio
 	if utf8.RuneCountInString(Decision{Question: question}.firstLine()) > MaxHeadline {
 		return Decision{}, fmt.Errorf("%w: the question's first line is its headline; keep it within %d characters and put the details below it", ErrInvalid, MaxHeadline)
 	}
-	d := Decision{TaskID: taskID, Question: question, Status: DecisionOpen, CreatedAt: s.stamp()}
+	d := Decision{TaskID: taskID, Question: question, Status: DecisionOpen, CreatedAt: s.stamp(), PR: pr}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if err := requireOpenTask(tx, taskID); err != nil {
 			return err
 		}
-		res, err := tx.Exec(`INSERT INTO decision(task_id, question, status, created_at) VALUES (?, ?, ?, ?)`,
-			d.TaskID, d.Question, d.Status, d.CreatedAt)
+		res, err := tx.Exec(`INSERT INTO decision(task_id, question, status, created_at, pr_url, pr_head, pr_checks, pr_approve, pr_override) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			d.TaskID, d.Question, d.Status, d.CreatedAt, pr.URL, pr.Head, pr.Checks, pr.Approve, pr.Override)
 		if err != nil {
 			return err
 		}
