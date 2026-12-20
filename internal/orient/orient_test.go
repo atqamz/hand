@@ -1184,7 +1184,7 @@ func TestShortFromAFarBehindCursorStillListsTheReportAndTheDecision(t *testing.T
 		"open_decisions[1]{id,task,question}:\n  d1,t1,Keep cookie name?\n",
 		"unacked_reports[1]{id,attempt,status,summary}:\n  r1,a1,done,Fixed it\n",
 		"  t1,hand,Task 0,active,none,a1 running,r1 done,1\n",
-		"  " + strconv.FormatInt(cursor, 10) + ",decision.asked,t1\n",
+		"  " + strconv.FormatInt(cursor, 10) + ",decision.asked,t1,\"\"\n",
 		"more: rows were cut; run `hand orient`",
 	} {
 		if !strings.Contains(out, want) {

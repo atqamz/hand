@@ -347,6 +347,11 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 				return err
 			}
 		}
+		if to == StatusDone || to == StatusAbandoned {
+			if err := wakeWaiters(tx, id, now); err != nil {
+				return err
+			}
+		}
 		if releases {
 			if err := withdrawOpen(tx, id, now); err != nil {
 				return err

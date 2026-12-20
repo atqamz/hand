@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
 )
 
 const (
@@ -28,6 +30,8 @@ type Report struct {
 	CreatedAt string
 	AckedAt   string
 	AckedBy   string
+	Next      string
+	UntilAt   string
 }
 
 func (r Report) Summary() string {
@@ -46,11 +50,11 @@ type ReportFilter struct {
 	Oldest    bool
 }
 
-const reportSelect = `SELECT id, COALESCE(attempt_id, 0), task_id, status, body, created_at, acked_at, acked_by FROM report`
+const reportSelect = `SELECT id, COALESCE(attempt_id, 0), task_id, status, body, created_at, acked_at, acked_by, next, until_at FROM report`
 
 func scanReport(row scanner) (Report, error) {
 	var r Report
-	err := row.Scan(&r.ID, &r.AttemptID, &r.TaskID, &r.Status, &r.Body, &r.CreatedAt, &r.AckedAt, &r.AckedBy)
+	err := row.Scan(&r.ID, &r.AttemptID, &r.TaskID, &r.Status, &r.Body, &r.CreatedAt, &r.AckedAt, &r.AckedBy, &r.Next, &r.UntilAt)
 	return r, err
 }
 
@@ -115,10 +119,27 @@ func (s *Store) AddTaskReport(ctx context.Context, taskID int64, status, body st
 }
 
 func (s *Store) AddReport(ctx context.Context, attemptID int64, status, body string) (Report, error) {
+	return s.AddReportNext(ctx, attemptID, status, body, "", time.Time{})
+}
+
+func (s *Store) AddReportNext(ctx context.Context, attemptID int64, status, body, next string, until time.Time) (Report, error) {
 	if err := checkReport(status, body); err != nil {
 		return Report{}, err
 	}
-	r := Report{AttemptID: attemptID, Status: status, Body: body, CreatedAt: s.stamp()}
+	if next != "" {
+		var err error
+		if next, err = ParseNext(next); err != nil {
+			return Report{}, err
+		}
+	}
+	who, other := nextWho(next)
+	if !until.IsZero() && who != NextOutside {
+		return Report{}, fmt.Errorf("%w: --until needs --next outside", ErrInvalid)
+	}
+	r := Report{AttemptID: attemptID, Status: status, Body: body, CreatedAt: s.stamp(), Next: next}
+	if !until.IsZero() {
+		r.UntilAt = until.UTC().Format(time.RFC3339)
+	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		a, err := getAttempt(tx, attemptID)
 		if err != nil {
@@ -128,17 +149,77 @@ func (s *Store) AddReport(ctx context.Context, attemptID int64, status, body str
 			return fmt.Errorf("%w: attempt %s is %s; only a running attempt can report", ErrConflict, AttemptRef(attemptID), a.Status)
 		}
 		r.TaskID = a.TaskID
-		res, err := tx.Exec(`INSERT INTO report(attempt_id, task_id, status, body, created_at) VALUES (?, ?, ?, ?, ?)`,
-			r.AttemptID, r.TaskID, r.Status, r.Body, r.CreatedAt)
+		if other != 0 {
+			if other == a.TaskID {
+				return fmt.Errorf("%w: --next task:%s names this attempt's own task", ErrInvalid, TaskRef(other))
+			}
+			var one int
+			if err := tx.QueryRow(`SELECT 1 FROM task WHERE id = ?`, other).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%w: task %s", ErrNotFound, TaskRef(other))
+			} else if err != nil {
+				return err
+			}
+		}
+		res, err := tx.Exec(`INSERT INTO report(attempt_id, task_id, status, body, created_at, next, until_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			r.AttemptID, r.TaskID, r.Status, r.Body, r.CreatedAt, r.Next, r.UntilAt)
 		if err != nil {
 			return err
 		}
 		if r.ID, err = res.LastInsertId(); err != nil {
 			return err
 		}
-		return emit(tx, r.CreatedAt, "attempt.reported", r.TaskID, AttemptRef(attemptID)+": "+ReportRef(r.ID)+" "+status)
+		if !until.IsZero() && status == ReportProgress {
+			booked, err := s.bookUntil(tx, r, until)
+			if err != nil {
+				return err
+			}
+			if !booked {
+				r.UntilAt = ""
+				if _, err := tx.Exec(`UPDATE report SET until_at = '' WHERE id = ?`, r.ID); err != nil {
+					return err
+				}
+			}
+		}
+		rule := ""
+		if next != "" || status != ReportProgress {
+			f, err := reportFacts(tx, a.TaskID, status, next, r.UntilAt, true)
+			if err != nil {
+				return err
+			}
+			rule, _ = Decide(f)
+		}
+		return emitRule(tx, r.CreatedAt, "attempt.reported", r.TaskID, AttemptRef(attemptID)+": "+ReportRef(r.ID)+" "+status, rule)
 	})
 	return r, err
+}
+
+func (s *Store) bookUntil(tx *sql.Tx, r Report, until time.Time) (bool, error) {
+	note := ReportRef(r.ID) + " waits"
+	if sum := strings.Join(strings.Fields(strings.Map(func(c rune) rune {
+		if unicode.IsControl(c) {
+			return ' '
+		}
+		return c
+	}, r.Summary())), " "); sum != "" {
+		note += ": " + sum
+	}
+	if rs := []rune(note); len(rs) > 150 {
+		note = string(rs[:150])
+	}
+	t, err := newTimer(TimerSpec{At: until, TaskID: r.TaskID, Note: note, Waits: true}, s.now())
+	if err != nil {
+		return false, err
+	}
+	if err := cancelWaits(tx, r.TaskID, r.CreatedAt); err != nil {
+		return false, err
+	}
+	if err := s.armTimer(tx, &t); err != nil {
+		if errors.Is(err, ErrConflict) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Store) AckReport(ctx context.Context, id int64, by string) (Report, error) {
@@ -283,11 +364,11 @@ func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError strin
 		}
 		prefix := AttemptRef(attemptID) + ": %"
 		var id int64
-		var status string
-		err = tx.QueryRow(`SELECT id, status FROM report WHERE attempt_id = ? AND EXISTS (
+		var status, next, untilAt string
+		err = tx.QueryRow(`SELECT id, status, next, until_at FROM report WHERE attempt_id = ? AND EXISTS (
 			SELECT 1 FROM event WHERE kind = 'attempt.reported' AND detail LIKE ?
 			AND seq > COALESCE((SELECT MAX(seq) FROM event WHERE kind IN ('attempt.quiet', 'attempt.idle') AND detail LIKE ?), 0)
-		) ORDER BY id DESC LIMIT 1`, attemptID, prefix, prefix).Scan(&id, &status)
+		) ORDER BY id DESC LIMIT 1`, attemptID, prefix, prefix).Scan(&id, &status, &next, &untilAt)
 		switch {
 		case err == nil:
 			detail = "turn ended; reported " + ReportRef(id) + " " + status
@@ -312,10 +393,21 @@ func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError strin
 			}
 		}
 		kind = "attempt.quiet"
-		if last.Kind == "attempt.quiet" || last.Kind == "attempt.idle" || last.Kind == "attempt.reported" && !strings.HasSuffix(last.Detail, " "+ReportProgress) {
+		if last.Kind == "attempt.quiet" || last.Kind == "attempt.idle" || last.Kind == "attempt.reported" && last.Wakes() {
 			kind = "attempt.idle"
 		}
-		return emit(tx, s.stamp(), kind, a.TaskID, AttemptRef(attemptID)+": "+detail)
+		rule := ""
+		if kind == "attempt.quiet" && apiError == "" {
+			f, err := reportFacts(tx, a.TaskID, status, next, untilAt, false)
+			if err != nil {
+				return err
+			}
+			var wake bool
+			if rule, wake = Decide(f); !wake {
+				kind = "attempt.idle"
+			}
+		}
+		return emitRule(tx, s.stamp(), kind, a.TaskID, AttemptRef(attemptID)+": "+detail, rule)
 	})
 	return kind, detail, err
 }

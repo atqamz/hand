@@ -337,6 +337,8 @@ Hand ends a worker in three places: `hand attempt stop aN`; a `hand` command or 
 
 The supervisor writes its own report on a task that never had an attempt, such as a drafted document, with `hand report add --task tN --status STATUS` (schema 30). The report has no attempt (`attempt: none` in the CLI, an empty `attempt` in the API) and records the event `task.reported`, which does not wake the supervisor. It is refused when `--attempt` is also given, when the task has any attempt, whatever its status, and from inside a Hand worktree: a worker reports only on its own attempt. `hand task show`, `hand report list` and `hand orient` show it, `hand report ack rN` acknowledges it, and `hand task done` waits for that like any report. It is informational: a task is never **closable** by a report without an attempt. A supervisor task that carries paperwork should carry such a report, so that `hand task show` is not empty; `hand task done` on a task with no attempt and no report prints a `note` and still finishes it.
 
+A worker says whose turn comes next with `hand report add --next WHO [--until TIME]` (schema 35), where `WHO` is `supervisor`, `operator`, `task:tN`, `outside` or `none`. Hand stores it on the report as `next` and `until_at`, shows it in `hand report show`, and uses it only to decide whether an event wakes the supervisor, as [Wake rule](#wake-rule) says. `--until` takes an RFC 3339 time and goes only with `--next outside`; a `progress` report with it arms a **wait** (a `--waits` [timer](#timer)) on the task, due at that time, which must be 1 minute to 30 days ahead; a later `--next outside --until` report replaces the wait, and the task's next attempt cancels it. `--next task:tN` names another task of the fleet, never the report's own. The supervisor's `--task` report takes neither. Without `--next`, a report works as before.
+
 | Status | Meaning |
 |---|---|
 | `progress` | a milestone; work goes on |
@@ -479,12 +481,30 @@ The wake kinds are:
 | `decision.answered` | the operator answered a decision |
 | `supervisor.stalled` | the supervisor idles with unwatched work; the detail names the tasks and the idle time |
 | `timer.fired` | a timer came due; the detail is `wN`, how late it fired when that is a minute or more, and its note |
+| `report.due` | the task a report named with `--next task:tN` finished (`done` or `abandoned`) while the reporting attempt still runs; the detail is `aN: rM waited on tN` |
 
-A `progress` report never wakes the supervisor on its own; `attempt.limited` wakes it unless the wake leaves it out, as described below. A `progress` report rides in the next wake with an event that does, or goes out once 50 such reports wait. `attempt.idle` and `attempt.long` are not wake kinds: neither wakes the supervisor. `attempt.idle` sends no desktop or notify-command alert; `attempt.long` still sends its alert and the Board lists it as a long-turn item, and the event stays in the timeline, so `hand orient --since` shows the long turn after another wake.
+A `progress` report without `--next` never wakes the supervisor on its own (with `--next`, see [Wake rule](#wake-rule)); `attempt.limited` wakes it unless the wake leaves it out, as described below. A `progress` report rides in the next wake with an event that does, or goes out once 50 such reports wait. `attempt.idle` and `attempt.long` are not wake kinds: neither wakes the supervisor. `attempt.idle` sends no desktop or notify-command alert; `attempt.long` still sends its alert and the Board lists it as a long-turn item, and the event stays in the timeline, so `hand orient --since` shows the long turn after another wake.
 
 A wake leaves out what the supervisor already handled: an `attempt.blocked` or `attempt.quiet` of an attempt that is no longer running when the wake goes out, an `attempt.limited`, or an `attempt.quiet` with `api error`, of an attempt that is stopped or cleaned (an exit or an interruption not yet cleaned keeps the limit line and its reset time in the wake), and an `attempt.exited`, `attempt.interrupted` or `attempt.failed` of an attempt already cleaned. The events stay in the timeline. `hand wait` leaves them out the same way.
 
 Wakes reach the managed supervisor through the watcher, so `hand watch` must run for the fleet.
+
+### Wake rule
+
+A pure function over stored facts, `state.Decide`, decides whether a report or a turn end wakes the supervisor. The first rule that matches wins, the event stores its name in `event.rule`, and `hand orient` prints it in a `rule` column beside the events when any shows one. A value it does not know gives `unsure`.
+
+| Rule | Fact | Result |
+|---|---|---|
+| `stuck` | the report is `stuck`, or `--next supervisor` | wake |
+| `done` | the report is `done` | wake |
+| `asked` | `--next operator` and the task has an open decision | no wake: `decision.answered` wakes |
+| `unasked` | `--next operator` and no open decision | wake |
+| `task` | `--next task:tN` and tN is still `inbox` or `active` | no wake: `report.due` wakes when tN becomes `done` or `abandoned` |
+| `until` | `--next outside` and the wait for `--until` is armed | no wake: `timer.fired` wakes at that time |
+| `working` | `progress` with `--next none` while the turn still runs | no wake |
+| `unsure` | anything else | wake |
+
+The function runs twice. A report that names a `--next`, or is `done` or `stuck`, runs it as `attempt.reported` is recorded, with the turn running, and stores the rule on that event; a `progress` report without `--next` stores none and wakes nobody, as before. Then it runs where the watcher records the end of the turn, with the newest report of that turn, and a no-wake result records `attempt.idle` instead of `attempt.quiet`, with the rule. A turn end after a report that already woke the supervisor is `attempt.idle` as before. A turn end that finds `api error` or a refusal, a blocked screen, a usage limit, an exit and an operator message are not decided by this table and wake as before.
 
 ### Unwatched and stalled
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/state"
@@ -25,7 +24,7 @@ func wakeEvents(ctx context.Context, st *state.Store, after int64) ([]state.Even
 }
 
 func wakes(e state.Event) bool {
-	return e.Kind != "attempt.reported" || !strings.HasSuffix(e.Detail, " "+state.ReportProgress)
+	return e.Kind != "attempt.reported" || e.Wakes()
 }
 
 func init() {
