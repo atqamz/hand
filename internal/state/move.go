@@ -608,7 +608,7 @@ func moveScanColumns(ctx context.Context, q moveWriter, cols []moveTextColumn, f
 					value := moveValue(raw)
 					column := table.columns[ci]
 					ref := r.ref
-					if refs != nil {
+					if apply && refs != nil {
 						if renamed, ok := refs[r.rowid]; ok {
 							ref = renamed
 						}
@@ -619,7 +619,7 @@ func moveScanColumns(ctx context.Context, q moveWriter, cols []moveTextColumn, f
 						out, a, t = rewriteHome(out, from, to, home)
 						absolute, tilde = absolute+a, tilde+t
 					}
-					if column == "name" && refs != nil && out != value {
+					if apply && column == "name" && refs != nil && out != value {
 						refs[r.rowid] = out
 					}
 					if out != value {

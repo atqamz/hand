@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func moveFixture(t *testing.T, s *Store, old, tilde string) {
@@ -224,6 +225,21 @@ func TestMoveHomeKeepsTheOldProjectNameRefForLaterColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	to := filepath.Join(parent, "new")
+	plan, err := s.PlanHome(ctx, old, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planRefs := map[string]string{}
+	for _, c := range plan.Cells {
+		if c.Table == "project" {
+			planRefs[c.Column] = c.Ref
+		}
+	}
+	for _, column := range []string{"name", "repo", "settings"} {
+		if planRefs[column] != old+"/proj" {
+			t.Fatalf("dry-run project.%s ref = %q, want %q (cells %+v)", column, planRefs[column], old+"/proj", plan.Cells)
+		}
+	}
 	rep, err := s.MoveHome(ctx, old, to)
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +278,7 @@ func TestMoveHomeReportsTheFirstConstraintFailureInColumnOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	to := old + "x"
-	limit := len(old)
+	limit := utf8.RuneCountInString(old)
 	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`CREATE TABLE c(id INTEGER PRIMARY KEY, a TEXT CHECK(length(a) <= %d), b TEXT CHECK(length(b) <= %d))`, limit, limit)); err != nil {
 		t.Fatal(err)
 	}
