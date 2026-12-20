@@ -54,7 +54,6 @@ type watcher struct {
 	limited  int64
 	alerted  int64
 	turns    map[int64]*turn
-	asked    int64
 	eventSeq int64
 	pending  sync.WaitGroup
 	warned   atomic.Bool
@@ -174,10 +173,9 @@ func cmdWatch(r *runner, args []string) error {
 		clickStop()
 		w.pending.Wait()
 	}()
-	if w.asked, err = st.LastEventSeq(ctx); err != nil {
+	if w.eventSeq, err = st.LastEventSeq(ctx); err != nil {
 		return err
 	}
-	w.eventSeq = w.asked
 	for ctx.Err() == nil {
 		err := w.session(ctx)
 		if errors.Is(err, luvus.ErrIncompatible) {
@@ -316,7 +314,7 @@ func (w *watcher) session(ctx context.Context) error {
 				continue
 			}
 			w.eventSeq = seq
-			if err := w.decisions(sctx); err != nil {
+			if err := w.alertEvents(sctx); err != nil {
 				return err
 			}
 			w.deliver(sctx, c, caps)
@@ -479,46 +477,73 @@ func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capa
 		if !now.Live() {
 			delete(w.seen, a.ID)
 			w.r.screens.take(a.ID)
-			ref := state.AttemptRef(a.ID)
-			w.alert(ctx, "attempt."+now.Status, ref, ref+" "+now.Status+": "+now.Reason)
 		}
 	}
-	if err := w.decisions(ctx); err != nil {
+	if err := w.alertEvents(ctx); err != nil {
 		return err
 	}
 	w.deliver(ctx, c, caps)
 	return nil
 }
 
-func (w *watcher) decisions(ctx context.Context) error {
+func (w *watcher) alertEvents(ctx context.Context) error {
 	for {
-		events, err := w.st.EventsAfter(ctx, w.asked, []string{"decision.asked"}, wakeBatch)
+		events, err := w.st.AlertEventsAfterCursor(ctx, wakeBatch)
 		if err != nil {
 			return err
 		}
 		for _, e := range events {
-			id, err := parseID("d", e.Detail)
-			if err != nil {
-				w.asked = e.Seq
-				w.say("decision alert: " + err.Error())
-				continue
-			}
-			d, err := w.st.Decision(ctx, id)
-			if errors.Is(err, state.ErrNotFound) {
-				w.asked = e.Seq
-				w.say("decision alert: " + err.Error())
-				continue
-			}
+			kind, ref, text, skip, err := w.eventAlert(ctx, e)
 			if err != nil {
 				return err
 			}
-			w.asked = e.Seq
-			w.alert(ctx, e.Kind, e.Detail, state.TaskRef(e.TaskID)+" decision: "+d.Headline())
+			if skip != "" {
+				w.say(skip)
+				if err := w.st.SkipAlertEvent(ctx, e.Seq); err != nil {
+					return err
+				}
+				continue
+			}
+			if !w.notify {
+				w.say(text)
+				if err := w.st.SkipAlertEvent(ctx, e.Seq); err != nil {
+					return err
+				}
+				continue
+			}
+			inserted, err := w.st.RecordEventAlert(ctx, e.Seq, kind, ref, text, w.appURL(ctx, ref))
+			if err != nil {
+				w.say("alert feed: " + err.Error())
+				return nil
+			}
+			if inserted {
+				w.say(text)
+				w.send(ctx, kind, ref, text)
+			}
 		}
 		if len(events) < wakeBatch {
 			return nil
 		}
 	}
+}
+
+func (w *watcher) eventAlert(ctx context.Context, e state.Event) (kind, ref, text, skip string, err error) {
+	if e.Kind == "decision.asked" {
+		id, err := parseID("d", e.Detail)
+		if err != nil {
+			return "", "", "", "decision alert: " + err.Error(), nil
+		}
+		d, err := w.st.Decision(ctx, id)
+		if errors.Is(err, state.ErrNotFound) {
+			return "", "", "", "decision alert: " + err.Error(), nil
+		}
+		if err != nil {
+			return "", "", "", "", err
+		}
+		return e.Kind, e.Detail, state.TaskRef(e.TaskID) + " decision: " + d.Headline(), "", nil
+	}
+	ref, reason, _ := strings.Cut(e.Detail, ": ")
+	return e.Kind, ref, ref + " " + strings.TrimPrefix(e.Kind, "attempt.") + ": " + reason, "", nil
 }
 
 func (w *watcher) deliver(ctx context.Context, c luvus.Client, caps luvus.Capabilities) {
@@ -928,6 +953,10 @@ func (w *watcher) alert(ctx context.Context, kind, ref, text string) {
 	if err := w.st.RecordAlert(ctx, kind, ref, text, w.appURL(ctx, ref)); err != nil {
 		w.say("alert feed: " + err.Error())
 	}
+	w.send(ctx, kind, ref, text)
+}
+
+func (w *watcher) send(ctx context.Context, kind, ref, text string) {
 	name, args, extra := w.notifier(ctx, kind, ref, text)
 	bin, err := harness.LookPath(name, w.r.env.Getenv("PATH"))
 	if err != nil {
