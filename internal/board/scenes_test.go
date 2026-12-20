@@ -77,8 +77,12 @@ func sceneHome(t *testing.T, id string) string {
 }
 
 func openNow(t *testing.T, id string) *state.Store {
+	return openClock(t, id, func() time.Time { return frozen.Add(-20 * time.Minute) })
+}
+
+func openClock(t *testing.T, id string, now func() time.Time) *state.Store {
 	path := filepath.Join(t.TempDir(), "hand.db")
-	st, err := state.Open(path, func() time.Time { return frozen.Add(-20 * time.Minute) })
+	st, err := state.Open(path, now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,10 +2,12 @@ package board_test
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/board"
+	"github.com/atqamz/hand/internal/state"
 )
 
 func TestAPIStatusListsUsageLimits(t *testing.T) {
@@ -34,5 +36,31 @@ func TestAPIStatusListsUsageLimits(t *testing.T) {
 	}
 	if l := byHarness["codex"]; l.Provider != "openai" || l.Until != "" {
 		t.Fatalf("codex limit = %+v", l)
+	}
+}
+
+func TestAPIStatusCursorMovesWhenALimitExpires(t *testing.T) {
+	clock := frozen
+	fx := newFixture(t)
+	fx.st = openClock(t, "f00000000e0aa", func() time.Time { return clock })
+	fx.options.Now = func() time.Time { return clock }
+	fx.options.Controls = true
+	fx.options.Base = ""
+	fx.options.Tick = apiTick
+	fx.supervisor(t, state.AttemptRunning, "gen-1")
+	h := fx.handler()
+	until := frozen.Add(time.Hour)
+	if _, err := fx.st.NoteSupervisorLimited(context.Background(), 1, "claude", "anthropic", "You've hit your session limit", until); err != nil {
+		t.Fatal(err)
+	}
+	env, got := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if len(got.Limits) != 1 {
+		t.Fatalf("limits = %#v", got.Limits)
+	}
+	clock = until.Add(time.Minute)
+	nextTick()
+	rec := pollCursor(t, h, "/api/v1/status", env.Cursor)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("old cursor after the limit expired = %d, want 200:\n%s", rec.Code, rec.Body.String())
 	}
 }

@@ -33,6 +33,7 @@ type version struct {
 	boot        int64
 	old         string
 	day         string
+	limits      string
 }
 
 type sharedVersion struct {
@@ -166,6 +167,11 @@ func (b *Board) version(ctx context.Context) (version, error) {
 	if v.alerts, err = b.st.LatestAlertSeq(ctx); err != nil {
 		return v, err
 	}
+	limits, err := b.apiLimits(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.limits = fmt.Sprint(limits)
 	v.old = b.artifactWarning()
 	v.links = b.linkDigest()
 	live, err := b.st.LiveAttempts(ctx)
