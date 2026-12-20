@@ -53,12 +53,13 @@ func cmdDoctor(r *runner, args []string) error {
 	doctorHand(&d, &c, path)
 	r.doctorGit(ctx, &d, &c, path)
 	installed := 0
+	var tools []tool
 	for _, name := range state.Harnesses {
 		if name == "commandcode" && runtime.GOOS == "windows" {
 			c.add("harness commandcode", "info", harness.CommandCodeWindows)
 			continue
 		}
-		_, err := harness.Find(name, harness.EnvOf(r.env.Getenv))
+		bin, err := harness.Find(name, harness.EnvOf(r.env.Getenv))
 		var batch *harness.BatchFileError
 		if errors.As(err, &batch) {
 			c.add("harness "+name, "warn", err.Error())
@@ -67,9 +68,14 @@ func cmdDoctor(r *runner, args []string) error {
 			continue
 		}
 		installed++
+		tools = append(tools, tool{name, bin})
 		c.add("harness "+name, "ok", "")
 		c.add("models "+name, "info", r.modelSummary(name))
 	}
+	if bin, err := harness.Find("gh", harness.EnvOf(r.env.Getenv)); err == nil {
+		tools = append(tools, tool{"gh", bin})
+	}
+	r.doctorSignedIn(ctx, &c, tools)
 	if installed == 0 {
 		names := state.Harnesses
 		if runtime.GOOS == "windows" {
@@ -83,6 +89,9 @@ func cmdDoctor(r *runner, args []string) error {
 			c.add("systemd", "ok", "")
 		} else {
 			c.add("systemd", "info", "no systemd user session: Hand starts the board, the watchers and Luvus as detached processes")
+		}
+		if r.headless() {
+			r.doctorHeadless(ctx, &c)
 		}
 	}
 	if runtime.GOOS == "windows" {

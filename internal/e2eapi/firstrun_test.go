@@ -136,6 +136,9 @@ func cliChecks(t *testing.T, b *box) made {
 	for _, name := range []string{"luvus pin", "hand.version", "schema", "fleet", "routing.json", "memory", "project alpha", "project beta"} {
 		equal(t, state(name), "ok", "hand doctor: "+name+" is ok")
 	}
+	for _, name := range harnesses {
+		equal(t, state("signed in "+name), "(absent)", "hand doctor: there is no signed in row for "+name+" without it")
+	}
 	equal(t, state("mcp sets"), "info", "hand doctor: mcp sets is information only while the fleet has no set")
 	equal(t, state("mcp secrets"), "(absent)", "hand doctor: there is no mcp secrets row without a set")
 	if !win {

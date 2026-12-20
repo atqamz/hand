@@ -629,7 +629,7 @@ func fakeBin(t *testing.T) string {
 		return m
 	}
 	for name, listing := range map[string]string{"claude": "on -p", "codex": "on debug", "opencode": "on models"} {
-		params := map[string]string{"on --version": "fake 1.0\n", listing: "", "on api": "", "sleep": "300s"}
+		params := map[string]string{"on --version": "fake 1.0\n", listing: "", "on api": "", "on auth": "", "on login": "", "sleep": "300s"}
 		if name == "codex" {
 			params["codexmcp"] = "1"
 		}

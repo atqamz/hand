@@ -1,5 +1,6 @@
 README.md
 docs/install.md
+docs/second-host.md
 docs/update.md
 docs/platforms.md
 docs/board.md
