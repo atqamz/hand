@@ -1,6 +1,7 @@
 package desktop_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -84,17 +85,101 @@ func TestEnterOnAFocusedPagerButtonPressesItAndDoesNotAlsoToggleTheNeed(t *testi
 	mustNotText(t, tt, "Ticket 1 of 4")
 }
 
-func TestPagingOntoATicketThatTakesNoBodyKeepsTheFocusThereForTheNextKey(t *testing.T) {
+func TestPagingSkipsATicketThatTakesNoBodyAndKeepsTheTriageOpen(t *testing.T) {
 	inert := desktop.Need{Kind: "worker", Ref: "a9", Title: "Worker a9", Word: "WORKER", Tone: "fail"}
 	tt := newTester(newApp(t, withItems(t, reportAged("r1", time.Hour), inert, reportAged("r2", 2*time.Hour))))
 	mustText(t, tt, "Ticket 1 of 3", "Body of r1")
 	click(t, tt, "Next")
 	tt.Frame()
-	mustNotText(t, tt, "Body of r1")
-	mustNotText(t, tt, "Triage")
+	mustText(t, tt, "Ticket 3 of 3", "Body of r2")
+	tt.Key(0, ui.KeyJ)
+	tt.Frame()
+	mustText(t, tt, "Ticket 1 of 3", "Body of r1")
+}
+
+var supervisorKinds = []struct {
+	need     desktop.Need
+	label    string
+	controls []string
+}{
+	{desktop.Need{Kind: "nosup", Title: "Work is waiting for a supervisor", Word: "NO SUPERVISOR", Tone: "wait"},
+		"Work is waiting for a supervisor", []string{"New session"}},
+	{desktop.Need{Kind: "stalled", Ref: "s1", Title: "Supervisor idle 1h with 2 active tasks and no running attempt", Word: "STALLED", Tone: "wait"},
+		"Supervisor idle 1h with 2 active tasks and no running attempt", []string{"Message the supervisor", "Interrupt"}},
+	{desktop.Need{Kind: "limited", Ref: "s1", Word: "LIMITED", Tone: "wait"},
+		"Limited · s1", []string{"The supervisor hit its usage limit.", "claude sonnet", "Switch model"}},
+	{desktop.Need{Kind: "artifacts", Title: "reports/ and shots/ hold 2.1 GB, over the 1 GB limit", Word: "OLD FILES", Tone: "neutral"},
+		"reports/ and shots/ hold 2.1 GB, over the 1 GB limit", []string{"hand gc --older-than 30d"}},
+}
+
+func TestEverySupervisorKindOpensATriageWithItsActions(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, tc := range supervisorKinds {
+			t.Run(tc.need.Kind, func(t *testing.T) {
+				tt := sized(t, newApp(t, withItems(t, reportAged("r1", time.Hour), tc.need)), windowWidth, windowHeight, dark)
+				mustText(t, tt, "Ticket 1 of 2", "Body of r1")
+				click(t, tt, tc.label)
+				tt.Frame()
+				mustText(t, tt, append([]string{"Ticket 2 of 2"}, tc.controls...)...)
+				mustNotText(t, tt, "Body of r1")
+			})
+		}
+	}
+}
+
+func TestKWalksOneTicketPerPressOverEverySupervisorKind(t *testing.T) {
+	items := []desktop.Need{reportAged("r1", time.Hour)}
+	for _, tc := range supervisorKinds {
+		items = append(items, tc.need)
+	}
+	tt := newTester(newApp(t, withItems(t, items...)))
+	for i := 1; i < len(items); i++ {
+		tt.Key(0, ui.KeyK)
+		tt.Frame()
+		mustText(t, tt, fmt.Sprintf("Ticket %d of %d", i+1, len(items)))
+	}
 	tt.Key(0, ui.KeyK)
 	tt.Frame()
-	mustText(t, tt, "Ticket 3 of 3", "Body of r2")
+	mustText(t, tt, fmt.Sprintf("Ticket %d of %d", len(items), len(items)))
+	for i := len(items) - 1; i > 0; i-- {
+		tt.Key(0, ui.KeyJ)
+		tt.Frame()
+		mustText(t, tt, fmt.Sprintf("Ticket %d of %d", i, len(items)))
+	}
+}
+
+func TestAStalledTicketInterruptsAndFocusesTheComposer(t *testing.T) {
+	f := withItems(t, supervisorKinds[1].need)
+	tt := newTester(newApp(t, f))
+	click(t, tt, "Interrupt")
+	if f.count("control:interrupt") != 1 {
+		t.Fatalf("interrupt ran %d times", f.count("control:interrupt"))
+	}
+	click(t, tt, "Message the supervisor")
+	tt.Frame()
+	tt.Type("hello")
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	tt.Frame()
+	if f.count("send:"+fleetID) != 1 {
+		t.Fatalf("the composer sent %d messages, want one", f.count("send:"+fleetID))
+	}
+}
+
+func TestASupervisorLimitTicketOpensTheModelMenu(t *testing.T) {
+	tt := newTester(newApp(t, withItems(t, supervisorKinds[2].need)))
+	click(t, tt, "Switch model")
+	tt.Frame()
+	mustText(t, tt, "Running now")
+}
+
+func TestANoSupervisorTicketWithoutAnySupervisorOffersEachHarness(t *testing.T) {
+	f := needsWith(t, func(st *desktop.Status) {
+		st.Supervisor = nil
+		st.Needs.Items = []desktop.Need{supervisorKinds[0].need}
+	})
+	f.models[fleetID] = fullModels()
+	tt := newTester(newApp(t, f))
+	mustText(t, tt, "No supervisor has run in this fleet. Start one:", "Start claude")
 }
 
 func TestTheNarrowNeedsTabPagesToo(t *testing.T) {

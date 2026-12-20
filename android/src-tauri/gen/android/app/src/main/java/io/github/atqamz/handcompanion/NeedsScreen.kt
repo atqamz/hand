@@ -242,6 +242,42 @@ private fun WorkerBody(
   }
 }
 
+@Composable
+private fun SupervisorBody(
+  need: Need,
+  state: FleetState,
+  onControl: (HeadControl) -> Unit,
+  onChat: () -> Unit
+) {
+  val hand = LocalHand.current
+  val supervisor = state.supervisor
+  val idle = state.controlBusy == null
+  val row = Modifier.fillMaxWidth().heightIn(min = KEY_ROW)
+  when (need.kind) {
+    "stalled" -> {
+      Action("Message the supervisor", onChat, row)
+      if (supervisor?.status == "running") {
+        Action(HeadControl.Interrupt.label, { onControl(HeadControl.Interrupt) }, row, idle)
+      }
+    }
+    "limited" -> {
+      Text("The supervisor hit its usage limit.", style = type.bodyMedium)
+      supervisor?.let { Text(supervisorLabel(it).orEmpty(), color = hand.muted, style = HandMono) }
+      Action("Switch model", onChat, row)
+    }
+    "artifacts" -> {
+      Text("List what is old, then delete it:", style = type.bodyMedium)
+      Text("hand gc --older-than 30d", style = HandMono)
+    }
+    else -> {
+      val controls = headControls(supervisor, "").filter { it == HeadControl.Resume || it == HeadControl.Start }
+      if (controls.isEmpty()) Meta("A supervisor is already running.")
+      controls.forEach { Action(it.label, { onControl(it) }, row, idle) }
+    }
+  }
+  state.headNote?.let { Meta(it.text) }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TriageHead(
@@ -319,7 +355,9 @@ fun NeedsScreen(
   onAttempt: (String) -> Unit,
   choice: @Composable (String) -> Unit,
   onStep: (Int) -> Unit = {},
-  onTasks: () -> Unit = {}
+  onTasks: () -> Unit = {},
+  onControl: (HeadControl) -> Unit = {},
+  onChat: () -> Unit = {}
 ) {
   if (state.bands.isEmpty()) return AllClear(state)
   val open = state.openKey()
@@ -363,7 +401,8 @@ fun NeedsScreen(
                     WorkerBody(entry.need, entry.key in state.pressing, { onPress(entry.key, it) }) {
                       onAttempt(attempt ?: ref)
                     }
-                  else -> choice(ref)
+                  entry.opens == Opens.Choice -> choice(ref)
+                  else -> SupervisorBody(entry.need, state, onControl, onChat)
                 }
               }
             expands -> NeedRow(entry, state.supervisor, sent) { onToggle(entry.key) }

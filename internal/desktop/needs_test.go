@@ -40,6 +40,9 @@ func TestScenesNeeds(t *testing.T) {
 	cleared := func(st *desktop.Status) {
 		st.Needs = desktop.Needs{Cleared: "2026-11-01T04:40:00Z", Summary: "3 reports read, 1 decision answered"}
 	}
+	only := func(n desktop.Need) func(*desktop.Status) {
+		return func(st *desktop.Status) { st.Needs.Items = []desktop.Need{n} }
+	}
 	scenes := []struct {
 		name   string
 		change func(*desktop.Status)
@@ -52,6 +55,10 @@ func TestScenesNeeds(t *testing.T) {
 			[]string{"Yes, keep it", "No, rename it", "Send answer", "Open d1"}},
 		{"failure-open", func(*desktop.Status) {}, nil, []string{"FAILED", reason, "View a2"}},
 		{"all-clear", cleared, nil, []string{"All clear", "since", "3 reports read, 1 decision answered"}},
+		{"nosup-open", only(supervisorKinds[0].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[0].controls...)},
+		{"stalled-open", only(supervisorKinds[1].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[1].controls...)},
+		{"limited-open", only(supervisorKinds[2].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[2].controls...)},
+		{"artifacts-open", only(supervisorKinds[3].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[3].controls...)},
 	}
 	for _, sc := range scenes {
 		for _, dark := range []bool{false, true} {
@@ -262,6 +269,41 @@ func TestAResumeItemShowsTheSupervisorsLineAndEnd(t *testing.T) {
 	mustText(t, tt, "Starting the supervisor…")
 }
 
+func TestNeedsNewSessionFollowsWhetherTheSupervisorCanStart(t *testing.T) {
+	item := desktop.Need{Kind: "nosup", Title: "Work is waiting for a supervisor", Word: "NO SUPERVISOR", Tone: "wait"}
+	for _, tc := range []struct {
+		name string
+		sup  func(*desktop.Supervisor)
+		off  bool
+	}{
+		{"live", func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "launching", true, false }, true},
+		{"ended", func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "stopped", false, true }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := needsWith(t, func(st *desktop.Status) {
+				sup := *st.Supervisor
+				tc.sup(&sup)
+				st.Supervisor = &sup
+				st.Needs.Items = []desktop.Need{reportAged("r1", time.Hour), item}
+			})
+			tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+			click(t, tt, item.Title)
+			tt.Frame()
+			mustText(t, tt, "New session")
+			if got := pagerOff(t, tt, "New session"); got != tc.off {
+				t.Fatalf("New session disabled=%v, want %v", got, tc.off)
+			}
+			if !tc.off {
+				click(t, tt, "New session")
+				tt.Frame()
+				if f.count("control:start") != 1 {
+					t.Fatalf("New session ran %d starts", f.count("control:start"))
+				}
+			}
+		})
+	}
+}
+
 func TestAFailureShowsItsReasonWithoutReadingTheAttempt(t *testing.T) {
 	f := goldenFixture(t)
 	f.attemptRefs = nil
@@ -391,10 +433,10 @@ func TestAFreshTopNeedOpensAfterTheOldOneCloses(t *testing.T) {
 }
 
 func TestAKindWithNothingToShowStaysInert(t *testing.T) {
-	const title = "Supervisor idle for 1h with 2 active tasks"
+	const title = "Worker a9 is quiet"
 	f := needsWith(t, func(st *desktop.Status) {
 		st.Needs.Items = []desktop.Need{
-			{Kind: "stalled", Ref: "s1", Title: title, Word: "STALLED", Tone: "wait"},
+			{Kind: "quiet", Ref: "a9", Title: title, Word: "QUIET", Tone: "neutral"},
 			{Kind: "report", Ref: "r1", Title: "Cookie fixed", Word: "REPORT", Tone: "neutral", Task: "t1", Report: "r1", Attempt: "a1", Status: "done", Excerpt: "All tests pass."},
 		}
 	})

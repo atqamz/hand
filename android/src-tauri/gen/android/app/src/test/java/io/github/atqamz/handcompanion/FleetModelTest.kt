@@ -410,10 +410,11 @@ class FleetModelTest {
     assertEquals(Opens.Choice, opensOf(decision))
     assertEquals(Opens.Row, opensOf(failure))
     assertEquals(Opens.Report, opensOf(report))
-    assertEquals(Opens.Unshown, opensOf(worker))
+    assertEquals(Opens.Row, opensOf(worker))
     assertEquals(Opens.Card, opensOf(workerNeed()))
-    assertEquals(Opens.Unshown, opensOf(limited))
-    assertEquals(Opens.Unshown, opensOf(need("artifacts", "OLD FILES", "neutral")))
+    assertEquals(Opens.Card, opensOf(limited))
+    assertEquals(Opens.Row, opensOf(need("limited", "LIMITED", "fail", ",\"attempt\":\"a7\"")))
+    assertEquals(Opens.Card, opensOf(need("artifacts", "OLD FILES", "neutral")))
   }
 
   @Test
@@ -595,7 +596,7 @@ class FleetModelTest {
 
   @Test
   fun entriesThatOpenElsewhereAreNeverTheDefaultOpenNorATicket() {
-    val model = model(Board({ status(listOf(report, failure, limited)) }))
+    val model = model(Board({ status(listOf(report, failure, need("kept", "KEPT", "neutral"))) }))
     runBlocking { model.refresh() }
     assertNull(model.now().openKey())
     assertNull(model.now().triage())
