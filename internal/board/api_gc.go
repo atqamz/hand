@@ -178,7 +178,7 @@ func (b *Board) gcUse(r *http.Request, groups []retention.Group) ([]APIGCGroup, 
 }
 
 func gcNameAll(set map[string]bool, text string) {
-	for _, m := range gcNamed.FindAllStringSubmatch(text, -1) {
+	for _, m := range gcNamed.FindAllStringSubmatch(strings.ReplaceAll(text, `\`, "/"), -1) {
 		set[m[1]] = true
 	}
 }
