@@ -68,6 +68,7 @@ func TestLimitUntilSaysUnknownWhenTheLineHasNoReadableTime(t *testing.T) {
 		{"claude", "  ⎿  You've hit your session limit · resets 13:10am (Asia/Jakarta)\n> ", ""},
 		{"claude", "  ⎿  You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)\n> ", "2026-12-20T10:00:00Z"},
 		{"claude", "  ⎿  You've hit your weekly limit · resets Jan 2, 5pm (Asia/Jakarta)\n> ", "2026-08-01T00:00:00Z"},
+		{"claude", "  ⎿  You've hit your weekly limit · resets Feb 30, 5pm (UTC)\n> ", "2026-02-28T10:00:00Z"},
 	} {
 		now := fallback
 		if tc.now != "" {

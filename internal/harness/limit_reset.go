@@ -86,11 +86,21 @@ func clockReset(line string, loc *time.Location, now time.Time) (time.Time, bool
 	}
 	month := time.Month(strings.Index(resetMonths, strings.ToLower(m[1]))/3 + 1)
 	day, _ := strconv.Atoi(m[2])
+	validDate := func(year int) bool {
+		t := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+		return day >= 1 && t.Year() == year && t.Month() == month && t.Day() == day
+	}
 	year := local.Year()
 	if m[3] != "" {
 		year, _ = strconv.Atoi(m[3])
+		if !validDate(year) {
+			return time.Time{}, false
+		}
 		t, _ := firstAfter(at(year, month, day), now)
 		return t.UTC(), true
+	}
+	if !validDate(year) {
+		return time.Time{}, false
 	}
 	t, ok := firstAfter(at(year, month, day), now)
 	if !ok {
