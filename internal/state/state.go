@@ -32,11 +32,14 @@ var mcpDefaultSchema string
 //go:embed attempt_legacy_drop.sql
 var attemptLegacyDropSchema string
 
-var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema}
+//go:embed alert_event.sql
+var alertEventSchema string
+
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema}
 
 const MinSchemaVersion = 28
 
-const SchemaVersion = 32
+const SchemaVersion = 33
 
 const lastMigrating = "0.16.0"
 

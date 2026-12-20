@@ -278,6 +278,16 @@ func unverified(h Harness, p *pick) bool {
 	return ok && m.Unverified
 }
 
+func (a *App) openModelMenu() {
+	a.modelOpen = true
+	a.picks, a.change = nil, pick{}
+	if a.modelsBusy {
+		a.modelsAgain = true
+	} else {
+		a.loadModels()
+	}
+}
+
 func (a *App) modelHead(c *ui.Context, k kit.Colors, p palette, sup *Supervisor) {
 	if a.Models.Switching != "" {
 		return
@@ -294,14 +304,10 @@ func (a *App) modelHead(c *ui.Context, k kit.Colors, p palette, sup *Supervisor)
 		ui.Icon(c, kit.Icon("chevron")).TextColor(k.Muted)
 	})
 	if pill.Clicked() {
-		a.modelOpen = !a.modelOpen
 		if a.modelOpen {
-			a.picks, a.change = nil, pick{}
-			if a.modelsBusy {
-				a.modelsAgain = true
-			} else {
-				a.loadModels()
-			}
+			a.modelOpen = false
+		} else {
+			a.openModelMenu()
 		}
 	}
 	if !a.modelOpen {

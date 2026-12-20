@@ -91,9 +91,11 @@ private fun opens(need: Need) =
   when (need.kind) {
     "report" -> Opens.Report
     "blocked" -> Opens.Card
-    "worker" -> if (need.keys != null) Opens.Card else Opens.Unshown
+    "worker" -> if (need.keys != null) Opens.Card else Opens.Row
     "decision" -> Opens.Choice
-    "failure" -> Opens.Row
+    "failure", "quiet", "long", "kept" -> Opens.Row
+    "nosup", "stalled", "resume", "artifacts" -> Opens.Card
+    "limited" -> if (need.attempt.isNullOrEmpty()) Opens.Card else Opens.Row
     else -> Opens.Unshown
   }
 

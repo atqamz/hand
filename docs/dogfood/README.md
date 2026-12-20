@@ -91,7 +91,7 @@ node .github/e2e/install.mjs
 node .github/e2e/first-run.mjs
 ```
 
-The install phase changes your user `PATH` in the registry and puts it back when it ends. `upgrade.mjs` needs `gh`. The phases refuse to run when a harness is on `PATH`; set `E2E_PATH` to a `PATH` without one (`E2E_PATH=... node ...` in `sh`, `$Env:E2E_PATH = ...` in PowerShell). A Board already on port 7777 makes `hand open` fail, so set `E2E_BOARD_ADDR=127.0.0.1:17777`.
+The install phase changes your user `PATH` in the registry and puts it back when it ends. `upgrade.mjs` needs `gh`. The phases refuse to run when a harness is on `PATH`; set `E2E_PATH` to a `PATH` without one (`E2E_PATH=... node ...` in `sh`, `$Env:E2E_PATH = ...` in PowerShell). Both the Node phases and the Go suite refuse to run when `E2E_TMP`, `E2E_DIST` or `HAND_HOME` equals or is inside a fleet home (a folder holding `hand.db`). A Board already on port 7777 makes `hand open` fail, so set `E2E_BOARD_ADDR=127.0.0.1:17777`.
 
 ## What CI checks in the desktop window
 

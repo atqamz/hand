@@ -59,6 +59,11 @@ private fun queue(vararg needs: Need) =
     open = ""
   )
 
+private val running = Supervisor("s2", "claude", "opus", null, "running", true, 0, false)
+
+private fun opened(need: Need, supervisor: Supervisor?) =
+  queue(need).let { it.copy(supervisor = supervisor, open = "${need.kind}:${need.ref}") }
+
 private val interrupted = queue(failure, resume, limited, limitedAttempt, nosup, stalled)
 private val background = queue(quiet, long, kept, artifacts)
 
@@ -78,6 +83,22 @@ class NeedKindsScreenTest {
   @Test fun quietLongKeptArtifactsLight() = shot(false, background)
 
   @Test fun quietLongKeptArtifactsDark() = shot(true, background)
+
+  @Test fun noSupervisorCardLight() = shot(false, opened(nosup, null))
+
+  @Test fun noSupervisorCardDark() = shot(true, opened(nosup, null))
+
+  @Test fun stalledCardLight() = shot(false, opened(stalled, running))
+
+  @Test fun stalledCardDark() = shot(true, opened(stalled, running))
+
+  @Test fun limitedCardLight() = shot(false, opened(limited, running))
+
+  @Test fun limitedCardDark() = shot(true, opened(limited, running))
+
+  @Test fun artifactsCardLight() = shot(false, opened(artifacts, null))
+
+  @Test fun artifactsCardDark() = shot(true, opened(artifacts, null))
 }
 
 class NeedKindsTest {
@@ -88,15 +109,15 @@ class NeedKindsTest {
     assertEquals(
       listOf(
         Opens.Row,
-        Opens.Unshown,
-        Opens.Unshown,
-        Opens.Unshown,
-        Opens.Unshown,
-        Opens.Unshown,
-        Opens.Unshown,
-        Opens.Unshown,
-        Opens.Unshown,
-        Opens.Unshown
+        Opens.Card,
+        Opens.Card,
+        Opens.Row,
+        Opens.Card,
+        Opens.Card,
+        Opens.Row,
+        Opens.Row,
+        Opens.Row,
+        Opens.Card
       ),
       entries(failure, resume, limited, limitedAttempt, nosup, stalled, quiet, long, kept, artifacts).map { it.opens }
     )
@@ -136,6 +157,8 @@ class NeedKindsRouteTest {
     val attempts = mutableListOf<String>()
     val reports = mutableListOf<String>()
     val notices = mutableListOf<String>()
+    val tabs = mutableListOf<Tab>()
+    val controls = mutableListOf<HeadControl>()
   }
 
   private fun shown(state: FleetState, act: Taps.() -> Unit): Taken {
@@ -150,7 +173,7 @@ class NeedKindsRouteTest {
           state,
           {},
           {},
-          {},
+          { taken.tabs += it },
           {},
           { taken.reports += it },
           { taken.notices += it },
@@ -159,6 +182,7 @@ class NeedKindsRouteTest {
           { _, _ -> },
           {},
           { taken.attempts += it },
+          onControl = { taken.controls += it },
           chat = {}
         ) {}
       }
@@ -178,28 +202,35 @@ class NeedKindsRouteTest {
   }
 
   @Test
-  fun aKindWithNoAttemptSaysThisAppDoesNotShowIt() {
+  fun aStalledCardMessagesTheSupervisorOrInterruptsIt() {
     val taken =
-      shown(interrupted) {
-        tap("The supervisor stopped unexpectedly")
-        tap("Limited s2")
-        tap("Work is waiting for a supervisor")
-        tap("Supervisor idle with 2 inbox tasks and no running attempt")
+      shown(opened(stalled, running)) {
+        tap("Message the supervisor")
+        tap("Interrupt")
       }
-    assertTrue(taken.attempts.isEmpty())
-    assertEquals(
-      listOf(
-        "This app does not show the interrupted item s2.",
-        "This app does not show the limited item s2.",
-        "This app does not show the no supervisor item.",
-        "This app does not show the stalled item s2."
-      ),
-      taken.notices
-    )
+    assertEquals(listOf(Tab.Chat), taken.tabs)
+    assertEquals(listOf(HeadControl.Interrupt), taken.controls)
   }
 
   @Test
-  fun theBackgroundKindsOpenTheirAttemptOrSayThisAppDoesNotShowThem() {
+  fun aNoSupervisorCardStartsOneAndALimitCardSwitchesTheModel() {
+    val start = shown(opened(nosup, null)) { tap("Start new") }
+    assertEquals(listOf(HeadControl.Start), start.controls)
+    val limit = shown(opened(limited, running)) { tap("Switch model") }
+    assertEquals(listOf(Tab.Chat), limit.tabs)
+    assertTrue(limit.controls.isEmpty())
+  }
+
+  @Test
+  fun anInterruptedCardOffersTheResumeThatTheHeadDoes() {
+    val dead = running.copy(status = "stopped", live = false, resumable = true)
+    val taken = shown(opened(resume, dead)) { tap("Resume") }
+    assertEquals(listOf(HeadControl.Resume), taken.controls)
+    assertTrue(taken.notices.isEmpty())
+  }
+
+  @Test
+  fun theBackgroundKindsOpenTheirAttemptAndTheOldFilesCardTakesNoNotice() {
     val taken =
       shown(background) {
         tap("Its turn ended without a report")
@@ -208,6 +239,6 @@ class NeedKindsRouteTest {
         tap("3 old files in reports/ and shots/")
       }
     assertEquals(listOf("a8", "a9", "a55"), taken.attempts)
-    assertEquals(listOf("This app does not show the old files item."), taken.notices)
+    assertTrue(taken.notices.isEmpty())
   }
 }
