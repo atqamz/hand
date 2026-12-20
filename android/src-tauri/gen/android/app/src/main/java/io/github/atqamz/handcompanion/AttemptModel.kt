@@ -14,9 +14,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 @Serializable
 data class AttemptTurn(
@@ -47,7 +49,16 @@ data class AttemptRecord(
   val reason: String = "",
   val branch: String = "",
   @SerialName("created_at") val createdAt: String,
-  @SerialName("ended_at") val endedAt: String = ""
+  @SerialName("ended_at") val endedAt: String = "",
+  @SerialName("cleaned_at") val cleanedAt: String = "",
+  val kept: String = ""
+)
+
+@Serializable
+data class AttemptDirty(
+  val paths: List<String> = emptyList(),
+  val total: Int = 0,
+  val digest: String = ""
 )
 
 @Serializable
@@ -63,7 +74,8 @@ data class AttemptDetail(
   val events: List<TaskEvent> = emptyList(),
   @SerialName("more_events") val moreEvents: Boolean = false,
   val delivered: List<TaskDeliverable> = emptyList(),
-  val transcript: AttemptTranscript = AttemptTranscript()
+  val transcript: AttemptTranscript = AttemptTranscript(),
+  val dirty: AttemptDirty? = null
 )
 
 data class AttemptState(
@@ -75,8 +87,46 @@ data class AttemptState(
   val marking: Set<String> = emptySet(),
   val errors: Map<String, String> = emptyMap(),
   val notice: String? = null,
-  val briefOpen: Boolean = false
+  val briefOpen: Boolean = false,
+  val cleaning: Boolean = false,
+  val discardArmed: Boolean = false
 )
+
+data class KeptActions(
+  val arm: () -> Unit = {},
+  val keep: () -> Unit = {},
+  val clean: (Boolean) -> Unit = {},
+  val ask: (String) -> Unit = {}
+)
+
+const val KEPT_PATHS_SHOWN = 8
+
+fun keptReason(detail: AttemptDetail) =
+  detail.attempt.kept.takeIf { it.isNotEmpty() && detail.attempt.cleanedAt.isEmpty() }
+
+fun fileCount(count: Int) = if (count == 1) "1 file" else "$count files"
+
+fun keptPaths(dirty: AttemptDirty): List<String> {
+  val shown = dirty.paths.take(KEPT_PATHS_SHOWN)
+  val more = dirty.total - shown.size
+  return if (more > 0) shown + "… and $more more" else shown
+}
+
+fun discardQuestion(ref: String, count: Int) =
+  "Discard ${fileCount(count)} in $ref and remove the worktree? The branch is kept."
+
+fun settleLine(ref: String, reason: String) = "Settle $ref: $reason"
+
+fun withLine(draft: String, line: String) = if (draft.isEmpty()) line else "$draft\n$line"
+
+private fun cleanRefusal(error: BoardError) =
+  when (error) {
+    is BoardError.Conflict -> "The changes in the worktree differ from the list you saw. Nothing was removed."
+    BoardError.Lost,
+    BoardError.TimedOut -> "Not sure the worktree was cleaned."
+    BoardError.Busy -> "Your host is busy. Try again."
+    else -> "Could not clean the worktree."
+  }
 
 enum class AttemptBody {
   Loading,
@@ -291,6 +341,48 @@ class AttemptModel(
 
   fun toggleBrief() {
     mutableState.update { it.copy(briefOpen = !it.briefOpen) }
+  }
+
+  fun armDiscard() {
+    mutableState.update { it.copy(discardArmed = true) }
+  }
+
+  fun keepChanges() {
+    mutableState.update { it.copy(discardArmed = false) }
+  }
+
+  fun clean(discard: Boolean) {
+    viewModelScope.launch { cleanNow(discard) }
+  }
+
+  suspend fun cleanNow(discard: Boolean) {
+    val detail = mutableState.value.detail ?: return
+    if (mutableState.value.cleaning || keptReason(detail) == null) return
+    val digest = detail.dirty?.digest?.takeIf(String::isNotEmpty)
+    mutableState.update { it.copy(cleaning = true, notice = null) }
+    try {
+      val body = buildJsonObject {
+        if (discard) put("discard", true)
+        if (digest != null) put("digest", digest)
+      }
+      when (
+        val written = client.write("attempt/$ref/clean", body.toString(), AttemptDetail.serializer())
+      ) {
+        is Write.Updated -> mutableState.update { it.copy(detail = written.envelope.data) }
+        is Write.Accepted -> load()
+      }
+    } catch (_: BoardError.AppliedUnread) {
+      load()
+    } catch (error: BoardError) {
+      if (error == BoardError.Unpaired) {
+        mutableState.update { it.copy(unpaired = true) }
+      } else {
+        if (error is BoardError.Conflict) load()
+        mutableState.update { it.copy(notice = cleanRefusal(error)) }
+      }
+    } finally {
+      mutableState.update { it.copy(cleaning = false, discardArmed = false) }
+    }
   }
 
   fun markRead(report: String) {
