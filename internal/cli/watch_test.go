@@ -343,6 +343,54 @@ func TestWatchAlertsPromptlyWhenADecisionIsAsked(t *testing.T) {
 	wantAlert(t, rows[0], "decision.asked", "d1", "t1 decision: Keep the old cookie name?", "handboard://open/"+fleetID(t, fx.h)+"/decision/d1", 1)
 }
 
+func TestWatchDrainsMoreThanAWakeBatchOfDecisions(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	waitHandled := watchedEvents(t, fx)
+	stop := startWatch(t, fx)
+	defer stop()
+	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
+	waitHandled("terminal.output_ready", 1)
+	gate := make(chan struct{})
+	entered := make(chan struct{})
+	var once, release sync.Once
+	defer release.Do(func() { close(gate) })
+	fx.rt.set(func(rt *fakeRuntime) {
+		rt.status, rt.hint = "blocked", "Do you want to proceed?"
+		rt.onRead = func() {
+			once.Do(func() { close(entered) })
+			<-gate
+		}
+	})
+	blocked := map[string]any{"pane": "2", "status": "blocked", "agent": "claude"}
+	fx.rt.srv.Publish("pane.agent_status_changed", blocked)
+	fx.rt.srv.Publish("pane.agent_status_changed", blocked)
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("watcher did not read the blocked screen")
+	}
+	const asks = 51
+	for i := range asks {
+		fx.h.ok("decision", "ask", "t1", fmt.Sprintf("Question %d?", i+1))
+	}
+	release.Do(func() { close(gate) })
+	st := openStore(t, fx.h)
+	eventuallyWithin(t, 5*time.Second, func() bool {
+		rows, err := st.Alerts(context.Background())
+		if err != nil {
+			return false
+		}
+		n := 0
+		for _, row := range rows {
+			if row.Kind == "decision.asked" {
+				n++
+			}
+		}
+		return n == asks
+	})
+}
+
 func TestWatchWakesPromptlyOnAnAnsweredDecision(t *testing.T) {
 	fx := newAttemptFixture(t)
 	startClaudeSupervisor(fx.h)

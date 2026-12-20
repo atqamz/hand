@@ -491,30 +491,34 @@ func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capa
 }
 
 func (w *watcher) decisions(ctx context.Context) error {
-	events, err := w.st.EventsAfter(ctx, w.asked, []string{"decision.asked"}, wakeBatch)
-	if err != nil {
-		return err
-	}
-	for _, e := range events {
-		id, err := parseID("d", e.Detail)
-		if err != nil {
-			w.asked = e.Seq
-			w.say("decision alert: " + err.Error())
-			continue
-		}
-		d, err := w.st.Decision(ctx, id)
-		if errors.Is(err, state.ErrNotFound) {
-			w.asked = e.Seq
-			w.say("decision alert: " + err.Error())
-			continue
-		}
+	for {
+		events, err := w.st.EventsAfter(ctx, w.asked, []string{"decision.asked"}, wakeBatch)
 		if err != nil {
 			return err
 		}
-		w.asked = e.Seq
-		w.alert(ctx, e.Kind, e.Detail, state.TaskRef(e.TaskID)+" decision: "+d.Headline())
+		for _, e := range events {
+			id, err := parseID("d", e.Detail)
+			if err != nil {
+				w.asked = e.Seq
+				w.say("decision alert: " + err.Error())
+				continue
+			}
+			d, err := w.st.Decision(ctx, id)
+			if errors.Is(err, state.ErrNotFound) {
+				w.asked = e.Seq
+				w.say("decision alert: " + err.Error())
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			w.asked = e.Seq
+			w.alert(ctx, e.Kind, e.Detail, state.TaskRef(e.TaskID)+" decision: "+d.Headline())
+		}
+		if len(events) < wakeBatch {
+			return nil
+		}
 	}
-	return nil
 }
 
 func (w *watcher) deliver(ctx context.Context, c luvus.Client, caps luvus.Capabilities) {
