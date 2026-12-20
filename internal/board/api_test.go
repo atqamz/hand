@@ -690,6 +690,25 @@ func TestAPIAnswerDecision(t *testing.T) {
 	}
 }
 
+func TestAPIDecisionCarriesItsMergeApproval(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	h := fx.handler()
+	head := "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
+	pr := state.PRApproval{URL: "https://github.com/acme/app/pull/7", Head: head, Checks: state.ChecksRed, Approve: "1", Override: true}
+	if _, err := fx.st.AskPR(context.Background(), 1, "Merge #7?\n\n1. Merge\n2. Hold", pr); err != nil {
+		t.Fatal(err)
+	}
+	_, got := apiInto[board.APIDecisionDetail](t, h, "/api/v1/decision/d2")
+	want := &board.APIPR{URL: pr.URL, Commit: head[:7], Checks: "red", Approve: "1", Override: true}
+	if got.Decision.PR == nil || *got.Decision.PR != *want {
+		t.Fatalf("pr = %+v, want %+v", got.Decision.PR, want)
+	}
+	rec := request(h, "GET", "/api/v1/decision/d1", nil, true)
+	if strings.Contains(rec.Body.String(), `"pr"`) {
+		t.Fatalf("a decision with no merge approval carries a pr: %s", rec.Body.String())
+	}
+}
+
 func TestAPIAnswerRefusals(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	h := fx.handler()

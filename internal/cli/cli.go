@@ -135,8 +135,9 @@ func (e Env) command() string {
 
 func exitCode(err error) int {
 	var u usageError
+	var h holdError
 	switch {
-	case errors.As(err, &u), errors.Is(err, state.ErrInvalid):
+	case errors.As(err, &u), errors.As(err, &h), errors.Is(err, state.ErrInvalid):
 		return 2
 	case errors.Is(err, state.ErrNotFound), errors.Is(err, state.ErrConflict), errors.Is(err, luvus.ErrPinChanged):
 		return 3

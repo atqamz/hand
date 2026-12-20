@@ -83,6 +83,11 @@ type exportDecision struct {
 	AnsweredBy string `json:"answered_by"`
 	CreatedAt  string `json:"created_at"`
 	ClosedAt   string `json:"closed_at"`
+	PRURL      string `json:"pr_url,omitempty"`
+	PRHead     string `json:"pr_head,omitempty"`
+	PRChecks   string `json:"pr_checks,omitempty"`
+	PRApprove  string `json:"pr_approve,omitempty"`
+	PROverride bool   `json:"pr_override,omitempty"`
 }
 
 type exportReport struct {
@@ -355,7 +360,7 @@ func exportAttempts(ctx context.Context, tx *sql.Tx, dir string) (int64, error) 
 func exportDecisions(ctx context.Context, tx *sql.Tx, dir string) (int64, error) {
 	n := int64(0)
 	err := writeExportJSONL(dir, "decisions.jsonl", func(emit func(any) error) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, task_id, question, status, answer, answered_by, created_at, closed_at FROM decision ORDER BY id`)
+		rows, err := tx.QueryContext(ctx, `SELECT id, task_id, question, status, answer, answered_by, created_at, closed_at, pr_url, pr_head, pr_checks, pr_approve, pr_override FROM decision ORDER BY id`)
 		if err != nil {
 			return err
 		}
@@ -363,7 +368,8 @@ func exportDecisions(ctx context.Context, tx *sql.Tx, dir string) (int64, error)
 		for rows.Next() {
 			var id, taskID int64
 			var rec exportDecision
-			if err := rows.Scan(&id, &taskID, &rec.Question, &rec.Status, &rec.Answer, &rec.AnsweredBy, &rec.CreatedAt, &rec.ClosedAt); err != nil {
+			if err := rows.Scan(&id, &taskID, &rec.Question, &rec.Status, &rec.Answer, &rec.AnsweredBy, &rec.CreatedAt, &rec.ClosedAt,
+				&rec.PRURL, &rec.PRHead, &rec.PRChecks, &rec.PRApprove, &rec.PROverride); err != nil {
 				return err
 			}
 			rec.Ref = DecisionRef(id)

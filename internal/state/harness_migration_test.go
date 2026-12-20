@@ -126,6 +126,7 @@ func TestAVersion28HomeKeepsItsRowsAndMigratesToTheCurrentSchema(t *testing.T) {
 		`INSERT INTO project(name, repo, created_at) VALUES ('hand', '/r', 'x')`,
 		`INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'hand', 'One', '', 'active', 'x', 'x')`,
 		`INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, created_at) VALUES (1, 1, 'claude', 'sonnet', 'low', '[]', '/w', 'b', 'exited', 'x')`,
+		`INSERT INTO decision(id, task_id, question, status, created_at) VALUES (1, 1, 'Keep it?', 'open', 'x')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -161,6 +162,12 @@ func TestAVersion28HomeKeepsItsRowsAndMigratesToTheCurrentSchema(t *testing.T) {
 	}
 	if ps, err := s.Projects(context.Background()); err != nil || len(ps) != 1 || ps[0].Name != "hand" {
 		t.Fatalf("projects after the migration = %+v, %v", ps, err)
+	}
+	if d, err := s.Decision(context.Background(), 1); err != nil || d.Question != "Keep it?" || d.PR != (PRApproval{}) {
+		t.Fatalf("decision after the migration = %+v, %v", d, err)
+	}
+	if _, err := s.Answer(context.Background(), 1, "yes", "operator"); err != nil {
+		t.Fatalf("answer after the migration: %v", err)
 	}
 }
 

@@ -52,16 +52,20 @@ func choiceShot(t *testing.T, tt *ui.Tester, name string) {
 func TestScenesChoice(t *testing.T) {
 	scenes := []struct {
 		name string
+		pr   *desktop.PR
 		play func(t *testing.T, tt *ui.Tester, f *fixture)
 		want []string
 	}{
-		{"open", nil, []string{"Yes, keep it", "No, rename it", "Recommended", "Send answer"}},
-		{"picked", func(t *testing.T, tt *ui.Tester, f *fixture) {
+		{"merge-green", &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "green", Approve: "1"}, nil, []string{"Merge approval for 1a2b3c4", "checks green", "Send answer"}},
+		{"merge-red-override", &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "red", Approve: "1", Override: true}, nil, []string{"Merge approval for 1a2b3c4", "checks red", "override", "Send answer"}},
+		{"merge-running", &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "running", Approve: "1"}, nil, []string{"checks running", "Send answer"}},
+		{"open", nil, nil, []string{"Yes, keep it", "No, rename it", "Recommended", "Send answer"}},
+		{"picked", nil, func(t *testing.T, tt *ui.Tester, f *fixture) {
 			click(t, tt, "No, rename it")
 			click(t, tt, "Note")
 			tt.Type("the docs keep the old name")
 		}, []string{"No, rename it", "Note", "Send answer"}},
-		{"refused", func(t *testing.T, tt *ui.Tester, f *fixture) {
+		{"refused", nil, func(t *testing.T, tt *ui.Tester, f *fixture) {
 			f.action = &desktop.APIError{Status: 409, Code: "conflict", Message: "decision d1 is answered"}
 			click(t, tt, "Yes, keep it")
 			click(t, tt, "Send answer")
@@ -74,6 +78,11 @@ func TestScenesChoice(t *testing.T) {
 		for _, sc := range scenes {
 			t.Run(sc.name+"-"+mode, func(t *testing.T) {
 				f := choiceFixture(t)
+				if sc.pr != nil {
+					d := f.decision[fleetID]
+					d.Decision.PR = sc.pr
+					f.decision[fleetID] = d
+				}
 				tt := darkTester(newApp(t, f), dark)
 				click(t, tt, "Keep the old cookie name?")
 				if sc.play != nil {

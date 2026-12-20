@@ -484,6 +484,15 @@ type APIDecision struct {
 	AnsweredBy string `json:"answered_by,omitempty"`
 	CreatedAt  string `json:"created_at"`
 	ClosedAt   string `json:"closed_at,omitempty"`
+	PR         *APIPR `json:"pr,omitempty"`
+}
+
+type APIPR struct {
+	URL      string `json:"url"`
+	Commit   string `json:"commit"`
+	Checks   string `json:"checks"`
+	Approve  string `json:"approve"`
+	Override bool   `json:"override,omitempty"`
 }
 
 type APIReport struct {
@@ -2579,7 +2588,12 @@ func apiAttempt(a state.Attempt) APIAttempt {
 }
 
 func apiDecision(d state.Decision, pill string) APIDecision {
+	var pr *APIPR
+	if d.PR.Set() {
+		pr = &APIPR{URL: d.PR.URL, Commit: d.PR.Short(), Checks: d.PR.Checks, Approve: d.PR.Approve, Override: d.PR.Override}
+	}
 	return APIDecision{
+		PR:         pr,
 		Ref:        state.DecisionRef(d.ID),
 		Task:       state.TaskRef(d.TaskID),
 		Status:     d.Status,

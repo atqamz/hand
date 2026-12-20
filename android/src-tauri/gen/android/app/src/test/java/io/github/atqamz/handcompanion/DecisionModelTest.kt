@@ -311,3 +311,33 @@ class DecisionModelTest {
     assertEquals("""{"choice":"","note":"yes"}""", board.bodies.single())
   }
 }
+
+class DecisionMergeApprovalTest {
+  private fun decoded(pr: String) =
+    boardJson.decodeFromString(
+      DecisionInfo.serializer(),
+      """{"status":"open","headline":"Merge #7?","created_at":"2026-11-11T11:40:00Z","unknown":1$pr}"""
+    )
+
+  @Test
+  fun anOlderBoardAnswerHasNoApproval() {
+    assertNull(decoded("").pr)
+  }
+
+  @Test
+  fun theCommitAndTheCheckStateAreRead() {
+    val pr =
+      decoded(""","pr":{"url":"https://github.com/acme/app/pull/7","commit":"1a2b3c4","checks":"red","approve":"1","override":true}""")
+        .pr!!
+    assertEquals("1a2b3c4", pr.commit)
+    assertEquals("checks red", checksText(pr.checks))
+    assertEquals(Tone.Fail, checksTone(pr.checks))
+    assertTrue(pr.override)
+  }
+
+  @Test
+  fun everyCheckStateHasAWordAndATone() {
+    assertEquals(listOf(Tone.Pass, Tone.Wait, Tone.Fail, Tone.Neutral), listOf("green", "running", "red", "none").map(::checksTone))
+    assertEquals("no checks reported", checksText("none"))
+  }
+}

@@ -452,6 +452,7 @@ func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 				ui.Text(c, stamp(d.Decision.CreatedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).
 					TextColor(p.neutral).FontFeatures("tnum")
 			})
+			a.prLine(c, p, d.Decision.PR)
 			if body := decisionProse(d); body != "" {
 				a.markdown(c, body)
 			}

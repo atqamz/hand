@@ -387,6 +387,15 @@ type Decision struct {
 	AnsweredBy string `json:"answered_by,omitempty"`
 	CreatedAt  string `json:"created_at"`
 	ClosedAt   string `json:"closed_at,omitempty"`
+	PR         *PR    `json:"pr,omitempty"`
+}
+
+type PR struct {
+	URL      string `json:"url"`
+	Commit   string `json:"commit"`
+	Checks   string `json:"checks"`
+	Approve  string `json:"approve"`
+	Override bool   `json:"override,omitempty"`
 }
 
 type Report struct {

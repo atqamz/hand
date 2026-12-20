@@ -164,3 +164,38 @@ func TestALongOldQuestionKeepsItsWholeTextInTheBody(t *testing.T) {
 		t.Fatalf("body = %q", d.Body())
 	}
 }
+
+func TestAskPRStoresTheApprovalAndRefusesABadOne(t *testing.T) {
+	s, _ := openTest(t)
+	seedProject(t, s)
+	ctx := context.Background()
+	task, _ := s.AddTask(ctx, "hand", "Fix login", "")
+	head := strings.Repeat("a1", 20)
+	ok := PRApproval{URL: "https://github.com/acme/app/pull/7", Head: head, Checks: ChecksRed, Approve: "1", Override: true}
+	d, err := s.AskPR(ctx, task.ID, "Merge?\n\n1. Merge", ok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Decision(ctx, d.ID)
+	if err != nil || got.PR != ok || got.PR.Short() != "a1a1a1a" {
+		t.Fatalf("stored = %+v, %v", got.PR, err)
+	}
+	for name, mutate := range map[string]func(*PRApproval){
+		"no url":          func(p *PRApproval) { p.URL = "" },
+		"short head":      func(p *PRApproval) { p.Head = "a1a1a1a" },
+		"unknown checks":  func(p *PRApproval) { p.Checks = "blue" },
+		"no option":       func(p *PRApproval) { p.Approve = "" },
+		"override green":  func(p *PRApproval) { p.Checks = ChecksGreen },
+		"flag-like url":   func(p *PRApproval) { p.URL = "--web" },
+		"url with a line": func(p *PRApproval) { p.URL += "\nx" },
+	} {
+		bad := ok
+		mutate(&bad)
+		if _, err := s.AskPR(ctx, task.ID, "Merge?", bad); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+	if ds, _ := s.Decisions(ctx, 0, 10); len(ds) != 1 {
+		t.Fatalf("a refused ask stored %d decisions", len(ds)-1)
+	}
+}

@@ -55,7 +55,7 @@ Fields: `ref`, `task`, `continues` (ref of the continued attempt or `""`), `harn
 
 ### `decisions.jsonl`
 
-Fields: `ref`, `task`, `question`, `status` (`open`, `answered` or `withdrawn`), `answer`, `answered_by`, `created_at`, `closed_at`.
+Fields: `ref`, `task`, `question`, `status` (`open`, `answered` or `withdrawn`), `answer`, `answered_by`, `created_at`, `closed_at`, and for a [merge approval](vocabulary.md#merge-approval) `pr_url`, `pr_head`, `pr_checks`, `pr_approve` and `pr_override` (left out when the decision has none).
 
 ### `reports.jsonl`
 

@@ -103,6 +103,10 @@ When the choice is visual (a layout, a colour, a before and after), show it: put
 
 Never end a chat reply with a question for the operator; ask every question with `hand decision ask`.
 
+### A merge that needs a yes
+
+A yes counts for one commit only. Ask with `hand decision ask --pr URL --approve-option N tN "QUESTION"`, where option `N` is the one that merges: Hand reads the pull or merge request through `gh` or `glab`, stores its head commit and check state with the decision, and the operator sees both. Run `hand decision check dN` directly before the merge, in the same step, never from memory of an earlier run: it exits 0 only when that option was chosen, the head is still the approved commit and the required checks are green, and it prints the merge command with the commit fixed (run that line; Hand never merges). Exit 2 prints why (`approved 1a2b3c4, head is now 5d6e7f8`, red or running checks, an unreachable provider): do not merge. After a push, ask again for the new head. To merge with checks red or still running, ask a new decision with `--override`, name the hold in its first lines and offer the override as the approving option; its yes counts for that commit only.
+
 ## Finish a task
 
 1. Verify the acceptance check from evidence you can read: the worker's report and its evidence, the diff at the head, CI and the review verdict. Re-run nothing yourself.
