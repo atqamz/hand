@@ -3,10 +3,12 @@ package cli_test
 import (
 	"context"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -71,4 +73,59 @@ func TestWatchRecordsTheSameLimitBannerAgainAfterItsResetPassed(t *testing.T) {
 	eventually(t, func() bool {
 		return strings.Count(fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), ",attempt.limited,") == 2
 	})
+}
+
+func TestCommandCodeExitFiresAPendingResetBeforeNotingItsLimit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("commandcode is unsupported on Windows")
+	}
+	fx := newAttemptFixture(t)
+	fx.start()
+	fx.h.ok("task", "add", "app", "Second")
+	fx.h.ok("task", "start", "t2")
+	fx.h.ok("attempt", "start", "--harness", "commandcode", "--model", "deepseek/deepseek-v4-pro", "--effort", "low", "--prompt-file", fx.brief, "t2")
+	ready := make(chan struct{}, 1)
+	old := *cli.EventHandled
+	*cli.EventHandled = func(string) {
+		select {
+		case ready <- struct{}{}:
+		default:
+		}
+	}
+	t.Cleanup(func() { *cli.EventHandled = old })
+	stop := startWatch(t, fx, "--every", "1h")
+	defer stop()
+	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "term-1"})
+	select {
+	case <-ready:
+	case <-time.After(30 * time.Second):
+		t.Fatal("watch did not finish its first reconcile")
+	}
+	st := openStore(t, fx.h)
+	until := fx.h.clock().Add(-time.Minute)
+	if err := st.NoteAttemptLimited(context.Background(), 1, "You've hit your limit · resets 11am (UTC) (~"+until.Format(time.RFC3339)+")", "anthropic", until); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	var term *fakeTerm
+	fx.rt.mu.Lock()
+	for _, x := range fx.rt.terms {
+		if x.label == "hand-a2" {
+			term = x
+		}
+	}
+	fx.rt.mu.Unlock()
+	if term == nil {
+		t.Fatal("no terminal for a2")
+	}
+	if err := term.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return exited(term) })
+	fx.rt.srv.Publish("terminal.exited", map[string]any{"pane_id": term.pane, "terminal_id": term.id, "server_generation": fx.rt.srv.Generation(), "detail": map[string]any{"exit_code": 5, "signal": nil}})
+	eventually(t, func() bool { return woken(fx, "limit.reset") && woken(fx, "attempt.limited") })
+	out := fx.h.ok("wait", "--after", "0", "--timeout", "1ms")
+	if strings.Index(out, ",limit.reset,") > strings.Index(out, "a2: rate limited") {
+		t.Fatalf("limit.reset was not recorded before the commandcode attempt.limited:\n%s", out)
+	}
 }
