@@ -2,10 +2,6 @@
 
 The release job takes the section of the tag's version as the release notes; a tag with no section here fails it. Add the section in the commit the tag names, newest first, under `## MAJOR.MINOR.PATCH`.
 
-## 0.2.1
-
-- An attempt whose worktree Hand kept shows the reason and the changed paths, and offers Clean worktree, Discard changes and clean (after a confirmation that names the file count) and Ask the supervisor, which puts `Settle aN: reason` in the Chat draft. Needs reads the Board's new `dirty` list and `POST /api/v1/attempt/aN/clean`.
-
 ## 0.2.0
 
 - Chat's Attach button offers Photos, Camera and Files.
@@ -13,6 +9,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - A photo over 10 MiB or 36 megapixels is scaled down on the phone, and its location and other Exif data are removed before it is uploaded.
 - A decision's answer can carry pictures when the Board supports it, beside the note field.
 - The Old files card lists the files `hand gc` would remove, in groups with those in use unticked, and deletes the ticked ones after a confirmation, when the Board supports it.
+- An attempt whose worktree Hand kept shows the reason and the changed paths, and offers Clean worktree, Discard changes and clean (after a confirmation that names the file count) and Ask the supervisor, which puts `Settle aN: reason` in the Chat draft. Needs reads the Board's new `dirty` list and `POST /api/v1/attempt/aN/clean`.
 
 ## 0.1.0
 
