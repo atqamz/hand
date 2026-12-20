@@ -212,11 +212,11 @@ func TestRefusalClassifiesTheOmpErrorLines(t *testing.T) {
 			"Provider error: 502 billing backend down":                                 false,
 		},
 		"401": {
-			"401 Unauthorized":                 true,
-			"Provider error: 401 Unauthorized": true,
-			"400 invalid x-api-key":            true,
-			"400 Invalid API key":              true,
-			"400 the API key is expired":       true,
+			"401 Unauthorized":                                            true,
+			"Provider error: 401 Unauthorized":                            true,
+			"400 invalid x-api-key":                                       true,
+			"400 Invalid API key":                                         true,
+			"400 the API key is expired":                                  true,
 			"503 upstream said 402 on the way, request_id 4020-403-40300": false,
 		},
 		"403 and 429 that clear": {
