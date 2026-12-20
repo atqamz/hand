@@ -609,34 +609,6 @@ func TestMoveHomeRefusesAFromThatTheDatabaseDoesNotRecord(t *testing.T) {
 	}
 }
 
-func TestOpenReadWorksOnAPreHomeSchema(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "hand.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range []string{schema, migrations[0], migrations[1], `PRAGMA user_version = 18`, `INSERT INTO fleet(only, id, name) VALUES (1, 'f0123456789ab', 'old')`} {
-		if _, err := db.Exec(m); err != nil {
-			t.Fatalf("%s: %v", m, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err := OpenRead(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	f, err := s.Fleet(context.Background())
-	if err != nil || f.Home != "" || f.Name != "old" {
-		t.Fatalf("fleet = %+v, %v", f, err)
-	}
-	if _, err := s.PlanHome(context.Background(), "/old", "/new"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestOpenReadRefusesANewerSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hand.db")
 	db, err := sql.Open("sqlite", "file:"+path)

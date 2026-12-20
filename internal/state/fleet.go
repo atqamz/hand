@@ -33,10 +33,6 @@ func ValidFleetName(name string) error {
 func (s *Store) Fleet(ctx context.Context) (Fleet, error) {
 	var f Fleet
 	err := s.db.QueryRowContext(ctx, `SELECT id, name, home FROM fleet`).Scan(&f.ID, &f.Name, &f.Home)
-	if err != nil && strings.Contains(err.Error(), "no such column: home") {
-		err = s.db.QueryRowContext(ctx, `SELECT id, name FROM fleet`).Scan(&f.ID, &f.Name)
-		f.Home = ""
-	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return Fleet{}, errNoFleet
 	}

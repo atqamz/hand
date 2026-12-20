@@ -115,48 +115,6 @@ func TestADecisionAnswerIsSearchableAtOnceAndATaskDeleteLeavesTheIndex(t *testin
 	}
 }
 
-func TestMigratingFrom26IndexesDecisionsAndTasksAlreadyThere(t *testing.T) {
-	s, path := openTest(t)
-	h := &historyDB{t: s}
-	h.attempt = runningAttempt(t, s)
-	for _, q := range []string{`DROP TRIGGER decision_fts_insert`, `DROP TRIGGER decision_fts_delete`, `DROP TRIGGER decision_fts_update`, `DROP TRIGGER task_fts_insert`, `DROP TRIGGER task_fts_delete`, `DROP TRIGGER task_fts_update`, `DROP TABLE decision_fts`, `DROP TABLE task_fts`, `DROP VIEW history_decision`, `DROP VIEW history_task`, `DROP TABLE task_file`, `ALTER TABLE task DROP COLUMN former_titles`, `ALTER TABLE project DROP COLUMN mcp`, `ALTER TABLE fleet DROP COLUMN mcp`, `PRAGMA user_version = 26`} {
-		h.exec(t, q)
-	}
-	d := h.decision(t, h.attempt.TaskID, "Pick a harbour name")
-	if _, err := h.t.Answer(context.Background(), mustDecisionID(t, d), "quay", "operator"); err != nil {
-		t.Fatal(err)
-	}
-	tt := h.task(t, "dredge the harbour")
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(path, func() time.Time { return time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	h.t = s
-	var v int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion {
-		t.Fatalf("schema = %d, %v", v, err)
-	}
-	if got := refs(h.search(t, HistoryQuery{Q: "harbour"})); !slices.Equal(got, []string{d, tt}) {
-		t.Fatalf("the migrated index finds %v, want %v", got, []string{d, tt})
-	}
-	if got := refs(h.search(t, HistoryQuery{Q: "quay"})); !slices.Equal(got, []string{d}) {
-		t.Fatalf("the migrated index misses an answer: %v", got)
-	}
-	for _, f := range []string{"decision_fts", "task_fts"} {
-		if _, err := s.db.Exec(fmt.Sprintf(`INSERT INTO %s(%s, rank) VALUES ('integrity-check', 1)`, f, f)); err != nil {
-			t.Fatalf("%s does not match its base rows: %v", f, err)
-		}
-	}
-	d2 := h.decision(t, h.attempt.TaskID, "another harbour")
-	if got := refs(h.search(t, HistoryQuery{Q: "another"})); !slices.Equal(got, []string{d2}) {
-		t.Fatalf("a row added after the migration: %v", got)
-	}
-}
-
 func TestDecisionAndTaskTextIsRedactedInSnippetsAndEntries(t *testing.T) {
 	h := newHistory(t)
 	secret := shape("gh", "p_", strings.Repeat("Ab3dE", 8))

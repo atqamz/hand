@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -11,46 +10,6 @@ import (
 	"testing"
 	"time"
 )
-
-func TestAVersion19DatabaseOnDiskMigratesWithRootTasks(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "hand.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range []string{
-		schema, migrations[0], migrations[1], migrations[2], `PRAGMA user_version = 19`,
-		`INSERT INTO project(name, repo, created_at) VALUES ('hand', '/home/me/hand', '2026-09-26T00:00:00Z')`,
-		`INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'hand', 'one', '', 'inbox', '2026-09-26T00:00:00Z', '2026-09-26T00:00:00Z'), (2, 'hand', 'two', '', 'done', '2026-09-26T00:00:00Z', '2026-09-26T00:00:00Z')`,
-	} {
-		if _, err := db.Exec(m); err != nil {
-			t.Fatalf("%s: %v", m, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		s, err := Open(path, clock)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var v, idx int
-		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion {
-			t.Fatalf("user_version = %d, %v", v, err)
-		}
-		if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'task_parent'`).Scan(&idx); err != nil || idx != 1 {
-			t.Fatalf("task_parent index = %d, %v", idx, err)
-		}
-		tasks, err := s.Tasks(context.Background(), nil, 10)
-		if err != nil || len(tasks) != 2 || tasks[0].ParentID != 0 || tasks[1].ParentID != 0 {
-			t.Fatalf("tasks = %+v, %v", tasks, err)
-		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
 
 func seedTree(t *testing.T) (*Store, context.Context) {
 	t.Helper()

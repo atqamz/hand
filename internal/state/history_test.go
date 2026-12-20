@@ -186,58 +186,6 @@ func TestTriggersKeepTheIndexOnInsertUpdateAndDelete(t *testing.T) {
 	}
 }
 
-func TestMigratingFrom25IndexesTheRowsAlreadyThere(t *testing.T) {
-	s, path := openTest(t)
-	h := &historyDB{t: s}
-	h.attempt = runningAttempt(t, s)
-	sup, err := s.AddSupervisor(context.Background(), SupervisorSpec{Harness: "claude", Argv: []string{"claude"}, Session: "sess1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.sup = sup
-	for _, q := range append(slices.Clone(dropHistoryIndex), `PRAGMA user_version = 25`) {
-		h.exec(t, q)
-	}
-	at := "2026-11-18T10:00:00Z"
-	var want []string
-	for i := range 12 {
-		w := fmt.Sprintf("word%d", i)
-		want = append(want, h.input(t, at, "operator "+w), h.reply(t, at, i, "reply "+w), h.report(t, h.attempt.TaskID, at, "report "+w))
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(path, clock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	h.t = s
-	var v int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion {
-		t.Fatalf("schema = %d, %v", v, err)
-	}
-	for _, f := range []string{"supervisor_input_fts", "supervisor_reply_fts", "report_fts"} {
-		if _, err := s.db.Exec(fmt.Sprintf(`INSERT INTO %s(%s, rank) VALUES ('integrity-check', 1)`, f, f)); err != nil {
-			t.Fatalf("%s does not match its base rows: %v", f, err)
-		}
-	}
-	var got []string
-	for i := range 12 {
-		res := h.search(t, HistoryQuery{Q: fmt.Sprintf("word%d", i), Limit: 50})
-		got = append(got, refs(res)...)
-	}
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("the index finds %v, the tables hold %v", got, want)
-	}
-	h.input(t, at, "after the migration")
-	if res := h.search(t, HistoryQuery{Q: "migration"}); res.Total != 1 {
-		t.Fatalf("a row added after the migration is not indexed: %+v", res)
-	}
-}
-
 func TestSearchFiltersByWhoSinceAndTask(t *testing.T) {
 	h := newHistory(t)
 	other, err := h.t.AddTask(context.Background(), "hand", "Other", "")

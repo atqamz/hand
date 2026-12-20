@@ -235,9 +235,6 @@ func (s *Store) rewriteTx(ctx context.Context, tx *sql.Tx, froms []string, to st
 func fleetName(ctx context.Context, q moveQueryer) (string, error) {
 	var name, home string
 	err := q.QueryRowContext(ctx, `SELECT name, home FROM fleet`).Scan(&name, &home)
-	if err != nil && strings.Contains(err.Error(), "no such column: home") {
-		err = q.QueryRowContext(ctx, `SELECT name FROM fleet`).Scan(&name)
-	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", errNoFleet
 	}

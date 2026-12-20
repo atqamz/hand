@@ -131,7 +131,7 @@ func TestAVersion30DatabaseMigratesToMCPDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	stmts := []string{schema}
-	stmts = append(stmts, migrations[:len(migrations)-1]...)
+	stmts = append(stmts, migrations[:2]...)
 	stmts = append(stmts,
 		`PRAGMA user_version = 30`,
 		`INSERT INTO fleet(only, id, name, home) VALUES (1, 'f00000000e0aa', 'fleet', '/home/me/fleet')`,
