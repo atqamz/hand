@@ -8,6 +8,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - Hand is in Android's share menu for images, files and text; with several fleets it asks which one, then opens Chat with the item in the draft. Shared files upload to the inbox at once; the message goes only on Send.
 - A photo over 10 MiB or 36 megapixels is scaled down on the phone, and its location and other Exif data are removed before it is uploaded.
 - A decision's answer can carry pictures when the Board supports it, beside the note field.
+- The Old files card lists the files `hand gc` would remove, in groups with those in use unticked, and deletes the ticked ones after a confirmation, when the Board supports it.
 
 ## 0.1.0
 

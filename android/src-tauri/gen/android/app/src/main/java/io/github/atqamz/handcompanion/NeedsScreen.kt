@@ -247,7 +247,8 @@ private fun SupervisorBody(
   need: Need,
   state: FleetState,
   onControl: (HeadControl) -> Unit,
-  onChat: () -> Unit
+  onChat: () -> Unit,
+  oldFiles: (@Composable () -> Unit)?
 ) {
   val hand = LocalHand.current
   val supervisor = state.supervisor
@@ -265,10 +266,13 @@ private fun SupervisorBody(
       supervisor?.let { Text(supervisorLabel(it).orEmpty(), color = hand.muted, style = HandMono) }
       Action("Switch model", onChat, row)
     }
-    "artifacts" -> {
-      Text("List what is old, then delete it:", style = type.bodyMedium)
-      Text("hand gc --older-than 30d", style = HandMono)
-    }
+    "artifacts" ->
+      if (oldFiles != null) {
+        oldFiles()
+      } else {
+        Text("List what is old, then delete it:", style = type.bodyMedium)
+        Text("hand gc --older-than 30d", style = HandMono)
+      }
     else -> {
       val controls = headControls(supervisor, "").filter { it == HeadControl.Resume || it == HeadControl.Start }
       if (controls.isEmpty()) Meta("A supervisor is already running.")
@@ -357,7 +361,8 @@ fun NeedsScreen(
   onStep: (Int) -> Unit = {},
   onTasks: () -> Unit = {},
   onControl: (HeadControl) -> Unit = {},
-  onChat: () -> Unit = {}
+  onChat: () -> Unit = {},
+  oldFiles: (@Composable () -> Unit)? = null
 ) {
   if (state.bands.isEmpty()) return AllClear(state)
   val open = state.openKey()
@@ -402,7 +407,7 @@ fun NeedsScreen(
                       onAttempt(attempt ?: ref)
                     }
                   entry.opens == Opens.Choice -> choice(ref)
-                  else -> SupervisorBody(entry.need, state, onControl, onChat)
+                  else -> SupervisorBody(entry.need, state, onControl, onChat, oldFiles)
                 }
               }
             expands -> NeedRow(entry, state.supervisor, sent) { onToggle(entry.key) }
