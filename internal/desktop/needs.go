@@ -1157,7 +1157,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 				a.limitedNeedBody(c, k, need)
 			}
 		case "artifacts":
-			a.artifactsNeedBody(c, k)
+			a.artifactsNeedBody(c, k, p, need)
 		default:
 			link(need.Attempt)
 		}
@@ -1247,7 +1247,10 @@ func (a *App) limitedNeedBody(c *ui.Context, k kit.Colors, need Need) {
 	}
 }
 
-func (a *App) artifactsNeedBody(c *ui.Context, k kit.Colors) {
+func (a *App) artifactsNeedBody(c *ui.Context, k kit.Colors, p palette, need Need) {
+	if a.gcNeedBody(c, k, p, need.Title) {
+		return
+	}
 	ui.Text(c, "List what is old, then delete it:").FontSize(kit.Body.Size).TextColor(k.Muted)
 	ui.Column(c).Selectable().Children(func() {
 		ui.Text(c, "hand gc --older-than 30d").Font(kit.Mono).FontSize(kit.Meta.Size)
