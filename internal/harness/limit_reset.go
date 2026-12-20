@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,19 +66,21 @@ func clockReset(line string, loc *time.Location, now time.Time) (time.Time, bool
 		hour += 12
 	}
 	local := now.In(loc)
-	at := func(year int, month time.Month, day int) time.Time {
-		t := time.Date(year, month, day, hour, minute, 0, 0, loc)
-		if t.Hour() != hour || t.Minute() != minute {
-			_, before := t.Zone()
-			_, after := t.Add(3 * time.Hour).Zone()
-			t = t.Add(time.Duration(after-before) * time.Second)
+	at := func(year int, month time.Month, day int) []time.Time {
+		return wallTimes(loc, year, month, day, hour, minute)
+	}
+	firstAfter := func(ts []time.Time, after time.Time) (time.Time, bool) {
+		for _, t := range ts {
+			if t.After(after) {
+				return t, true
+			}
 		}
-		return t
+		return ts[len(ts)-1], false
 	}
 	if m[1] == "" {
-		t := at(local.Year(), local.Month(), local.Day())
-		if !t.After(now) {
-			t = at(local.Year(), local.Month(), local.Day()+1)
+		t, ok := firstAfter(at(local.Year(), local.Month(), local.Day()), now)
+		if !ok {
+			t, _ = firstAfter(at(local.Year(), local.Month(), local.Day()+1), now)
 		}
 		return t.UTC(), true
 	}
@@ -86,11 +89,37 @@ func clockReset(line string, loc *time.Location, now time.Time) (time.Time, bool
 	year := local.Year()
 	if m[3] != "" {
 		year, _ = strconv.Atoi(m[3])
-		return at(year, month, day).UTC(), true
+		t, _ := firstAfter(at(year, month, day), now)
+		return t.UTC(), true
 	}
-	t := at(year, month, day)
+	t, _ := firstAfter(at(year, month, day), now)
 	if t.Before(now.Add(-resetPastCut)) {
-		t = at(year+1, month, day)
+		t, _ = firstAfter(at(year+1, month, day), now)
 	}
 	return t.UTC(), true
+}
+
+func wallTimes(loc *time.Location, year int, month time.Month, day, hour, minute int) []time.Time {
+	base := time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
+	want := time.Date(year, month, day, 12, 0, 0, 0, time.UTC)
+	offsets := map[int]bool{}
+	for _, probe := range []time.Time{base.Add(-24 * time.Hour), base, base.Add(24 * time.Hour)} {
+		_, off := probe.In(loc).Zone()
+		offsets[off] = true
+	}
+	var out []time.Time
+	for off := range offsets {
+		t := base.Add(-time.Duration(off) * time.Second).In(loc)
+		if t.Hour() == hour && t.Minute() == minute && t.Day() == want.Day() && t.Month() == want.Month() && t.Year() == want.Year() {
+			out = append(out, t)
+		}
+	}
+	if len(out) == 0 {
+		t := time.Date(year, month, day, hour, minute, 0, 0, loc)
+		_, before := t.Zone()
+		_, after := t.Add(3 * time.Hour).Zone()
+		out = append(out, t.Add(time.Duration(after-before)*time.Second))
+	}
+	slices.SortFunc(out, func(a, b time.Time) int { return a.Compare(b) })
+	return out
 }
