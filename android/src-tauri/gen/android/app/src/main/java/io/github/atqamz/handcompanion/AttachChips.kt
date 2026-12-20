@@ -29,7 +29,8 @@ internal fun AttachChips(
   attached: List<Attached>,
   uploading: List<String>,
   enabled: Boolean,
-  onRemove: (Int) -> Unit
+  onRemove: (Int) -> Unit,
+  numbered: Boolean = true
 ) {
   val hand = LocalHand.current
   val coarse = LocalConfiguration.current.touchscreen != Configuration.TOUCHSCREEN_NOTOUCH
@@ -48,10 +49,10 @@ internal fun AttachChips(
           .padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Text("${index + 1}", color = hand.muted, style = type.labelLarge)
+        if (numbered) Text("${index + 1}", color = hand.muted, style = type.labelLarge)
         Text(
           label,
-          Modifier.padding(start = 8.dp).widthIn(max = 160.dp),
+          Modifier.padding(start = if (numbered) 8.dp else 0.dp).widthIn(max = 160.dp),
           color = hand.fg,
           style = type.bodyMedium,
           maxLines = 1,

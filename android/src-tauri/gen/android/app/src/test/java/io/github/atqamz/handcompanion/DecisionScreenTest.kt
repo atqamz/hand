@@ -27,6 +27,21 @@ private val recommended = DecisionState(detailOf(), picked = "2")
 private val other =
   DecisionState(detailOf(), picked = "4", note = "Pin to 0.14.x for CI only, and let the laptop follow the latest.")
 
+private val withPictures =
+  DecisionState(
+    detailOf(),
+    picked = "2",
+    pictures = true,
+    attached =
+      listOf(
+        Attached("20261121-101500-1-kitchen.jpg", "kitchen.jpg", "image", 2_400_000),
+        Attached("20261121-101500-2-table.jpg", "table.jpg", "image", 1_800_000)
+      ),
+    uploading = listOf("window.jpg")
+  )
+
+private val pictureAttach = PictureAttach(AttachActions({}, {}, {}), {})
+
 private val answered =
   DecisionState(
     detailOf("answered", "2. Track 0.14.x\nPatch fixes are enough for CI.", "phone (Pixel 8)"),
@@ -56,9 +71,9 @@ class DecisionScreenTest {
   @get:Rule
   val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 2000))
 
-  private fun screen(dark: Boolean, state: DecisionState) =
+  private fun screen(dark: Boolean, state: DecisionState, pictures: PictureAttach? = null) =
     paparazzi.snapshot {
-      HandTheme(dark) { DecisionScreen("d12", state, {}, {}, {}, {}, {}) }
+      HandTheme(dark) { DecisionScreen("d12", state, {}, {}, {}, {}, {}, pictures = pictures) }
     }
 
   private fun inPlace(dark: Boolean) =
@@ -77,6 +92,10 @@ class DecisionScreenTest {
   @Test fun otherLight() = screen(false, other)
 
   @Test fun otherDark() = screen(true, other)
+
+  @Test fun picturesLight() = screen(false, withPictures, pictureAttach)
+
+  @Test fun picturesDark() = screen(true, withPictures, pictureAttach)
 
   @Test fun answeredLight() = screen(false, answered)
 

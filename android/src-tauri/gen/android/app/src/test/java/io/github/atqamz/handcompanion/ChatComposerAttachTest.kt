@@ -31,7 +31,7 @@ internal fun composerOf(
   attachError: String = "",
   sending: Boolean = false,
   typed: String = TEXT,
-  onAttach: () -> Unit = {},
+  onAttach: AttachActions = AttachActions({}),
   onDetach: (Int) -> Unit = {}
 ): @androidx.compose.runtime.Composable () -> Unit = {
   ChatComposer(
@@ -75,10 +75,15 @@ class ChatComposerAttachTest {
   }
 
   @Test
-  fun theAttachButtonAsksForFiles() {
-    var asked = 0
-    tapped("Attach") { composerOf(onAttach = { asked++ }) }
-    assertEquals(1, asked)
+  fun eachChoiceOfTheAttachMenuAsksForItsOwnSource() {
+    val asked = mutableListOf<String>()
+    val actions = AttachActions({ asked += "photos" }, { asked += "camera" }, { asked += "files" })
+    assertEquals(
+      listOf("Photos", "Camera", "Files"),
+      attachChoices(actions).onEach { it.second() }.map { it.first }
+    )
+    assertEquals(listOf("photos", "camera", "files"), asked)
+    assertEquals(listOf("Photos"), attachChoices(AttachActions({})).map { it.first })
   }
 
   @Test

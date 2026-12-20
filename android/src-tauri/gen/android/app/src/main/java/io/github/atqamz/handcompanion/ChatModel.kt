@@ -526,6 +526,19 @@ class ChatModel(
     viewModelScope.launch { attachNow(picks) }
   }
 
+  fun attachProblem(message: String) = mutableState.update { it.copy(attachError = message) }
+
+  fun receive(text: String, picks: List<Pick>) {
+    restoreDraft()
+    val shared = text.trim()
+    if (shared.isNotEmpty()) {
+      val now = mutableState.value
+      val joined = if (now.draft.isBlank()) shared else now.draft.trimEnd() + "\n" + shared
+      edit(joined)
+    }
+    attach(picks)
+  }
+
   suspend fun attachNow(picks: List<Pick>) {
     uploadLock.withLock { picks.forEach { attachOne(it) } }
   }

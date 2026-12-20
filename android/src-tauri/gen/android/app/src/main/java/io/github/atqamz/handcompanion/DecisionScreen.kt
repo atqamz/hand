@@ -131,6 +131,7 @@ fun ChoiceForm(
   onRetry: () -> Unit,
   fleet: String = "",
   onTarget: (ThreadTarget) -> Unit = {},
+  pictures: PictureAttach? = null,
   onOpen: (() -> Unit)? = null
 ) {
   val detail = state.detail
@@ -163,6 +164,15 @@ fun ChoiceForm(
             },
             shape = MaterialTheme.shapes.medium
           )
+          if (state.pictures && pictures != null) {
+            if (state.attached.isNotEmpty() || state.uploading.isNotEmpty()) {
+              AttachChips(state.attached, state.uploading, !state.sending, pictures.onDetach, numbered = false)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+              AttachMenu("Add picture", pictures.actions, !state.sending && state.attached.size + state.uploading.size < MAX_ATTACHED, true)
+              if (state.attachError.isNotEmpty()) Problem(state.attachError)
+            }
+          }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
               onSend,
@@ -190,7 +200,8 @@ fun DecisionScreen(
   onSend: () -> Unit,
   onRetry: () -> Unit,
   fleet: String = "",
-  onTarget: (ThreadTarget) -> Unit = {}
+  onTarget: (ThreadTarget) -> Unit = {},
+  pictures: PictureAttach? = null
 ) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -220,7 +231,7 @@ fun DecisionScreen(
         }
         Meta("for ${detail.task.ref} ${detail.task.title}")
       }
-      ChoiceForm(ref, state, onPick, onNote, onSend, onRetry, fleet, onTarget)
+      ChoiceForm(ref, state, onPick, onNote, onSend, onRetry, fleet, onTarget, pictures)
     }
   }
 }
