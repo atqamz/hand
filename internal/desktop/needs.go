@@ -1115,6 +1115,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 			case a.decTried == need.Decision && a.decErr != "":
 				a.needReadError(c, p, "retry-decision:"+need.Decision, a.decErr, func() { a.decTried, a.decErr = "", "" })
 			case d.Decision.Ref == need.Decision:
+				a.prLine(c, p, d.Decision.PR)
 				if body := questionBody(d.Decision.Question, d.Decision.Headline, d.Options); body != "" {
 					a.markdown(c, body)
 				}
