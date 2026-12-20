@@ -93,9 +93,11 @@ func goldenQR(t *testing.T) [][]bool {
 func TestThePhonePageListsPairedCompanionsWithLastSeen(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(theme(dark), func(t *testing.T) {
-			_, tt := phoneTester(t, phoneFixture(t), dark)
+			m := phoneFixture(t)
+			m.data.Devices[0].AlertsAt = "2026-11-24T09:40:00Z"
+			_, tt := phoneTester(t, m, dark)
 			mustText(t, tt, "Fleets / golden / companion", "Connect your Companion", "Paired Companions", "Pixel 8", "Old tablet",
-				"Chrome · paired Nov 20, seen 09:41", "signed out after 90 days · this fleet only · paired Aug 2",
+				"Chrome · paired Nov 20, seen 09:41, alerts 09:40", "signed out after 90 days · this fleet only · paired Aug 2",
 				"golden (this fleet)", "kiln", "Revoke Pixel 8 everywhere", "Revoke Pixel 8 in kiln", "Revoke Old tablet")
 			mustNotText(t, tt, "No Companion is paired.")
 			scrollToBottom(tt)

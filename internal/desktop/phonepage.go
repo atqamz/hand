@@ -739,6 +739,9 @@ func (a *App) phoneNote2(d PhoneDevice) string {
 	if d.SeenAt != "" {
 		paired += ", seen " + clockOf(d.SeenAt, false)
 	}
+	if d.AlertsAt != "" {
+		paired += ", alerts " + clockOf(d.AlertsAt, false)
+	}
 	return strings.Join(append(parts, paired), " · ")
 }
 

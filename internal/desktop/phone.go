@@ -42,6 +42,7 @@ type PhoneDevice struct {
 	Login    string    `json:"login,omitempty"`
 	PairedAt string    `json:"paired_at"`
 	SeenAt   string    `json:"seen_at,omitempty"`
+	AlertsAt string    `json:"alerts_at,omitempty"`
 	Expired  bool      `json:"expired,omitempty"`
 	Fleets   []PhoneAt `json:"fleets,omitempty"`
 }

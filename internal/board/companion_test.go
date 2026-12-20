@@ -634,15 +634,15 @@ func TestANewPhoneDoesNotInheritARevokedPhonesLastSeen(t *testing.T) {
 	p := newCompanionRig(t)
 	old := p.pair()
 	p.do("GET", "/alerts/feed?after=0&wait=0", nil, old, viaServe)
-	if !strings.Contains(p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String(), `"seen_at"`) {
-		t.Fatal("the list shows no last seen time for a phone that just loaded a page")
+	if body := p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String(); !strings.Contains(body, `"seen_at"`) || !strings.Contains(body, `"alerts_at"`) {
+		t.Fatal("the list shows no last seen or last alert read time for a phone that just loaded a page")
 	}
 	p.json("POST", "/api/v1/phone/revoke", map[string]any{"id": json.Number(p.deviceID(old))}, token, host, nil)
 	fresh := p.pair()
 	if p.deviceID(fresh) == p.deviceID(old) {
 		t.Fatalf("a new phone got the revoked phone's number %s", p.deviceID(fresh))
 	}
-	if strings.Contains(p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String(), `"seen_at"`) {
+	if body := p.json("GET", "/api/v1/phone", nil, "", host, nil).Body.String(); strings.Contains(body, `"seen_at"`) || strings.Contains(body, `"alerts_at"`) {
 		t.Fatal("a new phone shows the last seen time of a revoked one")
 	}
 }

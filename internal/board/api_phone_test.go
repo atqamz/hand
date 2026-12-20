@@ -592,6 +592,21 @@ func TestAPIPhoneSeenAndExpired(t *testing.T) {
 	if len(got.Devices) != 1 || got.Devices[0].SeenAt != companionEpoch.Add(time.Hour).Format(time.RFC3339) || got.Devices[0].Expired {
 		t.Fatalf("devices = %+v", got.Devices)
 	}
+	if got.Devices[0].AlertsAt != "" {
+		t.Fatalf("a phone that never asked for alerts shows alerts_at: %+v", got.Devices[0])
+	}
+	p.advance(time.Hour)
+	if code := p.send("GET", "/"+a.id+"/alerts/feed?after=0&wait=0", nil, []*http.Cookie{phone}, nil).Code; code != http.StatusOK {
+		t.Fatalf("the phone's feed read = %d", code)
+	}
+	p.advance(time.Hour)
+	if rec := p.papi(a, "GET", "/status", nil, []*http.Cookie{phone}); rec.Code != http.StatusOK {
+		t.Fatalf("the phone's read = %d", rec.Code)
+	}
+	_, got = apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, p.hosts(a)))
+	if got.Devices[0].AlertsAt != companionEpoch.Add(2*time.Hour).Format(time.RFC3339) || got.Devices[0].SeenAt != companionEpoch.Add(3*time.Hour).Format(time.RFC3339) {
+		t.Fatalf("alerts_at is the feed read and seen_at the later API read: %+v", got.Devices[0])
+	}
 	p.advance(91 * 24 * time.Hour)
 	_, got = apiBody[board.APIPhone](t, p.papi(a, "GET", "/phone", nil, p.hosts(a)))
 	if !got.Devices[0].Expired {
