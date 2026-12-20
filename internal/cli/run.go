@@ -26,6 +26,12 @@ var (
 
 var errRunInterrupted = errors.New("interrupted")
 
+type runInterrupted struct{ sig os.Signal }
+
+func (e runInterrupted) Error() string { return errRunInterrupted.Error() }
+
+func (e runInterrupted) Is(target error) bool { return target == errRunInterrupted }
+
 func init() {
 	commands["run"] = cmdRun
 }
@@ -66,11 +72,13 @@ func cmdRun(r *runner, args []string) error {
 		return err
 	}
 	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt)
+	signal.Notify(sigCh, runSignals()...)
 	defer signal.Stop(sigCh)
 	lock, err := acquireSlot(dir, *slot, places, r.env.Stderr, r.ctx(), sigCh)
 	if errors.Is(err, errRunInterrupted) {
-		return exitStatus{130}
+		var interrupted runInterrupted
+		errors.As(err, &interrupted)
+		return exitStatus{signalExitCode(interrupted.sig)}
 	}
 	if err != nil {
 		return err
@@ -137,9 +145,9 @@ func acquireSlot(dir, slot string, places int, stderr io.Writer, ctx context.Con
 		case <-ctx.Done():
 			timer.Stop()
 			return nil, ctx.Err()
-		case <-sig:
+		case s := <-sig:
 			timer.Stop()
-			return nil, errRunInterrupted
+			return nil, runInterrupted{s}
 		case <-timer.C:
 		}
 		if !time.Now().Before(nextNotice) {
@@ -181,31 +189,33 @@ func runCommand(r *runner, argv []string, sig <-chan os.Signal) (int, error) {
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}
-	done := make(chan struct{})
-	go func() {
-		for {
-			select {
-			case s := <-sig:
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	for {
+		select {
+		case s := <-sig:
+			forward, exit := runSignalAction(s)
+			if forward {
 				_ = cmd.Process.Signal(s)
-			case <-done:
-				return
 			}
+			if exit > 0 {
+				return exit, nil
+			}
+		case err := <-waited:
+			if err == nil {
+				return 0, nil
+			}
+			var exited *exec.ExitError
+			if errors.As(err, &exited) {
+				code, ok := waitExitCode(exited.ProcessState)
+				if !ok {
+					return 1, nil
+				}
+				return code, nil
+			}
+			return 0, err
 		}
-	}()
-	err := cmd.Wait()
-	close(done)
-	if err == nil {
-		return 0, nil
 	}
-	var exited *exec.ExitError
-	if errors.As(err, &exited) {
-		code, ok := waitExitCode(exited.ProcessState)
-		if !ok {
-			return 1, nil
-		}
-		return code, nil
-	}
-	return 0, err
 }
 
 func liveWorkerNames(live []state.Attempt) string {

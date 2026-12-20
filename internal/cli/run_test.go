@@ -1,13 +1,11 @@
 package cli_test
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,12 +45,33 @@ func runHelper(args []string) int {
 		appendRunLog(logPath, "end "+name)
 		return 0
 	case "signal":
-		ch := make(chan os.Signal, 1)
+		if len(args) < 3 {
+			return 2
+		}
+		ch := make(chan os.Signal, 8)
 		signal.Notify(ch, os.Interrupt)
 		if err := os.WriteFile(args[1], []byte("ready"), 0o644); err != nil {
 			return 91
 		}
 		<-ch
+		n := 1
+		timer := time.NewTimer(time.Second)
+		defer timer.Stop()
+	wait:
+		for {
+			select {
+			case <-ch:
+				n++
+			case <-timer.C:
+				break wait
+			}
+		}
+		if err := os.WriteFile(args[2], []byte(strconv.Itoa(n)), 0o644); err != nil {
+			return 92
+		}
+		if n != 1 {
+			return 43
+		}
 		return 42
 	}
 	return 2
@@ -406,32 +425,5 @@ func TestRunSlotUsesConfiguredPlaces(t *testing.T) {
 			}
 			t.Fatalf("call %d: %v; stderr=%q", i+1, err, errText)
 		}
-	}
-}
-
-func TestRunForwardsCtrlCAndReturnsChildCode(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Console Ctrl+C is delivered by the console, not os.Process.Signal")
-	}
-	root := t.TempDir()
-	fleet := runFleetHome(t, `{}`)
-	dir := t.TempDir()
-	ready := filepath.Join(dir, "ready")
-	errPath := filepath.Join(dir, "err")
-	self := runSelfExe(t)
-	cmd := spawnHandRun(t, root, fleet, errPath, "--slot", "heavy", "--", self, "__run_helper__", "signal", ready)
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-	})
-	eventuallyWithin(t, 10*time.Second, func() bool { _, err := os.Stat(ready); return err == nil })
-	if err := cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Fatal(err)
-	}
-	err := cmd.Wait()
-	var exited *exec.ExitError
-	if !errors.As(err, &exited) || exited.ExitCode() != 42 {
-		t.Fatalf("wait = %v; want exit 42; stderr=%q", err, readTrimmed(errPath))
 	}
 }

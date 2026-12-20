@@ -48,6 +48,10 @@ func init() {
 	commands["attempt"] = func(r *runner, args []string) error { return sub(r, args, "attempt", attemptCommands) }
 }
 
+func displayRemoved(p harness.Policy) bool {
+	return p.Worker.Display != nil && !*p.Worker.Display
+}
+
 func cmdAttemptStart(r *runner, args []string) error {
 	fs := flags("attempt start")
 	name := fs.String("harness", "", "claude, codex, opencode, agy, copilot, omp or commandcode")
@@ -158,7 +162,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 			}
 		}
 		minFree = p.Worker.MinFreeMiB
-		noDisplay = p.Worker.Display != nil && !*p.Worker.Display
+		noDisplay = displayRemoved(p)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		if spec.Harness == "claude" {
 			r.warn(fmt.Sprintf("the worker starts without worker.compact_percent: %v", err))
