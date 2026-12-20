@@ -259,13 +259,16 @@ async function restore(box, s, backup) {
   await ok(await box.hand(['watch', 'stop']), `${name}: hand watch stop`);
 
   if (from.schema < schema) {
+    const dbFiles = ['hand.db', 'hand.db-wal'].map((f) => path.join(box.fleet, f));
+    const dbHash = () => dbFiles.map((f) => (fs.existsSync(f) ? sha256(f) : ''));
+    const dbBefore = dbHash();
     const refusing = path.join(box.dir, `hand-${from.version}${exe}`);
     fs.copyFileSync(backup.binBackup, refusing);
     fs.chmodSync(refusing, 0o755);
     const refused = await run(refusing, ['orient'], { cwd: box.fleet, env: box.env({}, [box.dir]) });
     await fails(refused, `${name}: the old binary refuses the migrated database`);
     matches(refused.out + refused.err, new RegExp(`\\(schema ${schema}\\), newer than this hand, hand .*\\(schema ${from.schema}\\)`), `${name}: it says the fleet was opened by a newer hand`);
-    equal(userVersion(path.join(box.fleet, 'hand.db')), schema, `${name}: the refusal changed nothing, and the database is at schema ${schema}`);
+    equal(dbHash(), dbBefore, `${name}: the refusal changed nothing`);
   } else {
     equal(userVersion(path.join(box.fleet, 'hand.db')), schema, `${name}: the database is at schema ${schema}`);
   }

@@ -489,13 +489,25 @@ func restore(t *testing.T, s *scenario) {
 	ok(t, b.hand(t, "watch", "stop"), name+": hand watch stop")
 
 	if from.schema < state.SchemaVersion {
+		dbHash := func() []string {
+			var out []string
+			for _, f := range []string{db, db + "-wal"} {
+				if exists(f) {
+					out = append(out, sha(t, f))
+				} else {
+					out = append(out, "")
+				}
+			}
+			return out
+		}
+		dbBefore := dbHash()
 		refusing := filepath.Join(b.dir, "hand-"+from.version+exe)
 		copyFile(t, s.binBackup, refusing)
 		refused := run(t, refusing, []string{"orient"}, opts{dir: b.fleet, env: b.env(nil, []string{b.dir}, "")})
 		fails(t, refused, name+": the old binary refuses the migrated database", 0)
 		check(t, refused.code > 0, name+": it exits with a code, not on a timeout")
 		matches(t, refused.out+refused.err, fmt.Sprintf(`\(schema %d\), newer than this hand, hand .*\(schema %d\)`, state.SchemaVersion, from.schema), name+": it says the fleet was opened by a newer hand")
-		equal(t, userVersion(t, db), state.SchemaVersion, fmt.Sprintf("%s: the refusal changed nothing, and the database is at schema %d", name, state.SchemaVersion))
+		equal(t, dbHash(), dbBefore, name+": the refusal changed nothing")
 	} else {
 		equal(t, userVersion(t, db), state.SchemaVersion, fmt.Sprintf("%s: the database is at schema %d", name, state.SchemaVersion))
 	}
