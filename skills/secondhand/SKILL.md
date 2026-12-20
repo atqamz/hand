@@ -91,6 +91,7 @@ When the operator refers to something you cannot find in your context (an offer,
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask.
 - `decision.answered`: `hand decision show dN` prints the answer; continue the task with it.
 - `supervisor.stalled`: you went idle while the named tasks are active and nothing watches them. Act on each as the rule under "Wait with zero tokens" says.
+- `report.due`: the task a worker's report named with `--next task:tN` finished; read that worker's report and act on it.
 - `timer.fired`: a timer you armed is due; the detail is `wN`, how late it fired after a gap, and its note. Check what the note names, then act.
 
 ## Ask the operator
