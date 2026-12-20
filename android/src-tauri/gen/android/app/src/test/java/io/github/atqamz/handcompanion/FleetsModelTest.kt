@@ -1030,6 +1030,61 @@ class FleetsModelTest {
     assertTrue(droppedFleets.isEmpty())
   }
 
+  private fun meta(latest: String?) =
+    Raw(
+      200,
+      """{"version":1,"data":{"version":"9.9.9","features":[]""" +
+        (latest?.let { ""","android_latest":"$it"""" } ?: "") + "}}"
+    )
+
+  @Test
+  fun checkingTheAppTakesTheNewestReleaseAnyHostNamesAndSkipsOneThatFails() {
+    val answers =
+      Host { fleet, path ->
+        when {
+          !path.endsWith("/meta") -> both(fleet)
+          fleet == ONE -> meta("0.1.1")
+          fleet == TWO -> Raw(502, "")
+          else -> meta("0.2.0")
+        }
+      }
+    val model = FleetsModel(answers, { phone(laptop(ONE), host(VPS, "vps", TWO), host("e3", "third", THREE)) })
+    runBlocking {
+      model.refresh()
+      assertNull(model.state.value.appLatest)
+      model.checkApp()
+    }
+    assertEquals("0.2.0", model.state.value.appLatest)
+    assertEquals(1, answers.paths.count { it == "$TWO/api/v1/meta" })
+  }
+
+  @Test
+  fun checkingTheAppBeforeThePhoneLoadsNamesTheUpdateOnceItDoes() {
+    var loaded: PhoneInfo? = null
+    val answers =
+      Host { fleet, path -> if (path.endsWith("/meta")) meta("0.1.1") else both(fleet) }
+    val model = FleetsModel(answers, { loaded })
+    runBlocking {
+      model.checkApp()
+      assertEquals(0, answers.paths.count { it.endsWith("/meta") })
+      loaded = phone(laptop(ONE))
+      model.refresh()
+      model.checkApp()
+    }
+    assertEquals("0.1.1", model.state.value.appLatest)
+    assertEquals(1, answers.paths.count { it.endsWith("/meta") })
+  }
+
+  @Test
+  fun aHostThatNamesNoReleaseLeavesNoUpdate() {
+    val model = FleetsModel(Host { fleet, path -> if (path.endsWith("/meta")) meta(null) else both(fleet) }, { phone(laptop(ONE)) })
+    runBlocking {
+      model.refresh()
+      model.checkApp()
+    }
+    assertNull(model.state.value.appLatest)
+  }
+
   @Test
   fun aFleetAnotherHostStillHoldsKeepsItsDrafts() {
     var paired = listOf(host(LAPTOP, "atqa-laptop", ONE, TWO), host(VPS, "vps-berlin", ONE))

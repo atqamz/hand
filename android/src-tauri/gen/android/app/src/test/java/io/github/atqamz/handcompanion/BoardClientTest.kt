@@ -632,6 +632,14 @@ class BoardClientTest {
   }
 
   @Test
+  fun theMetaAnswerNamesTheNewestAppReleaseWhenTheHostKnowsOne() {
+    val body = """{"version":1,"data":{"version":"9.9.9","features":[],"android_latest":"0.1.1"}}"""
+    assertEquals("0.1.1", runBlocking { client(Script(Raw(200, body))).meta().androidLatest })
+    val old = """{"version":1,"data":{"version":"9.9.9","features":[]}}"""
+    assertNull(runBlocking { client(Script(Raw(200, old))).meta().androidLatest })
+  }
+
+  @Test
   fun aMetaAnswerOfAnotherVersionOrShapeIsMalformed() {
     for (body in
       listOf(

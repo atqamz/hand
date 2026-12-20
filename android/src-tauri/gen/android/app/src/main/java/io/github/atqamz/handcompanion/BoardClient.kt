@@ -131,7 +131,11 @@ sealed interface Poll<out T> {
 
 @Serializable private class SessionData(val csrf: String)
 
-@Serializable private class MetaData(val features: List<String> = emptyList())
+@Serializable
+internal class MetaData(
+  val features: List<String> = emptyList(),
+  @SerialName("android_latest") val androidLatest: String? = null
+)
 
 @Serializable private class MetaEnvelope(val version: Int, val data: MetaData)
 
@@ -209,7 +213,9 @@ class BoardClient(
     return Poll.Changed(envelope)
   }
 
-  suspend fun features(): Set<String> {
+  suspend fun features(): Set<String> = meta().features.toSet()
+
+  internal suspend fun meta(): MetaData {
     val root =
       try {
         boardJson.parseToJsonElement(send(false, "/api/v1/meta", null).body).jsonObject
@@ -226,7 +232,7 @@ class BoardClient(
       } ?: throw BoardError.Malformed
     if (version != API_VERSION) throw BoardError.UnsupportedVersion(version)
     return try {
-      boardJson.decodeFromJsonElement(MetaEnvelope.serializer(), root).data.features.toSet()
+      boardJson.decodeFromJsonElement(MetaEnvelope.serializer(), root).data
     } catch (_: Exception) {
       throw BoardError.Malformed
     }

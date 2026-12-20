@@ -77,6 +77,7 @@ type HostOptions struct {
 	Version  string
 	Name     string
 	Iroh     func() sidecar.Status
+	Android  func() string
 }
 
 type Host struct {
