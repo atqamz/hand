@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+package=io.github.atqamz.handcompanion
+serial=
+rounds=3
+timeout=1800
+scenarios=(awake kill doze)
+
+usage() {
+  cat >&2 <<'EOF'
+usage: doze-check.sh [-s SERIAL] [-n ROUNDS] [-t SECONDS] [-m SCENARIOS] -- RAISE...
+
+Measures how late an alert reaches a paired phone. RAISE is a command that makes
+the paired host raise one new alert (it runs on this machine, once per round).
+For each scenario the script runs RAISE, then reads the phone's notifications
+until the app shows one more, and prints how many seconds that took.
+
+  -s SERIAL     adb device (default: the only one)
+  -n ROUNDS     alerts per scenario (default 3)
+  -t SECONDS    give up on an alert after this long (default 1800)
+  -m SCENARIOS  comma list of awake, kill, doze (default awake,kill,doze)
+
+awake  screen on, nothing forced: the live feed
+kill   am kill on the app's process, then a new alert; the service has to come
+       back by itself (falls back to am crash when the process survives am kill)
+doze   unplug, screen off, deep Doze forced with dumpsys deviceidle
+EOF
+  exit 2
+}
+
+while getopts s:n:t:m:h opt; do
+  case $opt in
+    s) serial=$OPTARG ;;
+    n) rounds=$OPTARG ;;
+    t) timeout=$OPTARG ;;
+    m) IFS=, read -r -a scenarios <<<"$OPTARG" ;;
+    *) usage ;;
+  esac
+done
+shift $((OPTIND - 1))
+[ "${1:-}" = -- ] && shift
+[ $# -gt 0 ] || usage
+raise=("$@")
+
+adb_() { if [ -n "$serial" ]; then adb -s "$serial" "$@"; else adb "$@"; fi; }
+sh_() { adb_ shell "$@" | tr -d '\r'; }
+
+shown() {
+  sh_ dumpsys notification --noredact | grep -c "NotificationRecord.*pkg=$package" || true
+}
+
+pid_() { sh_ pidof "$package" || true; }
+
+restore() {
+  sh_ dumpsys deviceidle unforce >/dev/null 2>&1 || true
+  sh_ dumpsys battery reset >/dev/null 2>&1 || true
+  sh_ input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+}
+trap restore EXIT
+
+adb_ get-state >/dev/null
+sh_ pm path "$package" >/dev/null || { echo "$package is not installed" >&2; exit 1; }
+
+arrival() {
+  local before=$1 start=$2 now
+  while :; do
+    now=$(date +%s)
+    if [ "$(shown)" -gt "$before" ]; then
+      echo "$((now - start))"
+      return 0
+    fi
+    if [ $((now - start)) -ge "$timeout" ]; then
+      return 1
+    fi
+    sleep 5
+  done
+}
+
+prepare() {
+  case $1 in
+    awake)
+      sh_ input keyevent KEYCODE_WAKEUP
+      ;;
+    kill)
+      sh_ input keyevent KEYCODE_WAKEUP
+      local before
+      before=$(pid_)
+      sh_ am kill "$package"
+      sleep 3
+      local after
+      after=$(pid_)
+      if [ -n "$before" ] && [ "$after" = "$before" ]; then
+        echo "kill: pid $before survived am kill, using am crash"
+        sh_ am crash "$package" || true
+        sleep 3
+        after=$(pid_)
+      fi
+      echo "kill: pid ${before:-none} -> ${after:-none}"
+      ;;
+    doze)
+      sh_ dumpsys battery unplug
+      sh_ input keyevent KEYCODE_SLEEP
+      sh_ dumpsys deviceidle enable deep >/dev/null
+      sh_ dumpsys deviceidle force-idle >/dev/null
+      echo "doze: deep state $(sh_ dumpsys deviceidle get deep)"
+      ;;
+    *)
+      echo "unknown scenario: $1" >&2
+      exit 2
+      ;;
+  esac
+}
+
+for scenario in "${scenarios[@]}"; do
+  for ((round = 1; round <= rounds; round++)); do
+    prepare "$scenario"
+    before=$(shown)
+    start=$(date +%s)
+    "${raise[@]}" >/dev/null
+    if late=$(arrival "$before" "$start"); then
+      echo "$scenario $round: ${late}s"
+    else
+      echo "$scenario $round: no alert in ${timeout}s"
+    fi
+    restore
+    sleep 5
+  done
+done
