@@ -176,7 +176,12 @@ fun stripPng(bytes: ByteArray): ByteArray? {
 
 fun prepareImage(bytes: ByteArray, codec: ImageCodec, limit: Long = MAX_UPLOAD_BYTES): ByteArray {
   val raster = rasterOf(bytes)
-  if (raster == Raster.Gif) return bytes
+  if (raster == Raster.Gif) {
+    if (bytes.size > limit) return bytes
+    val size = codec.size(bytes) ?: throw java.io.IOException("not an image")
+    if (size.first.toLong() * size.second > MAX_UPLOAD_PIXELS) throw java.io.IOException("too many pixels")
+    return bytes
+  }
   val clean =
     when (raster) {
       Raster.Jpeg -> stripJpeg(bytes)

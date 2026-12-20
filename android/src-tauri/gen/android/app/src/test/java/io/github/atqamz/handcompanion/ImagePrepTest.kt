@@ -163,6 +163,17 @@ class ImagePrepTest {
   }
 
   @Test
+  fun aGifOverTheLimitsIsRefusedOrLeftToTheSizeCheck() {
+    val gif = "GIF89a....".toByteArray()
+    try {
+      prepareImage(gif, Codec(8000, 6000))
+      fail("expected a refusal")
+    } catch (_: IOException) {}
+    val big = gif + ByteArray(20)
+    assertArrayEquals(big, prepareImage(big, Codec(8000, 6000), limit = 10))
+  }
+
+  @Test
   fun somethingThatIsNotAnImageIsRefused() {
     try {
       prepareImage(bytesOf(1, 2, 3, 4, 5, 6, 7, 8, 9), object : ImageCodec {
