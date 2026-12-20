@@ -231,3 +231,27 @@ func TestAVersion32HomeGainsTheLimitTableAndKeepsItsRows(t *testing.T) {
 		t.Fatalf("limits = %+v, %v", limits, err)
 	}
 }
+
+func TestASupervisorLimitIsNotActivityForTheStallClock(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	task, err := f.s.AddTask(ctx, "hand", "Work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Transition(ctx, task.ID, StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	before, err := f.s.Unwatched(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*f.now = f.now.Add(24 * time.Hour)
+	if _, err := f.s.NoteSupervisorLimited(ctx, 1, "claude", "anthropic", "You've hit your session limit", f.now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.s.Unwatched(ctx, true)
+	if err != nil || !after.Since.Equal(before.Since) || after.Idle != before.Idle+24*time.Hour {
+		t.Fatalf("unwatched %+v then %+v, %v", before, after, err)
+	}
+}
