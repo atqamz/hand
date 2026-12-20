@@ -154,6 +154,7 @@ fun FleetScreen(
   search: TaskSearchUi? = null,
   onStep: (Int) -> Unit = {},
   onControl: (HeadControl) -> Unit = {},
+  oldFiles: (@Composable () -> Unit)? = null,
   chat: @Composable () -> Unit,
   choice: @Composable (String) -> Unit
 ) {
@@ -181,7 +182,8 @@ fun FleetScreen(
             onStep,
             { onTab(Tab.Tasks) },
             onControl,
-            { onTab(Tab.Chat) }
+            { onTab(Tab.Chat) },
+            oldFiles
           )
         Body.Tasks -> TasksScreen(state, onTask, onShowAll, onRetry, search)
         Body.Chat -> chat()

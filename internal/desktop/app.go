@@ -148,6 +148,7 @@ type App struct {
 	hi            histState
 	hq            string
 	ph            phoneState
+	gc            gcState
 	al            alertsState
 	au            audioState
 	web           webState

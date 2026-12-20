@@ -24,7 +24,7 @@ type needsView struct {
 	ClearedToday int
 }
 
-var clearedKinds = []string{"decision.answered", "report.acked", "supervisor.keys", "attempt.keys"}
+var clearedKinds = []string{"decision.answered", "report.acked", "supervisor.keys", "attempt.keys", "gc.removed"}
 
 func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView) (needsView, error) {
 	v := needsView{supervisorView: sv}

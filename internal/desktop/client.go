@@ -78,6 +78,8 @@ type ReadModel interface {
 	Links(ctx context.Context, fleet string, paths []string) ([]*Link, error)
 	Skills(ctx context.Context, fleet string) (Skills, error)
 	SkillsRun(ctx context.Context, fleet, verb string, req SkillsRequest) (SkillsRun, error)
+	GC(ctx context.Context, fleet, age string) (GC, error)
+	GCRemove(ctx context.Context, fleet string, req GCRequest) (GCRemoved, error)
 	Alerts(ctx context.Context, fleet string) (AlertsData, error)
 	HistorySearch(ctx context.Context, fleet, q string, limit int) (HistorySearch, error)
 	HistoryEntry(ctx context.Context, fleet, ref string) (HistoryEntry, error)

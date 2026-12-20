@@ -305,6 +305,30 @@ class HandActivity : ComponentActivity() {
     SkillsScreen(state, onBack, model::reload) { model.sync(it.scope, it.project) }
   }
 
+  private fun gcModel(fleet: String): GcModel =
+    ViewModelProvider(
+      this,
+      viewModelFactory {
+        initializer { GcModel(fleet, CoreTransport) }
+      }
+    )["gc:$fleet", GcModel::class.java]
+
+  @Composable
+  private fun OldFiles(fleet: String, onChat: () -> Unit, onDone: suspend () -> Unit) {
+    val model = remember(fleet) { gcModel(fleet) }
+    val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(model) { model.reload() }
+    OldFilesBody(
+      state,
+      model::toggle,
+      model::ask,
+      model::cancel,
+      { model.delete(onDone) },
+      model::reload,
+      onChat
+    )
+  }
+
   private fun alertsModel(fleet: String): AlertsModel =
     ViewModelProvider(
       this,
@@ -912,7 +936,8 @@ class HandActivity : ComponentActivity() {
                   onAlerts = { alerts = open },
                   search = searchUi,
                   onStep = fleet::step,
-                  onControl = onControl
+                  onControl = onControl,
+                  oldFiles = { OldFiles(open.orEmpty(), { fleet.select(Tab.Chat) }) { fleet.refresh() } }
                 )
               }
             }

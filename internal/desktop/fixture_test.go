@@ -28,6 +28,13 @@ type fixture struct {
 	skillsGate     chan struct{}
 	skillsEntered  chan struct{}
 	skillsLog      []skillsCall
+	gc             desktop.GC
+	gcErr          error
+	gcConflict     bool
+	gcUnread       bool
+	gcGate         chan struct{}
+	gcEntered      chan struct{}
+	gcLog          []desktop.GCRequest
 	fleets         []desktop.Fleet
 	status         map[string]desktop.Status
 	timeline       map[string]desktop.Timeline

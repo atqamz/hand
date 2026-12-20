@@ -34,3 +34,9 @@ func (b *Board) artifactWarning() string {
 	}
 	return b.artifacts.text
 }
+
+func (b *Board) forgetArtifactWarning() {
+	b.artifacts.mu.Lock()
+	b.artifacts.at = time.Time{}
+	b.artifacts.mu.Unlock()
+}

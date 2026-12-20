@@ -291,10 +291,18 @@ func boardChecks(t *testing.T, b *box, m made) {
 	equal(t, toon(ok(t, b.hand(t, "mcp", "default"), "hand mcp default").out).fields["default"], "none", "the CLI reads the API's MCP default")
 	equal(t, mcpDefault(dataOf(t, host.post(t, fb.api("/mcp/default"), `{"set":""}`, csrf), "the host clears the MCP default"), "POST clear"), "", "the API clears the fleet's MCP default")
 
+	gc := dataOf(t, host.get(t, fb.api("/gc?older_than=30d")), "the host reads the old files")
+	equal(t, []any{at(gc, "older_than"), at(gc, "total_files"), len(list(at(gc, "groups")))}, []any{"30d", float64(0), 0}, "a new fleet has no old files")
+	check(t, str(at(gc, "digest")) != "", "the old files answer carries its digest")
+	refused(t, host.get(t, fb.api("/gc?older_than=0d")), 400, "bad_request", "the old files refuse an age of 0 days")
+	refused(t, host.post(t, fb.api("/gc"), `{"older_than":"30d","groups":["reports/t1"],"expect_files":0,"expect_bytes":0,"digest":"stale"}`, csrf), 409, "conflict", "a removal against a stale digest is refused")
+	refused(t, host.post(t, fb.api("/gc"), `{"older_than":"30d","groups":[],"expect_files":0,"expect_bytes":0,"digest":"x"}`, csrf), 400, "bad_request", "a removal with no group is refused")
+
 	metaData := dataOf(t, host.get(t, "/api/v1/meta"), "/api/v1/meta answers with the board session")
 	refused(t, anon.get(t, "/api/v1/meta"), 401, "unauthorized", "/api/v1/meta refuses a request without a session")
 	check(t, str(at(metaData, "version")) != "" && len(list(at(metaData, "features"))) > 0, "meta names the version and the features")
 	check(t, slices.Contains(list(at(metaData, "features")), any("mcp")), "meta lists the mcp feature")
+	check(t, slices.Contains(list(at(metaData, "features")), any("gc")), "meta lists the gc feature")
 	dataOf(t, host.get(t, "/api/v1/fleets"), "/api/v1/fleets answers with the board session")
 	check(t, strings.Contains(host.get(t, "/api/v1/fleets").body, `"`+id+`"`), "the fleet list holds the fleet")
 	check(t, !strings.Contains(anon.get(t, "/api/v1/fleets").body, id), "the fleet list names no fleet without a session")
