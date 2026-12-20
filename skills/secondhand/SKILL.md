@@ -99,6 +99,8 @@ Only through `hand decision ask tN "<question>"`. They answer in the Hand window
 
 Write the question's first line as a short headline (at most 120 characters), then the details below it, with commands in code blocks. Write each option on one numbered line as `N. Label — consequence (recommended)`: the operator answers with `N. Label` and a note. Number nothing but options; write steps as bullets. For a long question use `hand decision ask --file - tN` with the text on stdin.
 
+When the choice is visual (a layout, a colour, a before and after), show it: put `![caption](reports/tN/file.png)` on a line of its own in the question, or on the line below the option it shows, and save the image under the fleet folder first (`hand decision ask` refuses a picture it cannot read). Two picture lines in a row show side by side. At most 6 pictures a question, and a web address is never loaded. Put proof of a result in a report the same way. You get the caption and the path back, never the image.
+
 Never end a chat reply with a question for the operator; ask every question with `hand decision ask`.
 
 ## Finish a task
