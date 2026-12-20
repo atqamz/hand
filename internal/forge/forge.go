@@ -167,6 +167,7 @@ func readGitLab(ctx context.Context, bin string, ref Ref) (Info, error) {
 		SHA          string `json:"sha"`
 		State        string `json:"state"`
 		HeadPipeline *struct {
+			SHA    string `json:"sha"`
 			Status string `json:"status"`
 		} `json:"head_pipeline"`
 	}
@@ -174,7 +175,9 @@ func readGitLab(ctx context.Context, bin string, ref Ref) (Info, error) {
 		return Info{}, errors.New("glab api: no head commit in the answer")
 	}
 	info := Info{Head: mr.SHA, Open: mr.State == "opened", Checks: state.ChecksNone}
-	if mr.HeadPipeline != nil && mr.HeadPipeline.Status != "" {
+	if mr.HeadPipeline != nil && mr.HeadPipeline.Status != "" && mr.HeadPipeline.SHA != mr.SHA {
+		info.Checks = state.ChecksRunning
+	} else if mr.HeadPipeline != nil && mr.HeadPipeline.Status != "" {
 		info.Checks = fold([]string{mr.HeadPipeline.Status}, map[string]string{"success": state.ChecksGreen, "failed": state.ChecksRed, "canceled": state.ChecksRed, "canceling": state.ChecksRed})
 	}
 	return info, nil

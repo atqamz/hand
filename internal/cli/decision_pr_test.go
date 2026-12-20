@@ -204,7 +204,7 @@ func TestMergeApprovalOnGitLab(t *testing.T) {
 	h.ok("task", "add", "hand", "Ship login")
 	f := newForgeFake(t, h, "glab", fakeGLab)
 	mr := func(sha, status string) {
-		f.set("mr", `{"sha":"`+sha+`","state":"opened","head_pipeline":{"status":"`+status+`"}}`)
+		f.set("mr", `{"sha":"`+sha+`","state":"opened","head_pipeline":{"sha":"`+sha+`","status":"`+status+`"}}`)
 	}
 	url := "https://git.example.com/team/sub/app/-/merge_requests/9"
 	mr(headA, "success")
@@ -217,6 +217,10 @@ func TestMergeApprovalOnGitLab(t *testing.T) {
 	mr(headA, "running")
 	if _, errOut, code := h.run("decision", "check", "d1"); code != 2 || !strings.Contains(errOut, "checks are running") {
 		t.Fatalf("running code=%d stderr=%q", code, errOut)
+	}
+	f.set("mr", `{"sha":"`+headA+`","state":"opened","head_pipeline":{"sha":"`+headB+`","status":"success"}}`)
+	if _, errOut, code := h.run("decision", "check", "d1"); code != 2 || !strings.Contains(errOut, "checks are running") {
+		t.Fatalf("stale pipeline code=%d stderr=%q", code, errOut)
 	}
 	mr(headB, "success")
 	if _, errOut, code := h.run("decision", "check", "d1"); code != 2 || !strings.Contains(errOut, "head is now 5d6e7f8") {
