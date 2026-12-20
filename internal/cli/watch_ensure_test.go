@@ -17,6 +17,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "__run_helper__" {
+		os.Exit(runHelper(os.Args[2:]))
+	}
 	if os.Getenv("HAND_TEST_HOLD") != "" {
 		for {
 			time.Sleep(time.Hour)

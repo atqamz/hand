@@ -171,7 +171,7 @@ private fun SupervisorBubble(
   onTarget: (ThreadTarget) -> Unit
 ) {
   val hand = LocalHand.current
-  val blocks = remember(entry.entry.text) { markdown(entry.entry.text) }
+  val blocks = remember(entry.entry.text) { markdownWithPictures(entry.entry.text) }
   Column(
     Modifier.widthIn(max = SUPERVISOR_WIDTH)
       .background(hand.card, MaterialTheme.shapes.large)

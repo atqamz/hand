@@ -556,13 +556,19 @@ type APIAttemptDetail struct {
 }
 
 type APIOption struct {
-	Key         string `json:"key"`
-	Label       string `json:"label"`
-	Note        string `json:"note,omitempty"`
-	Value       string `json:"value"`
-	Recommended bool   `json:"recommended,omitempty"`
-	Other       bool   `json:"other,omitempty"`
-	Long        bool   `json:"long,omitempty"`
+	Key         string      `json:"key"`
+	Label       string      `json:"label"`
+	Note        string      `json:"note,omitempty"`
+	Value       string      `json:"value"`
+	Recommended bool        `json:"recommended,omitempty"`
+	Other       bool        `json:"other,omitempty"`
+	Long        bool        `json:"long,omitempty"`
+	Picture     *APIPicture `json:"picture,omitempty"`
+}
+
+type APIPicture struct {
+	Caption string `json:"caption"`
+	Path    string `json:"path"`
 }
 
 type APIDecisionDetail struct {
@@ -2226,7 +2232,11 @@ func (b *Board) apiDecisionData(ctx context.Context, id int64) (APIDecisionDetai
 		Options:  make([]APIOption, 0, len(opts)),
 	}
 	for _, o := range opts {
-		out.Options = append(out.Options, APIOption{Key: o.Key, Label: o.Label, Note: o.Note, Value: o.Value, Recommended: o.Recommended, Other: o.Other, Long: o.Long})
+		ao := APIOption{Key: o.Key, Label: o.Label, Note: o.Note, Value: o.Value, Recommended: o.Recommended, Other: o.Other, Long: o.Long}
+		if o.Picture != nil {
+			ao.Picture = &APIPicture{Caption: o.Picture.Caption, Path: o.Picture.Path}
+		}
+		out.Options = append(out.Options, ao)
 	}
 	return out, nil
 }

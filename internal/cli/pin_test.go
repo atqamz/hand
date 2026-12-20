@@ -41,7 +41,7 @@ func asOldSchema(t *testing.T, home string, version int) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`ALTER TABLE project DROP COLUMN mcp`, `ALTER TABLE fleet DROP COLUMN mcp`,
+		`ALTER TABLE attempt ADD COLUMN approve TEXT NOT NULL DEFAULT 'never'`, `ALTER TABLE attempt ADD COLUMN access TEXT NOT NULL DEFAULT 'open'`,
 		fmt.Sprintf(`PRAGMA user_version = %d`, version),
 	} {
 		if _, err := db.Exec(q); err != nil {

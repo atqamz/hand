@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -50,6 +51,7 @@ type Policy struct {
 	Stall      Stall           `json:"stall,omitzero"`
 	Inbox      Inbox           `json:"inbox,omitzero"`
 	Retention  Retention       `json:"retention,omitzero"`
+	Slots      map[string]int  `json:"slots,omitempty"`
 	Supervisor struct {
 		Autoresume     bool  `json:"autoresume"`
 		RolloverTokens int64 `json:"rollover_tokens"`
@@ -59,6 +61,8 @@ type Policy struct {
 	Worker struct {
 		CompactPercent int   `json:"compact_percent,omitempty"`
 		CompactTokens  int64 `json:"compact_tokens,omitempty"`
+		MinFreeMiB     int64 `json:"min_free_mib,omitempty"`
+		Display        *bool `json:"display,omitempty"`
 	} `json:"worker,omitzero"`
 }
 
@@ -246,6 +250,22 @@ func LoadPolicy(home string) (Policy, error) {
 	}
 	if p.Worker.CompactPercent != 0 && p.Worker.CompactTokens != 0 {
 		return Policy{}, fmt.Errorf("%w: %s: worker.compact_percent and worker.compact_tokens are both set; keep one", state.ErrInvalid, path)
+	}
+	if p.Worker.MinFreeMiB < 0 {
+		return Policy{}, fmt.Errorf("%w: %s: worker.min_free_mib is %d; give a memory size in MiB (0 is off), or leave it out", state.ErrInvalid, path, p.Worker.MinFreeMiB)
+	}
+	slotNames := make([]string, 0, len(p.Slots))
+	for name := range p.Slots {
+		slotNames = append(slotNames, name)
+	}
+	sort.Strings(slotNames)
+	for _, name := range slotNames {
+		if !state.ValidProjectName(name) {
+			return Policy{}, fmt.Errorf("%w: %s: slots key %q must match %s and not name a Windows device", state.ErrInvalid, path, name, `^[a-z0-9][a-z0-9-]{0,63}$`)
+		}
+		if p.Slots[name] < 1 {
+			return Policy{}, fmt.Errorf("%w: %s: slots.%s is %d; give a whole number of places, 1 or more, or leave the slot out", state.ErrInvalid, path, name, p.Slots[name])
+		}
 	}
 	if p.Removed != nil {
 		return Policy{}, fmt.Errorf("%w: %s: \"profiles\" was removed; delete the key and start workers with --harness, --model and --effort (see docs/update.md)", state.ErrInvalid, path)

@@ -148,6 +148,8 @@ Each running attempt is a whole agent plus whatever it starts. On one machine, m
 
 Hand limits a task to one live attempt and sets no limit per fleet. `hand attempt start` prints a `warn` field when 5 or more attempts are already live in the fleet, and starts anyway. The lever is the brief: ask a worker to run one dev server and one browser at a time, and to close them when it is done.
 
+Workers wrap full test suites, builds and browsers in `hand run [--slot NAME] -- COMMAND...` so they wait for one of the slot's places instead of piling up; `routing.json` sets places per name in `slots` (`heavy` with 1 place when `slots` is absent), and the locks are shared by every fleet of the user under `~/.secondhand/slots/`. `worker.min_free_mib` (Linux only, off by default) refuses a start with exit 2 and names the live workers when available memory is below it; `--anyway` starts it. `worker.display: false` removes `DISPLAY` and `WAYLAND_DISPLAY` from a worker's environment, at the cost of a signing prompt that needs the display.
+
 ## Long prompts
 
 A worker's prompt (the brief, and the instructions for reporting back that Hand adds) and the supervisor's first message reach the harness as the last argument of its command line. Two limits apply:
@@ -155,12 +157,12 @@ A worker's prompt (the brief, and the instructions for reporting back that Hand 
 - Luvus takes at most 16 KiB (16384 bytes) in one argument, on every OS.
 - On Windows the whole command line, quoted the way Windows reads it (a `"` becomes `\"`, and a backslash before a quote doubles), may be at most 32,766 characters. Ordinary text stays far below that; only a prompt that is mostly quotes comes near it.
 
-Hand keeps the report footer (about 2.7 kB) and 1,200 bytes for the scripts block out of the prompt cap, so a brief may spend about 12,500 bytes, and anything longer belongs in a file the brief names.
+Hand keeps the report footer (about 2.9 kB), the project's rules block when present (at most 4096 bytes) and 1,200 bytes for the scripts block out of the prompt cap, so a brief may spend about 12,200 bytes, and anything longer belongs in a file the brief names.
 
 Hand checks both before it creates a worktree or a pane, and refuses with exit code 2:
 
 ```text
-error: invalid: attempt start: the brief is 17021 bytes but only 12492 are left for it: the report footer is 2692 bytes, the attached-files block is 0 bytes and 1200 bytes are kept for the scripts block; shorten the brief, or write the long text to a file and make the brief say to read that file
+error: invalid: attempt start: the brief is 17021 bytes but only 12266 are left for it: the report footer is 2918 bytes, the attached-files block is 0 bytes, the project rules block is 0 bytes and 1200 bytes are kept for the scripts block; shorten the brief, or write the long text to a file and make the brief say to read that file
 error: invalid: starting codex.exe takes a 32779 character command line once quoted, and Windows allows 32766; shorten the prompt, or write the long text to a file and make the prompt say to read that file
 ```
 

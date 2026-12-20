@@ -35,6 +35,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	dir := fs.String("dir", "", "")
 	root := fs.String("root", "", "")
 	compact := fs.Int("compact-percent", 0, "")
+	noDisplay := fs.Bool("no-display", false, "")
 	codexMCP := fs.Bool("codex-mcp", false, "")
 	if err := fs.Parse(args); err != nil {
 		return usageError{fmt.Sprintf("attempt _exec: %v", err)}
@@ -53,7 +54,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	if err := makePrivate(scratch); err != nil {
 		return err
 	}
-	env := scratchEnvironment(r.environ(), scratch, *compact)
+	env := scratchEnvironment(r.environ(), scratch, *compact, *noDisplay)
 	if *codexMCP {
 		amended, err := codexMCPStep(argv, env)
 		var failed execFailure
@@ -174,11 +175,11 @@ func (r *runner) environ() []string {
 	return os.Environ()
 }
 
-func scratchEnvironment(environ []string, dir string, compact int) []string {
+func scratchEnvironment(environ []string, dir string, compact int, noDisplay bool) []string {
 	out := make([]string, 0, len(environ)+len(scratchEnvVars)+1)
 	for _, kv := range environ {
 		name, _, _ := strings.Cut(kv, "=")
-		if slices.Contains(scratchEnvVars, name) || compact > 0 && sameEnvName(name, compactEnvVar) {
+		if slices.Contains(scratchEnvVars, name) || compact > 0 && sameEnvName(name, compactEnvVar) || noDisplay && (sameEnvName(name, "DISPLAY") || sameEnvName(name, "WAYLAND_DISPLAY")) {
 			continue
 		}
 		out = append(out, kv)

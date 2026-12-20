@@ -50,6 +50,13 @@ data class MdList(val ordered: Boolean, val start: Int, val items: List<MdItem>)
 
 data class MdItem(val lead: List<MdInline>, val blocks: List<MdBlock>)
 
+data class MdPictures(val pictures: List<Picture>) : MdBlock
+
+fun markdownWithPictures(text: String, options: MarkdownOptions = MarkdownOptions()): List<MdBlock> =
+  pictureSegments(text).flatMap {
+    if (it.pictures.isEmpty()) markdown(it.text, options) else listOf(MdPictures(it.pictures))
+  }
+
 fun markdown(text: String, options: MarkdownOptions = MarkdownOptions()): List<MdBlock> =
   MarkdownParser(options).document(text)
 

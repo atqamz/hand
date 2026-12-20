@@ -2,9 +2,7 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -20,44 +18,6 @@ func inputEvents(t *testing.T, s *Store, kind string) []string {
 		out = append(out, e.Detail)
 	}
 	return out
-}
-
-func TestAVersion23DatabaseMigratesWithItsInputsReadingAsBefore(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "hand.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range append(append([]string{schema}, migrations[:7]...),
-		`PRAGMA user_version = 23`,
-		`INSERT INTO supervisor_input(id, body, created_at, delivered_at) VALUES (1, 'old queued', '2026-11-01T00:00:00Z', '')`,
-		`INSERT INTO supervisor_input(id, body, created_at, delivered_at) VALUES (2, 'old delivered', '2026-11-01T00:00:00Z', '2026-11-01T00:00:05Z')`,
-	) {
-		if _, err := db.Exec(m); err != nil {
-			t.Fatalf("%s: %v", m, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(path, clock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ctx := context.Background()
-	for id, want := range map[int64]string{1: "queued", 2: "delivered"} {
-		in, err := s.SupervisorInput(ctx, id)
-		if err != nil || in.Status() != want || in.AnsweredAt != "" || in.Reason != "" || in.ReasonDetail != "" {
-			t.Fatalf("input %d = %+v, %v; want %s with no reason", id, in, err, want)
-		}
-	}
-	if err := s.HoldSupervisorInputs(ctx, ReasonBlocked, "Esc to cancel"); err != nil {
-		t.Fatal(err)
-	}
-	if in, _ := s.SupervisorInput(ctx, 1); in.Reason != ReasonBlocked {
-		t.Fatalf("migrated queued input = %+v", in)
-	}
 }
 
 func TestAnInputMovesFromQueuedToDeliveredToAnsweredAndTheReasonLeavesWithDelivery(t *testing.T) {

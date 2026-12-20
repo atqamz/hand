@@ -36,6 +36,9 @@ A fleet folder looks like this:
 │   ├── handoff.md     the supervisor's note at a rollover
 │   ├── last-turns.md  Hand's copy of the old session's last turns, written at a rollover
 │   └── projects/      one file of lessons per project
+├── projects/
+│   └── NAME/
+│       └── brief.md   a project's standing rules, at most 4096 bytes; added to every brief
 ├── inbox/             files attached on the board, and .trash/ for pruned ones
 ├── scratch/tN-aM      one scratch folder per attempt
 └── board.token        the board's token for this fleet
@@ -67,6 +70,7 @@ Hand keeps shared state in `~/.secondhand`, or `$SECONDHAND_HOME`. There, `index
 ├── index/<fleet id>                   file naming the fleet folder
 ├── index.lock                         serialises bookmark and record writes
 ├── worktrees/<fleet id>/tN-aM/        one worktree per attempt
+├── slots/                             hand run slot locks, shared by every fleet
 ├── luvus/                             Luvus copies of an older hand, read until the fleet has its own
 ├── models/                            the model lists' freshness gate, shared by every fleet
 ├── backups/hand.<stamp>               the old hand binaries that `hand update` keeps

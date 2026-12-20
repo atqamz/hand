@@ -83,6 +83,18 @@ func TestReportFooterAsksForDeliveredLines(t *testing.T) {
 	}
 }
 
+func TestReportFooterAsksForADeliveryCheck(t *testing.T) {
+	t.Parallel()
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		footer := reportFooterFor(goos, "/bin/hand")
+		for _, want := range []string{"Before the first edit", "name what you need to deliver and to prove the work", "changes nothing", "`git push --dry-run`", "report `stuck` now"} {
+			if !strings.Contains(footer, want) {
+				t.Errorf("%s footer lacks %q", goos, want)
+			}
+		}
+	}
+}
+
 func TestReportFooterAsksForReusableLines(t *testing.T) {
 	t.Parallel()
 	const ask = "Name each reusable script on its own `Reusable: <absolute path> — <one-line usage>` line in your report, or `Reusable: none`."
@@ -97,6 +109,17 @@ func TestReportFooterAsksForReusableLines(t *testing.T) {
 	}
 }
 
+func TestReportFooterAsksToWrapHeavyRunsInHandRun(t *testing.T) {
+	t.Parallel()
+	const ask = "Wrap full test suites, builds and browsers in `hand run`."
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		footer := reportFooterFor(goos, "/bin/hand")
+		if n := strings.Count(footer, ask); n != 1 {
+			t.Errorf("%s footer has %d run asks, want 1", goos, n)
+		}
+	}
+}
+
 func TestReportFooterStaysUnderCeiling(t *testing.T) {
 	t.Parallel()
 	for goos, exe := range map[string]string{
@@ -104,8 +127,8 @@ func TestReportFooterStaysUnderCeiling(t *testing.T) {
 		"darwin":  "/usr/local/bin/hand",
 		"windows": `C:\Users\me\bin\hand.exe`,
 	} {
-		if n := len(reportFooterFor(goos, exe)); n > 2800 {
-			t.Errorf("%s footer is %d bytes, want at most 2800", goos, n)
+		if n := len(reportFooterFor(goos, exe)); n > 3200 {
+			t.Errorf("%s footer is %d bytes, want at most 3200", goos, n)
 		}
 	}
 }

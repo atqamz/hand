@@ -100,6 +100,7 @@ If you have a Mac or a Windows machine, you can help by running the checks in [`
 - [Update](docs/update.md): what `hand update` does, how it switches Luvus, how to restore a backup, and updating on a timer.
 - [Platform support](docs/platforms.md): how each part is verified on Linux, macOS and Windows.
 - [Fleets](docs/fleets.md): where Hand finds a fleet, and what its folder and `~/.secondhand` hold.
+- [Export a fleet](docs/export.md): write a fleet's records to plain JSON Lines files and a manifest.
 - [Autostart](docs/autostart.md): how the watcher and the board keep running, and how to start the board at login.
 - [The board: API host](docs/board.md): what the board serves, `hand open` and pairing a Companion.
 - [JSON API](docs/api.md): the board's `/api/v1` views and its actions (a message, a decision's answer, a report's ack and the supervisor controls), the keys guards, the change cursor, and the auth, CSRF and error contract.

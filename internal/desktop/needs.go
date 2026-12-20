@@ -1115,7 +1115,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 			case a.decTried == need.Decision && a.decErr != "":
 				a.needReadError(c, p, "retry-decision:"+need.Decision, a.decErr, func() { a.decTried, a.decErr = "", "" })
 			case d.Decision.Ref == need.Decision:
-				if body := questionBody(d.Decision.Question, d.Decision.Headline, len(d.Options) > 0); body != "" {
+				if body := questionBody(d.Decision.Question, d.Decision.Headline, d.Options); body != "" {
 					a.markdown(c, body)
 				}
 				a.answerForm(c, k, p, d)
@@ -1569,6 +1569,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 				Value: o.Value, Key: o.Key, Label: shownText(o.Label), Note: shownText(o.Note),
 				Recommended: o.Recommended, Long: o.Long,
 				Picked: a.AnswerChoice == o.Value, Disabled: a.Busy,
+				Picture: a.optionPicture(c, o),
 			})
 		}
 		if picked := kit.ChoiceList(c, k, options); picked != "" && !a.Busy {

@@ -1,0 +1,362 @@
+{
+  "note": "Normative cases for the picture form in docs/api.md (Pictures). body is a decision, report or reply text; options is what the Board's decision answer lists for it, with a picture only where the line below the option is one; segments is what a client draws after taking out the option lines and the pictures under them. Go (internal/markdown, internal/board, internal/desktop) and Android read this file by path.",
+  "cases": [
+    {
+      "name": "one picture between text",
+      "body": "Before\n\n![The login screen](reports/t1/login.png)\n\nAfter",
+      "segments": [
+        {
+          "text": "Before"
+        },
+        {
+          "pictures": [
+            {
+              "caption": "The login screen",
+              "path": "reports/t1/login.png"
+            }
+          ]
+        },
+        {
+          "text": "After"
+        }
+      ]
+    },
+    {
+      "name": "two in a row are a pair",
+      "body": "![Before](reports/t1/before.png)\n![After](reports/t1/after.png)",
+      "segments": [
+        {
+          "pictures": [
+            {
+              "caption": "Before",
+              "path": "reports/t1/before.png"
+            },
+            {
+              "caption": "After",
+              "path": "reports/t1/after.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "three in a row are a pair and one",
+      "body": "![a](a.png)\n![b](b.png)\n![c](c.png)",
+      "segments": [
+        {
+          "pictures": [
+            {
+              "caption": "a",
+              "path": "a.png"
+            },
+            {
+              "caption": "b",
+              "path": "b.png"
+            }
+          ]
+        },
+        {
+          "pictures": [
+            {
+              "caption": "c",
+              "path": "c.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a blank line between two keeps them apart",
+      "body": "![a](a.png)\n\n![b](b.png)",
+      "segments": [
+        {
+          "pictures": [
+            {
+              "caption": "a",
+              "path": "a.png"
+            }
+          ]
+        },
+        {
+          "pictures": [
+            {
+              "caption": "b",
+              "path": "b.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a picture may have no caption",
+      "body": "![](reports/x.png)",
+      "segments": [
+        {
+          "pictures": [
+            {
+              "caption": "",
+              "path": "reports/x.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a path with a space",
+      "body": "![a b](reports/my shot.png)",
+      "segments": [
+        {
+          "pictures": [
+            {
+              "caption": "a b",
+              "path": "reports/my shot.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a web address stays a link",
+      "body": "![logo](https://example.com/logo.png)",
+      "segments": [
+        {
+          "text": "[logo](https://example.com/logo.png)"
+        }
+      ]
+    },
+    {
+      "name": "a protocol-relative address stays a link",
+      "body": "![logo](//example.com/logo.png)",
+      "segments": [
+        {
+          "text": "[logo](//example.com/logo.png)"
+        }
+      ]
+    },
+    {
+      "name": "a path outside the fleet stays a link",
+      "body": "![a](../secret.png)\n![b](/etc/passwd)\n![c](reports/../x.png)\n![d](C:\\x.png)",
+      "segments": [
+        {
+          "text": "[a](../secret.png)\n[b](/etc/passwd)\n[c](reports/../x.png)\n[d](C:\\x.png)"
+        }
+      ]
+    },
+    {
+      "name": "a query or a fragment is not a path",
+      "body": "![a](x.png?raw)\n![b](x.png#top)",
+      "segments": [
+        {
+          "text": "[a](x.png?raw)\n[b](x.png#top)"
+        }
+      ]
+    },
+    {
+      "name": "an empty caption link falls back to the path",
+      "body": "![](https://example.com/a.png)",
+      "segments": [
+        {
+          "text": "[https://example.com/a.png](https://example.com/a.png)"
+        }
+      ]
+    },
+    {
+      "name": "not on its own line is not a picture",
+      "body": "See ![a](a.png) here\n- ![b](b.png)",
+      "segments": [
+        {
+          "text": "See ![a](a.png) here\n- ![b](b.png)"
+        }
+      ]
+    },
+    {
+      "name": "indented picture line is a picture",
+      "body": "  ![a](a.png)  ",
+      "segments": [
+        {
+          "pictures": [
+            {
+              "caption": "a",
+              "path": "a.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a fence keeps its lines",
+      "body": "```\n![a](a.png)\n```\n![b](b.png)",
+      "segments": [
+        {
+          "text": "```\n![a](a.png)\n```"
+        },
+        {
+          "pictures": [
+            {
+              "caption": "b",
+              "path": "b.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a seventh picture is not drawn",
+      "body": "![c1](p1.png)\n\n![c2](p2.png)\n\n![c3](p3.png)\n\n![c4](p4.png)\n\n![c5](p5.png)\n\n![c6](p6.png)\n\n![c7](p7.png)",
+      "segments": [
+        {
+          "pictures": [
+            {
+              "caption": "c1",
+              "path": "p1.png"
+            }
+          ]
+        },
+        {
+          "pictures": [
+            {
+              "caption": "c2",
+              "path": "p2.png"
+            }
+          ]
+        },
+        {
+          "pictures": [
+            {
+              "caption": "c3",
+              "path": "p3.png"
+            }
+          ]
+        },
+        {
+          "pictures": [
+            {
+              "caption": "c4",
+              "path": "p4.png"
+            }
+          ]
+        },
+        {
+          "pictures": [
+            {
+              "caption": "c5",
+              "path": "p5.png"
+            }
+          ]
+        },
+        {
+          "pictures": [
+            {
+              "caption": "c6",
+              "path": "p6.png"
+            }
+          ]
+        },
+        {
+          "text": "[c7](p7.png)"
+        }
+      ]
+    },
+    {
+      "name": "no pictures",
+      "body": "just text\n\n- a\n- b",
+      "segments": [
+        {
+          "text": "just text\n\n- a\n- b"
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "body": "",
+      "segments": []
+    },
+    {
+      "name": "decision with two pictures and three options",
+      "body": "Which header?\n\n![Before](reports/t1/before.png)\n![After](reports/t1/after.png)\n\nA. Keep it - ship as is\n![Keep](reports/t1/a.png)\nB. Dark - change the colours\nC. Other",
+      "options": [
+        {
+          "key": "A",
+          "picture": {
+            "caption": "Keep",
+            "path": "reports/t1/a.png"
+          }
+        },
+        {
+          "key": "B"
+        },
+        {
+          "key": "C"
+        }
+      ],
+      "segments": [
+        {
+          "text": "Which header?"
+        },
+        {
+          "pictures": [
+            {
+              "caption": "Before",
+              "path": "reports/t1/before.png"
+            },
+            {
+              "caption": "After",
+              "path": "reports/t1/after.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an option picture is the line below only",
+      "body": "A. One\n\n![x](x.png)\nB. Two\n![y](https://example.com/y.png)",
+      "options": [
+        {
+          "key": "A"
+        },
+        {
+          "key": "B"
+        }
+      ],
+      "segments": [
+        {
+          "pictures": [
+            {
+              "caption": "x",
+              "path": "x.png"
+            }
+          ]
+        },
+        {
+          "text": "[y](https://example.com/y.png)"
+        }
+      ]
+    },
+    {
+      "name": "a repeated option key keeps its first picture only",
+      "body": "A. One\n![a](a.png)\nA. Again\n![b](b.png)",
+      "options": [
+        {
+          "key": "A",
+          "picture": {
+            "caption": "a",
+            "path": "a.png"
+          }
+        }
+      ],
+      "segments": [
+        {
+          "text": "A. Again"
+        },
+        {
+          "pictures": [
+            {
+              "caption": "b",
+              "path": "b.png"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

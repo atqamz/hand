@@ -99,6 +99,31 @@ func TestAttemptSwitchRestartsThePaneOnTheSameSessionWithNoBrief(t *testing.T) {
 	}
 }
 
+func TestAttemptSwitchRemovesDisplayOnlyWhenDisabled(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, routing string
+		keep          bool
+	}{
+		{"default", `{}`, true},
+		{"display true", `{"worker":{"display":true}}`, true},
+		{"display false", `{"worker":{"display":false}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx, _, _ := runningWorker(t, nil)
+			if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(tc.routing), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			fx.h.ok("attempt", "switch", "a1", "--model", "local/m2")
+			sent := fx.rt.lastSent().Command
+			if got := slices.Contains(sent, "--no-display"); got == tc.keep {
+				t.Errorf("--no-display present = %v, keep display = %v; command %q", got, tc.keep, sent)
+			}
+		})
+	}
+}
+
 func TestAttemptSwitchWithoutAVariantSendsNone(t *testing.T) {
 	t.Parallel()
 	fx, o, session := runningWorker(t, nil)

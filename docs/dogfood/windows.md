@@ -509,12 +509,12 @@ If it fails: file it as `W4c: ...`, with `hand attempt show $a` and `hand attemp
 
 Steps:
 
-**1.** Install v0.13.0 as a second copy (the update stops processes by pid file from v0.11.0 on), make a fleet in a second home, and start its watcher and board with that old copy:
+**1.** Install v0.15.0 as a second copy (the update stops processes by pid file from v0.11.0 on), make a fleet in a second home, and start its watcher and board with that old copy:
 
 ```powershell
 . "$D\env.ps1"
 New-Item -ItemType Directory -Path "$D\fleet2" | Out-Null
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/atqamz/hand/main/install.ps1))) -Dir "$D\old" -Version v0.13.0
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/atqamz/hand/main/install.ps1))) -Dir "$D\old" -Version v0.15.0
 $env:SECONDHAND_HOME = "$D\home2"
 Set-Location "$D\fleet2"
 & "$D\old\hand.exe" init
@@ -543,10 +543,10 @@ $l = Get-NetTCPConnection -LocalPort ([int](Get-Content "$env:SECONDHAND_HOME\bo
 **3.** Ask the owner: *During the install and the update, did SmartScreen, Defender or Windows Security show any prompt, warning or notification about `hand.exe`?* (yes or no, and its text).
 
 Expected:
-- the check prints `status: checked`; the update prints `status: updated`, `from: 0.13.0 stable ...` and `to: 0.13.0 edge ...` (`to` can be newer, and `from` is the release you installed), a `backups` list, and `init ok` for the fleet;
+- the check prints `status: checked`; the update prints `status: updated`, `from: 0.15.0 stable ...` and `to: 0.16.0 edge ...` (`to` can be newer, and `from` is the release you installed), a `backups` list, and `init ok` for the fleet;
 - the first `Test-Path` after the update prints `True` (the running `hand.exe` was renamed to `hand.exe.old`), and the second, after one more `hand` run, prints `False`;
 - `hand version` prints `channel: edge`;
-- the watcher's PID file changed and `orient` prints `watch: running`; with the board also running, the update exits 1 with `could not start board`, as [Updating from 0.13.0](../update.md#updating-from-0130) describes, and `board-answers` prints only when the board of that home still runs after the update: the listener on the port in its `board.addr` is the process in its `board.pid`, and a failed update leaves nothing listening and prints nothing;
+- the watcher's PID file changed and `orient` prints `watch: running`; `board-answers` prints only when the board of that home still runs after the update: the listener on the port in its `board.addr` is the process in its `board.pid`;
 - the answer is no.
 
 Evidence: `& { & "$D\old\hand.exe" version; Get-Content "$D\fleet2\watch.pid", "$env:SECONDHAND_HOME\board.pid"; Get-Content "$D\watch2.err", "$D\board2.err" -Tail 5 } 2>&1 | Ev W5`, the update's output, and the answer.

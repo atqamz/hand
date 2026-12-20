@@ -47,9 +47,13 @@ func initMoveFleet(t *testing.T) (*harness, string, string) {
 	return h, home, id
 }
 
+var moveURIPath = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
+
+func moveDBURI(path string) string { return "file:" + moveURIPath.Replace(path) }
+
 func openMoveDB(t *testing.T, home string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "hand.db")+"?_pragma=busy_timeout(10000)")
+	db, err := sql.Open("sqlite", moveDBURI(filepath.Join(home, "hand.db"))+"?_pragma=busy_timeout(10000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +61,11 @@ func openMoveDB(t *testing.T, home string) *sql.DB {
 	return db
 }
 
-func moveExec(t *testing.T, db *sql.DB, q string, args ...any) {
+type moveExecer interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func moveExec(t *testing.T, db moveExecer, q string, args ...any) {
 	t.Helper()
 	if _, err := db.Exec(q, args...); err != nil {
 		t.Fatalf("%s: %v", q, err)
@@ -222,7 +230,7 @@ func TestFleetMoveRewritesTheDatabaseThenMovesTheFolder(t *testing.T) {
 	if _, err := os.Stat(backup); err != nil {
 		t.Fatalf("backup missing: %v", err)
 	}
-	pre, err := sql.Open("sqlite", "file:"+backup+"?mode=ro")
+	pre, err := sql.Open("sqlite", moveDBURI(backup)+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,29 +298,33 @@ func TestFleetMoveRewritesTheDatabaseThenMovesTheFolder(t *testing.T) {
 	}
 }
 
-func TestFleetMoveCarriesProjectNotes(t *testing.T) {
+func TestFleetMoveCarriesProjectRules(t *testing.T) {
 	h, home, _ := initMoveFleet(t)
 	h.ok("project", "add", "app", t.TempDir())
-	h.ok("project", "note", "app", "the host is cv.example")
-	before, err := os.ReadFile(filepath.Join(home, "notes", "app.md"))
+	dir := filepath.Join(home, "projects", "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rules := filepath.Join(dir, "brief.md")
+	if err := os.WriteFile(rules, []byte("the host is cv.example\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(rules)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dest := filepath.Join(t.TempDir(), "moved")
 	h.ok("fleet", "move", "--yes", dest)
 	h.home = dest
-	after, err := os.ReadFile(filepath.Join(dest, "notes", "app.md"))
+	after, err := os.ReadFile(filepath.Join(dest, "projects", "app", "brief.md"))
 	if err != nil {
-		t.Fatalf("notes file missing after the move: %v", err)
+		t.Fatalf("rules file missing after the move: %v", err)
 	}
 	if string(after) != string(before) {
-		t.Fatalf("notes file changed in the move:\nbefore %q\nafter %q", before, after)
+		t.Fatalf("rules file changed in the move:\nbefore %q\nafter %q", before, after)
 	}
-	if _, err := os.Stat(filepath.Join(home, "notes", "app.md")); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("the old notes file survived: %v", err)
-	}
-	if out := h.ok("project", "notes", "app"); !strings.Contains(out, "the host is cv.example") {
-		t.Fatalf("notes = %q", out)
+	if _, err := os.Stat(rules); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the old rules file survived: %v", err)
 	}
 }
 
