@@ -1,6 +1,9 @@
 package cli_test
 
 import (
+	"encoding/base64"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -100,5 +103,35 @@ func TestDecisionAskReadsAFileOrStdin(t *testing.T) {
 	}
 	if _, errOut, code := h.run("decision", "ask", "--file", "-", "t1", "also this"); code != 2 || !strings.Contains(errOut, "exactly one") {
 		t.Fatalf("both a file and a question: code=%d stderr=%q", code, errOut)
+	}
+}
+
+func TestDecisionAskRefusesAPictureItCannotDraw(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	h.ok("task", "add", "hand", "Fix login")
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports := filepath.Join(h.home, "reports")
+	if err := os.MkdirAll(reports, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"a.png": png, "notes.png": []byte("not an image")} {
+		if err := os.WriteFile(filepath.Join(reports, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, bad := range []string{"reports/missing.png", "reports/notes.png", "reports"} {
+		_, errOut, code := h.run("decision", "ask", "t1", "Which?\n\n![x]("+bad+")")
+		if code != 2 || !strings.Contains(errOut, "picture "+bad+" is missing or not a readable image") {
+			t.Fatalf("%s: code=%d stderr=%q", bad, code, errOut)
+		}
+	}
+	for _, ok := range []string{"![x](reports/a.png)", "![x](https://example.com/a.png)", "```\n![x](reports/missing.png)\n```"} {
+		if out := h.ok("decision", "ask", "t1", "Which?\n\n"+ok); !strings.Contains(out, "decision: d") {
+			t.Fatalf("%s: ask = %q", ok, out)
+		}
 	}
 }
