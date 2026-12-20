@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -166,7 +167,13 @@ func TestDirtyPathsKeepSpacesAndQuotes(t *testing.T) {
 	t.Parallel()
 	b := openCleanBoard(t, true)
 	wt := b.fx.h.worktree("t1-a1")
-	for _, name := range []string{"space name.txt", `quote"name.txt`, `back\slash.txt`} {
+	names := []string{"space name.txt"}
+	want := []string{`?? "dir with space/file name.txt"`, `?? "space name.txt"`}
+	if runtime.GOOS != "windows" {
+		names = append(names, `quote"name.txt`, `back\slash.txt`)
+		want = append(want, `?? "back\\slash.txt"`, `?? "quote\"name.txt"`)
+	}
+	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(wt, name), []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -186,17 +193,12 @@ func TestDirtyPathsKeepSpacesAndQuotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	dirty := env.Data.Dirty
-	if dirty == nil || dirty.Total != 4 {
-		t.Fatalf("dirty = %+v, want 4 entries", dirty)
+	if dirty == nil || dirty.Total != len(want) {
+		t.Fatalf("dirty = %+v, want %d entries", dirty, len(want))
 	}
-	for _, want := range []string{
-		`?? "back\\slash.txt"`,
-		`?? "dir with space/file name.txt"`,
-		`?? "quote\"name.txt"`,
-		`?? "space name.txt"`,
-	} {
-		if !slices.Contains(dirty.Paths, want) {
-			t.Fatalf("dirty paths %q lack %q", dirty.Paths, want)
+	for _, line := range want {
+		if !slices.Contains(dirty.Paths, line) {
+			t.Fatalf("dirty paths %q lack %q", dirty.Paths, line)
 		}
 	}
 }
