@@ -288,6 +288,14 @@ func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScr
 			if tc.worker && !slices.Contains(l.Stopped, SupervisorRef(sup.ID)) {
 				t.Fatalf("stopped = %q, want the supervisor %s", l.Stopped, SupervisorRef(sup.ID))
 			}
+			if tc.worker && !l.Until.Equal(f.now.Add(3*time.Hour)) {
+				t.Fatalf("until = %v, want the worker's %v", l.Until, f.now.Add(3*time.Hour))
+			}
+			if tc.worker {
+				if events, err := f.s.EventsAfter(ctx, 0, []string{"supervisor.limited"}, 10); err != nil || len(events) != 2 {
+					t.Fatalf("supervisor.limited events = %d, %v", len(events), err)
+				}
+			}
 		})
 	}
 }

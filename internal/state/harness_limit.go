@@ -80,7 +80,7 @@ func noteLimit(ctx context.Context, tx *sql.Tx, now time.Time, harness, provider
 	}
 	if len(rows) == 0 || !rows[0].Active(now) {
 		_, err = tx.Exec(`INSERT INTO harness_limit(harness, provider, line, since, until, stopped, woken_at) VALUES (?, ?, ?, ?, ?, ?, '')
-			ON CONFLICT(harness, provider) DO UPDATE SET line = excluded.line, since = excluded.since, until = excluded.until, stopped = excluded.stopped, woken_at = '', sup_ref = '', sup_line = ''`,
+			ON CONFLICT(harness, provider) DO UPDATE SET line = excluded.line, since = excluded.since, until = excluded.until, stopped = excluded.stopped, woken_at = ''`,
 			harness, provider, cutStamp(line), stamp, untilText, ref)
 		return true, err
 	}
@@ -121,7 +121,19 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 		return false, err
 	}
 	if len(rows) > 0 && rows[0].SupRef == ref && rows[0].SupLine == cutStamp(line) {
-		return !rows[0].Active(now), nil
+		if !rows[0].Active(now) {
+			return true, nil
+		}
+		if slices.Contains(rows[0].Stopped, ref) {
+			return false, nil
+		}
+		return false, s.tx(ctx, func(tx *sql.Tx) error {
+			stopped := append(slices.Clone(rows[0].Stopped), ref)
+			if _, err := tx.Exec(`UPDATE harness_limit SET stopped = ? WHERE harness = ? AND provider = ?`, strings.Join(stopped, " "), harness, provider); err != nil {
+				return err
+			}
+			return emit(tx, s.stamp(), "supervisor.limited", 0, ref+": "+line)
+		})
 	}
 	return false, s.tx(ctx, func(tx *sql.Tx) error {
 		changed, err := noteLimit(ctx, tx, now, harness, provider, ref, line, until)
