@@ -1,0 +1,1 @@
+Settle a kept worktree from an attempt: see its changed files, then clean it, discard the changes and clean, or ask the supervisor.
