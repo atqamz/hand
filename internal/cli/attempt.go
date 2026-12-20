@@ -1078,6 +1078,9 @@ func cmdAttemptShow(r *runner, args []string) error {
 		if a.Reason != "" {
 			d.Field("reason", a.Reason)
 		}
+		if a.Kept != "" && a.CleanedAt == "" {
+			d.Field("kept", a.Kept)
+		}
 		d.Field("worktree", a.Worktree)
 		d.Field("branch", a.Branch)
 		if a.Continues != 0 {

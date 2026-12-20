@@ -256,3 +256,34 @@ func withNote(note string, lines ...string) []string {
 	}
 	return append([]string{note}, lines...)
 }
+
+func worktreeDirty(st *state.Store) func(context.Context, int64) ([]string, error) {
+	return func(ctx context.Context, id int64) ([]string, error) {
+		a, err := st.Attempt(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(a.Worktree); errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
+		task, err := st.Task(ctx, a.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		project, err := st.Project(ctx, task.Project)
+		if err != nil {
+			return nil, err
+		}
+		g, err := repoGit(ctx, st, project)
+		if err != nil {
+			return nil, err
+		}
+		out, err := g.In(a.Worktree).Git(ctx, "status", "--porcelain", "--untracked-files=all")
+		if err != nil {
+			return nil, err
+		}
+		return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' }), nil
+	}
+}

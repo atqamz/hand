@@ -130,3 +130,7 @@ func TakeOver(env Env, home string, stale fleet.HostMarker) error {
 func SkillsHooks(env Env, home, generation string, st *state.Store) (func(context.Context, board.SkillsQuery) (board.APISkills, error), func(context.Context, board.SkillsAction) (board.APISkillsRun, error)) {
 	return skillsRead(env, home, generation, st), skillsAct(env, home, generation)
 }
+
+func CleanHooks(env Env, home, generation string, st *state.Store) (func(context.Context, ...string) (string, error), func(context.Context, int64) ([]string, error)) {
+	return control(env, home, generation), worktreeDirty(st)
+}

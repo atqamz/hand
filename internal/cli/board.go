@@ -271,6 +271,7 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 	fb := &fleetBoard{home: home, st: st, opts: board.Options{
 		Controls:   loopback,
 		Control:    control(r.env, home, r.generation),
+		Dirty:      worktreeDirty(st),
 		Harness:    henv,
 		Models:     harness.Options{Environ: r.env.Environ(), Dir: home, Now: r.env.Now},
 		Luvus:      r.client(fleet.Session(id)),
