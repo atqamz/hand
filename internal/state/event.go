@@ -324,7 +324,7 @@ func (s *Store) TouchedAfter(ctx context.Context, after int64, limit int) ([]int
 	return ids, total, rows.Err()
 }
 
-var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired", "report.due"}
+var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired", "report.due", "limit.reset"}
 
 func (s *Store) NewestEventsAfter(ctx context.Context, after int64, first []string, limit int) ([]Event, int, int, error) {
 	if limit < 1 {

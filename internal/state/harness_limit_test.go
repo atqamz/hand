@@ -1,0 +1,233 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+type limitFleet struct {
+	s   *Store
+	now *time.Time
+}
+
+func openLimits(t *testing.T) limitFleet {
+	t.Helper()
+	now := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	s, err := Open(filepath.Join(t.TempDir(), "hand.db"), func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	seedProject(t, s)
+	if _, err := s.CreateFleet(context.Background(), "test"); err != nil {
+		t.Fatal(err)
+	}
+	return limitFleet{s, &now}
+}
+
+func (f limitFleet) attempt(t *testing.T, harness string) Attempt {
+	t.Helper()
+	ctx := context.Background()
+	task, err := f.s.AddTask(ctx, "hand", "Work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Transition(ctx, task.ID, StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	spec := AttemptSpec{TaskID: task.ID, Harness: harness, Model: "m", Argv: []string{"/bin/" + harness}}
+	a, err := f.s.AddAttempt(ctx, spec, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func (f limitFleet) resets(t *testing.T) []string {
+	t.Helper()
+	events, err := f.s.EventsAfter(context.Background(), 0, []string{"limit.reset"}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range events {
+		out = append(out, e.Detail)
+	}
+	return out
+}
+
+func TestFiveLimitedWorkersWakeOnceAfterTheResetAndNeverAgain(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	until := f.now.Add(3 * time.Hour)
+	var ids []int64
+	for range 5 {
+		a := f.attempt(t, "claude")
+		ids = append(ids, a.ID)
+		line := "You've hit your limit · resets 1pm (UTC) (~" + until.Format(time.RFC3339) + ")"
+		if err := f.s.NoteAttemptLimited(ctx, a.ID, line, "anthropic", until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limits, err := f.s.Limits(ctx)
+	if err != nil || len(limits) != 1 || len(limits[0].Stopped) != 5 || !limits[0].Until.Equal(until) {
+		t.Fatalf("limits = %+v, %v", limits, err)
+	}
+	if fired, err := f.s.FireLimitResets(ctx, nil); err != nil || len(fired) != 0 {
+		t.Fatalf("fired before the reset = %v, %v", fired, err)
+	}
+	*f.now = until.Add(time.Minute)
+	fired, err := f.s.FireLimitResets(ctx, func(h string) bool { return h == "claude" })
+	if err != nil || len(fired) != 1 {
+		t.Fatalf("fired = %v, %v", fired, err)
+	}
+	want := "claude (anthropic) reset at 2026-11-01T13:00:00Z: waiting a1 (continues by itself), a2 (continues by itself), a3 (continues by itself), a4 (continues by itself), a5 (continues by itself)"
+	if got := f.resets(t); !slices.Equal(got, []string{want}) {
+		t.Fatalf("limit.reset events = %q, want %q", got, want)
+	}
+	if again, err := f.s.FireLimitResets(ctx, nil); err != nil || len(again) != 0 {
+		t.Fatalf("second fire = %v, %v", again, err)
+	}
+	if n := len(f.resets(t)); n != 1 {
+		t.Fatalf("%d limit.reset events after the second fire", n)
+	}
+}
+
+func TestAResetWithNoWaitingAttemptOrAnUnknownResetFiresNothing(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	a := f.attempt(t, "claude")
+	until := f.now.Add(time.Hour)
+	if err := f.s.NoteAttemptLimited(ctx, a.ID, "limit", "anthropic", until); err != nil {
+		t.Fatal(err)
+	}
+	b := f.attempt(t, "copilot")
+	if err := f.s.NoteAttemptLimited(ctx, b.ID, "Session limit reached.", "github", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.EndAttempt(ctx, a.ID, AttemptFailed, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	*f.now = f.now.Add(2*time.Hour + time.Minute)
+	if fired, err := f.s.FireLimitResets(ctx, nil); err != nil || len(fired) != 0 {
+		t.Fatalf("fired = %v, %v", fired, err)
+	}
+	var woken int
+	if err := f.s.db.QueryRow(`SELECT count(*) FROM harness_limit WHERE woken_at != ''`).Scan(&woken); err != nil || woken != 2 {
+		t.Fatalf("rows marked woken = %d, %v", woken, err)
+	}
+}
+
+func TestALimitHoldsUntilItsResetAndAnUnknownOneForAnHour(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	a := f.attempt(t, "copilot")
+	if err := f.s.NoteAttemptLimited(ctx, a.ID, "Session limit reached.", "github", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	l, ok, err := f.s.ActiveLimit(ctx, "copilot")
+	if err != nil || !ok || l.Known() || !l.End().Equal(f.now.Add(UnknownHold)) {
+		t.Fatalf("active = %+v, %v, %v", l, ok, err)
+	}
+	if _, ok, _ := f.s.ActiveLimit(ctx, "claude"); ok {
+		t.Fatal("claude is limited by a copilot limit")
+	}
+	*f.now = f.now.Add(UnknownHold)
+	if _, ok, err := f.s.ActiveLimit(ctx, "copilot"); ok || err != nil {
+		t.Fatalf("active after the hold = %v, %v", ok, err)
+	}
+	if limits, err := f.s.Limits(ctx); err != nil || len(limits) != 0 {
+		t.Fatalf("limits after the hold = %+v, %v", limits, err)
+	}
+}
+
+func TestALimitAfterTheResetOpensANewEpisodeAndTheLaterTimeWins(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	a := f.attempt(t, "claude")
+	first := f.now.Add(time.Hour)
+	if err := f.s.NoteAttemptLimited(ctx, a.ID, "limit", "anthropic", first); err != nil {
+		t.Fatal(err)
+	}
+	*f.now = first.Add(time.Minute)
+	if _, err := f.s.FireLimitResets(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	second := f.now.Add(5 * time.Hour)
+	if err := f.s.NoteAttemptLimited(ctx, a.ID, "limit", "anthropic", second); err != nil {
+		t.Fatal(err)
+	}
+	l, ok, err := f.s.ActiveLimit(ctx, "claude")
+	if err != nil || !ok || !l.Until.Equal(second) || l.Woken || !l.Since.Equal(*f.now) {
+		t.Fatalf("second episode = %+v, %v, %v", l, ok, err)
+	}
+}
+
+func TestASupervisorLineAfterAKnownResetIsStaleAndNeverHoldsAgain(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	sup, err := f.s.AddSupervisor(ctx, supervisorSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until := f.now.Add(time.Hour)
+	line := "You've hit your limit · resets 11am (UTC)"
+	stale, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line+" (~"+until.Format(time.RFC3339)+")", until)
+	if err != nil || stale {
+		t.Fatalf("first note = %v, %v", stale, err)
+	}
+	stale, err = f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line+" (~"+until.Format(time.RFC3339)+")", until)
+	if err != nil || stale {
+		t.Fatalf("repeat note = %v, %v", stale, err)
+	}
+	events, err := f.s.EventsAfter(ctx, 0, []string{"supervisor.limited"}, 10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("supervisor.limited events = %d, %v", len(events), err)
+	}
+	*f.now = until.Add(time.Minute)
+	stale, err = f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line+" (~"+until.Format(time.RFC3339)+")", until)
+	if err != nil || !stale {
+		t.Fatalf("note after the reset = %v, %v", stale, err)
+	}
+}
+
+func TestAVersion32HomeGainsTheLimitTableAndKeepsItsRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hand.db")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := schema + strings.Join(migrations[:len(migrations)-1], "\n") + fmt.Sprintf(`PRAGMA user_version = %d;`, SchemaVersion-1) +
+		`INSERT INTO fleet(only, id, name) VALUES (1, 'f0123456789ab', 'old');`
+	if _, err := db.Exec(q); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var v, tables int
+	var name string
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion {
+		t.Fatalf("user_version = %d, %v", v, err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'harness_limit'`).Scan(&tables); err != nil || tables != 1 {
+		t.Fatalf("harness_limit tables = %d, %v", tables, err)
+	}
+	if err := s.db.QueryRow(`SELECT name FROM fleet`).Scan(&name); err != nil || name != "old" {
+		t.Fatalf("fleet after the migration = %q, %v", name, err)
+	}
+	if limits, err := s.Limits(context.Background()); err != nil || len(limits) != 0 {
+		t.Fatalf("limits = %+v, %v", limits, err)
+	}
+}

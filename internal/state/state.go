@@ -41,7 +41,10 @@ var decisionPRSchema string
 //go:embed report_next.sql
 var reportNextSchema string
 
-var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema}
+//go:embed harness_limit.sql
+var harnessLimitSchema string
+
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema}
 
 const MinSchemaVersion = 28
 

@@ -1,0 +1,278 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const UnknownHold = time.Hour
+
+type Limit struct {
+	Harness, Provider, Line string
+	Since, Until            time.Time
+	Stopped                 []string
+	Woken                   bool
+}
+
+func (l Limit) Known() bool { return !l.Until.IsZero() }
+
+func (l Limit) End() time.Time {
+	if l.Known() {
+		return l.Until
+	}
+	return l.Since.Add(UnknownHold)
+}
+
+func (l Limit) Active(now time.Time) bool { return now.Before(l.End()) }
+
+func scanLimit(row scanner) (Limit, error) {
+	var l Limit
+	var since, until, stopped, woken string
+	if err := row.Scan(&l.Harness, &l.Provider, &l.Line, &since, &until, &stopped, &woken); err != nil {
+		return Limit{}, err
+	}
+	l.Since, _ = time.Parse(time.RFC3339Nano, since)
+	if until != "" {
+		l.Until, _ = time.Parse(time.RFC3339Nano, until)
+	}
+	l.Stopped = strings.Fields(stopped)
+	l.Woken = woken != ""
+	return l, nil
+}
+
+const limitSelect = `SELECT harness, provider, line, since, until, stopped, woken_at FROM harness_limit`
+
+func limitRows(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, where string, args ...any) ([]Limit, error) {
+	rows, err := q.QueryContext(ctx, limitSelect+where+` ORDER BY harness, provider`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Limit
+	for rows.Next() {
+		l, err := scanLimit(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func noteLimit(ctx context.Context, tx *sql.Tx, now time.Time, harness, provider, ref, line string, until time.Time) (changed bool, err error) {
+	rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, provider)
+	if err != nil {
+		return false, err
+	}
+	stamp := now.UTC().Format(time.RFC3339Nano)
+	untilText := ""
+	if !until.IsZero() {
+		untilText = until.UTC().Format(time.RFC3339Nano)
+	}
+	if len(rows) == 0 || !rows[0].Active(now) {
+		_, err = tx.Exec(`INSERT INTO harness_limit(harness, provider, line, since, until, stopped, woken_at) VALUES (?, ?, ?, ?, ?, ?, '')
+			ON CONFLICT(harness, provider) DO UPDATE SET line = excluded.line, since = excluded.since, until = excluded.until, stopped = excluded.stopped, woken_at = ''`,
+			harness, provider, cutStamp(line), stamp, untilText, ref)
+		return true, err
+	}
+	l := rows[0]
+	if untilText == "" && l.Known() {
+		untilText = l.Until.UTC().Format(time.RFC3339Nano)
+	}
+	changed = !slices.Contains(l.Stopped, ref) || !l.Known() && untilText != ""
+	if !slices.Contains(l.Stopped, ref) {
+		l.Stopped = append(l.Stopped, ref)
+	}
+	_, err = tx.Exec(`UPDATE harness_limit SET line = ?, until = ?, stopped = ? WHERE harness = ? AND provider = ?`,
+		cutStamp(line), untilText, strings.Join(l.Stopped, " "), harness, provider)
+	return changed, err
+}
+
+func (s *Store) NoteAttemptLimited(ctx context.Context, id int64, line, provider string, until time.Time) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		a, err := getAttempt(tx, id)
+		if err != nil {
+			return err
+		}
+		if !a.Live() {
+			return fmt.Errorf("%w: attempt %s is %s", ErrConflict, AttemptRef(id), a.Status)
+		}
+		if err := emit(tx, s.stamp(), "attempt.limited", a.TaskID, AttemptRef(id)+": "+line); err != nil {
+			return err
+		}
+		_, err = noteLimit(ctx, tx, s.now(), a.Harness, provider, AttemptRef(id), line, until)
+		return err
+	})
+}
+
+func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, provider, line string, until time.Time) (stale bool, err error) {
+	ref, now := SupervisorRef(id), s.now()
+	rows, err := limitRows(ctx, s.db, ` WHERE harness = ? AND provider = ?`, harness, provider)
+	if err != nil {
+		return false, err
+	}
+	if len(rows) > 0 {
+		l := rows[0]
+		if !l.Active(now) && l.Known() && l.Line == cutStamp(line) {
+			return true, nil
+		}
+		if l.Active(now) && slices.Contains(l.Stopped, ref) && (l.Known() || until.IsZero()) {
+			return false, nil
+		}
+	}
+	return false, s.tx(ctx, func(tx *sql.Tx) error {
+		changed, err := noteLimit(ctx, tx, now, harness, provider, ref, line, until)
+		if err != nil || !changed {
+			return err
+		}
+		return emit(tx, s.stamp(), "supervisor.limited", 0, ref+": "+line)
+	})
+}
+
+func cutStamp(line string) string {
+	line, _, _ = strings.Cut(line, " (~")
+	return line
+}
+
+func (s *Store) Limits(ctx context.Context) ([]Limit, error) {
+	rows, err := limitRows(ctx, s.db, ``)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	live, err := s.liveRefs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := rows[:0]
+	for _, l := range rows {
+		if !l.Active(now) {
+			continue
+		}
+		l.Stopped = slices.DeleteFunc(l.Stopped, func(ref string) bool { return !live[ref] })
+		out = append(out, l)
+	}
+	return out, nil
+}
+
+func (s *Store) ActiveLimit(ctx context.Context, harness string) (Limit, bool, error) {
+	rows, err := limitRows(ctx, s.db, ` WHERE harness = ?`, harness)
+	if err != nil {
+		return Limit{}, false, err
+	}
+	now := s.now()
+	for _, l := range rows {
+		if l.Active(now) {
+			return l, true, nil
+		}
+	}
+	return Limit{}, false, nil
+}
+
+func (s *Store) liveRefs(ctx context.Context) (map[string]bool, error) {
+	live := map[string]bool{}
+	attempts, err := s.LiveAttempts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range attempts {
+		live[AttemptRef(a.ID)] = true
+	}
+	sup, ok, err := s.LiveSupervisor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		live[SupervisorRef(sup.ID)] = true
+	}
+	return live, nil
+}
+
+func (s *Store) FireLimitResets(ctx context.Context, continues func(harness string) bool) ([]string, error) {
+	now := s.now()
+	rows, err := limitRows(ctx, s.db, ` WHERE woken_at = ''`)
+	if err != nil || !slices.ContainsFunc(rows, func(l Limit) bool { return !l.Active(now) }) {
+		return nil, err
+	}
+	var fired []string
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		fired = nil
+		rows, err := limitRows(ctx, tx, ` WHERE woken_at = ''`)
+		if err != nil {
+			return err
+		}
+		for _, l := range rows {
+			if l.Active(now) {
+				continue
+			}
+			var waiting []string
+			supervisor := ""
+			if l.Known() {
+				for _, ref := range l.Stopped {
+					switch {
+					case strings.HasPrefix(ref, "a"):
+						id, perr := strconv.ParseInt(ref[1:], 10, 64)
+						if perr != nil {
+							continue
+						}
+						a, err := getAttempt(tx, id)
+						if err != nil || !a.Live() {
+							continue
+						}
+						e, ok, err := lastAttemptEvent(ctx, tx, id)
+						if err != nil {
+							return err
+						}
+						if !ok || e.Kind != "attempt.limited" {
+							continue
+						}
+						if continues != nil && continues(a.Harness) {
+							ref += " (continues by itself)"
+						}
+						waiting = append(waiting, ref)
+					case strings.HasPrefix(ref, "s"):
+						var status string
+						id, perr := strconv.ParseInt(ref[1:], 10, 64)
+						if perr != nil {
+							continue
+						}
+						err := tx.QueryRow(`SELECT status FROM supervisor WHERE id = ?`, id).Scan(&status)
+						if errors.Is(err, sql.ErrNoRows) {
+							continue
+						}
+						if err != nil {
+							return err
+						}
+						if status == AttemptRunning || status == AttemptLaunching {
+							supervisor = ref
+						}
+					}
+				}
+			}
+			if _, err := tx.Exec(`UPDATE harness_limit SET woken_at = ? WHERE harness = ? AND provider = ?`, now.UTC().Format(time.RFC3339Nano), l.Harness, l.Provider); err != nil {
+				return err
+			}
+			if len(waiting) == 0 {
+				continue
+			}
+			detail := l.Harness + " (" + l.Provider + ") reset at " + l.Until.UTC().Format(time.RFC3339) + ": waiting " + strings.Join(waiting, ", ")
+			if supervisor != "" {
+				detail += "; supervisor " + supervisor
+			}
+			if err := emit(tx, now.UTC().Format(time.RFC3339Nano), "limit.reset", 0, detail); err != nil {
+				return err
+			}
+			fired = append(fired, detail)
+		}
+		return nil
+	})
+	return fired, err
+}
