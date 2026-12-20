@@ -380,8 +380,8 @@ segment: the Exif and XMP block (so the GPS position, the time and the device), 
 comments and the multi-picture block are dropped, the pixel data, the JFIF header and the colour
 profile are kept, anything after the end of the image (a second picture or a trailer) is cut, and an
 Exif block holding only the orientation is written back when the picture is not upright. A PNG loses
-its `eXIf`, `iTXt`, `tEXt` and `zTXt` chunks; a GIF within 10 MiB and 36 megapixels is left as it is, and one over 36 megapixels is refused; a WebP, HEIC, AVIF or BMP is
-decoded and sent as a JPEG with a `.jpg` name, which carries no location. A picture over 10 MiB or
+its `eXIf`, `iTXt`, `tEXt` and `zTXt` chunks; a GIF within 10 MiB and 36 megapixels is left as it is, and one over 10 MiB or over 36 megapixels is refused; a WebP, HEIC, AVIF or BMP is
+decoded and sent as a JPEG with a `.jpg` name, which carries no location. A JPEG, PNG, WebP, HEIC, AVIF or BMP over 10 MiB or
 over 36 megapixels is decoded at a power-of-two sample size until it is at most 36 megapixels, turned
 upright by its orientation, and encoded at JPEG quality 90, then 75, then 60, then halved again until
 it is at most 10 MiB; an oversized PNG stays a PNG and is halved. A picture's source may be up to
@@ -394,7 +394,7 @@ Hand is in the share menu for images, files and text (`ACTION_SEND` and `ACTION_
 another app is ignored) and the text of `EXTRA_TEXT`, and `sharePlan` decides: with no paired fleet the
 app says so, with one it opens that fleet's Chat, and with several it asks "Share to which fleet?"
 (`ShareScreen`). Delivery puts the text at the end of the fleet's draft and attaches the files through
-the same path as **Attach**, so a shared file is uploaded to the Board's inbox at once and the text stays in the draft; the message is not sent until **Send**. A share that arrives while a pairing
+the same path as **Attach**, so a shared file is uploaded to the Board's inbox at once and the text stays in the draft; the message is not sent until **Send**. A share that arrives while a message is sending is refused with a sentence and changes nothing, so the text being sent is not joined onto the draft. A share that arrives while a pairing
 confirmation is open is refused so the confirmation is not replaced. Nothing here ran against a real
 share sheet either.
 

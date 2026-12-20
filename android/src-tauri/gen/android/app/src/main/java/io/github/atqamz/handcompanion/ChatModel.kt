@@ -529,6 +529,10 @@ class ChatModel(
   fun attachProblem(message: String) = mutableState.update { it.copy(attachError = message) }
 
   fun receive(text: String, picks: List<Pick>) {
+    if (mutableState.value.sending) {
+      attachProblem("A message is sending. Share again when it has gone.")
+      return
+    }
     restoreDraft()
     val shared = text.trim()
     if (shared.isNotEmpty()) {
