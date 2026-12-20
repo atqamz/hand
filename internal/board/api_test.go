@@ -2329,10 +2329,11 @@ var apiScreenLeaks = []string{"last_screen", "SECRET-SCREEN-TEXT", "rm -f", "Cla
 var apiFieldLeaks = []string{"last_screen", token}
 
 var apiScreenKinds = map[string]bool{
-	"attempt.blocked":    true,
-	"attempt.limited":    true,
-	"supervisor.blocked": true,
-	"supervisor.limited": true,
+	"attempt.blocked":          true,
+	"attempt.limited":          true,
+	"supervisor.blocked":       true,
+	"supervisor.limited":       true,
+	"supervisor.limit_cleared": true,
 }
 
 func scanAPIBody(t *testing.T, path, body string) {

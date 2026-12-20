@@ -2761,10 +2761,11 @@ func apiReport(r state.Report) APIReport {
 }
 
 var screenKinds = map[string]bool{
-	"attempt.blocked":    true,
-	"attempt.limited":    true,
-	"supervisor.blocked": true,
-	"supervisor.limited": true,
+	"attempt.blocked":          true,
+	"attempt.limited":          true,
+	"supervisor.blocked":       true,
+	"supervisor.limited":       true,
+	"supervisor.limit_cleared": true,
 }
 
 func fromScreen(detail string) bool {
