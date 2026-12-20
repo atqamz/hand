@@ -65,6 +65,8 @@ func TestLimitUntilSaysUnknownWhenTheLineHasNoReadableTime(t *testing.T) {
 		{"commandcode", "⚠ Error: Insufficient credits for Opus.\n", ""},
 		{"claude", "  ⎿  You've hit your session limit · resets soon (Asia/Jakarta)\n> ", ""},
 		{"claude", "  ⎿  You've hit your session limit · resets 6:10am (Nowhere/Land)\n> ", ""},
+		{"claude", "  ⎿  You've hit your session limit · resets 6:10am (Nowhere.Land)\n> ", ""},
+		{"claude", "  ⎿  You've hit your session limit · resets 6:10am (UTC+05:30)\n> ", ""},
 		{"claude", "  ⎿  You've hit your session limit · resets 13:10am (Asia/Jakarta)\n> ", ""},
 		{"claude", "  ⎿  You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)\n> ", "2026-12-20T10:00:00Z"},
 		{"claude", "  ⎿  You've hit your weekly limit · resets Jan 2, 5pm (Asia/Jakarta)\n> ", "2026-08-01T00:00:00Z"},

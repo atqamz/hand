@@ -14,7 +14,7 @@ const resetMark = " (~"
 
 var (
 	resetStamp      = lazy.MustCompile(`\(~([0-9T:.+-]+Z)\)$`)
-	resetClock      = lazy.MustCompile(`(?i)(?:resets|try again at)\s+(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:,|\s+at)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b(?:\s*\(([A-Za-z0-9_+/-]+)\))?`)
+	resetClock      = lazy.MustCompile(`(?i)(?:resets|try again at)\s+(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?(?:,|\s+at)?\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b(?:\s*\(([^)]*)\))?`)
 	resetAfter      = lazy.MustCompile(`(?i)Resets\s+in\s+(\w+)`)
 	resetMonths     = "janfebmaraprmayjunjulaugsepoctnovdec"
 	resetYearWindow = 8 * 24 * time.Hour
