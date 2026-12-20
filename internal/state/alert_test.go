@@ -2,51 +2,10 @@ package state
 
 import (
 	"context"
-	"database/sql"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestAVersion21DatabaseOnDiskMigratesToTheAlertTable(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "hand.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range []string{
-		schema, migrations[0], migrations[1], migrations[2], migrations[3], migrations[4], `PRAGMA user_version = 21`,
-		`INSERT INTO project(name, repo, created_at) VALUES ('hand', '/home/me/hand', '2026-09-26T00:00:00Z')`,
-		`INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'hand', 'one', '', 'inbox', '2026-09-26T00:00:00Z', '2026-09-26T00:00:00Z')`,
-	} {
-		if _, err := db.Exec(m); err != nil {
-			t.Fatalf("%s: %v", m, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		s, err := Open(path, clock)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var v, n int
-		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion {
-			t.Fatalf("user_version = %d, %v", v, err)
-		}
-		if err := s.db.QueryRow(`SELECT count(*) FROM alert`).Scan(&n); err != nil || n != 0 {
-			t.Fatalf("alert rows = %d, %v", n, err)
-		}
-		if tasks, err := s.Tasks(context.Background(), nil, 10); err != nil || len(tasks) != 1 {
-			t.Fatalf("tasks = %+v, %v", tasks, err)
-		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
 
 func TestAMigratedDatabaseCarriesTheCurrentSchemaInItsHeader(t *testing.T) {
 	s, path := openTest(t)

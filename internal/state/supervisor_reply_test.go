@@ -5,9 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -324,69 +321,6 @@ func TestTheOrientEventViewsSkipRepliedEvents(t *testing.T) {
 	var stored int
 	if err := s.db.QueryRow(`SELECT count(*) FROM event WHERE kind = 'supervisor.replied'`).Scan(&stored); err != nil || stored != 5 {
 		t.Fatalf("event rows = %d, %v; they must stay in the log", stored, err)
-	}
-}
-
-func TestAVersion24DatabaseMigratesToTheReplyTableKeepingItsRows(t *testing.T) {
-	s, path, sup := replyStore(t)
-	ctx := context.Background()
-	if _, err := s.AddProject(ctx, "app", t.TempDir(), ""); err != nil {
-		t.Fatal(err)
-	}
-	in, err := s.AddSupervisorInput(ctx, "hello")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range append(slices.Clone(dropHistoryIndex), `DROP TABLE supervisor_reply`, `PRAGMA user_version = 24`, `PRAGMA wal_checkpoint(TRUNCATE)`) {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	copyPath := filepath.Join(t.TempDir(), "hand.db")
-	src, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dst, err := os.Create(copyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(dst, src); err != nil {
-		t.Fatal(err)
-	}
-	_ = src.Close()
-	_ = dst.Close()
-	m, err := Open(copyPath, clock)
-	if err != nil {
-		t.Fatalf("open a version 24 copy: %v", err)
-	}
-	defer m.Close()
-	var v int
-	if err := m.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion {
-		t.Fatalf("user_version = %d, %v", v, err)
-	}
-	if got, err := m.Supervisors(ctx); err != nil || len(got) != 1 || got[0].ID != sup.ID {
-		t.Fatalf("supervisors = %+v, %v", got, err)
-	}
-	if got, err := m.SupervisorInput(ctx, in.ID); err != nil || got.Body != "hello" {
-		t.Fatalf("input = %+v, %v", got, err)
-	}
-	if n, err := m.AddSupervisorReplies(ctx, sup.ID, "sess1", []Reply{{"t", 0, "after"}}); err != nil || n != 1 {
-		t.Fatalf("insert after migrating = %d, %v", n, err)
-	}
-	var idx int
-	if err := m.db.QueryRow(`SELECT count(*) FROM pragma_index_list('supervisor_reply') WHERE name IN ('supervisor_reply_sup', 'supervisor_reply_at')`).Scan(&idx); err != nil || idx != 2 {
-		t.Fatalf("indexes = %d, %v", idx, err)
 	}
 }
 

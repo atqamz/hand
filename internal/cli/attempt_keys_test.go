@@ -45,32 +45,6 @@ func TestAttemptKeysPressesAnyKeyOnATrustScreenOfAnotherFolder(t *testing.T) {
 	}
 }
 
-func legacyAttemptRow(t *testing.T, fx *attemptFixture) {
-	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(fx.h.home, "hand.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec(`UPDATE attempt SET approve = 'ask', access = 'readonly'`); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestAttemptShowPrintsNoApproveOrAccessEvenForALegacyRow(t *testing.T) {
-	t.Parallel()
-	fx := newAttemptFixture(t)
-	fx.start()
-	legacyAttemptRow(t, fx)
-	show := fx.h.ok("attempt", "show", "a1")
-	if strings.Contains(show, "approve") || strings.Contains(show, "access") {
-		t.Fatalf("show = %q", show)
-	}
-	if list := fx.h.ok("attempt", "list"); !strings.Contains(list, "a1") {
-		t.Fatalf("list = %q", list)
-	}
-}
-
 func TestProjectGrantsIsAnUnknownCommand(t *testing.T) {
 	t.Parallel()
 	h := initWithProject(t)

@@ -20,42 +20,6 @@ import (
 //go:embed schema.sql
 var schema string
 
-//go:embed kept.sql
-var keptSchema string
-
-//go:embed track.sql
-var trackSchema string
-
-//go:embed home.sql
-var homeSchema string
-
-//go:embed task_parent.sql
-var taskParentSchema string
-
-//go:embed attempt_status.sql
-var attemptStatusSchema string
-
-//go:embed alert.sql
-var alertSchema string
-
-//go:embed socket.sql
-var socketSchema string
-
-//go:embed input_answer.sql
-var inputAnswerSchema string
-
-//go:embed supervisor_reply.sql
-var supervisorReplySchema string
-
-//go:embed history_fts.sql
-var historyFTSSchema string
-
-//go:embed history_decision_task_fts.sql
-var historyDecisionTaskFTSSchema string
-
-//go:embed task_file.sql
-var taskFileSchema string
-
 //go:embed task_retitle.sql
 var taskRetitleSchema string
 
@@ -65,13 +29,16 @@ var reportTaskSchema string
 //go:embed mcp_default.sql
 var mcpDefaultSchema string
 
-var migrations = []string{keptSchema, trackSchema, homeSchema, taskParentSchema, attemptStatusSchema, alertSchema, socketSchema, inputAnswerSchema, supervisorReplySchema, historyFTSSchema, historyDecisionTaskFTSSchema, taskFileSchema, taskRetitleSchema, reportTaskSchema, mcpDefaultSchema}
+//go:embed attempt_legacy_drop.sql
+var attemptLegacyDropSchema string
 
-const MinSchemaVersion = 16
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema}
 
-const SchemaVersion = 31
+const MinSchemaVersion = 28
 
-const lastMigrating = "0.13.0"
+const SchemaVersion = 32
+
+const lastMigrating = "0.16.0"
 
 var uriPath = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
 

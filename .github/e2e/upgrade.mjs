@@ -2,23 +2,16 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { initialize } from './fixture.mjs';
-import { asset, Box, candidate, check, cleaned, Client, commit, distDir, equal, exe, fails, goarch, goos, install, irohAsset, irohVersion, luvusTested, matches, nextCommit, ok, phase, run, saveLuvus, schema, seedLuvus, serve, sha256, shells, soft, startBoard, stopAll, stub, sums, tmpRoot, toon, version, win } from './lib.mjs';
+import { asset, Box, candidate, check, cleaned, Client, commit, distDir, equal, exe, fails, goarch, goos, install, irohAsset, irohVersion, luvusTested, matches, nextCommit, ok, phase, run, saveLuvus, schema, seedLuvus, serve, sha256, shells, startBoard, stopAll, stub, sums, tmpRoot, toon, version, win } from './lib.mjs';
 
-const previous = 'v0.13.0';
-const previousSchema = 16;
+const previous = 'v0.15.0';
+const previousSchema = 28;
 const previousLuvus = '0.14.3';
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 async function waitFor(what, ok) {
   for (let i = 0; i < 300 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
   check(ok(), what);
-}
-
-async function startIrohBoard(box) {
-  const out = fs.openSync(path.join(box.dir, 'board.out'), 'a');
-  const bin = path.join(box.bin, `hand${exe}`);
-  spawn(bin, ['board', '--iroh', '--addr', '127.0.0.1:0'], { cwd: box.fleet, env: box.env(), stdio: ['ignore', out, out], detached: true, windowsHide: true }).unref();
-  for (let i = 0; i < 50 && !box.read('board.addr'); i++) await new Promise((r) => setTimeout(r, 100));
 }
 
 const userVersion = (db) => {
@@ -151,11 +144,8 @@ async function update(box, s) {
   check(!fs.existsSync(box.file('update.json')), `${name}: --check wrote no journal`);
 
   to.srv.requests.splice(0);
-  const known = running.board && running.watcher && from.schema < schema;
-  s.known = known;
   const res = await box.hand(['update'], { cwd: box.dir, env: { HAND_INSTALL_BASE: to.srv.base }, timeout: 300_000 });
-  if (known) await fails(res, `${name}: hand update exits non-zero`, 1);
-  else await ok(res, `${name}: hand update`);
+  await ok(res, `${name}: hand update`);
   const doc = toon(res.out);
   equal(doc.fields.status, 'updated', `${name}: the update says updated`);
   equal(doc.fields.from, `${from.version} stable ${from.commit}`, `${name}: it started from the installed build`);
@@ -168,13 +158,12 @@ async function update(box, s) {
     const ran = await run(path.join(box.bin, `hand-iroh${exe}`), ['--version'], { env: box.env({}, []) });
     matches(ran.out, new RegExp(`^hand-iroh ${irohVersion.replace(/\./g, '\\.')} iroh `), `${name}: the installed sidecar reports the version hand needs`);
   }
-  if (s.repair) check(!fs.existsSync(path.join(box.bin, `hand-iroh${exe}`)), `${name}: 0.13.0's update installs no sidecar`);
   const made = doc.lists.backups ?? [];
   equal(made.length, 2, `${name}: it lists two backups`);
   const dbBackup = made.find((p) => path.basename(p).startsWith('hand.db.'));
   const binBackup = made.find((p) => /^hand\.\d/.test(path.basename(p)));
   const inFleet = Boolean(dbBackup) && path.basename(path.dirname(dbBackup)) === 'backups' && path.basename(path.dirname(path.dirname(dbBackup))) === path.basename(box.fleet);
-  check(Boolean(dbBackup) && fs.existsSync(dbBackup) && (s.repair ? dbBackup.includes(path.join('backups', s.id)) : inFleet), `${name}: the hand.db backup exists under ${s.repair ? 'backups/<fleet id> of the machine, where 0.13.0 makes it' : "the fleet's backups folder"}`);
+  check(Boolean(dbBackup) && fs.existsSync(dbBackup) && inFleet, `${name}: the hand.db backup exists under the fleet's backups folder`);
   check(Boolean(binBackup) && fs.existsSync(binBackup) && path.dirname(binBackup) === backups, `${name}: the old-binary backup exists under backups`);
   equal(userVersion(dbBackup), from.schema, `${name}: the hand.db backup keeps schema ${from.schema}`);
   equal(sha256(binBackup), from.sha, `${name}: the binary backup is the old binary`);
@@ -182,17 +171,10 @@ async function update(box, s) {
   const units = doc.tables.units.map((u) => [u.name.split(' ')[0], u.action, u.result]);
   const wanted = [];
   if (running.watcher) wanted.push(['watch', 'stop', 'ok']);
-  if (running.watcher && known) wanted.push(['watch', 'start', 'ok']);
   if (running.board) wanted.push(['board', 'stop', 'ok'], ['board', 'start', 'ok']);
-  if (running.watcher && !known) wanted.push(['watch', 'start', 'ok']);
-  if (known) {
-    matches(units.at(-1)[2], new RegExp(`^failed: invalid: state schema ${schema} is newer than this hand \\(${from.schema}\\)$`), `${name}: the old updater cannot restart the Board once the watcher migrated the database`);
-    equal(units.slice(0, -1), wanted.slice(0, -1), `${name}: every other step ran`);
-    soft(false, `${name}: the Board did not restart: ${from.version}'s update opens hand.db after the new watcher migrated it; run hand open after the update`);
-  } else {
-    equal(units, wanted, `${name}: the stop and start steps are the ones that were running`);
-    check(!doc.lists.help && !/failed/.test(res.out), `${name}: no step failed and no help line`);
-  }
+  if (running.watcher) wanted.push(['watch', 'start', 'ok']);
+  equal(units, wanted, `${name}: the stop and start steps are the ones that were running`);
+  check(!doc.lists.help && !/failed/.test(res.out), `${name}: no step failed and no help line`);
   check(!fs.existsSync(box.file('update.json')), `${name}: the journal is gone after a clean update`);
   if (win) check(fs.existsSync(`${bin}.old`), `${name}: Windows renamed the running executable to hand.exe.old`);
 
@@ -214,7 +196,7 @@ async function update(box, s) {
 
 async function afterwards(box, s) {
   const { name, to, running, id } = s;
-  if (s.sidecar) await waitFor(`${name}: the sidecar is ready after the update`, () => /^ready [0-9a-f]{64} \S+$/m.test(box.read('board.iroh') ?? ''));
+  if (s.iroh) await waitFor(`${name}: the sidecar is ready after the update`, () => /^ready [0-9a-f]{64} \S+$/m.test(box.read('board.iroh') ?? ''));
   const store = path.join(box.fleet, 'luvus', `${goos}-${goarch}`);
   const pinned = JSON.parse(fs.readFileSync(path.join(store, 'pin.json'), 'utf8'));
   check(!path.isAbsolute(pinned.path) && fs.existsSync(path.join(store, pinned.path)), `${name}: the fleet holds its own Luvus copy and pin.json names it relative to its folder`);
@@ -237,7 +219,7 @@ async function afterwards(box, s) {
   equal(checks.filter((c) => c.check.startsWith('signed in ') && c.check !== 'signed in gh'), [], `${name}: hand doctor has no signed in row without a harness`);
   for (const c of ['machine-local', 'restore points']) equal(checks.find((r) => r.check === c)?.state, 'info', `${name}: hand doctor: ${c} is information`);
   if (!win) check(['ok', 'warn'].includes(checks.find((r) => r.check === 'modes')?.state), `${name}: hand doctor: the mode check reports a state`);
-  if (s.sidecar) {
+  if (s.iroh) {
     equal(checks.find((r) => r.check === 'iroh')?.state, 'ok', `${name}: hand doctor: iroh is ok while the running sidecar is ready`);
     equal(toon(doctor.out).fields.iroh_id, 'ab'.repeat(32), `${name}: hand doctor prints the running sidecar's endpoint ID`);
   } else {
@@ -251,7 +233,7 @@ async function afterwards(box, s) {
   const link = await startBoard(box);
   const marker = box.read('board.pid') ?? '';
   matches(marker, new RegExp(`^\\d+ \\S+ ${escape(bin)}\\s*$`, 'm'), `${name}: board.pid names the updated binary`);
-  if (running.board && !s.known) equal(Number(marker.split(' ')[0]) !== running.boardPid, true, `${name}: the Board is a new process`);
+  if (running.board) equal(Number(marker.split(' ')[0]) !== running.boardPid, true, `${name}: the Board is a new process`);
   const host = new Client(link.origin).signIn(link);
   const page = await host.get(`/${id}/api/v1/tasks`);
   equal(page.status, 200, `${name}: the Board serves the fleet from the updated binary`);
@@ -268,16 +250,6 @@ async function afterwards(box, s) {
   equal(again.tables.units, [], `${name}: it touched neither the Board nor a watcher`);
   equal(box.read('board.pid'), marker, `${name}: the Board kept running through the second update`);
   equal(fs.readdirSync(path.join(box.root, 'backups')).filter((n) => /^hand\.\d/.test(n)).length, 1, `${name}: it made no new backup`);
-  if (s.repair) {
-    equal(again.fields.iroh, `${irohVersion} installed`, `${name}: the second update installs the sidecar 0.13.0's update left out`);
-    check(to.srv.requests.includes(`/latest/download/${irohAsset}`), `${name}: it fetched the sidecar from the same release`);
-    const ran = await run(path.join(box.bin, `hand-iroh${exe}`), ['--version'], { env: box.env({}, []) });
-    matches(ran.out, new RegExp(`^hand-iroh ${irohVersion.replace(/\./g, '\\.')} iroh `), `${name}: the repaired sidecar reports the version hand needs`);
-    equal(toon((await ok(await box.hand(['board', 'stop']), `${name}: hand board stop before starting with --iroh`)).out).fields.board, 'stopped', `${name}: the Board stops`);
-    fs.writeFileSync(box.file('board.iroh'), 'stopped\n');
-    await startIrohBoard(box);
-    await waitFor(`${name}: hand board --iroh starts the repaired sidecar`, () => /^ready [0-9a-f]{64} \S+$/m.test(box.read('board.iroh') ?? ''));
-  }
 }
 
 async function restore(box, s, backup) {
@@ -287,18 +259,21 @@ async function restore(box, s, backup) {
   await ok(await box.hand(['watch', 'stop']), `${name}: hand watch stop`);
 
   if (from.schema < schema) {
+    const dbFiles = ['hand.db', 'hand.db-wal'].map((f) => path.join(box.fleet, f));
+    const dbHash = () => dbFiles.map((f) => (fs.existsSync(f) ? sha256(f) : ''));
+    const dbBefore = dbHash();
     const refusing = path.join(box.dir, `hand-${from.version}${exe}`);
     fs.copyFileSync(backup.binBackup, refusing);
     fs.chmodSync(refusing, 0o755);
     const refused = await run(refusing, ['orient'], { cwd: box.fleet, env: box.env({}, [box.dir]) });
     await fails(refused, `${name}: the old binary refuses the migrated database`);
-    matches(refused.out + refused.err, new RegExp(`newer than this hand \\(${from.schema}\\)`), `${name}: it says the schema is newer than this hand`);
-    equal(userVersion(path.join(box.fleet, 'hand.db')), schema, `${name}: the refusal changed nothing, and the database is at schema ${schema}`);
+    matches(refused.out + refused.err, new RegExp(`\\(schema ${schema}\\), newer than this hand, hand .*\\(schema ${from.schema}\\)`), `${name}: it says the fleet was opened by a newer hand`);
+    equal(dbHash(), dbBefore, `${name}: the refusal changed nothing`);
   } else {
     equal(userVersion(path.join(box.fleet, 'hand.db')), schema, `${name}: the database is at schema ${schema}`);
   }
 
-  for (const f of ['hand.db-wal', 'hand.db-shm']) fs.rmSync(path.join(box.fleet, f), { force: true });
+  for (const f of ['hand.db-wal', 'hand.db-shm', 'hand.version']) fs.rmSync(path.join(box.fleet, f), { force: true });
   fs.copyFileSync(backup.dbBackup, path.join(box.fleet, 'hand.db'));
   fs.copyFileSync(backup.binBackup, bin);
   fs.chmodSync(bin, 0o755);
@@ -337,7 +312,7 @@ async function scenario(s) {
   check(Object.keys(before.tasks).length === 3 && before.decisions.length === 2, `${name}: the fleet holds three tasks and two decisions`);
   equal([before.attempts.length, before.reports.length], s.report ? [1, 1] : [0, 0], `${name}: the fleet holds ${s.report ? 'an attempt and a report' : 'no attempt and no report'}`);
   if (running.board) {
-    if (s.sidecar) fs.writeFileSync(box.file('board.iroh'), 'stopped\n');
+    if (s.iroh) fs.writeFileSync(box.file('board.iroh'), 'stopped\n');
     await startBoard(box);
     running.boardPid = Number(box.read('board.pid').split(' ')[0]);
     check(Boolean(running.boardPid), `${name}: a Board runs on the old binary`);
@@ -363,13 +338,13 @@ await phase('upgrade', async () => {
       box = new Box(`upgrade-${slug.replace(/ /g, '-')}`).prepare();
       const from = await installOld(box, previousRoot);
       const id = await seed(box, previous, report, previousLuvus);
-      await scenario({ box, id, report, name: `${previous} to the candidate, ${slug}`, from, to: { srv: current, commit: commit() }, running, repair: true });
+      await scenario({ box, id, report, name: `${previous} to the candidate, ${slug}`, from, to: { srv: current, commit: commit() }, running, sidecar: true, iroh: Boolean(running.board) });
       await stopAll(box);
     }
     box = new Box('upgrade-candidate').prepare();
     const from = await installCandidate(box, current);
     const id = await seed(box, 'the candidate', true, luvusTested);
-    await scenario({ box, id, report: true, name: 'the candidate to the next build', from, to: { srv: next, commit: nextCommit() }, running: { board: true, watcher: true }, sidecar: true });
+    await scenario({ box, id, report: true, name: 'the candidate to the next build', from, to: { srv: next, commit: nextCommit() }, running: { board: true, watcher: true }, sidecar: true, iroh: true });
     await stopAll(box);
   } finally {
     await current.close();

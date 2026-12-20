@@ -42,7 +42,7 @@ In the table:
 | Stop a worker | daily; CI, real harness | real Mac (#895), stand-in claude; CI, real harness | CI, real harness |
 | `hand attach` | CI, fake | real Mac (#895), stand-in claude | not run |
 | Start the watcher on demand, and the board keeps watchers alive | daily | real Mac (#895) | CI, fake |
-| `hand update` | daily, CI e2e from v0.13.0 | real Mac from v0.11.0 (#895) and CI e2e from v0.13.0 | CI e2e from v0.13.0, the running executable renamed to `hand.exe.old` |
+| `hand update` | daily, CI e2e from v0.15.0 | real Mac from v0.11.0 (#895) and CI e2e from v0.15.0 | CI e2e from v0.15.0, the running executable renamed to `hand.exe.old` |
 | `hand uninstall` removes the window, its launcher entry, `hand-iroh` and `hand`, keeps the fleets, `~/.secondhand`, the drafts and the `remote/` folder of paired hosts (and prints it), refuses while a Board or a watcher of this install runs, and on Windows removes the `PATH` entry and renames `hand.exe` to `hand.exe.old` | CI, unit tests in temp homes, the real `.desktop` entry | CI, unit tests in temp homes, the bundle written by the real code; not run on a real Mac | CI, unit tests in temp homes, the real shortcut and a real registry key of its own; run in a VM (software drawing) from Settings, Apps: the first try refused while the Board ran, the second removed the files, the shortcut and the `PATH` entry; not run on a real PC |
 | Luvus switch on repin: stop the server through UHP and `server.pid` | CI, fake | CI, fake | CI, fake |
 | Luvus switch of a quiet fleet: stop the supervisor and the server, start the pin, resume the supervisor | CI, real Luvus, fake claude | CI, real Luvus, fake claude | CI, real Luvus, fake claude |
@@ -54,7 +54,7 @@ In the table:
 | The window's remote fleets start `hand-iroh client` through `sidecar.Resolve`, which finds `hand-iroh` beside the running `hand-desktop` and, inside `Hand.app`, beside the installed `hand` (the `Contents/MacOS/hand` symlink), checks its version, and refuses a stale one (the pairing form shows the reason; a paired host's fleets show `Can't reach host`); the window turns remote fleets off on Windows and says `Remote fleets are not supported on Windows yet`, before it looks for a sidecar | CI, fake sidecar and a real `hand-iroh client` against a fixture Board (`TestRealClient*`) | CI, bundle layout in a temp folder with a fake sidecar; not run on a real Mac | none: remote fleets are off, the form says so |
 | First run with no harness: `hand init`, `doctor`, `orient`, projects, tasks, `attempt track`, `models` | CI e2e | CI e2e | CI e2e |
 | The Board over HTTP: `/proof`, `/api/v1` with its session, status cursor, documents and `?raw`, Companion pairing and revoke, the landing page for a browser navigation and `410` for any other page request | CI e2e | CI e2e | CI e2e |
-| Upgrade from v0.13.0 with backups, the old binary refusing a migrated database, and the documented restore | CI e2e | CI e2e | CI e2e |
+| Upgrade from v0.15.0 with backups, the old binary refusing a migrated database, and the documented restore | CI e2e | CI e2e | CI e2e |
 | Desktop notifications | daily | real Mac (#895) | no |
 | `hand open` starts the board and opens the window | CI e2e starts the board, fake window | not run on a real Mac | CI e2e starts the board, fake window |
 | Paths over 260 characters | not needed | not needed | CI for Hand's git; not run for a worker's |

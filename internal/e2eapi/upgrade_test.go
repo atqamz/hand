@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	previous       = "v0.13.0"
-	previousSchema = 16
+	previous       = "v0.15.0"
+	previousSchema = 28
 	previousLuvus  = "0.14.3"
 )
 
@@ -48,15 +48,14 @@ type running struct {
 }
 
 type scenario struct {
-	b                       *box
-	id, name                string
-	from                    build
-	to                      target
-	running                 running
-	report, repair, sidecar bool
-	known                   bool
-	before                  snap
-	dbBackup, binBackup     string
+	b                     *box
+	id, name              string
+	from                  build
+	to                    target
+	running               running
+	report, sidecar, iroh bool
+	before                snap
+	dbBackup, binBackup   string
 }
 
 type snap struct {
@@ -276,13 +275,8 @@ func update(t *testing.T, s *scenario) {
 	check(t, !exists(b.file("update.json")), name+": --check wrote no journal")
 
 	to.srv.take()
-	s.known = run.board && run.watcher && from.schema < state.SchemaVersion
 	res := b.handWith(t, handOpts{cwd: b.dir, extra: base, timeout: 5 * time.Minute}, "update")
-	if s.known {
-		fails(t, res, name+": hand update exits non-zero", 1)
-	} else {
-		ok(t, res, name+": hand update")
-	}
+	ok(t, res, name+": hand update")
 	doc := toon(res.out)
 	equal(t, doc.fields["status"], "updated", name+": the update says updated")
 	equal(t, doc.fields["from"], from.version+" stable "+from.commit, name+": it started from the installed build")
@@ -296,9 +290,6 @@ func update(t *testing.T, s *scenario) {
 		ran := run0(t, b, filepath.Join(b.bin, "hand-iroh"+exe))
 		matches(t, ran.out, `^hand-iroh `+quote(irohVersion)+` iroh `, name+": the installed sidecar reports the version hand needs")
 	}
-	if s.repair {
-		check(t, !exists(filepath.Join(b.bin, "hand-iroh"+exe)), name+": 0.13.0's update installs no sidecar")
-	}
 	made := doc.lists["backups"]
 	equal(t, len(made), 2, name+": it lists two backups")
 	var dbBackup, binBackup string
@@ -311,13 +302,7 @@ func update(t *testing.T, s *scenario) {
 		}
 	}
 	inFleet := dbBackup != "" && filepath.Base(filepath.Dir(dbBackup)) == "backups" && filepath.Base(filepath.Dir(filepath.Dir(dbBackup))) == filepath.Base(b.fleet)
-	where := "the fleet's backups folder"
-	located := inFleet
-	if s.repair {
-		where = "backups/<fleet id> of the machine, where 0.13.0 makes it"
-		located = strings.Contains(dbBackup, filepath.Join("backups", s.id))
-	}
-	check(t, dbBackup != "" && exists(dbBackup) && located, name+": the hand.db backup exists under "+where)
+	check(t, dbBackup != "" && exists(dbBackup) && inFleet, name+": the hand.db backup exists under the fleet's backups folder")
 	check(t, binBackup != "" && exists(binBackup) && filepath.Dir(binBackup) == backups, name+": the old-binary backup exists under backups")
 	equal(t, userVersion(t, dbBackup), from.schema, fmt.Sprintf("%s: the hand.db backup keeps schema %d", name, from.schema))
 	equal(t, sha(t, binBackup), from.sha, name+": the binary backup is the old binary")
@@ -338,25 +323,14 @@ func update(t *testing.T, s *scenario) {
 	if run.watcher {
 		wanted = append(wanted, []string{"watch", "stop", "ok"})
 	}
-	if run.watcher && s.known {
-		wanted = append(wanted, []string{"watch", "start", "ok"})
-	}
 	if run.board {
 		wanted = append(wanted, []string{"board", "stop", "ok"}, []string{"board", "start", "ok"})
 	}
-	if run.watcher && !s.known {
+	if run.watcher {
 		wanted = append(wanted, []string{"watch", "start", "ok"})
 	}
-	if s.known {
-		check(t, len(units) > 0, name+": the update lists its units")
-		equal(t, units[len(units)-1][:2], []string{"board", "start"}, name+": the step that failed is the Board's start")
-		matches(t, units[len(units)-1][2], fmt.Sprintf(`^failed: invalid: state schema %d is newer than this hand \(%d\)$`, state.SchemaVersion, from.schema), name+": the old updater cannot restart the Board once the watcher migrated the database")
-		equal(t, units[:len(units)-1], wanted[:len(wanted)-1], name+": every other step ran")
-		t.Logf("known - %s: the Board did not restart: %s's update opens hand.db after the new watcher migrated it; run hand board start after the update", name, from.version)
-	} else {
-		equal(t, units, wanted, name+": the stop and start steps are the ones that were running")
-		check(t, len(doc.lists["help"]) == 0 && !strings.Contains(res.out, "failed"), name+": no step failed and no help line")
-	}
+	equal(t, units, wanted, name+": the stop and start steps are the ones that were running")
+	check(t, len(doc.lists["help"]) == 0 && !strings.Contains(res.out, "failed"), name+": no step failed and no help line")
 	check(t, !exists(b.file("update.json")), name+": the journal is gone after a clean update")
 	if win {
 		check(t, exists(bin+".old"), name+": Windows renamed the running executable to hand.exe.old")
@@ -392,7 +366,7 @@ func afterwards(t *testing.T, s *scenario) {
 	b, name, to, run := s.b, s.name, s.to, s.running
 	bin := filepath.Join(b.bin, "hand"+exe)
 	restarted := ""
-	if run.board && !s.known {
+	if run.board {
 		restarted, _ = b.read("board.pid")
 		matches(t, restarted, `(?m)^\d+ \S+ `+quote(bin)+`\s*$`, name+": the updater left a Board running on the updated binary")
 		check(t, pidOf(restarted) != run.boardPid, name+": the updater restarted the Board as a new process")
@@ -407,7 +381,7 @@ func afterwards(t *testing.T, s *scenario) {
 			return true
 		})
 	}
-	if s.sidecar {
+	if s.iroh {
 		waitFor(t, name+": the sidecar is ready after the update", func() bool { text, _ := b.read("board.iroh"); return ready.MatchString(text) })
 	}
 	store := filepath.Join(b.fleet, "luvus", runtime.GOOS+"-"+goarch)
@@ -462,7 +436,7 @@ func afterwards(t *testing.T, s *scenario) {
 	if !win {
 		check(t, rows["modes"] == "ok" || rows["modes"] == "warn", name+": hand doctor: the mode check reports a state")
 	}
-	if s.sidecar {
+	if s.iroh {
 		equal(t, rows["iroh"], "ok", name+": hand doctor: iroh is ok while the running sidecar is ready")
 		equal(t, toon(doctor.out).fields["iroh_id"], strings.Repeat("ab", 32), name+": hand doctor prints the running sidecar's endpoint ID")
 	} else {
@@ -475,7 +449,7 @@ func afterwards(t *testing.T, s *scenario) {
 	f := startBoard(t, b)
 	marker, _ := b.read("board.pid")
 	matches(t, marker, `(?m)^\d+ \S+ `+quote(bin)+`\s*$`, name+": board.pid names the updated binary")
-	if run.board && !s.known {
+	if run.board {
 		check(t, pidOf(marker) == pidOf(restarted), name+": starting the Board again kept the updater's process")
 	}
 	body := apiTasks(t, f)
@@ -504,18 +478,6 @@ func afterwards(t *testing.T, s *scenario) {
 	}
 	equal(t, n, 1, name+": it made no new backup")
 	equal(t, backupInventory(t, b), inventory, name+": it added no backup under the machine or the fleet")
-	if s.repair {
-		equal(t, again.fields["iroh"], irohVersion+" installed", name+": the second update installs the sidecar 0.13.0's update left out")
-		check(t, slices.Contains(to.srv.take(), "/latest/download/"+irohAsset), name+": it fetched the sidecar from the same release")
-		ran := run0(t, b, filepath.Join(b.bin, "hand-iroh"+exe))
-		matches(t, ran.out, `^hand-iroh `+quote(irohVersion)+` iroh `, name+": the repaired sidecar reports the version hand needs")
-		equal(t, toon(ok(t, b.hand(t, "board", "stop"), name+": hand board stop before starting with --iroh").out).fields["board"], "stopped", name+": the Board stops")
-		if err := os.WriteFile(b.file("board.iroh"), []byte("stopped\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		spawn(t, b, "board", "--iroh", "--addr", "127.0.0.1:0")
-		waitFor(t, name+": hand board --iroh starts the repaired sidecar", func() bool { text, _ := b.read("board.iroh"); return ready.MatchString(text) })
-	}
 }
 
 func restore(t *testing.T, s *scenario) {
@@ -527,18 +489,30 @@ func restore(t *testing.T, s *scenario) {
 	ok(t, b.hand(t, "watch", "stop"), name+": hand watch stop")
 
 	if from.schema < state.SchemaVersion {
+		dbHash := func() []string {
+			var out []string
+			for _, f := range []string{db, db + "-wal"} {
+				if exists(f) {
+					out = append(out, sha(t, f))
+				} else {
+					out = append(out, "")
+				}
+			}
+			return out
+		}
+		dbBefore := dbHash()
 		refusing := filepath.Join(b.dir, "hand-"+from.version+exe)
 		copyFile(t, s.binBackup, refusing)
 		refused := run(t, refusing, []string{"orient"}, opts{dir: b.fleet, env: b.env(nil, []string{b.dir}, "")})
 		fails(t, refused, name+": the old binary refuses the migrated database", 0)
 		check(t, refused.code > 0, name+": it exits with a code, not on a timeout")
-		matches(t, refused.out+refused.err, fmt.Sprintf(`newer than this hand \(%d\)`, from.schema), name+": it says the schema is newer than this hand")
-		equal(t, userVersion(t, db), state.SchemaVersion, fmt.Sprintf("%s: the refusal changed nothing, and the database is at schema %d", name, state.SchemaVersion))
+		matches(t, refused.out+refused.err, fmt.Sprintf(`\(schema %d\), newer than this hand, hand .*\(schema %d\)`, state.SchemaVersion, from.schema), name+": it says the fleet was opened by a newer hand")
+		equal(t, dbHash(), dbBefore, name+": the refusal changed nothing")
 	} else {
 		equal(t, userVersion(t, db), state.SchemaVersion, fmt.Sprintf("%s: the database is at schema %d", name, state.SchemaVersion))
 	}
 
-	for _, f := range []string{"hand.db-wal", "hand.db-shm"} {
+	for _, f := range []string{"hand.db-wal", "hand.db-shm", "hand.version"} {
 		_ = os.Remove(filepath.Join(b.fleet, f))
 	}
 	copyFile(t, s.dbBackup, db)
@@ -611,7 +585,7 @@ func play(t *testing.T, s *scenario) {
 	}
 	equal(t, []int{len(s.before.attempts), len(s.before.reports)}, want, name+": the fleet holds the attempts and reports it was seeded with")
 	if run.board {
-		if s.sidecar {
+		if s.iroh {
 			if err := os.WriteFile(b.file("board.iroh"), []byte("stopped\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -649,7 +623,7 @@ func TestUpgrade(t *testing.T) {
 			b := newBox(t, "upgrade-"+strings.ReplaceAll(sc.slug, " ", "-"))
 			from := installOld(t, b, previousRoot)
 			id := seed(t, b, previous, sc.report, previousLuvus)
-			s := &scenario{b: b, id: id, report: sc.report, name: previous + " to the candidate, " + sc.slug, from: from, to: target{srv: current, commit: commit(t)}, running: sc.running, repair: true}
+			s := &scenario{b: b, id: id, report: sc.report, name: previous + " to the candidate, " + sc.slug, from: from, to: target{srv: current, commit: commit(t)}, running: sc.running, sidecar: true, iroh: sc.running.board}
 			play(t, s)
 			stopAll(t, b)
 		})
@@ -658,7 +632,7 @@ func TestUpgrade(t *testing.T) {
 		b := newBox(t, "upgrade-candidate")
 		from := installCandidate(t, b, current)
 		id := seed(t, b, "the candidate", true, luvusTested)
-		s := &scenario{b: b, id: id, report: true, name: "the candidate to the next build", from: from, to: target{srv: next, commit: nextCommit(t)}, running: running{board: true, watcher: true}, sidecar: true}
+		s := &scenario{b: b, id: id, report: true, name: "the candidate to the next build", from: from, to: target{srv: next, commit: nextCommit(t)}, running: running{board: true, watcher: true}, sidecar: true, iroh: true}
 		play(t, s)
 		stopAll(t, b)
 	})

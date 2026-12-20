@@ -76,7 +76,7 @@ func TestADatabaseOlderThanTheMinimumIsRefusedUntouched(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = Open(path, clock)
-		want := fmt.Sprintf("schema %d, older than this hand reads (%d to %d); hand 0.13.0 is the last release that migrates it", version, MinSchemaVersion, SchemaVersion)
+		want := fmt.Sprintf("schema %d, older than this hand reads (%d to %d); hand 0.16.0 is the last release that migrates it", version, MinSchemaVersion, SchemaVersion)
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
 			t.Fatalf("version %d: open = %v", version, err)
 		}
@@ -113,7 +113,7 @@ func TestMigrateRefusesAnOlderSchemaAndRollsBack(t *testing.T) {
 	}
 }
 
-func TestAVersion16HomeKeepsItsRowsAndMigratesToTheCurrentSchema(t *testing.T) {
+func TestAVersion28HomeKeepsItsRowsAndMigratesToTheCurrentSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hand.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	if err != nil {
@@ -153,6 +153,11 @@ func TestAVersion16HomeKeepsItsRowsAndMigratesToTheCurrentSchema(t *testing.T) {
 	}
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'event_kind_task'`).Scan(&indexes); err != nil || indexes != 1 {
 		t.Fatalf("event_kind_task indexes = %d, %v", indexes, err)
+	}
+	for _, col := range []string{"approve", "access"} {
+		if err := s.db.QueryRow(`SELECT count(*) FROM pragma_table_info('attempt') WHERE name = ?`, col).Scan(&indexes); err != nil || indexes != 0 {
+			t.Fatalf("attempt.%s columns after the migration = %d, %v", col, indexes, err)
+		}
 	}
 	if ps, err := s.Projects(context.Background()); err != nil || len(ps) != 1 || ps[0].Name != "hand" {
 		t.Fatalf("projects after the migration = %+v, %v", ps, err)

@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -15,48 +14,6 @@ const (
 	fileA = "20261101-050000-1-a.png"
 	fileB = "20261101-050000-2-b.log"
 )
-
-func TestAVersion27DatabaseMigratesToTaskFiles(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "hand.db")
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts := []string{schema}
-	stmts = append(stmts, migrations[:len(migrations)-4]...)
-	stmts = append(stmts,
-		`PRAGMA user_version = 27`,
-		`INSERT INTO project(name, repo, created_at) VALUES ('hand', '/home/me/hand', '2026-09-26T00:00:00Z')`,
-		`INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'hand', 'one', '', 'inbox', '2026-09-26T00:00:00Z', '2026-09-26T00:00:00Z')`)
-	for _, m := range stmts {
-		if _, err := db.Exec(m); err != nil {
-			t.Fatalf("%.60s: %v", m, err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		s, err := Open(path, clock)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var v, n int
-		if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != SchemaVersion {
-			t.Fatalf("user_version = %d, %v", v, err)
-		}
-		if err := s.db.QueryRow(`SELECT count(*) FROM task_file`).Scan(&n); err != nil || n != 0 {
-			t.Fatalf("task_file rows = %d, %v", n, err)
-		}
-		files, err := s.TaskFiles(context.Background(), 1)
-		if err != nil || len(files) != 0 {
-			t.Fatalf("files = %+v, %v", files, err)
-		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
 
 func TestAttachAndDetachWriteOneEventEach(t *testing.T) {
 	s, ctx := seedTree(t)
