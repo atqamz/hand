@@ -517,7 +517,7 @@ func restore(t *testing.T, s *scenario) {
 		equal(t, userVersion(t, db), state.SchemaVersion, fmt.Sprintf("%s: the database is at schema %d", name, state.SchemaVersion))
 	}
 
-	for _, f := range []string{"hand.db-wal", "hand.db-shm"} {
+	for _, f := range []string{"hand.db-wal", "hand.db-shm", "hand.version"} {
 		_ = os.Remove(filepath.Join(b.fleet, f))
 	}
 	copyFile(t, s.dbBackup, db)

@@ -280,7 +280,7 @@ async function restore(box, s, backup) {
     equal(userVersion(path.join(box.fleet, 'hand.db')), schema, `${name}: the database is at schema ${schema}`);
   }
 
-  for (const f of ['hand.db-wal', 'hand.db-shm']) fs.rmSync(path.join(box.fleet, f), { force: true });
+  for (const f of ['hand.db-wal', 'hand.db-shm', 'hand.version']) fs.rmSync(path.join(box.fleet, f), { force: true });
   fs.copyFileSync(backup.dbBackup, path.join(box.fleet, 'hand.db'));
   fs.copyFileSync(backup.binBackup, bin);
   fs.chmodSync(bin, 0o755);
