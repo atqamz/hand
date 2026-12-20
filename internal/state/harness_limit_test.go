@@ -228,15 +228,16 @@ func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScr
 		clear   bool
 		other   bool
 		worker  bool
-		fresh   bool
+		stale   bool
+		active  bool
 	}{
-		{"same screen", true, false, false, false, false, false},
-		{"same unknown screen", false, false, false, false, false, false},
-		{"after a delivery", true, true, false, false, false, false},
-		{"after a worker took the row", true, false, false, false, true, true},
-		{"new supervisor", true, false, false, true, false, true},
-		{"after the screen cleared", true, true, true, false, false, true},
-		{"unknown after the screen cleared", false, false, true, false, false, true},
+		{"same screen", true, false, false, false, false, true, false},
+		{"same unknown screen", false, false, false, false, false, true, false},
+		{"after a delivery", true, true, false, false, false, true, false},
+		{"after a worker took the row", true, false, false, false, true, true, true},
+		{"new supervisor", true, false, false, true, false, false, true},
+		{"after the screen cleared", true, true, true, false, false, false, true},
+		{"unknown after the screen cleared", false, false, true, false, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := openLimits(t)
@@ -278,25 +279,64 @@ func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScr
 			if err != nil {
 				t.Fatal(err)
 			}
-			if stale == tc.fresh {
-				t.Fatalf("stale = %v, want %v", stale, !tc.fresh)
+			if stale != tc.stale {
+				t.Fatalf("stale = %v, want %v", stale, tc.stale)
 			}
 			l, active, err := f.s.ActiveLimit(ctx, "claude")
-			if err != nil || active != tc.fresh {
-				t.Fatalf("active = %v, want %v, %v", active, tc.fresh, err)
+			if err != nil || active != tc.active {
+				t.Fatalf("active = %v, want %v, %v", active, tc.active, err)
 			}
-			if tc.worker && !slices.Contains(l.Stopped, SupervisorRef(sup.ID)) {
-				t.Fatalf("stopped = %q, want the supervisor %s", l.Stopped, SupervisorRef(sup.ID))
+			if tc.worker && slices.Contains(l.Stopped, SupervisorRef(sup.ID)) {
+				t.Fatalf("stopped = %q, want no supervisor %s", l.Stopped, SupervisorRef(sup.ID))
 			}
 			if tc.worker && !l.Until.Equal(f.now.Add(3*time.Hour)) {
 				t.Fatalf("until = %v, want the worker's %v", l.Until, f.now.Add(3*time.Hour))
 			}
 			if tc.worker {
-				if events, err := f.s.EventsAfter(ctx, 0, []string{"supervisor.limited"}, 10); err != nil || len(events) != 2 {
+				if events, err := f.s.EventsAfter(ctx, 0, []string{"supervisor.limited"}, 10); err != nil || len(events) != 1 {
 					t.Fatalf("supervisor.limited events = %d, %v", len(events), err)
 				}
 			}
 		})
+	}
+}
+
+func TestARepeatedSupervisorBannerOnAWorkerOpenedEpisodeAddsTheSupervisorWhileItsDeadlineHolds(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	sup, err := f.s.AddSupervisor(ctx, supervisorSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a1 := f.attempt(t, "claude")
+	if err := f.s.NoteAttemptLimited(ctx, a1.ID, "worker line", "anthropic", f.now.Add(30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	line := "You've hit your limit · resets 11am (UTC)"
+	if _, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	*f.now = f.now.Add(45 * time.Minute)
+	a2 := f.attempt(t, "claude")
+	if err := f.s.NoteAttemptLimited(ctx, a2.ID, "second worker", "anthropic", f.now.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line, time.Time{})
+	if err != nil || stale {
+		t.Fatalf("repeat banner = %v, %v", stale, err)
+	}
+	l, ok, err := f.s.ActiveLimit(ctx, "claude")
+	if err != nil || !ok {
+		t.Fatalf("active = %v, %v", ok, err)
+	}
+	if !slices.Contains(l.Stopped, AttemptRef(a2.ID)) || !slices.Contains(l.Stopped, SupervisorRef(sup.ID)) {
+		t.Fatalf("stopped = %q, want %s and %s", l.Stopped, AttemptRef(a2.ID), SupervisorRef(sup.ID))
+	}
+	if !l.Until.Equal(f.now.Add(3 * time.Hour)) {
+		t.Fatalf("until = %v, want the worker's %v", l.Until, f.now.Add(3*time.Hour))
+	}
+	if events, err := f.s.EventsAfter(ctx, 0, []string{"supervisor.limited"}, 10); err != nil || len(events) != 2 {
+		t.Fatalf("supervisor.limited events = %d, %v", len(events), err)
 	}
 }
 

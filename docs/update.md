@@ -94,7 +94,7 @@ Schema 35 adds `report.next` and `report.until_at` (empty by default), the next 
 
 ## Schema 36: usage limits
 
-Schema 36 adds one table, `harness_limit`, in `harness_limit.sql`, with one row per harness and provider: the limit line, since, until, the attempts and supervisor it stopped, whether the reset wake fired, and the supervisor's last banner. It is one `CREATE TABLE` and no row, so the migration is instant, and every fleet without a limit behaves as before. A `hand` older than this refuses a database migrated to it (`newer than this hand (35)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)).
+Schema 36 adds one table, `harness_limit`, in `harness_limit.sql`, with one row per harness and provider: the limit line, since, until, the attempts and supervisor it stopped, whether the reset wake fired, and the supervisor's last banner and deadline. It is one `CREATE TABLE` and no row, so the migration is instant, and every fleet without a limit behaves as before. A `hand` older than this refuses a database migrated to it (`newer than this hand (35)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)).
 
 ## Updating from before 0.15.0
 
