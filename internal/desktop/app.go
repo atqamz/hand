@@ -162,6 +162,7 @@ type App struct {
 	AnswerNote   string
 	answerPics   []chip
 	answerSay    string
+	answerWhy    string
 	answerGen    int
 	ActionErr    string
 	ActionWarn   bool
@@ -1139,6 +1140,7 @@ func (a *App) Answer() {
 	names, busy, broken := a.answerPicNames()
 	if busy || broken {
 		a.answerSay = "Wait for the pictures to attach, or remove the one that failed."
+		a.answerWhy = a.answerSay
 		return
 	}
 	if a.answerNeedsNote(choice, note) {

@@ -20,7 +20,7 @@ const (
 	answerNotImage  = "Only a picture can be attached to an answer."
 )
 
-var pictureExt = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif", ".avif"}
+var pictureExt = []string{".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
 func isPicture(path string) bool {
 	return slices.Contains(pictureExt, strings.ToLower(filepath.Ext(path)))
@@ -33,7 +33,7 @@ func (a *App) resetAnswer(ref string) {
 		}
 	}
 	a.answerRef, a.AnswerChoice, a.AnswerNote = ref, "", ""
-	a.answerPics, a.answerSay = nil, ""
+	a.answerPics, a.answerSay, a.answerWhy = nil, "", ""
 	a.answerGen++
 }
 
@@ -76,13 +76,14 @@ func (a *App) PickAnswerPictures() {
 			}
 			return func() {
 				if gen == a.answerGen {
-					a.answerSay = say
+					a.answerSay, a.answerWhy = say, say
 				}
 			}
 		}
 		paths := pick()
 		return func() {
 			if gen == a.answerGen && fleet == a.Fleet.ID && ref == a.answerRefOpen() {
+				a.answerWhy = ""
 				a.AttachAnswer(paths...)
 			}
 		}
@@ -148,6 +149,7 @@ func (a *App) answerPicUploaded(gen, id int, f InboxFile, err error) {
 	}
 	ch := &a.answerPics[i]
 	ch.cancel = nil
+	a.answerWhy = ""
 	if err != nil {
 		ch.state = chipFailed
 		ch.err, ch.retry = uploadFailure(err)
@@ -173,6 +175,7 @@ func (a *App) RemoveAnswerPicture(id int) {
 		a.answerPics[i].cancel()
 	}
 	a.answerPics = append(a.answerPics[:i], a.answerPics[i+1:]...)
+	a.answerWhy = ""
 }
 
 func (a *App) answerPictures(c *ui.Context, k kit.Colors) {
@@ -180,9 +183,12 @@ func (a *App) answerPictures(c *ui.Context, k kit.Colors) {
 		c.Announce(a.answerSay)
 		a.answerSay = ""
 	}
-	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Children(func() {
 		if kit.Button(c, k, "answer-picture", "Add picture", 0, a.Busy || a.Pick == nil) {
 			a.PickAnswerPictures()
+		}
+		if a.answerWhy != "" {
+			ui.Text(c, a.answerWhy).FontSize(kit.Meta.Size).TextColor(k.Fail)
 		}
 	})
 	if len(a.answerPics) == 0 {

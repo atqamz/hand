@@ -51,13 +51,17 @@ func TestAnAnswerCarriesItsPictureAndClearsItAfterwards(t *testing.T) {
 }
 
 func TestABoardThatDoesNotListAnswerAttachmentsGetsNoPicker(t *testing.T) {
-	for name, set := range map[string]func(*fixture){
-		"too old":        func(f *fixture) { f.features = []string{"alerts"} },
-		"cannot be read": func(f *fixture) { f.features = []string{"answer_attachments"}; f.featuresErr = errors.New("refused") },
+	for _, c := range []struct {
+		name string
+		set  func(*fixture)
+		say  string
+	}{
+		{"too old", func(f *fixture) { f.features = []string{"alerts"} }, "This board is too old to take a picture in an answer. Update hand on its host."},
+		{"cannot be read", func(f *fixture) { f.features = []string{"answer_attachments"}; f.featuresErr = errors.New("refused") }, "Could not check this board for pictures in an answer. Try again."},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			f := answerPicFixture(t)
-			set(f)
+			c.set(f)
 			app := newApp(t, f)
 			calls := 0
 			app.Pick = func() []string { calls++; return nil }
@@ -68,6 +72,7 @@ func TestABoardThatDoesNotListAnswerAttachmentsGetsNoPicker(t *testing.T) {
 			if calls != 0 || app.AnswerPictures() != 0 {
 				t.Fatalf("picker opened %d times, %d pictures", calls, app.AnswerPictures())
 			}
+			mustText(t, tt, c.say)
 		})
 	}
 }
@@ -96,16 +101,20 @@ func TestAFailedAnswerPictureBlocksTheAnswerUntilRetriedOrRemoved(t *testing.T) 
 }
 
 func TestOnlyAPictureGoesInAnAnswer(t *testing.T) {
-	f := answerPicFixture(t)
-	app := newApp(t, f)
-	notes := fileOf(t, t.TempDir(), "notes.txt", 10)
-	app.Pick = func() []string { return []string{notes} }
-	tt := newTester(app)
-	click(t, tt, "Keep the old cookie name?")
-	click(t, tt, "Add picture")
-	tt.Frame()
-	mustText(t, tt, "Only a picture can be attached to an answer.")
-	if f.count("upload:notes.txt") != 0 {
-		t.Fatal("a text file was uploaded")
+	for _, name := range []string{"notes.txt", "shot.heic", "shot.bmp"} {
+		t.Run(name, func(t *testing.T) {
+			f := answerPicFixture(t)
+			app := newApp(t, f)
+			file := fileOf(t, t.TempDir(), name, 10)
+			app.Pick = func() []string { return []string{file} }
+			tt := newTester(app)
+			click(t, tt, "Keep the old cookie name?")
+			click(t, tt, "Add picture")
+			tt.Frame()
+			mustText(t, tt, "Only a picture can be attached to an answer.")
+			if f.count("upload:"+name) != 0 {
+				t.Fatal("a file the board does not take as a picture was uploaded")
+			}
+		})
 	}
 }
