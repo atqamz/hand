@@ -56,3 +56,19 @@ func TestWatchWakesTheSupervisorOnceWhenALimitResetsAlsoAfterARestart(t *testing
 		t.Fatalf("%d limit.reset events", n)
 	}
 }
+
+func TestWatchRecordsTheSameLimitBannerAgainAfterItsResetPassed(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	stop := startWatch(t, fx)
+	defer stop()
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen = claudeLimit })
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
+	eventually(t, func() bool { return woken(fx, "attempt.limited") })
+	fx.h.advance(24 * time.Hour)
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "working", "agent": "claude"})
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
+	eventually(t, func() bool {
+		return strings.Count(fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), ",attempt.limited,") == 2
+	})
+}

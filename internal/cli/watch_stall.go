@@ -122,6 +122,11 @@ func (w *watcher) timers(ctx context.Context, c luvus.Client, caps luvus.Capabil
 	return nil
 }
 
+func fireLimitResets(ctx context.Context, st *state.Store) error {
+	_, err := st.FireLimitResets(ctx, harness.ContinuesAtReset)
+	return err
+}
+
 func (w *watcher) limits(ctx context.Context, c luvus.Client, caps luvus.Capabilities) error {
 	sup, ok, err := w.st.LiveSupervisor(ctx)
 	if err != nil || !ok || !sup.Managed(caps.ServerGeneration) {

@@ -1426,6 +1426,9 @@ func supervisorLimit(ctx context.Context, c luvus.Client, sup state.Supervisor) 
 
 func (r *runner) supervisorLimited(ctx context.Context, st *state.Store, sup state.Supervisor, line string) (bool, error) {
 	until, _ := harness.LimitUntil(sup.Harness, line, time.Local, r.env.Now())
+	if err := fireLimitResets(ctx, st); err != nil {
+		return false, err
+	}
 	stale, err := st.NoteSupervisorLimited(ctx, sup.ID, sup.Harness, harness.LimitProvider(sup.Harness), line, until)
 	return !stale, err
 }

@@ -849,13 +849,20 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 			if err != nil {
 				return err
 			}
-			if shown(seen) != shown(line) {
+			again := false
+			if !refused && seen != line {
+				prev, known := harness.LimitUntil(a.Harness, seen, time.Local, w.r.env.Now())
+				again = known && !prev.After(w.r.env.Now())
+			}
+			if shown(seen) != shown(line) || again {
 				var err error
 				if refused {
 					err = w.st.NoteAttempt(ctx, a.ID, "limited", line)
 				} else {
 					until, _ := harness.LimitUntil(a.Harness, line, time.Local, w.r.env.Now())
-					err = w.st.NoteAttemptLimited(ctx, a.ID, line, harness.LimitProvider(a.Harness), until)
+					if err = fireLimitResets(ctx, w.st); err == nil {
+						err = w.st.NoteAttemptLimited(ctx, a.ID, line, harness.LimitProvider(a.Harness), until)
+					}
 				}
 				if errors.Is(err, state.ErrConflict) {
 					return nil
