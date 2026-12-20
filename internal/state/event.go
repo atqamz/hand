@@ -18,14 +18,19 @@ type Event struct {
 	Kind   string
 	TaskID int64
 	Detail string
+	Rule   string
 }
 
 func emit(tx *sql.Tx, at, kind string, taskID int64, detail string) error {
+	return emitRule(tx, at, kind, taskID, detail, "")
+}
+
+func emitRule(tx *sql.Tx, at, kind string, taskID int64, detail, rule string) error {
 	var task any
 	if taskID != 0 {
 		task = taskID
 	}
-	_, err := tx.Exec(`INSERT INTO event(at, kind, task_id, detail) VALUES (?, ?, ?, ?)`, at, kind, task, detail)
+	_, err := tx.Exec(`INSERT INTO event(at, kind, task_id, detail, rule) VALUES (?, ?, ?, ?, ?)`, at, kind, task, detail, rule)
 	return err
 }
 
@@ -56,8 +61,8 @@ func closeAll(tx *sql.Tx, taskID int64, now, kind string, ref func(int64) string
 }
 
 func (s *Store) RecentEvents(ctx context.Context, limit int) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT seq, at, kind, task_id, detail FROM (
-		SELECT seq, at, kind, COALESCE(task_id, 0) AS task_id, detail FROM event WHERE kind != 'supervisor.replied' ORDER BY seq DESC LIMIT ?
+	rows, err := s.db.QueryContext(ctx, `SELECT seq, at, kind, task_id, detail, rule FROM (
+		SELECT seq, at, kind, COALESCE(task_id, 0) AS task_id, detail, rule FROM event WHERE kind != 'supervisor.replied' ORDER BY seq DESC LIMIT ?
 	) ORDER BY seq`, limit)
 	if err != nil {
 		return nil, err
@@ -66,7 +71,7 @@ func (s *Store) RecentEvents(ctx context.Context, limit int) ([]Event, error) {
 	var events []Event
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail); err != nil {
+		if err := rows.Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule); err != nil {
 			return nil, err
 		}
 		events = append(events, e)
@@ -143,7 +148,7 @@ func (s *Store) SwitchFailed(ctx context.Context, version string) (bool, error) 
 
 func (s *Store) LatestEvent(ctx context.Context, kind string) (Event, bool, error) {
 	var e Event
-	err := s.db.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail FROM event WHERE kind = ? ORDER BY seq DESC LIMIT 1`, kind).Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail)
+	err := s.db.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE kind = ? ORDER BY seq DESC LIMIT 1`, kind).Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, false, nil
 	}
@@ -247,7 +252,7 @@ func attemptEventBefore(ctx context.Context, q interface {
 		where, args = ` AND seq < ?`, append(args, seq)
 	}
 	var e Event
-	err := q.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail FROM event WHERE kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown') AND (detail = ? OR detail LIKE ?)`+where+` ORDER BY seq DESC LIMIT 1`, args...).Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail)
+	err := q.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown') AND (detail = ? OR detail LIKE ?)`+where+` ORDER BY seq DESC LIMIT 1`, args...).Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, false, nil
 	}
@@ -319,22 +324,26 @@ func (s *Store) TouchedAfter(ctx context.Context, after int64, limit int) ([]int
 	return ids, total, rows.Err()
 }
 
-var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired"}
+var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired", "report.due"}
 
 func (s *Store) NewestEventsAfter(ctx context.Context, after int64, first []string, limit int) ([]Event, int, int, error) {
 	if limit < 1 {
 		return nil, 0, 0, fmt.Errorf("%w: limit must be at least 1", ErrInvalid)
 	}
-	in := `kind IN (` + strings.TrimSuffix(strings.Repeat("?,", len(first)), ",") + `)`
+	quiet := noWakeRules()
+	in := `(kind IN (` + strings.TrimSuffix(strings.Repeat("?,", len(first)), ",") + `) AND (kind != 'attempt.reported' OR rule NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(quiet)), ",") + `)))`
 	args := []any{after}
 	for _, k := range first {
+		args = append(args, k)
+	}
+	for _, k := range quiet {
 		args = append(args, k)
 	}
 	var total, firstTotal int
 	if err := s.db.QueryRowContext(ctx, `SELECT count(*), COALESCE(sum(`+in+`), 0) FROM event WHERE seq > ? AND kind != 'supervisor.replied'`, append(args[1:], after)...).Scan(&total, &firstTotal); err != nil {
 		return nil, 0, 0, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail FROM event WHERE seq > ? AND kind != 'supervisor.replied' ORDER BY +`+in+` DESC, seq DESC LIMIT ?`, append(args, limit)...)
+	rows, err := s.db.QueryContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE seq > ? AND kind != 'supervisor.replied' ORDER BY +`+in+` DESC, seq DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -342,7 +351,7 @@ func (s *Store) NewestEventsAfter(ctx context.Context, after int64, first []stri
 	var events []Event
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail); err != nil {
+		if err := rows.Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule); err != nil {
 			return nil, 0, 0, err
 		}
 		events = append(events, e)
@@ -364,7 +373,7 @@ func (s *Store) WakeEventsAfter(ctx context.Context, after int64, kinds []string
 }
 
 func eventsAfterQuery(where string, after int64, kinds []string, limit int) (string, []any) {
-	q, args := `SELECT seq, at, kind, COALESCE(task_id, 0), detail FROM event WHERE seq > ?`+where, []any{after}
+	q, args := `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE seq > ?`+where, []any{after}
 	if len(kinds) > 0 {
 		q += ` AND +kind IN (` + strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",") + `)`
 		for _, k := range kinds {
@@ -387,7 +396,7 @@ func (s *Store) eventsAfter(ctx context.Context, where string, after int64, kind
 	var events []Event
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail); err != nil {
+		if err := rows.Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule); err != nil {
 			return nil, err
 		}
 		events = append(events, e)

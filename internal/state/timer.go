@@ -82,7 +82,15 @@ func (t Timer) detail(extra string) string {
 }
 
 func (s *Store) AddTimer(ctx context.Context, spec TimerSpec) (Timer, error) {
-	now := s.now()
+	t, err := newTimer(spec, s.now())
+	if err != nil {
+		return Timer{}, err
+	}
+	err = s.tx(ctx, func(tx *sql.Tx) error { return s.armTimer(tx, &t) })
+	return t, err
+}
+
+func newTimer(spec TimerSpec, now time.Time) (Timer, error) {
 	t := Timer{Due: spec.At, Every: spec.Every.Truncate(time.Second), TaskID: spec.TaskID, Note: strings.TrimSpace(spec.Note), Status: TimerArmed, Waits: spec.Waits}
 	if t.Due.IsZero() {
 		t.Due = now.Add(cmp.Or(spec.After, spec.Every))
@@ -104,55 +112,61 @@ func (s *Store) AddTimer(ctx context.Context, spec TimerSpec) (Timer, error) {
 	case t.Waits && t.Due.Sub(now) > MaxWait:
 		return Timer{}, fmt.Errorf("%w: a waits timer is due within %s from now", ErrInvalid, Ahead(MaxWait))
 	}
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		var task any
-		if t.TaskID != 0 {
-			var status string
-			err := tx.QueryRow(`SELECT status FROM task WHERE id = ?`, t.TaskID).Scan(&status)
-			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("%w: task %s", ErrNotFound, TaskRef(t.TaskID))
-			}
-			if err != nil {
-				return err
-			}
-			if status == StatusDone || status == StatusAbandoned {
-				return fmt.Errorf("%w: task %s is already %s", ErrConflict, TaskRef(t.TaskID), status)
-			}
-			task = t.TaskID
+	return t, nil
+}
+
+func (s *Store) armTimer(tx *sql.Tx, tp *Timer) error {
+	t := *tp
+	var task any
+	if t.TaskID != 0 {
+		var status string
+		err := tx.QueryRow(`SELECT status FROM task WHERE id = ?`, t.TaskID).Scan(&status)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: task %s", ErrNotFound, TaskRef(t.TaskID))
 		}
-		if t.Waits {
-			var other int64
-			err := tx.QueryRow(`SELECT id FROM timer WHERE task_id = ? AND waits = 1 AND status = ?`, t.TaskID, TimerArmed).Scan(&other)
-			if err == nil {
-				return fmt.Errorf("%w: task %s already waits (%s); cancel it first: `hand wake cancel %s`", ErrConflict, TaskRef(t.TaskID), TimerRef(other), TimerRef(other))
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-		}
-		var armed int
-		if err := tx.QueryRow(`SELECT count(*) FROM timer WHERE status = ?`, TimerArmed).Scan(&armed); err != nil {
-			return err
-		}
-		if armed >= MaxTimers {
-			return fmt.Errorf("%w: %d timers are armed, the most a fleet keeps; cancel one first: `hand wake cancel wN`", ErrConflict, armed)
-		}
-		at := s.stamp()
-		res, err := tx.Exec(`INSERT INTO timer(due_at, every, task_id, note, status, created_at, waits) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			t.Due.Format(time.RFC3339Nano), int64(t.Every/time.Second), task, t.Note, TimerArmed, at, t.Waits)
 		if err != nil {
 			return err
 		}
-		if t.ID, err = res.LastInsertId(); err != nil {
+		if status == StatusDone || status == StatusAbandoned {
+			return fmt.Errorf("%w: task %s is already %s", ErrConflict, TaskRef(t.TaskID), status)
+		}
+		task = t.TaskID
+	}
+	if t.Waits {
+		var other int64
+		err := tx.QueryRow(`SELECT id FROM timer WHERE task_id = ? AND waits = 1 AND status = ?`, t.TaskID, TimerArmed).Scan(&other)
+		if err == nil {
+			return fmt.Errorf("%w: task %s already waits (%s); cancel it first: `hand wake cancel %s`", ErrConflict, TaskRef(t.TaskID), TimerRef(other), TimerRef(other))
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		extra := ", due " + t.Due.Format(time.RFC3339)
-		if t.Every > 0 {
-			extra += ", every " + Span(t.Every)
-		}
-		return emit(tx, at, "timer.armed", t.TaskID, t.detail(extra))
-	})
-	return t, err
+	}
+	var armed int
+	if err := tx.QueryRow(`SELECT count(*) FROM timer WHERE status = ?`, TimerArmed).Scan(&armed); err != nil {
+		return err
+	}
+	if armed >= MaxTimers {
+		return fmt.Errorf("%w: %d timers are armed, the most a fleet keeps; cancel one first: `hand wake cancel wN`", ErrConflict, armed)
+	}
+	at := s.stamp()
+	res, err := tx.Exec(`INSERT INTO timer(due_at, every, task_id, note, status, created_at, waits) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		t.Due.Format(time.RFC3339Nano), int64(t.Every/time.Second), task, t.Note, TimerArmed, at, t.Waits)
+	if err != nil {
+		return err
+	}
+	if t.ID, err = res.LastInsertId(); err != nil {
+		return err
+	}
+	extra := ", due " + t.Due.Format(time.RFC3339)
+	if t.Every > 0 {
+		extra += ", every " + Span(t.Every)
+	}
+	if err := emit(tx, at, "timer.armed", t.TaskID, t.detail(extra)); err != nil {
+		return err
+	}
+	*tp = t
+	return nil
 }
 
 func (s *Store) Timers(ctx context.Context) ([]Timer, error) {
