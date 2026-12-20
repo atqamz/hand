@@ -12,7 +12,7 @@ import (
 
 func TestScratchEnvironmentReplacesEveryTempVariable(t *testing.T) {
 	t.Parallel()
-	got := scratchEnvironment([]string{"A=1", "TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp", "GOTMPDIR=/tmp", "CLAUDE_CODE_TMPDIR=/tmp", "B=2"}, "/scratch", 0)
+	got := scratchEnvironment([]string{"A=1", "TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp", "GOTMPDIR=/tmp", "CLAUDE_CODE_TMPDIR=/tmp", "B=2"}, "/scratch", 0, false)
 	want := []string{"A=1", "B=2", "TMPDIR=/scratch", "TMP=/scratch", "TEMP=/scratch", "GOTMPDIR=/scratch", "CLAUDE_CODE_TMPDIR=/scratch"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("environment = %q, want %q", got, want)
@@ -60,10 +60,10 @@ func TestScratchEnvironmentSetsTheCompactPercentOnlyWhenGiven(t *testing.T) {
 	t.Cleanup(func() { envNamesFold = old })
 	inherited := []string{"A=1", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=90", "claude_autocompact_pct_override=80"}
 	want0 := []string{"A=1", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=90", "claude_autocompact_pct_override=80", "TMPDIR=/scratch", "TMP=/scratch", "TEMP=/scratch", "GOTMPDIR=/scratch", "CLAUDE_CODE_TMPDIR=/scratch"}
-	if got := scratchEnvironment(inherited, "/scratch", 0); !slices.Equal(got, want0) {
+	if got := scratchEnvironment(inherited, "/scratch", 0, false); !slices.Equal(got, want0) {
 		t.Fatalf("environment without a percent = %q, want %q", got, want0)
 	}
-	got := scratchEnvironment(inherited, "/scratch", 60)
+	got := scratchEnvironment(inherited, "/scratch", 60, false)
 	var found []string
 	for _, kv := range got {
 		if strings.EqualFold(strings.SplitN(kv, "=", 2)[0], "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") {
@@ -79,9 +79,22 @@ func TestScratchEnvironmentReplacesTheCompactPercentInAnyCaseOnWindows(t *testin
 	old := envNamesFold
 	envNamesFold = true
 	t.Cleanup(func() { envNamesFold = old })
-	got := scratchEnvironment([]string{"Claude_Autocompact_Pct_Override=90", "A=1"}, "/scratch", 60)
+	got := scratchEnvironment([]string{"Claude_Autocompact_Pct_Override=90", "A=1"}, "/scratch", 60, false)
 	want := []string{"A=1", "TMPDIR=/scratch", "TMP=/scratch", "TEMP=/scratch", "GOTMPDIR=/scratch", "CLAUDE_CODE_TMPDIR=/scratch", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("environment = %q, want %q", got, want)
+	}
+}
+
+func TestScratchEnvironmentStripsTheDisplayOnlyWhenDisabled(t *testing.T) {
+	t.Parallel()
+	in := []string{"A=1", "DISPLAY=:1", "WAYLAND_DISPLAY=wayland-1"}
+	kept := []string{"A=1", "DISPLAY=:1", "WAYLAND_DISPLAY=wayland-1", "TMPDIR=/scratch", "TMP=/scratch", "TEMP=/scratch", "GOTMPDIR=/scratch", "CLAUDE_CODE_TMPDIR=/scratch"}
+	if got := scratchEnvironment(in, "/scratch", 0, false); !slices.Equal(got, kept) {
+		t.Fatalf("default environment = %q, want %q", got, kept)
+	}
+	stripped := []string{"A=1", "TMPDIR=/scratch", "TMP=/scratch", "TEMP=/scratch", "GOTMPDIR=/scratch", "CLAUDE_CODE_TMPDIR=/scratch"}
+	if got := scratchEnvironment(in, "/scratch", 0, true); !slices.Equal(got, stripped) {
+		t.Fatalf("display-stripped environment = %q, want %q", got, stripped)
 	}
 }
