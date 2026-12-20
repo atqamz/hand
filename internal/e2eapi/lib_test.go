@@ -59,9 +59,61 @@ var (
 	candBin string
 )
 
+func resolvedPath(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		return r, nil
+	}
+	cur := abs
+	var rest []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs, nil
+		}
+		rest = append([]string{filepath.Base(cur)}, rest...)
+		cur = parent
+		if r, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(append([]string{r}, rest...)...), nil
+		}
+	}
+}
+
+func fleetHomeError(variable, value string) error {
+	resolved, err := resolvedPath(value)
+	if err != nil {
+		return fmt.Errorf("%s %s: %w", variable, value, err)
+	}
+	for dir := resolved; ; dir = filepath.Dir(dir) {
+		if info, err := os.Stat(filepath.Join(dir, "hand.db")); err == nil && !info.IsDir() {
+			shown := value
+			if shown != resolved {
+				shown += " (resolved to " + resolved + ")"
+			}
+			if dir == resolved {
+				return fmt.Errorf("%s %s is a fleet home (holds hand.db)", variable, shown)
+			}
+			return fmt.Errorf("%s %s is inside the fleet home %s (holds hand.db)", variable, shown, dir)
+		}
+		if filepath.Dir(dir) == dir {
+			return nil
+		}
+	}
+}
+
 func enabled(t *testing.T) config {
 	t.Helper()
 	cfgOnce.Do(func() {
+		for _, name := range []string{"E2E_TMP", "E2E_DIST", "HAND_HOME"} {
+			if value := os.Getenv(name); value != "" {
+				if cfgErr = fleetHomeError(name, value); cfgErr != nil {
+					return
+				}
+			}
+		}
 		tmp := os.Getenv("E2E_TMP")
 		dist := os.Getenv("E2E_DIST")
 		if tmp == "" && dist == "" {
@@ -69,6 +121,9 @@ func enabled(t *testing.T) config {
 		}
 		if tmp == "" {
 			tmp, cfgErr = os.MkdirTemp("", "hand-e2e-")
+			if cfgErr != nil {
+				return
+			}
 		}
 		if dist == "" {
 			dist = filepath.Join(tmp, "dist")
