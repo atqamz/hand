@@ -59,6 +59,7 @@ type fixture struct {
 	actionEntered  chan struct{}
 	choice         string
 	answerNote     string
+	answerFiles    []string
 	sentText       string
 	sentFiles      []string
 	controlStatus  *desktop.Status
@@ -418,10 +419,10 @@ func (f *fixture) stallAction() {
 	}
 }
 
-func (f *fixture) AnswerDecision(ctx context.Context, id, ref, choice, note string) (desktop.Answered, error) {
+func (f *fixture) AnswerDecision(ctx context.Context, id, ref, choice, note string, attachments []string) (desktop.Answered, error) {
 	f.note("answer:" + ref)
 	f.mu.Lock()
-	f.choice, f.answerNote = choice, note
+	f.choice, f.answerNote, f.answerFiles = choice, note, attachments
 	receipt := f.receipt
 	sup := f.status[id].Supervisor
 	warn, drop := f.warn, f.dropReceipt

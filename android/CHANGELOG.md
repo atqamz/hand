@@ -2,6 +2,13 @@
 
 The release job takes the section of the tag's version as the release notes; a tag with no section here fails it. Add the section in the commit the tag names, newest first, under `## MAJOR.MINOR.PATCH`.
 
+## 0.2.0
+
+- Chat's Attach button offers Photos, Camera and Files.
+- Hand is in Android's share menu for images, files and text; with several fleets it asks which one, then opens Chat with the item in the draft. Shared files upload to the inbox at once; the message goes only on Send.
+- A photo over 10 MiB or 36 megapixels is scaled down on the phone, and its location and other Exif data are removed before it is uploaded.
+- A decision's answer can carry pictures when the Board supports it, beside the note field.
+
 ## 0.1.0
 
 First published release of Hand's Companion, an Android app for a Hand Board on your host, reached over iroh.

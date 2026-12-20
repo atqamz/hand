@@ -151,3 +151,27 @@ func TestBadgeSetAfterTheStateIsKnownStillReachesTheSink(t *testing.T) {
 		t.Fatalf("badge pushes %v, want %v", pushed, want)
 	}
 }
+
+func TestAStatusLoadAfterAnAnswerKeepsAnotherDecisionsPictures(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		open    string
+		cleared bool
+	}{
+		{"the answered decision is still open", "d1", true},
+		{"another decision is open", "d2", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := &App{Model: struct{ ReadModel }{}, Fleet: Fleet{ID: "f1", Name: "alpha"}, Screen: BoardScreen}
+			a.resetAnswer(c.open)
+			a.answerPics = []chip{{id: 1, state: chipReady, title: "login.png"}}
+			a.nextNeed("d1")
+			if got := len(a.answerPics) == 0; got != c.cleared {
+				t.Fatalf("pictures cleared = %v, want %v", got, c.cleared)
+			}
+			if !c.cleared && a.answerRef != "d2" {
+				t.Fatalf("open decision became %q", a.answerRef)
+			}
+		})
+	}
+}

@@ -62,6 +62,11 @@ fun readLimited(input: InputStream, limit: Long): ByteArray {
   return out.toByteArray()
 }
 
+fun uploadBytes(raw: ByteArray, named: Boolean, codec: ImageCodec): ByteArray =
+  if (raw.size > MAX_IMAGE_SOURCE) raw
+  else if (named || rasterOf(raw) != Raster.Other) prepareImage(raw, codec)
+  else raw
+
 fun picked(resolver: ContentResolver, uri: Uri): Picked {
   var name = "file"
   var size = -1L
@@ -73,8 +78,12 @@ fun picked(resolver: ContentResolver, uri: Uri): Picked {
         if (!cursor.isNull(1)) size = cursor.getLong(1)
       }
     }
-  return Picked(name, size) {
-    resolver.openInputStream(uri)?.use { readLimited(it, MAX_UPLOAD_BYTES) }
-      ?: throw IOException("no stream")
+  val mime = resolver.getType(uri)
+  val image = isImageName(name, mime)
+  return Picked(if (image) uploadName(name, mime) else name, if (image) -1L else size) {
+    val limit = if (image) MAX_IMAGE_SOURCE else MAX_UPLOAD_BYTES
+    val raw =
+      resolver.openInputStream(uri)?.use { readLimited(it, limit) } ?: throw IOException("no stream")
+    uploadBytes(raw, image, AndroidImageCodec())
   }
 }

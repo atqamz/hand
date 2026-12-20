@@ -3,13 +3,21 @@ package io.github.atqamz.handcompanion
 import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 
 @Serializable
@@ -75,7 +83,11 @@ data class DecisionState(
   val sending: Boolean = false,
   val message: String? = null,
   val unpaired: Boolean = false,
-  val failed: Boolean = false
+  val failed: Boolean = false,
+  val pictures: Boolean = false,
+  val attached: List<Attached> = emptyList(),
+  val uploading: List<String> = emptyList(),
+  val attachError: String = ""
 ) {
   val answered = detail != null && detail.decision.status != "open"
 }
@@ -139,12 +151,15 @@ class DecisionModel(
   private val fleet: String,
   private val ref: String,
   transport: Transport,
-  private val drafts: Drafts
+  private val drafts: Drafts,
+  private val io: CoroutineDispatcher = Dispatchers.IO,
+  uploads: Uploads = CoreUploads
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(DecisionState(note = drafts.read(fleet, ref)))
   val state: StateFlow<DecisionState> = mutableState
 
-  private val client = BoardClient(fleet, transport)
+  private val client = BoardClient(fleet, transport, io, uploads)
+  private val uploadLock = Mutex()
 
   fun pick(key: String) = mutableState.update { it.copy(picked = key, message = null) }
 
@@ -154,7 +169,82 @@ class DecisionModel(
   }
 
   fun reload() {
-    viewModelScope.launch { load() }
+    viewModelScope.launch {
+      load()
+      checkPictures()
+    }
+  }
+
+  suspend fun checkPictures() {
+    if (mutableState.value.pictures) return
+    val listed =
+      try {
+        ANSWER_PICTURES in client.features()
+      } catch (_: BoardError) {
+        false
+      }
+    mutableState.update { it.copy(pictures = listed) }
+  }
+
+  fun attach(picks: List<Pick>) {
+    viewModelScope.launch { attachNow(picks) }
+  }
+
+  suspend fun attachNow(picks: List<Pick>) {
+    uploadLock.withLock { picks.forEach { attachOne(it) } }
+  }
+
+  fun attachProblem(message: String) = mutableState.update { it.copy(attachError = message) }
+
+  private suspend fun attachOne(pick: Pick) {
+    if (mutableState.value.sending) return
+    val picked =
+      try {
+        withContext(io) { pick() }
+      } catch (error: CancellationException) {
+        throw error
+      } catch (_: Exception) {
+        attachProblem("Could not read that picture.")
+        return
+      }
+    val label = picked.name
+    if (mutableState.value.attached.size >= MAX_ATTACHED) {
+      attachProblem("At most $MAX_ATTACHED pictures in one answer.")
+      return
+    }
+    if (picked.size > MAX_UPLOAD_BYTES) {
+      attachProblem("$label is over 10 MiB.")
+      return
+    }
+    mutableState.update { it.copy(uploading = it.uploading + label, attachError = "") }
+    try {
+      val bytes = withContext(io) { picked.read() }
+      if (bytes.size > MAX_UPLOAD_BYTES) {
+        attachProblem("$label is over 10 MiB.")
+        return
+      }
+      val file = client.upload(label, bytes)
+      mutableState.update { it.copy(attached = it.attached + file, message = null) }
+    } catch (error: BoardError) {
+      if (error == BoardError.Unpaired) mutableState.update { it.copy(unpaired = true) }
+      else attachProblem(if (error == BoardError.TooLarge) "$label is over 10 MiB." else "Could not upload $label.")
+    } catch (error: CancellationException) {
+      throw error
+    } catch (_: Exception) {
+      attachProblem("Could not read that picture.")
+    } catch (_: OutOfMemoryError) {
+      attachProblem("Could not read that picture.")
+    } finally {
+      mutableState.update { it.copy(uploading = it.uploading - label) }
+    }
+  }
+
+  fun detach(n: Int) {
+    if (mutableState.value.sending) return
+    mutableState.update {
+      if (n !in 1..it.attached.size) it
+      else it.copy(attached = it.attached.filterIndexed { at, _ -> at != n - 1 }, attachError = "")
+    }
   }
 
   fun send() {
@@ -183,7 +273,12 @@ class DecisionModel(
     if (now.sending || now.answered) return
     val pick = detail.options.firstOrNull { it.key == now.picked }
     val note = now.note.trim()
-    if ((pick == null || pick.other) && note.isEmpty()) {
+    if (now.uploading.isNotEmpty()) {
+      mutableState.update { it.copy(message = "Wait for the picture to upload.") }
+      return
+    }
+    val files = now.attached.takeIf { now.pictures }.orEmpty()
+    if ((pick == null || pick.other) && note.isEmpty() && (pick != null || files.isEmpty())) {
       val message =
         if (pick == null && detail.options.isNotEmpty()) "Pick an option or write an answer."
         else "Write your answer."
@@ -194,6 +289,7 @@ class DecisionModel(
     val body = buildJsonObject {
       put("choice", pick?.value.orEmpty())
       put("note", note)
+      if (files.isNotEmpty()) put("attachments", buildJsonArray { files.forEach { add(it.name) } })
     }
     try {
       when (val sent = client.write("decision/$ref/answer", body.toString(), DecisionDetail.serializer())) {
@@ -222,6 +318,8 @@ class DecisionModel(
 
   private fun sentAnswer() {
     drafts.write(fleet, ref, "")
-    mutableState.update { it.copy(note = "") }
+    mutableState.update { it.copy(note = "", attached = emptyList(), attachError = "") }
   }
 }
+
+const val ANSWER_PICTURES = "answer_attachments"

@@ -740,7 +740,7 @@ func TestHTTPClientAnswersAndAcks(t *testing.T) {
 	c := goldenClient(t, srv.URL)
 	ctx := context.Background()
 
-	dd, err := c.AnswerDecision(ctx, fleetID, "d1", "1. Yes, keep it", "keep the docs")
+	dd, err := c.AnswerDecision(ctx, fleetID, "d1", "1. Yes, keep it", "keep the docs", []string{"20261101-050000-1-shot.png"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -750,7 +750,7 @@ func TestHTTPClientAnswersAndAcks(t *testing.T) {
 	m.mu.Lock()
 	body, csrf := m.body, append([]string(nil), m.csrf...)
 	m.mu.Unlock()
-	if !strings.Contains(body, `"choice":"1. Yes, keep it"`) || !strings.Contains(body, `"note":"keep the docs"`) {
+	if !strings.Contains(body, `"choice":"1. Yes, keep it"`) || !strings.Contains(body, `"note":"keep the docs"`) || !strings.Contains(body, `"attachments":["20261101-050000-1-shot.png"]`) {
 		t.Fatalf("request body = %q", body)
 	}
 	if len(csrf) != 1 || csrf[0] != testToken {
@@ -770,7 +770,7 @@ func TestHTTPClientReadsTheBoardsReceipts(t *testing.T) {
 	srv, _ := mutationServer(t)
 	c := goldenClient(t, srv.URL)
 	ctx := context.Background()
-	ans, err := c.AnswerDecision(ctx, fleetID, "d1", "1. Yes, keep it", "")
+	ans, err := c.AnswerDecision(ctx, fleetID, "d1", "1. Yes, keep it", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -993,7 +993,7 @@ func TestHTTPClientReportsAnAnswerItCouldNotReadBack(t *testing.T) {
 	m.mu.Lock()
 	m.unread, m.warn = true, "the answer was saved, but its decision could not be read: the store went away; refresh to see it"
 	m.mu.Unlock()
-	ans, err := goldenClient(t, srv.URL).AnswerDecision(context.Background(), fleetID, "d1", "1. Yes, keep it", "")
+	ans, err := goldenClient(t, srv.URL).AnswerDecision(context.Background(), fleetID, "d1", "1. Yes, keep it", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1200,7 +1200,7 @@ func TestHTTPClientReportsACSRFRefusal(t *testing.T) {
 	srv, m := mutationServer(t)
 	m.badCSRF = true
 	c := goldenClient(t, srv.URL)
-	_, err := c.AnswerDecision(context.Background(), fleetID, "d1", "1. Yes, keep it", "")
+	_, err := c.AnswerDecision(context.Background(), fleetID, "d1", "1. Yes, keep it", "", nil)
 	var api *desktop.APIError
 	if !errors.As(err, &api) || api.Status != http.StatusForbidden || api.Code != "csrf_required" {
 		t.Fatalf("error = %v", err)

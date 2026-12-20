@@ -29,8 +29,9 @@ class HandActivityWiringTest {
 
   @Test
   fun aLandingSelectsItsTabBeforeTheFleetOpens() {
-    val show = activity.substringAfter("val show = { id: String ->").substringBefore("model.say(null)")
-    assertTrue(show.contains("to.tab()?.let { fleetModel(id).select(it) }"))
+    assertTrue(activity.contains("val show = { id: String -> reveal(id, to.tab()) }"))
+    val reveal = activity.substringAfter("val reveal = { id: String, tab: Tab? ->").substringBefore("val sharing = shared")
+    assertTrue(reveal.indexOf("tab?.let { fleetModel(id).select(it) }") in 0 until reveal.indexOf("open = id"))
   }
 
   @Test

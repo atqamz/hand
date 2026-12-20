@@ -52,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -751,7 +750,7 @@ internal fun ChatComposer(
   onEdit: (TextFieldValue) -> Unit,
   onSend: () -> Unit,
   onHint: () -> Unit,
-  onAttach: () -> Unit,
+  onAttach: AttachActions,
   onDetach: (Int) -> Unit,
   primary: Boolean = true
 ) {
@@ -807,14 +806,7 @@ internal fun ChatComposer(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-          TextButton(
-            onAttach,
-            enabled = !sending && attached.size + uploading.size < MAX_ATTACHED,
-            modifier = Modifier.heightIn(min = if (coarse) 44.dp else 32.dp),
-            colors = ButtonDefaults.textButtonColors(contentColor = accent)
-          ) {
-            Text("Attach", style = type.labelLarge)
-          }
+          AttachMenu("Attach", onAttach, !sending && attached.size + uploading.size < MAX_ATTACHED, coarse)
           when {
             error.isNotEmpty() ->
               Text(error, Modifier.weight(1f), color = hand.ink(Tone.Fail), style = type.bodySmall)
@@ -905,7 +897,7 @@ fun ChatScreen(
   onHint: () -> Unit = {},
   onEdit: (String, TextRange) -> Unit = { _, _ -> },
   onSend: () -> Unit = {},
-  onAttach: () -> Unit = {},
+  onAttach: AttachActions = AttachActions({}),
   onDetach: (Int) -> Unit = {},
   head: ChatHead,
   onControl: (HeadControl) -> Unit = {},

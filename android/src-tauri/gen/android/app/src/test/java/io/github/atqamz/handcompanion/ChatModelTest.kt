@@ -975,6 +975,32 @@ class ChatModelTest {
   }
 
   @Test
+  fun aShareWhileAMessageIsSendingIsRefusedAndKeepsTheDraft() = runBlocking {
+    val gate = CompletableDeferred<Unit>()
+    val board =
+      ChatBoard(
+        messageAnswer = {
+          kotlinx.coroutines.runBlocking { gate.await() }
+          Raw(200, golden("message-sent"))
+        }
+      )
+    val chat = model(board)
+    chat.load()
+    chat.edit("old message")
+    val sending = launch(Dispatchers.Default) { chat.sendNow() }
+    try {
+      eventually("the message is in flight") { chat.state.value.sending }
+      chat.receive("new text", emptyList())
+      assertEquals("old message", chat.state.value.draft)
+      assertEquals("A message is sending. Share again when it has gone.", chat.state.value.attachError)
+    } finally {
+      gate.complete(Unit)
+    }
+    sending.join()
+    assertEquals("", chat.state.value.draft)
+  }
+
+  @Test
   fun theSendPostsTheTextOnceAndWaitsForTheAnswer() = runBlocking {
     val gate = CompletableDeferred<Unit>()
     val board =

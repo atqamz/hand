@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -41,6 +43,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -48,6 +53,9 @@ import kotlinx.coroutines.withContext
 
 private const val ASKED = "notification-permission-asked"
 private const val REFUSED_MILLIS = 4_000L
+private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+private const val NO_CAMERA_APP = "No camera app found."
+private const val CAMERA_OFF = "Camera is off for Hand. Allow it in the phone's settings."
 
 @Composable
 internal fun StartFailure(message: String) {
@@ -59,6 +67,7 @@ internal fun StartFailure(message: String) {
 
 class HandActivity : ComponentActivity() {
   private var incoming by mutableStateOf<String?>(null)
+  private var shared by mutableStateOf<Shared<Uri>?>(null)
   private var asking = false
 
   private val model by viewModels<FleetsModel> {
@@ -98,6 +107,11 @@ class HandActivity : ComponentActivity() {
     }
 
   private fun take(intent: Intent) {
+    readShare(intent)?.let {
+      shared = it
+      setIntent(Intent())
+      return
+    }
     incoming = incomingLink(intent.action, intent.data?.toString()) ?: return
     setIntent(Intent())
   }
@@ -172,6 +186,72 @@ class HandActivity : ComponentActivity() {
     )["$fleet/$ref", DecisionModel::class.java]
 
   @Composable
+  private fun rememberAttachActions(
+    files: Boolean,
+    onPicks: (List<Pick>) -> Unit,
+    onProblem: (String) -> Unit
+  ): AttachActions {
+    val resolver = contentResolver
+    val taken = { uris: List<Uri> -> onPicks(uris.map { uri -> { picked(resolver, uri) } }) }
+    val photos =
+      rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHED)) { taken(it) }
+    val documents =
+      rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { taken(it) }
+    var shot by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val camera =
+      rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { done ->
+        val uri = shot
+        shot = null
+        if (uri != null) {
+          val file = File(File(cacheDir, "camera"), uri.lastPathSegment.orEmpty())
+          if (done) {
+            onPicks(
+              listOf({
+                val one = picked(resolver, uri)
+                Picked(one.name, one.size) { try { one.read() } finally { file.delete() } }
+              })
+            )
+          } else {
+            file.delete()
+          }
+        }
+      }
+    val shoot = {
+      val folder = File(cacheDir, "camera").apply { mkdirs() }
+      folder.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > DAY_MILLIS) it.delete() }
+      val name = "photo-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".jpg"
+      val uri = FileProvider.getUriForFile(this, "$packageName.files", File(folder, name))
+      shot = uri
+      try {
+        camera.launch(uri)
+      } catch (_: ActivityNotFoundException) {
+        shot = null
+        onProblem(NO_CAMERA_APP)
+      }
+    }
+    val permission =
+      rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) shoot() else onProblem(CAMERA_OFF)
+      }
+    val hasCamera = packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    return AttachActions(
+      photos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+      camera =
+        if (!hasCamera) null
+        else {
+          {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+              shoot()
+            } else {
+              permission.launch(Manifest.permission.CAMERA)
+            }
+          }
+        },
+      files = if (files) ({ documents.launch(arrayOf("*/*")) }) else null
+    )
+  }
+
+  @Composable
   private fun Choice(
     fleet: String,
     ref: String,
@@ -181,7 +261,9 @@ class HandActivity : ComponentActivity() {
     val model = remember(fleet, ref) { choiceModel(fleet, ref) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.reload() }
-    ChoiceForm(ref, state, model::pick, model::edit, model::send, model::reload, fleet, onTarget, onOpen)
+    val pictures =
+      PictureAttach(rememberAttachActions(false, model::attach, model::attachProblem), model::detach)
+    ChoiceForm(ref, state, model::pick, model::edit, model::send, model::reload, fleet, onTarget, pictures, onOpen)
   }
 
   @Composable
@@ -194,7 +276,9 @@ class HandActivity : ComponentActivity() {
     val model = remember(fleet, ref) { choiceModel(fleet, ref) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.reload() }
-    DecisionScreen(ref, state, onBack, model::pick, model::edit, model::send, model::reload, fleet, onTarget)
+    val pictures =
+      PictureAttach(rememberAttachActions(false, model::attach, model::attachProblem), model::detach)
+    DecisionScreen(ref, state, onBack, model::pick, model::edit, model::send, model::reload, fleet, onTarget, pictures)
   }
 
   private fun taskModel(fleet: String, ref: String): TaskModel =
@@ -318,11 +402,7 @@ class HandActivity : ComponentActivity() {
     LaunchedEffect(model) {
       lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.run() }
     }
-    val resolver = contentResolver
-    val picker =
-      rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        model.attach(uris.map { uri -> { picked(resolver, uri) } })
-      }
+    val actions = rememberAttachActions(true, model::attach, model::attachProblem)
     ChatScreen(
       fleet,
       state,
@@ -336,7 +416,7 @@ class HandActivity : ComponentActivity() {
       onHint = onHint,
       onEdit = model::edit,
       onSend = model::send,
-      onAttach = { picker.launch(arrayOf("*/*")) },
+      onAttach = actions,
       onDetach = model::detach,
       head = head,
       onControl = onControl,
@@ -512,6 +592,42 @@ class HandActivity : ComponentActivity() {
             if (fleet != null) fleet.run() else model.poll()
           }
         }
+        val reveal = { id: String, tab: Tab? ->
+          adding = false
+          scanning = false
+          decision = null
+          threads = ""
+          docs = ""
+          skills = null
+          history = null
+          alerts = null
+          phone = false
+          tab?.let { fleetModel(id).select(it) }
+          open = id
+        }
+        val sharing = shared
+        val plan = if (sharing == null) SharePlan.Wait else sharePlan(listed)
+        val deliver = { id: String ->
+          shared = null
+          sharing?.let { item ->
+            chatModel(id).receive(item.text, item.streams.map { uri -> { picked(contentResolver, uri) } })
+          }
+          reveal(id, Tab.Chat)
+        }
+        LaunchedEffect(sharing, plan, pairing.confirm != null) {
+          if (sharing == null) return@LaunchedEffect
+          when {
+            plan is SharePlan.Nowhere -> {
+              shared = null
+              refused = SHARE_NO_FLEET
+            }
+            (plan is SharePlan.To || plan is SharePlan.Ask) && pair.state.value.confirm != null -> {
+              shared = null
+              refused = PAIRING_PENDING
+            }
+            plan is SharePlan.To -> deliver(plan.fleet)
+          }
+        }
         LaunchedEffect(incoming, pairing.busy, pairing.done) {
           val text = incoming
           if (text == null || pairing.busy || pairing.done) return@LaunchedEffect
@@ -521,19 +637,7 @@ class HandActivity : ComponentActivity() {
             refused = PAIRING_PENDING
             return@LaunchedEffect
           }
-          val show = { id: String ->
-            adding = false
-            scanning = false
-            decision = null
-            threads = ""
-            docs = ""
-            skills = null
-            history = null
-            alerts = null
-            phone = false
-            to.tab()?.let { fleetModel(id).select(it) }
-            open = id
-          }
+          val show = { id: String -> reveal(id, to.tab()) }
           model.say(null)
           when (to) {
             is Landing.Pairing -> {
@@ -578,7 +682,18 @@ class HandActivity : ComponentActivity() {
           }
         }
         Box(Modifier.fillMaxSize()) {
-          if (adding) {
+          if (sharing != null && plan is SharePlan.Ask) {
+            BackHandler { shared = null }
+            ShareScreen(
+              shareSummary(sharing.streams.size, sharing.text.isNotEmpty()),
+              sharableFleets(listed),
+              { id -> if (pair.state.value.confirm != null) {
+                shared = null
+                refused = PAIRING_PENDING
+              } else deliver(id) },
+              { shared = null }
+            )
+          } else if (adding) {
             Secure()
             val leave = {
               pair.cancel()

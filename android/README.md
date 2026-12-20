@@ -341,8 +341,12 @@ one that failed ("could not load, tap to retry", which fetches again) are cards 
 A file is not opened or saved yet. Nothing here ran against a real Board or a phone: the JVM tests
 fake the file source.
 
-The composer attaches. **Attach** opens the system picker (`OpenMultipleDocuments`, no storage
-permission). Each file is read on a background thread, refused when `OpenableColumns.SIZE` or the
+The composer attaches. **Attach** opens a menu of **Photos** (the system photo picker,
+`PickMultipleVisualMedia`, images only; on phones without the system photo picker AndroidX falls back to a document picker), **Camera** (`TakePicture` into a `FileProvider` URI over
+`cache/camera/`, authority `${applicationId}.files`, not exported; the manifest's `CAMERA` permission
+is asked at the tap, and a refusal or a phone with no camera app says so in the foot of the box; the
+temporary file is deleted once read, and any older than a day when the next picture is taken) and
+**Files** (`OpenMultipleDocuments`, no storage permission). Each file is read on a background thread, refused when `OpenableColumns.SIZE` or the
 bytes read are over 10 MiB (the Board's limit, so a refusal costs no upload), and sent through
 `Core.upload(fleet, csrf, name, bytes)`, one at a time, in the order picked. The core builds the
 `multipart/form-data` post of `POST /api/v1/inbox` (field `file`, the `X-Hand-CSRF` token from
@@ -364,6 +368,43 @@ The chips are kept with the draft for the same 30 days (`PrefsComposerDrafts`), 
 after the process died still has the files its tokens name; a file the Board has since pruned makes the
 send answer `404` with its label, and the chip's cross clears it. Nothing here ran against a real Board
 or a phone either.
+
+A picture is prepared on the phone before the upload (`ImagePrep.kt`). A file is a picture when its name
+or type says so or when its first bytes are a JPEG, PNG or GIF, so a photo that a provider reports as
+`application/octet-stream` is prepared too. A JPEG or PNG whose structure cannot be parsed to its end
+(a segment or chunk running past the data, no end of image, no `IEND`) is never sent as it is: it is
+decoded and re-encoded, which carries no metadata, and one that cannot be decoded is refused. A decode
+that runs out of memory is retried at a larger sample size, and a picture that still does not fit
+says "Could not read that picture." A JPEG is rewritten segment by
+segment: the Exif and XMP block (so the GPS position, the time and the device), the Photoshop block,
+comments and the multi-picture block are dropped, the pixel data, the JFIF header and the colour
+profile are kept, anything after the end of the image (a second picture or a trailer) is cut, and an
+Exif block holding only the orientation is written back when the picture is not upright. A PNG loses
+its `eXIf`, `iTXt`, `tEXt` and `zTXt` chunks; a GIF within 10 MiB and 36 megapixels is left as it is, and one over 10 MiB or over 36 megapixels is refused; a WebP, HEIC, AVIF or BMP is
+decoded and sent as a JPEG with a `.jpg` name, which carries no location. A JPEG, PNG, WebP, HEIC, AVIF or BMP over 10 MiB or
+over 36 megapixels is decoded at a power-of-two sample size until it is at most 36 megapixels, turned
+upright by its orientation, and encoded at JPEG quality 90, then 75, then 60, then halved again until
+it is at most 10 MiB; an oversized PNG stays a PNG and is halved. A picture's source may be up to
+64 MiB (`MAX_IMAGE_SOURCE`) before it is refused; any other file is refused over 10 MiB as before. The
+JVM tests drive the byte rewrite and the scaling through an `ImageCodec` fake; decoding a real 48 MP
+photo needs a phone.
+
+Hand is in the share menu for images, files and text (`ACTION_SEND` and `ACTION_SEND_MULTIPLE`,
+`*/*`, in the manifest of `HandActivity`). `readShare` keeps only `content:` URIs (a `file:` URI from
+another app is ignored) and the text of `EXTRA_TEXT`, and `sharePlan` decides: with no paired fleet the
+app says so, with one it opens that fleet's Chat, and with several it asks "Share to which fleet?"
+(`ShareScreen`). Delivery puts the text at the end of the fleet's draft and attaches the files through
+the same path as **Attach**, so a shared file is uploaded to the Board's inbox at once and the text stays in the draft; the message is not sent until **Send**. A share that arrives while a message is sending is refused with a sentence and changes nothing, so the text being sent is not joined onto the draft. A share that arrives while a pairing
+confirmation is open is refused so the confirmation is not replaced. Nothing here ran against a real
+share sheet either.
+
+A decision's answer takes pictures too when the Board lists `answer_attachments` in `meta.features`
+(`DecisionModel.checkPictures`): **Add picture** beside the note field opens the same Photos and Camera
+menu, each picture is prepared and uploaded as in Chat, and `POST /api/v1/decision/{ref}/answer`
+carries `"attachments": [names]`. A picture alone is an answer; an Other option, or an option that asks
+for a note, still needs the note. A lost connection keeps the chips and the retry reads the decision:
+the Board stores an answer once and answers a repeat with `409`, shown as "already answered". An older
+Board gets no picture control and no `attachments` field.
 
 `TaskScreen` reads `GET /api/v1/task/{tN}` once when it opens, with the envelope's cursor on later
 reads, and shows the Board's phone column: the open decisions and unread reports waiting on the

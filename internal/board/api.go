@@ -742,8 +742,9 @@ func (b *Board) apiCSRF(w http.ResponseWriter, r *http.Request) bool {
 }
 
 type apiAnswerBody struct {
-	Choice string `json:"choice"`
-	Note   string `json:"note"`
+	Choice      string   `json:"choice"`
+	Note        string   `json:"note"`
+	Attachments []string `json:"attachments"`
 }
 
 type apiMessageBody struct {
@@ -889,8 +890,7 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	choice, note := strings.TrimSpace(in.Choice), strings.TrimSpace(in.Note)
-	answer := strings.TrimSpace(choice + "\n\n" + note)
-	if answer == "" {
+	if choice == "" && note == "" && len(in.Attachments) == 0 {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", "pick an option or write an answer")
 		return
 	}
@@ -898,6 +898,17 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", "write your answer: that option asks for one")
 		return
 	}
+	if len(in.Attachments) > 0 {
+		if d, err := b.st.Decision(ctx, id); err == nil && d.Status != state.DecisionOpen {
+			b.apiFailErr(w, fmt.Errorf("%w: decision %s is %s", state.ErrConflict, state.DecisionRef(id), d.Status))
+			return
+		}
+	}
+	note, ok := b.apiAttach(w, note, in.Attachments)
+	if !ok {
+		return
+	}
+	answer := strings.TrimSpace(choice + "\n\n" + strings.TrimSpace(note))
 	f, err := b.st.Fleet(ctx)
 	if err != nil {
 		b.apiFailErr(w, err)

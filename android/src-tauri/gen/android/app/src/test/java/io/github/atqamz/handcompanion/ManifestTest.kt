@@ -100,4 +100,28 @@ class ManifestTest {
     assertEquals("", application.getAttributeNS(ANDROID, "usesCleartextTraffic"))
     assertFalse(File("src/main/res/xml/network_security_config.xml").exists())
   }
+
+  @Test
+  fun handIsInTheShareMenuForOneOrManyFilesAndText() {
+    val hand = activities.single { it.named(".HandActivity") }
+    fun typesFor(action: String) =
+      hand.children("intent-filter")
+        .filter { filter -> filter.children("action").any { it.named(action) } }
+        .onEach { assertTrue(filterWith(hand, action, "android.intent.category.DEFAULT")) }
+        .flatMap { filter -> filter.children("data").map { it.getAttributeNS(ANDROID, "mimeType") } }
+    assertEquals(listOf("*/*"), typesFor("android.intent.action.SEND"))
+    assertEquals(listOf("*/*"), typesFor("android.intent.action.SEND_MULTIPLE"))
+  }
+
+  @Test
+  fun theCameraPicturesGoThroughAPrivateFileProviderOverTheCacheFolder() {
+    val provider = root.children("provider").single()
+    assertEquals("androidx.core.content.FileProvider", provider.getAttributeNS(ANDROID, "name"))
+    assertEquals("\${applicationId}.files", provider.getAttributeNS(ANDROID, "authorities"))
+    assertEquals("false", provider.getAttributeNS(ANDROID, "exported"))
+    assertEquals("true", provider.getAttributeNS(ANDROID, "grantUriPermissions"))
+    val paths = File("src/main/res/xml/file_paths.xml").readText()
+    assertTrue("<cache-path" in paths)
+    assertFalse("<root-path" in paths || "<files-path" in paths || "<external" in paths)
+  }
 }
