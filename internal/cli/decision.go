@@ -14,6 +14,7 @@ var decisionCommands = map[string]handler{
 	"withdraw": cmdDecisionWithdraw,
 	"list":     cmdDecisionList,
 	"show":     cmdDecisionShow,
+	"check":    cmdDecisionCheck,
 }
 
 func init() {
@@ -33,12 +34,15 @@ const maxQuestionBytes = 4 * state.MaxQuestion
 func cmdDecisionAsk(r *runner, args []string) error {
 	fs := flags("decision ask")
 	file := fs.String("file", "", "file holding the question, or - for stdin")
+	prURL := fs.String("pr", "", "pull or merge request this decision approves a merge of")
+	approve := fs.String("approve-option", "", "option that approves the merge of --pr")
+	override := fs.Bool("override", false, "the question asks to override a red or running check of --pr")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) < 1 || (*file == "") != (len(pos) == 2) || len(pos) > 2 {
-		return usageError{"usage: hand decision ask [--file PATH|-] tN [QUESTION]; give exactly one of --file or QUESTION"}
+		return usageError{"usage: hand decision ask [--file PATH|-] [--pr URL --approve-option N [--override]] tN [QUESTION]; give exactly one of --file or QUESTION"}
 	}
 	id, err := parseID("t", pos[0])
 	if err != nil {
@@ -64,7 +68,13 @@ func cmdDecisionAsk(r *runner, args []string) error {
 	if err := r.checkPictures(question); err != nil {
 		return err
 	}
-	d, err := st.Ask(context.Background(), id, question)
+	var pr state.PRApproval
+	if *prURL != "" || *approve != "" || *override {
+		if pr, err = r.approval(context.Background(), *prURL, *approve, question, *override); err != nil {
+			return err
+		}
+	}
+	d, err := st.AskPR(context.Background(), id, question, pr)
 	if err != nil {
 		return err
 	}
@@ -134,6 +144,7 @@ func cmdDecisionShow(r *runner, args []string) error {
 		return err
 	}
 	doc := decisionDoc(d)
+	prFields(doc, d.PR)
 	doc.Field("question", d.Question)
 	if d.Status == state.DecisionAnswered {
 		doc.Field("answer", d.Answer)
