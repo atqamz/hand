@@ -22,6 +22,8 @@ const exportFormatVersion = 1
 
 var exportPlainDirs = []string{"memory", "reports", "shots", "inbox"}
 
+var exportRecordFiles = []string{"tasks.jsonl", "attempts.jsonl", "decisions.jsonl", "reports.jsonl", "messages.jsonl", "replies.jsonl", "timers.jsonl", "events.jsonl"}
+
 type exportManifest struct {
 	Format      int                 `json:"format"`
 	HandVersion string              `json:"hand_version"`
@@ -88,6 +90,7 @@ func cmdFleetExport(r *runner, args []string) error {
 		return fmt.Errorf("%w: --out %s is inside the fleet home %s; choose a directory outside the fleet so the export writes nothing to it", state.ErrConflict, dir, home)
 	}
 	existed := false
+	var dirMode os.FileMode
 	if fi, err := os.Lstat(dir); err == nil {
 		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 			return fmt.Errorf("%w: --out %s exists and is not a directory", state.ErrConflict, dir)
@@ -100,6 +103,7 @@ func cmdFleetExport(r *runner, args []string) error {
 			return fmt.Errorf("%w: --out %s exists and is not empty (%d entries)", state.ErrConflict, dir, len(entries))
 		}
 		existed = true
+		dirMode = fi.Mode().Perm()
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -108,21 +112,27 @@ func cmdFleetExport(r *runner, args []string) error {
 		return err
 	}
 	defer st.Close()
+	var created []string
+	cleanup := func() {
+		for _, name := range exportRecordFiles {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+		for i := len(created) - 1; i >= 0; i-- {
+			_ = os.Remove(created[i])
+		}
+		if existed {
+			_ = os.Chmod(dir, dirMode)
+		}
+	}
 	if !existed {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
+		created = append(created, dir)
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
+		cleanup()
 		return err
-	}
-	cleanup := func() {
-		_ = os.RemoveAll(dir)
-		if existed {
-			if err := os.MkdirAll(dir, 0o700); err == nil {
-				_ = os.Chmod(dir, 0o700)
-			}
-		}
 	}
 	ctx := r.ctx()
 	res, err := st.ExportRecords(ctx, dir)
@@ -130,7 +140,7 @@ func cmdFleetExport(r *runner, args []string) error {
 		cleanup()
 		return err
 	}
-	files, err := exportPlainFiles(home, dir, *withFiles)
+	files, err := exportPlainFiles(home, dir, *withFiles, &created)
 	if err != nil {
 		cleanup()
 		return err
@@ -177,7 +187,7 @@ func sameOrInside(root, path string) bool {
 	return rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func exportPlainFiles(home, out string, copyFiles bool) ([]exportFileEntry, error) {
+func exportPlainFiles(home, out string, copyFiles bool, created *[]string) ([]exportFileEntry, error) {
 	var paths []string
 	for _, name := range exportPlainDirs {
 		root := filepath.Join(home, name)
@@ -212,7 +222,7 @@ func exportPlainFiles(home, out string, copyFiles bool) ([]exportFileEntry, erro
 	sort.Strings(paths)
 	files := make([]exportFileEntry, 0, len(paths))
 	for _, rel := range paths {
-		entry, err := exportOneFile(home, out, rel, copyFiles)
+		entry, err := exportOneFile(home, out, rel, copyFiles, created)
 		if err != nil {
 			return nil, err
 		}
@@ -221,25 +231,66 @@ func exportPlainFiles(home, out string, copyFiles bool) ([]exportFileEntry, erro
 	return files, nil
 }
 
-func exportOneFile(home, out, rel string, copyFiles bool) (exportFileEntry, error) {
+func exportMkdirAll(path, out string, created *[]string) error {
+	var missing []string
+	for p := path; ; p = filepath.Dir(p) {
+		if p == out || p == filepath.Dir(p) {
+			break
+		}
+		_, err := os.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			missing = append(missing, p)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		break
+	}
+	for i := len(missing) - 1; i >= 0; i-- {
+		if err := os.Mkdir(missing[i], 0o700); err != nil {
+			return err
+		}
+		*created = append(*created, missing[i])
+	}
+	return nil
+}
+
+func exportOneFile(home, out, rel string, copyFiles bool, created *[]string) (exportFileEntry, error) {
 	entry := exportFileEntry{Path: rel, Copied: copyFiles}
-	in, err := os.Open(filepath.Join(home, filepath.FromSlash(rel)))
+	p := filepath.Join(home, filepath.FromSlash(rel))
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return entry, err
+	}
+	if !fi.Mode().IsRegular() {
+		return entry, fmt.Errorf("%w: %s is not a regular file", state.ErrInvalid, rel)
+	}
+	in, err := os.OpenFile(p, os.O_RDONLY|openFlags, 0)
 	if err != nil {
 		return entry, err
 	}
 	defer in.Close()
+	got, err := in.Stat()
+	if err != nil {
+		return entry, err
+	}
+	if !got.Mode().IsRegular() || !os.SameFile(fi, got) {
+		return entry, fmt.Errorf("%w: %s changed while it was being read", state.ErrInvalid, rel)
+	}
 	h := sha256.New()
 	var dst *os.File
 	var dstPath string
 	if copyFiles {
 		dstPath = filepath.Join(out, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(dstPath), 0o700); err != nil {
+		if err := exportMkdirAll(filepath.Dir(dstPath), out, created); err != nil {
 			return entry, err
 		}
 		dst, err = os.OpenFile(dstPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			return entry, err
 		}
+		*created = append(*created, dstPath)
 	}
 	var w io.Writer = h
 	if dst != nil {

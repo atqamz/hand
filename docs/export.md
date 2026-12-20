@@ -4,9 +4,9 @@
 
 The directory must be new or empty and outside the fleet home. `hand fleet export` creates it with mode `0700`, writes every file with mode `0600`, and refuses an existing file, a non-empty directory or a symbolic link. The command prints `private: the export holds private text; keep the directory readable only by you and delete it when done` and changes no fleet record or plain file.
 
-The database is read through one read-only SQLite transaction, so the records are one snapshot while the fleet runs. No row is changed, no event is appended, no migration runs and `hand.version` is not touched. A stopped fleet with no SQLite sidecar files is opened without creating them; while a fleet runs, SQLite uses or creates its `hand.db-shm`/`hand.db-wal` sidecar files beside the database. Plain files are read outside that database transaction; their manifest entries describe the bytes read, and with `--with-files` the same bytes are copied.
+The database is read through one read-only SQLite transaction, so the records are one snapshot while the fleet runs. No row is changed, no event is appended, no migration runs and `hand.version` is not touched. The database must be at the current schema; an older schema is refused with an error saying to open the fleet with this hand first. When neither `hand.db-shm` nor `hand.db-wal` exists, a stopped fleet's database is opened immutable so no sidecar files are created in the fleet home; if a writer starts in the narrow interval between that check and the open, SQLite's immutable read does not see its locks. While a fleet runs, SQLite uses or creates its `hand.db-shm`/`hand.db-wal` sidecar files beside the database. Plain files are read outside that database transaction; their manifest entries describe the bytes read, and with `--with-files` the same bytes are copied.
 
-Never included: `board.token`, paired devices and their secrets (`device` and its secret hashes), `routing.json`, MCP sets (`mcp/`), harness logins and configuration, projects, alerts, supervisor launch rows and every other fleet-folder file or directory not named below.
+Never included: `board.token`, paired devices and their secrets (`device` and its secret hashes), `routing.json`, MCP sets (`mcp/`), harness logins and configuration, projects, alerts, supervisor launch rows and every other fleet-folder file or directory not named below. Event details are kept verbatim and can name a paired device's id and name (`board.paired`, `board.revoked`) or an MCP set (`fleet.mcp_set`, `project.mcp_set`, `mcp.*`); no device secret, token or private key is written to an event detail.
 
 ## Files
 
@@ -45,7 +45,7 @@ Refs stay as Hand prints them: tasks `tN`, attempts `aN`, decisions `dN`, report
 | `created_at` | string | RFC 3339 timestamp |
 | `updated_at` | string | RFC 3339 timestamp |
 | `finished_at` | string | Time it became `done` or `abandoned`, or `""` while open |
-| `former_titles` | array of strings | Earlier titles, oldest first |
+| `former_titles` | array of strings | Earlier titles, newest first |
 | `plans` | array | Plan revisions ordered by `revision`: `{revision, body, created_at}` |
 | `files` | array | Attached inbox names ordered by `name`: `{name, added_at}` |
 

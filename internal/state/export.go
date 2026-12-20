@@ -142,7 +142,20 @@ func OpenExport(path string) (*Store, error) {
 	if errors.Is(werr, fs.ErrNotExist) && errors.Is(serr, fs.ErrNotExist) {
 		mode = "mode=ro&immutable=1"
 	}
-	return openRead(path, mode)
+	s, err := openRead(path, mode)
+	if err != nil {
+		return nil, err
+	}
+	var v int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
+		_ = s.Close()
+		return nil, fmt.Errorf("%w: %s: %v", ErrInvalid, path, err)
+	}
+	if v != SchemaVersion {
+		_ = s.Close()
+		return nil, fmt.Errorf("%w: %s has schema %d, not the current %d; run a hand command that opens this fleet once to migrate it", ErrInvalid, path, v, SchemaVersion)
+	}
+	return s, nil
 }
 
 func (s *Store) ExportRecords(ctx context.Context, dir string) (ExportResult, error) {

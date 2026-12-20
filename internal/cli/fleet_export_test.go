@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/atqamz/hand/internal/cli"
@@ -175,7 +176,7 @@ func TestFleetExportWritesEveryRecordType(t *testing.T) {
 	h.ok("project", "add", "app", gitRepo(t))
 	h.ok("task", "add", "--goal", "make the export real", "app", "First task")
 	h.ok("task", "add", "--parent", "t1", "app", "Child task")
-	importExec(t, home, `UPDATE task SET former_titles = 'Old first title' WHERE id = 1`)
+	importExec(t, home, `UPDATE task SET former_titles = ? WHERE id = 1`, "Second title\nFirst title")
 	importExec(t, home, `INSERT INTO plan(task_id, revision, body, created_at) VALUES(1, 1, 'plan one', '2026-10-01T00:00:00Z'), (1, 2, 'plan two', '2026-10-01T00:01:00Z')`)
 	importExec(t, home, `INSERT INTO task_file(task_id, name, added_at) VALUES(1, '20261001-000000-1-note.txt', '2026-10-01T00:00:00Z')`)
 	importExec(t, home, `INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, reason, continues, created_at, ended_at, cleaned_at, kept) VALUES
@@ -334,8 +335,8 @@ func TestFleetExportWritesEveryRecordType(t *testing.T) {
 	if firstTask["parent"] != "" {
 		t.Fatalf("task t1 parent = %v", firstTask["parent"])
 	}
-	if fmt.Sprint(firstTask["former_titles"]) != "[Old first title]" {
-		t.Fatalf("task t1 former_titles = %v", firstTask["former_titles"])
+	if fmt.Sprint(firstTask["former_titles"]) != "[Second title First title]" {
+		t.Fatalf("task t1 former_titles = %v, want newest first [Second title First title]", firstTask["former_titles"])
 	}
 	if fmt.Sprint(firstTask["plans"]) != "[map[body:plan one created_at:2026-10-01T00:00:00Z revision:1] map[body:plan two created_at:2026-10-01T00:01:00Z revision:2]]" {
 		t.Fatalf("task t1 plans = %v", firstTask["plans"])
@@ -425,6 +426,16 @@ func TestFleetExportWithFilesCopiesOnlyPlainFiles(t *testing.T) {
 	m := readExportManifest(t, out)
 	if !m.WithFiles {
 		t.Fatal("with_files = false")
+	}
+	wantCounts := map[string]string{
+		"tasks": "task", "attempts": "attempt", "decisions": "decision", "reports": "report",
+		"messages": "supervisor_input", "replies": "supervisor_reply", "timers": "timer", "events": "event",
+	}
+	for kind, table := range wantCounts {
+		got, ok := m.Counts[kind]
+		if !ok || got != exportTableCount(t, home, table) {
+			t.Fatalf("manifest %s count = %d (present %v), db has %d", kind, got, ok, exportTableCount(t, home, table))
+		}
 	}
 	want := []string{"inbox/20261001-000000-1-a.txt", "inbox/20261001-000000-2-empty.txt", "memory/operator.md", "memory/operator/topic.md", "reports/t1/result.md", "shots/t1/shot.txt"}
 	if len(m.Files) != len(want) {
@@ -535,6 +546,14 @@ func TestFleetExportRefusesANonEmptyOrInsideDirectory(t *testing.T) {
 			t.Fatalf("empty dir mode = %o, want 700", fi.Mode().Perm())
 		}
 	}
+	importExec(t, home, `PRAGMA user_version = 24`)
+	oldOut := filepath.Join(t.TempDir(), "old-schema")
+	if _, errOut, code := h.run("fleet", "export", "--out", oldOut); code != 2 || !strings.Contains(errOut, "schema 24") || !strings.Contains(errOut, "current") {
+		t.Fatalf("old schema: code=%d stderr=%q", code, errOut)
+	}
+	if _, err := os.Lstat(oldOut); !os.IsNotExist(err) {
+		t.Fatal("refused old-schema export left its output directory")
+	}
 }
 
 func TestFleetExportDuringBusyWritesIsConsistent(t *testing.T) {
@@ -549,9 +568,60 @@ func TestFleetExportDuringBusyWritesIsConsistent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	const preseed = 3000
+	seed, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedInserts := []struct {
+		query string
+		args  func(int) []any
+	}{
+		{`INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, created_at) VALUES(?, 1, 'claude', 'sonnet', 'low', '[]', '/w', 'b', 'exited', '2026-10-01T00:00:00Z')`, func(i int) []any { return []any{i} }},
+		{`INSERT INTO decision(id, task_id, question, status, created_at) VALUES(?, 1, 'seeded?', 'open', '2026-10-01T00:00:00Z')`, func(i int) []any { return []any{i} }},
+		{`INSERT INTO report(id, attempt_id, task_id, status, body, created_at) VALUES(?, NULL, 1, 'progress', 'seeded', '2026-10-01T00:00:00Z')`, func(i int) []any { return []any{i} }},
+		{`INSERT INTO supervisor_input(id, body, created_at, delivered_at, answered_at, reason, reason_detail) VALUES(?, 'seeded', '2026-10-01T00:00:00Z', '', '', '', '')`, func(i int) []any { return []any{i} }},
+		{`INSERT INTO supervisor_reply(id, supervisor_id, session, at, n, body) VALUES(?, 1, 'sess-preseed', '2026-10-01T00:00:00Z', ?, 'seeded')`, func(i int) []any { return []any{i, i} }},
+		{`INSERT INTO timer(id, due_at, every, task_id, note, status, created_at, waits) VALUES(?, '2026-10-02T00:00:00Z', 0, NULL, '', 'armed', '2026-10-01T00:00:00Z', 0)`, func(i int) []any { return []any{i} }},
+	}
+	if _, err := seed.Exec(`INSERT INTO supervisor(id, harness, model, effort, argv, session, status, created_at) VALUES(1, 'claude', 'sonnet', 'high', '["claude"]', 'sess-preseed', 'exited', '2026-10-01T00:00:00Z')`); err != nil {
+		_ = seed.Rollback()
+		t.Fatal(err)
+	}
+	for _, ins := range seedInserts {
+		stmt, err := seed.Prepare(ins.query)
+		if err != nil {
+			_ = seed.Rollback()
+			t.Fatal(err)
+		}
+		for j := range preseed {
+			if _, err := stmt.Exec(ins.args(j + 1)...); err != nil {
+				_ = stmt.Close()
+				_ = seed.Rollback()
+				t.Fatal(err)
+			}
+		}
+		if err := stmt.Close(); err != nil {
+			_ = seed.Rollback()
+			t.Fatal(err)
+		}
+	}
+	if err := seed.Commit(); err != nil {
+		t.Fatal(err)
+	}
 	stop := make(chan struct{})
 	ready := make(chan struct{})
 	errc := make(chan error, 1)
+	var stopOnce sync.Once
+	var werr error
+	stopWriter := func() error {
+		stopOnce.Do(func() {
+			close(stop)
+			werr = <-errc
+		})
+		return werr
+	}
+	defer func() { _ = stopWriter() }()
 	go func() {
 		first := true
 		for i := 2; ; i++ {
@@ -588,41 +658,58 @@ func TestFleetExportDuringBusyWritesIsConsistent(t *testing.T) {
 		}
 	}()
 	<-ready
-	out := filepath.Join(t.TempDir(), "busy-export")
-	stdout, stderr, code := h.run("fleet", "export", "--out", out)
-	close(stop)
-	werr := <-errc
-	if code != 0 {
-		t.Fatalf("export: exit %d: %s", code, stderr)
+	base := t.TempDir()
+	for round := range 3 {
+		out := filepath.Join(base, fmt.Sprintf("busy-export-%d", round))
+		stdout, stderr, code := h.run("fleet", "export", "--out", out)
+		if code != 0 {
+			t.Fatalf("export %d: exit %d: %s", round, code, stderr)
+		}
+		m := readExportManifest(t, out)
+		records := map[string][]map[string]any{}
+		for kind, count := range m.Counts {
+			records[kind] = readExportJSONL(t, filepath.Join(out, kind+".jsonl"))
+			if int64(len(records[kind])) != count {
+				t.Fatalf("export %d: %s has %d lines, manifest says %d", round, kind, len(records[kind]), count)
+			}
+		}
+		checkExportRefs(t, out, records)
+		if m.Counts["tasks"] < 2 || m.Counts["events"] < 2 {
+			t.Fatalf("export %d: snapshot missed the busy writes: %v", round, m.Counts)
+		}
+		if !strings.Contains(stdout, "private text") {
+			t.Fatalf("export %d: output lacks private-text notice:\n%s", round, stdout)
+		}
+		taskIDs := map[string]bool{}
+		var ids []int
+		for _, row := range records["tasks"] {
+			ref := exportString(t, row, "ref")
+			id, err := strconv.Atoi(strings.TrimPrefix(ref, "t"))
+			if err != nil {
+				t.Fatalf("export %d: task ref %q: %v", round, ref, err)
+			}
+			ids = append(ids, id)
+			taskIDs[ref] = true
+		}
+		if !sort.IntsAreSorted(ids) {
+			t.Fatalf("export %d: tasks not sorted by id: %v", round, ids)
+		}
+		var busy int64
+		for _, row := range records["events"] {
+			if exportString(t, row, "kind") != "busy.write" {
+				continue
+			}
+			busy++
+			ref := exportString(t, row, "task")
+			if ref == "" || !taskIDs[ref] {
+				t.Fatalf("export %d: busy.write event names task %q, absent from tasks.jsonl", round, ref)
+			}
+		}
+		if m.Counts["tasks"]-1 != busy {
+			t.Fatalf("export %d: tasks=%d but busy.write events=%d; export is not one snapshot", round, m.Counts["tasks"], busy)
+		}
 	}
-	if werr != nil {
+	if werr := stopWriter(); werr != nil {
 		t.Fatalf("busy writer: %v", werr)
-	}
-	m := readExportManifest(t, out)
-	records := map[string][]map[string]any{}
-	for kind, count := range m.Counts {
-		records[kind] = readExportJSONL(t, filepath.Join(out, kind+".jsonl"))
-		if int64(len(records[kind])) != count {
-			t.Fatalf("%s has %d lines, manifest says %d", kind, len(records[kind]), count)
-		}
-	}
-	checkExportRefs(t, out, records)
-	if m.Counts["tasks"] < 2 || m.Counts["events"] < 2 {
-		t.Fatalf("snapshot missed the busy writes: %v", m.Counts)
-	}
-	if !strings.Contains(stdout, "private text") {
-		t.Fatalf("output lacks private-text notice:\n%s", stdout)
-	}
-	var taskIDs []int
-	for _, row := range records["tasks"] {
-		ref := exportString(t, row, "ref")
-		id, err := strconv.Atoi(strings.TrimPrefix(ref, "t"))
-		if err != nil {
-			t.Fatalf("task ref %q: %v", ref, err)
-		}
-		taskIDs = append(taskIDs, id)
-	}
-	if !sort.IntsAreSorted(taskIDs) {
-		t.Fatalf("tasks not sorted by id: %v", taskIDs)
 	}
 }
