@@ -169,6 +169,29 @@ func TestALimitAfterTheResetOpensANewEpisodeAndTheLaterTimeWins(t *testing.T) {
 	}
 }
 
+func TestAnActiveLimitKeepsItsLaterResetWhenAnotherWorkerReportsAnEarlierOne(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	a, b := f.attempt(t, "claude"), f.attempt(t, "claude")
+	late := f.now.Add(5 * time.Hour)
+	if err := f.s.NoteAttemptLimited(ctx, a.ID, "limit", "anthropic", late); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.NoteAttemptLimited(ctx, b.ID, "limit", "anthropic", f.now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	l, ok, err := f.s.ActiveLimit(ctx, "claude")
+	if err != nil || !ok || !l.Until.Equal(late) || len(l.Stopped) != 2 {
+		t.Fatalf("limit after an earlier report = %+v, %v, %v", l, ok, err)
+	}
+	if err := f.s.NoteAttemptLimited(ctx, b.ID, "limit", "anthropic", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if l, _, _ = f.s.ActiveLimit(ctx, "claude"); !l.Until.Equal(late) {
+		t.Fatalf("an unknown reset replaced a known one: %+v", l)
+	}
+}
+
 func TestASupervisorLineAfterAKnownResetIsStaleAndNeverHoldsAgain(t *testing.T) {
 	f := openLimits(t)
 	ctx := context.Background()

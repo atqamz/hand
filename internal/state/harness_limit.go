@@ -84,10 +84,10 @@ func noteLimit(ctx context.Context, tx *sql.Tx, now time.Time, harness, provider
 		return true, err
 	}
 	l := rows[0]
-	if untilText == "" && l.Known() {
+	if l.Known() && (until.IsZero() || !until.After(l.Until)) {
 		untilText = l.Until.UTC().Format(time.RFC3339Nano)
 	}
-	changed = !slices.Contains(l.Stopped, ref) || !l.Known() && untilText != ""
+	changed = !slices.Contains(l.Stopped, ref) || untilText != "" && (!l.Known() || until.After(l.Until))
 	if !slices.Contains(l.Stopped, ref) {
 		l.Stopped = append(l.Stopped, ref)
 	}
@@ -124,7 +124,7 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 		if !l.Active(now) && l.Known() && l.Line == cutStamp(line) {
 			return true, nil
 		}
-		if l.Active(now) && slices.Contains(l.Stopped, ref) && (l.Known() || until.IsZero()) {
+		if l.Active(now) && slices.Contains(l.Stopped, ref) && (until.IsZero() || l.Known() && !until.After(l.Until)) {
 			return false, nil
 		}
 	}
