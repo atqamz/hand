@@ -277,6 +277,15 @@ type APIStatus struct {
 	Needs        APINeeds       `json:"needs"`
 	Tasks        APITaskCounts  `json:"tasks"`
 	Projects     int            `json:"projects"`
+	Limits       []APILimit     `json:"limits"`
+}
+
+type APILimit struct {
+	Harness  string   `json:"harness"`
+	Provider string   `json:"provider"`
+	Since    string   `json:"since"`
+	Until    string   `json:"until,omitempty"`
+	Stopped  []string `json:"stopped"`
 }
 
 type APIShot struct {
@@ -2083,6 +2092,10 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 	if err != nil {
 		return APIStatus{}, err
 	}
+	limits, err := b.apiLimits(ctx)
+	if err != nil {
+		return APIStatus{}, err
+	}
 	out := APIStatus{
 		Supervisor:   apiSupervisor(sv, pressed),
 		AgentState:   sv.AgentState,
@@ -2099,6 +2112,23 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 			Abandoned: counts[state.StatusAbandoned],
 		},
 		Projects: len(projects),
+		Limits:   limits,
+	}
+	return out, nil
+}
+
+func (b *Board) apiLimits(ctx context.Context) ([]APILimit, error) {
+	rows, err := b.st.Limits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]APILimit, 0, len(rows))
+	for _, l := range rows {
+		item := APILimit{Harness: l.Harness, Provider: l.Provider, Since: l.Since.UTC().Format(time.RFC3339), Stopped: append([]string{}, l.Stopped...)}
+		if l.Known() {
+			item.Until = l.Until.UTC().Format(time.RFC3339)
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }

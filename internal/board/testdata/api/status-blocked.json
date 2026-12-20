@@ -176,7 +176,8 @@
       "done": 0,
       "abandoned": 0
     },
-    "projects": 1
+    "projects": 1,
+    "limits": []
   }
 }
 

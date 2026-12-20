@@ -127,6 +127,7 @@ async function board(box, srv, made) {
   const envelope = JSON.parse(api.text);
   equal([envelope.version, envelope.fleet.id], [1, id], 'the API envelope names v1 and the fleet');
   check(Boolean(envelope.cursor) && envelope.cursor === api.headers.get('x-hand-cursor'), 'the API response carries the same cursor header');
+  equal(envelope.data.limits, [], 'status carries an empty list of usage limits');
   equal((await host.get(`/${id}/api/v1/status?since=${encodeURIComponent(envelope.cursor)}`)).status, 304, 'the same cursor is not modified');
   equal((await new Client(origin).get(`/${id}/api/v1/status`)).status, 401, '/api/v1 refuses a request without a session');
   const mcp = await host.get(`/${id}/api/v1/mcp`);
