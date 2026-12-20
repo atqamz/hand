@@ -39,25 +39,28 @@ const notifyTimeout = 10 * time.Second
 
 var reconnectDelay = 500 * time.Millisecond
 
+const ledgerPoll = 250 * time.Millisecond
+
 func init() {
 	commands["watch"] = cmdWatch
 }
 
 type watcher struct {
-	r       *runner
-	st      *state.Store
-	notify  bool
-	every   time.Duration
-	seen    map[int64]string
-	limited int64
-	alerted int64
-	turns   map[int64]*turn
-	asked   int64
-	pending sync.WaitGroup
-	warned  atomic.Bool
-	snapped string
-	pruned  string
-	reaped  atomic.Value
+	r        *runner
+	st       *state.Store
+	notify   bool
+	every    time.Duration
+	seen     map[int64]string
+	limited  int64
+	alerted  int64
+	turns    map[int64]*turn
+	asked    int64
+	eventSeq int64
+	pending  sync.WaitGroup
+	warned   atomic.Bool
+	snapped  string
+	pruned   string
+	reaped   atomic.Value
 
 	rest           rest
 	still          stillness
@@ -174,6 +177,7 @@ func cmdWatch(r *runner, args []string) error {
 	if w.asked, err = st.LastEventSeq(ctx); err != nil {
 		return err
 	}
+	w.eventSeq = w.asked
 	for ctx.Err() == nil {
 		err := w.session(ctx)
 		if errors.Is(err, luvus.ErrIncompatible) {
@@ -262,6 +266,8 @@ func (w *watcher) session(ctx context.Context) error {
 	w.sweepModels(ctx)
 	tick := time.NewTicker(w.every)
 	defer tick.Stop()
+	ledger := time.NewTicker(ledgerPoll)
+	defer ledger.Stop()
 	preemptTick := time.NewTicker(preemptEvery)
 	defer preemptTick.Stop()
 	for {
@@ -301,6 +307,19 @@ func (w *watcher) session(ctx context.Context) error {
 			}
 		case <-preemptTick.C:
 			w.preempt(sctx, c, caps)
+		case <-ledger.C:
+			seq, err := w.st.LastEventSeq(sctx)
+			if err != nil {
+				return err
+			}
+			if seq == w.eventSeq {
+				continue
+			}
+			w.eventSeq = seq
+			if err := w.decisions(sctx); err != nil {
+				return err
+			}
+			w.deliver(sctx, c, caps)
 		case ev := <-events:
 			err = w.handle(sctx, c, caps, ev)
 			eventHandled(ev.Event)

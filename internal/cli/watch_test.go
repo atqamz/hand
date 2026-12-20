@@ -319,6 +319,66 @@ func TestWatchRunsTheNotifyCommandForADecision(t *testing.T) {
 	}
 }
 
+func TestWatchAlertsPromptlyWhenADecisionIsAsked(t *testing.T) {
+	fx := newAttemptFixture(t)
+	st := openStore(t, fx.h)
+	waitHandled := watchedEvents(t, fx)
+	stop := startWatch(t, fx)
+	defer stop()
+	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
+	waitHandled("terminal.output_ready", 1)
+	start := time.Now()
+	fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
+	eventuallyWithin(t, time.Second, func() bool {
+		rows, err := st.Alerts(context.Background())
+		return err == nil && len(rows) == 1
+	})
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("decision alert arrived after %s, want within 1s", elapsed)
+	}
+	rows, err := st.Alerts(context.Background())
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("alerts = %+v, %v", rows, err)
+	}
+	wantAlert(t, rows[0], "decision.asked", "d1", "t1 decision: Keep the old cookie name?", "handboard://open/"+fleetID(t, fx.h)+"/decision/d1", 1)
+}
+
+func TestWatchWakesPromptlyOnAnAnsweredDecision(t *testing.T) {
+	fx := newAttemptFixture(t)
+	startClaudeSupervisor(fx.h)
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "idle", "" })
+	waitHandled := watchedEvents(t, fx)
+	stop := startWatch(t, fx)
+	defer stop()
+	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
+	waitHandled("terminal.output_ready", 1)
+	fx.h.ok("decision", "ask", "t1", "Keep it?")
+	start := time.Now()
+	fx.h.ok("decision", "answer", "d1", "yes")
+	eventuallyWithin(t, time.Second, func() bool { return len(fx.rt.prompts()) == 1 })
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("decision wake arrived after %s, want within 1s", elapsed)
+	}
+	wake := fx.rt.prompts()[0]
+	if !strings.HasPrefix(wake, "[hand v1 wake]\n") || !strings.Contains(wake, "\ndecision.answered d1 (t1 \"Fix login\")") {
+		t.Fatalf("wake = %q", wake)
+	}
+}
+
+func TestWatchReconcilesOtherChangesAfterAPromptDecision(t *testing.T) {
+	fx, _ := stallFleet(t, `,"stall":"off"`)
+	waitHandled := watchedEvents(t, fx)
+	stop := startWatch(t, fx, "--every", "50ms")
+	defer stop()
+	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
+	waitHandled("terminal.output_ready", 1)
+	fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
+	eventually(t, func() bool { return len(alertRows(t, fx)) == 1 })
+	fx.h.ok("wake", "--after", "30m", "--note", "check PR 909")
+	fx.h.advance(30 * time.Minute)
+	wantTimerWake(t, fx, 1, "timer.fired w1: check PR 909")
+}
+
 func TestWatchLinksAnAttemptAlertAndNamesAMissingNotifyCommand(t *testing.T) {
 	fx := newAttemptFixture(t)
 	log := filepath.Join(t.TempDir(), "notify.log")
