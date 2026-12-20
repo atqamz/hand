@@ -19,7 +19,8 @@ data class ChoiceOption(
   val note: String = "",
   val value: String,
   val recommended: Boolean = false,
-  val other: Boolean = false
+  val other: Boolean = false,
+  val picture: Picture? = null
 )
 
 @Serializable
@@ -70,17 +71,26 @@ private val optionLine = Regex("""^\s*(\d+|[A-Z])[.)]\s+(.+)$""")
 
 fun prose(body: String, options: List<ChoiceOption>): String {
   if (options.isEmpty()) return body
-  val keys = options.map { it.key }.toMutableSet()
+  val left = options.associate { it.key to (it.picture != null) }.toMutableMap()
   var fenced = false
-  return body
-    .lines()
-    .filter { line ->
-      val fence = line.trim().startsWith("```")
-      if (fence) fenced = !fenced
-      fence || fenced || optionLine.find(line)?.groupValues?.get(1)?.let(keys::remove) != true
+  val lines = body.lines()
+  val keep = mutableListOf<String>()
+  var i = 0
+  while (i < lines.size) {
+    val line = lines[i]
+    i++
+    if (line.trim().startsWith("```")) {
+      fenced = !fenced
+    } else if (!fenced) {
+      val drawn = optionLine.find(line)?.groupValues?.get(1)?.let(left::remove)
+      if (drawn != null) {
+        if (drawn && i < lines.size && pictureLine(lines[i]) != null) i++
+        continue
+      }
     }
-    .joinToString("\n")
-    .trim()
+    keep += line
+  }
+  return keep.joinToString("\n").trim()
 }
 
 fun chosenKey(options: List<ChoiceOption>, answer: String): String? =

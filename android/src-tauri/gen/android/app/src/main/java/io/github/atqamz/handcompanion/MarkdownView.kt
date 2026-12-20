@@ -95,6 +95,7 @@ private fun MarkdownBlock(
     is MdQuote -> Quote(block.blocks, fleet, onTarget)
     is MdTable -> Table(block, fleet, onTarget)
     is MdList -> Bullets(block, fleet, onTarget)
+    is MdPictures -> PictureRow(fleet, block.pictures, onTarget)
   }
 }
 
