@@ -17,6 +17,7 @@ func TestLimitMatchesTheLinesEachHarnessShows(t *testing.T) {
 		{"codex", "■ You've hit your usage limit. Upgrade to Pro (...) or try again at Sep 22nd, 2026 7:16 PM.", "You've hit your usage limit. Upgrade to Pro (...) or try again at Sep 22nd, 2026 7:16 PM."},
 	} {
 		got, ok := Limit(tc.name, tc.screen)
+		got, _, _ = strings.Cut(got, resetMark)
 		if !ok || got != tc.want {
 			t.Errorf("Limit(%s, %q) = %q, %v; want %q", tc.name, tc.screen, got, ok, tc.want)
 		}
@@ -25,7 +26,8 @@ func TestLimitMatchesTheLinesEachHarnessShows(t *testing.T) {
 
 func TestLimitTakesTheNewestLine(t *testing.T) {
 	screen := "  ⎿  You've hit your session limit · resets 6:10am (Asia/Jakarta)\n● Continuing\n  ⎿  You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)\n> "
-	if got, ok := Limit("claude", screen); !ok || got != "You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)" {
+	got, ok := Limit("claude", screen)
+	if got, _, _ = strings.Cut(got, resetMark); !ok || got != "You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)" {
 		t.Fatalf("Limit = %q, %v", got, ok)
 	}
 }
@@ -210,11 +212,11 @@ func TestRefusalClassifiesTheOmpErrorLines(t *testing.T) {
 			"Provider error: 502 billing backend down":                                 false,
 		},
 		"401": {
-			"401 Unauthorized":                                            true,
-			"Provider error: 401 Unauthorized":                            true,
-			"400 invalid x-api-key":                                       true,
-			"400 Invalid API key":                                         true,
-			"400 the API key is expired":                                  true,
+			"401 Unauthorized":                 true,
+			"Provider error: 401 Unauthorized": true,
+			"400 invalid x-api-key":            true,
+			"400 Invalid API key":              true,
+			"400 the API key is expired":       true,
 			"503 upstream said 402 on the way, request_id 4020-403-40300": false,
 		},
 		"403 and 429 that clear": {

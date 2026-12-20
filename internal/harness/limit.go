@@ -26,6 +26,10 @@ var (
 )
 
 func Limit(name, screen string) (string, bool) {
+	return LimitAt(name, screen, time.Local, time.Now())
+}
+
+func LimitAt(name, screen string, loc *time.Location, now time.Time) (string, bool) {
 	re, ok := limitLines[name]
 	if !ok {
 		return "", false
@@ -36,10 +40,8 @@ func Limit(name, screen string) (string, bool) {
 	}
 	m := all[len(all)-1]
 	line := wrapped.ReplaceAllString(strings.TrimSpace(m[1]), " ")
-	if len(m) > 2 {
-		if d, err := time.ParseDuration(m[2]); err == nil {
-			line += " (~" + time.Now().Add(d).UTC().Format(time.RFC3339) + ")"
-		}
+	if t, ok := LimitUntil(name, line, loc, now); ok {
+		line += resetMark + t.UTC().Format(time.RFC3339) + ")"
 	}
 	return line, true
 }
@@ -101,3 +103,20 @@ func ompFailure(screen string) (string, bool) {
 	}
 	return m[1], true
 }
+
+var limitProviders = map[string]string{
+	"claude":      "anthropic",
+	"codex":       "openai",
+	"agy":         "google",
+	"copilot":     "github",
+	"commandcode": "commandcode",
+}
+
+func LimitProvider(name string) string {
+	if p, ok := limitProviders[name]; ok {
+		return p
+	}
+	return name
+}
+
+func ContinuesAtReset(name string) bool { return name == "claude" }
