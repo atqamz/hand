@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -21,7 +22,6 @@ const gcDefaultAge = 30 * 24 * time.Hour
 
 var (
 	gcTaskGroup = regexp.MustCompile(`^(?:reports|shots)/t([1-9][0-9]*)$`)
-	gcNamed     = regexp.MustCompile("(?:^|[^A-Za-z0-9_.-])((?:reports|shots)/[^/\\s\"'`()<>\\[\\]:,;]+)")
 )
 
 type APIGCGroup struct {
@@ -117,27 +117,25 @@ func (b *Board) gcUse(r *http.Request, groups []retention.Group) ([]APIGCGroup, 
 		return nil, err
 	}
 	asked := map[int64]bool{}
-	askedNames := map[string]bool{}
+	var askedText, unreadText, deliveredText []string
 	for _, d := range decisions {
 		asked[d.TaskID] = true
-		gcNameAll(askedNames, d.Question)
+		askedText = append(askedText, gcSlash(d.Question))
 	}
 	unread, err := b.st.Reports(ctx, state.ReportFilter{Unacked: true}, 1<<30)
 	if err != nil {
 		return nil, err
 	}
-	unreadNames := map[string]bool{}
 	for _, rep := range unread {
-		gcNameAll(unreadNames, rep.Body)
+		unreadText = append(unreadText, gcSlash(rep.Body))
 	}
-	delivered := map[string]bool{}
 	reports, err := b.st.ReportsMentioning(ctx, []string{"Delivered:"}, ids)
 	if err != nil {
 		return nil, err
 	}
 	for _, rep := range reports {
 		for _, m := range deliveredLine.FindAllString(rep.Body, -1) {
-			gcNameAll(delivered, m)
+			deliveredText = append(deliveredText, gcSlash(m))
 		}
 	}
 	events, err := b.st.DeliveredEvents(ctx, ids...)
@@ -145,7 +143,7 @@ func (b *Board) gcUse(r *http.Request, groups []retention.Group) ([]APIGCGroup, 
 		return nil, err
 	}
 	for _, e := range events {
-		gcNameAll(delivered, e.Detail)
+		deliveredText = append(deliveredText, gcSlash(e.Detail))
 	}
 	out := make([]APIGCGroup, len(groups))
 	for i, g := range groups {
@@ -164,11 +162,11 @@ func (b *Board) gcUse(r *http.Request, groups []retention.Group) ([]APIGCGroup, 
 		}
 		switch {
 		case row.Reason != "":
-		case askedNames[g.Path]:
+		case gcMentions(askedText, g.Path):
 			row.Reason = "named in an open decision"
-		case unreadNames[g.Path]:
+		case gcMentions(unreadText, g.Path):
 			row.Reason = "named in an unread report"
-		case delivered[g.Path]:
+		case gcMentions(deliveredText, g.Path):
 			row.Reason = "holds a delivered file"
 		}
 		row.InUse = row.Reason != ""
@@ -177,10 +175,31 @@ func (b *Board) gcUse(r *http.Request, groups []retention.Group) ([]APIGCGroup, 
 	return out, nil
 }
 
-func gcNameAll(set map[string]bool, text string) {
-	for _, m := range gcNamed.FindAllStringSubmatch(strings.ReplaceAll(text, `\`, "/"), -1) {
-		set[m[1]] = true
+func gcSlash(text string) string { return strings.ReplaceAll(text, `\`, "/") }
+
+func gcNameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+}
+
+func gcMentions(texts []string, path string) bool {
+	for _, text := range texts {
+		for from := 0; ; {
+			i := strings.Index(text[from:], path)
+			if i < 0 {
+				break
+			}
+			start, end := from+i, from+i+len(path)
+			from = start + 1
+			if start > 0 && (gcNameByte(text[start-1]) || text[start-1] == '.') {
+				continue
+			}
+			if end < len(text) && (gcNameByte(text[end]) || text[end] == '.' && end+1 < len(text) && gcNameByte(text[end+1])) {
+				continue
+			}
+			return true
+		}
 	}
+	return false
 }
 
 func (b *Board) apiGC(w http.ResponseWriter, r *http.Request) {
@@ -269,15 +288,14 @@ func (b *Board) apiGCRemove(w http.ResponseWriter, r *http.Request) {
 	for _, fl := range failed {
 		out.Failed = append(out.Failed, APIGCFailed{Path: fl.Path, Error: Scrub(fl.Err.Error())})
 	}
-	if len(removed) > 0 {
-		detail := inbox.Count(len(removed), retention.Bytes(removed)) + " older than " + older + " by " + actor(r.Context(), "operator (desktop)")
-		if err := b.st.GcRemoved(r.Context(), detail); err != nil {
-			b.apiFailErr(w, err)
-			return
-		}
-	}
 	b.forgetArtifactWarning()
 	reply := apiReply{receipt: fmt.Sprintf("Deleted %d files (%s)", len(removed), retention.Size(retention.Bytes(removed)))}
+	if len(removed) > 0 {
+		detail := inbox.Count(len(removed), retention.Bytes(removed)) + " older than " + older + " by " + actor(r.Context(), "operator (desktop)")
+		if err := b.st.GcRemoved(context.WithoutCancel(r.Context()), detail); err != nil {
+			reply = reply.and("the deletion is done but its event was not recorded: " + Scrub(err.Error()))
+		}
+	}
 	if len(failed) > 0 {
 		reply = reply.and(strconv.Itoa(len(failed)) + " file(s) could not be deleted")
 	}

@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -12,6 +13,10 @@ const gcTitle = "reports/ and shots/ hold 2.1 GB, over the 1 GB limit"
 
 func (f *fixture) GC(ctx context.Context, id, age string) (desktop.GC, error) {
 	f.note("gc")
+	if f.gcGate != nil {
+		f.gcEntered <- struct{}{}
+		<-f.gcGate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.gc, f.gcErr
@@ -26,6 +31,11 @@ func (f *fixture) GCRemove(ctx context.Context, id string, req desktop.GCRequest
 		f.gcConflict = false
 		f.gc.Digest = "after"
 		return desktop.GCRemoved{}, &desktop.APIError{Status: 409, Code: "conflict", Message: "the files changed since the list was made; nothing was deleted, list them again"}
+	}
+	if f.gcUnread {
+		f.gcUnread = false
+		f.gc.Groups, f.gc.TotalFiles, f.gc.TotalBytes = nil, 0, 0
+		return desktop.GCRemoved{}, &desktop.AppliedUnread{Err: errors.New("unexpected end of JSON input")}
 	}
 	out := desktop.GCRemoved{OlderThan: req.OlderThan, Receipt: "Deleted files"}
 	var kept []desktop.GCGroup

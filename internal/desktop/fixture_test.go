@@ -31,6 +31,9 @@ type fixture struct {
 	gc             desktop.GC
 	gcErr          error
 	gcConflict     bool
+	gcUnread       bool
+	gcGate         chan struct{}
+	gcEntered      chan struct{}
 	gcLog          []desktop.GCRequest
 	fleets         []desktop.Fleet
 	status         map[string]desktop.Status

@@ -114,6 +114,7 @@ func TestAPIGCFlagsWhatIsStillInUse(t *testing.T) {
 	gcWrite(t, home, "reports/t7/x.md", 10, old)
 	gcWrite(t, home, "reports/t8/x.md", 10, old)
 	gcWrite(t, home, "reports/t77/x.md", 10, old)
+	gcWrite(t, home, "reports/release notes.pdf", 10, old)
 	inbox, err := fx.st.AddTask(ctx, "hand", "Waiting", "")
 	if err != nil || inbox.ID != 7 {
 		t.Fatalf("inbox task = %+v, %v", inbox, err)
@@ -132,6 +133,13 @@ func TestAPIGCFlagsWhatIsStillInUse(t *testing.T) {
 	if _, err := fx.st.AckReport(ctx, delivered.ID, "operator"); err != nil {
 		t.Fatal(err)
 	}
+	spaced, err := fx.st.AddReport(ctx, live[0].ID, state.ReportDone, "Done\nDelivered: \""+filepath.Join(home, "reports/release notes.pdf")+"\"")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.AckReport(ctx, spaced.ID, "operator"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := fx.st.AddReport(ctx, live[1].ID, state.ReportProgress, "see "+filepath.Join(home, "shots/t52/x.png")); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +156,8 @@ func TestAPIGCFlagsWhatIsStillInUse(t *testing.T) {
 		"reports/t8":  "",
 		"reports/t77": "",
 		"reports/t9":  "",
+
+		"reports/release notes.pdf": "holds a delivered file",
 	}
 	for path, reason := range want {
 		if g, ok := got[path]; !ok || g.Reason != reason || g.InUse != (reason != "") {

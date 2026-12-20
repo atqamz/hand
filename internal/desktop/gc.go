@@ -157,7 +157,11 @@ func (a *App) loadGC(title string, keepNote bool) {
 		}
 		return func() {
 			s := &a.gc
-			if a.Fleet.ID != fleet || s.gen != gen {
+			if s.gen != gen {
+				return
+			}
+			if a.Fleet.ID != fleet {
+				*s = gcState{gen: s.gen}
 				return
 			}
 			s.reading = false
@@ -206,12 +210,21 @@ func (a *App) removeGC() {
 		}
 		return func() {
 			s := &a.gc
-			if a.Fleet.ID != fleet || s.gen != gen {
+			if s.gen != gen {
+				return
+			}
+			if a.Fleet.ID != fleet {
+				*s = gcState{gen: s.gen}
 				return
 			}
 			s.busy = false
 			var api *APIError
+			var unread *AppliedUnread
 			switch {
+			case errors.As(err, &unread):
+				a.loadGC(title, true)
+				a.gc.note, a.gc.noteWarn = "The Board took the delete but its answer could not be read; the list is read again.", true
+				a.Reload()
 			case errors.As(err, &api) && api.Status == 409:
 				a.loadGC(title, true)
 				a.gc.note, a.gc.noteWarn = "The files changed since the list was made. Nothing was deleted; the list is read again.", true
@@ -249,6 +262,9 @@ func (a *App) gcNeedBody(c *ui.Context, k kit.Colors, p palette, title string) b
 	switch {
 	case s.err != "":
 		ui.Text(c, s.err).FontSize(kit.Meta.Size).TextColor(p.fail)
+		if kit.Button(c, k, "gc:retry", "Try again", 0, false) {
+			a.loadGC(s.title, false)
+		}
 	case !s.loaded:
 		ui.Text(c, "Listing old files…").FontSize(kit.Meta.Size).TextColor(p.neutral)
 	default:
