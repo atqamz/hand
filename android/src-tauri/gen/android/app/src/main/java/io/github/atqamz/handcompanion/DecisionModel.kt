@@ -29,8 +29,34 @@ data class DecisionInfo(
   val headline: String,
   val answer: String = "",
   @SerialName("answered_by") val answeredBy: String = "",
-  @SerialName("created_at") val createdAt: String? = null
+  @SerialName("created_at") val createdAt: String? = null,
+  val pr: DecisionPr? = null
 )
+
+@Serializable
+data class DecisionPr(
+  val url: String,
+  val commit: String,
+  val checks: String,
+  val approve: String = "",
+  val override: Boolean = false
+)
+
+fun checksText(checks: String) =
+  when (checks) {
+    "green" -> "checks green"
+    "red" -> "checks red"
+    "running" -> "checks running"
+    else -> "no checks reported"
+  }
+
+fun checksTone(checks: String) =
+  when (checks) {
+    "green" -> Tone.Pass
+    "red" -> Tone.Fail
+    "running" -> Tone.Wait
+    else -> Tone.Neutral
+  }
 
 @Serializable data class DecisionTask(val ref: String, val title: String)
 

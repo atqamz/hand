@@ -97,6 +97,17 @@ private fun Options(
 }
 
 @Composable
+private fun MergeApproval(pr: DecisionPr) {
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Meta("Merge approval for ${pr.commit}")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      Chip(checksText(pr.checks), checksTone(pr.checks), 24)
+      if (pr.override) Chip("override", Tone.Wait, 24)
+    }
+  }
+}
+
+@Composable
 private fun Problem(text: String) =
   Text(
     text,
@@ -140,6 +151,7 @@ fun ChoiceForm(
     detail == null -> if (state.failed) BandView(Band("Could not read $ref."), onRetry)
     else ->
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        detail.decision.pr?.let { MergeApproval(it) }
         if (state.answered) {
           state.message?.let { Problem(it) }
           Options(detail.options, chosenKey(detail.options, detail.decision.answer), true, onPick, fleet, onTarget)
