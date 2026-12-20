@@ -369,7 +369,13 @@ after the process died still has the files its tokens name; a file the Board has
 send answer `404` with its label, and the chip's cross clears it. Nothing here ran against a real Board
 or a phone either.
 
-A picture is prepared on the phone before the upload (`ImagePrep.kt`). A JPEG is rewritten segment by
+A picture is prepared on the phone before the upload (`ImagePrep.kt`). A file is a picture when its name
+or type says so or when its first bytes are a JPEG, PNG or GIF, so a photo that a provider reports as
+`application/octet-stream` is prepared too. A JPEG or PNG whose structure cannot be parsed to its end
+(a segment or chunk running past the data, no end of image, no `IEND`) is never sent as it is: it is
+decoded and re-encoded, which carries no metadata, and one that cannot be decoded is refused. A decode
+that runs out of memory is retried at a larger sample size, and a picture that still does not fit
+says "Could not read that picture." A JPEG is rewritten segment by
 segment: the Exif and XMP block (so the GPS position, the time and the device), the Photoshop block,
 comments and the multi-picture block are dropped, the pixel data, the JFIF header and the colour
 profile are kept, anything after the end of the image (a second picture or a trailer) is cut, and an

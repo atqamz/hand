@@ -62,8 +62,10 @@ fun readLimited(input: InputStream, limit: Long): ByteArray {
   return out.toByteArray()
 }
 
-fun uploadBytes(raw: ByteArray, image: Boolean, codec: ImageCodec): ByteArray =
-  if (!image || raw.size > MAX_IMAGE_SOURCE) raw else prepareImage(raw, codec)
+fun uploadBytes(raw: ByteArray, named: Boolean, codec: ImageCodec): ByteArray =
+  if (raw.size > MAX_IMAGE_SOURCE) raw
+  else if (named || rasterOf(raw) != Raster.Other) prepareImage(raw, codec)
+  else raw
 
 fun picked(resolver: ContentResolver, uri: Uri): Picked {
   var name = "file"

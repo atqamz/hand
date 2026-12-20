@@ -4,6 +4,7 @@ import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -40,6 +41,11 @@ private fun jpeg(orientation: Int = 1, trailer: String = "TRAILER-IMAGE", scan: 
     bytesOf(0xFF, 0xD9) +
     trailer.toByteArray()
 
+private fun ByteArray.indexOfFirst2(a: Int, b: Int): Int {
+  for (i in 0 until size - 1) if (this[i] == a.toByte() && this[i + 1] == b.toByte()) return i
+  return -1
+}
+
 private fun has(bytes: ByteArray, text: String) = String(bytes, Charsets.ISO_8859_1).contains(text)
 
 private fun chunk(type: String, data: ByteArray) =
@@ -72,7 +78,7 @@ private class Codec(
 class ImagePrepTest {
   @Test
   fun aStrippedJpegLosesItsLocationCommentAndTrailingImageButKeepsItsPixelsAndProfile() {
-    val out = stripJpeg(jpeg(orientation = 1))
+    val out = stripJpeg(jpeg(orientation = 1))!!
     assertFalse(has(out, "GPS-LAT"))
     assertFalse(has(out, "Exif"))
     assertFalse(has(out, "secret comment"))
@@ -86,15 +92,15 @@ class ImagePrepTest {
 
   @Test
   fun aStrippedJpegKeepsOnlyItsOrientationSoItStillShowsUpright() {
-    val out = stripJpeg(jpeg(orientation = 6))
+    val out = stripJpeg(jpeg(orientation = 6))!!
     assertFalse(has(out, "GPS-LAT"))
     assertEquals(6, jpegOrientation(out))
-    assertEquals(6, jpegOrientation(stripJpeg(out)))
+    assertEquals(6, jpegOrientation(stripJpeg(out)!!))
   }
 
   @Test
   fun aStrippedPngLosesItsExifAndTextChunks() {
-    val out = stripPng(png())
+    val out = stripPng(png())!!
     assertFalse(has(out, "GPS-LAT"))
     assertFalse(has(out, "secret"))
     assertTrue(has(out, "IDAT"))
@@ -198,5 +204,123 @@ class ImagePrepTest {
     assertArrayEquals(raw, uploadBytes(raw, false, Codec(10, 10)))
     val over = ByteArray((MAX_IMAGE_SOURCE + 1).toInt())
     assertEquals(over.size, uploadBytes(over, true, Codec(10, 10)).size)
+  }
+
+  @Test
+  fun aJpegWithABrokenSegmentIsReEncodedNotPassedOn() {
+    val overrun = bytesOf(0xFF, 0xD8) + exif(1) + bytesOf(0xFF, 0xE2, 0xFF, 0xFF, 1, 2, 3)
+    val whole = jpeg()
+    val truncated = whole.copyOf(whole.size - "TRAILER-IMAGE".length - 4)
+    listOf(overrun, truncated).forEach { raw ->
+      assertNull(stripJpeg(raw))
+      val codec = Codec(100, 100)
+      val out = prepareImage(raw, codec)
+      assertEquals(1, codec.calls.size)
+      assertFalse(has(out, "GPS-LAT"))
+    }
+  }
+
+  @Test
+  fun aJpegWithoutItsEndOrItsScanIsNeverReturnedWithItsMetadata() {
+    val noEnd = jpeg().let { it.copyOf(it.indexOfFirst2(0xFF, 0xD9)) }
+    assertNull(stripJpeg(noEnd))
+    val noScan = bytesOf(0xFF, 0xD8) + exif(1) + bytesOf(0xFF, 0xD9)
+    assertNull(stripJpeg(noScan))
+    val garbage = bytesOf(0xFF, 0xD8) + exif(1) + bytesOf(1, 2, 3, 4, 5, 6, 7, 8)
+    assertNull(stripJpeg(garbage))
+  }
+
+  @Test
+  fun dataAfterAJpegsEndIsDropped() {
+    val out = stripJpeg(jpeg(trailer = "GPS-LAT-TRAILING-48.85" + "x".repeat(40)))!!
+    assertFalse(has(out, "GPS-LAT"))
+    assertEquals(0xD9.toByte(), out.last())
+  }
+
+  @Test
+  fun aSegmentBetweenScansIsFilteredToo() {
+    val raw =
+      bytesOf(0xFF, 0xD8) +
+        segment(0xDB, ByteArray(8) { 7 }) +
+        segment(0xDA, bytesOf(1, 1, 0, 0, 63, 0)) +
+        bytesOf(1, 2, 0xFF, 0, 0xFF, 0xD0, 3) +
+        segment(0xFE, "late secret".toByteArray()) +
+        segment(0xDA, bytesOf(1, 1, 0, 0, 63, 0)) +
+        bytesOf(5, 6) +
+        bytesOf(0xFF, 0xD9)
+    val out = stripJpeg(raw)!!
+    assertFalse(has(out, "late secret"))
+    assertEquals(raw.size - "late secret".length - 4, out.size)
+  }
+
+  @Test
+  fun aPngStopsAtItsEndChunkAndDropsWhatFollows() {
+    val trailing = png() + chunk("eXIf", "GPS-LAT-48.8584".toByteArray()) + "GPS-LAT-TAIL-xxxxxxxx".toByteArray()
+    val out = stripPng(trailing)!!
+    assertFalse(has(out, "GPS-LAT"))
+    assertTrue(has(out, "IEND"))
+    assertArrayEquals(stripPng(png())!!, out)
+    assertArrayEquals(stripPng(png())!!, stripPng(png() + ByteArray(3))!!)
+  }
+
+  @Test
+  fun aTruncatedOrOversizedPngIsReEncodedNotPassedOn() {
+    val whole = png()
+    val cut = whole.copyOf(whole.size - 20)
+    val huge =
+      whole.copyOf(8) + bytesOf(0x7F, 0xFF, 0xFF, 0xFF) + "tEXt".toByteArray() + "GPS-LAT-48.8584".toByteArray()
+    val wrap = whole.copyOf(8) + bytesOf(0xFF, 0xFF, 0xFF, 0xF8) + "eXIf".toByteArray() + "GPS-LAT-48.8584".toByteArray()
+    listOf(cut, huge, wrap).forEach { raw ->
+      assertNull(stripPng(raw))
+      val codec = Codec(100, 100)
+      val out = prepareImage(raw, codec)
+      assertEquals(listOf(listOf(1, 1, true, 90)), codec.calls)
+      assertFalse(has(out, "GPS-LAT"))
+    }
+  }
+
+  @Test
+  fun aPictureThatRunsOutOfMemoryIsRetriedSmaller() {
+    val samples = mutableListOf<Int>()
+    val codec =
+      object : ImageCodec {
+        override fun size(bytes: ByteArray) = 4000 to 3000
+
+        override fun encode(bytes: ByteArray, orientation: Int, sample: Int, png: Boolean, quality: Int): Scaled {
+          samples += sample
+          if (sample < 4) throw OutOfMemoryError()
+          return Scaled(ByteArray(500), 1000, 750)
+        }
+      }
+    val out = prepareImage(jpeg().let { it.copyOf(it.size - "TRAILER-IMAGE".length - 3) }, codec)
+    assertEquals(listOf(1, 2, 4), samples)
+    assertEquals(500, out.size)
+  }
+
+  @Test
+  fun aPictureThatNeverFitsInMemoryIsRefused() {
+    val codec =
+      object : ImageCodec {
+        override fun size(bytes: ByteArray) = 4000 to 3000
+
+        override fun encode(bytes: ByteArray, orientation: Int, sample: Int, png: Boolean, quality: Int): Scaled =
+          throw OutOfMemoryError()
+      }
+    try {
+      prepareImage(jpeg().let { it.copyOf(it.size - "TRAILER-IMAGE".length - 3) }, codec)
+      fail("expected a refusal")
+    } catch (_: IOException) {}
+  }
+
+  @Test
+  fun aJpegIsStrippedWhateverItsNameOrTypeSaid() {
+    val codec = Codec(4000, 3000)
+    val out = uploadBytes(jpeg(orientation = 6), false, codec)
+    assertFalse(has(out, "GPS-LAT"))
+    assertEquals(6, jpegOrientation(out))
+    val pic = uploadBytes(png(), false, codec)
+    assertFalse(has(pic, "GPS-LAT"))
+    val text = "GPS-LAT plain notes".toByteArray()
+    assertArrayEquals(text, uploadBytes(text, false, codec))
   }
 }

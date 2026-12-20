@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 
 const val MAX_UPLOAD_PIXELS = 36_000_000L
 const val MAX_IMAGE_SOURCE = 64L shl 20
+private const val MAX_SAMPLE = 64
 
 enum class Raster {
   Jpeg,
@@ -53,6 +54,7 @@ fun scaleFor(width: Int, height: Int, limit: Long = MAX_UPLOAD_PIXELS): Int {
 }
 
 private const val SOS = 0xDA
+private const val EOI = 0xD9
 private const val APP1 = 0xE1
 private const val APP2 = 0xE2
 private const val APP13 = 0xED
@@ -109,51 +111,67 @@ private fun orientationSegment(orientation: Int): ByteArray {
   return byteArrayOf(0xFF.toByte(), APP1.toByte(), (length shr 8).toByte(), length.toByte()) + EXIF_HEAD + tiff
 }
 
-fun stripJpeg(bytes: ByteArray): ByteArray {
+fun stripJpeg(bytes: ByteArray): ByteArray? {
   if (rasterOf(bytes) != Raster.Jpeg) return bytes
   val orientation = jpegOrientation(bytes)
   val out = ByteArrayOutputStream(bytes.size)
   out.write(bytes, 0, 2)
   if (orientation != 1) out.write(orientationSegment(orientation))
   var at = 2
-  while (at + 4 <= bytes.size && bytes[at] == 0xFF.toByte()) {
+  while (true) {
+    if (at + 4 > bytes.size || bytes[at] != 0xFF.toByte()) return null
     val marker = bytes[at + 1].toInt() and 0xFF
-    if (marker == SOS) break
+    if (marker == EOI) return null
     val length = u16(bytes, at + 2)
     val end = at + 2 + length
-    if (end > bytes.size) return bytes
+    if (length < 2 || end > bytes.size) return null
     val mpf = marker == APP2 && length >= 8 && bytes.copyOfRange(at + 4, at + 8).contentEquals(MPF_HEAD)
     val kept = marker != APP1 && marker != APP13 && marker != COM && !mpf
     if (kept) out.write(bytes, at, end - at)
     at = end
-  }
-  var end = bytes.size
-  for (i in at until bytes.size - 1) {
-    if (bytes[i] == 0xFF.toByte() && bytes[i + 1] == 0xD9.toByte()) {
-      end = i + 2
-      break
+    if (marker != SOS) continue
+    var i = at
+    while (true) {
+      if (i + 1 >= bytes.size) return null
+      if (bytes[i] != 0xFF.toByte()) {
+        i++
+        continue
+      }
+      val next = bytes[i + 1].toInt() and 0xFF
+      if (next == 0xFF) {
+        i++
+      } else if (next == 0 || next in 0xD0..0xD7) {
+        i += 2
+      } else {
+        break
+      }
+    }
+    out.write(bytes, at, i - at)
+    at = i
+    if ((bytes[i + 1].toInt() and 0xFF) == EOI) {
+      out.write(bytes, i, 2)
+      return out.toByteArray()
     }
   }
-  out.write(bytes, at, end - at)
-  return out.toByteArray()
 }
 
 private val pngDropped = setOf("eXIf", "iTXt", "tEXt", "zTXt")
 
-fun stripPng(bytes: ByteArray): ByteArray {
+fun stripPng(bytes: ByteArray): ByteArray? {
   if (rasterOf(bytes) != Raster.Png) return bytes
   val out = ByteArrayOutputStream(bytes.size)
   out.write(bytes, 0, 8)
   var at = 8
   while (at + 12 <= bytes.size) {
-    val length = ((u16(bytes, at).toLong() shl 16) or u16(bytes, at + 2).toLong()).toInt()
-    val end = at + 12 + length
-    if (length < 0 || end > bytes.size) return bytes
+    val length = (u16(bytes, at).toLong() shl 16) or u16(bytes, at + 2).toLong()
+    val end = at + 12L + length
+    if (end > bytes.size) return null
     val type = String(bytes, at + 4, 4, Charsets.ISO_8859_1)
-    if (type !in pngDropped) out.write(bytes, at, end - at)
-    at = end
+    if (type !in pngDropped) out.write(bytes, at, (end - at).toInt())
+    at = end.toInt()
+    if (type == "IEND") return out.toByteArray()
   }
-  return out.toByteArray()
+  return null
 }
 
 fun prepareImage(bytes: ByteArray, codec: ImageCodec, limit: Long = MAX_UPLOAD_BYTES): ByteArray {
@@ -172,7 +190,14 @@ fun prepareImage(bytes: ByteArray, codec: ImageCodec, limit: Long = MAX_UPLOAD_B
   var sample = scaleFor(size.first, size.second)
   var quality = 90
   while (true) {
-    val done = codec.encode(bytes, orientation, sample, png, quality) ?: throw java.io.IOException("not an image")
+    val done =
+      try {
+        codec.encode(bytes, orientation, sample, png, quality) ?: throw java.io.IOException("not an image")
+      } catch (_: OutOfMemoryError) {
+        if (sample >= MAX_SAMPLE) throw java.io.IOException("too big to decode")
+        sample *= 2
+        continue
+      }
     if (done.bytes.size <= limit) return done.bytes
     if (!png && quality > 60) {
       quality -= 15
