@@ -121,16 +121,11 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 	}
 	if len(rows) > 0 {
 		l := rows[0]
-		if !l.Active(now) && l.Known() && l.Line == cutStamp(line) && slices.Contains(l.Stopped, ref) {
-			used, err := s.deliveredSince(ctx, l.Until)
-			if err != nil {
-				return false, err
-			}
-			if !used {
-				return true, nil
-			}
+		seen := slices.Contains(l.Stopped, ref)
+		if !l.Active(now) && seen && l.Line == cutStamp(line) {
+			return true, nil
 		}
-		if l.Active(now) && slices.Contains(l.Stopped, ref) && (until.IsZero() || l.Known() && !until.After(l.Until)) {
+		if l.Active(now) && seen && (l.Line == cutStamp(line) || until.IsZero() || l.Known() && !until.After(l.Until)) {
 			return false, nil
 		}
 	}
@@ -143,13 +138,20 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 	})
 }
 
-func (s *Store) deliveredSince(ctx context.Context, t time.Time) (bool, error) {
-	e, ok, err := s.LatestEvent(ctx, "supervisor.delivered")
-	if err != nil || !ok {
-		return false, err
-	}
-	at, err := time.Parse(time.RFC3339Nano, e.At)
-	return err == nil && at.After(t), nil
+func (s *Store) NoteSupervisorLimitCleared(ctx context.Context, id int64, harness, provider string) error {
+	ref, now := SupervisorRef(id), s.now()
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, provider)
+		if err != nil || len(rows) == 0 || rows[0].Active(now) || !slices.Contains(rows[0].Stopped, ref) {
+			return err
+		}
+		l := rows[0]
+		l.Stopped = slices.DeleteFunc(l.Stopped, func(r string) bool { return r == ref })
+		if _, err := tx.Exec(`UPDATE harness_limit SET stopped = ? WHERE harness = ? AND provider = ?`, strings.Join(l.Stopped, " "), harness, provider); err != nil {
+			return err
+		}
+		return emit(tx, s.stamp(), "supervisor.limit_cleared", 0, ref+": "+l.Line)
+	})
 }
 
 func cutStamp(line string) string {

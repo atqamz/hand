@@ -1350,6 +1350,8 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 		if held {
 			return hold(ctx, st, state.ReasonLimited, shown(line), supervisorLimited+shown(line))
 		}
+	} else if err := st.NoteSupervisorLimitCleared(ctx, sup.ID, sup.Harness, harness.LimitProvider(sup.Harness)); err != nil {
+		return "", err
 	}
 	events, err := wakeEvents(ctx, st, sup.WakeCursor)
 	if err != nil || len(events) == 0 {

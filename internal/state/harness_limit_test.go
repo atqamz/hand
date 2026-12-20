@@ -220,15 +220,21 @@ func TestASupervisorLineAfterAKnownResetIsStaleAndNeverHoldsAgain(t *testing.T) 
 	}
 }
 
-func TestASupervisorBannerAfterTheResetIsFreshForANewSupervisorOrAfterADelivery(t *testing.T) {
+func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScreenCleared(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
+		known   bool
 		deliver bool
+		clear   bool
 		other   bool
+		fresh   bool
 	}{
-		{"same screen", false, false},
-		{"new supervisor", false, true},
-		{"after a delivery", true, false},
+		{"same screen", true, false, false, false, false},
+		{"same unknown screen", false, false, false, false, false},
+		{"after a delivery", true, true, false, false, false},
+		{"new supervisor", true, false, false, true, true},
+		{"after the screen cleared", true, true, true, false, true},
+		{"unknown after the screen cleared", false, false, true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := openLimits(t)
@@ -237,14 +243,22 @@ func TestASupervisorBannerAfterTheResetIsFreshForANewSupervisorOrAfterADelivery(
 			if err != nil {
 				t.Fatal(err)
 			}
-			until := f.now.Add(time.Hour)
 			line := "You've hit your limit · resets 11am (UTC)"
+			until := f.now.Add(time.Hour)
+			if !tc.known {
+				until = time.Time{}
+			}
 			if _, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line, until); err != nil {
 				t.Fatal(err)
 			}
-			*f.now = until.Add(time.Minute)
+			*f.now = f.now.Add(2 * time.Hour)
 			if tc.deliver {
 				if err := f.s.AdvanceWakeCursor(ctx, sup.ID, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.clear {
+				if err := f.s.NoteSupervisorLimitCleared(ctx, sup.ID, "claude", "anthropic"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -257,14 +271,39 @@ func TestASupervisorBannerAfterTheResetIsFreshForANewSupervisorOrAfterADelivery(
 			if err != nil {
 				t.Fatal(err)
 			}
-			if stale != (!tc.deliver && !tc.other) {
-				t.Fatalf("stale = %v", stale)
+			if stale == tc.fresh {
+				t.Fatalf("stale = %v, want %v", stale, !tc.fresh)
 			}
-			_, active, err := f.s.ActiveLimit(ctx, "claude")
-			if err != nil || active == stale {
-				t.Fatalf("active = %v, stale = %v, %v", active, stale, err)
+			if _, active, err := f.s.ActiveLimit(ctx, "claude"); err != nil || active != tc.fresh {
+				t.Fatalf("active = %v, want %v, %v", active, tc.fresh, err)
 			}
 		})
+	}
+}
+
+func TestARepeatedReadOfAnUnchangedBannerKeepsTheRecordedDeadline(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	sup, err := f.s.AddSupervisor(ctx, supervisorSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := "Resets in 1h"
+	first := f.now.Add(time.Hour)
+	if _, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line, first); err != nil {
+		t.Fatal(err)
+	}
+	*f.now = f.now.Add(10 * time.Minute)
+	if _, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line, f.now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	l, ok, err := f.s.ActiveLimit(ctx, "claude")
+	if err != nil || !ok || !l.Until.Equal(first) {
+		t.Fatalf("limit = %+v, %v, %v; want until %v", l, ok, err, first)
+	}
+	events, err := f.s.EventsAfter(ctx, 0, []string{"supervisor.limited"}, 10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("supervisor.limited events = %d, %v", len(events), err)
 	}
 }
 
