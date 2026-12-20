@@ -48,7 +48,7 @@ var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema,
 
 const MinSchemaVersion = 28
 
-const SchemaVersion = 35
+const SchemaVersion = 36
 
 const lastMigrating = "0.16.0"
 
