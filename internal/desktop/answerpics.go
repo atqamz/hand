@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	answerFeature  = "answer_attachments"
-	answerTooOld   = "This board is too old to take a picture in an answer. Update hand on its host."
-	answerPicsMax  = 10
-	answerNotImage = "Only a picture can be attached to an answer."
+	answerFeature   = "answer_attachments"
+	answerUnchecked = "Could not check this board for pictures in an answer. Try again."
+	answerTooOld    = "This board is too old to take a picture in an answer. Update hand on its host."
+	answerPicsMax   = 10
+	answerNotImage  = "Only a picture can be attached to an answer."
 )
 
 var pictureExt = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif", ".avif"}
@@ -68,10 +69,14 @@ func (a *App) PickAnswerPictures() {
 	a.offload(func() func() {
 		defer cancel()
 		features, err := model.Features(ctx, fleet)
-		if err == nil && !slices.Contains(features, answerFeature) {
+		if err != nil || !slices.Contains(features, answerFeature) {
+			say := answerTooOld
+			if err != nil {
+				say = answerUnchecked
+			}
 			return func() {
 				if gen == a.answerGen {
-					a.answerSay = answerTooOld
+					a.answerSay = say
 				}
 			}
 		}

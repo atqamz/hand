@@ -50,18 +50,25 @@ func TestAnAnswerCarriesItsPictureAndClearsItAfterwards(t *testing.T) {
 	}
 }
 
-func TestABoardWithoutAnswerAttachmentsGetsNoPicker(t *testing.T) {
-	f := answerPicFixture(t)
-	f.features = []string{"alerts"}
-	app := newApp(t, f)
-	calls := 0
-	app.Pick = func() []string { calls++; return nil }
-	tt := newTester(app)
-	click(t, tt, "Keep the old cookie name?")
-	click(t, tt, "Add picture")
-	tt.Frame()
-	if calls != 0 || app.AnswerPictures() != 0 {
-		t.Fatalf("picker opened %d times, %d pictures", calls, app.AnswerPictures())
+func TestABoardThatDoesNotListAnswerAttachmentsGetsNoPicker(t *testing.T) {
+	for name, set := range map[string]func(*fixture){
+		"too old":        func(f *fixture) { f.features = []string{"alerts"} },
+		"cannot be read": func(f *fixture) { f.features = []string{"answer_attachments"}; f.featuresErr = errors.New("refused") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := answerPicFixture(t)
+			set(f)
+			app := newApp(t, f)
+			calls := 0
+			app.Pick = func() []string { calls++; return nil }
+			tt := newTester(app)
+			click(t, tt, "Keep the old cookie name?")
+			click(t, tt, "Add picture")
+			tt.Frame()
+			if calls != 0 || app.AnswerPictures() != 0 {
+				t.Fatalf("picker opened %d times, %d pictures", calls, app.AnswerPictures())
+			}
+		})
 	}
 }
 

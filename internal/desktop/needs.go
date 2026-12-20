@@ -207,7 +207,7 @@ func (a *App) toggleNeed(key, top string, open bool) {
 }
 
 func (a *App) nextNeed(done string) {
-	if a.Screen != BoardScreen {
+	if a.Screen != BoardScreen || a.answerRef != "" && a.answerRef != done {
 		return
 	}
 	a.needChosen = nil
