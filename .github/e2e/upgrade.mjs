@@ -274,7 +274,7 @@ async function restore(box, s, backup) {
     fs.chmodSync(refusing, 0o755);
     const refused = await run(refusing, ['orient'], { cwd: box.fleet, env: box.env({}, [box.dir]) });
     await fails(refused, `${name}: the old binary refuses the migrated database`);
-    matches(refused.out + refused.err, new RegExp(`newer than this hand \\(${from.schema}\\)`), `${name}: it says the schema is newer than this hand`);
+    matches(refused.out + refused.err, new RegExp(`\\(schema ${schema}\\), newer than this hand, hand .*\\(schema ${from.schema}\\)`), `${name}: it says the fleet was opened by a newer hand`);
     equal(userVersion(path.join(box.fleet, 'hand.db')), schema, `${name}: the refusal changed nothing, and the database is at schema ${schema}`);
   } else {
     equal(userVersion(path.join(box.fleet, 'hand.db')), schema, `${name}: the database is at schema ${schema}`);

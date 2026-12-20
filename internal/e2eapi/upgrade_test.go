@@ -511,7 +511,7 @@ func restore(t *testing.T, s *scenario) {
 		refused := run(t, refusing, []string{"orient"}, opts{dir: b.fleet, env: b.env(nil, []string{b.dir}, "")})
 		fails(t, refused, name+": the old binary refuses the migrated database", 0)
 		check(t, refused.code > 0, name+": it exits with a code, not on a timeout")
-		matches(t, refused.out+refused.err, fmt.Sprintf(`newer than this hand \(%d\)`, from.schema), name+": it says the schema is newer than this hand")
+		matches(t, refused.out+refused.err, fmt.Sprintf(`\(schema %d\), newer than this hand, hand .*\(schema %d\)`, state.SchemaVersion, from.schema), name+": it says the fleet was opened by a newer hand")
 		equal(t, userVersion(t, db), state.SchemaVersion, fmt.Sprintf("%s: the refusal changed nothing, and the database is at schema %d", name, state.SchemaVersion))
 	} else {
 		equal(t, userVersion(t, db), state.SchemaVersion, fmt.Sprintf("%s: the database is at schema %d", name, state.SchemaVersion))
