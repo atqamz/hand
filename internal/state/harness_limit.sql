@@ -6,5 +6,7 @@ CREATE TABLE harness_limit (
     until TEXT NOT NULL DEFAULT '',
     stopped TEXT NOT NULL DEFAULT '',
     woken_at TEXT NOT NULL DEFAULT '',
+    sup_ref TEXT NOT NULL DEFAULT '',
+    sup_line TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (harness, provider)
 ) STRICT;

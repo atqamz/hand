@@ -18,6 +18,7 @@ type Limit struct {
 	Since, Until            time.Time
 	Stopped                 []string
 	Woken                   bool
+	SupRef, SupLine         string
 }
 
 func (l Limit) Known() bool { return !l.Until.IsZero() }
@@ -34,7 +35,7 @@ func (l Limit) Active(now time.Time) bool { return now.Before(l.End()) }
 func scanLimit(row scanner) (Limit, error) {
 	var l Limit
 	var since, until, stopped, woken string
-	if err := row.Scan(&l.Harness, &l.Provider, &l.Line, &since, &until, &stopped, &woken); err != nil {
+	if err := row.Scan(&l.Harness, &l.Provider, &l.Line, &since, &until, &stopped, &woken, &l.SupRef, &l.SupLine); err != nil {
 		return Limit{}, err
 	}
 	l.Since, _ = time.Parse(time.RFC3339Nano, since)
@@ -46,7 +47,7 @@ func scanLimit(row scanner) (Limit, error) {
 	return l, nil
 }
 
-const limitSelect = `SELECT harness, provider, line, since, until, stopped, woken_at FROM harness_limit`
+const limitSelect = `SELECT harness, provider, line, since, until, stopped, woken_at, sup_ref, sup_line FROM harness_limit`
 
 func limitRows(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
@@ -119,38 +120,35 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 	if err != nil {
 		return false, err
 	}
-	if len(rows) > 0 {
-		l := rows[0]
-		seen := slices.Contains(l.Stopped, ref)
-		if !l.Active(now) && seen && l.Line == cutStamp(line) {
-			return true, nil
-		}
-		if l.Active(now) && seen && (l.Line == cutStamp(line) || until.IsZero() || l.Known() && !until.After(l.Until)) {
-			return false, nil
-		}
+	if len(rows) > 0 && rows[0].SupRef == ref && rows[0].SupLine == cutStamp(line) {
+		return !rows[0].Active(now), nil
 	}
 	return false, s.tx(ctx, func(tx *sql.Tx) error {
 		changed, err := noteLimit(ctx, tx, now, harness, provider, ref, line, until)
-		if err != nil || !changed {
+		if err != nil {
 			return err
+		}
+		if _, err := tx.Exec(`UPDATE harness_limit SET sup_ref = ?, sup_line = ? WHERE harness = ? AND provider = ?`, ref, cutStamp(line), harness, provider); err != nil {
+			return err
+		}
+		if !changed {
+			return nil
 		}
 		return emit(tx, s.stamp(), "supervisor.limited", 0, ref+": "+line)
 	})
 }
 
 func (s *Store) NoteSupervisorLimitCleared(ctx context.Context, id int64, harness, provider string) error {
-	ref, now := SupervisorRef(id), s.now()
+	ref := SupervisorRef(id)
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, provider)
-		if err != nil || len(rows) == 0 || rows[0].Active(now) || !slices.Contains(rows[0].Stopped, ref) {
+		if err != nil || len(rows) == 0 || rows[0].SupRef != ref || rows[0].SupLine == "" {
 			return err
 		}
-		l := rows[0]
-		l.Stopped = slices.DeleteFunc(l.Stopped, func(r string) bool { return r == ref })
-		if _, err := tx.Exec(`UPDATE harness_limit SET stopped = ? WHERE harness = ? AND provider = ?`, strings.Join(l.Stopped, " "), harness, provider); err != nil {
+		if _, err := tx.Exec(`UPDATE harness_limit SET sup_line = '' WHERE harness = ? AND provider = ?`, harness, provider); err != nil {
 			return err
 		}
-		return emit(tx, s.stamp(), "supervisor.limit_cleared", 0, ref+": "+l.Line)
+		return emit(tx, s.stamp(), "supervisor.limit_cleared", 0, ref+": "+rows[0].SupLine)
 	})
 }
 

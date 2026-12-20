@@ -1292,6 +1292,13 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 		return "", err
 	}
 	status := ag.Status
+	if len(pending) > 0 && (status == "idle" || status == "done") {
+		if line, lerr := supervisorLimit(ctx, c, sup); lerr == nil && line == "" {
+			if err := st.NoteSupervisorLimitCleared(ctx, sup.ID, sup.Harness, harness.LimitProvider(sup.Harness)); err != nil {
+				return "", err
+			}
+		}
+	}
 	for _, in := range pending {
 		if ctx.Err() != nil {
 			return "", nil

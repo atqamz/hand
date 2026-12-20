@@ -227,14 +227,16 @@ func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScr
 		deliver bool
 		clear   bool
 		other   bool
+		worker  bool
 		fresh   bool
 	}{
-		{"same screen", true, false, false, false, false},
-		{"same unknown screen", false, false, false, false, false},
-		{"after a delivery", true, true, false, false, false},
-		{"new supervisor", true, false, false, true, true},
-		{"after the screen cleared", true, true, true, false, true},
-		{"unknown after the screen cleared", false, false, true, false, true},
+		{"same screen", true, false, false, false, false, false},
+		{"same unknown screen", false, false, false, false, false, false},
+		{"after a delivery", true, true, false, false, false, false},
+		{"after a worker took the row", true, false, false, false, true, true},
+		{"new supervisor", true, false, false, true, false, true},
+		{"after the screen cleared", true, true, true, false, false, true},
+		{"unknown after the screen cleared", false, false, true, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := openLimits(t)
@@ -252,6 +254,12 @@ func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScr
 				t.Fatal(err)
 			}
 			*f.now = f.now.Add(2 * time.Hour)
+			if tc.worker {
+				a := f.attempt(t, "claude")
+				if err := f.s.NoteAttemptLimited(ctx, a.ID, "other", "anthropic", f.now.Add(3*time.Hour)); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc.deliver {
 				if err := f.s.AdvanceWakeCursor(ctx, sup.ID, 1); err != nil {
 					t.Fatal(err)
@@ -266,8 +274,7 @@ func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScr
 			if tc.other {
 				id++
 			}
-			next := f.now.Add(24 * time.Hour)
-			stale, err := f.s.NoteSupervisorLimited(ctx, id, "claude", "anthropic", line, next)
+			stale, err := f.s.NoteSupervisorLimited(ctx, id, "claude", "anthropic", line, f.now.Add(24*time.Hour))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -281,7 +288,7 @@ func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScr
 	}
 }
 
-func TestARepeatedReadOfAnUnchangedBannerKeepsTheRecordedDeadline(t *testing.T) {
+func TestAnUnchangedSupervisorBannerKeepsTheDeadlineUntilTheScreenClears(t *testing.T) {
 	f := openLimits(t)
 	ctx := context.Background()
 	sup, err := f.s.AddSupervisor(ctx, supervisorSpec)
@@ -290,20 +297,33 @@ func TestARepeatedReadOfAnUnchangedBannerKeepsTheRecordedDeadline(t *testing.T) 
 	}
 	line := "Resets in 1h"
 	first := f.now.Add(time.Hour)
+	note := func() {
+		t.Helper()
+		if _, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line, f.now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line, first); err != nil {
 		t.Fatal(err)
 	}
 	*f.now = f.now.Add(10 * time.Minute)
-	if _, err := f.s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", line, f.now.Add(time.Hour)); err != nil {
+	note()
+	if l, ok, err := f.s.ActiveLimit(ctx, "claude"); err != nil || !ok || !l.Until.Equal(first) {
+		t.Fatalf("after a repeated read: %+v, %v, %v; want until %v", l, ok, err, first)
+	}
+	if events, err := f.s.EventsAfter(ctx, 0, []string{"supervisor.limited"}, 10); err != nil || len(events) != 1 {
+		t.Fatalf("supervisor.limited events = %d, %v", len(events), err)
+	}
+	if err := f.s.NoteSupervisorLimitCleared(ctx, sup.ID, "claude", "anthropic"); err != nil {
 		t.Fatal(err)
 	}
-	l, ok, err := f.s.ActiveLimit(ctx, "claude")
-	if err != nil || !ok || !l.Until.Equal(first) {
-		t.Fatalf("limit = %+v, %v, %v; want until %v", l, ok, err, first)
+	if l, ok, err := f.s.ActiveLimit(ctx, "claude"); err != nil || !ok || !l.Until.Equal(first) {
+		t.Fatalf("a clear read moved the row: %+v, %v, %v", l, ok, err)
 	}
-	events, err := f.s.EventsAfter(ctx, 0, []string{"supervisor.limited"}, 10)
-	if err != nil || len(events) != 1 {
-		t.Fatalf("supervisor.limited events = %d, %v", len(events), err)
+	*f.now = f.now.Add(5 * time.Minute)
+	note()
+	if l, ok, err := f.s.ActiveLimit(ctx, "claude"); err != nil || !ok || !l.Until.Equal(f.now.Add(time.Hour)) {
+		t.Fatalf("a fresh banner after a clear read: %+v, %v, %v; want until %v", l, ok, err, f.now.Add(time.Hour))
 	}
 }
 
