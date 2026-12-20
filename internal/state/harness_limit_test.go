@@ -220,7 +220,7 @@ func TestASupervisorLineAfterAKnownResetIsStaleAndNeverHoldsAgain(t *testing.T) 
 	}
 }
 
-func TestAVersion32HomeGainsTheLimitTableAndKeepsItsRows(t *testing.T) {
+func TestAnOlderHomeGainsTheLimitTableAndKeepsItsRows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hand.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
 	if err != nil {
