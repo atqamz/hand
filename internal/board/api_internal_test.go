@@ -225,6 +225,17 @@ func TestAPanicWhileReadingTheVersionIsAnError(t *testing.T) {
 	}
 }
 
+func TestAPIEventOmitsTheScreenDetailOfLimitEvents(t *testing.T) {
+	for _, kind := range []string{"attempt.blocked", "attempt.limited", "supervisor.blocked", "supervisor.limited", "supervisor.limit_cleared"} {
+		if got := apiEvent(state.Event{Kind: kind, Detail: "s1: SECRET-SCREEN-TEXT"}).Detail; got != "" {
+			t.Errorf("%s detail = %q, want none", kind, got)
+		}
+	}
+	if got := apiEvent(state.Event{Kind: "attempt.exited", Detail: "a1: exited"}).Detail; got != "a1: exited" {
+		t.Errorf("attempt.exited detail = %q, want it kept", got)
+	}
+}
+
 func TestFromScreenKeepsATimerNoteThatQuotesTheRefusalWords(t *testing.T) {
 	for detail, want := range map[string]bool{
 		"turn ended without a new report: will not clear by itself: 402 x":  true,

@@ -1159,7 +1159,7 @@ func TestWatchRecordsALimitedTurnInsteadOfQuiet(t *testing.T) {
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
 	eventually(t, func() bool { return woken(fx, "attempt.limited") })
 	got := fx.h.ok("wait", "--after", "0", "--timeout", "1ms")
-	if !strings.Contains(got, `,attempt.limited,t1,"a1: You've hit your session limit · resets 6:10am (Asia/Jakarta)"`) || strings.Contains(got, ",attempt.quiet,") {
+	if !strings.Contains(got, `,attempt.limited,t1,"a1: You've hit your session limit · resets 6:10am (Asia/Jakarta) (~2026-09-26T23:10:00Z)"`) || strings.Contains(got, ",attempt.quiet,") {
 		t.Fatalf("wait = %q", got)
 	}
 	if runtime.GOOS == "windows" {

@@ -1456,4 +1456,39 @@ class FleetModelTest {
       assertEquals("1:30", model.now().left)
     }
   }
+
+  @Test
+  fun aUsageLimitIsOneLineWithItsResetAndWhatItStopped() {
+    val until = "2026-11-01T15:30:00Z"
+    val known = Limit("claude", "anthropic", "2026-11-01T10:30:00Z", until, listOf("a3", "a5", "s1"))
+    assertEquals(
+      "claude is at its usage limit, resets at ${localTime(until)} · a3 a5 s1",
+      limitLine(known)
+    )
+    assertEquals(
+      "copilot is at its usage limit, reset unknown",
+      limitLine(Limit("copilot", "github", "2026-11-01T10:30:00Z"))
+    )
+  }
+
+  @Test
+  fun aStatusReadsItsLimitsAndAnOlderBoardHasNone() {
+    val json = Json { ignoreUnknownKeys = true }
+    val base =
+      """"agent_state":"idle","composer_hint":"","pill":"ready","line":"ready",""" +
+        """"gauge":{"text":"","level":"","pct":0},"compactions":0,""" +
+        """"needs":{"waiting":0,"more":0,"worst_count":0,"items":[]},""" +
+        """"tasks":{"active":0,"inbox":0,"done":0,"abandoned":0},"projects":1"""
+    assertTrue(json.decodeFromString(Status.serializer(), "{$base}").limits.isEmpty())
+    val limits =
+      json
+        .decodeFromString(
+          Status.serializer(),
+          "{$base," +
+            """"limits":[{"harness":"claude","provider":"anthropic","since":"2026-11-01T10:30:00Z","stopped":["a3"]}]}"""
+        )
+        .limits
+    assertEquals(listOf("a3"), limits.single().stopped)
+    assertNull(limits.single().until)
+  }
 }

@@ -121,3 +121,24 @@ func (w *watcher) timers(ctx context.Context, c luvus.Client, caps luvus.Capabil
 	w.deliver(ctx, c, caps)
 	return nil
 }
+
+func fireLimitResets(ctx context.Context, st *state.Store) error {
+	_, err := st.FireLimitResets(ctx, harness.ContinuesAtReset)
+	return err
+}
+
+func (w *watcher) limits(ctx context.Context, c luvus.Client, caps luvus.Capabilities) error {
+	sup, ok, err := w.st.LiveSupervisor(ctx)
+	if err != nil || !ok || !sup.Managed(caps.ServerGeneration) {
+		return err
+	}
+	fired, err := w.st.FireLimitResets(ctx, harness.ContinuesAtReset)
+	if err != nil || len(fired) == 0 {
+		return err
+	}
+	for _, line := range fired {
+		w.say("limit.reset " + line)
+	}
+	w.deliver(ctx, c, caps)
+	return nil
+}

@@ -345,7 +345,18 @@ private fun AllClear(state: FleetState) {
     Meta(
       listOfNotNull(state.cleared?.let { "since $it" }, state.summary).joinToString(" · "),
     )
+    state.limits.forEach { LimitLine(it) }
   }
+}
+
+@Composable
+private fun LimitLine(text: String) {
+  Text(
+    text,
+    Modifier.fillMaxWidth().padding(16.dp, 8.dp),
+    color = LocalHand.current.ink(Tone.Wait),
+    style = type.bodySmall
+  )
 }
 
 @Composable
@@ -369,6 +380,7 @@ fun NeedsScreen(
   Column(Modifier.fillMaxSize()) {
     state.triage()?.let { TriageHead(it, onStep, onTasks) }
     LazyColumn(Modifier.weight(1f)) {
+      items(state.limits) { LimitLine(it) }
       for (band in state.bands) {
         item(key = band.title) {
           Text(

@@ -196,6 +196,15 @@ type Status struct {
 	Needs        Needs       `json:"needs"`
 	Tasks        TaskCounts  `json:"tasks"`
 	Projects     int         `json:"projects"`
+	Limits       []Limit     `json:"limits,omitempty"`
+}
+
+type Limit struct {
+	Harness  string   `json:"harness"`
+	Provider string   `json:"provider"`
+	Since    string   `json:"since"`
+	Until    string   `json:"until,omitempty"`
+	Stopped  []string `json:"stopped,omitempty"`
 }
 
 type Shot struct {

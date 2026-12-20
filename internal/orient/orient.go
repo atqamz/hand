@@ -215,6 +215,11 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		timerRows = append(timerRows, []string{state.TimerRef(t.ID), t.Due.Format(time.RFC3339), note})
 	}
 
+	limits, err := limitRows(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+
 	folder := inboxFolder(home)
 	artifacts, gcCommand := artifactWarning(home)
 
@@ -248,7 +253,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		{"recent", eventFields, eventRows, len(eventRows), ""},
 	}
 	for {
-		d := render(home, f, move, supervisor, you, turn, watch, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, folder, artifacts, gcCommand, sections, om)
+		d := render(home, f, move, supervisor, you, turn, watch, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, gcCommand, sections, om)
 		if len(d.String()) < b.Bytes {
 			return d, nil
 		}
@@ -479,6 +484,10 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 			you = state.SupervisorRef(sup.ID)
 		}
 	}
+	limits, err := limitRows(ctx, st)
+	if err != nil {
+		return nil, err
+	}
 	sections := []*section{
 		{"open_decisions", []string{"id", "task", "question"}, decisionRows, openTotal, "hand decision list --limit 500"},
 		{"unacked_reports", []string{"id", "attempt", "status", "summary"}, reportRows, unacked, "hand report list --unacked --limit 500"},
@@ -487,7 +496,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 		{"events", eventFields, eventRows, eventsTotal, "hand orient"},
 	}
 	for {
-		d := renderShort(since, cursor, you, turn, watch, counts, unwatched, unwatchedTotal, sections, wakeTotal)
+		d := renderShort(since, cursor, you, turn, watch, counts, unwatched, unwatchedTotal, limits, sections, wakeTotal)
 		if len(d.String()) < b.ShortBytes {
 			return d, nil
 		}
@@ -499,7 +508,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	}
 }
 
-func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts map[string]int, unwatched state.Unwatched, unwatchedTotal int, sections []*section, wakeTotal int) *toon.Doc {
+func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts map[string]int, unwatched state.Unwatched, unwatchedTotal int, limits [][]string, sections []*section, wakeTotal int) *toon.Doc {
 	var d toon.Doc
 	d.Field("since", strconv.FormatInt(since, 10))
 	d.Field("cursor", strconv.FormatInt(cursor, 10))
@@ -527,6 +536,9 @@ func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts 
 			d.Field("unwatched_more", fmt.Sprintf("%d of %d shown; run `hand task list --status active --limit 500`", len(refs), unwatchedTotal))
 		}
 		d.Field("unwatched_idle", unwatched.IdleFor())
+	}
+	if len(limits) > 0 {
+		d.Rows("limits", limitFields, limits)
 	}
 	cut := false
 	for _, s := range sections {
@@ -624,7 +636,7 @@ func dropLast(sections []*section) bool {
 	return false
 }
 
-func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers [][]string, folder, artifacts, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
+func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
 	var d toon.Doc
 	d.Field("home", home)
 	d.Field("fleet", f.Name+" ("+f.ID+")")
@@ -662,6 +674,9 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 	}
 	if len(timers) > 0 {
 		d.Rows("timers", []string{"id", "due", "note"}, timers)
+	}
+	if len(limits) > 0 {
+		d.Rows("limits", limitFields, limits)
 	}
 	if folder != "" {
 		d.Field("inbox_folder", folder)
@@ -739,4 +754,22 @@ func Clip(s string, n int) string {
 		return cut + "…"
 	}
 	return "…"
+}
+
+var limitFields = []string{"harness", "provider", "since", "until", "stopped"}
+
+func limitRows(ctx context.Context, st *state.Store) ([][]string, error) {
+	limits, err := st.Limits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([][]string, 0, len(limits))
+	for _, l := range limits {
+		until := "reset unknown"
+		if l.Known() {
+			until = l.Until.UTC().Format(time.RFC3339)
+		}
+		rows = append(rows, []string{l.Harness, l.Provider, l.Since.UTC().Format(time.RFC3339), until, strings.Join(l.Stopped, " ")})
+	}
+	return rows, nil
 }
