@@ -141,6 +141,7 @@ type App struct {
 	attGen        int
 	attErr        string
 	needAttempt   AttemptDetail
+	cleanArm      string
 	receipt       string
 	receiptKey    string
 	receiptWarn   string
@@ -590,7 +591,7 @@ func (a *App) SelectFleet(id string) {
 	a.resetDeny()
 	a.focusSend, a.focusNote = false, false
 	a.decTried, a.decErr, a.attTried, a.attErr = "", "", "", ""
-	a.needAttempt = AttemptDetail{}
+	a.needAttempt, a.cleanArm = AttemptDetail{}, ""
 	a.TimelineErr, a.OlderErr = "", ""
 	a.Task, a.Attempt, a.Decision = TaskDetail{}, AttemptDetail{}, DecisionDetail{}
 	a.resetAnswer("")

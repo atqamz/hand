@@ -388,6 +388,10 @@ func (r *Router) PressAttemptKeys(ctx context.Context, fleet, ref, key string, r
 	})
 }
 
+func (r *Router) CleanAttempt(ctx context.Context, fleet, ref string, discard bool, digest string) (Pressed, error) {
+	return route(r, fleet, func(m ReadModel) (Pressed, error) { return m.CleanAttempt(ctx, fleet, ref, discard, digest) })
+}
+
 func (r *Router) Poll(ctx context.Context, fleet string, screen Screen, ref string, since PollCursors) (Poll, error) {
 	return route(r, fleet, func(m ReadModel) (Poll, error) { return m.Poll(ctx, fleet, screen, ref, since) })
 }

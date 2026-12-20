@@ -72,6 +72,7 @@ type ReadModel interface {
 	RefreshModels(ctx context.Context, fleet, harness string) (Refreshed, error)
 	PressKeys(ctx context.Context, fleet string, keys []string, revision int64, digest string, after int64, ref string) (Control, error)
 	PressAttemptKeys(ctx context.Context, fleet, ref, key string, revision, after int64, screen string) (Pressed, error)
+	CleanAttempt(ctx context.Context, fleet, ref string, discard bool, digest string) (Pressed, error)
 	Poll(ctx context.Context, fleet string, screen Screen, ref string, since PollCursors) (Poll, error)
 	Attention(ctx context.Context) ([]FleetSignal, error)
 	Features(ctx context.Context, fleet string) ([]string, error)
@@ -931,6 +932,17 @@ type attemptKeysRequest struct {
 func (c *HTTPClient) PressAttemptKeys(ctx context.Context, fleet, ref, key string, revision, after int64, screen string) (Pressed, error) {
 	var out AttemptDetail
 	env, err := c.post(ctx, fleet, "/attempt/"+url.PathEscape(ref)+"/keys", attemptKeysRequest{Key: key, Revision: revision, After: after, Screen: screen}, &out)
+	return Pressed{AttemptDetail: out, Warn: env.Warn, Receipt: env.Receipt}, err
+}
+
+type attemptCleanRequest struct {
+	Discard bool   `json:"discard"`
+	Digest  string `json:"digest"`
+}
+
+func (c *HTTPClient) CleanAttempt(ctx context.Context, fleet, ref string, discard bool, digest string) (Pressed, error) {
+	var out AttemptDetail
+	env, err := c.post(ctx, fleet, "/attempt/"+url.PathEscape(ref)+"/clean", attemptCleanRequest{Discard: discard, Digest: digest}, &out)
 	return Pressed{AttemptDetail: out, Warn: env.Warn, Receipt: env.Receipt}, err
 }
 
