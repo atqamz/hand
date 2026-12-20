@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,6 +114,7 @@ var apiRoutes = []apiRoute{
 	{http.MethodPost, "/gc", func(b *Board) http.HandlerFunc { return b.apiGCRemove }},
 	{http.MethodPost, "/mcp/default", func(b *Board) http.HandlerFunc { return b.apiMCPDefault }},
 	{http.MethodPost, "/attempt/{id}/keys", func(b *Board) http.HandlerFunc { return b.apiAttemptKeys }},
+	{http.MethodPost, "/attempt/{id}/clean", func(b *Board) http.HandlerFunc { return b.apiAttemptClean }},
 	{http.MethodPost, "/decision/{id}/answer", func(b *Board) http.HandlerFunc { return b.apiAnswer }},
 	{http.MethodPost, "/report/{id}/ack", func(b *Board) http.HandlerFunc { return b.apiAck }},
 }
@@ -564,6 +566,13 @@ type APIAttemptDetail struct {
 	MoreEvents  bool             `json:"more_events"`
 	Delivered   []APIDeliverable `json:"delivered"`
 	Transcript  APITranscript    `json:"transcript"`
+	Dirty       *APIDirty        `json:"dirty,omitempty"`
+}
+
+type APIDirty struct {
+	Paths  []string `json:"paths"`
+	Total  int      `json:"total"`
+	Digest string   `json:"digest"`
 }
 
 type APIOption struct {
@@ -762,6 +771,11 @@ type apiKeysBody struct {
 	Ref      string   `json:"ref"`
 }
 
+type apiAttemptCleanBody struct {
+	Discard bool   `json:"discard"`
+	Digest  string `json:"digest"`
+}
+
 type apiAttemptKeysBody struct {
 	Key      string `json:"key"`
 	Revision *int64 `json:"revision"`
@@ -815,6 +829,7 @@ const (
 	apiAnswerUnread       = "the answer was saved, but its decision could not be read"
 	apiAckUnread          = "the report was marked read, but its detail could not be read"
 	apiPressUnread        = "the press went through, but the attempt could not be read"
+	apiCleanUnread        = "the worktree was cleaned, but the attempt could not be read"
 	apiModelsUnread       = "the refresh started, but the model lists could not be read"
 )
 
@@ -1460,6 +1475,63 @@ func (b *Board) apiAttemptKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.apiMutationOK(w, f, ctx, apiReply{receipt: "Sent " + strings.Join(keys, " ") + " to " + state.AttemptRef(id), warn: warn}, apiPressUnread, func() (any, error) { return b.apiAttemptData(ctx, id) })
+}
+
+func (b *Board) apiAttemptClean(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !b.apiCSRF(w, r) {
+		return
+	}
+	if b.o.Control == nil || b.o.Dirty == nil {
+		b.apiFail(w, http.StatusForbidden, "forbidden", "the board's controls are off")
+		return
+	}
+	id, err := pathID(r, "a")
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	if _, err := b.st.Attempt(ctx, id); err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	const bad = "send one JSON object with discard and digest, the digest of the dirty list the attempt showed"
+	var in apiAttemptCleanBody
+	if !b.apiObjectStrict(w, r, &in, bad, true) {
+		return
+	}
+	if (in.Digest != "" && !digest.MatchString(in.Digest)) || (in.Discard && in.Digest == "") {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", bad)
+		return
+	}
+	ref := state.AttemptRef(id)
+	if in.Digest != "" {
+		lines, err := b.o.Dirty(ctx, id)
+		if err != nil {
+			b.apiFailErr(w, err)
+			return
+		}
+		if dirtyDigest(lines) != in.Digest {
+			b.apiFail(w, http.StatusConflict, "conflict", "the worktree of "+ref+" changed since you read it; read it again")
+			return
+		}
+	}
+	f, err := b.st.Fleet(ctx)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	args := []string{"attempt", "clean"}
+	if in.Discard {
+		args = append(args, "--discard")
+	}
+	warn, err := b.o.Control(ctx, append(args, ref)...)
+	if err != nil {
+		apiReply{warn: warn}.send(w)
+		b.apiFailErr(w, err)
+		return
+	}
+	b.apiMutationOK(w, f, ctx, apiReply{receipt: "Cleaned " + ref, warn: warn}, apiCleanUnread, func() (any, error) { return b.apiAttemptData(ctx, id) })
 }
 
 // apiMessageText rejects the text a JSON decoder would quietly change: invalid
@@ -2238,7 +2310,25 @@ func (b *Board) apiAttemptData(ctx context.Context, id int64) (APIAttemptDetail,
 	for _, d := range v.Delivered {
 		out.Delivered = append(out.Delivered, apiDeliverable(d))
 	}
+	if a := v.Attempt; b.o.Dirty != nil && a.Kept != "" && a.CleanedAt == "" && !a.Live() {
+		if lines, err := b.o.Dirty(ctx, id); err == nil {
+			out.Dirty = apiDirty(lines)
+		}
+	}
 	return out, nil
+}
+
+const maxDirtyPaths = 50
+
+func dirtyDigest(lines []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:16])
+}
+
+func apiDirty(lines []string) *APIDirty {
+	paths := make([]string, min(len(lines), maxDirtyPaths))
+	copy(paths, lines)
+	return &APIDirty{Paths: paths, Total: len(lines), Digest: dirtyDigest(lines)}
 }
 
 func (b *Board) apiDecisionData(ctx context.Context, id int64) (APIDecisionDetail, error) {
@@ -2592,7 +2682,9 @@ func apiAttempt(a state.Attempt) APIAttempt {
 		CreatedAt: a.CreatedAt,
 		EndedAt:   a.EndedAt,
 		CleanedAt: a.CleanedAt,
-		Kept:      a.Kept,
+	}
+	if a.CleanedAt == "" {
+		out.Kept = a.Kept
 	}
 	if a.Continues != 0 {
 		out.Continues = state.AttemptRef(a.Continues)

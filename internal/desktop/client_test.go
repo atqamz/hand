@@ -701,7 +701,7 @@ func mutationServer(t *testing.T) (*httptest.Server, *mutations) {
 			name = "supervisor-switched"
 		case "/api/v1/models/refresh":
 			name = "models-refreshed"
-		case "/api/v1/attempt/a1/keys":
+		case "/api/v1/attempt/a1/keys", "/api/v1/attempt/a1/clean":
 			name = "attempt-running"
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -985,6 +985,28 @@ func TestHTTPClientPressesAWorkersKeys(t *testing.T) {
 	if !strings.Contains(body, `"key":"down enter"`) || !strings.Contains(body, `"revision":9`) ||
 		!strings.Contains(body, `"after":4`) || !strings.Contains(body, `"screen":"`+screen+`"`) {
 		t.Fatalf("keys body = %q", body)
+	}
+}
+
+func TestHTTPClientCleansAKeptWorktreeWithTheDigestItShowed(t *testing.T) {
+	srv, m := mutationServer(t)
+	c := goldenClient(t, srv.URL)
+	digest := "0123456789abcdef0123456789abcdef"
+	pressed, err := c.CleanAttempt(context.Background(), fleetID, "a1", true, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pressed.Attempt.Ref != "a1" {
+		t.Fatalf("attempt = %+v", pressed.Attempt)
+	}
+	m.mu.Lock()
+	body, paths := m.body, append([]string(nil), m.paths...)
+	m.mu.Unlock()
+	if len(paths) != 1 || paths[0] != "POST /api/v1/attempt/a1/clean" {
+		t.Fatalf("requests = %v", paths)
+	}
+	if !strings.Contains(body, `"discard":true`) || !strings.Contains(body, `"digest":"`+digest+`"`) {
+		t.Fatalf("clean body = %q", body)
 	}
 }
 

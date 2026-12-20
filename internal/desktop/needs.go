@@ -1071,6 +1071,8 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 		if need.Reason == "" {
 			a.loadNeedAttempt(need.Attempt)
 		}
+	case "kept":
+		a.loadNeedAttempt(need.Attempt)
 	}
 	ui.Column(c).Gap(kit.Space10).Padding(kit.Space10, 15, 15, 41).Children(func() {
 		link := func(ref string) {
@@ -1144,6 +1146,9 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 				}
 			}
 			link(need.Attempt)
+		case "kept":
+			a.keptNeedBody(c, k, p, need)
+			link(need.Attempt)
 		case "resume":
 			a.resumeNeedBody(c, need)
 		case "nosup":
@@ -1162,6 +1167,145 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 			link(need.Attempt)
 		}
 	})
+}
+
+const keptPathsShown = 8
+
+func fileCount(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return strconv.Itoa(n) + " files"
+}
+
+func keptReason(need Need, d AttemptDetail) string {
+	if d.Attempt.Ref == need.Attempt && d.Attempt.CleanedAt == "" && d.Attempt.Kept != "" {
+		return d.Attempt.Kept
+	}
+	return strings.TrimPrefix(need.Title, "Worktree kept: ")
+}
+
+func (a *App) keptNeedBody(c *ui.Context, k kit.Colors, p palette, need Need) {
+	ref := need.Attempt
+	d := a.needAttempt
+	loaded := d.Attempt.Ref == ref
+	reason := keptReason(need, d)
+	ui.Text(c, reason).FontSize(kit.Body.Size).TextColor(k.Muted)
+	var dirty *Dirty
+	if loaded {
+		dirty = d.Dirty
+	}
+	switch {
+	case a.attErr != "" && a.attTried == ref:
+		a.needReadError(c, p, "retry-attempt:"+ref, a.attErr, func() { a.attTried, a.attErr = "", "" })
+	case !loaded:
+		ui.Text(c, "Reading "+ref+"…").FontSize(kit.Body.Size).TextColor(k.Muted)
+	case dirty != nil && dirty.Total > 0:
+		shown := dirty.Paths[:min(len(dirty.Paths), keptPathsShown)]
+		text := strings.Join(shown, "\n")
+		if more := dirty.Total - len(shown); more > 0 {
+			text += "\n… and " + strconv.Itoa(more) + " more"
+		}
+		a.screenExcerpt(c, p, text, false)
+	}
+	dirtyFiles := 0
+	if dirty != nil {
+		dirtyFiles = dirty.Total
+	}
+	armed := a.cleanArm == ref && dirtyFiles > 0
+	ui.Row(c).Gap(kit.Space8).Wrap().Children(func() {
+		label := "Clean worktree"
+		if a.BusyAction == "clean" {
+			label = "Cleaning…"
+		}
+		if ui.Button(c.Key("kept-clean:"+ref), label).Disabled(a.Busy || !loaded || dirtyFiles > 0).Clicked() {
+			digest := ""
+			if dirty != nil {
+				digest = dirty.Digest
+			}
+			a.cleanKept(ref, false, digest)
+		}
+		if ui.Button(c.Key("kept-discard:"+ref), "Discard changes and clean").Disabled(a.Busy || dirtyFiles == 0).Clicked() {
+			a.cleanArm = ref
+		}
+		if ui.Button(c.Key("kept-ask:"+ref), "Ask the supervisor").Clicked() {
+			a.settleKept(ref, reason)
+		}
+	})
+	if armed {
+		ui.Text(c, "Discard "+fileCount(dirtyFiles)+" in "+ref+" and remove the worktree? The branch is kept.").FontSize(kit.Body.Size).TextColor(p.fail)
+		ui.Row(c).Gap(kit.Space8).Children(func() {
+			if ui.Button(c.Key("kept-discard-yes:"+ref), "Discard "+fileCount(dirtyFiles)).Disabled(a.Busy).Clicked() {
+				a.cleanKept(ref, true, dirty.Digest)
+			}
+			if ui.Button(c.Key("kept-discard-no:"+ref), "Keep them").Clicked() {
+				a.cleanArm = ""
+			}
+		})
+	}
+}
+
+func (a *App) settleKept(ref, reason string) {
+	line := "Settle " + ref + ": " + reason
+	if a.Draft != "" {
+		line = a.Draft + "\n" + line
+	}
+	a.Draft = line
+	a.saveDraft()
+	a.messageSupervisor()
+}
+
+func (a *App) cleanKept(ref string, discard bool, digest string) {
+	if a.Busy || a.Model == nil || a.Fleet.ID == "" || ref == "" {
+		return
+	}
+	model, fleet := a.Model, a.Fleet.ID
+	id, ctx, cancel := a.nextLoad()
+	post := a.Post
+	a.Busy, a.BusyAction = true, "clean"
+	applied := func(p Pressed) {
+		if id != a.loadID {
+			return
+		}
+		a.Busy, a.BusyAction, a.cleanArm = false, "", ""
+		a.showReceipt(p.Receipt, p.Warn, "clean:"+ref)
+		a.attTried, a.needAttempt = "", AttemptDetail{}
+		a.Reload()
+	}
+	failed := func(err error) {
+		if id != a.loadID {
+			return
+		}
+		a.Busy, a.BusyAction, a.cleanArm = false, "", ""
+		a.ActionErr = friendly(err)
+		a.ActionWarn = false
+		if isConflict(err) {
+			a.attTried = ""
+		}
+	}
+	fetch := func() {
+		pressed, err := model.CleanAttempt(ctx, fleet, ref, discard, digest)
+		cancel()
+		if err != nil {
+			if post == nil {
+				failed(err)
+			} else {
+				post(func() { failed(err) })
+			}
+			return
+		}
+		if post == nil {
+			applied(pressed)
+		} else {
+			post(func() { applied(pressed) })
+		}
+	}
+	if post == nil {
+		fetch()
+		return
+	}
+	post(func() {})
+	go fetch()
 }
 
 func (a *App) resumeNeedBody(c *ui.Context, need Need) {

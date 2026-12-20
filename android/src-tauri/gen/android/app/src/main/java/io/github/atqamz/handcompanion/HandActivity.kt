@@ -519,9 +519,11 @@ class HandActivity : ComponentActivity() {
     fleet: String,
     ref: String,
     onBack: () -> Unit,
-    onTarget: (ThreadTarget) -> Unit
+    onTarget: (ThreadTarget) -> Unit,
+    onAsk: () -> Unit
   ) {
     val model = remember(fleet, ref) { attemptModel(fleet, ref) }
+    val chat = remember(fleet) { chatModel(fleet) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) {
       lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.run() }
@@ -534,7 +536,16 @@ class HandActivity : ComponentActivity() {
       onBack,
       model::retry,
       model::markRead,
-      onTarget
+      onTarget,
+      KeptActions(
+        model::armDiscard,
+        model::keepChanges,
+        model::clean,
+        { line ->
+          chat.edit(withLine(chat.state.value.draft, line))
+          onAsk()
+        }
+      )
     )
   }
 
@@ -840,7 +851,10 @@ class HandActivity : ComponentActivity() {
             } else if (attemptRef != null) {
               BackHandler(onBack = back)
               holder.SaveableStateProvider("attempt:$open:$attemptRef") {
-                Attempt(open.orEmpty(), attemptRef, back, target)
+                Attempt(open.orEmpty(), attemptRef, back, target) {
+                  threads = ""
+                  fleet.select(Tab.Chat)
+                }
               }
             } else if (thread != null) {
               BackHandler(onBack = back)

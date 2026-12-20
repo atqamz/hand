@@ -132,6 +132,43 @@ private fun TurnRow(turn: AttemptTurn) {
 }
 
 @Composable
+private fun KeptSection(ref: String, reason: String, detail: AttemptDetail, state: AttemptState, kept: KeptActions) {
+  val hand = LocalHand.current
+  val dirty = detail.dirty
+  val files = dirty?.total ?: 0
+  val busy = state.cleaning
+  SectionHead("Worktree kept")
+  Column(Modifier.fillMaxWidth().padding(16.dp, 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(reason, color = hand.muted, style = type.bodyMedium)
+    if (dirty != null && files > 0) {
+      Column(
+        Modifier.fillMaxWidth()
+          .clip(MaterialTheme.shapes.large)
+          .border(1.dp, hand.line, MaterialTheme.shapes.large)
+          .background(hand.panel)
+          .padding(12.dp)
+      ) {
+        keptPaths(dirty).forEach { Text(it, style = HandMono) }
+      }
+    }
+    Action(if (busy) "Cleaning…" else "Clean worktree", { kept.clean(false) }, Modifier.fillMaxWidth(), !busy && files == 0)
+    Action("Discard changes and clean", kept.arm, Modifier.fillMaxWidth(), !busy && files > 0)
+    Action("Ask the supervisor", { kept.ask(settleLine(ref, reason)) }, Modifier.fillMaxWidth())
+    if (state.discardArmed && files > 0) {
+      Text(
+        discardQuestion(ref, files),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = hand.ink(Tone.Fail),
+        style = type.bodyMedium
+      )
+      Action("Discard ${fileCount(files)}", { kept.clean(true) }, Modifier.fillMaxWidth(), !busy)
+      Action("Keep them", kept.keep, Modifier.fillMaxWidth())
+    }
+  }
+  HorizontalDivider(color = hand.line)
+}
+
+@Composable
 private fun TranscriptSection(transcript: AttemptTranscript) {
   SectionHead("Transcript")
   if (transcript.model.isNotEmpty()) {
@@ -149,12 +186,16 @@ private fun AttemptContent(
   state: AttemptState,
   onBrief: () -> Unit,
   onMarkRead: (String) -> Unit,
-  onTarget: (ThreadTarget) -> Unit
+  onTarget: (ThreadTarget) -> Unit,
+  kept: KeptActions
 ) {
   val detail = state.detail ?: return
   val hand = LocalHand.current
   LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
     item(key = "head") { AttemptHead(detail, onTarget) }
+    keptReason(detail)?.let { reason ->
+      item(key = "kept") { KeptSection(ref, reason, detail, state, kept) }
+    }
     item(key = "brief-head") { SectionHead("Brief") }
     item(key = "brief") {
       if (detail.brief.isEmpty()) {
@@ -248,7 +289,8 @@ fun AttemptScreen(
   onBack: () -> Unit,
   onRetry: () -> Unit,
   onMarkRead: (String) -> Unit,
-  onTarget: (ThreadTarget) -> Unit
+  onTarget: (ThreadTarget) -> Unit,
+  kept: KeptActions = KeptActions()
 ) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -273,7 +315,7 @@ fun AttemptScreen(
             AttemptBody.Loading -> Loading()
             AttemptBody.Failed -> AttemptFailed(ref, onRetry)
             AttemptBody.Refused -> AttemptRefused(state.refused.orEmpty(), onBack)
-            AttemptBody.Content -> AttemptContent(fleet, ref, state, onBrief, onMarkRead, onTarget)
+            AttemptBody.Content -> AttemptContent(fleet, ref, state, onBrief, onMarkRead, onTarget, kept)
           }
       }
     }

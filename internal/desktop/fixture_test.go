@@ -85,6 +85,10 @@ type fixture struct {
 	attemptKeyAft  int64
 	attemptScreen  string
 	attemptKeyErr  error
+	cleanRef       string
+	cleanDiscard   bool
+	cleanDigest    string
+	cleanErr       error
 	stale          bool
 	stall          string
 	stallOnce      bool
@@ -705,6 +709,22 @@ func (f *fixture) PressAttemptKeys(ctx context.Context, id, ref, key string, rev
 		return desktop.Pressed{Warn: f.warn, Receipt: receipt}, nil
 	}
 	return desktop.Pressed{AttemptDetail: f.attempt[id], Warn: f.warn, Receipt: receipt}, nil
+}
+
+func (f *fixture) CleanAttempt(ctx context.Context, id, ref string, discard bool, digest string) (desktop.Pressed, error) {
+	f.note("clean:" + ref)
+	f.mu.Lock()
+	f.cleanRef, f.cleanDiscard, f.cleanDigest = ref, discard, digest
+	f.mu.Unlock()
+	f.stallAction()
+	if f.cleanErr != nil {
+		return desktop.Pressed{}, f.cleanErr
+	}
+	if f.action != nil {
+		return desktop.Pressed{}, f.action
+	}
+	f.dropNeed(id, ref)
+	return desktop.Pressed{Warn: f.warn, Receipt: "Cleaned " + ref}, nil
 }
 
 func (f *fixture) dropNeed(id, ref string) {

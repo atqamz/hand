@@ -56,7 +56,7 @@ func TestNoGetARemotePhoneSessionReachesChangesAnything(t *testing.T) {
 	}
 	p.h.ServeHTTP(httptest.NewRecorder(), req)
 
-	actions := []string{"/api/v1/supervisor/start", "/api/v1/supervisor/resume", "/api/v1/supervisor/stop", "/api/v1/supervisor/interrupt", "/api/v1/supervisor/force", "/api/v1/supervisor/keys", "/api/v1/supervisor/switch", "/api/v1/models/refresh", "/api/v1/attempt/a1/keys"}
+	actions := []string{"/api/v1/supervisor/start", "/api/v1/supervisor/resume", "/api/v1/supervisor/stop", "/api/v1/supervisor/interrupt", "/api/v1/supervisor/force", "/api/v1/supervisor/keys", "/api/v1/supervisor/switch", "/api/v1/models/refresh", "/api/v1/attempt/a1/keys", "/api/v1/attempt/a1/clean"}
 	for _, path := range actions {
 		for _, method := range []string{"GET", "HEAD"} {
 			if rec := p.do(method, path, nil, companion, viaServe); rec.Code < http.StatusBadRequest {

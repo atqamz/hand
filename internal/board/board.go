@@ -57,6 +57,7 @@ const (
 type Options struct {
 	Controls   bool
 	Control    func(ctx context.Context, args ...string) (warn string, err error)
+	Dirty      func(ctx context.Context, attempt int64) ([]string, error)
 	Luvus      luvus.Client
 	Transcript *transcript.Reader
 	Home       string

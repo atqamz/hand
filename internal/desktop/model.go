@@ -469,6 +469,13 @@ type AttemptDetail struct {
 	MoreEvents  bool          `json:"more_events"`
 	Delivered   []Deliverable `json:"delivered"`
 	Transcript  Transcript    `json:"transcript"`
+	Dirty       *Dirty        `json:"dirty,omitempty"`
+}
+
+type Dirty struct {
+	Paths  []string `json:"paths"`
+	Total  int      `json:"total"`
+	Digest string   `json:"digest"`
 }
 
 type Option struct {
