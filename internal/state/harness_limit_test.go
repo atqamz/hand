@@ -281,8 +281,12 @@ func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScr
 			if stale == tc.fresh {
 				t.Fatalf("stale = %v, want %v", stale, !tc.fresh)
 			}
-			if _, active, err := f.s.ActiveLimit(ctx, "claude"); err != nil || active != tc.fresh {
+			l, active, err := f.s.ActiveLimit(ctx, "claude")
+			if err != nil || active != tc.fresh {
 				t.Fatalf("active = %v, want %v, %v", active, tc.fresh, err)
+			}
+			if tc.worker && !slices.Contains(l.Stopped, SupervisorRef(sup.ID)) {
+				t.Fatalf("stopped = %q, want the supervisor %s", l.Stopped, SupervisorRef(sup.ID))
 			}
 		})
 	}
