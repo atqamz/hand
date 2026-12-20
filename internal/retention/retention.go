@@ -108,13 +108,17 @@ func Within(files []File, scopes []string) []File {
 	})
 }
 
+func GroupOf(p string) string {
+	if parts := strings.SplitN(p, "/", 3); len(parts) == 3 {
+		return parts[0] + "/" + parts[1]
+	}
+	return p
+}
+
 func Groups(files []File) []Group {
 	by := map[string]*Group{}
 	for _, f := range files {
-		key := f.Path
-		if parts := strings.SplitN(f.Path, "/", 3); len(parts) == 3 {
-			key = parts[0] + "/" + parts[1]
-		}
+		key := GroupOf(f.Path)
 		g := by[key]
 		if g == nil {
 			g = &Group{Path: key, Oldest: f.Mod}

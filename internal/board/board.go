@@ -95,6 +95,7 @@ type Board struct {
 	companions companions
 	refresh    refresher
 	skillsBusy sync.Mutex
+	gcBusy     sync.Mutex
 	artifacts  artifactCache
 	links      linkSet
 	versions   sharedVersion

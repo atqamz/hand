@@ -202,6 +202,10 @@ async function board(box, srv, made) {
   equal(alerts.status, 200, 'the host reads the alerts');
   equal(typeof JSON.parse(alerts.text).data.slow_after_seconds, 'number', 'the alerts say when a receipt is slow');
   equal((await host.get(`/${id}/api/v1/status`)).status, 200, 'the host stays signed in');
+  const gc = JSON.parse((await host.get(`/${id}/api/v1/gc?older_than=30d`)).text).data;
+  equal([gc.older_than, gc.total_files, gc.groups.length, typeof gc.digest], ['30d', 0, 0, 'string'], 'the host reads the old files: none in a new fleet');
+  const stale = await host.api(`/${id}/api/v1/gc`, { older_than: '30d', groups: ['reports/t1'], expect_files: 0, expect_bytes: 0, digest: 'stale' }, csrf);
+  equal([stale.status, JSON.parse(stale.text).error.code], [409, 'conflict'], 'a removal against a stale digest is refused');
 
   const doctor = toon((await box.hand(['doctor'])).out).tables.checks;
   equal(doctor.find((c) => c.check === 'board')?.state, 'ok', 'hand doctor: the board answers');
