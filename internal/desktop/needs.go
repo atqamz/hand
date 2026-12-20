@@ -183,7 +183,7 @@ func (a *App) syncAnswer(items []Need, open string) {
 	if ref == a.answerRef {
 		return
 	}
-	a.answerRef, a.AnswerChoice, a.AnswerNote = ref, "", ""
+	a.resetAnswer(ref)
 }
 
 func (a *App) toggleNeed(key, top string, open bool) {
@@ -203,7 +203,7 @@ func (a *App) toggleNeed(key, top string, open bool) {
 	}
 	a.decTried, a.decErr = "", ""
 	a.attTried, a.attErr = "", ""
-	a.answerRef, a.AnswerChoice, a.AnswerNote = "", "", ""
+	a.resetAnswer("")
 }
 
 func (a *App) nextNeed(done string) {
@@ -213,7 +213,7 @@ func (a *App) nextNeed(done string) {
 	a.needChosen = nil
 	a.decTried, a.decErr = "", ""
 	a.attTried, a.attErr = "", ""
-	a.answerRef, a.AnswerChoice, a.AnswerNote = "", "", ""
+	a.resetAnswer("")
 	items := a.visibleNeeds()
 	for _, n := range items {
 		if needRef(n) != done && a.needOpens(n) {
@@ -1496,6 +1496,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		note.Focus()
 		a.focusNote = false
 	}
+	a.answerPictures(c, k)
 	if other && strings.TrimSpace(a.AnswerNote) == "" {
 		ui.Text(c, noteRequiredText).FontSize(kit.Meta.Size).TextColor(p.fail)
 	}

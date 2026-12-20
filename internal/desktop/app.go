@@ -160,6 +160,9 @@ type App struct {
 
 	AnswerChoice string
 	AnswerNote   string
+	answerPics   []chip
+	answerSay    string
+	answerGen    int
 	ActionErr    string
 	ActionWarn   bool
 	OpenErr      string
@@ -588,7 +591,7 @@ func (a *App) SelectFleet(id string) {
 	a.needAttempt = AttemptDetail{}
 	a.TimelineErr, a.OlderErr = "", ""
 	a.Task, a.Attempt, a.Decision = TaskDetail{}, AttemptDetail{}, DecisionDetail{}
-	a.answerRef, a.AnswerChoice, a.AnswerNote = "", "", ""
+	a.resetAnswer("")
 	a.ActionErr, a.ActionWarn, a.OpenErr = "", false, ""
 	a.DraftErr, a.SendErr, a.Busy, a.BusyAction = "", "", false, ""
 	if a.writer != nil {
@@ -690,7 +693,7 @@ func (a *App) Show(s Screen) {
 	}
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
 	a.tabFor = ""
-	a.answerRef, a.AnswerChoice, a.AnswerNote = "", "", ""
+	a.resetAnswer("")
 	a.viewerFocus = false
 	if isBase(s) {
 		a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}
@@ -775,7 +778,7 @@ func (a *App) openPage(s Screen, ref, report string, target *Report, opener stri
 	if target != nil {
 		a.pageTarget, a.pageTargetOK, a.pageTargetNeed = *target, true, pageTargetOwed
 	}
-	a.answerRef, a.AnswerChoice, a.AnswerNote = "", "", ""
+	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll, a.restore = ui.ScrollState{}, ui.ScrollState{}, scrollMemo{}
 	a.Reload()
 }
@@ -993,7 +996,7 @@ func (a *App) CloseViewer() {
 	a.Screen, a.Ref, a.back = a.base, "", nil
 	a.resetDoc()
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
-	a.answerRef, a.AnswerChoice, a.AnswerNote = "", "", ""
+	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll, a.restore = ui.ScrollState{}, ui.ScrollState{}, scrollMemo{}
 	a.viewerFocus = false
 	a.Reload()
@@ -1071,7 +1074,7 @@ func (a *App) Back() {
 		a.pageTargetNeed = pageTargetOwed
 	}
 	a.pageTargetGen++
-	a.answerRef, a.AnswerChoice, a.AnswerNote = "", "", ""
+	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}
 	a.restore = scrollMemo{true, step.Scroll, step.Aside}
 	a.viewerFocus = true
@@ -1133,6 +1136,11 @@ func (a *App) Answer() {
 		return
 	}
 	choice, note := a.AnswerChoice, a.AnswerNote
+	names, busy, broken := a.answerPicNames()
+	if busy || broken {
+		a.answerSay = "Wait for the pictures to attach, or remove the one that failed."
+		return
+	}
 	if a.answerNeedsNote(choice, note) {
 		a.receipt = noteRequiredText
 		a.receiptKey = "answer:" + ref
@@ -1148,6 +1156,7 @@ func (a *App) Answer() {
 			return
 		}
 		a.Busy = false
+		a.answerPics = nil
 		if ans.Decision.Ref != "" {
 			a.Decision = ans.DecisionDetail
 		}
@@ -1186,7 +1195,7 @@ func (a *App) Answer() {
 		a.ActionWarn = true
 	}
 	fetch := func() {
-		ans, err := model.AnswerDecision(ctx, fleet, ref, choice, note)
+		ans, err := model.AnswerDecision(ctx, fleet, ref, choice, note, names)
 		if err != nil {
 			cancel()
 			if post == nil {
