@@ -2,6 +2,7 @@ package usage_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,7 +22,11 @@ func TestAttemptFindsOMPUsageUnderTheWorktreeAgentFolder(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body := `{"type":"session","version":3,"id":"omp-1","timestamp":"2026-09-26T00:00:01.000Z","cwd":"` + real + `"}` + "\n" +
+	cwd, err := json.Marshal(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"type":"session","version":3,"id":"omp-1","timestamp":"2026-09-26T00:00:01.000Z","cwd":` + string(cwd) + `}` + "\n" +
 		`{"type":"message","id":"u0","parentId":null,"timestamp":"2026-09-26T00:00:01.100Z","message":{"role":"user","content":[{"type":"text","text":"hello marker"}]}}` + "\n" +
 		`{"type":"message","id":"a0","parentId":"u0","timestamp":"2026-09-26T00:00:02.000Z","message":{"role":"assistant","provider":"p","model":"m","stopReason":"stop","usage":{"input":10,"output":2,"cacheRead":3,"cacheWrite":4},"content":[{"type":"text","text":"done"}]}}` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "2026-09-26T00-00-00-000Z_omp-1.jsonl"), []byte(body), 0o600); err != nil {
