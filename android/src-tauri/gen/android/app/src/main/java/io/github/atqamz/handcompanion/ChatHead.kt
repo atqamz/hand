@@ -23,7 +23,8 @@ data class ChatHead(
   val stopArmed: Boolean = false,
   val reason: String? = null,
   val busy: Boolean = false,
-  val note: HeadNote? = null
+  val note: HeadNote? = null,
+  val hold: String? = null
 ) {
   val enabled: Boolean
     get() = !busy && reason == null
@@ -41,6 +42,8 @@ const val NOTHING_TO_RESUME = "There is nothing to resume."
 const val CONTROLS_OFF = "The Board's controls are off."
 const val CONTROL_UNREACHABLE = "Your host is not reachable."
 
+fun heldLine(hold: String): String = "Held: it $hold. Resume starts it again."
+
 fun supervisorWords(supervisor: Supervisor?): String =
   when {
     supervisor == null -> "No supervisor"
@@ -49,6 +52,7 @@ fun supervisorWords(supervisor: Supervisor?): String =
       val model = supervisor.model?.takeIf(String::isNotEmpty) ?: supervisor.harness
       listOfNotNull(model, supervisor.effort?.takeIf(String::isNotEmpty)).joinToString(" · ")
     }
+    !supervisor.resumeHold.isNullOrEmpty() -> "${supervisor.ref} held"
     else -> "${supervisor.ref} ${supervisor.status}"
   }
 
@@ -83,7 +87,8 @@ fun chatHead(
     stopArmed = stopArmed,
     reason = if (reachable) null else reason ?: CONTROL_UNREACHABLE,
     busy = busy,
-    note = note
+    note = note,
+    hold = supervisor?.takeIf { !it.live && it.status != "running" }?.resumeHold?.takeIf(String::isNotEmpty)
   )
 
 fun FleetState.head() =
