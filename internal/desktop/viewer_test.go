@@ -551,7 +551,7 @@ func TestTheWaitingRowsCarryTheirCodes(t *testing.T) {
 
 func TestReportCardsCarryTheirTone(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTesterAt(app, 1100, 1600)
+	tt := newTesterAt(app, 1100, 1800)
 	click(t, tt, "Fix login")
 	k := kit.ColorsFor(false)
 	for ref, want := range map[string]ui.Color{"r1": k.PassBG, "r2": k.FailBG, "r3": k.NeutralBG} {
@@ -1058,6 +1058,17 @@ func TestBoardTextShowsControlCharacters(t *testing.T) {
 	mustNotText(t, tt, "sum\u202Emary")
 }
 
+func TestTheTaskPageShowsUnknownTokens(t *testing.T) {
+	f := viewFixture(t)
+	td := f.task[fleetID]
+	td.Usage = &desktop.Usage{Known: false}
+	f.task[fleetID] = td
+	app := newApp(t, f)
+	tt := newTesterAt(app, 1800, 900)
+	click(t, tt, "Fix login")
+	mustText(t, tt, "Tokens", "unknown")
+}
+
 func TestTheStripNamesTheObjectOnce(t *testing.T) {
 	app := newApp(t, viewFixture(t))
 	tt := newTesterAt(app, 1800, 900)
@@ -1332,8 +1343,11 @@ func TestTheTimelineEndsAtTheLastStopWhenNothingRuns(t *testing.T) {
 	tt := newTesterAt(app, 1440, 900)
 	click(t, tt, "Fix login")
 	mustText(t, tt, "Attempts over time", "Nov 1, 06:00", "1h 20m")
-	mustNotText(t, tt, "now")
-	mustNotText(t, tt, "so far")
+	for _, s := range tt.Texts() {
+		if s == "now" || s == "so far" {
+			t.Errorf("unexpected %q in %q", s, tt.Texts())
+		}
+	}
 }
 
 func TestATaskWithoutAttemptsDrawsNoTimeline(t *testing.T) {

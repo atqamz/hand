@@ -1117,8 +1117,11 @@ func planValue(p *Plan) string {
 	return shownText(p.Ref)
 }
 func usageValue(u *Usage) string {
-	if u == nil || !u.Known {
+	if u == nil {
 		return ""
+	}
+	if !u.Known {
+		return "unknown"
 	}
 	return fmt.Sprintf("%s (input %s, cache write %s, cache read %s, output %s)",
 		usageTokens(u.Total), usageTokens(u.Input), usageTokens(u.CacheWrite), usageTokens(u.CacheRead), usageTokens(u.Output))
