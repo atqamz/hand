@@ -41,19 +41,20 @@ type APIErrorResponse struct {
 }
 
 type Supervisor struct {
-	Ref       string `json:"ref"`
-	Harness   string `json:"harness"`
-	Model     string `json:"model,omitempty"`
-	Effort    string `json:"effort,omitempty"`
-	Status    string `json:"status"`
-	EndedAt   string `json:"ended_at,omitempty"`
-	Live      bool   `json:"live"`
-	Pending   int    `json:"pending"`
-	Resumable bool   `json:"resumable"`
-	Blocked   bool   `json:"blocked,omitempty"`
-	Held      bool   `json:"held,omitempty"`
-	Keys      *Keys  `json:"keys,omitempty"`
-	Ask       *Ask   `json:"ask,omitempty"`
+	Ref        string `json:"ref"`
+	Harness    string `json:"harness"`
+	Model      string `json:"model,omitempty"`
+	Effort     string `json:"effort,omitempty"`
+	Status     string `json:"status"`
+	EndedAt    string `json:"ended_at,omitempty"`
+	Live       bool   `json:"live"`
+	Pending    int    `json:"pending"`
+	Resumable  bool   `json:"resumable"`
+	Blocked    bool   `json:"blocked,omitempty"`
+	Held       bool   `json:"held,omitempty"`
+	ResumeHold string `json:"resume_hold,omitempty"`
+	Keys       *Keys  `json:"keys,omitempty"`
+	Ask        *Ask   `json:"ask,omitempty"`
 }
 
 type ModelOption struct {

@@ -210,6 +210,24 @@ func resumableFixture(t *testing.T) *fixture {
 	return f
 }
 
+const heldReason = "ended twice within 30 minutes without a finished turn"
+
+func heldFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := resumableFixture(t)
+	st := f.status[fleetID]
+	sup := *st.Supervisor
+	sup.ResumeHold = heldReason
+	st.Supervisor = &sup
+	st.Line = "held"
+	st.Needs.Items = append([]desktop.Need{{
+		Kind: "resume", Ref: "s1", Title: "The supervisor is held: it " + heldReason, Word: "HELD", Tone: "fail",
+	}}, st.Needs.Items...)
+	st.Needs.Waiting = len(st.Needs.Items)
+	f.status[fleetID] = st
+	return f
+}
+
 func blockedComposerFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := goldenFixture(t)

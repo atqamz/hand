@@ -183,6 +183,9 @@ func supervisorWord(st Status) string {
 		if sup.Live {
 			return "starting"
 		}
+		if sup.ResumeHold != "" {
+			return "held"
+		}
 		return sup.Status
 	case st.Line == "unreachable":
 		return st.Line
@@ -291,6 +294,7 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 			})
 		}
 		a.blockedPointer(c, k)
+		a.holdLine(c, k, sup)
 		if a.Models.Switching != "" {
 			ui.Row(c).FillWidth().Padding(0, kit.Space16, kit.Space8).Gap(kit.Space8).
 				AlignItems(ui.Center).Children(func() {
@@ -322,6 +326,15 @@ func (a *App) blockedPointer(c *ui.Context, k kit.Colors) {
 		if link.Clicked() {
 			a.openBlockedNeed()
 		}
+	})
+}
+
+func (a *App) holdLine(c *ui.Context, k kit.Colors, sup *Supervisor) {
+	if sup.ResumeHold == "" || sup.Live || sup.Status == "running" {
+		return
+	}
+	ui.Row(c).FillWidth().Padding(0, kit.Space16, kit.Space8).Children(func() {
+		ui.Text(c, "Held: it "+sup.ResumeHold+". Resume starts it again.").FontSize(kit.Body.Size).TextColor(k.Fail)
 	})
 }
 
