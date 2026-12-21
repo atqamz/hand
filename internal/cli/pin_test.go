@@ -41,7 +41,7 @@ func asOldSchema(t *testing.T, home string, version int) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`DROP TABLE harness_limit`,
+		`ALTER TABLE decision DROP COLUMN multi`,
 		fmt.Sprintf(`PRAGMA user_version = %d`, version),
 	} {
 		if _, err := db.Exec(q); err != nil {
