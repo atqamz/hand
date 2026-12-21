@@ -29,7 +29,7 @@ func TestARunnerIsStoredWithItsDeviceAndEventAndStaysOutOfTheCompanions(t *testi
 	if _, err := s.AddDevice(ctx, "Pixel", "", hashA, ""); err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.AddRunner(ctx, "laptop", hashB)
+	r, err := s.AddRunner(ctx, "laptop", "iroh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", hashB)
 	if err != nil || r.ID != 1 || r.Name != "laptop" || r.Device != 2 || r.State != RunnerPaired || r.LastSeen != "" || r.Version != "" {
 		t.Fatalf("AddRunner = %+v, %v", r, err)
 	}
@@ -61,17 +61,17 @@ func TestARunnerNameAndSecretAreChecked(t *testing.T) {
 	s, _ := openTest(t)
 	ctx := context.Background()
 	for _, name := range []string{"", "Laptop", "my laptop", strings.Repeat("a", MaxRunnerName+1), "a/b"} {
-		if _, err := s.AddRunner(ctx, name, hashA); !errors.Is(err, ErrInvalid) {
+		if _, err := s.AddRunner(ctx, name, "iroh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", hashA); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("name %q = %v, want ErrInvalid", name, err)
 		}
 	}
-	if _, err := s.AddRunner(ctx, "laptop", "short"); !errors.Is(err, ErrInvalid) {
+	if _, err := s.AddRunner(ctx, "laptop", "iroh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "short"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("short hash = %v, want ErrInvalid", err)
 	}
-	if _, err := s.AddRunner(ctx, "laptop", hashA); err != nil {
+	if _, err := s.AddRunner(ctx, "laptop", "iroh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", hashA); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddRunner(ctx, "laptop", hashB); !errors.Is(err, ErrConflict) {
+	if _, err := s.AddRunner(ctx, "laptop", "iroh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", hashB); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate = %v, want ErrConflict", err)
 	}
 	if devices := adoptDevices(t, s); devices != 1 {
@@ -94,7 +94,7 @@ func adoptDevices(t *testing.T, s *Store) int {
 func TestARunnerStateChangeStampsItAndWritesOneEvent(t *testing.T) {
 	s, _ := openTest(t)
 	ctx := context.Background()
-	r, err := s.AddRunner(ctx, "laptop", hashA)
+	r, err := s.AddRunner(ctx, "laptop", "iroh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", hashA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestARunnerAttemptKeepsItsRunnerAndARunnerWithLiveWorkStays(t *testing.T) {
 	if _, err := s.AddAttempt(ctx, spec, t.TempDir()); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("negative runner = %v, want ErrInvalid", err)
 	}
-	r, err := s.AddRunner(ctx, "laptop", hashA)
+	r, err := s.AddRunner(ctx, "laptop", "iroh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", hashA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestADatabaseFromEverySupportedSchemaMigratesWithRowsUnchanged(t *testing.T
 		if runners, err := s.Runners(ctx); err != nil || len(runners) != 0 {
 			t.Fatalf("schema %d: runners = %+v, %v", v, runners, err)
 		}
-		if _, err := s.AddRunner(ctx, "laptop", hashB); err != nil {
+		if _, err := s.AddRunner(ctx, "laptop", "iroh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", hashB); err != nil {
 			t.Fatalf("schema %d: add runner: %v", v, err)
 		}
 		_ = s.Close()
