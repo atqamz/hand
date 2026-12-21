@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -17,7 +18,7 @@ type victim struct {
 	marker string
 }
 
-func descendants(root uint32) ([]victim, error) {
+func descendants(root uint32, known ...victim) ([]victim, error) {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil, err
@@ -32,7 +33,12 @@ func descendants(root uint32) ([]victim, error) {
 	}
 	var out []victim
 	seen := map[uint32]bool{root: true}
-	for queue := []uint32{root}; len(queue) > 0; queue = queue[1:] {
+	queue := []uint32{root}
+	for _, v := range known {
+		markers[v.pid], seen[v.pid] = v.marker, true
+		queue = append(queue, v.pid)
+	}
+	for ; len(queue) > 0; queue = queue[1:] {
 		parent, parentKnown := startedAt(queue[0], markers)
 		for _, c := range children[queue[0]] {
 			born, known := startedAt(c, markers)
@@ -69,20 +75,32 @@ func terminate(pid uint32, marker string) {
 	_ = windows.TerminateProcess(h, 1)
 }
 
+// TerminateProcess returns before the process is gone, and until it is, its
+// working directory keeps the worktree from being removed.
 func stopRoot(pid int, marker string) error {
 	if !rootAlive(pid, marker) {
 		return nil
 	}
-	below, err := descendants(uint32(pid))
+	tree := []victim{{uint32(pid), marker}}
+	born, err := descendants(uint32(pid), tree...)
 	if err != nil {
 		return err
 	}
-	for i := len(below) - 1; i >= 0; i-- {
-		terminate(below[i].pid, below[i].marker)
+	deadline := time.Now().Add(killGrace)
+	for {
+		tree = append(tree, born...)
+		for i := len(tree) - 1; i >= 0; i-- {
+			terminate(tree[i].pid, tree[i].marker)
+		}
+		if !waitGone(pid, marker, time.Until(deadline)) {
+			return fmt.Errorf("%w: root process %d is still alive after TerminateProcess", state.ErrConflict, pid)
+		}
+		for _, v := range tree[1:] {
+			waitGone(int(v.pid), v.marker, time.Until(deadline))
+		}
+		born, err = descendants(uint32(pid), tree...)
+		if err != nil || len(born) == 0 || time.Now().After(deadline) {
+			return err
+		}
 	}
-	terminate(uint32(pid), marker)
-	if waitGone(pid, marker, killGrace) {
-		return nil
-	}
-	return fmt.Errorf("%w: root process %d is still alive after TerminateProcess", state.ErrConflict, pid)
 }
