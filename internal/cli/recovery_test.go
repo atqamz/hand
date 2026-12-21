@@ -31,6 +31,11 @@ func TestAttemptContinueCarriesTheRecoveryNoteOnlyAfterACrash(t *testing.T) {
 		note bool
 	}{
 		{"interrupted", func(fx *attemptFixture) { fx.rt.srv.SetGeneration("gen-2"); fx.h.ok("attempt", "show", "a1") }, true},
+		{"failed", func(fx *attemptFixture) {
+			db := openMoveDB(fx.h.t, fx.h.home)
+			moveExec(fx.h.t, db, `UPDATE attempt SET status = 'failed', ended_at = ? WHERE id = 1`, "2026-09-27T00:00:00Z")
+			moveExec(fx.h.t, db, `INSERT INTO event(at, kind, task_id, detail) VALUES (?, 'attempt.failed', 1, 'a1: launch failed')`, "2026-09-27T00:00:00Z")
+		}, true},
 		{"stopped", func(fx *attemptFixture) { fx.h.ok("attempt", "stop", "a1") }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -55,13 +60,19 @@ func TestAttemptContinueCarriesTheRecoveryNoteOnlyAfterACrash(t *testing.T) {
 }
 
 func TestSupervisorResumeCarriesTheRecoveryNoteOnlyAfterACrash(t *testing.T) {
-	for _, crash := range []bool{true, false} {
+	for _, end := range []string{"interrupted", "exited", "stopped"} {
+		crash := end != "stopped"
 		h, rt := newSupervisorFixture(t)
 		startClaudeSupervisor(h)
-		if crash {
+		switch end {
+		case "interrupted":
 			rt.srv.SetGeneration("gen-2")
 			has(t, "show", h.ok("supervisor", "show"), "status: interrupted")
-		} else {
+		case "exited":
+			if _, err := openStore(t, h).EndSupervisor(context.Background(), 1, state.AttemptExited, ""); err != nil {
+				t.Fatal(err)
+			}
+		default:
 			h.ok("supervisor", "stop")
 		}
 		h.ok("supervisor", "resume")
