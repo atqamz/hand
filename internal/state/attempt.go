@@ -74,6 +74,7 @@ type AttemptSpec struct {
 	Argv      []string
 	ArgvFor   func(worktree string) ([]string, error)
 	Continues int64
+	RunnerID  int64
 }
 
 type Attempt struct {
@@ -93,11 +94,12 @@ type Attempt struct {
 	EndedAt   string
 	CleanedAt string
 	Kept      string
+	RunnerID  int64
 }
 
 func (a Attempt) Live() bool { return a.Status == AttemptLaunching || a.Status == AttemptRunning }
 
-const attemptColumns = `id, task_id, harness, model, effort, %sworktree, branch, status, server_generation, terminal_id, pane_id, pid, start_marker, socket, reason, continues, created_at, ended_at, cleaned_at, kept FROM attempt`
+const attemptColumns = `id, task_id, harness, model, effort, %sworktree, branch, status, server_generation, terminal_id, pane_id, pid, start_marker, socket, reason, continues, created_at, ended_at, cleaned_at, kept, runner_id FROM attempt`
 
 var (
 	attemptSelect    = `SELECT ` + fmt.Sprintf(attemptColumns, "argv, ")
@@ -120,7 +122,7 @@ func scanAttemptFields(row scanner, argv *string) (Attempt, error) {
 		dest = append(dest, argv)
 	}
 	dest = append(dest, &a.Worktree, &a.Branch, &a.Status,
-		&a.ServerGeneration, &a.TerminalID, &a.PaneID, &a.PID, &a.StartMarker, &a.Socket, &a.Reason, &a.Continues, &a.CreatedAt, &a.EndedAt, &a.CleanedAt, &a.Kept)
+		&a.ServerGeneration, &a.TerminalID, &a.PaneID, &a.PID, &a.StartMarker, &a.Socket, &a.Reason, &a.Continues, &a.CreatedAt, &a.EndedAt, &a.CleanedAt, &a.Kept, &a.RunnerID)
 	return a, row.Scan(dest...)
 }
 
@@ -145,7 +147,10 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 	if !slices.Contains(Harnesses, spec.Harness) {
 		return Attempt{}, fmt.Errorf("%w: harness %q must be one of %s", ErrInvalid, spec.Harness, strings.Join(Harnesses, ", "))
 	}
-	a := Attempt{TaskID: spec.TaskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Argv: spec.Argv, Status: AttemptLaunching, CreatedAt: s.stamp()}
+	a := Attempt{TaskID: spec.TaskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Argv: spec.Argv, Status: AttemptLaunching, CreatedAt: s.stamp(), RunnerID: spec.RunnerID}
+	if spec.RunnerID < 0 {
+		return Attempt{}, fmt.Errorf("%w: runner id %d", ErrInvalid, spec.RunnerID)
+	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var status string
 		err := tx.QueryRow(`SELECT status FROM task WHERE id = ?`, spec.TaskID).Scan(&status)
@@ -157,6 +162,14 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 		}
 		if status != StatusActive {
 			return fmt.Errorf("%w: task %s is %s; start it first", ErrConflict, TaskRef(spec.TaskID), status)
+		}
+		if spec.RunnerID != 0 {
+			var one int
+			if err := tx.QueryRow(`SELECT 1 FROM runner WHERE id = ?`, spec.RunnerID).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%w: runner %d", ErrNotFound, spec.RunnerID)
+			} else if err != nil {
+				return err
+			}
 		}
 		var branch string
 		if spec.Continues != 0 {
@@ -208,8 +221,8 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, continues, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			a.ID, a.TaskID, a.Harness, a.Model, a.Effort, string(argv), a.Worktree, a.Branch, a.Status, a.Continues, a.CreatedAt); err != nil {
+		if _, err := tx.Exec(`INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, continues, created_at, runner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			a.ID, a.TaskID, a.Harness, a.Model, a.Effort, string(argv), a.Worktree, a.Branch, a.Status, a.Continues, a.CreatedAt, a.RunnerID); err != nil {
 			return err
 		}
 		if err := cancelWaits(tx, a.TaskID, a.CreatedAt); err != nil {

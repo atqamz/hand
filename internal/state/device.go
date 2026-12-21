@@ -21,12 +21,18 @@ const (
 	PhoneLabelLen  = 16
 )
 
+const (
+	DeviceCompanion = "companion"
+	DeviceRunner    = "runner"
+)
+
 type Device struct {
 	ID       int64
 	Name     string
 	Login    string
 	Phone    string
 	PairedAt time.Time
+	Kind     string
 }
 
 func CleanLogin(s string) string { return cleanDeviceText(s, MaxDeviceLogin) }
@@ -66,7 +72,7 @@ func (d Device) detail() string { return strconv.FormatInt(d.ID, 10) + " " + d.N
 func scanDevice(row scanner) (Device, error) {
 	var d Device
 	var paired string
-	if err := row.Scan(&d.ID, &d.Name, &d.Login, &d.Phone, &paired); err != nil {
+	if err := row.Scan(&d.ID, &d.Name, &d.Login, &d.Phone, &paired, &d.Kind); err != nil {
 		return d, err
 	}
 	var err error
@@ -75,7 +81,7 @@ func scanDevice(row scanner) (Device, error) {
 }
 
 func (s *Store) AddDevice(ctx context.Context, name, login, secretHash, phone string) (Device, error) {
-	d := Device{Name: cleanDeviceText(name, MaxDeviceName), Login: CleanLogin(login), Phone: phone, PairedAt: s.now().UTC()}
+	d := Device{Name: cleanDeviceText(name, MaxDeviceName), Login: CleanLogin(login), Phone: phone, PairedAt: s.now().UTC(), Kind: DeviceCompanion}
 	if d.Name == "" {
 		d.Name = "Companion"
 	}
@@ -97,7 +103,7 @@ func (s *Store) AddDevice(ctx context.Context, name, login, secretHash, phone st
 }
 
 func (s *Store) Devices(ctx context.Context) ([]Device, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, login, phone, paired_at FROM device ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, login, phone, paired_at, kind FROM device WHERE kind = 'companion' ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -115,10 +121,10 @@ func (s *Store) Devices(ctx context.Context) ([]Device, error) {
 
 func (s *Store) DeviceWithSecret(ctx context.Context, id int64, secretHash string) (Device, bool, error) {
 	var stored string
-	row := s.db.QueryRowContext(ctx, `SELECT secret_hash, id, name, login, phone, paired_at FROM device WHERE id = ?`, id)
+	row := s.db.QueryRowContext(ctx, `SELECT secret_hash, id, name, login, phone, paired_at, kind FROM device WHERE id = ? AND kind = 'companion'`, id)
 	var d Device
 	var paired string
-	err := row.Scan(&stored, &d.ID, &d.Name, &d.Login, &d.Phone, &paired)
+	err := row.Scan(&stored, &d.ID, &d.Name, &d.Login, &d.Phone, &paired, &d.Kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Device{}, false, nil
 	}
@@ -135,7 +141,7 @@ func (s *Store) DeviceWithSecret(ctx context.Context, id int64, secretHash strin
 func (s *Store) RevokeDevice(ctx context.Context, id int64) (Device, error) {
 	var d Device
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		row := tx.QueryRow(`DELETE FROM device WHERE id = ? RETURNING id, name, login, phone, paired_at`, id)
+		row := tx.QueryRow(`DELETE FROM device WHERE id = ? AND kind = 'companion' RETURNING id, name, login, phone, paired_at, kind`, id)
 		var err error
 		if d, err = scanDevice(row); errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: no paired Companion %d", ErrNotFound, id)
@@ -154,7 +160,7 @@ func (s *Store) RevokePhone(ctx context.Context, label string) ([]Device, error)
 	var out []Device
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		out = nil
-		rows, err := tx.Query(`DELETE FROM device WHERE phone = ? RETURNING id, name, login, phone, paired_at`, label)
+		rows, err := tx.Query(`DELETE FROM device WHERE phone = ? AND kind = 'companion' RETURNING id, name, login, phone, paired_at, kind`, label)
 		if err != nil {
 			return err
 		}
