@@ -52,6 +52,23 @@ func displayRemoved(p harness.Policy) bool {
 	return p.Worker.Display != nil && !*p.Worker.Display
 }
 
+func (r *runner) attemptRecovery(continues int64) (string, error) {
+	st, err := r.store()
+	if err != nil {
+		return "", err
+	}
+	defer st.Close()
+	prev, err := st.Attempt(r.ctx(), continues)
+	if err != nil || prev.Status != state.AttemptInterrupted && prev.Status != state.AttemptFailed {
+		return "", err
+	}
+	last, found, err := st.AttemptLastBeforeEnd(r.ctx(), prev.ID)
+	if err != nil {
+		return "", err
+	}
+	return recoveryNote("the last attempt "+state.AttemptRef(prev.ID), prev.EndedAt, last, found) + "\n\n", nil
+}
+
 func cmdAttemptStart(r *runner, args []string) error {
 	fs := flags("attempt start")
 	name := fs.String("harness", "", "claude, codex, opencode, agy, copilot, omp or commandcode")
@@ -185,10 +202,16 @@ func cmdAttemptStart(r *runner, args []string) error {
 			return err
 		}
 	}
-	if room := harness.BriefBytes(len(footer), len(attached)+len(rules), harness.BriefHeadroom); len(prompt) > room {
+	var recovery string
+	if continues != 0 {
+		if recovery, err = r.attemptRecovery(continues); err != nil {
+			return err
+		}
+	}
+	if room := harness.BriefBytes(len(footer), len(attached)+len(rules)+len(recovery), harness.BriefHeadroom); len(prompt) > room {
 		return fmt.Errorf("%w: attempt start: the brief is %d bytes but only %d are left for it: the report footer is %d bytes, the attached-files block is %d bytes, the project rules block is %d bytes and %d bytes are kept for the scripts block; shorten the brief, or write the long text to a file and make the brief say to read that file", state.ErrInvalid, len(prompt), max(room, 0), len(footer), len(attached), len(rules), harness.BriefHeadroom)
 	}
-	text := string(prompt) + rules + attached
+	text := recovery + string(prompt) + rules + attached
 	block, err := r.scriptsBlock(taskID, harness.BriefBytes(len(footer), len(text), 0))
 	if err != nil {
 		return err
