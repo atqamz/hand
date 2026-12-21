@@ -93,6 +93,12 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `POST /api/v1/phone/revoke` | the same `Phone`, with `revoke`: the fleets the revoke reached and those it did not | the Desktop Companion page's Revoke and Revoke everywhere |
 | `POST /api/v1/session/revoke` | `{"accepted": true}`; no body in the request; a paired Companion ends its own pairing in this fleet; see [Signing a Companion out](#signing-a-companion-out) | the Hand app's Sign out, once per fleet |
 | `POST /api/v1/pair` | `Paired`: the cookie to set for each fleet the code named; no session needed | the Hand app, with the app link |
+| `GET /api/v1/runners` | `Runners`: the paired runners with their state, version, last contact, `through` watermark and open orders, and the host's build; host session only; see [Runner routes](#runner-routes) | `hand runner list` |
+| `POST /api/v1/runners/link` | `RunnerLink`: a one-use `handboard://r#` pairing link and its `expires_at`; host session only; see [Pairing a runner](#pairing-a-runner) | `hand runner link` |
+| `POST /api/v1/runner/pair` | `RunnerPaired`: the runner's cookie; no session needed, peer listener only | `hand runner join` |
+| `GET /api/v1/runner/orders` | the order stream: `hello`, `order` and `beat` events, over SSE; a runner's cookie only | the runner |
+| `POST /api/v1/runner/orders/{id}/result` | `RunnerResult`: the kept answer to an order; a runner's cookie only | the runner |
+| `POST /api/v1/runner/batch` | `RunnerBatch`: the `through` and `kept` watermarks after a batch of events and reports; a runner's cookie only | the runner |
 | `POST /api/v1/gc` | `GCRemoved`: the groups, files and bytes removed, and the files that could not be; see [Old files](#old-files) | the confirm step of the OLD FILES ticket |
 | `POST /api/v1/supervisor/start` | the same `Status` the GET returns, after the start | the console's Start or New session, and the Start strip's harness rows |
 | `POST /api/v1/supervisor/resume` | the same `Status` after the resume | the console's Resume; it clears a resume hold |
@@ -576,6 +582,48 @@ It needs the Companion's own `hand_phone_<fleet id>` cookie and its `X-Hand-CSRF
 
 The call is idempotent: a record that is already gone is success, so two racing calls leave one event, and the later one may answer `401`.
 
+### Pairing a runner
+
+A runner is a second machine that runs attempts for this fleet (see [Runner](vocabulary.md#runner)). It pairs once with a link the host mints, over the same peer listener and the same one-use code as a Companion, with a kind marker so that a code of one kind never pairs the other.
+
+`POST /api/v1/runners/link` takes no body and answers `RunnerLink`: `{"link": "handboard://r#v=1&e=<64 hex>&f=<fleet id>&c=<10 characters>&r=<relay>", "expires_at": "...", "host": "<endpoint id>"}`. It is the host's session only (a paired Companion or a runner gets `403 forbidden`), behind the usual cookie, CSRF and loopback rules, and it needs the iroh sidecar `ready` with a relay, or it is `409 conflict`. The link is a credential: it works once for 5 minutes, and is returned here and nowhere else (not in an event, the database or a log). It names one fleet and no name; the runner picks its own.
+
+`POST /api/v1/runner/pair` redeems it. It needs no cookie and no `X-Hand-CSRF`, answers only a peer that sent its endpoint ID, and shares the pairing limits of `POST /api/v1/pair` (a code works once for 5 minutes, 5 wrong codes in a minute from one endpoint block it, 10 wrong codes cancel every code). Send one `application/json` object under 4 KiB with exactly the keys `code`, `name` and `version`, all strings:
+
+```json
+{"code": "K7QM3-XRD2P", "name": "laptop", "version": "v0.9.0+4fad02cc1234"}
+```
+
+`name` is 1 to 40 lowercase letters, digits, `-` or `_`, and unique in the fleet. `version` is the build the runner runs, the string `hand version` prints with its commit. The board checks the name, the version and the code's kind before it spends the code, so a refused body never burns one. The answer is `RunnerPaired`:
+
+```json
+{"runner": "laptop", "fleet": "f00000000e0aa", "fleet_name": "hand", "cookie_name": "hand_runner_f00000000e0aa", "cookie_value": "7.4d1c…(64 hex characters)", "version": "v0.9.0+4fad02cc1234"}
+```
+
+The device is recorded with kind `runner` and bound to the peer's iroh endpoint ID. The runner keeps `cookie_value` at mode `0600` and sends it as the cookie `cookie_name`; the secret is in this answer only.
+
+- `400 bad_request`: not one JSON object with exactly `code`, `name` and `version`, over 4 KiB, or not `application/json`.
+- `400 bad_name`: a name outside the grammar above.
+- `403 wrong_code`, `code_expired`, `code_used`, `codes_cancelled`, `429 rate_limited`: as for a Companion.
+- `403 wrong_kind`: the code is a Companion's. It counts as a wrong code and is not spent.
+- `403 forbidden`: no endpoint ID, a proxied request, or a code that does not name this fleet.
+- `409 needs_update`: the runner's `version` is not the host's; see below.
+- `409 conflict`: a runner of that name is paired already.
+
+### Runner routes
+
+Every route below answers only to a paired runner on the peer listener, with its cookie `hand_runner_<fleet id>` (`__Host-hand_runner_<fleet id>` behind an HTTPS proxy), from the endpoint that paired. A runner's cookie opens these routes and no other `/api/v1` path; a Companion's cookie or a host session on them is refused (`403 wrong_kind` when it reaches the API, `403 forbidden` on loopback); a runner removed on the host gets `403` with `X-Hand-Error` saying it is no longer paired and naming `hand runner link` and `hand runner join` (`revoked` in the error shape when the request reaches the API), a request with no runner cookie `401 unauthorized`, a request from an endpoint that did not pair `403 forbidden`, and a request on the loopback listener `403 forbidden`. A mutation takes no `X-Hand-CSRF`: the cookie is bound to the peer. A known path with another method is `405` with an `Allow` (`404` for `GET` and `HEAD`).
+
+Every runner request carries `X-Hand-Version`, the runner's build. A host that runs another build answers `409` with `needs_update` and the sentence `this runner is hand V and the host is hand W; run hand update on the older one so both run the same build`, on pairing and on every route here. A request with no header is the same. The runner shows that sentence and stops; nothing falls back to an older behaviour.
+
+`GET /api/v1/runner/orders` is a `text/event-stream`. The first event is `hello`: `{"version": 1, "host": "<build>", "fleet": {"id", "name"}, "runner": "laptop", "through": 12, "beat_ms": 15000, "now": "..."}`; `through` is the host's batch watermark, where the runner resumes. Each open order for this runner follows once as an `order` event, `{"id": "o7", "kind": "...", "body": {...}, "created_at": "..."}`, oldest first, and an order stays open until its result arrives, so a runner that reconnects is sent it again. A `beat` event (empty data) follows every 15 s with nothing else written. The stream marks the runner `connected` and records its version when it opens, re-checks the pairing on every tick, and ends when the runner is removed, when the client closes, and when a write takes longer than twice the beat. `HEAD` answers the headers and starts no stream.
+
+`POST /api/v1/runner/orders/{id}/result` takes one JSON object, `{"result": {...}}`, with `result` itself an object under 64 KiB, and answers `RunnerResult`: `{"order": "o7", "recorded": true, "result": {...}}`. The first result of an order is kept; a repeat from the runner, with the same or another body, is answered `recorded: false` with the kept result, so a retry after a lost answer is safe. An order that is another runner's, or unknown, is `404 not_found`.
+
+`POST /api/v1/runner/batch` moves the runner's events and reports onto the host. Send one JSON object under 1 MiB, `{"items": [...]}`, of at most 500 items; an unknown key is `bad_request`. Each item has a `seq`, the runner's own counter from 1 with no gaps, and a `kind`: `event` (with `name`, `task`, `detail`) or `report` (with `attempt`, `status`, `body`, `next`, as `hand report add` takes them, for an attempt that runs on this runner). The host keeps a watermark `through` per runner. An item at or below it is skipped, so a batch can be sent again whole; the next item must be `through + 1`, and each applied item is one `internal/state` transaction that writes its own event. The answer is `RunnerBatch`: `{"through": 14, "kept": 14, "applied": 2, "rejected": [{"seq": 13, "reason": "..."}]}`. A rejected item is one the host will never take (an unknown attempt, an invalid body); it is listed, writes a `runner.rejected` event, and still moves the watermark, so the runner drops it. A `seq` that skips past `through + 1` is `409 gap` with the host's watermark in `X-Hand-Through`; nothing in that batch is applied, and the runner sends again from `through + 1`.
+
+`GET /api/v1/runners` is the host's list, `{"runners": [{"id", "name", "state", "version", "last_seen", "through", "open_orders", "needs_update"}], "host": "<endpoint id>"}`. `state` is `paired`, `connected` or `unreachable`, and `needs_update` is set when the runner's recorded version is not the host's build. The host's session only; it is `403 forbidden` for a paired Companion and a runner.
+
 ### The fleet list and the features
 
 `GET /api/v1/fleets` and `GET /api/v1/meta` answer on the host, not under a fleet prefix: `/api/v1/fleets`, never `/<fleet id>/api/v1/fleets`. A Companion paired with several fleets holds one `hand_phone_<fleet id>` cookie for each; a client may send all of them in one request over its one iroh connection, and only the host sees them together, as the fleet list needs. The Android app sends only the cookie of the fleet it asks about, `/api/v1/meta` included. Their envelope has no `fleet` and no `cursor`, because they belong to no fleet and have no change stream: a client re-reads them when it opens the fleet list and when a fleet's own stream reports a change.
@@ -849,10 +897,12 @@ Every error is this shape, not an envelope, including a registered fleet whose s
 |---|---|---|
 | `400` | `bad_request` | a query value the endpoint cannot read (`before`, `page`, `status`, `since`, `until`, `from`, `lines`, or a history search's `q`, `who`, `task`, `limit` or `context`, or a links request with no `path`, more than 50, one over 512 bytes or with a NUL, a query that is not valid percent-encoding, or a query over 16 KiB), a window on a file that is not text or past its end, `?raw` or a window on a folder, a mutation body it cannot read, an upload that is not one file in the form field `file`, an attachment that is not an inbox name, or a Phone body the endpoint cannot read, or a skills request with a scope other than `fleet`, `project` or `user`, a project with another scope, an action with `scope: "project"` and no project, a name, `yes`, `source` or `ref` that is over 512 bytes or has a control character, a `propose` or `remove` with no name, an `add` with no source or with a name, a source that is not the bare name of a skill, a `source` or `ref` on another verb, a `yes` on any verb but `sync`, a `name`, `project`, `yes`, `source` or `ref` that starts with a dash, or a `name` that is not a skill name |
 | `400` | `bad_cursor` | `since` is not a cursor this board issued |
-| `400` | `bad_name` | `pair` with a name with a control character, or over 40 characters once trimmed |
+| `400` | `bad_name` | `pair` with a name with a control character, or over 40 characters once trimmed; `runner/pair` with a name outside 1 to 40 lowercase letters, digits, `-` or `_` |
 | `401` | `unauthorized` | no valid board session |
 | `403` | `forbidden` | a paired Companion on a Companion endpoint, a fleet a Companion action names that the session does not prove, a path the document viewer refuses (hidden, outside the fleet folder, not a file or folder, unreadable), a proxy, Funnel, a peer with no `iroh:` device, v1 on a network-address board, `pair` outside the peer listener, `update`, `propose`, `add`, `remove`, a `yes` or the `user` scope of a skills action from a paired Companion (see [Skills](#skills)), or a control or skills request with the board's controls off |
 | `403` | `csrf_required` | a mutation without the session's `X-Hand-CSRF` header, or with a wrong one |
+| `403` | `wrong_kind` | a Companion code on `runner/pair`, or a Companion cookie or host session on a runner route |
+| `403` | `revoked` | a runner route from a runner that is no longer paired |
 | `403` | `wrong_code` | `pair` with a code the board does not hold |
 | `403` | `code_expired` | `pair` with a code older than 5 minutes |
 | `403` | `code_used` | `pair` with a code already redeemed |
@@ -860,6 +910,8 @@ Every error is this shape, not an envelope, including a registered fleet whose s
 | `404` | `not_found` | an unknown route or ref, a document path that does not exist, or an inbox name that is not a regular file in `inbox/` (to read it, or to attach it) |
 | `405` | `method_not_allowed` | a `POST` outside the action paths (except the retired `POST /api/v1/phone/code`, which answers `404`), or any other method; the response's `Allow` names what the path takes |
 | `409` | `conflict` | a skills request while another one runs, a skills command that refuses before it answers rows, `phone/app` while the sidecar is not ready with a relay, a state conflict while reading or acting, or a document that changed while it was opened |
+| `409` | `needs_update` | a runner whose `X-Hand-Version` is not the host's build, on `runner/pair` or any runner route |
+| `409` | `gap` | `runner/batch` with an item past `through + 1`; the host's watermark is in `X-Hand-Through` |
 | `413` | `too_large` | `POST /api/v1/inbox` with a file over 10 MiB, an image over 36 megapixels or a post over 11 MiB; any other v1 action reads at most 64 KiB of JSON and answers `400 bad_request` above that |
 | `429` | `rate_limited` | `pair` after 5 wrong codes from this endpoint in a minute, or `models/refresh` for a list inside its 30-second cooldown |
 | `500` | `internal` | any other failure |
