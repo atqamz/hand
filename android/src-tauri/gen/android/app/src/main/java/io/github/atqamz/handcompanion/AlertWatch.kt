@@ -4,6 +4,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import kotlinx.serialization.json.JsonPrimitive
 
 const val STALE_MS = 30 * 60 * 1000L
@@ -44,6 +47,25 @@ fun notArriving(hosts: List<HostCheck>, zone: TimeZone = TimeZone.getDefault()):
 
 fun noticeLine(hosts: List<HostCheck>, zone: TimeZone = TimeZone.getDefault()): String? =
   notArriving(hosts, zone) ?: lastChecked(hosts, zone)
+
+class AlertWorker(private val create: () -> ExecutorService = Executors::newSingleThreadExecutor) {
+  private var executor = create()
+  private var probe: Future<*>? = null
+
+  fun execute(task: () -> Unit) = executor.execute(task)
+
+  fun replaceIfStuck(): Boolean {
+    val stuck = probe?.isDone == false
+    if (stuck) {
+      executor.shutdownNow()
+      executor = create()
+    }
+    probe = executor.submit {}
+    return stuck
+  }
+
+  fun shutdown() = executor.shutdown()
+}
 
 interface WatchdogEffects {
   fun armWatchdog(delayMs: Long)

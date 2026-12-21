@@ -1,6 +1,8 @@
 package io.github.atqamz.handcompanion
 
 import java.util.TimeZone
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -140,6 +142,25 @@ class AlertWatchTest {
       listOf(Watchdog.AWAKE_EVERY_MS, Watchdog.ASLEEP_EVERY_MS, Watchdog.AWAKE_EVERY_MS),
       time.armed
     )
+  }
+
+  @Test
+  fun aWorkerBlockedSinceTheLastAlarmIsReplacedSoTheRestartRuns() {
+    val worker = AlertWorker()
+    val release = CountDownLatch(1)
+    val ran = CountDownLatch(1)
+    try {
+      worker.execute { runCatching { release.await() } }
+      assertFalse(worker.replaceIfStuck())
+      assertTrue(worker.replaceIfStuck())
+
+      worker.execute { ran.countDown() }
+
+      assertTrue(ran.await(5, TimeUnit.SECONDS))
+    } finally {
+      release.countDown()
+      worker.shutdown()
+    }
   }
 
   private val hosts =
