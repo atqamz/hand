@@ -17,7 +17,7 @@ func seedUsage(t *testing.T, h *harness) int64 {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if _, err := st.AddProject(ctx, "hand", "/r", ""); err != nil {
+	if _, err := st.AddProject(ctx, "hand", filepath.Join(t.TempDir(), "repo"), ""); err != nil {
 		t.Fatal(err)
 	}
 	task, err := st.AddTask(ctx, "hand", "Fix login", "goal")
@@ -133,7 +133,8 @@ func TestTaskShowPrintsUnknownWithoutNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AddProject(ctx, "hand", "/r", ""); err != nil {
+	defer st.Close()
+	if _, err := st.AddProject(ctx, "hand", filepath.Join(t.TempDir(), "repo"), ""); err != nil {
 		t.Fatal(err)
 	}
 	task, err := st.AddTask(ctx, "hand", "No numbers", "goal")
