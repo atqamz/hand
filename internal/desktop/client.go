@@ -1189,6 +1189,9 @@ func (c *HTTPClient) decode(res *http.Response, fleet, path string, out any) (En
 	if err := json.Unmarshal(env.Data, out); err != nil {
 		return Envelope{}, fmt.Errorf("the board's %s data: %v", path, err)
 	}
+	if st, ok := out.(*Status); ok {
+		st.FleetName = env.Fleet.Name
+	}
 	return env, nil
 }
 

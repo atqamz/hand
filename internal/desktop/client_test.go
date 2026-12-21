@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -453,6 +454,26 @@ func TestNewLocalListsAFleetWithoutAToken(t *testing.T) {
 	}
 	if _, err := c.Token("f000000000000"); err == nil || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("unknown fleet token error = %v", err)
+	}
+}
+
+func TestAFleetWhoseNameLookupFailedIsNamedByTheNextStatusRead(t *testing.T) {
+	golden, _ := goldenServer(t)
+	var reads atomic.Int32
+	late := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/api/v1/status") && reads.Add(1) == 1 {
+			http.Error(w, "late", http.StatusServiceUnavailable)
+			return
+		}
+		golden.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(late.Close)
+	c := goldenClient(t, late.URL)
+	c.Known[0].Name = ""
+	a := desktop.New(func() (desktop.ReadModel, error) { return c, nil })
+	a.Boot()
+	if a.Fleet.Name != "golden" || a.Fleets[0].Name != "golden" {
+		t.Fatalf("fleet = %q, rail = %q after %d status reads", a.Fleet.Name, a.Fleets[0].Name, reads.Load())
 	}
 }
 
