@@ -28,6 +28,7 @@ import (
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
+	tokenusage "github.com/atqamz/hand/internal/usage"
 )
 
 const (
@@ -100,6 +101,7 @@ type Board struct {
 	artifacts  artifactCache
 	links      linkSet
 	versions   sharedVersion
+	usageCache tokenusage.Cache
 	computed   atomic.Int64
 	boot       int64
 }

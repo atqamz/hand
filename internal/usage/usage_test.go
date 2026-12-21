@@ -12,6 +12,41 @@ import (
 	tokenusage "github.com/atqamz/hand/internal/usage"
 )
 
+func TestCacheReusesTheSessionAndForgetsAnEndedAttempt(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".claude", "projects", "-fleet")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	session := "33333333-3333-4333-8333-333333333333"
+	line := `{"type":"assistant","timestamp":"2026-09-26T00:00:00Z","message":{"id":"m1","model":"sonnet","stop_reason":"end_turn","usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0},"content":[{"type":"text","text":"x"}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, session+".jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rd := &transcript.Reader{Paths: transcript.Paths{Claude: filepath.Join(home, ".claude")}}
+	getenv := func(k string) string {
+		if k == "HOME" {
+			return home
+		}
+		return ""
+	}
+	a := state.Attempt{ID: 7, TaskID: 1, Harness: "claude", Status: state.AttemptRunning, Argv: []string{"claude", "--session-id", session}}
+	var cache tokenusage.Cache
+	got := cache.Attempt(context.Background(), rd, getenv, home, a)
+	if got.Input != 10 {
+		t.Fatalf("usage = %+v, want input 10", got)
+	}
+	noArgv := a
+	noArgv.Argv = nil
+	if got := cache.Attempt(context.Background(), rd, getenv, home, noArgv); got.Input != 10 {
+		t.Fatalf("cached usage = %+v, want input 10", got)
+	}
+	cache.Forget(rd, nil)
+	if got := rd.Usage("claude", session); got.Known() {
+		t.Fatalf("reader kept usage %+v after Forget", got)
+	}
+}
+
 func TestAttemptFindsOMPUsageUnderTheWorktreeAgentFolder(t *testing.T) {
 	wt := t.TempDir()
 	real, err := filepath.EvalSymlinks(wt)

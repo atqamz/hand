@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/atqamz/hand/internal/harness"
@@ -18,24 +19,31 @@ func argvValue(argv []string, flag string) string {
 	return ""
 }
 
-func Attempt(ctx context.Context, rd *transcript.Reader, getenv func(string) string, home string, a state.Attempt) transcript.Usage {
-	if rd == nil {
-		return transcript.Usage{}
-	}
+type session struct {
+	harness string
+	id      string
+	dir     string
+}
+
+type Cache struct {
+	mu       sync.Mutex
+	sessions map[int64]session
+}
+
+func resolveAttempt(a state.Attempt, getenv func(string) string, home string) (session, bool) {
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}
-	var id, dir string
-	dir = home
+	s := session{harness: a.Harness, dir: home}
 	switch a.Harness {
 	case "claude":
-		id = argvValue(a.Argv, "--session-id")
+		s.id = argvValue(a.Argv, "--session-id")
 	case "opencode":
-		id = argvValue(a.Argv, "--session")
+		s.id = argvValue(a.Argv, "--session")
 	case "commandcode", "omp":
 		created, err := time.Parse(time.RFC3339Nano, a.CreatedAt)
 		if err != nil || len(a.Argv) == 0 {
-			return transcript.Usage{}
+			return session{}, false
 		}
 		wd := a.Worktree
 		if real, err := filepath.EvalSymlinks(wd); err == nil {
@@ -44,18 +52,73 @@ func Attempt(ctx context.Context, rd *transcript.Reader, getenv func(string) str
 		marker := a.Argv[len(a.Argv)-1]
 		since := created.Truncate(time.Second)
 		if a.Harness == "commandcode" {
-			id, _ = harness.CommandCodeSession(harness.CommandCodeHome(getenv), wd, since, marker)
+			s.id, _ = harness.CommandCodeSession(harness.CommandCodeHome(getenv), wd, since, marker)
 		} else {
-			dir = harness.OmpAgent(getenv, a.Worktree)
-			id, _ = harness.OmpSession(dir, wd, since, marker)
+			s.dir = harness.OmpAgent(getenv, a.Worktree)
+			s.id, _ = harness.OmpSession(s.dir, wd, since, marker)
 		}
 	default:
+		return session{}, false
+	}
+	return s, s.id != ""
+}
+
+func Attempt(ctx context.Context, rd *transcript.Reader, getenv func(string) string, home string, a state.Attempt) transcript.Usage {
+	if rd == nil {
 		return transcript.Usage{}
 	}
-	if id == "" {
+	s, ok := resolveAttempt(a, getenv, home)
+	if !ok {
 		return transcript.Usage{}
 	}
-	return read(ctx, rd, a.Harness, id, dir, !a.Live())
+	return read(ctx, rd, s.harness, s.id, s.dir, !a.Live())
+}
+
+func (c *Cache) Attempt(ctx context.Context, rd *transcript.Reader, getenv func(string) string, home string, a state.Attempt) transcript.Usage {
+	if rd == nil {
+		return transcript.Usage{}
+	}
+	c.mu.Lock()
+	s, ok := c.sessions[a.ID]
+	c.mu.Unlock()
+	if !ok {
+		s, ok = resolveAttempt(a, getenv, home)
+		if ok {
+			c.mu.Lock()
+			if c.sessions == nil {
+				c.sessions = map[int64]session{}
+			}
+			c.sessions[a.ID] = s
+			c.mu.Unlock()
+		}
+	}
+	if !ok {
+		return transcript.Usage{}
+	}
+	return read(ctx, rd, s.harness, s.id, s.dir, !a.Live())
+}
+
+func (c *Cache) Forget(rd *transcript.Reader, live []state.Attempt) {
+	ids := make(map[int64]bool, len(live))
+	for _, a := range live {
+		ids[a.ID] = true
+	}
+	var dropped []session
+	c.mu.Lock()
+	for id, s := range c.sessions {
+		if ids[id] {
+			continue
+		}
+		dropped = append(dropped, s)
+		delete(c.sessions, id)
+	}
+	c.mu.Unlock()
+	if rd == nil {
+		return
+	}
+	for _, s := range dropped {
+		rd.Forget(s.harness, s.id)
+	}
 }
 
 func Supervisor(ctx context.Context, rd *transcript.Reader, getenv func(string) string, home string, sup state.Supervisor) transcript.Usage {

@@ -9,7 +9,6 @@ import (
 
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
-	tokenusage "github.com/atqamz/hand/internal/usage"
 )
 
 type version struct {
@@ -114,6 +113,17 @@ func (b *Board) dropVersions() {
 	s.mu.Unlock()
 }
 
+func (b *Board) attemptUsage(ctx context.Context, a state.Attempt) transcript.Usage {
+	if b.o.Transcript == nil {
+		return transcript.Usage{}
+	}
+	getenv := b.o.Harness.Getenv
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	return b.usageCache.Attempt(ctx, b.o.Transcript, getenv, b.o.Home, a)
+}
+
 func (b *Board) version(ctx context.Context) (version, error) {
 	v := version{models: b.refresh.done.Load(), boot: b.boot, day: b.now().Format(time.DateOnly)}
 	var err error
@@ -191,18 +201,15 @@ func (b *Board) version(ctx context.Context) (version, error) {
 		return v, err
 	}
 	if b.o.Transcript != nil {
-		getenv := b.o.Harness.Getenv
-		if getenv == nil {
-			getenv = func(string) string { return "" }
-		}
 		uctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		for _, a := range live {
-			u := tokenusage.Attempt(uctx, b.o.Transcript, getenv, b.o.Home, a)
+			u := b.attemptUsage(uctx, a)
 			h := fnv.New64a()
 			_, _ = fmt.Fprintf(h, "%d\x00%d\x00%d\x00%d\x00%d\x00", a.ID, u.Input, u.CacheWrite, u.CacheRead, u.Output)
 			v.liveUsage += h.Sum64()
 		}
 		cancel()
+		b.usageCache.Forget(b.o.Transcript, live)
 	}
 	signals, err := b.signals(ctx, live)
 	if err != nil {

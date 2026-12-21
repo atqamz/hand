@@ -135,6 +135,63 @@ func TestTaskShowPrintsUsage(t *testing.T) {
 	}
 }
 
+func TestAttemptStopStoresUsageThatSurvivesTranscriptRemoval(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	fx.start()
+	ctx := context.Background()
+	ro, err := state.OpenRead(filepath.Join(fx.h.home, "hand.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := ro.Attempt(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ro.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var session string
+	for i, arg := range a.Argv {
+		if arg == "--session-id" && i+1 < len(a.Argv) {
+			session = a.Argv[i+1]
+		}
+	}
+	if session == "" {
+		t.Fatalf("attempt argv = %q, want a --session-id", a.Argv)
+	}
+	wt := fx.h.worktree("t1-a1")
+	transcriptPath := filepath.Join(fx.h.vars["HOME"], ".claude", "projects", nonAlnum.ReplaceAllString(wt, "-"), session+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcriptPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","timestamp":"2026-09-26T00:00:00Z","message":{"id":"m1","model":"sonnet","stop_reason":"end_turn","usage":{"input_tokens":7,"cache_creation_input_tokens":1,"cache_read_input_tokens":2,"output_tokens":3},"content":[{"type":"text","text":"x"}]}}` + "\n"
+	if err := os.WriteFile(transcriptPath, []byte(line+line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const wantRow = "a1,worker,sonnet,7,1,2,3,13"
+	const wantShow = `usage: "13 (input 7, cache write 1, cache read 2, output 3)"`
+	if out := fx.h.ok("usage"); !hasUsageRow(out, wantRow) {
+		t.Fatalf("usage before stop = %q, want row %q", out, wantRow)
+	}
+	if out := fx.h.ok("task", "show", "t1"); !strings.Contains(out, wantShow) {
+		t.Fatalf("task show before stop = %q, want %q", out, wantShow)
+	}
+	fx.h.ok("attempt", "stop", "a1")
+	if err := os.Remove(transcriptPath); err != nil {
+		t.Fatal(err)
+	}
+	if out := fx.h.ok("usage"); !hasUsageRow(out, wantRow) {
+		t.Fatalf("usage after stop and transcript removal = %q, want row %q", out, wantRow)
+	}
+	if out := fx.h.ok("task", "show", "t1"); !strings.Contains(out, wantShow) {
+		t.Fatalf("task show after stop and transcript removal = %q, want %q", out, wantShow)
+	}
+	if out := fx.h.ok("usage", "--by", "role"); !hasUsageRow(out, "worker,7,1,2,3,13") {
+		t.Fatalf("usage by role after stop = %q, want worker,7,1,2,3,13", out)
+	}
+}
+
 func TestUsageShowsUnknownForEndedRunsWithoutNumbers(t *testing.T) {
 	h := newHarness(t)
 	h.ok("init")
