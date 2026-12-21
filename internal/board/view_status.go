@@ -106,6 +106,9 @@ func (b *Board) buildSupervisor(ctx context.Context, q url.Values) (supervisorVi
 			}
 			if found {
 				resumable = started
+				if sup.ResumeHold == "" {
+					sup.ResumeHold = started.ResumeHold
+				}
 				if started.Switching() {
 					v.Drop, v.DropRef = started.SwitchText(), state.SupervisorRef(started.ID)
 				}

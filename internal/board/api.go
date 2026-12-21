@@ -2466,7 +2466,7 @@ func apiSupervisor(v supervisorView, pressed int64) *APISupervisor {
 		Held:      v.Held,
 		Reason:    Scrub(v.Sup.Reason),
 	}
-	if v.Sup.Interrupted() && !v.Sup.Live() {
+	if !v.Sup.Live() {
 		out.ResumeHold = v.Sup.ResumeHold
 	}
 	if v.Blocked {

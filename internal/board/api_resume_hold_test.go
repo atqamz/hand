@@ -47,4 +47,24 @@ func TestAHeldSupervisorCarriesItsReasonAndAHeldResumeItem(t *testing.T) {
 	if resume == nil || resume.Word != "HELD" || resume.Title != "The supervisor is held: it "+state.ResumeHoldLine {
 		t.Fatalf("resume item = %+v", resume)
 	}
+	failed, err := fx.st.AddSupervisor(ctx, state.SupervisorSpec{Harness: first.Harness, Model: first.Model, Effort: first.Effort, Argv: first.Argv, Session: first.Session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.EndSupervisor(ctx, failed.ID, state.AttemptFailed, "terminal create refused"); err != nil {
+		t.Fatal(err)
+	}
+	_, after := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if after.Supervisor == nil || after.Supervisor.ResumeHold != state.ResumeHoldLine || !after.Supervisor.Resumable {
+		t.Fatalf("after a failed Resume = %+v, want the hold kept and Resume offered", after.Supervisor)
+	}
+	resume = nil
+	for i := range after.Needs.Items {
+		if after.Needs.Items[i].Kind == "resume" {
+			resume = &after.Needs.Items[i]
+		}
+	}
+	if resume == nil || resume.Word != "HELD" {
+		t.Fatalf("resume item after a failed Resume = %+v", resume)
+	}
 }
