@@ -348,8 +348,10 @@ func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, 
 				note += " " + r.supervisorRecovery(ctx, st, last)
 			}
 			sent := detached(ctx, func(ctx context.Context) error { return c.Prompt(ctx, sup.PaneID, sup.TerminalID, note) })
-			if err := st.NoteSupervisor(ctx, sup.ID, "resumed", "continues "+state.SupervisorRef(origin)); err != nil {
-				r.warn("could not record the resume: " + err.Error())
+			if sent == nil {
+				if err := st.NoteSupervisor(ctx, sup.ID, "resumed", "continues "+state.SupervisorRef(origin)); err != nil {
+					r.warn("could not record the resume: " + err.Error())
+				}
 			}
 			if spec.Harness == "opencode" {
 				r.checkNote(ctx, st, sup, argv, note, sent, last, spec)

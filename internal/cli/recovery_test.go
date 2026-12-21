@@ -182,3 +182,18 @@ func TestACleanResumeAfterARebootIsNotHeld(t *testing.T) {
 		t.Fatalf("a crash after a finished turn held the supervisor: %q", sup.ResumeHold)
 	}
 }
+
+func TestARefusedResumePromptRecordsNoFinishedTurnEvidence(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	startClaudeSupervisor(h)
+	rt.srv.SetGeneration("gen-2")
+	has(t, "show", h.ok("supervisor", "show"), "status: interrupted")
+	rt.mu.Lock()
+	rt.promptFail, rt.promptFails = "agent_not_ready", 100
+	rt.mu.Unlock()
+	h.ok("supervisor", "resume")
+	st := openStore(t, h)
+	if got, _ := st.EventsAfter(context.Background(), 0, []string{"supervisor.resumed"}, 10); len(got) != 0 {
+		t.Fatalf("a refused resume prompt recorded %d resumed events", len(got))
+	}
+}
