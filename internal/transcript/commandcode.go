@@ -24,6 +24,7 @@ type commandCodeBlock struct {
 func (s *session) commandCodeLine(line []byte) {
 	var rec struct {
 		Type      string `json:"type"`
+		ID        string `json:"id"`
 		Timestamp string `json:"timestamp"`
 		Model     string `json:"model"`
 		Effort    string `json:"effort"`
@@ -31,6 +32,7 @@ func (s *session) commandCodeLine(line []byte) {
 			Input      int64 `json:"inputTokens"`
 			CacheRead  int64 `json:"cacheReadTokens"`
 			CacheWrite int64 `json:"cacheWriteTokens"`
+			Output     int64 `json:"outputTokens"`
 		} `json:"usage"`
 		Message struct {
 			Role    string          `json:"role"`
@@ -72,6 +74,9 @@ func (s *session) commandCodeLine(line []byte) {
 			}
 			if u := rec.Usage; u != nil && u.Input+u.CacheRead+u.CacheWrite > 0 {
 				s.status.Context = u.Input + u.CacheRead + u.CacheWrite
+			}
+			if u := rec.Usage; u != nil && u.Input+u.CacheRead+u.CacheWrite+u.Output > 0 {
+				s.addUsage(rec.ID, Usage{Input: u.Input, CacheWrite: u.CacheWrite, CacheRead: u.CacheRead, Output: u.Output})
 			}
 			s.reply(text, rec.Timestamp, len(calls) == 0)
 			for _, b := range calls {

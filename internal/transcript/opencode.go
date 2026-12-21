@@ -126,6 +126,9 @@ func (r *Reader) export(ctx context.Context, id, dir string) (session, error) {
 		if t := cmp.Or(m.Tokens, m.Info.Tokens); role == "assistant" && t != nil && t.Input+t.Cache.Read+t.Cache.Write > 0 {
 			fresh.status.Context = t.Input + t.Cache.Read + t.Cache.Write
 		}
+		if t := cmp.Or(m.Tokens, m.Info.Tokens); role == "assistant" && t != nil && t.Input+t.Cache.Read+t.Cache.Write+t.Output+t.Reasoning > 0 {
+			fresh.usage = fresh.usage.Add(Usage{Input: t.Input, CacheWrite: t.Cache.Write, CacheRead: t.Cache.Read, Output: t.Output + t.Reasoning})
+		}
 		at := time.UnixMilli(created).UTC().Format("2006-01-02T15:04:05.000Z")
 		switch role {
 		case "user":
@@ -281,8 +284,10 @@ type exportMessage struct {
 }
 
 type exportTokens struct {
-	Input int64 `json:"input"`
-	Cache struct {
+	Input     int64 `json:"input"`
+	Output    int64 `json:"output"`
+	Reasoning int64 `json:"reasoning"`
+	Cache     struct {
 		Read  int64 `json:"read"`
 		Write int64 `json:"write"`
 	} `json:"cache"`
