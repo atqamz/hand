@@ -59,7 +59,7 @@ type ReadModel interface {
 	DocWindow(ctx context.Context, fleet, path string, from int) (DocWindow, error)
 	DocBytes(ctx context.Context, fleet, path string) ([]byte, error)
 	DocStream(ctx context.Context, fleet, path string, dst io.Writer) (int64, error)
-	AnswerDecision(ctx context.Context, fleet, ref, choice, note string, attachments []string) (Answered, error)
+	AnswerDecision(ctx context.Context, fleet, ref, choice string, choices []string, note string, attachments []string) (Answered, error)
 	AckReport(ctx context.Context, fleet, ref string) (Acked, error)
 	SendMessage(ctx context.Context, fleet, text string, attachments []string) (Sent, error)
 	UploadInbox(ctx context.Context, fleet, name string, body []byte) (InboxFile, error)
@@ -729,13 +729,14 @@ func (c *HTTPClient) forget(fleet, path string) {
 
 type answerRequest struct {
 	Choice      string   `json:"choice"`
+	Choices     []string `json:"choices,omitempty"`
 	Note        string   `json:"note"`
 	Attachments []string `json:"attachments,omitempty"`
 }
 
-func (c *HTTPClient) AnswerDecision(ctx context.Context, fleet, ref, choice, note string, attachments []string) (Answered, error) {
+func (c *HTTPClient) AnswerDecision(ctx context.Context, fleet, ref, choice string, choices []string, note string, attachments []string) (Answered, error) {
 	var out DecisionDetail
-	env, err := c.post(ctx, fleet, "/decision/"+url.PathEscape(ref)+"/answer", answerRequest{Choice: choice, Note: note, Attachments: attachments}, &out)
+	env, err := c.post(ctx, fleet, "/decision/"+url.PathEscape(ref)+"/answer", answerRequest{Choice: choice, Choices: choices, Note: note, Attachments: attachments}, &out)
 	return Answered{DecisionDetail: out, Warn: env.Warn, Receipt: env.Receipt}, err
 }
 

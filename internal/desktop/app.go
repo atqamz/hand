@@ -160,15 +160,16 @@ type App struct {
 	noticeError   bool
 	answerRef     string
 
-	AnswerChoice string
-	AnswerNote   string
-	answerPics   []chip
-	answerSay    string
-	answerWhy    string
-	answerGen    int
-	ActionErr    string
-	ActionWarn   bool
-	OpenErr      string
+	AnswerChoice  string
+	AnswerChoices []string
+	AnswerNote    string
+	answerPics    []chip
+	answerSay     string
+	answerWhy     string
+	answerGen     int
+	ActionErr     string
+	ActionWarn    bool
+	OpenErr       string
 
 	Chips      []chip
 	chipSeq    int
@@ -1139,13 +1140,17 @@ func (a *App) Answer() {
 		return
 	}
 	choice, note := a.AnswerChoice, a.AnswerNote
+	var choices []string
+	if a.Decision.Decision.Multi {
+		choice, choices = "", a.selectedChoices()
+	}
 	names, busy, broken := a.answerPicNames()
 	if busy || broken {
 		a.answerSay = "Wait for the pictures to attach, or remove the one that failed."
 		a.answerWhy = a.answerSay
 		return
 	}
-	if a.answerNeedsNote(choice, note) {
+	if a.answerNeedsNote(choice, choices, note) {
 		a.receipt = noteRequiredText
 		a.receiptKey = "answer:" + ref
 		a.focusNote = true
@@ -1164,7 +1169,11 @@ func (a *App) Answer() {
 		if ans.Decision.Ref != "" {
 			a.Decision = ans.DecisionDetail
 		}
-		a.markSent(ref, "", sentLabel(choice))
+		sent := choice
+		if len(choices) > 0 {
+			sent = strings.Join(choices, "; ")
+		}
+		a.markSent(ref, "", sentLabel(sent))
 		a.showReceipt(ans.Receipt, ans.Warn, "answer:"+ref)
 	}
 	status := func(st Status) {
@@ -1199,7 +1208,7 @@ func (a *App) Answer() {
 		a.ActionWarn = true
 	}
 	fetch := func() {
-		ans, err := model.AnswerDecision(ctx, fleet, ref, choice, note, names)
+		ans, err := model.AnswerDecision(ctx, fleet, ref, choice, choices, note, names)
 		if err != nil {
 			cancel()
 			if post == nil {

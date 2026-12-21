@@ -15,7 +15,7 @@ type Choice struct {
 	Picture     func()
 }
 
-func ChoiceList(c *ui.Context, k Colors, choices []Choice) (picked string) {
+func ChoiceList(c *ui.Context, k Colors, choices []Choice, multi bool) (picked string) {
 	if len(choices) == 0 {
 		return ""
 	}
@@ -35,7 +35,11 @@ func ChoiceList(c *ui.Context, k Colors, choices []Choice) (picked string) {
 				row.Cursor(ui.CursorPointer)
 			}
 			row.Children(func() {
-				circle := ui.Row(c).Size(24, 24).Radius(RadiusPill).
+				shape := float32(RadiusPill)
+				if multi {
+					shape = float32(RadiusSM)
+				}
+				circle := ui.Row(c).Size(24, 24).Radius(shape).
 					Justify(ui.Center).AlignItems(ui.Center)
 				fg := k.Muted
 				if choice.Picked {

@@ -330,9 +330,9 @@ func (r *Router) DocStream(ctx context.Context, fleet, path string, dst io.Write
 	return route(r, fleet, func(m ReadModel) (int64, error) { return m.DocStream(ctx, fleet, path, dst) })
 }
 
-func (r *Router) AnswerDecision(ctx context.Context, fleet, ref, choice, note string, attachments []string) (Answered, error) {
+func (r *Router) AnswerDecision(ctx context.Context, fleet, ref, choice string, choices []string, note string, attachments []string) (Answered, error) {
 	return route(r, fleet, func(m ReadModel) (Answered, error) {
-		return m.AnswerDecision(ctx, fleet, ref, choice, note, attachments)
+		return m.AnswerDecision(ctx, fleet, ref, choice, choices, note, attachments)
 	})
 }
 

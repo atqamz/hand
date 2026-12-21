@@ -46,11 +46,17 @@ func (a *App) markSent(ref, digest, label string) {
 }
 
 func sentLabel(choice string) string {
-	head, _, _ := strings.Cut(strings.TrimSpace(choice), ".")
-	if head = strings.TrimSpace(head); head == "" {
+	var heads []string
+	for _, part := range strings.Split(choice, "; ") {
+		head, _, _ := strings.Cut(strings.TrimSpace(part), ".")
+		if head = strings.TrimSpace(head); head != "" {
+			heads = append(heads, head)
+		}
+	}
+	if len(heads) == 0 {
 		return "answer"
 	}
-	return head
+	return strings.Join(heads, ", ")
 }
 
 func (a *App) sentNeed(n Need) (string, bool) {
@@ -569,7 +575,7 @@ func (a *App) railHints(c *ui.Context, k kit.Colors, items []Need, open string) 
 		hints = append(hints, hint{"A", "A", "mark read"})
 	}
 	switch {
-	case isOpen && focus.Kind == "decision" && a.AnswerChoice != "":
+	case isOpen && focus.Kind == "decision" && (a.AnswerChoice != "" || len(a.AnswerChoices) > 0):
 		hints = append(hints, hint{"Enter", "Enter", "send"})
 	case isOpen:
 		hints = append(hints, hint{"Enter", "Enter", "close"})
@@ -826,7 +832,7 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 	case need.Kind == "report" && keyTicketRead.pressed(c):
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
-	case a.AnswerChoice == "" && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
+	case a.AnswerChoice == "" && len(a.AnswerChoices) == 0 && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
 		if open == needKey(need) {
 			a.toggleNeed(open, needKey(items[0]), true)
 		} else if a.needOpens(need) {
@@ -1677,7 +1683,22 @@ func (a *App) needReadError(c *ui.Context, p palette, key, msg string, retry fun
 	})
 }
 
-func (a *App) pickChoice(value string, options []Option) {
+func (a *App) pickChoice(value string, options []Option, multi bool) {
+	if multi {
+		if slices.Contains(a.AnswerChoices, value) {
+			a.AnswerChoices = slices.DeleteFunc(a.AnswerChoices, func(v string) bool { return v == value })
+		} else {
+			a.AnswerChoices = append(a.AnswerChoices, value)
+		}
+		for _, o := range options {
+			if o.Value == value {
+				chosen := slices.Contains(a.AnswerChoices, value)
+				a.focusSend, a.focusNote = !(o.Other && chosen), o.Other && chosen
+				return
+			}
+		}
+		return
+	}
 	a.AnswerChoice = value
 	for _, o := range options {
 		if o.Value == value {
@@ -1687,13 +1708,26 @@ func (a *App) pickChoice(value string, options []Option) {
 	}
 }
 
-func (a *App) answerNeedsNote(choice, note string) bool {
+func (a *App) selectedChoices() []string {
+	var out []string
+	for _, o := range a.Decision.Options {
+		if slices.Contains(a.AnswerChoices, o.Value) {
+			out = append(out, o.Value)
+		}
+	}
+	return out
+}
+
+func (a *App) answerNeedsNote(choice string, choices []string, note string) bool {
 	if strings.TrimSpace(note) != "" {
 		return false
 	}
+	if len(choices) == 0 && choice != "" {
+		choices = []string{choice}
+	}
 	for _, o := range a.Decision.Options {
-		if o.Value == choice {
-			return o.Other
+		if o.Other && slices.Contains(choices, o.Value) {
+			return true
 		}
 	}
 	return false
@@ -1704,9 +1738,16 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		a.answeredDecision(c, k, p, d)
 		return
 	}
+	multi := d.Decision.Multi
+	selected := []string(nil)
+	if multi {
+		selected = a.selectedChoices()
+	} else if a.AnswerChoice != "" {
+		selected = []string{a.AnswerChoice}
+	}
 	other := false
 	for _, o := range d.Options {
-		if a.AnswerChoice == o.Value && o.Other {
+		if slices.Contains(selected, o.Value) && o.Other {
 			other = true
 		}
 	}
@@ -1716,12 +1757,12 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 			options = append(options, kit.Choice{
 				Value: o.Value, Key: o.Key, Label: shownText(o.Label), Note: shownText(o.Note),
 				Recommended: o.Recommended, Long: o.Long,
-				Picked: a.AnswerChoice == o.Value, Disabled: a.Busy,
+				Picked: slices.Contains(selected, o.Value), Disabled: a.Busy,
 				Picture: a.optionPicture(c, o),
 			})
 		}
-		if picked := kit.ChoiceList(c, k, options); picked != "" && !a.Busy {
-			a.pickChoice(picked, d.Options)
+		if picked := kit.ChoiceList(c, k, options, multi); picked != "" && !a.Busy {
+			a.pickChoice(picked, d.Options, multi)
 		}
 	}
 	placeholder := "Your answer"
@@ -1792,11 +1833,11 @@ func (a *App) choiceKeys(c *ui.Context, d DecisionDetail) {
 			continue
 		}
 		if c.Shortcut(0, key) || shifted && c.Shortcut(ui.Shift, key) {
-			a.pickChoice(o.Value, d.Options)
+			a.pickChoice(o.Value, d.Options, d.Decision.Multi)
 			break
 		}
 	}
-	if a.AnswerChoice != "" && c.Shortcut(0, ui.KeyEnter) {
+	if (a.AnswerChoice != "" || len(a.AnswerChoices) > 0) && c.Shortcut(0, ui.KeyEnter) {
 		a.Answer()
 	}
 }
