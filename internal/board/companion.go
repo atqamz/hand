@@ -35,6 +35,9 @@ const (
 	pairWait      = 20 * time.Second
 	appLinkMax    = 213
 	appLinkHead   = "handboard://c#"
+	runnerHead    = "handboard://r#"
+	kindRunner    = "runner"
+	runnerCookie  = "hand_runner"
 	appCodeLen    = 10
 )
 
@@ -50,6 +53,7 @@ type pairCode struct {
 	until  time.Time
 	used   bool
 	fleets []string
+	kind   string
 }
 
 type Redeemed struct {
@@ -113,6 +117,7 @@ const (
 	pairUsed
 	pairBurned
 	pairBlocked
+	pairKind
 )
 
 type session struct {
@@ -313,16 +318,20 @@ func normCode(s string) string {
 }
 
 func (b *Board) mint(now time.Time, fleets []string) (string, time.Time) {
+	return b.mintKind(now, "", fleets)
+}
+
+func (b *Board) mintKind(now time.Time, kind string, fleets []string) (string, time.Time) {
 	code, until := newCode(), now.Add(pairLife)
 	b.companions.mu.Lock()
 	defer b.companions.mu.Unlock()
 	b.companions.prune(now)
 	for c, v := range b.companions.codes {
-		if !v.used && !now.After(v.until) {
+		if v.kind == kind && !v.used && !now.After(v.until) {
 			delete(b.companions.codes, c)
 		}
 	}
-	b.companions.codes[code] = pairCode{until: until, fleets: slices.Clone(fleets)}
+	b.companions.codes[code] = pairCode{until: until, fleets: slices.Clone(fleets), kind: kind}
 	return code, until
 }
 
@@ -332,7 +341,7 @@ func (b *Board) showing(now time.Time) (string, pairCode, bool) {
 	var code string
 	var live pairCode
 	for c, v := range b.companions.codes {
-		if !v.used && !now.After(v.until) && (code == "" || v.until.After(live.until)) {
+		if v.kind == "" && !v.used && !now.After(v.until) && (code == "" || v.until.After(live.until)) {
 			code, live = c, v
 		}
 	}
@@ -359,6 +368,10 @@ func (p *companions) burn() {
 }
 
 func (b *Board) redeem(addr, typed string, now time.Time) (pairResult, []string) {
+	return b.redeemKind(addr, typed, "", now)
+}
+
+func (b *Board) redeemKind(addr, typed, kind string, now time.Time) (pairResult, []string) {
 	p := &b.companions
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -377,7 +390,8 @@ func (b *Board) redeem(addr, typed string, now time.Time) (pairResult, []string)
 		}
 	}
 	entry, found := p.codes[hit]
-	if found && !entry.used && !now.After(entry.until) {
+	live := found && !entry.used && !now.After(entry.until)
+	if live && entry.kind == kind {
 		entry.used = true
 		p.codes[hit] = entry
 		p.fails = 0
@@ -399,6 +413,8 @@ func (b *Board) redeem(addr, typed string, now time.Time) (pairResult, []string)
 		return pairWrong, nil
 	case entry.used:
 		return pairUsed, nil
+	case live:
+		return pairKind, nil
 	}
 	return pairExpired, nil
 }
@@ -502,6 +518,7 @@ var pairFailure = map[pairResult]struct {
 	pairUsed:    {http.StatusForbidden, "code_used", "That code was already used. A code works once. Show a new link in the Hand window on the host."},
 	pairBurned:  {http.StatusForbidden, "codes_cancelled", "Too many wrong codes. Every code was cancelled. Show a new link in the Hand window on the host."},
 	pairBlocked: {http.StatusTooManyRequests, "rate_limited", "Too many wrong codes from this Companion. Wait a minute, then try again."},
+	pairKind:    {http.StatusForbidden, "wrong_kind", "That code is for another kind of device. A Companion pairs with the link on the Companion page of the Hand window; a runner pairs with `hand runner link` on the host."},
 }
 
 func (b *Board) pairFleet(ctx context.Context, rd *Redeemed, id string) (Paired, error) {
@@ -551,11 +568,19 @@ func (b *Board) pairSet(r *http.Request, set []string, name string) (*Redeemed, 
 }
 
 func appLink(endpoint, relay, fleet, code, name string) (string, error) {
+	return pairLink(appLinkHead, endpoint, relay, fleet, code, name)
+}
+
+func runnerLink(endpoint, relay, fleet, code string) (string, error) {
+	return pairLink(runnerHead, endpoint, relay, fleet, code, "")
+}
+
+func pairLink(head, endpoint, relay, fleet, code, name string) (string, error) {
 	code = strings.ReplaceAll(code, "-", "")
 	if !appIDre.MatchString(endpoint) || !state.FleetID.MatchString(fleet) || len(code) != appCodeLen || !appCodeRe.MatchString(code) {
 		return "", errAppLink
 	}
-	link := appLinkHead + "v=1&e=" + endpoint + "&f=" + fleet + "&c=" + code
+	link := head + "v=1&e=" + endpoint + "&f=" + fleet + "&c=" + code
 	if !publicRelay(relay) {
 		if !appRelay(relay) {
 			return "", errAppLink
