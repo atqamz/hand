@@ -231,8 +231,14 @@ func TestUsageCountsAResumedSupervisorSessionOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := h.ok("usage", "--by", "role")
-	if !hasUsageRow(out, "supervisor,150,0,0,0,150") {
-		t.Fatalf("usage by role = %q, want supervisor,150,0,0,0,150", out)
+	var supervisors []string
+	for _, line := range strings.Split(out, "\n") {
+		if row := strings.TrimSpace(line); strings.HasPrefix(row, "supervisor,") {
+			supervisors = append(supervisors, row)
+		}
+	}
+	if len(supervisors) != 1 || supervisors[0] != "supervisor,150,0,0,0,150" {
+		t.Fatalf("usage by role = %q, want one supervisor row supervisor,150,0,0,0,150", out)
 	}
 }
 

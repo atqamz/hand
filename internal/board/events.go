@@ -195,12 +195,14 @@ func (b *Board) version(ctx context.Context) (version, error) {
 		if getenv == nil {
 			getenv = func(string) string { return "" }
 		}
+		uctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		for _, a := range live {
-			u := tokenusage.Attempt(ctx, b.o.Transcript, getenv, b.o.Home, a)
+			u := tokenusage.Attempt(uctx, b.o.Transcript, getenv, b.o.Home, a)
 			h := fnv.New64a()
 			_, _ = fmt.Fprintf(h, "%d\x00%d\x00%d\x00%d\x00%d\x00", a.ID, u.Input, u.CacheWrite, u.CacheRead, u.Output)
 			v.liveUsage += h.Sum64()
 		}
+		cancel()
 	}
 	signals, err := b.signals(ctx, live)
 	if err != nil {
