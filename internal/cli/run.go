@@ -38,7 +38,7 @@ func init() {
 
 func cmdRun(r *runner, args []string) error {
 	fs := flags("run")
-	slot := fs.String("slot", "heavy", "slot name from routing.json")
+	slot := fs.String("slot", "heavy", "slot name from the fleet home's routing.json, read once at start")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -96,10 +96,17 @@ func cmdRun(r *runner, args []string) error {
 
 func runSlots(r *runner) (map[string]int, error) {
 	def := map[string]int{"heavy": 1}
-	if r.home == "" {
+	home := r.home
+	if home == "" {
+		var err error
+		if home, err = worktreeHome(r.env.Getenv, r.getwd); err != nil {
+			return nil, err
+		}
+	}
+	if home == "" {
 		return def, nil
 	}
-	p, err := harness.LoadPolicy(r.home)
+	p, err := harness.LoadPolicy(home)
 	if errors.Is(err, os.ErrNotExist) {
 		return def, nil
 	}
@@ -110,6 +117,43 @@ func runSlots(r *runner) (map[string]int, error) {
 		return def, nil
 	}
 	return p.Slots, nil
+}
+
+func worktreeHome(getenv func(string) string, getwd func() (string, error)) (string, error) {
+	root, err := fleet.Root(getenv)
+	if err != nil {
+		return "", err
+	}
+	wd, err := getwd()
+	if err != nil {
+		return "", err
+	}
+	dir, err := canonical(wd)
+	if err != nil {
+		return "", err
+	}
+	worktrees := filepath.Join(root, "worktrees")
+	for {
+		if dir == root || dir == worktrees {
+			return "", nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", nil
+		}
+		if parent == worktrees {
+			id := filepath.Base(dir)
+			if !state.FleetID.MatchString(id) {
+				return "", nil
+			}
+			home, err := fleet.Home(root, id)
+			if err != nil {
+				return "", nil
+			}
+			return home, nil
+		}
+		dir = parent
+	}
 }
 
 func acquireSlot(dir, slot string, places int, stderr io.Writer, ctx context.Context, sig <-chan os.Signal) (*os.File, error) {
