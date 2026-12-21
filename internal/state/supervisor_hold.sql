@@ -1,0 +1,1 @@
+ALTER TABLE supervisor ADD COLUMN resume_hold TEXT NOT NULL DEFAULT '';

@@ -114,7 +114,7 @@ func (s *Store) AckAlerts(ctx context.Context, upTo int64) error {
 	})
 }
 
-var AlertEventKinds = []string{"decision.asked", "attempt.exited", "attempt.interrupted", "attempt.failed"}
+var AlertEventKinds = []string{"decision.asked", "attempt.exited", "attempt.interrupted", "attempt.failed", "supervisor.resume_held"}
 
 func (s *Store) AlertEventsAfterCursor(ctx context.Context, limit int) ([]Event, error) {
 	window := s.now().UTC().Add(-AlertWindow).Format(time.RFC3339Nano)

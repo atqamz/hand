@@ -329,6 +329,15 @@ func (s *Store) EndAttemptWithScreen(ctx context.Context, id int64, to, reason, 
 		}
 		a.Status, a.Reason, a.EndedAt = to, reason, now
 		out = a
+		if to == AttemptInterrupted {
+			twice, err := endedTwice(tx, a)
+			if err != nil {
+				return err
+			}
+			if twice {
+				reason += "; " + EndedTwice
+			}
+		}
 		return emit(tx, now, "attempt."+to, a.TaskID, AttemptRef(id)+": "+reason)
 	})
 	return out, err

@@ -39,6 +39,11 @@ type Supervisor struct {
 	EndedAt      string
 	SwitchModel  string
 	SwitchEffort string
+	ResumeHold   string
+}
+
+func (s Supervisor) Interrupted() bool {
+	return s.Status == AttemptInterrupted || s.Status == AttemptExited
 }
 
 func (s Supervisor) Live() bool { return s.Status == AttemptLaunching || s.Status == AttemptRunning }
@@ -138,12 +143,12 @@ func SupervisorRef(id int64) string { return "s" + strconv.FormatInt(id, 10) }
 
 func inputRef(id int64) string { return "i" + strconv.FormatInt(id, 10) }
 
-const supervisorSelect = `SELECT id, harness, model, effort, argv, session, status, server_generation, terminal_id, pane_id, pid, start_marker, socket, wake_cursor, reason, created_at, ended_at, switch_model, switch_effort FROM supervisor`
+const supervisorSelect = `SELECT id, harness, model, effort, argv, session, status, server_generation, terminal_id, pane_id, pid, start_marker, socket, wake_cursor, reason, created_at, ended_at, switch_model, switch_effort, resume_hold FROM supervisor`
 
 func scanSupervisor(row scanner) (Supervisor, error) {
 	var s Supervisor
 	var argv string
-	err := row.Scan(&s.ID, &s.Harness, &s.Model, &s.Effort, &argv, &s.Session, &s.Status, &s.ServerGeneration, &s.TerminalID, &s.PaneID, &s.PID, &s.StartMarker, &s.Socket, &s.WakeCursor, &s.Reason, &s.CreatedAt, &s.EndedAt, &s.SwitchModel, &s.SwitchEffort)
+	err := row.Scan(&s.ID, &s.Harness, &s.Model, &s.Effort, &argv, &s.Session, &s.Status, &s.ServerGeneration, &s.TerminalID, &s.PaneID, &s.PID, &s.StartMarker, &s.Socket, &s.WakeCursor, &s.Reason, &s.CreatedAt, &s.EndedAt, &s.SwitchModel, &s.SwitchEffort, &s.ResumeHold)
 	if err != nil {
 		return s, err
 	}
@@ -240,7 +245,18 @@ func (s *Store) EndSupervisor(ctx context.Context, id int64, to, reason string) 
 		}
 		sup.Status, sup.Reason, sup.EndedAt = to, reason, now
 		out = sup
-		return emit(tx, now, "supervisor."+to, 0, SupervisorRef(id)+": "+reason)
+		if err := emit(tx, now, "supervisor."+to, 0, SupervisorRef(id)+": "+reason); err != nil || !sup.Interrupted() {
+			return err
+		}
+		held, err := resumeHold(tx, sup, s.now())
+		if err != nil || held == "" {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE supervisor SET resume_hold = ? WHERE id = ?`, held, id); err != nil {
+			return err
+		}
+		out.ResumeHold = held
+		return emit(tx, now, "supervisor.resume_held", 0, SupervisorRef(id)+": "+held)
 	})
 	return out, err
 }
