@@ -168,9 +168,11 @@ func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Cli
 		}
 	}
 	_ = r.findSession(ctx, st, &sup)
-	if _, err := st.EndSupervisor(ctx, sup.ID, state.AttemptStopped, who.note("switched to "+spec.Harness)); err != nil {
+	ended, err := st.EndSupervisor(ctx, sup.ID, state.AttemptStopped, who.note("switched to "+spec.Harness))
+	if err != nil {
 		return err
 	}
+	r.warnUsageError(state.SupervisorRef(ended.ID), r.storeSupervisorUsage(ctx, st, ended))
 	next, err := r.startSupervisor(ctx, st, c, spec, "You replace "+ref+", which ran on "+sup.Harness+"; `"+r.env.command()+" orient` has the fleet's state.", sup.WakeCursor)
 	if err != nil {
 		return fmt.Errorf("%w; %s stopped, continue it with `%s supervisor resume`", err, ref, r.env.command())
@@ -464,6 +466,7 @@ func (r *runner) applySwitch(ctx context.Context, st *state.Store, c luvus.Clien
 	if err != nil {
 		return sup, err
 	}
+	r.warnUsageError(state.SupervisorRef(ended.ID), r.storeSupervisorUsage(ctx, st, ended))
 	sup, err = r.relaunch(ctx, st, c, ended, spec)
 	if err != nil && !errors.Is(err, errLaunchUnknown) {
 		err = fmt.Errorf("%w; supervisor %s stopped for the switch to %s, continue it with %s, or %s", err, state.SupervisorRef(ended.ID), ended.SwitchText(), r.resumeAction(), r.dropAction(ended))
@@ -859,10 +862,12 @@ func cmdSupervisorStop(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
+		r.warnUsageError(state.SupervisorRef(ended.ID), r.storeSupervisorUsage(ctx, st, ended))
 		var d toon.Doc
 		d.Field("supervisor", state.SupervisorRef(ended.ID))
 		d.Field("status", ended.Status)
 		d.Field("reason", ended.Reason)
+		r.fieldWarn(&d)
 		d.Help(withNote(note, "Continue it later: `hand supervisor resume`")...)
 		return r.print(&d)
 	})
@@ -1077,8 +1082,12 @@ func (r *runner) endSupervisor(ctx context.Context, st *state.Store, c luvus.Cli
 	}
 	if sock := r.foreignSocket(sup.Terminal); sock != "" {
 		note := r.requester().noteSettled(foreignNote(sock), false)
-		if _, err := st.EndSupervisor(ctx, sup.ID, state.AttemptInterrupted, note); err != nil && !errors.Is(err, state.ErrConflict) {
+		ended, err := st.EndSupervisor(ctx, sup.ID, state.AttemptInterrupted, note)
+		if err != nil && !errors.Is(err, state.ErrConflict) {
 			return err
+		}
+		if err == nil {
+			r.warnUsageError(state.SupervisorRef(ended.ID), r.storeSupervisorUsage(ctx, st, ended))
 		}
 		return nil
 	}
@@ -1094,8 +1103,12 @@ func (r *runner) endSupervisor(ctx context.Context, st *state.Store, c luvus.Cli
 		reason += "; terminal cleanup failed: " + err.Error()
 	}
 	_ = r.findSession(ctx, st, &sup)
-	if _, err := st.EndSupervisor(ctx, sup.ID, to, who.noteSettled(reason, signalled)); err != nil && !errors.Is(err, state.ErrConflict) {
+	ended, err := st.EndSupervisor(ctx, sup.ID, to, who.noteSettled(reason, signalled))
+	if err != nil && !errors.Is(err, state.ErrConflict) {
 		return err
+	}
+	if err == nil {
+		r.warnUsageError(state.SupervisorRef(ended.ID), r.storeSupervisorUsage(ctx, st, ended))
 	}
 	return nil
 }

@@ -69,6 +69,7 @@ func (s *session) claudeLine(line []byte) {
 				Input         int64 `json:"input_tokens"`
 				CacheCreation int64 `json:"cache_creation_input_tokens"`
 				CacheRead     int64 `json:"cache_read_input_tokens"`
+				Output        int64 `json:"output_tokens"`
 			} `json:"usage"`
 		} `json:"message"`
 		Attachment struct {
@@ -81,6 +82,9 @@ func (s *session) claudeLine(line []byte) {
 		return
 	}
 	s.known++
+	if u := rec.Message.Usage; u != nil && u.Input+u.CacheCreation+u.CacheRead+u.Output > 0 {
+		s.addUsage(rec.Message.ID, Usage{Input: u.Input, CacheWrite: u.CacheCreation, CacheRead: u.CacheRead, Output: u.Output})
+	}
 	switch {
 	case rec.IsCompact:
 		s.status.Compactions++

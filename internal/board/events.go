@@ -30,6 +30,8 @@ type version struct {
 	alerts      int64
 	models      int64
 	links       uint64
+	usage       uint64
+	liveUsage   uint64
 	boot        int64
 	old         string
 	day         string
@@ -111,6 +113,17 @@ func (b *Board) dropVersions() {
 	s.mu.Unlock()
 }
 
+func (b *Board) attemptUsage(ctx context.Context, a state.Attempt) transcript.Usage {
+	if b.o.Transcript == nil {
+		return transcript.Usage{}
+	}
+	getenv := b.o.Harness.Getenv
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	return b.usageCache.Attempt(ctx, b.o.Transcript, getenv, b.o.Home, a)
+}
+
 func (b *Board) version(ctx context.Context) (version, error) {
 	v := version{models: b.refresh.done.Load(), boot: b.boot, day: b.now().Format(time.DateOnly)}
 	var err error
@@ -174,9 +187,43 @@ func (b *Board) version(ctx context.Context) (version, error) {
 	v.limits = fmt.Sprint(limits)
 	v.old = b.artifactWarning()
 	v.links = b.linkDigest()
+	usages, err := b.st.Usages(ctx)
+	if err != nil {
+		return v, err
+	}
+	usageSum := fnv.New64a()
+	for _, u := range usages {
+		_, _ = fmt.Fprintf(usageSum, "%s\x00%d\x00%d\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00", u.Kind, u.ID, u.TaskID, u.Model, u.EndedAt, u.Input, u.CacheWrite, u.CacheRead, u.Output)
+	}
+	v.usage = usageSum.Sum64()
 	live, err := b.st.LiveAttempts(ctx)
 	if err != nil {
 		return v, err
+	}
+	if b.o.Transcript != nil {
+		uctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		type liveResult struct {
+			id int64
+			u  transcript.Usage
+		}
+		results := make(chan liveResult, len(live))
+		var wg sync.WaitGroup
+		for _, a := range live {
+			wg.Add(1)
+			go func(a state.Attempt) {
+				defer wg.Done()
+				results <- liveResult{id: a.ID, u: b.attemptUsage(uctx, a)}
+			}(a)
+		}
+		wg.Wait()
+		close(results)
+		for r := range results {
+			h := fnv.New64a()
+			_, _ = fmt.Fprintf(h, "%d\x00%d\x00%d\x00%d\x00%d\x00", r.id, r.u.Input, r.u.CacheWrite, r.u.CacheRead, r.u.Output)
+			v.liveUsage += h.Sum64()
+		}
+		cancel()
+		b.usageCache.Forget(b.o.Transcript, live)
 	}
 	signals, err := b.signals(ctx, live)
 	if err != nil {

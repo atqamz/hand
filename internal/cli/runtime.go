@@ -228,8 +228,12 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 	}
 	if sock := r.foreignSocket(a.Terminal); sock != "" {
 		note := r.requester().noteSettled(foreignNote(sock), false)
-		if _, err := st.EndAttemptWithScreen(ctx, a.ID, state.AttemptInterrupted, note, r.screens.take(a.ID)); err != nil && !errors.Is(err, state.ErrConflict) {
+		ended, err := st.EndAttemptWithScreen(ctx, a.ID, state.AttemptInterrupted, note, r.screens.take(a.ID))
+		if err != nil && !errors.Is(err, state.ErrConflict) {
 			return err
+		}
+		if err == nil {
+			r.warnUsageError(state.AttemptRef(ended.ID), r.storeAttemptUsage(ctx, st, ended))
 		}
 		return nil
 	}
@@ -245,8 +249,12 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		}
 		reason += "; terminal cleanup failed: " + err.Error()
 	}
-	if _, err := st.EndAttemptWithScreen(ctx, a.ID, to, who.noteSettled(reason, signalled), r.screens.take(a.ID)); err != nil && !errors.Is(err, state.ErrConflict) {
+	ended, err := st.EndAttemptWithScreen(ctx, a.ID, to, who.noteSettled(reason, signalled), r.screens.take(a.ID))
+	if err != nil && !errors.Is(err, state.ErrConflict) {
 		return err
+	}
+	if err == nil {
+		r.warnUsageError(state.AttemptRef(ended.ID), r.storeAttemptUsage(ctx, st, ended))
 	}
 	return nil
 }

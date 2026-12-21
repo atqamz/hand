@@ -149,8 +149,12 @@ func cmdAttemptSwitch(r *runner, args []string) error {
 		}
 		noPane := func(cause error) error {
 			reason := fmt.Sprintf("switch to %s failed: %v", specText(to), cause)
-			if _, endErr := st.EndAttempt(ctx, id, state.AttemptInterrupted, reason); endErr != nil {
+			ended, endErr := st.EndAttempt(ctx, id, state.AttemptInterrupted, reason)
+			if endErr != nil {
 				return errors.Join(cause, endErr)
+			}
+			if uerr := r.storeAttemptUsage(ctx, st, ended); uerr != nil {
+				cause = errors.Join(cause, fmt.Errorf("usage was not saved: %w", uerr))
 			}
 			return fmt.Errorf("%w; attempt %s has no pane and is interrupted, its worktree and opencode session %s stay; start it again on its branch with `hand attempt clean %s`, then `hand attempt start %s --continue %s`", cause, ref, session, ref, state.TaskRef(a.TaskID), ref)
 		}

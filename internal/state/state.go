@@ -53,11 +53,14 @@ var runnerSchema string
 //go:embed supervisor_hold.sql
 var supervisorHoldSchema string
 
-var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema}
+//go:embed usage.sql
+var usageSchema string
+
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema}
 
 const MinSchemaVersion = 28
 
-const SchemaVersion = 39
+const SchemaVersion = 40
 
 const lastMigrating = "0.16.0"
 

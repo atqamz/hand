@@ -64,6 +64,7 @@ func (r *Reader) omp(s *session, id, dir string) error {
 func (s *session) ompLine(line []byte) {
 	var rec struct {
 		Type      string `json:"type"`
+		ID        string `json:"id"`
 		Timestamp string `json:"timestamp"`
 		Message   struct {
 			Role       string `json:"role"`
@@ -78,6 +79,7 @@ func (s *session) ompLine(line []byte) {
 				Input      int64 `json:"input"`
 				CacheWrite int64 `json:"cacheWrite"`
 				CacheRead  int64 `json:"cacheRead"`
+				Output     int64 `json:"output"`
 			} `json:"usage"`
 		} `json:"message"`
 		ThinkingLevel string `json:"thinkingLevel"`
@@ -106,6 +108,9 @@ func (s *session) ompLine(line []byte) {
 			}
 			if u := m.Usage; u != nil && u.Input+u.CacheRead+u.CacheWrite > 0 {
 				s.status.Context = u.Input + u.CacheRead + u.CacheWrite
+			}
+			if u := m.Usage; u != nil && u.Input+u.CacheRead+u.CacheWrite+u.Output > 0 {
+				s.addUsage(rec.ID, Usage{Input: u.Input, CacheWrite: u.CacheWrite, CacheRead: u.CacheRead, Output: u.Output})
 			}
 		}
 	case "thinking_level_change":

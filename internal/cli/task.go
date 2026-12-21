@@ -200,6 +200,11 @@ func cmdTaskShow(r *runner, args []string) error {
 	}
 	if ok {
 		d.Field("attempt", state.AttemptRef(a.ID)+" "+a.Status)
+		if u, known := r.taskUsage(context.Background(), st, id); known {
+			d.Field("usage", usageTokens(u))
+		} else {
+			d.Field("usage", "unknown")
+		}
 	} else {
 		d.Field("attempt", "none")
 	}

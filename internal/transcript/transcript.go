@@ -25,6 +25,25 @@ type Status struct {
 	Model, Effort   string
 	ModelAt         string
 }
+type Usage struct {
+	Input      int64
+	CacheWrite int64
+	CacheRead  int64
+	Output     int64
+}
+
+func (u Usage) Known() bool { return u.Input+u.CacheWrite+u.CacheRead+u.Output > 0 }
+
+func (u Usage) Total() int64 { return u.Input + u.CacheWrite + u.CacheRead + u.Output }
+
+func (u Usage) Add(v Usage) Usage {
+	return Usage{
+		Input:      u.Input + v.Input,
+		CacheWrite: u.CacheWrite + v.CacheWrite,
+		CacheRead:  u.CacheRead + v.CacheRead,
+		Output:     u.Output + v.Output,
+	}
+}
 
 type Entry struct {
 	Role   string
@@ -63,23 +82,38 @@ type Reader struct {
 }
 
 type session struct {
-	offsets  map[string]int64
-	entries  []Entry
-	lines    int
-	known    int
-	turn     *Entry
-	shown    bool
-	calls    []Call
-	callMsg  string
-	exported time.Time
-	stamp    time.Time
-	file     string
-	retryAt  time.Time
-	wait     time.Duration
-	final    bool
-	failure  error
-	failedAt time.Time
-	status   Status
+	offsets   map[string]int64
+	entries   []Entry
+	lines     int
+	known     int
+	turn      *Entry
+	shown     bool
+	calls     []Call
+	callMsg   string
+	exported  time.Time
+	stamp     time.Time
+	file      string
+	retryAt   time.Time
+	wait      time.Duration
+	final     bool
+	failure   error
+	failedAt  time.Time
+	status    Status
+	usage     Usage
+	usageSeen map[string]bool
+}
+
+func (s *session) addUsage(key string, u Usage) {
+	if key != "" {
+		if s.usageSeen == nil {
+			s.usageSeen = map[string]bool{}
+		}
+		if s.usageSeen[key] {
+			return
+		}
+		s.usageSeen[key] = true
+	}
+	s.usage = s.usage.Add(u)
 }
 
 const (
@@ -217,6 +251,14 @@ func (r *Reader) Status(harness, id string) Status {
 		return s.status
 	}
 	return Status{}
+}
+func (r *Reader) Usage(harness, id string) Usage {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s := r.logs[harness+":"+id]; s != nil {
+		return s.usage
+	}
+	return Usage{}
 }
 
 type openedFile interface {

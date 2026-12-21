@@ -4,7 +4,7 @@
     "id": "f00000000e0aa",
     "name": "golden"
   },
-  "cursor": "ZjAwMDAwMDAwZTBhYQAxODQ3YzUxOWU0ODM0YTYw.SCnHKwxe_ZtQJnlkGss9Qg",
+  "cursor": "ZjAwMDAwMDAwZTBhYQAxYzU4ZGMyMmFiMzM4Y2Qx.vBJAkja4pVkTYWKAqHzAlQ",
   "generated_at": "2026-11-01T05:00:00Z",
   "data": {
     "task": {
@@ -138,7 +138,10 @@
         "task": "t1"
       }
     ],
-    "more_events": false
+    "more_events": false,
+    "usage": {
+      "known": false
+    }
   }
 }
 
