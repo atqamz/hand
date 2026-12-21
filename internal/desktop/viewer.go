@@ -478,18 +478,45 @@ func decisionProse(d DecisionDetail) string {
 
 func decisionAnswer(d DecisionDetail) (keys []string, note string) {
 	first, rest, _ := strings.Cut(d.Decision.Answer, "\n")
-	for _, part := range strings.Split(first, "; ") {
-		m := optionLine.FindStringSubmatch(strings.TrimSpace(part))
-		if m == nil {
-			continue
-		}
-		for _, o := range d.Options {
-			if o.Key == m[1] && !slices.Contains(keys, o.Key) {
-				keys = append(keys, o.Key)
+	if !d.Decision.Multi {
+		if m := optionLine.FindStringSubmatch(first); m != nil {
+			for _, o := range d.Options {
+				if o.Key == m[1] {
+					return []string{o.Key}, strings.TrimSpace(rest)
+				}
 			}
 		}
+		return nil, strings.TrimSpace(d.Decision.Answer)
 	}
-	if len(keys) > 0 {
+	for _, o := range d.Options {
+		if o.Value == first {
+			return []string{o.Key}, strings.TrimSpace(rest)
+		}
+	}
+	rem := first
+	for rem != "" {
+		var best *Option
+		for i := range d.Options {
+			value := d.Options[i].Value
+			if !strings.HasPrefix(rem, value) {
+				continue
+			}
+			if len(rem) > len(value) && !strings.HasPrefix(rem[len(value):], "; ") {
+				continue
+			}
+			if best == nil || len(value) > len(best.Value) {
+				best = &d.Options[i]
+			}
+		}
+		if best == nil {
+			break
+		}
+		if !slices.Contains(keys, best.Key) {
+			keys = append(keys, best.Key)
+		}
+		rem = strings.TrimPrefix(rem[len(best.Value):], "; ")
+	}
+	if len(keys) > 0 && rem == "" {
 		return keys, strings.TrimSpace(rest)
 	}
 	return nil, strings.TrimSpace(d.Decision.Answer)

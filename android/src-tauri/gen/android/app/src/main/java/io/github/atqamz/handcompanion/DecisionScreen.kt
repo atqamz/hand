@@ -166,7 +166,7 @@ fun ChoiceForm(
           state.message?.let { Problem(it) }
           Options(
             detail.options,
-            chosenKeys(detail.options, detail.decision.answer).toSet(),
+            chosenKeys(detail.options, detail.decision.answer, multi).toSet(),
             multi,
             true,
             onPick,

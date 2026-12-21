@@ -924,14 +924,14 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	choice, note := strings.TrimSpace(in.Choice), strings.TrimSpace(in.Note)
 	opts := options(d.Body())
+	valid := map[string]bool{}
+	for _, o := range opts {
+		valid[o.Value] = true
+	}
 	var chosen []string
 	if d.Multi {
 		if choice != "" {
 			in.Choices = append([]string{choice}, in.Choices...)
-		}
-		valid := map[string]bool{}
-		for _, o := range opts {
-			valid[o.Value] = true
 		}
 		seen := map[string]bool{}
 		for _, raw := range in.Choices {
@@ -952,6 +952,10 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(in.Choices) == 1 {
 			other := strings.TrimSpace(in.Choices[0])
+			if !valid[other] {
+				b.apiFail(w, http.StatusBadRequest, "bad_request", "choices must be options of this decision")
+				return
+			}
 			if choice != "" && choice != other {
 				b.apiFail(w, http.StatusBadRequest, "bad_request", "this decision takes one choice")
 				return

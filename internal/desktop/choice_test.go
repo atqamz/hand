@@ -234,6 +234,50 @@ func TestAMultiChoiceOtherNeedsANoteAndKeyboardToggles(t *testing.T) {
 	}
 }
 
+func TestAnOptionLabelWithASemicolonKeepsItsOwnKeyAndAnswer(t *testing.T) {
+	f := goldenFixture(t)
+	d := f.decision[fleetID]
+	d.Options = []desktop.Option{
+		{Key: "1", Label: "A; 2. B", Value: "1. A; 2. B"},
+		{Key: "2", Label: "B", Value: "2. B"},
+	}
+	f.decision[fleetID] = d
+	f.keepNeeds = true
+	app := newApp(t, f)
+	tt := newTester(app)
+	click(t, tt, "Keep the old cookie name?")
+	click(t, tt, "A; 2. B")
+	click(t, tt, "Send answer")
+	if f.choice != "1. A; 2. B" {
+		t.Fatalf("sent choice %q", f.choice)
+	}
+	mustText(t, tt, "Sent 1 · waiting…")
+
+	f = goldenFixture(t)
+	d = f.decision[fleetID]
+	d.Decision.Multi = true
+	d.Options = []desktop.Option{
+		{Key: "1", Label: "A; 2. B", Value: "1. A; 2. B"},
+		{Key: "2", Label: "B", Value: "2. B"},
+	}
+	d.Decision.Status, d.Decision.Pill = "answered", "passing"
+	d.Decision.Answer = "1. A; 2. B"
+	f.decision[fleetID] = d
+	app = newApp(t, f)
+	tt = newTester(app)
+	app.OpenRef("d1")
+	tt.Frame()
+	badges := 0
+	for _, text := range tt.Texts() {
+		if text == "Your answer" {
+			badges++
+		}
+	}
+	if badges != 1 {
+		t.Fatalf("answered label marked %d options as Your answer, want 1 in %q", badges, tt.Texts())
+	}
+}
+
 func TestAMultiChoiceAnsweredShowsEveryChosenOption(t *testing.T) {
 	f := choiceMultiFixture(t)
 	d := f.decision[fleetID]

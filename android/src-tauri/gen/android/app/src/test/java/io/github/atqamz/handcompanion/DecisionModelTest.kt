@@ -324,8 +324,26 @@ class DecisionModelTest {
     assertEquals("""{"choices":["1. Pin 0.14.2","2. Track 0.14.x"],"note":""}""", board.bodies.single())
     assertTrue(model.now().answered)
     val shown = model.now().detail!!
-    assertEquals(listOf("1", "2"), chosenKeys(shown.options, shown.decision.answer))
+    assertEquals(listOf("1", "2"), chosenKeys(shown.options, shown.decision.answer, true))
     assertEquals("both stay", answerNote(shown.options, shown.decision.answer))
+  }
+
+  @Test
+  fun anOptionLabelWithASemicolonKeepsItsOwnKey() {
+    val opts =
+      """[{"key":"1","label":"A; 2. B","value":"1. A; 2. B"},{"key":"2","label":"B","value":"2. B"}]"""
+    val single = modelOf(DecisionBoard(read = { detailOf(status = "answered", answer = "1. A; 2. B", opts = opts) })).loaded()
+    val singleDetail = single.now().detail!!
+    assertEquals("1", chosenKey(singleDetail.options, singleDetail.decision.answer))
+    val multi = modelOf(DecisionBoard(read = { detailOf(status = "answered", answer = "1. A; 2. B", opts = opts, multi = true) })).loaded()
+    val multiDetail = multi.now().detail!!
+    assertEquals(listOf("1"), chosenKeys(multiDetail.options, multiDetail.decision.answer, true))
+    val both =
+      multiDetail.copy(
+        decision = multiDetail.decision.copy(answer = "1. A; 2. B; 2. B"),
+        options = listOf(multiDetail.options[0], multiDetail.options[1]),
+      )
+    assertEquals(listOf("1", "2"), chosenKeys(both.options, both.decision.answer, true))
   }
 
   @Test

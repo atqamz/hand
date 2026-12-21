@@ -133,10 +133,25 @@ fun prose(body: String, options: List<ChoiceOption>): String {
   return keep.joinToString("\n").trim()
 }
 
-fun chosenKeys(options: List<ChoiceOption>, answer: String): List<String> =
-  answer.lineSequence().first().split("; ").mapNotNull { part ->
-    optionLine.find(part.trim())?.groupValues?.get(1)
-  }.filter { key -> options.any { it.key == key } }.distinct()
+fun chosenKeys(options: List<ChoiceOption>, answer: String, multi: Boolean = false): List<String> {
+  val first = answer.lineSequence().first()
+  if (!multi) {
+    val key = optionLine.find(first)?.groupValues?.get(1)
+    return listOfNotNull(key?.takeIf { chosen -> options.any { it.key == chosen } })
+  }
+  options.firstOrNull { it.value == first }?.let { return listOf(it.key) }
+  val keys = mutableListOf<String>()
+  var rem = first
+  while (rem.isNotEmpty()) {
+    val match =
+      options
+        .filter { rem.startsWith(it.value) && (rem.length == it.value.length || rem.startsWith(it.value + "; ")) }
+        .maxByOrNull { it.value.length } ?: break
+    if (match.key !in keys) keys += match.key
+    rem = rem.removePrefix(match.value).removePrefix("; ")
+  }
+  return if (rem.isEmpty()) keys else emptyList()
+}
 
 fun chosenKey(options: List<ChoiceOption>, answer: String): String? = chosenKeys(options, answer).firstOrNull()
 

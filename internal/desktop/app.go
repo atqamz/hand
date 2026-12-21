@@ -1169,11 +1169,11 @@ func (a *App) Answer() {
 		if ans.Decision.Ref != "" {
 			a.Decision = ans.DecisionDetail
 		}
-		sent := choice
 		if len(choices) > 0 {
-			sent = strings.Join(choices, "; ")
+			a.markSent(ref, "", sentLabel(choices...))
+		} else {
+			a.markSent(ref, "", sentLabel(choice))
 		}
-		a.markSent(ref, "", sentLabel(sent))
 		a.showReceipt(ans.Receipt, ans.Warn, "answer:"+ref)
 	}
 	status := func(st Status) {

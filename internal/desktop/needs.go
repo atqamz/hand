@@ -45,10 +45,10 @@ func (a *App) markSent(ref, digest, label string) {
 	a.sentNeeds[ref] = sentRecord{label: "Sent " + label + " · waiting…", digest: digest}
 }
 
-func sentLabel(choice string) string {
+func sentLabel(values ...string) string {
 	var heads []string
-	for _, part := range strings.Split(choice, "; ") {
-		head, _, _ := strings.Cut(strings.TrimSpace(part), ".")
+	for _, value := range values {
+		head, _, _ := strings.Cut(strings.TrimSpace(value), ".")
 		if head = strings.TrimSpace(head); head != "" {
 			heads = append(heads, head)
 		}
