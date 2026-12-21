@@ -47,11 +47,14 @@ var harnessLimitSchema string
 //go:embed decision_multi.sql
 var decisionMultiSchema string
 
-var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema}
+//go:embed runner.sql
+var runnerSchema string
+
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema}
 
 const MinSchemaVersion = 28
 
-const SchemaVersion = 37
+const SchemaVersion = 38
 
 const lastMigrating = "0.16.0"
 
