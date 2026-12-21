@@ -544,8 +544,18 @@ type APITaskDetail struct {
 	Attempts      []APIAttemptRow  `json:"attempts"`
 	Events        []APIEvent       `json:"events"`
 	MoreEvents    bool             `json:"more_events"`
+	Usage         *APIUsage        `json:"usage,omitempty"`
 	Children      []APITaskRow     `json:"children,omitempty"`
 	Attachments   []APITaskFile    `json:"attachments,omitempty"`
+}
+
+type APIUsage struct {
+	Known      bool  `json:"known"`
+	Input      int64 `json:"input,omitempty"`
+	CacheWrite int64 `json:"cache_write,omitempty"`
+	CacheRead  int64 `json:"cache_read,omitempty"`
+	Output     int64 `json:"output,omitempty"`
+	Total      int64 `json:"total,omitempty"`
 }
 
 type APITurn struct {
@@ -2356,6 +2366,13 @@ func (b *Board) apiTaskData(ctx context.Context, id int64) (APITaskDetail, error
 	}
 	for _, e := range v.Events {
 		out.Events = append(out.Events, apiEvent(e))
+	}
+	if len(v.Attempts) > 0 {
+		u, err := b.st.TaskUsage(ctx, id)
+		if err != nil {
+			return APITaskDetail{}, err
+		}
+		out.Usage = &APIUsage{Known: u.Known(), Input: u.Input, CacheWrite: u.CacheWrite, CacheRead: u.CacheRead, Output: u.Output, Total: u.Total()}
 	}
 	out.Attachments, err = b.apiTaskFiles(ctx, id)
 	return out, err

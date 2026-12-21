@@ -1091,6 +1091,7 @@ func (a *App) taskFacts(c *ui.Context, p palette) {
 	facts := []struct{ label, value string }{
 		{"Project", shownText(t.Task.Project)},
 		{"Plan", planValue(t.Plan)},
+		{"Tokens", usageValue(t.Usage)},
 		{"Waits until", waitsValue(t.Waits)},
 		{"Created", stamp(t.Task.CreatedAt)},
 		{"Updated", stamp(t.Task.UpdatedAt)},
@@ -1114,6 +1115,20 @@ func planValue(p *Plan) string {
 		return ""
 	}
 	return shownText(p.Ref)
+}
+func usageValue(u *Usage) string {
+	if u == nil || !u.Known {
+		return ""
+	}
+	return fmt.Sprintf("%s (input %s, cache write %s, cache read %s, output %s)",
+		usageTokens(u.Total), usageTokens(u.Input), usageTokens(u.CacheWrite), usageTokens(u.CacheRead), usageTokens(u.Output))
+}
+
+func usageTokens(n int64) string {
+	if n >= 1000 {
+		return fmt.Sprintf("%dk", n/1000)
+	}
+	return fmt.Sprint(n)
 }
 
 func waitsValue(w *Waits) string {

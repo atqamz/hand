@@ -448,7 +448,17 @@ type TaskDetail struct {
 	Attempts      []AttemptRow  `json:"attempts"`
 	Events        []Event       `json:"events"`
 	MoreEvents    bool          `json:"more_events"`
+	Usage         *Usage        `json:"usage,omitempty"`
 	Children      []TaskRow     `json:"children,omitempty"`
+}
+
+type Usage struct {
+	Known      bool  `json:"known"`
+	Input      int64 `json:"input"`
+	CacheWrite int64 `json:"cache_write"`
+	CacheRead  int64 `json:"cache_read"`
+	Output     int64 `json:"output"`
+	Total      int64 `json:"total"`
 }
 
 type Turn struct {

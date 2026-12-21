@@ -138,7 +138,10 @@
         "task": "t1"
       }
     ],
-    "more_events": false
+    "more_events": false,
+    "usage": {
+      "known": false
+    }
   }
 }
 
