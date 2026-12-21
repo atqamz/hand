@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -38,13 +40,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
-private fun KeyDot(key: String, on: Boolean) {
+private fun KeyDot(key: String, on: Boolean, multi: Boolean) {
   val hand = LocalHand.current
   val accent = hand.ink(Tone.Accent)
+  val shape = if (multi) RoundedCornerShape(4.dp) else CircleShape
   Box(
     Modifier.size(28.dp)
-      .background(if (on) accent else Color.Transparent, CircleShape)
-      .border(BorderStroke(1.5.dp, if (on) accent else hand.lineStrong), CircleShape),
+      .background(if (on) accent else Color.Transparent, shape)
+      .border(BorderStroke(1.5.dp, if (on) accent else hand.lineStrong), shape),
     contentAlignment = Alignment.Center
   ) {
     Text(key, color = if (on) hand.bg else hand.fg, style = type.labelMedium)
@@ -54,7 +57,8 @@ private fun KeyDot(key: String, on: Boolean) {
 @Composable
 private fun Options(
   options: List<ChoiceOption>,
-  picked: String?,
+  checked: Set<String>,
+  multi: Boolean,
   answered: Boolean,
   onPick: (String) -> Unit,
   fleet: String,
@@ -62,19 +66,23 @@ private fun Options(
 ) {
   val hand = LocalHand.current
   val shape = MaterialTheme.shapes.large
-  Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, hand.line, shape).selectableGroup()) {
+  val group = if (multi) Modifier else Modifier.selectableGroup()
+  Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, hand.line, shape).then(group)) {
     options.forEachIndexed { index, option ->
-      val on = option.key == picked
+      val on = option.key in checked
+      val selection =
+        if (multi) Modifier.toggleable(on, !answered, Role.Checkbox) { onPick(option.key) }
+        else Modifier.selectable(on, !answered, Role.RadioButton) { onPick(option.key) }
       if (index > 0) HorizontalDivider(color = hand.line)
       Row(
         Modifier.fillMaxWidth()
           .background(if (on) hand.fill(Tone.Accent) else Color.Transparent)
-          .selectable(on, !answered, Role.RadioButton) { onPick(option.key) }
+          .then(selection)
           .heightIn(min = 48.dp)
           .padding(16.dp, 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
       ) {
-        KeyDot(option.key, on)
+        KeyDot(option.key, on, multi)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -153,13 +161,25 @@ fun ChoiceForm(
     else ->
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         detail.decision.pr?.let { MergeApproval(it) }
+        val multi = detail.decision.multi
         if (state.answered) {
           state.message?.let { Problem(it) }
-          Options(detail.options, chosenKey(detail.options, detail.decision.answer), true, onPick, fleet, onTarget)
+          Options(
+            detail.options,
+            chosenKeys(detail.options, detail.decision.answer, multi).toSet(),
+            multi,
+            true,
+            onPick,
+            fleet,
+            onTarget
+          )
           Answered(detail)
         } else {
-          Options(detail.options, state.picked, false, onPick, fleet, onTarget)
-          val other = detail.options.firstOrNull { it.key == state.picked }?.other == true
+          val checked = if (multi) state.picks.toSet() else setOfNotNull(state.picked)
+          Options(detail.options, checked, multi, false, onPick, fleet, onTarget)
+          val other =
+            if (multi) detail.options.any { it.key in state.picks && it.other }
+            else detail.options.firstOrNull { it.key == state.picked }?.other == true
           OutlinedTextField(
             state.note,
             onNote,

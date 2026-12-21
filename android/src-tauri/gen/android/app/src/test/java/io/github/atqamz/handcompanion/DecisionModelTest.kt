@@ -18,12 +18,18 @@ private val body =
   "CI broke when luvus 0.15 changed its output.\\n\\n1. Pin 0.14.2 (recommended) - reproducible builds\\n" +
     "2. Track 0.14.x - patch fixes arrive\\n3. Other\\n\\n```\\n1. kept in the fence\\n```"
 
-private fun detailOf(status: String = "open", answer: String = "", by: String = "", opts: String = choices) =
+private fun detailOf(
+  status: String = "open",
+  answer: String = "",
+  by: String = "",
+  opts: String = choices,
+  multi: Boolean = false
+) =
   Raw(
     200,
     """{"version":1,"fleet":{"id":"$DECISION_FLEET","name":"atlas"},"data":{"decision":{"ref":"d12","task":"t40",""" +
       """"status":"$status","headline":"Pin luvus to which version?","question":"q","answer":"$answer",""" +
-      """"answered_by":"$by","created_at":"2026-11-11T11:40:00Z"},""" +
+      """"answered_by":"$by","created_at":"2026-11-11T11:40:00Z","multi":$multi},""" +
       """"task":{"ref":"t40","title":"Pin the luvus version in CI"},"body":"$body","options":$opts}}"""
   )
 
@@ -298,6 +304,72 @@ class DecisionModelTest {
     runBlocking { again.answer() }
     assertEquals("", drafts.read(DECISION_FLEET, "d12"))
     assertEquals("", again.now().note)
+  }
+
+  @Test
+  fun aMultiDecisionTogglesSeveralOptionsAndSendsChoices() {
+    val board =
+      DecisionBoard(
+        read = { detailOf(multi = true) },
+        post = { detailOf("answered", "1. Pin 0.14.2; 2. Track 0.14.x\\n\\nboth stay", "phone (Pixel)", multi = true) }
+      )
+    val model = modelOf(board).loaded()
+    assertTrue(model.now().detail!!.decision.multi)
+    model.pick("1")
+    model.pick("2")
+    model.pick("2")
+    model.pick("2")
+    assertEquals(listOf("1", "2"), model.now().picks)
+    runBlocking { model.answer() }
+    assertEquals("""{"choices":["1. Pin 0.14.2","2. Track 0.14.x"],"note":""}""", board.bodies.single())
+    assertTrue(model.now().answered)
+    val shown = model.now().detail!!
+    assertEquals(listOf("1", "2"), chosenKeys(shown.options, shown.decision.answer, true))
+    assertEquals("both stay", answerNote(shown.options, shown.decision.answer))
+  }
+
+  @Test
+  fun anOptionLabelWithASemicolonKeepsItsOwnKey() {
+    val opts =
+      """[{"key":"1","label":"A; 2. B","value":"1. A; 2. B"},{"key":"2","label":"B","value":"2. B"}]"""
+    val single = modelOf(DecisionBoard(read = { detailOf(status = "answered", answer = "1. A; 2. B", opts = opts) })).loaded()
+    val singleDetail = single.now().detail!!
+    assertEquals("1", chosenKey(singleDetail.options, singleDetail.decision.answer))
+    val multi = modelOf(DecisionBoard(read = { detailOf(status = "answered", answer = "1. A; 2. B", opts = opts, multi = true) })).loaded()
+    val multiDetail = multi.now().detail!!
+    assertEquals(listOf("1"), chosenKeys(multiDetail.options, multiDetail.decision.answer, true))
+    val both =
+      multiDetail.copy(
+        decision = multiDetail.decision.copy(answer = "1. A; 2. B; 2. B"),
+        options = listOf(multiDetail.options[0], multiDetail.options[1]),
+      )
+    assertEquals(listOf("1", "2"), chosenKeys(both.options, both.decision.answer, true))
+  }
+
+  @Test
+  fun aMultiOtherNeedsANote() {
+    val board = DecisionBoard(read = { detailOf(multi = true) })
+    val model = modelOf(board).loaded()
+    model.pick("1")
+    model.pick("3")
+    runBlocking { model.answer() }
+    assertEquals("Write your answer.", model.now().message)
+    assertEquals(0, postsTo(board))
+    model.edit("keep it loose")
+    runBlocking { model.answer() }
+    assertEquals("""{"choices":["1. Pin 0.14.2","3. Other"],"note":"keep it loose"}""", board.bodies.single())
+  }
+
+  @Test
+  fun aMultiDecisionNeedsAChoiceOrANote() {
+    val board = DecisionBoard(read = { detailOf(multi = true) })
+    val model = modelOf(board).loaded()
+    runBlocking { model.answer() }
+    assertEquals("Pick an option or write an answer.", model.now().message)
+    assertEquals(0, postsTo(board))
+    model.edit("later")
+    runBlocking { model.answer() }
+    assertEquals("""{"choices":[],"note":"later"}""", board.bodies.single())
   }
 
   @Test

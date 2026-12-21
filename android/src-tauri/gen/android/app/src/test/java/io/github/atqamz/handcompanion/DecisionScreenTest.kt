@@ -48,6 +48,21 @@ private val answered =
     message = "d12 is already answered."
   )
 
+private fun multiDetailOf(status: String = "open", answer: String = "", by: String = "") =
+  detailOf(status, answer, by).let { it.copy(decision = it.decision.copy(multi = true)) }
+
+private val multiOpen = DecisionState(multiDetailOf(), picks = listOf("2", "3"))
+
+private val multiAnswered =
+  DecisionState(
+    multiDetailOf(
+      "answered",
+      "2. Track 0.14.x; 3. Track the latest release\nPatch fixes and a newer release.",
+      "phone (Pixel 8)"
+    ),
+    message = "d12 is already answered."
+  )
+
 private val needs =
   FleetState(
     name = "atlas",
@@ -100,6 +115,14 @@ class DecisionScreenTest {
   @Test fun answeredLight() = screen(false, answered)
 
   @Test fun answeredDark() = screen(true, answered)
+
+  @Test fun multiLight() = screen(false, multiOpen)
+
+  @Test fun multiDark() = screen(true, multiOpen)
+
+  @Test fun multiAnsweredLight() = screen(false, multiAnswered)
+
+  @Test fun multiAnsweredDark() = screen(true, multiAnswered)
 
   @Test fun needsInPlaceLight() = inPlace(false)
 

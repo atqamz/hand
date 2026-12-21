@@ -33,6 +33,7 @@ func (a *App) resetAnswer(ref string) {
 		}
 	}
 	a.answerRef, a.AnswerChoice, a.AnswerNote = ref, "", ""
+	a.AnswerChoices = nil
 	a.answerPics, a.answerSay, a.answerWhy = nil, "", ""
 	a.answerGen++
 }

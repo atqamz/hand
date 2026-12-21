@@ -39,6 +39,24 @@ func TestDecisionAskAnswerAndRefuseRepeat(t *testing.T) {
 	}
 }
 
+func TestAskMultiStoresTheFlagAndSingleStaysSingle(t *testing.T) {
+	s, _ := openTest(t)
+	task := activeTask(t, s)
+	ctx := context.Background()
+	d, err := s.AskMulti(ctx, task.ID, "Pick any?\n\n1. A\n2. B")
+	if err != nil || !d.Multi || d.Status != DecisionOpen {
+		t.Fatalf("ask multi = %+v, %v", d, err)
+	}
+	got, err := s.Decision(ctx, d.ID)
+	if err != nil || !got.Multi {
+		t.Fatalf("stored multi = %+v, %v", got, err)
+	}
+	single, err := s.Ask(ctx, task.ID, "Pick one?")
+	if err != nil || single.Multi {
+		t.Fatalf("single ask = %+v, %v", single, err)
+	}
+}
+
 func TestAskRefusesClosedTaskAndEmptyQuestion(t *testing.T) {
 	s, _ := openTest(t)
 	seedProject(t, s)

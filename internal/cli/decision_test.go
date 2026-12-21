@@ -31,6 +31,52 @@ func TestDecisionFlowThroughCLI(t *testing.T) {
 	}
 }
 
+func TestDecisionAskMultiAndAnswerText(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	h.ok("task", "add", "hand", "Fix login")
+	out := h.ok("decision", "ask", "--multi", "t1", "Pick any?\n\n1. A\n2. B")
+	if !strings.Contains(out, "multi: yes") {
+		t.Fatalf("ask = %q", out)
+	}
+	if show := h.ok("decision", "show", "d1"); !strings.Contains(show, "multi: yes") {
+		t.Fatalf("show = %q", show)
+	}
+	h.in = strings.NewReader("Pick from a file?\n\n1. A\n2. B\n")
+	if out := h.ok("decision", "ask", "--multi", "--file", "-", "t1"); !strings.Contains(out, "decision: d2") || !strings.Contains(out, "multi: yes") {
+		t.Fatalf("file ask = %q", out)
+	}
+	answer := "1. A; 2. B\n\nboth stay"
+	if out := h.ok("decision", "answer", "d1", answer); !strings.Contains(out, "status: answered") || !strings.Contains(out, "multi: yes") {
+		t.Fatalf("answer = %q", out)
+	}
+	show := h.ok("decision", "show", "d1")
+	if !strings.Contains(show, `answer: "1. A; 2. B\n\nboth stay"`) {
+		t.Fatalf("show = %q", show)
+	}
+}
+
+func TestDecisionAskRefusesMultiWithMergeApproval(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	h.ok("task", "add", "hand", "Ship login")
+	for _, args := range [][]string{
+		{"--pr", "https://github.com/acme/app/pull/7"},
+		{"--approve-option", "1"},
+		{"--pr", "https://github.com/acme/app/pull/7", "--approve-option", "1", "--override"},
+		{"--override"},
+	} {
+		cmd := append([]string{"decision", "ask", "--multi"}, args...)
+		cmd = append(cmd, "t1", "Pick any?\n\n1. A\n2. B")
+		if _, errOut, code := h.run(cmd...); code != 2 || !strings.Contains(errOut, "--multi cannot go with --pr, --approve-option or --override") {
+			t.Fatalf("%v: code=%d stderr=%q", args, code, errOut)
+		}
+	}
+	if list := h.ok("decision", "list", "--all"); strings.Contains(list, "d1") {
+		t.Fatalf("a refused multi ask stored a decision: %q", list)
+	}
+}
+
 func TestDecisionShowReadsTheAnswer(t *testing.T) {
 	t.Parallel()
 	h := initWithProject(t)

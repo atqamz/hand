@@ -4,6 +4,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -51,27 +52,35 @@ func choiceShot(t *testing.T, tt *ui.Tester, name string) {
 
 func TestScenesChoice(t *testing.T) {
 	scenes := []struct {
-		name string
-		pr   *desktop.PR
-		play func(t *testing.T, tt *ui.Tester, f *fixture)
-		want []string
+		name  string
+		pr    *desktop.PR
+		multi bool
+		play  func(t *testing.T, tt *ui.Tester, f *fixture)
+		want  []string
 	}{
-		{"merge-green", &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "green", Approve: "1"}, nil, []string{"Merge approval for 1a2b3c4", "checks green", "Send answer"}},
-		{"merge-red-override", &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "red", Approve: "1", Override: true}, nil, []string{"Merge approval for 1a2b3c4", "checks red", "override", "Send answer"}},
-		{"merge-running", &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "running", Approve: "1"}, nil, []string{"checks running", "Send answer"}},
-		{"open", nil, nil, []string{"Yes, keep it", "No, rename it", "Recommended", "Send answer"}},
-		{"picked", nil, func(t *testing.T, tt *ui.Tester, f *fixture) {
+		{"merge-green", &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "green", Approve: "1"}, false, nil, []string{"Merge approval for 1a2b3c4", "checks green", "Send answer"}},
+		{"merge-red-override", &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "red", Approve: "1", Override: true}, false, nil, []string{"Merge approval for 1a2b3c4", "checks red", "override", "Send answer"}},
+		{"merge-running", &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "running", Approve: "1"}, false, nil, []string{"checks running", "Send answer"}},
+		{"open", nil, false, nil, []string{"Yes, keep it", "No, rename it", "Recommended", "Send answer"}},
+		{"picked", nil, false, func(t *testing.T, tt *ui.Tester, f *fixture) {
 			click(t, tt, "No, rename it")
 			click(t, tt, "Note")
 			tt.Type("the docs keep the old name")
 		}, []string{"No, rename it", "Note", "Send answer"}},
-		{"refused", nil, func(t *testing.T, tt *ui.Tester, f *fixture) {
+		{"refused", nil, false, func(t *testing.T, tt *ui.Tester, f *fixture) {
 			f.action = &desktop.APIError{Status: 409, Code: "conflict", Message: "decision d1 is answered"}
 			click(t, tt, "Yes, keep it")
 			click(t, tt, "Send answer")
 			tt.Frame()
 			tt.Advance(300 * time.Millisecond)
 		}, []string{"decision d1 is answered", "Yes, keep it", "Send answer"}},
+		{"multi-open", nil, true, nil, []string{"Yes, keep it", "No, rename it", "Recommended", "Send answer"}},
+		{"multi-picked", nil, true, func(t *testing.T, tt *ui.Tester, f *fixture) {
+			click(t, tt, "Yes, keep it")
+			click(t, tt, "No, rename it")
+			click(t, tt, "Note")
+			tt.Type("the docs keep the old name")
+		}, []string{"Yes, keep it", "No, rename it", "Note", "Send answer"}},
 	}
 	for _, dark := range []bool{false, true} {
 		mode := map[bool]string{false: "light", true: "dark"}[dark]
@@ -81,6 +90,11 @@ func TestScenesChoice(t *testing.T) {
 				if sc.pr != nil {
 					d := f.decision[fleetID]
 					d.Decision.PR = sc.pr
+					f.decision[fleetID] = d
+				}
+				if sc.multi {
+					d := f.decision[fleetID]
+					d.Decision.Multi = true
 					f.decision[fleetID] = d
 				}
 				tt := darkTester(newApp(t, f), dark)
@@ -162,6 +176,122 @@ func choiceOtherFixture(t *testing.T) *fixture {
 	d.Options = append(d.Options, desktop.Option{Key: "3", Label: "Other", Note: "write your own", Value: "3. Other", Other: true})
 	f.decision[fleetID] = d
 	return f
+}
+
+func choiceMultiFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := choiceFixture(t)
+	d := f.decision[fleetID]
+	d.Decision.Multi = true
+	f.decision[fleetID] = d
+	return f
+}
+
+func TestAMultiChoiceChecksSeveralOptionsAndSendsChoices(t *testing.T) {
+	f := choiceMultiFixture(t)
+	f.keepNeeds = true
+	app := newApp(t, f)
+	tt := newTester(app)
+	click(t, tt, "Keep the old cookie name?")
+	click(t, tt, "Yes, keep it")
+	click(t, tt, "No, rename it")
+	click(t, tt, "Note")
+	tt.Type("the docs keep the old name")
+	click(t, tt, "Send answer")
+	if f.choice != "" || !slices.Equal(f.choices, []string{"1. Yes, keep it", "2. No, rename it"}) || f.answerNote != "the docs keep the old name" {
+		t.Fatalf("sent choice %q choices %q note %q", f.choice, f.choices, f.answerNote)
+	}
+}
+
+func TestAMultiChoiceOtherNeedsANoteAndKeyboardToggles(t *testing.T) {
+	f := choiceOtherFixture(t)
+	d := f.decision[fleetID]
+	d.Decision.Multi = true
+	f.decision[fleetID] = d
+	app := newApp(t, f)
+	tt := newTester(app)
+	app.OpenRef("d1")
+	tt.Frame()
+	tt.Key(0, ui.Key1)
+	tt.Key(0, ui.Key3)
+	tt.Frame()
+	if !slices.Equal(app.AnswerChoices, []string{"1. Yes, keep it", "3. Other"}) {
+		t.Fatalf("keys checked %q", app.AnswerChoices)
+	}
+	click(t, tt, "Send answer")
+	tt.Frame()
+	mustText(t, tt, "Write your answer: that option asks for one.", "Send answer")
+	if n := f.count("answer:d1"); n != 0 {
+		t.Fatalf("an other without a note was posted %d times", n)
+	}
+	if !tt.Focused("Note") {
+		t.Error("the note does not have the focus")
+	}
+	tt.Type("keep it loose")
+	click(t, tt, "Send answer")
+	if f.choice != "" || !slices.Equal(f.choices, []string{"1. Yes, keep it", "3. Other"}) || f.answerNote != "keep it loose" {
+		t.Fatalf("sent choice %q choices %q note %q", f.choice, f.choices, f.answerNote)
+	}
+}
+
+func TestAnOptionLabelWithASemicolonKeepsItsOwnKeyAndAnswer(t *testing.T) {
+	f := goldenFixture(t)
+	d := f.decision[fleetID]
+	d.Options = []desktop.Option{
+		{Key: "1", Label: "A; 2. B", Value: "1. A; 2. B"},
+		{Key: "2", Label: "B", Value: "2. B"},
+	}
+	f.decision[fleetID] = d
+	f.keepNeeds = true
+	app := newApp(t, f)
+	tt := newTester(app)
+	click(t, tt, "Keep the old cookie name?")
+	click(t, tt, "A; 2. B")
+	click(t, tt, "Send answer")
+	if f.choice != "1. A; 2. B" {
+		t.Fatalf("sent choice %q", f.choice)
+	}
+	mustText(t, tt, "Sent 1 · waiting…")
+
+	f = goldenFixture(t)
+	d = f.decision[fleetID]
+	d.Decision.Multi = true
+	d.Options = []desktop.Option{
+		{Key: "1", Label: "A; 2. B", Value: "1. A; 2. B"},
+		{Key: "2", Label: "B", Value: "2. B"},
+	}
+	d.Decision.Status, d.Decision.Pill = "answered", "passing"
+	d.Decision.Answer = "1. A; 2. B"
+	f.decision[fleetID] = d
+	app = newApp(t, f)
+	tt = newTester(app)
+	app.OpenRef("d1")
+	tt.Frame()
+	badges := 0
+	for _, text := range tt.Texts() {
+		if text == "Your answer" {
+			badges++
+		}
+	}
+	if badges != 1 {
+		t.Fatalf("answered label marked %d options as Your answer, want 1 in %q", badges, tt.Texts())
+	}
+}
+
+func TestAMultiChoiceAnsweredShowsEveryChosenOption(t *testing.T) {
+	f := choiceMultiFixture(t)
+	d := f.decision[fleetID]
+	d.Decision.Status, d.Decision.Pill = "answered", "passing"
+	d.Decision.Answer = "1. Yes, keep it; 2. No, rename it\n\nthe docs keep the old name"
+	d.Decision.AnsweredBy = "operator (desktop)"
+	d.Decision.ClosedAt = "2026-11-01T05:00:00Z"
+	f.decision[fleetID] = d
+	app := newApp(t, f)
+	tt := newTester(app)
+	app.OpenRef("d1")
+	tt.Frame()
+	mustText(t, tt, "Your answer", "Yes, keep it", "No, rename it", "the docs keep the old name")
+	mustNotText(t, tt, "Send answer")
 }
 
 func TestAnEmptyAnswerIsRefusedInTheReceipt(t *testing.T) {

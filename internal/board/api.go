@@ -497,6 +497,7 @@ type APIDecision struct {
 	AnsweredBy string `json:"answered_by,omitempty"`
 	CreatedAt  string `json:"created_at"`
 	ClosedAt   string `json:"closed_at,omitempty"`
+	Multi      bool   `json:"multi"`
 	PR         *APIPR `json:"pr,omitempty"`
 }
 
@@ -763,6 +764,7 @@ func (b *Board) apiCSRF(w http.ResponseWriter, r *http.Request) bool {
 
 type apiAnswerBody struct {
 	Choice      string   `json:"choice"`
+	Choices     []string `json:"choices"`
 	Note        string   `json:"note"`
 	Attachments []string `json:"attachments"`
 }
@@ -915,26 +917,72 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", "send one JSON object with choice and note")
 		return
 	}
+	d, err := b.st.Decision(ctx, id)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
 	choice, note := strings.TrimSpace(in.Choice), strings.TrimSpace(in.Note)
-	if choice == "" && note == "" && len(in.Attachments) == 0 {
+	opts := options(d.Body())
+	valid := map[string]bool{}
+	for _, o := range opts {
+		valid[o.Value] = true
+	}
+	var chosen []string
+	if d.Multi {
+		if choice != "" {
+			in.Choices = append([]string{choice}, in.Choices...)
+		}
+		seen := map[string]bool{}
+		for _, raw := range in.Choices {
+			value := strings.TrimSpace(raw)
+			if !valid[value] {
+				b.apiFail(w, http.StatusBadRequest, "bad_request", "choices must be options of this decision")
+				return
+			}
+			if !seen[value] {
+				seen[value] = true
+				chosen = append(chosen, value)
+			}
+		}
+	} else {
+		if len(in.Choices) > 1 {
+			b.apiFail(w, http.StatusBadRequest, "bad_request", "this decision takes one choice")
+			return
+		}
+		if len(in.Choices) == 1 {
+			other := strings.TrimSpace(in.Choices[0])
+			if !valid[other] {
+				b.apiFail(w, http.StatusBadRequest, "bad_request", "choices must be options of this decision")
+				return
+			}
+			if choice != "" && choice != other {
+				b.apiFail(w, http.StatusBadRequest, "bad_request", "this decision takes one choice")
+				return
+			}
+			choice = other
+		}
+		if choice != "" {
+			chosen = []string{choice}
+		}
+	}
+	if len(chosen) == 0 && note == "" && len(in.Attachments) == 0 {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", "pick an option or write an answer")
 		return
 	}
-	if note == "" && b.asksForANote(ctx, id, choice) {
+	if note == "" && asksForANote(opts, chosen) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", "write your answer: that option asks for one")
 		return
 	}
-	if len(in.Attachments) > 0 {
-		if d, err := b.st.Decision(ctx, id); err == nil && d.Status != state.DecisionOpen {
-			b.apiFailErr(w, fmt.Errorf("%w: decision %s is %s", state.ErrConflict, state.DecisionRef(id), d.Status))
-			return
-		}
+	if len(in.Attachments) > 0 && d.Status != state.DecisionOpen {
+		b.apiFailErr(w, fmt.Errorf("%w: decision %s is %s", state.ErrConflict, state.DecisionRef(id), d.Status))
+		return
 	}
 	note, ok := b.apiAttach(w, note, in.Attachments)
 	if !ok {
 		return
 	}
-	answer := strings.TrimSpace(choice + "\n\n" + strings.TrimSpace(note))
+	answer := strings.TrimSpace(strings.Join(chosen, "; ") + "\n\n" + strings.TrimSpace(note))
 	f, err := b.st.Fleet(ctx)
 	if err != nil {
 		b.apiFailErr(w, err)
@@ -2739,6 +2787,7 @@ func apiDecision(d state.Decision, pill string) APIDecision {
 		AnsweredBy: d.AnsweredBy,
 		CreatedAt:  d.CreatedAt,
 		ClosedAt:   d.ClosedAt,
+		Multi:      d.Multi,
 	}
 }
 

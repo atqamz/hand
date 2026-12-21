@@ -396,6 +396,7 @@ type Decision struct {
 	AnsweredBy string `json:"answered_by,omitempty"`
 	CreatedAt  string `json:"created_at"`
 	ClosedAt   string `json:"closed_at,omitempty"`
+	Multi      bool   `json:"multi"`
 	PR         *PR    `json:"pr,omitempty"`
 }
 

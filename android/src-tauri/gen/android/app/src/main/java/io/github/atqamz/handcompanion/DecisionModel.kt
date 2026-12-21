@@ -38,7 +38,8 @@ data class DecisionInfo(
   val answer: String = "",
   @SerialName("answered_by") val answeredBy: String = "",
   @SerialName("created_at") val createdAt: String? = null,
-  val pr: DecisionPr? = null
+  val pr: DecisionPr? = null,
+  val multi: Boolean = false
 )
 
 @Serializable
@@ -79,6 +80,7 @@ data class DecisionDetail(
 data class DecisionState(
   val detail: DecisionDetail? = null,
   val picked: String? = null,
+  val picks: List<String> = emptyList(),
   val note: String = "",
   val sending: Boolean = false,
   val message: String? = null,
@@ -131,13 +133,30 @@ fun prose(body: String, options: List<ChoiceOption>): String {
   return keep.joinToString("\n").trim()
 }
 
-fun chosenKey(options: List<ChoiceOption>, answer: String): String? =
-  optionLine.find(answer.lineSequence().first())?.groupValues?.get(1)?.takeIf { key ->
-    options.any { it.key == key }
+fun chosenKeys(options: List<ChoiceOption>, answer: String, multi: Boolean = false): List<String> {
+  val first = answer.lineSequence().first()
+  if (!multi) {
+    val key = optionLine.find(first)?.groupValues?.get(1)
+    return listOfNotNull(key?.takeIf { chosen -> options.any { it.key == chosen } })
   }
+  options.firstOrNull { it.value == first }?.let { return listOf(it.key) }
+  val keys = mutableListOf<String>()
+  var rem = first
+  while (rem.isNotEmpty()) {
+    val match =
+      options
+        .filter { rem.startsWith(it.value) && (rem.length == it.value.length || rem.startsWith(it.value + "; ")) }
+        .maxByOrNull { it.value.length } ?: break
+    if (match.key !in keys) keys += match.key
+    rem = rem.removePrefix(match.value).removePrefix("; ")
+  }
+  return if (rem.isEmpty()) keys else emptyList()
+}
+
+fun chosenKey(options: List<ChoiceOption>, answer: String): String? = chosenKeys(options, answer).firstOrNull()
 
 fun answerNote(options: List<ChoiceOption>, answer: String) =
-  if (chosenKey(options, answer) == null) answer.trim() else answer.substringAfter('\n', "").trim()
+  if (chosenKeys(options, answer).isEmpty()) answer.trim() else answer.substringAfter('\n', "").trim()
 
 private fun sendRefusal(ref: String, error: BoardError) =
   when (error) {
@@ -161,7 +180,14 @@ class DecisionModel(
   private val client = BoardClient(fleet, transport, io, uploads)
   private val uploadLock = Mutex()
 
-  fun pick(key: String) = mutableState.update { it.copy(picked = key, message = null) }
+  fun pick(key: String) = mutableState.update {
+    if (it.detail?.decision?.multi == true) {
+      val picks = if (key in it.picks) it.picks - key else it.picks + key
+      it.copy(picks = picks, message = null)
+    } else {
+      it.copy(picked = key, message = null)
+    }
+  }
 
   fun edit(note: String) {
     drafts.write(fleet, ref, note)
@@ -258,7 +284,7 @@ class DecisionModel(
       if (!open) drafts.write(fleet, ref, "")
       mutableState.update {
         if (open) it.copy(detail = detail, failed = false, unpaired = false)
-        else it.copy(detail = detail, failed = false, unpaired = false, note = "", message = null)
+        else it.copy(detail = detail, failed = false, unpaired = false, picks = emptyList(), note = "", message = null)
       }
     } catch (error: BoardError) {
       mutableState.update {
@@ -271,23 +297,32 @@ class DecisionModel(
     val now = mutableState.value
     val detail = now.detail ?: return
     if (now.sending || now.answered) return
-    val pick = detail.options.firstOrNull { it.key == now.picked }
+    val multi = detail.decision.multi
+    val chosen =
+      if (multi) detail.options.filter { it.key in now.picks }
+      else listOfNotNull(detail.options.firstOrNull { it.key == now.picked })
+    val pick = if (multi) null else chosen.firstOrNull()
+    val other = chosen.any { it.other }
     val note = now.note.trim()
     if (now.uploading.isNotEmpty()) {
       mutableState.update { it.copy(message = "Wait for the picture to upload.") }
       return
     }
     val files = now.attached.takeIf { now.pictures }.orEmpty()
-    if ((pick == null || pick.other) && note.isEmpty() && (pick != null || files.isEmpty())) {
+    if ((chosen.isEmpty() || other) && note.isEmpty() && (chosen.isNotEmpty() || files.isEmpty())) {
       val message =
-        if (pick == null && detail.options.isNotEmpty()) "Pick an option or write an answer."
+        if (chosen.isEmpty() && detail.options.isNotEmpty()) "Pick an option or write an answer."
         else "Write your answer."
       mutableState.update { it.copy(message = message) }
       return
     }
     mutableState.update { it.copy(sending = true, message = null) }
     val body = buildJsonObject {
-      put("choice", pick?.value.orEmpty())
+      if (multi) {
+        put("choices", buildJsonArray { chosen.forEach { add(it.value) } })
+      } else {
+        put("choice", pick?.value.orEmpty())
+      }
       put("note", note)
       if (files.isNotEmpty()) put("attachments", buildJsonArray { files.forEach { add(it.name) } })
     }
@@ -318,7 +353,7 @@ class DecisionModel(
 
   private fun sentAnswer() {
     drafts.write(fleet, ref, "")
-    mutableState.update { it.copy(note = "", attached = emptyList(), attachError = "") }
+    mutableState.update { it.copy(note = "", picks = emptyList(), attached = emptyList(), attachError = "") }
   }
 }
 

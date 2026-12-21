@@ -15,7 +15,7 @@ func choices(picked string) []Choice {
 
 func TestTheChoiceListShowsTheNumberOfItsOptionsAndTheRecommendation(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
-		ChoiceList(c, ColorsFor(false), choices(""))
+		ChoiceList(c, ColorsFor(false), choices(""), false)
 	}, 600, 300)
 	for _, want := range []string{"Pin 0.14.2", "1", "Track 0.14.x", "2", "reproducible builds; we bump it by hand", "Recommended"} {
 		if !tt.HasText(want) {
@@ -40,7 +40,7 @@ func TestAPickedOptionFillsItsNumberCircle(t *testing.T) {
 		k := ColorsFor(dark)
 		for _, picked := range []string{"1. Pin 0.14.2", "2. Track 0.14.x"} {
 			tt := ui.NewTester(func(c *ui.Context) {
-				ChoiceList(c, k, choices(picked))
+				ChoiceList(c, k, choices(picked), false)
 			}, 600, 300)
 			row, ok := tt.Find("1")
 			if !ok {
@@ -66,7 +66,7 @@ func TestAChoiceIsPickedByClickAndNotWhileDisabled(t *testing.T) {
 			for i := range opts {
 				opts[i].Disabled = disabled
 			}
-			if picked := ChoiceList(c, ColorsFor(false), opts); picked != "" {
+			if picked := ChoiceList(c, ColorsFor(false), opts, false); picked != "" {
 				got = picked
 			}
 		}, 600, 300)

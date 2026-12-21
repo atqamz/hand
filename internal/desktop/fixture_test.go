@@ -65,6 +65,7 @@ type fixture struct {
 	headGone       map[string]bool
 	actionEntered  chan struct{}
 	choice         string
+	choices        []string
 	answerNote     string
 	answerFiles    []string
 	sentText       string
@@ -430,10 +431,10 @@ func (f *fixture) stallAction() {
 	}
 }
 
-func (f *fixture) AnswerDecision(ctx context.Context, id, ref, choice, note string, attachments []string) (desktop.Answered, error) {
+func (f *fixture) AnswerDecision(ctx context.Context, id, ref, choice string, choices []string, note string, attachments []string) (desktop.Answered, error) {
 	f.note("answer:" + ref)
 	f.mu.Lock()
-	f.choice, f.answerNote, f.answerFiles = choice, note, attachments
+	f.choice, f.choices, f.answerNote, f.answerFiles = choice, append([]string(nil), choices...), note, attachments
 	receipt := f.receipt
 	sup := f.status[id].Supervisor
 	warn, drop := f.warn, f.dropReceipt
@@ -453,9 +454,13 @@ func (f *fixture) AnswerDecision(ctx context.Context, id, ref, choice, note stri
 	if !ok || (ref != "" && d.Decision.Ref != ref) {
 		return desktop.Answered{}, &desktop.APIError{Status: 404, Code: "not_found", Message: "not found: decision " + ref}
 	}
+	first := choice
+	if len(choices) > 0 {
+		first = strings.Join(choices, "; ")
+	}
 	d.Decision.Status = "answered"
 	d.Decision.Pill = "passing"
-	d.Decision.Answer = strings.TrimSpace(choice + "\n\n" + note)
+	d.Decision.Answer = strings.TrimSpace(first + "\n\n" + note)
 	d.Decision.AnsweredBy = "operator (desktop)"
 	d.Decision.ClosedAt = "2026-11-01T05:00:00Z"
 	f.decision[id] = d
