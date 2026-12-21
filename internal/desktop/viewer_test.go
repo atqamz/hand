@@ -1344,7 +1344,7 @@ func TestTheTimelineEndsAtTheLastStopWhenNothingRuns(t *testing.T) {
 	click(t, tt, "Fix login")
 	mustText(t, tt, "Attempts over time", "Nov 1, 06:00", "1h 20m")
 	for _, s := range tt.Texts() {
-		if s == "now" || s == "so far" {
+		if s == "now" || strings.HasSuffix(s, " so far") {
 			t.Errorf("unexpected %q in %q", s, tt.Texts())
 		}
 	}

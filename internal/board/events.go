@@ -9,6 +9,7 @@ import (
 
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
+	tokenusage "github.com/atqamz/hand/internal/usage"
 )
 
 type version struct {
@@ -31,6 +32,7 @@ type version struct {
 	models      int64
 	links       uint64
 	usage       uint64
+	liveUsage   uint64
 	boot        int64
 	old         string
 	day         string
@@ -187,6 +189,18 @@ func (b *Board) version(ctx context.Context) (version, error) {
 	live, err := b.st.LiveAttempts(ctx)
 	if err != nil {
 		return v, err
+	}
+	if b.o.Transcript != nil {
+		getenv := b.o.Harness.Getenv
+		if getenv == nil {
+			getenv = func(string) string { return "" }
+		}
+		for _, a := range live {
+			u := tokenusage.Attempt(ctx, b.o.Transcript, getenv, b.o.Home, a)
+			h := fnv.New64a()
+			_, _ = fmt.Fprintf(h, "%d\x00%d\x00%d\x00%d\x00%d\x00", a.ID, u.Input, u.CacheWrite, u.CacheRead, u.Output)
+			v.liveUsage += h.Sum64()
+		}
 	}
 	signals, err := b.signals(ctx, live)
 	if err != nil {

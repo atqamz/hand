@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -66,6 +67,63 @@ func TestAPITaskUsageIncludesARunningAttempt(t *testing.T) {
 	_, detail := apiInto[board.APITaskDetail](t, h, "/api/v1/task/"+state.TaskRef(task.ID))
 	if detail.Usage == nil || !detail.Usage.Known || detail.Usage.Input != 11 || detail.Usage.CacheWrite != 12 || detail.Usage.CacheRead != 13 || detail.Usage.Output != 14 || detail.Usage.Total != 50 {
 		t.Fatalf("usage = %+v", detail.Usage)
+	}
+}
+
+func TestAPITaskCursorMovesWhenLiveUsageChanges(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	ctx := context.Background()
+	task, err := fx.st.AddTask(ctx, "hand", "Live", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	session := "22222222-2222-4222-8222-222222222222"
+	a, err := fx.st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "claude", Model: "sonnet", Argv: []string{"/bin/claude", "--session-id", session}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "gen-1", TerminalID: "t3", PaneID: "5", PID: 3, StartMarker: "3"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(fx.claude, "projects", "-fleet")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, session+".jsonl")
+	line := func(id string, input int) string {
+		return `{"type":"assistant","timestamp":"2026-11-01T04:59:00Z","message":{"id":"` + id + `","model":"claude-sonnet-4-5","stop_reason":"end_turn","usage":{"input_tokens":` + strconv.Itoa(input) + `,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0},"content":[{"type":"text","text":"x"}]}}` + "\n"
+	}
+	if err := os.WriteFile(path, []byte(line("m1", 11)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := fx.handler()
+	ref := state.TaskRef(task.ID)
+	env, first := apiInto[board.APITaskDetail](t, h, "/api/v1/task/"+ref)
+	if first.Usage == nil || first.Usage.Input != 11 {
+		t.Fatalf("usage before = %+v", first.Usage)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(line("m2", 5)); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	nextTick()
+	rec := request(h, "GET", "/api/v1/task/"+ref+"?since="+url.QueryEscape(env.Cursor), nil, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("live usage change left the cursor unchanged (%d):\n%s", rec.Code, rec.Body.String())
+	}
+	_, after := apiInto[board.APITaskDetail](t, h, "/api/v1/task/"+ref)
+	if after.Usage == nil || after.Usage.Input != 16 {
+		t.Fatalf("usage after = %+v, want input 16", after.Usage)
 	}
 }
 

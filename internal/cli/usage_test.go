@@ -10,6 +10,15 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
+func hasUsageRow(out, want string) bool {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == want {
+			return true
+		}
+	}
+	return false
+}
+
 func seedUsage(t *testing.T, h *harness) int64 {
 	t.Helper()
 	ctx := context.Background()
@@ -168,9 +177,12 @@ func TestUsageShowsUnknownForEndedRunsWithoutNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := h.ok("usage")
-	for _, want := range []string{"a1", "s1", "unknown"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("usage = %q, want it to contain %q", out, want)
+	for _, want := range []string{
+		"a1,worker,auto,unknown,unknown,unknown,unknown,unknown",
+		"s1,supervisor,opus,unknown,unknown,unknown,unknown,unknown",
+	} {
+		if !hasUsageRow(out, want) {
+			t.Fatalf("usage = %q, want row %q", out, want)
 		}
 	}
 }
@@ -219,8 +231,8 @@ func TestUsageCountsAResumedSupervisorSessionOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := h.ok("usage", "--by", "role")
-	if !strings.Contains(out, "150") || strings.Contains(out, "250") {
-		t.Fatalf("usage by role = %q, want 150 and not 250", out)
+	if !hasUsageRow(out, "supervisor,150,0,0,0,150") {
+		t.Fatalf("usage by role = %q, want supervisor,150,0,0,0,150", out)
 	}
 }
 

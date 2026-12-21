@@ -55,7 +55,7 @@ func Attempt(ctx context.Context, rd *transcript.Reader, getenv func(string) str
 	if id == "" {
 		return transcript.Usage{}
 	}
-	return Read(ctx, rd, a.Harness, id, dir)
+	return read(ctx, rd, a.Harness, id, dir, !a.Live())
 }
 
 func Supervisor(ctx context.Context, rd *transcript.Reader, getenv func(string) string, home string, sup state.Supervisor) transcript.Usage {
@@ -74,11 +74,17 @@ func Supervisor(ctx context.Context, rd *transcript.Reader, getenv func(string) 
 		}
 		dir = harness.OmpAgent(getenv, home)
 	}
-	return Read(ctx, rd, sup.Harness, sup.Session, dir)
+	return read(ctx, rd, sup.Harness, sup.Session, dir, !sup.Live())
 }
 
-func Read(ctx context.Context, rd *transcript.Reader, name, id, dir string) transcript.Usage {
-	if _, err := rd.ReadEnded(ctx, name, id, dir); err != nil {
+func read(ctx context.Context, rd *transcript.Reader, name, id, dir string, ended bool) transcript.Usage {
+	var err error
+	if ended {
+		_, err = rd.ReadEnded(ctx, name, id, dir)
+	} else {
+		_, err = rd.Read(ctx, name, id, dir)
+	}
+	if err != nil {
 		return transcript.Usage{}
 	}
 	return rd.Usage(name, id)
