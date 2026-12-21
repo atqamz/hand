@@ -1316,3 +1316,26 @@ func TestFleetMoveRewriteOnlyKeepsTheOldHomeWhenTheRecordIsMissing(t *testing.T)
 		t.Fatalf("record = %+v, want the old home %s and the new one %s", rec, home, copied)
 	}
 }
+
+func TestReadOnlyPreflightsWorkOnAnUnmigratedOlderSchema(t *testing.T) {
+	for _, version := range []int{state.SchemaVersion - 1} {
+		h, home, id := initMoveFleet(t)
+		seedMoveFleet(t, home, id)
+		seed := openMoveDB(t, home)
+		moveExec(t, seed, `INSERT INTO supervisor(id, harness, model, effort, argv, status, created_at) VALUES (2, 'claude', 'sonnet', 'low', '[]', 'launching', ?)`, moveAt)
+		seed.Close()
+		db := filepath.Join(home, "hand.db")
+		asOldSchema(t, home, version)
+		before := sha256File(t, db)
+		dest := filepath.Join(t.TempDir(), "moved")
+		if _, errOut, code := h.run("fleet", "move", "--dry-run", dest); code != 3 || !strings.Contains(errOut, "supervisor s2 is launching") {
+			t.Fatalf("schema %d: move --dry-run: code=%d stderr=%q", version, code, errOut)
+		}
+		if out := h.ok("fleet", "adopt", "--check", "--from", filepath.Join(t.TempDir(), "gone")); !strings.Contains(out, "adopt: check") {
+			t.Fatalf("schema %d: adopt --check:\n%s", version, out)
+		}
+		if got := sha256File(t, db); got != before || userVersion(t, home) != version {
+			t.Fatalf("schema %d: a read-only preflight changed hand.db", version)
+		}
+	}
+}

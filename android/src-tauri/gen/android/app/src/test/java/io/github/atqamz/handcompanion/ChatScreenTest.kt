@@ -165,6 +165,15 @@ private val runningSupervisor =
 private val stoppedSupervisor =
   runningSupervisor.copy(status = "stopped", live = false, resumable = true)
 
+private val heldHead =
+  chatHead(
+    stoppedSupervisor.copy(
+      status = "interrupted",
+      resumeHold = "ended twice within 30 minutes without a finished turn"
+    ),
+    "idle"
+  )
+
 private val runningHead = chatHead(runningSupervisor, "working")
 private val stoppedHead = chatHead(stoppedSupervisor, "idle")
 private val noEarlierHead =
@@ -253,6 +262,10 @@ class ChatScreenTest {
   @Test fun headEndedLight() = shot(false, pageState(), head = stoppedHead)
 
   @Test fun headEndedDark() = shot(true, pageState(), head = stoppedHead)
+
+  @Test fun headHeldLight() = shot(false, pageState(), head = heldHead)
+
+  @Test fun headHeldDark() = shot(true, pageState(), head = heldHead)
 
   @Test fun headNoEarlierLight() = shot(false, pageState(), head = noEarlierHead)
 

@@ -712,6 +712,7 @@ private fun ChatHeadBar(
       }
     }
     head.reason?.let { Meta(it) }
+    head.hold?.let { Text(heldLine(it), color = hand.ink(Tone.Fail), style = type.bodySmall) }
     head.note?.let { note ->
       if (note.text.isNotEmpty()) {
         Text(

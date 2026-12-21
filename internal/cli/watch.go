@@ -549,6 +549,9 @@ func (w *watcher) eventAlert(ctx context.Context, e state.Event) (kind, ref, tex
 		return e.Kind, e.Detail, state.TaskRef(e.TaskID) + " decision: " + d.Headline(), "", nil
 	}
 	ref, reason, _ := strings.Cut(e.Detail, ": ")
+	if e.Kind == "supervisor.resume_held" {
+		return "supervisor.blocked", "supervisor", "supervisor " + ref + " held: " + reason + "; press Resume or run `" + w.r.env.command() + " supervisor resume`", "", nil
+	}
 	return e.Kind, ref, ref + " " + strings.TrimPrefix(e.Kind, "attempt.") + ": " + reason, "", nil
 }
 
@@ -635,6 +638,11 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 		return err
 	}
 	if ok && sup.Status == state.AttemptRunning && sup.PaneID == ev.Pane && sup.ServerGeneration == caps.ServerGeneration {
+		if ev.Status == "idle" || ev.Status == "done" {
+			if err := w.st.NoteSupervisorTurn(ctx, sup); err != nil {
+				return err
+			}
+		}
 		w.deliver(ctx, c, caps)
 		return nil
 	}

@@ -196,7 +196,12 @@ func (w waiting) Rank() int { return severity[w.Kind].rank }
 
 func (w waiting) Tone() string { return severity[w.Kind].tone }
 
-func (w waiting) Word() string { return severity[w.Kind].word }
+func (w waiting) Word() string {
+	if w.Kind == "resume" && w.Sup != nil && w.Sup.ResumeHold != "" {
+		return "HELD"
+	}
+	return severity[w.Kind].word
+}
 
 func (b *Board) signals(ctx context.Context, live []state.Attempt) (map[int64]state.Event, error) {
 	out, err := b.st.AttemptSignals(ctx)

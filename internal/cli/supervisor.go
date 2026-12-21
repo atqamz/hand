@@ -203,6 +203,8 @@ func (r *runner) resumeSupervisor(ctx context.Context, st *state.Store, c luvus.
 		return state.Supervisor{}, err
 	case auto && (!ok || (last.Status != state.AttemptInterrupted && last.Status != state.AttemptExited)):
 		return state.Supervisor{}, nil
+	case auto && last.ResumeHold != "":
+		return state.Supervisor{}, nil
 	case !ok:
 		return state.Supervisor{}, fmt.Errorf("%w: there is no supervisor to resume; start one: `hand supervisor start --harness H --model M --effort E`", state.ErrNotFound)
 	case last.Live():
@@ -254,6 +256,9 @@ func (r *runner) movedSince(ctx context.Context, st *state.Store, sup state.Supe
 func (r *runner) freshSupervisor(ctx context.Context, st *state.Store, c luvus.Client, last state.Supervisor, spec harness.Spec, from, to string) (state.Supervisor, error) {
 	origin := state.SupervisorRef(last.ID)
 	note := "You continue " + origin + ", whose session cannot resume after the fleet moved from " + from + " to " + to + "; `" + r.env.command() + " orient` has the fleet's state."
+	if last.Interrupted() {
+		note += " " + r.supervisorRecovery(ctx, st, last)
+	}
 	sup, err := r.startSupervisor(ctx, st, c, spec, note, last.WakeCursor)
 	if err != nil {
 		return sup, err
@@ -339,13 +344,29 @@ func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, 
 		waitSettled(ctx, c, sup.PaneID)
 		if origin, oerr := st.SupervisorOrigin(ctx, sup); oerr == nil {
 			note := "[hand v1 resume] you are now " + state.SupervisorRef(sup.ID) + " (resumes " + state.SupervisorRef(origin) + ")"
+			if last.Interrupted() {
+				note += " " + r.supervisorRecovery(ctx, st, last)
+			}
 			sent := detached(ctx, func(ctx context.Context) error { return c.Prompt(ctx, sup.PaneID, sup.TerminalID, note) })
+			if sent == nil {
+				if err := st.NoteSupervisor(ctx, sup.ID, "resumed", "continues "+state.SupervisorRef(origin)); err != nil {
+					r.warn("could not record the resume: " + err.Error())
+				}
+			}
 			if spec.Harness == "opencode" {
 				r.checkNote(ctx, st, sup, argv, note, sent, last, spec)
 			}
 		}
 	}
 	return sup, err
+}
+
+func (r *runner) supervisorRecovery(ctx context.Context, st *state.Store, last state.Supervisor) string {
+	e, found, err := st.SupervisorLastEvent(ctx, last)
+	if err != nil {
+		r.warn("could not read the last event of " + state.SupervisorRef(last.ID) + ": " + err.Error())
+	}
+	return recoveryNote("the supervisor "+state.SupervisorRef(last.ID), last.EndedAt, e, found && err == nil)
 }
 
 func (r *runner) checkNote(ctx context.Context, st *state.Store, sup state.Supervisor, argv []string, note string, sent error, last state.Supervisor, spec harness.Spec) {

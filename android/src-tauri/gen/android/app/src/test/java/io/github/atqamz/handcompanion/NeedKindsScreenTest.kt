@@ -34,6 +34,8 @@ private fun kind(
 private val failure =
   kind("failure", "FAILED", "fail", "a61", "Flaky test in the nightly pipeline", "t39", "a61", "2026-11-01T11:20:00Z")
 private val resume = kind("resume", "INTERRUPTED", "fail", "s2", "The supervisor stopped unexpectedly")
+private const val HOLD = "ended twice within 30 minutes without a finished turn"
+private val heldResume = kind("resume", "HELD", "fail", "s2", "The supervisor is held: it $HOLD")
 private val limited = kind("limited", "LIMITED", "wait", "s2", null)
 private val limitedAttempt = kind("limited", "LIMITED", "wait", "a70", null, "t41", "a70", "2026-11-01T11:30:00Z")
 private val nosup = kind("nosup", "NO SUPERVISOR", "wait", null, "Work is waiting for a supervisor")
@@ -103,6 +105,10 @@ class NeedKindsScreenTest {
   @Test fun limitedCardLight() = shot(false, opened(limited, running))
 
   @Test fun limitedCardDark() = shot(true, opened(limited, running))
+
+  @Test fun heldCardLight() = shot(false, opened(heldResume, running.copy(status = "interrupted", live = false, resumable = true, resumeHold = HOLD)))
+
+  @Test fun heldCardDark() = shot(true, opened(heldResume, running.copy(status = "interrupted", live = false, resumable = true, resumeHold = HOLD)))
 
   @Test fun limitsLight() = shot(false, withLimits)
 
@@ -237,6 +243,14 @@ class NeedKindsRouteTest {
   fun anInterruptedCardOffersTheResumeThatTheHeadDoes() {
     val dead = running.copy(status = "stopped", live = false, resumable = true)
     val taken = shown(opened(resume, dead)) { tap("Resume") }
+    assertEquals(listOf(HeadControl.Resume), taken.controls)
+    assertTrue(taken.notices.isEmpty())
+  }
+
+  @Test
+  fun aHeldCardShowsTheHoldAndOffersTheSameResume() {
+    val held = running.copy(status = "interrupted", live = false, resumable = true, resumeHold = HOLD)
+    val taken = shown(opened(heldResume, held)) { tap("Resume") }
     assertEquals(listOf(HeadControl.Resume), taken.controls)
     assertTrue(taken.notices.isEmpty())
   }

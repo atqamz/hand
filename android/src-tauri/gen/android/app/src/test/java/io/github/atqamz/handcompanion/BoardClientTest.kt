@@ -489,6 +489,17 @@ class BoardClientTest {
   }
 
   @Test
+  fun aSupervisorHeldAfterTwoCrashesDecodesItsReason() {
+    val supervisor =
+      """{"ref":"s2","harness":"claude","status":"interrupted","live":false,"pending":0,"resumable":true,""" +
+        """"resume_hold":"ended twice within 30 minutes without a finished turn"}"""
+    val data = status("idle").replace(""""agent_state"""", """"supervisor":$supervisor,"agent_state"""")
+    val held = checkNotNull(poll(runBlocking { client(Script(envelope("c", data))).status() }).data.supervisor)
+    assertEquals("ended twice within 30 minutes without a finished turn", held.resumeHold)
+    assertFalse(held.held)
+  }
+
+  @Test
   fun anAllClearStatusWithAHeldSupervisorDecodes() {
     val supervisor =
       """{"ref":"s2","harness":"claude","status":"held","live":false,"pending":1,"resumable":true,""" +

@@ -347,6 +347,19 @@ func TestScenesBlockedAndResumableHeads(t *testing.T) {
 		f := resumableFixture(t)
 		tt := sized(t, newApp(t, f), 1100, 760, dark)
 		shotSized(t, tt, "22-resumable-1100x760-"+theme, 1100, 760)
+		held := sized(t, newApp(t, heldFixture(t)), 1100, 760, dark)
+		mustText(t, held, "Held: it "+heldReason+". Resume starts it again.", "Resume")
+		shotSized(t, held, "22-held-1100x760-"+theme, 1100, 760)
+	}
+}
+
+func TestAHeldSupervisorShowsTheHoldAndResumesOnOnePress(t *testing.T) {
+	f := heldFixture(t)
+	tt := newTester(newApp(t, f))
+	mustText(t, tt, "held", "Held: it "+heldReason+". Resume starts it again.", "The supervisor is held: it "+heldReason)
+	click(t, tt, "Resume")
+	if f.count("control:resume") != 1 {
+		t.Fatalf("Resume calls = %d", f.count("control:resume"))
 	}
 }
 

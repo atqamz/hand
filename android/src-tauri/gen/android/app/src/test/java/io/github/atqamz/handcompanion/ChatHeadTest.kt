@@ -13,7 +13,8 @@ private fun sup(
   effort: String? = "high",
   resumable: Boolean = false,
   blocked: Boolean = false,
-  ref: String = "s1"
+  ref: String = "s1",
+  hold: String? = null
 ) =
   Supervisor(
     ref = ref,
@@ -24,7 +25,8 @@ private fun sup(
     live = live,
     pending = 0,
     resumable = resumable,
-    blocked = blocked
+    blocked = blocked,
+    resumeHold = hold
   )
 
 class ChatHeadTest {
@@ -48,6 +50,20 @@ class ChatHeadTest {
     assertEquals(listOf(HeadControl.Resume, HeadControl.Start), headControls(ended, "idle"))
     assertTrue(chatHead(ended, "idle").sendPrimary.not())
     assertTrue(chatHead(sup(), "working").sendPrimary)
+  }
+
+  @Test
+  fun aHeldSupervisorSaysSoAndStillOffersResume() {
+    val hold = "ended twice within 30 minutes without a finished turn"
+    val held = sup(status = "interrupted", live = false, resumable = true, hold = hold)
+    val head = chatHead(held, "idle")
+    assertEquals("s1 held", head.title)
+    assertEquals(hold, head.hold)
+    assertEquals("Held: it $hold. Resume starts it again.", heldLine(hold))
+    assertEquals(listOf(HeadControl.Resume, HeadControl.Start), head.controls)
+    assertNull(chatHead(sup(status = "interrupted", live = false, resumable = true), "idle").hold)
+    assertEquals("s1 interrupted", supervisorWords(sup(status = "interrupted", live = false, resumable = true)))
+    assertNull(chatHead(sup(hold = hold), "idle").hold)
   }
 
   @Test

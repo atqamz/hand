@@ -41,9 +41,7 @@ func asOldSchema(t *testing.T, home string, version int) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`DROP TABLE runner`,
-		`ALTER TABLE device DROP COLUMN kind`,
-		`ALTER TABLE attempt DROP COLUMN runner_id`,
+		`ALTER TABLE supervisor DROP COLUMN resume_hold`,
 		fmt.Sprintf(`PRAGMA user_version = %d`, version),
 	} {
 		if _, err := db.Exec(q); err != nil {

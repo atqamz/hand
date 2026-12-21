@@ -69,6 +69,12 @@ func wordCases() []wordCase {
 			s.AgentState, s.Pill, s.Line = "none", "failing", "interrupted"
 			s.Needs.Items = append([]desktop.Need{resume}, s.Needs.Items...)
 		}, need: "resume", open: resume.Title},
+		{name: "held after two crashes", word: "held", sup: func(sup *desktop.Supervisor) {
+			sup.Status, sup.Live, sup.Resumable, sup.ResumeHold = "interrupted", false, true, "ended twice within 30 minutes without a finished turn"
+		}, status: func(s *desktop.Status) {
+			s.AgentState, s.Pill, s.Line = "none", "failing", "held"
+			s.Needs.Items = append([]desktop.Need{resume}, s.Needs.Items...)
+		}, need: "resume", open: resume.Title},
 		{name: "no supervisor", word: "no supervisor", status: func(s *desktop.Status) {
 			s.Supervisor, s.AgentState, s.Pill, s.Line = nil, "none", "neutral", "no supervisor"
 		}},

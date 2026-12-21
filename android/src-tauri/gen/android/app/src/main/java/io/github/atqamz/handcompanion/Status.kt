@@ -34,7 +34,8 @@ data class Supervisor(
   val ask: Ask? = null,
   val held: Boolean = false,
   val switching: String? = null,
-  val reason: String? = null
+  val reason: String? = null,
+  @SerialName("resume_hold") val resumeHold: String? = null
 )
 
 @Serializable data class NeedAttempt(val harness: String? = null)

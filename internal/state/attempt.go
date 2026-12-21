@@ -329,6 +329,15 @@ func (s *Store) EndAttemptWithScreen(ctx context.Context, id int64, to, reason, 
 		}
 		a.Status, a.Reason, a.EndedAt = to, reason, now
 		out = a
+		if to == AttemptInterrupted {
+			twice, err := endedTwice(tx, a)
+			if err != nil {
+				return err
+			}
+			if twice {
+				reason += "; " + EndedTwice
+			}
+		}
 		return emit(tx, now, "attempt."+to, a.TaskID, AttemptRef(id)+": "+reason)
 	})
 	return out, err
@@ -404,7 +413,7 @@ func (s *Store) NoteAttempt(ctx context.Context, id int64, kind, detail string) 
 }
 
 func (s *Store) Attempt(ctx context.Context, id int64) (Attempt, error) {
-	a, err := scanAttempt(s.db.QueryRowContext(ctx, attemptSelect+` WHERE id = ?`, id))
+	a, err := scanAttempt(s.db.QueryRowContext(ctx, s.readCompat(attemptSelect+` WHERE id = ?`), id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Attempt{}, fmt.Errorf("%w: attempt %s", ErrNotFound, AttemptRef(id))
 	}
@@ -497,7 +506,7 @@ func (s *Store) LiveAttempts(ctx context.Context) ([]Attempt, error) {
 }
 
 func (s *Store) LatestAttempt(ctx context.Context, taskID int64) (Attempt, bool, error) {
-	a, err := scanAttempt(s.db.QueryRowContext(ctx, attemptSelect+` WHERE task_id = ? ORDER BY id DESC LIMIT 1`, taskID))
+	a, err := scanAttempt(s.db.QueryRowContext(ctx, s.readCompat(attemptSelect+` WHERE task_id = ? ORDER BY id DESC LIMIT 1`), taskID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Attempt{}, false, nil
 	}
@@ -505,7 +514,7 @@ func (s *Store) LatestAttempt(ctx context.Context, taskID int64) (Attempt, bool,
 }
 
 func (s *Store) queryAttempts(ctx context.Context, q string, args ...any) ([]Attempt, error) {
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.db.QueryContext(ctx, s.readCompat(q), args...)
 	if err != nil {
 		return nil, err
 	}
