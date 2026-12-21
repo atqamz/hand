@@ -117,7 +117,10 @@ func TestTwoCrashesInARowHoldTheSupervisorUntilResume(t *testing.T) {
 		t.Fatalf("one crash raised alerts: %+v", rows)
 	}
 
-	watchOnce(t, h, rt, "gen-3", func(s state.Supervisor) bool { return s.ID == 2 && s.ResumeHold != "" })
+	watchOnce(t, h, rt, "gen-3", func(s state.Supervisor) bool {
+		rows, _ := st.Alerts(ctx)
+		return s.ID == 2 && s.ResumeHold != "" && countOf(alertTexts(rows), "held") == 1
+	})
 	if n := len(rt.srv.Calls("terminal.backend.create")); n != 2 {
 		t.Fatalf("a held supervisor was started again: %d create calls", n)
 	}
