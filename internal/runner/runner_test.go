@@ -104,6 +104,12 @@ func TestAHostThatChangedIsRefusedAndTheSameHostIsNot(t *testing.T) {
 	if err := CheckHost(dir, otherID); !errors.Is(err, ErrHostChanged) {
 		t.Fatalf("another host = %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, grantFile), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckHost(dir, hostID); err == nil || errors.Is(err, ErrHostChanged) || !strings.Contains(err.Error(), "no valid host id") {
+		t.Fatalf("a grant with no host = %v", err)
+	}
 }
 
 func joinRig(t *testing.T, h http.HandlerFunc) JoinOptions {
@@ -185,6 +191,7 @@ func TestJoinMapsEachRefusalToASentenceAndKeepsNothing(t *testing.T) {
 	}{
 		{403, "code_used", "used already"},
 		{403, "code_expired", "expired"},
+		{403, "codes_cancelled", "cancelled every code"},
 		{403, "wrong_kind", "another kind"},
 		{403, "wrong_code", "does not know"},
 		{429, "", "Too many"},

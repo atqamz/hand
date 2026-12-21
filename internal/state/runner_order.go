@@ -227,7 +227,7 @@ func (s *Store) ApplyRunnerBatch(ctx context.Context, runnerID int64, items []Ru
 				continue
 			}
 			if it.Seq != next {
-				res.Through, res.Kept = r.Through, r.Through
+				res = BatchResult{Through: r.Through, Kept: r.Through}
 				return fmt.Errorf("%w: item %d follows watermark %d", ErrGap, it.Seq, next-1)
 			}
 			if _, err := tx.Exec(`SAVEPOINT item`); err != nil {

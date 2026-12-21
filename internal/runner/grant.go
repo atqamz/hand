@@ -7,10 +7,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 )
 
 const grantFile = "grant.json"
+
+var endpointID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 var ErrHostChanged = errors.New("this fleet is already paired with another host")
 
@@ -51,6 +54,9 @@ func CheckHost(dir, host string) error {
 	g, ok, err := ReadGrant(dir)
 	if err != nil {
 		return err
+	}
+	if ok && !endpointID.MatchString(g.Host) {
+		return fmt.Errorf("the runner grant %s holds no valid host id; a person removes it to pair again", filepath.Join(dir, grantFile))
 	}
 	if ok && g.Host != host {
 		return fmt.Errorf("%w (%s…%s, not %s…%s); a person removes %s to pair with a new host", ErrHostChanged, g.Host[:4], g.Host[len(g.Host)-4:], host[:4], host[len(host)-4:], filepath.Join(dir, grantFile))

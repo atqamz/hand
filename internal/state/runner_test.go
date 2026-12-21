@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func runnerEvents(t *testing.T, s *Store) []string {
@@ -253,5 +254,34 @@ func TestAnOlderHandRefusesARunnerSchemaWithTheDocumentedMessage(t *testing.T) {
 	want := fmt.Sprintf("newer than this hand (%d)", SchemaVersion)
 	if _, err := Open(path, clock); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
 		t.Fatalf("open = %v, want %q", err, want)
+	}
+}
+
+func TestAReconnectRefreshesLastSeenWithoutAnotherEvent(t *testing.T) {
+	now := fixed
+	s, err := Open(filepath.Join(t.TempDir(), "hand.db"), func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	ctx := context.Background()
+	r, err := s.AddRunner(ctx, "laptop", "iroh:"+strings.Repeat("a", 64), hashA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.SetRunnerState(ctx, r.ID, RunnerConnected, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	again, err := s.SetRunnerState(ctx, r.ID, RunnerConnected, "v1")
+	if err != nil || again.LastSeen == first.LastSeen || again.State != RunnerConnected {
+		t.Fatalf("reconnect = %+v, %v; first %+v", again, err, first)
+	}
+	if got, err := s.Runner(ctx, r.ID); err != nil || got.LastSeen != again.LastSeen {
+		t.Fatalf("stored = %+v, %v", got, err)
+	}
+	if got := runnerEvents(t, s); len(got) != 2 {
+		t.Fatalf("events = %q", got)
 	}
 }

@@ -594,7 +594,7 @@ A runner is a second machine that runs attempts for this fleet (see [Runner](voc
 {"code": "K7QM3-XRD2P", "name": "laptop", "version": "v0.9.0+4fad02cc1234"}
 ```
 
-`name` is 1 to 40 lowercase letters, digits, `-` or `_`, and unique in the fleet. `version` is the build the runner runs, the string `hand version` prints with its commit. The board checks the name, the version and the code's kind before it spends the code, so a refused body never burns one. The answer is `RunnerPaired`:
+`name` is 1 to 40 lowercase letters, digits, `-` or `_`, and unique in the fleet. `version` is the build the runner runs, the string `hand version` prints with its commit. The board checks the name, the version and the code's kind before it spends the code, so a body refused at those checks never burns one. A runner refused after the code is spent gets `409 conflict` and runs `hand runner link` again. The answer is `RunnerPaired`:
 
 ```json
 {"runner": "laptop", "fleet": "f00000000e0aa", "fleet_name": "hand", "cookie_name": "hand_runner_f00000000e0aa", "cookie_value": "7.4d1c…(64 hex characters)", "version": "v0.9.0+4fad02cc1234"}
@@ -608,7 +608,7 @@ The device is recorded with kind `runner` and bound to the peer's iroh endpoint 
 - `403 wrong_kind`: the code is a Companion's. It counts as a wrong code and is not spent.
 - `403 forbidden`: no endpoint ID, a proxied request, or a code that does not name this fleet.
 - `409 needs_update`: the runner's `version` is not the host's; see below.
-- `409 conflict`: a runner of that name is paired already.
+- `409 conflict`: a runner of that name is paired already, or the runner could not be paired after the code was spent; in the second case, run `hand runner link` again.
 
 ### Runner routes
 

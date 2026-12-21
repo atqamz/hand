@@ -20,15 +20,15 @@ import (
 var cookieValue = regexp.MustCompile(`^[1-9][0-9]*\.[0-9a-f]{64}$`)
 
 var refusals = map[string]string{
-	"wrong_code":   "The host does not know this code. Run `hand runner link` on the host again.",
-	"code_expired": "This link has expired. Run `hand runner link` on the host again.",
-	"code_used":    "This link was used already. Run `hand runner link` on the host again.",
-	"code_burned":  "The host cancelled every code after too many wrong ones. Run `hand runner link` on the host again.",
-	"rate_limited": "Too many wrong codes from this runner. Wait a minute, then try again.",
-	"wrong_kind":   "That code is for another kind of device. A runner pairs with the link `hand runner link` prints on the host.",
-	"needs_update": "",
-	"bad_name":     "The host refuses this runner name. Use 1 to 40 lowercase letters, digits, dashes or underscores.",
-	"conflict":     "",
+	"wrong_code":      "The host does not know this code. Run `hand runner link` on the host again.",
+	"code_expired":    "This link has expired. Run `hand runner link` on the host again.",
+	"code_used":       "This link was used already. Run `hand runner link` on the host again.",
+	"codes_cancelled": "The host cancelled every code after too many wrong ones. Run `hand runner link` on the host again.",
+	"rate_limited":    "Too many wrong codes from this runner. Wait a minute, then try again.",
+	"wrong_kind":      "That code is for another kind of device. A runner pairs with the link `hand runner link` prints on the host.",
+	"needs_update":    "",
+	"bad_name":        "The host refuses this runner name. Use 1 to 40 lowercase letters, digits, dashes or underscores.",
+	"conflict":        "",
 }
 
 type Dialer func(ctx context.Context, l remote.Link, keyDir string) (addr string, stop func(), err error)
@@ -55,7 +55,7 @@ func (e *RefusedError) Error() string { return e.Message }
 
 func SidecarDialer(resolve func(context.Context) (string, error)) Dialer {
 	return func(ctx context.Context, l remote.Link, keyDir string) (string, func(), error) {
-		_, statErr := os.Stat(keyDir)
+		_, statErr := os.Stat(filepath.Join(keyDir, "hand-iroh.key"))
 		c, err := sidecar.NewClient(sidecar.ClientOptions{Resolve: resolve, Host: l.Host, KeyDir: keyDir, Dir: filepath.Dir(keyDir), NewKey: statErr != nil, Relay: l.Relay})
 		if err != nil {
 			return "", nil, err
@@ -164,9 +164,12 @@ func Join(ctx context.Context, o JoinOptions) (Grant, error) {
 	if o.Now != nil {
 		now = o.Now
 	}
+	if err := CheckHost(o.Dir, l.Host); err != nil {
+		return Grant{}, fmt.Errorf("the host paired this runner as %q, but %w", d.Runner, err)
+	}
 	g := Grant{Host: l.Host, Relay: l.Relay, Fleet: l.Fleet, FleetName: d.FleetName, Name: d.Runner, CookieName: d.CookieName, CookieValue: d.CookieValue, Version: d.Version, PairedAt: now().UTC()}
 	if err := WriteGrant(o.Dir, g); err != nil {
-		return Grant{}, fmt.Errorf("the host paired this runner, but the grant could not be kept: %w; run `hand runner link` on the host again", err)
+		return Grant{}, fmt.Errorf("the host paired this runner as %q, but the grant could not be kept: %w; fix that, then run `hand runner link` on the host again and join with a name that is not %q", d.Runner, err, d.Runner)
 	}
 	return g, nil
 }

@@ -134,10 +134,15 @@ func (s *Store) SetRunnerState(ctx context.Context, id int64, state, version str
 		if version == "" {
 			version = r.Version
 		}
-		if r.State == state && r.Version == version {
-			return nil
-		}
 		now := s.stamp()
+		if r.State == state && r.Version == version {
+			if state != RunnerConnected {
+				return nil
+			}
+			r.LastSeen = now
+			_, err := tx.Exec(`UPDATE runner SET last_seen = ? WHERE id = ?`, now, id)
+			return err
+		}
 		seen := r.LastSeen
 		if state == RunnerConnected {
 			seen = now

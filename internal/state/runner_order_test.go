@@ -126,7 +126,7 @@ func TestARunnerBatchMovesTheWatermarkOnceAndRefusesAGap(t *testing.T) {
 		t.Fatalf("gap batch = %+v, %v", res, err)
 	}
 	res, err = s.ApplyRunnerBatch(ctx, r.ID, []RunnerItem{{Seq: 3, Kind: "event", Name: "old"}, {Seq: 4, Kind: "event", Name: "next"}, {Seq: 6, Kind: "event", Name: "skip"}})
-	if !errors.Is(err, ErrGap) || res.Through != 3 {
+	if !errors.Is(err, ErrGap) || res.Through != 3 || res.Kept != 3 || res.Applied != 0 || len(res.Rejected) != 0 {
 		t.Fatalf("gap inside a batch = %+v, %v", res, err)
 	}
 	if got, err := s.Runner(ctx, r.ID); err != nil || got.Through != 3 {
