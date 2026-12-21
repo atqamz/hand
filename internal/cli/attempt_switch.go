@@ -153,7 +153,9 @@ func cmdAttemptSwitch(r *runner, args []string) error {
 			if endErr != nil {
 				return errors.Join(cause, endErr)
 			}
-			r.storeAttemptUsage(ctx, st, ended)
+			if uerr := r.storeAttemptUsage(ctx, st, ended); uerr != nil {
+				cause = errors.Join(cause, fmt.Errorf("usage was not saved: %w", uerr))
+			}
 			return fmt.Errorf("%w; attempt %s has no pane and is interrupted, its worktree and opencode session %s stay; start it again on its branch with `hand attempt clean %s`, then `hand attempt start %s --continue %s`", cause, ref, session, ref, state.TaskRef(a.TaskID), ref)
 		}
 		if err := setSession(to); err != nil {

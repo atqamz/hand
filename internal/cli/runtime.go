@@ -233,7 +233,7 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 			return err
 		}
 		if err == nil {
-			r.storeAttemptUsage(ctx, st, ended)
+			r.warnUsageError(state.AttemptRef(ended.ID), r.storeAttemptUsage(ctx, st, ended))
 		}
 		return nil
 	}
@@ -254,7 +254,7 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		return err
 	}
 	if err == nil {
-		r.storeAttemptUsage(ctx, st, ended)
+		r.warnUsageError(state.AttemptRef(ended.ID), r.storeAttemptUsage(ctx, st, ended))
 	}
 	return nil
 }

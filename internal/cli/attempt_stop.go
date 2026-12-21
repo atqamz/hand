@@ -95,12 +95,13 @@ func cmdAttemptStop(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		r.storeAttemptUsage(ctx, st, ended)
+		r.warnUsageError(state.AttemptRef(id), r.storeAttemptUsage(ctx, st, ended))
 		ref := state.AttemptRef(id)
 		var d toon.Doc
 		d.Field("attempt", ref)
 		d.Field("status", ended.Status)
 		d.Field("reason", ended.Reason)
+		r.fieldWarn(&d)
 		d.Help(withNote(note, "Remove its worktree when done with it: `hand attempt clean "+ref+"`")...)
 		return r.print(&d)
 	})

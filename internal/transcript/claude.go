@@ -82,6 +82,9 @@ func (s *session) claudeLine(line []byte) {
 		return
 	}
 	s.known++
+	if u := rec.Message.Usage; u != nil && u.Input+u.CacheCreation+u.CacheRead+u.Output > 0 {
+		s.addUsage(rec.Message.ID, Usage{Input: u.Input, CacheWrite: u.CacheCreation, CacheRead: u.CacheRead, Output: u.Output})
+	}
 	switch {
 	case rec.IsCompact:
 		s.status.Compactions++
@@ -117,9 +120,6 @@ func (s *session) claudeLine(line []byte) {
 		if u := rec.Message.Usage; u != nil && u.Input+u.CacheCreation+u.CacheRead > 0 {
 			s.status.Context = u.Input + u.CacheCreation + u.CacheRead
 			s.status.Window = harness.ClaudeWindow(rec.Message.Model)
-		}
-		if u := rec.Message.Usage; u != nil && u.Input+u.CacheCreation+u.CacheRead+u.Output > 0 {
-			s.addUsage(rec.Message.ID, Usage{Input: u.Input, CacheWrite: u.CacheCreation, CacheRead: u.CacheRead, Output: u.Output})
 		}
 		var blocks []struct {
 			Type  string          `json:"type"`

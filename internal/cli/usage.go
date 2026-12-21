@@ -3,15 +3,15 @@ package cli
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 	"github.com/atqamz/hand/internal/transcript"
+	tokenusage "github.com/atqamz/hand/internal/usage"
 )
 
 func init() {
@@ -81,18 +81,22 @@ type usageEntry struct {
 	known   bool
 }
 
+func usageID(kind string, id int64) string {
+	return kind + ":" + strconv.FormatInt(id, 10)
+}
+
 func (r *runner) usageEntries(ctx context.Context, st *state.Store) ([]usageEntry, error) {
 	stored, err := st.Usages(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []usageEntry
+	byID := make(map[string]usageEntry, len(stored))
 	for _, u := range stored {
 		role := "worker"
 		if u.Kind == state.UsageSupervisor {
 			role = "supervisor"
 		}
-		out = append(out, usageEntry{
+		byID[usageID(u.Kind, u.ID)] = usageEntry{
 			ref:     u.Ref(),
 			role:    role,
 			model:   u.Model,
@@ -102,34 +106,96 @@ func (r *runner) usageEntries(ctx context.Context, st *state.Store) ([]usageEntr
 			endedAt: u.EndedAt,
 			u:       transcript.Usage{Input: u.Input, CacheWrite: u.CacheWrite, CacheRead: u.CacheRead, Output: u.Output},
 			known:   true,
-		})
-	}
-	if live, err := st.LiveAttempts(ctx); err == nil {
-		for _, a := range live {
-			u := r.attemptUsage(ctx, a)
-			out = append(out, usageEntry{
-				ref:    state.AttemptRef(a.ID),
-				role:   "worker",
-				model:  a.Model,
-				taskID: a.TaskID,
-				kind:   state.UsageAttempt,
-				id:     a.ID,
-				u:      u,
-				known:  u.Known(),
-			})
 		}
 	}
-	if sup, ok, err := st.LiveSupervisor(ctx); err == nil && ok {
-		u := r.supervisorUsage(ctx, sup)
-		out = append(out, usageEntry{
-			ref:   state.SupervisorRef(sup.ID),
-			role:  "supervisor",
-			model: sup.Model,
-			kind:  state.UsageSupervisor,
-			id:    sup.ID,
-			u:     u,
-			known: u.Known(),
-		})
+	rd := &transcript.Reader{Paths: r.transcriptPaths()}
+	attempts, err := st.AllAttempts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range attempts {
+		key := usageID(state.UsageAttempt, a.ID)
+		if _, ok := byID[key]; ok && !a.Live() {
+			continue
+		}
+		e := usageEntry{
+			ref:     state.AttemptRef(a.ID),
+			role:    "worker",
+			model:   a.Model,
+			taskID:  a.TaskID,
+			kind:    state.UsageAttempt,
+			id:      a.ID,
+			endedAt: a.EndedAt,
+		}
+		if a.Live() {
+			u := tokenusage.Attempt(ctx, rd, r.env.Getenv, r.home, a)
+			e.u, e.known = u, u.Known()
+		}
+		byID[key] = e
+	}
+	sups, err := st.Supervisors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	type supGroup struct {
+		live   *state.Supervisor
+		latest state.Supervisor
+	}
+	groups := map[int64]*supGroup{}
+	origins := map[string]int64{}
+	for _, sup := range sups {
+		origin := sup.ID
+		if sup.Session != "" {
+			if id, ok := origins[sup.Session]; ok {
+				origin = id
+			} else {
+				origins[sup.Session] = sup.ID
+			}
+		}
+		g := groups[origin]
+		if g == nil {
+			g = &supGroup{}
+			groups[origin] = g
+		}
+		g.latest = sup
+		if sup.Live() {
+			copy := sup
+			g.live = &copy
+		}
+	}
+	for origin, g := range groups {
+		key := usageID(state.UsageSupervisor, origin)
+		if g.live != nil {
+			u := tokenusage.Supervisor(ctx, rd, r.env.Getenv, r.home, *g.live)
+			if _, ok := byID[key]; !ok || u.Known() {
+				byID[key] = usageEntry{
+					ref:     state.SupervisorRef(origin),
+					role:    "supervisor",
+					model:   g.live.Model,
+					kind:    state.UsageSupervisor,
+					id:      origin,
+					endedAt: g.live.EndedAt,
+					u:       u,
+					known:   u.Known(),
+				}
+			}
+			continue
+		}
+		if _, ok := byID[key]; ok {
+			continue
+		}
+		byID[key] = usageEntry{
+			ref:     state.SupervisorRef(origin),
+			role:    "supervisor",
+			model:   g.latest.Model,
+			kind:    state.UsageSupervisor,
+			id:      origin,
+			endedAt: g.latest.EndedAt,
+		}
+	}
+	out := make([]usageEntry, 0, len(byID))
+	for _, e := range byID {
+		out = append(out, e)
 	}
 	slices.SortFunc(out, func(x, y usageEntry) int {
 		if x.kind != y.kind {
@@ -288,68 +354,30 @@ func (r *runner) taskUsage(ctx context.Context, st *state.Store, taskID int64) (
 }
 
 func (r *runner) attemptUsage(ctx context.Context, a state.Attempt) transcript.Usage {
-	var id, dir string
-	dir = r.home
-	switch a.Harness {
-	case "claude":
-		id = argvValue(a.Argv, "--session-id")
-	case "opencode":
-		id = argvSession(a.Argv)
-	case "commandcode", "omp":
-		created, err := time.Parse(time.RFC3339Nano, a.CreatedAt)
-		if err != nil || len(a.Argv) == 0 {
-			return transcript.Usage{}
-		}
-		wd := a.Worktree
-		if real, err := filepath.EvalSymlinks(wd); err == nil {
-			wd = real
-		}
-		marker := a.Argv[len(a.Argv)-1]
-		since := created.Truncate(time.Second)
-		if a.Harness == "commandcode" {
-			id, _ = harness.CommandCodeSession(harness.CommandCodeHome(r.env.Getenv), wd, since, marker)
-		} else {
-			id, _ = harness.OmpSession(harness.OmpAgent(r.env.Getenv, a.Worktree), wd, since, marker)
-			dir = a.Worktree
-		}
-	default:
-		return transcript.Usage{}
-	}
-	if id == "" {
-		return transcript.Usage{}
-	}
-	return r.computeUsage(ctx, a.Harness, id, dir)
+	return tokenusage.Attempt(ctx, &transcript.Reader{Paths: r.transcriptPaths()}, r.env.Getenv, r.home, a)
 }
 
 func (r *runner) supervisorUsage(ctx context.Context, sup state.Supervisor) transcript.Usage {
-	if sup.Session == "" {
-		return transcript.Usage{}
-	}
-	switch sup.Harness {
-	case "claude", "opencode", "omp", "commandcode":
-		return r.computeUsage(ctx, sup.Harness, sup.Session, r.home)
-	default:
-		return transcript.Usage{}
+	return tokenusage.Supervisor(ctx, &transcript.Reader{Paths: r.transcriptPaths()}, r.env.Getenv, r.home, sup)
+}
+
+func (r *runner) warnUsageError(ref string, err error) {
+	if err != nil {
+		r.warn("could not save usage for " + ref + ": " + err.Error())
 	}
 }
 
-func (r *runner) computeUsage(ctx context.Context, name, id, dir string) transcript.Usage {
-	rd := &transcript.Reader{Paths: r.transcriptPaths()}
-	if _, err := rd.ReadEnded(ctx, name, id, dir); err != nil {
-		return transcript.Usage{}
-	}
-	return rd.Usage(name, id)
-}
-
-func (r *runner) storeAttemptUsage(ctx context.Context, st *state.Store, a state.Attempt) {
+func (r *runner) storeAttemptUsage(ctx context.Context, st *state.Store, a state.Attempt) error {
 	if a.Harness == "opencode" {
-		return
+		return nil
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	u := r.attemptUsage(ctx, a)
 	if !u.Known() {
-		return
+		return nil
 	}
-	_ = st.StoreUsage(ctx, state.Usage{
+	return st.StoreUsage(ctx, state.Usage{
 		Kind:       state.UsageAttempt,
 		ID:         a.ID,
 		TaskID:     a.TaskID,
@@ -362,17 +390,23 @@ func (r *runner) storeAttemptUsage(ctx context.Context, st *state.Store, a state
 	})
 }
 
-func (r *runner) storeSupervisorUsage(ctx context.Context, st *state.Store, sup state.Supervisor) {
+func (r *runner) storeSupervisorUsage(ctx context.Context, st *state.Store, sup state.Supervisor) error {
 	if sup.Harness == "opencode" {
-		return
+		return nil
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	u := r.supervisorUsage(ctx, sup)
 	if !u.Known() {
-		return
+		return nil
 	}
-	_ = st.StoreUsage(ctx, state.Usage{
+	id, err := st.SupervisorOrigin(ctx, sup)
+	if err != nil {
+		id = sup.ID
+	}
+	return st.StoreUsage(ctx, state.Usage{
 		Kind:       state.UsageSupervisor,
-		ID:         sup.ID,
+		ID:         id,
 		Model:      sup.Model,
 		EndedAt:    sup.EndedAt,
 		Input:      u.Input,

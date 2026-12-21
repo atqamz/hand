@@ -30,6 +30,7 @@ type version struct {
 	alerts      int64
 	models      int64
 	links       uint64
+	usage       uint64
 	boot        int64
 	old         string
 	day         string
@@ -174,6 +175,15 @@ func (b *Board) version(ctx context.Context) (version, error) {
 	v.limits = fmt.Sprint(limits)
 	v.old = b.artifactWarning()
 	v.links = b.linkDigest()
+	usages, err := b.st.Usages(ctx)
+	if err != nil {
+		return v, err
+	}
+	usageSum := fnv.New64a()
+	for _, u := range usages {
+		_, _ = fmt.Fprintf(usageSum, "%s\x00%d\x00%d\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00", u.Kind, u.ID, u.TaskID, u.Model, u.EndedAt, u.Input, u.CacheWrite, u.CacheRead, u.Output)
+	}
+	v.usage = usageSum.Sum64()
 	live, err := b.st.LiveAttempts(ctx)
 	if err != nil {
 		return v, err

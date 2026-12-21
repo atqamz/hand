@@ -27,6 +27,7 @@ import (
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/taskscope"
+	tokenusage "github.com/atqamz/hand/internal/usage"
 )
 
 const (
@@ -2371,6 +2372,27 @@ func (b *Board) apiTaskData(ctx context.Context, id int64) (APITaskDetail, error
 		u, err := b.st.TaskUsage(ctx, id)
 		if err != nil {
 			return APITaskDetail{}, err
+		}
+		if b.o.Transcript != nil {
+			live, err := b.st.LiveAttempts(ctx)
+			if err != nil {
+				return APITaskDetail{}, err
+			}
+			getenv := b.o.Harness.Getenv
+			if getenv == nil {
+				getenv = func(string) string { return "" }
+			}
+			for _, a := range live {
+				if a.TaskID != id {
+					continue
+				}
+				if lu := tokenusage.Attempt(ctx, b.o.Transcript, getenv, b.o.Home, a); lu.Known() {
+					u.Input += lu.Input
+					u.CacheWrite += lu.CacheWrite
+					u.CacheRead += lu.CacheRead
+					u.Output += lu.Output
+				}
+			}
 		}
 		out.Usage = &APIUsage{Known: u.Known(), Input: u.Input, CacheWrite: u.CacheWrite, CacheRead: u.CacheRead, Output: u.Output, Total: u.Total()}
 	}

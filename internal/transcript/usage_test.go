@@ -16,16 +16,18 @@ func TestClaudeUsageSumsEachMessageOnce(t *testing.T) {
 	assistant := func(id string, input, creation, read, output int64) string {
 		return `{"type":"assistant","timestamp":"2026-09-28T01:00:01Z","message":{"id":"` + id + `","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":` + itoa(input) + `,"cache_creation_input_tokens":` + itoa(creation) + `,"cache_read_input_tokens":` + itoa(read) + `,"output_tokens":` + itoa(output) + `},"content":[{"type":"text","text":"x"}]}}` + "\n"
 	}
+	side := `{"type":"assistant","isSidechain":true,"timestamp":"2026-09-28T01:00:02Z","message":{"id":"m3","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4},"content":[{"type":"text","text":"sub"}]}}` + "\n"
 	body := assistant("m1", 10, 20, 30, 40) +
 		assistant("m1", 10, 20, 30, 40) +
-		assistant("m2", 2, 170, 508139, 5)
+		assistant("m2", 2, 170, 508139, 5) +
+		side
 	home, _ := claudeHome(t, body)
 	r := &Reader{Paths: Paths{Claude: home}}
 	if _, err := r.Read(context.Background(), "claude", sessionUUID, "/f"); err != nil {
 		t.Fatal(err)
 	}
 	got := r.Usage("claude", sessionUUID)
-	want := Usage{Input: 12, CacheWrite: 190, CacheRead: 508169, Output: 45}
+	want := Usage{Input: 13, CacheWrite: 192, CacheRead: 508172, Output: 49}
 	if got != want {
 		t.Fatalf("usage = %+v, want %+v", got, want)
 	}

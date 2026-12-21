@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,6 +123,104 @@ func TestTaskShowPrintsUsage(t *testing.T) {
 	usage := field(out, "usage")
 	if !strings.Contains(usage, "1k") || !strings.Contains(usage, "300") {
 		t.Fatalf("task show usage = %q", usage)
+	}
+}
+
+func TestUsageShowsUnknownForEndedRunsWithoutNumbers(t *testing.T) {
+	h := newHarness(t)
+	h.ok("init")
+	ctx := context.Background()
+	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddProject(ctx, "hand", filepath.Join(t.TempDir(), "repo"), ""); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.AddTask(ctx, "hand", "No numbers", "goal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "copilot", Model: "auto", Argv: []string{"copilot", "--session-id", "c"}}, h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "1", TerminalID: "t", PaneID: "p", PID: 1, StartMarker: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EndAttempt(ctx, a.ID, state.AttemptExited, "done"); err != nil {
+		t.Fatal(err)
+	}
+	sup, err := st.AddSupervisor(ctx, state.SupervisorSpec{Harness: "claude", Model: "opus", Effort: "high", Argv: []string{"claude"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SupervisorRunning(ctx, sup.ID, state.Terminal{ServerGeneration: "1", TerminalID: "t", PaneID: "p", PID: 2, StartMarker: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EndSupervisor(ctx, sup.ID, state.AttemptExited, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out := h.ok("usage")
+	for _, want := range []string{"a1", "s1", "unknown"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("usage = %q, want it to contain %q", out, want)
+		}
+	}
+}
+
+func TestUsageCountsAResumedSupervisorSessionOnce(t *testing.T) {
+	h := newHarness(t)
+	home := t.TempDir()
+	h.vars["HOME"] = home
+	h.ok("init")
+	ctx := context.Background()
+	session := "11111111-1111-4111-8111-111111111111"
+	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sup, err := st.AddSupervisor(ctx, state.SupervisorSpec{Harness: "claude", Model: "opus", Effort: "high", Argv: []string{"claude"}, Session: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SupervisorRunning(ctx, sup.ID, state.Terminal{ServerGeneration: "1", TerminalID: "t", PaneID: "p", PID: 2, StartMarker: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	ended, err := st.EndSupervisor(ctx, sup.ID, state.AttemptExited, "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.StoreUsage(ctx, state.Usage{Kind: state.UsageSupervisor, ID: ended.ID, Model: "opus", EndedAt: ended.EndedAt, Input: 100}); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := st.AddSupervisor(ctx, state.SupervisorSpec{Harness: "claude", Model: "opus", Effort: "high", Argv: []string{"claude"}, Session: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SupervisorRunning(ctx, resumed.ID, state.Terminal{ServerGeneration: "1", TerminalID: "t2", PaneID: "p2", PID: 3, StartMarker: "m2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".claude", "projects", "-fleet")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","timestamp":"2026-09-26T00:00:00Z","message":{"id":"m1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":150,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0},"content":[{"type":"text","text":"x"}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, session+".jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := h.ok("usage", "--by", "role")
+	if !strings.Contains(out, "150") || strings.Contains(out, "250") {
+		t.Fatalf("usage by role = %q, want 150 and not 250", out)
 	}
 }
 
