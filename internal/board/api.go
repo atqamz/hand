@@ -176,21 +176,22 @@ type APIGauge struct {
 }
 
 type APISupervisor struct {
-	Ref       string   `json:"ref"`
-	Harness   string   `json:"harness"`
-	Model     string   `json:"model,omitempty"`
-	Effort    string   `json:"effort,omitempty"`
-	Status    string   `json:"status"`
-	EndedAt   string   `json:"ended_at,omitempty"`
-	Live      bool     `json:"live"`
-	Pending   int      `json:"pending"`
-	Resumable bool     `json:"resumable"`
-	Blocked   bool     `json:"blocked,omitempty"`
-	Keys      *APIKeys `json:"keys,omitempty"`
-	Ask       *APIAsk  `json:"ask,omitempty"`
-	Held      bool     `json:"held,omitempty"`
-	Switching string   `json:"switching,omitempty"`
-	Reason    string   `json:"reason,omitempty"`
+	Ref        string   `json:"ref"`
+	Harness    string   `json:"harness"`
+	Model      string   `json:"model,omitempty"`
+	Effort     string   `json:"effort,omitempty"`
+	Status     string   `json:"status"`
+	EndedAt    string   `json:"ended_at,omitempty"`
+	Live       bool     `json:"live"`
+	Pending    int      `json:"pending"`
+	Resumable  bool     `json:"resumable"`
+	Blocked    bool     `json:"blocked,omitempty"`
+	Keys       *APIKeys `json:"keys,omitempty"`
+	Ask        *APIAsk  `json:"ask,omitempty"`
+	Held       bool     `json:"held,omitempty"`
+	ResumeHold string   `json:"resume_hold,omitempty"`
+	Switching  string   `json:"switching,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
 }
 
 type APIKeys struct {
@@ -2464,6 +2465,9 @@ func apiSupervisor(v supervisorView, pressed int64) *APISupervisor {
 		Blocked:   v.Blocked,
 		Held:      v.Held,
 		Reason:    Scrub(v.Sup.Reason),
+	}
+	if v.Sup.Interrupted() && !v.Sup.Live() {
+		out.ResumeHold = v.Sup.ResumeHold
 	}
 	if v.Blocked {
 		out.Keys = &APIKeys{Revision: v.Revision, Digest: v.Digest, Pressed: pressed}
