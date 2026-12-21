@@ -8,7 +8,7 @@ What you need:
 - `git`, `curl` and `sh`.
 - Internet access from the host: the Hand app reaches the Board through [iroh](companion-app.md#the-hand-iroh-sidecar) and a public relay, so the host opens no port and needs no public address.
 - The Hand app on the phone. No release is published yet: build it from `android/` ([README](../android/README.md)).
-- A harness you can sign in to, and a GitHub account if the workers open pull requests.
+- A harness you can sign in to, a GitHub account if the workers open pull requests, and the GitHub CLI (`gh`) if they open pull requests (step 4).
 
 Hand installs no harness and signs in for no one. It never copies a login from another machine: you sign in on the host yourself.
 
@@ -33,6 +33,8 @@ hand update
 
 The installer puts `hand` and `hand-iroh`, the sidecar that carries the app's connection, in `~/.local/bin`. Add that folder to the `PATH` of your shell profile too: the unit in step 6 keeps the `PATH` of the shell that writes it. `hand update` also installs the Hand window, which a host with no display never opens.
 
+`hand unit board --headless` and the `linger` and `board at boot` rows of `hand doctor` are newer than v0.16.0. If `hand unit board --help` does not list `-headless`, install the `edge` build instead of the latest release: `s=$(curl -fsSL https://raw.githubusercontent.com/atqamz/hand/main/install.sh) && HAND_INSTALL_VERSION=edge sh -c "$s"`.
+
 ## 3. Install a harness and sign in
 
 Install a harness by its own instructions ([Install](install.md#requirements)), then sign in with its own command. Run it from the SSH session.
@@ -46,7 +48,7 @@ codex login
 
 ## 4. A narrow GitHub token
 
-Skip this when no worker opens a pull request. A worker uses the `gh` login of this account, so give the account a token that can do little ([Safe use](safe-use.md#2-keep-secrets-out-of-reach)):
+Skip this when no worker opens a pull request. A worker uses the `gh` login of this account, so give the account a token that can do little ([Safe use](safe-use.md#2-keep-secrets-out-of-reach)). Install `gh` by its own instructions if it is not on `PATH` ([cli/cli](https://github.com/cli/cli#installation)).
 
 1. In GitHub, create a fine-grained personal access token. Limit it to the repositories the fleet works on, give it the **Contents** and **Pull requests** permissions (read and write), nothing else, and set an expiry date.
 2. Copy it into `token.txt` on the host through a channel you trust, then pass it on standard input so it stays out of your shell history and `ps`:
@@ -88,12 +90,13 @@ Run `hand unit board --headless --iroh` again, and `systemctl --user daemon-relo
 ## 7. Check it
 
 ```sh
+cd ~/fleets/demo
 hand doctor
 ```
 
-The `linger` row and the `board at boot` row are `ok`, and the `iroh` row is `ok` while the sidecar is ready and shows its endpoint ID in `iroh_id`. `unknown` in either row means Hand could not run `loginctl` or `systemctl`; the row says why.
+The `linger` row and the `board at boot` row are `ok`, and the `iroh` row is `ok` while the sidecar is ready and shows its endpoint ID in `iroh_id`. `unknown` in either row means Hand could not find a systemd user session or run `loginctl` or `systemctl`; the row says why. If you are in an SSH session and the `systemd` row is `info` or both rows say `no systemd user session in this shell`, the shell has no `XDG_RUNTIME_DIR`: run `export XDG_RUNTIME_DIR=/run/user/$(id -u)` and run `hand doctor` again.
 
-Then reboot the host from an account with `sudo` (`sudo reboot`), and **do not log in as the fleet user**. Wait for it to come back, log in over SSH, and run `hand doctor` again: the `board` row is `ok` and `systemctl --user status secondhand-board` shows the unit running since the boot, not since your login.
+Then reboot the host from an account with `sudo` (`sudo reboot`), and **do not log in as the fleet user**. Wait for it to come back, log in over SSH, and run `hand doctor` again from the fleet folder: the `board` row is `ok` and `systemctl --user status secondhand-board` shows the unit running since the boot, not since your login.
 
 ## 8. Pair the phone
 
@@ -109,11 +112,12 @@ The fleet opens in the app. After a reboot with no login, the app opens it again
 
 ## What differs on NixOS
 
-Not verified on NixOS: no run exists. What is known from the code:
+Run on NixOS 26.11 on 2026-12-21: steps 1 to 6 of this page worked, with the differences below; the reboot and the phone pairing have not been run on NixOS.
 
-- `hand` and `hand-iroh` are static binaries, so `install.sh` works in `~/.local/bin` with no packaging. There is no Nix package or flake ([#794](https://github.com/atqamz/hand/issues/794) tracks it).
-- `/usr/bin` holds only `env`, so reach for `git`, `curl` and a harness through `environment.systemPackages` or your user profile, then run step 6 from a shell where they are on `PATH`. The unit keeps that `PATH`, so a `PATH` that holds a `nix shell` store path, which a garbage collection removes, breaks the unit later. Write the unit from a login shell whose `PATH` holds `/run/current-system/sw/bin` and `/etc/profiles/per-user/NAME/bin`.
-- Luvus, which `hand init` downloads, and some harness binaries are dynamically linked and fail to start on NixOS with `No such file or directory` for a file that exists. If `hand doctor` shows that in `luvus pin`, enable `programs.nix-ld.enable = true;` in `configuration.nix` and rebuild, or install the program through Nix.
+- `hand`, `hand-iroh` and the pinned Luvus are static binaries, so `install.sh` works in `~/.local/bin` with no packaging. There is no Nix package or flake ([#794](https://github.com/atqamz/hand/issues/794) tracks it).
+- `/usr/bin` holds only `env`. `git`, `curl` and `sh` are on the default `PATH` (`/run/current-system/sw/bin`); reach for other tools through `environment.systemPackages` or your user profile, then run step 6 from a shell where they are on `PATH`. The unit keeps that `PATH`, so a `PATH` that holds a `nix shell` store path, which a garbage collection removes, breaks the unit later. Write the unit from a login shell whose `PATH` holds `/run/current-system/sw/bin` and `/etc/profiles/per-user/NAME/bin`.
+- A fresh NixOS account has no shell profile. Create `~/.profile` with `export PATH="$HOME/.local/bin:$PATH"`, and add `export XDG_RUNTIME_DIR="/run/user/$(id -u)"` if it is unset over SSH (see step 7): without it `hand doctor` reports `no systemd user session in this shell` even though `systemctl --user` works.
+- Claude Code's native installer puts a dynamically linked binary in `~/.local/bin/claude`; with `programs.nix-ld.enable = true;` in `configuration.nix` it starts. Codex's static Linux release and `gh` can also go in `~/.local/bin`. If a downloaded binary fails with `No such file or directory` for a file that exists (the `luvus pin` or `harness` row of `hand doctor` shows it), enable `programs.nix-ld.enable = true;` and rebuild, or install the program through Nix.
 - `loginctl enable-linger` works. If you declare users in `configuration.nix`, a rebuild can remove the linger you set by hand: set it in the configuration as your release allows, or run the command again after a rebuild, and watch the `linger` row of `hand doctor`.
 
 ## Undo it
