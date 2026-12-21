@@ -342,6 +342,9 @@ func (r *runner) computeUsage(ctx context.Context, name, id, dir string) transcr
 }
 
 func (r *runner) storeAttemptUsage(ctx context.Context, st *state.Store, a state.Attempt) {
+	if a.Harness == "opencode" {
+		return
+	}
 	u := r.attemptUsage(ctx, a)
 	if !u.Known() {
 		return
@@ -360,6 +363,9 @@ func (r *runner) storeAttemptUsage(ctx context.Context, st *state.Store, a state
 }
 
 func (r *runner) storeSupervisorUsage(ctx context.Context, st *state.Store, sup state.Supervisor) {
+	if sup.Harness == "opencode" {
+		return
+	}
 	u := r.supervisorUsage(ctx, sup)
 	if !u.Known() {
 		return
