@@ -24,7 +24,7 @@ func resumeHold(tx *sql.Tx, sup Supervisor, now time.Time) (string, error) {
 		return "", err
 	}
 	ended, perr := time.Parse(time.RFC3339Nano, prev.EndedAt)
-	if !prev.Interrupted() || prev.Session != sup.Session || perr != nil || now.Sub(ended) > ResumeHoldWindow {
+	if d := now.Sub(ended); !prev.Interrupted() || prev.Session == "" || prev.Session != sup.Session || perr != nil || d < 0 || d > ResumeHoldWindow {
 		return "", nil
 	}
 	var turns int

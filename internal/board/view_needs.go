@@ -137,7 +137,7 @@ func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView) (nee
 		add(waiting{Kind: "report", Ref: state.ReportRef(r.ID), Title: markers.Replace(r.Summary()), Task: t, Report: &r, Excerpt: excerpt, Cut: cut})
 	}
 	total += unacked - len(unread)
-	resume := sv.Sup != nil && sv.Sup.Session != "" && (sv.Sup.Status == state.AttemptInterrupted || sv.Sup.Status == state.AttemptExited || sv.Sup.Status == state.AttemptFailed && sv.Sup.ResumeHold != "")
+	resume := sv.Sup != nil && (sv.Sup.Session != "" && (sv.Sup.Status == state.AttemptInterrupted || sv.Sup.Status == state.AttemptExited) || sv.Sup.Status == state.AttemptFailed && sv.Sup.ResumeHold != "" && sv.Resumable)
 	if resume {
 		title := "The supervisor stopped unexpectedly"
 		if sv.Sup.ResumeHold != "" {

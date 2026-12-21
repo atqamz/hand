@@ -25,6 +25,7 @@ func TestSupervisorResumeHold(t *testing.T) {
 		{"a gap over thirty minutes holds nothing", []step{{0, AttemptInterrupted, "", false, false}, {31 * min, AttemptInterrupted, "", false, false}}},
 		{"a finished turn between resets the count", []step{{0, AttemptInterrupted, "", false, false}, {5 * min, AttemptInterrupted, "", true, false}, {5 * min, AttemptInterrupted, "", false, true}}},
 		{"a normal stop in between is not an interruption", []step{{0, AttemptInterrupted, "", false, false}, {1 * min, AttemptStopped, "", false, false}, {1 * min, AttemptInterrupted, "", false, false}}},
+		{"two starts that never found a session are not one session", []step{{0, AttemptInterrupted, "-", false, false}, {1 * min, AttemptInterrupted, "-", false, false}}},
 		{"another session is another supervisor", []step{{0, AttemptInterrupted, "", false, false}, {1 * min, AttemptInterrupted, "other", false, false}}},
 		{"a clean resume after a reboot holds nothing", []step{{0, AttemptInterrupted, "", false, false}, {2 * time.Hour, AttemptInterrupted, "", true, false}}},
 	}
@@ -41,7 +42,9 @@ func TestSupervisorResumeHold(t *testing.T) {
 			for i, st := range c.steps {
 				at = at.Add(st.after)
 				spec := supervisorSpec
-				if st.session != "" {
+				if st.session == "-" {
+					spec.Session = ""
+				} else if st.session != "" {
 					spec.Session = st.session
 				}
 				sup, err := s.AddSupervisor(ctx, spec)
