@@ -202,10 +202,24 @@ func (b *Board) version(ctx context.Context) (version, error) {
 	}
 	if b.o.Transcript != nil {
 		uctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		type liveResult struct {
+			id int64
+			u  transcript.Usage
+		}
+		results := make(chan liveResult, len(live))
+		var wg sync.WaitGroup
 		for _, a := range live {
-			u := b.attemptUsage(uctx, a)
+			wg.Add(1)
+			go func(a state.Attempt) {
+				defer wg.Done()
+				results <- liveResult{id: a.ID, u: b.attemptUsage(uctx, a)}
+			}(a)
+		}
+		wg.Wait()
+		close(results)
+		for r := range results {
 			h := fnv.New64a()
-			_, _ = fmt.Fprintf(h, "%d\x00%d\x00%d\x00%d\x00%d\x00", a.ID, u.Input, u.CacheWrite, u.CacheRead, u.Output)
+			_, _ = fmt.Fprintf(h, "%d\x00%d\x00%d\x00%d\x00%d\x00", r.id, r.u.Input, r.u.CacheWrite, r.u.CacheRead, r.u.Output)
 			v.liveUsage += h.Sum64()
 		}
 		cancel()

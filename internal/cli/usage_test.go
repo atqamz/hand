@@ -136,7 +136,6 @@ func TestTaskShowPrintsUsage(t *testing.T) {
 }
 
 func TestAttemptStopStoresUsageThatSurvivesTranscriptRemoval(t *testing.T) {
-	t.Parallel()
 	fx := newAttemptFixture(t)
 	fx.start()
 	ctx := context.Background()

@@ -26,7 +26,7 @@ type session struct {
 }
 
 type Cache struct {
-	mu       sync.Mutex
+	mu       sync.RWMutex
 	sessions map[int64]session
 }
 
@@ -95,6 +95,8 @@ func (c *Cache) Attempt(ctx context.Context, rd *transcript.Reader, getenv func(
 	if !ok {
 		return transcript.Usage{}
 	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	return read(ctx, rd, s.harness, s.id, s.dir, !a.Live())
 }
 
@@ -103,21 +105,16 @@ func (c *Cache) Forget(rd *transcript.Reader, live []state.Attempt) {
 	for _, a := range live {
 		ids[a.ID] = true
 	}
-	var dropped []session
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	for id, s := range c.sessions {
 		if ids[id] {
 			continue
 		}
-		dropped = append(dropped, s)
 		delete(c.sessions, id)
-	}
-	c.mu.Unlock()
-	if rd == nil {
-		return
-	}
-	for _, s := range dropped {
-		rd.Forget(s.harness, s.id)
+		if rd != nil {
+			rd.Forget(s.harness, s.id)
+		}
 	}
 }
 
