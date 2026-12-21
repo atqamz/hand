@@ -52,6 +52,7 @@ type Decision struct {
 	CreatedAt  string
 	ClosedAt   string
 	PR         PRApproval
+	Multi      bool
 }
 
 type PRApproval struct {
@@ -105,20 +106,31 @@ func (p PRApproval) validate() error {
 	return nil
 }
 
-const decisionSelect = `SELECT id, task_id, question, status, answer, answered_by, created_at, closed_at, pr_url, pr_head, pr_checks, pr_approve, pr_override FROM decision`
+const decisionSelect = `SELECT id, task_id, question, status, answer, answered_by, created_at, closed_at, pr_url, pr_head, pr_checks, pr_approve, pr_override, multi FROM decision`
 
 func scanDecision(row scanner) (Decision, error) {
 	var d Decision
 	err := row.Scan(&d.ID, &d.TaskID, &d.Question, &d.Status, &d.Answer, &d.AnsweredBy, &d.CreatedAt, &d.ClosedAt,
-		&d.PR.URL, &d.PR.Head, &d.PR.Checks, &d.PR.Approve, &d.PR.Override)
+		&d.PR.URL, &d.PR.Head, &d.PR.Checks, &d.PR.Approve, &d.PR.Override, &d.Multi)
 	return d, err
 }
 
 func (s *Store) Ask(ctx context.Context, taskID int64, question string) (Decision, error) {
-	return s.AskPR(ctx, taskID, question, PRApproval{})
+	return s.ask(ctx, taskID, question, PRApproval{}, false)
 }
 
 func (s *Store) AskPR(ctx context.Context, taskID int64, question string, pr PRApproval) (Decision, error) {
+	return s.ask(ctx, taskID, question, pr, false)
+}
+
+func (s *Store) AskMulti(ctx context.Context, taskID int64, question string) (Decision, error) {
+	return s.ask(ctx, taskID, question, PRApproval{}, true)
+}
+
+func (s *Store) ask(ctx context.Context, taskID int64, question string, pr PRApproval, multi bool) (Decision, error) {
+	if multi && pr.Set() {
+		return Decision{}, fmt.Errorf("%w: a pull request approval picks one option, not a multi-choice decision", ErrInvalid)
+	}
 	if err := pr.validate(); err != nil {
 		return Decision{}, err
 	}
@@ -129,13 +141,13 @@ func (s *Store) AskPR(ctx context.Context, taskID int64, question string, pr PRA
 	if utf8.RuneCountInString(Decision{Question: question}.firstLine()) > MaxHeadline {
 		return Decision{}, fmt.Errorf("%w: the question's first line is its headline; keep it within %d characters and put the details below it", ErrInvalid, MaxHeadline)
 	}
-	d := Decision{TaskID: taskID, Question: question, Status: DecisionOpen, CreatedAt: s.stamp(), PR: pr}
+	d := Decision{TaskID: taskID, Question: question, Status: DecisionOpen, CreatedAt: s.stamp(), PR: pr, Multi: multi}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if err := requireOpenTask(tx, taskID); err != nil {
 			return err
 		}
-		res, err := tx.Exec(`INSERT INTO decision(task_id, question, status, created_at, pr_url, pr_head, pr_checks, pr_approve, pr_override) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			d.TaskID, d.Question, d.Status, d.CreatedAt, pr.URL, pr.Head, pr.Checks, pr.Approve, pr.Override)
+		res, err := tx.Exec(`INSERT INTO decision(task_id, question, status, created_at, pr_url, pr_head, pr_checks, pr_approve, pr_override, multi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			d.TaskID, d.Question, d.Status, d.CreatedAt, pr.URL, pr.Head, pr.Checks, pr.Approve, pr.Override, d.Multi)
 		if err != nil {
 			return err
 		}

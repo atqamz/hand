@@ -26,6 +26,9 @@ func decisionDoc(d state.Decision) *toon.Doc {
 	doc.Field("decision", state.DecisionRef(d.ID))
 	doc.Field("task", state.TaskRef(d.TaskID))
 	doc.Field("status", d.Status)
+	if d.Multi {
+		doc.Field("multi", "yes")
+	}
 	return &doc
 }
 
@@ -34,6 +37,7 @@ const maxQuestionBytes = 4 * state.MaxQuestion
 func cmdDecisionAsk(r *runner, args []string) error {
 	fs := flags("decision ask")
 	file := fs.String("file", "", "file holding the question, or - for stdin")
+	multi := fs.Bool("multi", false, "the operator may choose several options")
 	prURL := fs.String("pr", "", "pull or merge request this decision approves a merge of")
 	approve := fs.String("approve-option", "", "option that approves the merge of --pr")
 	override := fs.Bool("override", false, "the question asks to override a red or running check of --pr")
@@ -42,7 +46,10 @@ func cmdDecisionAsk(r *runner, args []string) error {
 		return err
 	}
 	if len(pos) < 1 || (*file == "") != (len(pos) == 2) || len(pos) > 2 {
-		return usageError{"usage: hand decision ask [--file PATH|-] [--pr URL --approve-option N [--override]] tN [QUESTION]; give exactly one of --file or QUESTION"}
+		return usageError{"usage: hand decision ask [--multi] [--file PATH|-] [--pr URL --approve-option N [--override]] tN [QUESTION]; give exactly one of --file or QUESTION"}
+	}
+	if *multi && (*prURL != "" || *approve != "" || *override) {
+		return usageError{"--multi cannot go with --pr, --approve-option or --override; a merge approval picks one option"}
 	}
 	id, err := parseID("t", pos[0])
 	if err != nil {
@@ -74,7 +81,12 @@ func cmdDecisionAsk(r *runner, args []string) error {
 			return err
 		}
 	}
-	d, err := st.AskPR(context.Background(), id, question, pr)
+	var d state.Decision
+	if *multi {
+		d, err = st.AskMulti(context.Background(), id, question)
+	} else {
+		d, err = st.AskPR(context.Background(), id, question, pr)
+	}
 	if err != nil {
 		return err
 	}

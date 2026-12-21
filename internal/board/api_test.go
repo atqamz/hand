@@ -690,6 +690,44 @@ func TestAPIAnswerDecision(t *testing.T) {
 	}
 }
 
+func TestAPIAnswerMultiDecision(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	h := fx.handler()
+	ctx := context.Background()
+	d, err := fx.st.AskMulti(ctx, 1, "Pick any?\n\n1. First — one\n2. Second — two\n3. Other — write one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/decision/" + state.DecisionRef(d.ID) + "/answer"
+	_, detail := apiInto[board.APIDecisionDetail](t, h, "/api/v1/decision/"+state.DecisionRef(d.ID))
+	if !detail.Decision.Multi {
+		t.Fatalf("multi decision = %+v", detail.Decision)
+	}
+	testAPIError(t, apiPost(t, h, path, map[string]any{"choices": []string{}}, token, true), http.StatusBadRequest, "bad_request")
+	testAPIError(t, apiPost(t, h, path, map[string]any{"choices": []string{"9. Missing"}}, token, true), http.StatusBadRequest, "bad_request")
+	testAPIError(t, apiPost(t, h, path, map[string]any{"choices": []string{"3. Other"}}, token, true), http.StatusBadRequest, "bad_request")
+	gotRes := apiPost(t, h, path, map[string]any{"choices": []string{"2. Second", "1. First", "2. Second"}, "note": "both"}, token, true)
+	_, got := apiBody[board.APIDecisionDetail](t, gotRes)
+	if got.Decision.Status != "answered" || got.Decision.Answer != "2. Second; 1. First\n\nboth" || !got.Decision.Multi {
+		t.Fatalf("decision = %+v", got.Decision)
+	}
+
+	noNote, err := fx.st.AskMulti(ctx, 1, "Pick any?\n\n1. First\n2. Second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, bare := apiBody[board.APIDecisionDetail](t, apiPost(t, h, "/api/v1/decision/"+state.DecisionRef(noNote.ID)+"/answer", map[string]any{"choices": []string{"1. First"}}, token, true))
+	if bare.Decision.Answer != "1. First" {
+		t.Fatalf("a multi answer without a note = %q", bare.Decision.Answer)
+	}
+
+	testAPIError(t, apiPost(t, h, "/api/v1/decision/d1/answer", map[string]any{"choices": []string{"1. Yes, keep it", "2. No, rename it"}}, token, true), http.StatusBadRequest, "bad_request")
+	_, single := apiBody[board.APIDecisionDetail](t, apiPost(t, h, "/api/v1/decision/d1/answer", map[string]any{"choices": []string{"1. Yes, keep it"}}, token, true))
+	if single.Decision.Status != "answered" || single.Decision.Answer != "1. Yes, keep it" || single.Decision.Multi {
+		t.Fatalf("single decision = %+v", single.Decision)
+	}
+}
+
 func TestAPIDecisionCarriesItsMergeApproval(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	h := fx.handler()

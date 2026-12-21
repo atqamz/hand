@@ -36,7 +36,8 @@
         "pill": "waiting",
         "headline": "Keep the old cookie name?",
         "question": "Keep the old cookie name?\n\n1. Yes, keep it\n2. No, rename it",
-        "created_at": "2026-11-01T04:40:00Z"
+        "created_at": "2026-11-01T04:40:00Z",
+        "multi": false
       }
     ],
     "decisions": [
@@ -47,7 +48,8 @@
         "pill": "waiting",
         "headline": "Keep the old cookie name?",
         "question": "Keep the old cookie name?\n\n1. Yes, keep it\n2. No, rename it",
-        "created_at": "2026-11-01T04:40:00Z"
+        "created_at": "2026-11-01T04:40:00Z",
+        "multi": false
       }
     ],
     "unread": [

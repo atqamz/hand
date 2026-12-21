@@ -399,9 +399,8 @@ func (b *Board) card(ctx context.Context, t state.Task, attempts int) (card, err
 	return c, nil
 }
 
-func (b *Board) asksForANote(ctx context.Context, id int64, choice string) bool {
-	d, err := b.st.Decision(ctx, id)
-	return err == nil && slices.ContainsFunc(options(d.Body()), func(o option) bool { return o.Other && o.Value == choice })
+func asksForANote(opts []option, chosen []string) bool {
+	return slices.ContainsFunc(opts, func(o option) bool { return o.Other && slices.Contains(chosen, o.Value) })
 }
 
 func hmIn(z *time.Location, at string) string { return parse(at).In(z).Format("15:04") }
