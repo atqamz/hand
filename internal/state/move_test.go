@@ -1103,3 +1103,49 @@ func TestAdoptFromASlashFormWindowsHomeToAWindowsTargetKeepsTheBackslashSpelling
 		}
 	}
 }
+
+func TestAReadOnlyStoreReadsSupervisorsAndAttemptsOfEverySupportedSchema(t *testing.T) {
+	for v := MinSchemaVersion; v < SchemaVersion; v++ {
+		path := filepath.Join(t.TempDir(), "hand.db")
+		db, err := sql.Open("sqlite", "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stmts := append([]string{schema}, migrations[:v-MinSchemaVersion]...)
+		stmts = append(stmts,
+			`INSERT INTO project(name, repo, created_at) VALUES ('hand', '/r', '2026-09-26T00:00:00Z')`,
+			`INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'hand', 'Fix', '', 'active', '2026-09-26T00:00:00Z', '2026-09-26T00:00:00Z')`,
+			`INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, created_at) VALUES (1, 1, 'claude', 'sonnet', 'low', '[]', '/w', 'b', 'running', '2026-09-26T00:00:00Z')`,
+			`INSERT INTO supervisor(id, harness, model, effort, argv, session, status, created_at) VALUES (1, 'claude', 'sonnet', 'low', '[]', 'sess', 'running', '2026-09-26T00:00:00Z')`,
+			fmt.Sprintf(`PRAGMA user_version = %d`, v))
+		for _, q := range stmts {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatalf("schema %d: %v", v, err)
+			}
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s, err := OpenRead(path)
+		if err != nil {
+			t.Fatalf("schema %d: %v", v, err)
+		}
+		ctx := context.Background()
+		if sup, ok, err := s.LiveSupervisor(ctx); err != nil || !ok || sup.Session != "sess" || sup.ResumeHold != "" {
+			t.Fatalf("schema %d: live supervisor = %+v, %v, %v", v, sup, ok, err)
+		}
+		if all, err := s.Supervisors(ctx); err != nil || len(all) != 1 {
+			t.Fatalf("schema %d: supervisors = %+v, %v", v, all, err)
+		}
+		if live, err := s.LiveAttempts(ctx); err != nil || len(live) != 1 || live[0].RunnerID != 0 {
+			t.Fatalf("schema %d: live attempts = %+v, %v", v, live, err)
+		}
+		if a, ok, err := s.LatestAttempt(ctx, 1); err != nil || !ok || a.ID != 1 {
+			t.Fatalf("schema %d: latest attempt = %+v, %v, %v", v, a, ok, err)
+		}
+		_ = s.Close()
+		if got, _ := headerVersion(path); got != v {
+			t.Fatalf("schema %d: read-only open left user_version %d", v, got)
+		}
+	}
+}

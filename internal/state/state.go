@@ -70,9 +70,10 @@ var (
 )
 
 type Store struct {
-	db   *sql.DB
-	now  func() time.Time
-	home string
+	db     *sql.DB
+	now    func() time.Time
+	home   string
+	schema int
 }
 
 func Open(path string, now func() time.Time) (*Store, error) {

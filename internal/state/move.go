@@ -91,7 +91,21 @@ func openRead(path, mode string) (*Store, error) {
 		_ = db.Close()
 		return nil, tooOld(path+" has", v)
 	}
-	return &Store{db: db, now: time.Now, home: filepath.Dir(path)}, nil
+	return &Store{db: db, now: time.Now, home: filepath.Dir(path), schema: v}, nil
+}
+
+// A read-only store does not migrate, so a column a later schema added reads as its default.
+func (s *Store) readCompat(q string) string {
+	if s.schema == 0 {
+		return q
+	}
+	if s.schema < 39 {
+		q = strings.Replace(q, ", resume_hold FROM supervisor", ", '' FROM supervisor", 1)
+	}
+	if s.schema < 38 {
+		q = strings.Replace(q, ", kept, runner_id FROM attempt", ", kept, 0 FROM attempt", 1)
+	}
+	return q
 }
 
 func (s *Store) PlanHome(ctx context.Context, from, to string) (MoveReport, error) {

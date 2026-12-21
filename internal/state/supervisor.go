@@ -413,7 +413,7 @@ func (s *Store) SessionSupervisors(ctx context.Context, session string) ([]Super
 }
 
 func (s *Store) supervisors(ctx context.Context, q string, args ...any) ([]Supervisor, error) {
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.db.QueryContext(ctx, s.readCompat(q), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -447,7 +447,7 @@ func (s *Store) SupervisorSessions(ctx context.Context) ([]string, error) {
 }
 
 func (s *Store) oneSupervisor(ctx context.Context, q string, args ...any) (Supervisor, bool, error) {
-	sup, err := scanSupervisor(s.db.QueryRowContext(ctx, q, args...))
+	sup, err := scanSupervisor(s.db.QueryRowContext(ctx, s.readCompat(q), args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Supervisor{}, false, nil
 	}
@@ -524,7 +524,7 @@ func (s *Store) PendingSupervisorInputs(ctx context.Context) ([]SupervisorInput,
 }
 
 func (s *Store) inputs(ctx context.Context, q string, args ...any) ([]SupervisorInput, error) {
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := s.db.QueryContext(ctx, s.readCompat(q), args...)
 	if err != nil {
 		return nil, err
 	}
