@@ -37,6 +37,10 @@ func resumeHold(tx *sql.Tx, sup Supervisor, now time.Time) (string, error) {
 
 func (s *Store) NoteSupervisorTurn(ctx context.Context, sup Supervisor) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		var status string
+		if err := tx.QueryRow(`SELECT status FROM supervisor WHERE id = ?`, sup.ID).Scan(&status); err != nil || status != AttemptRunning {
+			return err
+		}
 		var kind, at string
 		err := tx.QueryRow(`SELECT kind, at FROM event WHERE kind IN ('supervisor.delivered', 'supervisor.resumed', 'supervisor.turned') ORDER BY seq DESC LIMIT 1`).Scan(&kind, &at)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && kind == "supervisor.turned" {
@@ -56,7 +60,7 @@ func (s *Store) NoteSupervisorTurn(ctx context.Context, sup Supervisor) error {
 
 func (s *Store) SupervisorLastEvent(ctx context.Context, sup Supervisor) (Event, bool, error) {
 	var e Event
-	err := s.db.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE kind LIKE 'supervisor.%' AND kind NOT IN ('supervisor.interrupted', 'supervisor.exited', 'supervisor.resume_held') AND seq < COALESCE((SELECT MAX(seq) FROM event WHERE kind IN `+interruptEnds+` AND detail LIKE ?), 0) ORDER BY seq DESC LIMIT 1`, SupervisorRef(sup.ID)+": %").Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule)
+	err := s.db.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE kind LIKE 'supervisor.%' AND kind NOT IN ('supervisor.interrupted', 'supervisor.exited', 'supervisor.resume_held') AND (detail NOT GLOB 's[0-9]*: *' OR detail LIKE ?) AND seq < COALESCE((SELECT MAX(seq) FROM event WHERE kind IN `+interruptEnds+` AND detail LIKE ?), 0) ORDER BY seq DESC LIMIT 1`, SupervisorRef(sup.ID)+": %", SupervisorRef(sup.ID)+": %").Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, false, nil
 	}

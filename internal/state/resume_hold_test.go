@@ -96,6 +96,9 @@ func TestSupervisorTurnIsNotedOncePerDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.SupervisorRunning(ctx, sup.ID, supervisorTerm); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if err := s.NoteSupervisorTurn(ctx, sup); err != nil {
 			t.Fatal(err)
@@ -174,5 +177,46 @@ func TestSecondInterruptionOfAContinuedAttemptSaysSo(t *testing.T) {
 	a4 := next(a3)
 	if d := end(a4, AttemptStopped, false); strings.Contains(d, EndedTwice) {
 		t.Fatalf("a stop = %q", d)
+	}
+}
+
+func TestAnEndedSupervisorFinishesNoTurnAndKeepsOnlyItsOwnLastEvent(t *testing.T) {
+	s, _ := openTest(t)
+	ctx := context.Background()
+	first, err := s.AddSupervisor(ctx, supervisorSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SupervisorRunning(ctx, first.ID, supervisorTerm); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EndSupervisor(ctx, first.ID, AttemptInterrupted, "died"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.AddSupervisor(ctx, supervisorSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SupervisorRunning(ctx, second.ID, supervisorTerm); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NoteSupervisor(ctx, second.ID, "resumed", "continues s1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NoteSupervisor(ctx, first.ID, "replied", "late reply"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NoteSupervisorTurn(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if turns, _ := s.EventsAfter(ctx, 0, []string{"supervisor.turned"}, 10); len(turns) != 0 {
+		t.Fatalf("an ended supervisor finished a turn: %+v", turns)
+	}
+	if _, err := s.EndSupervisor(ctx, second.ID, AttemptInterrupted, "died"); err != nil {
+		t.Fatal(err)
+	}
+	last, ok, err := s.SupervisorLastEvent(ctx, second)
+	if err != nil || !ok || last.Kind != "supervisor.resumed" {
+		t.Fatalf("last event of s2 = %+v, %v, %v", last, ok, err)
 	}
 }
