@@ -219,7 +219,7 @@ func heldFixture(t *testing.T) *fixture {
 	sup := *st.Supervisor
 	sup.ResumeHold = heldReason
 	st.Supervisor = &sup
-	st.Line = "held"
+	st.Line = "interrupted"
 	st.Needs.Items = append([]desktop.Need{{
 		Kind: "resume", Ref: "s1", Title: "The supervisor is held: it " + heldReason, Word: "HELD", Tone: "fail",
 	}}, st.Needs.Items...)

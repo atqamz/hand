@@ -26,6 +26,7 @@ func TestSupervisorResumeHold(t *testing.T) {
 		{"a finished turn between resets the count", []step{{0, AttemptInterrupted, "", false, false}, {5 * min, AttemptInterrupted, "", true, false}, {5 * min, AttemptInterrupted, "", false, true}}},
 		{"a normal stop in between is not an interruption", []step{{0, AttemptInterrupted, "", false, false}, {1 * min, AttemptStopped, "", false, false}, {1 * min, AttemptInterrupted, "", false, false}}},
 		{"two starts that never found a session are not one session", []step{{0, AttemptInterrupted, "-", false, false}, {1 * min, AttemptInterrupted, "-", false, false}}},
+		{"a clock that ran backward holds nothing", []step{{0, AttemptInterrupted, "", false, false}, {-10 * min, AttemptInterrupted, "", false, false}}},
 		{"another session is another supervisor", []step{{0, AttemptInterrupted, "", false, false}, {1 * min, AttemptInterrupted, "other", false, false}}},
 		{"a clean resume after a reboot holds nothing", []step{{0, AttemptInterrupted, "", false, false}, {2 * time.Hour, AttemptInterrupted, "", true, false}}},
 	}
