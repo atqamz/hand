@@ -385,7 +385,7 @@ func TestAnOlderHomeGainsTheLimitTableAndKeepsItsRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := schema + strings.Join(migrations[:len(migrations)-1], "\n") + fmt.Sprintf(`PRAGMA user_version = %d;`, SchemaVersion-1) +
+	q := schema + strings.Join(migrations[:len(migrations)-5], "\n") + fmt.Sprintf(`PRAGMA user_version = %d;`, SchemaVersion-5) +
 		`INSERT INTO fleet(only, id, name) VALUES (1, 'f0123456789ab', 'old');`
 	if _, err := db.Exec(q); err != nil {
 		t.Fatal(err)
