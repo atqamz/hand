@@ -254,6 +254,7 @@ func (w *watcher) replace(ctx context.Context, c luvus.Client, sup state.Supervi
 	if err != nil {
 		return state.Supervisor{}, true, err
 	}
+	r.storeSupervisorUsage(ctx, w.st, ended)
 	sup.SwitchModel, sup.SwitchEffort = ended.SwitchModel, ended.SwitchEffort
 	spec := lastSpec(sup)
 	if sup.Switching() {

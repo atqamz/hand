@@ -95,6 +95,7 @@ func cmdAttemptStop(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
+		r.storeAttemptUsage(ctx, st, ended)
 		ref := state.AttemptRef(id)
 		var d toon.Doc
 		d.Field("attempt", ref)

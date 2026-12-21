@@ -1,0 +1,161 @@
+package cli_test
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/atqamz/hand/internal/state"
+)
+
+func seedUsage(t *testing.T, h *harness) int64 {
+	t.Helper()
+	ctx := context.Background()
+	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.AddProject(ctx, "hand", "/r", ""); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.AddTask(ctx, "hand", "Fix login", "goal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "claude", Model: "sonnet", Effort: "low", Argv: []string{"claude", "--session-id", "sess-1"}}, h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "1", TerminalID: "t", PaneID: "p", PID: 1, StartMarker: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	ended, err := st.EndAttempt(ctx, a.ID, state.AttemptExited, "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.StoreUsage(ctx, state.Usage{Kind: state.UsageAttempt, ID: ended.ID, TaskID: task.ID, Model: "sonnet", EndedAt: ended.EndedAt, Input: 1000, CacheWrite: 100, CacheRead: 200, Output: 300}); err != nil {
+		t.Fatal(err)
+	}
+	sup, err := st.AddSupervisor(ctx, state.SupervisorSpec{Harness: "claude", Model: "opus", Effort: "high", Argv: []string{"claude"}, Session: "sup-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SupervisorRunning(ctx, sup.ID, state.Terminal{ServerGeneration: "1", TerminalID: "t", PaneID: "p", PID: 2, StartMarker: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	send, err := st.EndSupervisor(ctx, sup.ID, state.AttemptExited, "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.StoreUsage(ctx, state.Usage{Kind: state.UsageSupervisor, ID: send.ID, Model: "opus", EndedAt: send.EndedAt, Input: 50, CacheWrite: 0, CacheRead: 0, Output: 6}); err != nil {
+		t.Fatal(err)
+	}
+	return task.ID
+}
+
+func TestUsagePrintsStoredRows(t *testing.T) {
+	h := newHarness(t)
+	h.ok("init")
+	seedUsage(t, h)
+
+	out := h.ok("usage")
+	for _, want := range []string{"a1", "worker", "sonnet", "1k", "300", "s1", "supervisor", "opus"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("usage = %q, want it to contain %q", out, want)
+		}
+	}
+
+	out = h.ok("usage", "--by", "role")
+	for _, want := range []string{"worker", "supervisor"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("usage --by role = %q, want %q", out, want)
+		}
+	}
+
+	out = h.ok("usage", "--by", "model")
+	for _, want := range []string{"sonnet", "opus"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("usage --by model = %q, want %q", out, want)
+		}
+	}
+
+	out = h.ok("usage", "--by", "task")
+	if !strings.Contains(out, "t1") || !strings.Contains(out, "supervisor") {
+		t.Fatalf("usage --by task = %q", out)
+	}
+
+	out = h.ok("usage", "t1")
+	if strings.Contains(out, "supervisor") || !strings.Contains(out, "a1") {
+		t.Fatalf("usage t1 = %q", out)
+	}
+
+	out = h.ok("usage", "--since", "2026-09-26")
+	if !strings.Contains(out, "a1") {
+		t.Fatalf("usage --since = %q", out)
+	}
+	if out, _, code := h.run("usage", "--since", "2026-09-27"); code != 0 || strings.Contains(out, "a1") {
+		t.Fatalf("usage --since future = %q (exit %d)", out, code)
+	}
+}
+
+func TestUsageRejectsABadGroupingAndBadDate(t *testing.T) {
+	h := newHarness(t)
+	h.ok("init")
+	if _, errOut, code := h.run("usage", "--by", "nope"); code != 2 || !strings.Contains(errOut, "task, model or role") {
+		t.Fatalf("usage --by nope = exit %d, %q", code, errOut)
+	}
+	if _, errOut, code := h.run("usage", "--since", "not-a-date"); code != 2 || !strings.Contains(errOut, "YYYY-MM-DD") {
+		t.Fatalf("usage --since bad = exit %d, %q", code, errOut)
+	}
+}
+
+func TestTaskShowPrintsUsage(t *testing.T) {
+	h := newHarness(t)
+	h.ok("init")
+	taskID := seedUsage(t, h)
+	out := h.ok("task", "show", state.TaskRef(taskID))
+	usage := field(out, "usage")
+	if !strings.Contains(usage, "1k") || !strings.Contains(usage, "300") {
+		t.Fatalf("task show usage = %q", usage)
+	}
+}
+
+func TestTaskShowPrintsUnknownWithoutNumbers(t *testing.T) {
+	h := newHarness(t)
+	h.ok("init")
+	ctx := context.Background()
+	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddProject(ctx, "hand", "/r", ""); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.AddTask(ctx, "hand", "No numbers", "goal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "copilot", Model: "auto", Effort: "", Argv: []string{"copilot", "--session-id", "c"}}, h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "1", TerminalID: "t", PaneID: "p", PID: 1, StartMarker: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EndAttempt(ctx, a.ID, state.AttemptExited, "done"); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	out := h.ok("task", "show", state.TaskRef(task.ID))
+	if got := field(out, "usage"); got != "unknown" {
+		t.Fatalf("task show usage = %q, want unknown", got)
+	}
+}
