@@ -148,6 +148,47 @@ func spawnHandRun(t *testing.T, root, fleet, stderrPath string, args ...string) 
 	return cmd
 }
 
+func registerWorktreeFleet(t *testing.T, root, home, routing string) string {
+	t.Helper()
+	id := "f0123456789ab"
+	if err := os.MkdirAll(filepath.Join(root, "index"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "routing.json"), []byte(routing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "index", id), []byte(home+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	worktree := filepath.Join(root, "worktrees", id, "t1-a1")
+	if err := os.MkdirAll(worktree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return worktree
+}
+
+func spawnWorktreeRun(t *testing.T, root, worktree, stderrPath string, args ...string) *exec.Cmd {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, append([]string{"run"}, args...)...)
+	cmd.Dir = worktree
+	cmd.Env = handRunEnv(root)
+	f, err := os.Create(stderrPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = f
+	if err := cmd.Start(); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	return cmd
+}
+
 func runSelfExe(t *testing.T) string {
 	t.Helper()
 	exe, err := os.Executable()
@@ -416,6 +457,98 @@ func TestRunSlotUsesConfiguredPlaces(t *testing.T) {
 		if err := os.WriteFile(r, []byte("go"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	for i, c := range []*exec.Cmd{first, second} {
+		if err := c.Wait(); err != nil {
+			errText := readTrimmed(err1)
+			if i == 1 {
+				errText = readTrimmed(err2)
+			}
+			t.Fatalf("call %d: %v; stderr=%q", i+1, err, errText)
+		}
+	}
+}
+
+func TestRunFromWorktreeUsesTheFleetHomeSlots(t *testing.T) {
+	root := t.TempDir()
+	fleet := t.TempDir()
+	worktree := registerWorktreeFleet(t, root, fleet, `{"slots":{"heavy":2}}`)
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "log")
+	ready1, ready2 := filepath.Join(dir, "ready1"), filepath.Join(dir, "ready2")
+	release1, release2 := filepath.Join(dir, "release1"), filepath.Join(dir, "release2")
+	err1, err2 := filepath.Join(dir, "one.err"), filepath.Join(dir, "two.err")
+	self := runSelfExe(t)
+	first := spawnWorktreeRun(t, root, worktree, err1, "--slot", "heavy", "--", self, "__run_helper__", "gate", logPath, "one", ready1, release1)
+	second := spawnWorktreeRun(t, root, worktree, err2, "--slot", "heavy", "--", self, "__run_helper__", "gate", logPath, "two", ready2, release2)
+	t.Cleanup(func() {
+		_ = os.WriteFile(release1, []byte("go"), 0o644)
+		_ = os.WriteFile(release2, []byte("go"), 0o644)
+		for _, c := range []*exec.Cmd{first, second} {
+			if c != nil && c.Process != nil {
+				_ = c.Process.Kill()
+			}
+		}
+	})
+	eventuallyWithin(t, 10*time.Second, func() bool {
+		_, e1 := os.Stat(ready1)
+		_, e2 := os.Stat(ready2)
+		return e1 == nil && e2 == nil
+	})
+	for _, r := range []string{release1, release2} {
+		if err := os.WriteFile(r, []byte("go"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, c := range []*exec.Cmd{first, second} {
+		if err := c.Wait(); err != nil {
+			errText := readTrimmed(err1)
+			if i == 1 {
+				errText = readTrimmed(err2)
+			}
+			t.Fatalf("call %d: %v; stderr=%q", i+1, err, errText)
+		}
+	}
+}
+
+func TestRunFromWorktreeDefaultsToOnePlaceWhenSlotsAbsent(t *testing.T) {
+	root := t.TempDir()
+	fleet := t.TempDir()
+	worktree := registerWorktreeFleet(t, root, fleet, `{}`)
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "log")
+	ready1, ready2 := filepath.Join(dir, "ready1"), filepath.Join(dir, "ready2")
+	release1, release2 := filepath.Join(dir, "release1"), filepath.Join(dir, "release2")
+	err1, err2 := filepath.Join(dir, "one.err"), filepath.Join(dir, "two.err")
+	self := runSelfExe(t)
+	first := spawnWorktreeRun(t, root, worktree, err1, "--slot", "heavy", "--", self, "__run_helper__", "gate", logPath, "one", ready1, release1)
+	var second *exec.Cmd
+	t.Cleanup(func() {
+		_ = os.WriteFile(release1, []byte("go"), 0o644)
+		_ = os.WriteFile(release2, []byte("go"), 0o644)
+		for _, c := range []*exec.Cmd{first, second} {
+			if c != nil && c.Process != nil {
+				_ = c.Process.Kill()
+			}
+		}
+		if t.Failed() {
+			t.Logf("stderr1=%q stderr2=%q log=%q", readTrimmed(err1), readTrimmed(err2), readTrimmed(logPath))
+		}
+	})
+	eventually(t, func() bool { _, err := os.Stat(ready1); return err == nil })
+	second = spawnWorktreeRun(t, root, worktree, err2, "--slot", "heavy", "--", self, "__run_helper__", "gate", logPath, "two", ready2, release2)
+	eventually(t, func() bool {
+		return strings.Contains(readTrimmed(err2), "waiting for slot heavy (all 1 place in use)")
+	})
+	if _, err := os.Stat(ready2); err == nil {
+		t.Fatalf("second caller started while the single place was held")
+	}
+	if err := os.WriteFile(release1, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	eventuallyWithin(t, 10*time.Second, func() bool { _, err := os.Stat(ready2); return err == nil })
+	if err := os.WriteFile(release2, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	for i, c := range []*exec.Cmd{first, second} {
 		if err := c.Wait(); err != nil {
