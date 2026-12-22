@@ -36,7 +36,7 @@ func TestWatchRemovesOnlyProvablySafeFinishedWorktrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitIn(t, wt("3"), "commit", "-q", "--allow-empty", "-m", "unpushed")
-	for _, name := range []string{"t1-a1", "t2-a2"} {
+	for _, name := range []string{"t1-a1", "t2-a2", "t3-a3"} {
 		if err := os.RemoveAll(filepath.Join(fx.repo, ".git", "worktrees", name)); err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +174,7 @@ func TestWatchKeepsIgnoredConfigAndRemovesBuildCaches(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fx.repo, ".git", "info", "exclude"), []byte("dist/\n.env*\n*.pem\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	wt := endAttempts(fx, 2)
+	wt := endAttempts(fx, 3)
 	write := func(path string, n int) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -188,16 +188,26 @@ func TestWatchKeepsIgnoredConfigAndRemovesBuildCaches(t *testing.T) {
 	write(filepath.Join(wt(1), "sub", "tls.pem"), 10)
 	write(filepath.Join(wt(2), "dist", "one.bin"), 3000)
 	write(filepath.Join(wt(2), "dist", "deep", "two.bin"), 1000)
+	gitIn(t, wt(3), "update-index", "--add", "--cacheinfo", "160000,"+gitIn(t, wt(3), "rev-parse", "HEAD")+",mod")
+	gitIn(t, wt(3), "commit", "-q", "-m", "mod")
+	gitIn(t, wt(3), "push", "-q", "origin", "HEAD")
+	write(filepath.Join(wt(3), "mod", "only.go"), 10)
+	for _, name := range []string{"t1-a1", "t2-a2", "t3-a3"} {
+		if err := os.RemoveAll(filepath.Join(fx.repo, ".git", "worktrees", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	stop := startWatch(t, fx, "--every", "20ms")
-	eventually(t, func() bool { return strings.Count(retentionEvents(t, fx), "\n") >= 1 })
+	eventually(t, func() bool { return strings.Count(retentionEvents(t, fx), "\n") >= 2 })
 	stop()
 	out := retentionEvents(t, fx)
-	for _, want := range []string{"a1: ignored files that look like config: .env.local, sub/tls.pem", "a2: removed by retention after 7d; 2 ignored file(s), 3.9 KB removed"} {
+	for _, want := range []string{"a1: ignored files that look like config: .env.local, sub/tls.pem", "a2: removed by retention after 7d; 2 ignored file(s), 3.9 KB removed", "a3: it has uncommitted changes"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("events lack %q:\n%s", want, out)
 		}
 	}
 	mustExist(t, filepath.Join(wt(1), ".env.local"), true)
+	mustExist(t, filepath.Join(wt(3), "mod", "only.go"), true)
 	mustExist(t, wt(2), false)
 }
 

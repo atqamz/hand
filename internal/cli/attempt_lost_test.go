@@ -1,8 +1,10 @@
 package cli_test
 
 import (
+	"bufio"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -24,12 +26,31 @@ func TestCleanAfterARemovalThatFailedHalfway(t *testing.T) {
 		dirty   []string
 		refusal string
 		always  bool
+		linux   bool
 	}{
 		{name: "only deleted files", change: func(*testing.T, string, string, string) {}},
 		{name: "a modified file", dirty: []string{" M sub/keep.txt"}, refusal: "in sub/keep.txt", change: func(t *testing.T, _, wt, _ string) {
 			if err := os.WriteFile(filepath.Join(wt, "sub", "keep.txt"), []byte("edited"), 0o644); err != nil {
 				t.Fatal(err)
 			}
+		}},
+		{name: "a new file in a submodule folder", dirty: []string{"?? mod/new"}, refusal: "in mod/new", change: func(t *testing.T, _, wt, _ string) {
+			writeIn(t, wt, "mod/new")
+		}},
+		{name: "a submodule that lost its .git", dirty: []string{"?? mod/changed", "?? mod/new"}, refusal: "in mod/changed, mod/new", change: func(t *testing.T, _, wt, _ string) {
+			writeIn(t, wt, "mod/changed")
+			writeIn(t, wt, "mod/new")
+		}},
+		{name: "a repository made over tracked files", dirty: []string{"?? sub/.git"}, refusal: "in sub/.git", change: func(t *testing.T, _, wt, _ string) {
+			gitIn(t, wt, "init", "-q", "sub")
+		}},
+		{name: "a folder that cannot be read", refusal: "cannot all be read", change: func(t *testing.T, _, wt, _ string) {
+			if err := os.Mkdir(filepath.Join(wt, "closed"), 0o000); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a file written while processes are ended", refusal: "in late.txt", linux: true, change: func(t *testing.T, _, wt, _ string) {
+			writeOnTerm(t, wt)
 		}},
 		{name: "a link out of the worktree", dirty: []string{"?? sub"}, refusal: "in sub;", change: func(t *testing.T, _, wt, outside string) {
 			replaceWithLink(t, filepath.Join(wt, "sub"), outside)
@@ -43,6 +64,9 @@ func TestCleanAfterARemovalThatFailedHalfway(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			if c.linux && runtime.GOOS != "linux" {
+				t.Skip("only Linux ends the processes of a worktree")
+			}
 			fx := newAttemptFixture(t)
 			fx.start()
 			fx.h.ok("attempt", "stop", "a1")
@@ -57,6 +81,10 @@ func TestCleanAfterARemovalThatFailedHalfway(t *testing.T) {
 				}
 			}
 			gitIn(t, wt, "add", "sub")
+			gitIn(t, wt, "update-index", "--add", "--cacheinfo", "160000,"+gitIn(t, wt, "rev-parse", "HEAD")+",mod")
+			if err := os.Mkdir(filepath.Join(wt, "mod"), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			gitIn(t, wt, "commit", "-q", "-m", "sub")
 			if err := os.Chmod(sub, 0o555); err != nil {
 				t.Fatal(err)
@@ -107,6 +135,43 @@ func TestCleanAfterARemovalThatFailedHalfway(t *testing.T) {
 			}
 		})
 	}
+}
+
+func writeIn(t *testing.T, dir, name string) {
+	t.Helper()
+	path := filepath.Join(dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("work"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeOnTerm(t *testing.T, dir string) {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", `trap "echo late >late.txt; exit" TERM; echo ready; read x`)
+	cmd.Dir = dir
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() {
+		_ = in.Close()
+		<-done
+	})
 }
 
 func replaceWithLink(t *testing.T, path, target string) {

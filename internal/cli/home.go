@@ -322,7 +322,7 @@ func cmdInit(r *runner, args []string) error {
 			return err
 		}
 	}
-	skipped, err := repairWorktrees(ctx, st)
+	skipped, left, err := repairWorktrees(ctx, st)
 	if err != nil {
 		return err
 	}
@@ -343,6 +343,10 @@ func cmdInit(r *runner, args []string) error {
 		"Register a repository: `hand project add NAME ABSOLUTE_REPO_PATH`"}
 	for _, name := range skipped {
 		help = append(help, "Worktrees of project "+name+" were not repaired because its git settings changed; read them, run `hand project trust "+name+"`, then run `hand init` again")
+	}
+	for _, a := range left {
+		ref := state.AttemptRef(a.ID)
+		help = append(help, "Worktree "+a.Worktree+" of "+ref+" was not repaired because git cannot repair it; run `hand attempt clean "+ref+"`")
 	}
 	migrated, merr := fleet.Migrate(ctx, root, f.ID, r.home, r.env.Environ(), r.env.Now())
 	r.migrated = true
@@ -412,30 +416,24 @@ func within(path, dir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func repairWorktrees(ctx context.Context, st *state.Store) ([]string, error) {
+func repairWorktrees(ctx context.Context, st *state.Store) (skipped []string, left []state.Attempt, err error) {
 	as, err := st.UncleanedAttempts(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var projects []state.Project
-	byRepo := map[string][]string{}
+	byRepo := map[string][]state.Attempt{}
 	for _, a := range as {
 		if _, err := os.Stat(a.Worktree); err != nil {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(a.Worktree, ".git")); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			return nil, err
-		}
 		t, err := st.Task(ctx, a.TaskID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		p, err := st.Project(ctx, t.Project)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if _, err := os.Stat(p.Repo); err != nil {
 			continue
@@ -443,9 +441,8 @@ func repairWorktrees(ctx context.Context, st *state.Store) ([]string, error) {
 		if _, seen := byRepo[p.Repo]; !seen {
 			projects = append(projects, p)
 		}
-		byRepo[p.Repo] = append(byRepo[p.Repo], a.Worktree)
+		byRepo[p.Repo] = append(byRepo[p.Repo], a)
 	}
-	var skipped []string
 	for _, p := range projects {
 		g, err := repoGit(ctx, st, p)
 		var changed gitcfg.ChangedError
@@ -454,21 +451,27 @@ func repairWorktrees(ctx context.Context, st *state.Store) ([]string, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		repair := []string{"worktree", "repair"}
-		for _, dir := range byRepo[p.Repo] {
-			lost, err := lostWorktree(ctx, g, dir)
-			if err != nil {
-				return nil, err
+		for _, a := range byRepo[p.Repo] {
+			lost, err := lostWorktree(ctx, g, a.Worktree)
+			if lost || errors.Is(err, state.ErrConflict) {
+				left = append(left, a)
+				continue
 			}
-			if !lost {
-				repair = append(repair, dir)
+			if err != nil {
+				return nil, nil, err
+			}
+			if _, err := os.Stat(filepath.Join(a.Worktree, ".git")); err == nil {
+				repair = append(repair, a.Worktree)
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return nil, nil, err
 			}
 		}
 		if _, err := g.Git(ctx, repair...); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return skipped, nil
+	return skipped, left, nil
 }
