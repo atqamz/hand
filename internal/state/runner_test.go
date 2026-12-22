@@ -180,6 +180,18 @@ func TestARunnerAttemptKeepsItsRunnerAndRemovingTheRunnerEndsItsLiveWork(t *test
 	if err != nil || len(held.Live) != 2 || len(held.Uncleaned) != 0 || len(held.Orders) != 1 {
 		t.Fatalf("holdings = %+v, %v", held, err)
 	}
+	if _, err := s.db.Exec(`CREATE TRIGGER no_removed BEFORE INSERT ON event WHEN NEW.kind = 'runner.removed' BEGIN SELECT RAISE(ABORT, 'no event'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.RemoveRunner(ctx, r.ID); err == nil {
+		t.Fatal("a removal that failed at its last step reported success")
+	}
+	if kept, err := s.RunnerHoldings(ctx, r.ID); err != nil || len(kept.Live) != 2 || len(kept.Orders) != 1 || adoptDevices(t, s) != 1 {
+		t.Fatalf("a removal that failed at its last step left part of itself: %+v, %v", kept, err)
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER no_removed`); err != nil {
+		t.Fatal(err)
+	}
 	gone, ended, dropped, err := s.RemoveRunner(ctx, r.ID)
 	if err != nil || gone.ID != r.ID || dropped != 1 || len(ended) != 2 {
 		t.Fatalf("remove = %+v, %+v, %d, %v", gone, ended, dropped, err)
