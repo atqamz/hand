@@ -60,7 +60,7 @@ go test -race ./...
 
 - Tests set `SECONDHAND_HOME` to a temporary folder and never touch the real one or a live Board.
 - A worker's temp folder is inside a fleet home, and CI's Linux jobs run every package but `internal/cli` in such a folder. A package that fails only there ends `TestMain` with `os.Exit(testtmp.Run(m))` (`internal/testtmp`).
-- A new test names in the pull request the regression it catches. Without one, there is no test. Add a row to an existing table before a function, and keep a `_test.go` file under 64 KB (advisory until the guard test of atqamz/hand#1517 lands).
+- A new test names in the pull request the regression it catches. Without one, there is no test. Add a row to an existing table before a function, and keep a `_test.go` file under 64 KB.
 - Pick the form in this order: CLI behaviour through `newHarness`; a `testing.F` fuzz or property test for a parser or a state rule; a table across harnesses or states. A new property-testing module needs a pull request that argues why `testing.F` is not enough and edits the module list above.
 - No test proves that a removed thing stays removed. No test asserts the words of source or documentation prose, except the safety rules in the installed fleet texts, which one table test pins. A parity test between two artifacts that must agree (token files, JSON vectors, API docs, commands that a text names) and an import-boundary check are allowed.
 - No `time.Sleep` to wait for another goroutine or process: poll with `eventually`.
