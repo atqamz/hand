@@ -767,32 +767,46 @@ func envWritten(out string) bool {
 	return err == nil && strings.Contains(string(b), "argv=")
 }
 
-func TestAttemptLaunchSkipsTheClaudeBypassWarningOnlyWhereTheTrustScreenStays(t *testing.T) {
+func TestAttemptLaunchAddsSettingsOnlyFromASafeHarnessVersion(t *testing.T) {
 	for _, tc := range []struct {
-		version string
-		skips   bool
+		harness, version string
+		adds             bool
 	}{
-		{"2.1.52 (Claude Code)", false},
-		{"2.1.53 (Claude Code)", true},
-		{"2.1.354 (Claude Code)", true},
-		{"no version here", false},
+		{"claude", "2.1.52 (Claude Code)", false},
+		{"claude", "2.1.53 (Claude Code)", true},
+		{"claude", "2.1.354 (Claude Code)", true},
+		{"claude", "no version here", false},
+		{"agy", "1.4.9", false},
+		{"agy", "1.4.10", true},
 	} {
-		t.Run(tc.version, func(t *testing.T) {
+		t.Run(tc.harness+" "+tc.version, func(t *testing.T) {
 			fx := newAttemptFixture(t)
 			t.Setenv("HAND_TEST_AS_HAND", "1")
 			out := filepath.Join(t.TempDir(), "env")
 			dir := t.TempDir()
-			fakebin.Install(t, dir, "claude", "env", map[string]string{"out": out, "version": tc.version})
+			fakebin.Install(t, dir, tc.harness, "env", map[string]string{"out": out, "version": tc.version})
 			fx.h.vars["PATH"] = dir
-			fx.start()
+			args := []string{"attempt", "start", "--harness", tc.harness, "--model", "m", "--prompt-file", fx.brief}
+			if tc.harness == "claude" {
+				args = append(args, "--effort", "low")
+			}
+			fx.h.ok(append(args, "t1")...)
 			eventually(t, func() bool { return envWritten(out) })
 			_, argv := readScratchEnv(t, out)
 			want := slices.Clone(fx.rt.lastCreate().Command[1:])
-			if tc.skips {
+			switch {
+			case !tc.adds:
+			case tc.harness == "claude":
 				want = slices.Insert(want, len(want)-1, "--settings", `{"skipDangerousModePermissionPrompt":true}`)
+			default:
+				settings, err := json.Marshal(map[string][]string{"trustedWorkspaces": {fx.h.worktree("t1-a1")}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want = slices.Insert(want, 0, "--settings", string(settings))
 			}
 			if !slices.Equal(argv, want) {
-				t.Errorf("claude argv = %q, want %q", argv, want)
+				t.Errorf("argv = %q, want %q", argv, want)
 			}
 		})
 	}

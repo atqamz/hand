@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -375,15 +376,28 @@ func claudeMCP(mcp string) []string {
 }
 
 func ClaudeSkipBypassWarning(ctx context.Context, argv, env []string) []string {
-	if len(argv) < 2 {
+	if len(argv) < 2 || !versionAtLeast(ctx, argv[0], env, [3]int{2, 1, 53}) {
 		return argv
 	}
+	return withSettings(argv, len(argv)-1, `{"skipDangerousModePermissionPrompt":true}`)
+}
+
+func AgyTrustWorktree(ctx context.Context, argv, env []string, worktree string) []string {
+	if len(argv) < 2 || !versionAtLeast(ctx, argv[0], env, [3]int{1, 4, 10}) {
+		return argv
+	}
+	settings, _ := json.Marshal(map[string][]string{"trustedWorkspaces": {worktree}})
+	return withSettings(argv, 1, string(settings))
+}
+
+func versionAtLeast(ctx context.Context, bin string, env []string, least [3]int) bool {
 	var v [3]int
-	_, err := fmt.Sscanf(runner{bin: argv[0], environ: env}.version(ctx), "%d.%d.%d", &v[0], &v[1], &v[2])
-	if err != nil || slices.Compare(v[:], []int{2, 1, 53}) < 0 {
-		return argv
-	}
-	amended := slices.Insert(slices.Clone(argv), len(argv)-1, "--settings", `{"skipDangerousModePermissionPrompt":true}`)
+	_, err := fmt.Sscanf(runner{bin: bin, environ: env}.version(ctx), "%d.%d.%d", &v[0], &v[1], &v[2])
+	return err == nil && slices.Compare(v[:], least[:]) >= 0
+}
+
+func withSettings(argv []string, at int, settings string) []string {
+	amended := slices.Insert(slices.Clone(argv), at, "--settings", settings)
 	if checkCommandLine(runtime.GOOS, amended) != nil {
 		return argv
 	}

@@ -41,6 +41,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	codexRepo := fs.String("codex-repo", "", "")
 	claudeSkip := fs.Bool("claude-skip-bypass-warning", false, "")
 	ompSkip := fs.Bool("omp-skip-setup", false, "")
+	agyTrust := fs.String("agy-trust", "", "")
 	if err := fs.Parse(args); err != nil {
 		return usageError{fmt.Sprintf("attempt _exec: %v", err)}
 	}
@@ -67,6 +68,9 @@ func cmdAttemptExec(r *runner, args []string) error {
 	}
 	if *claudeSkip {
 		argv = harness.ClaudeSkipBypassWarning(r.ctx(), argv, env)
+	}
+	if *agyTrust != "" {
+		argv = harness.AgyTrustWorktree(r.ctx(), argv, env, *agyTrust)
 	}
 	if *codexMCP {
 		amended, err := codexMCPStep(argv, env, *codexRepo)
