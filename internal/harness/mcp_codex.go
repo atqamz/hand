@@ -306,6 +306,26 @@ func codexPlain(s string) bool {
 	return !codexVarStart.MatchString(s) && !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
+func CodexProjects(trusted []string) string {
+	entries := make([]string, len(trusted))
+	for i, path := range trusted {
+		entries[i] = tomlString(path) + `={trust_level="trusted"}`
+	}
+	return "projects={" + strings.Join(entries, ",") + "}"
+}
+
+func CodexDisabled(remote map[string]bool) string {
+	var entries []string
+	for _, name := range slices.Sorted(maps.Keys(remote)) {
+		transport := `command="true"`
+		if remote[name] {
+			transport = `url="http://127.0.0.1:9"`
+		}
+		entries = append(entries, tomlString(name)+"={"+transport+",enabled=false}")
+	}
+	return "mcp_servers={" + strings.Join(entries, ",") + "}"
+}
+
 func tomlString(s string) string {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

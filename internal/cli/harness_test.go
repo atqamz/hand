@@ -382,7 +382,7 @@ func fakeMain(args []string) int {
 	// codexMCPStep gives its helper its own process group, so it can outlive
 	// the terminal kill and rewrite the pid log inside a temp dir the test is
 	// already removing; it is no worker, so it is not recorded.
-	if p["codexmcp"] != "" && len(args) > 0 && args[0] == "mcp" {
+	if p["codexmcp"] != "" && len(args) > 0 && (args[0] == "mcp" || args[0] == "app-server") {
 		return codexMCPMain(args)
 	}
 	if out := p["pidout"]; out != "" {

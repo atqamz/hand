@@ -350,7 +350,7 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 		wrapper = append(wrapper, "--no-display")
 	}
 	if spec.Harness == "codex" {
-		wrapper = append(wrapper, "--codex-mcp")
+		wrapper = append(wrapper, "--codex-mcp", "--codex-repo", g.Dir)
 	}
 	running, err := launch(ctx, st, c, a, g, start, append(append(wrapper, "--"), a.Argv...), r.requester(), r.ownSocket())
 	if errors.Is(err, errLaunchUnknown) {
