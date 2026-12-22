@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -137,7 +138,9 @@ func TestASilentRunnerIsShownHeldAndRemovedByTheHost(t *testing.T) {
 		t.Fatalf("a held send arrived while the runner was cut off: %q", sent)
 	}
 	p.machine.rt.set(func(rt *fakeRuntime) {
-		rt.onPrompt = func() { rt.promptFail, rt.promptFails, rt.onPrompt = "agent_not_ready", 1000, nil }
+		rt.onPrompt = func() {
+			rt.hint, rt.promptFail, rt.promptFails, rt.onPrompt = "SECRET-SCREEN-TEXT", "agent_not_ready", 1000, nil
+		}
 	})
 
 	proxy.cut(false)
@@ -151,6 +154,21 @@ func TestASilentRunnerIsShownHeldAndRemovedByTheHost(t *testing.T) {
 	shows(host.ok("orient"), "order.failed")
 	if strings.Contains(woke, "do not deploy") {
 		t.Fatalf("a refused order's event holds the message: %q", woke)
+	}
+	fleetURL := p.board + "/" + fleetID(t, host)
+	req, err := http.NewRequest("GET", fleetURL+"/api/v1/task/t1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(hostCookie(fleetURL, strings.TrimSpace(string(token))))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil || res.StatusCode != http.StatusOK || !strings.Contains(string(task), "order.failed") || strings.Contains(string(task)+woke, "SECRET-SCREEN-TEXT") {
+		t.Fatalf("a refused order's event holds the worker's screen: %d %v\n%s\n%s", res.StatusCode, err, task, woke)
 	}
 	p.machine.rt.set(func(rt *fakeRuntime) { rt.promptFails = 0 })
 	if orientLine() {

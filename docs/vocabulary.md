@@ -198,7 +198,7 @@ A `connected` [runner](#runner) that the host has not heard for 45 seconds. It i
 
 An order the runner has not answered. The host keeps it and gives it again each time the runner connects, and the runner runs it once. A runner that stops while it sends a text does not send it again: it answers that the text may or may not have arrived. An order given more than 24 hours earlier is not run if it would start or change work: `attempt.start` ends the attempt `failed`, and `attempt.send`, `attempt.read` and `attempt.clean` with `discard` are refused. `stop` and a plain `clean` always run.
 
-When a runner answers a `send`, `stop` or `clean` with a refusal or a failure, the host records `order.failed` in place of `runner.answered`, in the same transaction as the answer. It names the attempt, the order, the runner and the runner's reason, which is left out when it quotes the message. It is a [wake](#wake), so the supervisor learns of it although no command waits for the answer any more; a command that still waits prints the same reason. A refused `start` ends the attempt `failed`, which wakes as `attempt.failed`.
+When a runner answers a `send`, `stop` or `clean` with a refusal or a failure, the host records `order.failed` in place of `runner.answered`, in the same transaction as the answer. It names the attempt, the order, the runner and the runner's reason, which is left out when it quotes a message of 8 bytes or more. A refused `send` names the worker's state and no line from its screen. It is a [wake](#wake), so the supervisor learns of it although no command waits for the answer any more; a command that still waits prints the same reason. A refused `start` ends the attempt `failed`, which wakes as `attempt.failed`.
 
 ### Removing a runner
 
