@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -148,6 +150,73 @@ func TestWatchSweepsOldOrphanScratchAndKeepsYoung(t *testing.T) {
 	events, err := st.RecentEventsOf(context.Background(), []string{"gc.removed"}, 10)
 	if err != nil || len(events) != 1 || !strings.Contains(events[0].Detail, "1 scratch folder(s), 10 bytes removed") {
 		t.Fatalf("events = %+v, %v", events, err)
+	}
+}
+
+func TestWatchStoppedAfterARemovalStillRecordsIt(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, want string
+		arm              func(*testing.T, *attemptFixture)
+	}{
+		{"scratch sweep", "gc.removed", "1 scratch folder(s), 10 bytes removed", func(t *testing.T, fx *attemptFixture) {
+			dir := scratchOf(fx.h, "t5-a8")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(dir, "f")
+			if err := os.WriteFile(file, []byte("0123456789"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range []string{file, dir} {
+				if err := os.Chtimes(p, fx.h.clock(), fx.h.clock()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fx.h.advance(8 * day)
+		}},
+		{"finished worktree", "attempt.cleaned", "a1: removed by retention after 7d", func(_ *testing.T, fx *attemptFixture) {
+			endAttempts(fx, 1)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			tc.arm(t, fx)
+			removed, resume := make(chan struct{}, 1), make(chan struct{})
+			release := sync.OnceFunc(func() { close(resume) })
+			old := *cli.ReapRemoved
+			*cli.ReapRemoved = func() {
+				select {
+				case removed <- struct{}{}:
+				default:
+				}
+				<-resume
+			}
+			t.Cleanup(func() { *cli.ReapRemoved = old })
+			stop := startWatch(t, fx, "--every", "20ms")
+			t.Cleanup(release)
+			select {
+			case <-removed:
+			case <-time.After(30 * time.Second):
+				t.Fatal("nothing was removed")
+			}
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				stop()
+			}()
+			eventually(t, func() bool { return fx.rt.srv.Subscribers() == 0 })
+			release()
+			<-stopped
+			st, err := state.Open(filepath.Join(fx.h.home, "hand.db"), fx.h.clock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			events, err := st.RecentEventsOf(context.Background(), []string{tc.kind}, 10)
+			if err != nil || len(events) != 1 || !strings.Contains(events[0].Detail, tc.want) {
+				t.Fatalf("events = %+v, %v", events, err)
+			}
+		})
 	}
 }
 
