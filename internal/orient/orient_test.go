@@ -55,8 +55,8 @@ func TestEmptyHomeRendersExactly(t *testing.T) {
 		"  1,fleet.created,\"\"\n" +
 		"operator_memory[2]:\n" +
 		"  - # Operator memory\n" +
-		"  - Write durable preferences and constraints for the supervisor here.\n" +
-		"help[%d]:\n" +
+		"  - Write durable preferences and constraints for the supervisor here.\n"
+	help := "help[%d]:\n" +
 		"  - Capture every new request first: `hand task add --goal TEXT PROJECT TITLE`\n" +
 		"  - Ask the operator only through `hand decision ask TASK QUESTION`\n"
 	for _, tc := range []struct {
@@ -73,7 +73,7 @@ func TestEmptyHomeRendersExactly(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := doc.String(), fmt.Sprintf(want, tc.rows)+tc.extra; got != want {
+			if got, want := doc.String(), want+fmt.Sprintf(help, tc.rows)+tc.extra; got != want {
 				t.Fatalf("orient =\n%s\nwant\n%s", got, want)
 			}
 		})

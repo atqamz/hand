@@ -85,5 +85,8 @@ func owned(rel, have string) bool {
 	case "CLAUDE.md":
 		return strings.TrimSpace(have) == "@AGENTS.md"
 	}
-	return strings.HasPrefix(have, skills.ReferenceMarker+"\n") || strings.Contains(have, "\n  managed-by: hand\n")
+	if strings.HasPrefix(have, skills.ReferenceMarker+"\n") {
+		return true
+	}
+	return filepath.Base(rel) == "SKILL.md" && strings.Contains(have, "\n  managed-by: hand\n")
 }

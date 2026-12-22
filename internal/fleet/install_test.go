@@ -92,14 +92,22 @@ func TestInstallThatFailsHalfwayKeepsTheOldSkill(t *testing.T) {
 }
 
 func TestInstallRefusesForeignFilesAndWritesNothing(t *testing.T) {
-	for _, rel := range []string{"AGENTS.md", "CLAUDE.md", skillPaths[1], ".agents/skills/secondhand/references/mcp.md"} {
+	reference := ".agents/skills/secondhand/references/mcp.md"
+	for _, tc := range []struct{ rel, body string }{
+		{"AGENTS.md", "mine\n"},
+		{"CLAUDE.md", "mine\n"},
+		{skillPaths[1], "mine\n"},
+		{reference, "mine\n"},
+		{reference, "metadata:\n  managed-by: hand\n"},
+	} {
+		rel := tc.rel
 		home := t.TempDir()
-		write(t, filepath.Join(home, rel), "mine\n")
+		write(t, filepath.Join(home, rel), tc.body)
 		err := fleet.Install(home, "hand")
 		if !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), filepath.FromSlash(rel)) {
 			t.Fatalf("%s: install = %v", rel, err)
 		}
-		if read(t, filepath.Join(home, rel)) != "mine\n" {
+		if read(t, filepath.Join(home, rel)) != tc.body {
 			t.Fatalf("%s was overwritten", rel)
 		}
 		entries, _ := os.ReadDir(home)

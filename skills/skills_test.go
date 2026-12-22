@@ -59,8 +59,9 @@ func TestSkillFilesAreWellFormed(t *testing.T) {
 			}
 			continue
 		}
-		head, _, ok := strings.Cut(strings.TrimPrefix(body, "---\n"), "\n---\n")
-		if !ok || !strings.HasPrefix(head, "name: "+path.Dir(name)+"\ndescription: ") || !strings.Contains(head, "\n  managed-by: hand") {
+		rest, opened := strings.CutPrefix(body, "---\n")
+		head, _, ok := strings.Cut(rest, "\n---\n")
+		if !opened || !ok || !strings.HasPrefix(head, "name: "+path.Dir(name)+"\ndescription: ") || !strings.Contains(head, "\n  managed-by: hand") {
 			t.Errorf("%s has a bad frontmatter: %q", name, head)
 		}
 		_, desc, _ := strings.Cut(head, "\ndescription: ")
