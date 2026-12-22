@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -51,6 +52,15 @@ func mcpServerMain(args []string) int {
 			return 1
 		}
 	}
+	if p["reap"] != "" {
+		parent := os.Getppid()
+		go func() {
+			for os.Getppid() == parent {
+				time.Sleep(50 * time.Millisecond)
+			}
+			os.Exit(1)
+		}()
+	}
 	if plan := p["plan"]; plan != "" {
 		b, _ := os.ReadFile(p["count"])
 		n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
@@ -84,15 +94,6 @@ func mcpServerMain(args []string) int {
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
-		}()
-	}
-	if p["reap"] != "" {
-		parent := os.Getppid()
-		go func() {
-			for os.Getppid() == parent {
-				time.Sleep(50 * time.Millisecond)
-			}
-			os.Exit(1)
 		}()
 	}
 	for {
@@ -365,6 +366,84 @@ func TestMCPSharedServiceFirstUseRaceStartsOneProcess(t *testing.T) {
 	}
 }
 
+func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
+	stop := func(_ *testing.T, fx *mcpFixture) { fx.h.ok("mcp", "stop", "browser") }
+	kill := func(t *testing.T, fx *mcpFixture) {
+		proc, err := os.FindProcess(fx.servePID(t))
+		if err != nil || proc.Kill() != nil {
+			t.Fatalf("kill: %v", err)
+		}
+		mcpEventually(t, "the lock of the killed service", func() bool {
+			held, err := flock.Held(filepath.Join(fx.h.home, "mcp-run", "browser.lock"))
+			return err == nil && !held
+		})
+	}
+	for _, tc := range []struct {
+		name    string
+		booting bool
+		end     func(*testing.T, *mcpFixture)
+		refused bool
+		starts  int
+		status  string
+	}{
+		{"stopped", false, stop, true, 1, "browser,down,"},
+		{"killed", false, kill, false, 2, "browser,up,"},
+		{"stopped while booting", true, stop, true, 1, "browser,stopped,"},
+		{"killed while booting", true, kill, false, 2, "browser,up,"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := map[string]string{"reap": "1"}
+			if tc.booting {
+				server["plan"], server["count"] = "60000", filepath.Join(t.TempDir(), "count")
+			}
+			fx := newMCPFixture(t, server, `{`+mcpHandArgs+`,"idle":"0"}`)
+			other := fx.task()
+			var late func() (string, string, int)
+			if tc.booting {
+				serve := exec.Command(os.Args[0], "mcp", "_serve", "--file", fx.set, "browser")
+				serve.Env = append(fx.h.env(io.Discard, io.Discard).Environ(), "HAND_HOME="+fx.h.home)
+				if err := serve.Start(); err != nil {
+					t.Fatal(err)
+				}
+				exited := make(chan struct{})
+				go func() { _ = serve.Wait(); close(exited) }()
+				t.Cleanup(func() { _ = serve.Process.Kill(); <-exited })
+				mcpEventually(t, "the booting server", func() bool { return len(fx.starts()) == 1 })
+				late = func() (out, errOut string, code int) {
+					done := make(chan struct{})
+					go func() { defer close(done); out, errOut, code = fx.start("t1") }()
+					mcpEventually(t, "the late start waiting for the server", func() bool {
+						_, err := os.Stat(filepath.Join(fx.h.home, "mcp-run", "browser.seen"))
+						return err == nil
+					})
+					tc.end(t, fx)
+					<-done
+					return
+				}
+			} else {
+				var entered atomic.Bool
+				*cli.WatchExe = func() (string, error) {
+					if entered.CompareAndSwap(false, true) {
+						if out, errOut, code := fx.start(other); code != 0 {
+							t.Fatalf("other start = %d %s %s", code, out, errOut)
+						}
+						tc.end(t, fx)
+					}
+					return os.Executable()
+				}
+				late = func() (string, string, int) { return fx.start("t1") }
+			}
+			out, errOut, code := late()
+			if (code != 0) != tc.refused {
+				t.Fatalf("late start = %d %s %s", code, out, errOut)
+			}
+			if status := fx.h.ok("mcp", "status"); len(fx.starts()) != tc.starts || !strings.Contains(status, tc.status) {
+				t.Fatalf("starts = %q, status = %s", fx.starts(), status)
+			}
+		})
+	}
+}
+
 func TestMCPSharedServiceStopsWhenIdleAndNotBeforeItsLastWorkerEnds(t *testing.T) {
 	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"600ms"}`)
 	if out, errOut, code := fx.start("t1"); code != 0 {
@@ -378,6 +457,9 @@ func TestMCPSharedServiceStopsWhenIdleAndNotBeforeItsLastWorkerEnds(t *testing.T
 	mcpEventually(t, "the idle exit", func() bool { return strings.Contains(fx.h.ok("mcp", "status"), "browser,stopped") })
 	if got := fx.events(t); !slices.Contains(got, "mcp.service_stopped browser idle") {
 		t.Fatalf("events = %q", got)
+	}
+	if mark, err := os.ReadFile(filepath.Join(fx.h.home, "mcp-run", "browser.lock")); err != nil || len(mark) != 0 {
+		t.Fatalf("an idle stop left a mark, so a waiting start would not start the service again: %q %v", mark, err)
 	}
 	port := portOf(t, filepath.Join(fx.h.home, "mcp-run", "browser.port"))
 	second := fx.task()
