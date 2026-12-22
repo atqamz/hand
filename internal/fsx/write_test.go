@@ -15,18 +15,23 @@ import (
 )
 
 func TestWriteFile(t *testing.T) {
-	broken := errors.New("broken")
+	broken, renaming := errors.New("broken"), errors.New("renaming")
 	for _, tc := range []struct {
-		name, file, old string
-		perm            fs.FileMode
-		fail            error
+		name, file, old   string
+		perm              fs.FileMode
+		fail, chmod, want error
 	}{
 		{name: "new private file", file: "a.json", perm: 0o600},
 		{name: "new readable file", file: "a.json", perm: 0o644},
 		{name: "replaces a file and its mode", file: "a.json", old: "old", perm: 0o600},
 		{name: "name too long for a temp beside it", file: "a" + strings.Repeat("é", 124), perm: 0o600},
-		{name: "failed write leaves nothing", file: "a.json", perm: 0o600, fail: broken},
-		{name: "failed write keeps the old file", file: "a.json", old: "old", perm: 0o600, fail: broken},
+		{name: "failed write leaves nothing", file: "a.json", perm: 0o600, fail: broken, want: broken},
+		{name: "failed write keeps the old file", file: "a.json", old: "old", perm: 0o600, fail: broken, want: broken},
+		{name: "failed rename leaves nothing", file: strings.Repeat("a", 300), perm: 0o600, want: renaming},
+		{name: "private file where chmod is not permitted", file: "a.json", perm: 0o600, chmod: fs.ErrPermission},
+		{name: "private file where chmod is not supported", file: "a.json", perm: 0o600, chmod: errors.ErrUnsupported},
+		{name: "private file where chmod fails otherwise", file: "a.json", perm: 0o600, chmod: broken, want: broken},
+		{name: "readable file where chmod is not supported", file: "a.json", perm: 0o644, chmod: errors.ErrUnsupported, want: errors.ErrUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -35,6 +40,11 @@ func TestWriteFile(t *testing.T) {
 				if err := os.WriteFile(path, []byte(tc.old), 0o666); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if tc.chmod != nil {
+				real := *fsx.Chmod
+				*fsx.Chmod = func(*os.File, fs.FileMode) error { return tc.chmod }
+				t.Cleanup(func() { *fsx.Chmod = real })
 			}
 			err := fsx.WriteFile(path, tc.perm, func(w io.Writer) error {
 				temp := filepath.Base(w.(*os.File).Name())
@@ -46,11 +56,11 @@ func TestWriteFile(t *testing.T) {
 				}
 				return tc.fail
 			})
-			if !errors.Is(err, tc.fail) {
-				t.Fatalf("WriteFile = %v, want %v", err, tc.fail)
+			if renamed := new(*os.LinkError); !errors.Is(err, tc.want) && (tc.want != renaming || !errors.As(err, renamed)) {
+				t.Fatalf("WriteFile = %v, want %v", err, tc.want)
 			}
 			want, names := "new", []string{tc.file}
-			if tc.fail != nil {
+			if tc.want != nil {
 				want = tc.old
 				if tc.old == "" {
 					names = nil
@@ -73,7 +83,7 @@ func TestWriteFile(t *testing.T) {
 			if got, err := os.ReadFile(path); err != nil || string(got) != want {
 				t.Fatalf("target = %q, %v; want %q", got, err, want)
 			}
-			if info, err := os.Stat(path); runtime.GOOS != "windows" && tc.fail == nil && (err != nil || info.Mode().Perm() != tc.perm) {
+			if info, err := os.Stat(path); runtime.GOOS != "windows" && tc.want == nil && (err != nil || info.Mode().Perm() != tc.perm) {
 				t.Fatalf("mode = %v, %v; want %v", info.Mode().Perm(), err, tc.perm)
 			}
 		})
