@@ -76,4 +76,4 @@ go test -race ./...
 ## Issues and pull requests
 
 - An issue has exactly one of the labels `bug`, `enhancement` or `documentation`, and the `area:` and `platform:` labels of `.github/labeler.yml` that its body names.
-- On a pull request the labeler sets the labels from the changed paths: never add them by hand. When a pull request closes an issue, copy its `area:` and `platform:` labels to the issue.
+- On a pull request the labeler sets the labels from the changed paths: never add them by hand. When a pull request closes an issue, copy the pull request's `area:` and `platform:` labels to the issue.
