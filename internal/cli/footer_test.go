@@ -3,6 +3,8 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/atqamz/hand/internal/board"
 )
 
 func TestReportFooterByOS(t *testing.T) {
@@ -64,9 +66,12 @@ func TestReportFooterAsksToScriptRepeats(t *testing.T) {
 
 func TestReportFooterAsksForADeliveryCheck(t *testing.T) {
 	t.Parallel()
+	if len(board.Deliverables("Delivered: /x")) != 1 {
+		t.Fatal("the Board does not read a `Delivered: ` line")
+	}
 	for _, goos := range []string{"linux", "darwin", "windows"} {
 		footer := reportFooterFor(goos, "/bin/hand")
-		for _, want := range []string{"Before the first edit", "name what you need to deliver and to prove the work", "changes nothing", "`git push --dry-run`", "report `stuck` now"} {
+		for _, want := range []string{"Before the first edit", "name what you need to deliver and to prove the work", "changes nothing", "`git push --dry-run`", "report `stuck` now", "Delivered: ", "Reusable: "} {
 			if !strings.Contains(footer, want) {
 				t.Errorf("%s footer lacks %q", goos, want)
 			}
