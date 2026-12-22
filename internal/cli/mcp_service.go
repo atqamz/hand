@@ -79,6 +79,10 @@ func mcpStopMark(lockPath string) string {
 	return cmp.Or(string(b), "0")
 }
 
+func mcpStopped(shown string) error {
+	return fmt.Errorf("%w: shared server %s was stopped while this start waited; run the start again", state.ErrConflict, shown)
+}
+
 func mcpTaken(home string, svc harness.MCPService) error {
 	if svc.Port == 0 {
 		return nil
@@ -429,6 +433,8 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		}); err != nil {
 			if taken := mcpTaken(r.home, svc); taken != nil {
 				err = taken
+			} else if mcpStopMark(lockPath) != mark {
+				err = mcpStopped(shown)
 			}
 			return 0, false, r.mcpScrub(svc, err)
 		}
@@ -443,6 +449,10 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		grace = watcherStartWait
 	}
 	port, gone, err := r.awaitMCP(ctx, svc, lockPath, grace)
+	stopped := gone && mcpStopMark(lockPath) != mark
+	if stopped {
+		err = mcpStopped(shown)
+	}
 	if err == nil && mcpBeyondLoopback(port) {
 		started = true
 		err = fmt.Errorf("%w: shared server %s listens beyond loopback; pass {host} to its host flag in hand.shared args", state.ErrInvalid, shown)
@@ -457,7 +467,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 				}
 			}
 		}
-		return 0, gone && !started && mcpStopMark(lockPath) == mark, err
+		return 0, gone && !started && !stopped, err
 	}
 	return port, false, nil
 }

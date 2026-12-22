@@ -434,7 +434,8 @@ func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
 				late = func() (string, string, int) { return fx.start("t1") }
 			}
 			out, errOut, code := late()
-			if (code != 0) != tc.refused {
+			refusal := "shared server browser was stopped while this start waited; run the start again"
+			if (code != 0) != tc.refused || tc.refused && !strings.Contains(errOut, refusal) {
 				t.Fatalf("late start = %d %s %s", code, out, errOut)
 			}
 			if status := fx.h.ok("mcp", "status"); len(fx.starts()) != tc.starts || !strings.Contains(status, tc.status) {
