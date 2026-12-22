@@ -259,6 +259,19 @@ func Owned(dir string) bool {
 	return false
 }
 
+func Marked(dir string) bool {
+	have, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	if err != nil {
+		return false
+	}
+	head, _, ok := frontmatter(string(have))
+	if !ok {
+		return false
+	}
+	_, marker := metadataBlock(strings.Split(head, "\n"))
+	return marker >= 0
+}
+
 func Copy(src, dst string) error {
 	var total int64
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {

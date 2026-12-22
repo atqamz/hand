@@ -107,7 +107,7 @@ func TestInstalledTextsNameOnlyRealCommandsAndFlags(t *testing.T) {
 		for _, m := range span.FindAllStringSubmatch(string(b), -1) {
 			var args []string
 			for _, w := range strings.Fields(m[1]) {
-				if len(args) == 2 || !word.MatchString(w) {
+				if len(args) == 3 || !word.MatchString(w) {
 					break
 				}
 				args = append(args, w)

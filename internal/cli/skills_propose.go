@@ -119,7 +119,7 @@ func (r *runner) prepareProposal(s fleet.Skills, name string) (proposal, error) 
 	if err != nil {
 		return proposal{}, err
 	}
-	sourceMarked := fleet.Owned(dir)
+	sourceMarked := fleet.Marked(dir)
 	if err := replaceContents(dir, edited); err != nil {
 		return proposal{}, err
 	}

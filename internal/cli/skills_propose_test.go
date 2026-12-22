@@ -206,14 +206,21 @@ func TestSkillsProposeCommitsTheEditedFolderAndOpensAPullRequest(t *testing.T) {
 }
 
 func TestSkillsProposeKeepsTheMarkerItsSourceCarries(t *testing.T) {
-	f := newProposeFixture(t, "")
-	f.hub.commit(map[string]string{"skills/triage/SKILL.md": "---\nname: triage\ndescription: x\nmetadata:\n  managed-by: hand\n---\nbody\n"})
-	f.h.ok("skills", "add", "--fleet", "triage")
-	f.edit("triage")
-	f.h.ok("skills", "propose", "--fleet", "triage")
-	diff := skillGit(t, f.hub.bare, "log", "-1", "-p", "--all", "--grep", "skills: update triage")
-	if !strings.Contains(diff, "+my own line") || strings.Contains(diff, "-  managed-by") {
-		t.Fatalf("diff = %s", diff)
+	for name, c := range map[string]struct{ head, absent string }{
+		"marked":             {"description: x\nmetadata:\n  managed-by: hand\n", "-  managed-by"},
+		"named in the prose": {"description: >-\n  x\n  managed-by: hand\n", "+metadata:"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newProposeFixture(t, "")
+			f.hub.commit(map[string]string{"skills/triage/SKILL.md": "---\nname: triage\n" + c.head + "---\nbody\n"})
+			f.h.ok("skills", "add", "--fleet", "triage")
+			f.edit("triage")
+			f.h.ok("skills", "propose", "--fleet", "triage")
+			diff := skillGit(t, f.hub.bare, "log", "-1", "-p", "--all", "--grep", "skills: update triage")
+			if !strings.Contains(diff, "+my own line") || strings.Contains(diff, c.absent) {
+				t.Fatalf("diff = %s", diff)
+			}
+		})
 	}
 }
 
