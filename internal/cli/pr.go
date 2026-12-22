@@ -100,7 +100,7 @@ func (r *runner) checkPR(ctx context.Context, st *state.Store, ref forge.Ref) (p
 		c.Rows = []gate.Row{{Rule: rule, Detail: err.Error()}}
 		return c, nil
 	}
-	reports, err := st.ReportsContaining(ctx, "/pull/"+ref.Number)
+	reports, err := st.PRReports(ctx, ref.Number)
 	if err != nil {
 		return c, err
 	}
@@ -117,15 +117,17 @@ func (r *runner) checkPR(ctx context.Context, st *state.Store, ref forge.Ref) (p
 		return stop(gate.RuleRead, fmt.Errorf("cannot read %s: %w", ref.URL, err))
 	}
 	c.head = pr.Head
-	// Read again after the provider, so a review added meanwhile counts.
-	if reports, err = st.ReportsContaining(ctx, "/pull/"+ref.Number); err != nil {
+	if reports, err = st.PRReports(ctx, ref.Number); err != nil {
 		return c, err
 	}
 	onBranch, err := st.TasksOnBranch(ctx, pr.Branch)
 	if err != nil {
 		return c, err
 	}
-	facts := gate.Facts{PR: pr, Reports: reports, AuthorTasks: gate.AuthorTasks(ref, reports, onBranch)}
+	facts := gate.Facts{PR: pr, Reports: reports, AuthorTasks: gate.AuthorTasks(ref, reports, onBranch), Title: func(id int64) string {
+		t, _ := st.Task(ctx, id)
+		return t.Title
+	}}
 	c.task = newestTask(facts.AuthorTasks)
 	d, found, err := st.NewestPRDecision(ctx, ref.URL)
 	if err != nil {
@@ -133,7 +135,7 @@ func (r *runner) checkPR(ctx context.Context, st *state.Store, ref forge.Ref) (p
 	}
 	switch {
 	case !found:
-		facts.Approval = fmt.Errorf("%s is by %s and no decision asks about it; ask with `hand decision ask --pr %s --approve-option N tN`", ref.URL, pr.Author, ref.URL)
+		facts.Approval = fmt.Errorf("%s is by %q and no decision asks about it; ask with `hand decision ask --pr %s --approve-option N tN`", ref.URL, pr.Author, ref.URL)
 	default:
 		if facts.Approval = approves(d); facts.Approval == nil && d.PR.Head != pr.Head {
 			facts.Approval = fmt.Errorf("%s approved %s, head is now %s", state.DecisionRef(d.ID), d.PR.Short(), state.ShortHead(pr.Head))
@@ -178,10 +180,10 @@ func (r *runner) gateList(ctx context.Context, st *state.Store, ref forge.Ref) (
 	default:
 		return gate.List{}, fmt.Errorf("the projects %s all have a git remote for %s/%s, so the list is not known", strings.Join(names, ", "), ref.Host, ref.Repo)
 	}
-	name := filepath.Join("gates", names[0]+".txt")
-	data, err := os.ReadFile(filepath.Join(r.home, name))
+	name := filepath.Join(r.home, "gates", names[0]+".txt")
+	data, err := os.ReadFile(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return gate.List{}, nil
+		return gate.List{}, fmt.Errorf("no gate list at %s; write it with a line such as `check [CI] Gate`", name)
 	}
 	if err != nil {
 		return gate.List{}, fmt.Errorf("cannot read %s: %w", name, err)

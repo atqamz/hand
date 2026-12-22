@@ -6,8 +6,8 @@ import (
 	"errors"
 )
 
-func (s *Store) ReportsContaining(ctx context.Context, text string) ([]Report, error) {
-	rows, err := s.db.QueryContext(ctx, reportSelect+` WHERE instr(body, ?) > 0 ORDER BY id DESC`, text)
+func (s *Store) PRReports(ctx context.Context, number string) ([]Report, error) {
+	rows, err := s.db.QueryContext(ctx, reportSelect+` WHERE instr(body, ?) > 0 OR instr(lower(body), 'review') > 0 ORDER BY id DESC`, "/pull/"+number)
 	if err != nil {
 		return nil, err
 	}

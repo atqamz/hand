@@ -5,10 +5,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/atqamz/hand/internal/forge"
 	"github.com/atqamz/hand/internal/state"
@@ -69,6 +71,9 @@ func ParseList(data []byte) (List, error) {
 			return bad("unknown rule " + word)
 		}
 	}
+	if len(l.Checks) == 0 {
+		return l, errors.New("has no `check` line; add one such as `check [CI] Gate`")
+	}
 	return l, nil
 }
 
@@ -85,8 +90,10 @@ func (l List) exempts(author string, files []string) bool {
 }
 
 var (
-	reviewStart   = regexp.MustCompile(`^[\s>*+-]*Review:`)
+	reviewStart   = regexp.MustCompile("(?i)^(?:[\\s\\p{Z}\\p{Cf}>#*_~`|\\[+-]|\\d+[.)]|\\[[ x]\\])*review[*_~`]*[\\s\\p{Z}]*:")
+	codeFence     = regexp.MustCompile("^(?:[\\s>]|[*+-] |\\d+[.)] )*(`{3,}|~{3,})(.*)$")
 	reviewLine    = regexp.MustCompile(`^Review: (clean|findings) (\S+) ([0-9a-f]{40})$`)
+	commitID      = regexp.MustCompile(`\b[0-9a-fA-F]{7,40}\b`)
 	deliveredLine = regexp.MustCompile(`(?i)^[\s>*+-]*Delivered:`)
 	pullURL       = regexp.MustCompile(`https://[A-Za-z0-9.:-]+/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/[0-9]+`)
 )
@@ -111,23 +118,59 @@ func completeReview(line string) (verdict string, ref forge.Ref, head string, ok
 	return m[1], ref, m[3], true
 }
 
-func CheckReport(body string) error {
+type verdictLine struct {
+	text   string
+	fenced bool
+}
+
+func verdictLines(body string) []verdictLine {
+	var out []verdictLine
+	fence := ""
 	for _, line := range lines(body) {
-		if !reviewStart.MatchString(line) {
-			continue
+		fenced := fence != ""
+		if m := codeFence.FindStringSubmatch(line); m != nil {
+			switch {
+			case fence == "" && (m[1][0] == '~' || !strings.Contains(m[2], "`")):
+				fence, fenced = m[1], true
+			case fence != "" && strings.HasPrefix(m[1], fence) && strings.TrimSpace(m[2]) == "":
+				fence = ""
+			}
 		}
-		if _, _, _, ok := completeReview(line); !ok {
-			return errors.New("a line that starts with `Review:` must be exactly `Review: clean PR-URL COMMIT` or `Review: findings PR-URL COMMIT`, at the start of the line, with the full 40-character commit; start prose about a review another way")
+		if reviewStart.MatchString(line) {
+			out = append(out, verdictLine{line, fenced})
+		}
+	}
+	return out
+}
+
+func CheckReport(body string) error {
+	for _, l := range verdictLines(body) {
+		if _, _, _, ok := completeReview(l.text); !ok || l.fenced {
+			return errors.New("a line that starts with `Review:`, with Markdown in front or not, must be exactly `Review: clean PR-URL COMMIT` or `Review: findings PR-URL COMMIT`, at the start of the line, outside a code block, with the full 40-character commit; write `findings` for a blocked review; nothing was stored, so send the whole report again; start prose about a review another way")
 		}
 	}
 	return nil
 }
 
+func sameRequest(a, b forge.Ref) bool {
+	trim := func(r forge.Ref) string {
+		return strings.Replace(strings.ToLower(r.URL), "https://www.", "https://", 1)
+	}
+	return trim(a) == trim(b)
+}
+
+func requests(text string) []forge.Ref {
+	var out []forge.Ref
+	for _, u := range pullURL.FindAllString(text, -1) {
+		if ref, err := forge.Parse(u); err == nil {
+			out = append(out, ref)
+		}
+	}
+	return out
+}
+
 func names(text string, ref forge.Ref) bool {
-	return slices.ContainsFunc(pullURL.FindAllString(text, -1), func(u string) bool {
-		got, err := forge.Parse(u)
-		return err == nil && strings.EqualFold(got.URL, ref.URL)
-	})
+	return slices.ContainsFunc(requests(text), func(got forge.Ref) bool { return sameRequest(got, ref) })
 }
 
 func AuthorTasks(ref forge.Ref, reports []state.Report, onBranch []int64) map[int64]bool {
@@ -145,8 +188,9 @@ func AuthorTasks(ref forge.Ref, reports []state.Report, onBranch []int64) map[in
 
 type Facts struct {
 	PR          forge.PR
-	Reports     []state.Report // newest first
+	Reports     []state.Report
 	AuthorTasks map[int64]bool
+	Title       func(int64) string
 	Approval    error
 }
 
@@ -179,7 +223,7 @@ func Evaluate(ref forge.Ref, list List, f Facts) Result {
 		}
 		res.Rows = append(res.Rows, Row{Rule: rule, OK: true, Detail: ok})
 	}
-	add(RuleOpen, open(f.PR), "the pull request is open")
+	add(RuleOpen, open(f.PR), fmt.Sprintf("the pull request is open against %q", f.PR.Base))
 	n, err := checks(list, f.PR)
 	add(RuleChecks, err, fmt.Sprintf("%d check runs passed", n))
 	review, detail, err := reviewed(ref, list, f)
@@ -187,9 +231,9 @@ func Evaluate(ref forge.Ref, list List, f Facts) Result {
 	add(RuleReview, err, detail)
 	switch {
 	case strings.EqualFold(f.PR.Author, f.PR.Me):
-		add(RuleApproval, nil, "not needed: "+f.PR.Author+" is the logged-in account")
+		add(RuleApproval, nil, fmt.Sprintf("not needed: %q is the logged-in account", f.PR.Author))
 	case list.authorListed(f.PR.Author):
-		add(RuleApproval, nil, "not needed: "+f.PR.Author+" is on a no-review line")
+		add(RuleApproval, nil, fmt.Sprintf("not needed: %q is on a no-review line", f.PR.Author))
 	default:
 		add(RuleApproval, f.Approval, "an answered decision approves this commit")
 	}
@@ -202,6 +246,8 @@ func open(pr forge.PR) error {
 		return errors.New("the pull request is not open")
 	case pr.Draft:
 		return errors.New("the pull request is a draft")
+	case pr.Base != pr.DefaultBranch:
+		return fmt.Errorf("the base branch is %q, not the default branch %q", pr.Base, pr.DefaultBranch)
 	}
 	return nil
 }
@@ -226,27 +272,26 @@ func checks(list List, pr forge.PR) (int, error) {
 			found = true
 			switch {
 			case c.App != actionsApp:
-				return 0, fmt.Errorf("%s comes from the app %q, not GitHub Actions", name, c.App)
+				return 0, fmt.Errorf("%q comes from the app %q, not GitHub Actions", name, c.App)
 			case c.Status != "completed":
-				return 0, fmt.Errorf("%s is still running", name)
+				return 0, fmt.Errorf("%q is still running", name)
 			case c.Conclusion != "success":
-				return 0, fmt.Errorf("%s is %s, not success", name, c.Conclusion)
+				return 0, fmt.Errorf("%q is %s, not success", name, c.Conclusion)
 			}
 		}
 		if !found {
-			return 0, fmt.Errorf("%s is absent", name)
+			return 0, fmt.Errorf("%q is absent", name)
 		}
 	}
 	n := 0
 	for _, c := range pr.Runs {
 		if err := passed(c.Status, c.Conclusion); err != nil {
-			return 0, fmt.Errorf("%s is %w", c.Name, err)
+			return 0, fmt.Errorf("%q is %w", c.Name, err)
 		}
 		if c.Conclusion == "success" {
 			n++
 		}
 	}
-	// Other installed apps leave empty check suites queued forever, so only Actions suites are read.
 	for _, s := range pr.Suites {
 		if s.App != actionsApp {
 			continue
@@ -257,11 +302,8 @@ func checks(list List, pr forge.PR) (int, error) {
 	}
 	for _, s := range pr.Statuses {
 		if s.State != "success" {
-			return 0, fmt.Errorf("the commit status %s is %s", s.Context, s.State)
+			return 0, fmt.Errorf("the commit status %q is %s", s.Context, s.State)
 		}
-	}
-	if n == 0 {
-		return 0, errors.New("no check run succeeded at this commit")
 	}
 	return n, nil
 }
@@ -270,77 +312,126 @@ type review struct {
 	report  state.Report
 	clean   bool
 	current bool
+	broken  bool
+	against bool
 	head    string
+}
+
+func reviewIn(ref forge.Ref, head string, r state.Report) (review, bool) {
+	out, found := review{report: r, clean: true, current: true}, false
+	for _, l := range verdictLines(r.Body) {
+		if l.fenced {
+			continue
+		}
+		verdict, at, commit, exact := completeReview(l.text)
+		if exact {
+			if !sameRequest(at, ref) {
+				continue
+			}
+		} else if len(requests(l.text)) > 0 && !names(l.text, ref) {
+			continue
+		}
+		found = true
+		here := commit == head
+		if !exact {
+			here = slices.ContainsFunc(commitID.FindAllString(l.text, -1), func(id string) bool { return strings.HasPrefix(head, strings.ToLower(id)) })
+			out.broken, out.clean = true, false
+		} else if !here {
+			out.current, out.head = false, commit
+		}
+		if !exact || verdict != VerdictClean {
+			out.clean = false
+			out.against = out.against || here
+		}
+	}
+	return out, found
 }
 
 func newestReview(ref forge.Ref, head string, reports []state.Report) (review, bool) {
 	for _, r := range reports {
-		out, found := review{report: r, clean: true, current: true}, false
-		for _, line := range lines(r.Body) {
-			if !reviewStart.MatchString(line) || !names(line, ref) {
-				continue
-			}
-			found = true
-			verdict, _, at, ok := completeReview(line)
-			if !ok || verdict != VerdictClean {
-				out.clean = false
-			}
-			if at != head {
-				out.current, out.head = false, at
-			}
-		}
-		if found {
+		if out, found := reviewIn(ref, head, r); found {
 			return out, true
 		}
 	}
 	return review{}, false
 }
 
-func findingsAt(ref forge.Ref, head string, reports []state.Report) bool {
+func held(ref forge.Ref, head string, reports []state.Report) (state.Report, bool) {
+	lifted := map[int64]bool{}
 	for _, r := range reports {
-		found, held := false, false
-		for _, line := range lines(r.Body) {
-			if !reviewStart.MatchString(line) || !names(line, ref) {
-				continue
-			}
-			verdict, _, at, ok := completeReview(line)
-			if ok && at != head {
-				continue
-			}
-			found = true
-			held = held || !ok || verdict != VerdictClean
+		v, found := reviewIn(ref, head, r)
+		if !found {
+			continue
 		}
-		if found {
-			return held
+		if v.against && !lifted[r.TaskID] {
+			return r, true
+		}
+		if v.clean && v.current && r.Status == state.ReportDone {
+			lifted[r.TaskID] = true
 		}
 	}
-	return false
+	return state.Report{}, false
 }
 
 func reviewed(ref forge.Ref, list List, f Facts) (int64, string, error) {
 	r, found := newestReview(ref, f.PR.Head, f.Reports)
-	exempt := len(f.AuthorTasks) == 0 && list.exempts(f.PR.Author, f.PR.Files) && !findingsAt(ref, f.PR.Head, f.Reports)
+	hold, holds := held(ref, f.PR.Head, f.Reports)
+	exempt := len(f.AuthorTasks) == 0 && list.exempts(f.PR.Author, f.PR.Files) && !holds && !(found && r.broken)
 	if exempt {
 		return 0, "not needed: a no-review line covers the author and every changed path", nil
 	}
 	if !found {
 		return 0, "", errors.New("no report has a `Review:` line for this pull request")
 	}
-	id := r.report.ID
-	name := state.ReportRef(id)
+	id, newest := r.report.ID, state.ReportRef(r.report.ID)
+	unknown := len(f.AuthorTasks) == 0 && strings.EqualFold(f.PR.Author, f.PR.Me)
 	switch {
+	case r.broken:
+		return id, "", fmt.Errorf("the newest review, %s, does not say clean: it has a `Review:` line that is not exact", newest)
 	case !r.clean:
-		return id, "", fmt.Errorf("the newest review, %s, does not say clean", name)
+		return id, "", fmt.Errorf("the newest review, %s, does not say clean", newest)
 	case !r.current:
-		return id, "", fmt.Errorf("%s reviewed %s, head is now %s", name, state.ShortHead(r.head), state.ShortHead(f.PR.Head))
+		return id, "", fmt.Errorf("%s reviewed %s, head is now %s", newest, state.ShortHead(r.head), state.ShortHead(f.PR.Head))
+	case holds:
+		task := state.TaskRef(hold.TaskID)
+		return id, "", fmt.Errorf("%s of %s says findings at this commit; only a later `Review: clean` from %s at this commit lifts it", state.ReportRef(hold.ID), task, task)
+	case changedSince(f.PR.BaseChanged, r.report.CreatedAt):
+		return id, "", fmt.Errorf("the base branch changed after %s was written; review the request again", newest)
 	case r.report.AttemptID == 0:
-		return id, "", fmt.Errorf("%s is a task report, not a review by an attempt", name)
+		return id, "", fmt.Errorf("%s is a task report, not a review by an attempt", newest)
 	case r.report.Status != state.ReportDone:
-		return id, "", fmt.Errorf("%s is a %s report; a clean review counts from a done report", name, r.report.Status)
-	case strings.EqualFold(f.PR.Author, f.PR.Me) && len(f.AuthorTasks) == 0:
-		return id, "", fmt.Errorf("no attempt is known as the author: none is on branch %s and none reported the pull request as `Delivered:`", f.PR.Branch)
+		return id, "", fmt.Errorf("%s is a %s report; a clean review counts from a done report", newest, r.report.Status)
+	case unknown && f.Approval != nil:
+		return id, "", fmt.Errorf("no attempt is known as the author: none is on branch %q and none reported the pull request as `Delivered:`; no answered decision approves this commit, so ask with `hand decision ask --pr %s --approve-option N tN`", f.PR.Branch, ref.URL)
 	case f.AuthorTasks[r.report.TaskID]:
-		return id, "", fmt.Errorf("%s comes from %s of %s, which authored the change", name, state.AttemptRef(r.report.AttemptID), state.TaskRef(r.report.TaskID))
+		return id, "", fmt.Errorf("%s comes from %s of %s, which authored the change", newest, state.AttemptRef(r.report.AttemptID), state.TaskRef(r.report.TaskID))
 	}
-	return id, fmt.Sprintf("%s by %s says clean at this commit", name, state.AttemptRef(r.report.AttemptID)), nil
+	detail := fmt.Sprintf("%s by %s of %s says clean at this commit; %s", newest, state.AttemptRef(r.report.AttemptID), f.task(r.report.TaskID), f.authors())
+	if unknown {
+		detail += ", and an answered decision approves this commit"
+	}
+	return id, detail, nil
+}
+
+func changedSince(changed time.Time, written string) bool {
+	if changed.IsZero() {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339Nano, written)
+	return err != nil || !changed.Before(at.Truncate(time.Second))
+}
+
+func (f Facts) task(id int64) string {
+	return fmt.Sprintf("%s %q", state.TaskRef(id), f.Title(id))
+}
+
+func (f Facts) authors() string {
+	if len(f.AuthorTasks) == 0 {
+		return "author: no task known"
+	}
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(f.AuthorTasks)) {
+		out = append(out, f.task(id))
+	}
+	return "author: " + strings.Join(out, ", ")
 }

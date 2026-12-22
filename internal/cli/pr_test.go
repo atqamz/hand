@@ -3,7 +3,9 @@ package cli_test
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,6 +22,7 @@ esac
 [ "$1" = api ] || exit 9
 case "$4" in
 */pulls/7/files*) cat "$d/files" ;;
+*/issues/7/events*) cat "$d/events" ;;
 */check-suites*) cat "$d/suites" ;;
 */check-runs*'&page=2') cat "$d/runs2" ;;
 */check-runs*) cat "$d/runs" ;;
@@ -68,7 +71,35 @@ func (p prFixture) pullAs(file, head, author, prState string, draft bool, change
 	if author == bot {
 		branch = "dependabot/go_modules/x"
 	}
-	p.json(file, map[string]any{"state": prState, "draft": draft, "changed_files": changed, "user": map[string]string{"login": author}, "head": map[string]string{"sha": head, "ref": branch}})
+	p.json(file, map[string]any{"state": prState, "draft": draft, "changed_files": changed, "user": map[string]string{"login": author}, "head": map[string]string{"sha": head, "ref": branch}, "base": baseRef("main")})
+}
+
+func baseRef(ref string) map[string]any {
+	return map[string]any{"ref": ref, "repo": map[string]string{"default_branch": "main"}}
+}
+
+func (p prFixture) pullFrom(file, branch, base string) {
+	p.t.Helper()
+	p.json(file, map[string]any{"state": "open", "changed_files": 1, "user": map[string]string{"login": "atqa"}, "head": map[string]string{"sha": headA, "ref": branch}, "base": baseRef(base)})
+}
+
+func (p prFixture) baseChanged(event, at string) {
+	p.t.Helper()
+	p.json("events", []map[string]string{{"event": "labeled", "created_at": "2099-01-01T00:00:00Z"}, {"event": event, "created_at": at}})
+}
+
+func (p prFixture) stored(a state.Attempt, body string) {
+	p.t.Helper()
+	if _, err := p.st.AddReport(context.Background(), a.ID, state.ReportDone, body); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p prFixture) third() state.Attempt {
+	p.t.Helper()
+	p.h.ok("task", "add", "app", "Sum it up")
+	p.h.ok("task", "start", "t3")
+	return p.attempt(3, 0)
 }
 
 func (p prFixture) pull(head, author string) {
@@ -161,6 +192,7 @@ func newPRFixture(t *testing.T) prFixture {
 	p.review = p.attempt(2, 0)
 	p.pull(headA, "atqa")
 	p.files("atqa", "main.go")
+	p.set("events", "[]")
 	p.suite("completed", "success")
 	p.runs(ran("[CI] Gate", "success"), ran("[Android] Gate", "success"))
 	p.json("statuses", map[string]any{"total_count": 0, "statuses": []any{}})
@@ -192,19 +224,20 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 		want  string
 		none  bool
 	}{
-		{name: "green and reviewed by another attempt", setup: reviewedClean},
+		{name: "green and reviewed by another attempt", setup: reviewedClean, want: "by a2 of t2"},
 		{name: "pushed after the review", setup: with(func(p prFixture) { p.pull(headB, "atqa") }), rule: "review", want: "reviewed 1a2b3c4, head is now 5d6e7f8"},
 		{name: "head moves while it is read", setup: with(func(p prFixture) { p.pullAs("pull2", headB, "atqa", "open", false, 1) }), rule: "read", want: "changed while it was read"},
 		{name: "review by the author", setup: func(p prFixture) { p.report(p.author, "done", cleanA) }, rule: "review", want: "authored the change"},
 		{name: "review by a continuation of the author", setup: func(p prFixture) { p.report(p.continuation(), "done", cleanA) }, rule: "review", want: "authored the change"},
 		{name: "review by an attempt that delivered it", setup: func(p prFixture) { p.report(p.review, "done", cleanA+"\n- Delivered: "+ghPR+" (report)") }, rule: "review", want: "authored the change"},
-		{name: "no author known", setup: with(func(p prFixture) {
-			p.json("pull", map[string]any{"state": "open", "changed_files": 1, "user": map[string]string{"login": "atqa"}, "head": map[string]string{"sha": headA, "ref": "other"}})
-		}), rule: "review", want: "no attempt is known as the author"},
+		{name: "no author known", setup: with(func(p prFixture) { p.pullFrom("pull", "other", "main") }), rule: "review", want: "`hand decision ask --pr " + ghPR},
+		{name: "no author known, approved", setup: with(func(p prFixture) { p.pullFrom("pull", "other", "main"); p.decide("1. Merge") }), want: "no task known, and an answered decision approves this commit"},
+		{name: "no author known, held", setup: with(func(p prFixture) { p.pullFrom("pull", "other", "main"); p.decide("2. Hold") }), rule: "review", want: "no attempt is known as the author"},
+		{name: "no author known, approved, no review", setup: func(p prFixture) { p.pullFrom("pull", "other", "main"); p.decide("1. Merge") }, rule: "review", want: "no report has a `Review:` line"},
 		{name: "author known by its report only", setup: func(p prFixture) {
 			p.report(p.author, "done", "Delivered: "+ghPR+".")
 			reviewedClean(p)
-			p.json("pull", map[string]any{"state": "open", "changed_files": 1, "user": map[string]string{"login": "atqa"}, "head": map[string]string{"sha": headA, "ref": "other"}})
+			p.pullFrom("pull", "other", "main")
 		}},
 		{name: "no review", setup: func(prFixture) {}, rule: "review", want: "no report has a `Review:` line"},
 		{name: "newer findings", setup: with(func(p prFixture) { p.report(p.review, "done", findingsA) }), rule: "review", want: "does not say clean"},
@@ -214,17 +247,39 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 				p.t.Fatal(err)
 			}
 		}), rule: "review", want: "does not say clean"},
-		{name: "named check red", setup: gates(ran("[CI] Gate", "failure"), android), rule: "checks", want: "[CI] Gate is failure"},
-		{name: "named check running", setup: gates(ranAs("[CI] Gate", "github-actions", "in_progress", ""), android), rule: "checks", want: "[CI] Gate is still running"},
-		{name: "named check skipped", setup: gates(ran("[CI] Gate", "skipped"), android), rule: "checks", want: "[CI] Gate is skipped"},
-		{name: "named check absent", setup: gates(android), rule: "checks", want: "[CI] Gate is absent"},
+		{name: "findings held over another task's clean", setup: func(p prFixture) {
+			p.report(p.review, "done", findingsA)
+			p.report(p.third(), "done", cleanA)
+		}, rule: "review", want: "r1 of t2 says findings at this commit"},
+		{name: "findings lifted by the same task", setup: func(p prFixture) {
+			p.report(p.review, "done", findingsA)
+			reviewedClean(p)
+		}},
+		{name: "quoted clean in a code block", setup: func(p prFixture) {
+			p.stored(p.review, "The brief's template:\n```\nReview: clean "+ghPR+" "+headA+"\n```")
+		}, rule: "review", want: "no report has a `Review:` line"},
+		{name: "stored line that names no request", setup: with(func(p prFixture) { p.stored(p.review, "review: two findings, see above") }), rule: "review", want: "does not say clean"},
+		{name: "stored line that names another request", setup: with(func(p prFixture) { p.stored(p.review, "Review: blocked "+ghPR+"1 "+headA) })},
+		{name: "base is not the default branch", setup: with(func(p prFixture) { p.pullFrom("pull", p.author.Branch, "stack/one") }), rule: "open", want: `the base branch is "stack/one", not the default branch "main"`},
+		{name: "base changes while it is read", setup: with(func(p prFixture) { p.pullFrom("pull2", p.author.Branch, "stack/one") }), rule: "read", want: "changed while it was read"},
+		{name: "base changed after the review", setup: with(func(p prFixture) { p.baseChanged("base_ref_changed", "2099-01-01T00:00:00Z") }), rule: "review", want: "the base branch changed after r1"},
+		{name: "base retargeted by GitHub after the review", setup: with(func(p prFixture) { p.baseChanged("automatic_base_change_succeeded", "2099-01-01T00:00:00Z") }), rule: "review", want: "the base branch changed after r1"},
+		{name: "base changed before the review", setup: with(func(p prFixture) { p.baseChanged("base_ref_changed", "2000-01-01T00:00:00Z") })},
+		{name: "fewer rows than GitHub counts", setup: with(func(p prFixture) {
+			p.json("runs", map[string]any{"total_count": 9, "check_runs": []checkRun{ran("[CI] Gate", "success"), android}})
+		}), rule: "read", want: "read 2 of 9 rows"},
+		{name: "a check name that forges a line", setup: gates(ran("[CI] Gate", "success"), android, ran("x\nready", "failure")), rule: "checks", want: `"x\nready" is failure`},
+		{name: "named check red", setup: gates(ran("[CI] Gate", "failure"), android), rule: "checks", want: `"[CI] Gate" is failure`},
+		{name: "named check running", setup: gates(ranAs("[CI] Gate", "github-actions", "in_progress", ""), android), rule: "checks", want: `"[CI] Gate" is still running`},
+		{name: "named check skipped", setup: gates(ran("[CI] Gate", "skipped"), android), rule: "checks", want: `"[CI] Gate" is skipped`},
+		{name: "named check absent", setup: gates(android), rule: "checks", want: `"[CI] Gate" is absent`},
 		{name: "named check from another app", setup: gates(ranAs("[CI] Gate", "intruder", "completed", "success"), android), rule: "checks", want: `from the app "intruder"`},
-		{name: "another check red", setup: gates(ran("[CI] Gate", "success"), android, ran("[Windows] Test", "cancelled")), rule: "checks", want: "[Windows] Test is cancelled"},
+		{name: "another check red", setup: gates(ran("[CI] Gate", "success"), android, ran("[Windows] Test", "cancelled")), rule: "checks", want: `"[Windows] Test" is cancelled`},
 		{name: "workflow run still going", setup: with(func(p prFixture) { p.suite("in_progress", "") }), rule: "checks", want: "workflow run is still running"},
 		{name: "workflow failed to start", setup: with(func(p prFixture) { p.suite("completed", "startup_failure") }), rule: "checks", want: "workflow run is startup_failure"},
 		{name: "commit status pending", setup: with(func(p prFixture) {
 			p.json("statuses", map[string]any{"total_count": 1, "statuses": []map[string]string{{"context": "deploy", "state": "pending"}}})
-		}), rule: "checks", want: "commit status deploy is pending"},
+		}), rule: "checks", want: `commit status "deploy" is pending`},
 		{name: "red check on the second page", setup: with(func(p prFixture) {
 			page := []checkRun{ran("[CI] Gate", "success"), android}
 			for len(page) < 100 {
@@ -232,11 +287,15 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 			}
 			p.json("runs", map[string]any{"total_count": 101, "check_runs": page})
 			p.json("runs2", map[string]any{"total_count": 101, "check_runs": []checkRun{ran("Late", "failure")}})
-		}), rule: "checks", want: "Late is failure"},
-		{name: "no list and no check ran", setup: with(func(p prFixture) {
-			writeFiles(p.t, p.h.home, map[string]string{"gates/app.txt": ""})
-			p.runs()
-		}), rule: "checks", want: "no check run succeeded"},
+		}), rule: "checks", want: `"Late" is failure`},
+		{name: "no list file", setup: with(func(p prFixture) {
+			if err := os.Remove(filepath.Join(p.h.home, "gates", "app.txt")); err != nil {
+				p.t.Fatal(err)
+			}
+		}), rule: "list", want: filepath.Join("gates", "app.txt") + "; write it with a line such as `check [CI] Gate`", none: true},
+		{name: "list without a check line", setup: with(func(p prFixture) {
+			writeFiles(p.t, p.h.home, map[string]string{"gates/app.txt": "# rules\nno-review dependabot[bot] go.sum\n"})
+		}), rule: "list", want: "has no `check` line; add one such as `check [CI] Gate`"},
 		{name: "draft", setup: with(func(p prFixture) { p.pullAs("pull", headA, "atqa", "open", true, 1) }), rule: "open", want: "draft"},
 		{name: "closed", setup: with(func(p prFixture) { p.pullAs("pull", headA, "atqa", "closed", false, 1) }), rule: "open", want: "not open"},
 		{name: "GitHub unreachable", setup: with(func(p prFixture) { p.flag("down", true) }), rule: "read", want: "cannot read"},
@@ -282,6 +341,22 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 			p.decide("2. Hold")
 		}), rule: "approval", want: "chose option 2"},
 	}
+	for name, line := range map[string]string{
+		"backticks": "`" + findingsA + "`",
+		"number":    "1. " + findingsA,
+		"heading":   "## " + findingsA,
+		"bold word": strings.Replace(findingsA, "Review:", "**Review**:", 1),
+		"lowercase": strings.ToLower(findingsA),
+		"www host":  strings.Replace(findingsA, "github.com", "www.github.com", 1),
+	} {
+		cases = append(cases, struct {
+			name  string
+			setup func(prFixture)
+			rule  string
+			want  string
+			none  bool
+		}{name: "stored findings with " + name, setup: with(func(p prFixture) { p.stored(p.review, line) }), rule: "review", want: "does not say clean"})
+	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -296,7 +371,7 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 				t.Fatalf("event = %q", events[0].Detail)
 			}
 			if c.rule == "" {
-				if code != 0 || !strings.Contains(out, `merge: "gh pr merge `+ghPR+" --match-head-commit "+headA+`"`) {
+				if code != 0 || !strings.Contains(out, c.want) || !strings.Contains(out, `merge: "gh pr merge `+ghPR+" --match-head-commit "+headA+`"`) {
 					t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errOut)
 				}
 				if d := events[0].Detail; !strings.HasPrefix(d, ghPR+" "+headA+" pass rule=none report=") {
@@ -325,10 +400,19 @@ func TestReportAddRefusesAnIncompleteReviewLine(t *testing.T) {
 		"> Review: clean " + ghPR + " " + headA,
 		"**Review:** clean " + ghPR + " " + headA,
 		cleanA + " with notes",
+		"`" + findingsA + "`",
+		"1. " + findingsA,
+		"## " + findingsA,
+		"**Review**: findings " + ghPR + " " + headA,
+		strings.ToLower(findingsA),
+		"The brief's template:\n```\n" + cleanA + "\n```",
+		"- ~~~text\n" + findingsA,
 	} {
-		if _, errOut, code := p.h.run("report", "add", "--attempt", "a2", "--status", "done", "--text", body); code != 2 || !strings.Contains(errOut, "must be exactly") {
+		if _, errOut, code := p.h.run("report", "add", "--attempt", "a2", "--status", "done", "--text", body); code != 2 || !strings.Contains(errOut, "must be exactly") || !strings.Contains(errOut, "nothing was stored") {
 			t.Fatalf("%q: code=%d stderr=%q", body, code, errOut)
 		}
 	}
 	p.report(p.review, "done", "The review: two findings.\n"+findingsA+"\r\n"+cleanA)
+	p.report(p.review, "done", "The three findings of review t2458 are fixed in "+ghPR)
+	p.report(p.review, "done", "```\ngo test\n```\n"+cleanA)
 }
