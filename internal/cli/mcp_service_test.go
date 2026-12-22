@@ -64,6 +64,11 @@ func mcpServerMain(args []string) int {
 		fmt.Fprintln(os.Stderr, "boom: cannot start")
 		return 1
 	}
+	if url := p["hang"]; url != "" {
+		fmt.Fprintln(os.Stderr, url)
+		time.Sleep(time.Minute)
+		return 1
+	}
 	l, err := net.Listen("tcp", net.JoinHostPort(host, port))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -441,10 +446,10 @@ func TestMCPSharedServiceRefusesAServerThatListensBeyondLoopback(t *testing.T) {
 }
 
 func TestMCPSharedServiceFailedReadinessLeavesNoWorktree(t *testing.T) {
-	fx := newMCPFixture(t, map[string]string{"die": "1"}, `{`+mcpHandArgs+`,"idle":"0"}`)
+	fx := newMCPFixture(t, map[string]string{"hang": "http://127.0.0.1:1/start/made-up-token"}, `{`+mcpHandArgs+`,"idle":"0"}`)
 	*cli.MCPReadyWait = 1500 * time.Millisecond
 	out, errOut, code := fx.start("t1")
-	if code == 0 || !strings.Contains(errOut+out, "did not answer within 1.5s") || !strings.Contains(errOut+out, "mcp-run/browser.log") {
+	if code == 0 || !strings.Contains(errOut+out, "did not answer within 1.5s") || !strings.Contains(errOut+out, "mcp-run/browser.log") || strings.Contains(errOut+out, "made-up-token") {
 		t.Fatalf("start = %d %s %s", code, out, errOut)
 	}
 	fx.noAttempts(t)

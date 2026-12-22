@@ -378,19 +378,23 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		}
 	}
 	log := mcpRunFile(r.home, svc.Name, "log")
-	var from int64
-	if info, err := os.Stat(log); err == nil {
-		from = info.Size()
-	}
 	started := false
 	if held, err = lockHeld(lockPath); err != nil {
 		return 0, false, err
 	} else if !held {
 		running := func() (bool, error) { return lockHeld(lockPath) }
+		if svc.Port != 0 {
+			if _, taken := mcpPickPort(r.home, svc); taken != nil {
+				if up, err := running(); !up || err != nil {
+					return 0, false, errors.Join(taken, err)
+				}
+			}
+		}
 		started = true
 		if _, err := r.startService(ctx, spawnSpec{
 			unit:    fleet.MCPUnit(r.fleet.ID, svc.Name),
 			log:     log,
+			private: true,
 			args:    []string{"mcp", "_serve", "--file", set, svc.Name},
 			env:     []string{"HAND_HOME=" + r.home},
 			running: running,
@@ -410,7 +414,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 	if started {
 		grace = watcherStartWait
 	}
-	port, gone, err := r.awaitMCP(ctx, svc, lockPath, log, from, grace)
+	port, gone, err := r.awaitMCP(ctx, svc, lockPath, grace)
 	if err == nil && mcpBeyondLoopback(port) {
 		started = true
 		err = fmt.Errorf("%w: shared server %s listens beyond loopback; pass {host} to its host flag in hand.shared args", state.ErrInvalid, shown)
@@ -441,7 +445,7 @@ func awaitLock(ctx context.Context, held func() (bool, error), what, look string
 	}
 }
 
-func (r *runner) awaitMCP(ctx context.Context, svc harness.MCPService, lockPath, log string, from int64, grace time.Duration) (int, bool, error) {
+func (r *runner) awaitMCP(ctx context.Context, svc harness.MCPService, lockPath string, grace time.Duration) (int, bool, error) {
 	shown := mcpShown(svc.Name)
 	client := &http.Client{
 		Timeout:       2 * time.Second,
@@ -463,10 +467,10 @@ func (r *runner) awaitMCP(ctx context.Context, svc harness.MCPService, lockPath,
 		} else if gone.IsZero() {
 			gone = time.Now()
 		} else if time.Since(gone) > grace {
-			return 0, true, fmt.Errorf("%w: shared server %s exited before it answered%s; %s", state.ErrConflict, shown, lastLine(log, from), mcpLogHint(svc.Name))
+			return 0, true, fmt.Errorf("%w: shared server %s exited before it answered; %s", state.ErrConflict, shown, mcpLogHint(svc.Name))
 		}
 		if time.Now().After(deadline) {
-			return 0, false, fmt.Errorf("%w: shared server %s did not answer within %s%s; %s", state.ErrConflict, shown, mcpReadyWait, lastLine(log, from), mcpLogHint(svc.Name))
+			return 0, false, fmt.Errorf("%w: shared server %s did not answer within %s; %s", state.ErrConflict, shown, mcpReadyWait, mcpLogHint(svc.Name))
 		}
 		select {
 		case <-ctx.Done():
