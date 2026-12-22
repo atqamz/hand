@@ -77,18 +77,8 @@ func (r *runner) holds(ctx context.Context, d state.Decision) (forge.Ref, forge.
 	hold := func(format string, a ...any) (forge.Ref, forge.Info, error) {
 		return forge.Ref{}, forge.Info{}, holdError{fmt.Sprintf(format, a...)}
 	}
-	switch {
-	case !d.PR.Set():
-		return hold("%s has no pull request; ask with `hand decision ask --pr URL --approve-option N tN`", id)
-	case d.Status == state.DecisionOpen:
-		return hold("%s is still open, not answered", id)
-	case d.Status != state.DecisionAnswered:
-		return hold("%s was %s, not answered", id, d.Status)
-	}
-	if m := answerKey.FindStringSubmatch(d.Answer); m == nil {
-		return hold("%s answer does not choose option %s", id, d.PR.Approve)
-	} else if m[1] != d.PR.Approve {
-		return hold("%s chose option %s, the approving option is %s", id, m[1], d.PR.Approve)
+	if err := approves(d); err != nil {
+		return forge.Ref{}, forge.Info{}, err
 	}
 	ref, err := forge.Parse(d.PR.URL)
 	if err != nil {
@@ -107,6 +97,25 @@ func (r *runner) holds(ctx context.Context, d state.Decision) (forge.Ref, forge.
 		return hold("approved %s, checks are %s", d.PR.Short(), checksWord(info.Checks))
 	}
 	return ref, info, nil
+}
+
+func approves(d state.Decision) error {
+	id := state.DecisionRef(d.ID)
+	hold := func(format string, a ...any) error { return holdError{fmt.Sprintf(format, a...)} }
+	switch {
+	case !d.PR.Set():
+		return hold("%s has no pull request; ask with `hand decision ask --pr URL --approve-option N tN`", id)
+	case d.Status == state.DecisionOpen:
+		return hold("%s is still open, not answered", id)
+	case d.Status != state.DecisionAnswered:
+		return hold("%s was %s, not answered", id, d.Status)
+	}
+	if m := answerKey.FindStringSubmatch(d.Answer); m == nil {
+		return hold("%s answer does not choose option %s", id, d.PR.Approve)
+	} else if m[1] != d.PR.Approve {
+		return hold("%s chose option %s, the approving option is %s", id, m[1], d.PR.Approve)
+	}
+	return nil
 }
 
 func checksWord(checks string) string {

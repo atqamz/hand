@@ -383,6 +383,21 @@ An approval counts for the commit it was asked about and for nothing later. `han
 
 An **override** is a new decision, asked with `--override` while the checks are `red`, `running` or `none` (it is refused when they are green): the supervisor names the hold in the question, the stored decision marks the override, and `check` then accepts that decision's non-green checks, still only while the head is the commit stored with it. A push after it needs a new decision.
 
+### PR check
+
+`hand pr check URL` says whether a GitHub pull request may merge at the head it has now. It reads GitHub through `gh`, prints a row per rule, and exits 0 with the merge command and the commit fixed only when all four hold; otherwise it exits 2 and names the first failed rule. It refuses, with rule `list` or `read`, when it cannot read the gate list or the provider, when the answer is partial, or when the request changes while it is read. Hand never merges.
+
+1. `open`: the request is open and not a draft.
+2. `checks`: every check run and GitHub Actions workflow run at the head has finished as `success`, `skipped` or `neutral`, every commit status is `success`, at least one check run succeeded, and each check the gate list names is present, `success` and made by GitHub Actions. Another app's check suite that stays queued with no run does not count.
+3. `review`: the newest report that has a `Review:` line for this request says `clean` and names the full head commit, is a `done` report of an attempt, and that attempt's task did not author the change. A task authored it when an attempt of it is on the request's branch or one of its reports names the request on a `Delivered:` line, so a continuation counts as the author. A request by the logged-in account with no known author is refused. A request whose author and every changed path (old names included) are on a `no-review` line needs no review, unless a Hand task authored it or the newest review of this head does not say `clean`.
+4. `approval`: the author is the logged-in account or on a `no-review` line; otherwise the newest decision that asks about the request is a [merge approval](#merge-approval) that holds for this head.
+
+The **gate list** is `gates/PROJECT.txt` in the fleet folder, for the one project that has a git remote for the request's repository. It is outside the repository, so a pull request cannot change the rules that judge it. Blank lines and lines that start with `#` are skipped; any other line is `check NAME` or `no-review AUTHOR PATTERN...`, where a pattern matches one whole path and `*` does not cross `/`. With no list, every request needs all checks green and a review. `hand fleet export` does not carry the folder.
+
+A **review line** is `Review: clean URL COMMIT` or `Review: findings URL COMMIT`, at the start of a report's line, with the full 40-character commit. `hand report add` refuses any other line that starts with `Review:`.
+
+Each run on a GitHub request, whatever its answer, adds one `pr.checked` event: the request, the head, `pass` or `fail`, the failed rule, the review report and the SHA-256 of the gate list. The event belongs to the author's task, else to the task of the decision, else to none.
+
 ## Runtime
 
 ### Luvus

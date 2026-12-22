@@ -1,0 +1,321 @@
+package cli_test
+
+import (
+	"context"
+	"encoding/json"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/atqamz/hand/internal/state"
+)
+
+const fakePRGH = `#!/bin/sh
+d=$(dirname "$0")
+[ -e "$d/down" ] && { echo "error connecting to api.github.com" >&2; exit 1; }
+case "$1 $2" in
+"pr view") printf '{"headRefOid":"%s","state":"OPEN"}' "$(cat "$d/head")"; exit 0 ;;
+"pr checks") printf '[{"bucket":"pass"}]'; exit 0 ;;
+esac
+[ "$1" = api ] || exit 9
+case "$4" in
+*/pulls/7/files*) cat "$d/files" ;;
+*/check-suites*) cat "$d/suites" ;;
+*/check-runs*'&page=2') cat "$d/runs2" ;;
+*/check-runs*) cat "$d/runs" ;;
+*/status*) cat "$d/statuses" ;;
+user) printf '{"login":"atqa"}' ;;
+*/pulls/7)
+  if [ -e "$d/pull2" ] && [ -e "$d/seen" ]; then cat "$d/pull2"; else cat "$d/pull"; : > "$d/seen"; fi ;;
+*) exit 9 ;;
+esac
+`
+
+type checkRun struct {
+	Name       string            `json:"name"`
+	App        map[string]string `json:"app"`
+	Status     string            `json:"status"`
+	Conclusion string            `json:"conclusion"`
+}
+
+func ranAs(name, app, status, conclusion string) checkRun {
+	return checkRun{name, map[string]string{"slug": app}, status, conclusion}
+}
+
+func ran(name, conclusion string) checkRun {
+	return ranAs(name, "github-actions", "completed", conclusion)
+}
+
+type prFixture struct {
+	forgeFake
+	h              *harness
+	st             *state.Store
+	author, review state.Attempt
+}
+
+func (p prFixture) json(name string, v any) {
+	p.t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.set(name, string(b))
+}
+
+func (p prFixture) pullAs(file, head, author, prState string, draft bool, changed int) {
+	p.t.Helper()
+	branch := p.author.Branch
+	if author == bot {
+		branch = "dependabot/go_modules/x"
+	}
+	p.json(file, map[string]any{"state": prState, "draft": draft, "changed_files": changed, "user": map[string]string{"login": author}, "head": map[string]string{"sha": head, "ref": branch}})
+}
+
+func (p prFixture) pull(head, author string) {
+	p.t.Helper()
+	p.pullAs("pull", head, author, "open", false, 1)
+	p.set("head", head)
+}
+
+func (p prFixture) files(author string, names ...string) {
+	p.t.Helper()
+	rows := make([]map[string]string, len(names))
+	for i, n := range names {
+		old, now, renamed := strings.Cut(n, ">")
+		rows[i] = map[string]string{"filename": old}
+		if renamed {
+			rows[i] = map[string]string{"filename": now, "previous_filename": old}
+		}
+	}
+	p.json("files", rows)
+	p.pullAs("pull", headA, author, "open", false, len(names))
+}
+
+func (p prFixture) runs(extra ...checkRun) {
+	p.t.Helper()
+	all := append([]checkRun{ran("Lint", "skipped"), ranAs("CodeRabbit", "coderabbitai", "completed", "neutral")}, extra...)
+	p.json("runs", map[string]any{"total_count": len(all), "check_runs": all})
+}
+
+func (p prFixture) suite(status, conclusion string) {
+	p.t.Helper()
+	p.json("suites", map[string]any{"total_count": 2, "check_suites": []map[string]any{
+		{"app": map[string]string{"slug": "github-actions"}, "status": status, "conclusion": conclusion},
+		{"app": map[string]string{"slug": "claude"}, "status": "queued", "conclusion": nil},
+	}})
+}
+
+func (p prFixture) attempt(task int64, continues int64) state.Attempt {
+	p.t.Helper()
+	ctx := context.Background()
+	a, err := p.st.AddAttempt(ctx, state.AttemptSpec{TaskID: task, Continues: continues, Harness: "claude", Model: "sonnet", Effort: "low", Argv: []string{"/bin/claude", "x"}}, "/w")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := p.st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "2", PID: 1, StartMarker: "1"}); err != nil {
+		p.t.Fatal(err)
+	}
+	return a
+}
+
+func (p prFixture) report(a state.Attempt, status, body string) {
+	p.t.Helper()
+	p.h.ok("report", "add", "--attempt", state.AttemptRef(a.ID), "--status", status, "--text", body)
+}
+
+func (p prFixture) continuation() state.Attempt {
+	p.t.Helper()
+	ctx := context.Background()
+	if _, err := p.st.EndAttempt(ctx, p.author.ID, state.AttemptExited, "terminal exited"); err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := p.st.CleanAttempt(ctx, p.author.ID); err != nil {
+		p.t.Fatal(err)
+	}
+	return p.attempt(p.author.TaskID, p.author.ID)
+}
+
+func (p prFixture) decide(answer string) {
+	p.t.Helper()
+	out := p.h.ok("decision", "ask", "--pr", ghPR, "--approve-option", "1", "t1", mergeQuestion)
+	id := strings.Fields(out[strings.Index(out, "decision: ")+len("decision: "):])[0]
+	p.h.ok("decision", "answer", id, answer)
+}
+
+func newPRFixture(t *testing.T) prFixture {
+	t.Helper()
+	h := newHarness(t)
+	h.ok("init")
+	repo := gitRepo(t)
+	if out, err := exec.Command("git", "-C", repo, "remote", "set-url", "origin", "git@github.com:Acme/app.git").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	h.ok("project", "add", "app", repo)
+	for _, title := range []string{"Write it", "Review it"} {
+		h.ok("task", "add", "app", title)
+	}
+	h.ok("task", "start", "t1")
+	h.ok("task", "start", "t2")
+	p := prFixture{forgeFake: newForgeFake(t, h, "gh", fakePRGH), h: h, st: openStore(t, h)}
+	p.author = p.attempt(1, 0)
+	p.review = p.attempt(2, 0)
+	p.pull(headA, "atqa")
+	p.files("atqa", "main.go")
+	p.suite("completed", "success")
+	p.runs(ran("[CI] Gate", "success"), ran("[Android] Gate", "success"))
+	p.json("statuses", map[string]any{"total_count": 0, "statuses": []any{}})
+	writeFiles(t, p.h.home, map[string]string{"gates/app.txt": "# rules\ncheck      [CI] Gate\ncheck      [Android] Gate\nno-review  dependabot[bot]  go.mod go.sum */Cargo.toml */Cargo.lock\n"})
+	return p
+}
+
+const (
+	cleanA    = "Looks right.\nReview: clean " + ghPR + " " + headA
+	findingsA = "Review: findings " + ghPR + " " + headA
+	bot       = "dependabot[bot]"
+)
+
+func reviewedClean(p prFixture) { p.report(p.review, "done", cleanA) }
+
+func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
+	t.Parallel()
+	with := func(change func(prFixture)) func(prFixture) {
+		return func(p prFixture) { reviewedClean(p); change(p) }
+	}
+	gates := func(c ...checkRun) func(prFixture) {
+		return with(func(p prFixture) { p.runs(c...) })
+	}
+	android := ran("[Android] Gate", "success")
+	cases := []struct {
+		name  string
+		setup func(prFixture)
+		rule  string
+		want  string
+	}{
+		{name: "green and reviewed by another attempt", setup: reviewedClean},
+		{name: "pushed after the review", setup: with(func(p prFixture) { p.pull(headB, "atqa") }), rule: "review", want: "reviewed 1a2b3c4, head is now 5d6e7f8"},
+		{name: "head moves while it is read", setup: with(func(p prFixture) { p.pullAs("pull2", headB, "atqa", "open", false, 1) }), rule: "read", want: "changed while it was read"},
+		{name: "review by the author", setup: func(p prFixture) { p.report(p.author, "done", cleanA) }, rule: "review", want: "authored the change"},
+		{name: "review by a continuation of the author", setup: func(p prFixture) { p.report(p.continuation(), "done", cleanA) }, rule: "review", want: "authored the change"},
+		{name: "review by an attempt that delivered it", setup: func(p prFixture) { p.report(p.review, "done", cleanA+"\n- Delivered: "+ghPR+" (report)") }, rule: "review", want: "authored the change"},
+		{name: "no author known", setup: with(func(p prFixture) {
+			p.json("pull", map[string]any{"state": "open", "changed_files": 1, "user": map[string]string{"login": "atqa"}, "head": map[string]string{"sha": headA, "ref": "other"}})
+		}), rule: "review", want: "no attempt is known as the author"},
+		{name: "author known by its report only", setup: func(p prFixture) {
+			p.report(p.author, "done", "Delivered: "+ghPR+".")
+			reviewedClean(p)
+			p.json("pull", map[string]any{"state": "open", "changed_files": 1, "user": map[string]string{"login": "atqa"}, "head": map[string]string{"sha": headA, "ref": "other"}})
+		}},
+		{name: "no review", setup: func(prFixture) {}, rule: "review", want: "no report has a `Review:` line"},
+		{name: "newer findings", setup: with(func(p prFixture) { p.report(p.review, "done", findingsA) }), rule: "review", want: "does not say clean"},
+		{name: "clean line in a progress report", setup: func(p prFixture) { p.report(p.review, "progress", cleanA) }, rule: "review", want: "counts from a done report"},
+		{name: "incomplete line stored before the rule", setup: with(func(p prFixture) {
+			if _, err := p.st.AddReport(context.Background(), p.review.ID, state.ReportDone, "Review: clean, "+ghPR+" at 1a2b3c4"); err != nil {
+				p.t.Fatal(err)
+			}
+		}), rule: "review", want: "does not say clean"},
+		{name: "named check red", setup: gates(ran("[CI] Gate", "failure"), android), rule: "checks", want: "[CI] Gate is failure"},
+		{name: "named check running", setup: gates(ranAs("[CI] Gate", "github-actions", "in_progress", ""), android), rule: "checks", want: "[CI] Gate is still running"},
+		{name: "named check skipped", setup: gates(ran("[CI] Gate", "skipped"), android), rule: "checks", want: "[CI] Gate is skipped"},
+		{name: "named check absent", setup: gates(android), rule: "checks", want: "[CI] Gate is absent"},
+		{name: "named check from another app", setup: gates(ranAs("[CI] Gate", "intruder", "completed", "success"), android), rule: "checks", want: `from the app "intruder"`},
+		{name: "another check red", setup: gates(ran("[CI] Gate", "success"), android, ran("[Windows] Test", "cancelled")), rule: "checks", want: "[Windows] Test is cancelled"},
+		{name: "workflow run still going", setup: with(func(p prFixture) { p.suite("in_progress", "") }), rule: "checks", want: "workflow run is still running"},
+		{name: "workflow failed to start", setup: with(func(p prFixture) { p.suite("completed", "startup_failure") }), rule: "checks", want: "workflow run is startup_failure"},
+		{name: "commit status pending", setup: with(func(p prFixture) {
+			p.json("statuses", map[string]any{"total_count": 1, "statuses": []map[string]string{{"context": "deploy", "state": "pending"}}})
+		}), rule: "checks", want: "commit status deploy is pending"},
+		{name: "red check on the second page", setup: with(func(p prFixture) {
+			page := []checkRun{ran("[CI] Gate", "success"), android}
+			for len(page) < 100 {
+				page = append(page, ran("Test", "success"))
+			}
+			p.json("runs", map[string]any{"total_count": 101, "check_runs": page})
+			p.json("runs2", map[string]any{"total_count": 101, "check_runs": []checkRun{ran("Late", "failure")}})
+		}), rule: "checks", want: "Late is failure"},
+		{name: "no list and no check ran", setup: with(func(p prFixture) {
+			writeFiles(p.t, p.h.home, map[string]string{"gates/app.txt": ""})
+			p.runs()
+		}), rule: "checks", want: "no check run succeeded"},
+		{name: "draft", setup: with(func(p prFixture) { p.pullAs("pull", headA, "atqa", "open", true, 1) }), rule: "open", want: "draft"},
+		{name: "closed", setup: with(func(p prFixture) { p.pullAs("pull", headA, "atqa", "closed", false, 1) }), rule: "open", want: "not open"},
+		{name: "GitHub unreachable", setup: with(func(p prFixture) { p.flag("down", true) }), rule: "read", want: "cannot read"},
+		{name: "files missing from the answer", setup: with(func(p prFixture) { p.pullAs("pull", headA, "atqa", "open", false, 2) }), rule: "read", want: "1 of 2 changed files"},
+		{name: "bad list", setup: with(func(p prFixture) { writeFiles(p.t, p.h.home, map[string]string{"gates/app.txt": "chek [CI] Gate\n"}) }), rule: "list", want: "line 1: unknown rule chek"},
+		{name: "two projects for the repository", setup: with(func(p prFixture) {
+			repo := gitRepo(p.t)
+			if out, err := exec.Command("git", "-C", repo, "remote", "set-url", "origin", "https://github.com/acme/app").CombinedOutput(); err != nil {
+				p.t.Fatalf("%v: %s", err, out)
+			}
+			p.h.ok("project", "add", "again", repo)
+		}), rule: "list", want: "all have a git remote"},
+		{name: "dependabot version files", setup: func(p prFixture) { p.files(bot, "go.mod", "go.sum", "iroh/Cargo.lock") }},
+		{name: "dependabot touches code", setup: func(p prFixture) { p.files(bot, "go.mod", "main.go") }, rule: "review", want: "no report"},
+		{name: "dependabot renames code", setup: func(p prFixture) { p.files(bot, "main.go>go.sum") }, rule: "review", want: "no report"},
+		{name: "dependabot with a worker's commits", setup: func(p prFixture) {
+			p.report(p.author, "done", "Delivered: "+ghPR)
+			p.files(bot, "go.mod")
+		}, rule: "review", want: "no report"},
+		{name: "dependabot with findings at this head", setup: func(p prFixture) {
+			p.report(p.review, "done", findingsA)
+			p.files(bot, "go.mod")
+		}, rule: "review", want: "does not say clean"},
+		{name: "outside author without a decision", setup: with(func(p prFixture) { p.pull(headA, "mallory") }), rule: "approval", want: "no decision asks"},
+		{name: "outside author approved", setup: with(func(p prFixture) { p.pull(headA, "mallory"); p.decide("1. Merge") })},
+		{name: "outside author approved at another head", setup: with(func(p prFixture) {
+			p.pull(headB, "mallory")
+			p.decide("1. Merge")
+			p.pull(headA, "mallory")
+		}), rule: "approval", want: "approved 5d6e7f8, head is now 1a2b3c4"},
+		{name: "outside author held by a newer decision", setup: with(func(p prFixture) {
+			p.pull(headA, "mallory")
+			p.decide("1. Merge")
+			p.decide("2. Hold")
+		}), rule: "approval", want: "chose option 2"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := newPRFixture(t)
+			c.setup(p)
+			out, errOut, code := p.h.run("pr", "check", ghPR)
+			events, err := p.st.RecentEventsOf(context.Background(), []string{"pr.checked"}, 10)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("events = %v, %v; stderr %q", events, err, errOut)
+			}
+			if c.rule == "" {
+				if code != 0 || !strings.Contains(out, `merge: "gh pr merge `+ghPR+" --match-head-commit "+headA+`"`) {
+					t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errOut)
+				}
+				if d := events[0].Detail; !strings.HasPrefix(d, ghPR+" "+headA+" pass rule=none report=") || strings.HasSuffix(d, "list=none") {
+					t.Fatalf("event = %q", d)
+				}
+				return
+			}
+			if code != 2 || !strings.Contains(errOut, "error: "+c.rule+": ") || !strings.Contains(errOut, c.want) || strings.Contains(out, "merge:") {
+				t.Fatalf("code=%d stdout=%q stderr=%q, want rule %s with %q", code, out, errOut, c.rule, c.want)
+			}
+			if !strings.Contains(events[0].Detail, " fail rule="+c.rule+" ") {
+				t.Fatalf("event = %q", events[0].Detail)
+			}
+		})
+	}
+}
+
+func TestReportAddRefusesAnIncompleteReviewLine(t *testing.T) {
+	t.Parallel()
+	p := newPRFixture(t)
+	for _, body := range []string{
+		"Review: clean " + ghPR,
+		"Review: clean " + ghPR + " 1a2b3c4",
+		"Review: approved " + ghPR + " " + headA,
+		"- Review: clean " + ghPR + " " + headA,
+		"> Review: clean " + ghPR + " " + headA,
+		"**Review:** clean " + ghPR + " " + headA,
+		cleanA + " with notes",
+	} {
+		if _, errOut, code := p.h.run("report", "add", "--attempt", "a2", "--status", "done", "--text", body); code != 2 || !strings.Contains(errOut, "must be exactly") {
+			t.Fatalf("%q: code=%d stderr=%q", body, code, errOut)
+		}
+	}
+	p.report(p.review, "done", "The review: two findings.\n"+findingsA+"\r\n"+cleanA)
+}

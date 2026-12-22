@@ -56,7 +56,7 @@ func TestHelpFlagPrintsFlagsAndExitsZero(t *testing.T) {
 func TestGroupHelpPrintsUsageAndExitsZero(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	for _, group := range []string{"attempt", "companion", "decision", "fleet", "history", "inbox", "luvus", "mcp", "plan", "project", "report", "skills", "supervisor", "task"} {
+	for _, group := range []string{"attempt", "companion", "decision", "fleet", "history", "inbox", "luvus", "mcp", "plan", "pr", "project", "report", "skills", "supervisor", "task"} {
 		for _, word := range []string{"-h", "--help", "help"} {
 			out, errOut, code := h.run(group, word)
 			if code != 0 || errOut != "" || !strings.HasPrefix(out, "usage: hand "+group+" SUBCOMMAND; subcommands: ") || !strings.HasSuffix(out, "\n") {
