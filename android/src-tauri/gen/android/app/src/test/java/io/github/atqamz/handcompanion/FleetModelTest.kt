@@ -1070,10 +1070,13 @@ class FleetModelTest {
       model.refresh()
       withTimeout(5_000) {
         val first = launch(Dispatchers.IO) { model.controlNow(HeadControl.Interrupt) }
-        model.state.first { it.controlBusy != null }
-        val second = async(Dispatchers.IO) { model.controlNow(HeadControl.Interrupt) }
-        gate.complete(Unit)
-        assertNull(second.await())
+        try {
+          model.state.first { it.controlBusy != null }
+          val second = async(Dispatchers.IO) { model.controlNow(HeadControl.Interrupt) }
+          assertNull(second.await())
+        } finally {
+          gate.complete(Unit)
+        }
         first.join()
       }
     }
