@@ -14,6 +14,7 @@ import (
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/testtmp"
 )
 
 func TestMain(m *testing.M) {
@@ -62,7 +63,7 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Getenv("HAND_TEST_AS_HAND") != "" {
 		os.Exit(cli.Run(os.Args[1:], cli.Env{Name: "hand", Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: cli.HostGetenv, Environ: os.Environ, Now: time.Now, Getwd: os.Getwd}))
 	}
-	os.Exit(runIsolated(m))
+	os.Exit(testtmp.Run(m))
 }
 
 func enableWatcher(t *testing.T, home string) {

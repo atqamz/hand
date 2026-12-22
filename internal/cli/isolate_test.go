@@ -2,60 +2,11 @@ package cli_test
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
-
-	"github.com/atqamz/hand/internal/cli"
 )
-
-func leaveFleetTemp() (cleanup func(), err error) {
-	_ = os.Unsetenv("HAND_HOME")
-	inside := false
-	for _, dir := range []string{os.TempDir(), os.Getenv("GOTMPDIR")} {
-		if dir == "" {
-			continue
-		}
-		fleet, err := cli.FindHome(dir)
-		if err != nil {
-			return nil, err
-		}
-		inside = inside || fleet != ""
-	}
-	if !inside {
-		return func() {}, nil
-	}
-	roots := []string{"/var/tmp"}
-	if c, err := os.UserCacheDir(); err == nil {
-		roots = append(roots, c)
-	}
-	for _, root := range roots {
-		if fleet, err := cli.FindHome(root); err != nil || fleet != "" {
-			continue
-		}
-		dir, err := os.MkdirTemp(root, "hand-test-")
-		if err != nil {
-			continue
-		}
-		for _, k := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR"} {
-			_ = os.Setenv(k, dir)
-		}
-		return func() { _ = os.RemoveAll(dir) }, nil
-	}
-	return nil, fmt.Errorf("a temp dir is inside a fleet home and no folder outside one is available; set TMPDIR and GOTMPDIR to a folder outside every fleet")
-}
-
-func runIsolated(m *testing.M) int {
-	cleanup, err := leaveFleetTemp()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 2
-	}
-	defer cleanup()
-	return m.Run()
-}
 
 func fleetFiles(t *testing.T, home string) map[string][]byte {
 	t.Helper()

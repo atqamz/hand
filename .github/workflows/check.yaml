@@ -90,7 +90,10 @@ jobs:
         if: needs.ci-detect-changes.outputs.go == 'true'
         run: |
           go list ./... | grep -v '/internal/cli$' > "$RUNNER_TEMP/packages"
-          xargs go test -race -timeout 40m < "$RUNNER_TEMP/packages"
+          scratch=$RUNNER_TEMP/fleet/scratch/t1000-a1000
+          mkdir -p "$scratch"
+          touch "$RUNNER_TEMP/fleet/hand.db"
+          TMPDIR=$scratch GOTMPDIR=$scratch xargs go test -race -timeout 40m < "$RUNNER_TEMP/packages"
       - name: Install the Luvus build
         if: needs.ci-detect-changes.outputs.go == 'true'
         env:

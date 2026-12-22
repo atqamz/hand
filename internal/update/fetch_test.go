@@ -27,6 +27,7 @@ import (
 
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/testtmp"
 )
 
 func TestMain(m *testing.M) {
@@ -51,7 +52,7 @@ func TestMain(m *testing.M) {
 		fmt.Println("luvus " + fakebin.Params()["version"])
 		return 0
 	}})
-	os.Exit(m.Run())
+	os.Exit(testtmp.Run(m))
 }
 
 func fakeHandMain(args []string) int {
