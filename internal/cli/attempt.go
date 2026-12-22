@@ -1009,7 +1009,7 @@ func savedTrust(harness string, s trustScreen, text, worktree string, repos []st
 		root = repos[matched]
 	}
 	if !cleared {
-		return harness + ` was sent Enter on "` + s.question + `" for folder ` + worktree + `, and the screen stayed; if it saved the trust, that is for ` + root + ` in its ` + file
+		return harness + ` was sent Enter on "` + s.question + `" for folder ` + worktree + `, and Hand did not see the screen clear; if it saved the trust, that is for ` + root + ` in its ` + file
 	}
 	return harness + ` accepted "` + s.question + `" for folder ` + worktree + `; it saves the trust for ` + root + ` in its ` + file
 }

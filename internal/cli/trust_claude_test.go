@@ -214,7 +214,7 @@ func TestClaudeRealTrustScreensTakeOnlyWhatHandMayGive(t *testing.T) {
 				asked := `"Quick safety check: Is this a project you created or one you trust?" for folder ` + tc.worktree
 				saved, note := "claude accepted "+asked+"; it saves the trust for "+tc.repos[0]+" in its .claude.json", ""
 				if tc.ends {
-					saved = "claude was sent Enter on " + asked + ", and the screen stayed; if it saved the trust, that is for " + tc.repos[0] + " in its .claude.json"
+					saved = "claude was sent Enter on " + asked + ", and Hand did not see the screen clear; if it saved the trust, that is for " + tc.repos[0] + " in its .claude.json"
 					note = "claude trust screen did not clear; check the screen"
 				}
 				if run.trust != "accepted" || run.note != note || run.saved != saved || !slices.Equal(run.rt.keysSent(), []string{"down", "enter"}) {
