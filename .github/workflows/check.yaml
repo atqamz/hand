@@ -86,10 +86,10 @@ jobs:
         if: needs.ci-detect-changes.outputs.go == 'true'
       - run: GOOS=windows GOARCH=amd64 go vet ./...
         if: needs.ci-detect-changes.outputs.go == 'true'
-      - name: Test every package but internal/cli
+      - name: Test every package but internal/board and internal/cli
         if: needs.ci-detect-changes.outputs.go == 'true'
         run: |
-          go list ./... | grep -v '/internal/cli$' > "$RUNNER_TEMP/packages"
+          go list ./... | grep -vE '/internal/(board|cli)$' > "$RUNNER_TEMP/packages"
           xargs go test -race -timeout 40m < "$RUNNER_TEMP/packages"
       - name: Install the Luvus build
         if: needs.ci-detect-changes.outputs.go == 'true'
@@ -113,25 +113,41 @@ jobs:
         env:
           HAND_LUVUS_IT: "1"
 
-  linux-cli-test:
-    name: "[Linux] Test CLI (${{ matrix.tests }})"
+  linux-split-test:
+    name: "[Linux] Test ${{ matrix.name }} (${{ matrix.tests }})"
     needs: ci-detect-changes
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - tests: A to M
+          - name: board
+            package: ./internal/board
+            tests: AP to AZ
             flag: -run
-          - tests: the rest
+            pattern: '^TestA[P-Z]'
+          - name: board
+            package: ./internal/board
+            tests: the rest
             flag: -skip
+            pattern: '^TestA[P-Z]'
+          - name: CLI
+            package: ./internal/cli
+            tests: A to M
+            flag: -run
+            pattern: '^Test[A-M]'
+          - name: CLI
+            package: ./internal/cli
+            tests: the rest
+            flag: -skip
+            pattern: '^Test[A-M]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: needs.ci-detect-changes.outputs.go == 'true'
         with:
           go-version-file: go.mod
-      - run: go test -race -timeout 40m ${{ matrix.flag }} '^Test[A-M]' ./internal/cli
+      - run: go test -race -timeout 40m ${{ matrix.flag }} '${{ matrix.pattern }}' ${{ matrix.package }}
         if: needs.ci-detect-changes.outputs.go == 'true'
 
   macos-test:
@@ -361,7 +377,7 @@ jobs:
 
   ci-gate:
     name: "[CI] Gate"
-    needs: [linux-test, linux-cli-test, macos-test, windows-test]
+    needs: [linux-test, linux-split-test, macos-test, windows-test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -671,7 +687,7 @@ jobs:
 
   edge-publish:
     name: "[Edge] Publish"
-    needs: [ci-detect-changes, linux-test, linux-cli-test, macos-test, windows-test]
+    needs: [ci-detect-changes, linux-test, linux-split-test, macos-test, windows-test]
     if: github.event_name == 'push' && needs.ci-detect-changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     permissions:
