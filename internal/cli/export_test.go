@@ -55,6 +55,7 @@ var (
 	RolloverPoll       = &rolloverPoll
 	RolloverStill      = &rolloverStill
 	EventHandled       = &eventHandled
+	ReapRemoved        = &reapRemoved
 	PreemptEvery       = &preemptEvery
 	InterruptSettle    = &interruptSettle
 	InterruptPoll      = &interruptPoll
