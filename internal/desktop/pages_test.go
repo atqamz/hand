@@ -771,7 +771,7 @@ func TestA304PollRetriesAFailedPageRead(t *testing.T) {
 	}
 }
 
-func TestAFailedRetryOnA304PollStopsReading(t *testing.T) {
+func TestAFailedRetryOnA304PollIsReadAgainOnTheNextPoll(t *testing.T) {
 	f := retriedPageReportFixture(t)
 	model := &failingReportRead{ReadModel: &notModifiedPoll{ReadModel: f}, fails: 2}
 	app := reportPageApp(t, model)
@@ -792,12 +792,19 @@ func TestAFailedRetryOnA304PollStopsReading(t *testing.T) {
 		t.Fatalf("the 304 poll read the report %d times in all, want 2", model.reads)
 	}
 	mustText(t, tt, "from the attempt", "Mark read r99")
+	clock.Advance(desktop.FocusedRefresh)
+	tt.Frame()
+	if model.reads != 3 {
+		t.Fatalf("the 304 poll after the failed retry read the report %d times in all, want 3", model.reads)
+	}
+	mustText(t, tt, "from the board", "read by operator (desktop)")
+	mustNotText(t, tt, "Mark read r99")
 	for range 4 {
 		clock.Advance(desktop.FocusedRefresh)
 		tt.Frame()
 	}
-	if model.reads != 2 {
-		t.Fatalf("a failing retry kept reading the report on 304 polls: %d reads, want 2", model.reads)
+	if model.reads != 3 {
+		t.Fatalf("a settled target kept reading the report on 304 polls: %d reads, want 3", model.reads)
 	}
 }
 
