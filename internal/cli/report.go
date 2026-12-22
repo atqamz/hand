@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/gate"
 	"github.com/atqamz/hand/internal/gitcfg"
 	"github.com/atqamz/hand/internal/orient"
 	"github.com/atqamz/hand/internal/state"
@@ -161,6 +162,9 @@ func cmdReportAdd(r *runner, args []string) error {
 		if body, err = r.readText(*file, state.MaxReportBytes+1); err != nil {
 			return err
 		}
+	}
+	if err := gate.CheckReport(body); err != nil {
+		return fmt.Errorf("%w: %s", state.ErrInvalid, err)
 	}
 	var untilAt time.Time
 	if *until != "" {

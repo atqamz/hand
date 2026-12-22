@@ -96,9 +96,9 @@ Arm a timer, then end the turn: `hand wake --after 30m --note "check PR 909"`, `
 - A visual choice shows a picture: save it under this folder and put `![caption](reports/tN/file.png)` on a line of its own, or below the option it shows. At most 6; web addresses are not loaded. Show proof of a result in a report the same way.
 - Name a document for the operator by its absolute path in the body, not the headline, so the Board links it.
 
-### A merge that needs a yes
+### A merge
 
-A yes counts for one commit only. Ask with `hand decision ask --pr URL --approve-option N tN "QUESTION"`, where option `N` merges. Run `hand decision check dN` directly before the merge, in the same step, never from memory. It exits 0 only for that option, the approved head and green required checks, and prints the commit-fixed merge command: run that line; Hand never merges. Exit 2: do not merge. After a push, ask again. To merge with checks red or running, ask anew with `--override`, name the hold in the first lines and offer merging as the approving option.
+Read `references/merging.md` before you ask for a yes to a merge, and before you merge.
 
 ## Finish a task
 
