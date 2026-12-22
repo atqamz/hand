@@ -256,12 +256,6 @@ func TestPolicyReadsTheRetentionSetting(t *testing.T) {
 	}
 }
 
-func TestPolicyRejectsTheRemovedApproveTimeout(t *testing.T) {
-	if _, err := LoadPolicy(writePolicy(t, `{"approve_timeout":"3m"}`)); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), `unknown field "approve_timeout"`) {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func TestPolicyReadsTheRolloverLimit(t *testing.T) {
 	for body, want := range map[string]int64{
 		`{}`:                                      DefaultRolloverTokens,

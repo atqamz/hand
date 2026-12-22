@@ -20,5 +20,3 @@ func executable(fi os.FileInfo) bool {
 }
 
 func exeExt(bin string) string { return strings.ToLower(filepath.Ext(bin)) }
-
-func syncDir(string) error { return nil }

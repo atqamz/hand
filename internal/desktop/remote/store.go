@@ -12,6 +12,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/atqamz/hand/internal/fsx"
 )
 
 const (
@@ -114,26 +116,7 @@ func (s *Store) write(name string, v any, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(s.dir, ".remote-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	_, err = tmp.Write(raw)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(s.dir, name))
+	return fsx.WriteFile(filepath.Join(s.dir, name), mode, func(w io.Writer) error { _, err := w.Write(raw); return err })
 }
 
 func (s *Store) Hosts() ([]Host, error) {

@@ -233,11 +233,11 @@ func TestAStaleGenerationRestartsTheWatcherWithTheLiveBoard(t *testing.T) {
 	if started, err := cli.EnsureWatcher(context.Background(), env, h.home, root, other); err != nil || !started {
 		t.Fatalf("first watcher = %v, %v", started, err)
 	}
-	waitLive(t, "the watcher of the other board", func() bool { return watchGeneration(h.home) == other })
-	old, err := os.ReadFile(filepath.Join(h.home, "watch.pid"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	var old []byte
+	waitLive(t, "the watcher of the other board", func() bool {
+		old, _ = os.ReadFile(filepath.Join(h.home, "watch.pid"))
+		return bytes.HasSuffix(old, []byte("\n")) && watchGeneration(h.home) == other
+	})
 	writeGeneration(t, h, live)
 	if started, err := cli.EnsureWatcher(context.Background(), env, h.home, root, dead); err != nil || !started {
 		t.Fatalf("stale ensure = %v, %v", started, err)

@@ -3,13 +3,14 @@ package desktop
 import (
 	"context"
 	"fmt"
-	"os"
+	"io"
 	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop/kit"
+	"github.com/atqamz/hand/internal/fsx"
 )
 
 const (
@@ -249,23 +250,12 @@ func (a *App) downloadDoc() {
 }
 
 func saveDoc(ctx context.Context, m ReadModel, fleet, rel, dest string) (int64, error) {
-	f, err := os.CreateTemp(filepath.Dir(dest), ".hand-download-*")
+	var n int64
+	err := fsx.WriteFile(dest, 0o644, func(w io.Writer) (err error) {
+		n, err = m.DocStream(ctx, fleet, rel, w)
+		return err
+	})
 	if err != nil {
-		return 0, err
-	}
-	tmp := f.Name()
-	n, err := m.DocStream(ctx, fleet, rel, f)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(tmp, 0o644)
-	}
-	if err == nil {
-		err = os.Rename(tmp, dest)
-	}
-	if err != nil {
-		os.Remove(tmp)
 		return 0, err
 	}
 	return n, nil

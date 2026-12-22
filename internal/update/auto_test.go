@@ -107,7 +107,4 @@ func TestJournalSaveWritesItsContentDurably(t *testing.T) {
 	if entries, _ := os.ReadDir(root); len(entries) != 1 {
 		t.Fatalf("folder holds %d entries, want only update.json", len(entries))
 	}
-	if err := syncDir(root); err != nil {
-		t.Fatal(err)
-	}
 }

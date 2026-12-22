@@ -5,5 +5,4 @@ var (
 	Mark         = mark
 	Denied       = denied
 	RenameSynced = renameSynced
-	SyncDir      = syncDir
 )

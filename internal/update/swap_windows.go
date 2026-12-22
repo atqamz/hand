@@ -43,5 +43,3 @@ func swap(src, target string) error {
 }
 
 func CleanOld(exe string) { cleanOld(exe) }
-
-func syncDir(string) error { return nil }
