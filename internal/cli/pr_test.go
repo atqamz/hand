@@ -190,6 +190,7 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 		setup func(prFixture)
 		rule  string
 		want  string
+		none  bool
 	}{
 		{name: "green and reviewed by another attempt", setup: reviewedClean},
 		{name: "pushed after the review", setup: with(func(p prFixture) { p.pull(headB, "atqa") }), rule: "review", want: "reviewed 1a2b3c4, head is now 5d6e7f8"},
@@ -247,7 +248,7 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 				p.t.Fatalf("%v: %s", err, out)
 			}
 			p.h.ok("project", "add", "again", repo)
-		}), rule: "list", want: "all have a git remote"},
+		}), rule: "list", want: "all have a git remote", none: true},
 		{name: "dependabot version files", setup: func(p prFixture) { p.files(bot, "go.mod", "go.sum", "iroh/Cargo.lock") }},
 		{name: "dependabot touches code", setup: func(p prFixture) { p.files(bot, "go.mod", "main.go") }, rule: "review", want: "no report"},
 		{name: "dependabot renames code", setup: func(p prFixture) { p.files(bot, "main.go>go.sum") }, rule: "review", want: "no report"},
@@ -259,6 +260,15 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 			p.report(p.review, "done", findingsA)
 			p.files(bot, "go.mod")
 		}, rule: "review", want: "does not say clean"},
+		{name: "dependabot with findings at this head beside an old clean line", setup: func(p prFixture) {
+			p.report(p.review, "done", findingsA+"\nReview: clean "+ghPR+" "+headB)
+			p.files(bot, "go.mod")
+		}, rule: "review", want: "does not say clean"},
+		{name: "dependabot with findings at this head under an old clean report", setup: func(p prFixture) {
+			p.report(p.review, "done", findingsA)
+			p.report(p.review, "done", "Review: clean "+ghPR+" "+headB)
+			p.files(bot, "go.mod")
+		}, rule: "review", want: "reviewed 5d6e7f8"},
 		{name: "outside author without a decision", setup: with(func(p prFixture) { p.pull(headA, "mallory") }), rule: "approval", want: "no decision asks"},
 		{name: "outside author approved", setup: with(func(p prFixture) { p.pull(headA, "mallory"); p.decide("1. Merge") })},
 		{name: "outside author approved at another head", setup: with(func(p prFixture) {
@@ -282,11 +292,14 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 			if err != nil || len(events) != 1 {
 				t.Fatalf("events = %v, %v; stderr %q", events, err, errOut)
 			}
+			if strings.HasSuffix(events[0].Detail, "list=none") != c.none {
+				t.Fatalf("event = %q", events[0].Detail)
+			}
 			if c.rule == "" {
 				if code != 0 || !strings.Contains(out, `merge: "gh pr merge `+ghPR+" --match-head-commit "+headA+`"`) {
 					t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errOut)
 				}
-				if d := events[0].Detail; !strings.HasPrefix(d, ghPR+" "+headA+" pass rule=none report=") || strings.HasSuffix(d, "list=none") {
+				if d := events[0].Detail; !strings.HasPrefix(d, ghPR+" "+headA+" pass rule=none report=") {
 					t.Fatalf("event = %q", d)
 				}
 				return

@@ -296,9 +296,30 @@ func newestReview(ref forge.Ref, head string, reports []state.Report) (review, b
 	return review{}, false
 }
 
+func findingsAt(ref forge.Ref, head string, reports []state.Report) bool {
+	for _, r := range reports {
+		found, held := false, false
+		for _, line := range lines(r.Body) {
+			if !reviewStart.MatchString(line) || !names(line, ref) {
+				continue
+			}
+			verdict, _, at, ok := completeReview(line)
+			if ok && at != head {
+				continue
+			}
+			found = true
+			held = held || !ok || verdict != VerdictClean
+		}
+		if found {
+			return held
+		}
+	}
+	return false
+}
+
 func reviewed(ref forge.Ref, list List, f Facts) (int64, string, error) {
 	r, found := newestReview(ref, f.PR.Head, f.Reports)
-	exempt := len(f.AuthorTasks) == 0 && list.exempts(f.PR.Author, f.PR.Files) && (!found || r.clean || !r.current)
+	exempt := len(f.AuthorTasks) == 0 && list.exempts(f.PR.Author, f.PR.Files) && !findingsAt(ref, f.PR.Head, f.Reports)
 	if exempt {
 		return 0, "not needed: a no-review line covers the author and every changed path", nil
 	}

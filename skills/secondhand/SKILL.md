@@ -110,9 +110,9 @@ A yes counts for one commit only. Ask with `hand decision ask --pr URL --approve
 
 ### Before a merge of a GitHub pull request
 
-Run `hand pr check URL` directly before the merge, in the same step. It exits 0 and prints the merge command with the commit fixed only when the request is open, its checks are green, a review by an attempt that did not author it says clean at this head, and an author outside the fleet has a yes; run that line, since Hand never merges. Exit 2 names the rule that failed: do not merge.
+Run `hand pr check URL` directly before the merge, in the same step. It exits 0 and prints the merge command with the commit fixed only when the request is open, its checks are green, a review by an attempt that did not author it says clean at this head, and an author who is neither the logged-in account nor named on a `no-review` line has a yes; run that line, since Hand never merges. Exit 2 names the rule that failed: do not merge.
 
-The review it counts is a separate task. Tell the reviewer in the brief to end its `done` report with one line `Review: clean URL COMMIT` or `Review: findings URL COMMIT` (full 40-character commit, at the start of the line), and to name no reviewed pull request on a `Delivered:` line, which would make it an author. The checks a request must have, and the authors whose changes to named files need no review, are in `gates/PROJECT.txt` in this folder (`check NAME`, `no-review AUTHOR PATTERN...`); change that file only when the operator asks.
+The review it counts is a separate task. Tell the reviewer in the brief to end its `done` report with one line `Review: clean URL COMMIT` or `Review: findings URL COMMIT` (full 40-character commit, at the start of the line), and to name no reviewed pull request on a `Delivered:` line, which would make it an author. The checks a request must have, and the authors whose changes to named files need no review, are in `gates/PROJECT.txt` in this folder (`check NAME`, `no-review AUTHOR PATTERN...`). An author on a `no-review` line needs no yes either, whatever the changed files are; change that file only when the operator asks.
 
 ## Finish a task
 

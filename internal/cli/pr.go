@@ -106,11 +106,11 @@ func (r *runner) checkPR(ctx context.Context, st *state.Store, ref forge.Ref) (p
 	}
 	c.task = newestTask(gate.AuthorTasks(ref, reports, nil))
 	list, err := r.gateList(ctx, st, ref)
-	if err != nil {
-		return stop(gate.RuleList, err)
-	}
 	if list.Hash != "" {
 		c.listed = list.Hash
+	}
+	if err != nil {
+		return stop(gate.RuleList, err)
 	}
 	pr, err := forge.ReadPR(ctx, ref, r.env.Getenv("PATH"))
 	if err != nil {
