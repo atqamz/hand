@@ -54,6 +54,21 @@ func ValidRunnerName(s string) bool {
 	return true
 }
 
+func (r Runner) OtherBuild(build string) bool { return r.Version != "" && r.Version != build }
+
+func (s *Store) RefusedRunner(ctx context.Context, id int64, version string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		r, err := getRunner(tx, "id", id)
+		if err != nil || r.Version == version {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE runner SET version = ? WHERE id = ?`, version, id); err != nil {
+			return err
+		}
+		return emit(tx, s.stamp(), "runner.refused", 0, r.detail()+" needs update: it runs "+version)
+	})
+}
+
 func (s *Store) heard(r Runner) Runner {
 	if r.State != RunnerConnected {
 		return r

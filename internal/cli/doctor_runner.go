@@ -22,12 +22,16 @@ func (r *runner) doctorRunners(ctx context.Context, st *state.Store, c *checks) 
 	for _, rn := range runners {
 		check := "runner " + rn.Name
 		switch {
+		case rn.OtherBuild(buildID()):
+			detail := "needs update: it runs " + printable(rn.Version) + " and this host " + buildID() + "; run `hand update` on the older of the two"
+			if rn.State == state.RunnerUnreachable {
+				detail += "; not heard since " + r.since(rn.LastSeen)
+			}
+			c.add(check, "warn", detail)
 		case rn.State == state.RunnerPaired:
 			c.add(check, "info", "paired and never connected; run `hand runner run` on it")
 		case rn.State == state.RunnerUnreachable:
 			c.add(check, "warn", "unreachable since "+r.since(rn.LastSeen)+"; run `hand runner run` on it, or `hand runner remove "+rn.Name+"` if it is not coming back")
-		case rn.Version != buildID():
-			c.add(check, "warn", "needs update: it runs "+printable(rn.Version)+" and this host "+buildID()+"; run `hand update` on the older of the two")
 		default:
 			c.add(check, "ok", "")
 		}

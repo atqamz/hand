@@ -24,7 +24,7 @@ The Hand app reads the feed with `GET /<fleet id>/alerts/feed?after=<seq>&wait=2
 
 The Hand window lists the week on its Alerts page (the link form is `handboard://view/<fleet id>/alerts`), the Android app shows the same receipts on its Alerts screen, and the API answers `GET /api/v1/alerts`. Each lists one row per alert with when it was raised, when the app fetched it and when the app acknowledged it, and the delay between raising and acknowledging. A Companion acknowledges an alert by asking for the next one with a cursor at or past it. The header shows the total, how many are not acknowledged, how many took over a minute, and the median, the 95th percentile (nearest rank) and the longest delay. The receipts belong to the fleet, not to a Companion. The table carries the host's clock only.
 
-A [runner](vocabulary.md#runner) that the host has not heard for 45 seconds is alerted once per silence (`runner.unreachable`, ref `runner:NAME`); the watcher first watches for 45 seconds itself, so a host that just started or woke raises nothing for the time it slept. Its link opens the fleet. The Android app posts it on the Progress channel, not on Needs.
+A [runner](vocabulary.md#runner) that the host has not heard for 45 seconds is alerted once per silence (`runner.unreachable`, ref `runner:NAME`); the watcher first watches for 45 seconds itself, so a host that just started or woke raises nothing for the time it slept. For a runner on another build the text says `needs update`. Its link opens the fleet. The Android app posts it on the Progress channel, not on Needs.
 
 ## The desktop notification
 

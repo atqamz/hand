@@ -123,7 +123,7 @@ func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, e
 		return v, err
 	}
 	for _, rn := range silent {
-		w := waiting{Kind: "unreachable", Ref: rn.Runner.Name, Title: SilentRunnerText(rn, b.zone(), b.now())}
+		w := waiting{Kind: "unreachable", Ref: rn.Runner.Name, Title: SilentRunnerText(rn, b.build(), b.zone(), b.now())}
 		if len(rn.Live) > 0 {
 			a := rn.Live[0]
 			if w.Task, err = task(a.TaskID); err != nil {
@@ -241,8 +241,12 @@ func Since(at string, z *time.Location, now time.Time) string {
 	return t.Format("2006-01-02 15:04")
 }
 
-func SilentRunnerText(r state.SilentRunner, z *time.Location, now time.Time) string {
-	text := "Runner " + r.Runner.Name + " unreachable since " + Since(r.Runner.LastSeen, z, now)
+func SilentRunnerText(r state.SilentRunner, build string, z *time.Location, now time.Time) string {
+	what := " unreachable since "
+	if r.Runner.OtherBuild(build) {
+		what = " needs update, not heard since "
+	}
+	text := "Runner " + r.Runner.Name + what + Since(r.Runner.LastSeen, z, now)
 	var refs []string
 	for _, a := range r.Live {
 		refs = append(refs, state.AttemptRef(a.ID))

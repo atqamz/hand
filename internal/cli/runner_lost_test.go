@@ -132,12 +132,27 @@ func TestASilentRunnerIsShownHeldAndRemovedByTheHost(t *testing.T) {
 	refused("not queued", "attempt", "read", "a1")
 	shows(host.ok("attempt", "show", "a1"), "orders_held: \"1 waiting, not delivered\"")
 	shows(host.ok("orient"), "1 held")
+	refused("an order.failed event says if it then fails", "attempt", "send", "a1", "--text", "do not deploy to production")
 	if sent := p.machine.rt.prompts(); len(sent) != 0 {
 		t.Fatalf("a held send arrived while the runner was cut off: %q", sent)
 	}
+	p.machine.rt.set(func(rt *fakeRuntime) {
+		rt.onPrompt = func() { rt.promptFail, rt.promptFails, rt.onPrompt = "agent_not_ready", 1000, nil }
+	})
 
 	proxy.cut(false)
 	eventually(t, func() bool { return connected() && len(p.machine.rt.prompts()) == 1 })
+	var woke string
+	eventually(t, func() bool {
+		woke = host.ok("wait", "--after", "0", "--timeout", "1ms")
+		return strings.Contains(woke, ",order.failed,")
+	})
+	shows(woke, ",order.failed,t1,", "a1: send o3 on runner laptop", "is not at a prompt", "nothing was sent")
+	shows(host.ok("orient"), "order.failed")
+	if strings.Contains(woke, "do not deploy") {
+		t.Fatalf("a refused order's event holds the message: %q", woke)
+	}
+	p.machine.rt.set(func(rt *fakeRuntime) { rt.promptFails = 0 })
 	if orientLine() {
 		t.Fatalf("orient keeps the line after a reconnect:\n%s", host.ok("orient"))
 	}
@@ -198,4 +213,52 @@ func TestASilentRunnerIsShownHeldAndRemovedByTheHost(t *testing.T) {
 		t.Fatalf("clean = %q", show)
 	}
 	host.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", p.host.brief, "t1")
+}
+
+func TestARunnerOfAnotherBuildIsAskedToUpdateBeforeItIsCalledGone(t *testing.T) {
+	fx := newAttemptFixture(t)
+	h := fx.h
+	ctx := context.Background()
+	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rn, err := st.AddRunner(ctx, "laptop", "iroh:"+strings.Repeat("a", 32), strings.Repeat("b", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := func(build string) {
+		t.Helper()
+		if _, err := st.SetRunnerState(ctx, rn.ID, state.RunnerConnected, build); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := []string{"attempt", "start", "--runner", "laptop", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t1"}
+	seen("v0.0.0-old")
+	h.advance(state.RunnerSilentAfter)
+	doctor, _, _ := h.run("doctor")
+	_, refusal, code := h.run(start...)
+	for name, c := range map[string]struct{ out, want string }{
+		"runner list":   {h.ok("runner", "list"), "needs update"},
+		"doctor":        {doctor, "needs update: it runs v0.0.0-old"},
+		"orient":        {h.ok("orient"), "runner laptop needs update, since"},
+		"attempt start": {refusal, "runner laptop needs update: it runs v0.0.0-old"},
+	} {
+		if !strings.Contains(c.out, c.want) || strings.Contains(c.out, "hand runner remove") {
+			t.Errorf("%s = %q, want %q and no advice to remove", name, c.out, c.want)
+		}
+	}
+	if code == 0 {
+		t.Fatal("a start on a runner of another build succeeded")
+	}
+
+	old := *cli.OrderWait
+	*cli.OrderWait = 50 * time.Millisecond
+	t.Cleanup(func() { *cli.OrderWait = old })
+	seen(cli.BuildID())
+	_, errOut, code := h.run(start...)
+	if want := "stays queued and runs when the runner takes it; after 24 hours it is refused instead"; code == 0 || !strings.Contains(errOut, want) {
+		t.Fatalf("a start nobody takes: code=%d stderr=%q, want %q", code, errOut, want)
+	}
 }

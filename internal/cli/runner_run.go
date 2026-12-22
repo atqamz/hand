@@ -215,20 +215,6 @@ func tooOld(given runnerpkg.OrderGiven) error {
 	return fmt.Errorf("%w: this order was given %d hours ago and an order waits at most %d hours; it was not run, so give it again if it is still wanted", state.ErrConflict, int(given.Age.Hours()), int(runnerpkg.OrderExpiry.Hours()))
 }
 
-func (c *runnerCache) expire(ctx context.Context, r *runner, given runnerpkg.OrderGiven, id int64) ([]state.RunnerItem, error) {
-	st, err := r.store()
-	if err != nil {
-		return nil, err
-	}
-	defer st.Close()
-	a, err := st.Attempt(ctx, id)
-	if err != nil && !errors.Is(err, state.ErrNotFound) {
-		return nil, err
-	}
-	why := tooOld(given)
-	return []state.RunnerItem{{Kind: "event", Name: "order.expired", Task: a.TaskID, Detail: state.OrderRef(given.ID) + " " + given.Kind + " " + state.AttemptRef(id) + ": " + why.Error()}}, why
-}
-
 func (c *runnerCache) execute(ctx context.Context, given runnerpkg.OrderGiven) (string, []state.RunnerItem, error) {
 	kind, body, stale := given.Kind, given.Body, given.Age > runnerpkg.OrderExpiry
 	var out bytes.Buffer
@@ -249,7 +235,7 @@ func (c *runnerCache) execute(ctx context.Context, given runnerpkg.OrderGiven) (
 			break
 		}
 		if stale && (kind == "attempt.read" || kind == "attempt.send" || kind == "attempt.clean" && o.Discard) {
-			items, err = c.expire(ctx, r, given, o.Attempt)
+			err = tooOld(given)
 			break
 		}
 		ref := state.AttemptRef(o.Attempt)

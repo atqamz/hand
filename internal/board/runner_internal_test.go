@@ -365,6 +365,9 @@ func TestAVersionMismatchFailsLoudlyOnPairingAndOnEveryRunnerRoute(t *testing.T)
 	if rs[0].State == state.RunnerConnected {
 		t.Fatal("a refused connection marked the runner connected")
 	}
+	if n := countEvents(t, rig.st, "runner.refused"); rs[0].Version != "0.15.0+000000000000" || n != 1 {
+		t.Fatalf("the host records version %q and %d events for the refused build", rs[0].Version, n)
+	}
 }
 
 func TestARunnerNameIsValidatedAndUnique(t *testing.T) {
@@ -491,6 +494,11 @@ func TestTheHostListsRunnersAndFlagsAVersionThatDiffers(t *testing.T) {
 	rec = rig.do(runnerCall{method: "GET", path: "/api/v1/runners", peer: rig.peer, cookie: runner, version: runnerBuild})
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("a runner reading the runner list = %d", rec.Code)
+	}
+	rig.later.Store(int64(state.RunnerSilentAfter))
+	rec = rig.do(runnerCall{method: "GET", path: "/api/v1/status", host: true})
+	if !strings.Contains(rec.Body.String(), "needs update, not heard since") {
+		t.Fatalf("Needs of a silent runner of another build = %d %s", rec.Code, rec.Body)
 	}
 }
 

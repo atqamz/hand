@@ -74,6 +74,55 @@ func TestAnOrderAnswerIsKeptAndASecondAnswerChangesNothing(t *testing.T) {
 	}
 }
 
+func TestARefusedOrderIsAnEventTheSupervisorWakesOn(t *testing.T) {
+	s, _ := openTest(t)
+	ctx := context.Background()
+	laptop, err := s.AddRunner(ctx, "laptop", runnerLogin, hashA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const send = `{"attempt":7,"text":"deploy now to production"}`
+	cases := []struct{ kind, body, answer, want string }{
+		{"attempt.send", send, `{"error":"a7 is not at a prompt"}`, "order.failed a7: send o1 on runner laptop: a7 is not at a prompt"},
+		{"attempt.stop", `{"attempt":7}`, `{"error":"the process did not stop"}`, "order.failed a7: stop o2 on runner laptop: the process did not stop"},
+		{"attempt.clean", `{"attempt":7}`, `{"error":"the worktree is dirty"}`, "order.failed a7: clean o3 on runner laptop: the worktree is dirty"},
+		{"attempt.send", send, `{"error":"unknown command \"deploy now to production\""}`, "order.failed a7: send o4 on runner laptop: the runner's reason quotes the message, so it is left out"},
+		{"attempt.send", send, `{"output":"sent"}`, "runner.answered 1 laptop o5 attempt.send"},
+		{"attempt.read", `{"attempt":7}`, `{"error":"no terminal"}`, "runner.answered 1 laptop o6 attempt.read"},
+	}
+	var want []string
+	for _, c := range cases {
+		o, err := s.EnqueueOrder(ctx, laptop.ID, c.kind, c.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.AnswerOrder(ctx, laptop.ID, o.ID, c.answer); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, c.want)
+	}
+	if got := runnerKinds(t, s, "order.failed", "runner.answered"); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("events = %q, want %q", got, want)
+	}
+	if got := runnerKinds(t, s, WakeKinds...); len(got) != 4 {
+		t.Fatalf("wake events = %q, want the four failures", got)
+	}
+
+	if _, err := s.db.Exec("CREATE TRIGGER crash BEFORE INSERT ON event WHEN NEW.kind = 'order.failed' BEGIN SELECT RAISE(ABORT, 'no event'); END"); err != nil {
+		t.Fatal(err)
+	}
+	o, err := s.EnqueueOrder(ctx, laptop.ID, "attempt.stop", `{"attempt":7}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.AnswerOrder(ctx, laptop.ID, o.ID, `{"error":"the process did not stop"}`); err == nil {
+		t.Fatal("an answer was kept without its event")
+	}
+	if got, err := s.Order(ctx, laptop.ID, o.ID); err != nil || got.Answered() {
+		t.Fatalf("order after the failed event = %+v, %v; want it unanswered", got, err)
+	}
+}
+
 func TestARunnerBatchMovesTheWatermarkOnceAndRefusesAGap(t *testing.T) {
 	s, _ := openTest(t)
 	ctx := context.Background()

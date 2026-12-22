@@ -126,10 +126,13 @@ func cmdRunnerList(r *runner, args []string) error {
 	for _, rn := range data.Runners {
 		var note string
 		switch {
-		case rn.State == state.RunnerUnreachable:
-			note = "unreachable since " + r.since(rn.LastSeen) + "; its attempts are not ended; `hand runner remove " + rn.Name + "` if it is not coming back"
 		case rn.NeedsUpdate:
 			note = "needs update: run `hand update` on the older of the two"
+			if rn.State == state.RunnerUnreachable {
+				note += "; not heard since " + r.since(rn.LastSeen)
+			}
+		case rn.State == state.RunnerUnreachable:
+			note = "unreachable since " + r.since(rn.LastSeen) + "; its attempts are not ended; `hand runner remove " + rn.Name + "` if it is not coming back"
 		}
 		rows = append(rows, []string{rn.Name, rn.State, rn.Version, rn.LastSeen, strconv.FormatInt(rn.Through, 10), strconv.Itoa(rn.OpenOrders), note})
 	}

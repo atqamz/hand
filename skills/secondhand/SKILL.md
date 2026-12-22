@@ -72,6 +72,7 @@ A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` li
 - Any detail that ends in "will not clear by itself: …": the provider refuses every request (credit, billing or key). Never send "continue". Stop the attempt and start a fresh one on another provider, or ask the operator when the fix is theirs.
 - `attempt.limited` otherwise: a usage limit; the detail has its reset time. Wait for `limit.reset`, unless the work is urgent or the reset is unknown: then `references/limits-and-screens.md`.
 - `limit.reset`: attempts marked `(continues by itself)` need nothing. For each other one: `hand attempt send --text "continue" aN`.
+- `order.failed`: a runner on another machine did not carry out a `send`, `stop` or `clean`, often one that was held. Unless that command already printed this reason to you, act on it, and check `hand attempt show aN` before you give the order again.
 - `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Anything else is a question for the operator. For copilot and codex screens: `references/limits-and-screens.md`.
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
 - `decision.answered`: `hand decision show dN`, then continue the task with the answer.

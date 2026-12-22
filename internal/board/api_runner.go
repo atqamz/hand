@@ -246,6 +246,12 @@ func (b *Board) apiServeRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if got := r.Header.Get(runnerVersionHead); got != b.build() {
+		if saneRunnerVersion(got) {
+			if err := b.st.RefusedRunner(r.Context(), rs.Runner.ID, got); err != nil {
+				b.apiFailErr(w, err)
+				return
+			}
+		}
 		b.apiVersionMismatch(w, got)
 		return
 	}
@@ -260,8 +266,12 @@ func (b *Board) apiServeRunner(w http.ResponseWriter, r *http.Request) {
 	b.mux.ServeHTTP(w, r)
 }
 
+func saneRunnerVersion(v string) bool {
+	return v != "" && len(v) <= runnerVersionLimit && !strings.ContainsFunc(v, func(c rune) bool { return !unicode.IsPrint(c) })
+}
+
 func (b *Board) apiVersionMismatch(w http.ResponseWriter, got string) {
-	if got == "" || len(got) > runnerVersionLimit || strings.ContainsFunc(got, func(c rune) bool { return !unicode.IsPrint(c) }) {
+	if !saneRunnerVersion(got) {
 		got = "no version"
 	}
 	b.apiFail(w, http.StatusConflict, "needs_update", fmt.Sprintf("this runner is hand %s and the host is hand %s; run `hand update` on the older one so both run the same build", got, b.build()))

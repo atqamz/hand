@@ -94,7 +94,7 @@ func TestARunnerRunsAnOrderOnceAndNeverAStaleOrInterruptedSend(t *testing.T) {
 	for _, i := range items {
 		got = append(got, strings.TrimSpace(fmt.Sprintf("%s %d %s", i.Kind, i.Attempt, i.Status+i.Name)))
 	}
-	if want := "ended 1 failed|ended 2 failed|ended 3 failed|event 0 order.expired|ended 9 interrupted|cleaned 9"; err != nil || strings.Join(got, "|") != want {
+	if want := "ended 1 failed|ended 2 failed|ended 3 failed|ended 9 interrupted|cleaned 9"; err != nil || strings.Join(got, "|") != want {
 		t.Fatalf("items = %q, %v, want %q", got, err, want)
 	}
 	var kept state.Attempt

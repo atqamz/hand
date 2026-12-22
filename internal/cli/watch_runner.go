@@ -11,7 +11,7 @@ import (
 var runnersLooked = func() {}
 
 func (w *watcher) silentRunners(ctx context.Context) error {
-	now := w.r.env.Now()
+	now := w.r.env.Now().Round(0)
 	if w.looked.IsZero() || now.Sub(w.looked) >= state.RunnerSilentAfter {
 		w.watching = now
 	}
@@ -28,7 +28,7 @@ func (w *watcher) silentRunners(ctx context.Context) error {
 		if w.silent[rn.Runner.ID] == rn.Runner.LastSeen {
 			continue
 		}
-		text := board.SilentRunnerText(rn, time.Local, now)
+		text := board.SilentRunnerText(rn, buildID(), time.Local, now)
 		if w.notify {
 			raised, err := w.st.AlertSilentRunner(ctx, rn.Runner.ID, w.watching, text, w.appURL(ctx, ""))
 			if err != nil {

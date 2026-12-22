@@ -57,6 +57,7 @@ var (
 	RolloverStill      = &rolloverStill
 	EventHandled       = &eventHandled
 	RunnersLooked      = &runnersLooked
+	OrderWait          = &orderWait
 	ReapRemoved        = &reapRemoved
 	PreemptEvery       = &preemptEvery
 	InterruptSettle    = &interruptSettle

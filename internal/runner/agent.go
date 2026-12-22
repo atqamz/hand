@@ -29,7 +29,7 @@ const (
 	sweepEvery   = time.Second
 	responseSize = 1 << 20
 
-	ReportEvery = 30 * time.Second
+	ReportEvery = 20 * time.Second
 	ReportRetry = 2 * time.Second
 	ReportWait  = 8 * time.Second
 

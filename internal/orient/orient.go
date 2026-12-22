@@ -59,6 +59,7 @@ type section struct {
 
 type Turn struct {
 	Ref, From, Warn string
+	Build           string
 	Age, Bound      time.Duration
 }
 
@@ -226,7 +227,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 	if err != nil {
 		return nil, err
 	}
-	silent, err := silentWarning(ctx, st)
+	silent, err := silentWarning(ctx, st, turn.Build)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +501,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	if err != nil {
 		return nil, err
 	}
-	silent, err := silentWarning(ctx, st)
+	silent, err := silentWarning(ctx, st, turn.Build)
 	if err != nil {
 		return nil, err
 	}
@@ -651,7 +652,7 @@ func keptWarning(ctx context.Context, st *state.Store) (string, error) {
 	return fmt.Sprintf("%d %s kept (%s)", len(attempts), noun, strings.Join(parts, "; ")), nil
 }
 
-func silentWarning(ctx context.Context, st *state.Store) (string, error) {
+func silentWarning(ctx context.Context, st *state.Store, build string) (string, error) {
 	silent, err := st.SilentRunners(ctx)
 	if err != nil || len(silent) == 0 {
 		return "", err
@@ -659,7 +660,11 @@ func silentWarning(ctx context.Context, st *state.Store) (string, error) {
 	shown := silent[:min(3, len(silent))]
 	parts := make([]string, len(shown))
 	for i, r := range shown {
-		parts[i] = "runner " + r.Runner.Name + " since " + r.Runner.LastSeen
+		parts[i] = "runner " + r.Runner.Name
+		if build != "" && r.Runner.OtherBuild(build) {
+			parts[i] += " needs update,"
+		}
+		parts[i] += " since " + r.Runner.LastSeen
 		if n := len(r.Live); n > 0 {
 			parts[i] += ", " + strconv.Itoa(n) + " not ended"
 		}

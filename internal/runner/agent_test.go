@@ -64,8 +64,8 @@ func TestAHostOfAnotherBuildGivesNoOrderToRun(t *testing.T) {
 }
 
 func TestAnIdleRunnerBeatsWithOneEmptyBatchAndOftenEnough(t *testing.T) {
-	if ReportEvery+ReportWait+ReportRetry >= state.RunnerSilentAfter {
-		t.Fatalf("one lost beat makes an idle runner unreachable: every %s, waiting %s, again after %s, silent after %s", ReportEvery, ReportWait, ReportRetry, state.RunnerSilentAfter)
+	if ReportEvery+2*(ReportWait+ReportRetry)+2*time.Second >= state.RunnerSilentAfter {
+		t.Fatalf("two lost beats on a slow line make an idle runner unreachable: every %s, waiting %s, again after %s, silent after %s", ReportEvery, ReportWait, ReportRetry, state.RunnerSilentAfter)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	var mu sync.Mutex

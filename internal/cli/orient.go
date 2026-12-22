@@ -37,14 +37,16 @@ func cmdOrient(r *runner, args []string) error {
 		return err
 	}
 	pane := r.env.Getenv("LUVUS_PANE_ID")
+	turn := r.supervisorTurn(context.Background(), st, managed)
+	turn.Build = buildID()
 	if given {
-		doc, err := orient.Short(context.Background(), st, *since, pane, watch, managed, r.supervisorTurn(context.Background(), st, managed), orient.DefaultBudget)
+		doc, err := orient.Short(context.Background(), st, *since, pane, watch, managed, turn, orient.DefaultBudget)
 		if err != nil {
 			return err
 		}
 		return r.print(doc)
 	}
-	doc, err := orient.Build(context.Background(), st, r.home, pane, watch, managed, r.supervisorTurn(context.Background(), st, managed), orient.DefaultBudget)
+	doc, err := orient.Build(context.Background(), st, r.home, pane, watch, managed, turn, orient.DefaultBudget)
 	if err != nil {
 		return err
 	}
