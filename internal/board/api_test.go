@@ -3057,10 +3057,22 @@ func TestAnUnauthenticatedWriteKeepsTheSharedVersion(t *testing.T) {
 func TestACursorDoesNotSurviveARestart(t *testing.T) {
 	now := frozen
 	fx := apiFixture(t, func() time.Time { return now })
-	env, _ := apiInto[json.RawMessage](t, fx.handler(), "/api/v1/status")
-	now = now.Add(time.Second)
-	if rec := pollCursor(t, fx.handler(), "/api/v1/status", env.Cursor); rec.Code != http.StatusOK {
-		t.Fatalf("a cursor from an earlier board = %d, want 200", rec.Code)
+	live, err := fx.st.LiveAttempts(context.Background())
+	if err != nil || len(live) == 0 {
+		t.Fatalf("live attempts = %d, %v", len(live), err)
+	}
+	paths := []string{"/api/v1/status", "/api/v1/attempt/" + state.AttemptRef(live[0].ID)}
+	cursors := map[string]string{}
+	h := fx.handler()
+	for _, path := range paths {
+		env, _ := apiInto[json.RawMessage](t, h, path)
+		cursors[path] = env.Cursor
+	}
+	now = now.Add(time.Millisecond)
+	for _, path := range paths {
+		if rec := pollCursor(t, fx.handler(), path, cursors[path]); rec.Code != http.StatusOK {
+			t.Fatalf("%s: a cursor from an earlier board = %d, want 200", path, rec.Code)
+		}
 	}
 }
 
