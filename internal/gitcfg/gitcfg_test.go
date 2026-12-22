@@ -21,7 +21,7 @@ func TestMain(m *testing.M) {
 	fakebin.Main(map[string]func([]string) int{"mark": func(args []string) int {
 		fakebin.Append(fakebin.Params()["log"], strings.Join(args, " "))
 		return 0
-	}})
+	}, "halfadd": halfAdd})
 	os.Exit(m.Run())
 }
 
@@ -40,6 +40,45 @@ func newRepo(t *testing.T) string {
 	gitc(t, dir, "init", "-q", "-b", "main")
 	gitc(t, dir, "commit", "-q", "--allow-empty", "-m", "root")
 	return dir
+}
+
+func halfAdd(args []string) int {
+	p := fakebin.Params()
+	if slices.Contains(args, "add") && os.Mkdir(p["stopped"], 0o700) == nil {
+		half := filepath.Join(p["repo"], ".git", "worktrees", "half")
+		if err := errors.Join(
+			os.MkdirAll(half, 0o700),
+			os.WriteFile(filepath.Join(half, "gitdir"), []byte(filepath.ToSlash(filepath.Join(p["stopped"], ".git"))+"\n"), 0o600),
+			os.WriteFile(filepath.Join(half, "commondir"), nil, 0o600),
+		); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(p["go"]); err == nil {
+				break
+			}
+		}
+		if err := os.RemoveAll(half); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	cmd := exec.Command(p["git"], args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return 1
+	}
+	return 0
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("timed out waiting for " + what)
+		}
+	}
 }
 
 func newMark(t *testing.T) (command, log string) {
@@ -571,5 +610,62 @@ func TestOnlyTheHooksVariantRunsTheUsersHooks(t *testing.T) {
 	}
 	if _, err := os.Stat(log); err != nil {
 		t.Fatalf("RunBoundedHooks ran no hook: %v", err)
+	}
+}
+
+func TestWorktreeCommandsOfOneRepositoryWaitForEachOther(t *testing.T) {
+	dir := newRepo(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitc(t, dir, "worktree", "add", "-q", "--detach", linked)
+	first, second := recorded(t, dir), recorded(t, linked)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, tmp := t.TempDir(), t.TempDir()
+	stopped, release := filepath.Join(tmp, "stopped"), filepath.Join(tmp, "go")
+	fakebin.Install(t, bin, "git", "halfadd", map[string]string{"git": git, "repo": dir, "stopped": stopped, "go": release})
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx := context.Background()
+	add := func(r Repo, branch string) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := r.Git(ctx, "worktree", "add", "--no-track", "-b", branch, filepath.Join(tmp, branch), "main")
+			done <- err
+		}()
+		return done
+	}
+	one := add(first, "one")
+	defer func() { _ = os.WriteFile(release, nil, 0o600) }()
+	eventually(t, "the first add to stop", func() bool {
+		_, err := os.Stat(filepath.Join(dir, ".git", "worktrees", "half", "commondir"))
+		return err == nil
+	})
+
+	hasty := second
+	hasty.wait = 0
+	for _, args := range [][]string{
+		{"worktree", "add", "--no-track", "-b", "two", filepath.Join(tmp, "two"), "main"},
+		{"worktree", "list", "--porcelain"},
+		{"worktree", "remove", linked},
+		{"branch", "-D", "main"},
+	} {
+		if _, err := hasty.Git(ctx, args...); !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), worktreeLock) {
+			t.Fatalf("git %q during another add = %v; want a wait that ran out on %s", args, err, worktreeLock)
+		}
+	}
+	if _, err := hasty.Git(ctx, "rev-parse", "HEAD"); err != nil {
+		t.Fatalf("a command that reads no other worktree = %v", err)
+	}
+
+	two := add(second, "two")
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, done := range []<-chan error{one, two} {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	}
 }
