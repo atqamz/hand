@@ -243,7 +243,7 @@ func TestWatchKeepsIgnoredConfigAndRemovesBuildCaches(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fx.repo, ".git", "info", "exclude"), []byte("dist/\n.env*\n*.pem\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	wt := endAttempts(fx, 5)
+	wt := endAttempts(fx, 6)
 	write := func(path string, n int) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -263,6 +263,7 @@ func TestWatchKeepsIgnoredConfigAndRemovesBuildCaches(t *testing.T) {
 	write(filepath.Join(wt(3), "mod", "only.go"), 10)
 	gitIn(t, wt(4), "init", "-q", "dist/nest")
 	gitIn(t, filepath.Join(wt(4), "dist", "nest"), "commit", "-q", "--allow-empty", "-m", "nested")
+	gitIn(t, wt(6), "init", "-q", "dist/nest")
 	if err := os.Remove(filepath.Join(wt(5), ".git")); err != nil {
 		t.Fatal(err)
 	}
@@ -276,10 +277,10 @@ func TestWatchKeepsIgnoredConfigAndRemovesBuildCaches(t *testing.T) {
 		}
 	}
 	stop := startWatch(t, fx, "--every", "20ms")
-	eventually(t, func() bool { return strings.Count(retentionEvents(t, fx), "\n") >= 4 })
+	eventually(t, func() bool { return strings.Count(retentionEvents(t, fx), "\n") >= 5 })
 	stop()
 	out := retentionEvents(t, fx)
-	for _, want := range []string{"a1: ignored files that look like config: .env.local, sub/tls.pem", "a2: removed by retention after 7d; 2 ignored file(s), 3.9 KB removed", "a3: it has uncommitted changes", "a4: it has uncommitted changes", "a5: could not check it: "} {
+	for _, want := range []string{"a1: ignored files that look like config: .env.local, sub/tls.pem", "a2: removed by retention after 7d; 2 ignored file(s), 3.9 KB removed", "a3: it has uncommitted changes", "a4: it has uncommitted changes", "a5: could not check it: ", "a6: it holds a git repository of its own: dist/nest/.git"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("events lack %q:\n%s", want, out)
 		}
@@ -287,6 +288,7 @@ func TestWatchKeepsIgnoredConfigAndRemovesBuildCaches(t *testing.T) {
 	mustExist(t, filepath.Join(wt(1), ".env.local"), true)
 	mustExist(t, filepath.Join(wt(3), "mod", "only.go"), true)
 	mustExist(t, filepath.Join(wt(4), "dist", "nest", ".git"), true)
+	mustExist(t, filepath.Join(wt(6), "dist", "nest", ".git"), true)
 	mustExist(t, wt(2), false)
 }
 

@@ -97,15 +97,34 @@ func TestCleanProtectsLiveWorkersAndUncommittedWork(t *testing.T) {
 func TestCleanAfterTheWorktreeVanished(t *testing.T) {
 	t.Parallel()
 	fx := newAttemptFixture(t)
-	fx.start()
-	fx.h.ok("attempt", "stop", "a1")
-	if err := os.RemoveAll(fx.h.worktree("t1-a1")); err != nil {
+	wt := endAttempts(fx, 4)
+	away := wt(2) + ".away"
+	if err := os.Rename(wt(2), away); err != nil {
 		t.Fatal(err)
 	}
-	fx.h.ok("attempt", "clean", "a1")
-	if out, _ := exec.Command("git", "-C", fx.repo, "worktree", "list").CombinedOutput(); strings.Contains(string(out), "t1-a1") {
-		t.Fatalf("stale worktree entry kept: %s", out)
+	if err := os.RemoveAll(wt(1)); err != nil {
+		t.Fatal(err)
 	}
+	gitIn(t, fx.repo, "worktree", "lock", wt(3))
+	if err := os.RemoveAll(wt(3)); err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(t.TempDir(), filepath.Base(filepath.Dir(wt(4))), "t4-a4")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, fx.repo, "worktree", "move", wt(4), moved)
+	for _, ref := range []string{"a1", "a3", "a4"} {
+		fx.h.ok("attempt", "clean", ref)
+	}
+	if list := gitIn(t, fx.repo, "worktree", "list"); strings.Contains(list, "t1-a1") || !strings.Contains(list, "t2-a2") || !strings.Contains(list, "t3-a3") {
+		t.Fatalf("want only the record of a1 gone: %s", list)
+	}
+	gitIn(t, moved, "status", "--short")
+	if err := os.Rename(away, wt(2)); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt(2), "status", "--short")
 }
 
 func TestCleanRefusesUnreachableCommits(t *testing.T) {

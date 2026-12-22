@@ -183,9 +183,8 @@ func cmdAttemptClean(r *runner, args []string) error {
 }
 
 func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir, branch string, discard, evict bool) error {
-	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
-		_, err := g.Git(ctx, "worktree", "prune")
-		return err
+	if _, err := ownFolder(dir); errors.Is(err, fs.ErrNotExist) {
+		return forgetWorktree(ctx, g, dir)
 	} else if err != nil {
 		return err
 	}
@@ -202,7 +201,7 @@ func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir, bra
 			return err
 		}
 		defer co.close()
-		changed, err := co.changes(ctx)
+		changed, held, err := co.changes(ctx)
 		if err != nil {
 			return err
 		}
@@ -211,6 +210,9 @@ func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir, bra
 				return fmt.Errorf("%w: worktree %s is left from a removal that failed and differs from branch %s in %s; copy what you need out of it, then pass --discard", state.ErrConflict, dir, branch, namePaths(changed))
 			}
 			return fmt.Errorf("%w: worktree %s has uncommitted changes; commit them or pass --discard", state.ErrConflict, dir)
+		}
+		if len(held) > 0 {
+			return fmt.Errorf("%w: worktree %s holds a git repository of its own, which would be deleted with its commits: %s; copy what you need out of it, then pass --discard", state.ErrConflict, dir, namePaths(held))
 		}
 		n, err := co.Git(ctx, "rev-list", "--count", co.head, "--not", "--branches", "--tags", "--remotes")
 		if err != nil {
@@ -230,10 +232,12 @@ func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir, bra
 		}
 		sweepWorktree(dir)
 	}
-	if lost {
+	if lost || evict {
 		if err := holdsWork(); err != nil {
 			return err
 		}
+	}
+	if lost {
 		if err := os.RemoveAll(dir); err != nil {
 			return fmt.Errorf("worktree %s is left from a removal that failed and still cannot be deleted; fix this and clean it again: %w", dir, err)
 		}
@@ -269,8 +273,10 @@ func closeTerminalsUnder(ctx context.Context, c luvus.Client, dir string) error 
 
 func realRoots(dir string) []string {
 	roots := []string{dir}
-	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
-		roots = append(roots, real)
+	if parent, err := filepath.EvalSymlinks(filepath.Dir(dir)); err == nil {
+		if real := filepath.Join(parent, filepath.Base(dir)); real != dir {
+			roots = append(roots, real)
+		}
 	}
 	return roots
 }
@@ -299,7 +305,7 @@ func worktreeDirty(st *state.Store) func(context.Context, int64) ([]string, erro
 		if err != nil {
 			return nil, err
 		}
-		if _, err := os.Stat(a.Worktree); errors.Is(err, fs.ErrNotExist) {
+		if _, err := ownFolder(a.Worktree); errors.Is(err, fs.ErrNotExist) {
 			return []string{}, nil
 		} else if err != nil {
 			return nil, err
@@ -325,6 +331,7 @@ func worktreeDirty(st *state.Store) func(context.Context, int64) ([]string, erro
 			return nil, err
 		}
 		defer co.close()
-		return co.changes(ctx)
+		changed, held, err := co.changes(ctx)
+		return append(changed, held...), err
 	}
 }
