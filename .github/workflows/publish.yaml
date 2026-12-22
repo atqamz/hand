@@ -154,7 +154,12 @@ jobs:
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
-      - run: go test -race -timeout 30m ./...
+      - name: Test
+        run: |
+          go list ./... > "$RUNNER_TEMP/packages"
+          grep -v '/internal/cli$' "$RUNNER_TEMP/packages" | xargs go test -race -timeout 30m
+          go test -race -timeout 30m -run '^Test[A-M]' ./internal/cli
+          go test -race -timeout 30m -skip '^Test[A-M]' ./internal/cli
       - name: Build
         run: |
           set -eu

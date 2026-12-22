@@ -33,7 +33,7 @@ A new feature or a change of behaviour: `docs/spec.md`, from "Core" to the end o
 ## Rules
 
 - A new feature lands in `/api/v1` first. The Board has no web pages and gets none; Desktop and the Android app are its clients.
-- Every state change goes through `internal/state`, in one transaction that also appends an event. Two rows have none: `alert` (the change it announces has its own event) and `usage` (the token sum saved when a run ends; the Board cursor hashes its rows).
+- Every state change goes through `internal/state`, in one transaction that also appends an event. Three rows have none: `alert` (the change it announces has its own event), a `runner.last_seen` refresh (a runner that reconnects in the state it already has, as in `SetRunnerState`) and `usage` (the token sum saved when a run ends; the Board cursor hashes its rows).
 - Output is TOON through `internal/toon`. Keep `hand orient` within its byte budget.
 - Standard library first. The only modules are `modernc.org/sqlite`, `golang.org/x/sys` (macOS process start times) and `github.com/egoist/mygo` (the desktop window, cgo-free). MyGo is pinned at v0.7.4 and Dependabot ignores it.
 - `hand-iroh` runs only through `internal/sidecar`: found next to `hand`, then on `PATH`, version-checked, with an empty environment and a stdin pipe that Hand closes to stop it. Its version is pinned in `internal/sidecar` and in `iroh/Cargo.toml`: change both together.
@@ -53,6 +53,8 @@ go test -race ./...
 ```
 
 `iroh/`: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`, inside `iroh/`. `android/`: the commands in `android/AGENTS.md`.
+
+`internal/cifilter` checks `.github/scripts/detect-changes.sh` against the file paths it can derive from `check.yaml` and what that runs; it does not see Go imports or paths built at run time. It runs in `go test ./...` and `[Android] Lint`. When it fails, add the file to the named output's case, or reword the string if the job does not read it.
 
 ## Tests
 

@@ -228,6 +228,35 @@ func (h *Host) companionProves(id string, r *http.Request) bool {
 	return ok && p.CompanionSession(r)
 }
 
+func (h *Host) runnerProves(id string, r *http.Request) bool {
+	if !state.FleetID.MatchString(id) {
+		return false
+	}
+	f, err := h.handler(id)
+	if err != nil {
+		return false
+	}
+	defer f.busy.Done()
+	p, ok := f.h.(RunnerProver)
+	return ok && p.RunnerSession(r)
+}
+
+func (h *Host) runnerGone(id string, r *http.Request) bool {
+	if !state.FleetID.MatchString(id) {
+		return false
+	}
+	if _, err := r.Cookie(runnerCookieName(id, false)); err != nil {
+		return false
+	}
+	f, err := h.handler(id)
+	if err != nil {
+		return false
+	}
+	defer f.busy.Done()
+	p, ok := f.h.(RunnerProver)
+	return ok && p.RunnerGone(r)
+}
+
 func (h *Host) companionGone(id string, r *http.Request) bool {
 	if !state.FleetID.MatchString(id) {
 		return false

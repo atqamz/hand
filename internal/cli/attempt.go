@@ -1139,6 +1139,10 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("model_note", note)
 		}
 		d.Field("status", a.Status)
+		d.Field("created_at", a.CreatedAt)
+		if a.EndedAt != "" {
+			d.Field("ended_at", a.EndedAt)
+		}
 		if a.Reason != "" {
 			d.Field("reason", a.Reason)
 		}
