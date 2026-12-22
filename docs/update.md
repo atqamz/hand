@@ -114,7 +114,7 @@ Schema 40 adds one table, `usage`, in `usage.sql`, with one row per attempt and 
 
 ## Schema 41: runner orders and watermarks
 
-Schema 41 adds `runner.through` (0 by default: the last item of a runner's batches the host holds) and a table `runner_order` (`id`, `runner`, `kind`, `body`, `created_at`, `answered_at`, `answer`), the orders the host gives a runner and the answers it keeps; see Runner in the [vocabulary](vocabulary.md#runner). It is one `ALTER TABLE ... ADD COLUMN`, one `CREATE TABLE` and one index, with no row and no table rebuild, so the migration is instant. A `hand` older than this refuses a database migrated to it (`newer than this hand (40)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)). `hand fleet export` does not write orders.
+Schema 41 adds `runner.through` (0 by default: the `seq` of the last item of a runner's batches that the host has applied or rejected) and a table `runner_order` (`id`, `runner`, `kind`, `body`, `created_at`, `answered_at`, `answer`), the orders the host gives a runner and the answers it keeps; see Runner in the [vocabulary](vocabulary.md#runner). It is one `ALTER TABLE ... ADD COLUMN`, one `CREATE TABLE` and one index, with no row and no table rebuild, so the migration is instant. A `hand` older than this refuses a database migrated to it (`newer than this hand (40)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)). `hand fleet export` does not write orders.
 
 ## Updating from before 0.15.0
 
