@@ -50,6 +50,42 @@ func TestOpenRefusesNewerSchema(t *testing.T) {
 	}
 }
 
+func TestAWriteTransactionExcludesAnotherWriterFromItsStart(t *testing.T) {
+	a, path := openTest(t)
+	b, err := Open(path, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	ctx := context.Background()
+	conn, err := b.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := conn.ExecContext(ctx, `PRAGMA busy_timeout = 0`); err != nil {
+		t.Fatal(err)
+	}
+	second := func() error {
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		return tx.Rollback()
+	}
+	if err := a.tx(ctx, func(*sql.Tx) error {
+		if err := second(); err == nil || !strings.Contains(err.Error(), "database is locked") {
+			t.Errorf("a second writer beside a transaction that has not written yet: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := second(); err != nil {
+		t.Fatalf("a second writer after the commit: %v", err)
+	}
+}
+
 func TestConcurrentFirstOpenCreatesSchemaOnce(t *testing.T) {
 	for range 20 {
 		path := filepath.Join(t.TempDir(), "hand.db")
