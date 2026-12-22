@@ -37,9 +37,9 @@ const reportMarker = "When you finish, report to Hand"
 var worktreeName = regexp.MustCompile(`^t[0-9]+-a([0-9]+)$`)
 
 const nextNote = "Add `--next supervisor|operator|task:tN|outside|none` to `report add` when you stop; Hand wakes the supervisor only when needed.\n" +
-	"`--next outside --until TIME` (RFC 3339) wakes it then. When you can go on after one step by the operator, use `--status progress --next operator` and name the step; `stuck` means you cannot go on.\n"
+	"`--next outside --until TIME` (RFC 3339) wakes it then. When you keep working and a later step is the operator's, name it with `--status progress --next operator`; if you cannot go on without it, that is `stuck`.\n"
 
-const bigOutputNote = "Send long command output to a file and search it. Report changed lines and evidence, not whole files or logs.\n"
+const bigOutputNote = "Read narrowly; send long command output to a file and search it. Report changed lines and evidence, not whole files or logs.\n"
 const deliveryNote = "Before the first edit, name what you need to deliver and to prove the work, and test each with a call that changes nothing, such as `git push --dry-run`. If something only the operator can give is missing, report `stuck` now.\n"
 const runNote = "Wrap full test suites, builds and browsers in `hand run`.\n"
 const scriptNote = "Before driving a browser or command sequence step by step, run the script your brief names or one in the repo's `scripts/`, and fix it when it fails. Save steps that a later run will repeat as one script that checks the expected page or output, fails loudly and prints only a short status, never cookies or tokens: Playwright code as `async (page) => {...}`, which a browser tool's run-code runs in its logged-in browser, or shell for commands. Take hosts and accounts from arguments or the environment, never write them into it; a secret comes only from the environment or the tool's own login, never from an argument, and the script never saves or prints it. Commit it only if the brief allows commits; otherwise keep it beside your deliverable. Name each reusable script on its own `Reusable: <absolute path> — <one-line usage>` line in your report, or `Reusable: none`.\n"
