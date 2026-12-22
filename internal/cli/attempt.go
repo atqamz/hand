@@ -695,6 +695,7 @@ type trustScreen struct {
 	repoNote  string
 	wraps     bool
 	boxed     bool
+	below     bool
 }
 
 var trustScreens = map[string][]trustScreen{
@@ -709,6 +710,21 @@ var trustScreens = map[string][]trustScreen{
 		noCursor:  "❯ No, exit",
 		toYes:     "down",
 		folder:    "Accessing workspace:",
+	}, {
+		question:  "Trust this repository?",
+		yesCursor: "❯ Yes, I trust this repository",
+		noCursor:  "❯ No, exit",
+		toYes:     "down",
+		repoNote:  "Opened from",
+		wraps:     true,
+		below:     true,
+	}, {
+		question:  "Trust this folder?",
+		yesCursor: "❯ Yes, I trust this folder",
+		noCursor:  "❯ No, exit",
+		toYes:     "down",
+		wraps:     true,
+		below:     true,
 	}},
 	"codex": {{
 		question:  "Trust this folder?",
@@ -740,16 +756,29 @@ var trustScreens = map[string][]trustScreen{
 
 func askedScreen(screens []trustScreen, text string) (trustScreen, bool) {
 	for _, s := range screens {
-		if strings.Contains(text, s.question) {
+		if s.has(text, s.question) {
 			return s, true
 		}
 	}
 	return trustScreen{}, false
 }
 
+func (s trustScreen) has(text, row string) bool {
+	if !s.below {
+		return strings.Contains(text, row)
+	}
+	return slices.ContainsFunc(strings.Split(text, "\n"), func(line string) bool {
+		return strings.TrimSpace(line) == row
+	})
+}
+
 func (s trustScreen) names(text string) (folder, repo string, noted bool) {
 	if s.boxed {
 		return boxedFolder(text, s.folder), "", false
+	}
+	if s.below {
+		folder, repo = s.pathsBelow(text)
+		return folder, repo, s.repoNote != ""
 	}
 	text = unwrap(text)
 	i := strings.Index(text, s.folder)
@@ -778,12 +807,35 @@ func (s trustScreen) names(text string) (folder, repo string, noted bool) {
 	return strings.TrimSpace(text[:end]), repo, noted
 }
 
+func (s trustScreen) pathsBelow(text string) (folder, repo string) {
+	path := &folder
+	if s.repoNote != "" {
+		path = &repo
+	}
+	asked := false
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "│"))
+		if !asked {
+			asked = line == s.question
+			continue
+		}
+		if line == "" && *path != "" {
+			break
+		}
+		if from, ok := strings.CutPrefix(line, s.repoNote); ok && path == &repo {
+			path, line = &folder, strings.TrimSpace(from)
+		}
+		*path += line
+	}
+	return folder, repo
+}
+
 func (s trustScreen) same(shown, want string) bool {
 	return samePath(shown, want) || (s.wraps && lostSpaces(canonPath(shown), canonPath(want)))
 }
 
 func (s trustScreen) hasYesRow(text string) bool {
-	return strings.Contains(text, strings.TrimLeft(s.yesCursor, "›❯> "))
+	return s.has(text, s.yesCursor) || s.has(text, strings.TrimLeft(s.yesCursor, "›❯> "))
 }
 
 func (s trustScreen) alsoProject() string {
@@ -838,8 +890,8 @@ func acceptTrust(ctx context.Context, c luvus.Client, harness, pane, terminalID,
 		if err == nil {
 			last = s.ContentRevision
 		}
-		onYes := asked && strings.Contains(s.Text, screen.yesCursor)
-		onNo := asked && !onYes && screen.noCursor != "" && strings.Contains(s.Text, screen.noCursor)
+		onYes := asked && screen.has(s.Text, screen.yesCursor)
+		onNo := asked && !onYes && screen.noCursor != "" && screen.has(s.Text, screen.noCursor) && screen.hasYesRow(s.Text)
 		ready := onYes || (onNo && !slices.Contains(pressed, screen.toYes))
 		switch {
 		case luvus.Code(err) != "":
@@ -861,7 +913,7 @@ func acceptTrust(ctx context.Context, c luvus.Client, harness, pane, terminalID,
 				pressed = append(pressed, key)
 				retried = false
 				continue
-			case err == nil && trustCleared(ctx, c, pane, screen.question, tick.C):
+			case err == nil && trustCleared(ctx, c, pane, screen, tick.C):
 				return "accepted", "", append(pressed, key), savedTrust(harness, screen, worktree, repos, matched, true)
 			case err == nil:
 				return "accepted", harness + " trust screen did not clear; check the screen", append(pressed, key), savedTrust(harness, screen, worktree, repos, matched, false)
@@ -890,7 +942,7 @@ func acceptTrust(ctx context.Context, c luvus.Client, harness, pane, terminalID,
 }
 
 func savedTrust(harness string, s trustScreen, worktree string, repos []string, matched int, cleared bool) string {
-	if s.repoNote == "" {
+	if s.repoNote == "" || s.below {
 		return ""
 	}
 	root := "this folder"
@@ -914,11 +966,11 @@ func trustUnpressed(harness string) string {
 	return harness + " trust screen was not pressed; check the screen"
 }
 
-func trustCleared(ctx context.Context, c luvus.Client, pane, question string, tick <-chan time.Time) bool {
+func trustCleared(ctx context.Context, c luvus.Client, pane string, screen trustScreen, tick <-chan time.Time) bool {
 	ctx, cancel := context.WithTimeout(ctx, trustConfirm)
 	defer cancel()
 	for {
-		if s, err := c.Read(ctx, pane, 60); err == nil && !strings.Contains(s.Text, question) {
+		if s, err := c.Read(ctx, pane, 60); err == nil && !screen.has(s.Text, screen.question) {
 			return true
 		}
 		select {

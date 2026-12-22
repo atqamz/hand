@@ -1919,13 +1919,19 @@ func TestDeliveryWaitsWhileAgyAsksForTrust(t *testing.T) {
 }
 
 func TestDeliveryWaitsWhileClaudeAsksForTrust(t *testing.T) {
-	h, rt := newSupervisorFixture(t)
-	rt.set(func(rt *fakeRuntime) { rt.screen = claudeTrustScreen("/elsewhere") })
-	has(t, "start", startClaudeSupervisor(h), "trust: not pressed")
-	rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
-	has(t, "send", h.ok("supervisor", "send", "--text", "hello"), "delivered: no", "claude is asking to trust a folder")
-	if got := rt.prompts(); len(got) != 0 {
-		t.Fatalf("typed into the trust screen: %q", got)
+	folder, _ := claudeScreen(t, claudeFolder, "/elsewhere")
+	repository, _ := claudeScreen(t, claudeRepository, "/elsewhere")
+	for name, screen := range map[string]string{"old": claudeTrustScreen("/elsewhere"), "folder": folder, "repository": repository} {
+		t.Run(name, func(t *testing.T) {
+			h, rt := newSupervisorFixture(t)
+			rt.set(func(rt *fakeRuntime) { rt.screen = screen })
+			has(t, "start", startClaudeSupervisor(h), "trust: not pressed")
+			rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+			has(t, "send", h.ok("supervisor", "send", "--text", "hello"), "delivered: no", "claude is asking to trust a folder")
+			if got := rt.prompts(); len(got) != 0 {
+				t.Fatalf("typed into the trust screen: %q", got)
+			}
+		})
 	}
 }
 

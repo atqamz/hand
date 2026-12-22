@@ -24,6 +24,8 @@ func TestWaitingTakesRealPrompts(t *testing.T) {
 		"claude permission": {harness: "claude", screen: screen(t, "commit")},
 		"claude dialog":     {harness: "claude", screen: screen(t, "askq")},
 		"claude trust":      {harness: "claude", screen: screen(t, "trust")},
+		"claude folder":     {harness: "claude", screen: captured(t, "claude-2.1.355-trust.txt")},
+		"claude repository": {harness: "claude", screen: captured(t, "claude-2.1.355-trust-repository.txt")},
 		"codex question":    {harness: "codex", screen: captured(t, "codex-question.txt")},
 		"codex trust":       {harness: "codex", screen: "Folder access\n\nTrust this folder?\n\n› 1. Trust and continue\n  2. Quit\n\n  enter continue · esc quit"},
 		"agy trust":         {harness: "agy", screen: "Accessing workspace:\n/tmp/w\nDo you trust the contents of this project?\n> Yes, I trust this folder\n  No, exit\n  ↑/↓ Navigate · enter Confirm"},

@@ -78,14 +78,19 @@ type codexRun struct {
 
 func runCodexTrust(t *testing.T, worktree string, repos []string, set func(*fakeRuntime)) codexRun {
 	t.Helper()
+	return runTrust(t, "codex", worktree, repos, set)
+}
+
+func runTrust(t *testing.T, harness, worktree string, repos []string, set func(*fakeRuntime)) codexRun {
+	t.Helper()
 	rt := startRuntime(t, fakeuhp.ShortSocket(t))
 	c := luvus.Client{Socket: rt.srv.Socket}
-	term, err := c.Create(context.Background(), t.TempDir(), "hand-a1", []string{exe(fakeBin(t), "codex")})
+	term, err := c.Create(context.Background(), t.TempDir(), "hand-a1", []string{exe(fakeBin(t), harness)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rt.set(set)
-	trust, note, keys, saved := cli.AcceptTrust(context.Background(), c, "codex", term.PaneID, term.TerminalID, worktree, repos)
+	trust, note, keys, saved := cli.AcceptTrust(context.Background(), c, harness, term.PaneID, term.TerminalID, worktree, repos)
 	return codexRun{trust, note, saved, keys, rt}
 }
 

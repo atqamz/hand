@@ -1,0 +1,13 @@
+────────────────────────────────────────────────────────────────────────────────
+ Trust this repository?
+
+ /tmp/he2e4054461801/app
+ Opened from /tmp/he2e4054461801/shm/worktrees/fb203888bf860/t1-a1
+
+ Files here can run code without asking.
+ Learn more: https://code.claude.com/docs/en/permissions
+
+ ❯ No, exit
+   Yes, I trust this repository
+
+ enter to confirm · esc to cancel
