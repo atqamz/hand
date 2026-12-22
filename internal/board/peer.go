@@ -214,14 +214,23 @@ func fleetRest(path string) string {
 
 func unpairedPath(path string) bool {
 	rest := fleetRest(path)
-	return rest == apiPrefix[1:]+"/pair"
+	return rest == apiPrefix[1:]+"/pair" || rest == runnerPrefix[1:]+"/pair"
+}
+
+func runnerRoute(path string) bool {
+	return strings.HasPrefix(fleetRest(path), runnerPrefix[1:]+"/") && !unpairedPath(path)
 }
 
 func carriesCompanionCookie(r *http.Request) bool {
-	return slices.ContainsFunc(r.Cookies(), func(c *http.Cookie) bool { return strings.HasPrefix(c.Name, companionName+"_") })
+	return slices.ContainsFunc(r.Cookies(), func(c *http.Cookie) bool {
+		return strings.HasPrefix(c.Name, companionName+"_") || strings.HasPrefix(c.Name, runnerCookie+"_")
+	})
 }
 
 func (p *Peer) gone(r *http.Request) bool {
+	if runnerRoute(r.URL.Path) {
+		return p.h.runnerGone(fleetID(r.URL.Path), r)
+	}
 	if r.URL.Path != apiPrefix+"/meta" && r.URL.Path != apiPrefix+"/fleets" {
 		return p.h.companionGone(fleetID(r.URL.Path), r)
 	}
@@ -237,7 +246,7 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
 	var eof <-chan struct{}
-	if rest := fleetRest(r.URL.Path); rest == "events" || rest == apiPrefix[1:]+"/events" {
+	if rest := fleetRest(r.URL.Path); rest == "events" || rest == apiPrefix[1:]+"/events" || rest == runnerPrefix[1:]+"/orders" {
 		eof = c.eof
 	}
 	go func() {
@@ -257,6 +266,9 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	proved := !funnel && len(p.h.companionFleets(r, "")) > 0
+	if !funnel && runnerRoute(r.URL.Path) {
+		proved = p.h.runnerProves(fleetID(r.URL.Path), r)
+	}
 	if proved {
 		c.paired.Store(true)
 	} else if carriesCompanionCookie(r) {
@@ -276,6 +288,9 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		hostFail(w, http.StatusForbidden, funnelRefusal)
 	case !public && !proved && p.gone(r):
 		msg := sessionFaults(companionGone, true)
+		if runnerRoute(r.URL.Path) {
+			msg = runnerGoneText()
+		}
 		w.Header().Set("X-Hand-Error", url.PathEscape(msg))
 		hostFail(w, http.StatusForbidden, msg)
 	case !public && !proved:

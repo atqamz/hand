@@ -45,6 +45,9 @@ func TestAttemptStartLaunchesAWorkerInItsOwnWorktree(t *testing.T) {
 		t.Fatalf("worktree not created: %v", err)
 	}
 	show := fx.h.ok("attempt", "show", "a1")
+	if !strings.Contains(show, "\ncreated_at: ") || strings.Contains(show, "ended_at") {
+		t.Fatalf("show of a running attempt = %q, want created_at and no ended_at", show)
+	}
 	for _, want := range []string{"status: running", "agent: working", "launch: " + toon.Value(call.Command[0]+" --dangerously-skip-permissions --session-id "+call.Command[3]+" --model sonnet --effort low --strict-mcp-config")} {
 		if !strings.Contains(show, want) {
 			t.Fatalf("show = %q, missing %q", show, want)
@@ -56,6 +59,10 @@ func TestAttemptStartLaunchesAWorkerInItsOwnWorktree(t *testing.T) {
 	_, errOut, code := fx.h.run("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t1")
 	if code != 3 || !strings.Contains(errOut, "already has live attempt a1") {
 		t.Fatalf("second start code=%d stderr=%q", code, errOut)
+	}
+	fx.h.ok("attempt", "stop", "a1")
+	if show := fx.h.ok("attempt", "show", "a1"); !strings.Contains(show, "\nended_at: ") {
+		t.Fatalf("show of a stopped attempt = %q, want ended_at", show)
 	}
 }
 

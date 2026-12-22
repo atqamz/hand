@@ -123,6 +123,16 @@ func (s *Store) AddReport(ctx context.Context, attemptID int64, status, body str
 }
 
 func (s *Store) AddReportNext(ctx context.Context, attemptID int64, status, body, next string, until time.Time) (Report, error) {
+	var r Report
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var err error
+		r, err = s.addReportTx(tx, attemptID, status, body, next, until)
+		return err
+	})
+	return r, err
+}
+
+func (s *Store) addReportTx(tx *sql.Tx, attemptID int64, status, body, next string, until time.Time) (Report, error) {
 	if err := checkReport(status, body); err != nil {
 		return Report{}, err
 	}
@@ -140,57 +150,57 @@ func (s *Store) AddReportNext(ctx context.Context, attemptID int64, status, body
 	if !until.IsZero() {
 		r.UntilAt = until.UTC().Format(time.RFC3339)
 	}
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		a, err := getAttempt(tx, attemptID)
+	a, err := getAttempt(tx, attemptID)
+	if err != nil {
+		return Report{}, err
+	}
+	if a.Status != AttemptRunning {
+		return Report{}, fmt.Errorf("%w: attempt %s is %s; only a running attempt can report", ErrConflict, AttemptRef(attemptID), a.Status)
+	}
+	r.TaskID = a.TaskID
+	if other != 0 {
+		if other == a.TaskID {
+			return Report{}, fmt.Errorf("%w: --next task:%s names this attempt's own task", ErrInvalid, TaskRef(other))
+		}
+		var one int
+		if err := tx.QueryRow(`SELECT 1 FROM task WHERE id = ?`, other).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+			return Report{}, fmt.Errorf("%w: task %s", ErrNotFound, TaskRef(other))
+		} else if err != nil {
+			return Report{}, err
+		}
+	}
+	res, err := tx.Exec(`INSERT INTO report(attempt_id, task_id, status, body, created_at, next, until_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		r.AttemptID, r.TaskID, r.Status, r.Body, r.CreatedAt, r.Next, r.UntilAt)
+	if err != nil {
+		return Report{}, err
+	}
+	if r.ID, err = res.LastInsertId(); err != nil {
+		return Report{}, err
+	}
+	if !until.IsZero() && status == ReportProgress {
+		booked, err := s.bookUntil(tx, r, until)
 		if err != nil {
-			return err
+			return Report{}, err
 		}
-		if a.Status != AttemptRunning {
-			return fmt.Errorf("%w: attempt %s is %s; only a running attempt can report", ErrConflict, AttemptRef(attemptID), a.Status)
-		}
-		r.TaskID = a.TaskID
-		if other != 0 {
-			if other == a.TaskID {
-				return fmt.Errorf("%w: --next task:%s names this attempt's own task", ErrInvalid, TaskRef(other))
-			}
-			var one int
-			if err := tx.QueryRow(`SELECT 1 FROM task WHERE id = ?`, other).Scan(&one); errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("%w: task %s", ErrNotFound, TaskRef(other))
-			} else if err != nil {
-				return err
+		if !booked {
+			r.UntilAt = ""
+			if _, err := tx.Exec(`UPDATE report SET until_at = '' WHERE id = ?`, r.ID); err != nil {
+				return Report{}, err
 			}
 		}
-		res, err := tx.Exec(`INSERT INTO report(attempt_id, task_id, status, body, created_at, next, until_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			r.AttemptID, r.TaskID, r.Status, r.Body, r.CreatedAt, r.Next, r.UntilAt)
+	}
+	rule := ""
+	if next != "" || status != ReportProgress {
+		f, err := reportFacts(tx, a.TaskID, status, next, r.UntilAt, true)
 		if err != nil {
-			return err
+			return Report{}, err
 		}
-		if r.ID, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		if !until.IsZero() && status == ReportProgress {
-			booked, err := s.bookUntil(tx, r, until)
-			if err != nil {
-				return err
-			}
-			if !booked {
-				r.UntilAt = ""
-				if _, err := tx.Exec(`UPDATE report SET until_at = '' WHERE id = ?`, r.ID); err != nil {
-					return err
-				}
-			}
-		}
-		rule := ""
-		if next != "" || status != ReportProgress {
-			f, err := reportFacts(tx, a.TaskID, status, next, r.UntilAt, true)
-			if err != nil {
-				return err
-			}
-			rule, _ = Decide(f)
-		}
-		return emitRule(tx, r.CreatedAt, "attempt.reported", r.TaskID, AttemptRef(attemptID)+": "+ReportRef(r.ID)+" "+status, rule)
-	})
-	return r, err
+		rule, _ = Decide(f)
+	}
+	if err := emitRule(tx, r.CreatedAt, "attempt.reported", r.TaskID, AttemptRef(attemptID)+": "+ReportRef(r.ID)+" "+status, rule); err != nil {
+		return Report{}, err
+	}
+	return r, nil
 }
 
 func (s *Store) bookUntil(tx *sql.Tx, r Report, until time.Time) (bool, error) {

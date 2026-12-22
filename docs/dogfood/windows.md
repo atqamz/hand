@@ -441,7 +441,7 @@ If it fails: file the output above as `W4b: ...`. If Hand started codex through 
 - **Real sessions:** 1.
 - **Preconditions:** `W0` and `W4a` passed for codex, so that `$model` and `$effort` are set and `codex.exe` is the standalone one. No supervisor runs.
 
-The limits are measured in [Long prompts](../supervisor.md#long-prompts): Luvus takes 16384 bytes in one argument, and Windows starts a command line of at most 32,766 characters once quoted. Hand keeps a report footer of 2,802 bytes on this install and 1,200 bytes for the scripts block out of that cap, so a brief may spend at most `16384 − 2802 − 1200 = 12382` bytes.
+The limits are measured in [Long prompts](../supervisor.md#long-prompts): Luvus takes 16384 bytes in one argument, and Windows starts a command line of at most 32,766 characters once quoted. Hand keeps a report footer of about 3.1 kB on this install and 1,200 bytes for the scripts block out of that cap, so a brief may spend about `16384 − 3100 − 1200 = 12084` bytes.
 
 Steps:
 
@@ -455,7 +455,7 @@ $text = "Head word: ALPHA-7431`n`n" + ((1..75 | ForEach-Object { "Paragraph ${_}
 (Get-Item "$D\long.md").Length
 ```
 
-The size must print between 11000 and 12000, under the 12,382-byte budget above.
+The size must print between 11000 and 12000, under the budget above.
 
 **2.** Start a codex worker on it, and wait for the report:
 
@@ -494,7 +494,7 @@ hand attempt list
 Expected:
 - the attempt of step 2 is `running` right after the start and reports `done`;
 - `head.txt` holds `ALPHA-7431` and `tail.txt` holds `OMEGA-9152`, and the last commit is `dogfood`: the first line and the last line of the brief both arrived, and nothing in the middle stopped Codex;
-- step 4 prints `exit 2` and `error: invalid: attempt start: the brief is 20000 bytes but only 12xxx are left for it: the report footer is 28xx bytes, the attached-files block is 0 bytes and 1200 bytes are kept for the scripts block; shorten the brief, or write the long text to a file and make the brief say to read that file`, and `hand attempt list` shows no new attempt.
+- step 4 prints `exit 2` and `error: invalid: attempt start: the brief is 20000 bytes but only 12xxx are left for it: the report footer is 31xx bytes, the attached-files block is 0 bytes and 1200 bytes are kept for the scripts block; shorten the brief, or write the long text to a file and make the brief say to read that file`, and `hand attempt list` shows no new attempt.
 
 Evidence: `& { (Get-Item "$D\long.md").Length; hand attempt show $a; Get-Content "$wt\head.txt", "$wt\tail.txt" } 2>&1 | Ev W4c`, and the output of step 4.
 
