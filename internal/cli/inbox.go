@@ -137,7 +137,7 @@ func (r *runner) pruneInbox(ctx context.Context, st *state.Store, olderThan time
 	}
 	p, err := inbox.Prune(r.home, r.env.Now(), olderThan, dry, protected)
 	if err == nil && !dry && len(p.Moved) > 0 {
-		err = st.InboxPruned(ctx, inbox.Count(len(p.Moved), inbox.Bytes(p.Moved)))
+		err = st.InboxPruned(context.WithoutCancel(ctx), inbox.Count(len(p.Moved), inbox.Bytes(p.Moved)))
 	}
 	return p, err
 }
