@@ -19,7 +19,7 @@ func (a *App) openTasks() {
 		return
 	}
 	a.projectsFor = ""
-	a.projectsFails, a.projectsSkip = 0, 0
+	a.projectsWait = retryWait{}
 	a.loadProjects()
 	a.SearchQuery = a.formQuery(1)
 	a.runTaskSearch(false)
@@ -60,14 +60,8 @@ func (a *App) refreshTaskSearch() {
 	a.runTaskSearch(true)
 }
 
-func (a *App) pollSkips(fails int) int {
-	ticks := int(maxRefreshBackoff / a.pollDelay())
-	return min(1<<min(fails, 16), max(ticks, 1)) - 1
-}
-
 func (a *App) retryProjects() {
-	if a.projectsSkip > 0 {
-		a.projectsSkip--
+	if a.waiting(a.projectsWait) {
 		return
 	}
 	a.loadProjects()
@@ -83,11 +77,7 @@ func searchRetriable(err error) bool {
 }
 
 func (a *App) retryStaleSearch() {
-	if a.SearchBusy {
-		return
-	}
-	if a.searchSkip > 0 {
-		a.searchSkip--
+	if a.SearchBusy || a.waiting(a.searchWait) {
 		return
 	}
 	a.runTaskSearch(true)
@@ -117,7 +107,7 @@ func (a *App) runTaskSearch(quiet bool) {
 		a.Search = TaskSearch{}
 		a.SearchErr, a.searchFor = "", TaskSearchQuery{}
 		a.searchStale, a.searchStaleErr = false, ""
-		a.searchFails, a.searchSkip, a.searchAgain = 0, 0, false
+		a.searchWait, a.searchAgain = retryWait{}, false
 	}
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	apply := func(s TaskSearch, err error) {
@@ -140,19 +130,18 @@ func (a *App) runTaskSearch(quiet bool) {
 			}
 			if !searchRetriable(err) {
 				a.searchStale, a.searchStaleErr = false, ""
-				a.searchFails, a.searchSkip = 0, 0
+				a.searchWait = retryWait{}
 				again()
 				return
 			}
 			a.searchStale, a.searchStaleErr = true, friendly(err)
-			a.searchFails++
-			a.searchSkip = a.pollSkips(a.searchFails)
+			a.backOff(&a.searchWait)
 			again()
 			return
 		}
 		a.Search, a.SearchErr, a.searchFor = s, "", q
 		a.searchStale, a.searchStaleErr = false, ""
-		a.searchFails, a.searchSkip = 0, 0
+		a.searchWait = retryWait{}
 		again()
 		a.SearchQuery.Page = s.Page
 	}
@@ -182,12 +171,11 @@ func (a *App) loadProjects() {
 		}
 		if err != nil {
 			a.projectsFor = ""
-			a.projectsFails++
-			a.projectsSkip = a.pollSkips(a.projectsFails)
+			a.backOff(&a.projectsWait)
 			return
 		}
 		a.Projects = p
-		a.projectsFails, a.projectsSkip = 0, 0
+		a.projectsWait = retryWait{}
 	}
 	if post == nil {
 		p, err := read.Projects(ctx, fleet)

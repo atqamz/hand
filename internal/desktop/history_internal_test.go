@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 type flakyTimeline struct {
@@ -34,7 +35,10 @@ func TestAFailingPollMarksTheLoadedConversationStaleAndRecovers(t *testing.T) {
 		t.Fatalf("the failing read dropped the held entries: %+v", a.hi.tl)
 	}
 	m.fail = false
+	now := time.Now()
+	a.Now = func() time.Time { return now }
 	for range 20 {
+		now = now.Add(time.Second)
 		a.pollHistory(false)
 	}
 	if a.hi.stale != "" {
@@ -126,7 +130,7 @@ func TestAFailedTimelinePollOnTheHistoryPageMarksItStaleAndKeepsTheEntries(t *te
 	if a.hi.stale == "" || len(a.hi.tl.Entries) != 1 {
 		t.Fatalf("stale = %q entries = %d, want the marker over the held entries", a.hi.stale, len(a.hi.tl.Entries))
 	}
-	a.hi.skip = 0
+	a.hi.wait = retryWait{}
 	a.polled(a.pollGen, a.loadID, "f0", HistoryScreen, "", "", Poll{TimelineRead: true, TimelineFresh: true}, nil)
 	if a.hi.stale != "" || a.hi.tl.Entries[0].Text != "back" {
 		t.Fatalf("stale = %q entries = %+v after a later good read", a.hi.stale, a.hi.tl.Entries)

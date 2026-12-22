@@ -430,7 +430,7 @@ func TestAPageThatFailsAfterLoadingKeepsItsDataAndMarksItStale(t *testing.T) {
 	m := phoneFixture(t)
 	app, tt := phoneTester(t, m, false)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	m.mu.Lock()
 	m.readErr = errors.New("connection refused")
@@ -1004,7 +1004,7 @@ func TestAFailedFirstReadBacksOffBeforeReadingAgain(t *testing.T) {
 	m.readErr = errors.New("the board did not answer in time")
 	app, tt := phoneTester(t, m, false)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	m.mu.Lock()
 	before := m.reads
@@ -1132,6 +1132,33 @@ func TestClosingTheViewerReadsTheCompanionPageAgain(t *testing.T) {
 	if m.reads <= reads {
 		t.Fatal("the page was not read again when the viewer closed")
 	}
+	mustText(t, tt, "Pixel 8")
+}
+
+func TestABoardOutageDropsTheLinkAndItsReturnReadsThePageAtOnce(t *testing.T) {
+	m := phoneFixture(t)
+	down := false
+	app := newDesktop(func() (desktop.ReadModel, error) {
+		if down {
+			return nil, desktop.ErrNoBoard
+		}
+		return m, nil
+	})
+	app.DraftDir = t.TempDir()
+	app.Now = func() time.Time { return *m.clock }
+	app.Boot()
+	app.Show(desktop.PhoneScreen)
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	mint(t, tt)
+	down = true
+	app.Refresh()
+	tt.Frame()
+	if desktop.PhoneHeld(app) {
+		t.Fatal("the link is held although there is no board")
+	}
+	down = false
+	app.Refresh()
+	tt.Frame()
 	mustText(t, tt, "Pixel 8")
 }
 

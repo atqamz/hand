@@ -98,8 +98,7 @@ type histState struct {
 	olderBusy bool
 	olderErr  string
 	stale     string
-	skip      int
-	fails     int
+	wait      retryWait
 
 	q         string
 	hits      []HistoryHit
@@ -166,7 +165,7 @@ func (a *App) loadHistory() {
 				a.historyFailed(err)
 				return
 			}
-			a.hi.err, a.hi.stale, a.hi.fails, a.hi.skip = "", "", 0, 0
+			a.hi.err, a.hi.stale, a.hi.wait = "", "", retryWait{}
 			if a.hi.loaded {
 				a.hi.tl = mergeTimeline(a.hi.tl, tl)
 			} else {
@@ -181,8 +180,7 @@ func (a *App) loadHistory() {
 func (a *App) historyFailed(err error) {
 	if a.hi.loaded && searchRetriable(err) {
 		a.hi.stale = friendly(err)
-		a.hi.fails++
-		a.hi.skip = a.pollSkips(a.hi.fails)
+		a.backOff(&a.hi.wait)
 		return
 	}
 	if !a.hi.loaded {
@@ -205,8 +203,7 @@ func (a *App) pollHistory(moved bool) {
 	}
 	switch {
 	case a.hi.stale != "":
-		if a.hi.skip > 0 {
-			a.hi.skip--
+		if a.waiting(a.hi.wait) {
 			return
 		}
 		a.loadHistory()

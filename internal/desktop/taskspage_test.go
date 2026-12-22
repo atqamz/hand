@@ -662,7 +662,7 @@ func TestAFailedProjectReadIsRetriedOnTheNextTick(t *testing.T) {
 	mustNotText(t, tt, "All projects")
 	f.projectsErr = nil
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	for range 5 {
 		clock.Advance(desktop.FocusedRefresh)
@@ -723,7 +723,7 @@ func TestAnUnchangedStatusTickRetriesAProjectRead(t *testing.T) {
 	mustNotText(t, tt, "All projects")
 	f.projectsErr = nil
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	for range 5 {
 		clock.Advance(desktop.FocusedRefresh)
@@ -736,7 +736,7 @@ func TestAnUnchangedStatusTickRetriesAFailedSearch(t *testing.T) {
 	f := searchFixture(t)
 	app, tt := quietApp(t, f, true)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	f.searchErr = errors.New("the board did not answer")
 	clock.Advance(desktop.FocusedRefresh)
@@ -905,7 +905,7 @@ func TestAFailingProjectReadBacksOffAndLeavesTheSearchAlone(t *testing.T) {
 	app, tt := quietApp(t, f, false)
 	search := f.count("search")
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	for range 20 {
 		clock.Advance(desktop.FocusedRefresh)
@@ -923,7 +923,7 @@ func TestAFailingSearchBacksOff(t *testing.T) {
 	f := searchFixture(t)
 	app, tt := quietApp(t, f, false)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	model := app.Model.(*quietBoard)
 	model.fresh = true
@@ -1031,7 +1031,7 @@ func TestAFailedForegroundSearchRecoversOnUnchangedTicks(t *testing.T) {
 	mustText(t, tt, "The tasks could not be searched")
 	f.searchErr = nil
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	for range 5 {
 		clock.Advance(desktop.FocusedRefresh)
@@ -1085,7 +1085,7 @@ func TestAWorkerBlockedBoardBacksOffAFailingSearch(t *testing.T) {
 	f := searchFixture(t)
 	app := workerApp(t, f)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	f.searchErr = errors.New("the board did not answer")
 	clock.Advance(desktop.FocusedRefresh)
@@ -1133,7 +1133,7 @@ func TestTheSearchBackoffResetsAfterASuccess(t *testing.T) {
 	app, _ := quietApp(t, f, false)
 	model := app.Model.(*quietBoard)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	model.fresh = true
 	f.searchErr = errors.New("the board did not answer")
@@ -1165,7 +1165,7 @@ func TestTheSearchBackoffResetsOnAForegroundSearch(t *testing.T) {
 	app, _ := quietApp(t, f, false)
 	model := app.Model.(*quietBoard)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	model.fresh = true
 	f.searchErr = errors.New("the board did not answer")
@@ -1253,7 +1253,7 @@ func TestARetryDoesNotStartWhileASearchIsInFlight(t *testing.T) {
 	app.SearchNow()
 	waitPost(t, posted)()
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	f.searchErr = nil
 	f.searchBlock = make(chan struct{})
@@ -1294,7 +1294,7 @@ func TestTheProjectBackoffResetsOnEntry(t *testing.T) {
 	f.projectsErr = errors.New("the board did not answer")
 	app, tt := quietApp(t, f, false)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	clock.Advance(desktop.FocusedRefresh)
 	clock.Advance(desktop.FocusedRefresh)

@@ -63,7 +63,7 @@ type phoneState struct {
 	note        *phoneNote
 	appQR       phoneQR
 	scroll      ui.ScrollState
-	fails, skip int
+	wait        retryWait
 	tick        int
 }
 
@@ -156,7 +156,7 @@ func phoneQRFor(old phoneQR, link Secret) phoneQR {
 func (a *App) setPhone(d Phone) {
 	d.Receipt, d.Warn, d.Revoke = "", "", nil
 	a.ph.data, a.ph.loaded = d, true
-	a.ph.err, a.ph.stale, a.ph.fails, a.ph.skip = "", "", 0, 0
+	a.ph.err, a.ph.stale, a.ph.wait = "", "", retryWait{}
 	a.syncTicks(d)
 	if d.App != nil && len(d.App.Fleets) == 0 {
 		a.ph.appOld = true
@@ -231,8 +231,7 @@ func (a *App) phoneFailed(err error) {
 	} else {
 		a.ph.err = skillsFriendly(err)
 	}
-	a.ph.fails++
-	a.ph.skip = a.pollSkips(a.ph.fails)
+	a.backOff(&a.ph.wait)
 }
 
 func (a *App) RetryPhone() {
@@ -258,8 +257,7 @@ func (a *App) pollPhone() {
 	a.ph.tick++
 	switch {
 	case a.ph.stale != "" || a.ph.err != "":
-		if a.ph.skip > 0 {
-			a.ph.skip--
+		if a.waiting(a.ph.wait) {
 			return
 		}
 		a.loadPhone()

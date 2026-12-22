@@ -82,6 +82,24 @@ func goldenServer(t *testing.T) (*httptest.Server, *[]string) {
 	return srv, &paths
 }
 
+type deadlineRecorder map[string]time.Duration
+
+func (d deadlineRecorder) RoundTrip(r *http.Request) (*http.Response, error) {
+	if at, ok := r.Context().Deadline(); ok {
+		d[r.URL.Path] = time.Until(at)
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func (d deadlineRecorder) atLeast(t *testing.T, wait time.Duration, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		if got := d["/"+fleetID+"/api/v1"+path]; got < wait {
+			t.Fatalf("the client gives %s %v, want at least %v", path, got, wait)
+		}
+	}
+}
+
 func goldenClient(t *testing.T, base string) *desktop.HTTPClient {
 	t.Helper()
 	return &desktop.HTTPClient{
@@ -902,6 +920,8 @@ func TestHTTPClientReportsAnAcceptedMessageWithoutATimeline(t *testing.T) {
 func TestHTTPClientPostsSupervisorControls(t *testing.T) {
 	srv, m := mutationServer(t)
 	c := goldenClient(t, srv.URL)
+	waits := deadlineRecorder{}
+	c.HTTP = &http.Client{Timeout: 10 * time.Second, Transport: waits}
 	ctx := context.Background()
 	ctl, err := c.Supervise(ctx, fleetID, "stop", "s1")
 	if err != nil {
@@ -918,6 +938,7 @@ func TestHTTPClientPostsSupervisorControls(t *testing.T) {
 	if ctl.Stale || ctl.Status.Supervisor == nil {
 		t.Fatalf("control = %+v", ctl)
 	}
+	waits.atLeast(t, time.Minute, "/supervisor/stop", "/supervisor/keys")
 	m.mu.Lock()
 	body, csrf, paths := m.body, append([]string(nil), m.csrf...), append([]string(nil), m.paths...)
 	m.mu.Unlock()
@@ -963,6 +984,8 @@ func TestHTTPClientReadsTheModelList(t *testing.T) {
 func TestHTTPClientStartsWithAChoiceSwitchesAndRefreshes(t *testing.T) {
 	srv, m := mutationServer(t)
 	c := goldenClient(t, srv.URL)
+	waits := deadlineRecorder{}
+	c.HTTP = &http.Client{Timeout: 10 * time.Second, Transport: waits}
 	ctx := context.Background()
 
 	start, err := c.StartWith(ctx, fleetID, "claude", "opus", "high")
@@ -993,9 +1016,14 @@ func TestHTTPClientStartsWithAChoiceSwitchesAndRefreshes(t *testing.T) {
 		t.Fatalf("switch body = %q", body)
 	}
 
+	waits.atLeast(t, time.Minute, "/supervisor/start", "/supervisor/switch")
+
 	ref, err := c.RefreshModels(ctx, fleetID, "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := waits["/"+fleetID+"/api/v1/models/refresh"]; got <= 0 || got > 10*time.Second {
+		t.Fatalf("the client gives a model refresh %v, want its own 10s", got)
 	}
 	if ref.Receipt != "Refreshing models…" || ref.Models.Current != "claude" {
 		t.Fatalf("refresh = %+v", ref)

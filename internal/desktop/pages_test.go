@@ -777,7 +777,7 @@ func TestAFailingPageReadBacksOffOn304PollsUntilItSucceeds(t *testing.T) {
 	model := &failingReportRead{ReadModel: &notModifiedPoll{ReadModel: f}, fails: 100}
 	app := reportPageApp(t, model)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	tt := newTesterAt(app, 1100, 900)
 	readAt := func(polls int) []int {
 		var at []int
@@ -882,7 +882,7 @@ func TestAPollErrorOrASkippedPollDoesNotSpendThe304Retry(t *testing.T) {
 	model := &failingReportRead{ReadModel: poll, fails: 1}
 	app := reportPageApp(t, model)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	tt := newTesterAt(app, 1100, 900)
 	app.OpenRef("a1")
 	tt.Frame()
