@@ -2,10 +2,12 @@ package state
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -23,15 +25,16 @@ type Runner struct {
 	LastSeen string
 	Version  string
 	State    string
+	Through  int64
 }
 
 func (r Runner) detail() string { return strconv.FormatInt(r.ID, 10) + " " + r.Name }
 
-const runnerSelect = `SELECT id, name, device, last_seen, version, state FROM runner`
+const runnerSelect = `SELECT id, name, device, last_seen, version, state, through FROM runner`
 
 func scanRunner(row scanner) (Runner, error) {
 	var r Runner
-	return r, row.Scan(&r.ID, &r.Name, &r.Device, &r.LastSeen, &r.Version, &r.State)
+	return r, row.Scan(&r.ID, &r.Name, &r.Device, &r.LastSeen, &r.Version, &r.State, &r.Through)
 }
 
 func ValidRunnerName(s string) bool {
@@ -54,9 +57,12 @@ func getRunner(tx *sql.Tx, where string, arg any) (Runner, error) {
 	return r, err
 }
 
-func (s *Store) AddRunner(ctx context.Context, name, secretHash string) (Runner, error) {
+func (s *Store) AddRunner(ctx context.Context, name, login, secretHash string) (Runner, error) {
 	if !ValidRunnerName(name) {
 		return Runner{}, fmt.Errorf("%w: a runner name is 1 to %d lowercase letters, digits, - or _", ErrInvalid, MaxRunnerName)
+	}
+	if !strings.HasPrefix(login, "iroh:") || len(login) > 254 {
+		return Runner{}, fmt.Errorf("%w: a runner is bound to the peer ID it paired from", ErrInvalid)
 	}
 	if len(secretHash) != 64 {
 		return Runner{}, fmt.Errorf("%w: a device secret is stored as a 64-character hash", ErrInvalid)
@@ -64,7 +70,7 @@ func (s *Store) AddRunner(ctx context.Context, name, secretHash string) (Runner,
 	r := Runner{Name: name, State: RunnerPaired}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		now := s.stamp()
-		if err := tx.QueryRow(`INSERT INTO device(name, secret_hash, paired_at, kind) VALUES (?, ?, ?, ?) RETURNING id`, name, secretHash, now, DeviceRunner).Scan(&r.Device); err != nil {
+		if err := tx.QueryRow(`INSERT INTO device(name, login, secret_hash, paired_at, kind) VALUES (?, ?, ?, ?, ?) RETURNING id`, name, login, secretHash, now, DeviceRunner).Scan(&r.Device); err != nil {
 			return err
 		}
 		err := tx.QueryRow(`INSERT INTO runner(name, device) VALUES (?, ?) RETURNING id`, name, r.Device).Scan(&r.ID)
@@ -128,10 +134,15 @@ func (s *Store) SetRunnerState(ctx context.Context, id int64, state, version str
 		if version == "" {
 			version = r.Version
 		}
-		if r.State == state && r.Version == version {
-			return nil
-		}
 		now := s.stamp()
+		if r.State == state && r.Version == version {
+			if state != RunnerConnected {
+				return nil
+			}
+			r.LastSeen = now
+			_, err := tx.Exec(`UPDATE runner SET last_seen = ? WHERE id = ?`, now, id)
+			return err
+		}
 		seen := r.LastSeen
 		if state == RunnerConnected {
 			seen = now
@@ -163,6 +174,9 @@ func (s *Store) RemoveRunner(ctx context.Context, id int64) (Runner, error) {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		if _, err := tx.Exec(`DELETE FROM runner_order WHERE runner = ?`, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM runner WHERE id = ?`, id); err != nil {
 			return err
 		}
@@ -175,4 +189,21 @@ func (s *Store) RemoveRunner(ctx context.Context, id int64) (Runner, error) {
 		return Runner{}, err
 	}
 	return r, nil
+}
+
+func (s *Store) RunnerWithSecret(ctx context.Context, deviceID int64, secretHash string) (Runner, string, bool, error) {
+	var stored, login string
+	var r Runner
+	err := s.db.QueryRowContext(ctx, `SELECT d.secret_hash, d.login, r.id, r.name, r.device, r.last_seen, r.version, r.state, r.through FROM runner r JOIN device d ON d.id = r.device WHERE d.id = ? AND d.kind = 'runner'`, deviceID).
+		Scan(&stored, &login, &r.ID, &r.Name, &r.Device, &r.LastSeen, &r.Version, &r.State, &r.Through)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Runner{}, "", false, nil
+	}
+	if err != nil {
+		return Runner{}, "", false, err
+	}
+	if subtle.ConstantTimeCompare([]byte(stored), []byte(secretHash)) != 1 {
+		return Runner{}, "", false, nil
+	}
+	return r, login, true, nil
 }

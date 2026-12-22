@@ -1,0 +1,576 @@
+package board
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/atqamz/hand/internal/sidecar"
+	"github.com/atqamz/hand/internal/state"
+)
+
+const (
+	runnerPrefix       = apiPrefix + "/runner"
+	runnerVersionHead  = "X-Hand-Version"
+	runnerThroughHead  = "X-Hand-Through"
+	runnerBatchBytes   = 1 << 20
+	runnerPairBytes    = 4096
+	runnerVersionLimit = 64
+)
+
+type RunnerProver interface {
+	RunnerSession(r *http.Request) bool
+	RunnerGone(r *http.Request) bool
+}
+
+type runnerSession struct {
+	Runner state.Runner
+	hash   string
+}
+
+type runnerKey struct{}
+
+type APIRunnerLink struct {
+	Link      string `json:"link"`
+	ExpiresAt string `json:"expires_at"`
+	Host      string `json:"host"`
+}
+
+type APIRunnerPaired struct {
+	Runner      string `json:"runner"`
+	Fleet       string `json:"fleet"`
+	FleetName   string `json:"fleet_name"`
+	CookieName  string `json:"cookie_name"`
+	CookieValue string `json:"cookie_value"`
+	Version     string `json:"version"`
+}
+
+type APIRunner struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Version     string `json:"version,omitempty"`
+	LastSeen    string `json:"last_seen,omitempty"`
+	Through     int64  `json:"through"`
+	OpenOrders  int    `json:"open_orders"`
+	NeedsUpdate bool   `json:"needs_update,omitempty"`
+}
+
+type APIRunners struct {
+	Runners []APIRunner `json:"runners"`
+	Host    string      `json:"host"`
+}
+
+type APIRunnerHello struct {
+	Version int      `json:"version"`
+	Host    string   `json:"host"`
+	Fleet   APIFleet `json:"fleet"`
+	Runner  string   `json:"runner"`
+	Through int64    `json:"through"`
+	BeatMS  int64    `json:"beat_ms"`
+	Now     string   `json:"now"`
+}
+
+type APIRunnerOrder struct {
+	ID        string          `json:"id"`
+	Kind      string          `json:"kind"`
+	Body      json.RawMessage `json:"body"`
+	CreatedAt string          `json:"created_at"`
+}
+
+type APIRunnerResult struct {
+	Order    string          `json:"order"`
+	Recorded bool            `json:"recorded"`
+	Result   json.RawMessage `json:"result"`
+}
+
+type APIRunnerRejected struct {
+	Seq    int64  `json:"seq"`
+	Reason string `json:"reason"`
+}
+
+type APIRunnerBatch struct {
+	Through  int64               `json:"through"`
+	Kept     int64               `json:"kept"`
+	Applied  int                 `json:"applied"`
+	Rejected []APIRunnerRejected `json:"rejected"`
+}
+
+type apiRunnerItem struct {
+	Seq     int64  `json:"seq"`
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Task    int64  `json:"task"`
+	Detail  string `json:"detail"`
+	Attempt int64  `json:"attempt"`
+	Status  string `json:"status"`
+	Body    string `json:"body"`
+	Next    string `json:"next"`
+}
+
+type apiRunnerBatchBody struct {
+	Items []apiRunnerItem `json:"items"`
+}
+
+type apiRunnerResultBody struct {
+	Result json.RawMessage `json:"result"`
+}
+
+func runnerCookieName(id string, https bool) string {
+	name := runnerCookie
+	if id != "" {
+		name += "_" + id
+	}
+	if https {
+		return hostCookie + name
+	}
+	return name
+}
+
+func (b *Board) runnerCookieFor(r *http.Request) string {
+	return runnerCookieName(b.fleetID(), secure(r))
+}
+
+func runnerPath(path string) bool {
+	return strings.HasPrefix(path, runnerPrefix+"/")
+}
+
+func (b *Board) build() string {
+	if b.o.Version == "" {
+		return "unknown"
+	}
+	return b.o.Version
+}
+
+func (b *Board) runnerIdentify(r *http.Request) (runnerSession, sessionFault) {
+	c, err := r.Cookie(b.runnerCookieFor(r))
+	if err != nil {
+		return runnerSession{}, noSession
+	}
+	idText, secret, ok := strings.Cut(c.Value, ".")
+	id, err := strconv.ParseInt(idText, 10, 64)
+	if !ok || err != nil || id < 1 || len(secret) != 64 {
+		return runnerSession{}, companionGone
+	}
+	hash := b.secretHash(secret)
+	rn, login, ok, err := b.st.RunnerWithSecret(r.Context(), id, hash)
+	if err != nil {
+		return runnerSession{}, companionFailed
+	}
+	if !ok {
+		return runnerSession{}, companionGone
+	}
+	if login == "" || subtle.ConstantTimeCompare([]byte(login), []byte(deviceLogin(r))) != 1 {
+		return runnerSession{}, companionOther
+	}
+	return runnerSession{Runner: rn, hash: hash}, signedIn
+}
+
+func (b *Board) RunnerSession(r *http.Request) bool {
+	_, fault := b.runnerIdentify(r)
+	return fault == signedIn
+}
+
+func (b *Board) RunnerGone(r *http.Request) bool {
+	_, fault := b.runnerIdentify(r)
+	return fault == companionGone
+}
+
+func runnerGoneText() string {
+	return "This runner is no longer paired with this fleet. Run `hand runner link` on the host, then `hand runner join` here."
+}
+
+func runnerOf(ctx context.Context) runnerSession {
+	s, _ := ctx.Value(runnerKey{}).(runnerSession)
+	return s
+}
+
+func apiRunnerTakes(r *http.Request) (known, allowed bool) {
+	p := strings.TrimPrefix(r.URL.Path, apiPrefix)
+	method := r.Method
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	for _, rt := range apiRoutes {
+		if !apiRouteMatch(rt.path, p) {
+			continue
+		}
+		known = true
+		if rt.method == method {
+			allowed = true
+		}
+	}
+	return known, allowed
+}
+
+func (b *Board) apiServeRunner(w http.ResponseWriter, r *http.Request) {
+	if known, allowed := apiRunnerTakes(r); known && !allowed {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			b.apiUnknown(w, r)
+			return
+		}
+		w.Header().Set("Allow", apiAllow(r))
+		b.apiFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "this runner route takes "+apiAllow(r))
+		return
+	}
+	if peerOf(r) == nil {
+		b.apiFail(w, http.StatusForbidden, "forbidden", "the runner routes answer only to a paired runner on the peer listener")
+		return
+	}
+	rs, fault := b.runnerIdentify(r)
+	if fault != signedIn {
+		if _, host := b.session(r); host == signedIn {
+			b.apiFail(w, http.StatusForbidden, "wrong_kind", "this is a runner route; a Companion or a host session cannot use it")
+			return
+		}
+		switch fault {
+		case companionGone, companionFailed:
+			b.apiFail(w, http.StatusForbidden, "revoked", runnerGoneText())
+		case companionOther:
+			b.apiFail(w, http.StatusForbidden, "forbidden", "this runner was paired on another connection; pair it again with `hand runner link` and `hand runner join`")
+		default:
+			b.apiFail(w, http.StatusUnauthorized, "unauthorized", "this request needs the runner's cookie")
+		}
+		return
+	}
+	if got := r.Header.Get(runnerVersionHead); got != b.build() {
+		b.apiVersionMismatch(w, got)
+		return
+	}
+	r = r.WithContext(context.WithValue(r.Context(), runnerKey{}, rs))
+	markAuthed(w)
+	b.mux.ServeHTTP(w, r)
+}
+
+func (b *Board) apiVersionMismatch(w http.ResponseWriter, got string) {
+	if got == "" || len(got) > runnerVersionLimit || strings.ContainsFunc(got, func(c rune) bool { return !unicode.IsPrint(c) }) {
+		got = "no version"
+	}
+	b.apiFail(w, http.StatusConflict, "needs_update", fmt.Sprintf("this runner is hand %s and the host is hand %s; run `hand update` on the older one so both run the same build", got, b.build()))
+}
+
+func (b *Board) apiRunnerPair(w http.ResponseWriter, r *http.Request) {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", "send the pairing request as application/json")
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, runnerPairBytes+1))
+	if err != nil || len(raw) > runnerPairBytes {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", "send one JSON object under 4 KiB")
+		return
+	}
+	var in map[string]*string
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(&in); err != nil || len(in) != 3 || in["code"] == nil || in["name"] == nil || in["version"] == nil {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", "send a JSON object with exactly code, name and version, all strings")
+		return
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", "send one JSON object with code, name and version")
+		return
+	}
+	name := *in["name"]
+	if !state.ValidRunnerName(name) {
+		b.apiFail(w, http.StatusBadRequest, "bad_name", "a runner's name is 1 to 40 lowercase letters, digits, dashes or underscores")
+		return
+	}
+	if got := *in["version"]; got != b.build() {
+		b.apiVersionMismatch(w, got)
+		return
+	}
+	ctx := r.Context()
+	f, err := b.st.Fleet(ctx)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	if _, err := b.st.RunnerNamed(ctx, name); err == nil {
+		b.apiFail(w, http.StatusConflict, "conflict", "a runner called "+name+" is already paired with this fleet; choose another name")
+		return
+	} else if !errors.Is(err, state.ErrNotFound) {
+		b.apiFailErr(w, err)
+		return
+	}
+	res, set := b.redeemKind(remote(r), *in["code"], kindRunner, b.now())
+	if res != pairOK {
+		x := pairFailure[res]
+		b.apiFail(w, x.status, x.code, x.text)
+		return
+	}
+	if !slices.Contains(set, b.fleetID()) {
+		b.apiFail(w, http.StatusForbidden, "forbidden", "this pairing code does not name this fleet")
+		return
+	}
+	secret := randomText(32)
+	rn, err := b.st.AddRunner(context.WithoutCancel(ctx), name, deviceLogin(r), b.secretHash(secret))
+	if err != nil {
+		if errors.Is(err, state.ErrConflict) || errors.Is(err, state.ErrInvalid) || errors.Is(err, state.ErrNotFound) {
+			b.apiFail(w, http.StatusConflict, "conflict", "the runner could not be paired and the code is spent; run `hand runner link` again")
+			return
+		}
+		b.apiFailErr(w, err)
+		return
+	}
+	b.apiOK(w, f, "", APIRunnerPaired{
+		Runner:      rn.Name,
+		Fleet:       f.ID,
+		FleetName:   f.Name,
+		CookieName:  runnerCookieName(f.ID, false),
+		CookieValue: strconv.FormatInt(rn.Device, 10) + "." + secret,
+		Version:     b.build(),
+	})
+}
+
+func (b *Board) apiRunnerHostOnly(w http.ResponseWriter, r *http.Request) bool {
+	if s, _ := r.Context().Value(sessionKey{}).(session); s.Device != nil {
+		b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot manage runners; use the host's session")
+		return false
+	}
+	return true
+}
+
+func (b *Board) apiRunnersLink(w http.ResponseWriter, r *http.Request) {
+	if !b.apiCSRF(w, r) || !b.apiRunnerHostOnly(w, r) {
+		return
+	}
+	var in struct{}
+	if !b.apiObjectStrict(w, r, &in, "send nothing, or an empty JSON object", true) {
+		return
+	}
+	st := b.irohStatus()
+	if st.State != sidecar.Ready || st.ID == "" || st.Relay == "" || st.Relay == "none" {
+		b.apiFail(w, http.StatusConflict, "conflict", "Runner access over iroh is not ready with a relay, so a runner cannot reach this host yet. Start the Board with `--iroh`.")
+		return
+	}
+	if _, err := runnerLink(st.ID, st.Relay, b.fleetID(), "K7QM3XRD2P"); err != nil {
+		b.apiFail(w, http.StatusInternalServerError, "internal", "This host cannot show a pairing link: its iroh relay address does not fit one.")
+		return
+	}
+	f, err := b.st.Fleet(r.Context())
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	code, until := b.mintKind(b.now(), kindRunner, []string{b.fleetID()})
+	link, err := runnerLink(st.ID, st.Relay, b.fleetID(), code)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	b.apiOK(w, f, "", APIRunnerLink{Link: link, ExpiresAt: apiClock(until), Host: st.ID})
+}
+
+func RunnersData(ctx context.Context, st *state.Store, build, host string) (APIRunners, error) {
+	list, err := st.Runners(ctx)
+	if err != nil {
+		return APIRunners{}, err
+	}
+	out := APIRunners{Runners: make([]APIRunner, 0, len(list)), Host: host}
+	for _, rn := range list {
+		orders, err := st.OpenOrders(ctx, rn.ID)
+		if err != nil {
+			return APIRunners{}, err
+		}
+		out.Runners = append(out.Runners, APIRunner{
+			ID:          rn.ID,
+			Name:        rn.Name,
+			State:       rn.State,
+			Version:     rn.Version,
+			LastSeen:    rn.LastSeen,
+			Through:     rn.Through,
+			OpenOrders:  len(orders),
+			NeedsUpdate: rn.Version != "" && rn.Version != build,
+		})
+	}
+	return out, nil
+}
+
+func (b *Board) apiRunners(w http.ResponseWriter, r *http.Request) {
+	if !b.apiRunnerHostOnly(w, r) {
+		return
+	}
+	f, since, ok := b.apiSince(w, r)
+	if !ok {
+		return
+	}
+	v, err := RunnersData(r.Context(), b.st, b.build(), b.irohStatus().ID)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	b.apiOK(w, f, since, v)
+}
+
+func (b *Board) runnerSeen(ctx context.Context, rs runnerSession, r *http.Request) {
+	_, _ = b.st.SetRunnerState(ctx, rs.Runner.ID, state.RunnerConnected, r.Header.Get(runnerVersionHead))
+}
+
+func orderEvent(o state.Order) APIRunnerOrder {
+	body := json.RawMessage(o.Body)
+	if !json.Valid(body) {
+		body = json.RawMessage("{}")
+	}
+	return APIRunnerOrder{ID: state.OrderRef(o.ID), Kind: o.Kind, Body: body, CreatedAt: o.CreatedAt}
+}
+
+func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rs := runnerOf(ctx)
+	f, err := b.st.Fleet(ctx)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodHead {
+		return
+	}
+	b.runnerSeen(ctx, rs, r)
+	deadline := func() { _ = rc.SetWriteDeadline(time.Now().Add(2 * b.o.Beat)) }
+	write := func(name string, data any) error {
+		deadline()
+		raw, err := json.Marshal(data)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
+		return err
+	}
+	hello := APIRunnerHello{Version: apiVersion, Host: b.build(), Fleet: APIFleet{ID: f.ID, Name: f.Name}, Runner: rs.Runner.Name, Through: rs.Runner.Through, BeatMS: b.o.Beat.Milliseconds(), Now: b.now().UTC().Format(time.RFC3339Nano)}
+	if write("hello", hello) != nil || rc.Flush() != nil {
+		return
+	}
+	tick := time.NewTicker(b.o.Tick)
+	defer tick.Stop()
+	sent := map[int64]bool{}
+	wrote := time.Now()
+	for {
+		if _, _, ok, err := b.st.RunnerWithSecret(ctx, rs.Runner.Device, rs.hash); err != nil || !ok {
+			return
+		}
+		orders, err := b.st.OpenOrders(ctx, rs.Runner.ID)
+		if err != nil {
+			return
+		}
+		for _, o := range orders {
+			if sent[o.ID] {
+				continue
+			}
+			if write("order", orderEvent(o)) != nil {
+				return
+			}
+			sent[o.ID] = true
+			wrote = time.Now()
+		}
+		if rc.Flush() != nil {
+			return
+		}
+		if time.Since(wrote) >= b.o.Beat {
+			deadline()
+			if _, err := io.WriteString(w, "event: beat\ndata:\n\n"); err != nil || rc.Flush() != nil {
+				return
+			}
+			wrote = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (b *Board) apiRunnerResult(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rs := runnerOf(ctx)
+	id, err := pathID(r, "o")
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	const bad = "send one JSON object with result, itself a JSON object"
+	var in apiRunnerResultBody
+	if !b.apiObjectStrict(w, r, &in, bad, true) {
+		return
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(in.Result, &obj) != nil || obj == nil {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", bad)
+		return
+	}
+	var compact bytes.Buffer
+	if json.Compact(&compact, in.Result) != nil || compact.Len() > state.MaxOrderAnswer {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("a result is under %d bytes", state.MaxOrderAnswer))
+		return
+	}
+	f, err := b.st.Fleet(ctx)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	o, first, err := b.st.AnswerOrder(ctx, rs.Runner.ID, id, compact.String())
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	b.apiOK(w, f, "", APIRunnerResult{Order: state.OrderRef(o.ID), Recorded: first, Result: json.RawMessage(o.Answer)})
+}
+
+func (b *Board) apiRunnerBatch(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rs := runnerOf(ctx)
+	const bad = "send one JSON object with items, a list of at most 500 items"
+	raw, err := io.ReadAll(io.LimitReader(r.Body, runnerBatchBytes+1))
+	if err != nil || len(raw) > runnerBatchBytes {
+		b.apiFail(w, http.StatusRequestEntityTooLarge, "too_large", "a batch is under 1 MiB")
+		return
+	}
+	var in apiRunnerBatchBody
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil || len(in.Items) > state.MaxRunnerBatch {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", bad)
+		return
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", bad)
+		return
+	}
+	items := make([]state.RunnerItem, len(in.Items))
+	for i, it := range in.Items {
+		items[i] = state.RunnerItem{Seq: it.Seq, Kind: it.Kind, Name: it.Name, Task: it.Task, Detail: it.Detail, Attempt: it.Attempt, Status: it.Status, Body: it.Body, Next: it.Next}
+	}
+	f, err := b.st.Fleet(ctx)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	res, err := b.st.ApplyRunnerBatch(ctx, rs.Runner.ID, items)
+	if errors.Is(err, state.ErrGap) {
+		w.Header().Set(runnerThroughHead, strconv.FormatInt(res.Through, 10))
+		b.apiFail(w, http.StatusConflict, "gap", fmt.Sprintf("the host holds this runner's batches through %d and kept %d; send from %d on", res.Through, res.Kept, res.Through+1))
+		return
+	}
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	out := APIRunnerBatch{Through: res.Through, Kept: res.Kept, Applied: res.Applied, Rejected: make([]APIRunnerRejected, 0, len(res.Rejected))}
+	for _, x := range res.Rejected {
+		out.Rejected = append(out.Rejected, APIRunnerRejected{Seq: x.Seq, Reason: x.Reason})
+	}
+	b.apiOK(w, f, "", out)
+}
