@@ -457,7 +457,8 @@ func repairWorktrees(ctx context.Context, st *state.Store) (skipped []string, le
 		repair := []string{"worktree", "repair"}
 		for _, a := range byRepo[p.Repo] {
 			lost, err := lostWorktree(ctx, g, a.Worktree)
-			if lost || errors.Is(err, state.ErrConflict) {
+			var busy gitcfg.BusyError
+			if lost || errors.Is(err, state.ErrConflict) && !errors.As(err, &busy) {
 				left = append(left, a)
 				continue
 			}

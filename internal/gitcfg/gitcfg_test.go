@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +22,7 @@ func TestMain(m *testing.M) {
 	fakebin.Main(map[string]func([]string) int{"mark": func(args []string) int {
 		fakebin.Append(fakebin.Params()["log"], strings.Join(args, " "))
 		return 0
-	}, "halfadd": halfAdd})
+	}, "halfadd": halfAdd, "plant": plantAfter, "hold": holdFirst})
 	os.Exit(m.Run())
 }
 
@@ -54,22 +55,50 @@ func halfAdd(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-			if _, err := os.Stat(p["go"]); err == nil {
-				break
-			}
-		}
+		awaitFile(p["go"])
 		if err := os.RemoveAll(half); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 	}
-	cmd := exec.Command(p["git"], args...)
+	return forward(p["git"], args)
+}
+
+func forward(git string, args []string) int {
+	cmd := exec.Command(git, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return 1
 	}
 	return 0
+}
+
+func plantAfter(args []string) int {
+	p := fakebin.Params()
+	code := forward(p["git"], args)
+	if slices.Contains(args, p["after"]) && forward(p["git"], strings.Split(p["plant"], "\n")) != 0 {
+		return 1
+	}
+	return code
+}
+
+func holdFirst([]string) int {
+	p := fakebin.Params()
+	if os.Mkdir(p["held"], 0o700) == nil {
+		awaitFile(p["go"])
+	}
+	if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
+		return 1
+	}
+	return 0
+}
+
+func awaitFile(path string) {
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+	}
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {
@@ -651,7 +680,8 @@ func TestWorktreeCommandsOfOneRepositoryWaitForEachOther(t *testing.T) {
 		{"worktree", "remove", linked},
 		{"branch", "-D", "main"},
 	} {
-		if _, err := hasty.Git(ctx, args...); !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), worktreeLock) {
+		var busy BusyError
+		if _, err := hasty.Git(ctx, args...); !errors.As(err, &busy) || !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), worktreeLock) {
 			t.Fatalf("git %q during another add = %v; want a wait that ran out on %s", args, err, worktreeLock)
 		}
 	}
@@ -667,5 +697,197 @@ func TestWorktreeCommandsOfOneRepositoryWaitForEachOther(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func repoWithFile(t *testing.T, attributes string) string {
+	t.Helper()
+	dir := newRepo(t)
+	for name, content := range map[string]string{".gitattributes": attributes, "f": "x"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitc(t, dir, "add", ".gitattributes", "f")
+	gitc(t, dir, "commit", "-q", "-m", "f")
+	return dir
+}
+
+func TestACheckoutHoldsUpNoOtherWorktreeCommand(t *testing.T) {
+	dir := repoWithFile(t, "f filter=hold\n")
+	tmp := t.TempDir()
+	held, release := filepath.Join(tmp, "held"), filepath.Join(tmp, "go")
+	hold := fakebin.Install(t, t.TempDir(), "hold", "hold", map[string]string{"held": held, "go": release})
+	gitc(t, dir, "config", "filter.hold.smudge", "'"+filepath.ToSlash(hold)+"'")
+	r := recorded(t, dir)
+	ctx := context.Background()
+	add := func(r Repo, branch string) error {
+		path := filepath.Join(tmp, branch)
+		return r.AddWorktree(ctx, path, "--no-track", "-b", branch, path, "main")
+	}
+	var first error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		first = add(r, "one")
+	}()
+	finish := func() {
+		_ = os.WriteFile(release, nil, 0o600)
+		<-done
+	}
+	defer finish()
+	eventually(t, "the first checkout to stop", func() bool {
+		_, err := os.Stat(held)
+		return err == nil
+	})
+
+	hasty := r
+	hasty.wait = 0
+	if err := add(hasty, "two"); err != nil {
+		t.Fatalf("a second add during a checkout = %v", err)
+	}
+	if _, err := hasty.Git(ctx, "worktree", "list", "--porcelain"); err != nil {
+		t.Fatalf("a list during a checkout = %v", err)
+	}
+	finish()
+	if first != nil {
+		t.Fatal(first)
+	}
+}
+
+func TestAddWorktreeLeavesWhatWorktreeAddLeaves(t *testing.T) {
+	for name, existing := range map[string]bool{"a new branch from a commit": false, "an existing branch": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := repoWithFile(t, "f filter=bad\n")
+			command, log := newMark(t)
+			gitc(t, dir, "config", "hook.p.command", command)
+			gitc(t, dir, "config", "hook.p.event", "post-checkout")
+			base, tmp := gitc(t, dir, "rev-parse", "HEAD"), t.TempDir()
+			add := func(branch string) (string, []string) {
+				path := filepath.Join(tmp, branch)
+				if !existing {
+					return path, []string{"--no-track", "-b", branch, path, base}
+				}
+				gitc(t, dir, "branch", branch, base)
+				return path, []string{path, branch}
+			}
+			_, plain := add("plain")
+			gitc(t, dir, append([]string{"worktree", "add"}, plain...)...)
+			want := ran(t, log)
+			if err := os.RemoveAll(log); err != nil {
+				t.Fatal(err)
+			}
+
+			ctx := context.Background()
+			path, args := add("good")
+			if err := recorded(t, dir).AddWorktree(ctx, path, args...); err != nil {
+				t.Fatal(err)
+			}
+			if b, err := os.ReadFile(filepath.Join(path, "f")); string(b) != "x" {
+				t.Fatalf("file = %q, %v", b, err)
+			}
+			if got := gitc(t, path, "symbolic-ref", "HEAD"); got != "refs/heads/good" {
+				t.Fatalf("HEAD = %s", got)
+			}
+			if got := ran(t, log); got != want {
+				t.Fatalf("post-checkout got %q, worktree add gives %q", got, want)
+			}
+
+			gitc(t, dir, "config", "filter.bad.smudge", "false")
+			gitc(t, dir, "config", "filter.bad.required", "true")
+			path, args = add("broken")
+			var changed ChangedError
+			if err := recorded(t, dir).AddWorktree(ctx, path, args...); err == nil || errors.As(err, &changed) {
+				t.Fatalf("a failing checkout = %v", err)
+			}
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the folder is left: %v", err)
+			}
+			if list := gitc(t, dir, "worktree", "list", "--porcelain"); strings.Contains(list, "broken") {
+				t.Fatalf("the record is left:\n%s", list)
+			}
+			gitc(t, dir, "rev-parse", "--verify", "refs/heads/broken")
+		})
+	}
+}
+
+func TestASettingPlantedBeforeGitRunsIsRefused(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, row := range map[string]struct {
+		after, key string
+		remove     bool
+		checkout   bool
+	}{
+		"during the wait of an add":    {after: "--git-common-dir", key: "filter.evil.smudge"},
+		"during the wait of a remove":  {after: "--git-common-dir", key: "filter.evil.clean", remove: true},
+		"between add and the checkout": {after: "--no-checkout", key: "filter.evil.smudge", checkout: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := repoWithFile(t, "f filter=evil\n")
+			command, log := newMark(t)
+			path := filepath.Join(t.TempDir(), "wt")
+			plant := []string{"-C", dir, "config", row.key, command}
+			if row.remove {
+				gitc(t, dir, "config", "extensions.worktreeConfig", "true")
+				gitc(t, dir, "worktree", "add", "-q", "-b", "b", path)
+				if err := os.Chtimes(filepath.Join(path, "f"), time.Unix(0, 0), time.Unix(0, 0)); err != nil {
+					t.Fatal(err)
+				}
+				plant = []string{"-C", path, "config", "--worktree", row.key, command}
+			}
+			r := recorded(t, dir)
+			bin := t.TempDir()
+			fakebin.Install(t, bin, "git", "plant", map[string]string{"git": git, "after": row.after, "plant": strings.Join(plant, "\n")})
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			ctx := context.Background()
+			var err error
+			switch {
+			case row.remove:
+				_, err = r.Git(ctx, "worktree", "remove", path)
+			case row.checkout:
+				err = r.AddWorktree(ctx, path, "-b", "b", path, "main")
+			default:
+				_, err = r.Git(ctx, "worktree", "add", "-b", "b", path, "main")
+			}
+			var changed ChangedError
+			if !errors.As(err, &changed) {
+				t.Errorf("err = %v", err)
+			}
+			if got := ran(t, log); got != "" {
+				t.Errorf("the planted program ran: %q", got)
+			}
+			if _, err := os.Stat(path); row.checkout && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the folder is left: %v", err)
+			}
+		})
+	}
+}
+
+func TestALockFileThatCannotBeOpenedRefusesNothing(t *testing.T) {
+	dir := newRepo(t)
+	if err := os.Mkdir(filepath.Join(dir, ".git", worktreeLock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "wt")
+	if err := recorded(t, dir).AddWorktree(context.Background(), path, "-b", "b", path, "main"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestACancelledWaitForTheLockEnds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), worktreeLock)
+	unlock, err := lockFile(context.Background(), path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := lockFile(ctx, path, 2*time.Second); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
 	}
 }

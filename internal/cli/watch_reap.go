@@ -121,7 +121,8 @@ func (w *watcher) reapOne(ctx context.Context, c luvus.Client, terms []luvus.Ter
 		}
 	}
 	if err != nil {
-		if ctx.Err() != nil {
+		var busy gitcfg.BusyError
+		if ctx.Err() != nil || errors.As(err, &busy) {
 			return
 		}
 		reason = "could not check it: " + clipRunes(oneLine(err.Error()), 160)
