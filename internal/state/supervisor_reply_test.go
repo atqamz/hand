@@ -46,7 +46,7 @@ func replyCount(t *testing.T, s *Store) int { return len(replyRows(t, s)) }
 func TestARepliesBatchIsStoredOnceWhateverHowOftenItIsSent(t *testing.T) {
 	s, _, sup := replyStore(t)
 	ctx := context.Background()
-	batch := []Reply{{"2026-11-18T10:00:00Z", 0, "one"}, {"2026-11-18T10:00:00Z", 1, "two"}, {"2026-11-18T10:00:05Z", 0, "three"}}
+	batch := []Reply{{"2026-11-18T10:00:00Z", 0, "one"}, {"2026-11-18T10:00:00Z", 2, ""}, {"2026-11-18T10:00:00Z", 1, "two"}, {"2026-11-18T10:00:05Z", 0, "three"}}
 	if n, err := s.AddSupervisorReplies(ctx, sup.ID, "sess1", batch); err != nil || n != 3 {
 		t.Fatalf("first insert = %d, %v", n, err)
 	}
@@ -166,8 +166,8 @@ func TestABodyOverTheCapIsCutOnARuneBoundaryWithTheCutNamed(t *testing.T) {
 		if _, err := fmt.Sscanf(got[i:], "[… %d bytes cut …]", &cut); err != nil || cut != len(body)-i || got[i:] != fmt.Sprintf("[… %d bytes cut …]", cut) {
 			t.Fatalf("%q: marker %q, kept %d of %d", r, got[i:], i, len(body))
 		}
-		if strings.Trim(got[:i], r) != "" {
-			t.Fatalf("%q: the kept part is not whole runes", r)
+		if got[:i] != strings.Repeat(r, (MaxReplyBody-48)/len(r)) {
+			t.Fatalf("%q: the kept part is %d bytes, not every whole rune under the cap", r, i)
 		}
 	}
 	exact := strings.Repeat("a", MaxReplyBody)
