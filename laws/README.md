@@ -10,7 +10,7 @@ A Bend model of the task, attempt and report rules behind `closable`, three laws
 Run, from the repository root:
 
 ```sh
-python3 -I laws/gen.py && git diff --exit-code laws/
+python3 -I laws/gen.py && git diff --exit-code laws/PROOF.bend
 BEND_NO_TELEMETRY=1 bend laws/PROOF.bend --check-only
 bend laws/oracle.bend -o "$TMPDIR/oracle"
 BEND_ORACLE="$TMPDIR/oracle" go test ./internal/state -run TestBendModelConformance

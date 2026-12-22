@@ -12,7 +12,7 @@ A new feature or a change of behaviour: `docs/spec.md`, from "Core" to the end o
 | `android/` | `android/AGENTS.md`; for a protocol change also `android/CONTRACT.md` |
 | `iroh/`, `internal/sidecar`, `internal/board/peer.go` | `docs/packaging.md`, "`iroh/` and the sidecar" |
 | What `hand update`, `hand uninstall`, an installer or the setup wizard places or removes; the desktop rows of `hand doctor`; the desktop step of `hand update`; any release asset name or stamp; `packaging/`, `.github/windows/`, `internal/launcher`, `internal/uninstall`, `internal/desktopasset` | `docs/packaging.md` |
-| `laws/`, `internal/state/closable.go`, or a report, attempt or task transition it reads | `laws/README.md`, and run its commands |
+| `laws/`, another `laws` path of `.github/scripts/detect-changes.sh`, or a transition `internal/state/closable.go` reads | `laws/README.md`, and run its commands |
 | A Board route or its answer | `docs/api.md` and `docs/board.md` |
 | A row of `hand doctor`, what `hand update` reports, a Board route or its answer | `docs/dogfood/README.md`; change the assertions of `.github/e2e` and `internal/e2eapi` too: they drive a release build on three systems |
 | `skills/`, the report footer, a wake message or the output of `hand orient` | "Texts that agents read" below |
