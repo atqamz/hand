@@ -441,18 +441,18 @@ func TestFleetImportRefusesAFleetPinnedNewerAndWritesNothing(t *testing.T) {
 	}
 }
 
-func onPath(t *testing.T, h *harness, hand string) string {
+func onPath(t *testing.T, h *harness, name, target string) string {
 	t.Helper()
 	bin := t.TempDir()
-	path := filepath.Join(bin, "hand")
+	path := filepath.Join(bin, name)
 	if runtime.GOOS == "windows" {
 		path += ".exe"
 	}
-	if hand == "" {
-		if err := os.WriteFile(path, []byte("the installed hand"), 0o755); err != nil {
+	if target == "" {
+		if err := os.WriteFile(path, []byte("another hand"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	} else if err := os.Symlink(hand, path); err != nil {
+	} else if err := os.Symlink(target, path); err != nil {
 		t.Skip(err)
 	}
 	h.vars["PATH"] = bin + string(os.PathListSeparator) + h.vars["PATH"]
@@ -470,7 +470,7 @@ func TestASourceBuildLeavesAFleetOfTheInstalledHandAsItWas(t *testing.T) {
 	}
 	asOldSchema(t, home, state.SchemaVersion-1)
 	putPin(t, home, cli.Version, state.SchemaVersion-1)
-	installed := onPath(t, h, "")
+	installed := onPath(t, h, "hand", "")
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -523,13 +523,24 @@ func TestASourceBuildLeavesAFleetOfTheInstalledHandAsItWas(t *testing.T) {
 	h.ok("orient")
 	h.cwd = worktree
 	h.ok("report", "add", "--status", "done", "--text", "x")
+
+	h.cwd = scratch
+	onPath(t, h, fileName(self), "")
+	putPin(t, home, cli.Version, state.SchemaVersion)
+	before = snapshotTree(t, home)
+	refused("orient")
+	assertTreeUnchanged(t, before, home)
+}
+
+func fileName(self string) string {
+	return strings.TrimSuffix(filepath.Base(self), ".exe")
 }
 
 func TestTheBoardOfASourceBuildLeavesAFleetOfTheInstalledHandAsItWas(t *testing.T) {
 	h, home, id := initMoveFleet(t)
 	asOldSchema(t, home, state.SchemaVersion-1)
 	putPin(t, home, cli.Version, state.SchemaVersion-1)
-	onPath(t, h, "")
+	onPath(t, h, "hand", "")
 	before := snapshotTree(t, home)
 	base, _ := startBoard(t, h, "127.0.0.1")
 	res, err := http.Get(base + "/" + id + "/proof?nonce=x")
@@ -553,10 +564,14 @@ func TestTheHandsThatStillOpenAnOlderFleet(t *testing.T) {
 		channel string
 		setup   func(*testing.T, *harness)
 	}{
-		"the only hand":              {"source", func(*testing.T, *harness) {}},
-		"the hand on PATH":           {"source", func(t *testing.T, h *harness) { onPath(t, h, self) }},
-		"a stable release on update": {"stable", func(t *testing.T, h *harness) { onPath(t, h, "") }},
-		"an edge release on update":  {"edge", func(t *testing.T, h *harness) { onPath(t, h, "") }},
+		"the only hand":    {"source", func(*testing.T, *harness) {}},
+		"the hand on PATH": {"source", func(t *testing.T, h *harness) { onPath(t, h, "hand", self) }},
+		"on PATH under its own name": {"source", func(t *testing.T, h *harness) {
+			onPath(t, h, "hand", "")
+			onPath(t, h, fileName(self), self)
+		}},
+		"a stable release on update": {"stable", func(t *testing.T, h *harness) { onPath(t, h, "hand", "") }},
+		"an edge release on update":  {"edge", func(t *testing.T, h *harness) { onPath(t, h, "hand", "") }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			asChannel(t, tc.channel)
@@ -574,7 +589,7 @@ func TestTheHandsThatStillOpenAnOlderFleet(t *testing.T) {
 
 func TestASourceBuildKeepsTheFleetsItMadeBesideAnInstalledHand(t *testing.T) {
 	h, home, _ := initMoveFleet(t)
-	onPath(t, h, "")
+	onPath(t, h, "hand", "")
 	moved := filepath.Join(filepath.Dir(home), "moved")
 	if err := os.Rename(home, moved); err != nil {
 		t.Fatal(err)

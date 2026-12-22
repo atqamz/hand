@@ -48,6 +48,9 @@ func (r *runner) strangerRefusal(home string) error {
 	if err != nil || samePlace(installed, self) {
 		return nil
 	}
+	if own, err := harness.LookPath(filepath.Base(self), r.env.Getenv("PATH")); err == nil && samePlace(own, self) {
+		return nil
+	}
 	if p, found, err := fleet.ReadVersion(home); err == nil && found && p == selfPin() {
 		return nil
 	}
