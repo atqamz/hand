@@ -11,7 +11,7 @@ import (
 
 const (
 	bootstrapMax = 4000
-	skillMax     = 16000
+	skillMax     = 14500
 )
 
 func TestInstalledTextsStayWithinTheirBudget(t *testing.T) {

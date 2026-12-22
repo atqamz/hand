@@ -13,6 +13,7 @@ A worker starts with no MCP server unless a default applies. Only `claude` and `
 A set whose `hand.shared` key shares a server runs it once, as a local service that `hand attempt start` starts and every worker with that set uses. It stops by itself after its idle time with no live worker. The worker's config holds the service's URL: `hand attempt show` prints a path under `mcp-run/gen/` and no `mcp_set` on claude, and `mcp: codex overrides (servers a, b)` on codex.
 
 - `hand mcp status` lists the services with their state (`up`, `idle`, `starting`, `failed`, `down`, `stopped`), and `hand doctor` has a row for each.
-- `mcp.down` means the server keeps failing while a worker uses it. Tell the operator and name `mcp-run/NAME.log` for them to read; it can hold a credential, so do not paste it. A worker that reports its MCP tools gone while the state is `down` or `failed` is not a reason to restart it.
-- A start that cannot get the service ready is refused with no attempt or worktree and names `mcp-run/NAME.log`. Report that to the operator and do not edit the set.
+- A worker reports its MCP tools gone: run `hand mcp status` first. While the state is `down` or `failed`, that is not a reason to restart the worker: tell the operator and name `mcp-run/NAME.log` for them to read. The log can hold a credential, so do not open or paste it.
+- A server that keeps failing while a worker uses it raises the alert `mcp.down`. The operator sees it on the Alerts page of Hand Desktop or the Companion app; you get no wake for it.
+- A start that cannot get the service ready is refused with no attempt or worktree and names `mcp-run/NAME.log`. Report that to the operator, leave the log to them and do not edit the set.
 - Run `hand mcp stop NAME` only when the operator asks, because workers attached to it lose its tools at once. `hand update` stops a running service the same way.
