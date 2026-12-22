@@ -38,7 +38,7 @@ In the table:
 | Keys reach an agent whose program has an extension (`codex.exe`) after a process scan | CI, real Luvus, fake `codex.exe` | CI, real Luvus, fake `codex.exe` | CI, real Luvus, fake `codex.exe` |
 | A worker reports through the footer | daily; CI, real harness | CI, real harness | CI, real harness |
 | A 15 KB briefing reaches the real harness unchanged | CI, real harness | CI, real harness | CI, real harness |
-| A wake reaches the supervisor's harness and is answered | CI, real harness | CI, real harness | CI, real harness: Hand presses Enter for Codex and types the text into Claude Code where Luvus will not prompt |
+| A wake reaches the supervisor's harness and is answered | CI, real harness | CI, real harness | CI, real harness: Hand presses Enter for Codex and types the text into Claude Code where Luvus will not prompt; for Codex this holds for the pinned 0.163.0 only, and from 0.174.0 the wake waits ([Windows](install.md#windows)) |
 | Stop a worker | daily; CI, real harness | real Mac (#895), stand-in claude; CI, real harness | CI, real harness |
 | `hand attach` | CI, fake | real Mac (#895), stand-in claude | not run |
 | Start the watcher on demand, and the board keeps watchers alive | daily | real Mac (#895) | CI, fake |
