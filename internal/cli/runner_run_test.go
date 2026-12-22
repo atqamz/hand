@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"io"
 	"net"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/desktop/remote"
@@ -143,7 +145,15 @@ func startRunner(t *testing.T, h *harness) func() string {
 	return log.String
 }
 
-func TestARunnerRunsTheHostsAttemptAndLosesNothingWhenTheConnectionDrops(t *testing.T) {
+type joinedPair struct {
+	host, machine *attemptFixture
+	proxy         *peerProxy
+	checkout      string
+	start         []string
+}
+
+func joinRunner(t *testing.T) joinedPair {
+	t.Helper()
 	host, machine := newAttemptFixture(t), newAttemptFixture(t)
 	tools := host.h.vars["PATH"]
 	fakebin.Install(t, tools, "hand-iroh", "sidecar", map[string]string{"log": filepath.Join(t.TempDir(), "log"), "version": sidecar.Version})
@@ -176,6 +186,14 @@ func TestARunnerRunsTheHostsAttemptAndLosesNothingWhenTheConnectionDrops(t *test
 	})
 	m.in = strings.NewReader("yes\n")
 	m.ok("runner", "join", "--name", "laptop", link)
+	start := []string{"attempt", "start", "--runner", "laptop", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", host.brief, "t1"}
+	return joinedPair{host, machine, proxy, checkout, start}
+}
+
+func TestARunnerRunsTheHostsAttemptAndLosesNothingWhenTheConnectionDrops(t *testing.T) {
+	p := joinRunner(t)
+	host, machine, proxy, checkout, start := p.host, p.machine, p.proxy, p.checkout, p.start
+	m := machine.h
 	if _, errOut, code := m.run("runner", "project", "add", "other-name", checkout); code != 0 {
 		t.Fatalf("project add: %d %s", code, errOut)
 	}
@@ -183,7 +201,6 @@ func TestARunnerRunsTheHostsAttemptAndLosesNothingWhenTheConnectionDrops(t *test
 	connected := func() bool { return strings.Contains(host.h.ok("runner", "list"), "laptop,connected") }
 	eventually(t, connected)
 
-	start := []string{"attempt", "start", "--runner", "laptop", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", host.brief, "t1"}
 	out, errOut, code := host.h.run(start...)
 	if code == 0 || !strings.Contains(errOut, "has no project") {
 		t.Fatalf("a project the runner does not have: code=%d out=%q stderr=%q\n%s", code, out, errOut, log())
@@ -261,4 +278,81 @@ func TestARunnerRunsTheHostsAttemptAndLosesNothingWhenTheConnectionDrops(t *test
 	if _, errOut, code := host.h.run("attempt", "clean", "a2"); code != 3 || !strings.Contains(errOut, "already cleaned") {
 		t.Fatalf("second clean: code=%d stderr=%q", code, errOut)
 	}
+}
+
+func TestARunnerKeepsAnOrderAndItsItemsTogetherAndSurvivesARestoredHost(t *testing.T) {
+	p := joinRunner(t)
+	h, m := p.host.h, p.machine.h
+	log := startRunner(t, m)
+	eventually(t, func() bool { return strings.Contains(h.ok("runner", "list"), "laptop,connected") })
+	cache := filepath.Join(m.vars["SECONDHAND_HOME"], "runner", fleetID(t, h), "home", "hand.db")
+	edit := func(db, query string) {
+		t.Helper()
+		d, err := sql.Open("sqlite", db+"?_pragma=busy_timeout(5000)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		if _, err := d.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	host := func(query string) { t.Helper(); edit(filepath.Join(h.home, "hand.db"), query) }
+	shows := func(attempt, want string) {
+		t.Helper()
+		if show := h.ok("attempt", "show", attempt); !strings.Contains(show, want) {
+			t.Fatalf("%s = %q, want %q\n%s", attempt, show, want, log())
+		}
+	}
+
+	edit(cache, `CREATE TRIGGER cut BEFORE UPDATE OF answer ON order_done WHEN NEW.answer != '' BEGIN SELECT RAISE(ABORT, 'answer cut'); END`)
+	started := make(chan string, 1)
+	go func() {
+		out, errOut, _ := h.run(p.start...)
+		started <- out + errOut
+	}()
+	eventually(t, func() bool { return strings.Count(log(), "answer cut") > 1 })
+	m.ok("runner", "project", "add", "app", p.checkout)
+	edit(cache, `DROP TRIGGER cut`)
+	if out := <-started; !strings.Contains(out, "status: running") {
+		t.Fatalf("start = %q\n%s", out, log())
+	}
+	shows("a1", "status: running")
+
+	h.ok("attempt", "send", "a1", "--text", "one")
+	h.advance(time.Hour)
+	host(`DELETE FROM runner_order WHERE id = 2`)
+	host(`UPDATE sqlite_sequence SET seq = 1 WHERE name = 'runner_order'`)
+	p.proxy.cut(false)
+	h.ok("attempt", "send", "a1", "--text", "two")
+	if sent := p.machine.rt.prompts(); len(sent) != 2 || sent[1] != "two" {
+		t.Fatalf("prompts after a restore = %q\n%s", sent, log())
+	}
+
+	h.ok("attempt", "stop", "a1")
+	host(`UPDATE attempt SET status = 'running', ended_at = '' WHERE id = 1`)
+	h.ok("attempt", "stop", "a1")
+	shows("a1", "status: stopped")
+
+	h.ok("attempt", "clean", "a1")
+	host(`UPDATE attempt SET cleaned_at = '' WHERE id = 1`)
+	h.ok("attempt", "clean", "a1")
+	if _, errOut, code := h.run("attempt", "clean", "a1"); code != 3 || !strings.Contains(errOut, "already cleaned") {
+		t.Fatalf("the host did not record the clean: code=%d stderr=%q", code, errOut)
+	}
+
+	host(`INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, pid, start_marker, created_at, runner_id)
+		SELECT 9, task_id, harness, model, effort, argv, '', '', 'running', 0, '', created_at, runner_id FROM attempt WHERE id = 1`)
+	h.ok("attempt", "stop", "a9")
+	shows("a9", "status: interrupted")
+
+	h.advance(time.Hour)
+	host(`DELETE FROM attempt`)
+	host(`DELETE FROM runner_order`)
+	host(`UPDATE sqlite_sequence SET seq = 0 WHERE name = 'runner_order'`)
+	p.proxy.cut(false)
+	if _, errOut, code := h.run(p.start...); code == 0 || !strings.Contains(errOut, "already has another attempt a1") {
+		t.Fatalf("a reused attempt number: code=%d stderr=%q\n%s", code, errOut, log())
+	}
+	shows("a1", "status: failed")
 }

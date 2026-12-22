@@ -28,6 +28,8 @@ const (
 	runnerListUsage = "usage: hand runner list"
 )
 
+const runnerWarning = "The host can make this machine do almost anything your user can do. The project list chooses where a worker starts; it does not confine it. Join only a host you trust as you would trust a shell on this machine."
+
 var runnerCommands = map[string]handler{
 	"link":    cmdRunnerLink,
 	"list":    cmdRunnerList,
@@ -176,7 +178,7 @@ func cmdRunnerJoin(r *runner, args []string) error {
 	if err := runnerpkg.CheckHost(dir, link.Host); err != nil {
 		return err
 	}
-	fmt.Fprintf(r.env.Stderr, "Pair this machine as runner %q with the host %s (fleet %s)?\nType yes to continue: ", *name, link.Host, link.Fleet)
+	fmt.Fprintf(r.env.Stderr, "%s\nPair this machine as runner %q with the host %s (fleet %s)?\nType yes to continue: ", runnerWarning, *name, link.Host, link.Fleet)
 	answer, _ := in.ReadString('\n')
 	if strings.TrimSpace(answer) != "yes" {
 		return errors.New("not confirmed: nothing was paired")

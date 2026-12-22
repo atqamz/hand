@@ -21,7 +21,7 @@ func (orderWork) Items(context.Context) ([]state.RunnerItem, error) { return nil
 func (orderWork) Trim(context.Context, int64) error                 { return nil }
 func (orderWork) Rebase(context.Context, int64) error               { return nil }
 
-func (w orderWork) Order(ctx context.Context, _ int64, _ string, _ []byte) ([]byte, error) {
+func (w orderWork) Order(ctx context.Context, _ int64, _, _ string, _ []byte) ([]byte, error) {
 	w.stop()
 	w.got <- ctx.Err()
 	return []byte(`{}`), nil

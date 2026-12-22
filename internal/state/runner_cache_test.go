@@ -72,7 +72,9 @@ func TestTheRunnerCacheQueuesEachChangeOnceAndFollowsTheHostsWatermark(t *testin
 		{func() error { return cache.Rebase(ctx, 0) }, "1 ended, 2 cleaned"},
 		{func() error { return cache.Trim(ctx, 2) }, ""},
 		{func() error { return cache.Rebase(ctx, 2) }, ""},
-		{func() error { return cache.Refuse(ctx, 8, "no project") }, "3 ended"},
+		{func() error {
+			return cache.FinishOrder(ctx, 1, "{}", RunnerItem{Kind: "ended", Attempt: 8, Status: AttemptFailed, Detail: "no project"})
+		}, "3 ended"},
 	} {
 		if err := c.do(); err != nil {
 			t.Fatal(err)

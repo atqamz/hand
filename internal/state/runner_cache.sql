@@ -17,5 +17,11 @@ CREATE TABLE outbox (
 
 CREATE TABLE order_done (
     id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
     answer TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE start_order (
+    attempt INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL
 ) STRICT;

@@ -58,71 +58,73 @@ type cached struct {
 }
 
 func (s *Store) Collect(ctx context.Context) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		var last, report int64
-		if err := tx.QueryRow(`SELECT last, report FROM cache`).Scan(&last, &report); err != nil {
-			return err
-		}
-		rows, err := tx.Query(`SELECT a.id, a.status, a.reason, a.cleaned_at, COALESCE(c.status, ?), COALESCE(c.cleaned, 0)
+	return s.tx(ctx, s.collect)
+}
+
+func (s *Store) collect(tx *sql.Tx) error {
+	var last, report int64
+	if err := tx.QueryRow(`SELECT last, report FROM cache`).Scan(&last, &report); err != nil {
+		return err
+	}
+	rows, err := tx.Query(`SELECT a.id, a.status, a.reason, a.cleaned_at, COALESCE(c.status, ?), COALESCE(c.cleaned, 0)
 			FROM attempt a LEFT JOIN cache_attempt c ON c.id = a.id
 			WHERE c.id IS NULL OR c.status != a.status OR c.cleaned != (a.cleaned_at != '') ORDER BY a.id`, AttemptLaunching)
-		if err != nil {
-			return err
-		}
-		var changed []cached
-		for rows.Next() {
-			var c cached
-			if err := rows.Scan(&c.ID, &c.Status, &c.Reason, &c.CleanedAt, &c.sent, &c.sentCleaned); err != nil {
-				rows.Close()
-				return err
-			}
-			changed = append(changed, c)
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		var items []RunnerItem
-		for _, c := range changed {
-			if c.sent == AttemptLaunching && c.Status != AttemptLaunching && c.Status != AttemptFailed {
-				items = append(items, RunnerItem{Kind: "running", Attempt: c.ID})
-			}
-		}
-		rows, err = tx.Query(`SELECT id, attempt_id, status, body, next, until_at FROM report WHERE id > ? AND attempt_id IS NOT NULL ORDER BY id`, report)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			it := RunnerItem{Kind: "report"}
-			if err := rows.Scan(&report, &it.Attempt, &it.Status, &it.Body, &it.Next, &it.Until); err != nil {
-				rows.Close()
-				return err
-			}
-			items = append(items, it)
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		for _, c := range changed {
-			if !c.Live() && !slices.Contains([]string{AttemptFailed, AttemptExited, AttemptStopped, AttemptInterrupted}, c.sent) {
-				items = append(items, RunnerItem{Kind: "ended", Attempt: c.ID, Status: c.Status, Detail: c.Reason})
-			}
-			if c.CleanedAt != "" && !c.sentCleaned {
-				items = append(items, RunnerItem{Kind: "cleaned", Attempt: c.ID})
-			}
-			if _, err := tx.Exec(`INSERT INTO cache_attempt(id, status, cleaned) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET status = excluded.status, cleaned = excluded.cleaned`,
-				c.ID, c.Status, c.CleanedAt != ""); err != nil {
-				return err
-			}
-		}
-		if len(items) == 0 {
-			return nil
-		}
-		if err := s.queue(tx, last, items); err != nil {
-			return err
-		}
-		_, err = tx.Exec(`UPDATE cache SET report = ?`, report)
+	if err != nil {
 		return err
-	})
+	}
+	var changed []cached
+	for rows.Next() {
+		var c cached
+		if err := rows.Scan(&c.ID, &c.Status, &c.Reason, &c.CleanedAt, &c.sent, &c.sentCleaned); err != nil {
+			rows.Close()
+			return err
+		}
+		changed = append(changed, c)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	var items []RunnerItem
+	for _, c := range changed {
+		if c.sent == AttemptLaunching && c.Status != AttemptLaunching && c.Status != AttemptFailed {
+			items = append(items, RunnerItem{Kind: "running", Attempt: c.ID})
+		}
+	}
+	rows, err = tx.Query(`SELECT id, attempt_id, status, body, next, until_at FROM report WHERE id > ? AND attempt_id IS NOT NULL ORDER BY id`, report)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		it := RunnerItem{Kind: "report"}
+		if err := rows.Scan(&report, &it.Attempt, &it.Status, &it.Body, &it.Next, &it.Until); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, it)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, c := range changed {
+		if !c.Live() && !slices.Contains([]string{AttemptFailed, AttemptExited, AttemptStopped, AttemptInterrupted}, c.sent) {
+			items = append(items, RunnerItem{Kind: "ended", Attempt: c.ID, Status: c.Status, Detail: c.Reason})
+		}
+		if c.CleanedAt != "" && !c.sentCleaned {
+			items = append(items, RunnerItem{Kind: "cleaned", Attempt: c.ID})
+		}
+		if _, err := tx.Exec(`INSERT INTO cache_attempt(id, status, cleaned) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET status = excluded.status, cleaned = excluded.cleaned`,
+			c.ID, c.Status, c.CleanedAt != ""); err != nil {
+			return err
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	if err := s.queue(tx, last, items); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE cache SET report = ?`, report)
+	return err
 }
 
 func (s *Store) queue(tx *sql.Tx, last int64, items []RunnerItem) error {
@@ -141,16 +143,6 @@ func (s *Store) queue(tx *sql.Tx, last int64, items []RunnerItem) error {
 		return err
 	}
 	return emit(tx, s.stamp(), "cache.queued", 0, "through #"+strconv.FormatInt(last, 10))
-}
-
-func (s *Store) Refuse(ctx context.Context, attempt int64, reason string) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		var last int64
-		if err := tx.QueryRow(`SELECT last FROM cache`).Scan(&last); err != nil {
-			return err
-		}
-		return s.queue(tx, last, []RunnerItem{{Kind: "ended", Attempt: attempt, Status: AttemptFailed, Detail: reason}})
-	})
 }
 
 func outboxItems(tx *sql.Tx) ([]RunnerItem, error) {
@@ -228,26 +220,69 @@ func (s *Store) Trim(ctx context.Context, kept int64) error {
 	})
 }
 
-func (s *Store) ClaimOrder(ctx context.Context, id int64) (answer string, fresh bool, err error) {
+func (s *Store) ClaimOrder(ctx context.Context, id int64, created string) (answer string, fresh bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		answer, fresh = "", false
-		err := tx.QueryRow(`SELECT answer FROM order_done WHERE id = ?`, id).Scan(&answer)
-		if !errors.Is(err, sql.ErrNoRows) {
+		var of string
+		err := tx.QueryRow(`SELECT created_at, answer FROM order_done WHERE id = ?`, id).Scan(&of, &answer)
+		if err == nil && of == created {
+			return nil
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO order_done(id, answer) VALUES (?, '')`, id); err != nil {
+		if _, err := tx.Exec(`INSERT INTO order_done(id, created_at, answer) VALUES (?, ?, '')
+			ON CONFLICT(id) DO UPDATE SET created_at = excluded.created_at, answer = ''`, id, created); err != nil {
 			return err
 		}
-		fresh = true
+		answer, fresh = "", true
 		return emit(tx, s.stamp(), "cache.order", 0, OrderRef(id))
 	})
 	return answer, fresh, err
 }
 
-func (s *Store) FinishOrder(ctx context.Context, id int64, answer string) error {
+func (s *Store) ClaimStart(ctx context.Context, attempt int64, created string) (mine bool, err error) {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		mine = false
+		var made bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM attempt WHERE id = ?)`, attempt).Scan(&made); err != nil {
+			return err
+		}
+		if made {
+			var of string
+			err := tx.QueryRow(`SELECT created_at FROM start_order WHERE attempt = ?`, attempt).Scan(&of)
+			mine = err == nil && of == created
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO start_order(attempt, created_at) VALUES (?, ?)
+			ON CONFLICT(attempt) DO UPDATE SET created_at = excluded.created_at`, attempt, created); err != nil {
+			return err
+		}
+		mine = true
+		return emit(tx, s.stamp(), "cache.start", 0, AttemptRef(attempt))
+	})
+	return mine, err
+}
+
+func (s *Store) FinishOrder(ctx context.Context, id int64, answer string, items ...RunnerItem) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`UPDATE order_done SET answer = ? WHERE id = ?`, answer, id); err != nil {
 			return err
+		}
+		if len(items) > 0 {
+			if err := s.collect(tx); err != nil {
+				return err
+			}
+			var last int64
+			if err := tx.QueryRow(`SELECT last FROM cache`).Scan(&last); err != nil {
+				return err
+			}
+			if err := s.queue(tx, last, items); err != nil {
+				return err
+			}
 		}
 		return emit(tx, s.stamp(), "cache.answered", 0, OrderRef(id))
 	})

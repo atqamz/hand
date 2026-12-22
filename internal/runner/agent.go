@@ -33,7 +33,7 @@ type Work interface {
 	Items(context.Context) ([]state.RunnerItem, error)
 	Trim(ctx context.Context, kept int64) error
 	Rebase(ctx context.Context, through int64) error
-	Order(ctx context.Context, id int64, kind string, body []byte) ([]byte, error)
+	Order(ctx context.Context, id int64, created, kind string, body []byte) ([]byte, error)
 }
 
 type Agent struct {
@@ -249,9 +249,10 @@ func (l session) hello(ctx context.Context, data []byte) error {
 
 func (l session) order(ctx context.Context, data []byte) error {
 	var o struct {
-		ID   string          `json:"id"`
-		Kind string          `json:"kind"`
-		Body json.RawMessage `json:"body"`
+		ID        string          `json:"id"`
+		Kind      string          `json:"kind"`
+		Body      json.RawMessage `json:"body"`
+		CreatedAt string          `json:"created_at"`
 	}
 	if err := json.Unmarshal(data, &o); err != nil {
 		return errors.New("an order cannot be read")
@@ -261,7 +262,7 @@ func (l session) order(ctx context.Context, data []byte) error {
 		return errors.New("an order has no readable id")
 	}
 	l.a.Log(fmt.Sprintf("order %s: %s", o.ID, o.Kind))
-	result, err := l.a.Work.Order(context.WithoutCancel(ctx), id, o.Kind, o.Body)
+	result, err := l.a.Work.Order(context.WithoutCancel(ctx), id, o.CreatedAt, o.Kind, o.Body)
 	if err != nil {
 		return err
 	}

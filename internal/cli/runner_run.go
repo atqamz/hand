@@ -160,9 +160,9 @@ func (c *runnerCache) Rebase(ctx context.Context, through int64) error {
 	return c.with(func(st *state.Store) error { return st.Rebase(ctx, through) })
 }
 
-func (c *runnerCache) Order(ctx context.Context, id int64, kind string, body []byte) (result []byte, err error) {
+func (c *runnerCache) Order(ctx context.Context, id int64, created, kind string, body []byte) (result []byte, err error) {
 	err = c.with(func(st *state.Store) error {
-		done, fresh, err := st.ClaimOrder(ctx, id)
+		done, fresh, err := st.ClaimOrder(ctx, id, created)
 		if err != nil {
 			return err
 		}
@@ -171,11 +171,12 @@ func (c *runnerCache) Order(ctx context.Context, id int64, kind string, body []b
 			return nil
 		}
 		var ans runnerpkg.Answer
+		var items []state.RunnerItem
 		if !fresh && kind == "attempt.send" {
 			ans.Error = "the runner stopped while it sent this text, so it may or may not have arrived; check with `hand attempt read` before you send it again"
 		} else {
-			out, err := c.execute(ctx, kind, body)
-			ans.Output = out
+			out, say, err := c.execute(ctx, created, kind, body)
+			ans.Output, items = out, say
 			if err != nil {
 				ans.Error = err.Error()
 			}
@@ -183,7 +184,7 @@ func (c *runnerCache) Order(ctx context.Context, id int64, kind string, body []b
 		if result, err = fitAnswer(ans); err != nil {
 			return err
 		}
-		return st.FinishOrder(ctx, id, string(result))
+		return st.FinishOrder(ctx, id, string(result), items...)
 	})
 	return result, err
 }
@@ -206,18 +207,22 @@ func fitAnswer(a runnerpkg.Answer) ([]byte, error) {
 	}
 }
 
-func (c *runnerCache) execute(ctx context.Context, kind string, body []byte) (string, error) {
+func (c *runnerCache) execute(ctx context.Context, created, kind string, body []byte) (string, []state.RunnerItem, error) {
 	var out bytes.Buffer
+	var items []state.RunnerItem
 	r := c.cli(&out)
 	var err error
 	switch kind {
 	case "ping":
 		fmt.Fprintf(&out, "pong: hand %s\n", buildID())
 	case "attempt.start":
-		err = c.start(ctx, r, body)
+		items, err = c.start(ctx, r, created, body)
 	case "attempt.read", "attempt.send", "attempt.stop", "attempt.clean":
 		var o runnerpkg.AttemptOrder
 		if err = json.Unmarshal(body, &o); err != nil {
+			break
+		}
+		if items, err = c.endedAgain(ctx, r, kind, o.Attempt); err != nil || items != nil {
 			break
 		}
 		ref := state.AttemptRef(o.Attempt)
@@ -241,39 +246,80 @@ func (c *runnerCache) execute(ctx context.Context, kind string, body []byte) (st
 	default:
 		err = fmt.Errorf("this runner does not take %s orders", kind)
 	}
-	return out.String(), err
+	return out.String(), items, err
 }
 
-func (c *runnerCache) start(ctx context.Context, r *runner, body []byte) error {
-	var o runnerpkg.StartOrder
-	if err := json.Unmarshal(body, &o); err != nil || o.Attempt < 1 || o.Task < 1 {
-		return fmt.Errorf("%w: the start order cannot be read", state.ErrInvalid)
+func (c *runnerCache) endedAgain(ctx context.Context, r *runner, kind string, id int64) ([]state.RunnerItem, error) {
+	if kind != "attempt.stop" && kind != "attempt.clean" {
+		return nil, nil
 	}
 	st, err := r.store()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer st.Close()
+	a, err := st.Attempt(ctx, id)
+	switch {
+	case errors.Is(err, state.ErrNotFound) && kind == "attempt.stop":
+		a = state.Attempt{ID: id, Status: state.AttemptInterrupted, Reason: "this runner has no record of the attempt"}
+	case errors.Is(err, state.ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case kind == "attempt.stop" && a.Live(), kind == "attempt.clean" && a.CleanedAt == "":
+		return nil, nil
+	}
+	items := []state.RunnerItem{{Kind: "ended", Attempt: id, Status: a.Status, Detail: a.Reason}}
+	if a.CleanedAt != "" {
+		items = append(items, state.RunnerItem{Kind: "cleaned", Attempt: id})
+	}
+	var d toon.Doc
+	d.Field("attempt", state.AttemptRef(id))
+	d.Field("status", a.Status)
+	d.Field("reason", a.Reason)
+	return items, r.print(&d)
+}
+
+func (c *runnerCache) start(ctx context.Context, r *runner, created string, body []byte) ([]state.RunnerItem, error) {
+	var o runnerpkg.StartOrder
+	if err := json.Unmarshal(body, &o); err != nil || o.Attempt < 1 || o.Task < 1 {
+		return nil, fmt.Errorf("%w: the start order cannot be read", state.ErrInvalid)
+	}
+	st, err := r.store()
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	refused := func(why error) ([]state.RunnerItem, error) {
+		return []state.RunnerItem{{Kind: "ended", Attempt: o.Attempt, Status: state.AttemptFailed, Detail: why.Error()}}, why
+	}
+	mine, err := st.ClaimStart(ctx, o.Attempt, created)
+	if err != nil {
+		return nil, err
+	}
+	if !mine {
+		return refused(fmt.Errorf("%w: this runner already has another attempt %s, from before the host's database was restored; nothing was started, so start the task again", state.ErrConflict, state.AttemptRef(o.Attempt)))
+	}
 	have, err := st.Attempt(ctx, o.Attempt)
 	if err == nil {
 		var d toon.Doc
 		d.Field("status", have.Status)
 		if have.Status == state.AttemptFailed {
-			return errors.Join(r.print(&d), errors.New(have.Reason))
+			return nil, errors.Join(r.print(&d), errors.New(have.Reason))
 		}
-		return r.print(&d)
+		return nil, r.print(&d)
 	}
 	if !errors.Is(err, state.ErrNotFound) {
-		return err
+		return nil, err
 	}
 	err = c.launch(ctx, r, st, o)
 	if err == nil {
-		return nil
+		return nil, nil
 	}
 	if _, gone := st.Attempt(ctx, o.Attempt); errors.Is(gone, state.ErrNotFound) {
-		return errors.Join(err, st.Refuse(ctx, o.Attempt, err.Error()))
+		return refused(err)
 	}
-	return err
+	return nil, err
 }
 
 func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o runnerpkg.StartOrder) error {

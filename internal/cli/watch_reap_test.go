@@ -228,6 +228,8 @@ func TestWatchSkipsWhenRetentionIsOffAndNeverTouchesALiveAttempt(t *testing.T) {
 func TestWatchChecksOnceADay(t *testing.T) {
 	fx := newAttemptFixture(t)
 	wt := endAttempts(fx, 1)
+	db := openMoveDB(t, fx.h.home)
+	moveExec(t, db, `INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, created_at, ended_at, runner_id) VALUES (9, 1, 'claude', 'sonnet', 'low', '[]', '', '', 'stopped', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)`)
 	wip := filepath.Join(wt(1), "wip.txt")
 	if err := os.WriteFile(wip, []byte("draft"), 0o644); err != nil {
 		t.Fatal(err)
@@ -243,4 +245,7 @@ func TestWatchChecksOnceADay(t *testing.T) {
 	eventually(t, func() bool { return strings.Contains(retentionEvents(t, fx), "a1: removed by retention") })
 	stop()
 	mustExist(t, wt(1), false)
+	if out := retentionEvents(t, fx); strings.Contains(out, "a9:") {
+		t.Fatalf("retention judged a runner's worktree: %s", out)
+	}
 }

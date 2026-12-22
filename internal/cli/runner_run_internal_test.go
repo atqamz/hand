@@ -24,7 +24,7 @@ func TestARunnerNeverRunsAnOrderTwiceNorResendsAnInterruptedSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.with(func(st *state.Store) error { _, _, err := st.ClaimOrder(ctx, 1); return err }); err != nil {
+	if err := c.with(func(st *state.Store) error { _, _, err := st.ClaimOrder(ctx, 1, "then"); return err }); err != nil {
 		t.Fatal(err)
 	}
 	repo := t.TempDir()
@@ -50,11 +50,11 @@ func TestARunnerNeverRunsAnOrderTwiceNorResendsAnInterruptedSend(t *testing.T) {
 		{4, "attempt.start", `{"attempt":1,"task":1,"project":"web"}`, "has no project"},
 		{5, "attempt.start", `{"attempt":2,"task":1,"project":"app","origin":"github.com/other/repo"}`, "must be the same repository"},
 	} {
-		first, err := c.Order(ctx, o.id, o.kind, []byte(o.body))
+		first, err := c.Order(ctx, o.id, "then", o.kind, []byte(o.body))
 		if err != nil || !strings.Contains(string(first), o.want) {
 			t.Fatalf("order %d = %s, %v, want %q", o.id, first, err, o.want)
 		}
-		if again, err := c.Order(ctx, o.id, "ping", nil); err != nil || string(again) != string(first) {
+		if again, err := c.Order(ctx, o.id, "then", "ping", nil); err != nil || string(again) != string(first) {
 			t.Fatalf("order %d again = %s, %v, want the kept %s", o.id, again, err, first)
 		}
 	}

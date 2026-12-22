@@ -237,6 +237,10 @@ func TestADatabaseFromEverySupportedSchemaMigratesWithRowsUnchanged(t *testing.T
 		if _, err := s.AddRunner(ctx, "laptop", "iroh:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", hashB); err != nil {
 			t.Fatalf("schema %d: add runner: %v", v, err)
 		}
+		var made int
+		if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name IN ('event_task', 'cache', 'cache_attempt', 'outbox', 'order_done', 'start_order')`).Scan(&made); err != nil || made != 6 {
+			t.Fatalf("schema %d: %d of the 6 later objects, %v", v, made, err)
+		}
 		_ = s.Close()
 	}
 }
