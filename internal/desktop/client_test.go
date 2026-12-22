@@ -471,9 +471,30 @@ func TestAFleetWhoseNameLookupFailedIsNamedByTheNextStatusRead(t *testing.T) {
 	c := goldenClient(t, late.URL)
 	c.Known[0].Name = ""
 	a := desktop.New(func() (desktop.ReadModel, error) { return c, nil })
+	posted := make(chan func(), 64)
+	a.Post = func(fn func()) { posted <- fn }
+	checked := make(chan []desktop.Fleet, 1)
+	a.NewFleet = func(_ context.Context, req desktop.NewFleetRequest) (desktop.NewFleetResult, error) {
+		checked <- req.Fleets
+		return desktop.NewFleetResult{}, errors.New("stopped")
+	}
 	a.Boot()
+	for len(a.Fleets) == 0 {
+		(<-posted)()
+	}
+	tt := newTester(a)
+	click(t, tt, "New fleet")
+	tt.Frame()
+	click(t, tt, "Create fleet")
+	held := <-checked
+	for a.Fleet.Name == "" {
+		(<-posted)()
+	}
 	if a.Fleet.Name != "golden" || a.Fleets[0].Name != "golden" {
 		t.Fatalf("fleet = %q, rail = %q after %d status reads", a.Fleet.Name, a.Fleets[0].Name, reads.Load())
+	}
+	if held[0].Name != "" {
+		t.Fatalf("the New fleet check shares the list the window renames: %q", held[0].Name)
 	}
 }
 
