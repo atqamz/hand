@@ -151,7 +151,7 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
 
   fun watchdogDue() {
     if (worker.replaceIfStuck()) Log.w(TAG, "a core call is stuck, new worker")
-    if (idle.asleep) worker.execute { Core.sleep() }
+    if (idle.asleep) worker.execute { if (idle.asleep) Core.sleep() }
     watchdog.onAlarm(System.currentTimeMillis(), lastCheck(), idle.asleep)
     refreshNotice()
   }
