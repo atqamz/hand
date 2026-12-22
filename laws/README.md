@@ -18,7 +18,7 @@ BEND_ORACLE="$TMPDIR/oracle" go test ./internal/state -run TestBendModelConforma
 
 The `--check-only` run must print the line `ALL PROOFS CHECK`.
 
-The `[CI] Laws` job of `check.yaml` runs these and a grep for a bare `case Red:` on a change to `laws/**`, `internal/state/closable.go`, `task.go`, `attempt.go`, `report.go` or `modelconf_test.go`; it pins Bend 2.0.40 by sha256.
+The `[CI] Laws` job of `check.yaml` runs these and a grep for a bare `case Red:` on a change to `laws/**`, `internal/state/closable.go`, `task.go`, `attempt.go`, `report.go`, `modelconf_test.go`, `go.mod` or `check.yaml`; it pins Bend 2.0.40 by sha256.
 
 Never run plain `bend laws/PROOF.bend`: it runs `main`. `--verdict` needs Lean and is not used. A change to `model.bend` or `LAWS.bend` comes with a re-run of all of them.
 
