@@ -10,12 +10,15 @@ A Bend model of the task, attempt and report rules behind `closable`, three laws
 Run, from the repository root:
 
 ```sh
+python3 -I laws/gen.py && git diff --exit-code laws/
 BEND_NO_TELEMETRY=1 bend laws/PROOF.bend --check-only
 bend laws/oracle.bend -o "$TMPDIR/oracle"
 BEND_ORACLE="$TMPDIR/oracle" go test ./internal/state -run TestBendModelConformance
 ```
 
-The `[CI] Laws` job of `check.yaml` runs these, the `gen.py` drift check and a grep for a bare `case Red:` on a change to `laws/**`, `internal/state/closable.go`, `task.go`, `attempt.go`, `report.go` or `modelconf_test.go`; it pins Bend 2.0.40 by sha256.
+The `--check-only` run must print the line `ALL PROOFS CHECK`.
+
+The `[CI] Laws` job of `check.yaml` runs these and a grep for a bare `case Red:` on a change to `laws/**`, `internal/state/closable.go`, `task.go`, `attempt.go`, `report.go` or `modelconf_test.go`; it pins Bend 2.0.40 by sha256.
 
 Never run plain `bend laws/PROOF.bend`: it runs `main`. `--verdict` needs Lean and is not used. A change to `model.bend` or `LAWS.bend` comes with a re-run of all three commands.
 
