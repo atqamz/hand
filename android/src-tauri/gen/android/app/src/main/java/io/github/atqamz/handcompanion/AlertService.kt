@@ -156,6 +156,8 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     refreshNotice()
   }
 
+  override fun elapsedMs() = SystemClock.elapsedRealtime()
+
   override fun armWatchdog(delayMs: Long) = arm(watchdogIntent, delayMs)
 
   override fun restart(reason: String) {

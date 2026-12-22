@@ -47,6 +47,8 @@ private class WatchdogTime : WatchdogEffects {
     now = end
   }
 
+  override fun elapsedMs() = now
+
   override fun armWatchdog(delayMs: Long) {
     armed += delayMs
     alarmAt = now + delayMs
@@ -135,12 +137,20 @@ class AlertWatchTest {
 
   @Test
   fun aWakePullsAPendingAlarmInAndShortScreenCyclesDoNotPushItOut() {
-    time.asleep = true
-    dog.start(time.now, true)
-    time.advance(MIN)
-    dog.arm(false)
-    assertEquals(listOf(Watchdog.ASLEEP_EVERY_MS, Watchdog.AWAKE_EVERY_MS), time.armed)
+    for ((slept, armed) in
+      listOf(
+        MIN to listOf(Watchdog.ASLEEP_EVERY_MS, Watchdog.AWAKE_EVERY_MS),
+        Watchdog.ASLEEP_EVERY_MS - 10_000 to listOf(Watchdog.ASLEEP_EVERY_MS)
+      )) {
+      val phone = WatchdogTime().apply { asleep = true }
+      val watch = Watchdog(phone).also { phone.dog = it }
+      watch.start(phone.now, true)
+      phone.advance(slept)
+      watch.arm(false)
+      assertEquals("after $slept ms asleep", armed, phone.armed)
+    }
 
+    dog.start(time.now, false)
     repeat(20) {
       time.asleep = true
       dog.arm(true)

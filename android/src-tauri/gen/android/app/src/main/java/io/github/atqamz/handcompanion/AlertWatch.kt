@@ -78,6 +78,8 @@ class AlertWorker(private val create: () -> ExecutorService = Executors::newSing
 }
 
 interface WatchdogEffects {
+  fun elapsedMs(): Long
+
   fun armWatchdog(delayMs: Long)
 
   fun restart(reason: String)
@@ -85,7 +87,7 @@ interface WatchdogEffects {
 
 class Watchdog(private val effects: WatchdogEffects) {
   private var since = 0L
-  private var pending = Long.MAX_VALUE
+  private var due = Long.MAX_VALUE
 
   fun start(nowMs: Long, asleep: Boolean) {
     since = nowMs
@@ -94,13 +96,14 @@ class Watchdog(private val effects: WatchdogEffects) {
 
   fun arm(asleep: Boolean) {
     val every = if (asleep) ASLEEP_EVERY_MS else AWAKE_EVERY_MS
-    if (every >= pending) return
-    pending = every
+    val at = effects.elapsedMs() + every
+    if (at >= due) return
+    due = at
     effects.armWatchdog(every)
   }
 
   fun onAlarm(nowMs: Long, lastMs: Long?, asleep: Boolean) {
-    pending = Long.MAX_VALUE
+    due = Long.MAX_VALUE
     arm(asleep)
     val quiet = nowMs - maxOf(lastMs ?: 0L, since)
     val limit = if (asleep) ASLEEP_STALL_MS else AWAKE_STALL_MS
