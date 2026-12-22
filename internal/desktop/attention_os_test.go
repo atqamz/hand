@@ -19,7 +19,7 @@ func osApp(t *testing.T, f *fixture, setup ...func(*desktop.App)) (*desktop.App,
 	t.Helper()
 	app := newApp(t, f)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	s := &osSinks{}
 	app.OnFlash = func(on bool) { s.flash = append(s.flash, on) }
 	app.OnBadge = func(n int) { s.badge = append(s.badge, n) }

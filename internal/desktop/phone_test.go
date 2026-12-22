@@ -430,7 +430,7 @@ func TestAPageThatFailsAfterLoadingKeepsItsDataAndMarksItStale(t *testing.T) {
 	m := phoneFixture(t)
 	app, tt := phoneTester(t, m, false)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	m.mu.Lock()
 	m.readErr = errors.New("connection refused")
@@ -1004,7 +1004,7 @@ func TestAFailedFirstReadBacksOffBeforeReadingAgain(t *testing.T) {
 	m.readErr = errors.New("the board did not answer in time")
 	app, tt := phoneTester(t, m, false)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	m.mu.Lock()
 	before := m.reads

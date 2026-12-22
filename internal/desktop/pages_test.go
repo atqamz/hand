@@ -777,7 +777,7 @@ func TestAFailingPageReadBacksOffOn304PollsUntilItSucceeds(t *testing.T) {
 	model := &failingReportRead{ReadModel: &notModifiedPoll{ReadModel: f}, fails: 100}
 	app := reportPageApp(t, model)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	tt := newTesterAt(app, 1100, 900)
 	readAt := func(polls int) []int {
 		var at []int
@@ -814,22 +814,6 @@ func TestAFailingPageReadBacksOffOn304PollsUntilItSucceeds(t *testing.T) {
 	}
 	mustText(t, tt, "from the board", "read by operator (desktop)")
 	mustNotText(t, tt, "Mark read r99")
-	model.fails = 100
-	app.CloseViewer()
-	app.OpenRef("a1")
-	tt.Frame()
-	app.OpenRef("r99")
-	tt.Frame()
-	readAt(63)
-	app.SetFocused(false)
-	before, polls := model.reads, 0
-	for ; polls < 100 && model.reads == before; polls++ {
-		clock.Advance(desktop.UnfocusedRefresh)
-		tt.Frame()
-	}
-	if polls != 12 {
-		t.Fatalf("unfocused, the failing report was read after %d polls, want 12", polls)
-	}
 }
 
 func TestRetryAfterAFailed304RetryReadsTheReportAgain(t *testing.T) {
@@ -898,7 +882,7 @@ func TestAPollErrorOrASkippedPollDoesNotSpendThe304Retry(t *testing.T) {
 	model := &failingReportRead{ReadModel: poll, fails: 1}
 	app := reportPageApp(t, model)
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	tt := newTesterAt(app, 1100, 900)
 	app.OpenRef("a1")
 	tt.Frame()

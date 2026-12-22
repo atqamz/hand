@@ -225,12 +225,10 @@ type App struct {
 	searchFor      TaskSearchQuery
 	searchStale    bool
 	searchStaleErr string
-	searchFails    int
-	searchSkip     int
+	searchWait     retryWait
 	searchAgain    bool
 	projectsFor    string
-	projectsFails  int
-	projectsSkip   int
+	projectsWait   retryWait
 	searchScroll   ui.ScrollState
 	taskW, searchW float32
 	taskList       ui.ListState
@@ -256,7 +254,8 @@ type App struct {
 	pageTargetNeed pageTargetNeed
 	pageTargetGen  int
 
-	pageTargetFails, pageTargetSkip, pageTargetFailGen int
+	pageTargetWait    retryWait
+	pageTargetFailGen int
 
 	scrollTo string
 
@@ -376,9 +375,14 @@ const (
 )
 
 type readState struct {
-	fails, skip int
-	err         string
-	fresh       bool
+	wait  retryWait
+	err   string
+	fresh bool
+}
+
+type retryWait struct {
+	fails int
+	until time.Time
 }
 
 type backStep struct {
@@ -588,8 +592,8 @@ func (a *App) SelectFleet(id string) {
 	a.SearchQ, a.SearchStatus, a.SearchProject, a.SearchSince, a.SearchUntil = "", "", "", "", ""
 	a.SearchErr, a.SearchBusy = "", false
 	a.searchStale, a.searchStaleErr = false, ""
-	a.searchFails, a.searchSkip, a.searchAgain = 0, 0, false
-	a.projectsFails, a.projectsSkip = 0, 0
+	a.searchWait, a.searchAgain = retryWait{}, false
+	a.projectsWait = retryWait{}
 	a.searchGen++
 	a.searchFor, a.projectsFor = TaskSearchQuery{}, ""
 	a.Projects = Projects{}
@@ -952,15 +956,14 @@ func (a *App) refreshPageReport(ref string) {
 			if a.pageTargetNeed == pageTargetOwedAfterLoad {
 				a.pageTargetNeed = pageTargetOwed
 				if a.pageTargetFailGen != gen {
-					a.pageTargetFails, a.pageTargetFailGen = 0, gen
+					a.pageTargetWait, a.pageTargetFailGen = retryWait{}, gen
 				}
-				a.pageTargetFails++
-				a.pageTargetSkip = a.pollSkips(a.pageTargetFails)
+				a.backOff(&a.pageTargetWait)
 			}
 			return
 		}
 		a.pageTarget, a.pageTargetOK, a.pageTargetNeed = r, true, pageTargetSettled
-		a.pageTargetFails, a.pageTargetSkip = 0, 0
+		a.pageTargetWait = retryWait{}
 	}
 	fetch := func() {
 		r, err := model.Report(ctx, fleet, ref)
@@ -1995,11 +1998,9 @@ func (a *App) pollOnce(gen, tick int) {
 			a.pollSkipped[i] = true
 			continue
 		}
-		rs.skip = min(rs.skip, a.pollSkips(rs.fails))
-		a.pollSkipped[i] = rs.skip > 0
+		a.pollSkipped[i] = a.waiting(rs.wait)
 		switch {
-		case rs.skip > 0:
-			rs.skip--
+		case a.pollSkipped[i]:
 			rc.Skip = true
 		case rs.fresh:
 			rc.Fresh = true
@@ -2133,10 +2134,7 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	if a.Fleet.ID == fleet && a.Screen == screen && a.Ref == ref && p.ScreenRead && !p.ScreenFresh &&
 		a.pageTargetOK && a.pageTargetNeed == pageTargetOwed && a.pageReport != "" {
-		a.pageTargetSkip = min(a.pageTargetSkip, a.pollSkips(a.pageTargetFails))
-		if a.pageTargetSkip > 0 && a.pageTargetFailGen == a.pageTargetGen {
-			a.pageTargetSkip--
-		} else {
+		if a.pageTargetFailGen != a.pageTargetGen || !a.waiting(a.pageTargetWait) {
 			a.pageTargetNeed = pageTargetOwedAfterLoad
 			a.refreshPageReport(a.pageReport)
 		}
@@ -2150,10 +2148,17 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 
 func (a *App) failRead(i int, err error) {
 	rs := &a.reads[i]
-	rs.fails++
 	rs.err = friendly(err)
-	ticks := int(maxRefreshBackoff / a.pollDelay())
-	rs.skip = min(1<<min(rs.fails, 16), max(ticks, 1)) - 1
+	a.backOff(&rs.wait)
+}
+
+func (a *App) backOff(w *retryWait) {
+	w.fails++
+	w.until = a.now().Add(min(a.pollDelay()<<min(w.fails, 16), maxRefreshBackoff))
+}
+
+func (a *App) waiting(w retryWait) bool {
+	return a.now().Before(w.until)
 }
 
 func (a *App) setScreen(screen Screen, key string, p *Poll) {

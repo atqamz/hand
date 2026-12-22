@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop"
 )
@@ -40,6 +43,12 @@ func (c *fakeClock) After(d time.Duration, fn func()) func() {
 		defer c.mu.Unlock()
 		t.stopped = true
 	}
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
 }
 
 func (c *fakeClock) delay() time.Duration {
@@ -250,7 +259,7 @@ func newBoardApp(t *testing.T, b *fakeBoard) (*desktop.App, *fakeClock) {
 	app := newDesktop(func() (desktop.ReadModel, error) { return c, nil })
 	app.DraftDir = t.TempDir()
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.Boot()
 	if app.Err != "" {
 		t.Fatalf("boot: %s", app.Err)
@@ -659,14 +668,103 @@ func TestAFailingReadBacksOffUpToTheCap(t *testing.T) {
 	if want := []int{1, 3, 7, 15, 31, 63, 123}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("the failing status was read at ticks %v, want %v", got, want)
 	}
-	app.SetFocused(false)
-	start := b.mark()
-	ticks := 0
-	for ; ticks < 100 && readsOf(b, start, "/api/v1/status") == 0; ticks++ {
-		clock.Advance(desktop.UnfocusedRefresh)
-	}
-	if ticks != 12 {
-		t.Fatalf("unfocused, the failing status was read after %d ticks, want 12", ticks)
+}
+
+func TestAFailingReadRetriesWithinItsCapAfterABlur(t *testing.T) {
+	down := errors.New("the board did not answer")
+	for _, row := range []struct {
+		name string
+		open func(t *testing.T) (app *desktop.App, fail func(*ui.Tester), reads func() int)
+	}{
+		{"status", func(t *testing.T) (*desktop.App, func(*ui.Tester), func() int) {
+			b := newFakeBoard()
+			app, _ := newBoardApp(t, b)
+			start := b.mark()
+			return app, func(*ui.Tester) { b.setFail(true) }, func() int { return readsOf(b, start, "/api/v1/status") }
+		}},
+		{"page report", func(t *testing.T) (*desktop.App, func(*ui.Tester), func() int) {
+			m := &failingReportRead{ReadModel: &notModifiedPoll{ReadModel: retriedPageReportFixture(t)}}
+			app := reportPageApp(t, m)
+			return app, func(tt *ui.Tester) {
+				m.fails = 1000
+				app.OpenRef("a1")
+				tt.Frame()
+				app.OpenRef("r99")
+				tt.Frame()
+			}, func() int { return m.reads }
+		}},
+		{"Companion page", func(t *testing.T) (*desktop.App, func(*ui.Tester), func() int) {
+			m := phoneFixture(t)
+			return phoneApp(t, m), func(*ui.Tester) { m.readErr = down }, func() int { return m.reads }
+		}},
+		{"history", func(t *testing.T) (*desktop.App, func(*ui.Tester), func() int) {
+			m := newHistModel(goldenFixture(t))
+			app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
+			app.DraftDir = t.TempDir()
+			app.Boot()
+			app.Show(desktop.HistoryScreen)
+			return app, func(*ui.Tester) {
+				m.timelineErr = down
+				app.RetryHistory()
+			}, func() int { return len(m.befores) }
+		}},
+		{"task search", func(t *testing.T) (*desktop.App, func(*ui.Tester), func() int) {
+			f := searchFixture(t)
+			app, _ := quietApp(t, f, false)
+			return app, func(*ui.Tester) {
+				f.searchErr = down
+				app.SearchNow()
+			}, func() int { return f.count("search") }
+		}},
+		{"project list", func(t *testing.T) (*desktop.App, func(*ui.Tester), func() int) {
+			f := searchFixture(t)
+			app, _ := quietApp(t, f, false)
+			return app, func(*ui.Tester) {
+				f.projectsErr = down
+				app.Show(desktop.BoardScreen)
+				app.Show(desktop.TasksScreen)
+			}, func() int { return f.count("projects:" + fleetID) }
+		}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			app, fail, reads := row.open(t)
+			clock := newFakeClock()
+			app.Clock, app.Now = clock, clock.Now
+			tt := newTesterAt(app, 1100, 900)
+			fail(tt)
+			app.StartRefresh()
+			read := func(d time.Duration) bool {
+				before := reads()
+				clock.Advance(d)
+				tt.Frame()
+				return reads() != before
+			}
+			for range 100 {
+				read(desktop.FocusedRefresh)
+			}
+			for tick := 0; !read(desktop.FocusedRefresh); tick++ {
+				if tick == 100 {
+					t.Fatal("the failing read was never tried again")
+				}
+			}
+			waited := time.Duration(0)
+			for range 30 {
+				waited += desktop.FocusedRefresh
+				if read(desktop.FocusedRefresh) {
+					t.Fatalf("the failing read was tried again after %v", waited)
+				}
+			}
+			app.SetFocused(false)
+			for {
+				waited += desktop.UnfocusedRefresh
+				if read(desktop.UnfocusedRefresh) || waited >= 5*time.Minute {
+					break
+				}
+			}
+			if waited != time.Minute {
+				t.Fatalf("blurred 30 s into a 60 s wait, the failing read was tried again after %v", waited)
+			}
+		})
 	}
 }
 
@@ -733,7 +831,7 @@ func TestAPollThatOutrunsItsTimeoutLeavesTheStaleNote(t *testing.T) {
 	app := newApp(t, f)
 	app.PollTimeout = 20 * time.Millisecond
 	clock := newFakeClock()
-	app.Clock = clock
+	app.Clock, app.Now = clock, clock.Now
 	app.StartRefresh()
 	clock.Advance(desktop.FocusedRefresh)
 	if app.Stale != "the board did not answer in time" {
