@@ -184,7 +184,7 @@ func cmdAttemptClean(r *runner, args []string) error {
 
 func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir, branch string, discard, evict bool) error {
 	if _, err := ownFolder(dir); errors.Is(err, fs.ErrNotExist) {
-		return forgetWorktree(ctx, g, dir)
+		return forgetWorktree(ctx, g, dir, branch, discard)
 	} else if err != nil {
 		return err
 	}

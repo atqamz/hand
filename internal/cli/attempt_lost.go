@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,24 +29,76 @@ func sameAttempt(a, b string) bool {
 }
 
 func anotherAttempt(folder, dir string) bool {
-	return worktreeName.MatchString(filepath.Base(folder)) && !sameAttempt(folder, dir)
+	return worktreeName.MatchString(filepath.Base(folder)) && state.FleetID.MatchString(filepath.Base(filepath.Dir(folder))) && !sameAttempt(folder, dir)
 }
 
-func forgetWorktree(ctx context.Context, g gitcfg.Repo, dir string) error {
+type goneWorktree struct{ path, detached string }
+
+func goneWorktrees(ctx context.Context, g gitcfg.Repo, dir, branch string) ([]goneWorktree, error) {
 	list, err := g.Git(ctx, "worktree", "list", "--porcelain")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var gone []goneWorktree
 	for entry := range strings.SplitSeq(list, "\n\n") {
-		first, _, _ := strings.Cut(entry, "\n")
-		path, ok := strings.CutPrefix(first, "worktree ")
-		if !ok || !sameAttempt(path, dir) || strings.Contains(entry, "\nlocked") {
+		lines := strings.Split(strings.TrimSpace(entry), "\n")
+		path, ok := strings.CutPrefix(lines[0], "worktree ")
+		if !ok || strings.Contains(entry, "\nlocked") {
+			continue
+		}
+		name := filepath.Base(path)
+		onBranch := slices.Contains(lines, "branch refs/heads/"+branch) && (name == filepath.Base(dir) || !worktreeName.MatchString(name))
+		if !sameAttempt(path, dir) && !onBranch {
 			continue
 		}
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if _, err := g.Git(ctx, "worktree", "remove", path); err != nil {
+		w := goneWorktree{path: path}
+		if slices.Contains(lines, "detached") {
+			for _, line := range lines {
+				if head, ok := strings.CutPrefix(line, "HEAD "); ok {
+					w.detached = head
+				}
+			}
+		}
+		gone = append(gone, w)
+	}
+	return gone, nil
+}
+
+func unreachable(ctx context.Context, g gitcfg.Repo, gone []goneWorktree) (head, count string, err error) {
+	for _, w := range gone {
+		if w.detached == "" {
+			continue
+		}
+		n, err := g.Git(ctx, "rev-list", "--count", w.detached, "--not", "--branches", "--tags", "--remotes")
+		if err != nil {
+			return "", "", err
+		}
+		if n = strings.TrimSpace(n); n != "0" {
+			return w.detached, n, nil
+		}
+	}
+	return "", "", nil
+}
+
+func forgetWorktree(ctx context.Context, g gitcfg.Repo, dir, branch string, discard bool) error {
+	gone, err := goneWorktrees(ctx, g, dir, branch)
+	if err != nil {
+		return err
+	}
+	if !discard {
+		head, n, err := unreachable(ctx, g, gone)
+		if err != nil {
+			return err
+		}
+		if n != "" {
+			return fmt.Errorf("%w: worktree %s is missing and git's record of it holds %s commit(s) on no branch, tag or remote, up to %s; they would be lost, pass --discard", state.ErrConflict, dir, n, head)
+		}
+	}
+	for _, w := range gone {
+		if _, err := g.Git(ctx, "worktree", "remove", w.path); err != nil {
 			return err
 		}
 	}
@@ -62,12 +115,19 @@ func lostWorktree(ctx context.Context, g gitcfg.Repo, dir string) (bool, error) 
 	if err != nil {
 		return false, err
 	}
+	listed := false
 	for _, line := range strings.Split(list, "\n") {
 		if path, ok := strings.CutPrefix(line, "worktree "); ok {
 			if known, err := os.Stat(path); err == nil && os.SameFile(here, known) {
-				return false, nil
+				if anotherAttempt(path, dir) {
+					return false, fmt.Errorf("%w: worktree %s leads through a link to %s, the worktree of another attempt; Hand removes nothing through it, fix the link yourself", state.ErrConflict, dir, path)
+				}
+				listed = true
 			}
 		}
+	}
+	if listed {
+		return false, nil
 	}
 	common, err := g.Git(ctx, "rev-parse", "--git-common-dir")
 	if err != nil {
@@ -251,7 +311,7 @@ func (c checkout) unseen(ctx context.Context, known map[string]bool) ([]string, 
 		if c.lost != "" {
 			what = "is left from a removal that failed and "
 		}
-		return nil, fmt.Errorf("%w: worktree %s %scannot all be read; make it readable and clean it again, or pass --discard: %w", state.ErrConflict, c.dir, what, err)
+		return nil, fmt.Errorf("%w: worktree %s %scannot all be read; make it readable and clean it again: %w", state.ErrConflict, c.dir, what, err)
 	}
 	return found, nil
 }

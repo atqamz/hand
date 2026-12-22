@@ -55,7 +55,7 @@ func TestCleanAfterARemovalThatFailedHalfway(t *testing.T) {
 			exclude(t, repo, "out/")
 			gitIn(t, wt, "clone", "-q", "--bare", repo, filepath.Join("out", "bare.git"))
 		}},
-		{name: "a folder that cannot be read", refusal: "cannot all be read", change: func(t *testing.T, _, wt, _ string) {
+		{name: "a folder that cannot be read", refusal: "make it readable and clean it again: ", change: func(t *testing.T, _, wt, _ string) {
 			if err := os.Mkdir(filepath.Join(wt, "closed"), 0o000); err != nil {
 				t.Fatal(err)
 			}
@@ -247,14 +247,7 @@ func TestASecondFleetKeepsItsOwnWorktreeRecord(t *testing.T) {
 			if err := os.RemoveAll(record); err != nil {
 				t.Fatal(err)
 			}
-			other := newHarness(t)
-			other.vars = fx.h.vars
-			other.ok("init")
-			other.ok("project", "add", "app", fx.repo)
-			other.ok("task", "add", "app", "Other work")
-			other.ok("task", "start", "t1")
-			theirs := field(other.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t1"), "worktree")
-			other.ok("attempt", "stop", "a1")
+			_, theirs := secondFleet(t, fx)
 			gitdir := func() string {
 				b, err := os.ReadFile(filepath.Join(record, "gitdir"))
 				if err != nil {
@@ -284,6 +277,196 @@ func TestASecondFleetKeepsItsOwnWorktreeRecord(t *testing.T) {
 			}
 			gitIn(t, theirs, "status", "--short")
 		})
+	}
+}
+
+func secondFleet(t *testing.T, fx *attemptFixture) (*harness, string) {
+	t.Helper()
+	other := newHarness(t)
+	other.vars = fx.h.vars
+	other.ok("init")
+	other.ok("project", "add", "app", fx.repo)
+	other.ok("task", "add", "app", "Other work")
+	other.ok("task", "start", "t1")
+	theirs := field(other.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t1"), "worktree")
+	other.ok("attempt", "stop", "a1")
+	return other, theirs
+}
+
+func TestALinkInThePathReachesNoOtherFleet(t *testing.T) {
+	t.Parallel()
+	for _, own := range []bool{false, true} {
+		t.Run("own record "+strconv.FormatBool(own), func(t *testing.T) {
+			t.Parallel()
+			fx := newAttemptFixture(t)
+			fx.start()
+			fx.h.ok("attempt", "stop", "a1")
+			record := filepath.Join(fx.repo, ".git", "worktrees", "t1-a1")
+			if !own {
+				if err := os.RemoveAll(record); err != nil {
+					t.Fatal(err)
+				}
+			}
+			other, theirs := secondFleet(t, fx)
+			cleaner, wt := fx.h, fx.h.worktree("t1-a1")
+			if own && theirs < wt {
+				cleaner, wt, theirs = other, theirs, wt
+			}
+			mine := filepath.Dir(wt)
+			writeIn(t, theirs, "work")
+			if err := os.Rename(mine, mine+".away"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Dir(theirs), mine); err != nil {
+				t.Skip("cannot make a link: " + err.Error())
+			}
+			for _, args := range [][]string{{"attempt", "clean", "a1"}, {"attempt", "clean", "--discard", "a1"}} {
+				if _, errOut, code := cleaner.run(args...); code != 3 || !strings.Contains(errOut, "the worktree of another attempt") {
+					t.Fatalf("%q code=%d stderr=%q", args, code, errOut)
+				}
+				mustExist(t, filepath.Join(theirs, "work"), true)
+			}
+		})
+	}
+}
+
+func TestARecordThatNamesAnOldPathIsStillThisWorktrees(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		change func(t *testing.T, repo, wt string)
+	}{
+		{name: "moved by git and back by mv", change: func(t *testing.T, repo, wt string) {
+			away := filepath.Join(t.TempDir(), filepath.Base(wt))
+			gitIn(t, repo, "worktree", "move", wt, away)
+			if err := os.Rename(away, wt); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a linked fleet folder moved and linked again", change: func(t *testing.T, repo, wt string) {
+			fleetDir, disk := filepath.Dir(wt), t.TempDir()
+			first, second := filepath.Join(disk, "first"), filepath.Join(disk, "second")
+			if err := os.Rename(fleetDir, first); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(first, fleetDir); err != nil {
+				t.Skip("cannot make a link: " + err.Error())
+			}
+			gitIn(t, repo, "worktree", "repair", filepath.Join(first, filepath.Base(wt)))
+			if err := os.Rename(first, second); err != nil {
+				t.Fatal(err)
+			}
+			replaceWithLink(t, fleetDir, second)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newAttemptFixture(t)
+			wt := endAttempts(fx, 1)(1)
+			exclude(t, fx.repo, "out/")
+			gitIn(t, wt, "checkout", "-q", "--detach")
+			writeIn(t, wt, "out/result")
+			gitIn(t, wt, "add", "-f", "out/result")
+			gitIn(t, wt, "commit", "-q", "-m", "only here")
+			c.change(t, fx.repo, wt)
+			result := filepath.Join(wt, "out", "result")
+			if _, errOut, code := fx.h.run("attempt", "clean", "a1"); code != 3 || !strings.Contains(errOut, "commit(s) on no branch") {
+				t.Fatalf("clean code=%d stderr=%q", code, errOut)
+			}
+			mustExist(t, result, true)
+			stop := startWatch(t, fx, "--every", "20ms")
+			eventually(t, func() bool { return strings.Contains(retentionEvents(t, fx), "a1:") })
+			stop()
+			if events := retentionEvents(t, fx); !strings.Contains(events, "on no remote branch") {
+				t.Fatalf("watcher: %s", events)
+			}
+			mustExist(t, result, true)
+			if out := fx.h.ok("init"); strings.Contains(out, "not repaired") {
+				t.Fatalf("init: %s", out)
+			}
+			real, err := filepath.EvalSymlinks(wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if list := gitIn(t, fx.repo, "worktree", "list", "--porcelain"); !strings.Contains(list, "worktree "+filepath.ToSlash(real)+"\n") {
+				t.Fatalf("init did not repair the record: %s", list)
+			}
+		})
+	}
+}
+
+func TestCleanDropsTheStaleRecordOfItsOwnBranch(t *testing.T) {
+	t.Parallel()
+	for _, other := range []bool{false, true} {
+		t.Run("another attempt on the branch "+strconv.FormatBool(other), func(t *testing.T) {
+			t.Parallel()
+			fx := newAttemptFixture(t)
+			fx.start()
+			fx.h.ok("attempt", "stop", "a1")
+			wt, away := fx.h.worktree("t1-a1"), filepath.Join(t.TempDir(), "elsewhere")
+			if other {
+				away = filepath.Join(t.TempDir(), "t9-a9")
+				gitIn(t, fx.repo, "worktree", "add", "-q", "--force", away, fx.h.branch("t1-a1"))
+				if err := os.RemoveAll(wt); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				gitIn(t, fx.repo, "worktree", "move", wt, away)
+			}
+			if err := os.RemoveAll(away); err != nil {
+				t.Fatal(err)
+			}
+			fx.h.ok("attempt", "clean", "a1")
+			list := gitIn(t, fx.repo, "worktree", "list")
+			if other {
+				if !strings.Contains(list, "t9-a9") {
+					t.Fatalf("the other attempt lost its record: %s", list)
+				}
+				return
+			}
+			fx.h.ok("attempt", "start", "--continue", "a1", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t1")
+		})
+	}
+}
+
+func TestAMissingFolderKeepsItsDetachedCommits(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	wt := endAttempts(fx, 3)
+	for i := 1; i <= 3; i++ {
+		gitIn(t, wt(i), "checkout", "-q", "--detach")
+	}
+	gitIn(t, wt(1), "commit", "-q", "--allow-empty", "-m", "only here")
+	head := gitIn(t, wt(1), "rev-parse", "HEAD")
+	for i := 1; i <= 3; i++ {
+		if err := os.RemoveAll(wt(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := func() {
+		t.Helper()
+		if list := gitIn(t, fx.repo, "worktree", "list", "--porcelain"); !strings.Contains(list, "HEAD "+head) {
+			t.Fatalf("the record that holds %s is gone: %s", head, list)
+		}
+	}
+	if _, errOut, code := fx.h.run("attempt", "clean", "a1"); code != 3 || !strings.Contains(errOut, "commit(s) on no branch") || !strings.Contains(errOut, head) {
+		t.Fatalf("clean code=%d stderr=%q", code, errOut)
+	}
+	kept()
+	fx.h.ok("attempt", "clean", "a2")
+	stop := startWatch(t, fx, "--every", "20ms")
+	eventually(t, func() bool {
+		events := retentionEvents(t, fx)
+		return strings.Contains(events, "a1:") && strings.Contains(events, "a3: removed by retention")
+	})
+	stop()
+	if events := retentionEvents(t, fx); !strings.Contains(events, "a1: its folder is missing") {
+		t.Fatalf("watcher: %s", events)
+	}
+	kept()
+	fx.h.ok("attempt", "clean", "--discard", "a1")
+	if list := gitIn(t, fx.repo, "worktree", "list"); strings.Contains(list, "t1-a1") {
+		t.Fatalf("discard left the record: %s", list)
 	}
 }
 
