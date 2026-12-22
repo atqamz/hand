@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atqamz/hand/internal/desktop/remote"
@@ -27,13 +28,38 @@ const (
 	missedBeats  = 3
 	sweepEvery   = time.Second
 	responseSize = 1 << 20
+
+	ReportEvery = 30 * time.Second
+	ReportRetry = 2 * time.Second
+	ReportWait  = 8 * time.Second
+
+	OrderExpiry = 24 * time.Hour
 )
+
+const (
+	LinkConnected   = "connected"
+	LinkWaiting     = "waiting"
+	LinkRemoved     = "removed"
+	LinkNeedsUpdate = "needs_update"
+)
+
+type RemovedError struct{ Message string }
+
+func (e *RemovedError) Error() string { return e.Message }
 
 type Work interface {
 	Items(context.Context) ([]state.RunnerItem, error)
 	Trim(ctx context.Context, kept int64) error
 	Rebase(ctx context.Context, through int64) error
-	Order(ctx context.Context, id int64, created, kind string, body []byte) ([]byte, error)
+	Order(ctx context.Context, o OrderGiven) ([]byte, error)
+}
+
+type OrderGiven struct {
+	ID      int64
+	Kind    string
+	Body    []byte
+	Created string
+	Age     time.Duration
 }
 
 type Agent struct {
@@ -43,8 +69,16 @@ type Agent struct {
 	Dial    Dialer
 	Work    Work
 	Log     func(string)
+	Note    func(link, detail string)
+	Report  time.Duration
 
 	said string
+}
+
+func (a *Agent) note(link, detail string) {
+	if a.Note != nil {
+		a.Note(link, detail)
+	}
 }
 
 func (a *Agent) say(line string) {
@@ -54,20 +88,32 @@ func (a *Agent) say(line string) {
 	}
 }
 
-func (a *Agent) Run(ctx context.Context) {
+func (a *Agent) Run(ctx context.Context) error {
 	wait := firstWait
 	for {
 		connected, err := a.connect(ctx)
 		if ctx.Err() != nil {
-			return
+			return nil
 		}
 		if connected {
 			wait = firstWait
 		}
+		var removed *RemovedError
+		var old *NeedsUpdateError
+		switch {
+		case errors.As(err, &removed):
+			a.note(LinkRemoved, removed.Message)
+			a.say(removed.Message)
+			return removed
+		case errors.As(err, &old):
+			a.note(LinkNeedsUpdate, old.Message)
+		default:
+			a.note(LinkWaiting, err.Error())
+		}
 		a.say(fmt.Sprintf("%v; trying again", err))
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-time.After(wait/2 + rand.N(wait/2)):
 		}
 		wait = min(2*wait, longestWait)
@@ -93,7 +139,11 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 	}
 	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	var reporting sync.WaitGroup
+	defer func() {
+		cancel()
+		reporting.Wait()
+	}()
 	tr := &http.Transport{ResponseHeaderTimeout: answerWait, IdleConnTimeout: 20 * time.Second}
 	defer tr.CloseIdleConnections()
 	l := session{a: a, hc: &http.Client{Transport: tr}, base: "http://" + addr + "/" + g.Fleet + "/api/v1/runner/"}
@@ -165,7 +215,11 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 				if err := l.hello(ctx, e.data); err != nil {
 					return connected, err
 				}
+				if !connected {
+					reporting.Go(func() { l.report(ctx) })
+				}
 				connected = true
+				a.note(LinkConnected, "")
 				a.said = ""
 				a.say(fmt.Sprintf("connected to fleet %s as runner %s", g.FleetName, g.Name))
 			case "order":
@@ -194,6 +248,9 @@ func refused(status int, raw []byte) error {
 	_ = json.Unmarshal(raw, &e)
 	if e.Error.Message == "" {
 		return fmt.Errorf("the host answered %d", status)
+	}
+	if e.Error.Code == "revoked" {
+		return &RemovedError{Message: "removed: " + e.Error.Message}
 	}
 	if e.Error.Code == "needs_update" {
 		return &NeedsUpdateError{Message: "needs update: " + e.Error.Message}
@@ -233,6 +290,30 @@ func (l session) post(ctx context.Context, path string, body []byte) (int, http.
 	return res.StatusCode, res.Header, raw, nil
 }
 
+func (l session) report(ctx context.Context) {
+	every := l.a.Report
+	if every <= 0 {
+		every = ReportEvery
+	}
+	next := time.NewTimer(every)
+	defer next.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-next.C:
+		}
+		once, done := context.WithTimeout(ctx, ReportWait)
+		status, _, _, err := l.post(once, "batch", []byte(`{"items":[]}`))
+		done()
+		wait := every
+		if err != nil || status != http.StatusOK {
+			wait = min(every, ReportRetry)
+		}
+		next.Reset(wait)
+	}
+}
+
 func (l session) hello(ctx context.Context, data []byte) error {
 	var h struct {
 		Host    string `json:"host"`
@@ -253,6 +334,7 @@ func (l session) order(ctx context.Context, data []byte) error {
 		Kind      string          `json:"kind"`
 		Body      json.RawMessage `json:"body"`
 		CreatedAt string          `json:"created_at"`
+		AgeMS     int64           `json:"age_ms"`
 	}
 	if err := json.Unmarshal(data, &o); err != nil {
 		return errors.New("an order cannot be read")
@@ -262,7 +344,7 @@ func (l session) order(ctx context.Context, data []byte) error {
 		return errors.New("an order has no readable id")
 	}
 	l.a.Log(fmt.Sprintf("order %s: %s", o.ID, o.Kind))
-	result, err := l.a.Work.Order(context.WithoutCancel(ctx), id, o.CreatedAt, o.Kind, o.Body)
+	result, err := l.a.Work.Order(context.WithoutCancel(ctx), OrderGiven{ID: id, Kind: o.Kind, Body: o.Body, Created: o.CreatedAt, Age: time.Duration(o.AgeMS) * time.Millisecond})
 	if err != nil {
 		return err
 	}

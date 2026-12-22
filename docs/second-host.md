@@ -110,6 +110,25 @@ The link, `handboard://c#…`, is a credential for 5 minutes and one use. It pri
 
 The fleet opens in the app. After a reboot with no login, the app opens it again: nothing on the host needs you.
 
+## Workers on a second machine
+
+The host above can start workers on another machine, a [runner](vocabulary.md#runner), such as a laptop. The runner dials the host, so it opens no port either. Read [Safe use](safe-use.md#a-second-machine-that-runs-workers-for-a-host) first: the host can make the runner do almost anything your user can do there. Install Hand, the same build as the host's, and sign in to a harness on the runner.
+
+```sh
+hand runner link                        # on the host, from the fleet folder
+hand runner join LINK                   # on the runner, and type yes
+hand runner project add demo ~/code/demo
+hand runner run                         # keeps running; it is not a service
+hand runner list                        # on the host
+hand attempt start --runner laptop --harness claude --prompt-file brief.md t1
+```
+
+`hand doctor` on the host has a `runner NAME` row for each paired runner. On the runner it has a `runner of fleet ID` row and one row for each added checkout, beside its own `signed in` rows.
+
+When the host has not heard the runner for 45 seconds, as when the laptop sleeps, it shows the runner as [unreachable](vocabulary.md#unreachable-runner). Nothing is ended or moved. Orders are held and run once when it is back, within [24 hours](vocabulary.md#held-order).
+
+When the runner is not coming back, `hand runner remove NAME` on the host lists what would be lost, and `hand runner remove NAME --yes` [removes it](vocabulary.md#removing-a-runner). Then the task can start again. A worker still running on the removed machine is not stopped by that: stop it there, with the command that `hand runner status` prints.
+
 ## What differs on NixOS
 
 Run on NixOS 26.11 on 2026-12-21: steps 2, 5 and 6 and the harness installation part of step 3 ran, with the differences below. `linger` (the second command of step 1), harness sign-ins (step 3), the GitHub token login (step 4), the reboot and phone pairing were not run on NixOS.

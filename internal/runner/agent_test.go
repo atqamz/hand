@@ -3,10 +3,13 @@ package runner
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/desktop/remote"
 	"github.com/atqamz/hand/internal/state"
@@ -21,7 +24,7 @@ func (orderWork) Items(context.Context) ([]state.RunnerItem, error) { return nil
 func (orderWork) Trim(context.Context, int64) error                 { return nil }
 func (orderWork) Rebase(context.Context, int64) error               { return nil }
 
-func (w orderWork) Order(ctx context.Context, _ int64, _, _ string, _ []byte) ([]byte, error) {
+func (w orderWork) Order(ctx context.Context, _ OrderGiven) ([]byte, error) {
 	w.stop()
 	w.got <- ctx.Err()
 	return []byte(`{}`), nil
@@ -57,5 +60,45 @@ func TestAHostOfAnotherBuildGivesNoOrderToRun(t *testing.T) {
 	a.Run(ctx)
 	if !strings.HasPrefix(said, "needs update") || len(work.got) != 0 {
 		t.Fatalf("said %q, orders run = %d", said, len(work.got))
+	}
+}
+
+func TestAnIdleRunnerBeatsWithOneEmptyBatchAndOftenEnough(t *testing.T) {
+	if ReportEvery+ReportWait+ReportRetry >= state.RunnerSilentAfter {
+		t.Fatalf("one lost beat makes an idle runner unreachable: every %s, waiting %s, again after %s, silent after %s", ReportEvery, ReportWait, ReportRetry, state.RunnerSilentAfter)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	var mu sync.Mutex
+	var posts []string
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			fmt.Fprint(w, "event: hello\ndata: {\"host\":\"v1\"}\n\n")
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		posts = append(posts, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]+" "+string(body))
+		if len(posts) == 3 {
+			cancel()
+		}
+		fmt.Fprint(w, `{"data":{}}`)
+	}))
+	t.Cleanup(host.Close)
+	a := &Agent{Version: "v1", Work: orderWork{}, Log: func(string) {}, Report: 10 * time.Millisecond, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
+		return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
+	}}
+	a.Run(ctx)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(posts) < 3 {
+		t.Fatalf("an idle runner beat %d times", len(posts))
+	}
+	for _, p := range posts {
+		if p != `batch {"items":[]}` {
+			t.Fatalf("an idle runner sent %q", posts)
+		}
 	}
 }

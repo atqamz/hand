@@ -21,6 +21,7 @@ The board listens on `127.0.0.1:7777`. Each fleet keeps its own token in `board.
 - **The Hand window** (`hand-desktop`) reads `board.addr`, the fleet bookmarks and `board.token` itself, checks `/<fleet id>/proof` and then signs in. It writes only through the API's actions. `hand open` starts the window at an item ([commands](commands.md)).
 - **The Android app** reaches the board over iroh through the `hand-iroh` sidecar ([Reach the board from a Companion](companion-app.md)). It pairs once with a code and then holds a `hand_phone_<fleet id>` cookie for each fleet.
 - **`hand`** commands that need the board sign in with the fleet's token the same way.
+- **A [runner](vocabulary.md#runner)**, a second machine that runs workers, reaches only `/<fleet id>/api/v1/runner/…` over the peer listener, with its own cookie ([Runner routes](api.md#runner-routes)). Its heartbeat while it has nothing to send changes nothing that a client reads again.
 
 The token in `board.token` is the host's session: never paste it into a chat, and pair a Companion with the app link instead.
 

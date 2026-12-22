@@ -66,7 +66,7 @@ func TestAnOrderAnswerIsKeptAndASecondAnswerChangesNothing(t *testing.T) {
 	if got := runnerKinds(t, s, "runner.ordered", "runner.answered"); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("events = %q, want %q", got, want)
 	}
-	if _, err := s.RemoveRunner(ctx, laptop.ID); err != nil {
+	if _, _, _, err := s.RemoveRunner(ctx, laptop.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Order(ctx, laptop.ID, o.ID); !errors.Is(err, ErrNotFound) {

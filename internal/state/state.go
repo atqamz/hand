@@ -224,6 +224,14 @@ func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
+func (s *Store) Age(stamp string) time.Duration {
+	at, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return 0
+	}
+	return max(s.now().Sub(at), 0)
+}
+
 func (s *Store) stamp() string { return s.now().UTC().Format(time.RFC3339Nano) }
 
 func isUnique(err error) bool {

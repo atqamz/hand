@@ -31,6 +31,7 @@ var (
 	WatcherSweep       = &watcherSweep
 	ServePeer          = &servePeer
 	RunnerDial         = &runnerDial
+	RunnerReport       = &runnerReport
 	BuildID            = buildID
 	BoardWait          = &boardStartWait
 	Reconnect          = &reconnectDelay
@@ -55,6 +56,7 @@ var (
 	RolloverPoll       = &rolloverPoll
 	RolloverStill      = &rolloverStill
 	EventHandled       = &eventHandled
+	RunnersLooked      = &runnersLooked
 	ReapRemoved        = &reapRemoved
 	PreemptEvery       = &preemptEvery
 	InterruptSettle    = &interruptSettle

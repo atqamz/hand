@@ -118,6 +118,21 @@ func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, e
 		}
 		add(waiting{Kind: "kept", Ref: state.AttemptRef(a.ID), Title: "Worktree kept: " + a.Kept, Task: t, Attempt: &a})
 	}
+	silent, err := b.st.SilentRunners(ctx)
+	if err != nil {
+		return v, err
+	}
+	for _, rn := range silent {
+		w := waiting{Kind: "unreachable", Ref: rn.Runner.Name, Title: SilentRunnerText(rn, b.zone(), b.now())}
+		if len(rn.Live) > 0 {
+			a := rn.Live[0]
+			if w.Task, err = task(a.TaskID); err != nil {
+				return v, err
+			}
+			w.Attempt = &a
+		}
+		add(w)
+	}
 	if text := b.artifactWarning(); text != "" {
 		add(waiting{Kind: "artifacts", Title: text})
 	}
@@ -216,4 +231,35 @@ func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, e
 		}
 	}
 	return v, nil
+}
+
+func Since(at string, z *time.Location, now time.Time) string {
+	t := parse(at).In(z)
+	if t.Format(time.DateOnly) == now.In(z).Format(time.DateOnly) {
+		return t.Format("15:04")
+	}
+	return t.Format("2006-01-02 15:04")
+}
+
+func SilentRunnerText(r state.SilentRunner, z *time.Location, now time.Time) string {
+	text := "Runner " + r.Runner.Name + " unreachable since " + Since(r.Runner.LastSeen, z, now)
+	var refs []string
+	for _, a := range r.Live {
+		refs = append(refs, state.AttemptRef(a.ID))
+	}
+	switch len(refs) {
+	case 0:
+	case 1:
+		text += "; " + refs[0] + " is not ended"
+	default:
+		text += "; " + strings.Join(refs, ", ") + " are not ended"
+	}
+	switch n := len(r.Orders); n {
+	case 0:
+	case 1:
+		text += "; 1 order held"
+	default:
+		text += "; " + strconv.Itoa(n) + " orders held"
+	}
+	return text
 }

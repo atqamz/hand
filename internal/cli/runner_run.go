@@ -164,9 +164,9 @@ func (c *runnerCache) Rebase(ctx context.Context, through int64) error {
 	return c.with(func(st *state.Store) error { return st.Rebase(ctx, through) })
 }
 
-func (c *runnerCache) Order(ctx context.Context, id int64, created, kind string, body []byte) (result []byte, err error) {
+func (c *runnerCache) Order(ctx context.Context, o runnerpkg.OrderGiven) (result []byte, err error) {
 	err = c.with(func(st *state.Store) error {
-		done, fresh, err := st.ClaimOrder(ctx, id, created)
+		done, fresh, err := st.ClaimOrder(ctx, o.ID, o.Created)
 		if err != nil {
 			return err
 		}
@@ -176,10 +176,10 @@ func (c *runnerCache) Order(ctx context.Context, id int64, created, kind string,
 		}
 		var ans runnerpkg.Answer
 		var items []state.RunnerItem
-		if !fresh && kind == "attempt.send" {
+		if !fresh && o.Kind == "attempt.send" {
 			ans.Error = "the runner stopped while it sent this text, so it may or may not have arrived; check with `hand attempt read` before you send it again"
 		} else {
-			out, say, err := c.execute(ctx, created, kind, body)
+			out, say, err := c.execute(ctx, o)
 			ans.Output, items = out, say
 			if err != nil {
 				ans.Error = err.Error()
@@ -188,7 +188,7 @@ func (c *runnerCache) Order(ctx context.Context, id int64, created, kind string,
 		if result, err = fitAnswer(ans); err != nil {
 			return err
 		}
-		return st.FinishOrder(ctx, id, string(result), items...)
+		return st.FinishOrder(ctx, o.ID, string(result), items...)
 	})
 	return result, err
 }
@@ -211,7 +211,26 @@ func fitAnswer(a runnerpkg.Answer) ([]byte, error) {
 	}
 }
 
-func (c *runnerCache) execute(ctx context.Context, created, kind string, body []byte) (string, []state.RunnerItem, error) {
+func tooOld(given runnerpkg.OrderGiven) error {
+	return fmt.Errorf("%w: this order was given %d hours ago and an order waits at most %d hours; it was not run, so give it again if it is still wanted", state.ErrConflict, int(given.Age.Hours()), int(runnerpkg.OrderExpiry.Hours()))
+}
+
+func (c *runnerCache) expire(ctx context.Context, r *runner, given runnerpkg.OrderGiven, id int64) ([]state.RunnerItem, error) {
+	st, err := r.store()
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	a, err := st.Attempt(ctx, id)
+	if err != nil && !errors.Is(err, state.ErrNotFound) {
+		return nil, err
+	}
+	why := tooOld(given)
+	return []state.RunnerItem{{Kind: "event", Name: "order.expired", Task: a.TaskID, Detail: state.OrderRef(given.ID) + " " + given.Kind + " " + state.AttemptRef(id) + ": " + why.Error()}}, why
+}
+
+func (c *runnerCache) execute(ctx context.Context, given runnerpkg.OrderGiven) (string, []state.RunnerItem, error) {
+	kind, body, stale := given.Kind, given.Body, given.Age > runnerpkg.OrderExpiry
 	var out bytes.Buffer
 	var items []state.RunnerItem
 	r := c.cli(&out)
@@ -220,13 +239,17 @@ func (c *runnerCache) execute(ctx context.Context, created, kind string, body []
 	case "ping":
 		fmt.Fprintf(&out, "pong: hand %s\n", buildID())
 	case "attempt.start":
-		items, err = c.start(ctx, r, created, body)
+		items, err = c.start(ctx, r, given)
 	case "attempt.read", "attempt.send", "attempt.stop", "attempt.clean":
 		var o runnerpkg.AttemptOrder
 		if err = json.Unmarshal(body, &o); err != nil {
 			break
 		}
 		if items, err = c.endedAgain(ctx, r, kind, o.Attempt); err != nil || items != nil {
+			break
+		}
+		if stale && (kind == "attempt.read" || kind == "attempt.send" || kind == "attempt.clean" && o.Discard) {
+			items, err = c.expire(ctx, r, given, o.Attempt)
 			break
 		}
 		ref := state.AttemptRef(o.Attempt)
@@ -267,7 +290,10 @@ func (c *runnerCache) endedAgain(ctx context.Context, r *runner, kind string, id
 	case errors.Is(err, state.ErrNotFound) && kind == "attempt.stop":
 		a = state.Attempt{ID: id, Status: state.AttemptInterrupted, Reason: "this runner has no record of the attempt"}
 	case errors.Is(err, state.ErrNotFound):
-		return nil, nil
+		var d toon.Doc
+		d.Field("cleaned", state.AttemptRef(id))
+		d.Help("this runner has no record of the attempt, so there was nothing here to remove")
+		return []state.RunnerItem{{Kind: "cleaned", Attempt: id}}, r.print(&d)
 	case err != nil:
 		return nil, err
 	case kind == "attempt.stop" && a.Live(), kind == "attempt.clean" && a.CleanedAt == "":
@@ -284,9 +310,9 @@ func (c *runnerCache) endedAgain(ctx context.Context, r *runner, kind string, id
 	return items, r.print(&d)
 }
 
-func (c *runnerCache) start(ctx context.Context, r *runner, created string, body []byte) ([]state.RunnerItem, error) {
+func (c *runnerCache) start(ctx context.Context, r *runner, given runnerpkg.OrderGiven) ([]state.RunnerItem, error) {
 	var o runnerpkg.StartOrder
-	if err := json.Unmarshal(body, &o); err != nil || o.Attempt < 1 || o.Task < 1 {
+	if err := json.Unmarshal(given.Body, &o); err != nil || o.Attempt < 1 || o.Task < 1 {
 		return nil, fmt.Errorf("%w: the start order cannot be read", state.ErrInvalid)
 	}
 	st, err := r.store()
@@ -297,7 +323,7 @@ func (c *runnerCache) start(ctx context.Context, r *runner, created string, body
 	refused := func(why error) ([]state.RunnerItem, error) {
 		return []state.RunnerItem{{Kind: "ended", Attempt: o.Attempt, Status: state.AttemptFailed, Detail: why.Error()}}, why
 	}
-	mine, err := st.ClaimStart(ctx, o.Attempt, created)
+	mine, err := st.ClaimStart(ctx, o.Attempt, given.Created)
 	if err != nil {
 		return nil, err
 	}
@@ -315,6 +341,9 @@ func (c *runnerCache) start(ctx context.Context, r *runner, created string, body
 	}
 	if !errors.Is(err, state.ErrNotFound) {
 		return nil, err
+	}
+	if given.Age > runnerpkg.OrderExpiry {
+		return refused(tooOld(given))
 	}
 	err = c.launch(ctx, r, st, o)
 	if err == nil {
@@ -404,6 +433,7 @@ func cmdRunnerRun(r *runner, args []string) error {
 	}
 	out := &lockedWriter{w: r.env.Stderr}
 	var agents []*runnerpkg.Agent
+	var locks []*os.File
 	for _, j := range joined {
 		cache, err := r.openCache(ctx, j)
 		if err != nil {
@@ -423,17 +453,29 @@ func cmdRunnerRun(r *runner, args []string) error {
 			return fmt.Errorf("%w: another `hand runner run` already serves fleet %s", state.ErrConflict, j.grant.Fleet)
 		}
 		name := j.grant.FleetName
-		agents = append(agents, &runnerpkg.Agent{Grant: j.grant, KeyDir: filepath.Join(cache.dir, "key"), Version: buildID(), Dial: dial, Work: cache,
+		locks = append(locks, lock)
+		agents = append(agents, &runnerpkg.Agent{Grant: j.grant, KeyDir: filepath.Join(cache.dir, "key"), Version: buildID(), Dial: dial, Work: cache, Report: runnerReport,
+			Note: func(link, detail string) {
+				if err := runnerpkg.NoteLinkState(cache.dir, link, detail, r.env.Now()); err != nil {
+					fmt.Fprintf(out, "warning: the connection state could not be kept: %v\n", err)
+				}
+			},
 			Log: func(line string) {
 				fmt.Fprintf(out, "%s %s: %s\n", time.Now().UTC().Format(time.RFC3339), name, terminalSafe(line))
 			}})
 	}
 	var wg sync.WaitGroup
-	for _, a := range agents {
-		wg.Go(func() { a.Run(ctx) })
+	gone := make([]error, len(agents))
+	for i, a := range agents {
+		wg.Go(func() {
+			if err := a.Run(ctx); err != nil {
+				_ = flock.Release(locks[i])
+				gone[i] = fmt.Errorf("%w: fleet %s no longer takes this runner: %v; `hand runner status` shows what is left here", state.ErrConflict, a.Grant.FleetName, err)
+			}
+		})
 	}
 	wg.Wait()
-	return nil
+	return errors.Join(gone...)
 }
 
 type lockedWriter struct {
@@ -520,6 +562,7 @@ func cmdRunnerStatus(r *runner, args []string) error {
 	}
 	ctx := r.ctx()
 	var fleets, projects, attempts [][]string
+	var help []string
 	for _, j := range joined {
 		cache, err := r.openCache(ctx, j)
 		if err != nil {
@@ -548,7 +591,24 @@ func cmdRunnerStatus(r *runner, args []string) error {
 			if err != nil {
 				return err
 			}
-			fleets = append(fleets, []string{j.grant.Fleet, j.grant.FleetName, j.grant.Name, j.grant.Host, strconv.FormatBool(serving), strconv.Itoa(len(queued))})
+			link, err := runnerLink(cache.dir, serving)
+			if err != nil {
+				return err
+			}
+			var since string
+			if !link.Since.IsZero() {
+				since = link.Since.UTC().Format(time.RFC3339)
+			}
+			switch link.Link {
+			case runnerpkg.LinkRemoved:
+				help = append(help, "fleet "+j.grant.Fleet+": "+printable(link.Detail))
+				for _, a := range live {
+					help = append(help, "its worker "+state.AttemptRef(a.ID)+" was not stopped here: `hand --home "+toon.ShellQuote(cache.home)+" attempt stop "+state.AttemptRef(a.ID)+"`")
+				}
+			case runnerpkg.LinkNeedsUpdate:
+				help = append(help, "fleet "+j.grant.Fleet+": "+printable(link.Detail))
+			}
+			fleets = append(fleets, []string{j.grant.Fleet, j.grant.FleetName, j.grant.Name, j.grant.Host, strconv.FormatBool(serving), strconv.Itoa(len(queued)), link.Link, since})
 			return nil
 		})
 		if err != nil {
@@ -556,11 +616,28 @@ func cmdRunnerStatus(r *runner, args []string) error {
 		}
 	}
 	var d toon.Doc
-	d.Rows("fleets", []string{"fleet", "fleet_name", "runner", "host", "serving", "queued"}, fleets)
+	d.Rows("fleets", []string{"fleet", "fleet_name", "runner", "host", "serving", "queued", "link", "since"}, fleets)
 	d.Rows("projects", []string{"fleet", "name", "repo"}, projects)
 	d.Rows("attempts", []string{"fleet", "attempt", "status", "harness"}, attempts)
 	if len(projects) == 0 {
-		d.Help("add a checkout the host may use: `hand runner project add NAME PATH`")
+		help = append(help, "add a checkout the host may use: `hand runner project add NAME PATH`")
 	}
+	d.Help(help...)
 	return r.print(&d)
+}
+
+func runnerLink(dir string, serving bool) (runnerpkg.LinkState, error) {
+	link, known, err := runnerpkg.ReadLinkState(dir)
+	if err != nil {
+		return runnerpkg.LinkState{}, err
+	}
+	switch {
+	case known && (link.Link == runnerpkg.LinkRemoved || link.Link == runnerpkg.LinkNeedsUpdate):
+		return link, nil
+	case !serving:
+		return runnerpkg.LinkState{Link: "not running"}, nil
+	case !known:
+		return runnerpkg.LinkState{Link: runnerpkg.LinkWaiting}, nil
+	}
+	return link, nil
 }

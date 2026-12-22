@@ -1240,11 +1240,24 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("kept", a.Kept)
 		}
 		if a.RunnerID != 0 {
-			rn, err := st.Runner(ctx, a.RunnerID)
-			if err != nil {
+			switch rn, err := st.Runner(ctx, a.RunnerID); {
+			case errors.Is(err, state.ErrNotFound):
+				d.Field("runner", "removed")
+			case err != nil:
 				return err
+			default:
+				d.Field("runner", rn.Name)
+				if rn.State == state.RunnerUnreachable {
+					d.Field("unreachable_since", r.since(rn.LastSeen))
+					held, err := st.OpenOrders(ctx, rn.ID)
+					if err != nil {
+						return err
+					}
+					if len(held) > 0 {
+						d.Field("orders_held", strconv.Itoa(len(held))+" waiting, not delivered")
+					}
+				}
 			}
-			d.Field("runner", rn.Name)
 		} else {
 			d.Field("worktree", a.Worktree)
 		}
