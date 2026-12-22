@@ -15,6 +15,7 @@ import (
 const (
 	modelTasks     = 3
 	modelMaxOps    = 40
+	modelKinds     = 8
 	modelBody      = "work"
 	modelPathBody  = "Delivered: /srv/reports/a.md"
 	modelDelivered = "https://example.com/pr/1"
@@ -34,6 +35,20 @@ type stateModel struct {
 	tasks    []string
 	attempts []modelAttempt
 	reports  []modelReport
+}
+
+func (m stateModel) String() string {
+	var rows []string
+	for i, status := range m.tasks {
+		rows = append(rows, fmt.Sprintf("t%d %s", i+1, status))
+	}
+	for i, a := range m.attempts {
+		rows = append(rows, fmt.Sprintf("a%d of t%d %s", i+1, a.task+1, a.status))
+	}
+	for i, r := range m.reports {
+		rows = append(rows, fmt.Sprintf("r%d of t%d acked=%t path=%t", i+1, r.task+1, r.acked, r.path))
+	}
+	return "[" + strings.Join(rows, ", ") + "]"
 }
 
 func (m *stateModel) live(task int) int {
@@ -205,9 +220,11 @@ func (m *stateModel) apply(ctx context.Context, s *Store, kind, target, variant 
 		return m.report(ctx, s, target%(len(m.attempts)+1), variant)
 	case 6:
 		return m.taskReport(ctx, s, target%(len(m.tasks)+1), variant)
-	default:
+	case 7:
 		return m.ack(ctx, s, target%(len(m.reports)+1))
+	case modelKinds:
 	}
+	return fmt.Sprintf("operation kind %d", kind), nil, errors.New("no case handles it")
 }
 
 func readModel(ctx context.Context, s *Store) (stateModel, error) {
@@ -248,7 +265,7 @@ func (m *stateModel) check(got stateModel) error {
 		}
 	}
 	if !slices.Equal(got.tasks, m.tasks) || !slices.Equal(got.attempts, m.attempts) || !slices.Equal(got.reports, m.reports) {
-		return fmt.Errorf("the store holds %+v, the model %+v", got, *m)
+		return fmt.Errorf("the store holds %s, the model %s", got, *m)
 	}
 	return nil
 }
@@ -334,7 +351,7 @@ func FuzzStateModel(f *testing.F) {
 		var m stateModel
 		seq, rows := snapshot()
 		for i := 0; i < modelMaxOps && len(ops) >= 3; i, ops = i+1, ops[3:] {
-			what, want, got := m.apply(ctx, s, int(ops[0]-'0')%8, int(ops[1]-'0'), int(ops[2]-'0'))
+			what, want, got := m.apply(ctx, s, int(ops[0]-'0')%modelKinds, int(ops[1]-'0'), int(ops[2]-'0'))
 			if what == "" {
 				continue
 			}
