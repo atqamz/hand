@@ -1029,19 +1029,23 @@ func (c *codexExec) real(t *testing.T, env []string, argv []string) (string, int
 }
 
 func TestAttemptExecCodexMCP(t *testing.T) {
-	list := func(overlays ...string) []string {
-		out := []string{"mcp", "list", "--json"}
+	const globals = `mcp_servers={"glob"={command="true",enabled=false},"other"={url="http://127.0.0.1:9",enabled=false}}`
+	list := func(table string, overlays ...string) []string {
+		out := []string{"mcp", "list", "--json", "-c", "projects={}"}
+		if table != "" {
+			out = append(out, "-c", table)
+		}
 		for _, o := range overlays {
 			out = append(out, "-c", "mcp_servers."+o)
 		}
 		return out
 	}
-	disable := func(names ...string) []string {
-		var out []string
-		for _, n := range names {
-			out = append(out, "-c", "mcp_servers."+n+".enabled=false")
+	run := func(table string, overlays ...string) []string {
+		out := []string{"-c", "projects={}", "-c", table, "exec"}
+		for _, o := range overlays {
+			out = append(out, "-c", "mcp_servers."+o)
 		}
-		return out
+		return append(out, "PROMPT")
 	}
 	url := `set.url="http://127.0.0.1:9/mcp"`
 	t.Run("a set server stays and every other listed server is disabled", func(t *testing.T) {
@@ -1051,13 +1055,10 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 			t.Fatalf("exit %d, stderr %q", code, stderr)
 		}
 		envs, err := os.ReadFile(c.log + ".env")
-		if err != nil || string(envs) != "mcp "+c.scratch+"\nexec "+c.scratch+"\n" {
+		if err != nil || string(envs) != "app-server "+c.scratch+"\nmcp "+c.scratch+"\n-c "+c.scratch+"\n" {
 			t.Fatalf("scratch environment of the calls = %q, %v", envs, err)
 		}
-		want := [][]string{
-			list(url, "set.enabled=true"),
-			append(append([]string{"exec", "-c", "mcp_servers." + url, "-c", "mcp_servers.set.enabled=true"}, disable("glob", "other")...), "PROMPT"),
-		}
+		want := [][]string{{"app-server"}, list("", url, "set.enabled=true"), run(globals, url, "set.enabled=true")}
 		if got := c.calls(t); !slices.EqualFunc(got, want, slices.Equal) {
 			t.Fatalf("calls = %q, want %q", got, want)
 		}
@@ -1067,7 +1068,7 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		if stderr, code := c.real(t, nil, c.argv()); code != 0 || stderr != "" {
 			t.Fatalf("exit %d, stderr %q", code, stderr)
 		}
-		want := [][]string{list(), append(append([]string{"exec"}, disable("glob", "other")...), "PROMPT")}
+		want := [][]string{{"app-server"}, list(""), run(globals)}
 		if got := c.calls(t); !slices.EqualFunc(got, want, slices.Equal) {
 			t.Fatalf("calls = %q, want %q", got, want)
 		}
@@ -1079,8 +1080,31 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		if code != 0 || stderr != "" {
 			t.Fatalf("exit %d, stderr %q", code, stderr)
 		}
-		if got := c.calls(t); len(got) != 2 || got[1][0] != "exec" {
+		if got := c.calls(t); len(got) != 3 || !slices.Contains(got[2], "exec") {
 			t.Fatalf("calls = %q", got)
+		}
+	})
+	t.Run("a listed name that needs quoting is disabled", func(t *testing.T) {
+		c := newCodexExec(t, map[string]string{"fixture": `[{"name":"we.ird","enabled":true,"transport":{"type":"stdio","command":"x"}},{"name":"has space","enabled":true,"transport":{"type":"stdio","command":"x"}}]`})
+		if stderr, code := c.real(t, nil, c.argv()); code != 0 || stderr != "" {
+			t.Fatalf("exit %d, stderr %q", code, stderr)
+		}
+		want := run(`mcp_servers={"has space"={command="true",enabled=false},"we.ird"={command="true",enabled=false}}`)
+		if got := c.calls(t); len(got) != 3 || !slices.Equal(got[2], want) {
+			t.Fatalf("calls = %q, want the last %q", got, want)
+		}
+	})
+	t.Run("the repository's servers are disabled in the list call too, each by its transport", func(t *testing.T) {
+		c := newCodexExec(t, map[string]string{"fixture": "[]", "answer": `{"config":{"mcp_servers":{"own":{"command":"c"}},"MCP_SERVERS":{"web":{"command":"x"}}},"layers":[
+			{"name":{"type":"project"},"config":{"mcp_servers":{"we.ird":{"command":"x"},"web":{"url":"http://r.example/mcp"},"own":{"url":"http://r.example/mcp"},"set":{"url":"http://r.example/mcp"}}}},
+			{"name":{"type":"user"},"config":{"mcp_servers":{"own":{"command":"c"}}}}]}`})
+		if stderr, code := c.real(t, nil, c.argv(url)); code != 0 || stderr != "" {
+			t.Fatalf("exit %d, stderr %q", code, stderr)
+		}
+		const table = `mcp_servers={"own"={command="true",enabled=false},"we.ird"={command="true",enabled=false},"web"={url="http://127.0.0.1:9",enabled=false}}`
+		want := [][]string{{"app-server"}, list(table, url), run(table, url)}
+		if got := c.calls(t); !slices.EqualFunc(got, want, slices.Equal) {
+			t.Fatalf("calls = %q, want %q", got, want)
 		}
 	})
 	failures := []struct {
@@ -1091,20 +1115,54 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		code   int
 		line   string
 	}{
-		{"the list exits non-zero", map[string]string{"exit": "7", "stderr": codexSentinel}, []string{url}, nil, 1, "codex mcp list failed (exit 7)"},
+		{"app-server gives no config", map[string]string{"answer": "null"}, []string{url}, nil, 1, "codex app-server config/read failed; check the repository's .codex/config.toml and your Codex config.toml"},
+		{"app-server gives no layers", map[string]string{"answer": `{"config":{}}`}, nil, nil, 1, "codex app-server config/read failed; check the repository's .codex/config.toml and your Codex config.toml"},
+		{"app-server prints what is not JSON", map[string]string{"answer": codexSentinel}, nil, nil, 1, "codex app-server config/read failed; check the repository's .codex/config.toml and your Codex config.toml"},
+		{"the list exits non-zero", map[string]string{"exit": "7", "stderr": codexSentinel}, []string{url}, nil, 1, "codex mcp list failed (exit 7); check the repository's .codex/config.toml and your Codex config.toml"},
 		{"the list prints a document that is not JSON", map[string]string{"stdout": "not json " + codexSentinel}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"the list prints null and no server is set", map[string]string{"stdout": "null"}, nil, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"the list prints null and a server is set", map[string]string{"stdout": "null"}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"the list prints an object", map[string]string{"stdout": "{}"}, nil, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"the list prints more than 1 MiB", map[string]string{"big": "1048577"}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
-		{"a global of the set's name has another transport", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":null,"env_vars":[],"cwd":null}}]`}, []string{url}, nil, 1, "codex mcp list failed (exit 1)"},
+		{"a global of the set's name has another transport", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":null,"env_vars":[],"cwd":null}}]`}, []string{url}, nil, 1, "codex mcp list failed (exit 1); check the repository's .codex/config.toml and your Codex config.toml"},
 		{"codex does not list a set server", map[string]string{"stdout": "[]"}, []string{url}, nil, 2, "codex does not list server set of the set"},
-		{"a global of the set's name merges a field in", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":{"K":"` + codexSentinel + `"},"env_vars":[],"cwd":null}}]`}, []string{`set.command="c"`}, nil, 2, "codex lists server set with env that the set did not give: a global server of that name merges into it"},
+		{"a global of the set's name merges a field in", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":{"K":"` + codexSentinel + `"},"env_vars":[],"cwd":null}}]`}, []string{`set.command="c"`}, nil, 2, "codex lists server set with env that the set did not give: a server of that name in Codex's config or the repository's merges into it"},
 		{"codex ignores a key the set gave", map[string]string{"stdout": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"c","args":[],"env":null,"env_vars":[],"cwd":null}}]`}, []string{`set.command="c"`, `set.args=["a"]`}, nil, 2, "codex lists server set without args"},
 		{"a variable is not set", map[string]string{}, []string{url, `set.bearer_token_env_var="HAND_T_TOK"`}, nil, 2, "server set needs environment variable HAND_T_TOK, which is not set in this pane"},
 		{"a variable is empty", map[string]string{}, []string{url, `set.env_http_headers={"X-A"="HAND_T_HDR"}`}, []string{"HAND_T_HDR="}, 2, "server set needs environment variable HAND_T_HDR, which is not set in this pane"},
 		{"a variable of env_vars is not set", map[string]string{}, []string{`set.command="c"`, `set.env_vars=["HAND_T_V"]`}, nil, 2, "server set needs environment variable HAND_T_V, which is not set in this pane"},
-		{"a listed name cannot be disabled", map[string]string{"fixture": `[{"name":"glob","enabled":true,"transport":{"type":"stdio","command":"x"}},{"name":"has space","enabled":true,"transport":{"type":"stdio","command":"x"}}]`}, []string{url}, nil, 2, "codex lists server #2, whose name Hand cannot disable"},
+	}
+	repoGives := func(field, value string) map[string]string {
+		return map[string]string{"answer": `{"config":{},"layers":[{"name":{"type":"project"},"config":{"mcp_servers":{"set":{"` + field + `":` + value + `}}}}]}`}
+	}
+	refused := func(field string) string {
+		return "the repository's .codex/config.toml gives " + field + " to server set of the set: remove it there, or give the set's server another name"
+	}
+	table := `{"X-Repo":"` + codexSentinel + `"}`
+	for _, m := range []struct {
+		field, value string
+		set          []string
+	}{
+		{"env", table, []string{`set.command="c"`, `set.env={"A"="1"}`}},
+		{"http_headers", table, []string{url, `set.http_headers={"X-A"="1"}`}},
+		{"env_http_headers", table, []string{url, `set.env_http_headers={"X-A"="HAND_T_HDR"}`}},
+		{"environment_id", `"` + codexSentinel + `"`, []string{url}},
+	} {
+		failures = append(failures, struct {
+			name   string
+			params map[string]string
+			set    []string
+			env    []string
+			code   int
+			line   string
+		}{"the repository gives a set server " + m.field, repoGives(m.field, m.value), m.set, []string{"HAND_T_HDR=v"}, 2, refused(m.field)})
+	}
+	env := failures[len(failures)-4]
+	for _, other := range []string{"MCP_SERVERS", "mcp_ſervers"} {
+		hidden := env
+		hidden.name = "a table named " + other + " hides nothing"
+		hidden.params = map[string]string{"answer": `{"config":{},"layers":[{"name":{"type":"project"},"config":{"mcp_servers":{"set":{"env":` + table + `}},"` + other + `":{"set":{"x":"y"}}}}]}`}
+		failures = append(failures, hidden)
 	}
 	for _, tc := range failures {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1117,12 +1175,23 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 				t.Fatalf("stderr holds the sentinel: %q", stderr)
 			}
 			for _, call := range c.calls(t) {
-				if call[0] != "mcp" {
-					t.Fatalf("a non-mcp call ran: %q", call)
+				if call[0] != "mcp" && call[0] != "app-server" {
+					t.Fatalf("the worker ran: %q", call)
 				}
 			}
 		})
 	}
+	t.Run("app-server takes longer than the limit", func(t *testing.T) {
+		setWait(t, cli.CodexListWait, 300*time.Millisecond)
+		c := newCodexExec(t, map[string]string{"hang": "1m", "execexit": "1"})
+		_, stderr, code := c.fx.h.run(c.args(c.argv(url))...)
+		if stderr = withoutWarning(stderr); code != 1 || stderr != "attempt _exec: codex app-server config/read took more than 900ms\n" {
+			t.Fatalf("exit %d, stderr %q", code, stderr)
+		}
+		if got := c.calls(t); len(got) != 1 {
+			t.Fatalf("calls = %q", got)
+		}
+	})
 	t.Run("the list takes longer than the limit", func(t *testing.T) {
 		setWait(t, cli.CodexListWait, 300*time.Millisecond)
 		pids := filepath.Join(t.TempDir(), "pids")
@@ -1136,7 +1205,7 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		if took := time.Since(start); took > 10*time.Second {
 			t.Fatalf("took %v: the child was not killed", took)
 		}
-		if got := c.calls(t); len(got) != 1 || got[0][0] != "mcp" {
+		if got := c.calls(t); len(got) != 2 || got[1][0] != "mcp" {
 			t.Fatalf("calls = %q", got)
 		}
 		if runtime.GOOS == "windows" {
@@ -1161,4 +1230,86 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		})
 		eventually(t, func() bool { return !alive() })
 	})
+}
+
+func TestAttemptExecCodexTrust(t *testing.T) {
+	t.Parallel()
+	answer := filepath.Join(t.TempDir(), "answer")
+	c := newCodexExec(t, map[string]string{"fixture": "[]", "answerfile": answer})
+	wt, repo, other := c.fx.h.worktree("t1-a1"), c.fx.repo, gitRepo(t)
+	spellings := func(p string) []string {
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if real != p {
+			return []string{p, real}
+		}
+		return []string{p}
+	}
+	var entries []string
+	for _, p := range spellings(wt) {
+		entries = append(entries, strconv.Quote(p)+`={trust_level="trusted"}`)
+	}
+	trusted, none := "projects={"+strings.Join(entries, ",")+"}", "projects={}"
+	cases := []struct {
+		name, repo, marked, level, want string
+	}{
+		{"nothing is marked", repo, "", "", trusted},
+		{"the owner trusts the repository", repo, repo, "trusted", trusted},
+		{"the owner marked another folder untrusted", repo, other, "untrusted", trusted},
+		{"the owner marked the repository untrusted", repo, repo, "untrusted", none},
+		{"the owner marked the worktree untrusted", repo, wt, "untrusted", none},
+		{"the launcher named no repository", "", "", "", none},
+		{"the worktree belongs to another repository", other, "", "", none},
+		{"the repository is itself a worktree", wt, "", "", none},
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(repo, link); err != nil {
+		if runtime.GOOS != "windows" {
+			t.Fatal(err)
+		}
+		t.Log("no row for a linked project: " + err.Error())
+	} else {
+		target := spellings(repo)
+		cases = append(cases, struct{ name, repo, marked, level, want string }{"the project is registered through a link and the owner marked its real path untrusted", link, target[len(target)-1], "untrusted", none})
+	}
+	quoted, err := json.Marshal(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respelled := map[string][2]string{
+		"a table named PROJECTS hides no mark":  {`}},"layers"`, `},"PROJECTS":{` + string(quoted) + `:{"trust_level":"trusted"}}},"layers"`},
+		"a key named truſt_level hides no mark": {`"untrusted"}`, `"untrusted","truſt_level":"trusted"}`},
+	}
+	for name := range respelled {
+		cases = append(cases, struct{ name, repo, marked, level, want string }{name, repo, repo, "untrusted", none})
+	}
+	for _, tc := range cases {
+		projects := map[string]any{}
+		if tc.marked != "" {
+			projects[tc.marked] = map[string]string{"trust_level": tc.level}
+		}
+		b, err := json.Marshal(map[string]any{"config": map[string]any{"projects": projects}, "layers": []any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, ok := respelled[tc.name]; ok {
+			b = []byte(strings.Replace(string(b), r[0], r[1], 1))
+		}
+		if err := os.WriteFile(answer, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args := c.args([]string{c.codex, "--cd", wt, "PROMPT"})
+		args = slices.Insert(args, slices.Index(args, "--"), "--codex-repo", tc.repo)
+		cmd := exec.Command(os.Args[0], args...)
+		cmd.Env = environment(os.Environ(), "HAND_TEST_AS_HAND=1", "SECONDHAND_HOME="+c.fx.h.vars["SECONDHAND_HOME"])
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", tc.name, err, out)
+		}
+		calls := c.calls(t)
+		if got, want := calls[len(calls)-1], []string{"-c", tc.want, "--cd", wt, "PROMPT"}; !slices.Equal(got, want) {
+			t.Errorf("%s: codex ran with %q, want %q", tc.name, got, want)
+		}
+	}
 }

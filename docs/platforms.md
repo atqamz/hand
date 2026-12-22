@@ -27,7 +27,7 @@ In the table:
 | Luvus server, panes and events | daily | real Mac (#895), stand-in claude | CI, real Luvus over its named pipe |
 | Start claude, and accept its trust screen | daily; CI, real harness | CI, real harness | CI, real harness |
 | Start codex or agy | real; codex: CI, real harness | codex: CI, real harness; agy: CI, fake | codex: CI, real harness; agy: CI, fake |
-| Accept Codex's trust screens for its own worktree and project | CI, real harness | CI, real harness | CI, real harness |
+| Accept Codex's trust screens for its own worktree and project | CI, fake; the screen: CI, real harness | CI, fake; the screen: CI, real harness | CI, fake; the screen: CI, real harness |
 | Start opencode | CI, fake | CI, fake | CI, fake |
 | Start copilot (a worker only), and accept its trust screen | real, auto only; CI, fake | CI, fake | CI, fake |
 | Start `omp` as a worker or the supervisor, list its models, and find and resume its supervisor session | real, Linux only | not run | not run |

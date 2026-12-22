@@ -97,6 +97,10 @@ func TestCodexMCP(t *testing.T) {
 	globalMarker := filepath.Join(sb.root, "global-mcp-ran")
 	fileMarker := filepath.Join(sb.root, "file-mcp-ran")
 	setMarker := filepath.Join(sb.root, "set-mcp-ran")
+	projectMarker := filepath.Join(sb.root, "project-mcp-ran")
+	sb.write(filepath.Join(repo, ".codex", "config.toml"), "[mcp_servers.project]\ncommand = \"touch\"\nargs = [\""+projectMarker+"\"]\n")
+	sb.git(repo, "add", ".codex")
+	sb.git(repo, "commit", "-q", "-m", "mcp")
 	reportFile := filepath.Join(sb.root, "report.md")
 	sb.write(reportFile, reportBody)
 	sb.startMock(mockllm.Step{Shell: k.shell(handBin, "report", "add", "--status", "done", "--file", reportFile)}, mockllm.Step{Text: "Reported."})
@@ -124,8 +128,10 @@ func TestCodexMCP(t *testing.T) {
 		t.Errorf("attempt show = %q, want no mcp line without a set", show)
 	}
 	sb.until("the default worker's report", 90*time.Second, func() bool { return len(sb.reports()) > 0 })
-	if _, err := os.Stat(globalMarker); err == nil {
-		t.Errorf("the default worker started a global MCP server: %s", globalMarker)
+	for _, path := range []string{globalMarker, projectMarker} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("the default worker started an MCP server it was not given: %s", path)
+		}
 	}
 	out = sb.ok(append([]string{"attempt", "start", "--mcp", "mcp.json"}, append(flags, "t2")...)...)
 	if show := sb.ok("attempt", "show", field(out, "attempt")); field(show, "mcp") != "codex overrides (servers named)" {
@@ -133,9 +139,9 @@ func TestCodexMCP(t *testing.T) {
 	}
 	sb.until("the second worker's report", 90*time.Second, func() bool { return len(sb.reports()) > 1 })
 	sb.until("the --mcp file's MCP server", 20*time.Second, func() bool { _, err := os.Stat(fileMarker); return err == nil })
-	for _, path := range []string{globalMarker, setMarker} {
+	for _, path := range []string{globalMarker, projectMarker, setMarker} {
 		if _, err := os.Stat(path); err == nil {
-			t.Errorf("the worker with an MCP file also started a global server, or a set it was not given: %s", path)
+			t.Errorf("the worker with an MCP file also started a server of the user's or the repository's config, or of a set it was not given: %s", path)
 		}
 	}
 	out = sb.ok(append([]string{"attempt", "start", "--mcp", "named"}, append(flags, "t3")...)...)
@@ -145,7 +151,9 @@ func TestCodexMCP(t *testing.T) {
 	}
 	sb.until("the third worker's report", 90*time.Second, func() bool { return len(sb.reports()) > 2 })
 	sb.until("the named set's MCP server", 20*time.Second, func() bool { _, err := os.Stat(setMarker); return err == nil })
-	if _, err := os.Stat(globalMarker); err == nil {
-		t.Errorf("the worker with a named set also started a global server: %s", globalMarker)
+	for _, path := range []string{globalMarker, projectMarker} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("the worker with a named set also started a server of the user's or the repository's config: %s", path)
+		}
 	}
 }

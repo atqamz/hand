@@ -71,14 +71,12 @@ func runAttempt(t *testing.T, k kit) {
 	if want := filepath.Join(sb.shm, "worktrees", sb.id); !strings.HasPrefix(worktree, want) && !strings.HasPrefix(worktree, evalLink(want)) {
 		t.Fatalf("worktree %q is not under %q\n%s", worktree, want, start)
 	}
-	if got := field(start, "trust"); got != "accepted" {
-		t.Fatalf("trust = %q, want accepted\n%s", got, start)
-	}
+	wantTrust := "accepted"
 	if k.name == "codex" {
-		saved := field(start, "trusted")
-		if !strings.Contains(saved, "for folder "+worktree) || !strings.Contains(saved, repo+" in its config.toml") {
-			t.Fatalf("trusted = %q, want it to name %s and %s\n%s", saved, worktree, repo, start)
-		}
+		wantTrust = "not asked"
+	}
+	if got := field(start, "trust"); got != wantTrust || k.name == "codex" && field(start, "trusted") != "" {
+		t.Fatalf("trust = %q, trusted = %q, want %s and nothing saved\n%s", got, field(start, "trusted"), wantTrust, start)
 	}
 
 	var first mockllm.Request
@@ -147,11 +145,17 @@ func runAttempt(t *testing.T, k kit) {
 	if k.name == "claude" && !hasEvent(events, "attempt.keys", "down enter") {
 		t.Fatalf("no attempt.keys event for Claude's trust screen: %+v", events)
 	}
-	if k.name == "codex" && !hasEvent(events, "attempt.keys", "enter") {
-		t.Fatalf("no attempt.keys event for Codex's trust screen: %+v", events)
-	}
-	if k.name == "codex" && !hasEvent(events, "attempt.trusted", "for folder "+worktree) {
-		t.Fatalf("no attempt.trusted event naming %s: %+v", worktree, events)
+	if k.name == "codex" {
+		if hasEvent(events, "attempt.keys", "enter") || hasEvent(events, "attempt.trusted", "") {
+			t.Fatalf("Hand answered a trust screen for a worker that Codex should not have asked: %+v", events)
+		}
+		config, err := os.ReadFile(filepath.Join(sb.codexHome, "config.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(config), "trust_level") {
+			t.Fatalf("the start saved trust in Codex's config:\n%s", config)
+		}
 	}
 
 	sb.ok("attempt", "stop", "a1")
