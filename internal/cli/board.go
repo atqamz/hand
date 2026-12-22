@@ -280,6 +280,7 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 		Base:       "/" + id,
 		Iroh:       iroh,
 		HostName:   hostName(),
+		Version:    buildID(),
 		ClosePeer:  closePeer,
 		Lifetime:   ctx,
 		Skills:     skillsRead(r.env, home, r.generation, st),
@@ -323,6 +324,18 @@ func (f *fleetBoard) CompanionGone(r *http.Request) bool {
 	h, err := f.current()
 	p, ok := h.(board.Prover)
 	return err == nil && ok && p.CompanionGone(r)
+}
+
+func (f *fleetBoard) RunnerSession(r *http.Request) bool {
+	h, err := f.current()
+	p, ok := h.(board.RunnerProver)
+	return err == nil && ok && p.RunnerSession(r)
+}
+
+func (f *fleetBoard) RunnerGone(r *http.Request) bool {
+	h, err := f.current()
+	p, ok := h.(board.RunnerProver)
+	return err == nil && ok && p.RunnerGone(r)
 }
 
 func (f *fleetBoard) FleetSummary(ctx context.Context) (board.APIFleetSummary, error) {

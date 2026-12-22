@@ -30,6 +30,8 @@ var (
 	DesktopUnsupported = &desktopUnsupported
 	WatcherSweep       = &watcherSweep
 	ServePeer          = &servePeer
+	RunnerDial         = &runnerDial
+	BuildID            = buildID
 	BoardWait          = &boardStartWait
 	Reconnect          = &reconnectDelay
 	UpdateMin          = &updateMin
