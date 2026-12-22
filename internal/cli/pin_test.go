@@ -607,6 +607,9 @@ func TestASourceBuildKeepsTheFleetsItMadeBesideAnInstalledHand(t *testing.T) {
 func TestTheRefusalOfASourceBuildQuotesAFleetFolderTheShellWouldChange(t *testing.T) {
 	h, home, _ := initMoveFleet(t)
 	fleets := []string{"fleet one", "a$b"}
+	if os.PathSeparator == '/' {
+		fleets = append(fleets, `a\b`, "C#")
+	}
 	for i, name := range fleets {
 		fleets[i] = filepath.Join(filepath.Dir(home), name)
 		h.ok("init", fleets[i])
