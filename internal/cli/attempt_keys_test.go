@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"database/sql"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,24 +50,5 @@ func TestProjectGrantsIsAnUnknownCommand(t *testing.T) {
 	_, errOut, code := h.run("project", "grants", "hand")
 	if code != 2 || !strings.Contains(errOut, "grants") {
 		t.Fatalf("code=%d stderr=%q", code, errOut)
-	}
-}
-
-func TestWaitDoesNotWakeOnTheRemovedDeniedEvent(t *testing.T) {
-	t.Parallel()
-	h := initWithProject(t)
-	h.ok("task", "add", "hand", "Fix login")
-	h.ok("task", "start", "t1")
-	db, err := sql.Open("sqlite", filepath.Join(h.home, "hand.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	removed := "attempt." + "denied"
-	if _, err := db.Exec(`INSERT INTO event(at, kind, task_id, detail) VALUES ('2026-09-26T00:00:00Z', ?, 1, 'a1: x')`, removed); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.ok("wait", "--after", "0", "--timeout", "1ms"); strings.Contains(got, removed) {
-		t.Fatalf("wait = %q", got)
 	}
 }

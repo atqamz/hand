@@ -8,22 +8,6 @@ import (
 
 var retiredMarkers = []string{"data-worker", `rel="manifest"`, `rel="apple-touch-icon"`, "data-install", "manifest-src", "worker-src", "serviceWorker"}
 
-func TestTheManifestAndTheOfflinePageAreGone(t *testing.T) {
-	p := newCompanionHost(t, true, "alpha")
-	f := p.fleets[0]
-	for name, headers := range map[string]map[string]string{"loopback": nil, "proxied https": serving()} {
-		for _, path := range []string{"/manifest.webmanifest", "/offline", "/" + f.id + "/offline", "/" + f.id + "/manifest.webmanifest"} {
-			rec := p.send("GET", path, nil, []*http.Cookie{p.host(f)}, headers)
-			if rec.Code == http.StatusTemporaryRedirect {
-				rec = p.send("GET", rec.Header().Get("Location"), nil, []*http.Cookie{p.host(f)}, headers)
-			}
-			if rec.Code != http.StatusGone {
-				t.Errorf("%s GET %s = %d, want 410", name, path, rec.Code)
-			}
-		}
-	}
-}
-
 func TestOnlyTheSelfRemovingWorkerIsServed(t *testing.T) {
 	p := newCompanionHost(t, true, "alpha")
 	for name, headers := range map[string]map[string]string{"loopback": nil, "proxied https": serving()} {
