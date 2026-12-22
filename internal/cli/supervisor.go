@@ -644,7 +644,11 @@ func trustOpen(ctx context.Context, c luvus.Client, sup state.Supervisor) bool {
 	}
 	s, err := c.Read(ctx, sup.PaneID, 60)
 	screen, asked := askedScreen(screens, s.Text)
-	return err == nil && asked && screen.hasYesRow(s.Text)
+	if err != nil || !asked {
+		return false
+	}
+	rows := strings.Split(trimmedRows(s.Text), "\n")
+	return screen.hasYesRow(strings.Join(rows[max(0, len(rows)-4):], "\n"))
 }
 
 func waitSettled(ctx context.Context, c luvus.Client, pane string) {

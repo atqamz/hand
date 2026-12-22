@@ -171,8 +171,12 @@ func TestClaudeRealTrustScreensTakeOnlyWhatHandMayGive(t *testing.T) {
 		file, worktree string
 		repos, replace []string
 		note           string
+		ends           bool
 	}{
-		"own repository":                   {file: oldRepository, worktree: wt, repos: []string{app}},
+		"own repository":           {file: oldRepository, worktree: wt, repos: []string{app}},
+		"harness ends after Enter": {file: oldRepository, worktree: wt, repos: []string{app}, ends: true},
+		"another repository named above": {file: oldRepository, worktree: wt, repos: []string{app + "2"}, note: other,
+			replace: []string{" This folder is part of the repository at:", " Trust the whole repository:\n " + app + "2\n Saying yes\n This folder is part of the repository at:"}},
 		"own repository wrapped at spaces": {file: oldRepository, worktree: wt, repos: []string{"/home/me/my projects/app one"}, replace: []string{" " + app + "\n", " /home/me/my projects/app\n one\n"}},
 		"other repository":                 {file: oldRepository, worktree: wt, repos: []string{app + "2"}, note: other},
 		"repository without a space":       {file: oldRepository, worktree: wt, repos: []string{"/tmp/he2e1/a pp"}, note: other},
@@ -194,9 +198,26 @@ func TestClaudeRealTrustScreensTakeOnlyWhatHandMayGive(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			no, yes := claudeCapture(t, tc.file, tc.replace...)
 			if tc.note == "" {
-				run := runTrust(t, "claude", tc.worktree, tc.repos, func(rt *fakeRuntime) { rt.screen, rt.keyScreens = no, []string{yes, "❯ \n"} })
-				saved := `claude accepted "Quick safety check: Is this a project you created or one you trust?" for folder ` + tc.worktree + "; it saves the trust for " + tc.repos[0] + " in its .claude.json"
-				if run.trust != "accepted" || run.note != "" || run.saved != saved || !slices.Equal(run.rt.keysSent(), []string{"down", "enter"}) {
+				run := runTrust(t, "claude", tc.worktree, tc.repos, func(rt *fakeRuntime) {
+					rt.screen, rt.keyScreens = no, []string{yes, "❯ \n"}
+					if !tc.ends {
+						return
+					}
+					var end func()
+					end = func() {
+						if rt.onRead = end; len(rt.keyed) == 2 {
+							rt.onRead, rt.readFail = nil, "pane_not_found"
+						}
+					}
+					rt.onRead = end
+				})
+				asked := `"Quick safety check: Is this a project you created or one you trust?" for folder ` + tc.worktree
+				saved, note := "claude accepted "+asked+"; it saves the trust for "+tc.repos[0]+" in its .claude.json", ""
+				if tc.ends {
+					saved = "claude was sent Enter on " + asked + ", and the screen stayed; if it saved the trust, that is for " + tc.repos[0] + " in its .claude.json"
+					note = "claude trust screen did not clear; check the screen"
+				}
+				if run.trust != "accepted" || run.note != note || run.saved != saved || !slices.Equal(run.rt.keysSent(), []string{"down", "enter"}) {
 					t.Fatalf("trust=%q note=%q saved=%q keys=%q\n%s", run.trust, run.note, run.saved, run.rt.keysSent(), no)
 				}
 				return
@@ -215,8 +236,11 @@ func TestASupervisorResumeSettlesAnOpenTrustScreen(t *testing.T) {
 	for name, tc := range map[string]struct {
 		accepted bool
 		auto     bool
+		quoted   string
 	}{
 		"left alone":                {},
+		"a worker's screen quoted":  {quoted: "Trust this repository?\n\n /home/me/other\n Opened from /home/me/wt/t1-a1\n\n ❯ No, exit\n   Yes, I trust this repository"},
+		"its own screen quoted":     {quoted: "Trust this folder?\n\n FLEET\n\n   No, exit\n ❯ Yes, I trust this folder"},
 		"accepted":                  {accepted: true},
 		"left alone, automatically": {auto: true},
 		"accepted, automatically":   {accepted: true, auto: true},
@@ -231,9 +255,12 @@ func TestASupervisorResumeSettlesAnOpenTrustScreen(t *testing.T) {
 			}
 			startClaudeSupervisor(h)
 			var no, yes string
-			if tc.accepted {
+			switch {
+			case tc.quoted != "":
+				no = "⏺ At the last start I saw this screen:\n\n " + strings.Replace(tc.quoted, "FLEET", h.home, 1) + "\n\n Shall I go on?\n\n────\n❯ \n────\n  ? for shortcuts\n"
+			case tc.accepted:
 				no, yes = claudeScreen(t, claudeFolder, h.home)
-			} else {
+			default:
 				no, _ = claudeScreen(t, claudeRepository, "/home/me/app", "Opened from "+h.home)
 			}
 			if tc.auto {
@@ -270,6 +297,16 @@ func TestASupervisorResumeSettlesAnOpenTrustScreen(t *testing.T) {
 				t.Fatal(err)
 			}
 			kinds := strings.Join(eventKinds(events), " ")
+			if tc.quoted != "" {
+				_, noted, err := openStore(t, h).LatestEvent(context.Background(), "supervisor.resumed")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !resumed || !noted || len(rt.keysSent()) != 0 || kinds != "" || strings.Contains(out, "trust:") {
+					t.Fatalf("resumed=%v noted=%v keys=%q events=%q\n%s", resumed, noted, rt.keysSent(), kinds, out)
+				}
+				return
+			}
 			if tc.accepted {
 				has(t, "resume", out, "accepted", "saves the trust for this folder in its .claude.json")
 				if !resumed || !slices.Equal(rt.keysSent(), []string{"down", "enter"}) || kinds != "supervisor.trusted" {

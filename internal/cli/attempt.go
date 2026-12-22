@@ -866,17 +866,19 @@ func (s trustScreen) pathsBelow(text string) (folder, repo string) {
 
 func rowsUnder(screen string, headings []string) (path string, found bool) {
 	var rows []string
+	open := false
 	for _, line := range strings.Split(screen, "\n") {
 		switch {
-		case !found:
-			found = slices.Contains(headings, line)
-			continue
+		case slices.Contains(headings, line):
+			rows, path, open, found = nil, "", true, true
+		case !open:
 		case strings.HasPrefix(line, "Saying yes"), strings.Contains(line, "No, exit"), strings.Contains(line, "Yes, I trust"):
-			return strings.Join(rows, "\n"), true
+			path, open = strings.Join(rows, "\n"), false
+		default:
+			rows = append(rows, strings.TrimSpace(strings.TrimPrefix(line, "│")))
 		}
-		rows = append(rows, strings.TrimSpace(strings.TrimPrefix(line, "│")))
 	}
-	return "", found
+	return path, found
 }
 
 func (s trustScreen) same(shown, want string) bool {
@@ -1038,10 +1040,17 @@ func trustUnpressed(harness string) string {
 func trustCleared(ctx context.Context, c luvus.Client, pane string, screen trustScreen, tick <-chan time.Time) bool {
 	ctx, cancel := context.WithTimeout(ctx, trustConfirm)
 	defer cancel()
+	cleared := false
 	for {
-		if s, err := c.Read(ctx, pane, 60); err == nil && !screen.has(s.Text, screen.question) {
+		s, err := c.Read(ctx, pane, 60)
+		if err != nil && cleared {
+			return false
+		}
+		gone := err == nil && !screen.has(s.Text, screen.question)
+		if gone && cleared {
 			return true
 		}
+		cleared = gone
 		select {
 		case <-ctx.Done():
 			return false
