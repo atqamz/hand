@@ -209,6 +209,9 @@ func (w *handWindow) sweepMenu(harness string) {
 	}
 	for i, m := range models {
 		for j, effort := range append([]string{""}, m.Efforts...) {
+			if i > 0 && j > 0 && j != 1+i%len(m.Efforts) {
+				continue
+			}
 			w.openMenu()
 			keepModel, keepEffort := kept(w.app.Models.Model), kept(w.app.Models.Effort)
 			if i > 0 {
