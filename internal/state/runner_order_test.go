@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -218,6 +219,26 @@ func TestARunnerReportForAnAttemptThatIsNotItsOwnIsRejectedWithoutWritingAReport
 	want := "runner.rejected 1 laptop #2 report a99: "
 	if got := runnerKinds(t, s, "runner.rejected"); len(got) != 3 || !strings.HasPrefix(got[1], want) || len(got[1]) == len(want) {
 		t.Fatalf("rejected events = %q; each names the attempt and the reason", got)
+	}
+	if _, err := s.EndAttempt(ctx, local.ID, AttemptStopped, "done"); err != nil {
+		t.Fatal(err)
+	}
+	var order Order
+	spec.RunnerID = r.ID
+	spec.Started, spec.StartBody = &order, func(a Attempt) (string, error) { return `{"attempt":` + strconv.FormatInt(a.ID, 10) + `}`, nil }
+	remote, err := s.AddAttempt(ctx, spec, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := RunnerItem{Seq: 4, Kind: "report", Attempt: remote.ID, Status: ReportDone, Body: "old", StartCreatedAt: "2000-01-01T00:00:00Z"}
+	none := RunnerItem{Seq: 5, Kind: "ended", Attempt: remote.ID, Status: AttemptFailed}
+	mine := RunnerItem{Seq: 6, Kind: "running", Attempt: remote.ID, StartCreatedAt: order.CreatedAt}
+	res, err = s.ApplyRunnerBatch(ctx, r.ID, []RunnerItem{old, none, mine})
+	if err != nil || res.Kept != 6 || res.Applied != 1 || len(res.Rejected) != 2 {
+		t.Fatalf("items of another start and of none = %+v, %v", res, err)
+	}
+	if a, err := s.Attempt(ctx, remote.ID); err != nil || a.Status != AttemptRunning {
+		t.Fatalf("attempt = %+v, %v", a, err)
 	}
 	if _, err := s.ApplyRunnerBatch(ctx, r.ID, make([]RunnerItem, MaxRunnerBatch+1)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("oversize batch = %v, want ErrInvalid", err)

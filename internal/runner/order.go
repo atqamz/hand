@@ -26,6 +26,8 @@ type AttemptOrder struct {
 	Text        string `json:"text,omitempty"`
 	Discard     bool   `json:"discard,omitempty"`
 	KeepScratch bool   `json:"keep_scratch,omitempty"`
+
+	StartCreatedAt string `json:"start_created_at,omitempty"`
 }
 
 type Answer struct {

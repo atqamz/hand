@@ -17,7 +17,9 @@ import (
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/desktop/remote"
 	"github.com/atqamz/hand/internal/fakebin"
+	runnerpkg "github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/sidecar"
+	"github.com/atqamz/hand/internal/state"
 )
 
 type peerProxy struct {
@@ -358,4 +360,124 @@ func TestARunnerKeepsAnOrderAndItsItemsTogetherAndSurvivesARestoredHost(t *testi
 		t.Fatalf("a reused attempt number: code=%d stderr=%q\n%s", code, errOut, log())
 	}
 	shows("a1", "status: failed")
+}
+
+func TestARefusedStartIsNotTouchedByTheOldAttemptOfThatNumber(t *testing.T) {
+	p := joinRunner(t)
+	h, m := p.host.h, p.machine.h
+	log := startRunner(t, m)
+	connected := func() bool { return strings.Contains(h.ok("runner", "list"), "laptop,connected") }
+	eventually(t, connected)
+	m.ok("runner", "project", "add", "app", p.checkout)
+	h.ok(p.start...)
+
+	worktree := p.machine.rt.lastCreate().CWD
+	home := filepath.Join(m.vars["SECONDHAND_HOME"], "runner", fleetID(t, h), "home")
+	ignored := []string{filepath.Join(worktree, "result.out"), filepath.Join(home, "scratch", "t1-a1", "deliverable.md")}
+	writeFiles(t, p.checkout, map[string]string{".git/info/exclude": "result.out\n"})
+	for _, path := range ignored {
+		writeFiles(t, filepath.Dir(path), map[string]string{filepath.Base(path): "the only copy"})
+	}
+	report := func(dir, text string) {
+		t.Helper()
+		m.cwd = dir
+		defer func() { m.cwd = "" }()
+		m.ok("report", "add", "--status", "done", "--text", text)
+	}
+	d, err := sql.Open("sqlite", filepath.Join(h.home, "hand.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	orders := func() (n int) {
+		if err := d.QueryRow(`SELECT count(*) FROM runner_order`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	p.proxy.cut(true)
+	report(worktree, "old news")
+	h.advance(10 * time.Second)
+	for _, query := range []string{`DELETE FROM attempt`, `DELETE FROM runner_order`, `UPDATE sqlite_sequence SET seq = 0 WHERE name = 'runner_order'`} {
+		if _, err := d.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	give := func(args ...string) <-chan string {
+		answer := make(chan string, 1)
+		before := orders()
+		go func() {
+			out, errOut, _ := h.run(args...)
+			answer <- out + errOut
+		}()
+		eventually(t, func() bool { return orders() > before })
+		return answer
+	}
+	started := give(p.start...)
+	stopped := give("attempt", "stop", "a1")
+	p.proxy.cut(false)
+	if out := <-started; !strings.Contains(out, "already has another attempt a1") || !strings.Contains(out, "attempt stop a1") {
+		t.Fatalf("a reused attempt number: %q\n%s", out, log())
+	}
+	if out := <-stopped; !strings.Contains(out, "is another attempt") {
+		t.Fatalf("stop of a refused number: %q\n%s", out, log())
+	}
+	if show := h.ok("attempt", "show", "a1"); !strings.Contains(show, "status: failed") {
+		t.Fatalf("a1 = %q\n%s", show, log())
+	}
+	if status := m.ok("runner", "status"); !strings.Contains(status, "a1,running,claude") {
+		t.Fatalf("the old worker was touched: %q\n%s", status, log())
+	}
+	if out := h.ok("attempt", "clean", "a1"); !strings.Contains(out, "cleaned: a1") || !strings.Contains(out, worktree) {
+		t.Fatalf("clean of a refused number: %q\n%s", out, log())
+	}
+	for _, path := range ignored {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("the old attempt lost a file: %v\n%s", err, log())
+		}
+	}
+
+	report(worktree, "older news")
+	m.ok("--home", home, "attempt", "stop", "a1")
+	m.ok("--home", home, "attempt", "clean", "a1")
+	if _, err := os.Stat(worktree); !os.IsNotExist(err) {
+		t.Fatalf("the old worktree cannot be removed on the runner: %v", err)
+	}
+	if out := h.ok(p.start...); !strings.Contains(out, "attempt: a2") || !strings.Contains(out, "status: running") {
+		t.Fatalf("the next start = %q\n%s", out, log())
+	}
+	report(p.machine.rt.lastCreate().CWD, "new news")
+	eventually(t, func() bool { return strings.Contains(m.ok("runner", "status"), ",true,0,") })
+	eventually(t, func() bool { return strings.Contains(h.ok("report", "list"), "new news") })
+	if list := h.ok("report", "list"); strings.Contains(list, "old") {
+		t.Fatalf("a report of the old worker reached the host: %q\n%s", list, log())
+	}
+}
+
+func TestRunnerStatusShowsARefusedCacheInItsRowAndGoesOn(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.vars["HAND_HOME"] = ""
+	broken, good := "f00000000000a", "f00000000000b"
+	for id, name := range map[string]string{broken: "broken", good: "good"} {
+		if err := runnerpkg.WriteGrant(runnerpkg.Dir(h.vars["SECONDHAND_HOME"], id), runnerpkg.Grant{Fleet: id, FleetName: name, Name: "laptop", Host: strings.Repeat("a", 64)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pinned := filepath.Join(runnerpkg.Dir(h.vars["SECONDHAND_HOME"], broken), "home")
+	if err := os.MkdirAll(pinned, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	putPin(t, pinned, "99.0.0", state.SchemaVersion)
+
+	out := h.ok("runner", "status")
+	rows := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		id, rest, _ := strings.Cut(strings.TrimSpace(line), ",")
+		rows[id] = rest
+	}
+	if !strings.Contains(rows[broken], "99.0.0") || !strings.Contains(rows[good], ",false,0,not running,") || strings.Contains(rows[good], "99.0.0") {
+		t.Fatalf("status = %q", out)
+	}
 }

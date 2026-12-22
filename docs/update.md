@@ -69,7 +69,7 @@ A restore changes only the host's database. A [runner](vocabulary.md#runner) kee
 - For an attempt that the restored database holds as live and that has ended on the runner, or that the runner never had, run `hand attempt stop aN` on the host: the runner reports the end again, or `interrupted` when it has no record of the attempt. `hand attempt clean aN` records a clean that the database lost.
 - A worker started after the backup is not in the restored database. Stop it on the runner with `hand --home <SECONDHAND_HOME>/runner/<fleet id>/home attempt stop aN`.
 - A report that the host took from the runner after the backup is gone from the host, and the runner does not send it again.
-- A new attempt can get a number that the runner has already used. The runner refuses it and the attempt is `failed`: start the task again, which takes the next number.
+- A new attempt can get a number that the runner has already used. The runner refuses it and the attempt is `failed`: start the task again, which takes the next number. Nothing from the old attempt of that number reaches the new one: the host rejects what the runner still sends about it (`runner.rejected`), and `hand attempt stop aN` and `hand attempt clean aN` on the host leave its worker, worktree and scratch folder alone. The old attempt stays on the runner, and while its worker runs, the same task cannot start there. To remove it, run `hand --home <SECONDHAND_HOME>/runner/<fleet id>/home attempt stop aN` if the worker still runs, then the same with `attempt clean aN`.
 - A backup from before the runner was paired does not know the runner: pair it again.
 
 ## Schema 29: former titles of a task

@@ -231,7 +231,7 @@ func (c *runnerCache) execute(ctx context.Context, given runnerpkg.OrderGiven) (
 		if err = json.Unmarshal(body, &o); err != nil {
 			break
 		}
-		if items, err = c.endedAgain(ctx, r, kind, o.Attempt); err != nil || items != nil {
+		if items, err = c.endedAgain(ctx, r, kind, o); err != nil || items != nil {
 			break
 		}
 		if stale && (kind == "attempt.read" || kind == "attempt.send" || kind == "attempt.clean" && o.Discard) {
@@ -262,7 +262,7 @@ func (c *runnerCache) execute(ctx context.Context, given runnerpkg.OrderGiven) (
 	return out.String(), items, err
 }
 
-func (c *runnerCache) endedAgain(ctx context.Context, r *runner, kind string, id int64) ([]state.RunnerItem, error) {
+func (c *runnerCache) endedAgain(ctx context.Context, r *runner, kind string, o runnerpkg.AttemptOrder) ([]state.RunnerItem, error) {
 	if kind != "attempt.stop" && kind != "attempt.clean" {
 		return nil, nil
 	}
@@ -271,28 +271,57 @@ func (c *runnerCache) endedAgain(ctx context.Context, r *runner, kind string, id
 		return nil, err
 	}
 	defer st.Close()
+	id := o.Attempt
 	a, err := st.Attempt(ctx, id)
+	var other state.Attempt
+	if err == nil {
+		started, serr := st.ClaimedStart(ctx, id)
+		if serr != nil {
+			return nil, serr
+		}
+		if started != o.StartCreatedAt {
+			other, err = a, state.ErrNotFound
+		}
+	}
+	var d toon.Doc
+	var items []state.RunnerItem
 	switch {
+	case other.ID != 0 && kind == "attempt.stop":
+		a = state.Attempt{ID: id, Status: state.AttemptFailed, Reason: "this runner never started it"}
 	case errors.Is(err, state.ErrNotFound) && kind == "attempt.stop":
 		a = state.Attempt{ID: id, Status: state.AttemptInterrupted, Reason: "this runner has no record of the attempt"}
 	case errors.Is(err, state.ErrNotFound):
-		var d toon.Doc
 		d.Field("cleaned", state.AttemptRef(id))
-		d.Help("this runner has no record of the attempt, so there was nothing here to remove")
-		return []state.RunnerItem{{Kind: "cleaned", Attempt: id}}, r.print(&d)
+		if other.ID == 0 {
+			d.Help("this runner has no record of the attempt, so there was nothing here to remove")
+		}
+		items = []state.RunnerItem{{Kind: "cleaned", Attempt: id}}
 	case err != nil:
 		return nil, err
 	case kind == "attempt.stop" && a.Live(), kind == "attempt.clean" && a.CleanedAt == "":
 		return nil, nil
 	}
-	items := []state.RunnerItem{{Kind: "ended", Attempt: id, Status: a.Status, Detail: a.Reason}}
-	if a.CleanedAt != "" {
-		items = append(items, state.RunnerItem{Kind: "cleaned", Attempt: id})
+	if items == nil {
+		items = []state.RunnerItem{{Kind: "ended", Attempt: id, Status: a.Status, Detail: a.Reason}}
+		if a.CleanedAt != "" {
+			items = append(items, state.RunnerItem{Kind: "cleaned", Attempt: id})
+		}
+		d.Field("attempt", state.AttemptRef(id))
+		d.Field("status", a.Status)
+		d.Field("reason", a.Reason)
 	}
-	var d toon.Doc
-	d.Field("attempt", state.AttemptRef(id))
-	d.Field("status", a.Status)
-	d.Field("reason", a.Reason)
+	for i := range items {
+		items[i].StartCreatedAt = o.StartCreatedAt
+	}
+	if other.ID != 0 {
+		ref := state.AttemptRef(id)
+		hand := "`hand --home " + toon.ShellQuote(c.home) + " attempt "
+		help := []string{"this runner's " + ref + " is another attempt, from before the host's database was restored; nothing of it was touched"}
+		if other.CleanedAt == "" {
+			help = append(help, "its worktree is still on this runner: "+other.Worktree, "to remove it, run on this runner "+hand+"stop "+ref+"` if its worker still runs, then "+hand+"clean "+ref+"`")
+		}
+		d.Help(help...)
+	}
 	return items, r.print(&d)
 }
 
@@ -307,14 +336,15 @@ func (c *runnerCache) start(ctx context.Context, r *runner, given runnerpkg.Orde
 	}
 	defer st.Close()
 	refused := func(why error) ([]state.RunnerItem, error) {
-		return []state.RunnerItem{{Kind: "ended", Attempt: o.Attempt, Status: state.AttemptFailed, Detail: why.Error()}}, why
+		return []state.RunnerItem{{Kind: "ended", Attempt: o.Attempt, Status: state.AttemptFailed, Detail: why.Error(), StartCreatedAt: given.Created}}, why
 	}
 	mine, err := st.ClaimStart(ctx, o.Attempt, given.Created)
 	if err != nil {
 		return nil, err
 	}
 	if !mine {
-		return refused(fmt.Errorf("%w: this runner already has another attempt %s, from before the host's database was restored; nothing was started, so start the task again", state.ErrConflict, state.AttemptRef(o.Attempt)))
+		ref := state.AttemptRef(o.Attempt)
+		return refused(fmt.Errorf("%w: this runner already has another attempt %s, from before the host's database was restored; nothing was started, so start the task again; a worker of the old %s goes on until you run `hand --home %s attempt stop %s` on this runner", state.ErrConflict, ref, ref, toon.ShellQuote(c.home), ref))
 	}
 	have, err := st.Attempt(ctx, o.Attempt)
 	if err == nil {
@@ -550,59 +580,56 @@ func cmdRunnerStatus(r *runner, args []string) error {
 	var fleets, projects, attempts [][]string
 	var help []string
 	for _, j := range joined {
-		cache, err := r.openCache(ctx, j)
+		serving, err := flock.Held(filepath.Join(j.dir, "run.lock"))
 		if err != nil {
 			return err
 		}
-		serving, err := flock.Held(filepath.Join(cache.dir, "run.lock"))
+		link, err := runnerLink(j.dir, serving)
 		if err != nil {
 			return err
 		}
-		err = cache.with(func(st *state.Store) error {
-			have, err := st.Projects(ctx)
+		var since, queued, broken string
+		if !link.Since.IsZero() {
+			since = link.Since.UTC().Format(time.RFC3339)
+		}
+		if link.Link == runnerpkg.LinkRemoved || link.Link == runnerpkg.LinkNeedsUpdate {
+			help = append(help, "fleet "+j.grant.Fleet+": "+printable(link.Detail))
+		}
+		read := func() error {
+			cache, err := r.openCache(ctx, j)
 			if err != nil {
 				return err
 			}
-			for _, p := range have {
-				projects = append(projects, []string{j.grant.Fleet, p.Name, p.Repo})
-			}
-			live, err := st.LiveAttempts(ctx)
-			if err != nil {
-				return err
-			}
-			for _, a := range live {
-				attempts = append(attempts, []string{j.grant.Fleet, state.AttemptRef(a.ID), a.Status, a.Harness})
-			}
-			queued, err := st.Outbox(ctx)
-			if err != nil {
-				return err
-			}
-			link, err := runnerLink(cache.dir, serving)
-			if err != nil {
-				return err
-			}
-			var since string
-			if !link.Since.IsZero() {
-				since = link.Since.UTC().Format(time.RFC3339)
-			}
-			switch link.Link {
-			case runnerpkg.LinkRemoved:
-				help = append(help, "fleet "+j.grant.Fleet+": "+printable(link.Detail))
-				for _, a := range live {
-					help = append(help, "its worker "+state.AttemptRef(a.ID)+" was not stopped here: `hand --home "+toon.ShellQuote(cache.home)+" attempt stop "+state.AttemptRef(a.ID)+"`")
+			return cache.with(func(st *state.Store) error {
+				have, err := st.Projects(ctx)
+				if err != nil {
+					return err
 				}
-			case runnerpkg.LinkNeedsUpdate:
-				help = append(help, "fleet "+j.grant.Fleet+": "+printable(link.Detail))
-			}
-			fleets = append(fleets, []string{j.grant.Fleet, j.grant.FleetName, j.grant.Name, j.grant.Host, strconv.FormatBool(serving), strconv.Itoa(len(queued)), link.Link, since})
-			return nil
-		})
-		if err != nil {
-			return err
+				for _, p := range have {
+					projects = append(projects, []string{j.grant.Fleet, p.Name, p.Repo})
+				}
+				live, err := st.LiveAttempts(ctx)
+				if err != nil {
+					return err
+				}
+				for _, a := range live {
+					attempts = append(attempts, []string{j.grant.Fleet, state.AttemptRef(a.ID), a.Status, a.Harness})
+					if link.Link == runnerpkg.LinkRemoved {
+						help = append(help, "its worker "+state.AttemptRef(a.ID)+" was not stopped here: `hand --home "+toon.ShellQuote(cache.home)+" attempt stop "+state.AttemptRef(a.ID)+"`")
+					}
+				}
+				items, err := st.Outbox(ctx)
+				queued = strconv.Itoa(len(items))
+				return err
+			})
 		}
+		if err := read(); err != nil {
+			broken = printable(err.Error())
+		}
+		fleets = append(fleets, []string{j.grant.Fleet, j.grant.FleetName, j.grant.Name, j.grant.Host, strconv.FormatBool(serving), queued, link.Link, since, broken})
 	}
 	var d toon.Doc
-	d.Rows("fleets", []string{"fleet", "fleet_name", "runner", "host", "serving", "queued", "link", "since"}, fleets)
+	d.Rows("fleets", []string{"fleet", "fleet_name", "runner", "host", "serving", "queued", "link", "since", "error"}, fleets)
 	d.Rows("projects", []string{"fleet", "name", "repo"}, projects)
 	d.Rows("attempts", []string{"fleet", "attempt", "status", "harness"}, attempts)
 	if len(projects) == 0 {
