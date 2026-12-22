@@ -214,7 +214,7 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
   override fun sleep() {
     Log.i(TAG, "idle sleep")
     watchdog.arm(true)
-    held { Core.sleep() }
+    held { if (idle.asleep) Core.sleep() }
   }
 
   override fun wake() {
@@ -310,6 +310,7 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
       watching = false
     }
     handler.removeCallbacks(tell)
+    worker.retire()
     Core.unwatch()
     worker.execute { Core.wake() }
     worker.shutdown()

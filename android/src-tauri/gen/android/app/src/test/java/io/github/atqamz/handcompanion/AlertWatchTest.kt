@@ -134,15 +134,23 @@ class AlertWatchTest {
   }
 
   @Test
-  fun wakingAndSleepingRearmTheAlarmAtTheMatchingInterval() {
-    dog.start(time.now, false)
-    dog.arm(true)
+  fun aWakePullsAPendingAlarmInAndShortScreenCyclesDoNotPushItOut() {
+    time.asleep = true
+    dog.start(time.now, true)
+    time.advance(MIN)
     dog.arm(false)
+    assertEquals(listOf(Watchdog.ASLEEP_EVERY_MS, Watchdog.AWAKE_EVERY_MS), time.armed)
 
-    assertEquals(
-      listOf(Watchdog.AWAKE_EVERY_MS, Watchdog.ASLEEP_EVERY_MS, Watchdog.AWAKE_EVERY_MS),
-      time.armed
-    )
+    repeat(20) {
+      time.asleep = true
+      dog.arm(true)
+      time.advance(3 * MIN)
+      time.asleep = false
+      dog.arm(false)
+      time.advance(3 * MIN)
+    }
+
+    assertTrue(time.restarts.toString(), time.restarts.isNotEmpty())
   }
 
   @Test
@@ -164,6 +172,36 @@ class AlertWatchTest {
       assertFalse(next.get(5, TimeUnit.SECONDS))
       release.countDown()
       assertTrue(late.get(5, TimeUnit.SECONDS))
+    } finally {
+      release.countDown()
+      worker.shutdown()
+    }
+  }
+
+  @Test
+  fun aRetiredWorkerStopsItsRunningTaskAndSkipsTheQueuedOnes() {
+    val worker = AlertWorker()
+    val release = CountDownLatch(1)
+    val started = CountDownLatch(1)
+    val late = CompletableFuture<Boolean>()
+    val next = CompletableFuture<Boolean>()
+    var queued = false
+    try {
+      worker.execute { replaced ->
+        started.countDown()
+        release.await()
+        late.complete(replaced())
+      }
+      worker.execute { queued = true }
+      assertTrue(started.await(5, TimeUnit.SECONDS))
+
+      worker.retire()
+      worker.execute { replaced -> next.complete(replaced()) }
+      release.countDown()
+
+      assertTrue(late.get(5, TimeUnit.SECONDS))
+      assertFalse(next.get(5, TimeUnit.SECONDS))
+      assertFalse(queued)
     } finally {
       release.countDown()
       worker.shutdown()

@@ -50,11 +50,16 @@ fun noticeLine(hosts: List<HostCheck>, zone: TimeZone = TimeZone.getDefault()): 
 
 class AlertWorker(private val create: () -> ExecutorService = Executors::newSingleThreadExecutor) {
   @Volatile private var executor = create()
+  @Volatile private var life = Any()
   private var probe: Future<*>? = null
 
   fun execute(task: (replaced: () -> Boolean) -> Unit) {
-    val own = executor
-    own.execute { task { own !== executor } }
+    val own = life
+    executor.execute { if (own === life) task { own !== life } }
+  }
+
+  fun retire() {
+    life = Any()
   }
 
   fun replaceIfStuck(): Boolean {
@@ -62,6 +67,7 @@ class AlertWorker(private val create: () -> ExecutorService = Executors::newSing
     if (stuck) {
       val old = executor
       executor = create()
+      retire()
       old.shutdownNow()
     }
     probe = executor.submit {}
@@ -79,15 +85,22 @@ interface WatchdogEffects {
 
 class Watchdog(private val effects: WatchdogEffects) {
   private var since = 0L
+  private var pending = Long.MAX_VALUE
 
   fun start(nowMs: Long, asleep: Boolean) {
     since = nowMs
     arm(asleep)
   }
 
-  fun arm(asleep: Boolean) = effects.armWatchdog(if (asleep) ASLEEP_EVERY_MS else AWAKE_EVERY_MS)
+  fun arm(asleep: Boolean) {
+    val every = if (asleep) ASLEEP_EVERY_MS else AWAKE_EVERY_MS
+    if (every >= pending) return
+    pending = every
+    effects.armWatchdog(every)
+  }
 
   fun onAlarm(nowMs: Long, lastMs: Long?, asleep: Boolean) {
+    pending = Long.MAX_VALUE
     arm(asleep)
     val quiet = nowMs - maxOf(lastMs ?: 0L, since)
     val limit = if (asleep) ASLEEP_STALL_MS else AWAKE_STALL_MS

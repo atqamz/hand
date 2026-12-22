@@ -98,14 +98,14 @@ impl Dialers {
         }
     }
 
-    pub async fn close(&self) {
+    pub fn close(&self) -> impl Future<Output = ()> + Send + use<> {
         let endpoint = {
             let mut held = self.0.lock().unwrap();
             held.down = true;
             held.hosts.values().for_each(Dialer::down);
             held.endpoint.clone()
         };
-        endpoint.close().await;
+        async move { endpoint.close().await }
     }
 
     pub fn open(&self, endpoint: Endpoint) {
