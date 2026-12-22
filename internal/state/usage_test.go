@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,7 +58,7 @@ func TestAnOlderHomeGainsTheUsageTableAndKeepsItsRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := schema + strings.Join(migrations[:len(migrations)-1], "\n") + fmt.Sprintf(`PRAGMA user_version = %d;`, SchemaVersion-1) +
+	q := schema + strings.Join(migrations[:39-MinSchemaVersion], "\n") + `PRAGMA user_version = 39;` +
 		`INSERT INTO fleet(only, id, name) VALUES (1, 'f0123456789ab', 'old');`
 	if _, err := db.Exec(q); err != nil {
 		t.Fatal(err)
@@ -91,7 +90,7 @@ func TestOpenReadLeavesASchema39DatabaseUnmigrated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := schema + strings.Join(migrations[:len(migrations)-1], "\n") + fmt.Sprintf(`PRAGMA user_version = %d;`, SchemaVersion-1) +
+	q := schema + strings.Join(migrations[:39-MinSchemaVersion], "\n") + `PRAGMA user_version = 39;` +
 		`INSERT INTO fleet(only, id, name) VALUES (1, 'f0123456789ab', 'old');`
 	if _, err := db.Exec(q); err != nil {
 		t.Fatal(err)
@@ -114,7 +113,7 @@ func TestOpenReadLeavesASchema39DatabaseUnmigrated(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := headerVersion(path); got != SchemaVersion-1 {
-		t.Fatalf("read-only open left user_version %d, want %d", got, SchemaVersion-1)
+	if got, _ := headerVersion(path); got != 39 {
+		t.Fatalf("read-only open left user_version %d, want 39", got)
 	}
 }

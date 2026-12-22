@@ -69,8 +69,8 @@ Success means two things: daily work never needs a terminal, and nothing importa
 - **Web:** the Board serves no page. Its only script is `/sw.js`, which retires a service worker an older Board installed.
 - **Security:**
   - the board token is exchanged for an `HttpOnly`, `SameSite=Strict` cookie named for one fleet, which only that fleet accepts;
-  - the JSON API needs that same session cookie, answers only on a loopback board, to the host's session or to a companion paired over the peer listener, and refuses a mutation without the session's CSRF token; v1 permits a message to the supervisor, an answer to a decision, an acknowledgement of a report and the supervisor controls, keys included;
-  - CSRF protects every mutation;
+  - the JSON API needs that same session cookie, answers only on a loopback board, to the host's session or to a companion paired over the peer listener, and refuses a mutation without the session's CSRF token; v1 permits a message to the supervisor, an answer to a decision, an acknowledgement of a report and the supervisor controls, keys included; the two pairing routes need no cookie, and the runner routes answer only a paired runner, with its own cookie and no CSRF token;
+  - CSRF protects every mutation a session makes;
   - supervisor controls work only on a loopback listener. On a network address the controls are off, while answering decisions and acknowledging reports still work;
   - errors reveal no paths;
   - message text allows no control characters other than newline and tab, is at most 16 KB, and must not start with `[hand v1`.

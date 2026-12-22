@@ -54,6 +54,8 @@ var apiRoutes = []apiRoute{
 	{http.MethodGet, "", func(b *Board) http.HandlerFunc { return b.apiUnknown }},
 	{http.MethodGet, "/session", func(b *Board) http.HandlerFunc { return b.apiSession }},
 	{http.MethodGet, "/events", func(b *Board) http.HandlerFunc { return b.apiEvents }},
+	{http.MethodGet, "/runners", func(b *Board) http.HandlerFunc { return b.apiRunners }},
+	{http.MethodGet, "/runner/orders", func(b *Board) http.HandlerFunc { return b.apiRunnerOrders }},
 	{http.MethodGet, "/status", func(b *Board) http.HandlerFunc { return b.apiStatus }},
 	{http.MethodGet, "/models", func(b *Board) http.HandlerFunc { return b.apiModels }},
 	{http.MethodGet, "/timeline", func(b *Board) http.HandlerFunc { return b.apiTimeline }},
@@ -75,6 +77,10 @@ var apiRoutes = []apiRoute{
 	{http.MethodGet, "/decision/{id}", func(b *Board) http.HandlerFunc { return b.apiDecision }},
 	{http.MethodGet, "/report/{id}", func(b *Board) http.HandlerFunc { return b.apiReport }},
 	{http.MethodPost, "/pair", nil},
+	{http.MethodPost, "/runner/pair", nil},
+	{http.MethodPost, "/runner/batch", func(b *Board) http.HandlerFunc { return b.apiRunnerBatch }},
+	{http.MethodPost, "/runner/orders/{id}/result", func(b *Board) http.HandlerFunc { return b.apiRunnerResult }},
+	{http.MethodPost, "/runners/link", func(b *Board) http.HandlerFunc { return b.apiRunnersLink }},
 	{http.MethodPost, "/inbox", func(b *Board) http.HandlerFunc { return b.apiInboxUpload }},
 	{http.MethodPost, "/phone/app", func(b *Board) http.HandlerFunc { return b.apiPhoneApp }},
 	{http.MethodPost, "/phone/revoke", func(b *Board) http.HandlerFunc { return b.apiPhoneRevoke }},
@@ -676,6 +682,18 @@ func (b *Board) apiServe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		b.apiPair(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == runnerPrefix+"/pair" {
+		if deviceLogin(r) == "" {
+			b.apiFail(w, http.StatusForbidden, "forbidden", "a runner pairs through the API only from a peer with its own key")
+			return
+		}
+		b.apiRunnerPair(w, r)
+		return
+	}
+	if runnerPath(r.URL.Path) {
+		b.apiServeRunner(w, r)
 		return
 	}
 	s, fault := b.session(r)

@@ -71,6 +71,7 @@ type Options struct {
 	Models     harness.Options
 	Iroh       func() sidecar.Status
 	HostName   string
+	Version    string
 	ClosePeer  func(string)
 	Lifetime   context.Context
 	Skills     func(context.Context, SkillsQuery) (APISkills, error)

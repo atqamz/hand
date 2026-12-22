@@ -102,6 +102,16 @@ fun unreadableSpec(): NoticeSpec =
     visibility = Notification.VISIBILITY_PRIVATE
   )
 
+fun stoppedSpec(): NoticeSpec =
+  NoticeSpec(
+    tag = "alerts/stopped",
+    title = "Alerts are not arriving",
+    text = "Android stopped the alert service. Open Hand to start it again.",
+    channel = Channels.NEEDS,
+    tapUri = null,
+    visibility = Notification.VISIBILITY_PUBLIC
+  )
+
 fun tapOf(spec: NoticeSpec?): Tap =
   when {
     spec == null -> Tap(THIS_PHONE_ACTION, null)

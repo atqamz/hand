@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -453,6 +454,43 @@ func TestNewLocalListsAFleetWithoutAToken(t *testing.T) {
 	}
 	if _, err := c.Token("f000000000000"); err == nil || !strings.Contains(err.Error(), "hand board start") || strings.Contains(err.Error(), "hand open") {
 		t.Fatalf("unknown fleet token error = %v", err)
+	}
+}
+
+func TestAFleetWhoseNameLookupFailedIsNamedByTheNextStatusRead(t *testing.T) {
+	golden, _ := goldenServer(t)
+	var reads atomic.Int32
+	late := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/api/v1/status") && reads.Add(1) == 1 {
+			http.Error(w, "late", http.StatusServiceUnavailable)
+			return
+		}
+		golden.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(late.Close)
+	c := goldenClient(t, late.URL)
+	c.Known[0].Name = ""
+	a := desktop.New(func() (desktop.ReadModel, error) { return c, nil })
+	posted := make(chan func(), 64)
+	a.Post = func(fn func()) { posted <- fn }
+	checked := make(chan []desktop.Fleet, 1)
+	a.NewFleet = func(_ context.Context, req desktop.NewFleetRequest) (desktop.NewFleetResult, error) {
+		checked <- req.Fleets
+		return desktop.NewFleetResult{}, errors.New("stopped")
+	}
+	a.Boot()
+	pump(t, posted, func() bool { return len(a.Fleets) > 0 })
+	tt := newTester(a)
+	click(t, tt, "New fleet")
+	tt.Frame()
+	click(t, tt, "Create fleet")
+	held := <-checked
+	pump(t, posted, func() bool { return a.Fleet.Name != "" })
+	if a.Fleet.Name != "golden" || a.Fleets[0].Name != "golden" {
+		t.Fatalf("fleet = %q, rail = %q after %d status reads", a.Fleet.Name, a.Fleets[0].Name, reads.Load())
+	}
+	if held[0].Name != "" {
+		t.Fatalf("the New fleet check shares the list the window renames: %q", held[0].Name)
 	}
 }
 
