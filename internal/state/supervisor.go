@@ -282,7 +282,7 @@ func (s *Store) setSwitch(ctx context.Context, id int64, model, effort string) (
 		ref := SupervisorRef(id)
 		detail := ref + ": to " + strings.Join(strings.Fields(model+" "+effort), " ")
 		switch {
-		case model != "" && strings.TrimSpace(effort) == "" && sup.Harness != "opencode":
+		case model != "" && strings.TrimSpace(effort) == "" && sup.Effort != "" && sup.Harness != "opencode":
 			return fmt.Errorf("%w: a switch needs a model and an effort", ErrInvalid)
 		case sup.Status != AttemptRunning && (model != "" || sup.Live()):
 			return fmt.Errorf("%w: supervisor %s is %s; only a running one can switch", ErrConflict, ref, sup.Status)
