@@ -75,6 +75,9 @@ type AttemptSpec struct {
 	ArgvFor   func(worktree string) ([]string, error)
 	Continues int64
 	RunnerID  int64
+	ID        int64
+	StartBody func(Attempt) (string, error)
+	Started   *Order
 }
 
 type Attempt struct {
@@ -201,8 +204,10 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 		} else if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(`SELECT COALESCE(MAX(id), 0) + 1 FROM attempt`).Scan(&a.ID); err != nil {
-			return err
+		if a.ID = spec.ID; a.ID == 0 {
+			if err := tx.QueryRow(`SELECT COALESCE(MAX(id), 0) + 1 FROM attempt`).Scan(&a.ID); err != nil {
+				return err
+			}
 		}
 		name := TaskRef(spec.TaskID) + "-" + AttemptRef(a.ID)
 		if branch == "" {
@@ -231,6 +236,20 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 		if err := emit(tx, a.CreatedAt, "attempt."+AttemptLaunching, a.TaskID, AttemptRef(a.ID)); err != nil {
 			return err
 		}
+		if spec.StartBody != nil {
+			body, err := spec.StartBody(a)
+			if err != nil {
+				return err
+			}
+			if err := checkOrderBody(body); err != nil {
+				return err
+			}
+			o, err := s.orderTx(tx, a.RunnerID, "attempt.start", body)
+			if err != nil {
+				return err
+			}
+			*spec.Started = o
+		}
 		if a.Harness == "opencode" && a.Model != "" {
 			return emit(tx, a.CreatedAt, "model.requested", a.TaskID, AttemptRef(a.ID)+": "+askedModel(a.Model, a.Effort))
 		}
@@ -242,22 +261,27 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 func (s *Store) AttemptRunning(ctx context.Context, id int64, t Terminal) (Attempt, error) {
 	var out Attempt
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		a, err := getAttempt(tx, id)
-		if err != nil {
-			return err
-		}
-		if a.Status != AttemptLaunching {
-			return fmt.Errorf("%w: attempt %s is %s and cannot become %s", ErrConflict, AttemptRef(id), a.Status, AttemptRunning)
-		}
-		if _, err := tx.Exec(`UPDATE attempt SET status = ?, server_generation = ?, terminal_id = ?, pane_id = ?, pid = ?, start_marker = ?, socket = ? WHERE id = ?`,
-			AttemptRunning, t.ServerGeneration, t.TerminalID, t.PaneID, t.PID, t.StartMarker, t.Socket, id); err != nil {
-			return err
-		}
-		a.Status, a.Terminal = AttemptRunning, t
-		out = a
-		return emit(tx, s.stamp(), "attempt."+AttemptRunning, a.TaskID, AttemptRef(id)+": pane "+t.PaneID)
+		var err error
+		out, err = s.runningTx(tx, id, t, "pane "+t.PaneID)
+		return err
 	})
 	return out, err
+}
+
+func (s *Store) runningTx(tx *sql.Tx, id int64, t Terminal, where string) (Attempt, error) {
+	a, err := getAttempt(tx, id)
+	if err != nil {
+		return Attempt{}, err
+	}
+	if a.Status != AttemptLaunching {
+		return Attempt{}, fmt.Errorf("%w: attempt %s is %s and cannot become %s", ErrConflict, AttemptRef(id), a.Status, AttemptRunning)
+	}
+	if _, err := tx.Exec(`UPDATE attempt SET status = ?, server_generation = ?, terminal_id = ?, pane_id = ?, pid = ?, start_marker = ?, socket = ? WHERE id = ?`,
+		AttemptRunning, t.ServerGeneration, t.TerminalID, t.PaneID, t.PID, t.StartMarker, t.Socket, id); err != nil {
+		return Attempt{}, err
+	}
+	a.Status, a.Terminal = AttemptRunning, t
+	return a, emit(tx, s.stamp(), "attempt."+AttemptRunning, a.TaskID, AttemptRef(id)+": "+where)
 }
 
 func (s *Store) StampAttemptSocket(ctx context.Context, id int64, socket string) error {
@@ -316,31 +340,36 @@ func (s *Store) EndAttemptWithScreen(ctx context.Context, id int64, to, reason, 
 		tail = t
 	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		a, err := getAttempt(tx, id)
-		if err != nil {
-			return err
-		}
-		if !slices.Contains(attemptEnds[a.Status], to) {
-			return fmt.Errorf("%w: attempt %s is %s and cannot become %s", ErrConflict, AttemptRef(id), a.Status, to)
-		}
-		now := s.stamp()
-		if _, err := tx.Exec(`UPDATE attempt SET status = ?, reason = ?, ended_at = ?, screen = ? WHERE id = ?`, to, reason, now, tail, id); err != nil {
-			return err
-		}
-		a.Status, a.Reason, a.EndedAt = to, reason, now
-		out = a
-		if to == AttemptInterrupted {
-			twice, err := endedTwice(tx, a)
-			if err != nil {
-				return err
-			}
-			if twice {
-				reason += "; " + EndedTwice
-			}
-		}
-		return emit(tx, now, "attempt."+to, a.TaskID, AttemptRef(id)+": "+reason)
+		var err error
+		out, err = s.endTx(tx, id, to, reason, tail)
+		return err
 	})
 	return out, err
+}
+
+func (s *Store) endTx(tx *sql.Tx, id int64, to, reason string, tail any) (Attempt, error) {
+	a, err := getAttempt(tx, id)
+	if err != nil {
+		return Attempt{}, err
+	}
+	if !slices.Contains(attemptEnds[a.Status], to) {
+		return Attempt{}, fmt.Errorf("%w: attempt %s is %s and cannot become %s", ErrConflict, AttemptRef(id), a.Status, to)
+	}
+	now := s.stamp()
+	if _, err := tx.Exec(`UPDATE attempt SET status = ?, reason = ?, ended_at = ?, screen = ? WHERE id = ?`, to, reason, now, tail, id); err != nil {
+		return Attempt{}, err
+	}
+	a.Status, a.Reason, a.EndedAt = to, reason, now
+	if to == AttemptInterrupted {
+		twice, err := endedTwice(tx, a)
+		if err != nil {
+			return Attempt{}, err
+		}
+		if twice {
+			reason += "; " + EndedTwice
+		}
+	}
+	return a, emit(tx, now, "attempt."+to, a.TaskID, AttemptRef(id)+": "+reason)
 }
 
 func (s *Store) CleanAttempt(ctx context.Context, id int64) (Attempt, error) {
@@ -374,29 +403,34 @@ func (s *Store) KeptAttempts(ctx context.Context) ([]Attempt, error) {
 func (s *Store) cleanAttempt(ctx context.Context, id int64, why string) (Attempt, error) {
 	var out Attempt
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		a, err := getAttempt(tx, id)
-		if err != nil {
-			return err
-		}
-		switch {
-		case a.Live():
-			return fmt.Errorf("%w: attempt %s is %s; stop it first", ErrConflict, AttemptRef(id), a.Status)
-		case a.CleanedAt != "":
-			return fmt.Errorf("%w: attempt %s is already cleaned", ErrConflict, AttemptRef(id))
-		}
-		now := s.stamp()
-		if _, err := tx.Exec(`UPDATE attempt SET cleaned_at = ? WHERE id = ?`, now, id); err != nil {
-			return err
-		}
-		a.CleanedAt = now
-		out = a
-		detail := AttemptRef(id)
-		if why != "" {
-			detail += ": " + why
-		}
-		return emit(tx, now, "attempt.cleaned", a.TaskID, detail)
+		var err error
+		out, err = s.cleanTx(tx, id, why)
+		return err
 	})
 	return out, err
+}
+
+func (s *Store) cleanTx(tx *sql.Tx, id int64, why string) (Attempt, error) {
+	a, err := getAttempt(tx, id)
+	if err != nil {
+		return Attempt{}, err
+	}
+	switch {
+	case a.Live():
+		return Attempt{}, fmt.Errorf("%w: attempt %s is %s; stop it first", ErrConflict, AttemptRef(id), a.Status)
+	case a.CleanedAt != "":
+		return Attempt{}, fmt.Errorf("%w: attempt %s is already cleaned", ErrConflict, AttemptRef(id))
+	}
+	now := s.stamp()
+	if _, err := tx.Exec(`UPDATE attempt SET cleaned_at = ? WHERE id = ?`, now, id); err != nil {
+		return Attempt{}, err
+	}
+	a.CleanedAt = now
+	detail := AttemptRef(id)
+	if why != "" {
+		detail += ": " + why
+	}
+	return a, emit(tx, now, "attempt.cleaned", a.TaskID, detail)
 }
 
 func (s *Store) NoteAttempt(ctx context.Context, id int64, kind, detail string) error {

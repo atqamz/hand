@@ -51,7 +51,7 @@ func (w *watcher) reap(ctx context.Context) bool {
 	now := w.r.env.Now()
 	var due []state.Attempt
 	for _, a := range attempts {
-		if ended, err := time.Parse(time.RFC3339Nano, a.EndedAt); err == nil && !a.Live() && now.Sub(ended) >= window {
+		if ended, err := time.Parse(time.RFC3339Nano, a.EndedAt); err == nil && !a.Live() && a.RunnerID == 0 && now.Sub(ended) >= window {
 			due = append(due, a)
 		}
 	}

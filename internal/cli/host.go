@@ -75,7 +75,7 @@ func (r *runner) takeOver(st *state.Store, from, self fleet.HostMarker) error {
 	}
 	var gone []int64
 	for _, a := range live {
-		if !rootAlive(a.PID, a.StartMarker) {
+		if a.RunnerID == 0 && !rootAlive(a.PID, a.StartMarker) {
 			gone = append(gone, a.ID)
 		}
 	}

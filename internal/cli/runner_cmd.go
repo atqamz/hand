@@ -29,9 +29,12 @@ const (
 )
 
 var runnerCommands = map[string]handler{
-	"link": cmdRunnerLink,
-	"list": cmdRunnerList,
-	"join": cmdRunnerJoin,
+	"link":    cmdRunnerLink,
+	"list":    cmdRunnerList,
+	"join":    cmdRunnerJoin,
+	"run":     cmdRunnerRun,
+	"project": cmdRunnerProject,
+	"status":  cmdRunnerStatus,
 }
 
 var runnerDial runnerpkg.Dialer

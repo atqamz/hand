@@ -168,7 +168,7 @@ func (h *Host) fleet(w http.ResponseWriter, r *http.Request) {
 		}
 	case err != nil:
 		log.Printf("board: fleet %s did not open: %v", id, err)
-		pairing := peerOf(r) != nil && fleetRest(r.URL.Path) == apiPrefix[1:]+"/pair"
+		pairing := peerOf(r) != nil && unpairedPath(r.URL.Path)
 		if api {
 			switch {
 			case !pairing && !h.apiSignedIn(id, r):

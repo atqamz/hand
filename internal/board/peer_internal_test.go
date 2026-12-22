@@ -258,6 +258,22 @@ func TestAPeerRequestProvesNoFleetByAHostCookie(t *testing.T) {
 	}
 }
 
+func TestAnUnpairedPeerCannotTellABrokenFleetFromNone(t *testing.T) {
+	h := NewHost(HostOptions{
+		Resolve: func(string) (string, error) { return "/broken", nil },
+		Open:    func(string, string) (http.Handler, io.Closer, error) { return nil, nil, errors.New("boom") },
+	})
+	for _, path := range []string{"/api/v1/pair", "/api/v1/runner/pair"} {
+		req := httptest.NewRequest("POST", "/f0000000000aa"+path, nil)
+		req = req.WithContext(context.WithValue(req.Context(), peerKey{}, &peerConn{}))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s on a fleet that does not open = %d %q", path, rec.Code, rec.Body)
+		}
+	}
+}
+
 func servePeerProbe(t *testing.T, read func(r *http.Request)) string {
 	t.Helper()
 	p := NewPeer(probeHost(read), "secret")

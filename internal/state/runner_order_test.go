@@ -166,6 +166,10 @@ func TestARunnerReportForAnAttemptThatIsNotItsOwnIsRejectedWithoutWritingAReport
 	if err := s.db.QueryRow(`SELECT count(*) FROM report`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("reports = %d, %v; a rejected item writes none", n, err)
 	}
+	want := "runner.rejected 1 laptop #2 report a99: "
+	if got := runnerKinds(t, s, "runner.rejected"); len(got) != 3 || !strings.HasPrefix(got[1], want) || len(got[1]) == len(want) {
+		t.Fatalf("rejected events = %q; each names the attempt and the reason", got)
+	}
 	if _, err := s.ApplyRunnerBatch(ctx, r.ID, make([]RunnerItem, MaxRunnerBatch+1)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("oversize batch = %v, want ErrInvalid", err)
 	}
@@ -197,5 +201,32 @@ func TestARunnerSecretIsReadOnlyThroughTheRunnerKind(t *testing.T) {
 	}
 	if _, ok, _ := s.DeviceWithSecret(ctx, r.Device, hashA); ok {
 		t.Fatal("a runner's secret read as a Companion")
+	}
+}
+
+func TestAReportThatArrivesWhileItsAttemptIsLaunchingIsKept(t *testing.T) {
+	s, _ := openTest(t)
+	ctx := context.Background()
+	task := activeTask(t, s)
+	r, err := s.AddRunner(ctx, "laptop", runnerLogin, hashA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := claudeSpec
+	spec.TaskID, spec.RunnerID = task.ID, r.ID
+	a, err := s.AddAttempt(ctx, spec, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ApplyRunnerBatch(ctx, r.ID, []RunnerItem{{Seq: 1, Kind: "report", Attempt: a.ID, Status: ReportDone, Body: "early"}, {Seq: 2, Kind: "running", Attempt: a.ID}})
+	if err != nil || res.Applied != 2 || len(res.Rejected) != 0 {
+		t.Fatalf("batch = %+v, %v", res, err)
+	}
+	reports, err := s.Reports(ctx, ReportFilter{}, 10)
+	if err != nil || len(reports) != 1 || reports[0].AttemptID != a.ID {
+		t.Fatalf("reports = %+v, %v", reports, err)
+	}
+	if got, err := s.Attempt(ctx, a.ID); err != nil || got.Status != AttemptRunning {
+		t.Fatalf("attempt = %+v, %v", got, err)
 	}
 }

@@ -55,26 +55,39 @@ func (s *Store) EnqueueOrder(ctx context.Context, runnerID int64, kind, body str
 	if body == "" {
 		body = "{}"
 	}
-	var obj map[string]json.RawMessage
-	if len(body) > MaxOrderBody || json.Unmarshal([]byte(body), &obj) != nil || obj == nil {
-		return Order{}, fmt.Errorf("%w: an order body is one JSON object under %d bytes", ErrInvalid, MaxOrderBody)
+	if err := checkOrderBody(body); err != nil {
+		return Order{}, err
 	}
-	o := Order{Runner: runnerID, Kind: kind, Body: body}
+	var o Order
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		r, err := getRunner(tx, "id", runnerID)
-		if err != nil {
-			return err
-		}
-		o.CreatedAt = s.stamp()
-		if err := tx.QueryRow(`INSERT INTO runner_order(runner, kind, body, created_at) VALUES (?, ?, ?, ?) RETURNING id`, o.Runner, o.Kind, o.Body, o.CreatedAt).Scan(&o.ID); err != nil {
-			return err
-		}
-		return emit(tx, o.CreatedAt, "runner.ordered", 0, r.detail()+" "+OrderRef(o.ID)+" "+kind)
+		var err error
+		o, err = s.orderTx(tx, runnerID, kind, body)
+		return err
 	})
 	if err != nil {
 		return Order{}, err
 	}
 	return o, nil
+}
+
+func (s *Store) orderTx(tx *sql.Tx, runnerID int64, kind, body string) (Order, error) {
+	r, err := getRunner(tx, "id", runnerID)
+	if err != nil {
+		return Order{}, err
+	}
+	o := Order{Runner: runnerID, Kind: kind, Body: body, CreatedAt: s.stamp()}
+	if err := tx.QueryRow(`INSERT INTO runner_order(runner, kind, body, created_at) VALUES (?, ?, ?, ?) RETURNING id`, o.Runner, o.Kind, o.Body, o.CreatedAt).Scan(&o.ID); err != nil {
+		return Order{}, err
+	}
+	return o, emit(tx, o.CreatedAt, "runner.ordered", 0, r.detail()+" "+OrderRef(o.ID)+" "+kind)
+}
+
+func checkOrderBody(body string) error {
+	var obj map[string]json.RawMessage
+	if len(body) > MaxOrderBody || json.Unmarshal([]byte(body), &obj) != nil || obj == nil {
+		return fmt.Errorf("%w: an order body is one JSON object under %d bytes", ErrInvalid, MaxOrderBody)
+	}
+	return nil
 }
 
 func (s *Store) OpenOrders(ctx context.Context, runnerID int64) ([]Order, error) {
@@ -137,15 +150,16 @@ func (s *Store) AnswerOrder(ctx context.Context, runnerID, id int64, answer stri
 }
 
 type RunnerItem struct {
-	Seq     int64
-	Kind    string
-	Name    string
-	Task    int64
-	Detail  string
-	Attempt int64
-	Status  string
-	Body    string
-	Next    string
+	Seq     int64  `json:"seq"`
+	Kind    string `json:"kind"`
+	Name    string `json:"name,omitempty"`
+	Task    int64  `json:"task,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+	Attempt int64  `json:"attempt,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Body    string `json:"body,omitempty"`
+	Next    string `json:"next,omitempty"`
+	Until   string `json:"until,omitempty"`
 }
 
 type ItemRejected struct {
@@ -173,6 +187,14 @@ func cleanDetail(s string) string {
 	return s
 }
 
+func rejectedDetail(r Runner, it RunnerItem, why error) string {
+	what := "#" + strconv.FormatInt(it.Seq, 10) + " " + it.Kind
+	if it.Attempt > 0 {
+		what += " " + AttemptRef(it.Attempt)
+	}
+	return r.detail() + " " + cleanDetail(what+": "+why.Error())
+}
+
 func rejectable(err error) bool {
 	return errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict)
 }
@@ -195,18 +217,64 @@ func (s *Store) applyItem(tx *sql.Tx, r Runner, it RunnerItem) error {
 			}
 		}
 		return emit(tx, s.stamp(), "runner.event", it.Task, r.detail()+" "+it.Name+": "+cleanDetail(it.Detail))
-	case "report":
-		a, err := getAttempt(tx, it.Attempt)
-		if err != nil {
-			return err
-		}
-		if a.RunnerID != r.ID {
-			return fmt.Errorf("%w: attempt %s does not run on runner %s", ErrConflict, AttemptRef(it.Attempt), r.Name)
-		}
-		_, err = s.addReportTx(tx, it.Attempt, it.Status, it.Body, it.Next, time.Time{})
+	case "running", "report", "ended", "cleaned":
+		return s.applyAttemptItem(tx, r, it)
+	}
+	return fmt.Errorf("%w: an item is an event, a report, running, ended or cleaned", ErrInvalid)
+}
+
+func (s *Store) applyAttemptItem(tx *sql.Tx, r Runner, it RunnerItem) error {
+	a, err := getAttempt(tx, it.Attempt)
+	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: an item is an event or a report", ErrInvalid)
+	if a.RunnerID != r.ID {
+		return fmt.Errorf("%w: attempt %s does not run on runner %s", ErrConflict, AttemptRef(it.Attempt), r.Name)
+	}
+	running := func() error {
+		_, err := s.runningTx(tx, a.ID, Terminal{}, "on runner "+r.Name)
+		return err
+	}
+	switch it.Kind {
+	case "running":
+		if a.Status != AttemptLaunching {
+			return nil
+		}
+		return running()
+	case "report":
+		var until time.Time
+		if it.Until != "" {
+			if until, err = time.Parse(time.RFC3339, it.Until); err != nil {
+				return fmt.Errorf("%w: until %q is not an RFC 3339 time", ErrInvalid, it.Until)
+			}
+			if soonest := s.now().Add(2 * time.Minute); until.Before(soonest) {
+				until = soonest
+			}
+		}
+		if a.Status == AttemptLaunching {
+			if err := running(); err != nil {
+				return err
+			}
+		}
+		_, err = s.addReportTx(tx, a.ID, it.Status, it.Body, it.Next, until)
+		return err
+	case "ended":
+		if !a.Live() {
+			return nil
+		}
+		if a.Status == AttemptLaunching && it.Status != AttemptFailed {
+			if err := running(); err != nil {
+				return err
+			}
+		}
+		_, err = s.endTx(tx, a.ID, it.Status, cleanDetail(it.Detail), nil)
+		return err
+	}
+	if a.CleanedAt != "" {
+		return nil
+	}
+	_, err = s.cleanTx(tx, a.ID, "on runner "+r.Name)
+	return err
 }
 
 func (s *Store) ApplyRunnerBatch(ctx context.Context, runnerID int64, items []RunnerItem) (BatchResult, error) {
@@ -222,7 +290,7 @@ func (s *Store) ApplyRunnerBatch(ctx context.Context, runnerID int64, items []Ru
 		}
 		res.Through = r.Through
 		next := r.Through + 1
-		for i, it := range items {
+		for _, it := range items {
 			if it.Seq <= r.Through {
 				continue
 			}
@@ -246,7 +314,7 @@ func (s *Store) ApplyRunnerBatch(ctx context.Context, runnerID int64, items []Ru
 					return rerr
 				}
 				res.Rejected = append(res.Rejected, ItemRejected{Seq: it.Seq, Reason: cleanDetail(err.Error())})
-				err = emit(tx, s.stamp(), "runner.rejected", 0, r.detail()+" #"+strconv.FormatInt(it.Seq, 10)+" "+items[i].Kind)
+				err = emit(tx, s.stamp(), "runner.rejected", 0, rejectedDetail(r, it, err))
 			}
 			if err != nil {
 				return err

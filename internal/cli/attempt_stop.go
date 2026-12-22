@@ -12,6 +12,7 @@ import (
 
 	"github.com/atqamz/hand/internal/gitcfg"
 	"github.com/atqamz/hand/internal/luvus"
+	runnerpkg "github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
@@ -72,6 +73,9 @@ func cmdAttemptStop(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	if done, err := r.onRunner("attempt.stop", runnerpkg.AttemptOrder{Attempt: id}); done {
+		return err
+	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
 		unlock, _, err := r.attemptLock(id, true)
 		if err != nil {
@@ -117,6 +121,9 @@ func cmdAttemptClean(r *runner, args []string) error {
 	}
 	id, err := parseID("a", pos[0])
 	if err != nil {
+		return err
+	}
+	if done, err := r.onRunner("attempt.clean", runnerpkg.AttemptOrder{Attempt: id, Discard: *discard, KeepScratch: *keep}); done {
 		return err
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {

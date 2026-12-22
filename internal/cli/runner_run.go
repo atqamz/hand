@@ -1,0 +1,516 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/gitcfg"
+	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/luvus"
+	runnerpkg "github.com/atqamz/hand/internal/runner"
+	"github.com/atqamz/hand/internal/sidecar"
+	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/toon"
+)
+
+const (
+	runnerRunUsage     = "usage: hand runner run [--fleet ID]"
+	runnerStatusUsage  = "usage: hand runner status"
+	runnerProjectUsage = "usage: hand runner project add [--fleet ID] NAME PATH"
+)
+
+type joinedFleet struct {
+	dir   string
+	grant runnerpkg.Grant
+}
+
+func (r *runner) joinedFleets(only string) ([]joinedFleet, error) {
+	root, err := fleet.Root(r.env.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "runner"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var out []joinedFleet
+	for _, e := range entries {
+		id := e.Name()
+		if !state.FleetID.MatchString(id) || only != "" && id != only {
+			continue
+		}
+		g, ok, err := runnerpkg.ReadGrant(runnerpkg.Dir(root, id))
+		if err != nil {
+			return nil, err
+		}
+		if ok && g.Fleet == id {
+			out = append(out, joinedFleet{dir: runnerpkg.Dir(root, id), grant: g})
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: this machine joined no such fleet; run `hand runner link` on the host, then `hand runner join LINK` here", state.ErrNotFound)
+	}
+	return out, nil
+}
+
+type runnerCache struct {
+	env  Env
+	dir  string
+	home string
+	warn io.Writer
+}
+
+func (r *runner) openCache(ctx context.Context, j joinedFleet) (*runnerCache, error) {
+	c := &runnerCache{env: r.env, dir: j.dir, home: filepath.Join(j.dir, "home"), warn: r.env.Stderr}
+	if err := os.MkdirAll(c.home, 0o700); err != nil {
+		return nil, err
+	}
+	home, err := canonical(c.home)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := canonical(c.dir)
+	if err != nil {
+		return nil, err
+	}
+	c.home, c.dir = home, dir
+	st, err := state.Open(filepath.Join(c.home, "hand.db"), r.env.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	if err := st.InitCache(ctx, j.grant.Fleet, j.grant.FleetName); err != nil {
+		return nil, err
+	}
+	if _, err := fleet.Register(c.dir, j.grant.Fleet, c.home); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *runnerCache) cli(out io.Writer) *runner {
+	env := c.env
+	env.Stdout, env.Stderr, env.Context, env.Board = out, c.warn, nil, false
+	inherited := func(name string) bool { return name == "HAND_HOME" || name == "HAND_GENERATION" }
+	env.Getenv = func(name string) string {
+		if inherited(name) {
+			return ""
+		}
+		return c.env.Getenv(name)
+	}
+	env.Environ = func() []string {
+		return slices.DeleteFunc(slices.Clone(c.env.Environ()), func(kv string) bool {
+			name, _, _ := strings.Cut(kv, "=")
+			return inherited(name)
+		})
+	}
+	return &runner{env: env, home: c.home, root: c.dir, caller: "runner", fromHost: true}
+}
+
+func (c *runnerCache) with(fn func(*state.Store) error) error {
+	st, err := c.cli(io.Discard).store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	return fn(st)
+}
+
+func (c *runnerCache) Items(ctx context.Context) (items []state.RunnerItem, err error) {
+	err = c.with(func(st *state.Store) error {
+		live, err := st.LiveAttempts(ctx)
+		if err != nil {
+			return err
+		}
+		if len(live) > 0 {
+			if err := c.cli(io.Discard).withAttempts(func(context.Context, *state.Store, luvus.Client) error { return nil }); err != nil {
+				fmt.Fprintf(c.warn, "warning: the workers could not be checked: %v\n", err)
+			}
+		}
+		if err := st.Collect(ctx); err != nil {
+			return err
+		}
+		items, err = st.Outbox(ctx)
+		return err
+	})
+	return items, err
+}
+
+func (c *runnerCache) Trim(ctx context.Context, kept int64) error {
+	return c.with(func(st *state.Store) error { return st.Trim(ctx, kept) })
+}
+
+func (c *runnerCache) Rebase(ctx context.Context, through int64) error {
+	return c.with(func(st *state.Store) error { return st.Rebase(ctx, through) })
+}
+
+func (c *runnerCache) Order(ctx context.Context, id int64, kind string, body []byte) (result []byte, err error) {
+	err = c.with(func(st *state.Store) error {
+		done, fresh, err := st.ClaimOrder(ctx, id)
+		if err != nil {
+			return err
+		}
+		if done != "" {
+			result = []byte(done)
+			return nil
+		}
+		var ans runnerpkg.Answer
+		if !fresh && kind == "attempt.send" {
+			ans.Error = "the runner stopped while it sent this text, so it may or may not have arrived; check with `hand attempt read` before you send it again"
+		} else {
+			out, err := c.execute(ctx, kind, body)
+			ans.Output = out
+			if err != nil {
+				ans.Error = err.Error()
+			}
+		}
+		if result, err = fitAnswer(ans); err != nil {
+			return err
+		}
+		return st.FinishOrder(ctx, id, string(result))
+	})
+	return result, err
+}
+
+func fitAnswer(a runnerpkg.Answer) ([]byte, error) {
+	for {
+		b, err := json.Marshal(a)
+		if err != nil || len(b) <= state.MaxOrderAnswer {
+			return b, err
+		}
+		long := &a.Output
+		if len(a.Error) > len(a.Output) {
+			long = &a.Error
+		}
+		cut := len(*long)/4 + 1
+		for cut < len(*long) && !utf8.RuneStart((*long)[cut]) {
+			cut++
+		}
+		*long = (*long)[cut:]
+	}
+}
+
+func (c *runnerCache) execute(ctx context.Context, kind string, body []byte) (string, error) {
+	var out bytes.Buffer
+	r := c.cli(&out)
+	var err error
+	switch kind {
+	case "ping":
+		fmt.Fprintf(&out, "pong: hand %s\n", buildID())
+	case "attempt.start":
+		err = c.start(ctx, r, body)
+	case "attempt.read", "attempt.send", "attempt.stop", "attempt.clean":
+		var o runnerpkg.AttemptOrder
+		if err = json.Unmarshal(body, &o); err != nil {
+			break
+		}
+		ref := state.AttemptRef(o.Attempt)
+		switch kind {
+		case "attempt.read":
+			err = cmdAttemptRead(r, []string{ref, "--lines", strconv.Itoa(max(o.Lines, 1))})
+		case "attempt.send":
+			err = cmdAttemptSend(r, []string{ref, "--text", o.Text})
+		case "attempt.stop":
+			err = cmdAttemptStop(r, []string{ref})
+		default:
+			args := []string{ref}
+			if o.Discard {
+				args = append(args, "--discard")
+			}
+			if o.KeepScratch {
+				args = append(args, "--keep-scratch")
+			}
+			err = cmdAttemptClean(r, args)
+		}
+	default:
+		err = fmt.Errorf("this runner does not take %s orders", kind)
+	}
+	return out.String(), err
+}
+
+func (c *runnerCache) start(ctx context.Context, r *runner, body []byte) error {
+	var o runnerpkg.StartOrder
+	if err := json.Unmarshal(body, &o); err != nil || o.Attempt < 1 || o.Task < 1 {
+		return fmt.Errorf("%w: the start order cannot be read", state.ErrInvalid)
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	have, err := st.Attempt(ctx, o.Attempt)
+	if err == nil {
+		var d toon.Doc
+		d.Field("status", have.Status)
+		if have.Status == state.AttemptFailed {
+			return errors.Join(r.print(&d), errors.New(have.Reason))
+		}
+		return r.print(&d)
+	}
+	if !errors.Is(err, state.ErrNotFound) {
+		return err
+	}
+	err = c.launch(ctx, r, st, o)
+	if err == nil {
+		return nil
+	}
+	if _, gone := st.Attempt(ctx, o.Attempt); errors.Is(gone, state.ErrNotFound) {
+		return errors.Join(err, st.Refuse(ctx, o.Attempt, err.Error()))
+	}
+	return err
+}
+
+func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o runnerpkg.StartOrder) error {
+	project, err := st.Project(ctx, o.Project)
+	if errors.Is(err, state.ErrNotFound) {
+		return fmt.Errorf("%w: this runner has no project %q; run `hand runner project add NAME PATH` on it", state.ErrNotFound, o.Project)
+	}
+	if err != nil {
+		return err
+	}
+	g, err := repoGit(ctx, st, project)
+	if err != nil {
+		return err
+	}
+	remote, err := g.Git(ctx, "remote", "get-url", "origin")
+	if have := runnerpkg.Origin(remote); err != nil || have == "" || have != o.Origin {
+		return fmt.Errorf("%w: the origin of project %s here is %q and on the host %q; they must be the same repository", state.ErrConflict, project.Name, have, o.Origin)
+	}
+	if err := st.PutTask(ctx, state.Task{ID: o.Task, Project: project.Name, Title: o.Title, Goal: o.Goal}); err != nil {
+		return err
+	}
+	spec := harness.Spec{Harness: o.Harness, Model: o.Model, Effort: o.Effort}
+	bin, err := harnessBin(r, spec)
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	text := o.Brief + ReportFooter(exe)
+	if err := harness.CheckPrompt(spec.Harness, text); err != nil {
+		return err
+	}
+	return r.withAttempts(func(ctx context.Context, st *state.Store, cl luvus.Client) error {
+		start, warning := defaultBase(ctx, g)
+		a, err := r.launchWorker(ctx, st, cl, state.AttemptSpec{ID: o.Attempt, TaskID: o.Task, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort,
+			ArgvFor: func(worktree string) ([]string, error) { return harness.Argv(bin, spec, text, worktree, "") }}, g, start, exe, 0, false)
+		if err != nil {
+			return err
+		}
+		var d toon.Doc
+		d.Field("status", a.Status)
+		d.Field("branch", a.Branch)
+		if warning != "" {
+			d.Field("warning", warning)
+		}
+		r.fieldWarn(&d)
+		fields, _, err := r.afterStart(ctx, st, cl, a, project.Repo)
+		if err != nil {
+			return err
+		}
+		for _, f := range fields {
+			d.Field(f[0], f[1])
+		}
+		return r.print(&d)
+	})
+}
+
+func cmdRunnerRun(r *runner, args []string) error {
+	set := flags("runner run")
+	only := set.String("fleet", "", "serve only the joined fleet with this id")
+	if err := set.Parse(args); err != nil {
+		return helpOr(set, err, usageError{fmt.Sprintf("runner run: %v; %s", err, runnerRunUsage)})
+	}
+	if set.NArg() > 0 {
+		return usageError{runnerRunUsage}
+	}
+	joined, err := r.joinedFleets(*only)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(r.ctx(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	dial := runnerDial
+	if dial == nil {
+		dial = runnerpkg.SidecarDialer(sidecar.Resolve(selfPath(), r.env.Getenv("PATH")))
+	}
+	out := &lockedWriter{w: r.env.Stderr}
+	var agents []*runnerpkg.Agent
+	for _, j := range joined {
+		cache, err := r.openCache(ctx, j)
+		if err != nil {
+			return err
+		}
+		cache.warn = out
+		lock, err := os.OpenFile(filepath.Join(cache.dir, "run.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			return err
+		}
+		defer flock.Release(lock)
+		held, err := flock.Lock(lock, false)
+		if err != nil {
+			return err
+		}
+		if !held {
+			return fmt.Errorf("%w: another `hand runner run` already serves fleet %s", state.ErrConflict, j.grant.Fleet)
+		}
+		name := j.grant.FleetName
+		agents = append(agents, &runnerpkg.Agent{Grant: j.grant, KeyDir: filepath.Join(cache.dir, "key"), Version: buildID(), Dial: dial, Work: cache,
+			Log: func(line string) {
+				fmt.Fprintf(out, "%s %s: %s\n", time.Now().UTC().Format(time.RFC3339), name, terminalSafe(line))
+			}})
+	}
+	var wg sync.WaitGroup
+	for _, a := range agents {
+		wg.Go(func() { a.Run(ctx) })
+	}
+	wg.Wait()
+	return nil
+}
+
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+func cmdRunnerProject(r *runner, args []string) error {
+	return sub(r, args, "runner project", map[string]handler{"add": cmdRunnerProjectAdd})
+}
+
+func cmdRunnerProjectAdd(r *runner, args []string) error {
+	set := flags("runner project add")
+	only := set.String("fleet", "", "add the project to the joined fleet with this id only")
+	pos, err := parse(set, args, 2)
+	if err != nil {
+		return helpOr(set, err, usageError{fmt.Sprintf("runner project add: %v; %s", err, runnerProjectUsage)})
+	}
+	if len(pos) != 2 {
+		return usageError{runnerProjectUsage}
+	}
+	name := pos[0]
+	if !state.ValidProjectName(name) {
+		return usageError{"runner project add: a name is letters, digits, dots, dashes or underscores, as the host's project is named"}
+	}
+	repo, err := filepath.Abs(pos[1])
+	if err != nil {
+		return err
+	}
+	ctx := r.ctx()
+	now, err := gitcfg.Read(ctx, repo)
+	if err != nil {
+		return err
+	}
+	g, err := gitcfg.Open(ctx, name, repo, now.Digest())
+	if err != nil {
+		return err
+	}
+	remote, err := g.Git(ctx, "remote", "get-url", "origin")
+	origin := runnerpkg.Origin(remote)
+	if err != nil || origin == "" {
+		return fmt.Errorf("%w: %s has no origin remote, so no order can be checked against it", state.ErrInvalid, repo)
+	}
+	joined, err := r.joinedFleets(*only)
+	if err != nil {
+		return err
+	}
+	var fleets []string
+	for _, j := range joined {
+		cache, err := r.openCache(ctx, j)
+		if err != nil {
+			return err
+		}
+		if err := cache.with(func(st *state.Store) error { return st.PutProject(ctx, name, repo, now.Digest()) }); err != nil {
+			return err
+		}
+		fleets = append(fleets, j.grant.Fleet)
+	}
+	var d toon.Doc
+	d.Field("project", name)
+	d.Field("repo", repo)
+	d.Field("origin", origin)
+	d.Field("fleets", strings.Join(fleets, " "))
+	return r.print(&d)
+}
+
+func cmdRunnerStatus(r *runner, args []string) error {
+	set := flags("runner status")
+	if err := set.Parse(args); err != nil {
+		return helpOr(set, err, usageError{fmt.Sprintf("runner status: %v; %s", err, runnerStatusUsage)})
+	}
+	if set.NArg() > 0 {
+		return usageError{runnerStatusUsage}
+	}
+	joined, err := r.joinedFleets("")
+	if err != nil {
+		return err
+	}
+	ctx := r.ctx()
+	var fleets, projects, attempts [][]string
+	for _, j := range joined {
+		cache, err := r.openCache(ctx, j)
+		if err != nil {
+			return err
+		}
+		serving, err := flock.Held(filepath.Join(cache.dir, "run.lock"))
+		if err != nil {
+			return err
+		}
+		err = cache.with(func(st *state.Store) error {
+			have, err := st.Projects(ctx)
+			if err != nil {
+				return err
+			}
+			for _, p := range have {
+				projects = append(projects, []string{j.grant.Fleet, p.Name, p.Repo})
+			}
+			live, err := st.LiveAttempts(ctx)
+			if err != nil {
+				return err
+			}
+			for _, a := range live {
+				attempts = append(attempts, []string{j.grant.Fleet, state.AttemptRef(a.ID), a.Status, a.Harness})
+			}
+			queued, err := st.Outbox(ctx)
+			if err != nil {
+				return err
+			}
+			fleets = append(fleets, []string{j.grant.Fleet, j.grant.FleetName, j.grant.Name, j.grant.Host, strconv.FormatBool(serving), strconv.Itoa(len(queued))})
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	var d toon.Doc
+	d.Rows("fleets", []string{"fleet", "fleet_name", "runner", "host", "serving", "queued"}, fleets)
+	d.Rows("projects", []string{"fleet", "name", "repo"}, projects)
+	d.Rows("attempts", []string{"fleet", "attempt", "status", "harness"}, attempts)
+	if len(projects) == 0 {
+		d.Help("add a checkout the host may use: `hand runner project add NAME PATH`")
+	}
+	return r.print(&d)
+}

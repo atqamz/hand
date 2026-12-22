@@ -79,6 +79,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 	cont := fs.String("continue", "", "ended, cleaned attempt whose branch the worktree checks out; an omitted --harness, --model or --effort comes from it (a flag, then it, then the harness default)")
 	mcpFile := fs.String("mcp", "", "claude and codex only: a set name (mcp/NAME.json in the fleet home), a path to an MCP config inside it, or none; claude starts with --strict-mcp-config, codex with the set's servers as -c overrides and every global server disabled")
 	anyway := fs.Bool("anyway", false, "start even when the harness is at a usage limit or available memory is below worker.min_free_mib")
+	onName := fs.String("runner", "", "start the worker on this paired runner instead of on this machine")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -89,6 +90,9 @@ func cmdAttemptStart(r *runner, args []string) error {
 	}
 	if *promptFile == "" {
 		return usageError{"attempt start: --prompt-file is required"}
+	}
+	if *onName != "" && (*base != "" || *cont != "" || *mcpFile != "" || *anyway) {
+		return usageError{"attempt start: --base, --continue, --mcp and --anyway do not apply with --runner"}
 	}
 	var continues int64
 	if *cont != "" {
@@ -143,6 +147,9 @@ func cmdAttemptStart(r *runner, args []string) error {
 		return err
 	}
 	spec := harness.Spec{Harness: *name, Model: *model, Effort: *effort}
+	if *onName != "" {
+		return startOnRunner(r, *onName, taskID, spec, prompt)
+	}
 	bin, err := harnessBin(r, spec)
 	if err != nil {
 		switch {
@@ -294,28 +301,8 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if len(live) >= liveAttemptsWarn {
 			r.warn(fmt.Sprintf("%d attempts are already live in this fleet; each worker, and any dev server or browser it starts, uses memory", len(live)))
 		}
-		a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, ArgvFor: argvFor, Continues: continues}, fleet.Worktrees(r.root, r.fleet.ID))
+		running, err := r.launchWorker(ctx, st, c, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, ArgvFor: argvFor, Continues: continues}, g, start, exe, compact, noDisplay)
 		if err != nil {
-			return err
-		}
-		wrapper := []string{exe, "attempt", "_exec", "--root", r.root, "--dir", r.scratchDir(a)}
-		if compact > 0 {
-			wrapper = append(wrapper, "--compact-percent", strconv.Itoa(compact))
-		}
-		if noDisplay {
-			wrapper = append(wrapper, "--no-display")
-		}
-		if spec.Harness == "codex" {
-			wrapper = append(wrapper, "--codex-mcp")
-		}
-		running, err := launch(ctx, st, c, a, g, start, append(append(wrapper, "--"), a.Argv...), r.requester(), r.ownSocket())
-		if errors.Is(err, errLaunchUnknown) {
-			return err
-		}
-		if err != nil {
-			if _, endErr := st.EndAttempt(ctx, a.ID, state.AttemptFailed, err.Error()); endErr != nil {
-				return errors.Join(err, endErr)
-			}
 			return err
 		}
 		ref := state.AttemptRef(running.ID)
@@ -337,17 +324,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 		r.fieldWarn(&d)
 		d.Field("pane", running.PaneID)
 		help := []string{"Check it: `hand attempt show " + ref + "`", "Watch it live: `hand attach " + ref + "`"}
-		fields, more, err := afterLaunch(r.ctx(), c, launched{
-			harness: running.Harness, pane: running.PaneID, terminalID: running.TerminalID, worktree: running.Worktree,
-			marker: reportMarker, thing: "briefing", who: "agent", model: running.Model, repos: repoRoots(project.Repo),
-			look: "hand attempt read " + ref, keys: "hand attempt keys --revision N " + ref + " enter", screen: "hand attempt read " + ref,
-			submitted: opencodeSubmitted(r.home, running.Argv),
-		}, func(kind, detail string) error {
-			if err := st.NoteAttempt(ctx, running.ID, kind, detail); !errors.Is(err, state.ErrConflict) {
-				return err
-			}
-			return nil
-		})
+		fields, more, err := r.afterStart(ctx, st, c, running, project.Repo)
 		if err != nil {
 			return err
 		}
@@ -357,6 +334,49 @@ func cmdAttemptStart(r *runner, args []string) error {
 		help = append(help, more...)
 		d.Help(help...)
 		return r.print(&d)
+	})
+}
+
+func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Client, spec state.AttemptSpec, g gitcfg.Repo, start, exe string, compact int, noDisplay bool) (state.Attempt, error) {
+	a, err := st.AddAttempt(ctx, spec, fleet.Worktrees(r.root, r.fleet.ID))
+	if err != nil {
+		return a, err
+	}
+	wrapper := []string{exe, "attempt", "_exec", "--root", r.root, "--dir", r.scratchDir(a)}
+	if compact > 0 {
+		wrapper = append(wrapper, "--compact-percent", strconv.Itoa(compact))
+	}
+	if noDisplay {
+		wrapper = append(wrapper, "--no-display")
+	}
+	if spec.Harness == "codex" {
+		wrapper = append(wrapper, "--codex-mcp")
+	}
+	running, err := launch(ctx, st, c, a, g, start, append(append(wrapper, "--"), a.Argv...), r.requester(), r.ownSocket())
+	if errors.Is(err, errLaunchUnknown) {
+		return a, err
+	}
+	if err != nil {
+		if _, endErr := st.EndAttempt(ctx, a.ID, state.AttemptFailed, err.Error()); endErr != nil {
+			return a, errors.Join(err, endErr)
+		}
+		return a, err
+	}
+	return running, nil
+}
+
+func (r *runner) afterStart(ctx context.Context, st *state.Store, c luvus.Client, a state.Attempt, repo string) ([][2]string, []string, error) {
+	ref := state.AttemptRef(a.ID)
+	return afterLaunch(r.ctx(), c, launched{
+		harness: a.Harness, pane: a.PaneID, terminalID: a.TerminalID, worktree: a.Worktree,
+		marker: reportMarker, thing: "briefing", who: "agent", model: a.Model, repos: repoRoots(repo),
+		look: "hand attempt read " + ref, keys: "hand attempt keys --revision N " + ref + " enter", screen: "hand attempt read " + ref,
+		submitted: opencodeSubmitted(r.home, a.Argv),
+	}, func(kind, detail string) error {
+		if err := st.NoteAttempt(ctx, a.ID, kind, detail); !errors.Is(err, state.ErrConflict) {
+			return err
+		}
+		return nil
 	})
 }
 
@@ -1149,7 +1169,15 @@ func cmdAttemptShow(r *runner, args []string) error {
 		if a.Kept != "" && a.CleanedAt == "" {
 			d.Field("kept", a.Kept)
 		}
-		d.Field("worktree", a.Worktree)
+		if a.RunnerID != 0 {
+			rn, err := st.Runner(ctx, a.RunnerID)
+			if err != nil {
+				return err
+			}
+			d.Field("runner", rn.Name)
+		} else {
+			d.Field("worktree", a.Worktree)
+		}
 		d.Field("branch", a.Branch)
 		if a.Continues != 0 {
 			d.Field("continues", state.AttemptRef(a.Continues))
@@ -1168,7 +1196,7 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("rules", rel)
 			d.Field("rules_sha256", hash)
 		}
-		if a.Status == state.AttemptRunning {
+		if a.Status == state.AttemptRunning && a.RunnerID == 0 {
 			ag, err := c.Explain(ctx, a.PaneID)
 			if err != nil {
 				return runtimeErr(err)
