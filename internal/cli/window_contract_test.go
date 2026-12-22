@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -92,7 +93,7 @@ func newHandWindow(t *testing.T) *handWindow {
 		for _, l := range m.Harnesses {
 			w.lists[l.Name] = l
 		}
-		return !slices.ContainsFunc(m.Harnesses, func(l desktop.Harness) bool { return len(l.Groups) == 0 })
+		return !slices.ContainsFunc(supervisorHarnesses(), func(name string) bool { return len(w.lists[name].Groups) == 0 })
 	})
 	w.app = desktop.New(func() (desktop.ReadModel, error) { return connect() })
 	w.app.DraftDir = t.TempDir()
@@ -232,7 +233,9 @@ func (w *handWindow) sweepMenu(harness string) {
 }
 
 func supervisorHarnesses() []string {
-	return slices.DeleteFunc(slices.Clone(state.Harnesses), func(h string) bool { return h == "copilot" })
+	return slices.DeleteFunc(slices.Clone(state.Harnesses), func(h string) bool {
+		return h == "copilot" || h == "commandcode" && runtime.GOOS == "windows"
+	})
 }
 
 func TestTheWindowsStartRequestsAreAcceptedByTheCommand(t *testing.T) {
