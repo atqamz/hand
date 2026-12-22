@@ -398,8 +398,8 @@ func (a *App) menuChange(c *ui.Context, k kit.Colors, p palette, width float32) 
 			if a.Status.AgentState == "ready" {
 				label = "Switch now"
 			}
-			if kit.Button(c, k, "switch:now", label, width, a.Busy) {
-				model, effort := a.chosenBare(cur, &a.change, a.Models.Model == "")
+			model, effort := a.chosenBare(cur, &a.change, a.Models.Model == "")
+			if kit.Button(c, k, "switch:now", label, width, a.Busy || model == "" && effort == "") {
 				a.switchSupervisor(Switch{Model: model, Effort: effort})
 			}
 			if cur.Note != "" {
