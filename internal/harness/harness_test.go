@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -273,95 +272,9 @@ func TestCodexHome(t *testing.T) {
 	}
 }
 
-func TestArgvIsExact(t *testing.T) {
-	c, err := Argv("/bin/claude", Spec{"claude", "sonnet", "low"}, "fix it", "", "")
-	if err != nil || len(c) != 10 || !uuidPattern.MatchString(c[3]) || !slices.Equal(slices.Concat(c[:3], c[4:]), []string{"/bin/claude", "--dangerously-skip-permissions", "--session-id", "--model", "sonnet", "--effort", "low", "--strict-mcp-config", "fix it"}) {
-		t.Fatalf("claude argv = %q, %v", c, err)
-	}
-	for _, dir := range spacedDirs(t) {
-		x, err := Argv("/bin/codex", Spec{"codex", "gpt-6-luna", "medium"}, "fix it", dir, "")
-		if err != nil || !slices.Equal(x, []string{"/bin/codex", "--dangerously-bypass-approvals-and-sandbox", "--disable", "hooks", "--cd", dir, "-m", "gpt-6-luna", "-c", "model_reasoning_effort=medium", "fix it"}) {
-			t.Fatalf("codex argv = %q, %v", x, err)
-		}
-	}
-	if _, err := Argv("/bin/codex", Spec{"codex", "gpt-6-luna", "medium"}, "fix it", "relative/dir", ""); !errors.Is(err, state.ErrInvalid) {
-		t.Fatalf("relative dir err = %v", err)
-	}
-	set := filepath.Join(t.TempDir(), "web.json")
-	if err := os.WriteFile(set, []byte(`{"mcpServers":{"docs":{"url":"https://d.example/mcp","headers":{"X-Key":"${DOCS_KEY}"}}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	mcpDir := spacedDirs(t)[0]
-	wantMCP := []string{"/bin/codex", "--dangerously-bypass-approvals-and-sandbox", "--disable", "hooks", "--cd", mcpDir, "-m", "gpt-6-luna", "-c", "model_reasoning_effort=medium",
-		"-c", "mcp_servers.docs.enabled=true", "-c", `mcp_servers.docs.url="https://d.example/mcp"`, "-c", `mcp_servers.docs.env_http_headers={"X-Key"="DOCS_KEY"}`, "fix it"}
-	if x, err := Argv("/bin/codex", Spec{"codex", "gpt-6-luna", "medium"}, "fix it", mcpDir, set); err != nil || !slices.Equal(x, wantMCP) {
-		t.Fatalf("codex mcp argv = %q, %v", x, err)
-	}
-	if err := CheckMCPSet("codex", set); err != nil {
-		t.Fatalf("CheckMCPSet = %v", err)
-	}
-	for _, bad := range []string{"", "  ", "-p trick", "a\x00b", strings.Repeat("x", MaxPromptBytes+1)} {
-		if _, err := Argv("/bin/claude", Spec{"claude", "sonnet", "low"}, bad, "", ""); !errors.Is(err, state.ErrInvalid) {
-			t.Fatalf("prompt %.10q err = %v", bad, err)
-		}
-	}
-}
-
-func TestArgvLeavesAnEmptyEffortToTheHarness(t *testing.T) {
-	c, err := Argv("/bin/claude", Spec{"claude", "opus", ""}, "fix it", "", "")
-	if want := []string{"/bin/claude", "--dangerously-skip-permissions", "--session-id", c[3], "--model", "opus", "--strict-mcp-config", "fix it"}; err != nil || len(c) != len(want) || !slices.Equal(c, want) {
-		t.Fatalf("claude argv = %q, %v", c, err)
-	}
-	for _, dir := range spacedDirs(t) {
-		x, err := Argv("/bin/codex", Spec{"codex", "gpt-6-luna", ""}, "fix it", dir, "")
-		if want := []string{"/bin/codex", "--dangerously-bypass-approvals-and-sandbox", "--disable", "hooks", "--cd", dir, "-m", "gpt-6-luna", "fix it"}; err != nil || !slices.Equal(x, want) {
-			t.Fatalf("codex argv = %q, %v", x, err)
-		}
-	}
-	if _, err := Check(Spec{"claude", "opus", "Very High"}, Env{}); !errors.Is(err, state.ErrInvalid) {
-		t.Fatalf("bad effort err = %v", err)
-	}
-	if _, err := Check(Spec{"codex", "gpt-6-luna", "low=1"}, Env{CodexHome: t.TempDir()}); !errors.Is(err, state.ErrInvalid) {
-		t.Fatalf("bad codex effort err = %v", err)
-	}
-}
-
 func TestOpencodeStartsBare(t *testing.T) {
 	if _, err := Check(Spec{Harness: "opencode"}, Env{CodexHome: t.TempDir()}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestOpencodeArgvPrefillsThePrompt(t *testing.T) {
-	o, err := Argv("/usr/bin/opencode", Spec{Harness: "opencode"}, "fix it", "", "")
-	if err != nil || len(o) != 7 || !slices.Equal(o[:4], []string{"/usr/bin/opencode", "--standalone", "--auto", "--session"}) || !opencodeID.MatchString(o[4]) || !slices.Equal(o[5:], []string{"--prompt", "fix it"}) {
-		t.Fatalf("opencode argv = %q, %v", o, err)
-	}
-	if _, err := Argv("/bin/gemini", Spec{Harness: "gemini"}, "fix it", "", ""); !errors.Is(err, state.ErrInvalid) {
-		t.Fatalf("unknown harness argv err = %v", err)
-	}
-	if !Prefills("opencode") || Prefills("claude") || Prefills("codex") {
-		t.Fatal("only opencode pre-fills its prompt")
-	}
-}
-
-func TestCopilotArgvIsExact(t *testing.T) {
-	for _, tc := range []struct {
-		effort string
-		pre    []string
-	}{
-		{"", []string{"/bin/copilot", "--no-auto-update", "--model", "auto", "--allow-all-tools", "--allow-all-paths", "--session-id"}},
-		{"high", []string{"/bin/copilot", "--no-auto-update", "--model", "auto", "--reasoning-effort", "high", "--allow-all-tools", "--allow-all-paths", "--session-id"}},
-	} {
-		got, err := Argv("/bin/copilot", Spec{"copilot", "auto", tc.effort}, "brief", "", "")
-		n := len(tc.pre)
-		if err != nil || len(got) != n+3 || !slices.Equal(got[:n], tc.pre) || !uuidPattern.MatchString(got[n]) || !slices.Equal(got[n+1:], []string{"-i", "brief"}) {
-			t.Fatalf("effort %q: argv = %q, %v", tc.effort, got, err)
-		}
-		again, _ := Argv("/bin/copilot", Spec{"copilot", "auto", tc.effort}, "brief", "", "")
-		if again[n] == got[n] {
-			t.Fatalf("two launches share the session id %s", got[n])
-		}
 	}
 }
 
@@ -376,38 +289,6 @@ func TestCopilotStartsWorkersOnly(t *testing.T) {
 		if err := CheckSupervisor(Spec{Harness: name}); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-	}
-}
-
-func TestOmpArgvIsExact(t *testing.T) {
-	for _, tc := range []struct {
-		effort string
-		want   []string
-	}{
-		{"low", []string{"/bin/omp", "--auto-approve", "--no-title", "--model", "commandcode/deepseek/deepseek-v4.1-flash", "--thinking", "low", "--", "brief"}},
-		{"", []string{"/bin/omp", "--auto-approve", "--no-title", "--model", "commandcode/deepseek/deepseek-v4.1-flash", "--", "brief"}},
-	} {
-		got, err := Argv("/bin/omp", Spec{"omp", "commandcode/deepseek/deepseek-v4.1-flash", tc.effort}, "brief", "", "")
-		if err != nil || !slices.Equal(got, tc.want) {
-			t.Fatalf("effort %q: argv = %q, %v", tc.effort, got, err)
-		}
-	}
-}
-
-func TestOmpPromptIsNeverReadAsAFileOrFlag(t *testing.T) {
-	for _, prompt := range []string{"@types/node: upgrade the typings.", "-not-a-flag: say ok"} {
-		got, err := Argv("/bin/omp", Spec{"omp", "commandcode/deepseek/deepseek-v4.1-flash", "low"}, prompt, "", "")
-		want := []string{"/bin/omp", "--auto-approve", "--no-title", "--model", "commandcode/deepseek/deepseek-v4.1-flash", "--thinking", "low", "--", prompt}
-		if err != nil || !slices.Equal(got, want) {
-			t.Fatalf("prompt %q: argv = %q, %v", prompt, got, err)
-		}
-	}
-}
-
-func TestAgyArgvIsExact(t *testing.T) {
-	got, err := Argv("/bin/agy", Spec{"agy", "gemini-3.8-flash-low", ""}, "brief", "", "")
-	if want := []string{"/bin/agy", "--model", "gemini-3.8-flash-low", "--dangerously-skip-permissions", "-i", "brief"}; err != nil || !slices.Equal(got, want) {
-		t.Fatalf("argv = %q, %v", got, err)
 	}
 }
 

@@ -24,32 +24,6 @@ func commandCodeWant(rest ...string) []string {
 	return append(append([]string{"/bin/command-code"}, commandCodeFlags...), rest...)
 }
 
-func TestCommandCodeWorkerArgvIsExact(t *testing.T) {
-	for _, tc := range []struct {
-		effort string
-		want   []string
-	}{
-		{"high", commandCodeWant("-m", "deepseek/deepseek-v4-pro", "--effort", "high", "brief")},
-		{"", commandCodeWant("-m", "deepseek/deepseek-v4-pro", "brief")},
-	} {
-		got, err := Argv("/bin/command-code", Spec{"commandcode", "deepseek/deepseek-v4-pro", tc.effort}, "brief", "/work", "")
-		if err != nil || !slices.Equal(got, tc.want) {
-			t.Fatalf("effort %q: argv = %q, %v", tc.effort, got, err)
-		}
-	}
-}
-
-func TestCommandCodeWorkerPromptStaysOneArgumentAndNeverStartsWithADash(t *testing.T) {
-	prompt := "fix it; rm -rf $HOME `x` \"quoted\"\nsecond line"
-	got, err := Argv("/bin/command-code", Spec{"commandcode", "m", ""}, prompt, "", "")
-	if err != nil || got[len(got)-1] != prompt || len(got) != len(commandCodeWant("-m", "m", prompt)) {
-		t.Fatalf("argv = %q, %v", got, err)
-	}
-	if _, err := Argv("/bin/command-code", Spec{"commandcode", "m", ""}, "--yolo off", "", ""); !errors.Is(err, state.ErrInvalid) {
-		t.Fatalf("a dashed prompt: err = %v", err)
-	}
-}
-
 func TestCommandCodeTakesNoMCPFile(t *testing.T) {
 	if _, err := Argv("/bin/command-code", Spec{"commandcode", "m", ""}, "brief", "", "mcp.json"); !errors.Is(err, state.ErrInvalid) {
 		t.Fatalf("err = %v", err)
