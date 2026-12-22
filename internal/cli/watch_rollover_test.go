@@ -464,6 +464,24 @@ func TestRolloverWaitsForAQueuedMessage(t *testing.T) {
 	}
 }
 
+func TestRolloverDoesNotTypeWhileAResumeNoteIsHeld(t *testing.T) {
+	setWait(t, cli.SettleQuiet, 10*time.Millisecond)
+	fx := newRolloverFixture(t, "")
+	fx.context(fx.session(), 350000)
+	fx.writesNote()
+	no, _ := claudeScreen(t, claudeRepository, "/home/me/app", "Opened from "+fx.h.home)
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen = no })
+	if err := openStore(t, fx.h).NoteSupervisor(context.Background(), 1, "note_held", "[hand v1 resume] you are now s1"); err != nil {
+		t.Fatal(err)
+	}
+	want := explains(fx.rt) + 40
+	startWatch(t, fx.attemptFixture, "--every", "30ms")
+	fx.advanceUntil(t, 10*time.Minute, func() bool { return len(fx.rt.prompts()) > 0 || explains(fx.rt) >= want })
+	if got := fx.rt.prompts(); len(got) != 0 {
+		t.Fatalf("typed %q into an open trust screen", got)
+	}
+}
+
 func (fx *rolloverFixture) duringAsk(act func(rt *fakeRuntime, st *state.Store)) {
 	st := openStore(fx.h.t, fx.h)
 	note := filepath.Join(fx.h.home, "memory", "handoff.md")

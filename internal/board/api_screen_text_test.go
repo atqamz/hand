@@ -112,6 +112,9 @@ func TestAPINeverReturnsScreenText(t *testing.T) {
 		if err := fx.st.NoteSupervisor(ctx, 1, "blocked", `copilot does not have model "SECRET-SCREEN-TEXT" and runs on auto instead; check the screen`); err != nil {
 			t.Fatal(err)
 		}
+		if err := fx.st.NoteSupervisor(ctx, 1, "note_unknown", "the resume note may not have arrived"); err != nil {
+			t.Fatal(err)
+		}
 		claudeLog(t, fx, []string{
 			rec("user", ago(20), "status?", 0),
 			rec("assistant", ago(19), "All good.", 0),
@@ -167,7 +170,7 @@ func TestAPINeverReturnsScreenText(t *testing.T) {
 				t.Fatalf("the timeline kept %q of a refusal after a progress report:\n%s", leak, raw)
 			}
 		}
-		for _, kept := range []string{"attempt.done a1: kept-event-after-refusal", "attempt.quiet a1: turn ended; reported r1 progress; task.created t9: kept-plain-progress"} {
+		for _, kept := range []string{"attempt.done a1: kept-event-after-refusal", "attempt.quiet a1: turn ended; reported r1 progress; task.created t9: kept-plain-progress", "s1: the resume note may not have arrived"} {
 			if !strings.Contains(raw, kept) {
 				t.Fatalf("the timeline lost %q:\n%s", kept, raw)
 			}

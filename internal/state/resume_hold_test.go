@@ -216,6 +216,11 @@ func TestAnEndedSupervisorFinishesNoTurnAndKeepsOnlyItsOwnLastEvent(t *testing.T
 	if turns, _ := s.EventsAfter(ctx, 0, []string{"supervisor.turned"}, 10); len(turns) != 0 {
 		t.Fatalf("an ended supervisor finished a turn: %+v", turns)
 	}
+	for _, kind := range []string{"note_held", "note_unknown"} {
+		if err := s.NoteSupervisor(ctx, second.ID, kind, "the resume note"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := s.EndSupervisor(ctx, second.ID, AttemptInterrupted, "died"); err != nil {
 		t.Fatal(err)
 	}
