@@ -401,6 +401,32 @@ func secondFleet(t *testing.T, b *box, fb fleetBox) fleetBox {
 	return fleetBox{origin: fb.origin, id: id, token: token}
 }
 
+func runnerChecks(t *testing.T, b *box, fb fleetBox, host, rn *client, csrf string) {
+	link := dataOf(t, host.post(t, fb.api("/runners/link"), ``, csrf), "the host asks for a runner link")
+	code := regexp.MustCompile(`[#&]c=([0-9A-Z]{10})&`).FindStringSubmatch(str(at(link, "link")))
+	check(t, code != nil, "the runner link carries a pairing code")
+	build := version + "+" + commit(t)
+	body, _ := jsonString(obj{"code": code[1], "name": "laptop", "version": build})
+	paired := dataOf(t, rn.post(t, fb.api("/runner/pair"), body, ""), "the runner pairs over the peer listener")
+	rn.jar[str(at(paired, "cookie_name"))] = str(at(paired, "cookie_value"))
+	row := func() map[string]string {
+		return checkRow(toon(ok(t, b.hand(t, "doctor"), "hand doctor with a runner").out).tables["checks"], "runner laptop")
+	}
+	equal(t, row()["state"], "info", "hand doctor: a runner that never connected is info")
+	batch := func() resp {
+		return rn.do(t, http.MethodPost, fb.api("/runner/batch"), reqOpts{json: `{"items":[]}`, headers: map[string]string{"X-Hand-Version": build}})
+	}
+	equal(t, batch().status, 200, "the paired runner reports")
+	equal(t, row()["state"], "ok", "hand doctor: a connected runner is ok")
+	equal(t, toon(ok(t, b.hand(t, "runner", "remove", "laptop"), "hand runner remove without --yes").out).fields["removed"], "no", "remove without --yes changes nothing")
+	equal(t, batch().status, 200, "the runner stays paired")
+	equal(t, toon(ok(t, b.hand(t, "runner", "remove", "laptop", "--yes"), "hand runner remove").out).fields["removed"], "yes", "the host removes the runner")
+	gone := batch()
+	refused(t, gone, 403, "revoked", "a removed runner is refused over the peer listener")
+	check(t, gone.header.Get("X-Hand-Error") != "", "a removed runner is told why in X-Hand-Error")
+	check(t, row() == nil, "hand doctor: the removed runner has no row")
+}
+
 func companionChecks(t *testing.T, b *box, m made) {
 	id := m.id
 	endpoint := strings.Repeat("ab", 32)
@@ -529,6 +555,8 @@ func companionChecks(t *testing.T, b *box, m made) {
 	check(t, lostFeed.status == 403 && lostFeed.header.Get("X-Hand-Error") != "", "the revoked Companion is refused the alert feed, with the reason in X-Hand-Error")
 	equal(t, host.get(t, fb.api("/status")).status, 200, "the host stays signed in after the revoke")
 	equal(t, len(list(at(dataOf(t, host.get(t, fb.api("/phone")), "the host lists no Companion"), "devices"))), 0, "no Companion is left")
+
+	runnerChecks(t, b, fb, host, peer(strings.Repeat("ef", 32)), csrf)
 
 	spare := secondFleet(t, b, fb)
 	foreign := "f" + strings.Repeat("0", 12)

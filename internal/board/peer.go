@@ -286,11 +286,10 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		hostFail(w, http.StatusTooManyRequests, "This connection has asked for too much before pairing. Pair this Companion first, or open a new connection.")
 	case funnel:
 		hostFail(w, http.StatusForbidden, funnelRefusal)
+	case !public && !proved && p.gone(r) && runnerRoute(r.URL.Path):
+		runnerRevoked(w)
 	case !public && !proved && p.gone(r):
 		msg := sessionFaults(companionGone, true)
-		if runnerRoute(r.URL.Path) {
-			msg = runnerGoneText()
-		}
 		w.Header().Set("X-Hand-Error", url.PathEscape(msg))
 		hostFail(w, http.StatusForbidden, msg)
 	case !public && !proved:

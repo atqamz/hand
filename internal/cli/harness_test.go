@@ -47,8 +47,12 @@ func fakeBehaviors() map[string]func([]string) int {
 }
 
 func envMain(args []string) int {
+	if slices.Equal(args, []string{"--version"}) {
+		fmt.Println(fakebin.Params()["version"])
+		return 0
+	}
 	var lines []string
-	for _, name := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "DISPLAY", "WAYLAND_DISPLAY"} {
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "DISPLAY", "WAYLAND_DISPLAY", "OMP_SKIP_SETUP"} {
 		lines = append(lines, name+"="+os.Getenv(name))
 	}
 	argv, err := json.Marshal(args)
@@ -327,7 +331,10 @@ func quietMain([]string) int {
 	return 1
 }
 
-func idleMain([]string) int {
+func idleMain(args []string) int {
+	if slices.Equal(args, []string{"--version"}) {
+		return 0
+	}
 	fmt.Print("> ")
 	time.Sleep(time.Hour)
 	return 0

@@ -29,6 +29,7 @@ type version struct {
 	signals     uint64
 	unread      uint64
 	alerts      int64
+	silent      uint64
 	models      int64
 	links       uint64
 	usage       uint64
@@ -208,6 +209,17 @@ func (b *Board) version(ctx context.Context) (version, []waiting, error) {
 		return v, nil, err
 	}
 	v.limits = fmt.Sprint(limits)
+	runners, err := b.st.Runners(ctx)
+	if err != nil {
+		return v, nil, err
+	}
+	silent := fnv.New64a()
+	for _, rn := range runners {
+		if rn.State == state.RunnerUnreachable {
+			_, _ = fmt.Fprintf(silent, "%d\x00%s\x00", rn.ID, rn.LastSeen)
+		}
+	}
+	v.silent = silent.Sum64()
 	v.old = b.artifactWarning()
 	v.links = b.linkDigest()
 	usages, err := b.st.Usages(ctx)

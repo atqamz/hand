@@ -150,6 +150,7 @@ type joinedPair struct {
 	proxy         *peerProxy
 	checkout      string
 	start         []string
+	board         string
 }
 
 func joinRunner(t *testing.T) joinedPair {
@@ -164,7 +165,7 @@ func joinRunner(t *testing.T) joinedPair {
 		t.Fatalf("clone: %v\n%s", err, out)
 	}
 
-	_, peer, _ := startPeerBoard(t, host.h, "--iroh")
+	board, peer, _ := startPeerBoard(t, host.h, "--iroh")
 	secret, err := os.ReadFile(peerFile(host.h))
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +188,7 @@ func joinRunner(t *testing.T) joinedPair {
 	m.in = strings.NewReader("yes\n")
 	m.ok("runner", "join", "--name", "laptop", link)
 	start := []string{"attempt", "start", "--runner", "laptop", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", host.brief, "t1"}
-	return joinedPair{host, machine, proxy, checkout, start}
+	return joinedPair{host, machine, proxy, checkout, start, board}
 }
 
 func TestARunnerRunsTheHostsAttemptAndLosesNothingWhenTheConnectionDrops(t *testing.T) {
@@ -324,6 +325,7 @@ func TestARunnerKeepsAnOrderAndItsItemsTogetherAndSurvivesARestoredHost(t *testi
 	host(`DELETE FROM runner_order WHERE id = 2`)
 	host(`UPDATE sqlite_sequence SET seq = 1 WHERE name = 'runner_order'`)
 	p.proxy.cut(false)
+	eventually(t, func() bool { return strings.Contains(h.ok("runner", "list"), "laptop,connected") })
 	h.ok("attempt", "send", "a1", "--text", "two")
 	if sent := p.machine.rt.prompts(); len(sent) != 2 || sent[1] != "two" {
 		t.Fatalf("prompts after a restore = %q\n%s", sent, log())
@@ -351,6 +353,7 @@ func TestARunnerKeepsAnOrderAndItsItemsTogetherAndSurvivesARestoredHost(t *testi
 	host(`DELETE FROM runner_order`)
 	host(`UPDATE sqlite_sequence SET seq = 0 WHERE name = 'runner_order'`)
 	p.proxy.cut(false)
+	eventually(t, func() bool { return strings.Contains(h.ok("runner", "list"), "laptop,connected") })
 	if _, errOut, code := h.run(p.start...); code == 0 || !strings.Contains(errOut, "already has another attempt a1") {
 		t.Fatalf("a reused attempt number: code=%d stderr=%q\n%s", code, errOut, log())
 	}

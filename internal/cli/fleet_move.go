@@ -692,10 +692,14 @@ func moveBlockers(ctx context.Context, st *state.Store, home, root string) ([]st
 		return nil, err
 	} else if len(attempts) != 0 {
 		refs := make([]string, 0, len(attempts))
+		remove := ""
 		for _, a := range attempts {
 			refs = append(refs, fmt.Sprintf("%s is %s on t%d", state.AttemptRef(a.ID), a.Status, a.TaskID))
+			if a.RunnerID != 0 {
+				remove = ", or `hand runner remove NAME` for a runner that is not coming back"
+			}
 		}
-		blockers = append(blockers, strings.Join(refs, ", ")+"; run `hand attempt stop aN`")
+		blockers = append(blockers, strings.Join(refs, ", ")+"; run `hand attempt stop aN`"+remove)
 	}
 	if pid, _, _, live := update.LivePID(filepath.Join(home, "watch.pid")); live {
 		blockers = append(blockers, fmt.Sprintf("the watcher is running (pid %d); run `hand watch stop`", pid))

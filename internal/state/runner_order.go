@@ -141,12 +141,35 @@ func (s *Store) AnswerOrder(ctx context.Context, runnerID, id int64, answer stri
 			return err
 		}
 		first = true
-		return emit(tx, o.AnsweredAt, "runner.answered", 0, r.detail()+" "+OrderRef(o.ID)+" "+o.Kind)
+		return emitAnswer(tx, r, o)
 	})
 	if err != nil {
 		return Order{}, false, err
 	}
 	return o, first, nil
+}
+
+func emitAnswer(tx *sql.Tx, r Runner, o Order) error {
+	var answer struct {
+		Error string `json:"error"`
+	}
+	var body struct {
+		Attempt int64  `json:"attempt"`
+		Text    string `json:"text"`
+	}
+	changes := o.Kind == "attempt.send" || o.Kind == "attempt.stop" || o.Kind == "attempt.clean"
+	if !changes || json.Unmarshal([]byte(o.Answer), &answer) != nil || answer.Error == "" || json.Unmarshal([]byte(o.Body), &body) != nil {
+		return emit(tx, o.AnsweredAt, "runner.answered", 0, r.detail()+" "+OrderRef(o.ID)+" "+o.Kind)
+	}
+	var task int64
+	if err := tx.QueryRow(`SELECT task_id FROM attempt WHERE id = ?`, body.Attempt).Scan(&task); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	why := answer.Error
+	if len(body.Text) >= 8 && strings.Contains(why, body.Text) {
+		why = "the runner's reason quotes the message, so it is left out"
+	}
+	return emit(tx, o.AnsweredAt, "order.failed", task, AttemptRef(body.Attempt)+": "+strings.TrimPrefix(o.Kind, "attempt.")+" "+OrderRef(o.ID)+" on runner "+r.Name+": "+cleanDetail(why))
 }
 
 type RunnerItem struct {

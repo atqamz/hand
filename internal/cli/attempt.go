@@ -349,6 +349,15 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 	if noDisplay {
 		wrapper = append(wrapper, "--no-display")
 	}
+	if spec.Harness == "claude" {
+		wrapper = append(wrapper, "--claude-skip-bypass-warning")
+	}
+	if spec.Harness == "omp" {
+		wrapper = append(wrapper, "--omp-skip-setup")
+	}
+	if spec.Harness == "agy" {
+		wrapper = append(wrapper, "--agy-trust", a.Worktree)
+	}
 	if spec.Harness == "codex" {
 		wrapper = append(wrapper, "--codex-mcp", "--codex-repo", g.Dir)
 	}
@@ -1287,11 +1296,24 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("kept", a.Kept)
 		}
 		if a.RunnerID != 0 {
-			rn, err := st.Runner(ctx, a.RunnerID)
-			if err != nil {
+			switch rn, err := st.Runner(ctx, a.RunnerID); {
+			case errors.Is(err, state.ErrNotFound):
+				d.Field("runner", "removed")
+			case err != nil:
 				return err
+			default:
+				d.Field("runner", rn.Name)
+				if rn.State == state.RunnerUnreachable {
+					d.Field("unreachable_since", r.since(rn.LastSeen))
+					held, err := st.OpenOrders(ctx, rn.ID)
+					if err != nil {
+						return err
+					}
+					if len(held) > 0 {
+						d.Field("orders_held", strconv.Itoa(len(held))+" waiting, not delivered")
+					}
+				}
 			}
-			d.Field("runner", rn.Name)
 		} else {
 			d.Field("worktree", a.Worktree)
 		}

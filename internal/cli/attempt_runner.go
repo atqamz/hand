@@ -10,10 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/harness"
 	runnerpkg "github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/toon"
 )
 
 var (
@@ -33,10 +35,12 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 		return err
 	}
 	switch {
+	case rn.OtherBuild(buildID()):
+		return fmt.Errorf("%w: runner %s needs update: it runs %s and this host %s; run `hand update` on the older of the two", state.ErrConflict, rn.Name, printable(rn.Version), buildID())
+	case rn.State == state.RunnerUnreachable:
+		return fmt.Errorf("%w: runner %s is unreachable since %s; run `hand runner run` on it, start the task here or on another runner, or `hand runner remove %s` if it is not coming back", state.ErrConflict, rn.Name, r.since(rn.LastSeen), rn.Name)
 	case rn.State != state.RunnerConnected:
 		return fmt.Errorf("%w: runner %s is %s; run `hand runner run` on it", state.ErrConflict, rn.Name, rn.State)
-	case rn.Version != buildID():
-		return fmt.Errorf("%w: runner %s needs update: it runs %s and this host %s; run `hand update` on the older of the two", state.ErrConflict, rn.Name, rn.Version, buildID())
 	}
 	task, err := st.Task(ctx, taskID)
 	if err != nil {
@@ -121,8 +125,14 @@ func (r *runner) onRunner(kind string, body runnerpkg.AttemptOrder) (done bool, 
 		return true, fmt.Errorf("%w: attempt %s is %s", state.ErrConflict, ref, a.Status)
 	}
 	rn, err := st.Runner(ctx, a.RunnerID)
+	if errors.Is(err, state.ErrNotFound) {
+		return true, r.lostAttempt(ctx, st, kind, a)
+	}
 	if err != nil {
 		return true, err
+	}
+	if rn.State == state.RunnerUnreachable && kind == "attempt.read" {
+		return true, fmt.Errorf("%w: runner %s is unreachable since %s; a read is not queued, because its answer would come too late: try again once it is back", state.ErrConflict, rn.Name, r.since(rn.LastSeen))
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -132,7 +142,46 @@ func (r *runner) onRunner(kind string, body runnerpkg.AttemptOrder) (done bool, 
 	if err != nil {
 		return true, err
 	}
+	if now, err := st.Runner(ctx, rn.ID); err == nil && now.State == state.RunnerUnreachable {
+		why := "is unreachable since " + r.since(now.LastSeen)
+		if now.OtherBuild(buildID()) {
+			why = "needs update (run `hand update` on the older of the two) and " + why
+		}
+		return true, fmt.Errorf("%w: held, not delivered: runner %s %s; order %s waits for it and runs once when it is back%s, so do not give it again; an order.failed event says if it then fails", state.ErrConflict, now.Name, why, state.OrderRef(o.ID), expiryNote(o))
+	}
 	return true, r.awaitOrder(ctx, st, rn, o)
+}
+
+func expiryNote(o state.Order) string {
+	switch o.Kind {
+	case "attempt.start", "attempt.read", "attempt.send":
+	case "attempt.clean":
+		var body runnerpkg.AttemptOrder
+		if json.Unmarshal([]byte(o.Body), &body) != nil || !body.Discard {
+			return ""
+		}
+	default:
+		return ""
+	}
+	return fmt.Sprintf("; after %d hours it is refused instead", int(runnerpkg.OrderExpiry.Hours()))
+}
+
+func (r *runner) lostAttempt(ctx context.Context, st *state.Store, kind string, a state.Attempt) error {
+	ref := state.AttemptRef(a.ID)
+	if kind != "attempt.clean" {
+		return fmt.Errorf("%w: the runner of attempt %s was removed; nothing can reach it", state.ErrConflict, ref)
+	}
+	if _, err := st.CleanLostAttempt(ctx, a.ID); err != nil {
+		return err
+	}
+	var d toon.Doc
+	d.Field("cleaned", ref)
+	d.Help("its runner was removed, so only this record is cleaned: the worktree and branch " + a.Branch + " stay on that machine")
+	return r.print(&d)
+}
+
+func (r *runner) since(at string) string {
+	return board.Since(at, time.Local, r.env.Now())
 }
 
 func (r *runner) awaitOrder(ctx context.Context, st *state.Store, rn state.Runner, o state.Order) error {
@@ -142,6 +191,9 @@ func (r *runner) awaitOrder(ctx context.Context, st *state.Store, rn state.Runne
 	defer tick.Stop()
 	for {
 		got, err := st.Order(context.WithoutCancel(ctx), rn.ID, o.ID)
+		if errors.Is(err, state.ErrNotFound) {
+			return fmt.Errorf("%w: runner %s was removed, and order %s went with it", state.ErrConflict, rn.Name, state.OrderRef(o.ID))
+		}
 		if err != nil {
 			return err
 		}
@@ -160,7 +212,10 @@ func (r *runner) awaitOrder(ctx context.Context, st *state.Store, rn state.Runne
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%w: runner %s has not answered order %s in %s; the order stays queued and runs when the runner takes it", state.ErrConflict, rn.Name, state.OrderRef(o.ID), orderWait)
+			if now, err := st.Runner(context.WithoutCancel(ctx), rn.ID); err == nil && now.State == state.RunnerUnreachable {
+				return fmt.Errorf("%w: runner %s is unreachable since %s; order %s may or may not have arrived; it stays queued and runs once%s, so do not give it again", state.ErrConflict, rn.Name, r.since(now.LastSeen), state.OrderRef(o.ID), expiryNote(o))
+			}
+			return fmt.Errorf("%w: runner %s has not answered order %s in %s; the order stays queued and runs when the runner takes it%s", state.ErrConflict, rn.Name, state.OrderRef(o.ID), orderWait, expiryNote(o))
 		case <-tick.C:
 		}
 	}

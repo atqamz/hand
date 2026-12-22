@@ -376,6 +376,10 @@ func (s *Store) CleanAttempt(ctx context.Context, id int64) (Attempt, error) {
 	return s.cleanAttempt(ctx, id, "")
 }
 
+func (s *Store) CleanLostAttempt(ctx context.Context, id int64) (Attempt, error) {
+	return s.cleanAttempt(ctx, id, "its runner was removed")
+}
+
 func (s *Store) CleanAttemptAfter(ctx context.Context, id int64, window string) (Attempt, error) {
 	return s.cleanAttempt(ctx, id, "removed by retention after "+window)
 }

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -17,7 +18,7 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
-func TestARunnerNeverRunsAnOrderTwiceNorResendsAnInterruptedSend(t *testing.T) {
+func TestARunnerRunsAnOrderOnceAndNeverAStaleOrInterruptedSend(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -62,27 +63,65 @@ func TestARunnerNeverRunsAnOrderTwiceNorResendsAnInterruptedSend(t *testing.T) {
 	if err := c.with(func(st *state.Store) error { return st.PutProject(ctx, "app", repo, cfg.Digest()) }); err != nil {
 		t.Fatal(err)
 	}
+	old, day := 25*time.Hour, 23*time.Hour
 	for _, o := range []struct {
 		id               int64
 		kind, body, want string
+		age              time.Duration
 	}{
-		{1, "attempt.send", `{"attempt":1,"text":"go"}`, "may or may not have arrived"},
-		{2, "ping", `{}`, "pong"},
-		{3, "shell.run", `{"argv":["true"]}`, "does not take shell.run orders"},
-		{4, "attempt.start", `{"attempt":1,"task":1,"project":"web"}`, "has no project"},
-		{5, "attempt.start", `{"attempt":2,"task":1,"project":"app","origin":"github.com/other/repo"}`, "must be the same repository"},
+		{1, "attempt.send", `{"attempt":1,"text":"go"}`, "may or may not have arrived", 0},
+		{2, "ping", `{}`, "pong", old},
+		{3, "shell.run", `{"argv":["true"]}`, "does not take shell.run orders", 0},
+		{4, "attempt.start", `{"attempt":1,"task":1,"project":"web"}`, "has no project", 0},
+		{5, "attempt.start", `{"attempt":2,"task":1,"project":"app","origin":"github.com/other/repo"}`, "must be the same repository", day},
+		{6, "attempt.start", `{"attempt":3,"task":1,"project":"app"}`, "given 25 hours ago", old},
+		{7, "attempt.send", `{"attempt":9,"text":"go"}`, "given 25 hours ago", old},
+		{8, "attempt.send", `{"attempt":9,"text":"go"}`, "luvus not found", day},
+		{9, "attempt.stop", `{"attempt":9}`, "no record of the attempt", old},
+		{10, "attempt.clean", `{"attempt":9,"discard":true}`, "cleaned: a9", old},
 	} {
-		first, err := c.Order(ctx, o.id, "then", o.kind, []byte(o.body))
+		given := runnerpkg.OrderGiven{ID: o.id, Created: "then", Kind: o.kind, Body: []byte(o.body), Age: o.age}
+		first, err := c.Order(ctx, given)
 		if err != nil || !strings.Contains(string(first), o.want) {
 			t.Fatalf("order %d = %s, %v, want %q", o.id, first, err, o.want)
 		}
-		if again, err := c.Order(ctx, o.id, "then", "ping", nil); err != nil || string(again) != string(first) {
+		if again, err := c.Order(ctx, runnerpkg.OrderGiven{ID: o.id, Created: "then", Kind: "ping"}); err != nil || string(again) != string(first) {
 			t.Fatalf("order %d again = %s, %v, want the kept %s", o.id, again, err, first)
 		}
 	}
 	items, err := c.Items(ctx)
-	if err != nil || len(items) != 2 || items[0].Kind != "ended" || items[1].Status != state.AttemptFailed {
-		t.Fatalf("items after a refused start = %+v, %v", items, err)
+	var got []string
+	for _, i := range items {
+		got = append(got, strings.TrimSpace(fmt.Sprintf("%s %d %s", i.Kind, i.Attempt, i.Status+i.Name)))
+	}
+	if want := "ended 1 failed|ended 2 failed|ended 3 failed|ended 9 interrupted|cleaned 9"; err != nil || strings.Join(got, "|") != want {
+		t.Fatalf("items = %q, %v, want %q", got, err, want)
+	}
+	var kept state.Attempt
+	if err := c.with(func(st *state.Store) error {
+		if err := st.PutTask(ctx, state.Task{ID: 1, Project: "app", Title: "Fix login"}); err != nil {
+			return err
+		}
+		if _, err := st.AddAttempt(ctx, state.AttemptSpec{ID: 5, TaskID: 1, Harness: "claude", Argv: []string{"claude"}}, t.TempDir()); err != nil {
+			return err
+		}
+		kept, err = st.EndAttempt(ctx, 5, state.AttemptFailed, "no start")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	refused, err := c.Order(ctx, runnerpkg.OrderGiven{ID: 11, Created: "then", Kind: "attempt.clean", Body: []byte(`{"attempt":5,"discard":true}`), Age: old})
+	if err != nil || !strings.Contains(string(refused), "given 25 hours ago") {
+		t.Fatalf("a stale clean that discards = %s, %v", refused, err)
+	}
+	if err := c.with(func(st *state.Store) error {
+		now, err := st.Attempt(ctx, kept.ID)
+		if now.CleanedAt != "" {
+			t.Errorf("a stale clean cleaned %+v", now)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	for _, screen := range []string{strings.Repeat("é", state.MaxOrderAnswer), strings.Repeat("a", state.MaxOrderAnswer-25)} {
 		long, err := fitAnswer(runnerpkg.Answer{Output: screen + "last line"})
