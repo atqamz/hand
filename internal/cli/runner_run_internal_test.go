@@ -3,12 +3,14 @@ package cli
 import (
 	"context"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/gitcfg"
 	runnerpkg "github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/state"
@@ -20,9 +22,28 @@ func TestARunnerNeverRunsAnOrderTwiceNorResendsAnInterruptedSend(t *testing.T) {
 	root := t.TempDir()
 	r := &runner{env: Env{Now: time.Now, Stderr: io.Discard, Environ: func() []string { return nil },
 		Getenv: func(k string) string { return map[string]string{"SECONDHAND_HOME": root}[k] }}}
-	c, err := r.openCache(ctx, joinedFleet{dir: filepath.Join(root, "runner", "f0000000000aa"), grant: runnerpkg.Grant{Fleet: "f0000000000aa", FleetName: "hand"}})
+	joined := func(id string) joinedFleet {
+		return joinedFleet{dir: filepath.Join(root, "runner", id), grant: runnerpkg.Grant{Fleet: id, FleetName: "hand"}}
+	}
+	c, err := r.openCache(ctx, joined("f0000000000aa"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if p, found, err := fleet.ReadVersion(c.home); err != nil || !found || p != selfPin() {
+		t.Fatalf("a new cache's pin = %+v found=%v err=%v", p, found, err)
+	}
+	newer := filepath.Join(root, "runner", "f0000000000bb", "home")
+	if err := os.MkdirAll(newer, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := fleet.WriteVersion(newer, fleet.VersionPin{Version: "99.0.0", Schema: state.SchemaVersion}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.openCache(ctx, joined("f0000000000bb")); err == nil || !strings.Contains(err.Error(), "99.0.0") {
+		t.Fatalf("a cache with a newer pin: %v", err)
+	}
+	if left, err := os.ReadDir(newer); err != nil || len(left) != 1 {
+		t.Fatalf("a refused cache holds %v, %v", left, err)
 	}
 	if err := c.with(func(st *state.Store) error { _, _, err := st.ClaimOrder(ctx, 1, "then"); return err }); err != nil {
 		t.Fatal(err)

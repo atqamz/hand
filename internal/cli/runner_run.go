@@ -90,11 +90,15 @@ func (r *runner) openCache(ctx context.Context, j joinedFleet) (*runnerCache, er
 		return nil, err
 	}
 	c.home, c.dir = home, dir
+	if err := r.pinRefusal(c.home); err != nil {
+		return nil, err
+	}
 	st, err := state.Open(filepath.Join(c.home, "hand.db"), r.env.Now)
 	if err != nil {
 		return nil, err
 	}
 	defer st.Close()
+	r.writePin(c.home)
 	if err := st.InitCache(ctx, j.grant.Fleet, j.grant.FleetName); err != nil {
 		return nil, err
 	}
