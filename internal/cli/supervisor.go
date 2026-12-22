@@ -344,7 +344,16 @@ func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, 
 	}
 	if err == nil {
 		waitSettled(ctx, c, sup.PaneID)
-		if origin, oerr := st.SupervisorOrigin(ctx, sup); oerr == nil {
+		r.trust = trustReport{}
+		if trustOpen(ctx, c, sup) {
+			fields, help, terr := r.settleLaunch(ctx, st, c, sup)
+			if terr != nil {
+				r.warn("could not record the trust screen: " + terr.Error())
+			}
+			r.trust = trustReport{sup.ID, fields, help}
+			waitSettled(ctx, c, sup.PaneID)
+		}
+		if origin, oerr := st.SupervisorOrigin(ctx, sup); oerr == nil && !trustOpen(ctx, c, sup) {
 			note := "[hand v1 resume] you are now " + state.SupervisorRef(sup.ID) + " (resumes " + state.SupervisorRef(origin) + ")"
 			if last.Interrupted() {
 				note += " " + r.supervisorRecovery(ctx, st, last)
@@ -622,6 +631,26 @@ func (r *runner) opencodeListed(model string) error {
 	return nil
 }
 
+type trustReport struct {
+	id     int64
+	fields [][2]string
+	help   []string
+}
+
+func trustOpen(ctx context.Context, c luvus.Client, sup state.Supervisor) bool {
+	screens, ok := trustScreens[sup.Harness]
+	if !ok {
+		return false
+	}
+	s, err := c.Read(ctx, sup.PaneID, 60)
+	screen, asked := askedScreen(screens, s.Text)
+	if err != nil || !asked {
+		return false
+	}
+	rows := strings.Split(trimmedRows(s.Text), "\n")
+	return screen.hasYesRow(strings.Join(rows[max(0, len(rows)-4):], "\n"))
+}
+
 func waitSettled(ctx context.Context, c luvus.Client, pane string) {
 	ctx, cancel := context.WithTimeout(ctx, settleWait)
 	defer cancel()
@@ -784,16 +813,19 @@ func (r *runner) reportLaunch(ctx context.Context, st *state.Store, c luvus.Clie
 	}
 	r.fieldWarn(&d)
 	help := []string{"Check it: `hand supervisor show`", "Watch it live: `hand attach supervisor`"}
+	var trust trustReport
+	if r.trust.id == running.ID {
+		trust = r.trust
+	}
 	if prompted || isFresh {
-		fields, more, err := r.settleLaunch(r.ctx(), st, c, running)
-		if err != nil {
+		if trust.fields, trust.help, err = r.settleLaunch(r.ctx(), st, c, running); err != nil {
 			return err
 		}
-		for _, f := range fields {
-			d.Field(f[0], f[1])
-		}
-		help = append(help, more...)
 	}
+	for _, f := range trust.fields {
+		d.Field(f[0], f[1])
+	}
+	help = append(help, trust.help...)
 	if _, err := r.ensureWatcher(ctx); err != nil {
 		help = append(help, "Start the watcher: `hand watch` (starting it failed: "+err.Error()+")")
 	}
@@ -1284,12 +1316,8 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 			return hold(ctx, st, state.ReasonHeld, "", "waiting for "+sup.Harness+" to start its session; a trust or setup screen reads as idle")
 		}
 	}
-	if screens, ok := trustScreens[sup.Harness]; ok {
-		if s, err := c.Read(ctx, sup.PaneID, 60); err == nil {
-			if screen, asked := askedScreen(screens, s.Text); asked && screen.hasYesRow(s.Text) {
-				return hold(ctx, st, state.ReasonHeld, "", sup.Harness+" is asking to trust a folder; answer it in the pane: `"+r.env.command()+" attach supervisor`")
-			}
-		}
+	if trustOpen(ctx, c, sup) {
+		return hold(ctx, st, state.ReasonHeld, "", sup.Harness+" is asking to trust a folder; answer it in the pane: `"+r.env.command()+" attach supervisor`")
 	}
 	ag, err := c.Explain(ctx, sup.PaneID)
 	if err != nil {

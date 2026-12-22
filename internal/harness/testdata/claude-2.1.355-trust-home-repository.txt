@@ -1,0 +1,13 @@
+────────────────────────────────────────────────────────────────────────────────
+ Trust this repository and your home folder?
+
+ /tmp/he2e1/home
+ Opened from /tmp/he2e1/home/fleet
+
+ Files here can run code without asking.
+ Learn more: https://code.claude.com/docs/en/permissions
+
+ ❯ No, exit
+   Yes, I trust this repository and my home folder
+
+ enter to confirm · esc to cancel
