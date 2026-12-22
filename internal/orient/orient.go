@@ -253,7 +253,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		{"recent", eventFields, eventRows, len(eventRows), ""},
 	}
 	for {
-		d := render(home, f, move, supervisor, you, turn, watch, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, gcCommand, sections, om)
+		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, gcCommand, sections, om)
 		if len(d.String()) < b.Bytes {
 			return d, nil
 		}
@@ -636,7 +636,7 @@ func dropLast(sections []*section) bool {
 	return false
 }
 
-func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
+func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
 	var d toon.Doc
 	d.Field("home", home)
 	d.Field("fleet", f.Name+" ("+f.ID+")")
@@ -715,8 +715,10 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 		}
 	}
 	help := []string{"Capture every new request first: `hand task add --goal TEXT PROJECT TITLE`",
-		"Ask the operator only through `hand decision ask TASK QUESTION`",
-		"Wait for workers without polling: `hand wait --after CURSOR` (needs `hand watch` running; the managed supervisor gets wakes as messages instead)"}
+		"Ask the operator only through `hand decision ask TASK QUESTION`"}
+	if !managed {
+		help = append(help, "Wait for workers without polling: `hand wait --after CURSOR` (needs `hand watch` running)")
+	}
 	if split {
 		help = append(help, "Operator memory is over budget: before dispatching, split it as the secondhand skill says; the operator approves the new core through `hand decision ask TASK QUESTION`")
 	}

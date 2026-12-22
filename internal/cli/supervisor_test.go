@@ -28,7 +28,7 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
-var launchPrompt = regexp.MustCompile("^You are supervisor (s[0-9]+) of the Hand fleet \\S+\\. Follow AGENTS\\.md: run `hand orient` now, then work from the operator's messages and from messages that start with \\[hand v1 wake\\]\\. `hand` is `([^`]+)`: when `hand` is not on your PATH, run that path, and never run another `hand`\\. Your fleet home is `([^`]+)`: when `hand orient` says you are not inside a fleet home, `cd` there or pass `--home`\\.$")
+var launchPrompt = regexp.MustCompile("^You are supervisor (s[0-9]+) of the Hand fleet \\S+\\. Follow AGENTS\\.md and load the `secondhand` skill: run `hand orient` now, then work from the operator's messages and from messages that start with \\[hand v1 wake\\]\\. `hand` is `([^`]+)`: when `hand` is not on your PATH, run that path, and never run another `hand`\\. Your fleet home is `([^`]+)`: when `hand orient` says you are not inside a fleet home, `cd` there or pass `--home`\\.$")
 
 func newSupervisorFixture(t *testing.T) (*harness, *fakeRuntime) {
 	t.Helper()
