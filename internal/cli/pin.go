@@ -56,8 +56,12 @@ func (r *runner) strangerRefusal(home string) error {
 	if p, found, err := fleet.ReadVersion(home); err == nil && found && p == selfPin() {
 		return nil
 	}
+	special := " \t\n'\"`$&;|<>()*?[]{}!"
+	if os.PathSeparator == '/' {
+		special += `\`
+	}
 	word := func(p string) string {
-		if strings.Contains(p, " ") {
+		if strings.ContainsAny(p, special) {
 			return toon.ShellQuote(p)
 		}
 		return p

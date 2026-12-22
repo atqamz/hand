@@ -603,19 +603,25 @@ func TestASourceBuildKeepsTheFleetsItMadeBesideAnInstalledHand(t *testing.T) {
 	h.ok("orient")
 }
 
-func TestTheRefusalOfASourceBuildQuotesAFleetFolderWithASpace(t *testing.T) {
+func TestTheRefusalOfASourceBuildQuotesAFleetFolderTheShellWouldChange(t *testing.T) {
 	h, home, _ := initMoveFleet(t)
-	spaced := filepath.Join(filepath.Dir(home), "fleet one")
-	h.ok("init", spaced)
-	putPin(t, spaced, cli.Version, state.SchemaVersion)
+	fleets := []string{"fleet one", "a$b"}
+	for i, name := range fleets {
+		fleets[i] = filepath.Join(filepath.Dir(home), name)
+		h.ok("init", fleets[i])
+		putPin(t, fleets[i], cli.Version, state.SchemaVersion)
+	}
 	onPath(t, h, "hand", "")
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.cwd, h.vars["HAND_HOME"] = spaced, ""
-	want := self + " --home '" + spaced + "' orient"
-	if _, errOut, code := h.run("orient"); code != 2 || !strings.Contains(errOut, want) {
-		t.Fatalf("code=%d stderr %q lacks %q", code, errOut, want)
+	h.vars["HAND_HOME"] = ""
+	for _, dir := range fleets {
+		h.cwd = dir
+		want := self + " --home '" + dir + "' orient"
+		if _, errOut, code := h.run("orient"); code != 2 || !strings.Contains(errOut, want) {
+			t.Fatalf("code=%d stderr %q lacks %q", code, errOut, want)
+		}
 	}
 }
