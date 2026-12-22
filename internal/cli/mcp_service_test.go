@@ -365,6 +365,50 @@ func TestMCPSharedServiceFirstUseRaceStartsOneProcess(t *testing.T) {
 	}
 }
 
+func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		end     func(*testing.T, *mcpFixture)
+		refused bool
+		starts  int
+		status  string
+	}{
+		{"stopped", func(_ *testing.T, fx *mcpFixture) { fx.h.ok("mcp", "stop", "browser") }, true, 1, "browser,down,"},
+		{"killed", func(t *testing.T, fx *mcpFixture) {
+			proc, err := os.FindProcess(fx.servePID(t))
+			if err != nil || proc.Kill() != nil {
+				t.Fatalf("kill: %v", err)
+			}
+			mcpEventually(t, "the lock of the killed service", func() bool {
+				held, err := flock.Held(filepath.Join(fx.h.home, "mcp-run", "browser.lock"))
+				return err == nil && !held
+			})
+		}, false, 2, "browser,up,"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newMCPFixture(t, map[string]string{"reap": "1"}, `{`+mcpHandArgs+`,"idle":"0"}`)
+			other := fx.task()
+			var entered atomic.Bool
+			*cli.WatchExe = func() (string, error) {
+				if entered.CompareAndSwap(false, true) {
+					if out, errOut, code := fx.start(other); code != 0 {
+						t.Fatalf("other start = %d %s %s", code, out, errOut)
+					}
+					tc.end(t, fx)
+				}
+				return os.Executable()
+			}
+			out, errOut, code := fx.start("t1")
+			if (code != 0) != tc.refused {
+				t.Fatalf("late start = %d %s %s", code, out, errOut)
+			}
+			if status := fx.h.ok("mcp", "status"); len(fx.starts()) != tc.starts || !strings.Contains(status, tc.status) {
+				t.Fatalf("starts = %q, status = %s", fx.starts(), status)
+			}
+		})
+	}
+}
+
 func TestMCPSharedServiceStopsWhenIdleAndNotBeforeItsLastWorkerEnds(t *testing.T) {
 	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"600ms"}`)
 	if out, errOut, code := fx.start("t1"); code != 0 {

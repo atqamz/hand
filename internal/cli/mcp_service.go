@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -72,6 +73,11 @@ func mcpProbePort() (int, error) {
 
 func mcpReadPort(home, name string) int { return harness.MCPReadPort(home, name) }
 
+func mcpStopMark(lockPath string) string {
+	b, _ := os.ReadFile(lockPath)
+	return cmp.Or(string(b), "0")
+}
+
 func mcpTaken(home string, svc harness.MCPService) error {
 	if svc.Port == 0 {
 		return nil
@@ -96,6 +102,7 @@ func mcpPickPort(home string, svc harness.MCPService) (int, error) {
 func cmdMCPServe(r *runner, args []string) error {
 	fs := flags("mcp _serve")
 	file := fs.String("file", "", "the set file that declares the service")
+	after := fs.String("after", "", "the stop mark the caller saw")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -139,6 +146,11 @@ func cmdMCPServe(r *runner, args []string) error {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	if *after != "" && *after != mcpStopMark(lock.Name()) {
+		return fmt.Errorf("%w: shared server %s was stopped while this start waited", state.ErrConflict, mcpShown(name))
+	}
+	sig, stop := signal.NotifyContext(r.ctx(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	defer r.writePID(mcpRunFile(r.home, name, "pid"))()
 	logFile, err := os.OpenFile(mcpRunFile(r.home, name, "log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -162,8 +174,6 @@ func cmdMCPServe(r *runner, args []string) error {
 	if err := writeFile(filepath.Join(r.home, "mcp-run"), mcpRunFile(r.home, name, "hash"), svc.Hash()+"\n"); err != nil {
 		return err
 	}
-	sig, stop := signal.NotifyContext(r.ctx(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	ctx, cancel := context.WithCancelCause(sig)
 	defer cancel(nil)
 	note := func(kind, detail string) {
@@ -229,6 +239,9 @@ func cmdMCPServe(r *runner, args []string) error {
 	why := "signal"
 	if errors.Is(context.Cause(ctx), errMCPIdle) {
 		why = "idle"
+	}
+	if _, err := lock.WriteAt([]byte(strconv.FormatInt(time.Now().UnixNano(), 10)), 0); err != nil {
+		logf("cannot mark the stop: %v", err)
 	}
 	logf("service stopped (%s)", why)
 	note("service_stopped", shown+" "+why)
@@ -398,7 +411,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 			unit:    fleet.MCPUnit(r.fleet.ID, svc.Name),
 			log:     log,
 			private: true,
-			args:    []string{"mcp", "_serve", "--file", set, svc.Name},
+			args:    []string{"mcp", "_serve", "--file", set, "--after", mcpStopMark(lockPath), svc.Name},
 			env:     []string{"HAND_HOME=" + r.home},
 			running: running,
 			await: func(ctx context.Context, look string) error {
