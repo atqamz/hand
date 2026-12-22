@@ -1,0 +1,306 @@
+package cli_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/atqamz/hand/internal/fakebin"
+)
+
+func TestWatchRunsTheNotifyCommandForADecision(t *testing.T) {
+	fx := newAttemptFixture(t)
+	desktop := fakeNotify(t, fx)
+	log := filepath.Join(t.TempDir(), "notify.log")
+	fakebin.Install(t, fx.h.vars["PATH"], "hand-notify", "notifyenv", map[string]string{"log": log})
+	policy := `{"notify":["hand-notify","--title","a b; $(x)"]}`
+	if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(policy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fx.h.vars["SECONDHAND_HOME"], "board.addr"), []byte("127.0.0.1:7777\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stop := startWatch(t, fx, "--every", "50ms")
+	defer stop()
+	fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?\nIt breaks old sessions.")
+	var got string
+	eventually(t, func() bool {
+		b, _ := os.ReadFile(log)
+		got = string(b)
+		return got != ""
+	})
+	fields := strings.Split(strings.TrimSpace(got), "|")
+	if len(fields) != 7 || strings.Join(fields[:5], "|") != "--title|a b; $(x)|decision.asked|d1|t1 decision: Keep the old cookie name?" {
+		t.Fatalf("notify call = %q", got)
+	}
+	if fields[5] != "" {
+		t.Fatalf("board url = %q, want empty with a board running", fields[5])
+	}
+	if !regexp.MustCompile(`^handboard://open/f[0-9a-f]{12}/decision/d1$`).MatchString(fields[6]) {
+		t.Fatalf("app url = %q", fields[6])
+	}
+	time.Sleep(200 * time.Millisecond)
+	if b, _ := os.ReadFile(log); strings.Count(string(b), "\n") != 1 {
+		t.Fatalf("notify ran more than once: %q", b)
+	}
+	rows := alertRows(t, fx)
+	if len(rows) != 1 {
+		t.Fatalf("alerts = %+v", rows)
+	}
+	wantAlert(t, rows[0], "decision.asked", "d1", "t1 decision: Keep the old cookie name?", "handboard://open/"+fleetID(t, fx.h)+"/decision/d1", 1)
+	if b, _ := os.ReadFile(desktop); len(b) != 0 {
+		t.Fatalf("desktop notifier ran: %q", b)
+	}
+}
+
+func TestWatchAlertsPromptlyWhenADecisionIsAsked(t *testing.T) {
+	fx := newAttemptFixture(t)
+	st := openStore(t, fx.h)
+	waitHandled := watchedEvents(t, fx)
+	stop := startWatch(t, fx)
+	defer stop()
+	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
+	waitHandled("terminal.output_ready", 1)
+	start := time.Now()
+	fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
+	eventuallyWithin(t, time.Second, func() bool {
+		rows, err := st.Alerts(context.Background())
+		return err == nil && len(rows) == 1
+	})
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("decision alert arrived after %s, want within 1s", elapsed)
+	}
+	rows, err := st.Alerts(context.Background())
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("alerts = %+v, %v", rows, err)
+	}
+	wantAlert(t, rows[0], "decision.asked", "d1", "t1 decision: Keep the old cookie name?", "handboard://open/"+fleetID(t, fx.h)+"/decision/d1", 1)
+}
+
+func TestWatchDrainsMoreThanAWakeBatchOfDecisions(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	waitHandled := watchedEvents(t, fx)
+	stop := startWatch(t, fx)
+	defer stop()
+	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
+	waitHandled("terminal.output_ready", 1)
+	gate := make(chan struct{})
+	entered := make(chan struct{})
+	var once, release sync.Once
+	defer release.Do(func() { close(gate) })
+	fx.rt.set(func(rt *fakeRuntime) {
+		rt.status, rt.hint = "blocked", "Do you want to proceed?"
+		rt.onRead = func() {
+			once.Do(func() { close(entered) })
+			<-gate
+		}
+	})
+	blocked := map[string]any{"pane": "2", "status": "blocked", "agent": "claude"}
+	fx.rt.srv.Publish("pane.agent_status_changed", blocked)
+	fx.rt.srv.Publish("pane.agent_status_changed", blocked)
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("watcher did not read the blocked screen")
+	}
+	const asks = 51
+	for i := range asks {
+		fx.h.ok("decision", "ask", "t1", fmt.Sprintf("Question %d?", i+1))
+	}
+	release.Do(func() { close(gate) })
+	st := openStore(t, fx.h)
+	eventuallyWithin(t, 5*time.Second, func() bool {
+		rows, err := st.Alerts(context.Background())
+		if err != nil {
+			return false
+		}
+		n := 0
+		for _, row := range rows {
+			if row.Kind == "decision.asked" {
+				n++
+			}
+		}
+		return n == asks
+	})
+}
+
+func TestWatchWakesPromptlyOnAnAnsweredDecision(t *testing.T) {
+	fx := newAttemptFixture(t)
+	startClaudeSupervisor(fx.h)
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "idle", "" })
+	waitHandled := watchedEvents(t, fx)
+	stop := startWatch(t, fx)
+	defer stop()
+	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
+	waitHandled("terminal.output_ready", 1)
+	fx.h.ok("decision", "ask", "t1", "Keep it?")
+	start := time.Now()
+	fx.h.ok("decision", "answer", "d1", "yes")
+	eventuallyWithin(t, time.Second, func() bool { return len(fx.rt.prompts()) == 1 })
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("decision wake arrived after %s, want within 1s", elapsed)
+	}
+	wake := fx.rt.prompts()[0]
+	if !strings.HasPrefix(wake, "[hand v1 wake]\n") || !strings.Contains(wake, "\ndecision.answered d1 (t1 \"Fix login\")") {
+		t.Fatalf("wake = %q", wake)
+	}
+}
+
+func TestWatchReconcilesOtherChangesAfterAPromptDecision(t *testing.T) {
+	fx, _ := stallFleet(t, `,"stall":"off"`)
+	waitHandled := watchedEvents(t, fx)
+	stop := startWatch(t, fx, "--every", "50ms")
+	defer stop()
+	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
+	waitHandled("terminal.output_ready", 1)
+	fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
+	eventually(t, func() bool { return len(alertRows(t, fx)) == 1 })
+	fx.h.ok("wake", "--after", "30m", "--note", "check PR 909")
+	fx.h.advance(30 * time.Minute)
+	wantTimerWake(t, fx, 1, "timer.fired w1: check PR 909")
+}
+
+func TestWatchLinksAnAttemptAlertAndNamesAMissingNotifyCommand(t *testing.T) {
+	fx := newAttemptFixture(t)
+	log := filepath.Join(t.TempDir(), "notify.log")
+	fakebin.Install(t, fx.h.vars["PATH"], "hand-notify", "notifyenv", map[string]string{"log": log})
+	write := func(argv string) {
+		policy := `{"notify":` + argv + `}`
+		if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(policy), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`["hand-notify"]`)
+	if err := os.WriteFile(filepath.Join(fx.h.vars["SECONDHAND_HOME"], "board.addr"), []byte("127.0.0.1:7777\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fx.start()
+	stop := startWatch(t, fx)
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
+	eventually(t, func() bool {
+		b, _ := os.ReadFile(log)
+		return strings.Contains(string(b), "attempt.quiet|a1|")
+	})
+	b, _ := os.ReadFile(log)
+	if !regexp.MustCompile(`\|\|handboard://open/f[0-9a-f]{12}/attempt/a1$`).MatchString(strings.TrimSpace(string(b))) {
+		t.Fatalf("notify call = %q", b)
+	}
+	write(`["no-such-notifier"]`)
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.hint = "blocked", "Do you want to proceed?" })
+	publishBlocked(fx, "2", "claude")
+	eventually(t, func() bool { return len(alertRows(t, fx)) == 2 })
+	out, _ := stop()
+	if !strings.Contains(out, "notify: ") {
+		t.Fatalf("watch out = %q", out)
+	}
+	rows := alertRows(t, fx)
+	if len(rows) != 2 || rows[0].Kind != "attempt.quiet" || rows[1].Kind != "attempt.blocked" || rows[1].Ref != "a1" || !strings.Contains(rows[1].Text, "Do you want to proceed?") {
+		t.Fatalf("a missing notify command stopped the feed: %+v", rows)
+	}
+}
+
+func TestWatchRecordsNoAlertWithNotifyOff(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	stop := startWatch(t, fx, "--notify=false")
+	defer stop()
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
+	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
+	time.Sleep(200 * time.Millisecond)
+	if rows := alertRows(t, fx); len(rows) != 0 {
+		t.Fatalf("alerts = %+v", rows)
+	}
+}
+
+func TestWatchDoesNotAlertForAnIdleTurn(t *testing.T) {
+	fx := newAttemptFixture(t)
+	log := filepath.Join(t.TempDir(), "notify.log")
+	fakebin.Install(t, fx.h.vars["PATH"], "hand-notify", "notifyenv", map[string]string{"log": log})
+	policy := `{"notify":["hand-notify"]}`
+	if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(policy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fx.start()
+	stop := startWatch(t, fx)
+	defer stop()
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
+	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
+	eventually(t, func() bool {
+		b, _ := os.ReadFile(log)
+		return strings.Contains(string(b), "attempt.quiet|a1|")
+	})
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "working", "agent": "claude"})
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
+	eventually(t, func() bool { return len(turnEvents(t, fx)) == 2 })
+	if events := turnEvents(t, fx); events[1].Kind != "attempt.idle" {
+		t.Fatalf("second turn = %+v", events)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if b, _ := os.ReadFile(log); strings.Count(string(b), "\n") != 1 || strings.Contains(string(b), "attempt.idle") {
+		t.Fatalf("an idle turn notified: %q", b)
+	}
+	rows := alertRows(t, fx)
+	if len(rows) != 1 {
+		t.Fatalf("alerts = %+v", rows)
+	}
+	wantAlert(t, rows[0], "attempt.quiet", "a1", "a1 quiet: turn ended without a new report", "handboard://open/"+fleetID(t, fx.h)+"/attempt/a1", 1)
+}
+
+func TestWatchSaysOnceThatAnUnreadablePolicyFallsBackToTheDesktopNotifier(t *testing.T) {
+	fx := newAttemptFixture(t)
+	if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(`{"notify":`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fx.start()
+	stop := startWatch(t, fx)
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
+	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.hint = "blocked", "Do you want to proceed?" })
+	publishBlocked(fx, "2", "claude")
+	eventually(t, func() bool { return woken(fx, "attempt.blocked") })
+	out, _ := stop()
+	if n := strings.Count(out, "routing.json unreadable, using the desktop notifier: "); n != 1 {
+		t.Fatalf("warned %d times, want 1; out %q", n, out)
+	}
+}
+
+func TestWatchIsNotBlockedByASlowNotifier(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fakebin.Install(t, fx.h.vars["PATH"], notifierName(), "fake", map[string]string{"sleep": "5s"})
+	fx.start()
+	stop := startWatch(t, fx)
+	defer stop()
+	publishBlocked(fx, "2", "claude")
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
+	start := time.Now()
+	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
+	if time.Since(start) > 3*time.Second {
+		t.Fatalf("quiet recorded after %s behind a slow notifier", time.Since(start))
+	}
+}
+
+func TestWatchDeliversPendingNotificationsBeforeExiting(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("desktop notifications are Unix-only")
+	}
+	fx := newAttemptFixture(t)
+	log := filepath.Join(t.TempDir(), "notify.log")
+	fakebin.Install(t, fx.h.vars["PATH"], notifierName(), "fake", map[string]string{"sleep": "500ms", "log": log})
+	fx.start()
+	stop := startWatch(t, fx)
+	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
+	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
+	stop()
+	got, _ := os.ReadFile(log)
+	if !strings.Contains(string(got), "a1 quiet: turn ended") {
+		t.Fatalf("notification lost at shutdown: %q", got)
+	}
+}
