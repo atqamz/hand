@@ -112,7 +112,7 @@ The fleet opens in the app. After a reboot with no login, the app opens it again
 
 ## Workers on a second machine
 
-The host above can start workers on another machine, a [runner](vocabulary.md#runner), such as a laptop. The runner dials the host, so it opens no port either. Read [Safe use](safe-use.md#a-second-machine-that-runs-workers-for-a-host) first: the host can make the runner do almost anything your user can do there. Install Hand, the same build as the host's, and sign in to a harness on the runner. The runner also needs Luvus, as `luvus` on the `PATH` of `hand runner run`: Hand downloads and pins none there.
+The host above can start workers on another machine, a [runner](vocabulary.md#runner), such as a laptop. The runner dials the host, so it opens no port either. Read [Safe use](safe-use.md#a-second-machine-that-runs-workers-for-a-host) first: the host can make the runner do almost anything your user can do there. Install Hand, the same build as the host's, and sign in to a harness on the runner. The runner also needs Luvus, as `luvus` on the `PATH` of `hand runner run`: Hand downloads and pins none there. Clone the project on the runner first; its `origin` must name the same repository as on the host.
 
 ```sh
 hand runner link                        # on the host, from the fleet folder
