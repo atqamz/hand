@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,8 @@ const (
 	runnerLinkUsage = "usage: hand runner link; the link is a one-time credential, so it goes to stdout only: keep it out of logs, reports and chat"
 	runnerJoinUsage = "usage: hand runner join [--name NAME] LINK|-; a - reads the link from the first line of stdin, and the confirmation from the next"
 	runnerListUsage = "usage: hand runner list"
+
+	runnerRemoveUsage = "usage: hand runner remove NAME [--yes]; without --yes it only says what would be lost"
 )
 
 const runnerWarning = "The host can make this machine do almost anything your user can do. The project list chooses where a worker starts; it does not confine it. Join only a host you trust as you would trust a shell on this machine."
@@ -37,9 +40,13 @@ var runnerCommands = map[string]handler{
 	"run":     cmdRunnerRun,
 	"project": cmdRunnerProject,
 	"status":  cmdRunnerStatus,
+	"remove":  cmdRunnerRemove,
 }
 
-var runnerDial runnerpkg.Dialer
+var (
+	runnerDial   runnerpkg.Dialer
+	runnerReport time.Duration
+)
 
 var notRunnerName = regexp.MustCompile(`[^a-z0-9_-]+`)
 
@@ -117,9 +124,15 @@ func cmdRunnerList(r *runner, args []string) error {
 	d.Field("fleet", r.fleet.ID)
 	rows := make([][]string, 0, len(data.Runners))
 	for _, rn := range data.Runners {
-		note := ""
-		if rn.NeedsUpdate {
+		var note string
+		switch {
+		case rn.NeedsUpdate:
 			note = "needs update: run `hand update` on the older of the two"
+			if rn.State == state.RunnerUnreachable {
+				note += "; not heard since " + r.since(rn.LastSeen)
+			}
+		case rn.State == state.RunnerUnreachable:
+			note = "unreachable since " + r.since(rn.LastSeen) + "; its attempts are not ended; `hand runner remove " + rn.Name + "` if it is not coming back"
 		}
 		rows = append(rows, []string{rn.Name, rn.State, rn.Version, rn.LastSeen, strconv.FormatInt(rn.Through, 10), strconv.Itoa(rn.OpenOrders), note})
 	}
@@ -127,6 +140,79 @@ func cmdRunnerList(r *runner, args []string) error {
 	if len(rows) == 0 {
 		d.Help("pair a second machine: `hand runner link` here, then `hand runner join LINK` there")
 	}
+	return r.print(&d)
+}
+
+func cmdRunnerRemove(r *runner, args []string) error {
+	set := flags("runner remove")
+	yes := set.Bool("yes", false, "remove the runner; without it nothing changes")
+	pos, err := parse(set, args, 1)
+	if err != nil {
+		return helpOr(set, err, usageError{fmt.Sprintf("runner remove: %v; %s", err, runnerRemoveUsage)})
+	}
+	if len(pos) != 1 {
+		return usageError{runnerRemoveUsage}
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := r.ctx()
+	rn, err := st.RunnerNamed(ctx, pos[0])
+	if err != nil {
+		return err
+	}
+	held, err := st.RunnerHoldings(ctx, rn.ID)
+	if err != nil {
+		return err
+	}
+	var d toon.Doc
+	d.Field("runner", rn.Name)
+	d.Field("state", rn.State)
+	if rn.LastSeen != "" {
+		d.Field("last_seen", rn.LastSeen)
+	}
+	rows := make([][]string, 0, len(held.Live)+len(held.Uncleaned))
+	for _, a := range slices.Concat(held.Live, held.Uncleaned) {
+		ends := "already " + a.Status
+		switch a.Status {
+		case state.AttemptRunning:
+			ends = state.AttemptInterrupted
+		case state.AttemptLaunching:
+			ends = state.AttemptFailed
+		}
+		rows = append(rows, []string{state.AttemptRef(a.ID), state.TaskRef(a.TaskID), ends, a.Branch})
+	}
+	orders := make([][]string, 0, len(held.Orders))
+	for _, o := range held.Orders {
+		orders = append(orders, []string{state.OrderRef(o.ID), o.Kind, o.CreatedAt})
+	}
+	const lost = "the host cannot see that machine: a worktree, branch or unpushed commit there is not copied here and stays there, and a worker that is still running there keeps running"
+	if !*yes {
+		d.Rows("attempts", []string{"attempt", "task", "becomes", "branch_on_runner"}, rows)
+		d.Rows("held_orders_dropped", []string{"order", "kind", "given"}, orders)
+		d.Field("work_on_that_machine", lost)
+		d.Field("removed", "no")
+		d.Help("remove it with `hand runner remove " + rn.Name + " --yes`; it cannot be undone, and the machine has to pair again")
+		return r.print(&d)
+	}
+	_, ended, dropped, err := st.RemoveRunner(ctx, rn.ID)
+	if err != nil {
+		return err
+	}
+	refs := make([]string, 0, len(ended))
+	for _, a := range ended {
+		refs = append(refs, state.AttemptRef(a.ID)+" "+a.Status)
+	}
+	d.Field("removed", "yes")
+	d.Field("attempts_ended", strconv.Itoa(len(ended)))
+	if len(refs) > 0 {
+		d.Field("ended", strings.Join(refs, ", "))
+	}
+	d.Field("orders_dropped", strconv.Itoa(dropped))
+	d.Field("work_on_that_machine", lost)
+	d.Help("a task with an ended attempt can start again here or on another runner; on that machine, `hand runner status` says why it was refused")
 	return r.print(&d)
 }
 
@@ -189,6 +275,9 @@ func cmdRunnerJoin(r *runner, args []string) error {
 	}
 	g, err := runnerpkg.Join(r.ctx(), runnerpkg.JoinOptions{Link: link, Name: *name, Version: buildID(), Dir: dir, Dial: dial, Now: r.env.Now})
 	if err != nil {
+		return err
+	}
+	if err := runnerpkg.ClearLinkState(dir); err != nil {
 		return err
 	}
 	var d toon.Doc

@@ -161,7 +161,7 @@ Claude Code may reach the network on its own while it answers (an authenticated 
 
 ## A second machine that runs workers for a host
 
-`hand runner join` makes this machine a [runner](vocabulary.md#runner) of another machine's fleet. The host can make this machine do almost anything your user can do. The project list chooses where a worker starts; it does not confine it. Join only a host you trust as you would trust a shell on this machine. The host writes the brief, the worker runs with its permission prompts off, and the host can read its screen. The steps above apply to the user that runs `hand runner run`: a user of its own, or a VM, with no secret that the host must not reach.
+`hand runner join` makes this machine a [runner](vocabulary.md#runner) of another machine's fleet. The host can make this machine do almost anything your user can do. The project list chooses where a worker starts; it does not confine it. Join only a host you trust as you would trust a shell on this machine. The host writes the brief, the worker runs with its permission prompts off, and the host can read its screen. The steps above apply to the user that runs `hand runner run`: a user of its own, or a VM, with no secret that the host must not reach. `hand runner remove NAME` on the host ends the pairing, and the runner is refused from then on; it does not stop a worker that already runs on that machine, which you stop there.
 
 ## What no setup of today prevents
 

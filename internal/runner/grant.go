@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const grantFile = "grant.json"
+const (
+	grantFile = "grant.json"
+	stateFile = "link.json"
+)
 
 var endpointID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -72,7 +75,55 @@ func WriteGrant(dir string, g Grant) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".grant-*")
+	return replaceFile(dir, grantFile, raw)
+}
+
+type LinkState struct {
+	Link   string    `json:"link"`
+	Detail string    `json:"detail,omitempty"`
+	Since  time.Time `json:"since"`
+}
+
+func ReadLinkState(dir string) (LinkState, bool, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, stateFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return LinkState{}, false, nil
+	}
+	if err != nil {
+		return LinkState{}, false, err
+	}
+	var s LinkState
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return LinkState{}, false, nil
+	}
+	return s, true, nil
+}
+
+func NoteLinkState(dir, link, detail string, now time.Time) error {
+	have, ok, err := ReadLinkState(dir)
+	if err != nil {
+		return err
+	}
+	if ok && (have.Link == link && (link == LinkWaiting || have.Detail == detail) || have.Link == LinkRemoved && link == LinkWaiting) {
+		return nil
+	}
+	raw, err := json.Marshal(LinkState{Link: link, Detail: detail, Since: now.UTC()})
+	if err != nil {
+		return err
+	}
+	return replaceFile(dir, stateFile, raw)
+}
+
+func ClearLinkState(dir string) error {
+	err := os.Remove(filepath.Join(dir, stateFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func replaceFile(dir, file string, raw []byte) error {
+	tmp, err := os.CreateTemp(dir, "."+file+"-*")
 	if err != nil {
 		return err
 	}
@@ -89,5 +140,5 @@ func WriteGrant(dir string, g Grant) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(name, filepath.Join(dir, grantFile))
+	return os.Rename(name, filepath.Join(dir, file))
 }

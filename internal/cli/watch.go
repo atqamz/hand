@@ -61,6 +61,10 @@ type watcher struct {
 	pruned   string
 	reaped   atomic.Value
 
+	looked   time.Time
+	watching time.Time
+	silent   map[int64]string
+
 	rest           rest
 	still          stillness
 	rollBusy       atomic.Bool
@@ -315,6 +319,9 @@ func (w *watcher) session(ctx context.Context) error {
 		case <-preemptTick.C:
 			w.preempt(sctx, c, caps)
 		case <-ledger.C:
+			if err := w.silentRunners(sctx); err != nil {
+				return err
+			}
 			seq, err := w.st.LastEventSeq(sctx)
 			if err != nil {
 				return err
@@ -1036,6 +1043,9 @@ func (w *watcher) notifier(ctx context.Context, kind, ref, text string) (string,
 }
 
 func (w *watcher) appURL(ctx context.Context, ref string) string {
+	if strings.HasPrefix(ref, "runner:") {
+		ref = ""
+	}
 	path, fragment, err := boardPage(ctx, w.st, ref)
 	if err != nil {
 		return ""
