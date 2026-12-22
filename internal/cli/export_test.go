@@ -61,6 +61,7 @@ var (
 	MCPBackoff         = &mcpBackoff
 	MCPIdleTick        = &mcpIdleTick
 	MCPReadyWait       = &mcpReadyWait
+	MCPPortHeld        = &mcpPortHeld
 	CodexListWait      = &codexListWait
 	MCPOtherAddrs      = mcpOtherAddrs
 	MCPAnyAnswers      = mcpAnyAnswers

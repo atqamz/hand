@@ -31,6 +31,7 @@ var (
 	mcpIdleTick  = 30 * time.Second
 	mcpReadyWait = 30 * time.Second
 	errMCPIdle   = errors.New("idle")
+	mcpPortHeld  = func() {}
 )
 
 func init() {
@@ -55,6 +56,7 @@ func mcpFree(port int) bool {
 	if err != nil {
 		return false
 	}
+	mcpPortHeld()
 	_ = l.Close()
 	return true
 }
@@ -69,6 +71,14 @@ func mcpProbePort() (int, error) {
 }
 
 func mcpReadPort(home, name string) int { return harness.MCPReadPort(home, name) }
+
+func mcpTaken(home string, svc harness.MCPService) error {
+	if svc.Port == 0 {
+		return nil
+	}
+	_, err := mcpPickPort(home, svc)
+	return err
+}
 
 func mcpPickPort(home string, svc harness.MCPService) (int, error) {
 	if svc.Port != 0 {
@@ -378,10 +388,6 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		}
 	}
 	log := mcpRunFile(r.home, svc.Name, "log")
-	var from int64
-	if info, err := os.Stat(log); err == nil {
-		from = info.Size()
-	}
 	started := false
 	if held, err = lockHeld(lockPath); err != nil {
 		return 0, false, err
@@ -391,6 +397,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		if _, err := r.startService(ctx, spawnSpec{
 			unit:    fleet.MCPUnit(r.fleet.ID, svc.Name),
 			log:     log,
+			private: true,
 			args:    []string{"mcp", "_serve", "--file", set, svc.Name},
 			env:     []string{"HAND_HOME=" + r.home},
 			running: running,
@@ -398,6 +405,9 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 				return awaitLock(ctx, running, "the shared server "+shown+" did not take its lock", look)
 			},
 		}); err != nil {
+			if taken := mcpTaken(r.home, svc); taken != nil {
+				err = taken
+			}
 			return 0, false, r.mcpScrub(svc, err)
 		}
 	}
@@ -410,14 +420,20 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 	if started {
 		grace = watcherStartWait
 	}
-	port, gone, err := r.awaitMCP(ctx, svc, lockPath, log, from, grace)
+	port, gone, err := r.awaitMCP(ctx, svc, lockPath, grace)
 	if err == nil && mcpBeyondLoopback(port) {
 		started = true
 		err = fmt.Errorf("%w: shared server %s listens beyond loopback; pass {host} to its host flag in hand.shared args", state.ErrInvalid, shown)
 	}
 	if err != nil {
 		if started {
+			up, uerr := lockHeld(lockPath)
 			_, _, _ = stopPIDFile("service", mcpRunFile(r.home, svc.Name, "pid"))
+			if uerr == nil && !up {
+				if taken := mcpTaken(r.home, svc); taken != nil {
+					err = taken
+				}
+			}
 		}
 		return 0, gone && !started, err
 	}
@@ -441,7 +457,7 @@ func awaitLock(ctx context.Context, held func() (bool, error), what, look string
 	}
 }
 
-func (r *runner) awaitMCP(ctx context.Context, svc harness.MCPService, lockPath, log string, from int64, grace time.Duration) (int, bool, error) {
+func (r *runner) awaitMCP(ctx context.Context, svc harness.MCPService, lockPath string, grace time.Duration) (int, bool, error) {
 	shown := mcpShown(svc.Name)
 	client := &http.Client{
 		Timeout:       2 * time.Second,
@@ -463,10 +479,10 @@ func (r *runner) awaitMCP(ctx context.Context, svc harness.MCPService, lockPath,
 		} else if gone.IsZero() {
 			gone = time.Now()
 		} else if time.Since(gone) > grace {
-			return 0, true, fmt.Errorf("%w: shared server %s exited before it answered%s; %s", state.ErrConflict, shown, lastLine(log, from), mcpLogHint(svc.Name))
+			return 0, true, fmt.Errorf("%w: shared server %s exited before it answered; %s", state.ErrConflict, shown, mcpLogHint(svc.Name))
 		}
 		if time.Now().After(deadline) {
-			return 0, false, fmt.Errorf("%w: shared server %s did not answer within %s%s; %s", state.ErrConflict, shown, mcpReadyWait, lastLine(log, from), mcpLogHint(svc.Name))
+			return 0, false, fmt.Errorf("%w: shared server %s did not answer within %s; %s", state.ErrConflict, shown, mcpReadyWait, mcpLogHint(svc.Name))
 		}
 		select {
 		case <-ctx.Done():

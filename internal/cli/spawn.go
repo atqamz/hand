@@ -23,6 +23,7 @@ type spawnSpec struct {
 	env     []string
 	running func() (bool, error)
 	await   func(ctx context.Context, look string) error
+	private bool
 }
 
 func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
@@ -88,7 +89,11 @@ func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
 	defer stop(nil)
 	go func() {
 		_ = cmd.Wait()
-		stop(fmt.Errorf("exited before it answered (%s)%s", cmd.ProcessState, lastLine(s.log, from)))
+		said := ""
+		if !s.private {
+			said = lastLine(s.log, from)
+		}
+		stop(fmt.Errorf("exited before it answered (%s)%s", cmd.ProcessState, said))
 	}()
 	err = s.await(awaitCtx, "read "+s.log)
 	if cause := context.Cause(awaitCtx); err != nil && ctx.Err() == nil && cause != nil {
