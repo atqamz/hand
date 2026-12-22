@@ -124,7 +124,7 @@ Measured 2026-11-12 with `du -sb .git`: 18,489,594 bytes (18.5 MB) against 115,5
 
 ## Development
 
-Read [`AGENTS.md`](AGENTS.md) and [`docs/spec.md`](docs/spec.md) before changing anything. [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to send a change and asks for a sign-off on each commit. The dependencies are `modernc.org/sqlite`, `golang.org/x/sys` for macOS process start times, and `github.com/egoist/mygo` for the `cmd/hand-desktop` window, which `.github/desktop/smoke.sh` builds with the release stamps and checks with `--version`. Before committing, run:
+Read [`AGENTS.md`](AGENTS.md) before changing anything; it names the other document each kind of change needs. [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to send a change and asks for a sign-off on each commit. The dependencies are `modernc.org/sqlite`, `golang.org/x/sys` for macOS process start times, and `github.com/egoist/mygo` for the `cmd/hand-desktop` window, which `.github/desktop/smoke.sh` builds with the release stamps and checks with `--version`. Before committing, run:
 
 ```sh
 gofmt -l .
