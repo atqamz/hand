@@ -273,7 +273,8 @@ func rowCountQuery(ctx context.Context, s *Store) (string, error) {
 func modelTemplate(f *testing.F) []byte {
 	f.Helper()
 	ctx := context.Background()
-	path := filepath.Join(f.TempDir(), "hand.db")
+	dir := f.TempDir()
+	path := filepath.Join(dir, "hand.db")
 	s, err := Open(path, clock)
 	if err != nil {
 		f.Fatal(err)
@@ -281,7 +282,7 @@ func modelTemplate(f *testing.F) []byte {
 	if _, err := s.CreateFleet(ctx, "fleet"); err != nil {
 		f.Fatal(err)
 	}
-	if _, err := s.AddProject(ctx, "hand", "/r", ""); err != nil {
+	if _, err := s.AddProject(ctx, "hand", dir, ""); err != nil {
 		f.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
