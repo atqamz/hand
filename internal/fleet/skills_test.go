@@ -76,10 +76,10 @@ func TestComputedHashFollowsTheReadmeRules(t *testing.T) {
 		t.Fatal("a file with a NUL byte had its CRLF replaced")
 	}
 	h := sha256.New()
-	for _, f := range [][2]string{{"B.md", "1"}, {"a.md", "2"}, {"é.md", "3"}} {
+	for _, f := range [][2]string{{"B.md", "1"}, {"a-b.md", "4"}, {"a.md", "2"}, {"a/b.md", "5"}, {"é.md", "3"}} {
 		fmt.Fprintf(h, "%s\x00%d\x00%s", f[0], len(f[1]), f[1])
 	}
-	order := writeTree(t, t.TempDir(), map[string]string{"a.md": "2", "é.md": "3", "B.md": "1"})
+	order := writeTree(t, t.TempDir(), map[string]string{"a.md": "2", "é.md": "3", "B.md": "1", "a-b.md": "4", "a/b.md": "5"})
 	if got, err := fleet.ComputedHash(order); err != nil || got != hex.EncodeToString(h.Sum(nil)) {
 		t.Fatalf("paths are sorted by their UTF-8 bytes, not by locale: %s, %v", got, err)
 	}
@@ -185,6 +185,10 @@ func TestUnmarkTouchesOnlyTheMetadataBlock(t *testing.T) {
 		"a blank line before the marker": {
 			"name: notes\ndescription: x\nmetadata:\n\n  managed-by: hand\n  owner: me",
 			"name: notes\ndescription: x\nmetadata:\n\n  owner: me",
+		},
+		"a comment above the marker": {
+			"name: notes\ndescription: x\nmetadata:\n# c\n  managed-by: hand\n  owner: me",
+			"name: notes\ndescription: x\nmetadata:\n# c\n  owner: me",
 		},
 		"a marker that is the only field": {
 			"name: notes\ndescription: x\nmetadata:\n  managed-by: hand\n\nlicense: MIT",
