@@ -8,7 +8,10 @@ import (
 	"syscall"
 )
 
-func Release(f *os.File) error { return f.Close() }
+func Release(f *os.File) error {
+	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	return f.Close()
+}
 
 func Lock(f *os.File, wait bool) (bool, error) {
 	how := syscall.LOCK_EX
