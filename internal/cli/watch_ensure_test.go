@@ -26,6 +26,11 @@ func TestMain(m *testing.M) {
 		}
 	}
 	fakebin.Main(fakeBehaviors())
+	// A -race binary sleeps 1s before exiting 0 unless told not to, and
+	// these tests run this binary as hand hundreds of times.
+	if os.Getenv("GORACE") == "" {
+		_ = os.Setenv("GORACE", "atexit_sleep_ms=0")
+	}
 	*cli.TrustGrace, *cli.QuietGrace = 0, 0
 	*cli.PollEvery = 10 * time.Millisecond
 	*cli.SettleQuiet = 50 * time.Millisecond
