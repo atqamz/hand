@@ -2,7 +2,7 @@
 mod testutil;
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream, UdpSocket};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
@@ -137,23 +137,23 @@ fn board() -> Board {
     Board { addr, prefaces }
 }
 
-fn free_udp_port() -> u16 {
-    UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+fn reserve_udp_port() -> (TcpListener, u16) {
+    (20_000..30_000)
+        .find_map(|port| Some((TcpListener::bind(("127.0.0.1", port)).ok()?, port)))
+        .expect("a port that no other test holds")
 }
 
 struct Server {
     proc: Proc,
     id: String,
     udp: String,
+    _port: TcpListener,
 }
 
 fn server(dir: &TempDir, board: &Board) -> Server {
     let secret = dir.file("board.peer", &format!("{SECRET}\n"));
-    let udp = format!("127.0.0.1:{}", free_udp_port());
+    let (held, port) = reserve_udp_port();
+    let udp = format!("127.0.0.1:{port}");
     let keys = dir.path().join("server-keys");
     let proc = spawn(&[
         "--board",
@@ -167,13 +167,20 @@ fn server(dir: &TempDir, board: &Board) -> Server {
         "--key-dir",
         keys.to_str().unwrap(),
     ]);
-    let ready = proc.line();
+    let Ok(ready) = proc.lines.recv_timeout(WAIT) else {
+        panic!("the server is not ready: {}", proc.stop().2);
+    };
     let id = ready
         .strip_prefix("ready id=")
         .and_then(|rest| rest.strip_suffix(" relay=none"))
         .unwrap_or_else(|| panic!("{ready:?}"))
         .to_owned();
-    Server { proc, id, udp }
+    Server {
+        proc,
+        id,
+        udp,
+        _port: held,
+    }
 }
 
 fn client_args(server: &Server, keys: &Path, extra: &[&str]) -> Vec<String> {
@@ -456,12 +463,10 @@ fn a_client_stops_cleanly_on_sigterm_and_sigint() {
 #[test]
 fn a_dead_board_shows_as_board_down_on_the_second_try() {
     let (dir, keys) = fresh();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let dead = Board {
-        addr: listener.local_addr().unwrap().to_string(),
+        addr: "127.0.0.1:9".to_owned(),
         prefaces: mpsc::channel().1,
     };
-    drop(listener);
     let server = server(&dir, &dead);
     let client = client(&server, &keys, &["--new-key"]);
     let (addr, _) = listening(&client);
@@ -511,11 +516,22 @@ fn a_client_out_of_descriptors_keeps_listening_and_serves_once_some_are_free() {
     );
     let (addr, _) = listening(&client);
     let silent: Vec<TcpStream> = (0..60)
-        .map(|_| TcpStream::connect(&addr).unwrap())
+        .map(|_| {
+            let tcp = TcpStream::connect(&addr).unwrap();
+            tcp.set_read_timeout(Some(WAIT)).unwrap();
+            tcp
+        })
         .collect();
     thread::sleep(Duration::from_millis(500));
     assert!(client.child.try_wait().unwrap().is_none());
-    drop(silent);
+    for mut tcp in silent {
+        let _ = tcp.shutdown(Shutdown::Write);
+        match tcp.read(&mut [0]) {
+            Ok(0) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
+            other => panic!("the client kept a closed connection: {other:?}"),
+        }
+    }
     assert_eq!(ask(&addr, b"ping"), b"ping");
     let (status, _, stderr) = client.stop();
     assert!(status.success(), "{status:?} {stderr}");
