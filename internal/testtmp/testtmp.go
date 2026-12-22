@@ -21,7 +21,6 @@ func Run(m *testing.M) int {
 }
 
 func leaveFleet() (cleanup func(), err error) {
-	_ = os.Unsetenv("HAND_HOME")
 	inside := false
 	for _, dir := range []string{os.TempDir(), os.Getenv("GOTMPDIR")} {
 		if dir == "" {
