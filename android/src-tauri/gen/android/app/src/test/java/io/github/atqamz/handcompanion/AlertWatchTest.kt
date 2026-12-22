@@ -140,12 +140,13 @@ class AlertWatchTest {
     for ((slept, armed) in
       listOf(
         MIN to listOf(Watchdog.ASLEEP_EVERY_MS, Watchdog.AWAKE_EVERY_MS),
-        Watchdog.ASLEEP_EVERY_MS - 10_000 to listOf(Watchdog.ASLEEP_EVERY_MS)
+        Watchdog.ASLEEP_EVERY_MS - 10_000 to listOf(Watchdog.ASLEEP_EVERY_MS, Watchdog.AWAKE_EVERY_MS),
+        65 * MIN to listOf(Watchdog.ASLEEP_EVERY_MS)
       )) {
       val phone = WatchdogTime().apply { asleep = true }
       val watch = Watchdog(phone).also { phone.dog = it }
       watch.start(phone.now, true)
-      phone.advance(slept)
+      phone.now = slept
       watch.arm(false)
       assertEquals("after $slept ms asleep", armed, phone.armed)
     }

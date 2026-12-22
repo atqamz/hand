@@ -87,7 +87,7 @@ interface WatchdogEffects {
 
 class Watchdog(private val effects: WatchdogEffects) {
   private var since = 0L
-  private var due = Long.MAX_VALUE
+  private var latest = Long.MAX_VALUE
 
   fun start(nowMs: Long, asleep: Boolean) {
     since = nowMs
@@ -96,14 +96,14 @@ class Watchdog(private val effects: WatchdogEffects) {
 
   fun arm(asleep: Boolean) {
     val every = if (asleep) ASLEEP_EVERY_MS else AWAKE_EVERY_MS
-    val at = effects.elapsedMs() + every
-    if (at >= due) return
-    due = at
+    val next = effects.elapsedMs() + every + every * 3 / 4
+    if (next >= latest) return
+    latest = next
     effects.armWatchdog(every)
   }
 
   fun onAlarm(nowMs: Long, lastMs: Long?, asleep: Boolean) {
-    due = Long.MAX_VALUE
+    latest = Long.MAX_VALUE
     arm(asleep)
     val quiet = nowMs - maxOf(lastMs ?: 0L, since)
     val limit = if (asleep) ASLEEP_STALL_MS else AWAKE_STALL_MS
