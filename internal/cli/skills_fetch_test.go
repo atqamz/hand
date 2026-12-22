@@ -53,7 +53,6 @@ func hungRemote(t *testing.T) string {
 }
 
 func TestSkillsCommandsLeaveNoTempFolder(t *testing.T) {
-	cli.SetSkillFetchLimits(t, 400*time.Millisecond, time.Minute)
 	tmp := isolateTemp(t)
 	h := skillsHarness(t)
 	tool := newSkillRemote(t, filepath.Join(t.TempDir(), "tool-skill.git"), skillFiles("tool-skill", "v1"))
@@ -88,7 +87,11 @@ func TestSkillsCommandsLeaveNoTempFolder(t *testing.T) {
 	editJSON(t, fleetLock(h.home), func(skills map[string]map[string]any) {
 		skills["tool-skill"]["sourceUrl"] = hungRemote(t)
 	})
+	cli.SetSkillFetchLimits(t, 400*time.Millisecond, time.Minute)
 	scenario("timeout")
+	if out := h.ok("skills", "outdated", "--fleet"); !strings.Contains(out, "stopped at the 400ms limit") {
+		t.Fatalf("the hung remote was not stopped by the limit: %q", out)
+	}
 }
 
 func TestSkillsFetchStopsAtTheCommandBudget(t *testing.T) {
