@@ -32,6 +32,7 @@ var (
 	mcpBackoff   = time.Second
 	mcpIdleTick  = 30 * time.Second
 	mcpReadyWait = 30 * time.Second
+	mcpAfter     = time.After
 	errMCPIdle   = errors.New("idle")
 	mcpPortHeld  = func() {}
 )
@@ -243,7 +244,7 @@ func cmdMCPServe(r *runner, args []string) error {
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(backoff):
+		case <-mcpAfter(backoff):
 		}
 	}
 	why := "signal"

@@ -43,6 +43,13 @@ func TestMain(m *testing.M) {
 	if d, err := time.ParseDuration(os.Getenv("HAND_TEST_MCP_BACKOFF")); err == nil {
 		*cli.MCPBackoff = d
 	}
+	if path := os.Getenv("HAND_TEST_MCP_WAITS"); path != "" {
+		after := *cli.MCPAfter
+		*cli.MCPAfter = func(d time.Duration) <-chan time.Time {
+			fakebin.Append(path, d.String())
+			return after(d)
+		}
+	}
 	if len(os.Args) > 2 && os.Args[1] == "board" && os.Getenv("HAND_TEST_REAL_BOARD") != "" {
 		realBoard()
 	}
