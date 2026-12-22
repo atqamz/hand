@@ -70,27 +70,23 @@ func TestInstallReplacesTheOldFleetBootstrap(t *testing.T) {
 	}
 }
 
-func TestInstallRemovesOnlyHandsDroppedReferences(t *testing.T) {
+func TestInstallThatFailsHalfwayKeepsTheOldSkill(t *testing.T) {
 	home := t.TempDir()
-	for _, root := range fleet.SkillRoots {
-		for _, skill := range []string{"secondhand", "secondhand-cleanup"} {
-			refs := filepath.Join(home, root, "skills", skill, "references")
-			write(t, filepath.Join(refs, "dropped.md"), skills.ReferenceMarker+"\nold\n")
-			write(t, filepath.Join(refs, "mine.md"), "mine\n")
-		}
+	old := "---\nname: secondhand\nmetadata:\n  managed-by: hand\n---\nold skill\n"
+	for _, p := range skillPaths {
+		write(t, filepath.Join(home, p), old)
 	}
-	if err := fleet.Install(home, "hand"); err != nil {
+	unwritable := filepath.Join(home, ".claude/skills/secondhand/references/mcp.md")
+	write(t, filepath.Join(filepath.Dir(unwritable), "waiting.md"), skills.ReferenceMarker+"\n")
+	if err := os.Symlink(filepath.Join("missing", "mcp.md"), unwritable); err != nil {
 		t.Fatal(err)
 	}
-	for _, root := range fleet.SkillRoots {
-		for _, skill := range []string{"secondhand", "secondhand-cleanup"} {
-			refs := filepath.Join(home, root, "skills", skill, "references")
-			if _, err := os.Stat(filepath.Join(refs, "dropped.md")); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("%s: a dropped reference stayed: %v", refs, err)
-			}
-			if got := read(t, filepath.Join(refs, "mine.md")); got != "mine\n" {
-				t.Fatalf("%s: a foreign reference = %q", refs, got)
-			}
+	if err := fleet.Install(home, "hand"); err == nil {
+		t.Fatal("install wrote through a link into a missing folder")
+	}
+	for _, p := range skillPaths {
+		if got := read(t, filepath.Join(home, p)); got != old {
+			t.Fatalf("%s was replaced before every file it names was written", p)
 		}
 	}
 }
