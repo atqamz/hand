@@ -11,7 +11,7 @@
 
 ## Disk space
 
-- Hand removes the worktree of a finished attempt after `retention.worktrees` days (7 by default), and only when its tree is clean, its commits are on a remote branch, no process runs in it and no ignored file looks like config. Otherwise `hand orient` and `hand orient --since` print a `kept` row with each kept ref and the reason: run `hand attempt show aN` for the whole reason, then `hand attempt clean aN` when the work is saved elsewhere (it also deletes ignored files such as `.env`); ask with `hand decision ask` first when the reason names ignored files, and before `--discard`. Never delete a worktree by hand.
+- Hand removes the worktree of a finished attempt after `retention.worktrees` days (7 by default), and only when its tree is clean, its commits are on a remote branch, no process runs in it and no ignored file looks like config. Otherwise `hand orient` and `hand orient --since` print a `kept` row with the first 3 refs and their reasons: run `hand attempt show aN` for the whole reason, then `hand attempt clean aN` when the work is saved elsewhere (it also deletes ignored files such as `.env`); ask with `hand decision ask` first when the reason names ignored files, and before `--discard`. Never delete a worktree by hand.
 - Large machine files (`.obb`, `.pack`, `.apk`, `.aab`, bundles) stay out of `reports/` and `shots/`: the worker's report names the path and hash, and the file stays outside the worktree.
 - When `hand orient` prints `artifacts:`, use the `secondhand-cleanup` skill. Never run `rm` on those folders yourself.
 

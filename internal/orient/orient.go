@@ -631,7 +631,7 @@ func keptWarning(ctx context.Context, st *state.Store) (string, error) {
 		parts[i] = state.AttemptRef(a.ID) + ": " + strings.ReplaceAll(Clip(a.Kept, 80), ";", ",")
 	}
 	if rest := len(attempts) - len(shown); rest > 0 {
-		parts = append(parts, fmt.Sprintf("and %d more, see `hand attempt list --status stopped`", rest))
+		parts = append(parts, fmt.Sprintf("and %d more, see `hand attempt list --status stopped --limit 500`", rest))
 	}
 	noun := "worktrees"
 	if len(attempts) == 1 {

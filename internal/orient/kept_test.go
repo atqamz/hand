@@ -93,7 +93,7 @@ func TestOrientKeptRowCapsRefsClipsReasonsAndSkipsCleanedAttempts(t *testing.T) 
 	}
 	long, short := bothOutputs(t, st, home, 0, DefaultBudget)
 	for _, out := range []string{long, short} {
-		for _, want := range []string{`kept: "4 worktrees kept (a1: `, "a2: ", "a3: ", "; and 1 more, see `hand attempt list --status stopped`)\""} {
+		for _, want := range []string{`kept: "4 worktrees kept (a1: `, "a2: ", "a3: ", "; and 1 more, see `hand attempt list --status stopped --limit 500`)\""} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("output =\n%s\nmissing %q", out, want)
 			}
