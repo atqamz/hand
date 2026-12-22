@@ -50,7 +50,9 @@ func TestDocNoticeMatchesTheBoardsNotice(t *testing.T) {
 }
 
 func TestDocLinesMatchTheBoardsLines(t *testing.T) {
-	tt := host(func(c *ui.Context) { DocLines(c, ColorsFor(false), 1, []string{"a", "b", "c"}, false) })
+	tt := host(func(c *ui.Context) {
+		DocLinesMarked(c, ColorsFor(false), 1, []string{"a", "b", "c"}, false, DocMarks{})
+	})
 	if got, want := rect(t, tt, "host").H, float32(3*Meta.Line+2*Space6+2); got != want {
 		t.Errorf("three lines are %v tall, want %v", got, want)
 	}

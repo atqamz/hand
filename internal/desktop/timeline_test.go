@@ -1,9 +1,7 @@
 package desktop_test
 
 import (
-	"context"
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -382,44 +380,6 @@ func TestTheLatestButtonMovesTheFocusToTheMessageBoxOnAKeyboardClick(t *testing.
 	if !tt.Focused("Message the supervisor") {
 		t.Fatal("a keyboard activation left the focus on the button, not the message box")
 	}
-}
-
-func TestAGapEventReadsThePageOnce(t *testing.T) {
-	f := goldenFixture(t)
-	m := &timedReader{ReadModel: f}
-	app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
-	app.DraftDir = t.TempDir()
-	app.Boot()
-	reads := m.reads
-	before := append([]desktop.Entry(nil), app.Timeline.Entries...)
-	app.ApplyTimelineEvent(desktop.TimelineEvent{From: 99, To: 100, Entries: []desktop.Entry{
-		{Role: "hand", At: "2026-11-02T09:00:00Z", Text: "not applied"},
-	}})
-	if m.reads != reads+1 {
-		t.Fatalf("%d page reads for a gap, want one", m.reads-reads)
-	}
-	if !reflect.DeepEqual(app.Timeline.Entries, before) {
-		t.Fatal("a gap event was applied before the page was read")
-	}
-	app.ApplyTimelineEvent(desktop.TimelineEvent{From: 3, To: 4, Entries: []desktop.Entry{
-		{Role: "hand", At: "2026-11-02T09:00:00Z", Text: "applied"},
-	}})
-	if m.reads != reads+1 {
-		t.Fatalf("%d page reads for a matched event, want none more", m.reads-reads)
-	}
-	if len(app.Timeline.Entries) != 4 || app.Timeline.Entries[0].Text != "applied" {
-		t.Fatalf("matched event left %+v", app.Timeline.Entries)
-	}
-}
-
-type timedReader struct {
-	desktop.ReadModel
-	reads int
-}
-
-func (m *timedReader) Timeline(ctx context.Context, id string, before int) (desktop.Timeline, error) {
-	m.reads++
-	return m.ReadModel.Timeline(ctx, id, before)
 }
 
 func TestTheLatestButtonKeepsTheKeyboardFocusOnAPointerClick(t *testing.T) {

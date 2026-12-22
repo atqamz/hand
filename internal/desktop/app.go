@@ -330,7 +330,6 @@ type App struct {
 	latestSpoken  int
 	latestSince   time.Time
 	focusComposer bool
-	timelineTo    int
 	auth          bool
 	noFleets      bool
 	wantStart     bool
@@ -1130,7 +1129,7 @@ func (a *App) Older() {
 		}
 		a.OlderErr = ""
 		merged := a.Timeline
-		merged.Entries = mergeTimelineEntries(merged.Entries, TimelineEvent{Entries: tl.Entries})
+		merged.Entries = mergeTimelineEntries(merged.Entries, tl.Entries)
 		merged.Older = tl.Older
 		a.Timeline = merged
 	}
@@ -1934,7 +1933,6 @@ func (a *App) resetPoll() {
 	a.reads, a.pollSkipped = [4]readState{}, [4]bool{}
 	a.pollStatus, a.pollScreenFor, a.pollScreenCursor, a.pollTimeline = "", "", "", ""
 	a.pollTasks = ""
-	a.timelineTo = 0
 	a.Stale = ""
 }
 
@@ -2109,7 +2107,6 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 			a.latestNew = 0
 		}
 		a.Timeline, a.pollTimeline = next, p.TimelineCursor
-		a.timelineTo = p.Timeline.Older + len(p.Timeline.Entries)
 	}
 	if a.Fleet.ID == fleet {
 		a.TimelineErr = a.reads[readTimeline].err
@@ -2357,9 +2354,6 @@ func (a *App) apply(l loaded) {
 		a.Timeline = l.Timeline
 	case l.TimelineOK:
 		a.Timeline = mergeTimeline(a.Timeline, l.Timeline)
-	}
-	if l.TimelineOK {
-		a.timelineTo = l.Timeline.Older + len(l.Timeline.Entries)
 	}
 	switch l.Screen {
 	case TaskScreen:

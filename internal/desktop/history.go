@@ -234,7 +234,7 @@ func (a *App) OlderHistory() {
 				return
 			}
 			merged := a.hi.tl
-			merged.Entries = mergeTimelineEntries(merged.Entries, TimelineEvent{Entries: tl.Entries})
+			merged.Entries = mergeTimelineEntries(merged.Entries, tl.Entries)
 			merged.Older = tl.Older
 			a.hi.tl = merged
 			a.revealNext()
