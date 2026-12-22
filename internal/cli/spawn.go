@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,15 +16,16 @@ import (
 )
 
 type spawnSpec struct {
-	unit    string
-	log     string
-	dir     string
-	args    []string
-	props   []string
-	env     []string
-	running func() (bool, error)
-	await   func(ctx context.Context, look string) error
-	private bool
+	unit     string
+	log      string
+	dir      string
+	args     []string
+	props    []string
+	optional []string
+	env      []string
+	running  func() (bool, error)
+	await    func(ctx context.Context, look string) error
+	private  bool
 }
 
 func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
@@ -57,15 +59,20 @@ func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
 		}
 		runCtx, cancel := context.WithTimeout(ctx, systemdRunWait)
 		defer cancel()
-		cmd := exec.CommandContext(runCtx, run, append(args, append([]string{exe}, s.args...)...)...)
-		cmd.Env, cmd.WaitDelay = env, time.Second
-		out, err := cmd.CombinedOutput()
-		if err == nil {
-			return true, s.await(ctx, "run `journalctl --user -u "+s.unit+"`")
-		}
-		if f, ferr := os.OpenFile(s.log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); ferr == nil {
-			fmt.Fprintf(f, "systemd-run: %v: %s\n", err, bytes.TrimSpace(out))
-			f.Close()
+		for optional := s.optional; ; optional = nil {
+			cmd := exec.CommandContext(runCtx, run, slices.Concat(args, optional, []string{exe}, s.args)...)
+			cmd.Env, cmd.WaitDelay = env, time.Second
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				return true, s.await(ctx, "run `journalctl --user -u "+s.unit+"`")
+			}
+			if f, ferr := os.OpenFile(s.log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); ferr == nil {
+				fmt.Fprintf(f, "systemd-run: %v: %s\n", err, bytes.TrimSpace(out))
+				f.Close()
+			}
+			if optional == nil {
+				break
+			}
 		}
 		if up, err := s.running(); up || err != nil {
 			return false, err

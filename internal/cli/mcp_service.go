@@ -414,12 +414,13 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		running := func() (bool, error) { return lockHeld(lockPath) }
 		started = true
 		if _, err := r.startService(ctx, spawnSpec{
-			unit:    fleet.MCPUnit(r.fleet.ID, svc.Name),
-			log:     log,
-			private: true,
-			args:    []string{"mcp", "_serve", "--file", set, "--after", mark, svc.Name},
-			env:     []string{"HAND_HOME=" + r.home},
-			running: running,
+			unit:     fleet.MCPUnit(r.fleet.ID, svc.Name),
+			log:      log,
+			private:  true,
+			args:     []string{"mcp", "_serve", "--file", set, "--after", mark, svc.Name},
+			optional: []string{"-p", "OOMPolicy=continue"},
+			env:      []string{"HAND_HOME=" + r.home},
+			running:  running,
 			await: func(ctx context.Context, look string) error {
 				return awaitLock(ctx, running, "the shared server "+shown+" did not take its lock", look)
 			},
