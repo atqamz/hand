@@ -40,34 +40,34 @@ if [ "$computed" -eq 0 ]; then
 fi
 while IFS= read -r -d '' file; do
   case "$file" in
-    android/*/HandThemeTokens.kt) go=true ;;
+    android/*/HandThemeTokens.kt | android/*/Status.kt | android/*/BoardClient.kt | android/*/resources/api/message-sent.json) go=true ;;
     android/*) ;;
     *) go=true ;;
   esac
   case "$file" in
-    android/* | iroh/* | .github/* | docs/companion-vectors.json | docs/tokens.json) android=true ;;
+    android/* | iroh/* | .github/* | docs/companion-vectors.json | docs/tokens.json | go.mod | internal/cifilter/*) android=true ;;
   esac
   case "$file" in
-    .github/workflows/* | .github/actions/*) workflows=true ;;
+    .github/workflows/* | .github/actions/* | go.mod) workflows=true ;;
   esac
   case "$file" in
-    internal/desktop/* | docs/images/desktop/* | internal/desktopasset/* | internal/launcher/* | internal/update/* | internal/board/* | cmd/hand-desktop/* | internal/cli/cli.go | internal/buildstamp/* | .github/desktop/* | .github/scripts/build-desktop.sh | go.mod | go.sum | .github/workflows/desktop.yaml | .github/workflows/check.yaml) desktop=true ;;
+    internal/desktop/* | docs/images/desktop/* | internal/desktopasset/* | internal/launcher/* | internal/update/* | internal/board/* | cmd/hand-desktop/* | internal/cli/cli.go | internal/buildstamp/* | .github/desktop/* | .github/scripts/build-desktop.sh | .github/scripts/windows-stack-reserve.sh | docs/companion-vectors.json | docs/picture-vectors.json | docs/tokens.json | go.mod | go.sum | .github/workflows/desktop.yaml | .github/workflows/check.yaml) desktop=true ;;
   esac
   # android/core/Cargo.toml pins the same iroh (iroh/tests/pins.rs).
   case "$file" in
-    iroh/* | internal/board/peer.go | internal/board/iroh_client_test.go | internal/board/companion_host_test.go | internal/sidecar/* | internal/desktop/remote/* | android/core/Cargo.toml | .github/workflows/iroh.yaml | .github/workflows/check.yaml) iroh=true ;;
+    iroh/* | internal/board/peer.go | internal/board/iroh_client_test.go | internal/board/companion_host_test.go | internal/sidecar/* | internal/desktop/remote/* | android/core/Cargo.toml | docs/companion-vectors.json | go.mod | .github/scripts/windows-stack-reserve.sh | .github/workflows/iroh.yaml | .github/workflows/check.yaml) iroh=true ;;
   esac
   case "$file" in
-    packaging/windows/* | .github/windows/* | .github/scripts/build-dist.sh | .github/scripts/build-desktop.sh | internal/launcher/* | go.mod | go.sum | .github/workflows/setup.yaml | .github/workflows/check.yaml) setup=true ;;
+    packaging/windows/* | .github/windows/* | .github/scripts/build-dist.sh | .github/scripts/build-desktop.sh | internal/launcher/* | internal/cli/cli.go | internal/sidecar/sidecar.go | .github/e2e/stub-iroh/* | go.mod | go.sum | .github/workflows/setup.yaml | .github/workflows/check.yaml) setup=true ;;
   esac
   case "$file" in
     install.sh | install.ps1 | install_test.go | main.go | go.mod | go.sum | internal/* | .github/e2e/* | .github/scripts/* | .github/workflows/e2e-install.yaml | .github/workflows/publish.yaml | .github/workflows/check.yaml) e2e_install=true ;;
   esac
   case "$file" in
-    internal/harness/* | internal/luvus/* | internal/cli/attempt*.go | internal/cli/supervisor*.go | internal/e2e/* | .github/e2e/versions.env | .github/e2e/install-*.sh | .github/workflows/e2e-harness.yaml | .github/workflows/check.yaml) e2e_harness=true ;;
+    internal/harness/* | internal/luvus/* | internal/cli/attempt*.go | internal/cli/supervisor*.go | internal/e2e/* | .github/e2e/versions.env | .github/e2e/install-*.sh | .github/scripts/windows-stack-reserve.sh | go.mod | .github/workflows/e2e-harness.yaml | .github/workflows/check.yaml) e2e_harness=true ;;
   esac
   case "$file" in
-    laws/* | internal/state/closable.go | internal/state/task.go | internal/state/attempt.go | internal/state/report.go | internal/state/modelconf_test.go | .github/workflows/check.yaml) laws=true ;;
+    laws/* | internal/state/closable.go | internal/state/task.go | internal/state/attempt.go | internal/state/report.go | internal/state/modelconf_test.go | go.mod | .github/workflows/check.yaml) laws=true ;;
   esac
   case "$file" in
     docs/* | README.md | www/* | .github/workflows/publish.yaml) docs=true ;;
