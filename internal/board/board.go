@@ -101,7 +101,8 @@ type Board struct {
 	gcBusy     sync.Mutex
 	artifacts  artifactCache
 	links      linkSet
-	versions   sharedVersion
+	versions   shared[versionRead]
+	screenSums shared[uint64]
 	usageCache tokenusage.Cache
 	computed   atomic.Int64
 	boot       int64

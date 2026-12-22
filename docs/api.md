@@ -50,7 +50,7 @@ Responses are `application/json; charset=utf-8`, `Cache-Control: no-store`, and 
 
 - No `?since=`: always `200` with the full data.
 - `?since=` equal to the cursor the board computes now: `304 Not Modified`, an empty body, and the current value in `X-Hand-Cursor`. Poll that first: for the reads above it costs no build and no body.
-- `?since=` from before any change to that data: `200` with the new data and a new cursor. A board whose `Status.data` has no `screens_in_cursor` leaves a worker's screen out of the status cursor, so a client that refreshes a worker item from it reads `status` without `since`.
+- `?since=` from before any change to that data: `200` with the new data and a new cursor. A board whose `Status.data` has no `screens_in_cursor`, or has it `false`, does not vouch for a worker's screen in the status cursor, so a client that refreshes a worker item from it reads `status` without `since`.
 - A cursor this board did not issue (another fleet, a typo, a truncated value): `400` with `bad_cursor`.
 
 Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client may use it instead of reading the envelope. `fleets` and `meta` belong to no fleet, take no `?since=` and carry no cursor.
@@ -152,7 +152,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 }
 ```
 
-`screens_in_cursor` says that the status cursor covers a blocked worker's screen, so a conditional read is enough while one is shown.
+`screens_in_cursor` says that the status cursor covers a blocked worker's screen, so a conditional read is enough while one is shown. It is `false` when the Board could not read the screen of a `worker` item in the answer; a client then reads `status` without `since` until it is `true` again. An answer whose workers differ from what its cursor covers carries a cursor that matches nothing, so the next conditional read answers `200`. Only `status` reads worker screens for its cursor; it reads them together and gives each read at most 2 s.
 
 `limits` lists the usage limits that are active (see [Usage limit](vocabulary.md#usage-limit)), empty when none is: each has `harness`, `provider`, `since` (RFC 3339 UTC), `until` (RFC 3339 UTC, absent for `reset unknown`) and `stopped`, the refs of the live attempts and supervisor it stopped. A client that draws it shows the reset time in the viewer's zone.
 

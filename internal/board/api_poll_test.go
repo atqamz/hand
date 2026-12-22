@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,5 +231,93 @@ func TestTheGaugeAndTheWorkerGraceMoveTheStatusCursor(t *testing.T) {
 			t.Fatalf("%s did not move the status:\n%s", row.name, data)
 		}
 		cursor, last = next, data
+	}
+}
+
+func TestAnAnswerThatMissesAWorkerIsNotCurrent(t *testing.T) {
+	rows := []struct {
+		name, fails  string
+		saysItCovers bool
+	}{
+		{"the build's screen read fails", "agent.read", false},
+		{"the build reads the agent as working", "agent.explain", true},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			fx := newFixture(t)
+			fx.options.Tick = apiTick
+			fx.options.Now = func() time.Time { return frozen }
+			blockedWorker(t, fx, "Fix login")
+			calls := map[string]int{}
+			second := func(method string) bool {
+				fx.mu.Lock()
+				defer fx.mu.Unlock()
+				calls[method]++
+				return method == row.fails && calls[method] == 2
+			}
+			fx.srv.Handle("agent.explain", func(json.RawMessage) (any, error) {
+				status := "blocked"
+				if second("agent.explain") {
+					status = "working"
+				}
+				return map[string]any{"pane": "3", "agent": "claude", "status": status}, nil
+			})
+			fx.srv.Handle("agent.read", func(json.RawMessage) (any, error) {
+				if second("agent.read") {
+					return nil, errors.New("busy")
+				}
+				return map[string]any{"text": "Proceed?\n❯ 1. Yes", "content_revision": 7, "terminal_id": "t1"}, nil
+			})
+			h := fx.handler()
+			cursor, body := pollBody(t, request(h, "GET", "/api/v1/status", nil, true))
+			if strings.Contains(body, "Proceed?") || strings.Contains(body, `"screens_in_cursor":true`) != row.saysItCovers {
+				t.Fatalf("first answer:\n%s", body)
+			}
+			nextTick()
+			cursor, body = pollBody(t, pollCursor(t, h, "/api/v1/status", cursor))
+			if !strings.Contains(body, "Proceed?") || !strings.Contains(body, `"screens_in_cursor":true`) {
+				t.Fatalf("the next poll:\n%s", body)
+			}
+			nextTick()
+			if rec := pollCursor(t, h, "/api/v1/status", cursor); rec.Code != http.StatusNotModified {
+				t.Fatalf("a whole answer = %d on the next poll, want 304", rec.Code)
+			}
+		})
+	}
+}
+
+func TestOnlyTheStatusReadReadsScreensAndItReadsThemTogether(t *testing.T) {
+	fx := newFixture(t)
+	fx.options.Tick = apiTick
+	fx.options.Now = func() time.Time { return frozen }
+	blockedWorker(t, fx, "Fix login")
+	blockedWorker(t, fx, "Fix logout")
+	var reads atomic.Int32
+	pair, done := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	fx.srv.Handle("agent.read", func(json.RawMessage) (any, error) {
+		reads.Add(1)
+		select {
+		case pair <- struct{}{}:
+		case <-pair:
+		case <-done:
+		case <-time.After(5 * time.Second):
+			return nil, errors.New("read alone")
+		}
+		return map[string]any{"text": "Proceed?\n❯ 1. Yes", "content_revision": 7, "terminal_id": "t1"}, nil
+	})
+	h := fx.handler()
+	for _, path := range []string{"/api/v1/tasks", "/api/v1/timeline"} {
+		nextTick()
+		cursor, _ := pollBody(t, request(h, "GET", path, nil, true))
+		nextTick()
+		if rec := pollCursor(t, h, path, cursor); rec.Code != http.StatusNotModified || reads.Load() != 0 {
+			t.Fatalf("%s = %d after %d screen reads, want 304 and none", path, rec.Code, reads.Load())
+		}
+	}
+	nextTick()
+	_, body := pollBody(t, request(h, "GET", "/api/v1/status", nil, true))
+	if strings.Count(body, `"excerpt":"Proceed?`) != 2 || !strings.Contains(body, `"screens_in_cursor":true`) {
+		t.Fatalf("status with two blocked workers:\n%s", body)
 	}
 }

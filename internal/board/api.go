@@ -286,6 +286,7 @@ type APIStatus struct {
 	Projects     int            `json:"projects"`
 	Limits       []APILimit     `json:"limits"`
 	Screens      bool           `json:"screens_in_cursor"`
+	workerSum    uint64
 }
 
 type APILimit struct {
@@ -1688,7 +1689,7 @@ func (b *Board) apiMethod(w http.ResponseWriter, r *http.Request) {
 
 func (b *Board) apiStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	f, cursor, ok := b.apiReadVersion(w, r, true)
+	f, cursor, seen, ok := b.apiReadVersion(w, r, true)
 	if !ok {
 		return
 	}
@@ -1696,6 +1697,9 @@ func (b *Board) apiStatus(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
+	}
+	if data.workerSum != seen {
+		cursor = b.apiEncodeCursor(f.ID, 0)
 	}
 	b.apiRespond(w, f, cursor, data)
 }
@@ -2046,33 +2050,35 @@ func (b *Board) apiOK(w http.ResponseWriter, f state.Fleet, since string, data a
 }
 
 func (b *Board) apiRead(w http.ResponseWriter, r *http.Request) (state.Fleet, string, bool) {
-	return b.apiReadVersion(w, r, false)
+	f, cursor, _, ok := b.apiReadVersion(w, r, false)
+	return f, cursor, ok
 }
 
-func (b *Board) apiReadVersion(w http.ResponseWriter, r *http.Request, screens bool) (state.Fleet, string, bool) {
+func (b *Board) apiReadVersion(w http.ResponseWriter, r *http.Request, screens bool) (state.Fleet, string, uint64, bool) {
 	f, since, ok := b.apiSince(w, r)
 	if !ok {
-		return f, "", false
+		return f, "", 0, false
 	}
-	v, err := b.sharedVersion(r.Context())
+	read, err := b.sharedVersion(r.Context())
+	var seen uint64
+	if err == nil && screens {
+		seen, err = b.sharedScreens(r.Context(), read.workers)
+	}
 	if err != nil {
 		b.apiFailErr(w, err)
-		return f, "", false
-	}
-	if !screens {
-		v.screens = 0
+		return f, "", 0, false
 	}
 	q := r.URL.Query()
 	q.Del("since")
 	sum := fnv.New64a()
-	_, _ = fmt.Fprintf(sum, "%s\x00%s\x00%s\x00%#v", f.Name, r.URL.Path, q.Encode(), v)
+	_, _ = fmt.Fprintf(sum, "%s\x00%s\x00%s\x00%#v\x00%d", f.Name, r.URL.Path, q.Encode(), read.version, seen)
 	cursor := b.apiEncodeCursor(f.ID, sum.Sum64())
 	if since == cursor {
 		w.Header().Set("X-Hand-Cursor", cursor)
 		w.WriteHeader(http.StatusNotModified)
-		return f, "", false
+		return f, "", 0, false
 	}
-	return f, cursor, true
+	return f, cursor, seen, true
 }
 
 func (b *Board) apiRespond(w http.ResponseWriter, f state.Fleet, cursor string, data any) {
@@ -2202,7 +2208,8 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 		return APIStatus{}, err
 	}
 	out := APIStatus{
-		Screens:      true,
+		Screens:      !slices.ContainsFunc(needs.Waits, func(w waiting) bool { return w.Kind == "worker" && w.Digest == "" }),
+		workerSum:    needs.workerSum,
 		Supervisor:   apiSupervisor(sv, pressed),
 		AgentState:   sv.AgentState,
 		ComposerHint: sv.ComposerHint,

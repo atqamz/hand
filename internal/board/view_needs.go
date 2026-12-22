@@ -22,6 +22,7 @@ type needsView struct {
 	Cleared      string
 	Summary      string
 	ClearedToday int
+	workerSum    uint64
 }
 
 var clearedKinds = []string{"decision.answered", "report.acked", "supervisor.keys", "attempt.keys", "attempt.cleaned", "gc.removed"}
@@ -70,6 +71,7 @@ func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, e
 	if err != nil {
 		return v, err
 	}
+	v.workerSum = screenSum(workers)
 	for _, w := range workers {
 		add(w)
 	}

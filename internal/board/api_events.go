@@ -132,11 +132,11 @@ func (b *Board) apiEvents(w http.ResponseWriter, r *http.Request) {
 		if !b.stillSignedIn(ctx) {
 			return
 		}
-		v, err := b.sharedVersion(ctx)
+		read, err := b.sharedVersion(ctx)
 		if err != nil {
 			return
 		}
-		v.screens = 0
+		v := read.version
 		changed := !s.started || v != last
 		if changed || s.workerBlocked() && time.Since(s.built) >= b.o.Beat {
 			var outs []apiOut
