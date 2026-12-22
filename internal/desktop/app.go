@@ -1534,10 +1534,23 @@ func (a *App) PressStop() {
 // when the supervisor on screen is no longer the one it armed on.
 func (a *App) setStatus(st Status) {
 	a.Status, a.attnSel = st, false
+	a.nameFleet(st.FleetName)
 	a.syncAttention()
 	a.observe(a.Fleet.ID, a.signal())
 	if a.StopArmed && (st.Supervisor == nil || st.Supervisor.Ref != a.stopRef) {
 		a.disarmStop()
+	}
+}
+
+func (a *App) nameFleet(name string) {
+	if name == "" || name == a.Fleet.Name {
+		return
+	}
+	a.Fleet.Name = name
+	for i := range a.Fleets {
+		if a.Fleets[i].ID == a.Fleet.ID {
+			a.Fleets[i].Name = name
+		}
 	}
 }
 

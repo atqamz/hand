@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -224,7 +225,7 @@ func (a *App) submitNewFleet() {
 	if a.NewFleet == nil || a.nf.busy || a.nf.done {
 		return
 	}
-	req := NewFleetRequest{Name: a.nf.name, Folder: a.nf.folder, Fleets: a.Fleets, Made: a.nf.made}
+	req := NewFleetRequest{Name: a.nf.name, Folder: a.nf.folder, Fleets: slices.Clone(a.Fleets), Made: a.nf.made}
 	a.nf.busy, a.nf.err, a.nf.cmd = true, "", ""
 	finish := func(res NewFleetResult, err error) {
 		a.nf.busy = false
