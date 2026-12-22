@@ -170,6 +170,7 @@ func copyHashed(dir, src, ext string) (string, string, error) {
 		return "", "", err
 	}
 	defer in.Close()
+	defer fsx.HoldForks()()
 	out, err := os.CreateTemp(dir, ".luvus-*"+ext)
 	if err != nil {
 		return "", "", err
