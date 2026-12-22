@@ -2,9 +2,7 @@ name: "[CI] Nightly"
 
 on:
   schedule:
-    - cron: "23 2 * * *"
-    - cron: "17 3 * * *"
-    - cron: "17 4 * * *"
+    - cron: "43 12 * * *"
   workflow_dispatch:
     inputs:
       job:
@@ -25,19 +23,19 @@ jobs:
 
   nightly-e2e-harness:
     name: "[Nightly] E2E Harness"
-    if: github.event.schedule == '23 2 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'e2e-harness')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'e2e-harness')
     uses: ./.github/workflows/e2e-harness.yaml
     with:
       versions: ${{ inputs.versions || 'latest' }}
 
   nightly-e2e-install:
     name: "[Nightly] E2E Install"
-    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'e2e-install')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'e2e-install')
     uses: ./.github/workflows/e2e-install.yaml
 
   nightly-release-guard:
     name: "[Nightly] Release Guard"
-    if: github.event.schedule == '17 4 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'release-guard')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.job == 'release-guard')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
