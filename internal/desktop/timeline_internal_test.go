@@ -112,3 +112,25 @@ func TestAFoldedWakeNamesItsFirstAndLastMinute(t *testing.T) {
 		t.Fatalf("span = %q", got)
 	}
 }
+
+func TestMergedTimelineEntriesReplaceByKeyAndInsertByTime(t *testing.T) {
+	have := Timeline{Entries: []Entry{
+		{Role: "operator", Key: "i7", Input: 7, At: "2026-11-01T04:46:00Z", Text: "hi", Queued: true},
+		{Role: "supervisor", Key: "supervisor/2026-11-01T04:43:00Z", At: "2026-11-01T04:43:00Z", Text: "mid"},
+		{Role: "hand", Key: "hand/2026-11-01T04:39:00Z", At: "2026-11-01T04:39:00Z", Text: "old"},
+	}}
+	got := mergeTimelineEntries(have.Entries, []Entry{
+		{Role: "operator", Key: "i7", Input: 7, At: "2026-11-01T04:46:00Z", Text: "hi", Delivery: "delivered"},
+		{Role: "supervisor", Key: "supervisor/2026-11-01T04:45:00Z", At: "2026-11-01T04:45:00Z", Text: "new"},
+	})
+	var gotText []string
+	for _, e := range got {
+		gotText = append(gotText, e.Text)
+	}
+	if want := []string{"hi", "new", "mid", "old"}; !slices.Equal(gotText, want) {
+		t.Fatalf("entries = %q, want %q: a changed entry keeps its place, a new one goes in by time", gotText, want)
+	}
+	if got[0].Delivery != "delivered" {
+		t.Fatalf("the keyed entry kept its old fields: %+v", got[0])
+	}
+}
