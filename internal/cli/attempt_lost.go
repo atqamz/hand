@@ -169,8 +169,6 @@ func (c checkout) unseen(ctx context.Context, status []string) ([]string, error)
 		}
 		name := filepath.ToSlash(rel)
 		switch {
-		case d.IsDir() && known[name+"/"]:
-			return fs.SkipDir
 		case known[name]:
 		case d.Name() == ".git":
 			found = append(found, "?? "+name)

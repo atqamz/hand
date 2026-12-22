@@ -44,6 +44,14 @@ func TestCleanAfterARemovalThatFailedHalfway(t *testing.T) {
 		{name: "a repository made over tracked files", dirty: []string{"?? sub/.git"}, refusal: "in sub/.git", change: func(t *testing.T, _, wt, _ string) {
 			gitIn(t, wt, "init", "-q", "sub")
 		}},
+		{name: "a repository in an ignored folder", dirty: []string{"?? out/nest/.env", "?? out/nest/.git"}, refusal: "in out/nest/.env, out/nest/.git", change: func(t *testing.T, repo, wt, _ string) {
+			if err := os.WriteFile(filepath.Join(repo, ".git", "info", "exclude"), []byte("out/\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			writeIn(t, wt, "out/node_modules/p/index.js")
+			gitIn(t, wt, "init", "-q", "out/nest")
+			writeIn(t, wt, "out/nest/.env")
+		}},
 		{name: "a folder that cannot be read", refusal: "cannot all be read", change: func(t *testing.T, _, wt, _ string) {
 			if err := os.Mkdir(filepath.Join(wt, "closed"), 0o000); err != nil {
 				t.Fatal(err)

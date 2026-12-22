@@ -113,10 +113,12 @@ func (w *watcher) reapOne(ctx context.Context, c luvus.Client, terms []luvus.Ter
 	}
 	reason, ign, err := w.reapCheck(ctx, terms, a)
 	if err == nil && reason == "" {
-		err = w.reapRemove(ctx, c, a, window, ign)
+		if err = w.reapRemove(ctx, c, a, window, ign); errors.Is(err, state.ErrConflict) {
+			return
+		}
 	}
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, state.ErrConflict) {
+		if ctx.Err() != nil {
 			return
 		}
 		reason = "could not check it: " + clipRunes(oneLine(err.Error()), 160)
