@@ -1,11 +1,8 @@
----
-name: hand-desktop
-description: Use when changing the Hand Desktop window (internal/desktop, internal/desktop/kit, cmd/hand-desktop): a screen, widget, token, scene, test, or anything that touches the MyGo dependency.
----
+# Hand Desktop: rules for a change
 
-# Hand Desktop
+Read this before you change `internal/desktop`, `internal/desktop/kit` or `cmd/hand-desktop`: a screen, widget, token, scene, test, or anything that touches the MyGo dependency. This file is for contributors and is not published on the site.
 
-Desktop is a native MyGo window (package `ui`; the system web view only through the `App.OpenWeb` hook and `internal/desktop/webhost`) and a client of the running Board. Read the Desktop bullet of `AGENTS.md` first: what it reads, writes and never imports. Docs: `docs/platforms.md` (support), `docs/install.md`, `docs/update.md`, `docs/companion.md` (`handboard://open/` grammar), `docs/vocabulary.md` (terms), `docs/images/desktop/` (one screenshot per scene).
+Desktop is a native MyGo window (package `ui`; the system web view only through the `App.OpenWeb` hook and `internal/desktop/webhost`) and a client of the running Board. Read the Desktop bullet of `AGENTS.md` too: what it reads, writes and never imports. Docs: `docs/platforms.md` (support), `docs/install.md`, `docs/update.md`, `docs/companion.md` (`handboard://open/` grammar), `docs/vocabulary.md` (terms), `docs/images/desktop/` (one screenshot per scene).
 
 ## MyGo pin
 
@@ -13,7 +10,7 @@ Desktop is a native MyGo window (package `ui`; the system web view only through 
 - Third-party MyGo digests (any `mygo-*` skill, the website) describe newer releases. Trust only the module that compiles:
   `MYGO=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)`
 - Read `$MYGO/cmd/mygo/template/shared/.agents/skills/mygo-maintenance/SKILL.md` once: lifetime, identity, threading and input rules. Widget pages are `$MYGO/docs/ui/<widget>.md` (`README`, `testing`, `list`, `outline`, `tree`, `table`, `sidebar`, `badge`, `toast`, `scroll`, `styling`, `accessibility`, `performance`, `windows`, `views`). Confirm every API against `$MYGO/ui` source before use.
-- `docs/ui/migration.md` is for upgrades only; not this skill's job.
+- `$MYGO/docs/ui/migration.md` is for upgrades only.
 
 ## Reconcile before building
 
@@ -29,7 +26,7 @@ Desktop is a native MyGo window (package `ui`; the system web view only through 
 - No code comments unless a hidden constraint needs one (3 lines at most). Keep existing comments.
 - Light and dark parity: every new scene and test runs both `tt.SetDark(false)` and `tt.SetDark(true)`; no state is legible in only one theme. Status uses shape or text as well as colour.
 - Elements expire each build: store data and `ui.Handle`, never an element. Slow I/O off the UI thread, results through `Window.Update`.
-- Desktop writes nothing but the API's actions and its two local stores (drafts, `prefs.json`). A feature lands in `/api/v1` first.
+- Desktop writes only what the Desktop bullet of `AGENTS.md` lists. A feature lands in `/api/v1` first.
 - Never run `hand-desktop` or `go run` a window against a live Board or the operator's fleets. Tests only, with `SECONDHAND_HOME` set to a temp dir.
 
 ## Tests
