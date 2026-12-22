@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/state"
 )
@@ -265,6 +266,17 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 		{name: "base changed after the review", setup: with(func(p prFixture) { p.baseChanged("base_ref_changed", "2099-01-01T00:00:00Z") }), rule: "review", want: "the base branch changed after r1"},
 		{name: "base retargeted by GitHub after the review", setup: with(func(p prFixture) { p.baseChanged("automatic_base_change_succeeded", "2099-01-01T00:00:00Z") }), rule: "review", want: "the base branch changed after r1"},
 		{name: "base changed before the review", setup: with(func(p prFixture) { p.baseChanged("base_ref_changed", "2000-01-01T00:00:00Z") })},
+		{name: "base changed in the same second as the review", setup: with(func(p prFixture) {
+			reports, err := p.st.PRReports(context.Background(), "7")
+			if err != nil || len(reports) != 1 {
+				p.t.Fatal(reports, err)
+			}
+			at, err := time.Parse(time.RFC3339Nano, reports[0].CreatedAt)
+			if err != nil {
+				p.t.Fatal(err)
+			}
+			p.baseChanged("base_ref_changed", at.Format(time.RFC3339))
+		}), rule: "review", want: "the base branch changed after r1"},
 		{name: "fewer rows than GitHub counts", setup: with(func(p prFixture) {
 			p.json("runs", map[string]any{"total_count": 9, "check_runs": []checkRun{ran("[CI] Gate", "success"), android}})
 		}), rule: "read", want: "read 2 of 9 rows"},
@@ -328,6 +340,19 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 			p.report(p.review, "done", "Review: clean "+ghPR+" "+headB)
 			p.files(bot, "go.mod")
 		}, rule: "review", want: "reviewed 5d6e7f8"},
+		{name: "dependabot beside an inexact line that names neither it nor its head", setup: func(p prFixture) {
+			p.stored(p.review, "Review: 5 threads, all answered")
+			p.files(bot, "go.mod")
+		}, want: "not needed: a no-review line covers"},
+		{name: "dependabot with an inexact line for it under one for nothing", setup: func(p prFixture) {
+			p.stored(p.review, "Review: blocked "+ghPR)
+			p.stored(p.review, "Review: 5 threads, all answered")
+			p.files(bot, "go.mod")
+		}, rule: "review", want: "does not say clean"},
+		{name: "dependabot with an inexact line that names its head", setup: func(p prFixture) {
+			p.stored(p.review, "Review: blocked at "+headA[:7])
+			p.files(bot, "go.mod")
+		}, rule: "review", want: "does not say clean"},
 		{name: "outside author without a decision", setup: with(func(p prFixture) { p.pull(headA, "mallory") }), rule: "approval", want: "no decision asks"},
 		{name: "outside author approved", setup: with(func(p prFixture) { p.pull(headA, "mallory"); p.decide("1. Merge") })},
 		{name: "outside author approved at another head", setup: with(func(p prFixture) {
@@ -407,6 +432,10 @@ func TestReportAddRefusesAnIncompleteReviewLine(t *testing.T) {
 		strings.ToLower(findingsA),
 		"The brief's template:\n```\n" + cleanA + "\n```",
 		"- ~~~text\n" + findingsA,
+		"```\n- ```\n" + cleanA + "\n```",
+		"```\n> ```\n" + cleanA + "\n```",
+		"```\n    ```\n" + cleanA + "\n```",
+		"- ```\ntext\n```\n" + cleanA,
 	} {
 		if _, errOut, code := p.h.run("report", "add", "--attempt", "a2", "--status", "done", "--text", body); code != 2 || !strings.Contains(errOut, "must be exactly") || !strings.Contains(errOut, "nothing was stored") {
 			t.Fatalf("%q: code=%d stderr=%q", body, code, errOut)
@@ -415,4 +444,5 @@ func TestReportAddRefusesAnIncompleteReviewLine(t *testing.T) {
 	p.report(p.review, "done", "The review: two findings.\n"+findingsA+"\r\n"+cleanA)
 	p.report(p.review, "done", "The three findings of review t2458 are fixed in "+ghPR)
 	p.report(p.review, "done", "```\ngo test\n```\n"+cleanA)
+	p.report(p.review, "done", "> ```\n> go test\n> ```\n1. ```\n   go vet\n   ```\n\t```\nls\n\t```\n"+cleanA)
 }
