@@ -168,13 +168,16 @@ class AlertWatchTest {
   fun aWorkerBlockedSinceTheLastAlarmIsReplacedSoTheRestartRunsAndTheLateTaskStops() {
     val worker = AlertWorker()
     val release = CountDownLatch(1)
+    val started = CountDownLatch(1)
     val late = CompletableFuture<Boolean>()
     val next = CompletableFuture<Boolean>()
     try {
       worker.execute { replaced ->
+        started.countDown()
         while (release.count > 0) runCatching { release.await() }
         late.complete(replaced())
       }
+      assertTrue(started.await(5, TimeUnit.SECONDS))
       assertFalse(worker.replaceIfStuck())
       assertTrue(worker.replaceIfStuck())
 
