@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"strconv"
@@ -202,6 +203,7 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
+	hostAhead := time.Duration(math.MinInt64)
 	for {
 		select {
 		case <-ctx.Done():
@@ -226,7 +228,7 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 				if !connected {
 					return false, errors.New("the host sent an order before its greeting")
 				}
-				if err := l.order(ctx, e.data); err != nil {
+				if err := l.order(ctx, e.data, &hostAhead); err != nil {
 					return connected, err
 				}
 				continue
@@ -328,7 +330,7 @@ func (l session) hello(ctx context.Context, data []byte) error {
 	return l.a.Work.Rebase(ctx, h.Through)
 }
 
-func (l session) order(ctx context.Context, data []byte) error {
+func (l session) order(ctx context.Context, data []byte, hostAhead *time.Duration) error {
 	var o struct {
 		ID        string          `json:"id"`
 		Kind      string          `json:"kind"`
@@ -343,8 +345,13 @@ func (l session) order(ctx context.Context, data []byte) error {
 	if err != nil || id < 1 {
 		return errors.New("an order has no readable id")
 	}
+	age := time.Duration(o.AgeMS) * time.Millisecond
+	if created, err := time.Parse(time.RFC3339Nano, o.CreatedAt); err == nil {
+		*hostAhead = max(*hostAhead, time.Until(created.Add(age)))
+		age = time.Now().Add(*hostAhead).Sub(created)
+	}
 	l.a.Log(fmt.Sprintf("order %s: %s", o.ID, o.Kind))
-	result, err := l.a.Work.Order(context.WithoutCancel(ctx), OrderGiven{ID: id, Kind: o.Kind, Body: o.Body, Created: o.CreatedAt, Age: time.Duration(o.AgeMS) * time.Millisecond})
+	result, err := l.a.Work.Order(context.WithoutCancel(ctx), OrderGiven{ID: id, Kind: o.Kind, Body: o.Body, Created: o.CreatedAt, Age: age})
 	if err != nil {
 		return err
 	}

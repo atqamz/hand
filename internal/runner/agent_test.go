@@ -18,14 +18,17 @@ import (
 type orderWork struct {
 	stop context.CancelFunc
 	got  chan error
+	ages []time.Duration
 }
 
-func (orderWork) Items(context.Context) ([]state.RunnerItem, error) { return nil, nil }
-func (orderWork) Trim(context.Context, int64) error                 { return nil }
-func (orderWork) Rebase(context.Context, int64) error               { return nil }
+func (*orderWork) Items(context.Context) ([]state.RunnerItem, error) { return nil, nil }
+func (*orderWork) Trim(context.Context, int64) error                 { return nil }
+func (*orderWork) Rebase(context.Context, int64) error               { return nil }
 
-func (w orderWork) Order(ctx context.Context, _ OrderGiven) ([]byte, error) {
-	w.stop()
+func (w *orderWork) Order(ctx context.Context, o OrderGiven) ([]byte, error) {
+	if w.ages = append(w.ages, o.Age); len(w.ages) == cap(w.got) {
+		w.stop()
+	}
 	w.got <- ctx.Err()
 	return []byte(`{}`), nil
 }
@@ -36,7 +39,7 @@ func TestAnOrderThatIsRunningIsNotCancelledByTheEndOfItsConnection(t *testing.T)
 	}))
 	t.Cleanup(host.Close)
 	ctx, cancel := context.WithCancel(context.Background())
-	work := orderWork{stop: cancel, got: make(chan error, 1)}
+	work := &orderWork{stop: cancel, got: make(chan error, 1)}
 	a := &Agent{Version: "v1", Work: work, Log: func(string) {}, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
 		return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
 	}}
@@ -46,13 +49,32 @@ func TestAnOrderThatIsRunningIsNotCancelledByTheEndOfItsConnection(t *testing.T)
 	}
 }
 
+func TestAnOrderReadLateIsAsOldAsItIsThen(t *testing.T) {
+	order := func(id, created string) string {
+		return fmt.Sprintf("event: order\ndata: {\"id\":%q,\"kind\":\"attempt.send\",\"body\":{},\"created_at\":%q,\"age_ms\":1000}\n\n", id, created)
+	}
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "event: hello\ndata: {\"host\":\"v1\"}\n\n"+order("o1", "2026-03-02T01:00:00Z")+order("o2", "2026-03-01T00:00:00Z"))
+	}))
+	t.Cleanup(host.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	work := &orderWork{stop: cancel, got: make(chan error, 2)}
+	a := &Agent{Version: "v1", Work: work, Log: func(string) {}, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
+		return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
+	}}
+	a.Run(ctx)
+	if len(work.ages) != 2 || work.ages[0] > time.Minute || work.ages[1] <= OrderExpiry {
+		t.Fatalf("ages = %v, want the second past %s", work.ages, OrderExpiry)
+	}
+}
+
 func TestAHostOfAnotherBuildGivesNoOrderToRun(t *testing.T) {
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, "event: hello\ndata: {\"host\":\"v2\"}\n\nevent: order\ndata: {\"id\":\"o1\",\"kind\":\"attempt.start\",\"body\":{}}\n\n")
 	}))
 	t.Cleanup(host.Close)
 	ctx, cancel := context.WithCancel(context.Background())
-	work := orderWork{stop: cancel, got: make(chan error, 1)}
+	work := &orderWork{stop: cancel, got: make(chan error, 1)}
 	var said string
 	a := &Agent{Version: "v1", Work: work, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
 		return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
@@ -87,7 +109,7 @@ func TestAnIdleRunnerBeatsWithOneEmptyBatchAndOftenEnough(t *testing.T) {
 		fmt.Fprint(w, `{"data":{}}`)
 	}))
 	t.Cleanup(host.Close)
-	a := &Agent{Version: "v1", Work: orderWork{}, Log: func(string) {}, Report: 10 * time.Millisecond, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
+	a := &Agent{Version: "v1", Work: &orderWork{}, Log: func(string) {}, Report: 10 * time.Millisecond, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
 		return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
 	}}
 	a.Run(ctx)
