@@ -255,7 +255,10 @@ type App struct {
 	pageTargetOK   bool
 	pageTargetNeed pageTargetNeed
 	pageTargetGen  int
-	scrollTo       string
+
+	pageTargetFails, pageTargetSkip, pageTargetFailGen int
+
+	scrollTo string
 
 	attn       map[string]Signal
 	attnSel    bool
@@ -559,6 +562,8 @@ func (a *App) clearFleet() {
 	a.tabFor = ""
 	a.Status, a.Timeline, a.Tasks = Status{}, Timeline{}, Tasks{}
 	a.Task, a.Attempt, a.Decision = TaskDetail{}, AttemptDetail{}, DecisionDetail{}
+	a.resetPhone()
+	a.OpenErr = ""
 }
 
 func (a *App) SelectFleet(id string) {
@@ -942,10 +947,16 @@ func (a *App) refreshPageReport(ref string) {
 		if err != nil {
 			if a.pageTargetNeed == pageTargetOwedAfterLoad {
 				a.pageTargetNeed = pageTargetOwed
+				if a.pageTargetFailGen != gen {
+					a.pageTargetFails, a.pageTargetFailGen = 0, gen
+				}
+				a.pageTargetFails++
+				a.pageTargetSkip = a.pollSkips(a.pageTargetFails)
 			}
 			return
 		}
 		a.pageTarget, a.pageTargetOK, a.pageTargetNeed = r, true, pageTargetSettled
+		a.pageTargetFails, a.pageTargetSkip = 0, 0
 	}
 	fetch := func() {
 		r, err := model.Report(ctx, fleet, ref)
@@ -2117,8 +2128,12 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	if a.Fleet.ID == fleet && a.Screen == screen && a.Ref == ref && p.ScreenRead && !p.ScreenFresh &&
 		a.pageTargetOK && a.pageTargetNeed == pageTargetOwed && a.pageReport != "" {
-		a.pageTargetNeed = pageTargetOwedAfterLoad
-		a.refreshPageReport(a.pageReport)
+		if a.pageTargetSkip > 0 && a.pageTargetFailGen == a.pageTargetGen {
+			a.pageTargetSkip--
+		} else {
+			a.pageTargetNeed = pageTargetOwedAfterLoad
+			a.refreshPageReport(a.pageReport)
+		}
 	}
 	if (a.errStatus || a.errScreen) && (!a.errStatus || statusFresh) && (!a.errScreen || screenFresh) {
 		a.setErr("")

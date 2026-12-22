@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -771,41 +772,48 @@ func TestA304PollRetriesAFailedPageRead(t *testing.T) {
 	}
 }
 
-func TestAFailedRetryOnA304PollIsReadAgainOnTheNextPoll(t *testing.T) {
+func TestAFailingPageReadBacksOffOn304PollsUntilItSucceeds(t *testing.T) {
 	f := retriedPageReportFixture(t)
-	model := &failingReportRead{ReadModel: &notModifiedPoll{ReadModel: f}, fails: 2}
+	model := &failingReportRead{ReadModel: &notModifiedPoll{ReadModel: f}, fails: 100}
 	app := reportPageApp(t, model)
 	clock := newFakeClock()
 	app.Clock = clock
 	tt := newTesterAt(app, 1100, 900)
+	readAt := func(polls int) []int {
+		var at []int
+		for poll := 1; poll <= polls; poll++ {
+			before := model.reads
+			clock.Advance(desktop.FocusedRefresh)
+			tt.Frame()
+			if model.reads != before {
+				at = append(at, poll)
+			}
+		}
+		return at
+	}
 	app.OpenRef("a1")
 	tt.Frame()
 	app.OpenRef("r99")
 	tt.Frame()
-	if model.reads != 1 {
-		t.Fatalf("the window read the report %d times before the poll, want 1", model.reads)
-	}
 	app.StartRefresh()
-	clock.Advance(desktop.FocusedRefresh)
-	tt.Frame()
-	if model.reads != 2 {
-		t.Fatalf("the 304 poll read the report %d times in all, want 2", model.reads)
+	if got, want := readAt(16), []int{1, 3, 7, 15}; !slices.Equal(got, want) {
+		t.Fatalf("a failing report was read on the 304 polls %v, want %v", got, want)
 	}
 	mustText(t, tt, "from the attempt", "Mark read r99")
-	clock.Advance(desktop.FocusedRefresh)
+	app.CloseViewer()
+	app.OpenRef("a1")
 	tt.Frame()
-	if model.reads != 3 {
-		t.Fatalf("the 304 poll after the failed retry read the report %d times in all, want 3", model.reads)
+	app.OpenRef("r99")
+	tt.Frame()
+	if got, want := readAt(2), []int{1}; !slices.Equal(got, want) {
+		t.Fatalf("a page opened since was read on the 304 polls %v, want %v", got, want)
+	}
+	model.fails = 0
+	if got, want := readAt(8), []int{1}; !slices.Equal(got, want) {
+		t.Fatalf("after the fault ended the report was read on the 304 polls %v, want %v", got, want)
 	}
 	mustText(t, tt, "from the board", "read by operator (desktop)")
 	mustNotText(t, tt, "Mark read r99")
-	for range 4 {
-		clock.Advance(desktop.FocusedRefresh)
-		tt.Frame()
-	}
-	if model.reads != 3 {
-		t.Fatalf("a settled target kept reading the report on 304 polls: %d reads, want 3", model.reads)
-	}
 }
 
 func TestRetryAfterAFailed304RetryReadsTheReportAgain(t *testing.T) {
