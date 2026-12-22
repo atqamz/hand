@@ -16,13 +16,14 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/desktop"
+	"github.com/atqamz/hand/internal/testtmp"
 )
 
 func TestMain(m *testing.M) {
 	base := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
 	if base != "hand" {
 		time.Local = time.UTC
-		os.Exit(m.Run())
+		os.Exit(testtmp.Run(m))
 	}
 	if verb := os.Getenv("FAKE_HAND_FAIL_VERB"); verb == "" || slices.Contains(os.Args[1:], verb) {
 		if msg := os.Getenv("FAKE_HAND_FAIL"); msg != "" {

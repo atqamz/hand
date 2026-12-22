@@ -30,6 +30,7 @@ import (
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/testtmp"
 )
 
 var (
@@ -50,6 +51,8 @@ var (
 )
 
 type config struct{ tmp, dist, bin, luvusCache string }
+
+func TestMain(m *testing.M) { os.Exit(testtmp.Run(m)) }
 
 var (
 	cfgOnce sync.Once

@@ -11,7 +11,6 @@ import (
 
 var (
 	WakeDigest         = wakeDigest
-	FindHome           = findHome
 	SkillsLogin        = login
 	TrustWait          = &trustWait
 	WatcherStartWait   = &watcherStartWait
