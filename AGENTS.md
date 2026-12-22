@@ -10,7 +10,7 @@ A new feature or a change of behaviour: `docs/spec.md`, from "Core" to the end o
 |---|---|
 | `internal/desktop`, `cmd/hand-desktop`, `docs/tokens.json` | `docs/desktop.md` |
 | `android/` | `android/AGENTS.md`; for a protocol change also `android/CONTRACT.md` |
-| `iroh/`, `internal/sidecar`, `internal/board/peer.go` | `docs/packaging.md`, "`iroh/` and the sidecar" |
+| `iroh/`, `iroh.yaml`, `internal/sidecar`, `internal/board/peer.go` | `docs/packaging.md`, "`iroh/` and the sidecar" |
 | What `hand update`, `hand uninstall`, an installer or the setup wizard places or removes; the desktop rows of `hand doctor`; the desktop step of `hand update`; any release asset name or stamp; `packaging/`, `.github/windows/`, `internal/launcher`, `internal/uninstall`, `internal/desktopasset` | `docs/packaging.md` |
 | `laws/`, another `laws` path of `.github/scripts/detect-changes.sh`, or a transition `internal/state/closable.go` reads | `laws/README.md`, and run its commands |
 | A Board route or its answer | `docs/api.md` and `docs/board.md` |
@@ -37,7 +37,7 @@ A new feature or a change of behaviour: `docs/spec.md`, from "Core" to the end o
 - Output is TOON through `internal/toon`. Keep `hand orient` within its byte budget.
 - Standard library first. The only modules are `modernc.org/sqlite`, `golang.org/x/sys` (macOS process start times) and `github.com/egoist/mygo` (the desktop window, cgo-free). MyGo is pinned at v0.7.4 and Dependabot ignores it.
 - `hand-iroh` runs only through `internal/sidecar`: found next to `hand`, then on `PATH`, version-checked, with an empty environment and a stdin pipe that Hand closes to stop it. Its version is pinned in `internal/sidecar` and in `iroh/Cargo.toml`: change both together.
-- Luvus is reached only through `internal/luvus`: UHP over its socket or named pipe, a read of `server.pid`, and the commands `luvus server start`, `luvus --version`, `luvus session list --json` and `luvus attach`. Never call `luvus worktree`, `task`, `pane send` or `server restart --all`.
+- Luvus is reached only through `internal/luvus`: UHP over its socket or named pipe, a read of `server.pid`, and the commands `luvus server start`, `luvus --version`, `luvus session list --json` and `luvus attach` or `session attach`. Never call `luvus worktree`, `task`, `pane send` or `server restart --all`.
 - A fleet home is any folder that holds `hand.db`. `~/.secondhand` (`$SECONDHAND_HOME`) holds `index/<id>`, one bookmark per fleet home, written temp+rename, and `worktrees/<id>/`. Each fleet home records its known homes in `fleet.home`.
 - `hand update` resolves `/releases/latest`, so every `android-v*` release is created with `--latest=false`.
 - Write no code comments, except lines a tool reads: shebangs, linter, compiler and build directives. Existing comments stay as they are.
@@ -68,7 +68,7 @@ go test -race ./...
 
 ## Texts that agents read
 
-`skills/` holds the files `hand init` writes: `bootstrap.md` becomes a fleet's `AGENTS.md`, and `secondhand/` is its supervisor skill. The report footer is in `internal/cli/report.go`. Every byte of them is sent again on each turn of every fleet.
+`skills/` holds the files `hand init` writes: `bootstrap.md` becomes a fleet's `AGENTS.md`, and `secondhand/` is its supervisor skill. The report footer is in `internal/cli/report.go`. What an agent loads of them is sent again on each later turn.
 
 - State a rule once, in the text that is always loaded if it must hold after a context cut, otherwise in the skill. A rare case goes in `skills/secondhand/references/`, one level deep, named by a line in `SKILL.md`.
 - Write for every harness Hand starts: no feature, file or tool name that only one vendor has, unless the line says which harness it is for.
@@ -77,5 +77,5 @@ go test -race ./...
 
 ## Issues and pull requests
 
-- An issue has exactly one of the labels `bug`, `enhancement` or `documentation`, and the `area:` and `platform:` labels of `.github/labeler.yml` that its body names.
+- An issue has exactly one of the labels `bug`, `enhancement` or `documentation`, and the `area:` and `platform:` labels that its body names.
 - On a pull request the labeler sets the labels from the changed paths: never add them by hand. When a pull request closes an issue, copy the pull request's `area:` and `platform:` labels to the issue.
