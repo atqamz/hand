@@ -30,7 +30,8 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
   private var listening = false
   private val handler = Handler(Looper.getMainLooper())
   private val pending = AtomicBoolean(false)
-  private val worker = Executors.newSingleThreadExecutor()
+  private val worker = AlertWorker()
+  private val reader = Executors.newSingleThreadExecutor()
   private val idle = IdleCycle(this)
   private val watchdog = Watchdog(this)
   @Volatile private var shown: String? = null
@@ -133,6 +134,7 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     }
     running = true
     current = this
+    Notifier.cancel(this, stoppedSpec().tag)
     if (!started) {
       started = true
       since = System.currentTimeMillis()
@@ -148,11 +150,10 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
   private fun lastCheck(): Long? = parseChecks(Core.checks()).values.maxOrNull()
 
   fun watchdogDue() {
-    worker.execute {
-      val last = lastCheck()
-      onMain { watchdog.onAlarm(System.currentTimeMillis(), last, idle.asleep) }
-      refreshNotice()
-    }
+    if (worker.replaceIfStuck()) Log.w(TAG, "a core call is stuck, new worker")
+    if (idle.asleep) worker.execute { if (idle.asleep) Core.sleep() }
+    watchdog.onAlarm(System.currentTimeMillis(), lastCheck(), idle.asleep)
+    refreshNotice()
   }
 
   override fun armWatchdog(delayMs: Long) = arm(watchdogIntent, delayMs)
@@ -162,19 +163,18 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     if (idle.asleep) {
       idle.onAlarm()
     } else {
-      worker.execute {
+      worker.execute { replaced ->
         Core.unwatch()
-        if (Core.wake()) {
-          Core.watch()
-          Core.resume()
-        }
+        if (replaced() || !Core.wake() || replaced()) return@execute
+        Core.watch()
+        if (!replaced()) Core.resume()
       }
     }
   }
 
   private fun refreshNotice() {
     try {
-      worker.execute {
+      reader.execute {
         val checks = AlertChecks(parseChecks(Core.checks()), since, System.currentTimeMillis())
         val line = noticeLine(hostChecks(phoneInfo(Core.phone()), checks))
         if (line != shown) {
@@ -224,8 +224,10 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
   }
 
   private fun awaken() {
-    worker.execute {
-      if (Core.wake()) {
+    worker.execute { replaced ->
+      val woke = Core.wake()
+      if (replaced()) return@execute
+      if (woke) {
         Core.watch()
       } else {
         onMain {
@@ -248,8 +250,9 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
   override fun cancelAlarm() = getSystemService(AlarmManager::class.java).cancel(alarmIntent)
 
   override fun poll() {
-    held {
+    held { replaced ->
       val reached = Core.poll()
+      if (replaced()) return@held
       onMain { idle.onPolled(reached) }
       refreshNotice()
     }
@@ -259,14 +262,14 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     handler.post { if (current === this) task() }
   }
 
-  private fun held(task: () -> Unit) {
+  private fun held(task: (replaced: () -> Boolean) -> Unit) {
     workLock.acquire(WORK_LOCK_MS)
     try {
-      worker.execute {
+      worker.execute { replaced ->
         try {
-          task()
+          task(replaced)
         } finally {
-          if (workLock.isHeld) workLock.release()
+          if (!replaced() && workLock.isHeld) workLock.release()
         }
       }
     } catch (error: RejectedExecutionException) {
@@ -310,6 +313,7 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     Core.unwatch()
     worker.execute { Core.wake() }
     worker.shutdown()
+    reader.shutdown()
     Log.i(TAG, "service stop")
     super.onDestroy()
   }
@@ -330,28 +334,34 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     @Volatile var running = false
       private set
 
-    fun start(context: Context) {
-      if (running) return
-      try {
+    fun start(context: Context): Boolean {
+      if (running) return true
+      return try {
         ContextCompat.startForegroundService(context, Intent(context, AlertService::class.java))
+        true
       } catch (error: Exception) {
         Log.w(TAG, "foreground start refused: ${error.javaClass.simpleName}")
+        false
       }
+    }
+
+    private fun revive(context: Context) {
+      if (!start(context)) Notifier.post(context, stoppedSpec())
     }
 
     fun alarm(context: Context) {
       val service = current
-      if (service == null) start(context) else service.idle.onAlarm()
+      if (service == null) revive(context) else service.idle.onAlarm()
     }
 
     fun watchdogAlarm(context: Context) {
       val service = current
-      if (service == null) start(context) else service.watchdogDue()
+      if (service == null) revive(context) else service.watchdogDue()
     }
 
     fun graceAlarm(context: Context) {
       val service = current
-      if (service == null) start(context) else service.idle.onGrace()
+      if (service == null) revive(context) else service.idle.onGrace()
     }
 
     fun stop(context: Context) {

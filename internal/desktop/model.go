@@ -187,6 +187,7 @@ type Needs struct {
 }
 
 type Status struct {
+	FleetName    string      `json:"-"`
 	Supervisor   *Supervisor `json:"supervisor,omitempty"`
 	AgentState   string      `json:"agent_state"`
 	ComposerHint string      `json:"composer_hint"`

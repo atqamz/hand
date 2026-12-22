@@ -78,26 +78,33 @@ func (c *Cache) Attempt(ctx context.Context, rd *transcript.Reader, getenv func(
 	if rd == nil {
 		return transcript.Usage{}
 	}
-	c.mu.Lock()
+	c.mu.RLock()
 	s, ok := c.sessions[a.ID]
-	c.mu.Unlock()
+	c.mu.RUnlock()
 	if !ok {
 		s, ok = resolveAttempt(a, getenv, home)
-		if ok {
-			c.mu.Lock()
-			if c.sessions == nil {
-				c.sessions = map[int64]session{}
-			}
-			c.sessions[a.ID] = s
-			c.mu.Unlock()
+		if !ok {
+			return transcript.Usage{}
 		}
+		c.mu.Lock()
+		if c.sessions == nil {
+			c.sessions = map[int64]session{}
+		}
+		if cached, exists := c.sessions[a.ID]; exists {
+			s = cached
+		} else {
+			c.sessions[a.ID] = s
+		}
+		c.mu.Unlock()
 	}
-	if !ok {
-		return transcript.Usage{}
-	}
+	u := read(ctx, rd, s.harness, s.id, s.dir, !a.Live())
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return read(ctx, rd, s.harness, s.id, s.dir, !a.Live())
+	kept := c.sessions[a.ID] == s
+	c.mu.RUnlock()
+	if !kept {
+		rd.Forget(s.harness, s.id)
+	}
+	return u
 }
 
 func (c *Cache) Forget(rd *transcript.Reader, live []state.Attempt) {

@@ -5,11 +5,26 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+)
+
+const ofAttempt = `task_id IS (SELECT task_id FROM attempt WHERE id = ?)`
+
+const (
+	contextMarksQuery  = `SELECT kind, substr(detail, ?) FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.context', 'attempt.context_unknown') AND detail LIKE ?`
+	attemptBeforeQuery = `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE ` + ofAttempt + ` AND kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown') AND (detail = ? OR detail LIKE ?) AND seq < ? ORDER BY seq DESC LIMIT 1`
+	turnStartQuery     = `SELECT at, kind FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.running', 'attempt.quiet', 'attempt.idle', 'attempt.blocked', 'attempt.limited', 'attempt.sent', 'attempt.keys', 'attempt.long') AND detail LIKE ? ORDER BY seq DESC`
+	touchedCountQuery  = `SELECT count(DISTINCT task_id) FROM event NOT INDEXED WHERE seq > ?`
+	touchedQuery       = `SELECT task_id FROM event NOT INDEXED WHERE seq > ? AND task_id IS NOT NULL GROUP BY task_id ORDER BY max(seq) DESC LIMIT ?`
+	taskEventsQuery    = `SELECT seq, at, kind, task_id, detail FROM (
+		SELECT seq, at, kind, COALESCE(task_id, 0) AS task_id, detail FROM event WHERE task_id = ? ORDER BY seq DESC LIMIT ?
+	) ORDER BY seq`
+	attemptEventsQuery = `SELECT seq, at, kind, task_id, detail FROM event WHERE task_id = ? AND detail LIKE ? ORDER BY seq`
 )
 
 type Event struct {
@@ -161,7 +176,7 @@ func (s *Store) LastAttemptEvent(ctx context.Context, attemptID int64) (string, 
 }
 
 func (s *Store) ContextMarks(ctx context.Context, attemptID int64) (map[int64]bool, bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT kind, substr(detail, ?) FROM event WHERE kind IN ('attempt.context', 'attempt.context_unknown') AND detail LIKE ?`, len(AttemptRef(attemptID))+3, AttemptRef(attemptID)+": %")
+	rows, err := s.db.QueryContext(ctx, contextMarksQuery, len(AttemptRef(attemptID))+3, attemptID, AttemptRef(attemptID)+": %")
 	if err != nil {
 		return nil, false, err
 	}
@@ -246,13 +261,12 @@ func lastAttemptEvent(ctx context.Context, q interface {
 func attemptEventBefore(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, attemptID, seq int64) (Event, bool, error) {
-	ref := AttemptRef(attemptID)
-	where, args := ``, []any{ref, ref + ": %"}
-	if seq > 0 {
-		where, args = ` AND seq < ?`, append(args, seq)
+	if seq == 0 {
+		seq = math.MaxInt64
 	}
+	ref := AttemptRef(attemptID)
 	var e Event
-	err := q.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown') AND (detail = ? OR detail LIKE ?)`+where+` ORDER BY seq DESC LIMIT 1`, args...).Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule)
+	err := q.QueryRowContext(ctx, attemptBeforeQuery, attemptID, ref, ref+": %", seq).Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, false, nil
 	}
@@ -260,7 +274,7 @@ func attemptEventBefore(ctx context.Context, q interface {
 }
 
 func (s *Store) TurnStart(ctx context.Context, attemptID int64) (time.Time, bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT at, kind FROM event WHERE kind IN ('attempt.running', 'attempt.quiet', 'attempt.idle', 'attempt.blocked', 'attempt.limited', 'attempt.sent', 'attempt.keys', 'attempt.long') AND detail LIKE ? ORDER BY seq DESC`, AttemptRef(attemptID)+": %")
+	rows, err := s.db.QueryContext(ctx, turnStartQuery, attemptID, AttemptRef(attemptID)+": %")
 	if err != nil {
 		return time.Time{}, false, err
 	}
@@ -305,10 +319,10 @@ func (s *Store) TouchedAfter(ctx context.Context, after int64, limit int) ([]int
 		return nil, 0, fmt.Errorf("%w: limit must be at least 1", ErrInvalid)
 	}
 	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(DISTINCT task_id) FROM event WHERE seq > ?`, after).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, touchedCountQuery, after).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT task_id FROM event WHERE seq > ? AND task_id IS NOT NULL GROUP BY task_id ORDER BY max(seq) DESC LIMIT ?`, after, limit)
+	rows, err := s.db.QueryContext(ctx, touchedQuery, after, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -432,9 +446,7 @@ func (s *Store) TaskEvents(ctx context.Context, taskID int64, limit int) ([]Even
 	if limit < 1 {
 		return nil, fmt.Errorf("%w: limit must be at least 1", ErrInvalid)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT seq, at, kind, task_id, detail FROM (
-		SELECT seq, at, kind, COALESCE(task_id, 0) AS task_id, detail FROM event WHERE task_id = ? ORDER BY seq DESC LIMIT ?
-	) ORDER BY seq`, taskID, limit)
+	rows, err := s.db.QueryContext(ctx, taskEventsQuery, taskID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +468,7 @@ func (s *Store) AttemptEvents(ctx context.Context, taskID, attemptID int64, limi
 	}
 	ref := AttemptRef(attemptID)
 	names := regexp.MustCompile(`\b` + ref + `\b`)
-	rows, err := s.db.QueryContext(ctx, `SELECT seq, at, kind, task_id, detail FROM event WHERE task_id = ? AND detail LIKE ? ORDER BY seq`, taskID, "%"+ref+"%")
+	rows, err := s.db.QueryContext(ctx, attemptEventsQuery, taskID, "%"+ref+"%")
 	if err != nil {
 		return nil, false, err
 	}

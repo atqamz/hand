@@ -1,0 +1,13 @@
+<!-- managed-by: hand -->
+# Waiting in detail
+
+- Timers belong to the managed supervisor (`hand orient` prints `you: sN`). `hand orient` lists the armed ones; `hand wake list` and `hand wake cancel wN` manage them.
+- A timer counts as watching a task only when it is due within 6 hours. For a longer wait on an outside party, such as a contributor's PR, `hand wake --while tN --waits --after 3d --note "outside PR"` (at most 30 days away, one per task) leaves `unwatched` until the timer fires. `hand attempt start` on the task ends the wait.
+- `supervisor.answer_within` (60 s by default) is how long your turn may work after its last message or wake before `hand orient` prints `turn_long`. If you are working and not waiting, finish the work.
+
+## A supervisor the operator opened by hand
+
+It gets no wake messages, and `hand wake` is refused when no managed supervisor runs.
+
+- Make sure `hand watch` runs for this fleet (its systemd unit, or start it in the background). Without it, `hand wait` still wakes for reports and answers, but never for blocked, quiet or ended attempts.
+- Run `hand wait --after CURSOR`, in the background if your harness supports it. It returns the wake events and the next cursor. For a wait on something outside Hand, use `hand wait --timeout`. Never poll.

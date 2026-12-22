@@ -103,7 +103,7 @@ func (r *runner) startSupervisor(ctx context.Context, st *state.Store, c luvus.C
 	}
 	ref := state.SupervisorRef(last.ID + 1)
 	cmd := r.env.command()
-	prompt := launchMarker(ref) + r.fleet.Name + ". Follow AGENTS.md: run `" + cmd + " orient` now, then work from the operator's messages and from messages that start with " + wakeHeader + ". `" + cmd + "` is `" + exe + "`: when `" + cmd + "` is not on your PATH, run that path, and never run another `hand`. Your fleet home is `" + r.home + "`: when `" + cmd + " orient` says you are not inside a fleet home, `cd` there or pass `--home`."
+	prompt := launchMarker(ref) + r.fleet.Name + ". Follow AGENTS.md and load the `secondhand` skill: run `" + cmd + " orient` now, then work from the operator's messages and from messages that start with " + wakeHeader + ". `" + cmd + "` is `" + exe + "`: when `" + cmd + "` is not on your PATH, run that path, and never run another `hand`. Your fleet home is `" + r.home + "`: when `" + cmd + " orient` says you are not inside a fleet home, `cd` there or pass `--home`."
 	if note != "" {
 		prompt += " " + note
 	}
