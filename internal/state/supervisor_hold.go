@@ -75,6 +75,8 @@ func (s *Store) AttemptLastBeforeEnd(ctx context.Context, id int64) (Event, bool
 	return attemptEventBefore(ctx, s.db, id, end)
 }
 
+const turnEndsQuery = `SELECT COUNT(*) FROM event WHERE task_id = ? AND kind IN ('attempt.quiet', 'attempt.idle') AND detail LIKE ?`
+
 func endedTwice(tx *sql.Tx, a Attempt) (bool, error) {
 	if a.Continues == 0 {
 		return false, nil
@@ -84,6 +86,6 @@ func endedTwice(tx *sql.Tx, a Attempt) (bool, error) {
 		return false, err
 	}
 	var turns int
-	err = tx.QueryRow(`SELECT COUNT(*) FROM event WHERE kind IN ('attempt.quiet', 'attempt.idle') AND detail LIKE ?`, AttemptRef(a.ID)+": turn ended%").Scan(&turns)
+	err = tx.QueryRow(turnEndsQuery, a.TaskID, AttemptRef(a.ID)+": turn ended%").Scan(&turns)
 	return turns == 0, err
 }
