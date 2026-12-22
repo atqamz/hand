@@ -142,8 +142,8 @@ func (r *runner) onRunner(kind string, body runnerpkg.AttemptOrder) (done bool, 
 	if err != nil {
 		return true, err
 	}
-	if rn.State == state.RunnerUnreachable {
-		return true, fmt.Errorf("%w: held, not delivered: runner %s is unreachable since %s; order %s waits for it and runs once when it is back%s, so do not give it again", state.ErrConflict, rn.Name, r.since(rn.LastSeen), state.OrderRef(o.ID), expiryNote(kind, body))
+	if now, err := st.Runner(ctx, rn.ID); err == nil && now.State == state.RunnerUnreachable {
+		return true, fmt.Errorf("%w: held, not delivered: runner %s is unreachable since %s; order %s waits for it and runs once when it is back%s, so do not give it again", state.ErrConflict, now.Name, r.since(now.LastSeen), state.OrderRef(o.ID), expiryNote(kind, body))
 	}
 	return true, r.awaitOrder(ctx, st, rn, o)
 }

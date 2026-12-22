@@ -72,6 +72,9 @@ func (r *runner) doctorCheckouts(ctx context.Context, c *checks, check, db strin
 	var projects []state.Project
 	_, err := os.Stat(db)
 	if err == nil {
+		err = r.pinRefusal(filepath.Dir(db))
+	}
+	if err == nil {
 		var st *state.Store
 		if st, err = state.Open(db, r.env.Now); err == nil {
 			defer st.Close()
@@ -79,7 +82,7 @@ func (r *runner) doctorCheckouts(ctx context.Context, c *checks, check, db strin
 		}
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		c.add(check, "warn", err.Error())
+		c.add(check+" checkouts", "warn", err.Error())
 		return
 	}
 	if len(projects) == 0 {

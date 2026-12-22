@@ -327,5 +327,5 @@ func (s *Store) RunnerWithSecret(ctx context.Context, deviceID int64, secretHash
 	if subtle.ConstantTimeCompare([]byte(stored), []byte(secretHash)) != 1 {
 		return Runner{}, "", false, nil
 	}
-	return r, login, true, nil
+	return s.heard(r), login, true, nil
 }

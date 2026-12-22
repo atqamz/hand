@@ -468,7 +468,8 @@ func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
 	sent := map[int64]bool{}
 	wrote := time.Now()
 	for {
-		if _, _, ok, err := b.st.RunnerWithSecret(ctx, rs.Runner.Device, rs.hash); err != nil || !ok {
+		rn, _, ok, err := b.st.RunnerWithSecret(ctx, rs.Runner.Device, rs.hash)
+		if err != nil || !ok {
 			return
 		}
 		orders, err := b.st.OpenOrders(ctx, rs.Runner.ID)
@@ -476,7 +477,7 @@ func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, o := range orders {
-			if sent[o.ID] {
+			if sent[o.ID] || rn.State == state.RunnerUnreachable {
 				continue
 			}
 			if write("order", orderEvent(o, b.st.Age(o.CreatedAt))) != nil {

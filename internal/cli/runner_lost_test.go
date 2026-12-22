@@ -12,6 +12,7 @@ import (
 
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -161,15 +162,31 @@ func TestASilentRunnerIsShownHeldAndRemovedByTheHost(t *testing.T) {
 	refused("not found", "runner", "remove", "laptop")
 
 	proxy.cut(false)
-	eventually(t, func() bool { return strings.Contains(m.ok("runner", "status"), ",removed,") })
-	status := m.ok("runner", "status")
-	shows(status, "false,", "no longer paired", "was not stopped here", "attempt stop a1")
+	var status string
+	eventually(t, func() bool {
+		status = m.ok("runner", "status")
+		return strings.Contains(status, ",removed,") && strings.Contains(status, "false,")
+	})
+	shows(status, "no longer paired", "was not stopped here", "attempt stop a1")
 	shows(doctor(m), "the host removed this runner")
 
 	m.cwd = worktree
 	m.ok("report", "add", "--status", "done", "--text", "news from a removed runner")
 	m.cwd = ""
 	cache := filepath.Join(m.vars["SECONDHAND_HOME"], "runner", fleetID(t, host), "home")
+	pin := filepath.Join(cache, fleet.VersionFile)
+	kept, keptErr := os.ReadFile(pin)
+	if err := os.WriteFile(pin, []byte(`{"version":"v99.0.0","commit":"x","schema":9999}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shows(doctor(m), "newer than this hand")
+	restore := func() error { return os.Remove(pin) }
+	if keptErr == nil {
+		restore = func() error { return os.WriteFile(pin, kept, 0o600) }
+	}
+	if err := restore(); err != nil {
+		t.Fatal(err)
+	}
 	m.ok("--home", cache, "attempt", "stop", "a1")
 	if out := host.ok("report", "list"); strings.Contains(out, "news from a removed runner") || strings.Contains(out, "r1,") {
 		t.Fatalf("a removed runner wrote into the fleet: %q", out)

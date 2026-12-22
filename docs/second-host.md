@@ -116,16 +116,18 @@ The host above can start workers on another machine, a [runner](vocabulary.md#ru
 
 ```sh
 hand runner link                        # on the host, from the fleet folder
-hand runner join LINK                   # on the runner, and type yes
+hand runner join --name laptop LINK     # on the runner, and type yes
 hand runner project add demo ~/code/demo
 hand runner run                         # keeps running; it is not a service
 hand runner list                        # on the host
 hand attempt start --runner laptop --harness claude --prompt-file brief.md t1
 ```
 
+The last command assumes that the host fleet has a project `demo`, which `hand runner project add` names too, and a task `t1` of it whose brief is in `brief.md`.
+
 `hand doctor` on the host has a `runner NAME` row for each paired runner. On the runner it has a `runner of fleet ID` row and one row for each added checkout, beside its own `signed in` rows.
 
-When the host has not heard the runner for 45 seconds, as when the laptop sleeps, it shows the runner as [unreachable](vocabulary.md#unreachable-runner). Nothing is ended or moved. Orders are held and run once when it is back, within [24 hours](vocabulary.md#held-order).
+When the host has not heard the runner for 45 seconds, as when the laptop sleeps, it shows the runner as [unreachable](vocabulary.md#unreachable-runner). Nothing is ended or moved. Orders are [held](vocabulary.md#held-order) and run when it is back. `stop` and a plain `clean` run however late; a start, a message and a `clean` that discards are refused after 24 hours. A message the runner was sending when it stopped is not sent again.
 
 When the runner is not coming back, `hand runner remove NAME` on the host lists what would be lost, and `hand runner remove NAME --yes` [removes it](vocabulary.md#removing-a-runner). Then the task can start again. A worker still running on the removed machine is not stopped by that: stop it there, with the command that `hand runner status` prints.
 

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,13 +26,13 @@ type runnerRig struct {
 	fleet string
 	now   *time.Time
 	peer  string
-	later time.Duration
+	later atomic.Int64
 }
 
 func newRunnerRig(t *testing.T) *runnerRig {
 	t.Helper()
 	rig := &runnerRig{peer: peerIDOf('a')}
-	st, err := state.Open(filepath.Join(t.TempDir(), "hand.db"), func() time.Time { return time.Now().Add(rig.later) })
+	st, err := state.Open(filepath.Join(t.TempDir(), "hand.db"), func() time.Time { return time.Now().Add(time.Duration(rig.later.Load())) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,6 +448,26 @@ func TestTheOrderStreamSaysHelloSendsOpenOrdersAndBeats(t *testing.T) {
 	if err != nil || got.State != state.RunnerConnected || got.Version != runnerBuild {
 		t.Fatalf("runner = %+v, %v", got, err)
 	}
+	beats := func(n int) {
+		t.Helper()
+		from := strings.Count(w.text(), "event: beat")
+		waitFor("more beats", func() bool { return strings.Count(w.text(), "event: beat") >= from+n })
+	}
+	rig.later.Store(int64(state.RunnerSilentAfter))
+	beats(2)
+	held, err := rig.st.EnqueueOrder(ctx, rs[0].ID, "ping", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beats(2)
+	id := `"id":"` + state.OrderRef(held.ID) + `"`
+	if strings.Contains(w.text(), id) {
+		t.Fatalf("an order went to a runner that is unreachable:\n%s", w.text())
+	}
+	if rec := rig.call("POST", "/api/v1/runner/batch", `{"items":[]}`, cookie); rec.Code != http.StatusOK {
+		t.Fatalf("beat = %d: %s", rec.Code, rec.Body)
+	}
+	waitFor("the held order", func() bool { return strings.Contains(w.text(), id) })
 	cancel()
 	<-done
 }
@@ -578,7 +599,7 @@ func TestABeatFromAnIdleRunnerChangesNothingThatAnyoneReloads(t *testing.T) {
 	if seen2 <= seen {
 		t.Fatalf("a beat did not count as heard: %s then %s", seen, seen2)
 	}
-	rig.later = state.RunnerSilentAfter
+	rig.later.Store(int64(state.RunnerSilentAfter))
 	events3, alerts3, v3, _, _ := read()
 	if v3 == v || events3 != events || alerts3 != alerts {
 		t.Fatalf("a silent runner must change the cursor and write nothing: events %d to %d, alerts %d to %d, cursor changed=%t", events, events3, alerts, alerts3, v3 != v)
