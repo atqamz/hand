@@ -222,6 +222,10 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 
 	folder := inboxFolder(home)
 	artifacts, gcCommand := artifactWarning(home)
+	kept, err := keptWarning(ctx, st)
+	if err != nil {
+		return nil, err
+	}
 
 	core, err := memory.Read(home, memory.OperatorFile, b.MemoryBytes)
 	if err != nil {
@@ -253,7 +257,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		{"recent", eventFields, eventRows, len(eventRows), ""},
 	}
 	for {
-		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, gcCommand, sections, om)
+		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, kept, gcCommand, sections, om)
 		if len(d.String()) < b.Bytes {
 			return d, nil
 		}
@@ -488,6 +492,10 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	if err != nil {
 		return nil, err
 	}
+	kept, err := keptWarning(ctx, st)
+	if err != nil {
+		return nil, err
+	}
 	sections := []*section{
 		{"open_decisions", []string{"id", "task", "question"}, decisionRows, openTotal, "hand decision list --limit 500"},
 		{"unacked_reports", []string{"id", "attempt", "status", "summary"}, reportRows, unacked, "hand report list --unacked --limit 500"},
@@ -496,7 +504,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 		{"events", eventFields, eventRows, eventsTotal, "hand orient"},
 	}
 	for {
-		d := renderShort(since, cursor, you, turn, watch, counts, unwatched, unwatchedTotal, limits, sections, wakeTotal)
+		d := renderShort(since, cursor, you, turn, watch, counts, unwatched, unwatchedTotal, limits, kept, sections, wakeTotal)
 		if len(d.String()) < b.ShortBytes {
 			return d, nil
 		}
@@ -508,7 +516,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	}
 }
 
-func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts map[string]int, unwatched state.Unwatched, unwatchedTotal int, limits [][]string, sections []*section, wakeTotal int) *toon.Doc {
+func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts map[string]int, unwatched state.Unwatched, unwatchedTotal int, limits [][]string, keptText string, sections []*section, wakeTotal int) *toon.Doc {
 	var d toon.Doc
 	d.Field("since", strconv.FormatInt(since, 10))
 	d.Field("cursor", strconv.FormatInt(cursor, 10))
@@ -539,6 +547,9 @@ func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts 
 	}
 	if len(limits) > 0 {
 		d.Rows("limits", limitFields, limits)
+	}
+	if keptText != "" {
+		d.Field("kept", keptText)
 	}
 	cut := false
 	for _, s := range sections {
@@ -609,6 +620,26 @@ func artifactWarning(home string) (string, string) {
 	return text, retention.GcCommand(p.Retention.WarnDays)
 }
 
+func keptWarning(ctx context.Context, st *state.Store) (string, error) {
+	attempts, err := st.KeptAttempts(ctx)
+	if err != nil || len(attempts) == 0 {
+		return "", err
+	}
+	shown := attempts[:min(3, len(attempts))]
+	parts := make([]string, len(shown))
+	for i, a := range shown {
+		parts[i] = state.AttemptRef(a.ID) + ": " + strings.ReplaceAll(Clip(a.Kept, 80), ";", ",")
+	}
+	if rest := len(attempts) - len(shown); rest > 0 {
+		parts = append(parts, fmt.Sprintf("and %d more, see `hand attempt list --status stopped --limit 500`", rest))
+	}
+	noun := "worktrees"
+	if len(attempts) == 1 {
+		noun = "worktree"
+	}
+	return fmt.Sprintf("%d %s kept (%s)", len(attempts), noun, strings.Join(parts, "; ")), nil
+}
+
 func parentCell(t state.Task) string {
 	if t.ParentID == 0 {
 		return ""
@@ -636,7 +667,7 @@ func dropLast(sections []*section) bool {
 	return false
 }
 
-func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
+func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, kept, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
 	var d toon.Doc
 	d.Field("home", home)
 	d.Field("fleet", f.Name+" ("+f.ID+")")
@@ -684,6 +715,9 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 	if artifacts != "" {
 		d.Field("artifacts", artifacts)
 	}
+	if kept != "" {
+		d.Field("kept", kept)
+	}
 	for _, s := range sections {
 		if len(s.rows) > 0 || s.name != "closable" {
 			d.Rows(s.name, s.fields, s.rows)
@@ -730,6 +764,9 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 	}
 	if artifacts != "" {
 		help = append(help, "Old reports and shots: ask the operator through the `secondhand-cleanup` skill, or list them with `"+gcCommand+"`")
+	}
+	if kept != "" {
+		help = append(help, "`hand attempt show aN` for the reason; `hand attempt clean aN` when the work is saved elsewhere (it also deletes ignored files such as `.env`); ask with `hand decision ask` first when the reason names ignored files, and before `--discard`")
 	}
 	if folder != "" {
 		help = append(help, "See what fills the inbox folder: `hand inbox size`")

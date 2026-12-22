@@ -49,7 +49,7 @@ What the supervisor does, following the `secondhand` skill:
 4. Wait: wakes arrive as messages that start with `[hand v1 wake]`. It never holds a turn to wait, so your message waits for the end of a short turn, not for a poll: for something outside Hand, such as a PR review or CI, it arms a timer with `hand wake` (managed supervisors only; one opened by hand waits with `hand wait --timeout`) and ends the turn. A turn that starts from your message opens with a short reply. Before it ends a turn it runs `hand orient --since CURSOR`, and it never ends one while tasks are `unwatched`.
 5. Read reports with `hand report show rN`, act on them, and acknowledge them with `hand report ack rN`.
 6. Ask you with `hand decision ask tN "QUESTION"`.
-7. Verify the acceptance check, then `hand attempt stop aN` if the worker still runs, `hand attempt clean aN` and `hand task done tN`.
+7. Verify the acceptance check (for a task with no pull request it may first run, once, the one read-only check the brief names), then `hand attempt stop aN` if the worker still runs, `hand attempt clean aN` and `hand task done tN`.
 8. When you pause work without dropping it, stop the live worker, then `hand task park --note "WHY" tN`: the task goes back to `inbox`, its timers end and its open decisions are withdrawn. Starting it again takes `hand task start tN`, and `hand attempt clean aN` comes before `hand attempt start --continue aN --prompt-file BRIEF.md tN`.
 9. When a task's title or goal no longer describes the work, `hand task edit --title TEXT --goal TEXT tN` changes it in place, in any status, and `hand orient` (active and inbox tasks) or `hand task show tN` reads it back; abandon and add is for dropped work.
 

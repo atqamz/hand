@@ -55,12 +55,14 @@ var (
 	RolloverPoll       = &rolloverPoll
 	RolloverStill      = &rolloverStill
 	EventHandled       = &eventHandled
+	ReapRemoved        = &reapRemoved
 	PreemptEvery       = &preemptEvery
 	InterruptSettle    = &interruptSettle
 	InterruptPoll      = &interruptPoll
 	MCPBackoff         = &mcpBackoff
 	MCPIdleTick        = &mcpIdleTick
 	MCPReadyWait       = &mcpReadyWait
+	MCPPortHeld        = &mcpPortHeld
 	CodexListWait      = &codexListWait
 	MCPOtherAddrs      = mcpOtherAddrs
 	MCPAnyAnswers      = mcpAnyAnswers

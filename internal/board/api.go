@@ -285,6 +285,8 @@ type APIStatus struct {
 	Tasks        APITaskCounts  `json:"tasks"`
 	Projects     int            `json:"projects"`
 	Limits       []APILimit     `json:"limits"`
+	Screens      bool           `json:"screens_in_cursor"`
+	workerSum    uint64
 }
 
 type APILimit struct {
@@ -1687,7 +1689,7 @@ func (b *Board) apiMethod(w http.ResponseWriter, r *http.Request) {
 
 func (b *Board) apiStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	f, cursor, ok := b.apiRead(w, r)
+	f, cursor, seen, ok := b.apiReadVersion(w, r, true)
 	if !ok {
 		return
 	}
@@ -1695,6 +1697,9 @@ func (b *Board) apiStatus(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
+	}
+	if data.workerSum != seen {
+		cursor = b.apiEncodeCursor(f.ID, 0)
 	}
 	b.apiRespond(w, f, cursor, data)
 }
@@ -1911,7 +1916,13 @@ func (b *Board) apiAttempt(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
-	if _, err := b.st.Attempt(ctx, id); err != nil {
+	seq, err := b.st.LastEventSeq(ctx)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	a, err := b.st.Attempt(ctx, id)
+	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
@@ -1919,12 +1930,30 @@ func (b *Board) apiAttempt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := b.apiAttemptData(ctx, id)
+	live, err := b.attemptLive(ctx, a)
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
-	b.apiOK(w, f, since, data)
+	raw, err := json.Marshal([]any{live.Duration, apiDeliverables(live.Delivered), apiTranscript(live.Transcript), live.Dirty})
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	sum := fnv.New64a()
+	_, _ = fmt.Fprintf(sum, "%s\x00%s\x00%d\x00%d\x00%s", f.Name, r.URL.Path, b.boot, seq, raw)
+	cursor := b.apiEncodeCursor(f.ID, sum.Sum64())
+	if since == cursor {
+		w.Header().Set("X-Hand-Cursor", cursor)
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	data, err := b.apiAttemptDetail(ctx, a, live)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	b.apiRespond(w, f, cursor, data)
 }
 
 func (b *Board) apiDecision(w http.ResponseWriter, r *http.Request) {
@@ -2021,26 +2050,35 @@ func (b *Board) apiOK(w http.ResponseWriter, f state.Fleet, since string, data a
 }
 
 func (b *Board) apiRead(w http.ResponseWriter, r *http.Request) (state.Fleet, string, bool) {
+	f, cursor, _, ok := b.apiReadVersion(w, r, false)
+	return f, cursor, ok
+}
+
+func (b *Board) apiReadVersion(w http.ResponseWriter, r *http.Request, screens bool) (state.Fleet, string, uint64, bool) {
 	f, since, ok := b.apiSince(w, r)
 	if !ok {
-		return f, "", false
+		return f, "", 0, false
 	}
-	v, err := b.sharedVersion(r.Context())
+	read, err := b.sharedVersion(r.Context())
+	var seen uint64
+	if err == nil && screens {
+		seen, err = b.sharedScreens(r.Context(), read.workers)
+	}
 	if err != nil {
 		b.apiFailErr(w, err)
-		return f, "", false
+		return f, "", 0, false
 	}
 	q := r.URL.Query()
 	q.Del("since")
 	sum := fnv.New64a()
-	_, _ = fmt.Fprintf(sum, "%s\x00%s\x00%s\x00%#v", f.Name, r.URL.Path, q.Encode(), v)
+	_, _ = fmt.Fprintf(sum, "%s\x00%s\x00%s\x00%#v\x00%d", f.Name, r.URL.Path, q.Encode(), read.version, seen)
 	cursor := b.apiEncodeCursor(f.ID, sum.Sum64())
 	if since == cursor {
 		w.Header().Set("X-Hand-Cursor", cursor)
 		w.WriteHeader(http.StatusNotModified)
-		return f, "", false
+		return f, "", 0, false
 	}
-	return f, cursor, true
+	return f, cursor, seen, true
 }
 
 func (b *Board) apiRespond(w http.ResponseWriter, f state.Fleet, cursor string, data any) {
@@ -2141,10 +2179,6 @@ func (b *Board) apiDecodeCursor(fleet, cursor string) bool {
 }
 
 func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
-	f, err := b.facts(ctx)
-	if err != nil {
-		return APIStatus{}, err
-	}
 	projects, err := b.st.Projects(ctx)
 	if err != nil {
 		return APIStatus{}, err
@@ -2153,7 +2187,7 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 	if err != nil {
 		return APIStatus{}, err
 	}
-	needs, err := b.buildNeeds(ctx, f, sv)
+	needs, err := b.buildNeeds(ctx, sv)
 	if err != nil {
 		return APIStatus{}, err
 	}
@@ -2174,6 +2208,8 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 		return APIStatus{}, err
 	}
 	out := APIStatus{
+		Screens:      !slices.ContainsFunc(needs.Waits, func(w waiting) bool { return w.Kind == "worker" && w.Digest == "" }),
+		workerSum:    needs.workerSum,
 		Supervisor:   apiSupervisor(sv, pressed),
 		AgentState:   sv.AgentState,
 		ComposerHint: sv.ComposerHint,
@@ -2276,11 +2312,7 @@ func (b *Board) apiTimelineData(ctx context.Context, q url.Values) (APITimeline,
 }
 
 func (b *Board) apiTasksData(ctx context.Context, q url.Values) (APITasks, error) {
-	f, err := b.facts(ctx)
-	if err != nil {
-		return APITasks{}, err
-	}
-	v, err := b.buildTasks(ctx, q, f)
+	v, err := b.buildTasks(ctx, q)
 	if err != nil {
 		return APITasks{}, err
 	}
@@ -2416,7 +2448,19 @@ func (b *Board) apiTaskData(ctx context.Context, id int64) (APITaskDetail, error
 }
 
 func (b *Board) apiAttemptData(ctx context.Context, id int64) (APIAttemptDetail, error) {
-	v, err := b.buildAttempt(ctx, id)
+	a, err := b.st.Attempt(ctx, id)
+	if err != nil {
+		return APIAttemptDetail{}, err
+	}
+	live, err := b.attemptLive(ctx, a)
+	if err != nil {
+		return APIAttemptDetail{}, err
+	}
+	return b.apiAttemptDetail(ctx, a, live)
+}
+
+func (b *Board) apiAttemptDetail(ctx context.Context, a state.Attempt, live attemptLive) (APIAttemptDetail, error) {
+	v, err := b.buildAttempt(ctx, a, live)
 	if err != nil {
 		return APIAttemptDetail{}, err
 	}
@@ -2429,24 +2473,17 @@ func (b *Board) apiAttemptData(ctx context.Context, id int64) (APIAttemptDetail,
 		Duration:    v.Duration,
 		Reports:     make([]APIReport, 0, len(v.Reports)),
 		Events:      make([]APIEvent, 0, len(v.Events)),
-		Delivered:   make([]APIDeliverable, 0, len(v.Delivered)),
+		Delivered:   apiDeliverables(v.Delivered),
 		MoreReports: v.MoreReports,
 		MoreEvents:  v.MoreEvents,
 		Transcript:  apiTranscript(v.Transcript),
+		Dirty:       live.Dirty,
 	}
 	for _, r := range v.Reports {
 		out.Reports = append(out.Reports, apiReport(r))
 	}
 	for _, e := range v.Events {
 		out.Events = append(out.Events, apiEvent(e))
-	}
-	for _, d := range v.Delivered {
-		out.Delivered = append(out.Delivered, apiDeliverable(d))
-	}
-	if a := v.Attempt; b.o.Dirty != nil && a.Kept != "" && a.CleanedAt == "" && !a.Live() {
-		if lines, err := b.o.Dirty(ctx, id); err == nil {
-			out.Dirty = apiDirty(lines)
-		}
 	}
 	return out, nil
 }
@@ -2899,6 +2936,14 @@ func apiDeliverable(d Deliverable) APIDeliverable {
 		d.Ref = base(d.Ref)
 	}
 	return APIDeliverable{Ref: d.Ref, Kind: d.Kind, Href: d.Href}
+}
+
+func apiDeliverables(ds []Deliverable) []APIDeliverable {
+	out := make([]APIDeliverable, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, apiDeliverable(d))
+	}
+	return out
 }
 
 func apiWaits(t state.Timer) APIWaits {

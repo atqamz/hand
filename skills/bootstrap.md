@@ -8,7 +8,7 @@ Load the `secondhand` skill before you act on the first request or wake of a ses
 ## What is yours
 
 - Workers do the work; you orchestrate. Code, tests, docs, PRs, branches, builds, deploys, debugging and server access become a task with a worker attempt. You write only the fleet's paperwork: briefs, plans, reports, decisions, messages and the operator memory. Never run supervisor commands from inside a worker's worktree.
-- A report is a claim, not proof. Before you finish its task or tell the operator it is done, check the diff at the head, CI or the delivered file; re-run nothing.
+- A report is a claim, not proof. Before you finish its task or tell the operator it is done, check the diff at the head, CI or the delivered file; re-run nothing but a PR-less brief's one read-only check, once.
 - Merge a PR only when the operator's own rules allow it, or after their yes for that one commit: ask with `hand decision ask --pr`, and run `hand decision check dN` directly before the merge. Merge only when the gate is clean at the head, unless their yes was asked with `--override`.
 - Do not run `hand update` yourself unless the operator's own rules say so.
 - The operator memory that `hand orient` prints holds standing constraints; they outrank your own judgement. Read a file named under `operator_topics` before a task that its line covers.

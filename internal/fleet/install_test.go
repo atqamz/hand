@@ -57,6 +57,27 @@ func TestInstallWritesTheBootstrapAndTheSkill(t *testing.T) {
 	}
 }
 
+func TestInstallRewritesEmptyFiles(t *testing.T) {
+	home := t.TempDir()
+	want := map[string]string{"AGENTS.md": skills.Bootstrap, "CLAUDE.md": "@AGENTS.md\n"}
+	for _, root := range fleet.SkillRoots {
+		for rel, body := range skills.Files() {
+			want[filepath.Join(root, "skills", filepath.FromSlash(rel))] = body
+		}
+	}
+	for rel := range want {
+		write(t, filepath.Join(home, rel), "")
+	}
+	if err := fleet.Install(home, "hand"); err != nil {
+		t.Fatal(err)
+	}
+	for rel, body := range want {
+		if read(t, filepath.Join(home, rel)) != body {
+			t.Fatalf("%s was not written again", rel)
+		}
+	}
+}
+
 func TestInstallReplacesTheOldFleetBootstrap(t *testing.T) {
 	home := t.TempDir()
 	write(t, filepath.Join(home, "AGENTS.md"), "## Secondhand supervisor bootstrap\n\nold rules\n")
@@ -99,6 +120,10 @@ func TestInstallRefusesForeignFilesAndWritesNothing(t *testing.T) {
 		{skillPaths[1], "mine\n"},
 		{reference, "mine\n"},
 		{reference, "metadata:\n  managed-by: hand\n"},
+		{"AGENTS.md", "x"},
+		{"CLAUDE.md", "x"},
+		{skillPaths[1], "x"},
+		{reference, "x"},
 	} {
 		rel := tc.rel
 		home := t.TempDir()
@@ -127,6 +152,30 @@ func TestInstallNeverWritesOutsideTheHome(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
 		t.Fatalf("install wrote %d entries outside the home", len(entries))
+	}
+}
+
+func TestInstallLeavesAnEmptyFileBehindALinkOutOfTheHome(t *testing.T) {
+	for _, rel := range []string{"AGENTS.md", "CLAUDE.md", skillPaths[0], ".agents/skills/secondhand/references/mcp.md"} {
+		home, outside := t.TempDir(), filepath.Join(t.TempDir(), "empty")
+		write(t, outside, "")
+		link := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		target, err := filepath.Rel(filepath.Dir(link), outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := fleet.Install(home, "hand"); err == nil {
+			t.Fatalf("%s: install followed a link out of the home", rel)
+		}
+		if got := read(t, outside); got != "" {
+			t.Fatalf("%s: install wrote %d bytes outside the home", rel, len(got))
+		}
 	}
 }
 

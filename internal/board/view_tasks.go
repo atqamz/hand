@@ -26,7 +26,7 @@ type tasksView struct {
 	FinishedCount int
 }
 
-func (b *Board) buildTasks(ctx context.Context, q url.Values, f facts) (tasksView, error) {
+func (b *Board) buildTasks(ctx context.Context, q url.Values) (tasksView, error) {
 	v := tasksView{All: q.Get("all") == "1"}
 	groups := []string{state.StatusActive, state.StatusInbox}
 	if v.All {
@@ -57,11 +57,13 @@ func (b *Board) buildTasks(ctx context.Context, q url.Values, f facts) (tasksVie
 		}
 		tasks = append(tasks, recent...)
 	}
-	delivered, err := b.deliverables(ctx, tasks)
+	f, err := b.facts(ctx, tasks)
 	if err != nil {
 		return v, err
 	}
-	f.delivered = delivered
+	if f.delivered, err = b.deliverables(ctx, tasks); err != nil {
+		return v, err
+	}
 	checks := make([]check, 0, len(tasks))
 	for _, t := range tasks {
 		checks = append(checks, f.check(t))
@@ -166,7 +168,7 @@ func (b *Board) buildArchive(ctx context.Context, v url.Values) (archiveView, er
 	if err != nil {
 		return archiveView{}, err
 	}
-	f, err := b.facts(ctx)
+	f, err := b.facts(ctx, tasks)
 	if err != nil {
 		return archiveView{}, err
 	}

@@ -22,11 +22,12 @@ type needsView struct {
 	Cleared      string
 	Summary      string
 	ClearedToday int
+	workerSum    uint64
 }
 
 var clearedKinds = []string{"decision.answered", "report.acked", "supervisor.keys", "attempt.keys", "attempt.cleaned", "gc.removed"}
 
-func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView) (needsView, error) {
+func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, error) {
 	v := needsView{supervisorView: sv}
 	counts, err := b.st.CountTasks(ctx)
 	if err != nil {
@@ -70,6 +71,7 @@ func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView) (nee
 	if err != nil {
 		return v, err
 	}
+	v.workerSum = screenSum(workers)
 	for _, w := range workers {
 		add(w)
 	}
@@ -98,7 +100,7 @@ func (b *Board) buildNeeds(ctx context.Context, f facts, sv supervisorView) (nee
 		add(waiting{Kind: "decision", Ref: state.DecisionRef(d.ID), Title: d.Headline(), Task: t, Decision: &d})
 	}
 	total += asked - len(decisions)
-	failures, err := b.failures(ctx, f)
+	failures, err := b.failures(ctx)
 	if err != nil {
 		return v, err
 	}

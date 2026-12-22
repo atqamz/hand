@@ -1970,7 +1970,7 @@ func (a *App) pollOnce(gen, tick int) {
 	model, fleet, screen, ref := a.Model, a.Fleet.ID, a.Screen, a.Ref
 	load := a.loadID
 	key := pollScreenID(screen, ref)
-	since := PollCursors{Worker: slices.ContainsFunc(a.Status.Needs.Items, func(n Need) bool { return n.Kind == "worker" })}
+	since := PollCursors{Worker: !a.Status.Screens && slices.ContainsFunc(a.Status.Needs.Items, func(n Need) bool { return n.Kind == "worker" })}
 	cursors := [4]*ReadCursor{&since.Status, &since.Screen, &since.Timeline, &since.Tasks}
 	held := [4]string{a.pollStatus, "", a.pollTimeline, a.pollTasks}
 	if a.pollScreenFor == key {

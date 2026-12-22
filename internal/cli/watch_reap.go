@@ -17,6 +17,8 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
+var reapRemoved = func() {}
+
 func (w *watcher) reapWorktrees(ctx context.Context) {
 	day := w.r.env.Now().UTC().Format(snapshotLayout)
 	if done, _ := w.reaped.Load().(string); day == done || !w.reapBusy.CompareAndSwap(false, true) {
@@ -97,7 +99,8 @@ func (w *watcher) reapScratch(ctx context.Context, window time.Duration) {
 	for _, d := range removed {
 		bytes += d.bytes
 	}
-	if err := w.st.GcRemoved(ctx, fmt.Sprintf("%d scratch folder(s), %d bytes removed", len(removed), bytes)); err != nil && ctx.Err() == nil {
+	reapRemoved()
+	if err := w.st.GcRemoved(context.WithoutCancel(ctx), fmt.Sprintf("%d scratch folder(s), %d bytes removed", len(removed), bytes)); err != nil {
 		w.say("scratch sweep: " + err.Error())
 	}
 }
@@ -168,11 +171,12 @@ func (w *watcher) reapRemove(ctx context.Context, c luvus.Client, a state.Attemp
 	for _, warn := range warns {
 		w.say(state.AttemptRef(a.ID) + ": " + warn)
 	}
+	reapRemoved()
 	after := strconv.Itoa(int(window/(24*time.Hour))) + "d"
 	if ign.files > 0 {
 		after += "; " + strconv.Itoa(ign.files) + " ignored file(s), " + retention.Size(ign.bytes) + " removed"
 	}
-	if _, err := w.st.CleanAttemptAfter(ctx, a.ID, after); err != nil {
+	if _, err := w.st.CleanAttemptAfter(context.WithoutCancel(ctx), a.ID, after); err != nil {
 		return err
 	}
 	w.say("removed the worktree of " + state.AttemptRef(a.ID) + " after " + after)
