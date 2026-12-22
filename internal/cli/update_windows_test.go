@@ -26,16 +26,24 @@ func TestAStopReturnsWithOnlyTheProcessesItLeavesStillAlive(t *testing.T) {
 			}
 			pid := cmd.Process.Pid
 			t.Cleanup(func() { _ = cmd.Process.Kill() })
-			var kids []victim
+			var kid member
 			deadline := time.Now().Add(10 * time.Second)
-			for len(kids) == 0 && time.Now().Before(deadline) {
-				kids, _ = descendants(uint32(pid))
+			for kid.pid == 0 && time.Now().Before(deadline) {
+				if root, ok := (winProcesses{}).pin(uint32(pid)); ok {
+					tree, _ := growTree(winProcesses{}, []member{root})
+					if len(tree) > 1 {
+						kid = tree[1]
+					}
+					for _, m := range tree {
+						m.release()
+					}
+				}
 				time.Sleep(50 * time.Millisecond)
 			}
-			if len(kids) == 0 {
+			if kid.pid == 0 {
 				t.Fatal("no child process started")
 			}
-			t.Cleanup(func() { terminate(kids[0].pid, kids[0].marker) })
+			t.Cleanup(func() { terminate(kid.pid, kid.marker) })
 			marker, err := luvus.ProcStartMarker(pid)
 			if err != nil {
 				t.Fatal(err)
@@ -46,8 +54,8 @@ func TestAStopReturnsWithOnlyTheProcessesItLeavesStillAlive(t *testing.T) {
 			if rootAlive(pid, marker) {
 				t.Fatalf("process %d survived", pid)
 			}
-			if left := rootAlive(int(kids[0].pid), kids[0].marker); left != c.childLeft {
-				t.Fatalf("child %s alive = %v, want %v", strconv.Itoa(int(kids[0].pid)), left, c.childLeft)
+			if left := rootAlive(int(kid.pid), kid.marker); left != c.childLeft {
+				t.Fatalf("child %s alive = %v, want %v", strconv.Itoa(int(kid.pid)), left, c.childLeft)
 			}
 		})
 	}
