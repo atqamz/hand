@@ -25,6 +25,7 @@ type version struct {
 	note        string
 	context     transcript.Status
 	workers     int
+	screens     uint64
 	signals     uint64
 	unread      uint64
 	alerts      int64
@@ -234,7 +235,12 @@ func (b *Board) version(ctx context.Context) (version, error) {
 		_, _ = fmt.Fprintf(h, "%d\x00%d\x00%s", id, e.Seq, e.Kind)
 		v.signals += h.Sum64()
 	}
-	workers, err := b.workers(ctx, live, signals, ok && sup.Status == state.AttemptRunning, false)
+	workers, err := b.workers(ctx, live, signals, ok && sup.Status == state.AttemptRunning, true)
 	v.workers = len(workers)
+	screens := fnv.New64a()
+	for _, w := range workers {
+		_, _ = fmt.Fprintf(screens, "%s\x00%d\x00%s\x00%s\x00", w.Ref, w.Revision, w.Digest, w.Screen)
+	}
+	v.screens = screens.Sum64()
 	return v, err
 }

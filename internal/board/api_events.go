@@ -136,6 +136,7 @@ func (b *Board) apiEvents(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
+		v.screens = 0
 		changed := !s.started || v != last
 		if changed || s.workerBlocked() && time.Since(s.built) >= b.o.Beat {
 			var outs []apiOut

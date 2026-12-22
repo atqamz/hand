@@ -221,6 +221,7 @@ func boardChecks(t *testing.T, b *box, m made) {
 	check(t, at(data, "supervisor") != nil || at(data, "pill") != nil, "status carries the supervisor's state")
 	limits, isList := at(data, "limits").([]any)
 	check(t, isList && len(limits) == 0, "status carries an empty list of usage limits")
+	equal(t, at(data, "screens_in_cursor"), true, "the status cursor covers worker screens")
 	not := host.get(t, fb.api("/status?since="+cursor))
 	equal(t, []any{not.status, not.body, not.header.Get("X-Hand-Cursor")}, []any{304, "", cursor}, "the same cursor is not modified")
 	refused(t, host.get(t, fb.api("/status?since=junk")), 400, "bad_cursor", "a cursor the board did not issue is refused")

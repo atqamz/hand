@@ -199,6 +199,7 @@ type Status struct {
 	Tasks        TaskCounts  `json:"tasks"`
 	Projects     int         `json:"projects"`
 	Limits       []Limit     `json:"limits,omitempty"`
+	Screens      bool        `json:"screens_in_cursor,omitempty"`
 }
 
 type Limit struct {

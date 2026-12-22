@@ -285,6 +285,7 @@ type APIStatus struct {
 	Tasks        APITaskCounts  `json:"tasks"`
 	Projects     int            `json:"projects"`
 	Limits       []APILimit     `json:"limits"`
+	Screens      bool           `json:"screens_in_cursor"`
 }
 
 type APILimit struct {
@@ -1687,7 +1688,7 @@ func (b *Board) apiMethod(w http.ResponseWriter, r *http.Request) {
 
 func (b *Board) apiStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	f, cursor, ok := b.apiRead(w, r)
+	f, cursor, ok := b.apiReadVersion(w, r, true)
 	if !ok {
 		return
 	}
@@ -1911,7 +1912,13 @@ func (b *Board) apiAttempt(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
-	if _, err := b.st.Attempt(ctx, id); err != nil {
+	seq, err := b.st.LastEventSeq(ctx)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	a, err := b.st.Attempt(ctx, id)
+	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
@@ -1919,12 +1926,30 @@ func (b *Board) apiAttempt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := b.apiAttemptData(ctx, id)
+	live, err := b.attemptLive(ctx, a)
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
-	b.apiOK(w, f, since, data)
+	raw, err := json.Marshal([]any{live.Duration, apiDeliverables(live.Delivered), apiTranscript(live.Transcript), live.Dirty})
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	sum := fnv.New64a()
+	_, _ = fmt.Fprintf(sum, "%s\x00%s\x00%d\x00%d\x00%s", f.Name, r.URL.Path, b.boot, seq, raw)
+	cursor := b.apiEncodeCursor(f.ID, sum.Sum64())
+	if since == cursor {
+		w.Header().Set("X-Hand-Cursor", cursor)
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	data, err := b.apiAttemptDetail(ctx, a, live)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	b.apiRespond(w, f, cursor, data)
 }
 
 func (b *Board) apiDecision(w http.ResponseWriter, r *http.Request) {
@@ -2021,6 +2046,10 @@ func (b *Board) apiOK(w http.ResponseWriter, f state.Fleet, since string, data a
 }
 
 func (b *Board) apiRead(w http.ResponseWriter, r *http.Request) (state.Fleet, string, bool) {
+	return b.apiReadVersion(w, r, false)
+}
+
+func (b *Board) apiReadVersion(w http.ResponseWriter, r *http.Request, screens bool) (state.Fleet, string, bool) {
 	f, since, ok := b.apiSince(w, r)
 	if !ok {
 		return f, "", false
@@ -2029,6 +2058,9 @@ func (b *Board) apiRead(w http.ResponseWriter, r *http.Request) (state.Fleet, st
 	if err != nil {
 		b.apiFailErr(w, err)
 		return f, "", false
+	}
+	if !screens {
+		v.screens = 0
 	}
 	q := r.URL.Query()
 	q.Del("since")
@@ -2170,6 +2202,7 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 		return APIStatus{}, err
 	}
 	out := APIStatus{
+		Screens:      true,
 		Supervisor:   apiSupervisor(sv, pressed),
 		AgentState:   sv.AgentState,
 		ComposerHint: sv.ComposerHint,
@@ -2408,7 +2441,19 @@ func (b *Board) apiTaskData(ctx context.Context, id int64) (APITaskDetail, error
 }
 
 func (b *Board) apiAttemptData(ctx context.Context, id int64) (APIAttemptDetail, error) {
-	v, err := b.buildAttempt(ctx, id)
+	a, err := b.st.Attempt(ctx, id)
+	if err != nil {
+		return APIAttemptDetail{}, err
+	}
+	live, err := b.attemptLive(ctx, a)
+	if err != nil {
+		return APIAttemptDetail{}, err
+	}
+	return b.apiAttemptDetail(ctx, a, live)
+}
+
+func (b *Board) apiAttemptDetail(ctx context.Context, a state.Attempt, live attemptLive) (APIAttemptDetail, error) {
+	v, err := b.buildAttempt(ctx, a, live)
 	if err != nil {
 		return APIAttemptDetail{}, err
 	}
@@ -2421,24 +2466,17 @@ func (b *Board) apiAttemptData(ctx context.Context, id int64) (APIAttemptDetail,
 		Duration:    v.Duration,
 		Reports:     make([]APIReport, 0, len(v.Reports)),
 		Events:      make([]APIEvent, 0, len(v.Events)),
-		Delivered:   make([]APIDeliverable, 0, len(v.Delivered)),
+		Delivered:   apiDeliverables(v.Delivered),
 		MoreReports: v.MoreReports,
 		MoreEvents:  v.MoreEvents,
 		Transcript:  apiTranscript(v.Transcript),
+		Dirty:       live.Dirty,
 	}
 	for _, r := range v.Reports {
 		out.Reports = append(out.Reports, apiReport(r))
 	}
 	for _, e := range v.Events {
 		out.Events = append(out.Events, apiEvent(e))
-	}
-	for _, d := range v.Delivered {
-		out.Delivered = append(out.Delivered, apiDeliverable(d))
-	}
-	if a := v.Attempt; b.o.Dirty != nil && a.Kept != "" && a.CleanedAt == "" && !a.Live() {
-		if lines, err := b.o.Dirty(ctx, id); err == nil {
-			out.Dirty = apiDirty(lines)
-		}
 	}
 	return out, nil
 }
@@ -2891,6 +2929,14 @@ func apiDeliverable(d Deliverable) APIDeliverable {
 		d.Ref = base(d.Ref)
 	}
 	return APIDeliverable{Ref: d.Ref, Kind: d.Kind, Href: d.Href}
+}
+
+func apiDeliverables(ds []Deliverable) []APIDeliverable {
+	out := make([]APIDeliverable, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, apiDeliverable(d))
+	}
+	return out
 }
 
 func apiWaits(t state.Timer) APIWaits {

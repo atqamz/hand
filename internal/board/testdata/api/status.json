@@ -4,7 +4,7 @@
     "id": "f00000000e0aa",
     "name": "golden"
   },
-  "cursor": "ZjAwMDAwMDAwZTBhYQA4MzgyZWZiNTIwMGU3OGQy.jDmDbiEKN-jCUS-tIXVczg",
+  "cursor": "ZjAwMDAwMDAwZTBhYQA3ZmI1MWJiOWIzNzBkYTg5.JJ3Wym_cff9kACRKUkjU5g",
   "generated_at": "2026-11-01T05:00:00Z",
   "data": {
     "supervisor": {
@@ -101,7 +101,8 @@
       "abandoned": 0
     },
     "projects": 1,
-    "limits": []
+    "limits": [],
+    "screens_in_cursor": true
   }
 }
 

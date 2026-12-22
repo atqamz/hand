@@ -46,11 +46,11 @@ Responses are `application/json; charset=utf-8`, `Cache-Control: no-store`, and 
 
 ## The change cursor
 
-`cursor` is opaque: a client stores it and sends it back as `?since=`. For `status`, `timeline`, `tasks`, `projects`, a task, a decision and a report it encodes the fleet and a signed fingerprint of the fleet's name, the path and query, and the board's version: the last event, the pending operator messages, the last alert, the supervisor's pane, transcript and worker signals, the Old files warning, whether each file under the fleet folder that a deliverable links to exists and what kind it is, and the size of each inbox image, and the board's local date, so the cursor changes at the board's midnight and `needs.cleared_today` does not stay stale, and the delivered, unanswered, unrecorded inputs still inside the supervisor's unread grace, so the cursor changes when the grace ends and the timeline drops them. After a board restart the first poll with an older cursor answers `200`. The board computes that version once per tick for all its clients and does not build the data to answer a poll, so a change reaches a poll within a couple of seconds (at once after a write made through the board). `phone` fingerprints its data with each code and link replaced by a keyed digest. A session, an attempt, a links answer, the alerts and an action's answer fingerprint their `data` instead, because an attempt's duration and transcript change without a board version change. A cursor is not a timestamp and not just an event sequence. The signature is keyed by the board, so a cursor it never issued is rejected even when its fleet and fingerprint look well formed.
+`cursor` is opaque: a client stores it and sends it back as `?since=`. For `status`, `timeline`, `tasks`, `projects`, a task, a decision and a report it encodes the fleet and a signed fingerprint of the fleet's name, the path and query, and the board's version: the last event, the pending operator messages, the last alert, the supervisor's pane, transcript and worker signals, the Old files warning, whether each file under the fleet folder that a deliverable links to exists and what kind it is, and the size of each inbox image, and the board's local date, so the cursor changes at the board's midnight and `needs.cleared_today` does not stay stale, and the delivered, unanswered, unrecorded inputs still inside the supervisor's unread grace, so the cursor changes when the grace ends and the timeline drops them. After a board restart the first poll with an older cursor answers `200`. The board computes that version once per tick for all its clients and does not build the data to answer a poll, so a change reaches a poll within a couple of seconds (at once after a write made through the board). The `status` cursor also covers the revision, digest and lines of each blocked worker's screen; no other cursor moves with a worker's screen. An attempt's cursor is built from its inputs instead, before the board builds the answer: the fleet's name and the path, the board's start, the last event, the duration it prints, the delivered files and their links, a copilot worker's transcript and, for a kept worktree, its `dirty` list (read with `git status` on each poll). `phone` fingerprints its data with each code and link replaced by a keyed digest. A session, a links answer, the alerts and an action's answer fingerprint their `data` instead. A cursor is not a timestamp and not just an event sequence. The signature is keyed by the board, so a cursor it never issued is rejected even when its fleet and fingerprint look well formed.
 
 - No `?since=`: always `200` with the full data.
 - `?since=` equal to the cursor the board computes now: `304 Not Modified`, an empty body, and the current value in `X-Hand-Cursor`. Poll that first: for the reads above it costs no build and no body.
-- `?since=` from before any change to that data: `200` with the new data and a new cursor. A worker's screen is not in the status cursor, so a conditional read of `status` does not see a worker's screen-only change: a client that refreshes a worker item reads without `since`.
+- `?since=` from before any change to that data: `200` with the new data and a new cursor. A board whose `Status.data` has no `screens_in_cursor` leaves a worker's screen out of the status cursor, so a client that refreshes a worker item from it reads `status` without `since`.
 - A cursor this board did not issue (another fleet, a typo, a truncated value): `400` with `bad_cursor`.
 
 Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client may use it instead of reading the envelope. `fleets` and `meta` belong to no fleet, take no `?since=` and carry no cursor.
@@ -147,9 +147,12 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
   },
   "tasks": {"active": 3, "inbox": 3, "done": 0, "abandoned": 0},
   "projects": 1,
-  "limits": []
+  "limits": [],
+  "screens_in_cursor": true
 }
 ```
+
+`screens_in_cursor` says that the status cursor covers a blocked worker's screen, so a conditional read is enough while one is shown.
 
 `limits` lists the usage limits that are active (see [Usage limit](vocabulary.md#usage-limit)), empty when none is: each has `harness`, `provider`, `since` (RFC 3339 UTC), `until` (RFC 3339 UTC, absent for `reset unknown`) and `stopped`, the refs of the live attempts and supervisor it stopped. A client that draws it shows the reset time in the viewer's zone.
 
