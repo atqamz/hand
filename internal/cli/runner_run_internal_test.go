@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -83,8 +84,14 @@ func TestARunnerNeverRunsAnOrderTwiceNorResendsAnInterruptedSend(t *testing.T) {
 	if err != nil || len(items) != 2 || items[0].Kind != "ended" || items[1].Status != state.AttemptFailed {
 		t.Fatalf("items after a refused start = %+v, %v", items, err)
 	}
-	long, err := fitAnswer(runnerpkg.Answer{Output: strings.Repeat("é", state.MaxOrderAnswer) + "last line"})
-	if err != nil || len(long) > state.MaxOrderAnswer || !strings.Contains(string(long), "last line") || strings.Contains(string(long), `\ufffd`) {
-		t.Fatalf("answer of a long screen = %d bytes, %v", len(long), err)
+	for _, screen := range []string{strings.Repeat("é", state.MaxOrderAnswer), strings.Repeat("a", state.MaxOrderAnswer-25)} {
+		long, err := fitAnswer(runnerpkg.Answer{Output: screen + "last line"})
+		if err != nil || !strings.Contains(string(long), "last line") || strings.Contains(string(long), `\ufffd`) {
+			t.Fatalf("answer of a long screen = %d bytes, %v", len(long), err)
+		}
+		sent, err := json.Marshal(map[string]json.RawMessage{"result": long})
+		if err != nil || len(sent) > state.MaxOrderAnswer {
+			t.Fatalf("the request with a long answer = %d bytes, over the host's limit, %v", len(sent), err)
+		}
 	}
 }

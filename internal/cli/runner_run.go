@@ -196,7 +196,7 @@ func (c *runnerCache) Order(ctx context.Context, id int64, created, kind string,
 func fitAnswer(a runnerpkg.Answer) ([]byte, error) {
 	for {
 		b, err := json.Marshal(a)
-		if err != nil || len(b) <= state.MaxOrderAnswer {
+		if err != nil || len(b) <= state.MaxOrderAnswer-len(`{"result":}`) {
 			return b, err
 		}
 		long := &a.Output
