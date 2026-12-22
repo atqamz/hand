@@ -45,7 +45,7 @@ while IFS= read -r -d '' file; do
     *) go=true ;;
   esac
   case "$file" in
-    android/* | iroh/* | .github/* | docs/companion-vectors.json | docs/tokens.json | go.mod | internal/cifilter/*) android=true ;;
+    android/* | iroh/* | .github/* | docs/companion-vectors.json | docs/picture-vectors.json | docs/tokens.json | go.mod | internal/cifilter/*) android=true ;;
   esac
   case "$file" in
     .github/workflows/* | .github/actions/* | go.mod) workflows=true ;;

@@ -30,9 +30,9 @@ var (
 	declared     = regexp.MustCompile(`steps\.diff\.outputs\.(\w+)`)
 	localUses    = regexp.MustCompile(`uses:\s+\./(\S+)`)
 	workingDir   = regexp.MustCompile(`working-directory:\s+(\S+)`)
-	goTest       = regexp.MustCompile(`\bgo test\b([^\n]*)`)
+	goTest       = regexp.MustCompile(`\bgo (?:test|list)\b([^\n]*)`)
 	runFlag      = regexp.MustCompile(`\s-run[ =]('[^']*'|"[^"]*"|\S+)`)
-	pathToken    = regexp.MustCompile(`[\w./-]+`)
+	pathToken    = regexp.MustCompile(`[\w./-]+\*?`)
 	quoted       = regexp.MustCompile(`"([^"\n]*\.\./[^"\n]*)"`)
 	yamlComment  = regexp.MustCompile(`(?m)^\s*#.*$`)
 	slashComment = regexp.MustCompile(`(?m)^\s*//.*$`)
@@ -95,14 +95,24 @@ func (r repo) commands(output, from, text string, bases []string, seen map[strin
 		if script && !strings.Contains(token, "/") {
 			continue
 		}
-		file := r.named(token, bases)
+		if dir, ok := strings.CutSuffix(token, "/*"); ok && strings.Trim(dir, "./") != "" {
+			for _, base := range bases {
+				for _, file := range r.under(path.Join(base, dir)) {
+					r.need(output, file, "in a folder "+from+" globs")
+				}
+			}
+		}
+		file := r.named(strings.TrimSuffix(token, "*"), bases)
 		if file == "" || seen[file] {
 			continue
 		}
 		seen[file] = true
 		r.need(output, file, "named in "+from)
 		switch path.Ext(file) {
-		case ".sh", ".ps1", ".py":
+		case ".ps1":
+			text := strings.ReplaceAll(r.read(file), `\`, "/")
+			r.commands(output, file, yamlComment.ReplaceAllString(text, ""), append([]string{path.Dir(file)}, bases...), seen)
+		case ".sh", ".py":
 			r.commands(output, file, yamlComment.ReplaceAllString(r.read(file), ""), append([]string{path.Dir(file)}, bases...), seen)
 		case ".mjs", ".js":
 			r.commands(output, file, slashComment.ReplaceAllString(r.read(file), ""), append([]string{path.Dir(file)}, bases...), seen)
@@ -252,8 +262,12 @@ func (r repo) sourceReads(output, file string) {
 	for crate != "." && !r.files[path.Join(crate, "Cargo.toml")] {
 		crate = path.Dir(crate)
 	}
+	module := path.Dir(file)
+	for module != "." && !r.files[path.Join(module, "build.gradle.kts")] {
+		module = path.Dir(module)
+	}
 	for _, m := range quoted.FindAllStringSubmatch(r.read(file), -1) {
-		for _, base := range []string{path.Dir(file), crate} {
+		for _, base := range []string{path.Dir(file), crate, module} {
 			if p := path.Join(base, m[1]); r.files[p] {
 				r.need(output, p, "read by "+file)
 			}
@@ -295,6 +309,7 @@ func (r repo) triggers(files []string) map[need]bool {
 mktemp() { echo "$kept"; }; rm() { :; }
 git() { case $1 in ls-files) printf '%s\0' "$file" ;; *) return 1 ;; esac; }
 for file; do echo "file=$file"; ( . ` + filter + ` ); done`
+	r.read(filter)
 	chunks := slices.Collect(slices.Chunk(files, len(files)/runtime.NumCPU()+1))
 	outs := make([][]byte, len(chunks))
 	errs := make([]error, len(chunks))
@@ -332,11 +347,13 @@ func TestEveryFileACIJobReadsTriggersIt(t *testing.T) {
 	}
 	out, err := exec.Command("git", "-C", root, "ls-files", "-z").Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("git ls-files: %v; run this test in a git checkout", err)
 	}
 	r := repo{t: t, files: map[string]bool{}, needs: map[need]string{}, parsed: map[string]*ast.File{}, cached: map[string][]string{}}
 	for _, f := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
-		r.files[f] = true
+		if _, err := os.Lstat(path.Join(root, f)); err == nil {
+			r.files[f] = true
+		}
 	}
 
 	_, jobs, ok := strings.Cut(yamlComment.ReplaceAllString(r.read(workflow), ""), "\njobs:\n")
@@ -374,6 +391,6 @@ func TestEveryFileACIJobReadsTriggersIt(t *testing.T) {
 	}
 	slices.Sort(missing)
 	for _, m := range missing {
-		t.Errorf("%s does not set %s", filter, m)
+		t.Errorf("%s does not set %s; add the file to that case there, or reword the string if the job does not read it", filter, m)
 	}
 }
