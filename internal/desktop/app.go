@@ -927,7 +927,13 @@ func (a *App) refreshPageReport(ref string) {
 	model, fleet, gen := a.Model, a.Fleet.ID, a.pageTargetGen
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	apply := func(r Report, err error) {
-		if a.Fleet.ID != fleet || a.pageReport != ref || a.pageTargetGen != gen || err != nil {
+		if a.Fleet.ID != fleet || a.pageReport != ref || a.pageTargetGen != gen {
+			return
+		}
+		if err != nil {
+			if a.pageTargetNeed == pageTargetOwedAfterLoad {
+				a.pageTargetNeed = pageTargetOwed
+			}
 			return
 		}
 		a.pageTarget, a.pageTargetOK, a.pageTargetNeed = r, true, pageTargetSettled
