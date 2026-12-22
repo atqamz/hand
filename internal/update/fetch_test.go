@@ -52,6 +52,7 @@ func TestMain(m *testing.M) {
 		fmt.Println("luvus " + fakebin.Params()["version"])
 		return 0
 	}})
+	_ = os.Unsetenv("HAND_HOME")
 	os.Exit(testtmp.Run(m))
 }
 

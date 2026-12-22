@@ -23,6 +23,7 @@ func TestMain(m *testing.M) {
 	base := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
 	if base != "hand" {
 		time.Local = time.UTC
+		_ = os.Unsetenv("HAND_HOME")
 		os.Exit(testtmp.Run(m))
 	}
 	if verb := os.Getenv("FAKE_HAND_FAIL_VERB"); verb == "" || slices.Contains(os.Args[1:], verb) {

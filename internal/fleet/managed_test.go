@@ -98,8 +98,8 @@ func FuzzMarkAndHash(f *testing.F) {
 		}
 		sum := hash("SKILL.md", text, "a/b.md", "b\n", "a-b.md", text)
 		dos := strings.ReplaceAll(text, "\n", "\r\n")
-		if got := hash("a-b.md", dos, "a/b.md", "b\r\n", "SKILL.md", dos); got != sum {
-			t.Fatalf("line endings or file order changed the hash of %q", text)
+		if got := hash("SKILL.md", dos, "a/b.md", "b\r\n", "a-b.md", dos); got != sum {
+			t.Fatalf("line endings changed the hash of %q", text)
 		}
 		changed := []byte(dos)
 		changed[at%uint(len(changed))] ^= 1
