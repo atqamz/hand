@@ -713,7 +713,8 @@ type trustScreen struct {
 	toYes     string
 	folder    string
 	repoNote  string
-	wraps     bool
+	repoRows  []string
+	wide      []string
 	boxed     bool
 	below     bool
 }
@@ -730,6 +731,16 @@ var trustScreens = map[string][]trustScreen{
 		noCursor:  "❯ No, exit",
 		toYes:     "down",
 		folder:    "Accessing workspace:",
+		repoRows:  []string{"This folder is part of the repository at:", "Trust the whole repository:", "Trust repo and home folder:"},
+		wide:      []string{"This repository holds your home folder", "Trust repo and home folder:"},
+	}, {
+		question:  "Trust this repository and your home folder?",
+		yesCursor: "❯ Yes, I trust this repository and my home folder",
+		noCursor:  "❯ No, exit",
+		toYes:     "down",
+		repoNote:  "Opened from",
+		wide:      []string{"home folder"},
+		below:     true,
 	}, {
 		question:  "Trust this repository?",
 		yesCursor: "❯ Yes, I trust this repository",
@@ -751,7 +762,6 @@ var trustScreens = map[string][]trustScreen{
 		toYes:     "up",
 		folder:    "Folder access",
 		repoNote:  "Note:",
-		wraps:     true,
 	}, {
 		question:  "Do you trust the contents of this directory?",
 		yesCursor: "› 1. Yes, continue",
@@ -759,7 +769,6 @@ var trustScreens = map[string][]trustScreen{
 		toYes:     "up",
 		folder:    "> You are in",
 		repoNote:  "Note:",
-		wraps:     true,
 	}},
 	"copilot": {{
 		question:  "Do you trust the files in this folder?",
@@ -767,7 +776,6 @@ var trustScreens = map[string][]trustScreen{
 		noCursor:  "3. No (Esc)",
 		toYes:     "up",
 		folder:    "Confirm folder trust",
-		wraps:     true,
 		boxed:     true,
 	}},
 }
@@ -798,7 +806,8 @@ func (s trustScreen) names(text string) (folder, repo string, noted bool) {
 		folder, repo = s.pathsBelow(text)
 		return folder, repo, s.repoNote != ""
 	}
-	text = unwrap(text)
+	all := trimmedRows(text)
+	text = all
 	i := strings.Index(text, s.folder)
 	if i < 0 {
 		return "", "", false
@@ -821,6 +830,10 @@ func (s trustScreen) names(text string) (folder, repo string, noted bool) {
 			}
 			repo = strings.TrimSpace(repo)
 		}
+	}
+	if s.repoRows != nil {
+		repo, noted = rowsUnder(all, s.repoRows)
+		noted = noted || strings.Contains(all, "and its repository")
 	}
 	return strings.TrimSpace(text[:end]), repo, noted
 }
@@ -851,19 +864,31 @@ func (s trustScreen) pathsBelow(text string) (folder, repo string) {
 	return folder, repo
 }
 
-func (s trustScreen) same(shown, want string) bool {
-	if s.below {
-		return sameRows(canonPath(shown), canonPath(want))
+func rowsUnder(screen string, headings []string) (path string, found bool) {
+	var rows []string
+	for _, line := range strings.Split(screen, "\n") {
+		switch {
+		case !found:
+			found = slices.Contains(headings, line)
+			continue
+		case strings.HasPrefix(line, "Saying yes"), strings.Contains(line, "No, exit"), strings.Contains(line, "Yes, I trust"):
+			return strings.Join(rows, "\n"), true
+		}
+		rows = append(rows, strings.TrimSpace(strings.TrimPrefix(line, "│")))
 	}
-	return samePath(shown, want) || (s.wraps && lostSpaces(canonPath(shown), canonPath(want)))
+	return "", found
+}
+
+func (s trustScreen) same(shown, want string) bool {
+	return sameRows(canonPath(shown), canonPath(want))
 }
 
 func (s trustScreen) hasYesRow(text string) bool {
 	return s.has(text, s.yesCursor) || s.has(text, strings.TrimLeft(s.yesCursor, "›❯> "))
 }
 
-func (s trustScreen) alsoProject() string {
-	if s.repoNote == "" {
+func (s trustScreen) alsoProject(repository bool) string {
+	if s.repoNote == "" && !repository {
 		return ""
 	}
 	return " or project"
@@ -893,19 +918,6 @@ func sameRows(shown, want string) bool {
 		want = rest
 	}
 	return want == ""
-}
-
-func lostSpaces(shown, want string) bool {
-	i := 0
-	for j := 0; j < len(want); j++ {
-		switch {
-		case i < len(shown) && shown[i] == want[j]:
-			i++
-		case want[j] != ' ':
-			return false
-		}
-	}
-	return i == len(shown)
 }
 
 func acceptTrust(ctx context.Context, c luvus.Client, harness, pane, terminalID, worktree string, repos []string) (trust, note string, pressed []string, saved string) {
@@ -938,8 +950,11 @@ func acceptTrust(ctx context.Context, c luvus.Client, harness, pane, terminalID,
 		case ready:
 			folder, shown, noted := screen.names(s.Text)
 			matched := slices.IndexFunc(repos, func(r string) bool { return screen.same(shown, r) })
-			if !screen.same(folder, worktree) || (noted && matched < 0) {
-				return "not pressed", harness + " asks to trust a folder that is not its worktree" + screen.alsoProject() + "; check the screen", pressed, ""
+			own := screen.same(folder, worktree)
+			all := spacedRows(s.Text)
+			wide := slices.ContainsFunc(screen.wide, func(w string) bool { return strings.Contains(all, w) })
+			if wide || !own || (noted && matched < 0) {
+				return "not pressed", screen.refusal(harness, len(repos) == 0, noted, wide), pressed, ""
 			}
 			key := "enter"
 			if onNo {
@@ -952,9 +967,9 @@ func acceptTrust(ctx context.Context, c luvus.Client, harness, pane, terminalID,
 				retried = false
 				continue
 			case err == nil && trustCleared(ctx, c, pane, screen, tick.C):
-				return "accepted", "", append(pressed, key), savedTrust(harness, screen, worktree, repos, matched, true)
+				return "accepted", "", append(pressed, key), savedTrust(harness, screen, s.Text, worktree, repos, matched, true)
 			case err == nil:
-				return "accepted", harness + " trust screen did not clear; check the screen", append(pressed, key), savedTrust(harness, screen, worktree, repos, matched, false)
+				return "accepted", harness + " trust screen did not clear; check the screen", append(pressed, key), savedTrust(harness, screen, s.Text, worktree, repos, matched, false)
 			case luvus.Code(err) != "content_revision_conflict" || retried:
 				return "not pressed", trustUnpressed(harness), pressed, ""
 			}
@@ -979,8 +994,12 @@ func acceptTrust(ctx context.Context, c luvus.Client, harness, pane, terminalID,
 	}
 }
 
-func savedTrust(harness string, s trustScreen, worktree string, repos []string, matched int, cleared bool) string {
-	if s.repoNote == "" || s.below {
+func savedTrust(harness string, s trustScreen, text, worktree string, repos []string, matched int, cleared bool) string {
+	file := "config.toml"
+	switch {
+	case harness == "claude" && !strings.Contains(spacedRows(text), "lasts for this session only"):
+		file = ".claude.json"
+	case harness != "codex":
 		return ""
 	}
 	root := "this folder"
@@ -988,9 +1007,21 @@ func savedTrust(harness string, s trustScreen, worktree string, repos []string, 
 		root = repos[matched]
 	}
 	if !cleared {
-		return harness + ` was sent Enter on "` + s.question + `" for folder ` + worktree + `, and the screen stayed; if it saved the trust, that is for ` + root + ` in its config.toml`
+		return harness + ` was sent Enter on "` + s.question + `" for folder ` + worktree + `, and the screen stayed; if it saved the trust, that is for ` + root + ` in its ` + file
 	}
-	return harness + ` accepted "` + s.question + `" for folder ` + worktree + `; it saves the trust for ` + root + ` in its config.toml`
+	return harness + ` accepted "` + s.question + `" for folder ` + worktree + `; it saves the trust for ` + root + ` in its ` + file
+}
+
+func (s trustScreen) refusal(harness string, supervisor, repository, wide bool) string {
+	switch {
+	case supervisor && repository:
+		return harness + " asks to trust the whole repository around the fleet home; Yes would trust all of it, and the operator decides"
+	case wide:
+		return harness + " asks for more trust than Hand may give; the operator decides"
+	case supervisor:
+		return harness + " asks to trust a folder that is not the fleet home; check the screen"
+	}
+	return harness + " asks to trust a folder that is not its worktree" + s.alsoProject(repository) + "; check the screen"
 }
 
 func missed(harness string, seen bool, pressed []string) (trust, note string, keys []string, saved string) {
@@ -1028,6 +1059,9 @@ func boxedFolder(screen, title string) string {
 		case !past:
 			past = strings.Contains(line, title)
 		case clean != "":
+			if began {
+				b.WriteString("\n")
+			}
 			b.WriteString(clean)
 			began = true
 		case began:
@@ -1037,13 +1071,17 @@ func boxedFolder(screen, title string) string {
 	return ""
 }
 
-func unwrap(screen string) string {
-	var b strings.Builder
+func trimmedRows(screen string) string {
+	var rows []string
 	for _, line := range strings.Split(screen, "\n") {
-		b.WriteString(strings.TrimSpace(line))
+		if line = strings.TrimSpace(line); line != "" {
+			rows = append(rows, line)
+		}
 	}
-	return b.String()
+	return strings.Join(rows, "\n")
 }
+
+func spacedRows(screen string) string { return strings.Join(strings.Fields(screen), " ") }
 
 func idle(ctx context.Context, c luvus.Client, pane string) bool {
 	ag, err := c.Explain(ctx, pane)

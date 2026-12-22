@@ -218,12 +218,12 @@ func TestCodexTrustScreenWithTheRepositoryNoteAfterTheQuestionIsStillChecked(t *
 	}
 }
 
-func TestCodexTrustScreenToleratesAWrappedAwaySpaceButNeverAnAddedOne(t *testing.T) {
+func TestCodexAndCopilotTrustScreensNeverTolerateADroppedOrAddedSpaceInARow(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ want, shown, trust string }{
-		"dropped":      {`C:\Users\a b\wt`, `C:\Users\ab\wt`, "accepted"},
+		"dropped":      {`C:\Users\a b\wt`, `C:\Users\ab\wt`, "not pressed"},
 		"kept":         {`C:\Users\a b\wt`, `C:\Users\a b\wt`, "accepted"},
-		"two, one":     {`C:\Users\a b c\wt`, `C:\Users\a bc\wt`, "accepted"},
+		"two, one":     {`C:\Users\a b c\wt`, `C:\Users\a bc\wt`, "not pressed"},
 		"added":        {`C:\Users\ab\wt`, `C:\Users\a b\wt`, "not pressed"},
 		"other letter": {`C:\Users\a b\wt`, `C:\Users\ac\wt`, "not pressed"},
 		"truncated":    {`C:\Users\a b\wt`, `C:\Users\a b\w`, "not pressed"},
@@ -237,6 +237,13 @@ func TestCodexTrustScreenToleratesAWrappedAwaySpaceButNeverAnAddedOne(t *testing
 				}
 			})
 		}
+		t.Run("copilot/"+name, func(t *testing.T) {
+			screen := copilotTrustScreen(c.shown, 120, 1)
+			run := runTrust(t, "copilot", c.want, nil, func(rt *fakeRuntime) { rt.screen, rt.afterScreen = screen, "❯\n" })
+			if run.trust != c.trust {
+				t.Fatalf("trust=%q keys=%q\n%s", run.trust, run.rt.keysSent(), screen)
+			}
+		})
 	}
 }
 
@@ -247,8 +254,9 @@ func TestCodexTrustScreenWithNoProjectOnlyAcceptsItsOwnFolder(t *testing.T) {
 		for name, root := range map[string]string{"with a note": `C:\Users\me`, "without": ""} {
 			screen := codexTrustScreen(old, 120, wt, root, false)
 			run := runCodexTrust(t, wt, nil, func(rt *fakeRuntime) { rt.screen, rt.afterScreen = screen, "› \n" })
-			if want := map[string]string{"with a note": "not pressed", "without": "accepted"}[name]; run.trust != want {
-				t.Fatalf("old=%v %s: trust=%q keys=%q", old, name, run.trust, run.rt.keysSent())
+			note := map[string]string{"with a note": "codex asks to trust the whole repository around the fleet home; Yes would trust all of it, and the operator decides", "without": ""}[name]
+			if want := map[string]string{"with a note": "not pressed", "without": "accepted"}[name]; run.trust != want || run.note != note {
+				t.Fatalf("old=%v %s: trust=%q note=%q keys=%q", old, name, run.trust, run.note, run.rt.keysSent())
 			}
 		}
 	}
@@ -486,5 +494,35 @@ func TestACodexResumeScreenIsReportedAsBlockedNotAsATrustFailure(t *testing.T) {
 	has(t, "send", h.ok("supervisor", "send", "--text", "hello"), "delivered: no", `why: "supervisor blocked: Working directory · Resume"`)
 	if got := rt.prompts(); len(got) != 0 {
 		t.Fatalf("typed into the resume screen: %q", got)
+	}
+}
+
+func TestCodexRealWrappedTrustScreensAreAccepted(t *testing.T) {
+	t.Parallel()
+	const (
+		double = "/two  spaces  between  words  and/some   three   spaces   too/and a path that is long enough to be wrapped twice over"
+		mixed  = "/one two/averyveryverylongfoldernamewithoutanyspacesatallthatcodexhastocutsomewhereinthemiddle/three four five six seven"
+		newRun = "/var/tmp/screens.57MFWo/t/he2e"
+		oldRun = "/var/tmp/screens.tLqFOv"
+	)
+	for name, tc := range map[string]struct {
+		file, worktree, repo, trust string
+	}{
+		"0.179.0, double spaces":            {"codex-0.179.0-trust-double.txt", newRun + "2716001597" + double + "/home of hand/worktrees/f16d040265292/t1-a1", newRun + "2716001597" + double + "/my project", "accepted"},
+		"0.179.0, a part cut mid-word":      {"codex-0.179.0-trust-mixed.txt", newRun + "3499627896" + mixed + "/home of hand/worktrees/f8280725463b1/t1-a1", newRun + "3499627896" + mixed + "/my project", "accepted"},
+		"0.155.1, double spaces":            {"codex-0.155.1-trust-double.txt", oldRun + "/h-double/worktrees/f714db431d94e/t1-a1", oldRun + "/t/he2e4140588999" + double + "/my project", "accepted"},
+		"0.155.1, a part cut mid-word":      {"codex-0.155.1-trust-mixed.txt", oldRun + "/h-mixed/worktrees/f863a4cbbd668/t1-a1", oldRun + "/t/he2e1475083561" + mixed + "/my project", "accepted"},
+		"a repository with one space added": {"codex-0.179.0-trust-mixed.txt", newRun + "3499627896" + mixed + "/home of hand/worktrees/f8280725463b1/t1-a1", newRun + "3499627896" + mixed + "/my pro ject", "not pressed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			screen, err := os.ReadFile(filepath.Join("..", "harness", "testdata", tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := runCodexTrust(t, tc.worktree, []string{tc.repo}, func(rt *fakeRuntime) { rt.screen, rt.keyScreens = string(screen), []string{"\n"} })
+			if run.trust != tc.trust {
+				t.Fatalf("trust=%q note=%q keys=%q\n%s", run.trust, run.note, run.keys, screen)
+			}
+		})
 	}
 }

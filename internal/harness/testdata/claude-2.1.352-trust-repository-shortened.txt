@@ -1,0 +1,19 @@
+────────────────────────────────────────────────────────────────────────────────
+ Accessing workspace:
+ /var/tmp/screens.QyQp3V/t/he2e2059377314/shm/worktrees/f7e2344da4d88/t1-a1
+ Quick safety check: Is this a project you created or one you trust? (Like your
+ own code, a well-known open source project, or work from your team). If not,
+ take a moment to review what's in this folder first.
+ Claude Code'll be able to read, edit, and execute files here.
+ Files here can run code and change settings without asking. Security guide
+ This folder is part of the repository at:
+ │ [+29 chars] …e2059377314/プロジェクト my app/é
+ │ ü/longlonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglonglo
+ │ nglonglonglonglonglonglonglonglonglonglonglong end/of it
+ Saying yes trusts that whole repository, including anything added there later,
+ and its settings can run commands.
+
+ ❯ No, exit
+   Yes, I trust this folder and its repository
+
+ enter to confirm · esc to cancel

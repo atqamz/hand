@@ -58,6 +58,7 @@ type runner struct {
 	warnMu     sync.Mutex
 	warns      []string
 	noteLost   string
+	trust      trustReport
 	caller     string
 	generation string
 	genMu      sync.Mutex

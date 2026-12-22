@@ -1,0 +1,23 @@
+ Accessing workspace:
+ /var/tmp/screens.QyQp3V/t/he2e451527541/shm/worktrees/f3eeeefde797e/t1-a1
+ Quick safety check: Is this a project you created or one you trust? (Like your
+ own code, a well-known open source project, or work from your team). If not,
+ take a moment to review what's in this folder first.
+ Claude Code'll be able to read, edit, and execute files here.
+ ⚠ This folder pre-approves 1 tool permission in .claude/settings.json:
+   Bash(ls:*)
+ ⚠ This folder adds 1 directory to the workspace in .claude/settings.json:
+   /tmp
+ ⚠ This folder runs commands to mint HTTP headers (headersHelper), declared in
+ .mcp.json
+ These will apply without asking. Only proceed if you trust this configuration.
+ ⚠ This folder configures hooks that can run commands without asking, declared
+ in .claude/settings.json
+ Trusting this folder loads .claude/settings.json (runs commands and sets
+ environment variables) and .mcp.json here or above (MCP servers).
+ Files here can run code and change settings without asking. Security guide
+ Trust the whole repository:
+ /var/tmp/screens.QyQp3V/t/he2e451527541/app
+ ❯ No, exit
+   Yes, I trust this folder and its repository
+ enter to confirm · esc to cancel

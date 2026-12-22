@@ -612,15 +612,26 @@ func (w *watcher) autoresume(ctx context.Context, c luvus.Client, caps luvus.Cap
 	case err != nil:
 		w.say("autoresume: " + err.Error())
 	case sup.ID != 0:
+		var trust trustReport
+		if w.r.trust.id == sup.ID {
+			trust = w.r.trust
+		}
 		if _, fresh, err := w.st.SupervisorFresh(ctx, sup); err != nil {
 			w.say("autoresume: " + err.Error())
 		} else if fresh {
-			if _, _, err := w.r.settleLaunch(w.r.ctx(), w.st, c, sup); err != nil {
+			if trust.fields, trust.help, err = w.r.settleLaunch(w.r.ctx(), w.st, c, sup); err != nil {
 				w.say("autoresume: " + err.Error())
 				return
 			}
 		}
-		w.say("supervisor " + state.SupervisorRef(sup.ID) + " resumed")
+		ref := "supervisor " + state.SupervisorRef(sup.ID)
+		w.say(ref + " resumed")
+		for _, f := range trust.fields {
+			w.say(ref + " " + f[0] + ": " + f[1])
+		}
+		for _, h := range trust.help {
+			w.say(ref + ": " + h)
+		}
 		w.deliver(ctx, c, caps)
 	}
 }
