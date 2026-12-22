@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -18,6 +19,30 @@ func TestATimelineThatShrankDropsTheHeldPage(t *testing.T) {
 	want := Timeline{Older: 20, Entries: []Entry{{No: 42, Text: "newest"}, {No: 43, Text: "added"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("a shrunken timeline kept the held page: %+v", got)
+	}
+}
+
+func TestALaterPollUpdatesTheLiveNoteAndWorking(t *testing.T) {
+	entries := []Entry{{No: 42, At: "2026-11-01T04:45:00Z", Text: "newest"}}
+	have := Timeline{
+		Live:    true,
+		Note:    "old note",
+		Working: &Working{Ref: "t1", On: "old work"},
+		Older:   10,
+		Entries: []Entry{{No: 11, At: "2026-11-01T04:41:00Z", Text: "held"}, entries[0]},
+	}
+	cases := map[string]Timeline{
+		"changed":              {Note: "new note", Working: &Working{Ref: "t2", On: "new work"}, Older: 10},
+		"cleared":              {Older: 10},
+		"changed, a held page": {Note: "new note", Working: &Working{Ref: "t2", On: "new work"}, Older: 20},
+		"cleared, a held page": {Older: 20},
+	}
+	for name, next := range cases {
+		next.Entries = slices.Clone(entries)
+		got := mergeTimeline(have, next)
+		if got.Live != next.Live || got.Note != next.Note || !reflect.DeepEqual(got.Working, next.Working) {
+			t.Errorf("%s: live %v, note %q, working %+v, want those of the later poll", name, got.Live, got.Note, got.Working)
+		}
 	}
 }
 
