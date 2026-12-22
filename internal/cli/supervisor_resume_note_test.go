@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -24,6 +26,8 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 		readLost    bool
 		turnStarts  bool
 		opens       bool
+		promptGone  bool
+		keysGone    bool
 		notes       int
 		typed       int
 	}{
@@ -35,8 +39,13 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 		"again when typing could not read the screen": {readLost: true, notes: 1},
 		"not into a turn that starts meanwhile":       {turnStarts: true, notes: 1},
 		"not into a screen that opens meanwhile":      {opens: true, notes: 1},
+		"again when the prompt never reached Luvus":   {promptGone: true, notes: 1},
+		"again when the keys never reached Luvus":     {keysGone: true, notes: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && (tc.promptGone || tc.keysGone) {
+				t.Skip("makes Luvus unreachable by renaming a listening Unix socket")
+			}
 			setWait(t, cli.TrustGrace, 10*time.Millisecond)
 			setWait(t, cli.SettleQuiet, 10*time.Millisecond)
 			h, rt := newSupervisorFixture(t)
@@ -67,7 +76,7 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 					rt.screens, rt.screen = []string{rt.screen}, no
 				}
 			})
-			if tc.keysLost || tc.readLost {
+			if tc.keysLost || tc.readLost || tc.keysGone {
 				rt.srv.Handle("agent.prompt", func(params json.RawMessage) (any, error) {
 					if bytes.Contains(params, []byte("[hand v1 resume]")) && !dropped.Load() {
 						refused.Store(true)
@@ -85,10 +94,31 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 					return res, err
 				})
 			}
-			if tc.readLost {
+			var asked atomic.Int32
+			hide := func() {
+				if err := os.Rename(rt.srv.Socket, rt.srv.Socket+".gone"); err != nil {
+					t.Error(err)
+				}
+			}
+			if tc.readLost || tc.keysGone {
 				rt.srv.Handle("agent.read", func(params json.RawMessage) (any, error) {
 					if refused.Load() && dropped.CompareAndSwap(false, true) {
-						return nil, fakeuhp.Drop
+						if tc.readLost {
+							return nil, fakeuhp.Drop
+						}
+						hide()
+					}
+					return rt.read(params)
+				})
+			}
+			if tc.promptGone {
+				rt.srv.Handle("agent.explain", func(params json.RawMessage) (any, error) {
+					asked.Add(1)
+					return rt.explain(params)
+				})
+				rt.srv.Handle("agent.read", func(params json.RawMessage) (any, error) {
+					if asked.Load() == 2 && dropped.CompareAndSwap(false, true) {
+						hide()
 					}
 					return rt.read(params)
 				})
@@ -102,6 +132,11 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 				})
 			}
 			h.run("supervisor", "send", "--text", "later")
+			if tc.promptGone || tc.keysGone {
+				if err := os.Rename(rt.srv.Socket+".gone", rt.srv.Socket); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc.working || tc.turnStarts || tc.opens {
 				if got := rt.prompts()[before:]; len(got) != 0 {
 					t.Fatalf("typed %q into a running turn or an open screen", got)
@@ -130,6 +165,10 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 			sent, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.resumed"}, 10)
 			if err != nil || len(sent) != tc.notes {
 				t.Fatalf("supervisor.resumed = %v, %v", sent, err)
+			}
+			lost, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.note_unknown"}, 10)
+			if err != nil || (len(lost) == 1) != (tc.unknown || tc.keysLost) || len(lost) > 1 {
+				t.Fatalf("supervisor.note_unknown = %v, %v", lost, err)
 			}
 		})
 	}

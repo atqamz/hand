@@ -548,7 +548,7 @@ func (d *chatItem) track(in state.SupervisorInput) {
 	}
 }
 
-var lifecycleKinds = []string{"supervisor.keys", "supervisor.started", "supervisor.stopped", "supervisor.exited", "supervisor.interrupted", "supervisor.failed", "supervisor.fresh", "supervisor.resumed", "supervisor.resume_held", "supervisor.rolled_over", "supervisor.switch", "supervisor.blocked", "supervisor.refused", "luvus.switched", "luvus.failed"}
+var lifecycleKinds = []string{"supervisor.keys", "supervisor.started", "supervisor.stopped", "supervisor.exited", "supervisor.interrupted", "supervisor.failed", "supervisor.fresh", "supervisor.resumed", "supervisor.note_unknown", "supervisor.resume_held", "supervisor.rolled_over", "supervisor.switch", "supervisor.blocked", "supervisor.refused", "luvus.switched", "luvus.failed"}
 
 func (b *Board) lifecycle(ctx context.Context) ([]chatItem, error) {
 	events, err := b.st.RecentEventsOf(ctx, lifecycleKinds, historyLimit*4)
@@ -583,6 +583,8 @@ func (b *Board) lifecycle(ctx context.Context) ([]chatItem, error) {
 			} else {
 				text = ref + " will switch " + detail + " after this turn"
 			}
+		case "note_unknown":
+			text = ref + ": " + detail
 		default:
 			text = once(ref, kind, detail)
 		}

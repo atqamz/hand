@@ -398,12 +398,12 @@ func (r *runner) sendHeldNote(ctx context.Context, st *state.Store, c luvus.Clie
 		return "", err
 	}
 	_, sent := sendToSupervisor(ctx, c, sup, status, note)
-	if luvus.Code(sent) != "" && !errors.Is(sent, errKeysUnknown) {
-		return hold(ctx, st, state.ReasonHeld, "", "luvus refused the resume note: "+sent.Error())
+	if !errors.Is(sent, errKeysUnknown) && (luvus.Code(sent) != "" || errors.Is(sent, luvus.ErrUnreachable)) {
+		return hold(ctx, st, state.ReasonHeld, "", "the resume note was not typed: "+sent.Error())
 	}
 	kind, detail := "resumed", "continues "+state.SupervisorRef(origin)
 	if sent != nil {
-		kind, detail = "note_held", ""
+		kind, detail = "note_unknown", "luvus gave no answer, so the resume note may not have arrived; it is not sent again"
 	}
 	if err := detached(ctx, func(ctx context.Context) error { return st.NoteSupervisor(ctx, sup.ID, kind, detail) }); err != nil || sent != nil {
 		return "", errors.Join(sent, err)
@@ -1772,7 +1772,7 @@ func typeIn(ctx context.Context, c luvus.Client, sup state.Supervisor, text stri
 		}
 		err = c.Keys(ctx, sup.PaneID, keys, s.ContentRevision, sup.TerminalID)
 		if luvus.Code(err) != "content_revision_conflict" {
-			if err != nil && luvus.Code(err) == "" {
+			if err != nil && luvus.Code(err) == "" && !errors.Is(err, luvus.ErrUnreachable) {
 				return fmt.Errorf("%w: %w", errKeysUnknown, err)
 			}
 			if err != nil {

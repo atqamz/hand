@@ -62,7 +62,7 @@ func (s *Store) NoteSupervisorTurn(ctx context.Context, sup Supervisor) error {
 func (s *Store) HeldResumeNote(ctx context.Context, id int64) (string, error) {
 	prefix := SupervisorRef(id) + ": "
 	var kind, detail string
-	err := s.db.QueryRowContext(ctx, `SELECT kind, detail FROM event WHERE kind IN ('supervisor.note_held', 'supervisor.resumed') AND detail LIKE ? ORDER BY seq DESC LIMIT 1`, prefix+"%").Scan(&kind, &detail)
+	err := s.db.QueryRowContext(ctx, `SELECT kind, detail FROM event WHERE kind IN ('supervisor.note_held', 'supervisor.note_unknown', 'supervisor.resumed') AND detail LIKE ? ORDER BY seq DESC LIMIT 1`, prefix+"%").Scan(&kind, &detail)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && kind != "supervisor.note_held" {
 		return "", nil
 	}
@@ -71,7 +71,7 @@ func (s *Store) HeldResumeNote(ctx context.Context, id int64) (string, error) {
 
 func (s *Store) SupervisorLastEvent(ctx context.Context, sup Supervisor) (Event, bool, error) {
 	var e Event
-	err := s.db.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE kind LIKE 'supervisor.%' AND kind NOT IN ('supervisor.interrupted', 'supervisor.exited', 'supervisor.resume_held', 'supervisor.note_held') AND (detail NOT GLOB 's[0-9]*: *' OR detail LIKE ?) AND seq < COALESCE((SELECT MAX(seq) FROM event WHERE kind IN `+interruptEnds+` AND detail LIKE ?), 0) ORDER BY seq DESC LIMIT 1`, SupervisorRef(sup.ID)+": %", SupervisorRef(sup.ID)+": %").Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule)
+	err := s.db.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE kind LIKE 'supervisor.%' AND kind NOT IN ('supervisor.interrupted', 'supervisor.exited', 'supervisor.resume_held', 'supervisor.note_held', 'supervisor.note_unknown') AND (detail NOT GLOB 's[0-9]*: *' OR detail LIKE ?) AND seq < COALESCE((SELECT MAX(seq) FROM event WHERE kind IN `+interruptEnds+` AND detail LIKE ?), 0) ORDER BY seq DESC LIMIT 1`, SupervisorRef(sup.ID)+": %", SupervisorRef(sup.ID)+": %").Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, false, nil
 	}
