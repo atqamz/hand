@@ -24,6 +24,8 @@ use crate::pair::{PairError, redeem};
 use crate::pairing::{Offer, OfferError, Pairing};
 use crate::sessions::{Paired, Refusal, Sessions};
 use crate::signout::{Fate, Left, SignOut, sign_out_fleet};
+#[cfg(test)]
+use crate::testutil::Switch;
 
 pub const POLL_DEADLINE: Duration = Duration::from_secs(30);
 const BIND_LIMIT: Duration = Duration::from_secs(20);
@@ -49,10 +51,14 @@ fn builder(transport: QuicTransportConfig) -> Builder {
 struct Binding {
     secret_key: SecretKey,
     transport: QuicTransportConfig,
+    #[cfg(test)]
+    binds: Switch,
 }
 
 impl Binding {
     async fn bind(&self) -> Result<Endpoint, StartError> {
+        #[cfg(test)]
+        self.binds.pass().await;
         builder(self.transport.clone())
             .secret_key(self.secret_key.clone())
             .bind()
@@ -68,8 +74,6 @@ struct Duty {
     sleeps: AtomicU64,
     wakes: AtomicU64,
     polls: AtomicU64,
-    #[cfg(test)]
-    hung: AtomicBool,
 }
 
 pub struct CompanionConfig {
@@ -132,6 +136,8 @@ impl Companion {
         let binding = Arc::new(Binding {
             secret_key,
             transport,
+            #[cfg(test)]
+            binds: Switch::default(),
         });
         let endpoint = binding.bind().await?;
         Ok(Self {
@@ -484,16 +490,6 @@ impl Companion {
         limit: Duration,
         work: impl Future<Output = T> + Send + 'static,
     ) -> Option<T> {
-        #[cfg(test)]
-        let work = {
-            let hung = self.duty.hung.load(Ordering::SeqCst);
-            async move {
-                if hung {
-                    std::future::pending::<()>().await;
-                }
-                work.await
-            }
-        };
         timeout(limit, tokio::spawn(work)).await.ok()?.ok()
     }
 
@@ -1308,14 +1304,35 @@ mod tests {
     async fn a_bind_or_close_that_hangs_gives_up_and_leaves_the_next_call_free() {
         let dir = TempDir::new();
         let companion = Companion::start(config(&dir)).await.unwrap();
-        tokio::time::pause();
+        let binds = companion.binding.binds.clone();
+        let closing = companion.dialers.closing();
         let patience = Duration::from_secs(120);
 
-        companion.duty.hung.store(true, Ordering::SeqCst);
+        closing.hold(true);
+        tokio::time::pause();
         timeout(patience, companion.sleep())
             .await
             .expect("sleep returns");
         assert!(companion.asleep() && companion.dialers().is_down());
+        tokio::time::resume();
+        let polled = timeout(
+            patience,
+            companion.poll_asleep(async {
+                tokio::time::pause();
+                true
+            }),
+        )
+        .await
+        .expect("poll returns");
+        assert_eq!(polled.unwrap(), Polled::Reached);
+        tokio::time::resume();
+        closing.hold(false);
+        timeout(Duration::from_secs(30), closing.finished(2))
+            .await
+            .expect("the late closes finish");
+
+        binds.hold(true);
+        tokio::time::pause();
         let woken = timeout(patience, companion.wake())
             .await
             .expect("wake returns");
@@ -1324,9 +1341,8 @@ mod tests {
             .await
             .expect("poll returns");
         assert!(polled.is_err() && companion.asleep());
-
-        companion.duty.hung.store(false, Ordering::SeqCst);
         tokio::time::resume();
+        binds.hold(false);
         companion.wake().await.unwrap();
         assert!(!companion.asleep() && !companion.dialers().endpoint().is_closed());
     }

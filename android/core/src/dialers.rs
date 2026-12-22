@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 use iroh::{Endpoint, EndpointAddr};
 
 use crate::dialer::Dialer;
+#[cfg(test)]
+use crate::testutil::Switch;
 
 pub type Route = Arc<
     dyn Fn(String, String) -> Pin<Box<dyn Future<Output = Option<Dialer>> + Send>> + Send + Sync,
@@ -22,6 +24,8 @@ struct Held {
     endpoint: Endpoint,
     down: bool,
     hosts: HashMap<String, Dialer>,
+    #[cfg(test)]
+    closing: Switch,
 }
 
 #[derive(Clone)]
@@ -33,6 +37,8 @@ impl Dialers {
             endpoint,
             down: false,
             hosts: HashMap::new(),
+            #[cfg(test)]
+            closing: Switch::default(),
         })))
     }
 
@@ -105,7 +111,20 @@ impl Dialers {
             held.hosts.values().for_each(Dialer::down);
             held.endpoint.clone()
         };
-        async move { endpoint.close().await }
+        #[cfg(test)]
+        let closing = self.closing();
+        async move {
+            #[cfg(test)]
+            closing.pass().await;
+            endpoint.close().await;
+            #[cfg(test)]
+            closing.finish();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn closing(&self) -> Switch {
+        self.0.lock().unwrap().closing.clone()
     }
 
     pub fn open(&self, endpoint: Endpoint) {
