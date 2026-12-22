@@ -39,6 +39,9 @@ func TestEnsureWatcherUsesTheUserManagerThenFallsBack(t *testing.T) {
 	if !strings.Contains(string(got), want) {
 		t.Fatalf("systemd-run got %q, want %q", got, want)
 	}
+	if n := strings.Count(string(got), "\n"); n != 1 {
+		t.Fatalf("systemd-run was called %d times, want 1: %q", n, got)
+	}
 	eventually(t, func() bool { return watchSpawns(h.home) == 1 })
 	if b, _ := os.ReadFile(filepath.Join(h.home, "watch.log")); !strings.Contains(string(b), "systemd-run boom") {
 		t.Fatalf("watch.log = %q, want the systemd-run output", b)
