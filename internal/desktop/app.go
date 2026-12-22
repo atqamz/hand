@@ -550,6 +550,18 @@ func (a *App) fleetByID(id string) (Fleet, bool) {
 	return Fleet{}, false
 }
 
+func (a *App) clearFleet() {
+	a.resetPoll()
+	a.Fleet = Fleet{}
+	a.Screen, a.Ref, a.back = BoardScreen, "", nil
+	a.base = BoardScreen
+	a.resetDoc()
+	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
+	a.tabFor = ""
+	a.Status, a.Timeline, a.Tasks = Status{}, Timeline{}, Tasks{}
+	a.Task, a.Attempt, a.Decision = TaskDetail{}, AttemptDetail{}, DecisionDetail{}
+}
+
 func (a *App) SelectFleet(id string) {
 	a.flushDraft()
 	a.nfOpen = false
@@ -658,16 +670,14 @@ func (a *App) install(f found, keep bool) {
 	if f.Offline && a.Start != nil && !a.autoStarted {
 		a.wantStart = true
 		if !slices.ContainsFunc(a.Fleets, func(f Fleet) bool { return f.Host != "" }) {
-			a.resetPoll()
-			a.Fleet = Fleet{}
+			a.clearFleet()
 			a.setErr("no board is answering; start it with `hand board start` in a fleet")
 			return
 		}
 	}
 	switch {
 	case len(a.Fleets) == 0:
-		a.resetPoll()
-		a.Fleet = Fleet{}
+		a.clearFleet()
 	case a.hasFleet(a.Fleet.ID) && keep:
 		a.Fleet, _ = a.fleetByID(a.Fleet.ID)
 		a.Reload()
