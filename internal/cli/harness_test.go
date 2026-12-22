@@ -392,7 +392,7 @@ func fakeMain(args []string) int {
 	if p["codexmcp"] != "" && len(args) > 0 && (args[0] == "mcp" || args[0] == "app-server") {
 		return codexMCPMain(args)
 	}
-	if out := p["pidout"]; out != "" {
+	if out := p["pidout"]; out != "" && (len(args) == 0 || args[0] != "--version") {
 		marker, _ := luvus.ProcStartMarker(os.Getpid())
 		fakebin.Append(out, strconv.Itoa(os.Getpid())+" "+marker)
 	}
