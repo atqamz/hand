@@ -41,7 +41,7 @@ func writeIroh(root string, st sidecar.Status) error {
 	case st.Reason != "":
 		line += " " + st.Reason
 	}
-	return writeFile(root, irohPath(root), line+"\n")
+	return writeFile(irohPath(root), line+"\n")
 }
 
 func (r *runner) doctorIroh(ctx context.Context, d *toon.Doc, c *checks, root, path string) {

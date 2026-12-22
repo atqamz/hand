@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,23 +97,7 @@ func writeLastTurns(home, text string) error {
 	if err := fsx.MkdirBelow(home, dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, lastTurnsTemp)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if err := f.Chmod(0o600); err != nil && !errors.Is(err, os.ErrPermission) {
-		f.Close()
-		return err
-	}
-	if _, err := f.WriteString(text); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return fsx.Rename(f.Name(), lastTurnsPath(home))
+	return fsx.WriteFile(lastTurnsPath(home), 0o600, func(w io.Writer) error { _, err := io.WriteString(w, text); return err })
 }
 
 func (w *watcher) settleTail(tail string, why error) string {
