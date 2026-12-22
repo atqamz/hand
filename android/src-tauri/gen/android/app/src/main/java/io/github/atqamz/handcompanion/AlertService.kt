@@ -313,6 +313,7 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     }
     handler.removeCallbacks(tell)
     worker.retire()
+    if (workLock.isHeld) workLock.release()
     Core.unwatch()
     worker.execute { Core.wake() }
     worker.shutdown()
