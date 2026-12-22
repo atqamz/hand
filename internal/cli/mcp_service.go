@@ -180,13 +180,13 @@ func cmdMCPServe(r *runner, args []string) error {
 		logf("%v", err)
 		return err
 	}
-	if err := writeFile(filepath.Join(r.home, "mcp-run"), mcpRunFile(r.home, name, "path"), svc.Path+"\n"); err != nil {
+	if err := writeFile(mcpRunFile(r.home, name, "path"), svc.Path+"\n"); err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(r.home, "mcp-run"), mcpRunFile(r.home, name, "port"), strconv.Itoa(port)+"\n"); err != nil {
+	if err := writeFile(mcpRunFile(r.home, name, "port"), strconv.Itoa(port)+"\n"); err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(r.home, "mcp-run"), mcpRunFile(r.home, name, "hash"), svc.Hash()+"\n"); err != nil {
+	if err := writeFile(mcpRunFile(r.home, name, "hash"), svc.Hash()+"\n"); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancelCause(sig)
@@ -209,7 +209,7 @@ func cmdMCPServe(r *runner, args []string) error {
 				if port, err = mcpProbePort(); err != nil {
 					return err
 				}
-				if err := writeFile(filepath.Join(r.home, "mcp-run"), mcpRunFile(r.home, name, "port"), strconv.Itoa(port)+"\n"); err != nil {
+				if err := writeFile(mcpRunFile(r.home, name, "port"), strconv.Itoa(port)+"\n"); err != nil {
 					return err
 				}
 			}
@@ -352,7 +352,7 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 	if err := fsx.MkdirBelow(r.home, dir, 0o700); err != nil {
 		return "", err
 	}
-	if err := writeFile(dir, filepath.Join(r.home, rel), string(content)); err != nil {
+	if err := writeFile(filepath.Join(r.home, rel), string(content)); err != nil {
 		return "", err
 	}
 	return harness.MCPPath(r.home, rel)

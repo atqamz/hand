@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/inbox"
 )
 
@@ -87,26 +88,7 @@ func (d Drafts) write(path, text string) error {
 	if err := os.MkdirAll(d.Dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(d.Dir, ".draft-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	_, err = io.WriteString(tmp, text)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return fsx.WriteFile(path, 0o600, func(w io.Writer) error { _, err := io.WriteString(w, text); return err })
 }
 
 // LoadFiles reads the files the draft had attached. Only names the board could

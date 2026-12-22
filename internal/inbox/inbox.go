@@ -3,6 +3,7 @@ package inbox
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/atqamz/hand/internal/fsx"
 )
 
 const (
@@ -257,19 +260,7 @@ func Mark(home, day string) error {
 	} else if err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	tmp, err := os.CreateTemp(trash, mark+".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(day + "\n")
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(trash, mark))
+	return fsx.WriteFile(filepath.Join(trash, mark), 0o600, func(w io.Writer) error { _, err := io.WriteString(w, day+"\n"); return err })
 }
 
 func move(dir, trash string, f File, now time.Time) error {

@@ -25,7 +25,7 @@ func (r *runner) ensureBoard(ctx context.Context, token string) error {
 func (r *runner) ensureBoardWithPath(ctx context.Context, token string, recorded bool) error {
 	if r.terminal() {
 		if current := r.env.Getenv("PATH"); current != "" {
-			_ = writeFile(r.root, boardPathFile(r.root), current+"\n")
+			_ = writeFile(boardPathFile(r.root), current+"\n")
 		}
 	}
 	up := func() (bool, error) {

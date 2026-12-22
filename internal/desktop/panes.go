@@ -55,7 +55,7 @@ func (a *App) panes(c *ui.Context, k kit.Colors, p palette, work func()) {
 		if sp.Changed() {
 			if chat := chatWidth(total-split, total, total+rail); chat != a.Chat {
 				a.Chat = chat
-				a.savePrefs()
+				a.settlePrefs()
 			}
 		}
 	})
