@@ -97,16 +97,17 @@ func (a *App) mark(f Fleet) (tone, status string) {
 }
 
 func (a *App) signal() Signal {
-	if a.attnSel {
+	if a.attnSel && a.Fleet.ID != "" {
 		if s, ok := a.attn[a.Fleet.ID]; ok {
 			s.Name, s.OK = a.Fleet.Name, s.OK && !a.attnDown && (a.Minimized || a.Stale == "")
 			return s
 		}
 	}
 	s := Signal{OK: a.Model != nil && a.Stale == "" && !(a.Minimized && a.attnDown)}
-	if a.Fleet.ID != "" {
-		s.Name = a.Fleet.Name
+	if a.Fleet.ID == "" {
+		return s
 	}
+	s.Name = a.Fleet.Name
 	n := a.Status.Needs
 	s.Waiting, s.Worst, s.WorstWord = a.waitingNeeds(), n.Worst, n.WorstWord
 	s.Working = a.Status.AgentState == "working"

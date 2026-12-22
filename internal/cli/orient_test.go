@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +18,26 @@ func TestOrientCommand(t *testing.T) {
 	if !strings.Contains(out, "tasks: inbox=1 active=0 done=0 abandoned=0") || !strings.Contains(out, "inbox[1]{id,project,title}:") {
 		t.Fatalf("orient = %q", out)
 	}
+}
+
+func TestReadCommandsDoNotWaitForAWriter(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	h.ok("task", "add", "hand", "Fix login")
+	h.ok("report", "add", "--task", "t1", "--status", "done", "--text", "Fixed login")
+	db, err := sql.Open("sqlite", filepath.Join(h.home, "hand.db")+"?_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	writer, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Rollback() })
+	h.ok("orient")
+	h.ok("task", "show", "t1")
+	h.ok("report", "show", "r1")
 }
 
 func TestOrientSinceListsOnlyWhatChanged(t *testing.T) {

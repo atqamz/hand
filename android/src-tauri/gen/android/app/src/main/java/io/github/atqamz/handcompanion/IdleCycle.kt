@@ -17,6 +17,7 @@ interface IdleEffects {
 }
 
 class IdleCycle(private val effects: IdleEffects) {
+  @Volatile
   var asleep = false
     private set
 

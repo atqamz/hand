@@ -763,6 +763,8 @@ func TestAControlDuringAModelReadReadsTheModelsAgain(t *testing.T) {
 		t.Fatal("the window never read the models")
 	}
 	reads := f.count("models:" + fleetID)
+	click(t, tt, "keep low")
+	click(t, tt, "high")
 	click(t, tt, "Switch after this turn")
 	waitPost(t, posted)()
 	waitPost(t, posted)()
@@ -1181,11 +1183,9 @@ func TestTheSwitchOfAnOpencodeSupervisorOnItsDefaultModelSendsNoVariantWithoutAM
 	mustNotText(t, tt, "opencode variant")
 	click(t, tt, "Switch now")
 	tt.Frame()
-	sw := lastSwitch(f)
-	if sw.Model != "" || sw.Effort != "" {
-		t.Fatalf("switch sent %+v, want no variant without a model", sw)
+	if got := f.count("switch"); got != 0 {
+		t.Fatalf("%d switches sent with nothing chosen, want none: %+v", got, lastSwitch(f))
 	}
-	acceptedByStart(t, "opencode", sw.Model, sw.Effort)
 }
 
 func TestTheSwitchOfAnOpencodeSupervisorOnAModelKeepsItsVariantField(t *testing.T) {

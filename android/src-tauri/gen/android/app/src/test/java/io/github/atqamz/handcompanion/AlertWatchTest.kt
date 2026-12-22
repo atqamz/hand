@@ -1,6 +1,9 @@
 package io.github.atqamz.handcompanion
 
 import java.util.TimeZone
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -140,6 +143,31 @@ class AlertWatchTest {
       listOf(Watchdog.AWAKE_EVERY_MS, Watchdog.ASLEEP_EVERY_MS, Watchdog.AWAKE_EVERY_MS),
       time.armed
     )
+  }
+
+  @Test
+  fun aWorkerBlockedSinceTheLastAlarmIsReplacedSoTheRestartRunsAndTheLateTaskStops() {
+    val worker = AlertWorker()
+    val release = CountDownLatch(1)
+    val late = CompletableFuture<Boolean>()
+    val next = CompletableFuture<Boolean>()
+    try {
+      worker.execute { replaced ->
+        while (release.count > 0) runCatching { release.await() }
+        late.complete(replaced())
+      }
+      assertFalse(worker.replaceIfStuck())
+      assertTrue(worker.replaceIfStuck())
+
+      worker.execute { replaced -> next.complete(replaced()) }
+
+      assertFalse(next.get(5, TimeUnit.SECONDS))
+      release.countDown()
+      assertTrue(late.get(5, TimeUnit.SECONDS))
+    } finally {
+      release.countDown()
+      worker.shutdown()
+    }
   }
 
   private val hosts =

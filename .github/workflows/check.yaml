@@ -414,6 +414,15 @@ jobs:
           cargo build --locked --bin hand-iroh
           target/debug/hand-iroh --version
           echo "HAND_IROH_BIN=$GITHUB_WORKSPACE/iroh/target/debug/hand-iroh" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: needs.ci-detect-changes.outputs.android == 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check that the path filter covers what each job reads
+        if: needs.ci-detect-changes.outputs.android == 'true'
+        run: go test -count=1 ./internal/cifilter
+        working-directory: .
       - if: needs.ci-detect-changes.outputs.android == 'true'
         run: scripts/check-store-metadata.sh
       - if: needs.ci-detect-changes.outputs.android == 'true'
