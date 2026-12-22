@@ -120,7 +120,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # -run and -skip with one pattern: every test runs in exactly one half.
         include:
           - tests: A to M
             flag: -run
