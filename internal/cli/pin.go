@@ -2,9 +2,11 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/update"
 )
@@ -34,7 +36,28 @@ func newerPin(p fleet.VersionPin) bool {
 	return update.PinNewer(p, Version, state.SchemaVersion)
 }
 
+func (r *runner) strangerRefusal(home string) error {
+	if Channel != "source" || samePlace(r.named, home) {
+		return nil
+	}
+	installed, err := harness.LookPath("hand", r.env.Getenv("PATH"))
+	if err != nil {
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil || samePlace(installed, self) {
+		return nil
+	}
+	if p, found, err := fleet.ReadVersion(home); err == nil && found && p == selfPin() {
+		return nil
+	}
+	return fmt.Errorf("%w: %s is %s built from source, not the installed %s, so it does not open the fleet at %s by itself; nothing was changed. Run the command with %s instead. To use this build on this fleet on purpose, first run `%s --home %s orient`; that may migrate hand.db, and the installed hand may then refuse the fleet", state.ErrInvalid, self, handLabel(selfPin()), installed, home, installed, self, home)
+}
+
 func (r *runner) pinRefusal(home string) error {
+	if err := r.strangerRefusal(home); err != nil {
+		return err
+	}
 	p, found, err := fleet.ReadVersion(home)
 	if err != nil {
 		fmt.Fprintf(r.env.Stderr, "warning: cannot use %s: %v; leaving it as it is; delete it to let the next open write a new one\n", filepath.Join(home, fleet.VersionFile), err)

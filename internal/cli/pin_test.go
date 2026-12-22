@@ -440,3 +440,150 @@ func TestFleetImportRefusesAFleetPinnedNewerAndWritesNothing(t *testing.T) {
 		})
 	}
 }
+
+func onPath(t *testing.T, h *harness, hand string) string {
+	t.Helper()
+	bin := t.TempDir()
+	path := filepath.Join(bin, "hand")
+	if runtime.GOOS == "windows" {
+		path += ".exe"
+	}
+	if hand == "" {
+		if err := os.WriteFile(path, []byte("the installed hand"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.Symlink(hand, path); err != nil {
+		t.Skip(err)
+	}
+	h.vars["PATH"] = bin + string(os.PathListSeparator) + h.vars["PATH"]
+	return path
+}
+
+func TestASourceBuildLeavesAFleetOfTheInstalledHandAsItWas(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	h, home := fx.h, fx.h.home
+	worktree := h.worktree("t1-a1")
+	scratch := filepath.Join(home, "scratch", "t1-a1", "test")
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asOldSchema(t, home, state.SchemaVersion-1)
+	putPin(t, home, cli.Version, state.SchemaVersion-1)
+	installed := onPath(t, h, "")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.vars["HAND_HOME"] = ""
+	h.cwd = scratch
+	before := snapshotTree(t, home)
+
+	if _, errOut, code := h.run("init"); code != 3 || !strings.Contains(errOut, "inside the fleet") {
+		t.Fatalf("the test fleet: code=%d stderr=%q", code, errOut)
+	}
+	refused := func(args ...string) {
+		t.Helper()
+		_, errOut, code := h.run(args...)
+		if code != 2 {
+			t.Fatalf("%q: code=%d stderr=%q", args, code, errOut)
+		}
+		for _, want := range []string{"built from source", "nothing was changed", installed, self + " --home " + home + " orient"} {
+			if !strings.Contains(errOut, want) {
+				t.Fatalf("%q: stderr %q lacks %q", args, errOut, want)
+			}
+		}
+	}
+	refused("orient")
+	refused("task", "list")
+	refused("--home", "", "orient")
+	refused("fleet", "adopt")
+	refused("fleet", "move", "--yes", filepath.Join(t.TempDir(), "elsewhere"))
+	refused("fleet", "unlock")
+	if out, _, _ := h.run("doctor"); !strings.Contains(out, "build,fail") {
+		t.Fatalf("doctor:\n%s", out)
+	}
+	h.cwd = home
+	refused("init")
+	h.cwd = worktree
+	refused("report", "add", "--status", "done", "--text", "x")
+	h.cwd, h.vars["HAND_HOME"] = t.TempDir(), home
+	refused("orient")
+	h.vars["HAND_HOME"] = ""
+	assertTreeUnchanged(t, before, home)
+	if got := userVersion(t, home); got != state.SchemaVersion-1 {
+		t.Fatalf("a refused build migrated the database to schema %d", got)
+	}
+
+	h.cwd = scratch
+	h.ok("--home", home, "orient")
+	if got, p := userVersion(t, home), readPin(t, home); got != state.SchemaVersion || p.Schema != state.SchemaVersion {
+		t.Fatalf("on purpose: schema=%d pin=%+v", got, p)
+	}
+	h.ok("orient")
+	h.cwd = worktree
+	h.ok("report", "add", "--status", "done", "--text", "x")
+}
+
+func TestTheBoardOfASourceBuildLeavesAFleetOfTheInstalledHandAsItWas(t *testing.T) {
+	h, home, id := initMoveFleet(t)
+	asOldSchema(t, home, state.SchemaVersion-1)
+	putPin(t, home, cli.Version, state.SchemaVersion-1)
+	onPath(t, h, "")
+	before := snapshotTree(t, home)
+	base, _ := startBoard(t, h, "127.0.0.1")
+	res, err := http.Get(base + "/" + id + "/proof?nonce=x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode == http.StatusOK || !strings.Contains(string(body), "built from source") {
+		t.Fatalf("status %d: %s", res.StatusCode, body)
+	}
+	assertOnlyReadSidecars(t, before, home)
+}
+
+func TestTheHandsThatStillOpenAnOlderFleet(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		channel string
+		setup   func(*testing.T, *harness)
+	}{
+		"the only hand":              {"source", func(*testing.T, *harness) {}},
+		"the hand on PATH":           {"source", func(t *testing.T, h *harness) { onPath(t, h, self) }},
+		"a stable release on update": {"stable", func(t *testing.T, h *harness) { onPath(t, h, "") }},
+		"an edge release on update":  {"edge", func(t *testing.T, h *harness) { onPath(t, h, "") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asChannel(t, tc.channel)
+			h, home, _ := initMoveFleet(t)
+			asOldSchema(t, home, state.SchemaVersion-1)
+			putPin(t, home, cli.Version, state.SchemaVersion-1)
+			tc.setup(t, h)
+			h.ok("init")
+			if got := userVersion(t, home); got != state.SchemaVersion {
+				t.Fatalf("schema = %d", got)
+			}
+		})
+	}
+}
+
+func TestASourceBuildKeepsTheFleetsItMadeBesideAnInstalledHand(t *testing.T) {
+	h, home, _ := initMoveFleet(t)
+	onPath(t, h, "")
+	moved := filepath.Join(filepath.Dir(home), "moved")
+	if err := os.Rename(home, moved); err != nil {
+		t.Fatal(err)
+	}
+	h.home, h.cwd, h.vars["HAND_HOME"] = moved, moved, ""
+	h.ok("init")
+	h.ok("orient")
+	fresh := filepath.Join(filepath.Dir(home), "fresh")
+	h.ok("init", fresh)
+	h.cwd = fresh
+	h.ok("orient")
+}

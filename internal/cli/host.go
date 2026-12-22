@@ -177,6 +177,9 @@ func cmdFleetUnlock(r *runner, args []string) error {
 	if err := r.needHome(); err != nil {
 		return err
 	}
+	if err := r.strangerRefusal(home); err != nil {
+		return err
+	}
 	var d toon.Doc
 	d.Field("home", home)
 	m, found, err := fleet.ReadHost(home)
