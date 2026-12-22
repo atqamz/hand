@@ -12,7 +12,7 @@ var runnersLooked = func() {}
 
 func (w *watcher) silentRunners(ctx context.Context) error {
 	now := w.r.env.Now().Round(0)
-	if w.looked.IsZero() || now.Sub(w.looked) >= state.RunnerSilentAfter {
+	if w.looked.IsZero() || now.Before(w.looked) || now.Sub(w.looked) >= state.RunnerSilentAfter {
 		w.watching = now
 	}
 	w.looked = now
