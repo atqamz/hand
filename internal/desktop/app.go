@@ -654,6 +654,7 @@ func (a *App) install(f found, keep bool) {
 	}
 	if f.Model == nil {
 		a.resetPoll()
+		a.resetPhone()
 		a.attn = nil
 		a.Model, a.Fleets = nil, nil
 		a.wantStart = !a.autoStarted && a.Start != nil && (errors.Is(f.Err, ErrNoBoard) || f.Offline)
@@ -685,6 +686,9 @@ func (a *App) install(f found, keep bool) {
 	case a.hasFleet(a.Fleet.ID) && keep:
 		a.Fleet, _ = a.fleetByID(a.Fleet.ID)
 		a.Reload()
+		if a.Screen == PhoneScreen && !a.ph.loaded {
+			a.loadPhone()
+		}
 		a.armPoll()
 	case a.hasFleet(a.Fleet.ID):
 		a.SelectFleet(a.Fleet.ID)
@@ -1991,6 +1995,7 @@ func (a *App) pollOnce(gen, tick int) {
 			a.pollSkipped[i] = true
 			continue
 		}
+		rs.skip = min(rs.skip, a.pollSkips(rs.fails))
 		a.pollSkipped[i] = rs.skip > 0
 		switch {
 		case rs.skip > 0:
@@ -2128,6 +2133,7 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	if a.Fleet.ID == fleet && a.Screen == screen && a.Ref == ref && p.ScreenRead && !p.ScreenFresh &&
 		a.pageTargetOK && a.pageTargetNeed == pageTargetOwed && a.pageReport != "" {
+		a.pageTargetSkip = min(a.pageTargetSkip, a.pollSkips(a.pageTargetFails))
 		if a.pageTargetSkip > 0 && a.pageTargetFailGen == a.pageTargetGen {
 			a.pageTargetSkip--
 		} else {

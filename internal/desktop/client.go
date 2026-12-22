@@ -981,7 +981,14 @@ func (c *HTTPClient) getWithExtra(ctx context.Context, fleet, token, path string
 	return c.decode(res, fleet, path, out)
 }
 
+const controlWait = 90 * time.Second
+
 func (c *HTTPClient) post(ctx context.Context, fleet, path string, body, out any) (Envelope, error) {
+	if strings.HasPrefix(path, "/supervisor/") {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithValue(ctx, longWait{}, true), controlWait)
+		defer cancel()
+	}
 	return c.postExtra(ctx, fleet, path, body, out, nil)
 }
 

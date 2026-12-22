@@ -659,6 +659,15 @@ func TestAFailingReadBacksOffUpToTheCap(t *testing.T) {
 	if want := []int{1, 3, 7, 15, 31, 63, 123}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("the failing status was read at ticks %v, want %v", got, want)
 	}
+	app.SetFocused(false)
+	start := b.mark()
+	ticks := 0
+	for ; ticks < 100 && readsOf(b, start, "/api/v1/status") == 0; ticks++ {
+		clock.Advance(desktop.UnfocusedRefresh)
+	}
+	if ticks != 12 {
+		t.Fatalf("unfocused, the failing status was read after %d ticks, want 12", ticks)
+	}
 }
 
 func TestAFailingTimelineAndAFailingScreenBackOffApart(t *testing.T) {
