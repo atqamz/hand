@@ -16,7 +16,7 @@ func (w *watcher) silentRunners(ctx context.Context) error {
 	read := w.r.env.Now()
 	now := read.Round(0)
 	gap := now.Sub(w.looked.Round(0))
-	if w.looked.IsZero() || gap < 0 || gap >= state.RunnerSilentAfter || gap-read.Sub(w.looked) > hostSleptOver {
+	if w.looked.IsZero() || gap < -hostSleptOver || gap >= state.RunnerSilentAfter || gap-read.Sub(w.looked) > hostSleptOver {
 		w.watching = now
 	}
 	w.looked = read

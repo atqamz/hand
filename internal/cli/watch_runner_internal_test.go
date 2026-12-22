@@ -34,14 +34,16 @@ func TestAHostClockOrASlowWatcherNeitherRaisesNorHidesARunnerAlert(t *testing.T)
 		jump   time.Duration
 		beats  bool
 		step   time.Duration
+		nudge  time.Duration
 		alerts int
 	}{
-		{"the host slept", 0, 8 * time.Hour, false, 20 * time.Second, 1},
-		{"the host slept for a short time", 1, 40 * time.Second, false, 20 * time.Second, 1},
-		{"the clock was set back", 0, -time.Hour, true, 20 * time.Second, 1},
-		{"the clock was set back an hour after an alert", 3, -time.Hour, true, 20 * time.Second, 2},
-		{"the clock was set back a little after an alert", 3, -30 * time.Second, true, 20 * time.Second, 2},
-		{"a watcher with slow looks", 0, 0, false, 40 * time.Second, 1},
+		{"the host slept", 0, 8 * time.Hour, false, 20 * time.Second, 0, 1},
+		{"the host slept for a short time", 1, 40 * time.Second, false, 20 * time.Second, 0, 1},
+		{"the clock was set back", 0, -time.Hour, true, 20 * time.Second, 0, 1},
+		{"the clock was set back an hour after an alert", 3, -time.Hour, true, 20 * time.Second, 0, 2},
+		{"the clock was set back a little after an alert", 3, -30 * time.Second, true, 20 * time.Second, 0, 2},
+		{"a watcher with slow looks", 0, 0, false, 40 * time.Second, 0, 1},
+		{"the clock is set back a little again and again", 0, 0, false, 20 * time.Second, time.Second, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -96,9 +98,14 @@ func TestAHostClockOrASlowWatcherNeitherRaisesNorHidesARunnerAlert(t *testing.T)
 			if got := look(0, c.beats); len(got) != before {
 				t.Fatalf("the first look after the jump raised %+v", got)
 			}
-			look(c.step, false)
-			look(c.step, false)
-			got := look(c.step, false)
+			var got []state.Alert
+			for range 3 {
+				if c.nudge != 0 {
+					slept -= c.nudge
+					look(0, false)
+				}
+				got = look(c.step, false)
+			}
 			if len(got) != c.alerts || !strings.Contains(got[0].Text, "Runner laptop needs update, not heard since") {
 				t.Fatalf("a runner that stays silent raised %+v, want %d", got, c.alerts)
 			}
