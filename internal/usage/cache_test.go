@@ -162,6 +162,9 @@ func TestCacheForgetDoesNotBlockDuringAStalledRead(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("stalled Attempt did not finish after release")
 	}
+	if got := f.rd.Usage("opencode", "ses_1"); got != (transcript.Usage{}) {
+		t.Fatalf("Reader kept the forgotten session: %+v", got)
+	}
 	noArgv := f.a
 	noArgv.Argv = nil
 	if got := cache.Attempt(context.Background(), f.rd, f.getenv, f.home, noArgv); got != (transcript.Usage{}) {

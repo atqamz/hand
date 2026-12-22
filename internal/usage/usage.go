@@ -97,7 +97,14 @@ func (c *Cache) Attempt(ctx context.Context, rd *transcript.Reader, getenv func(
 		}
 		c.mu.Unlock()
 	}
-	return read(ctx, rd, s.harness, s.id, s.dir, !a.Live())
+	u := read(ctx, rd, s.harness, s.id, s.dir, !a.Live())
+	c.mu.RLock()
+	kept := c.sessions[a.ID] == s
+	c.mu.RUnlock()
+	if !kept {
+		rd.Forget(s.harness, s.id)
+	}
+	return u
 }
 
 func (c *Cache) Forget(rd *transcript.Reader, live []state.Attempt) {
