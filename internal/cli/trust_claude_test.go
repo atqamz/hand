@@ -38,15 +38,20 @@ func TestClaudeNewTrustScreensAreAcceptedForTheirOwnFolderAndRepository(t *testi
 		file, worktree, repo string
 		shown                []string
 	}{
-		"folder":     {claudeFolder, "/home/me/fleet", "", []string{"/home/me/fleet"}},
-		"repository": {claudeRepository, "/home/me/wt/t1-a1", "/home/me/app", []string{"/home/me/app", "Opened from /home/me/wt/t1-a1"}},
-		"windows":    {claudeRepository, `D:\a\wt\t1-a1`, `D:\a\app`, []string{"D:/a/app", `Opened from D:\a\wt\t1-a1`}},
+		"folder":      {claudeFolder, "/home/me/fleet", "", []string{"/home/me/fleet"}},
+		"home folder": {claudeFolder, "/home/me", "", []string{"/home/me", "", "This is your home folder, so Yes lasts for this session only."}},
+		"repository":  {claudeRepository, "/home/me/wt/t1-a1", "/home/me/app", []string{"/home/me/app", "Opened from /home/me/wt/t1-a1"}},
+		"windows":     {claudeRepository, `D:\a\wt\t1-a1`, `D:\a\app`, []string{"D:/a/app", `Opened from D:\a\wt\t1-a1`}},
 		"wrapped": {claudeRepository, "/home/me/worktrees/fab28ae721878/t1-a1", "/home/me/a-long-folder/app", []string{
 			"│ /home/me/a-long-fol", "│ der/app", "│ Opened from /home/me/worktrees/", "│ fab28ae721878/t1-a1"}},
 		"path on its own line": {claudeRepository, "/home/me/worktrees/t1-a1", "/home/me/app", []string{
 			"│ /home/me/app", "│ Opened from", "│ /home/me/worktrees/t1-a1"}},
 		"wrapped at a space": {claudeRepository, "/home/me/my worktrees/t1-a1", "/home/me/my projects/app one", []string{
 			"│ /home/me/my projects/app", "│ one", "│ Opened from /home/me/my", "│ worktrees/t1-a1"}},
+		"wrapped over three rows": {claudeRepository, "/home/me/my work trees/fab28ae721878/t1-a1", "/home/me/my big projects/app one", []string{
+			"│ /home/me/my", "│ big projects/ap", "│ p one", "│ Opened from /home/me/my work", "│ trees/fab28ae", "│ 721878/t1-a1"}},
+		"windows wrapped": {claudeRepository, `C:\Users\Zoë Müller\wt\fab28ae721878\t1-a1`, `C:\Users\Zoë Müller\My Projects\App`, []string{
+			"│ c:/users/ZOË", "│ Müller/my", "│ projects/app", `│ Opened from \\?\C:\Users\Zoë`, `│ Müller\wt\fab28ae`, `│ 721878\T1-A1`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var repos []string
@@ -73,8 +78,12 @@ func TestClaudeNewTrustScreensThatNameSomethingElseAreLeftAlone(t *testing.T) {
 		trust          string
 	}{
 		"other folder":               {file: claudeFolder, shown: []string{"/home/me"}, trust: "not pressed"},
-		"home folder":                {file: claudeFolder, shown: []string{wt, "This is your home folder, so Yes lasts for this session only."}, trust: "not pressed"},
 		"other repository":           {file: claudeRepository, repos: []string{repo}, shown: []string{"/home/me/other", from}, trust: "not pressed"},
+		"repository without a space": {file: claudeRepository, repos: []string{"/home/me/my app"}, shown: []string{"/home/me/myapp", from}, trust: "not pressed"},
+		"space lost before the wrap": {file: claudeRepository, repos: []string{"/home/me/my app/one"}, shown: []string{"│ /home/me/myapp", "│ /one", "│ " + from}, trust: "not pressed"},
+		"worktree without a space":   {file: claudeRepository, worktree: "/home/me/my wt/t1-a1", repos: []string{repo}, shown: []string{repo, "Opened from /home/me/mywt/t1-a1"}, trust: "not pressed"},
+		"folder without a space":     {file: claudeFolder, worktree: "/home/me/my fleet", shown: []string{"/home/me/myfleet"}, trust: "not pressed"},
+		"windows other drive":        {file: claudeRepository, worktree: `C:\wt\t1-a1`, repos: []string{`C:\my app`}, shown: []string{"│ D:/my", "│ app", `│ Opened from C:\wt\t1-a1`}, trust: "not pressed"},
 		"other worktree":             {file: claudeRepository, repos: []string{repo}, shown: []string{repo, from + "2"}, trust: "not pressed"},
 		"repository alone":           {file: claudeRepository, repos: []string{repo}, shown: []string{repo}, trust: "not pressed"},
 		"fleet home in a repository": {file: claudeRepository, worktree: repo + "/fleet", shown: []string{repo}, trust: "not pressed"},

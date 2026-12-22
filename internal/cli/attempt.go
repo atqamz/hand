@@ -716,14 +716,12 @@ var trustScreens = map[string][]trustScreen{
 		noCursor:  "❯ No, exit",
 		toYes:     "down",
 		repoNote:  "Opened from",
-		wraps:     true,
 		below:     true,
 	}, {
 		question:  "Trust this folder?",
 		yesCursor: "❯ Yes, I trust this folder",
 		noCursor:  "❯ No, exit",
 		toYes:     "down",
-		wraps:     true,
 		below:     true,
 	}},
 	"codex": {{
@@ -825,12 +823,18 @@ func (s trustScreen) pathsBelow(text string) (folder, repo string) {
 		if from, ok := strings.CutPrefix(line, s.repoNote); ok && path == &repo {
 			path, line = &folder, strings.TrimSpace(from)
 		}
+		if *path != "" {
+			line = "\n" + line
+		}
 		*path += line
 	}
 	return folder, repo
 }
 
 func (s trustScreen) same(shown, want string) bool {
+	if s.below {
+		return sameRows(canonPath(shown), canonPath(want))
+	}
 	return samePath(shown, want) || (s.wraps && lostSpaces(canonPath(shown), canonPath(want)))
 }
 
@@ -856,6 +860,20 @@ func canonPath(p string) string {
 }
 
 func driveLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+func sameRows(shown, want string) bool {
+	for i, row := range strings.Split(shown, "\n") {
+		if i > 0 {
+			want = strings.TrimLeft(want, " ")
+		}
+		rest, ok := strings.CutPrefix(want, row)
+		if !ok {
+			return false
+		}
+		want = rest
+	}
+	return want == ""
+}
 
 func lostSpaces(shown, want string) bool {
 	i := 0
