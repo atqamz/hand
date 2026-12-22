@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -66,6 +67,7 @@ func newHandWindow(t *testing.T) *handWindow {
 	h, rt := newSupervisorFixture(t)
 	codexCache(t, h)
 	fakebin.Install(t, h.vars["PATH"], "opencode", "fake", map[string]string{"on --version": "fake 1.0\n", "on models": "acme/fast\nanthropic/sonnet\n", "on api": "", "on auth": "", "on session": "", "sleep": "300s"})
+	fakebin.Install(t, h.vars["PATH"], "agy", "fake", map[string]string{"on --version": "fake 1.0\n", "on models": "gemini-3.8-flash-low\tLow\ngemini-3.8-flash-high\tHigh\n", "sleep": "300s"})
 	h.ok("models", "opencode", "--refresh")
 	base, _ := startBoard(t, h, "127.0.0.1")
 	fleetPage(t, base, h)
@@ -73,7 +75,7 @@ func newHandWindow(t *testing.T) *handWindow {
 	connect := func() (*desktop.HTTPClient, error) {
 		c, err := desktop.NewLocal(func(k string) string { return h.vars[k] })
 		if err == nil {
-			c.HTTP = &http.Client{Transport: w}
+			c.HTTP = &http.Client{Transport: w, Timeout: time.Minute}
 		}
 		return c, err
 	}
@@ -134,11 +136,15 @@ func (w *handWindow) screen(status string) {
 func (w *handWindow) act(what string, do func()) []sentRequest {
 	w.t.Helper()
 	before := len(w.posted)
+	on := ""
+	if sup := w.app.Status.Supervisor; sup != nil {
+		on = " on " + sup.Harness
+	}
 	do()
 	w.tt.Frame()
 	for _, r := range w.posted[before:] {
 		if r.status != http.StatusOK && !strings.Contains(r.answer, "already runs") {
-			w.t.Errorf("%s sent POST %s %+v, refused with %d: %s", what, r.path, r.body, r.status, strings.TrimSpace(r.answer))
+			w.t.Errorf("%s%s sent POST %s %+v, refused with %d: %s", what, on, r.path, r.body, r.status, strings.TrimSpace(r.answer))
 		}
 	}
 	return w.posted[before:]
