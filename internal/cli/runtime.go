@@ -253,7 +253,10 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		}
 		reason += "; terminal cleanup failed: " + err.Error()
 	}
-	ended, err := st.EndAttemptWithScreen(ctx, a.ID, to, who.noteSettled(reason+r.startFailureNote(a), signalled), r.screens.take(a.ID))
+	if to != state.AttemptInterrupted {
+		reason += r.startFailureNote(a)
+	}
+	ended, err := st.EndAttemptWithScreen(ctx, a.ID, to, who.noteSettled(reason, signalled), r.screens.take(a.ID))
 	if err != nil && !errors.Is(err, state.ErrConflict) {
 		return err
 	}

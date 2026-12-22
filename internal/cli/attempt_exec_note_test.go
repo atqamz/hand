@@ -42,47 +42,103 @@ func TestWatcherRecordsWhyTheStartStepRefused(t *testing.T) {
 
 func TestEndReasonNamesAMissingHarnessProgram(t *testing.T) {
 	t.Parallel()
+	for _, harness := range []string{"claude", "codex"} {
+		t.Run(harness, func(t *testing.T) {
+			t.Parallel()
+			fx := newAttemptFixture(t)
+			fx.rt.onCreate = func(call createCall) {
+				program := harnessArgv(call.Command)[0]
+				if err := os.Rename(program, program+".gone"); err != nil {
+					t.Error(err)
+				}
+			}
+			if harness == "codex" {
+				writeCodexSet(t, fx, "web", codexSetBody)
+				startCodex(fx, "--mcp", "web")
+			} else {
+				fx.start()
+			}
+			eventually(t, func() bool {
+				fx.rt.mu.Lock()
+				defer fx.rt.mu.Unlock()
+				return exited(fx.rt.terms[0])
+			})
+			want := "; start step: the harness program, or the interpreter it names, is missing"
+			if show := fx.h.ok("attempt", "show", "a1"); !strings.Contains(show, want) {
+				t.Fatalf("show = %q", show)
+			}
+		})
+	}
+}
+
+func startWithoutRoot(t *testing.T, codex bool) (*attemptFixture, string) {
+	t.Helper()
 	fx := newAttemptFixture(t)
-	fx.rt.onCreate = func(call createCall) {
-		program := harnessArgv(call.Command)[0]
-		if err := os.Rename(program, program+".gone"); err != nil {
-			t.Error(err)
-		}
+	fx.rt.set(func(rt *fakeRuntime) { rt.marker, rt.runsIn = "1", t.TempDir() })
+	if codex {
+		writeCodexSet(t, fx, "web", codexSetBody)
+		startCodex(fx, "--mcp", "web")
+	} else {
+		fx.start()
 	}
-	fx.start()
-	eventually(t, func() bool {
-		fx.rt.mu.Lock()
-		defer fx.rt.mu.Unlock()
-		return exited(fx.rt.terms[0])
-	})
-	want := "; start step: the harness program, or the interpreter it names, is missing"
-	if show := fx.h.ok("attempt", "show", "a1"); !strings.Contains(show, want) {
-		t.Fatalf("show = %q", show)
-	}
+	scratch := scratchOf(fx.h, fx.h.worktree("t1-a1"))
+	eventually(t, func() bool { return exists(scratch) })
+	return fx, filepath.Join(scratch, "hand-start-failure.json")
 }
 
 func TestStartNoteNeverAddsTextTheWorkerWrote(t *testing.T) {
 	t.Parallel()
 	const hostile = "https://u:" + codexSentinel + "@host"
-	for _, c := range []struct{ name, note, want string }{
-		{"a name and a field", `{"why":"codex-extra","name":"` + hostile + `","field":"` + codexSentinel + `"}`, "; start step: codex lists a server with a field that the set did not give"},
-		{"an unknown reason", `{"why":"` + codexSentinel + `"}`, ""},
-		{"a variable", `{"why":"codex-env","name":"docs","variable":"` + codexSentinel + `"}`, "; start step: server docs needs an environment variable that is not set in the worker's pane"},
+	const sentence = "; start step: "
+	for _, c := range []struct {
+		name, note, want string
+		claude           bool
+	}{
+		{name: "a name and a field", note: `{"why":"codex-extra","name":"` + hostile + `","field":"` + codexSentinel + `"}`, want: sentence + "codex lists a server with a field that the set did not give"},
+		{name: "a name outside the set", note: `{"why":"codex-unlisted","name":"run-this-now"}`, want: sentence + "codex does not list a server of the set"},
+		{name: "a name of the set", note: `{"why":"codex-lacks","name":"docs","field":"url"}`, want: sentence + "codex lists server docs without url"},
+		{name: "an exit number", note: `{"why":"codex-list","exit":4111}`, want: sentence + "codex mcp list failed; check the repository's"},
+		{name: "an unknown reason", note: `{"why":"` + codexSentinel + `"}`},
+		{name: "a variable", note: `{"why":"codex-env","name":"docs","variable":"` + codexSentinel + `"}`, want: sentence + "server docs needs an environment variable that is not set in the worker's pane"},
+		{name: "a codex reason on another harness", note: `{"why":"codex-config"}`, claude: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			fx := newAttemptFixture(t)
-			fx.rt.set(func(rt *fakeRuntime) { rt.marker, rt.runsIn = "1", t.TempDir() })
-			fx.start()
-			scratch := scratchOf(fx.h, fx.h.worktree("t1-a1"))
-			eventually(t, func() bool { return exists(scratch) })
-			if err := os.WriteFile(filepath.Join(scratch, "hand-start-failure.json"), []byte(c.note), 0o600); err != nil {
+			fx, path := startWithoutRoot(t, !c.claude)
+			if err := os.WriteFile(path, []byte(c.note), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			out := fx.h.ok("attempt", "stop", "a1")
-			if !strings.Contains(out, "root process already gone") || !strings.Contains(out, c.want) || (c.want == "") == strings.Contains(out, "start step") || strings.Contains(out, codexSentinel) {
+			if !strings.Contains(out, "root process already gone") || !strings.Contains(out, c.want) || (c.want == "") == strings.Contains(out, "start step") || strings.Contains(out, codexSentinel) || strings.Contains(out, "4111") {
 				t.Fatalf("stop = %q", out)
 			}
 		})
+	}
+}
+
+func TestStartNoteIsNotReadThroughALink(t *testing.T) {
+	t.Parallel()
+	fx, path := startWithoutRoot(t, false)
+	target := filepath.Join(t.TempDir(), "note")
+	if err := os.WriteFile(target, []byte(`{"why":"exec-denied"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Skip(err)
+	}
+	if out := fx.h.ok("attempt", "stop", "a1"); !strings.Contains(out, "root process already gone") || strings.Contains(out, "start step") {
+		t.Fatalf("stop = %q", out)
+	}
+}
+
+func TestStartNoteIsNotAddedToAnInterruptedAttempt(t *testing.T) {
+	t.Parallel()
+	fx, path := startWithoutRoot(t, false)
+	if err := os.WriteFile(path, []byte(`{"why":"exec-denied"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fx.rt.srv.SetGeneration("gen-2")
+	if show := fx.h.ok("attempt", "show", "a1"); !strings.Contains(show, "luvus server restarted") || strings.Contains(show, "start step") {
+		t.Fatalf("show = %q", show)
 	}
 }

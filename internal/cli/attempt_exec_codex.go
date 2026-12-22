@@ -233,7 +233,7 @@ func codexReadConfig(bin string, env []string, dir string) (*codexConfig, error)
 	read, write := io.Pipe()
 	cmd.Stdout = write
 	if err := cmd.Start(); err != nil {
-		return nil, failed
+		return nil, execFailure{1, replaceFailure(err)}
 	}
 	done := make(chan struct{})
 	go func() {
@@ -295,7 +295,7 @@ func codexList(argv, env []string, dir string, overrides []string) ([]codexListe
 		if exited := (*exec.ExitError)(nil); errors.As(err, &exited) {
 			code = exited.ExitCode()
 		}
-		return nil, execFailure{1, startFailure{Why: "codex-list", Exit: code}}
+		return nil, execFailure{1, startFailure{Why: "codex-list", exit: code}}
 	}
 	var list []codexListed
 	if json.Unmarshal(out.buf.Bytes(), &list) != nil || list == nil {

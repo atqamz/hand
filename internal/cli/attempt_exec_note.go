@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -29,7 +31,7 @@ type startFailure struct {
 	Why      string `json:"why"`
 	Name     string `json:"name,omitempty"`
 	Field    string `json:"field,omitempty"`
-	Exit     int    `json:"exit,omitempty"`
+	exit     int
 	variable string
 }
 
@@ -53,7 +55,10 @@ func (f startFailure) line() string {
 	case "codex-merge":
 		return fmt.Sprintf("the repository's .codex/config.toml gives %s to %s of the set: remove it there, or give the set's server another name", field, server)
 	case "codex-list":
-		return fmt.Sprintf("codex mcp list failed (exit %d)%s", f.Exit, codexFileHint)
+		if f.exit == 0 {
+			return "codex mcp list failed" + codexFileHint
+		}
+		return fmt.Sprintf("codex mcp list failed (exit %d)%s", f.exit, codexFileHint)
 	case "codex-list-slow":
 		return fmt.Sprintf("codex mcp list took more than %s", codexListWait)
 	case "codex-list-output":
@@ -80,7 +85,6 @@ func (f startFailure) recorded() startFailure {
 	if !slices.Contains(startFields, f.Field) {
 		f.Field = ""
 	}
-	f.variable = ""
 	return f
 }
 
@@ -104,7 +108,15 @@ func writeStartFailure(scratch string, f startFailure) {
 }
 
 func (r *runner) startFailureNote(a state.Attempt) string {
-	file, err := os.OpenFile(filepath.Join(r.scratchDir(a), startNoteName), os.O_RDONLY|openFlags, 0)
+	dir := r.scratchDir(a)
+	if dir == "" {
+		return ""
+	}
+	path := filepath.Join(dir, startNoteName)
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|openFlags, 0)
 	if err != nil {
 		return ""
 	}
@@ -112,6 +124,12 @@ func (r *runner) startFailureNote(a state.Attempt) string {
 	var f startFailure
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || json.NewDecoder(io.LimitReader(file, startNoteMax)).Decode(&f) != nil {
 		return ""
+	}
+	if strings.HasPrefix(f.Why, "codex-") && a.Harness != "codex" {
+		return ""
+	}
+	if !slices.Contains(harness.ArgvMCP(a.Argv).Servers, f.Name) {
+		f.Name = ""
 	}
 	if line := f.recorded().line(); line != "" {
 		return "; start step: " + line
