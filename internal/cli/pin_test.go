@@ -40,10 +40,11 @@ func asOldSchema(t *testing.T, home string, version int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{
-		`DROP INDEX event_task`,
-		fmt.Sprintf(`PRAGMA user_version = %d`, version),
-	} {
+	drops := []string{`DROP TABLE cache`, `DROP TABLE cache_attempt`, `DROP TABLE outbox`, `DROP TABLE order_done`, `DROP TABLE start_order`}
+	if version < 42 {
+		drops = append(drops, `DROP INDEX event_task`)
+	}
+	for _, q := range append(drops, fmt.Sprintf(`PRAGMA user_version = %d`, version)) {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}

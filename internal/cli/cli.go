@@ -64,6 +64,7 @@ type runner struct {
 	refused    string
 	migrated   bool
 	noAdopt    bool
+	fromHost   bool
 	fetches    fetchCache
 	scopeArg   string
 	rec        skillsRec

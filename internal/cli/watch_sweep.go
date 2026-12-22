@@ -79,6 +79,9 @@ func (w *watcher) sweepModels(ctx context.Context) {
 		}
 		running := map[int64]bool{}
 		for _, a := range live {
+			if a.RunnerID != 0 {
+				continue
+			}
 			running[a.ID] = true
 			if a.Status == state.AttemptRunning && !contextHarness(a.Harness) {
 				w.noteContextUnknown(ctx, a)

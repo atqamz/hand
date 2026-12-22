@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/atqamz/hand/internal/luvus"
+	runnerpkg "github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
@@ -23,6 +24,9 @@ func runningAttempt(ctx context.Context, st *state.Store, id int64) (state.Attem
 	a, err := st.Attempt(ctx, id)
 	if err != nil {
 		return a, err
+	}
+	if a.RunnerID != 0 {
+		return a, fmt.Errorf("%w: attempt %s runs on a runner; only read, send, stop and clean reach it", state.ErrConflict, state.AttemptRef(id))
 	}
 	if a.Status != state.AttemptRunning {
 		return a, fmt.Errorf("%w: attempt %s is %s", state.ErrConflict, state.AttemptRef(id), a.Status)
@@ -55,6 +59,9 @@ func cmdAttemptSend(r *runner, args []string) error {
 	}
 	id, err := parseID("a", pos[0])
 	if err != nil {
+		return err
+	}
+	if done, err := r.onRunner("attempt.send", runnerpkg.AttemptOrder{Attempt: id, Text: *text}); done {
 		return err
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
@@ -106,6 +113,9 @@ func cmdAttemptRead(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	if done, err := r.onRunner("attempt.read", runnerpkg.AttemptOrder{Attempt: id, Lines: *lines}); done {
+		return err
+	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
 		a, err := runningAttempt(ctx, st, id)
 		if err != nil {
@@ -126,7 +136,9 @@ func cmdAttemptRead(r *runner, args []string) error {
 			d.Field("lines", fmt.Sprintf("capped at %d", maxReadLines))
 		}
 		d.Text("screen", s.Text)
-		d.Help("Answer exactly what the screen asks: `hand attempt keys --revision " + rev + " " + ref + " KEY...`")
+		if !r.fromHost {
+			d.Help("Answer exactly what the screen asks: `hand attempt keys --revision " + rev + " " + ref + " KEY...`")
+		}
 		return r.print(&d)
 	})
 }

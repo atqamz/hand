@@ -107,20 +107,8 @@ type APIRunnerBatch struct {
 	Rejected []APIRunnerRejected `json:"rejected"`
 }
 
-type apiRunnerItem struct {
-	Seq     int64  `json:"seq"`
-	Kind    string `json:"kind"`
-	Name    string `json:"name"`
-	Task    int64  `json:"task"`
-	Detail  string `json:"detail"`
-	Attempt int64  `json:"attempt"`
-	Status  string `json:"status"`
-	Body    string `json:"body"`
-	Next    string `json:"next"`
-}
-
 type apiRunnerBatchBody struct {
-	Items []apiRunnerItem `json:"items"`
+	Items []state.RunnerItem `json:"items"`
 }
 
 type apiRunnerResultBody struct {
@@ -549,16 +537,12 @@ func (b *Board) apiRunnerBatch(w http.ResponseWriter, r *http.Request) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", bad)
 		return
 	}
-	items := make([]state.RunnerItem, len(in.Items))
-	for i, it := range in.Items {
-		items[i] = state.RunnerItem{Seq: it.Seq, Kind: it.Kind, Name: it.Name, Task: it.Task, Detail: it.Detail, Attempt: it.Attempt, Status: it.Status, Body: it.Body, Next: it.Next}
-	}
 	f, err := b.st.Fleet(ctx)
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
-	res, err := b.st.ApplyRunnerBatch(ctx, rs.Runner.ID, items)
+	res, err := b.st.ApplyRunnerBatch(ctx, rs.Runner.ID, in.Items)
 	if errors.Is(err, state.ErrGap) {
 		w.Header().Set(runnerThroughHead, strconv.FormatInt(res.Through, 10))
 		b.apiFail(w, http.StatusConflict, "gap", fmt.Sprintf("the host holds this runner's batches through %d and kept %d; send from %d on", res.Through, res.Kept, res.Through+1))

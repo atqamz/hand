@@ -177,6 +177,9 @@ func (r *runner) sync(ctx context.Context, st *state.Store, c luvus.Client, caps
 		return err
 	}
 	for _, a := range live {
+		if a.RunnerID != 0 {
+			continue
+		}
 		unlock, ok, err := r.attemptLock(a.ID, false)
 		if err != nil {
 			return err

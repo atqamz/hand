@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -189,6 +190,15 @@ func TestAWorkerOnAHarnessWithoutContextRecordsUnknownOnce(t *testing.T) {
 	a := f.attempt("copilot", []string{"copilot", "--session-id", session}, f.t.TempDir())
 	agy := f.attempt("agy", []string{"agy"}, f.t.TempDir())
 	opencode := f.attempt("opencode", []string{"opencode", "--standalone", "--auto", "--session", "ses_hand" + strings.Repeat("a", 26)}, f.t.TempDir())
+	remote := f.attempt("copilot", []string{"copilot"}, f.t.TempDir())
+	db, err := sql.Open("sqlite", filepath.Join(f.home, "hand.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE attempt SET runner_id = 1 WHERE id = ?`, remote.ID); err != nil {
+		t.Fatal(err)
+	}
 	w := f.watcher()
 	f.sweep(w)
 	f.sweep(w)
@@ -203,6 +213,9 @@ func TestAWorkerOnAHarnessWithoutContextRecordsUnknownOnce(t *testing.T) {
 		if got := f.events(c.a, "attempt.context"); len(got) != 0 {
 			t.Fatalf("%s context events: %v", c.name, got)
 		}
+	}
+	if got := f.events(remote, "attempt.context_unknown"); len(got) != 0 {
+		t.Fatalf("a runner's worker was judged here: %v", got)
 	}
 }
 

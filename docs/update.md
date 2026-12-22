@@ -64,6 +64,14 @@ To restore a backup:
 5. put the old binary back from `~/.secondhand/backups/hand.<stamp>` if the new one is the problem (Hand backs up `hand`, not the sidecar: an older `hand` that pins another sidecar version shows `hand-iroh` as failed in `hand doctor` until you install the matching one); an older `hand` refuses a database that a newer one migrated (`newer than this hand`), so step 4 is not optional with it;
 6. run `hand open` to start the board again, then start or resume the supervisor from the window. The 0.13.0 build has no `hand board start`; on a host with no window, run `hand board` in a terminal that stays open, then in the fleet run `hand supervisor resume` to continue the last session or `hand supervisor start --harness H --model M --effort E` to begin one when the fleet has no earlier supervisor.
 
+A restore changes only the host's database. A [runner](vocabulary.md#runner) keeps what it ran since the backup, and its workers go on:
+
+- For an attempt that the restored database holds as live and that has ended on the runner, or that the runner never had, run `hand attempt stop aN` on the host: the runner reports the end again, or `interrupted` when it has no record of the attempt. `hand attempt clean aN` records a clean that the database lost.
+- A worker started after the backup is not in the restored database. Stop it on the runner with `hand --home <SECONDHAND_HOME>/runner/<fleet id>/home attempt stop aN`.
+- A report that the host took from the runner after the backup is gone from the host, and the runner does not send it again.
+- A new attempt can get a number that the runner has already used. The runner refuses it and the attempt is `failed`: start the task again, which takes the next number.
+- A backup from before the runner was paired does not know the runner: pair it again.
+
 ## Schema 29: former titles of a task
 
 Schema 29 adds one column, `task.former_titles`, that `hand task edit` fills with the titles a task had before (see Task in the [vocabulary](vocabulary.md)), and rebuilds the task title index of `hand history search` so that it also holds them. The index is rebuilt from the tasks already stored, in the same transaction as the migration, which holds the database's write lock until it commits, and it is small (one short line per task). Every existing task starts with no former title. The first `hand` of the new build that opens a fleet's `hand.db` migrates it; a `hand` older than this refuses the migrated database (`newer than this hand (28)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)).
@@ -120,9 +128,13 @@ Schema 41 adds `runner.through` (0 by default: the `seq` of the last item of a r
 
 Schema 42 adds one index, `event_task` on `event(task_id)`, so the views of a task and of an attempt read only that task's events instead of the whole event log. It changes no row and no column. The migration builds the index once, which took about 0.1 s for 52,000 events on a laptop. The index makes `hand.db` about 11 bytes per event larger (0.5 MB for 52,000 events), and every new event writes to one more index. A `hand` older than this refuses a database migrated to it (`newer than this hand (41)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)).
 
+## Schema 43: a runner's cache
+
+Schema 43 adds five tables in `runner_cache.sql`: `cache`, `cache_attempt`, `outbox`, `order_done` and `start_order`, what `hand runner run` keeps in the cache database of a joined fleet (see [Runner](vocabulary.md#runner)). They stay empty in every other fleet. No other row changes. The migration is instant. A `hand` older than this refuses a database migrated to it (`newer than this hand (42)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)).
+
 ## Updating from before 0.15.0
 
-This build migrates `hand.db` only from schema 28, the one Hand 0.15.0 writes. It refuses an older database before it migrates anything, with `PATH has schema N, older than this hand reads (28 to 42); hand 0.16.0 is the last release that migrates it`, where PATH is the database file (a migration that finds the old schema by itself says `state schema N, older ...` instead). This is a break, with no switch to go back. From an older release, install 0.16.0 first (`HAND_INSTALL_VERSION=v0.16.0`, see [Install](install.md)), run `hand orient` in each fleet so it migrates the database (`hand version` does not open it), then update. A `hand update` run by an older release swaps the binary before anything reads the database, so run the 0.16.0 step first. If one already swapped it, every `hand` command that opens the database now refuses it: install 0.16.0 over it with `HAND_INSTALL_VERSION=v0.16.0`, run `hand orient` in each fleet, then run `hand update` again.
+This build migrates `hand.db` only from schema 28, the one Hand 0.15.0 writes. It refuses an older database before it migrates anything, with `PATH has schema N, older than this hand reads (28 to 43); hand 0.16.0 is the last release that migrates it`, where PATH is the database file (a migration that finds the old schema by itself says `state schema N, older ...` instead). This is a break, with no switch to go back. From an older release, install 0.16.0 first (`HAND_INSTALL_VERSION=v0.16.0`, see [Install](install.md)), run `hand orient` in each fleet so it migrates the database (`hand version` does not open it), then update. A `hand update` run by an older release swaps the binary before anything reads the database, so run the 0.16.0 step first. If one already swapped it, every `hand` command that opens the database now refuses it: install 0.16.0 over it with `HAND_INSTALL_VERSION=v0.16.0`, run `hand orient` in each fleet, then run `hand update` again.
 
 ## Updating from 0.15.0
 

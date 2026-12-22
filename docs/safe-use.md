@@ -151,6 +151,10 @@ Each is also run as `<harness> --version`, whose first line is kept. Every run h
 
 Claude Code may reach the network on its own while it answers (an authenticated `GET /v1/models` when you turned on gateway model discovery, and its fast-mode check): that is what every Claude Code start does, with the variables it gets here, and not verified here for a subscription login.
 
+## A second machine that runs workers for a host
+
+`hand runner join` makes this machine a [runner](vocabulary.md#runner) of another machine's fleet. The host can make this machine do almost anything your user can do. The project list chooses where a worker starts; it does not confine it. Join only a host you trust as you would trust a shell on this machine. The host writes the brief, the worker runs with its permission prompts off, and the host can read its screen. The steps above apply to the user that runs `hand runner run`: a user of its own, or a VM, with no secret that the host must not reach.
+
 ## What no setup of today prevents
 
 - **Prompt injection that uses access you gave.** A worker that reads hostile text in an issue, a PR or a page can be persuaded to use the repositories, tokens and network it already has. Steps 1 to 4 limit what it can reach. None of them stops it from writing bad code inside that reach, and a prompt would not stop it either: Claude Code's own docs say `bypassPermissions` "offers no protection against prompt injection or unintended actions".

@@ -149,6 +149,9 @@ func TestHostMarkerStaleFromAnotherHostIsTakenOver(t *testing.T) {
 	h, home, _ := initMoveFleet(t)
 	asHost(t, "desk", "boot-b")
 	dead, alive, launching := seedLiveAttempts(t, home)
+	db := openMoveDB(t, home)
+	moveExec(t, db, `INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (4, 'app', 'T', 'g', 'active', ?, ?)`, moveAt, moveAt)
+	moveExec(t, db, `INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, created_at, runner_id) VALUES (4, 4, 'claude', 'sonnet', 'low', '[]', '', '', 'running', ?, 1)`, moveAt)
 	putMarker(t, h, "bench", "boot-x", 5*time.Minute)
 	_, errOut, code := h.run("orient")
 	if code != 0 || !strings.Contains(errOut, "took over from host bench: 2 live attempts marked interrupted") {
@@ -166,7 +169,7 @@ func TestHostMarkerStaleFromAnotherHostIsTakenOver(t *testing.T) {
 	if got := eventCount(t, home, "attempt.failed"); got != 1 {
 		t.Fatalf("attempt.failed events = %d", got)
 	}
-	for id, want := range map[int64]string{dead: "interrupted", launching: "failed", alive: "running"} {
+	for id, want := range map[int64]string{dead: "interrupted", launching: "failed", alive: "running", 4: "running"} {
 		if got := attemptStatus(t, home, id); got != want {
 			t.Fatalf("attempt %d is %s, want %s", id, got, want)
 		}
