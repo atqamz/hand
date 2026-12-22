@@ -36,6 +36,11 @@ func TestWatchRemovesOnlyProvablySafeFinishedWorktrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitIn(t, wt("3"), "commit", "-q", "--allow-empty", "-m", "unpushed")
+	for _, name := range []string{"t1-a1", "t2-a2"} {
+		if err := os.RemoveAll(filepath.Join(fx.repo, ".git", "worktrees", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	eventsOf := func() string { return retentionEvents(t, fx) }
 	stop := startWatch(t, fx, "--every", "20ms")
 	eventually(t, func() bool { return strings.Count(eventsOf(), "\n") >= 2 })

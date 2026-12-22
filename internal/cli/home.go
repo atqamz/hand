@@ -456,7 +456,17 @@ func repairWorktrees(ctx context.Context, st *state.Store) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := g.Git(ctx, append([]string{"worktree", "repair"}, byRepo[p.Repo]...)...); err != nil {
+		repair := []string{"worktree", "repair"}
+		for _, dir := range byRepo[p.Repo] {
+			lost, err := lostWorktree(ctx, g, dir)
+			if err != nil {
+				return nil, err
+			}
+			if !lost {
+				repair = append(repair, dir)
+			}
+		}
+		if _, err := g.Git(ctx, repair...); err != nil {
 			return nil, err
 		}
 	}

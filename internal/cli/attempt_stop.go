@@ -146,7 +146,7 @@ func cmdAttemptClean(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := removeWorktree(ctx, c, g, a.Worktree, *discard, true); err != nil {
+		if err := removeWorktree(ctx, c, g, a.Worktree, a.Branch, *discard, true); err != nil {
 			return err
 		}
 		if _, err := st.CleanAttempt(ctx, id); err != nil {
@@ -175,29 +175,47 @@ func cmdAttemptClean(r *runner, args []string) error {
 	})
 }
 
-func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir string, discard, evict bool) error {
+func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir, branch string, discard, evict bool) error {
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		_, err := g.Git(ctx, "worktree", "prune")
 		return err
 	} else if err != nil {
 		return err
 	}
-	here := g.In(dir)
-	dirty, err := here.Git(ctx, "status", "--porcelain", "--untracked-files=all")
+	lost, err := lostWorktree(ctx, g, dir)
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(dirty) != "" && !discard {
-		return fmt.Errorf("%w: worktree %s has uncommitted changes; commit them or pass --discard", state.ErrConflict, dir)
-	}
-	if !discard {
-		n, err := here.Git(ctx, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes")
+	holdsWork := func() error {
+		if discard {
+			return nil
+		}
+		co, err := openCheckout(ctx, g, dir, branch, lost)
+		if err != nil {
+			return err
+		}
+		defer co.close()
+		changed, err := co.changes(ctx)
+		if err != nil {
+			return err
+		}
+		if len(changed) > 0 {
+			if lost {
+				return fmt.Errorf("%w: worktree %s is left from a removal that failed and differs from branch %s in %s; copy what you need out of it, then pass --discard", state.ErrConflict, dir, branch, namePaths(changed))
+			}
+			return fmt.Errorf("%w: worktree %s has uncommitted changes; commit them or pass --discard", state.ErrConflict, dir)
+		}
+		n, err := co.Git(ctx, "rev-list", "--count", co.head, "--not", "--branches", "--tags", "--remotes")
 		if err != nil {
 			return err
 		}
 		if n = strings.TrimSpace(n); n != "0" {
 			return fmt.Errorf("%w: worktree %s has %s commit(s) on no branch, tag or remote; they would be lost, pass --discard", state.ErrConflict, dir, n)
 		}
+		return nil
+	}
+	if err := holdsWork(); err != nil {
+		return err
 	}
 	if evict {
 		if err := closeTerminalsUnder(ctx, c, dir); err != nil {
@@ -205,11 +223,20 @@ func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir stri
 		}
 		sweepWorktree(dir)
 	}
+	if lost {
+		if err := holdsWork(); err != nil {
+			return err
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return fmt.Errorf("worktree %s is left from a removal that failed and still cannot be deleted; fix this and clean it again: %w", dir, err)
+		}
+		return nil
+	}
 	rm := []string{"worktree", "remove"}
 	if discard {
 		rm = append(rm, "--force")
 	}
-	if err := here.Check(ctx); err != nil {
+	if err := g.In(dir).Check(ctx); err != nil {
 		return err
 	}
 	_, err = g.Git(ctx, append(rm, dir)...)
@@ -282,10 +309,15 @@ func worktreeDirty(st *state.Store) func(context.Context, int64) ([]string, erro
 		if err != nil {
 			return nil, err
 		}
-		out, err := g.In(a.Worktree).Git(ctx, "status", "--porcelain", "--untracked-files=all")
+		lost, err := lostWorktree(ctx, g, a.Worktree)
 		if err != nil {
 			return nil, err
 		}
-		return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' }), nil
+		co, err := openCheckout(ctx, g, a.Worktree, a.Branch, lost)
+		if err != nil {
+			return nil, err
+		}
+		defer co.close()
+		return co.changes(ctx)
 	}
 }
