@@ -52,7 +52,7 @@ func TestTaskReportLifecycle(t *testing.T) {
 	if m, err := s.UnackedReportTasks(ctx); err != nil || !m[task.ID] {
 		t.Fatalf("unacked tasks = %v, %v", m, err)
 	}
-	if m, err := s.DoneReportAttempts(ctx); err != nil || len(m) != 0 {
+	if m, err := s.DoneReportAttempts(ctx, []int64{0, 1}); err != nil || len(m) != 0 {
 		t.Fatalf("done attempts = %v, %v", m, err)
 	}
 	if _, err := s.Transition(ctx, task.ID, StatusDone); !errors.Is(err, ErrConflict) {
@@ -151,7 +151,7 @@ func TestTaskReportDoesNotChangeAnAttemptsReport(t *testing.T) {
 	if _, err := s.AddReport(ctx, a.ID, ReportDone, "work"); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := s.DoneReportAttempts(ctx); err != nil || !m[a.ID] || len(m) != 1 {
+	if m, err := s.DoneReportAttempts(ctx, []int64{a.ID}); err != nil || !m[a.ID] || len(m) != 1 {
 		t.Fatalf("done attempts = %v, %v", m, err)
 	}
 	if list, _ := s.Reports(ctx, ReportFilter{AttemptID: a.ID}, 10); len(list) != 1 || list[0].Body != "work" {

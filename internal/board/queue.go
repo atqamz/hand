@@ -2,12 +2,15 @@ package board
 
 import (
 	"context"
+	"fmt"
+	"hash/fnv"
 	"maps"
 	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atqamz/hand/internal/luvus"
@@ -262,23 +265,22 @@ func (b *Board) workers(ctx context.Context, live []state.Attempt, signals map[i
 				w.Title = state.Refused + cause
 			}
 		}
-		if kind == "worker" {
-			if w.Title == "" {
-				w.Title = "Its screen needs a key"
-			}
-			if screens {
-				if s, err := b.o.Luvus.Read(ctx, a.PaneID, luvus.ScreenLines); err == nil && s.TerminalID == a.TerminalID {
-					w.Screen, w.Revision, w.Digest, w.Prompt = lastLines(s.Text, screenLines), s.ContentRevision, luvus.ScreenDigest(s.Text), waitPrompt(s.Text)
-					if w.Prompt.Headline != "" {
-						w.Title = w.Prompt.Headline
-					}
-					if w.Pressed, err = b.st.LastKeys(ctx, w.Ref); err != nil {
-						return nil, err
-					}
-				}
-			}
+		if kind == "worker" && w.Title == "" {
+			w.Title = "Its screen needs a key"
 		}
 		out = append(out, w)
+	}
+	if screens {
+		b.readScreens(ctx, out)
+		for i := range out {
+			if out[i].Digest == "" {
+				continue
+			}
+			var err error
+			if out[i].Pressed, err = b.st.LastKeys(ctx, out[i].Ref); err != nil {
+				return nil, err
+			}
+		}
 	}
 	quiet := func(w waiting) int {
 		if w.Kind == "quiet" {
@@ -288,6 +290,44 @@ func (b *Board) workers(ctx context.Context, live []state.Attempt, signals map[i
 	}
 	slices.SortStableFunc(out, func(x, y waiting) int { return quiet(x) - quiet(y) })
 	return out, nil
+}
+
+const screenBudget = 2 * time.Second
+
+func (b *Board) readScreens(ctx context.Context, workers []waiting) {
+	ctx, cancel := context.WithTimeout(ctx, screenBudget)
+	defer cancel()
+	reads := make([]*luvus.Screen, len(workers))
+	var wg sync.WaitGroup
+	for i, w := range workers {
+		if w.Kind != "worker" {
+			continue
+		}
+		wg.Go(func() {
+			if s, err := b.o.Luvus.Read(ctx, w.Attempt.PaneID, luvus.ScreenLines); err == nil && s.TerminalID == w.Attempt.TerminalID {
+				reads[i] = &s
+			}
+		})
+	}
+	wg.Wait()
+	for i, s := range reads {
+		if s == nil {
+			continue
+		}
+		w := &workers[i]
+		w.Screen, w.Revision, w.Digest, w.Prompt = lastLines(s.Text, screenLines), s.ContentRevision, luvus.ScreenDigest(s.Text), waitPrompt(s.Text)
+		if w.Prompt.Headline != "" {
+			w.Title = w.Prompt.Headline
+		}
+	}
+}
+
+func screenSum(workers []waiting) uint64 {
+	h := fnv.New64a()
+	for _, w := range workers {
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%d\x00%s\x00%s\x00", w.Kind, w.Ref, w.Revision, w.Digest, w.Screen)
+	}
+	return h.Sum64()
 }
 
 type facts struct {
@@ -300,16 +340,30 @@ type facts struct {
 	delivered map[int64]Deliverable
 }
 
-func (b *Board) facts(ctx context.Context) (facts, error) {
+func (b *Board) latestOf(ctx context.Context, tasks []state.Task) (map[int64]state.Attempt, map[int64]bool, error) {
+	ids := make([]int64, 0, len(tasks))
+	for _, t := range tasks {
+		ids = append(ids, t.ID)
+	}
+	latest, err := b.st.LatestAttemptsBriefless(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids = ids[:0]
+	for _, a := range latest {
+		ids = append(ids, a.ID)
+	}
+	done, err := b.st.DoneReportAttempts(ctx, ids)
+	return latest, done, err
+}
+
+func (b *Board) facts(ctx context.Context, tasks []state.Task) (facts, error) {
 	var f facts
 	var err error
-	if f.latest, err = b.st.LatestAttemptsBriefless(ctx); err != nil {
+	if f.latest, f.done, err = b.latestOf(ctx, tasks); err != nil {
 		return f, err
 	}
 	if f.signals, err = b.signals(ctx, slices.Collect(maps.Values(f.latest))); err != nil {
-		return f, err
-	}
-	if f.done, err = b.st.DoneReportAttempts(ctx); err != nil {
 		return f, err
 	}
 	if f.unread, err = b.st.UnackedReportTasks(ctx); err != nil {
@@ -361,9 +415,16 @@ func (f facts) failing(a state.Attempt) bool {
 	return false
 }
 
-func (b *Board) failures(ctx context.Context, f facts) ([]waiting, error) {
+func (b *Board) failures(ctx context.Context) ([]waiting, error) {
 	tasks, err := b.st.Tasks(ctx, []string{state.StatusActive}, math.MaxInt32)
 	if err != nil {
+		return nil, err
+	}
+	var f facts
+	if f.latest, f.done, err = b.latestOf(ctx, tasks); err != nil {
+		return nil, err
+	}
+	if f.waits, err = b.st.Waits(ctx); err != nil {
 		return nil, err
 	}
 	var out []waiting

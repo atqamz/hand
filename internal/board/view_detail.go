@@ -51,7 +51,11 @@ func (b *Board) buildTask(ctx context.Context, t state.Task) (taskView, error) {
 	}
 	slices.Reverse(events)
 	v.Events = events
-	done, err := b.st.DoneReportAttempts(ctx)
+	ids := make([]int64, 0, len(c.Attempts))
+	for _, a := range c.Attempts {
+		ids = append(ids, a.ID)
+	}
+	done, err := b.st.DoneReportAttempts(ctx, ids)
 	if err != nil {
 		return taskView{}, err
 	}
@@ -68,7 +72,7 @@ func (b *Board) buildTask(ctx context.Context, t state.Task) (taskView, error) {
 	if err != nil || len(kids) == 0 {
 		return v, err
 	}
-	f, err := b.facts(ctx)
+	f, err := b.facts(ctx, kids)
 	if err != nil {
 		return taskView{}, err
 	}
@@ -99,56 +103,74 @@ type attemptView struct {
 	Transcript  workerView
 }
 
-func (b *Board) buildAttempt(ctx context.Context, id int64) (attemptView, error) {
-	a, err := b.st.Attempt(ctx, id)
+type attemptLive struct {
+	Reports     []state.Report
+	MoreReports bool
+	Delivered   []Deliverable
+	Duration    string
+	Transcript  workerView
+	Dirty       *APIDirty
+}
+
+func (b *Board) attemptLive(ctx context.Context, a state.Attempt) (attemptLive, error) {
+	reports, err := b.st.Reports(ctx, state.ReportFilter{AttemptID: a.ID}, historyLimit+1)
 	if err != nil {
-		return attemptView{}, err
-	}
-	t, err := b.st.Task(ctx, a.TaskID)
-	if err != nil {
-		return attemptView{}, err
-	}
-	reports, err := b.st.Reports(ctx, state.ReportFilter{AttemptID: id}, historyLimit+1)
-	if err != nil {
-		return attemptView{}, err
+		return attemptLive{}, err
 	}
 	moreReports := len(reports) > historyLimit
 	if moreReports {
 		reports = reports[1:]
 	}
 	slices.Reverse(reports)
-	events, moreEvents, err := b.st.AttemptEvents(ctx, a.TaskID, id, historyLimit)
+	end := b.now()
+	if a.EndedAt != "" {
+		end = parse(a.EndedAt)
+	}
+	live := attemptLive{
+		Reports: reports, MoreReports: moreReports, Delivered: b.linked(Newest(reports, nil)),
+		Duration: elapsed(end.Sub(parse(a.CreatedAt))), Transcript: b.workerTurns(ctx, a),
+	}
+	if b.o.Dirty != nil && a.Kept != "" && a.CleanedAt == "" && !a.Live() {
+		if lines, err := b.o.Dirty(ctx, a.ID); err == nil {
+			live.Dirty = apiDirty(lines)
+		}
+	}
+	return live, nil
+}
+
+func (b *Board) buildAttempt(ctx context.Context, a state.Attempt, live attemptLive) (attemptView, error) {
+	t, err := b.st.Task(ctx, a.TaskID)
 	if err != nil {
 		return attemptView{}, err
 	}
-	self := state.AttemptRef(id)
+	events, moreEvents, err := b.st.AttemptEvents(ctx, a.TaskID, a.ID, historyLimit)
+	if err != nil {
+		return attemptView{}, err
+	}
+	self := state.AttemptRef(a.ID)
 	for i := range events {
 		if events[i].Detail == self {
 			events[i].Detail = ""
 		}
 		events[i].Detail = strings.TrimPrefix(events[i].Detail, self+": ")
 	}
-	done, err := b.st.DoneReportAttempts(ctx)
+	done, err := b.st.DoneReportAttempts(ctx, []int64{a.ID})
 	if err != nil {
 		return attemptView{}, err
-	}
-	end := b.now()
-	if a.EndedAt != "" {
-		end = parse(a.EndedAt)
 	}
 	var brief string
 	if n := len(a.Argv); n > 1 {
 		brief = a.Argv[n-1]
 	}
-	note, err := b.st.ModelNote(ctx, state.AttemptRef(id), a.Model, a.Effort)
+	note, err := b.st.ModelNote(ctx, state.AttemptRef(a.ID), a.Model, a.Effort)
 	if err != nil {
 		return attemptView{}, err
 	}
 	return attemptView{
 		Attempt: a, ModelNote: note, Task: t, State: attemptState(a, done),
-		Brief: brief, Reports: reports, MoreReports: moreReports, Events: events, MoreEvents: moreEvents,
-		Delivered: b.linked(Newest(reports, nil)), Duration: elapsed(end.Sub(parse(a.CreatedAt))),
-		Transcript: b.workerTurns(ctx, a),
+		Brief: brief, Reports: live.Reports, MoreReports: live.MoreReports, Events: events, MoreEvents: moreEvents,
+		Delivered: live.Delivered, Duration: live.Duration,
+		Transcript: live.Transcript,
 	}, nil
 }
 

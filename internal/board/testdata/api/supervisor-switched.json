@@ -4,7 +4,7 @@
     "id": "f00000000e0aa",
     "name": "golden"
   },
-  "cursor": "ZjAwMDAwMDAwZTBhYQBkMTA2MGFkZDA2Mjk3M2Nh.FHCkfHBnYJnYcNeKu3o6Sg",
+  "cursor": "ZjAwMDAwMDAwZTBhYQAxZGVkOWMzNTIyMDI3ZDZh.Mh33aOwCCzK8kq3RaPbKlA",
   "generated_at": "2026-11-01T05:00:00Z",
   "receipt": "Switch applied",
   "data": {
@@ -102,7 +102,8 @@
       "abandoned": 0
     },
     "projects": 1,
-    "limits": []
+    "limits": [],
+    "screens_in_cursor": true
   }
 }
 
