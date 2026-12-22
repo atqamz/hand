@@ -89,7 +89,8 @@ func TestSkillsCommandsLeaveNoTempFolder(t *testing.T) {
 	})
 	cli.SetSkillFetchLimits(t, 400*time.Millisecond, time.Minute)
 	scenario("timeout")
-	if out := h.ok("skills", "outdated", "--fleet"); !strings.Contains(out, "stopped at the 400ms limit") {
+	cli.SetSkillFetchLimits(t, 5*time.Second, time.Minute)
+	if out := h.ok("skills", "outdated", "--fleet"); !strings.Contains(out, " fetch --quiet ") || !strings.Contains(out, "stopped at the 5s limit") {
 		t.Fatalf("the hung remote was not stopped by the limit: %q", out)
 	}
 }
