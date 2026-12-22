@@ -17,6 +17,7 @@ import (
 	"github.com/atqamz/hand/internal/desktopasset"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/launcher"
 	"github.com/atqamz/hand/internal/luvus"
@@ -1035,6 +1036,7 @@ func stage(src, target string) (string, error) {
 		return "", err
 	}
 	defer in.Close()
+	defer fsx.HoldForks()()
 	tmp, err := os.CreateTemp(filepath.Dir(target), ".hand.update-*")
 	if err != nil {
 		return "", err

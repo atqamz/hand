@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/desktopasset"
+	"github.com/atqamz/hand/internal/fsx"
 )
 
 type Build struct {
@@ -341,6 +342,7 @@ func extract(archive, name, dest string) error {
 		if hdr.Size > maxBinary {
 			return fmt.Errorf("update: %s in %s is %d bytes, more than %d", name, filepath.Base(archive), hdr.Size, maxBinary)
 		}
+		defer fsx.HoldForks()()
 		out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
 		if err != nil {
 			return err
