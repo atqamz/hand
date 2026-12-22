@@ -78,6 +78,9 @@ func Install(home, command string) error {
 }
 
 func owned(rel, have string) bool {
+	if have == "" {
+		return true
+	}
 	switch rel {
 	case "AGENTS.md":
 		marker, _, _ := strings.Cut(skills.Bootstrap, "\n")
