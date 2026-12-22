@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/atqamz/hand/internal/inbox"
@@ -68,7 +71,9 @@ func cmdInboxPrune(r *runner, args []string) error {
 		return err
 	}
 	defer st.Close()
-	p, err := r.pruneInbox(r.ctx(), st, age, *dry)
+	ctx, stop := signal.NotifyContext(r.ctx(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	p, err := r.pruneInbox(ctx, st, age, *dry)
 	if err != nil && p.Moved == nil {
 		return err
 	}
