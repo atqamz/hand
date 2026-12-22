@@ -10,12 +10,16 @@ import (
 
 var runnersLooked = func() {}
 
+const hostSleptOver = 5 * time.Second
+
 func (w *watcher) silentRunners(ctx context.Context) error {
-	now := w.r.env.Now().Round(0)
-	if w.looked.IsZero() || now.Before(w.looked) || now.Sub(w.looked) >= state.RunnerSilentAfter {
+	read := w.r.env.Now()
+	now := read.Round(0)
+	gap := now.Sub(w.looked.Round(0))
+	if w.looked.IsZero() || gap < 0 || gap >= state.RunnerSilentAfter || gap-read.Sub(w.looked) > hostSleptOver {
 		w.watching = now
 	}
-	w.looked = now
+	w.looked = read
 	defer runnersLooked()
 	if now.Sub(w.watching) < state.RunnerSilentAfter {
 		return nil

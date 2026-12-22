@@ -315,7 +315,7 @@ func (s *Store) AlertSilentRunner(ctx context.Context, id int64, watching time.T
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if at, err := time.Parse(time.RFC3339Nano, last); err == nil && at.After(heardAt) {
+		if at, err := time.Parse(time.RFC3339Nano, last); err == nil && at.Sub(heardAt) >= RunnerSilentAfter && !at.After(now) {
 			return nil
 		}
 		raised = true

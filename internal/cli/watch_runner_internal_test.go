@@ -26,15 +26,22 @@ func wallJumped(t *testing.T, at time.Time, d time.Duration) time.Time {
 	return out
 }
 
-func TestAJumpOfTheHostClockNeitherRaisesNorDelaysARunnerAlert(t *testing.T) {
+func TestAHostClockOrASlowWatcherNeitherRaisesNorHidesARunnerAlert(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name  string
-		jump  time.Duration
-		beats bool
+		name   string
+		quiet  int
+		jump   time.Duration
+		beats  bool
+		step   time.Duration
+		alerts int
 	}{
-		{"the host slept", 8 * time.Hour, false},
-		{"the clock was set back", -time.Hour, true},
+		{"the host slept", 0, 8 * time.Hour, false, 20 * time.Second, 1},
+		{"the host slept for a short time", 1, 40 * time.Second, false, 20 * time.Second, 1},
+		{"the clock was set back", 0, -time.Hour, true, 20 * time.Second, 1},
+		{"the clock was set back an hour after an alert", 3, -time.Hour, true, 20 * time.Second, 2},
+		{"the clock was set back a little after an alert", 3, -30 * time.Second, true, 20 * time.Second, 2},
+		{"a watcher with slow looks", 0, 0, false, 40 * time.Second, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -81,15 +88,23 @@ func TestAJumpOfTheHostClockNeitherRaisesNorDelaysARunnerAlert(t *testing.T) {
 			look(0, true)
 			look(30*time.Second, true)
 			look(30*time.Second, true)
+			for range c.quiet {
+				look(20*time.Second, false)
+			}
+			before := len(look(0, false))
 			slept = c.jump
-			if got := look(0, c.beats); len(got) != 0 {
+			if got := look(0, c.beats); len(got) != before {
 				t.Fatalf("the first look after the jump raised %+v", got)
 			}
-			look(20*time.Second, false)
-			look(20*time.Second, false)
-			got := look(20*time.Second, false)
-			if len(got) != 1 || !strings.Contains(got[0].Text, "Runner laptop needs update, not heard since") {
-				t.Fatalf("a runner that stays silent after the jump raised %+v", got)
+			look(c.step, false)
+			look(c.step, false)
+			got := look(c.step, false)
+			if len(got) != c.alerts || !strings.Contains(got[0].Text, "Runner laptop needs update, not heard since") {
+				t.Fatalf("a runner that stays silent raised %+v, want %d", got, c.alerts)
+			}
+			w.silent = nil
+			if got := look(c.step, false); len(got) != c.alerts {
+				t.Fatalf("a watcher that started again raised the same silence: %+v", got)
 			}
 		})
 	}

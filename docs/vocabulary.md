@@ -192,7 +192,7 @@ A `connected` [runner](#runner) that the host has not heard for 45 seconds. It i
 - an order for it is held and the command says `held, not delivered`; it runs once when the runner is back, unless it is [too old](#held-order) by then. `attempt read` queues nothing and is refused;
 - `hand attempt start --runner` is refused;
 - `hand runner list`, `hand attempt show` (`unreachable_since`, `orders_held`) and `hand doctor` say so, `hand orient` prints an `unreachable:` line, and Needs has an `unreachable` item;
-- the watcher raises one [alert](#alert-feed) for each silence, kind `runner.unreachable` and ref `runner:NAME`, after it has itself watched for 45 seconds, so a host that just woke raises none. It is not a [wake](#wake).
+- the watcher raises one [alert](#alert-feed) for each silence, kind `runner.unreachable` and ref `runner:NAME`, after it has itself watched for 45 seconds, and it starts those 45 seconds again when the wall clock shows that the host slept, so a host that just woke raises none. On Windows it cannot see a sleep shorter than 45 seconds, so such a sleep can still raise one. It is not a [wake](#wake).
 
 ### Held order
 
