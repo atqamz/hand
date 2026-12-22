@@ -257,7 +257,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		{"recent", eventFields, eventRows, len(eventRows), ""},
 	}
 	for {
-		d := render(home, f, move, supervisor, you, turn, watch, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, kept, gcCommand, sections, om)
+		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, kept, gcCommand, sections, om)
 		if len(d.String()) < b.Bytes {
 			return d, nil
 		}
@@ -628,10 +628,10 @@ func keptWarning(ctx context.Context, st *state.Store) (string, error) {
 	shown := attempts[:min(3, len(attempts))]
 	parts := make([]string, len(shown))
 	for i, a := range shown {
-		parts[i] = state.AttemptRef(a.ID) + ": " + Clip(a.Kept, 80)
+		parts[i] = state.AttemptRef(a.ID) + ": " + strings.ReplaceAll(Clip(a.Kept, 80), ";", ",")
 	}
 	if rest := len(attempts) - len(shown); rest > 0 {
-		parts = append(parts, fmt.Sprintf("and %d more", rest))
+		parts = append(parts, fmt.Sprintf("and %d more, see `hand attempt list --status stopped`", rest))
 	}
 	noun := "worktrees"
 	if len(attempts) == 1 {
@@ -667,7 +667,7 @@ func dropLast(sections []*section) bool {
 	return false
 }
 
-func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, kept, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
+func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, kept, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
 	var d toon.Doc
 	d.Field("home", home)
 	d.Field("fleet", f.Name+" ("+f.ID+")")
@@ -749,8 +749,10 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 		}
 	}
 	help := []string{"Capture every new request first: `hand task add --goal TEXT PROJECT TITLE`",
-		"Ask the operator only through `hand decision ask TASK QUESTION`",
-		"Wait for workers without polling: `hand wait --after CURSOR` (needs `hand watch` running; the managed supervisor gets wakes as messages instead)"}
+		"Ask the operator only through `hand decision ask TASK QUESTION`"}
+	if !managed {
+		help = append(help, "Wait for workers without polling: `hand wait --after CURSOR` (needs `hand watch` running)")
+	}
 	if split {
 		help = append(help, "Operator memory is over budget: before dispatching, split it as the secondhand skill says; the operator approves the new core through `hand decision ask TASK QUESTION`")
 	}
@@ -764,7 +766,7 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 		help = append(help, "Old reports and shots: ask the operator through the `secondhand-cleanup` skill, or list them with `"+gcCommand+"`")
 	}
 	if kept != "" {
-		help = append(help, "`hand attempt show aN` for the reason; `hand attempt clean aN` when the work is saved elsewhere; ask with `hand decision ask` before `--discard`")
+		help = append(help, "`hand attempt show aN` for the reason; `hand attempt clean aN` when the work is saved elsewhere (it also deletes ignored files such as `.env`); ask with `hand decision ask` first when the reason names ignored files, and before `--discard`")
 	}
 	if folder != "" {
 		help = append(help, "See what fills the inbox folder: `hand inbox size`")

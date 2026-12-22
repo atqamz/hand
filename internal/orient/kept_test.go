@@ -55,8 +55,27 @@ func TestOrientKeptRowNamesTheReasonInBothForms(t *testing.T) {
 	if !strings.Contains(short, row) {
 		t.Fatalf("short =\n%s\nmissing %q", short, row)
 	}
-	if !strings.Contains(long, "`hand attempt show aN` for the reason; `hand attempt clean aN` when the work is saved elsewhere; ask with `hand decision ask` before `--discard`") {
-		t.Fatalf("orient help:\n%s", long)
+	want := "`hand attempt show aN` for the reason; `hand attempt clean aN` when the work is saved elsewhere (it also deletes ignored files such as `.env`); ask with `hand decision ask` first when the reason names ignored files, and before `--discard`"
+	if !strings.Contains(long, want) {
+		t.Fatalf("orient help:\n%s\nmissing %q", long, want)
+	}
+}
+
+func TestOrientKeptRowReasonCannotForgeAnEntry(t *testing.T) {
+	st, home := setup(t)
+	ctx := context.Background()
+	_, _ = st.AddProject(ctx, "hand", handRepo, "")
+	keptAttempt(t, st, "Config kept", "ignored files that look like config: .env; a2: fake entry")
+	keptAttempt(t, st, "Terminal kept", "a terminal is open in its worktree")
+	long, short := bothOutputs(t, st, home, 0, DefaultBudget)
+	for _, out := range []string{long, short} {
+		want := `kept: "2 worktrees kept (a1: ignored files that look like config: .env, a2: fake entry; a2: a terminal is open in its worktree)"` + "\n"
+		if !strings.Contains(out, want) {
+			t.Fatalf("output =\n%s\nmissing %q", out, want)
+		}
+		if strings.Contains(out, ".env; a2:") || strings.Contains(out, "; a2: fake entry") {
+			t.Fatalf("reason forged an entry:\n%s", out)
+		}
 	}
 }
 
@@ -74,12 +93,12 @@ func TestOrientKeptRowCapsRefsClipsReasonsAndSkipsCleanedAttempts(t *testing.T) 
 	}
 	long, short := bothOutputs(t, st, home, 0, DefaultBudget)
 	for _, out := range []string{long, short} {
-		for _, want := range []string{`kept: "4 worktrees kept (a1: `, "a2: ", "a3: ", `; and 1 more)"`} {
+		for _, want := range []string{`kept: "4 worktrees kept (a1: `, "a2: ", "a3: ", "; and 1 more, see `hand attempt list --status stopped`)\""} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("output =\n%s\nmissing %q", out, want)
 			}
 		}
-		for _, bad := range []string{"a4:", "a5:", "it has uncommitted changes", "a process is running in it", reason} {
+		for _, bad := range []string{"a4:", "a5:", "it has uncommitted changes", "a process is running in it", reason, "a2: " + reason} {
 			if strings.Contains(out, bad) {
 				t.Fatalf("output =\n%s\nunexpected %q", out, bad)
 			}

@@ -44,6 +44,10 @@ object Notifier {
     }
   }
 
+  fun cancel(context: Context, tag: String) {
+    context.getSystemService(NotificationManager::class.java).cancel(tag, NOTICE_ID)
+  }
+
   private fun notification(context: Context, spec: NoticeSpec): Notification {
     val hidden =
       NotificationCompat.Builder(context, spec.channel)
