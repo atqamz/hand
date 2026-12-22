@@ -225,12 +225,3 @@ func (a *App) answerPictures(c *ui.Context, k kit.Colors) {
 		a.RetryAnswerPicture(retried)
 	}
 }
-
-func (a *App) AnswerPictures() int { return len(a.answerPics) }
-
-func (a *App) AnswerPictureID(i int) int {
-	if i < 0 || i >= len(a.answerPics) {
-		return 0
-	}
-	return a.answerPics[i].id
-}

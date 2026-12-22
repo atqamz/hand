@@ -69,10 +69,6 @@ const (
 	docBar           = 3
 )
 
-func DocLines(c *ui.Context, k Colors, first int, lines []string, wrap bool) {
-	DocLinesMarked(c, k, first, lines, wrap, DocMarks{})
-}
-
 func docSpans(k Colors, text string, ms []DocMatch, tail string) []ui.Span {
 	span := func(s string) ui.Span {
 		return ui.Span{Text: s, Font: Mono, Size: Meta.Size, Color: k.FG}

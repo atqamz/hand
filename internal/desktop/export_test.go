@@ -156,6 +156,26 @@ func LabelOf(apple bool, chords ...chord) string { return shortcut{Chords: chord
 
 func (a *App) OpenBoardLink(dest string) { a.openBoardLink(dest) }
 
+func NewLocal(getenv func(string) string) (*HTTPClient, error) {
+	c, err := openLocal(getenv)
+	if err != nil {
+		return nil, err
+	}
+	if c.Down != nil {
+		return nil, c.Down
+	}
+	return c, nil
+}
+
+func (a *App) AnswerPictures() int { return len(a.answerPics) }
+
+func (a *App) AnswerPictureID(i int) int {
+	if i < 0 || i >= len(a.answerPics) {
+		return 0
+	}
+	return a.answerPics[i].id
+}
+
 func BoundChords(does string, apple bool) []Chord {
 	for _, s := range shortcuts {
 		if s.Does == does {

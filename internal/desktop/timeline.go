@@ -69,31 +69,9 @@ func timelineRows(newest []Entry) []row {
 	return rows
 }
 
-func applyTimelineUpsert(have Timeline, ev TimelineEvent) Timeline {
-	if ev.Snapshot {
-		return Timeline{
-			Live: ev.Live, Note: ev.Note, Working: ev.Working,
-			Older: max(ev.To-len(ev.Entries), 0), Entries: append([]Entry(nil), ev.Entries...),
-		}
-	}
-	have.Entries = mergeTimelineEntries(have.Entries, ev)
-	have.Live, have.Note, have.Working = ev.Live, ev.Note, ev.Working
-	return have
-}
-
-func mergeTimelineEntries(have []Entry, ev TimelineEvent) []Entry {
-	drop := make(map[string]bool, len(ev.Drop))
-	for _, key := range ev.Drop {
-		drop[key] = true
-	}
-	kept := have[:0:0]
-	for _, e := range have {
-		if !drop[entryKey(e)] {
-			kept = append(kept, e)
-		}
-	}
-	have = kept
-	for _, e := range ev.Entries {
+func mergeTimelineEntries(have, added []Entry) []Entry {
+	have = append([]Entry(nil), have...)
+	for _, e := range added {
 		key := entryKey(e)
 		at, _ := parseAt(e.At)
 		replaced := false
@@ -124,22 +102,6 @@ func mergeTimelineEntries(have []Entry, ev TimelineEvent) []Entry {
 		have[pos] = e
 	}
 	return have
-}
-
-func (a *App) ApplyTimelineEvent(ev TimelineEvent) {
-	if ev.Snapshot {
-		a.Timeline = applyTimelineUpsert(a.Timeline, ev)
-		a.timelineTo = ev.To
-		return
-	}
-	if ev.From != a.timelineTo {
-		if !a.Loading {
-			a.Reload()
-		}
-		return
-	}
-	a.Timeline = applyTimelineUpsert(a.Timeline, ev)
-	a.timelineTo = ev.To
 }
 
 func (a *App) speakLatest(c *ui.Context) {

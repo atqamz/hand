@@ -259,17 +259,6 @@ type Timeline struct {
 	Entries []Entry  `json:"entries"`
 }
 
-type TimelineEvent struct {
-	Entries  []Entry  `json:"entries"`
-	Drop     []string `json:"drop,omitempty"`
-	Working  *Working `json:"working"`
-	Live     bool     `json:"live"`
-	Note     string   `json:"note,omitempty"`
-	From     int      `json:"from,omitempty"`
-	To       int      `json:"to,omitempty"`
-	Snapshot bool     `json:"snapshot,omitempty"`
-}
-
 type Deliverable struct {
 	Ref  string `json:"ref"`
 	Kind string `json:"kind"`

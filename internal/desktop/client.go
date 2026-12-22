@@ -228,17 +228,6 @@ func (c *HTTPClient) LearnNames(names map[string]string) {
 	}
 }
 
-func NewLocal(getenv func(string) string) (*HTTPClient, error) {
-	c, err := openLocal(getenv)
-	if err != nil {
-		return nil, err
-	}
-	if c.Down != nil {
-		return nil, c.Down
-	}
-	return c, nil
-}
-
 func openLocal(getenv func(string) string) (*HTTPClient, error) {
 	root, err := localRoot(getenv, runtime.GOOS)
 	if err != nil {
