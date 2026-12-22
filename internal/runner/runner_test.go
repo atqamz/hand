@@ -84,7 +84,7 @@ func TestAGrantIsKeptAtMode0600AndNeverPrinted(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".grant-") {
+		if e.Name() != grantFile {
 			t.Fatalf("temp file left: %s", e.Name())
 		}
 	}

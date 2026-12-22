@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"github.com/atqamz/hand/internal/fsx"
 )
 
 const (
@@ -123,22 +126,11 @@ func ClearLinkState(dir string) error {
 }
 
 func replaceFile(dir, file string, raw []byte) error {
-	tmp, err := os.CreateTemp(dir, "."+file+"-*")
-	if err != nil {
+	return fsx.WriteFile(filepath.Join(dir, file), 0o600, func(w io.Writer) error {
+		if err := w.(*os.File).Chmod(0o600); err != nil {
+			return err
+		}
+		_, err := w.Write(raw)
 		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, filepath.Join(dir, file))
+	})
 }
