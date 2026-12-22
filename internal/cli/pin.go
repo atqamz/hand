@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/toon"
 	"github.com/atqamz/hand/internal/update"
 )
 
@@ -54,7 +56,13 @@ func (r *runner) strangerRefusal(home string) error {
 	if p, found, err := fleet.ReadVersion(home); err == nil && found && p == selfPin() {
 		return nil
 	}
-	return fmt.Errorf("%w: %s is %s built from source, not the installed %s, so it does not open the fleet at %s by itself; nothing was changed. Run the command with %s instead. To use this build on this fleet on purpose, first run `%s --home %s orient`; that may migrate hand.db, and the installed hand may then refuse the fleet", state.ErrInvalid, self, handLabel(selfPin()), installed, home, installed, self, home)
+	word := func(p string) string {
+		if strings.Contains(p, " ") {
+			return toon.ShellQuote(p)
+		}
+		return p
+	}
+	return fmt.Errorf("%w: %s is %s built from source, not the installed %s, so it does not open the fleet at %s by itself; nothing was changed. Run the command with %s instead. To use this build on this fleet on purpose, first run `%s --home %s orient`; that may migrate hand.db, and the installed hand may then refuse the fleet", state.ErrInvalid, self, handLabel(selfPin()), installed, home, installed, word(self), word(home))
 }
 
 func (r *runner) pinRefusal(home string) error {
