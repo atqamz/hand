@@ -114,7 +114,7 @@ func TestInstallThatFailsHalfwayKeepsTheOldSkill(t *testing.T) {
 
 func TestInstallRefusesForeignFilesAndWritesNothing(t *testing.T) {
 	reference := ".agents/skills/secondhand/references/mcp.md"
-	for _, tc := range []struct{ rel, body string }{
+	cases := []struct{ rel, body string }{
 		{"AGENTS.md", "mine\n"},
 		{"CLAUDE.md", "mine\n"},
 		{skillPaths[1], "mine\n"},
@@ -124,7 +124,16 @@ func TestInstallRefusesForeignFilesAndWritesNothing(t *testing.T) {
 		{"CLAUDE.md", "x"},
 		{skillPaths[1], "x"},
 		{reference, "x"},
-	} {
+	}
+	marker, _, _ := strings.Cut(skills.Bootstrap, "\n")
+	for _, near := range []struct{ rel, marker string }{{"AGENTS.md", marker}, {"AGENTS.md", "## Secondhand supervisor bootstrap"}, {"CLAUDE.md", "@AGENTS.md"}} {
+		for i := range near.marker {
+			for _, body := range []string{near.marker[:i] + "?" + near.marker[i+1:] + "\nmine\r\n", "mine\n" + near.marker[i:] + "\n"} {
+				cases = append(cases, struct{ rel, body string }{near.rel, body})
+			}
+		}
+	}
+	for _, tc := range cases {
 		rel := tc.rel
 		home := t.TempDir()
 		write(t, filepath.Join(home, rel), tc.body)

@@ -641,7 +641,7 @@ func TestSkillsAcceptCRLFFrontmatter(t *testing.T) {
 		t.Fatalf("add = %q", out)
 	}
 	got := readSkill(t, skillPath(h.home, ".claude", "crlf"))
-	if !strings.HasPrefix(got, "---\nname: crlf\ndescription: x\nmetadata:\n  managed-by: hand\n---\n") {
+	if got != "---\r\nname: crlf\r\ndescription: x\r\nmetadata:\r\n  managed-by: hand\r\n---\r\n\r\nbody\r\n" {
 		t.Fatalf("got %q", got)
 	}
 	if out := h.ok("skills", "remove", "--fleet", "crlf"); !strings.Contains(out, "crlf,removed") {
