@@ -91,7 +91,7 @@ func (l List) exempts(author string, files []string) bool {
 
 var (
 	reviewStart   = regexp.MustCompile("(?i)^(?:[\\s\\p{Z}\\p{Cf}>#*_~`|\\[+-]|\\d+[.)]|\\[[ x]\\])*review[*_~`]*[\\s\\p{Z}]*:")
-	codeFence     = regexp.MustCompile("^(?:[\\s>]|[*+-] |\\d+[.)] )*(`{3,}|~{3,})(.*)$")
+	codeFence     = regexp.MustCompile("^((?:[\\s>]|[*+-] |\\d+[.)] )*)(`{3,}|~{3,})(.*)$")
 	reviewLine    = regexp.MustCompile(`^Review: (clean|findings) (\S+) ([0-9a-f]{40})$`)
 	commitID      = regexp.MustCompile(`\b[0-9a-fA-F]{7,40}\b`)
 	deliveredLine = regexp.MustCompile(`(?i)^[\s>*+-]*Delivered:`)
@@ -123,16 +123,25 @@ type verdictLine struct {
 	fenced bool
 }
 
+func closes(opened, prefix string) bool {
+	opened, prefix = strings.ReplaceAll(opened, "\t", "    "), strings.ReplaceAll(prefix, "\t", "    ")
+	least := 0
+	if strings.ContainsAny(opened, "*+-.)") {
+		least = len(opened)
+	}
+	return strings.Trim(prefix, " >") == "" && strings.Count(prefix, ">") == strings.Count(opened, ">") && len(prefix) >= least && len(prefix) <= max(3, len(opened))
+}
+
 func verdictLines(body string) []verdictLine {
 	var out []verdictLine
-	fence := ""
+	fence, opened := "", ""
 	for _, line := range lines(body) {
 		fenced := fence != ""
 		if m := codeFence.FindStringSubmatch(line); m != nil {
 			switch {
-			case fence == "" && (m[1][0] == '~' || !strings.Contains(m[2], "`")):
-				fence, fenced = m[1], true
-			case fence != "" && strings.HasPrefix(m[1], fence) && strings.TrimSpace(m[2]) == "":
+			case fence == "" && (m[2][0] == '~' || !strings.Contains(m[3], "`")):
+				opened, fence, fenced = m[1], m[2], true
+			case fence != "" && strings.HasPrefix(m[2], fence) && m[3] == "" && closes(opened, m[1]):
 				fence = ""
 			}
 		}
@@ -313,6 +322,7 @@ type review struct {
 	clean   bool
 	current bool
 	broken  bool
+	named   bool
 	against bool
 	head    string
 }
@@ -336,6 +346,7 @@ func reviewIn(ref forge.Ref, head string, r state.Report) (review, bool) {
 		if !exact {
 			here = slices.ContainsFunc(commitID.FindAllString(l.text, -1), func(id string) bool { return strings.HasPrefix(head, strings.ToLower(id)) })
 			out.broken, out.clean = true, false
+			out.named = out.named || names(l.text, ref)
 		} else if !here {
 			out.current, out.head = false, commit
 		}
@@ -354,6 +365,15 @@ func newestReview(ref forge.Ref, head string, reports []state.Report) (review, b
 		}
 	}
 	return review{}, false
+}
+
+func brokenFor(ref forge.Ref, head string, reports []state.Report) bool {
+	for _, r := range reports {
+		if v, found := reviewIn(ref, head, r); found && (v.named || !v.broken) {
+			return v.broken
+		}
+	}
+	return false
 }
 
 func held(ref forge.Ref, head string, reports []state.Report) (state.Report, bool) {
@@ -376,7 +396,7 @@ func held(ref forge.Ref, head string, reports []state.Report) (state.Report, boo
 func reviewed(ref forge.Ref, list List, f Facts) (int64, string, error) {
 	r, found := newestReview(ref, f.PR.Head, f.Reports)
 	hold, holds := held(ref, f.PR.Head, f.Reports)
-	exempt := len(f.AuthorTasks) == 0 && list.exempts(f.PR.Author, f.PR.Files) && !holds && !(found && r.broken)
+	exempt := len(f.AuthorTasks) == 0 && list.exempts(f.PR.Author, f.PR.Files) && !holds && !brokenFor(ref, f.PR.Head, f.Reports)
 	if exempt {
 		return 0, "not needed: a no-review line covers the author and every changed path", nil
 	}
@@ -394,7 +414,7 @@ func reviewed(ref forge.Ref, list List, f Facts) (int64, string, error) {
 		return id, "", fmt.Errorf("%s reviewed %s, head is now %s", newest, state.ShortHead(r.head), state.ShortHead(f.PR.Head))
 	case holds:
 		task := state.TaskRef(hold.TaskID)
-		return id, "", fmt.Errorf("%s of %s says findings at this commit; only a later `Review: clean` from %s at this commit lifts it", state.ReportRef(hold.ID), task, task)
+		return id, "", fmt.Errorf("%s of %s says findings at this commit; only a later `Review: clean` from %s at this commit or a new commit lifts it", state.ReportRef(hold.ID), task, task)
 	case changedSince(f.PR.BaseChanged, r.report.CreatedAt):
 		return id, "", fmt.Errorf("the base branch changed after %s was written; review the request again", newest)
 	case r.report.AttemptID == 0:
