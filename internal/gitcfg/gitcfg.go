@@ -217,6 +217,7 @@ type Repo struct {
 	Recorded   string
 	Linked     bool
 	attributes string
+	env        []string
 }
 
 func Open(ctx context.Context, project, dir, recorded string) (Repo, error) {
@@ -226,6 +227,11 @@ func Open(ctx context.Context, project, dir, recorded string) (Repo, error) {
 
 func (r Repo) In(dir string) Repo {
 	r.Dir, r.Linked = dir, true
+	return r
+}
+
+func (r Repo) Over(tree, gitDir, index string) Repo {
+	r.env = []string{"GIT_DIR=" + gitDir, "GIT_WORK_TREE=" + tree, "GIT_INDEX_FILE=" + index}
 	return r
 }
 
@@ -288,7 +294,7 @@ func (r Repo) Git(ctx context.Context, args ...string) (string, error) {
 	if err := r.Check(ctx); err != nil {
 		return "", err
 	}
-	return run(ctx, r.Dir, args...)
+	return runEnv(ctx, r.Dir, r.env, false, false, args...)
 }
 
 func Toplevel(ctx context.Context, dir string) (string, error) {

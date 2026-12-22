@@ -116,10 +116,12 @@ func (w *watcher) reapOne(ctx context.Context, c luvus.Client, terms []luvus.Ter
 	}
 	reason, ign, err := w.reapCheck(ctx, terms, a)
 	if err == nil && reason == "" {
-		err = w.reapRemove(ctx, c, a, window, ign)
+		if err = w.reapRemove(ctx, c, a, window, ign); errors.Is(err, state.ErrConflict) {
+			return
+		}
 	}
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, state.ErrConflict) {
+		if ctx.Err() != nil {
 			return
 		}
 		reason = "could not check it: " + clipRunes(oneLine(err.Error()), 160)
@@ -144,7 +146,7 @@ func (w *watcher) reapCheck(ctx context.Context, terms []luvus.Terminal, a state
 	if err != nil {
 		return "", ignored{}, err
 	}
-	return worktreeBlocker(ctx, g, a.Worktree)
+	return worktreeBlocker(ctx, g, a.Worktree, a.Branch)
 }
 
 func (w *watcher) repoOf(ctx context.Context, a state.Attempt) (gitcfg.Repo, error) {
@@ -164,7 +166,7 @@ func (w *watcher) reapRemove(ctx context.Context, c luvus.Client, a state.Attemp
 	if err != nil {
 		return err
 	}
-	if err := removeWorktree(ctx, c, g, a.Worktree, false, false); err != nil {
+	if err := removeWorktree(ctx, c, g, a.Worktree, a.Branch, false, false); err != nil {
 		return err
 	}
 	_, warns := removeScratch(scanScratch(append(w.r.leftovers(a.Harness, a.Worktree), w.r.scratchDir(a)), 0, w.r.env.Now()))
@@ -200,21 +202,29 @@ func looksLikeConfig(rel string) bool {
 	return false
 }
 
-func worktreeBlocker(ctx context.Context, g gitcfg.Repo, dir string) (string, ignored, error) {
+func worktreeBlocker(ctx context.Context, g gitcfg.Repo, dir, branch string) (string, ignored, error) {
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 		return "", ignored{}, nil
 	} else if err != nil {
 		return "", ignored{}, err
 	}
-	here := g.In(dir)
-	dirty, err := here.Git(ctx, "status", "--porcelain", "--untracked-files=all")
+	lost, err := lostWorktree(ctx, g, dir)
 	if err != nil {
 		return "", ignored{}, err
 	}
-	if strings.TrimSpace(dirty) != "" {
+	here, err := openCheckout(ctx, g, dir, branch, lost)
+	if err != nil {
+		return "", ignored{}, err
+	}
+	defer here.close()
+	changed, err := here.changes(ctx)
+	if err != nil {
+		return "", ignored{}, err
+	}
+	if len(changed) > 0 {
 		return "it has uncommitted changes", ignored{}, nil
 	}
-	n, err := here.Git(ctx, "rev-list", "--count", "HEAD", "--not", "--remotes")
+	n, err := here.Git(ctx, "rev-list", "--count", here.head, "--not", "--remotes")
 	if err != nil {
 		return "", ignored{}, err
 	}
