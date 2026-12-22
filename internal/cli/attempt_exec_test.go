@@ -798,6 +798,25 @@ func TestAttemptLaunchSkipsTheClaudeBypassWarningOnlyWhereTheTrustScreenStays(t 
 	}
 }
 
+func TestAttemptLaunchSkipsTheSetupScreensOnlyForAnOmpWorker(t *testing.T) {
+	for _, tc := range []struct{ harness, want string }{{"omp", "1"}, {"claude", "0"}} {
+		t.Run(tc.harness, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			t.Setenv("HAND_TEST_AS_HAND", "1")
+			fx.rt.env = append(fx.rt.env, "OMP_SKIP_SETUP=0")
+			out := filepath.Join(t.TempDir(), "env")
+			dir := t.TempDir()
+			fakebin.Install(t, dir, tc.harness, "env", map[string]string{"out": out})
+			fx.h.vars["PATH"] = dir
+			fx.h.ok("attempt", "start", "--harness", tc.harness, "--model", "m", "--effort", "low", "--prompt-file", fx.brief, "t1")
+			eventually(t, func() bool { return envWritten(out) })
+			if env, _ := readScratchEnv(t, out); env["OMP_SKIP_SETUP"] != tc.want {
+				t.Errorf("OMP_SKIP_SETUP = %q, want %q", env["OMP_SKIP_SETUP"], tc.want)
+			}
+		})
+	}
+}
+
 func TestAttemptLaunchPassesTheCompactPercentOnlyToAClaudeWorker(t *testing.T) {
 	const name = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
 	for _, tc := range []struct {

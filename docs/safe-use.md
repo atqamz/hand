@@ -24,6 +24,8 @@ Claude Code asks whether to trust a folder too, and its flags do not skip that. 
 
 Claude Code also warns about bypass mode until you accept the warning once. A worker on Claude Code 2.1.53 or later starts with `skipDangerousModePermissionPrompt` for that one run: the warning does not show, nothing is saved, and the trust screen still shows. Hand does not pass it to an older version, because from 2.1.40 to 2.1.52 it also skips the trust screen. That holds too when you accept the warning yourself on those versions.
 
+A new omp install shows first-run setup screens. An omp worker starts with `OMP_SKIP_SETUP=1`, so they do not show and omp saves nothing about them. They ask for a sign-in, a model, the look and the update setting, and none of them grants a permission. Skipped, automatic updates stay at omp's default, off. A process the worker starts inherits the variable.
+
 One prompt still appears. Claude Code asks before a recognized `rm` or `rmdir` of a critical path, such as `/`, your home folder or the working directory, even with prompts skipped. Its docs say no allow rule or hook approves one, and that the check can miss some commands, so it is not a safety control ([Claude Code permission modes, Critical paths](https://code.claude.com/docs/en/permission-modes.md)). In `auto` and `bypassPermissions` modes the prompt shows a two-minute countdown. If it runs out, Claude Code denies the command. After three unanswered prompts in a session it denies the next ones at once.
 
 What you see in Hand for that prompt:

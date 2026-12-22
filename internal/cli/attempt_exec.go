@@ -40,6 +40,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	codexMCP := fs.Bool("codex-mcp", false, "")
 	codexRepo := fs.String("codex-repo", "", "")
 	claudeSkip := fs.Bool("claude-skip-bypass-warning", false, "")
+	ompSkip := fs.Bool("omp-skip-setup", false, "")
 	if err := fs.Parse(args); err != nil {
 		return usageError{fmt.Sprintf("attempt _exec: %v", err)}
 	}
@@ -58,6 +59,12 @@ func cmdAttemptExec(r *runner, args []string) error {
 		return err
 	}
 	env := scratchEnvironment(r.environ(), scratch, *compact, *noDisplay)
+	if *ompSkip {
+		env = append(slices.DeleteFunc(env, func(kv string) bool {
+			name, _, _ := strings.Cut(kv, "=")
+			return sameEnvName(name, "OMP_SKIP_SETUP")
+		}), "OMP_SKIP_SETUP=1")
+	}
 	if *claudeSkip {
 		argv = harness.ClaudeSkipBypassWarning(r.ctx(), argv, env)
 	}

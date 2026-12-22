@@ -352,6 +352,9 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 	if spec.Harness == "claude" {
 		wrapper = append(wrapper, "--claude-skip-bypass-warning")
 	}
+	if spec.Harness == "omp" {
+		wrapper = append(wrapper, "--omp-skip-setup")
+	}
 	if spec.Harness == "codex" {
 		wrapper = append(wrapper, "--codex-mcp", "--codex-repo", g.Dir)
 	}
