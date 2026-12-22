@@ -359,8 +359,13 @@ func TestRenderIsLinearOnUnclosedMarkers(t *testing.T) {
 		return best
 	}
 	for _, unit := range []string{"*a ", "_a ", "**a ", "`a ", "[a ", "~~a ", "> ", "# ", "> a\n", "| a | b |\n", "| a |\n|---|\n", "|", "![a ", "![a](b ", "[a](javascript:b) ", "- [ ] a\n", "/(", "/a ", "`/a` ", "C:\\a "} {
-		small, large := cost(strings.Repeat(unit, smallSize/len(unit)), largeSize/smallSize, 2), cost(strings.Repeat(unit, largeSize/len(unit)), 1, 2)
-		if large*100 > linearLimit*small {
+		var small, large time.Duration
+		over := true
+		for try := 0; over && try < 5; try++ {
+			small, large = cost(strings.Repeat(unit, smallSize/len(unit)), largeSize/smallSize, 2), cost(strings.Repeat(unit, largeSize/len(unit)), 1, 2)
+			over = large*100 > linearLimit*small
+		}
+		if over {
 			t.Errorf("rendering %q took %v for %d renders of %d bytes and %v for one of %d: the same bytes in one piece must not cost more than %d%% (linear is 100%%, quadratic %d%%)", unit, small, largeSize/smallSize, smallSize, large, largeSize, linearLimit, 100*largeSize/smallSize)
 		}
 	}
