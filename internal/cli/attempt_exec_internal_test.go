@@ -4,10 +4,13 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/atqamz/hand/internal/state"
 )
 
 func TestScratchEnvironmentReplacesEveryTempVariable(t *testing.T) {
@@ -96,5 +99,16 @@ func TestScratchEnvironmentStripsTheDisplayOnlyWhenDisabled(t *testing.T) {
 	stripped := []string{"A=1", "TMPDIR=/scratch", "TMP=/scratch", "TEMP=/scratch", "GOTMPDIR=/scratch", "CLAUDE_CODE_TMPDIR=/scratch"}
 	if got := scratchEnvironment(in, "/scratch", 0, true); !slices.Equal(got, stripped) {
 		t.Fatalf("display-stripped environment = %q, want %q", got, stripped)
+	}
+}
+
+func TestStartNoteNeedsAScratchDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, startNoteName), []byte(`{"why":"exec-denied"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if got := (&runner{}).startFailureNote(state.Attempt{Harness: "claude"}); got != "" {
+		t.Fatalf("note = %q", got)
 	}
 }
