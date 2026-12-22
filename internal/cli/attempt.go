@@ -1344,6 +1344,17 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("agent", ag.Status)
 			if ag.Hint != "" {
 				d.Field("blocked_on", ag.Hint)
+			}
+			last, _, err := st.AttemptSignal(ctx, a.ID)
+			if err != nil {
+				return err
+			}
+			screen, never := firstTurnBlocked(last)
+			if never {
+				d.Field("first_turn", "never started")
+				d.Text("last_screen", screen)
+			}
+			if never || ag.Hint != "" {
 				d.Help("See the screen: `hand attempt read " + ref + "`")
 			}
 		}

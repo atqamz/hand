@@ -1019,6 +1019,19 @@ func cmdSupervisorShow(r *runner, args []string) error {
 			} else if held {
 				d.Field("held", why)
 			}
+			if sup.Session == "" {
+				screen, never, err := st.SupervisorNeverStarted(ctx, sup)
+				if err != nil {
+					return err
+				}
+				if never {
+					d.Field("first_turn", "never started")
+					d.Text("last_screen", screen)
+					if ag.Hint == "" {
+						d.Help("Watch it live: `hand attach supervisor`")
+					}
+				}
+			}
 		}
 		d.Field("pending", strconv.Itoa(len(pending)))
 		recent, err := st.DeliveredSupervisorInputs(ctx, 3)
@@ -1570,6 +1583,9 @@ func wakeDigest(events []state.Event, title func(taskID int64) string) (string, 
 			detail = ref + ": its screen waits for a key"
 			if strings.HasPrefix(rest, harness.QuestionPrefix) {
 				detail = ref + ": its screen shows a question for the operator"
+			}
+			if screen, ok := state.FirstTurnScreen(e.Detail); ok {
+				detail = ref + ": " + state.FirstTurnNever + "; last screen: " + strings.ReplaceAll(screen, "\n", " | ")
 			}
 		}
 		line := "\n" + e.Kind + " " + oneLine(detail)
