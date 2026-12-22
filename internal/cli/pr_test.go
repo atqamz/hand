@@ -3,6 +3,7 @@ package cli_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -251,7 +252,7 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 		{name: "findings held over another task's clean", setup: func(p prFixture) {
 			p.report(p.review, "done", findingsA)
 			p.report(p.third(), "done", cleanA)
-		}, rule: "review", want: "r1 of t2 says findings at this commit"},
+		}, rule: "review", want: "r1 of t2 says findings at this commit; only a later `Review: clean` from t2 at this commit or a new commit lifts it"},
 		{name: "findings lifted by the same task", setup: func(p prFixture) {
 			p.report(p.review, "done", findingsA)
 			reviewedClean(p)
@@ -349,6 +350,11 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 			p.stored(p.review, "Review: 5 threads, all answered")
 			p.files(bot, "go.mod")
 		}, rule: "review", want: "does not say clean"},
+		{name: "dependabot with an exact review newer than an inexact line for it", setup: func(p prFixture) {
+			p.stored(p.review, "Review: blocked "+ghPR)
+			p.report(p.review, "done", cleanA)
+			p.files(bot, "go.mod")
+		}, want: "not needed: a no-review line covers"},
 		{name: "dependabot with an inexact line that names its head", setup: func(p prFixture) {
 			p.stored(p.review, "Review: blocked at "+headA[:7])
 			p.files(bot, "go.mod")
@@ -417,32 +423,43 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 func TestReportAddRefusesAnIncompleteReviewLine(t *testing.T) {
 	t.Parallel()
 	p := newPRFixture(t)
-	for _, body := range []string{
-		"Review: clean " + ghPR,
-		"Review: clean " + ghPR + " 1a2b3c4",
-		"Review: approved " + ghPR + " " + headA,
-		"- Review: clean " + ghPR + " " + headA,
-		"> Review: clean " + ghPR + " " + headA,
-		"**Review:** clean " + ghPR + " " + headA,
-		cleanA + " with notes",
-		"`" + findingsA + "`",
-		"1. " + findingsA,
-		"## " + findingsA,
-		"**Review**: findings " + ghPR + " " + headA,
-		strings.ToLower(findingsA),
-		"The brief's template:\n```\n" + cleanA + "\n```",
-		"- ~~~text\n" + findingsA,
-		"```\n- ```\n" + cleanA + "\n```",
-		"```\n> ```\n" + cleanA + "\n```",
-		"```\n    ```\n" + cleanA + "\n```",
-		"- ```\ntext\n```\n" + cleanA,
+	for _, c := range []struct {
+		body   string
+		opened int
+	}{
+		{"Review: clean " + ghPR, 0},
+		{"Review: clean " + ghPR + " 1a2b3c4", 0},
+		{"Review: approved " + ghPR + " " + headA, 0},
+		{"- Review: clean " + ghPR + " " + headA, 0},
+		{"> Review: clean " + ghPR + " " + headA, 0},
+		{"**Review:** clean " + ghPR + " " + headA, 0},
+		{cleanA + " with notes", 0},
+		{"`" + findingsA + "`", 0},
+		{"1. " + findingsA, 0},
+		{"## " + findingsA, 0},
+		{"**Review**: findings " + ghPR + " " + headA, 0},
+		{strings.ToLower(findingsA), 0},
+		{"The brief's template:\n```\n" + cleanA + "\n```", 2},
+		{"- ~~~text\n" + findingsA, 1},
+		{"```\n- ```\n" + cleanA + "\n```", 1},
+		{"```\n> ```\n" + cleanA + "\n```", 1},
+		{"```\n    ```\n" + cleanA + "\n```", 1},
+		{"- ```\ntext\n```\n" + cleanA, 1},
+		{"```\n``` text\n" + cleanA + "\n```", 1},
+		{"```\ngo test\n```\n\n~~~\n" + cleanA, 5},
+		{"```\nReview: clean PR-URL COMMIT\n```", 0},
 	} {
-		if _, errOut, code := p.h.run("report", "add", "--attempt", "a2", "--status", "done", "--text", body); code != 2 || !strings.Contains(errOut, "must be exactly") || !strings.Contains(errOut, "nothing was stored") {
-			t.Fatalf("%q: code=%d stderr=%q", body, code, errOut)
+		_, errOut, code := p.h.run("report", "add", "--attempt", "a2", "--status", "done", "--text", c.body)
+		if code != 2 || !strings.Contains(errOut, "must be exactly") || !strings.Contains(errOut, "nothing was stored") {
+			t.Fatalf("%q: code=%d stderr=%q", c.body, code, errOut)
+		}
+		want := fmt.Sprintf("in the code block opened at line %d, which is not closed before it", c.opened)
+		if c.opened != 0 && !strings.Contains(errOut, want) || c.opened == 0 && strings.Contains(errOut, "opened at line") {
+			t.Fatalf("%q: stderr=%q", c.body, errOut)
 		}
 	}
 	p.report(p.review, "done", "The review: two findings.\n"+findingsA+"\r\n"+cleanA)
 	p.report(p.review, "done", "The three findings of review t2458 are fixed in "+ghPR)
 	p.report(p.review, "done", "```\ngo test\n```\n"+cleanA)
-	p.report(p.review, "done", "> ```\n> go test\n> ```\n1. ```\n   go vet\n   ```\n\t```\nls\n\t```\n"+cleanA)
+	p.report(p.review, "done", "> ```\n> go test\n> ```\n1. ```\n   go vet\n   ```\n\t```\nls\n\t```\n```\ngo build\n  ```\n"+cleanA)
 }

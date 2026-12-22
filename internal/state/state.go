@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,6 +74,8 @@ const SchemaVersion = 43
 
 const lastMigrating = "0.16.0"
 
+const LockWait = 10 * time.Second
+
 var uriPath = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
 
 var (
@@ -102,7 +105,7 @@ func Open(path string, now func() time.Time) (*Store, error) {
 	if _, err := flock.Lock(lock, true); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + uriPath.Replace(path) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	dsn := "file:" + uriPath.Replace(path) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(" + strconv.FormatInt(LockWait.Milliseconds(), 10) + ")&_pragma=journal_mode(WAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

@@ -58,7 +58,7 @@ func (r *runner) strangerRefusal(home string) error {
 	}
 	special := " \t\n'\"`$&;|<>()*?[]{}!"
 	if os.PathSeparator == '/' {
-		special += `\`
+		special += `\#^`
 	}
 	word := func(p string) string {
 		if strings.ContainsAny(p, special) {

@@ -149,9 +149,11 @@ func TestWatcherStoppedAfterAPruneMovedFilesKeepsTheNotice(t *testing.T) {
 	for _, tc := range []struct {
 		name, refuse, said string
 		events             int
+		idle               bool
 	}{
-		{"records it", "", "", 1},
-		{"says why it cannot", `CREATE TRIGGER refuse BEFORE INSERT ON event BEGIN SELECT RAISE(ABORT, 'refused'); END`, "refused", 0},
+		{"records it", "", "", 1, false},
+		{"says why it cannot", `CREATE TRIGGER refuse BEFORE INSERT ON event BEGIN SELECT RAISE(ABORT, 'refused'); END`, "refused", 0, false},
+		{"stays silent with nothing to move", "", "", 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, out, clock := inboxWatcher(t, `,"inbox":{"keep":"30d"}`)
@@ -170,6 +172,12 @@ func TestWatcherStoppedAfterAPruneMovedFilesKeepsTheNotice(t *testing.T) {
 			}
 			defer st.Close()
 			w.st = st
+			if tc.idle {
+				if err := os.Remove(old); err != nil {
+					t.Fatal(err)
+				}
+				stop()
+			}
 			db, err := sql.Open("sqlite", path)
 			if err != nil {
 				t.Fatal(err)
@@ -184,6 +192,9 @@ func TestWatcherStoppedAfterAPruneMovedFilesKeepsTheNotice(t *testing.T) {
 			}
 			if n := prunedEvents(t, w); n != tc.events || !strings.Contains(out.String(), tc.said) || (tc.said == "") != (out.Len() == 0) {
 				t.Fatalf("%d events, log %q", n, out.String())
+			}
+			if tc.idle && w.pruned != "" {
+				t.Fatalf("the day was marked: %q", w.pruned)
 			}
 		})
 	}

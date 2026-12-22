@@ -119,8 +119,8 @@ func completeReview(line string) (verdict string, ref forge.Ref, head string, ok
 }
 
 type verdictLine struct {
-	text   string
-	fenced bool
+	text  string
+	block int
 }
 
 func closes(opened, prefix string) bool {
@@ -134,19 +134,19 @@ func closes(opened, prefix string) bool {
 
 func verdictLines(body string) []verdictLine {
 	var out []verdictLine
-	fence, opened := "", ""
-	for _, line := range lines(body) {
-		fenced := fence != ""
+	fence, opened, from := "", "", 0
+	for i, line := range lines(body) {
+		block := from
 		if m := codeFence.FindStringSubmatch(line); m != nil {
 			switch {
 			case fence == "" && (m[2][0] == '~' || !strings.Contains(m[3], "`")):
-				opened, fence, fenced = m[1], m[2], true
+				opened, fence, from, block = m[1], m[2], i+1, i+1
 			case fence != "" && strings.HasPrefix(m[2], fence) && m[3] == "" && closes(opened, m[1]):
-				fence = ""
+				fence, from = "", 0
 			}
 		}
 		if reviewStart.MatchString(line) {
-			out = append(out, verdictLine{line, fenced})
+			out = append(out, verdictLine{line, block})
 		}
 	}
 	return out
@@ -154,8 +154,12 @@ func verdictLines(body string) []verdictLine {
 
 func CheckReport(body string) error {
 	for _, l := range verdictLines(body) {
-		if _, _, _, ok := completeReview(l.text); !ok || l.fenced {
-			return errors.New("a line that starts with `Review:`, with Markdown in front or not, must be exactly `Review: clean PR-URL COMMIT` or `Review: findings PR-URL COMMIT`, at the start of the line, outside a code block, with the full 40-character commit; write `findings` for a blocked review; nothing was stored, so send the whole report again; start prose about a review another way")
+		if _, _, _, ok := completeReview(l.text); !ok || l.block != 0 {
+			why := ""
+			if ok {
+				why = fmt.Sprintf("the exact `Review:` line is in the code block opened at line %d, which is not closed before it; ", l.block)
+			}
+			return errors.New(why + "a line that starts with `Review:`, with Markdown in front or not, must be exactly `Review: clean PR-URL COMMIT` or `Review: findings PR-URL COMMIT`, at the start of the line, outside a code block, with the full 40-character commit; write `findings` for a blocked review; nothing was stored, so send the whole report again; start prose about a review another way")
 		}
 	}
 	return nil
@@ -330,7 +334,7 @@ type review struct {
 func reviewIn(ref forge.Ref, head string, r state.Report) (review, bool) {
 	out, found := review{report: r, clean: true, current: true}, false
 	for _, l := range verdictLines(r.Body) {
-		if l.fenced {
+		if l.block != 0 {
 			continue
 		}
 		verdict, at, commit, exact := completeReview(l.text)

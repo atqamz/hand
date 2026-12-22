@@ -42,6 +42,9 @@ func TestStopOneTerminatesAProcess(t *testing.T) {
 
 func TestStopOneGivesUpOnAProcessThatIgnoresTerm(t *testing.T) {
 	old := updateGrace
+	if old <= state.LockWait {
+		t.Fatalf("the stop limit %s does not outlast the database lock wait %s", old, state.LockWait)
+	}
 	updateGrace = 300 * time.Millisecond
 	t.Cleanup(func() { updateGrace = old })
 	pid, marker := sleeper(t, "trap '' TERM; while :; do sleep 1; done")
