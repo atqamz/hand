@@ -280,6 +280,68 @@ func TestASecondFleetKeepsItsOwnWorktreeRecord(t *testing.T) {
 	}
 }
 
+func TestAForceAddedFileOfARepointedRecordIsKept(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"nothing added", "staged", "committed on a detached HEAD", "staged, index unreadable"} {
+		for _, watched := range []bool{false, true} {
+			t.Run(kind+", watcher "+strconv.FormatBool(watched), func(t *testing.T) {
+				t.Parallel()
+				fx := newAttemptFixture(t)
+				exclude(t, fx.repo, "out/")
+				fx.start()
+				fx.h.ok("attempt", "stop", "a1")
+				mine := fx.h.worktree("t1-a1")
+				record := filepath.Join(fx.repo, ".git", "worktrees", "t1-a1")
+				if err := os.RemoveAll(record); err != nil {
+					t.Fatal(err)
+				}
+				other, theirs := secondFleet(t, fx)
+				gitIn(t, fx.repo, "worktree", "repair", mine)
+				gitIn(t, theirs, "update-ref", "refs/remotes/origin/x", "HEAD")
+				detached := strings.HasPrefix(kind, "committed")
+				if detached {
+					gitIn(t, theirs, "checkout", "-q", "--detach")
+				}
+				writeIn(t, theirs, "out/result")
+				file := filepath.Join(theirs, "out", "result")
+				if kind != "nothing added" {
+					gitIn(t, theirs, "add", "-f", "out/result")
+					if detached {
+						gitIn(t, theirs, "commit", "-q", "-m", "only here")
+					}
+					if err := os.WriteFile(file, []byte("last edit"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if strings.HasSuffix(kind, "unreadable") {
+					if err := os.WriteFile(filepath.Join(record, "index"), []byte("not an index"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var said string
+				if watched {
+					theirFleet := *fx
+					theirFleet.h = other
+					other.advance(8 * day)
+					stop := startWatch(t, &theirFleet, "--every", "20ms")
+					eventually(t, func() bool { return strings.Contains(retentionEvents(t, &theirFleet), "a1:") })
+					stop()
+					said = retentionEvents(t, &theirFleet)
+				} else {
+					_, said, _ = other.run("attempt", "clean", "a1")
+				}
+				if kind == "nothing added" {
+					mustExist(t, theirs, false)
+					return
+				}
+				if b, err := os.ReadFile(file); err != nil || string(b) != "last edit" {
+					t.Fatalf("the added file is gone: %q, %v; said %s", b, err, said)
+				}
+			})
+		}
+	}
+}
+
 func secondFleet(t *testing.T, fx *attemptFixture) (*harness, string) {
 	t.Helper()
 	other := newHarness(t)

@@ -193,6 +193,7 @@ func resolve(base, path string) string {
 
 type checkout struct {
 	gitcfg.Repo
+	own   gitcfg.Repo
 	dir   string
 	head  string
 	lost  string
@@ -211,7 +212,7 @@ func openCheckout(ctx context.Context, g gitcfg.Repo, dir, branch string, lost b
 	if err != nil {
 		return checkout{}, err
 	}
-	co := checkout{Repo: g.Over(dir, strings.TrimSpace(gitDir), filepath.Join(tmp, "index")), dir: dir, head: branch, lost: dir, index: tmp}
+	co := checkout{Repo: g.Over(dir, strings.TrimSpace(gitDir), filepath.Join(tmp, "index")), own: g.In(dir), dir: dir, head: branch, lost: dir, index: tmp}
 	if _, err := co.Git(ctx, "read-tree", branch); err != nil {
 		co.close()
 		return checkout{}, fmt.Errorf("worktree %s is left from a removal that failed and cannot be compared with branch %s; copy what you need out of it, then pass --discard: %w", dir, branch, err)
@@ -265,6 +266,24 @@ func (c checkout) known(ctx context.Context, status []string) (map[string]bool, 
 		}
 		for name := range strings.SplitSeq(out, "\x00") {
 			known[name] = true
+		}
+	}
+	link, _ := os.ReadFile(filepath.Join(c.dir, ".git"))
+	record, linked := strings.CutPrefix(strings.TrimSpace(string(link)), "gitdir: ")
+	if _, err := os.Stat(resolve(c.dir, record)); linked && !errors.Is(err, fs.ErrNotExist) {
+		out, err := c.own.Git(ctx, "ls-files", "-z")
+		if err != nil {
+			return nil, err
+		}
+		tracked, err := c.Git(ctx, "ls-files", "-z")
+		if err != nil {
+			return nil, err
+		}
+		branch := strings.Split(tracked, "\x00")
+		for name := range strings.SplitSeq(out, "\x00") {
+			if !slices.Contains(branch, name) {
+				delete(known, name)
+			}
 		}
 	}
 	for _, line := range status {
