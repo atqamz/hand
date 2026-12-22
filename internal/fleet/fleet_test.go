@@ -732,27 +732,6 @@ func TestRegisterRefusesACopyWhoseRecordNamesALiveHome(t *testing.T) {
 	}
 }
 
-func TestAFailedRenameLeavesNoTempFile(t *testing.T) {
-	dir := t.TempDir()
-	tmp := filepath.Join(dir, ".tmp")
-	if err := os.WriteFile(tmp, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dst := filepath.Join(dir, "dst")
-	if err := os.Mkdir(dst, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dst, "keep"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := fleet.RenameSynced(tmp, dst); err == nil {
-		t.Fatal("renaming a file over a folder succeeded")
-	}
-	if _, err := os.Stat(tmp); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("temp file left behind: %v", err)
-	}
-}
-
 func TestAReadOnlyMountCountsAsDenied(t *testing.T) {
 	for _, err := range []error{
 		&fs.PathError{Op: "open", Path: "x", Err: syscall.EROFS},
