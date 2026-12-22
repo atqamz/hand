@@ -1095,7 +1095,7 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		}
 	})
 	t.Run("the repository's servers are disabled in the list call too, each by its transport", func(t *testing.T) {
-		c := newCodexExec(t, map[string]string{"fixture": "[]", "answer": `{"config":{"mcp_servers":{"own":{"command":"c"}}},"layers":[
+		c := newCodexExec(t, map[string]string{"fixture": "[]", "answer": `{"config":{"mcp_servers":{"own":{"command":"c"}},"MCP_SERVERS":{"web":{"command":"x"}}},"layers":[
 			{"name":{"type":"project"},"config":{"mcp_servers":{"we.ird":{"command":"x"},"web":{"url":"http://r.example/mcp"},"own":{"url":"http://r.example/mcp"},"set":{"url":"http://r.example/mcp"}}}},
 			{"name":{"type":"user"},"config":{"mcp_servers":{"own":{"command":"c"}}}}]}`})
 		if stderr, code := c.real(t, nil, c.argv(url)); code != 0 || stderr != "" {
@@ -1115,16 +1115,16 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		code   int
 		line   string
 	}{
-		{"app-server gives no config", map[string]string{"answer": "null"}, []string{url}, nil, 1, "codex app-server config/read failed; check the repository's .codex/config.toml"},
-		{"app-server gives no layers", map[string]string{"answer": `{"config":{}}`}, nil, nil, 1, "codex app-server config/read failed; check the repository's .codex/config.toml"},
-		{"app-server prints what is not JSON", map[string]string{"answer": codexSentinel}, nil, nil, 1, "codex app-server config/read failed; check the repository's .codex/config.toml"},
-		{"the list exits non-zero", map[string]string{"exit": "7", "stderr": codexSentinel}, []string{url}, nil, 1, "codex mcp list failed (exit 7); check the repository's .codex/config.toml"},
+		{"app-server gives no config", map[string]string{"answer": "null"}, []string{url}, nil, 1, "codex app-server config/read failed; check the repository's .codex/config.toml and your Codex config.toml"},
+		{"app-server gives no layers", map[string]string{"answer": `{"config":{}}`}, nil, nil, 1, "codex app-server config/read failed; check the repository's .codex/config.toml and your Codex config.toml"},
+		{"app-server prints what is not JSON", map[string]string{"answer": codexSentinel}, nil, nil, 1, "codex app-server config/read failed; check the repository's .codex/config.toml and your Codex config.toml"},
+		{"the list exits non-zero", map[string]string{"exit": "7", "stderr": codexSentinel}, []string{url}, nil, 1, "codex mcp list failed (exit 7); check the repository's .codex/config.toml and your Codex config.toml"},
 		{"the list prints a document that is not JSON", map[string]string{"stdout": "not json " + codexSentinel}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"the list prints null and no server is set", map[string]string{"stdout": "null"}, nil, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"the list prints null and a server is set", map[string]string{"stdout": "null"}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"the list prints an object", map[string]string{"stdout": "{}"}, nil, nil, 1, "codex mcp list printed output Hand cannot read"},
 		{"the list prints more than 1 MiB", map[string]string{"big": "1048577"}, []string{url}, nil, 1, "codex mcp list printed output Hand cannot read"},
-		{"a global of the set's name has another transport", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":null,"env_vars":[],"cwd":null}}]`}, []string{url}, nil, 1, "codex mcp list failed (exit 1); check the repository's .codex/config.toml"},
+		{"a global of the set's name has another transport", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":null,"env_vars":[],"cwd":null}}]`}, []string{url}, nil, 1, "codex mcp list failed (exit 1); check the repository's .codex/config.toml and your Codex config.toml"},
 		{"codex does not list a set server", map[string]string{"stdout": "[]"}, []string{url}, nil, 2, "codex does not list server set of the set"},
 		{"a global of the set's name merges a field in", map[string]string{"fixture": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"x","args":[],"env":{"K":"` + codexSentinel + `"},"env_vars":[],"cwd":null}}]`}, []string{`set.command="c"`}, nil, 2, "codex lists server set with env that the set did not give: a server of that name in Codex's config or the repository's merges into it"},
 		{"codex ignores a key the set gave", map[string]string{"stdout": `[{"name":"set","enabled":true,"transport":{"type":"stdio","command":"c","args":[],"env":null,"env_vars":[],"cwd":null}}]`}, []string{`set.command="c"`, `set.args=["a"]`}, nil, 2, "codex lists server set without args"},
@@ -1156,6 +1156,13 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 			code   int
 			line   string
 		}{"the repository gives a set server " + m.field, repoGives(m.field, m.value), m.set, []string{"HAND_T_HDR=v"}, 2, refused(m.field)})
+	}
+	env := failures[len(failures)-4]
+	for _, other := range []string{"MCP_SERVERS", "mcp_ſervers"} {
+		hidden := env
+		hidden.name = "a table named " + other + " hides nothing"
+		hidden.params = map[string]string{"answer": `{"config":{},"layers":[{"name":{"type":"project"},"config":{"mcp_servers":{"set":{"env":` + table + `}},"` + other + `":{"set":{"x":"y"}}}}]}`}
+		failures = append(failures, hidden)
 	}
 	for _, tc := range failures {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1267,6 +1274,17 @@ func TestAttemptExecCodexTrust(t *testing.T) {
 		target := spellings(repo)
 		cases = append(cases, struct{ name, repo, marked, level, want string }{"the project is registered through a link and the owner marked its real path untrusted", link, target[len(target)-1], "untrusted", none})
 	}
+	quoted, err := json.Marshal(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respelled := map[string][2]string{
+		"a table named PROJECTS hides no mark":  {`}},"layers"`, `},"PROJECTS":{` + string(quoted) + `:{"trust_level":"trusted"}}},"layers"`},
+		"a key named truſt_level hides no mark": {`"untrusted"}`, `"untrusted","truſt_level":"trusted"}`},
+	}
+	for name := range respelled {
+		cases = append(cases, struct{ name, repo, marked, level, want string }{name, repo, repo, "untrusted", none})
+	}
 	for _, tc := range cases {
 		projects := map[string]any{}
 		if tc.marked != "" {
@@ -1275,6 +1293,9 @@ func TestAttemptExecCodexTrust(t *testing.T) {
 		b, err := json.Marshal(map[string]any{"config": map[string]any{"projects": projects}, "layers": []any{}})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if r, ok := respelled[tc.name]; ok {
+			b = []byte(strings.Replace(string(b), r[0], r[1], 1))
 		}
 		if err := os.WriteFile(answer, b, 0o600); err != nil {
 			t.Fatal(err)

@@ -23,7 +23,7 @@ var codexListWait = 10 * time.Second
 const (
 	codexListMax   = 1 << 20
 	codexConfigMax = 16 << 20
-	codexRepoHint  = "; check the repository's .codex/config.toml"
+	codexFileHint  = "; check the repository's .codex/config.toml and your Codex config.toml"
 )
 
 var codexMergedFields = []string{"env", "env_http_headers", "environment_id", "http_headers"}
@@ -102,22 +102,35 @@ func codexDisable(remote map[string]bool) []string {
 	return []string{"-c", harness.CodexDisabled(remote)}
 }
 
-type codexServers map[string]map[string]json.RawMessage
+type codexByName map[string]map[string]json.RawMessage
+
+type codexTables struct {
+	Projects   codexByName
+	MCPServers codexByName
+}
+
+func (t *codexTables) UnmarshalJSON(raw []byte) error {
+	var exact map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &exact); err != nil {
+		return err
+	}
+	for name, into := range map[string]*codexByName{"projects": &t.Projects, "mcp_servers": &t.MCPServers} {
+		if v, ok := exact[name]; ok {
+			if err := json.Unmarshal(v, into); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 type codexConfig struct {
-	Config struct {
-		Projects map[string]struct {
-			TrustLevel string `json:"trust_level"`
-		} `json:"projects"`
-		MCPServers codexServers `json:"mcp_servers"`
-	} `json:"config"`
+	Config codexTables `json:"config"`
 	Layers []struct {
 		Name struct {
 			Type string `json:"type"`
 		} `json:"name"`
-		Config struct {
-			MCPServers codexServers `json:"mcp_servers"`
-		} `json:"config"`
+		Config codexTables `json:"config"`
 	} `json:"layers"`
 }
 
@@ -166,7 +179,7 @@ func (c *codexConfig) trust(dir, repo string) []string {
 	worktree := spellings(dir)
 	for _, p := range slices.Concat(worktree, spellings(repo)) {
 		for marked, project := range c.Config.Projects {
-			if project.TrustLevel == "untrusted" && (samePath(marked, p) || envNamesFold && strings.EqualFold(marked, p)) {
+			if string(project["trust_level"]) == `"untrusted"` && (samePath(marked, p) || envNamesFold && strings.EqualFold(marked, p)) {
 				return nil
 			}
 		}
@@ -196,7 +209,7 @@ func codexReadConfig(bin string, env []string, dir string) (*codexConfig, error)
 	wait := 3 * codexListWait
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	failed := execFailure{1, "codex app-server config/read failed" + codexRepoHint}
+	failed := execFailure{1, "codex app-server config/read failed" + codexFileHint}
 	cmd := exec.CommandContext(ctx, bin, "app-server")
 	proc.KillGroupOnCancel(cmd)
 	cmd.Env = env
@@ -271,7 +284,7 @@ func codexList(argv, env []string, dir string, overrides []string) ([]codexListe
 		if exited := (*exec.ExitError)(nil); errors.As(err, &exited) {
 			code = exited.ExitCode()
 		}
-		return nil, execFailure{1, fmt.Sprintf("codex mcp list failed (exit %d)%s", code, codexRepoHint)}
+		return nil, execFailure{1, fmt.Sprintf("codex mcp list failed (exit %d)%s", code, codexFileHint)}
 	}
 	var list []codexListed
 	if json.Unmarshal(out.buf.Bytes(), &list) != nil || list == nil {
