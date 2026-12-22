@@ -165,13 +165,22 @@ func TestWatchClickWithoutTheDesktopUsesThePlainNotification(t *testing.T) {
 	}
 }
 
-func lingeringDesktop(t *testing.T, fx *attemptFixture) func() bool {
+func lingeringDesktop(t *testing.T, fx *attemptFixture) func() int {
 	t.Helper()
 	dir := t.TempDir()
-	stop, started := filepath.Join(dir, "stop"), filepath.Join(dir, "started")
-	fakebin.Install(t, fx.h.vars["PATH"], "hand-desktop", "linger", map[string]string{"stop": stop, "started": started})
-	t.Cleanup(func() { _ = os.WriteFile(stop, nil, 0o644) })
-	return func() bool { _, err := os.Stat(started); return err == nil }
+	stop, pids := filepath.Join(dir, "stop"), filepath.Join(dir, "pids")
+	fakebin.Install(t, fx.h.vars["PATH"], "hand-desktop", "linger", map[string]string{"stop": stop, "pids": pids})
+	t.Cleanup(func() {
+		_ = os.WriteFile(stop, nil, 0o644)
+		for _, line := range readLines(pids) {
+			pid, err := strconv.Atoi(line)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitGone(t, "desktop", func() bool { return !processRunning(pid) })
+		}
+	})
+	return func() int { return len(readLines(pids)) }
 }
 
 func TestWatchClickFreesItsSlotWhileTheDesktopStarts(t *testing.T) {
@@ -180,27 +189,28 @@ func TestWatchClickFreesItsSlotWhileTheDesktopStarts(t *testing.T) {
 	t.Cleanup(func() { *cli.ClickLimit = old })
 	fx := newAttemptFixture(t)
 	notifyLog, _, _, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
-	desktopStarted := lingeringDesktop(t, fx)
+	desktopsStarted := lingeringDesktop(t, fx)
 	fx.start()
 	stop := startWatch(t, fx, "--every", "50ms")
 	defer stop()
 	fx.h.ok("decision", "ask", "t1", "First?")
-	eventually(t, desktopStarted)
+	eventually(t, func() bool { return desktopsStarted() == 1 })
 	fx.h.ok("decision", "ask", "t1", "Second?")
 	eventually(t, func() bool { return len(readLines(notifyLog)) == 2 })
 	if got := readLines(notifyLog)[1]; !strings.Contains(got, "--action=default=Open") {
 		t.Fatalf("second notification lost Open while the desktop started: %q", got)
 	}
+	eventually(t, func() bool { return desktopsStarted() == 2 })
 }
 
 func TestWatchStopsWaitingForTheDesktopAtShutdown(t *testing.T) {
 	fx := newAttemptFixture(t)
 	notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
-	desktopStarted := lingeringDesktop(t, fx)
+	desktopsStarted := lingeringDesktop(t, fx)
 	fx.start()
 	stop := startWatch(t, fx)
 	quietAlert(fx)
-	eventually(t, desktopStarted)
+	eventually(t, func() bool { return desktopsStarted() == 1 })
 	began := time.Now()
 	if _, code := stop(); code != 0 {
 		t.Fatalf("watch exit = %d", code)
@@ -220,12 +230,18 @@ func TestWatchStopsWaitingForTheDesktopAtShutdown(t *testing.T) {
 func TestWatchClickOpensNoBrowserWhenTheDesktopRefuses(t *testing.T) {
 	fx := newAttemptFixture(t)
 	notifyLog, _, openLog, _ := installClick(t, fx, map[string]string{"help": clickHelp, "print": "default\n"})
-	fakebin.Install(t, fx.h.vars["PATH"], "hand-desktop", "quiet", nil)
+	pids := filepath.Join(t.TempDir(), "pids")
+	fakebin.Install(t, fx.h.vars["PATH"], "hand-desktop", "quiet", map[string]string{"pids": pids})
 	fx.start()
 	stop := startWatch(t, fx)
 	defer stop()
 	quietAlert(fx)
-	eventually(t, func() bool { return len(readLines(notifyLog)) == 1 })
+	eventually(t, func() bool { return len(readLines(notifyLog)) == 1 && len(readLines(pids)) == 1 })
+	pid, err := strconv.Atoi(readLines(pids)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitGone(t, "refusing desktop", func() bool { return !processRunning(pid) })
 	time.Sleep(300 * time.Millisecond)
 	if n := len(readLines(notifyLog)); n != 1 {
 		t.Fatalf("%d notifications, want 1", n)

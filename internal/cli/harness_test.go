@@ -34,7 +34,7 @@ func exe(dir, name string) string {
 }
 
 func fakeBehaviors() map[string]func([]string) int {
-	return map[string]func([]string) int{"sidecar": sidecarMain, "mcpserver": mcpServerMain, "desktop": desktopMain, "args": fakebin.RecordArgs, "env": envMain, "fake": fakeMain, "codexmcp": codexMCPMain, "gh": ghMain, "proof": proofMain, "click": clickMain, "lister": listerMain, "ocexport": ocexportMain, "ocapi": ocapiMain, "ocsession": ocsessionMain, "wrap": wrapMain, "die": func([]string) int { fmt.Fprint(os.Stderr, "board cannot start\n"); return 1 }, "linger": lingerMain, "quiet": func([]string) int { return 1 }, "reporter": reporterMain, "idle": idleMain, "notifyenv": notifyEnvMain, "tailscale": tailscaleMain, "joined": func(args []string) int {
+	return map[string]func([]string) int{"sidecar": sidecarMain, "mcpserver": mcpServerMain, "desktop": desktopMain, "args": fakebin.RecordArgs, "env": envMain, "fake": fakeMain, "codexmcp": codexMCPMain, "gh": ghMain, "proof": proofMain, "click": clickMain, "lister": listerMain, "ocexport": ocexportMain, "ocapi": ocapiMain, "ocsession": ocsessionMain, "wrap": wrapMain, "die": func([]string) int { fmt.Fprint(os.Stderr, "board cannot start\n"); return 1 }, "linger": lingerMain, "quiet": quietMain, "reporter": reporterMain, "idle": idleMain, "notifyenv": notifyEnvMain, "tailscale": tailscaleMain, "joined": func(args []string) int {
 		fakebin.Append(os.Getenv("XDG_LOG"), strings.Join(args, " "))
 		return 0
 	}, "deskopen": func(args []string) int {
@@ -306,8 +306,8 @@ func ocsessionMain(args []string) int {
 
 func lingerMain([]string) int {
 	p := fakebin.Params()
-	if p["started"] != "" {
-		_ = os.WriteFile(p["started"], nil, 0o644)
+	if p["pids"] != "" {
+		fakebin.Append(p["pids"], strconv.Itoa(os.Getpid()))
 	}
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if _, err := os.Stat(p["stop"]); err == nil {
@@ -316,6 +316,13 @@ func lingerMain([]string) int {
 	}
 	if p["done"] != "" {
 		_ = os.WriteFile(p["done"], nil, 0o644)
+	}
+	return 1
+}
+
+func quietMain([]string) int {
+	if pids := fakebin.Params()["pids"]; pids != "" {
+		fakebin.Append(pids, strconv.Itoa(os.Getpid()))
 	}
 	return 1
 }
