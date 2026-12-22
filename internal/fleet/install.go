@@ -42,10 +42,18 @@ func Install(home, command string) error {
 	named := strings.NewReplacer("`hand ", "`"+command+" ", "`hand`", "`"+command+"`")
 	files := map[string]string{"AGENTS.md": named.Replace(skills.Bootstrap), "CLAUDE.md": "@AGENTS.md\n"}
 	for _, root := range SkillRoots {
-		files[filepath.Join(root, "skills", "secondhand", "SKILL.md")] = named.Replace(skills.Secondhand)
-		files[filepath.Join(root, "skills", "secondhand-cleanup", "SKILL.md")] = named.Replace(skills.Cleanup)
+		for rel, body := range skills.Files() {
+			files[filepath.Join(root, "skills", filepath.FromSlash(rel))] = named.Replace(body)
+		}
 	}
 	names := slices.Sorted(maps.Keys(files))
+	skillLast := func(rel string) int {
+		if filepath.Base(rel) == "SKILL.md" {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(names, func(a, b string) int { return skillLast(a) - skillLast(b) })
 	for _, rel := range names {
 		have, err := dir.ReadFile(rel)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -77,5 +85,8 @@ func owned(rel, have string) bool {
 	case "CLAUDE.md":
 		return strings.TrimSpace(have) == "@AGENTS.md"
 	}
-	return strings.Contains(have, "\n  managed-by: hand\n")
+	if strings.HasPrefix(have, skills.ReferenceMarker+"\n") {
+		return true
+	}
+	return filepath.Base(rel) == "SKILL.md" && strings.Contains(have, "\n  managed-by: hand\n")
 }

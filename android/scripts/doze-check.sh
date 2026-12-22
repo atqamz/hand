@@ -47,7 +47,7 @@ adb_() { if [ -n "$serial" ]; then adb -s "$serial" "$@"; else adb "$@"; fi; }
 sh_() { adb_ shell "$@" | tr -d '\r'; }
 
 shown() {
-  sh_ dumpsys notification --noredact | grep -c "NotificationRecord.*pkg=$package" || true
+  sh_ dumpsys notification --noredact | grep "NotificationRecord.*pkg=$package" | grep -vc "tag=alerts/stopped" || true
 }
 
 pid_() { sh_ pidof "$package" || true; }

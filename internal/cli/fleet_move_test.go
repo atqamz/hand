@@ -1318,7 +1318,7 @@ func TestFleetMoveRewriteOnlyKeepsTheOldHomeWhenTheRecordIsMissing(t *testing.T)
 }
 
 func TestReadOnlyPreflightsWorkOnAnUnmigratedOlderSchema(t *testing.T) {
-	for _, version := range []int{state.SchemaVersion - 1} {
+	for _, version := range []int{41, 42} {
 		h, home, id := initMoveFleet(t)
 		seedMoveFleet(t, home, id)
 		seed := openMoveDB(t, home)

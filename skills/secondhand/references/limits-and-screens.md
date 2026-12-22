@@ -1,0 +1,22 @@
+<!-- managed-by: hand -->
+# Refusals, usage limits and blocked screens
+
+## The provider refuses every request
+
+The detail ends in "will not clear by itself: …" (for example omp's `402 Insufficient Balance`, a credit balance that is too low, billing or payment trouble, or a 401 for an invalid or expired API key). It arrives as `attempt.limited`, and again as `attempt.quiet` (a wake) or `attempt.idle` (no wake; the Needs item and `hand orient` still say refused). Treat all of them the same way: "continue" fails again, so `hand attempt stop aN`, then start a fresh attempt on a model of another provider, or ask the operator when the fix is theirs (credit, key, plan).
+
+An "api error: …" detail is different (claude's `API Error: …`, omp's `Error: …` or `Retry failed after N attempts: …`): one request failed, and "continue" can work.
+
+## A usage limit
+
+Hand holds new starts on that harness: `hand attempt start` exits 2 and names the harnesses without a limit (`--anyway` overrides), and `hand orient` shows the limit under `limits`.
+
+- `reset unknown`: no `limit.reset` wake comes. Arm `hand wake --after 1h --note "check the usage limit"`, or ask the operator when the work is urgent.
+- The reset is more than an hour away and the work is urgent: ask one decision, to wait for the reset or to move these tasks to another harness (`hand attempt stop aN`, then `hand attempt start --harness H`).
+- Otherwise wait. One `limit.reset` wake covers all the attempts it lists.
+
+## A blocked screen
+
+- copilot runs on Auto instead of your model: a launch problem. Stop the attempt and start it again with a model the plan has.
+- copilot is not signed in: it dropped the brief. Ask the operator to run `copilot login`, then stop the attempt and start it again.
+- A codex worker's `question: …` detail is its question to the operator, and keys cannot answer it. Ask with `hand decision ask tN "QUESTION"`, and when the answer arrives `hand attempt send --text "..." aN` it.
