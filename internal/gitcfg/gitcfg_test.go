@@ -820,10 +820,12 @@ func TestASettingPlantedBeforeGitRunsIsRefused(t *testing.T) {
 		after, key string
 		remove     bool
 		checkout   bool
+		hook       bool
 	}{
 		"during the wait of an add":    {after: "--git-common-dir", key: "filter.evil.smudge"},
 		"during the wait of a remove":  {after: "--git-common-dir", key: "filter.evil.clean", remove: true},
 		"between add and the checkout": {after: "--no-checkout", key: "filter.evil.smudge", checkout: true},
+		"between checkout and hook":    {after: "reset", key: "hook.evil.command", hook: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := repoWithFile(t, "f filter=evil\n")
@@ -838,6 +840,10 @@ func TestASettingPlantedBeforeGitRunsIsRefused(t *testing.T) {
 				}
 				plant = []string{"-C", path, "config", "--worktree", row.key, command}
 			}
+			if row.hook {
+				gitc(t, dir, "config", "hook.evil.command", "true")
+				gitc(t, dir, "config", "hook.evil.event", "post-checkout")
+			}
 			r := recorded(t, dir)
 			bin := t.TempDir()
 			fakebin.Install(t, bin, "git", "plant", map[string]string{"git": git, "after": row.after, "plant": strings.Join(plant, "\n")})
@@ -848,7 +854,7 @@ func TestASettingPlantedBeforeGitRunsIsRefused(t *testing.T) {
 			switch {
 			case row.remove:
 				_, err = r.Git(ctx, "worktree", "remove", path)
-			case row.checkout:
+			case row.checkout, row.hook:
 				err = r.AddWorktree(ctx, path, "-b", "b", path, "main")
 			default:
 				_, err = r.Git(ctx, "worktree", "add", "-b", "b", path, "main")

@@ -225,6 +225,28 @@ func TestIncludedSettingsAreCheckedAndTrustedLikeAnyOther(t *testing.T) {
 	nothingRan(t, log)
 }
 
+func TestASettingIncludedByBranchDoesNotRefuseAStart(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	extra := filepath.Join(t.TempDir(), "main.cfg")
+	if err := os.WriteFile(extra, []byte("[credential]\n\thelper = store\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, fx.repo, "config", "includeIf.onbranch:main.path", filepath.ToSlash(extra))
+	fx.h.ok("project", "trust", "app")
+	if out, errOut, code := fx.startT1(); code != 0 || !strings.Contains(out, "status: running") {
+		t.Fatalf("start: code=%d out=%q stderr=%q", code, out, errOut)
+	}
+	fx.h.ok("attempt", "stop", "a1")
+	if err := os.RemoveAll(fx.h.worktree("t1-a1")); err != nil {
+		t.Fatal(err)
+	}
+	fx.h.ok("attempt", "clean", "a1")
+	if out, errOut, code := fx.h.run("attempt", "start", "--continue", "a1", "--prompt-file", fx.brief, "t1"); code != 0 || !strings.Contains(out, "status: running") {
+		t.Fatalf("continue: code=%d out=%q stderr=%q", code, out, errOut)
+	}
+}
+
 func TestInitLeavesAProjectWhoseSettingsChangedUnrepaired(t *testing.T) {
 	t.Parallel()
 	fx := newAttemptFixture(t)

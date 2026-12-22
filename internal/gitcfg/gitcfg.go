@@ -330,18 +330,23 @@ func (r Repo) AddWorktree(ctx context.Context, path string, args ...string) erro
 	if _, err := r.Git(ctx, append([]string{"worktree", "add", "--no-checkout"}, args...)...); err != nil {
 		return err
 	}
-	tree := r
-	tree.Dir, tree.env = path, []string{"GIT_DIR=" + filepath.Join(path, ".git"), "GIT_WORK_TREE=" + path}
-	if _, err := tree.Git(ctx, "reset", "--hard", "--no-recurse-submodules"); err != nil {
+	err := r.Check(ctx)
+	if err == nil {
+		env := []string{"GIT_DIR=" + filepath.Join(path, ".git"), "GIT_WORK_TREE=" + path}
+		_, err = runEnv(ctx, path, env, false, false, "reset", "--hard", "--no-recurse-submodules")
+	}
+	if err != nil {
 		rmErr := os.RemoveAll(path)
 		_, gitErr := r.Git(context.WithoutCancel(ctx), "worktree", "remove", "--force", path)
 		return errors.Join(err, rmErr, gitErr)
 	}
-	tree.env = nil
-	return tree.postCheckout(ctx)
+	if err := r.Check(ctx); err != nil {
+		return err
+	}
+	return r.postCheckout(ctx, path)
 }
 
-func (r Repo) postCheckout(ctx context.Context) error {
+func (r Repo) postCheckout(ctx context.Context, tree string) error {
 	version, err := run(ctx, r.Dir, "version")
 	if err != nil {
 		return err
@@ -350,12 +355,12 @@ func (r Repo) postCheckout(ctx context.Context) error {
 	if _, err := fmt.Sscanf(version, "git version %d.%d", &major, &minor); err != nil || major < 2 || major == 2 && minor < 54 {
 		return nil
 	}
-	head, err := r.Git(ctx, "rev-parse", "HEAD")
+	head, err := run(ctx, tree, "rev-parse", "HEAD")
 	if err != nil {
 		return err
 	}
 	head = strings.TrimSpace(head)
-	_, err = r.Git(ctx, "hook", "run", "--ignore-missing", "post-checkout", "--", strings.Repeat("0", len(head)), head, "1")
+	_, err = run(ctx, tree, "hook", "run", "--ignore-missing", "post-checkout", "--", strings.Repeat("0", len(head)), head, "1")
 	return err
 }
 
