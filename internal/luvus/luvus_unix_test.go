@@ -60,7 +60,7 @@ func TestStartServerUsesAScopeWithAUserManager(t *testing.T) {
 	if err := luvus.StartServer(context.Background(), pinned, "secondhand-f1", t.TempDir(), env); err != nil {
 		t.Fatal(err)
 	}
-	want := "systemd-run [--user] [--scope] [--collect] [--quiet] [--description=Luvus server for secondhand-f1] [--] [" + pinned + "] [--session] [secondhand-f1] [server] [start]\n"
+	want := "systemd-run [--user] [--scope] [--collect] [--quiet] [--description=Luvus server for secondhand-f1] [-p] [OOMPolicy=continue] [--] [" + pinned + "] [--session] [secondhand-f1] [server] [start]\n"
 	if b, _ := os.ReadFile(calls); string(b) != want {
 		t.Fatalf("calls = %q, want %q", b, want)
 	}
@@ -84,8 +84,24 @@ func TestStartServerFallsBackWhenTheScopeFails(t *testing.T) {
 	}
 	b, _ := os.ReadFile(calls)
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "systemd-run [--user] [--scope]") || lines[1] != "luvus [--session] [secondhand-f1] [server] [start]" {
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "systemd-run [--user] [--scope]") || !strings.HasPrefix(lines[1], "systemd-run [--user] [--scope]") || lines[2] != "luvus [--session] [secondhand-f1] [server] [start]" {
 		t.Fatalf("calls = %q", lines)
+	}
+}
+
+func TestStartServerKeepsTheScopeWhenItRefusesTheOOMPolicy(t *testing.T) {
+	refuse := `case "$*" in *OOMPolicy=*) echo 'Unknown assignment: OOMPolicy=continue' >&2; exit 1;; esac`
+	bin, calls := fakeTools(t, map[string]string{"systemd-run": refuse, "luvus": "exit 0"})
+	env := []string{"PATH=" + bin, "XDG_RUNTIME_DIR=" + userManager(t)}
+	pinned := filepath.Join(bin, "luvus")
+	if err := luvus.StartServer(context.Background(), pinned, "secondhand-f1", t.TempDir(), env); err != nil {
+		t.Fatal(err)
+	}
+	scope := "systemd-run [--user] [--scope] [--collect] [--quiet] [--description=Luvus server for secondhand-f1]"
+	serve := " [--] [" + pinned + "] [--session] [secondhand-f1] [server] [start]\n"
+	want := scope + " [-p] [OOMPolicy=continue]" + serve + scope + serve
+	if b, _ := os.ReadFile(calls); string(b) != want {
+		t.Fatalf("calls = %q, want %q", b, want)
 	}
 }
 

@@ -285,8 +285,13 @@ func StartServer(ctx context.Context, bin, session, dir string, environ []string
 		return cmd.Run()
 	}
 	serve := []string{bin, "--session", session, "server", "start"}
-	if run, ok := UserManager(env); ok && start(run, append([]string{"--user", "--scope", "--collect", "--quiet", "--description=Luvus server for " + session, "--"}, serve...)...) == nil {
-		return nil
+	if run, ok := UserManager(env); ok {
+		scope := []string{"--user", "--scope", "--collect", "--quiet", "--description=Luvus server for " + session}
+		for _, props := range [][]string{{"-p", "OOMPolicy=continue"}, nil} {
+			if start(run, slices.Concat(scope, props, []string{"--"}, serve)...) == nil {
+				return nil
+			}
+		}
 	}
 	if err := start(serve[0], serve[1:]...); err != nil {
 		out, _ := os.ReadFile(logPath)
