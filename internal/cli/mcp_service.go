@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -146,7 +147,8 @@ func cmdMCPServe(r *runner, args []string) error {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if *after != "" && *after != mcpStopMark(lock.Name()) {
+	held, _ := io.ReadAll(lock)
+	if *after != "" && *after != cmp.Or(string(held), "0") {
 		return fmt.Errorf("%w: shared server %s was stopped while this start waited", state.ErrConflict, mcpShown(name))
 	}
 	sig, stop := signal.NotifyContext(r.ctx(), os.Interrupt, syscall.SIGTERM)
@@ -240,8 +242,10 @@ func cmdMCPServe(r *runner, args []string) error {
 	if errors.Is(context.Cause(ctx), errMCPIdle) {
 		why = "idle"
 	}
-	if _, err := lock.WriteAt([]byte(strconv.FormatInt(time.Now().UnixNano(), 10)), 0); err != nil {
-		logf("cannot mark the stop: %v", err)
+	if why == "signal" {
+		if _, err := lock.WriteAt([]byte(strconv.FormatInt(time.Now().UnixNano(), 10)), 0); err != nil {
+			logf("cannot mark the stop: %v", err)
+		}
 	}
 	logf("service stopped (%s)", why)
 	note("service_stopped", shown+" "+why)
@@ -402,6 +406,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 	}
 	log := mcpRunFile(r.home, svc.Name, "log")
 	started := false
+	mark := mcpStopMark(lockPath)
 	if held, err = lockHeld(lockPath); err != nil {
 		return 0, false, err
 	} else if !held {
@@ -411,7 +416,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 			unit:    fleet.MCPUnit(r.fleet.ID, svc.Name),
 			log:     log,
 			private: true,
-			args:    []string{"mcp", "_serve", "--file", set, "--after", mcpStopMark(lockPath), svc.Name},
+			args:    []string{"mcp", "_serve", "--file", set, "--after", mark, svc.Name},
 			env:     []string{"HAND_HOME=" + r.home},
 			running: running,
 			await: func(ctx context.Context, look string) error {
@@ -448,7 +453,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 				}
 			}
 		}
-		return 0, gone && !started, err
+		return 0, gone && !started && mcpStopMark(lockPath) == mark, err
 	}
 	return port, false, nil
 }
