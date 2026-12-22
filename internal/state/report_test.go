@@ -179,7 +179,8 @@ func TestBoardFactsAreGroupedQueries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	latest, err := s.LatestAttemptsBriefless(ctx)
+	ids := []int64{tasks[0].ID, tasks[1].ID, tasks[2].ID}
+	latest, err := s.LatestAttemptsBriefless(ctx, ids)
 	if err != nil || len(latest) != 2 || latest[tasks[0].ID].ID != second.ID || latest[tasks[1].ID].ID != third.ID {
 		t.Fatalf("latest = %v, %v", latest, err)
 	}
@@ -191,9 +192,18 @@ func TestBoardFactsAreGroupedQueries(t *testing.T) {
 	if !reflect.DeepEqual(full, latest[tasks[1].ID]) {
 		t.Fatalf("latest = %+v, want %+v", latest[tasks[1].ID], full)
 	}
-	done, err := s.DoneReportAttempts(ctx)
+	done, err := s.DoneReportAttempts(ctx, []int64{first.ID, third.ID})
 	if err != nil || !done[first.ID] || done[third.ID] {
 		t.Fatalf("done = %v, %v", done, err)
+	}
+	if one, err := s.LatestAttemptsBriefless(ctx, []int64{tasks[1].ID}); err != nil || len(one) != 1 || one[tasks[1].ID].ID != third.ID {
+		t.Fatalf("latest of one task = %v, %v", one, err)
+	}
+	if one, err := s.DoneReportAttempts(ctx, []int64{third.ID}); err != nil || len(one) != 0 {
+		t.Fatalf("done of one attempt = %v, %v", one, err)
+	}
+	if none, err := s.LatestAttemptsBriefless(ctx, nil); err != nil || len(none) != 0 {
+		t.Fatalf("latest of no tasks = %v, %v", none, err)
 	}
 	unread, err := s.UnackedReportTasks(ctx)
 	if err != nil || !unread[tasks[0].ID] || !unread[tasks[1].ID] || unread[tasks[2].ID] {

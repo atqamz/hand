@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -305,8 +306,12 @@ func (s *Store) UnackedReportTasks(ctx context.Context) (map[int64]bool, error) 
 	return s.idSet(ctx, `SELECT DISTINCT task_id FROM report WHERE acked_at = ''`)
 }
 
-func (s *Store) DoneReportAttempts(ctx context.Context) (map[int64]bool, error) {
-	return s.idSet(ctx, `SELECT DISTINCT attempt_id FROM report WHERE attempt_id IS NOT NULL AND status = ?`, ReportDone)
+func (s *Store) DoneReportAttempts(ctx context.Context, attemptIDs []int64) (map[int64]bool, error) {
+	list, err := json.Marshal(attemptIDs)
+	if err != nil {
+		return nil, err
+	}
+	return s.idSet(ctx, `SELECT DISTINCT attempt_id FROM report WHERE attempt_id IN (SELECT value FROM json_each(?)) AND status = ?`, string(list), ReportDone)
 }
 
 func (s *Store) ReportsMentioning(ctx context.Context, needles []string, taskIDs []int64) ([]Report, error) {

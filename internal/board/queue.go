@@ -300,16 +300,30 @@ type facts struct {
 	delivered map[int64]Deliverable
 }
 
-func (b *Board) facts(ctx context.Context) (facts, error) {
+func (b *Board) latestOf(ctx context.Context, tasks []state.Task) (map[int64]state.Attempt, map[int64]bool, error) {
+	ids := make([]int64, 0, len(tasks))
+	for _, t := range tasks {
+		ids = append(ids, t.ID)
+	}
+	latest, err := b.st.LatestAttemptsBriefless(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids = ids[:0]
+	for _, a := range latest {
+		ids = append(ids, a.ID)
+	}
+	done, err := b.st.DoneReportAttempts(ctx, ids)
+	return latest, done, err
+}
+
+func (b *Board) facts(ctx context.Context, tasks []state.Task) (facts, error) {
 	var f facts
 	var err error
-	if f.latest, err = b.st.LatestAttemptsBriefless(ctx); err != nil {
+	if f.latest, f.done, err = b.latestOf(ctx, tasks); err != nil {
 		return f, err
 	}
 	if f.signals, err = b.signals(ctx, slices.Collect(maps.Values(f.latest))); err != nil {
-		return f, err
-	}
-	if f.done, err = b.st.DoneReportAttempts(ctx); err != nil {
 		return f, err
 	}
 	if f.unread, err = b.st.UnackedReportTasks(ctx); err != nil {
@@ -361,9 +375,16 @@ func (f facts) failing(a state.Attempt) bool {
 	return false
 }
 
-func (b *Board) failures(ctx context.Context, f facts) ([]waiting, error) {
+func (b *Board) failures(ctx context.Context) ([]waiting, error) {
 	tasks, err := b.st.Tasks(ctx, []string{state.StatusActive}, math.MaxInt32)
 	if err != nil {
+		return nil, err
+	}
+	var f facts
+	if f.latest, f.done, err = b.latestOf(ctx, tasks); err != nil {
+		return nil, err
+	}
+	if f.waits, err = b.st.Waits(ctx); err != nil {
 		return nil, err
 	}
 	var out []waiting

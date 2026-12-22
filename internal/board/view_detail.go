@@ -51,7 +51,11 @@ func (b *Board) buildTask(ctx context.Context, t state.Task) (taskView, error) {
 	}
 	slices.Reverse(events)
 	v.Events = events
-	done, err := b.st.DoneReportAttempts(ctx)
+	ids := make([]int64, 0, len(c.Attempts))
+	for _, a := range c.Attempts {
+		ids = append(ids, a.ID)
+	}
+	done, err := b.st.DoneReportAttempts(ctx, ids)
 	if err != nil {
 		return taskView{}, err
 	}
@@ -68,7 +72,7 @@ func (b *Board) buildTask(ctx context.Context, t state.Task) (taskView, error) {
 	if err != nil || len(kids) == 0 {
 		return v, err
 	}
-	f, err := b.facts(ctx)
+	f, err := b.facts(ctx, kids)
 	if err != nil {
 		return taskView{}, err
 	}
@@ -128,7 +132,7 @@ func (b *Board) buildAttempt(ctx context.Context, id int64) (attemptView, error)
 		}
 		events[i].Detail = strings.TrimPrefix(events[i].Detail, self+": ")
 	}
-	done, err := b.st.DoneReportAttempts(ctx)
+	done, err := b.st.DoneReportAttempts(ctx, []int64{a.ID})
 	if err != nil {
 		return attemptView{}, err
 	}

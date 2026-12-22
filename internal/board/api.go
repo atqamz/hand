@@ -2141,10 +2141,6 @@ func (b *Board) apiDecodeCursor(fleet, cursor string) bool {
 }
 
 func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
-	f, err := b.facts(ctx)
-	if err != nil {
-		return APIStatus{}, err
-	}
 	projects, err := b.st.Projects(ctx)
 	if err != nil {
 		return APIStatus{}, err
@@ -2153,7 +2149,7 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 	if err != nil {
 		return APIStatus{}, err
 	}
-	needs, err := b.buildNeeds(ctx, f, sv)
+	needs, err := b.buildNeeds(ctx, sv)
 	if err != nil {
 		return APIStatus{}, err
 	}
@@ -2276,11 +2272,7 @@ func (b *Board) apiTimelineData(ctx context.Context, q url.Values) (APITimeline,
 }
 
 func (b *Board) apiTasksData(ctx context.Context, q url.Values) (APITasks, error) {
-	f, err := b.facts(ctx)
-	if err != nil {
-		return APITasks{}, err
-	}
-	v, err := b.buildTasks(ctx, q, f)
+	v, err := b.buildTasks(ctx, q)
 	if err != nil {
 		return APITasks{}, err
 	}

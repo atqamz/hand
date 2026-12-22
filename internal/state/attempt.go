@@ -469,8 +469,12 @@ func (s *Store) attempts(ctx context.Context, taskID int64, statuses []string, l
 	return s.queryAttempts(ctx, `SELECT * FROM (`+q+` ORDER BY id DESC LIMIT ?) ORDER BY id`, args...)
 }
 
-func (s *Store) LatestAttemptsBriefless(ctx context.Context) (map[int64]Attempt, error) {
-	rows, err := s.db.QueryContext(ctx, attemptBriefless+` WHERE id IN (SELECT MAX(id) FROM attempt GROUP BY task_id)`)
+func (s *Store) LatestAttemptsBriefless(ctx context.Context, taskIDs []int64) (map[int64]Attempt, error) {
+	list, err := json.Marshal(taskIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, attemptBriefless+` WHERE id IN (SELECT MAX(id) FROM attempt WHERE task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)`, string(list))
 	if err != nil {
 		return nil, err
 	}

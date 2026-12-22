@@ -86,11 +86,7 @@ func TestNeedsItemIDsAreUniqueAcrossKinds(t *testing.T) {
 			sup.Status = state.AttemptInterrupted
 		}
 		b := New(st, "token", Options{Home: t.TempDir(), Now: func() time.Time { return now }}).(*Board)
-		f, err := b.facts(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		v, err := b.buildNeeds(ctx, f, sv)
+		v, err := b.buildNeeds(ctx, sv)
 		if err != nil {
 			t.Fatal(err)
 		}
