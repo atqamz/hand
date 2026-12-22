@@ -16,9 +16,10 @@ import (
 )
 
 type orderWork struct {
-	stop context.CancelFunc
-	got  chan error
-	ages []time.Duration
+	stop  context.CancelFunc
+	got   chan error
+	ages  []time.Duration
+	first func()
 }
 
 func (*orderWork) Items(context.Context) ([]state.RunnerItem, error) { return nil, nil }
@@ -26,6 +27,9 @@ func (*orderWork) Trim(context.Context, int64) error                 { return ni
 func (*orderWork) Rebase(context.Context, int64) error               { return nil }
 
 func (w *orderWork) Order(ctx context.Context, o OrderGiven) ([]byte, error) {
+	if w.first != nil && len(w.ages) == 0 {
+		w.first()
+	}
 	if w.ages = append(w.ages, o.Age); len(w.ages) == cap(w.got) {
 		w.stop()
 	}
@@ -49,22 +53,62 @@ func TestAnOrderThatIsRunningIsNotCancelledByTheEndOfItsConnection(t *testing.T)
 	}
 }
 
-func TestAnOrderReadLateIsAsOldAsItIsThen(t *testing.T) {
-	order := func(id, created string) string {
-		return fmt.Sprintf("event: order\ndata: {\"id\":%q,\"kind\":\"attempt.send\",\"body\":{},\"created_at\":%q,\"age_ms\":1000}\n\n", id, created)
-	}
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, "event: hello\ndata: {\"host\":\"v1\"}\n\n"+order("o1", "2026-03-02T01:00:00Z")+order("o2", "2026-03-01T00:00:00Z"))
-	}))
-	t.Cleanup(host.Close)
-	ctx, cancel := context.WithCancel(context.Background())
-	work := &orderWork{stop: cancel, got: make(chan error, 2)}
-	a := &Agent{Version: "v1", Work: work, Log: func(string) {}, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
-		return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
-	}}
-	a.Run(ctx)
-	if len(work.ages) != 2 || work.ages[0] > time.Minute || work.ages[1] <= OrderExpiry {
-		t.Fatalf("ages = %v, want the second past %s", work.ages, OrderExpiry)
+func TestAnOrderIsAsOldAsTheHostSaysPlusItsWaitOnTheRunner(t *testing.T) {
+	const given, hold = time.Second, 50 * time.Millisecond
+	for _, c := range []struct {
+		name    string
+		slow    bool
+		created []string
+		atLeast time.Duration
+	}{
+		{"it waited behind a slow one", true, []string{"2026-03-01T00:00:00Z", "2026-03-01T00:00:00Z", "2026-03-01T00:00:00Z"}, given + hold/2},
+		{"it did not wait and is 25 hours older than the last", false, []string{"2026-03-02T01:00:00Z", "2026-03-01T00:00:00Z"}, given},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			readAll := make(chan struct{})
+			host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					return
+				}
+				fmt.Fprint(w, "event: hello\ndata: {\"host\":\"v1\"}\n\n")
+				for i, created := range c.created {
+					fmt.Fprintf(w, "event: order\ndata: {\"id\":\"o%d\",\"kind\":\"attempt.send\",\"body\":{},\"created_at\":%q,\"age_ms\":%d}\n\n", i+1, created, given.Milliseconds())
+				}
+				if c.slow {
+					pad := ":" + strings.Repeat("x", 32<<10) + "\n"
+					for range 2048 {
+						io.WriteString(w, pad)
+					}
+					w.(http.Flusher).Flush()
+					close(readAll)
+				}
+			}))
+			t.Cleanup(host.Close)
+			ctx, cancel := context.WithCancel(context.Background())
+			work := &orderWork{stop: cancel, got: make(chan error, len(c.created))}
+			if c.slow {
+				work.first = func() {
+					select {
+					case <-readAll:
+						time.Sleep(hold)
+					case <-time.After(10 * time.Second):
+						t.Error("the runner left the stream unread while an order ran")
+					}
+				}
+			}
+			a := &Agent{Version: "v1", Work: work, Log: func(string) {}, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
+				return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
+			}}
+			a.Run(ctx)
+			if len(work.ages) != len(c.created) {
+				t.Fatalf("ages = %v, want %d orders", work.ages, len(c.created))
+			}
+			for _, age := range work.ages[1:] {
+				if age < c.atLeast || age > time.Minute {
+					t.Fatalf("ages = %v, want each after the first from %s to a minute", work.ages, c.atLeast)
+				}
+			}
+		})
 	}
 }
 
