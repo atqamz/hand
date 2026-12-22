@@ -137,14 +137,16 @@ async function board(box, srv, made) {
   equal([JSON.parse(mcp.text).data.sets, JSON.parse(mcp.text).data.findings], [[], []], '/api/v1/mcp lists no set and no finding in a fresh fleet');
   equal(JSON.parse(mcp.text).data.services, [], '/api/v1/mcp lists no shared service in a fresh fleet');
   const planted = ['gh', 'p_', 'E2E'.repeat(12)].join('');
+  const command = 'hand-e2e-command-that-no-answer-may-hold';
   fs.mkdirSync(path.join(box.fleet, 'mcp'), { recursive: true });
-  fs.writeFileSync(path.join(box.fleet, 'mcp', 'web.json'), JSON.stringify({ mcpServers: { s: { command: 'npx', env: { API_TOKEN: planted } } } }));
+  fs.writeFileSync(path.join(box.fleet, 'mcp', 'web.json'), JSON.stringify({ mcpServers: { s: { command, env: { API_TOKEN: planted } } } }));
   fs.writeFileSync(path.join(box.fleet, 'mcp', 'bad.json'), `{"mcpServers": {"s": "${planted}"`);
   const sets = await host.get(`/${id}/api/v1/mcp`);
   const setsData = JSON.parse(sets.text).data;
   equal(setsData.sets.map((s) => [s.name, s.state, s.servers.map((v) => v.name)]), [['bad', 'invalid', []], ['web', 'ok', ['s']]], '/api/v1/mcp lists each set with its state and server names');
   equal(setsData.findings, [{ path: 'web.s.env.API_TOKEN' }], '/api/v1/mcp names the path of a literal secret');
-  check(!sets.text.includes(planted) && !sets.text.includes('npx'), '/api/v1/mcp holds no value of a set file');
+  check(!sets.text.includes(planted), '/api/v1/mcp holds no literal secret of a set file');
+  check(!sets.text.includes(command), '/api/v1/mcp holds no command of a set file');
   const mcpList = await ok(await box.hand(['mcp', 'list']), 'hand mcp list');
   check(!mcpList.out.includes(planted) && toon(mcpList.out).tables.sets.length === 2, 'hand mcp list shows both sets and no value');
   fs.rmSync(path.join(box.fleet, 'mcp'), { recursive: true, force: true });

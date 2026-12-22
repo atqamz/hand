@@ -267,9 +267,10 @@ func boardChecks(t *testing.T, b *box, m made) {
 	services, isList := at(mcpData, "services").([]any)
 	check(t, isList && len(services) == 0, "a fresh fleet lists no shared MCP service, as an empty list")
 	planted := "gh" + "p_" + strings.Repeat("E2E", 12)
+	command := "hand-e2e-command-that-no-answer-may-hold"
 	mcpDir := filepath.Join(b.fleet, "mcp")
 	check(t, os.MkdirAll(mcpDir, 0o700) == nil, "the fleet gets an mcp folder")
-	check(t, os.WriteFile(filepath.Join(mcpDir, "web.json"), []byte(`{"mcpServers":{"s":{"command":"npx","env":{"API_TOKEN":"`+planted+`"}}}}`), 0o600) == nil, "a set with a literal secret is written")
+	check(t, os.WriteFile(filepath.Join(mcpDir, "web.json"), []byte(`{"mcpServers":{"s":{"command":"`+command+`","env":{"API_TOKEN":"`+planted+`"}}}}`), 0o600) == nil, "a set with a literal secret is written")
 	check(t, os.WriteFile(filepath.Join(mcpDir, "bad.json"), []byte(`{"mcpServers": {"s": "`+planted+`"`), 0o600) == nil, "an invalid set is written")
 	setsResp := host.get(t, fb.api("/mcp"))
 	setsData := dataOf(t, setsResp, "/api/v1/mcp lists the sets")
@@ -283,7 +284,8 @@ func boardChecks(t *testing.T, b *box, m made) {
 		gotFindings = append(gotFindings, str(at(f, "path")))
 	}
 	equal(t, gotFindings, []string{"web.s.env.API_TOKEN"}, "/api/v1/mcp names the path of a literal secret")
-	check(t, !strings.Contains(setsResp.body, planted) && !strings.Contains(setsResp.body, "npx"), "/api/v1/mcp holds no value of a set file")
+	check(t, !strings.Contains(setsResp.body, planted), "/api/v1/mcp holds no literal secret of a set file")
+	check(t, !strings.Contains(setsResp.body, command), "/api/v1/mcp holds no command of a set file")
 	mcpList := ok(t, b.hand(t, "mcp", "list"), "hand mcp list").out
 	check(t, !strings.Contains(mcpList, planted) && len(toon(mcpList).tables["sets"]) == 2, "hand mcp list shows both sets and no value")
 	check(t, os.RemoveAll(mcpDir) == nil, "the mcp folder is removed again")

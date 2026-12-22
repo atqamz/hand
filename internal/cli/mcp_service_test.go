@@ -378,18 +378,22 @@ func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
 			return err == nil && !held
 		})
 	}
+	const stoppedWords = "shared server browser was stopped while this start waited; run the start again"
+	const exitedWords = "shared server browser exited before it answered"
 	for _, tc := range []struct {
 		name    string
 		booting bool
+		own     bool
 		end     func(*testing.T, *mcpFixture)
-		refused bool
+		refusal string
 		starts  int
 		status  string
 	}{
-		{"stopped", false, stop, true, 1, "browser,down,"},
-		{"killed", false, kill, false, 2, "browser,up,"},
-		{"stopped while booting", true, stop, true, 1, "browser,stopped,"},
-		{"killed while booting", true, kill, false, 2, "browser,up,"},
+		{"stopped", false, false, stop, stoppedWords, 1, "browser,down,"},
+		{"killed", false, false, kill, "", 2, "browser,up,"},
+		{"stopped while booting", true, false, stop, stoppedWords, 1, "browser,stopped,"},
+		{"killed while booting", true, false, kill, "", 2, "browser,up,"},
+		{"killed while its own start waits", true, true, kill, exitedWords, 1, "browser,stopped,"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := map[string]string{"reap": "1"}
@@ -397,24 +401,29 @@ func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
 				server["plan"], server["count"] = "60000", filepath.Join(t.TempDir(), "count")
 			}
 			fx := newMCPFixture(t, server, `{`+mcpHandArgs+`,"idle":"0"}`)
+			if tc.booting {
+				*cli.MCPReadyWait = 20 * time.Second
+			}
 			other := fx.task()
 			var late func() (string, string, int)
 			if tc.booting {
-				serve := exec.Command(os.Args[0], "mcp", "_serve", "--file", fx.set, "browser")
-				serve.Env = append(fx.h.env(io.Discard, io.Discard).Environ(), "HAND_HOME="+fx.h.home)
-				if err := serve.Start(); err != nil {
-					t.Fatal(err)
+				if !tc.own {
+					serve := exec.Command(os.Args[0], "mcp", "_serve", "--file", fx.set, "browser")
+					serve.Env = append(fx.h.env(io.Discard, io.Discard).Environ(), "HAND_HOME="+fx.h.home)
+					if err := serve.Start(); err != nil {
+						t.Fatal(err)
+					}
+					exited := make(chan struct{})
+					go func() { _ = serve.Wait(); close(exited) }()
+					t.Cleanup(func() { _ = serve.Process.Kill(); <-exited })
+					mcpEventually(t, "the booting server", func() bool { return len(fx.starts()) == 1 })
 				}
-				exited := make(chan struct{})
-				go func() { _ = serve.Wait(); close(exited) }()
-				t.Cleanup(func() { _ = serve.Process.Kill(); <-exited })
-				mcpEventually(t, "the booting server", func() bool { return len(fx.starts()) == 1 })
 				late = func() (out, errOut string, code int) {
 					done := make(chan struct{})
 					go func() { defer close(done); out, errOut, code = fx.start("t1") }()
 					mcpEventually(t, "the late start waiting for the server", func() bool {
 						_, err := os.Stat(filepath.Join(fx.h.home, "mcp-run", "browser.seen"))
-						return err == nil
+						return err == nil && len(fx.starts()) == 1
 					})
 					tc.end(t, fx)
 					<-done
@@ -434,7 +443,11 @@ func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
 				late = func() (string, string, int) { return fx.start("t1") }
 			}
 			out, errOut, code := late()
-			if (code != 0) != tc.refused {
+			want := 0
+			if tc.refusal != "" {
+				want = 3
+			}
+			if code != want || !strings.Contains(errOut, tc.refusal) {
 				t.Fatalf("late start = %d %s %s", code, out, errOut)
 			}
 			if status := fx.h.ok("mcp", "status"); len(fx.starts()) != tc.starts || !strings.Contains(status, tc.status) {
@@ -990,52 +1003,43 @@ func TestMCPSharedServiceKeepsItsPortWhileAWorkerUsesIt(t *testing.T) {
 	}
 }
 
-func mcpRestartGaps(t *testing.T, fx *mcpFixture, lives []int) []time.Duration {
-	t.Helper()
-	var times []int64
-	b, _ := os.ReadFile(fx.log)
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		var port, at int64
-		if _, err := fmt.Sscanf(line, "start %d %d", &port, &at); err != nil {
-			t.Fatal(err)
-		}
-		times = append(times, at)
-	}
-	if len(times) != len(lives)+1 {
-		t.Fatalf("starts = %d, want %d", len(times), len(lives)+1)
-	}
-	gaps := make([]time.Duration, len(lives))
-	for i, life := range lives {
-		gaps[i] = time.Duration(times[i+1]-times[i]) - time.Duration(life)*time.Millisecond
-	}
-	return gaps
-}
-
 func TestMCPSharedServiceBackoffStopsDoublingAtThirtyTimesTheFirstWait(t *testing.T) {
-	plan := "0,0,0,0,0,0,0,0"
-	fx := newMCPFixture(t, map[string]string{"plan": plan, "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
-	fx.h.vars["HAND_TEST_MCP_BACKOFF"] = "20ms"
-	*cli.MCPReadyWait = 15 * time.Second
-	if out, errOut, code := fx.start("t1"); code != 0 {
-		t.Fatalf("start = %d %s %s", code, out, errOut)
+	base := *cli.MCPBackoff
+	var wait time.Duration
+	var waits []time.Duration
+	for range 8 {
+		wait = cli.MCPNextBackoff(wait, 30*base-1)
+		waits = append(waits, wait/base)
 	}
-	gaps := mcpRestartGaps(t, fx, make([]int, 8))
-	if gaps[7] < 500*time.Millisecond || gaps[7] > 1200*time.Millisecond || gaps[6] > 1200*time.Millisecond {
-		t.Fatalf("gaps = %v: want the wait to stop at 600ms, not double to 1.28s and 2.56s", gaps)
+	if want := []time.Duration{1, 2, 4, 8, 16, 30, 30, 30}; !slices.Equal(waits, want) {
+		t.Fatalf("waits = %d times the first, want %d", waits, want)
 	}
 }
 
 func TestMCPSharedServiceBackoffResetsAfterALongRun(t *testing.T) {
-	plan := "0,0,0,0,0,0,800"
-	fx := newMCPFixture(t, map[string]string{"plan": plan, "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
-	fx.h.vars["HAND_TEST_MCP_BACKOFF"] = "20ms"
+	base := *cli.MCPBackoff
+	if got := cli.MCPNextBackoff(30*base, 30*base); got != base {
+		t.Fatalf("wait after a run of thirty times the first = %s, want %s", got, base)
+	}
+	fx := newMCPFixture(t, map[string]string{"plan": "0,0,0,0,0,0,800", "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
+	slept := filepath.Join(t.TempDir(), "slept")
+	fx.h.vars["HAND_TEST_MCP_BACKOFF"], fx.h.vars["HAND_TEST_MCP_WAITS"] = "20ms", slept
 	*cli.MCPReadyWait = 15 * time.Second
 	if out, errOut, code := fx.start("t1"); code != 0 {
 		t.Fatalf("start = %d %s %s", code, out, errOut)
 	}
-	gaps := mcpRestartGaps(t, fx, []int{0, 0, 0, 0, 0, 0, 800})
-	if gaps[5] < 400*time.Millisecond || gaps[6] > 300*time.Millisecond {
-		t.Fatalf("gaps = %v: the wait after a run of 800ms must start again at 20ms, not stay at 600ms", gaps)
+	var waits []string
+	for _, e := range fx.events(t) {
+		if _, wait, ok := strings.Cut(e, "; restart in "); ok {
+			waits = append(waits, wait)
+		}
+	}
+	b, err := os.ReadFile(slept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(string(b)); len(waits) != 7 || waits[6] != "20ms" || !slices.Equal(got, waits) {
+		t.Fatalf("recorded waits = %q, slept = %q: want seven, each slept as recorded, and 20ms again after the run of 800ms", waits, got)
 	}
 }
 

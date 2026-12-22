@@ -33,6 +33,7 @@ var (
 	mcpBackoff   = time.Second
 	mcpIdleTick  = 30 * time.Second
 	mcpReadyWait = 30 * time.Second
+	mcpAfter     = time.After
 	errMCPIdle   = errors.New("idle")
 	mcpPortHeld  = func() {}
 )
@@ -80,6 +81,10 @@ func mcpStopMark(lockPath string) string {
 	return cmp.Or(string(b), "0")
 }
 
+func mcpStopped(shown string) error {
+	return fmt.Errorf("%w: shared server %s was stopped while this start waited; run the start again", state.ErrConflict, shown)
+}
+
 func mcpTaken(home string, svc harness.MCPService) error {
 	if svc.Port == 0 {
 		return nil
@@ -99,6 +104,13 @@ func mcpPickPort(home string, svc harness.MCPService) (int, error) {
 		return p, nil
 	}
 	return mcpProbePort()
+}
+
+func mcpNextBackoff(last, ran time.Duration) time.Duration {
+	if last == 0 || ran >= 30*mcpBackoff {
+		return mcpBackoff
+	}
+	return min(2*last, 30*mcpBackoff)
 }
 
 func cmdMCPServe(r *runner, args []string) error {
@@ -190,7 +202,7 @@ func cmdMCPServe(r *runner, args []string) error {
 	if svc.Idle > 0 {
 		go r.mcpIdle(ctx, cancel, st, svc)
 	}
-	backoff, alerted := mcpBackoff, harness.MCPFlapping(harness.MCPRestarts(r.home, name, r.env.Now()), r.env.Now())
+	backoff, alerted := time.Duration(0), harness.MCPFlapping(harness.MCPRestarts(r.home, name, r.env.Now()), r.env.Now())
 	for ctx.Err() == nil {
 		if svc.Port == 0 && !mcpFree(port) {
 			if n, uerr := harness.MCPUsers(ctx, st, port); uerr == nil && n == 0 {
@@ -213,9 +225,7 @@ func cmdMCPServe(r *runner, args []string) error {
 		if ctx.Err() != nil {
 			break
 		}
-		if time.Since(began) >= 30*mcpBackoff {
-			backoff = mcpBackoff
-		}
+		backoff = mcpNextBackoff(backoff, time.Since(began))
 		logf("the server exited (%v); restarting in %s", runErr, backoff)
 		note("service_restarted", fmt.Sprintf("%s exited (%v); restart in %s", shown, runErr, backoff))
 		now := r.env.Now()
@@ -235,9 +245,8 @@ func cmdMCPServe(r *runner, args []string) error {
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(backoff):
+		case <-mcpAfter(backoff):
 		}
-		backoff = min(backoff*2, 30*mcpBackoff)
 	}
 	why := "signal"
 	if errors.Is(context.Cause(ctx), errMCPIdle) {
@@ -427,6 +436,8 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		}); err != nil {
 			if taken := mcpTaken(r.home, svc); taken != nil {
 				err = taken
+			} else if mcpStopMark(lockPath) != mark {
+				err = mcpStopped(shown)
 			}
 			return 0, false, r.mcpScrub(svc, err)
 		}
@@ -441,6 +452,10 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		grace = watcherStartWait
 	}
 	port, gone, err := r.awaitMCP(ctx, svc, lockPath, grace)
+	stopped := gone && mcpStopMark(lockPath) != mark
+	if stopped {
+		err = mcpStopped(shown)
+	}
 	if err == nil && mcpBeyondLoopback(port) {
 		started = true
 		err = fmt.Errorf("%w: shared server %s listens beyond loopback; pass {host} to its host flag in hand.shared args", state.ErrInvalid, shown)
@@ -455,7 +470,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 				}
 			}
 		}
-		return 0, gone && !started && mcpStopMark(lockPath) == mark, err
+		return 0, gone && !started && !stopped, err
 	}
 	return port, false, nil
 }
