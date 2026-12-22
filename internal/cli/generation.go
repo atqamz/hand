@@ -124,7 +124,7 @@ func recordGeneration(env Env, root string) (string, func(), error) {
 		fmt.Fprintf(env.Stderr, "warning: cannot read the start marker of process %d: %v; board.generation records only its PID\n", pid, err)
 	}
 	line := generation + "\n"
-	if err := writeFile(root, path, line); err != nil {
+	if err := writeFile(path, line); err != nil {
 		return "", nil, err
 	}
 	forget := func() {

@@ -23,6 +23,7 @@ import (
 	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
@@ -446,7 +447,7 @@ func recordAddr(root, addr string) (func(), error) {
 		return nil, err
 	}
 	defer unlock()
-	if err := writeFile(root, path, addr+"\n"); err != nil {
+	if err := writeFile(path, addr+"\n"); err != nil {
 		return nil, err
 	}
 	return func() {
@@ -473,20 +474,8 @@ func lockPath(path string) (func(), error) {
 	return func() { _ = flock.Release(lock) }, nil
 }
 
-func writeFile(dir, path, body string) error {
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, werr := tmp.WriteString(body)
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		return werr
-	}
-	return os.Rename(tmp.Name(), path)
+func writeFile(path, body string) error {
+	return fsx.WriteFile(path, 0o600, func(w io.Writer) error { _, err := io.WriteString(w, body); return err })
 }
 
 func (r *runner) transcriptPaths() transcript.Paths {
@@ -521,7 +510,7 @@ func fileSecret(path, what string) (string, error) {
 		return "", err
 	}
 	token := hex.EncodeToString(buf)
-	if err := writeFile(filepath.Dir(path), path, token+"\n"); err != nil {
+	if err := writeFile(path, token+"\n"); err != nil {
 		return "", err
 	}
 	return token, nil

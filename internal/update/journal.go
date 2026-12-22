@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -46,25 +47,10 @@ func (j journal) save(root string) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(root, ".update.json-")
-	if err != nil {
+	if err := fsx.WriteFile(journalPath(root), 0o600, func(w io.Writer) error { _, err := w.Write(b); return err }); err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(b)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	if err := fsx.Rename(tmp.Name(), journalPath(root)); err != nil {
-		return err
-	}
-	return syncDir(root)
+	return fsx.SyncDir(root)
 }
 
 func (j journal) describe() string {

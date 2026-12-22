@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -119,7 +120,7 @@ func renameSynced(tmp, dst string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return syncDir(filepath.Dir(dst))
+	return fsx.SyncDir(filepath.Dir(dst))
 }
 
 func RefuseCopies(id string, homes []string) error {

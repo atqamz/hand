@@ -128,7 +128,7 @@ func Keep(ctx context.Context, store, bin string, env []string, now time.Time) (
 	if err := fsx.MkdirBelow(filepath.Dir(filepath.Dir(store)), store, 0o755); err != nil {
 		return Pin{}, err
 	}
-	if err := syncDir(filepath.Dir(store)); err != nil {
+	if err := fsx.SyncDir(filepath.Dir(store)); err != nil {
 		return Pin{}, err
 	}
 	ext := exeExt(bin)
@@ -149,7 +149,7 @@ func Keep(ctx context.Context, store, bin string, env []string, now time.Time) (
 		if err := fsx.Rename(tmp, dest); err != nil {
 			return Pin{}, err
 		}
-		if err := syncDir(filepath.Dir(dest)); err != nil {
+		if err := fsx.SyncDir(filepath.Dir(dest)); err != nil {
 			return Pin{}, err
 		}
 	}
@@ -214,25 +214,10 @@ func writePin(store string, p Pin) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(store, ".pin-*")
-	if err != nil {
+	if err := fsx.WriteFile(filepath.Join(store, "pin.json"), 0o600, func(w io.Writer) error { _, err := w.Write(append(b, '\n')); return err }); err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(append(b, '\n'))
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	if err := fsx.Rename(tmp.Name(), filepath.Join(store, "pin.json")); err != nil {
-		return err
-	}
-	return syncDir(store)
+	return fsx.SyncDir(store)
 }
 
 func Match(pin Pin, pinned bool, version string, err error) (server, match string) {

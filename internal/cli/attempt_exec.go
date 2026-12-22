@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -38,6 +39,9 @@ func cmdAttemptExec(r *runner, args []string) error {
 	noDisplay := fs.Bool("no-display", false, "")
 	codexMCP := fs.Bool("codex-mcp", false, "")
 	codexRepo := fs.String("codex-repo", "", "")
+	claudeSkip := fs.Bool("claude-skip-bypass-warning", false, "")
+	ompSkip := fs.Bool("omp-skip-setup", false, "")
+	agyTrust := fs.String("agy-trust", "", "")
 	if err := fs.Parse(args); err != nil {
 		return usageError{fmt.Sprintf("attempt _exec: %v", err)}
 	}
@@ -56,6 +60,18 @@ func cmdAttemptExec(r *runner, args []string) error {
 		return err
 	}
 	env := scratchEnvironment(r.environ(), scratch, *compact, *noDisplay)
+	if *ompSkip {
+		env = append(slices.DeleteFunc(env, func(kv string) bool {
+			name, _, _ := strings.Cut(kv, "=")
+			return sameEnvName(name, "OMP_SKIP_SETUP")
+		}), "OMP_SKIP_SETUP=1")
+	}
+	if *claudeSkip {
+		argv = harness.ClaudeSkipBypassWarning(r.ctx(), argv, env)
+	}
+	if *agyTrust != "" {
+		argv = harness.AgyTrustWorktree(r.ctx(), argv, env, *agyTrust)
+	}
 	if *codexMCP {
 		amended, err := codexMCPStep(argv, env, *codexRepo)
 		var failed execFailure

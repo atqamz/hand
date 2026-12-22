@@ -37,7 +37,7 @@ func (r *runner) watcherGeneration() string {
 
 func (r *runner) writeWatchGeneration() {
 	path := filepath.Join(r.home, watchGenerationFile)
-	if err := writeFile(r.home, path, r.generation+"\n"); err != nil {
+	if err := writeFile(path, r.generation+"\n"); err != nil {
 		fmt.Fprintf(r.env.Stderr, "warning: cannot write %s: %v; the board cannot tell which generation this watcher holds\n", path, err)
 	}
 }

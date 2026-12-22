@@ -2,8 +2,11 @@ package launcher
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/atqamz/hand/internal/fsx"
 )
 
 type State string
@@ -23,25 +26,7 @@ func put(path string, want []byte) (bool, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
-	f, err := os.CreateTemp(dir, ".hand-desktop.*")
-	if err != nil {
-		return false, err
-	}
-	_, err = f.Write(want)
-	if err == nil {
-		err = f.Chmod(0o644)
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
+	if err := fsx.WriteFile(path, 0o644, func(w io.Writer) error { _, err := w.Write(want); return err }); err != nil {
 		return false, err
 	}
 	return true, nil

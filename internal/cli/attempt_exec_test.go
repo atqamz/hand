@@ -92,7 +92,7 @@ func TestAttemptLaunchUsesTheScratchWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := fx.rt.lastSent().Command
-	want := append([]string{self, "attempt", "_exec", "--root", root, "--dir", scratch, "--"}, harness...)
+	want := append([]string{self, "attempt", "_exec", "--root", root, "--dir", scratch, "--claude-skip-bypass-warning", "--"}, harness...)
 	if !slices.Equal(sent, want) {
 		t.Errorf("Luvus command = %q, want %q", sent, want)
 	}
@@ -765,6 +765,70 @@ func TestGCSkipsALiveAttemptsScratch(t *testing.T) {
 func envWritten(out string) bool {
 	b, err := os.ReadFile(out)
 	return err == nil && strings.Contains(string(b), "argv=")
+}
+
+func TestAttemptLaunchAddsSettingsOnlyFromASafeHarnessVersion(t *testing.T) {
+	for _, tc := range []struct {
+		harness, version string
+		adds             bool
+	}{
+		{"claude", "2.1.52 (Claude Code)", false},
+		{"claude", "2.1.53 (Claude Code)", true},
+		{"claude", "2.1.354 (Claude Code)", true},
+		{"claude", "no version here", false},
+		{"agy", "1.4.9", false},
+		{"agy", "1.4.10", true},
+	} {
+		t.Run(tc.harness+" "+tc.version, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			t.Setenv("HAND_TEST_AS_HAND", "1")
+			out := filepath.Join(t.TempDir(), "env")
+			dir := t.TempDir()
+			fakebin.Install(t, dir, tc.harness, "env", map[string]string{"out": out, "version": tc.version})
+			fx.h.vars["PATH"] = dir
+			args := []string{"attempt", "start", "--harness", tc.harness, "--model", "m", "--prompt-file", fx.brief}
+			if tc.harness == "claude" {
+				args = append(args, "--effort", "low")
+			}
+			fx.h.ok(append(args, "t1")...)
+			eventually(t, func() bool { return envWritten(out) })
+			_, argv := readScratchEnv(t, out)
+			want := slices.Clone(fx.rt.lastCreate().Command[1:])
+			switch {
+			case !tc.adds:
+			case tc.harness == "claude":
+				want = slices.Insert(want, len(want)-1, "--settings", `{"skipDangerousModePermissionPrompt":true}`)
+			default:
+				settings, err := json.Marshal(map[string][]string{"trustedWorkspaces": {fx.h.worktree("t1-a1")}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want = slices.Insert(want, 0, "--settings", string(settings))
+			}
+			if !slices.Equal(argv, want) {
+				t.Errorf("argv = %q, want %q", argv, want)
+			}
+		})
+	}
+}
+
+func TestAttemptLaunchSkipsTheSetupScreensOnlyForAnOmpWorker(t *testing.T) {
+	for _, tc := range []struct{ harness, want string }{{"omp", "1"}, {"claude", "0"}} {
+		t.Run(tc.harness, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			t.Setenv("HAND_TEST_AS_HAND", "1")
+			fx.rt.env = append(fx.rt.env, "OMP_SKIP_SETUP=0")
+			out := filepath.Join(t.TempDir(), "env")
+			dir := t.TempDir()
+			fakebin.Install(t, dir, tc.harness, "env", map[string]string{"out": out})
+			fx.h.vars["PATH"] = dir
+			fx.h.ok("attempt", "start", "--harness", tc.harness, "--model", "m", "--effort", "low", "--prompt-file", fx.brief, "t1")
+			eventually(t, func() bool { return envWritten(out) })
+			if env, _ := readScratchEnv(t, out); env["OMP_SKIP_SETUP"] != tc.want {
+				t.Errorf("OMP_SKIP_SETUP = %q, want %q", env["OMP_SKIP_SETUP"], tc.want)
+			}
+		})
+	}
 }
 
 func TestAttemptLaunchPassesTheCompactPercentOnlyToAClaudeWorker(t *testing.T) {
