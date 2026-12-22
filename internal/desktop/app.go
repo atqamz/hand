@@ -559,6 +559,8 @@ func (a *App) clearFleet() {
 	a.tabFor = ""
 	a.Status, a.Timeline, a.Tasks = Status{}, Timeline{}, Tasks{}
 	a.Task, a.Attempt, a.Decision = TaskDetail{}, AttemptDetail{}, DecisionDetail{}
+	a.resetPhone()
+	a.OpenErr = ""
 }
 
 func (a *App) SelectFleet(id string) {

@@ -32,12 +32,16 @@ func TestTheLastFleetLeavingClearsThePageBackStackAndHeaderCount(t *testing.T) {
 	if app.Screen != desktop.AttemptScreen || app.Ref != "a1" {
 		t.Fatalf("opened %v %q, want the attempt a1", app.Screen, app.Ref)
 	}
+	app.OpenBoardLink("no-such-page")
+	tt.Frame()
+	mustText(t, tt, "This page did not open")
 	setFleets(f, 0)
 	app.Refresh()
 	tt.Frame()
 	if app.Fleet.ID != "" {
 		t.Fatalf("fleet = %q after the last fleet left", app.Fleet.ID)
 	}
+	mustNotText(t, tt, "This page did not open")
 	if app.Screen != desktop.BoardScreen || app.Ref != "" {
 		t.Fatalf("the departed fleet's page stayed: %v %q", app.Screen, app.Ref)
 	}
@@ -49,6 +53,22 @@ func TestTheLastFleetLeavingClearsThePageBackStackAndHeaderCount(t *testing.T) {
 	tt.Frame()
 	if app.Screen != desktop.BoardScreen || app.Ref != "" {
 		t.Fatalf("Back after the last fleet left restored %v %q", app.Screen, app.Ref)
+	}
+}
+
+func TestTheLastFleetLeavingDropsTheAppLink(t *testing.T) {
+	f := goldenFixture(t)
+	f.fleetsAll = append([]desktop.Fleet(nil), f.fleets...)
+	app, tt := phoneTester(t, newPhoneModel(f), false)
+	mint(t, tt)
+	if !desktop.PhoneHeld(app) {
+		t.Fatal("no link held after minting")
+	}
+	setFleets(f, 0)
+	app.Refresh()
+	tt.Frame()
+	if desktop.PhoneHeld(app) {
+		t.Fatal("the link is still held after the last fleet left")
 	}
 }
 
