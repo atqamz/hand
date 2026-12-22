@@ -1021,7 +1021,7 @@ func TestMCPSharedServiceBackoffResetsAfterALongRun(t *testing.T) {
 	if got := cli.MCPNextBackoff(30*base, 30*base); got != base {
 		t.Fatalf("wait after a run of thirty times the first = %s, want %s", got, base)
 	}
-	fx := newMCPFixture(t, map[string]string{"plan": "0,0,0,800", "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
+	fx := newMCPFixture(t, map[string]string{"plan": "0,0,0,0,0,0,800", "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
 	slept := filepath.Join(t.TempDir(), "slept")
 	fx.h.vars["HAND_TEST_MCP_BACKOFF"], fx.h.vars["HAND_TEST_MCP_WAITS"] = "20ms", slept
 	*cli.MCPReadyWait = 15 * time.Second
@@ -1038,8 +1038,8 @@ func TestMCPSharedServiceBackoffResetsAfterALongRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Fields(string(b)); len(waits) != 4 || waits[3] != "20ms" || !slices.Equal(got, waits) {
-		t.Fatalf("recorded waits = %q, slept = %q: want four, each slept as recorded, and 20ms again after the run of 800ms", waits, got)
+	if got := strings.Fields(string(b)); len(waits) != 7 || waits[6] != "20ms" || !slices.Equal(got, waits) {
+		t.Fatalf("recorded waits = %q, slept = %q: want seven, each slept as recorded, and 20ms again after the run of 800ms", waits, got)
 	}
 }
 
