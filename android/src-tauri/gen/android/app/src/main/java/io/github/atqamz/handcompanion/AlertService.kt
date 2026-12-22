@@ -156,6 +156,8 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     refreshNotice()
   }
 
+  override fun elapsedMs() = SystemClock.elapsedRealtime()
+
   override fun armWatchdog(delayMs: Long) = arm(watchdogIntent, delayMs)
 
   override fun restart(reason: String) {
@@ -214,7 +216,7 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
   override fun sleep() {
     Log.i(TAG, "idle sleep")
     watchdog.arm(true)
-    held { Core.sleep() }
+    held { if (idle.asleep) Core.sleep() }
   }
 
   override fun wake() {
@@ -310,6 +312,8 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
       watching = false
     }
     handler.removeCallbacks(tell)
+    worker.retire()
+    if (workLock.isHeld) workLock.release()
     Core.unwatch()
     worker.execute { Core.wake() }
     worker.shutdown()

@@ -86,7 +86,6 @@ impl Core {
     }
 
     fn quiet(&self) {
-        self.stop_live();
         self.reporter.lock().unwrap().take();
         self.alerts.pause();
     }

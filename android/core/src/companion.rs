@@ -24,8 +24,12 @@ use crate::pair::{PairError, redeem};
 use crate::pairing::{Offer, OfferError, Pairing};
 use crate::sessions::{Paired, Refusal, Sessions};
 use crate::signout::{Fate, Left, SignOut, sign_out_fleet};
+#[cfg(test)]
+use crate::testutil::Switch;
 
 pub const POLL_DEADLINE: Duration = Duration::from_secs(30);
+const BIND_LIMIT: Duration = Duration::from_secs(20);
+const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Polled {
@@ -47,10 +51,14 @@ fn builder(transport: QuicTransportConfig) -> Builder {
 struct Binding {
     secret_key: SecretKey,
     transport: QuicTransportConfig,
+    #[cfg(test)]
+    binds: Switch,
 }
 
 impl Binding {
     async fn bind(&self) -> Result<Endpoint, StartError> {
+        #[cfg(test)]
+        self.binds.pass().await;
         builder(self.transport.clone())
             .secret_key(self.secret_key.clone())
             .bind()
@@ -128,6 +136,8 @@ impl Companion {
         let binding = Arc::new(Binding {
             secret_key,
             transport,
+            #[cfg(test)]
+            binds: Switch::default(),
         });
         let endpoint = binding.bind().await?;
         Ok(Self {
@@ -423,7 +433,7 @@ impl Companion {
         if self.duty.asleep.swap(true, Ordering::SeqCst) {
             return;
         }
-        self.dialers.close().await;
+        self.within(CLOSE_LIMIT, self.dialers.close()).await;
         self.duty.sleeps.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -432,7 +442,7 @@ impl Companion {
         if !self.asleep() {
             return Ok(());
         }
-        self.dialers.open(self.binding.bind().await?);
+        self.reopen().await?;
         self.duty.asleep.store(false, Ordering::SeqCst);
         self.duty.wakes.fetch_add(1, Ordering::Relaxed);
         Ok(())
@@ -454,15 +464,33 @@ impl Companion {
         if !self.asleep() {
             return Ok(Polled::Live);
         }
-        self.dialers.open(self.binding.bind().await?);
+        self.reopen().await?;
         let reached = timeout(deadline, poll).await.unwrap_or(false);
-        self.dialers.close().await;
+        self.within(CLOSE_LIMIT, self.dialers.close()).await;
         self.duty.polls.fetch_add(1, Ordering::Relaxed);
         Ok(if reached {
             Polled::Reached
         } else {
             Polled::Missed
         })
+    }
+
+    async fn reopen(&self) -> Result<(), StartError> {
+        let binding = self.binding.clone();
+        let endpoint = self
+            .within(BIND_LIMIT, async move { binding.bind().await })
+            .await
+            .ok_or_else(|| StartError::Bind("the bind did not finish".to_owned()))??;
+        self.dialers.open(endpoint);
+        Ok(())
+    }
+
+    async fn within<T: Send + 'static>(
+        &self,
+        limit: Duration,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> Option<T> {
+        timeout(limit, tokio::spawn(work)).await.ok()?.ok()
     }
 
     pub async fn report(&self) -> String {
@@ -1270,6 +1298,53 @@ mod tests {
         assert_eq!(polling.await.unwrap().unwrap(), Polled::Reached);
         waking.await.unwrap().unwrap();
         assert!(!companion.asleep());
+    }
+
+    #[tokio::test]
+    async fn a_bind_or_close_that_hangs_gives_up_and_leaves_the_next_call_free() {
+        let dir = TempDir::new();
+        let companion = Companion::start(config(&dir)).await.unwrap();
+        let binds = companion.binding.binds.clone();
+        let closing = companion.dialers.closing();
+        let patience = Duration::from_secs(120);
+
+        closing.hold(true);
+        tokio::time::pause();
+        timeout(patience, companion.sleep())
+            .await
+            .expect("sleep returns");
+        assert!(companion.asleep() && companion.dialers().is_down());
+        tokio::time::resume();
+        let polled = timeout(
+            patience,
+            companion.poll_asleep(async {
+                tokio::time::pause();
+                true
+            }),
+        )
+        .await
+        .expect("poll returns");
+        assert_eq!(polled.unwrap(), Polled::Reached);
+        tokio::time::resume();
+        closing.hold(false);
+        timeout(Duration::from_secs(30), closing.finished(2))
+            .await
+            .expect("the late closes finish");
+
+        binds.hold(true);
+        tokio::time::pause();
+        let woken = timeout(patience, companion.wake())
+            .await
+            .expect("wake returns");
+        assert!(woken.is_err() && companion.asleep());
+        let polled = timeout(patience, companion.poll_asleep(std::future::ready(true)))
+            .await
+            .expect("poll returns");
+        assert!(polled.is_err() && companion.asleep());
+        tokio::time::resume();
+        binds.hold(false);
+        companion.wake().await.unwrap();
+        assert!(!companion.asleep() && !companion.dialers().endpoint().is_closed());
     }
 
     #[tokio::test]

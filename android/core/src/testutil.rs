@@ -5,9 +5,39 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use tokio::sync::watch;
+
 use crate::key::{CipherError, KeyCipher};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Default)]
+pub struct Switch {
+    held: Arc<watch::Sender<bool>>,
+    finished: Arc<watch::Sender<usize>>,
+}
+
+impl Switch {
+    pub fn hold(&self, held: bool) {
+        self.held.send_replace(held);
+    }
+
+    pub async fn pass(&self) {
+        let _ = self.held.subscribe().wait_for(|held| !held).await;
+    }
+
+    pub fn finish(&self) {
+        self.finished.send_modify(|count| *count += 1);
+    }
+
+    pub async fn finished(&self, count: usize) {
+        let _ = self
+            .finished
+            .subscribe()
+            .wait_for(|done| *done >= count)
+            .await;
+    }
+}
 
 pub struct TempDir(PathBuf);
 
