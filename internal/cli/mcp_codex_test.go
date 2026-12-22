@@ -54,8 +54,8 @@ func TestMCPFlagStartsCodexWithTheSetsServers(t *testing.T) {
 	if strings.Contains(out, "default)") {
 		t.Fatalf("flag receipt names a default: %q", out)
 	}
-	if !slices.Contains(wrapperFlags(t, fx), "--codex-mcp") {
-		t.Fatalf("wrapper = %q", fx.rt.lastSent().Command)
+	if flags := wrapperFlags(t, fx); !slices.Contains(flags, "--codex-mcp") || flags[slices.Index(flags, "--codex-repo")+1] != fx.repo {
+		t.Fatalf("wrapper = %q, want --codex-repo %s", fx.rt.lastSent().Command, fx.repo)
 	}
 	argv := fx.rt.lastCreate().Command
 	wt := fx.h.worktree("t1-a1")

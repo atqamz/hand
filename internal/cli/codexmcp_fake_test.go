@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -22,8 +24,12 @@ func codexMCPMain(args []string) int {
 	if p["envlog"] != "" && len(args) > 0 {
 		fakebin.Append(p["envlog"], args[0]+" "+os.Getenv("TMPDIR"))
 	}
+	if len(args) > 0 && args[0] == "app-server" {
+		return codexAppServerMain(p)
+	}
 	if len(args) == 0 || args[0] != "mcp" {
-		return 0
+		code, _ := strconv.Atoi(p["execexit"])
+		return code
 	}
 	if p["child"] != "" && runtime.GOOS != "windows" {
 		c := exec.Command("/bin/sleep", "120")
@@ -156,4 +162,30 @@ func tomlToJSON(s string) string {
 		}
 	}
 	return out.String()
+}
+
+func codexAppServerMain(p map[string]string) int {
+	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+		var m struct {
+			ID     int    `json:"id"`
+			Method string `json:"method"`
+		}
+		if json.Unmarshal(in.Bytes(), &m) != nil || m.Method != "config/read" {
+			continue
+		}
+		if d, err := time.ParseDuration(p["hang"]); err == nil {
+			time.Sleep(d)
+		}
+		answer := cmp.Or(p["answer"], `{"config":{},"layers":[]}`)
+		if p["answerfile"] != "" {
+			b, err := os.ReadFile(p["answerfile"])
+			if err != nil {
+				return 3
+			}
+			answer = string(b)
+		}
+		fmt.Printf("{\"id\":%d,\"result\":%s}\n", m.ID, answer)
+		return 0
+	}
+	return 1
 }

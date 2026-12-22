@@ -37,6 +37,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	compact := fs.Int("compact-percent", 0, "")
 	noDisplay := fs.Bool("no-display", false, "")
 	codexMCP := fs.Bool("codex-mcp", false, "")
+	codexRepo := fs.String("codex-repo", "", "")
 	if err := fs.Parse(args); err != nil {
 		return usageError{fmt.Sprintf("attempt _exec: %v", err)}
 	}
@@ -56,7 +57,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	}
 	env := scratchEnvironment(r.environ(), scratch, *compact, *noDisplay)
 	if *codexMCP {
-		amended, err := codexMCPStep(argv, env)
+		amended, err := codexMCPStep(argv, env, *codexRepo)
 		var failed execFailure
 		if errors.As(err, &failed) {
 			fmt.Fprintln(r.env.Stderr, "attempt _exec: "+failed.line)

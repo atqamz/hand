@@ -163,6 +163,10 @@ func Append(path, line string) {
 }
 
 func RecordArgs(args []string) int {
+	if len(args) > 0 && args[0] == "app-server" {
+		fmt.Println(`{"id":2,"result":{"config":{},"layers":[]}}`)
+		return 0
+	}
 	if len(args) > 1 && args[0] == "mcp" && args[1] == "list" {
 		fmt.Println("[]")
 		return 0
