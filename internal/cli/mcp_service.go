@@ -31,6 +31,7 @@ var (
 	mcpIdleTick  = 30 * time.Second
 	mcpReadyWait = 30 * time.Second
 	errMCPIdle   = errors.New("idle")
+	mcpPortHeld  = func() {}
 )
 
 func init() {
@@ -55,6 +56,7 @@ func mcpFree(port int) bool {
 	if err != nil {
 		return false
 	}
+	mcpPortHeld()
 	_ = l.Close()
 	return true
 }
@@ -69,6 +71,14 @@ func mcpProbePort() (int, error) {
 }
 
 func mcpReadPort(home, name string) int { return harness.MCPReadPort(home, name) }
+
+func mcpTaken(home string, svc harness.MCPService) error {
+	if svc.Port == 0 {
+		return nil
+	}
+	_, err := mcpPickPort(home, svc)
+	return err
+}
 
 func mcpPickPort(home string, svc harness.MCPService) (int, error) {
 	if svc.Port != 0 {
@@ -383,13 +393,6 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		return 0, false, err
 	} else if !held {
 		running := func() (bool, error) { return lockHeld(lockPath) }
-		if svc.Port != 0 {
-			if _, taken := mcpPickPort(r.home, svc); taken != nil {
-				if up, err := running(); !up || err != nil {
-					return 0, false, errors.Join(taken, err)
-				}
-			}
-		}
 		started = true
 		if _, err := r.startService(ctx, spawnSpec{
 			unit:    fleet.MCPUnit(r.fleet.ID, svc.Name),
@@ -402,6 +405,9 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 				return awaitLock(ctx, running, "the shared server "+shown+" did not take its lock", look)
 			},
 		}); err != nil {
+			if taken := mcpTaken(r.home, svc); taken != nil {
+				err = taken
+			}
 			return 0, false, r.mcpScrub(svc, err)
 		}
 	}
@@ -421,7 +427,13 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 	}
 	if err != nil {
 		if started {
+			up, uerr := lockHeld(lockPath)
 			_, _, _ = stopPIDFile("service", mcpRunFile(r.home, svc.Name, "pid"))
+			if uerr == nil && !up {
+				if taken := mcpTaken(r.home, svc); taken != nil {
+					err = taken
+				}
+			}
 		}
 		return 0, gone && !started, err
 	}
