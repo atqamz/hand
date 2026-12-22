@@ -353,10 +353,22 @@ func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, 
 			r.trust = trustReport{sup.ID, fields, help}
 			waitSettled(ctx, c, sup.PaneID)
 		}
-		if origin, oerr := st.SupervisorOrigin(ctx, sup); oerr == nil && !trustOpen(ctx, c, sup) {
+		if origin, oerr := st.SupervisorOrigin(ctx, sup); oerr == nil {
 			note := "[hand v1 resume] you are now " + state.SupervisorRef(sup.ID) + " (resumes " + state.SupervisorRef(origin) + ")"
+			held, herr := st.HeldResumeNote(ctx, last.ID)
+			if herr != nil {
+				r.warn("could not read the resume note of " + state.SupervisorRef(last.ID) + ": " + herr.Error())
+			}
 			if last.Interrupted() {
 				note += " " + r.supervisorRecovery(ctx, st, last)
+			} else if _, recovery, ok := strings.Cut(held, " Recovery note: "); ok {
+				note += " Recovery note: " + recovery
+			}
+			if trustOpen(ctx, c, sup) {
+				if err := st.NoteSupervisor(ctx, sup.ID, "note_held", note); err != nil {
+					r.warn("could not keep the resume note: " + err.Error())
+				}
+				return sup, nil
 			}
 			sent := detached(ctx, func(ctx context.Context) error { return c.Prompt(ctx, sup.PaneID, sup.TerminalID, note) })
 			if sent == nil {
@@ -370,6 +382,33 @@ func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, 
 		}
 	}
 	return sup, err
+}
+
+func (r *runner) sendHeldNote(ctx context.Context, st *state.Store, c luvus.Client, sup state.Supervisor, status, note string) (string, error) {
+	if status != "working" {
+		waitSettled(ctx, c, sup.PaneID)
+		ag, _ := c.Explain(ctx, sup.PaneID)
+		status = ag.Status
+	}
+	if status != "idle" && status != "done" || trustOpen(ctx, c, sup) {
+		return hold(ctx, st, state.ReasonHeld, "", "the resume note waits until the supervisor is idle")
+	}
+	origin, err := st.SupervisorOrigin(ctx, sup)
+	if err != nil {
+		return "", err
+	}
+	_, sent := sendToSupervisor(ctx, c, sup, status, note)
+	if luvus.Code(sent) != "" {
+		return hold(ctx, st, state.ReasonHeld, "", "luvus refused the resume note: "+sent.Error())
+	}
+	kind, detail := "resumed", "continues "+state.SupervisorRef(origin)
+	if sent != nil {
+		kind, detail = "note_held", ""
+	}
+	if err := detached(ctx, func(ctx context.Context) error { return st.NoteSupervisor(ctx, sup.ID, kind, detail) }); err != nil || sent != nil {
+		return "", errors.Join(sent, err)
+	}
+	return hold(ctx, st, state.ReasonHeld, "", "the resume note went first")
 }
 
 func (r *runner) supervisorRecovery(ctx context.Context, st *state.Store, last state.Supervisor) string {
@@ -1329,6 +1368,11 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 		return hold(ctx, st, state.ReasonBlocked, ag.Hint, "supervisor blocked: "+ag.Hint)
 	default:
 		return hold(ctx, st, state.ReasonHeld, "", "supervisor is "+ag.Status)
+	}
+	if note, err := st.HeldResumeNote(ctx, sup.ID); err != nil {
+		return "", err
+	} else if note != "" {
+		return r.sendHeldNote(ctx, st, c, sup, ag.Status, note)
 	}
 	if sup.Switching() {
 		if ag.Status == "working" {
