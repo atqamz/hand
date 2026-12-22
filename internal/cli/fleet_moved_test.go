@@ -8,8 +8,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/atqamz/hand/internal/cli"
 )
 
 func TestWatchExitsWhenItsHomeMoves(t *testing.T) {
@@ -85,5 +89,92 @@ func TestWatchStopsOnTheFirstEventAfterAMove(t *testing.T) {
 	}
 	if strings.Contains(adopt.ok("wait", "--after", "0", "--timeout", "1ms"), ",attempt.blocked,") {
 		t.Fatal("the moved watcher still recorded the event")
+	}
+}
+
+func TestWatchDoesNotRecreateAHomeThatMovesDuringAWrite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("moving a home whose files are open is Unix-only")
+	}
+	dropRuntime := func(fx *attemptFixture) {
+		if err := os.Remove(fx.rt.srv.Socket); err != nil {
+			fx.h.t.Fatal(err)
+		}
+		fx.rt.srv.DropSubscribers()
+	}
+	installLuvus := func(t *testing.T, fx *attemptFixture) {
+		fx.h.vars["PATH"] += string(os.PathListSeparator) + filepath.Dir(fakeLuvusAt(t, t.TempDir(), "0.14.3"))
+	}
+	for _, c := range []struct {
+		name string
+		arm  func(t *testing.T, fx *attemptFixture, move func()) (subscribed func())
+	}{
+		{"between a due model listing and its refresh", func(t *testing.T, _ *attemptFixture, move func()) func() {
+			was := *cli.ModelsDue
+			*cli.ModelsDue = move
+			t.Cleanup(func() { *cli.ModelsDue = was })
+			return func() {}
+		}},
+		{"before a reconnect", func(t *testing.T, fx *attemptFixture, move func()) func() {
+			installLuvus(t, fx)
+			return func() {
+				move()
+				dropRuntime(fx)
+			}
+		}},
+		{"between the reconnect's home check and the runtime start", func(t *testing.T, fx *attemptFixture, move func()) func() {
+			installLuvus(t, fx)
+			var dropped, reconnecting atomic.Bool
+			fx.h.onGetenv = func(k string) {
+				switch {
+				case k == "HAND_LUVUS_SOCKET" && dropped.Load():
+					reconnecting.Store(true)
+				case k == "PATH" && reconnecting.Load():
+					move()
+				}
+			}
+			return func() {
+				dropped.Store(true)
+				dropRuntime(fx)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			fx.start()
+			awaitScratch(t, fx.h.home)
+			old, moved := fx.h.home, filepath.Join(t.TempDir(), "moved")
+			subscribed := c.arm(t, fx, sync.OnceFunc(func() {
+				if err := os.Rename(old, moved); err != nil {
+					t.Error(err)
+				}
+			}))
+			type result struct {
+				errOut string
+				code   int
+			}
+			done := make(chan result, 1)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go func() {
+				_, errOut, code := fx.h.runCtx(ctx, "watch", "--every", "50ms", "--notify=false")
+				done <- result{errOut, code}
+			}()
+			eventually(t, func() bool { return fx.rt.srv.Subscribers() == 1 || len(done) == 1 })
+			subscribed()
+			select {
+			case r := <-done:
+				if r.code != 3 || !strings.Contains(r.errOut, "restart hand watch") {
+					t.Fatalf("watch after a move: code=%d stderr=%q", r.code, r.errOut)
+				}
+			case <-time.After(5 * time.Second):
+				cancel()
+				<-done
+				t.Error("watch kept running after its home moved")
+			}
+			if _, err := os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("the watcher recreated the old home: %v", err)
+			}
+		})
 	}
 }

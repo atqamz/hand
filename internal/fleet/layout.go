@@ -56,7 +56,7 @@ func Migrate(ctx context.Context, root, id, home string, env []string, now time.
 	}
 	note(migratePin(ctx, root, home, env, now))
 	note(migrateBackups(root, id, home))
-	note(migrateFiles("models", OldModels(root), ModelsCache(home), func(name string) bool { return strings.HasSuffix(name, ".json") }))
+	note(migrateFiles("models", OldModels(root), home, ModelsCache(home), func(name string) bool { return strings.HasSuffix(name, ".json") }))
 	return lines, errors.Join(errs...)
 }
 
@@ -87,17 +87,17 @@ func migrateBackups(root, id, home string) (string, error) {
 	if _, err := os.Stat(OldBackups(root, id)); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
-	line, err := migrateFiles("backups", OldBackups(root, id), Backups(home), nil)
+	line, err := migrateFiles("backups", OldBackups(root, id), home, Backups(home), nil)
 	if err != nil {
 		return line, err
 	}
-	if err := os.MkdirAll(Backups(home), 0o700); err != nil {
+	if err := fsx.MkdirBelow(home, Backups(home), 0o700); err != nil {
 		return line, err
 	}
 	return line, os.WriteFile(marker, nil, 0o600)
 }
 
-func migrateFiles(label, from, to string, keep func(string) bool) (string, error) {
+func migrateFiles(label, from, home, to string, keep func(string) bool) (string, error) {
 	des, err := os.ReadDir(from)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -114,7 +114,7 @@ func migrateFiles(label, from, to string, keep func(string) bool) (string, error
 		if _, err := os.Lstat(filepath.Join(to, name)); err == nil {
 			continue
 		}
-		if err := copyInto(filepath.Join(from, name), to, name); err != nil {
+		if err := copyInto(filepath.Join(from, name), home, to, name); err != nil {
 			return "", fmt.Errorf("%s: %w", label, err)
 		}
 		n++
@@ -125,8 +125,8 @@ func migrateFiles(label, from, to string, keep func(string) bool) (string, error
 	return fmt.Sprintf("%s: %d files copied to %s; the machine copies stay", label, n, to), nil
 }
 
-func copyInto(src, dir, name string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func copyInto(src, home, dir, name string) error {
+	if err := fsx.MkdirBelow(home, dir, 0o700); err != nil {
 		return err
 	}
 	in, err := os.Open(src)

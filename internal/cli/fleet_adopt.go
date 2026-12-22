@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 	"github.com/atqamz/hand/internal/update"
@@ -83,7 +84,7 @@ func (r *runner) adopt(ctx context.Context, st *state.Store, f state.Fleet, home
 		return state.MoveReport{}, "", fmt.Errorf("%w: %s", state.ErrConflict, strings.Join(blocked, "; "))
 	}
 	dir := fleet.Backups(home)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := fsx.MkdirBelow(home, dir, 0o700); err != nil {
 		return state.MoveReport{}, "", err
 	}
 	backup := moveBackup(dir, "pre-adopt-", r.env.Now().UTC())

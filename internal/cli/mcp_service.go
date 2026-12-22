@@ -21,6 +21,7 @@ import (
 
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/retention"
@@ -121,7 +122,7 @@ func cmdMCPServe(r *runner, args []string) error {
 		return fmt.Errorf("%w: the set declares no shared server %s", state.ErrConflict, mcpShown(name))
 	}
 	svc := f.Services[i]
-	if err := os.MkdirAll(filepath.Join(r.home, "mcp-run", "gen"), 0o700); err != nil {
+	if err := fsx.MkdirBelow(r.home, filepath.Join(r.home, "mcp-run", "gen"), 0o700); err != nil {
 		return err
 	}
 	st, err := r.store()
@@ -339,7 +340,7 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 	}
 	rel := harness.MCPGeneratedFile(content)
 	dir := filepath.Join(r.home, filepath.Dir(rel))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := fsx.MkdirBelow(r.home, dir, 0o700); err != nil {
 		return "", err
 	}
 	if err := writeFile(dir, filepath.Join(r.home, rel), string(content)); err != nil {
@@ -379,7 +380,7 @@ func (r *runner) mcpScrub(svc harness.MCPService, err error) error {
 
 func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, svc harness.MCPService) (int, bool, error) {
 	shown := mcpShown(svc.Name)
-	if err := os.MkdirAll(filepath.Join(r.home, "mcp-run", "gen"), 0o700); err != nil {
+	if err := fsx.MkdirBelow(r.home, filepath.Join(r.home, "mcp-run", "gen"), 0o700); err != nil {
 		return 0, false, err
 	}
 	lockPath := mcpRunFile(r.home, svc.Name, "lock")

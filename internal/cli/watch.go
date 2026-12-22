@@ -212,6 +212,9 @@ func (r *runner) writePID(path string) func() {
 }
 
 func (w *watcher) session(ctx context.Context) error {
+	if err := w.r.stillHome(); err != nil {
+		return err
+	}
 	c, caps, err := w.r.luvus(ctx)
 	if err != nil {
 		return err
