@@ -37,7 +37,7 @@ func TestArgvPinsEveryHarness(t *testing.T) {
 		"copilot": {"auto", "high", false, func(m, e, p, _ string) []string {
 			return append(addFlag([]string{"--no-auto-update", "--model", m}, "--reasoning-effort", e), "--allow-all-tools", "--allow-all-paths", "--session-id", "<uuid>", "-i", p)
 		}},
-		"omp": {"omp-m", "low", true, func(m, e, p, _ string) []string {
+		"omp": {"o/d/m", "low", true, func(m, e, p, _ string) []string {
 			return append(addFlag([]string{"--auto-approve", "--no-title", "--model", m}, "--thinking", e), "--", p)
 		}},
 		"commandcode": {"cmd-m", "high", false, func(m, e, p, _ string) []string {
@@ -52,7 +52,7 @@ func TestArgvPinsEveryHarness(t *testing.T) {
 	)
 	long := strings.Repeat("x", 16384)
 	ps := []struct{ name, prompt, err string }{
-		{"plain", "@fix $HOME \"q\"\nline", ""},
+		{"plain", "@fix; $HOME `x` \"q\"\nline", ""},
 		{"dash", "-p trick", dash},
 		{"nul", "a\x00b", nul},
 		{"empty", "", empty},
