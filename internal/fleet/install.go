@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,8 +43,9 @@ func Install(home, command string) error {
 	named := strings.NewReplacer("`hand ", "`"+command+" ", "`hand`", "`"+command+"`")
 	files := map[string]string{"AGENTS.md": named.Replace(skills.Bootstrap), "CLAUDE.md": "@AGENTS.md\n"}
 	for _, root := range SkillRoots {
-		files[filepath.Join(root, "skills", "secondhand", "SKILL.md")] = named.Replace(skills.Secondhand)
-		files[filepath.Join(root, "skills", "secondhand-cleanup", "SKILL.md")] = named.Replace(skills.Cleanup)
+		for rel, body := range skills.Files() {
+			files[filepath.Join(root, "skills", filepath.FromSlash(rel))] = named.Replace(body)
+		}
 	}
 	names := slices.Sorted(maps.Keys(files))
 	for _, rel := range names {
@@ -66,6 +68,40 @@ func Install(home, command string) error {
 			return err
 		}
 	}
+	return removeDroppedReferences(dir, files)
+}
+
+func removeDroppedReferences(dir *os.Root, current map[string]string) error {
+	for _, root := range SkillRoots {
+		for name := range skills.Files() {
+			if path.Base(name) != "SKILL.md" {
+				continue
+			}
+			refs := path.Join(root, "skills", path.Dir(name), "references")
+			entries, err := fs.ReadDir(dir.FS(), refs)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			for _, e := range entries {
+				rel := filepath.Join(filepath.FromSlash(refs), e.Name())
+				if _, ok := current[rel]; ok || !e.Type().IsRegular() {
+					continue
+				}
+				have, err := dir.ReadFile(rel)
+				if err != nil {
+					return err
+				}
+				if strings.HasPrefix(string(have), skills.ReferenceMarker+"\n") {
+					if err := dir.Remove(rel); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -77,5 +113,5 @@ func owned(rel, have string) bool {
 	case "CLAUDE.md":
 		return strings.TrimSpace(have) == "@AGENTS.md"
 	}
-	return strings.Contains(have, "\n  managed-by: hand\n")
+	return strings.HasPrefix(have, skills.ReferenceMarker+"\n") || strings.Contains(have, "\n  managed-by: hand\n")
 }

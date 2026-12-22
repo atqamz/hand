@@ -2,6 +2,7 @@ package orient
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,10 +41,6 @@ func TestEmptyHomeRendersExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := Build(context.Background(), st, home, "", true, true, Turn{}, DefaultBudget)
-	if err != nil {
-		t.Fatal(err)
-	}
 	want := "home: " + toon.Value(home) + "\n" +
 		"fleet: test (" + f.ID + ")\n" +
 		"supervisor: none\n" +
@@ -59,12 +56,27 @@ func TestEmptyHomeRendersExactly(t *testing.T) {
 		"operator_memory[2]:\n" +
 		"  - # Operator memory\n" +
 		"  - Write durable preferences and constraints for the supervisor here.\n" +
-		"help[3]:\n" +
+		"help[%d]:\n" +
 		"  - Capture every new request first: `hand task add --goal TEXT PROJECT TITLE`\n" +
-		"  - Ask the operator only through `hand decision ask TASK QUESTION`\n" +
-		"  - Wait for workers without polling: `hand wait --after CURSOR` (needs `hand watch` running; the managed supervisor gets wakes as messages instead)\n"
-	if got := doc.String(); got != want {
-		t.Fatalf("orient =\n%s\nwant\n%s", got, want)
+		"  - Ask the operator only through `hand decision ask TASK QUESTION`\n"
+	for _, tc := range []struct {
+		name    string
+		managed bool
+		rows    int
+		extra   string
+	}{
+		{"managed supervisor", true, 2, ""},
+		{"no managed supervisor", false, 3, "  - Wait for workers without polling: `hand wait --after CURSOR` (needs `hand watch` running)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, err := Build(context.Background(), st, home, "", true, tc.managed, Turn{}, DefaultBudget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := doc.String(), fmt.Sprintf(want, tc.rows)+tc.extra; got != want {
+				t.Fatalf("orient =\n%s\nwant\n%s", got, want)
+			}
+		})
 	}
 }
 
