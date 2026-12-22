@@ -1281,6 +1281,7 @@ func TestAttemptExecCodexTrust(t *testing.T) {
 	respelled := map[string][2]string{
 		"a table named PROJECTS hides no mark":  {`}},"layers"`, `},"PROJECTS":{` + string(quoted) + `:{"trust_level":"trusted"}}},"layers"`},
 		"a key named truſt_level hides no mark": {`"untrusted"}`, `"untrusted","truſt_level":"trusted"}`},
+		"the projects of a layer are not read":  {`"layers":[]`, `"layers":[{"name":{"type":"project"},"config":{"projects":"x"}}]`},
 	}
 	for name := range respelled {
 		cases = append(cases, struct{ name, repo, marked, level, want string }{name, repo, repo, "untrusted", none})

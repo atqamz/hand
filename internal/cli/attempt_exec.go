@@ -60,7 +60,8 @@ func cmdAttemptExec(r *runner, args []string) error {
 		amended, err := codexMCPStep(argv, env, *codexRepo)
 		var failed execFailure
 		if errors.As(err, &failed) {
-			fmt.Fprintln(r.env.Stderr, "attempt _exec: "+failed.line)
+			writeStartFailure(scratch, failed.why)
+			fmt.Fprintln(r.env.Stderr, "attempt _exec: "+failed.Error())
 			return exitStatus{failed.code}
 		}
 		if err != nil {
@@ -71,6 +72,9 @@ func cmdAttemptExec(r *runner, args []string) error {
 	err = replaceProcess(argv, env)
 	if code, ok := processExitCode(err); ok {
 		return exitStatus{code}
+	}
+	if err != nil {
+		writeStartFailure(scratch, replaceFailure(err))
 	}
 	return err
 }
