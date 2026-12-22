@@ -293,13 +293,32 @@ func Copy(src, dst string) error {
 	})
 }
 
+func blankOrComment(line string) bool {
+	text := strings.TrimSpace(line)
+	return text == "" || strings.HasPrefix(text, "#")
+}
+
+func metadataBlock(lines []string) (meta, marker int) {
+	meta = slices.IndexFunc(lines, func(l string) bool { return strings.TrimRight(l, " \t") == "metadata:" })
+	for i := meta + 1; meta >= 0 && i < len(lines); i++ {
+		switch l := lines[i]; {
+		case blankOrComment(l):
+		case !strings.HasPrefix(l, " "):
+			return meta, -1
+		case strings.TrimSpace(l) == Marker:
+			return meta, i
+		}
+	}
+	return meta, -1
+}
+
 func mark(dir string) error {
 	path := filepath.Join(dir, "SKILL.md")
 	have, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("a skill folder holds a SKILL.md: %w", err)
 	}
-	head, rest, ok := frontmatter(string(have))
+	head, _, ok := frontmatter(string(have))
 	if !ok {
 		return fmt.Errorf("%s has no frontmatter", path)
 	}
@@ -307,28 +326,28 @@ func mark(dir string) error {
 		return fmt.Errorf("%w: SKILL.md: %v", state.ErrInvalid, err)
 	}
 	lines := strings.Split(head, "\n")
+	meta, marker := metadataBlock(lines)
+	if marker >= 0 {
+		return nil
+	}
 	at, indent := len(lines), "  "
-	for i, l := range lines {
-		if strings.TrimRight(l, " \t") == "metadata:" {
-			at = i + 1
-			for _, next := range lines[at:] {
-				if strings.TrimSpace(next) == "" {
-					continue
-				}
-				if strings.HasPrefix(next, " ") {
-					indent = next[:len(next)-len(strings.TrimLeft(next, " "))]
-				}
-				break
-			}
-			break
+	if meta >= 0 {
+		at = meta + 1
+		if i := slices.IndexFunc(lines[at:], func(l string) bool { return !blankOrComment(l) }); i >= 0 && strings.HasPrefix(lines[at+i], " ") {
+			next := lines[at+i]
+			indent = next[:len(next)-len(strings.TrimLeft(next, " "))]
 		}
 	}
-	if at == len(lines) {
-		lines = append(lines, "metadata:")
-		at++
+	raw := strings.SplitAfter(string(have), "\n")
+	eol := "\n"
+	if strings.HasSuffix(raw[at], "\r\n") {
+		eol = "\r\n"
 	}
-	lines = append(lines[:at], append([]string{indent + Marker}, lines[at:]...)...)
-	return os.WriteFile(path, []byte("---\n"+strings.Join(lines, "\n")+"\n---\n"+rest), 0o644)
+	added := []string{indent + Marker + eol}
+	if meta < 0 {
+		added = []string{"metadata:" + eol, added[0]}
+	}
+	return os.WriteFile(path, []byte(strings.Join(slices.Insert(raw, at+1, added...), "")), 0o644)
 }
 
 func Unmark(dir string) error {
@@ -337,37 +356,23 @@ func Unmark(dir string) error {
 	if err != nil {
 		return err
 	}
-	head, rest, ok := frontmatter(string(have))
+	head, _, ok := frontmatter(string(have))
 	if !ok {
 		return nil
 	}
 	lines := strings.Split(head, "\n")
-	meta := slices.IndexFunc(lines, func(l string) bool { return strings.TrimRight(l, " \t") == "metadata:" })
-	at := -1
-	for i := meta + 1; meta >= 0 && i < len(lines) && at < 0; i++ {
-		switch l := lines[i]; {
-		case strings.TrimSpace(l) == "":
-		case !strings.HasPrefix(l, " "):
-			i = len(lines)
-		case strings.TrimSpace(l) == Marker:
-			at = i
-		}
-	}
+	meta, at := metadataBlock(lines)
 	if at < 0 {
 		return nil
 	}
 	lines = slices.Delete(lines, at, at+1)
-	child := false
-	for _, l := range lines[meta+1:] {
-		if strings.TrimSpace(l) != "" {
-			child = strings.HasPrefix(l, " ")
-			break
-		}
+	raw := strings.SplitAfter(string(have), "\n")
+	raw = slices.Delete(raw, at+1, at+2)
+	i := slices.IndexFunc(lines[meta+1:], func(l string) bool { return strings.TrimSpace(l) != "" && !strings.HasPrefix(l, "#") })
+	if i < 0 || !strings.HasPrefix(lines[meta+1+i], " ") {
+		raw = slices.Delete(raw, meta+1, meta+2)
 	}
-	if !child {
-		lines = slices.Delete(lines, meta, meta+1)
-	}
-	return os.WriteFile(path, []byte("---\n"+strings.Join(lines, "\n")+"\n---\n"+rest), 0o644)
+	return os.WriteFile(path, []byte(strings.Join(raw, "")), 0o644)
 }
 
 func Stage(src, name string) (dir, sum string, err error) {

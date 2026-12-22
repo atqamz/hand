@@ -9,13 +9,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/atqamz/hand/skills"
 )
 
 func TestInitInstallsTheBootstrapAndTheSkill(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
+	h.name = "hand-next"
 	h.ok("init")
-	for _, rel := range []string{"AGENTS.md", ".claude/skills/secondhand/SKILL.md", ".agents/skills/secondhand/references/mcp.md"} {
+	want := strings.NewReplacer("`hand ", "`hand-next ", "`hand`", "`hand-next`").Replace(skills.Bootstrap)
+	if b, err := os.ReadFile(filepath.Join(h.home, "AGENTS.md")); err != nil || string(b) != want {
+		t.Fatalf("AGENTS.md is not the embedded bootstrap: %v\n%s", err, b)
+	}
+	for _, rel := range []string{".claude/skills/secondhand/SKILL.md", ".agents/skills/secondhand/references/mcp.md"} {
 		if b, err := os.ReadFile(filepath.Join(h.home, filepath.FromSlash(rel))); err != nil || len(b) == 0 {
 			t.Fatalf("%s: %d bytes, %v", rel, len(b), err)
 		}
@@ -114,7 +121,7 @@ func TestInstalledTextsNameOnlyRealCommandsAndFlags(t *testing.T) {
 				out, errOut, _ := h.run(append(args, "--help")...)
 				help[key] = out + errOut
 			}
-			if strings.Contains(help[key], "unknown command") || strings.Contains(help[key], "subcommand") {
+			if strings.HasPrefix(help[key], "error: ") {
 				t.Errorf("%s names `hand %s`, which does not exist: %s", filepath.Base(path), key, help[key])
 				continue
 			}

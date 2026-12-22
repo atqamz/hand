@@ -119,11 +119,14 @@ func (r *runner) prepareProposal(s fleet.Skills, name string) (proposal, error) 
 	if err != nil {
 		return proposal{}, err
 	}
+	sourceMarked := fleet.Owned(dir)
 	if err := replaceContents(dir, edited); err != nil {
 		return proposal{}, err
 	}
-	if err := fleet.Unmark(dir); err != nil {
-		return proposal{}, err
+	if !sourceMarked {
+		if err := fleet.Unmark(dir); err != nil {
+			return proposal{}, err
+		}
 	}
 	if _, err := gitcfg.RunBounded(r.fetches.ctx, c.repo, skillGitTimeout, "add", "-A"); err != nil {
 		return proposal{}, err
