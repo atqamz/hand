@@ -128,6 +128,40 @@ func TestCleanSweepsBeforeRemovingTheWorktree(t *testing.T) {
 	}
 }
 
+func TestALinkAtAWorktreeReachesNoOtherAttempt(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	fx.h.ok("task", "add", "app", "Task 2")
+	fx.h.ok("task", "start", "t2")
+	for _, task := range []string{"t1", "t2"} {
+		fx.h.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, task)
+	}
+	mine, theirs := fx.h.worktree("t1-a1"), fx.h.worktree("t2-a2")
+	worker := sleeper(t, theirs)
+	shell := fx.rt.addShell(t, theirs, "")
+	replaceWithLink(t, mine, theirs)
+	untouched := func(after string) {
+		t.Helper()
+		if !alive(worker) || fx.rt.isClosed(shell) {
+			t.Fatalf("%s reached the processes or terminals of a2", after)
+		}
+		mustExist(t, filepath.Join(theirs, ".git"), true)
+	}
+	fx.h.ok("attempt", "stop", "a1")
+	untouched("stop")
+	for _, args := range [][]string{{"attempt", "clean", "a1"}, {"attempt", "clean", "--discard", "a1"}} {
+		if _, errOut, code := fx.h.run(args...); code != 3 || !strings.Contains(errOut, "removes nothing through it") {
+			t.Fatalf("%q code=%d stderr=%q", args, code, errOut)
+		}
+		untouched(args[len(args)-2])
+	}
+	fx.h.advance(8 * day)
+	stop := startWatch(t, fx, "--every", "20ms")
+	eventually(t, func() bool { return strings.Contains(retentionEvents(t, fx), "a1: could not check it") })
+	stop()
+	untouched("the watcher")
+}
+
 func TestSweepEndsAChildThatIgnoresTerm(t *testing.T) {
 	t.Parallel()
 	wt := attemptDirs(t, "t1-a1")[0]

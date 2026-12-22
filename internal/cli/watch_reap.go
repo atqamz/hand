@@ -203,8 +203,16 @@ func looksLikeConfig(rel string) bool {
 }
 
 func worktreeBlocker(ctx context.Context, g gitcfg.Repo, dir, branch string) (string, ignored, error) {
-	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		return "", ignored{}, nil
+	if _, err := ownFolder(dir); errors.Is(err, os.ErrNotExist) {
+		gone, err := goneWorktrees(ctx, g, dir, branch)
+		if err != nil {
+			return "", ignored{}, err
+		}
+		head, n, err := unreachable(ctx, g, gone)
+		if err != nil || n == "" {
+			return "", ignored{}, err
+		}
+		return "its folder is missing and " + n + " commit(s) up to " + head + " are on no branch, tag or remote", ignored{}, nil
 	} else if err != nil {
 		return "", ignored{}, err
 	}
@@ -217,12 +225,15 @@ func worktreeBlocker(ctx context.Context, g gitcfg.Repo, dir, branch string) (st
 		return "", ignored{}, err
 	}
 	defer here.close()
-	changed, err := here.changes(ctx)
+	changed, held, err := here.changes(ctx)
 	if err != nil {
 		return "", ignored{}, err
 	}
 	if len(changed) > 0 {
 		return "it has uncommitted changes", ignored{}, nil
+	}
+	if len(held) > 0 {
+		return "it holds a git repository of its own: " + namePaths(held), ignored{}, nil
 	}
 	n, err := here.Git(ctx, "rev-list", "--count", here.head, "--not", "--remotes")
 	if err != nil {

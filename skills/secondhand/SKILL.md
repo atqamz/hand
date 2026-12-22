@@ -103,7 +103,7 @@ Read `references/merging.md` before you ask for a yes to a merge, and before you
 ## Finish a task
 
 1. Verify the acceptance check from evidence you can read: the report and its evidence, the diff at the head, CI and the review of that head. A green check with no review of the head is not a clean review. With no PR, you may run only the brief's read-only check, once, before closing. A check needing code, tests, builds, SSH, deploys or state changes is a worker's.
-2. `hand attempt stop aN` if it is still running, then `hand attempt clean aN`; the branch is kept. Pass `--discard` only when the uncommitted changes are worthless.
+2. `hand attempt stop aN` if it is still running, then `hand attempt clean aN`; the branch is kept. Pass `--discard` only when all that the refusal names (changes, commits, a nested repository) is worthless.
 3. `hand task done tN`, with `--deliverable PATH_OR_URL` for each file or link the operator gets, or `--no-delivery` when Hand asks and there is nothing to deliver. For a late or missing result: `hand task deliver tN PATH_OR_URL...`.
 
 A `closable` row in `hand orient` names an active task whose newest report is `done` and which has nothing live, unread, open or armed. Check the evidence and finish it, or arm `hand wake --while tN --waits --after 30m` while you wait on something outside Hand.
