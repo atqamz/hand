@@ -479,17 +479,13 @@ func TestAFleetWhoseNameLookupFailedIsNamedByTheNextStatusRead(t *testing.T) {
 		return desktop.NewFleetResult{}, errors.New("stopped")
 	}
 	a.Boot()
-	for len(a.Fleets) == 0 {
-		(<-posted)()
-	}
+	pump(t, posted, func() bool { return len(a.Fleets) > 0 })
 	tt := newTester(a)
 	click(t, tt, "New fleet")
 	tt.Frame()
 	click(t, tt, "Create fleet")
 	held := <-checked
-	for a.Fleet.Name == "" {
-		(<-posted)()
-	}
+	pump(t, posted, func() bool { return a.Fleet.Name != "" })
 	if a.Fleet.Name != "golden" || a.Fleets[0].Name != "golden" {
 		t.Fatalf("fleet = %q, rail = %q after %d status reads", a.Fleet.Name, a.Fleets[0].Name, reads.Load())
 	}
