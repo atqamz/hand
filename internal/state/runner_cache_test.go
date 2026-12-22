@@ -45,8 +45,17 @@ func TestTheRunnerCacheQueuesEachChangeOnceAndFollowsTheHostsWatermark(t *testin
 	if _, err := cache.AddAttempt(ctx, spec, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	added, err := cache.LastEventSeq(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Collect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if noted, err := cache.LastEventSeq(ctx); err != nil || noted == added {
+		t.Fatalf("a launching attempt was noted with no event: %v", err)
+	}
 	for _, step := range []func() error{
-		func() error { return cache.Collect(ctx) },
 		func() error { _, err := cache.AttemptRunning(ctx, 7, Terminal{PID: 1}); return err },
 		func() error { _, err := cache.AddReport(ctx, 7, ReportDone, "fixed"); return err },
 		func() error { _, err := cache.EndAttempt(ctx, 7, AttemptStopped, "stopped"); return err },
@@ -75,12 +84,22 @@ func TestTheRunnerCacheQueuesEachChangeOnceAndFollowsTheHostsWatermark(t *testin
 		{func() error {
 			return cache.FinishOrder(ctx, 1, "{}", RunnerItem{Kind: "ended", Attempt: 8, Status: AttemptFailed, Detail: "no project"})
 		}, "3 ended"},
+		{func() error { return cache.Rebase(ctx, 3) }, ""},
 	} {
+		was := queued(t, cache)
+		before, err := cache.LastEventSeq(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := c.do(); err != nil {
 			t.Fatal(err)
 		}
-		if got := queued(t, cache); got != c.want {
+		got := queued(t, cache)
+		if got != c.want {
 			t.Fatalf("outbox = %q, want %q", got, c.want)
+		}
+		if after, err := cache.LastEventSeq(ctx); err != nil || got != was && after == before {
+			t.Fatalf("outbox went from %q to %q with no event: %v", was, got, err)
 		}
 	}
 

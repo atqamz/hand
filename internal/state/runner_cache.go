@@ -116,6 +116,9 @@ func (s *Store) collect(tx *sql.Tx) error {
 			c.ID, c.Status, c.CleanedAt != ""); err != nil {
 			return err
 		}
+		if err := emit(tx, s.stamp(), "cache.noted", 0, AttemptRef(c.ID)+" "+c.Status); err != nil {
+			return err
+		}
 	}
 	if len(items) == 0 {
 		return nil
@@ -183,8 +186,18 @@ func (s *Store) Rebase(ctx context.Context, through int64) error {
 			return err
 		}
 		if through <= last {
-			if _, err := tx.Exec(`DELETE FROM outbox WHERE seq <= ?`, through); err != nil {
+			res, err := tx.Exec(`DELETE FROM outbox WHERE seq <= ?`, through)
+			if err != nil {
 				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				if err := emit(tx, s.stamp(), "cache.delivered", 0, "through #"+strconv.FormatInt(through, 10)); err != nil {
+					return err
+				}
 			}
 		}
 		items, err := outboxItems(tx)
