@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,10 @@ import (
 	"github.com/atqamz/hand/internal/luvus"
 )
 
-func reporterMain([]string) int {
+func reporterMain(args []string) int {
+	if slices.Equal(args, []string{"--version"}) {
+		return 0
+	}
 	env := cli.Env{Name: "hand", Stdin: os.Stdin, Stdout: io.Discard, Stderr: os.Stderr, Getenv: cli.HostGetenv, Environ: os.Environ, Now: time.Now, Getwd: os.Getwd}
 	for range 50 {
 		if cli.Run([]string{"report", "add", "--status", "done", "--text", "Fixed the login bug."}, env) == 0 {

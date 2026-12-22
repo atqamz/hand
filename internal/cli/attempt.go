@@ -349,6 +349,9 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 	if noDisplay {
 		wrapper = append(wrapper, "--no-display")
 	}
+	if spec.Harness == "claude" {
+		wrapper = append(wrapper, "--claude-skip-bypass-warning")
+	}
 	if spec.Harness == "codex" {
 		wrapper = append(wrapper, "--codex-mcp", "--codex-repo", g.Dir)
 	}

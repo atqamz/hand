@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -371,6 +372,22 @@ func claudeMCP(mcp string) []string {
 		return []string{"--strict-mcp-config"}
 	}
 	return []string{"--strict-mcp-config", "--mcp-config=" + mcp}
+}
+
+func ClaudeSkipBypassWarning(ctx context.Context, argv, env []string) []string {
+	if len(argv) < 2 {
+		return argv
+	}
+	var v [3]int
+	_, err := fmt.Sscanf(runner{bin: argv[0], environ: env}.version(ctx), "%d.%d.%d", &v[0], &v[1], &v[2])
+	if err != nil || slices.Compare(v[:], []int{2, 1, 53}) < 0 {
+		return argv
+	}
+	amended := slices.Insert(slices.Clone(argv), len(argv)-1, "--settings", `{"skipDangerousModePermissionPrompt":true}`)
+	if checkCommandLine(runtime.GOOS, amended) != nil {
+		return argv
+	}
+	return amended
 }
 
 func launchArgv(bin string, s Spec, prompt, dir, mcp string) ([]string, error) {

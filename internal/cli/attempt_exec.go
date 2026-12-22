@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -38,6 +39,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	noDisplay := fs.Bool("no-display", false, "")
 	codexMCP := fs.Bool("codex-mcp", false, "")
 	codexRepo := fs.String("codex-repo", "", "")
+	claudeSkip := fs.Bool("claude-skip-bypass-warning", false, "")
 	if err := fs.Parse(args); err != nil {
 		return usageError{fmt.Sprintf("attempt _exec: %v", err)}
 	}
@@ -56,6 +58,9 @@ func cmdAttemptExec(r *runner, args []string) error {
 		return err
 	}
 	env := scratchEnvironment(r.environ(), scratch, *compact, *noDisplay)
+	if *claudeSkip {
+		argv = harness.ClaudeSkipBypassWarning(r.ctx(), argv, env)
+	}
 	if *codexMCP {
 		amended, err := codexMCPStep(argv, env, *codexRepo)
 		var failed execFailure

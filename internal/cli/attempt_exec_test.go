@@ -92,7 +92,7 @@ func TestAttemptLaunchUsesTheScratchWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := fx.rt.lastSent().Command
-	want := append([]string{self, "attempt", "_exec", "--root", root, "--dir", scratch, "--"}, harness...)
+	want := append([]string{self, "attempt", "_exec", "--root", root, "--dir", scratch, "--claude-skip-bypass-warning", "--"}, harness...)
 	if !slices.Equal(sent, want) {
 		t.Errorf("Luvus command = %q, want %q", sent, want)
 	}
@@ -765,6 +765,37 @@ func TestGCSkipsALiveAttemptsScratch(t *testing.T) {
 func envWritten(out string) bool {
 	b, err := os.ReadFile(out)
 	return err == nil && strings.Contains(string(b), "argv=")
+}
+
+func TestAttemptLaunchSkipsTheClaudeBypassWarningOnlyWhereTheTrustScreenStays(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		skips   bool
+	}{
+		{"2.1.52 (Claude Code)", false},
+		{"2.1.53 (Claude Code)", true},
+		{"2.1.354 (Claude Code)", true},
+		{"no version here", false},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			t.Setenv("HAND_TEST_AS_HAND", "1")
+			out := filepath.Join(t.TempDir(), "env")
+			dir := t.TempDir()
+			fakebin.Install(t, dir, "claude", "env", map[string]string{"out": out, "version": tc.version})
+			fx.h.vars["PATH"] = dir
+			fx.start()
+			eventually(t, func() bool { return envWritten(out) })
+			_, argv := readScratchEnv(t, out)
+			want := slices.Clone(fx.rt.lastCreate().Command[1:])
+			if tc.skips {
+				want = slices.Insert(want, len(want)-1, "--settings", `{"skipDangerousModePermissionPrompt":true}`)
+			}
+			if !slices.Equal(argv, want) {
+				t.Errorf("claude argv = %q, want %q", argv, want)
+			}
+		})
+	}
 }
 
 func TestAttemptLaunchPassesTheCompactPercentOnlyToAClaudeWorker(t *testing.T) {
