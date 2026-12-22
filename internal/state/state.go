@@ -105,6 +105,13 @@ func Open(path string, now func() time.Time) (*Store, error) {
 	if _, err := flock.Lock(lock, true); err != nil {
 		return nil, err
 	}
+	if useTemplate {
+		copyTemplate(path)
+	}
+	return openDatabase(path, now)
+}
+
+func openDatabase(path string, now func() time.Time) (*Store, error) {
 	dsn := "file:" + uriPath.Replace(path) + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(" + strconv.FormatInt(LockWait.Milliseconds(), 10) + ")&_pragma=journal_mode(WAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
