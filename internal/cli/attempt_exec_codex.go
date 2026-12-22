@@ -23,7 +23,10 @@ var codexListWait = 10 * time.Second
 const (
 	codexListMax   = 1 << 20
 	codexConfigMax = 16 << 20
+	codexRepoHint  = "; check the repository's .codex/config.toml"
 )
+
+var codexMergedFields = []string{"env", "env_http_headers", "environment_id", "http_headers"}
 
 type execFailure struct {
 	code int
@@ -63,6 +66,9 @@ func codexMCPStep(argv, env []string, repo string) ([]string, error) {
 	}
 	config, err := codexReadConfig(argv[0], env, dir)
 	if err != nil {
+		return nil, err
+	}
+	if err := config.repoMerges(set.Servers); err != nil {
 		return nil, err
 	}
 	trust := []string{"-c", harness.CodexProjects(config.trust(dir, repo))}
@@ -131,6 +137,22 @@ func (c *codexConfig) repoServers() map[string]bool {
 	return out
 }
 
+func (c *codexConfig) repoMerges(servers []string) error {
+	for _, layer := range c.Layers {
+		if layer.Name.Type != "project" {
+			continue
+		}
+		for _, name := range servers {
+			for _, field := range codexMergedFields {
+				if !codexEmpty(layer.Config.MCPServers[name][field]) {
+					return execFailure{2, fmt.Sprintf("the repository's .codex/config.toml gives %s to server %s of the set: remove it there, or give the set's server another name", field, name)}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (c *codexConfig) trust(dir, repo string) []string {
 	if !codexOwnWorktree(dir, repo) {
 		return nil
@@ -174,7 +196,7 @@ func codexReadConfig(bin string, env []string, dir string) (*codexConfig, error)
 	wait := 3 * codexListWait
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	failed := execFailure{1, "codex app-server config/read failed"}
+	failed := execFailure{1, "codex app-server config/read failed" + codexRepoHint}
 	cmd := exec.CommandContext(ctx, bin, "app-server")
 	proc.KillGroupOnCancel(cmd)
 	cmd.Env = env
@@ -249,7 +271,7 @@ func codexList(argv, env []string, dir string, overrides []string) ([]codexListe
 		if exited := (*exec.ExitError)(nil); errors.As(err, &exited) {
 			code = exited.ExitCode()
 		}
-		return nil, execFailure{1, fmt.Sprintf("codex mcp list failed (exit %d)", code)}
+		return nil, execFailure{1, fmt.Sprintf("codex mcp list failed (exit %d)%s", code, codexRepoHint)}
 	}
 	var list []codexListed
 	if json.Unmarshal(out.buf.Bytes(), &list) != nil || list == nil {
