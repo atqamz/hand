@@ -417,6 +417,8 @@ type harness struct {
 	tty   bool
 	exec  [][]string
 	board bool
+
+	onGetenv func(string)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -443,6 +445,9 @@ func (h *harness) env(out, errOut io.Writer) cli.Env {
 		Stdout: out,
 		Stderr: errOut,
 		Getenv: func(k string) string {
+			if h.onGetenv != nil {
+				h.onGetenv(k)
+			}
 			if v, ok := h.vars[k]; ok || k != "HAND_HOME" {
 				return v
 			}

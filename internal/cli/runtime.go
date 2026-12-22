@@ -13,6 +13,7 @@ import (
 
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/gitcfg"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
@@ -52,7 +53,7 @@ func (r *runner) luvus(ctx context.Context) (luvus.Client, luvus.Capabilities, e
 			return err
 		}
 		dir := filepath.Join(r.home, "luvus")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := fsx.MkdirBelow(r.home, dir, 0o755); err != nil {
 			return err
 		}
 		return luvus.StartServer(ctx, bin, session, dir, fleetEnv(r.env.Environ()))

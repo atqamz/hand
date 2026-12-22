@@ -93,7 +93,7 @@ func cutMiddle(text string, left int) string {
 
 func writeLastTurns(home, text string) error {
 	dir := filepath.Join(home, "memory")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := fsx.MkdirBelow(home, dir, 0o755); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(dir, lastTurnsTemp)

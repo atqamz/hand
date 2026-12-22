@@ -13,6 +13,8 @@ func (r *runner) homeExists() bool {
 	return err == nil
 }
 
+var modelsDue = func() {}
+
 func (w *watcher) refreshModels(ctx context.Context) {
 	if !w.r.homeExists() {
 		return
@@ -32,6 +34,7 @@ func (w *watcher) refreshModels(ctx context.Context) {
 			if ctx.Err() != nil || !w.r.homeExists() || !harness.StatusOf(name, env, opts.Now()).Due {
 				continue
 			}
+			modelsDue()
 			l, err := harness.Refresh(ctx, name, env, opts)
 			reason := ""
 			switch {

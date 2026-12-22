@@ -125,7 +125,7 @@ func Keep(ctx context.Context, store, bin string, env []string, now time.Time) (
 	if fi, err := os.Stat(bin); err != nil || !executable(fi) {
 		return Pin{}, fmt.Errorf("%w: %s is not an executable file", ErrNotLuvus, bin)
 	}
-	if err := os.MkdirAll(store, 0o755); err != nil {
+	if err := fsx.MkdirBelow(filepath.Dir(filepath.Dir(store)), store, 0o755); err != nil {
 		return Pin{}, err
 	}
 	if err := syncDir(filepath.Dir(store)); err != nil {
@@ -143,7 +143,7 @@ func Keep(ctx context.Context, store, bin string, env []string, now time.Time) (
 	}
 	dest := filepath.Join(store, version+"-"+hash[:8], "luvus"+ext)
 	if have, err := fileSum(dest); err != nil || have != hash {
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		if err := fsx.MkdirBelow(store, filepath.Dir(dest), 0o755); err != nil {
 			return Pin{}, err
 		}
 		if err := fsx.Rename(tmp, dest); err != nil {

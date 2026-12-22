@@ -281,7 +281,12 @@ func Refresh(ctx context.Context, name string, env Env, o Options) (Listing, err
 		gate = dir
 	}
 	for _, d := range []string{dir, gate} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
+		if d == env.Cache {
+			err = fsx.MkdirBelow(filepath.Dir(filepath.Dir(d)), d, 0o700)
+		} else {
+			err = os.MkdirAll(d, 0o700)
+		}
+		if err != nil {
 			return Listing{}, err
 		}
 		_ = os.Chmod(d, 0o700)

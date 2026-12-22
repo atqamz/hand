@@ -86,6 +86,9 @@ func TestKeepCopiesAndPins(t *testing.T) {
 func TestPinFileHoldsARelativePathThatSurvivesAMove(t *testing.T) {
 	parent := t.TempDir()
 	store := filepath.Join(parent, "fleet", "luvus", "linux-amd64")
+	if err := os.Mkdir(filepath.Join(parent, "fleet"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	pin, err := luvus.Keep(context.Background(), store, fakeLuvus(t, "0.14.3", ""), nil, pinnedAt)
 	if err != nil {
 		t.Fatal(err)

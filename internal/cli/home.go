@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/gitcfg"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/memory"
@@ -174,7 +175,7 @@ func (r *runner) migrateLayout() {
 	switch {
 	case err != nil:
 		fmt.Fprintln(r.env.Stderr, "hand: layout migration: "+err.Error()+"; the next try is tomorrow, or run `hand init`")
-		if os.MkdirAll(filepath.Dir(failed), 0o700) == nil && os.WriteFile(failed, nil, 0o600) == nil {
+		if fsx.MkdirBelow(r.home, filepath.Dir(failed), 0o700) == nil && os.WriteFile(failed, nil, 0o600) == nil {
 			_ = os.Chtimes(failed, now, now)
 		}
 	case statErr == nil:
