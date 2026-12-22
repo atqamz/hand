@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -19,12 +20,21 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 		refused     bool
 		unknown     bool
 		secondStops bool
+		keysLost    bool
+		readLost    bool
+		turnStarts  bool
+		opens       bool
 		notes       int
+		typed       int
 	}{
 		"not into a running turn":                     {working: true, notes: 1},
 		"again after Luvus typed nothing":             {refused: true, notes: 1},
 		"not again when the outcome is unknown":       {unknown: true},
 		"not by a later resume, which keeps its text": {secondStops: true, notes: 1},
+		"not again when typed keys get no answer":     {keysLost: true, typed: 1},
+		"again when typing could not read the screen": {readLost: true, notes: 1},
+		"not into a turn that starts meanwhile":       {turnStarts: true, notes: 1},
+		"not into a screen that opens meanwhile":      {opens: true, notes: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			setWait(t, cli.TrustGrace, 10*time.Millisecond)
@@ -41,7 +51,7 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 				h.ok("supervisor", "resume")
 			}
 			before := len(rt.prompts())
-			var dropped atomic.Bool
+			var dropped, refused atomic.Bool
 			rt.set(func(rt *fakeRuntime) {
 				rt.screen = "❯ \n"
 				if tc.working {
@@ -50,7 +60,39 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 				if tc.refused {
 					rt.promptFail, rt.promptFails = "agent_busy", 1
 				}
+				if tc.turnStarts {
+					rt.onRead = func() { rt.onRead = func() { rt.status = "working" } }
+				}
+				if tc.opens {
+					rt.screens, rt.screen = []string{rt.screen}, no
+				}
 			})
+			if tc.keysLost || tc.readLost {
+				rt.srv.Handle("agent.prompt", func(params json.RawMessage) (any, error) {
+					if bytes.Contains(params, []byte("[hand v1 resume]")) && !dropped.Load() {
+						refused.Store(true)
+						return nil, fakeuhp.Fail{Code: "agent_not_ready", Message: "no prompt input was queued"}
+					}
+					return rt.prompt(params)
+				})
+			}
+			if tc.keysLost {
+				rt.srv.Handle("agent.keys", func(params json.RawMessage) (any, error) {
+					res, err := rt.keys(params)
+					if dropped.CompareAndSwap(false, true) {
+						return nil, fakeuhp.Drop
+					}
+					return res, err
+				})
+			}
+			if tc.readLost {
+				rt.srv.Handle("agent.read", func(params json.RawMessage) (any, error) {
+					if refused.Load() && dropped.CompareAndSwap(false, true) {
+						return nil, fakeuhp.Drop
+					}
+					return rt.read(params)
+				})
+			}
 			if tc.unknown {
 				rt.srv.Handle("agent.prompt", func(params json.RawMessage) (any, error) {
 					if dropped.CompareAndSwap(false, true) {
@@ -60,11 +102,11 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 				})
 			}
 			h.run("supervisor", "send", "--text", "later")
-			if tc.working {
+			if tc.working || tc.turnStarts || tc.opens {
 				if got := rt.prompts()[before:]; len(got) != 0 {
-					t.Fatalf("typed %q into a running turn", got)
+					t.Fatalf("typed %q into a running turn or an open screen", got)
 				}
-				rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+				rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "idle", "❯ \n" })
 			}
 			startWatch(t, &attemptFixture{h: h, rt: rt}, "--every", "30ms")
 			eventually(t, func() bool { return slices.Contains(rt.prompts(), "later") })
@@ -79,6 +121,9 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 			if len(notes) != tc.notes || tc.notes == 1 && !strings.Contains(notes[0], "Before repeating") || rt.prompts()[len(rt.prompts())-1] != "later" {
 				t.Fatalf("prompts = %q", rt.prompts())
 			}
+			if n := strings.Count(strings.Join(rt.keysSent(), ""), "you are now"); n != tc.typed {
+				t.Fatalf("typed the note %d times key by key", n)
+			}
 			if tc.secondStops && !strings.Contains(notes[0], "you are now s3") {
 				t.Fatalf("note = %q", notes[0])
 			}
@@ -87,5 +132,25 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 				t.Fatalf("supervisor.resumed = %v, %v", sent, err)
 			}
 		})
+	}
+}
+
+func TestASwitchThatMeetsATrustScreenTypesNothing(t *testing.T) {
+	setWait(t, cli.TrustGrace, 10*time.Millisecond)
+	setWait(t, cli.SettleQuiet, 10*time.Millisecond)
+	h, rt := newSupervisorFixture(t)
+	startClaudeSupervisor(h)
+	no, _ := claudeScreen(t, claudeRepository, "/home/me/app", "Opened from "+h.home)
+	rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "blocked", "❯ \n" })
+	h.run("supervisor", "send", "--text", "queued")
+	h.ok("supervisor", "switch", "--model", "opus", "--effort", "high")
+	rt.set(func(rt *fakeRuntime) {
+		rt.status = "idle"
+		rt.onCreate = func(createCall) { rt.set(func(rt *fakeRuntime) { rt.screen = no }) }
+	})
+	before := len(rt.prompts())
+	h.run("supervisor", "send", "--text", "second")
+	if got := rt.prompts()[before:]; len(got) != 0 {
+		t.Fatalf("typed %q into an open trust screen", got)
 	}
 }

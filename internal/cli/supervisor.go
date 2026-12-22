@@ -398,7 +398,7 @@ func (r *runner) sendHeldNote(ctx context.Context, st *state.Store, c luvus.Clie
 		return "", err
 	}
 	_, sent := sendToSupervisor(ctx, c, sup, status, note)
-	if luvus.Code(sent) != "" {
+	if luvus.Code(sent) != "" && !errors.Is(sent, errKeysUnknown) {
 		return hold(ctx, st, state.ReasonHeld, "", "luvus refused the resume note: "+sent.Error())
 	}
 	kind, detail := "resumed", "continues "+state.SupervisorRef(origin)
@@ -1387,6 +1387,11 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 		if ag.Status != "idle" && ag.Status != "done" && ag.Status != "working" {
 			return hold(ctx, st, state.ReasonHeld, "", "supervisor "+state.SupervisorRef(sup.ID)+" is "+ag.Status+" after the switch")
 		}
+		if note, err := st.HeldResumeNote(ctx, sup.ID); err != nil {
+			return "", err
+		} else if note != "" || trustOpen(ctx, c, sup) {
+			return hold(ctx, st, state.ReasonHeld, "", "supervisor "+state.SupervisorRef(sup.ID)+" waits at a trust screen or for its resume note after the switch")
+		}
 	}
 	if why, held, err := st.SupervisorHold(ctx, sup); err != nil {
 		return "", err
@@ -1490,6 +1495,8 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 
 var noteWait = 15 * time.Second
 
+var errKeysUnknown = errors.New("the typed keys got no answer, so they may have arrived")
+
 var submitCheck, submitPoll = 1500 * time.Millisecond, 100 * time.Millisecond
 
 func sendToSupervisor(ctx context.Context, c luvus.Client, sup state.Supervisor, status, text string) (bool, error) {
@@ -1497,8 +1504,12 @@ func sendToSupervisor(ctx context.Context, c luvus.Client, sup state.Supervisor,
 	quiet := status == "idle" || status == "done"
 	switch {
 	case err != nil && luvus.Code(err) == "agent_not_ready" && sup.Harness == "claude" && quiet:
-		if detached(ctx, func(ctx context.Context) error { return typeIn(ctx, c, sup, text) }) == nil {
+		terr := detached(ctx, func(ctx context.Context) error { return typeIn(ctx, c, sup, text) })
+		if terr == nil {
 			return true, nil
+		}
+		if errors.Is(terr, errKeysUnknown) {
+			err = fmt.Errorf("%w; %w", err, terr)
 		}
 	case err == nil && sup.Harness == "codex" && quiet:
 		return false, detached(ctx, func(ctx context.Context) error { return submitIfIdle(ctx, c, sup) })
@@ -1761,6 +1772,9 @@ func typeIn(ctx context.Context, c luvus.Client, sup state.Supervisor, text stri
 		}
 		err = c.Keys(ctx, sup.PaneID, keys, s.ContentRevision, sup.TerminalID)
 		if luvus.Code(err) != "content_revision_conflict" {
+			if err != nil && luvus.Code(err) == "" {
+				return fmt.Errorf("%w: %w", errKeysUnknown, err)
+			}
 			if err != nil {
 				return runtimeErr(err)
 			}
