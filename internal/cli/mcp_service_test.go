@@ -990,52 +990,38 @@ func TestMCPSharedServiceKeepsItsPortWhileAWorkerUsesIt(t *testing.T) {
 	}
 }
 
-func mcpRestartGaps(t *testing.T, fx *mcpFixture, lives []int) []time.Duration {
-	t.Helper()
-	var times []int64
-	b, _ := os.ReadFile(fx.log)
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		var port, at int64
-		if _, err := fmt.Sscanf(line, "start %d %d", &port, &at); err != nil {
-			t.Fatal(err)
-		}
-		times = append(times, at)
-	}
-	if len(times) != len(lives)+1 {
-		t.Fatalf("starts = %d, want %d", len(times), len(lives)+1)
-	}
-	gaps := make([]time.Duration, len(lives))
-	for i, life := range lives {
-		gaps[i] = time.Duration(times[i+1]-times[i]) - time.Duration(life)*time.Millisecond
-	}
-	return gaps
-}
-
 func TestMCPSharedServiceBackoffStopsDoublingAtThirtyTimesTheFirstWait(t *testing.T) {
-	plan := "0,0,0,0,0,0,0,0"
-	fx := newMCPFixture(t, map[string]string{"plan": plan, "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
-	fx.h.vars["HAND_TEST_MCP_BACKOFF"] = "20ms"
-	*cli.MCPReadyWait = 15 * time.Second
-	if out, errOut, code := fx.start("t1"); code != 0 {
-		t.Fatalf("start = %d %s %s", code, out, errOut)
+	base := *cli.MCPBackoff
+	var wait time.Duration
+	var waits []time.Duration
+	for range 8 {
+		wait = cli.MCPNextBackoff(wait, 30*base-1)
+		waits = append(waits, wait/base)
 	}
-	gaps := mcpRestartGaps(t, fx, make([]int, 8))
-	if gaps[7] < 500*time.Millisecond || gaps[7] > 1200*time.Millisecond || gaps[6] > 1200*time.Millisecond {
-		t.Fatalf("gaps = %v: want the wait to stop at 600ms, not double to 1.28s and 2.56s", gaps)
+	if want := []time.Duration{1, 2, 4, 8, 16, 30, 30, 30}; !slices.Equal(waits, want) {
+		t.Fatalf("waits = %d times the first, want %d", waits, want)
 	}
 }
 
 func TestMCPSharedServiceBackoffResetsAfterALongRun(t *testing.T) {
-	plan := "0,0,0,0,0,0,800"
-	fx := newMCPFixture(t, map[string]string{"plan": plan, "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
+	base := *cli.MCPBackoff
+	if got := cli.MCPNextBackoff(30*base, 30*base); got != base {
+		t.Fatalf("wait after a run of thirty times the first = %s, want %s", got, base)
+	}
+	fx := newMCPFixture(t, map[string]string{"plan": "0,800", "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
 	fx.h.vars["HAND_TEST_MCP_BACKOFF"] = "20ms"
 	*cli.MCPReadyWait = 15 * time.Second
 	if out, errOut, code := fx.start("t1"); code != 0 {
 		t.Fatalf("start = %d %s %s", code, out, errOut)
 	}
-	gaps := mcpRestartGaps(t, fx, []int{0, 0, 0, 0, 0, 0, 800})
-	if gaps[5] < 400*time.Millisecond || gaps[6] > 300*time.Millisecond {
-		t.Fatalf("gaps = %v: the wait after a run of 800ms must start again at 20ms, not stay at 600ms", gaps)
+	var waits []string
+	for _, e := range fx.events(t) {
+		if _, wait, ok := strings.Cut(e, "; restart in "); ok {
+			waits = append(waits, wait)
+		}
+	}
+	if !slices.Equal(waits, []string{"20ms", "20ms"}) {
+		t.Fatalf("waits = %q: the wait after a run of 800ms must start again at 20ms, not double to 40ms", waits)
 	}
 }
 

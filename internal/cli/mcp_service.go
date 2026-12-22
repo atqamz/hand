@@ -100,6 +100,13 @@ func mcpPickPort(home string, svc harness.MCPService) (int, error) {
 	return mcpProbePort()
 }
 
+func mcpNextBackoff(last, ran time.Duration) time.Duration {
+	if last == 0 || ran >= 30*mcpBackoff {
+		return mcpBackoff
+	}
+	return min(2*last, 30*mcpBackoff)
+}
+
 func cmdMCPServe(r *runner, args []string) error {
 	fs := flags("mcp _serve")
 	file := fs.String("file", "", "the set file that declares the service")
@@ -189,7 +196,7 @@ func cmdMCPServe(r *runner, args []string) error {
 	if svc.Idle > 0 {
 		go r.mcpIdle(ctx, cancel, st, svc)
 	}
-	backoff, alerted := mcpBackoff, harness.MCPFlapping(harness.MCPRestarts(r.home, name, r.env.Now()), r.env.Now())
+	backoff, alerted := time.Duration(0), harness.MCPFlapping(harness.MCPRestarts(r.home, name, r.env.Now()), r.env.Now())
 	for ctx.Err() == nil {
 		if svc.Port == 0 && !mcpFree(port) {
 			if n, uerr := harness.MCPUsers(ctx, st, port); uerr == nil && n == 0 {
@@ -212,9 +219,7 @@ func cmdMCPServe(r *runner, args []string) error {
 		if ctx.Err() != nil {
 			break
 		}
-		if time.Since(began) >= 30*mcpBackoff {
-			backoff = mcpBackoff
-		}
+		backoff = mcpNextBackoff(backoff, time.Since(began))
 		logf("the server exited (%v); restarting in %s", runErr, backoff)
 		note("service_restarted", fmt.Sprintf("%s exited (%v); restart in %s", shown, runErr, backoff))
 		now := r.env.Now()
@@ -236,7 +241,6 @@ func cmdMCPServe(r *runner, args []string) error {
 		case <-ctx.Done():
 		case <-time.After(backoff):
 		}
-		backoff = min(backoff*2, 30*mcpBackoff)
 	}
 	why := "signal"
 	if errors.Is(context.Cause(ctx), errMCPIdle) {
