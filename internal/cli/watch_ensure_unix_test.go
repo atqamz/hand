@@ -44,3 +44,33 @@ func TestEnsureWatcherUsesTheUserManagerThenFallsBack(t *testing.T) {
 		t.Fatalf("watch.log = %q, want the systemd-run output", b)
 	}
 }
+
+func TestSharedServerUnitSetsTheOOMPolicyAndDropsItWhenRefused(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	runtime, bin := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(runtime, "systemd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runtime, "systemd", "private"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "systemd-run.log")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + log + "\nexit 1\n"
+	if err := fakebin.WriteExecutable(filepath.Join(bin, "systemd-run"), []byte(script)); err != nil {
+		t.Fatal(err)
+	}
+	fx.h.vars["PATH"], fx.h.vars["XDG_RUNTIME_DIR"] = bin+string(os.PathListSeparator)+fx.h.vars["PATH"], runtime
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("start = %d, out %q, err %q", code, out, errOut)
+	}
+	b, _ := os.ReadFile(log)
+	var calls []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.Contains(line, "--unit=secondhand-mcp-") {
+			calls = append(calls, line)
+		}
+	}
+	if len(calls) != 2 || !strings.Contains(calls[0], " -p OOMPolicy=continue ") || calls[1] != strings.Replace(calls[0], " -p OOMPolicy=continue", "", 1) {
+		t.Fatalf("systemd-run calls = %q", calls)
+	}
+}
