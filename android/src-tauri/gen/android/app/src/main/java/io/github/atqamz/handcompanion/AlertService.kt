@@ -162,12 +162,11 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     if (idle.asleep) {
       idle.onAlarm()
     } else {
-      worker.execute {
+      worker.execute { replaced ->
         Core.unwatch()
-        if (Core.wake()) {
-          Core.watch()
-          Core.resume()
-        }
+        if (replaced() || !Core.wake() || replaced()) return@execute
+        Core.watch()
+        if (!replaced()) Core.resume()
       }
     }
   }
@@ -224,8 +223,10 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
   }
 
   private fun awaken() {
-    worker.execute {
-      if (Core.wake()) {
+    worker.execute { replaced ->
+      val woke = Core.wake()
+      if (replaced()) return@execute
+      if (woke) {
         Core.watch()
       } else {
         onMain {
@@ -248,8 +249,9 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
   override fun cancelAlarm() = getSystemService(AlarmManager::class.java).cancel(alarmIntent)
 
   override fun poll() {
-    held {
+    held { replaced ->
       val reached = Core.poll()
+      if (replaced()) return@held
       onMain { idle.onPolled(reached) }
       refreshNotice()
     }
@@ -259,14 +261,14 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
     handler.post { if (current === this) task() }
   }
 
-  private fun held(task: () -> Unit) {
+  private fun held(task: (replaced: () -> Boolean) -> Unit) {
     workLock.acquire(WORK_LOCK_MS)
     try {
-      worker.execute {
+      worker.execute { replaced ->
         try {
-          task()
+          task(replaced)
         } finally {
-          if (workLock.isHeld) workLock.release()
+          if (!replaced() && workLock.isHeld) workLock.release()
         }
       }
     } catch (error: RejectedExecutionException) {

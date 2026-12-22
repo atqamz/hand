@@ -49,16 +49,20 @@ fun noticeLine(hosts: List<HostCheck>, zone: TimeZone = TimeZone.getDefault()): 
   notArriving(hosts, zone) ?: lastChecked(hosts, zone)
 
 class AlertWorker(private val create: () -> ExecutorService = Executors::newSingleThreadExecutor) {
-  private var executor = create()
+  @Volatile private var executor = create()
   private var probe: Future<*>? = null
 
-  fun execute(task: () -> Unit) = executor.execute(task)
+  fun execute(task: (replaced: () -> Boolean) -> Unit) {
+    val own = executor
+    own.execute { task { own !== executor } }
+  }
 
   fun replaceIfStuck(): Boolean {
     val stuck = probe?.isDone == false
     if (stuck) {
-      executor.shutdownNow()
+      val old = executor
       executor = create()
+      old.shutdownNow()
     }
     probe = executor.submit {}
     return stuck
