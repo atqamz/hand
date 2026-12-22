@@ -26,7 +26,7 @@ func recordEvery(root string, every time.Duration) error {
 		}
 		return nil
 	}
-	return writeFile(root, everyPath(root), every.String()+"\n")
+	return writeFile(everyPath(root), every.String()+"\n")
 }
 
 func recordedEvery(root string) time.Duration {

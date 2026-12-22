@@ -740,8 +740,10 @@ func TestCacheFileIsAtomicPrivateAndNameOnly(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(f.root, "models"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.root, "models", "agy.123.tmp"), []byte("left by a crash"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, left := range []string{"agy.123.tmp", ".agy.json-123.tmp"} {
+		if err := os.WriteFile(filepath.Join(f.root, "models", left), []byte("left by a crash"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f.refresh("agy")
 	dir := filepath.Join(f.root, "models")

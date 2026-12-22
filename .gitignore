@@ -18,6 +18,7 @@
 !/install.sh
 !/install.ps1
 !/install_test.go
+!/testsize_test.go
 !/workflows_test.go
 
 # Trees

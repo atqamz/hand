@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/atqamz/hand/internal/fsx"
 )
 
 const (
@@ -75,28 +77,10 @@ func (a *App) savePrefs() {
 	if err != nil {
 		return
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}
-	f, err := os.CreateTemp(dir, ".prefs-*")
-	if err != nil {
-		return
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err := f.Write(raw); err != nil {
-		f.Close()
-		return
-	}
-	if err := f.Chmod(0o600); err != nil {
-		f.Close()
-		return
-	}
-	if err := f.Close(); err != nil {
-		return
-	}
-	_ = os.Rename(name, path)
+	_ = fsx.WriteFile(path, 0o600, func(w io.Writer) error { _, err := w.Write(raw); return err })
 }
 
 func windowSize(storedW, storedH, areaW, areaH int) (int, int) {

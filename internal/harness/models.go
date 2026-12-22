@@ -128,24 +128,7 @@ func store(dir string, l Listing) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, l.Harness+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = fsx.Rename(f.Name(), filepath.Join(dir, l.Harness+".json"))
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-	}
-	return err
+	return fsx.WriteFile(filepath.Join(dir, l.Harness+".json"), 0o600, func(w io.Writer) error { _, err := w.Write(b); return err })
 }
 
 func listingKey(bin string, files []string) string {
@@ -298,9 +281,11 @@ func Refresh(ctx context.Context, name string, env Env, o Options) (Listing, err
 	}
 	defer unlock()
 	for _, d := range []string{dir, gate} {
-		stale, _ := filepath.Glob(filepath.Join(d, name+".*.tmp"))
-		for _, tmp := range stale {
-			_ = os.Remove(tmp)
+		for _, pattern := range []string{name + ".*.tmp", "." + name + ".json-*.tmp"} {
+			stale, _ := filepath.Glob(filepath.Join(d, pattern))
+			for _, tmp := range stale {
+				_ = os.Remove(tmp)
+			}
 		}
 	}
 	if prev, ok := load(name, env); ok && waited {

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/fsx"
 )
 
 func TestALegacyBookmarkStillReadsWhenTheIndexCannotBeWritten(t *testing.T) {
@@ -116,7 +117,7 @@ func TestSkillsSaveSucceedsWhenTheStateFolderCannotBeSynced(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
-	if err := fleet.SyncDir(dir); err == nil {
+	if err := fsx.SyncDir(dir); err == nil {
 		t.Skip("this folder syncs without read access")
 	}
 	if err := skills.Save(map[string]fleet.Managed{"a": {}}); err != nil {
