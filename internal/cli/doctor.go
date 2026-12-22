@@ -241,6 +241,10 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 		return
 	}
 	r.doctorVersion(c)
+	if err := r.strangerRefusal(r.home); err != nil {
+		c.add("build", "fail", err.Error())
+		return
+	}
 	if p, found, _ := fleet.ReadVersion(r.home); found && newerPin(p) {
 		return
 	}

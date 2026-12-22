@@ -49,6 +49,7 @@ type runner struct {
 	env        Env
 	home       string
 	homeErr    error
+	named      string
 	root       string
 	fleet      state.Fleet
 	addrs      sync.Map
@@ -165,7 +166,7 @@ func dispatch(args []string, env Env) error {
 	if !ok {
 		return usageError{fmt.Sprintf("unknown command %q; commands: %s", args[0], names(commands))}
 	}
-	r := &runner{env: env}
+	r := &runner{env: env, named: flagHome}
 	r.caller = callerName(env.command(), args)
 	r.generation = env.Getenv("HAND_GENERATION")
 	if args[0] == "init" {
