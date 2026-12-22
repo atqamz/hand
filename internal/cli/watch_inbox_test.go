@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,5 +142,49 @@ func TestWatcherRetriesWhileAPruneHoldsTheLock(t *testing.T) {
 	w.pruneInbox(context.Background())
 	if _, err := os.Lstat(old); !os.IsNotExist(err) || prunedEvents(t, w) != 1 {
 		t.Fatalf("after release: %v", err)
+	}
+}
+
+func TestWatcherStoppedAfterAPruneMovedFilesKeepsTheNotice(t *testing.T) {
+	for _, tc := range []struct {
+		name, refuse, said string
+		events             int
+	}{
+		{"records it", "", "", 1},
+		{"says why it cannot", `CREATE TRIGGER refuse BEFORE INSERT ON event BEGIN SELECT RAISE(ABORT, 'refused'); END`, "refused", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, out, clock := inboxWatcher(t, `,"inbox":{"keep":"30d"}`)
+			old := oldFile(t, w, "20260901-000000-1.png", 40*24*time.Hour)
+			path := filepath.Join(w.r.home, "hand.db")
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			st, err := state.Open(path, func() time.Time {
+				if _, err := os.Lstat(old); os.IsNotExist(err) {
+					stop()
+				}
+				return clock.Now()
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			w.st = st
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec(tc.refuse); err != nil {
+				t.Fatal(err)
+			}
+			w.pruneInbox(ctx)
+			if ctx.Err() == nil {
+				t.Fatal("the watcher was not stopped")
+			}
+			if n := prunedEvents(t, w); n != tc.events || !strings.Contains(out.String(), tc.said) || (tc.said == "") != (out.Len() == 0) {
+				t.Fatalf("%d events, log %q", n, out.String())
+			}
+		})
 	}
 }

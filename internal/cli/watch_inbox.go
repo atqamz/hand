@@ -30,7 +30,7 @@ func (w *watcher) pruneInbox(ctx context.Context) {
 		return
 	}
 	res, err := w.r.pruneInbox(ctx, w.st, p.Inbox.Keep, false)
-	if errors.Is(err, state.ErrConflict) || ctx.Err() != nil {
+	if errors.Is(err, state.ErrConflict) || ctx.Err() != nil && len(res.Moved) == 0 {
 		return
 	}
 	w.pruned = day
