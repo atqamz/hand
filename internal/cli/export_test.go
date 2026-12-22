@@ -42,7 +42,6 @@ var (
 	AppLink            = appLink
 	AcceptTrust        = acceptTrust
 	PollEvery          = &pollEvery
-	SettleWait         = &settleWait
 	SettleQuiet        = &settleQuiet
 	EscGap             = &escGap
 	SubmitPoll         = &submitPoll
