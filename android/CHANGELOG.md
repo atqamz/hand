@@ -10,6 +10,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - A photo over 10 MiB or 36 megapixels is scaled down on the phone, and its location and other Exif data are removed before it is uploaded.
 - Fixed: a tall video, or a video on a phone held on its side, no longer covers Back or pushes Play and the time off the screen.
 - A decision's answer can carry pictures when the Board supports it, beside the note field.
+- Fixed: a picture between 8 and 10 MiB is shown in Chat and opens. It could be sent but never seen.
 - A multi-choice decision shows checkboxes and sends every chosen option with one note.
 - Fixed: a page opened from a file, a decision or another page is drawn on top, and Back returns in the order of opening. A decision links to its task, a web link that no app on the phone can open says so, and the Release page button no longer closes the app on a phone without a browser.
 - The Old files card lists the files `hand gc` would remove, in groups with those in use unticked, and deletes the ticked ones after a confirmation, when the Board supports it.
@@ -20,6 +21,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - The alert watchdog no longer waits behind a call that hangs inside the app, and the phone shows `Alerts are not arriving` when Android refuses to start the alert service again.
 - Fixed: a stopped alert service no longer restarts the feed, a bind or close that hangs no longer blocks later checks, and short screen cycles no longer put off the alert watchdog.
 - The task screen has no Plan section: a plan is now a delivered file of its task.
+- Fixed: after Show in conversation, Back from a picture or a page returns to where you were in Chat, not to the message the search found.
 - Fixed: the search page shows its messages. Before a search, with no match and for a fleet that is no longer paired, it was blank. A search closes the keyboard, a message stays in reach on a phone on its side, and TalkBack is told when there is no match, the search failed or the fleet is no longer paired.
 - Fixed: a file that cannot be shown says why and what to do: the Board cannot be reached, the file is gone, it cannot be decoded or it is too large. A damaged picture no longer reads as too large.
 

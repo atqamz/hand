@@ -507,6 +507,14 @@ class DocModelTest {
   }
 
   @Test
+  fun aPictureAsLargeAsTheAppMaySendOpens() = runBlocking {
+    val board = DocBoard { sized("image", MAX_UPLOAD_BYTES, "big.png") }
+    val model = model(board, "inbox/big.png", FileSource { _, _ -> byteArrayOf(1) })
+    model.load()
+    assertEquals(DocBody.Image, docBody(model.state.value))
+  }
+
+  @Test
   fun anImageOverTheLimitIsNeverFetched() = runBlocking {
     val asked = AtomicInteger()
     val board = DocBoard { sized("image", IMAGE_LIMIT + 1, "big.png") }

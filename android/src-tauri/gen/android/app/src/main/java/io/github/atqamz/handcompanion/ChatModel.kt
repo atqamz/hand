@@ -143,9 +143,14 @@ data class ChatState(
   val now: Long = 0,
   val history: Boolean = false,
   val focus: String? = null,
+  val jump: Jump? = null,
   val revealMissing: Boolean = false,
   val revealFailed: Boolean = false
 )
+
+class Jump {
+  var done = false
+}
 
 enum class ChatBody {
   Loading,
@@ -1077,7 +1082,7 @@ class ChatModel(
       val found =
         entryPick(displayEntries(held.page, held.older).filter { entryMatches(it.entry, ref, at) }, text)
       if (found != null) {
-        mutableState.update { it.copy(focus = found.key) }
+        mutableState.update { it.copy(focus = found.key, jump = Jump()) }
         return
       }
       val before = held.before

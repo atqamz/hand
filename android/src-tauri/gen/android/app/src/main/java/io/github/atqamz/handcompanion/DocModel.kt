@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 const val DOC_LINES = 500
-const val IMAGE_LIMIT = 8L * 1024 * 1024
+const val IMAGE_LIMIT = MAX_UPLOAD_BYTES
 const val FIND_WINDOWS = 8
 
 @Serializable
