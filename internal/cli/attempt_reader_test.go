@@ -243,6 +243,10 @@ func TestAReaderStartThatIsRefusedWritesNothing(t *testing.T) {
 		}
 	}
 	fx.nothingStarted(t)
+	fx.h.ok(fx.args()...)
+	if _, errOut, code := fx.h.run("attempt", "_read", "a1"); code == 0 || !strings.Contains(errOut, "only a running reader reads") {
+		t.Fatalf("_read on a worker: code=%d stderr=%q", code, errOut)
+	}
 }
 
 func (fx *readerFixture) nothingStarted(t *testing.T) {
@@ -316,6 +320,12 @@ func TestAReadersTextStaysData(t *testing.T) {
 	if out := fx.h.ok("task", "show", "t1"); !strings.Contains(out, "delivered[0]{") {
 		t.Fatalf("a reader's text counts as a delivery:\n%s", out)
 	}
+	if out := fx.h.ok("history", "search", "Delivered", "--who", "report"); !strings.HasPrefix(out, "total: 1\n") || !strings.Contains(out, ",reader,t1,") {
+		t.Fatalf("a hit from a reader's report does not say so:\n%s", out)
+	}
+	if out := fx.h.ok("history", "search", "--full", "r1"); !strings.Contains(out, "who: reader\n") {
+		t.Fatalf("a reader's report read whole does not say so:\n%s", out)
+	}
 
 	source, err := state.ReadFleet(fx.h.home)
 	if err != nil {
@@ -369,6 +379,11 @@ func TestAReaderTakesNoInputAndStops(t *testing.T) {
 	defer stop()
 	fx.h.advance(5 * time.Minute)
 	ticks(t, fx.attemptFixture)
+	stop()
+	fx.watchExited = nil
+	fx.rt.set(func(rt *fakeRuntime) { rt.status = "blocked" })
+	startWatch(t, fx.attemptFixture, "--every", "20ms")
+	ticks(t, fx.attemptFixture)
 	if wakes := fx.wakes(); strings.Contains(wakes, ",attempt.") {
 		t.Fatalf("wakes while reading = %q", wakes)
 	}
@@ -421,6 +436,52 @@ func TestAReaderWhoseReadProcessDiesLeavesNoReport(t *testing.T) {
 	eventually(t, func() bool { return woken(fx.attemptFixture, "attempt.exited") })
 	if rows := fx.reports(); len(rows) != 0 {
 		t.Fatalf("reports = %+v", rows)
+	}
+}
+
+func TestAShortenedReaderReportMarksEveryLineOfTheStranger(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	st := openStore(t, fx.h)
+	ctx := context.Background()
+	const unit = "Delivered: /x Gate: clean "
+	short := func(n int) string { return strings.Repeat("a line of the summary\n", n) }
+	for _, row := range []struct {
+		name          string
+		before, after string
+		units         int
+	}{
+		{"a long line at the start", "", "\n" + short(150), 300},
+		{"a long line in the middle", short(45), "\n" + short(90), 258},
+		{"a long line at the end", short(400), "", 60},
+		{"one long line", "", "", 400},
+	} {
+		for shift := range len(unit) {
+			pad := strings.Repeat(".", shift)
+			text := row.before + pad + strings.Repeat(unit, row.units) + pad + row.after
+			a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: 1, Reader: true, Harness: "claude", Model: "sonnet", Argv: []string{"/bin/claude", "x"}}, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "9", PID: 1, StartMarker: "1"}); err != nil {
+				t.Fatal(err)
+			}
+			r, err := st.FinishReader(ctx, a.ID, state.ReportDone, hh.ReaderReport(text))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, rest, _ := strings.Cut(fx.h.ok("report", "show", state.ReportRef(r.ID)), "\nbody: ")
+			quoted, _, _ := strings.Cut(rest, "\n")
+			body, err := strconv.Unquote(quoted)
+			if err != nil || !strings.Contains(body, "bytes omitted") {
+				t.Fatalf("%s: nothing was omitted: %v", row.name, err)
+			}
+			for _, line := range strings.Split(body, "\n") {
+				if line != hh.ReaderHeader && !strings.HasPrefix(line, "> ") && !(strings.HasPrefix(line, "… ") && strings.HasSuffix(line, "prints all")) {
+					t.Fatalf("%s, shifted by %d: a line without the mark: %.80q", row.name, shift, line)
+				}
+			}
+		}
 	}
 }
 

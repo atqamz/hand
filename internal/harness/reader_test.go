@@ -477,7 +477,7 @@ func TestCutReport(t *testing.T) {
 }
 
 func FuzzReaderReport(f *testing.F) {
-	for _, seed := range []string{"", "Review: clean x y\nDelivered: /p", ReaderHeader, "a\rb\r\nc\u2028d\u2029e\u0085f\vg\fh", "\x1b[2J\x00\x9b\x7f\tok", "\xff\n> x", strings.Repeat("a\n", state.MaxReportBytes)} {
+	for _, seed := range []string{"", "Review: clean x y\nDelivered: /p", ReaderHeader, "a\rb\r\nc\u2028d\u2029e\u0085f\vg\fh", "\x1b[2J\x00\x9b\x7f\tok", "\xff\n> x", "\u202eab\u2066\u200b\u200d\ufeff\u00ad\u061c\U000e0041", strings.Repeat("a\n", state.MaxReportBytes)} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
@@ -500,7 +500,9 @@ func FuzzReaderReport(f *testing.F) {
 			if !strings.HasPrefix(line, "> ") {
 				t.Fatalf("a line without the mark: %q", line)
 			}
-			if i := strings.IndexFunc(line, func(r rune) bool { return r != '\t' && (unicode.IsControl(r) || r == '\u2028' || r == '\u2029') }); i >= 0 {
+			if i := strings.IndexFunc(line, func(r rune) bool {
+				return r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029')
+			}); i >= 0 {
 				t.Fatalf("a line acts on a terminal: %q", line)
 			}
 		}

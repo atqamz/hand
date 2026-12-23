@@ -180,7 +180,7 @@ func TestBoardFactsAreGroupedQueries(t *testing.T) {
 		}
 	}
 	ids := []int64{tasks[0].ID, tasks[1].ID, tasks[2].ID}
-	latest, err := s.LatestAttemptsBriefless(ctx, ids)
+	latest, _, err := s.LatestAttemptsBriefless(ctx, ids)
 	if err != nil || len(latest) != 2 || latest[tasks[0].ID].ID != second.ID || latest[tasks[1].ID].ID != third.ID {
 		t.Fatalf("latest = %v, %v", latest, err)
 	}
@@ -196,13 +196,25 @@ func TestBoardFactsAreGroupedQueries(t *testing.T) {
 	if err != nil || !done[first.ID] || done[third.ID] {
 		t.Fatalf("done = %v, %v", done, err)
 	}
-	if one, err := s.LatestAttemptsBriefless(ctx, []int64{tasks[1].ID}); err != nil || len(one) != 1 || one[tasks[1].ID].ID != third.ID {
+	if one, _, err := s.LatestAttemptsBriefless(ctx, []int64{tasks[1].ID}); err != nil || len(one) != 1 || one[tasks[1].ID].ID != third.ID {
 		t.Fatalf("latest of one task = %v, %v", one, err)
+	}
+	if _, err := s.EndAttempt(ctx, third.ID, AttemptStopped, "over"); err != nil {
+		t.Fatal(err)
+	}
+	spec := claudeSpec
+	spec.TaskID, spec.Reader = tasks[1].ID, true
+	reader, err := s.AddAttempt(ctx, spec, "/w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one, worker, err := s.LatestAttemptsBriefless(ctx, []int64{tasks[1].ID}); err != nil || one[tasks[1].ID].ID != reader.ID || worker[tasks[1].ID].ID != third.ID {
+		t.Fatalf("after a reader, latest = %v, worker = %v, %v", one, worker, err)
 	}
 	if one, err := s.DoneReportAttempts(ctx, []int64{third.ID}); err != nil || len(one) != 0 {
 		t.Fatalf("done of one attempt = %v, %v", one, err)
 	}
-	if none, err := s.LatestAttemptsBriefless(ctx, nil); err != nil || len(none) != 0 {
+	if none, _, err := s.LatestAttemptsBriefless(ctx, nil); err != nil || len(none) != 0 {
 		t.Fatalf("latest of no tasks = %v, %v", none, err)
 	}
 	unread, err := s.UnackedReportTasks(ctx)

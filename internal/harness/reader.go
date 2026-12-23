@@ -209,7 +209,7 @@ func readerResult(line []byte) (ReaderAnswer, bool) {
 
 func ReaderReport(text string) string {
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+		if (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) && r != '\n' && r != '\t' {
 			return utf8.RuneError
 		}
 		return r

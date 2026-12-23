@@ -75,6 +75,20 @@ func TestFinishReaderIsForALocalReaderOnly(t *testing.T) {
 	if got, err := s.Attempt(ctx, a.ID); err != nil || got.Status != AttemptRunning {
 		t.Fatalf("attempt = %+v, %v", got, err)
 	}
+	if _, err := s.EndAttempt(ctx, a.ID, AttemptStopped, "over"); err != nil {
+		t.Fatal(err)
+	}
+	spec.Reader = true
+	reader, err := s.AddAttempt(ctx, spec, "/w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AttemptRunning(ctx, reader.ID, Terminal{ServerGeneration: "g", TerminalID: "u", PaneID: "3", PID: 2, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.FinishReader(ctx, reader.ID, ReportDone, "body"); err != nil || !r.Reader {
+		t.Fatalf("finish a reader = %+v, %v, want a reader's report", r, err)
+	}
 }
 
 func TestAttemptNeedsTheHomesFleet(t *testing.T) {

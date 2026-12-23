@@ -347,23 +347,8 @@ func (b *Board) latestOf(ctx context.Context, tasks []state.Task) (latest, worke
 	for _, t := range tasks {
 		ids = append(ids, t.ID)
 	}
-	if latest, err = b.st.LatestAttemptsBriefless(ctx, ids); err != nil {
+	if latest, worker, err = b.st.LatestAttemptsBriefless(ctx, ids); err != nil {
 		return nil, nil, nil, err
-	}
-	worker = maps.Clone(latest)
-	var read []int64
-	for task, a := range latest {
-		if a.Reader {
-			read = append(read, task)
-			delete(worker, task)
-		}
-	}
-	if len(read) > 0 {
-		behind, err := b.st.LatestWorkerAttemptsBriefless(ctx, read)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		maps.Copy(worker, behind)
 	}
 	ids = ids[:0]
 	for _, a := range worker {

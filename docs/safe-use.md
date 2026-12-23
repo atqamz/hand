@@ -173,7 +173,7 @@ Claude Code may reach the network on its own while it answers (an authenticated 
 
 ## Readers
 
-`hand attempt start --reader --input FILE --prompt-file BRIEF.md tN` is for text that a stranger wrote, such as an issue, a log or a mail ([Reader](vocabulary.md#reader)). Give the files to a reader instead of a worker or the supervisor.
+`hand attempt start --reader --harness claude --model MODEL --input FILE --prompt-file BRIEF.md tN` is for text that a stranger wrote, such as an issue, a log or a mail ([Reader](vocabulary.md#reader)). Give the files to a reader instead of a worker or the supervisor.
 
 A reader is Claude Code with the tools `Read`, `Grep` and `Glob` only, in a folder that holds copies of the files. It gets no permission to skip, no MCP server, no project rules and no worktree, and of the environment only the variables that find your login, your proxy and your certificates. Before each start Hand runs the same Claude Code against a stand-in for the API on this machine and refuses the start when one of the reaches it tries succeeds. Hand writes the report itself and quotes every line of the answer, so a line in it counts as no review, delivery or script.
 
