@@ -425,9 +425,24 @@ func namesDeliverableDir(tok string) bool {
 	return false
 }
 
+func requireOpenTask(tx *sql.Tx, id int64) error {
+	var status string
+	err := tx.QueryRow(`SELECT status FROM task WHERE id = ?`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: task %s", ErrNotFound, TaskRef(id))
+	}
+	if err != nil {
+		return err
+	}
+	if status != StatusInbox && status != StatusActive {
+		return fmt.Errorf("%w: task %s is %s", ErrConflict, TaskRef(id), status)
+	}
+	return nil
+}
+
 func requireDelivery(tx *sql.Tx, id int64) error {
 	var have int
-	if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'task.delivered' AND task_id = ?`, id).Scan(&have); err != nil || have > 0 {
+	if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'task.delivered' AND task_id = ? AND rule != ?`, id, planExportRule).Scan(&have); err != nil || have > 0 {
 		return err
 	}
 	var body string

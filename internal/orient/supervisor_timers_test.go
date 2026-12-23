@@ -352,8 +352,8 @@ func TestOrientMarksAWaitingTaskAndItsTimer(t *testing.T) {
 	for _, want := range []string{
 		"unwatched[1]:\n  - t2\n",
 		"timers[1]{id,due,note}:\n  w1,\"2026-09-29T00:00:00Z\",(waits t1) outside PR\n",
-		"  t1,hand,Review outside PR,none,none (waits until 2026-09-29),none,0\n",
-		"  t2,hand,Write docs,none,none,none,0\n",
+		"  t1,hand,Review outside PR,none (waits until 2026-09-29),none,0\n",
+		"  t2,hand,Write docs,none,none,0\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("orient =\n%s\nmissing %q", out, want)

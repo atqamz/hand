@@ -166,7 +166,7 @@ func TestHTTPClientReadsTheGoldenAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if td.Plan == nil || !strings.Contains(td.Plan.Body, "fix the cookie") || len(td.Attempts) != 1 || td.Attempts[0].State != "running" {
+	if len(td.Attempts) != 1 || td.Attempts[0].State != "running" {
 		t.Fatalf("task = %+v", td)
 	}
 	ad, err := c.Attempt(ctx, fleetID, "a1")

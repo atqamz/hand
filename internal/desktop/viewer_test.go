@@ -449,14 +449,12 @@ func TestTheTaskHeadUsesTheBoardsSlugType(t *testing.T) {
 	app := newApp(t, viewFixture(t))
 	tt := newTester(app)
 	click(t, tt, "Fix login")
-	for _, text := range []string{"hand", "plan p1"} {
-		r, ok := tt.Find(text)
-		if !ok {
-			t.Fatalf("no %q in the task head", text)
-		}
-		if r.H != kit.Meta.Line {
-			t.Errorf("%q is %.0f high, want the Board's 12/18 slug", text, r.H)
-		}
+	r, ok := tt.Find("hand")
+	if !ok {
+		t.Fatal(`no "hand" in the task head`)
+	}
+	if r.H != kit.Meta.Line {
+		t.Errorf(`"hand" is %.0f high, want the Board's 12/18 slug`, r.H)
 	}
 }
 
@@ -687,7 +685,7 @@ func TestTheAsideHoldsItsFourSections(t *testing.T) {
 	tt := newTesterAt(app, 1440, 900)
 	click(t, tt, "Fix login")
 	mustText(t, tt, "Delivered", "Sub-tasks", "Attempts", "Details")
-	mustText(t, tt, "Rotate the docs", "claude sonnet low", "Project", "Plan", "Created")
+	mustText(t, tt, "Rotate the docs", "claude sonnet low", "Project", "Created")
 }
 
 func TestAnOpenViewerFollowsItsTask(t *testing.T) {
@@ -1039,11 +1037,7 @@ func TestBoardTextShowsControlCharacters(t *testing.T) {
 	td.Task.Project = "han\u200Ed"
 	td.Reports = append([]desktop.Report(nil), td.Reports...)
 	td.Reports[0].Summary = "sum\u202Emary"
-	if td.Plan != nil {
-		plan := *td.Plan
-		plan.Body = "plan\u202Ebody"
-		td.Plan = &plan
-	}
+	td.Reports[0].Body = "summary\n\nrest\u202Ebody"
 	td.Delivered = append([]desktop.Deliverable(nil), td.Delivered...)
 	td.Delivered[0].Ref = "https://example.com/\u202Epath"
 	td.Events = append([]desktop.Event(nil), td.Events...)
@@ -1053,7 +1047,7 @@ func TestBoardTextShowsControlCharacters(t *testing.T) {
 	tt := newTesterAt(app, 1100, 1600)
 	click(t, tt, "Fix login")
 	mustText(t, tt, "Fix U+202EloginU+202C", "aU+0000b", "hanU+200Ed", "sumU+202Emary",
-		"planU+202Ebody", "https://example.com/U+202Epath", "xU+2066y")
+		"restU+202Ebody", "https://example.com/U+202Epath", "xU+2066y")
 	mustNotText(t, tt, "Fix \u202Elogin")
 	mustNotText(t, tt, "sum\u202Emary")
 }

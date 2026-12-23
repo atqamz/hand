@@ -411,7 +411,6 @@ func propSeed(t *testing.T, home, dest, id, name string, forms, untouched []stri
 	body, _ := propBoundedPair(all, wantAll, "fixture body", 16384)
 	moveExec(t, tx, `INSERT INTO project(name, repo, created_at, settings) VALUES ('app', ?, ?, ?)`, forms[0]+"/repo", moveAt, string(settings))
 	moveExec(t, tx, `INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'app', ?, ?, 'active', ?, ?)`, title, all, moveAt, moveAt)
-	moveExec(t, tx, `INSERT INTO plan(task_id, revision, body, created_at) VALUES (1, 1, ?, ?)`, all, moveAt)
 	moveExec(t, tx, `INSERT INTO decision(id, task_id, question, status, answer, answered_by, created_at, closed_at) VALUES (1, 1, ?, 'answered', ?, ?, ?, ?)`,
 		"q "+all, all, forms[0]+"/answered", moveAt, moveAt)
 	moveExec(t, tx, `INSERT INTO event(at, kind, task_id, detail) VALUES (?, 'test', 1, ?)`, moveAt, all)
@@ -464,7 +463,6 @@ func propCheckCells(t *testing.T, d propData, id, home, dest string, forms, unto
 		{"project", "name", "app", "settings", string(wantSettings)},
 		{"task", "id", "1", "title", wantTitle},
 		{"task", "id", "1", "goal", wantAll},
-		{"plan", "task_id", "1", "body", wantAll},
 		{"decision", "id", "1", "question", "q " + wantAll},
 		{"decision", "id", "1", "answer", wantAll},
 		{"decision", "id", "1", "answered_by", dest + "/answered"},

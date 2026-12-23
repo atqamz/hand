@@ -178,7 +178,6 @@ func TestFleetExportWritesEveryRecordType(t *testing.T) {
 	h.ok("task", "add", "--goal", "make the export real", "app", "First task")
 	h.ok("task", "add", "--parent", "t1", "app", "Child task")
 	importExec(t, home, `UPDATE task SET former_titles = ? WHERE id = 1`, "Second title\nFirst title")
-	importExec(t, home, `INSERT INTO plan(task_id, revision, body, created_at) VALUES(1, 1, 'plan one', '2026-10-01T00:00:00Z'), (1, 2, 'plan two', '2026-10-01T00:01:00Z')`)
 	importExec(t, home, `INSERT INTO task_file(task_id, name, added_at) VALUES(1, '20261001-000000-1-note.txt', '2026-10-01T00:00:00Z')`)
 	importExec(t, home, `INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, reason, continues, created_at, ended_at, cleaned_at, kept, reader) VALUES
 		(1, 1, 'claude', 'sonnet', 'high', '["claude","--x"]', '/w/t1-a1', 'branch-1', 'exited', 'done', 0, '2026-10-01T00:02:00Z', '2026-10-01T00:03:00Z', '', '', 0),
@@ -214,6 +213,7 @@ func TestFleetExportWritesEveryRecordType(t *testing.T) {
 	importExec(t, home, `INSERT INTO device(name, login, secret_hash, paired_at, phone) VALUES('phone', 'iroh:test', ?, '2026-10-01T00:00:00Z', '')`, secret+strings.Repeat("0", 64-len(secret)))
 	writeImportFile(t, home, "memory/operator.md", "operator memory\n")
 	writeImportFile(t, home, "memory/operator/topic.md", "# topic\n")
+	writeImportFile(t, home, "plans/t1-p1.md", "1. plan\n")
 	writeImportFile(t, home, "reports/t1/report.txt", "report file\n")
 	writeImportFile(t, home, "shots/t1/shot.txt", "shot bytes\x00\x01")
 	writeImportFile(t, home, "inbox/20261001-000000-1-note.txt", "attached\n")
@@ -261,7 +261,7 @@ func TestFleetExportWritesEveryRecordType(t *testing.T) {
 	}
 
 	m := readExportManifest(t, out)
-	if m.Format != 1 {
+	if m.Format != 2 {
 		t.Fatalf("format = %d", m.Format)
 	}
 	if m.HandVersion != cli.Version {
@@ -282,10 +282,10 @@ func TestFleetExportWritesEveryRecordType(t *testing.T) {
 			t.Fatalf("manifest %s count = %d, db has %d", kind, m.Counts[kind], exportTableCount(t, home, table))
 		}
 	}
-	if len(m.Files) != 5 {
-		t.Fatalf("manifest files = %+v, want 5 regular files", m.Files)
+	if len(m.Files) != 6 {
+		t.Fatalf("manifest files = %+v, want 6 regular files", m.Files)
 	}
-	wantPaths := []string{"inbox/20261001-000000-1-note.txt", "memory/operator.md", "memory/operator/topic.md", "reports/t1/report.txt", "shots/t1/shot.txt"}
+	wantPaths := []string{"inbox/20261001-000000-1-note.txt", "memory/operator.md", "memory/operator/topic.md", "plans/t1-p1.md", "reports/t1/report.txt", "shots/t1/shot.txt"}
 	var gotPaths []string
 	for _, f := range m.Files {
 		gotPaths = append(gotPaths, f.Path)
@@ -342,9 +342,6 @@ func TestFleetExportWritesEveryRecordType(t *testing.T) {
 	}
 	if fmt.Sprint(firstTask["former_titles"]) != "[Second title First title]" {
 		t.Fatalf("task t1 former_titles = %v, want newest first [Second title First title]", firstTask["former_titles"])
-	}
-	if fmt.Sprint(firstTask["plans"]) != "[map[body:plan one created_at:2026-10-01T00:00:00Z revision:1] map[body:plan two created_at:2026-10-01T00:01:00Z revision:2]]" {
-		t.Fatalf("task t1 plans = %v", firstTask["plans"])
 	}
 	if fmt.Sprint(firstTask["files"]) != "[map[added_at:2026-10-01T00:00:00Z name:20261001-000000-1-note.txt]]" {
 		t.Fatalf("task t1 files = %v", firstTask["files"])

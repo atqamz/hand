@@ -137,7 +137,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		if err != nil {
 			return nil, err
 		}
-		row := []string{state.TaskRef(t.ID), t.Project, Clip(t.Title, b.TitleBytes), c.plan, c.attempt, c.report, strconv.Itoa(c.open)}
+		row := []string{state.TaskRef(t.ID), t.Project, Clip(t.Title, b.TitleBytes), c.attempt, c.report, strconv.Itoa(c.open)}
 		if activeNested {
 			row = append(row, parentCell(t))
 		}
@@ -242,7 +242,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		om.topics = append(om.topics, []string{t.File, strconv.FormatInt(t.Bytes, 10), Clip(t.Title, b.TitleBytes)})
 	}
 
-	activeFields := []string{"id", "project", "title", "plan", "attempt", "report", "open_decisions"}
+	activeFields := []string{"id", "project", "title", "attempt", "report", "open_decisions"}
 	if activeNested {
 		activeFields = append(activeFields, "parent")
 	}
@@ -341,19 +341,13 @@ func queues(ctx context.Context, st *state.Store, b Budget) (decisionRows [][]st
 }
 
 type cells struct {
-	plan, attempt, report string
-	open                  int
+	attempt, report string
+	open            int
 }
 
 func taskCells(ctx context.Context, st *state.Store, t state.Task, signals map[int64]state.Event, waits map[int64]state.Timer) (cells, error) {
-	c := cells{plan: "none", attempt: "none", report: "none"}
-	p, ok, err := st.CurrentPlan(ctx, t.ID)
-	if err != nil {
-		return c, err
-	}
-	if ok {
-		c.plan = state.PlanRef(p.Revision)
-	}
+	c := cells{attempt: "none", report: "none"}
+	var err error
 	if c.open, err = st.OpenDecisionCount(ctx, t.ID); err != nil {
 		return c, err
 	}
@@ -466,7 +460,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 		if err != nil {
 			return nil, err
 		}
-		taskRows = append(taskRows, []string{state.TaskRef(t.ID), t.Project, Clip(t.Title, b.TitleBytes), t.Status, c.plan, c.attempt, c.report, strconv.Itoa(c.open)})
+		taskRows = append(taskRows, []string{state.TaskRef(t.ID), t.Project, Clip(t.Title, b.TitleBytes), t.Status, c.attempt, c.report, strconv.Itoa(c.open)})
 	}
 	decisionRows, openTotal, reportRows, unacked, err := queues(ctx, st, b)
 	if err != nil {
@@ -509,7 +503,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 		{"open_decisions", []string{"id", "task", "question"}, decisionRows, openTotal, "hand decision list --limit 500"},
 		{"unacked_reports", []string{"id", "attempt", "status", "summary"}, reportRows, unacked, "hand report list --unacked --limit 500"},
 		closable,
-		{"changed", []string{"id", "project", "title", "status", "plan", "attempt", "report", "open_decisions"}, taskRows, touchedTotal, "hand orient"},
+		{"changed", []string{"id", "project", "title", "status", "attempt", "report", "open_decisions"}, taskRows, touchedTotal, "hand orient"},
 		{"events", eventFields, eventRows, eventsTotal, "hand orient"},
 	}
 	for {

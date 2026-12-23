@@ -370,13 +370,6 @@ type Task struct {
 	FinishedAt string `json:"finished_at,omitempty"`
 }
 
-type Plan struct {
-	Ref       string `json:"ref"`
-	Revision  int    `json:"revision"`
-	Body      string `json:"body"`
-	CreatedAt string `json:"created_at"`
-}
-
 type Decision struct {
 	Ref        string `json:"ref"`
 	Task       string `json:"task"`
@@ -428,7 +421,6 @@ type AttemptRow struct {
 type TaskDetail struct {
 	Task          Task          `json:"task"`
 	Pill          string        `json:"pill"`
-	Plan          *Plan         `json:"plan,omitempty"`
 	Delivered     []Deliverable `json:"delivered"`
 	Waits         *Waits        `json:"waits,omitempty"`
 	OpenDecisions []Decision    `json:"open_decisions"`

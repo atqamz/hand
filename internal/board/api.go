@@ -471,13 +471,6 @@ type APITask struct {
 	Parent     string `json:"parent,omitempty"`
 }
 
-type APIPlan struct {
-	Ref       string `json:"ref"`
-	Revision  int    `json:"revision"`
-	Body      string `json:"body"`
-	CreatedAt string `json:"created_at"`
-}
-
 type APIDecision struct {
 	Ref        string `json:"ref"`
 	Task       string `json:"task"`
@@ -524,7 +517,6 @@ type APIEvent struct {
 type APITaskDetail struct {
 	Task          APITask          `json:"task"`
 	Pill          string           `json:"pill"`
-	Plan          *APIPlan         `json:"plan,omitempty"`
 	Delivered     []APIDeliverable `json:"delivered"`
 	Waits         *APIWaits        `json:"waits,omitempty"`
 	OpenDecisions []APIDecision    `json:"open_decisions"`
@@ -2368,10 +2360,6 @@ func (b *Board) apiTaskData(ctx context.Context, id int64) (APITaskDetail, error
 		MoreReports:   v.MoreReports,
 		MoreEvents:    v.MoreEvents,
 	}
-	if v.Card.Plan != nil {
-		p := apiPlan(*v.Card.Plan)
-		out.Plan = &p
-	}
 	if v.Card.Waits != nil {
 		w := apiWaits(*v.Card.Waits)
 		out.Waits = &w
@@ -2908,10 +2896,6 @@ func apiEvent(e state.Event) APIEvent {
 		out.Task = state.TaskRef(e.TaskID)
 	}
 	return out
-}
-
-func apiPlan(p state.Plan) APIPlan {
-	return APIPlan{Ref: state.PlanRef(p.Revision), Revision: p.Revision, Body: p.Body, CreatedAt: p.CreatedAt}
 }
 
 func apiDeliverable(d Deliverable) APIDeliverable {

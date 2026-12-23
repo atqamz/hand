@@ -408,7 +408,7 @@ Board gets no picture control and no `attachments` field.
 
 `TaskScreen` reads `GET /api/v1/task/{tN}` once when it opens, with the envelope's cursor on later
 reads, and shows the Board's phone column: the open decisions and unread reports waiting on the
-task first, then Delivered, Sub-tasks, Plan, Reports, Decisions, Attempts and Events. A section the
+task first, then Delivered, Sub-tasks, Reports, Decisions, Attempts and Events. A section the
 answer leaves empty has no heading. The head shows the task's title, its `status` word with `pill`'s
 tone, and the project, parent, waits and updated time; `goal` is lead text, not a section. A report card shows its ref, summary, "from aN", state and time,
 and **Mark read** until `acked_at` is set, when it reads "read by …" from the `ReportDetail` the

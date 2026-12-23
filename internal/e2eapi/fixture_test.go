@@ -40,8 +40,13 @@ func fixture(t *testing.T, b *box) made {
 	ok(t, b.hand(t, "task", "add", "--goal", "Let an operator download every task as CSV.", "beta", "Add a CSV export"), "hand task add t2")
 	ok(t, b.hand(t, "task", "add", "--goal", "Describe the install steps.", "alpha", "Update the README"), "hand task add t3")
 	ok(t, b.hand(t, "task", "start", "t2"), "hand task start t2")
-	ok(t, b.hand(t, "plan", "set", "--body", "1. Add the endpoint.\n2. Add the button.\n", "t2"), "hand plan set t2")
 	ok(t, b.handWith(t, handOpts{input: "Which delimiter should the CSV export use?\n\n1. Comma — what most tools expect\n2. Semicolon — what spreadsheet locales in Europe expect\n3. Other\n"}, "decision", "ask", "--file", "-", "t2"), "hand decision ask t2")
+	plans := filepath.Join(b.fleet, "plans")
+	if err := os.MkdirAll(plans, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(plans, "csv-export.md"), "1. Add the endpoint.\n2. Add the button.\n")
+	ok(t, b.hand(t, "task", "deliver", "t2", filepath.Join(plans, "csv-export.md")), "hand task deliver t2 plan")
 	ok(t, b.hand(t, "task", "deliver", "t2", filepath.Join(docs, "export-notes.md")), "hand task deliver t2")
 	return made{id: init.fields["id"], init: init}
 }

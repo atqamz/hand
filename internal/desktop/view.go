@@ -869,7 +869,7 @@ func (a *App) markdownRefs(c *ui.Context, src string) {
 	a.markdownOf(c, a.linkedRefs(src), nil)
 }
 
-// markdownCopy renders a plan or a report body in the Board's Copy type:
+// markdownCopy renders a body, such as a report's, in the Board's Copy type:
 // 15px on a 24px line, filling its card.
 func (a *App) markdownCopy(c *ui.Context, src string) {
 	a.markdownAt(c, src, &markdown.Theme{

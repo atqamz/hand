@@ -56,7 +56,7 @@ func seedFinishedTasks(t *testing.T, db *sql.DB, taskList []finishedPropTask) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, table := range []string{"event", "report", "attempt", "decision", "plan", "task"} {
+	for _, table := range []string{"event", "report", "attempt", "decision", "task"} {
 		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
 			t.Fatal(err)
 		}

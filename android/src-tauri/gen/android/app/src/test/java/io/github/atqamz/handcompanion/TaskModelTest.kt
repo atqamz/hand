@@ -43,8 +43,7 @@ private fun detail(
   goal: String = "",
   open: Boolean = true,
   acked: Boolean = false,
-  children: Boolean = false,
-  plan: Boolean = true
+  children: Boolean = false
 ): String {
   val task =
     """{"ref":"t40","title":"Pin the luvus version in CI",""" +
@@ -53,16 +52,11 @@ private fun detail(
       """"updated_at":"2026-11-11T11:52:00Z"""" +
       (if (parent.isEmpty()) "" else ""","parent":"$parent"""") +
       "}"
-  val planJson =
-    if (plan)
-      """"plan":{"ref":"p2","revision":2,"body":"Pin luvus in ci.yaml and fail when the pins differ.","created_at":"2026-11-11T10:00:00Z"},"""
-    else ""
   val kids =
     if (children)
       """"children":[{"ref":"t42","title":"Bisect the arm64 failure","state":"idle","status":"inbox","parent":"t40"}]"""
     else ""
   return """{"task":$task,"pill":"running",""" +
-    planJson +
     """"delivered":[{"ref":"https://github.com/atqamz/hand/pull/1241","kind":"PR"},""" +
     """{"ref":"plan-t40.md","kind":"file","href":"/doc/plan-t40.md"}],""" +
     """"open_decisions":[${if (open) decision() else ""}],""" +
@@ -185,7 +179,6 @@ class TaskModelTest {
     assertEquals(2, detail.delivered.size)
     assertEquals("PR", detail.delivered.first().kind)
     assertEquals("/doc/plan-t40.md", detail.delivered.last().href)
-    assertEquals(2, detail.plan?.revision)
     assertEquals(listOf("d12"), detail.openDecisions.map { it.ref })
     assertEquals(listOf("r90"), detail.unread.map { it.ref })
     assertEquals(listOf("r90"), detail.reports.map { it.ref })
@@ -200,10 +193,9 @@ class TaskModelTest {
 
   @Test
   fun aSectionTheAnswerLeavesEmptyStaysAbsent() = runBlocking {
-    val task = model(TaskBoard(detailAnswer = { answer(detail(open = false, plan = false, children = false)) }))
+    val task = model(TaskBoard(detailAnswer = { answer(detail(open = false, children = false)) }))
     task.load()
     val detail = task.state.value.detail ?: error("no detail")
-    assertNull(detail.plan)
     assertTrue(detail.openDecisions.isEmpty())
     assertTrue(detail.unread.isEmpty())
     assertTrue(detail.children.isEmpty())

@@ -40,14 +40,17 @@ func asOldSchema(t *testing.T, home string, version int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drops := []string{`DROP TABLE cache`, `DROP TABLE cache_attempt`, `DROP TABLE outbox`, `DROP TABLE order_done`, `DROP TABLE start_order`}
+	undo := []string{`CREATE TABLE plan (task_id INTEGER NOT NULL REFERENCES task(id), revision INTEGER NOT NULL CHECK (revision >= 1), body TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, revision)) STRICT`}
+	if version < 43 {
+		undo = append(undo, `DROP TABLE cache`, `DROP TABLE cache_attempt`, `DROP TABLE outbox`, `DROP TABLE order_done`, `DROP TABLE start_order`)
+	}
 	if version < 42 {
-		drops = append(drops, `DROP INDEX event_task`)
+		undo = append(undo, `DROP INDEX event_task`)
 	}
 	if version < 44 {
-		drops = append(drops, `ALTER TABLE attempt DROP COLUMN reader`)
+		undo = append(undo, `ALTER TABLE attempt DROP COLUMN reader`)
 	}
-	for _, q := range append(drops, fmt.Sprintf(`PRAGMA user_version = %d`, version)) {
+	for _, q := range append(undo, fmt.Sprintf(`PRAGMA user_version = %d`, version)) {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}

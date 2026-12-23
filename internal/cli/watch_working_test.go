@@ -126,13 +126,13 @@ func TestOrientShowsRunningAfterTheMoveOutOfQuiet(t *testing.T) {
 		t.Fatalf("orient has no row for t1:\n%s", doc)
 		return ""
 	}
-	if got := cell(); got != "  t1,hand,resume,none,a1 running quiet,none,0" {
+	if got := cell(); got != "  t1,hand,resume,a1 running quiet,none,0" {
 		t.Fatalf("orient before the move = %q", got)
 	}
 	if err := w.observe(ctx, luvus.Client{}, a, "working"); err != nil {
 		t.Fatal(err)
 	}
-	if got := cell(); got != "  t1,hand,resume,none,a1 running,none,0" {
+	if got := cell(); got != "  t1,hand,resume,a1 running,none,0" {
 		t.Fatalf("orient after the move = %q", got)
 	}
 }

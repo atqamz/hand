@@ -235,7 +235,7 @@ func boardChecks(t *testing.T, b *box, m made) {
 	check(t, strings.Contains(projects, `"alpha"`) && strings.Contains(projects, `"beta"`), "the project list holds both projects")
 	task := dataOf(t, host.get(t, fb.api("/task/t2")), "/api/v1/task/t2")
 	equal(t, str(at(task, "task.title")), "Add a CSV export", "the task detail names the task")
-	check(t, strings.Contains(str(at(task, "plan")), "Add the endpoint"), "the task detail holds the plan")
+	check(t, strings.Contains(host.get(t, fb.api("/task/t2")).body, "plans/csv-export.md"), "the task detail links the delivered plan")
 	check(t, strings.Contains(host.get(t, fb.api("/task/t2")).body, "docs/export-notes.md"), "the task detail links the delivered file")
 	decision := dataOf(t, host.get(t, fb.api("/decision/d1")), "/api/v1/decision/d1")
 	check(t, strings.Contains(str(at(decision, "decision.question")), "Which delimiter should the CSV export use?"), "the decision detail holds the question")

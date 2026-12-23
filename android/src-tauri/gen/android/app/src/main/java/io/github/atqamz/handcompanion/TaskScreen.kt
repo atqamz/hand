@@ -189,18 +189,6 @@ internal fun Delivered(deliverable: TaskDeliverable, fleet: String, onTarget: (T
 }
 
 @Composable
-private fun PlanCard(plan: TaskPlan) {
-  Column(
-    Modifier.fillMaxWidth()
-      .padding(horizontal = 16.dp)
-      .background(LocalHand.current.panel, MaterialTheme.shapes.large)
-      .padding(12.dp)
-  ) {
-    Text(plan.body, style = type.bodyMedium)
-  }
-}
-
-@Composable
 internal fun ReportCard(
   report: TaskReport,
   marking: Boolean,
@@ -378,10 +366,6 @@ private fun TaskContent(
     if (detail.children.isNotEmpty()) {
       item(key = "children-head") { SectionHead("Sub-tasks") }
       items(detail.children, key = { "child:${it.ref}" }) { ChildRow(it, onTarget) }
-    }
-    detail.plan?.let { plan ->
-      item(key = "plan-head") { SectionHead("Plan") }
-      item(key = "plan") { PlanCard(plan) }
     }
     if (detail.reports.isNotEmpty()) {
       item(key = "reports-head") { SectionHead("Reports") }

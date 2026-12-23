@@ -665,3 +665,21 @@ func TestTaskEditRefusals(t *testing.T) {
 		t.Fatalf("refusals changed t1: %q", show)
 	}
 }
+
+func TestTaskShowBoundsItsGoal(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	goal := strings.Repeat(strings.Repeat("g", 99)+"\n", 100)
+	h.ok("task", "add", "--goal", goal, "hand", "Fix login")
+	cut := field(h.ok("task", "show", "t1"), "goal")
+	if !strings.Contains(cut, "bytes omitted") || !strings.Contains(cut, "task show --full t1") || len(cut) > 4<<10+200 {
+		t.Fatalf("%d bytes, %q", len(cut), cut[max(0, len(cut)-120):])
+	}
+	if got := field(h.ok("task", "show", "--full", "t1"), "goal"); got != goal {
+		t.Fatalf("--full: %d bytes, want %d", len(got), len(goal))
+	}
+	h.name = "hand-foo"
+	if named := field(h.ok("task", "show", "t1"), "goal"); !strings.Contains(named, "`hand-foo task show --full t1`") {
+		t.Fatalf("note does not name the invoked binary: %q", named[max(0, len(named)-120):])
+	}
+}

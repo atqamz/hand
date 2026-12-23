@@ -96,7 +96,6 @@ func seedMoveFleet(t *testing.T, home, id string) {
 	moveExec(t, db, `INSERT INTO project(name, repo, created_at, settings) VALUES ('app', ?, ?, ?)`, old+"/repo", moveAt, string(settings))
 	moveExec(t, db, `INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'app', ?, ?, 'active', ?, ?)`,
 		"Move "+old, "See "+old+"/a. Keep "+old+"x, pre"+old+", and "+tilde+"/ok", moveAt, moveAt)
-	moveExec(t, db, `INSERT INTO plan(task_id, revision, body, created_at) VALUES (1, 1, ?, ?)`, "plan at "+old+"/p, done", moveAt)
 	moveExec(t, db, `INSERT INTO decision(id, task_id, question, status, answer, answered_by, created_at, closed_at) VALUES (1, 1, ?, 'answered', ?, ?, ?, ?)`,
 		"q "+old+"?", "a "+tilde+"/x and "+old, tilde, moveAt, moveAt)
 	moveExec(t, db, `INSERT INTO event(at, kind, task_id, detail) VALUES (?, 'test', 1, ?)`, moveAt, "e "+old+"/reports/t1/x.md. "+tilde)
@@ -159,9 +158,9 @@ func TestFleetMoveDryRunListsEveryCellAndWritesNothing(t *testing.T) {
 		"id: " + id,
 		"from: " + toon.Value(home),
 		"to: " + toon.Value(dest),
-		"absolute: 15",
+		"absolute: 14",
 		"tilde: 7",
-		"cells[17]{table,column,ref,absolute,tilde}:",
+		"cells[16]{table,column,ref,absolute,tilde}:",
 		"attempt,argv,a1,1,1",
 		"attempt,screen,a1,0,1",
 		"decision,answer,d1,1,1",
@@ -209,7 +208,7 @@ func TestFleetMoveRewritesTheDatabaseThenMovesTheFolder(t *testing.T) {
 		"move: moved",
 		"from: " + toon.Value(home),
 		"to: " + toon.Value(dest),
-		"before,15,7,17",
+		"before,14,7,16",
 		"after,0,0,0",
 		"verification: 0",
 		"foreign_key_check: 0",
@@ -856,7 +855,7 @@ func TestFleetMoveRequiresFromWhenNoHomeIsRecorded(t *testing.T) {
 		t.Fatalf("move without --from: code=%d stderr=%q", code, errOut)
 	}
 	out := h.ok("fleet", "move", "--dry-run", "--from", home, dest)
-	if !strings.Contains(out, "move: dry-run") || !strings.Contains(out, "verification: 0") || !strings.Contains(out, "cells[16]") {
+	if !strings.Contains(out, "move: dry-run") || !strings.Contains(out, "verification: 0") || !strings.Contains(out, "cells[15]") {
 		t.Fatalf("dry run with --from = %q", out)
 	}
 }
@@ -866,7 +865,7 @@ func TestFleetMoveToADirectChildOfHomeKeepsTheShorthand(t *testing.T) {
 	seedMoveFleet(t, home, id)
 	dest := filepath.Join(filepath.Dir(home), "hand-renamed")
 	out := h.ok("fleet", "move", "--yes", dest)
-	if !strings.Contains(out, "move: moved") || !strings.Contains(out, "before,15,7,17") || !strings.Contains(out, "verification: 0") {
+	if !strings.Contains(out, "move: moved") || !strings.Contains(out, "before,14,7,16") || !strings.Contains(out, "verification: 0") {
 		t.Fatalf("move = %q", out)
 	}
 	db := openMoveDB(t, dest)
@@ -907,7 +906,7 @@ func TestFleetMoveToASameBasenameUnderHomeRewritesToTheAbsoluteDestination(t *te
 		t.Fatal(err)
 	}
 	dry := h.ok("fleet", "move", "--dry-run", dest)
-	for _, want := range []string{"tilde: 7", "verification: 0", "cells[17]"} {
+	for _, want := range []string{"tilde: 7", "verification: 0", "cells[16]"} {
 		if !strings.Contains(dry, want) {
 			t.Fatalf("dry run missing %q:\n%s", want, dry)
 		}

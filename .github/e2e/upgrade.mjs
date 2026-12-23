@@ -64,6 +64,14 @@ async function installCandidate(box, srv) {
   return { version, commit: commit(), schema, sha: sha256(path.join(dir, `hand${exe}`)) };
 }
 
+async function planBody(box, id, shown) {
+  if (shown.fields.plan !== undefined) {
+    return shown.fields.plan === 'none' ? '' : toon((await ok(await box.hand(['plan', 'show', id]), `hand plan show ${id}`)).out).fields.body;
+  }
+  const file = (shown.tables.delivered ?? []).map((d) => d.ref).find((ref) => path.basename(path.dirname(ref)) === 'plans' && path.basename(ref).startsWith(`${id}-p`));
+  return file ? fs.readFileSync(file, 'utf8').replace(/\n+$/, '') : '';
+}
+
 async function snapshot(box) {
   const attempts = toon((await ok(await box.hand(['attempt', 'list']), 'hand attempt list')).out).tables.attempts.map((a) => [a.id, a.task, a.harness, a.model, a.status]);
   const reports = [];
@@ -76,8 +84,7 @@ async function snapshot(box) {
   for (const t of list) {
     const shown = toon((await ok(await box.hand(['task', 'show', t.id]), `hand task show ${t.id}`)).out);
     const f = shown.fields;
-    const plan = f.plan === 'none' ? '' : toon((await ok(await box.hand(['plan', 'show', t.id]), `hand plan show ${t.id}`)).out).fields.body;
-    tasks[t.id] = [f.project, f.title, f.status, f.goal, f.plan, plan, f.attempt, f.report, shown.tables.decisions.map((d) => [d.id, d.status, d.question])];
+    tasks[t.id] = [f.project, f.title, f.status, f.goal, await planBody(box, t.id, shown), f.attempt, f.report, shown.tables.decisions.map((d) => [d.id, d.status, d.question])];
   }
   const decisions = [];
   for (const d of toon((await ok(await box.hand(['decision', 'list', '--all']), 'hand decision list')).out).tables.decisions) {

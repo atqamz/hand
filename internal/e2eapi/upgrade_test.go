@@ -156,11 +156,7 @@ func snapshot(t *testing.T, b *box) snap {
 	for _, task := range toon(ok(t, b.hand(t, "task", "list", "--status", "inbox,active,done,abandoned"), "hand task list").out).tables["tasks"] {
 		shown := toon(ok(t, b.hand(t, "task", "show", task["id"]), "hand task show "+task["id"]).out)
 		f := shown.fields
-		plan := ""
-		if f["plan"] != "none" {
-			plan = toon(ok(t, b.hand(t, "plan", "show", task["id"]), "hand plan show "+task["id"]).out).fields["body"]
-		}
-		row := []string{task["id"], f["project"], f["title"], f["status"], f["goal"], f["plan"], plan, f["attempt"], f["report"]}
+		row := []string{task["id"], f["project"], f["title"], f["status"], f["goal"], planBody(t, b, task["id"], shown), f["attempt"], f["report"]}
 		for _, d := range shown.tables["decisions"] {
 			row = append(row, d["id"]+"|"+d["status"]+"|"+d["question"])
 		}
@@ -174,6 +170,27 @@ func snapshot(t *testing.T, b *box) snap {
 	s.counts = orient.fields["tasks"]
 	s.cursor, _ = strconv.Atoi(orient.fields["cursor"])
 	return s
+}
+
+func planBody(t *testing.T, b *box, id string, shown toonDoc) string {
+	t.Helper()
+	if rev, old := shown.fields["plan"]; old {
+		if rev == "none" {
+			return ""
+		}
+		return toon(ok(t, b.hand(t, "plan", "show", id), "hand plan show "+id).out).fields["body"]
+	}
+	for _, d := range shown.tables["delivered"] {
+		if filepath.Base(filepath.Dir(d["ref"])) != "plans" || !strings.HasPrefix(filepath.Base(d["ref"]), id+"-p") {
+			continue
+		}
+		body, err := os.ReadFile(d["ref"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimRight(string(body), "\n")
+	}
+	return ""
 }
 
 func seed(t *testing.T, b *box, label string, withReport bool, pinned string) string {

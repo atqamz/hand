@@ -69,11 +69,14 @@ var runnerCacheSchema string
 //go:embed attempt_reader.sql
 var attemptReaderSchema string
 
-var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema, attemptReaderSchema}
+//go:embed plan_drop.sql
+var planDropSchema string
+
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema, attemptReaderSchema, planDropSchema}
 
 const MinSchemaVersion = 28
 
-const SchemaVersion = 44
+const SchemaVersion = 45
 
 const lastMigrating = "0.16.0"
 
@@ -172,7 +175,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := migrateTx(tx); err != nil {
+	if err := migrateTx(tx, s.home, s.stamp()); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
@@ -183,7 +186,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	return err
 }
 
-func migrateTx(tx *sql.Tx) error {
+func migrateTx(tx *sql.Tx, home, now string) error {
 	var v int
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
@@ -202,8 +205,13 @@ func migrateTx(tx *sql.Tx) error {
 		}
 		v = MinSchemaVersion
 	}
-	for _, m := range migrations[v-MinSchemaVersion : SchemaVersion-MinSchemaVersion] {
-		if _, err := tx.Exec(m); err != nil {
+	for ; v < SchemaVersion; v++ {
+		if v == lastPlanSchema {
+			if err := exportPlans(tx, home, now); err != nil {
+				return fmt.Errorf("could not write the plans of %s to files, so its state is unchanged: %w", home, err)
+			}
+		}
+		if _, err := tx.Exec(migrations[v-MinSchemaVersion]); err != nil {
 			return err
 		}
 	}

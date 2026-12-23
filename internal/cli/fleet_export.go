@@ -18,9 +18,9 @@ import (
 	"github.com/atqamz/hand/internal/toon"
 )
 
-const exportFormatVersion = 1
+const exportFormatVersion = 2
 
-var exportPlainDirs = []string{"memory", "reports", "shots", "inbox"}
+var exportPlainDirs = []string{"memory", "plans", "reports", "shots", "inbox"}
 
 var exportRecordFiles = []string{"tasks.jsonl", "attempts.jsonl", "decisions.jsonl", "reports.jsonl", "messages.jsonl", "replies.jsonl", "timers.jsonl", "events.jsonl"}
 
@@ -53,7 +53,7 @@ func init() {
 func cmdFleetExport(r *runner, args []string) error {
 	set := flags("fleet export")
 	out := set.String("out", "", "new or empty directory to write the export into")
-	withFiles := set.Bool("with-files", false, "copy memory/, reports/, shots/ and inbox/ files into the export")
+	withFiles := set.Bool("with-files", false, "copy memory/, plans/, reports/, shots/ and inbox/ files into the export")
 	pos, err := parseArgs(set, args)
 	if err != nil {
 		return err

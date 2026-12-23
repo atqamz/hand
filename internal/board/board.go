@@ -110,7 +110,6 @@ type Board struct {
 
 type card struct {
 	Task      state.Task
-	Plan      *state.Plan
 	Attempts  []state.Attempt
 	Report    *state.Report
 	Decisions []state.Decision
@@ -373,13 +372,7 @@ func pathID(r *http.Request, prefix string) (int64, error) {
 
 func (b *Board) card(ctx context.Context, t state.Task, attempts int) (card, error) {
 	c := card{Task: t}
-	p, ok, err := b.st.CurrentPlan(ctx, t.ID)
-	if err != nil {
-		return c, err
-	}
-	if ok {
-		c.Plan = &p
-	}
+	var err error
 	if c.Attempts, err = b.st.Attempts(ctx, t.ID, attempts); err != nil {
 		return c, err
 	}

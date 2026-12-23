@@ -819,7 +819,7 @@ func TestTasksOpenTheirDetail(t *testing.T) {
 	showTasks(t, tt)
 	mustText(t, tt, "Tasks", "Fix login", "Write docs", "Active", "Inbox")
 	click(t, tt, "Fix login")
-	mustText(t, tt, "Fleets / golden / t1", "1.", "reproduce", "plan p1", "Cookie fixed",
+	mustText(t, tt, "Fleets / golden / t1", "Cookie fixed",
 		"Keep the old cookie name?", "a1")
 	click(t, tt, "Close the viewer")
 	mustText(t, tt, "Write docs")
@@ -1071,7 +1071,7 @@ func TestBackFromAttemptRestoresTheTask(t *testing.T) {
 	if app.Screen != desktop.TaskScreen || app.Ref != "t1" {
 		t.Fatalf("Back left %v %q, want the task t1", app.Screen, app.Ref)
 	}
-	mustText(t, tt, "plan p1")
+	mustText(t, tt, "Events")
 	mustNotText(t, tt, "The board could not be read")
 	click(t, tt, "Close the viewer")
 	mustText(t, tt, "Write docs")
@@ -1084,7 +1084,7 @@ func TestBackFromTheDecisionTaskReturnsToTheDecision(t *testing.T) {
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Open d1")
 	click(t, tt, "for Fix login")
-	mustText(t, tt, "plan p1")
+	mustText(t, tt, "Events")
 	click(t, tt, "Back")
 	if app.Screen != desktop.DecisionScreen || app.Ref != "d1" {
 		t.Fatalf("Back left %v %q, want the decision d1", app.Screen, app.Ref)
@@ -1109,7 +1109,7 @@ func TestBackFromAReportReturnsToTheTask(t *testing.T) {
 	if app.Screen != desktop.TaskScreen || app.Ref != "t1" {
 		t.Fatalf("Back left %v %q, want the task t1", app.Screen, app.Ref)
 	}
-	mustText(t, tt, "plan p1")
+	mustText(t, tt, "Events")
 	mustNotText(t, tt, "The board could not be read")
 }
 
@@ -1125,7 +1125,7 @@ func TestBackFromATaskDecisionReturnsToTheTask(t *testing.T) {
 	if app.Screen != desktop.TaskScreen || app.Ref != "t1" {
 		t.Fatalf("Back left %v %q, want the task t1", app.Screen, app.Ref)
 	}
-	mustText(t, tt, "plan p1")
+	mustText(t, tt, "Events")
 	mustNotText(t, tt, "The board could not be read")
 }
 
