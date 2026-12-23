@@ -140,7 +140,9 @@ func SentPicture(c *ui.Context, k Colors, key string, img ui.ImageSource, name s
 	return el.Clicked()
 }
 
-func DropVeil(c *ui.Context, k Colors) {
+const DropNote = "Each file is copied to this fleet's inbox/, up to 10 MiB. Folders: paste their path."
+
+func DropVeil(c *ui.Context, k Colors, note string) {
 	gw, _ := c.MeasureText(1e6, ui.Span{Text: strings.Repeat("0", dropChars), Size: Meta.Size})
 	ui.Column(c).Absolute().Top(Space8).Left(Space8).Right(Space8).Bottom(Space8).Padding(Space24).Gap(Space6).
 		Justify(ui.Center).AlignItems(ui.Center).Radius(RadiusLG).Border(2, k.Accent).BorderStyle(ui.BorderDashed).
@@ -149,7 +151,8 @@ func DropVeil(c *ui.Context, k Colors) {
 			ui.Icon(c, Icon("attach")).TextColor(k.Accent)
 			ui.Text(c, "Drop to attach").FontSize(Message.Size).Bold().TextColor(k.Accent).SingleLine()
 		})
-		ui.Text(c, "Each file is copied to this fleet's inbox/, up to 10 MiB. Folders: paste their path.").
-			FontSize(Meta.Size).TextColor(k.Muted).TextAlign(ui.Center).MaxWidth(gw)
+		if note != "" {
+			ui.Text(c, note).FontSize(Meta.Size).TextColor(k.Muted).TextAlign(ui.Center).MaxWidth(gw)
+		}
 	})
 }

@@ -110,9 +110,16 @@ func (a *App) viewerBody(c *ui.Context, k kit.Colors, p palette) {
 			a.readingPage(c, p)
 			return
 		}
-		a.pageScroll(c, func() {
-			a.actionCard(c, p)
-			a.decisionPage(c, k, p)
+		page := ui.Column(c).Grow(1).MinHeight(0)
+		veil := a.answerTarget(c, page, a.Decision)
+		page.Children(func() {
+			a.pageScroll(c, func() {
+				a.actionCard(c, p)
+				a.decisionPage(c, k, p)
+			})
+			if veil {
+				kit.DropVeil(c, k, "")
+			}
 		})
 	}
 }

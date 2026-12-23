@@ -35,6 +35,7 @@ func (a *App) resetAnswer(ref string) {
 	a.answerRef, a.AnswerChoice, a.AnswerNote = ref, "", ""
 	a.AnswerChoices = nil
 	a.answerPics, a.answerSay, a.answerWhy = nil, "", ""
+	a.answerChecking = 0
 	a.answerGen++
 }
 
@@ -62,11 +63,45 @@ func (a *App) answerPicNames() (names []string, busy, failed bool) {
 }
 
 func (a *App) PickAnswerPictures() {
-	if a.Pick == nil || !a.canAttach() || a.Busy {
+	if a.Pick == nil || !a.canAttach() || a.locked() {
 		return
 	}
-	gen, fleet, ref, pick, model := a.answerGen, a.Fleet.ID, a.answerRefOpen(), a.Pick, a.Model
+	pick := a.Pick
+	a.checkedAnswerPictures(0, nil, func() func() {
+		paths := pick()
+		return func() { a.AttachAnswer(paths...) }
+	})
+}
+
+type answerTake struct {
+	title  string
+	attach func()
+}
+
+func (a *App) takeAnswerPictures(takes ...answerTake) {
+	if len(takes) == 0 || !a.canAttach() || a.locked() {
+		return
+	}
+	lost := func() {
+		for _, t := range takes {
+			a.chipSeq++
+			a.answerPics = append(a.answerPics, chip{id: a.chipSeq, state: chipFailed, title: t.title, err: answerUnchecked,
+				retry: true, again: func() { a.takeAnswerPictures(t) }})
+		}
+	}
+	a.checkedAnswerPictures(len(takes), lost, func() func() {
+		return func() {
+			for _, t := range takes {
+				t.attach()
+			}
+		}
+	})
+}
+
+func (a *App) checkedAnswerPictures(held int, lost func(), pick func() func()) {
+	gen, fleet, ref, model := a.answerGen, a.Fleet.ID, a.answerRefOpen(), a.Model
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
+	a.answerChecking += held
 	a.offload(func() func() {
 		defer cancel()
 		features, err := model.Features(ctx, fleet)
@@ -77,18 +112,52 @@ func (a *App) PickAnswerPictures() {
 			}
 			return func() {
 				if gen == a.answerGen {
-					a.answerSay, a.answerWhy = say, say
+					a.answerChecking -= held
+					a.answerSay = say
+					if err != nil && lost != nil {
+						lost()
+					} else {
+						a.answerWhy = say
+					}
 				}
 			}
 		}
-		paths := pick()
+		attach := pick()
 		return func() {
-			if gen == a.answerGen && fleet == a.Fleet.ID && ref == a.answerRefOpen() {
+			if gen != a.answerGen {
+				return
+			}
+			a.answerChecking -= held
+			if fleet == a.Fleet.ID && ref == a.answerRefOpen() {
 				a.answerWhy = ""
-				a.AttachAnswer(paths...)
+				attach()
 			}
 		}
 	})
+}
+
+func (a *App) pasteAnswerImage(clip ui.Services) bool {
+	b := clipPicture(clip)
+	if b == nil {
+		return false
+	}
+	a.takeAnswerPictures(answerTake{pasteName, func() { a.AttachAnswerBytes(b) }})
+	return true
+}
+
+func (a *App) answerTarget(c *ui.Context, el ui.Element, d DecisionDetail) (veil bool) {
+	if d.Decision.Status != "open" || a.locked() || !a.canAttach() {
+		return false
+	}
+	if keyAnswerPaste.pressed(c) {
+		a.pasteAnswerImage(c.Services())
+	}
+	var dropped []answerTake
+	for _, path := range slices.Clone(el.DroppedFiles()) {
+		dropped = append(dropped, answerTake{shownText(filepath.Base(path)), func() { a.AttachAnswer(path) }})
+	}
+	a.takeAnswerPictures(dropped...)
+	return el.FileDragOver()
 }
 
 func (a *App) answerRefOpen() string {
@@ -109,18 +178,37 @@ func (a *App) AttachAnswer(paths ...string) {
 		return
 	}
 	for _, path := range paths {
-		title := shownText(filepath.Base(path))
-		switch {
-		case len(a.answerPics) >= answerPicsMax:
-			a.answerFail(title, &refusal{"At most 10 pictures go in one answer.", false}, "")
-		case !isPicture(path):
-			a.answerFail(title, &refusal{answerNotImage, false}, "")
-		default:
-			a.chipSeq++
-			a.answerPics = append(a.answerPics, chip{id: a.chipSeq, state: chipUploading, title: title, src: path})
-			a.uploadAnswerPic(a.chipSeq)
+		var r *refusal
+		if !isPicture(path) {
+			r = &refusal{answerNotImage, false}
 		}
+		a.addAnswerPic(chip{title: shownText(filepath.Base(path)), src: path}, r)
 	}
+}
+
+func (a *App) AttachAnswerBytes(data []byte) {
+	if !a.canAttach() {
+		return
+	}
+	var r *refusal
+	if len(data) > uploadMax {
+		r = overCap(int64(len(data)))
+	}
+	a.addAnswerPic(chip{title: pasteName, size: int64(len(data)), data: data}, r)
+}
+
+func (a *App) addAnswerPic(ch chip, r *refusal) {
+	if len(a.answerPics) >= answerPicsMax {
+		r = &refusal{"At most 10 pictures go in one answer.", false}
+	}
+	if r != nil {
+		a.answerFail(ch.title, r, "")
+		return
+	}
+	a.chipSeq++
+	ch.id, ch.state = a.chipSeq, chipUploading
+	a.answerPics = append(a.answerPics, ch)
+	a.uploadAnswerPic(ch.id)
 }
 
 func (a *App) uploadAnswerPic(id int) {
@@ -131,10 +219,13 @@ func (a *App) uploadAnswerPic(id int) {
 	ctx, cancel := context.WithCancel(a.Context)
 	ch := &a.answerPics[i]
 	ch.state, ch.err, ch.retry, ch.cancel = chipUploading, "", false, cancel
-	src, title, model, fleet, gen := ch.src, ch.title, a.Model, a.Fleet.ID, a.answerGen
+	src, data, title, model, fleet, gen := ch.src, ch.data, ch.title, a.Model, a.Fleet.ID, a.answerGen
 	a.offload(func() func() {
 		var f InboxFile
-		body, err := readUpload(src)
+		body, err := data, error(nil)
+		if body == nil {
+			body, err = readUpload(src)
+		}
 		if err == nil {
 			f, err = model.UploadInbox(ctx, fleet, title, body)
 		}
@@ -157,14 +248,21 @@ func (a *App) answerPicUploaded(gen, id int, f InboxFile, err error) {
 		a.answerSay = ch.title + " was not attached: " + ch.err
 		return
 	}
-	ch.state, ch.file = chipReady, f
+	ch.state, ch.file, ch.data = chipReady, f, nil
 	a.answerSay = "Attached " + shownText(f.Label)
 }
 
 func (a *App) RetryAnswerPicture(id int) {
-	if i := a.answerPicAt(id); i >= 0 && a.answerPics[i].state == chipFailed && a.answerPics[i].retry {
-		a.uploadAnswerPic(id)
+	i := a.answerPicAt(id)
+	if a.locked() || i < 0 || a.answerPics[i].state != chipFailed || !a.answerPics[i].retry {
+		return
 	}
+	if again := a.answerPics[i].again; again != nil {
+		a.RemoveAnswerPicture(id)
+		again()
+		return
+	}
+	a.uploadAnswerPic(id)
 }
 
 func (a *App) RemoveAnswerPicture(id int) {
@@ -185,7 +283,7 @@ func (a *App) answerPictures(c *ui.Context, k kit.Colors) {
 		a.answerSay = ""
 	}
 	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Children(func() {
-		if kit.Button(c, k, "answer-picture", "Add picture", 0, a.Busy || a.Pick == nil) {
+		if kit.Button(c, k, "answer-picture", "Add picture", 0, a.locked() || a.Pick == nil) {
 			a.PickAnswerPictures()
 		}
 		if a.answerWhy != "" {

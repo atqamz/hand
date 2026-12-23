@@ -70,6 +70,7 @@ type App struct {
 	// Apple marks Apple hardware, where the send key reads ⌘ Enter; the
 	// desktop starts only on Linux, so no shipped window sets it.
 	Apple bool
+	Linux bool
 	// NameTimeout limits each fleet's name lookup; zero means two seconds.
 	NameTimeout time.Duration
 	// Clock schedules the auto-refresh tick; nil uses the wall clock.
@@ -116,6 +117,12 @@ type App struct {
 	Busy        bool
 	BusyAction  string
 
+	boards       map[string]seenBoard
+	recalled     bool
+	statusRead   bool
+	tasksRead    bool
+	timelineRead bool
+
 	needChosen    map[string]bool
 	needTop       string
 	needClosedTop string
@@ -161,16 +168,17 @@ type App struct {
 	noticeError   bool
 	answerRef     string
 
-	AnswerChoice  string
-	AnswerChoices []string
-	AnswerNote    string
-	answerPics    []chip
-	answerSay     string
-	answerWhy     string
-	answerGen     int
-	ActionErr     string
-	ActionWarn    bool
-	OpenErr       string
+	AnswerChoice   string
+	AnswerChoices  []string
+	AnswerNote     string
+	answerPics     []chip
+	answerSay      string
+	answerWhy      string
+	answerGen      int
+	answerChecking int
+	ActionErr      string
+	ActionWarn     bool
+	OpenErr        string
 
 	Chips      []chip
 	chipSeq    int
@@ -409,7 +417,7 @@ type found struct {
 }
 
 func New(connect func() (ReadModel, error)) *App {
-	return &App{Connect: connect, Context: context.Background(), Zoom: zoomDefault, Apple: runtime.GOOS == "darwin"}
+	return &App{Connect: connect, Context: context.Background(), Zoom: zoomDefault, Apple: runtime.GOOS == "darwin", Linux: runtime.GOOS == "linux"}
 }
 
 func (a *App) Boot() {
@@ -564,6 +572,7 @@ func (a *App) fleetByID(id string) (Fleet, bool) {
 }
 
 func (a *App) clearFleet() {
+	a.saveBoard()
 	a.resetPoll()
 	a.Fleet = Fleet{}
 	a.Screen, a.Ref, a.back = BoardScreen, "", nil
@@ -571,7 +580,7 @@ func (a *App) clearFleet() {
 	a.resetDoc()
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
 	a.tabFor = ""
-	a.Status, a.Timeline, a.Tasks = Status{}, Timeline{}, Tasks{}
+	a.recallBoard()
 	a.Task, a.Attempt, a.Decision = TaskDetail{}, AttemptDetail{}, DecisionDetail{}
 	a.resetPhone()
 	a.OpenErr = ""
@@ -579,6 +588,7 @@ func (a *App) clearFleet() {
 
 func (a *App) SelectFleet(id string) {
 	a.flushDraft()
+	a.saveBoard()
 	a.nfOpen = false
 	a.rfOpen = false
 	was := a.Fleet.ID
@@ -591,10 +601,10 @@ func (a *App) SelectFleet(id string) {
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
 	a.tabFor = ""
 	a.scroll.Y = math.MaxFloat32
-	a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}
+	a.boardScroll, a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}, ui.ScrollState{}
 	a.openerRef, a.boardFocus = "", false
 	a.disarmStop()
-	a.Status, a.Timeline, a.Tasks = Status{}, Timeline{}, Tasks{}
+	a.recallBoard()
 	a.Search, a.SearchQuery = TaskSearch{}, TaskSearchQuery{}
 	a.SearchQ, a.SearchStatus, a.SearchProject, a.SearchSince, a.SearchUntil = "", "", "", "", ""
 	a.SearchErr, a.SearchBusy = "", false
@@ -672,6 +682,7 @@ func (a *App) install(f found, keep bool) {
 		return
 	}
 	a.Model, a.Fleets = f.Model, f.Fleets
+	a.pruneBoards()
 	a.loadHosts()
 	a.hostsErr = nil
 	if h, ok := f.Model.(interface{ HostsErr() error }); ok {
@@ -1176,7 +1187,7 @@ func (a *App) Answer() {
 	if a.Screen == BoardScreen {
 		ref = a.Decision.Decision.Ref
 	}
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" || a.Screen != DecisionScreen && a.Screen != BoardScreen || ref == "" {
+	if a.locked() || a.Model == nil || a.Fleet.ID == "" || a.Screen != DecisionScreen && a.Screen != BoardScreen || ref == "" {
 		return
 	}
 	choice, note := a.AnswerChoice, a.AnswerNote
@@ -1185,7 +1196,7 @@ func (a *App) Answer() {
 		choice, choices = "", a.selectedChoices()
 	}
 	names, busy, broken := a.answerPicNames()
-	if busy || broken {
+	if busy || broken || a.answerChecking > 0 {
 		a.answerSay = "Wait for the pictures to attach, or remove the one that failed."
 		a.answerWhy = a.answerSay
 		return
@@ -1288,7 +1299,7 @@ func (a *App) Answer() {
 }
 
 func (a *App) Ack(ref string) {
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" || ref == "" {
+	if a.locked() || a.Model == nil || a.Fleet.ID == "" || ref == "" {
 		return
 	}
 	id, ctx, cancel := a.nextLoad()
@@ -1450,7 +1461,7 @@ func (a *App) Send() {
 			a.ActionWarn = true
 			return
 		}
-		a.Timeline = mergeTimeline(a.Timeline, sent.Timeline)
+		a.Timeline, a.timelineRead = mergeTimeline(a.Timeline, sent.Timeline), true
 	}
 	uncleared := func(err error) {
 		if id != a.loadID {
@@ -1526,7 +1537,7 @@ func (a *App) Send() {
 }
 
 func (a *App) Supervise(action string) {
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" {
+	if a.locked() || a.Model == nil || a.Fleet.ID == "" {
 		return
 	}
 	sup := a.Status.Supervisor
@@ -1547,7 +1558,7 @@ func (a *App) PressStop() {
 		return
 	}
 	a.disarmStop()
-	if a.Busy || sup == nil || !canSupervise(sup, "stop") {
+	if a.locked() || sup == nil || !canSupervise(sup, "stop") {
 		return
 	}
 	a.StopArmed, a.stopRef = true, sup.Ref
@@ -1574,6 +1585,7 @@ func (a *App) PressStop() {
 // when the supervisor on screen is no longer the one it armed on.
 func (a *App) setStatus(st Status) {
 	a.Status, a.attnSel = st, false
+	a.statusRead, a.recalled = true, false
 	a.nameFleet(st.FleetName)
 	a.syncAttention()
 	a.observe(a.Fleet.ID, a.signal())
@@ -1604,7 +1616,7 @@ func (a *App) disarmStop() {
 }
 
 func (a *App) Press(label string, keys ...string) {
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" {
+	if a.locked() || a.Model == nil || a.Fleet.ID == "" {
 		return
 	}
 	sup := a.Status.Supervisor
@@ -1955,7 +1967,7 @@ func (a *App) resetPoll() {
 		a.pollCancel = nil
 	}
 	a.pollBusy = false
-	a.reads, a.pollSkipped = [4]readState{}, [4]bool{}
+	a.reads, a.pollSkipped = [4]readState{{fresh: true}, {fresh: true}, {fresh: true}, {fresh: true}}, [4]bool{}
 	a.pollStatus, a.pollScreenFor, a.pollScreenCursor, a.pollTimeline = "", "", "", ""
 	a.pollTasks = ""
 	a.Stale = ""
@@ -2119,7 +2131,7 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 		a.pollHistory(p.StatusFresh && moved || p.TimelineFresh)
 	}
 	if a.Fleet.ID == fleet && p.TasksFresh {
-		a.Tasks, a.pollTasks = p.Tasks, p.TasksCursor
+		a.Tasks, a.pollTasks, a.tasksRead = p.Tasks, p.TasksCursor, true
 		tasksFresh = true
 	}
 	a.resolveTab(tasksFresh)
@@ -2130,7 +2142,7 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 		} else {
 			a.latestNew = 0
 		}
-		a.Timeline, a.pollTimeline = next, p.TimelineCursor
+		a.Timeline, a.pollTimeline, a.timelineRead = next, p.TimelineCursor, true
 	}
 	if a.Fleet.ID == fleet {
 		a.TimelineErr = a.reads[readTimeline].err
@@ -2171,7 +2183,7 @@ func (a *App) waiting(w retryWait) bool {
 func (a *App) setScreen(screen Screen, key string, p *Poll) {
 	switch screen {
 	case BoardScreen:
-		a.Tasks = p.Tasks
+		a.Tasks, a.tasksRead = p.Tasks, true
 	case TaskScreen:
 		if a.Task.Task.Ref == p.Task.Task.Ref && ackedBetween(a.Task.Reports, p.Task.Reports) {
 			a.viewerFocus = true
@@ -2214,7 +2226,7 @@ func mergeTimeline(have, next Timeline) Timeline {
 			oldest = entry.At
 		}
 	}
-	if oldest == "" {
+	if oldest == "" || !slices.ContainsFunc(have.Entries, func(e Entry) bool { return seen[entryKey(e)] }) {
 		return next
 	}
 	held := false
@@ -2382,6 +2394,7 @@ func (a *App) apply(l loaded) {
 	a.reconcileAcked()
 	a.watchDeny()
 	a.syncModels()
+	a.timelineRead = a.timelineRead || l.TimelineOK
 	switch {
 	case l.TimelineOK && len(a.Timeline.Entries) == 0:
 		a.Timeline = l.Timeline
@@ -2401,7 +2414,7 @@ func (a *App) apply(l loaded) {
 		}
 	}
 	if l.TasksOK {
-		a.Tasks = l.Tasks
+		a.Tasks, a.tasksRead = l.Tasks, true
 	}
 	a.resolveTab(l.TasksOK)
 }
