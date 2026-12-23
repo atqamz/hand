@@ -105,7 +105,7 @@ func (a *App) alertsBody(c *ui.Context, p palette) {
 		a.errorCardFor(c, p, a.Err)
 		return
 	case !a.al.loaded:
-		a.emptyCard(c, p, "Reading the alerts", "The window waits for the board to answer.")
+		a.emptyCard(c, p, "Reading the alerts", "")
 		return
 	}
 	d := a.Alerts
