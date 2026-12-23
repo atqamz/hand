@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.LaunchedEffect
@@ -275,15 +276,11 @@ private fun DocAudio(state: DocState, tools: DocTools) {
 private fun DocVideo(state: DocState, tools: DocTools) {
   val audio = state.audio ?: return
   val aspect = if (audio.width > 0 && audio.height > 0) audio.width.toFloat() / audio.height else 16f / 9f
-  Column(
-    Modifier.fillMaxSize().padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-    horizontalAlignment = Alignment.CenterHorizontally
-  ) {
-    Box(Modifier.fillMaxWidth().aspectRatio(aspect).background(Color.Black)) {
-      tools.video(audio.playing, Modifier.fillMaxSize())
+  Column(Modifier.fillMaxSize()) {
+    Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), Alignment.Center) {
+      tools.video(audio.playing, Modifier.aspectRatio(aspect))
     }
-    PlayControls(audio, tools)
+    Box(Modifier.padding(16.dp, 8.dp)) { PlayControls(audio, tools, wide = true) }
   }
 }
 
@@ -294,7 +291,7 @@ private fun DocHtml(state: DocState, tools: DocTools) {
 }
 
 @Composable
-private fun PlayControls(audio: Playback, tools: DocTools) {
+private fun PlayControls(audio: Playback, tools: DocTools, wide: Boolean = false) {
   val hand = LocalHand.current
   LaunchedEffect(audio.playing) {
     while (audio.playing) {
@@ -304,7 +301,7 @@ private fun PlayControls(audio: Playback, tools: DocTools) {
   }
   Column(
     Modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
+    verticalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 16.dp),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
     Slider(
@@ -313,8 +310,20 @@ private fun PlayControls(audio: Playback, tools: DocTools) {
       Modifier.fillMaxWidth(),
       valueRange = 0f..maxOf(1, audio.duration).toFloat()
     )
-    Meta("${clock(audio.position)} / ${clock(audio.duration)}")
-    Action(if (audio.playing) "Pause" else "Play", if (audio.playing) tools.pause else tools.play)
+    val label = if (audio.playing) "Pause" else "Play"
+    val act = if (audio.playing) tools.pause else tools.play
+    if (wide) {
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Meta(clock(audio.position))
+        Meta(clock(audio.duration))
+      }
+      Button(act, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = MaterialTheme.shapes.medium) {
+        Text(label, style = type.bodyMedium)
+      }
+    } else {
+      Meta("${clock(audio.position)} / ${clock(audio.duration)}")
+      Action(label, act)
+    }
     audio.error?.let {
       Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { Meta(it, hand.ink(Tone.Fail)) }
     }
