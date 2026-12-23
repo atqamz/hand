@@ -145,6 +145,9 @@ func (w *watcher) sendHanded(ctx context.Context, c luvus.Client, caps luvus.Cap
 		}
 	}
 	w.handed = done
+	if err := w.lostReminders(ctx); err != nil {
+		return err
+	}
 	return w.lookAgain(ctx, c, caps)
 }
 

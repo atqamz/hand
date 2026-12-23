@@ -59,7 +59,7 @@ func (s *Store) StartHand(ctx context.Context, h Hand, to int64) (string, error)
 		if started > 0 {
 			return fmt.Errorf("%w: report %s is already handed", ErrConflict, report)
 		}
-		if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind IN ('attempt.sent', 'attempt.keys') AND task_id = ? AND detail LIKE ? AND seq > ?`, a.TaskID, ref+": %", h.Seq).Scan(&messaged); err != nil {
+		if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind IN ('attempt.sent', 'attempt.keys') AND task_id = ? AND detail LIKE ? AND detail NOT LIKE ? AND seq > ?`, a.TaskID, ref+": %", ref+": "+reminderSent+"%", h.Seq).Scan(&messaged); err != nil {
 			return err
 		}
 		if messaged > 0 {

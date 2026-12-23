@@ -362,7 +362,7 @@ func TestCodexWorkerTrustIsAcceptedAndRecorded(t *testing.T) {
 			t.Fatalf("old=%v start = %q, keys = %q", old, out, fx.rt.keysSent())
 		}
 		events, err := openStore(t, fx.h).EventsAfter(context.Background(), 0, []string{"attempt.keys", "attempt.trusted", "attempt.blocked"}, 10)
-		if err != nil || len(events) != 2 || events[0].Kind != "attempt.keys" || events[0].Detail != "a1: enter" || events[1].Kind != "attempt.trusted" {
+		if err != nil || len(events) != 2 || events[0].Kind != "attempt.keys" || events[0].Detail != "a1: enter at launch" || events[1].Kind != "attempt.trusted" {
 			t.Fatalf("old=%v events = %+v, err %v", old, events, err)
 		}
 		question := map[bool]string{false: "Trust this folder?", true: "Do you trust the contents of this directory?"}[old]

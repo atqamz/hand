@@ -248,6 +248,9 @@ func TestFixReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 				t.Fatal(err)
 			}
 			has(t, "wake while it waits", wakeLines(fx, "0"), "a1: r2 done, to be sent to t2")
+			if err := st.EndReminder(context.Background(), 2, 10, ""); err != nil {
+				t.Fatal(err)
+			}
 			if why, err := st.StartHand(context.Background(), pending[0], 2); err != nil || why != "" {
 				t.Fatalf("StartHand = %q, %v", why, err)
 			}

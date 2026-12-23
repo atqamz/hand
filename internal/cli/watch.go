@@ -57,6 +57,7 @@ type watcher struct {
 	kills    map[string]int64
 	eventSeq int64
 	handed   int64
+	reminded int64
 	pending  sync.WaitGroup
 	warned   atomic.Bool
 	snapped  string
@@ -943,12 +944,21 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		if refused {
 			apiError = state.Refused + refusal
 		}
-		kind, detail, err := w.st.RecordQuiet(ctx, a.ID, apiError)
+		remind := false
+		if !ok && apiError == "" {
+			if remind, err = w.canRemind(ctx, a, s); err != nil {
+				return err
+			}
+		}
+		kind, detail, reminded, err := w.st.RecordTurnEnd(ctx, a.ID, apiError, remind)
 		if errors.Is(err, state.ErrConflict) {
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		if reminded {
+			return w.remind(ctx, c, a)
 		}
 		w.alert(ctx, kind, ref, ref+" quiet: "+detail)
 	}
