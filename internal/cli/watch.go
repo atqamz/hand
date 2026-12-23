@@ -43,6 +43,8 @@ var reconnectDelay = 500 * time.Millisecond
 
 const ledgerPoll = 250 * time.Millisecond
 
+const uncheckedGap = time.Minute
+
 func init() {
 	commands["watch"] = cmdWatch
 }
@@ -52,6 +54,7 @@ type watcher struct {
 	st       *state.Store
 	notify   bool
 	every    time.Duration
+	checked  time.Time
 	seen     map[int64]string
 	limited  int64
 	alerted  int64
@@ -504,7 +507,14 @@ func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capa
 	if err != nil {
 		return err
 	}
-	if err := w.r.sync(ctx, w.st, c, caps); err != nil {
+	if gap, now := w.every+uncheckedGap, w.r.env.Now().Round(0); w.checked.IsZero() || now.Sub(w.checked) > gap {
+		if err := w.st.RestartAttemptChecks(ctx, before, gap); err != nil {
+			return err
+		}
+	}
+	err = w.r.sync(ctx, w.st, c, caps)
+	w.checked = w.r.env.Now().Round(0)
+	if err != nil {
 		return err
 	}
 	for _, a := range before {

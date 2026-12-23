@@ -194,6 +194,55 @@ func TestOneSlowTerminalDoesNotEndThePass(t *testing.T) {
 	fx.h.ok("attempt", "stop", "a1")
 }
 
+func TestTimeWithoutChecksDoesNotCountTowardsUnreadable(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	var broken, away atomic.Bool
+	var checks, refused atomic.Int64
+	broken.Store(true)
+	validate := failFor(&broken, "term-1", fx.rt.validate)
+	fx.rt.srv.Handle("terminal.backend.validate", func(p json.RawMessage) (any, error) {
+		checks.Add(1)
+		return validate(p)
+	})
+	fx.rt.srv.Handle("events.subscribe", func(json.RawMessage) (any, error) {
+		if away.Load() {
+			refused.Add(1)
+			return nil, fakeuhp.Drop
+		}
+		return map[string]any{"type": "subscription_started", "replayed": 0}, nil
+	})
+	passes := func() {
+		t.Helper()
+		want := checks.Load() + 3
+		eventually(t, func() bool { return checks.Load() >= want })
+	}
+	unreadable := func(when string, want int) {
+		t.Helper()
+		if n := noted(t, fx, "attempt.unreadable"); n != want {
+			t.Fatalf("%s: attempt.unreadable events = %d, want %d", when, n, want)
+		}
+	}
+	fx.h.ok("attempt", "list")
+	fx.h.advance(8 * time.Hour)
+	startWatch(t, fx, "--every", "20ms")
+	passes()
+	unreadable("after a stopped watcher", 0)
+	away.Store(true)
+	fx.rt.srv.DropSubscribers()
+	eventually(t, func() bool { return refused.Load() > 0 })
+	fx.h.advance(8 * time.Hour)
+	away.Store(false)
+	eventually(t, func() bool { return fx.rt.srv.Subscribers() == 1 })
+	passes()
+	unreadable("after a time without Luvus", 0)
+	for range 7 {
+		fx.h.advance(50 * time.Second)
+		passes()
+	}
+	unreadable("after 5 minutes of checks", 1)
+}
+
 func TestABadSupervisorTerminalDoesNotEndThePass(t *testing.T) {
 	t.Parallel()
 	h, rt := newSupervisorFixture(t)
