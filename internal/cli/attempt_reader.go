@@ -233,7 +233,7 @@ func cmdAttemptReading(r *runner, args []string) error {
 	if err := enterWorkerGroup(ctx, r.environ(), r.fleet.ID, a.ID); err != nil {
 		fmt.Fprintln(r.env.Stderr, "warning: this reader has no systemd group of its own: "+err.Error())
 	} else if err := limitWorkers(ctx, r.environ()); err != nil {
-		fmt.Fprintln(r.env.Stderr, "warning: Hand could not set the memory limit of the workers: "+err.Error())
+		fmt.Fprintln(r.env.Stderr, "warning: Hand could not set "+err.Error())
 	}
 	fmt.Fprintln(r.env.Stdout, ref+" is reading; its report goes to Hand when claude ends")
 	answer := harness.RunReader(ctx, a.Argv, r.environ(), r.readerDir(a), *version, *limit)

@@ -30,7 +30,19 @@ const (
 	limitMax  = "MemoryMax=13743895344"
 	limitSwap = "MemorySwapMax=2147483648"
 	limitBoth = limitSet + limitMax + " " + limitSwap + "\n"
+
+	limitRead = "--user show -p MemoryMax -p MemorySwapMax hand-workers.slice\n"
+	limitOwn  = "--user set-property --runtime "
 )
+
+func ownUnit() string { return groupUnit(sweepFleet, 1, 4242, "998877") }
+
+func fakeCPUs(t *testing.T, n int) {
+	t.Helper()
+	old := *cli.CPUCount
+	t.Cleanup(func() { *cli.CPUCount = old })
+	*cli.CPUCount = func() int { return n }
+}
 
 func sixteenGiB(info *syscall.Sysinfo_t) error {
 	info.Totalram, info.Unit = 1<<22, 1<<12
@@ -90,7 +102,9 @@ func newFakeSlice(t *testing.T, show, set string, settings map[string]string) fa
 	if set == "" {
 		set = `echo ` + limitMax + ` > ` + drop + `/50-hand.conf; echo ` + limitSwap + ` >> ` + drop + `/50-hand.conf`
 	}
-	script := shellTools(t).Replace(`printf '%s\n' "$*" >> ` + s.asked + "\ncase \"$*\" in\n*' show '*) " + show + " ;;\n*) " + set + " ;;\nesac")
+	values := filepath.Join(s.dir, "values")
+	put(t, values, "MemoryMax=infinity\nMemorySwapMax=infinity\n")
+	script := shellTools(t).Replace(`printf '%s\n' "$*" >> ` + s.asked + "\ncase \"$*\" in\n*'-p MemoryMax '*) CAT " + values + " ;;\n*'set-property --runtime app-'*) : ;;\n*' show '*) " + show + " ;;\n*) " + set + " ;;\nesac")
 	bin, runtimeDir := userManagerTools(t, map[string]string{"systemctl": script})
 	s.runtimeDir, s.env = runtimeDir, []string{"PATH=" + bin, "XDG_RUNTIME_DIR=" + runtimeDir}
 	return s
@@ -123,8 +137,8 @@ func TestTheWorkersLimitSetsOnlyWhatNobodySet(t *testing.T) {
 		{name: "a setting that cannot be read", show: "echo; echo /nonexistent/x.conf", calls: limitShow, fails: "no such file"},
 		{name: "systemd refuses the question", show: "echo 'Access denied' >&2; exit 1", calls: limitShow, fails: "Access denied"},
 		{name: "systemd refuses the value", set: "echo 'Access denied' >&2; exit 1", calls: limitShow + limitBoth, fails: "Access denied"},
-		{name: "systemd does not answer", show: "exec SLEEP 60", calls: limitShow, fails: "did not answer", wait: 200 * time.Millisecond},
-		{name: "another start never lets go", held: true, fails: "still holds", wait: 50 * time.Millisecond},
+		{name: "systemd does not answer", show: "exec SLEEP 60", calls: limitShow, fails: "did not answer", wait: 2 * time.Second},
+		{name: "another start never lets go", held: true, fails: "still holds", wait: 2 * time.Second},
 		{name: "no memory controller or cgroup v1", noController: true},
 		{name: "outside a worker's group", outside: true},
 		{name: "no user session", no: true},
@@ -134,6 +148,7 @@ func TestTheWorkersLimitSetsOnlyWhatNobodySet(t *testing.T) {
 			s := newFakeSlice(t, tc.show, tc.set, tc.settings)
 			own := inWorkerGroup(t, s.dir)
 			fakeTotal(t, sixteenGiB)
+			fakeCPUs(t, 4)
 			if tc.noTotal {
 				fakeTotal(t, func(*syscall.Sysinfo_t) error { return syscall.EPERM })
 			}
@@ -171,8 +186,65 @@ func TestTheWorkersLimitSetsOnlyWhatNobodySet(t *testing.T) {
 			if took := time.Since(began); took > 30*time.Second {
 				t.Fatalf("took %s", took)
 			}
-			if got := groupFile(s.asked); got != tc.calls {
-				t.Fatalf("systemctl calls:\n%s\nwant:\n%s", got, tc.calls)
+			own4242 := limitOwn + ownUnit() + " TasksMax=2048\n"
+			switch {
+			case tc.outside || tc.no:
+				own4242 = ""
+			case !tc.noController:
+				own4242 = limitRead + own4242
+			}
+			if got, want := groupFile(s.asked), tc.calls+own4242; got != want {
+				t.Fatalf("systemctl calls:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+func TestAWorkersOwnScopeFollowsTheSharedLimit(t *testing.T) {
+	oldWait := *cli.GroupWait
+	t.Cleanup(func() { *cli.GroupWait = oldWait })
+	for _, tc := range []struct {
+		name, max, swap, answer, limits, fails string
+		cpus                                   int
+		wait                                   time.Duration
+	}{
+		{name: "half of the shared limit", max: "26425307952", swap: "4128954368", cpus: 22, limits: "TasksMax=2048 MemoryMax=13212653976 MemorySwapMax=2064477184"},
+		{name: "the value of the operator", max: "68719476736", swap: "1073741824", cpus: 4, limits: "TasksMax=2048 MemoryMax=34359738368 MemorySwapMax=536870912"},
+		{name: "a small machine", max: "6442450944", swap: "0", cpus: 2, limits: "TasksMax=2048 MemoryMax=8589934592 MemorySwapMax=0"},
+		{name: "a large machine", cpus: 128, limits: "TasksMax=8192"},
+		{name: "no shared limit", max: "infinity", swap: "infinity", cpus: 8, limits: "TasksMax=2048"},
+		{name: "only a swap limit", swap: "2147483648", cpus: 33, limits: "TasksMax=2112 MemorySwapMax=1073741824"},
+		{name: "systemd refuses", answer: "echo 'Access denied' >&2; exit 1", cpus: 4, limits: "TasksMax=2048", fails: "the limits of this worker: systemctl"},
+		{name: "systemd does not answer", answer: "exec SLEEP 60", cpus: 4, limits: "TasksMax=2048", fails: "did not answer", wait: 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.max == "" {
+				tc.max = "infinity"
+			}
+			if tc.swap == "" {
+				tc.swap = "infinity"
+			}
+			s := newFakeSlice(t, "", "", nil)
+			put(t, filepath.Join(s.dir, "values"), "MemoryMax="+tc.max+"\nMemorySwapMax="+tc.swap+"\n")
+			if tc.answer != "" {
+				bin := strings.TrimPrefix(s.env[0], "PATH=")
+				script := groupFile(filepath.Join(bin, "systemctl"))
+				put(t, filepath.Join(bin, "systemctl"), strings.Replace(script, "app-'*) : ", "app-'*) "+shellTools(t).Replace(tc.answer)+" ", 1))
+			}
+			inWorkerGroup(t, s.dir)
+			fakeTotal(t, sixteenGiB)
+			fakeCPUs(t, tc.cpus)
+			*cli.GroupWait = time.Minute
+			if tc.wait != 0 {
+				*cli.GroupWait = tc.wait
+			}
+			err := cli.LimitWorkers(context.Background(), s.env)
+			if tc.fails == "" && err != nil || tc.fails != "" && (err == nil || !strings.Contains(err.Error(), tc.fails)) {
+				t.Fatalf("err = %v, want %q", err, tc.fails)
+			}
+			want := limitRead + limitOwn + ownUnit() + " " + tc.limits + "\n"
+			if got := groupFile(s.asked); !strings.HasSuffix(got, want) {
+				t.Fatalf("systemctl calls:\n%s\nwant at the end:\n%s", got, want)
 			}
 		})
 	}
@@ -205,15 +277,20 @@ func TestAWorkerThatStartsSetsTheLimitAndStartsWithoutIt(t *testing.T) {
 	fx.start()
 	scratch := scratchOf(fx.h, fx.h.worktree("t1-a1"))
 	eventually(t, func() bool { return exists(scratch) })
-	for _, tc := range []struct{ name, set, warns string }{
+	for _, tc := range []struct{ name, set, own, warns string }{
 		{name: "set"},
 		{name: "refused", set: "echo 'Access denied' >&2; exit 1", warns: "Access denied"},
 		{name: "no answer", set: "exec SLEEP 60", warns: "did not answer"},
+		{name: "own limit refused", own: "echo 'No such unit' >&2; exit 1", warns: "the limits of this worker"},
 	} {
 		s := newFakeSlice(t, "", tc.set, nil)
 		own := filepath.Join(s.dir, "own")
 		put(t, own, "0::/a/app.slice/run-p1-i2.scope\n")
 		bin := strings.TrimPrefix(s.env[0], "PATH=")
+		if tc.own != "" {
+			script := groupFile(filepath.Join(bin, "systemctl"))
+			put(t, filepath.Join(bin, "systemctl"), strings.Replace(script, "app-'*) : ", "app-'*) "+tc.own+" ", 1))
+		}
 		put(t, filepath.Join(bin, "busctl"), "#!/bin/sh\nfor a; do case $a in *.scope) u=$a;; esac; done\nprintf '0::"+s.dir+"/hand-workers.slice/%s\\n' \"$u\" > "+own+"\n")
 		if err := os.Chmod(filepath.Join(bin, "busctl"), 0o700); err != nil {
 			t.Fatal(err)
@@ -227,11 +304,12 @@ func TestAWorkerThatStartsSetsTheLimitAndStartsWithoutIt(t *testing.T) {
 		if err := cmd.Run(); !errors.As(err, &exited) || exited.ExitCode() != 7 {
 			t.Fatalf("%s: exit = %v, want 7; %s", tc.name, err, warned.String())
 		}
-		set := regexp.QuoteMeta(limitShow+limitSet) + `MemoryMax=\d+ MemorySwapMax=\d+\n$`
+		set := regexp.QuoteMeta(limitShow+limitSet) + `MemoryMax=\d+ MemorySwapMax=\d+\n` +
+			regexp.QuoteMeta(limitRead+limitOwn) + `app-\S+\.scope TasksMax=\d+\n$`
 		if got := groupFile(s.asked); !regexp.MustCompile("^" + set).MatchString(got) {
 			t.Fatalf("%s: systemctl calls:\n%s", tc.name, got)
 		}
-		if strings.Contains(warned.String(), "memory limit") != (tc.warns != "") || !strings.Contains(warned.String(), tc.warns) {
+		if strings.Contains(warned.String(), "could not set") != (tc.warns != "") || !strings.Contains(warned.String(), tc.warns) {
 			t.Fatalf("%s: stderr = %q, want %q", tc.name, warned.String(), tc.warns)
 		}
 	}
@@ -260,12 +338,13 @@ func TestDoctorSaysTheMemoryLimitOrWhyThereIsNone(t *testing.T) {
 		wait                                              time.Duration
 		noSession                                         bool
 	}{
-		{name: "in force", max: "26425307136", swap: "4128952320", row: `ok,"all workers together: memory 24.6 GiB, swap 3.8 GiB"`},
-		{name: "no swap limit", max: "26425307136", row: `ok,"all workers together: memory 24.6 GiB, swap no limit"`},
-		{name: "the user's no limit", setting: "MemoryMax=infinity", row: `info,"none: the settings of hand-workers.slice say no limit"`},
-		{name: "the user's no limit beside a swap limit", setting: "MemoryMax=infinity", swap: "4128952320", row: `info,"none: the settings of hand-workers.slice say no limit, swap is limited to 3.8 GiB"`},
-		{name: "no worker yet", row: `info,"none yet: Hand sets it when a worker starts"`},
-		{name: "no memory controller", controllers: "cpu pids", row: `info,"none: the systemd user session has no memory controller"`},
+		{name: "in force", max: "26425307136", swap: "4128952320", row: `ok,"all workers together: memory 24.6 GiB, swap 3.8 GiB; each worker when it starts: memory 12.3 GiB, swap 1.9 GiB, 2048 processes and threads"`},
+		{name: "no swap limit", max: "26425307136", row: `ok,"all workers together: memory 24.6 GiB, swap no limit; each worker when it starts: memory 12.3 GiB, 2048 processes and threads"`},
+		{name: "the user's no limit", setting: "MemoryMax=infinity", row: `info,"none: the settings of hand-workers.slice say no limit; each worker when it starts: 2048 processes and threads"`},
+		{name: "the user's no limit beside a swap limit", setting: "MemoryMax=infinity", swap: "4128952320", row: `info,"none: the settings of hand-workers.slice say no limit, swap is limited to 3.8 GiB; each worker when it starts: swap 1.9 GiB, 2048 processes and threads"`},
+		{name: "no worker yet", row: `info,"none yet: Hand sets it when a worker starts, and limits each worker too"`},
+		{name: "no controller for tasks either", controllers: "cpu", row: `info,"none: the systemd user session has no memory controller"`},
+		{name: "no memory controller", controllers: "cpu pids", row: `info,"none: the systemd user session has no memory controller; each worker when it starts: 2048 processes and threads"`},
 		{name: "cgroup v1", controllers: "-", row: `info,"none: no cgroup v2"`},
 		{name: "systemd refuses", fails: "echo 'Access denied' >&2; exit 1", row: "Access denied"},
 		{name: "systemd does not answer", fails: "exec SLEEP 60", wait: 200 * time.Millisecond, row: "did not answer"},
@@ -300,6 +379,7 @@ func TestDoctorSaysTheMemoryLimitOrWhyThereIsNone(t *testing.T) {
 			if !tc.noSession {
 				h.vars["XDG_RUNTIME_DIR"] = runtimeDir
 			}
+			fakeCPUs(t, 4)
 			*cli.CgroupRoot, *cli.GroupWait = dir, time.Minute
 			if tc.wait != 0 {
 				*cli.GroupWait = tc.wait

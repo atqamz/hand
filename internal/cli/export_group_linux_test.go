@@ -19,6 +19,7 @@ var (
 	LimitWorkers       = limitWorkers
 	MarkWorkerCommands = markWorkerCommands
 	Sysinfo            = &sysinfo
+	CPUCount           = &cpuCount
 )
 
 func init() {
@@ -41,7 +42,7 @@ func MemoryCounter(fleetID string, st *state.Store) func([]state.Attempt) {
 	return func(live []state.Attempt) { w.countMemory(context.Background(), live) }
 }
 
-func SliceReadings(slice string) (func(time.Time), func(time.Time) bool) {
+func SliceReadings(slice string) (func(time.Time), func(time.Time) string) {
 	s := &sliceWatch{group: slice}
 	return s.sample, s.reached
 }

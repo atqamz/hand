@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,7 +19,27 @@ import (
 	"github.com/atqamz/hand/internal/luvus"
 )
 
-var sysinfo = syscall.Sysinfo
+var (
+	sysinfo  = syscall.Sysinfo
+	cpuCount = runtime.NumCPU
+)
+
+const (
+	tasksPerCPU   = 64
+	tasksAtLeast  = 2048
+	memoryAtLeast = 8 << 30
+)
+
+func workerTasks() int { return max(tasksPerCPU*cpuCount(), tasksAtLeast) }
+
+func workerShare(name string, shared uint64) uint64 {
+	if name == "MemoryMax" {
+		return max(shared/2, memoryAtLeast)
+	}
+	return shared / 2
+}
+
+func gib(n uint64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
 
 func workerLimit() ([]string, error) {
 	var info syscall.Sysinfo_t
@@ -51,17 +72,33 @@ func limitWorkers(ctx context.Context, env []string) error {
 	if !ok {
 		return nil
 	}
-	if _, err := os.Stat(filepath.Join(cgroupRoot, path.Dir(group), "memory.max")); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
+	sliceCtx, cancel := context.WithTimeout(ctx, groupWait)
+	defer cancel()
+	_, err = os.Stat(filepath.Join(cgroupRoot, path.Dir(group), "memory.max"))
+	memory := err == nil
+	var shared error
+	if memory {
+		shared = limitSlice(sliceCtx, env, run)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		shared = err
 	}
+	if shared != nil {
+		shared = fmt.Errorf("the memory limit of the workers: %w", shared)
+	}
+	scopeCtx, done := context.WithTimeout(ctx, groupWait)
+	defer done()
+	scope := limitScope(scopeCtx, env, run, path.Base(group), memory)
+	if scope != nil {
+		scope = fmt.Errorf("the limits of this worker: %w", scope)
+	}
+	return errors.Join(shared, scope)
+}
+
+func limitSlice(ctx context.Context, env []string, run string) error {
 	limit, err := workerLimit()
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, groupWait)
-	defer cancel()
 	lock, err := os.OpenFile(filepath.Join(envValue(env, "XDG_RUNTIME_DIR"), "hand-workers.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -95,6 +132,37 @@ func limitWorkers(ctx context.Context, env []string) error {
 	}
 	_, err = userTool(ctx, env, run, "systemctl", args...)
 	return err
+}
+
+func limitScope(ctx context.Context, env []string, run, unit string, memory bool) error {
+	var shared map[string]uint64
+	var unread error
+	if memory {
+		shared, unread = sliceValues(ctx, env, run)
+	}
+	args := []string{"set-property", "--runtime", unit, "TasksMax=" + strconv.Itoa(workerTasks())}
+	for _, name := range []string{"MemoryMax", "MemorySwapMax"} {
+		if n, ok := shared[name]; ok {
+			args = append(args, name+"="+strconv.FormatUint(workerShare(name, n), 10))
+		}
+	}
+	_, err := userTool(ctx, env, run, "systemctl", args...)
+	return errors.Join(unread, err)
+}
+
+func sliceValues(ctx context.Context, env []string, run string) (map[string]uint64, error) {
+	out, err := userTool(ctx, env, run, "systemctl", "show", "-p", "MemoryMax", "-p", "MemorySwapMax", workerSlice)
+	if err != nil {
+		return nil, err
+	}
+	values := map[string]uint64{}
+	for _, line := range strings.Split(string(out), "\n") {
+		name, value, _ := strings.Cut(line, "=")
+		if n, err := strconv.ParseUint(value, 10, 64); err == nil {
+			values[name] = n
+		}
+	}
+	return values, nil
 }
 
 func sliceSettings(ctx context.Context, env []string, run string) (map[string]bool, error) {
@@ -136,33 +204,50 @@ func (r *runner) memoryLimit(ctx context.Context) (level, note string) {
 	} else if err != nil {
 		return unknown(err)
 	}
+	tasks := slices.Contains(strings.Fields(string(controllers)), "pids")
 	if !slices.Contains(strings.Fields(string(controllers)), "memory") {
-		return "info", "none: the systemd user session has no memory controller"
+		return "info", "none: the systemd user session has no memory controller" + eachWorker(nil, tasks)
 	}
-	out, err := userTool(ctx, env, run, "systemctl", "show", "-p", "MemoryMax", "-p", "MemorySwapMax", workerSlice)
+	shared, err := sliceValues(ctx, env, run)
 	if err != nil {
 		return unknown(err)
 	}
 	size := map[string]string{"MemoryMax": "no limit", "MemorySwapMax": "no limit"}
-	for _, line := range strings.Split(string(out), "\n") {
-		name, value, _ := strings.Cut(line, "=")
-		if n, err := strconv.ParseUint(value, 10, 64); err == nil {
-			size[name] = fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
-		}
+	for name, n := range shared {
+		size[name] = gib(n)
 	}
 	if size["MemoryMax"] != "no limit" {
-		return "ok", fmt.Sprintf("all workers together: memory %s, swap %s", size["MemoryMax"], size["MemorySwapMax"])
+		return "ok", fmt.Sprintf("all workers together: memory %s, swap %s", size["MemoryMax"], size["MemorySwapMax"]) + eachWorker(shared, tasks)
 	}
 	set, err := sliceSettings(ctx, env, run)
 	if err != nil {
 		return unknown(err)
 	}
-	note = "none yet: Hand sets it when a worker starts"
+	note = "none yet: Hand sets it when a worker starts, and limits each worker too"
 	if set["MemoryMax"] {
 		note = "none: the settings of " + workerSlice + " say no limit"
 	}
 	if swap := size["MemorySwapMax"]; swap != "no limit" {
 		note += ", swap is limited to " + swap
 	}
+	if set["MemoryMax"] {
+		note += eachWorker(shared, tasks)
+	}
 	return "info", note
+}
+
+func eachWorker(shared map[string]uint64, tasks bool) string {
+	var parts []string
+	for _, p := range []struct{ name, label string }{{"MemoryMax", "memory "}, {"MemorySwapMax", "swap "}} {
+		if n, ok := shared[p.name]; ok {
+			parts = append(parts, p.label+gib(workerShare(p.name, n)))
+		}
+	}
+	if tasks {
+		parts = append(parts, strconv.Itoa(workerTasks())+" processes and threads")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "; each worker when it starts: " + strings.Join(parts, ", ")
 }
