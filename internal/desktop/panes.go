@@ -175,7 +175,9 @@ func (a *App) timelineError(c *ui.Context, p palette) {
 	}
 }
 
-func (a *App) known() bool { return !a.Loading && !a.errStatus }
+func (a *App) known() bool {
+	return a.statusRead && !a.errStatus && (!a.Loading || a.recalled)
+}
 
 func supervisorWord(st Status) string {
 	sup := st.Supervisor
@@ -303,7 +305,7 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 				AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "next turn: "+switchLine(a.Models.Switching)).FontSize(kit.Body.Size).Bold().
 					TextColor(p.wait).SingleLine().Ellipsis("…").Grow(1)
-				if kit.Button(c, k, "switch:cancel", "Cancel switch", 120, a.Busy) {
+				if kit.Button(c, k, "switch:cancel", "Cancel switch", 120, a.locked()) {
 					a.cancelSwitch(a.Models.DropRef)
 				}
 			})
@@ -365,12 +367,12 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		if a.BusyAction == action {
 			label = busy
 		}
-		return headButton(c, "control:"+action, label, icon, l, a.Busy)
+		return headButton(c, "control:"+action, label, icon, l, a.locked())
 	}
 	plain := look{k.LineStrong, k.FG, k.BG}
 	danger := look{k.Fail, k.Fail, k.BG}
 	if !sup.Live && a.Models.Drop != "" {
-		if headButton(c, "switch:drop", "Drop switch", nil, plain, a.Busy) {
+		if headButton(c, "switch:drop", "Drop switch", nil, plain, a.locked()) {
 			a.cancelSwitch(a.Models.DropRef)
 		}
 	}
@@ -478,11 +480,11 @@ func (a *App) keyButtons(c *ui.Context, p palette, choices []keyChoice, disabled
 		button := ui.ButtonBase(c.Key(option.Action)).Height(kit.Control).MinWidth(42).
 			Padding(0, kit.Space10).Radius(kit.RadiusMD).BorderWidth(1, 1, 2, 1).
 			BorderColor(p.lineStrong).Background(p.bg).Justify(ui.Center).AlignItems(ui.Center).
-			Disabled(disabled || a.Busy).Cursor(ui.CursorPointer).Shrink(1)
+			Disabled(disabled || a.locked()).Cursor(ui.CursorPointer).Shrink(1)
 		button.Children(func() {
 			ui.Text(c, label).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		})
-		if button.Clicked() && !disabled && !a.Busy {
+		if button.Clicked() && !disabled && !a.locked() {
 			act(option)
 		}
 	}
@@ -509,7 +511,7 @@ func (a *App) overflow(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		tip.Children(func() { ui.Text(c, overflowTip).FontSize(kit.Meta.Size) })
 	})
 	more.PopoverMenuButton(func(m *ui.Menu) {
-		if sup != nil && sup.Resumable && !sup.Live && sup.Status != "running" && m.Item("New session").Disabled(a.Busy).Chosen() {
+		if sup != nil && sup.Resumable && !sup.Live && sup.Status != "running" && m.Item("New session").Disabled(a.locked()).Chosen() {
 			a.Supervise("start")
 		}
 		if m.Item("Refresh now").Chosen() {
