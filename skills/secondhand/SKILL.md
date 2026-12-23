@@ -78,7 +78,7 @@ A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` li
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
 - `decision.answered`: `hand decision show dN`, then continue the task with the answer.
 - `report.due`: the task that a worker's report named with `--next task:tN` finished. Read that report and act on it.
-- `attempt.capped`: a worker reached its own limit of memory or processes, so its commands can fail. `hand attempt read aN`, and `hand attempt stop aN` if it runs away. No second wake comes for that limit.
+- `attempt.capped`: a worker hit its own memory or process limit: `references/limits-and-screens.md`.
 - `timer.fired`: check what the note names, then act.
 - `supervisor.stalled`: you idled with nothing watching the named tasks. Start a worker, arm a timer or finish each one.
 
@@ -88,7 +88,7 @@ Read a worker's terminal only when it is blocked, quiet without a report, or on 
 
 ## Wait
 
-Arm a timer, then end the turn: `hand wake --after 30m --note "check PR 909"`, `--at <UTC time, RFC 3339>`, or `--every 30m --while tN`, which ends when the task finishes. Hand only wakes you; you do the checking. When an outside party may take longer than 6 hours: `hand wake --while tN --waits --after 3d --note "outside PR"`. More forms, and a supervisor that the operator opened by hand: `references/waiting.md`.
+Arm a timer, then end the turn: `hand wake --after 30m --note "check PR 909"`, `--at <UTC time, RFC 3339>`, or `--every 30m --while tN`, which ends when the task finishes. Hand only wakes you; you do the checking. More forms, outside waits over 6 hours, and a supervisor opened by hand: `references/waiting.md`.
 
 ## Ask the operator
 
