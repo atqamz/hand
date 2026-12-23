@@ -55,6 +55,7 @@ private const val ASKED = "notification-permission-asked"
 private const val REFUSED_MILLIS = 4_000L
 private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 private const val NO_CAMERA_APP = "No camera app found."
+private const val NO_LINK_APP = "No app on this phone can open this link."
 private const val CAMERA_OFF = "Camera is off for Hand. Allow it in the phone's settings."
 
 @Composable
@@ -164,7 +165,8 @@ class HandActivity : ComponentActivity() {
             id,
             model.state.value.rows.firstOrNull { it.id == id }?.name,
             CoreTransport,
-            { model.state.value.hostOf(id)?.name }
+            { model.state.value.hostOf(id)?.name },
+            tray = Notifier.tray(applicationContext)
           )
         }
       }
@@ -507,6 +509,7 @@ class HandActivity : ComponentActivity() {
           model::render,
           toggle = model::toggleRendered,
           gone = model::viewGone,
+          leave = model::release,
           video = { playing, modifier -> VideoSurface(playing, model::surface, modifier) },
           html = { page, gone, modifier -> HtmlPreview(page, gone, modifier) }
         )
@@ -599,12 +602,10 @@ class HandActivity : ComponentActivity() {
     setContent {
       HandTheme {
         var open by rememberSaveable { mutableStateOf<String?>(null) }
-        var decision by rememberSaveable { mutableStateOf<String?>(null) }
+        var pages by rememberSaveable { mutableStateOf("") }
         var phone by rememberSaveable { mutableStateOf(false) }
-        var threads by rememberSaveable { mutableStateOf("") }
         var skills by rememberSaveable { mutableStateOf<String?>(null) }
         var history by rememberSaveable { mutableStateOf<String?>(null) }
-        var docs by rememberSaveable { mutableStateOf("") }
         var alerts by rememberSaveable { mutableStateOf<String?>(null) }
         val holder = rememberSaveableStateHolder()
         var adding by rememberSaveable { mutableStateOf(false) }
@@ -630,15 +631,20 @@ class HandActivity : ComponentActivity() {
         val reveal = { id: String, tab: Tab? ->
           adding = false
           scanning = false
-          decision = null
-          threads = ""
-          docs = ""
+          pages = ""
           skills = null
           history = null
           alerts = null
           phone = false
           tab?.let { fleetModel(id).select(it) }
           open = id
+        }
+        val browse = { url: String ->
+          try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+          } catch (_: ActivityNotFoundException) {
+            refused = NO_LINK_APP
+          }
         }
         val sharing = shared
         val plan = if (sharing == null) SharePlan.Wait else sharePlan(listed)
@@ -677,8 +683,7 @@ class HandActivity : ComponentActivity() {
           when (to) {
             is Landing.Pairing -> {
               open = null
-              decision = null
-              threads = ""
+              pages = ""
               scanning = false
               phone = false
               adding = true
@@ -686,20 +691,19 @@ class HandActivity : ComponentActivity() {
             }
             Landing.Phone -> {
               open = null
-              decision = null
-              threads = ""
+              pages = ""
               scanning = false
               adding = false
               phone = true
             }
             is Landing.Decision -> {
               show(to.fleet)
-              decision = to.ref
+              pages = openPage(pages, refTarget(to.ref))
             }
             is Landing.Fleet -> show(to.fleet)
             is Landing.Thread -> {
               show(to.fleet)
-              threads = to.stack()
+              pages = to.stack()
             }
             is Landing.Unshown -> {
               show(to.fleet)
@@ -776,7 +780,8 @@ class HandActivity : ComponentActivity() {
                 model.forget()
                 if (leaves) phone = false
               },
-              { notificationSettings() }
+              { notificationSettings() },
+              browse
             )
           } else if (fleet == null) {
             val state by model.state.collectAsStateWithLifecycle()
@@ -789,8 +794,7 @@ class HandActivity : ComponentActivity() {
               },
               {
                 model.say(null)
-                threads = ""
-                docs = ""
+                pages = ""
                 skills = null
                 history = null
                 alerts = null
@@ -813,53 +817,23 @@ class HandActivity : ComponentActivity() {
                 fleet.tick()
               }
             }
-            val shown = decision
-            val place = currentTask(threads)
-            val attemptRef = place?.takeIf { isRef(it, 'a') }
-            val docPath = currentTask(docs)
-            val reportRef = place?.takeIf { isRef(it, 'r') }
-            val thread = place?.takeIf { isRef(it, 't') }
+            val top = currentTask(pages)
             val target: (ThreadTarget) -> Unit = { to ->
-              when (to) {
-                is ThreadTarget.Task -> if (place != to.ref) threads = pushTask(threads, to.ref)
-                is ThreadTarget.Decision -> decision = to.ref
-                is ThreadTarget.Attempt -> if (place != to.ref) threads = pushTask(threads, to.ref)
-                is ThreadTarget.Report -> if (place != to.ref) threads = pushTask(threads, to.ref)
-                is ThreadTarget.Doc -> if (docPath != to.path) docs = pushTask(docs, to.path)
-                is ThreadTarget.Browser ->
-                  try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(to.url)))
-                  } catch (_: ActivityNotFoundException) {}
-                ThreadTarget.None -> Unit
-              }
+              if (to is ThreadTarget.Browser) browse(to.url) else pages = openPage(pages, to)
             }
-            val back = { threads = popTask(threads) }
-            if (docPath != null) {
-              val leave = { docs = popTask(docs) }
-              BackHandler(onBack = leave)
-              holder.SaveableStateProvider("doc:$open:$docPath") {
-                Doc(open.orEmpty(), docPath, leave, target)
-              }
-            } else if (shown != null) {
-              BackHandler { decision = null }
-              Decision(open.orEmpty(), shown, target) { decision = null }
-            } else if (reportRef != null) {
+            val back = { pages = popTask(pages) }
+            if (top != null) {
               BackHandler(onBack = back)
-              holder.SaveableStateProvider("report:$open:$reportRef") {
-                Report(open.orEmpty(), reportRef, back, target)
-              }
-            } else if (attemptRef != null) {
-              BackHandler(onBack = back)
-              holder.SaveableStateProvider("attempt:$open:$attemptRef") {
-                Attempt(open.orEmpty(), attemptRef, back, target) {
-                  threads = ""
-                  fleet.select(Tab.Chat)
+              holder.SaveableStateProvider("page:$open:$top") {
+                when (val page = pageTarget(top)) {
+                  is ThreadTarget.Doc -> Doc(open.orEmpty(), page.path, back, target)
+                  is ThreadTarget.Decision -> Decision(open.orEmpty(), page.ref, target, back)
+                  is ThreadTarget.Report -> Report(open.orEmpty(), page.ref, back, target)
+                  is ThreadTarget.Attempt ->
+                    Attempt(open.orEmpty(), page.ref, back, target) { reveal(open.orEmpty(), Tab.Chat) }
+                  is ThreadTarget.Task -> Task(open.orEmpty(), page.ref, back, target)
+                  is ThreadTarget.Browser, ThreadTarget.None -> Unit
                 }
-              }
-            } else if (thread != null) {
-              BackHandler(onBack = back)
-              holder.SaveableStateProvider("task:$open:$thread") {
-                Task(open.orEmpty(), thread, back, target)
               }
             } else if (history == open) {
               holder.SaveableStateProvider("history:$open") {
@@ -926,13 +900,13 @@ class HandActivity : ComponentActivity() {
                     if (tab == Tab.Tasks) fleet.openTasks()
                   },
                   fleet::toggle,
-                  { threads = pushTask(threads, it) },
+                  { pages = openPage(pages, refTarget(it)) },
                   { refused = it },
-                  { threads = pushTask(threads, it) },
+                  { pages = openPage(pages, refTarget(it)) },
                   fleet::showAll,
                   fleet::press,
                   fleet::force,
-                  { threads = pushTask(threads, it) },
+                  { pages = openPage(pages, refTarget(it)) },
                   chat = {
                     Chat(
                       open.orEmpty(),
@@ -945,7 +919,7 @@ class HandActivity : ComponentActivity() {
                       modelsUi
                     ) { control -> onControl(control) }
                   },
-                  choice = { ref -> Choice(open.orEmpty(), ref, target) { decision = ref } },
+                  choice = { ref -> Choice(open.orEmpty(), ref, target) { target(ThreadTarget.Decision(ref)) } },
                   onSkills = { skills = open },
                   onAlerts = { alerts = open },
                   search = searchUi,
@@ -956,8 +930,7 @@ class HandActivity : ComponentActivity() {
               }
             }
           }
-          val tabs =
-            fleet != null && decision == null && currentTask(docs) == null && currentTask(threads) == null && skills != open && history != open && alerts != open
+          val tabs = fleet != null && currentTask(pages) == null && skills != open && history != open && alerts != open
           refused?.let {
             Refusal(it, tabs)
           }

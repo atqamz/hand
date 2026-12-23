@@ -17,7 +17,6 @@ type Deliverable struct {
 }
 
 var (
-	deliveredLine = regexp.MustCompile(`(?m)^[ \t]*(?:[-*][ \t]+)?Delivered:(.+)$`)
 	changeRequest = regexp.MustCompile("https?://[^\\s<>\"'()\\[\\]`]+?/(?:-/merge_requests|pulls?|pull-requests)/[0-9]+")
 	prPath        = regexp.MustCompile(`/(?:pulls?|pull-requests)/[0-9]+(?:/|$)`)
 	absolutePath  = regexp.MustCompile(`^(?:/|[A-Za-z]:[\\/]|\\\\)[^\s/\\]`)
@@ -37,7 +36,7 @@ func Deliverables(body string) []Deliverable {
 			out = append(out, Deliverable{Ref: ref, Kind: kind})
 		}
 	}
-	lines := deliveredLine.FindAllStringSubmatch(body, -1)
+	lines := state.DeliveredLine.FindAllStringSubmatch(body, -1)
 	for _, m := range lines {
 		add(strings.Trim(strings.TrimSpace(m[1]), "`"))
 	}

@@ -83,7 +83,7 @@ class HandActivityWiringTest {
   @Test
   fun aThreadLinkStacksItsRefsThroughTheTaskStack() {
     val thread = activity.substringAfter("is Landing.Thread ->").substringBefore("is Landing.Unshown")
-    assertTrue(thread.contains("threads = to.stack()"))
+    assertTrue(thread.contains("pages = to.stack()"))
   }
 
   @Test
@@ -91,6 +91,11 @@ class HandActivityWiringTest {
     val open = body(notifier, "private fun open")
     assertTrue(open.contains("tapOf(spec)"))
     assertTrue(open.contains(".setAction(tap.action)"))
+  }
+
+  @Test
+  fun theFleetClearsItsSettledAlertsFromThePhonesList() {
+    assertTrue(body(activity, "private fun fleetModel(").contains("tray = Notifier.tray(applicationContext)"))
   }
 
   @Test
@@ -130,7 +135,26 @@ class HandActivityWiringTest {
   @Test
   fun theQueueNoticeCallbackSetsTheNotice() {
     val call = squashed(activity.substringAfter("holder.SaveableStateProvider(\"fleet:\$open\")").substringBefore("chat ="))
-    assertTrue(call.contains("{threads=pushTask(threads,it)},{refused=it},{threads=pushTask(threads,it)}"))
+    assertTrue(call.contains("{pages=openPage(pages,refTarget(it))},{refused=it},{pages=openPage(pages,refTarget(it))}"))
+  }
+
+  @Test
+  fun thePageDrawnIsTheLastOneOpenedAndKeepsItsOwnState() {
+    assertTrue(activity.contains("val top = currentTask(pages)"))
+    assertTrue(activity.contains("holder.SaveableStateProvider(\"page:\$open:\$top\")"))
+    assertTrue(activity.contains("when (val page = pageTarget(top))"))
+  }
+
+  @Test
+  fun askingTheSupervisorFromAnAttemptLeavesTheSearchBeneathIt() {
+    val attempt = activity.substringAfter("is ThreadTarget.Attempt ->").substringBefore("is ThreadTarget.Task ->")
+    assertTrue(attempt.contains("reveal(open.orEmpty(), Tab.Chat)"))
+  }
+
+  @Test
+  fun aWebLinkWithNoBrowserSaysSo() {
+    val browse = activity.substringAfter("val browse =").substringBefore("\n        val ")
+    assertTrue(squashed(browse).contains("catch(_:ActivityNotFoundException){refused=NO_LINK_APP}"))
   }
 
   @Test

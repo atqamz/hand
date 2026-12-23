@@ -15,6 +15,7 @@ private class Calls {
   var signOuts = 0
   var forgets = 0
   var settings = 0
+  val links = mutableListOf<String>()
   var labels = emptyList<String>()
 }
 
@@ -36,7 +37,7 @@ class ThisPhoneRouteTest {
     paparazzi.snapshot {
       HandTheme(false) {
         view = LocalView.current
-        ThisPhoneScreen(phone, {}, { calls.asks += it }, { calls.signOuts++ }, { calls.forgets++ }, { calls.settings++ })
+        ThisPhoneScreen(phone, {}, { calls.asks += it }, { calls.signOuts++ }, { calls.forgets++ }, { calls.settings++ }, { calls.links += it })
       }
     }
     return calls
@@ -146,6 +147,12 @@ class ThisPhoneRouteTest {
     val calls = shown(phoneOf(phoneSeveral)) { tap("Settings") }
     assertEquals(1, calls.settings)
     assertTrue(calls.asks.isEmpty())
+  }
+
+  @Test
+  fun theReleasePageGoesToTheAppsLinkOpener() {
+    val calls = shown(phoneOf(phoneSeveral).copy(update = "0.3.0")) { tap("Release page") }
+    assertEquals(listOf(releasePage("0.3.0")), calls.links)
   }
 
   @Test

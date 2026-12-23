@@ -195,7 +195,13 @@ func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, column flo
 		if note == "" {
 			note = "Nothing yet: the conversation appears once the supervisor speaks."
 		}
-		a.emptyCard(c, p, "No messages", note)
+		switch {
+		case a.TimelineErr != "":
+		case !a.timelineRead:
+			a.emptyCard(c, p, "Reading the conversation", "")
+		default:
+			a.emptyCard(c, p, "No messages", note)
+		}
 		a.working(c, p)
 		return
 	}
@@ -399,6 +405,9 @@ func (a *App) operatorText(c *ui.Context, text string) {
 }
 
 func (a *App) working(c *ui.Context, p palette) {
+	if a.recalled || !a.timelineRead {
+		return
+	}
 	w := a.Timeline.Working
 	if word := a.supWord(); word != "" && word != "working" {
 		w = nil

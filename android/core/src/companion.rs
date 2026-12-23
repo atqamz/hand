@@ -11,6 +11,7 @@ use std::time::Duration;
 use iroh::SecretKey;
 use iroh::address_lookup::{DnsAddressLookup, PkarrResolver};
 use iroh::endpoint::{Builder, Endpoint, PortmapperConfig, QuicTransportConfig, VarInt, presets};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
@@ -86,7 +87,7 @@ pub struct Companion {
     dialers: Dialers,
     pairing: std::sync::Arc<StdMutex<Pairing>>,
     store: std::sync::Arc<StdMutex<()>>,
-    network_changes: Arc<AtomicU64>,
+    network_changes: watch::Sender<u64>,
     binding: Arc<Binding>,
     duty: Arc<Duty>,
     #[cfg(test)]
@@ -144,7 +145,7 @@ impl Companion {
             dialers: Dialers::new(endpoint),
             pairing: std::sync::Arc::new(StdMutex::new(Pairing::default())),
             store: std::sync::Arc::new(StdMutex::new(())),
-            network_changes: Arc::new(AtomicU64::new(0)),
+            network_changes: watch::Sender::new(0),
             binding,
             duty: Arc::new(Duty::default()),
             #[cfg(test)]
@@ -412,15 +413,31 @@ impl Companion {
     }
 
     pub async fn reconnect_on_resume(&self, then: impl FnOnce()) {
+        let mut checks = tokio::task::JoinSet::new();
+        for dialer in self.dialers.all() {
+            checks.spawn(async move { dialer.check().await });
+        }
+        checks.join_all().await;
+        then();
+    }
+
+    pub async fn reconnect(&self, then: impl FnOnce()) {
         for dialer in self.dialers.all() {
             dialer.disconnect().await;
         }
         then();
     }
 
+    pub fn network_changes(&self) -> watch::Receiver<u64> {
+        self.network_changes.subscribe()
+    }
+
     pub async fn network_change(&self, then: impl FnOnce()) {
+        for dialer in self.dialers.all() {
+            dialer.network_changed();
+        }
         self.dialers.endpoint().network_change().await;
-        self.network_changes.fetch_add(1, Ordering::Relaxed);
+        self.network_changes.send_modify(|count| *count += 1);
         then();
     }
 
@@ -506,7 +523,7 @@ impl Companion {
         format!(
             "{iroh} hosts={} connected={connected} network_changes={} state={} sleeps={} wakes={} polls={}",
             dialers.len(),
-            self.network_changes.load(Ordering::Relaxed),
+            *self.network_changes.borrow(),
             if self.asleep() { "asleep" } else { "live" },
             self.duty.sleeps.load(Ordering::Relaxed),
             self.duty.wakes.load(Ordering::Relaxed),
@@ -586,6 +603,7 @@ mod tests {
     async fn a_network_change_reaches_the_endpoint_and_then_the_hook_and_is_counted() {
         let dir = TempDir::new();
         let companion = Companion::start(config(&dir)).await.unwrap();
+        let live = companion.network_changes();
         let hooks = AtomicU64::new(0);
         companion
             .network_change(|| {
@@ -594,12 +612,64 @@ mod tests {
             .await;
         assert_eq!(hooks.load(Ordering::SeqCst), 1);
         assert!(companion.report().await.contains(" network_changes=1"));
+        assert!(live.has_changed().unwrap());
         companion.network_change(|| {}).await;
         assert!(companion.report().await.contains(" network_changes=2"));
     }
 
     #[tokio::test]
-    async fn a_resume_drops_the_connection_and_then_runs_the_hook() {
+    async fn a_dial_that_started_before_a_network_change_does_not_share_its_failure() {
+        let dir = TempDir::new();
+        let companion = Companion::start(config(&dir)).await.unwrap();
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let at = silent.local_addr().unwrap();
+        let identity = SecretKey::from_bytes(&[7; 32]);
+        let target = iroh::EndpointAddr::new(identity.public()).with_ip_addr(at);
+        let dialer = companion.dialers().host("host", target).await;
+        tokio::time::pause();
+        let before = async {
+            let result = dialer.connection().await;
+            tokio::time::resume();
+            result
+        };
+        let back = async {
+            tokio::time::sleep(Duration::from_secs(17)).await;
+            companion.network_change(|| {}).await;
+            drop(silent);
+            let host = Endpoint::builder(presets::Minimal)
+                .secret_key(identity)
+                .relay_mode(iroh::RelayMode::Disabled)
+                .portmapper_config(PortmapperConfig::Disabled)
+                .bind_addr(at)
+                .unwrap()
+                .alpns(vec![ALPN.to_vec()])
+                .bind()
+                .await
+                .unwrap();
+            let accepting = host.clone();
+            tokio::spawn(async move {
+                while let Some(incoming) = accepting.accept().await {
+                    let Ok(connecting) = incoming.accept() else {
+                        continue;
+                    };
+                    tokio::spawn(async move {
+                        if let Ok(connection) = connecting.await {
+                            connection.closed().await;
+                        }
+                    });
+                }
+            });
+            host
+        };
+
+        let (first, second, _host) = tokio::join!(before, dialer.connection(), back);
+
+        assert_eq!(first.err(), Some(crate::dialer::OpenError::Unreachable));
+        assert!(second.is_ok(), "{:?}", second.err());
+    }
+
+    #[tokio::test]
+    async fn a_resume_runs_the_hook() {
         let dir = TempDir::new();
         let companion = Companion::start(config(&dir)).await.unwrap();
         let hooks = AtomicU64::new(0);
@@ -608,6 +678,51 @@ mod tests {
                 hooks.fetch_add(1, Ordering::SeqCst);
             })
             .await;
+        assert_eq!(hooks.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_reconnect_leaves_a_connection_whose_streams_the_host_no_longer_serves() {
+        let dir = TempDir::new();
+        let companion = Companion::start(config(&dir)).await.unwrap();
+        let host = Endpoint::builder(presets::Minimal)
+            .relay_mode(iroh::RelayMode::Disabled)
+            .portmapper_config(PortmapperConfig::Disabled)
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let target = host.addr();
+        tokio::spawn(async move {
+            let stuck = host.accept().await.unwrap().await.unwrap();
+            let served = host.accept().await.unwrap().await.unwrap();
+            let (mut send, _recv) = served.accept_bi().await.unwrap();
+            send.write_all(b"ok").await.unwrap();
+            send.finish().unwrap();
+            served.closed().await;
+            drop(stuck);
+        });
+        let dialer = companion.dialers().host("host", target).await;
+        let mut answer = [0u8; 2];
+        let (_send, mut recv) = dialer.open_with(b"ask").await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(500), recv.read(&mut answer))
+                .await
+                .is_err()
+        );
+        let hooks = AtomicU64::new(0);
+
+        companion
+            .reconnect(|| {
+                hooks.fetch_add(1, Ordering::SeqCst);
+            })
+            .await;
+
+        let (_send, mut recv) = dialer.open_with(b"ask").await.unwrap();
+        let read = timeout(Duration::from_secs(5), recv.read(&mut answer)).await;
+        assert_eq!(read.unwrap().unwrap(), 2);
         assert_eq!(hooks.load(Ordering::SeqCst), 1);
     }
 

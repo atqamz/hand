@@ -1,5 +1,6 @@
 package io.github.atqamz.handcompanion
 
+import java.io.IOException
 import java.net.URLEncoder
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -187,6 +188,19 @@ private fun refusal(raw: Raw): BoardError {
     "no_space" -> BoardError.NoSpace(message, warn)
     else -> BoardError.Other(raw.status, detail.code, message, warn)
   }
+}
+
+class FileFailed(val error: BoardError) : IOException()
+
+fun fileBytes(answer: Any?): ByteArray {
+  if (answer is ByteArray) return answer
+  val error =
+    try {
+      refusal(parseWire(answer as? String))
+    } catch (failed: BoardError) {
+      failed
+    }
+  throw FileFailed(error)
 }
 
 class BoardClient(

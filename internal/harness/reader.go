@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -92,6 +93,16 @@ func runReader(ctx context.Context, argv, env []string, dir, version string, lim
 		proc.KillGroupOnCancel(cmd)
 	}
 	proc.DieWithParent(cmd)
+	var broke atomic.Bool
+	if !ownGroup {
+		cmd.Cancel = func() error {
+			if broke.Load() || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return cmd.Process.Kill()
+			}
+			cmd.WaitDelay = proc.Grace
+			return proc.SoftStop(cmd.Process)
+		}
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := cmd.Start(); err != nil {
@@ -108,7 +119,9 @@ func runReader(ctx context.Context, argv, env []string, dir, version string, lim
 	}()
 	answer, stop := readReader(out, version)
 	if stop != nil {
+		broke.Store(true)
 		cancel()
+		_ = cmd.Process.Kill()
 	}
 	_ = out.Close()
 	exit := <-waited
@@ -118,10 +131,10 @@ func runReader(ctx context.Context, argv, env []string, dir, version string, lim
 	switch {
 	case answer != nil:
 		return *answer
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return readerStuck(fmt.Sprintf("the reader did not end within %v", limit))
 	case stop != nil:
 		return readerStuck(stop.Error())
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return readerStuck(fmt.Sprintf("the reader did not end within %v", limit))
 	}
 	why, _, _ := strings.Cut(strings.TrimSpace(stderr.buf.String()), "\n")
 	if why == "" && exit != nil {
