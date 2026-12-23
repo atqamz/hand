@@ -292,19 +292,22 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 	if p, found, _ := fleet.ReadVersion(r.home); found && newerPin(p) {
 		return
 	}
+	readAhead(r.dbPath())
 	st, err := state.Open(r.dbPath(), r.env.Now)
 	if err != nil {
-		c.add("schema", "fail", err.Error())
+		c.add("schema", "fail", state.Explain(err).Error())
+		r.doctorDatabase(ctx, nil, c)
 		return
 	}
 	defer st.Close()
 	c.add("schema", "ok", "")
+	r.doctorDatabase(ctx, st, c)
 	f, err := st.Fleet(ctx)
 	if err != nil {
 		if lost, ok := r.lostDatabase(r.home); ok && errors.Is(err, state.ErrNoFleet) {
 			err = lost
 		}
-		c.add("fleet", "fail", err.Error())
+		c.add("fleet", "fail", state.Explain(err).Error())
 		return
 	}
 	id = f.ID

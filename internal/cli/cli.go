@@ -122,7 +122,7 @@ func Run(args []string, env Env) int {
 		fmt.Fprint(env.Stdout, named.Replace(h.text))
 		return 0
 	}
-	fmt.Fprintf(env.Stderr, "error: %s\n", named.Replace(err.Error()))
+	fmt.Fprintf(env.Stderr, "error: %s\n", named.Replace(state.Explain(err).Error()))
 	return exitCode(err)
 }
 
