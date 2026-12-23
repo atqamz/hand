@@ -37,6 +37,14 @@ func wakeEvents(ctx context.Context, st *state.Store, after int64) ([]state.Even
 		}
 		if to != "" {
 			events[i].Detail += ", sent to " + to
+			continue
+		}
+		pending, err := st.PendingHands(ctx, e.Seq-1)
+		if err != nil {
+			return nil, err
+		}
+		if len(pending) > 0 && pending[0].Seq == e.Seq {
+			events[i].Detail += ", to be sent to " + state.TaskRef(pending[0].Review)
 		}
 	}
 	return events, nil

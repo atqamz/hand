@@ -47,6 +47,8 @@ func Fix(author state.Report, review int64, reviews []state.Report, about func(n
 				continue
 			}
 			switch id := state.ReportRef(r.ID); {
+			case author.ID != 0 && r.ID > author.ID:
+				return fail(id+" is newer than "+state.ReportRef(author.ID), nil)
 			case r.Status != state.ReportDone:
 				return fail(fmt.Sprintf("the newest review, %s, is a %s report, not done", id, r.Status), nil)
 			case len(found) > 1:

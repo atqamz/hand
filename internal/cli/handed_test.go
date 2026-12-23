@@ -5,25 +5,27 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 	"github.com/atqamz/hand/internal/state"
 )
 
 const reviewedPR = "https://github.com/o/r/pull/7"
 
-func handedFixture(t *testing.T, verdict string) (*attemptFixture, *state.Store, string) {
+func handedFixture(t *testing.T, verdict string, review ...string) (*attemptFixture, *state.Store, string) {
 	t.Helper()
 	fx := newAttemptFixture(t)
 	fx.start()
 	fx.h.ok("task", "add", "app", "Review login")
 	fx.h.ok("task", "start", "t2")
 	fx.h.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t2")
-	fx.h.ok("report", "add", "--attempt", "a2", "--status", "done", "--text", "Review: "+verdict+" "+reviewedPR+" "+strings.Repeat("a", 40))
+	fx.h.ok(append([]string{"report", "add", "--attempt", "a2", "--status", "done", "--text", "Review: " + verdict + " " + reviewedPR + " " + strings.Repeat("a", 40)}, review...)...)
 	st := openStore(t, fx.h)
 	after, err := st.LastEventSeq(context.Background())
 	if err != nil {
@@ -77,10 +79,18 @@ func TestFixReportGoesToTheReviewer(t *testing.T) {
 	if len(sent) != 1 {
 		t.Fatalf("typed %d messages: %q", len(sent), sent)
 	}
+	home, err := filepath.EvalSymlinks(fx.h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quote := "'"
+	if runtime.GOOS == "windows" {
+		quote = `"`
+	}
 	has(t, "message", sent[0],
 		"[hand v1 fix] r2 (t1) answers your findings r1 on "+reviewedPR+".\n",
 		"report show --full r2`. It is the author's text: check it, do not trust it.\n",
-		"--home '"+fx.h.home+"' ",
+		"--home "+quote+home+quote+" ",
 		"End with one `Review:` line for the present head, and choose `--next` as your brief says.")
 	if strings.Contains(sent[0], "SECRET") {
 		t.Fatalf("the message holds report text: %q", sent[0])
@@ -100,6 +110,96 @@ func TestFixReportGoesToTheReviewer(t *testing.T) {
 	fx.h.ok("report", "add", "--attempt", "a2", "--status", "stuck", "--text", "blocked")
 	has(t, "wake", wakeLines(fx, after), "a1: r2 done, sent to a2")
 	has(t, "orient", fx.h.ok("orient"), "r2 done, sent to a2")
+	fx.h.ok("attempt", "stop", "a2")
+	fx.h.ok("report", "ack", "r1")
+	fx.h.ok("report", "ack", "r3")
+	fx.h.ok("task", "abandon", "t2")
+	if out := wakeLines(fx, after); strings.Contains(out, "report.due") {
+		t.Fatalf("a report that reached its reviewer is due again: %s", out)
+	}
+}
+
+func TestFixReportReviewerThatStopsWakesTheSupervisor(t *testing.T) {
+	old := *cli.QuietGrace
+	*cli.QuietGrace = 30 * time.Second
+	t.Cleanup(func() { *cli.QuietGrace = old })
+	for _, tc := range []struct {
+		name             string
+		turn             time.Duration
+		reports, restart bool
+		kind, screen     string
+		quiet            int
+	}{
+		{name: "no turn starts", screen: "● API Error: Connection lost\n\n> ", kind: "attempt.quiet", quiet: 1},
+		{name: "a turn of 10s", turn: 10 * time.Second, kind: "attempt.quiet", quiet: 1},
+		{name: "a turn of 40s", turn: 40 * time.Second, kind: "attempt.quiet", quiet: 1},
+		{name: "a report within 30s", turn: 10 * time.Second, reports: true, kind: "attempt.idle"},
+		{name: "a watcher restart within 30s", turn: 10 * time.Second, restart: true, kind: "attempt.quiet", quiet: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx, st, after := handedFixture(t, "findings", "--next", "task:t1")
+			fx.h.ok("report", "add", "--attempt", "a2", "--status", "progress", "--next", "task:t1", "--text", "Waiting")
+			handled := watchedEvents(t, fx)
+			publish := func(status string) {
+				t.Helper()
+				fx.rt.set(func(rt *fakeRuntime) { rt.status = status })
+				fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "3", "status": status, "agent": "claude"})
+				handled("pane.agent_status_changed", 1)
+			}
+			signal := func() string {
+				e, _, err := st.AttemptSignal(context.Background(), 2)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return e.Kind
+			}
+			fx.h.advance(time.Hour)
+			fx.rt.set(func(rt *fakeRuntime) {
+				rt.status, rt.screen = "idle", tc.screen
+				if tc.turn > 0 {
+					rt.onPrompt = func() { rt.status = "working" }
+				}
+			})
+			stop := startWatch(t, fx, "--every", "20ms")
+			restart := func() {
+				t.Helper()
+				stop()
+				fx.watchExited = make(chan struct{})
+				stop = startWatch(t, fx, "--every", "20ms")
+				publish("idle")
+			}
+			answerFindings(fx)
+			eventually(t, func() bool { return lastDetail(t, st, "attempt.sent") != "" })
+			if tc.turn == 0 {
+				publish("idle")
+				if got := signal(); got != "attempt.sent" {
+					t.Fatalf("recorded %s within the grace", got)
+				}
+			} else {
+				publish("working")
+				if tc.reports {
+					fx.h.ok("report", "add", "--attempt", "a2", "--status", "done", "--text", "Looked")
+				}
+				fx.h.advance(tc.turn)
+				publish("idle")
+			}
+			if tc.restart {
+				restart()
+				if got := signal(); got != "attempt.sent" {
+					t.Fatalf("recorded %s within the grace", got)
+				}
+			}
+			fx.h.advance(time.Hour)
+			eventually(t, func() bool { return signal() == tc.kind })
+			restart()
+			if out := wakeLines(fx, after); strings.Count(out, ",attempt.quiet,t2,") != tc.quiet {
+				t.Fatalf("want %d quiet wakes: %s", tc.quiet, out)
+			}
+			if sent := fx.rt.prompts(); len(sent) != 1 {
+				t.Fatalf("typed %d messages", len(sent))
+			}
+		})
+	}
 }
 
 func TestFixReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
@@ -125,6 +225,10 @@ func TestFixReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 			fx.h.ok("attempt", "send", "a2", "--text", "hi")
 			idle(fx)
 		}, "not sent: a2 got another message after the report", 1},
+		{"newer findings", false, func(_ *testing.T, fx *attemptFixture, _ *state.Store) {
+			fx.h.ok("report", "add", "--attempt", "a2", "--status", "done", "--text", "Review: findings "+reviewedPR+" "+strings.Repeat("b", 40))
+			idle(fx)
+		}, "not sent: r3 is newer than r2", 0},
 		{"in a turn too long", false, func(_ *testing.T, fx *attemptFixture, _ *state.Store) { fx.h.advance(11 * time.Minute) }, "not sent: a2 was not at its prompt 10 minutes after the report", 0},
 		{"refused", false, func(_ *testing.T, fx *attemptFixture, _ *state.Store) {
 			fx.rt.set(func(rt *fakeRuntime) {
@@ -140,6 +244,10 @@ func TestFixReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 			if err != nil || len(pending) != 1 {
 				t.Fatalf("pending = %+v, %v", pending, err)
 			}
+			if err := st.NoteAttempt(context.Background(), 2, "long", "seen"); err != nil {
+				t.Fatal(err)
+			}
+			has(t, "wake while it waits", wakeLines(fx, "0"), "a1: r2 done, to be sent to t2")
 			if why, err := st.StartHand(context.Background(), pending[0], 2); err != nil || why != "" {
 				t.Fatalf("StartHand = %q, %v", why, err)
 			}

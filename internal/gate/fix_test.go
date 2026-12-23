@@ -28,6 +28,7 @@ func TestFix(t *testing.T) {
 	}{
 		{name: "findings", reviews: done(findings)},
 		{name: "the newest verdict counts", reviews: []state.Report{review(2, state.ReportDone, clean), review(3, state.ReportDone, findings), review(5, state.ReportProgress, "reading")}},
+		{name: "findings written after the report", reviews: []state.Report{review(3, state.ReportDone, findings), review(12, state.ReportDone, findings)}, why: "r12 is newer than r9"},
 		{name: "a closed second reviewer", reviews: done(findings), others: []state.Report{other(5, clean)}},
 		{name: "a verdict of the author", author: clean + "\nDelivered: " + url, reviews: done(findings), why: "a verdict goes to the supervisor"},
 		{name: "clean", reviews: done(clean), why: "r3 says clean, not findings"},

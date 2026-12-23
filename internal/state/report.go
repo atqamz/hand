@@ -382,7 +382,8 @@ func (s *Store) UnackedReportCount(ctx context.Context) (int, error) {
 
 const quietReportQuery = `SELECT id, status, next, until_at FROM report WHERE attempt_id = ? AND EXISTS (
 	SELECT 1 FROM event WHERE task_id = ? AND kind = 'attempt.reported' AND detail LIKE ?
-	AND seq > COALESCE((SELECT MAX(seq) FROM event WHERE task_id = ? AND kind IN ('attempt.quiet', 'attempt.idle') AND detail LIKE ?), 0)
+	AND seq > max(COALESCE((SELECT MAX(seq) FROM event WHERE task_id = ? AND kind IN ('attempt.quiet', 'attempt.idle') AND detail LIKE ?), 0),
+		COALESCE((SELECT MAX(seq) FROM event WHERE task_id = ? AND kind = 'attempt.sent' AND detail LIKE ?), 0))
 ) ORDER BY id DESC LIMIT 1`
 
 func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError string) (kind, detail string, err error) {
@@ -399,7 +400,7 @@ func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError strin
 		prefix := AttemptRef(attemptID) + ": %"
 		var id int64
 		var status, next, untilAt string
-		err = tx.QueryRow(quietReportQuery, attemptID, a.TaskID, prefix, a.TaskID, prefix).Scan(&id, &status, &next, &untilAt)
+		err = tx.QueryRow(quietReportQuery, attemptID, a.TaskID, prefix, a.TaskID, prefix, a.TaskID, AttemptRef(attemptID)+": r%").Scan(&id, &status, &next, &untilAt)
 		switch {
 		case err == nil:
 			detail = "turn ended; reported " + ReportRef(id) + " " + status

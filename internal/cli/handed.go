@@ -143,6 +143,32 @@ func (w *watcher) sendHanded(ctx context.Context, c luvus.Client, caps luvus.Cap
 		}
 	}
 	w.handed = done
+	return w.lookAgain(ctx, c, caps)
+}
+
+func (w *watcher) lookAgain(ctx context.Context, c luvus.Client, caps luvus.Capabilities) error {
+	live, err := w.st.LiveAttempts(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range live {
+		if a.Status != state.AttemptRunning || a.ServerGeneration != caps.ServerGeneration || w.seen[a.ID] == "held" || w.seen[a.ID] == "idle?" {
+			continue
+		}
+		sent, err := w.st.UnansweredHand(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		if age := w.r.env.Now().Sub(sent); sent.IsZero() || age >= 0 && age < quietGrace {
+			continue
+		}
+		if ag, err := c.Explain(ctx, a.PaneID); err == nil && (ag.Status == "idle" || ag.Status == "done") {
+			w.seen[a.ID] = "working"
+			if err := w.observe(ctx, c, a, ag.Status); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

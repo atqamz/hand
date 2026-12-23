@@ -160,8 +160,9 @@ func reportFacts(tx *sql.Tx, taskID int64, status, next, untilAt string, turn bo
 
 func wakeWaiters(tx *sql.Tx, taskID int64, now string) error {
 	rows, err := tx.Query(`SELECT r.id, r.task_id, r.attempt_id FROM report r JOIN attempt a ON a.id = r.attempt_id
-		WHERE r.next = ? AND a.status IN (?, ?) AND r.id = (SELECT max(id) FROM report WHERE attempt_id = r.attempt_id) ORDER BY r.id`,
-		NextTask+":"+TaskRef(taskID), AttemptLaunching, AttemptRunning)
+		WHERE r.next = ? AND a.status IN (?, ?) AND r.id = (SELECT max(id) FROM report WHERE attempt_id = r.attempt_id)
+		AND NOT EXISTS (SELECT 1 FROM event d WHERE d.kind = 'attempt.sent' AND d.task_id = ? AND d.detail LIKE 'a%: r' || r.id || ', %') ORDER BY r.id`,
+		NextTask+":"+TaskRef(taskID), AttemptLaunching, AttemptRunning, taskID)
 	if err != nil {
 		return err
 	}
