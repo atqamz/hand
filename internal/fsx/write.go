@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+var chmod = (*os.File).Chmod
+
 func WriteFile(path string, perm fs.FileMode, write func(io.Writer) error) error {
 	base := filepath.Base(path)
 	if len(base) > 200 {
@@ -20,7 +22,7 @@ func WriteFile(path string, perm fs.FileMode, write func(io.Writer) error) error
 	}
 	err = write(f)
 	if err == nil {
-		if err = f.Chmod(perm); perm == 0o600 && errors.Is(err, fs.ErrPermission) {
+		if err = chmod(f, perm); perm == 0o600 && (errors.Is(err, fs.ErrPermission) || errors.Is(err, errors.ErrUnsupported)) {
 			err = nil
 		}
 	}

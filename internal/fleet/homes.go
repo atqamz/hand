@@ -2,10 +2,10 @@ package fleet
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -78,11 +78,7 @@ func WriteHomes(home, current string) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(home, "."+HomeFile+"."+rand.Text())
-	if err := writeTemp(tmp, append(b, '\n')); err != nil {
-		return err
-	}
-	return renameSynced(tmp, filepath.Join(home, HomeFile))
+	return writeSynced(filepath.Join(home, HomeFile), append(b, '\n'))
 }
 
 func lockHomes(home string) (func(), error) {
@@ -97,30 +93,11 @@ func lockHomes(home string) (func(), error) {
 	return func() { _ = flock.Release(f) }, nil
 }
 
-func writeTemp(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
+func writeSynced(path string, data []byte) error {
+	if err := fsx.WriteFile(path, 0o600, func(w io.Writer) error { _, err := w.Write(data); return err }); err != nil {
 		return err
 	}
-	_, werr := f.Write(data)
-	if werr == nil {
-		werr = f.Sync()
-	}
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(path)
-	}
-	return werr
-}
-
-func renameSynced(tmp, dst string) error {
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return fsx.SyncDir(filepath.Dir(dst))
+	return fsx.SyncDir(filepath.Dir(path))
 }
 
 func RefuseCopies(id string, homes []string) error {
