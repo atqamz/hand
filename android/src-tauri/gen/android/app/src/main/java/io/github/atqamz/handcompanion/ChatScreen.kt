@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -430,11 +431,11 @@ private fun ChatEmpty(note: String) {
 @Composable
 private fun ChatRefused(message: String) {
   Column(
-    Modifier.fillMaxSize().padding(32.dp),
+    Modifier.fillMaxSize().padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text(message, style = type.titleMedium)
+    Text(message, Modifier.semantics { heading() }, style = type.titleMedium)
     Meta("The Board refused the conversation.")
   }
 }
@@ -442,11 +443,15 @@ private fun ChatRefused(message: String) {
 @Composable
 private fun ChatFailed(onRetry: () -> Unit) {
   Column(
-    Modifier.fillMaxSize().padding(32.dp),
+    Modifier.fillMaxSize().padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text("Couldn't read the conversation.", style = type.titleMedium)
+    Text(
+      "Couldn't read the conversation.",
+      Modifier.semantics { heading() },
+      style = type.titleMedium
+    )
     Meta("The Board's answer was not read.")
     Action("Retry", onRetry)
   }
@@ -455,12 +460,13 @@ private fun ChatFailed(onRetry: () -> Unit) {
 @Composable
 private fun ChatUnpaired() {
   Column(
-    Modifier.fillMaxSize().padding(32.dp),
+    Modifier.fillMaxSize().padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
     Text(
       "No longer paired",
+      Modifier.semantics { heading() },
       color = LocalHand.current.ink(Tone.Fail),
       style = type.titleMedium
     )
