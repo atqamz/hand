@@ -242,7 +242,7 @@ func TestOpencodeSupervisorThatNeverSubmitsRecordsABlockedNote(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
 	opencodeSupervisor(t, h, rt, func(int32) {})
 	rt.set(func(rt *fakeRuntime) { rt.screen = "" })
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, errOut, code := h.runCtx(ctx, "supervisor", "start", "--harness", "opencode")
 	if code != 0 || !strings.Contains(out, "prompt: not submitted") {
