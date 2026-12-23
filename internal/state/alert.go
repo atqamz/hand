@@ -40,6 +40,20 @@ func (s *Store) RecordAlert(ctx context.Context, kind, ref, text, link string) e
 	})
 }
 
+func (s *Store) AlertStuckWake(ctx context.Context, cursor int64, text, link string) (bool, error) {
+	var raised bool
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := insertAlert(tx, s.now().UTC(), sql.NullInt64{Int64: -cursor - 1, Valid: true}, "supervisor.blocked", "supervisor", text, link)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		raised = n > 0
+		return err
+	})
+	return raised, err
+}
+
 func insertAlert(tx *sql.Tx, now time.Time, eventSeq sql.NullInt64, kind, ref, text, link string) (sql.Result, error) {
 	if _, err := tx.Exec(`DELETE FROM alert WHERE at < ?`, now.Add(-AlertKeep).Format(time.RFC3339Nano)); err != nil {
 		return nil, err

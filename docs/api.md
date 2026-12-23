@@ -849,7 +849,7 @@ It runs the same refresh as the menu's Refresh models, in the background, one pe
 
 `digest` is the `dirty.digest` the client showed; it is required with `discard` and checked whenever it is sent, against a fresh read of the worktree. The board then runs `hand attempt clean [--discard] aN`, so its rules hold: it refuses a live attempt, an attempt already cleaned, and, without `discard`, a worktree with uncommitted changes, a git repository of its own or commits on no branch, tag or remote; it closes a terminal left in the worktree; the branch is kept. The command records `attempt.cleaned` in the same transaction as the change.
 
-- `400 bad_request`: a body that is not one JSON object, a field outside `discard` and `digest`, `discard` without a digest, a digest that is not 32 lowercase hex characters, or a project whose git settings changed since Hand recorded them (`hand project trust` accepts them; the command exits 2).
+- `400 bad_request`: a body that is not one JSON object, a field outside `discard` and `digest`, `discard` without a digest, a digest that is not 32 lowercase hex characters, or git settings that changed since Hand recorded them or that only the worktree reads so (the message says how to get past it; the command exits 2).
 - `403 forbidden`: the board has its controls off, or the request is not on a loopback board or a paired Companion.
 - `404 not_found`: the attempt is not in this fleet.
 - `409 conflict`: the digest no longer matches the worktree, or the command refused (the attempt is live, already cleaned, or the tree is dirty and `discard` is false); nothing was removed.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -104,6 +105,9 @@ func cmdDoctor(r *runner, args []string) error {
 		c.add("fleet", "info", "the fleet checks were skipped: they need the secondhand folder")
 	} else {
 		pin, pinned := r.doctorPin(ctx, &d, &c, root, path)
+		if pinned {
+			r.doctorCodexWake(ctx, &c, tools, pin.Version)
+		}
 		r.doctorIroh(ctx, &d, &c, root, path)
 		r.doctorFleet(ctx, &d, &c, root, pin, pinned)
 		r.doctorWatchUnits(ctx, &c, root)
@@ -119,6 +123,36 @@ func cmdDoctor(r *runner, args []string) error {
 		return fmt.Errorf("doctor: %d check(s) failed; follow their fix lines", c.failed)
 	}
 	return nil
+}
+
+var (
+	doctorOS      = runtime.GOOS
+	versionNumber = regexp.MustCompile(`\d+\.\d+\.\d+`)
+)
+
+func (r *runner) doctorCodexWake(ctx context.Context, c *checks, tools []tool, pinned string) {
+	i := slices.IndexFunc(tools, func(t tool) bool { return t.name == "codex" })
+	if doctorOS != "windows" || i < 0 {
+		return
+	}
+	out, err := r.probe(ctx, tools[i].bin, "--version")
+	if err != nil {
+		return
+	}
+	fix := codexWakeFix(out, pinned)
+	for _, row := range c.rows {
+		if fix != "" && row[0] == "harness codex" {
+			row[1], row[2] = "warn", fix
+		}
+	}
+}
+
+func codexWakeFix(version, pinned string) string {
+	codex := versionNumber.FindString(version)
+	if codex == "" || update.Newer("0.174.0", codex) || update.Newer(pinned, "0.14.3") {
+		return ""
+	}
+	return "Luvus " + pinned + " cannot see this Codex's prompt on Windows, so wakes and messages wait; set NO_COLOR=1 before the Luvus server starts, or use Codex 0.173.0"
 }
 
 func doctorHand(d *toon.Doc, c *checks, path string) {

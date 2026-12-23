@@ -123,6 +123,37 @@ begin
       + #13#10#13#10 + '  hand board stop' + #13#10 + '  hand watch stop';
 end;
 
+function Servers: String;
+var
+  List: String;
+  Lines: TArrayOfString;
+  Code, I: Integer;
+begin
+  Result := '';
+  List := ExpandConstant('{tmp}\servers.txt');
+  SetEnvironmentVariableW('HAND_SERVERS', List);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "$r = $env:SECONDHAND_HOME; if (-not $r) { $r = Join-Path $env:USERPROFILE ''.secondhand'' }; '
+    + '$q = [string][char]39; '
+    + '$all = @(Get-Process -Name luvus -ErrorAction SilentlyContinue); '
+    + '$out = @(foreach ($d in ''index'', ''fleets'') { '
+    + 'foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $r $d) -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ''^f[0-9a-f]{12}$'' })) { '
+    + '$h = ([string](Get-Content -LiteralPath $f.FullName -Encoding UTF8 -TotalCount 1)).Trim(); '
+    + 'if (-not $h) { continue }; '
+    + '$under = $h.TrimEnd(''\'') + ''\luvus\''; '
+    + 'foreach ($p in $all) { if ($p.Path -and $p.Path.StartsWith($under, [StringComparison]::OrdinalIgnoreCase)) { '
+    + '''  & '' + $q + $p.Path.Replace($q, $q + $q) + $q + '' --session secondhand-'' + $f.Name + '' server stop'' } } } }); '
+    + 'if ($out) { $out | Select-Object -Unique | Set-Content -LiteralPath $env:HAND_SERVERS -Encoding UTF8 }"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if not LoadStringsFromFile(List, Lines) then
+    Exit;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    Result := Result + #13#10 + Lines[I];
+  if Result <> '' then
+    Result := 'A Luvus server of a fleet is running and holds files in the fleet folder. Stopping it ends every agent in it, and this never ends a fleet''s work by itself. After any command above, run in PowerShell, then uninstall again:'
+      + #13#10 + Result;
+end;
+
 procedure CloseWindow;
 var
   Code: Integer;
@@ -154,9 +185,15 @@ end;
 
 function InitializeUninstall: Boolean;
 var
-  Reason: String;
+  Reason, Running: String;
 begin
-  Reason := Blocked('uninstall');
+  Reason := StopMessage('uninstall');
+  Running := Servers;
+  if (Reason <> '') and (Running <> '') then
+    Reason := Reason + #13#10#13#10;
+  Reason := Reason + Running;
+  if Reason = '' then
+    Reason := Blocked('uninstall');
   Result := Reason = '';
   if not Result then
   begin

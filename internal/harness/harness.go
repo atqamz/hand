@@ -392,7 +392,7 @@ func AgyTrustWorktree(ctx context.Context, argv, env []string, worktree string) 
 
 func versionAtLeast(ctx context.Context, bin string, env []string, least [3]int) bool {
 	var v [3]int
-	_, err := fmt.Sscanf(runner{bin: bin, environ: env}.version(ctx), "%d.%d.%d", &v[0], &v[1], &v[2])
+	_, err := fmt.Sscanf(runner{bin: bin, environ: env, sharesGroup: true}.version(ctx), "%d.%d.%d", &v[0], &v[1], &v[2])
 	return err == nil && slices.Compare(v[:], least[:]) >= 0
 }
 

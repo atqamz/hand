@@ -104,6 +104,8 @@ Expect (-not (Test-Path -LiteralPath $lnk)) "$lnk exists before the install"
 Expect ((Get-PathCount) -eq 0) "$bin is on the user PATH before the install"
 $board = $null
 $stand = $null
+$server = $null
+$own = $null
 try {
     Write-Host '== silent install, with the PATH entry already there in variable form'
     $env:HAND_SETUP_CHECK = $Work
@@ -140,7 +142,28 @@ try {
     & (Join-Path $bin 'hand.exe') board stop
     Expect (Wait-Until { $board.Refresh(); $board.HasExited } 30) 'hand board stop did not end the Board'
     $board = $null
-    Remove-Item Env:SECONDHAND_HOME
+
+    Write-Host '== a Luvus server of a fleet blocks the uninstall, one of no fleet does not'
+    $id = 'f0123456789ab'
+    $index = Join-Path $env:SECONDHAND_HOME 'index'
+    $mine = Join-Path $fleet 'luvus\windows-amd64\0.0.0-check\luvus.exe'
+    $other = Join-Path $Work 'own\luvus.exe'
+    New-Item -ItemType Directory -Path $index, (Split-Path $mine), (Split-Path $other) -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $index $id) -Value $fleet
+    foreach ($exe in $mine, $other) { Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Destination $exe -Force }
+    $server = Start-Process -FilePath $mine -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 600' -PassThru -WindowStyle Hidden
+    $own = Start-Process -FilePath $other -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 600' -PassThru -WindowStyle Hidden
+    $code = Invoke-Uninstall (Join-Path $logs 'uninstall-server.log')
+    Expect ($code -ne 0) "the uninstall ran while a fleet's Luvus server was up"
+    Expect (Test-Path -LiteralPath (Join-Path $bin 'hand.exe')) 'the blocked uninstall removed hand.exe'
+    $said = Get-Content -Raw -LiteralPath (Join-Path $logs 'uninstall-server.log')
+    Expect ($said.Contains("& '$mine' --session secondhand-$id server stop")) "the log does not name the command that ends the fleet's server:`n$said"
+    Expect (-not $said.Contains($other)) 'the log names a Luvus of no fleet'
+    $server.Refresh()
+    Expect (-not $server.HasExited) "the blocked uninstall ended the fleet's server"
+    Stop-Process -Id $server.Id -Force
+    Expect (Wait-Until { $server.Refresh(); $server.HasExited } 30) "the stand-in server did not stop"
+    $server = $null
 
     Write-Host '== an open window is closed, leftovers go, kept folders stay'
     Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Destination (Join-Path $bin 'hand-desktop.exe') -Force
@@ -155,6 +178,9 @@ try {
     Expect-Removed
     Expect (-not (Test-Path -LiteralPath $lnk)) 'the Start Menu shortcut is still there'
     Expect-Kept
+    $own.Refresh()
+    Expect (-not $own.HasExited) 'the uninstall ended a Luvus of no fleet'
+    Remove-Item Env:SECONDHAND_HOME
 
     Write-Host '== a shortcut that is not Hand''s, and the desktop icon'
     Write-Link $lnk $foreign
@@ -180,7 +206,7 @@ try {
     Write-Host 'the wizard installs and removes what it should, and keeps what it should'
 }
 finally {
-    foreach ($p in $board, $stand) { if ($p) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+    foreach ($p in $board, $stand, $server, $own) { if ($p) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
     Remove-Item Env:SECONDHAND_HOME, Env:HAND_SETUP_CHECK -ErrorAction SilentlyContinue
     if ((Test-Path -LiteralPath $deskLnk) -and (Read-Link $deskLnk).Description -eq $foreign) { Remove-Item -LiteralPath $deskLnk -Force }
     if ((Test-Path -LiteralPath $lnk) -and (Read-Link $lnk).Description -eq $foreign) { Remove-Item -LiteralPath $lnk -Force }

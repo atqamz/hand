@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+var ErrNoSession = errors.New("no address and session_dir")
+
 func Address(ctx context.Context, bin, session string, environ []string) (addr, dir string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -38,5 +40,5 @@ func Address(ctx context.Context, bin, session string, environ []string) (addr, 
 			return s.Endpoint.Address, s.Dir, nil
 		}
 	}
-	return "", "", fmt.Errorf("luvus session list: no address and session_dir for session %s", session)
+	return "", "", fmt.Errorf("luvus session list: %w for session %s", ErrNoSession, session)
 }

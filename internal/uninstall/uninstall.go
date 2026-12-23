@@ -24,6 +24,7 @@ const wizardUninstaller = "unins000.exe"
 type Options struct {
 	Target, Root, OS string
 	Getenv           func(string) string
+	Environ          []string
 	DryRun           bool
 
 	Owned          func(func(string) string) ([]string, string, error)
@@ -102,7 +103,15 @@ func Run(o Options) (Report, error) {
 		}
 	}
 
+	name := withExt("hand", o.OS)
+	shared := filepath.Base(o.Target) != name && isFile(filepath.Join(bin, name))
+
 	rep.Blocked = o.running()
+	if !shared {
+		blocked, left := o.servers()
+		rep.Blocked = append(rep.Blocked, blocked...)
+		rep.Help = append(rep.Help, left...)
+	}
 
 	var steps []step
 	add := func(run func() error, items ...Item) { steps = append(steps, step{items, run}) }
@@ -129,8 +138,6 @@ func Run(o Options) (Report, error) {
 		}
 	}
 
-	name := withExt("hand", o.OS)
-	shared := filepath.Base(o.Target) != name && isFile(filepath.Join(bin, name))
 	beside := func(path, what string) {
 		if _, err := os.Lstat(path); err == nil && shared {
 			rep.Kept = append(rep.Kept, Item{path, "belongs to the " + name + " beside " + filepath.Base(o.Target)})

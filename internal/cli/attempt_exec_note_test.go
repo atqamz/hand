@@ -81,6 +81,7 @@ func startWithoutRoot(t *testing.T, codex bool) (*attemptFixture, string) {
 	} else {
 		fx.start()
 	}
+	fx.awaitWorker()
 	scratch := scratchOf(fx.h, fx.h.worktree("t1-a1"))
 	eventually(t, func() bool { return exists(scratch) })
 	return fx, filepath.Join(scratch, "hand-start-failure.json")
