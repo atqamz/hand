@@ -10,6 +10,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - Fixed: a tall video, or a video on a phone held on its side, no longer pushes Play, the time and Back off the screen.
 - A decision's answer can carry pictures when the Board supports it, beside the note field.
 - A multi-choice decision shows checkboxes and sends every chosen option with one note.
+- Fixed: a page opened from a file, a decision or another page is drawn on top, and Back returns in the order of opening. A decision links to its task, a web link that no app on the phone can open says so, and the Release page button no longer closes the app on a phone without a browser.
 - The Old files card lists the files `hand gc` would remove, in groups with those in use unticked, and deletes the ticked ones after a confirmation, when the Board supports it.
 - An attempt whose worktree Hand kept shows the reason and the changed paths, and offers Clean worktree, Discard changes and clean (after a confirmation that names the file count) and Ask the supervisor, which puts `Settle aN: reason` in the Chat draft. Needs reads the Board's new `dirty` list and `POST /api/v1/attempt/aN/clean`.
 - Needs and All clear show a usage limit: the harness, when it resets (or "reset unknown") and which attempts and supervisor it stopped.
