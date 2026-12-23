@@ -142,7 +142,7 @@ func TestOnlyAReadyChipOffersInsertAndAnEarlierUploadBlocksIt(t *testing.T) {
 	app.Attach(img, log)
 	tt.Frame()
 	mustNotText(t, tt, "Insert")
-	drainPosts(t, posted)
+	waitAttached(t, app, posted, 2)
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("Insert [attachment 1]"); !ok {
