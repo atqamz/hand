@@ -15,7 +15,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	fakebin.Main(map[string]func([]string) int{"lister": fakeListerMain, "echoargs": echoArgsMain, "npm": fakeNpmMain})
+	fakebin.Main(map[string]func([]string) int{"lister": fakeListerMain, "echoargs": echoArgsMain, "npm": fakeNpmMain, "reader": fakeReaderMain})
 	os.Exit(m.Run())
 }
 
