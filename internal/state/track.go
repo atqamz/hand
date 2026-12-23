@@ -19,7 +19,7 @@ const trackQuery = `SELECT a.harness, a.model, a.effort, a.created_at,
 	a.id < last.id,
 	EXISTS (SELECT 1 FROM report WHERE attempt_id = a.id AND status = 'stuck'),
 	(SELECT count(*) FROM event WHERE kind = 'attempt.sent' AND task_id = a.task_id AND detail LIKE 'a' || a.id || ': %'),
-	(SELECT count(*) FROM event WHERE kind IN ('attempt.quiet', 'attempt.blocked') AND task_id = a.task_id AND detail LIKE 'a' || a.id || ': %'),
+	(SELECT count(*) FROM event WHERE kind IN ('attempt.quiet', 'attempt.blocked') AND task_id = a.task_id AND detail LIKE 'a' || a.id || ': %' AND rule != 'reminded'),
 	COALESCE((SELECT min(created_at) FROM report WHERE attempt_id = a.id AND status = 'done'), '')
 FROM attempt a
 JOIN task t ON t.id = a.task_id

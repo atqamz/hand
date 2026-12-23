@@ -346,3 +346,31 @@ func TestAPIStatusCursorChangesAtLocalMidnight(t *testing.T) {
 		t.Fatalf("cleared_today after midnight = %d, want 0", tomorrow.Needs.ClearedToday)
 	}
 }
+
+func TestARemindedAttemptNeedsYouOnlyWhenTheReminderFailed(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	fx.panes = map[string]string{"3": "idle"}
+	ctx := context.Background()
+	if _, _, err := fx.st.RecordQuiet(ctx, 3, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.st.NoteAttempt(ctx, 3, "blocked", "a question"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, reminded, err := fx.st.RecordTurnEnd(ctx, 3, "", true); err != nil || !reminded {
+		t.Fatalf("RecordTurnEnd = %v, %v", reminded, err)
+	}
+	quiet := func() bool {
+		_, st := apiInto[board.APIStatus](t, fx.handler(), "/api/v1/status")
+		return slices.ContainsFunc(st.Needs.Items, func(n board.APINeed) bool { return n.Ref == "a3" && n.Kind == "quiet" })
+	}
+	if quiet() {
+		t.Fatal("an attempt with a reminder under way needs you")
+	}
+	if err := fx.st.EndReminder(ctx, 3, 0, "not sent: Luvus refused it"); err != nil {
+		t.Fatal(err)
+	}
+	if !quiet() {
+		t.Fatal("an attempt whose reminder failed does not need you")
+	}
+}
