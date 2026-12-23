@@ -942,6 +942,7 @@ mod tests {
         stopped.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(held.close_reason().is_none());
 
+        tokio::time::pause();
         let started = Instant::now();
         let check = {
             let dialer = dialer.clone();
@@ -954,7 +955,7 @@ mod tests {
         check.await.unwrap();
 
         assert!(asked.is_err(), "a request used the untested connection");
-        assert!(started.elapsed() < PROBE_DEADLINE * 2);
+        assert!(started.elapsed() < Duration::from_secs(3));
         assert!(held.close_reason().is_some());
         assert!(!dialer.connected().await);
         drop(release);

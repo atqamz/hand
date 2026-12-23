@@ -421,6 +421,13 @@ impl Companion {
         then();
     }
 
+    pub async fn reconnect(&self, then: impl FnOnce()) {
+        for dialer in self.dialers.all() {
+            dialer.disconnect().await;
+        }
+        then();
+    }
+
     pub fn network_changes(&self) -> watch::Receiver<u64> {
         self.network_changes.subscribe()
     }
@@ -662,7 +669,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_resume_drops_the_connection_and_then_runs_the_hook() {
+    async fn a_resume_runs_the_hook() {
         let dir = TempDir::new();
         let companion = Companion::start(config(&dir)).await.unwrap();
         let hooks = AtomicU64::new(0);
@@ -671,6 +678,51 @@ mod tests {
                 hooks.fetch_add(1, Ordering::SeqCst);
             })
             .await;
+        assert_eq!(hooks.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_reconnect_leaves_a_connection_whose_streams_the_host_no_longer_serves() {
+        let dir = TempDir::new();
+        let companion = Companion::start(config(&dir)).await.unwrap();
+        let host = Endpoint::builder(presets::Minimal)
+            .relay_mode(iroh::RelayMode::Disabled)
+            .portmapper_config(PortmapperConfig::Disabled)
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let target = host.addr();
+        tokio::spawn(async move {
+            let stuck = host.accept().await.unwrap().await.unwrap();
+            let served = host.accept().await.unwrap().await.unwrap();
+            let (mut send, _recv) = served.accept_bi().await.unwrap();
+            send.write_all(b"ok").await.unwrap();
+            send.finish().unwrap();
+            served.closed().await;
+            drop(stuck);
+        });
+        let dialer = companion.dialers().host("host", target).await;
+        let mut answer = [0u8; 2];
+        let (_send, mut recv) = dialer.open_with(b"ask").await.unwrap();
+        assert!(
+            timeout(Duration::from_millis(500), recv.read(&mut answer))
+                .await
+                .is_err()
+        );
+        let hooks = AtomicU64::new(0);
+
+        companion
+            .reconnect(|| {
+                hooks.fetch_add(1, Ordering::SeqCst);
+            })
+            .await;
+
+        let (_send, mut recv) = dialer.open_with(b"ask").await.unwrap();
+        let read = timeout(Duration::from_secs(5), recv.read(&mut answer)).await;
+        assert_eq!(read.unwrap().unwrap(), 2);
         assert_eq!(hooks.load(Ordering::SeqCst), 1);
     }
 
