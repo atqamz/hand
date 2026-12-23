@@ -1,11 +1,14 @@
 package proc
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -15,6 +18,7 @@ const (
 	keepArg     = "__keep"
 	keptStopped = 124
 	keptNoStart = 126
+	noStart     = "hand could not start it: "
 )
 
 var (
@@ -48,13 +52,11 @@ func Patient(ctx context.Context, cmd *exec.Cmd) error {
 	}
 	keeper := exec.Command(self, append([]string{keepArg, hold.String(), Grace.String(), cmd.Path}, cmd.Args[1:]...)...)
 	keeper.Env, keeper.Dir, keeper.Stdin, keeper.WaitDelay = cmd.Env, cmd.Dir, cmd.Stdin, cmd.WaitDelay
-	out, errOut := &cut{to: cmd.Stdout}, &cut{to: cmd.Stderr}
+	out, errOut := &cut{to: cmd.Stdout}, &cut{to: cmp.Or[io.Writer](cmd.Stderr, io.Discard)}
 	if cmd.Stdout != nil {
 		keeper.Stdout = out
 	}
-	if cmd.Stderr != nil {
-		keeper.Stderr = errOut
-	}
+	keeper.Stderr = errOut
 	apart(keeper)
 	if err := keeper.Start(); err != nil {
 		return err
@@ -63,6 +65,10 @@ func Patient(ctx context.Context, cmd *exec.Cmd) error {
 	go func() { done <- keeper.Wait() }()
 	select {
 	case err := <-done:
+		why, ok := strings.CutPrefix(string(errOut.head), noStart)
+		if ok && keeper.ProcessState.ExitCode() == keptNoStart {
+			return errors.New(strings.TrimSpace(why))
+		}
 		return err
 	case <-ctx.Done():
 		out.shut()
@@ -75,6 +81,7 @@ type cut struct {
 	mu   sync.Mutex
 	to   io.Writer
 	gone bool
+	head []byte
 }
 
 func (c *cut) Write(p []byte) (int, error) {
@@ -83,6 +90,7 @@ func (c *cut) Write(p []byte) (int, error) {
 	if c.gone {
 		return len(p), nil
 	}
+	c.head = append(c.head, p[:min(len(p), 4<<10-len(c.head))]...)
 	return c.to.Write(p)
 }
 
@@ -113,7 +121,7 @@ func keep(hold, grace string, argv []string) int {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = os.Stdin, drain{os.Stdout}, drain{os.Stderr}, time.Second
 	program, err := startTree(cmd)
 	if err != nil {
-		_, _ = os.Stderr.WriteString(err.Error() + "\n")
+		_, _ = os.Stderr.WriteString(noStart + err.Error() + "\n")
 		return keptNoStart
 	}
 	done := make(chan struct{}, 1)

@@ -72,6 +72,12 @@ func fakeReaderMain(args []string) int {
 		}
 		return 0
 	}
+	if p["late"] != "" {
+		signal.Ignore(syscall.SIGTERM)
+		time.Sleep(4 * time.Second)
+		fmt.Print(p["late"])
+		time.Sleep(time.Minute)
+	}
 	if p["hang"] != "" {
 		time.Sleep(time.Hour)
 	}
@@ -426,6 +432,20 @@ func TestAReaderAtItsLimitIsAskedToEndSoThatItCanSave(t *testing.T) {
 	}
 	if _, err := os.Stat(saved); err != nil {
 		t.Fatal("the reader was ended without being asked first")
+	}
+}
+
+func TestAReaderThatBreaksARuleAfterItsLimitIsKilledAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	late := strings.Replace(readerInit, `"Glob"`, `"Glob","Bash"`, 1) + "\n"
+	bin := fakebin.Install(t, dir, "claude", "reader", map[string]string{"out": readerInit + "\n", "late": late})
+	start := time.Now()
+	got := runReader(context.Background(), []string{bin}, []string{}, dir, "2.1.356", 3*time.Second, false)
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("the reader ran for %v after it broke a rule", took)
+	}
+	if !strings.Contains(got.Text, `the reader was stopped: claude has the tools ["Bash" "Glob" "Grep" "Read"]`) {
+		t.Errorf("got %s %q", got.Status, got.Text)
 	}
 }
 

@@ -121,6 +121,7 @@ func runReader(ctx context.Context, argv, env []string, dir, version string, lim
 	if stop != nil {
 		broke.Store(true)
 		cancel()
+		_ = cmd.Process.Kill()
 	}
 	_ = out.Close()
 	exit := <-waited
@@ -130,10 +131,10 @@ func runReader(ctx context.Context, argv, env []string, dir, version string, lim
 	switch {
 	case answer != nil:
 		return *answer
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return readerStuck(fmt.Sprintf("the reader did not end within %v", limit))
 	case stop != nil:
 		return readerStuck(stop.Error())
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return readerStuck(fmt.Sprintf("the reader did not end within %v", limit))
 	}
 	why, _, _ := strings.Cut(strings.TrimSpace(stderr.buf.String()), "\n")
 	if why == "" && exit != nil {

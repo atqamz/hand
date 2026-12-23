@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -1248,7 +1247,10 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 	}
 	t.Run("app-server takes longer than the limit", func(t *testing.T) {
 		setWait(t, cli.CodexListWait, 300*time.Millisecond)
-		c := newCodexExec(t, map[string]string{"hang": "1m", "execexit": "1"})
+		setWait(t, &proc.Linger, 2*time.Second)
+		setWait(t, &proc.Grace, 500*time.Millisecond)
+		pid := filepath.Join(t.TempDir(), "pid")
+		c := newCodexExec(t, map[string]string{"hang": "1m", "execexit": "1", "pid": pid})
 		_, stderr, code := c.fx.h.run(c.args(c.argv(url))...)
 		if stderr = withoutWarning(stderr); code != 1 || stderr != "attempt _exec: codex app-server config/read took more than 900ms\n" {
 			t.Fatalf("exit %d, stderr %q", code, stderr)
@@ -1256,6 +1258,11 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		if got := c.calls(t); len(got) != 1 {
 			t.Fatalf("calls = %q", got)
 		}
+		eventually(t, func() bool {
+			b, _ := os.ReadFile(pid)
+			p, err := strconv.Atoi(strings.TrimSpace(string(b)))
+			return err == nil && !alive(p)
+		})
 	})
 	t.Run("the list takes longer than the limit", func(t *testing.T) {
 		setWait(t, cli.CodexListWait, 300*time.Millisecond)
@@ -1275,9 +1282,6 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		if got := c.calls(t); len(got) != 2 || got[1][0] != "mcp" {
 			t.Fatalf("calls = %q", got)
 		}
-		if runtime.GOOS == "windows" {
-			return
-		}
 		raw, err := os.ReadFile(pids)
 		if err != nil {
 			t.Fatal(err)
@@ -1286,16 +1290,12 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		alive := func() bool {
-			p, err := os.FindProcess(pid)
-			return err == nil && p.Signal(syscall.Signal(0)) == nil
-		}
 		t.Cleanup(func() {
 			if p, err := os.FindProcess(pid); err == nil {
 				_ = p.Kill()
 			}
 		})
-		eventually(t, func() bool { return !alive() })
+		eventually(t, func() bool { return !alive(pid) })
 	})
 }
 

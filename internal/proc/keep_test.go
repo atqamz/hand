@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/atqamz/hand/internal/fakebin"
 )
 
 func playRole(role string) int {
@@ -51,6 +53,7 @@ func playRole(role string) int {
 			}
 		}
 	case "idle":
+		signal.Ignore(syscall.SIGTERM)
 		time.Sleep(time.Minute)
 	case "caller":
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -98,6 +101,18 @@ func TestPatientPassesInputOutputAndExitCode(t *testing.T) {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 3 || out.String() != "out in" || errOut.String() != "err" {
 		t.Fatalf("err = %v, stdout %q, stderr %q", err, out.String(), errOut.String())
+	}
+}
+
+func TestPatientSaysWhyAProgramCouldNotStart(t *testing.T) {
+	broken := filepath.Join(t.TempDir(), "broken.exe")
+	if err := fakebin.WriteExecutable(broken, []byte("not a program")); err != nil {
+		t.Fatal(err)
+	}
+	err := Patient(context.Background(), exec.Command(broken))
+	var exit *exec.ExitError
+	if err == nil || errors.As(err, &exit) || !strings.Contains(err.Error(), "broken.exe") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

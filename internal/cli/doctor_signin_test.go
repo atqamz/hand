@@ -37,6 +37,7 @@ func TestDoctorAsksGhNotToRenewItsLogin(t *testing.T) {
 		{"older gh", "ok", "", map[string]string{"old": "1"}, []string{"auth status --no-refresh", "auth status"}},
 		{"older gh signed out", "warn", "gh auth login", map[string]string{"old": "1", "exit": "1"}, []string{"auth status --no-refresh", "auth status"}},
 		{"expired token", "unknown", "the next `gh` command does", map[string]string{"exit": "1", "stderr": expired}, []string{"auth status --no-refresh"}},
+		{"expired token and one that cannot be renewed", "warn", "gh auth login", map[string]string{"exit": "1", "stderr": expired + "  - To re-authenticate, run: gh auth login -h github.com\n"}, []string{"auth status --no-refresh"}},
 		{"expired token and a broken one", "warn", "gh auth login", map[string]string{"exit": "1", "stderr": expired + "  - The token in hosts.yml is invalid.\n"}, []string{"auth status --no-refresh"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

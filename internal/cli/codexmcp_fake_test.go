@@ -173,6 +173,9 @@ func codexAppServerMain(p map[string]string) int {
 		if json.Unmarshal(in.Bytes(), &m) != nil || m.Method != "config/read" {
 			continue
 		}
+		if p["pid"] != "" {
+			fakebin.Append(p["pid"], strconv.Itoa(os.Getpid()))
+		}
 		if d, err := time.ParseDuration(p["hang"]); err == nil {
 			time.Sleep(d)
 		}

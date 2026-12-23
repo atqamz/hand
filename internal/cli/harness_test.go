@@ -283,6 +283,9 @@ func ocsessionMain(args []string) int {
 		fmt.Print(string(b))
 		return 0
 	}
+	if p["pid"] != "" && len(args) > 0 && args[0] == "api" {
+		fakebin.Append(p["pid"], strconv.Itoa(os.Getpid()))
+	}
 	d, _ := time.ParseDuration(p["apisleep"])
 	time.Sleep(d)
 	want := []string{"api", "--standalone", "session.message.list", "--param", "sessionID=", "--param", "type=user", "--param", "order=desc", "--param", "limit=1"}
@@ -430,7 +433,7 @@ type harness struct {
 }
 
 func newHarness(t *testing.T) *harness {
-	return &harness{t: t, mu: new(sync.Mutex), home: t.TempDir(), now: time.Date(2026, 9, 26, 0, 0, 0, 0, time.UTC), vars: map[string]string{"SECONDHAND_HOME": t.TempDir(), "HAND_LUVUS_BASE": "http://127.0.0.1:1", "HAND_TEST_AS_HAND": "1", "GORACE": os.Getenv("GORACE")}}
+	return &harness{t: t, mu: new(sync.Mutex), home: t.TempDir(), now: time.Date(2026, 9, 26, 0, 0, 0, 0, time.UTC), vars: map[string]string{"SECONDHAND_HOME": t.TempDir(), "HAND_LUVUS_BASE": "http://127.0.0.1:1", "HAND_TEST_AS_HAND": "1", "GORACE": os.Getenv("GORACE"), "XDG_CACHE_HOME": filepath.Join(os.TempDir(), "hand-test-cache")}}
 }
 
 func (h *harness) clock() time.Time {

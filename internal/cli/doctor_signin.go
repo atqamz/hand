@@ -80,7 +80,8 @@ func (r *runner) signInStatus(ctx context.Context, bin string, args []string) (s
 }
 
 func ghOnlyExpired(said string) bool {
-	return strings.Contains(said, "(without --no-refresh)") && !strings.Contains(said, "is invalid") && !strings.Contains(said, "was rejected")
+	return strings.Contains(said, "(without --no-refresh)") && !strings.Contains(said, "is invalid") &&
+		!strings.Contains(said, "was rejected") && !strings.Contains(said, "To re-authenticate")
 }
 
 type tool struct{ name, bin string }
