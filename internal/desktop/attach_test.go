@@ -212,7 +212,7 @@ func TestScenesAnUploadInFlight(t *testing.T) {
 			assertChipFill(t, tt, attachImage, colorsFor(dark).Panel)
 			shotSized(t, tt, "69-attach-uploading-1100x760-"+theme(dark), 1100, 760)
 			close(f.uploadBlock)
-			drainPosts(t, posted)
+			waitAttached(t, app, posted, 1)
 			tt.Frame()
 			mustText(t, tt, "PNG · 212 KiB")
 			mustNotText(t, tt, "Attaching 1 file…")
@@ -255,7 +255,7 @@ func TestSendWaitsForTheUploadsInFlight(t *testing.T) {
 	f.uploadBlock <- struct{}{}
 	waitAttached(t, app, posted, 2)
 	app.Send()
-	drainPosts(t, posted)
+	applyUntil(t, posted, "the send's answer", func() bool { return !app.Busy })
 	f.mu.Lock()
 	sent, uploaded := slices.Clone(f.sentFiles), slices.Clone(f.uploaded)
 	f.mu.Unlock()
@@ -948,10 +948,9 @@ func TestASendFinishingAfterAFleetSwitchRemovesItsFilesFromTheFirstFleetsDraft(t
 	waitActionEntered(t, f, app)
 	app.SelectFleet(secondID)
 	close(f.actionBlock)
-	drainPosts(t, posted)
-	if left := (desktop.Drafts{Dir: app.DraftDir}).LoadFiles(fleetID); len(left) != 0 {
-		t.Fatalf("the sent files stayed in the first fleet's draft: %v", left)
-	}
+	applyUntil(t, posted, "the sent files leaving the first fleet's draft", func() bool {
+		return len((desktop.Drafts{Dir: app.DraftDir}).LoadFiles(fleetID)) == 0
+	})
 	app.SelectFleet(fleetID)
 	drainPosts(t, posted)
 	if len(app.Chips) != 0 {
@@ -1006,10 +1005,7 @@ func TestASendFinishingAfterALeaveAndReturnDropsTheRestoredSentChips(t *testing.
 		t.Fatalf("the return restored %d chips, want the one being sent", len(app.Chips))
 	}
 	close(f.actionBlock)
-	drainPosts(t, posted)
-	if len(app.Chips) != 0 {
-		t.Fatalf("%d sent chips remain after the send finished", len(app.Chips))
-	}
+	applyUntil(t, posted, "the sent chip leaving", func() bool { return len(app.Chips) == 0 })
 }
 
 func TestAFailedChipAddedWhileASendRunsSurvivesIt(t *testing.T) {
@@ -1024,7 +1020,7 @@ func TestAFailedChipAddedWhileASendRunsSurvivesIt(t *testing.T) {
 	waitActionEntered(t, f, app)
 	app.Attach(filepath.Join(dir, "gone.txt"))
 	close(f.actionBlock)
-	drainPosts(t, posted)
+	applyUntil(t, posted, "the send's answer", func() bool { return !app.Busy })
 	if len(app.Chips) != 1 {
 		t.Fatalf("%d chips after the send, want only the failed one added during it", len(app.Chips))
 	}
@@ -1191,7 +1187,7 @@ func TestSendLooksDisabledWhileAFileUploads(t *testing.T) {
 				t.Error("Send looks enabled while a file uploads")
 			}
 			close(f.uploadBlock)
-			drainPosts(t, posted)
+			waitAttached(t, app, posted, 1)
 			tt.Frame()
 			tt.Frame()
 			if !fill() {

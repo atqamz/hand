@@ -493,7 +493,11 @@ func TestCopyThenDownloadOverlapLeavesBothButtonsWorking(t *testing.T) {
 	}
 	tt.Frame()
 	click(t, tt, "Copied")
-	<-g.entered
+	select {
+	case <-g.entered:
+	case <-time.After(time.Minute):
+		t.Fatal("the second copy never started")
+	}
 	drain(posted)
 }
 
