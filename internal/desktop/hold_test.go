@@ -173,6 +173,37 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 			}, func(h *heldWindow) { h.press(ui.Key1) }, "akeys:a1:1"},
 		{"the report under Mark read came by itself", []desktop.Need{decisionNeed("d1"), reportNeed("r1")},
 			func(h *heldWindow) { h.put(reportNeed("r1")) }, func(h *heldWindow) { h.press(ui.KeyA) }, "ack:r1"},
+		{"a typed k moves to no other worker", []desktop.Need{decisionNeed("d1"), otherWorker("a7"), otherWorker("a8")},
+			func(h *heldWindow) { h.put(otherWorker("a7"), otherWorker("a8")) },
+			func(h *heldWindow) { h.press(ui.KeyK); h.press(ui.Key1) }, "akeys:a8:1"},
+		{"a typed k and a mark no report read", []desktop.Need{decisionNeed("d1"), reportNeed("r1"), reportNeed("r2")},
+			func(h *heldWindow) { h.put(reportNeed("r1"), reportNeed("r2")) },
+			func(h *heldWindow) { h.press(ui.KeyK); h.press(ui.KeyA) }, "ack:r2"},
+		{"Enter reopens no ticket for a number", []desktop.Need{decisionNeed("d1"), otherWorker("a7")},
+			func(h *heldWindow) { h.put(otherWorker("a7")) },
+			func(h *heldWindow) { h.press(ui.KeyEnter); h.press(ui.KeyEnter); h.press(ui.Key1) }, "akeys:a7:1"},
+		{"a number and Enter answer no decision that came by itself", []desktop.Need{decisionNeed("d1"), decisionNeed("d2")},
+			func(h *heldWindow) { h.put(decisionNeed("d2")) },
+			func(h *heldWindow) { h.press(ui.Key1); h.press(ui.KeyEnter) }, "answer:d2"},
+		{"a click on Mark read", []desktop.Need{decisionNeed("d1"), reportNeed("r1")},
+			func(h *heldWindow) { h.put(reportNeed("r1")) },
+			func(h *heldWindow) { _ = h.tt.Click("Mark read"); h.tt.Frame() }, "ack:r1"},
+		{"the supervisor's question changed", []desktop.Need{meetNeed("blocked")},
+			func(h *heldWindow) {
+				ask := func(digest string) {
+					st := h.f.status[fleetID]
+					sup := *st.Supervisor
+					sup.Status, sup.Live, sup.Resumable, sup.Blocked = "running", true, false, true
+					sup.Keys = &desktop.Keys{Revision: 6, Digest: digest, Pressed: 2}
+					sup.Ask = &desktop.Ask{Question: "Do you want to proceed?", Options: meetNeed("blocked").Options}
+					st.Supervisor = &sup
+					h.f.status[fleetID] = st
+					h.put(meetNeed("blocked"))
+				}
+				ask(screenDigest)
+				h.wait()
+				ask("other")
+			}, func(h *heldWindow) { h.press(ui.Key1) }, "keys:1"},
 		{"a second key after a press", []desktop.Need{meetNeed("worker"), otherWorker("a7")},
 			func(h *heldWindow) { h.press(ui.Key1); h.tt.Frame() }, func(h *heldWindow) { h.press(ui.Key1) }, "akeys:a7:1"},
 	} {
@@ -232,8 +263,12 @@ func TestEachDecisionKeepsItsOwnAnswer(t *testing.T) {
 	h.app.Show(desktop.BoardScreen)
 	h.wait()
 	h.answer("keep it until May", "yes")
+	second := h.f.status[secondID]
+	second.Needs.Items, second.Needs.Waiting = []desktop.Need{decisionNeed("d1")}, 1
+	h.f.status[secondID] = second
 	h.app.SelectFleet(secondID)
-	h.tt.Frame()
+	h.wait()
+	h.open("decision:d1")
 	h.answer("", "")
 	h.app.SelectFleet(fleetID)
 	h.wait()
@@ -272,6 +307,145 @@ func TestTheNextTicketInOrderFollowsAnAnswer(t *testing.T) {
 			h.wait()
 			h.open(c.want)
 		})
+	}
+}
+
+func TestTypingOnIntoALostNoteReachesNobody(t *testing.T) {
+	workers := []desktop.Need{otherWorker("a7"), otherWorker("a8")}
+	pressed := func(h *heldWindow) int { return h.f.count("akeys:a7:1") + h.f.count("akeys:a8:1") }
+	picked := func(h *heldWindow) int { return len(h.app.AnswerChoice) }
+	for name, c := range map[string]struct {
+		rest    []desktop.Need
+		open    string
+		reached func(h *heldWindow) int
+		end     func(h *heldWindow)
+	}{
+		"one second without a key": {workers, "worker:a7", pressed, (*heldWindow).wait},
+		"a click": {workers, "worker:a7", pressed, func(h *heldWindow) {
+			h.click("Ticket 1 of 2")
+			h.open("worker:a7")
+		}},
+		"a decision is next": {[]desktop.Need{decisionNeed("d2")}, "decision:d2", picked, (*heldWindow).wait},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := holding(t, 1100, 760, append([]desktop.Need{decisionNeed("d1")}, c.rest...)...)
+			h.pick("", "keep it")
+			h.put(c.rest...)
+			for range 4 {
+				h.clock.Advance(600 * time.Millisecond)
+				h.tt.Frame()
+				h.press(ui.KeyK)
+				h.press(ui.Key1)
+			}
+			h.open(c.open)
+			if n := c.reached(h); n != 0 {
+				t.Fatalf("typing on reached the next ticket: %d", n)
+			}
+			c.end(h)
+			h.press(ui.Key1)
+			if c.reached(h) == 0 {
+				t.Errorf("a number did nothing after %s", name)
+			}
+		})
+	}
+}
+
+func TestMovingIsNotHeldAfterThePersonsOwnAction(t *testing.T) {
+	for name, c := range map[string]struct {
+		items []desktop.Need
+		act   func(h *heldWindow)
+		next  string
+		moved string
+	}{
+		"mark read": {[]desktop.Need{reportNeed("r1"), reportNeed("r2"), reportNeed("r3")},
+			func(h *heldWindow) { h.press(ui.KeyA) }, "report:r2", "report:r3"},
+		"answer": {[]desktop.Need{decisionNeed("d1"), decisionNeed("d2"), reportNeed("r1")},
+			func(h *heldWindow) {
+				h.f.decision[fleetID] = h.f.extra["d1"]
+				h.pick("yes", "")
+				h.click("Send answer")
+			}, "decision:d2", "report:r1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := holding(t, 1100, 760, c.items...)
+			c.act(h)
+			h.open(c.next)
+			h.press(ui.Key1)
+			h.press(ui.KeyEnter)
+			h.press(ui.KeyA)
+			h.open(c.next)
+			if n := h.f.count("ack:r2"); n != 0 {
+				t.Errorf("a report not yet read was marked %d times", n)
+			}
+			if h.app.AnswerChoice != "" {
+				t.Errorf("a number picked %q in a ticket not yet read", h.app.AnswerChoice)
+			}
+			h.press(ui.KeyK)
+			h.open(c.moved)
+		})
+	}
+}
+
+func TestAnAnswerSentBeforeNextLeavesTheNextDecisionReadable(t *testing.T) {
+	f := holding(t, 1100, 760, decisionNeed("d1"), decisionNeed("d2")).f
+	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 1)
+	app, posted := asyncApp(t, f)
+	tt := newTester(app)
+	shown := func(text string) func() bool {
+		return func() bool { tt.Frame(); return tt.HasText(text) }
+	}
+	applyUntil(t, posted, "the first decision", shown("Send answer"))
+	app.AnswerChoice = "yes"
+	click(t, tt, "Send answer")
+	waitActionEntered(t, f, app)
+	click(t, tt, "Next")
+	drainPosts(t, posted)
+	close(f.actionBlock)
+	drainPosts(t, posted)
+	tt.Frame()
+	mustText(t, tt, "Keep the name d2?", "Send answer")
+}
+
+func TestAPictureThatArrivesAfterNextStaysWithItsDecision(t *testing.T) {
+	f := holding(t, 1100, 760, decisionNeed("d1"), decisionNeed("d2")).f
+	f.features = []string{"answer_attachments"}
+	f.uploadBlock, f.uploadEntered = make(chan struct{}), make(chan struct{}, 1)
+	app, posted := asyncApp(t, f)
+	pic := fileOf(t, t.TempDir(), "login-error.png", 1024)
+	app.Pick = func() []string { return []string{pic} }
+	tt := newTester(app)
+	shown := func(text string) func() bool {
+		return func() bool { tt.Frame(); return tt.HasText(text) }
+	}
+	applyUntil(t, posted, "the picture button", shown("Add picture"))
+	click(t, tt, "Add picture")
+	for entered := false; !entered; {
+		select {
+		case fn := <-posted:
+			fn()
+		case <-f.uploadEntered:
+			entered = true
+		case <-time.After(10 * time.Second):
+			t.Fatal("the upload never started")
+		}
+	}
+	click(t, tt, "Next")
+	drainPosts(t, posted)
+	close(f.uploadBlock)
+	drainPosts(t, posted)
+	tt.Frame()
+	if n := app.AnswerPictures(); n != 0 {
+		t.Fatalf("d2 has %d pictures of d1", n)
+	}
+	click(t, tt, "Previous")
+	drainPosts(t, posted)
+	tt.Frame()
+	mustText(t, tt, "login-error.png", "Send answer")
+	app.AnswerChoice = "yes"
+	click(t, tt, "Send answer")
+	applyUntil(t, posted, "the answer", func() bool { return app.AnswerPictures() == 0 })
+	if len(f.answerFiles) != 1 {
+		t.Errorf("d1 was answered with the files %q, want its picture", f.answerFiles)
 	}
 }
 

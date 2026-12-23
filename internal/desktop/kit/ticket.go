@@ -79,7 +79,7 @@ func ticketCard(el ui.Element, k Colors, focus bool) {
 }
 
 func Ticket(c *ui.Context, k Colors, s TicketSpec) bool {
-	el := ui.ButtonBase(c.Key("ticket:" + s.Key)).Column().AlignItems(ui.Stretch).Label(s.Label)
+	el := ui.ButtonBase(c.Key("ticket:" + s.Key)).Column().AlignItems(ui.Stretch).Justify(ui.Start).Label(s.Label)
 	ticketCard(el, k, s.Focus)
 	if !s.Inert {
 		el.Cursor(ui.CursorPointer)

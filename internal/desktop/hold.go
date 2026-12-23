@@ -25,6 +25,12 @@ type heldTicket struct {
 	list    []string
 	change  time.Time
 	shifted time.Time
+	was     Need
+	own     bool
+	did     string
+	noted   bool
+	typing  bool
+	keyed   time.Time
 }
 
 func switchedTicket() heldTicket {
@@ -76,7 +82,51 @@ func (a *App) fresh(t time.Time) bool {
 	return !t.IsZero() && a.now().Sub(t) < readPause
 }
 
-func (a *App) settling() bool { return a.fresh(a.hold.change) }
+func (a *App) settling() bool {
+	return a.fresh(a.hold.change) || a.hold.typing && a.fresh(a.hold.keyed)
+}
+
+func (a *App) settlesIn() time.Duration {
+	since := a.hold.change
+	if a.hold.typing && a.hold.keyed.After(since) {
+		since = a.hold.keyed
+	}
+	return readPause - a.now().Sub(since)
+}
+
+var typingKeys = func() []ui.Key {
+	keys := []ui.Key{
+		ui.KeyEnter, ui.KeySpace, ui.KeyBackspace, ui.KeyDelete, ui.KeyMinus, ui.KeyEqual, ui.KeyComma, ui.KeyPeriod,
+		ui.KeySlash, ui.KeySemicolon, ui.KeyQuote, ui.KeyBracketLeft, ui.KeyBracketRight, ui.KeyBackslash, ui.KeyBackquote,
+	}
+	for i := range 26 {
+		keys = append(keys, ui.KeyA+ui.Key(i))
+	}
+	for i := range 10 {
+		keys = append(keys, ui.Key0+ui.Key(i))
+	}
+	return keys
+}()
+
+func (a *App) watchTyping(c *ui.Context) {
+	a.hold.typing = a.hold.typing && a.fresh(a.hold.keyed)
+	if !a.hold.typing {
+		return
+	}
+	for _, key := range typingKeys {
+		plain, shifted := c.Shortcut(0, key), c.Shortcut(ui.Shift, key)
+		if plain || shifted {
+			a.hold.keyed = a.now()
+		}
+	}
+}
+
+func (a *App) pointerDown(ev ui.InputEvent) bool {
+	if ev.Kind == ui.InputPointerDown {
+		a.hold.typing = false
+	}
+	return false
+}
 
 func (a *App) needAt(items []Need, key string) int {
 	return slices.IndexFunc(items, func(n Need) bool { return needKey(n) == key })
@@ -154,19 +204,22 @@ func (a *App) noteArrivals(items []Need) {
 	a.hold.known = known
 }
 
+func (a *App) ticketNeed(items []Need, key string) Need {
+	i := a.needAt(items, key)
+	if i < 0 {
+		return Need{}
+	}
+	n := items[i]
+	if sup := a.Status.Supervisor; n.Kind == "blocked" && sup != nil && sup.Keys != nil {
+		n.Keys = &NeedKeys{Digest: sup.Keys.Digest}
+	}
+	return n
+}
+
 func (a *App) ticketAim(items []Need, key string) string {
 	digest := ""
-	if i := a.needAt(items, key); i >= 0 {
-		switch n := items[i]; n.Kind {
-		case "worker":
-			if n.Keys != nil {
-				digest = n.Keys.Digest
-			}
-		case "blocked":
-			if sup := a.Status.Supervisor; sup != nil && sup.Keys != nil {
-				digest = sup.Keys.Digest
-			}
-		}
+	if n := a.ticketNeed(items, key); n.Keys != nil && (n.Kind == "worker" || n.Kind == "blocked") {
+		digest = n.Keys.Digest
 	}
 	return a.Fleet.ID + "\x00" + key + "\x00" + digest
 }
@@ -177,12 +230,19 @@ func (a *App) aim(items []Need, open string) {
 		key = a.focusKey(items, open)
 	}
 	a.railFocus = key
+	was, noted := a.hold.was, a.hold.noted
+	a.hold.was, a.hold.noted = a.ticketNeed(items, key), false
 	aimed := a.ticketAim(items, key)
 	if aimed == a.hold.aimed {
 		return
 	}
 	if a.hold.aimed != "" {
 		a.hold.change = a.now()
+		a.hold.own = a.hold.did != "" && slices.Contains([]string{was.Decision, was.Report, was.Ref, was.Attempt}, a.hold.did)
+		a.hold.did = ""
+		if noted {
+			a.hold.typing, a.hold.keyed = true, a.now()
+		}
 		a.focusSend, a.focusNote = false, false
 		a.cleanArm = ""
 	}
@@ -200,6 +260,7 @@ func (a *App) takeAim(key string) {
 	a.railFocus = key
 	a.hold.aimed = a.ticketAim(a.visibleNeeds(), key)
 	a.hold.change = time.Time{}
+	a.hold.typing = false
 	delete(a.hold.news, key)
 }
 

@@ -43,6 +43,7 @@ func (a *App) markSent(ref, digest, label string) {
 		a.sentNeeds = map[string]sentRecord{}
 	}
 	a.sentNeeds[ref] = sentRecord{label: "Sent " + label + " · waiting…", digest: digest}
+	a.hold.did = ref
 }
 
 func sentLabel(values ...string) string {
@@ -278,10 +279,11 @@ func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
 			if !a.settling() {
 				a.choiceKeysFor(c, items, a.railOpen)
 			}
+			a.watchTyping(c)
 			a.needKeys(c, items, a.railOpen)
 		}
 		if a.settling() {
-			c.After(readPause - a.now().Sub(a.hold.change))
+			c.After(a.settlesIn())
 		}
 	}
 	if full {
@@ -792,7 +794,7 @@ func (a *App) moveNeed(items []Need, open string, at, to int) {
 }
 
 func (a *App) needKeys(c *ui.Context, items []Need, open string) {
-	if a.keysOpen {
+	if a.keysOpen || a.settling() && !a.hold.own {
 		return
 	}
 	focus := a.focusKey(items, open)
@@ -809,7 +811,7 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 	case need.Kind == "report" && keyTicketRead.pressed(c) && !a.settling():
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
-	case a.AnswerChoice == "" && len(a.AnswerChoices) == 0 && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
+	case !a.settling() && a.AnswerChoice == "" && len(a.AnswerChoices) == 0 && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
 		if open == needKey(need) {
 			a.toggleNeed(open, needKey(items[0]), true)
 		} else if a.needOpens(need) {
@@ -1753,6 +1755,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		note = note.Lines(1, 1).MinHeight(kit.Control)
 	}
 	note = note.Disabled(a.Busy)
+	a.hold.noted = a.hold.noted || note.Focused()
 	if a.focusNote {
 		note.Focus()
 		a.focusNote = false

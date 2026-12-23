@@ -104,7 +104,7 @@ func (a *App) View(c *ui.Context) {
 		a.notice, a.noticeTitle, a.noticeKey, a.noticeError = "", "", "", false
 	}
 	a.railKeys(c)
-	ui.Row(c).Fill().Children(func() {
+	ui.Row(c).Fill().HandleInput(a.pointerDown).Children(func() {
 		if !a.narrow {
 			a.rail(c, k, p)
 		}

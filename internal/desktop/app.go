@@ -1199,7 +1199,7 @@ func (a *App) Answer() {
 		}
 		a.Busy = false
 		a.dropAnswer(fleet, ref)
-		if ans.Decision.Ref != "" {
+		if ans.Decision.Ref != "" && a.Decision.Decision.Ref == ref {
 			a.Decision = ans.DecisionDetail
 		}
 		if len(choices) > 0 {
@@ -1293,6 +1293,7 @@ func (a *App) Ack(ref string) {
 			return
 		}
 		a.Busy, a.ackRef = false, ""
+		a.hold.did = ref
 		if r.Report.Ref != "" {
 			a.applyAck(ref, r.Report)
 		}
