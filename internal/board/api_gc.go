@@ -77,7 +77,7 @@ func gcDigest(files []retention.File, groups []APIGCGroup) string {
 	}
 	for _, g := range groups {
 		if g.InUse {
-			fmt.Fprintf(sum, "%s\x00in use\n", g.Path)
+			fmt.Fprintf(sum, "%s\x00%s\n", g.Path, g.Reason)
 		}
 	}
 	return hex.EncodeToString(sum.Sum(nil))

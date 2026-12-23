@@ -19,8 +19,8 @@ type Mark struct {
 
 var (
 	bareWord   = regexp.MustCompile("[^\\s\"'`()<>\\[\\]{},;|*=]+")
-	globbed    = regexp.MustCompile("^[^\\s\"'`()<>,;|*?{}\\[\\]]*[*?{\\[]")
-	closing    = regexp.MustCompile("^[^\\s\"'`()<>,;|*?{}\\[\\]]*\\.[A-Za-z0-9]+[*?]+[.:!]*(?:[\\s\"'`()<>\\[\\]{},;|]|$)")
+	globbed    = regexp.MustCompile("^([^\\s\"'`()<>,;|*?{}\\[\\]]*)[*?{\\[]")
+	taskFolder = regexp.MustCompile("^[a-z]+/(?:t[0-9]+)?$")
 	quotedSpan = []*regexp.Regexp{
 		regexp.MustCompile("`([^`\n]+)`"),
 		regexp.MustCompile(`"([^"\n]+)"`),
@@ -117,12 +117,13 @@ func Marks(ctx context.Context, st *state.Store, home string, files []File) (map
 type marker struct {
 	homes   []string
 	under   map[string][]string
+	globs   map[string]bool
 	longest int
 	marks   map[string]Mark
 }
 
 func newMarker(home string, files []File) *marker {
-	m := &marker{homes: []string{home}, under: map[string][]string{}, marks: map[string]Mark{}}
+	m := &marker{homes: []string{home}, under: map[string][]string{}, globs: map[string]bool{}, marks: map[string]Mark{}}
 	if real, err := filepath.EvalSymlinks(home); err == nil && real != home {
 		m.homes = append(m.homes, real)
 	}
@@ -144,6 +145,20 @@ func (m *marker) add(named string, mark Mark) {
 	delete(m.under, named)
 }
 
+func (m *marker) prefix(p string, mark Mark) {
+	dir, name := path.Split(p)
+	p = path.Clean(dir) + "/" + name
+	if taskFolder.MatchString(p) || m.globs[p] {
+		return
+	}
+	m.globs[p] = true
+	for named := range m.under {
+		if strings.HasPrefix(named, p) {
+			m.add(named, mark)
+		}
+	}
+}
+
 func (m *marker) text(text string, mark Mark) {
 	text = strings.ReplaceAll(text, `\`, "/")
 	for _, folder := range Folders {
@@ -157,8 +172,8 @@ func (m *marker) text(text string, mark Mark) {
 			if start > 0 && (nameByte(text[start-1]) || text[start-1] == '.') {
 				continue
 			}
-			if g := globbed.FindString(text[start:]); g != "" && !closing.MatchString(text[start:]) {
-				m.add(path.Dir(g), mark)
+			if g := globbed.FindStringSubmatch(text[start:]); g != nil {
+				m.prefix(g[1], mark)
 			}
 			for end := from + 1; end <= min(len(text), start+m.longest); end++ {
 				if _, ok := m.under[text[start:end]]; ok && pathEnds(text[end:]) {

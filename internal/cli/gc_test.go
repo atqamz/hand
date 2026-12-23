@@ -206,6 +206,8 @@ func TestGCKeepsFilesInUse(t *testing.T) {
 		"reports/t49/asked.md":         "named in d1",
 		"reports/t50/bold.md":          "named in d1",
 		"reports/t51/italic.md":        "named in d1",
+		"reports/t52/app.log.1":        "named in d1",
+		"shots/stage-1.png":            "named in d1",
 	}
 	delivered := map[string]string{
 		"reports/t23/d.md":      "delivered by t3, finished",
@@ -221,6 +223,8 @@ func TestGCKeepsFilesInUse(t *testing.T) {
 		"reports/t42/answered.md",
 		"reports/t49/other.md",
 		"reports/t50/other.md",
+		"reports/t52/app.old",
+		"shots/other.png",
 	}
 	question := []string{
 		"Which of these stay?",
@@ -232,6 +236,7 @@ func TestGCKeepsFilesInUse(t *testing.T) {
 		"Globs: reports/t43/review-*.md, reports/t44/s*/a.md and `reports/t45/review-?.md`.",
 		"Also reports/t46/review-[12].md, " + abs("reports/t47") + "/review-{1,2}.md and reports/t48/rev-*",
 		"Is it **reports/t50/bold.md** or _reports/t51/italic.md_ or reports/t49/asked.md?",
+		"Logs: shots/stage-*.png and reports/t52/app.log*, but not all of reports/t4?",
 	}
 	alias := filepath.Join(t.TempDir(), "alias.md")
 	fleetFile(t, h, "reports/t39/outside.md", 1, 40*day)

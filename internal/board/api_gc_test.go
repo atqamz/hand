@@ -260,13 +260,29 @@ func hasNeed(s board.APIStatus, kind string) bool {
 
 func TestAPIGCRefusesAListThatAFileCameIntoUseAfter(t *testing.T) {
 	fx, h, files := gcFixture(t)
-	free := gcList(t, h, "")
-	if _, err := fx.st.Ask(context.Background(), 1, "Keep reports/t9/b.md?"); err != nil {
+	ctx := context.Background()
+	over, err := fx.st.AddTask(ctx, "hand", "Over", "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	testAPIError(t, apiPost(t, h, "/api/v1/gc", gcBody(free, "reports/t9"), token, true), http.StatusConflict, "conflict")
-	if !gcExists(files["done"]) {
-		t.Fatal("a refused removal deleted a file in use")
+	if _, err := fx.st.Transition(ctx, over.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, over.ID, state.StatusDone, state.TransitionOpts{Delivered: []string{files["done"]}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ group, file, path string }{
+		{"reports/t9", "done", "reports/t9/b.md"},
+		{"shots/t9", "shot", "shots/t9/c.png"},
+	} {
+		listed := gcList(t, h, "")
+		if _, err := fx.st.Ask(ctx, 1, "Keep "+c.path+"?"); err != nil {
+			t.Fatal(err)
+		}
+		testAPIError(t, apiPost(t, h, "/api/v1/gc", gcBody(listed, c.group), token, true), http.StatusConflict, "conflict")
+		if !gcExists(files[c.file]) {
+			t.Fatalf("a refused removal deleted %s", c.path)
+		}
 	}
 	used := gcList(t, h, "")
 	_, out := apiBody[board.APIGCRemoved](t, apiPost(t, h, "/api/v1/gc", gcBody(used, "reports/t9"), token, true))
