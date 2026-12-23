@@ -162,7 +162,7 @@ Then, from an account with `sudo`:
 sudo loginctl disable-linger hand-agent
 ```
 
-- `hand watch stop` runs in each fleet folder, and `gh auth logout` only if you signed in to `gh`. `hand uninstall` refuses while a Board or watcher of this install runs, and keeps `~/.secondhand` and the fleet folders ([Install](install.md#uninstall)).
+- `hand watch stop` runs in each fleet folder, and `gh auth logout` only if you signed in to `gh`. `hand uninstall` refuses while a Board, a watcher or a fleet's Luvus server runs, names the command that ends each, and keeps `~/.secondhand` and the fleet folders ([Install](install.md#uninstall)).
 - Delete the fleet folder and `~/.secondhand` for good. That removes the paired Companion records and the sidecar's key (`~/.secondhand/iroh/hand-iroh.key`), so the host gets a new endpoint ID if you set it up again and the phone must pair again.
 - In the app, **Forget** removes the host from the phone. To revoke one Companion and keep the fleet, use the Companion page of a Hand window ([Revoke a Companion everywhere](board.md#revoke-a-companion-everywhere)), before you stop the Board.
 - Delete the GitHub token in your GitHub settings. `gh auth logout` removes only this machine's copy.
