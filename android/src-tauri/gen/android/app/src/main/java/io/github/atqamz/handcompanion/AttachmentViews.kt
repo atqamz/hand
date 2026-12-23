@@ -42,35 +42,41 @@ internal sealed interface Loaded {
 }
 
 @Composable
-internal fun AttachedBody(fleet: String, text: String, shots: List<Shot>) {
+internal fun AttachedBody(
+  fleet: String,
+  text: String,
+  shots: List<Shot>,
+  onTarget: (ThreadTarget) -> Unit
+) {
   val parts = remember(text, shots) { inlineParts(text, shots) }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     parts.forEach { part ->
       when (part) {
         is Part.Words -> Text(shown(part.text), style = type.bodyMedium)
-        is Part.Piece -> AttachedPiece(fleet, part.shot)
+        is Part.Piece ->
+          AttachedPiece(fleet, part.shot) { onTarget(docTarget("inbox/${part.shot.name}")) }
       }
     }
   }
 }
 
 @Composable
-private fun AttachedPiece(fleet: String, shot: Shot) {
+private fun AttachedPiece(fleet: String, shot: Shot, onOpen: () -> Unit) {
   if (shot.missing) {
     AttachedCard(shot, "no longer in the inbox", null)
   } else if (!shot.image) {
     AttachedCard(
       shot,
       listOf(shot.kind, shot.size).filter(String::isNotEmpty).joinToString(" · "),
-      null
+      onOpen
     )
   } else {
-    AttachedPicture(fleet, shot)
+    AttachedPicture(fleet, shot, onOpen)
   }
 }
 
 @Composable
-private fun AttachedPicture(fleet: String, shot: Shot) {
+private fun AttachedPicture(fleet: String, shot: Shot, onOpen: () -> Unit) {
   val loader = LocalAttachments.current
   var attempt by remember { mutableIntStateOf(0) }
   val start = { loader.cached(fleet, shot.name)?.let { Loaded.Ready(it) } ?: Loaded.Busy }
@@ -81,11 +87,16 @@ private fun AttachedPicture(fleet: String, shot: Shot) {
         value = loader.image(fleet, shot.name)?.let { Loaded.Ready(it) } ?: Loaded.Failed
       }
     }
-  AttachedLoaded(shot, loaded) { attempt++ }
+  AttachedLoaded(shot, loaded, onOpen) { attempt++ }
 }
 
 @Composable
-internal fun AttachedLoaded(shot: Shot, loaded: Loaded, onRetry: () -> Unit) {
+internal fun AttachedLoaded(
+  shot: Shot,
+  loaded: Loaded,
+  onOpen: () -> Unit = {},
+  onRetry: () -> Unit
+) {
   when (loaded) {
     is Loaded.Ready ->
       Image(
@@ -94,7 +105,8 @@ internal fun AttachedLoaded(shot: Shot, loaded: Loaded, onRetry: () -> Unit) {
         modifier =
           Modifier.widthIn(max = PICTURE_WIDTH)
             .heightIn(max = PICTURE_HEIGHT)
-            .clip(RoundedCornerShape(8.dp)),
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onOpen),
         contentScale = ContentScale.Fit
       )
     Loaded.Busy -> AttachedCard(shot, "loading", null)
