@@ -270,7 +270,6 @@ func TestOpeningFromATerminalRecordsThePathWhenTheBoardAnswers(t *testing.T) {
 	needDesktop(t)
 	fx := newOpenFixture(t)
 	fx.h.tty = true
-	fx.h.vars["PATH"] = "/opt/terminal/bin"
 	root := fx.h.vars["SECONDHAND_HOME"]
 	if err := os.WriteFile(filepath.Join(root, "board.path"), []byte("/opt/stale/bin\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -280,7 +279,7 @@ func TestOpeningFromATerminalRecordsThePathWhenTheBoardAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.TrimSpace(string(b)), "/opt/terminal/bin"; got != want {
+	if got, want := strings.TrimSpace(string(b)), fx.h.vars["PATH"]; got != want {
 		t.Fatalf("board.path = %q, want %q", got, want)
 	}
 }
