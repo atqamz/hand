@@ -219,7 +219,7 @@ private fun CodeBlock(text: String) {
       .clip(MaterialTheme.shapes.medium)
       .background(hand.panel)
   ) {
-    Box(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp).padding(end = 40.dp)) {
+    Box(Modifier.padding(end = 40.dp).horizontalScroll(rememberScrollState()).padding(12.dp)) {
       Text(shown(text), style = HandMono)
     }
     Box(

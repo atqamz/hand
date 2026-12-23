@@ -25,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -170,7 +171,7 @@ internal fun Delivered(deliverable: TaskDeliverable, fleet: String, onTarget: (T
   Row(
     Modifier.fillMaxWidth()
       .clickable(enabled = target != ThreadTarget.None) { onTarget(target) }
-      .heightIn(min = 44.dp)
+      .heightIn(min = 48.dp)
       .padding(16.dp, 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -191,6 +192,7 @@ internal fun Delivered(deliverable: TaskDeliverable, fleet: String, onTarget: (T
 @Composable
 internal fun ReportCard(
   report: TaskReport,
+  fleet: String,
   marking: Boolean,
   error: String?,
   onMarkRead: (String) -> Unit,
@@ -218,7 +220,7 @@ internal fun ReportCard(
           style = HandMono
         )
         Text(
-          report.summary,
+          annotated(markdownInline(shown(report.summary)), fleet, onTarget),
           Modifier.weight(1f)
             .clickable { onTarget(reportTarget(report)) },
           maxLines = 2,
@@ -245,7 +247,10 @@ internal fun ReportCard(
         localTime(report.createdAt)?.let { Meta(it) }
       }
     }
-    if (report.body.isNotEmpty()) Text(shown(report.body), Modifier.padding(12.dp), style = type.bodyMedium)
+    if (report.body.isNotEmpty()) {
+      val blocks = remember(report.body) { markdownWithPictures(report.body) }
+      Column(Modifier.padding(12.dp, 12.dp, 12.dp, 2.dp)) { MarkdownBody(blocks, fleet, onTarget) }
+    }
     error?.let { Problem(it) }
   }
 }
@@ -372,6 +377,7 @@ private fun TaskContent(
       items(detail.reports, key = { "report:${it.ref}" }) { report ->
         ReportCard(
           report,
+          fleet,
           report.ref in state.marking,
           state.errors[report.ref],
           onMarkRead,
@@ -419,8 +425,7 @@ private fun TaskFailed(ref: String, onRetry: () -> Unit) {
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text("Couldn't read $ref.", style = type.titleMedium)
-    Meta("The Board's answer was not read.")
+    PageMessage("Couldn't read $ref.", "The Board's answer was not read.")
     Action("Retry", onRetry)
   }
 }
@@ -432,8 +437,7 @@ private fun TaskRefused(message: String, onBack: () -> Unit) {
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text(message, style = type.titleMedium)
-    Meta("The Board does not have this task.")
+    PageMessage(message, "The Board does not have this task.")
     Action("Back", onBack)
   }
 }
@@ -463,8 +467,12 @@ fun TaskScreen(
       when {
         state.unpaired ->
           Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Text("No longer paired", color = hand.ink(Tone.Fail), style = type.titleMedium)
-            Meta("Pair this Companion again in the Hand window on the host.")
+            PageMessage(
+              "No longer paired",
+              "Pair this Companion again in the Hand window on the host.",
+              hand.ink(Tone.Fail),
+              0.dp
+            )
           }
         else ->
           when (taskBody(state)) {
