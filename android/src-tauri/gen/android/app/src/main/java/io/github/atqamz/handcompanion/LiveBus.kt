@@ -76,7 +76,7 @@ class LiveBus(capacity: Int = 64) {
     ended: () -> Boolean,
     read: suspend () -> Unit
   ) {
-    var seen = since.drops
+    var seen = if (since.down) since.drops - 1 else since.drops
     streams
       .map { it[fleet] ?: Stream() }
       .distinctUntilChanged()

@@ -828,11 +828,11 @@ class ChatModel(
       pending = false
       lock.withLock {
         try {
-          apply(client.readSince("timeline", cursor, TimelineData.serializer()))
+          readAfter(cursor)
         } catch (_: BoardError.BadCursor) {
           cursor = null
           try {
-            apply(client.readSince("timeline", null, TimelineData.serializer()))
+            readAfter(null)
           } catch (error: BoardError) {
             failed(error)
           }
@@ -841,6 +841,12 @@ class ChatModel(
         }
       }
     } while (pending)
+  }
+
+  private suspend fun readAfter(from: String?) {
+    val shown = mutableState.value.page
+    val poll = client.readSince("timeline", from, TimelineData.serializer())
+    if (mutableState.value.page === shown) apply(poll)
   }
 
   private fun apply(poll: Poll<TimelineData>) {

@@ -387,7 +387,8 @@ class FleetModel(
           when (link.state) {
             "live" -> {
               slow?.cancel()
-              polling?.cancel()
+              val ending = polling
+              ending?.cancel()
               restart?.cancel()
               restartMillis = pollMillis
               mutableState.update {
@@ -396,7 +397,10 @@ class FleetModel(
               }
               if (dropped) {
                 dropped = false
-                launch { reloadTasks() }
+                launch {
+                  ending?.join()
+                  reloadTasks()
+                }
               }
             }
             "reconnecting" -> {
@@ -459,6 +463,7 @@ class FleetModel(
       } finally {
         links.cancel()
         events.cancel()
+        bus.down(fleet)
         polling?.cancel()
         restart?.cancel()
         slow?.cancel()

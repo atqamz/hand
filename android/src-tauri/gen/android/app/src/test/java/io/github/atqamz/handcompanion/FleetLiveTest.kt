@@ -5,6 +5,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -52,6 +54,9 @@ private class LiveBoard(
   @Volatile var liveStarts = 0
   @Volatile var liveStopped = 0
   @Volatile var metaFails = 0
+  @Volatile var finished = 0
+  @Volatile var held: CountDownLatch? = null
+  val asked = CountDownLatch(1)
   val started = CompletableDeferred<Unit>()
 
   override fun request(
@@ -81,14 +86,21 @@ private class LiveBoard(
     }
   }
 
-  private fun tasksAnswer(all: Boolean) =
-    Raw(
+  private fun tasksAnswer(all: Boolean): Raw {
+    val count = finished
+    held?.let {
+      held = null
+      asked.countDown()
+      it.await(10, TimeUnit.SECONDS)
+    }
+    return Raw(
       200,
       """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"cursor":"c","data":""" +
-        """{"all":$all,"hidden":0,"finished_count":0,"groups":""" +
+        """{"all":$all,"hidden":0,"finished_count":$count,"groups":""" +
         """[{"name":"Active","count":1,"tasks":""" +
         """[{"ref":"t40","title":"Follow the stream","state":"running"}]}]}}"""
     )
+  }
 
   fun statusReads() = calls.count { it.startsWith("GET /api/v1/status") }
 }
@@ -293,6 +305,42 @@ class FleetLiveTest {
       while (board.calls.count { it == "GET /api/v1/tasks" } == before) delay(10)
     }
     job.cancelAndJoin()
+  }
+
+  @Test
+  fun aTasksReadOnItsWayWhenTheStreamReturnsIsReadAgain() = runBlocking<Unit> {
+    val board = LiveBoard()
+    val bus = LiveBus(8)
+    val model = model(board, bus)
+    model.select(Tab.Tasks)
+    val job = launch(Dispatchers.Default) { model.run() }
+    awaitStream(board, bus)
+    val release = CountDownLatch(1)
+    board.held = release
+    try {
+      repeat(3) { bus.link(FLEET, "reconnecting", 1_700_000_000_000) }
+      assertTrue(board.asked.await(5, TimeUnit.SECONDS))
+      board.finished = 7
+      bus.link(FLEET, "live", 0)
+      delay(200)
+      release.countDown()
+      withTimeout(5_000) { model.state.first { it.tasks.finished == 7 } }
+    } finally {
+      release.countDown()
+      job.cancelAndJoin()
+    }
+  }
+
+  @Test
+  fun aStreamClosedWithTheFleetIsDown() = runBlocking {
+    val board = LiveBoard()
+    val bus = LiveBus(8)
+    val model = model(board, bus)
+    val job = launch(Dispatchers.Default) { model.run() }
+    awaitStream(board, bus)
+    bus.link(FLEET, "live", 0)
+    job.cancelAndJoin()
+    assertTrue(bus.stream(FLEET).down)
   }
 
   @Test

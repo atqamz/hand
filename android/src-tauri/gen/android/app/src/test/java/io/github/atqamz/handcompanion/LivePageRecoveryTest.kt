@@ -1,6 +1,8 @@
 package io.github.atqamz.handcompanion
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -22,6 +24,7 @@ private const val ATTEMPT =
 private class LivePageBoard : Transport {
   val calls = CopyOnWriteArrayList<String>()
   @Volatile var removed = false
+  @Volatile var answer: (String) -> Raw? = { null }
 
   override fun request(fleet: String, post: Boolean, path: String, csrf: String?, body: String?): Raw {
     calls += path
@@ -29,6 +32,7 @@ private class LivePageBoard : Transport {
       return Raw(200, """{"version":1,"data":{"features":["events"]}}""")
     }
     if (removed) throw BoardError.Unpaired
+    answer(path)?.let { return it }
     if (path.startsWith("/api/v1/attempt/")) return Raw(200, ATTEMPT)
     return Raw(200, """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"data":{}}""")
   }
@@ -91,11 +95,22 @@ private suspend fun settled(board: LivePageBoard, route: String): Int {
   return last
 }
 
-private fun eachPage(poll: Long, check: suspend (LivePage, LivePageBoard, LiveBus) -> Unit) =
+private fun entry(n: Int) =
+  """{"key":"k$n","role":"supervisor","at":"2026-11-01T04:4$n:00Z","text":"reply $n","ref":"s1"}"""
+
+private fun timelineEvent(snapshot: Boolean, from: Int, n: Int) =
+  """{"snapshot":$snapshot,"from":$from,"to":$n,"older":0,"live":true,"entries":[${entry(n)}]}"""
+
+private fun eachPage(
+  poll: Long,
+  down: Boolean = false,
+  check: suspend (LivePage, LivePageBoard, LiveBus) -> Unit
+) =
   LIVE_PAGES.forEach { page ->
     runBlocking {
       val board = LivePageBoard()
       val bus = LiveBus(8)
+      if (down) bus.link(FLEET, "reconnecting", 1)
       val run = page.run(board, bus, poll)
       val job = launch(Dispatchers.Default) { run() }
       try {
@@ -128,6 +143,54 @@ class LivePageRecoveryTest {
       eventually("${page.route} is not read again") { board.reads(page.route) == 2 }
       assertEquals(page.route, 2, settled(board, page.route))
     }
+
+  @Test
+  fun aPageOpenedWhileTheStreamIsDownReadsOnceMoreWhenItIsBack() =
+    eachPage(60_000, down = true) { page, board, bus ->
+      assertEquals(page.route, 1, settled(board, page.route))
+      bus.link(FLEET, "live", 0)
+      eventually("${page.route} is not read again") { board.reads(page.route) == 2 }
+      assertEquals(page.route, 2, settled(board, page.route))
+    }
+
+  @Test
+  fun aLateChatAnswerDoesNotTakeANewReplyAway() = runBlocking {
+    val asked = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val board = LivePageBoard()
+    board.answer = { path ->
+      if (!path.startsWith("/api/v1/timeline")) null
+      else {
+        if (board.reads("timeline") == 2) {
+          asked.countDown()
+          release.await(10, TimeUnit.SECONDS)
+        }
+        Raw(
+          200,
+          """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"cursor":"c","data":""" +
+            """{"live":true,"older":0,"entries":[${entry(1)}]}}"""
+        )
+      }
+    }
+    val bus = LiveBus(8)
+    val model = ChatModel(FLEET, board, LiveDrafts, bus, 60_000)
+    val job = launch(Dispatchers.Default) { model.run() }
+    try {
+      withTimeout(5_000) { bus.eventSubscribers.first { it > 0 } }
+      bus.link(FLEET, "reconnecting", 1)
+      bus.link(FLEET, "live", 0)
+      eventually("timeline is not read again") { asked.count == 0L }
+      bus.publish(FLEET, "timeline", timelineEvent(true, 0, 1))
+      bus.publish(FLEET, "timeline", timelineEvent(false, 1, 2))
+      eventually("the new reply is not shown") { model.state.value.page.size == 2 }
+      release.countDown()
+      delay(300)
+      assertEquals(listOf("reply 2", "reply 1"), model.state.value.page.map { it.entry.text })
+    } finally {
+      release.countDown()
+      job.cancelAndJoin()
+    }
+  }
 
   @Test
   fun aRemovedPairingEndsThePolling() =
