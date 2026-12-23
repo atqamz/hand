@@ -230,6 +230,7 @@ func TestAFirstTurnLimitCountsFromTheLastKeys(t *testing.T) {
 	fx.start()
 	stop := startWatch(t, fx, "--every", "20ms")
 	defer func() { stop() }()
+	ticks(t, fx)
 	for _, wait := range []time.Duration{time.Minute, 3 * time.Minute} {
 		fx.h.advance(wait)
 		fx.h.ok("attempt", "keys", "--revision", "0", "a1", "enter")
