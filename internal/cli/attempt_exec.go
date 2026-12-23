@@ -62,6 +62,8 @@ func cmdAttemptExec(r *runner, args []string) error {
 	_, attemptID, _ := parseScratchKey(filepath.Base(scratch))
 	if err := enterWorkerGroup(r.ctx(), r.environ(), fleetID, attemptID); err != nil {
 		fmt.Fprintln(r.env.Stderr, "warning: this worker has no systemd group of its own: "+err.Error())
+	} else if err := limitWorkers(r.ctx(), r.environ()); err != nil {
+		fmt.Fprintln(r.env.Stderr, "warning: Hand could not set the memory limit of the workers: "+err.Error())
 	}
 	env := scratchEnvironment(r.environ(), scratch, *compact, *noDisplay)
 	if *ompSkip {

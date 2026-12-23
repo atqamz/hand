@@ -84,6 +84,7 @@ func cmdRun(r *runner, args []string) error {
 		return err
 	}
 	defer flock.Release(lock)
+	scoreCommand()
 	code, err := runCommand(r, pos, sigCh)
 	if err != nil {
 		return err

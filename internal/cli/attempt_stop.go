@@ -95,7 +95,7 @@ func cmdAttemptStop(r *runner, args []string) error {
 			to, reason = state.AttemptStopped, "stopped by operator"
 		}
 		sweepWorktree(a.Worktree)
-		r.endWorkerGroup(ctx, a)
+		_, groupErr := r.endWorkerGroup(ctx, a)
 		ended, err := st.EndAttempt(ctx, id, to, who.note(reason))
 		if err != nil {
 			return err
@@ -106,6 +106,9 @@ func cmdAttemptStop(r *runner, args []string) error {
 		d.Field("attempt", ref)
 		d.Field("status", ended.Status)
 		d.Field("reason", ended.Reason)
+		if groupErr != nil {
+			d.Field("warn", groupErr.Error())
+		}
 		r.fieldWarn(&d)
 		d.Help(withNote(note, "Remove its worktree when done with it: `hand attempt clean "+ref+"`")...)
 		return r.print(&d)
@@ -154,8 +157,9 @@ func cmdAttemptClean(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		r.endWorkerGroup(ctx, a)
-		if err := removeWorktree(ctx, c, g, a.Worktree, a.Branch, *discard, true); err != nil {
+		var groupErr error
+		endGroup := func() { _, groupErr = r.endWorkerGroup(ctx, a) }
+		if err := removeWorktree(ctx, c, g, a.Worktree, a.Branch, *discard, endGroup); err != nil {
 			return err
 		}
 		if _, err := st.CleanAttempt(ctx, id); err != nil {
@@ -164,6 +168,9 @@ func cmdAttemptClean(r *runner, args []string) error {
 		var d toon.Doc
 		d.Field("attempt", ref)
 		d.Field("removed", a.Worktree)
+		if groupErr != nil {
+			d.Field("warn", groupErr.Error())
+		}
 		if dirs := scanScratch(append(r.leftovers(a.Harness, a.Worktree), r.scratchDir(a)), 0, time.Now()); len(dirs) > 0 {
 			if *keep {
 				rows, _ := scratchRows(dirs)
@@ -186,9 +193,15 @@ func cmdAttemptClean(r *runner, args []string) error {
 	})
 }
 
-func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir, branch string, discard, evict bool) error {
+func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir, branch string, discard bool, evict func()) error {
 	if _, err := ownFolder(dir); errors.Is(err, fs.ErrNotExist) {
-		return forgetWorktree(ctx, g, dir, branch, discard)
+		if err := forgetWorktree(ctx, g, dir, branch, discard); err != nil {
+			return err
+		}
+		if evict != nil {
+			evict()
+		}
+		return nil
 	} else if err != nil {
 		return err
 	}
@@ -230,13 +243,14 @@ func removeWorktree(ctx context.Context, c luvus.Client, g gitcfg.Repo, dir, bra
 	if err := holdsWork(); err != nil {
 		return err
 	}
-	if evict {
+	if evict != nil {
 		if err := closeTerminalsUnder(ctx, c, dir); err != nil {
 			return err
 		}
 		sweepWorktree(dir)
+		evict()
 	}
-	if lost || evict {
+	if lost || evict != nil {
 		if err := holdsWork(); err != nil {
 			return err
 		}

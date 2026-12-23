@@ -84,6 +84,7 @@ async function cli(box, srv) {
   equal(state('iroh'), 'info', 'hand doctor: iroh is information only while the Board runs without --iroh');
   matches(toon(doctor.out).fields.iroh ?? '', new RegExp(`^${irohVersion.replace(/\./g, '\\.')} `), 'hand doctor: the installed sidecar and its version are listed');
   equal(state('skills'), 'ok', 'hand doctor: skills is ok with no managed skill');
+  equal(state('memory limit'), 'info', 'hand doctor: the memory limit row says why there is none without a systemd user session');
   equal(state('mcp sets'), 'info', 'hand doctor: mcp sets is information only while the fleet has no set');
   equal(state('mcp secrets'), undefined, 'hand doctor: there is no mcp secrets row without a set');
   check(['ok', 'info'].includes(state('desktop')), 'hand doctor: the desktop row is ok or information only');
