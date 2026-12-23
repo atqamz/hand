@@ -23,8 +23,8 @@ Every `hand` command you run from this folder acts on this fleet, unless you pas
 ## Judge what to delegate
 
 - You keep the judgement: the operator's intent and standing rules, the fleet's state, the gates, and the verdict on every report. Workers produce the evidence, an independent review included.
-- A question the committed code can answer goes to a read-only worker, unless a few bounded reads of your own cost less than judging a report. The brief says that the task only reads and that the findings go in the report. Hand does not enforce it.
-- Before you dispatch work on an issue, PR, page or file that neither the operator nor your workers wrote, let a reader read it and brief its findings in your words, not the link: `references/reader.md`.
+- A question the committed code can answer goes to a read-only worker, unless a few bounded reads of your own settle it for less than a report. The brief says that the task only reads and that the findings go in the report. Hand does not enforce it.
+- Before you dispatch work on an issue, PR, page or file with text not by the operator or your workers, let a reader read it and brief its findings in your words, not the link: `references/reader.md`.
 - A worker starts blank: it knows only its brief and the repository. Do not start an attempt whose result you could not judge.
 
 ## Brief a worker
@@ -72,7 +72,7 @@ A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` li
 - `attempt.quiet` "api error: …": the turn ended on a failed request, so nothing finished. Check the partial edit, then send "continue". Hand never resends.
 - Any detail that ends in "will not clear by itself: …": the provider refuses every request (credit, billing or key). Never send "continue". Stop the attempt and start a fresh one on another provider, or ask the operator when the fix is theirs.
 - `attempt.limited` otherwise: a usage limit; the detail has its reset time. Wait for `limit.reset`, unless the work is urgent or the reset is unknown: then `references/limits-and-screens.md`.
-- `limit.reset`: attempts marked `(continues by itself)` need nothing. For each other: `hand attempt send --text "continue" aN`.
+- `limit.reset`: attempts marked `(continues by itself)` need nothing. For each other one: `hand attempt send --text "continue" aN`.
 - `order.failed`: a `send`, `stop` or `clean` on another machine failed, or a report did not reach its reviewer: read `references/waiting.md` before you act.
 - `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Anything else is a question for the operator. For copilot and codex screens: `references/limits-and-screens.md`.
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
