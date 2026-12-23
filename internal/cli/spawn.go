@@ -30,18 +30,29 @@ type spawnSpec struct {
 	private  bool
 }
 
+var callerPaths = []string{"SECONDHAND_HOME", "LUVUS_HOME", "HAND_LUVUS_SOCKET"}
+
+func (r *runner) absoluteEnv(name string) string {
+	v := r.env.Getenv(name)
+	if v == "" || !slices.Contains(callerPaths, name) {
+		return v
+	}
+	if abs, err := filepath.Abs(v); err == nil {
+		return abs
+	}
+	return v
+}
+
 func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
 	exe, err := watchExecutable()
 	if err != nil {
 		return false, err
 	}
 	env := luvus.Scrub(r.env.Environ())
-	shared := r.env.Getenv("SECONDHAND_HOME")
-	if shared != "" {
-		if shared, err = filepath.Abs(shared); err != nil {
-			return false, err
+	for _, name := range callerPaths {
+		if v := r.absoluteEnv(name); v != "" {
+			env = withEnv(env, name+"="+v)
 		}
-		env = withEnv(env, "SECONDHAND_HOME="+shared)
 	}
 	path := r.env.Getenv("PATH")
 	for _, kv := range s.env {
@@ -62,11 +73,7 @@ func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
 		}
 		args = append(args, "--setenv=PATH="+path)
 		for _, name := range []string{"SECONDHAND_HOME", "LUVUS_HOME", "HAND_LUVUS_SOCKET", "HOME"} {
-			v := r.env.Getenv(name)
-			if name == "SECONDHAND_HOME" {
-				v = shared
-			}
-			if v != "" {
+			if v := r.absoluteEnv(name); v != "" {
 				args = append(args, "--setenv="+name+"="+v)
 			}
 		}

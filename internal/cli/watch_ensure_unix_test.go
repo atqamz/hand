@@ -65,7 +65,7 @@ func TestSharedServerUnitSetsTheOOMPolicyAndDropsItWhenRefused(t *testing.T) {
 	fx.h.vars["PATH"], fx.h.vars["XDG_RUNTIME_DIR"] = bin+string(os.PathListSeparator)+fx.h.vars["PATH"], runtime
 	caller := t.TempDir()
 	t.Chdir(caller)
-	useRelativeSharedFolder(t, fx.h)
+	useRelativePaths(t, fx.h)
 	if out, errOut, code := fx.start("t1"); code != 0 {
 		t.Fatalf("start = %d, out %q, err %q", code, out, errOut)
 	}
@@ -79,7 +79,9 @@ func TestSharedServerUnitSetsTheOOMPolicyAndDropsItWhenRefused(t *testing.T) {
 	if len(calls) != 2 || !strings.Contains(calls[0], " -p OOMPolicy=continue ") || calls[1] != strings.Replace(calls[0], " -p OOMPolicy=continue", "", 1) {
 		t.Fatalf("systemd-run calls = %q", calls)
 	}
-	if want := " --setenv=SECONDHAND_HOME=" + filepath.Join(caller, "shared") + " "; !strings.Contains(calls[0], want) {
-		t.Fatalf("systemd-run call = %q, want %q", calls[0], want)
+	for name, file := range map[string]string{"SECONDHAND_HOME": "shared", "LUVUS_HOME": "luvus", "HAND_LUVUS_SOCKET": "luvus.sock"} {
+		if want := " --setenv=" + name + "=" + filepath.Join(caller, file) + " "; !strings.Contains(calls[0], want) {
+			t.Fatalf("systemd-run call = %q, want %q", calls[0], want)
+		}
 	}
 }
