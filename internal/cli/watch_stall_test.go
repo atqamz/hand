@@ -343,19 +343,25 @@ func TestAWakeThatStartsNoTurnIsTypedOnceMore(t *testing.T) {
 	const empty, drafted = "❯ \n  ⏵⏵ bypass permissions on", "❯ half a sentence\n  ⏵⏵ bypass permissions on"
 	for _, c := range []struct {
 		name, screen, turn string
-		typed              int
+		asked, restarted   bool
+		typed, alerts      int
 	}{
-		{"no turn", empty, "", 2},
-		{"a turn started", empty, "working", 1},
-		{"the operator's text is in the prompt", drafted, "", 1},
+		{name: "no turn", screen: empty, asked: true, typed: 2, alerts: 1},
+		{name: "a turn started", screen: empty, turn: "working", asked: true, typed: 1},
+		{name: "the operator's text is in the prompt", screen: drafted, asked: true, typed: 1, alerts: 1},
+		{name: "no turn and no open question", screen: empty, typed: 2, alerts: 1},
+		{name: "the operator's text and no open question", screen: drafted, typed: 1, alerts: 1},
+		{name: "the watcher restarted after the wake", screen: empty, asked: true, restarted: true, typed: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			fx, log := reportedIdleWorker(t)
 			fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.onPrompt = c.screen, nil })
-			fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
+			if c.asked {
+				fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
+			}
 			stop := startWatch(t, fx, "--every", "30ms")
-			defer stop()
+			defer func() { stop() }()
 			typed := func() int {
 				n := 0
 				for _, p := range fx.rt.prompts() {
@@ -366,6 +372,10 @@ func TestAWakeThatStartsNoTurnIsTypedOnceMore(t *testing.T) {
 				return n
 			}
 			eventually(t, func() bool { return typed() == 1 })
+			if c.restarted {
+				stop()
+				stop = startWatch(t, fx, "--every", "30ms")
+			}
 			if c.turn != "" {
 				fx.rt.set(func(rt *fakeRuntime) { rt.status = c.turn })
 				stallTick(t, fx)
@@ -384,13 +394,15 @@ func TestAWakeThatStartsNoTurnIsTypedOnceMore(t *testing.T) {
 				t.Fatalf("alerted at 5m: %q", a)
 			}
 			fx.h.advance(5 * time.Minute)
-			if c.turn == "" {
-				eventually(t, func() bool { return len(stallAlerts(log)) == 1 })
-			}
+			eventually(t, func() bool { return len(stallAlerts(log)) >= c.alerts })
 			fx.h.advance(time.Hour)
 			stallTick(t, fx)
-			if n, a := typed(), len(stallAlerts(log)); n != c.typed || a != map[string]int{"": 1}[c.turn] {
-				t.Fatalf("typed %d times with %d alerts after an hour", n, a)
+			if !c.asked {
+				eventually(t, func() bool { return stalls(fx) > 0 })
+				stallTick(t, fx)
+			}
+			if n, a := typed(), stallAlerts(log); n != c.typed || len(a) != c.alerts {
+				t.Fatalf("typed %d times with alerts %q after an hour", n, a)
 			}
 		})
 	}

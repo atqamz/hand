@@ -32,8 +32,12 @@ func (w *watcher) unansweredWake(ctx context.Context, c luvus.Client, caps luvus
 		return err
 	}
 	wake, ok, err := w.st.UnansweredWake(ctx, sup, max(w.unheard.base, w.unheard.heard, w.unheard.resent))
-	if err != nil || !ok {
+	if err != nil {
 		return err
+	}
+	if !ok {
+		w.unheard.alerted = 0
+		return nil
 	}
 	ag, err := c.Explain(ctx, sup.PaneID)
 	if err != nil {

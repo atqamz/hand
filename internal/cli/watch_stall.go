@@ -90,7 +90,7 @@ func (w *watcher) stall(ctx context.Context, c luvus.Client, caps luvus.Capabili
 		return err
 	}
 	line := state.SupervisorRef(sup.ID) + " stalled: " + text
-	if u.Idle >= stallAlert && (u.Stalls == 0 || u.Last.Sub(u.Since) < stallAlert) {
+	if u.Idle >= stallAlert && w.unheard.alerted == 0 && (u.Stalls == 0 || u.Last.Sub(u.Since) < stallAlert) {
 		w.alert(ctx, "supervisor.stalled", "supervisor", line)
 	} else {
 		w.say(line)
