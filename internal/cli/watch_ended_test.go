@@ -95,6 +95,23 @@ func TestWatchAlertsOnceForASupervisorThatDoesNotComeBack(t *testing.T) {
 			fx.watch(t)
 			fx.pass(t, 5*time.Minute)
 		}},
+		"nothing else happens after the crash": {alerts: 1, says: "supervisor s1 ended at ", creates: 1, run: func(t *testing.T, fx *endedFixture) {
+			fx.stop = startWatch(t, fx.attemptFixture, "--every", "100ms")
+			fx.rt.exitAll()
+			eventually(t, func() bool { return fx.supervisor(t).Interrupted() })
+			fx.h.advance(6 * time.Minute)
+			eventually(t, func() bool { return len(alertRows(t, fx.attemptFixture)) == 1 })
+		}},
+		"it still runs under another Luvus": {autoresume: true, alerts: 1, says: "supervisor s1 ended at ", creates: 1, run: func(t *testing.T, fx *endedFixture) {
+			fx.watch(t)
+			recordSocket(t, fx.h, "supervisor", otherSocket)
+			fx.rt.srv.SetGeneration("gen-2")
+			fx.look(t)
+			fx.pass(t, 5*time.Minute)
+			if sup := fx.supervisor(t); sup.ID != 1 || sup.Status != state.AttemptInterrupted {
+				t.Fatalf("supervisor = %+v", sup)
+			}
+		}},
 		"the operator stopped it": {creates: 1, run: func(t *testing.T, fx *endedFixture) {
 			fx.watch(t)
 			fx.h.ok("supervisor", "stop")

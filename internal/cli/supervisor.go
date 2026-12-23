@@ -205,7 +205,7 @@ func (r *runner) resumeSupervisor(ctx context.Context, st *state.Store, c luvus.
 		return state.Supervisor{}, err
 	case auto && (!ok || (last.Status != state.AttemptInterrupted && last.Status != state.AttemptExited)):
 		return state.Supervisor{}, nil
-	case auto && last.ResumeHold != "":
+	case auto && (last.ResumeHold != "" || rootAlive(last.PID, last.StartMarker)):
 		return state.Supervisor{}, nil
 	case !ok:
 		return state.Supervisor{}, fmt.Errorf("%w: there is no supervisor to resume; start one: `hand supervisor start --harness H --model M --effort E`", state.ErrNotFound)

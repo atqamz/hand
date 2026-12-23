@@ -54,7 +54,7 @@ The supervisor shows as `interrupted`. Press **Resume**, or run `hand supervisor
 
 ## When the supervisor stands still
 
-The watcher alerts you in two cases, each after 5 minutes. The supervisor ended (a crash, a killed or closed session) and did not come back: press **Resume**, or run `hand supervisor resume`. Or its screen waits for a key, a question or a permission, while a wake waits for it: answer the screen in Hand Desktop or with `hand attach supervisor`. A supervisor you stop, a rollover and an update raise no alert. The alerts go to the desktop notification, or your `notify` command, and to the feed that the Companion app and the window's Alerts page show ([alerts](alerts.md)). No alert goes out while no watcher runs for the fleet, or with `hand watch --notify=false`.
+The watcher alerts you in two cases, each after 5 minutes. The supervisor ended (a crash, a killed or closed session) and did not come back: press **Resume**, or run `hand supervisor resume`. Or its screen waits for a key, a question or a permission, while a wake waits for it: answer the screen in Hand Desktop or with `hand attach supervisor`. A supervisor you stop, a rollover and an update raise no alert. With autoresume on, a supervisor you leave with the harness's own exit command, or whose pane you close, starts again at once: only `hand supervisor stop` keeps it down. Autoresume does not start one whose process still runs, for example under another Luvus. The alerts go to the desktop notification, or your `notify` command, and to the feed that the Companion app and the window's Alerts page show ([alerts](alerts.md)). No alert goes out while no watcher runs for the fleet, or with `hand watch --notify=false`.
 
 ## When the context grows
 
