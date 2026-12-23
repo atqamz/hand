@@ -198,6 +198,11 @@ func main() {
 			path, _ := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: win, Title: "Save the file", DefaultPath: name})
 			return path
 		}
+		app.OpenFile = mygo.Shell.OpenPath
+		app.ShowFile = mygo.Shell.ShowItemInFolder
+		if runtime.GOOS == "linux" {
+			app.VideoParts = videoParts
+		}
 		web := &webhost.Host{Engine: newMygoEngine(win)}
 		app.OnTitle = win.SetTitle
 		app.OnBadge = mygo.App.SetBadgeCount

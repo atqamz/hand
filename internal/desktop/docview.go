@@ -67,7 +67,7 @@ func (a *App) docPage(c *ui.Context, k kit.Colors, p palette) {
 		a.docFolder(c, k, p, d)
 	case "markdown":
 		if a.doc.row != "" {
-			a.docRow(c, k, a.doc.row, false)
+			a.docCannotCard(c, k, a.doc.row)
 			return
 		}
 		if a.DocSource {
@@ -79,7 +79,7 @@ func (a *App) docPage(c *ui.Context, k kit.Colors, p palette) {
 		a.docText(c, k, p, d)
 	case "image":
 		if a.doc.row != "" {
-			a.docRow(c, k, a.doc.row, false)
+			a.docCannotCard(c, k, a.doc.row)
 			return
 		}
 		_, h := c.Size()
@@ -101,7 +101,7 @@ func (a *App) docPage(c *ui.Context, k kit.Colors, p palette) {
 		}
 		a.docWeb(c, k, p)
 	default:
-		a.docRow(c, k, a.doc.row, false)
+		a.docCannotCard(c, k, a.doc.row)
 	}
 }
 

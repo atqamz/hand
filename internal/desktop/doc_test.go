@@ -382,8 +382,8 @@ func TestEveryOtherKindHasARowThatOpensTheBoard(t *testing.T) {
 	f := docFixture(t)
 	f.fleets[0].Home = hand.home
 	for kind, row := range map[string]string{
-		"pdf": "A PDF cannot be shown", "svg": "An SVG picture cannot be shown", "video": "A video cannot be shown", "audio": "This audio file cannot be played",
-		"binary": "This file is not text, so the Board does not show it; download it to open it.",
+		"pdf": "A PDF cannot be shown", "svg": "An SVG picture cannot be shown", "video": "A video cannot be shown", "audio": "This window plays only WAV and MP3.",
+		"binary": "This window cannot show this file.",
 		"future": "This file cannot be shown",
 	} {
 		path := "reports/t1/x." + kind
@@ -409,7 +409,7 @@ func TestAMarkdownThatIsNotTextOpensInTheBrowser(t *testing.T) {
 	app := newApp(t, f)
 	app.OpenDoc("reports/t1/design.md")
 	tt := newTester(app)
-	mustText(t, tt, "This file is not text, so the Board does not show it; download it to open it.")
+	mustText(t, tt, "This window cannot show this file.")
 	mustNotText(t, tt, "Title")
 }
 

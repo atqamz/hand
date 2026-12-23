@@ -15,10 +15,10 @@ import (
 
 const (
 	audioTick     = 250 * time.Millisecond
-	audioTooLarge = "This audio file is larger than this window reads; download it to play it elsewhere."
+	audioTooLarge = "This audio file is larger than this window reads."
 	audioMaxRate  = 384000
 	audioMaxChans = 8
-	audioFormat   = "This audio file cannot be played in this window. It plays WAV and MP3; download it to play it elsewhere."
+	audioFormat   = "This window plays only WAV and MP3."
 )
 
 type AudioPlayer interface {
@@ -108,7 +108,7 @@ func (a *App) audioHeld(rel string) bool {
 func (a *App) docAudio(c *ui.Context, k kit.Colors, p palette) {
 	st := &a.doc
 	if st.row != "" {
-		a.docRow(c, k, st.row, false)
+		a.docCannotCard(c, k, st.row)
 		return
 	}
 	au := &a.au

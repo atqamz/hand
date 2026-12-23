@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/atqamz/hand/internal/desktop/remote"
+	"github.com/atqamz/hand/internal/gstreamer"
 )
 
 type Screen int
@@ -180,6 +181,9 @@ type App struct {
 	Pick       func() []string
 	PickFolder func() string
 	SaveAs     func(name string) string
+	OpenFile   func(path string) error
+	ShowFile   func(path string)
+	VideoParts func(name string) gstreamer.Missing
 	OpenWeb    func(DocFrame) (WebHandle, error)
 	OpenAudio  func([]byte) (AudioPlayer, error)
 	AudioErr   func() error
@@ -468,6 +472,9 @@ func (a *App) SetFocused(focused bool) {
 	a.Unfocused = !focused
 	if !a.pollBusy {
 		a.armPoll()
+	}
+	if focused && a.Screen == DocScreen && len(a.doc.missing.Packages) > 0 {
+		a.loadDoc()
 	}
 }
 
