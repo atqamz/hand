@@ -52,7 +52,7 @@ impl Core {
         if let Some(running) = slot.take() {
             running.stop();
         }
-        let live = Live::routed(self.route.clone());
+        let live = Live::routed(self.route.clone()).woken_by(self.companion.network_changes());
         let sessions = self.sessions.clone();
         let sink = HostLive(self.host.clone());
         let cancel = Cancel::default();
