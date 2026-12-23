@@ -26,6 +26,7 @@ const (
 	RuleUntil   = "until"
 	RuleWorking = "working"
 	RuleUnsure  = "unsure"
+	RuleHanded  = "handed"
 )
 
 type Facts struct {
@@ -35,6 +36,7 @@ type Facts struct {
 	TaskOpen bool
 	Booked   bool
 	Turn     bool
+	Handed   bool
 }
 
 type wakeRule struct {
@@ -45,6 +47,7 @@ type wakeRule struct {
 
 var wakeRules = []wakeRule{
 	{RuleStuck, true, func(f Facts) bool { return f.Status == ReportStuck || f.Next == NextSupervisor }},
+	{RuleHanded, false, func(f Facts) bool { return f.Handed }},
 	{RuleDone, true, func(f Facts) bool { return f.Status == ReportDone }},
 	{RuleAsked, false, func(f Facts) bool { return f.Next == NextOperator && f.Decision }},
 	{RuleUnasked, true, func(f Facts) bool { return f.Next == NextOperator && !f.Decision }},
@@ -123,6 +126,13 @@ func nextWho(next string) (string, int64) {
 	return who, n
 }
 
+func NextTaskID(next string) int64 {
+	if who, id := nextWho(next); who == NextTask {
+		return id
+	}
+	return 0
+}
+
 func reportFacts(tx *sql.Tx, taskID int64, status, next, untilAt string, turn bool) (Facts, error) {
 	who, other := nextWho(next)
 	f := Facts{Status: status, Next: who, Turn: turn}
@@ -150,8 +160,9 @@ func reportFacts(tx *sql.Tx, taskID int64, status, next, untilAt string, turn bo
 
 func wakeWaiters(tx *sql.Tx, taskID int64, now string) error {
 	rows, err := tx.Query(`SELECT r.id, r.task_id, r.attempt_id FROM report r JOIN attempt a ON a.id = r.attempt_id
-		WHERE r.next = ? AND a.status IN (?, ?) AND r.id = (SELECT max(id) FROM report WHERE attempt_id = r.attempt_id) ORDER BY r.id`,
-		NextTask+":"+TaskRef(taskID), AttemptLaunching, AttemptRunning)
+		WHERE r.next = ? AND a.status IN (?, ?) AND r.id = (SELECT max(id) FROM report WHERE attempt_id = r.attempt_id)
+		AND NOT EXISTS (SELECT 1 FROM event d WHERE d.kind = 'attempt.sent' AND d.task_id = ? AND d.detail LIKE 'a%: r' || r.id || ', %') ORDER BY r.id`,
+		NextTask+":"+TaskRef(taskID), AttemptLaunching, AttemptRunning, taskID)
 	if err != nil {
 		return err
 	}

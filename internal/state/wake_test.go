@@ -19,6 +19,9 @@ func TestDecide(t *testing.T) {
 		{"next supervisor on progress", Facts{Status: ReportProgress, Next: NextSupervisor}, RuleStuck, true},
 		{"next supervisor beats done", Facts{Status: ReportDone, Next: NextSupervisor}, RuleStuck, true},
 		{"done", Facts{Status: ReportDone, Next: NextOutside, Booked: true}, RuleDone, true},
+		{"handed", Facts{Status: ReportDone, Next: NextTask, TaskOpen: true, Handed: true}, RuleHanded, false},
+		{"handed turn end", Facts{Status: ReportDone, Next: NextTask, Handed: true}, RuleHanded, false},
+		{"next supervisor beats handed", Facts{Status: ReportDone, Next: NextSupervisor, Handed: true}, RuleStuck, true},
 		{"asked", Facts{Status: ReportProgress, Next: NextOperator, Decision: true}, RuleAsked, false},
 		{"unasked", Facts{Status: ReportProgress, Next: NextOperator}, RuleUnasked, true},
 		{"task open", Facts{Status: ReportProgress, Next: NextTask, TaskOpen: true}, RuleTask, false},
@@ -47,8 +50,8 @@ func TestDecide(t *testing.T) {
 			for _, dec := range bools {
 				for _, open := range bools {
 					for _, booked := range bools {
-						for _, turn := range bools {
-							f := Facts{status, next, dec, open, booked, turn}
+						for i := range 4 {
+							f := Facts{status, next, dec, open, booked, i&1 != 0, i&2 != 0}
 							rule, wake := Decide(f)
 							if _, ok := names[rule]; !ok || wake != RuleWakes(rule) {
 								t.Fatalf("Decide(%+v) = %s, %v", f, rule, wake)

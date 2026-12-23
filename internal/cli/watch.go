@@ -55,6 +55,7 @@ type watcher struct {
 	alerted  int64
 	turns    map[int64]*turn
 	eventSeq int64
+	handed   int64
 	pending  sync.WaitGroup
 	warned   atomic.Bool
 	snapped  string
@@ -264,6 +265,9 @@ func (w *watcher) session(ctx context.Context) error {
 	if err := w.catchUp(sctx, c, caps, carried); err != nil {
 		return err
 	}
+	if err := w.sendHanded(sctx, c, caps); err != nil {
+		return err
+	}
 	w.autoresume(sctx, c, caps)
 	if err := w.timers(sctx, c, caps); err != nil {
 		return err
@@ -302,6 +306,9 @@ func (w *watcher) session(ctx context.Context) error {
 				err = w.unblock(sctx, c, caps)
 			}
 			if err == nil {
+				err = w.sendHanded(sctx, c, caps)
+			}
+			if err == nil {
 				err = w.timers(sctx, c, caps)
 			}
 			if err == nil {
@@ -337,6 +344,9 @@ func (w *watcher) session(ctx context.Context) error {
 				continue
 			}
 			w.eventSeq = seq
+			if err := w.sendHanded(sctx, c, caps); err != nil {
+				return err
+			}
 			if err := w.alertEvents(sctx); err != nil {
 				return err
 			}
