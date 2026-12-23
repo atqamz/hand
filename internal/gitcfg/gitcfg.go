@@ -93,6 +93,15 @@ var Listed = []string{
 	"web.browser",
 }
 
+var whole = []string{
+	"core.gitproxy",
+	"gc.recentobjectshook",
+	"hook.*.enabled",
+	"lfs.customtransfer.*.args",
+	"protocol.*",
+	"submodule.*.update",
+}
+
 var patterns = func() []string {
 	out := make([]string, len(Listed))
 	for i, p := range Listed {
@@ -101,7 +110,9 @@ var patterns = func() []string {
 	return out
 }()
 
-func listed(name string) bool {
+func listed(name string) bool { return matches(name, patterns) }
+
+func matches(name string, patterns []string) bool {
 	name = strings.ToLower(name)
 	return slices.ContainsFunc(patterns, func(p string) bool {
 		pre, post, star := strings.Cut(p, "*")
@@ -243,11 +254,10 @@ func (s Settings) beyond(project Settings) []string {
 }
 
 func within(name string, some, all []string) bool {
-	want := len(some)
 	for _, v := range all {
 		if len(some) > 0 && some[0] == v {
 			some = some[1:]
-		} else if strings.HasSuffix(name, ".enabled") || v == "" && len(some) < want {
+		} else if v == "" || matches(name, whole) {
 			return false
 		}
 	}
@@ -345,7 +355,7 @@ func (r Repo) refusal(names []string) error {
 	}
 	msg := fmt.Sprintf("git settings of project %s changed since Hand recorded them: %s; Hand ran nothing. ", r.Project, strings.Join(quoted, ", "))
 	if r.Linked {
-		return ChangedError{msg + fmt.Sprintf("The worktree %[1]s reads them differently from the project's folder %[2]s, so `hand project trust %[3]s` does not accept them: find their files with `git -C %[1]s --no-pager config --show-origin --get-all NAME` and remove what should not be there, or copy out what you need, delete the worktree's folder and run the command again", r.Dir, r.folder, r.Project)}
+		return ChangedError{msg + fmt.Sprintf("The worktree \"%[1]s\" reads them differently from the project's folder \"%[2]s\", so `hand project trust %[3]s` does not accept them: find their files with `git -C \"%[1]s\" --no-pager config --show-origin --get-all NAME` (NAME without `(worktree)`; no output means the worktree lacks the setting) and remove what should not be there, or copy out what you need, delete the worktree's folder and run the command again", r.Dir, r.folder, r.Project)}
 	}
 	return ChangedError{msg + fmt.Sprintf("Read them in %s, then accept them with `hand project trust %s`", r.Dir, r.Project)}
 }

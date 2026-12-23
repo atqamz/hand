@@ -907,13 +907,19 @@ func TestAWorktreeMayReadLessThanTheProjectsFolderAndNothingElse(t *testing.T) {
 	}{
 		{"not read", set("core.editor", "vi"), nil, false},
 		{"fewer values", set("credential.helper", "a", "b"), set("credential.helper", "a"), false},
-		{"a reset that is not read with what follows it", set("credential.helper", "", "a"), nil, false},
+		{"a reset that is not read with what follows it", set("credential.helper", "", "a"), nil, true},
 		{"a new name", nil, set("core.editor", "vi"), true},
 		{"another value", set("core.editor", "vi"), set("core.editor", "evil"), true},
 		{"one value more", set("credential.helper", "a"), set("credential.helper", "a", "a"), true},
 		{"another order", set("credential.helper", "a", "b"), set("credential.helper", "b", "a"), true},
 		{"a reset dropped after a value that is read", set("credential.helper", "a", ""), set("credential.helper", "a"), true},
 		{"a hook no longer disabled", set("hook.x.enabled", "false"), nil, true},
+		{"a transport no longer forbidden", set("protocol.ext.allow", "never"), nil, true},
+		{"a filter process no longer switched off", set("filter.x.process", ""), nil, true},
+		{"a domain no longer kept from the proxy", set("core.gitproxy", "none for a.test", "p"), set("core.gitproxy", "p"), true},
+		{"objects no longer kept", set("gc.recentobjectshook", "p"), nil, true},
+		{"an agent without its arguments", set("lfs.customtransfer.x.args", "-n"), nil, true},
+		{"a submodule no longer left alone", set("submodule.x.update", "none"), nil, true},
 		{"a worktree's own setting", set("core.editor"+worktreeSuffix, "vi"), set("core.editor"+worktreeSuffix, "vi"), true},
 	} {
 		if got := row.worktree.beyond(row.project); len(got) > 0 != row.refused {

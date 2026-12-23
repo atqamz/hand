@@ -387,7 +387,7 @@ func TestCleanRunsNothingThatOnlyAWorktreeReads(t *testing.T) {
 			if err := os.Chtimes(filepath.Join(wt, "f"), time.Unix(0, 0), time.Unix(0, 0)); err != nil {
 				t.Fatal(err)
 			}
-			want := []string{`"` + row.key + `"`, string(filepath.Separator) + "t1-a1 --no-pager config --show-origin", "delete the worktree's folder"}
+			want := []string{`"` + row.key + `"`, string(filepath.Separator) + `t1-a1" --no-pager config --show-origin`, "delete the worktree's folder"}
 			if row.trust {
 				want = []string{`"` + row.key + `"`, "Read them in ", ", then accept them with `hand project trust app`"}
 			}
@@ -411,5 +411,43 @@ func TestCleanRunsNothingThatOnlyAWorktreeReads(t *testing.T) {
 			}
 			nothingRan(t, log)
 		})
+	}
+}
+
+func TestCleanRunsNoRemoteThatOnlyARepointedWorktreeAllows(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	command, log := markerCommand(t)
+	gitIn(t, fx.repo, "config", "protocol.allow", "always")
+	gitIn(t, fx.repo, "config", "protocol.ext.allow", "never")
+	fx.h.ok("project", "trust", "app")
+	fx.start()
+	fx.h.ok("attempt", "stop", "a1")
+	wt := fx.h.worktree("t1-a1")
+	copied := filepath.Join(t.TempDir(), "copy")
+	if err := os.CopyFS(copied, os.DirFS(filepath.Join(fx.repo, ".git"))); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(copied, "config")
+	gitIn(t, fx.repo, "config", "-f", config, "--unset", "protocol.ext.allow")
+	gitdir := "gitdir: " + filepath.ToSlash(filepath.Join(copied, "worktrees", "t1-a1")) + "\n"
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte(gitdir), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "new"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, wt, "add", "new")
+	gitIn(t, wt, "commit", "-q", "-m", "work")
+	tree := gitIn(t, wt, "rev-parse", "HEAD^{tree}")
+	gitIn(t, fx.repo, "config", "-f", config, "remote.x.url", "ext::"+command)
+	gitIn(t, fx.repo, "config", "-f", config, "remote.x.promisor", "true")
+	if err := os.Remove(filepath.Join(copied, "objects", tree[:2], tree[2:])); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut, code := fx.h.run("attempt", "clean", "a1")
+	nothingRan(t, log)
+	if code != 2 || !strings.Contains(errOut, `"protocol.ext.allow"`) {
+		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}
 }
