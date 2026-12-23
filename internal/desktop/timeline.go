@@ -198,7 +198,7 @@ func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, column flo
 		switch {
 		case a.TimelineErr != "":
 		case !a.timelineRead:
-			a.emptyCard(c, p, "Reading the conversation", "The window waits for the board to answer.")
+			a.emptyCard(c, p, "Reading the conversation", "")
 		default:
 			a.emptyCard(c, p, "No messages", note)
 		}

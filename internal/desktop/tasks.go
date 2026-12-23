@@ -32,7 +32,7 @@ func (a *App) tasksScreen(c *ui.Context, p palette) {
 	}
 	if len(a.Tasks.Groups) == 0 {
 		if !a.tasksRead {
-			a.emptyCard(c, p, "Reading the tasks", "The window waits for the board to answer.")
+			a.emptyCard(c, p, "Reading the tasks", "")
 			return
 		}
 		a.emptyCard(c, p, "No tasks", "The supervisor has not captured a task yet.")
