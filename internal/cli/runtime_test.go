@@ -227,7 +227,7 @@ func (rt *fakeRuntime) validate(params json.RawMessage) (any, error) {
 	fail := rt.validateFail
 	rt.mu.Unlock()
 	if fail {
-		return nil, errors.New("validate down")
+		return nil, fakeuhp.Drop
 	}
 	term, err := rt.locate(params)
 	if err != nil {

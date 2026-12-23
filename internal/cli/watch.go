@@ -35,6 +35,8 @@ const longDetail = "working for 60m"
 
 var quietGrace = 30 * time.Second
 
+const unreadGrace = 2 * time.Minute
+
 const notifyTimeout = 10 * time.Second
 
 var reconnectDelay = 500 * time.Millisecond
@@ -96,6 +98,7 @@ type watcher struct {
 	busy           map[string]bool
 	heldAt         map[int64]time.Time
 	blockedPending map[int64]struct{}
+	unread         map[int64]time.Time
 	busyNow        chan busyList
 	busyMisses     int
 	modelsSaid     map[string]string
@@ -176,7 +179,7 @@ func cmdWatch(r *runner, args []string) error {
 	r.slice = &sliceWatch{}
 	r.screens = &screenLog{m: map[int64]string{}}
 	clickCtx, clickStop := context.WithCancel(ctx)
-	w := &watcher{r: r, st: st, notify: *notify, every: *every, turns: map[int64]*turn{}, kills: map[string]int64{}, busyNow: make(chan busyList, 1), clickCtx: clickCtx}
+	w := &watcher{r: r, st: st, notify: *notify, every: *every, turns: map[int64]*turn{}, kills: map[string]int64{}, unread: map[int64]time.Time{}, busyNow: make(chan busyList, 1), clickCtx: clickCtx}
 	defer func() {
 		clickStop()
 		w.pending.Wait()
@@ -889,10 +892,19 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 			return nil
 		}
 		s, err := c.Read(ctx, a.PaneID, luvus.ScreenLines)
-		if err != nil {
+		if luvus.Code(err) != "" {
+			if first, ok := w.unread[a.ID]; !ok {
+				w.unread[a.ID] = w.r.env.Now()
+				return err
+			} else if w.r.env.Now().Sub(first) < unreadGrace {
+				return err
+			}
+		} else if err != nil {
 			return err
+		} else {
+			delete(w.unread, a.ID)
+			w.r.screens.put(a.ID, s.Text)
 		}
-		w.r.screens.put(a.ID, s.Text)
 		line, ok := harness.LimitAt(a.Harness, s.Text, time.Local, w.r.env.Now())
 		refusal, refused := harness.Refusal(a.Harness, s.Text)
 		if refused {

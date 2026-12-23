@@ -482,6 +482,33 @@ func (s *Store) NoteAttempt(ctx context.Context, id int64, kind, detail string) 
 	})
 }
 
+func (s *Store) AttemptCheck(ctx context.Context, id int64) (string, error) {
+	ref := AttemptRef(id)
+	var kind, said string
+	err := s.db.QueryRowContext(ctx, checkNotedQuery, len(ref)+3, id, ref+": %").Scan(&kind, &said)
+	if errors.Is(err, sql.ErrNoRows) || kind != "attempt.unchecked" {
+		said = ""
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return said, err
+}
+
+func (s *Store) NoteAttemptCheck(ctx context.Context, a Attempt, failure string) error {
+	noted, err := s.AttemptCheck(ctx, a.ID)
+	if err != nil || (noted == "") == (failure == "") {
+		return err
+	}
+	kind, detail := "attempt.unchecked", failure
+	if failure == "" {
+		kind, detail = "attempt.checked", "its terminal check answers again"
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		return emit(tx, s.stamp(), kind, a.TaskID, AttemptRef(a.ID)+": "+detail)
+	})
+}
+
 func (s *Store) NoteAttemptMemory(ctx context.Context, id int64, pid int, kills int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		a, err := getAttempt(tx, id)

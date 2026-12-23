@@ -203,6 +203,9 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		return err
 	}
 	to, reason, err := r.observeTerminal(ctx, c, caps, a.Status, a.CreatedAt, a.Terminal)
+	if luvus.Code(err) != "" {
+		return st.NoteAttemptCheck(ctx, a, err.Error())
+	}
 	if err != nil {
 		return err
 	}
@@ -210,7 +213,7 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		if a.Status == state.AttemptRunning && a.Socket == "" {
 			_ = st.StampAttemptSocket(ctx, a.ID, r.ownSocket())
 		}
-		return nil
+		return st.NoteAttemptCheck(ctx, a, "")
 	}
 	if a.Harness == "commandcode" && to == state.AttemptExited {
 		if code, ok := r.exitCode(a.TerminalID); ok {
