@@ -16,8 +16,9 @@ import (
 const ofAttempt = `task_id IS (SELECT task_id FROM attempt WHERE id = ?)`
 
 const (
+	memoryNotedQuery   = `SELECT kind, substr(detail, ?) FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.memory', 'attempt.switched') AND detail LIKE ? ORDER BY seq DESC LIMIT 1`
 	contextMarksQuery  = `SELECT kind, substr(detail, ?) FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.context', 'attempt.context_unknown') AND detail LIKE ?`
-	attemptBeforeQuery = `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE ` + ofAttempt + ` AND kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown', 'attempt.turn_started') AND (detail = ? OR detail LIKE ?) AND seq < ? ORDER BY seq DESC LIMIT 1`
+	attemptBeforeQuery = `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE ` + ofAttempt + ` AND kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown', 'attempt.turn_started', 'attempt.memory') AND (detail = ? OR detail LIKE ?) AND seq < ? ORDER BY seq DESC LIMIT 1`
 	turnStartQuery     = `SELECT at, kind FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.running', 'attempt.quiet', 'attempt.idle', 'attempt.blocked', 'attempt.limited', 'attempt.sent', 'attempt.keys', 'attempt.long') AND detail LIKE ? ORDER BY seq DESC`
 	touchedCountQuery  = `SELECT count(DISTINCT task_id) FROM event NOT INDEXED WHERE seq > ?`
 	touchedQuery       = `SELECT task_id FROM event NOT INDEXED WHERE seq > ? AND task_id IS NOT NULL GROUP BY task_id ORDER BY max(seq) DESC LIMIT ?`

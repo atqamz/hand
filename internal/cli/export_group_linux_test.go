@@ -35,3 +35,8 @@ func EndGroup(environ []string, fleetID string, a state.Attempt) (bool, error) {
 	r := &runner{env: Env{Environ: func() []string { return environ }}, fleet: state.Fleet{ID: fleetID}}
 	return r.endWorkerGroup(context.Background(), a)
 }
+
+func MemoryCounter(fleetID string, st *state.Store) func([]state.Attempt) {
+	w := &watcher{r: &runner{fleet: state.Fleet{ID: fleetID}, slice: &sliceWatch{}}, st: st, kills: map[string]int64{}}
+	return func(live []state.Attempt) { w.countMemory(context.Background(), live) }
+}

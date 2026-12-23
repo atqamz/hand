@@ -242,6 +242,9 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		return nil
 	}
 	signalled := rootAlive(a.PID, a.StartMarker)
+	if to == state.AttemptExited && !signalled && reason == killedExit && r.slice.reached() {
+		reason += "; probably ended by the system, the workers' memory limit was reached"
+	}
 	if err := stopRoot(a.PID, a.StartMarker); err != nil {
 		return err
 	}
@@ -318,6 +321,8 @@ func (r *runner) observeTerminal(ctx context.Context, c luvus.Client, caps luvus
 	}
 	return "", "", nil
 }
+
+const killedExit = "terminal exited (signal SIGKILL)"
 
 func (r *runner) exitReason(ctx context.Context, terminalID string) string {
 	if r.exits == nil {

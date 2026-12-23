@@ -21,3 +21,11 @@ func (r *runner) memoryLimit(context.Context) (level, note string) {
 func scoreCommand() {}
 
 func markWorkerCommands(string, []state.Attempt) {}
+
+type sliceWatch struct{}
+
+func (*sliceWatch) reached() bool { return false }
+
+func (w *watcher) countMemory(context.Context, []state.Attempt) {}
+
+func watchCommandMemory() func() bool { return func() bool { return false } }
