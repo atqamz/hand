@@ -192,7 +192,7 @@ func AuthorTasks(ref forge.Ref, reports []state.Report, onBranch []int64) map[in
 		out[task] = true
 	}
 	for _, r := range reports {
-		if r.AttemptID != 0 && slices.ContainsFunc(lines(r.Body), func(l string) bool { return deliveredLine.MatchString(l) && names(l, ref) }) {
+		if r.AttemptID != 0 && !r.Reader && slices.ContainsFunc(lines(r.Body), func(l string) bool { return deliveredLine.MatchString(l) && names(l, ref) }) {
 			out[r.TaskID] = true
 		}
 	}
@@ -333,6 +333,9 @@ type review struct {
 
 func reviewIn(ref forge.Ref, head string, r state.Report) (review, bool) {
 	out, found := review{report: r, clean: true, current: true}, false
+	if r.Reader {
+		return out, false
+	}
 	for _, l := range verdictLines(r.Body) {
 		if l.block != 0 {
 			continue

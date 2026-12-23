@@ -33,6 +33,7 @@ type Report struct {
 	AckedBy   string
 	Next      string
 	UntilAt   string
+	Reader    bool
 }
 
 func (r Report) Summary() string {
@@ -51,11 +52,13 @@ type ReportFilter struct {
 	Oldest    bool
 }
 
-const reportSelect = `SELECT id, COALESCE(attempt_id, 0), task_id, status, body, created_at, acked_at, acked_by, next, until_at FROM report`
+const fromReader = `COALESCE(attempt_id, 0) IN (SELECT id FROM attempt WHERE reader != 0)`
+
+const reportSelect = `SELECT id, COALESCE(attempt_id, 0), task_id, status, body, created_at, acked_at, acked_by, next, until_at, ` + fromReader + ` FROM report`
 
 func scanReport(row scanner) (Report, error) {
 	var r Report
-	err := row.Scan(&r.ID, &r.AttemptID, &r.TaskID, &r.Status, &r.Body, &r.CreatedAt, &r.AckedAt, &r.AckedBy, &r.Next, &r.UntilAt)
+	err := row.Scan(&r.ID, &r.AttemptID, &r.TaskID, &r.Status, &r.Body, &r.CreatedAt, &r.AckedAt, &r.AckedBy, &r.Next, &r.UntilAt, &r.Reader)
 	return r, err
 }
 

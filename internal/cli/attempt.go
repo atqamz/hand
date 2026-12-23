@@ -281,7 +281,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 			if err != nil {
 				return err
 			}
-			if _, err := g.Git(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+prev.Branch); err != nil {
+			if _, err := g.Git(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+prev.Branch); err != nil && !prev.Reader {
 				return fmt.Errorf("%w: branch %s of attempt %s no longer exists; start a fresh attempt with --base REF", state.ErrConflict, prev.Branch, state.AttemptRef(prev.ID))
 			}
 		}

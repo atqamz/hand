@@ -36,21 +36,29 @@ func TestAHostClockOrASlowWatcherNeitherRaisesNorHidesARunnerAlert(t *testing.T)
 		step   time.Duration
 		nudge  time.Duration
 		alerts int
+		within time.Duration
 	}{
-		{"the host slept", 0, 8 * time.Hour, false, 20 * time.Second, 0, 1},
-		{"the host slept for a short time", 1, 40 * time.Second, false, 20 * time.Second, 0, 1},
-		{"the clock was set back", 0, -time.Hour, true, 20 * time.Second, 0, 1},
-		{"the clock was set back an hour after an alert", 3, -time.Hour, true, 20 * time.Second, 0, 2},
-		{"the clock was set back a little after an alert", 3, -30 * time.Second, true, 20 * time.Second, 0, 2},
-		{"a watcher with slow looks", 0, 0, false, 40 * time.Second, 0, 1},
-		{"the clock is set back a little again and again", 0, 0, false, 20 * time.Second, time.Second, 1},
+		{"the host slept", 0, 8 * time.Hour, false, 20 * time.Second, 0, 1, 0},
+		{"the host slept for a short time", 1, 40 * time.Second, false, 20 * time.Second, 0, 1, 0},
+		{"the clock was set back", 0, -time.Hour, true, 20 * time.Second, 0, 1, 0},
+		{"the clock was set back an hour after an alert", 3, -time.Hour, true, 20 * time.Second, 0, 2, 0},
+		{"the clock was set back a little after an alert", 3, -30 * time.Second, true, 20 * time.Second, 0, 2, 0},
+		{"a watcher with slow looks", 0, 0, false, 40 * time.Second, 0, 1, 0},
+		{"the clock is set back a little again and again", 0, 0, false, 20 * time.Second, time.Second, 1, 0},
+		{"the clock steps back between the two reads of one look", 2, 0, false, 5500 * time.Millisecond, 0, 1, time.Second},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
 			home := t.TempDir()
 			var ahead, slept time.Duration
+			var reads int
 			clock := func() time.Time {
+				if reads > 0 {
+					if reads--; reads == 0 {
+						ahead -= c.within
+					}
+				}
 				at := time.Now().Add(ahead)
 				if slept != 0 {
 					at = wallJumped(t, at, slept)
@@ -99,10 +107,13 @@ func TestAHostClockOrASlowWatcherNeitherRaisesNorHidesARunnerAlert(t *testing.T)
 				t.Fatalf("the first look after the jump raised %+v", got)
 			}
 			var got []state.Alert
-			for range 3 {
+			for i := range 3 {
 				if c.nudge != 0 {
 					slept -= c.nudge
 					look(0, false)
+				}
+				if c.within != 0 && i == 0 {
+					reads = 3
 				}
 				got = look(c.step, false)
 			}

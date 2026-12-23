@@ -49,7 +49,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 		return usageError{fmt.Sprintf("attempt _exec: --compact-percent is %d; give 0 to 100, 0 is off", *compact)}
 	}
 	argv := fs.Args()
-	scratch, err := attemptScratch(*root, *dir, argv)
+	scratch, fleetID, err := attemptScratch(*root, *dir, argv)
 	if err != nil {
 		return err
 	}
@@ -58,6 +58,10 @@ func cmdAttemptExec(r *runner, args []string) error {
 	}
 	if err := makePrivate(scratch); err != nil {
 		return err
+	}
+	_, attemptID, _ := parseScratchKey(filepath.Base(scratch))
+	if err := enterWorkerGroup(r.ctx(), r.environ(), fleetID, attemptID); err != nil {
+		fmt.Fprintln(r.env.Stderr, "warning: this worker has no systemd group of its own: "+err.Error())
 	}
 	env := scratchEnvironment(r.environ(), scratch, *compact, *noDisplay)
 	if *ompSkip {
@@ -99,46 +103,46 @@ func scratchShapeUsage(dir string) error {
 	return usageError{fmt.Sprintf("attempt _exec: --dir must be the attempt's scratch folder, <fleet home>/scratch/tN-aM, not %s", dir)}
 }
 
-func attemptScratch(root, dir string, argv []string) (string, error) {
+func attemptScratch(root, dir string, argv []string) (string, string, error) {
 	if dir == "" || !filepath.IsAbs(dir) || len(argv) == 0 {
-		return "", scratchShapeUsage(dir)
+		return "", "", scratchShapeUsage(dir)
 	}
 	path := filepath.Clean(dir)
 	key := filepath.Base(path)
 	if _, _, ok := parseScratchKey(key); !ok {
-		return "", scratchShapeUsage(dir)
+		return "", "", scratchShapeUsage(dir)
 	}
 	home := filepath.Dir(filepath.Dir(path))
 	if info, err := os.Stat(home); err != nil {
-		return "", fmt.Errorf("attempt _exec: the fleet home for %s is gone: %w", path, err)
+		return "", "", fmt.Errorf("attempt _exec: the fleet home for %s is gone: %w", path, err)
 	} else if !info.IsDir() {
-		return "", scratchShapeUsage(dir)
+		return "", "", scratchShapeUsage(dir)
 	}
 	if info, err := os.Stat(filepath.Join(home, "hand.db")); err != nil || !info.Mode().IsRegular() {
-		return "", scratchShapeUsage(dir)
+		return "", "", scratchShapeUsage(dir)
 	}
-	realHome, err := registeredHome(root, home, key, dir)
+	realHome, id, err := registeredHome(root, home, key, dir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	for _, p := range []string{filepath.Join(home, "scratch"), path} {
 		info, err := os.Lstat(p)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", scratchShapeUsage(dir)
+			return "", "", scratchShapeUsage(dir)
 		}
 		if err == nil && !info.IsDir() {
-			return "", scratchShapeUsage(dir)
+			return "", "", scratchShapeUsage(dir)
 		}
 	}
 	expected := filepath.Join(realHome, "scratch", key)
 	realPath, err := canonical(path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if !samePath(realPath, expected) {
-		return "", scratchShapeUsage(dir)
+		return "", "", scratchShapeUsage(dir)
 	}
-	return expected, nil
+	return expected, id, nil
 }
 
 func sharedRoot(given string) (string, error) {
@@ -148,20 +152,20 @@ func sharedRoot(given string) (string, error) {
 	return canonical(given)
 }
 
-func registeredHome(given, home, key, dir string) (string, error) {
+func registeredHome(given, home, key, dir string) (string, string, error) {
 	realHome, err := canonical(home)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	root, err := sharedRoot(given)
 	if err != nil {
-		return "", fmt.Errorf("attempt _exec: %w", err)
+		return "", "", fmt.Errorf("attempt _exec: %w", err)
 	}
 	ids, err := fleet.IDs(root)
 	if err != nil {
-		return "", scratchShapeUsage(dir)
+		return "", "", scratchShapeUsage(dir)
 	}
-	claimed := 0
+	claimed, owner := 0, ""
 	for _, id := range ids {
 		recorded, err := fleet.Home(root, id)
 		if err != nil {
@@ -174,12 +178,12 @@ func registeredHome(given, home, key, dir string) (string, error) {
 		if info, err := os.Lstat(filepath.Join(root, "worktrees", id, key)); err != nil || !info.IsDir() {
 			continue
 		}
-		claimed++
+		claimed, owner = claimed+1, id
 	}
 	if claimed != 1 {
-		return "", scratchShapeUsage(dir)
+		return "", "", scratchShapeUsage(dir)
 	}
-	return realHome, nil
+	return realHome, owner, nil
 }
 
 func scratchSocketWarning(dir string) string {

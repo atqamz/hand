@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -48,14 +49,19 @@ func TestAnOrderAnswerIsKeptAndASecondAnswerChangesNothing(t *testing.T) {
 	if open, err := s.OpenOrders(ctx, other.ID); err != nil || len(open) != 0 {
 		t.Fatalf("another runner's open orders = %+v, %v", open, err)
 	}
-	if _, _, err := s.AnswerOrder(ctx, other.ID, o.ID, `{"ok":true}`); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.AnswerOrder(ctx, other.ID, o.ID, o.CreatedAt, `{"ok":true}`); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another runner answering = %v, want ErrNotFound", err)
 	}
-	first, fresh, err := s.AnswerOrder(ctx, laptop.ID, o.ID, `{"ok":true}`)
+	for _, created := range []string{"", "2000-01-01T00:00:00Z"} {
+		if _, _, err := s.AnswerOrder(ctx, laptop.ID, o.ID, created, `{"ok":true}`); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("an answer to the order given at %q = %v, want ErrNotFound", created, err)
+		}
+	}
+	first, fresh, err := s.AnswerOrder(ctx, laptop.ID, o.ID, o.CreatedAt, `{"ok":true}`)
 	if err != nil || !fresh || first.Answer != `{"ok":true}` || !first.Answered() {
 		t.Fatalf("first answer = %+v, %v, %v", first, fresh, err)
 	}
-	again, fresh, err := s.AnswerOrder(ctx, laptop.ID, o.ID, `{"ok":false}`)
+	again, fresh, err := s.AnswerOrder(ctx, laptop.ID, o.ID, o.CreatedAt, `{"ok":false}`)
 	if err != nil || fresh || again != first {
 		t.Fatalf("second answer = %+v, %v, %v; want the kept %+v", again, fresh, err, first)
 	}
@@ -96,7 +102,7 @@ func TestARefusedOrderIsAnEventTheSupervisorWakesOn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := s.AnswerOrder(ctx, laptop.ID, o.ID, c.answer); err != nil {
+		if _, _, err := s.AnswerOrder(ctx, laptop.ID, o.ID, o.CreatedAt, c.answer); err != nil {
 			t.Fatal(err)
 		}
 		want = append(want, c.want)
@@ -115,7 +121,7 @@ func TestARefusedOrderIsAnEventTheSupervisorWakesOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.AnswerOrder(ctx, laptop.ID, o.ID, `{"error":"the process did not stop"}`); err == nil {
+	if _, _, err := s.AnswerOrder(ctx, laptop.ID, o.ID, o.CreatedAt, `{"error":"the process did not stop"}`); err == nil {
 		t.Fatal("an answer was kept without its event")
 	}
 	if got, err := s.Order(ctx, laptop.ID, o.ID); err != nil || got.Answered() {
@@ -218,6 +224,26 @@ func TestARunnerReportForAnAttemptThatIsNotItsOwnIsRejectedWithoutWritingAReport
 	want := "runner.rejected 1 laptop #2 report a99: "
 	if got := runnerKinds(t, s, "runner.rejected"); len(got) != 3 || !strings.HasPrefix(got[1], want) || len(got[1]) == len(want) {
 		t.Fatalf("rejected events = %q; each names the attempt and the reason", got)
+	}
+	if _, err := s.EndAttempt(ctx, local.ID, AttemptStopped, "done"); err != nil {
+		t.Fatal(err)
+	}
+	var order Order
+	spec.RunnerID = r.ID
+	spec.Started, spec.StartBody = &order, func(a Attempt) (string, error) { return `{"attempt":` + strconv.FormatInt(a.ID, 10) + `}`, nil }
+	remote, err := s.AddAttempt(ctx, spec, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := RunnerItem{Seq: 4, Kind: "report", Attempt: remote.ID, Status: ReportDone, Body: "old", StartCreatedAt: "2000-01-01T00:00:00Z"}
+	none := RunnerItem{Seq: 5, Kind: "ended", Attempt: remote.ID, Status: AttemptFailed}
+	mine := RunnerItem{Seq: 6, Kind: "running", Attempt: remote.ID, StartCreatedAt: order.CreatedAt}
+	res, err = s.ApplyRunnerBatch(ctx, r.ID, []RunnerItem{old, none, mine})
+	if err != nil || res.Kept != 6 || res.Applied != 1 || len(res.Rejected) != 2 {
+		t.Fatalf("items of another start and of none = %+v, %v", res, err)
+	}
+	if a, err := s.Attempt(ctx, remote.ID); err != nil || a.Status != AttemptRunning {
+		t.Fatalf("attempt = %+v, %v", a, err)
 	}
 	if _, err := s.ApplyRunnerBatch(ctx, r.ID, make([]RunnerItem, MaxRunnerBatch+1)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("oversize batch = %v, want ErrInvalid", err)

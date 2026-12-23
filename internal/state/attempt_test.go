@@ -10,6 +10,30 @@ import (
 
 var claudeSpec = AttemptSpec{Harness: "claude", Model: "sonnet", Effort: "low", Argv: []string{"/bin/claude", "--model", "sonnet", "fix it"}}
 
+func readerReport(t *testing.T, s *Store, taskID int64, body string) {
+	t.Helper()
+	ctx := context.Background()
+	spec := claudeSpec
+	spec.TaskID, spec.Reader = taskID, true
+	a, err := s.AddAttempt(ctx, spec, "/w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AttemptRunning(ctx, a.ID, Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "2", PID: 1, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.AddReport(ctx, a.ID, ReportDone, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AckReport(ctx, r.ID, "supervisor"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EndAttempt(ctx, a.ID, AttemptExited, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func activeTask(t *testing.T, s *Store) Task {
 	t.Helper()
 	seedProject(t, s)

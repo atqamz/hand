@@ -83,15 +83,19 @@ func (c Client) dial(ctx context.Context) (net.Conn, error) {
 	return nil, fmt.Errorf("%w at %s: %w", ErrUnreachable, addr, err)
 }
 
-func SocketPath(getenv func(string) string, session string) string {
-	if p := getenv("HAND_LUVUS_SOCKET"); p != "" {
-		return p
-	}
+func SessionDir(getenv func(string) string, session string) string {
 	root := getenv("LUVUS_HOME")
 	if root == "" {
 		root = filepath.Join(getenv("HOME"), ".luvus")
 	}
-	p := filepath.Join(root, "sessions", session, "luvus.sock")
+	return filepath.Join(root, "sessions", session)
+}
+
+func SocketPath(getenv func(string) string, session string) string {
+	if p := getenv("HAND_LUVUS_SOCKET"); p != "" {
+		return p
+	}
+	p := filepath.Join(SessionDir(getenv, session), "luvus.sock")
 	if len(p) < 100 {
 		return p
 	}
@@ -218,6 +222,11 @@ func gone(err error) bool {
 	return errors.Is(err, ErrUnreachable) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (!errors.As(err, &timeout) || !timeout.Timeout())
 }
 
+func (c Client) Running(ctx context.Context) bool {
+	err := c.ping(ctx, nil)
+	return !gone(err) && !errors.Is(err, ErrForeignOwner)
+}
+
 func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid int, marker string) error) error {
 	file := filepath.Join(sessionDir, "server.pid")
 	var pid int
@@ -287,7 +296,8 @@ func StartServer(ctx context.Context, bin, session, dir string, environ []string
 	serve := []string{bin, "--session", session, "server", "start"}
 	if run, ok := UserManager(env); ok {
 		scope := []string{"--user", "--scope", "--collect", "--quiet", "--description=Luvus server for " + session}
-		for _, props := range [][]string{{"-p", "OOMPolicy=continue"}, nil} {
+		outside := []string{"--slice=hand.slice", "-p", "ManagedOOMPreference=omit"}
+		for _, props := range [][]string{slices.Concat(outside, []string{"-p", "OOMPolicy=continue"}), outside, nil} {
 			if start(run, slices.Concat(scope, props, []string{"--"}, serve)...) == nil {
 				return nil
 			}

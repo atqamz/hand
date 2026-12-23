@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
 
@@ -48,6 +50,7 @@ func TestStopNeverSignalsAProcessWithAnotherStartMarker(t *testing.T) {
 	fx := newAttemptFixture(t)
 	fx.rt.set(func(rt *fakeRuntime) { rt.marker, rt.runsIn = "1", t.TempDir() })
 	fx.start()
+	fx.awaitWorker()
 	pid := fx.rt.lastPID()
 	out := fx.h.ok("attempt", "stop", "a1")
 	if !strings.Contains(out, "status: exited") || !strings.Contains(out, "root process already gone") {
@@ -148,4 +151,25 @@ func TestCleanRefusesUnreachableCommits(t *testing.T) {
 		t.Fatalf("worktree removed: %v", err)
 	}
 	fx.h.ok("attempt", "clean", "--discard", "a1")
+}
+
+func TestAReaderAttemptHasNoBranchToKeepOrContinue(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	ctx := context.Background()
+	st := openStore(t, fx.h)
+	a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: 1, Reader: true, Harness: "claude", Model: "sonnet", Effort: "low", Argv: []string{"/bin/claude", "x"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EndAttempt(ctx, a.ID, state.AttemptFailed, "launch"); err != nil {
+		t.Fatal(err)
+	}
+	if out := fx.h.ok("attempt", "clean", "a1"); strings.Contains(out, "is kept") || strings.Contains(out, "branch -D") {
+		t.Fatalf("clean = %q", out)
+	}
+	_, errOut, code := fx.h.run("attempt", "start", "--continue", "a1", "--prompt-file", fx.brief, "t1")
+	if code != 2 || !strings.Contains(errOut, "attempt a1 is a reader and has no branch to continue") {
+		t.Fatalf("continue code=%d stderr=%q", code, errOut)
+	}
 }

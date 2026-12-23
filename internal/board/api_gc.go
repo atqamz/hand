@@ -134,6 +134,9 @@ func (b *Board) gcUse(r *http.Request, groups []retention.Group) ([]APIGCGroup, 
 		return nil, err
 	}
 	for _, rep := range reports {
+		if rep.Reader {
+			continue
+		}
 		for _, m := range deliveredLine.FindAllString(rep.Body, -1) {
 			deliveredText = append(deliveredText, gcSlash(m))
 		}

@@ -128,7 +128,11 @@ func cmdAttemptSwitch(r *runner, args []string) error {
 			return err
 		}
 		r.warn(note)
-		r.warn("the worker's background shells and dev servers in its pane's process tree ended with it; a process that left that tree keeps running, and text it had typed but not sent is gone")
+		if r.endWorkerGroup(ctx, a) {
+			r.warn("the worker's background shells and dev servers ended with it, also one that had left its pane's process tree, and text it had typed but not sent is gone")
+		} else {
+			r.warn("the worker's background shells and dev servers in its pane's process tree ended with it; a process that left that tree keeps running, and text it had typed but not sent is gone")
+		}
 		pane := func(text, model, effort string, requested bool) (state.Attempt, error) {
 			term, err := c.Create(ctx, a.Worktree, "hand-"+ref, run)
 			if err != nil {

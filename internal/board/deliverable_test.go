@@ -1,8 +1,10 @@
 package board_test
 
 import (
+	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/state"
@@ -54,6 +56,7 @@ func TestNewestMergesReportsAndSupervisorEventsByTime(t *testing.T) {
 		{CreatedAt: "2026-10-20T10:00:00Z", Body: "Delivered: /out/r1.md\nDelivered: https://github.com/a/b/pull/1"},
 		{CreatedAt: "2026-10-20T10:00:01Z", Body: "Delivered: https://docs.example.com/r2"},
 		{CreatedAt: "2026-10-20T10:00:03Z", Body: "Delivered: /out/s1.pdf"},
+		{CreatedAt: "2026-10-20T10:00:05Z", Body: "> Delivered: https://github.com/a/b/pull/9\nDelivered: /out/reader.md", Reader: true},
 	}
 	events := []state.Event{
 		{At: "2026-10-20T10:00:01.5Z", Detail: "/out/s1.pdf"},
@@ -73,5 +76,41 @@ func TestNewestMergesReportsAndSupervisorEventsByTime(t *testing.T) {
 	}
 	if got := board.Newest(nil, nil); got != nil {
 		t.Fatalf("none = %v", got)
+	}
+}
+
+func TestAPIReportOfAReaderHasNoDeliverables(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	ctx := context.Background()
+	task, err := fx.st.AddTask(ctx, "hand", "Read", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	h := fx.handler()
+	for _, c := range []struct {
+		reader bool
+		want   int
+	}{{true, 0}, {false, 1}} {
+		a, err := fx.st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Reader: c.reader, Harness: "claude", Model: "sonnet", Argv: []string{"/bin/claude", "x"}}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fx.st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "2", PID: 1, StartMarker: "1"}); err != nil {
+			t.Fatal(err)
+		}
+		r, err := fx.st.AddReport(ctx, a.ID, state.ReportDone, "> Delivered: https://github.com/a/b/pull/9")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, got := apiInto[board.APIReportDetail](t, h, "/api/v1/report/"+state.ReportRef(r.ID))
+		if len(got.Delivered) != c.want {
+			t.Fatalf("reader %v: delivered = %+v, want %d", c.reader, got.Delivered, c.want)
+		}
+		if _, err := fx.st.EndAttempt(ctx, a.ID, state.AttemptExited, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

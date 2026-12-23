@@ -134,6 +134,9 @@ func (r *runner) onRunner(kind string, body runnerpkg.AttemptOrder) (done bool, 
 	if rn.State == state.RunnerUnreachable && kind == "attempt.read" {
 		return true, fmt.Errorf("%w: runner %s is unreachable since %s; a read is not queued, because its answer would come too late: try again once it is back", state.ErrConflict, rn.Name, r.since(rn.LastSeen))
 	}
+	if body.StartCreatedAt, err = st.StartCreatedAt(ctx, rn.ID, a.ID); err != nil {
+		return true, err
+	}
 	b, err := json.Marshal(body)
 	if err != nil {
 		return true, err
