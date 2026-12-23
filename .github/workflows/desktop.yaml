@@ -116,7 +116,7 @@ jobs:
         run: |
           set -eu
           if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a -s "-screen 0 1600x1000x24" go test -tags e2e ./cmd/hand-desktop -run '^TestRealWindow$' -count=1 -v
+            xvfb-run -a -s "-screen 0 1600x1000x24" go test -tags e2e ./cmd/hand-desktop -run '^TestRealWindow(Handoff)?$' -count=1 -v
           else
             go test -tags e2e ./cmd/hand-desktop -run '^TestRealWindow$' -count=1 -v
           fi
