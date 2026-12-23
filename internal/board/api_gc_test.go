@@ -258,6 +258,23 @@ func hasNeed(s board.APIStatus, kind string) bool {
 	return false
 }
 
+func TestAPIGCRefusesAListThatAFileCameIntoUseAfter(t *testing.T) {
+	fx, h, files := gcFixture(t)
+	free := gcList(t, h, "")
+	if _, err := fx.st.Ask(context.Background(), 1, "Keep reports/t9/b.md?"); err != nil {
+		t.Fatal(err)
+	}
+	testAPIError(t, apiPost(t, h, "/api/v1/gc", gcBody(free, "reports/t9"), token, true), http.StatusConflict, "conflict")
+	if !gcExists(files["done"]) {
+		t.Fatal("a refused removal deleted a file in use")
+	}
+	used := gcList(t, h, "")
+	_, out := apiBody[board.APIGCRemoved](t, apiPost(t, h, "/api/v1/gc", gcBody(used, "reports/t9"), token, true))
+	if out.RemovedFiles != 1 || gcExists(files["done"]) {
+		t.Fatalf("the selected group in use stayed: %+v", out)
+	}
+}
+
 func TestAPIGCRefusesAStaleSelection(t *testing.T) {
 	_, h, files := gcFixture(t)
 	g := gcList(t, h, "")

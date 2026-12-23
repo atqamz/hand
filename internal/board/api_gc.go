@@ -68,12 +68,17 @@ type apiGCBody struct {
 	Digest      string   `json:"digest"`
 }
 
-func gcDigest(files []retention.File) string {
+func gcDigest(files []retention.File, groups []APIGCGroup) string {
 	sorted := slices.Clone(files)
 	slices.SortFunc(sorted, func(a, b retention.File) int { return strings.Compare(a.Path, b.Path) })
 	sum := sha256.New()
 	for _, f := range sorted {
 		fmt.Fprintf(sum, "%s\x00%d\x00%d\n", f.Path, f.Size, f.Mod.UnixNano())
+	}
+	for _, g := range groups {
+		if g.InUse {
+			fmt.Fprintf(sum, "%s\x00in use\n", g.Path)
+		}
 	}
 	return hex.EncodeToString(sum.Sum(nil))
 }
@@ -158,7 +163,7 @@ func (b *Board) apiGC(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
-	b.apiOK(w, f, since, APIGC{OlderThan: older, Groups: groups, TotalFiles: len(found), TotalBytes: retention.Bytes(found), Digest: gcDigest(found)})
+	b.apiOK(w, f, since, APIGC{OlderThan: older, Groups: groups, TotalFiles: len(found), TotalBytes: retention.Bytes(found), Digest: gcDigest(found, groups)})
 }
 
 func (b *Board) apiGCRemove(w http.ResponseWriter, r *http.Request) {
@@ -201,13 +206,18 @@ func (b *Board) apiGCRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer b.gcBusy.Unlock()
-	_, found, err := b.gcScan(age)
+	all, found, err := b.gcScan(age)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	groups, err := b.gcUse(r, all, found)
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
 	chosen := slices.DeleteFunc(slices.Clone(found), func(f retention.File) bool { return !pick[retention.GroupOf(f.Path)] })
-	if gcDigest(found) != in.Digest || len(chosen) != *in.ExpectFiles || retention.Bytes(chosen) != *in.ExpectBytes {
+	if gcDigest(found, groups) != in.Digest || len(chosen) != *in.ExpectFiles || retention.Bytes(chosen) != *in.ExpectBytes {
 		b.apiFail(w, http.StatusConflict, "conflict", "the files changed since the list was made; nothing was deleted, list them again")
 		return
 	}
