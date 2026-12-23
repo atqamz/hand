@@ -711,6 +711,16 @@ pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_resume<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_reconnect<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) {
+    if let Some(core) = core() {
+        runtime().block_on(core.companion.reconnect(|| core.alerts.nudge()));
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_networkChange<'local>(
     _env: EnvUnowned<'local>,
     _class: JClass<'local>,

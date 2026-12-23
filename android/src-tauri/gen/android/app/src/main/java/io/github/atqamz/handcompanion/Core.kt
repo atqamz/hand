@@ -54,6 +54,8 @@ object Core {
 
   @JvmStatic external fun resume()
 
+  @JvmStatic external fun reconnect()
+
   @JvmStatic external fun networkChange()
 
   @JvmStatic
