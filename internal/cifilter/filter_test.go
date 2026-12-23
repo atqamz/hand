@@ -429,9 +429,8 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 			t.Errorf("a pull request that changes %s: system=%t, want %t", file, got, want)
 		}
 	}
-	pushed := r.triggers([]string{"docs/x.md"}, "EVENT=push")
-	for _, output := range []string{"go", "android"} {
-		if !pushed[need{output, "docs/x.md"}] {
+	for output, file := range map[string]string{"go": "android/x.md", "android": "docs/x.md"} {
+		if !r.triggers([]string{file}, "EVENT=push")[need{output, file}] {
 			t.Errorf("a push to main: %s=false, so what a replaced run held is never tested", output)
 		}
 	}
