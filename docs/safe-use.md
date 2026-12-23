@@ -44,7 +44,7 @@ Copilot asks whether to trust a folder, and the flags above do not skip that. Ha
 
 A worker can:
 
-- read every file your OS account can read: `~/.ssh`, `~/.config/gh`, `~/.gnupg`, other fleets and each fleet's `board.token`;
+- read every file your OS account can read: `~/.ssh`, `~/.config/gh`, `~/.gnupg`, other fleets, each fleet's `board.token` and the key of its [secrets](#secrets);
 - run any command as that account;
 - push with any credential in reach, and call any API with any token in its environment;
 - be steered by text it reads: an issue, a PR, a review comment, a web page or a file.
@@ -191,6 +191,23 @@ A set with a `hand.shared` key makes Hand run one copy of a stdio server as a lo
 - The service's output goes to `mcp-run/NAME.log` in the fleet home, readable by workers; a server that prints a credential writes it there. Hand does not read or filter it. A signed-in window or phone can also open `mcp-run/NAME.log` in the Board's file view, and a server may write secrets there.
 - A `bridge` command runs whatever the set file says, with a POSIX shell for `{cmd}`: put in it only what you would run yourself.
 
+
+## Secrets
+
+`hand secret` lets an agent use a secret by its name: `hand secret run --env API_TOKEN=staging-api --reason "Smoke test" -- ./script` puts the value in the environment of that one program ([Secret use](vocabulary.md#secret-use)). The operator adds the value with `hand secret add NAME` and lets it be used with `hand secret allow NAME always`, both in a terminal. A new secret is at `ask`, and a run with it is refused.
+
+It prevents accidents: a value used this way does not land in a chat, a transcript, a set file, a command line or a search result, and each use through Hand is recorded.
+
+It does not do the following.
+
+- **It is not a wall against a hostile worker.** Every worker runs as the same user as Hand, so a hostile one can reach the values. It can read the database and `~/.secondhand/secret.key` together, or read the memory and environment of a running program. It can make its own pseudo terminal, which passes the terminal rule, and then set a secret to `always` or read a kept output. It can change the database, the history included. Only a separate OS user or machine gives more.
+- **It does not separate two fleets.** One key serves every fleet of the user, and a worker of one fleet can read another fleet's database.
+- **It trusts the program it runs.** The program has the value and can send it anywhere or write it to a file, and Hand does not look at files. At `always`, any worker can use the secret with any program.
+- **The replacing of values in output catches accidents only.** It knows the value, its base64 and URL forms and what else looks like a secret. It does not know wrapped base64, hex, a reversed or a split value.
+- **It does not protect a stolen disk** that is not encrypted: the key and the values are both on it.
+- **It does not erase.** After `remove`, or when a task closes, old encrypted bytes can stay in the database's free pages, its write-ahead log and older backups.
+
+A backup of `hand.db` is of no use without the key, and the key is in no backup: keep your own copy, away from the backups. Without it you type every value again. A fleet copied to another machine has its secret names and no usable values: remove each secret there and add it again.
 
 ## Planned, not built
 

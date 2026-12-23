@@ -367,6 +367,9 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 			if err := wakeWaiters(tx, id, now); err != nil {
 				return err
 			}
+			if err := dropSecretOutputs(tx, id, now); err != nil {
+				return err
+			}
 		}
 		if releases {
 			if err := withdrawOpen(tx, id, now); err != nil {

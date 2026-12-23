@@ -8,9 +8,11 @@ import (
 	"unsafe"
 )
 
-func stdinTerminal() bool {
+func stdinTerminal() bool { return fileTerminal(os.Stdin) }
+
+func fileTerminal(f *os.File) bool {
 	var t syscall.Termios
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, os.Stdin.Fd(), uintptr(getTermios), uintptr(unsafe.Pointer(&t)))
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), uintptr(getTermios), uintptr(unsafe.Pointer(&t)))
 	return errno == 0
 }
 
