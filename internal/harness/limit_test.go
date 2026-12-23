@@ -24,6 +24,25 @@ func TestLimitMatchesTheLinesEachHarnessShows(t *testing.T) {
 	}
 }
 
+func TestLimitStandsUntilAnAnswerFollowsIt(t *testing.T) {
+	const claude, codex = "  ⎿  You've hit your session limit\n", "■ You've hit your usage limit.\n"
+	for _, tc := range []struct {
+		name, screen  string
+		stands, known bool
+	}{
+		{"claude", claude + "\n> ", true, true},
+		{"claude", claude + "● Carried on\n> ", false, true},
+		{"claude", claude + "● Carried on\n" + claude + "> ", true, true},
+		{"codex", codex + "• Queued follow-up inputs\n› ", true, true},
+		{"codex", codex + "• Carried on\n› ", false, true},
+		{"copilot", "Session limit reached.\n", false, false},
+	} {
+		if stands, known := LimitStands(tc.name, tc.screen); known != tc.known || known && stands != tc.stands {
+			t.Errorf("LimitStands(%s, %q) = %v, %v; want %v, %v", tc.name, tc.screen, stands, known, tc.stands, tc.known)
+		}
+	}
+}
+
 func TestLimitTakesTheNewestLine(t *testing.T) {
 	screen := "  ⎿  You've hit your session limit · resets 6:10am (Asia/Jakarta)\n● Continuing\n  ⎿  You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)\n> "
 	got, ok := Limit("claude", screen)

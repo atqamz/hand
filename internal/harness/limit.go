@@ -18,7 +18,11 @@ var (
 	apiErrorLines = map[string]*lazy.Regexp{
 		"claude": lazy.MustCompile(`(?m)^[^\w\n]*(API Error:[^\n]*)`),
 	}
-	turnBullet = lazy.MustCompile(`(?m)^●`)
+	turnBullet    = lazy.MustCompile(`(?m)^●`)
+	answerBullets = map[string]*lazy.Regexp{
+		"claude": turnBullet,
+		"codex":  lazy.MustCompile(`(?m)^• [^Q]`),
+	}
 	ompBanner  = lazy.MustCompile(`(?m)^((?:Error: |✘ )[^\n]*(?:\n[ \t]*\S[^\n]*)*?)\nDismissed when you send your next message\.[ \t]*(?:\n(?:[ \t]*|[^\w\n●][^\n]*)){0,7}\z`)
 	ompEntry   = lazy.MustCompile(`^(?:Error: |✘ Retry failed after \d+ attempts?: )(.*)$`)
 	ompNoRetry = lazy.MustCompile(`(?i)^(?:[a-z][\w .-]{0,40}: )?(?:40[12]\b|4\d\d\b.*(?:insufficient[_ ](?:balance|funds|credits?|quota)|credit balance|payment[_ ](?:required|method)|billing[_ ]details|billing_(?:hard_limit|not_active)|(?:invalid|expired)[_ ](?:x-)?api[_ -]?key|api[_ -]?key[_ ](?:is[_ ])?(?:invalid|expired)))`)
@@ -27,6 +31,16 @@ var (
 
 func Limit(name, screen string) (string, bool) {
 	return LimitAt(name, screen, time.Local, time.Now())
+}
+
+func LimitStands(name, screen string) (stands, known bool) {
+	re, listed := limitLines[name]
+	if !listed {
+		return false, false
+	}
+	bullet, known := answerBullets[name]
+	all := re.FindAllStringIndex(screen, -1)
+	return all != nil && (!known || !bullet.MatchString(screen[all[len(all)-1][1]:])), known
 }
 
 func LimitAt(name, screen string, loc *time.Location, now time.Time) (string, bool) {

@@ -9,9 +9,39 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/atqamz/hand/internal/lazy"
 )
 
 const UnknownHold = time.Hour
+
+const everyModel = "*"
+
+var (
+	accountLimit = lazy.MustCompile(`^You've hit your (?:(?:session|weekly|usage) )?limit(?:$|\.| ·| \(~)`)
+	modelLimit   = lazy.MustCompile(`^You've hit your (Opus|Sonnet|Haiku|Fable) (?:(?:session|weekly|usage) )?limit`)
+)
+
+func limitScope(line string) string {
+	if accountLimit.MatchString(line) {
+		return everyModel
+	}
+	if m := modelLimit.FindStringSubmatch(line); m != nil {
+		return strings.ToLower(m[1])
+	}
+	return ""
+}
+
+func keptLine(old, line string) string {
+	was, now := limitScope(old), limitScope(line)
+	switch {
+	case was == everyModel || was == now:
+		return line
+	case now == everyModel:
+		return old
+	}
+	return ""
+}
 
 type Limit struct {
 	Harness, Provider, Line string
@@ -97,7 +127,7 @@ func noteLimit(ctx context.Context, tx *sql.Tx, now time.Time, harness, provider
 		l.Stopped = append(l.Stopped, ref)
 	}
 	_, err = tx.Exec(`UPDATE harness_limit SET line = ?, until = ?, stopped = ? WHERE harness = ? AND provider = ?`,
-		cutStamp(line), untilText, strings.Join(l.Stopped, " "), harness, provider)
+		keptLine(l.Line, cutStamp(line)), untilText, strings.Join(l.Stopped, " "), harness, provider)
 	return changed, err
 }
 
@@ -174,6 +204,43 @@ func (s *Store) NoteSupervisorLimitCleared(ctx context.Context, id int64, harnes
 		}
 		return emit(tx, s.stamp(), "supervisor.limit_cleared", 0, ref+": "+rows[0].SupLine)
 	})
+}
+
+func (s *Store) LiftLimit(ctx context.Context, harness, provider, ref, model string, began time.Time) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		now := s.now()
+		rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, provider)
+		if err != nil || len(rows) == 0 || !rows[0].Active(now) || !began.After(rows[0].Since) {
+			return err
+		}
+		if scope := limitScope(rows[0].Line); scope != everyModel && (scope == "" || !strings.HasPrefix(model, "claude-"+scope+"-")) {
+			return nil
+		}
+		stamp, woken := now.UTC().Format(time.RFC3339Nano), ""
+		if !rows[0].Known() {
+			woken = stamp
+		}
+		if _, err := tx.Exec(`UPDATE harness_limit SET until = ?, woken_at = ? WHERE harness = ? AND provider = ?`, stamp, woken, harness, provider); err != nil {
+			return err
+		}
+		return emit(tx, stamp, "limit.lifted", 0, fmt.Sprintf("%s (%s): %s ended a turn normally", harness, provider, ref))
+	})
+}
+
+func (s *Store) EndedLimit(ctx context.Context, harness string) (time.Time, bool, error) {
+	rows, err := limitRows(ctx, s.db, ` WHERE harness = ?`, harness)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	now := s.now()
+	var end time.Time
+	for _, l := range rows {
+		if l.Active(now) {
+			return time.Time{}, false, nil
+		}
+		end = l.End()
+	}
+	return end, len(rows) > 0, nil
 }
 
 func cutStamp(line string) string {
@@ -255,6 +322,10 @@ func (s *Store) FireLimitResets(ctx context.Context, continues func(harness stri
 			var waiting []string
 			supervisor := ""
 			if l.Known() {
+				var lifted int
+				if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'limit.lifted' AND at = ?`, l.Until.UTC().Format(time.RFC3339Nano)).Scan(&lifted); err != nil {
+					return err
+				}
 				for _, ref := range l.Stopped {
 					switch {
 					case strings.HasPrefix(ref, "a"):
@@ -273,7 +344,7 @@ func (s *Store) FireLimitResets(ctx context.Context, continues func(harness stri
 						if !ok || e.Kind != "attempt.limited" {
 							continue
 						}
-						if continues != nil && continues(a.Harness) {
+						if lifted == 0 && continues != nil && continues(a.Harness) {
 							ref += " (continues by itself)"
 						}
 						waiting = append(waiting, ref)

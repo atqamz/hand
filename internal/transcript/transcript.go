@@ -24,6 +24,8 @@ type Status struct {
 	Selected        string
 	Model, Effort   string
 	ModelAt         string
+	AnsweredAt      string
+	AnsweredBy      string
 }
 type Usage struct {
 	Input      int64

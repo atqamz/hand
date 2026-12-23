@@ -107,6 +107,7 @@ func (s *session) codexLine(line []byte) {
 			}
 		}
 	case rec.Type == "response_item" && p.Type == "message" && p.Role == "assistant":
+		s.status.AnsweredAt = rec.Timestamp
 		for _, c := range p.Content {
 			if c.Type == "output_text" {
 				s.turn, s.shown = &Entry{Role: "supervisor", Text: strings.TrimSpace(c.Text), At: rec.Timestamp}, calm(c.Text, false) || s.afterOperator(c.Text)
