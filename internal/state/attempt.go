@@ -530,6 +530,31 @@ func (s *Store) NoteAttemptCheck(ctx context.Context, a Attempt, failure string)
 	})
 }
 
+func (s *Store) RestartAttemptChecks(ctx context.Context, attempts []Attempt, gap time.Duration) error {
+	for _, a := range attempts {
+		kind, at, said, err := s.attemptCheck(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		if kind != "attempt.unchecked" {
+			continue
+		}
+		since, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil {
+			return err
+		}
+		if s.now().Sub(since) <= gap {
+			continue
+		}
+		if err := s.tx(ctx, func(tx *sql.Tx) error {
+			return emit(tx, s.stamp(), kind, a.TaskID, AttemptRef(a.ID)+": "+said)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) NoteAttemptMemory(ctx context.Context, id int64, pid int, kills int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		a, err := getAttempt(tx, id)

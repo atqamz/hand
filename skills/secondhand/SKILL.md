@@ -73,10 +73,9 @@ A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` li
 - Any detail that ends in "will not clear by itself: …": the provider refuses every request (credit, billing or key). Never send "continue". Stop the attempt and start a fresh one on another provider, or ask the operator when the fix is theirs.
 - `attempt.limited` otherwise: a usage limit; the detail has its reset time. Wait for `limit.reset`, unless the work is urgent or the reset is unknown: then `references/limits-and-screens.md`.
 - `limit.reset`: attempts marked `(continues by itself)` need nothing. For each other one: `hand attempt send --text "continue" aN`.
-- `order.failed`: a `send`, `stop` or `clean` on another machine failed, or a report did not reach its worker: read `references/waiting.md` before you act.
+- `order.failed` (a `send`, `stop`, `clean` or report failed), `attempt.unreadable` (Luvus cannot check that terminal): read `references/waiting.md` before you act.
 - `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Anything else is a question for the operator. For copilot and codex screens: `references/limits-and-screens.md`.
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
-- `attempt.unreadable`: for 5 minutes Luvus has not been able to check that terminal, so Hand cannot tell whether the worker runs. Look with `hand attempt show aN`; if it is stuck or dead, `hand attempt stop aN` and start a fresh one.
 - `decision.answered`: `hand decision show dN`, then continue the task with the answer.
 - `report.due`: the task that a worker's report named with `--next task:tN` finished. Read that report and act on it.
 - `timer.fired`: check what the note names, then act.
