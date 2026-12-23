@@ -1183,11 +1183,11 @@ func launch(ctx context.Context, st *state.Store, c luvus.Client, a state.Attemp
 	if err := makePrivate(filepath.Dir(a.Worktree)); err != nil {
 		return a, err
 	}
-	add := []string{"worktree", "add", "--no-track", "-b", a.Branch, a.Worktree, base}
+	add := []string{"--no-track", "-b", a.Branch, a.Worktree, base}
 	if a.Continues != 0 {
-		add = []string{"worktree", "add", a.Worktree, a.Branch}
+		add = []string{a.Worktree, a.Branch}
 	}
-	if _, err := g.Git(ctx, add...); err != nil {
+	if err := g.AddWorktree(ctx, a.Worktree, add...); err != nil {
 		return a, err
 	}
 	if err := harness.OpencodeCreateFor(ctx, a.Argv, a.Worktree, harness.Spec{Harness: a.Harness, Model: a.Model, Effort: a.Effort}); err != nil {

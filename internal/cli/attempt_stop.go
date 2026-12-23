@@ -86,7 +86,7 @@ func cmdAttemptStop(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		to, reason, note := state.AttemptExited, "root process already gone", ""
+		to, reason, note := state.AttemptExited, "root process already gone"+r.startFailureNote(a), ""
 		who := r.requester()
 		if rootAlive(a.PID, a.StartMarker) {
 			if note, who, err = stopWorker(ctx, c, terminal(a.Terminal), who); err != nil {

@@ -1,7 +1,6 @@
 package fleet
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -429,16 +428,11 @@ func readLinkLocked(root, id string) (string, error) {
 	return target, err
 }
 
-func stage(root, id, home string) (string, error) {
-	dir := IndexDir(root)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
+func writeBookmark(root, id, home string) error {
+	if err := os.MkdirAll(IndexDir(root), 0o700); err != nil {
+		return err
 	}
-	tmp := filepath.Join(dir, "."+id+"."+rand.Text())
-	if err := writeTemp(tmp, []byte(home+"\n")); err != nil {
-		return "", err
-	}
-	return tmp, nil
+	return writeSynced(bookmark(root, id), []byte(home+"\n"))
 }
 
 func claim(root, id, home string) error {
@@ -456,12 +450,7 @@ func claim(root, id, home string) error {
 	if err := refuseRecordCopy(home, id); err != nil {
 		return err
 	}
-	tmp, err := stage(root, id, home)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp)
-	if err := renameSynced(tmp, bookmark(root, id)); err != nil {
+	if err := writeBookmark(root, id, home); err != nil {
 		return err
 	}
 	return WriteHomes(home, home)
@@ -488,11 +477,7 @@ func point(root, id, home, old, want string) error {
 			return err
 		}
 	}
-	tmp, err := stage(root, id, home)
-	if err != nil {
-		return err
-	}
-	if err := renameSynced(tmp, bookmark(root, id)); err != nil {
+	if err := writeBookmark(root, id, home); err != nil {
 		return err
 	}
 	return WriteHomes(home, home)

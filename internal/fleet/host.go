@@ -1,7 +1,6 @@
 package fleet
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -55,11 +54,7 @@ func WriteHost(home string, m HostMarker) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(home, "."+HostFile+"."+rand.Text())
-	if err := writeTemp(tmp, append(b, '\n')); err != nil {
-		return err
-	}
-	return renameSynced(tmp, filepath.Join(home, HostFile))
+	return writeSynced(filepath.Join(home, HostFile), append(b, '\n'))
 }
 
 func RemoveHost(home string) error {

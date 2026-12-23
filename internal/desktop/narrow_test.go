@@ -372,28 +372,40 @@ func TestCloseFlushesThePendingResizeOnceAndLeavesNoTimer(t *testing.T) {
 	}
 }
 
-func TestADraggedPaneIsSavedOnlyAfterItRests(t *testing.T) {
-	dir := t.TempDir()
-	app := booted(t, dir)
-	tt := sized(t, app, 1440, 900, false)
-	clock := newFakeClock()
-	posted := make(chan func(), 16)
-	app.Clock, app.Post = clock, func(fn func()) { posted <- fn }
-	div, ok := tt.Find("Divider")
-	if !ok {
-		t.Fatal("no divider")
-	}
-	dragDivider(t, tt, div.X-100)
-	if _, err := os.Stat(desktop.PrefsPath(dir)); !os.IsNotExist(err) {
-		t.Fatalf("the drag wrote the preferences before it rested: %v", err)
-	}
-	clock.Advance(300 * time.Millisecond)
-	for len(posted) > 0 {
-		(<-posted)()
-	}
-	raw, err := os.ReadFile(desktop.PrefsPath(dir))
-	if err != nil || !strings.Contains(string(raw), `"chat":`) {
-		t.Fatalf("after the rest the preferences hold %q, %v", raw, err)
+func TestAPaneOrZoomChangeIsSavedOnlyAfterItRests(t *testing.T) {
+	for _, tc := range []struct {
+		name, saved string
+		change      func(*testing.T, *ui.Tester)
+	}{
+		{"dragged pane", `"chat":`, func(t *testing.T, tt *ui.Tester) {
+			div, ok := tt.Find("Divider")
+			if !ok {
+				t.Fatal("no divider")
+			}
+			dragDivider(t, tt, div.X-100)
+		}},
+		{"zoom key", `"zoom":1.1`, func(_ *testing.T, tt *ui.Tester) { tt.Key(ui.Ctrl, ui.KeyEqual) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			app := booted(t, dir)
+			tt := sized(t, app, 1440, 900, false)
+			clock := newFakeClock()
+			posted := make(chan func(), 16)
+			app.Clock, app.Post = clock, func(fn func()) { posted <- fn }
+			tc.change(t, tt)
+			if _, err := os.Stat(desktop.PrefsPath(dir)); !os.IsNotExist(err) {
+				t.Fatalf("the change wrote the preferences before it rested: %v", err)
+			}
+			clock.Advance(300 * time.Millisecond)
+			for len(posted) > 0 {
+				(<-posted)()
+			}
+			raw, err := os.ReadFile(desktop.PrefsPath(dir))
+			if err != nil || !strings.Contains(string(raw), tc.saved) {
+				t.Fatalf("after the rest the preferences hold %q, %v", raw, err)
+			}
+		})
 	}
 }
 
