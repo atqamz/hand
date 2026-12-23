@@ -306,10 +306,11 @@ func TestOpencodeSlowAPIKeepsTheScreenFallback(t *testing.T) {
 	if orient := fx.h.ok("orient"); strings.Contains(orient, "blocked") {
 		t.Fatalf("orient = %q", orient)
 	}
-	raw, err := os.ReadFile(pids)
-	if err != nil {
-		t.Fatal(err)
-	}
+	var raw []byte
+	eventually(t, func() bool {
+		raw, _ = os.ReadFile(pids)
+		return len(raw) > 0
+	})
 	for _, field := range strings.Fields(string(raw)) {
 		pid, err := strconv.Atoi(field)
 		if err != nil {

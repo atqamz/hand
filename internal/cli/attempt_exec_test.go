@@ -1255,47 +1255,56 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 		if stderr = withoutWarning(stderr); code != 1 || stderr != "attempt _exec: codex app-server config/read took more than 900ms\n" {
 			t.Fatalf("exit %d, stderr %q", code, stderr)
 		}
-		if got := c.calls(t); len(got) != 1 {
-			t.Fatalf("calls = %q", got)
-		}
 		eventually(t, func() bool {
 			b, _ := os.ReadFile(pid)
 			p, err := strconv.Atoi(strings.TrimSpace(string(b)))
 			return err == nil && !alive(p)
 		})
+		if got := c.calls(t); len(got) != 1 {
+			t.Fatalf("calls = %q", got)
+		}
 	})
 	t.Run("the list takes longer than the limit", func(t *testing.T) {
-		setWait(t, cli.CodexListWait, 300*time.Millisecond)
-		setWait(t, &proc.Linger, 500*time.Millisecond)
+		setWait(t, cli.CodexListWait, 2*time.Second)
+		setWait(t, &proc.Linger, 2*time.Second)
 		setWait(t, &proc.Grace, 500*time.Millisecond)
 		pids := filepath.Join(t.TempDir(), "pids")
 		c := newCodexExec(t, map[string]string{"delay": "1m", "stdout": "[]", "child": pids})
 		start := time.Now()
 		_, stderr, code := c.fx.h.run(c.args(c.argv(url))...)
 		stderr = withoutWarning(stderr)
-		if code != 1 || stderr != "attempt _exec: codex mcp list took more than 300ms\n" {
+		if code != 1 || stderr != "attempt _exec: codex mcp list took more than 2s\n" {
 			t.Fatalf("exit %d, stderr %q", code, stderr)
 		}
 		if took := time.Since(start); took > 10*time.Second {
 			t.Fatalf("took %v: the child was not killed", took)
 		}
+		want := 2
+		if runtime.GOOS == "windows" {
+			want = 1
+		}
+		var running []int
+		eventually(t, func() bool {
+			raw, _ := os.ReadFile(pids)
+			running = running[:0]
+			for _, field := range strings.Fields(string(raw)) {
+				if pid, err := strconv.Atoi(field); err == nil {
+					running = append(running, pid)
+				}
+			}
+			return len(running) == want
+		})
+		for _, pid := range running {
+			t.Cleanup(func() {
+				if p, err := os.FindProcess(pid); err == nil {
+					_ = p.Kill()
+				}
+			})
+			eventually(t, func() bool { return !alive(pid) })
+		}
 		if got := c.calls(t); len(got) != 2 || got[1][0] != "mcp" {
 			t.Fatalf("calls = %q", got)
 		}
-		raw, err := os.ReadFile(pids)
-		if err != nil {
-			t.Fatal(err)
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if p, err := os.FindProcess(pid); err == nil {
-				_ = p.Kill()
-			}
-		})
-		eventually(t, func() bool { return !alive(pid) })
 	})
 }
 

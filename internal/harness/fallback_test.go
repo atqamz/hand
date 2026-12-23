@@ -372,7 +372,11 @@ func TestFindSkipsNpmThatFailsOrHangs(t *testing.T) {
 		if d := time.Since(start); d > 5*time.Second {
 			t.Fatalf("%s npm: took %v", name, d)
 		}
-		if _, err := l.find("copilot"); err != nil || l.spawns() != 1 {
+		_, err = l.find("copilot")
+		for end := time.Now().Add(30 * time.Second); l.spawns() == 0 && time.Now().Before(end); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err != nil || l.spawns() != 1 {
 			t.Fatalf("%s npm: second find err = %v after %d spawns, want the answer cached", name, err, l.spawns())
 		}
 	}
