@@ -94,12 +94,19 @@ var Listed = []string{
 }
 
 var whole = []string{
+	attributes,
 	"core.gitproxy",
+	"core.sshcommand",
 	"gc.recentobjectshook",
 	"hook.*.enabled",
 	"lfs.customtransfer.*.args",
 	"protocol.*",
 	"submodule.*.update",
+}
+
+var ownRepositoryOnly = map[string]string{
+	"fetch":  "--no-recurse-submodules",
+	"status": "--ignore-submodules=dirty",
 }
 
 var patterns = func() []string {
@@ -318,7 +325,7 @@ func (r Repo) Check(ctx context.Context) error {
 }
 
 func (r Repo) settings(ctx context.Context) (Settings, error) {
-	if r.attributes == "" {
+	if r.attributes == "" || r.Linked {
 		return Read(ctx, r.Dir)
 	}
 	return read(ctx, r.Dir, r.attributes)
@@ -468,6 +475,9 @@ func runEnv(ctx context.Context, dir string, env []string, kill, hooks bool, arg
 	pre := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.longpaths=true", "-C", dir}
 	if hooks {
 		pre = pre[2:]
+	}
+	if len(args) > 0 && ownRepositoryOnly[args[0]] != "" {
+		args = slices.Insert(slices.Clone(args), 1, ownRepositoryOnly[args[0]])
 	}
 	cmd := exec.CommandContext(ctx, "git", append(pre, args...)...)
 	cmd.WaitDelay = time.Second
