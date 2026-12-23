@@ -336,12 +336,26 @@ func TestWatchSaysWhenTheSupervisorSessionSearchFails(t *testing.T) {
 	if err := os.Symlink("loop.jsonl", filepath.Join(dir, "loop.jsonl")); err != nil {
 		t.Fatal(err)
 	}
-	fx := &attemptFixture{h: h, rt: rt}
 	h.advance(5 * time.Minute)
-	stop := startWatch(t, fx, "--every", "20ms")
-	ticks(t, fx)
-	out, _ := stop()
-	has(t, "watch", out, "first turn of supervisor s1: session search:", "loop.jsonl")
+	ctx, cancel := context.WithCancel(context.Background())
+	var out, errOut syncBuffer
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		env := h.env(&out, &errOut)
+		env.Context = ctx
+		cli.Run([]string{"watch", "--every", "20ms"}, env)
+	}()
+	stop := func() {
+		cancel()
+		<-done
+	}
+	t.Cleanup(stop)
+	eventually(t, func() bool {
+		return strings.Contains(out.String(), "first turn of supervisor s1: session search:")
+	})
+	stop()
+	has(t, "watch", out.String(), "loop.jsonl")
 	if n := kindCount(t, h, "supervisor.blocked"); n != 0 {
 		t.Fatalf("supervisor.blocked recorded %d times", n)
 	}
