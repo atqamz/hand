@@ -812,6 +812,22 @@ func TestAttemptLaunchAddsSettingsOnlyFromASafeHarnessVersion(t *testing.T) {
 	}
 }
 
+func TestAttemptLaunchTurnsOffThePromptSuggestion(t *testing.T) {
+	const name = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
+	fx := newAttemptFixture(t)
+	t.Setenv("HAND_TEST_AS_HAND", "1")
+	fx.rt.env = append(fx.rt.env, name+"=true")
+	out := filepath.Join(t.TempDir(), "env")
+	dir := t.TempDir()
+	fakebin.Install(t, dir, "claude", "env", map[string]string{"out": out})
+	fx.h.vars["PATH"] = dir
+	fx.h.ok("attempt", "start", "--harness", "claude", "--model", "m", "--effort", "low", "--prompt-file", fx.brief, "t1")
+	eventually(t, func() bool { return envWritten(out) })
+	if env, _ := readScratchEnv(t, out); env[name] != "false" {
+		t.Errorf("%s = %q, want false", name, env[name])
+	}
+}
+
 func TestAttemptLaunchSkipsTheSetupScreensOnlyForAnOmpWorker(t *testing.T) {
 	for _, tc := range []struct{ harness, want string }{{"omp", "1"}, {"claude", "0"}} {
 		t.Run(tc.harness, func(t *testing.T) {

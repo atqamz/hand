@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,7 +42,14 @@ func (w *watcher) stall(ctx context.Context, c luvus.Client, caps luvus.Capabili
 	if w.rest.sup != sup.ID {
 		w.rest = rest{sup: sup.ID}
 	}
-	u, err := w.st.Unwatched(ctx, true)
+	busy, err := w.busyAttempts(ctx, c, caps)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(slices.Collect(maps.Values(busy)), true) {
+		w.rest.worked = w.r.env.Now()
+	}
+	u, err := w.st.UnwatchedSeeing(ctx, true, busy)
 	if err != nil || len(u.Tasks) == 0 {
 		return err
 	}
@@ -81,13 +90,43 @@ func (w *watcher) stall(ctx context.Context, c luvus.Client, caps luvus.Capabili
 		return err
 	}
 	line := state.SupervisorRef(sup.ID) + " stalled: " + text
-	if u.Idle >= stallAlert && (u.Stalls == 0 || u.Last.Sub(u.Since) < stallAlert) {
+	if u.Idle >= stallAlert && w.unheard.alerted == 0 && (u.Stalls == 0 || u.Last.Sub(u.Since) < stallAlert) {
 		w.alert(ctx, "supervisor.stalled", "supervisor", line)
 	} else {
 		w.say(line)
 	}
 	w.deliver(ctx, c, caps)
 	return nil
+}
+
+func (w *watcher) busyAttempts(ctx context.Context, c luvus.Client, caps luvus.Capabilities) (map[int64]bool, error) {
+	live, err := w.st.LiveAttempts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	busy := map[int64]bool{}
+	for _, a := range live {
+		if a.Status != state.AttemptRunning || a.Reader || a.RunnerID != 0 || a.ServerGeneration != caps.ServerGeneration {
+			continue
+		}
+		if _, held := w.heldAt[a.ID]; held {
+			busy[a.ID] = true
+			continue
+		}
+		ag, err := c.Explain(ctx, a.PaneID)
+		if err != nil {
+			continue
+		}
+		switch ag.Status {
+		case "working":
+			busy[a.ID] = true
+		case "idle", "done":
+			if s, err := c.Read(ctx, a.PaneID, luvus.ScreenLines); err == nil && s.TerminalID == a.TerminalID {
+				busy[a.ID] = harness.Background(a.Harness, s.Text)
+			}
+		}
+	}
+	return busy, nil
 }
 
 func stalled(u state.Unwatched) string {
@@ -99,7 +138,7 @@ func stalled(u state.Unwatched) string {
 	if n := len(refs); n > 1 {
 		names, verb = strings.Join(refs[:n-1], ", ")+" and "+refs[n-1], " are active"
 	}
-	text := names + verb + ", no attempt is running, idle " + u.IdleFor()
+	text := names + verb + ", no attempt is working, idle " + u.IdleFor()
 	if u.Far.ID != 0 {
 		text += "; " + state.TimerRef(u.Far.ID) + " is armed but due in " + state.Ahead(u.FarIn)
 	}

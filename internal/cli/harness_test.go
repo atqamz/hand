@@ -52,7 +52,7 @@ func envMain(args []string) int {
 		return 0
 	}
 	var lines []string
-	for _, name := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "DISPLAY", "WAYLAND_DISPLAY", "OMP_SKIP_SETUP"} {
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "DISPLAY", "WAYLAND_DISPLAY", "OMP_SKIP_SETUP", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"} {
 		lines = append(lines, name+"="+os.Getenv(name))
 	}
 	argv, err := json.Marshal(args)

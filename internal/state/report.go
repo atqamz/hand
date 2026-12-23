@@ -397,6 +397,11 @@ const quietReportQuery = `SELECT id, status, next, until_at FROM report WHERE at
 ) ORDER BY id DESC LIMIT 1`
 
 func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError string) (kind, detail string, err error) {
+	kind, detail, _, err = s.RecordTurnEnd(ctx, attemptID, apiError, false)
+	return kind, detail, err
+}
+
+func (s *Store) RecordTurnEnd(ctx context.Context, attemptID int64, apiError string, remind bool) (kind, detail string, reminded bool, err error) {
 	detail = "turn ended without a new report"
 	refused := strings.HasPrefix(apiError, Refused)
 	err = s.tx(ctx, func(tx *sql.Tx) error {
@@ -429,16 +434,17 @@ func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError strin
 			return err
 		}
 		// attempt.working records the move out of a turn end, not a new report.
-		if last.Kind == "attempt.working" {
+		worked := last.Kind == "attempt.working"
+		if worked {
 			if last, _, err = attemptEventBefore(ctx, tx, attemptID, last.Seq); err != nil {
 				return err
 			}
 		}
 		kind = "attempt.quiet"
-		if last.Kind == "attempt.quiet" || last.Kind == "attempt.idle" || last.Kind == "attempt.reported" && last.Wakes() {
+		if last.Kind == "attempt.quiet" && !(worked && last.Rule == RuleReminded) || last.Kind == "attempt.idle" || last.Kind == "attempt.reported" && last.Wakes() {
 			kind = "attempt.idle"
 		}
-		rule := ""
+		rule, silent := "", id == 0
 		if kind == "attempt.quiet" && apiError == "" {
 			f, err := reportFacts(tx, a.TaskID, status, next, untilAt, false)
 			if err != nil {
@@ -451,9 +457,16 @@ func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError strin
 			var wake bool
 			if rule, wake = Decide(f); !wake {
 				kind = "attempt.idle"
+			} else if remind && silent {
+				if reminded, err = mayRemind(tx, a); err != nil {
+					return err
+				}
+				if reminded {
+					rule, detail = RuleReminded, detail+remindedNote
+				}
 			}
 		}
 		return emitRule(tx, s.stamp(), kind, a.TaskID, AttemptRef(attemptID)+": "+detail, rule)
 	})
-	return kind, detail, err
+	return kind, detail, reminded, err
 }
