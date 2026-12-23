@@ -445,7 +445,7 @@ func (a *App) mastheadStrip(c *ui.Context, k kit.Colors, p palette) {
 			}
 		}
 		stale := a.Stale
-		if stale == "" && a.recalled {
+		if stale == "" && a.marked() {
 			stale = "Read earlier. The board has not answered since."
 		}
 		if stale != "" {

@@ -117,6 +117,7 @@ type App struct {
 
 	boards       map[string]seenBoard
 	recalled     bool
+	kept         bool
 	statusRead   bool
 	tasksRead    bool
 	timelineRead bool
@@ -1867,7 +1868,7 @@ func (a *App) Reload() {
 	}
 	id, ctx, cancel := a.nextLoad()
 	a.setErr("")
-	post, withTasks := a.Post, a.tabFor != ""
+	post, withTasks := a.Post, a.tabFor != "" || !a.tasksRead
 	if post == nil {
 		a.Loading = false
 		l := fetch(a.Model, ctx, a.Fleet.ID, a.Screen, a.Ref, withTasks)

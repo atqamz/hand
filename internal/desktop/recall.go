@@ -8,10 +8,9 @@ import (
 const seenEntries = 50
 
 type seenBoard struct {
-	status                  Status
-	tasks                   Tasks
-	timeline                Timeline
-	tasksRead, timelineRead bool
+	status   Status
+	tasks    Tasks
+	timeline Timeline
 }
 
 func (a *App) saveBoard() {
@@ -25,13 +24,14 @@ func (a *App) saveBoard() {
 	if a.boards == nil {
 		a.boards = map[string]seenBoard{}
 	}
-	a.boards[a.Fleet.ID] = seenBoard{a.Status, a.Tasks, tl, a.tasksRead, a.timelineRead}
+	a.boards[a.Fleet.ID] = seenBoard{a.Status, a.Tasks, tl}
 }
 
 func (a *App) recallBoard() {
 	b, ok := a.boards[a.Fleet.ID]
 	a.Status, a.Tasks, a.Timeline = b.status, b.tasks, b.timeline
-	a.statusRead, a.tasksRead, a.timelineRead, a.recalled = ok, b.tasksRead, b.timelineRead, ok
+	a.statusRead, a.recalled, a.kept = ok, ok, ok
+	a.tasksRead, a.timelineRead = false, false
 }
 
 func (a *App) pruneBoards() {
@@ -39,3 +39,5 @@ func (a *App) pruneBoards() {
 }
 
 func (a *App) locked() bool { return a.Busy || a.recalled }
+
+func (a *App) marked() bool { return a.recalled || a.kept && !(a.tasksRead && a.timelineRead) }

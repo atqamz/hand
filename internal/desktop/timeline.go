@@ -197,7 +197,7 @@ func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, column flo
 		}
 		switch {
 		case a.TimelineErr != "":
-		case !a.timelineRead || a.recalled:
+		case !a.timelineRead:
 			a.emptyCard(c, p, "Reading the conversation", "The window waits for the board to answer.")
 		default:
 			a.emptyCard(c, p, "No messages", note)
@@ -405,7 +405,7 @@ func (a *App) operatorText(c *ui.Context, text string) {
 }
 
 func (a *App) working(c *ui.Context, p palette) {
-	if a.recalled {
+	if a.recalled || !a.timelineRead {
 		return
 	}
 	w := a.Timeline.Working
