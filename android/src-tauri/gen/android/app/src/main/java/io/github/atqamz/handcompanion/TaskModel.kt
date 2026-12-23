@@ -247,6 +247,21 @@ fun popTask(path: String) = path.substringBeforeLast('\n', "")
 
 fun currentTask(path: String) = path.substringAfterLast('\n').takeIf(String::isNotEmpty)
 
+fun openPage(pages: String, target: ThreadTarget): String {
+  val page =
+    when (target) {
+      is ThreadTarget.Task -> target.ref
+      is ThreadTarget.Decision -> target.ref
+      is ThreadTarget.Attempt -> target.ref
+      is ThreadTarget.Report -> target.ref
+      is ThreadTarget.Doc -> "/${target.path}"
+      is ThreadTarget.Browser, ThreadTarget.None -> return pages
+    }
+  return if (currentTask(pages) == page) pages else pushTask(pages, page)
+}
+
+fun pageTarget(page: String) = if (page.startsWith('/')) ThreadTarget.Doc(page.drop(1)) else refTarget(page)
+
 private fun readRefusal(ref: String, error: BoardError) =
   when (error) {
     is BoardError.Conflict -> "$ref is already read."

@@ -480,6 +480,27 @@ class TaskModelTest {
   }
 
   @Test
+  fun backReturnsThroughThePagesInTheOrderTheyWereOpened() {
+    val opened =
+      listOf(
+        ThreadTarget.Task("t40"),
+        ThreadTarget.Doc("docs/plan.md"),
+        ThreadTarget.Decision("d12"),
+        ThreadTarget.Attempt("a7"),
+        ThreadTarget.Report("r5")
+      )
+    var pages = opened.fold("", ::openPage)
+    assertEquals(pages, openPage(pages, opened.last()))
+    assertEquals(pages, openPage(pages, ThreadTarget.Browser("https://example.com/")))
+    assertEquals(pages, openPage(pages, ThreadTarget.None))
+    for (target in opened.reversed()) {
+      assertEquals(target, pageTarget(currentTask(pages)!!))
+      pages = popTask(pages)
+    }
+    assertEquals("", pages)
+  }
+
+  @Test
   fun theBodyNamesLoadingFailedRefusedAndContent() {
     assertEquals(TaskBody.Loading, taskBody(TaskState()))
     assertEquals(TaskBody.Failed, taskBody(TaskState(loading = false, failed = true)))
