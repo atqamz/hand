@@ -446,7 +446,7 @@ func (a *App) mastheadStrip(c *ui.Context, k kit.Colors, p palette) {
 		}
 		stale := a.Stale
 		if stale == "" && a.marked() {
-			stale = "Read earlier. The board has not answered since."
+			stale = "Read earlier."
 		}
 		if stale != "" {
 			ui.Text(c, "Stale · retrying").FontSize(kit.Meta.Size).TextColor(p.wait).Tooltip(stale)

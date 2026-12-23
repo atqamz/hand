@@ -300,6 +300,37 @@ func TestAKeptFleetsDocumentStaysWhenTheTasksCannotBeRead(t *testing.T) {
 	mustText(t, tt, "Nightly export pipeline: design")
 }
 
+func TestAPageWhoseLoadAMessageCutsOffIsReadByThePoll(t *testing.T) {
+	for _, tc := range []struct {
+		name, reading string
+		open          func(app *desktop.App)
+	}{
+		{"Alerts", "Reading the alerts", func(app *desktop.App) { app.Show(desktop.AlertsScreen) }},
+		{"a task", "Reading t1…", func(app *desktop.App) { app.OpenRef("t1") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := goldenFixture(t)
+			app := newDesktop(func() (desktop.ReadModel, error) { return cachedCursors{f}, nil })
+			app.DraftDir = t.TempDir()
+			clock := newFakeClock()
+			app.Clock, app.Now = clock, clock.Now
+			app.Boot()
+			app.StartRefresh()
+			posted := queued(app)
+			tt := newTesterAt(app, 1400, 900)
+			answer := unanswered(t, f, posted, func() { tc.open(app) })
+			app.Draft = "go on"
+			app.Send()
+			answer()
+			tt.Frame()
+			mustText(t, tt, tc.reading)
+			clock.Advance(time.Minute)
+			settle(t, posted)
+			bothThemes(tt, func() { mustNotText(t, tt, tc.reading) })
+		})
+	}
+}
+
 func TestARecalledBoardThatCannotBeReadStaysMarked(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)

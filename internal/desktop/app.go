@@ -1901,6 +1901,11 @@ func (a *App) nextLoad() (int, context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(a.Context)
 	a.cancel = cancel
 	a.loadID++
+	if a.Loading {
+		for i := range a.reads {
+			a.reads[i].fresh = true
+		}
+	}
 	a.Loading = false
 	a.Busy = false
 	a.BusyAction = ""
