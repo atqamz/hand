@@ -130,7 +130,7 @@ func (s *Store) AddReportNext(ctx context.Context, attemptID int64, status, body
 	var r Report
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
-		r, err = s.addReportTx(tx, attemptID, status, body, next, until, false)
+		r, err = s.addReportTx(tx, attemptID, status, body, next, until, false, "")
 		return err
 	})
 	return r, err
@@ -140,13 +140,23 @@ func (s *Store) AddReportHanded(ctx context.Context, attemptID int64, status, bo
 	var r Report
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
-		r, err = s.addReportTx(tx, attemptID, status, body, next, time.Time{}, true)
+		r, err = s.addReportTx(tx, attemptID, status, body, next, time.Time{}, true, "")
 		return err
 	})
 	return r, err
 }
 
-func (s *Store) addReportTx(tx *sql.Tx, attemptID int64, status, body, next string, until time.Time, handed bool) (Report, error) {
+func (s *Store) AddReportNoted(ctx context.Context, attemptID int64, status, body, next, note string) (Report, error) {
+	var r Report
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var err error
+		r, err = s.addReportTx(tx, attemptID, status, body, next, time.Time{}, false, ", "+note)
+		return err
+	})
+	return r, err
+}
+
+func (s *Store) addReportTx(tx *sql.Tx, attemptID int64, status, body, next string, until time.Time, handed bool, note string) (Report, error) {
 	if err := checkReport(status, body); err != nil {
 		return Report{}, err
 	}
@@ -212,7 +222,7 @@ func (s *Store) addReportTx(tx *sql.Tx, attemptID int64, status, body, next stri
 		f.Handed = handed
 		rule, _ = Decide(f)
 	}
-	if err := emitRule(tx, r.CreatedAt, "attempt.reported", r.TaskID, AttemptRef(attemptID)+": "+ReportRef(r.ID)+" "+status, rule); err != nil {
+	if err := emitRule(tx, r.CreatedAt, "attempt.reported", r.TaskID, AttemptRef(attemptID)+": "+ReportRef(r.ID)+" "+status+note, rule); err != nil {
 		return Report{}, err
 	}
 	return r, nil

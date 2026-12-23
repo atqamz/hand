@@ -20,6 +20,8 @@ func TestEventQueriesUseAnIndex(t *testing.T) {
 		"context marks":  {contextMarksQuery, byKindTask},
 		"model note":     {modelNoteQuery, byKindTask},
 		"quiet report":   {quietReportQuery, byKindTask},
+		"pending hand":   {pendingHandQuery, byKindTask},
+		"undelivered":    {undeliveredQuery, byKindTask},
 		"turn ends":      {turnEndsQuery, byKindTask},
 		"touched count":  {touchedCountQuery, byCursor},
 		"touched":        {touchedQuery, byCursor},

@@ -395,13 +395,11 @@ func taskCells(ctx context.Context, st *state.Store, t state.Task, signals map[i
 	}
 	if found {
 		c.report = state.ReportRef(rep.ID) + " " + rep.Status
-		to, err := st.HandedTo(ctx, rep.ID)
+		note, err := st.HandNote(ctx, rep.ID)
 		if err != nil {
 			return c, err
 		}
-		if to != "" {
-			c.report += ", sent to " + to
-		}
+		c.report += note
 	}
 	return c, nil
 }
