@@ -149,6 +149,10 @@ func attributesPath(ctx context.Context, dir string) (string, error) {
 	return repoPath(ctx, dir, "--git-path", "info/attributes")
 }
 
+func CommonDir(ctx context.Context, dir string) (string, error) {
+	return repoPath(ctx, dir, "--git-common-dir")
+}
+
 func repoPath(ctx context.Context, dir string, query ...string) (string, error) {
 	path, err := run(ctx, dir, append([]string{"rev-parse"}, query...)...)
 	if err != nil {
@@ -276,6 +280,7 @@ type Repo struct {
 	Dir        string
 	Recorded   string
 	Linked     bool
+	Home       string
 	folder     string
 	attributes string
 	env        []string
@@ -361,10 +366,18 @@ func (r Repo) refusal(names []string) error {
 		quoted = append(quoted, fmt.Sprintf("and %d more", len(names)-shown))
 	}
 	msg := fmt.Sprintf("git settings of project %s changed since Hand recorded them: %s; Hand ran nothing. ", r.Project, strings.Join(quoted, ", "))
-	if r.Linked {
-		return ChangedError{msg + fmt.Sprintf("The worktree \"%[1]s\" reads them differently from the project's folder \"%[2]s\", so `hand project trust %[3]s` does not accept them: find their files with `git -C \"%[1]s\" --no-pager config --show-origin --get-all NAME` (NAME without `(worktree)`; no output means the worktree lacks the setting) and remove what should not be there, or copy out what you need, delete the worktree's folder and run the command again", r.Dir, r.folder, r.Project)}
+	trust := "`hand project trust " + r.Project + "`"
+	if r.Home != "" {
+		trust = fmt.Sprintf("`hand --home \"%s\" project trust %s`", r.Home, r.Project)
 	}
-	return ChangedError{msg + fmt.Sprintf("Read them in %s, then accept them with `hand project trust %s`", r.Dir, r.Project)}
+	if r.Linked {
+		file := ""
+		if slices.Contains(names, attributes) {
+			file = fmt.Sprintf("; `%s` is a file, not a setting: `git -C \"%s\" rev-parse --git-path info/attributes` names the one the worktree reads", attributes, r.Dir)
+		}
+		return ChangedError{msg + fmt.Sprintf("The worktree \"%[1]s\" reads them differently from the project's folder \"%[2]s\", so %[3]s does not accept them: find their files with `git -C \"%[1]s\" --no-pager config --show-origin --get-all NAME` (NAME without `(worktree)`; no output means the worktree lacks the setting)%[4]s and remove what should not be there, or copy out what you need, delete the worktree's folder and run the command again", r.Dir, r.folder, trust, file)}
+	}
+	return ChangedError{msg + fmt.Sprintf("Read them in %s, then accept them with %s", r.Dir, trust)}
 }
 
 func (r Repo) Git(ctx context.Context, args ...string) (string, error) {

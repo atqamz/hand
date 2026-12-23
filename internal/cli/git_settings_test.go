@@ -506,6 +506,9 @@ func TestCleanRunsNothingThatOnlyARepointedWorktreeAllows(t *testing.T) {
 			if code != 2 || !strings.Contains(errOut, `"`+row.key+`"`) {
 				t.Fatalf("code=%d stderr=%q", code, errOut)
 			}
+			if hint := "rev-parse --git-path info/attributes"; strings.Contains(errOut, hint) != (row.key == ".git/info/attributes") {
+				t.Fatalf("the way to the attributes file: stderr=%q", errOut)
+			}
 		})
 	}
 }

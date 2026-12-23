@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/buildstamp"
+	"github.com/atqamz/hand/internal/gitcfg"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
@@ -68,6 +69,7 @@ type runner struct {
 	fromHost   bool
 	fetches    fetchCache
 	scopeArg   string
+	guards     []gitcfg.Repo
 	rec        skillsRec
 }
 
