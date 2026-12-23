@@ -1480,9 +1480,9 @@ func (a *App) Send() {
 	held, recheck := a.unsure[fleet]
 	recheck = recheck && held.text == text && len(names) == 0
 	if !recheck {
-		held = unsureSend{text: text, after: lastInput(a.Timeline)}
+		held = unsureSend{text: text}
 	}
-	trackable := len(names) == 0 && a.Timeline.Entries != nil
+	trackable := len(names) == 0
 	a.Busy = true
 	a.DraftErr, a.SendErr = "", ""
 	applied := func(sent Sent) {
@@ -1540,6 +1540,13 @@ func (a *App) Send() {
 				tl, err := model.Timeline(ctx, fleet, 0)
 				if err != nil || arrived(tl, held.after, body) {
 					return Sent{Timeline: tl, Fresh: true}, err
+				}
+			} else if trackable {
+				tl, err := model.Timeline(ctx, fleet, 0)
+				if err != nil {
+					trackable = false
+				} else {
+					held.after = lastInput(tl)
 				}
 			}
 			return model.SendMessage(ctx, fleet, body, names)
