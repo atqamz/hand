@@ -41,6 +41,9 @@ func asOldSchema(t *testing.T, home string, version int) {
 		t.Fatal(err)
 	}
 	undo := []string{`CREATE TABLE plan (task_id INTEGER NOT NULL REFERENCES task(id), revision INTEGER NOT NULL CHECK (revision >= 1), body TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, revision)) STRICT`}
+	if version < 45 {
+		undo = append(undo, `DROP TABLE secret_use`, `DROP TABLE secret`)
+	}
 	if version < 43 {
 		undo = append(undo, `DROP TABLE cache`, `DROP TABLE cache_attempt`, `DROP TABLE outbox`, `DROP TABLE order_done`, `DROP TABLE start_order`)
 	}

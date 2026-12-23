@@ -25,6 +25,8 @@ const (
 
 const MaxTaskNote = 200
 
+const OfferNote = "offer"
+
 var statuses = []string{StatusInbox, StatusActive, StatusDone, StatusAbandoned}
 
 var transitions = map[string][]string{
@@ -73,6 +75,17 @@ func (s *Store) AddTask(ctx context.Context, project, title, goal string) (Task,
 }
 
 func (s *Store) AddTaskUnder(ctx context.Context, parent int64, project, title, goal string) (Task, error) {
+	return s.addTask(ctx, parent, project, title, goal, "")
+}
+
+func (s *Store) AddOffer(ctx context.Context, parent int64, project, title, goal string) (Task, error) {
+	if strings.TrimSpace(goal) == "" {
+		return Task{}, fmt.Errorf("%w: an offer takes its words as the goal", ErrInvalid)
+	}
+	return s.addTask(ctx, parent, project, title, goal, OfferNote)
+}
+
+func (s *Store) addTask(ctx context.Context, parent int64, project, title, goal, parked string) (Task, error) {
 	title, err := validTitle(title)
 	if err != nil {
 		return Task{}, err
@@ -106,7 +119,10 @@ func (s *Store) AddTaskUnder(ctx context.Context, parent int64, project, title, 
 		if t.ID, err = res.LastInsertId(); err != nil {
 			return err
 		}
-		return emit(tx, now, "task.added", t.ID, detail)
+		if err := emit(tx, now, "task.added", t.ID, detail); err != nil || parked == "" {
+			return err
+		}
+		return emit(tx, now, "task.inbox", t.ID, StatusInbox+"->"+StatusInbox+": "+parked)
 	})
 	return t, err
 }
@@ -351,6 +367,9 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 		}
 		if to == StatusDone || to == StatusAbandoned {
 			if err := wakeWaiters(tx, id, now); err != nil {
+				return err
+			}
+			if err := dropSecretOutputs(tx, id, now); err != nil {
 				return err
 			}
 		}
@@ -774,7 +793,7 @@ func (s *Store) ParkedTasks(ctx context.Context) (map[int64]string, error) {
 		if err := rows.Scan(&id, &detail); err != nil {
 			return nil, err
 		}
-		out[id] = strings.TrimPrefix(strings.TrimPrefix(detail, StatusActive+"->"+StatusInbox), ": ")
+		_, out[id], _ = strings.Cut(detail, ": ")
 	}
 	return out, rows.Err()
 }

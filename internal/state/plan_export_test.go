@@ -82,6 +82,8 @@ func TestMigrationWritesEveryPlanRevisionAsADeliveredFile(t *testing.T) {
 		asks bool
 	}{
 		{name: "one step before the drop", from: lastPlanSchema, asks: true},
+		{name: "before the secret tables", from: MinSchemaVersion + slices.Index(migrations, secretSchema)},
+		{name: "before the reader column", from: MinSchemaVersion + slices.Index(migrations, attemptReaderSchema)},
 		{name: "the oldest schema", from: MinSchemaVersion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -127,9 +129,9 @@ func TestMigrationWritesEveryPlanRevisionAsADeliveredFile(t *testing.T) {
 				if files := planFiles(t, home); !maps.Equal(files, want) {
 					t.Fatalf("%s open: files = %q", open, files)
 				}
-				var exported, tables int
-				if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM event WHERE kind = 'plan.exported'), (SELECT count(*) FROM sqlite_master WHERE name = 'plan')`).Scan(&exported, &tables); err != nil || exported != 1 || tables != 0 {
-					t.Fatalf("%s open: plan.exported = %d, plan tables = %d, %v", open, exported, tables, err)
+				var exported, tables, secrets int
+				if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM event WHERE kind = 'plan.exported'), (SELECT count(*) FROM sqlite_master WHERE name = 'plan'), (SELECT count(*) FROM sqlite_master WHERE name IN ('secret', 'secret_use'))`).Scan(&exported, &tables, &secrets); err != nil || exported != 1 || tables != 0 || secrets != 2 {
+					t.Fatalf("%s open: plan.exported = %d, plan tables = %d, secret tables = %d, %v", open, exported, tables, secrets, err)
 				}
 				if tc.asks {
 					alerts, err := s.AlertEventsAfterCursor(context.Background(), 10)

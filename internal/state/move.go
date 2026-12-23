@@ -47,6 +47,8 @@ var moveRefs = map[string]string{
 	"project":          "name",
 	"project_grant":    "'g' || id",
 	"report":           "'r' || id",
+	"secret":           "name",
+	"secret_use":       "'u' || id",
 	"supervisor":       "'s' || id",
 	"supervisor_input": "'i' || id",
 	"supervisor_reply": "'y' || id",

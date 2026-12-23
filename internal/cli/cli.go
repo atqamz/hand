@@ -28,19 +28,20 @@ var Channel = "source"
 var Commit = ""
 
 type Env struct {
-	Name     string
-	Stdin    io.Reader
-	Stdout   io.Writer
-	Stderr   io.Writer
-	Getenv   func(string) string
-	Environ  func() []string
-	Now      func() time.Time
-	Context  context.Context
-	Getwd    func() (string, error)
-	Exec     func(argv0 string, argv, envv []string) error
-	Terminal func() bool
-	Board    bool
-	Warned   func(string)
+	Name           string
+	Stdin          io.Reader
+	Stdout         io.Writer
+	Stderr         io.Writer
+	Getenv         func(string) string
+	Environ        func() []string
+	Now            func() time.Time
+	Context        context.Context
+	Getwd          func() (string, error)
+	Exec           func(argv0 string, argv, envv []string) error
+	Terminal       func() bool
+	StderrTerminal func() bool
+	Board          bool
+	Warned         func(string)
 }
 
 type handler func(*runner, []string) error
