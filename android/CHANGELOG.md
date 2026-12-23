@@ -15,6 +15,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - Fixed: a page opened from a file, a decision or another page is drawn on top, and Back returns in the order of opening. A decision links to its task, a web link that no app on the phone can open says so, and the Release page button no longer closes the app on a phone without a browser.
 - The Old files card lists the files `hand gc` would remove, in groups with those in use unticked, and deletes the ticked ones after a confirmation, when the Board supports it.
 - An attempt whose worktree Hand kept shows the reason and the changed paths, and offers Clean worktree, Discard changes and clean (after a confirmation that names the file count) and Ask the supervisor, which puts `Settle aN: reason` in the Chat draft. Needs reads the Board's new `dirty` list and `POST /api/v1/attempt/aN/clean`.
+- Fixed: Ask the supervisor on an attempt opened from a chat search shows Chat with the line in the draft, not the search.
 - Needs and All clear show a usage limit: the harness, when it resets (or "reset unknown") and which attempts and supervisor it stopped.
 - Fixed: while the app shows a fleet, the alert for a decision that is no longer open leaves the phone's notifications. So does an attempt's alert, when the app saw the attempt wait in Needs and can tell that the wait is over; in doubt it stays.
 - A supervisor that ended twice in 30 minutes without a finished turn shows as held, with the reason beside Resume, when the Board supports it.
