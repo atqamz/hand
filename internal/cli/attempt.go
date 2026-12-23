@@ -1349,10 +1349,9 @@ func cmdAttemptShow(r *runner, args []string) error {
 			if err != nil {
 				return err
 			}
-			screen, never := firstTurnBlocked(last)
+			never := firstTurnBlocked(last)
 			if never {
 				d.Field("first_turn", "never started")
-				d.Text("last_screen", screen)
 			}
 			if never || ag.Hint != "" {
 				d.Help("See the screen: `hand attempt read " + ref + "`")

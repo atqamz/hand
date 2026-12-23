@@ -46,7 +46,7 @@ The supervisor keeps the judgement, and a worker produces the evidence. Its own 
 
 You can still open an agent in the fleet folder by hand (`cd ~/fleets/demo && claude`). It then waits with `hand wait --after CURSOR`, and it stands down while a managed supervisor runs.
 
-A harness can also stop on a screen Hand does not know, such as a sign-in or a data-use consent. A worker whose first turn has not started after 5 minutes is reported blocked with the last lines of its screen, and Hand presses no key; a turn that starts later ends the block. A Codex, agy, omp or commandcode supervisor that has no session by then raises an alert instead, and `hand supervisor show` prints the lines ([first turn](vocabulary.md#first-turn)).
+A harness can also stop on a screen Hand does not know, such as a sign-in or a data-use consent. A worker whose first turn has not started after 5 minutes is reported blocked, and Hand presses no key: read its screen with `hand attempt read`. A turn that starts later ends the block. A Codex, agy, omp or commandcode supervisor that has no session by then raises an alert instead, unless its agent reads `working` or `done`: watch it with `hand attach supervisor` ([first turn](vocabulary.md#first-turn)).
 
 ## After a reboot
 

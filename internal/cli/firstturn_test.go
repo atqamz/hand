@@ -1,7 +1,9 @@
 package cli_test
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -40,15 +42,15 @@ func ticks(t *testing.T, fx *attemptFixture) {
 func TestWatchReportsAFirstTurnThatNeverStarts(t *testing.T) {
 	restricted := "\n  Folder access\n  REPO\n\n  Codex opens this folder restricted.\n\n› 1. Open restricted\n  2. Quit\n\n  enter continue · esc quit\n"
 	for name, tc := range map[string]struct {
-		args                  []string
-		screen, status, shows string
-		untrusted             bool
-		launchBlocks          int
+		args           []string
+		screen, status string
+		untrusted      bool
+		launchBlocks   int
 	}{
 		"claude":                 {args: []string{"claude", "sonnet", "low"}},
 		"claude unknown prompt":  {args: []string{"claude", "sonnet", "low"}, status: "blocked"},
 		"codex":                  {args: []string{"codex", "gpt-6-luna", "low"}},
-		"codex untrusted folder": {args: []string{"codex", "gpt-6-luna", "low"}, screen: restricted, shows: "Open restricted", untrusted: true},
+		"codex untrusted folder": {args: []string{"codex", "gpt-6-luna", "low"}, screen: restricted, untrusted: true},
 		"opencode":               {args: []string{"opencode", "p/m", ""}, launchBlocks: 1},
 		"agy":                    {args: []string{"agy", "gemini-3.8-flash-low", ""}},
 		"copilot":                {args: []string{"copilot", "auto", ""}},
@@ -61,7 +63,7 @@ func TestWatchReportsAFirstTurnThatNeverStarts(t *testing.T) {
 			}
 			fx := newAttemptFixture(t)
 			if tc.screen == "" {
-				tc.screen, tc.shows = firstTurnScreen(), "Share usage data with the vendor?"
+				tc.screen = firstTurnScreen()
 			}
 			if tc.status == "" {
 				tc.status = "idle"
@@ -104,13 +106,15 @@ func TestWatchReportsAFirstTurnThatNeverStarts(t *testing.T) {
 			fx.h.advance(time.Second)
 			eventually(t, func() bool { return kindCount(t, fx.h, "attempt.blocked") == tc.launchBlocks+1 })
 			show := fx.h.ok("attempt", "show", "a1")
-			has(t, "show", show, "first_turn: never started", tc.shows)
+			has(t, "show", show, "first_turn: never started", "hand attempt read a1")
 			events := fx.h.ok("wait", "--after", "0", "--timeout", "1ms")
-			has(t, "wait", events, "a1: the first turn never started; last screen:", tc.shows)
-			if tc.shows != "Open restricted" {
-				has(t, "show", show, "[redacted:github-token]")
-				lacks(t, "show and wait", show+events, "ghp_aaaa", "──────────")
-			}
+			has(t, "wait", events, "a1: the first turn never started; see `hand attempt read a1`")
+			eventually(t, func() bool {
+				return slices.ContainsFunc(alertRows(t, fx), func(a state.Alert) bool {
+					return a.Text == "a1 blocked: the first turn never started; see `hand attempt read a1`"
+				})
+			})
+			lacks(t, "show, wait and alerts", show+events+fmt.Sprintf("%+v", alertRows(t, fx)), "Share usage data", "Open restricted", "ghp_", "last_screen")
 			ticks(t, fx)
 			stop()
 			fx.h.advance(time.Hour)
@@ -141,9 +145,10 @@ func TestAFirstTurnThatStartsLateClearsTheBlock(t *testing.T) {
 			fx.h.advance(5 * time.Minute)
 			eventually(t, func() bool {
 				return slices.ContainsFunc(fx.rt.prompts(), func(p string) bool {
-					return strings.Contains(p, "attempt.blocked a1: the first turn never started; last screen: Help improve this tool | Share usage data with the vendor? | token [redacted:github-token] | [ Continue ]")
+					return strings.Contains(p, "attempt.blocked a1: the first turn never started; see `hand attempt read a1` (t1 ")
 				})
 			})
+			lacks(t, "prompts", strings.Join(fx.rt.prompts(), "\n"), "Share usage data", "ghp_")
 			if restart {
 				stop()
 			}
@@ -166,25 +171,38 @@ func TestAFirstTurnThatStartsLateClearsTheBlock(t *testing.T) {
 }
 
 func TestAFirstTurnThatStartedIsNotReported(t *testing.T) {
-	for name, begin := range map[string]func(t *testing.T, fx *attemptFixture){
-		"worked, then idle": func(t *testing.T, fx *attemptFixture) {
+	noted := func(kinds ...string) func(t *testing.T, fx *attemptFixture) {
+		return func(t *testing.T, fx *attemptFixture) {
+			st := openStore(t, fx.h)
+			for _, kind := range kinds {
+				if err := st.NoteAttempt(context.Background(), 1, kind, "x"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for name, tc := range map[string]struct {
+		begin  func(t *testing.T, fx *attemptFixture)
+		status string
+	}{
+		"worked, then idle": {begin: func(t *testing.T, fx *attemptFixture) {
 			fx.rt.set(func(rt *fakeRuntime) { rt.status = "working" })
 			eventually(t, func() bool { return kindCount(t, fx.h, "attempt.turn_started") == 1 })
-		},
-		"ended between two looks": func(t *testing.T, fx *attemptFixture) {
+		}},
+		"ended between two looks": {begin: func(t *testing.T, fx *attemptFixture) {
 			fx.rt.set(func(rt *fakeRuntime) { rt.status = "done" })
 			eventually(t, func() bool { return kindCount(t, fx.h, "attempt.turn_started") == 1 })
-		},
-		"reported": func(t *testing.T, fx *attemptFixture) {
+		}},
+		"reported": {begin: func(t *testing.T, fx *attemptFixture) {
 			if _, err := openStore(t, fx.h).AddReport(context.Background(), 1, "progress", "started"); err != nil {
 				t.Fatal(err)
 			}
-		},
-		"already blocked at a known prompt": func(t *testing.T, fx *attemptFixture) {
-			if err := openStore(t, fx.h).NoteAttempt(context.Background(), 1, "blocked", "Do you trust this folder?"); err != nil {
-				t.Fatal(err)
-			}
-		},
+		}},
+		"already blocked at a known prompt":  {begin: noted("blocked")},
+		"quiet before the update, then keys": {begin: noted("quiet", "keys"), status: "blocked"},
+		"idle before the update, then keys":  {begin: noted("idle", "keys"), status: "blocked"},
+		"limited before the update":          {begin: noted("limited", "keys"), status: "blocked"},
+		"long before the update":             {begin: noted("long"), status: "blocked"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fx := newAttemptFixture(t)
@@ -192,13 +210,65 @@ func TestAFirstTurnThatStartedIsNotReported(t *testing.T) {
 			fx.start()
 			stop := startWatch(t, fx, "--every", "20ms")
 			defer func() { stop() }()
-			begin(t, fx)
+			tc.begin(t, fx)
 			stop()
-			fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+			fx.rt.set(func(rt *fakeRuntime) { rt.status = cmp.Or(tc.status, "idle") })
 			fx.h.advance(time.Hour)
 			stop = startWatch(t, fx, "--every", "20ms")
 			ticks(t, fx)
 			lacks(t, "events", fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), "first turn")
+			if e, _, err := openStore(t, fx.h).AttemptSignal(context.Background(), 1); err != nil || e.Kind == "attempt.turn_started" {
+				t.Fatalf("newest state = %q, %v", e.Kind, err)
+			}
+		})
+	}
+}
+
+func TestAFirstTurnBlockDoesNotHideWhatFollows(t *testing.T) {
+	blockedAfter := func(t *testing.T, fx *attemptFixture, n int) {
+		t.Helper()
+		eventually(t, func() bool { return kindCount(t, fx.h, "attempt.blocked") == n })
+	}
+	question := func(restart bool) func(t *testing.T, fx *attemptFixture, watch func()) {
+		return func(t *testing.T, fx *attemptFixture, watch func()) {
+			if restart {
+				watch()
+				ticks(t, fx)
+			}
+			trust := capture(t, "trust")
+			fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = trust, "blocked" })
+			fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "blocked", "agent": "claude"})
+			blockedAfter(t, fx, 2)
+			eventually(t, func() bool { return len(alertRows(t, fx)) == 2 })
+		}
+	}
+	for name, follow := range map[string]func(t *testing.T, fx *attemptFixture, restart func()){
+		"a known question":                 question(false),
+		"a known question after a restart": question(true),
+		"a second stop after keys were sent": func(t *testing.T, fx *attemptFixture, _ func()) {
+			fx.h.advance(time.Hour)
+			fx.h.ok("attempt", "keys", "--revision", "0", "a1", "enter")
+			fx.h.advance(5*time.Minute - time.Second)
+			ticks(t, fx)
+			if n := kindCount(t, fx.h, "attempt.blocked"); n != 1 {
+				t.Fatalf("blocked %d times before the limit after the keys", n)
+			}
+			fx.h.advance(time.Second)
+			blockedAfter(t, fx, 2)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = firstTurnScreen(), "idle" })
+			fx.start()
+			stop := startWatch(t, fx, "--every", "20ms")
+			defer func() { stop() }()
+			fx.h.advance(5 * time.Minute)
+			blockedAfter(t, fx, 1)
+			follow(t, fx, func() {
+				stop()
+				stop = startWatch(t, fx, "--every", "20ms")
+			})
 		})
 	}
 }
@@ -218,14 +288,27 @@ func TestWatchReportsACodexSupervisorThatNeverStartsItsSession(t *testing.T) {
 	if n := kindCount(t, h, "supervisor.blocked"); n != 0 {
 		t.Fatalf("a supervisor whose session Luvus names was reported %d times", n)
 	}
-	rt.set(func(rt *fakeRuntime) { rt.sessions = nil })
+	for _, status := range []string{"working", "done"} {
+		rt.set(func(rt *fakeRuntime) { rt.sessions, rt.status = nil, status })
+		ticks(t, fx)
+		if n := kindCount(t, h, "supervisor.blocked"); n != 0 {
+			t.Fatalf("a supervisor read as %s was reported %d times", status, n)
+		}
+	}
+	rt.set(func(rt *fakeRuntime) { rt.status, rt.hint = "blocked", "3. Cancel" })
 	eventually(t, func() bool { return kindCount(t, h, "supervisor.blocked") == 1 })
-	has(t, "show", h.ok("supervisor", "show"), "first_turn: never started", "Background server has incompatible feature settings")
+	show := h.ok("supervisor", "show")
+	has(t, "show", show, "first_turn: never started", "hand attach supervisor")
+	lacks(t, "show", show, "Background server", "last_screen")
 	eventually(t, func() bool {
 		return slices.ContainsFunc(alertRows(t, fx), func(a state.Alert) bool {
-			return a.Kind == "supervisor.blocked" && strings.Contains(a.Text, "the first turn never started")
+			return a.Kind == "supervisor.blocked" && a.Text == "supervisor s1 blocked: the first turn never started; see `hand attach supervisor`"
 		})
 	})
+	if e, _, err := openStore(t, h).LatestEvent(context.Background(), "supervisor.blocked"); err != nil || e.Detail != "s1: the first turn never started; see `hand attach supervisor`" {
+		t.Fatalf("event = %q, %v", e.Detail, err)
+	}
+	rt.set(func(rt *fakeRuntime) { rt.status, rt.hint = "idle", "" })
 	stop()
 	stop = startWatch(t, fx, "--every", "20ms")
 	ticks(t, fx)
@@ -237,4 +320,29 @@ func TestWatchReportsACodexSupervisorThatNeverStartsItsSession(t *testing.T) {
 	}
 	codexSession(t, h)
 	eventually(t, func() bool { return !strings.Contains(h.ok("supervisor", "show"), "first_turn") })
+}
+
+func TestWatchSaysWhenTheSupervisorSessionSearchFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a symlink that cannot be opened")
+	}
+	h, rt := newSupervisorFixture(t)
+	rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = "> ", "idle" })
+	startCodexSupervisor(t, h)
+	dir := filepath.Join(h.vars["HOME"], ".codex", "sessions", time.Now().Format("2006/01/02"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("loop.jsonl", filepath.Join(dir, "loop.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	fx := &attemptFixture{h: h, rt: rt}
+	h.advance(5 * time.Minute)
+	stop := startWatch(t, fx, "--every", "20ms")
+	ticks(t, fx)
+	out, _ := stop()
+	has(t, "watch", out, "first turn of supervisor s1: session search:", "loop.jsonl")
+	if n := kindCount(t, h, "supervisor.blocked"); n != 0 {
+		t.Fatalf("supervisor.blocked recorded %d times", n)
+	}
 }

@@ -12,11 +12,8 @@ import (
 
 const firstTurnLimit = 5 * time.Minute
 
-func firstTurnBlocked(e state.Event) (string, bool) {
-	if e.Kind != "attempt.blocked" {
-		return "", false
-	}
-	return state.FirstTurnScreen(e.Detail)
+func firstTurnBlocked(e state.Event) bool {
+	return e.Kind == "attempt.blocked" && state.FirstTurnBlock(e.Detail)
 }
 
 func (w *watcher) overdue(since time.Time) bool {
@@ -24,7 +21,7 @@ func (w *watcher) overdue(since time.Time) bool {
 }
 
 func (w *watcher) unsent(ctx context.Context, a state.Attempt, last state.Event) (bool, error) {
-	if _, never := firstTurnBlocked(last); never || last.Kind != "attempt.blocked" || !harness.Prefills(a.Harness) {
+	if firstTurnBlocked(last) || last.Kind != "attempt.blocked" || !harness.Prefills(a.Harness) {
 		return false, nil
 	}
 	keys, err := w.st.LastKeys(ctx, state.AttemptRef(a.ID))
@@ -40,12 +37,16 @@ func (w *watcher) firstTurn(ctx context.Context, a state.Attempt, status string)
 	if err != nil {
 		return false, err
 	}
-	_, blocked := firstTurnBlocked(last)
+	blocked := firstTurnBlocked(last)
 	if status != "working" && status != "done" {
-		if blocked {
+		if !blocked {
+			return w.unsent(ctx, a, last)
+		}
+		if status != "blocked" {
 			return true, nil
 		}
-		return w.unsent(ctx, a, last)
+		delete(w.seen, a.ID)
+		return false, nil
 	}
 	kind := "turn_started"
 	if blocked {
@@ -102,19 +103,16 @@ func (w *watcher) firstTurns(ctx context.Context, c luvus.Client, caps luvus.Cap
 		if !w.overdue(since) {
 			continue
 		}
-		s, err := c.Read(ctx, a.PaneID, luvus.ScreenLines)
-		if err != nil || s.TerminalID != a.TerminalID {
-			continue
-		}
-		err = w.st.NoteAttempt(ctx, a.ID, "blocked", state.FirstTurnDetail(s.Text))
+		ref := state.AttemptRef(a.ID)
+		detail := state.FirstTurnNote(w.r.env.command() + " attempt read " + ref)
+		err = w.st.NoteAttempt(ctx, a.ID, "blocked", detail)
 		if errors.Is(err, state.ErrConflict) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		ref := state.AttemptRef(a.ID)
-		w.alert(ctx, "attempt.blocked", ref, ref+" blocked: "+state.FirstTurnNever)
+		w.alert(ctx, "attempt.blocked", ref, ref+" blocked: "+detail)
 	}
 	return w.supervisorFirstTurn(ctx, c, caps)
 }
@@ -133,23 +131,24 @@ func (w *watcher) supervisorFirstTurn(ctx context.Context, c luvus.Client, caps 
 		return err
 	}
 	defer unlock()
-	if err := w.r.findSession(ctx, w.st, &sup); err != nil || sup.Session != "" {
+	if err := w.r.findSession(ctx, w.st, &sup); err != nil {
+		w.say("first turn of supervisor " + state.SupervisorRef(sup.ID) + ": session search: " + err.Error())
 		return nil
 	}
-	if _, noted, err := w.st.SupervisorNeverStarted(ctx, sup); err != nil || noted {
+	if sup.Session != "" {
+		return nil
+	}
+	if noted, err := w.st.SupervisorNeverStarted(ctx, sup); err != nil || noted {
 		return err
 	}
 	ag, err := c.Explain(ctx, sup.PaneID)
 	if err != nil || ag.Session != "" || ag.Status == "working" || ag.Status == "done" {
 		return nil
 	}
-	s, err := c.Read(ctx, sup.PaneID, luvus.ScreenLines)
-	if err != nil || s.TerminalID != sup.TerminalID {
-		return nil
-	}
-	if err := w.st.NoteSupervisor(ctx, sup.ID, "blocked", state.FirstTurnDetail(s.Text)); err != nil {
+	detail := state.FirstTurnNote(w.r.env.command() + " attach supervisor")
+	if err := w.st.NoteSupervisor(ctx, sup.ID, "blocked", detail); err != nil {
 		return err
 	}
-	w.alert(ctx, "supervisor.blocked", "supervisor", "supervisor "+state.SupervisorRef(sup.ID)+" blocked: "+state.FirstTurnNever+"; see `"+w.r.env.command()+" supervisor show`")
+	w.alert(ctx, "supervisor.blocked", "supervisor", "supervisor "+state.SupervisorRef(sup.ID)+" blocked: "+detail)
 	return nil
 }

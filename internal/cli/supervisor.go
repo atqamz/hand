@@ -1020,16 +1020,13 @@ func cmdSupervisorShow(r *runner, args []string) error {
 				d.Field("held", why)
 			}
 			if sup.Session == "" {
-				screen, never, err := st.SupervisorNeverStarted(ctx, sup)
+				never, err := st.SupervisorNeverStarted(ctx, sup)
 				if err != nil {
 					return err
 				}
 				if never {
 					d.Field("first_turn", "never started")
-					d.Text("last_screen", screen)
-					if ag.Hint == "" {
-						d.Help("Watch it live: `hand attach supervisor`")
-					}
+					d.Help("Watch it live: `hand attach supervisor`")
 				}
 			}
 		}
@@ -1488,7 +1485,7 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 	if err != nil || len(events) == 0 {
 		return "", err
 	}
-	digest, last := wakeDigest(events, taskTitles(ctx, st))
+	digest, last := wakeDigest(events, r.env.command(), taskTitles(ctx, st))
 	if ctx.Err() != nil {
 		return "", nil
 	}
@@ -1572,7 +1569,7 @@ func (r *runner) supervisorLimited(ctx context.Context, st *state.Store, sup sta
 	return !stale, err
 }
 
-func wakeDigest(events []state.Event, title func(taskID int64) string) (string, int64) {
+func wakeDigest(events []state.Event, command string, title func(taskID int64) string) (string, int64) {
 	var b strings.Builder
 	b.WriteString(wakeHeader)
 	var last int64
@@ -1584,8 +1581,8 @@ func wakeDigest(events []state.Event, title func(taskID int64) string) (string, 
 			if strings.HasPrefix(rest, harness.QuestionPrefix) {
 				detail = ref + ": its screen shows a question for the operator"
 			}
-			if screen, ok := state.FirstTurnScreen(e.Detail); ok {
-				detail = ref + ": " + state.FirstTurnNever + "; last screen: " + strings.ReplaceAll(screen, "\n", " | ")
+			if state.FirstTurnBlock(e.Detail) {
+				detail = ref + ": " + state.FirstTurnNote(command+" attempt read "+ref)
 			}
 		}
 		line := "\n" + e.Kind + " " + oneLine(detail)
@@ -1720,7 +1717,7 @@ func (r *runner) force(ctx context.Context, st *state.Store, c luvus.Client, cap
 	if len(events) == 0 {
 		return 0, "nothing waits for the supervisor", nil
 	}
-	digest, last := wakeDigest(events, taskTitles(ctx, st))
+	digest, last := wakeDigest(events, r.env.command(), taskTitles(ctx, st))
 	if err := typeIn(ctx, c, sup, digest); err != nil {
 		return 0, "", err
 	}
