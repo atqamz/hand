@@ -1,11 +1,19 @@
 package io.github.atqamz.handcompanion
 
 import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -138,4 +146,57 @@ class HistoryNoticeTest {
       assertEquals(said, drawn(state).takeLast(2))
     }
   }
+
+  private fun <T> read(state: HistoryState, height: Int? = null, keyboard: SoftwareKeyboardController? = null, act: Taps.() -> T): T {
+    lateinit var view: View
+    var result: T? = null
+    frames.onFrame = { result = Taps(view).act() }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        CompositionLocalProvider(LocalSoftwareKeyboardController provides (keyboard ?: LocalSoftwareKeyboardController.current)) {
+          Box(if (height == null) Modifier else Modifier.height(height.dp)) {
+            HistoryScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, utc)
+          }
+        }
+      }
+    }
+    return result!!
+  }
+
+  private val messages =
+    listOf(
+      HistoryState(query = "zzz", searched = "zzz") to "No matches",
+      HistoryState(query = "zzz", searched = "zzz", problem = "The Board did not answer.") to "Couldn't search.",
+      HistoryState(unpaired = true) to "No longer paired"
+    )
+
+  @Test
+  fun aResultWithoutMatchesIsAnnouncedAsAHeading() {
+    messages.forEach { (state, title) -> assertEquals(listOf(title), read(state) { announcedHeadings() }) }
+    assertEquals(emptyList<String>(), read(HistoryState()) { announcedHeadings() })
+  }
+
+  @Test
+  fun aMessageKeepsItsRoomUnderTheKeyboardOfAPhoneOnItsSide() {
+    messages.forEach { (state, title) -> assertTrue(title, read(state, 193) { height(title) > 0 }) }
+    assertTrue(read(messages[1].first, 193) { height("Retry") > 0 })
+  }
+
+  @Test
+  fun searchingClosesTheKeyboard() {
+    var closed = 0
+    val keyboard =
+      object : SoftwareKeyboardController {
+        override fun show() = Unit
+
+        override fun hide() {
+          closed++
+        }
+      }
+    read(HistoryState(query = "amber"), keyboard = keyboard) { search() }
+    read(HistoryState(query = "amber"), keyboard = keyboard) { tap("Search") }
+    assertEquals(2, closed)
+  }
 }
+
