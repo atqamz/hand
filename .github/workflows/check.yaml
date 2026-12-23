@@ -39,6 +39,7 @@ jobs:
       e2e_install: ${{ steps.diff.outputs.e2e_install }}
       e2e_harness: ${{ steps.diff.outputs.e2e_harness }}
       laws: ${{ steps.diff.outputs.laws }}
+      system: ${{ steps.diff.outputs.system }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,6 +86,8 @@ jobs:
       - run: go vet ./...
         if: needs.ci-detect-changes.outputs.go == 'true'
       - run: GOOS=windows GOARCH=amd64 go vet ./...
+        if: needs.ci-detect-changes.outputs.go == 'true'
+      - run: GOOS=darwin GOARCH=arm64 go vet ./...
         if: needs.ci-detect-changes.outputs.go == 'true'
       - name: Test every package but internal/board and internal/cli
         if: needs.ci-detect-changes.outputs.go == 'true'
@@ -160,6 +163,7 @@ jobs:
   macos-test:
     name: "[MacOS] Test"
     needs: ci-detect-changes
+    if: needs.ci-detect-changes.outputs.system == 'true'
     runs-on: macos-latest
     env:
       TMPDIR: /private/tmp
@@ -188,6 +192,7 @@ jobs:
   windows-test:
     name: "[Windows] Test"
     needs: ci-detect-changes
+    if: needs.ci-detect-changes.outputs.system == 'true'
     runs-on: windows-latest
     env:
       CGO_ENABLED: "1"
@@ -384,16 +389,23 @@ jobs:
 
   ci-gate:
     name: "[CI] Gate"
-    needs: [linux-test, linux-split-test, macos-test, windows-test]
+    needs: [ci-detect-changes, linux-test, linux-split-test, macos-test, windows-test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: ${{ needs.ci-detect-changes.result }} ${{ needs.linux-test.result }} ${{ needs.linux-split-test.result }}
+          SYSTEM: ${{ needs.ci-detect-changes.outputs.system }}
+          SYSTEM_RESULTS: ${{ needs.macos-test.result }} ${{ needs.windows-test.result }}
         run: |
           for r in $RESULTS; do
             test "$r" = success || { echo "need result: $r"; exit 1; }
+          done
+          want=success
+          if [ "$SYSTEM" = false ]; then want=skipped; fi
+          for r in $SYSTEM_RESULTS; do
+            test "$r" = "$want" || { echo "system need result: $r, want $want"; exit 1; }
           done
 
   android-lint:

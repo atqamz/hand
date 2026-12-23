@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -eu
-go=false android=false workflows=false desktop=false iroh=false setup=false e2e_install=false e2e_harness=false laws=false docs=false
+go=false android=false workflows=false desktop=false iroh=false setup=false e2e_install=false e2e_harness=false laws=false docs=false system=false
 emit() {
-  for line in "go=$go" "android=$android" "workflows=$workflows" "desktop=$desktop" "iroh=$iroh" "setup=$setup" "e2e_install=$e2e_install" "e2e_harness=$e2e_harness" "laws=$laws" "docs=$docs"; do
+  for line in "go=$go" "android=$android" "workflows=$workflows" "desktop=$desktop" "iroh=$iroh" "setup=$setup" "e2e_install=$e2e_install" "e2e_harness=$e2e_harness" "laws=$laws" "docs=$docs" "system=$system"; do
     echo "$line"
     echo "$line" >> "${GITHUB_OUTPUT:-/dev/null}"
   done
 }
 if [ "${EVENT:-}" = "workflow_dispatch" ]; then
   case "${AREA:-all}" in
-    all) go=true android=true workflows=true desktop=true iroh=true setup=true e2e_install=true e2e_harness=true laws=true ;;
-    go) go=true ;;
+    all) go=true android=true workflows=true desktop=true iroh=true setup=true e2e_install=true e2e_harness=true laws=true system=true ;;
+    go) go=true system=true ;;
     android) android=true workflows=true ;;
     desktop) desktop=true ;;
     iroh) iroh=true ;;
@@ -72,8 +72,19 @@ while IFS= read -r -d '' file; do
   case "$file" in
     docs/* | README.md | www/* | .github/workflows/publish.yaml) docs=true ;;
   esac
+  case "$file" in
+    *_windows.go | *_windows_test.go | *_darwin.go | *_darwin_test.go | *_unix.go | *_unix_test.go | *_linux.go | *_linux_test.go) system=true ;;
+    internal/update/* | internal/luvus/* | internal/proc/* | internal/fsx/* | internal/harness/*) system=true ;;
+    install.sh | install.ps1 | install_test.go | packaging/* | .github/windows/* | internal/uninstall/* | internal/launcher/*) system=true ;;
+    .github/workflows/* | .github/scripts/detect-changes.sh | .github/scripts/windows-stack-reserve.sh | .github/e2e/install-luvus.sh | .github/e2e/versions.env | go.mod | go.sum) system=true ;;
+    *.go)
+      if { cat -- "$file"; git show "origin/${BASE_REF:-main}:$file"; } 2>/dev/null | grep -qE '^//go:build .*(windows|darwin|unix|linux)'; then
+        system=true
+      fi
+      ;;
+  esac
 done <"$list"
 if [ "${EVENT:-}" = "push" ]; then
-  desktop=true setup=false e2e_install=false e2e_harness=false laws=false
+  desktop=true setup=false e2e_install=false e2e_harness=false laws=false system=true
 fi
 emit
