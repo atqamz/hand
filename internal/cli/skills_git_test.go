@@ -2,10 +2,13 @@ package cli_test
 
 import (
 	"bytes"
+	"database/sql"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,9 +33,9 @@ func staleStats(t *testing.T, dir string) {
 		switch {
 		case err != nil:
 			return err
-		case d.Name() == ".git":
+		case d.Name() == ".git" && d.IsDir():
 			return filepath.SkipDir
-		case d.IsDir():
+		case d.Name() == ".git", d.IsDir():
 			return nil
 		}
 		return os.Chtimes(path, old, old)
@@ -76,10 +79,31 @@ func TestSkillsRunNoProgramPlantedInAProject(t *testing.T) {
 			},
 		},
 	}
+	attemptWorktree := func(t *testing.T, h *harness, repo, src string) (string, string) {
+		wt := filepath.Join(h.vars["SECONDHAND_HOME"], "worktrees", "f0000000000aa", "t1-a1")
+		gitIn(t, repo, "worktree", "add", "-q", wt)
+		h.cwd = wt
+		rel, err := filepath.Rel(repo, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = filepath.Join(wt, rel)
+		writeFiles(t, src, skillFiles("notes", "one"))
+		return wt, src
+	}
+	copyRepository := func(t *testing.T, repo string) string {
+		repository := filepath.Join(t.TempDir(), "copy")
+		if err := os.CopyFS(filepath.Join(repository, ".git"), os.DirFS(filepath.Join(repo, ".git"))); err != nil {
+			t.Fatal(err)
+		}
+		return repository
+	}
 	forms := map[string]struct {
-		flags []string
-		trust string
-		enter func(t *testing.T, h *harness, repo string) (checkout string)
+		flags   []string
+		trust   string
+		enter   func(t *testing.T, h *harness, repo string) (checkout string)
+		attempt func(t *testing.T, h *harness, repo, src string) (checkout, source string)
+		repoint func(t *testing.T, repo, checkout string) (planted string)
 	}{
 		"--project": {
 			flags: []string{"--project", "app"},
@@ -110,6 +134,22 @@ func TestSkillsRunNoProgramPlantedInAProject(t *testing.T) {
 				return wt
 			},
 		},
+		"in an attempt's worktree with a changed .git file": {
+			attempt: attemptWorktree,
+			repoint: func(t *testing.T, repo, wt string) string {
+				planted := copyRepository(t, repo)
+				writeFiles(t, wt, map[string]string{".git": "gitdir: " + filepath.ToSlash(filepath.Join(planted, ".git", "worktrees", filepath.Base(wt))) + "\n"})
+				return planted
+			},
+		},
+		"in an attempt's worktree with a changed commondir file": {
+			attempt: attemptWorktree,
+			repoint: func(t *testing.T, repo, wt string) string {
+				planted := copyRepository(t, repo)
+				writeFiles(t, repo, map[string]string{".git/worktrees/" + filepath.Base(wt) + "/commondir": filepath.ToSlash(filepath.Join(planted, ".git")) + "\n"})
+				return planted
+			},
+		},
 	}
 	for plantName, p := range plants {
 		for formName, form := range forms {
@@ -118,7 +158,12 @@ func TestSkillsRunNoProgramPlantedInAProject(t *testing.T) {
 				h, repo, src := projectSkill(t)
 				command, log := markerCommand(t)
 				p.accept(t, h, repo, command)
-				checkout := form.enter(t, h, repo)
+				var checkout string
+				if form.attempt != nil {
+					checkout, src = form.attempt(t, h, repo, src)
+				} else {
+					checkout = form.enter(t, h, repo)
+				}
 				run := func(args ...string) (string, string, int) {
 					return h.run(append(append([]string{"skills", args[0]}, form.flags...), args[1:]...)...)
 				}
@@ -128,7 +173,11 @@ func TestSkillsRunNoProgramPlantedInAProject(t *testing.T) {
 				if code != 0 || sum == nil {
 					t.Fatalf("sync before the plant: code=%d out=%q stderr=%q", code, out, errOut)
 				}
-				p.plant(t, h, repo, command)
+				planted, want := repo, []string{`"` + p.setting + `"`, "Hand ran nothing", form.trust}
+				if form.repoint != nil {
+					planted, want = form.repoint(t, repo, checkout), []string{"Hand ran nothing", "no fleet has a record of"}
+				}
+				p.plant(t, h, planted, command)
 				other := skillSource(t, "other", "one")
 				for _, args := range [][]string{{"list"}, {"outdated"}, {"propose", "notes"}, {"add", other}, {"update"}, {"sync", "--yes", "notes@" + sum[1]}, {"remove", "notes"}} {
 					staleStats(t, checkout)
@@ -137,7 +186,7 @@ func TestSkillsRunNoProgramPlantedInAProject(t *testing.T) {
 						t.Errorf("%s: a planted program ran: %q", args[0], ran)
 						_ = os.Remove(log)
 					}
-					if code != 2 || !strings.Contains(errOut, `"`+p.setting+`"`) || !strings.Contains(errOut, "Hand ran nothing") || !strings.Contains(errOut, form.trust) {
+					if code != 2 || slices.ContainsFunc(want, func(part string) bool { return !strings.Contains(errOut, part) }) {
 						t.Errorf("%s: code=%d stderr=%q", args[0], code, errOut)
 					}
 				}
@@ -214,6 +263,24 @@ func TestSkillsAcceptTrustedSettingsAndLeaveOtherCheckoutsAlone(t *testing.T) {
 			h.cwd = gitRepo(t)
 			gitIn(t, h.cwd, "config", "filter.x.clean", "cat")
 		},
+		"no fleet at all": func(t *testing.T, h *harness, _ string) {
+			h.vars["HAND_HOME"], h.vars["SECONDHAND_HOME"] = "", t.TempDir()
+			h.cwd = gitRepo(t)
+			gitIn(t, h.cwd, "config", "filter.x.clean", "cat")
+		},
+		"a home that is no fleet": func(t *testing.T, h *harness, _ string) {
+			h.vars["HAND_HOME"], h.vars["SECONDHAND_HOME"] = t.TempDir(), t.TempDir()
+			h.cwd = gitRepo(t)
+		},
+		"another fleet cannot be read": func(t *testing.T, h *harness, _ string) {
+			other := t.TempDir()
+			writeFiles(t, other, map[string]string{"hand.db": "not a database, and long enough to be read as one"})
+			writeFiles(t, h.vars["SECONDHAND_HOME"], map[string]string{"index/f0000000000bb": other + "\n"})
+		},
+		"an unchanged attempt's worktree": func(t *testing.T, h *harness, repo string) {
+			h.cwd = filepath.Join(h.vars["SECONDHAND_HOME"], "worktrees", "f0000000000aa", "t1-a1")
+			gitIn(t, repo, "worktree", "add", "-q", h.cwd)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -233,6 +300,78 @@ func TestSkillsAcceptTrustedSettingsAndLeaveOtherCheckoutsAlone(t *testing.T) {
 				t.Fatalf("remove = %q", out)
 			}
 		})
+	}
+}
+
+func TestSkillsStopWhenTheCurrentFleetCannotBeRead(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		damage func(t *testing.T, database string)
+		code   int
+		want   string
+	}{
+		"damaged": {
+			damage: func(t *testing.T, database string) {
+				writeFiles(t, filepath.Dir(database), map[string]string{"hand.db": "not a database, and long enough to be read as one"})
+			},
+			code: 2,
+			want: "hand.db",
+		},
+		"newer": {
+			damage: func(t *testing.T, database string) {
+				db, err := sql.Open("sqlite", database)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				if _, err := db.Exec("PRAGMA user_version=9999"); err != nil {
+					t.Fatal(err)
+				}
+			},
+			code: 2,
+			want: "newer than this hand",
+		},
+		"gone": {
+			damage: func(t *testing.T, database string) {
+				if err := os.Remove(database); err != nil {
+					t.Fatal(err)
+				}
+			},
+			code: 3,
+			want: "no hand home at",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, repo, _ := projectSkill(t)
+			command, log := markerCommand(t)
+			commitFilterAttributes(t, repo)
+			gitIn(t, repo, "config", "filter.x.clean", command)
+			staleStats(t, repo)
+			database := filepath.Join(h.home, "hand.db")
+			tc.damage(t, database)
+			_, errOut, code := h.run("skills", "remove", "notes")
+			nothingRan(t, log)
+			if code != tc.code || !strings.Contains(errOut, tc.want) {
+				t.Fatalf("code=%d stderr=%q", code, errOut)
+			}
+		})
+	}
+}
+
+func TestSkillsAddLeavesOutTheGitFileOfALocalSource(t *testing.T) {
+	t.Parallel()
+	h, repo := projectHarness(t)
+	src := skillSource(t, "notes", "one")
+	writeFiles(t, src, map[string]string{".git": "gitdir: elsewhere\n"})
+	h.ok("skills", "add", src)
+	if _, err := os.Lstat(filepath.Join(repo, ".agents", "skills", "notes", ".git")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the source's .git file was copied: %v", err)
+	}
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "skills")
+	if out := h.ok("skills", "remove", "notes"); !strings.Contains(out, "notes,removed") {
+		t.Fatalf("remove = %q", out)
 	}
 }
 

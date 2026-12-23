@@ -198,7 +198,11 @@ func (r *runner) checkoutGuards(top, wd string) ([]gitcfg.Repo, error) {
 		repos = append(repos, common)
 	}
 	var homes []string
+	worktrees := ""
 	if root, err := fleet.LookupRoot(r.env.Getenv); err == nil {
+		if worktrees, err = canonical(filepath.Join(root, "worktrees")); err != nil {
+			return nil, err
+		}
 		if homes, err = fleet.Homes(root); err != nil {
 			return nil, err
 		}
@@ -208,7 +212,11 @@ func (r *runner) checkoutGuards(top, wd string) ([]gitcfg.Repo, error) {
 	}
 	var guards []gitcfg.Repo
 	for _, home := range homes {
-		for _, p := range recordedProjects(r.ctx(), home) {
+		projects, err := recordedProjects(r.ctx(), home)
+		if err != nil && home == r.home && holdsFleet(home) {
+			return nil, cmp.Or(r.needHome(), err)
+		}
+		for _, p := range projects {
 			common, err := gitcfg.CommonDir(r.ctx(), p.Repo)
 			if p.Settings == "" || err != nil || !slices.ContainsFunc(repos, func(repo string) bool { return sameFile(repo, common) }) {
 				continue
@@ -229,7 +237,19 @@ func (r *runner) checkoutGuards(top, wd string) ([]gitcfg.Repo, error) {
 			guards = append(guards, g)
 		}
 	}
-	return guards, nil
+	if len(guards) > 0 || worktrees == "" {
+		return guards, nil
+	}
+	for _, dir := range []string{top, wd} {
+		real, err := canonical(dir)
+		if err != nil {
+			return nil, err
+		}
+		if within(real, worktrees) {
+			return nil, fmt.Errorf("%w: %s is in the fleets' worktrees folder, but git reads there a repository that no fleet has a record of; Hand ran nothing. `git -C \"%s\" rev-parse --git-common-dir` names that repository; for the project's own skills pass `--project NAME`", state.ErrInvalid, dir, dir)
+		}
+	}
+	return nil, nil
 }
 
 func sameFile(a, b string) bool {
@@ -241,17 +261,20 @@ func sameFile(a, b string) bool {
 	return err == nil && os.SameFile(x, y)
 }
 
-func recordedProjects(ctx context.Context, home string) []state.Project {
+func holdsFleet(home string) bool {
+	return slices.ContainsFunc([]string{"hand.db", fleet.HomeFile}, func(name string) bool {
+		_, err := os.Stat(filepath.Join(home, name))
+		return !errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func recordedProjects(ctx context.Context, home string) ([]state.Project, error) {
 	st, err := state.OpenRead(filepath.Join(home, "hand.db"))
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer st.Close()
-	projects, err := st.Projects(ctx)
-	if err != nil {
-		return nil
-	}
-	return projects
+	return st.Projects(ctx)
 }
 
 func (r *runner) refuseDirty(s fleet.Skills, name string) error {
