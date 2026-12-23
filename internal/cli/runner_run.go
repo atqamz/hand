@@ -619,8 +619,11 @@ func cmdRunnerStatus(r *runner, args []string) error {
 					}
 				}
 				items, err := st.Outbox(ctx)
+				if err != nil {
+					return err
+				}
 				queued = strconv.Itoa(len(items))
-				return err
+				return nil
 			})
 		}
 		if err := read(); err != nil {

@@ -480,4 +480,16 @@ func TestRunnerStatusShowsARefusedCacheInItsRowAndGoesOn(t *testing.T) {
 	if !strings.Contains(rows[broken], "99.0.0") || !strings.Contains(rows[good], ",false,0,not running,") || strings.Contains(rows[good], "99.0.0") {
 		t.Fatalf("status = %q", out)
 	}
+
+	db, err := sql.Open("sqlite", filepath.Join(runnerpkg.Dir(h.vars["SECONDHAND_HOME"], good), "home", "hand.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO outbox(seq, item) VALUES (1, '{')`); err != nil {
+		t.Fatal(err)
+	}
+	if out = h.ok("runner", "status"); !strings.Contains(out, good+",good,laptop,"+strings.Repeat("a", 64)+`,false,"",not running,`) {
+		t.Fatalf("an outbox that cannot be read has no count: %q", out)
+	}
 }
