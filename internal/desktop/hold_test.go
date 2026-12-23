@@ -333,17 +333,27 @@ func TestTypingOnIntoALostNoteReachesNobody(t *testing.T) {
 		open    string
 		reached func(h *heldWindow) int
 		end     func(h *heldWindow)
+		empty   bool
 	}{
-		"one second without a key": {workers, "worker:a7", pressed, (*heldWindow).wait},
+		"one second without a key": {workers, "worker:a7", pressed, (*heldWindow).wait, false},
+		"no need for a while":      {workers, "worker:a7", pressed, (*heldWindow).wait, true},
 		"a click": {workers, "worker:a7", pressed, func(h *heldWindow) {
 			h.click("Ticket 1 of 2")
 			h.open("worker:a7")
-		}},
-		"a decision is next": {[]desktop.Need{decisionNeed("d2")}, "decision:d2", picked, (*heldWindow).wait},
+		}, false},
+		"a decision is next": {[]desktop.Need{decisionNeed("d2")}, "decision:d2", picked, (*heldWindow).wait, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := holding(t, 1100, 760, append([]desktop.Need{decisionNeed("d1")}, c.rest...)...)
 			h.pick("", "keep it")
+			if c.empty {
+				h.put()
+				for range 4 {
+					h.clock.Advance(600 * time.Millisecond)
+					h.tt.Frame()
+					h.press(ui.KeyK)
+				}
+			}
 			h.put(c.rest...)
 			for range 4 {
 				h.clock.Advance(600 * time.Millisecond)

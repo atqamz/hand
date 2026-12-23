@@ -274,12 +274,12 @@ func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
 		a.aim(items, a.railOpen)
 		_, h := c.Size()
 		full = h >= railMinHeight
+		a.watchTyping(c)
 		if len(items) > 0 {
 			a.syncAnswer(items, a.railOpen)
 			if !a.settling() {
 				a.choiceKeysFor(c, items, a.railOpen)
 			}
-			a.watchTyping(c)
 			a.needKeys(c, items, a.railOpen)
 		}
 		if a.settling() {
