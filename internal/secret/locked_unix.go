@@ -10,7 +10,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func runnable(path string) bool { return unix.Access(path, unix.X_OK) == nil }
+func runnable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
+}
 
 func locked(real string) bool {
 	uid := os.Getuid()

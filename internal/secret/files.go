@@ -15,6 +15,12 @@ import (
 
 var ErrUnnamed = errors.New("Hand cannot tell which interpreter a `#!` line of this program starts; write a full path, `#!/usr/bin/env NAME` or `#!/usr/bin/env -S NAME …`, with NAME in a folder on PATH")
 
+type Unnamed string
+
+func (Unnamed) Error() string { return ErrUnnamed.Error() }
+
+func (Unnamed) Unwrap() error { return ErrUnnamed }
+
 const (
 	RoleProgram = "program"
 	RoleFile    = "file"
@@ -68,20 +74,24 @@ func Files(program, folder string, args []string, look func(string) string) ([]F
 	}
 	next := program
 	for depth := 0; next != ""; depth++ {
+		script := Unnamed(next)
 		if depth == 8 {
-			return nil, ErrUnnamed
+			return nil, script
 		}
 		if err := add(RoleProgram, next); err != nil {
 			return nil, err
 		}
 		interpreter, named, err := shebang(next)
 		if err != nil {
-			return nil, err
+			return nil, script
 		}
 		if interpreter == "" {
 			break
 		}
 		next = in(interpreter)
+		if !runnable(next) {
+			return nil, script
+		}
 		if named != "" {
 			if err := add(RoleProgram, next); err != nil {
 				return nil, err
@@ -92,7 +102,7 @@ func Files(program, folder string, args []string, look func(string) string) ([]F
 				next = in(named)
 			}
 			if !runnable(next) {
-				return nil, ErrUnnamed
+				return nil, script
 			}
 		}
 	}

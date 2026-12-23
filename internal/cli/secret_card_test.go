@@ -416,7 +416,7 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 	secretAdd(h, "unnamed", madeUp)
 	write(tool, "#!/usr/bin/env interp\necho \"args=$PATH\" >> '"+ran+"'\n")
 	h.vars["PATH"] = relative
-	if out := w.run("A=unnamed", argv...); !strings.Contains(out, "cannot tell which interpreter") || runsSeen(t, ran) != runs+1 {
+	if out := w.run("A=unnamed", argv...); !strings.Contains(out, "cannot tell which interpreter") || !strings.Contains(out, "`#!` line of "+tool) || runsSeen(t, ran) != runs+1 {
 		t.Errorf("a card for an interpreter that only a relative folder holds: %s", safe(out))
 	}
 	h.vars["PATH"] = w.probes
@@ -425,6 +425,17 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 	write(tool, "#!/usr/bin/env -i interp\n")
 	if out := w.start(use); secretState(out) != "changed program" || runsSeen(t, ran) != runs+1 {
 		t.Errorf("a `#!` line that Hand cannot read after the answer: %s", safe(out))
+	}
+
+	const marked = "made-up-folder-value-9931"
+	secretAdd(h, "folder", marked)
+	h.cwd = filepath.Join(w.dir, marked)
+	if err := os.Mkdir(h.cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(h.cwd, "tool"), "#!/usr/bin/env missing\n")
+	if out := w.run("A=unnamed", "./tool"); !strings.Contains(out, "cannot tell which interpreter") || strings.Contains(out, marked) {
+		t.Errorf("the refusal names a path that holds a stored value: %t", strings.Contains(out, marked))
 	}
 }
 

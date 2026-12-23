@@ -75,6 +75,12 @@ func TestAnInterpreterIsNamedAsItRunsOrNotAtAll(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		found["closed"] = write("bin/closed", "x", 0o644)
 		lines = append(lines, line{"a file that may not run", "#!/usr/bin/env closed", ""})
+		found["stale"] = write("bin/stale", "#!/moved/bin/python3\n", 0o755)
+		found["stale-env"] = write("bin/stale-env", "#!/moved/bin/env interp\n", 0o755)
+		lines = append(lines, line{"a first match that cannot start, so env takes the next", "#!/usr/bin/env stale", ""},
+			line{"the same, with env gone", "#!/usr/bin/env stale-env", ""},
+			line{"a folder as the interpreter", "#!" + folder, ""},
+			line{"a zero byte after the path", "#!" + interp + "\x00x", ""})
 		write("far/interp", "x", 0o755)
 		write("far/inner/x", "", 0o644)
 		if err := os.Symlink(filepath.Join("far", "inner"), filepath.Join(folder, "link")); err != nil {

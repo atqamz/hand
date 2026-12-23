@@ -575,6 +575,10 @@ func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string
 		if slices.ContainsFunc(u.Checked.Files, func(f secret.File) bool { return holds(f.Path, values) || holds(f.Real, values) }) {
 			u.Command, u.Folder, u.Checked.Files, u.Reason = []string{"[redacted]"}, "[redacted]", nil, "literal-secret"
 		}
+		var script secret.Unnamed
+		if errors.As(filesErr, &script) && !holds(string(script), values) {
+			filesErr = fmt.Errorf("%w; it stopped at the `#!` line of %s", filesErr, visible(string(script)))
+		}
 	}
 	var release func()
 	u, given, err := v.st.RequestSecretUse(ctx, u, state.SecretRequest{Open: v.open, Hold: r.secretHold(&release), Card: secretRunCard(program), Unchecked: filesErr, DryRun: check})
