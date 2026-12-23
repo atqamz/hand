@@ -41,7 +41,7 @@ func wakeEvents(ctx context.Context, st *state.Store, after int64) ([]state.Even
 }
 
 func wakes(e state.Event) bool {
-	return e.Kind != "attempt.reported" || e.Wakes()
+	return e.Rule != state.RuleReminded && (e.Kind != "attempt.reported" || e.Wakes())
 }
 
 func init() {

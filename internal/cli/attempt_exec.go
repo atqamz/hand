@@ -65,7 +65,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	} else if err := limitWorkers(r.ctx(), r.environ()); err != nil {
 		fmt.Fprintln(r.env.Stderr, "warning: Hand could not set "+err.Error())
 	}
-	env := scratchEnvironment(r.environ(), scratch, *compact, *noDisplay)
+	env := withEnv(scratchEnvironment(r.environ(), scratch, *compact, *noDisplay), "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false")
 	if *ompSkip {
 		env = append(slices.DeleteFunc(env, func(kv string) bool {
 			name, _, _ := strings.Cut(kv, "=")

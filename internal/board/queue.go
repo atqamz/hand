@@ -238,12 +238,19 @@ func (b *Board) workers(ctx context.Context, live []state.Attempt, signals map[i
 		}
 		kind := ""
 		cause, refused := state.Refusal(e)
+		unsent := false
+		if e.Rule == state.RuleReminded {
+			var err error
+			if unsent, err = b.st.ReminderFailed(ctx, a.ID, e.Seq); err != nil {
+				return nil, err
+			}
+		}
 		switch {
 		case e.Kind == "attempt.blocked":
 			kind = "worker"
 		case refused:
 			kind = "limited"
-		case (e.Kind == "attempt.quiet" || e.Kind == "attempt.idle") && (strings.HasSuffix(e.Detail, "without a new report") || strings.Contains(e.Detail, ": api error: ")):
+		case (e.Kind == "attempt.quiet" || e.Kind == "attempt.idle") && (unsent || strings.HasSuffix(e.Detail, "without a new report") || strings.Contains(e.Detail, ": api error: ")):
 			kind = "quiet"
 		case e.Kind == "attempt.limited":
 			kind = "limited"

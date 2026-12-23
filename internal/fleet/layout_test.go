@@ -355,6 +355,16 @@ func TestRestorePointsSortByTheStampInTheNameNotTheModTime(t *testing.T) {
 	if got := fleet.RestorePoints(o.root, o.id, o.home); len(got) < 2 || got[0] != newer || got[1] != older {
 		t.Fatalf("RestorePoints = %q", got)
 	}
+	morning, evening := filepath.Join(dir, "hand.db.20261109T080000"), filepath.Join(dir, "hand-20261109.db")
+	writeFile(t, morning, "c")
+	writeFile(t, evening, "d")
+	at := time.Date(2026, 11, 9, 20, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(evening, at, at); err != nil {
+		t.Fatal(err)
+	}
+	if got := fleet.RestorePoints(o.root, o.id, o.home); len(got) < 2 || got[0] != evening || got[1] != morning {
+		t.Fatalf("two backups of one day: RestorePoints = %q", got)
+	}
 }
 
 func TestMigrateWritesNoBackupsMarkerWhenACopyFailsAndTheNextRunCopiesTheRest(t *testing.T) {

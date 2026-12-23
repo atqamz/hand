@@ -104,8 +104,8 @@ var supervisorKinds = []struct {
 }{
 	{desktop.Need{Kind: "nosup", Title: "Work is waiting for a supervisor", Word: "NO SUPERVISOR", Tone: "wait"},
 		"Work is waiting for a supervisor", []string{"New session"}},
-	{desktop.Need{Kind: "stalled", Ref: "s1", Title: "Supervisor idle 1h with 2 active tasks and no running attempt", Word: "STALLED", Tone: "wait"},
-		"Supervisor idle 1h with 2 active tasks and no running attempt", []string{"Message the supervisor", "Interrupt"}},
+	{desktop.Need{Kind: "stalled", Ref: "s1", Title: "Supervisor idle 1h with 2 active tasks and no working attempt", Word: "STALLED", Tone: "wait"},
+		"Supervisor idle 1h with 2 active tasks and no working attempt", []string{"Message the supervisor", "Interrupt"}},
 	{desktop.Need{Kind: "limited", Ref: "s1", Word: "LIMITED", Tone: "wait"},
 		"Limited · s1", []string{"The supervisor hit its usage limit.", "claude sonnet", "Switch model"}},
 	{desktop.Need{Kind: "artifacts", Title: "reports/ and shots/ hold 2.1 GB, over the 1 GB limit", Word: "OLD FILES", Tone: "neutral"},

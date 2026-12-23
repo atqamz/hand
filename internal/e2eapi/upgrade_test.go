@@ -462,7 +462,7 @@ func afterwards(t *testing.T, s *scenario) {
 	}
 	equal(t, len(failing), 0, name+": hand doctor fails nothing")
 	equal(t, rows["harness"], "warn", name+": hand doctor warns that no harness is installed")
-	for _, c := range []string{"hand.version", "schema", "fleet", "luvus pin", "memory"} {
+	for _, c := range []string{"hand.version", "schema", "database", "fleet", "luvus pin", "memory"} {
 		equal(t, rows[c], "ok", name+": hand doctor: "+c+" is ok")
 	}
 	for _, c := range []string{"machine-local", "restore points"} {

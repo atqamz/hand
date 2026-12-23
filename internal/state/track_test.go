@@ -103,6 +103,12 @@ func TestTrackRecordCountsEndedAttemptsPerSpec(t *testing.T) {
 	}
 	read()
 	a3 := start(t2, "opus")
+	if _, _, reminded, err := s.RecordTurnEnd(ctx, a3, "", true); err != nil || !reminded {
+		t.Fatalf("RecordTurnEnd = %v, %v", reminded, err)
+	}
+	if e := lastEvent(t, s, "attempt.quiet"); e.Wakes() {
+		t.Fatalf("a reminded turn end wakes: %+v", e)
+	}
 	note(a3, "sent")
 	step(130)
 	report(a3, ReportDone)
