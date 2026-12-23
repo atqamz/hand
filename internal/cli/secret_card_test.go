@@ -157,8 +157,12 @@ func TestSecretCardChoices(t *testing.T) {
 	_, card := w.waiting("A=extra", "probe", "a b")
 	d := w.decision(card)
 	d.Question = unwrapped(d.Question)
+	probe := "probe"
+	if runtime.GOOS == "windows" {
+		probe += ".exe"
+	}
 	for _, want := range []string{
-		"t1 asks to run probe with extra\n", "\nSecret       extra, as A\n", "probe 'a b'\n", "\nFolder       ", "\nChecked      ", "Files the program opens itself are not checked.\n",
+		"t1 asks to run " + probe + " with extra\n", "\nSecret       extra, as A\n", " 'a b'\n", "\nFolder       ", "\nChecked      ", "Files the program opens itself are not checked.\n",
 		"\nWorker says  \"smoke test\"\n", "\nUse          u",
 	} {
 		if !strings.Contains(d.Question, want) {
