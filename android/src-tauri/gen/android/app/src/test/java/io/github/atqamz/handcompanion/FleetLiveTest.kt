@@ -49,9 +49,10 @@ private class LiveBoard(
 ) : Transport {
   val calls = CopyOnWriteArrayList<String>()
   var liveStarted = false
-  var liveStopped = 0
+  @Volatile var liveStarts = 0
+  @Volatile var liveStopped = 0
+  @Volatile var metaFails = 0
   val started = CompletableDeferred<Unit>()
-  val stopped = CompletableDeferred<Unit>()
 
   override fun request(
     fleet: String,
@@ -62,6 +63,10 @@ private class LiveBoard(
   ): Raw {
     calls += "${if (post) "POST" else "GET"} $path"
     return when {
+      path == "/api/v1/meta" && metaFails > 0 -> {
+        metaFails--
+        throw BoardError.Lost
+      }
       path == "/api/v1/meta" ->
         Raw(
           200,
@@ -110,17 +115,27 @@ private fun model(
     pollMillis = 20,
     startLive = {
       board.liveStarted = true
+      board.liveStarts++
       board.started.complete(Unit)
     },
     stopLive = {
       board.liveStopped++
-      board.stopped.complete(Unit)
     },
     slowMillis = slowMillis
   )
 
 private suspend fun awaitFailures(model: FleetModel, count: Int) {
   withTimeout(5_000) { model.liveFailures.first { it == count } }
+}
+
+private suspend fun awaitQuiet(board: LiveBoard) {
+  var last = -1
+  withTimeout(5_000) {
+    while (board.calls.size != last) {
+      last = board.calls.size
+      delay(150)
+    }
+  }
 }
 
 private suspend fun awaitStream(board: LiveBoard, bus: LiveBus) {
@@ -208,43 +223,88 @@ class FleetLiveTest {
   }
 
   @Test
-  fun threeFailedStreamsFallBackToThePoll() = runBlocking {
+  fun threeFailedStreamsArePolledUntilTheStreamIsBack() = runBlocking {
     val board = LiveBoard()
     val bus = LiveBus(8)
     val model = model(board, bus)
+    model.select(Tab.Needs)
     val job = launch(Dispatchers.Default) { model.run() }
     awaitStream(board, bus)
-    withTimeout(10_000) {
-      repeat(3) { index ->
-        bus.link(FLEET, "reconnecting", 1_700_000_000_000)
-        awaitFailures(model, index + 1)
-      }
-      board.stopped.await()
+    repeat(3) { index ->
+      bus.link(FLEET, "reconnecting", 1_700_000_000_000)
+      awaitFailures(model, index + 1)
     }
     withTimeout(5_000) { while (board.statusReads() < 4) delay(10) }
+    assertEquals(0, board.liveStopped)
+    bus.link(FLEET, "live", 0)
+    awaitQuiet(board)
+    assertEquals(0, board.liveStopped)
     job.cancelAndJoin()
-    assertTrue(board.liveStarted)
     assertEquals(1, board.liveStopped)
   }
 
   @Test
-  fun aFlappingStreamFallsBackAfterThreeFailedConnections() = runBlocking {
+  fun aFlappingStreamIsPolledAfterThreeFailedConnections() = runBlocking {
     val board = LiveBoard()
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
     awaitStream(board, bus)
-    withTimeout(10_000) {
-      repeat(3) { index ->
-        bus.link(FLEET, "live", 1_700_000_000_000)
-        bus.link(FLEET, "reconnecting", 1_700_000_000_000)
-        awaitFailures(model, index + 1)
-      }
-      board.stopped.await()
+    repeat(3) { index ->
+      bus.link(FLEET, "live", 1_700_000_000_000)
+      bus.link(FLEET, "reconnecting", 1_700_000_000_000)
+      awaitFailures(model, index + 1)
     }
     withTimeout(5_000) { while (board.statusReads() < 4) delay(10) }
+    assertEquals(0, board.liveStopped)
     job.cancelAndJoin()
+  }
+
+  @Test
+  fun aRemovedPairingEndsThePollingOfADownStream() = runBlocking {
+    val board = LiveBoard()
+    val bus = LiveBus(8)
+    val model = model(board, bus)
+    val job = launch(Dispatchers.Default) { model.run() }
+    awaitStream(board, bus)
+    repeat(3) { index ->
+      bus.link(FLEET, "reconnecting", 1_700_000_000_000)
+      awaitFailures(model, index + 1)
+    }
+    withTimeout(5_000) { while (board.statusReads() < 3) delay(10) }
+    bus.link(FLEET, "unpaired", 0)
+    withTimeout(5_000) { job.join() }
+    assertTrue(model.state.value.unpaired)
     assertEquals(1, board.liveStopped)
+  }
+
+  @Test
+  fun aDroppedStreamRereadsTheOpenTasksWhenItIsBack() = runBlocking {
+    val board = LiveBoard()
+    val bus = LiveBus(8)
+    val model = model(board, bus)
+    model.select(Tab.Tasks)
+    val job = launch(Dispatchers.Default) { model.run() }
+    awaitStream(board, bus)
+    val before = board.calls.count { it == "GET /api/v1/tasks" }
+    bus.link(FLEET, "reconnecting", 1_700_000_000_000)
+    bus.link(FLEET, "live", 0)
+    withTimeout(5_000) {
+      while (board.calls.count { it == "GET /api/v1/tasks" } == before) delay(10)
+    }
+    job.cancelAndJoin()
+  }
+
+  @Test
+  fun aFailedFirstReadOfTheFeaturesStillOpensTheStream() = runBlocking {
+    val board = LiveBoard()
+    board.metaFails = 1
+    val bus = LiveBus(8)
+    val model = model(board, bus)
+    val job = launch(Dispatchers.Default) { model.run() }
+    awaitStream(board, bus)
+    assertTrue(board.liveStarted)
+    job.cancelAndJoin()
   }
 
   @Test
@@ -336,15 +396,14 @@ class FleetLiveTest {
   }
 
   @Test
-  fun aStoppedLinkFallsBackToThePoll() = runBlocking {
+  fun aStoppedStreamIsPolledAndStartedAgain() = runBlocking {
     val board = LiveBoard()
     val bus = LiveBus(8)
     val model = model(board, bus)
     val job = launch(Dispatchers.Default) { model.run() }
     awaitStream(board, bus)
     bus.link(FLEET, "stopped", 0)
-    withTimeout(10_000) { board.stopped.await() }
-    withTimeout(5_000) { while (board.statusReads() < 3) delay(10) }
+    withTimeout(5_000) { while (board.statusReads() < 3 || board.liveStarts < 2) delay(10) }
     job.cancelAndJoin()
     assertEquals(1, board.liveStopped)
   }

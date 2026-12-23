@@ -485,14 +485,20 @@ class ChatModel(
     pending = false
     restoreDraft()
     try {
+      val since = bus.stream(fleet)
       load()
-      if (mutableState.value.unpaired || mutableState.value.refused != null) return
+      if (ended()) return
       val supported = eventsSupported()
       if (mutableState.value.unpaired) return
       coroutineScope {
         launch { tick() }
         launch { saveDrafts() }
-        if (!supported) poll() else bus.events.filter { it.fleet == fleet }.collect(::reduce)
+        if (!supported) {
+          poll()
+        } else {
+          launch { bus.recover(fleet, since, pollMillis, ::ended, ::load) }
+          bus.events.filter { it.fleet == fleet }.collect(::reduce)
+        }
       }
     } finally {
       flushDraft()
@@ -792,6 +798,8 @@ class ChatModel(
     }
   }
 
+  private fun ended() = mutableState.value.unpaired || mutableState.value.refused != null
+
   private suspend fun tick() {
     while (true) {
       delay(1_000)
@@ -805,10 +813,9 @@ class ChatModel(
       try {
         client.features()
       } catch (error: BoardError) {
-        if (error == BoardError.Unpaired) {
-          mutableState.update { it.copy(unpaired = true, loading = false) }
-        }
-        emptySet()
+        if (error != BoardError.Unpaired) return true
+        mutableState.update { it.copy(unpaired = true, loading = false) }
+        return false
       }
     if ("history" in features) mutableState.update { it.copy(history = true) }
     val events = "events" in features

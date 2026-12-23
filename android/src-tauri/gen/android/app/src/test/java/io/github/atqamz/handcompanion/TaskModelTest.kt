@@ -302,6 +302,26 @@ class TaskModelTest {
   }
 
   @Test
+  fun anOutageIsNamedAndItsNoticeLeavesWithIt() = runBlocking {
+    var down = false
+    val board =
+      TaskBoard(
+        detailAnswer = {
+          if (down) throw BoardError.Unreachable
+          if (it == null) answer(detail()) else Raw(304, "")
+        }
+      )
+    val task = model(board)
+    task.load()
+    down = true
+    task.load()
+    assertEquals("Your host is not reachable.", task.state.value.notice)
+    down = false
+    task.load()
+    assertEquals(null, task.state.value.notice)
+  }
+
+  @Test
   fun aHintRereadsOnlyWhatThisTaskShows() = runBlocking {
     val board = TaskBoard()
     val task = model(board)

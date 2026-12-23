@@ -290,6 +290,7 @@ private const val SCREEN_MOVED = "The screen moved; nothing was sent."
 private const val SCREEN_DENIED = "The screen was denied."
 private const val LINK_SLOW_MILLIS = 5_000L
 private const val LIVE_FAILURES = 3
+private const val RESTART_LIMIT_MILLIS = 30_000L
 
 private data class Receipt(val notice: Notice, val entry: String)
 
@@ -332,19 +333,25 @@ class FleetModel(
 
   suspend fun run() {
     refresh()
-    if (state.value.unpaired) return
-    if (!eventsSupported()) return poll()
-    if (live()) poll()
+    while (!state.value.unpaired) {
+      val events = eventsSupported()
+      if (events == true) return live()
+      if (state.value.unpaired) return
+      bus.down(fleet)
+      if (events == false) return poll()
+      delay(pollMillis)
+      refresh()
+    }
   }
 
-  suspend fun poll(): Nothing {
-    while (true) {
+  suspend fun poll() {
+    while (!state.value.unpaired) {
       refresh()
       delay(pollMillis)
     }
   }
 
-  private suspend fun eventsSupported(): Boolean {
+  private suspend fun eventsSupported(): Boolean? {
     if (supported == true) return true
     val events =
       try {
@@ -353,29 +360,49 @@ class FleetModel(
         if (error == BoardError.Unpaired) {
           mutableState.update { it.copy(unpaired = true, band = null) }
         }
-        false
+        return null
       }
     if (events) supported = true
     return events
   }
 
-  private suspend fun live(): Boolean {
+  private suspend fun live() {
     liveFailures.value = 0
-    var fallback = false
     coroutineScope {
-      val stopped = CompletableDeferred<Unit>()
+      val ended = CompletableDeferred<Unit>()
+      var polling: Job? = null
+      var restart: Job? = null
+      var restartMillis = pollMillis
+      var dropped = false
+      fun fallBack() {
+        if (polling?.isActive == true) return
+        slow?.cancel()
+        polling = launch {
+          poll()
+          ended.complete(Unit)
+        }
+      }
       val links = launch {
         bus.links.filter { it.fleet == fleet }.collect { link ->
           when (link.state) {
             "live" -> {
               slow?.cancel()
+              polling?.cancel()
+              restart?.cancel()
+              restartMillis = pollMillis
               mutableState.update {
                 if (it.band?.live == true) it.copy(band = null, reachable = true)
                 else it.copy(reachable = true)
               }
+              if (dropped) {
+                dropped = false
+                launch { reloadTasks() }
+              }
             }
             "reconnecting" -> {
+              dropped = true
               val count = liveFailures.updateAndGet { it + 1 }
+              if (polling?.isActive == true) return@collect
               mutableState.update {
                 it.copy(band = Band("Reconnecting…", retry = false, live = true))
               }
@@ -399,13 +426,22 @@ class FleetModel(
                     )
                 }
               }
-              if (count >= LIVE_FAILURES) stopped.complete(Unit)
+              if (count >= LIVE_FAILURES) fallBack()
             }
             "unpaired" -> {
               mutableState.update { it.copy(unpaired = true, band = null) }
-              stopped.complete(Unit)
+              ended.complete(Unit)
             }
-            "stopped" -> stopped.complete(Unit)
+            "stopped" -> {
+              dropped = true
+              fallBack()
+              restart?.cancel()
+              restart = launch {
+                delay(restartMillis)
+                restartMillis = (restartMillis * 2).coerceAtMost(RESTART_LIMIT_MILLIS)
+                withContext(Dispatchers.IO) { startLive(fleet) }
+              }
+            }
           }
         }
       }
@@ -419,18 +455,18 @@ class FleetModel(
       }
       try {
         withContext(Dispatchers.IO) { startLive(fleet) }
-        stopped.await()
-        fallback = !state.value.unpaired
+        ended.await()
       } finally {
         links.cancel()
         events.cancel()
+        polling?.cancel()
+        restart?.cancel()
         slow?.cancel()
         slow = null
         withContext(NonCancellable + Dispatchers.IO) { stopLive() }
         bus.reset()
       }
     }
-    return fallback
   }
 
   internal suspend fun reduce(event: LiveEvent) {
