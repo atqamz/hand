@@ -338,8 +338,10 @@ keyed by fleet and name, fetches two at a time and keeps nothing for a failure; 
 held is drawn in the first frame, so scrolling back does not flash. A picture is drawn at most 280
 dp wide and 240 dp high. A file that is not an image, a `missing` shot, a picture still loading and
 one that failed ("could not load, tap to retry", which fetches again) are cards at the same place.
-A file is not opened or saved yet. Nothing here ran against a real Board or a phone: the JVM tests
-fake the file source.
+Tapping a drawn picture or a file's card opens `inbox/<name>` in the document viewer
+(`ThreadTarget.Doc`), like a supervisor's picture; a `missing` shot and one still loading do not
+open. A file the viewer cannot show says so with its kind and size, and no file is saved or shared
+yet. Nothing here ran against a real Board or a phone: the JVM tests fake the file source.
 
 The composer attaches. **Attach** opens a menu of **Photos** (the system photo picker,
 `PickMultipleVisualMedia`, images only; on phones without the system photo picker AndroidX falls back to a document picker), **Camera** (`TakePicture` into a `FileProvider` URI over
