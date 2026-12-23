@@ -5,12 +5,15 @@ package cli_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,8 +26,22 @@ import (
 const (
 	limitShow = "--user show -p FragmentPath -p DropInPaths --value hand-workers.slice\n"
 	limitSet  = "--user set-property --runtime hand-workers.slice "
-	limitBoth = limitSet + "MemoryMax=80% MemorySwapMax=12.5%\n"
+	limitMax  = "MemoryMax=13743895344"
+	limitSwap = "MemorySwapMax=2147483648"
+	limitBoth = limitSet + limitMax + " " + limitSwap + "\n"
 )
+
+func sixteenGiB(info *syscall.Sysinfo_t) error {
+	info.Totalram, info.Unit = 1<<22, 1<<12
+	return nil
+}
+
+func fakeTotal(t *testing.T, read func(*syscall.Sysinfo_t) error) {
+	t.Helper()
+	old := *cli.Sysinfo
+	t.Cleanup(func() { *cli.Sysinfo = old })
+	*cli.Sysinfo = read
+}
 
 func shellTools(t *testing.T) *strings.Replacer {
 	t.Helper()
@@ -70,7 +87,7 @@ func newFakeSlice(t *testing.T, show, set string, settings map[string]string) fa
 		show = `echo; for f in ` + drop + `/*.conf; do [ -e "$f" ] && printf '%s ' "$f"; done; echo`
 	}
 	if set == "" {
-		set = `echo 'MemoryMax=80.00%' > ` + drop + `/50-hand.conf; echo 'MemorySwapMax=12.50%' >> ` + drop + `/50-hand.conf`
+		set = `echo ` + limitMax + ` > ` + drop + `/50-hand.conf; echo ` + limitSwap + ` >> ` + drop + `/50-hand.conf`
 	}
 	script := shellTools(t).Replace(`printf '%s\n' "$*" >> ` + s.asked + "\ncase \"$*\" in\n*' show '*) " + show + " ;;\n*) " + set + " ;;\nesac")
 	bin, runtimeDir := userManagerTools(t, map[string]string{"systemctl": script})
@@ -92,16 +109,16 @@ func TestTheWorkersLimitSetsOnlyWhatNobodySet(t *testing.T) {
 	oldWait := *cli.GroupWait
 	t.Cleanup(func() { *cli.GroupWait = oldWait })
 	for _, tc := range []struct {
-		name, show, set, calls, fails   string
-		settings                        map[string]string
-		wait                            time.Duration
-		noController, outside, held, no bool
+		name, show, set, calls, fails            string
+		settings                                 map[string]string
+		wait                                     time.Duration
+		noController, outside, held, no, noTotal bool
 	}{
 		{name: "nothing is set", calls: limitShow + limitBoth},
-		{name: "a higher limit of the user", settings: map[string]string{"override.conf": "MemoryMax=64G"}, calls: limitShow + limitSet + "MemorySwapMax=12.5%\n"},
-		{name: "a swap limit of the user", settings: map[string]string{"50-MemorySwapMaxScale.conf": "MemorySwapMax=50.00%"}, calls: limitShow + limitSet + "MemoryMax=80%\n"},
+		{name: "a higher limit of the user", settings: map[string]string{"override.conf": "MemoryMax=64G"}, calls: limitShow + limitSet + limitSwap + "\n"},
+		{name: "a swap limit of the user", settings: map[string]string{"50-MemorySwapMaxScale.conf": "MemorySwapMax=50.00%"}, calls: limitShow + limitSet + limitMax + "\n"},
 		{name: "no limit on purpose", settings: map[string]string{"50-MemoryMax.conf": "MemoryMax=infinity", "50-MemorySwapMax.conf": "MemorySwapMax=infinity"}, calls: limitShow},
-		{name: "already set", settings: map[string]string{"50-hand.conf": "MemoryMax=80.00%\nMemorySwapMax=12.50%"}, calls: limitShow},
+		{name: "already set", settings: map[string]string{"50-hand.conf": limitMax + "\n" + limitSwap}, calls: limitShow},
 		{name: "a setting that cannot be read", show: "echo; echo /nonexistent/x.conf", calls: limitShow, fails: "no such file"},
 		{name: "systemd refuses the question", show: "echo 'Access denied' >&2; exit 1", calls: limitShow, fails: "Access denied"},
 		{name: "systemd refuses the value", set: "echo 'Access denied' >&2; exit 1", calls: limitShow + limitBoth, fails: "Access denied"},
@@ -110,10 +127,15 @@ func TestTheWorkersLimitSetsOnlyWhatNobodySet(t *testing.T) {
 		{name: "no memory controller or cgroup v1", noController: true},
 		{name: "outside a worker's group", outside: true},
 		{name: "no user session", no: true},
+		{name: "the total memory cannot be read", noTotal: true, fails: "read the total memory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newFakeSlice(t, tc.show, tc.set, tc.settings)
 			own := inWorkerGroup(t, s.dir)
+			fakeTotal(t, sixteenGiB)
+			if tc.noTotal {
+				fakeTotal(t, func(*syscall.Sysinfo_t) error { return syscall.EPERM })
+			}
 			if tc.outside {
 				put(t, own, "0::/a/app.slice/run-p1-i2.scope\n")
 			}
@@ -161,6 +183,7 @@ func TestStartsAtTheSameMomentSetTheLimitOnce(t *testing.T) {
 	script := groupFile(filepath.Join(bin, "systemctl"))
 	put(t, filepath.Join(bin, "systemctl"), strings.Replace(script, "*' show '*) ", "*' show '*) "+shellTools(t).Replace("SLEEP 0.05; "), 1))
 	inWorkerGroup(t, s.dir)
+	fakeTotal(t, sixteenGiB)
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Go(func() {
@@ -203,7 +226,8 @@ func TestAWorkerThatStartsSetsTheLimitAndStartsWithoutIt(t *testing.T) {
 		if err := cmd.Run(); !errors.As(err, &exited) || exited.ExitCode() != 7 {
 			t.Fatalf("%s: exit = %v, want 7; %s", tc.name, err, warned.String())
 		}
-		if got := groupFile(s.asked); got != limitShow+limitBoth {
+		set := regexp.QuoteMeta(limitShow+limitSet) + `MemoryMax=\d+ MemorySwapMax=\d+\n$`
+		if got := groupFile(s.asked); !regexp.MustCompile("^" + set).MatchString(got) {
 			t.Fatalf("%s: systemctl calls:\n%s", tc.name, got)
 		}
 		if strings.Contains(warned.String(), "memory limit") != (tc.warns != "") || !strings.Contains(warned.String(), tc.warns) {
@@ -223,6 +247,7 @@ func TestDoctorSaysTheMemoryLimitOrWhyThereIsNone(t *testing.T) {
 		{name: "in force", max: "26425307136", swap: "4128952320", row: `ok,"all workers together: memory 24.6 GiB, swap 3.8 GiB"`},
 		{name: "no swap limit", max: "26425307136", row: `ok,"all workers together: memory 24.6 GiB, swap no limit"`},
 		{name: "the user's no limit", setting: "MemoryMax=infinity", row: `info,"none: the settings of hand-workers.slice say no limit"`},
+		{name: "the user's no limit beside a swap limit", setting: "MemoryMax=infinity", swap: "4128952320", row: `info,"none: the settings of hand-workers.slice say no limit, swap is limited to 3.8 GiB"`},
 		{name: "no worker yet", row: `info,"none yet: Hand sets it when a worker starts"`},
 		{name: "no memory controller", controllers: "cpu pids", row: `info,"none: the systemd user session has no memory controller"`},
 		{name: "cgroup v1", controllers: "-", row: `info,"none: no cgroup v2"`},
@@ -347,16 +372,41 @@ func TestTheWatcherMarksOnlyTheCommandsOfAWorker(t *testing.T) {
 	p.add(t, other, 201, 0, "bash", "200")
 	p.add(t, server, 300, tty, "claude", "200")
 	p.add(t, group(sweepFleet, 3, 300), 301, 0, "bash", "200")
+	agents := []struct {
+		id         int64
+		pid        int
+		harness    string
+		childAfter string
+	}{
+		{5, 500, "codex", "500"},
+		{6, 600, "opencode", "200"},
+		{7, 700, "a-harness-of-tomorrow", "200"},
+	}
+	for _, m := range agents {
+		at := group(sweepFleet, m.id, m.pid)
+		p.add(t, at, m.pid, tty, "agent", "200")
+		p.add(t, at, m.pid+1, 0, "serve", "200")
+		put(t, filepath.Join(at, "cgroup.procs"), fmt.Sprintf("%d\n%d\n", m.pid, m.pid+1))
+	}
 	put(t, filepath.Join(mine, "cgroup.procs"), "100\n101\n102\n103\n104\n105\n130\n999\n")
 	put(t, filepath.Join(other, "cgroup.procs"), "200\n201\n")
 	put(t, filepath.Join(group(sweepFleet, 3, 300), "cgroup.procs"), "300\n301\n")
 	old := *cli.ProcRoot
 	t.Cleanup(func() { *cli.ProcRoot = old })
 	*cli.ProcRoot = p.dir
-	attempt := func(id int64, pid int) state.Attempt {
-		return state.Attempt{ID: id, Terminal: state.Terminal{PID: pid, StartMarker: "7"}}
+	attempt := func(id int64, pid int, harness string) state.Attempt {
+		return state.Attempt{ID: id, Harness: harness, Terminal: state.Terminal{PID: pid, StartMarker: "7"}}
 	}
-	cli.MarkWorkerCommands(sweepFleet, []state.Attempt{attempt(1, 100), attempt(2, 200), attempt(3, 300), attempt(4, 0)})
+	attempts := []state.Attempt{attempt(1, 100, "claude"), attempt(2, 200, "claude"), attempt(3, 300, "claude"), attempt(4, 0, "claude")}
+	for _, m := range agents {
+		attempts = append(attempts, attempt(m.id, m.pid, m.harness))
+	}
+	cli.MarkWorkerCommands(sweepFleet, attempts)
+	for _, m := range agents {
+		if got := groupFile(filepath.Join(p.dir, strconv.Itoa(m.pid+1), "oom_score_adj")); got != m.childAfter {
+			t.Errorf("the child without a terminal of a %s worker has score %s, want %s", m.harness, got, m.childAfter)
+		}
+	}
 	for _, pid := range []int{130, 200, 201, 300, 301} {
 		if got := groupFile(filepath.Join(p.dir, strconv.Itoa(pid), "oom_score_adj")); got != "200" {
 			t.Errorf("pid %d outside the groups of this fleet has score %s", pid, got)

@@ -11,13 +11,23 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/luvus"
 )
 
-var workerLimit = []string{"MemoryMax=80%", "MemorySwapMax=12.5%"}
+var sysinfo = syscall.Sysinfo
+
+func workerLimit() ([]string, error) {
+	var info syscall.Sysinfo_t
+	if err := sysinfo(&info); err != nil {
+		return nil, fmt.Errorf("read the total memory: %w", err)
+	}
+	total := uint64(info.Totalram) * uint64(info.Unit)
+	return []string{fmt.Sprintf("MemoryMax=%d", total/5*4), fmt.Sprintf("MemorySwapMax=%d", total/8)}, nil
+}
 
 func workerGroup(cgroup []byte) (string, bool) {
 	for _, line := range strings.Split(string(cgroup), "\n") {
@@ -46,6 +56,10 @@ func limitWorkers(ctx context.Context, env []string) error {
 	} else if err != nil {
 		return err
 	}
+	limit, err := workerLimit()
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, groupWait)
 	defer cancel()
 	lock, err := os.OpenFile(filepath.Join(envValue(env, "XDG_RUNTIME_DIR"), "hand-workers.lock"), os.O_CREATE|os.O_RDWR, 0o600)
@@ -71,7 +85,7 @@ func limitWorkers(ctx context.Context, env []string) error {
 		return err
 	}
 	args := []string{"set-property", "--runtime", workerSlice}
-	for _, property := range workerLimit {
+	for _, property := range limit {
 		if name, _, _ := strings.Cut(property, "="); !set[name] {
 			args = append(args, property)
 		}
@@ -143,8 +157,12 @@ func (r *runner) memoryLimit(ctx context.Context) (level, note string) {
 	if err != nil {
 		return unknown(err)
 	}
+	note = "none yet: Hand sets it when a worker starts"
 	if set["MemoryMax"] {
-		return "info", "none: the settings of " + workerSlice + " say no limit"
+		note = "none: the settings of " + workerSlice + " say no limit"
 	}
-	return "info", "none yet: Hand sets it when a worker starts"
+	if swap := size["MemorySwapMax"]; swap != "no limit" {
+		note += ", swap is limited to " + swap
+	}
+	return "info", note
 }

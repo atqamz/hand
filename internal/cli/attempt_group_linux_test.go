@@ -215,9 +215,10 @@ func TestEndingAGroupEndsOnlyTheOneOfThisAttempt(t *testing.T) {
 	t.Cleanup(func() { *cli.OwnCgroup = oldOwn })
 	for _, tc := range []struct {
 		name, group, inside, answer string
-		ends, warns                 bool
+		ends, warns, gone           bool
 	}{
 		{name: "the group of the attempt", group: "hand-workers.slice/" + unit, ends: true},
+		{name: "a group that already has no folder", group: "hand-workers.slice/" + unit, gone: true},
 		{name: "no such unit", group: ""},
 		{name: "another attempt", group: "hand-workers.slice/" + groupUnit(sweepFleet, 13, 4242, "998877")},
 		{name: "an earlier process of the attempt", group: "hand-workers.slice/" + groupUnit(sweepFleet, 12, 4242, "1")},
@@ -239,7 +240,9 @@ func TestEndingAGroupEndsOnlyTheOneOfThisAttempt(t *testing.T) {
 			dir := ""
 			if tc.group != "" {
 				dir = g.base + "/" + tc.group
-				g.group(t, tc.group)
+				if !tc.gone {
+					g.group(t, tc.group)
+				}
 			}
 			if err := os.WriteFile(filepath.Join(g.bin, "systemctl.answer"), []byte(dir+"\n"), 0o600); err != nil {
 				t.Fatal(err)

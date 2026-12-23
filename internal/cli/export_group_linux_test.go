@@ -18,6 +18,7 @@ var (
 	EnterGroup         = enterWorkerGroup
 	LimitWorkers       = limitWorkers
 	MarkWorkerCommands = markWorkerCommands
+	Sysinfo            = &sysinfo
 )
 
 func init() {

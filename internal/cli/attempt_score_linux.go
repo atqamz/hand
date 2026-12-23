@@ -43,7 +43,7 @@ func scoreCommand() {
 
 func markWorkerCommands(fleetID string, attempts []state.Attempt) {
 	for _, a := range attempts {
-		if a.PID <= 0 {
+		if a.PID <= 0 || a.Harness != "claude" && a.Harness != "codex" {
 			continue
 		}
 		own, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(a.PID), "cgroup"))
