@@ -203,16 +203,16 @@ private fun DocState.focus(at: Int): DocState {
   return copy(find = find.copy(at = at), jump = DocJump(find.hits[at], (jump?.id ?: 0) + 1))
 }
 
-private fun fileProblem(error: BoardError): String =
+private fun fileProblem(error: BoardError, again: String = "Retry"): String =
   when (error) {
     BoardError.TimedOut,
     BoardError.Lost,
     BoardError.Unreachable,
     BoardError.BoardNotRunning,
     BoardError.NoHost,
-    BoardError.Busy -> "${historyProblem(error)} Check the host, then Retry."
+    BoardError.Busy -> "${historyProblem(error)} Check the host, then $again."
     BoardError.TooLarge -> "It is too large to read here. Open it on the host."
-    is BoardError.NotFound -> "There is no file at this path now. Go back, or Retry later."
+    is BoardError.NotFound -> "There is no file at this path now. Go back, or $again later."
     else -> historyProblem(error)
   }
 
@@ -529,7 +529,7 @@ class DocModel(
         try {
           opening(AudioPlayer::release, again)
         } catch (failed: IOException) {
-          val cause = (failed as? FileFailed)?.let { " " + fileProblem(it.error) }.orEmpty()
+          val cause = (failed as? FileFailed)?.let { " " + fileProblem(it.error, "press Play") }.orEmpty()
           mutableState.update {
             if (mine != generation.get()) it
             else if ((failed as? FileFailed)?.error == BoardError.Unpaired) it.copy(unpaired = true)

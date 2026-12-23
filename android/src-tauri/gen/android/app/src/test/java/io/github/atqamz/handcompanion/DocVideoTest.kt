@@ -158,7 +158,7 @@ class DocVideoTest {
     videos.failure = FileFailed(BoardError.NotFound(null))
     model.start()
     assertEquals(
-      "The video could not be played. There is no file at this path now. Go back, or Retry later.",
+      "The video could not be played. There is no file at this path now. Go back, or press Play later.",
       model.state.value.audio!!.error
     )
   }
