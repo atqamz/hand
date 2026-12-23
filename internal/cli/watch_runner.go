@@ -42,6 +42,8 @@ func (w *watcher) silentRunners(ctx context.Context) error {
 			if raised {
 				w.say(text)
 				w.send(ctx, state.RunnerSilentAlert, "runner:"+rn.Runner.Name, text)
+			} else if w.r.env.Now().Round(0).Before(now) {
+				continue
 			}
 		} else {
 			w.say(text)
