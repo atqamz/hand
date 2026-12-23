@@ -273,17 +273,24 @@ func TestWatchSaysOnceThatAnUnreadablePolicyFallsBackToTheDesktopNotifier(t *tes
 }
 
 func TestWatchIsNotBlockedByASlowNotifier(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("desktop notifications are Unix-only")
+	}
 	fx := newAttemptFixture(t)
-	fakebin.Install(t, fx.h.vars["PATH"], notifierName(), "fake", map[string]string{"sleep": "5s"})
+	dir := t.TempDir()
+	log, gate := filepath.Join(dir, "notify.log"), filepath.Join(dir, "release")
+	fakebin.Install(t, fx.h.vars["PATH"], notifierName(), "fake", map[string]string{"on --help": "", "gate": gate, "log": log})
 	fx.start()
 	stop := startWatch(t, fx)
 	defer stop()
 	publishBlocked(fx, "2", "claude")
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
-	start := time.Now()
 	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
-	if time.Since(start) > 3*time.Second {
-		t.Fatalf("quiet recorded after %s behind a slow notifier", time.Since(start))
+	writeFiles(t, dir, map[string]string{"release": ""})
+	stop()
+	got, _ := os.ReadFile(log)
+	if !strings.Contains(string(got), "a1 blocked") {
+		t.Fatalf("the watcher waited for a notifier until its timeout: %q", got)
 	}
 }
 
