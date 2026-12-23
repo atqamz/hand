@@ -94,6 +94,11 @@ class HandActivityWiringTest {
   }
 
   @Test
+  fun theFleetClearsItsSettledAlertsFromThePhonesList() {
+    assertTrue(body(activity, "private fun fleetModel(").contains("tray = Notifier.tray(applicationContext)"))
+  }
+
+  @Test
   fun theSkillsReadStartsInTheModelsScopeSoARotationCannotCancelIt() {
     val skills = body(activity, "private fun Skills(")
     assertTrue(skills.contains("model.reload()"))

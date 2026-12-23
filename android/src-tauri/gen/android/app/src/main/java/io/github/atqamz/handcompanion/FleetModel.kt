@@ -312,7 +312,8 @@ class FleetModel(
   private val errorMillis: Long = ERROR_MILLIS,
   private val warnMillis: Long = WARN_MILLIS,
   private val stopArmMillis: Long = STOP_ARM_MILLIS,
-  private val slowMillis: Long = LINK_SLOW_MILLIS
+  private val slowMillis: Long = LINK_SLOW_MILLIS,
+  private val tray: Tray = NoTray
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(FleetState(name = name))
   val state: StateFlow<FleetState> = mutableState
@@ -327,6 +328,7 @@ class FleetModel(
   private var clockOffset: Long = 0
   internal val liveFailures = MutableStateFlow(0)
   private val noteTokens = AtomicLong(0)
+  private val settling = Settling(fleet)
 
   suspend fun run() {
     refresh()
@@ -460,6 +462,7 @@ class FleetModel(
         val known = state.value.name ?: fleet
         mutableState.update { it.filled(status, known) }
         arm()
+        settle()
       }
       "touched" -> if ("tasks" in topics(event.json)) reloadTasks()
       "resync" -> {
@@ -856,6 +859,23 @@ class FleetModel(
     return notice
   }
 
+  private suspend fun settle() {
+    val shown = settling.open(tray.shown())
+    if (shown.isEmpty()) return
+    var gone = settledNow(shown) ?: return
+    if (gone.any { !it.startsWith("$fleet/d") }) gone = gone.intersect(settledNow(shown) ?: return)
+    val still = tray.shown()
+    gone.filter { still[it] == shown[it] }.forEach(tray::remove)
+  }
+
+  private suspend fun settledNow(shown: Map<String, Long>): Set<String>? =
+    try {
+      val status = client.read("status", Status.serializer()).data
+      settling.settled(shown, status.needs, status.supervisor?.status == "running")
+    } catch (_: BoardError) {
+      null
+    }
+
   suspend fun refresh() =
     lock.withLock {
       val now = clock()
@@ -882,6 +902,7 @@ class FleetModel(
           else -> mutableState.update { it.copy(band = Band("The Board's answer could not be read.")) }
         }
       }
+      if (answered) settle()
       if (answered && mutableState.value.tab == Tab.Tasks && !tasksLock.isLocked) loadTasks()
     }
 }
