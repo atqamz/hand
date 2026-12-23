@@ -1287,7 +1287,7 @@ func cmdAttemptList(r *runner, args []string) error {
 			rows = append(rows, []string{state.AttemptRef(a.ID), state.TaskRef(a.TaskID), a.Harness, a.Model, a.Status})
 		}
 		var d toon.Doc
-		if unknown != "" {
+		if unknown != "" && slices.ContainsFunc(as, liveHere) {
 			d.Field("live", unknown)
 		}
 		d.Rows("attempts", []string{"id", "task", "harness", "model", "status"}, rows)
@@ -1320,7 +1320,7 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("model_note", note)
 		}
 		d.Field("status", a.Status)
-		if unknown != "" {
+		if unknown != "" && liveHere(a) {
 			d.Field("live", unknown)
 		}
 		d.Field("created_at", a.CreatedAt)

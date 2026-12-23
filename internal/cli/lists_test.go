@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,7 @@ func TestListsStartNoLuvusServerAndSayTheLiveStateIsNotKnown(t *testing.T) {
 		{[]string{"attempt", "list"}, "a1,t1,claude,sonnet,running", nil, nil},
 		{[]string{"attempt", "show", "a1"}, "status: running", []string{"pane:", "agent:"}, []string{"pane:", "agent:"}},
 		{[]string{"supervisor", "show"}, "status: running", []string{"pane:", "agent:"}, []string{"pane:", "agent:", "revision:"}},
+		{[]string{"attempt", "read", "a1"}, "attempt: a1", []string{"revision:"}, []string{"revision:"}},
 	} {
 		fx.h.vars["HAND_LUVUS_SOCKET"] = filepath.Join(t.TempDir(), "absent.sock")
 		out := fx.h.ok(tc.args...)
@@ -45,4 +47,37 @@ func TestListsStartNoLuvusServerAndSayTheLiveStateIsNotKnown(t *testing.T) {
 			t.Fatalf("%v with a server = %s", tc.args, out)
 		}
 	}
+
+	fx.h.vars["HAND_LUVUS_SOCKET"] = filepath.Join(t.TempDir(), "absent.sock")
+	db, err := sql.Open("sqlite", filepath.Join(fx.h.home, "hand.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	set := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	quiet := func(rows map[string]string) {
+		t.Helper()
+		for command, row := range rows {
+			out := fx.h.ok(strings.Fields(command)...)
+			has(t, command, out, row)
+			if strings.Contains(out, "not known") {
+				t.Fatalf("%s with nothing unknown = %s", command, out)
+			}
+		}
+	}
+	set(`UPDATE attempt SET runner_id = 9`)
+	quiet(map[string]string{"attempt list": "a1,t1,claude,sonnet,running", "attempt show a1": "runner: removed"})
+	set(`UPDATE attempt SET runner_id = 0, status = 'exited', screen = 'last words'`)
+	set(`UPDATE supervisor SET status = 'stopped'`)
+	quiet(map[string]string{
+		"attempt list":    "a1,t1,claude,sonnet,exited",
+		"attempt show a1": "status: exited",
+		"attempt read a1": "last words",
+		"supervisor show": "status: stopped",
+	})
 }

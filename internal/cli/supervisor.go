@@ -984,7 +984,7 @@ func cmdSupervisorShow(r *runner, args []string) error {
 			d.Field("model_note", note)
 		}
 		d.Field("status", sup.Status)
-		if unknown != "" {
+		if unknown != "" && sup.Live() {
 			d.Field("live", unknown)
 		}
 		if sup.Reason != "" {

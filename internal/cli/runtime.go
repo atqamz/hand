@@ -194,6 +194,8 @@ func (r *runner) withView(fn func(ctx context.Context, st *state.Store, c luvus.
 	return fn(ctx, st, c, unknown)
 }
 
+func liveHere(a state.Attempt) bool { return a.Live() && a.RunnerID == 0 }
+
 func (r *runner) sync(ctx context.Context, st *state.Store, c luvus.Client, caps luvus.Capabilities) error {
 	live, err := st.LiveAttempts(ctx)
 	if err != nil {
