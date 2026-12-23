@@ -48,6 +48,19 @@ object Notifier {
     context.getSystemService(NotificationManager::class.java).cancel(tag, NOTICE_ID)
   }
 
+  fun tray(context: Context): Tray =
+    object : Tray {
+      override fun shown() =
+        context
+          .getSystemService(NotificationManager::class.java)
+          .activeNotifications
+          .filter { it.id == NOTICE_ID }
+          .mapNotNull { posted -> posted.tag?.let { it to posted.postTime } }
+          .toMap()
+
+      override fun remove(tag: String) = cancel(context, tag)
+    }
+
   private fun notification(context: Context, spec: NoticeSpec): Notification {
     val hidden =
       NotificationCompat.Builder(context, spec.channel)

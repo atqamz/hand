@@ -164,7 +164,8 @@ class HandActivity : ComponentActivity() {
             id,
             model.state.value.rows.firstOrNull { it.id == id }?.name,
             CoreTransport,
-            { model.state.value.hostOf(id)?.name }
+            { model.state.value.hostOf(id)?.name },
+            tray = Notifier.tray(applicationContext)
           )
         }
       }
