@@ -17,4 +17,4 @@ The maintainer's own commits are signed with a GPG key, which is a different thi
 
 ## Review
 
-CI must pass on Linux, macOS and Windows. A pull request from a fork waits for the maintainer to approve its CI run.
+CI must pass. A pull request runs the tests on Linux, and on macOS and Windows only when it changes a system-specific file (the `system` case of [`detect-changes.sh`](.github/scripts/detect-changes.sh)); every push to `main` runs all three. A pull request from a fork waits for the maintainer to approve its CI run.
