@@ -14,10 +14,11 @@ import (
 const stuckWakeAfter = 5 * time.Minute
 
 const (
-	notAtPrompt     = "supervisor is not at a prompt"
-	terminalChanged = "supervisor terminal changed"
-	deliveryBusy    = "another delivery is running"
-	noteNotTyped    = "the resume note was not typed: "
+	notAtPrompt       = "supervisor is not at a prompt"
+	terminalChanged   = "supervisor terminal changed"
+	terminalUnchecked = " terminal check failed: "
+	deliveryBusy      = "another delivery is running"
+	noteNotTyped      = "the resume note was not typed: "
 )
 
 type stuckWake struct {
@@ -38,7 +39,7 @@ func (w *watcher) refusedWake(ctx context.Context, c luvus.Client, why string) e
 	if why == deliveryBusy {
 		return nil
 	}
-	if why != notAtPrompt && why != terminalChanged && !strings.HasPrefix(why, "luvus refused ") && !strings.HasPrefix(why, noteNotTyped) {
+	if why != notAtPrompt && why != terminalChanged && !strings.Contains(why, terminalUnchecked) && !strings.HasPrefix(why, "luvus refused ") && !strings.HasPrefix(why, noteNotTyped) {
 		w.stuck = stuckWake{}
 		return nil
 	}
@@ -46,13 +47,16 @@ func (w *watcher) refusedWake(ctx context.Context, c luvus.Client, why string) e
 	if err != nil || !ok {
 		return err
 	}
-	ag, err := c.Explain(ctx, sup.PaneID)
-	if err != nil {
-		return nil
-	}
-	if ag.Status != "idle" && ag.Status != "done" {
-		w.stuck = stuckWake{}
-		return nil
+	unchecked := strings.Contains(why, terminalUnchecked)
+	if !unchecked {
+		ag, err := c.Explain(ctx, sup.PaneID)
+		if err != nil {
+			return nil
+		}
+		if ag.Status != "idle" && ag.Status != "done" {
+			w.stuck = stuckWake{}
+			return nil
+		}
 	}
 	at, err := waitingWake(ctx, w.st, sup.WakeCursor)
 	if err != nil || at == "" {
@@ -68,6 +72,10 @@ func (w *watcher) refusedWake(ctx context.Context, c luvus.Client, why string) e
 	cmd := w.r.env.command()
 	text := "supervisor " + state.SupervisorRef(sup.ID) + " is idle but has not taken a wake that waits since " + board.Since(at, time.Local, now) +
 		": look at `" + cmd + " attach supervisor`, clear any screen or typed text there, and check `" + cmd + " doctor`"
+	if unchecked {
+		text = "Luvus cannot check the terminal of supervisor " + state.SupervisorRef(sup.ID) + ", so a wake waits since " + board.Since(at, time.Local, now) +
+			": look at `" + cmd + " attach supervisor`, or stop and resume the supervisor"
+	}
 	if !w.notify {
 		w.say(text)
 		w.stuck.raised = true

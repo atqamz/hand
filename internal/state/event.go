@@ -17,9 +17,9 @@ const ofAttempt = `task_id IS (SELECT task_id FROM attempt WHERE id = ?)`
 
 const (
 	memoryNotedQuery   = `SELECT kind, substr(detail, ?) FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.memory', 'attempt.switched') AND detail LIKE ? ORDER BY seq DESC LIMIT 1`
-	checkNotedQuery    = `SELECT kind, substr(detail, ?) FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.unchecked', 'attempt.checked') AND detail LIKE ? ORDER BY seq DESC LIMIT 1`
+	checkNotedQuery    = `SELECT kind, at, substr(detail, ?) FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.unchecked', 'attempt.unreadable', 'attempt.checked') AND detail LIKE ? ORDER BY seq DESC LIMIT 1`
 	contextMarksQuery  = `SELECT kind, substr(detail, ?) FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.context', 'attempt.context_unknown') AND detail LIKE ?`
-	attemptBeforeQuery = `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE ` + ofAttempt + ` AND kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown', 'attempt.turn_started', 'attempt.memory', 'attempt.unchecked', 'attempt.checked') AND (detail = ? OR detail LIKE ?) AND seq < ? ORDER BY seq DESC LIMIT 1`
+	attemptBeforeQuery = `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE ` + ofAttempt + ` AND kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown', 'attempt.turn_started', 'attempt.memory', 'attempt.unchecked', 'attempt.unreadable', 'attempt.checked') AND (detail = ? OR detail LIKE ?) AND seq < ? ORDER BY seq DESC LIMIT 1`
 	turnStartQuery     = `SELECT at, kind FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.running', 'attempt.quiet', 'attempt.idle', 'attempt.blocked', 'attempt.limited', 'attempt.sent', 'attempt.keys', 'attempt.long') AND detail LIKE ? ORDER BY seq DESC`
 	touchedCountQuery  = `SELECT count(DISTINCT task_id) FROM event NOT INDEXED WHERE seq > ?`
 	touchedQuery       = `SELECT task_id FROM event NOT INDEXED WHERE seq > ? AND task_id IS NOT NULL GROUP BY task_id ORDER BY max(seq) DESC LIMIT ?`
@@ -340,7 +340,7 @@ func (s *Store) TouchedAfter(ctx context.Context, after int64, limit int) ([]int
 	return ids, total, rows.Err()
 }
 
-var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired", "report.due", "limit.reset", "order.failed"}
+var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired", "report.due", "limit.reset", "order.failed", "attempt.unreadable"}
 
 func (s *Store) NewestEventsAfter(ctx context.Context, after int64, first []string, limit int) ([]Event, int, int, error) {
 	if limit < 1 {
@@ -380,7 +380,7 @@ func (s *Store) EventsAfter(ctx context.Context, after int64, kinds []string, li
 }
 
 const staleWake = ` AND NOT EXISTS (SELECT 1 FROM attempt a WHERE event.kind LIKE 'attempt.%' AND event.detail LIKE 'a%' AND a.id = CAST(substr(event.detail, 2) AS INTEGER) AND (
-	(event.kind = 'attempt.blocked' OR event.kind = 'attempt.quiet' AND event.detail NOT LIKE 'a%: api error: %') AND a.status NOT IN ('launching', 'running')
+	(event.kind IN ('attempt.blocked', 'attempt.unreadable') OR event.kind = 'attempt.quiet' AND event.detail NOT LIKE 'a%: api error: %') AND a.status NOT IN ('launching', 'running')
 	OR event.kind IN ('attempt.limited', 'attempt.quiet') AND (a.status = 'stopped' OR a.cleaned_at != '')
 	OR event.kind IN ('attempt.exited', 'attempt.interrupted', 'attempt.failed') AND a.cleaned_at != ''))`
 

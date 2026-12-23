@@ -837,6 +837,9 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		}
 	}
 	delete(w.blockedPending, a.ID)
+	if status == "working" {
+		delete(w.unread, a.ID)
+	}
 	t := w.turns[a.ID]
 	switch {
 	case status != "working":

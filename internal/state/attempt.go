@@ -482,27 +482,48 @@ func (s *Store) NoteAttempt(ctx context.Context, id int64, kind, detail string) 
 	})
 }
 
-func (s *Store) AttemptCheck(ctx context.Context, id int64) (string, error) {
+const unreadableAfter = 5 * time.Minute
+
+func (s *Store) attemptCheck(ctx context.Context, id int64) (kind, at, said string, err error) {
 	ref := AttemptRef(id)
-	var kind, said string
-	err := s.db.QueryRowContext(ctx, checkNotedQuery, len(ref)+3, id, ref+": %").Scan(&kind, &said)
-	if errors.Is(err, sql.ErrNoRows) || kind != "attempt.unchecked" {
-		said = ""
-	}
+	err = s.db.QueryRowContext(ctx, checkNotedQuery, len(ref)+3, id, ref+": %").Scan(&kind, &at, &said)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
+		return "", "", "", nil
+	}
+	return kind, at, said, err
+}
+
+func (s *Store) AttemptCheck(ctx context.Context, id int64) (string, error) {
+	kind, _, said, err := s.attemptCheck(ctx, id)
+	if kind == "attempt.checked" {
+		said = ""
 	}
 	return said, err
 }
 
 func (s *Store) NoteAttemptCheck(ctx context.Context, a Attempt, failure string) error {
-	noted, err := s.AttemptCheck(ctx, a.ID)
-	if err != nil || (noted == "") == (failure == "") {
+	noted, at, _, err := s.attemptCheck(ctx, a.ID)
+	if err != nil {
 		return err
 	}
-	kind, detail := "attempt.unchecked", failure
-	if failure == "" {
+	failing := noted == "attempt.unchecked" || noted == "attempt.unreadable"
+	kind, detail := "", failure
+	switch {
+	case failure == "" && failing:
 		kind, detail = "attempt.checked", "its terminal check answers again"
+	case failure != "" && !failing:
+		kind = "attempt.unchecked"
+	case failure != "" && noted == "attempt.unchecked":
+		since, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil {
+			return err
+		}
+		if s.now().Sub(since) >= unreadableAfter {
+			kind = "attempt.unreadable"
+		}
+	}
+	if kind == "" {
+		return nil
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		return emit(tx, s.stamp(), kind, a.TaskID, AttemptRef(a.ID)+": "+detail)

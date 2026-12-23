@@ -204,7 +204,7 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 	}
 	to, reason, err := r.observeTerminal(ctx, c, caps, a.Status, a.CreatedAt, a.Terminal)
 	if luvus.Code(err) != "" {
-		return st.NoteAttemptCheck(ctx, a, err.Error())
+		return st.NoteAttemptCheck(ctx, a, strings.TrimPrefix(err.Error(), state.ErrConflict.Error()+": "))
 	}
 	if err != nil {
 		return err

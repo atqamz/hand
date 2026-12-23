@@ -37,7 +37,7 @@ func twoWorkers(t *testing.T) *attemptFixture {
 	return fx
 }
 
-func unchecked(t *testing.T, fx *attemptFixture) int {
+func noted(t *testing.T, fx *attemptFixture, kind string) int {
 	t.Helper()
 	events, _, err := openStore(t, fx.h).AttemptEvents(context.Background(), 1, 1, 100)
 	if err != nil {
@@ -45,7 +45,7 @@ func unchecked(t *testing.T, fx *attemptFixture) int {
 	}
 	n := 0
 	for _, e := range events {
-		if e.Kind == "attempt.unchecked" {
+		if e.Kind == kind {
 			n++
 		}
 	}
@@ -86,7 +86,7 @@ func TestOneBadTerminalStopsOnlyItsOwnWorker(t *testing.T) {
 				t.Fatalf("watch exit %d", code)
 			}
 			has(t, "attempt list", fx.h.ok("attempt", "list"), "a1,t1,claude,sonnet,running", "a2,t2,claude,sonnet,exited")
-			if n := unchecked(t, fx); n != 1 {
+			if n := noted(t, fx, "attempt.unchecked"); n != 1 {
 				t.Fatalf("attempt.unchecked events = %d, want 1 however often it is checked", n)
 			}
 
@@ -96,7 +96,7 @@ func TestOneBadTerminalStopsOnlyItsOwnWorker(t *testing.T) {
 			}
 			broken.Store(true)
 			fx.h.ok("attempt", "list")
-			if n := unchecked(t, fx); n != 2 {
+			if n := noted(t, fx, "attempt.unchecked"); n != 2 {
 				t.Fatalf("attempt.unchecked events = %d, want one for each time it starts to fail", n)
 			}
 			fx.h.ok("attempt", "stop", "a1")
@@ -113,17 +113,66 @@ func TestAScreenThatStaysUnreadableStopsOnlyThatRead(t *testing.T) {
 	defer func(d time.Duration) { *cli.Reconnect = d }(*cli.Reconnect)
 	*cli.Reconnect = time.Millisecond
 	fx.rt.set(func(rt *fakeRuntime) { rt.status = "done" })
+	handled := watchedEvents(t, fx)
 	stop := startWatch(t, fx, "--every", "1h")
-	eventually(t, func() bool { return len(fx.rt.srv.Calls("agent.read")) >= 2 })
-	if woken(fx, "attempt.quiet") {
-		t.Fatal("a turn was recorded without its screen after a short failure")
+	status := func(to string) {
+		t.Helper()
+		fx.rt.set(func(rt *fakeRuntime) { rt.status = to })
+		subscribed := len(fx.rt.srv.Calls("events.subscribe"))
+		fx.rt.srv.DropSubscribers()
+		eventually(t, func() bool {
+			return len(fx.rt.srv.Calls("events.subscribe")) > subscribed && fx.rt.srv.Subscribers() == 1
+		})
+		fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": to, "agent": "claude"})
+		handled("pane.agent_status_changed", 1)
 	}
+	triedAgainAndAgain := func() {
+		t.Helper()
+		reads := len(fx.rt.srv.Calls("agent.read"))
+		eventually(t, func() bool { return len(fx.rt.srv.Calls("agent.read")) >= reads+4 })
+		if woken(fx, "attempt.quiet") {
+			t.Fatal("a turn was recorded without its screen after a short failure")
+		}
+	}
+	triedAgainAndAgain()
+	status("working")
+	fx.h.advance(time.Hour)
+	fx.rt.set(func(rt *fakeRuntime) { rt.status = "done" })
+	fx.rt.srv.DropSubscribers()
+	triedAgainAndAgain()
 	fx.h.advance(3 * time.Minute)
 	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
 	eventually(t, func() bool { return fx.rt.srv.Subscribers() == 1 })
 	if _, code := stop(); code != 0 {
 		t.Fatalf("watch exit %d", code)
 	}
+}
+
+func TestAWorkerThatStaysUncheckableWakesTheSupervisorOnce(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	fx.start()
+	var broken atomic.Bool
+	fx.rt.srv.Handle("terminal.backend.validate", failFor(&broken, "term-1", fx.rt.validate))
+	check := func(after time.Duration, bad bool, want int) {
+		t.Helper()
+		broken.Store(bad)
+		fx.h.advance(after)
+		fx.h.ok("attempt", "list")
+		if n := noted(t, fx, "attempt.unreadable"); n != want {
+			t.Fatalf("attempt.unreadable events = %d, want %d", n, want)
+		}
+	}
+	check(0, true, 0)
+	check(4*time.Minute, true, 0)
+	check(0, false, 0)
+	check(time.Minute, true, 0)
+	check(4*time.Minute, true, 0)
+	check(2*time.Minute, true, 1)
+	check(time.Hour, true, 1)
+	has(t, "wake", fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), "attempt.unreadable", "backend_fault")
+	has(t, "attempt show", fx.h.ok("attempt", "show", "a1"), "terminal_check: \"luvus backend_fault: no answer")
+	fx.h.ok("attempt", "stop", "a1")
 }
 
 func TestABadSupervisorTerminalDoesNotEndThePass(t *testing.T) {

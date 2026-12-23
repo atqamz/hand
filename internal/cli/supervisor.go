@@ -1359,7 +1359,7 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 	}
 	health, err := c.Validate(ctx, terminal(sup.Terminal))
 	if err != nil {
-		return hold(ctx, st, state.ReasonLost, "", "supervisor "+ref+" terminal check failed: "+err.Error())
+		return hold(ctx, st, state.ReasonLost, "", "supervisor "+ref+terminalUnchecked+err.Error())
 	}
 	if health == "gone" {
 		return hold(ctx, st, state.ReasonLost, "", "supervisor "+ref+" terminal is gone")
