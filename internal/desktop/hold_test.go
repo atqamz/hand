@@ -400,6 +400,48 @@ func TestMovingIsNotHeldAfterThePersonsOwnAction(t *testing.T) {
 	}
 }
 
+func TestMovingWaitsWhenAWorkerAsksByItselfAfterAnEarlierKey(t *testing.T) {
+	asks := func(digest string) desktop.Need { n := meetNeed("worker"); n.Keys.Digest = digest; return n }
+	for name, late := range map[string]bool{"the reply came at once": false} {
+		t.Run(name, func(t *testing.T) {
+			f := holding(t, 1100, 760, asks(screenDigest), reportNeed("r1")).f
+			if late {
+				f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 1)
+			}
+			app, posted := asyncApp(t, f)
+			clock := newFakeClock()
+			app.Now = clock.Now
+			h := &heldWindow{t: t, f: f, app: app, tt: sized(t, app, 1100, 760, false), clock: clock}
+			applyUntil(t, posted, "the worker's ticket", func() bool { h.tt.Frame(); return desktop.RailOpen(app) == "worker:a1" })
+			h.wait()
+			h.press(ui.Key1)
+			if late {
+				waitActionEntered(t, f, app)
+				h.press(ui.KeyK)
+				close(f.actionBlock)
+			}
+			drainPosts(t, posted)
+			h.wait()
+			h.open("report:r1")
+			ask := func(digest string) {
+				h.put(asks(digest), reportNeed("r1"))
+				drainPosts(t, posted)
+				h.tt.Frame()
+			}
+			ask("second")
+			h.press(ui.KeyJ)
+			h.wait()
+			h.open("worker:a1")
+			ask("third")
+			h.press(ui.KeyK)
+			h.open("worker:a1")
+			h.wait()
+			h.press(ui.KeyK)
+			h.open("report:r1")
+		})
+	}
+}
+
 func TestAnAnswerSentBeforeNextLeavesTheNextDecisionReadable(t *testing.T) {
 	f := holding(t, 1100, 760, decisionNeed("d1"), decisionNeed("d2")).f
 	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 1)
