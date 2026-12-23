@@ -230,7 +230,7 @@ func TestAnAudioFileInAnUnplayableFormatShowsTheNoticeAndTheSavePath(t *testing.
 		app := audioApp(t, kindsFixture(t), fa)
 		app.OpenDoc(voicePath)
 		tt := sized(t, app, windowWidth, windowHeight, dark)
-		mustText(t, tt, "standup.mp3", "This window plays only WAV and MP3.", "Download")
+		mustText(t, tt, "standup.mp3", "This audio file cannot be played in this window.", "Download")
 		mustNotText(t, tt, "Play")
 	})
 }
@@ -378,7 +378,7 @@ func TestAnOpenerThatPanicsGetsTheNoticeAndNoPlayer(t *testing.T) {
 		app := audioApp(t, kindsFixture(t), fa)
 		app.OpenDoc(voicePath)
 		tt := sized(t, app, windowWidth, windowHeight, dark)
-		mustText(t, tt, "standup.mp3", "This window plays only WAV and MP3.", "Download")
+		mustText(t, tt, "standup.mp3", "This audio file cannot be played in this window.", "Download")
 		mustNotText(t, tt, "Play")
 		if len(fa.made()) != 0 {
 			t.Fatal("a player was made by a panicking opener")

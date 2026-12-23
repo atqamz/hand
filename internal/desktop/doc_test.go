@@ -382,7 +382,7 @@ func TestEveryOtherKindHasARowThatOpensTheBoard(t *testing.T) {
 	f := docFixture(t)
 	f.fleets[0].Home = hand.home
 	for kind, row := range map[string]string{
-		"pdf": "A PDF cannot be shown", "svg": "An SVG picture cannot be shown", "video": "A video cannot be shown", "audio": "This window plays only WAV and MP3.",
+		"pdf": "A PDF cannot be shown", "svg": "An SVG picture cannot be shown", "video": "A video cannot be shown", "audio": "This audio file cannot be played in this window.",
 		"binary": "This window cannot show this file.",
 		"future": "This file cannot be shown",
 	} {

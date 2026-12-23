@@ -208,7 +208,7 @@ func isPlainSVG(r io.ReaderAt, size int64) bool {
 			}
 			rooted = true
 			switch name {
-			case "script", "iframe", "object", "embed", "handler":
+			case "script", "iframe", "object", "embed", "handler", "foreignobject", "meta":
 				return false
 			}
 			for _, a := range t.Attr {
@@ -280,14 +280,11 @@ func (a *App) openButton(c *ui.Context, k kit.Colors) {
 
 func (a *App) savedButtons(c *ui.Context, k kit.Colors) {
 	st := &a.doc
-	if st.saved == "" || st.note == "" {
+	if a.ShowFile == nil || st.saved == "" || st.note == "" {
 		return
 	}
 	ui.Row(c).Gap(kit.Space8).Wrap().Label("Saved file").Children(func() {
-		if a.OpenFile != nil && st.savedOpen != "" && kit.LabeledButton(c, k, "doc:saved:open", st.savedOpen, strings.Replace(st.savedOpen, openPlain, "Open the saved file", 1), 0, false) {
-			a.openChecked(st.saved)
-		}
-		if a.ShowFile != nil && kit.Button(c, k, "doc:saved:show", "Show in folder", 0, false) {
+		if kit.Button(c, k, "doc:saved:show", "Show in folder", 0, false) {
 			a.ShowFile(st.saved)
 		}
 	})
@@ -312,13 +309,17 @@ func (a *App) docCannotCard(c *ui.Context, k kit.Colors, text string) {
 }
 
 func (a *App) docPartsCard(c *ui.Context, k kit.Colors, m gstreamer.Missing) {
-	verb := " is not installed."
-	list := m.Packages[0]
-	if n := len(m.Packages); n > 1 {
-		verb = " are not installed."
-		list = strings.Join(m.Packages[:n-1], ", ") + " and " + m.Packages[n-1]
+	text := "This video cannot play. Install the missing parts:"
+	if m.Command == "" {
+		verb := " is not installed."
+		list := m.Packages[0]
+		if n := len(m.Packages); n > 1 {
+			verb = " are not installed."
+			list = strings.Join(m.Packages[:n-1], ", ") + " and " + m.Packages[n-1]
+		}
+		text = "This video cannot play: " + list + verb
 	}
-	kit.DocCommandNotice(c, k, "This video cannot play: "+list+verb, m.Command, func() {
+	kit.DocCommandNotice(c, k, text, m.Command, func() {
 		if m.Command != "" {
 			a.copyCommand(c, k, m.Command)
 		}

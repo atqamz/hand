@@ -45,7 +45,7 @@ func TestAVideoWithMissingPartsShowsTheCommandAndPlaysOnceTheyAreInstalled(t *te
 	r.app.VideoParts = func(string) gstreamer.Missing { return missing }
 	r.app.OpenDoc(clipPath)
 	tt := newTester(r.app)
-	mustText(t, tt, "This video cannot play: gst-plugins-good and gst-libav are not installed.", command, "Copy command", "Open in the video player")
+	mustText(t, tt, "This video cannot play. Install the missing parts:", command, "Copy command", "Open in the video player")
 	mustNotText(t, tt, "Document view")
 	if n := r.web.opens(); n != 0 {
 		t.Fatalf("web views opened = %d, want 0", n)
@@ -101,32 +101,17 @@ func TestAFileOfARemoteFleetIsSavedBeforeItOpens(t *testing.T) {
 }
 
 func TestASavedFileShowsItsPathAndOffersItsFolder(t *testing.T) {
-	for _, tc := range []struct{ name, open string }{
-		{"demo.mp4", "Open the saved file in the video player"},
-		{"demo.bin", ""},
-	} {
-		r := videoApp(t, "")
-		dest := filepath.Join(t.TempDir(), tc.name)
-		r.app.SaveAs = func(string) string { return dest }
-		r.app.OpenDoc(clipPath)
-		tt := newTester(r.app)
-		click(t, tt, "Download")
-		tt.Frame()
-		mustText(t, tt, "Saved 16 B to "+dest)
-		click(t, tt, "Show in folder")
-		if len(r.shown) != 1 || r.shown[0] != dest {
-			t.Fatalf("%s: shown %q", tc.name, r.shown)
-		}
-		if tc.open == "" {
-			if err := tt.Click("Open the saved file in the video player"); err == nil {
-				t.Fatalf("%s: the saved file is offered to the video player", tc.name)
-			}
-			continue
-		}
-		click(t, tt, tc.open)
-		if len(r.opened) != 1 || r.opened[0] != dest {
-			t.Fatalf("%s: opened %q", tc.name, r.opened)
-		}
+	r := videoApp(t, "")
+	dest := filepath.Join(t.TempDir(), "demo.mp4")
+	r.app.SaveAs = func(string) string { return dest }
+	r.app.OpenDoc(clipPath)
+	tt := newTester(r.app)
+	click(t, tt, "Download")
+	tt.Frame()
+	mustText(t, tt, "Saved 16 B to "+dest)
+	click(t, tt, "Show in folder")
+	if len(r.shown) != 1 || r.shown[0] != dest {
+		t.Fatalf("shown %q", r.shown)
 	}
 }
 
@@ -137,7 +122,7 @@ func TestScenesAFileTheWindowCannotShow(t *testing.T) {
 		base, path string
 		want       []string
 	}{
-		{"216-doc-video-missing-parts", clipPath, []string{"This video cannot play: gst-plugins-good and gst-libav are not installed.", "Copy command", "Open in the video player"}},
+		{"216-doc-video-missing-parts", clipPath, []string{"This video cannot play. Install the missing parts:", "Copy command", "Open in the video player"}},
 		{"217-doc-svg-open", svgPath, []string{"An SVG picture cannot be shown in this window.", "Open", "Download"}},
 	} {
 		for _, theme := range []string{"light", "dark"} {

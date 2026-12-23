@@ -247,7 +247,7 @@ func (a *App) saveDocThen(open bool) {
 			case err != nil:
 				st.note, st.noteBad = "Not saved: "+friendly(err), true
 			default:
-				st.saved, st.savedSize, st.savedOpen = dest, n, label
+				st.saved, st.savedSize = dest, n
 				st.note = a.savedNote()
 				if open && label != "" {
 					a.openChecked(dest)

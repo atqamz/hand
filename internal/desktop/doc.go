@@ -46,7 +46,6 @@ type docState struct {
 	missing   gstreamer.Missing
 	saved     string
 	savedSize int64
-	savedOpen string
 
 	note      string
 	said      string

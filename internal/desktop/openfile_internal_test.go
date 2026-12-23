@@ -62,6 +62,10 @@ func TestOpenIsOfferedOnlyForWhatAFileReallyIs(t *testing.T) {
 		{"e.svg", `<?xml-stylesheet href="x.xsl" type="text/xsl"?><svg/>`, ""},
 		{"f.svg", `<!DOCTYPE svg [<!ENTITY a "b">]><svg/>`, ""},
 		{"g.svg", `<html><body/></html>`, ""},
+		{"h.svg", `<svg><foreignObject><meta xmlns="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=http://127.0.0.1:1/"/></foreignObject></svg>`, ""},
+		{"i.svg", `<svg><meta xmlns="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=http://127.0.0.1:1/"/></svg>`, ""},
+		{"j.svg", `<svg><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">label</div></foreignObject></svg>`, ""},
+		{"k.svg", `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg"><g><text>label</text></g></svg>`, openPlain},
 	} {
 		path := filepath.Join(dir, tc.name)
 		if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {

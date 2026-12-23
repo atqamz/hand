@@ -18,7 +18,7 @@ const (
 	audioTooLarge = "This audio file is larger than this window reads."
 	audioMaxRate  = 384000
 	audioMaxChans = 8
-	audioFormat   = "This window plays only WAV and MP3."
+	audioFormat   = "This audio file cannot be played in this window."
 )
 
 type AudioPlayer interface {
