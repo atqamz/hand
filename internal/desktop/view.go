@@ -444,8 +444,12 @@ func (a *App) mastheadStrip(c *ui.Context, k kit.Colors, p palette) {
 				}
 			}
 		}
-		if a.Stale != "" {
-			ui.Text(c, "Stale · retrying").FontSize(kit.Meta.Size).TextColor(p.wait).Tooltip(a.Stale)
+		stale := a.Stale
+		if stale == "" && a.recalled {
+			stale = "Read earlier. The board has not answered since."
+		}
+		if stale != "" {
+			ui.Text(c, "Stale · retrying").FontSize(kit.Meta.Size).TextColor(p.wait).Tooltip(stale)
 		}
 	})
 }
@@ -546,7 +550,7 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette) {
 				switch {
 				case a.Err != "" && !a.errScreen:
 					a.errorCard(c, p)
-				case a.Loading && a.Status.Pill == "" && len(a.Tasks.Groups) == 0:
+				case !a.statusRead || a.tab() == tabNeeds && !a.railReady():
 					a.emptyCard(c, p, "Reading the board", "The window waits for the board to answer.")
 				case a.tab() == tabNeeds:
 					a.needsDetail(c, k, p)
@@ -574,7 +578,7 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 			switch {
 			case a.Err != "" && !a.errScreen:
 				a.errorCard(c, p)
-			case a.Loading && a.Status.Pill == "" && len(a.Tasks.Groups) == 0:
+			case !a.statusRead:
 				a.emptyCard(c, p, "Reading the board", "The window waits for the board to answer.")
 			default:
 				if shown := a.needsDetail(c, k, p); !shown || a.tasksReadErr() != "" {
