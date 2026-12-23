@@ -53,6 +53,8 @@ type watcher struct {
 	seen     map[int64]string
 	limited  int64
 	alerted  int64
+	tried    int64
+	gone     int64
 	turns    map[int64]*turn
 	kills    map[string]int64
 	eventSeq int64
@@ -329,6 +331,7 @@ func (w *watcher) session(ctx context.Context) error {
 				err = w.unansweredWake(sctx, c, caps)
 			}
 			if err == nil {
+				w.ended(sctx, c, caps)
 				w.rollover(sctx, c, caps)
 			}
 			if err == nil {
@@ -385,7 +388,10 @@ func (w *watcher) handle(ctx context.Context, c luvus.Client, caps luvus.Capabil
 		}
 		return w.agentStatus(ctx, c, caps, ev.Data)
 	case "terminal.exited", "pane.closed":
-		return w.reconcile(ctx, c, caps)
+		if err := w.reconcile(ctx, c, caps); err != nil {
+			return err
+		}
+		w.ended(ctx, c, caps)
 	case "events.resync_required":
 		return errors.New("event stream overflowed; reconnecting")
 	}
@@ -639,6 +645,9 @@ func (w *watcher) limitCleared(ctx context.Context, c luvus.Client) bool {
 }
 
 func (w *watcher) autoresume(ctx context.Context, c luvus.Client, caps luvus.Capabilities) {
+	if last, ok, err := w.st.LastStartedSupervisor(ctx); err == nil && ok && last.Interrupted() {
+		w.tried = last.ID
+	}
 	p, err := harness.LoadPolicy(w.r.home)
 	if err != nil {
 		w.say("autoresume: " + err.Error())

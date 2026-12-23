@@ -205,7 +205,7 @@ func (r *runner) resumeSupervisor(ctx context.Context, st *state.Store, c luvus.
 		return state.Supervisor{}, err
 	case auto && (!ok || (last.Status != state.AttemptInterrupted && last.Status != state.AttemptExited)):
 		return state.Supervisor{}, nil
-	case auto && last.ResumeHold != "":
+	case auto && (last.ResumeHold != "" || rootAlive(last.PID, last.StartMarker)):
 		return state.Supervisor{}, nil
 	case !ok:
 		return state.Supervisor{}, fmt.Errorf("%w: there is no supervisor to resume; start one: `hand supervisor start --harness H --model M --effort E`", state.ErrNotFound)
@@ -920,16 +920,16 @@ func cmdSupervisorStop(r *runner, args []string) error {
 		if !ok {
 			return r.staleGeneration(sup)
 		}
-		to, reason, note := state.AttemptExited, "root process already gone", ""
+		reason, note := "root process already gone", ""
 		who := r.requester()
 		if rootAlive(sup.PID, sup.StartMarker) {
 			if note, who, err = stopWorker(ctx, c, terminal(sup.Terminal), who); err != nil {
 				return err
 			}
-			to, reason = state.AttemptStopped, "stopped by operator"
+			reason = "stopped by operator"
 		}
 		_ = r.findSession(ctx, st, &sup)
-		ended, err := st.EndSupervisor(ctx, sup.ID, to, who.note(reason))
+		ended, err := st.EndSupervisor(ctx, sup.ID, state.AttemptStopped, who.note(reason))
 		if err != nil {
 			return err
 		}
@@ -1367,11 +1367,11 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 				ag, _ := c.Explain(ctx, sup.PaneID)
 				return hold(ctx, st, state.ReasonHeld, "", ompSessionMismatch(r.env.Getenv, r.home, ag.Session))
 			}
-			return hold(ctx, st, state.ReasonHeld, "", "waiting for "+sup.Harness+" to start its session; a trust or setup screen reads as idle")
+			return hold(ctx, st, state.ReasonHeld, "", "waiting for "+sup.Harness+sessionAwaited+"; a trust or setup screen reads as idle")
 		}
 	}
 	if trustOpen(ctx, c, sup) {
-		return hold(ctx, st, state.ReasonHeld, "", sup.Harness+" is asking to trust a folder; answer it in the pane: `"+r.env.command()+" attach supervisor`")
+		return hold(ctx, st, state.ReasonHeld, "", sup.Harness+trustAsks+"; answer it in the pane: `"+r.env.command()+" attach supervisor`")
 	}
 	ag, err := c.Explain(ctx, sup.PaneID)
 	if err != nil {
@@ -1380,7 +1380,7 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 	switch ag.Status {
 	case "idle", "done", "working":
 	case "blocked":
-		return hold(ctx, st, state.ReasonBlocked, ag.Hint, "supervisor blocked: "+ag.Hint)
+		return hold(ctx, st, state.ReasonBlocked, ag.Hint, supervisorAsks+ag.Hint)
 	default:
 		return hold(ctx, st, state.ReasonHeld, "", "supervisor is "+ag.Status)
 	}
