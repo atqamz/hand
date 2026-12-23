@@ -78,6 +78,19 @@ func TestFakebinEndsWhenItsSpecIsRemoved(t *testing.T) {
 	}
 }
 
+func TestFakebinCannotBeStartedOnceItsTestIsOver(t *testing.T) {
+	dir := t.TempDir()
+	var path string
+	t.Run("installs", func(t *testing.T) {
+		path = fakebin.Install(t, dir, "fake", "echo", nil)
+	})
+	for _, left := range []string{path, path + ".fake"} {
+		if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s is still there: %v", left, err)
+		}
+	}
+}
+
 func TestFakebinEmbedSurvivesACopy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "copy")
 	if runtime.GOOS == "windows" {

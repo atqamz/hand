@@ -110,6 +110,11 @@ func Install(t testing.TB, dir, name, behavior string, params map[string]string)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if os.Remove(path) == nil {
+			_ = os.Remove(path + ".fake")
+		}
+	})
 	return path
 }
 
