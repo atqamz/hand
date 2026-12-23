@@ -132,3 +132,44 @@ func TestCommandCodeExitFiresAPendingResetBeforeNotingItsLimit(t *testing.T) {
 		t.Fatalf("limit.reset was not recorded before the commandcode attempt.limited:\n%s", out)
 	}
 }
+
+func TestAStatusEventFromBeforeTheLimitKeepsIt(t *testing.T) {
+	const banner = "You've hit your limit · resets 3am (UTC)"
+	for _, tc := range []struct {
+		name, status, screen string
+		events               []string
+		want                 string
+	}{
+		{"old events at the limit", "idle", banner, []string{"working", "done"}, "attempt.limited"},
+		{"a new turn", "working", banner, []string{"working"}, "attempt.working"},
+		{"old events after the banner left", "idle", "> ", []string{"working", "done"}, "attempt.quiet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			fx.start()
+			handled := watchedEvents(t, fx)
+			startWatch(t, fx)
+			st := openStore(t, fx.h)
+			publish := func(status, screen string, events ...string) string {
+				t.Helper()
+				fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = status, screen })
+				for _, event := range events {
+					fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": event, "agent": "claude"})
+					handled("pane.agent_status_changed", 1)
+				}
+				e, _, err := st.AttemptSignal(context.Background(), 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return e.Kind
+			}
+			fx.h.advance(time.Hour)
+			if got := publish("idle", banner, "idle"); got != "attempt.limited" {
+				t.Fatalf("at the limit recorded %s", got)
+			}
+			if got := publish(tc.status, tc.screen, tc.events...); got != tc.want {
+				t.Fatalf("after %v recorded %s, want %s", tc.events, got, tc.want)
+			}
+		})
+	}
+}
