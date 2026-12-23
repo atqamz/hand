@@ -19,6 +19,8 @@ type Mark struct {
 
 var (
 	bareWord   = regexp.MustCompile("[^\\s\"'`()<>\\[\\]{},;|*=]+")
+	globbed    = regexp.MustCompile("^[^\\s\"'`()<>,;|*?{}\\[\\]]*[*?{\\[]")
+	closing    = regexp.MustCompile("^[^\\s\"'`()<>,;|*?{}\\[\\]]*\\.[A-Za-z0-9]+[*?]+[.:!]*(?:[\\s\"'`()<>\\[\\]{},;|]|$)")
 	quotedSpan = []*regexp.Regexp{
 		regexp.MustCompile("`([^`\n]+)`"),
 		regexp.MustCompile(`"([^"\n]+)"`),
@@ -155,6 +157,9 @@ func (m *marker) text(text string, mark Mark) {
 			if start > 0 && (nameByte(text[start-1]) || text[start-1] == '.') {
 				continue
 			}
+			if g := globbed.FindString(text[start:]); g != "" && !closing.MatchString(text[start:]) {
+				m.add(path.Dir(g), mark)
+			}
 			for end := from + 1; end <= min(len(text), start+m.longest); end++ {
 				if _, ok := m.under[text[start:end]]; ok && pathEnds(text[end:]) {
 					m.add(text[start:end], mark)
@@ -169,7 +174,7 @@ func (m *marker) text(text string, mark Mark) {
 		}
 	}
 	for _, w := range words {
-		w = strings.TrimRight(w, ".:!?_")
+		w = strings.TrimRight(strings.TrimLeft(w, "_"), ".:!?_")
 		if !strings.Contains(w, "/") || strings.Contains(w, "://") {
 			continue
 		}

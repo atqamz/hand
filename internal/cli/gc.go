@@ -110,17 +110,18 @@ func cmdGC(r *runner, args []string) error {
 		d.Rows("deleted", gcFields, rows)
 	} else {
 		d.Rows("candidates", gcFields, rows)
-		if len(inUse) > 0 {
-			d.Rows("in_use", []string{"path", "reason"}, inUse)
-		}
 		if len(delivered) > 0 {
 			d.Rows("delivered", []string{"path", "reason"}, delivered)
 		}
 	}
 	d.Field("total_files", strconv.Itoa(len(found)))
 	d.Field("total_bytes", strconv.FormatInt(retention.Bytes(found), 10))
-	if *yes && len(inUse) > 0 {
+	switch {
+	case len(inUse) == 0:
+	case *yes:
 		d.Field("kept_in_use", strconv.Itoa(len(inUse)))
+	default:
+		d.Rows("in_use", []string{"path", "reason"}, inUse)
 	}
 	if len(failed) > 0 {
 		frows := make([][]string, len(failed))

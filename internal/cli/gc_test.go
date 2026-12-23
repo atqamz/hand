@@ -197,6 +197,15 @@ func TestGCKeepsFilesInUse(t *testing.T) {
 		"reports/t37/my file.md":       "named in d1",
 		"reports/t38/both.md":          "named in d1",
 		"reports/t40/unread.md":        "named in unread r4",
+		"reports/t43/review-a.md":      "named in d1",
+		"reports/t44/s1/a.md":          "named in d1",
+		"reports/t45/review-1.md":      "named in d1",
+		"reports/t46/review-1.md":      "named in d1",
+		"reports/t47/review-1.md":      "named in d1",
+		"reports/t48/rev-x.md":         "named in d1",
+		"reports/t49/asked.md":         "named in d1",
+		"reports/t50/bold.md":          "named in d1",
+		"reports/t51/italic.md":        "named in d1",
 	}
 	delivered := map[string]string{
 		"reports/t23/d.md":      "delivered by t3, finished",
@@ -210,6 +219,8 @@ func TestGCKeepsFilesInUse(t *testing.T) {
 		"reports/t34/beside.md",
 		"reports/t41/read.md",
 		"reports/t42/answered.md",
+		"reports/t49/other.md",
+		"reports/t50/other.md",
 	}
 	question := []string{
 		"Which of these stay?",
@@ -218,6 +229,9 @@ func TestGCKeepsFilesInUse(t *testing.T) {
 		"And reports/t99/../t32/dotdot.md in `reports/t34/sub/`.",
 		"![shown](shots/t35/shown.png)",
 		"Keep reports/t36/release note.pdf and \"reports/t9/../t37/my file.md\" and reports/t38/both.md",
+		"Globs: reports/t43/review-*.md, reports/t44/s*/a.md and `reports/t45/review-?.md`.",
+		"Also reports/t46/review-[12].md, " + abs("reports/t47") + "/review-{1,2}.md and reports/t48/rev-*",
+		"Is it **reports/t50/bold.md** or _reports/t51/italic.md_ or reports/t49/asked.md?",
 	}
 	alias := filepath.Join(t.TempDir(), "alias.md")
 	fleetFile(t, h, "reports/t39/outside.md", 1, 40*day)
@@ -268,6 +282,9 @@ func TestGCKeepsFilesInUse(t *testing.T) {
 	}
 	if got := gcSection(dry, "delivered"); !maps.Equal(got, delivered) {
 		t.Fatalf("delivered = %v, want %v\n%s", got, delivered, dry)
+	}
+	if strings.Index(dry, "\nin_use[") < strings.Index(dry, "\ntotal_bytes:") {
+		t.Fatalf("the long list is printed before the totals\n%s", dry)
 	}
 	gone := len(free) + len(delivered)
 	has(t, "dry run", dry, fmt.Sprintf("total_files: %d\n", gone))
