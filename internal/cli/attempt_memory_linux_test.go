@@ -4,12 +4,14 @@ package cli_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -179,12 +181,18 @@ func TestTheWatcherWakesOnceForEachLimitOfAWorker(t *testing.T) {
 				}
 				put(t, filepath.Join(group, name), body)
 			}
+			if err := st.NoteAttemptCapped(ctx, 1, a.PID+1, state.CappedTasks, " of a process that is gone"); err != nil {
+				t.Fatal(err)
+			}
 			count := cli.MemoryCounter(fleetID, st)
 			count([]state.Attempt{a})
 			count([]state.Attempt{a})
 			cli.MemoryCounter(fleetID, st)([]state.Attempt{a})
 			if got := wakes(t, st); !slices.Equal(got, tc.want) {
 				t.Fatalf("wakes = %q, want %q", got, tc.want)
+			}
+			if last, err := st.LastAttemptEvent(ctx, 1); err != nil || last == "attempt.capped" {
+				t.Fatalf("last attempt event = %q, %v", last, err)
 			}
 			fx.h.ok("attempt", "stop", "a1")
 			if got := wakes(t, st); len(got) != 0 {
@@ -339,6 +347,7 @@ func TestRunSaysThatTheLimitEndedAProcessOfTheWorker(t *testing.T) {
 	for _, tc := range []struct {
 		name, script  string
 		outside, bare bool
+		unstarted     bool
 		had, code     int
 		says          bool
 		also          []string
@@ -357,6 +366,7 @@ func TestRunSaysThatTheLimitEndedAProcessOfTheWorker(t *testing.T) {
 		{name: "its own task limit", script: refused + "exit 1", code: 1, also: []string{tasks}},
 		{name: "its own task limit without a memory controller", script: refused + "exit 1", bare: true, code: 1, also: []string{tasks}},
 		{name: "ended well at its own task limit", script: refused + "exit 0"},
+		{name: "its own task limit and a command that cannot start", unstarted: true, code: 1, also: []string{tasks}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
@@ -381,8 +391,26 @@ func TestRunSaysThatTheLimitEndedAProcessOfTheWorker(t *testing.T) {
 			t.Cleanup(func() { *cli.ProcRoot = old })
 			*cli.ProcRoot = filepath.Join(base, "proc")
 			h := newHarness(t)
-			out, errOut, code := h.run("run", "--", "sh", "-c", "echo out; "+tc.script, "sh", group, slice)
-			if code != tc.code || out != "out\n" {
+			argv, printed := []string{"run", "--", "sh", "-c", "echo out; " + tc.script, "sh", group, slice}, "out\n"
+			if tc.unstarted {
+				argv, printed = []string{"run", "--", filepath.Join(base, "no-such-command")}, ""
+				events, next := filepath.Join(group, "pids.events"), filepath.Join(base, "next")
+				put(t, filepath.Join(group, "pids.max"), "100\n")
+				put(t, next, "max 3\n")
+				if err := errors.Join(os.Remove(events), syscall.Mkfifo(events, 0o600)); err != nil {
+					t.Fatal(err)
+				}
+				go func() {
+					if f, err := os.OpenFile(events, os.O_WRONLY, 0); err == nil {
+						defer f.Close()
+						if os.Rename(next, events) == nil {
+							_, _ = f.WriteString("max 0\n")
+						}
+					}
+				}()
+			}
+			out, errOut, code := h.run(argv...)
+			if code != tc.code || out != printed {
 				t.Fatalf("exit %d with %q, want %d with the command's output: %s", code, out, tc.code, errOut)
 			}
 			want := tc.also
