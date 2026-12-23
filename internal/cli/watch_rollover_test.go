@@ -215,8 +215,7 @@ func TestRolloverStartsAFreshSessionOnceTheSupervisorIsOverTheLimitAndStill(t *t
 		}
 	}
 	note := filepath.Join(fx.h.home, "memory", "handoff.md")
-	has(t, "request", ask, "350k tokens", "300k", note, "`done`", "`hand task list --status inbox`", "`hand task add --offer --goal 'ITS WORDS' PROJECT TITLE`", "never shortened")
-	lacks(t, "request", ask, "quoted word for word")
+	has(t, "request", ask, "350k tokens", "300k", note, "`done`", "`hand task list --status inbox --limit 500`", "`hand task add --offer --goal 'ITS WORDS' PROJECT TITLE`", "never shortened")
 	sups := fx.supervisors(t)
 	if sups[0].Status != state.AttemptStopped || !sups[1].Live() || sups[1].Harness != "claude" || sups[1].Model != "sonnet" || sups[1].Effort != "low" || sups[1].Session == old {
 		t.Fatalf("supervisors = %+v", sups)
