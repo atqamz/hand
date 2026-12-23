@@ -39,14 +39,28 @@ func init() {
 	commands["task"] = func(r *runner, args []string) error { return sub(r, args, "task", taskCommands) }
 }
 
+const maxGoalFileBytes = state.MaxMessageBytes
+
 func cmdTaskAdd(r *runner, args []string) error {
 	fs := flags("task add")
 	goal := fs.String("goal", "", "what done looks like")
+	goalFile := fs.String("goal-file", "", "file holding the goal, or - for stdin")
 	parent := fs.String("parent", "", "task this one belongs under")
-	offer := fs.Bool("offer", false, "an offer of yours the operator has not answered: parked, with --goal as its words")
+	offer := fs.Bool("offer", false, "an offer of yours the operator has not answered: parked, with the goal as its words")
 	pos, err := parse(fs, args, 2)
 	if err != nil {
 		return err
+	}
+	if *goal != "" && *goalFile != "" {
+		return usageError{"task add: give at most one of --goal or --goal-file"}
+	}
+	if *goalFile != "" {
+		if *goal, err = r.readText(*goalFile, maxGoalFileBytes+1); err != nil {
+			return err
+		}
+		if len(*goal) > maxGoalFileBytes {
+			return fmt.Errorf("%w: goal is over %d bytes", state.ErrInvalid, maxGoalFileBytes)
+		}
 	}
 	var parentID int64
 	if *parent != "" {

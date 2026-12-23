@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -599,6 +600,35 @@ func TestTaskAddOfferThroughCLI(t *testing.T) {
 	h.ok("task", "start", "t2")
 	if list := h.ok("task", "list", "--status", "active"); strings.Contains(list, "parked") {
 		t.Fatalf("list of started offer = %q", list)
+	}
+
+	exact := "I'll run `touch FILE` if it's fine: \"$HOME\" $(id) 'new' \\ \n\n\tThen I'll stop.\n"
+	h.in = strings.NewReader(exact)
+	h.ok("task", "add", "--offer", "--goal-file", "-", "hand", "From stdin")
+	file := filepath.Join(t.TempDir(), "words.txt")
+	if err := os.WriteFile(file, []byte(exact), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.ok("task", "add", "--goal-file", file, "hand", "From a file")
+	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, id := range []int64{3, 4} {
+		if got, err := st.Task(context.Background(), id); err != nil || got.Goal != exact {
+			t.Fatalf("t%d goal = %q, %v", id, got.Goal, err)
+		}
+	}
+	h.in = strings.NewReader(strings.Repeat("x", state.MaxMessageBytes+1))
+	if _, errOut, code := h.run("task", "add", "--offer", "--goal-file", "-", "hand", "Too long"); code != 2 || !strings.Contains(errOut, "goal is over 16384 bytes") {
+		t.Fatalf("long goal: code=%d stderr=%q", code, errOut)
+	}
+	if _, errOut, code := h.run("task", "add", "--goal", "a", "--goal-file", "-", "hand", "Both"); code != 2 || !strings.Contains(errOut, "at most one of --goal or --goal-file") {
+		t.Fatalf("both goals: code=%d stderr=%q", code, errOut)
+	}
+	if _, err := st.Task(context.Background(), 5); err == nil {
+		t.Fatal("a refused goal was recorded")
 	}
 }
 

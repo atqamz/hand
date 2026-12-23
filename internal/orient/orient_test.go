@@ -862,8 +862,11 @@ func TestOffersNeverTakeTheRoomOfWork(t *testing.T) {
 		}
 		return doc.String()
 	}
+	if out := full(DefaultBudget) + short(DefaultBudget); strings.Contains(out, "offers:") {
+		t.Fatalf("offers line with no offer:\n%s", out)
+	}
 	tight := DefaultBudget
-	tight.Bytes = len(full(DefaultBudget)) + 250
+	tight.Bytes = len(full(DefaultBudget)) + 320
 	for range 20 {
 		if _, err := st.AddOffer(ctx, 0, "hand", "Offer "+strings.Repeat("x", 60), "I can do it."); err != nil {
 			t.Fatal(err)
@@ -897,6 +900,13 @@ func TestOffersNeverTakeTheRoomOfWork(t *testing.T) {
 	}
 	if a, b := strings.Count(roomy, ",task."), strings.Count(short(narrow), ",task."); a != b {
 		t.Fatalf("events cut before offers: %d then %d", a, b)
+	}
+	none := DefaultBudget
+	none.Bytes, none.ShortBytes = 1, 1
+	for _, out := range []string{full(none), short(none)} {
+		if !strings.Contains(out, "\noffers: 20 open; run `hand task list --status inbox --limit 500`\n") || strings.Contains(out, ",Offer") {
+			t.Fatalf("no offer count without offer rows:\n%s", out)
+		}
 	}
 }
 

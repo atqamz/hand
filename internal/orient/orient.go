@@ -264,7 +264,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		{"recent", eventFields, eventRows, len(eventRows), ""},
 	}
 	for {
-		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, kept, silent, gcCommand, sections, om)
+		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, offerCount(parked), cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, kept, silent, gcCommand, sections, om)
 		if len(d.String()) < b.Bytes {
 			return d, nil
 		}
@@ -525,7 +525,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 		{"events", eventFields, eventRows, eventsTotal, "hand orient"},
 	}
 	for {
-		d := renderShort(since, cursor, you, turn, watch, counts, unwatched, unwatchedTotal, limits, kept, silent, sections, wakeTotal)
+		d := renderShort(since, cursor, you, turn, watch, counts, offerCount(parked), unwatched, unwatchedTotal, limits, kept, silent, sections, wakeTotal)
 		if len(d.String()) < b.ShortBytes {
 			return d, nil
 		}
@@ -540,7 +540,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	}
 }
 
-func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts map[string]int, unwatched state.Unwatched, unwatchedTotal int, limits [][]string, keptText, silent string, sections []*section, wakeTotal int) *toon.Doc {
+func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts map[string]int, offers int, unwatched state.Unwatched, unwatchedTotal int, limits [][]string, keptText, silent string, sections []*section, wakeTotal int) *toon.Doc {
 	var d toon.Doc
 	d.Field("since", strconv.FormatInt(since, 10))
 	d.Field("cursor", strconv.FormatInt(cursor, 10))
@@ -558,6 +558,7 @@ func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts 
 	}
 	d.Field("tasks", fmt.Sprintf("inbox=%d active=%d done=%d abandoned=%d",
 		counts[state.StatusInbox], counts[state.StatusActive], counts[state.StatusDone], counts[state.StatusAbandoned]))
+	offersField(&d, offers)
 	if len(unwatched.Tasks) > 0 {
 		refs := make([]string, len(unwatched.Tasks))
 		for i, id := range unwatched.Tasks {
@@ -711,6 +712,12 @@ func parkedCell(note string, parked bool, n int) string {
 	return Clip(note, n)
 }
 
+func offersField(d *toon.Doc, n int) {
+	if n > 0 {
+		d.Field("offers", fmt.Sprintf("%d open; run `hand task list --status inbox --limit 500`", n))
+	}
+}
+
 func offerCount(parked map[int64]string) int {
 	n := 0
 	for _, note := range parked {
@@ -751,7 +758,7 @@ func dropLast(sections []*section) bool {
 	return false
 }
 
-func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, kept, silent, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
+func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, offers int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, kept, silent, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
 	var d toon.Doc
 	d.Field("home", home)
 	d.Field("fleet", f.Name+" ("+f.ID+")")
@@ -775,6 +782,7 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 	d.Field("watch", watchState)
 	d.Field("tasks", fmt.Sprintf("inbox=%d active=%d done=%d abandoned=%d",
 		counts[state.StatusInbox], counts[state.StatusActive], counts[state.StatusDone], counts[state.StatusAbandoned]))
+	offersField(&d, offers)
 	d.Field("cursor", strconv.FormatInt(cursor, 10))
 	if len(unwatched.Tasks) > 0 {
 		refs := make([]string, len(unwatched.Tasks))
