@@ -289,7 +289,7 @@ private fun DocVideo(state: DocState, tools: DocTools) {
       if (audio.loading) {
         Text(
           "Loading…",
-          Modifier.background(Color.Black).padding(12.dp, 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+          Modifier.background(Color.Black).padding(12.dp, 8.dp),
           color = Color.White,
           style = type.bodyMedium
         )
@@ -342,7 +342,7 @@ private fun PlayControls(audio: Playback, tools: DocTools, wide: Boolean = false
       }
     } else {
       Meta("${clock(audio.position)} / ${clock(audio.duration)}")
-      Action(label, act, enabled = ready)
+      Action(if (ready) label else "Loading…", act, enabled = ready)
     }
     audio.error?.let {
       Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { Meta(it, hand.ink(Tone.Fail)) }

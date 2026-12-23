@@ -5,7 +5,9 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -347,11 +349,12 @@ class DocVideoTest {
     }
     val reading = GlobalScope.launch(Dispatchers.IO) { model.load() }
     assertTrue(entered.await(5, TimeUnit.SECONDS))
-    assertTrue(model.state.value.audio!!.loading)
+    model.release()
     model.start()
     gate.countDown()
     reading.join()
     assertEquals(3, videos.clips.size)
+    assertTrue(videos.clips.none { it.running && !it.released })
     assertFalse(model.state.value.audio!!.loading)
   }
 
@@ -610,6 +613,24 @@ class DocVideoTest {
     assertEquals(10, reader.read(0, ByteArray(10), 0, 10))
     reader.close()
     assertBlockDropped(reader)
+  }
+
+  @Test
+  fun aBlockWhoseEarlyReadFailedIsAskedAgain() {
+    val blocks = Blocks(3L * STREAM_BLOCK)
+    val asked = AtomicInteger()
+    val reader =
+      RangedReader(blocks.size, ahead = 1) { from, to ->
+        if (from == STREAM_BLOCK.toLong() && asked.incrementAndGet() == 1) null else blocks.fetch(from, to)
+      }
+    val buffer = ByteArray(1)
+    reader.read(0, buffer, 0, 1)
+    val early = (field(reader, "blocks") as Map<*, *>)[1L] as FutureTask<*>
+    runCatching { early.get(5, TimeUnit.SECONDS) }
+    assertEquals(1, reader.read(STREAM_BLOCK.toLong(), buffer, 0, 1))
+    assertEquals(blocks.body[STREAM_BLOCK], buffer[0])
+    assertEquals(2, asked.get())
+    reader.close()
   }
 
   private fun field(reader: RangedReader, name: String) =

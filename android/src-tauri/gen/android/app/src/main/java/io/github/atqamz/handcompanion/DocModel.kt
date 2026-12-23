@@ -440,6 +440,7 @@ class DocModel(
         opened.release()
         return false
       }
+      player?.release()
       player = opened
       reopen = again
       what = if (opened is VideoPlayer) "video" else "audio"
@@ -544,7 +545,7 @@ class DocModel(
     val at = if (mutableState.value.audio?.playing == true) held?.position else null
     releasePlayer()
     mutableState.update { state ->
-      state.copy(audio = state.audio?.copy(playing = false, loading = false, position = at ?: state.audio.position))
+      state.copy(audio = state.audio?.copy(playing = false, loading = state.loading, position = at ?: state.audio.position))
     }
   }
 
@@ -559,7 +560,7 @@ class DocModel(
 
   suspend fun start() {
     val view = mutableState.value.audio ?: return
-    if (view.loading && !view.playing) return
+    if (mutableState.value.loading || view.loading && !view.playing) return
     var current = synchronized(media) { player }
     if (current == null) {
       val again = synchronized(media) { reopen } ?: return
