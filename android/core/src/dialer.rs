@@ -17,6 +17,7 @@ pub const ALPN: &[u8] = b"hand-board";
 pub const STREAMS_PER_CONNECTION: usize = 12;
 pub const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(20);
 pub const BACKOFF_RESET: Duration = Duration::from_secs(10);
+const PROBE_DEADLINE: Duration = Duration::from_millis(1500);
 const LOST_TRIES: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +95,7 @@ struct Inner {
     target: RwLock<Option<EndpointAddr>>,
     state: Mutex<State>,
     dial: Mutex<()>,
+    probe: Mutex<()>,
     backoff: StdMutex<Backoff>,
     retry_at: StdMutex<Option<Instant>>,
     notice: StdMutex<Notice>,
@@ -129,6 +131,7 @@ impl Dialer {
                 target: RwLock::new(target),
                 state: Mutex::new(State { connection: None }),
                 dial: Mutex::new(()),
+                probe: Mutex::new(()),
                 backoff: StdMutex::new(Backoff::default()),
                 retry_at: StdMutex::new(None),
                 notice: StdMutex::new(Notice::None),
@@ -312,6 +315,20 @@ impl Dialer {
         }
     }
 
+    pub async fn check(&self) {
+        let _probe = self.inner.probe.lock().await;
+        let Some(connection) = self.live().await else {
+            return;
+        };
+        if !matches!(
+            timeout(PROBE_DEADLINE, answers(&connection)).await,
+            Ok(true)
+        ) {
+            connection.close(VarInt::from_u32(0), b"resume");
+            self.inner.clear(&connection).await;
+        }
+    }
+
     pub async fn open_with(&self, first: &[u8]) -> Result<(StreamSend, StreamRecv), OpenError> {
         let permit = self
             .inner
@@ -368,6 +385,7 @@ impl Dialer {
     }
 
     async fn connect(&self) -> Result<Connection, OpenError> {
+        drop(self.inner.probe.lock().await);
         if let Some(connection) = self.live().await {
             return Ok(connection);
         }
@@ -435,6 +453,13 @@ impl Dialer {
             None => None,
         }
     }
+}
+
+async fn answers(connection: &Connection) -> bool {
+    let Ok((mut send, _recv)) = connection.open_bi().await else {
+        return false;
+    };
+    send.finish().is_ok() && send.stopped().await.is_ok()
 }
 
 fn connect_error(error: &ConnectError) -> Option<&ConnectionError> {
@@ -840,6 +865,76 @@ mod tests {
             sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(second_connections.load(Ordering::Relaxed), 1);
+    }
+
+    async fn freezable() -> (
+        EndpointAddr,
+        tokio::sync::oneshot::Sender<std::sync::mpsc::Receiver<()>>,
+        std::sync::mpsc::Receiver<()>,
+    ) {
+        let (addr_sent, addr) = tokio::sync::oneshot::channel();
+        let (freeze, frozen) = tokio::sync::oneshot::channel::<std::sync::mpsc::Receiver<()>>();
+        let (stopped_sent, stopped) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async move {
+                    let server = local().await;
+                    addr_sent.send(server.addr()).unwrap();
+                    serve(server, Arc::new(AtomicU32::new(0)));
+                    if let Ok(held) = frozen.await {
+                        stopped_sent.send(()).unwrap();
+                        let _ = held.recv();
+                    }
+                });
+        });
+        (addr.await.unwrap(), freeze, stopped)
+    }
+
+    #[tokio::test]
+    async fn a_check_keeps_a_connection_that_answers() {
+        let server = local().await;
+        let dialer = Dialer::new(local().await, Some(server.addr()));
+        serve(server, Arc::new(AtomicU32::new(0)));
+        let held = dialer.connection().await.unwrap();
+
+        dialer.check().await;
+
+        assert!(held.close_reason().is_none());
+        assert_eq!(
+            dialer.connection().await.unwrap().stable_id(),
+            held.stable_id()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_check_closes_a_silent_connection_in_time_and_holds_requests_until_then() {
+        let (addr, freeze, stopped) = freezable().await;
+        let dialer = Dialer::new(local().await, Some(addr));
+        let held = dialer.connection().await.unwrap();
+        let (release, hold) = std::sync::mpsc::channel();
+        freeze.send(hold).unwrap();
+        stopped.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(held.close_reason().is_none());
+
+        let started = Instant::now();
+        let check = {
+            let dialer = dialer.clone();
+            tokio::spawn(async move { dialer.check().await })
+        };
+        while !check.is_finished() && dialer.inner.probe.try_lock().is_ok() {
+            sleep(Duration::from_millis(1)).await;
+        }
+        let asked = timeout(Duration::from_millis(200), dialer.connection()).await;
+        check.await.unwrap();
+
+        assert!(asked.is_err(), "a request used the untested connection");
+        assert!(started.elapsed() < PROBE_DEADLINE * 2);
+        assert!(held.close_reason().is_some());
+        assert!(!dialer.connected().await);
+        drop(release);
     }
 
     #[test]

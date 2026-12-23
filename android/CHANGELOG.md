@@ -6,6 +6,7 @@ The release job takes the section of the tag's version as the release notes; a t
 
 - Chat's Attach button offers Photos, Camera and Files.
 - Fixed: Chat, Task, Report, Attempt and the fleet screen no longer stop updating after failed reconnects. They read every 5 seconds until the connection is back, then read what they missed.
+- Fixed: coming back to the app no longer closes a connection that still works, so the screen does not wait another second to connect again.
 - Hand is in Android's share menu for images, files and text; with several fleets it asks which one, then opens Chat with the item in the draft. Shared files upload to the inbox at once; the message goes only on Send.
 - Fixed: your own pictures and files in Chat open in the document viewer.
 - A photo over 10 MiB or 36 megapixels is scaled down on the phone, and its location and other Exif data are removed before it is uploaded.

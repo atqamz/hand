@@ -412,9 +412,11 @@ impl Companion {
     }
 
     pub async fn reconnect_on_resume(&self, then: impl FnOnce()) {
+        let mut checks = tokio::task::JoinSet::new();
         for dialer in self.dialers.all() {
-            dialer.disconnect().await;
+            checks.spawn(async move { dialer.check().await });
         }
+        checks.join_all().await;
         then();
     }
 
