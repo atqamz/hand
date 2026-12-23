@@ -48,6 +48,7 @@ func TestStopNeverSignalsAProcessWithAnotherStartMarker(t *testing.T) {
 	fx := newAttemptFixture(t)
 	fx.rt.set(func(rt *fakeRuntime) { rt.marker, rt.runsIn = "1", t.TempDir() })
 	fx.start()
+	fx.awaitWorker()
 	pid := fx.rt.lastPID()
 	out := fx.h.ok("attempt", "stop", "a1")
 	if !strings.Contains(out, "status: exited") || !strings.Contains(out, "root process already gone") {

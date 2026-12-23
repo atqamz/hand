@@ -784,6 +784,14 @@ func (fx *attemptFixture) start() string {
 	return fx.h.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t1")
 }
 
+func (fx *attemptFixture) awaitWorker() {
+	fx.h.t.Helper()
+	pids := filepath.Join(fx.h.vars["PATH"], "pids")
+	eventually(fx.h.t, func() bool {
+		return slices.ContainsFunc(recordedWorkers(pids), func(w recordedWorker) bool { return workerAlive(w.pid, w.marker) })
+	})
+}
+
 func (rt *fakeRuntime) explained() int {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
