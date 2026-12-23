@@ -165,15 +165,16 @@ func TestASilentTurnThatGetsNoReminderWakesAtOnce(t *testing.T) {
 
 func TestAReminderThatFailsOrStartsNoTurnWakesTheSupervisor(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		setup func(*fakeRuntime)
-		drop  bool
-		kind  string
-		want  string
+		name                 string
+		setup                func(*fakeRuntime)
+		drop, stopped, again bool
+		kind                 string
+		want                 string
 	}{
 		{name: "refused", setup: func(rt *fakeRuntime) { rt.promptFails, rt.promptFail = 1, "content_revision_conflict" },
 			kind: "order.failed", want: "a1: send reminder: not sent: Luvus refused it with content_revision_conflict"},
-		{name: "no answer", drop: true, kind: "order.failed", want: "a1: send reminder: may have arrived: Luvus gave no answer"},
+		{name: "no answer", drop: true, again: true, kind: "order.failed", want: "a1: send reminder: may have arrived: Luvus gave no answer"},
+		{name: "stopped while it typed", stopped: true, again: true, kind: "order.failed", want: "a1: send reminder: may have arrived: Hand stopped while it typed it"},
 		{name: "no turn starts", setup: func(rt *fakeRuntime) { rt.onPrompt = nil },
 			kind: "attempt.quiet", want: `a1: turn ended without a new report"`},
 	} {
@@ -185,13 +186,26 @@ func TestAReminderThatFailsOrStartsNoTurnWakesTheSupervisor(t *testing.T) {
 			if tc.drop {
 				s.fx.rt.srv.Handle("agent.prompt", func(json.RawMessage) (any, error) { return nil, fakeuhp.Drop })
 			}
+			typed := 1
+			if tc.stopped {
+				typed = 0
+				if _, _, reminded, err := s.st.RecordTurnEnd(context.Background(), 1, "", true); err != nil || !reminded {
+					t.Fatalf("RecordTurnEnd = %v, %v", reminded, err)
+				}
+			}
 			startWatch(t, s.fx, "--every", "20ms")
-			s.turn()
-			s.fx.h.advance(time.Hour)
+			if !tc.stopped {
+				s.turn()
+				s.fx.h.advance(time.Hour)
+			}
 			eventually(t, func() bool { return strings.Contains(wakeLines(s.fx, s.after), tc.want) })
 			has(t, "wake", wakeLines(s.fx, s.after), ","+tc.kind+",t1,")
-			if n := len(s.fx.rt.srv.Calls("agent.prompt")); n != 1 {
+			if n := len(s.fx.rt.srv.Calls("agent.prompt")); n != typed {
 				t.Fatalf("typed %d times", n)
+			}
+			if tc.again {
+				s.turn()
+				has(t, "wake after a silent turn", wakeLines(s.fx, s.after), `,attempt.quiet,t1,"a1: turn ended without a new report"`)
 			}
 		})
 	}

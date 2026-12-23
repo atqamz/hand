@@ -434,13 +434,14 @@ func (s *Store) RecordTurnEnd(ctx context.Context, attemptID int64, apiError str
 			return err
 		}
 		// attempt.working records the move out of a turn end, not a new report.
-		if last.Kind == "attempt.working" {
+		worked := last.Kind == "attempt.working"
+		if worked {
 			if last, _, err = attemptEventBefore(ctx, tx, attemptID, last.Seq); err != nil {
 				return err
 			}
 		}
 		kind = "attempt.quiet"
-		if last.Kind == "attempt.quiet" || last.Kind == "attempt.idle" || last.Kind == "attempt.reported" && last.Wakes() {
+		if last.Kind == "attempt.quiet" && !(worked && last.Rule == RuleReminded) || last.Kind == "attempt.idle" || last.Kind == "attempt.reported" && last.Wakes() {
 			kind = "attempt.idle"
 		}
 		rule, silent := "", id == 0
