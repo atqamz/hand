@@ -530,6 +530,9 @@ func (a *App) overflow(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		if a.notifyNote != "" {
 			m.Item(a.notifyNote).Disabled(true)
 		}
+		if m.Item("Keyboard shortcuts").Chosen() {
+			a.keysOpen = true
+		}
 	})
 }
 
