@@ -64,6 +64,7 @@ type watcher struct {
 	looked   time.Time
 	watching time.Time
 	silent   map[int64]string
+	stuck    stuckWake
 
 	rest           rest
 	still          stillness
@@ -573,6 +574,8 @@ func (w *watcher) deliver(ctx context.Context, c luvus.Client, caps luvus.Capabi
 	w.flushWarns()
 	if err != nil {
 		w.say("supervisor delivery: " + err.Error())
+	} else if err := w.refusedWake(ctx, c, why); err != nil {
+		w.say("alert feed: " + err.Error())
 	}
 	if strings.HasPrefix(why, ompSessionNote) {
 		if prev, _ := w.sessionNote.Load().(string); prev != why {
