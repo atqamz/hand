@@ -1558,6 +1558,39 @@ class FleetModelTest {
   }
 
   @Test
+  fun aWorkerHiddenWhenASupervisorResumesKeepsItsAlert() = runBlocking {
+    val shown = FakeTray("a1")
+    var answer = status(listOf(stuck), supervisor = supervisorJson("interrupted", live = false, resumable = true))
+    val model = tray(Board({ answer }), shown)
+    model.refresh()
+    answer = status(emptyList(), supervisor = supervisorJson())
+    model.refresh()
+    assertEquals(setOf("a1"), shown.refs())
+  }
+
+  @Test
+  fun aWorkerSettledUnderARunningSupervisorLosesItsAlert() = runBlocking {
+    val shown = FakeTray("a1")
+    var answer = status(listOf(stuck), supervisor = supervisorJson())
+    val model = tray(Board({ answer }), shown)
+    model.refresh()
+    answer = status(emptyList(), supervisor = supervisorJson())
+    model.refresh()
+    assertEquals(emptySet<String>(), shown.refs())
+  }
+
+  @Test
+  fun aWorkerMissingFromOneReadKeepsItsAlert() = runBlocking {
+    val shown = FakeTray("a1")
+    var missing = 0
+    val model = tray(Board({ status(if (missing-- == 1) emptyList() else listOf(stuck)) }), shown)
+    model.refresh()
+    missing = 2
+    model.refresh()
+    assertEquals(setOf("a1"), shown.refs())
+  }
+
+  @Test
   fun anAlertThatIsPostedAgainDuringTheReadStays() = runBlocking {
     val shown = FakeTray("d2")
     var reads = 0

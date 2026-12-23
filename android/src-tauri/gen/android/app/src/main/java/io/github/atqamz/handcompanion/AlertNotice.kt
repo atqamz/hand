@@ -129,12 +129,12 @@ private val SETTLING_REF = Regex("""[ad]\d+""")
 private val ATTEMPT_ITEMS = setOf("worker", "limited", "quiet", "long", "failure", "kept")
 
 class Settling(private val fleet: String) {
-  private val waited = mutableMapOf<String, Long>()
+  private val waited = mutableMapOf<String, Pair<Long, Boolean>>()
 
   fun open(shown: Map<String, Long>): Map<String, Long> =
     shown.filterKeys { it.startsWith("$fleet/") && SETTLING_REF.matches(it.removePrefix("$fleet/")) }
 
-  fun settled(shown: Map<String, Long>, needs: Needs): Set<String> {
+  fun settled(shown: Map<String, Long>, needs: Needs, supervised: Boolean): Set<String> {
     val listed =
       needs.items
         .mapNotNull {
@@ -148,8 +148,12 @@ class Settling(private val fleet: String) {
     return shown
       .filter { (tag, posted) ->
         val ref = tag.removePrefix("$fleet/")
-        if (ref in listed) waited[tag] = posted
-        ref !in listed && needs.more == 0 && (ref.startsWith('d') || waited[tag] == posted)
+        if (ref in listed) waited[tag] = posted to supervised
+        ref !in listed &&
+          needs.more == 0 &&
+          (ref.startsWith('d') ||
+            waited[tag] == posted to true ||
+            !supervised && waited[tag] == posted to false)
       }
       .keys
   }

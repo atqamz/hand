@@ -862,16 +862,19 @@ class FleetModel(
   private suspend fun settle() {
     val shown = settling.open(tray.shown())
     if (shown.isEmpty()) return
-    val needs =
-      try {
-        client.read("status", Status.serializer()).data.needs
-      } catch (_: BoardError) {
-        return
-      }
-    val gone = settling.settled(shown, needs)
+    var gone = settledNow(shown) ?: return
+    if (gone.any { !it.startsWith("$fleet/d") }) gone = gone.intersect(settledNow(shown) ?: return)
     val still = tray.shown()
     gone.filter { still[it] == shown[it] }.forEach(tray::remove)
   }
+
+  private suspend fun settledNow(shown: Map<String, Long>): Set<String>? =
+    try {
+      val status = client.read("status", Status.serializer()).data
+      settling.settled(shown, status.needs, status.supervisor?.status == "running")
+    } catch (_: BoardError) {
+      null
+    }
 
   suspend fun refresh() =
     lock.withLock {
