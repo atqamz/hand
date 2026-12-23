@@ -303,3 +303,64 @@ func TestGCDeletesNothingWhenTheStateCannotBeRead(t *testing.T) {
 		t.Fatal("a file was deleted with no list of what is in use")
 	}
 }
+
+func TestGCKeepsFilesThatATaskNames(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, source := range []string{"goal", "brief"} {
+		t.Run(source, func(t *testing.T) {
+			t.Parallel()
+			h := initWithProject(t)
+			st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			naming := func(rel, then string) string {
+				t.Helper()
+				fleetFile(t, h, rel, 1, 40*day)
+				text, goal := "Rows 22 and 23 of "+rel+".", ""
+				if source == "goal" {
+					goal = text
+				}
+				task, err := st.AddTask(ctx, "hand", "Work", goal)
+				must(err)
+				_, err = st.Transition(ctx, task.ID, state.StatusActive)
+				must(err)
+				if source == "brief" {
+					a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "claude", Model: "sonnet", Argv: []string{"/bin/claude", text}}, t.TempDir())
+					must(err)
+					_, err = st.EndAttempt(ctx, a.ID, state.AttemptFailed, "")
+					must(err)
+				}
+				if then != "" {
+					_, err = st.Transition(ctx, task.ID, then)
+					must(err)
+				}
+				return "named in " + state.TaskRef(task.ID)
+			}
+			want := map[string]string{
+				"reports/t900/active.md": naming("reports/t900/active.md", ""),
+				"reports/t901/parked.md": naming("reports/t901/parked.md", state.StatusInbox),
+			}
+			naming("reports/t902/finished.md", state.StatusDone)
+
+			dry := h.ok("gc", "--older-than", "30d")
+			if got := gcSection(dry, "in_use"); !maps.Equal(got, want) {
+				t.Fatalf("in_use = %v, want %v\n%s", got, want, dry)
+			}
+			has(t, "gc --yes", h.ok("gc", "--older-than", "30d", "--yes"), "total_files: 1\ntotal_bytes: 1\nkept_in_use: 2\n")
+			for rel := range want {
+				if !homeHas(t, h, rel) {
+					t.Fatalf("--yes deleted %s, which a %s of an unfinished task names", rel, source)
+				}
+			}
+		})
+	}
+}

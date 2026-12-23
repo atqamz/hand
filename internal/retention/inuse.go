@@ -70,6 +70,22 @@ func Marks(ctx context.Context, st *state.Store, home string, files []File) (map
 	for _, r := range unread {
 		m.text(r.Body, Mark{"named in unread " + state.ReportRef(r.ID), true})
 	}
+	for _, t := range tasks {
+		if !open[t.ID] {
+			continue
+		}
+		attempts, err := st.Attempts(ctx, t.ID, 1<<30)
+		if err != nil {
+			return nil, err
+		}
+		mark := Mark{"named in " + state.TaskRef(t.ID), true}
+		m.text(t.Goal, mark)
+		for _, a := range attempts {
+			if n := len(a.Argv); n > 1 {
+				m.text(a.Argv[n-1], mark)
+			}
+		}
+	}
 	for _, keep := range []bool{true, false} {
 		delivered := func(task int64, text string) {
 			if open[task] != keep {
