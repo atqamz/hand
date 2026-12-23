@@ -51,3 +51,44 @@ func TestAParkedTaskIsListedInInboxWithoutItsFailure(t *testing.T) {
 		t.Fatalf("events = %+v", detail.Events)
 	}
 }
+
+func TestAReaderDoesNotHideAFailedWorker(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	ctx := context.Background()
+	h := fx.handler()
+	row := func() string {
+		_, tasks := apiInto[board.APITasks](t, h, "/api/v1/tasks")
+		for _, g := range tasks.Groups {
+			for _, r := range g.Tasks {
+				if r.Ref == "t2" {
+					return r.State
+				}
+			}
+		}
+		return ""
+	}
+	if got := row(); got != "failing" {
+		t.Fatalf("fixture has t2 in state %q", got)
+	}
+	a, err := fx.st.AddAttempt(ctx, state.AttemptSpec{TaskID: 2, Reader: true, Harness: "claude", Model: "sonnet", Argv: []string{"/bin/claude", "x"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "9", PID: 1, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := fx.st.FinishReader(ctx, a.ID, state.ReportDone, "> fine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.AckReport(ctx, r.ID, "supervisor"); err != nil {
+		t.Fatal(err)
+	}
+	_, status := apiInto[board.APIStatus](t, h, "/api/v1/status")
+	if !slices.ContainsFunc(status.Needs.Items, func(n board.APINeed) bool { return n.Ref == "a2" }) {
+		t.Fatalf("a reader hid the failed worker: %+v", status.Needs.Items)
+	}
+	if got := row(); got != "failing" {
+		t.Fatalf("t2 is %q after a reader", got)
+	}
+}

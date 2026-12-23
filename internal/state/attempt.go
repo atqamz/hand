@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -155,6 +156,9 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 	a := Attempt{TaskID: spec.TaskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Argv: spec.Argv, Status: AttemptLaunching, CreatedAt: s.stamp(), RunnerID: spec.RunnerID, Reader: spec.Reader}
 	if spec.RunnerID < 0 {
 		return Attempt{}, fmt.Errorf("%w: runner id %d", ErrInvalid, spec.RunnerID)
+	}
+	if spec.Reader && spec.RunnerID != 0 {
+		return Attempt{}, fmt.Errorf("%w: a reader runs on this machine only, not on a runner", ErrInvalid)
 	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var status string
@@ -376,6 +380,28 @@ func (s *Store) endTx(tx *sql.Tx, id int64, to, reason string, tail any) (Attemp
 	return a, emit(tx, now, "attempt."+to, a.TaskID, AttemptRef(id)+": "+reason)
 }
 
+func (s *Store) FinishReader(ctx context.Context, id int64, status, body string) (Report, error) {
+	var out Report
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		a, err := getAttempt(tx, id)
+		if err != nil {
+			return err
+		}
+		if !a.Reader {
+			return fmt.Errorf("%w: attempt %s is not a reader", ErrConflict, AttemptRef(id))
+		}
+		if out, err = s.addReportTx(tx, id, status, body, NextSupervisor, time.Time{}); err != nil {
+			return err
+		}
+		if _, err := s.endTx(tx, id, AttemptStopped, "the reader reported", nil); err != nil {
+			return err
+		}
+		_, err = s.cleanTx(tx, id, "a reader is cleaned when it has reported")
+		return err
+	})
+	return out, err
+}
+
 func (s *Store) CleanAttempt(ctx context.Context, id int64) (Attempt, error) {
 	return s.cleanAttempt(ctx, id, "")
 }
@@ -512,11 +538,19 @@ func (s *Store) attempts(ctx context.Context, taskID int64, statuses []string, l
 }
 
 func (s *Store) LatestAttemptsBriefless(ctx context.Context, taskIDs []int64) (map[int64]Attempt, error) {
+	return s.latestAttempts(ctx, taskIDs, "")
+}
+
+func (s *Store) LatestWorkerAttemptsBriefless(ctx context.Context, taskIDs []int64) (map[int64]Attempt, error) {
+	return s.latestAttempts(ctx, taskIDs, " AND reader = 0")
+}
+
+func (s *Store) latestAttempts(ctx context.Context, taskIDs []int64, and string) (map[int64]Attempt, error) {
 	list, err := json.Marshal(taskIDs)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, attemptBriefless+` WHERE id IN (SELECT MAX(id) FROM attempt WHERE task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)`, string(list))
+	rows, err := s.db.QueryContext(ctx, attemptBriefless+` WHERE id IN (SELECT MAX(id) FROM attempt WHERE task_id IN (SELECT value FROM json_each(?))`+and+` GROUP BY task_id)`, string(list))
 	if err != nil {
 		return nil, err
 	}

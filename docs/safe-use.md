@@ -4,7 +4,7 @@ Hand runs its agents with their permission prompts skipped, as your own OS user,
 
 ## What runs without asking
 
-Every worker and the supervisor start with the flag that skips permission prompts. No Hand setting turns it off. `hand attempt start` takes `--harness`, `--model` and `--effort`, and no permission option.
+Every worker and the supervisor start with the flag that skips permission prompts. No Hand setting turns it off. `hand attempt start` takes `--harness`, `--model` and `--effort`, and no permission option. A [reader](#readers) is the one exception.
 
 | Harness | Flags Hand passes (worker; the supervisor passes the same) |
 |---|---|
@@ -170,6 +170,23 @@ Claude Code may reach the network on its own while it answers (an authenticated 
 - **Programs git runs for you.** Hand now refuses to run git in a project whose program-naming settings changed. The check has the gaps listed under [What Hand checks before running git](#what-hand-checks-before-running-git), and it does not stop a worker that already runs as your account.
 - **A compromised worker on your own account.** Without steps 1 and 2, it has all of your account's access.
 - **Isolation between workers of one OS user**, egress control, protection of `board.token` from its own fleet's workers, and an audit log. Hand has none of these.
+
+## Readers
+
+`hand attempt start --reader --input FILE --prompt-file BRIEF.md tN` is for text that a stranger wrote, such as an issue, a log or a mail ([Reader](vocabulary.md#reader)). Give the files to a reader instead of a worker or the supervisor.
+
+A reader is Claude Code with the tools `Read`, `Grep` and `Glob` only, in a folder that holds copies of the files. It gets no permission to skip, no MCP server, no project rules and no worktree, and of the environment only the variables that find your login, your proxy and your certificates. Before each start Hand runs the same Claude Code against a stand-in for the API on this machine and refuses the start when one of the reaches it tries succeeds. Hand writes the report itself and quotes every line of the answer, so a line in it counts as no review, delivery or script.
+
+What this does not protect:
+
+- **The report can be false.** A hostile file can steer what the reader says, and the supervisor, which runs without prompts, reads it. The quote marks tell a model that the lines are data; they cannot make it obey that. Do not let a report alone decide a step that you cannot undo.
+- **The limits are Claude Code's own code.** There is no sandbox: the process runs as your user with your login. The check before a start finds a release that breaks one of the limits it tries, and nothing else.
+- **Settings that an administrator manages still apply**, their hooks included.
+- **Your account's e-mail address** is in the reader's context when it uses a plan login, so a report can name it. The reader has no tool that sends it anywhere.
+- **The transcript** under `~/.claude/projects` keeps the text the reader read.
+- **On macOS** nothing ends Claude Code when the process of Hand that started it dies, so it can run on past the 15 minutes until it ends by itself. Linux ends it.
+
+A login by lower-case `https_proxy`, Amazon Bedrock, Google Vertex or `apiKeyHelper` does not work, because a reader does not get what they need. A reader needs Claude Code 2.1.354 or newer, and runs on Linux and macOS, on this machine only.
 
 ## MCP servers in workers
 

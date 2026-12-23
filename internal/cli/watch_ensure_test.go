@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/flock"
+	hh "github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/testtmp"
 )
 
@@ -30,6 +32,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("GORACE") == "" {
 		_ = os.Setenv("GORACE", "atexit_sleep_ms=0")
 	}
+	*cli.CheckReader = func(context.Context, string, hh.Spec, []string) (string, error) { return "2.1.356", nil }
 	*cli.TrustGrace, *cli.QuietGrace = 0, 0
 	*cli.PollEvery = 10 * time.Millisecond
 	*cli.SettleQuiet = 50 * time.Millisecond

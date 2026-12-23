@@ -681,7 +681,7 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 		return err
 	}
 	for _, a := range live {
-		if a.Status == state.AttemptRunning && a.PaneID == ev.Pane && a.ServerGeneration == caps.ServerGeneration {
+		if a.Status == state.AttemptRunning && !a.Reader && a.PaneID == ev.Pane && a.ServerGeneration == caps.ServerGeneration {
 			return w.observe(ctx, c, a, ev.Status)
 		}
 	}
@@ -694,7 +694,7 @@ func (w *watcher) catchUp(ctx context.Context, c luvus.Client, caps luvus.Capabi
 		return err
 	}
 	for _, a := range live {
-		if a.Status != state.AttemptRunning || a.ServerGeneration != caps.ServerGeneration {
+		if a.Status != state.AttemptRunning || a.Reader || a.ServerGeneration != caps.ServerGeneration {
 			continue
 		}
 		ag, err := c.Explain(ctx, a.PaneID)

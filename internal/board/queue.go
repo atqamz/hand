@@ -334,6 +334,7 @@ func screenSum(workers []waiting) uint64 {
 type facts struct {
 	signals   map[int64]state.Event
 	latest    map[int64]state.Attempt
+	worker    map[int64]state.Attempt
 	done      map[int64]bool
 	unread    map[int64]bool
 	asked     map[int64]int
@@ -341,27 +342,41 @@ type facts struct {
 	delivered map[int64]Deliverable
 }
 
-func (b *Board) latestOf(ctx context.Context, tasks []state.Task) (map[int64]state.Attempt, map[int64]bool, error) {
+func (b *Board) latestOf(ctx context.Context, tasks []state.Task) (latest, worker map[int64]state.Attempt, done map[int64]bool, err error) {
 	ids := make([]int64, 0, len(tasks))
 	for _, t := range tasks {
 		ids = append(ids, t.ID)
 	}
-	latest, err := b.st.LatestAttemptsBriefless(ctx, ids)
-	if err != nil {
-		return nil, nil, err
+	if latest, err = b.st.LatestAttemptsBriefless(ctx, ids); err != nil {
+		return nil, nil, nil, err
+	}
+	worker = maps.Clone(latest)
+	var read []int64
+	for task, a := range latest {
+		if a.Reader {
+			read = append(read, task)
+			delete(worker, task)
+		}
+	}
+	if len(read) > 0 {
+		behind, err := b.st.LatestWorkerAttemptsBriefless(ctx, read)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		maps.Copy(worker, behind)
 	}
 	ids = ids[:0]
-	for _, a := range latest {
+	for _, a := range worker {
 		ids = append(ids, a.ID)
 	}
-	done, err := b.st.DoneReportAttempts(ctx, ids)
-	return latest, done, err
+	done, err = b.st.DoneReportAttempts(ctx, ids)
+	return latest, worker, done, err
 }
 
 func (b *Board) facts(ctx context.Context, tasks []state.Task) (facts, error) {
 	var f facts
 	var err error
-	if f.latest, f.done, err = b.latestOf(ctx, tasks); err != nil {
+	if f.latest, f.worker, f.done, err = b.latestOf(ctx, tasks); err != nil {
 		return f, err
 	}
 	if f.signals, err = b.signals(ctx, slices.Collect(maps.Values(f.latest))); err != nil {
@@ -422,7 +437,7 @@ func (b *Board) failures(ctx context.Context) ([]waiting, error) {
 		return nil, err
 	}
 	var f facts
-	if f.latest, f.done, err = b.latestOf(ctx, tasks); err != nil {
+	if _, f.worker, f.done, err = b.latestOf(ctx, tasks); err != nil {
 		return nil, err
 	}
 	if f.waits, err = b.st.Waits(ctx); err != nil {
@@ -433,7 +448,7 @@ func (b *Board) failures(ctx context.Context) ([]waiting, error) {
 		if _, waiting := f.waits[t.ID]; waiting {
 			continue
 		}
-		if a, ok := f.latest[t.ID]; ok && f.failing(a) {
+		if a, ok := f.worker[t.ID]; ok && f.failing(a) {
 			out = append(out, waiting{Kind: "failure", Ref: state.AttemptRef(a.ID), Title: t.Title, Task: t, Attempt: &a})
 		}
 	}
@@ -505,9 +520,12 @@ func (f facts) check(t state.Task) check {
 	if waiting {
 		c.Waits = &w
 	}
+	if a, ok := f.worker[t.ID]; ok {
+		failed = t.Status == state.StatusActive && f.failing(a) && !waiting
+		done = done || f.done[a.ID]
+	}
 	if a, ok := f.latest[t.ID]; ok {
 		c.Attempt = &a
-		failed = t.Status == state.StatusActive && f.failing(a) && !waiting
 		if a.Live() {
 			switch f.signals[a.ID].Kind {
 			case "attempt.blocked":
@@ -518,7 +536,6 @@ func (f facts) check(t state.Task) check {
 				c.Agent = "limited"
 			}
 		}
-		done = done || f.done[a.ID]
 	}
 	switch {
 	case failed:

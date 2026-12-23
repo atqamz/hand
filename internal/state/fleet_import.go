@@ -174,6 +174,7 @@ type ImportAmbiguous struct {
 type ImportReportRow struct {
 	ID, TaskID, AttemptID, NewTaskID   int64
 	Status, CreatedAt, Body, TaskTitle string
+	Reader                             bool
 }
 
 type ImportResult struct {
@@ -546,7 +547,7 @@ func importFiles(ctx context.Context, q importQueryer, offset int64, ids map[int
 }
 
 func importReports(ctx context.Context, q importQueryer) ([]ImportReportRow, error) {
-	rows, err := q.QueryContext(ctx, `SELECT r.id, COALESCE(r.attempt_id, 0), r.task_id, r.status, r.body, r.created_at, t.title FROM report r JOIN task t ON t.id = r.task_id ORDER BY r.id`)
+	rows, err := q.QueryContext(ctx, `SELECT r.id, COALESCE(r.attempt_id, 0), r.task_id, r.status, r.body, r.created_at, t.title, `+fromReader+` FROM report r JOIN task t ON t.id = r.task_id ORDER BY r.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -554,7 +555,7 @@ func importReports(ctx context.Context, q importQueryer) ([]ImportReportRow, err
 	var out []ImportReportRow
 	for rows.Next() {
 		var r ImportReportRow
-		if err := rows.Scan(&r.ID, &r.AttemptID, &r.TaskID, &r.Status, &r.Body, &r.CreatedAt, &r.TaskTitle); err != nil {
+		if err := rows.Scan(&r.ID, &r.AttemptID, &r.TaskID, &r.Status, &r.Body, &r.CreatedAt, &r.TaskTitle, &r.Reader); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
