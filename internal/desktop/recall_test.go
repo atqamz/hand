@@ -1,0 +1,295 @@
+package desktop_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/desktop"
+)
+
+func queued(app *desktop.App) chan func() {
+	posted := make(chan func(), 64)
+	app.Post = func(fn func()) { posted <- fn }
+	return posted
+}
+
+func selectUnanswered(t *testing.T, f *fixture, app *desktop.App, posted chan func(), fleet string) (answer func()) {
+	t.Helper()
+	f.block, f.entered = make(chan struct{}), make(chan struct{}, 64)
+	app.SelectFleet(fleet)
+	pumpUntil(t, posted, func() bool { return len(f.entered) > 0 })
+	return func() {
+		close(f.block)
+		settle(t, posted)
+	}
+}
+
+func bothThemes(tt *ui.Tester, check func()) {
+	for _, dark := range []bool{false, true} {
+		tt.SetDark(dark)
+		tt.Frame()
+		check()
+	}
+}
+
+func TestAFleetReadBeforeIsShownBeforeTheBoardAnswers(t *testing.T) {
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	app.SelectFleet(secondID)
+	app.SelectFleet(fleetID)
+	entries, needs, groups := len(app.Timeline.Entries), len(app.Status.Needs.Items), len(app.Tasks.Groups)
+	if entries == 0 || needs == 0 || groups == 0 {
+		t.Fatalf("the fixture has %d messages, %d needs and %d task groups", entries, needs, groups)
+	}
+	title := app.Title()
+	app.SelectFleet(secondID)
+	posted := queued(app)
+	tt := newTesterAt(app, 1400, 900)
+	answer := selectUnanswered(t, f, app, posted, fleetID)
+	bothThemes(tt, func() {
+		if len(app.Timeline.Entries) != entries || len(app.Status.Needs.Items) != needs || len(app.Tasks.Groups) != groups {
+			t.Errorf("with no read answered the window holds %d messages, %d needs and %d task groups",
+				len(app.Timeline.Entries), len(app.Status.Needs.Items), len(app.Tasks.Groups))
+		}
+		mustText(t, tt, "Stale · retrying")
+		for _, s := range []string{"Reading the board", "Reading the conversation", "No messages", "unknown", "s1 working", "live"} {
+			mustNotText(t, tt, s)
+		}
+		if got := app.Title(); got != "Hand · golden" {
+			t.Errorf("title = %q while the needs are from memory", got)
+		}
+	})
+	answer()
+	tt.Frame()
+	mustNotText(t, tt, "Stale · retrying")
+	mustText(t, tt, "s1 working")
+	if got := app.Title(); got != title {
+		t.Errorf("title = %q after the board answered, want %q", got, title)
+	}
+}
+
+func TestNothingIsSentFromARecalledBoard(t *testing.T) {
+	blockedSupervisor := func(st *desktop.Status) {
+		sup := *st.Supervisor
+		sup.Blocked, sup.Keys = true, &desktop.Keys{}
+		st.Supervisor = &sup
+	}
+	for _, tc := range []struct {
+		name, request string
+		status        func(*desktop.Status)
+		act           func(f *fixture, app *desktop.App)
+	}{
+		{"answer", "answer:d1", nil, func(f *fixture, app *desktop.App) {
+			app.Decision = f.decision[fleetID]
+			app.AnswerChoice, app.AnswerNote = f.decision[fleetID].Options[0].Value, "go"
+			app.Answer()
+		}},
+		{"acknowledge", "ack:r1", nil, func(_ *fixture, app *desktop.App) { app.Ack("r1") }},
+		{"interrupt", "control:interrupt", nil, func(_ *fixture, app *desktop.App) { app.Supervise("interrupt") }},
+		{"stop", "control:stop", nil, func(_ *fixture, app *desktop.App) { app.PressStop(); app.PressStop() }},
+		{"keys", "keys:enter", blockedSupervisor, func(_ *fixture, app *desktop.App) { app.Press("Enter", "enter") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := goldenFixture(t)
+			if tc.status != nil {
+				st := f.status[fleetID]
+				tc.status(&st)
+				f.status[fleetID] = st
+			}
+			app := newApp(t, f)
+			app.SelectFleet(secondID)
+			posted := queued(app)
+			answer := selectUnanswered(t, f, app, posted, fleetID)
+			tc.act(f, app)
+			if app.Busy || app.StopArmed {
+				t.Errorf("an action started on the recalled board: busy %v, stop armed %v", app.Busy, app.StopArmed)
+			}
+			answer()
+			if got := f.count(tc.request); got != 0 {
+				t.Fatalf("%s was sent %d times from the recalled board", tc.request, got)
+			}
+			tc.act(f, app)
+			settle(t, posted)
+			if got := f.count(tc.request); got != 1 {
+				t.Fatalf("%s was sent %d times once the board had answered, want 1", tc.request, got)
+			}
+		})
+	}
+}
+
+func TestAnUnreadPaneSaysItIsBeingRead(t *testing.T) {
+	quiet := func() *fixture {
+		f := emptyFixture()
+		f.fleets = append(f.fleets, desktop.Fleet{ID: secondID, Name: "second"})
+		f.status[secondID], f.timeline[secondID], f.tasks[secondID] = f.status[fleetID], desktop.Timeline{}, desktop.Tasks{}
+		return f
+	}
+	empty := []string{"All clear", "No tasks", "No messages"}
+	for _, tc := range []struct {
+		name    string
+		readOne bool
+		width   int
+		reading []string
+	}{
+		{"never read", false, 1400, []string{"Reading the board", "Reading the conversation"}},
+		{"never read, narrow", false, 400, []string{"Reading the board"}},
+		{"read and empty", true, 1400, []string{"Reading the tasks", "Reading the conversation"}},
+		{"read and empty, narrow", true, 400, []string{"Reading the board"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := quiet()
+			app := newApp(t, f)
+			if tc.readOne {
+				app.SelectFleet(secondID)
+				app.SelectFleet(fleetID)
+			}
+			posted := queued(app)
+			tt := newTesterAt(app, tc.width, 900)
+			app.Tab = "needs"
+			answer := selectUnanswered(t, f, app, posted, secondID)
+			bothThemes(tt, func() {
+				mustText(t, tt, tc.reading...)
+				for _, s := range empty {
+					mustNotText(t, tt, s)
+				}
+			})
+			answer()
+			tt.Frame()
+			for _, s := range tc.reading {
+				mustNotText(t, tt, s)
+			}
+			mustText(t, tt, "All clear")
+		})
+	}
+}
+
+func TestARecalledBoardThatCannotBeReadStaysMarked(t *testing.T) {
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	entries := len(app.Timeline.Entries)
+	app.SelectFleet(secondID)
+	f.fail = &desktop.APIError{Status: 503, Code: "gone", Message: "the host is gone"}
+	app.SelectFleet(fleetID)
+	tt := newTesterAt(app, 1400, 900)
+	mustText(t, tt, "Stale · retrying", "The board could not be read")
+	mustNotText(t, tt, "No messages")
+	if got := len(app.Timeline.Entries); got != entries {
+		t.Errorf("the window holds %d of %d recalled messages", got, entries)
+	}
+	app.Ack("r1")
+	if got := f.count("ack:r1"); got != 0 {
+		t.Errorf("acknowledged %d times on a board that was never read again", got)
+	}
+}
+
+func TestARecalledConversationHoldsTheNewestPage(t *testing.T) {
+	f := goldenFixture(t)
+	long := desktop.Timeline{}
+	for i := 119; i >= 0; i-- {
+		long.Entries = append(long.Entries, desktop.Entry{Role: "operator", Text: fmt.Sprint("message ", i), Input: int64(i + 1)})
+	}
+	f.timeline[fleetID] = long
+	app := newApp(t, f)
+	app.SelectFleet(secondID)
+	posted := queued(app)
+	answer := selectUnanswered(t, f, app, posted, fleetID)
+	defer answer()
+	if got, older := len(app.Timeline.Entries), app.Timeline.Older; got != 50 || older != 70 {
+		t.Fatalf("recalled %d messages with %d older, want 50 and 70", got, older)
+	}
+	if got := app.Timeline.Entries[0].Text; got != "message 119" {
+		t.Errorf("the first recalled message is %q, want the newest", got)
+	}
+}
+
+func TestARecalledConversationJoinsNoGap(t *testing.T) {
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	app.SelectFleet(secondID)
+	f.timeline[fleetID] = desktop.Timeline{Older: 200, Entries: []desktop.Entry{{Role: "supervisor", Text: "much later", At: "2026-11-02T04:41:00Z"}}}
+	app.SelectFleet(fleetID)
+	if got := app.Timeline; len(got.Entries) != 1 || got.Older != 200 {
+		t.Fatalf("%d messages with %d older, want only the newest page, so that the rest can be loaded", len(got.Entries), got.Older)
+	}
+}
+
+type cachedCursors struct{ *fixture }
+
+func (m cachedCursors) Poll(ctx context.Context, id string, screen desktop.Screen, ref string, since desktop.PollCursors) (desktop.Poll, error) {
+	p, err := m.fixture.Poll(ctx, id, screen, ref, since)
+	p.StatusFresh = p.StatusFresh && since.Status.Fresh
+	p.ScreenFresh = p.ScreenFresh && since.Screen.Fresh
+	p.TasksFresh = p.TasksFresh && since.Tasks.Fresh
+	p.TimelineFresh = p.TimelineFresh && since.Timeline.Fresh
+	return p, err
+}
+
+func TestALinkThatCancelsTheFirstReadStillReadsTheFleet(t *testing.T) {
+	f := goldenFixture(t)
+	f.status[secondID], f.timeline[secondID], f.tasks[secondID] = f.status[fleetID], f.timeline[fleetID], f.tasks[fleetID]
+	app := newDesktop(func() (desktop.ReadModel, error) { return cachedCursors{f}, nil })
+	app.DraftDir = t.TempDir()
+	clock := newFakeClock()
+	app.Clock, app.Now = clock, clock.Now
+	app.Boot()
+	app.StartRefresh()
+	posted := queued(app)
+	tt := newTesterAt(app, 1400, 900)
+	if err := app.OpenLink("handboard://view/" + secondID + "/doc/reports/t2/design.md"); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, posted)
+	tt.Frame()
+	mustNotText(t, tt, "All clear")
+	mustNotText(t, tt, "No messages")
+	clock.Advance(time.Minute)
+	settle(t, posted)
+	if len(app.Status.Needs.Items) == 0 || len(app.Timeline.Entries) == 0 || len(app.Tasks.Groups) == 0 {
+		t.Fatalf("after a poll the window holds %d needs, %d messages and %d task groups",
+			len(app.Status.Needs.Items), len(app.Timeline.Entries), len(app.Tasks.Groups))
+	}
+}
+
+func TestALinkIntoTheOpenFleetKeepsItsBoard(t *testing.T) {
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	posted := queued(app)
+	reads := f.count("status:" + fleetID)
+	for _, page := range []string{"doc/reports/t2/design.md", ""} {
+		if err := app.OpenLink("handboard://view/" + fleetID + "/" + page); err != nil {
+			t.Fatal(err)
+		}
+		if app.Status.Supervisor == nil || len(app.Timeline.Entries) == 0 {
+			t.Fatalf("the link %q emptied the open fleet", page)
+		}
+	}
+	settle(t, posted)
+	if app.Screen != desktop.BoardScreen {
+		t.Errorf("a link to the fleet left the window on screen %d", app.Screen)
+	}
+	if got := f.count("status:"+fleetID) - reads; got != 1 {
+		t.Errorf("%d status reads, want only the one of the link to the board", got)
+	}
+}
+
+func TestARemovedFleetIsForgotten(t *testing.T) {
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	app.SelectFleet(secondID)
+	app.SelectFleet(fleetID)
+	both := f.fleets
+	f.fleets = both[:1]
+	app.Refresh()
+	f.fleets = both
+	app.Refresh()
+	posted := queued(app)
+	answer := selectUnanswered(t, f, app, posted, secondID)
+	defer answer()
+	if len(app.Timeline.Entries) != 0 || len(app.Tasks.Groups) != 0 || app.Status.Supervisor != nil {
+		t.Fatal("a fleet that left the list still had its board")
+	}
+}

@@ -71,7 +71,7 @@ func (a *App) openView(link string) error {
 		a.setErr(err.Error())
 		return err
 	}
-	a.SelectFleet(v.Fleet)
+	a.linkFleet(v.Fleet, v.Page == viewlink.Fleet)
 	switch v.Page {
 	case viewlink.Item:
 		if v.Report != "" {
@@ -111,9 +111,20 @@ func (a *App) OpenLink(link string) error {
 		a.setErr(err.Error())
 		return err
 	}
-	a.SelectFleet(l.Fleet)
+	a.linkFleet(l.Fleet, l.Ref == "")
 	a.OpenRef(l.Ref)
 	return nil
+}
+
+func (a *App) linkFleet(id string, board bool) {
+	if id != a.Fleet.ID {
+		a.SelectFleet(id)
+		return
+	}
+	a.nfOpen, a.rfOpen = false, false
+	if board {
+		a.Show(BoardScreen)
+	}
 }
 
 func (a *App) Fail(msg string) { a.setErr(msg) }

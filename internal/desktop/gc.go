@@ -195,7 +195,7 @@ func (s *gcState) setData(data GC) {
 func (a *App) removeGC() {
 	s := &a.gc
 	files, bytes, paths := s.picked()
-	if len(paths) == 0 || s.busy || a.Model == nil {
+	if len(paths) == 0 || s.busy || a.recalled || a.Model == nil {
 		return
 	}
 	req := GCRequest{OlderThan: s.data.OlderThan, Groups: paths, ExpectFiles: files, ExpectBytes: bytes, Digest: s.data.Digest}
@@ -308,7 +308,7 @@ func (a *App) gcList(c *ui.Context, k kit.Colors, p palette) {
 			ui.Text(c, fmt.Sprintf("Delete %s from %d groups older than %s? This cannot be undone.", gcCount(files, bytes), len(paths), s.data.OlderThan)).
 				FontSize(kit.Meta.Size)
 			ui.Row(c).Gap(kit.Space8).Children(func() {
-				if kit.PrimaryButton(c, k, "gc:confirm", "Delete now", 110, s.busy) {
+				if kit.PrimaryButton(c, k, "gc:confirm", "Delete now", 110, s.busy || a.recalled) {
 					a.removeGC()
 				}
 				if kit.Button(c, k, "gc:cancel", "Cancel", 96, false) {
@@ -323,7 +323,7 @@ func (a *App) gcList(c *ui.Context, k kit.Colors, p palette) {
 		if s.busy {
 			label = "Deleting…"
 		}
-		if kit.PrimaryButton(c, k, "gc:delete", label, 0, s.busy || len(paths) == 0) {
+		if kit.PrimaryButton(c, k, "gc:delete", label, 0, s.busy || a.recalled || len(paths) == 0) {
 			s.confirm = true
 		}
 		if kit.Button(c, k, "gc:ask", "Ask the supervisor", 0, false) {
