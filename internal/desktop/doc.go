@@ -253,6 +253,7 @@ func (a *App) showDoc(rel string, page int, push bool) {
 	a.pageTargetGen++
 	a.viewerScroll, a.asideScroll, a.restore = ui.ScrollState{}, ui.ScrollState{}, scrollMemo{}
 	a.docOp++
+	a.resetDocPictures()
 	a.doc = docState{path: rel, page: page, from: 1}
 	a.loadDoc()
 }
@@ -281,6 +282,7 @@ func (a *App) resetDoc() {
 		a.docCancel = nil
 	}
 	a.doc = docState{}
+	a.resetDocPictures()
 }
 
 func (a *App) reloadDoc() {
@@ -288,6 +290,7 @@ func (a *App) reloadDoc() {
 		return
 	}
 	a.doc.ok = false
+	a.rereadDocPictures()
 	a.loadDoc()
 }
 

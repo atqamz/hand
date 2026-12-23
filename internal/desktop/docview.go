@@ -74,7 +74,7 @@ func (a *App) docPage(c *ui.Context, k kit.Colors, p palette) {
 			a.docSource(c, k, p)
 			return
 		}
-		a.markdownOf(c, a.linkedRefs(shownText(a.doc.body)), kit.DocTheme(c))
+		a.documentMarkdown(c, func(c *ui.Context) { a.markdownOf(c, a.linkedRefs(a.docShown), kit.DocTheme(c)) })
 	case "text":
 		a.docText(c, k, p, d)
 	case "image":

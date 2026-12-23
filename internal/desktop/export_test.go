@@ -218,3 +218,5 @@ func SetTaskColumnWidth(a *App, id string, w float32) {
 }
 
 func RailOpen(a *App) string { return a.railOpen }
+
+func DocPictureHeld(a *App) int { return a.docPictureHeld() }

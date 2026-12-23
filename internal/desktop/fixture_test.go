@@ -129,6 +129,8 @@ type fixture struct {
 	docLines       map[string][]string
 	docBytes       map[string][]byte
 	docErr         map[string]error
+	rawHeld        string
+	rawGate        chan struct{}
 	docWindowSize  int
 	linesServed    int
 	inbox          map[string][]byte
