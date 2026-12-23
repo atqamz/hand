@@ -24,7 +24,7 @@ func (s *Store) PRReports(ctx context.Context, number string) ([]Report, error) 
 }
 
 func (s *Store) TasksOnBranch(ctx context.Context, branch string) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT task_id FROM attempt WHERE branch = ?`, branch)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT task_id FROM attempt WHERE branch = ? AND branch != ''`, branch)
 	if err != nil {
 		return nil, err
 	}

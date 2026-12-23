@@ -513,6 +513,9 @@ func TestDoneDeliveryGuardReadsTheNewestReportOnly(t *testing.T) {
 	if _, err := s.Transition(ctx, readOnly.ID, StatusDone); err != nil {
 		t.Fatalf("a reader named a path: %v", err)
 	}
+	if ids, err := s.TasksOnBranch(ctx, ""); err != nil || len(ids) != 0 {
+		t.Fatalf("tasks on an empty branch = %v, %v", ids, err)
+	}
 	covered := mk("/a/reports/worker.md")
 	readerReport(t, s, covered.ID, "> No files.")
 	if _, err := s.Transition(ctx, covered.ID, StatusDone); !errors.Is(err, ErrConflict) {
