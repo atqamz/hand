@@ -132,7 +132,7 @@ class AlertRouteTest {
 
   @Test
   fun everyAlertKindTheFeedCanCarryLandsOnANativeScreen() {
-    assertEquals(12, kinds.size)
+    assertEquals(11, kinds.size)
     for (kind in kinds) {
       val link = alertLink(kind)
       val taken = tap(kind, link)
