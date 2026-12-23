@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -542,6 +543,32 @@ func drain(posted <-chan func()) {
 	}
 }
 
+func await(t *testing.T, posted <-chan func(), what string, arrived func() bool) {
+	t.Helper()
+	deadline := time.After(time.Minute)
+	for !arrived() {
+		select {
+		case fn := <-posted:
+			fn()
+		case <-deadline:
+			t.Fatalf("%s never arrived", what)
+		}
+	}
+}
+
+func awaitDoc(t *testing.T, posted <-chan func(), app *desktop.App, path string) {
+	t.Helper()
+	await(t, posted, path, func() bool { return desktop.DocShown(app) == path })
+}
+
+func awaitText(t *testing.T, posted <-chan func(), tt *ui.Tester, want ...string) {
+	t.Helper()
+	await(t, posted, strings.Join(want, ", "), func() bool {
+		tt.Frame()
+		return !slices.ContainsFunc(want, func(s string) bool { return !tt.HasText(s) })
+	})
+}
+
 func slowDocApp(t *testing.T, gate string) (*desktop.App, *slowDoc, chan func()) {
 	t.Helper()
 	model := &slowDoc{ReadModel: docFixture(t), gate: gate, entered: make(chan struct{}, 1), release: make(chan struct{})}
@@ -924,7 +951,7 @@ func TestARetryOvertakesASlowWindow(t *testing.T) {
 	posted := make(chan func(), 16)
 	app.Post = func(fn func()) { posted <- fn }
 	app.OpenDoc("reports/t1/notes.txt")
-	drain(posted)
+	awaitDoc(t, posted, app, "reports/t1/notes.txt")
 	tt := newTester(app)
 	mustText(t, tt, "line 1 of the export log", "Later")
 	click(t, tt, "Later")
@@ -934,7 +961,7 @@ func TestARetryOvertakesASlowWindow(t *testing.T) {
 		t.Fatal("the slow window never started")
 	}
 	app.Retry()
-	drain(posted)
+	awaitText(t, posted, tt, "line 5 of the export log", "From line 4")
 	close(model.release)
 	drain(posted)
 	tt.Frame()
