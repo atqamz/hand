@@ -78,6 +78,10 @@ func findHome(dir string) (string, error) {
 			return dir, nil
 		case err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR):
 			return "", err
+		case err != nil:
+			if _, _, ok := fleet.NewestBackup(dir); ok {
+				return dir, nil
+			}
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -94,12 +98,7 @@ func (r *runner) needHome() error {
 	if r.home == "" {
 		return fmt.Errorf("%w: not inside a fleet home; cd into one, pass --home DIR, or run `hand init` to make this folder one", state.ErrNotFound)
 	}
-	if _, err := os.Stat(r.dbPath()); errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w: no hand home at %s; run `hand init`", state.ErrNotFound, r.home)
-	} else if err != nil {
-		return err
-	}
-	return nil
+	return r.databaseAt(r.home)
 }
 
 func (r *runner) store() (*state.Store, error) {
@@ -248,6 +247,11 @@ func cmdInit(r *runner, args []string) error {
 	if r.home, err = filepath.EvalSymlinks(dir); err != nil {
 		return err
 	}
+	if databaseGone(r.home) {
+		if err := r.refuseEmptyFleet(); err != nil {
+			return err
+		}
+	}
 	ctx := r.ctx()
 	_, statErr := os.Stat(r.dbPath())
 	created := errors.Is(statErr, fs.ErrNotExist)
@@ -277,6 +281,11 @@ func cmdInit(r *runner, args []string) error {
 		case err == nil:
 			have = true
 		case !errors.Is(err, state.ErrNotFound):
+			return err
+		}
+	}
+	if !have {
+		if err := r.refuseEmptyFleet(); err != nil {
 			return err
 		}
 	}

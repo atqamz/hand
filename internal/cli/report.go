@@ -127,7 +127,11 @@ func (r *runner) attemptHere(ctx context.Context) (int64, string, error) {
 	if err != nil {
 		return 0, "", fmt.Errorf("%w; pass --attempt", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, "hand.db")); err != nil {
+	if err := r.databaseAt(home); err != nil {
+		var lost lostError
+		if errors.As(err, &lost) {
+			return 0, "", fmt.Errorf("%w: %s", state.ErrInvalid, lost.text)
+		}
 		return 0, "", fmt.Errorf("%w: no hand home at %s; pass --attempt", state.ErrInvalid, home)
 	}
 	if r.home != "" && r.home != home {

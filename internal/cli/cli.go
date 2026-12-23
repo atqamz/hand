@@ -181,7 +181,7 @@ func dispatch(args []string, env Env) error {
 	}
 	if args[0] == "fleet" {
 		r.home = flagHome
-		return h(r, args[1:])
+		return r.namingBackup(h(r, args[1:]))
 	}
 	home, err := resolveHome(env, flagHome, r.getwd)
 	if err != nil && !homeless[args[0]] {
@@ -191,7 +191,7 @@ func dispatch(args []string, env Env) error {
 	if len(args) >= 2 && args[0] == "attempt" && args[1] == "_read" {
 		return cmdAttemptReading(r, args[2:])
 	}
-	return h(r, args[1:])
+	return r.namingBackup(h(r, args[1:]))
 }
 
 func sub(r *runner, args []string, name string, table map[string]handler) error {

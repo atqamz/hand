@@ -21,7 +21,17 @@ type Fleet struct {
 	Home string
 }
 
-var errNoFleet = fmt.Errorf("%w: this home has no fleet identity; run `hand init`", ErrNotFound)
+var ErrNoFleet = fmt.Errorf("%w: this home has no fleet identity; run `hand init`", ErrNotFound)
+
+func HoldsFleet(path string) bool {
+	db, err := sql.Open("sqlite", "file:"+uriPath.Replace(path)+"?mode=ro&immutable=1")
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	var id string
+	return db.QueryRow(`SELECT id FROM fleet`).Scan(&id) == nil
+}
 
 func ValidFleetName(name string) error {
 	if name == "" || len(name) > 64 || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
@@ -34,7 +44,7 @@ func (s *Store) Fleet(ctx context.Context) (Fleet, error) {
 	var f Fleet
 	err := s.db.QueryRowContext(ctx, `SELECT id, name, home FROM fleet`).Scan(&f.ID, &f.Name, &f.Home)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Fleet{}, errNoFleet
+		return Fleet{}, ErrNoFleet
 	}
 	return f, err
 }
@@ -78,7 +88,7 @@ func renameFleet(ctx context.Context, tx *sql.Tx, at, name string) (Fleet, error
 	var f Fleet
 	err := tx.QueryRowContext(ctx, `UPDATE fleet SET name = ? RETURNING id, name, home`, name).Scan(&f.ID, &f.Name, &f.Home)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Fleet{}, errNoFleet
+		return Fleet{}, ErrNoFleet
 	}
 	if err != nil {
 		return Fleet{}, err

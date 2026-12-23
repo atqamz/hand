@@ -15,6 +15,7 @@ import (
 
 	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/state"
 )
 
 func LuvusStore(home string) string {
@@ -166,9 +167,25 @@ type restorePoint struct {
 }
 
 func RestorePoints(root, id, home string) []string {
+	if id == "" {
+		return restorePoints(Backups(home))
+	}
+	return restorePoints(Backups(home), OldBackups(root, id))
+}
+
+func NewestBackup(home string) (string, time.Time, bool) {
+	for _, path := range restorePoints(Backups(home)) {
+		if fi, err := os.Stat(path); err == nil && state.HoldsFleet(path) {
+			return path, fi.ModTime(), true
+		}
+	}
+	return "", time.Time{}, false
+}
+
+func restorePoints(dirs ...string) []string {
 	var found []restorePoint
 	seen := map[string]bool{}
-	for _, dir := range []string{Backups(home), OldBackups(root, id)} {
+	for _, dir := range dirs {
 		des, _ := os.ReadDir(dir)
 		for _, de := range des {
 			name := de.Name()

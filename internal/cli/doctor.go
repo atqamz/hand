@@ -247,14 +247,17 @@ func (r *runner) doctorPin(ctx context.Context, d *toon.Doc, c *checks, root, pa
 	return pin, true
 }
 
-func (r *runner) doctorLayout(c *checks, root, id string) {
-	c.add("machine-local", "info", fmt.Sprintf("this machine keeps worktrees/, index/, board.* and iroh/ (the Board's pid, address, peer secret and Companion key), models/ (keeps the fleets from each refreshing the same lists) and backups/hand.* (old hand binaries) in %s; the fleet keeps luvus/%s-%s, backups/ and cache/models", root, runtime.GOOS, runtime.GOARCH))
+func (r *runner) doctorRestorePoints(c *checks, root, id string) {
 	points := fleet.RestorePoints(root, id, r.home)
 	if len(points) == 0 {
 		c.add("restore points", "info", "no hand.db backup yet; `hand update` and the watcher make them")
 	} else {
 		c.add("restore points", "info", fmt.Sprintf("%d hand.db backups, newest %s", len(points), points[0]))
 	}
+}
+
+func (r *runner) doctorLayout(c *checks, root, id string) {
+	c.add("machine-local", "info", fmt.Sprintf("this machine keeps worktrees/, index/, board.* and iroh/ (the Board's pid, address, peer secret and Companion key), models/ (keeps the fleets from each refreshing the same lists) and backups/hand.* (old hand binaries) in %s; the fleet keeps luvus/%s-%s, backups/ and cache/models", root, runtime.GOOS, runtime.GOARCH))
 	var old []string
 	_, own, _ := luvus.LoadFleetPin(fleet.LuvusStore(r.home))
 	if _, err := os.Stat(filepath.Join(fleet.OldLuvusStore(root), "pin.json")); err == nil && own {
@@ -269,6 +272,10 @@ func (r *runner) doctorLayout(c *checks, root, id string) {
 }
 
 func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root string, pin luvus.Pin, pinned bool) {
+	var id string
+	if r.home != "" {
+		defer func() { r.doctorRestorePoints(c, root, id) }()
+	}
 	if err := r.needHome(); err != nil {
 		level := "fail"
 		if r.home == "" && r.homeErr == nil {
@@ -294,9 +301,13 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 	c.add("schema", "ok", "")
 	f, err := st.Fleet(ctx)
 	if err != nil {
+		if lost, ok := r.lostDatabase(r.home); ok && errors.Is(err, state.ErrNoFleet) {
+			err = lost
+		}
 		c.add("fleet", "fail", err.Error())
 		return
 	}
+	id = f.ID
 	if _, err := fleet.Home(root, f.ID); err != nil {
 		c.add("fleet", "fail", err.Error()+"; run `hand init` here")
 	} else if from, err := fleet.Moved(root, f.ID, r.home); err != nil {
