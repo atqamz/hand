@@ -359,6 +359,8 @@ A line of a decision's question, a report's body or the supervisor's reply that 
 
 A client draws a picture from `GET /api/v1/doc/PATH?raw` and decodes it bounded (a 36 MP image is sampled down, never decoded whole); a tap opens the file in the document viewer; a picture that cannot load shows its caption and path. The text the API returns is unchanged, so the supervisor sees the caption and the path, never the image. `hand decision ask` refuses a picture whose file is missing or is not a readable image of the fleet folder. `docs/picture-vectors.json` holds the cases (`body`, optional `options`, and the `segments` a client draws); `internal/markdown`, `internal/board`, `internal/desktop` and the Android app each read it.
 
+The document viewer of the desktop window also draws the pictures of a Markdown file, without the limit of six. There `PATH` is relative to the folder of the file, and `..` is followed while the result stays inside the fleet folder; when no file is there, `PATH` is read from the fleet folder. A picture alone on its line is drawn at most as wide as the text and is read when it comes near the visible part; a picture inside a sentence, a heading or a table is shown as a link with its caption or its file name. A web address is only a link and is never loaded. A link to a picture file resolves the same way.
+
 ## The event stream
 
 `GET /api/v1/events` is a Server-Sent Events stream with the same cookie and access rules as the other reads. It carries no envelope and no `?since=`: every event's `data` is one JSON object on one line. The stream follows the board's own tick (`tick_ms`, 1 s) and its version, so a change reaches a client within about a second. A client that loses the stream reconnects and gets a full snapshot again.

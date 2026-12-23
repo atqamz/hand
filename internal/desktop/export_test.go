@@ -215,3 +215,5 @@ func SetTaskColumnWidth(a *App, id string, w float32) {
 	}
 	a.taskList.Columns.Widths[id] = w
 }
+
+func DocPictureHeld(a *App) int { return a.docPictureHeld() }
