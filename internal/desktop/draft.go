@@ -263,6 +263,8 @@ func (w *draftWriter) run() {
 			}
 			op.reply <- w.clear(op)
 		case done := <-w.flush:
+			for w.writeOne() {
+			}
 			close(done)
 		}
 	}
