@@ -45,6 +45,8 @@ func handState(ctx context.Context, st *state.Store, review int64) (state.Attemp
 	switch {
 	case a.RunnerID != 0:
 		return a, ref + " runs on another machine", nil
+	case a.Reader:
+		return a, ref + " is a reader and takes no input", nil
 	case a.Status != state.AttemptRunning:
 		return a, ref + " is " + a.Status, nil
 	case refused || e.Kind == "attempt.limited":

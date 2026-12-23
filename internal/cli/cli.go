@@ -188,6 +188,9 @@ func dispatch(args []string, env Env) error {
 		return err
 	}
 	r.home, r.homeErr = home, err
+	if len(args) >= 2 && args[0] == "attempt" && args[1] == "_read" {
+		return cmdAttemptReading(r, args[2:])
+	}
 	return h(r, args[1:])
 }
 
