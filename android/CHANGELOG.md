@@ -17,6 +17,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - Needs and All clear show a usage limit: the harness, when it resets (or "reset unknown") and which attempts and supervisor it stopped.
 - Fixed: while the app shows a fleet, the alert for a decision that is no longer open leaves the phone's notifications. So does an attempt's alert, when the app saw the attempt wait in Needs and can tell that the wait is over; in doubt it stays.
 - A supervisor that ended twice in 30 minutes without a finished turn shows as held, with the reason beside Resume, when the Board supports it.
+- Fixed: a report on a task or attempt page is formatted as on its own page, the copy button no longer covers code, a delivered row has a 48 dp touch area, and TalkBack announces the messages of the task, attempt and report pages.
 - The alert watchdog no longer waits behind a call that hangs inside the app, and the phone shows `Alerts are not arriving` when Android refuses to start the alert service again.
 - Fixed: a stopped alert service no longer restarts the feed, a bind or close that hangs no longer blocks later checks, and short screen cycles no longer put off the alert watchdog.
 - The task screen has no Plan section: a plan is now a delivered file of its task.

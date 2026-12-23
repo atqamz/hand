@@ -45,10 +45,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal val type
@@ -89,6 +91,18 @@ internal fun Passing(text: String) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
     Icon(HandIcons.Passing, null, Modifier.size(12.dp), pass)
     Label(text, pass)
+  }
+}
+
+@Composable
+internal fun PageMessage(title: String, detail: String, color: Color = Color.Unspecified, space: Dp = 12.dp) {
+  Column(
+    Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    verticalArrangement = Arrangement.spacedBy(space),
+    horizontalAlignment = Alignment.CenterHorizontally
+  ) {
+    Text(title, Modifier.semantics { heading() }, color = color, style = type.titleMedium)
+    Meta(detail)
   }
 }
 
