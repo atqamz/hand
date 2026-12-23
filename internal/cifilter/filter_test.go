@@ -23,6 +23,7 @@ const (
 	root     = "../.."
 	workflow = ".github/workflows/check.yaml"
 	filter   = ".github/scripts/detect-changes.sh"
+	publish  = ".github/workflows/publish.yaml"
 )
 
 var (
@@ -349,18 +350,18 @@ for file; do echo "file=$file"; ( . ` + filter + ` ); done`
 	return set
 }
 
-func (r repo) workflowJobs() string {
-	_, jobs, ok := strings.Cut(yamlComment.ReplaceAllString(r.read(workflow), ""), "\njobs:\n")
+func (r repo) workflowJobs(file string) string {
+	_, jobs, ok := strings.Cut(yamlComment.ReplaceAllString(r.read(file), ""), "\njobs:\n")
 	if !ok {
-		r.t.Fatalf("%s has no jobs", workflow)
+		r.t.Fatalf("%s has no jobs", file)
 	}
 	return "\n" + jobs
 }
 
-func (r repo) jobBody(name string) string {
-	_, body, ok := strings.Cut(r.workflowJobs(), "\n  "+name+":\n")
+func (r repo) jobBody(file, name string) string {
+	_, body, ok := strings.Cut(r.workflowJobs(file), "\n  "+name+":\n")
 	if !ok {
-		r.t.Fatalf("%s has no job %s", workflow, name)
+		r.t.Fatalf("%s has no job %s", file, name)
 	}
 	if next := jobStart.FindStringIndex(body); next != nil {
 		body = body[:next[0]]
@@ -374,12 +375,12 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 	}
 	r := repo{t: t}
 	for _, job := range []string{"macos-test", "windows-test"} {
-		if m := jobIf.FindStringSubmatch(r.jobBody(job)); m == nil || m[1] != "system" {
+		if m := jobIf.FindStringSubmatch(r.jobBody(workflow, job)); m == nil || m[1] != "system" {
 			t.Errorf("%s does not run on the system output alone: %q", job, m)
 		}
 	}
 	for _, vet := range []string{"GOOS=windows GOARCH=amd64 go vet ./...", "GOOS=darwin GOARCH=arm64 go vet ./..."} {
-		if !strings.Contains(r.jobBody("linux-test"), vet) {
+		if !strings.Contains(r.jobBody(workflow, "linux-test"), vet) {
 			t.Errorf("linux-test does not run %q, so a change that skips that system's job is not even compiled for it", vet)
 		}
 	}
@@ -401,6 +402,7 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 		"internal/uninstall/x.go":                       true,
 		"install.sh":                                    true,
 		"install.ps1":                                   true,
+		"install_test.go":                               true,
 		"packaging/windows/x.iss":                       true,
 		".github/windows/x.ps1":                         true,
 		".github/workflows/x.yaml":                      true,
@@ -450,7 +452,7 @@ func TestCIGateAcceptsOnlyTheSkipTheFilterAskedFor(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the gate is a bash script; the Linux and macOS jobs run this")
 	}
-	gate := repo{t: t}.jobBody("ci-gate")
+	gate := repo{t: t}.jobBody(workflow, "ci-gate")
 	env, script, ok := strings.Cut(gate, "\n        run: |\n")
 	needs := jobNeeds.FindStringSubmatch(gate)
 	if !ok || needs == nil {
@@ -505,9 +507,91 @@ func TestCIGateAcceptsOnlyTheSkipTheFilterAskedFor(t *testing.T) {
 			t.Errorf("%s was skipped although the filter asked for it: the gate passes", job)
 		}
 	}
+	if run("", skipped) {
+		t.Error("the filter named no system and the macOS and Windows jobs were skipped: the gate passes")
+	}
 	failed := map[string]string{"ci-detect-changes": "failure", "linux-test": "skipped", "linux-split-test": "skipped", "macos-test": "skipped", "windows-test": "skipped"}
 	if run("", failed) {
 		t.Error("the filter job failed: the gate passes")
+	}
+}
+
+func TestReleaseNeedsBothSystemTestsOnTheTaggedCommit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the check is a bash script; the Linux and macOS jobs run this")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Fatal("this test runs the --jq filters of the release check and needs jq on PATH")
+	}
+	r := repo{t: t}
+	_, step, ok := strings.Cut(r.jobBody(publish, "release-tag"), "\n        id: tested\n")
+	_, script, hasRun := strings.Cut(step, "\n        run: |\n")
+	if !ok || !hasRun {
+		t.Fatalf("%s: release-tag has no step tested with a run block", publish)
+	}
+	script, _, _ = strings.Cut(script, "\n      - ")
+	e2e := r.jobBody(publish, "release-e2e-install")
+	for _, want := range []string{"\n    needs: release-tag\n", "ref: ${{ needs.release-tag.outputs.sha }}\n"} {
+		if !strings.Contains(e2e+"\n", want) {
+			t.Errorf("release-e2e-install does not build the commit that release-tag checked: no %q", strings.TrimSpace(want))
+		}
+	}
+
+	gh := `gh() {
+  case $2 in
+    repos/o/r/commits/refs/tags/v1.2.3) printf '{"sha":"c0ffee"}' ;;
+    "repos/o/r/actions/workflows/check.yaml/runs?head_sha=c0ffee&event=push&branch=main") printf '%s' "$RUNS" ;;
+    repos/o/r/actions/runs/7/jobs?*filter=all*) printf '%s' "$JOBS" ;;
+    repos/o/r/actions/runs/7/jobs?*) printf '%s' "$JOBS" | jq '(.jobs | map(.run_attempt) | max) as $last | .jobs |= map(select(.run_attempt == $last))' ;;
+    *) echo "unexpected request: $2" >&2; return 1 ;;
+  esac | jq -r "$4"
+}
+`
+	job := func(name, status, conclusion string, attempt int) string {
+		if conclusion != "null" {
+			conclusion = strconv.Quote(conclusion)
+		}
+		return `{"name":` + strconv.Quote(name) + `,"status":"` + status + `","conclusion":` + conclusion + `,"run_attempt":` + strconv.Itoa(attempt) + `}`
+	}
+	done := func(name, conclusion string) string { return job(name, "completed", conclusion, 1) }
+	mac, win, gate := done("[MacOS] Test", "success"), done("[Windows] Test", "success"), done("[CI] Gate", "success")
+	for _, c := range []struct {
+		name    string
+		jobs    []string
+		refused []string
+	}{
+		{"both passed", []string{mac, win}, nil},
+		{"one failed", []string{done("[MacOS] Test", "failure"), win}, []string{"[MacOS] Test on c0ffee: failure"}},
+		{"one missing", []string{mac, gate}, []string{"[Windows] Test on c0ffee: missing"}},
+		{"both skipped under a green gate", []string{done("[MacOS] Test", "skipped"), done("[Windows] Test", "skipped"), gate}, []string{"[MacOS] Test on c0ffee: skipped", "[Windows] Test on c0ffee: skipped"}},
+		{"one cancelled", []string{mac, done("[Windows] Test", "cancelled")}, []string{"[Windows] Test on c0ffee: cancelled"}},
+		{"one still running", []string{mac, job("[Windows] Test", "in_progress", "null", 1)}, []string{"[Windows] Test on c0ffee: in_progress"}},
+		{"failed first and then passed", []string{mac, done("[Windows] Test", "failure"), job("[MacOS] Test", "completed", "success", 2), job("[Windows] Test", "completed", "success", 2)}, nil},
+		{"no run of a push to main", nil, []string{"[MacOS] Test on c0ffee: missing", "[Windows] Test on c0ffee: missing"}},
+	} {
+		runs := `{"workflow_runs":[{"id":7}]}`
+		if c.jobs == nil {
+			runs = `{"workflow_runs":[]}`
+		}
+		output := path.Join(t.TempDir(), "output")
+		cmd := exec.Command("bash", "-e", "-c", gh+script)
+		cmd.Env = append(os.Environ(), "GITHUB_REPOSITORY=o/r", "TAG=v1.2.3", "GITHUB_OUTPUT="+output, "RUNS="+runs, `JOBS={"jobs":[`+strings.Join(c.jobs, ",")+`]}`)
+		out, err := cmd.CombinedOutput()
+		sha, _ := os.ReadFile(output)
+		if c.refused == nil {
+			if err != nil || string(sha) != "sha=c0ffee\n" {
+				t.Errorf("%s: the release is refused or names no commit: %v, output %q\n%s", c.name, err, sha, out)
+			}
+			continue
+		}
+		if err == nil || len(sha) != 0 {
+			t.Errorf("%s: the release goes on: %v, output %q\n%s", c.name, err, sha, out)
+		}
+		for _, want := range c.refused {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%s: the refusal does not say %q:\n%s", c.name, want, out)
+			}
+		}
 	}
 }
 
@@ -526,7 +610,7 @@ func TestEveryFileACIJobReadsTriggersIt(t *testing.T) {
 		}
 	}
 
-	jobs := r.workflowJobs()
+	jobs := r.workflowJobs(workflow)
 	for _, body := range jobStart.Split(jobs, -1) {
 		var outputs []string
 		for _, m := range jobOutput.FindAllStringSubmatch(body, -1) {

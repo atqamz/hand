@@ -56,7 +56,7 @@ go test -race ./...
 
 `internal/cifilter` checks `.github/scripts/detect-changes.sh` against the file paths it can derive from `check.yaml` and what that runs; it does not see Go imports or paths built at run time. It runs in `go test ./...` and `[Android] Lint`. When it fails, add the file to the named output's case, or reword the string if the job does not read it.
 
-On a pull request, `[MacOS] Test` and `[Windows] Test` run only when it changes a file of the `system` case in that script; `[Linux] Test` always runs `go vet` for both systems. Every push to `main` runs both jobs, so a fault of one system can first show there.
+On a pull request, `[MacOS] Test` and `[Windows] Test` run only when it changes a file of the `system` case in that script; `[Linux] Test` runs `go vet` for both systems. Every push to `main` runs both jobs, so a fault of one system can first show there.
 
 ## Tests
 
