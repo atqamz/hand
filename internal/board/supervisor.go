@@ -649,6 +649,10 @@ func refAt(sups []state.Supervisor, at string) string {
 	return state.SupervisorRef(ref)
 }
 
+func Warm(ctx context.Context, st *state.Store, o Options) {
+	_, _, _, _ = (&Board{st: st, o: o}).sessions(ctx)
+}
+
 func (b *Board) sessions(ctx context.Context) ([]transcript.Entry, string, []state.Supervisor, error) {
 	sups, err := b.st.Supervisors(ctx)
 	if err != nil || len(sups) == 0 {
@@ -674,7 +678,7 @@ func (b *Board) sessions(ctx context.Context) ([]transcript.Entry, string, []sta
 	conversations := make([][]transcript.Entry, len(reads))
 	notes := make([]string, len(reads))
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, 4)
+	slots := make(chan struct{}, 8)
 	for i, s := range reads {
 		wg.Add(1)
 		slots <- struct{}{}

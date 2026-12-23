@@ -1,12 +1,14 @@
 package transcript
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atqamz/hand/internal/harness"
@@ -21,31 +23,140 @@ var (
 )
 
 func (r *Reader) claude(s *session, id string) error {
-	return s.globbed(filepath.Join(r.Paths.Claude, "projects", "*", id+".jsonl"), s.claudeLine)
+	return r.globbed(s, filepath.Join(r.Paths.Claude, "projects"), id+".jsonl", s.claudeLine)
 }
 
-func (s *session) globbed(pattern string, line func([]byte)) error {
+type listing struct {
+	mu    sync.Mutex
+	at    time.Time
+	files map[string]string
+}
+
+func (r *Reader) find(root, name string, since time.Time) (string, time.Time, error) {
+	r.mu.Lock()
+	l := r.folders[root]
+	if l == nil {
+		if r.folders == nil {
+			r.folders = map[string]*listing{}
+		}
+		l = &listing{}
+		r.folders[root] = l
+	}
+	r.mu.Unlock()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.at.Before(since) {
+		at := time.Now()
+		paths, err := globFiles(filepath.Join(root, "*", "*.jsonl"))
+		if err != nil {
+			return "", at, err
+		}
+		l.at, l.files = at, make(map[string]string, len(paths))
+		for _, p := range paths {
+			if base := filepath.Base(p); l.files[base] == "" {
+				l.files[base] = p
+			}
+		}
+		time.AfterFunc(globFirst, func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if l.at.Equal(at) {
+				l.at, l.files = time.Time{}, nil
+			}
+		})
+	}
+	return l.files[name], l.at, nil
+}
+
+func (r *Reader) globbed(s *session, root, name string, line func([]byte)) error {
+	now := time.Now()
+	since := now.Add(-globFirst)
 	if s.file != "" {
 		err := s.follow(s.file, line)
 		if !errors.Is(err, ErrNoSession) {
 			return err
 		}
 		*s = session{offsets: map[string]int64{}}
-	} else if time.Now().Before(s.retryAt) {
+		since = now
+	} else if now.Before(s.retryAt) {
 		return ErrNoSession
 	}
-	paths, err := globFiles(pattern)
+	path, at, err := r.find(root, name, since)
+	if err == nil && path == "" && at.Before(now) {
+		path, at, err = r.find(root, name, now)
+	}
 	if err != nil {
 		return err
 	}
-	if len(paths) == 0 {
+	if path == "" {
 		s.wait = min(max(s.wait*2, globFirst), globCap)
-		s.retryAt = time.Now().Add(s.wait)
+		s.retryAt = at.Add(s.wait)
 		return ErrNoSession
 	}
 	s.retryAt, s.wait = time.Time{}, 0
-	s.file = paths[0]
-	return s.follow(s.file, line)
+	s.file = path
+	err = s.follow(path, line)
+	if errors.Is(err, ErrNoSession) && at.Before(now) {
+		return r.globbed(s, root, name, line)
+	}
+	return err
+}
+
+func claudeSlim(line []byte) []byte {
+	var out, key []byte
+	depth, kept := 0, 0
+	for i := 0; i < len(line); i++ {
+		switch line[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+		case '"':
+			start := i + 1
+			for i = start; ; i++ {
+				n := bytes.IndexByte(line[i:], '"')
+				if n < 0 {
+					return line
+				}
+				i += n
+				slash := i
+				for slash > start && line[slash-1] == '\\' {
+					slash--
+				}
+				if (i-slash)%2 == 0 {
+					break
+				}
+			}
+			next := i + 1
+			for next < len(line) && (line[next] == ' ' || line[next] == '\t') {
+				next++
+			}
+			if next < len(line) && line[next] == ':' {
+				key = line[start:i]
+			} else if i-start > slimOver && !claudeNeeds(depth, string(key)) {
+				out = append(out, line[kept:start]...)
+				kept = i
+			}
+		}
+	}
+	if kept == 0 {
+		return line
+	}
+	return append(out, line[kept:]...)
+}
+
+func claudeNeeds(depth int, key string) bool {
+	switch {
+	case strings.Contains(key, `\`):
+		return true
+	case depth == 2:
+		return strings.EqualFold(key, "content") || strings.EqualFold(key, "prompt")
+	case depth == 4:
+		return strings.EqualFold(key, "text")
+	case depth == 5:
+		return strings.EqualFold(key, "command")
+	}
+	return false
 }
 
 func (s *session) claudeLine(line []byte) {
@@ -78,7 +189,7 @@ func (s *session) claudeLine(line []byte) {
 			Prompt      string `json:"prompt"`
 		} `json:"attachment"`
 	}
-	if json.Unmarshal(line, &rec) != nil || rec.Type == "" {
+	if json.Unmarshal(claudeSlim(line), &rec) != nil || rec.Type == "" {
 		return
 	}
 	s.known++
