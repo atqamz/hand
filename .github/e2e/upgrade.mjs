@@ -69,7 +69,7 @@ async function planBody(box, id, shown) {
     return shown.fields.plan === 'none' ? '' : toon((await ok(await box.hand(['plan', 'show', id]), `hand plan show ${id}`)).out).fields.body;
   }
   const file = (shown.tables.delivered ?? []).map((d) => d.ref).find((ref) => path.basename(path.dirname(ref)) === 'plans' && path.basename(ref).startsWith(`${id}-p`));
-  return file ? fs.readFileSync(file, 'utf8').replace(/\n+$/, '') : '';
+  return file ? fs.readFileSync(file, 'utf8') : '';
 }
 
 async function snapshot(box) {
@@ -95,6 +95,19 @@ async function snapshot(box) {
   return { tasks, decisions, attempts, reports, counts: orient.fields.tasks, cursor: Number(orient.fields.cursor) };
 }
 
+async function seedPlan(box) {
+  const body = '1. Add the endpoint.\n2. Add the button.\n';
+  const set = await box.hand(['plan', 'set', '--body', body, 't2']);
+  if (set.code !== 2 || !`${set.out}${set.err}`.includes('unknown command')) {
+    await ok(set, 'plan set t2');
+    return;
+  }
+  const file = path.join(box.fleet, 'plans', 't2-p1.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, body);
+  await ok(await box.hand(['task', 'deliver', 't2', file]), 'task deliver t2 plan');
+}
+
 async function seed(box, label, withReport, pinned) {
   const alpha = await box.repo('alpha');
   const beta = await box.repo('beta');
@@ -107,7 +120,7 @@ async function seed(box, label, withReport, pinned) {
   await ok(await box.hand(['task', 'add', '--goal', 'Let an operator download every task as CSV.', 'beta', 'Add a CSV export']), 'task add t2');
   await ok(await box.hand(['task', 'add', '--goal', 'Describe the install steps.', 'alpha', 'Update the README']), 'task add t3');
   await ok(await box.hand(['task', 'start', 't2']), 'task start t2');
-  await ok(await box.hand(['plan', 'set', '--body', '1. Add the endpoint.\n2. Add the button.\n', 't2']), 'plan set t2');
+  await seedPlan(box);
   await ok(await box.hand(['decision', 'ask', '--file', '-', 't2'], { input: 'Which delimiter should the CSV export use?\n\n1. Comma — what most tools expect\n2. Semicolon — what spreadsheet locales in Europe expect\n' }), 'decision ask d1');
   await ok(await box.hand(['decision', 'answer', 'd1', '1. Comma — what most tools expect']), 'decision answer d1');
   await ok(await box.hand(['decision', 'ask', '--file', '-', 't2'], { input: 'Should the export include abandoned tasks?\n\n1. Yes\n2. No\n' }), 'decision ask d2');
