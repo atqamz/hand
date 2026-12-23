@@ -95,6 +95,8 @@ func cmdDoctor(r *runner, args []string) error {
 			r.doctorHeadless(ctx, &c)
 		}
 	}
+	level, note := r.memoryLimit(ctx)
+	c.add("memory limit", level, note)
 	if runtime.GOOS == "windows" {
 		r.doctorVCRuntime(&c)
 	}

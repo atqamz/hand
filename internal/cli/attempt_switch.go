@@ -128,7 +128,7 @@ func cmdAttemptSwitch(r *runner, args []string) error {
 			return err
 		}
 		r.warn(note)
-		if r.endWorkerGroup(ctx, a) {
+		if ended, _ := r.endWorkerGroup(ctx, a); ended {
 			r.warn("the worker's background shells and dev servers ended with it, also one that had left its pane's process tree, and text it had typed but not sent is gone")
 		} else {
 			r.warn("the worker's background shells and dev servers in its pane's process tree ended with it; a process that left that tree keeps running, and text it had typed but not sent is gone")

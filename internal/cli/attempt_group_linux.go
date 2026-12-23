@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -85,30 +86,42 @@ func enterWorkerGroup(ctx context.Context, env []string, fleetID string, attempt
 	}
 }
 
-func (r *runner) endWorkerGroup(ctx context.Context, a state.Attempt) bool {
+func (r *runner) endWorkerGroup(ctx context.Context, a state.Attempt) (bool, error) {
 	env := r.environ()
 	run, ok := luvus.UserManager(env)
 	if !ok || a.PID <= 0 || !state.FleetID.MatchString(r.fleet.ID) {
-		return false
+		return false, nil
 	}
 	if _, err := strconv.ParseUint(a.StartMarker, 10, 64); err != nil {
-		return false
+		return false, nil
 	}
 	unit := workerUnit(r.fleet.ID, a.ID, a.PID, a.StartMarker)
 	ctx, cancel := context.WithTimeout(ctx, groupWait)
 	defer cancel()
-	out, err := userTool(ctx, env, run, "systemctl", "show", "-p", "ControlGroup", "--value", unit)
-	group := strings.TrimSpace(string(out))
-	if err != nil || !path.IsAbs(group) || path.Clean(group) != group || path.Base(group) != unit || path.Base(path.Dir(group)) != workerSlice {
-		return false
+	left := func(err error) (bool, error) {
+		return false, fmt.Errorf("the worker's systemd group was not ended, so its processes may still run: %s: %w", unit, err)
 	}
-	if own, err := os.ReadFile(ownCgroup); err != nil || strings.Contains(string(own), group) {
-		return false
+	out, err := userTool(ctx, env, run, "systemctl", "show", "-p", "ControlGroup", "--value", unit)
+	if err != nil {
+		return left(err)
+	}
+	group := strings.TrimSpace(string(out))
+	if !path.IsAbs(group) || path.Clean(group) != group || path.Base(group) != unit || path.Base(path.Dir(group)) != workerSlice {
+		return false, nil
+	}
+	own, err := os.ReadFile(ownCgroup)
+	if err != nil {
+		return left(err)
+	}
+	if strings.Contains(string(own), group) {
+		return left(errors.New("this command runs inside it"))
 	}
 	dir := filepath.Join(cgroupRoot, group)
 	procs, err := os.ReadFile(filepath.Join(dir, "cgroup.procs"))
-	if err != nil {
-		return false
+	if groupGone(err) {
+		return false, nil
+	} else if err != nil {
+		return left(err)
 	}
 	var members []leftover
 	for _, field := range strings.Fields(string(procs)) {
@@ -125,5 +138,12 @@ func (r *runner) endWorkerGroup(ctx context.Context, a state.Attempt) bool {
 	for _, m := range members {
 		waitGone(m.pid, m.marker, time.Until(deadline))
 	}
-	return os.WriteFile(filepath.Join(dir, "cgroup.kill"), []byte("1"), 0o600) == nil
+	if err := os.WriteFile(filepath.Join(dir, "cgroup.kill"), []byte("1"), 0o600); err != nil && !groupGone(err) {
+		return left(err)
+	}
+	return true, nil
+}
+
+func groupGone(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENODEV)
 }
