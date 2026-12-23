@@ -20,6 +20,7 @@ import (
 
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 	_ "modernc.org/sqlite"
@@ -1258,6 +1259,8 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 	})
 	t.Run("the list takes longer than the limit", func(t *testing.T) {
 		setWait(t, cli.CodexListWait, 300*time.Millisecond)
+		setWait(t, &proc.Linger, 500*time.Millisecond)
+		setWait(t, &proc.Grace, 500*time.Millisecond)
 		pids := filepath.Join(t.TempDir(), "pids")
 		c := newCodexExec(t, map[string]string{"delay": "1m", "stdout": "[]", "child": pids})
 		start := time.Now()

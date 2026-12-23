@@ -1,6 +1,7 @@
 package forge
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -73,14 +74,14 @@ func Read(ctx context.Context, ref Ref, path string) (Info, error) {
 }
 
 func run(ctx context.Context, bin string, args ...string) (stdout []byte, stderr string, err error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.Command(bin, args...)
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_PROMPT=1", "NO_COLOR=1")
 	proc.NoWindow(cmd)
-	proc.KillGroupOnCancel(cmd)
+	var outBuf bytes.Buffer
 	var errBuf strings.Builder
-	cmd.Stderr = &errBuf
-	out, err := cmd.Output()
-	return out, strings.TrimSpace(errBuf.String()), err
+	cmd.Stdout, cmd.Stderr = &outBuf, &errBuf
+	err = proc.Patient(ctx, cmd)
+	return outBuf.Bytes(), strings.TrimSpace(errBuf.String()), err
 }
 
 func failed(tool string, stderr string, err error) error {

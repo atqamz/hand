@@ -59,6 +59,9 @@ func fakeListerMain(args []string) int {
 	}
 	d, _ := time.ParseDuration(p["sleep"])
 	time.Sleep(d)
+	if p["save"] != "" {
+		_ = os.WriteFile(p["save"], []byte("renewed"), 0o600)
+	}
 	if p["hold"] != "" {
 		hold()
 	}
@@ -719,6 +722,25 @@ func TestRunnerBoundsTimeAndOutputAndKillsWhatItStarted(t *testing.T) {
 			t.Fatalf("listing = %+v after %v", l, time.Since(start))
 		}
 	})
+}
+
+func TestAListingPastItsLimitIsLeftToSaveItsLogin(t *testing.T) {
+	defer func(d time.Duration) { claudeTimeout = d }(claudeTimeout)
+	claudeTimeout = 200 * time.Millisecond
+	f := newFixture(t)
+	saved := filepath.Join(t.TempDir(), "saved")
+	f.install("claude", map[string]string{"sleep": "3s", "save": saved})
+	if l := f.refresh("claude"); l.Failed == nil || l.Failed.Reason != "claude -p timed out after 200ms" {
+		t.Fatalf("listing = %+v", l)
+	}
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(saved); err == nil {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("claude was ended before it saved its login")
+		}
+	}
 }
 
 func TestARefreshCancelledByItsContextRecordsNothing(t *testing.T) {

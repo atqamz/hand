@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -92,6 +93,16 @@ func runReader(ctx context.Context, argv, env []string, dir, version string, lim
 		proc.KillGroupOnCancel(cmd)
 	}
 	proc.DieWithParent(cmd)
+	var broke atomic.Bool
+	if !ownGroup {
+		cmd.Cancel = func() error {
+			if broke.Load() || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return cmd.Process.Kill()
+			}
+			cmd.WaitDelay = proc.Grace
+			return proc.SoftStop(cmd.Process)
+		}
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := cmd.Start(); err != nil {
@@ -108,6 +119,7 @@ func runReader(ctx context.Context, argv, env []string, dir, version string, lim
 	}()
 	answer, stop := readReader(out, version)
 	if stop != nil {
+		broke.Store(true)
 		cancel()
 	}
 	_ = out.Close()

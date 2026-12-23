@@ -60,17 +60,22 @@ func (c *capped) Write(p []byte) (int, error) {
 func (r runner) run(parent context.Context, timeout time.Duration, stdin string, args ...string) ([]byte, []byte, error) {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.bin, args...)
+	cmd := exec.Command(r.bin, args...)
+	if r.sharesGroup {
+		cmd = exec.CommandContext(ctx, r.bin, args...)
+	}
 	out, errOut := &capped{max: maxOutput, cancel: cancel}, &capped{max: maxStderr}
 	cmd.Env, cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = r.environ, r.dir, out, errOut, time.Second
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
 	proc.NoWindow(cmd)
-	if !r.sharesGroup {
-		proc.KillGroupOnCancel(cmd)
+	var err error
+	if r.sharesGroup {
+		err = cmd.Run()
+	} else {
+		err = proc.Patient(ctx, cmd)
 	}
-	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
 	case parent.Err() != nil:
