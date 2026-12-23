@@ -5,6 +5,11 @@
 - A timer counts as watching a task only when it is due within 6 hours. For a longer wait on an outside party, such as a contributor's PR, `hand wake --while tN --waits --after 3d --note "outside PR"` (at most 30 days away, one per task) leaves `unwatched` until the timer fires. `hand attempt start` on the task ends the wait.
 - `supervisor.answer_within` (60 s by default) is how long your turn may work after its last message or wake before `hand orient` prints `turn_long`. If you are working and not waiting, finish the work.
 
+## `order.failed`
+
+- A runner on another machine did not carry out a `send`, `stop` or `clean`, often one that was held. Unless that command already printed this reason to you, act on it, and check `hand attempt show aN` before you give the order again.
+- `aN: send rM`: Hand did not get report rM to aN itself. Act on the reason. After `may have arrived`, read `hand attempt read aN` before you send anything, or aN may get it twice.
+
 ## A supervisor the operator opened by hand
 
 It gets no wake messages, and `hand wake` is refused when no managed supervisor runs.

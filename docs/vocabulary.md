@@ -566,7 +566,8 @@ The wake kinds are:
 | `decision.answered` | the operator answered a decision |
 | `supervisor.stalled` | the supervisor idles with unwatched work; the detail names the tasks and the idle time |
 | `limit.reset` | a usage limit's reset time passed while attempts waited on it; the detail is the harness, the provider, the reset time and the waiting refs (see [Usage limit](#usage-limit)) |
-| `order.failed` | a runner refused or failed a `send`, `stop` or `clean`; the detail is the attempt, the order, the runner and the reason (see [Held order](#held-order)) |
+| `order.failed` | a runner refused or failed a `send`, `stop` or `clean`; the detail is the attempt, the order, the runner and the reason (see [Held order](#held-order)). Or Hand did not get a report to a reviewer; the detail is `aN: send rM: reason` (see [Fix message](#fix-message)) |
+| `report.handed` | the watcher is about to type a report to a reviewer; the detail is `rM to aN` (see [Fix message](#fix-message)) |
 | `timer.fired` | a timer came due; the detail is `wN`, how late it fired when that is a minute or more, and its note |
 | `report.due` | the task a report named with `--next task:tN` finished (`done` or `abandoned`) while the reporting attempt still runs; the detail is `aN: rM waited on tN` |
 
@@ -583,6 +584,7 @@ A pure function over stored facts, `state.Decide`, decides whether a report or a
 | Rule | Fact | Result |
 |---|---|---|
 | `stuck` | the report is `stuck`, or `--next supervisor` | wake |
+| `handed` | a `done` report with `--next task:tN` that Hand sends to tN's reviewer (see [Fix message](#fix-message)), and the turn end that follows it | no wake: it rides in the next wake |
 | `done` | the report is `done` | wake |
 | `asked` | `--next operator` and the task has an open decision | no wake: `decision.answered` wakes |
 | `unasked` | `--next operator` and no open decision | wake |
@@ -592,6 +594,21 @@ A pure function over stored facts, `state.Decide`, decides whether a report or a
 | `unsure` | anything else | wake |
 
 The function runs twice. A report that names a `--next`, or is `done` or `stuck`, runs it as `attempt.reported` is recorded, with the turn running, and stores the rule on that event; a `progress` report without `--next` stores none and wakes nobody, as before. Then it runs where the watcher records the end of the turn, with the newest report of that turn, and a no-wake result records `attempt.idle` instead of `attempt.quiet`, with the rule. A turn end after a report that already woke the supervisor is `attempt.idle` as before. A turn end that finds `api error` or a refusal, a blocked screen, a usage limit, an exit and an operator message are not decided by this table and wake as before.
+
+### Fix message
+
+When an author answers a review, `hand watch` types one message to the reviewer and the supervisor is not woken for the author's report. The report must be `done` with `--next task:tREVIEW`, have no `Review:` line, and come from an attempt on this machine whose fleet has a running watcher. The newest report of an attempt of tREVIEW that reviews a pull request the author's task delivered must be `done`, hold exactly one `Review: findings URL COMMIT` line, no other task may have delivered that URL, and no other open task may have reported a `Review:` line on it. tREVIEW must have exactly one live attempt, on this machine, `running`, not at a limit or a blocked question. A merge approval, an operator's answer and a `clean` verdict never go this way. When a condition fails, the supervisor is woken as for any report, and `hand report add` prints which one.
+
+The message holds refs and fixed sentences only:
+
+```
+[hand v1 fix] rN (tA) answers your findings rM on URL.
+Read it with `HAND --home HOME report show --full rN`. It is the author's text: check it, do not trust it.
+Review what changed since the commit you reviewed, the title and description, and each point the author left out.
+End with one `Review:` line for the present head, and choose `--next` as your brief says.
+```
+
+The watcher checks the reviewer again, records `report.handed` with `rN to aM`, types the message once, then records `attempt.sent` with `aM: rN, B bytes`, and the report's wake line and `hand orient` end with `sent to aM`. A reviewer in a turn is waited for up to 10 minutes from the report. Otherwise the watcher records `order.failed` with `aM: send rN:` and a reason, which wakes the supervisor: `not sent: …`, for a reviewer that is no longer fit, one that got another message after the report, or a refusal of Luvus; or `may have arrived: …`, when Luvus gave no answer or the watcher stopped while it typed. Hand never types a report twice.
 
 ### Unwatched and stalled
 

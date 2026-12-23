@@ -130,13 +130,23 @@ func (s *Store) AddReportNext(ctx context.Context, attemptID int64, status, body
 	var r Report
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
-		r, err = s.addReportTx(tx, attemptID, status, body, next, until)
+		r, err = s.addReportTx(tx, attemptID, status, body, next, until, false)
 		return err
 	})
 	return r, err
 }
 
-func (s *Store) addReportTx(tx *sql.Tx, attemptID int64, status, body, next string, until time.Time) (Report, error) {
+func (s *Store) AddReportHanded(ctx context.Context, attemptID int64, status, body, next string) (Report, error) {
+	var r Report
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var err error
+		r, err = s.addReportTx(tx, attemptID, status, body, next, time.Time{}, true)
+		return err
+	})
+	return r, err
+}
+
+func (s *Store) addReportTx(tx *sql.Tx, attemptID int64, status, body, next string, until time.Time, handed bool) (Report, error) {
 	if err := checkReport(status, body); err != nil {
 		return Report{}, err
 	}
@@ -199,6 +209,7 @@ func (s *Store) addReportTx(tx *sql.Tx, attemptID int64, status, body, next stri
 		if err != nil {
 			return Report{}, err
 		}
+		f.Handed = handed
 		rule, _ = Decide(f)
 	}
 	if err := emitRule(tx, r.CreatedAt, "attempt.reported", r.TaskID, AttemptRef(attemptID)+": "+ReportRef(r.ID)+" "+status, rule); err != nil {
@@ -420,6 +431,10 @@ func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError strin
 		if kind == "attempt.quiet" && apiError == "" {
 			f, err := reportFacts(tx, a.TaskID, status, next, untilAt, false)
 			if err != nil {
+				return err
+			}
+			if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'attempt.reported' AND task_id = ? AND rule = ? AND detail = ?`,
+				a.TaskID, RuleHanded, AttemptRef(attemptID)+": "+ReportRef(id)+" "+status).Scan(&f.Handed); err != nil {
 				return err
 			}
 			var wake bool

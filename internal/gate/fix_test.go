@@ -1,0 +1,59 @@
+package gate
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/atqamz/hand/internal/state"
+)
+
+func TestFix(t *testing.T) {
+	const url = "https://github.com/o/r/pull/7"
+	head := strings.Repeat("a", 40)
+	findings, clean := "Review: findings "+url+" "+head, "Review: clean "+url+" "+head
+	author := state.Report{ID: 9, AttemptID: 1, TaskID: 1, Status: state.ReportDone, Body: "Delivered: " + url}
+	review := func(id int64, status, body string) state.Report {
+		return state.Report{ID: id, AttemptID: 2, TaskID: 2, Status: status, Body: body}
+	}
+	done := func(body string) []state.Report { return []state.Report{review(3, state.ReportDone, body)} }
+	other := func(task int64, body string) state.Report {
+		return state.Report{ID: 4, AttemptID: task, TaskID: task, Status: state.ReportDone, Body: body}
+	}
+	for _, tc := range []struct {
+		name    string
+		author  string
+		reviews []state.Report
+		others  []state.Report
+		why     string
+	}{
+		{name: "findings", reviews: done(findings)},
+		{name: "the newest verdict counts", reviews: []state.Report{review(2, state.ReportDone, clean), review(3, state.ReportDone, findings), review(5, state.ReportProgress, "reading")}},
+		{name: "a closed second reviewer", reviews: done(findings), others: []state.Report{other(5, clean)}},
+		{name: "a verdict of the author", author: clean + "\nDelivered: " + url, reviews: done(findings), why: "a verdict goes to the supervisor"},
+		{name: "clean", reviews: done(clean), why: "r3 says clean, not findings"},
+		{name: "not done", reviews: []state.Report{review(3, state.ReportStuck, findings)}, why: "r3, is a stuck report, not done"},
+		{name: "two lines", reviews: done(findings + "\n" + findings), why: "r3 has more than one `Review:` line"},
+		{name: "a quoted line", reviews: done("```\n" + findings + "\n```"), why: "t2 has no `Review:` report"},
+		{name: "another task delivered it", author: "fixed", reviews: done(findings), others: []state.Report{other(5, "Delivered: "+url)}, why: "t2 has no `Review:` report on a pull request that t1 delivered"},
+		{name: "two authors", reviews: done(findings), others: []state.Report{other(5, "Delivered: "+url)}, why: "t1 and t5 both delivered " + url},
+		{name: "a second open reviewer", reviews: done(findings), others: []state.Report{other(6, clean)}, why: "t6 also reviewed " + url},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := author
+			if tc.author != "" {
+				a.Body = tc.author
+			}
+			got, pr, why, err := Fix(a, 2, tc.reviews,
+				func(string) ([]state.Report, error) { return append(tc.others, tc.reviews...), nil },
+				func(task int64) (bool, error) { return task != 5, nil })
+			switch {
+			case err != nil:
+				t.Fatal(err)
+			case tc.why == "" && (why != "" || got.ID != 3 || pr.URL != url):
+				t.Fatalf("Fix = r%d %q %q, want r3 on %s", got.ID, pr.URL, why, url)
+			case !strings.Contains(why, tc.why):
+				t.Fatalf("why = %q, want %q", why, tc.why)
+			}
+		})
+	}
+}

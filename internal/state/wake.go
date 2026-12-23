@@ -26,6 +26,7 @@ const (
 	RuleUntil   = "until"
 	RuleWorking = "working"
 	RuleUnsure  = "unsure"
+	RuleHanded  = "handed"
 )
 
 type Facts struct {
@@ -35,6 +36,7 @@ type Facts struct {
 	TaskOpen bool
 	Booked   bool
 	Turn     bool
+	Handed   bool
 }
 
 type wakeRule struct {
@@ -45,6 +47,7 @@ type wakeRule struct {
 
 var wakeRules = []wakeRule{
 	{RuleStuck, true, func(f Facts) bool { return f.Status == ReportStuck || f.Next == NextSupervisor }},
+	{RuleHanded, false, func(f Facts) bool { return f.Handed }},
 	{RuleDone, true, func(f Facts) bool { return f.Status == ReportDone }},
 	{RuleAsked, false, func(f Facts) bool { return f.Next == NextOperator && f.Decision }},
 	{RuleUnasked, true, func(f Facts) bool { return f.Next == NextOperator && !f.Decision }},
@@ -121,6 +124,13 @@ func nextWho(next string) (string, int64) {
 	}
 	n, _ := strconv.ParseInt(strings.TrimPrefix(task, "t"), 10, 64)
 	return who, n
+}
+
+func NextTaskID(next string) int64 {
+	if who, id := nextWho(next); who == NextTask {
+		return id
+	}
+	return 0
 }
 
 func reportFacts(tx *sql.Tx, taskID int64, status, next, untilAt string, turn bool) (Facts, error) {
