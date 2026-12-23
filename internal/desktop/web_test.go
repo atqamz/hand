@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	engineMissing  = "A PDF cannot be shown in this window: the system web engine is not available (WebKitGTK on Linux, WebView2 on Windows). Download the file to open it elsewhere."
+	engineMissing  = "A PDF cannot be shown in this window: the system web engine is not available (WebKitGTK on Linux, WebView2 on Windows)."
 	pdfPlaceholder = "The system web view draws the file here. A scene cannot show a real web view."
 )
 

@@ -4,12 +4,18 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"strings"
+	"time"
 
 	"github.com/atqamz/hand/internal/buildstamp"
 	"github.com/atqamz/hand/internal/desktopasset"
+	"github.com/atqamz/hand/internal/gstreamer"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/launcher"
 	"github.com/atqamz/hand/internal/toon"
 )
+
+const videoCheckTimeout = 20 * time.Second
 
 func (r *runner) doctorDesktop(ctx context.Context, d *toon.Doc, c *checks, path string) {
 	if !desktopasset.Supported(runtime.GOOS, runtime.GOARCH, Channel) {
@@ -37,6 +43,9 @@ func (r *runner) doctorDesktop(ctx context.Context, d *toon.Doc, c *checks, path
 	default:
 		c.add(entryRow(), "warn", where+" does not point at "+bin+"; run `hand update` to rewrite it")
 	}
+	if runtime.GOOS == "linux" {
+		r.doctorVideo(ctx, c)
+	}
 	version, gotCommit, err := desktopasset.BinaryVersion(ctx, bin)
 	if err != nil {
 		c.add("desktop", "warn", err.Error())
@@ -54,6 +63,30 @@ func (r *runner) doctorDesktop(ctx context.Context, d *toon.Doc, c *checks, path
 		c.add("desktop", "warn", mismatch)
 	default:
 		c.add("desktop", "ok", "")
+	}
+}
+
+func (r *runner) doctorVideo(ctx context.Context, c *checks) {
+	const row = "video playback"
+	inspect, err := harness.Find(gstreamer.Tool, harness.EnvOf(r.env.Getenv))
+	if err != nil {
+		c.add(row, "info", "not checked: "+gstreamer.Tool+" is not on PATH")
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, videoCheckTimeout)
+	defer cancel()
+	missing, err := gstreamer.CheckAll(ctx, inspect, gstreamer.OSRelease())
+	switch {
+	case err != nil:
+		c.add(row, "info", "not checked: "+err.Error())
+	case len(missing.Packages) == 0:
+		c.add(row, "ok", "")
+	default:
+		note := "the window cannot play every video; not installed: " + strings.Join(missing.Packages, " ")
+		if missing.Command != "" {
+			note += "; run `" + missing.Command + "`"
+		}
+		c.add(row, "warn", note)
 	}
 }
 

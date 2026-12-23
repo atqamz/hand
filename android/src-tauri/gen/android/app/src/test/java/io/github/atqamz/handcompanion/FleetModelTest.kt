@@ -204,6 +204,26 @@ private fun model(board: Board, name: String? = null) =
 
 private fun FleetModel.now() = state.value
 
+private class FakeTray(vararg refs: String) : Tray {
+  val posted = refs.associate { "$FLEET/$it" to 1L }.toMutableMap()
+
+  override fun shown() = posted.toMap()
+
+  override fun remove(tag: String) {
+    posted.remove(tag)
+  }
+
+  fun refs() = posted.keys.map { it.substringAfter('/') }.toSet()
+}
+
+private val asked = need("decision", "DECISION", "wait", ""","decision":"d1","title":"Pin it?"""")
+private val stuck = workerNeed()
+private val written =
+  need("report", "REPORT", "neutral", ""","attempt":"a1","report":"r1","title":"Done"""")
+
+private fun tray(board: Board, tray: Tray) =
+  FleetModel(FLEET, null, board, { "4d92…6ed6" }, { "12:41" }, tray = tray)
+
 private fun opensOf(json: String) =
   bands(listOf(Json.decodeFromString<Need>(json))).single().entries.single().opens
 
@@ -1493,5 +1513,115 @@ class FleetModelTest {
         .limits
     assertEquals(listOf("a3"), limits.single().stopped)
     assertNull(limits.single().until)
+  }
+
+  @Test
+  fun aDecisionAnsweredElsewhereLosesItsAlertOnTheNextCompleteRead() = runBlocking {
+    val shown = FakeTray("d1", "d2")
+    val board = Board({ status(listOf(asked)) })
+    tray(board, shown).refresh()
+    assertEquals(setOf("d1"), shown.refs())
+  }
+
+  @Test
+  fun noAlertIsRemovedAfterAPartialOrAFailedRead() = runBlocking {
+    val shown = FakeTray("d2")
+    tray(Board({ status(listOf(asked), more = 1) }), shown).refresh()
+    tray(Board({ refused(502, "internal") }), shown).refresh()
+    var reads = 0
+    val dropped = Board({ if (reads++ == 0) status(emptyList()) else refused(502, "internal") })
+    tray(dropped, shown).refresh()
+    assertEquals(setOf("d2"), shown.refs())
+  }
+
+  @Test
+  fun anAttemptAlertGoesOnlyAfterItsItemWasSeenWaiting() = runBlocking {
+    val shown = FakeTray("a1")
+    var items = emptyList<String>()
+    val model = tray(Board({ status(items) }), shown)
+    model.refresh()
+    assertEquals(setOf("a1"), shown.refs())
+    items = listOf(stuck)
+    model.refresh()
+    assertEquals(setOf("a1"), shown.refs())
+    items = emptyList()
+    model.refresh()
+    assertEquals(emptySet<String>(), shown.refs())
+
+    shown.posted["$FLEET/a1"] = 1L
+    items = listOf(stuck)
+    model.refresh()
+    shown.posted["$FLEET/a1"] = 2L
+    items = emptyList()
+    model.refresh()
+    assertEquals(setOf("a1"), shown.refs())
+  }
+
+  @Test
+  fun aWorkerHiddenWhenASupervisorResumesKeepsItsAlert() = runBlocking {
+    val shown = FakeTray("a1")
+    var answer = status(listOf(stuck), supervisor = supervisorJson("interrupted", live = false, resumable = true))
+    val model = tray(Board({ answer }), shown)
+    model.refresh()
+    answer = status(emptyList(), supervisor = supervisorJson())
+    model.refresh()
+    assertEquals(setOf("a1"), shown.refs())
+  }
+
+  @Test
+  fun aWorkerSettledUnderARunningSupervisorLosesItsAlert() = runBlocking {
+    val shown = FakeTray("a1")
+    var answer = status(listOf(stuck), supervisor = supervisorJson())
+    val model = tray(Board({ answer }), shown)
+    model.refresh()
+    answer = status(emptyList(), supervisor = supervisorJson())
+    model.refresh()
+    assertEquals(emptySet<String>(), shown.refs())
+  }
+
+  @Test
+  fun aWorkerMissingFromOneReadKeepsItsAlert() = runBlocking {
+    val shown = FakeTray("a1")
+    var missing = 0
+    val model = tray(Board({ status(if (missing-- == 1) emptyList() else listOf(stuck)) }), shown)
+    model.refresh()
+    missing = 2
+    model.refresh()
+    assertEquals(setOf("a1"), shown.refs())
+  }
+
+  @Test
+  fun anAlertThatIsPostedAgainDuringTheReadStays() = runBlocking {
+    val shown = FakeTray("d2")
+    var reads = 0
+    val board = Board({
+      if (reads++ == 1) shown.posted["$FLEET/d2"] = 2L
+      status(emptyList())
+    })
+    tray(board, shown).refresh()
+    assertEquals(setOf("d2"), shown.refs())
+  }
+
+  @Test
+  fun alertsThatNeedsCannotSettleStay() = runBlocking {
+    val shown = FakeTray("a1", "supervisor", "unpaired", "runner:box")
+    shown.posted["f999999999999/d2"] = 1L
+    var items = listOf(written, blockedNeed())
+    val model = tray(Board({ status(items) }), shown)
+    model.refresh()
+    items = emptyList()
+    model.refresh()
+    assertEquals(setOf("a1", "supervisor", "unpaired", "runner:box", "d2"), shown.refs())
+  }
+
+  @Test
+  fun aLiveStatusEventRemovesASettledAlert() = runBlocking {
+    val shown = FakeTray("d1")
+    val board = Board({ status(emptyList()) })
+    val model = tray(board, shown)
+    model.reduce(LiveEvent(FLEET, "status", dataOf(status(emptyList()))))
+    assertEquals(emptySet<String>(), shown.refs())
+    model.reduce(LiveEvent(FLEET, "status", dataOf(status(emptyList()))))
+    assertEquals(1, board.calls.size)
   }
 }

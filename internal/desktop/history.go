@@ -666,7 +666,7 @@ func (a *App) historyTimeline(c *ui.Context, k kit.Colors, p palette) {
 		a.historyFailCard(c, k, p, "The conversation could not be read", h.err, "history:retry", a.RetryHistory)
 		return
 	case !h.loaded:
-		a.emptyCard(c, p, "Reading the conversation", "The window waits for the board to answer.")
+		a.emptyCard(c, p, "Reading the conversation", "")
 		return
 	}
 	a.historyStatus(c, k, p, "")

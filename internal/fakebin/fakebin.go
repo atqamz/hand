@@ -3,8 +3,10 @@ package fakebin
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -29,10 +31,13 @@ func Main(behaviors map[string]func(args []string) int) {
 		return
 	}
 	b, err := os.ReadFile(exe + ".fake")
-	if err != nil {
-		if b = embedded(exe); b == nil {
-			return
+	if err == nil {
+		go endWith(exe + ".fake")
+	} else if b = embedded(exe); b == nil {
+		if _, err := os.Stat(exe); err != nil {
+			syscall.Exit(2)
 		}
+		return
 	}
 	var s spec
 	if err := json.Unmarshal(b, &s); err != nil {
@@ -49,6 +54,14 @@ func Main(behaviors map[string]func(args []string) int) {
 }
 
 func Params() map[string]string { return params }
+
+func endWith(spec string) {
+	for range time.Tick(100 * time.Millisecond) {
+		if _, err := os.Stat(spec); errors.Is(err, fs.ErrNotExist) {
+			syscall.Exit(2)
+		}
+	}
+}
 
 var source = sync.OnceValues(func() (string, error) {
 	exe, err := os.Executable()
@@ -97,6 +110,11 @@ func Install(t testing.TB, dir, name, behavior string, params map[string]string)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if os.Remove(path) == nil {
+			_ = os.Remove(path + ".fake")
+		}
+	})
 	return path
 }
 

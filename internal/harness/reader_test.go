@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -60,6 +61,23 @@ func fakeReaderMain(args []string) int {
 	}
 	fmt.Print(out)
 	fmt.Fprint(os.Stderr, p["err"])
+	if p["saveonterm"] != "" {
+		asked := make(chan os.Signal, 1)
+		signal.Notify(asked, syscall.SIGTERM)
+		fmt.Println()
+		select {
+		case <-asked:
+			_ = os.WriteFile(p["saveonterm"], []byte("renewed"), 0o600)
+		case <-time.After(time.Minute):
+		}
+		return 0
+	}
+	if p["late"] != "" {
+		signal.Ignore(syscall.SIGTERM)
+		time.Sleep(4 * time.Second)
+		fmt.Print(p["late"])
+		time.Sleep(time.Minute)
+	}
 	if p["hang"] != "" {
 		time.Sleep(time.Hour)
 	}
@@ -398,6 +416,36 @@ func TestReaderRun(t *testing.T) {
 				t.Errorf("got %s %.200q, want %s %.200q", got.Status, got.Text, row.status, row.text)
 			}
 		})
+	}
+}
+
+func TestAReaderAtItsLimitIsAskedToEndSoThatItCanSave(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no soft stop")
+	}
+	dir := t.TempDir()
+	saved := filepath.Join(dir, "saved")
+	bin := fakebin.Install(t, dir, "claude", "reader", map[string]string{"out": readerInit + "\n", "saveonterm": saved})
+	got := runReader(context.Background(), []string{bin}, []string{}, dir, "2.1.356", 3*time.Second, false)
+	if !strings.Contains(got.Text, "the reader did not end within 3s") {
+		t.Fatalf("got %s %q", got.Status, got.Text)
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Fatal("the reader was ended without being asked first")
+	}
+}
+
+func TestAReaderThatBreaksARuleAfterItsLimitIsKilledAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	late := strings.Replace(readerInit, `"Glob"`, `"Glob","Bash"`, 1) + "\n"
+	bin := fakebin.Install(t, dir, "claude", "reader", map[string]string{"out": readerInit + "\n", "late": late})
+	start := time.Now()
+	got := runReader(context.Background(), []string{bin}, []string{}, dir, "2.1.356", 3*time.Second, false)
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("the reader ran for %v after it broke a rule", took)
+	}
+	if !strings.Contains(got.Text, `the reader was stopped: claude has the tools ["Bash" "Glob" "Grep" "Read"]`) {
+		t.Errorf("got %s %q", got.Status, got.Text)
 	}
 }
 

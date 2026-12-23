@@ -181,11 +181,15 @@ func cmdBoard(r *runner, args []string) error {
 		_ = srv.Shutdown(dctx)
 		peers.Wait()
 	}()
-	keep, ran := make(chan struct{}), make(chan struct{})
+	keep, ran, warmed := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	sctx, stopSide := context.WithCancel(context.WithoutCancel(ctx))
 	go func() {
 		defer close(keep)
 		r.keepWatchers(ctx, root, *every)
+	}()
+	go func() {
+		defer close(warmed)
+		r.warmFleets(ctx, root, transcripts)
 	}()
 	go func() {
 		defer close(ran)
@@ -209,6 +213,7 @@ func cmdBoard(r *runner, args []string) error {
 	<-drained
 	stopSide()
 	<-keep
+	<-warmed
 	<-ran
 	if peerDone != nil {
 		_ = pln.Close()
@@ -258,6 +263,38 @@ func boardHome(root, id string) (string, error) {
 		return "", fmt.Errorf("%w: fleet %s has no hand.db at its registered home", state.ErrNotFound, id)
 	}
 	return home, nil
+}
+
+func (r *runner) warmFleets(ctx context.Context, root string, transcripts *transcript.Reader) {
+	fleets, err := boardFleets(root)
+	if err != nil {
+		return
+	}
+	for _, f := range fleets {
+		if ctx.Err() != nil {
+			return
+		}
+		r.warmFleet(ctx, root, f.ID, transcripts)
+	}
+}
+
+func (r *runner) warmFleet(ctx context.Context, root, id string, transcripts *transcript.Reader) {
+	home, err := boardHome(root, id)
+	if err != nil {
+		return
+	}
+	if err := r.pinRefusal(home); err != nil {
+		return
+	}
+	st, err := state.Open(filepath.Join(home, "hand.db"), r.env.Now)
+	if err != nil {
+		return
+	}
+	defer st.Close()
+	if want, err := watcherWanted(ctx, st, home); err != nil || !want {
+		return
+	}
+	board.Warm(ctx, st, board.Options{Transcript: transcripts, Home: home, Harness: harness.EnvOf(r.env.Getenv)})
 }
 
 func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback bool, transcripts *transcript.Reader, iroh func() sidecar.Status, closePeer func(string)) (http.Handler, io.Closer, error) {

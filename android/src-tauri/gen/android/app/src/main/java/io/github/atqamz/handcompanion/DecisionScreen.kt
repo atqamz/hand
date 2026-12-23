@@ -3,6 +3,7 @@ package io.github.atqamz.handcompanion
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -261,7 +265,22 @@ fun DecisionScreen(
           if (it.pictures.isEmpty()) Text(it.text, style = type.bodyLarge)
           else PictureRow(fleet, it.pictures, onTarget)
         }
-        Meta("for ${detail.task.ref} ${detail.task.title}")
+        Row(
+          Modifier.fillMaxWidth()
+            .clickable { onTarget(ThreadTarget.Task(detail.task.ref)) }
+            .heightIn(min = 48.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            buildAnnotatedString {
+              append("for ")
+              withStyle(SpanStyle(color = hand.ink(Tone.Accent))) { append(detail.task.ref) }
+              append(" ${detail.task.title}")
+            },
+            color = hand.muted,
+            style = type.bodySmall
+          )
+        }
       }
       ChoiceForm(ref, state, onPick, onNote, onSend, onRetry, fleet, onTarget, pictures)
     }

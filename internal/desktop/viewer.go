@@ -110,9 +110,16 @@ func (a *App) viewerBody(c *ui.Context, k kit.Colors, p palette) {
 			a.readingPage(c, p)
 			return
 		}
-		a.pageScroll(c, func() {
-			a.actionCard(c, p)
-			a.decisionPage(c, k, p)
+		page := ui.Column(c).Grow(1).MinHeight(0)
+		veil := a.answerTarget(c, page, a.Decision)
+		page.Children(func() {
+			a.pageScroll(c, func() {
+				a.actionCard(c, p)
+				a.decisionPage(c, k, p)
+			})
+			if veil {
+				kit.DropVeil(c, k, "")
+			}
 		})
 	}
 }
@@ -125,14 +132,15 @@ func (a *App) readingPage(c *ui.Context, p palette) {
 
 func (a *App) pageScroll(c *ui.Context, body func()) {
 	a.restoreScroll()
-	ui.Scroll(c).Grow(1).MinHeight(0).Padding(kit.Space16, kit.Space20, 32).
+	page := ui.Scroll(c).Grow(1).MinHeight(0).Padding(kit.Space16, kit.Space20, 32).
 		Focusable().FocusRing(false).TrackScroll(&a.viewerScroll).Label("The page").
-		Bind(&a.viewerPage).
-		Children(func() {
-			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
-				body()
-			})
+		Bind(&a.viewerPage)
+	a.viewerTop = page.Bounds().Y
+	page.Children(func() {
+		ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
+			body()
 		})
+	})
 	if a.viewerFocus {
 		a.viewerFocus = false
 		a.viewerPage.Focus(c)

@@ -76,9 +76,17 @@ type Paths struct {
 type Reader struct {
 	Paths   Paths
 	mu      sync.Mutex
-	logs    map[string]*session
+	logs    map[string]*log
+	folders map[string]*listing
+	codexMu sync.Mutex
 	rollout map[string]string
-	gates   map[string]chan struct{}
+}
+
+type log struct {
+	session
+	gate   chan struct{}
+	stands Status
+	spent  Usage
 }
 
 type session struct {
@@ -121,6 +129,8 @@ const (
 	rolloverHeader = "[hand v1 rollover]"
 	noteLimit      = 200
 	substance      = 240
+	readSize       = 64 << 10
+	slimOver       = 512
 )
 
 var (
@@ -138,32 +148,50 @@ func (r *Reader) ReadEnded(ctx context.Context, harness, id, dir string) ([]Entr
 }
 
 func (r *Reader) read(ctx context.Context, harness, id, dir string, ended bool) ([]Entry, error) {
-	if err := r.fetch(ctx, harness, id, dir, ended); err != nil {
-		return nil, err
+	var out []Entry
+	err := r.with(ctx, harness, id, dir, ended, func(s *session) { out = slices.Clone(s.entries) })
+	return out, err
+}
+
+func (r *Reader) with(ctx context.Context, harness, id, dir string, ended bool, use func(*session)) error {
+	if !sessionID.MatchString(id) {
+		return ErrNoSession
 	}
+	if harness != "opencode" {
+		ctx = context.WithoutCancel(ctx)
+	}
+	key := harness + ":" + id
+	l := r.session(key)
+	select {
+	case l.gate <- struct{}{}:
+		defer func() { <-l.gate }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer r.show(key, l)
+	if err := r.load(ctx, &l.session, harness, id, dir, ended); err != nil {
+		return err
+	}
+	use(&l.session)
+	return nil
+}
+
+func (r *Reader) show(key string, l *log) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s, err := r.load(harness, id, dir)
-	if err != nil {
-		return nil, err
+	if r.logs[key] == nil {
+		r.logs[key] = l
 	}
-	return slices.Clone(s.entries), nil
+	l.stands, l.spent = l.status, l.usage
 }
 
 func (r *Reader) Running(ctx context.Context, harness, id, dir string) ([]Call, error) {
 	if harness != "claude" {
 		return nil, ErrNoCalls
 	}
-	if err := r.fetch(ctx, harness, id, dir, false); err != nil {
-		return nil, err
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	s, err := r.load(harness, id, dir)
-	if err != nil {
-		return nil, err
-	}
-	return slices.Clone(s.calls), nil
+	var out []Call
+	err := r.with(ctx, harness, id, dir, false, func(s *session) { out = slices.Clone(s.calls) })
+	return out, err
 }
 
 func commandOf(args json.RawMessage) string {
@@ -181,35 +209,24 @@ func (s *session) endCall(id string) {
 }
 
 func (r *Reader) Refresh(ctx context.Context, harness, id, dir string) error {
-	if err := r.fetch(ctx, harness, id, dir, false); err != nil {
-		return err
-	}
+	return r.with(ctx, harness, id, dir, false, func(s *session) { s.entries = nil })
+}
+
+func (r *Reader) session(key string) *log {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s, err := r.load(harness, id, dir)
-	if err == nil {
-		s.entries = nil
-	}
-	return err
-}
-
-func (r *Reader) session(key string) *session {
 	if r.logs == nil {
-		r.logs = map[string]*session{}
+		r.logs = map[string]*log{}
 	}
-	s := r.logs[key]
-	if s == nil {
-		s = &session{offsets: map[string]int64{}}
-		r.logs[key] = s
+	l := r.logs[key]
+	if l == nil {
+		l = &log{session: session{offsets: map[string]int64{}}, gate: make(chan struct{}, 1)}
+		r.logs[key] = l
 	}
-	return s
+	return l
 }
 
-func (r *Reader) load(harness, id, dir string) (*session, error) {
-	if !sessionID.MatchString(id) {
-		return nil, ErrNoSession
-	}
-	s := r.session(harness + ":" + id)
+func (r *Reader) load(ctx context.Context, s *session, harness, id, dir string, ended bool) error {
 	var err error
 	switch harness {
 	case "claude":
@@ -217,6 +234,7 @@ func (r *Reader) load(harness, id, dir string) (*session, error) {
 	case "codex":
 		err = r.codex(s, id)
 	case "opencode":
+		err = r.opencode(ctx, s, id, dir, ended)
 	case "agy":
 		err = r.agy(s, id)
 	case "copilot":
@@ -229,26 +247,25 @@ func (r *Reader) load(harness, id, dir string) (*session, error) {
 		err = fmt.Errorf("transcript: harness %q has no reader", harness)
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if s.lines > 0 && s.known == 0 {
-		return nil, ErrUnreadable
+		return ErrUnreadable
 	}
-	return s, nil
+	return nil
 }
 
 func (r *Reader) Forget(harness, id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.logs, harness+":"+id)
-	delete(r.gates, harness+":"+id)
 }
 
 func (r *Reader) Status(harness, id string) Status {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if s := r.logs[harness+":"+id]; s != nil {
-		return s.status
+		return s.stands
 	}
 	return Status{}
 }
@@ -256,7 +273,7 @@ func (r *Reader) Usage(harness, id string) Usage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if s := r.logs[harness+":"+id]; s != nil {
-		return s.usage
+		return s.spent
 	}
 	return Usage{}
 }
@@ -288,17 +305,29 @@ func (s *session) follow(path string, line func([]byte)) error {
 		*s = session{offsets: map[string]int64{}}
 		off = 0
 	}
+	if fi.Size() == off {
+		return nil
+	}
 	if _, err := f.Seek(off, io.SeekStart); err != nil {
 		return err
 	}
-	br := bufio.NewReader(f)
+	br := bufio.NewReaderSize(f, int(min(fi.Size()-off, readSize)))
+	var long []byte
 	for {
-		l, err := br.ReadBytes('\n')
+		l, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			long = append(long, l...)
+			continue
+		}
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		if len(long) > 0 {
+			l = append(long, l...)
+			long = l[:0]
 		}
 		off += int64(len(l))
 		s.offsets[path] = off
