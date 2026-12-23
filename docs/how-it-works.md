@@ -6,7 +6,7 @@ Hand is built for one operator, not as a product for other users. It supports Li
 flowchart LR
     operator["Operator"] -- "messages, answers" --> board["hand board"]
     board -- "messages" --> supervisor["Supervisor sN"]
-    supervisor -- "tasks, plans, decisions" --> state[("hand.db")]
+    supervisor -- "tasks, decisions" --> state[("hand.db")]
     supervisor -- "hand attempt start" --> w1["Worker a1<br/>worktree t1-a1"]
     supervisor -- "hand attempt start" --> w2["Worker a2<br/>worktree t2-a2"]
     w1 -- "hand report add" --> state

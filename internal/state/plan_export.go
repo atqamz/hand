@@ -13,10 +13,7 @@ import (
 	"github.com/atqamz/hand/internal/fsx"
 )
 
-const (
-	lastPlanSchema = 44
-	planExportRule = "plan.export"
-)
+const planExportRule = "plan.export"
 
 type planRow struct {
 	taskID    int64
@@ -95,11 +92,7 @@ func writePlan(dir, name string, body []byte) (string, error) {
 		if !info.Mode().IsRegular() || info.Size() != int64(len(body)) {
 			continue
 		}
-		have, err := os.ReadFile(path)
-		if err != nil {
-			return "", err
-		}
-		if bytes.Equal(have, body) {
+		if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, body) {
 			return path, nil
 		}
 	}

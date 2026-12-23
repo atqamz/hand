@@ -206,12 +206,13 @@ func migrateTx(tx *sql.Tx, home, now string) error {
 		v = MinSchemaVersion
 	}
 	for ; v < SchemaVersion; v++ {
-		if v == lastPlanSchema {
+		step := migrations[v-MinSchemaVersion]
+		if step == planDropSchema {
 			if err := exportPlans(tx, home, now); err != nil {
-				return fmt.Errorf("could not write the plans of %s to files, so its state is unchanged: %w", home, err)
+				return fmt.Errorf("could not write the plans of %s to files, so its state is unchanged: %w; make its plans/ folder writable or free disk space, then run the command again", home, err)
 			}
 		}
-		if _, err := tx.Exec(migrations[v-MinSchemaVersion]); err != nil {
+		if _, err := tx.Exec(step); err != nil {
 			return err
 		}
 	}

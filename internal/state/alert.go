@@ -133,7 +133,7 @@ var AlertEventKinds = []string{"decision.asked", "attempt.exited", "attempt.inte
 func (s *Store) AlertEventsAfterCursor(ctx context.Context, limit int) ([]Event, error) {
 	window := s.now().UTC().Add(-AlertWindow).Format(time.RFC3339Nano)
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE alert_cursor SET event_seq = max(event_seq, COALESCE((SELECT max(seq) FROM event WHERE at < ?), 0))`, window)
+		_, err := tx.Exec(`UPDATE alert_cursor SET event_seq = max(event_seq, COALESCE((SELECT max(seq) FROM event WHERE at < ? AND rule != ?), 0))`, window, planExportRule)
 		return err
 	})
 	if err != nil {

@@ -294,7 +294,7 @@ Before every git command it runs for a project, Hand reads the same settings the
 |---|---|---|
 | `inbox` | captured, not started, or parked | `hand task add`, `hand task park` |
 | `active` | work has begun; only now can attempts start | `hand task start` |
-| `done` | finished; refused while an attempt is live or a report is unread, or when the newest report names an absolute path with a `deliverables` or `reports` segment and the task has no delivered entry (`--no-delivery` bypasses) | `hand task done` |
+| `done` | finished; refused while an attempt is live or a report is unread, or when the newest report names an absolute path with a `deliverables` or `reports` segment and the task has no delivered entry outside the fleet's `plans/` folder (`--no-delivery` bypasses) | `hand task done` |
 | `abandoned` | dropped; refused while an attempt is live | `hand task abandon` |
 
 An `inbox` task can become `active` or `abandoned`, and an `active` task can become `done`, `abandoned` or `inbox`. `done` and `abandoned` are final, and reaching either withdraws the task's open decisions and cancels its armed timers.
@@ -309,7 +309,7 @@ A task may sit under a **parent** task and is then a **sub-task** of it. `hand t
 
 ### Plan
 
-The supervisor's written plan for a task is a delivered file like any other: written under the fleet's `plans/` folder and recorded with `hand task deliver tN /ABSOLUTE/PATH.md`. Schema 45 turned the plans of the removed `hand plan` command into such files. Every revision of every task is `plans/tN-pR.md` with the same bytes, or `plans/tN-pR-2.md` and so on when a different file holds that name, with a `task.delivered` event dated as the revision. That event is not the delivered entry `hand task done` asks for. One `plan.exported` event counts the revisions and names the folder. If a file cannot be written, Hand does not open the fleet and its state stays as it was: make `plans/` writable and run the command again. Older `plan.set` events stay in the history.
+The supervisor's written plan for a task is a delivered file like any other: written under the fleet's `plans/` folder and recorded with `hand task deliver tN /ABSOLUTE/PATH.md`. Schema 45 turned the plans of the removed `hand plan` command into such files. Every revision of every task is `plans/tN-pR.md` with the same bytes, or `plans/tN-pR-2.md` and so on when a different or unreadable file holds that name, with a `task.delivered` event dated as the revision. A file under `plans/`, migrated or new, stays listed as delivered but is not the delivered entry `hand task done` asks for. One `plan.exported` event counts the revisions and names the folder. If a file cannot be written, Hand does not open the fleet and its state stays as it was: make `plans/` writable or free disk space and run the command again. Older `plan.set` events stay in the history.
 
 ### Brief
 
