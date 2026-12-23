@@ -143,7 +143,7 @@ func TestDoctorPassesOnAHealthyFleet(t *testing.T) {
 		t.Fatalf("luvus = %q", field(out, "luvus"))
 	}
 	rows := checkRows(t, out)
-	want := []string{"hand", "git", "harness claude", "harness codex", "harness opencode", "harness agy", "harness copilot", "harness omp", "signed in claude", "signed in codex", "luvus pin", "hand.version", "schema", "fleet", "routing.json", "skills", "memory", "luvus server", "board", "watcher"}
+	want := []string{"hand", "git", "harness claude", "harness codex", "harness opencode", "harness agy", "harness copilot", "harness omp", "signed in claude", "signed in codex", "luvus pin", "hand.version", "schema", "database", "fleet", "routing.json", "skills", "memory", "luvus server", "board", "watcher"}
 	if runtime.GOOS == "linux" {
 		want = append(want, "systemd", "linger", "board at boot")
 	}

@@ -167,7 +167,7 @@ func (s *Store) ExportRecords(ctx context.Context, dir string) (ExportResult, er
 	defer tx.Rollback()
 	err = tx.QueryRowContext(ctx, `SELECT id, name FROM fleet`).Scan(&res.FleetID, &res.FleetName)
 	if errors.Is(err, sql.ErrNoRows) {
-		return res, errNoFleet
+		return res, ErrNoFleet
 	}
 	if err != nil {
 		return res, err

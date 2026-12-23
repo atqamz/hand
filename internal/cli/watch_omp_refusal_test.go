@@ -139,7 +139,9 @@ func TestWatchDoesNotCallAFinishedOmpPaneLimited(t *testing.T) {
 	defer stop()
 	screen := ompScreen(t, "omp-18.18.0-idle.txt")
 	ompDone(fx, screen)
-	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
+	eventually(t, func() bool {
+		return slices.ContainsFunc(turnEvents(t, fx), func(e state.Event) bool { return e.Kind == "attempt.quiet" })
+	})
 	fx.h.ok("report", "add", "--attempt", "a1", "--status", "done", "--text", "Fixed login")
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "working", "agent": "omp"})
 	ompDone(fx, screen)

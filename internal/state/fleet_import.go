@@ -358,7 +358,7 @@ func scanFleetDB(q importQueryer) (Fleet, error) {
 	var f Fleet
 	err := q.QueryRowContext(context.Background(), `SELECT id, name FROM fleet`).Scan(&f.ID, &f.Name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Fleet{}, errNoFleet
+		return Fleet{}, ErrNoFleet
 	}
 	return f, err
 }

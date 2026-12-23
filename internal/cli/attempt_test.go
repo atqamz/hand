@@ -699,7 +699,7 @@ func TestAgyTrustScreenIsAcceptedInItsOwnWorktree(t *testing.T) {
 		t.Fatalf("start = %q, keys = %q", out, fx.rt.keysSent())
 	}
 	events, err := openStore(t, fx.h).RecentEventsOf(context.Background(), []string{"attempt.keys", "attempt.blocked"}, 10)
-	if err != nil || len(events) != 1 || events[0].Kind != "attempt.keys" || events[0].Detail != "a1: enter" {
+	if err != nil || len(events) != 1 || events[0].Kind != "attempt.keys" || events[0].Detail != "a1: enter at launch" {
 		t.Fatalf("events = %+v, err %v", events, err)
 	}
 }
@@ -825,7 +825,7 @@ func TestClaudeTrustScreenWithCursorOnNoIsAccepted(t *testing.T) {
 		t.Fatalf("start = %q, keys = %q", out, fx.rt.keysSent())
 	}
 	events, err := openStore(t, fx.h).RecentEventsOf(context.Background(), []string{"attempt.keys", "attempt.blocked"}, 10)
-	if err != nil || len(events) != 1 || events[0].Kind != "attempt.keys" || events[0].Detail != "a1: down enter" {
+	if err != nil || len(events) != 1 || events[0].Kind != "attempt.keys" || events[0].Detail != "a1: down enter at launch" {
 		t.Fatalf("events = %+v, err %v", events, err)
 	}
 }
@@ -871,7 +871,7 @@ func TestClaudeTrustScreenWithCursorOnYesIsAccepted(t *testing.T) {
 		t.Fatalf("start = %q, keys = %q", out, fx.rt.keysSent())
 	}
 	events, err := openStore(t, fx.h).RecentEventsOf(context.Background(), []string{"attempt.keys", "attempt.blocked"}, 10)
-	if err != nil || len(events) != 1 || events[0].Kind != "attempt.keys" || events[0].Detail != "a1: enter" {
+	if err != nil || len(events) != 1 || events[0].Kind != "attempt.keys" || events[0].Detail != "a1: enter at launch" {
 		t.Fatalf("events = %+v, err %v", events, err)
 	}
 }
@@ -912,7 +912,7 @@ func TestClaudeTrustScreenThatStaysOnNoIsNotConfirmed(t *testing.T) {
 		t.Fatalf("wait = %q", woke)
 	}
 	events, err := openStore(t, fx.h).RecentEventsOf(context.Background(), []string{"attempt.keys"}, 10)
-	if err != nil || len(events) != 1 || events[0].Detail != "a1: down" {
+	if err != nil || len(events) != 1 || events[0].Detail != "a1: down at launch" {
 		t.Fatalf("events = %+v, err %v", events, err)
 	}
 }

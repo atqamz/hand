@@ -54,7 +54,7 @@ func (s *Store) MCPDefaults(ctx context.Context) (MCPDefaults, error) {
 		return d, err
 	}
 	if !seen {
-		return d, errNoFleet
+		return d, ErrNoFleet
 	}
 	return d, nil
 }
@@ -73,7 +73,7 @@ func (s *Store) SetMCPDefault(ctx context.Context, project, set string) (string,
 		}
 		switch err := tx.QueryRow(query, args...).Scan(&old); {
 		case errors.Is(err, sql.ErrNoRows) && project == "":
-			return errNoFleet
+			return ErrNoFleet
 		case errors.Is(err, sql.ErrNoRows):
 			return fmt.Errorf("%w: project %s", ErrNotFound, project)
 		case err != nil:
