@@ -304,10 +304,10 @@ func (a *App) loadNeedAttempt(ref string) {
 }
 
 func (a *App) railReady() bool {
-	if a.Err != "" && !a.errScreen {
+	if a.Err != "" && !a.errScreen || !a.statusRead {
 		return false
 	}
-	return !(a.Loading && a.Status.Pill == "" && len(a.Tasks.Groups) == 0)
+	return !a.recalled || len(a.visibleNeeds()) > 0
 }
 
 func (a *App) railOnBoard() bool {
@@ -854,7 +854,7 @@ func (a *App) optionKeyed(need Need, open string, key shortcut) bool {
 }
 
 func (a *App) pressNth(c *ui.Context, need Need) bool {
-	if a.Busy {
+	if a.locked() {
 		return false
 	}
 	var choices []keyChoice
@@ -1112,7 +1112,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 				if a.Busy {
 					label = "Marking read…"
 				}
-				if ui.Button(c.Key("ack:"+need.Report), label).Disabled(a.Busy).Clicked() {
+				if ui.Button(c.Key("ack:"+need.Report), label).Disabled(a.locked()).Clicked() {
 					a.Ack(need.Report)
 				}
 				link(need.Report)
@@ -1224,14 +1224,14 @@ func (a *App) keptNeedBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 		if a.BusyAction == "clean" {
 			label = "Cleaning…"
 		}
-		if ui.Button(c.Key("kept-clean:"+ref), label).Disabled(a.Busy || !loaded || dirtyFiles > 0).Clicked() {
+		if ui.Button(c.Key("kept-clean:"+ref), label).Disabled(a.locked() || !loaded || dirtyFiles > 0).Clicked() {
 			digest := ""
 			if dirty != nil {
 				digest = dirty.Digest
 			}
 			a.cleanKept(ref, false, digest)
 		}
-		if ui.Button(c.Key("kept-discard:"+ref), "Discard changes and clean").Disabled(a.Busy || dirtyFiles == 0).Clicked() {
+		if ui.Button(c.Key("kept-discard:"+ref), "Discard changes and clean").Disabled(a.locked() || dirtyFiles == 0).Clicked() {
 			a.cleanArm = ref
 		}
 		if ui.Button(c.Key("kept-ask:"+ref), "Ask the supervisor").Clicked() {
@@ -1241,7 +1241,7 @@ func (a *App) keptNeedBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 	if armed {
 		ui.Text(c, "Discard "+fileCount(dirtyFiles)+" in "+ref+" and remove the worktree? The branch is kept.").FontSize(kit.Body.Size).TextColor(p.fail)
 		ui.Row(c).Gap(kit.Space8).Children(func() {
-			if ui.Button(c.Key("kept-discard-yes:"+ref), "Discard "+fileCount(dirtyFiles)).Disabled(a.Busy).Clicked() {
+			if ui.Button(c.Key("kept-discard-yes:"+ref), "Discard "+fileCount(dirtyFiles)).Disabled(a.locked()).Clicked() {
 				a.cleanKept(ref, true, dirty.Digest)
 			}
 			if ui.Button(c.Key("kept-discard-no:"+ref), "Keep them").Clicked() {
@@ -1262,7 +1262,7 @@ func (a *App) settleKept(ref, reason string) {
 }
 
 func (a *App) cleanKept(ref string, discard bool, digest string) {
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" || ref == "" {
+	if a.locked() || a.Model == nil || a.Fleet.ID == "" || ref == "" {
 		return
 	}
 	model, fleet := a.Model, a.Fleet.ID
@@ -1322,10 +1322,10 @@ func (a *App) resumeNeedBody(c *ui.Context, need Need) {
 	sup := a.Status.Supervisor
 	ui.Row(c).Gap(kit.Space8).Children(func() {
 		if (need.Kind == "resume" || sup != nil && sup.Resumable) &&
-			ui.Button(c.Key("sup-resume:"+need.Kind+need.Ref), label).Disabled(a.Busy).Clicked() {
+			ui.Button(c.Key("sup-resume:"+need.Kind+need.Ref), label).Disabled(a.locked()).Clicked() {
 			a.Supervise("resume")
 		}
-		if ui.Button(c.Key("sup-start:"+need.Kind+need.Ref), "New session").Disabled(a.Busy || sup == nil || !canSupervise(sup, "start")).Clicked() {
+		if ui.Button(c.Key("sup-start:"+need.Kind+need.Ref), "New session").Disabled(a.locked() || sup == nil || !canSupervise(sup, "start")).Clicked() {
 			a.Supervise("start")
 		}
 	})
@@ -1340,7 +1340,7 @@ func (a *App) nosupNeedBody(c *ui.Context, k kit.Colors, need Need) {
 	ui.Row(c).Gap(kit.Space8).Wrap().Children(func() {
 		for _, h := range a.Models.Harnesses {
 			pk := a.pickFor(h)
-			off := a.Busy || h.Missing != "" || needsModel(h) && !hasModel(pk)
+			off := a.locked() || h.Missing != "" || needsModel(h) && !hasModel(pk)
 			if ui.Button(c.Key("nosup-start:"+h.Name), "Start "+h.Name).Disabled(off).Clicked() {
 				model, effort := a.chosenBare(h, pk, true)
 				a.startSupervisor(h.Name, model, effort)
@@ -1362,7 +1362,7 @@ func (a *App) interruptButton(c *ui.Context, need Need) {
 		label = "Interrupting…"
 	}
 	sup := a.Status.Supervisor
-	off := a.Busy || sup == nil || !canSupervise(sup, "interrupt")
+	off := a.locked() || sup == nil || !canSupervise(sup, "interrupt")
 	if ui.Button(c.Key("sup-interrupt:"+need.Ref), label).Disabled(off).Clicked() {
 		a.Supervise("interrupt")
 	}
@@ -1389,7 +1389,7 @@ func (a *App) limitedNeedBody(c *ui.Context, k kit.Colors, need Need) {
 			ui.Text(c, line).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(k.Muted)
 		}
 	}
-	if ui.Button(c.Key("sup-switch:"+need.Ref), "Switch model").Disabled(a.Busy || !a.canSwitchModel()).Clicked() {
+	if ui.Button(c.Key("sup-switch:"+need.Ref), "Switch model").Disabled(a.locked() || !a.canSwitchModel()).Clicked() {
 		if a.narrow {
 			a.chooseTab(tabChat)
 		}
@@ -1453,7 +1453,7 @@ func (a *App) misread(c *ui.Context, p palette, need Need) {
 			if a.BusyAction == "force" {
 				label = "Forcing…"
 			}
-			if ui.Button(c.Key("force:"+need.Ref), label).Disabled(a.Busy).Clicked() {
+			if ui.Button(c.Key("force:"+need.Ref), label).Disabled(a.locked()).Clicked() {
 				a.Supervise("force")
 			}
 		})
@@ -1471,7 +1471,7 @@ func (a *App) misreadFor(key string) *bool {
 }
 
 func (a *App) pressWorker(need Need, choice keyChoice) {
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" || need.Keys == nil || len(choice.Keys) == 0 {
+	if a.locked() || a.Model == nil || a.Fleet.ID == "" || need.Keys == nil || len(choice.Keys) == 0 {
 		return
 	}
 	ref := need.Attempt
@@ -1757,11 +1757,11 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 			options = append(options, kit.Choice{
 				Value: o.Value, Key: o.Key, Label: shownText(o.Label), Note: shownText(o.Note),
 				Recommended: o.Recommended, Long: o.Long,
-				Picked: slices.Contains(selected, o.Value), Disabled: a.Busy,
+				Picked: slices.Contains(selected, o.Value), Disabled: a.locked(),
 				Picture: a.optionPicture(c, o),
 			})
 		}
-		if picked := kit.ChoiceList(c, k, options, multi); picked != "" && !a.Busy {
+		if picked := kit.ChoiceList(c, k, options, multi); picked != "" && !a.locked() {
 			a.pickChoice(picked, d.Options, multi)
 		}
 	}
@@ -1776,7 +1776,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	if len(d.Options) > 0 {
 		note = note.Lines(1, 1).MinHeight(kit.Control)
 	}
-	note = note.Disabled(a.Busy)
+	note = note.Disabled(a.locked())
 	if a.focusNote {
 		note.Focus()
 		a.focusNote = false
@@ -1796,7 +1796,7 @@ func (a *App) sendAnswer(c *ui.Context, k kit.Colors) {
 	ui.Row(c).Children(func() {
 		b := ui.ButtonBase(c.Key("send-answer")).Height(kit.Control).Padding(0, kit.Space12).
 			Radius(kit.RadiusMD).Background(k.Primary).Justify(ui.Center).AlignItems(ui.Center).
-			Disabled(a.Busy).Cursor(ui.CursorPointer).Label(label)
+			Disabled(a.locked()).Cursor(ui.CursorPointer).Label(label)
 		b.Children(func() {
 			ui.Text(c, label).FontSize(kit.Body.Size).Bold().TextColor(k.OnPrimary).SingleLine()
 		})
@@ -1824,7 +1824,7 @@ func choicePress(key string) (ui.Key, bool, bool) {
 }
 
 func (a *App) choiceKeys(c *ui.Context, d DecisionDetail) {
-	if a.Busy || d.Decision.Status != "open" || len(d.Options) == 0 {
+	if a.locked() || d.Decision.Status != "open" || len(d.Options) == 0 {
 		return
 	}
 	for _, o := range d.Options {
