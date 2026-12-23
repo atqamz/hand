@@ -33,7 +33,7 @@ private fun pageWindow() =
     """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"data":{"path":"reports/page one.html","name":"page one.html","from":1,"lines":["<p>one</p>","<p>two</p>"]}}"""
   )
 
-private class PageBoard(val size: Long) : Transport {
+internal class PageBoard(val size: Long) : Transport {
   val calls = CopyOnWriteArrayList<String>()
 
   override fun request(fleet: String, post: Boolean, path: String, csrf: String?, body: String?): Raw {

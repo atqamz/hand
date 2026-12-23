@@ -6,6 +6,8 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -21,7 +23,7 @@ private fun header(width: Int, height: Int): ByteArray {
   return signature + chunk("IHDR", size) + chunk("IDAT", ByteArray(8)) + chunk("IEND", ByteArray(0))
 }
 
-class DocImageCauseTest {
+class DocCauseTest {
   private val frames = Frames()
 
   @get:Rule
@@ -47,5 +49,32 @@ class DocImageCauseTest {
     val huge = shown(header(20_000, 20_000))
     assertTrue("$huge", "This image is too large to show here." in huge)
     assertTrue("$huge", "It has too many pixels to decode. Open it on the host." in huge)
+  }
+
+  @Test
+  fun aPreviewThatCannotBeFetchedHasTheRetryThatItNames() {
+    val path = "reports/page one.html"
+    val model =
+      DocModel(
+        "f000000000007",
+        path,
+        PageBoard(2000),
+        files = FileSource { _, _ -> throw FileFailed(BoardError.Unreachable) }
+      )
+    runBlocking { model.load() }
+    var retried = 0
+    var labels = emptyList<String>()
+    lateinit var view: View
+    frames.onFrame = {
+      labels = Taps(view).labels()
+      Taps(view).tap("Retry")
+    }
+    paparazzi.snapshot {
+      view = LocalView.current
+      HandTheme { DocScreen("f000000000007", path, model.state.value, {}, { retried++ }, {}, {}, {}) }
+    }
+    val cause = "The Board could not be reached. Check the host, then Retry."
+    assertTrue("$labels", "The preview could not be loaded. $cause The source is shown instead." in labels)
+    assertEquals(1, retried)
   }
 }

@@ -65,7 +65,7 @@ data class DocFind(
 
 data class DocJump(val line: Int, val id: Int)
 
-data class DocNotice(val title: String, val detail: String)
+data class DocNotice(val title: String, val detail: String, val retry: Boolean = false)
 
 data class Playback(
   val playing: Boolean = false,
@@ -351,7 +351,7 @@ class DocModel(
       } catch (error: FileFailed) {
         if (error.error == BoardError.Unpaired) return unread(node, error.error)
         return source.copy(
-          notice = DocNotice("The preview could not be loaded.", "${fileProblem(error.error)} The source is shown instead.")
+          notice = DocNotice("The preview could not be loaded.", "${fileProblem(error.error)} The source is shown instead.", retry = true)
         )
       }
     return when {

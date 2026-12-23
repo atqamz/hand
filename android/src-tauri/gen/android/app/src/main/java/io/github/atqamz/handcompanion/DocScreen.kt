@@ -546,9 +546,12 @@ fun DocScreen(
     DocToolbar(state, body, tool, { tool = it }, tools)
     if (tool != null && body == DocBody.Text) DocPanel(state, tool!!, tools) { tool = null }
     if (body == DocBody.Text && state.notice != null) {
-      Box(Modifier.padding(16.dp, 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-        Meta("${state.notice.title} ${state.notice.detail}", hand.ink(Tone.Wait))
-      }
+      val notice = "${state.notice.title} ${state.notice.detail}"
+      if (state.notice.retry) DocStale(notice, onRetry)
+      else
+        Box(Modifier.padding(16.dp, 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+          Meta(notice, hand.ink(Tone.Wait))
+        }
     }
     if (node != null && state.problem != null && body != DocBody.Failed) DocStale("Showing the last read. ${state.problem}", onRetry)
     Column(Modifier.weight(1f)) {
