@@ -15,7 +15,7 @@ Never included: `board.token`, paired devices and their secrets (`device` and it
 | File | Table | Record |
 |---|---|---|
 | `manifest.json` | | Format version, Hand version, counts and plain files |
-| `tasks.jsonl` | `task` | Tasks, with their plan revisions and attached file names |
+| `tasks.jsonl` | `task` | Tasks, with their attached file names |
 | `attempts.jsonl` | `attempt` | Worker attempts |
 | `decisions.jsonl` | `decision` | Operator decisions and their answers |
 | `reports.jsonl` | `report` | Worker and supervisor reports |
@@ -24,7 +24,7 @@ Never included: `board.token`, paired devices and their secrets (`device` and it
 | `timers.jsonl` | `timer` | Timers and waits |
 | `events.jsonl` | `event` | The fleet's events |
 
-With `--with-files`, the regular files under the fleet's `memory/`, `reports/`, `shots/` and `inbox/` are also copied to the same relative paths under `DIR`, with `0700` directories and `0600` files. Without `--with-files`, none is copied. Only regular files are listed or copied: symbolic links, directories, sockets and devices are skipped. Paths are relative to the fleet home, with `/` separators, and sorted by path.
+With `--with-files`, the regular files under the fleet's `memory/`, `plans/`, `reports/`, `shots/` and `inbox/` are also copied to the same relative paths under `DIR`, with `0700` directories and `0600` files. Without `--with-files`, none is copied. Only regular files are listed or copied: symbolic links, directories, sockets and devices are skipped. Paths are relative to the fleet home, with `/` separators, and sorted by path.
 
 ## JSON Lines
 
@@ -46,7 +46,6 @@ Refs stay as Hand prints them: tasks `tN`, attempts `aN`, decisions `dN`, report
 | `updated_at` | string | RFC 3339 timestamp |
 | `finished_at` | string | Time it became `done` or `abandoned`, or `""` while open |
 | `former_titles` | array of strings | Earlier titles, newest first |
-| `plans` | array | Plan revisions ordered by `revision`: `{revision, body, created_at}` |
 | `files` | array | Attached inbox names ordered by `name`: `{name, added_at}` |
 
 ### `attempts.jsonl`
@@ -83,7 +82,7 @@ Fields: `seq`, `at`, `kind`, `task` (task ref or `""`), `detail`.
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "hand_version": "0.16.0",
   "hand_commit": "",
   "fleet": {"id": "f0123456789ab", "name": "demo"},
@@ -104,9 +103,9 @@ Fields: `seq`, `at`, `kind`, `task` (task ref or `""`), `detail`.
 }
 ```
 
-- `format` is `1`, the format version of this layout.
+- `format` is `2`, the format version of this layout. Format `1` had a `plans` array in each task; a plan is now a file under `plans/`.
 - `hand_version` and `hand_commit` are the Hand build that wrote the export.
 - `counts` has one count per record file, equal to the rows exported and to the matching table's row count in the snapshot.
-- `files` lists every plain file in the snapshot of `memory/`, `reports/`, `shots/` and `inbox/`, sorted by `path`, with its `size` in bytes and lowercase hexadecimal SHA-256 `sha256`. `copied` says whether the file was copied into `DIR` by `--with-files`.
+- `files` lists every plain file in the snapshot of `memory/`, `plans/`, `reports/`, `shots/` and `inbox/`, sorted by `path`, with its `size` in bytes and lowercase hexadecimal SHA-256 `sha256`. `copied` says whether the file was copied into `DIR` by `--with-files`.
 
 Importing this format is out of scope; `hand fleet import` merges one fleet into another and reads neither this directory nor `manifest.json`.

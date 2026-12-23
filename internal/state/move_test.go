@@ -32,7 +32,6 @@ func moveFixture(t *testing.T, s *Store, old, tilde string) {
 	exec(`INSERT INTO project(name, repo, created_at, settings) VALUES ('app', ?, ?, ?)`, old+"/repo", at, `{"repo":"`+old+`"}`)
 	exec(`INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'app', ?, ?, 'active', ?, ?)`,
 		"Move "+old, "See "+old+"/a. Keep "+old+"x, pre"+old+", and "+tilde+"/ok", at, at)
-	exec(`INSERT INTO plan(task_id, revision, body, created_at) VALUES (1, 1, ?, ?)`, "plan at "+old+"/p, done", at)
 	exec(`INSERT INTO decision(id, task_id, question, status, answer, answered_by, created_at, closed_at) VALUES (1, 1, ?, 'answered', ?, ?, ?, ?)`,
 		"q "+old+"?", "a "+tilde+"/x and "+old, tilde, at, at)
 	exec(`INSERT INTO event(at, kind, task_id, detail) VALUES (?, 'test', 1, ?)`, at, "e "+old+"/reports/t1/x.md. "+tilde)
@@ -94,8 +93,8 @@ func TestMoveHomeRewritesEveryTextColumnAndKeepsBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Absolute != 17 || rep.Tilde != 8 || len(rep.Cells) != 20 || len(rep.Hits) != 0 {
-		t.Fatalf("counts = %d absolute, %d tilde, %d cells, %d hits; want 17, 8, 20, 0: %+v", rep.Absolute, rep.Tilde, len(rep.Cells), len(rep.Hits), rep.Cells)
+	if rep.Absolute != 16 || rep.Tilde != 8 || len(rep.Cells) != 19 || len(rep.Hits) != 0 {
+		t.Fatalf("counts = %d absolute, %d tilde, %d cells, %d hits; want 16, 8, 19, 0: %+v", rep.Absolute, rep.Tilde, len(rep.Cells), len(rep.Hits), rep.Cells)
 	}
 	if rep.AfterAbsolute != 0 || rep.ForeignKeys != 0 || rep.Integrity != "ok" || rep.MarkerSeq == 0 || rep.EventSeq != 0 {
 		t.Fatalf("checks = %+v", rep)
@@ -115,7 +114,6 @@ func TestMoveHomeRewritesEveryTextColumnAndKeepsBoundaries(t *testing.T) {
 		{`SELECT settings FROM project WHERE name = 'app'`, `{"repo":"` + to + `"}`},
 		{`SELECT title FROM task WHERE id = 1`, "Move " + to},
 		{`SELECT goal FROM task WHERE id = 1`, "See " + to + "/a. Keep " + old + "x, pre" + old + ", and " + newTilde + "/ok"},
-		{`SELECT body FROM plan WHERE task_id = 1`, "plan at " + to + "/p, done"},
 		{`SELECT question FROM decision WHERE id = 1`, "q " + to + "?"},
 		{`SELECT answer FROM decision WHERE id = 1`, "a " + newTilde + "/x and " + to},
 		{`SELECT answered_by FROM decision WHERE id = 1`, newTilde},

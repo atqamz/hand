@@ -47,7 +47,7 @@ func TestEmptyHomeRendersExactly(t *testing.T) {
 		"watch: running\n" +
 		"tasks: inbox=0 active=0 done=0 abandoned=0\n" +
 		"cursor: 1\n" +
-		"active[0]{id,project,title,plan,attempt,report,open_decisions}:\n" +
+		"active[0]{id,project,title,attempt,report,open_decisions}:\n" +
 		"open_decisions[0]{id,task,question}:\n" +
 		"unacked_reports[0]{id,attempt,status,summary}:\n" +
 		"inbox[0]{id,project,title}:\n" +
@@ -86,7 +86,6 @@ func TestOrientIsDeterministicAndShowsWork(t *testing.T) {
 	_, _ = st.AddProject(ctx, "hand", handRepo, "")
 	a, _ := st.AddTask(ctx, "hand", "Fix login", "")
 	_, _ = st.Transition(ctx, a.ID, state.StatusActive)
-	_, _ = st.SetPlan(ctx, a.ID, "fix cookie")
 	_, _ = st.Ask(ctx, a.ID, "Keep cookie name?")
 	_, _ = st.AddTask(ctx, "hand", "Write docs", "")
 	first, err := Build(ctx, st, home, "", true, true, Turn{}, DefaultBudget)
@@ -98,7 +97,7 @@ func TestOrientIsDeterministicAndShowsWork(t *testing.T) {
 		t.Fatal("orient is not deterministic")
 	}
 	out := first.String()
-	for _, want := range []string{"t1,hand,Fix login,p1,none,none,1", "d1,t1,Keep cookie name?", "t2,hand,Write docs", "decision.asked"} {
+	for _, want := range []string{"t1,hand,Fix login,none,none,1", "d1,t1,Keep cookie name?", "t2,hand,Write docs", "decision.asked"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("orient missing %q:\n%s", want, out)
 		}
@@ -205,7 +204,7 @@ func TestOrientShowsTheLatestAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out := doc.String(); !strings.Contains(out, "t1,hand,Fix login,none,a1 launching,none,0") {
+	if out := doc.String(); !strings.Contains(out, "t1,hand,Fix login,a1 launching,none,0") {
 		t.Fatalf("orient =\n%s", out)
 	}
 }
@@ -292,7 +291,7 @@ func TestOrientPairsTheReportWithTheLatestAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out := doc.String(); !strings.Contains(out, "t1,hand,Fix login,none,a2 running,none,0") {
+	if out := doc.String(); !strings.Contains(out, "t1,hand,Fix login,a2 running,none,0") {
 		t.Fatalf("orient =\n%s", out)
 	}
 }
@@ -322,7 +321,7 @@ func TestOrientKeepsActiveAndInboxRowsBeforeTrimmingOperatorMemory(t *testing.T)
 		if _, err := st.Transition(ctx, task.ID, state.StatusActive); err != nil {
 			t.Fatal(err)
 		}
-		active = append(active, state.TaskRef(task.ID)+",hand,"+Clip(title, DefaultBudget.TitleBytes)+",none,none,none,0")
+		active = append(active, state.TaskRef(task.ID)+",hand,"+Clip(title, DefaultBudget.TitleBytes)+",none,none,0")
 	}
 	var inbox []string
 	for i := range 5 {
@@ -417,7 +416,7 @@ func TestOrientShowsWorkerSignal(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := doc.String()
-	for _, want := range []string{"t1,hand,Fix login,none,a1 running quiet,none,0", `t2,hand,Ship it,none,"a2 running blocked: Do you want to proceed?…",none,0`, "t3,hand,Write docs,none,a3 running,none,0"} {
+	for _, want := range []string{"t1,hand,Fix login,a1 running quiet,none,0", `t2,hand,Ship it,"a2 running blocked: Do you want to proceed?…",none,0`, "t3,hand,Write docs,a3 running,none,0"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("orient missing %q:\n%s", want, out)
 		}

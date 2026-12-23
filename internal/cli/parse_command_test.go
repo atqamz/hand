@@ -50,13 +50,6 @@ func withDecision(t *testing.T, start bool) *harness {
 	return h
 }
 
-func withPlan(t *testing.T) *harness {
-	t.Helper()
-	h := withTask(t)
-	h.ok("plan", "set", "--body", "1. do it", "t1")
-	return h
-}
-
 func withTwoTasks(t *testing.T) *harness {
 	t.Helper()
 	h := withTask(t)
@@ -66,10 +59,6 @@ func withTwoTasks(t *testing.T) *harness {
 
 func TestParseServedCommandsAcceptFlagsAndDoubleDash(t *testing.T) {
 	t.Parallel()
-	planFile := filepath.Join(t.TempDir(), "plan.md")
-	if err := os.WriteFile(planFile, []byte("1. from a file\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	setFile := filepath.Join(t.TempDir(), "set.json")
 	if err := os.WriteFile(setFile, []byte(`{"mcpServers":{}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -173,39 +162,6 @@ func TestParseServedCommandsAcceptFlagsAndDoubleDash(t *testing.T) {
 				return []string{"task", "park", "t1", "--note", "waiting"}
 			},
 			wantCode: 0, wantText: "status: inbox",
-		},
-		{
-			name:  "plan set body",
-			setup: withTask,
-			before: func(*harness) []string {
-				return []string{"plan", "set", "--body", "1. do it", "t1"}
-			},
-			after: func(*harness) []string {
-				return []string{"plan", "set", "t1", "--body", "1. do it"}
-			},
-			wantCode: 0, wantText: "plan: p1",
-		},
-		{
-			name:  "plan set body file",
-			setup: withTask,
-			before: func(*harness) []string {
-				return []string{"plan", "set", "--body-file", planFile, "t1"}
-			},
-			after: func(*harness) []string {
-				return []string{"plan", "set", "t1", "--body-file", planFile}
-			},
-			wantCode: 0, wantText: "plan: p1",
-		},
-		{
-			name:  "plan show",
-			setup: withPlan,
-			before: func(*harness) []string {
-				return []string{"plan", "show", "--full", "t1"}
-			},
-			after: func(*harness) []string {
-				return []string{"plan", "show", "t1", "--full"}
-			},
-			wantCode: 0, wantText: "plan: p1",
 		},
 		{
 			name:  "report show",

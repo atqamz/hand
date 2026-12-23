@@ -4,7 +4,7 @@
     "id": "f00000000e0aa",
     "name": "golden"
   },
-  "cursor": "ZjAwMDAwMDAwZTBhYQBjZjlhZDFjZDA2NmNmMDBi.gcuoY9AdiNUuKl9SO0eB_w",
+  "cursor": "ZjAwMDAwMDAwZTBhYQAyNjMwYmUyOWUyYjg4NmFh.9X1yxLYbzx1rmU9rPixBaQ",
   "generated_at": "2026-11-01T05:00:00Z",
   "data": {
     "attempt": {
@@ -42,20 +42,20 @@
     "more_reports": false,
     "events": [
       {
-        "seq": 8,
+        "seq": 7,
         "at": "2026-11-01T04:40:00Z",
         "kind": "attempt.launching",
         "task": "t1"
       },
       {
-        "seq": 9,
+        "seq": 8,
         "at": "2026-11-01T04:40:00Z",
         "kind": "attempt.running",
         "detail": "pane 3",
         "task": "t1"
       },
       {
-        "seq": 10,
+        "seq": 9,
         "at": "2026-11-01T04:40:00Z",
         "kind": "attempt.reported",
         "detail": "r1 done",

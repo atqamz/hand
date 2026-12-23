@@ -132,6 +132,10 @@ Schema 42 adds one index, `event_task` on `event(task_id)`, so the views of a ta
 
 Schema 43 adds five tables in `runner_cache.sql`: `cache`, `cache_attempt`, `outbox`, `order_done` and `start_order`, what `hand runner run` keeps in the cache database of a joined fleet (see [Runner](vocabulary.md#runner)). They stay empty in every other fleet. No other row changes. The migration is instant. A `hand` older than this refuses a database migrated to it (`newer than this hand (42)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)).
 
+## Schema 46: plans become files
+
+Schema 46 drops the `plan` table. In the same transaction it writes every plan revision to the fleet's `plans/` folder and records each file as delivered (see [Plan](vocabulary.md#plan)). If a file cannot be written, the migration rolls back and the fleet stays at its old schema: make `plans/` writable or free disk space, then run the command again. A `hand` older than this refuses a database migrated to it, and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)).
+
 ## Runner orders name their start
 
 A `stop` or `clean` order, and each item a runner sends about an attempt, names the `attempt.start` order of that attempt, and the result of an order names the order (see [Runner routes](api.md#runner-routes)). Before you update a host and its runner to this build, wait until `queued` in `hand runner status` on the runner and `orders` in `hand runner list` on the host are 0. What an older build had queued names no start: an unsent item is rejected (`runner.rejected` on the host), and a held `stop` or `clean` is not run and fails with `order.failed`. A held `start`, `send` or `read` still runs. After the update, give the `stop` or `clean` again, run `hand attempt stop aN` on the host for an attempt that ended meanwhile, and read an undelivered report on the runner with `hand --home <SECONDHAND_HOME>/runner/<fleet id>/home report list`.

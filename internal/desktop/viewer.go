@@ -210,10 +210,6 @@ func (a *App) taskHead(c *ui.Context, p palette) {
 			if t.Task.Parent != "" {
 				a.taskLink(c, p, "parent:"+t.Task.Parent, t.Task.Parent, "Sub-task of "+shownText(t.Task.Parent))
 			}
-			if t.Plan != nil {
-				ui.Text(c, "plan "+shownText(t.Plan.Ref)).FontSize(kit.Meta.Size).
-					FixedLineHeight(kit.Meta.Line)
-			}
 			if t.Waits != nil {
 				ui.Text(c, taskWaitsLine(*t.Waits)).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
 			}
@@ -774,20 +770,6 @@ func (a *App) taskSections(c *ui.Context, p palette) {
 			})
 		})
 	}
-	if t.Plan != nil {
-		ui.Column(c).Border(1, p.line).Radius(kit.RadiusLG).Clip().Children(func() {
-			ui.Row(c).Gap(kit.Space8).Padding(kit.Space6, kit.Space12).Background(p.card).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.line).Children(func() {
-				ui.Text(c, "plan "+shownText(t.Plan.Ref)).FontSize(kit.Meta.Size).Bold()
-				ui.Spacer(c)
-				ui.Text(c, stamp(t.Plan.CreatedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral).
-					FontFeatures("tnum")
-			})
-			ui.Box(c).Padding(kit.Space10, kit.Space12).Children(func() {
-				a.markdownCopy(c, shownText(t.Plan.Body))
-			})
-		})
-	}
 	a.mainHead(c, "Reports")
 	if len(t.Reports) == 0 {
 		a.quiet(c, p, "No reports yet.")
@@ -1090,7 +1072,6 @@ func (a *App) taskFacts(c *ui.Context, p palette) {
 	t := a.Task
 	facts := []struct{ label, value string }{
 		{"Project", shownText(t.Task.Project)},
-		{"Plan", planValue(t.Plan)},
 		{"Tokens", usageValue(t.Usage)},
 		{"Waits until", waitsValue(t.Waits)},
 		{"Created", stamp(t.Task.CreatedAt)},
@@ -1110,12 +1091,6 @@ func (a *App) taskFacts(c *ui.Context, p palette) {
 	})
 }
 
-func planValue(p *Plan) string {
-	if p == nil {
-		return ""
-	}
-	return shownText(p.Ref)
-}
 func usageValue(u *Usage) string {
 	if u == nil {
 		return ""

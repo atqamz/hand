@@ -79,7 +79,7 @@ One screenshot per scene, 1100×760, under `docs/images/desktop/`, written by th
 |---|---|
 | `01-fleet-switch.png` | the fleet column after a switch, the second fleet's header |
 | `02-panes.png` | the two panes: Needs and Tasks, the supervisor's head, its conversation and its composer |
-| `06-detail.png` | a task's page in the work pane beside the supervisor: its head, waiting rows, goal and plan, reports, decisions, events and the aside |
+| `06-detail.png` | a task's page in the work pane beside the supervisor: its head, waiting rows, goal, reports, decisions, events and the aside |
 | `07-empty.png` | All clear, no tasks, and no supervisor: the head offers the Start strip |
 | `08-error.png` | a token the board refuses, with Retry |
 | remote scenes | the connect form and its confirmation, each connection state, a revoked fleet and a replaced key, and a remote fleet with its local-only buttons hidden, in both themes; written by `TestScenesTheConnectForm...`, `TestScenesEachConnectionState...`, `TestScenesRevokedAndReplacedKey` and `TestScenesARemoteFleetWith...`, kept with the pull request and not in `docs/images/desktop/` |

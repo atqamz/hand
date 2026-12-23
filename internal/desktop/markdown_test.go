@@ -185,7 +185,8 @@ func TestEveryMarkdownBearingTextRendersTables(t *testing.T) {
 	tl.Entries = append([]desktop.Entry{{Role: "supervisor", At: "2026-10-31T04:40:00Z", Text: "Timeline" + table}}, tl.Entries...)
 	f.timeline[fleetID] = tl
 	td := f.task[fleetID]
-	td.Plan = &desktop.Plan{Ref: "p1", Body: "Plan" + table}
+	td.Reports = append([]desktop.Report(nil), td.Reports...)
+	td.Reports[0].Body = "Report" + table
 	f.task[fleetID] = td
 	ad := f.attempt[fleetID]
 	ad.Transcript = desktop.Transcript{Shown: true, Turns: []desktop.Turn{{Role: "worker", At: "2026-10-31T04:41:00Z", Text: "Turn" + table}}}

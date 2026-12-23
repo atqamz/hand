@@ -63,9 +63,6 @@ func apiSeed(t *testing.T, fx *fixture) {
 		return a
 	}
 	one := active("Fix login")
-	if _, err := fx.st.SetPlan(ctx, one.ID, "1. reproduce\n2. fix the cookie\n3. add a regression test"); err != nil {
-		t.Fatal(err)
-	}
 	a1 := start(one.ID, "claude", "sonnet", "low", state.AttemptRunning, "")
 	if _, err := fx.st.AddReport(ctx, a1.ID, state.ReportDone, "Cookie fixed\nPR: https://github.com/example/hand/pull/42\n\nAll tests pass."); err != nil {
 		t.Fatal(err)

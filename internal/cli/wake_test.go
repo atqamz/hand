@@ -286,7 +286,7 @@ func TestWakeWaitsArmsShowsAndCancelsAWait(t *testing.T) {
 	orient := h.ok("orient")
 	for _, want := range []string{
 		"timers[1]{id,due,note}:\n  w1,\"2026-09-29T00:00:00Z\",(waits t1) outside PR\n",
-		"active[1]{id,project,title,plan,attempt,report,open_decisions}:\n  t1,app,Fix login,none,none (waits until 2026-09-29),none,0\n",
+		"active[1]{id,project,title,attempt,report,open_decisions}:\n  t1,app,Fix login,none (waits until 2026-09-29),none,0\n",
 	} {
 		if !strings.Contains(orient, want) {
 			t.Fatalf("orient = %q, missing %q", orient, want)

@@ -33,8 +33,11 @@ export async function fixture(box) {
   await ok(await box.hand(['task', 'add', '--goal', 'Let an operator download every task as CSV.', 'beta', 'Add a CSV export']), 'hand task add t2');
   await ok(await box.hand(['task', 'add', '--goal', 'Describe the install steps.', 'alpha', 'Update the README']), 'hand task add t3');
   await ok(await box.hand(['task', 'start', 't2']), 'hand task start t2');
-  await ok(await box.hand(['plan', 'set', '--body', '1. Add the endpoint.\n2. Add the button.\n', 't2']), 'hand plan set t2');
   await ok(await box.hand(['decision', 'ask', '--file', '-', 't2'], { input: 'Which delimiter should the CSV export use?\n\n1. Comma — what most tools expect\n2. Semicolon — what spreadsheet locales in Europe expect\n3. Other\n' }), 'hand decision ask t2');
+  const plans = path.join(box.fleet, 'plans');
+  fs.mkdirSync(plans, { recursive: true });
+  fs.writeFileSync(path.join(plans, 'csv-export.md'), '1. Add the endpoint.\n2. Add the button.\n');
+  await ok(await box.hand(['task', 'deliver', 't2', path.join(plans, 'csv-export.md')]), 'hand task deliver t2 plan');
   await ok(await box.hand(['task', 'deliver', 't2', path.join(docs, 'export-notes.md')]), 'hand task deliver t2');
   return out;
 }

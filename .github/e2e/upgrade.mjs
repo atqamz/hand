@@ -64,6 +64,14 @@ async function installCandidate(box, srv) {
   return { version, commit: commit(), schema, sha: sha256(path.join(dir, `hand${exe}`)) };
 }
 
+async function planBody(box, id, shown) {
+  if (shown.fields.plan !== undefined) {
+    return shown.fields.plan === 'none' ? '' : toon((await ok(await box.hand(['plan', 'show', id]), `hand plan show ${id}`)).out).fields.body;
+  }
+  const file = (shown.tables.delivered ?? []).map((d) => d.ref).find((ref) => path.basename(path.dirname(ref)) === 'plans' && path.basename(ref).startsWith(`${id}-p`));
+  return file ? fs.readFileSync(file, 'utf8') : '';
+}
+
 async function snapshot(box) {
   const attempts = toon((await ok(await box.hand(['attempt', 'list']), 'hand attempt list')).out).tables.attempts.map((a) => [a.id, a.task, a.harness, a.model, a.status]);
   const reports = [];
@@ -76,8 +84,7 @@ async function snapshot(box) {
   for (const t of list) {
     const shown = toon((await ok(await box.hand(['task', 'show', t.id]), `hand task show ${t.id}`)).out);
     const f = shown.fields;
-    const plan = f.plan === 'none' ? '' : toon((await ok(await box.hand(['plan', 'show', t.id]), `hand plan show ${t.id}`)).out).fields.body;
-    tasks[t.id] = [f.project, f.title, f.status, f.goal, f.plan, plan, f.attempt, f.report, shown.tables.decisions.map((d) => [d.id, d.status, d.question])];
+    tasks[t.id] = [f.project, f.title, f.status, f.goal, await planBody(box, t.id, shown), f.attempt, f.report, shown.tables.decisions.map((d) => [d.id, d.status, d.question])];
   }
   const decisions = [];
   for (const d of toon((await ok(await box.hand(['decision', 'list', '--all']), 'hand decision list')).out).tables.decisions) {
@@ -86,6 +93,19 @@ async function snapshot(box) {
   }
   const orient = toon((await ok(await box.hand(['orient']), 'hand orient')).out);
   return { tasks, decisions, attempts, reports, counts: orient.fields.tasks, cursor: Number(orient.fields.cursor) };
+}
+
+async function seedPlan(box) {
+  const body = '1. Add the endpoint.\n2. Add the button.\n';
+  const set = await box.hand(['plan', 'set', '--body', body, 't2']);
+  if (set.code !== 2 || !`${set.out}${set.err}`.includes('unknown command')) {
+    await ok(set, 'plan set t2');
+    return;
+  }
+  const file = path.join(box.fleet, 'plans', 't2-p1.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, body);
+  await ok(await box.hand(['task', 'deliver', 't2', file]), 'task deliver t2 plan');
 }
 
 async function seed(box, label, withReport, pinned) {
@@ -100,7 +120,7 @@ async function seed(box, label, withReport, pinned) {
   await ok(await box.hand(['task', 'add', '--goal', 'Let an operator download every task as CSV.', 'beta', 'Add a CSV export']), 'task add t2');
   await ok(await box.hand(['task', 'add', '--goal', 'Describe the install steps.', 'alpha', 'Update the README']), 'task add t3');
   await ok(await box.hand(['task', 'start', 't2']), 'task start t2');
-  await ok(await box.hand(['plan', 'set', '--body', '1. Add the endpoint.\n2. Add the button.\n', 't2']), 'plan set t2');
+  await seedPlan(box);
   await ok(await box.hand(['decision', 'ask', '--file', '-', 't2'], { input: 'Which delimiter should the CSV export use?\n\n1. Comma — what most tools expect\n2. Semicolon — what spreadsheet locales in Europe expect\n' }), 'decision ask d1');
   await ok(await box.hand(['decision', 'answer', 'd1', '1. Comma — what most tools expect']), 'decision answer d1');
   await ok(await box.hand(['decision', 'ask', '--file', '-', 't2'], { input: 'Should the export include abandoned tasks?\n\n1. Yes\n2. No\n' }), 'decision ask d2');

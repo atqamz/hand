@@ -24,7 +24,7 @@ func TestShortListsExactlyWhatChangedSinceTheCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = st.SetPlan(ctx, a.ID, "fix cookie")
+	_, _, _ = st.Deliver(ctx, a.ID, "https://example.com/pr/1")
 	if _, err := st.Ask(ctx, a.ID, "Keep cookie name?"); err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +38,11 @@ func TestShortListsExactlyWhatChangedSinceTheCursor(t *testing.T) {
 		"tasks: inbox=1 active=1 done=0 abandoned=0\n" +
 		"open_decisions[1]{id,task,question}:\n" +
 		"  d1,t1,Keep cookie name?\n" +
-		"changed[1]{id,project,title,status,plan,attempt,report,open_decisions}:\n" +
-		"  t1,hand,Fix login,active,p1,none,none,1\n" +
+		"changed[1]{id,project,title,status,attempt,report,open_decisions}:\n" +
+		"  t1,hand,Fix login,active,none,none,1\n" +
 		"events[2]{seq,kind,task}:\n" +
 		"  " + strconv.FormatInt(cursor, 10) + ",decision.asked,t1\n" +
-		"  " + strconv.FormatInt(since+1, 10) + ",plan.set,t1\n"
+		"  " + strconv.FormatInt(since+1, 10) + ",task.delivered,t1\n"
 	if got := doc.String(); got != want {
 		t.Fatalf("short =\n%s\nwant\n%s", got, want)
 	}
@@ -157,7 +157,7 @@ func TestShortFromAFarBehindCursorStillListsTheReportAndTheDecision(t *testing.T
 	for _, want := range []string{
 		"open_decisions[1]{id,task,question}:\n  d1,t1,Keep cookie name?\n",
 		"unacked_reports[1]{id,attempt,status,summary}:\n  r1,a1,done,Fixed it\n",
-		"  t1,hand,Task 0,active,none,a1 running,r1 done,1\n",
+		"  t1,hand,Task 0,active,a1 running,r1 done,1\n",
 		"  " + strconv.FormatInt(cursor, 10) + ",decision.asked,t1,\"\"\n",
 		"more: rows were cut; run `hand orient`",
 	} {
@@ -402,7 +402,7 @@ func TestShortSaysMoreOnlyWhenTasksQueuesOrWakesWereCut(t *testing.T) {
 	task, _ := st.AddTask(ctx, "hand", "Fix login", "")
 	_, _ = st.Transition(ctx, task.ID, state.StatusActive)
 	for i := 0; i < 25; i++ {
-		_, _ = st.SetPlan(ctx, task.ID, "plan "+strconv.Itoa(i))
+		_, _, _ = st.Deliver(ctx, task.ID, "https://example.com/pr/"+strconv.Itoa(i))
 	}
 	doc, err := Short(ctx, st, 0, "", true, true, Turn{}, DefaultBudget)
 	if err != nil {

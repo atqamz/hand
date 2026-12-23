@@ -15,6 +15,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - A supervisor that ended twice in 30 minutes without a finished turn shows as held, with the reason beside Resume, when the Board supports it.
 - The alert watchdog no longer waits behind a call that hangs inside the app, and the phone shows `Alerts are not arriving` when Android refuses to start the alert service again.
 - Fixed: a stopped alert service no longer restarts the feed, a bind or close that hangs no longer blocks later checks, and short screen cycles no longer put off the alert watchdog.
+- The task screen has no Plan section: a plan is now a delivered file of its task.
 
 ## 0.1.0
 

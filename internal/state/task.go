@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -332,7 +334,7 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 					return err
 				}
 				if !o.NoDelivery && len(o.Delivered) == 0 {
-					if err := requireDelivery(tx, id); err != nil {
+					if err := requireDelivery(tx, s.home, id); err != nil {
 						return err
 					}
 				}
@@ -444,9 +446,60 @@ func namesDeliverableDir(tok string) bool {
 	return false
 }
 
-func requireDelivery(tx *sql.Tx, id int64) error {
-	var have int
-	if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'task.delivered' AND task_id = ?`, id).Scan(&have); err != nil || have > 0 {
+func requireOpenTask(tx *sql.Tx, id int64) error {
+	var status string
+	err := tx.QueryRow(`SELECT status FROM task WHERE id = ?`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: task %s", ErrNotFound, TaskRef(id))
+	}
+	if err != nil {
+		return err
+	}
+	if status != StatusInbox && status != StatusActive {
+		return fmt.Errorf("%w: task %s is %s", ErrConflict, TaskRef(id), status)
+	}
+	return nil
+}
+
+func deliveredOutsidePlans(tx *sql.Tx, home string, id int64) (bool, error) {
+	fleet, err := os.Stat(home)
+	if err != nil {
+		return false, err
+	}
+	rows, err := tx.Query(`SELECT detail FROM event WHERE kind = 'task.delivered' AND task_id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return false, err
+		}
+		if !inPlans(fleet, ref) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func inPlans(fleet os.FileInfo, ref string) bool {
+	if !filepath.IsAbs(ref) {
+		return false
+	}
+	for dir := filepath.Dir(ref); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) != "plans" {
+			continue
+		}
+		if parent, err := os.Stat(filepath.Dir(dir)); err == nil && os.SameFile(fleet, parent) {
+			return true
+		}
+	}
+	return false
+}
+
+func requireDelivery(tx *sql.Tx, home string, id int64) error {
+	if ok, err := deliveredOutsidePlans(tx, home, id); err != nil || ok {
 		return err
 	}
 	var body string
@@ -465,7 +518,7 @@ func requireDelivery(tx *sql.Tx, id int64) error {
 	if len(paths) > 3 {
 		shown += fmt.Sprintf(" and %d more", len(paths)-3)
 	}
-	return fmt.Errorf("%w: task %s has no delivered entry and its newest report names %s; record them with `hand task deliver %s PATH...`, or pass --no-delivery to close without", ErrConflict, TaskRef(id), shown, TaskRef(id))
+	return fmt.Errorf("%w: task %s has no delivered entry outside plans/ and its newest report names %s; record them with `hand task deliver %s PATH...`, or pass --no-delivery to close without", ErrConflict, TaskRef(id), shown, TaskRef(id))
 }
 
 func (s *Store) Deliver(ctx context.Context, id int64, refs ...string) (Task, []string, error) {

@@ -63,14 +63,6 @@ private fun detail(
   TaskDetail(
     task = taskInfo(parent, status),
     pill = pill,
-    plan =
-      TaskPlan(
-        ref = "p2",
-        revision = 2,
-        body = "Pin luvus in ci.yaml, the e2e image and install.sh to one version, and fail CI " +
-          "when the three differ. Ask which version rule to follow before choosing the pin.",
-        createdAt = "2026-11-11T10:00:00Z"
-      ),
     delivered =
       listOf(
         TaskDeliverable("https://github.com/atqamz/hand/pull/1241", "PR"),

@@ -44,7 +44,6 @@ var moveRefs = map[string]string{
 	"device":           "'dev' || id",
 	"event":            "'e' || seq",
 	"fleet":            "'fleet'",
-	"plan":             "'t' || task_id || '/' || revision",
 	"project":          "name",
 	"project_grant":    "'g' || id",
 	"report":           "'r' || id",

@@ -46,8 +46,6 @@ func seed(t *testing.T, st *state.Store) {
 	must(err)
 	_, err = st.Transition(ctx, one.ID, state.StatusActive)
 	must(err)
-	_, err = st.SetPlan(ctx, one.ID, "1. reproduce\n2. fix the cookie")
-	must(err)
 	a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: one.ID, Harness: "claude", Model: "sonnet", Effort: "low", Argv: []string{"/bin/claude", "x"}}, "/w")
 	must(err)
 	_, err = st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "2", PID: 1, StartMarker: "1"})

@@ -30,12 +30,6 @@ type ExportResult struct {
 	Counts    ExportCounts
 }
 
-type exportPlan struct {
-	Revision  int    `json:"revision"`
-	Body      string `json:"body"`
-	CreatedAt string `json:"created_at"`
-}
-
 type exportTask struct {
 	Ref          string           `json:"ref"`
 	Project      string           `json:"project"`
@@ -47,7 +41,6 @@ type exportTask struct {
 	UpdatedAt    string           `json:"updated_at"`
 	FinishedAt   string           `json:"finished_at"`
 	FormerTitles []string         `json:"former_titles"`
-	Plans        []exportPlan     `json:"plans"`
 	Files        []exportTaskFile `json:"files"`
 }
 
@@ -229,29 +222,8 @@ func writeExportJSONL(dir, name string, rows func(emit func(any) error) error) e
 }
 
 func exportTasks(ctx context.Context, tx *sql.Tx, dir string) (int64, error) {
-	plans := map[int64][]exportPlan{}
-	rows, err := tx.QueryContext(ctx, `SELECT task_id, revision, body, created_at FROM plan ORDER BY task_id, revision`)
-	if err != nil {
-		return 0, err
-	}
-	for rows.Next() {
-		var taskID int64
-		var p exportPlan
-		if err := rows.Scan(&taskID, &p.Revision, &p.Body, &p.CreatedAt); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		plans[taskID] = append(plans[taskID], p)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return 0, err
-	}
-	if err := rows.Close(); err != nil {
-		return 0, err
-	}
 	files := map[int64][]exportTaskFile{}
-	rows, err = tx.QueryContext(ctx, `SELECT task_id, name, added_at FROM task_file ORDER BY task_id, name`)
+	rows, err := tx.QueryContext(ctx, `SELECT task_id, name, added_at FROM task_file ORDER BY task_id, name`)
 	if err != nil {
 		return 0, err
 	}
@@ -295,10 +267,6 @@ func exportTasks(ctx context.Context, tx *sql.Tx, dir string) (int64, error) {
 			rec.FormerTitles = []string{}
 			if former != "" {
 				rec.FormerTitles = strings.Split(former, "\n")
-			}
-			rec.Plans = plans[id]
-			if rec.Plans == nil {
-				rec.Plans = []exportPlan{}
 			}
 			rec.Files = files[id]
 			if rec.Files == nil {

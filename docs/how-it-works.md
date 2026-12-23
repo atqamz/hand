@@ -6,7 +6,7 @@ Hand is built for one operator, not as a product for other users. It supports Li
 flowchart LR
     operator["Operator"] -- "messages, answers" --> board["hand board"]
     board -- "messages" --> supervisor["Supervisor sN"]
-    supervisor -- "tasks, plans, decisions" --> state[("hand.db")]
+    supervisor -- "tasks, decisions" --> state[("hand.db")]
     supervisor -- "hand attempt start" --> w1["Worker a1<br/>worktree t1-a1"]
     supervisor -- "hand attempt start" --> w2["Worker a2<br/>worktree t2-a2"]
     w1 -- "hand report add" --> state
@@ -44,7 +44,7 @@ What you do:
 What the supervisor does, following the `secondhand` skill:
 
 1. `hand orient`, at the start of a session, after a resume or a fresh start, when it lost its cursor, and whenever the short form prints `more`; `hand orient --since CURSOR` on each wake, which prints only what changed.
-2. Capture with `hand task add` (`--offer` parks an offer of the supervisor's that you have not answered), start with `hand task start tN`, and plan with `hand plan set --body-file PLAN.md tN`.
+2. Capture with `hand task add` (`--offer` parks an offer of the supervisor's that you have not answered), start with `hand task start tN`, and record a plan written to a file with `hand task deliver tN /ABSOLUTE/PLAN.md`.
 3. Start a worker with `hand attempt start --harness H --model M --effort E --prompt-file BRIEF.md tN`. Its pane starts through a hidden `hand attempt _exec` wrapper, which gives it a scratch folder at `<fleet home>/scratch/tN-aM` and points `TMPDIR`, `TMP`, `TEMP`, `GOTMPDIR` and `CLAUDE_CODE_TMPDIR` at it, so build output and downloads belong there rather than in your home folder.
 4. Wait: wakes arrive as messages that start with `[hand v1 wake]`. It never holds a turn to wait, so your message waits for the end of a short turn, not for a poll: for something outside Hand, such as a PR review or CI, it arms a timer with `hand wake` (managed supervisors only; one opened by hand waits with `hand wait --timeout`) and ends the turn. A turn that starts from your message opens with a short reply. Before it ends a turn it runs `hand orient --since CURSOR`, and it never ends one while tasks are `unwatched`.
 5. Read reports with `hand report show rN`, act on them, and acknowledge them with `hand report ack rN`.

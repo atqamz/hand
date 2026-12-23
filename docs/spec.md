@@ -16,7 +16,7 @@ The operator evaluated kunchenguid/firstmate (same concept: one liaison agent ru
 4. **Fleets.** A fleet is any folder `hand init` ran in, with an immutable ID and a name the operator can change. The operator runs each fleet's supervisor from Hand Desktop, and several fleets run side by side. `~/.secondhand` (`$SECONDHAND_HOME`) holds what belongs to the machine: a bookmark from each fleet ID to its folder, every worker worktree, the Board's files. The fleet folder holds its own Luvus copies, backups and model cache, so it can move to another mount. Each fleet has its own Luvus session, watcher and board.
 5. **Board.** One place outside chat where everything is visible:
    - every operator request becomes a durable item (inbox/Task) before work starts, so nothing lives only in chat text;
-   - one card per Task: goal, status, current plan, attempts, latest report, pending decisions, deliverables;
+   - one card per Task: goal, status, attempts, latest report, pending decisions, deliverables;
    - the board is a pure projection of Hand state: deleting or restarting it loses nothing;
    - the board is the operator's interface through its clients. It answers a Decision by ID, acknowledges a report by ID, and starts, resumes, stops and chats with the supervisor. Judgement goes to the supervisor through chat, and supervisor control works over loopback only.
 

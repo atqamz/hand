@@ -9,7 +9,6 @@ import (
 const (
 	reportShowBytes = 8 << 10
 	goalShowBytes   = 4 << 10
-	planShowBytes   = 8 << 10
 	maxReadLines    = 500
 )
 

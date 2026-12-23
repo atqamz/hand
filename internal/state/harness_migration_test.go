@@ -104,7 +104,7 @@ func TestMigrateRefusesAnOlderSchemaAndRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := migrateTx(tx); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "last release that migrates it") {
+	if err := migrateTx(tx, "", ""); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "last release that migrates it") {
 		t.Fatalf("migrateTx = %v", err)
 	}
 	var n int

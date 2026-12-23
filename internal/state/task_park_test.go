@@ -192,7 +192,7 @@ func TestParkCancelsTimersAndWithdrawsDecisionsInOneStep(t *testing.T) {
 	}
 }
 
-func TestParkKeepsReportsAttemptsPlanAttachmentsAndFamily(t *testing.T) {
+func TestParkKeepsReportsAttemptsAttachmentsAndFamily(t *testing.T) {
 	s, _ := openTest(t)
 	a := runningAttempt(t, s)
 	ctx := context.Background()
@@ -202,9 +202,6 @@ func TestParkKeepsReportsAttemptsPlanAttachmentsAndFamily(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.Transition(ctx, child.ID, StatusActive); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetPlan(ctx, a.TaskID, "1. fix it"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AttachFiles(ctx, a.TaskID, []string{"spec.md"}); err != nil {
@@ -224,9 +221,6 @@ func TestParkKeepsReportsAttemptsPlanAttachmentsAndFamily(t *testing.T) {
 	}
 	if c, _ := s.Task(ctx, child.ID); c.Status != StatusActive || c.ParentID != a.TaskID {
 		t.Fatalf("child = %+v, want active under the parked task", c)
-	}
-	if _, ok, _ := s.CurrentPlan(ctx, a.TaskID); !ok {
-		t.Fatal("plan lost")
 	}
 	if files, _ := s.TaskFiles(ctx, a.TaskID); len(files) != 1 {
 		t.Fatalf("files = %v", files)

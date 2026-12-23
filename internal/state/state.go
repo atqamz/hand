@@ -69,14 +69,17 @@ var runnerCacheSchema string
 //go:embed attempt_reader.sql
 var attemptReaderSchema string
 
+//go:embed plan_drop.sql
+var planDropSchema string
+
 //go:embed secret.sql
 var secretSchema string
 
-var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema, attemptReaderSchema, secretSchema}
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema, attemptReaderSchema, secretSchema, planDropSchema}
 
 const MinSchemaVersion = 28
 
-const SchemaVersion = 45
+const SchemaVersion = 46
 
 const lastMigrating = "0.16.0"
 
@@ -175,7 +178,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := migrateTx(tx); err != nil {
+	if err := migrateTx(tx, s.home, s.stamp()); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
@@ -186,7 +189,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	return err
 }
 
-func migrateTx(tx *sql.Tx) error {
+func migrateTx(tx *sql.Tx, home, now string) error {
 	var v int
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
@@ -205,8 +208,14 @@ func migrateTx(tx *sql.Tx) error {
 		}
 		v = MinSchemaVersion
 	}
-	for _, m := range migrations[v-MinSchemaVersion : SchemaVersion-MinSchemaVersion] {
-		if _, err := tx.Exec(m); err != nil {
+	for ; v < SchemaVersion; v++ {
+		step := migrations[v-MinSchemaVersion]
+		if step == planDropSchema {
+			if err := exportPlans(tx, home, now); err != nil {
+				return fmt.Errorf("could not write the plans of %s to files, so its state is unchanged: %w; make its plans/ folder writable or free disk space, then run the command again", home, err)
+			}
+		}
+		if _, err := tx.Exec(step); err != nil {
 			return err
 		}
 	}

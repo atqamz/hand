@@ -30,14 +30,6 @@ data class TaskInfo(
   @SerialName("finished_at") val finishedAt: String = ""
 )
 
-@Serializable
-data class TaskPlan(
-  val ref: String,
-  val revision: Int,
-  val body: String,
-  @SerialName("created_at") val createdAt: String = ""
-)
-
 @Serializable data class TaskDeliverable(val ref: String, val kind: String, val href: String = "")
 
 @Serializable
@@ -95,7 +87,6 @@ data class TaskEvent(
 data class TaskDetail(
   val task: TaskInfo,
   val pill: String,
-  val plan: TaskPlan? = null,
   val delivered: List<TaskDeliverable> = emptyList(),
   val waits: TaskWaits? = null,
   @SerialName("open_decisions") val openDecisions: List<TaskDecision> = emptyList(),
