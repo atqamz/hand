@@ -174,9 +174,12 @@ func RestorePoints(root, id, home string) []string {
 }
 
 func NewestBackup(home string) (string, time.Time, bool) {
+	if _, err := os.Stat(filepath.Join(home, HomeFile)); err != nil {
+		return "", time.Time{}, false
+	}
 	for _, path := range restorePoints(Backups(home)) {
 		if fi, err := os.Stat(path); err == nil && state.HoldsFleet(path) {
-			return path, fi.ModTime(), true
+			return path, stampOf(filepath.Base(path), fi.ModTime()), true
 		}
 	}
 	return "", time.Time{}, false
@@ -211,12 +214,11 @@ func stampOf(name string, fallback time.Time) time.Time {
 	if !ok {
 		stamp = strings.TrimSuffix(strings.TrimPrefix(name, "hand-"), ".db")
 	}
-	for _, layout := range []string{"20060102T150405", "20060102"} {
-		if len(stamp) == len(layout) {
-			if at, err := time.Parse(layout, stamp); err == nil {
-				return at
-			}
-		}
+	if at, err := time.Parse("20060102T150405", stamp); err == nil {
+		return at
+	}
+	if at, err := time.Parse("20060102", stamp); err == nil && fallback.UTC().Format("20060102") != stamp {
+		return at
 	}
 	return fallback
 }

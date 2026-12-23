@@ -136,7 +136,7 @@ Before its first change it writes `$SECONDHAND_HOME/update.json`, a journal of t
 
 `hand board --update-every DURATION` (0, the default, is off; 10 minutes at least) makes the board loop that keeps the watchers alive also start `hand update --channel CHANNEL --auto` as a detached child every DURATION, with its output in `$SECONDHAND_HOME/update.log` and `LUVUS_*` variables other than `LUVUS_HOME` scrubbed from its environment. It starts none while the previous child lives or `update.lock` is held, and none from a build whose channel is `source` (the board says why once). The board records DURATION in `board.update-every`, so the board an update restarts keeps it; a board started without the flag removes the file. With the timer off nothing switches a Luvus server by itself.
 
-A backup restores with the units stopped: remove the stale `hand.db-wal` and `hand.db-shm`, then copy a backup over `hand.db`: the newest `hand.db.<stamp>` from `hand update`, or a daily `hand-YYYYMMDD.db` from the watcher, both in the fleet's `backups/` folder, or in `$SECONDHAND_HOME/backups/<fleet id>/` when an older `hand` made them.
+A backup restores with the units stopped: move `hand.db`, `hand.db-wal` and `hand.db-shm` into a new folder and keep them, then copy a backup to `hand.db`: the newest `hand.db.<stamp>` from `hand update`, or a daily `hand-YYYYMMDD.db` from the watcher, both in the fleet's `backups/` folder, or in `$SECONDHAND_HOME/backups/<fleet id>/` when an older `hand` made them.
 
 ### Secondhand
 
@@ -152,7 +152,7 @@ The first `hand init` in a folder gives the fleet an ID that never changes: `f` 
 
 ### Lost database
 
-A fleet home whose `hand.db` is missing, empty or holds no fleet while its `backups/` holds a database with a fleet. Every command that needs the database then names the newest such backup, its age and the steps of [Restore a backup](update.md#restore-a-backup), not `hand init`, and `hand init` makes no new fleet, so the daily copies of an empty fleet cannot push the old ones out. Hand restores nothing by itself. A folder without `hand.db` whose `backups/` holds such a backup still counts as that fleet's home.
+A fleet home whose `hand.db` is missing, empty or holds no fleet while its `backups/` holds a database with a fleet. Every command that needs the database then names the newest such backup, its age and the steps of [Restore a backup](update.md#restore-a-backup), not `hand init`, and `hand init` makes no new fleet, so the daily copies of an empty fleet cannot push the old ones out. Hand restores nothing by itself. Only a folder that also holds `fleet.home`, which Hand writes into each fleet home, counts: a folder that merely has a stray copy in `backups/` is no fleet home. Such a folder without `hand.db` still counts as that fleet's home. The newest backup is the one with the newest stamp in its name. The time of a daily copy, whose name has only a date, is its file time when that falls on the same day, else the date.
 
 ### Fleet home
 

@@ -75,5 +75,5 @@ func (r *runner) lostDatabase(home string) (lostError, bool) {
 	if age >= time.Hour {
 		age = age.Truncate(time.Hour)
 	}
-	return lostError{fmt.Sprintf("the database of the fleet at %s %s; its newest backup is %s, made %s ago. To restore it, as in \"Restore a backup\" of docs/update.md: run `hand board stop`, then `hand watch stop` in %s, remove hand.db-wal and hand.db-shm there if they exist, copy the backup to %s, run `hand open`, and start the supervisor again", home, how, backup, state.Span(age), home, db)}, true
+	return lostError{fmt.Sprintf("the database of the fleet at %s %s; its newest backup is %s, made %s ago. To restore it, as in \"Restore a backup\" of docs/update.md: run `hand board stop`, then `hand watch stop` in %s, move hand.db, hand.db-wal and hand.db-shm there, those that exist, into a new folder and keep them, copy the backup to %s, run `hand open`, and start the supervisor again", home, how, backup, state.Span(age), home, db)}, true
 }
