@@ -196,6 +196,13 @@ func (r *runner) checkoutGuards(top, wd string) ([]gitcfg.Repo, error) {
 			return nil, err
 		}
 		repos = append(repos, common)
+		own, err := gitcfg.Run(r.ctx(), dir, "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			return nil, err
+		}
+		if parent := filepath.Dir(filepath.FromSlash(strings.TrimSpace(own))); filepath.Base(parent) == "worktrees" {
+			repos = append(repos, filepath.Dir(parent))
+		}
 	}
 	var homes []string
 	worktrees := ""
@@ -241,12 +248,17 @@ func (r *runner) checkoutGuards(top, wd string) ([]gitcfg.Repo, error) {
 		return guards, nil
 	}
 	for _, dir := range []string{top, wd} {
-		real, err := canonical(dir)
-		if err != nil {
-			return nil, err
-		}
-		if within(real, worktrees) {
-			return nil, fmt.Errorf("%w: %s is in the fleets' worktrees folder, but git reads there a repository that no fleet has a record of; Hand ran nothing. `git -C \"%s\" rev-parse --git-common-dir` names that repository; for the project's own skills pass `--project NAME`", state.ErrInvalid, dir, dir)
+		for parent := dir; ; parent = filepath.Dir(parent) {
+			real, err := canonical(parent)
+			if err != nil {
+				return nil, err
+			}
+			if within(real, worktrees) {
+				return nil, fmt.Errorf("%w: %s is in the fleets' worktrees folder, but git reads there a repository that no fleet has a record of; Hand ran nothing. `git -C \"%s\" rev-parse --git-common-dir` names that repository; for the project's own skills pass `--project NAME`", state.ErrInvalid, dir, dir)
+			}
+			if filepath.Dir(parent) == parent {
+				break
+			}
 		}
 	}
 	return nil, nil

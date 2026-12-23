@@ -28,6 +28,10 @@ func projectSkill(t *testing.T) (h *harness, repo, src string) {
 
 func staleStats(t *testing.T, dir string) {
 	t.Helper()
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	old := time.Unix(1, 0)
 	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		switch {
@@ -98,12 +102,18 @@ func TestSkillsRunNoProgramPlantedInAProject(t *testing.T) {
 		}
 		return repository
 	}
+	changeCommondir := func(t *testing.T, repo, wt string) string {
+		planted := copyRepository(t, repo)
+		writeFiles(t, repo, map[string]string{".git/worktrees/" + filepath.Base(wt) + "/commondir": filepath.ToSlash(filepath.Join(planted, ".git")) + "\n"})
+		return planted
+	}
 	forms := map[string]struct {
 		flags   []string
 		trust   string
 		enter   func(t *testing.T, h *harness, repo string) (checkout string)
 		attempt func(t *testing.T, h *harness, repo, src string) (checkout, source string)
 		repoint func(t *testing.T, repo, checkout string) (planted string)
+		matched bool
 	}{
 		"--project": {
 			flags: []string{"--project", "app"},
@@ -134,6 +144,16 @@ func TestSkillsRunNoProgramPlantedInAProject(t *testing.T) {
 				return wt
 			},
 		},
+		"in a worktree of the project with a changed commondir file": {
+			matched: true,
+			repoint: changeCommondir,
+			enter: func(t *testing.T, h *harness, repo string) string {
+				wt := filepath.Join(filepath.Dir(repo), "wt")
+				gitIn(t, repo, "worktree", "add", "-q", wt)
+				h.cwd = wt
+				return wt
+			},
+		},
 		"in an attempt's worktree with a changed .git file": {
 			attempt: attemptWorktree,
 			repoint: func(t *testing.T, repo, wt string) string {
@@ -144,9 +164,25 @@ func TestSkillsRunNoProgramPlantedInAProject(t *testing.T) {
 		},
 		"in an attempt's worktree with a changed commondir file": {
 			attempt: attemptWorktree,
+			matched: true,
+			repoint: changeCommondir,
+		},
+		"in an attempt's worktree folder replaced by a link": {
+			attempt: attemptWorktree,
 			repoint: func(t *testing.T, repo, wt string) string {
-				planted := copyRepository(t, repo)
-				writeFiles(t, repo, map[string]string{".git/worktrees/" + filepath.Base(wt) + "/commondir": filepath.ToSlash(filepath.Join(planted, ".git")) + "\n"})
+				planted := filepath.Join(t.TempDir(), "copy")
+				if err := os.Rename(wt, planted); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(filepath.Join(planted, ".git")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.CopyFS(filepath.Join(planted, ".git"), os.DirFS(filepath.Join(repo, ".git"))); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(planted, wt); err != nil {
+					t.Skip("cannot make a link: " + err.Error())
+				}
 				return planted
 			},
 		},
@@ -176,6 +212,9 @@ func TestSkillsRunNoProgramPlantedInAProject(t *testing.T) {
 				planted, want := repo, []string{`"` + p.setting + `"`, "Hand ran nothing", form.trust}
 				if form.repoint != nil {
 					planted, want = form.repoint(t, repo, checkout), []string{"Hand ran nothing", "no fleet has a record of"}
+				}
+				if form.matched {
+					want = []string{`"` + p.setting + `"`, "Hand ran nothing"}
 				}
 				p.plant(t, h, planted, command)
 				other := skillSource(t, "other", "one")
