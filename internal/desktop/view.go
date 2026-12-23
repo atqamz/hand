@@ -444,8 +444,12 @@ func (a *App) mastheadStrip(c *ui.Context, k kit.Colors, p palette) {
 				}
 			}
 		}
-		if a.Stale != "" {
-			ui.Text(c, "Stale · retrying").FontSize(kit.Meta.Size).TextColor(p.wait).Tooltip(a.Stale)
+		stale := a.Stale
+		if stale == "" && a.marked() {
+			stale = "Read earlier."
+		}
+		if stale != "" {
+			ui.Text(c, "Stale · retrying").FontSize(kit.Meta.Size).TextColor(p.wait).Tooltip(stale)
 		}
 	})
 }
@@ -477,7 +481,7 @@ func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
 				case a.Err != "":
 					a.errorCard(c, p)
 				case a.Loading:
-					a.emptyCard(c, p, "Reading the board", "The window waits for the board to answer.")
+					a.emptyCard(c, p, "Reading the board", "")
 				default:
 					a.emptyCard(c, p, "Nothing to show", "Register a fleet and start its board with `hand board start`.")
 				}
@@ -546,8 +550,8 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette) {
 				switch {
 				case a.Err != "" && !a.errScreen:
 					a.errorCard(c, p)
-				case a.Loading && a.Status.Pill == "" && len(a.Tasks.Groups) == 0:
-					a.emptyCard(c, p, "Reading the board", "The window waits for the board to answer.")
+				case !a.statusRead || a.tab() == tabNeeds && !a.railReady():
+					a.emptyCard(c, p, "Reading the board", "")
 				case a.tab() == tabNeeds:
 					a.needsDetail(c, k, p)
 				default:
@@ -574,8 +578,8 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 			switch {
 			case a.Err != "" && !a.errScreen:
 				a.errorCard(c, p)
-			case a.Loading && a.Status.Pill == "" && len(a.Tasks.Groups) == 0:
-				a.emptyCard(c, p, "Reading the board", "The window waits for the board to answer.")
+			case !a.statusRead:
+				a.emptyCard(c, p, "Reading the board", "")
 			default:
 				if shown := a.needsDetail(c, k, p); !shown || a.tasksReadErr() != "" {
 					a.tasksScreen(c, p)
@@ -639,7 +643,9 @@ func (a *App) emptyCard(c *ui.Context, p palette, title, body string) {
 	ui.Column(c).Gap(6).Padding(20).Radius(10).Background(p.card).
 		Border(1, p.line).Children(func() {
 		ui.Text(c, title).FontSize(kit.Heading.Size).Bold()
-		ui.Text(c, body).FontSize(kit.Body.Size).TextColor(p.neutral)
+		if body != "" {
+			ui.Text(c, body).FontSize(kit.Body.Size).TextColor(p.neutral)
+		}
 	})
 }
 
@@ -892,6 +898,9 @@ func (a *App) markdownOf(c *ui.Context, linked string, theme *markdown.Theme) {
 	a.md.ShareSelection = true
 	a.md.OnLink = func(dest string) {
 		if a.Screen == DocScreen {
+			if a.openPictureLink(dest) {
+				return
+			}
 			if rel, ok := a.docLink(dest); ok {
 				a.OpenDoc(rel)
 				return

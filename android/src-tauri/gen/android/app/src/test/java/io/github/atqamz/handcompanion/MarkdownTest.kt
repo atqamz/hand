@@ -31,6 +31,7 @@ private fun block(block: MdBlock): String =
     is MdTable -> table(block)
     is MdList -> list(block)
     is MdPictures -> ""
+    is MdFigure -> ""
   }
 
 private fun head(level: Int) = if (level <= 2) "h3" else "h4"

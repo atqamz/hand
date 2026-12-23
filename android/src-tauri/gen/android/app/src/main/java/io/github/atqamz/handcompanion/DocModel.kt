@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 const val DOC_LINES = 500
-const val IMAGE_LIMIT = 8L * 1024 * 1024
+const val IMAGE_LIMIT = MAX_UPLOAD_BYTES
 const val FIND_WINDOWS = 8
 
 @Serializable
@@ -65,7 +65,7 @@ data class DocFind(
 
 data class DocJump(val line: Int, val id: Int)
 
-data class DocNotice(val title: String, val detail: String)
+data class DocNotice(val title: String, val detail: String, val retry: Boolean = false)
 
 data class Playback(
   val playing: Boolean = false,
@@ -73,12 +73,15 @@ data class Playback(
   val duration: Int = 0,
   val error: String? = null,
   val width: Int = 0,
-  val height: Int = 0
+  val height: Int = 0,
+  val loading: Boolean = false,
+  val retry: Boolean = false
 )
 
 data class DocState(
   val node: DocNode? = null,
   val blocks: List<MdBlock> = emptyList(),
+  val links: Map<String, String> = emptyMap(),
   val source: String? = null,
   val image: ByteArray? = null,
   val audio: Playback? = null,
@@ -203,6 +206,23 @@ private fun DocState.focus(at: Int): DocState {
   return copy(find = find.copy(at = at), jump = DocJump(find.hits[at], (jump?.id ?: 0) + 1))
 }
 
+private fun fileProblem(error: BoardError, again: String = "Retry"): String =
+  when (error) {
+    BoardError.TimedOut,
+    BoardError.Lost,
+    BoardError.Unreachable,
+    BoardError.BoardNotRunning,
+    BoardError.NoHost,
+    BoardError.Busy -> "${historyProblem(error)} Check the host, then $again."
+    BoardError.TooLarge -> "It is too large to read here. Open it on the host."
+    is BoardError.NotFound -> "There is no file at this path now. Go back, or $again later."
+    else -> historyProblem(error)
+  }
+
+private fun unread(node: DocNode, error: BoardError) =
+  if (error == BoardError.Unpaired) DocState(node = node, unpaired = true)
+  else DocState(node = node, problem = fileProblem(error))
+
 private fun docLines(window: DocWindow): List<String> {
   val cuts = window.cut.associate { it.line to it.bytes }
   return window.lines.mapIndexed { index, line ->
@@ -265,35 +285,57 @@ class DocModel(
 
   suspend fun load(page: Int = 1) {
     val mine = generation.incrementAndGet()
-    releaseMedia()
+    release()
+    closePdf()
+    mutableState.value.audio?.let { resume = it.position }
     mutableState.update {
-      it.copy(loading = true, problem = null, refused = null, tooOld = false, unpaired = false, paging = false)
+      it.copy(
+        loading = true,
+        problem = null,
+        refused = null,
+        tooOld = false,
+        unpaired = false,
+        paging = false,
+        audio = it.audio?.copy(loading = true, error = null, retry = false)
+      )
     }
     try {
       val node = client.doc(path, page).data
       val shown =
-        when {
-          node.kind == "folder" -> DocState(node = node)
-          node.kind == "markdown" -> {
-            val source = client.docRaw(path)
-            DocState(node = node, blocks = markdown(source), source = source)
+        try {
+          when {
+            node.kind == "folder" -> DocState(node = node)
+            node.kind == "markdown" -> {
+              val source = client.docRaw(path)
+              val read = markdownDocument(source, path)
+              DocState(node = node, blocks = read.blocks, links = read.links, source = source)
+            }
+            node.text && node.kind in TEXT_KINDS -> {
+              val window = client.docWindow(path, 1).data
+              DocState(node = node, lines = docLines(window), next = window.next)
+            }
+            node.kind == "image" && node.size <= IMAGE_LIMIT -> image(node)
+            node.kind == "audio" -> audio(node, mine)
+            node.kind == "video" -> video(node, mine)
+            node.kind == "html" -> html(node)
+            node.kind == "pdf" -> pdf(node, mine)
+            else -> DocState(node = node)
           }
-          node.text && node.kind in TEXT_KINDS -> {
-            val window = client.docWindow(path, 1).data
-            DocState(node = node, lines = docLines(window), next = window.next)
-          }
-          node.kind == "image" && node.size <= IMAGE_LIMIT -> image(node)
-          node.kind == "audio" -> audio(node, mine)
-          node.kind == "video" -> video(node, mine)
-          node.kind == "html" -> html(node)
-          node.kind == "pdf" -> pdf(node, mine)
-          else -> DocState(node = node)
+        } catch (error: FileFailed) {
+          unread(node, error.error)
         }
       mutableState.update {
-        if (mine == generation.get()) shown.copy(loading = false, wrap = it.wrap) else it
+        if (mine != generation.get()) it
+        else {
+          val audio = shown.audio?.let { opened -> opened.copy(position = resume.coerceAtMost(opened.duration)) }
+          shown.copy(loading = false, wrap = it.wrap, audio = audio)
+        }
       }
     } catch (error: BoardError) {
-      mutableState.update { if (mine == generation.get()) failed(it, error) else it }
+      mutableState.update {
+        if (mine != generation.get()) it
+        else failed(it, error).let { held -> held.copy(audio = held.audio?.copy(loading = false)) }
+      }
     }
   }
 
@@ -317,14 +359,22 @@ class DocModel(
   private fun tooLargeNotice(node: DocNode, what: String, limit: Long) =
     DocNotice(
       "This $what is too large to show here.",
-      "${node.kind} · ${docSize(node.size)}. The limit is ${docSize(limit)}."
+      "${node.kind} · ${docSize(node.size)}. The limit is ${docSize(limit)}. Open it on the host."
     )
 
   private suspend fun html(node: DocNode): DocState {
     val window = client.docWindow(path, 1).data
     val source = DocState(node = node, lines = docLines(window), next = window.next)
     if (node.size > HTML_LIMIT) return source.copy(notice = tooLargeNotice(node, "page", HTML_LIMIT))
-    val bytes = withContext(fetch) { files.file(fleetId, "/api/v1/doc/${docRoute(path)}?raw&frame") }
+    val bytes =
+      try {
+        withContext(fetch) { files.file(fleetId, "/api/v1/doc/${docRoute(path)}?raw&frame") }
+      } catch (error: FileFailed) {
+        if (error.error == BoardError.Unpaired) return unread(node, error.error)
+        return source.copy(
+          notice = DocNotice("The preview could not be loaded.", "${fileProblem(error.error)} The source is shown instead.", retry = true)
+        )
+      }
     return when {
       bytes == null || bytes.isEmpty() ->
         source.copy(notice = DocNotice("The preview could not be loaded.", "The source is shown instead."))
@@ -354,7 +404,7 @@ class DocModel(
       } catch (_: IOException) {
         return DocState(
           node = node,
-          notice = DocNotice("This audio can't be played here.", "${node.kind} · ${docSize(node.size)}")
+          notice = DocNotice("This audio can't be played here.", "${node.kind} · ${docSize(node.size)}. Open it on the host.")
         )
       }
     val live = currentCoroutineContext().isActive
@@ -371,8 +421,10 @@ class DocModel(
       } catch (_: Unplayable) {
         return DocState(
           node = node,
-          notice = DocNotice("This video can't be played here.", "${node.kind} · ${docSize(node.size)}")
+          notice = DocNotice("This video can't be played here.", "${node.kind} · ${docSize(node.size)}. Open it on the host.")
         )
+      } catch (error: FileFailed) {
+        return unread(node, error.error)
       } catch (_: IOException) {
         return DocState(node = node, problem = "The video could not be loaded.")
       }
@@ -390,6 +442,7 @@ class DocModel(
         opened.release()
         return false
       }
+      player?.release()
       player = opened
       reopen = again
       what = if (opened is VideoPlayer) "video" else "audio"
@@ -435,34 +488,54 @@ class DocModel(
   private var holder: SurfaceHolder? = null
   private var pdf: PdfPages? = null
   private var stops = 0
+  private var resume = 0
 
   private val events =
     object : AudioEvents {
       override fun ended() {
-        mutableState.update { it.copy(audio = it.audio?.copy(playing = false, position = it.audio.duration)) }
+        if (broke() != null) return failed()
+        mutableState.update {
+          it.copy(audio = it.audio?.copy(playing = false, loading = false, position = it.audio.duration))
+        }
       }
 
       override fun failed() {
+        val lost = broke()
         releasePlayer()
+        if (lost != null) {
+          stopped("The $what stopped.", lost)
+          return
+        }
         mutableState.update {
-          it.copy(audio = it.audio?.copy(playing = false, error = "The $what stopped with an error."))
+          it.copy(audio = it.audio?.copy(playing = false, loading = false, error = "The $what stopped with an error."))
         }
       }
     }
+
+  private fun broke() = (synchronized(media) { player } as? VideoPlayer)?.broke
+
+  private fun stopped(lead: String, broke: IOException) {
+    val cause = (broke as? FileFailed)?.error
+    val step = cause?.let { " " + fileProblem(it, "press Retry") }.orEmpty()
+    mutableState.update {
+      if (cause == BoardError.Unpaired) it.copy(unpaired = true)
+      else it.copy(audio = it.audio?.copy(playing = false, loading = false, retry = true, error = lead + step))
+    }
+  }
 
   private fun releasePlayer() {
     val held = synchronized(media) { player.also { player = null } }
     held?.release()
   }
 
+  private fun closePdf() {
+    synchronized(media) { pdf.also { pdf = null } }?.close()
+  }
+
   private fun releaseMedia() {
     releasePlayer()
-    val held =
-      synchronized(media) {
-        reopen = null
-        pdf.also { pdf = null }
-      }
-    held?.close()
+    synchronized(media) { reopen = null }
+    closePdf()
   }
 
   fun release() {
@@ -471,10 +544,10 @@ class DocModel(
         stops++
         player
       }
-    val at = held?.position
+    val at = if (mutableState.value.audio?.playing == true) held?.position else null
     releasePlayer()
     mutableState.update { state ->
-      state.copy(audio = state.audio?.copy(playing = false, position = at ?: state.audio.position))
+      state.copy(audio = state.audio?.copy(playing = false, loading = state.loading, position = at ?: state.audio.position))
     }
   }
 
@@ -489,18 +562,18 @@ class DocModel(
 
   suspend fun start() {
     val view = mutableState.value.audio ?: return
+    if (mutableState.value.loading || view.loading && !view.playing) return
     var current = synchronized(media) { player }
     if (current == null) {
       val again = synchronized(media) { reopen } ?: return
       val mine = generation.get()
       val epoch = synchronized(media) { stops }
+      mutableState.update { it.copy(audio = it.audio?.copy(loading = true, error = null, retry = false)) }
       current =
         try {
           opening(AudioPlayer::release, again)
-        } catch (_: IOException) {
-          mutableState.update {
-            if (mine == generation.get()) it.copy(audio = it.audio?.copy(playing = false, error = "The $what could not be played.")) else it
-          }
+        } catch (failed: IOException) {
+          if (mine == generation.get()) stopped("The $what could not be played.", failed)
           return
         }
       val live = currentCoroutineContext().isActive
@@ -516,7 +589,9 @@ class DocModel(
     val from = if (view.duration > 0 && view.position >= view.duration) 0 else view.position
     current.seekTo(from)
     current.start()
-    mutableState.update { it.copy(audio = it.audio?.copy(playing = true, position = from, error = null)) }
+    mutableState.update {
+      it.copy(audio = it.audio?.copy(playing = true, loading = false, retry = false, position = from, error = null))
+    }
   }
 
   fun surface(next: SurfaceHolder?) {
@@ -540,7 +615,7 @@ class DocModel(
     val held = synchronized(media) { player } ?: return
     held.pause()
     val at = held.position
-    mutableState.update { it.copy(audio = it.audio?.copy(playing = false, position = at)) }
+    mutableState.update { it.copy(audio = it.audio?.copy(playing = false, loading = false, position = at)) }
   }
 
   fun seek(millis: Int) {
@@ -552,8 +627,9 @@ class DocModel(
   fun tick() {
     val held = synchronized(media) { player } ?: return
     val at = held.position
+    val loading = (held as? VideoPlayer)?.loading == true
     mutableState.update { state ->
-      if (state.audio?.playing == true) state.copy(audio = state.audio.copy(position = at)) else state
+      if (state.audio?.playing == true) state.copy(audio = state.audio.copy(position = at, loading = loading)) else state
     }
   }
 

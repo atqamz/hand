@@ -31,12 +31,15 @@ func codexMCPMain(args []string) int {
 		code, _ := strconv.Atoi(p["execexit"])
 		return code
 	}
-	if p["child"] != "" && runtime.GOOS != "windows" {
-		c := exec.Command("/bin/sleep", "120")
-		if err := c.Start(); err != nil {
-			return 3
+	if p["child"] != "" {
+		fakebin.Append(p["child"], strconv.Itoa(os.Getpid()))
+		if runtime.GOOS != "windows" {
+			c := exec.Command("/bin/sleep", "120")
+			if err := c.Start(); err != nil {
+				return 3
+			}
+			fakebin.Append(p["child"], strconv.Itoa(c.Process.Pid))
 		}
-		fakebin.Append(p["child"], strconv.Itoa(c.Process.Pid))
 	}
 	if d, err := time.ParseDuration(p["delay"]); err == nil {
 		time.Sleep(d)
@@ -172,6 +175,9 @@ func codexAppServerMain(p map[string]string) int {
 		}
 		if json.Unmarshal(in.Bytes(), &m) != nil || m.Method != "config/read" {
 			continue
+		}
+		if p["pid"] != "" {
+			fakebin.Append(p["pid"], strconv.Itoa(os.Getpid()))
 		}
 		if d, err := time.ParseDuration(p["hang"]); err == nil {
 			time.Sleep(d)

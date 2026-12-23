@@ -378,10 +378,16 @@ func (s *Store) EventsAfter(ctx context.Context, after int64, kinds []string, li
 	return s.eventsAfter(ctx, ``, after, kinds, limit)
 }
 
-const staleWake = ` AND NOT EXISTS (SELECT 1 FROM attempt a WHERE event.kind LIKE 'attempt.%' AND event.detail LIKE 'a%' AND a.id = CAST(substr(event.detail, 2) AS INTEGER) AND (
+const workedSince = `EXISTS (SELECT 1 FROM event w WHERE w.task_id = a.task_id AND w.seq > event.seq AND +w.kind = 'attempt.working' AND w.detail LIKE 'a' || a.id || ':%')`
+
+const staleWake = ` AND NOT EXISTS (SELECT 1 FROM attempt a WHERE (event.kind LIKE 'attempt.%' OR event.kind = 'report.due') AND event.detail LIKE 'a%' AND a.id = CAST(substr(event.detail, 2) AS INTEGER) AND (
 	(event.kind = 'attempt.blocked' OR event.kind = 'attempt.quiet' AND event.detail NOT LIKE 'a%: api error: %') AND a.status NOT IN ('launching', 'running')
-	OR event.kind IN ('attempt.limited', 'attempt.quiet') AND (a.status = 'stopped' OR a.cleaned_at != '')
-	OR event.kind IN ('attempt.exited', 'attempt.interrupted', 'attempt.failed') AND a.cleaned_at != ''))`
+	OR event.kind IN ('attempt.limited', 'attempt.quiet', 'report.due') AND (a.status = 'stopped' OR a.cleaned_at != '')
+	OR event.kind IN ('attempt.exited', 'attempt.interrupted', 'attempt.failed') AND a.cleaned_at != ''
+	OR event.kind = 'attempt.blocked' AND ` + workedSince + `))
+	AND NOT (event.kind = 'attempt.reported' AND EXISTS (SELECT 1 FROM report r WHERE r.id = CAST(substr(event.detail, instr(event.detail, ': r') + 3) AS INTEGER) AND r.acked_by = 'supervisor'))
+	AND NOT (event.kind = 'timer.fired' AND EXISTS (SELECT 1 FROM event d WHERE d.task_id = event.task_id AND d.seq > event.seq AND +d.kind IN ('task.done', 'task.abandoned')))
+	AND NOT (event.kind = 'limit.reset' AND event.detail NOT LIKE '%; supervisor s%' AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.status IN ('launching', 'running') AND event.detail || ' ' GLOB '* a' || a.id || '[ ,;]*' AND NOT ` + workedSince + `))`
 
 func (s *Store) WakeEventsAfter(ctx context.Context, after int64, kinds []string, limit int) ([]Event, error) {
 	return s.eventsAfter(ctx, staleWake, after, kinds, limit)

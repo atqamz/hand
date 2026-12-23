@@ -55,6 +55,9 @@ func (f *fixture) DocWindow(ctx context.Context, id, path string, from int) (des
 
 func (f *fixture) DocBytes(ctx context.Context, id, path string) ([]byte, error) {
 	f.note("raw:" + path)
+	if path == f.rawHeld {
+		<-f.rawGate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.docErr[path]; err != nil {

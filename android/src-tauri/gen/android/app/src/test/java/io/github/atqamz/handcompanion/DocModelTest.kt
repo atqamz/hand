@@ -4,18 +4,14 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 private const val FLEET = "f000000000007"
@@ -52,11 +48,8 @@ private class DocBoard(var answer: (String) -> Raw) : Transport {
   }
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class DocModelTest {
-  @Before fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
-
-  @After fun reset() = Dispatchers.resetMain()
+  @get:Rule val main = MainRule()
 
   private fun model(
     board: Transport,
@@ -507,6 +500,14 @@ class DocModelTest {
   }
 
   @Test
+  fun aPictureAsLargeAsTheAppMaySendOpens() = runBlocking {
+    val board = DocBoard { sized("image", MAX_UPLOAD_BYTES, "big.png") }
+    val model = model(board, "inbox/big.png", FileSource { _, _ -> byteArrayOf(1) })
+    model.load()
+    assertEquals(DocBody.Image, docBody(model.state.value))
+  }
+
+  @Test
   fun anImageOverTheLimitIsNeverFetched() = runBlocking {
     val asked = AtomicInteger()
     val board = DocBoard { sized("image", IMAGE_LIMIT + 1, "big.png") }
@@ -908,6 +909,30 @@ class DocModelTest {
     slow.join()
     assertEquals(2500, model.state.value.first)
     assertEquals("line 2500", model.state.value.lines.first())
+  }
+
+  @Test
+  fun aFileThatCannotBeFetchedNamesItsCauseAndTheNextStep() = runBlocking {
+    val missing = """{"status":404,"body":"{\"error\":{\"code\":\"not_found\"}}"}"""
+    val table =
+      listOf(
+        """{"failure":"unreachable"}""" to "The Board could not be reached. Check the host, then Retry.",
+        """{"failure":"timed_out"}""" to "The Board did not answer in time. Check the host, then Retry.",
+        """{"failure":"too_large"}""" to "It is too large to read here. Open it on the host.",
+        missing to "There is no file at this path now. Go back, or Retry later.",
+        """{"status":403,"body":"{\"error\":{\"code\":\"forbidden\",\"message\":\"this file has more than one hard link\"}}"}""" to
+          "this file has more than one hard link"
+      )
+    for ((answer, words) in table) {
+      val model = model(DocBoard { sized("image", 10, "p.png") }, "reports/p.png", FileSource { _, _ -> fileBytes(answer) })
+      model.load()
+      assertEquals(answer, DocBody.Failed, docBody(model.state.value))
+      assertEquals(answer, words, model.state.value.problem)
+    }
+    val unpaired =
+      model(DocBoard { sized("image", 10, "p.png") }, "reports/p.png", FileSource { _, _ -> fileBytes("""{"failure":"unpaired"}""") })
+    unpaired.load()
+    assertEquals(DocBody.Unpaired, docBody(unpaired.state.value))
   }
 
   @Test
