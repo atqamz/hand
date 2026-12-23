@@ -230,3 +230,77 @@ func TestARefreshReadsAChangedPictureAgain(t *testing.T) {
 		t.Fatalf("after a refresh the picture is %v, was %v", now, first)
 	}
 }
+
+func TestAPictureShownTwiceAtTwoHeightsLeavesThePageStill(t *testing.T) {
+	lines := strings.Repeat("A line of the report.\n\n", 60)
+	body := "![Caption](one.png)\n\n" + lines + "![](one.png)\n\n" + lines
+	app, tt, _ := auditApp(t, body, "reports/t1/one.png")
+	tt.Scroll(600, 500, 0, 700)
+	settlePictures(tt)
+	before, _ := desktop.ViewerScroll(app)
+	settlePictures(tt)
+	if after, _ := desktop.ViewerScroll(app); after != before || before > 800 || tt.FramePending() {
+		t.Fatalf("the page went from %v to %v on its own, frame pending %v", before, after, tt.FramePending())
+	}
+}
+
+func TestAKeptPictureSizeBelongsToItsFleet(t *testing.T) {
+	const picture = "reports/t1/one.png"
+	app, tt, f := auditApp(t, "![One](one.png)\n", picture)
+	gate := make(chan struct{})
+	f.rawHeld, f.rawGate = picture, gate
+	posted := make(chan func(), 64)
+	app.Post = func(fn func()) { posted <- fn }
+	app.SelectFleet(secondID)
+	settle(t, posted)
+	app.OpenDoc(auditPath)
+	for range 3 {
+		settle(t, posted)
+		settlePictures(tt)
+	}
+	if r, ok := tt.Find("Picture One"); ok {
+		t.Fatalf("an unread picture of the other fleet is drawn at %v", r)
+	}
+	mustText(t, tt, "Loading…")
+	close(gate)
+	settle(t, posted)
+}
+
+func TestARefreshKeepsTheOldPictureUntilTheNewOneIsThere(t *testing.T) {
+	const picture = "reports/t1/one.png"
+	app, tt, f := auditApp(t, "![One](one.png)\n", picture)
+	gate := make(chan struct{})
+	f.mu.Lock()
+	f.docBytes[picture] = stripes(t, 480, 90, color.RGBA{0xcc, 0x40, 0x40, 255})
+	f.mu.Unlock()
+	f.rawHeld, f.rawGate = picture, gate
+	posted := make(chan func(), 64)
+	app.Post = func(fn func()) { posted <- fn }
+	app.Reload()
+	for range 3 {
+		settle(t, posted)
+		settlePictures(tt)
+	}
+	if got := f.count("raw:" + picture); got != 2 || desktop.DocPictureHeld(app) != 480*270 {
+		t.Fatalf("while the new picture is read: %d reads, %d pixels held", got, desktop.DocPictureHeld(app))
+	}
+	close(gate)
+	settle(t, posted)
+	settlePictures(tt)
+	if got := desktop.DocPictureHeld(app); got != 480*90 {
+		t.Fatalf("after the read %d pixels are held", got)
+	}
+}
+
+func TestARefreshThatFindsAPictureBrokenShowsItsPath(t *testing.T) {
+	app, tt, f := auditApp(t, "![One](one.png)\n", "reports/t1/one.png")
+	f.mu.Lock()
+	f.docBytes["reports/t1/one.png"] = []byte("broken")
+	f.mu.Unlock()
+	app.Reload()
+	settlePictures(tt)
+	mustText(t, tt, "reports/t1/one.png")
+	if r, ok := tt.Find("Picture One"); ok {
+		t.Fatalf("the old picture still stands at %v", r)
+	}
+}

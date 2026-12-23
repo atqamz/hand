@@ -22,8 +22,9 @@ type docPicture struct {
 	w, h   float32
 	rel    string
 	key    string
-	boxH   float32
+	boxes  map[string]float32
 	near   bool
+	seen   bool
 	stale  bool
 	failed bool
 	at     int64
@@ -139,6 +140,9 @@ func (a *App) documentMarkdown(c *ui.Context, view func(*ui.Context)) {
 	if a.docShownFrom != a.doc.body {
 		a.docShownFrom, a.docShown = a.doc.body, documentPictures(shownText(a.doc.body))
 	}
+	for _, st := range a.docPics {
+		st.near, st.seen = st.seen, false
+	}
 	if strings.Contains(a.docShown, "![") {
 		a.md.Block = a.pictureBlock
 	}
@@ -181,7 +185,7 @@ func (a *App) docFigure(c *ui.Context, key, caption, dest string) {
 			if a.docPics == nil {
 				a.docPics = map[string]*docPicture{}
 			}
-			st = &docPicture{key: a.Fleet.ID + "\x00" + id}
+			st = &docPicture{key: a.Fleet.ID + "\x00" + id, boxes: map[string]float32{}}
 			if s, ok := a.docSizes[st.key]; ok {
 				st.w, st.h, st.rel = s.w, s.h, s.rel
 			}
@@ -202,15 +206,16 @@ func (a *App) docFigure(c *ui.Context, key, caption, dest string) {
 		if r.W <= 0 && r.H <= 0 {
 			c.Services().Invalidate()
 		}
-		st.near = (r.W > 0 || r.H > 0) && r.Y < 2*float32(h) && r.Y+r.H > -float32(h)
-		if st.boxH > 0 && r.H > 0 && r.H != st.boxH && r.Y < a.viewerTop {
-			a.viewerScroll.Y += r.H - st.boxH
+		near := (r.W > 0 || r.H > 0) && r.Y < 2*float32(h) && r.Y+r.H > -float32(h)
+		st.near, st.seen = st.near || near, st.seen || near
+		if was := st.boxes[key]; was > 0 && r.H > 0 && r.H != was && r.Y < a.viewerTop {
+			a.viewerScroll.Y += r.H - was
 			c.Services().Invalidate()
 		}
 		if r.H > 0 {
-			st.boxH = r.H
+			st.boxes[key] = r.H
 		}
-		if st.near && (st.bmp == nil || st.stale) && (!st.failed || a.now().Unix()-st.at > int64(shotRetry.Seconds())) {
+		if near && (st.bmp == nil || st.stale) && (!st.failed || a.now().Unix()-st.at > int64(shotRetry.Seconds())) {
 			a.loadDocPicture(st, cands)
 		}
 	}
@@ -284,7 +289,7 @@ func (a *App) loadDocPicture(st *docPicture, cands []string) {
 			}
 			w, h := ui.ImageSize(bmp)
 			if bmp == nil || w <= 0 || h <= 0 {
-				if st.bmp == nil || noSuchFile(err) {
+				if st.bmp == nil || err == nil || noSuchFile(err) {
 					st.bmp, st.failed, st.at = nil, true, a.now().Unix()
 					delete(a.docSizes, st.key)
 				}
