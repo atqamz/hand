@@ -45,3 +45,5 @@ func SliceReadings(slice string) (func(time.Time), func(time.Time) bool) {
 	s := &sliceWatch{group: slice}
 	return s.sample, s.reached
 }
+
+var WallJumped = wallJumped

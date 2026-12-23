@@ -62,7 +62,7 @@ func (s *sliceWatch) sample(now time.Time) {
 }
 
 func (s *sliceWatch) reached(now time.Time) bool {
-	if s == nil || s.samples == 0 || now.Sub(s.beforeAt) > sliceWindow {
+	if s == nil || s.samples == 0 || max(now.Sub(s.beforeAt), now.Round(0).Sub(s.beforeAt.Round(0))) > sliceWindow {
 		return false
 	}
 	e, ok := readMemoryEvents(s.group)

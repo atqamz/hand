@@ -212,30 +212,34 @@ func TestOnlyAnAgentThatTheLimitKilledSaysSo(t *testing.T) {
 func TestAnOldReadingOfTheSliceGivesNoExitReason(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name          string
-		round, settle time.Duration
-		says          bool
+		name                 string
+		round, settle, slept time.Duration
+		says                 bool
 	}{
 		{name: "an ordinary round", settle: 4 * time.Second, says: true},
 		{name: "the next round came first", round: 5 * time.Second, settle: time.Second, says: true},
 		{name: "a gap without rounds", settle: 17 * time.Second},
 		{name: "a slow round", round: 30 * time.Second, settle: time.Second},
+		{name: "the machine slept", settle: 4 * time.Second, slept: 8 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			clock, slice := newHarness(t), t.TempDir()
+			at, slice := time.Now(), t.TempDir()
 			sample, reached := cli.SliceReadings(slice)
 			memoryFile(t, slice, 1, 1)
-			sample(clock.clock())
-			clock.advance(5 * time.Second)
-			sample(clock.clock())
+			sample(at)
+			at = at.Add(5 * time.Second)
+			sample(at)
 			memoryFile(t, slice, 2, 2)
 			if tc.round != 0 {
-				clock.advance(tc.round)
-				sample(clock.clock())
+				at = at.Add(tc.round)
+				sample(at)
 			}
-			clock.advance(tc.settle)
-			if got := reached(clock.clock()); got != tc.says {
+			at = at.Add(tc.settle)
+			if tc.slept != 0 {
+				at = cli.WallJumped(t, at, tc.slept)
+			}
+			if got := reached(at); got != tc.says {
 				t.Fatalf("reached = %v, want %v", got, tc.says)
 			}
 		})
