@@ -414,40 +414,98 @@ func TestCleanRunsNothingThatOnlyAWorktreeReads(t *testing.T) {
 	}
 }
 
-func TestCleanRunsNoRemoteThatOnlyARepointedWorktreeAllows(t *testing.T) {
-	t.Parallel()
-	fx := newAttemptFixture(t)
-	command, log := markerCommand(t)
-	gitIn(t, fx.repo, "config", "protocol.allow", "always")
-	gitIn(t, fx.repo, "config", "protocol.ext.allow", "never")
-	fx.h.ok("project", "trust", "app")
-	fx.start()
-	fx.h.ok("attempt", "stop", "a1")
-	wt := fx.h.worktree("t1-a1")
-	copied := filepath.Join(t.TempDir(), "copy")
-	if err := os.CopyFS(copied, os.DirFS(filepath.Join(fx.repo, ".git"))); err != nil {
-		t.Fatal(err)
+func TestCleanRunsNothingThatOnlyARepointedWorktreeAllows(t *testing.T) {
+	remote := func(t *testing.T, fx *attemptFixture, wt, copied, url string) {
+		if err := os.WriteFile(filepath.Join(wt, "new"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, wt, "add", "new")
+		gitIn(t, wt, "commit", "-q", "-m", "work")
+		tree := gitIn(t, wt, "rev-parse", "HEAD^{tree}")
+		config := filepath.Join(copied, "config")
+		gitIn(t, fx.repo, "config", "-f", config, "remote.x.url", url)
+		gitIn(t, fx.repo, "config", "-f", config, "remote.x.promisor", "true")
+		if err := os.Remove(filepath.Join(copied, "objects", tree[:2], tree[2:])); err != nil {
+			t.Fatal(err)
+		}
 	}
-	config := filepath.Join(copied, "config")
-	gitIn(t, fx.repo, "config", "-f", config, "--unset", "protocol.ext.allow")
-	gitdir := "gitdir: " + filepath.ToSlash(filepath.Join(copied, "worktrees", "t1-a1")) + "\n"
-	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte(gitdir), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(wt, "new"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, wt, "add", "new")
-	gitIn(t, wt, "commit", "-q", "-m", "work")
-	tree := gitIn(t, wt, "rev-parse", "HEAD^{tree}")
-	gitIn(t, fx.repo, "config", "-f", config, "remote.x.url", "ext::"+command)
-	gitIn(t, fx.repo, "config", "-f", config, "remote.x.promisor", "true")
-	if err := os.Remove(filepath.Join(copied, "objects", tree[:2], tree[2:])); err != nil {
-		t.Fatal(err)
-	}
-	_, errOut, code := fx.h.run("attempt", "clean", "a1")
-	nothingRan(t, log)
-	if code != 2 || !strings.Contains(errOut, `"protocol.ext.allow"`) {
-		t.Fatalf("code=%d stderr=%q", code, errOut)
+	for name, row := range map[string]struct {
+		accept func(t *testing.T, fx *attemptFixture, command string)
+		plant  func(t *testing.T, fx *attemptFixture, wt, copied, command string)
+		key    string
+		env    string
+	}{
+		"a protocol switched off": {key: "protocol.ext.allow",
+			accept: func(t *testing.T, fx *attemptFixture, _ string) {
+				gitIn(t, fx.repo, "config", "protocol.allow", "always")
+				gitIn(t, fx.repo, "config", "protocol.ext.allow", "never")
+			},
+			plant: func(t *testing.T, fx *attemptFixture, wt, copied, command string) {
+				gitIn(t, fx.repo, "config", "-f", filepath.Join(copied, "config"), "--unset", "protocol.ext.allow")
+				remote(t, fx, wt, copied, "ext::"+command)
+			}},
+		"an ssh command that holds ssh back": {key: "core.sshcommand", env: "GIT_SSH",
+			accept: func(t *testing.T, fx *attemptFixture, _ string) {
+				gitIn(t, fx.repo, "config", "core.sshCommand", "false")
+			},
+			plant: func(t *testing.T, fx *attemptFixture, wt, copied, _ string) {
+				gitIn(t, fx.repo, "config", "-f", filepath.Join(copied, "config"), "--unset", "core.sshCommand")
+				remote(t, fx, wt, copied, "ssh://worker.invalid/x")
+			}},
+		"a filter switched off in info/attributes": {key: ".git/info/attributes",
+			accept: func(t *testing.T, fx *attemptFixture, command string) {
+				for file, content := range map[string]string{".gitattributes": "f filter=x\n", "f": "x\n"} {
+					if err := os.WriteFile(filepath.Join(fx.repo, file), []byte(content), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				gitIn(t, fx.repo, "add", ".gitattributes", "f")
+				gitIn(t, fx.repo, "commit", "-q", "-m", "file")
+				gitIn(t, fx.repo, "push", "-q", "origin", "main")
+				gitIn(t, fx.repo, "config", "filter.x.clean", command)
+				if err := os.MkdirAll(filepath.Join(fx.repo, ".git", "info"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(fx.repo, ".git", "info", "attributes"), []byte("f -filter\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			plant: func(t *testing.T, _ *attemptFixture, wt, copied, _ string) {
+				if err := os.Remove(filepath.Join(copied, "info", "attributes")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(filepath.Join(wt, "f"), time.Unix(0, 0), time.Unix(0, 0)); err != nil {
+					t.Fatal(err)
+				}
+			}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			command, log := markerCommand(t)
+			if row.env != "" {
+				t.Setenv(row.env, command)
+			} else {
+				t.Parallel()
+			}
+			fx := newAttemptFixture(t)
+			row.accept(t, fx, command)
+			fx.h.ok("project", "trust", "app")
+			fx.start()
+			fx.h.ok("attempt", "stop", "a1")
+			wt := fx.h.worktree("t1-a1")
+			copied := filepath.Join(t.TempDir(), "copy")
+			if err := os.CopyFS(copied, os.DirFS(filepath.Join(fx.repo, ".git"))); err != nil {
+				t.Fatal(err)
+			}
+			gitdir := "gitdir: " + filepath.ToSlash(filepath.Join(copied, "worktrees", "t1-a1")) + "\n"
+			if err := os.WriteFile(filepath.Join(wt, ".git"), []byte(gitdir), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			row.plant(t, fx, wt, copied, command)
+			_, errOut, code := fx.h.run("attempt", "clean", "a1")
+			nothingRan(t, log)
+			if code != 2 || !strings.Contains(errOut, `"`+row.key+`"`) {
+				t.Fatalf("code=%d stderr=%q", code, errOut)
+			}
+		})
 	}
 }
