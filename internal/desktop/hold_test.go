@@ -148,6 +148,20 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 		n.Keys.Digest, n.Keys.Revision = "other", 10
 		return n
 	}
+	linked := func(h *heldWindow) {
+		st := h.f.status[secondID]
+		st.Needs.Items, st.Needs.Waiting = []desktop.Need{decisionNeed("d1")}, 1
+		h.f.status[secondID] = st
+		h.app.SelectFleet(secondID)
+		h.wait()
+		h.pick("yes", "")
+		h.app.SelectFleet(fleetID)
+		h.wait()
+		if err := h.app.OpenLink("handboard://open/" + secondID + "/decision/d1"); err != nil {
+			h.t.Fatal(err)
+		}
+		h.tt.Frame()
+	}
 	for _, c := range []struct {
 		name   string
 		start  []desktop.Need
@@ -218,6 +232,10 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 			}, func(h *heldWindow) {
 				dropOn(h.t, h.tt, "Send answer", fileOf(h.t, h.t.TempDir(), "login-error.png", 1))
 			}, "upload:login-error.png"},
+		{"a link switched the fleet, Enter on the decision page", []desktop.Need{decisionNeed("d1")}, linked,
+			func(h *heldWindow) { h.press(ui.KeyEnter) }, "answer:d1"},
+		{"a link switched the fleet, a click on the decision page", []desktop.Need{decisionNeed("d1")}, linked,
+			func(h *heldWindow) { _ = h.tt.Click("Send answer"); h.tt.Frame() }, "answer:d1"},
 		{"a second key after a press", []desktop.Need{meetNeed("worker"), otherWorker("a7")},
 			func(h *heldWindow) { h.press(ui.Key1); h.tt.Frame() }, func(h *heldWindow) { h.press(ui.Key1) }, "akeys:a7:1"},
 	} {
