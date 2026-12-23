@@ -429,6 +429,12 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 			t.Errorf("a pull request that changes %s: system=%t, want %t", file, got, want)
 		}
 	}
+	pushed := r.triggers([]string{"docs/x.md"}, "EVENT=push")
+	for _, output := range []string{"go", "android"} {
+		if !pushed[need{output, "docs/x.md"}] {
+			t.Errorf("a push to main: %s=false, so what a replaced run held is never tested", output)
+		}
+	}
 	for _, c := range []struct {
 		env  []string
 		want bool
@@ -476,7 +482,7 @@ func TestCIGateAcceptsOnlyTheSkipTheFilterAskedFor(t *testing.T) {
 	}
 	for _, job := range gated {
 		want := "true"
-		if m := jobCondition.FindStringSubmatch(r.jobBody(workflow, job)); m != nil && job != "ci-gate" {
+		if m := jobCondition.FindStringSubmatch(r.jobBody(workflow, job)); m != nil {
 			want = "${{ needs.ci-detect-changes.outputs." + m[2] + " }}"
 			if m[1] != "" {
 				want = "${{ github.event_name == 'push' && 'false' || needs.ci-detect-changes.outputs." + m[2] + " }}"

@@ -85,6 +85,6 @@ while IFS= read -r -d '' file; do
   esac
 done <"$list"
 if [ "${EVENT:-}" = "push" ]; then
-  desktop=true setup=false e2e_install=false e2e_harness=false laws=false system=true
+  go=true android=true desktop=true setup=false e2e_install=false e2e_harness=false laws=false system=true
 fi
 emit
