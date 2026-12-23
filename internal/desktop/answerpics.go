@@ -35,6 +35,7 @@ func (a *App) resetAnswer(ref string) {
 	a.answerRef, a.AnswerChoice, a.AnswerNote = ref, "", ""
 	a.AnswerChoices = nil
 	a.answerPics, a.answerSay, a.answerWhy = nil, "", ""
+	a.answerChecking = 0
 	a.answerGen++
 }
 
@@ -65,8 +66,24 @@ func (a *App) PickAnswerPictures() {
 	if a.Pick == nil || !a.canAttach() || a.Busy {
 		return
 	}
-	gen, fleet, ref, pick, model := a.answerGen, a.Fleet.ID, a.answerRefOpen(), a.Pick, a.Model
+	pick := a.Pick
+	a.checkedAnswerPictures(0, func() func() {
+		paths := pick()
+		return func() { a.AttachAnswer(paths...) }
+	})
+}
+
+func (a *App) takeAnswerPictures(attach func()) {
+	if !a.canAttach() || a.Busy {
+		return
+	}
+	a.checkedAnswerPictures(1, func() func() { return attach })
+}
+
+func (a *App) checkedAnswerPictures(held int, pick func() func()) {
+	gen, fleet, ref, model := a.answerGen, a.Fleet.ID, a.answerRefOpen(), a.Model
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
+	a.answerChecking += held
 	a.offload(func() func() {
 		defer cancel()
 		features, err := model.Features(ctx, fleet)
@@ -77,18 +94,45 @@ func (a *App) PickAnswerPictures() {
 			}
 			return func() {
 				if gen == a.answerGen {
+					a.answerChecking -= held
 					a.answerSay, a.answerWhy = say, say
 				}
 			}
 		}
-		paths := pick()
+		attach := pick()
 		return func() {
-			if gen == a.answerGen && fleet == a.Fleet.ID && ref == a.answerRefOpen() {
+			if gen != a.answerGen {
+				return
+			}
+			a.answerChecking -= held
+			if fleet == a.Fleet.ID && ref == a.answerRefOpen() {
 				a.answerWhy = ""
-				a.AttachAnswer(paths...)
+				attach()
 			}
 		}
 	})
+}
+
+func (a *App) pasteAnswerImage(clip ui.Services) bool {
+	b := clipPicture(clip)
+	if b == nil {
+		return false
+	}
+	a.takeAnswerPictures(func() { a.AttachAnswerBytes(b) })
+	return true
+}
+
+func (a *App) answerTarget(c *ui.Context, el ui.Element, d DecisionDetail) (veil bool) {
+	if d.Decision.Status != "open" || a.Busy || !a.canAttach() {
+		return false
+	}
+	if keyAnswerPaste.pressedIn(el) {
+		a.pasteAnswerImage(c.Services())
+	}
+	if dropped := slices.Clone(el.DroppedFiles()); len(dropped) > 0 {
+		a.takeAnswerPictures(func() { a.AttachAnswer(dropped...) })
+	}
+	return el.FileDragOver()
 }
 
 func (a *App) answerRefOpen() string {
@@ -109,18 +153,37 @@ func (a *App) AttachAnswer(paths ...string) {
 		return
 	}
 	for _, path := range paths {
-		title := shownText(filepath.Base(path))
-		switch {
-		case len(a.answerPics) >= answerPicsMax:
-			a.answerFail(title, &refusal{"At most 10 pictures go in one answer.", false}, "")
-		case !isPicture(path):
-			a.answerFail(title, &refusal{answerNotImage, false}, "")
-		default:
-			a.chipSeq++
-			a.answerPics = append(a.answerPics, chip{id: a.chipSeq, state: chipUploading, title: title, src: path})
-			a.uploadAnswerPic(a.chipSeq)
+		var r *refusal
+		if !isPicture(path) {
+			r = &refusal{answerNotImage, false}
 		}
+		a.addAnswerPic(chip{title: shownText(filepath.Base(path)), src: path}, r)
 	}
+}
+
+func (a *App) AttachAnswerBytes(data []byte) {
+	if !a.canAttach() {
+		return
+	}
+	var r *refusal
+	if len(data) > uploadMax {
+		r = overCap(int64(len(data)))
+	}
+	a.addAnswerPic(chip{title: pasteName, size: int64(len(data)), data: data}, r)
+}
+
+func (a *App) addAnswerPic(ch chip, r *refusal) {
+	if len(a.answerPics) >= answerPicsMax {
+		r = &refusal{"At most 10 pictures go in one answer.", false}
+	}
+	if r != nil {
+		a.answerFail(ch.title, r, "")
+		return
+	}
+	a.chipSeq++
+	ch.id, ch.state = a.chipSeq, chipUploading
+	a.answerPics = append(a.answerPics, ch)
+	a.uploadAnswerPic(ch.id)
 }
 
 func (a *App) uploadAnswerPic(id int) {
@@ -131,10 +194,13 @@ func (a *App) uploadAnswerPic(id int) {
 	ctx, cancel := context.WithCancel(a.Context)
 	ch := &a.answerPics[i]
 	ch.state, ch.err, ch.retry, ch.cancel = chipUploading, "", false, cancel
-	src, title, model, fleet, gen := ch.src, ch.title, a.Model, a.Fleet.ID, a.answerGen
+	src, data, title, model, fleet, gen := ch.src, ch.data, ch.title, a.Model, a.Fleet.ID, a.answerGen
 	a.offload(func() func() {
 		var f InboxFile
-		body, err := readUpload(src)
+		body, err := data, error(nil)
+		if body == nil {
+			body, err = readUpload(src)
+		}
 		if err == nil {
 			f, err = model.UploadInbox(ctx, fleet, title, body)
 		}
@@ -157,7 +223,7 @@ func (a *App) answerPicUploaded(gen, id int, f InboxFile, err error) {
 		a.answerSay = ch.title + " was not attached: " + ch.err
 		return
 	}
-	ch.state, ch.file = chipReady, f
+	ch.state, ch.file, ch.data = chipReady, f, nil
 	a.answerSay = "Attached " + shownText(f.Label)
 }
 
@@ -185,7 +251,7 @@ func (a *App) answerPictures(c *ui.Context, k kit.Colors) {
 		a.answerSay = ""
 	}
 	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Children(func() {
-		if kit.Button(c, k, "answer-picture", "Add picture", 0, a.Busy || a.Pick == nil) {
+		if kit.Button(c, k, "answer-picture", "Add or paste picture", 0, a.Busy || a.Pick == nil) {
 			a.PickAnswerPictures()
 		}
 		if a.answerWhy != "" {

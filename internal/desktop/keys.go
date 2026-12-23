@@ -64,6 +64,8 @@ var (
 	keyChoose = shortcut{Group: groupDecision, Does: "Pick the option with that key", Text: "1–9, A–Z"}
 	keyAnswer = shortcut{Group: groupDecision, Does: "Send the picked answer", Chords: []chord{{0, ui.KeyEnter}}}
 
+	keyAnswerPaste = shortcut{Group: groupDecision, Does: "Attach the copied picture to the answer", Chords: []chord{{ui.Cmd, ui.KeyV}}}
+
 	keySend = shortcut{Group: groupMessage, Does: "Send the message", Chords: []chord{{ui.Ctrl, ui.KeyEnter}, {ui.Super, ui.KeyEnter}}}
 
 	keyPageBoard     = shortcut{Group: groupRail, CmdApple: true, Does: "Open the Board", Chords: []chord{{ui.Ctrl, ui.Key1}, {ui.Super, ui.Key1}}}
@@ -88,7 +90,7 @@ var shortcuts = []shortcut{
 	keyBack, keyClosePage, keyFind, keyPrevDoc, keyNextDoc,
 	keyFindNext, keyFindPrev, keyFindClear,
 	keyGoNext, keyGoPrev, keyGoOpen,
-	keyChoose, keyAnswer,
+	keyChoose, keyAnswer, keyAnswerPaste,
 	keyTicketNext, keyTicketPrev, keyTicketPick, keyTicketRead, keyTicketOpen,
 	keySend,
 	keyPageBoard, keyPageTasks, keyPageSkills, keyPageAlerts, keyPageChat, keyPageCompanion,
@@ -107,6 +109,15 @@ func (s shortcut) is(mods ui.Modifiers, key ui.Key) bool {
 func (s shortcut) pressed(c *ui.Context) bool {
 	for _, ch := range s.Chords {
 		if c.Shortcut(ch.Mods, ch.Key) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s shortcut) pressedIn(el ui.Element) bool {
+	for _, ch := range s.Chords {
+		if el.Shortcut(ch.Mods, ch.Key) {
 			return true
 		}
 	}

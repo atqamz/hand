@@ -160,16 +160,17 @@ type App struct {
 	noticeError   bool
 	answerRef     string
 
-	AnswerChoice  string
-	AnswerChoices []string
-	AnswerNote    string
-	answerPics    []chip
-	answerSay     string
-	answerWhy     string
-	answerGen     int
-	ActionErr     string
-	ActionWarn    bool
-	OpenErr       string
+	AnswerChoice   string
+	AnswerChoices  []string
+	AnswerNote     string
+	answerPics     []chip
+	answerSay      string
+	answerWhy      string
+	answerGen      int
+	answerChecking int
+	ActionErr      string
+	ActionWarn     bool
+	OpenErr        string
 
 	Chips      []chip
 	chipSeq    int
@@ -1178,7 +1179,7 @@ func (a *App) Answer() {
 		choice, choices = "", a.selectedChoices()
 	}
 	names, busy, broken := a.answerPicNames()
-	if busy || broken {
+	if busy || broken || a.answerChecking > 0 {
 		a.answerSay = "Wait for the pictures to attach, or remove the one that failed."
 		a.answerWhy = a.answerSay
 		return
