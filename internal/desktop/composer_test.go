@@ -424,13 +424,15 @@ func TestAFailedSendReportsInPlaceAndKeepsSend(t *testing.T) {
 
 func TestASecondSendLooksForTheFirstBeforeItRepeats(t *testing.T) {
 	for _, c := range []struct {
-		name  string
-		entry desktop.Entry
-		sends int
+		name   string
+		entry  desktop.Entry
+		retype bool
+		sends  int
 	}{
-		{"the first one landed", desktop.Entry{Role: "operator", Text: "keep this text", Input: 8, Queued: true}, 1},
-		{"only an older message says the same", desktop.Entry{Role: "operator", Text: "keep this text", Input: 7}, 2},
-		{"another message landed", desktop.Entry{Role: "operator", Text: "something else", Input: 8}, 2},
+		{"the first one landed", desktop.Entry{Role: "operator", Text: "keep this text", Input: 8, Queued: true}, false, 1},
+		{"only an older message says the same", desktop.Entry{Role: "operator", Text: "keep this text", Input: 7}, false, 2},
+		{"another message landed", desktop.Entry{Role: "operator", Text: "something else", Input: 8}, false, 2},
+		{"the operator typed the landed text again", desktop.Entry{Role: "operator", Text: "keep this text", Input: 8}, true, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := goldenFixture(t)
@@ -438,16 +440,30 @@ func TestASecondSendLooksForTheFirstBeforeItRepeats(t *testing.T) {
 			tl.Entries = append([]desktop.Entry{{Role: "operator", Text: "earlier", Input: 7}}, tl.Entries...)
 			f.timeline[fleetID] = tl
 			app := newApp(t, f)
-			app.Draft = "keep this text"
+			tt := sized(t, app, 1100, 760, false)
+			click(t, tt, "Message the supervisor")
+			tt.Type("keep this text")
 			f.action = errors.New("the connection was cut")
-			app.Send()
+			click(t, tt, "Send")
+			tt.Frame()
 			if app.SendErr == "" || app.Draft == "" {
 				t.Fatalf("after the cut: draft %q, error %q", app.Draft, app.SendErr)
 			}
 			tl.Entries = append([]desktop.Entry{c.entry}, tl.Entries...)
 			f.timeline[fleetID] = tl
 			f.action = nil
-			app.Send()
+			if c.retype {
+				click(t, tt, "Message the supervisor")
+				tt.Key(ui.Ctrl, ui.KeyA)
+				tt.Key(0, ui.KeyBackspace)
+				tt.Frame()
+				if app.Draft != "" {
+					t.Fatalf("the cleared box holds %q", app.Draft)
+				}
+				tt.Type("keep this text")
+			}
+			click(t, tt, "Send")
+			tt.Frame()
 			if got := f.count("send:" + fleetID); got != c.sends || app.Draft != "" || app.SendErr != "" {
 				t.Fatalf("%d sends, want %d; draft %q, error %q", got, c.sends, app.Draft, app.SendErr)
 			}

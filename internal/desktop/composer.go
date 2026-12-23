@@ -38,7 +38,10 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 				Lines(1, composerLines(viewport)).FixedLineHeight(kit.Body.Line).
 				Grow(1).MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
 				TextColor(k.FG).PlaceholderColor(k.Muted).
-				OnChange(func() { a.saveDraft() }).
+				OnChange(func() {
+					delete(a.unsure, a.Fleet.ID)
+					a.saveDraft()
+				}).
 				OnPaste(func(text string) bool { return text == "" && a.pasteImage(clip) }).
 				OnTextKey(func(key ui.TextKey) bool {
 					if !keySend.is(key.Mods, key.Key) {
