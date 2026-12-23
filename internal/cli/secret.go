@@ -213,8 +213,17 @@ func cmdSecretAdd(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	if note != nil && (!oneShortLine(*note) || literal(*note, append(others, value))) {
-		return fmt.Errorf("%w: --note is one line of at most %d characters and never a value", state.ErrInvalid, maxSecretLine)
+	if literal(name, []string{value}) {
+		return errSecretName
+	}
+	kept := ""
+	if note != nil {
+		kept = *note
+	} else if i := slices.IndexFunc(secrets, func(s state.Secret) bool { return s.Name == name }); i >= 0 {
+		kept = secrets[i].Note
+	}
+	if !oneShortLine(kept) || literal(kept, append(others, value)) {
+		return fmt.Errorf("%w: a note is one line of at most %d characters and never a value; replace it with --note", state.ErrInvalid, maxSecretLine)
 	}
 	sealed, err := v.key.Seal([]byte(value), v.fleet, "value", name)
 	if err != nil {

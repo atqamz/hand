@@ -499,6 +499,8 @@ func TestSecretValueStaysOutOfEverything(t *testing.T) {
 	typed(2, "next value\n", "secret", "add", "one", "--note", "was "+madeUp)
 	typed(2, madeUp+"\n", "secret", "add", "one", madeUp)
 	typed(0, madeUp+"\n", "secret", "add", "one")
+	typed(2, "the staging API\n", "secret", "add", "one")
+	typed(2, "five\n", "secret", "add", "five")
 	agent(3, "secret", "add", "one")
 	agent(2, "secret", madeUp)
 	agent(0, "secret", "list")

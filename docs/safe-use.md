@@ -207,7 +207,7 @@ It does not do the following.
 - **It does not protect a stolen disk** that is not encrypted: the key and the values are both on it.
 - **It does not erase.** After `remove`, or when a task closes, old encrypted bytes can stay in the database's free pages, its write-ahead log and older backups.
 
-A backup of `hand.db` is of no use without the key, and the key is in no backup: keep your own copy, away from the backups. Without it you type every value again.
+A backup of `hand.db` is of no use without the key, and the key is in no backup: keep your own copy, away from the backups. Without it you type every value again. A fleet copied to another machine has its secret names and no usable values: remove each secret there and add it again.
 
 ## Planned, not built
 

@@ -98,6 +98,9 @@ func Create(root string, valuesExist bool) (Key, error) {
 			return Key{}, err
 		}
 	}
+	if err := fsx.SyncDir(root); err != nil {
+		return Key{}, err
+	}
 	return Load(root)
 }
 
