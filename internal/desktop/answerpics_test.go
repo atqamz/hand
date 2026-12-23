@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -233,11 +234,68 @@ func TestAPictureDroppedWhileTheBoardCannotBeReadKeepsAChipToRetry(t *testing.T)
 	if app.AnswerPictures() != 1 || len(f.uploaded) != 0 {
 		t.Fatalf("%d chips, uploaded %q", app.AnswerPictures(), f.uploaded)
 	}
+	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "Could not check this board"); n != 1 {
+		t.Fatalf("the failed check is said %d times in %q", n, tt.Texts())
+	}
 	f.featuresErr = nil
+	app.Busy = true
+	app.RetryAnswerPicture(app.AnswerPictureID(0))
+	app.Busy = false
+	if app.AnswerPictures() != 1 || len(f.uploaded) != 0 {
+		t.Fatalf("Retry during another action left %d chips, uploaded %q", app.AnswerPictures(), f.uploaded)
+	}
 	app.RetryAnswerPicture(app.AnswerPictureID(0))
 	tt.Frame()
 	if app.AnswerPictures() != 1 || len(f.uploaded) != 1 {
 		t.Fatalf("after Retry %d chips, uploaded %q", app.AnswerPictures(), f.uploaded)
+	}
+}
+
+func TestPicturesDroppedTogetherAreCheckedOnceAndKeepTheirOrder(t *testing.T) {
+	f := answerPicFixture(t)
+	app := newApp(t, f)
+	tt := newTester(app)
+	openDecisionCard(t, tt)
+	dir := t.TempDir()
+	dropOn(t, tt, "Send answer", fileOf(t, dir, "b.png", 1), fileOf(t, dir, "a.png", 1))
+	if got := f.count("features"); got != 1 {
+		t.Fatalf("the board was asked %d times for one drop", got)
+	}
+	click(t, tt, "Yes, keep it")
+	click(t, tt, "Send answer")
+	want := []string{"20261101-050000-1-b.png", "20261101-050000-2-a.png"}
+	if !slices.Equal(f.answerFiles, want) {
+		t.Fatalf("sent files %q, want %q", f.answerFiles, want)
+	}
+}
+
+func TestAKeptBoardTakesNoPictureForAnAnswer(t *testing.T) {
+	f := answerPicFixture(t)
+	app := newApp(t, f)
+	app.SelectFleet(secondID)
+	posted := queued(app)
+	tt := pasteTester(app, []byte("png"))
+	answer := selectUnanswered(t, f, app, posted, fleetID)
+	tt.Frame()
+	openDecisionCard(t, tt)
+	settle(t, posted)
+	tt.Frame()
+	give := func() {
+		tt.Key(ui.Cmd, ui.KeyV)
+		tt.Frame()
+		dropOn(t, tt, "Send answer", fileOf(t, t.TempDir(), "login-error.png", 1))
+		settle(t, posted)
+	}
+	mustText(t, tt, "Stale · retrying")
+	give()
+	if app.AnswerPictures() != 0 || len(app.Chips) != 0 || len(f.uploaded) != 0 {
+		t.Fatalf("kept: answer %d, chat %d, uploaded %q", app.AnswerPictures(), len(app.Chips), f.uploaded)
+	}
+	answer()
+	tt.Frame()
+	give()
+	if app.AnswerPictures() != 2 || len(app.Chips) != 0 {
+		t.Fatalf("read again: answer %d, chat %d", app.AnswerPictures(), len(app.Chips))
 	}
 }
 
