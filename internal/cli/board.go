@@ -67,7 +67,9 @@ func cmdBoard(r *runner, args []string) error {
 	}
 	signalled, stop := signal.NotifyContext(r.ctx(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, end := untilStopAsked(signalled)
+	asked, release := untilStopAsked(signalled)
+	defer release()
+	ctx, end := context.WithCancel(asked)
 	defer end()
 	loopback := false
 	local := ln.Addr().String()

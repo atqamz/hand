@@ -16,9 +16,12 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/sidecar"
 )
 
-func startBoardProcess(t *testing.T, h *harness) (string, <-chan error) {
+func startBoardProcess(t *testing.T, h *harness, args ...string) (string, <-chan error) {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -29,7 +32,7 @@ func startBoardProcess(t *testing.T, h *harness) (string, <-chan error) {
 		vars = append(vars, k+"="+v)
 	}
 	var out syncBuffer
-	cmd := exec.Command(exe, "--home", h.home, "board", "--addr", "127.0.0.1:0")
+	cmd := exec.Command(exe, append([]string{"--home", h.home, "board", "--addr", "127.0.0.1:0"}, args...)...)
 	cmd.Env = environment(os.Environ(), vars...)
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
@@ -82,6 +85,13 @@ func TestTheStoppingBoardFinishesWhatItAccepted(t *testing.T) {
 	t.Parallel()
 	h, rt := newSupervisorFixture(t)
 	startClaudeSupervisor(h)
+	tools, sidecarLog := t.TempDir(), filepath.Join(t.TempDir(), "log")
+	fakebin.Install(t, tools, "hand-iroh", "sidecar", map[string]string{"log": sidecarLog, "version": sidecar.Version})
+	h.vars["PATH"] = tools + string(os.PathListSeparator) + h.vars["PATH"]
+	sidecarSaid := func(line string) bool {
+		b, _ := os.ReadFile(sidecarLog)
+		return strings.Contains(string(b), line)
+	}
 	typing, release := make(chan struct{}, 4), make(chan struct{})
 	finishTyping := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(finishTyping)
@@ -90,7 +100,11 @@ func TestTheStoppingBoardFinishesWhatItAccepted(t *testing.T) {
 		<-release
 		return rt.prompt(p)
 	})
-	base, exited := startBoardProcess(t, h)
+	base, exited := startBoardProcess(t, h, "--iroh")
+	eventually(t, func() bool {
+		b, _ := os.ReadFile(filepath.Join(h.vars["SECONDHAND_HOME"], "board.iroh"))
+		return strings.HasPrefix(string(b), "ready ")
+	})
 	fleetURL, token := fleetPage(t, base, h)
 	client := &http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute}}
 	t.Cleanup(client.CloseIdleConnections)
@@ -189,6 +203,9 @@ func TestTheStoppingBoardFinishesWhatItAccepted(t *testing.T) {
 	} else if b, err := os.ReadFile(saved[0]); err != nil || string(b) != content {
 		t.Errorf("the saved upload holds %d of %d bytes, %v", len(b), len(content), err)
 	}
+	if sidecarSaid("stdin closed") {
+		t.Error("the sidecar stopped before the accepted requests finished")
+	}
 	finishTyping()
 	if got := <-message; got.err != nil || got.status != http.StatusOK {
 		t.Errorf("message = %d %q, %v", got.status, got.body, got.err)
@@ -201,6 +218,9 @@ func TestTheStoppingBoardFinishesWhatItAccepted(t *testing.T) {
 	}
 	if sent := rt.prompts(); len(slices.DeleteFunc(sent, func(s string) bool { return s != text })) != 1 {
 		t.Errorf("the supervisor got %q", rt.prompts())
+	}
+	if !sidecarSaid("stdin closed") {
+		t.Error("the stop did not close the sidecar's stdin")
 	}
 	has(t, "show", h.ok("supervisor", "show"), "pending: 0")
 }
