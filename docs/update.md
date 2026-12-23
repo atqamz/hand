@@ -69,7 +69,7 @@ A restore changes only the host's database. A [runner](vocabulary.md#runner) kee
 - For an attempt that the restored database holds as live and that has ended on the runner, or that the runner never had, run `hand attempt stop aN` on the host: the runner reports the end again, or `interrupted` when it has no record of the attempt. `hand attempt clean aN` records a clean that the database lost.
 - A worker started after the backup is not in the restored database. Stop it on the runner with `hand --home <SECONDHAND_HOME>/runner/<fleet id>/home attempt stop aN`.
 - A report that the host took from the runner after the backup is gone from the host, and the runner does not send it again.
-- A new attempt can get a number that the runner has already used. The runner refuses it and the attempt is `failed`: start the task again, which takes the next number. Nothing from the old attempt of that number reaches the new one: the host rejects what the runner still sends about it (`runner.rejected`), and `hand attempt stop aN` and `hand attempt clean aN` on the host leave its worker, worktree and scratch folder alone. The old attempt stays on the runner, and while its worker runs, the same task cannot start there. To remove it, run `hand --home <SECONDHAND_HOME>/runner/<fleet id>/home attempt stop aN` if the worker still runs, then the same with `attempt clean aN`.
+- A new attempt can get a number that the runner has already used. The runner refuses it and the attempt is `failed`: start the task again, and repeat until the number is free, because each start takes the next number and the runner refuses each one that it has used. Nothing from the old attempt of that number reaches the new one: the host rejects what the runner still sends about it (`runner.rejected`), and `hand attempt stop aN` and `hand attempt clean aN` on the host leave its worker, worktree and scratch folder alone. The old attempt stays on the runner, and while its worker runs, the same task cannot start there. To remove it, run `hand --home <SECONDHAND_HOME>/runner/<fleet id>/home attempt stop aN` if the worker still runs, then the same with `attempt clean aN`.
 - A backup from before the runner was paired does not know the runner: pair it again.
 
 ## Schema 29: former titles of a task
@@ -131,6 +131,10 @@ Schema 42 adds one index, `event_task` on `event(task_id)`, so the views of a ta
 ## Schema 43: a runner's cache
 
 Schema 43 adds five tables in `runner_cache.sql`: `cache`, `cache_attempt`, `outbox`, `order_done` and `start_order`, what `hand runner run` keeps in the cache database of a joined fleet (see [Runner](vocabulary.md#runner)). They stay empty in every other fleet. No other row changes. The migration is instant. A `hand` older than this refuses a database migrated to it (`newer than this hand (42)`), and going back needs a restored backup (see [Restore a backup](update.md#restore-a-backup)).
+
+## Runner orders name their start
+
+A `stop` or `clean` order, and each item a runner sends about an attempt, names the `attempt.start` order of that attempt, and the result of an order names the order (see [Runner routes](api.md#runner-routes)). Before you update a host and its runner to this build, wait until `queued` in `hand runner status` on the runner and `orders` in `hand runner list` on the host are 0. What an older build had queued names no start: an unsent item is rejected (`runner.rejected` on the host), and a held `stop` or `clean` is not run and fails with `order.failed`. A held `start`, `send` or `read` still runs. After the update, give the `stop` or `clean` again, run `hand attempt stop aN` on the host for an attempt that ended meanwhile, and read an undelivered report on the runner with `hand --home <SECONDHAND_HOME>/runner/<fleet id>/home report list`.
 
 ## Updating from before 0.15.0
 

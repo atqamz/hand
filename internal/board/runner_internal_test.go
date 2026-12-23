@@ -251,12 +251,18 @@ func TestAnOrderResultIsKeptAndARepeatReturnsTheFirstAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/api/v1/runner/orders/" + state.OrderRef(o.ID) + "/result"
-	first := rig.call("POST", path, `{"result":{"ok":true,"n":1}}`, cookie)
+	given := `{"created_at":"` + o.CreatedAt + `",`
+	for _, body := range []string{`{"result":{}}`, `{"created_at":"2000-01-01T00:00:00Z","result":{}}`} {
+		if got := errCode(t, rig.call("POST", path, body, cookie), http.StatusNotFound); got != "not_found" {
+			t.Fatalf("body %s = %q", body, got)
+		}
+	}
+	first := rig.call("POST", path, given+`"result":{"ok":true,"n":1}}`, cookie)
 	var env struct{ Data APIRunnerResult }
 	if err := json.Unmarshal(first.Body.Bytes(), &env); err != nil || first.Code != 200 || !env.Data.Recorded || string(env.Data.Result) != `{"ok":true,"n":1}` {
 		t.Fatalf("first = %d %s", first.Code, first.Body)
 	}
-	again := rig.call("POST", path, `{"result":{"ok":false,"n":2}}`, cookie)
+	again := rig.call("POST", path, given+`"result":{"ok":false,"n":2}}`, cookie)
 	env = struct{ Data APIRunnerResult }{}
 	if err := json.Unmarshal(again.Body.Bytes(), &env); err != nil || again.Code != 200 || env.Data.Recorded || string(env.Data.Result) != `{"ok":true,"n":1}` {
 		t.Fatalf("repeat = %d %s", again.Code, again.Body)
@@ -264,7 +270,7 @@ func TestAnOrderResultIsKeptAndARepeatReturnsTheFirstAnswer(t *testing.T) {
 	if n := countEvents(t, rig.st, "runner.answered"); n != 1 {
 		t.Fatalf("runner.answered events = %d, want 1", n)
 	}
-	if got := errCode(t, rig.call("POST", path, `{"result":{}}`, other), http.StatusNotFound); got != "not_found" {
+	if got := errCode(t, rig.call("POST", path, given+`"result":{}}`, other), http.StatusNotFound); got != "not_found" {
 		t.Fatalf("another runner's order = %q", got)
 	}
 	for _, bad := range []string{`{}`, `{"result":[1]}`, `{"result":null}`, `{"result":{},"x":1}`, `[]`} {

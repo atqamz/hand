@@ -196,7 +196,7 @@ func (c *runnerCache) Order(ctx context.Context, o runnerpkg.OrderGiven) (result
 func fitAnswer(a runnerpkg.Answer) ([]byte, error) {
 	for {
 		b, err := json.Marshal(a)
-		if err != nil || len(b) <= state.MaxOrderAnswer-len(`{"result":}`) {
+		if err != nil || len(b) <= state.MaxOrderAnswer-len(`{"created_at":"2006-01-02T15:04:05.999999999Z","result":}`) {
 			return b, err
 		}
 		long := &a.Output
@@ -265,6 +265,9 @@ func (c *runnerCache) execute(ctx context.Context, given runnerpkg.OrderGiven) (
 func (c *runnerCache) endedAgain(ctx context.Context, r *runner, kind string, o runnerpkg.AttemptOrder) ([]state.RunnerItem, error) {
 	if kind != "attempt.stop" && kind != "attempt.clean" {
 		return nil, nil
+	}
+	if o.StartCreatedAt == "" {
+		return nil, fmt.Errorf("%w: an older hand gave this order, so it was not run; give it again", state.ErrConflict)
 	}
 	st, err := r.store()
 	if err != nil {
@@ -386,6 +389,16 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 	remote, err := g.Git(ctx, "remote", "get-url", "origin")
 	if have := runnerpkg.Origin(remote); err != nil || have == "" || have != o.Origin {
 		return fmt.Errorf("%w: the origin of project %s here is %q and on the host %q; they must be the same repository", state.ErrConflict, project.Name, have, o.Origin)
+	}
+	live, err := st.LiveAttempts(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range live {
+		if a.TaskID == o.Task {
+			ref := state.AttemptRef(a.ID)
+			return fmt.Errorf("%w: task %s already has live attempt %s on this runner; run `hand --home %s attempt stop %s` there", state.ErrConflict, state.TaskRef(o.Task), ref, toon.ShellQuote(c.home), ref)
+		}
 	}
 	if err := st.PutTask(ctx, state.Task{ID: o.Task, Project: project.Name, Title: o.Title, Goal: o.Goal}); err != nil {
 		return err
@@ -635,7 +648,7 @@ func cmdRunnerStatus(r *runner, args []string) error {
 	d.Rows("fleets", []string{"fleet", "fleet_name", "runner", "host", "serving", "queued", "link", "since", "error"}, fleets)
 	d.Rows("projects", []string{"fleet", "name", "repo"}, projects)
 	d.Rows("attempts", []string{"fleet", "attempt", "status", "harness"}, attempts)
-	if len(projects) == 0 {
+	if len(projects) == 0 && !slices.ContainsFunc(fleets, func(f []string) bool { return f[len(f)-1] != "" }) {
 		help = append(help, "add a checkout the host may use: `hand runner project add NAME PATH`")
 	}
 	d.Help(help...)

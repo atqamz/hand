@@ -114,7 +114,8 @@ type apiRunnerBatchBody struct {
 }
 
 type apiRunnerResultBody struct {
-	Result json.RawMessage `json:"result"`
+	CreatedAt string          `json:"created_at"`
+	Result    json.RawMessage `json:"result"`
 }
 
 func runnerCookieName(id string, https bool) string {
@@ -542,7 +543,7 @@ func (b *Board) apiRunnerResult(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
-	o, first, err := b.st.AnswerOrder(ctx, rs.Runner.ID, id, compact.String())
+	o, first, err := b.st.AnswerOrder(ctx, rs.Runner.ID, id, in.CreatedAt, compact.String())
 	if err != nil {
 		b.apiFailErr(w, err)
 		return

@@ -115,7 +115,7 @@ func (s *Store) Order(ctx context.Context, runnerID, id int64) (Order, error) {
 	return o, err
 }
 
-func (s *Store) AnswerOrder(ctx context.Context, runnerID, id int64, answer string) (Order, bool, error) {
+func (s *Store) AnswerOrder(ctx context.Context, runnerID, id int64, created, answer string) (Order, bool, error) {
 	if len(answer) > MaxOrderAnswer {
 		return Order{}, false, fmt.Errorf("%w: an order answer is under %d bytes", ErrInvalid, MaxOrderAnswer)
 	}
@@ -124,7 +124,7 @@ func (s *Store) AnswerOrder(ctx context.Context, runnerID, id int64, answer stri
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		first = false
 		var err error
-		if o, err = scanOrder(tx.QueryRow(orderSelect+` WHERE id = ? AND runner = ?`, id, runnerID)); errors.Is(err, sql.ErrNoRows) {
+		if o, err = scanOrder(tx.QueryRow(orderSelect+` WHERE id = ? AND runner = ? AND created_at = ?`, id, runnerID, created)); errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: order %s", ErrNotFound, OrderRef(id))
 		} else if err != nil {
 			return err

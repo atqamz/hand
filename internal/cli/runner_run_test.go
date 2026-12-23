@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -347,6 +348,7 @@ func TestARunnerKeepsAnOrderAndItsItemsTogetherAndSurvivesARestoredHost(t *testi
 
 	host(`INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, pid, start_marker, created_at, runner_id)
 		SELECT 9, task_id, harness, model, effort, argv, '', '', 'running', 0, '', created_at, runner_id FROM attempt WHERE id = 1`)
+	host(`INSERT INTO runner_order(runner, kind, body, created_at, answered_at, answer) SELECT runner_id, 'attempt.start', '{"attempt":9}', created_at, created_at, '{}' FROM attempt WHERE id = 9`)
 	h.ok("attempt", "stop", "a9")
 	shows("a9", "status: interrupted")
 
@@ -438,13 +440,17 @@ func TestARefusedStartIsNotTouchedByTheOldAttemptOfThatNumber(t *testing.T) {
 		}
 	}
 
+	out, errOut, _ := h.run(p.start...)
+	if said := out + errOut; !strings.Contains(said, "task t1 already has live attempt a1 on this runner") || !strings.Contains(said, "attempt stop a1` there") {
+		t.Fatalf("a start of a task that is live on the runner: %q\n%s", said, log())
+	}
 	report(worktree, "older news")
 	m.ok("--home", home, "attempt", "stop", "a1")
 	m.ok("--home", home, "attempt", "clean", "a1")
 	if _, err := os.Stat(worktree); !os.IsNotExist(err) {
 		t.Fatalf("the old worktree cannot be removed on the runner: %v", err)
 	}
-	if out := h.ok(p.start...); !strings.Contains(out, "attempt: a2") || !strings.Contains(out, "status: running") {
+	if out := h.ok(p.start...); !strings.Contains(out, "attempt: a3") || !strings.Contains(out, "status: running") {
 		t.Fatalf("the next start = %q\n%s", out, log())
 	}
 	report(p.machine.rt.lastCreate().CWD, "new news")
@@ -452,6 +458,118 @@ func TestARefusedStartIsNotTouchedByTheOldAttemptOfThatNumber(t *testing.T) {
 	eventually(t, func() bool { return strings.Contains(h.ok("report", "list"), "new news") })
 	if list := h.ok("report", "list"); strings.Contains(list, "old") {
 		t.Fatalf("a report of the old worker reached the host: %q\n%s", list, log())
+	}
+}
+
+func TestAStopOrACleanOfAnOlderHandFailsAndIsNotRun(t *testing.T) {
+	p := joinRunner(t)
+	h, m := p.host.h, p.machine.h
+	log := startRunner(t, m)
+	eventually(t, func() bool { return strings.Contains(h.ok("runner", "list"), "laptop,connected") })
+	m.ok("runner", "project", "add", "app", p.checkout)
+	h.ok(p.start...)
+	worktree := p.machine.rt.lastCreate().CWD
+	d, err := sql.Open("sqlite", filepath.Join(h.home, "hand.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	held := func(verb string) string {
+		t.Helper()
+		p.proxy.cut(true)
+		answer := make(chan string, 1)
+		go func() {
+			out, errOut, _ := h.run("attempt", verb, "a1")
+			answer <- out + errOut
+		}()
+		eventually(t, func() bool {
+			res, err := d.Exec(`UPDATE runner_order SET body = json_remove(body, '$.start_created_at') WHERE kind = ? AND answered_at = ''`, "attempt."+verb)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, _ := res.RowsAffected()
+			return n == 1
+		})
+		p.proxy.cut(false)
+		return <-answer
+	}
+	const refused = "an older hand gave this order, so it was not run"
+
+	if out := held("stop"); !strings.Contains(out, refused) {
+		t.Fatalf("a held stop without the value: %q\n%s", out, log())
+	}
+	if show := h.ok("attempt", "show", "a1"); !strings.Contains(show, "status: running") {
+		t.Fatalf("a1 = %q\n%s", show, log())
+	}
+	h.ok("attempt", "stop", "a1")
+	if out := held("clean"); !strings.Contains(out, refused) {
+		t.Fatalf("a held clean without the value: %q\n%s", out, log())
+	}
+	if _, err := os.Stat(worktree); err != nil {
+		t.Fatalf("a held clean without the value removed the worktree: %v", err)
+	}
+	var failed int
+	if err := d.QueryRow(`SELECT count(*) FROM event WHERE kind = 'order.failed'`).Scan(&failed); err != nil || failed != 2 {
+		t.Fatalf("order.failed events = %d, %v\n%s", failed, err, log())
+	}
+	h.ok("attempt", "clean", "a1")
+}
+
+func TestTheResultOfAnOldOrderDoesNotAnswerANewOrderOfItsNumber(t *testing.T) {
+	p := joinRunner(t)
+	h, m := p.host.h, p.machine.h
+	log := startRunner(t, m)
+	eventually(t, func() bool { return strings.Contains(h.ok("runner", "list"), "laptop,connected") })
+	m.ok("runner", "project", "add", "app", p.checkout)
+	d, err := sql.Open("sqlite", filepath.Join(h.home, "hand.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	orders := func() (n int) {
+		if err := d.QueryRow(`SELECT count(*) FROM runner_order`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	give := func() <-chan string {
+		answer := make(chan string, 1)
+		before := orders()
+		go func() {
+			out, errOut, _ := h.run(p.start...)
+			answer <- out + errOut
+		}()
+		eventually(t, func() bool { return orders() > before })
+		return answer
+	}
+	var inStart atomic.Bool
+	release := make(chan struct{})
+	free := sync.OnceFunc(func() { close(release) })
+	defer free()
+	p.machine.rt.onCreate = func(createCall) {
+		if inStart.CompareAndSwap(false, true) {
+			<-release
+		}
+	}
+
+	old := give()
+	eventually(t, inStart.Load)
+	p.proxy.cut(true)
+	h.advance(10 * time.Second)
+	for _, query := range []string{`DELETE FROM attempt`, `DELETE FROM runner_order`, `UPDATE sqlite_sequence SET seq = 0 WHERE name = 'runner_order'`} {
+		if _, err := d.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	started := give()
+	p.proxy.cut(false)
+	free()
+	if out := <-started; !strings.Contains(out, "already has another attempt a1") {
+		t.Fatalf("the new order of the same number did not reach the runner: %q\n%s", out, log())
+	}
+	<-old
+	if said := log(); !strings.Contains(said, "no longer knows order o1") {
+		t.Fatalf("the result of the old order was not refused:\n%s", said)
 	}
 }
 
@@ -472,6 +590,9 @@ func TestRunnerStatusShowsARefusedCacheInItsRowAndGoesOn(t *testing.T) {
 	putPin(t, pinned, "99.0.0", state.SchemaVersion)
 
 	out := h.ok("runner", "status")
+	if strings.Contains(out, "add a checkout") {
+		t.Fatalf("the projects of a cache that cannot be read are unknown, not missing: %q", out)
+	}
 	rows := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
 		id, rest, _ := strings.Cut(strings.TrimSpace(line), ",")

@@ -77,8 +77,8 @@ func TestARunnerRunsAnOrderOnceAndNeverAStaleOrInterruptedSend(t *testing.T) {
 		{6, "attempt.start", `{"attempt":3,"task":1,"project":"app"}`, "given 25 hours ago", old},
 		{7, "attempt.send", `{"attempt":9,"text":"go"}`, "given 25 hours ago", old},
 		{8, "attempt.send", `{"attempt":9,"text":"go"}`, "luvus not found", day},
-		{9, "attempt.stop", `{"attempt":9}`, "no record of the attempt", old},
-		{10, "attempt.clean", `{"attempt":9,"discard":true}`, "cleaned: a9", old},
+		{9, "attempt.stop", `{"attempt":9,"start_created_at":"then"}`, "no record of the attempt", old},
+		{10, "attempt.clean", `{"attempt":9,"discard":true,"start_created_at":"then"}`, "cleaned: a9", old},
 	} {
 		given := runnerpkg.OrderGiven{ID: o.id, Created: "then", Kind: o.kind, Body: []byte(o.body), Age: o.age}
 		first, err := c.Order(ctx, given)
@@ -102,6 +102,9 @@ func TestARunnerRunsAnOrderOnceAndNeverAStaleOrInterruptedSend(t *testing.T) {
 		if err := st.PutTask(ctx, state.Task{ID: 1, Project: "app", Title: "Fix login"}); err != nil {
 			return err
 		}
+		if _, err := st.ClaimStart(ctx, 5, "then"); err != nil {
+			return err
+		}
 		if _, err := st.AddAttempt(ctx, state.AttemptSpec{ID: 5, TaskID: 1, Harness: "claude", Argv: []string{"claude"}}, t.TempDir()); err != nil {
 			return err
 		}
@@ -110,7 +113,7 @@ func TestARunnerRunsAnOrderOnceAndNeverAStaleOrInterruptedSend(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	refused, err := c.Order(ctx, runnerpkg.OrderGiven{ID: 11, Created: "then", Kind: "attempt.clean", Body: []byte(`{"attempt":5,"discard":true}`), Age: old})
+	refused, err := c.Order(ctx, runnerpkg.OrderGiven{ID: 11, Created: "then", Kind: "attempt.clean", Body: []byte(`{"attempt":5,"discard":true,"start_created_at":"then"}`), Age: old})
 	if err != nil || !strings.Contains(string(refused), "given 25 hours ago") {
 		t.Fatalf("a stale clean that discards = %s, %v", refused, err)
 	}
@@ -123,12 +126,16 @@ func TestARunnerRunsAnOrderOnceAndNeverAStaleOrInterruptedSend(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, screen := range []string{strings.Repeat("é", state.MaxOrderAnswer), strings.Repeat("a", state.MaxOrderAnswer-25)} {
+	least, err := json.Marshal(runnerpkg.Answer{Output: "last line"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, screen := range []string{strings.Repeat("é", state.MaxOrderAnswer), strings.Repeat("a", state.MaxOrderAnswer-25), strings.Repeat("a", state.MaxOrderAnswer-len(`{"result":}`)-len(least))} {
 		long, err := fitAnswer(runnerpkg.Answer{Output: screen + "last line"})
 		if err != nil || !strings.Contains(string(long), "last line") || strings.Contains(string(long), `\ufffd`) {
 			t.Fatalf("answer of a long screen = %d bytes, %v", len(long), err)
 		}
-		sent, err := json.Marshal(map[string]json.RawMessage{"result": long})
+		sent, err := json.Marshal(map[string]any{"created_at": "2006-01-02T15:04:05.999999999Z", "result": json.RawMessage(long)})
 		if err != nil || len(sent) > state.MaxOrderAnswer {
 			t.Fatalf("the request with a long answer = %d bytes, over the host's limit, %v", len(sent), err)
 		}
