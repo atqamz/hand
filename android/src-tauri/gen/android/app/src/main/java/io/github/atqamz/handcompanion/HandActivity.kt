@@ -509,6 +509,7 @@ class HandActivity : ComponentActivity() {
           model::render,
           toggle = model::toggleRendered,
           gone = model::viewGone,
+          leave = model::release,
           video = { playing, modifier -> VideoSurface(playing, model::surface, modifier) },
           html = { page, gone, modifier -> HtmlPreview(page, gone, modifier) }
         )

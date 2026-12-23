@@ -22,6 +22,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - The task screen has no Plan section: a plan is now a delivered file of its task.
 - Fixed: the search page shows its messages. Before a search, with no match and for a fleet that is no longer paired, it was blank. A search closes the keyboard, a message stays in reach on a phone on its side, and TalkBack is told when there is no match, the search failed or the fleet is no longer paired.
 - Fixed: a file that cannot be shown says why and what to do: the Board cannot be reached, the file is gone, it cannot be decoded or it is too large. A damaged picture no longer reads as too large.
+- Fixed: a video reads ahead so that it does not wait for each block, shows Loading… while it waits, and when the file stops coming says why, keeps the place and offers Retry. The place is also kept when the phone is turned, and leaving a page stops its audio or video.
 
 ## 0.1.0
 

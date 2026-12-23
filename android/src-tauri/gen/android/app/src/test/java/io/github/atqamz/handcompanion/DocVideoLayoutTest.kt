@@ -61,6 +61,64 @@ class DocVideoLayoutTest {
     assertEquals("", wrong.joinToString("\n"))
   }
 
+  @Test
+  fun theScreenTellsItsPlayerWhenItLeaves() {
+    var left = 0
+    paparazzi.snapshot {
+      HandTheme(false) {
+        DocScreen(
+          "f000000000007",
+          "reports/t12/note.m4a",
+          DocState(node = DocNode("reports/t12/note.m4a", "note.m4a", "audio", false, 48_000), audio = Playback(true), loading = false),
+          {},
+          {},
+          {},
+          {},
+          {},
+          DocTools(leave = { left++ })
+        )
+      }
+    }
+    assertEquals(1, left)
+  }
+
+  @Test
+  fun theVideoControlsSayWhatTheyAreAndWhatTheyWaitFor() {
+    fun drawn(audio: Playback, check: (Taps) -> Unit) {
+      lateinit var view: View
+      frames.onFrame = { check(Taps(view)) }
+      paparazzi.snapshot {
+        view = LocalView.current
+        HandTheme(false) {
+          DocScreen(
+            "f000000000007",
+            "reports/t12/run.mp4",
+            DocState(node = DocNode("reports/t12/run.mp4", "run.mp4", "video", false, 18_400_000), audio = audio, loading = false),
+            {},
+            {},
+            {},
+            {},
+            {}
+          )
+        }
+      }
+    }
+    var labels = emptyList<String>()
+    var bar = 0f
+    drawn(Playback(false, 41_000, 95_000)) {
+      labels = it.labels()
+      bar = it.slider().height
+    }
+    assertTrue("$labels", "0:41 of 1:35" in labels)
+    assertTrue("$labels", "Position" in labels)
+    assertTrue("$labels", "Loading…" !in labels)
+    assertTrue("the slider is $bar px high", bar >= 48 * usualPhone.density.dpiValue / 160f)
+    drawn(Playback(true, 41_000, 95_000, loading = true)) { labels = it.labels() }
+    assertTrue("$labels", "Loading…" in labels && "Pause" in labels)
+    drawn(Playback(false, 41_000, 95_000, "The video stopped.", retry = true)) { labels = it.labels() }
+    assertTrue("$labels", "Retry" in labels && "Play" !in labels)
+  }
+
   private fun faults(width: Int, height: Int, error: String?): List<String> {
     val state =
       DocState(
