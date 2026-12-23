@@ -126,7 +126,7 @@ func TestWatchReportsAFirstTurnThatNeverStarts(t *testing.T) {
 			if got := len(fx.rt.keysSent()); got != keys {
 				t.Fatalf("keys pressed by the watcher: %q", fx.rt.keysSent()[keys:])
 			}
-			fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = "", "working" })
+			fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = "> ", "working" })
 			eventually(t, func() bool { return kindCount(t, fx.h, "attempt.working") == 1 })
 			lacks(t, "show after the turn started", fx.h.ok("attempt", "show", "a1"), "first_turn")
 		})
@@ -265,6 +265,7 @@ func TestAFirstTurnBlockDoesNotHideWhatFollows(t *testing.T) {
 			defer func() { stop() }()
 			fx.h.advance(5 * time.Minute)
 			blockedAfter(t, fx, 1)
+			eventually(t, func() bool { return len(alertRows(t, fx)) == 1 })
 			follow(t, fx, func() {
 				stop()
 				stop = startWatch(t, fx, "--every", "20ms")
