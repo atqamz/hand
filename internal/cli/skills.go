@@ -3,8 +3,10 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -131,7 +133,16 @@ func (r *runner) fleetProject(name string) (fleet.Skills, error) {
 	if err != nil {
 		return fleet.Skills{}, err
 	}
-	return r.projectSkills(p.Repo)
+	s, err := r.projectSkills(p.Repo)
+	if err != nil {
+		return fleet.Skills{}, err
+	}
+	g, err := repoGit(r.ctx(), st, p)
+	if err != nil {
+		return fleet.Skills{}, err
+	}
+	r.guards = []gitcfg.Repo{g}
+	return s, nil
 }
 
 func (r *runner) projectSkills(base string) (fleet.Skills, error) {
@@ -150,7 +161,12 @@ func (r *runner) checkoutSkills() (fleet.Skills, error) {
 	if out, err := gitcfg.Toplevel(r.ctx(), wd); err == nil {
 		top := filepath.FromSlash(strings.TrimSpace(out))
 		if rel, err := filepath.Rel(top, r.home); r.home == "" || err != nil || strings.HasPrefix(rel, "..") {
-			return r.projectSkills(top)
+			s, err := r.projectSkills(top)
+			if err != nil {
+				return fleet.Skills{}, err
+			}
+			r.guards, err = r.checkoutGuards(top, wd)
+			return s, err
 		}
 	}
 	if r.needHome() != nil {
@@ -172,11 +188,120 @@ func (r *runner) checkoutSkills() (fleet.Skills, error) {
 	return fleet.Skills{}, fmt.Errorf("%w: the fleet home is not a project checkout; pass --project NAME (%s), --fleet or --user", state.ErrInvalid, strings.Join(names, ", "))
 }
 
+func (r *runner) checkoutGuards(top, wd string) ([]gitcfg.Repo, error) {
+	var repos []string
+	for _, dir := range []string{top, wd} {
+		common, err := gitcfg.CommonDir(r.ctx(), dir)
+		if err != nil {
+			return nil, err
+		}
+		repos = append(repos, common)
+		own, err := gitcfg.Run(r.ctx(), dir, "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			return nil, err
+		}
+		if parent := filepath.Dir(filepath.FromSlash(strings.TrimSpace(own))); filepath.Base(parent) == "worktrees" {
+			repos = append(repos, filepath.Dir(parent))
+		}
+	}
+	var homes []string
+	worktrees := ""
+	if root, err := fleet.LookupRoot(r.env.Getenv); err == nil {
+		if worktrees, err = canonical(filepath.Join(root, "worktrees")); err != nil {
+			return nil, err
+		}
+		if homes, err = fleet.Homes(root); err != nil {
+			return nil, err
+		}
+	}
+	if r.home != "" {
+		homes = append([]string{r.home}, slices.DeleteFunc(homes, func(home string) bool { return sameFile(home, r.home) })...)
+	}
+	var guards []gitcfg.Repo
+	for _, home := range homes {
+		projects, err := recordedProjects(r.ctx(), home)
+		if err != nil && home == r.home && holdsFleet(home) {
+			return nil, cmp.Or(r.needHome(), err)
+		}
+		for _, p := range projects {
+			common, err := gitcfg.CommonDir(r.ctx(), p.Repo)
+			if p.Settings == "" || err != nil || !slices.ContainsFunc(repos, func(repo string) bool { return sameFile(repo, common) }) {
+				continue
+			}
+			g, err := gitcfg.Open(r.ctx(), p.Name, p.Repo, p.Settings)
+			if err != nil {
+				return nil, err
+			}
+			if !sameFile(home, r.home) {
+				g.Home = home
+			}
+			if !sameFile(top, p.Repo) {
+				g = g.In(top)
+			}
+			if err := g.Check(r.ctx()); err != nil {
+				return nil, err
+			}
+			guards = append(guards, g)
+		}
+	}
+	if len(guards) > 0 || worktrees == "" {
+		return guards, nil
+	}
+	for _, dir := range []string{top, wd} {
+		for parent := dir; ; parent = filepath.Dir(parent) {
+			real, err := canonical(parent)
+			if err != nil {
+				return nil, err
+			}
+			if within(real, worktrees) {
+				return nil, fmt.Errorf("%w: %s is in the fleets' worktrees folder, but git reads there a repository that no fleet has a record of; Hand ran nothing. `git -C \"%s\" rev-parse --git-common-dir` names that repository; for the project's own skills pass `--project NAME`", state.ErrInvalid, dir, dir)
+			}
+			if filepath.Dir(parent) == parent {
+				break
+			}
+		}
+	}
+	return nil, nil
+}
+
+func sameFile(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
+func holdsFleet(home string) bool {
+	return slices.ContainsFunc([]string{"hand.db", fleet.HomeFile}, func(name string) bool {
+		_, err := os.Stat(filepath.Join(home, name))
+		return !errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func recordedProjects(ctx context.Context, home string) ([]state.Project, error) {
+	st, err := state.OpenRead(filepath.Join(home, "hand.db"))
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	return st.Projects(ctx)
+}
+
 func (r *runner) refuseDirty(s fleet.Skills, name string) error {
 	if s.Scope != "project" {
 		return nil
 	}
 	rel := path.Join(fleet.SkillRoots[1], "skills", name)
+	if err := refuseNestedRepo(s.Dir(fleet.SkillRoots[1], name), rel); err != nil {
+		return err
+	}
+	for _, g := range r.guards {
+		if err := g.Check(r.ctx()); err != nil {
+			return err
+		}
+	}
 	out, err := gitcfg.Run(r.ctx(), s.Base, "status", "--porcelain", "--", rel)
 	if err != nil {
 		return err
@@ -185,6 +310,20 @@ func (r *runner) refuseDirty(s fleet.Skills, name string) error {
 		return fmt.Errorf("%w: %s has uncommitted changes in git; commit or discard them first", state.ErrConflict, rel)
 	}
 	return nil
+}
+
+func refuseNestedRepo(dir, rel string) error {
+	return filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		case strings.EqualFold(d.Name(), ".git"):
+			return fmt.Errorf("%w: %s holds a git repository or submodule; Hand runs no git inside it, so it cannot tell whether work would be lost; change or delete the folder by hand", state.ErrConflict, rel)
+		}
+		return nil
+	})
 }
 
 func isURL(s string) bool {

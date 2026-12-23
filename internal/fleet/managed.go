@@ -268,6 +268,8 @@ func Copy(src, dst string) error {
 		switch {
 		case d.IsDir() && d.Name() == ".git" && rel != ".":
 			return filepath.SkipDir
+		case d.Name() == ".git" && rel != ".":
+			return nil
 		case d.IsDir():
 			return os.MkdirAll(target, 0o755)
 		case !d.Type().IsRegular():
