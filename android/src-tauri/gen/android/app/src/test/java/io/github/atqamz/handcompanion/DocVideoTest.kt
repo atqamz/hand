@@ -147,6 +147,23 @@ class DocVideoTest {
   }
 
   @Test
+  fun aVideoThatCannotBeFetchedNamesItsCauseOnTheFirstAndALaterOpen() = runBlocking {
+    videos.failure = FileFailed(BoardError.Unreachable)
+    val model = model()
+    model.load()
+    assertEquals("The Board could not be reached. Check the host, then Retry.", model.state.value.problem)
+    videos.failure = null
+    model.load()
+    model.release()
+    videos.failure = FileFailed(BoardError.NotFound(null))
+    model.start()
+    assertEquals(
+      "The video could not be played. There is no file at this path now. Go back, or press Play later.",
+      model.state.value.audio!!.error
+    )
+  }
+
+  @Test
   fun leavingTheScreenReleasesThePlayerAndPlayingAgainReopensAtThePosition() = runBlocking {
     val model = model()
     model.load()

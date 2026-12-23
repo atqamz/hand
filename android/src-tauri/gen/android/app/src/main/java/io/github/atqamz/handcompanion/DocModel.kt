@@ -65,7 +65,7 @@ data class DocFind(
 
 data class DocJump(val line: Int, val id: Int)
 
-data class DocNotice(val title: String, val detail: String)
+data class DocNotice(val title: String, val detail: String, val retry: Boolean = false)
 
 data class Playback(
   val playing: Boolean = false,
@@ -203,6 +203,23 @@ private fun DocState.focus(at: Int): DocState {
   return copy(find = find.copy(at = at), jump = DocJump(find.hits[at], (jump?.id ?: 0) + 1))
 }
 
+private fun fileProblem(error: BoardError, again: String = "Retry"): String =
+  when (error) {
+    BoardError.TimedOut,
+    BoardError.Lost,
+    BoardError.Unreachable,
+    BoardError.BoardNotRunning,
+    BoardError.NoHost,
+    BoardError.Busy -> "${historyProblem(error)} Check the host, then $again."
+    BoardError.TooLarge -> "It is too large to read here. Open it on the host."
+    is BoardError.NotFound -> "There is no file at this path now. Go back, or $again later."
+    else -> historyProblem(error)
+  }
+
+private fun unread(node: DocNode, error: BoardError) =
+  if (error == BoardError.Unpaired) DocState(node = node, unpaired = true)
+  else DocState(node = node, problem = fileProblem(error))
+
 private fun docLines(window: DocWindow): List<String> {
   val cuts = window.cut.associate { it.line to it.bytes }
   return window.lines.mapIndexed { index, line ->
@@ -272,22 +289,26 @@ class DocModel(
     try {
       val node = client.doc(path, page).data
       val shown =
-        when {
-          node.kind == "folder" -> DocState(node = node)
-          node.kind == "markdown" -> {
-            val source = client.docRaw(path)
-            DocState(node = node, blocks = markdown(source), source = source)
+        try {
+          when {
+            node.kind == "folder" -> DocState(node = node)
+            node.kind == "markdown" -> {
+              val source = client.docRaw(path)
+              DocState(node = node, blocks = markdown(source), source = source)
+            }
+            node.text && node.kind in TEXT_KINDS -> {
+              val window = client.docWindow(path, 1).data
+              DocState(node = node, lines = docLines(window), next = window.next)
+            }
+            node.kind == "image" && node.size <= IMAGE_LIMIT -> image(node)
+            node.kind == "audio" -> audio(node, mine)
+            node.kind == "video" -> video(node, mine)
+            node.kind == "html" -> html(node)
+            node.kind == "pdf" -> pdf(node, mine)
+            else -> DocState(node = node)
           }
-          node.text && node.kind in TEXT_KINDS -> {
-            val window = client.docWindow(path, 1).data
-            DocState(node = node, lines = docLines(window), next = window.next)
-          }
-          node.kind == "image" && node.size <= IMAGE_LIMIT -> image(node)
-          node.kind == "audio" -> audio(node, mine)
-          node.kind == "video" -> video(node, mine)
-          node.kind == "html" -> html(node)
-          node.kind == "pdf" -> pdf(node, mine)
-          else -> DocState(node = node)
+        } catch (error: FileFailed) {
+          unread(node, error.error)
         }
       mutableState.update {
         if (mine == generation.get()) shown.copy(loading = false, wrap = it.wrap) else it
@@ -317,14 +338,22 @@ class DocModel(
   private fun tooLargeNotice(node: DocNode, what: String, limit: Long) =
     DocNotice(
       "This $what is too large to show here.",
-      "${node.kind} · ${docSize(node.size)}. The limit is ${docSize(limit)}."
+      "${node.kind} · ${docSize(node.size)}. The limit is ${docSize(limit)}. Open it on the host."
     )
 
   private suspend fun html(node: DocNode): DocState {
     val window = client.docWindow(path, 1).data
     val source = DocState(node = node, lines = docLines(window), next = window.next)
     if (node.size > HTML_LIMIT) return source.copy(notice = tooLargeNotice(node, "page", HTML_LIMIT))
-    val bytes = withContext(fetch) { files.file(fleetId, "/api/v1/doc/${docRoute(path)}?raw&frame") }
+    val bytes =
+      try {
+        withContext(fetch) { files.file(fleetId, "/api/v1/doc/${docRoute(path)}?raw&frame") }
+      } catch (error: FileFailed) {
+        if (error.error == BoardError.Unpaired) return unread(node, error.error)
+        return source.copy(
+          notice = DocNotice("The preview could not be loaded.", "${fileProblem(error.error)} The source is shown instead.", retry = true)
+        )
+      }
     return when {
       bytes == null || bytes.isEmpty() ->
         source.copy(notice = DocNotice("The preview could not be loaded.", "The source is shown instead."))
@@ -354,7 +383,7 @@ class DocModel(
       } catch (_: IOException) {
         return DocState(
           node = node,
-          notice = DocNotice("This audio can't be played here.", "${node.kind} · ${docSize(node.size)}")
+          notice = DocNotice("This audio can't be played here.", "${node.kind} · ${docSize(node.size)}. Open it on the host.")
         )
       }
     val live = currentCoroutineContext().isActive
@@ -371,8 +400,10 @@ class DocModel(
       } catch (_: Unplayable) {
         return DocState(
           node = node,
-          notice = DocNotice("This video can't be played here.", "${node.kind} · ${docSize(node.size)}")
+          notice = DocNotice("This video can't be played here.", "${node.kind} · ${docSize(node.size)}. Open it on the host.")
         )
+      } catch (error: FileFailed) {
+        return unread(node, error.error)
       } catch (_: IOException) {
         return DocState(node = node, problem = "The video could not be loaded.")
       }
@@ -497,9 +528,12 @@ class DocModel(
       current =
         try {
           opening(AudioPlayer::release, again)
-        } catch (_: IOException) {
+        } catch (failed: IOException) {
+          val cause = (failed as? FileFailed)?.let { " " + fileProblem(it.error, "press Play") }.orEmpty()
           mutableState.update {
-            if (mine == generation.get()) it.copy(audio = it.audio?.copy(playing = false, error = "The $what could not be played.")) else it
+            if (mine != generation.get()) it
+            else if ((failed as? FileFailed)?.error == BoardError.Unpaired) it.copy(unpaired = true)
+            else it.copy(audio = it.audio?.copy(playing = false, error = "The $what could not be played.$cause"))
           }
           return
         }

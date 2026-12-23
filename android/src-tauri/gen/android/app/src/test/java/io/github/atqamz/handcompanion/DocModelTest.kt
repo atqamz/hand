@@ -911,6 +911,30 @@ class DocModelTest {
   }
 
   @Test
+  fun aFileThatCannotBeFetchedNamesItsCauseAndTheNextStep() = runBlocking {
+    val missing = """{"status":404,"body":"{\"error\":{\"code\":\"not_found\"}}"}"""
+    val table =
+      listOf(
+        """{"failure":"unreachable"}""" to "The Board could not be reached. Check the host, then Retry.",
+        """{"failure":"timed_out"}""" to "The Board did not answer in time. Check the host, then Retry.",
+        """{"failure":"too_large"}""" to "It is too large to read here. Open it on the host.",
+        missing to "There is no file at this path now. Go back, or Retry later.",
+        """{"status":403,"body":"{\"error\":{\"code\":\"forbidden\",\"message\":\"this file has more than one hard link\"}}"}""" to
+          "this file has more than one hard link"
+      )
+    for ((answer, words) in table) {
+      val model = model(DocBoard { sized("image", 10, "p.png") }, "reports/p.png", FileSource { _, _ -> fileBytes(answer) })
+      model.load()
+      assertEquals(answer, DocBody.Failed, docBody(model.state.value))
+      assertEquals(answer, words, model.state.value.problem)
+    }
+    val unpaired =
+      model(DocBoard { sized("image", 10, "p.png") }, "reports/p.png", FileSource { _, _ -> fileBytes("""{"failure":"unpaired"}""") })
+    unpaired.load()
+    assertEquals(DocBody.Unpaired, docBody(unpaired.state.value))
+  }
+
+  @Test
   fun anEmptyImageBodyIsCouldNotBeLoaded() = runBlocking {
     val model = model(DocBoard { sized("image", 10, "p.png") }, "reports/p.png", FileSource { _, _ -> ByteArray(0) })
     model.load()

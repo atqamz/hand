@@ -63,9 +63,17 @@ fun sampleSize(width: Int, height: Int, maxPixels: Int = MAX_PIXELS): Int {
   return size
 }
 
+private fun bounds(bytes: ByteArray) =
+  BitmapFactory.Options().apply {
+    inJustDecodeBounds = true
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, this)
+  }
+
+fun tooManyPixels(bytes: ByteArray): Boolean =
+  bounds(bytes).let { it.outWidth.toLong() * it.outHeight > MAX_SOURCE_PIXELS }
+
 fun decodeBounded(bytes: ByteArray): Bitmap? {
-  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+  val bounds = bounds(bytes)
   val width = bounds.outWidth
   val height = bounds.outHeight
   if (width <= 0 || height <= 0 || width.toLong() * height > MAX_SOURCE_PIXELS) return null
@@ -78,7 +86,7 @@ fun interface FileSource {
 }
 
 object CoreFiles : FileSource {
-  override fun file(fleet: String, path: String): ByteArray? = Core.file(fleet, path)
+  override fun file(fleet: String, path: String): ByteArray = fileBytes(Core.file(fleet, path))
 }
 
 class AttachmentLoader(
@@ -109,7 +117,11 @@ class AttachmentLoader(
     return gate.withPermit {
       cache.get(key)
         ?: withContext(io) {
-          source.file(fleet, route())?.takeIf { it.size <= IMAGE_LIMIT }?.let(decode)
+          try {
+            source.file(fleet, route())?.takeIf { it.size <= IMAGE_LIMIT }?.let(decode)
+          } catch (_: FileFailed) {
+            null
+          }
         }?.also { cache.put(key, it) }
     }
   }
