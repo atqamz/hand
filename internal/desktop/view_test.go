@@ -2041,7 +2041,7 @@ func TestTheOverflowButtonIsTheGearAndSaysWhatItHolds(t *testing.T) {
 	if !tt.HasText(desktop.OverflowTip) {
 		t.Errorf("no tooltip on the overflow button in %q", tt.Texts())
 	}
-	if desktop.OverflowTip != "Refresh, models, notifications, shortcuts" || strings.Contains(strings.ToLower(desktop.OverflowTip), "browser") {
+	if desktop.OverflowTip != "Refresh, models, notifications" || strings.Contains(strings.ToLower(desktop.OverflowTip), "browser") {
 		t.Errorf("overflow tip = %q", desktop.OverflowTip)
 	}
 }

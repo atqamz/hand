@@ -69,6 +69,7 @@ type App struct {
 	// Apple marks Apple hardware, where the send key reads ⌘ Enter; the
 	// desktop starts only on Linux, so no shipped window sets it.
 	Apple bool
+	Linux bool
 	// NameTimeout limits each fleet's name lookup; zero means two seconds.
 	NameTimeout time.Duration
 	// Clock schedules the auto-refresh tick; nil uses the wall clock.
@@ -405,7 +406,7 @@ type found struct {
 }
 
 func New(connect func() (ReadModel, error)) *App {
-	return &App{Connect: connect, Context: context.Background(), Zoom: zoomDefault, Apple: runtime.GOOS == "darwin"}
+	return &App{Connect: connect, Context: context.Background(), Zoom: zoomDefault, Apple: runtime.GOOS == "darwin", Linux: runtime.GOOS == "linux"}
 }
 
 func (a *App) Boot() {

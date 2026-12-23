@@ -818,7 +818,7 @@ A message takes attachments, which the board copies into `inbox/` and writes int
 
 ### Shortcut sheet
 
-The list of every keyboard shortcut of the desktop [window](#desktop), grouped by where it works, that `F1` or the line Keyboard shortcuts in the gear menu opens. `Escape` or `F1` closes it. One table in `internal/desktop/keys.go` feeds the sheet, the [composer](#composer)'s send key, the `[` and `]` hint of the document tools, the header tabs' tooltips, the keys that open the pages (Ctrl+1 to Ctrl+6) and the go-to box (Ctrl+K, with Up, Down and Enter inside it; Cmd on Apple hardware), so a shortcut shown in one place is shown in all. The narrow window's navigation sheet shows no keys, because a shortcut does not fire behind a dialog. `?` also opens and closes it, when no text field has focus and only where the keyboard types `?` as Shift with the Slash key, which Linux does not; the sheet names `?` on a Mac only.
+The list of every keyboard shortcut of the desktop [window](#desktop), grouped by where it works, that `F1` or the line Keyboard shortcuts in the gear menu opens. `Escape` or `F1` closes it. One table in `internal/desktop/keys.go` feeds the sheet, the [composer](#composer)'s send key, the `[` and `]` hint of the document tools, the header tabs' tooltips, the keys that open the pages (Ctrl+1 to Ctrl+6) and the go-to box (Ctrl+K, with Up, Down and Enter inside it; Cmd on Apple hardware), so a shortcut shown in one place is shown in all. The narrow window's navigation sheet shows no keys, because a shortcut does not fire behind a dialog. `?` also opens and closes it, when no text field has focus and only where the keyboard types `?` as Shift with the Slash key, which Linux does not; the sheet does not name `?` on Linux.
 
 ### Draft
 

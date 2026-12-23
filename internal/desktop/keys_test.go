@@ -97,7 +97,7 @@ func TestTheSheetListsEveryRowOfTheTable(t *testing.T) {
 	themes(t, func(t *testing.T, dark bool, _ string) {
 		for _, apple := range []bool{false, true} {
 			app := newApp(t, goldenFixture(t))
-			app.Apple = apple
+			app.Apple, app.Linux = apple, false
 			tt := sized(t, app, windowWidth, windowHeight, dark)
 			pressHelp(tt)
 			groups := map[string]bool{}
@@ -378,19 +378,41 @@ func TestACtrlAndASuperTwinSplitByPlatformAndPlainChordsStay(t *testing.T) {
 	}
 }
 
-func TestTheHelpRowNamesF1AndTheQuestionMarkOnAMacOnly(t *testing.T) {
+func TestTheHelpRowsNameTheQuestionMarkExceptOnLinux(t *testing.T) {
+	want := map[string]struct{ linux, others string }{
+		"Show this list":  {"[[F1]]", "[[?] [F1]]"},
+		"Close this list": {"[[F1] [Esc]]", "[[?] [F1] [Esc]]"},
+	}
 	for _, row := range desktop.ShortcutRows() {
-		if row.Does == "Show this list" {
-			if got, want := fmt.Sprint(row.Caps), "[[F1]]"; got != want {
-				t.Errorf("not Apple, the help row shows %s, want %s", got, want)
+		w, ok := want[row.Does]
+		if !ok {
+			continue
+		}
+		delete(want, row.Does)
+		if got := fmt.Sprint(row.LinuxCaps); got != w.linux {
+			t.Errorf("%q on Linux shows %s, want %s", row.Does, got, w.linux)
+		}
+		for _, got := range []string{fmt.Sprint(row.Caps), fmt.Sprint(row.AppleCaps)} {
+			if got != w.others {
+				t.Errorf("%q off Linux shows %s, want %s", row.Does, got, w.others)
 			}
-			if got, want := fmt.Sprint(row.AppleCaps), "[[F1] [?]]"; got != want {
-				t.Errorf("Apple, the help row shows %s, want %s", got, want)
-			}
-			return
 		}
 	}
-	t.Fatal("no help row")
+	if len(want) != 0 {
+		t.Fatalf("no row for %v", want)
+	}
+	for linux, keys := range map[bool]string{true: "F1", false: "? or F1"} {
+		app := newApp(t, goldenFixture(t))
+		app.Apple, app.Linux = false, linux
+		tt := sized(t, app, windowWidth, windowHeight, false)
+		tt.Key(0, ui.KeyF1)
+		tt.Frame()
+		for _, label := range []string{"Show this list: " + keys, "Close this list: " + keys + " or Esc"} {
+			if _, ok := tt.Find(label); !ok {
+				t.Errorf("linux=%v: no row %q", linux, label)
+			}
+		}
+	}
 }
 
 func TestTheSheetScrollsAndStaysInsideAShortWindow(t *testing.T) {

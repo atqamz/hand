@@ -21,7 +21,7 @@ type shortcut struct {
 	Text     string
 	CmdApple bool
 
-	AppleOnly, OtherOnly, Unlisted []chord
+	AppleOnly, OtherOnly, Unlisted, LinuxUnlisted []chord
 }
 
 const (
@@ -38,8 +38,8 @@ const (
 )
 
 var (
-	keyHelp = shortcut{Group: groupAnywhere, Does: "Show this list", Chords: []chord{{0, ui.KeyF1}, {ui.Shift, ui.KeySlash}},
-		AppleOnly: []chord{{ui.Shift, ui.KeySlash}}}
+	keyHelp = shortcut{Group: groupAnywhere, Does: "Show this list", Chords: []chord{{ui.Shift, ui.KeySlash}, {0, ui.KeyF1}},
+		LinuxUnlisted: []chord{{ui.Shift, ui.KeySlash}}}
 	keyCommand   = shortcut{Group: groupAnywhere, Does: "Go to a ref, a title or a document", Chords: []chord{{ui.Cmd, ui.KeyK}}}
 	keyZoomIn    = shortcut{Group: groupAnywhere, Does: "Zoom in", Chords: []chord{{ui.Ctrl, ui.KeyEqual}, {ui.Ctrl | ui.Shift, ui.KeyEqual}}}
 	keyZoomOut   = shortcut{Group: groupAnywhere, Does: "Zoom out", Chords: []chord{{ui.Ctrl, ui.KeyMinus}}}
@@ -81,8 +81,8 @@ var (
 	keyTicketRead = shortcut{Group: groupTickets, Does: "Mark the focused report read", Chords: []chord{{0, ui.KeyA}}}
 	keyTicketOpen = shortcut{Group: groupTickets, Does: "Open or close the focused ticket", Chords: []chord{{0, ui.KeyEnter}}}
 
-	keyHelpClose = shortcut{Group: groupHelp, Does: "Close this list", Chords: []chord{{0, ui.KeyF1}, {ui.Shift, ui.KeySlash}, {0, ui.KeyEscape}},
-		AppleOnly: []chord{{ui.Shift, ui.KeySlash}}}
+	keyHelpClose = shortcut{Group: groupHelp, Does: "Close this list", Chords: []chord{{ui.Shift, ui.KeySlash}, {0, ui.KeyF1}, {0, ui.KeyEscape}},
+		LinuxUnlisted: []chord{{ui.Shift, ui.KeySlash}}}
 )
 
 var shortcuts = []shortcut{
@@ -210,6 +210,13 @@ func (s shortcut) shown(apple bool) []chord {
 	return out
 }
 
+func (s shortcut) listed(linux bool) shortcut {
+	if linux {
+		s.Unlisted = slices.Concat(s.Unlisted, s.LinuxUnlisted)
+	}
+	return s
+}
+
 func (s shortcut) caps(apple bool) [][]string {
 	if s.Text != "" {
 		return [][]string{{s.Text}}
@@ -271,6 +278,7 @@ func (a *App) keysSheet(c *ui.Context, k kit.Colors) {
 const keysWidth = 520
 
 func (a *App) shortcutRow(c *ui.Context, k kit.Colors, s shortcut) {
+	s = s.listed(a.Linux)
 	ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Label(s.Does + ": " + s.label(a.Apple)).Children(func() {
 		ui.Row(c).Gap(kit.Space6).AlignItems(ui.Center).Width(keyColumn).Shrink(0).Children(func() {
 			for i, caps := range s.caps(a.Apple) {
