@@ -485,14 +485,20 @@ class ChatModel(
     pending = false
     restoreDraft()
     try {
+      val since = bus.stream(fleet)
       load()
-      if (mutableState.value.unpaired || mutableState.value.refused != null) return
+      if (ended()) return
       val supported = eventsSupported()
       if (mutableState.value.unpaired) return
       coroutineScope {
         launch { tick() }
         launch { saveDrafts() }
-        if (!supported) poll() else bus.events.filter { it.fleet == fleet }.collect(::reduce)
+        if (!supported) {
+          poll()
+        } else {
+          launch { bus.recover(fleet, since, pollMillis, ::ended, ::load) }
+          bus.events.filter { it.fleet == fleet }.collect(::reduce)
+        }
       }
     } finally {
       flushDraft()
@@ -792,6 +798,8 @@ class ChatModel(
     }
   }
 
+  private fun ended() = mutableState.value.unpaired || mutableState.value.refused != null
+
   private suspend fun tick() {
     while (true) {
       delay(1_000)
@@ -805,10 +813,9 @@ class ChatModel(
       try {
         client.features()
       } catch (error: BoardError) {
-        if (error == BoardError.Unpaired) {
-          mutableState.update { it.copy(unpaired = true, loading = false) }
-        }
-        emptySet()
+        if (error != BoardError.Unpaired) return true
+        mutableState.update { it.copy(unpaired = true, loading = false) }
+        return false
       }
     if ("history" in features) mutableState.update { it.copy(history = true) }
     val events = "events" in features
@@ -821,11 +828,11 @@ class ChatModel(
       pending = false
       lock.withLock {
         try {
-          apply(client.readSince("timeline", cursor, TimelineData.serializer()))
+          readAfter(cursor)
         } catch (_: BoardError.BadCursor) {
           cursor = null
           try {
-            apply(client.readSince("timeline", null, TimelineData.serializer()))
+            readAfter(null)
           } catch (error: BoardError) {
             failed(error)
           }
@@ -834,6 +841,12 @@ class ChatModel(
         }
       }
     } while (pending)
+  }
+
+  private suspend fun readAfter(from: String?) {
+    val shown = mutableState.value.page
+    val poll = client.readSince("timeline", from, TimelineData.serializer())
+    if (mutableState.value.page === shown) apply(poll)
   }
 
   private fun apply(poll: Poll<TimelineData>) {
