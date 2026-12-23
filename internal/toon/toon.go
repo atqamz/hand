@@ -79,7 +79,7 @@ func (d *Doc) ReplaceHints(old, new string) {
 			for j, item := range b.items {
 				d.blocks[i].items[j] = strings.ReplaceAll(item, old, new)
 			}
-		case b.kind == blockField && strings.HasSuffix(b.name, "_more"):
+		case b.kind == blockField && (strings.HasSuffix(b.name, "_more") || b.name == "offers"):
 			d.blocks[i].value = strings.ReplaceAll(b.value, old, new)
 		}
 	}
