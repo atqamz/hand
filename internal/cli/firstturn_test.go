@@ -224,6 +224,27 @@ func TestAFirstTurnThatStartedIsNotReported(t *testing.T) {
 	}
 }
 
+func TestAFirstTurnLimitCountsFromTheLastKeys(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = firstTurnScreen(), "idle" })
+	fx.start()
+	stop := startWatch(t, fx, "--every", "20ms")
+	defer func() { stop() }()
+	for _, wait := range []time.Duration{time.Minute, 3 * time.Minute} {
+		fx.h.advance(wait)
+		fx.h.ok("attempt", "keys", "--revision", "0", "a1", "enter")
+	}
+	for _, wait := range []time.Duration{2 * time.Minute, 3*time.Minute - time.Second} {
+		fx.h.advance(wait)
+		ticks(t, fx)
+		if n := kindCount(t, fx.h, "attempt.blocked"); n != 0 {
+			t.Fatalf("blocked %d times within 5 minutes of the last keys", n)
+		}
+	}
+	fx.h.advance(time.Second)
+	eventually(t, func() bool { return kindCount(t, fx.h, "attempt.blocked") == 1 })
+}
+
 func TestAFirstTurnBlockDoesNotHideWhatFollows(t *testing.T) {
 	blockedAfter := func(t *testing.T, fx *attemptFixture, n int) {
 		t.Helper()

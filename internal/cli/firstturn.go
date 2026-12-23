@@ -103,6 +103,11 @@ func (w *watcher) firstTurns(ctx context.Context, c luvus.Client, caps luvus.Cap
 		if !w.overdue(since) {
 			continue
 		}
+		if input, err := w.st.LastInput(ctx, a.ID); err != nil {
+			return err
+		} else if !input.IsZero() && !w.overdue(input) {
+			continue
+		}
 		ref := state.AttemptRef(a.ID)
 		detail := state.FirstTurnNote(w.r.env.command() + " attempt read " + ref)
 		err = w.st.NoteAttempt(ctx, a.ID, "blocked", detail)
