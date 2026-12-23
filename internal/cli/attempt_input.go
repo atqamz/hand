@@ -34,6 +34,14 @@ func runningAttempt(ctx context.Context, st *state.Store, id int64) (state.Attem
 	return a, nil
 }
 
+func writableAttempt(ctx context.Context, st *state.Store, id int64) (state.Attempt, error) {
+	a, err := runningAttempt(ctx, st, id)
+	if err == nil && a.Reader {
+		return a, fmt.Errorf("%w: attempt %s is a reader and takes no input", state.ErrConflict, state.AttemptRef(id))
+	}
+	return a, err
+}
+
 func cmdAttemptSend(r *runner, args []string) error {
 	fs := flags("attempt send")
 	text := fs.String("text", "", "message for the worker")
@@ -65,7 +73,7 @@ func cmdAttemptSend(r *runner, args []string) error {
 		return err
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
-		a, err := runningAttempt(ctx, st, id)
+		a, err := writableAttempt(ctx, st, id)
 		if err != nil {
 			return err
 		}
@@ -136,7 +144,7 @@ func cmdAttemptRead(r *runner, args []string) error {
 			d.Field("lines", fmt.Sprintf("capped at %d", maxReadLines))
 		}
 		d.Text("screen", s.Text)
-		if !r.fromHost {
+		if !r.fromHost && !a.Reader {
 			d.Help("Answer exactly what the screen asks: `hand attempt keys --revision " + rev + " " + ref + " KEY...`")
 		}
 		return r.print(&d)
@@ -166,7 +174,7 @@ func cmdAttemptKeys(r *runner, args []string) error {
 			return err
 		}
 		defer unlock()
-		a, err := runningAttempt(ctx, st, id)
+		a, err := writableAttempt(ctx, st, id)
 		if err != nil {
 			return err
 		}

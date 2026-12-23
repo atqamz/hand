@@ -390,7 +390,11 @@ func importReportBody(srcID string, rep state.ImportReportRow) string {
 	fmt.Fprintf(&b, "source: %s\n", srcID)
 	fmt.Fprintf(&b, "task: %s\n", state.TaskRef(rep.NewTaskID))
 	fmt.Fprintf(&b, "source_task: %s\n", state.TaskRef(rep.TaskID))
-	fmt.Fprintf(&b, "source_attempt: %s (not imported)\n", state.ReportAttemptRef(rep.AttemptID))
+	gone := "not imported"
+	if rep.Reader {
+		gone = "a reader, not imported"
+	}
+	fmt.Fprintf(&b, "source_attempt: %s (%s)\n", state.ReportAttemptRef(rep.AttemptID), gone)
 	fmt.Fprintf(&b, "created: %s\n", rep.CreatedAt)
 	fmt.Fprintf(&b, "status: %s\n\n", rep.Status)
 	b.WriteString(rep.Body)

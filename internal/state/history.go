@@ -206,6 +206,9 @@ func (s *Store) SearchHistory(ctx context.Context, q HistoryQuery) (HistoryResul
 			return HistoryResult{}, err
 		}
 		hit := HistoryHit{HistoryEntry: historyEntry(src.who, k.id, k.at, k.sup, k.task)}
+		if err := s.markReader(ctx, &hit.HistoryEntry, k.id); err != nil {
+			return HistoryResult{}, err
+		}
 		hit.Text = clipLine(redactSnippet(snip, body))
 		if q.Context > 0 && src.task == "0" {
 			if hit.Context, err = s.historyNear(ctx, src.who, k.id, k.at, q.Context); err != nil {
@@ -235,6 +238,18 @@ func historyEntry(who string, id int64, at string, sup, task int64) HistoryEntry
 		e.Task = TaskRef(task)
 	}
 	return e
+}
+
+func (s *Store) markReader(ctx context.Context, e *HistoryEntry, id int64) error {
+	if e.Who != "report" {
+		return nil
+	}
+	var reader bool
+	err := s.db.QueryRowContext(ctx, `SELECT `+fromReader+` FROM report WHERE id = ?`, id).Scan(&reader)
+	if reader {
+		e.Who = "reader"
+	}
+	return err
 }
 
 func (s *Store) historyCount(ctx context.Context, sources []historySource, match, since string, taskID int64) (int, error) {
@@ -368,6 +383,9 @@ func (s *Store) HistoryEntry(ctx context.Context, ref string) (HistoryEntry, err
 		return HistoryEntry{}, err
 	}
 	e := historyEntry(src.who, id, at, sup, task)
+	if err := s.markReader(ctx, &e, id); err != nil {
+		return HistoryEntry{}, err
+	}
 	e.Text = redact.Text(body)
 	if len(e.Text) > MaxHistoryBody {
 		cut := MaxHistoryBody

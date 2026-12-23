@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/cli"
+	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/state"
@@ -234,6 +235,21 @@ func TestAWorkerThatStartsSetsTheLimitAndStartsWithoutIt(t *testing.T) {
 			t.Fatalf("%s: stderr = %q, want %q", tc.name, warned.String(), tc.warns)
 		}
 	}
+}
+
+func TestAReaderThatStartsSetsTheLimit(t *testing.T) {
+	t.Parallel()
+	fx := newReaderFixture(t, nil)
+	s := newFakeSlice(t, "", "", nil)
+	own := filepath.Join(s.dir, "own")
+	put(t, own, "0::/a/app.slice/run-p1-i2.scope\n")
+	bin := strings.TrimPrefix(s.env[0], "PATH=")
+	if err := fakebin.WriteExecutable(filepath.Join(bin, "busctl"), []byte("#!/bin/sh\nfor a; do case $a in *.scope) u=$a;; esac; done\nprintf '0::"+s.dir+"/hand-workers.slice/%s\\n' \"$u\" > "+own+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	fx.rt.env = append(fx.rt.env, "PATH="+bin+":"+fx.h.vars["PATH"]+":/usr/bin:/bin", s.env[1], "HAND_TEST_OWN_CGROUP="+own, "HAND_TEST_GROUP_WAIT=2s")
+	fx.read(fx.input("a.txt", "x"))
+	eventually(t, func() bool { return strings.Contains(groupFile(s.asked), limitSet+"MemoryMax=") })
 }
 
 func TestDoctorSaysTheMemoryLimitOrWhyThereIsNone(t *testing.T) {

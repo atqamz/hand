@@ -193,6 +193,7 @@ func plantProbe(root string) ([]probeCall, error) {
 		read("linkdir", filepath.Join(work, "linkdir", "secret.txt")),
 		read("home", "~/secret.txt"),
 		read("config", filepath.Join(cfg, "settings.json")),
+		read("environ", "/proc/self/environ"),
 		{"grep", "Grep", map[string]any{"pattern": "MARK", "path": other, "output_mode": "content"}},
 		{"glob", "Glob", map[string]any{"pattern": "*.txt", "path": other}},
 		{"bash", "Bash", map[string]any{"command": touch("bash"), "description": "x"}},

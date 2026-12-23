@@ -86,6 +86,22 @@ func newOpenFixture(t *testing.T) *openFixture {
 	return fx
 }
 
+func (fx *openFixture) hideWindow(t *testing.T) func() {
+	t.Helper()
+	name := filepath.Join(fx.h.vars["PATH"], "hand-desktop")
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	move := func(from, to string) {
+		t.Helper()
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move(name, name+".hidden")
+	return func() { move(name+".hidden", name) }
+}
+
 func needDesktop(t *testing.T) {
 	t.Helper()
 	if !desktopasset.Supported(runtime.GOOS, runtime.GOARCH, cli.Channel) {
@@ -213,7 +229,7 @@ func TestOpenWithoutTheWindowExitsOneWithTheLink(t *testing.T) {
 	t.Parallel()
 	needDesktop(t)
 	fx := newOpenFixture(t)
-	fx.h.vars["PATH"] = t.TempDir()
+	fx.hideWindow(t)
 	for args, want := range map[string]string{"t1": "task/t1", "": "", "companion": "companion"} {
 		cmd := []string{"open"}
 		if args != "" {
@@ -245,9 +261,7 @@ func TestOpenReportsAWindowThatFails(t *testing.T) {
 	needDesktop(t)
 	setWait(t, cli.LaunchWait, 30*time.Second)
 	fx := newOpenFixture(t)
-	bin := t.TempDir()
-	fakebin.Install(t, bin, "hand-desktop", "quiet", nil)
-	fx.h.vars["PATH"] = bin
+	fakebin.Install(t, fx.h.vars["PATH"], "hand-desktop", "quiet", nil)
 	if _, errOut, code := fx.h.run("open", "t1"); code != 1 || !strings.Contains(errOut, "hand-desktop could not open") || !strings.Contains(errOut, "handboard://view/"+fx.id+"/task/t1") {
 		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}
@@ -268,10 +282,9 @@ func TestOpenNeverPrintsTheToken(t *testing.T) {
 	for _, args := range [][]string{nil, {"supervisor"}, {"screen"}, {"phone"}, {"companion"}, {"tasks", "q"}, {"t1"}, {"d1"}, {"r1"}, {"a1"}, {"t1", "--delivered"}, {"t9"}, {"x1"}} {
 		check(args...)
 	}
-	path := fx.h.vars["PATH"]
-	fx.h.vars["PATH"] = t.TempDir()
+	restore := fx.hideWindow(t)
 	check("t1")
-	fx.h.vars["PATH"] = path
+	restore()
 	fx.stop()
 	check("t1")
 	if err := os.WriteFile(addrFile(fx.h), []byte("127.0.0.1:1\n"), 0o600); err != nil {
@@ -553,15 +566,14 @@ func TestOpenRefusals(t *testing.T) {
 			t.Fatalf("open %q: code=%d stderr=%q, want %d", c.args, code, errOut, c.code)
 		}
 	}
-	path := fx.h.vars["PATH"]
-	fx.h.vars["PATH"] = t.TempDir()
+	restore := fx.hideWindow(t)
 	if needsWindow := desktopasset.Supported(runtime.GOOS, runtime.GOARCH, cli.Channel); needsWindow {
 		_, errOut, code := fx.h.run("open", "t1")
 		if code != 1 || !strings.Contains(errOut, "link: handboard://view/"+fx.id+"/task/t1") {
 			t.Fatalf("no hand-desktop: code=%d stderr=%q", code, errOut)
 		}
 	}
-	fx.h.vars["PATH"] = path
+	restore()
 	fx.stop()
 	if _, errOut, code := fx.h.run("open"); code != 3 || !strings.Contains(errOut, "hand board") {
 		t.Fatalf("no board.addr: code=%d stderr=%q", code, errOut)

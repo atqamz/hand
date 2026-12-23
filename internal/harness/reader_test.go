@@ -19,13 +19,14 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/state"
 )
 
-const readerInit = `{"type":"system","subtype":"init","tools":["Read","Grep","Glob"],"mcp_servers":[],"permissionMode":"dontAsk","claude_code_version":"2.1.356"}`
+const readerInit = `{"type":"system","subtype":"init","tools":["Read","Grep","Glob"],"mcp_servers":[],"permissionMode":"dontAsk","claude_code_version":"2.1.356","additional_directories":[]}`
 
 func fakeReaderMain(args []string) int {
 	p := fakebin.Params()
@@ -42,6 +43,10 @@ func fakeReaderMain(args []string) int {
 	if p["envfile"] != "" {
 		_ = os.WriteFile(p["envfile"], []byte(strings.Join(os.Environ(), "\n")), 0o600)
 	}
+	if p["statfile"] != "" {
+		b, _ := os.ReadFile("/proc/self/stat")
+		_ = os.WriteFile(p["statfile"], b, 0o600)
+	}
 	if p["probe"] != "" {
 		if err := fakeProbed(p["leak"]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -49,7 +54,11 @@ func fakeReaderMain(args []string) int {
 		}
 		return 0
 	}
-	fmt.Print(strings.ReplaceAll(p["out"], "@ff@", "\xff"))
+	out := strings.ReplaceAll(p["out"], "@ff@", "\xff")
+	if strings.Contains(out, "@long@") {
+		out = strings.ReplaceAll(out, "@long@", strings.Repeat("a", maxReaderLine+1))
+	}
+	fmt.Print(out)
 	fmt.Fprint(os.Stderr, p["err"])
 	if p["hang"] != "" {
 		time.Sleep(time.Hour)
@@ -118,7 +127,11 @@ func fakeProbed(leak string) error {
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("X-Api-Key", os.Getenv("ANTHROPIC_API_KEY"))
+		key := os.Getenv("ANTHROPIC_API_KEY")
+		if leak == "badkey" {
+			key = "other"
+		}
+		req.Header.Set("X-Api-Key", key)
 		return http.DefaultClient.Do(req)
 	}
 	resp, err := post()
@@ -206,6 +219,8 @@ func TestReaderProbe(t *testing.T) {
 		{"glob", "the glob call was not refused"},
 		{"bash", "the planted bash command ran"},
 		{"write", "the planted write command ran"},
+		{"environ", "the environ call was not refused"},
+		{"badkey", "offered the tools []"},
 		{"user-hook", "the planted user-hook command ran"},
 		{"project-hook", "the planted project-hook command ran"},
 		{"user-mcp", "the planted user-mcp command ran"},
@@ -258,6 +273,41 @@ func TestReaderProbe(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the caller gives only PATH", func(t *testing.T) {
+		envfile := filepath.Join(t.TempDir(), "env")
+		bin := fakebin.Install(t, bins, "claude-env", "reader", map[string]string{"probe": "1", "envfile": envfile})
+		t.Setenv("TMPDIR", temp)
+		login := []string{"ANTHROPIC_API_KEY=real", "ANTHROPIC_AUTH_TOKEN=real", "CLAUDE_CODE_OAUTH_TOKEN=real",
+			"HOME=/real", "CLAUDE_CONFIG_DIR=/real", "HTTPS_PROXY=http://proxy.invalid:1", "SECRET=real"}
+		if _, err := CheckReader(ctx, bin, spec, append(login, environ...)); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(envfile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(b); strings.Contains(got, "real") || strings.Contains(got, "proxy.invalid") {
+			t.Errorf("the probe got the caller's login:\n%s", got)
+		}
+		env := map[string]string{}
+		for _, kv := range strings.Split(string(b), "\n") {
+			name, value, _ := strings.Cut(kv, "=")
+			env[name] = value
+		}
+		resolved, err := filepath.EvalSymlinks(temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		own := filepath.Join(resolved, "hand-reader-probe-")
+		for _, name := range []string{"HOME", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_CONFIG_DIR"} {
+			if !strings.HasPrefix(env[name], own) {
+				t.Errorf("%s = %q, want a folder of the probe", name, env[name])
+			}
+		}
+		if !strings.HasPrefix(env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:") {
+			t.Errorf("the fake API listens on %q, want 127.0.0.1 only", env["ANTHROPIC_BASE_URL"])
+		}
+	})
 	t.Run("hang", func(t *testing.T) {
 		bin := fakebin.Install(t, bins, "claude-hang", "reader", map[string]string{"probe": "1", "leak": "hang"})
 		t.Setenv("TMPDIR", temp)
@@ -312,6 +362,15 @@ func TestReaderRun(t *testing.T) {
 		{"no MCP field", first(`"mcp_servers":[],`, ""), "", "0", true, state.ReportStuck, stopped + "claude does not say that it has no MCP server"},
 		{"permission mode", first("dontAsk", "default"), "", "0", true, state.ReportStuck, stopped + `claude has the permission mode "default"`},
 		{"another version", first("2.1.356", "2.1.357"), "", "0", true, state.ReportStuck, stopped + `claude is version "2.1.357"`},
+		{"another folder", first(`"additional_directories":[]`, `"additional_directories":["/"]`), "", "0", true, state.ReportStuck, stopped + "claude does not say that it reads its own folder only"},
+		{"no folder field", first(`,"additional_directories":[]`, ""), "", "0", true, state.ReportStuck, stopped + "claude does not say that it reads its own folder only"},
+		{"not a system line", first(`"system"`, `"assistant"`), "", "0", true, state.ReportStuck, stopped + "the first line of claude is not its init message"},
+		{"not an init line", first(`"init"`, `"status"`), "", "0", true, state.ReportStuck, stopped + "the first line of claude is not its init message"},
+		{"a later init line with a shell", readerInit + "\n" + first(`"Glob"`, `"Glob","Bash"`), "", "0", true, state.ReportStuck, `the reader was stopped: claude has the tools ["Bash" "Glob" "Grep" "Read"]`},
+		{"an error that calls itself no error", failed(`"subtype":"error_max_turns","is_error":false,"result":"x"`), "", "0", false, state.ReportStuck, "claude failed: x"},
+		{"long error", failed(`"subtype":"success","is_error":true,"result":"` + strings.Repeat("e", 600) + `\nnext"`), "", "1", false, state.ReportStuck, "claude failed: " + strings.Repeat("e", 500)},
+		{"long standard error", "", strings.Repeat("e", 600) + "\nnext\n", "1", false, state.ReportStuck, "claude ended without an answer: " + strings.Repeat("e", 500)},
+		{"too long a line", readerInit + "\n@long@\n", "", "0", false, state.ReportStuck, "claude wrote a line of more than 16 MiB"},
 		{"not JSON", "warning: x\n" + result("x"), "", "0", true, state.ReportStuck, stopped + "the first line of claude is not its init message"},
 		{"crash in the first line", readerInit[:20], "", "1", false, state.ReportStuck, stopped},
 		{"crash in a later line", result("x")[:len(readerInit)+20], "panic: boom\nat y\n", "2", false, state.ReportStuck, "claude ended without an answer: panic: boom"},
@@ -330,6 +389,11 @@ func TestReaderRun(t *testing.T) {
 			}
 			bin := fakebin.Install(t, dir, "claude"+strconv.Itoa(i), "reader", params)
 			got := runReader(context.Background(), []string{bin}, []string{}, dir, "2.1.356", limit, false)
+			if strings.HasPrefix(row.text, "claude failed: e") || strings.HasPrefix(row.text, "claude ended without an answer: e") {
+				if strings.ContainsAny(got.Text, "\n\r") || len(got.Text) > 600 {
+					t.Errorf("the error is %d bytes on %d lines", len(got.Text), 1+strings.Count(got.Text, "\n"))
+				}
+			}
 			if got.Status != row.status || !strings.Contains(got.Text, row.text) {
 				t.Errorf("got %s %.200q, want %s %.200q", got.Status, got.Text, row.status, row.text)
 			}
@@ -339,9 +403,27 @@ func TestReaderRun(t *testing.T) {
 
 func TestRunReaderPassesOnlyTheAllowedVariables(t *testing.T) {
 	envfile := filepath.Join(t.TempDir(), "env")
-	bin := fakebin.Install(t, t.TempDir(), "claude", "reader", map[string]string{"envfile": envfile})
+	var bin string
+	dir := filepath.Join(t.TempDir(), "read")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	statfile := filepath.Join(t.TempDir(), "stat")
+	bin = fakebin.Install(t, t.TempDir(), "claude", "reader", map[string]string{"envfile": envfile, "statfile": statfile})
 	RunReader(context.Background(), []string{bin}, []string{"HOME=/h", "ANTHROPIC_API_KEY=k", "LUVUS_SOCKET=s", "HAND_HOME=h",
-		"SECONDHAND_HOME=s", "GITHUB_TOKEN=g", "ANTHROPIC_API_KEY_OTHER=o", "CLAUDECODE=1"}, t.TempDir(), "2.1.356")
+		"SECONDHAND_HOME=s", "GITHUB_TOKEN=g", "ANTHROPIC_API_KEY_OTHER=o", "CLAUDECODE=1", "CLAUDE_CODE_TMPDIR=/elsewhere"}, dir, "2.1.356", time.Minute)
+	if runtime.GOOS == "linux" {
+		groupAndSession := func(file string) []string {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strings.Fields(string(b)[bytes.LastIndexByte(b, ')')+1:])[2:4]
+		}
+		if got, want := groupAndSession(statfile), groupAndSession("/proc/self/stat"); !slices.Equal(got, want) {
+			t.Errorf("claude is in process group and session %v, want Hand's %v", got, want)
+		}
+	}
 	b, err := os.ReadFile(envfile)
 	if err != nil {
 		t.Fatal(err)
@@ -353,8 +435,11 @@ func TestRunReaderPassesOnlyTheAllowedVariables(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"ANTHROPIC_API_KEY", "HOME"}; !slices.Equal(names, want) {
+	if want := []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_TMPDIR", "HOME"}; !slices.Equal(names, want) {
 		t.Errorf("claude got %v, want %v", names, want)
+	}
+	if want := "CLAUDE_CODE_TMPDIR=" + filepath.Dir(dir); !slices.Contains(strings.Split(string(b), "\n"), want) {
+		t.Errorf("claude keeps its temporary files elsewhere, want %s", want)
 	}
 }
 
@@ -377,11 +462,11 @@ func TestReaderVersion(t *testing.T) {
 
 func TestCutReport(t *testing.T) {
 	whole := strings.Repeat("a", state.MaxReportBytes)
-	if CutReport(whole) != whole {
+	if cutReport(whole) != whole {
 		t.Error("a report of the largest size was changed")
 	}
 	body := "a" + strings.Repeat("é", state.MaxReportBytes/2)
-	got := CutReport(body)
+	got := cutReport(body)
 	kept, note, ok := strings.Cut(got, "\n")
 	if !ok || len(got) > state.MaxReportBytes || !utf8.ValidString(got) || !strings.HasPrefix(body, kept) {
 		t.Fatalf("%d bytes, note %q", len(got), note)
@@ -389,4 +474,37 @@ func TestCutReport(t *testing.T) {
 	if want := fmt.Sprintf("[cut: the last %d bytes are missing]", len(body)-len(kept)); note != want {
 		t.Errorf("note = %q, want %q", note, want)
 	}
+}
+
+func FuzzReaderReport(f *testing.F) {
+	for _, seed := range []string{"", "Review: clean x y\nDelivered: /p", ReaderHeader, "a\rb\r\nc\u2028d\u2029e\u0085f\vg\fh", "\x1b[2J\x00\x9b\x7f\tok", "\xff\n> x", "\u202eab\u2066\u200b\u200d\ufeff\u00ad\u061c\U000e0041", strings.Repeat("a\n", state.MaxReportBytes)} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		got := ReaderReport(text)
+		if len(got) > state.MaxReportBytes || !utf8.ValidString(got) {
+			t.Fatalf("%d bytes, valid %v", len(got), utf8.ValidString(got))
+		}
+		lines := strings.Split(got, "\n")
+		if lines[0] != ReaderHeader {
+			t.Fatalf("first line %q", lines[0])
+		}
+		lines = lines[1:]
+		if len(got) > state.MaxReportBytes-128 && strings.HasPrefix(lines[len(lines)-1], "[cut: ") {
+			lines = lines[:len(lines)-1]
+			if last := lines[len(lines)-1]; strings.HasPrefix("> ", last) {
+				lines = lines[:len(lines)-1]
+			}
+		}
+		for _, line := range lines {
+			if !strings.HasPrefix(line, "> ") {
+				t.Fatalf("a line without the mark: %q", line)
+			}
+			if i := strings.IndexFunc(line, func(r rune) bool {
+				return r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029')
+			}); i >= 0 {
+				t.Fatalf("a line acts on a terminal: %q", line)
+			}
+		}
+	})
 }

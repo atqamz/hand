@@ -62,6 +62,15 @@ func TestClosableTasksFollowTheRule(t *testing.T) {
 			report(t, s, task, ReportStuck, true, true)
 			finished(t, s, task)
 		}, true},
+		{"newest report stuck, then a reader done", func(t *testing.T, s *Store, task Task) {
+			report(t, s, task, ReportStuck, true, true)
+			readerReport(t, s, task.ID, "fine")
+		}, false},
+		{"only a reader reported", func(t *testing.T, s *Store, task Task) { readerReport(t, s, task.ID, "fine") }, false},
+		{"finished, then a reader done", func(t *testing.T, s *Store, task Task) {
+			finished(t, s, task)
+			readerReport(t, s, task.ID, "fine")
+		}, true},
 		{"live running attempt", func(t *testing.T, s *Store, task Task) {
 			report(t, s, task, ReportDone, true, false)
 		}, false},

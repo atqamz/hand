@@ -11,6 +11,8 @@ import (
 
 var (
 	WakeDigest         = wakeDigest
+	CheckReader        = &checkReader
+	ReaderLimit        = &readerLimit
 	SkillsLogin        = login
 	TrustWait          = &trustWait
 	WatcherStartWait   = &watcherStartWait

@@ -389,7 +389,7 @@ func TestDownloadedFileIsReadableAndTheButtonWaitsForTheFirstSave(t *testing.T) 
 		return dest
 	}
 	tt := newTester(app)
-	drain(posted)
+	awaitDoc(t, posted, app, blobPath)
 	tt.Frame()
 	click(t, tt, "Download")
 	<-entered
@@ -397,7 +397,7 @@ func TestDownloadedFileIsReadableAndTheButtonWaitsForTheFirstSave(t *testing.T) 
 	click(t, tt, "Download")
 	tt.Frame()
 	close(release)
-	drain(posted)
+	awaitText(t, posted, tt, "Saved")
 	if n := calls.Load(); n != 1 {
 		t.Fatalf("the save dialog opened %d times", n)
 	}
@@ -475,21 +475,19 @@ func TestCopyThenDownloadOverlapLeavesBothButtonsWorking(t *testing.T) {
 	app.SaveAs = func(string) string { saves.Add(1); return dest }
 	app.OpenDoc(notesPath)
 	tt := newTester(app)
-	drain(posted)
+	awaitDoc(t, posted, app, notesPath)
 	tt.Frame()
 	click(t, tt, "Copy contents")
 	<-g.entered
 	click(t, tt, "Download")
-	drain(posted)
-	tt.Frame()
+	awaitText(t, posted, tt, "Saved")
 	close(g.release)
-	drain(posted)
-	tt.Frame()
-	if tt.Clipboard() == "" {
-		t.Fatal("the copy was dropped")
-	}
+	await(t, posted, "the copy", func() bool {
+		tt.Frame()
+		return tt.Clipboard() != ""
+	})
 	click(t, tt, "Download")
-	drain(posted)
+	awaitText(t, posted, tt, "Saved")
 	if n := saves.Load(); n != 2 {
 		t.Fatalf("Download opened the dialog %d times, want 2", n)
 	}
@@ -507,22 +505,19 @@ func TestDownloadThenCopyOverlapLeavesBothButtonsWorking(t *testing.T) {
 	app.SaveAs = func(string) string { saves.Add(1); return dest }
 	app.OpenDoc(notesPath)
 	tt := newTester(app)
-	drain(posted)
+	awaitDoc(t, posted, app, notesPath)
 	tt.Frame()
 	click(t, tt, "Download")
 	<-g.streamed
 	click(t, tt, "Copy contents")
-	drain(posted)
-	tt.Frame()
-	if tt.Clipboard() == "" {
-		t.Fatal("the copy was dropped")
-	}
+	await(t, posted, "the copy", func() bool {
+		tt.Frame()
+		return tt.Clipboard() != ""
+	})
 	close(g.streamGo)
-	drain(posted)
-	tt.Frame()
-	mustText(t, tt, "Saved")
+	awaitText(t, posted, tt, "Saved")
 	click(t, tt, "Download")
-	drain(posted)
+	awaitText(t, posted, tt, "Saved")
 	if n := saves.Load(); n != 2 {
 		t.Fatalf("Download opened the dialog %d times, want 2", n)
 	}
@@ -534,7 +529,7 @@ func TestADownloadFromAnEarlierVisitDoesNotLandOnTheNewVisit(t *testing.T) {
 	app.SaveAs = func(string) string { return filepath.Join(t.TempDir(), "n.txt") }
 	app.OpenDoc(notesPath)
 	tt := newTester(app)
-	drain(posted)
+	awaitDoc(t, posted, app, notesPath)
 	tt.Frame()
 	click(t, tt, "Download")
 	<-g.streamed
@@ -560,7 +555,7 @@ func TestACopyFromAnEarlierVisitDoesNotLandOnTheNewVisit(t *testing.T) {
 	drain(posted)
 	app.OpenDoc(notesPath)
 	tt := newTester(app)
-	drain(posted)
+	awaitDoc(t, posted, app, notesPath)
 	tt.Frame()
 	click(t, tt, "Copy contents")
 	<-g.entered

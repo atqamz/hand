@@ -474,17 +474,36 @@ func TestFixReportOnFindingsTheAuthorMayNotHaveWakesTheSupervisor(t *testing.T) 
 	}
 }
 
+func readerInPlaceOfTheReviewer(t *testing.T, fx *attemptFixture, st *state.Store) {
+	t.Helper()
+	ctx := context.Background()
+	fx.h.ok("attempt", "stop", "a2")
+	old, err := st.Attempt(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: 2, Reader: true, Harness: "claude", Model: "sonnet", Argv: []string{"/bin/claude", "x"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: old.ServerGeneration, TerminalID: old.TerminalID, PaneID: old.PaneID, PID: old.PID, StartMarker: old.StartMarker}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFixReportThatIsNotDirectSaysWhy(t *testing.T) {
 	for _, tc := range []struct {
 		name, verdict string
 		watch         bool
 		sql           string
 		want          string
+		reader        bool
 	}{
-		{"no watcher", "findings", false, "", "no: no `hand watch` runs for this fleet"},
-		{"clean", "clean", true, "", "no: r1 says clean, not findings"},
-		{"reviewer on a runner", "findings", true, "UPDATE attempt SET runner_id = 1 WHERE id = 2", "no: a2 runs on another machine"},
-		{"author on a runner", "findings", true, "UPDATE attempt SET runner_id = 1 WHERE id = 1", "no: this attempt runs on another machine"},
+		{"no watcher", "findings", false, "", "no: no `hand watch` runs for this fleet", false},
+		{"clean", "clean", true, "", "no: r1 says clean, not findings", false},
+		{"reviewer on a runner", "findings", true, "UPDATE attempt SET runner_id = 1 WHERE id = 2", "no: a2 runs on another machine", false},
+		{"author on a runner", "findings", true, "UPDATE attempt SET runner_id = 1 WHERE id = 1", "no: this attempt runs on another machine", false},
+		{"a reader on the review task", "findings", true, "", "no: a3 is a reader and takes no input", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fx, st, after := handedFixture(t, tc.verdict)
@@ -500,6 +519,9 @@ func TestFixReportThatIsNotDirectSaysWhy(t *testing.T) {
 				if _, err := db.Exec(tc.sql); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if tc.reader {
+				readerInPlaceOfTheReviewer(t, fx, st)
 			}
 			has(t, "report add", answerFindings(fx), tc.want)
 			has(t, "wake", wakeLines(fx, after), "a1: r2 done")
