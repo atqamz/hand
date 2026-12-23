@@ -71,6 +71,7 @@ func TestMain(m *testing.M) {
 		os.Exit(cli.Run(os.Args[1:], cli.Env{Name: "hand", Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: cli.HostGetenv, Environ: os.Environ, Now: time.Now, Getwd: os.Getwd}))
 	}
 	_ = os.Unsetenv("HAND_HOME")
+	_ = os.Unsetenv("XDG_RUNTIME_DIR")
 	os.Exit(testtmp.Run(m))
 }
 

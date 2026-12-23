@@ -95,6 +95,7 @@ func cmdAttemptStop(r *runner, args []string) error {
 			to, reason = state.AttemptStopped, "stopped by operator"
 		}
 		sweepWorktree(a.Worktree)
+		r.endWorkerGroup(ctx, a)
 		ended, err := st.EndAttempt(ctx, id, to, who.note(reason))
 		if err != nil {
 			return err
@@ -153,6 +154,7 @@ func cmdAttemptClean(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
+		r.endWorkerGroup(ctx, a)
 		if err := removeWorktree(ctx, c, g, a.Worktree, a.Branch, *discard, true); err != nil {
 			return err
 		}

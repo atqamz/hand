@@ -247,6 +247,7 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 	}
 	who, err := closeLabelled(ctx, c, "hand-"+state.AttemptRef(a.ID), a.TerminalID, r.requester())
 	sweepWorktree(a.Worktree)
+	r.endWorkerGroup(ctx, a)
 	if err != nil {
 		if a.Status == state.AttemptLaunching {
 			return nil

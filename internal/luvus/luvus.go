@@ -296,7 +296,8 @@ func StartServer(ctx context.Context, bin, session, dir string, environ []string
 	serve := []string{bin, "--session", session, "server", "start"}
 	if run, ok := UserManager(env); ok {
 		scope := []string{"--user", "--scope", "--collect", "--quiet", "--description=Luvus server for " + session}
-		for _, props := range [][]string{{"-p", "OOMPolicy=continue"}, nil} {
+		outside := []string{"--slice=hand.slice", "-p", "ManagedOOMPreference=omit"}
+		for _, props := range [][]string{slices.Concat(outside, []string{"-p", "OOMPolicy=continue"}), outside, nil} {
 			if start(run, slices.Concat(scope, props, []string{"--"}, serve)...) == nil {
 				return nil
 			}
