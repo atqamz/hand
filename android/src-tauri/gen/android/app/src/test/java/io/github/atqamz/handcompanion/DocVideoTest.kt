@@ -80,8 +80,9 @@ private class FakeVideos : VideoOpener {
 
   override fun open(fleet: String, route: String, size: Long, events: AudioEvents): VideoPlayer {
     asked += "$fleet $route $size"
+    val held = gate
     entered?.countDown()
-    gate?.await(5, TimeUnit.SECONDS)
+    held?.await(5, TimeUnit.SECONDS)
     failure?.let { throw it }
     this.events = events
     return FakeClip().also { clips += it }
@@ -469,11 +470,12 @@ class DocVideoTest {
     videos.gate = gate
     val job = GlobalScope.launch(Dispatchers.Default) { model.start() }
     assertTrue(entered.await(5, TimeUnit.SECONDS))
+    videos.gate = null
     runBlocking { model.load() }
     gate.countDown()
     runBlocking { job.join() }
-    assertTrue(videos.clips[1].released)
-    assertFalse(videos.clips[2].released)
+    assertFalse(videos.clips[1].released)
+    assertTrue(videos.clips[2].released)
     assertFalse(model.state.value.audio!!.playing)
   }
 
