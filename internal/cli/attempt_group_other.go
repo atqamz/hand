@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"time"
 
 	"github.com/atqamz/hand/internal/state"
 )
@@ -24,7 +25,7 @@ func markWorkerCommands(string, []state.Attempt) {}
 
 type sliceWatch struct{}
 
-func (*sliceWatch) reached() bool { return false }
+func (*sliceWatch) reached(time.Time) bool { return false }
 
 func (w *watcher) countMemory(context.Context, []state.Attempt) {}
 

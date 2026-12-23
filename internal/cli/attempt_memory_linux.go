@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/atqamz/hand/internal/state"
 )
@@ -34,34 +35,38 @@ func (e memoryEvents) reachedSince(before memoryEvents) bool {
 	return e.oom > before.oom && e.kills > before.kills
 }
 
+const sliceWindow = 15 * time.Second
+
 type sliceWatch struct {
-	group        string
-	before, last memoryEvents
-	samples      int
+	group            string
+	before, last     memoryEvents
+	beforeAt, lastAt time.Time
+	samples          int
 }
 
-func (s *sliceWatch) sample() {
+func (s *sliceWatch) sample(now time.Time) {
 	if s.group == "" {
 		return
 	}
-	now, ok := readMemoryEvents(s.group)
+	e, ok := readMemoryEvents(s.group)
 	if !ok {
 		s.samples = 0
 		return
 	}
-	s.before, s.last = s.last, now
+	s.before, s.last = s.last, e
+	s.beforeAt, s.lastAt = s.lastAt, now
 	if s.samples == 0 {
-		s.before = now
+		s.before, s.beforeAt = e, now
 	}
 	s.samples++
 }
 
-func (s *sliceWatch) reached() bool {
-	if s == nil || s.samples == 0 {
+func (s *sliceWatch) reached(now time.Time) bool {
+	if s == nil || s.samples == 0 || now.Sub(s.beforeAt) > sliceWindow {
 		return false
 	}
-	now, ok := readMemoryEvents(s.group)
-	return ok && now.reachedSince(s.before)
+	e, ok := readMemoryEvents(s.group)
+	return ok && e.reachedSince(s.before)
 }
 
 func (w *watcher) countMemory(ctx context.Context, live []state.Attempt) {
@@ -79,7 +84,7 @@ func (w *watcher) countMemory(ctx context.Context, live []state.Attempt) {
 			w.kills[group] = e.kills
 		}
 	}
-	w.r.slice.sample()
+	w.r.slice.sample(w.r.env.Now())
 }
 
 func commandEvents(group string) (memoryEvents, bool) {

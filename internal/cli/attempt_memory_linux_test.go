@@ -209,6 +209,39 @@ func TestOnlyAnAgentThatTheLimitKilledSaysSo(t *testing.T) {
 	}
 }
 
+func TestAnOldReadingOfTheSliceGivesNoExitReason(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		round, settle time.Duration
+		says          bool
+	}{
+		{name: "an ordinary round", settle: 4 * time.Second, says: true},
+		{name: "the next round came first", round: 5 * time.Second, settle: time.Second, says: true},
+		{name: "a gap without rounds", settle: 17 * time.Second},
+		{name: "a slow round", round: 30 * time.Second, settle: time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			clock, slice := newHarness(t), t.TempDir()
+			sample, reached := cli.SliceReadings(slice)
+			memoryFile(t, slice, 1, 1)
+			sample(clock.clock())
+			clock.advance(5 * time.Second)
+			sample(clock.clock())
+			memoryFile(t, slice, 2, 2)
+			if tc.round != 0 {
+				clock.advance(tc.round)
+				sample(clock.clock())
+			}
+			clock.advance(tc.settle)
+			if got := reached(clock.clock()); got != tc.says {
+				t.Fatalf("reached = %v, want %v", got, tc.says)
+			}
+		})
+	}
+}
+
 func TestRunSaysThatTheLimitEndedAProcessOfTheWorker(t *testing.T) {
 	const line = "hand run: the workers' memory limit ended a process of this worker while this command ran; run less at once\n"
 	events := func(oom, kills int) string {

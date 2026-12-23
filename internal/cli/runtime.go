@@ -242,7 +242,7 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		return nil
 	}
 	signalled := rootAlive(a.PID, a.StartMarker)
-	if to == state.AttemptExited && !signalled && reason == killedExit && r.slice.reached() {
+	if to == state.AttemptExited && !signalled && reason == killedExit && r.slice.reached(r.env.Now()) {
 		reason += "; probably ended by the system, the workers' memory limit was reached"
 	}
 	if err := stopRoot(a.PID, a.StartMarker); err != nil {
