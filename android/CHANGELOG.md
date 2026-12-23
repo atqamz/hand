@@ -5,19 +5,32 @@ The release job takes the section of the tag's version as the release notes; a t
 ## 0.2.0
 
 - Chat's Attach button offers Photos, Camera and Files.
+- Fixed: Chat, Task, Report, Attempt and the fleet screen no longer stop updating after failed reconnects. They read every 5 seconds until the connection is back, then read what they missed.
+- Fixed: coming back to the app no longer closes a connection that still works, so the screen does not wait another second to connect again.
 - Hand is in Android's share menu for images, files and text; with several fleets it asks which one, then opens Chat with the item in the draft. Shared files upload to the inbox at once; the message goes only on Send.
+- Fixed: the fleet list asks the fleets of a host at the same time, so a slow fleet no longer holds up the others, a fleet that does not answer no longer marks the others as unknown, and a change of network ends the wait before the next reconnect.
+- Fixed: your own pictures and files in Chat open in the document viewer.
 - A photo over 10 MiB or 36 megapixels is scaled down on the phone, and its location and other Exif data are removed before it is uploaded.
-- Fixed: a tall video, or a video on a phone held on its side, no longer pushes Play, the time and Back off the screen.
+- Fixed: a tall video, or a video on a phone held on its side, no longer covers Back or pushes Play and the time off the screen.
 - A decision's answer can carry pictures when the Board supports it, beside the note field.
+- Fixed: a picture between 8 and 10 MiB is shown in Chat and opens. It could be sent but never seen.
 - A multi-choice decision shows checkboxes and sends every chosen option with one note.
+- Fixed: a page opened from a file, a decision or another page is drawn on top, and Back returns in the order of opening. A decision links to its task, a web link that no app on the phone can open says so, and the Release page button no longer closes the app on a phone without a browser.
 - The Old files card lists the files `hand gc` would remove, in groups with those in use unticked, and deletes the ticked ones after a confirmation, when the Board supports it.
 - An attempt whose worktree Hand kept shows the reason and the changed paths, and offers Clean worktree, Discard changes and clean (after a confirmation that names the file count) and Ask the supervisor, which puts `Settle aN: reason` in the Chat draft. Needs reads the Board's new `dirty` list and `POST /api/v1/attempt/aN/clean`.
+- Fixed: Ask the supervisor on an attempt opened from a chat search shows Chat with the line in the draft, not the search.
 - Needs and All clear show a usage limit: the harness, when it resets (or "reset unknown") and which attempts and supervisor it stopped.
+- Fixed: while the app shows a fleet, the alert for a decision that is no longer open leaves the phone's notifications. So does an attempt's alert, when the app saw the attempt wait in Needs and can tell that the wait is over; in doubt it stays.
 - A supervisor that ended twice in 30 minutes without a finished turn shows as held, with the reason beside Resume, when the Board supports it.
+- Fixed: a report on a task or attempt page is formatted as on its own page, the copy button no longer covers code, a delivered row has a 48 dp touch area, and TalkBack announces the messages of the task, attempt and report pages.
 - The alert watchdog no longer waits behind a call that hangs inside the app, and the phone shows `Alerts are not arriving` when Android refuses to start the alert service again.
 - Fixed: a stopped alert service no longer restarts the feed, a bind or close that hangs no longer blocks later checks, and short screen cycles no longer put off the alert watchdog.
 - The task screen has no Plan section: a plan is now a delivered file of its task.
+- Fixed: after Show in conversation, Back from a picture or a page returns to where you were in Chat, not to the message the search found.
 - Fixed: the search page shows its messages. Before a search, with no match and for a fleet that is no longer paired, it was blank. A search closes the keyboard, a message stays in reach on a phone on its side, and TalkBack is told when there is no match, the search failed or the fleet is no longer paired.
+- Fixed: a file that cannot be shown says why and what to do: the Board cannot be reached, the file is gone, it cannot be decoded or it is too large. A damaged picture no longer reads as too large.
+- Fixed: a video reads ahead so that it does not wait for each block, shows Loading… while it waits, and when the file stops coming says why, keeps the place and offers Retry. The place is also kept when the phone is turned, and leaving a page stops its audio or video.
+- Fixed: a Markdown file in the document viewer shows its pictures, and a link to a picture file opens it.
 
 ## 0.1.0
 

@@ -38,6 +38,14 @@ internal class Taps(private val view: View) {
 
   fun rect(label: String): Rect = rect(nodes().first { node -> names(node).any { it.startsWith(label) } })
 
+  fun visible(label: String): Rect = nodes().first { node -> names(node).any { it.startsWith(label) } }.boundsInRoot
+
+  fun links(label: String): List<Int> =
+    nodes()
+      .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+      .filter { it.text.startsWith(label) }
+      .map { it.getLinkAnnotations(0, it.length).size }
+
   fun slider(): Rect = rect(nodes().first { SemanticsProperties.ProgressBarRangeInfo in it.config })
 
   private fun rect(node: SemanticsNode) =

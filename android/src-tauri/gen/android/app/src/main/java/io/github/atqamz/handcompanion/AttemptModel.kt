@@ -173,6 +173,8 @@ private fun readError(error: BoardError) =
     BoardError.Lost,
     BoardError.TimedOut -> "The Board stopped answering."
     BoardError.Busy -> "Your host is busy. Try again."
+    BoardError.Unreachable,
+    BoardError.NoHost -> CONTROL_UNREACHABLE
     else -> "The Board's answer could not be read."
   }
 
@@ -194,14 +196,18 @@ class AttemptModel(
 
   suspend fun run() {
     pending = false
+    val since = bus.stream(fleet)
     load()
-    if (mutableState.value.unpaired || mutableState.value.refused != null) return
+    if (ended()) return
     if (!eventsSupported()) return follow()
     coroutineScope {
       launch { follow() }
+      launch { bus.recover(fleet, since, pollMillis, ::ended) { if (!live()) load() } }
       bus.events.filter { it.fleet == fleet }.collect(::reduce)
     }
   }
+
+  private fun ended() = mutableState.value.unpaired || mutableState.value.refused != null
 
   private fun live() =
     mutableState.value.detail?.state.let { it == null || it == "running" }
@@ -284,7 +290,7 @@ class AttemptModel(
         "events" in client.features()
       } catch (error: BoardError) {
         if (error == BoardError.Unpaired) mutableState.update { it.copy(unpaired = true) }
-        false
+        error != BoardError.Unpaired
       }
     if (events) supported = true
     return events

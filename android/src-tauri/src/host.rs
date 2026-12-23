@@ -52,7 +52,7 @@ impl Core {
         if let Some(running) = slot.take() {
             running.stop();
         }
-        let live = Live::routed(self.route.clone());
+        let live = Live::routed(self.route.clone()).woken_by(self.companion.network_changes());
         let sessions = self.sessions.clone();
         let sink = HostLive(self.host.clone());
         let cancel = Cancel::default();
@@ -711,6 +711,16 @@ pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_resume<'local>(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_reconnect<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) {
+    if let Some(core) = core() {
+        runtime().block_on(core.companion.reconnect(|| core.alerts.nudge()));
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_networkChange<'local>(
     _env: EnvUnowned<'local>,
     _class: JClass<'local>,
@@ -855,7 +865,7 @@ pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_file<'local>(
     _class: JClass<'local>,
     fleet: JString<'local>,
     path: JString<'local>,
-) -> JByteArray<'local> {
+) -> JObject<'local> {
     unowned_env
         .with_env_no_catch(|env| {
             let sent = catch_unwind(AssertUnwindSafe(|| {
@@ -870,9 +880,9 @@ pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_file<'local>(
             }));
             match sent {
                 Ok(Ok(response)) if response.status == 200 => {
-                    env.byte_array_from_slice(&response.body)
+                    env.byte_array_from_slice(&response.body).map(JObject::from)
                 }
-                _ => Ok(JByteArray::null()),
+                other => reply(env, wire(other)).map(JObject::from),
             }
         })
         .resolve::<LogErrorAndDefault>()
@@ -886,14 +896,22 @@ pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_range<'local>(
     route: JString<'local>,
     from: jlong,
     to: jlong,
-) -> JByteArray<'local> {
+) -> JObject<'local> {
     unowned_env
         .with_env_no_catch(|env| {
             let got = catch_unwind(AssertUnwindSafe(|| range(env, &fleet, &route, from, to)));
-            match got {
-                Ok(Ok(block)) => env.byte_array_from_slice(&block),
-                _ => Ok(JByteArray::null()),
-            }
+            let failed = match got {
+                Ok(Ok((response, from, to))) if response.status == 206 => {
+                    match range_of(&response, from, to) {
+                        Ok(block) => return env.byte_array_from_slice(block).map(JObject::from),
+                        Err(error) => Ok(Err(error)),
+                    }
+                }
+                Ok(Ok((response, _, _))) => Ok(Ok(response)),
+                Ok(Err(error)) => Ok(Err(error)),
+                Err(panic) => Err(panic),
+            };
+            reply(env, wire(failed)).map(JObject::from)
         })
         .resolve::<LogErrorAndDefault>()
 }
@@ -904,7 +922,7 @@ fn range(
     route: &JString,
     from: jlong,
     to: jlong,
-) -> Result<Vec<u8>, RequestError> {
+) -> Result<(Response, u64, u64), RequestError> {
     let core = core().ok_or(RequestError::NoHost)?;
     let from = u64::try_from(from).map_err(|_| RequestError::Malformed)?;
     let to = u64::try_from(to).map_err(|_| RequestError::Malformed)?;
@@ -922,7 +940,7 @@ fn range(
             core.companion
                 .request(&core.sessions, &fleet, &cookie, &request),
         )?;
-    range_of(&response, from, to).map(<[u8]>::to_vec)
+    Ok((response, from, to))
 }
 
 fn reply<'local>(

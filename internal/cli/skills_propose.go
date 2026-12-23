@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -201,17 +202,19 @@ func (r *runner) ghCreate(ctx context.Context, p proposal, title, body string) (
 	if p.base != "" {
 		args = append(args, "--base", p.base)
 	}
-	cmd := exec.CommandContext(ctx, gh, append(args, "--title", title, "--body-file", "-")...)
+	cmd := exec.Command(gh, append(args, "--title", title, "--body-file", "-")...)
 	cmd.Stdin = strings.NewReader(body)
 	cmd.Dir = p.clone
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "NO_COLOR=1")
 	proc.NoWindow(cmd)
-	proc.KillGroupOnCancel(cmd)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	var out, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	err = proc.Patient(ctx, cmd)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "", fmt.Errorf("gh pr create did not answer in %s and is left to finish, so look for the pull request before you try again: %w", skillGitTimeout, err)
+	}
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(string(out)), nil
+	return strings.TrimSpace(out.String()), nil
 }

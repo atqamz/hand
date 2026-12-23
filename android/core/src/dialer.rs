@@ -17,6 +17,7 @@ pub const ALPN: &[u8] = b"hand-board";
 pub const STREAMS_PER_CONNECTION: usize = 12;
 pub const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(20);
 pub const BACKOFF_RESET: Duration = Duration::from_secs(10);
+const PROBE_DEADLINE: Duration = Duration::from_millis(1500);
 const LOST_TRIES: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,11 +95,14 @@ struct Inner {
     target: RwLock<Option<EndpointAddr>>,
     state: Mutex<State>,
     dial: Mutex<()>,
+    probe: Mutex<()>,
     backoff: StdMutex<Backoff>,
     retry_at: StdMutex<Option<Instant>>,
     notice: StdMutex<Notice>,
     streams: Arc<Semaphore>,
     generation: AtomicU64,
+    failed_dials: AtomicU64,
+    network_changes: AtomicU64,
     lost: AtomicU32,
     board_unreachable: AtomicU32,
     #[cfg(test)]
@@ -129,11 +133,14 @@ impl Dialer {
                 target: RwLock::new(target),
                 state: Mutex::new(State { connection: None }),
                 dial: Mutex::new(()),
+                probe: Mutex::new(()),
                 backoff: StdMutex::new(Backoff::default()),
                 retry_at: StdMutex::new(None),
                 notice: StdMutex::new(Notice::None),
                 streams: Arc::new(Semaphore::new(STREAMS_PER_CONNECTION)),
                 generation: AtomicU64::new(0),
+                failed_dials: AtomicU64::new(0),
+                network_changes: AtomicU64::new(0),
                 lost: AtomicU32::new(0),
                 board_unreachable: AtomicU32::new(0),
                 #[cfg(test)]
@@ -305,10 +312,28 @@ impl Dialer {
         line
     }
 
+    pub fn network_changed(&self) {
+        self.inner.network_changes.fetch_add(1, Ordering::SeqCst);
+    }
+
     pub async fn disconnect(&self) {
         let mut state = self.inner.state.lock().await;
         if let Some(active) = state.connection.take() {
             active.connection.close(VarInt::from_u32(0), b"resume");
+        }
+    }
+
+    pub async fn check(&self) {
+        let _probe = self.inner.probe.lock().await;
+        let Some(connection) = self.live().await else {
+            return;
+        };
+        if !matches!(
+            timeout(PROBE_DEADLINE, answers(&connection)).await,
+            Ok(true)
+        ) {
+            connection.close(VarInt::from_u32(0), b"resume");
+            self.inner.clear(&connection).await;
         }
     }
 
@@ -367,14 +392,28 @@ impl Dialer {
         }
     }
 
+    async fn share_failure(&self, target: &EndpointAddr, network: u64) {
+        if self.inner.network_changes.load(Ordering::SeqCst) == network
+            && self.target().await.as_ref() == Some(target)
+        {
+            self.inner.failed_dials.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
     async fn connect(&self) -> Result<Connection, OpenError> {
+        drop(self.inner.probe.lock().await);
         if let Some(connection) = self.live().await {
             return Ok(connection);
         }
+        let failed = self.inner.failed_dials.load(Ordering::SeqCst);
         let _dial = self.inner.dial.lock().await;
         if let Some(connection) = self.live().await {
             return Ok(connection);
         }
+        if self.inner.failed_dials.load(Ordering::SeqCst) != failed {
+            return Err(OpenError::Unreachable);
+        }
+        let network = self.inner.network_changes.load(Ordering::SeqCst);
         loop {
             if self.is_down() {
                 return Err(OpenError::Lost);
@@ -406,6 +445,7 @@ impl Dialer {
                     }
                     let lost = self.inner.lost.fetch_add(1, Ordering::Relaxed) + 1;
                     if lost >= LOST_TRIES {
+                        self.share_failure(&target, network).await;
                         self.set_notice(Notice::Lost);
                         self.inner.lost.store(0, Ordering::Relaxed);
                         return Err(OpenError::Lost);
@@ -415,6 +455,7 @@ impl Dialer {
                     self.inner.wait_retry().await;
                 }
                 Err(_) => {
+                    self.share_failure(&target, network).await;
                     self.set_notice(Notice::Unreachable);
                     return Err(OpenError::Unreachable);
                 }
@@ -435,6 +476,13 @@ impl Dialer {
             None => None,
         }
     }
+}
+
+async fn answers(connection: &Connection) -> bool {
+    let Ok((mut send, _recv)) = connection.open_bi().await else {
+        return false;
+    };
+    send.finish().is_ok() && send.stopped().await.is_ok()
 }
 
 fn connect_error(error: &ConnectError) -> Option<&ConnectionError> {
@@ -842,6 +890,77 @@ mod tests {
         assert_eq!(second_connections.load(Ordering::Relaxed), 1);
     }
 
+    async fn freezable() -> (
+        EndpointAddr,
+        tokio::sync::oneshot::Sender<std::sync::mpsc::Receiver<()>>,
+        std::sync::mpsc::Receiver<()>,
+    ) {
+        let (addr_sent, addr) = tokio::sync::oneshot::channel();
+        let (freeze, frozen) = tokio::sync::oneshot::channel::<std::sync::mpsc::Receiver<()>>();
+        let (stopped_sent, stopped) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async move {
+                    let server = local().await;
+                    addr_sent.send(server.addr()).unwrap();
+                    serve(server, Arc::new(AtomicU32::new(0)));
+                    if let Ok(held) = frozen.await {
+                        stopped_sent.send(()).unwrap();
+                        let _ = held.recv();
+                    }
+                });
+        });
+        (addr.await.unwrap(), freeze, stopped)
+    }
+
+    #[tokio::test]
+    async fn a_check_keeps_a_connection_that_answers() {
+        let server = local().await;
+        let dialer = Dialer::new(local().await, Some(server.addr()));
+        serve(server, Arc::new(AtomicU32::new(0)));
+        let held = dialer.connection().await.unwrap();
+
+        dialer.check().await;
+
+        assert!(held.close_reason().is_none());
+        assert_eq!(
+            dialer.connection().await.unwrap().stable_id(),
+            held.stable_id()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_check_closes_a_silent_connection_in_time_and_holds_requests_until_then() {
+        let (addr, freeze, stopped) = freezable().await;
+        let dialer = Dialer::new(local().await, Some(addr));
+        let held = dialer.connection().await.unwrap();
+        let (release, hold) = std::sync::mpsc::channel();
+        freeze.send(hold).unwrap();
+        stopped.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(held.close_reason().is_none());
+
+        tokio::time::pause();
+        let started = Instant::now();
+        let check = {
+            let dialer = dialer.clone();
+            tokio::spawn(async move { dialer.check().await })
+        };
+        while !check.is_finished() && dialer.inner.probe.try_lock().is_ok() {
+            sleep(Duration::from_millis(1)).await;
+        }
+        let asked = timeout(Duration::from_millis(200), dialer.connection()).await;
+        check.await.unwrap();
+
+        assert!(asked.is_err(), "a request used the untested connection");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(held.close_reason().is_some());
+        assert!(!dialer.connected().await);
+        drop(release);
+    }
+
     #[test]
     fn a_target_needs_a_lowercase_hex_endpoint_id_and_an_optional_relay() {
         let id = "4d92adf6fd9076ddd383c22e08f6ac6fb0ce48210b69c0f954e7e199b4d96ed6";
@@ -856,5 +975,51 @@ mod tests {
             assert!(parse_target(bad, None).is_err(), "{bad}");
         }
         assert!(parse_target(id, Some("not a relay")).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dials_that_wait_for_a_failing_dial_share_its_failure() {
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let absent =
+            EndpointAddr::new(local().await.id()).with_ip_addr(silent.local_addr().unwrap());
+        let dialer = Dialer::new(local().await, Some(absent));
+        let started = tokio::time::Instant::now();
+
+        let (first, second, third) = tokio::join!(
+            dialer.connection(),
+            dialer.connection(),
+            dialer.connection()
+        );
+
+        assert_eq!(first.err(), Some(OpenError::Unreachable));
+        assert_eq!(second.err(), Some(OpenError::Unreachable));
+        assert_eq!(third.err(), Some(OpenError::Unreachable));
+        assert!(started.elapsed() < HANDSHAKE_DEADLINE * 3 / 2);
+        assert_eq!(
+            dialer.connection().await.err(),
+            Some(OpenError::Unreachable)
+        );
+        assert!(started.elapsed() >= HANDSHAKE_DEADLINE * 2);
+    }
+
+    #[tokio::test]
+    async fn a_dial_given_up_after_its_last_try_shares_its_failure() {
+        let other = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::Disabled)
+            .portmapper_config(PortmapperConfig::Disabled)
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
+            .alpns(vec![b"other".to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let dialer = Dialer::new(local().await, Some(other.addr()));
+        serve(other, Arc::new(AtomicU32::new(0)));
+        dialer.inner.lost.store(LOST_TRIES - 1, Ordering::Relaxed);
+
+        let (first, second) = tokio::join!(dialer.connection(), dialer.connection());
+
+        assert_eq!(first.err(), Some(OpenError::Lost));
+        assert_eq!(second.err(), Some(OpenError::Unreachable));
     }
 }

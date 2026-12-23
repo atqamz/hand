@@ -28,7 +28,7 @@ func TestWatchRecordsBlockedAndQuietTurnsOnce(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("watch exit = %d, out %q", code, out)
 	}
-	if n := strings.Count(fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), ",attempt.blocked,"); n != 1 {
+	if n := eventCount(t, fx.h.home, "attempt.blocked"); n != 1 {
 		t.Fatalf("attempt.blocked recorded %d times, want 1", n)
 	}
 	if !strings.Contains(out, `observed: "a1 blocked: Do you want to proceed?"`) {
@@ -68,7 +68,7 @@ func TestWatchIgnoresABlockThatLastsOnePoll(t *testing.T) {
 		t.Fatalf("orient = %q", out)
 	}
 	stop()
-	if n := strings.Count(fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), ",attempt.blocked,"); n != 0 {
+	if n := eventCount(t, fx.h.home, "attempt.blocked"); n != 0 {
 		t.Fatalf("attempt.blocked recorded %d times, want 0", n)
 	}
 	if b, _ := os.ReadFile(notes); strings.Contains(string(b), "a1 blocked:") {
@@ -117,7 +117,7 @@ func TestWatchNotesAPersistentBlockOnce(t *testing.T) {
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
 	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
 	stop()
-	if n := strings.Count(fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), ",attempt.blocked,"); n != 1 {
+	if n := eventCount(t, fx.h.home, "attempt.blocked"); n != 1 {
 		t.Fatalf("attempt.blocked recorded %d times, want 1", n)
 	}
 	if runtime.GOOS == "windows" {
@@ -145,13 +145,13 @@ func TestWatchNotesABlockAgainAfterTheWorkerWorks(t *testing.T) {
 	fx.rt.srv.Publish("pane.agent_status_changed", blocked)
 	fx.rt.srv.Publish("pane.agent_status_changed", blocked)
 	eventually(t, func() bool {
-		return strings.Count(fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), ",attempt.blocked,") == 2
+		return eventCount(t, fx.h.home, "attempt.blocked") == 2
 	})
 	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.hint = "working", "" })
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "working", "agent": "claude"})
 	fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": "done", "agent": "claude"})
 	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
-	if n := strings.Count(fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), ",attempt.blocked,"); n != 2 {
+	if n := eventCount(t, fx.h.home, "attempt.blocked"); n != 2 {
 		t.Fatalf("attempt.blocked recorded %d times, want 2", n)
 	}
 }

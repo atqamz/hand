@@ -88,7 +88,6 @@
       "attempt.stopped",
       "attempt.failed",
       "attempt.interrupted",
-      "attempt.long",
       "supervisor.blocked",
       "supervisor.limited",
       "supervisor.stalled"

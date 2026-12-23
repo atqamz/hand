@@ -57,8 +57,14 @@ func fakeListerMain(args []string) int {
 		wd, _ := os.Getwd()
 		_ = os.WriteFile(p["cwdfile"], []byte(wd), 0o600)
 	}
+	if p["pid"] != "" {
+		fakebin.Append(p["pid"], strconv.Itoa(os.Getpid()))
+	}
 	d, _ := time.ParseDuration(p["sleep"])
 	time.Sleep(d)
+	if p["save"] != "" {
+		_ = os.WriteFile(p["save"], []byte("renewed"), 0o600)
+	}
 	if p["hold"] != "" {
 		hold()
 	}
@@ -694,13 +700,16 @@ func TestRunnerBoundsTimeAndOutputAndKillsWhatItStarted(t *testing.T) {
 	defer func(a, b time.Duration, c int) { agyTimeout, claudeTimeout, maxOutput = a, b, c }(agyTimeout, claudeTimeout, maxOutput)
 	agyTimeout, maxOutput = 300*time.Millisecond, 1024
 	t.Run("timeout", func(t *testing.T) {
+		shortKeeper(t)
 		f := newFixture(t)
-		f.install("agy", map[string]string{"sleep": "5s", "stdout": agyList})
+		pid := filepath.Join(t.TempDir(), "pid")
+		f.install("agy", map[string]string{"sleep": "1m", "stdout": agyList, "pid": pid})
 		start := time.Now()
 		l := f.refresh("agy")
 		if l.Failed == nil || l.Failed.Reason != "agy models timed out after 300ms" || time.Since(start) > 4*time.Second {
 			t.Fatalf("listing = %+v after %v", l, time.Since(start))
 		}
+		awaitEnd(t, pid)
 	})
 	t.Run("oversize", func(t *testing.T) {
 		f := newFixture(t)
@@ -721,9 +730,30 @@ func TestRunnerBoundsTimeAndOutputAndKillsWhatItStarted(t *testing.T) {
 	})
 }
 
-func TestARefreshCancelledByItsContextRecordsNothing(t *testing.T) {
+func TestAListingPastItsLimitIsLeftToSaveItsLogin(t *testing.T) {
+	defer func(d time.Duration) { claudeTimeout = d }(claudeTimeout)
+	claudeTimeout = 200 * time.Millisecond
 	f := newFixture(t)
-	f.install("agy", map[string]string{"sleep": "5s", "stdout": agyList})
+	saved := filepath.Join(t.TempDir(), "saved")
+	f.install("claude", map[string]string{"sleep": "3s", "save": saved})
+	if l := f.refresh("claude"); l.Failed == nil || l.Failed.Reason != "claude -p timed out after 200ms" {
+		t.Fatalf("listing = %+v", l)
+	}
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(saved); err == nil {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("claude was ended before it saved its login")
+		}
+	}
+}
+
+func TestARefreshCancelledByItsContextRecordsNothing(t *testing.T) {
+	shortKeeper(t)
+	f := newFixture(t)
+	pid := filepath.Join(t.TempDir(), "pid")
+	f.install("agy", map[string]string{"sleep": "1m", "stdout": agyList, "pid": pid})
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	if _, err := Refresh(ctx, "agy", f.env, f.opts); !errors.Is(err, context.DeadlineExceeded) {
@@ -732,6 +762,7 @@ func TestARefreshCancelledByItsContextRecordsNothing(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.root, "models", "agy.json")); err == nil {
 		t.Fatal("a cancelled refresh wrote the cache")
 	}
+	awaitEnd(t, pid)
 }
 
 func TestCacheFileIsAtomicPrivateAndNameOnly(t *testing.T) {
