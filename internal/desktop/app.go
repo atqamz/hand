@@ -1868,7 +1868,7 @@ func (a *App) Reload() {
 	}
 	id, ctx, cancel := a.nextLoad()
 	a.setErr("")
-	post, withTasks := a.Post, a.tabFor != "" || !a.tasksRead
+	post, withTasks := a.Post, a.tabFor != ""
 	if post == nil {
 		a.Loading = false
 		l := fetch(a.Model, ctx, a.Fleet.ID, a.Screen, a.Ref, withTasks)
@@ -2013,7 +2013,7 @@ func (a *App) pollOnce(gen, tick int) {
 		switch {
 		case a.pollSkipped[i]:
 			rc.Skip = true
-		case rs.fresh:
+		case rs.fresh, !a.tasksRead && (i == readTasks || i == readScreen && screen == BoardScreen):
 			rc.Fresh = true
 		case i == readStatus && since.Worker:
 		default:

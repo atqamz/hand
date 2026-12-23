@@ -40,4 +40,6 @@ func (a *App) pruneBoards() {
 
 func (a *App) locked() bool { return a.Busy || a.recalled }
 
-func (a *App) marked() bool { return a.recalled || a.kept && !(a.tasksRead && a.timelineRead) }
+func (a *App) marked() bool {
+	return a.recalled || a.kept && (!a.timelineRead || !a.tasksRead && a.underScreen() == BoardScreen)
+}
