@@ -28,9 +28,13 @@ func elide(s string, limit int, command string) string {
 	}
 	head := strings.TrimRight(s[:headEnd], "\r\n")
 	end := strings.TrimLeft(s[tailStart:], "\r\n")
+	between := strings.Split(s[headEnd:tailStart], "\n")
+	if cutsQuote(s, headEnd) {
+		between = between[1:]
+	}
 	var kept []string
 	keptBytes := 0
-	for _, l := range strings.Split(s[headEnd:tailStart], "\n") {
+	for _, l := range between {
 		l = strings.TrimRight(l, "\r")
 		if strings.HasPrefix(strings.TrimLeft(l, " \t-*"), "Delivered:") && keptBytes+len(l)+1 <= tail {
 			kept = append(kept, l)
@@ -38,6 +42,9 @@ func elide(s string, limit int, command string) string {
 		}
 	}
 	omitted := len(s) - len(head) - keptBytes - len(end)
+	if cutsQuote(s, tailStart) {
+		end = "> " + end
+	}
 	out := fmt.Sprintf("%s\n… %d bytes omitted; `%s` prints all\n", head, omitted, command)
 	if len(kept) > 0 {
 		out += strings.Join(kept, "\n") + "\n"
@@ -47,6 +54,11 @@ func elide(s string, limit int, command string) string {
 		return s
 	}
 	return out
+}
+
+func cutsQuote(s string, n int) bool {
+	start := strings.LastIndexByte(s[:n], '\n') + 1
+	return start < n && strings.HasPrefix(s[start:], "> ")
 }
 
 func lineCut(s string, n int) int {

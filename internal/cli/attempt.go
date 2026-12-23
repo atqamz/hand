@@ -80,6 +80,9 @@ func cmdAttemptStart(r *runner, args []string) error {
 	mcpFile := fs.String("mcp", "", "claude and codex only: a set name (mcp/NAME.json in the fleet home), a path to an MCP config inside it, or none; claude starts with --strict-mcp-config, codex with the set's servers as -c overrides and every global server disabled")
 	anyway := fs.Bool("anyway", false, "start even when the harness is at a usage limit or available memory is below worker.min_free_mib")
 	onName := fs.String("runner", "", "start the worker on this paired runner instead of on this machine")
+	reader := fs.Bool("reader", false, "claude only: start a reader, which reads copies of the --input files, can do nothing else, and reports its answer as data")
+	var inputs fileList
+	fs.Var(&inputs, "input", "with --reader: a text file of a stranger to copy for the reader; repeatable")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -90,6 +93,14 @@ func cmdAttemptStart(r *runner, args []string) error {
 	}
 	if *promptFile == "" {
 		return usageError{"attempt start: --prompt-file is required"}
+	}
+	switch {
+	case *reader && (*mcpFile != "" || *cont != "" || *base != "" || *onName != ""):
+		return usageError{"attempt start: --mcp, --continue, --base and --runner do not apply with --reader"}
+	case *reader && len(inputs) == 0:
+		return usageError{"attempt start: --reader needs at least one --input FILE"}
+	case !*reader && len(inputs) > 0:
+		return usageError{"attempt start: --input needs --reader"}
 	}
 	if *onName != "" && (*base != "" || *cont != "" || *mcpFile != "" || *anyway) {
 		return usageError{"attempt start: --base, --continue, --mcp and --anyway do not apply with --runner"}
@@ -147,6 +158,9 @@ func cmdAttemptStart(r *runner, args []string) error {
 		return err
 	}
 	spec := harness.Spec{Harness: *name, Model: *model, Effort: *effort}
+	if *reader {
+		return startReader(r, taskID, spec, prompt, inputs, *anyway)
+	}
 	if *onName != "" {
 		return startOnRunner(r, *onName, taskID, spec, prompt)
 	}
@@ -241,19 +255,8 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		if !*anyway {
-			if err := r.limitRefusal(ctx, st, spec.Harness); err != nil {
-				return err
-			}
-		}
-		if minFree > 0 && !*anyway {
-			if avail, ok := availableMemory(); ok && avail < minFree {
-				live, err := st.LiveAttempts(ctx)
-				if err != nil {
-					return err
-				}
-				return fmt.Errorf("%w: attempt start: %d MiB available memory is below worker.min_free_mib (%d MiB); live workers: %s; pass --anyway to start anyway, or stop one with `hand attempt stop aN`", state.ErrInvalid, avail, minFree, liveWorkerNames(live))
-			}
+		if err := r.startGuards(ctx, st, spec.Harness, minFree, *anyway); err != nil {
+			return err
 		}
 		defaults, err := st.MCPDefaults(ctx)
 		if err != nil {
@@ -294,13 +297,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 				return err
 			}
 		}
-		live, err := st.LiveAttempts(ctx)
-		if err != nil {
-			return err
-		}
-		if len(live) >= liveAttemptsWarn {
-			r.warn(fmt.Sprintf("%d attempts are already live in this fleet; each worker, and any dev server or browser it starts, uses memory", len(live)))
-		}
+		r.warnLiveAttempts(ctx, st)
 		running, err := r.launchWorker(ctx, st, c, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, ArgvFor: argvFor, Continues: continues}, g, start, exe, compact, noDisplay)
 		if err != nil {
 			return err
@@ -337,6 +334,43 @@ func cmdAttemptStart(r *runner, args []string) error {
 	})
 }
 
+func (r *runner) startGuards(ctx context.Context, st *state.Store, name string, minFree int64, anyway bool) error {
+	if anyway {
+		return nil
+	}
+	if err := r.limitRefusal(ctx, st, name); err != nil {
+		return err
+	}
+	if minFree <= 0 {
+		return nil
+	}
+	avail, ok := availableMemory()
+	if !ok || avail >= minFree {
+		return nil
+	}
+	live, err := st.LiveAttempts(ctx)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: attempt start: %d MiB available memory is below worker.min_free_mib (%d MiB); live workers: %s; pass --anyway to start anyway, or stop one with `hand attempt stop aN`", state.ErrInvalid, avail, minFree, liveWorkerNames(live))
+}
+
+func (r *runner) warnLiveAttempts(ctx context.Context, st *state.Store) {
+	if live, err := st.LiveAttempts(ctx); err == nil && len(live) >= liveAttemptsWarn {
+		r.warn(fmt.Sprintf("%d attempts are already live in this fleet; each worker, and any dev server or browser it starts, uses memory", len(live)))
+	}
+}
+
+func failLaunch(ctx context.Context, st *state.Store, a state.Attempt, err error) error {
+	if errors.Is(err, errLaunchUnknown) {
+		return err
+	}
+	if _, endErr := st.EndAttempt(ctx, a.ID, state.AttemptFailed, err.Error()); endErr != nil {
+		return errors.Join(err, endErr)
+	}
+	return err
+}
+
 func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Client, spec state.AttemptSpec, g gitcfg.Repo, start, exe string, compact int, noDisplay bool) (state.Attempt, error) {
 	a, err := st.AddAttempt(ctx, spec, fleet.Worktrees(r.root, r.fleet.ID))
 	if err != nil {
@@ -362,14 +396,8 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 		wrapper = append(wrapper, "--codex-mcp", "--codex-repo", g.Dir)
 	}
 	running, err := launch(ctx, st, c, a, g, start, append(append(wrapper, "--"), a.Argv...), r.requester(), r.ownSocket())
-	if errors.Is(err, errLaunchUnknown) {
-		return a, err
-	}
 	if err != nil {
-		if _, endErr := st.EndAttempt(ctx, a.ID, state.AttemptFailed, err.Error()); endErr != nil {
-			return a, errors.Join(err, endErr)
-		}
-		return a, err
+		return a, failLaunch(ctx, st, a, err)
 	}
 	return running, nil
 }
@@ -1193,7 +1221,11 @@ func launch(ctx context.Context, st *state.Store, c luvus.Client, a state.Attemp
 	if err := harness.OpencodeCreateFor(ctx, a.Argv, a.Worktree, harness.Spec{Harness: a.Harness, Model: a.Model, Effort: a.Effort}); err != nil {
 		return a, discard(ctx, g, a, err)
 	}
-	term, err := c.Create(ctx, a.Worktree, "hand-"+state.AttemptRef(a.ID), run)
+	return openPane(ctx, st, c, a, a.Worktree, run, who, socket, func(err error) error { return discard(ctx, g, a, err) })
+}
+
+func openPane(ctx context.Context, st *state.Store, c luvus.Client, a state.Attempt, dir string, run []string, who requester, socket string, undo func(error) error) (state.Attempt, error) {
+	term, err := c.Create(ctx, dir, "hand-"+state.AttemptRef(a.ID), run)
 	if err == nil {
 		running, err := st.AttemptRunning(ctx, a.ID, stateTerminal(term, socket))
 		if err != nil {
@@ -1205,7 +1237,7 @@ func launch(ctx context.Context, st *state.Store, c luvus.Client, a state.Attemp
 		err = fmt.Errorf("%w: %w; attempt %s stays launching, and sync fails it %s after it started", errLaunchUnknown, err, state.AttemptRef(a.ID), launchGrace)
 		return a, errors.Join(err, closeErr(closeLabelled(ctx, c, "hand-"+state.AttemptRef(a.ID), a.TerminalID, who)))
 	}
-	return a, discard(ctx, g, a, runtimeErr(err))
+	return a, undo(runtimeErr(err))
 }
 
 func discard(ctx context.Context, g gitcfg.Repo, a state.Attempt, err error) error {

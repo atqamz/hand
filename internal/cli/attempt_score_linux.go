@@ -41,17 +41,25 @@ func scoreCommand() {
 	raiseScore(proc)
 }
 
+func attemptGroup(fleetID string, a state.Attempt) (string, bool) {
+	if a.PID <= 0 || a.RunnerID != 0 {
+		return "", false
+	}
+	own, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(a.PID), "cgroup"))
+	if err != nil {
+		return "", false
+	}
+	group, ok := workerGroup(own)
+	return group, ok && path.Base(group) == workerUnit(fleetID, a.ID, a.PID, a.StartMarker)
+}
+
 func markWorkerCommands(fleetID string, attempts []state.Attempt) {
 	for _, a := range attempts {
-		if a.PID <= 0 || a.Harness != "claude" && a.Harness != "codex" {
+		if a.Harness != "claude" && a.Harness != "codex" {
 			continue
 		}
-		own, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(a.PID), "cgroup"))
-		if err != nil {
-			continue
-		}
-		group, ok := workerGroup(own)
-		if !ok || path.Base(group) != workerUnit(fleetID, a.ID, a.PID, a.StartMarker) {
+		group, ok := attemptGroup(fleetID, a)
+		if !ok {
 			continue
 		}
 		procs, err := os.ReadFile(filepath.Join(cgroupRoot, group, "cgroup.procs"))

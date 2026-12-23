@@ -51,6 +51,46 @@ func activeTask(t *testing.T, s *Store) Task {
 	return task
 }
 
+func TestFinishReaderIsForALocalReaderOnly(t *testing.T) {
+	s, _ := openTest(t)
+	task := activeTask(t, s)
+	ctx := context.Background()
+	spec := claudeSpec
+	spec.TaskID, spec.Reader, spec.RunnerID = task.ID, true, 1
+	if _, err := s.AddAttempt(ctx, spec, "/w"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a reader on a runner = %v, want ErrInvalid", err)
+	}
+	spec = claudeSpec
+	spec.TaskID = task.ID
+	a, err := s.AddAttempt(ctx, spec, "/w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AttemptRunning(ctx, a.ID, Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "2", PID: 1, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinishReader(ctx, a.ID, ReportDone, "body"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("finish a worker = %v, want ErrConflict", err)
+	}
+	if got, err := s.Attempt(ctx, a.ID); err != nil || got.Status != AttemptRunning {
+		t.Fatalf("attempt = %+v, %v", got, err)
+	}
+	if _, err := s.EndAttempt(ctx, a.ID, AttemptStopped, "over"); err != nil {
+		t.Fatal(err)
+	}
+	spec.Reader = true
+	reader, err := s.AddAttempt(ctx, spec, "/w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AttemptRunning(ctx, reader.ID, Terminal{ServerGeneration: "g", TerminalID: "u", PaneID: "3", PID: 2, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.FinishReader(ctx, reader.ID, ReportDone, "body"); err != nil || !r.Reader {
+		t.Fatalf("finish a reader = %+v, %v, want a reader's report", r, err)
+	}
+}
+
 func TestAttemptNeedsTheHomesFleet(t *testing.T) {
 	s, _ := openTest(t)
 	seedProject(t, s)

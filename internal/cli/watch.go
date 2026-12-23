@@ -54,7 +54,9 @@ type watcher struct {
 	limited  int64
 	alerted  int64
 	turns    map[int64]*turn
+	kills    map[string]int64
 	eventSeq int64
+	handed   int64
 	pending  sync.WaitGroup
 	warned   atomic.Bool
 	snapped  string
@@ -171,9 +173,10 @@ func cmdWatch(r *runner, args []string) error {
 		}
 	}()
 	r.exits = &exitLog{m: map[string]exitRecord{}}
+	r.slice = &sliceWatch{}
 	r.screens = &screenLog{m: map[int64]string{}}
 	clickCtx, clickStop := context.WithCancel(ctx)
-	w := &watcher{r: r, st: st, notify: *notify, every: *every, turns: map[int64]*turn{}, busyNow: make(chan busyList, 1), clickCtx: clickCtx}
+	w := &watcher{r: r, st: st, notify: *notify, every: *every, turns: map[int64]*turn{}, kills: map[string]int64{}, busyNow: make(chan busyList, 1), clickCtx: clickCtx}
 	defer func() {
 		clickStop()
 		w.pending.Wait()
@@ -264,6 +267,9 @@ func (w *watcher) session(ctx context.Context) error {
 	if err := w.catchUp(sctx, c, caps, carried); err != nil {
 		return err
 	}
+	if err := w.sendHanded(sctx, c, caps); err != nil {
+		return err
+	}
 	w.autoresume(sctx, c, caps)
 	if err := w.timers(sctx, c, caps); err != nil {
 		return err
@@ -302,6 +308,9 @@ func (w *watcher) session(ctx context.Context) error {
 				err = w.unblock(sctx, c, caps)
 			}
 			if err == nil {
+				err = w.sendHanded(sctx, c, caps)
+			}
+			if err == nil {
 				err = w.timers(sctx, c, caps)
 			}
 			if err == nil {
@@ -323,6 +332,7 @@ func (w *watcher) session(ctx context.Context) error {
 		case <-preemptTick.C:
 			if live, err := w.st.LiveAttempts(sctx); err == nil {
 				markWorkerCommands(w.r.fleet.ID, live)
+				w.countMemory(sctx, live)
 			}
 			w.preempt(sctx, c, caps)
 		case <-ledger.C:
@@ -337,6 +347,9 @@ func (w *watcher) session(ctx context.Context) error {
 				continue
 			}
 			w.eventSeq = seq
+			if err := w.sendHanded(sctx, c, caps); err != nil {
+				return err
+			}
 			if err := w.alertEvents(sctx); err != nil {
 				return err
 			}
@@ -681,7 +694,7 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 		return err
 	}
 	for _, a := range live {
-		if a.Status == state.AttemptRunning && a.PaneID == ev.Pane && a.ServerGeneration == caps.ServerGeneration {
+		if a.Status == state.AttemptRunning && !a.Reader && a.PaneID == ev.Pane && a.ServerGeneration == caps.ServerGeneration {
 			return w.observe(ctx, c, a, ev.Status)
 		}
 	}
@@ -694,7 +707,7 @@ func (w *watcher) catchUp(ctx context.Context, c luvus.Client, caps luvus.Capabi
 		return err
 	}
 	for _, a := range live {
-		if a.Status != state.AttemptRunning || a.ServerGeneration != caps.ServerGeneration {
+		if a.Status != state.AttemptRunning || a.Reader || a.ServerGeneration != caps.ServerGeneration {
 			continue
 		}
 		ag, err := c.Explain(ctx, a.PaneID)

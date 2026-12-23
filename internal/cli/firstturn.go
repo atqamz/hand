@@ -66,7 +66,7 @@ func (w *watcher) firstTurns(ctx context.Context, c luvus.Client, caps luvus.Cap
 		return err
 	}
 	for _, a := range live {
-		if a.Status != state.AttemptRunning || a.ServerGeneration != caps.ServerGeneration {
+		if a.Status != state.AttemptRunning || a.Reader || a.ServerGeneration != caps.ServerGeneration {
 			continue
 		}
 		if started, err := w.st.FirstTurnStarted(ctx, a.ID); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/state"
@@ -17,10 +18,36 @@ const (
 
 func wakeEvents(ctx context.Context, st *state.Store, after int64) ([]state.Event, error) {
 	events, err := st.WakeEventsAfter(ctx, after, state.WakeKinds, wakeBatch)
-	if err != nil || len(events) == wakeBatch || slices.ContainsFunc(events, wakes) {
-		return events, err
+	if err != nil || len(events) != wakeBatch && !slices.ContainsFunc(events, wakes) {
+		return nil, err
 	}
-	return nil, nil
+	for i, e := range events {
+		if e.Kind != "attempt.reported" || e.Rule != state.RuleHanded {
+			continue
+		}
+		_, rest, _ := strings.Cut(e.Detail, ": ")
+		ref, _, _ := strings.Cut(rest, " ")
+		id, err := parseID("r", ref)
+		if err != nil {
+			return nil, err
+		}
+		to, err := st.HandedTo(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if to != "" {
+			events[i].Detail += ", sent to " + to
+			continue
+		}
+		pending, err := st.PendingHands(ctx, e.Seq-1)
+		if err != nil {
+			return nil, err
+		}
+		if len(pending) > 0 && pending[0].Seq == e.Seq {
+			events[i].Detail += ", to be sent to " + state.TaskRef(pending[0].Review)
+		}
+	}
+	return events, nil
 }
 
 func wakes(e state.Event) bool {

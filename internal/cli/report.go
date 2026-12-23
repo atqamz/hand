@@ -214,7 +214,23 @@ func cmdReportAdd(r *runner, args []string) error {
 			return fmt.Errorf("%w: %s is not the worktree of attempt %s", state.ErrConflict, top, state.AttemptRef(id))
 		}
 	}
-	rep, err := st.AddReportNext(ctx, id, *status, body, *next, untilAt)
+	var to state.Attempt
+	var why string
+	review := state.NextTaskID(*next)
+	if *status != state.ReportDone {
+		review = 0
+	}
+	if review != 0 {
+		if to, why, err = r.handCheck(ctx, st, state.Report{AttemptID: id, Status: *status, Body: body}, review); err != nil {
+			return err
+		}
+	}
+	var rep state.Report
+	if review != 0 && why == "" && untilAt.IsZero() {
+		rep, err = st.AddReportHanded(ctx, id, *status, body, *next)
+	} else {
+		rep, err = st.AddReportNext(ctx, id, *status, body, *next, untilAt)
+	}
 	if err != nil {
 		return err
 	}
@@ -223,6 +239,13 @@ func cmdReportAdd(r *runner, args []string) error {
 	d.Field("attempt", state.ReportAttemptRef(rep.AttemptID))
 	d.Field("status", rep.Status)
 	nextFields(&d, rep)
+	switch {
+	case review == 0:
+	case why == "":
+		d.Field("direct", "yes: Hand sends this report to "+state.AttemptRef(to.ID)+" and does not wake the supervisor for it")
+	default:
+		d.Field("direct", "no: "+why+"; the supervisor is woken")
+	}
 	return r.print(&d)
 }
 

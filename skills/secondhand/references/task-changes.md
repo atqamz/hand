@@ -7,6 +7,8 @@ When the operator pauses work, or it waits on something that will not move soon,
 
 `hand orient` lists a parked task under `inbox` with a `parked` column (`offer`, the note or `yes`). Never start a parked task unless the operator asks.
 
+When you record an offer, write the file for `--goal-file` with your file tool, not through the shell, and keep backticks and `$` out of the title: a shell runs or expands what they hold.
+
 ## Resume
 
 `hand task start tN`, then arm again the timers it needs and ask again a decision you still need. To continue the old worker's branch, run `hand attempt clean aN` first (it refuses a dirty tree without `--discard`), then `hand attempt start --continue aN --prompt-file BRIEF.md tN`.
