@@ -56,6 +56,7 @@ type runner struct {
 	fleet      state.Fleet
 	addrs      sync.Map
 	exits      *exitLog
+	slice      *sliceWatch
 	screens    *screenLog
 	warnMu     sync.Mutex
 	warns      []string
