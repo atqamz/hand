@@ -40,8 +40,9 @@ var (
 	slashComment = regexp.MustCompile(`(?m)^\s*//.*$`)
 	jobIf        = regexp.MustCompile(`(?m)^    if: needs\.ci-detect-changes\.outputs\.(\w+) == 'true'$`)
 	jobNeeds     = regexp.MustCompile(`(?m)^    needs: \[([^\]]*)\]$`)
-	stepEnv      = regexp.MustCompile(`(?m)^          (\w+): (.*)$`)
-	expression   = regexp.MustCompile(`\$\{\{ needs\.([\w-]+)\.(result|outputs\.system) \}\}`)
+	jobName      = regexp.MustCompile(`(?m)^  ([\w-]+):$`)
+	jobCondition = regexp.MustCompile(`(?m)^    if: (github\.event_name != 'push' && )?needs\.ci-detect-changes\.outputs\.(\w+) == 'true'$`)
+	gateCheck    = regexp.MustCompile(`(?m)^            (.+):\$\{\{ needs\.([\w-]+)\.result \}\}$`)
 )
 
 type need struct{ output, file string }
@@ -452,67 +453,84 @@ func TestCIGateAcceptsOnlyTheSkipTheFilterAskedFor(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the gate is a bash script; the Linux and macOS jobs run this")
 	}
-	gate := repo{t: t}.jobBody(workflow, "ci-gate")
-	env, script, ok := strings.Cut(gate, "\n        run: |\n")
+	r := repo{t: t}
+	gate := r.jobBody(workflow, "ci-gate")
+	_, script, ok := strings.Cut(gate, "\n        run: |\n")
 	needs := jobNeeds.FindStringSubmatch(gate)
-	if !ok || needs == nil {
-		t.Fatalf("%s: ci-gate has no needs list or no run block", workflow)
+	android := jobNeeds.FindStringSubmatch(r.jobBody(workflow, "android-gate"))
+	if !ok || needs == nil || android == nil {
+		t.Fatalf("%s: a gate has no needs list or no run block", workflow)
 	}
-	run := func(system string, results map[string]string) bool {
-		cmd := exec.Command("bash", "-e", "-c", script)
-		cmd.Env = os.Environ()
-		for _, m := range stepEnv.FindAllStringSubmatch(env, -1) {
-			value := expression.ReplaceAllStringFunc(m[2], func(e string) string {
-				part := expression.FindStringSubmatch(e)
-				if part[2] != "result" {
-					return system
-				}
-				return cmp.Or(results[part[1]], "success")
-			})
-			if strings.Contains(value, "${{") {
-				t.Fatalf("ci-gate env %s holds an expression this test cannot evaluate: %s", m[1], value)
-			}
-			cmd.Env = append(cmd.Env, m[1]+"="+value)
+	gated := strings.Split(needs[1], ", ")
+
+	ungated := []string{"ci-gate", "android-gate", "edge-publish", "edge-iroh", "edge-setup"}
+	for _, m := range jobName.FindAllStringSubmatch(r.workflowJobs(workflow), -1) {
+		if !slices.Contains(ungated, m[1]) && !slices.Contains(gated, m[1]) && !slices.Contains(strings.Split(android[1], ", "), m[1]) {
+			t.Errorf("no gate needs %s, so a pull request can merge before it ends", m[1])
 		}
+	}
+
+	checks := map[string]string{}
+	for _, m := range gateCheck.FindAllStringSubmatch(gate, -1) {
+		checks[m[2]] = m[1]
+	}
+	for _, job := range gated {
+		want := "true"
+		if m := jobCondition.FindStringSubmatch(r.jobBody(workflow, job)); m != nil && job != "ci-gate" {
+			want = "${{ needs.ci-detect-changes.outputs." + m[2] + " }}"
+			if m[1] != "" {
+				want = "${{ github.event_name == 'push' && 'false' || needs.ci-detect-changes.outputs." + m[2] + " }}"
+			}
+		}
+		if checks[job] != want {
+			t.Errorf("ci-gate checks %s against %q, its own condition asks for %q", job, checks[job], want)
+		}
+	}
+
+	run := func(asked string, results map[string]string) bool {
+		var list []string
+		for _, job := range gated {
+			value := asked
+			if checks[job] == "true" {
+				value = "true"
+			}
+			list = append(list, value+":"+cmp.Or(results[job], "success"))
+		}
+		cmd := exec.Command("bash", "-e", "-c", script)
+		cmd.Env = append(os.Environ(), "CHECKS="+strings.Join(list, " "))
 		return cmd.Run() == nil
 	}
-	skipped := map[string]string{"macos-test": "skipped", "windows-test": "skipped"}
+	skipped := map[string]string{}
+	for _, job := range gated {
+		if checks[job] != "true" {
+			skipped[job] = "skipped"
+		}
+	}
 	if !run("true", nil) {
 		t.Error("every job passed: the gate fails")
 	}
 	if !run("false", skipped) {
-		t.Error("the filter skipped the macOS and Windows jobs: the gate fails")
+		t.Error("the filter skipped every conditional job: the gate fails")
 	}
-	for _, job := range strings.Split(needs[1], ", ") {
-		for _, result := range []string{"failure", "cancelled"} {
-			for system, base := range map[string]map[string]string{"true": nil, "false": skipped} {
+	for _, job := range gated {
+		for _, result := range []string{"failure", "cancelled", ""} {
+			for asked, base := range map[string]map[string]string{"true": nil, "false": skipped} {
 				results := maps.Clone(base)
 				if results == nil {
 					results = map[string]string{}
 				}
-				results[job] = result
-				if run(system, results) {
-					t.Errorf("system=%s and %s ended %s: the gate passes", system, job, result)
+				results[job] = cmp.Or(result, "skipped")
+				if result == "" && base[job] == "skipped" {
+					continue
+				}
+				if run(asked, results) {
+					t.Errorf("asked=%s and %s ended %s: the gate passes", asked, job, results[job])
 				}
 			}
 		}
 	}
-	for _, job := range []string{"linux-test", "linux-split-test"} {
-		if run("true", map[string]string{job: "skipped"}) {
-			t.Errorf("%s was skipped: the gate passes", job)
-		}
-	}
-	for job := range skipped {
-		if run("true", map[string]string{job: "skipped"}) {
-			t.Errorf("%s was skipped although the filter asked for it: the gate passes", job)
-		}
-	}
 	if run("", skipped) {
-		t.Error("the filter named no system and the macOS and Windows jobs were skipped: the gate passes")
-	}
-	failed := map[string]string{"ci-detect-changes": "failure", "linux-test": "skipped", "linux-split-test": "skipped", "macos-test": "skipped", "windows-test": "skipped"}
-	if run("", failed) {
-		t.Error("the filter job failed: the gate passes")
+		t.Error("the filter named nothing and the conditional jobs were skipped: the gate passes")
 	}
 }
 

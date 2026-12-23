@@ -389,23 +389,30 @@ jobs:
 
   ci-gate:
     name: "[CI] Gate"
-    needs: [ci-detect-changes, linux-test, linux-split-test, macos-test, windows-test]
+    needs: [ci-detect-changes, ci-lint-workflows, linux-test, linux-split-test, macos-test, windows-test, ci-desktop, ci-iroh, ci-setup, ci-laws, ci-e2e-install, ci-e2e-harness]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
-          RESULTS: ${{ needs.ci-detect-changes.result }} ${{ needs.linux-test.result }} ${{ needs.linux-split-test.result }}
-          SYSTEM: ${{ needs.ci-detect-changes.outputs.system }}
-          SYSTEM_RESULTS: ${{ needs.macos-test.result }} ${{ needs.windows-test.result }}
+          CHECKS: >-
+            true:${{ needs.ci-detect-changes.result }}
+            ${{ needs.ci-detect-changes.outputs.workflows }}:${{ needs.ci-lint-workflows.result }}
+            true:${{ needs.linux-test.result }}
+            true:${{ needs.linux-split-test.result }}
+            ${{ needs.ci-detect-changes.outputs.system }}:${{ needs.macos-test.result }}
+            ${{ needs.ci-detect-changes.outputs.system }}:${{ needs.windows-test.result }}
+            ${{ needs.ci-detect-changes.outputs.desktop }}:${{ needs.ci-desktop.result }}
+            ${{ github.event_name == 'push' && 'false' || needs.ci-detect-changes.outputs.iroh }}:${{ needs.ci-iroh.result }}
+            ${{ needs.ci-detect-changes.outputs.setup }}:${{ needs.ci-setup.result }}
+            ${{ github.event_name == 'push' && 'false' || needs.ci-detect-changes.outputs.laws }}:${{ needs.ci-laws.result }}
+            ${{ needs.ci-detect-changes.outputs.e2e_install }}:${{ needs.ci-e2e-install.result }}
+            ${{ needs.ci-detect-changes.outputs.e2e_harness }}:${{ needs.ci-e2e-harness.result }}
         run: |
-          for r in $RESULTS; do
-            test "$r" = success || { echo "need result: $r"; exit 1; }
-          done
-          want=success
-          if [ "$SYSTEM" = false ]; then want=skipped; fi
-          for r in $SYSTEM_RESULTS; do
-            test "$r" = "$want" || { echo "system need result: $r, want $want"; exit 1; }
+          for c in $CHECKS; do
+            want=success
+            if [ "${c%%:*}" = false ]; then want=skipped; fi
+            test "${c#*:}" = "$want" || { echo "need results, asked:result: $CHECKS"; exit 1; }
           done
 
   android-lint:
