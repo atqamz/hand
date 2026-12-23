@@ -293,6 +293,9 @@ func (w *watcher) session(ctx context.Context) error {
 				err = w.confirmBlocked(sctx, c)
 			}
 			if err == nil {
+				err = w.firstTurns(sctx, c, caps)
+			}
+			if err == nil {
 				err = w.longTurns(sctx)
 			}
 			if err == nil {
@@ -791,6 +794,9 @@ func (w *watcher) longTurns(ctx context.Context) error {
 }
 
 func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, status string) error {
+	if held, err := w.firstTurn(ctx, a, status); err != nil || held {
+		return err
+	}
 	prev := w.seen[a.ID]
 	if prev == "held" && (status == "done" || status == "idle") {
 		delete(w.blockedPending, a.ID)
