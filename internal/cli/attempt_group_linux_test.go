@@ -214,10 +214,11 @@ func TestEndingAGroupEndsOnlyTheOneOfThisAttempt(t *testing.T) {
 	oldOwn := *cli.OwnCgroup
 	t.Cleanup(func() { *cli.OwnCgroup = oldOwn })
 	for _, tc := range []struct {
-		name, group, inside string
-		ends                bool
+		name, group, inside, answer string
+		ends, warns, gone           bool
 	}{
 		{name: "the group of the attempt", group: "hand-workers.slice/" + unit, ends: true},
+		{name: "a group that already has no folder", group: "hand-workers.slice/" + unit, gone: true},
 		{name: "no such unit", group: ""},
 		{name: "another attempt", group: "hand-workers.slice/" + groupUnit(sweepFleet, 13, 4242, "998877")},
 		{name: "an earlier process of the attempt", group: "hand-workers.slice/" + groupUnit(sweepFleet, 12, 4242, "1")},
@@ -226,14 +227,22 @@ func TestEndingAGroupEndsOnlyTheOneOfThisAttempt(t *testing.T) {
 		{name: "the whole session", group: "user@1000.service"},
 		{name: "outside the workers slice", group: "app.slice/" + unit},
 		{name: "a path that climbs out", group: "hand-workers.slice/../hand-workers.slice/" + unit},
-		{name: "the group this command runs in", group: "hand-workers.slice/" + unit, inside: "/tool.scope"},
+		{name: "the group this command runs in", group: "hand-workers.slice/" + unit, inside: "/tool.scope", warns: true},
+		{name: "systemd does not answer", group: "hand-workers.slice/" + unit, answer: "exec SLEEP 60", warns: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := newFakeGroups(t, `cat "$0.answer"`)
+			answer, wait := `cat "$0.answer"`, time.Minute
+			if tc.answer != "" {
+				answer, wait = shellTools(t).Replace(tc.answer), 200*time.Millisecond
+			}
+			setWait(t, cli.GroupWait, wait)
+			g := newFakeGroups(t, answer)
 			dir := ""
 			if tc.group != "" {
 				dir = g.base + "/" + tc.group
-				g.group(t, tc.group)
+				if !tc.gone {
+					g.group(t, tc.group)
+				}
 			}
 			if err := os.WriteFile(filepath.Join(g.bin, "systemctl.answer"), []byte(dir+"\n"), 0o600); err != nil {
 				t.Fatal(err)
@@ -247,8 +256,12 @@ func TestEndingAGroupEndsOnlyTheOneOfThisAttempt(t *testing.T) {
 			}
 			*cli.OwnCgroup = own
 			env := append(g.env(), "PATH="+g.bin+":/usr/bin:/bin")
-			if got := cli.EndGroup(env, sweepFleet, a); got != tc.ends {
-				t.Fatalf("ended = %v, want %v", got, tc.ends)
+			began := time.Now()
+			if got, err := cli.EndGroup(env, sweepFleet, a); got != tc.ends || (err != nil) != tc.warns {
+				t.Fatalf("ended = %v, %v, want %v and a warning: %v", got, err, tc.ends, tc.warns)
+			}
+			if took := time.Since(began); took > 30*time.Second {
+				t.Fatalf("took %s", took)
 			}
 			if want := "--user show -p ControlGroup --value " + unit + "\n"; groupFile(g.asked) != want {
 				t.Fatalf("systemctl calls = %q, want %q", groupFile(g.asked), want)
@@ -264,7 +277,7 @@ func TestEndingAGroupEndsOnlyTheOneOfThisAttempt(t *testing.T) {
 		"a marker that is a glob": {ID: 12, Terminal: state.Terminal{PID: 4242, StartMarker: "*"}},
 	} {
 		g := newFakeGroups(t, "")
-		if cli.EndGroup(g.env(), sweepFleet, bad) || groupFile(g.asked) != "" {
+		if ended, err := cli.EndGroup(g.env(), sweepFleet, bad); ended || err != nil || groupFile(g.asked) != "" {
 			t.Fatalf("%s: systemd was asked %q", name, groupFile(g.asked))
 		}
 	}
@@ -272,23 +285,33 @@ func TestEndingAGroupEndsOnlyTheOneOfThisAttempt(t *testing.T) {
 
 func TestEndingAGroupAsksItsProcessesToStopBeforeTheKill(t *testing.T) {
 	a := state.Attempt{ID: 1, Terminal: state.Terminal{PID: 4242, StartMarker: "998877"}}
-	g := newFakeGroups(t, "")
-	work := t.TempDir()
-	rel := "hand-workers.slice/" + groupUnit(sweepFleet, 1, 4242, "998877")
-	kill := filepath.Join(g.base, rel, "cgroup.kill")
-	script := `trap 'if [ -e '"'$1'"' ]; then echo after; else echo before; fi > said; exit 0' TERM; : > ready; while :; do sleep 0.05; done`
-	member := detached(t, work, "/bin/sh", "-c", script, "sh", kill)
-	eventually(t, func() bool { return exists(filepath.Join(work, "ready")) })
-	g.group(t, rel, member)
-	if !cli.EndGroup(g.env(), sweepFleet, a) {
-		t.Fatal("the group was not ended")
+	rm, err := exec.LookPath("rm")
+	if err != nil {
+		t.Fatal(err)
 	}
-	eventually(t, func() bool { return groupFile(filepath.Join(work, "said")) != "" })
-	if said := groupFile(filepath.Join(work, "said")); said != "before\n" {
-		t.Fatalf("the process got SIGTERM %s the kill of the group", strings.TrimSpace(said))
-	}
-	if groupFile(kill) != "1" {
-		t.Fatalf("cgroup.kill = %q", groupFile(kill))
+	for _, goes := range []bool{false, true} {
+		g := newFakeGroups(t, "")
+		work := t.TempDir()
+		rel := "hand-workers.slice/" + groupUnit(sweepFleet, 1, 4242, "998877")
+		kill := filepath.Join(g.base, rel, "cgroup.kill")
+		last := ":"
+		if goes {
+			last = rm + ` -r "` + filepath.Join(g.base, rel) + `"`
+		}
+		script := `trap 'if [ -e '"'$1'"' ]; then echo after; else echo before; fi > said; '"$2"'; exit 0' TERM; : > ready; while :; do sleep 0.05; done`
+		member := detached(t, work, "/bin/sh", "-c", script, "sh", kill, last)
+		eventually(t, func() bool { return exists(filepath.Join(work, "ready")) })
+		g.group(t, rel, member)
+		if ended, err := cli.EndGroup(g.env(), sweepFleet, a); !ended || err != nil {
+			t.Fatalf("the group that goes away %t was not ended: %v", goes, err)
+		}
+		eventually(t, func() bool { return groupFile(filepath.Join(work, "said")) != "" })
+		if said := groupFile(filepath.Join(work, "said")); said != "before\n" {
+			t.Fatalf("the process got SIGTERM %s the kill of the group", strings.TrimSpace(said))
+		}
+		if !goes && groupFile(kill) != "1" {
+			t.Fatalf("cgroup.kill = %q", groupFile(kill))
+		}
 	}
 }
 

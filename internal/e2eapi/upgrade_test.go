@@ -478,6 +478,7 @@ func afterwards(t *testing.T, s *scenario) {
 		equal(t, rows["iroh"], "info", name+": hand doctor: iroh is information only while the Board runs without --iroh")
 	}
 	check(t, rows["desktop"] == "ok" || rows["desktop"] == "info", name+": hand doctor: the desktop row is ok or information only")
+	check(t, rows["memory limit"] == "ok" || rows["memory limit"] == "info", name+": hand doctor: the memory limit row is ok or information only")
 	orient := ok(t, b.hand(t, "orient"), name+": hand orient")
 	check(t, len(orient.out) < 6000, name+": hand orient stays under its byte budget")
 

@@ -321,6 +321,9 @@ func (w *watcher) session(ctx context.Context) error {
 				w.sweepModels(ctx)
 			}
 		case <-preemptTick.C:
+			if live, err := w.st.LiveAttempts(sctx); err == nil {
+				markWorkerCommands(w.r.fleet.ID, live)
+			}
 			w.preempt(sctx, c, caps)
 		case <-ledger.C:
 			if err := w.silentRunners(sctx); err != nil {

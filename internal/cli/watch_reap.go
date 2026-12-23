@@ -167,7 +167,7 @@ func (w *watcher) reapRemove(ctx context.Context, c luvus.Client, a state.Attemp
 	if err != nil {
 		return err
 	}
-	if err := removeWorktree(ctx, c, g, a.Worktree, a.Branch, false, false); err != nil {
+	if err := removeWorktree(ctx, c, g, a.Worktree, a.Branch, false, nil); err != nil {
 		return err
 	}
 	_, warns := removeScratch(scanScratch(append(w.r.leftovers(a.Harness, a.Worktree), w.r.scratchDir(a)), 0, w.r.env.Now()))

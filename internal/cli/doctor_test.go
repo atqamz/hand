@@ -184,8 +184,8 @@ func TestDoctorPassesOnAHealthyFleet(t *testing.T) {
 			t.Fatalf("%s = %q in %q", check, row, out)
 		}
 	}
-	if len(rows) != len(want)+len(unknown)+12 {
-		t.Fatalf("rows = %d, want %d: %q", len(rows), len(want)+len(unknown)+12, out)
+	if len(rows) != len(want)+len(unknown)+13 {
+		t.Fatalf("rows = %d, want %d: %q", len(rows), len(want)+len(unknown)+13, out)
 	}
 }
 
