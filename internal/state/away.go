@@ -53,9 +53,9 @@ type OperatorReport struct {
 
 func (s *Store) ReportsForOperator(ctx context.Context, after int64) ([]OperatorReport, error) {
 	since := s.now().UTC().Add(-AlertWindow).Format(time.RFC3339Nano)
-	rows, err := s.db.QueryContext(ctx, `SELECT e.seq, r.attempt_id, r.id, r.body FROM report r
+	rows, err := s.db.QueryContext(ctx, `SELECT e.seq, r.attempt_id, r.id, r.status, r.body FROM report r
 		JOIN event e ON e.task_id = r.task_id AND e.kind = 'attempt.reported' AND instr(e.detail || ' ', ': r' || r.id || ' ') > 0
-		WHERE e.seq > ? AND e.at >= ? AND r.next = ?
+		WHERE e.seq > ? AND e.at >= ? AND r.next = ? AND r.acked_at = ''
 		AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.task_id = r.task_id AND d.status = ?)
 		AND NOT EXISTS (SELECT 1 FROM alert a WHERE a.event_seq = e.seq)
 		ORDER BY e.seq`, after, since, NextOperator, DecisionOpen)
@@ -66,7 +66,7 @@ func (s *Store) ReportsForOperator(ctx context.Context, after int64) ([]Operator
 	var out []OperatorReport
 	for rows.Next() {
 		var o OperatorReport
-		if err := rows.Scan(&o.Seq, &o.Attempt, &o.Report.ID, &o.Report.Body); err != nil {
+		if err := rows.Scan(&o.Seq, &o.Attempt, &o.Report.ID, &o.Report.Status, &o.Report.Body); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

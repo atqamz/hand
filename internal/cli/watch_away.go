@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/state"
@@ -24,6 +25,7 @@ type outage struct {
 	since, reached time.Time
 	seq            int64
 	wait           time.Duration
+	cause          string
 	told           bool
 	luvus, alerts  said
 }
@@ -35,6 +37,14 @@ func (w *watcher) sayOnce(last *said, text string) {
 	}
 }
 
+func (o *outage) backOff(now time.Time) {
+	if !o.reached.IsZero() && now.Sub(o.reached) >= retryLimit*reconnectDelay {
+		o.wait, o.luvus = 0, said{}
+	}
+	o.reached = time.Time{}
+	o.wait = min(max(2*o.wait, reconnectDelay), retryLimit*reconnectDelay)
+}
+
 func (w *watcher) reached(ctx context.Context) {
 	w.out.reached, w.out.since, w.out.told = w.r.env.Now(), time.Time{}, false
 	if err := w.st.LuvusBack(ctx); err != nil {
@@ -44,10 +54,7 @@ func (w *watcher) reached(ctx context.Context) {
 
 func (w *watcher) lost(ctx context.Context, cause error) {
 	now := w.r.env.Now()
-	if !w.out.reached.IsZero() && now.Sub(w.out.reached) >= retryLimit*reconnectDelay {
-		w.out.wait, w.out.luvus = 0, said{}
-	}
-	w.out.reached = time.Time{}
+	w.out.backOff(now)
 	if w.out.since.IsZero() {
 		seq, err := w.st.LastEventSeq(ctx)
 		if err != nil {
@@ -56,12 +63,12 @@ func (w *watcher) lost(ctx context.Context, cause error) {
 		w.out.since, w.out.seq = now, seq
 	}
 	if cause != nil {
+		w.out.cause = strings.TrimPrefix(cause.Error(), state.ErrConflict.Error()+": ")
 		w.sayOnce(&w.out.luvus, "luvus: "+cause.Error())
 	}
 }
 
 func (w *watcher) retry(ctx context.Context) {
-	w.out.wait = min(max(2*w.out.wait, reconnectDelay), retryLimit*reconnectDelay)
 	next := time.After(w.out.wait)
 	for ctx.Err() == nil {
 		if err := w.alertWhileAway(ctx); err != nil && ctx.Err() == nil {
@@ -106,7 +113,11 @@ func (w *watcher) alertWhileAway(ctx context.Context) error {
 	}
 	for _, o := range reports {
 		ref := state.AttemptRef(o.Attempt)
-		text := ref + " needs you (" + state.ReportRef(o.Report.ID) + "): " + o.Report.Summary()
+		what := " needs you ("
+		if o.Report.Status == state.ReportProgress {
+			what = " has a step for you ("
+		}
+		text := ref + what + state.ReportRef(o.Report.ID) + "): " + o.Report.Summary()
 		inserted, err := w.st.AlertReport(ctx, o.Seq, ref, text, w.appURL(ctx, ref))
 		if err != nil {
 			return err
@@ -135,7 +146,7 @@ func (w *watcher) alertAway(ctx context.Context, supervised bool) error {
 	if !supervised && len(live)+len(timers)+len(inputs) == 0 {
 		return nil
 	}
-	text := fmt.Sprintf("Hand cannot work with Luvus since %s, so workers, the supervisor and wakes stand still. Hand keeps trying; see `%s luvus show`.", w.out.since.Local().Format("15:04"), w.r.env.command())
+	text := fmt.Sprintf("Hand cannot work with Luvus since %s (%s). Until it is back, the supervisor gets no wake and Hand cannot see the workers. Hand keeps trying.", w.out.since.Local().Format("15:04"), w.out.cause)
 	if w.notify {
 		raised, err := w.st.AlertLuvusAway(ctx, text, w.appURL(ctx, "supervisor"))
 		if err != nil {
