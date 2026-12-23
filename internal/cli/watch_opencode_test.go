@@ -422,6 +422,41 @@ func TestAPendingBlockDoesNotSurviveAnIdleSweep(t *testing.T) {
 	}
 }
 
+func TestSecondLookLeavesAHeldAttempt(t *testing.T) {
+	t.Parallel()
+	for seen, quiet := range map[string]int{"held": 0, "idle?": 0, "idle": 1} {
+		t.Run(seen, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			g := newOpencodeRig(t, false, true)
+			g.w.r.env.Stdout = io.Discard
+			a := g.attempt()
+			srv := fakeuhp.Start(t, fakeuhp.ShortSocket(t))
+			srv.Handle("agent.explain", func(json.RawMessage) (any, error) {
+				return map[string]any{"pane": "1", "agent": "opencode", "status": "idle"}, nil
+			})
+			srv.Handle("agent.read", func(json.RawMessage) (any, error) {
+				return map[string]any{"pane": "1", "terminal_id": a.TerminalID, "text": "> ", "content_revision": 1}, nil
+			})
+			w := g.w
+			w.seen, w.heldAt = map[int64]string{a.ID: seen}, map[int64]time.Time{}
+			w.turns, w.blockedPending, w.busy = map[int64]*turn{}, map[int64]struct{}{}, map[string]bool{}
+			if err := g.st.NoteAttempt(ctx, a.ID, "turn_started", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.st.EndHand(ctx, 1, a.ID, 10, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.lookAgain(ctx, luvus.Client{Socket: srv.Socket}, luvus.Capabilities{ServerGeneration: "g"}); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(eventKinds(t, g.st, "attempt.quiet")); n != quiet {
+				t.Fatalf("attempt.quiet events = %d, want %d", n, quiet)
+			}
+		})
+	}
+}
+
 func TestAPendingBlockSurvivesAnIdleSweep(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

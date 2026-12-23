@@ -73,6 +73,7 @@ var (
 	MCPPortHeld        = &mcpPortHeld
 	MCPNextBackoff     = mcpNextBackoff
 	CodexListWait      = &codexListWait
+	SignInWait         = &signInWait
 	MCPOtherAddrs      = mcpOtherAddrs
 	MCPAnyAnswers      = mcpAnyAnswers
 	AvailableMemory    = &availableMemory

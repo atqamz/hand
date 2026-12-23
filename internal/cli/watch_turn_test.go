@@ -296,6 +296,10 @@ func TestLongTurnRecordsButDoesNotWake(t *testing.T) {
 	if woken(fx, "attempt.long") {
 		t.Fatal("attempt.long woke the supervisor")
 	}
+	alerts, err := openStore(t, fx.h).Alerts(context.Background())
+	if err != nil || slices.ContainsFunc(alerts, func(a state.Alert) bool { return a.Kind == "attempt.long" }) {
+		t.Fatalf("a long turn alerted the operator: %+v, %v", alerts, err)
+	}
 	if out := fx.h.ok("orient", "--since", "0"); !strings.Contains(out, ",attempt.long,") {
 		t.Fatalf("orient --since does not show the long turn: %q", out)
 	}

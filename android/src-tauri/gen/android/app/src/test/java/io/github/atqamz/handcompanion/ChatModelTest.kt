@@ -16,8 +16,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.jsonArray
@@ -28,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -1857,6 +1856,8 @@ class ChatModelTest {
       "Second reply about the kiln schedule",
       displayEntries(again.page, again.older).first { it.key == again.focus }.entry.text
     )
+    chat.revealNow("y10", at, "Second reply about the kiln schedule")
+    assertNotSame(again.jump, chat.state.value.jump)
   }
 
   @Test
@@ -1922,8 +1923,7 @@ class ChatModelTest {
 
   @Test
   fun retryRevealRunsTheLastRevealAgain() = runBlocking {
-    Dispatchers.setMain(Dispatchers.Unconfined)
-    try {
+    onMain {
       val board = revealBoard("")
       board.olderAnswer = { refused(500, "internal", "boom") }
       val chat = model(board)
@@ -1936,8 +1936,6 @@ class ChatModelTest {
       chat.retryReveal()
       eventually("the entry after Retry") { chat.state.value.focus != null }
       assertFalse(chat.state.value.revealFailed)
-    } finally {
-      Dispatchers.resetMain()
     }
   }
 

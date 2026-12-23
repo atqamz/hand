@@ -13,16 +13,12 @@ import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -112,9 +108,7 @@ private class FakePdfs(var pages: Int = 3) : PdfOpener {
 class DocMediaTest {
   @get:Rule val folder = TemporaryFolder()
 
-  @Before fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
-
-  @After fun reset() = Dispatchers.resetMain()
+  @get:Rule(order = 1) val main = MainRule()
 
   private val calls = CopyOnWriteArrayList<String>()
   private val audio = FakeAudio()

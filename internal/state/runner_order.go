@@ -294,7 +294,7 @@ func (s *Store) applyAttemptItem(tx *sql.Tx, r Runner, it RunnerItem) error {
 				return err
 			}
 		}
-		_, err = s.addReportTx(tx, a.ID, it.Status, it.Body, it.Next, until, false)
+		_, err = s.addReportTx(tx, a.ID, it.Status, it.Body, it.Next, until, false, "")
 		return err
 	case "ended":
 		if !a.Live() {

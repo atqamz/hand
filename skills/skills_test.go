@@ -39,7 +39,7 @@ func TestSafetyRulesStayInTheInstalledTexts(t *testing.T) {
 		{"rm never runs on reports or worktrees", "bootstrap.md", "Never run `rm` on `reports/`, `shots/` or a worktree."},
 		{"a session that is not the supervisor does not dispatch or answer decisions", "bootstrap.md", "While `hand orient` shows a running supervisor and prints no `you: sN` line for you (either `you: not the supervisor` or no `you:` line at all), you are not the supervisor. Do not dispatch or answer decisions"},
 		{"the supervisor never answers a secret card", "secondhand/references/secrets.md", "The card is the operator's. Never answer it"},
-		{"cleanup never deletes a file that something still points to", "secondhand-cleanup/SKILL.md", "Never delete a file that a live task, an open decision or a delivered file points to"},
+		{"cleanup never deletes a delivered file that the operator did not see", "secondhand-cleanup/SKILL.md", "Never delete a `delivered` file that the operator did not see in the question"},
 	} {
 		if !strings.Contains(files[r.file], r.text) {
 			t.Errorf("safety rule %q is gone from %s: want %q", r.rule, r.file, r.text)

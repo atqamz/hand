@@ -7,7 +7,8 @@ private const val FILE_PREFIX = "file:"
 data class MarkdownOptions(
   val refs: Boolean = true,
   val paths: Boolean = true,
-  val filePaths: Boolean = paths
+  val filePaths: Boolean = paths,
+  val folder: String? = null
 )
 
 sealed interface MdInline
@@ -52,6 +53,15 @@ data class MdItem(val lead: List<MdInline>, val blocks: List<MdBlock>)
 
 data class MdPictures(val pictures: List<Picture>) : MdBlock
 
+data class MdFigure(val caption: String, val paths: List<String>, val written: String) : MdBlock
+
+data class MdDocument(val blocks: List<MdBlock>, val links: Map<String, String>)
+
+fun markdownDocument(text: String, path: String): MdDocument {
+  val parser = MarkdownParser(MarkdownOptions(folder = path.substringBeforeLast('/', "")))
+  return MdDocument(parser.document(text), parser.links)
+}
+
 fun markdownWithPictures(text: String, options: MarkdownOptions = MarkdownOptions()): List<MdBlock> =
   pictureSegments(text).flatMap {
     if (it.pictures.isEmpty()) markdown(it.text, options) else listOf(MdPictures(it.pictures))
@@ -77,6 +87,7 @@ fun markdownInline(text: String): List<MdInline> {
 
 private class MarkdownParser(private val options: MarkdownOptions) {
   private var left = MAX_PATHS
+  val links = mutableMapOf<String, String>()
 
   fun document(text: String): List<MdBlock> {
     val lines =
@@ -96,6 +107,10 @@ private class MarkdownParser(private val options: MarkdownOptions) {
           while (j < lines.size && !fence(lines[j])) j++
           out += MdCodeBlock(lines.subList(i + 1, j).joinToString("\n"))
           i = j + 1
+        }
+        figure(line) != null -> {
+          out += figure(line)!!
+          i++
         }
         rule(line) -> {
           out += MdRule
@@ -150,6 +165,7 @@ private class MarkdownParser(private val options: MarkdownOptions) {
   private fun starts(lines: List<String>, i: Int, quotes: Boolean): Boolean {
     val line = lines[i]
     return fence(line) ||
+      figure(line) != null ||
       rule(line) ||
       heading(line) > 0 ||
       quotes && line.startsWith(">") ||
@@ -219,7 +235,10 @@ private class MarkdownParser(private val options: MarkdownOptions) {
     val items = mutableListOf<MdItem>()
     var i = start
     while (i < lines.size && item(lines[i], ordered) != "") {
-      val lead = inline(item(lines[i], ordered), true)
+      val text = item(lines[i], ordered)
+      val box = if (options.folder == null) "" else TASK_BOX.find(text)?.value.orEmpty()
+      val figure = figure(text.substring(box.length))
+      val lead = inline(if (figure == null) text else box.trimEnd(), true)
       var j = i + 1
       while (
         j < lines.size &&
@@ -231,10 +250,48 @@ private class MarkdownParser(private val options: MarkdownOptions) {
       val nested =
         if (depth + 1 < MAX_LIST_DEPTH) blocks(inner, false, depth + 1)
         else flat(inner)
-      items += MdItem(lead, nested)
+      items += MdItem(lead, listOfNotNull(figure) + nested)
       i = j
     }
     return MdList(ordered, number, items) to i
+  }
+
+  private fun figure(line: String): MdFigure? {
+    val folder = options.folder ?: return null
+    val match = LONE_PICTURE.matchEntire(line.trim()) ?: return null
+    val (caption, written) = match.destructured
+    val dest = written.removeSurrounding("<", ">")
+    if (linkUrl(dest) != null) return null
+    return MdFigure(caption.trim(), pictureCandidates(folder, dest), dest)
+  }
+
+  private fun linked(rest: String): Pair<MdInline, Int>? {
+    if (options.folder == null) return null
+    LINKED_PICTURE.matchAt(rest, 0)?.let {
+      val (caption, picture, dest) = it.destructured
+      val name = caption.trim().ifEmpty { pictureName(picture.removeSurrounding("<", ">")) }
+      return target(dest.removeSurrounding("<", ">"), listOf(MdText(name))) to it.value.length
+    }
+    INLINE_PICTURE.matchAt(rest, 0)?.let {
+      val (caption, written) = it.destructured
+      val dest = written.removeSurrounding("<", ">")
+      val name = caption.trim().ifEmpty { pictureName(dest) }
+      return target(dest, listOf(MdText(name))) to it.value.length
+    }
+    val link = TEXT_LINK.matchAt(rest, 0) ?: return null
+    val (text, written) = link.destructured
+    val dest = written.removeSurrounding("<", ">")
+    if (!isPictureFile(dest)) return null
+    return target(dest, MarkdownParser(PLAIN).inline(text, false)) to link.value.length
+  }
+
+  private fun target(dest: String, children: List<MdInline>): MdInline {
+    linkUrl(dest)?.let { return MdLink(it, children) }
+    val paths = pictureCandidates(options.folder.orEmpty(), dest)
+    val first =
+      paths.firstOrNull() ?: return MdText(children.joinToString("") { (it as? MdText)?.text.orEmpty() })
+    if (paths.size > 1) links[first] = paths[1]
+    return MdPath(first, children)
   }
 
   private fun flat(lines: List<String>): List<MdBlock> {
@@ -278,6 +335,9 @@ private class MarkdownParser(private val options: MarkdownOptions) {
     dead: MutableSet<String>
   ): Pair<MdInline?, Int> {
     val rest = text.substring(index)
+    if (links && (rest.startsWith("![") || rest.startsWith("["))) {
+      linked(rest)?.let { return it }
+    }
     return when {
       rest[0] == '`' && "`" !in dead -> {
         val j = rest.indexOf('`', 1)
@@ -390,6 +450,13 @@ private class MarkdownParser(private val options: MarkdownOptions) {
 }
 
 private val ALIGN = Regex("^:?-+:?$")
+private const val DEST =
+  """\s*(<[^<>\n]*>|(?:[^()\s<>]++|\([^()\s]*+\))+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*"""
+private val LONE_PICTURE = Regex("""!\[([^\]]*)]\($DEST\)\s*\\?""")
+private val INLINE_PICTURE = Regex("""!\[([^\]]*)]\($DEST\)""")
+private val LINKED_PICTURE = Regex("""\[!\[([^\]]*)]\($DEST\)]\($DEST\)""")
+private val TEXT_LINK = Regex("""\[([^\[\]]*)]\($DEST\)""")
+private val TASK_BOX = Regex("""^\[[ xX]]\s+""")
 private val PLAIN = MarkdownOptions(refs = false, paths = false, filePaths = false)
 
 private fun merge(spans: List<MdInline>): List<MdInline> {

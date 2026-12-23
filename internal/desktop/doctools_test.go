@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -100,17 +101,16 @@ func TestCopyContentsCopiesTheRawTextNotTheRendering(t *testing.T) {
 	}
 }
 
-func TestCopyContentsRefusesAFileThatIsNotText(t *testing.T) {
+func TestCopyContentsIsNotOfferedForAFileThatIsNotText(t *testing.T) {
 	for _, rel := range []string{blobPath, "reports/t1/shot-1.png"} {
 		app, _ := toolsApp(t, rel)
 		tt := newTester(app)
-		click(t, tt, "Copy contents")
-		tt.Frame()
-		if got := tt.Clipboard(); got != "" {
-			t.Fatalf("%s: clipboard = %q", rel, got)
+		if err := tt.Click("More document actions"); err != nil {
+			t.Fatalf("%s: %v", rel, err)
 		}
-		mustText(t, tt, "Copy contents is for text files. This file is not text, so nothing was copied.")
-		mustNotText(t, tt, "Copied")
+		if tt.HasText("Copy contents") {
+			t.Fatalf("%s: the menu offers to copy a file that is not text: %q", rel, tt.Texts())
+		}
 	}
 }
 
@@ -271,7 +271,7 @@ func TestScenesDocToolbar(t *testing.T) {
 		{"91-doc-tools-rendered-1100x760", designPath, windowWidth, windowHeight, func(*desktop.App) {}, []string{"Rendered", "Source", "Copy contents", "Download", "Wide"}},
 		{"92-doc-tools-source-1100x760", designPath, windowWidth, windowHeight, func(a *desktop.App) { a.DocSource = true }, []string{"## Goals", "Wrap"}},
 		{"94-doc-tools-wide-1440x900", designPath, 1440, 900, func(a *desktop.App) { a.DocWide = true }, []string{"Wide"}},
-		{"95-doc-tools-binary-1100x760", blobPath, windowWidth, windowHeight, func(*desktop.App) {}, []string{"Download", "Copy contents"}},
+		{"95-doc-tools-binary-1100x760", blobPath, windowWidth, windowHeight, func(*desktop.App) {}, []string{"Download"}},
 	}
 	for _, tc := range cases {
 		docShots(t, tc.name, tc.w, tc.h, func(app *desktop.App) {
@@ -324,15 +324,17 @@ func TestScenesDocToolbar(t *testing.T) {
 
 func TestToolbarOutcomesAreAnnounced(t *testing.T) {
 	app, _ := toolsApp(t, blobPath)
+	dir := t.TempDir()
+	app.SaveAs = func(string) string { return dir }
 	tt := newTester(app)
-	click(t, tt, "Copy contents")
+	click(t, tt, "Download")
 	tt.Frame()
 	for _, said := range tt.Announcements() {
-		if strings.Contains(said, "not text") {
+		if strings.Contains(said, "Not saved") {
 			return
 		}
 	}
-	t.Fatalf("the refusal was not announced: %q", tt.Announcements())
+	t.Fatalf("the failure was not announced: %q", tt.Announcements())
 }
 
 func TestCopyWindowCopiesTheLinesShownOfATextFileOverTenMiB(t *testing.T) {
@@ -410,24 +412,26 @@ func TestDownloadedFileIsReadableAndTheButtonWaitsForTheFirstSave(t *testing.T) 
 	}
 }
 
-func TestARepeatedRefusalIsAnnouncedAgain(t *testing.T) {
+func TestARepeatedFailureIsAnnouncedAgain(t *testing.T) {
 	app, _ := toolsApp(t, blobPath)
+	dir := t.TempDir()
+	app.SaveAs = func(string) string { return dir }
 	tt := newTester(app)
 	count := func() int {
 		n := 0
 		for _, said := range tt.Announcements() {
-			if strings.Contains(said, "not text") {
+			if strings.Contains(said, "Not saved") {
 				n++
 			}
 		}
 		return n
 	}
-	click(t, tt, "Copy contents")
+	click(t, tt, "Download")
 	tt.Frame()
-	click(t, tt, "Copy contents")
+	click(t, tt, "Download")
 	tt.Frame()
 	if n := count(); n != 2 {
-		t.Fatalf("the refusal was announced %d times, want 2: %q", n, tt.Announcements())
+		t.Fatalf("the failure was announced %d times, want 2: %q", n, tt.Announcements())
 	}
 }
 
@@ -493,7 +497,11 @@ func TestCopyThenDownloadOverlapLeavesBothButtonsWorking(t *testing.T) {
 	}
 	tt.Frame()
 	click(t, tt, "Copied")
-	<-g.entered
+	select {
+	case <-g.entered:
+	case <-time.After(time.Minute):
+		t.Fatal("the second copy never started")
+	}
 	drain(posted)
 }
 
@@ -531,15 +539,23 @@ func TestADownloadFromAnEarlierVisitDoesNotLandOnTheNewVisit(t *testing.T) {
 	tt := newTester(app)
 	awaitDoc(t, posted, app, notesPath)
 	tt.Frame()
+	saved, post := make(chan func(), 1), app.Post
+	app.Post = func(fn func()) { saved <- fn }
 	click(t, tt, "Download")
+	app.Post = post
 	<-g.streamed
 	app.OpenDoc(designPath)
-	drain(posted)
+	awaitDoc(t, posted, app, designPath)
 	app.OpenDoc(notesPath)
-	drain(posted)
+	awaitDoc(t, posted, app, notesPath)
 	tt.Frame()
 	close(g.streamGo)
-	drain(posted)
+	select {
+	case land := <-saved:
+		land()
+	case <-time.After(time.Minute):
+		t.Fatal("the save never ended")
+	}
 	tt.Frame()
 	mustNotText(t, tt, "Saved")
 }
@@ -606,7 +622,7 @@ func TestOverflowHoldsEveryFormerAction(t *testing.T) {
 		{designPath, false, []string{"Copy contents", "Download", "Wide"}, []string{"Wrap"}},
 		{designPath, true, []string{"Copy contents", "Download", "Wide", "Wrap"}, nil},
 		{notesPath, false, []string{"Copy contents", "Download", "Wide", "Wrap"}, nil},
-		{blobPath, false, []string{"Copy contents", "Download"}, []string{"Wide", "Wrap"}},
+		{blobPath, false, []string{"Download"}, []string{"Copy contents", "Wide", "Wrap"}},
 		{"reports/t1/plan.pdf", false, []string{"Download"}, []string{"Copy contents", "Wide", "Wrap"}},
 	}
 	for _, tc := range cases {
@@ -614,7 +630,9 @@ func TestOverflowHoldsEveryFormerAction(t *testing.T) {
 		app.DocSource = tc.source
 		tt := newTester(app)
 		for _, gone := range []string{"Copy contents", "Download", "Wide", "Wrap"} {
-			mustNotShownOutside(t, tt, gone)
+			if gone != "Download" || slices.Contains(tc.want, "Wide") {
+				mustNotShownOutside(t, tt, gone)
+			}
 		}
 		if err := tt.Click("More document actions"); err != nil {
 			t.Fatalf("%s: %v", tc.rel, err)

@@ -152,6 +152,30 @@ async fn an_idle_connection_closes_with_code_two_and_dials_again_on_the_next_str
 }
 
 #[tokio::test]
+async fn a_check_keeps_the_connection_and_its_streams_on_a_live_sidecar() {
+    let Some(bin) = sidecar_bin() else {
+        return;
+    };
+    let secret = "0123456789abcdef0123456789abcdef0123456789abcdef";
+    let board = Board::start(secret, Behavior::HalfClose).await;
+    let sidecar = Sidecar::start(&bin, SidecarOptions::new(board.addr()));
+    let dialer = dialer(sidecar.target()).await;
+    let (mut send, mut recv) = dialer
+        .open_with(b"GET /half HTTP/1.1\r\nHost: localhost\r\n")
+        .await
+        .unwrap();
+    let held = dialer.connection().await.unwrap();
+
+    dialer.check().await;
+
+    assert!(held.close_reason().is_none());
+    send.finish().unwrap();
+    let mut response = Vec::new();
+    recv_read_to_end(&mut recv, &mut response).await;
+    assert_eq!(body(&response), b"hello from the board\n");
+}
+
+#[tokio::test]
 async fn a_full_host_backs_off_before_the_next_dial() {
     let Some(bin) = sidecar_bin() else {
         return;

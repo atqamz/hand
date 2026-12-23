@@ -20,9 +20,7 @@ import (
 
 const gcDefaultAge = 30 * 24 * time.Hour
 
-var (
-	gcTaskGroup = regexp.MustCompile(`^(?:reports|shots)/t([1-9][0-9]*)$`)
-)
+var gcTaskGroup = regexp.MustCompile(`^(?:reports|shots)/t([1-9][0-9]*)$`)
 
 type APIGCGroup struct {
 	Path       string `json:"path"`
@@ -70,12 +68,17 @@ type apiGCBody struct {
 	Digest      string   `json:"digest"`
 }
 
-func gcDigest(files []retention.File) string {
+func gcDigest(files []retention.File, groups []APIGCGroup) string {
 	sorted := slices.Clone(files)
 	slices.SortFunc(sorted, func(a, b retention.File) int { return strings.Compare(a.Path, b.Path) })
 	sum := sha256.New()
 	for _, f := range sorted {
 		fmt.Fprintf(sum, "%s\x00%d\x00%d\n", f.Path, f.Size, f.Mod.UnixNano())
+	}
+	for _, g := range groups {
+		if g.InUse {
+			fmt.Fprintf(sum, "%s\x00%s\n", g.Path, g.Reason)
+		}
 	}
 	return hex.EncodeToString(sum.Sum(nil))
 }
@@ -92,117 +95,47 @@ func (b *Board) gcAge(older string) (string, time.Duration, bool) {
 	return older, age, ok
 }
 
-func (b *Board) gcScan(age time.Duration) ([]retention.File, error) {
-	all, err := retention.Scan(b.o.Home)
+func (b *Board) gcScan(age time.Duration) (all, old []retention.File, err error) {
+	all, err = retention.Scan(b.o.Home)
+	if err != nil {
+		return nil, nil, err
+	}
+	return all, retention.Older(all, b.now(), age), nil
+}
+
+func (b *Board) gcUse(r *http.Request, all, found []retention.File) ([]APIGCGroup, error) {
+	ctx := r.Context()
+	marks, err := retention.Marks(ctx, b.st, b.o.Home, all)
 	if err != nil {
 		return nil, err
 	}
-	return retention.Older(all, b.now(), age), nil
-}
-
-func (b *Board) gcUse(r *http.Request, groups []retention.Group) ([]APIGCGroup, error) {
-	ctx := r.Context()
 	tasks, err := b.st.Tasks(ctx, nil, 1<<30)
 	if err != nil {
 		return nil, err
 	}
 	status := map[int64]string{}
-	ids := make([]int64, 0, len(tasks))
 	for _, t := range tasks {
 		status[t.ID] = t.Status
-		ids = append(ids, t.ID)
 	}
-	decisions, err := b.st.OpenDecisions(ctx, 0, 1<<30)
-	if err != nil {
-		return nil, err
-	}
-	asked := map[int64]bool{}
-	var askedText, unreadText, deliveredText []string
-	for _, d := range decisions {
-		asked[d.TaskID] = true
-		askedText = append(askedText, gcSlash(d.Question))
-	}
-	unread, err := b.st.Reports(ctx, state.ReportFilter{Unacked: true}, 1<<30)
-	if err != nil {
-		return nil, err
-	}
-	for _, rep := range unread {
-		unreadText = append(unreadText, gcSlash(rep.Body))
-	}
-	reports, err := b.st.ReportsMentioning(ctx, []string{"Delivered:"}, ids)
-	if err != nil {
-		return nil, err
-	}
-	for _, rep := range reports {
-		if rep.Reader {
-			continue
-		}
-		for _, m := range deliveredLine.FindAllString(rep.Body, -1) {
-			deliveredText = append(deliveredText, gcSlash(m))
+	used := map[string]retention.Mark{}
+	for _, f := range all {
+		group := retention.GroupOf(f.Path)
+		if m, ok := marks[f.Path]; ok && (used[group].Reason == "" || m.Keep && !used[group].Keep) {
+			used[group] = m
 		}
 	}
-	events, err := b.st.DeliveredEvents(ctx, ids...)
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range events {
-		deliveredText = append(deliveredText, gcSlash(e.Detail))
-	}
+	groups := retention.Groups(found)
 	out := make([]APIGCGroup, len(groups))
 	for i, g := range groups {
-		row := APIGCGroup{Path: g.Path, Files: g.Files, Bytes: g.Bytes, Oldest: g.Oldest.UTC().Format(time.RFC3339)}
+		row := APIGCGroup{Path: g.Path, Files: g.Files, Bytes: g.Bytes, Oldest: g.Oldest.UTC().Format(time.RFC3339), Reason: used[g.Path].Reason}
+		row.InUse = row.Reason != ""
 		if m := gcTaskGroup.FindStringSubmatch(g.Path); m != nil {
 			id, _ := strconv.ParseInt(m[1], 10, 64)
 			row.Task, row.TaskStatus = state.TaskRef(id), status[id]
-			switch {
-			case row.TaskStatus == state.StatusActive:
-				row.Reason = "active task"
-			case row.TaskStatus == state.StatusInbox:
-				row.Reason = "inbox task"
-			case asked[id]:
-				row.Reason = "open decision"
-			}
 		}
-		switch {
-		case row.Reason != "":
-		case gcMentions(askedText, g.Path):
-			row.Reason = "named in an open decision"
-		case gcMentions(unreadText, g.Path):
-			row.Reason = "named in an unread report"
-		case gcMentions(deliveredText, g.Path):
-			row.Reason = "holds a delivered file"
-		}
-		row.InUse = row.Reason != ""
 		out[i] = row
 	}
 	return out, nil
-}
-
-func gcSlash(text string) string { return strings.ReplaceAll(text, `\`, "/") }
-
-func gcNameByte(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
-}
-
-func gcMentions(texts []string, path string) bool {
-	for _, text := range texts {
-		for from := 0; ; {
-			i := strings.Index(text[from:], path)
-			if i < 0 {
-				break
-			}
-			start, end := from+i, from+i+len(path)
-			from = start + 1
-			if start > 0 && (gcNameByte(text[start-1]) || text[start-1] == '.') {
-				continue
-			}
-			if end < len(text) && (gcNameByte(text[end]) || text[end] == '.' && end+1 < len(text) && gcNameByte(text[end+1])) {
-				continue
-			}
-			return true
-		}
-	}
-	return false
 }
 
 func (b *Board) apiGC(w http.ResponseWriter, r *http.Request) {
@@ -220,17 +153,17 @@ func (b *Board) apiGC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer b.gcBusy.Unlock()
-	found, err := b.gcScan(age)
+	all, found, err := b.gcScan(age)
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
-	groups, err := b.gcUse(r, retention.Groups(found))
+	groups, err := b.gcUse(r, all, found)
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
-	b.apiOK(w, f, since, APIGC{OlderThan: older, Groups: groups, TotalFiles: len(found), TotalBytes: retention.Bytes(found), Digest: gcDigest(found)})
+	b.apiOK(w, f, since, APIGC{OlderThan: older, Groups: groups, TotalFiles: len(found), TotalBytes: retention.Bytes(found), Digest: gcDigest(found, groups)})
 }
 
 func (b *Board) apiGCRemove(w http.ResponseWriter, r *http.Request) {
@@ -273,13 +206,18 @@ func (b *Board) apiGCRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer b.gcBusy.Unlock()
-	found, err := b.gcScan(age)
+	all, found, err := b.gcScan(age)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	groups, err := b.gcUse(r, all, found)
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}
 	chosen := slices.DeleteFunc(slices.Clone(found), func(f retention.File) bool { return !pick[retention.GroupOf(f.Path)] })
-	if gcDigest(found) != in.Digest || len(chosen) != *in.ExpectFiles || retention.Bytes(chosen) != *in.ExpectBytes {
+	if gcDigest(found, groups) != in.Digest || len(chosen) != *in.ExpectFiles || retention.Bytes(chosen) != *in.ExpectBytes {
 		b.apiFail(w, http.StatusConflict, "conflict", "the files changed since the list was made; nothing was deleted, list them again")
 		return
 	}

@@ -290,6 +290,7 @@ private const val SCREEN_MOVED = "The screen moved; nothing was sent."
 private const val SCREEN_DENIED = "The screen was denied."
 private const val LINK_SLOW_MILLIS = 5_000L
 private const val LIVE_FAILURES = 3
+private const val RESTART_LIMIT_MILLIS = 30_000L
 
 private data class Receipt(val notice: Notice, val entry: String)
 
@@ -312,7 +313,8 @@ class FleetModel(
   private val errorMillis: Long = ERROR_MILLIS,
   private val warnMillis: Long = WARN_MILLIS,
   private val stopArmMillis: Long = STOP_ARM_MILLIS,
-  private val slowMillis: Long = LINK_SLOW_MILLIS
+  private val slowMillis: Long = LINK_SLOW_MILLIS,
+  private val tray: Tray = NoTray
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(FleetState(name = name))
   val state: StateFlow<FleetState> = mutableState
@@ -327,22 +329,29 @@ class FleetModel(
   private var clockOffset: Long = 0
   internal val liveFailures = MutableStateFlow(0)
   private val noteTokens = AtomicLong(0)
+  private val settling = Settling(fleet)
 
   suspend fun run() {
     refresh()
-    if (state.value.unpaired) return
-    if (!eventsSupported()) return poll()
-    if (live()) poll()
+    while (!state.value.unpaired) {
+      val events = eventsSupported()
+      if (events == true) return live()
+      if (state.value.unpaired) return
+      bus.down(fleet)
+      if (events == false) return poll()
+      delay(pollMillis)
+      refresh()
+    }
   }
 
-  suspend fun poll(): Nothing {
-    while (true) {
+  suspend fun poll() {
+    while (!state.value.unpaired) {
       refresh()
       delay(pollMillis)
     }
   }
 
-  private suspend fun eventsSupported(): Boolean {
+  private suspend fun eventsSupported(): Boolean? {
     if (supported == true) return true
     val events =
       try {
@@ -351,29 +360,53 @@ class FleetModel(
         if (error == BoardError.Unpaired) {
           mutableState.update { it.copy(unpaired = true, band = null) }
         }
-        false
+        return null
       }
     if (events) supported = true
     return events
   }
 
-  private suspend fun live(): Boolean {
+  private suspend fun live() {
     liveFailures.value = 0
-    var fallback = false
     coroutineScope {
-      val stopped = CompletableDeferred<Unit>()
+      val ended = CompletableDeferred<Unit>()
+      var polling: Job? = null
+      var restart: Job? = null
+      var restartMillis = pollMillis
+      var dropped = false
+      fun fallBack() {
+        if (polling?.isActive == true) return
+        slow?.cancel()
+        polling = launch {
+          poll()
+          ended.complete(Unit)
+        }
+      }
       val links = launch {
         bus.links.filter { it.fleet == fleet }.collect { link ->
           when (link.state) {
             "live" -> {
               slow?.cancel()
+              val ending = polling
+              ending?.cancel()
+              restart?.cancel()
+              restartMillis = pollMillis
               mutableState.update {
                 if (it.band?.live == true) it.copy(band = null, reachable = true)
                 else it.copy(reachable = true)
               }
+              if (dropped) {
+                dropped = false
+                launch {
+                  ending?.join()
+                  reloadTasks()
+                }
+              }
             }
             "reconnecting" -> {
+              dropped = true
               val count = liveFailures.updateAndGet { it + 1 }
+              if (polling?.isActive == true) return@collect
               mutableState.update {
                 it.copy(band = Band("Reconnecting…", retry = false, live = true))
               }
@@ -397,13 +430,22 @@ class FleetModel(
                     )
                 }
               }
-              if (count >= LIVE_FAILURES) stopped.complete(Unit)
+              if (count >= LIVE_FAILURES) fallBack()
             }
             "unpaired" -> {
               mutableState.update { it.copy(unpaired = true, band = null) }
-              stopped.complete(Unit)
+              ended.complete(Unit)
             }
-            "stopped" -> stopped.complete(Unit)
+            "stopped" -> {
+              dropped = true
+              fallBack()
+              restart?.cancel()
+              restart = launch {
+                delay(restartMillis)
+                restartMillis = (restartMillis * 2).coerceAtMost(RESTART_LIMIT_MILLIS)
+                withContext(Dispatchers.IO) { startLive(fleet) }
+              }
+            }
           }
         }
       }
@@ -417,18 +459,19 @@ class FleetModel(
       }
       try {
         withContext(Dispatchers.IO) { startLive(fleet) }
-        stopped.await()
-        fallback = !state.value.unpaired
+        ended.await()
       } finally {
         links.cancel()
         events.cancel()
+        bus.down(fleet)
+        polling?.cancel()
+        restart?.cancel()
         slow?.cancel()
         slow = null
         withContext(NonCancellable + Dispatchers.IO) { stopLive() }
         bus.reset()
       }
     }
-    return fallback
   }
 
   internal suspend fun reduce(event: LiveEvent) {
@@ -460,6 +503,7 @@ class FleetModel(
         val known = state.value.name ?: fleet
         mutableState.update { it.filled(status, known) }
         arm()
+        settle()
       }
       "touched" -> if ("tasks" in topics(event.json)) reloadTasks()
       "resync" -> {
@@ -856,6 +900,23 @@ class FleetModel(
     return notice
   }
 
+  private suspend fun settle() {
+    val shown = settling.open(tray.shown())
+    if (shown.isEmpty()) return
+    var gone = settledNow(shown) ?: return
+    if (gone.any { !it.startsWith("$fleet/d") }) gone = gone.intersect(settledNow(shown) ?: return)
+    val still = tray.shown()
+    gone.filter { still[it] == shown[it] }.forEach(tray::remove)
+  }
+
+  private suspend fun settledNow(shown: Map<String, Long>): Set<String>? =
+    try {
+      val status = client.read("status", Status.serializer()).data
+      settling.settled(shown, status.needs, status.supervisor?.status == "running")
+    } catch (_: BoardError) {
+      null
+    }
+
   suspend fun refresh() =
     lock.withLock {
       val now = clock()
@@ -882,6 +943,7 @@ class FleetModel(
           else -> mutableState.update { it.copy(band = Band("The Board's answer could not be read.")) }
         }
       }
+      if (answered) settle()
       if (answered && mutableState.value.tab == Tab.Tasks && !tasksLock.isLocked) loadTasks()
     }
 }

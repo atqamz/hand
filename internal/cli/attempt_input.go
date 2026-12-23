@@ -124,7 +124,23 @@ func cmdAttemptRead(r *runner, args []string) error {
 	if done, err := r.onRunner("attempt.read", runnerpkg.AttemptOrder{Attempt: id, Lines: *lines}); done {
 		return err
 	}
-	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
+	return r.withView(func(ctx context.Context, st *state.Store, c luvus.Client, unknown string) error {
+		if unknown != "" {
+			a, err := st.Attempt(ctx, id)
+			if err != nil {
+				return err
+			}
+			var d toon.Doc
+			d.Field("attempt", state.AttemptRef(id))
+			d.Field("status", a.Status)
+			if liveHere(a) {
+				d.Field("live", unknown)
+			}
+			if screen, err := st.AttemptScreen(ctx, id); err == nil && screen != "" {
+				d.Text("last_screen", screen)
+			}
+			return r.print(&d)
+		}
 		a, err := runningAttempt(ctx, st, id)
 		if err != nil {
 			return err

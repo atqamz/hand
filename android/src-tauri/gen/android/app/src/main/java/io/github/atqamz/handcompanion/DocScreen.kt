@@ -8,8 +8,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,9 +21,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -56,6 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -241,7 +248,11 @@ private fun DocImage(state: DocState) {
   val bytes = state.image ?: return
   val bitmap = remember(bytes) { decodeBounded(bytes) }
   if (bitmap == null) {
-    DocMessage("This image can't be shown here.", "It is too large to decode on this device.") {}
+    val huge = remember(bytes) { tooManyPixels(bytes) }
+    DocMessage(
+      if (huge) "This image is too large to show here." else "This image can't be read.",
+      if (huge) "It has too many pixels to decode. Open it on the host." else "The file may be damaged. Open it on the host."
+    ) {}
   } else {
     Image(
       bitmap.asImageBitmap(),
@@ -275,15 +286,19 @@ private fun DocAudio(state: DocState, tools: DocTools) {
 private fun DocVideo(state: DocState, tools: DocTools) {
   val audio = state.audio ?: return
   val aspect = if (audio.width > 0 && audio.height > 0) audio.width.toFloat() / audio.height else 16f / 9f
-  Column(
-    Modifier.fillMaxSize().padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-    horizontalAlignment = Alignment.CenterHorizontally
-  ) {
-    Box(Modifier.fillMaxWidth().aspectRatio(aspect).background(Color.Black)) {
-      tools.video(audio.playing, Modifier.fillMaxSize())
+  Column(Modifier.fillMaxSize()) {
+    Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), Alignment.Center) {
+      tools.video(audio.playing, Modifier.aspectRatio(aspect))
+      if (audio.loading) {
+        Text(
+          "Loading…",
+          Modifier.background(Color.Black).padding(12.dp, 8.dp),
+          color = Color.White,
+          style = type.bodyMedium
+        )
+      }
     }
-    PlayControls(audio, tools)
+    Box(Modifier.padding(16.dp, 8.dp)) { PlayControls(audio, tools, wide = true) }
   }
 }
 
@@ -294,7 +309,7 @@ private fun DocHtml(state: DocState, tools: DocTools) {
 }
 
 @Composable
-private fun PlayControls(audio: Playback, tools: DocTools) {
+private fun PlayControls(audio: Playback, tools: DocTools, wide: Boolean = false) {
   val hand = LocalHand.current
   LaunchedEffect(audio.playing) {
     while (audio.playing) {
@@ -304,17 +319,34 @@ private fun PlayControls(audio: Playback, tools: DocTools) {
   }
   Column(
     Modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
+    verticalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 16.dp),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
     Slider(
       audio.position.toFloat().coerceIn(0f, maxOf(1, audio.duration).toFloat()),
       { tools.seek(it.toInt()) },
-      Modifier.fillMaxWidth(),
+      Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Position" },
       valueRange = 0f..maxOf(1, audio.duration).toFloat()
     )
-    Meta("${clock(audio.position)} / ${clock(audio.duration)}")
-    Action(if (audio.playing) "Pause" else "Play", if (audio.playing) tools.pause else tools.play)
+    val label = if (audio.playing) "Pause" else if (audio.retry) "Retry" else "Play"
+    val act = if (audio.playing) tools.pause else tools.play
+    val ready = audio.playing || !audio.loading
+    if (wide) {
+      val times = "${clock(audio.position)} of ${clock(audio.duration)}"
+      Row(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = times },
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
+        Meta(clock(audio.position))
+        Meta(clock(audio.duration))
+      }
+      Button(act, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ready, shape = MaterialTheme.shapes.medium) {
+        Text(label, style = type.bodyMedium)
+      }
+    } else {
+      Meta("${clock(audio.position)} / ${clock(audio.duration)}")
+      Action(if (ready) label else "Loading…", act, enabled = ready)
+    }
     audio.error?.let {
       Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { Meta(it, hand.ink(Tone.Fail)) }
     }
@@ -376,6 +408,7 @@ class DocTools(
   val drawn: (Int, Int) -> Bitmap? = { _, _ -> null },
   val toggle: () -> Unit = {},
   val gone: () -> Unit = {},
+  val leave: () -> Unit = {},
   val video: @Composable (Boolean, Modifier) -> Unit = { _, _ -> },
   val html: @Composable (String, () -> Unit, Modifier) -> Unit = { _, _, _ -> }
 )
@@ -484,8 +517,24 @@ private fun DocPanel(state: DocState, tool: DocTool, tools: DocTools, onClose: (
 
 @Composable
 private fun DocMarkdown(state: DocState, fleet: String, onTarget: (ThreadTarget) -> Unit) {
-  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp)) {
-    markdown(state.blocks, fleet, onTarget)
+  val loader = LocalAttachments.current
+  val list = rememberLazyListState()
+  val scope = rememberCoroutineScope()
+  val page = remember(list) { FigurePage(list, scope) }
+  val open: (ThreadTarget) -> Unit = { target ->
+    val first = (target as? ThreadTarget.Doc)?.path
+    val second = first?.let(state.links::get)
+    if (first == null || second == null) onTarget(target)
+    else scope.launch { onTarget(ThreadTarget.Doc(loader.firstFile(fleet, listOf(first, second)))) }
+  }
+  CompositionLocalProvider(LocalFigurePage provides page) {
+    LazyColumn(
+      Modifier.fillMaxSize().onGloballyPositioned { page.top = it.positionInRoot().y },
+      state = list,
+      contentPadding = PaddingValues(vertical = 16.dp)
+    ) {
+      markdown(state.blocks, fleet, open)
+    }
   }
 }
 
@@ -506,6 +555,7 @@ fun DocScreen(
   val node = state.node
   val body = docBody(state)
   var tool by rememberSaveable { mutableStateOf(seed) }
+  DisposableEffect(tools) { onDispose { tools.leave() } }
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
     Row(
       Modifier.fillMaxWidth().height(56.dp).padding(end = 16.dp),
@@ -533,9 +583,12 @@ fun DocScreen(
     DocToolbar(state, body, tool, { tool = it }, tools)
     if (tool != null && body == DocBody.Text) DocPanel(state, tool!!, tools) { tool = null }
     if (body == DocBody.Text && state.notice != null) {
-      Box(Modifier.padding(16.dp, 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-        Meta("${state.notice.title} ${state.notice.detail}", hand.ink(Tone.Wait))
-      }
+      val notice = "${state.notice.title} ${state.notice.detail}"
+      if (state.notice.retry) DocStale(notice, onRetry)
+      else
+        Box(Modifier.padding(16.dp, 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+          Meta(notice, hand.ink(Tone.Wait))
+        }
     }
     if (node != null && state.problem != null && body != DocBody.Failed) DocStale("Showing the last read. ${state.problem}", onRetry)
     Column(Modifier.weight(1f)) {
@@ -565,7 +618,7 @@ fun DocScreen(
         DocBody.ImageTooLarge ->
           DocMessage(
             "This image is too large to show here.",
-            listOfNotNull(node?.kind, node?.size?.let(::docSize)).joinToString(" · ")
+            "${node?.kind} · ${docSize(node?.size ?: 0)}. The limit is ${docSize(IMAGE_LIMIT)}. Open it on the host."
           ) {}
         DocBody.Audio -> DocAudio(state, tools)
         DocBody.Video -> DocVideo(state, tools)

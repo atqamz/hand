@@ -81,7 +81,7 @@ func TestAPIGCDryRunListsGroupsAndDeletesNothing(t *testing.T) {
 	for _, g := range got.Groups {
 		by[g.Path] = g
 	}
-	if g := by["reports/t1"]; g.Task != "t1" || g.TaskStatus != state.StatusActive || !g.InUse || g.Reason != "active task" || g.Files != 1 || g.Oldest == "" {
+	if g := by["reports/t1"]; g.Task != "t1" || g.TaskStatus != state.StatusActive || !g.InUse || g.Reason != "active task t1" || g.Files != 1 || g.Oldest == "" {
 		t.Fatalf("active task's group = %+v", g)
 	}
 	if g := by["reports/t9"]; g.Task != "t9" || g.InUse || g.Files != 1 {
@@ -119,7 +119,8 @@ func TestAPIGCFlagsWhatIsStillInUse(t *testing.T) {
 	if err != nil || inbox.ID != 7 {
 		t.Fatalf("inbox task = %+v, %v", inbox, err)
 	}
-	if _, err := fx.st.Ask(ctx, 1, "Delete "+filepath.Join(home, "reports/t50/x.md")+"?\n\n1. Yes\n2. No"); err != nil {
+	named, err := fx.st.Ask(ctx, 1, "Delete "+filepath.Join(home, "reports/t50/x.md")+"?\n\n1. Yes\n2. No")
+	if err != nil {
 		t.Fatal(err)
 	}
 	live, err := fx.st.LiveAttempts(ctx)
@@ -140,7 +141,8 @@ func TestAPIGCFlagsWhatIsStillInUse(t *testing.T) {
 	if _, err := fx.st.AckReport(ctx, spaced.ID, "operator"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fx.st.AddReport(ctx, live[1].ID, state.ReportProgress, "see "+filepath.Join(home, "shots/t52/x.png")); err != nil {
+	seen, err := fx.st.AddReport(ctx, live[1].ID, state.ReportProgress, "see "+filepath.Join(home, "shots/t52/x.png"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	gcWrite(t, home, "reports/t53/x.md", 10, old)
@@ -161,22 +163,48 @@ func TestAPIGCFlagsWhatIsStillInUse(t *testing.T) {
 	if _, err := fx.st.AckReport(ctx, read.ID, "operator"); err != nil {
 		t.Fatal(err)
 	}
+	gcWrite(t, home, "reports/t54/x.md", 10, old)
+	over, err := fx.st.AddTask(ctx, "hand", "Over", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, over.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, over.ID, state.StatusDone, state.TransitionOpts{Delivered: []string{filepath.Join(home, "reports/t54/x.md")}}); err != nil {
+		t.Fatal(err)
+	}
+	gcWrite(t, home, "reports/t55/old.png", 10, old)
+	gcWrite(t, home, "reports/t55/recent.md", 10, time.Hour)
+	recent, err := fx.st.AddTask(ctx, "hand", "Recent", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, recent.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, recent.ID, state.StatusDone, state.TransitionOpts{Delivered: []string{filepath.Join(home, "reports/t55/recent.md")}}); err != nil {
+		t.Fatal(err)
+	}
 	got := map[string]board.APIGCGroup{}
 	for _, g := range gcList(t, h, "").Groups {
 		got[g.Path] = g
 	}
+	task := func(id int64) string { return state.TaskRef(id) }
 	want := map[string]string{
 		"reports/t53": "",
-		"reports/t1":  "active task",
-		"reports/t50": "named in an open decision",
-		"reports/t51": "holds a delivered file",
-		"shots/t52":   "named in an unread report",
-		"reports/t7":  "inbox task",
+		"reports/t1":  "active task t1",
+		"reports/t50": "named in " + state.DecisionRef(named.ID),
+		"reports/t51": "delivered by " + task(live[0].TaskID),
+		"reports/t54": "delivered by " + task(over.ID) + ", finished",
+		"reports/t55": "delivered by " + task(recent.ID) + ", finished",
+		"shots/t52":   "named in unread " + state.ReportRef(seen.ID),
+		"reports/t7":  "inbox task t7",
 		"reports/t8":  "",
 		"reports/t77": "",
 		"reports/t9":  "",
 
-		"reports/release notes.pdf": "holds a delivered file",
+		"reports/release notes.pdf": "delivered by " + task(live[0].TaskID),
 	}
 	for path, reason := range want {
 		if g, ok := got[path]; !ok || g.Reason != reason || g.InUse != (reason != "") {
@@ -228,6 +256,39 @@ func hasNeed(s board.APIStatus, kind string) bool {
 		}
 	}
 	return false
+}
+
+func TestAPIGCRefusesAListThatAFileCameIntoUseAfter(t *testing.T) {
+	fx, h, files := gcFixture(t)
+	ctx := context.Background()
+	over, err := fx.st.AddTask(ctx, "hand", "Over", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, over.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, over.ID, state.StatusDone, state.TransitionOpts{Delivered: []string{files["done"]}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ group, file, path string }{
+		{"reports/t9", "done", "reports/t9/b.md"},
+		{"shots/t9", "shot", "shots/t9/c.png"},
+	} {
+		listed := gcList(t, h, "")
+		if _, err := fx.st.Ask(ctx, 1, "Keep "+c.path+"?"); err != nil {
+			t.Fatal(err)
+		}
+		testAPIError(t, apiPost(t, h, "/api/v1/gc", gcBody(listed, c.group), token, true), http.StatusConflict, "conflict")
+		if !gcExists(files[c.file]) {
+			t.Fatalf("a refused removal deleted %s", c.path)
+		}
+	}
+	used := gcList(t, h, "")
+	_, out := apiBody[board.APIGCRemoved](t, apiPost(t, h, "/api/v1/gc", gcBody(used, "reports/t9"), token, true))
+	if out.RemovedFiles != 1 || gcExists(files["done"]) {
+		t.Fatalf("the selected group in use stayed: %+v", out)
+	}
 }
 
 func TestAPIGCRefusesAStaleSelection(t *testing.T) {

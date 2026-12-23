@@ -26,7 +26,7 @@ sealed interface Landing {
 
 fun Landing.tab(): Tab? = if (this is Landing.Fleet) Tab.Needs else null
 
-fun Landing.Thread.stack() = refs.fold("", ::pushTask)
+fun Landing.Thread.stack() = refs.fold("") { pages, ref -> openPage(pages, refTarget(ref)) }
 
 fun incomingLink(action: String?, data: String?): String? =
   if (action == THIS_PHONE_ACTION) PHONE_LINK else data

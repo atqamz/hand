@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,9 @@ import (
 func fakeNpmMain(args []string) int {
 	p := fakebin.Params()
 	fakebin.Append(p["count"], "x")
+	if p["pid"] != "" {
+		fakebin.Append(p["pid"], strconv.Itoa(os.Getpid()))
+	}
 	if d, err := time.ParseDuration(p["sleep"]); err == nil {
 		time.Sleep(d)
 	}
@@ -354,7 +358,9 @@ func TestFindSkipsNpmThatFailsOrHangs(t *testing.T) {
 	old := npmTimeout
 	npmTimeout = 200 * time.Millisecond
 	t.Cleanup(func() { npmTimeout = old })
-	for name, params := range map[string]map[string]string{"failing": {"fail": "1"}, "slow": {"sleep": "10s"}} {
+	shortKeeper(t)
+	pid := filepath.Join(t.TempDir(), "pid")
+	for name, params := range map[string]map[string]string{"failing": {"fail": "1"}, "slow": {"sleep": "1m", "pid": pid}} {
 		l := newNpmLab(t, params)
 		exeFile(t, l.npm(), "copilot")
 		want := exeFile(t, l.gh(), "copilot")
@@ -366,8 +372,13 @@ func TestFindSkipsNpmThatFailsOrHangs(t *testing.T) {
 		if d := time.Since(start); d > 5*time.Second {
 			t.Fatalf("%s npm: took %v", name, d)
 		}
-		if _, err := l.find("copilot"); err != nil || l.spawns() != 1 {
+		_, err = l.find("copilot")
+		for end := time.Now().Add(30 * time.Second); l.spawns() == 0 && time.Now().Before(end); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err != nil || l.spawns() != 1 {
 			t.Fatalf("%s npm: second find err = %v after %d spawns, want the answer cached", name, err, l.spawns())
 		}
 	}
+	awaitEnd(t, pid)
 }
