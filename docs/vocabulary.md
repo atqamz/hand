@@ -132,7 +132,7 @@ A backup restores with the units stopped: remove the stale `hand.db-wal` and `ha
 
 ### Secondhand
 
-The family and storage name around Hand: the shared folder `~/.secondhand`, the `secondhand` skill, and the `secondhand-*` Luvus sessions and systemd units.
+The family and storage name around Hand: the shared folder `~/.secondhand`, the `secondhand` skill, and the `secondhand-*` Luvus sessions and systemd units. The shared folder also holds the [secret key](#secret-key), `secret.made` and `secret.lock`.
 
 ### Fleet
 
@@ -218,7 +218,7 @@ When a runner answers a `send`, `stop` or `clean` with a refusal or a failure, t
 
 ### Export
 
-`hand fleet export --out DIR [--with-files]`: write one fleet's tasks, attempts, decisions, reports, messages, replies, timers and events to one JSON Lines file each, plus `manifest.json` naming the format, the Hand build, the fleet id and name, the table counts and every regular file under `memory/`, `reports/`, `shots/` and `inbox/` with its size and SHA-256, all read in one read-only snapshot of `hand.db`. `--with-files` also copies those regular files, never a symlink, directory or device. `DIR` must be new or empty, outside the fleet home, and is created `0700` with `0600` files; the command writes nothing to the fleet and never includes `board.token`, paired devices and their secrets, `routing.json`, MCP sets or harness logins. The export holds private text (see [Export a fleet](export.md)).
+`hand fleet export --out DIR [--with-files]`: write one fleet's tasks, attempts, decisions, reports, messages, replies, timers and events to one JSON Lines file each, plus `manifest.json` naming the format, the Hand build, the fleet id and name, the table counts and every regular file under `memory/`, `reports/`, `shots/` and `inbox/` with its size and SHA-256, all read in one read-only snapshot of `hand.db`. `--with-files` also copies those regular files, never a symlink, directory or device. `DIR` must be new or empty, outside the fleet home, and is created `0700` with `0600` files; the command writes nothing to the fleet and never includes `board.token`, paired devices and their secrets, `routing.json`, MCP sets, secrets or harness logins. The export holds private text (see [Export a fleet](export.md)).
 
 ### Inbox folder and trash
 
@@ -630,6 +630,54 @@ A pending change of the supervisor's model or effort that keeps its conversation
 
 A worker's model switch is `hand attempt switch aN --model provider/id [--effort VARIANT]`, for an opencode attempt only. It never waits: the attempt must be `running`, its pane idle or done at the prompt (checked again just before the stop), and opencode's session list must not show its session busy, else the command refuses and changes nothing, as it does for a model that is not in `opencode models` or one the session already runs. The route is the supervisor's restart without its resume note, because the worker's identity does not change: stop the pane's process (not the worktree sweep of `attempt stop`), `session.switchModel` on the attempt's session, then the same `--session` launch with no brief. One transaction points the attempt at the new terminal, writes the new model and effort into the attempt (with a `model.changed` event when they differ), and appends `attempt.switched`, whose detail reads `aN: switched to MODEL EFFORT, pane P`; the argv stored on the attempt, brief included, is unchanged, and the watcher's next sweep reads the model back from the session and corrects the column when it differs. If `switchModel` fails, the old pane is started again, and `attempt.switched` reads `back on OLD` when the session reads back on its old model, `back on its pane, on X` when it reads back on another model, else `back on its pane, model unverified`; the stored model is the one read back, else it stays. If the new pane cannot start, the session is put back on the old model (when it is known, else the error says where the session stays), and the attempt ends `interrupted` with the reason `switch to MODEL failed: …`; its worktree and session stay, and `hand attempt clean aN`, then `hand attempt start tN --continue aN`, starts it again on the same branch. A switch killed after the stop and before the new pane leaves the attempt `running` with no pane; the next command ends it `exited` (`terminal exited`), and the same two commands continue it, on whichever model the session ended on. A switch takes about 4 seconds, plus up to 30 seconds while the new pane settles; a send before then can be refused as not at a prompt.
 
+## Secrets
+
+### Secret
+
+A value an agent uses by its name and is not shown: a token or a password that a program needs. The operator adds it with `hand secret add NAME`. A name follows the rule for a project name: 1 to 64 of `a-z`, `0-9` and `-`, starting with a letter or a digit, and no device name of Windows. A secret has a name, an optional one-line note, a value and a **permission**:
+
+| Permission | What a request for it gets |
+|---|---|
+| `ask` | refused with `needs-answer`: Hand cannot ask the operator yet. A new secret is at `ask`. |
+| `always` | the program runs, for any caller and any command. |
+| `never` | refused with `never`. |
+
+`add`, `allow`, `remove` and `output` need a terminal, so an agent's ordinary shell cannot do them. A terminal is not proof of a person: see [Safe use](safe-use.md#secrets).
+
+The tables `secret` and `secret_use` are in the fleet's `hand.db` (schema 44; an older `hand` refuses the database). A value is encrypted with AES-256-GCM under the [secret key](#secret-key), with a new random nonce each time, and bound to the fleet ID and the name, so a row that is copied to another name or another fleet does not open. Every change records an event: `secret.added`, `secret.value`, `secret.permission`, `secret.removed`.
+
+The daily backup, the backup of `hand update` and a fleet move copy the encrypted values with `hand.db`, and never the key. `hand fleet export`, `hand fleet import` and a runner's copy hold no secret.
+
+### Secret use
+
+One request to run a program with secrets, `uN`, made by `hand secret run`. It records who asked (`aN` for a worker, else `supervisor`, `operator` or `agent`), the secrets, the command, the reason, the answer, the start, the end and the exit code. `hand secret history` prints them, and each step records an event that the task's timeline shows: `secret.started`, `secret.finished`, `secret.refused`, `secret.cancelled`, `secret.lost` and `secret.output_removed`. No event holds a value.
+
+The start is written before the program starts, and if it cannot be written nothing runs. A use runs at most once.
+
+| State | Reasons |
+|---|---|
+| `running` | none |
+| `finished` | `exit`, `signal`, `not-started` |
+| `refused` | `needs-answer`, `never`, `unknown-name`, `no-value`, `variable`, `program`, `shell-text`, `literal-secret`, `too-long`, `on-runner` |
+| `cancelled` | `task-closed` |
+| `unknown` | `lost`: the `hand` that ran it stopped, so the result is not known and it does not run again |
+
+- `no-value`: the secret has no value, or this key cannot open it.
+- `variable`: a variable that programs read on their own, such as `PATH`, `HOME`, `LD_PRELOAD`, `NODE_OPTIONS` or any `LD_`, `DYLD_`, `LC_`, `GIT_CONFIG` or `HAND_` name.
+- `program`: no program file by that name in the folder or on `PATH`; a Windows batch file is not started.
+- `shell-text`: `cmd`, `env` in front of the program, a shell whose first argument is not a script file (so `-c` and every other shell option), or PowerShell without `-File`, before which only `-NoProfile`, `-NoLogo`, `-NonInteractive` and `-ExecutionPolicy` may stand. Put options such as `set -e` in the script.
+- `literal-secret`: the command, the reason or a name holds a stored value or what looks like a secret. The history keeps `[redacted]` in its place.
+- `too-long`: a command of more than 2000 characters.
+- `on-runner`: secrets stay on the host.
+
+The program gets a short environment (`PATH`, the home and user variables, language, time zone, temporary folder and terminal type; on Windows also the system and profile folders) and the named variables. Its standard input is empty. Its output goes to no agent: Hand replaces the values in it, also in base64 and URL form, then what else looks like a secret, keeps the last 64 KiB encrypted for a run of a task, and drops it when the task is `done` or `abandoned`.
+
+### Secret key
+
+`~/.secondhand/secret.key`: 32 random bytes, readable by its user alone, made by the first `hand secret add` and shared by every fleet of that user. On Windows the permissions of the profile folder protect it; elsewhere Hand refuses a key that the group or others can read. It is in no backup and no export: keep your own copy.
+
+A lost key is never replaced in silence. Hand makes no new key while the fleet holds values, or once `secret.made` beside it says that a key was made; a secret then lists as `unreadable` and a run is refused with `no-value`. With the key gone for good, remove each secret, delete `secret.made`, and add the values again.
+
 ## Surfaces
 
 ### Orient
@@ -789,6 +837,7 @@ Every record has a short ref that commands, the clients and wakes share.
 | `yN` | supervisor reply | across the fleet |
 | `wN` | timer | across the fleet |
 | `oN` | runner order | across the fleet |
+| `uN` | [secret use](#secret-use) | across the fleet |
 
 ## Changed since 0.7
 
