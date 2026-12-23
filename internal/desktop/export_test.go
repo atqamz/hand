@@ -25,7 +25,7 @@ func RemoteLinkField(a *App) string { return a.rf.link }
 
 func DraftNote(a *App) string { return a.draftNote() }
 
-func NeedChosen(a *App, key string) bool { return a.needChosen[key] }
+func NeedChosen(a *App, key string) bool { return a.hold.key == key }
 
 func SetLatestNew(a *App, n int) { a.latestNew = n }
 
@@ -215,3 +215,5 @@ func SetTaskColumnWidth(a *App, id string, w float32) {
 	}
 	a.taskList.Columns.Widths[id] = w
 }
+
+func RailOpen(a *App) string { return a.railOpen }

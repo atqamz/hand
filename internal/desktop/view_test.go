@@ -30,6 +30,14 @@ func newDesktop(connect func() (desktop.ReadModel, error)) *desktop.App {
 	return app
 }
 
+func later(app *desktop.App, tt *ui.Tester) {
+	tt.Frame()
+	at := app.Now().Add(time.Second)
+	app.Now = func() time.Time { return at }
+	tt.Frame()
+	tt.Frame()
+}
+
 func showTasks(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	click(t, tt, "Show tasks")
@@ -1740,35 +1748,6 @@ func TestAnOtherOptionAsksForItsNote(t *testing.T) {
 	mustNotText(t, tt, "Write your answer: that option asks for one.")
 }
 
-func TestBackClearsTheAnswerDraft(t *testing.T) {
-	f := goldenFixture(t)
-	app := newApp(t, f)
-	tt := newTester(app)
-	click(t, tt, "Board")
-	click(t, tt, "Keep the old cookie name?")
-	click(t, tt, "Note")
-	tt.Type("first draft")
-	if app.AnswerNote != "first draft" {
-		t.Fatalf("draft = %q", app.AnswerNote)
-	}
-	click(t, tt, "Open d1")
-	if app.AnswerNote != "" {
-		t.Fatalf("opening the decision kept the draft %q", app.AnswerNote)
-	}
-	click(t, tt, "for Fix login")
-	click(t, tt, "Answer d1")
-	if app.AnswerNote != "" {
-		t.Fatalf("opening a decision kept the draft %q", app.AnswerNote)
-	}
-	click(t, tt, "Note")
-	tt.Type("second draft")
-	click(t, tt, "Back")
-	click(t, tt, "Back")
-	if app.AnswerNote != "" {
-		t.Fatalf("Back kept the second decision's draft %q", app.AnswerNote)
-	}
-}
-
 func TestAnAckLeavesTheOtherFleetsNeedsAlone(t *testing.T) {
 	f := goldenFixture(t)
 	before := len(f.status[secondID].Needs.Items)
@@ -1859,7 +1838,7 @@ func TestAnAnswerMovesToTheNextNeed(t *testing.T) {
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
 	click(t, tt, "Send answer")
-	mustText(t, tt, "View a2")
+	mustText(t, tt, "Mark read")
 	mustNotText(t, tt, "Send answer")
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("an answer left the Board screen for %v", app.Screen)

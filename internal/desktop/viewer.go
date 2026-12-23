@@ -463,6 +463,7 @@ func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 			}
 			ui.Box(c).Height(1).Background(p.line)
 		})
+		a.useAnswer(d.Decision.Ref)
 		a.choiceKeys(c, d)
 		a.answerForm(c, k, p, d)
 	})

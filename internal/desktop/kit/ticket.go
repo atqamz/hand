@@ -7,12 +7,13 @@ import (
 )
 
 const (
-	TicketWidth = 212
-	TicketGap   = Space10
-	RowHeight   = Control + Space8
-	RowGap      = Space6
-	StripHeight = 34
-	SpikeFor    = 180 * time.Millisecond
+	TicketWidth  = 212
+	TicketGap    = Space10
+	TicketHeight = 109
+	RowHeight    = Control + Space8
+	RowGap       = Space6
+	StripHeight  = 34
+	SpikeFor     = 180 * time.Millisecond
 )
 
 type TicketTone int

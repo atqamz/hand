@@ -226,7 +226,6 @@ func (a *App) showDoc(rel string, page int, push bool) {
 	a.Screen, a.Ref, a.pageReport, a.scrollTo = DocScreen, rel, "", ""
 	a.pageTarget, a.pageTargetOK, a.pageTargetNeed = Report{}, false, pageTargetSettled
 	a.pageTargetGen++
-	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll, a.restore = ui.ScrollState{}, ui.ScrollState{}, scrollMemo{}
 	a.docOp++
 	a.doc = docState{path: rel, page: page, from: 1}

@@ -1,0 +1,256 @@
+package desktop
+
+import (
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/desktop/kit"
+)
+
+const readPause = time.Second
+
+const switched = "switched"
+
+type heldTicket struct {
+	key     string
+	order   []string
+	known   map[string]bool
+	news    map[string]bool
+	said    string
+	aimed   string
+	rows    int
+	drawn   bool
+	list    []string
+	change  time.Time
+	shifted time.Time
+}
+
+func switchedTicket() heldTicket {
+	return heldTicket{aimed: switched, drawn: true}
+}
+
+type keptAnswer struct {
+	choice   string
+	choices  []string
+	note     string
+	pics     []chip
+	say, why string
+}
+
+func answerKey(fleet, ref string) string {
+	if ref == "" {
+		return ""
+	}
+	return fleet + "\x00" + ref
+}
+
+func (a *App) useAnswer(ref string) {
+	key := answerKey(a.Fleet.ID, ref)
+	if key == a.answerFor {
+		return
+	}
+	if a.answerFor != "" {
+		if a.answers == nil {
+			a.answers = map[string]keptAnswer{}
+		}
+		a.answers[a.answerFor] = keptAnswer{a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy}
+	}
+	if kept, ok := a.answers[key]; ok || a.answerFor != "" {
+		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy = kept.choice, kept.choices, kept.note, kept.pics, kept.say, kept.why
+	}
+	delete(a.answers, key)
+	a.answerFor = key
+}
+
+func (a *App) dropAnswer(fleet, ref string) {
+	key := answerKey(fleet, ref)
+	delete(a.answers, key)
+	if key == a.answerFor {
+		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy = "", nil, "", nil, "", ""
+	}
+}
+
+func (a *App) fresh(t time.Time) bool {
+	return !t.IsZero() && a.now().Sub(t) < readPause
+}
+
+func (a *App) settling() bool { return a.fresh(a.hold.change) }
+
+func (a *App) needAt(items []Need, key string) int {
+	return slices.IndexFunc(items, func(n Need) bool { return needKey(n) == key })
+}
+
+func (a *App) openNeed(items []Need) string {
+	a.noteArrivals(items)
+	open := a.holdNeed(items)
+	if open != a.hold.key {
+		a.hold.rows = 0
+	}
+	a.hold.key = open
+	delete(a.hold.news, open)
+	a.hold.order = a.hold.order[:0]
+	for _, n := range items {
+		a.hold.order = append(a.hold.order, needKey(n))
+	}
+	return open
+}
+
+func (a *App) holdNeed(items []Need) string {
+	top := needKey(items[0])
+	newTop := top != a.needTop
+	a.needTop = top
+	if a.hold.key != "" {
+		if i := a.needAt(items, a.hold.key); i >= 0 && a.needOpens(items[i]) {
+			return a.hold.key
+		}
+		if next := a.nextInOrder(items, a.hold.key); next != "" {
+			return next
+		}
+	}
+	if newTop && a.needOpens(items[0]) {
+		a.needClosedTop = ""
+	}
+	if a.needClosedTop == top || !a.needOpens(items[0]) {
+		return ""
+	}
+	return top
+}
+
+func (a *App) nextInOrder(items []Need, gone string) string {
+	if at := slices.Index(a.hold.order, gone); at >= 0 {
+		for _, key := range slices.Concat(a.hold.order[at+1:], a.hold.order[:at]) {
+			if i := a.needAt(items, key); i >= 0 && a.needOpens(items[i]) {
+				return key
+			}
+		}
+	}
+	for _, n := range items {
+		if a.needOpens(n) {
+			return needKey(n)
+		}
+	}
+	return ""
+}
+
+func (a *App) noteArrivals(items []Need) {
+	known := make(map[string]bool, len(items))
+	for _, n := range items {
+		key := needKey(n)
+		known[key] = a.needOpens(n)
+		if a.hold.key != "" && a.hold.known != nil && known[key] && !a.hold.known[key] {
+			if a.hold.news == nil {
+				a.hold.news = map[string]bool{}
+			}
+			a.hold.news[key] = true
+		}
+	}
+	for key := range a.hold.news {
+		if _, ok := known[key]; !ok {
+			delete(a.hold.news, key)
+		}
+	}
+	a.hold.known = known
+}
+
+func (a *App) ticketAim(items []Need, key string) string {
+	digest := ""
+	if i := a.needAt(items, key); i >= 0 {
+		switch n := items[i]; n.Kind {
+		case "worker":
+			if n.Keys != nil {
+				digest = n.Keys.Digest
+			}
+		case "blocked":
+			if sup := a.Status.Supervisor; sup != nil && sup.Keys != nil {
+				digest = sup.Keys.Digest
+			}
+		}
+	}
+	return a.Fleet.ID + "\x00" + key + "\x00" + digest
+}
+
+func (a *App) aim(items []Need, open string) {
+	key := ""
+	if len(items) > 0 {
+		key = a.focusKey(items, open)
+	}
+	a.railFocus = key
+	aimed := a.ticketAim(items, key)
+	if aimed == a.hold.aimed {
+		return
+	}
+	if a.hold.aimed != "" {
+		a.hold.change = a.now()
+		a.focusSend, a.focusNote = false, false
+		a.cleanArm = ""
+	}
+	a.hold.aimed = aimed
+}
+
+func (a *App) chooseNeed(key string) {
+	a.hold.key = key
+	a.hold.rows = 0
+	a.needClosedTop = ""
+	a.takeAim(key)
+}
+
+func (a *App) takeAim(key string) {
+	a.railFocus = key
+	a.hold.aimed = a.ticketAim(a.visibleNeeds(), key)
+	a.hold.change = time.Time{}
+	delete(a.hold.news, key)
+}
+
+func (a *App) listRows(h float32, items int) int {
+	if a.hold.key == "" {
+		return min(narrowRows(h), items)
+	}
+	if a.hold.rows == 0 {
+		a.hold.rows = min(narrowRows(h), items)
+	}
+	return min(a.hold.rows, narrowRows(h))
+}
+
+func (a *App) noteList(items []Need) {
+	list := make([]string, 0, len(items))
+	for _, n := range items {
+		list = append(list, needKey(n))
+	}
+	if a.hold.drawn && !slices.Equal(list, a.hold.list) {
+		a.hold.shifted = a.now()
+	}
+	a.hold.list, a.hold.drawn = list, true
+}
+
+func (a *App) stood() bool { return !a.fresh(a.hold.shifted) }
+
+func (a *App) newsNeed(items []Need) (Need, bool) {
+	if a.railOpen == "" {
+		return Need{}, false
+	}
+	for _, n := range items {
+		if key := needKey(n); key != a.railOpen && a.hold.news[key] && a.needOpens(n) {
+			return n, true
+		}
+	}
+	return Need{}, false
+}
+
+func (a *App) newsRow(c *ui.Context, k kit.Colors, p palette, items []Need, n Need) {
+	key := needKey(n)
+	if a.hold.said != key {
+		a.hold.said = key
+		c.Announce(needWord(n.Kind) + " " + n.Ref + " is waiting: " + needLabel(n))
+	}
+	bg, ink := toneColors(n.Tone, p)
+	ui.Row(c).Height(kit.Control-kit.Space8).Shrink(0).Gap(kit.Space8).Padding(0, 0, 0, kit.Space8).
+		AlignItems(ui.Center).Radius(kit.RadiusMD).Background(bg).Label("New ticket " + n.Ref).Children(func() {
+		ui.Icon(c, stateIcon(n.Tone)).TextColor(ink).Shrink(0)
+		ui.Text(c, n.Ref+" is waiting").FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
+		if a.triageButton(c, k, "news:"+key, "Open "+n.Ref, "", false, nil) && a.stood() {
+			a.toggleNeed(key, needKey(items[0]), false)
+		}
+	})
+}

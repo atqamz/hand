@@ -479,7 +479,7 @@ func (a *App) keyButtons(c *ui.Context, p palette, choices []keyChoice, disabled
 		button.Children(func() {
 			ui.Text(c, label).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		})
-		if button.Clicked() && !disabled && !a.Busy {
+		if button.Clicked() && !disabled && !a.Busy && !a.settling() {
 			act(option)
 		}
 	}

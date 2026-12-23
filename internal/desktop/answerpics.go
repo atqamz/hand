@@ -26,18 +26,6 @@ func isPicture(path string) bool {
 	return slices.Contains(pictureExt, strings.ToLower(filepath.Ext(path)))
 }
 
-func (a *App) resetAnswer(ref string) {
-	for _, ch := range a.answerPics {
-		if ch.cancel != nil {
-			ch.cancel()
-		}
-	}
-	a.answerRef, a.AnswerChoice, a.AnswerNote = ref, "", ""
-	a.AnswerChoices = nil
-	a.answerPics, a.answerSay, a.answerWhy = nil, "", ""
-	a.answerGen++
-}
-
 func (a *App) answerPicAt(id int) int {
 	for i := range a.answerPics {
 		if a.answerPics[i].id == id {
@@ -65,7 +53,7 @@ func (a *App) PickAnswerPictures() {
 	if a.Pick == nil || !a.canAttach() || a.Busy {
 		return
 	}
-	gen, fleet, ref, pick, model := a.answerGen, a.Fleet.ID, a.answerRefOpen(), a.Pick, a.Model
+	from, fleet, ref, pick, model := a.answerFor, a.Fleet.ID, a.answerRefOpen(), a.Pick, a.Model
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.offload(func() func() {
 		defer cancel()
@@ -76,14 +64,14 @@ func (a *App) PickAnswerPictures() {
 				say = answerUnchecked
 			}
 			return func() {
-				if gen == a.answerGen {
+				if from == a.answerFor {
 					a.answerSay, a.answerWhy = say, say
 				}
 			}
 		}
 		paths := pick()
 		return func() {
-			if gen == a.answerGen && fleet == a.Fleet.ID && ref == a.answerRefOpen() {
+			if from == a.answerFor && fleet == a.Fleet.ID && ref == a.answerRefOpen() {
 				a.answerWhy = ""
 				a.AttachAnswer(paths...)
 			}
@@ -131,7 +119,7 @@ func (a *App) uploadAnswerPic(id int) {
 	ctx, cancel := context.WithCancel(a.Context)
 	ch := &a.answerPics[i]
 	ch.state, ch.err, ch.retry, ch.cancel = chipUploading, "", false, cancel
-	src, title, model, fleet, gen := ch.src, ch.title, a.Model, a.Fleet.ID, a.answerGen
+	src, title, model, fleet := ch.src, ch.title, a.Model, a.Fleet.ID
 	a.offload(func() func() {
 		var f InboxFile
 		body, err := readUpload(src)
@@ -139,26 +127,36 @@ func (a *App) uploadAnswerPic(id int) {
 			f, err = model.UploadInbox(ctx, fleet, title, body)
 		}
 		cancel()
-		return func() { a.answerPicUploaded(gen, id, f, err) }
+		return func() { a.answerPicUploaded(id, f, err) }
 	})
 }
 
-func (a *App) answerPicUploaded(gen, id int, f InboxFile, err error) {
-	i := a.answerPicAt(id)
-	if gen != a.answerGen || i < 0 {
+func (a *App) answerPicUploaded(id int, f InboxFile, err error) {
+	if i := a.answerPicAt(id); i >= 0 {
+		a.answerSay = settleUpload(&a.answerPics[i], f, err)
+		a.answerWhy = ""
 		return
 	}
-	ch := &a.answerPics[i]
+	for key, kept := range a.answers {
+		for i := range kept.pics {
+			if kept.pics[i].id == id {
+				kept.say, kept.why = settleUpload(&kept.pics[i], f, err), ""
+				a.answers[key] = kept
+				return
+			}
+		}
+	}
+}
+
+func settleUpload(ch *chip, f InboxFile, err error) string {
 	ch.cancel = nil
-	a.answerWhy = ""
 	if err != nil {
 		ch.state = chipFailed
 		ch.err, ch.retry = uploadFailure(err)
-		a.answerSay = ch.title + " was not attached: " + ch.err
-		return
+		return ch.title + " was not attached: " + ch.err
 	}
 	ch.state, ch.file = chipReady, f
-	a.answerSay = "Attached " + shownText(f.Label)
+	return "Attached " + shownText(f.Label)
 }
 
 func (a *App) RetryAnswerPicture(id int) {

@@ -804,7 +804,7 @@ The row of Needs tickets across the top of the Hand [desktop](#desktop) window's
 
 ### Triage
 
-The Hand [desktop](#desktop) window's work pane while a need is open on the Board: the need fills the pane, the Tasks list waits behind **Show tasks**, and a head reads "Ticket N of M" with Previous and Next buttons (J and K). Answering a need opens the next one. Enter, or Show tasks, closes the need and shows the Tasks list.
+The Hand [desktop](#desktop) window's work pane while a need is open on the Board: the need fills the pane, the Tasks list waits behind **Show tasks**, and a head reads "Ticket N of M" with Previous and Next buttons (J and K). The open need stays while it exists: one that arrives is announced by a row with an **Open** button at the right of the rail's head or the strip, and the operator decides when to go. Answering a need or marking a report read opens the next one in the rail's order. After the open need leaves by itself, its screen changes or the fleet is switched, the keys and the card take no press for one second, and a ticket or chip that just moved takes no click for one second. A decision keeps its picked option, note and pictures until it is answered, over other needs, pages, sections and fleets while the window runs. Enter, or Show tasks, closes the need and shows the Tasks list.
 
 ### Supervisor controls
 
