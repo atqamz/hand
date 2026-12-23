@@ -20,6 +20,7 @@ import (
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/luvus/fakeuhp"
+	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
@@ -295,7 +296,10 @@ func TestOpencodeSlowAPIKeepsTheScreenFallback(t *testing.T) {
 	*cli.APICheckWait = 300 * time.Millisecond
 	t.Cleanup(func() { *cli.APICheckWait = wait })
 	fx := newAttemptFixture(t)
-	fx.opencodeSession(map[string]string{"messages": "user", "apisleep": "300s"})
+	setWait(t, &proc.Linger, 2*time.Second)
+	setWait(t, &proc.Grace, 500*time.Millisecond)
+	pids := filepath.Join(t.TempDir(), "pids")
+	fx.opencodeSession(map[string]string{"messages": "user", "apisleep": "300s", "pid": pids})
 	fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = opencodeWorking80x24, "working" })
 	out, errOut, code := startOpencode(fx, 10*time.Second)
 	if code != 0 || !strings.Contains(out, "prompt: submitted") || len(fx.rt.keysSent()) != 0 {
@@ -306,6 +310,18 @@ func TestOpencodeSlowAPIKeepsTheScreenFallback(t *testing.T) {
 	}
 	if orient := fx.h.ok("orient"); strings.Contains(orient, "blocked") {
 		t.Fatalf("orient = %q", orient)
+	}
+	var raw []byte
+	eventually(t, func() bool {
+		raw, _ = os.ReadFile(pids)
+		return len(raw) > 0
+	})
+	for _, field := range strings.Fields(string(raw)) {
+		pid, err := strconv.Atoi(field)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, func() bool { return !alive(pid) })
 	}
 }
 

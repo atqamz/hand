@@ -2,6 +2,7 @@ package io.github.atqamz.handcompanion
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -275,6 +276,8 @@ private fun readError(error: BoardError) =
     BoardError.Lost,
     BoardError.TimedOut -> "The Board stopped answering."
     BoardError.Busy -> "Your host is busy. Try again."
+    BoardError.Unreachable,
+    BoardError.NoHost -> CONTROL_UNREACHABLE
     else -> "The Board's answer could not be read."
   }
 
@@ -297,11 +300,17 @@ class TaskModel(
 
   suspend fun run() {
     pending = false
+    val since = bus.stream(fleet)
     load()
-    if (mutableState.value.unpaired || mutableState.value.refused != null) return
+    if (ended()) return
     if (!eventsSupported()) return poll()
-    bus.events.filter { it.fleet == fleet }.collect(::reduce)
+    coroutineScope {
+      launch { bus.recover(fleet, since, pollMillis, ::ended, ::load) }
+      bus.events.filter { it.fleet == fleet }.collect(::reduce)
+    }
   }
+
+  private fun ended() = mutableState.value.unpaired || mutableState.value.refused != null
 
   suspend fun poll(): Nothing {
     while (true) {
@@ -345,7 +354,7 @@ class TaskModel(
           )
         }
       }
-      Poll.Unchanged -> mutableState.update { it.copy(loading = false, failed = false) }
+      Poll.Unchanged -> mutableState.update { it.copy(loading = false, failed = false, notice = null) }
     }
   }
 
@@ -380,7 +389,7 @@ class TaskModel(
         "events" in client.features()
       } catch (error: BoardError) {
         if (error == BoardError.Unpaired) mutableState.update { it.copy(unpaired = true) }
-        false
+        error != BoardError.Unpaired
       }
     if (events) supported = true
     return events

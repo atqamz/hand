@@ -2,16 +2,12 @@ package io.github.atqamz.handcompanion
 
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
-import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 private const val FLEET = "f000000000004"
@@ -53,11 +49,8 @@ private class HistoryBoard(
   }
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class HistoryModelTest {
-  @Before fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
-
-  @After fun reset() = Dispatchers.resetMain()
+  @get:Rule val main = MainRule()
 
   @Test
   fun aSearchAsksForTheEncodedQueryAndAPageOfTwenty() = runBlocking {

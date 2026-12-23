@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,9 +21,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -57,6 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -283,6 +289,14 @@ private fun DocVideo(state: DocState, tools: DocTools) {
   Column(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), Alignment.Center) {
       tools.video(audio.playing, Modifier.aspectRatio(aspect))
+      if (audio.loading) {
+        Text(
+          "Loading…",
+          Modifier.background(Color.Black).padding(12.dp, 8.dp),
+          color = Color.White,
+          style = type.bodyMedium
+        )
+      }
     }
     Box(Modifier.padding(16.dp, 8.dp)) { PlayControls(audio, tools, wide = true) }
   }
@@ -311,22 +325,27 @@ private fun PlayControls(audio: Playback, tools: DocTools, wide: Boolean = false
     Slider(
       audio.position.toFloat().coerceIn(0f, maxOf(1, audio.duration).toFloat()),
       { tools.seek(it.toInt()) },
-      Modifier.fillMaxWidth(),
+      Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Position" },
       valueRange = 0f..maxOf(1, audio.duration).toFloat()
     )
-    val label = if (audio.playing) "Pause" else "Play"
+    val label = if (audio.playing) "Pause" else if (audio.retry) "Retry" else "Play"
     val act = if (audio.playing) tools.pause else tools.play
+    val ready = audio.playing || !audio.loading
     if (wide) {
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+      val times = "${clock(audio.position)} of ${clock(audio.duration)}"
+      Row(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = times },
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
         Meta(clock(audio.position))
         Meta(clock(audio.duration))
       }
-      Button(act, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = MaterialTheme.shapes.medium) {
+      Button(act, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ready, shape = MaterialTheme.shapes.medium) {
         Text(label, style = type.bodyMedium)
       }
     } else {
       Meta("${clock(audio.position)} / ${clock(audio.duration)}")
-      Action(label, act)
+      Action(if (ready) label else "Loading…", act, enabled = ready)
     }
     audio.error?.let {
       Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { Meta(it, hand.ink(Tone.Fail)) }
@@ -389,6 +408,7 @@ class DocTools(
   val drawn: (Int, Int) -> Bitmap? = { _, _ -> null },
   val toggle: () -> Unit = {},
   val gone: () -> Unit = {},
+  val leave: () -> Unit = {},
   val video: @Composable (Boolean, Modifier) -> Unit = { _, _ -> },
   val html: @Composable (String, () -> Unit, Modifier) -> Unit = { _, _, _ -> }
 )
@@ -497,8 +517,24 @@ private fun DocPanel(state: DocState, tool: DocTool, tools: DocTools, onClose: (
 
 @Composable
 private fun DocMarkdown(state: DocState, fleet: String, onTarget: (ThreadTarget) -> Unit) {
-  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp)) {
-    markdown(state.blocks, fleet, onTarget)
+  val loader = LocalAttachments.current
+  val list = rememberLazyListState()
+  val scope = rememberCoroutineScope()
+  val page = remember(list) { FigurePage(list, scope) }
+  val open: (ThreadTarget) -> Unit = { target ->
+    val first = (target as? ThreadTarget.Doc)?.path
+    val second = first?.let(state.links::get)
+    if (first == null || second == null) onTarget(target)
+    else scope.launch { onTarget(ThreadTarget.Doc(loader.firstFile(fleet, listOf(first, second)))) }
+  }
+  CompositionLocalProvider(LocalFigurePage provides page) {
+    LazyColumn(
+      Modifier.fillMaxSize().onGloballyPositioned { page.top = it.positionInRoot().y },
+      state = list,
+      contentPadding = PaddingValues(vertical = 16.dp)
+    ) {
+      markdown(state.blocks, fleet, open)
+    }
   }
 }
 
@@ -519,6 +555,7 @@ fun DocScreen(
   val node = state.node
   val body = docBody(state)
   var tool by rememberSaveable { mutableStateOf(seed) }
+  DisposableEffect(tools) { onDispose { tools.leave() } }
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
     Row(
       Modifier.fillMaxWidth().height(56.dp).padding(end = 16.dp),

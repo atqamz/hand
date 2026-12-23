@@ -146,6 +146,12 @@ class HandActivityWiringTest {
   }
 
   @Test
+  fun askingTheSupervisorFromAnAttemptLeavesTheSearchBeneathIt() {
+    val attempt = activity.substringAfter("is ThreadTarget.Attempt ->").substringBefore("is ThreadTarget.Task ->")
+    assertTrue(attempt.contains("reveal(open.orEmpty(), Tab.Chat)"))
+  }
+
+  @Test
   fun aWebLinkWithNoBrowserSaysSo() {
     val browse = activity.substringAfter("val browse =").substringBefore("\n        val ")
     assertTrue(squashed(browse).contains("catch(_:ActivityNotFoundException){refused=NO_LINK_APP}"))

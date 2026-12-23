@@ -5,12 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -53,6 +56,36 @@ func holders(t *testing.T) string {
 		}
 	})
 	return file
+}
+
+func shortKeeper(t *testing.T) {
+	t.Helper()
+	linger, grace := proc.Linger, proc.Grace
+	proc.Linger, proc.Grace = 2*time.Second, 500*time.Millisecond
+	t.Cleanup(func() { proc.Linger, proc.Grace = linger, grace })
+}
+
+func awaitEnd(t *testing.T, file string) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		b, _ := os.ReadFile(file)
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+			p, err := os.FindProcess(pid)
+			if err != nil {
+				return
+			}
+			if runtime.GOOS == "windows" {
+				_, _ = p.Wait()
+				return
+			}
+			if p.Signal(syscall.Signal(0)) != nil {
+				return
+			}
+		}
+		if time.Now().After(end) {
+			t.Fatal("the program that was left to run did not end")
+		}
+	}
 }
 
 func TestCheckDecidesBetweenAcceptWarnAndRefuse(t *testing.T) {

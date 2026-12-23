@@ -37,56 +37,22 @@ func (s *session) cached(stamp time.Time, ended bool) (bool, error) {
 	return time.Since(s.exported) < reexport && (stamp.IsZero() || stamp.Equal(s.stamp)), nil
 }
 
-func (r *Reader) gate(ctx context.Context, key string) (func(), error) {
-	r.mu.Lock()
-	if r.gates == nil {
-		r.gates = map[string]chan struct{}{}
-	}
-	gate := r.gates[key]
-	if gate == nil {
-		gate = make(chan struct{}, 1)
-		r.gates[key] = gate
-	}
-	r.mu.Unlock()
-	select {
-	case gate <- struct{}{}:
-		return func() { <-gate }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (r *Reader) fetch(ctx context.Context, name, id, dir string, ended bool) error {
-	if name != "opencode" || !sessionID.MatchString(id) {
-		return nil
-	}
+func (r *Reader) opencode(ctx context.Context, s *session, id, dir string, ended bool) error {
 	if r.Paths.Opencode == "" {
 		return errors.New("opencode is not on PATH")
 	}
-	key := name + ":" + id
-	release, err := r.gate(ctx, key)
-	if err != nil {
-		return err
-	}
-	defer release()
-	r.mu.Lock()
-	hit, failure := r.session(key).cached(dbStamp(r.Paths.OpencodeData), ended)
-	r.mu.Unlock()
-	if hit {
+	if hit, failure := s.cached(dbStamp(r.Paths.OpencodeData), ended); hit {
 		return failure
 	}
 	fresh, err := r.export(ctx, id, dir)
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if err != nil {
 		if ctx.Err() == nil {
-			s := r.session(key)
 			s.failure, s.failedAt = err, time.Now()
 		}
 		return err
 	}
 	fresh.final = ended
-	*r.session(key) = fresh
+	*s = fresh
 	return nil
 }
 

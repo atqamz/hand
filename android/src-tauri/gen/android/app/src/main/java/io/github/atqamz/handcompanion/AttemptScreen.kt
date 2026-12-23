@@ -220,6 +220,7 @@ private fun AttemptContent(
       items(detail.reports, key = { "report:${it.ref}" }) { report ->
         ReportCard(
           report,
+          fleet,
           report.ref in state.marking,
           state.errors[report.ref],
           onMarkRead,
@@ -261,8 +262,7 @@ private fun AttemptFailed(ref: String, onRetry: () -> Unit) {
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text("Couldn't read $ref.", style = type.titleMedium)
-    Meta("The Board's answer was not read.")
+    PageMessage("Couldn't read $ref.", "The Board's answer was not read.")
     Action("Retry", onRetry)
   }
 }
@@ -274,8 +274,7 @@ private fun AttemptRefused(message: String, onBack: () -> Unit) {
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text(message, style = type.titleMedium)
-    Meta("The Board does not have this attempt.")
+    PageMessage(message, "The Board does not have this attempt.")
     Action("Back", onBack)
   }
 }
@@ -307,8 +306,12 @@ fun AttemptScreen(
       when {
         state.unpaired ->
           Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Text("No longer paired", color = hand.ink(Tone.Fail), style = type.titleMedium)
-            Meta("Pair this Companion again in the Hand window on the host.")
+            PageMessage(
+              "No longer paired",
+              "Pair this Companion again in the Hand window on the host.",
+              hand.ink(Tone.Fail),
+              0.dp
+            )
           }
         else ->
           when (attemptBody(state)) {

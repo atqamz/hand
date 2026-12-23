@@ -52,7 +52,7 @@ impl Core {
         if let Some(running) = slot.take() {
             running.stop();
         }
-        let live = Live::routed(self.route.clone());
+        let live = Live::routed(self.route.clone()).woken_by(self.companion.network_changes());
         let sessions = self.sessions.clone();
         let sink = HostLive(self.host.clone());
         let cancel = Cancel::default();
@@ -707,6 +707,16 @@ pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_resume<'local>(
 ) {
     if let Some(core) = core() {
         runtime().block_on(core.companion.reconnect_on_resume(|| core.alerts.nudge()));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_atqamz_handcompanion_Core_reconnect<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) {
+    if let Some(core) = core() {
+        runtime().block_on(core.companion.reconnect(|| core.alerts.nudge()));
     }
 }
 

@@ -512,9 +512,13 @@ internal fun ChatContent(
       .collect { report.value(it) }
   }
   val shown = rememberUpdatedState(rows)
-  LaunchedEffect(list, state.focus) {
+  LaunchedEffect(list, state.focus, state.jump) {
+    if (state.jump?.done == true) return@LaunchedEffect
     val index = shown.value.indexOfFirst { it.key == state.focus }
-    if (index >= 0) list.scrollToItem(index)
+    if (index >= 0) {
+      list.scrollToItem(index)
+      state.jump?.done = true
+    }
   }
   LaunchedEffect(list, head, threshold) {
     if (head != null &&

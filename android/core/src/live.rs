@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::time::sleep;
 
 use crate::alerts::CookieSource;
@@ -58,6 +58,7 @@ pub trait LiveSink: Sync {
 pub struct Live {
     route: Route,
     watchdog: Duration,
+    changes: Option<watch::Receiver<u64>>,
 }
 
 enum Attempt {
@@ -75,11 +76,17 @@ impl Live {
         Self {
             route,
             watchdog: WATCHDOG,
+            changes: None,
         }
     }
 
     pub fn with_watchdog(mut self, watchdog: Duration) -> Self {
         self.watchdog = watchdog;
+        self
+    }
+
+    pub fn woken_by(mut self, changes: watch::Receiver<u64>) -> Self {
+        self.changes = Some(changes);
         self
     }
 
@@ -114,6 +121,7 @@ impl Live {
         healthy: &mut u64,
     ) -> LiveEnd {
         let mut backoff = Backoff::default();
+        let mut changes = self.changes.clone();
         loop {
             if cancel.is_cancelled() {
                 return LiveEnd::Stopped;
@@ -131,6 +139,7 @@ impl Live {
                     }
                     tokio::select! {
                         _ = sleep(backoff.next_delay()) => {}
+                        _ = changed(&mut changes) => backoff.reset(),
                         _ = cancel.cancelled() => return LiveEnd::Stopped,
                     }
                 }
@@ -193,6 +202,15 @@ impl Live {
     }
 }
 
+async fn changed(changes: &mut Option<watch::Receiver<u64>>) {
+    if let Some(changes) = changes
+        && changes.changed().await.is_ok()
+    {
+        return;
+    }
+    std::future::pending().await
+}
+
 fn failure(error: RequestError) -> Attempt {
     match error {
         RequestError::Unpaired => Attempt::Unpaired,
@@ -205,4 +223,65 @@ fn now_millis() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::alerts::Held;
+    use tokio::sync::mpsc;
+    use tokio::time::Instant as Clock;
+
+    struct Paired;
+
+    impl CookieSource for Paired {
+        async fn held(&self) -> io::Result<Vec<Held>> {
+            Ok(Vec::new())
+        }
+
+        async fn cookie(&self, _fleet: &str) -> io::Result<Option<String>> {
+            Ok(Some("hand_phone_f000000000003=abc123".to_owned()))
+        }
+    }
+
+    struct Links(mpsc::UnboundedSender<String>);
+
+    impl LiveSink for Links {
+        fn live(&self, _fleet: &str, _topic: &str, _json: &str) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn link(&self, _fleet: &str, state: &str, _since: u64) -> io::Result<()> {
+            let _ = self.0.send(state.to_owned());
+            Ok(())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_network_change_ends_the_wait_before_the_next_reconnect() {
+        let (changes, seen) = watch::channel(0_u64);
+        let (sent, mut links) = mpsc::unbounded_channel();
+        let cancel = Cancel::default();
+        let stop = cancel.clone();
+        let live = Live::routed(Arc::new(|_, _| Box::pin(std::future::ready(None)))).woken_by(seen);
+        let run = tokio::spawn(async move {
+            live.run("f000000000003", &Paired, &Links(sent), &stop)
+                .await
+        });
+        for _ in 0..5 {
+            assert_eq!(links.recv().await.as_deref(), Some("reconnecting"));
+        }
+
+        let changed = Clock::now();
+        changes.send_modify(|count| *count += 1);
+        assert_eq!(links.recv().await.as_deref(), Some("reconnecting"));
+        assert!(changed.elapsed() < Duration::from_millis(100));
+
+        let again = Clock::now();
+        assert_eq!(links.recv().await.as_deref(), Some("reconnecting"));
+        assert!(again.elapsed() < Duration::from_secs(2));
+
+        cancel.cancel();
+        assert_eq!(run.await.unwrap(), LiveEnd::Stopped);
+    }
 }

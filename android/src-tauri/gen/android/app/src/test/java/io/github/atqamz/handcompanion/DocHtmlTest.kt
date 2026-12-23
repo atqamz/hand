@@ -4,17 +4,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebViewClient
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 private const val FLEET = "f000000000007"
@@ -53,11 +48,8 @@ private class Settings : PreviewSettings {
   override var cacheMode = WebSettings.LOAD_DEFAULT
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class DocHtmlTest {
-  @Before fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
-
-  @After fun reset() = Dispatchers.resetMain()
+  @get:Rule val main = MainRule()
 
   private val fetched = CopyOnWriteArrayList<String>()
 

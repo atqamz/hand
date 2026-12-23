@@ -112,16 +112,42 @@ class AttachmentLoader(
   suspend fun picture(fleet: String, path: String): Bitmap? =
     load(fleet, "$fleet/doc/$path") { "/api/v1/doc/${docRoute(path)}?raw" }
 
-  private suspend fun load(fleet: String, key: String, route: () -> String): Bitmap? {
+  suspend fun firstPicture(fleet: String, paths: List<String>): Pair<String, Bitmap?> {
+    for (path in paths) {
+      try {
+        return path to fetch(fleet, "$fleet/doc/$path") { "/api/v1/doc/${docRoute(path)}?raw" }
+      } catch (failed: FileFailed) {
+        if (failed.error !is BoardError.NotFound) return path to null
+      }
+    }
+    return paths.first() to null
+  }
+
+  suspend fun firstFile(fleet: String, paths: List<String>): String =
+    withContext(io) {
+      paths.firstOrNull {
+        try {
+          source.file(fleet, "/api/v1/doc/${docRoute(it)}")
+          true
+        } catch (failed: FileFailed) {
+          failed.error !is BoardError.NotFound
+        }
+      } ?: paths.first()
+    }
+
+  private suspend fun load(fleet: String, key: String, route: () -> String): Bitmap? =
+    try {
+      fetch(fleet, key, route)
+    } catch (_: FileFailed) {
+      null
+    }
+
+  private suspend fun fetch(fleet: String, key: String, route: () -> String): Bitmap? {
     cache.get(key)?.let { return it }
     return gate.withPermit {
       cache.get(key)
         ?: withContext(io) {
-          try {
-            source.file(fleet, route())?.takeIf { it.size <= IMAGE_LIMIT }?.let(decode)
-          } catch (_: FileFailed) {
-            null
-          }
+          source.file(fleet, route())?.takeIf { it.size <= IMAGE_LIMIT }?.let(decode)
         }?.also { cache.put(key, it) }
     }
   }

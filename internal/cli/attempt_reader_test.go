@@ -33,6 +33,9 @@ func readerMain(args []string) int {
 		fmt.Println(p["version"])
 		return 0
 	}
+	if slices.Contains(args, "--input-format") {
+		return 1
+	}
 	marker, _ := luvus.ProcStartMarker(os.Getpid())
 	fakebin.Append(p["pidout"], strconv.Itoa(os.Getpid())+" "+marker)
 	seen := readerSeen{Args: args, Files: map[string]string{}}

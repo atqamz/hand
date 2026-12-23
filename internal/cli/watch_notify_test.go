@@ -64,19 +64,15 @@ func TestWatchAlertsPromptlyWhenADecisionIsAsked(t *testing.T) {
 	fx := newAttemptFixture(t)
 	st := openStore(t, fx.h)
 	waitHandled := watchedEvents(t, fx)
-	stop := startWatch(t, fx)
+	stop := startWatch(t, fx, "--every", "1h")
 	defer stop()
 	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
 	waitHandled("terminal.output_ready", 1)
-	start := time.Now()
 	fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
-	eventuallyWithin(t, time.Second, func() bool {
+	eventually(t, func() bool {
 		rows, err := st.Alerts(context.Background())
 		return err == nil && len(rows) == 1
 	})
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("decision alert arrived after %s, want within 1s", elapsed)
-	}
 	rows, err := st.Alerts(context.Background())
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("alerts = %+v, %v", rows, err)
@@ -137,17 +133,13 @@ func TestWatchWakesPromptlyOnAnAnsweredDecision(t *testing.T) {
 	startClaudeSupervisor(fx.h)
 	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "idle", "" })
 	waitHandled := watchedEvents(t, fx)
-	stop := startWatch(t, fx)
+	stop := startWatch(t, fx, "--every", "1h")
 	defer stop()
 	fx.rt.srv.Publish("terminal.output_ready", map[string]any{"terminal_id": "t2"})
 	waitHandled("terminal.output_ready", 1)
 	fx.h.ok("decision", "ask", "t1", "Keep it?")
-	start := time.Now()
 	fx.h.ok("decision", "answer", "d1", "yes")
-	eventuallyWithin(t, time.Second, func() bool { return len(fx.rt.prompts()) == 1 })
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("decision wake arrived after %s, want within 1s", elapsed)
-	}
+	eventually(t, func() bool { return len(fx.rt.prompts()) == 1 })
 	wake := fx.rt.prompts()[0]
 	if !strings.HasPrefix(wake, "[hand v1 wake]\n") || !strings.Contains(wake, "\ndecision.answered d1 (t1 \"Fix login\")") {
 		t.Fatalf("wake = %q", wake)

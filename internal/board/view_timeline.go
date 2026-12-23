@@ -27,7 +27,7 @@ func (b *Board) buildTimeline(ctx context.Context, q url.Values, sv supervisorVi
 	if err != nil {
 		return v, err
 	}
-	entries, note, sups, err := b.sessions(ctx)
+	entries, note, sups, err := b.sessions(ctx, false)
 	if err != nil {
 		return v, err
 	}

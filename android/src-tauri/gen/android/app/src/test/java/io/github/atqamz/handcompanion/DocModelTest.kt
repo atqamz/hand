@@ -4,18 +4,14 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 private const val FLEET = "f000000000007"
@@ -52,11 +48,8 @@ private class DocBoard(var answer: (String) -> Raw) : Transport {
   }
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class DocModelTest {
-  @Before fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
-
-  @After fun reset() = Dispatchers.resetMain()
+  @get:Rule val main = MainRule()
 
   private fun model(
     board: Transport,
@@ -504,6 +497,14 @@ class DocModelTest {
     assertEquals(listOf(1, 2, 3), model.state.value.image?.map { it.toInt() })
     assertEquals(listOf("$FLEET /api/v1/doc/reports/p%20q.png?raw"), asked.toList())
     assertEquals(listOf("GET /api/v1/doc/reports/p%20q.png"), board.calls.toList())
+  }
+
+  @Test
+  fun aPictureAsLargeAsTheAppMaySendOpens() = runBlocking {
+    val board = DocBoard { sized("image", MAX_UPLOAD_BYTES, "big.png") }
+    val model = model(board, "inbox/big.png", FileSource { _, _ -> byteArrayOf(1) })
+    model.load()
+    assertEquals(DocBody.Image, docBody(model.state.value))
   }
 
   @Test

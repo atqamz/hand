@@ -160,8 +160,7 @@ private fun ReportFailed(ref: String, onRetry: () -> Unit) {
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text("Couldn't read $ref.", style = type.titleMedium)
-    Meta("The Board's answer was not read.")
+    PageMessage("Couldn't read $ref.", "The Board's answer was not read.")
     Action("Retry", onRetry)
   }
 }
@@ -173,8 +172,7 @@ private fun ReportRefused(message: String, onBack: () -> Unit) {
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text(message, style = type.titleMedium)
-    Meta("The Board does not have this report.")
+    PageMessage(message, "The Board does not have this report.")
     Action("Back", onBack)
   }
 }
@@ -204,8 +202,12 @@ fun ReportScreen(
       when {
         state.unpaired ->
           Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Text("No longer paired", color = hand.ink(Tone.Fail), style = type.titleMedium)
-            Meta("Pair this Companion again in the Hand window on the host.")
+            PageMessage(
+              "No longer paired",
+              "Pair this Companion again in the Hand window on the host.",
+              hand.ink(Tone.Fail),
+              0.dp
+            )
           }
         else ->
           when (reportBody(state)) {

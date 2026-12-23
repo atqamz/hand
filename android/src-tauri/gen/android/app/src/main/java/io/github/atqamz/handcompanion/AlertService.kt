@@ -169,7 +169,7 @@ class AlertService : Service(), IdleEffects, WatchdogEffects {
         Core.unwatch()
         if (replaced() || !Core.wake() || replaced()) return@execute
         Core.watch()
-        if (!replaced()) Core.resume()
+        if (!replaced()) Core.reconnect()
       }
     }
   }
