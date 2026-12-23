@@ -229,7 +229,9 @@ func TestAWorkersOwnScopeFollowsTheSharedLimit(t *testing.T) {
 			if tc.answer != "" {
 				bin := strings.TrimPrefix(s.env[0], "PATH=")
 				script := groupFile(filepath.Join(bin, "systemctl"))
-				put(t, filepath.Join(bin, "systemctl"), strings.Replace(script, "app-'*) : ", "app-'*) "+shellTools(t).Replace(tc.answer)+" ", 1))
+				if err := fakebin.WriteExecutable(filepath.Join(bin, "systemctl"), []byte(strings.Replace(script, "app-'*) : ", "app-'*) "+shellTools(t).Replace(tc.answer)+" ", 1))); err != nil {
+					t.Fatal(err)
+				}
 			}
 			inWorkerGroup(t, s.dir)
 			fakeTotal(t, sixteenGiB)
@@ -289,10 +291,11 @@ func TestAWorkerThatStartsSetsTheLimitAndStartsWithoutIt(t *testing.T) {
 		bin := strings.TrimPrefix(s.env[0], "PATH=")
 		if tc.own != "" {
 			script := groupFile(filepath.Join(bin, "systemctl"))
-			put(t, filepath.Join(bin, "systemctl"), strings.Replace(script, "app-'*) : ", "app-'*) "+tc.own+" ", 1))
+			if err := fakebin.WriteExecutable(filepath.Join(bin, "systemctl"), []byte(strings.Replace(script, "app-'*) : ", "app-'*) "+tc.own+" ", 1))); err != nil {
+				t.Fatal(err)
+			}
 		}
-		put(t, filepath.Join(bin, "busctl"), "#!/bin/sh\nfor a; do case $a in *.scope) u=$a;; esac; done\nprintf '0::"+s.dir+"/hand-workers.slice/%s\\n' \"$u\" > "+own+"\n")
-		if err := os.Chmod(filepath.Join(bin, "busctl"), 0o700); err != nil {
+		if err := fakebin.WriteExecutable(filepath.Join(bin, "busctl"), []byte("#!/bin/sh\nfor a; do case $a in *.scope) u=$a;; esac; done\nprintf '0::"+s.dir+"/hand-workers.slice/%s\\n' \"$u\" > "+own+"\n")); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(os.Args[0], "attempt", "_exec", "--root", fx.h.vars["SECONDHAND_HOME"], "--dir", scratch, "--", "/bin/sh", "-c", "exit 7")
