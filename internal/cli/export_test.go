@@ -36,6 +36,7 @@ var (
 	BuildID            = buildID
 	BoardWait          = &boardStartWait
 	Reconnect          = &reconnectDelay
+	LuvusTimeout       = &luvusTimeout
 	UpdateMin          = &updateMin
 	UpdateHooks        = &updateHooks
 	UninstallHooks     = &uninstallHooks

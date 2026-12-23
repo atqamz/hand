@@ -61,13 +61,15 @@ func (r *runner) luvus(ctx context.Context) (luvus.Client, luvus.Capabilities, e
 	return c, caps, runtimeErr(err)
 }
 
+var luvusTimeout time.Duration
+
 func (r *runner) client(session string) luvus.Client {
 	if runtime.GOOS != "windows" || r.env.Getenv("HAND_LUVUS_SOCKET") != "" {
-		return luvus.Client{Socket: luvus.SocketPath(r.env.Getenv, session)}
+		return luvus.Client{Socket: luvus.SocketPath(r.env.Getenv, session), Timeout: luvusTimeout}
 	}
 	known, _ := r.addrs.Load(session)
 	socket, _ := known.(string)
-	return luvus.Client{Socket: socket, Relist: func(ctx context.Context, stale string) (string, error) {
+	return luvus.Client{Socket: socket, Timeout: luvusTimeout, Relist: func(ctx context.Context, stale string) (string, error) {
 		if now, ok := r.addrs.Load(session); ok && now != stale {
 			return now.(string), nil
 		}
@@ -90,6 +92,17 @@ func (r *runner) managedSupervisor(ctx context.Context, st *state.Store) (bool, 
 	}
 	caps, err := r.client(fleet.Session(r.fleet.ID)).Check(ctx)
 	return err == nil && sup.Managed(caps.ServerGeneration), nil
+}
+
+func terminalFault(ctx context.Context, c luvus.Client, err error) bool {
+	if luvus.Code(err) != "" {
+		return true
+	}
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		return false
+	}
+	_, err = c.Check(ctx)
+	return err == nil
 }
 
 func runtimeErr(err error) error {
@@ -203,7 +216,7 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		return err
 	}
 	to, reason, err := r.observeTerminal(ctx, c, caps, a.Status, a.CreatedAt, a.Terminal)
-	if luvus.Code(err) != "" {
+	if err != nil && terminalFault(ctx, c, err) {
 		return st.NoteAttemptCheck(ctx, a, strings.TrimPrefix(err.Error(), state.ErrConflict.Error()+": "))
 	}
 	if err != nil {

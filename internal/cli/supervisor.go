@@ -1114,7 +1114,7 @@ func (r *runner) settleSupervisor(ctx context.Context, st *state.Store, c luvus.
 	if sup.Live() {
 		to, reason, err := r.observeTerminal(ctx, c, caps, sup.Status, sup.CreatedAt, sup.Terminal)
 		switch {
-		case luvus.Code(err) != "":
+		case err != nil && terminalFault(ctx, c, err):
 			return nil
 		case err != nil:
 			return err

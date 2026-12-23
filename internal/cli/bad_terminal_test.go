@@ -175,6 +175,25 @@ func TestAWorkerThatStaysUncheckableWakesTheSupervisorOnce(t *testing.T) {
 	fx.h.ok("attempt", "stop", "a1")
 }
 
+func TestOneSlowTerminalDoesNotEndThePass(t *testing.T) {
+	setWait(t, cli.LuvusTimeout, 2*time.Second)
+	fx := twoWorkers(t)
+	var slow atomic.Bool
+	slow.Store(true)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	fx.rt.srv.Handle("terminal.backend.validate", func(params json.RawMessage) (any, error) {
+		if slow.Load() && strings.Contains(string(params), `"term-1"`) {
+			<-release
+		}
+		return fx.rt.validate(params)
+	})
+	has(t, "attempt list", fx.h.ok("attempt", "list"), "a1,t1,claude,sonnet,running", "a2,t2,claude,sonnet,running")
+	has(t, "attempt show", fx.h.ok("attempt", "show", "a1"), "terminal_check: ", "i/o timeout")
+	slow.Store(false)
+	fx.h.ok("attempt", "stop", "a1")
+}
+
 func TestABadSupervisorTerminalDoesNotEndThePass(t *testing.T) {
 	t.Parallel()
 	h, rt := newSupervisorFixture(t)

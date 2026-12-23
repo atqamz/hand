@@ -894,7 +894,7 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 			return nil
 		}
 		s, err := c.Read(ctx, a.PaneID, luvus.ScreenLines)
-		if luvus.Code(err) != "" {
+		if err != nil && terminalFault(ctx, c, err) {
 			if first, ok := w.unread[a.ID]; !ok {
 				w.unread[a.ID] = w.r.env.Now()
 				return err
