@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -19,8 +20,13 @@ func queued(app *desktop.App) chan func() {
 
 func selectUnanswered(t *testing.T, f *fixture, app *desktop.App, posted chan func(), fleet string) (answer func()) {
 	t.Helper()
+	return unanswered(t, f, posted, func() { app.SelectFleet(fleet) })
+}
+
+func unanswered(t *testing.T, f *fixture, posted chan func(), act func()) (answer func()) {
+	t.Helper()
 	f.block, f.entered = make(chan struct{}), make(chan struct{}, 64)
-	app.SelectFleet(fleet)
+	act()
 	pumpUntil(t, posted, func() bool { return len(f.entered) > 0 })
 	return func() {
 		close(f.block)
@@ -121,13 +127,14 @@ func TestNothingIsSentFromARecalledBoard(t *testing.T) {
 	}
 }
 
+func twoQuietFleets() *fixture {
+	f := emptyFixture()
+	f.fleets = append(f.fleets, desktop.Fleet{ID: secondID, Name: "second"})
+	f.status[secondID], f.timeline[secondID], f.tasks[secondID] = f.status[fleetID], desktop.Timeline{}, desktop.Tasks{}
+	return f
+}
+
 func TestAnUnreadPaneSaysItIsBeingRead(t *testing.T) {
-	quiet := func() *fixture {
-		f := emptyFixture()
-		f.fleets = append(f.fleets, desktop.Fleet{ID: secondID, Name: "second"})
-		f.status[secondID], f.timeline[secondID], f.tasks[secondID] = f.status[fleetID], desktop.Timeline{}, desktop.Tasks{}
-		return f
-	}
 	empty := []string{"All clear", "No tasks", "No messages"}
 	for _, tc := range []struct {
 		name    string
@@ -141,7 +148,7 @@ func TestAnUnreadPaneSaysItIsBeingRead(t *testing.T) {
 		{"read and empty, narrow", true, 400, []string{"Reading the board"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := quiet()
+			f := twoQuietFleets()
 			app := newApp(t, f)
 			if tc.readOne {
 				app.SelectFleet(secondID)
@@ -163,6 +170,163 @@ func TestAnUnreadPaneSaysItIsBeingRead(t *testing.T) {
 				mustNotText(t, tt, s)
 			}
 			mustText(t, tt, "All clear")
+		})
+	}
+}
+
+func TestTheMarkStaysUntilEveryKeptPartIsRead(t *testing.T) {
+	send := func(app *desktop.App) {
+		app.Draft = "go on"
+		app.Send()
+	}
+	type markCase struct {
+		name          string
+		act           func(f *fixture, app *desktop.App)
+		then          func(t *testing.T, f *fixture, app *desktop.App, posted chan func())
+		marked        bool
+		says, neverIn []string
+	}
+	cases := []markCase{
+		{name: "a message", act: func(_ *fixture, app *desktop.App) { send(app) },
+			marked: true, says: []string{"Reading the tasks"}, neverIn: []string{"No tasks"}},
+		{name: "a message answered without the conversation", act: func(f *fixture, app *desktop.App) {
+			f.stale = true
+			send(app)
+		}, marked: true, says: []string{"Reading the tasks", "Reading the conversation"}, neverIn: []string{"No tasks", "No messages", "live"}},
+		{name: "back to the Board and a message before its load ends",
+			act: func(_ *fixture, app *desktop.App) { app.Show(desktop.SkillsScreen) },
+			then: func(t *testing.T, f *fixture, app *desktop.App, posted chan func()) {
+				answer := unanswered(t, f, posted, func() { app.Show(desktop.BoardScreen) })
+				send(app)
+				answer()
+			}, marked: true, says: []string{"Reading the tasks"}, neverIn: []string{"No tasks"}},
+		{name: "a document opened and refreshed before the load ends", act: func(_ *fixture, app *desktop.App) {
+			if err := app.OpenLink("handboard://view/" + fleetID + "/doc/reports/t1/design.md"); err != nil {
+				panic(err)
+			}
+			app.Reload()
+		}, marked: true},
+	}
+	for _, page := range []struct {
+		name   string
+		screen desktop.Screen
+	}{
+		{"Tasks", desktop.TasksScreen},
+		{"Skills", desktop.SkillsScreen},
+		{"Alerts", desktop.AlertsScreen},
+		{"Conversation", desktop.HistoryScreen},
+		{"Companion", desktop.PhoneScreen},
+	} {
+		cases = append(cases,
+			markCase{name: "a message on " + page.name + " before its load ends", act: func(_ *fixture, app *desktop.App) {
+				app.Show(page.screen)
+				send(app)
+			}},
+			markCase{name: page.name + " whose first load fails", act: func(f *fixture, app *desktop.App) {
+				f.fail = &desktop.APIError{Status: 503, Code: "gone", Message: "the host is gone"}
+				app.Show(page.screen)
+			}, marked: true})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := withDocs(t, twoQuietFleets())
+			f.timeline[fleetID] = desktop.Timeline{Live: true}
+			app := newDesktop(func() (desktop.ReadModel, error) { return cachedCursors{f}, nil })
+			app.DraftDir = t.TempDir()
+			clock := newFakeClock()
+			app.Clock, app.Now = clock, clock.Now
+			app.Boot()
+			app.StartRefresh()
+			app.SelectFleet(secondID)
+			golden := goldenFixture(t)
+			f.tasks[fleetID], f.timeline[fleetID] = golden.tasks[fleetID], golden.timeline[fleetID]
+			posted := queued(app)
+			tt := newTesterAt(app, 1400, 900)
+			answer := selectUnanswered(t, f, app, posted, fleetID)
+			tc.act(f, app)
+			answer()
+			if tc.then != nil {
+				tc.then(t, f, app, posted)
+			}
+			bothThemes(tt, func() {
+				if tc.marked {
+					mustText(t, tt, "Stale · retrying")
+				} else {
+					mustNotText(t, tt, "Stale · retrying")
+				}
+				for _, s := range tc.says {
+					mustText(t, tt, s)
+				}
+				for _, s := range tc.neverIn {
+					mustNotText(t, tt, s)
+				}
+			})
+			f.stale, f.fail = false, nil
+			clock.Advance(time.Minute)
+			settle(t, posted)
+			tt.Frame()
+			mustNotText(t, tt, "Stale · retrying")
+			if app.Screen != desktop.BoardScreen {
+				app.Show(desktop.BoardScreen)
+				settle(t, posted)
+				tt.Frame()
+				mustNotText(t, tt, "Stale · retrying")
+			}
+			if len(app.Tasks.Groups) == 0 || len(app.Timeline.Entries) == 0 {
+				t.Errorf("the board answered and the window holds %d task groups and %d messages", len(app.Tasks.Groups), len(app.Timeline.Entries))
+			}
+		})
+	}
+}
+
+func TestAKeptFleetsDocumentStaysWhenTheTasksCannotBeRead(t *testing.T) {
+	f := withDocs(t, goldenFixture(t))
+	app := newApp(t, f)
+	app.SelectFleet(secondID)
+	posted := queued(app)
+	tt := newTesterAt(app, 1400, 900)
+	answer := selectUnanswered(t, f, app, posted, fleetID)
+	f.tasksErr = errors.New("the tasks read failed")
+	if err := app.OpenLink("handboard://view/" + fleetID + "/doc/reports/t1/design.md"); err != nil {
+		t.Fatal(err)
+	}
+	answer()
+	app.Reload()
+	settle(t, posted)
+	tt.Frame()
+	if app.Err != "" {
+		t.Errorf("the document page shows the error %q", app.Err)
+	}
+	mustText(t, tt, "Nightly export pipeline: design")
+}
+
+func TestAPageWhoseLoadAMessageCutsOffIsReadByThePoll(t *testing.T) {
+	for _, tc := range []struct {
+		name, reading string
+		open          func(app *desktop.App)
+	}{
+		{"Alerts", "Reading the alerts", func(app *desktop.App) { app.Show(desktop.AlertsScreen) }},
+		{"a task", "Reading t1…", func(app *desktop.App) { app.OpenRef("t1") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := goldenFixture(t)
+			app := newDesktop(func() (desktop.ReadModel, error) { return cachedCursors{f}, nil })
+			app.DraftDir = t.TempDir()
+			clock := newFakeClock()
+			app.Clock, app.Now = clock, clock.Now
+			app.Boot()
+			app.StartRefresh()
+			posted := queued(app)
+			tt := newTesterAt(app, 1400, 900)
+			answer := unanswered(t, f, posted, func() { tc.open(app) })
+			app.Draft = "go on"
+			app.Send()
+			answer()
+			tt.Frame()
+			mustText(t, tt, tc.reading)
+			clock.Advance(time.Minute)
+			settle(t, posted)
+			bothThemes(tt, func() { mustNotText(t, tt, tc.reading) })
 		})
 	}
 }

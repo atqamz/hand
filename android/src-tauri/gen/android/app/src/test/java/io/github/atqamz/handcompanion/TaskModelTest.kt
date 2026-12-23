@@ -5,7 +5,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -94,6 +93,7 @@ private class TaskBoard(
   private val gateAfter: Int = 0
 ) : Transport {
   private val taskReads = java.util.concurrent.atomic.AtomicInteger()
+  private val acked = java.util.concurrent.atomic.AtomicInteger()
   val calls = CopyOnWriteArrayList<String>()
   val posts = CopyOnWriteArrayList<List<String?>>()
 
@@ -114,7 +114,7 @@ private class TaskBoard(
       path == "/api/v1/session" ->
         Raw(200, """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"data":{"csrf":"tok"}}""")
       path.startsWith("/api/v1/report/") -> {
-        gate?.let { kotlinx.coroutines.runBlocking { it.await() } }
+        if (acked.incrementAndGet() == 1) gate?.let { kotlinx.coroutines.runBlocking { it.await() } }
         ackAnswer()
       }
       else -> Raw(200, """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"data":{}}""")
@@ -223,13 +223,13 @@ class TaskModelTest {
     val task = model(board)
     task.load()
     val first = launch(Dispatchers.IO) { task.acknowledge("r90") }
-    withTimeout(5_000) { task.state.first { "r90" in it.marking } }
-    assertNull(task.acknowledge("r90"))
-    assertEquals(1, acks(board))
+    withTimeout(5_000) { while (acks(board) < 1) delay(5) }
+    val second = task.acknowledge("r90")
     gate.complete(Unit)
     first.join()
-    assertEquals("phone (Pixel 8)", task.state.value.detail?.reports?.single()?.ackedBy)
+    assertNull(second)
     assertEquals(1, acks(board))
+    assertEquals("phone (Pixel 8)", task.state.value.detail?.reports?.single()?.ackedBy)
   }
 
   @Test

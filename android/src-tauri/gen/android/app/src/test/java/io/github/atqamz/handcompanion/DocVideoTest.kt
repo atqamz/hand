@@ -14,15 +14,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 private const val FLEET = "f000000000007"
@@ -93,9 +90,7 @@ private class FakeVideos : VideoOpener {
 
 @OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class)
 class DocVideoTest {
-  @Before fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
-
-  @After fun reset() = Dispatchers.resetMain()
+  @get:Rule val main = MainRule()
 
   private val videos = FakeVideos()
   private val unused = FileSource { _, _ -> throw AssertionError("a video is never fetched whole") }

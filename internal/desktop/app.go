@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/atqamz/hand/internal/desktop/remote"
+	"github.com/atqamz/hand/internal/gstreamer"
 )
 
 type Screen int
@@ -69,6 +70,7 @@ type App struct {
 	// Apple marks Apple hardware, where the send key reads ⌘ Enter; the
 	// desktop starts only on Linux, so no shipped window sets it.
 	Apple bool
+	Linux bool
 	// NameTimeout limits each fleet's name lookup; zero means two seconds.
 	NameTimeout time.Duration
 	// Clock schedules the auto-refresh tick; nil uses the wall clock.
@@ -117,6 +119,7 @@ type App struct {
 
 	boards       map[string]seenBoard
 	recalled     bool
+	kept         bool
 	statusRead   bool
 	tasksRead    bool
 	timelineRead bool
@@ -166,16 +169,17 @@ type App struct {
 	noticeError   bool
 	answerRef     string
 
-	AnswerChoice  string
-	AnswerChoices []string
-	AnswerNote    string
-	answerPics    []chip
-	answerSay     string
-	answerWhy     string
-	answerGen     int
-	ActionErr     string
-	ActionWarn    bool
-	OpenErr       string
+	AnswerChoice   string
+	AnswerChoices  []string
+	AnswerNote     string
+	answerPics     []chip
+	answerSay      string
+	answerWhy      string
+	answerGen      int
+	answerChecking int
+	ActionErr      string
+	ActionWarn     bool
+	OpenErr        string
 
 	Chips      []chip
 	chipSeq    int
@@ -186,6 +190,9 @@ type App struct {
 	Pick       func() []string
 	PickFolder func() string
 	SaveAs     func(name string) string
+	OpenFile   func(path string) error
+	ShowFile   func(path string)
+	VideoParts func(name string) gstreamer.Missing
 	OpenWeb    func(DocFrame) (WebHandle, error)
 	OpenAudio  func([]byte) (AudioPlayer, error)
 	AudioErr   func() error
@@ -201,6 +208,14 @@ type App struct {
 	shotBusy  bool
 	shotGen   int
 	picSeq    int
+
+	docPics      map[string]*docPicture
+	docSizes     map[string]pictureSize
+	viewerTop    float32
+	docPicBusy   bool
+	docPicGen    int
+	docShownFrom string
+	docShown     string
 
 	Draft     string
 	TaskQuery string
@@ -411,7 +426,7 @@ type found struct {
 }
 
 func New(connect func() (ReadModel, error)) *App {
-	return &App{Connect: connect, Context: context.Background(), Zoom: zoomDefault, Apple: runtime.GOOS == "darwin"}
+	return &App{Connect: connect, Context: context.Background(), Zoom: zoomDefault, Apple: runtime.GOOS == "darwin", Linux: runtime.GOOS == "linux"}
 }
 
 func (a *App) Boot() {
@@ -474,6 +489,9 @@ func (a *App) SetFocused(focused bool) {
 	a.Unfocused = !focused
 	if !a.pollBusy {
 		a.armPoll()
+	}
+	if focused && a.Screen == DocScreen && len(a.doc.missing.Packages) > 0 {
+		a.loadDoc()
 	}
 }
 
@@ -1187,7 +1205,7 @@ func (a *App) Answer() {
 		choice, choices = "", a.selectedChoices()
 	}
 	names, busy, broken := a.answerPicNames()
-	if busy || broken {
+	if busy || broken || a.answerChecking > 0 {
 		a.answerSay = "Wait for the pictures to attach, or remove the one that failed."
 		a.answerWhy = a.answerSay
 		return
@@ -1900,6 +1918,11 @@ func (a *App) nextLoad() (int, context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(a.Context)
 	a.cancel = cancel
 	a.loadID++
+	if a.Loading {
+		for i := range a.reads {
+			a.reads[i].fresh = true
+		}
+	}
 	a.Loading = false
 	a.Busy = false
 	a.BusyAction = ""
@@ -2012,7 +2035,7 @@ func (a *App) pollOnce(gen, tick int) {
 		switch {
 		case a.pollSkipped[i]:
 			rc.Skip = true
-		case rs.fresh:
+		case rs.fresh, !a.tasksRead && (i == readTasks || i == readScreen && screen == BoardScreen):
 			rc.Fresh = true
 		case i == readStatus && since.Worker:
 		default:

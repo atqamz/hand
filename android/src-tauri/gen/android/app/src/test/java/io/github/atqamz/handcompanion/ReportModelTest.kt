@@ -34,6 +34,7 @@ private class ReportBoard(
   private val gateAfter: Int = 0
 ) : Transport {
   private val reads = java.util.concurrent.atomic.AtomicInteger()
+  private val acked = java.util.concurrent.atomic.AtomicInteger()
   val calls = CopyOnWriteArrayList<String>()
   val posts = CopyOnWriteArrayList<List<String?>>()
 
@@ -42,7 +43,7 @@ private class ReportBoard(
     if (post) posts += listOf(path, body, csrf)
     return when {
       path.startsWith("/api/v1/report/") && post -> {
-        gate?.let { kotlinx.coroutines.runBlocking { it.await() } }
+        if (acked.incrementAndGet() == 1) gate?.let { kotlinx.coroutines.runBlocking { it.await() } }
         ackAnswer()
       }
       path.startsWith("/api/v1/report/") -> {
@@ -71,6 +72,8 @@ private fun model(
 ) = ReportModel(fleet, ref, board, bus, pollMillis)
 
 private fun reads(board: ReportBoard) = board.calls.count { it.startsWith("GET /api/v1/report") }
+
+private fun acks(board: ReportBoard) = board.calls.count { it == "POST /api/v1/report/r1/ack" }
 
 private fun reportReads(board: ReportBoard) =
   board.calls.filter { it.startsWith("GET /api/v1/report") }
@@ -245,11 +248,12 @@ class ReportModelTest {
     val report = model(board)
     report.load()
     val first = launch(Dispatchers.IO) { report.acknowledge() }
-    withTimeout(5_000) { report.state.first { it.marking } }
-    assertNull(report.acknowledge())
-    assertEquals(1, board.calls.count { it == "POST /api/v1/report/r1/ack" })
+    withTimeout(5_000) { while (acks(board) < 1) delay(5) }
+    val second = report.acknowledge()
     gate.complete(Unit)
     first.join()
+    assertNull(second)
+    assertEquals(1, acks(board))
     assertEquals("operator (desktop)", report.state.value.detail?.report?.ackedBy)
   }
 
@@ -369,17 +373,20 @@ class ReportModelTest {
 
   @Test
   fun theEventStreamIsFilteredToThisFleet() = runBlocking {
-    val board = ReportBoard()
+    val gate = CompletableDeferred<Unit>()
+    val board = ReportBoard(readGate = gate, gateAfter = 1)
     val bus = LiveBus(8)
-    val report = model(board, bus = bus, pollMillis = 20)
-    val job = launch(Dispatchers.Default) { report.run() }
-    withTimeout(5_000) { while (reads(board) < 1) delay(5) }
-    delay(100)
-    bus.publish(FLEET, "touched", """{"reports":["r1"]}""")
-    delay(100)
-    assertEquals(1, reads(board))
-    bus.publish(GOLDEN, "touched", """{"reports":["r1"]}""")
+    val report = model(board, bus = bus)
+    val job = launch(Dispatchers.Unconfined) { report.run() }
+    withTimeout(5_000) { bus.eventSubscribers.first { it > 0 } }
+    val pull = launch(Dispatchers.IO) { report.load() }
     withTimeout(5_000) { while (reads(board) < 2) delay(5) }
+    bus.publish(FLEET, "touched", """{"reports":["r1"]}""")
+    gate.complete(Unit)
+    pull.join()
+    assertEquals(2, reads(board))
+    bus.publish(GOLDEN, "touched", """{"reports":["r1"]}""")
+    withTimeout(5_000) { while (reads(board) < 3) delay(5) }
     job.cancelAndJoin()
   }
 

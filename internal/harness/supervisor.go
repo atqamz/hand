@@ -456,19 +456,18 @@ func codexMeta(file string) (string, time.Time, string, error) {
 func Opencode(ctx context.Context, bin, dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir = dir
-	cmd.WaitDelay = time.Second
+	cmd := exec.Command(bin, args...)
+	var out, errOut bytes.Buffer
+	cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = dir, &out, &errOut, time.Second
 	proc.NoWindow(cmd)
-	out, err := cmd.Output()
-	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+	if err := proc.Patient(ctx, cmd); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		var exit *exec.ExitError
-		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-			return out, fmt.Errorf("opencode %s %s: %v: %s", args[0], args[1], err, bytes.TrimSpace(exit.Stderr))
+		if errors.As(err, &exit) && errOut.Len() > 0 {
+			return out.Bytes(), fmt.Errorf("opencode %s %s: %v: %s", args[0], args[1], err, bytes.TrimSpace(errOut.Bytes()))
 		}
-		return out, fmt.Errorf("opencode %s %s: %w", args[0], args[1], err)
+		return out.Bytes(), fmt.Errorf("opencode %s %s: %w", args[0], args[1], err)
 	}
-	return out, nil
+	return out.Bytes(), nil
 }
 
 type opencodeModel struct {

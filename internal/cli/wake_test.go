@@ -158,7 +158,7 @@ func TestARepeatingTimerWakesUntilItsTaskFinishes(t *testing.T) {
 	fx.h.ok("task", "done", "t1")
 	fx.h.advance(10 * time.Minute)
 	stallTick(t, fx)
-	if n := firedEvents(fx); n != 2 {
+	if n := eventCount(t, fx.h.home, "timer.fired"); n != 2 {
 		t.Fatalf("fired %d times, want 2", n)
 	}
 	if out := fx.h.ok("wake", "list"); out != "timers[0]{id,due,every,while,note}:\n" {

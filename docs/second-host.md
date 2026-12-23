@@ -44,6 +44,8 @@ claude auth login
 codex login
 ```
 
+Sign in on each machine with these commands. Do not copy a login file from another machine: a tool renews its login, and a renewal on one machine can end the copy on the other. Codex documents this and asks for one `auth.json` per machine ([Codex: auth in CI](https://learn.chatgpt.com/docs/auth/ci-cd-auth)).
+
 `hand doctor` has a `signed in` row for each installed harness and for `gh`. It runs the tool's own status command, prints nothing the tool answers, and reads no credential file. `claude` and `codex` have one. Another harness shows `unknown`, because it has no status command that Hand can run: a signed-out one shows only when a worker stops at its login prompt.
 
 ## 4. A narrow GitHub token

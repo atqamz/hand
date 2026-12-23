@@ -695,6 +695,9 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 	}
 	for _, a := range live {
 		if a.Status == state.AttemptRunning && !a.Reader && a.PaneID == ev.Pane && a.ServerGeneration == caps.ServerGeneration {
+			if stands, err := w.limitStands(ctx, c, a, ev.Status); err != nil || stands {
+				return err
+			}
 			return w.observe(ctx, c, a, ev.Status)
 		}
 	}
@@ -804,7 +807,7 @@ func (w *watcher) longTurns(ctx context.Context) error {
 			return err
 		}
 		t.long = true
-		w.alert(ctx, "attempt.long", state.AttemptRef(id), state.AttemptRef(id)+" long: "+longDetail)
+		w.say(state.AttemptRef(id) + " long: " + longDetail)
 	}
 	return nil
 }

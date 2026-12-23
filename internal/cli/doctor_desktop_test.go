@@ -351,3 +351,28 @@ func TestDoctorHasNoWindowRowBeforeTheWindowIsInstalled(t *testing.T) {
 		t.Fatalf("a desktop window row without an installed window: %q", row)
 	}
 }
+
+func TestDoctorNamesTheMissingVideoParts(t *testing.T) {
+	if runtime.GOOS != "linux" || !desktopasset.Supported(runtime.GOOS, runtime.GOARCH, "edge") {
+		t.Skip("only the Linux window needs GStreamer parts")
+	}
+	fx := newDoctorFixture(t)
+	buildChannel(t, "edge")
+	holdWatchLock(t, fx.h.home)
+	installDesktop(t, fx, map[string]string{"version": cli.Version, "commit": "0123456789ab"})
+	for _, c := range []struct{ tool, level, fix string }{
+		{"", "info", "gst-inspect-1.0 is not on PATH"},
+		{"exit 0", "ok", `""`},
+		{"case \"$2\" in autoaudiosink) exit 1 ;; esac", "warn", "not installed: "},
+	} {
+		if c.tool != "" {
+			if err := fakebin.WriteExecutable(filepath.Join(fx.tools, "gst-inspect-1.0"), []byte("#!/bin/sh\n"+c.tool+"\n")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out := fx.h.ok("doctor")
+		if row := checkRows(t, out)["video playback"]; row[0] != c.level || !strings.Contains(row[1], c.fix) {
+			t.Fatalf("video playback = %q, want %s with %q in:\n%s", row, c.level, c.fix, out)
+		}
+	}
+}
