@@ -18,6 +18,9 @@ const (
 	terminalChanged = "supervisor terminal changed"
 	deliveryBusy    = "another delivery is running"
 	noteNotTyped    = "the resume note was not typed: "
+	supervisorAsks  = "supervisor blocked: "
+	trustAsks       = " is asking to trust a folder"
+	sessionAwaited  = " to start its session"
 )
 
 type stuckWake struct {
@@ -38,7 +41,8 @@ func (w *watcher) refusedWake(ctx context.Context, c luvus.Client, why string) e
 	if why == deliveryBusy {
 		return nil
 	}
-	if why != notAtPrompt && why != terminalChanged && !strings.HasPrefix(why, "luvus refused ") && !strings.HasPrefix(why, noteNotTyped) {
+	asks := strings.HasPrefix(why, supervisorAsks) || strings.Contains(why, trustAsks)
+	if !asks && why != notAtPrompt && why != terminalChanged && !strings.Contains(why, sessionAwaited) && !strings.HasPrefix(why, "luvus refused ") && !strings.HasPrefix(why, noteNotTyped) {
 		w.stuck = stuckWake{}
 		return nil
 	}
@@ -46,13 +50,15 @@ func (w *watcher) refusedWake(ctx context.Context, c luvus.Client, why string) e
 	if err != nil || !ok {
 		return err
 	}
-	ag, err := c.Explain(ctx, sup.PaneID)
-	if err != nil {
-		return nil
-	}
-	if ag.Status != "idle" && ag.Status != "done" {
-		w.stuck = stuckWake{}
-		return nil
+	if !asks {
+		ag, err := c.Explain(ctx, sup.PaneID)
+		if err != nil {
+			return nil
+		}
+		if ag.Status != "idle" && ag.Status != "done" {
+			w.stuck = stuckWake{}
+			return nil
+		}
 	}
 	at, err := waitingWake(ctx, w.st, sup.WakeCursor)
 	if err != nil || at == "" {
@@ -68,6 +74,10 @@ func (w *watcher) refusedWake(ctx context.Context, c luvus.Client, why string) e
 	cmd := w.r.env.command()
 	text := "supervisor " + state.SupervisorRef(sup.ID) + " is idle but has not taken a wake that waits since " + board.Since(at, time.Local, now) +
 		": look at `" + cmd + " attach supervisor`, clear any screen or typed text there, and check `" + cmd + " doctor`"
+	if asks {
+		text = "supervisor " + state.SupervisorRef(sup.ID) + " waits for a key, so a wake that waits since " + board.Since(at, time.Local, now) +
+			" has not reached it: answer its screen with `" + cmd + " attach supervisor`"
+	}
 	if !w.notify {
 		w.say(text)
 		w.stuck.raised = true
