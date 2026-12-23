@@ -667,7 +667,7 @@ func (s *Store) AdvanceWakeCursor(ctx context.Context, supervisorID, seq int64) 
 		if _, err := tx.Exec(`UPDATE supervisor SET wake_cursor = ? WHERE id = ?`, seq, supervisorID); err != nil {
 			return err
 		}
-		return emit(tx, s.stamp(), "supervisor.delivered", 0, "wake to "+strconv.FormatInt(seq, 10))
+		return emit(tx, s.stamp(), "supervisor.delivered", 0, "wake to "+strconv.FormatInt(seq, 10)+" after "+strconv.FormatInt(sup.WakeCursor, 10))
 	})
 }
 

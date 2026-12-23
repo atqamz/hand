@@ -112,7 +112,7 @@
           {
             "kind": "supervisor.stalled",
             "ref": "supervisor",
-            "text": "s1 stalled: t1 is active, no attempt is running, idle 20m",
+            "text": "s1 stalled: t1 is active, no attempt is working, idle 20m",
             "link": "handboard://open/f0123456789ab/"
           }
         ],
@@ -147,7 +147,7 @@
           {
             "kind": "supervisor.stalled",
             "ref": "supervisor",
-            "text": "s1 stalled: t1 is active, no attempt is running, idle 20m",
+            "text": "s1 stalled: t1 is active, no attempt is working, idle 20m",
             "link": "handboard://open/f0123456789ab/"
           }
         ],
@@ -175,7 +175,7 @@
               "at": "2026-10-22T12:00:00Z",
               "kind": "supervisor.stalled",
               "ref": "supervisor",
-              "text": "s1 stalled: t1 is active, no attempt is running, idle 20m",
+              "text": "s1 stalled: t1 is active, no attempt is working, idle 20m",
               "link": "handboard://open/f0123456789ab/"
             }
           ]
@@ -199,7 +199,7 @@
           {
             "kind": "supervisor.stalled",
             "ref": "supervisor",
-            "text": "s1 stalled: t1 is active, no attempt is running, idle 20m",
+            "text": "s1 stalled: t1 is active, no attempt is working, idle 20m",
             "link": "handboard://open/f0123456789ab/"
           }
         ],
@@ -234,7 +234,7 @@
           {
             "kind": "supervisor.stalled",
             "ref": "supervisor",
-            "text": "s1 stalled: t1 is active, no attempt is running, idle 20m",
+            "text": "s1 stalled: t1 is active, no attempt is working, idle 20m",
             "link": "handboard://open/f0123456789ab/"
           }
         ],
