@@ -268,13 +268,24 @@ func (fx *mcpFixture) noAttempts(t *testing.T) {
 	}
 }
 
+func useRelativeSharedFolder(t *testing.T, h *harness) {
+	t.Helper()
+	shared := h.vars["SECONDHAND_HOME"]
+	h.vars["SECONDHAND_HOME"] = "shared"
+	t.Cleanup(func() { h.vars["SECONDHAND_HOME"] = shared })
+}
+
 func TestMCPSharedServiceStartsFromInsideAnotherFleet(t *testing.T) {
 	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
 	other := t.TempDir()
 	writeFiles(t, other, map[string]string{"hand.db": ""})
 	t.Chdir(other)
+	useRelativeSharedFolder(t, fx.h)
 	if out, errOut, code := fx.start("t1"); code != 0 {
 		t.Fatalf("code=%d out=%q stderr=%q", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(fx.h.home, "shared")); !os.IsNotExist(err) {
+		t.Fatalf("the server used a second shared folder inside its fleet home: %v", err)
 	}
 }
 
