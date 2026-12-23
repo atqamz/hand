@@ -267,6 +267,10 @@ func (a *App) ticketAim(items []Need, key string) string {
 	return a.Fleet.ID + "\x00" + key + "\x00" + digest
 }
 
+func (n Need) names(ref string) bool {
+	return ref != "" && slices.Contains([]string{n.Decision, n.Report, n.Ref, n.Attempt}, ref)
+}
+
 func (a *App) aim(items []Need, open string) {
 	key := ""
 	if len(items) > 0 {
@@ -281,7 +285,7 @@ func (a *App) aim(items []Need, open string) {
 	}
 	if a.hold.aimed != "" {
 		a.hold.change = a.now()
-		a.hold.own = a.hold.did != "" && slices.Contains([]string{was.Decision, was.Report, was.Ref, was.Attempt}, a.hold.did)
+		a.hold.own = was.names(a.hold.did)
 		a.hold.did = ""
 		if noted {
 			a.hold.typing, a.hold.keyed = true, a.now()

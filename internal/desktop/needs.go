@@ -43,7 +43,9 @@ func (a *App) markSent(ref, digest, label string) {
 		a.sentNeeds = map[string]sentRecord{}
 	}
 	a.sentNeeds[ref] = sentRecord{label: "Sent " + label + " · waiting…", digest: digest}
-	a.hold.did = ref
+	if a.hold.was.names(ref) {
+		a.hold.did = ref
+	}
 }
 
 func sentLabel(values ...string) string {

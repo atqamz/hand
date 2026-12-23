@@ -402,7 +402,7 @@ func TestMovingIsNotHeldAfterThePersonsOwnAction(t *testing.T) {
 
 func TestMovingWaitsWhenAWorkerAsksByItselfAfterAnEarlierKey(t *testing.T) {
 	asks := func(digest string) desktop.Need { n := meetNeed("worker"); n.Keys.Digest = digest; return n }
-	for name, late := range map[string]bool{"the reply came at once": false} {
+	for name, late := range map[string]bool{"the reply came at once": false, "the reply came after the person had moved on": true} {
 		t.Run(name, func(t *testing.T) {
 			f := holding(t, 1100, 760, asks(screenDigest), reportNeed("r1")).f
 			if late {
