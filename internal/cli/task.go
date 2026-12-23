@@ -43,6 +43,7 @@ func cmdTaskAdd(r *runner, args []string) error {
 	fs := flags("task add")
 	goal := fs.String("goal", "", "what done looks like")
 	parent := fs.String("parent", "", "task this one belongs under")
+	offer := fs.Bool("offer", false, "an offer of yours the operator has not answered: parked, with --goal as its words")
 	pos, err := parse(fs, args, 2)
 	if err != nil {
 		return err
@@ -58,7 +59,11 @@ func cmdTaskAdd(r *runner, args []string) error {
 		return err
 	}
 	defer st.Close()
-	t, err := st.AddTaskUnder(context.Background(), parentID, pos[0], pos[1], *goal)
+	add := st.AddTaskUnder
+	if *offer {
+		add = st.AddOffer
+	}
+	t, err := add(context.Background(), parentID, pos[0], pos[1], *goal)
 	if err != nil {
 		return err
 	}
@@ -68,7 +73,12 @@ func cmdTaskAdd(r *runner, args []string) error {
 	if t.ParentID != 0 {
 		d.Field("parent", state.TaskRef(t.ParentID))
 	}
-	d.Help("Start it when work begins: `hand task start " + state.TaskRef(t.ID) + "`")
+	if *offer {
+		d.Field("parked", state.OfferNote)
+		d.Help("Operator says yes: `hand task start " + state.TaskRef(t.ID) + "`; no: `hand task abandon " + state.TaskRef(t.ID) + "`")
+	} else {
+		d.Help("Start it when work begins: `hand task start " + state.TaskRef(t.ID) + "`")
+	}
 	return r.print(&d)
 }
 
@@ -340,6 +350,17 @@ func cmdTaskList(r *runner, args []string) error {
 	if nested {
 		header = append(header, "parent")
 	}
+	parked, err := st.ParkedTasks(context.Background())
+	if err != nil {
+		return err
+	}
+	anyParked := slices.ContainsFunc(tasks, func(t state.Task) bool {
+		_, ok := parked[t.ID]
+		return ok
+	})
+	if anyParked {
+		header = append(header, "parked")
+	}
 	rows := make([][]string, 0, len(tasks))
 	for _, t := range tasks {
 		row := []string{state.TaskRef(t.ID), t.Project, t.Status, t.Title}
@@ -352,6 +373,13 @@ func cmdTaskList(r *runner, args []string) error {
 		}
 		if nested {
 			row = append(row, parentRef(t))
+		}
+		if anyParked {
+			note, ok := parked[t.ID]
+			if ok {
+				note = cmp.Or(note, "yes")
+			}
+			row = append(row, note)
 		}
 		rows = append(rows, row)
 	}

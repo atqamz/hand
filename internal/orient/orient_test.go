@@ -835,6 +835,71 @@ func TestOrientMovesAParkedTaskToInboxWithAParkedColumnOnlyWhenSomeInboxTaskIsPa
 	}
 }
 
+func TestOffersNeverTakeTheRoomOfWork(t *testing.T) {
+	st, home := setup(t)
+	ctx := context.Background()
+	_, _ = st.AddProject(ctx, "hand", handRepo, "")
+	rules := strings.Repeat("- keep this standing rule about the work\n", 60)
+	if err := os.WriteFile(filepath.Join(home, "memory", memory.OperatorFile), []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	since, _ := st.LastEventSeq(ctx)
+	a, _ := st.AddTask(ctx, "hand", "Fix login", "")
+	_, _ = st.Transition(ctx, a.ID, state.StatusActive)
+	full := func(b Budget) string {
+		t.Helper()
+		doc, err := Build(ctx, st, home, "", true, true, Turn{}, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc.String()
+	}
+	short := func(b Budget) string {
+		t.Helper()
+		doc, err := Short(ctx, st, since, "", true, true, Turn{}, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc.String()
+	}
+	tight := DefaultBudget
+	tight.Bytes = len(full(DefaultBudget)) + 250
+	for range 20 {
+		if _, err := st.AddOffer(ctx, 0, "hand", "Offer "+strings.Repeat("x", 60), "I can do it."); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _ = st.AddTask(ctx, "hand", "Newer work", "")
+
+	out := full(DefaultBudget)
+	for _, want := range []string{
+		"{id,project,title,parked}:\n  t22,hand,Newer work,\"\"\n  t2,hand,Offer",
+		" of 21 shown; run `hand task list --status inbox --limit 500`",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("orient missing %q:\n%s", want, out)
+		}
+	}
+	out = full(tight)
+	if n := strings.Count(out, "standing rule"); n != 60 || !strings.Contains(out, "t22,hand,Newer work,") || len(out) >= tight.Bytes {
+		t.Fatalf("offers cut %d of 60 rules or newer work (%d bytes):\n%s", 60-n, len(out), out)
+	}
+
+	roomy := short(DefaultBudget)
+	narrow := DefaultBudget
+	narrow.ShortBytes = len(roomy) - 200
+	for _, out := range []string{roomy, short(narrow)} {
+		changed := out[strings.Index(out, "changed["):strings.Index(out, "events[")]
+		work, offer := strings.Index(changed, "t1,hand,Fix login"), strings.Index(changed, ",Offer")
+		if work < 0 || !strings.Contains(changed, "t22,hand,Newer work") || offer >= 0 && offer < work {
+			t.Fatalf("offers ahead of work:\n%s", out)
+		}
+	}
+	if a, b := strings.Count(roomy, ",task."), strings.Count(short(narrow), ",task."); a != b {
+		t.Fatalf("events cut before offers: %d then %d", a, b)
+	}
+}
+
 func TestOrientClipsAParkedNoteToTheTitleBudget(t *testing.T) {
 	st, home := setup(t)
 	ctx := context.Background()

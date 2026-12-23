@@ -571,6 +571,37 @@ func TestTaskParkThroughCLI(t *testing.T) {
 	}
 }
 
+func TestTaskAddOfferThroughCLI(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	h.ok("task", "add", "hand", "Paused")
+	h.ok("task", "start", "t1")
+	h.ok("task", "park", "--note", "later", "t1")
+	if _, errOut, code := h.run("task", "add", "--offer", "--goal", " ", "hand", "No words"); code != 2 || !strings.Contains(errOut, "an offer takes its words as the goal") {
+		t.Fatalf("offer without words: code=%d stderr=%q", code, errOut)
+	}
+	words := "I can split the file:\n1. by kind\n2. by size"
+	if out := h.ok("task", "add", "--offer", "--goal", words, "hand", "Split the file"); !strings.HasPrefix(out, "task: t2\nstatus: inbox\nparked: offer\n") {
+		t.Fatalf("add --offer = %q", out)
+	}
+	if show := h.ok("task", "show", "t2"); !strings.Contains(show, `goal: "I can split the file:\n1. by kind\n2. by size"`) || !strings.Contains(show, "parked: offer\n") {
+		t.Fatalf("show = %q", show)
+	}
+	if orient := h.ok("orient"); !strings.Contains(orient, "inbox[2]{id,project,title,parked}:\n  t1,hand,Paused,later\n  t2,hand,Split the file,offer\n") {
+		t.Fatalf("orient = %q", orient)
+	}
+	list := h.ok("task", "list", "--status", "inbox")
+	for _, want := range []string{"{id,project,status,title,parked}:", "t1,hand,inbox,Paused,later\n", "t2,hand,inbox,Split the file,offer\n"} {
+		if !strings.Contains(list, want) {
+			t.Fatalf("list misses %q: %q", want, list)
+		}
+	}
+	h.ok("task", "start", "t2")
+	if list := h.ok("task", "list", "--status", "active"); strings.Contains(list, "parked") {
+		t.Fatalf("list of started offer = %q", list)
+	}
+}
+
 func TestTaskParkRefusesALiveAttempt(t *testing.T) {
 	t.Parallel()
 	h := initWithProject(t)

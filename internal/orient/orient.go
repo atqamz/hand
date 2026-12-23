@@ -154,18 +154,20 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		return nil, err
 	}
 
-	inbox, err := st.Tasks(ctx, []string{state.StatusInbox}, b.Inbox)
-	if err != nil {
-		return nil, err
-	}
-	inboxNested := state.Nested(inbox)
-	if inboxNested {
-		inbox = state.Tree(inbox)
-	}
 	parked, err := st.ParkedTasks(ctx)
 	if err != nil {
 		return nil, err
 	}
+	inbox, err := st.Tasks(ctx, []string{state.StatusInbox}, b.Inbox+offerCount(parked))
+	if err != nil {
+		return nil, err
+	}
+	work, offers := offersLast(inbox, parked, b.Inbox)
+	inboxNested := state.Nested(work) || state.Nested(offers)
+	if inboxNested {
+		work, offers = state.Tree(work), state.Tree(offers)
+	}
+	inbox = append(work, offers...)
 	inboxParked := false
 	for _, t := range inbox {
 		_, ok := parked[t.ID]
@@ -265,6 +267,9 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, kept, silent, gcCommand, sections, om)
 		if len(d.String()) < b.Bytes {
 			return d, nil
+		}
+		if dropOffer(sections[4], len(work)) {
+			continue
 		}
 		if len(om.topics) > 0 {
 			om.topics = om.topics[:len(om.topics)-1]
@@ -429,7 +434,11 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	if since < 0 || since > cursor {
 		return nil, fmt.Errorf("%w: --since %d is not a cursor of this fleet (last %d); run `hand orient`", state.ErrInvalid, since, cursor)
 	}
-	touched, touchedTotal, err := st.TouchedAfter(ctx, since, b.Active)
+	parked, err := st.ParkedTasks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	touched, touchedTotal, err := st.TouchedAfter(ctx, since, b.Active+offerCount(parked))
 	if err != nil {
 		return nil, err
 	}
@@ -456,12 +465,15 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	if err != nil {
 		return nil, err
 	}
-	taskRows := make([][]string, 0, len(touched))
-	for _, id := range touched {
-		t, err := st.Task(ctx, id)
-		if err != nil {
+	changed := make([]state.Task, len(touched))
+	for i, id := range touched {
+		if changed[i], err = st.Task(ctx, id); err != nil {
 			return nil, err
 		}
+	}
+	work, offers := offersLast(changed, parked, b.Active)
+	taskRows := make([][]string, 0, len(work)+len(offers))
+	for _, t := range append(work, offers...) {
 		c, err := taskCells(ctx, st, t, signals, waits)
 		if err != nil {
 			return nil, err
@@ -516,6 +528,9 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 		d := renderShort(since, cursor, you, turn, watch, counts, unwatched, unwatchedTotal, limits, kept, silent, sections, wakeTotal)
 		if len(d.String()) < b.ShortBytes {
 			return d, nil
+		}
+		if dropOffer(sections[3], len(work)) {
+			continue
 		}
 		if events := sections[4]; len(events.rows) > wakes {
 			events.rows = events.rows[:len(events.rows)-1]
@@ -694,6 +709,36 @@ func parkedCell(note string, parked bool, n int) string {
 		return "yes"
 	}
 	return Clip(note, n)
+}
+
+func offerCount(parked map[int64]string) int {
+	n := 0
+	for _, note := range parked {
+		if note == state.OfferNote {
+			n++
+		}
+	}
+	return n
+}
+
+func offersLast(tasks []state.Task, parked map[int64]string, limit int) (work, offers []state.Task) {
+	for _, t := range tasks {
+		if parked[t.ID] == state.OfferNote {
+			offers = append(offers, t)
+		} else {
+			work = append(work, t)
+		}
+	}
+	work = work[:min(len(work), limit)]
+	return work, offers[:min(len(offers), limit-len(work))]
+}
+
+func dropOffer(s *section, work int) bool {
+	if len(s.rows) <= work {
+		return false
+	}
+	s.rows = s.rows[:len(s.rows)-1]
+	return true
 }
 
 func dropLast(sections []*section) bool {
