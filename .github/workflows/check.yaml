@@ -224,7 +224,7 @@ jobs:
           LUVUS_DIR: ${{ runner.temp }}/luvus
           HAND_LUVUS_EXPAND: 1
         run: bash .github/e2e/install-luvus.sh
-      - run: go test -timeout 40m ./...
+      - run: go test -count=1 -timeout 40m ./...
         if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           TMP: ${{ runner.temp }}
