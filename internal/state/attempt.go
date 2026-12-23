@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -478,6 +479,27 @@ func (s *Store) NoteAttempt(ctx context.Context, id int64, kind, detail string) 
 			return fmt.Errorf("%w: attempt %s is %s", ErrConflict, AttemptRef(id), a.Status)
 		}
 		return emit(tx, s.stamp(), "attempt."+kind, a.TaskID, AttemptRef(id)+": "+detail)
+	})
+}
+
+func (s *Store) NoteAttemptMemory(ctx context.Context, id int64, pid int, kills int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		a, err := getAttempt(tx, id)
+		if err != nil || !a.Live() || a.PID != pid {
+			return err
+		}
+		ref := AttemptRef(id)
+		var kind, said string
+		if err := tx.QueryRow(memoryNotedQuery, len(ref)+3, id, ref+": %").Scan(&kind, &said); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if kind == "attempt.memory" {
+			count, _, _ := strings.Cut(said, " ")
+			if n, err := strconv.ParseInt(count, 10, 64); err == nil && kills <= n {
+				return nil
+			}
+		}
+		return emit(tx, s.stamp(), "attempt.memory", a.TaskID, ref+": "+strconv.FormatInt(kills, 10)+" ended for memory in this worker so far")
 	})
 }
 

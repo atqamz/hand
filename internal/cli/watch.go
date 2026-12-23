@@ -54,6 +54,7 @@ type watcher struct {
 	limited  int64
 	alerted  int64
 	turns    map[int64]*turn
+	kills    map[string]int64
 	eventSeq int64
 	handed   int64
 	pending  sync.WaitGroup
@@ -172,9 +173,10 @@ func cmdWatch(r *runner, args []string) error {
 		}
 	}()
 	r.exits = &exitLog{m: map[string]exitRecord{}}
+	r.slice = &sliceWatch{}
 	r.screens = &screenLog{m: map[int64]string{}}
 	clickCtx, clickStop := context.WithCancel(ctx)
-	w := &watcher{r: r, st: st, notify: *notify, every: *every, turns: map[int64]*turn{}, busyNow: make(chan busyList, 1), clickCtx: clickCtx}
+	w := &watcher{r: r, st: st, notify: *notify, every: *every, turns: map[int64]*turn{}, kills: map[string]int64{}, busyNow: make(chan busyList, 1), clickCtx: clickCtx}
 	defer func() {
 		clickStop()
 		w.pending.Wait()
@@ -330,6 +332,7 @@ func (w *watcher) session(ctx context.Context) error {
 		case <-preemptTick.C:
 			if live, err := w.st.LiveAttempts(sctx); err == nil {
 				markWorkerCommands(w.r.fleet.ID, live)
+				w.countMemory(sctx, live)
 			}
 			w.preempt(sctx, c, caps)
 		case <-ledger.C:
