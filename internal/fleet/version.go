@@ -1,7 +1,6 @@
 package fleet
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,9 +40,5 @@ func WriteVersion(home string, p VersionPin) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(home, "."+VersionFile+"."+rand.Text())
-	if err := writeTemp(tmp, append(b, '\n')); err != nil {
-		return err
-	}
-	return renameSynced(tmp, filepath.Join(home, VersionFile))
+	return writeSynced(filepath.Join(home, VersionFile), append(b, '\n'))
 }

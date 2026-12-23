@@ -134,7 +134,7 @@ func TestDownloadWritesTheExactBytesOfEveryKind(t *testing.T) {
 			t.Fatalf("%s: the dialog was offered %q", rel, asked)
 		}
 		mustText(t, tt, "Saved")
-		if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".hand-download-*")); len(left) > 0 {
+		if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".*.tmp")); len(left) > 0 {
 			t.Fatalf("temporary files left: %v", left)
 		}
 	}
