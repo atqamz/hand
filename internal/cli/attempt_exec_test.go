@@ -66,7 +66,7 @@ func TestAttemptLaunchUsesTheScratchWrapper(t *testing.T) {
 	fx.start()
 	wt := fx.h.worktree("t1-a1")
 	scratch := scratchOf(fx.h, wt)
-	eventually(t, func() bool { return exists(out) })
+	eventually(t, func() bool { return envWritten(out) })
 	env, argv := readScratchEnv(t, out)
 	for _, name := range scratchNames {
 		if env[name] != scratch {
