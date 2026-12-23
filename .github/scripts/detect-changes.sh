@@ -89,7 +89,7 @@ while IFS= read -r -d '' file; do
     .github/workflows/check.yaml | .github/workflows/desktop.yaml | .github/workflows/iroh.yaml | .github/workflows/e2e-install.yaml | .github/workflows/e2e-harness.yaml | .github/scripts/detect-changes.sh) macos=true ;;
     install.sh | internal/launcher/* | internal/desktopasset/* | .github/desktop/* | .github/scripts/build-dist.sh | .github/scripts/build-desktop.sh | .github/e2e/install-*.sh | .github/e2e/versions.env) macos=true ;;
     *.go | *.rs | *.mjs | *.sh)
-      if { cat -- "$file"; git show "origin/${BASE_REF:-main}:$file"; } 2>/dev/null | grep -qE "^//go:build .*darwin|[\"']darwin[\"']|Darwin|target_os *= *\"macos\""; then
+      if { cat -- "$file"; git show "origin/${BASE_REF:-main}:$file"; } 2>/dev/null | grep -qE "[Dd]arwin|target_os *= *\"macos\""; then
         macos=true
       fi
       ;;

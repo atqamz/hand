@@ -17,4 +17,4 @@ The maintainer's own commits are signed with a GPG key, which is a different thi
 
 ## Review
 
-CI must pass. A pull request runs the full Go tests on Linux, on Windows only when it changes a system-specific file (the `system` case of [`detect-changes.sh`](.github/scripts/detect-changes.sh)), and on macOS only when it changes macOS code (the `macos` cases there); every run of `main` runs them on all three. A newer push to `main` ends the macOS jobs of an older run, and no Linux or Windows job. A pull request from a fork waits for the maintainer to approve its CI run.
+CI must pass. A pull request runs the full Go tests on Linux, on Windows only when it changes a system-specific file (the `system` case of [`detect-changes.sh`](.github/scripts/detect-changes.sh)), and on macOS only when it changes macOS code (the `macos` cases there); every run of `main` runs them on all three. A newer push to `main` ends `[MacOS] Test` and the Companion macOS Build and Window jobs of an older run, and no other job. A pull request from a fork waits for the maintainer to approve its CI run.

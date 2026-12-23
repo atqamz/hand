@@ -391,9 +391,13 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 		}
 	}
 	for file, jobs := range map[string][]string{workflow: {"macos-test"}, ".github/workflows/desktop.yaml": {"desktop-smoke", "desktop-window"}} {
+		group := "'main-macos-"
+		if file != workflow {
+			group = "matrix.name == 'macos' && " + group
+		}
 		for _, job := range jobs {
 			body := r.jobBody(file, job)
-			if !strings.Contains(body, "github.event_name == 'push' && github.run_attempt == 1 && ") || !strings.Contains(body, "'main-macos-") || !strings.Contains(body, "\n      cancel-in-progress: true\n") {
+			if !strings.Contains(body, "github.event_name == 'push' && github.run_attempt == 1 && ") || !strings.Contains(body, group) || !strings.Contains(body, "\n      cancel-in-progress: true\n") {
 				t.Errorf("%s: a newer push to main does not end the older macOS job of %s", file, job)
 			}
 		}
@@ -462,6 +466,7 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 		".github/workflows/check.yaml":              true,
 		".github/workflows/desktop.yaml":            true,
 		".github/scripts/detect-changes.sh":         true,
+		"internal/cifilter/testdata/asset.go":       true,
 		"x/y_windows.go":                            false,
 		"x/y_unix.go":                               false,
 		"internal/state/x.go":                       false,
@@ -631,6 +636,7 @@ func TestReleaseNeedsBothSystemTestsOnTheTaggedCommit(t *testing.T) {
 		refused []string
 	}{
 		{"all passed", []string{mac, win}, nil},
+		{"the build on macOS is missing", []string{mac, win, window}, []string{"[Companion (MacOS)] Build on c0ffee: missing"}},
 		{"the window on macOS failed", []string{mac, win, done("[CI] Desktop / [Companion (MacOS)] Window", "failure")}, []string{"[Companion (MacOS)] Window on c0ffee: failure"}},
 		{"one failed", []string{done("[MacOS] Test", "failure"), win}, []string{"[MacOS] Test on c0ffee: failure"}},
 		{"one missing", []string{mac, gate}, []string{"[Windows] Test on c0ffee: missing"}},
