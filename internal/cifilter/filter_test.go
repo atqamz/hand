@@ -375,10 +375,31 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 		t.Skip("the filter is a bash script; the Linux and macOS jobs run this")
 	}
 	r := repo{t: t}
-	for _, job := range []string{"macos-test", "windows-test"} {
-		if m := jobIf.FindStringSubmatch(r.jobBody(workflow, job)); m == nil || m[1] != "system" {
-			t.Errorf("%s does not run on the system output alone: %q", job, m)
+	for job, output := range map[string]string{"macos-test": "macos", "windows-test": "system"} {
+		if m := jobIf.FindStringSubmatch(r.jobBody(workflow, job)); m == nil || m[1] != output {
+			t.Errorf("%s does not run on the %s output alone: %q", job, output, m)
 		}
+	}
+	for _, name := range []string{"desktop", "iroh", "e2e-install", "e2e-harness"} {
+		if !strings.Contains(r.jobBody(workflow, "ci-"+name), "      macos: ${{ needs.ci-detect-changes.outputs.macos == 'true' }}\n") {
+			t.Errorf("ci-%s does not tell %s.yaml whether to run its macOS jobs", name, name)
+		}
+		for _, line := range strings.Split(r.workflowJobs(".github/workflows/"+name+".yaml"), "\n") {
+			if strings.Contains(line, "macos-latest") && !strings.Contains(line, "inputs.macos") && !strings.Contains(line, "matrix.os") {
+				t.Errorf("%s.yaml starts a macOS runner when macos is false: %q", name, strings.TrimSpace(line))
+			}
+		}
+	}
+	for file, jobs := range map[string][]string{workflow: {"macos-test"}, ".github/workflows/desktop.yaml": {"desktop-smoke", "desktop-window"}} {
+		for _, job := range jobs {
+			body := r.jobBody(file, job)
+			if !strings.Contains(body, "github.event_name == 'push' && github.run_attempt == 1 && ") || !strings.Contains(body, "'main-macos-") || !strings.Contains(body, "\n      cancel-in-progress: true\n") {
+				t.Errorf("%s: a newer push to main does not end the older macOS job of %s", file, job)
+			}
+		}
+	}
+	if !strings.Contains(r.jobBody(workflow, "edge-publish"), "needs.macos-test.result != 'failure' }}") {
+		t.Error("edge-publish does not run when a newer push ended its macOS test")
 	}
 	for _, vet := range []string{"GOOS=windows GOARCH=amd64 go vet ./...", "GOOS=darwin GOARCH=arm64 go vet ./..."} {
 		if !strings.Contains(r.jobBody(workflow, "linux-test"), vet) {
@@ -429,9 +450,34 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 			t.Errorf("a pull request that changes %s: system=%t, want %t", file, got, want)
 		}
 	}
-	for output, file := range map[string]string{"go": "android/x.md", "android": "docs/x.md"} {
-		if !r.triggers([]string{file}, "EVENT=push")[need{output, file}] {
-			t.Errorf("a push to main: %s=false, so what a replaced run held is never tested", output)
+	mac := map[string]bool{
+		"x/y_darwin.go":                             true,
+		"x/y_darwin_arm64_test.go":                  true,
+		"internal/cifilter/testdata/branches.go":    true,
+		"install.sh":                                true,
+		"internal/launcher/x.go":                    true,
+		"internal/desktopasset/x.go":                true,
+		".github/desktop/smoke.sh":                  true,
+		".github/scripts/build-desktop.sh":          true,
+		".github/workflows/check.yaml":              true,
+		".github/workflows/desktop.yaml":            true,
+		".github/scripts/detect-changes.sh":         true,
+		"x/y_windows.go":                            false,
+		"x/y_unix.go":                               false,
+		"internal/state/x.go":                       false,
+		".github/workflows/labeler.yaml":            false,
+		"internal/cifilter/testdata/constrained.go": false,
+		"docs/x.md":                                 false,
+	}
+	set = r.triggers(slices.Sorted(maps.Keys(mac)))
+	for file, want := range mac {
+		if got := set[need{"macos", file}]; got != want {
+			t.Errorf("a pull request that changes %s: macos=%t, want %t", file, got, want)
+		}
+	}
+	for _, output := range []string{"go", "desktop", "macos"} {
+		if !r.triggers([]string{"android/x.md"}, "EVENT=push")[need{output, "android/x.md"}] {
+			t.Errorf("a push to main: %s=false, so a macOS test that this push ended is never run", output)
 		}
 	}
 	for _, c := range []struct {
@@ -578,20 +624,25 @@ func TestReleaseNeedsBothSystemTestsOnTheTaggedCommit(t *testing.T) {
 	}
 	done := func(name, conclusion string) string { return job(name, "completed", conclusion, 1) }
 	mac, win, gate := done("[MacOS] Test", "success"), done("[Windows] Test", "success"), done("[CI] Gate", "success")
+	build, window := done("[CI] Desktop / [Companion (MacOS)] Build", "success"), done("[CI] Desktop / [Companion (MacOS)] Window", "success")
 	for _, c := range []struct {
 		name    string
 		jobs    []string
 		refused []string
 	}{
-		{"both passed", []string{mac, win}, nil},
+		{"all passed", []string{mac, win}, nil},
+		{"the window on macOS failed", []string{mac, win, done("[CI] Desktop / [Companion (MacOS)] Window", "failure")}, []string{"[Companion (MacOS)] Window on c0ffee: failure"}},
 		{"one failed", []string{done("[MacOS] Test", "failure"), win}, []string{"[MacOS] Test on c0ffee: failure"}},
 		{"one missing", []string{mac, gate}, []string{"[Windows] Test on c0ffee: missing"}},
 		{"both skipped under a green gate", []string{done("[MacOS] Test", "skipped"), done("[Windows] Test", "skipped"), gate}, []string{"[MacOS] Test on c0ffee: skipped", "[Windows] Test on c0ffee: skipped"}},
 		{"one cancelled", []string{mac, done("[Windows] Test", "cancelled")}, []string{"[Windows] Test on c0ffee: cancelled"}},
 		{"one still running", []string{mac, job("[Windows] Test", "in_progress", "null", 1)}, []string{"[Windows] Test on c0ffee: in_progress"}},
-		{"failed first and then passed", []string{mac, done("[Windows] Test", "failure"), job("[MacOS] Test", "completed", "success", 2), job("[Windows] Test", "completed", "success", 2)}, nil},
+		{"failed first and then passed", []string{mac, done("[Windows] Test", "failure"), job("[MacOS] Test", "completed", "success", 2), job("[Windows] Test", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Build", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Window", "completed", "success", 2)}, nil},
 		{"no run of a push to main", nil, []string{"[MacOS] Test on c0ffee: missing", "[Windows] Test on c0ffee: missing"}},
 	} {
+		if c.refused == nil && c.name == "all passed" {
+			c.jobs = append(c.jobs, build, window)
+		}
 		runs := `{"workflow_runs":[{"id":7}]}`
 		if c.jobs == nil {
 			runs = `{"workflow_runs":[]}`
@@ -642,11 +693,13 @@ func TestEveryFileACIJobReadsTriggersIt(t *testing.T) {
 			}
 		}
 		for _, output := range outputs {
-			r.job(output, body)
+			if output != "macos" {
+				r.job(output, body)
+			}
 		}
 	}
 	for _, m := range declared.FindAllStringSubmatch(jobs, -1) {
-		if !slices.ContainsFunc(slices.Collect(maps.Keys(r.needs)), func(n need) bool { return n.output == m[1] }) {
+		if m[1] != "macos" && !slices.ContainsFunc(slices.Collect(maps.Keys(r.needs)), func(n need) bool { return n.output == m[1] }) {
 			t.Errorf("found no file read by a job gated on %q: this test no longer understands %s", m[1], workflow)
 		}
 	}

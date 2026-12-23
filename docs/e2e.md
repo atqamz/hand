@@ -80,7 +80,7 @@ To bump a harness:
 | the nightly schedule of `nightly.yaml` (12:43 UTC) | latest: the newest Claude Code and the newest Codex release, to see drift early |
 | `workflow_call` | the `versions` input, `pinned` by default |
 
-The `[E2E] Harness Result` job at the end succeeds only when every leg did, so a caller can require it. `check.yaml` calls the suite on a pull request, with `uses: ./.github/workflows/e2e-harness.yaml`, and `nightly.yaml` calls it nightly; `publish.yaml` does not run it, so a release is not gated by it. A failing nightly run reports drift and blocks nothing. The one schedule starts this suite, the install suite and the release guard in one run, which is red when any of them fails; a run by hand does one job, so only a scheduled run shows the state of all three.
+The `[E2E] Harness Result` job at the end succeeds only when every leg did, so a caller can require it. `check.yaml` calls the suite on a pull request, with `uses: ./.github/workflows/e2e-harness.yaml` (the macOS legs only when it changes [macOS code](platforms.md)), and `nightly.yaml` calls it nightly; `publish.yaml` does not run it, so a release is not gated by it. A failing nightly run reports drift and blocks nothing. The one schedule starts this suite, the install suite and the release guard in one run, which is red when any of them fails; a run by hand does one job, so only a scheduled run shows the state of all three.
 
 Each leg uploads `e2e-<harness>-<system>`, with the `go test` log, and for each scenario its `mock.log` and, when it failed, `hand.txt`.
 
