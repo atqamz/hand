@@ -39,6 +39,7 @@ func switchedTicket() heldTicket {
 }
 
 type keptAnswer struct {
+	asked    string
 	choice   string
 	choices  []string
 	note     string
@@ -72,29 +73,52 @@ func (a *App) answerFleet() string {
 	return a.Fleet.ID
 }
 
+func (a *App) liveAnswer() keptAnswer {
+	return keptAnswer{a.answerAsked, a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking}
+}
+
+func (a *App) setLiveAnswer(k keptAnswer) {
+	a.answerAsked, a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking = k.asked, k.choice, k.choices, k.note, k.pics, k.say, k.why, k.checking
+}
+
 func (a *App) switchAnswer(key string) {
 	if key == a.answerFor {
 		return
 	}
+	a.keepAnswer()
 	if a.answerFor != "" {
 		if a.answers == nil {
 			a.answers = map[string]keptAnswer{}
 		}
-		a.answers[a.answerFor] = keptAnswer{a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking}
+		a.answers[a.answerFor] = a.liveAnswer()
 	}
-	if kept, ok := a.answers[key]; ok || a.answerFor != "" {
-		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking = kept.choice, kept.choices, kept.note, kept.pics, kept.say, kept.why, kept.checking
+	kept, ok := a.answers[key]
+	stored := false
+	if !ok && key != "" {
+		kept, stored = a.storedAnswer(key)
+	}
+	if ok || stored || a.answerFor != "" {
+		a.setLiveAnswer(kept)
 	}
 	delete(a.answers, key)
 	a.answerFor = key
+	if stored {
+		a.checkStoredPictures(key)
+	}
 }
 
 func (a *App) dropAnswer(fleet, ref string) {
 	key := answerKey(fleet, ref)
-	delete(a.answers, key)
 	if key == a.answerFor {
-		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking = "", nil, "", nil, "", "", 0
+		a.setLiveAnswer(keptAnswer{})
+	} else {
+		if a.answers == nil {
+			a.answers = map[string]keptAnswer{}
+		}
+		a.answers[key] = keptAnswer{}
 	}
+	delete(a.answersOnDisk, key)
+	a.draftWriter().SaveAnswer(fleet, ref, "")
 }
 
 func (a *App) fresh(t time.Time) bool {

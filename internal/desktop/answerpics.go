@@ -222,6 +222,7 @@ func (a *App) answerPicUploaded(id int, f InboxFile, err error) {
 			if kept.pics[i].id == id {
 				kept.say, kept.why = settleUpload(&kept.pics[i], f, err), ""
 				a.answers[key] = kept
+				a.saveAnswer(key, kept)
 				return
 			}
 		}

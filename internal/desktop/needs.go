@@ -1720,6 +1720,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		a.answeredDecision(c, k, p, d)
 		return
 	}
+	a.answerAsks(d)
 	multi := d.Decision.Multi
 	selected := []string(nil)
 	if multi {
@@ -1811,6 +1812,7 @@ func (a *App) choiceKeys(c *ui.Context, d DecisionDetail) {
 	if a.locked() || d.Decision.Status != "open" || len(d.Options) == 0 {
 		return
 	}
+	a.answerAsks(d)
 	for _, o := range d.Options {
 		key, shifted, ok := choicePress(o.Key)
 		if !ok {
