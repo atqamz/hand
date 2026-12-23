@@ -38,7 +38,7 @@ func cmdUninstall(r *runner, args []string) error {
 			return err
 		}
 	}
-	rep, err := uninstall.Run(uninstall.Options{Target: target, Root: root, OS: runtime.GOOS, Getenv: r.env.Getenv, DryRun: *dry})
+	rep, err := uninstall.Run(uninstall.Options{Target: target, Root: root, OS: runtime.GOOS, Getenv: r.env.Getenv, Environ: r.env.Environ(), DryRun: *dry})
 	if err != nil {
 		if len(rep.Removed)+len(rep.Kept) > 0 {
 			_ = r.print(uninstall.Render(rep))
