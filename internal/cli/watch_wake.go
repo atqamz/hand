@@ -28,10 +28,10 @@ type stuckWake struct {
 
 func waitingWake(ctx context.Context, st *state.Store, cursor int64) (string, error) {
 	events, err := wakeEvents(ctx, st, cursor)
-	if i := slices.IndexFunc(events, wakes); err == nil && i >= 0 {
-		return events[i].At, nil
+	if err != nil || len(events) == 0 {
+		return "", err
 	}
-	return "", err
+	return events[max(slices.IndexFunc(events, wakes), 0)].At, nil
 }
 
 func (w *watcher) refusedWake(ctx context.Context, c luvus.Client, why string) error {

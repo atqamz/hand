@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/cli"
+	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -18,23 +19,27 @@ type deafFixture struct {
 	handled func(string, int)
 }
 
-func newDeafFixture(t *testing.T) *deafFixture {
+func newDeafFixture(t *testing.T, status string, reports int) *deafFixture {
 	t.Helper()
-	h, rt := newSupervisorFixture(t)
-	if err := os.WriteFile(filepath.Join(h.home, "routing.json"), []byte(`{"stall":"off"}`), 0o644); err != nil {
+	fx := newAttemptFixture(t)
+	if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(`{"stall":"off"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	startClaudeSupervisor(h)
-	h.ok("project", "add", "hand", handRepo)
-	h.ok("task", "add", "hand", "Fix login")
-	rt.set(func(rt *fakeRuntime) { rt.status, rt.ready, rt.keysFail = "idle", false, "agent_not_ready" })
-	h.ok("decision", "ask", "t1", "Keep it?")
-	h.ok("decision", "answer", "d1", "yes")
-	sup, ok, err := openStore(t, h).LiveSupervisor(context.Background())
+	startClaudeSupervisor(fx.h)
+	if reports > 0 {
+		fx.start()
+	}
+	for range reports {
+		fx.h.ok("report", "add", "--attempt", "a1", "--status", "progress", "--text", "Still on it")
+	}
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.ready, rt.keysFail = status, false, "agent_not_ready" })
+	fx.h.ok("decision", "ask", "t1", "Keep it?")
+	fx.h.ok("decision", "answer", "d1", "yes")
+	sup, ok, err := openStore(t, fx.h).LiveSupervisor(context.Background())
 	if err != nil || !ok {
 		t.Fatalf("no live supervisor: %v", err)
 	}
-	return &deafFixture{attemptFixture: &attemptFixture{h: h, rt: rt}, pane: sup.PaneID}
+	return &deafFixture{attemptFixture: fx, pane: sup.PaneID}
 }
 
 func (fx *deafFixture) watch(t *testing.T) func() (string, int) {
@@ -82,59 +87,103 @@ func (fx *deafFixture) deafAlerts(t *testing.T) []state.Alert {
 }
 
 func TestWatchAlertsOnceForAWakeAnIdleSupervisorKeepsRefusing(t *testing.T) {
-	fx := newDeafFixture(t)
-	if !fx.waiting() {
-		t.Fatal("supervisor show names no waiting wake")
-	}
-	stop := fx.watch(t)
-	fx.pass(t, 4*time.Minute)
-	if got := fx.deafAlerts(t); len(got) != 0 {
-		t.Fatalf("alerts after 4m = %+v", got)
-	}
-	fx.pass(t, time.Minute)
-	fx.pass(t, time.Hour)
-	stop()
-	stop = fx.watch(t)
-	fx.pass(t, 10*time.Minute)
-	got := fx.deafAlerts(t)
-	if len(got) != 1 || got[0].Ref != "supervisor" {
-		t.Fatalf("alerts = %+v", got)
-	}
-	has(t, "alert", got[0].Text, "supervisor s1 is idle but has not taken a wake that waits since ", "attach supervisor`", "doctor`")
+	for _, status := range []string{"idle", "done"} {
+		t.Run(status, func(t *testing.T) {
+			fx := newDeafFixture(t, status, 0)
+			if !fx.waiting() {
+				t.Fatal("supervisor show names no waiting wake")
+			}
+			stop := fx.watch(t)
+			fx.pass(t, 4*time.Minute)
+			if got := fx.deafAlerts(t); len(got) != 0 {
+				t.Fatalf("alerts after 4m = %+v", got)
+			}
+			fx.pass(t, time.Minute)
+			fx.pass(t, time.Hour)
+			stop()
+			stop = fx.watch(t)
+			fx.pass(t, 10*time.Minute)
+			got := fx.deafAlerts(t)
+			if len(got) != 1 || got[0].Ref != "supervisor" {
+				t.Fatalf("alerts = %+v", got)
+			}
+			has(t, "alert", got[0].Text, "supervisor s1 is idle but has not taken a wake that waits since ", "attach supervisor`", "doctor`")
 
-	fx.rt.set(func(rt *fakeRuntime) { rt.ready = true })
-	fx.look(t)
-	if fx.waiting() {
-		t.Fatal("the wake did not arrive")
-	}
-	fx.rt.set(func(rt *fakeRuntime) { rt.ready = false })
-	fx.h.ok("decision", "ask", "t1", "Keep that too?")
-	fx.h.ok("decision", "answer", "d2", "yes")
-	fx.look(t)
-	fx.pass(t, 5*time.Minute)
-	if got := fx.deafAlerts(t); len(got) != 2 {
-		t.Fatalf("alerts for the next stuck wake = %+v", got)
-	}
-	if _, code := stop(); code != 0 {
-		t.Fatalf("watch exit = %d", code)
+			fx.rt.set(func(rt *fakeRuntime) { rt.ready = true })
+			fx.look(t)
+			if fx.waiting() {
+				t.Fatal("the wake did not arrive")
+			}
+			fx.rt.set(func(rt *fakeRuntime) { rt.ready = false })
+			fx.h.ok("decision", "ask", "t1", "Keep that too?")
+			fx.h.ok("decision", "answer", "d2", "yes")
+			fx.look(t)
+			fx.pass(t, 5*time.Minute)
+			if got := fx.deafAlerts(t); len(got) != 2 {
+				t.Fatalf("alerts for the next stuck wake = %+v", got)
+			}
+			if _, code := stop(); code != 0 {
+				t.Fatalf("watch exit = %d", code)
+			}
+		})
 	}
 }
 
-func TestWatchAlertsForAWakeBehindARefusedResumeNote(t *testing.T) {
+func TestWatchAlertsForAStuckWake(t *testing.T) {
 	setWait(t, cli.SettleQuiet, 10*time.Millisecond)
-	fx := newDeafFixture(t)
-	st := openStore(t, fx.h)
-	sup, _, err := st.LiveSupervisor(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	refusedWith := func(code string) func(*testing.T, *deafFixture) {
+		return func(t *testing.T, fx *deafFixture) {
+			fx.rt.set(func(rt *fakeRuntime) { rt.promptFail, rt.promptFails = code, 1000 })
+			fx.watch(t)
+			fx.pass(t, 5*time.Minute)
+		}
 	}
-	if err := st.NoteSupervisor(context.Background(), sup.ID, "note_held", "[hand v1 resume] you are now s1"); err != nil {
-		t.Fatal(err)
+	after5m := func(t *testing.T, fx *deafFixture) {
+		fx.watch(t)
+		fx.pass(t, 5*time.Minute)
 	}
-	fx.watch(t)
-	fx.pass(t, 5*time.Minute)
-	if got := fx.deafAlerts(t); len(got) != 1 {
-		t.Fatalf("alerts = %+v", got)
+	for name, tc := range map[string]struct {
+		reports int
+		run     func(*testing.T, *deafFixture)
+	}{
+		"behind 50 progress reports": {reports: 50, run: after5m},
+		"behind a refused resume note": {run: func(t *testing.T, fx *deafFixture) {
+			st := openStore(t, fx.h)
+			sup, _, err := st.LiveSupervisor(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.NoteSupervisor(context.Background(), sup.ID, "note_held", "[hand v1 resume] you are now s1"); err != nil {
+				t.Fatal(err)
+			}
+			after5m(t, fx)
+		}},
+		"the terminal keeps changing":     {run: refusedWith("content_revision_conflict")},
+		"Luvus refuses with another code": {run: refusedWith("agent_busy")},
+		"another delivery runs meanwhile": {run: func(t *testing.T, fx *deafFixture) {
+			fx.watch(t)
+			fx.pass(t, 4*time.Minute)
+			lock, err := os.OpenFile(filepath.Join(fx.h.home, "locks", "supervisor.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := flock.Lock(lock, true); err != nil {
+				t.Fatal(err)
+			}
+			fx.look(t)
+			if err := lock.Close(); err != nil {
+				t.Fatal(err)
+			}
+			fx.pass(t, time.Minute)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newDeafFixture(t, "idle", tc.reports)
+			tc.run(t, fx)
+			if got := fx.deafAlerts(t); len(got) != 1 || !fx.waiting() {
+				t.Fatalf("waiting = %v, alerts = %+v", fx.waiting(), got)
+			}
+		})
 	}
 }
 
@@ -163,7 +212,7 @@ func TestWatchDoesNotAlertForAWakeThatIsNotStuck(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fx := newDeafFixture(t)
+			fx := newDeafFixture(t, "idle", 0)
 			stop := fx.watch(t)
 			meanwhile(t, fx)
 			if _, code := stop(); code != 0 {
