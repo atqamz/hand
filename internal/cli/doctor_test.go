@@ -531,3 +531,17 @@ func TestDoctorFailsACopyWhoseRecordNamesALiveHome(t *testing.T) {
 		t.Fatalf("fleet = %q in %q", row, out)
 	}
 }
+
+func TestDoctorWarnsOfACodexWhosePromptLuvusCannotSeeOnWindowsOnly(t *testing.T) {
+	fx := newDoctorFixture(t)
+	fakebin.Install(t, fx.tools, "codex", "fake", map[string]string{"on --version": "codex-cli 0.174.0\n"})
+	old := *cli.DoctorOS
+	t.Cleanup(func() { *cli.DoctorOS = old })
+	for goos, want := range map[string]string{"linux": "ok", "windows": "warn"} {
+		*cli.DoctorOS = goos
+		row := checkRows(t, fx.h.ok("doctor"))["harness codex"]
+		if row[0] != want || (want == "warn") != strings.Contains(row[1], "set NO_COLOR=1") {
+			t.Fatalf("harness codex on %s = %q", goos, row)
+		}
+	}
+}

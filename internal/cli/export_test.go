@@ -38,6 +38,7 @@ var (
 	UpdateHooks        = &updateHooks
 	UninstallHooks     = &uninstallHooks
 	UnitOS             = &unitOS
+	DoctorOS           = &doctorOS
 	BoardHint          = boardHint
 	RemoveIfSame       = removeIfSame
 	AppLink            = appLink

@@ -399,7 +399,7 @@ func (r *runner) sendHeldNote(ctx context.Context, st *state.Store, c luvus.Clie
 	}
 	_, sent := sendToSupervisor(ctx, c, sup, status, note)
 	if !errors.Is(sent, errKeysUnknown) && (luvus.Code(sent) != "" || errors.Is(sent, luvus.ErrUnreachable)) {
-		return hold(ctx, st, state.ReasonHeld, "", "the resume note was not typed: "+sent.Error())
+		return hold(ctx, st, state.ReasonHeld, "", noteNotTyped+sent.Error())
 	}
 	kind, detail := "resumed", "continues "+state.SupervisorRef(origin)
 	if sent != nil {
@@ -1031,6 +1031,11 @@ func cmdSupervisorShow(r *runner, args []string) error {
 			}
 		}
 		d.Field("pending", strconv.Itoa(len(pending)))
+		if at, err := waitingWake(ctx, st, sup.WakeCursor); err != nil {
+			return err
+		} else if at != "" {
+			d.Field("wake_waiting_since", at)
+		}
 		recent, err := st.DeliveredSupervisorInputs(ctx, 3)
 		if err != nil {
 			return err
@@ -1333,7 +1338,7 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 		return "", err
 	}
 	if !ok {
-		return "another delivery is running", nil
+		return deliveryBusy, nil
 	}
 	defer unlock()
 	sup, ok, err := st.LiveSupervisor(ctx)
@@ -1432,9 +1437,9 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 			why, busy := "luvus refused the message: "+err.Error(), false
 			switch luvus.Code(err) {
 			case "agent_not_ready":
-				why, busy = "supervisor is not at a prompt", true
+				why, busy = notAtPrompt, true
 			case "content_revision_conflict":
-				why, busy = "supervisor terminal changed", true
+				why, busy = terminalChanged, true
 			}
 			if line, lerr := supervisorLimit(ctx, c, sup); lerr == nil && line != "" {
 				held, err := r.supervisorLimited(ctx, st, sup, line)
@@ -1494,9 +1499,9 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 		case "":
 			return "", runtimeErr(err)
 		case "agent_not_ready":
-			return "supervisor is not at a prompt", nil
+			return notAtPrompt, nil
 		case "content_revision_conflict":
-			return "supervisor terminal changed", nil
+			return terminalChanged, nil
 		}
 		return "luvus refused the wake: " + err.Error(), nil
 	}
