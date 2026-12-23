@@ -32,6 +32,7 @@ private val task =
       TaskDetail(
         task = info,
         pill = "running",
+        unread = listOf(report),
         reports = listOf(report),
         delivered = listOf(TaskDeliverable(LINK, "PR"))
       ),
@@ -80,6 +81,18 @@ class PageReportsTest {
       assertEquals(emptyList<String>(), labels.filter { "**" in it || "`" in it || it.startsWith("- ") })
       assertTrue("$labels", "Three places" in labels && "ci.yaml floats" in labels)
     }
+  }
+
+  @Test
+  fun aReportTitleHoldsNoLinkSoATapOpensTheReport() {
+    val titled =
+      report.copy(summary = "t41 waits on `docs/board.md` at https://example.com/x, see [notes](https://example.com/n)", body = "")
+    val state =
+      TaskState(
+        detail = TaskDetail(task = info, pill = "running", unread = listOf(titled), reports = listOf(titled)),
+        loading = false
+      )
+    assertEquals(listOf(0, 0), read({ links("t41 waits on") }) { TaskPage(state) })
   }
 
   @Test

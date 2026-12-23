@@ -139,7 +139,7 @@ private fun Waiting(decision: TaskDecision, onTarget: (ThreadTarget) -> Unit) {
 }
 
 @Composable
-private fun Waiting(report: TaskReport, onTarget: (ThreadTarget) -> Unit) {
+private fun Waiting(report: TaskReport, fleet: String, onTarget: (ThreadTarget) -> Unit) {
   val hand = LocalHand.current
   Row(
     Modifier.fillMaxWidth()
@@ -152,7 +152,7 @@ private fun Waiting(report: TaskReport, onTarget: (ThreadTarget) -> Unit) {
     Chip("REPORT", Tone.Neutral, 20)
     Text(report.ref, color = hand.muted, style = HandMono)
     Text(
-      report.summary,
+      annotated(markdownInline(shown(report.summary)), fleet, onTarget),
       Modifier.weight(1f),
       maxLines = 2,
       overflow = TextOverflow.Ellipsis,
@@ -363,7 +363,7 @@ private fun TaskContent(
   LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
     item(key = "head") { TaskHead(detail, onTarget) }
     items(detail.openDecisions, key = { "decision:${it.ref}" }) { Waiting(it, onTarget) }
-    items(detail.unread, key = { "unread:${it.ref}" }) { Waiting(it, onTarget) }
+    items(detail.unread, key = { "unread:${it.ref}" }) { Waiting(it, fleet, onTarget) }
     if (detail.delivered.isNotEmpty()) {
       item(key = "delivered-head") { SectionHead("Delivered") }
       items(detail.delivered, key = { "delivered:${it.kind}:${it.ref}" }) { Delivered(it, fleet, onTarget) }
