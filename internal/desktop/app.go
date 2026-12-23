@@ -1958,7 +1958,7 @@ func (a *App) resetPoll() {
 		a.pollCancel = nil
 	}
 	a.pollBusy = false
-	a.reads, a.pollSkipped = [4]readState{}, [4]bool{}
+	a.reads, a.pollSkipped = [4]readState{{fresh: true}, {fresh: true}, {fresh: true}, {fresh: true}}, [4]bool{}
 	a.pollStatus, a.pollScreenFor, a.pollScreenCursor, a.pollTimeline = "", "", "", ""
 	a.pollTasks = ""
 	a.Stale = ""

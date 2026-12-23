@@ -1,8 +1,10 @@
 package desktop_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -212,6 +214,65 @@ func TestARecalledConversationJoinsNoGap(t *testing.T) {
 	app.SelectFleet(fleetID)
 	if got := app.Timeline; len(got.Entries) != 1 || got.Older != 200 {
 		t.Fatalf("%d messages with %d older, want only the newest page, so that the rest can be loaded", len(got.Entries), got.Older)
+	}
+}
+
+type cachedCursors struct{ *fixture }
+
+func (m cachedCursors) Poll(ctx context.Context, id string, screen desktop.Screen, ref string, since desktop.PollCursors) (desktop.Poll, error) {
+	p, err := m.fixture.Poll(ctx, id, screen, ref, since)
+	p.StatusFresh = p.StatusFresh && since.Status.Fresh
+	p.ScreenFresh = p.ScreenFresh && since.Screen.Fresh
+	p.TasksFresh = p.TasksFresh && since.Tasks.Fresh
+	p.TimelineFresh = p.TimelineFresh && since.Timeline.Fresh
+	return p, err
+}
+
+func TestALinkThatCancelsTheFirstReadStillReadsTheFleet(t *testing.T) {
+	f := goldenFixture(t)
+	f.status[secondID], f.timeline[secondID], f.tasks[secondID] = f.status[fleetID], f.timeline[fleetID], f.tasks[fleetID]
+	app := newDesktop(func() (desktop.ReadModel, error) { return cachedCursors{f}, nil })
+	app.DraftDir = t.TempDir()
+	clock := newFakeClock()
+	app.Clock, app.Now = clock, clock.Now
+	app.Boot()
+	app.StartRefresh()
+	posted := queued(app)
+	tt := newTesterAt(app, 1400, 900)
+	if err := app.OpenLink("handboard://view/" + secondID + "/doc/reports/t2/design.md"); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, posted)
+	tt.Frame()
+	mustNotText(t, tt, "All clear")
+	mustNotText(t, tt, "No messages")
+	clock.Advance(time.Minute)
+	settle(t, posted)
+	if len(app.Status.Needs.Items) == 0 || len(app.Timeline.Entries) == 0 || len(app.Tasks.Groups) == 0 {
+		t.Fatalf("after a poll the window holds %d needs, %d messages and %d task groups",
+			len(app.Status.Needs.Items), len(app.Timeline.Entries), len(app.Tasks.Groups))
+	}
+}
+
+func TestALinkIntoTheOpenFleetKeepsItsBoard(t *testing.T) {
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	posted := queued(app)
+	reads := f.count("status:" + fleetID)
+	for _, page := range []string{"doc/reports/t2/design.md", ""} {
+		if err := app.OpenLink("handboard://view/" + fleetID + "/" + page); err != nil {
+			t.Fatal(err)
+		}
+		if app.Status.Supervisor == nil || len(app.Timeline.Entries) == 0 {
+			t.Fatalf("the link %q emptied the open fleet", page)
+		}
+	}
+	settle(t, posted)
+	if app.Screen != desktop.BoardScreen {
+		t.Errorf("a link to the fleet left the window on screen %d", app.Screen)
+	}
+	if got := f.count("status:"+fleetID) - reads; got != 1 {
+		t.Errorf("%d status reads, want only the one of the link to the board", got)
 	}
 }
 
