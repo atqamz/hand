@@ -14,6 +14,7 @@ func TestLimitMatchesTheLinesEachHarnessShows(t *testing.T) {
 		{"claude", "● Fixing the redirect\n  ⎿  You've hit your session limit · resets 6:10am (Asia/Jakarta)\n\n───────────\n> \n───────────", "You've hit your session limit · resets 6:10am (Asia/Jakarta)"},
 		{"claude", "  ⎿  You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)\n> ", "You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)"},
 		{"codex", "■ You've hit your usage limit. Upgrade to Pro (...) or try again at 6:58 PM.\n\n› ", "You've hit your usage limit. Upgrade to Pro (...) or try again at 6:58 PM."},
+		{"codex", "■ You’ve hit your usage limit. Upgrade to Pro (...) or try again at 6:58 PM.\n\n› ", "You’ve hit your usage limit. Upgrade to Pro (...) or try again at 6:58 PM."},
 		{"codex", "■ You've hit your usage limit. Upgrade to Pro (...) or try again at Sep 22nd, 2026 7:16 PM.", "You've hit your usage limit. Upgrade to Pro (...) or try again at Sep 22nd, 2026 7:16 PM."},
 	} {
 		got, ok := Limit(tc.name, tc.screen)
@@ -32,6 +33,7 @@ func TestLimitStandsUntilAnAnswerFollowsIt(t *testing.T) {
 	}{
 		{"claude", claude + "\n> ", true, true},
 		{"claude", claude + "● Carried on\n> ", false, true},
+		{"claude", claude + "⏺ Carried on\n> ", false, true},
 		{"claude", claude + "● Carried on\n" + claude + "> ", true, true},
 		{"codex", codex + "• Queued follow-up inputs\n› ", true, true},
 		{"codex", codex + "• Carried on\n› ", false, true},

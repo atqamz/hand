@@ -21,12 +21,22 @@ const (
 
 func answerClaude(t *testing.T, fx *attemptFixture, session, model string) {
 	t.Helper()
+	appendClaude(t, fx, session, model, "", "Done")
+}
+
+func appendClaude(t *testing.T, fx *attemptFixture, session, model, flags, text string) {
+	t.Helper()
 	path := filepath.Join(fx.h.vars["CLAUDE_CONFIG_DIR"], "projects", "p", session+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	line := `{"type":"assistant","timestamp":"` + fx.h.clock().UTC().Format(time.RFC3339Nano) + `","message":{"model":"` + model + `","content":[{"type":"text","text":"Done"}]}}` + "\n"
-	if err := os.WriteFile(path, []byte(line), 0o644); err != nil {
+	line := `{"type":"assistant","timestamp":"` + fx.h.clock().UTC().Format(time.RFC3339Nano) + `",` + flags + `"message":{"model":"` + model + `","content":[{"type":"text","text":"` + text + `"}]}}` + "\n"
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(line); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -225,7 +235,7 @@ func TestWatchEndsACodexLimitOnceATurnAnswersAfterIt(t *testing.T) {
 	if err := st.NoteAttempt(context.Background(), 1, "turn_started", ""); err != nil {
 		t.Fatal(err)
 	}
-	line := "You've hit your usage limit."
+	line := "You’ve hit your usage limit."
 	if err := st.NoteAttemptLimited(context.Background(), 1, line, "openai", fx.h.clock().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +267,7 @@ func TestWatchEndsACodexLimitOnceATurnAnswersAfterIt(t *testing.T) {
 func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 	for name, tc := range map[string]struct {
 		line, screen, model, status string
-		lifted                      bool
+		early, refused, lifted      bool
 	}{
 		"a turn that answered":           {line: sessionLimit, lifted: true},
 		"the limited model answered":     {line: opusLimit, model: "claude-opus-5-6", lifted: true},
@@ -265,6 +275,8 @@ func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 		"wording Hand does not know":     {line: "You've hit your monthly spend limit"},
 		"a turn older than the limit":    {line: sessionLimit, status: "working"},
 		"no answer in the transcript":    {line: sessionLimit, model: "<synthetic>"},
+		"the answer is older":            {line: sessionLimit, early: true},
+		"the turn ended on a refusal":    {line: sessionLimit, refused: true},
 		"a limit line still stands":      {line: sessionLimit, screen: claudeLimit},
 		"the turn ended in an API error": {line: sessionLimit, screen: "  ⎿  API Error: 500 overloaded\n\n> "},
 	} {
@@ -274,6 +286,12 @@ func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 			fx.start()
 			st := openStore(t, fx.h)
 			a, session := attemptAndSession(t, st, 1)
+			if tc.model == "" {
+				tc.model = "claude-sonnet-5-5"
+			}
+			if tc.early {
+				answerClaude(t, fx, session, tc.model)
+			}
 			fx.h.advance(time.Minute)
 			if err := st.NoteAttempt(context.Background(), 1, "turn_started", ""); err != nil {
 				t.Fatal(err)
@@ -287,9 +305,6 @@ func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 			if tc.screen == "" {
 				tc.screen = cleanScreen
 			}
-			if tc.model == "" {
-				tc.model = "claude-sonnet-5-5"
-			}
 			fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = tc.status, tc.screen })
 			stop := startWatch(t, fx)
 			defer stop()
@@ -297,7 +312,12 @@ func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 			if tc.status == "done" {
 				resume(t, fx, st, a.PaneID)
 			}
-			answerClaude(t, fx, session, tc.model)
+			if !tc.early {
+				answerClaude(t, fx, session, tc.model)
+			}
+			if tc.refused {
+				appendClaude(t, fx, session, "<synthetic>", `"isApiErrorMessage":true,`, "You're out of extra usage")
+			}
 			turns := len(turnEvents(t, fx))
 			publishStates(fx, a.PaneID, "done")
 			eventually(t, func() bool { return len(turnEvents(t, fx)) > turns })

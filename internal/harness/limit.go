@@ -10,7 +10,7 @@ import (
 var (
 	limitLines = map[string]*lazy.Regexp{
 		"claude":      lazy.MustCompile(`(?m)^[^\w\n]*(You've hit your [^\n]*limit[^\n]*)`),
-		"codex":       lazy.MustCompile(`(?m)^[^\w\n]*(You've hit your usage limit[^\n]*)`),
+		"codex":       lazy.MustCompile(`(?m)^[^\w\n]*(You['’]ve hit your usage limit[^\n]*)`),
 		"agy":         lazy.MustCompile(`(?m)^[^\w\n]*(Individual quota reached\.(?:[^\n]*\n){0,2}?[^\n]*?Resets\s+in\s+(\w+)\.)`),
 		"commandcode": lazy.MustCompile(`(?m)^[^\w\n]*(?:Error: )?((?:Insufficient credits|Usage limit reached|Spend limit reached|Premium credits exhausted|Premium requests used up)[^\n]*)`),
 		"copilot":     lazy.MustCompile(`(?m)^[ \t]*(?:●[ \t]*)?(Session\s+limit\s+reached\.\s+Increase\s+or\s+unset\s+the\s+session\s+limit\s+to\s+continue\.)`),
@@ -18,7 +18,7 @@ var (
 	apiErrorLines = map[string]*lazy.Regexp{
 		"claude": lazy.MustCompile(`(?m)^[^\w\n]*(API Error:[^\n]*)`),
 	}
-	turnBullet    = lazy.MustCompile(`(?m)^●`)
+	turnBullet    = lazy.MustCompile(`(?m)^[●⏺]`)
 	answerBullets = map[string]*lazy.Regexp{
 		"claude": turnBullet,
 		"codex":  lazy.MustCompile(`(?m)^• [^Q]`),

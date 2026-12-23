@@ -130,6 +130,7 @@ func TestALimitEndsEarlyOnlyForAModelThatCanProveIt(t *testing.T) {
 		lines         []string
 		model         string
 		unknown       bool
+		newer         bool
 		lifted, wakes int
 	}{
 		"any model ends an account limit":    {lines: []string{account}, model: "claude-sonnet-5-5", lifted: 1, wakes: 1},
@@ -138,6 +139,7 @@ func TestALimitEndsEarlyOnlyForAModelThatCanProveIt(t *testing.T) {
 		"a narrower line replaces":           {lines: []string{account, opus}, model: "claude-sonnet-5-5"},
 		"the narrower model ends both":       {lines: []string{opus, account}, model: "claude-opus-5-6", lifted: 1, wakes: 1},
 		"two models' limits never end early": {lines: []string{opus, fable}, model: "claude-opus-5-6"},
+		"a turn begun before the newer line": {lines: []string{account, "You've hit your weekly limit"}, newer: true, model: "claude-sonnet-5-5"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := openLimits(t)
@@ -147,12 +149,18 @@ func TestALimitEndsEarlyOnlyForAModelThatCanProveIt(t *testing.T) {
 			if tc.unknown {
 				until = time.Time{}
 			}
-			for _, line := range tc.lines {
+			for i, line := range tc.lines {
+				if tc.newer && i == len(tc.lines)-1 {
+					*f.now = f.now.Add(90 * time.Second)
+				}
 				if err := f.s.NoteAttemptLimited(ctx, a.ID, line, "anthropic", until); err != nil {
 					t.Fatal(err)
 				}
 			}
 			began := f.now.Add(time.Minute)
+			if tc.newer {
+				began = f.now.Add(-30 * time.Second)
+			}
 			*f.now = f.now.Add(2 * time.Minute)
 			if err := f.s.LiftLimit(ctx, "claude", "anthropic", "a1", tc.model, began); err != nil {
 				t.Fatal(err)

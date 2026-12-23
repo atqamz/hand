@@ -18,7 +18,7 @@ const UnknownHold = time.Hour
 const everyModel = "*"
 
 var (
-	accountLimit = lazy.MustCompile(`^You've hit your (?:(?:session|weekly|usage) )?limit(?:$|\.| ·| \(~)`)
+	accountLimit = lazy.MustCompile(`^You['’]ve hit your (?:(?:session|weekly|usage) )?limit(?:$|\.| ·| \(~)`)
 	modelLimit   = lazy.MustCompile(`^You've hit your (Opus|Sonnet|Haiku|Fable) (?:(?:session|weekly|usage) )?limit`)
 )
 
@@ -126,8 +126,8 @@ func noteLimit(ctx context.Context, tx *sql.Tx, now time.Time, harness, provider
 	if !slices.Contains(l.Stopped, ref) {
 		l.Stopped = append(l.Stopped, ref)
 	}
-	_, err = tx.Exec(`UPDATE harness_limit SET line = ?, until = ?, stopped = ? WHERE harness = ? AND provider = ?`,
-		keptLine(l.Line, cutStamp(line)), untilText, strings.Join(l.Stopped, " "), harness, provider)
+	_, err = tx.Exec(`UPDATE harness_limit SET line = ?, since = ?, until = ?, stopped = ? WHERE harness = ? AND provider = ?`,
+		keptLine(l.Line, cutStamp(line)), stamp, untilText, strings.Join(l.Stopped, " "), harness, provider)
 	return changed, err
 }
 

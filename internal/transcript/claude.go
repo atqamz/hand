@@ -118,6 +118,9 @@ func (s *session) claudeLine(line []byte) {
 			s.status.Model, s.status.ModelAt = model, rec.Timestamp
 			s.status.AnsweredAt, s.status.AnsweredBy = rec.Timestamp, served
 		}
+		if rec.IsAPIError {
+			s.status.AnsweredAt, s.status.AnsweredBy = "", ""
+		}
 		if u := rec.Message.Usage; u != nil && u.Input+u.CacheCreation+u.CacheRead > 0 {
 			s.status.Context = u.Input + u.CacheCreation + u.CacheRead
 			s.status.Window = harness.ClaudeWindow(rec.Message.Model)
