@@ -277,6 +277,12 @@ class AttachmentScreenTest {
   }
 
   @Test
+  fun aPictureTheCoreCannotFetchIsNoneAndDoesNotThrow() = runBlocking {
+    val loader = AttachmentLoader({ _, _ -> throw FileFailed(BoardError.Unreachable) }, Dispatchers.Unconfined)
+    assertNull(loader.picture(FLEET, "reports/t1/flow.png"))
+  }
+
+  @Test
   fun aFailedFetchIsNotKept() = runBlocking {
     val loader = AttachmentLoader(inbox, Dispatchers.Unconfined)
     assertNull(loader.image(FLEET, BROKEN))

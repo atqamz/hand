@@ -7,7 +7,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - Chat's Attach button offers Photos, Camera and Files.
 - Hand is in Android's share menu for images, files and text; with several fleets it asks which one, then opens Chat with the item in the draft. Shared files upload to the inbox at once; the message goes only on Send.
 - A photo over 10 MiB or 36 megapixels is scaled down on the phone, and its location and other Exif data are removed before it is uploaded.
-- Fixed: a tall video, or a video on a phone held on its side, no longer pushes Play, the time and Back off the screen.
+- Fixed: a tall video, or a video on a phone held on its side, no longer covers Back or pushes Play and the time off the screen.
 - A decision's answer can carry pictures when the Board supports it, beside the note field.
 - A multi-choice decision shows checkboxes and sends every chosen option with one note.
 - The Old files card lists the files `hand gc` would remove, in groups with those in use unticked, and deletes the ticked ones after a confirmation, when the Board supports it.
@@ -18,6 +18,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - Fixed: a stopped alert service no longer restarts the feed, a bind or close that hangs no longer blocks later checks, and short screen cycles no longer put off the alert watchdog.
 - The task screen has no Plan section: a plan is now a delivered file of its task.
 - Fixed: the search page shows its messages again. Before a search, with no match and for a fleet that is no longer paired, it was blank.
+- Fixed: a file that cannot be shown says why and what to do: the Board cannot be reached, the file is gone, it cannot be decoded or it is too large. A damaged picture no longer reads as too large.
 
 ## 0.1.0
 

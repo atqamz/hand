@@ -130,7 +130,7 @@ internal fun releaseStream(reader: Closeable, release: () -> Unit) {
 
 object PlatformVideo : VideoOpener {
   override fun open(fleet: String, route: String, size: Long, events: AudioEvents): VideoPlayer {
-    val reader = RangedReader(size) { from, to -> Core.range(fleet, route, from, to) }
+    val reader = RangedReader(size) { from, to -> fileBytes(Core.range(fleet, route, from, to)) }
     val player = MediaPlayer()
     try {
       player.setAudioAttributes(

@@ -242,7 +242,11 @@ private fun DocImage(state: DocState) {
   val bytes = state.image ?: return
   val bitmap = remember(bytes) { decodeBounded(bytes) }
   if (bitmap == null) {
-    DocMessage("This image can't be shown here.", "It is too large to decode on this device.") {}
+    val huge = remember(bytes) { tooManyPixels(bytes) }
+    DocMessage(
+      if (huge) "This image is too large to show here." else "This image can't be read.",
+      if (huge) "It has too many pixels to decode. Open it on the host." else "The file may be damaged. Open it on the host."
+    ) {}
   } else {
     Image(
       bitmap.asImageBitmap(),
@@ -574,7 +578,7 @@ fun DocScreen(
         DocBody.ImageTooLarge ->
           DocMessage(
             "This image is too large to show here.",
-            listOfNotNull(node?.kind, node?.size?.let(::docSize)).joinToString(" · ")
+            "${node?.kind} · ${docSize(node?.size ?: 0)}. The limit is ${docSize(IMAGE_LIMIT)}. Open it on the host."
           ) {}
         DocBody.Audio -> DocAudio(state, tools)
         DocBody.Video -> DocVideo(state, tools)
