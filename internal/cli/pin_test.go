@@ -44,6 +44,9 @@ func asOldSchema(t *testing.T, home string, version int) {
 	if version < 42 {
 		drops = append(drops, `DROP INDEX event_task`)
 	}
+	if version < 44 {
+		drops = append(drops, `ALTER TABLE attempt DROP COLUMN reader`)
+	}
 	for _, q := range append(drops, fmt.Sprintf(`PRAGMA user_version = %d`, version)) {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)

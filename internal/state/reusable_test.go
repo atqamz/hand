@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +153,18 @@ func TestReusableNewestWinsPerPath(t *testing.T) {
 		if e.Path == other && (e.Usage != "fourth" || e.TaskID != fourth.ID) {
 			t.Fatalf("same-time entry = %+v, want the larger report id", e)
 		}
+	}
+	if _, err := s.CreateFleet(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	read := reusableTask(t, s, "app", "Read", "Nothing to reuse.")
+	if _, err := s.Transition(ctx, read.ID, StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	readerReport(t, s, read.ID, "Reusable: "+other+" — reader\n> Reusable: "+other+" — quoted")
+	after, err := s.ProjectScripts(ctx, "app")
+	if err != nil || !slices.Equal(after, entries) {
+		t.Fatalf("after a reader's report = %+v, %v, want %+v", after, err, entries)
 	}
 }
 

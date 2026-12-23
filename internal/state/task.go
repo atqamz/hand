@@ -431,7 +431,7 @@ func requireDelivery(tx *sql.Tx, id int64) error {
 		return err
 	}
 	var body string
-	err := tx.QueryRow(`SELECT body FROM report WHERE task_id = ? ORDER BY id DESC LIMIT 1`, id).Scan(&body)
+	err := tx.QueryRow(`SELECT body FROM report WHERE task_id = ? AND NOT `+fromReader+` ORDER BY id DESC LIMIT 1`, id).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

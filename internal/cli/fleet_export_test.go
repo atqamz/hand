@@ -180,9 +180,10 @@ func TestFleetExportWritesEveryRecordType(t *testing.T) {
 	importExec(t, home, `UPDATE task SET former_titles = ? WHERE id = 1`, "Second title\nFirst title")
 	importExec(t, home, `INSERT INTO plan(task_id, revision, body, created_at) VALUES(1, 1, 'plan one', '2026-10-01T00:00:00Z'), (1, 2, 'plan two', '2026-10-01T00:01:00Z')`)
 	importExec(t, home, `INSERT INTO task_file(task_id, name, added_at) VALUES(1, '20261001-000000-1-note.txt', '2026-10-01T00:00:00Z')`)
-	importExec(t, home, `INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, reason, continues, created_at, ended_at, cleaned_at, kept) VALUES
-		(1, 1, 'claude', 'sonnet', 'high', '["claude","--x"]', '/w/t1-a1', 'branch-1', 'exited', 'done', 0, '2026-10-01T00:02:00Z', '2026-10-01T00:03:00Z', '', ''),
-		(2, 2, 'codex', 'gpt', 'low', '[]', '/w/t2-a2', 'branch-2', 'stopped', 'later', 1, '2026-10-01T00:04:00Z', '', '2026-10-01T00:05:00Z', '')`)
+	importExec(t, home, `INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, reason, continues, created_at, ended_at, cleaned_at, kept, reader) VALUES
+		(1, 1, 'claude', 'sonnet', 'high', '["claude","--x"]', '/w/t1-a1', 'branch-1', 'exited', 'done', 0, '2026-10-01T00:02:00Z', '2026-10-01T00:03:00Z', '', '', 0),
+		(2, 2, 'codex', 'gpt', 'low', '[]', '/w/t2-a2', 'branch-2', 'stopped', 'later', 1, '2026-10-01T00:04:00Z', '', '2026-10-01T00:05:00Z', '', 0),
+		(3, 1, 'claude', 'sonnet', 'low', '[]', '/w/t1-a3', '', 'exited', '', 0, '2026-10-01T00:05:00Z', '2026-10-01T00:06:00Z', '', '', 1)`)
 	importExec(t, home, `INSERT INTO decision(id, task_id, question, status, answer, answered_by, created_at, closed_at) VALUES
 		(1, 1, 'Proceed?', 'answered', 'Yes', 'operator', '2026-10-01T00:06:00Z', '2026-10-01T00:07:00Z'),
 		(2, 2, 'Later?', 'open', '', '', '2026-10-01T00:08:00Z', '')`)
@@ -328,6 +329,9 @@ func TestFleetExportWritesEveryRecordType(t *testing.T) {
 		}
 	}
 	checkExportRefs(t, out, records)
+	if a := records["attempts"]; a[0]["reader"] != false || a[2]["reader"] != true || a[2]["branch"] != "" {
+		t.Fatalf("attempts = %v", a)
+	}
 
 	firstTask := records["tasks"][0]
 	if firstTask["ref"] != "t1" || firstTask["title"] != "First task" || firstTask["goal"] != "make the export real" || firstTask["finished_at"] != "" {

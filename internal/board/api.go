@@ -2516,7 +2516,7 @@ func (b *Board) apiReportData(ctx context.Context, id int64) (APIReportDetail, e
 		return APIReportDetail{}, err
 	}
 	out := APIReportDetail{Report: apiReport(r), Task: apiTask(t), Delivered: []APIDeliverable{}}
-	for _, d := range b.linked(Deliverables(r.Body)) {
+	for _, d := range b.linked(reportDeliverables(r)) {
 		out.Delivered = append(out.Delivered, apiDeliverable(d))
 	}
 	return out, nil

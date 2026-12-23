@@ -505,6 +505,19 @@ func TestDoneDeliveryGuardReadsTheNewestReportOnly(t *testing.T) {
 	if _, err := s.Transition(ctx, newNamed.ID, StatusDone); !errors.Is(err, ErrConflict) {
 		t.Fatalf("newest report named a path: %v", err)
 	}
+	if _, err := s.CreateFleet(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	readOnly := mk()
+	readerReport(t, s, readOnly.ID, "Delivered: /a/reports/read.md")
+	if _, err := s.Transition(ctx, readOnly.ID, StatusDone); err != nil {
+		t.Fatalf("a reader named a path: %v", err)
+	}
+	covered := mk("/a/reports/worker.md")
+	readerReport(t, s, covered.ID, "> No files.")
+	if _, err := s.Transition(ctx, covered.ID, StatusDone); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a reader's report after a named path: %v", err)
+	}
 }
 
 func TestDoneDeliveryGuardOrderAndScope(t *testing.T) {

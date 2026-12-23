@@ -140,8 +140,20 @@ func (p prFixture) suite(status, conclusion string) {
 
 func (p prFixture) attempt(task int64, continues int64) state.Attempt {
 	p.t.Helper()
-	ctx := context.Background()
-	a, err := p.st.AddAttempt(ctx, state.AttemptSpec{TaskID: task, Continues: continues, Harness: "claude", Model: "sonnet", Effort: "low", Argv: []string{"/bin/claude", "x"}}, "/w")
+	return p.running(context.Background(), state.AttemptSpec{TaskID: task, Continues: continues})
+}
+
+func (p prFixture) reader(body string) {
+	p.t.Helper()
+	p.h.ok("task", "add", "app", "Read it")
+	p.h.ok("task", "start", "t3")
+	p.stored(p.running(context.Background(), state.AttemptSpec{TaskID: 3, Reader: true}), body)
+}
+
+func (p prFixture) running(ctx context.Context, spec state.AttemptSpec) state.Attempt {
+	p.t.Helper()
+	spec.Harness, spec.Model, spec.Effort, spec.Argv = "claude", "sonnet", "low", []string{"/bin/claude", "x"}
+	a, err := p.st.AddAttempt(ctx, spec, "/w")
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -242,6 +254,13 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 			p.pullFrom("pull", "other", "main")
 		}},
 		{name: "no review", setup: func(prFixture) {}, rule: "review", want: "no report has a `Review:` line"},
+		{name: "clean line of a reader", setup: func(p prFixture) { p.reader(cleanA + "\n> " + cleanA) }, rule: "review", want: "no report has a `Review:` line"},
+		{name: "findings of a reader hold nothing", setup: with(func(p prFixture) { reviewedClean(p); p.reader(findingsA + "\n> " + findingsA) }), want: "by a2 of t2"},
+		{name: "delivery of a reader names no author", setup: with(func(p prFixture) {
+			p.pullFrom("pull", "other", "main")
+			reviewedClean(p)
+			p.reader("> Delivered: " + ghPR)
+		}), rule: "review", want: "no attempt is known as the author"},
 		{name: "newer findings", setup: with(func(p prFixture) { p.report(p.review, "done", findingsA) }), rule: "review", want: "does not say clean"},
 		{name: "clean line in a progress report", setup: func(p prFixture) { p.report(p.review, "progress", cleanA) }, rule: "review", want: "counts from a done report"},
 		{name: "incomplete line stored before the rule", setup: with(func(p prFixture) {
