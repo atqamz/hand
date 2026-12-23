@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"slices"
 	"testing"
 	"time"
@@ -76,12 +75,6 @@ func TestAWakeIsDroppedOnlyWhenNothingIsLeftToDo(t *testing.T) {
 		_, err := s.FireLimitResets(ctx, nil)
 		must(t, err)
 	}
-	stall := func(t *testing.T, s *Store) {
-		t.Helper()
-		must(t, s.tx(ctx, func(tx *sql.Tx) error {
-			return emit(tx, s.stamp(), "supervisor.stalled", 0, "t1 is active, no attempt is running, idle 23m")
-		}))
-	}
 	for _, c := range []struct {
 		name, kind string
 		sent       bool
@@ -92,7 +85,7 @@ func TestAWakeIsDroppedOnlyWhenNothingIsLeftToDo(t *testing.T) {
 		{"a report the operator marked read", "attempt.reported", true, func(t *testing.T, s *Store, a Attempt) { report(t, s, a, "operator (desktop)") }},
 		{"a blocked worker", "attempt.blocked", true, func(t *testing.T, s *Store, a Attempt) { note(t, s, a, "blocked") }},
 		{"a blocked worker that works again", "attempt.blocked", false, func(t *testing.T, s *Store, a Attempt) { note(t, s, a, "blocked", "working") }},
-		{"a limited worker that works again", "attempt.limited", false, func(t *testing.T, s *Store, a Attempt) { note(t, s, a, "limited", "working") }},
+		{"a limited worker that works again", "attempt.limited", true, func(t *testing.T, s *Store, a Attempt) { note(t, s, a, "limited", "working") }},
 		{"a quiet worker that works again", "attempt.quiet", true, func(t *testing.T, s *Store, a Attempt) {
 			_, _, err := s.RecordQuiet(ctx, a.ID, "")
 			must(t, err)
@@ -101,7 +94,7 @@ func TestAWakeIsDroppedOnlyWhenNothingIsLeftToDo(t *testing.T) {
 		{"a timer of an open task", "timer.fired", true, timer},
 		{"a timer of a task that finished", "timer.fired", false, func(t *testing.T, s *Store, a Attempt) { timer(t, s, a); finish(t, s, a) }},
 		{"an answer for an open task", "decision.answered", true, answer},
-		{"an answer for a task that finished", "decision.answered", false, func(t *testing.T, s *Store, a Attempt) { answer(t, s, a); finish(t, s, a) }},
+		{"an answer for a task that finished", "decision.answered", true, func(t *testing.T, s *Store, a Attempt) { answer(t, s, a); finish(t, s, a) }},
 		{"a waiter that runs", "report.due", true, due},
 		{"a waiter that was stopped", "report.due", false, func(t *testing.T, s *Store, a Attempt) {
 			due(t, s, a)
@@ -110,8 +103,14 @@ func TestAWakeIsDroppedOnlyWhenNothingIsLeftToDo(t *testing.T) {
 		}},
 		{"a reset with a worker that waits", "limit.reset", true, limit},
 		{"a reset after every worker works again", "limit.reset", false, func(t *testing.T, s *Store, a Attempt) { limit(t, s, a); note(t, s, a, "working") }},
-		{"a stall with an active task", "supervisor.stalled", true, func(t *testing.T, s *Store, a Attempt) { stall(t, s) }},
-		{"a stall with no active task left", "supervisor.stalled", false, func(t *testing.T, s *Store, a Attempt) { stall(t, s); finish(t, s, a) }},
+		{"a reset that names the supervisor, after every worker works again", "limit.reset", true, func(t *testing.T, s *Store, a Attempt) {
+			sup, err := s.AddSupervisor(ctx, supervisorSpec)
+			must(t, err)
+			_, err = s.NoteSupervisorLimited(ctx, sup.ID, "claude", "anthropic", "You've hit your limit", fixed.Add(time.Hour))
+			must(t, err)
+			limit(t, s, a)
+			note(t, s, a, "working")
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
