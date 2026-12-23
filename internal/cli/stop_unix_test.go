@@ -6,14 +6,56 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/cli"
+	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/update"
 )
+
+func TestTheWrappersVersionCallDiesWithTheWorkersGroup(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.ok("init")
+	if err := os.MkdirAll(h.worktree("t1-a1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	claude, pidFile := filepath.Join(bin, "claude"), filepath.Join(bin, "pid")
+	if err := fakebin.WriteExecutable(claude, []byte("#!/bin/sh\necho $$ >'"+pidFile+"'\nexec sleep 300\n")); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := exec.Command(os.Args[0], "attempt", "_exec", "--root", h.vars["SECONDHAND_HOME"], "--dir", filepath.Join(h.home, "scratch", "t1-a1"), "--claude-skip-bypass-warning", "--", claude, "prompt")
+	wrapper.Env = environment(os.Environ(), "HAND_TEST_AS_HAND=1", "SECONDHAND_HOME="+h.vars["SECONDHAND_HOME"])
+	proc.NewGroup(wrapper)
+	if err := wrapper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := sync.OnceFunc(func() {
+		killGroup(wrapper)
+		_ = wrapper.Wait()
+	})
+	t.Cleanup(stop)
+	var version int
+	eventually(t, func() bool {
+		b, _ := os.ReadFile(pidFile)
+		version, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		return version > 0
+	})
+	t.Cleanup(func() {
+		if t.Failed() {
+			reapPID(version)
+		}
+	})
+	stop()
+	eventually(t, func() bool { return !alive(version) })
+}
 
 func fakeProcess(t *testing.T, script, pidFile string) (int, string) {
 	t.Helper()
