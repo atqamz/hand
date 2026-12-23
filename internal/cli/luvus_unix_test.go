@@ -35,7 +35,7 @@ func TestTheServerStartsFromThePin(t *testing.T) {
 	h.vars["PI_NOTIFICATIONS"] = "off"
 	pinned := pinnedPath(t, h.ok("luvus", "pin"))
 	id := regexp.MustCompile(`\((f[0-9a-f]{12})\)`).FindStringSubmatch(h.ok("orient"))[1]
-	h.run("attempt", "list")
+	h.run("attempt", "read", "a1")
 	got, _ := os.ReadFile(calls)
 	if !strings.Contains(string(got), pinned+" --session secondhand-"+id+" server start") || strings.Contains(string(got), filepath.Join(bin, "luvus")) {
 		t.Fatalf("calls = %q", got)

@@ -413,7 +413,7 @@ func TestParseServedCommandsAcceptFlagsAndDoubleDash(t *testing.T) {
 			after: func(*harness) []string {
 				return []string{"attempt", "show", "a1"}
 			},
-			wantCode: 2, wantText: "luvus not found on PATH",
+			wantCode: 3, wantText: "attempt a1",
 		},
 		{
 			name:  "attempt send trailing flag",

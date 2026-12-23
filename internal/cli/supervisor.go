@@ -948,7 +948,7 @@ func cmdSupervisorShow(r *runner, args []string) error {
 	if _, err := parse(flags("supervisor show"), args, 0); err != nil {
 		return err
 	}
-	return r.withSupervisor(func(ctx context.Context, st *state.Store, c luvus.Client, _ luvus.Capabilities) error {
+	return r.withView(func(ctx context.Context, st *state.Store, c luvus.Client, unknown string) error {
 		sup, ok, err := st.LatestSupervisor(ctx)
 		if err != nil {
 			return err
@@ -984,6 +984,9 @@ func cmdSupervisorShow(r *runner, args []string) error {
 			d.Field("model_note", note)
 		}
 		d.Field("status", sup.Status)
+		if unknown != "" {
+			d.Field("live", unknown)
+		}
 		if sup.Reason != "" {
 			d.Field("reason", sup.Reason)
 		}
@@ -993,7 +996,7 @@ func cmdSupervisorShow(r *runner, args []string) error {
 		} else if ok {
 			d.Field("fresh", fresh)
 		}
-		if sup.Status == state.AttemptRunning {
+		if unknown == "" && sup.Status == state.AttemptRunning {
 			ag, err := c.Explain(ctx, sup.PaneID)
 			if err != nil {
 				return runtimeErr(err)
