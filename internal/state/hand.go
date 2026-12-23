@@ -22,9 +22,17 @@ const handEnded = `SELECT 1 FROM event
 		WHERE kind IN ('attempt.sent', 'order.failed') AND task_id = CAST(substr(r.next, 7) AS INTEGER)
 		AND (detail LIKE 'a%: r' || r.id || ', %' OR detail LIKE 'a%: send r' || r.id || ': %')`
 
+const wasHanded = `SELECT 1 FROM event
+		WHERE task_id = r.task_id AND kind = 'attempt.reported' AND rule = 'handed' AND detail LIKE 'a%: r' || r.id || ' %'`
+
 const pendingHandQuery = `SELECT CAST(substr(r.next, 7) AS INTEGER) FROM report r WHERE r.id = ?
-	AND EXISTS (SELECT 1 FROM event WHERE task_id = r.task_id AND kind = 'attempt.reported' AND rule = 'handed' AND detail LIKE 'a%: r' || r.id || ' %')
+	AND EXISTS (` + wasHanded + `)
 	AND NOT EXISTS (` + handEnded + `)`
+
+const undeliveredQuery = `SELECT count(*) FROM report r WHERE r.id = ?
+	AND EXISTS (` + wasHanded + `)
+	AND NOT EXISTS (SELECT 1 FROM event
+		WHERE kind = 'attempt.sent' AND task_id = CAST(substr(r.next, 7) AS INTEGER) AND detail LIKE 'a%: r' || r.id || ', %')`
 
 const pendingHandsQuery = `SELECT e.seq, r.id, r.task_id, CAST(substr(r.next, 7) AS INTEGER), r.created_at,
 	COALESCE((SELECT CAST(substr(h.detail, instr(h.detail, ' to a') + 5) AS INTEGER) FROM event h
@@ -118,6 +126,12 @@ func (s *Store) HandNote(ctx context.Context, reportID int64) (string, error) {
 		return "", err
 	}
 	return ", to be sent to " + TaskRef(task), nil
+}
+
+func (s *Store) Undelivered(ctx context.Context, reportID int64) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, undeliveredQuery, reportID).Scan(&n)
+	return n > 0, err
 }
 
 func (s *Store) UnansweredHand(ctx context.Context, attemptID int64) (time.Time, error) {

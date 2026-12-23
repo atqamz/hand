@@ -29,6 +29,10 @@ func verdicts(body string) []verdict {
 
 func HasVerdict(body string) bool { return len(verdictLines(body)) > 0 }
 
+func HasFindings(body string) bool {
+	return slices.ContainsFunc(verdicts(body), func(v verdict) bool { return !v.clean })
+}
+
 func deliveredBoth(authors map[int64]bool, ref forge.Ref) string {
 	var tasks []string
 	for _, t := range slices.Sorted(maps.Keys(authors)) {
@@ -99,9 +103,6 @@ func Findings(report state.Report, author int64, about func(number string) ([]st
 func Fix(author state.Report, review int64, reviews []state.Report, about func(number string) ([]state.Report, error), open func(task int64) (bool, error)) (state.Report, forge.Ref, string, error) {
 	fail := func(why string, err error) (state.Report, forge.Ref, string, error) {
 		return state.Report{}, forge.Ref{}, why, err
-	}
-	if len(verdictLines(author.Body)) > 0 {
-		return fail("this report has a `Review:` line, and a verdict goes to the supervisor", nil)
 	}
 	for _, r := range slices.Backward(reviews) {
 		if r.Reader || r.AttemptID == 0 {

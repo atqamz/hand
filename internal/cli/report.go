@@ -240,6 +240,8 @@ func cmdReportAdd(r *runner, args []string) error {
 	d.Field("status", rep.Status)
 	nextFields(&d, rep)
 	switch {
+	case *status == state.ReportProgress && state.NextTaskID(*next) != 0 && gate.HasFindings(body):
+		d.Field("direct", "no: only a done report is sent")
 	case target == 0:
 	case why == "":
 		d.Field("direct", "yes: Hand sends this report to "+state.AttemptRef(to.ID)+" and does not wake the supervisor for it")

@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -198,6 +199,7 @@ func TestFindingsThatStayWithTheSupervisor(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		verdict string
+		status  string
 		earlier int
 		next    []string
 		stopped bool
@@ -208,6 +210,7 @@ func TestFindingsThatStayWithTheSupervisor(t *testing.T) {
 		{name: "next supervisor", verdict: "findings", next: []string{"--next", "supervisor"}, wake: `a2: r2 done"`},
 		{name: "clean that names the author", verdict: "clean", next: []string{"--next", "task:t1"}, direct: "no: a `clean` verdict goes to the supervisor", wake: `a2: r2 done"`},
 		{name: "the author ended", verdict: "findings", next: []string{"--next", "task:t1"}, stopped: true, direct: "no: a1 is stopped", wake: `a2: r2 done"`},
+		{name: "a progress report", verdict: "findings", status: "progress", next: []string{"--next", "task:t1"}, direct: "no: only a done report is sent"},
 		{name: "the third round", verdict: "findings", earlier: 2, next: []string{"--next", "task:t1"}, direct: "no: round 3, not sent", wake: `a2: r4 done, round 3, not sent"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -219,12 +222,16 @@ func TestFindingsThatStayWithTheSupervisor(t *testing.T) {
 			if tc.stopped {
 				fx.h.ok("attempt", "stop", "a1")
 			}
-			out := fx.h.ok(append([]string{"report", "add", "--attempt", "a2", "--status", "done", "--text", reviewLine(tc.verdict)}, tc.next...)...)
+			out := fx.h.ok(append([]string{"report", "add", "--attempt", "a2", "--status", cmp.Or(tc.status, "done"), "--text", reviewLine(tc.verdict)}, tc.next...)...)
 			if tc.direct == "" && strings.Contains(out, "direct:") {
 				t.Fatalf("report add: %s", out)
 			}
 			has(t, "report add", out, tc.direct)
-			has(t, "wake", wakeLines(fx, after), tc.wake)
+			wakes := wakeLines(fx, after)
+			has(t, "wake", wakes, tc.wake)
+			if tc.wake == "" && strings.Contains(wakes, "a2: r2") {
+				t.Fatalf("wake = %s", wakes)
+			}
 			if pending, err := st.PendingHands(context.Background(), 0); err != nil || len(pending) != 0 {
 				t.Fatalf("pending = %+v, %v", pending, err)
 			}
@@ -406,6 +413,64 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestFixReportOnFindingsTheAuthorMayNotHaveWakesTheSupervisor(t *testing.T) {
+	deliver := func(fx *attemptFixture) {
+		fx.rt.set(func(rt *fakeRuntime) {
+			rt.status = "idle"
+			rt.onPrompt = func() { rt.status = "working" }
+		})
+	}
+	for _, tc := range []struct {
+		name     string
+		findings func(*testing.T, *attemptFixture, *state.Store)
+		report   string
+		want     string
+		typed    int
+	}{
+		{"the first findings wait", func(_ *testing.T, fx *attemptFixture, _ *state.Store) { reportFindings(fx) }, "r3", "no: r2 may not have reached t1", 1},
+		{"the second findings wait", func(t *testing.T, fx *attemptFixture, st *state.Store) {
+			deliver(fx)
+			reportFindings(fx)
+			eventually(t, func() bool { return lastDetail(t, st, "attempt.sent") != "" })
+			reportFindings(fx)
+		}, "r4", "no: r3 may not have reached t1", 2},
+		{"the findings may have arrived", func(t *testing.T, fx *attemptFixture, st *state.Store) {
+			fx.rt.srv.Handle("agent.prompt", func(json.RawMessage) (any, error) { return nil, fakeuhp.Drop })
+			deliver(fx)
+			reportFindings(fx)
+			eventually(t, func() bool { return lastDetail(t, st, "order.failed") != "" })
+		}, "r3", "no: r2 may not have reached t1", 1},
+		{"the findings were not sent", func(t *testing.T, fx *attemptFixture, st *state.Store) {
+			reportFindings(fx)
+			fx.h.advance(11 * time.Minute)
+			eventually(t, func() bool { return lastDetail(t, st, "order.failed") != "" })
+		}, "r3", "no: r2 may not have reached t1", 0},
+		{"the findings arrived", func(t *testing.T, fx *attemptFixture, st *state.Store) {
+			deliver(fx)
+			reportFindings(fx)
+			eventually(t, func() bool { return lastDetail(t, st, "attempt.sent") != "" })
+		}, "r3", "yes: Hand sends this report to a2", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx, st, after := authoredFixture(t)
+			startWatch(t, fx, "--every", "20ms")
+			tc.findings(t, fx, st)
+			has(t, "report add", answerFindings(fx), tc.want)
+			deliver(fx)
+			eventually(t, func() bool {
+				pending, err := st.PendingHands(context.Background(), 0)
+				return err == nil && len(pending) == 0
+			})
+			if got := len(fx.rt.srv.Calls("agent.prompt")); got != tc.typed {
+				t.Fatalf("typed %d messages, want %d", got, tc.typed)
+			}
+			if woken := strings.Contains(wakeLines(fx, after), "a1: "+tc.report+" done"); woken == strings.HasPrefix(tc.want, "yes") {
+				t.Fatalf("supervisor woken for %s = %v", tc.report, woken)
+			}
+		})
 	}
 }
 

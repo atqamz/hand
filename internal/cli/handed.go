@@ -70,6 +70,12 @@ func handPlan(ctx context.Context, st *state.Store, report state.Report, to int6
 		return nil, 0, "", err
 	}
 	findings, pr, why, err := gate.Fix(report, to, reviews, about, open)
+	if err == nil && why == "" {
+		var missed bool
+		if missed, err = st.Undelivered(ctx, findings.ID); missed {
+			why = state.ReportRef(findings.ID) + " may not have reached " + state.TaskRef(report.TaskID)
+		}
+	}
 	return func(exe, home string) string { return fixMessage(exe, home, report, findings, pr) }, 0, why, err
 }
 
