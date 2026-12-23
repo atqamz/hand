@@ -494,7 +494,7 @@ func (a *App) workerKeyButtons(c *ui.Context, p palette, need Need) {
 
 const (
 	overflowIcon = "gear"
-	overflowTip  = "Refresh, models, notifications"
+	overflowTip  = "Refresh, models, notifications, shortcuts"
 )
 
 func (a *App) overflow(c *ui.Context, k kit.Colors, sup *Supervisor) {
@@ -524,6 +524,9 @@ func (a *App) overflow(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		}
 		if a.notifyNote != "" {
 			m.Item(a.notifyNote).Disabled(true)
+		}
+		if m.Item("Keyboard shortcuts").Chosen() {
+			a.keysOpen = true
 		}
 	})
 }

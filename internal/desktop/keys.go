@@ -38,7 +38,8 @@ const (
 )
 
 var (
-	keyHelp      = shortcut{Group: groupAnywhere, Does: "Show this list", Chords: []chord{{ui.Shift, ui.KeySlash}}}
+	keyHelp = shortcut{Group: groupAnywhere, Does: "Show this list", Chords: []chord{{0, ui.KeyF1}, {ui.Shift, ui.KeySlash}},
+		AppleOnly: []chord{{ui.Shift, ui.KeySlash}}}
 	keyCommand   = shortcut{Group: groupAnywhere, Does: "Go to a ref, a title or a document", Chords: []chord{{ui.Cmd, ui.KeyK}}}
 	keyZoomIn    = shortcut{Group: groupAnywhere, Does: "Zoom in", Chords: []chord{{ui.Ctrl, ui.KeyEqual}, {ui.Ctrl | ui.Shift, ui.KeyEqual}}}
 	keyZoomOut   = shortcut{Group: groupAnywhere, Does: "Zoom out", Chords: []chord{{ui.Ctrl, ui.KeyMinus}}}
@@ -80,7 +81,8 @@ var (
 	keyTicketRead = shortcut{Group: groupTickets, Does: "Mark the focused report read", Chords: []chord{{0, ui.KeyA}}}
 	keyTicketOpen = shortcut{Group: groupTickets, Does: "Open or close the focused ticket", Chords: []chord{{0, ui.KeyEnter}}}
 
-	keyHelpClose = shortcut{Group: groupHelp, Does: "Close this list", Chords: []chord{{ui.Shift, ui.KeySlash}, {0, ui.KeyEscape}}}
+	keyHelpClose = shortcut{Group: groupHelp, Does: "Close this list", Chords: []chord{{0, ui.KeyF1}, {ui.Shift, ui.KeySlash}, {0, ui.KeyEscape}},
+		AppleOnly: []chord{{ui.Shift, ui.KeySlash}}}
 )
 
 var shortcuts = []shortcut{
@@ -152,7 +154,7 @@ func (s shortcut) on(e ui.Element, fn func()) ui.Element {
 }
 
 var keyNames = map[ui.Key]string{
-	ui.KeyEscape: "Esc", ui.KeyEnter: "Enter", ui.KeySlash: "/", ui.KeyEqual: "=", ui.KeyMinus: "-",
+	ui.KeyEscape: "Esc", ui.KeyF1: "F1", ui.KeyEnter: "Enter", ui.KeySlash: "/", ui.KeyEqual: "=", ui.KeyMinus: "-",
 	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
 }
 

@@ -53,6 +53,15 @@ func TestQuestionMarkAlsoClosesTheSheetAndASecondOneReopensIt(t *testing.T) {
 	mustNotText(t, tt, sheetTitle)
 	pressHelp(tt)
 	mustText(t, tt, sheetTitle)
+	for _, want := range []bool{false, true, false} {
+		tt.Key(0, ui.KeyF1)
+		tt.Frame()
+		if tt.HasText(sheetTitle) != want {
+			t.Fatalf("after F1 the sheet is open: %v, want %v", !want, want)
+		}
+	}
+	menu(t, tt, "Keyboard shortcuts")
+	mustText(t, tt, sheetTitle, "Show this list")
 }
 
 func TestQuestionMarkTypedIntoATextFieldDoesNotOpenTheSheet(t *testing.T) {
@@ -369,11 +378,14 @@ func TestACtrlAndASuperTwinSplitByPlatformAndPlainChordsStay(t *testing.T) {
 	}
 }
 
-func TestTheHelpRowShowsALiteralQuestionMark(t *testing.T) {
+func TestTheHelpRowNamesF1AndTheQuestionMarkOnAMacOnly(t *testing.T) {
 	for _, row := range desktop.ShortcutRows() {
 		if row.Does == "Show this list" {
-			if len(row.Caps) != 1 || len(row.Caps[0]) != 1 || row.Caps[0][0] != "?" {
-				t.Fatalf("the help row shows %q, want a single ? key", row.Caps)
+			if got, want := fmt.Sprint(row.Caps), "[[F1]]"; got != want {
+				t.Errorf("not Apple, the help row shows %s, want %s", got, want)
+			}
+			if got, want := fmt.Sprint(row.AppleCaps), "[[F1] [?]]"; got != want {
+				t.Errorf("Apple, the help row shows %s, want %s", got, want)
 			}
 			return
 		}
