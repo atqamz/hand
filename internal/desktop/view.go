@@ -892,6 +892,9 @@ func (a *App) markdownOf(c *ui.Context, linked string, theme *markdown.Theme) {
 	a.md.ShareSelection = true
 	a.md.OnLink = func(dest string) {
 		if a.Screen == DocScreen {
+			if a.openPictureLink(dest) {
+				return
+			}
 			if rel, ok := a.docLink(dest); ok {
 				a.OpenDoc(rel)
 				return

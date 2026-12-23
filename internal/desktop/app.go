@@ -196,6 +196,12 @@ type App struct {
 	shotGen   int
 	picSeq    int
 
+	docPics      map[string]*docPicture
+	docPicBusy   bool
+	docPicGen    int
+	docShownFrom string
+	docShown     string
+
 	Draft     string
 	TaskQuery string
 	DraftDir  string
