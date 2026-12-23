@@ -128,7 +128,7 @@ func claudeSlim(line []byte) []byte {
 				}
 			}
 			next := i + 1
-			for next < len(line) && (line[next] == ' ' || line[next] == '\t') {
+			for next < len(line) && (line[next] == ' ' || line[next] == '\t' || line[next] == '\r') {
 				next++
 			}
 			if next < len(line) && line[next] == ':' {

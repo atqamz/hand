@@ -273,8 +273,10 @@ func (r *runner) warmFleet(ctx context.Context, root, id string, transcripts *tr
 	if err != nil {
 		return
 	}
-	w := &runner{env: r.env, home: home, root: root, generation: r.generation}
-	st, err := w.store()
+	if err := r.pinRefusal(home); err != nil {
+		return
+	}
+	st, err := state.Open(filepath.Join(home, "hand.db"), r.env.Now)
 	if err != nil {
 		return
 	}

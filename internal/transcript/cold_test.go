@@ -140,6 +140,7 @@ func FuzzClaudeSlimKeepsWhatIsRead(f *testing.F) {
 	f.Add(`{"type":"assistant","message":{"id":"m","content":[{"type":"thinking","thinking":"`+long+`","signature":"`+long+`"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command" : "`+long+`","description":"`+long+`"}}],"usage":{"input_tokens":1}}}`, uint(3000))
 	f.Add(`{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"`+long+`","stdout":"`+long+`"}}`, uint(100))
 	f.Add(`{"type":"user","message":{"Content":[{"te\u0078t":"`+long+`"}]}}`, uint(1))
+	f.Add(`{"type":"user","message":{"content"`+"\r"+`:"`+long+`"}}`, uint(1))
 	f.Fuzz(func(t *testing.T, line string, cut uint) {
 		var full, slim any
 		if json.Unmarshal([]byte(line), &full) != nil {

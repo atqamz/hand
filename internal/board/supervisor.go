@@ -650,10 +650,10 @@ func refAt(sups []state.Supervisor, at string) string {
 }
 
 func Warm(ctx context.Context, st *state.Store, o Options) {
-	_, _, _, _ = (&Board{st: st, o: o}).sessions(ctx)
+	_, _, _, _ = (&Board{st: st, o: o}).sessions(ctx, true)
 }
 
-func (b *Board) sessions(ctx context.Context) ([]transcript.Entry, string, []state.Supervisor, error) {
+func (b *Board) sessions(ctx context.Context, ahead bool) ([]transcript.Entry, string, []state.Supervisor, error) {
 	sups, err := b.st.Supervisors(ctx)
 	if err != nil || len(sups) == 0 {
 		return nil, "No supervisor", nil, err
@@ -665,6 +665,7 @@ func (b *Board) sessions(ctx context.Context) ([]transcript.Entry, string, []sta
 		return nil, "No supervisor", sups, nil
 	}
 	latest := started[len(started)-1]
+	isLatest := func(s state.Supervisor) bool { return s.Session == latest.Session && s.Harness == latest.Harness }
 	var reads []state.Supervisor
 	seen := map[string]bool{}
 	for _, s := range started {
@@ -673,6 +674,9 @@ func (b *Board) sessions(ctx context.Context) ([]transcript.Entry, string, []sta
 			continue
 		}
 		seen[key] = true
+		if ahead && s.Harness == "opencode" && !isLatest(s) {
+			continue
+		}
 		reads = append(reads, s)
 	}
 	conversations := make([][]transcript.Entry, len(reads))
@@ -680,19 +684,24 @@ func (b *Board) sessions(ctx context.Context) ([]transcript.Entry, string, []sta
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 8)
 	for i, s := range reads {
-		wg.Add(1)
 		slots <- struct{}{}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
 		go func() {
 			defer func() { <-slots; wg.Done() }()
-			isLatest := s.Session == latest.Session && s.Harness == latest.Harness
-			conversations[i], notes[i] = b.conversation(ctx, s, true, !isLatest)
+			conversations[i], notes[i] = b.conversation(ctx, s, true, !isLatest(s))
 		}()
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, "", nil, err
+	}
 	var all []transcript.Entry
 	note := ""
 	for i, s := range reads {
-		if s.Session == latest.Session && s.Harness == latest.Harness {
+		if isLatest(s) {
 			note = notes[i]
 		}
 		all = append(all, conversations[i]...)
