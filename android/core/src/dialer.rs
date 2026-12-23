@@ -99,6 +99,7 @@ struct Inner {
     notice: StdMutex<Notice>,
     streams: Arc<Semaphore>,
     generation: AtomicU64,
+    failed_dials: AtomicU64,
     lost: AtomicU32,
     board_unreachable: AtomicU32,
     #[cfg(test)]
@@ -134,6 +135,7 @@ impl Dialer {
                 notice: StdMutex::new(Notice::None),
                 streams: Arc::new(Semaphore::new(STREAMS_PER_CONNECTION)),
                 generation: AtomicU64::new(0),
+                failed_dials: AtomicU64::new(0),
                 lost: AtomicU32::new(0),
                 board_unreachable: AtomicU32::new(0),
                 #[cfg(test)]
@@ -367,13 +369,23 @@ impl Dialer {
         }
     }
 
+    async fn share_failure(&self, target: &EndpointAddr) {
+        if self.target().await.as_ref() == Some(target) {
+            self.inner.failed_dials.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
     async fn connect(&self) -> Result<Connection, OpenError> {
         if let Some(connection) = self.live().await {
             return Ok(connection);
         }
+        let failed = self.inner.failed_dials.load(Ordering::SeqCst);
         let _dial = self.inner.dial.lock().await;
         if let Some(connection) = self.live().await {
             return Ok(connection);
+        }
+        if self.inner.failed_dials.load(Ordering::SeqCst) != failed {
+            return Err(OpenError::Unreachable);
         }
         loop {
             if self.is_down() {
@@ -406,6 +418,7 @@ impl Dialer {
                     }
                     let lost = self.inner.lost.fetch_add(1, Ordering::Relaxed) + 1;
                     if lost >= LOST_TRIES {
+                        self.share_failure(&target).await;
                         self.set_notice(Notice::Lost);
                         self.inner.lost.store(0, Ordering::Relaxed);
                         return Err(OpenError::Lost);
@@ -415,6 +428,7 @@ impl Dialer {
                     self.inner.wait_retry().await;
                 }
                 Err(_) => {
+                    self.share_failure(&target).await;
                     self.set_notice(Notice::Unreachable);
                     return Err(OpenError::Unreachable);
                 }
@@ -856,5 +870,30 @@ mod tests {
             assert!(parse_target(bad, None).is_err(), "{bad}");
         }
         assert!(parse_target(id, Some("not a relay")).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dials_that_wait_for_a_failing_dial_share_its_failure() {
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let absent =
+            EndpointAddr::new(local().await.id()).with_ip_addr(silent.local_addr().unwrap());
+        let dialer = Dialer::new(local().await, Some(absent));
+        let started = tokio::time::Instant::now();
+
+        let (first, second, third) = tokio::join!(
+            dialer.connection(),
+            dialer.connection(),
+            dialer.connection()
+        );
+
+        assert_eq!(first.err(), Some(OpenError::Unreachable));
+        assert_eq!(second.err(), Some(OpenError::Unreachable));
+        assert_eq!(third.err(), Some(OpenError::Unreachable));
+        assert!(started.elapsed() < HANDSHAKE_DEADLINE * 3 / 2);
+        assert_eq!(
+            dialer.connection().await.err(),
+            Some(OpenError::Unreachable)
+        );
+        assert!(started.elapsed() >= HANDSHAKE_DEADLINE * 2);
     }
 }

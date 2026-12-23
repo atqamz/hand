@@ -369,45 +369,54 @@ class FleetsModel(
         band = UNSAVED.takeIf { unsaved }
       )
     }
+    coroutineScope { hosts.forEach { host -> launch { group(host, order, known, now) } } }
+  }
+
+  private suspend fun group(
+    host: PairedHost,
+    order: List<String>,
+    known: Map<String, FleetRow>,
+    now: String
+  ) {
+    val before = host.fleets.map { known[it.id] ?: FleetRow(it.id, it.name.ifBlank { it.id }) }
+    val rows = before.toMutableList()
+    val failures = arrayOfNulls<BoardError>(rows.size)
+    fun failure() = failures.firstNotNullOfOrNull { it }
+    fun failed() =
+      failure()?.let {
+        val since =
+          if (it in UNREACHABLE) downSince.getOrPut(host.endpoint) { now } else null
+        band(it, host.name, since)
+      }
+    fun land(band: (HostGroup?) -> Band?) =
+      mutableState.update { state ->
+        val held = state.hosts.associateBy(HostGroup::endpoint)
+        val group =
+          HostGroup(host.endpoint, host.id, host.name, rows.toList(), band(held[host.endpoint]))
+        val landed = held + (host.endpoint to group)
+        state.copy(hosts = order.mapNotNull(landed::get), loaded = true)
+      }
     coroutineScope {
-      hosts.forEach { host ->
+      before.forEachIndexed { index, row ->
         launch {
-          val group = group(host, known, now)
-          mutableState.update { state ->
-            val landed = state.hosts.associateBy(HostGroup::endpoint) + (group.endpoint to group)
-            state.copy(hosts = order.mapNotNull(landed::get), loaded = true)
+          try {
+            rows[index] = fetch(row.id, row, now)
+          } catch (error: BoardError) {
+            when (error) {
+              BoardError.Unpaired -> {
+                clients.remove(row.id)
+                rows[index] = row.copy(paired = false)
+              }
+              in HOST_LEVEL -> failures[index] = error
+              else -> rows[index] = row.copy(unreadable = true)
+            }
           }
+          land { failed() ?: it?.band }
         }
       }
     }
-  }
-
-  private suspend fun group(host: PairedHost, known: Map<String, FleetRow>, now: String): HostGroup {
-    var failure: BoardError? = null
-    val rows =
-      host.fleets.map { fleet ->
-        val before = known[fleet.id] ?: FleetRow(fleet.id, fleet.name.ifBlank { fleet.id })
-        if (failure != null) return@map before
-        try {
-          fetch(fleet.id, before, now)
-        } catch (error: BoardError) {
-          when (error) {
-            BoardError.Unpaired -> {
-              clients.remove(fleet.id)
-              before.copy(paired = false)
-            }
-            in HOST_LEVEL -> {
-              failure = error
-              before
-            }
-            else -> before.copy(unreadable = true)
-          }
-        }
-      }
-    val since =
-      if (failure in UNREACHABLE) downSince.getOrPut(host.endpoint) { now }
-      else downSince.remove(host.endpoint)
-    return HostGroup(host.endpoint, host.id, host.name, rows, failure?.let { band(it, host.name, since) })
+    if (failure() !in UNREACHABLE) downSince.remove(host.endpoint)
+    land { failed() }
   }
 
   private suspend fun fetch(id: String, before: FleetRow, now: String): FleetRow {

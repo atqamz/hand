@@ -11,6 +11,7 @@ use std::time::Duration;
 use iroh::SecretKey;
 use iroh::address_lookup::{DnsAddressLookup, PkarrResolver};
 use iroh::endpoint::{Builder, Endpoint, PortmapperConfig, QuicTransportConfig, VarInt, presets};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
@@ -86,7 +87,7 @@ pub struct Companion {
     dialers: Dialers,
     pairing: std::sync::Arc<StdMutex<Pairing>>,
     store: std::sync::Arc<StdMutex<()>>,
-    network_changes: Arc<AtomicU64>,
+    network_changes: watch::Sender<u64>,
     binding: Arc<Binding>,
     duty: Arc<Duty>,
     #[cfg(test)]
@@ -144,7 +145,7 @@ impl Companion {
             dialers: Dialers::new(endpoint),
             pairing: std::sync::Arc::new(StdMutex::new(Pairing::default())),
             store: std::sync::Arc::new(StdMutex::new(())),
-            network_changes: Arc::new(AtomicU64::new(0)),
+            network_changes: watch::Sender::new(0),
             binding,
             duty: Arc::new(Duty::default()),
             #[cfg(test)]
@@ -418,9 +419,13 @@ impl Companion {
         then();
     }
 
+    pub fn network_changes(&self) -> watch::Receiver<u64> {
+        self.network_changes.subscribe()
+    }
+
     pub async fn network_change(&self, then: impl FnOnce()) {
         self.dialers.endpoint().network_change().await;
-        self.network_changes.fetch_add(1, Ordering::Relaxed);
+        self.network_changes.send_modify(|count| *count += 1);
         then();
     }
 
@@ -506,7 +511,7 @@ impl Companion {
         format!(
             "{iroh} hosts={} connected={connected} network_changes={} state={} sleeps={} wakes={} polls={}",
             dialers.len(),
-            self.network_changes.load(Ordering::Relaxed),
+            *self.network_changes.borrow(),
             if self.asleep() { "asleep" } else { "live" },
             self.duty.sleeps.load(Ordering::Relaxed),
             self.duty.wakes.load(Ordering::Relaxed),
@@ -586,6 +591,7 @@ mod tests {
     async fn a_network_change_reaches_the_endpoint_and_then_the_hook_and_is_counted() {
         let dir = TempDir::new();
         let companion = Companion::start(config(&dir)).await.unwrap();
+        let live = companion.network_changes();
         let hooks = AtomicU64::new(0);
         companion
             .network_change(|| {
@@ -594,6 +600,7 @@ mod tests {
             .await;
         assert_eq!(hooks.load(Ordering::SeqCst), 1);
         assert!(companion.report().await.contains(" network_changes=1"));
+        assert!(live.has_changed().unwrap());
         companion.network_change(|| {}).await;
         assert!(companion.report().await.contains(" network_changes=2"));
     }

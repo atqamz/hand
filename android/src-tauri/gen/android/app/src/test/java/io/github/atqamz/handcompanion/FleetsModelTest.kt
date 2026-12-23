@@ -189,13 +189,6 @@ class FleetsModelTest {
   }
 
   @Test
-  fun anUnreachableHostIsAskedOnceAndNotOncePerFleet() {
-    val host = Host { _, _ -> throw BoardError.Unreachable }
-    runBlocking { model(host).refresh() }
-    assertEquals(1, host.paths.size)
-  }
-
-  @Test
   fun aBoardThatIsNotRunningSaysSo() {
     val model = model(Host { _, _ -> throw BoardError.BoardNotRunning })
     runBlocking { model.refresh() }
@@ -623,11 +616,30 @@ class FleetsModelTest {
   }
 
   @Test
-  fun aHostIsAskedOncePerRoundWhenItsFirstFleetIsUnreachable() {
-    val host = Host { fleet, _ -> if (fleet == THREE) answers(fleet) else throw BoardError.Unreachable }
-    runBlocking { FleetsModel(host, { twoHosts }).refresh() }
-    assertEquals(1, host.paths.count { it.startsWith(ONE) || it.startsWith(TWO) })
-    assertEquals(1, host.paths.count { it.startsWith(THREE) })
+  fun aSlowFleetDoesNotHoldBackTheOtherFleetsOfItsHost() {
+    val release = CountDownLatch(1)
+    val model =
+      model(
+        Host { fleet, _ ->
+          if (fleet == ONE) {
+            release.await(10, TimeUnit.SECONDS)
+            throw BoardError.TimedOut
+          }
+          answers(fleet)
+        }
+      )
+    val round = thread { runBlocking { model.refresh() } }
+    try {
+      waitFor("the slow fleet held back the other one") {
+        model.state.value.rows.any { it.id == TWO && it.seen != null }
+      }
+      assertNull(model.state.value.hosts.single().band)
+    } finally {
+      release.countDown()
+      round.join()
+    }
+    assertNotNull(model.state.value.hosts.single().band)
+    assertEquals("12:41", model.row(TWO).seen)
   }
 
   @Test
