@@ -380,7 +380,7 @@ A blocked screen's countdown does not send an event each second. A `blocked` or 
 
 The board does not read a worker's screen on each version tick (`TestTheEventLoopLeavesWorkerScreensUnread`), so while the last sent `Status` has a `worker` item the stream rebuilds the status once per beat (15 s), and a changed worker prompt reaches the stream within one beat. A supervisor's excerpt follows its own screen at once. A `status` event over 64 KiB, which many blocked workers can cause, is sent as `resync` with `{"topics": ["status"]}`, and the client re-reads `GET /api/v1/status`, which has no cap.
 
-The stream ends when the client closes, when the session is revoked, and when the board shuts down. A write that takes longer than twice `beat_ms` ends it too, so a client that stops reading cannot hold the board. `HEAD` answers `200` with the stream's headers and no body, and does not start a stream. Where the peer listener serves the API to a paired Companion, a half-close also ends the stream, as it ends `/events`.
+The stream ends when the client closes, when the session is revoked, and as soon as the board begins to stop. A write that takes longer than twice `beat_ms` ends it too, so a client that stops reading cannot hold the board. `HEAD` answers `200` with the stream's headers and no body, and does not start a stream. Where the peer listener serves the API to a paired Companion, a half-close also ends the stream, as it ends `/events`.
 
 ## The actions
 

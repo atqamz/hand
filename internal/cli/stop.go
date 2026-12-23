@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
@@ -18,6 +19,8 @@ const (
 	stoppedNow = "stopped"
 	notRunning = "not running"
 )
+
+var updateGrace = 15 * time.Second
 
 func stopPIDFile(name, path string) (string, bool, error) {
 	recorded, _ := os.ReadFile(path)

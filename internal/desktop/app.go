@@ -350,6 +350,7 @@ type App struct {
 	copiedKey     string
 	copiedAt      time.Time
 
+	unsure     map[string]unsureSend
 	polling    bool
 	closed     bool
 	pollGen    int
@@ -1411,6 +1412,28 @@ func ackedReports(have []Report, ref string, r Report) []Report {
 	return out
 }
 
+type unsureSend struct {
+	text  string
+	after int64
+}
+
+func lastInput(tl Timeline) int64 {
+	var last int64
+	for _, e := range tl.Entries {
+		if e.Role == "operator" {
+			last = max(last, e.Input)
+		}
+	}
+	return last
+}
+
+func arrived(tl Timeline, after int64, text string) bool {
+	plain := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	return slices.ContainsFunc(tl.Entries, func(e Entry) bool {
+		return e.Role == "operator" && e.Input > after && plain(e.Text) == plain(text)
+	})
+}
+
 func (a *App) Send() {
 	text := a.Draft
 	sentIDs, names := a.readyChips()
@@ -1427,9 +1450,16 @@ func (a *App) Send() {
 	id, ctx, cancel := a.nextLoad()
 	post := a.Post
 	model, fleet, writer, gen := a.Model, a.Fleet.ID, a.draftWriter(), a.chipGen
+	held, recheck := a.unsure[fleet]
+	recheck = recheck && held.text == text && len(names) == 0
+	if !recheck {
+		held = unsureSend{text: text, after: lastInput(a.Timeline)}
+	}
+	trackable := len(names) == 0 && a.Timeline.Entries != nil
 	a.Busy = true
 	a.DraftErr, a.SendErr = "", ""
 	applied := func(sent Sent) {
+		delete(a.unsure, fleet)
 		if a.Fleet.ID == fleet && a.Draft == text {
 			a.Draft, a.draftAt, a.draftRestored = "", time.Time{}, false
 		}
@@ -1458,6 +1488,12 @@ func (a *App) Send() {
 		a.setStatus(st)
 	}
 	failed := func(err error) {
+		if trackable {
+			if a.unsure == nil {
+				a.unsure = map[string]unsureSend{}
+			}
+			a.unsure[fleet] = held
+		}
 		if id != a.loadID {
 			return
 		}
@@ -1472,7 +1508,16 @@ func (a *App) Send() {
 		a.ActionWarn = true
 	}
 	fetch := func() {
-		sent, err := model.SendMessage(ctx, fleet, body, names)
+		deliver := func() (Sent, error) {
+			if recheck {
+				tl, err := model.Timeline(ctx, fleet, 0)
+				if err != nil || arrived(tl, held.after, body) {
+					return Sent{Timeline: tl, Fresh: true}, err
+				}
+			}
+			return model.SendMessage(ctx, fleet, body, names)
+		}
+		sent, err := deliver()
 		if err != nil {
 			cancel()
 			if post == nil {

@@ -444,7 +444,8 @@ func orderEvent(o state.Order, age time.Duration) APIRunnerOrder {
 }
 
 func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, cancel := b.untilStop(r.Context())
+	defer cancel()
 	rs := runnerOf(ctx)
 	f, err := b.st.Fleet(ctx)
 	if err != nil {

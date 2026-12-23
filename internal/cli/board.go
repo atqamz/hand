@@ -37,6 +37,8 @@ func init() {
 
 var servePeer = func(p *board.Peer, ln net.Listener) error { return p.Serve(ln) }
 
+const drainLimit = 8 * time.Second
+
 func cmdBoard(r *runner, args []string) error {
 	if len(args) > 0 && args[0] == "stop" {
 		return cmdBoardStop(r, args[1:])
@@ -63,8 +65,10 @@ func cmdBoard(r *runner, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", state.ErrInvalid, err)
 	}
-	ctx, stop := signal.NotifyContext(r.ctx(), os.Interrupt, syscall.SIGTERM)
+	signalled, stop := signal.NotifyContext(r.ctx(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, end := untilStopAsked(signalled)
+	defer end()
 	loopback := false
 	local := ln.Addr().String()
 	if host, port, err := net.SplitHostPort(local); err == nil {
@@ -117,15 +121,6 @@ func cmdBoard(r *runner, args []string) error {
 	defer host.Close()
 	srv := &http.Server{Handler: host, ReadHeaderTimeout: 10 * time.Second}
 	peer = board.NewPeer(host, secret)
-	go func() {
-		<-ctx.Done()
-		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		var drained sync.WaitGroup
-		drained.Go(func() { _ = peer.Shutdown(sctx) })
-		_ = srv.Shutdown(sctx)
-		drained.Wait()
-	}()
 	generation, forgetGeneration, err := recordGeneration(r.env, root)
 	if err != nil {
 		_ = ln.Close()
@@ -138,6 +133,7 @@ func cmdBoard(r *runner, args []string) error {
 		_ = ln.Close()
 		return err
 	}
+	forget = sync.OnceFunc(forget)
 	defer forget()
 	defer r.writePID(filepath.Join(root, "board.pid"))()
 	if *every > 0 && Channel == "source" {
@@ -171,12 +167,23 @@ func cmdBoard(r *runner, args []string) error {
 	if err := r.print(&d); err != nil {
 		return err
 	}
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		<-ctx.Done()
+		forget()
+		dctx, cancel := context.WithTimeout(context.Background(), drainLimit)
+		defer cancel()
+		var peers sync.WaitGroup
+		peers.Go(func() { _ = peer.Shutdown(dctx) })
+		_ = srv.Shutdown(dctx)
+		peers.Wait()
+	}()
 	keep, ran := make(chan struct{}), make(chan struct{})
-	kctx, stopKeep := context.WithCancel(ctx)
-	sctx, stopSide := context.WithCancel(ctx)
+	sctx, stopSide := context.WithCancel(context.WithoutCancel(ctx))
 	go func() {
 		defer close(keep)
-		r.keepWatchers(kctx, root, *every)
+		r.keepWatchers(ctx, root, *every)
 	}()
 	go func() {
 		defer close(ran)
@@ -196,7 +203,8 @@ func cmdBoard(r *runner, args []string) error {
 		}()
 	}
 	err = srv.Serve(ln)
-	stopKeep()
+	end()
+	<-drained
 	stopSide()
 	<-keep
 	<-ran

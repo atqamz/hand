@@ -1,6 +1,7 @@
 package desktop_test
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -418,6 +419,39 @@ func TestAFailedSendReportsInPlaceAndKeepsSend(t *testing.T) {
 	tt.Frame()
 	if got := f.count("send:" + fleetID); got != 2 {
 		t.Fatalf("Send stayed disabled: %d sends after the failure", got)
+	}
+}
+
+func TestASecondSendLooksForTheFirstBeforeItRepeats(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		entry desktop.Entry
+		sends int
+	}{
+		{"the first one landed", desktop.Entry{Role: "operator", Text: "keep this text", Input: 8, Queued: true}, 1},
+		{"only an older message says the same", desktop.Entry{Role: "operator", Text: "keep this text", Input: 7}, 2},
+		{"another message landed", desktop.Entry{Role: "operator", Text: "something else", Input: 8}, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := goldenFixture(t)
+			tl := f.timeline[fleetID]
+			tl.Entries = append([]desktop.Entry{{Role: "operator", Text: "earlier", Input: 7}}, tl.Entries...)
+			f.timeline[fleetID] = tl
+			app := newApp(t, f)
+			app.Draft = "keep this text"
+			f.action = errors.New("the connection was cut")
+			app.Send()
+			if app.SendErr == "" || app.Draft == "" {
+				t.Fatalf("after the cut: draft %q, error %q", app.Draft, app.SendErr)
+			}
+			tl.Entries = append([]desktop.Entry{c.entry}, tl.Entries...)
+			f.timeline[fleetID] = tl
+			f.action = nil
+			app.Send()
+			if got := f.count("send:" + fleetID); got != c.sends || app.Draft != "" || app.SendErr != "" {
+				t.Fatalf("%d sends, want %d; draft %q, error %q", got, c.sends, app.Draft, app.SendErr)
+			}
+		})
 	}
 }
 
