@@ -91,7 +91,10 @@ func TestOpenReadLeavesASchema39DatabaseUnmigrated(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := schema + strings.Join(migrations[:39-MinSchemaVersion], "\n") + `PRAGMA user_version = 39;` +
-		`INSERT INTO fleet(only, id, name) VALUES (1, 'f0123456789ab', 'old');`
+		`INSERT INTO fleet(only, id, name) VALUES (1, 'f0123456789ab', 'old');` +
+		`INSERT INTO project(name, repo, created_at) VALUES ('p', '/p', 't');` +
+		`INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'p', 'T', '', 'active', 't', 't');` +
+		`INSERT INTO attempt(id, task_id, harness, model, effort, argv, worktree, branch, status, created_at) VALUES (1, 1, 'claude', 'sonnet', 'low', '[]', '/w', 'old-branch', 'running', 't');`
 	if _, err := db.Exec(q); err != nil {
 		t.Fatal(err)
 	}
@@ -110,10 +113,22 @@ func TestOpenReadLeavesASchema39DatabaseUnmigrated(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name = 'usage'`).Scan(&tables); err != nil || tables != 0 {
 		t.Fatalf("usage tables = %d, %v", tables, err)
 	}
+	live, err := s.LiveAttempts(context.Background())
+	if err != nil || len(live) != 1 || live[0].Branch != "old-branch" || live[0].Reader {
+		t.Fatalf("attempts of a schema 39 home = %+v, %v", live, err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := headerVersion(path); got != 39 {
 		t.Fatalf("read-only open left user_version %d, want 39", got)
+	}
+	migrated, err := Open(path, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrated.Close()
+	if a, err := migrated.Attempt(context.Background(), 1); err != nil || a.Branch != "old-branch" || a.Reader {
+		t.Fatalf("attempt after the migration = %+v, %v", a, err)
 	}
 }

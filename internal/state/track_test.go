@@ -88,11 +88,26 @@ func TestTrackRecordCountsEndedAttemptsPerSpec(t *testing.T) {
 
 	t2 := task("two")
 	step(100)
+	read := func() {
+		spec := claudeSpec
+		spec.Model = "opus"
+		spec.TaskID, spec.Reader = t2, true
+		a, err := s.AddAttempt(ctx, spec, "/w")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AttemptRunning(ctx, a.ID, Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "2", PID: 1, StartMarker: "1"}); err != nil {
+			t.Fatal(err)
+		}
+		end(a.ID)
+	}
+	read()
 	a3 := start(t2, "opus")
 	note(a3, "sent")
 	step(130)
 	report(a3, ReportDone)
 	end(a3)
+	read()
 	done(t2)
 
 	t3 := task("three")

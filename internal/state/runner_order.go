@@ -115,7 +115,7 @@ func (s *Store) Order(ctx context.Context, runnerID, id int64) (Order, error) {
 	return o, err
 }
 
-func (s *Store) AnswerOrder(ctx context.Context, runnerID, id int64, answer string) (Order, bool, error) {
+func (s *Store) AnswerOrder(ctx context.Context, runnerID, id int64, created, answer string) (Order, bool, error) {
 	if len(answer) > MaxOrderAnswer {
 		return Order{}, false, fmt.Errorf("%w: an order answer is under %d bytes", ErrInvalid, MaxOrderAnswer)
 	}
@@ -124,7 +124,7 @@ func (s *Store) AnswerOrder(ctx context.Context, runnerID, id int64, answer stri
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		first = false
 		var err error
-		if o, err = scanOrder(tx.QueryRow(orderSelect+` WHERE id = ? AND runner = ?`, id, runnerID)); errors.Is(err, sql.ErrNoRows) {
+		if o, err = scanOrder(tx.QueryRow(orderSelect+` WHERE id = ? AND runner = ? AND created_at = ?`, id, runnerID, created)); errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: order %s", ErrNotFound, OrderRef(id))
 		} else if err != nil {
 			return err
@@ -172,6 +172,12 @@ func emitAnswer(tx *sql.Tx, r Runner, o Order) error {
 	return emit(tx, o.AnsweredAt, "order.failed", task, AttemptRef(body.Attempt)+": "+strings.TrimPrefix(o.Kind, "attempt.")+" "+OrderRef(o.ID)+" on runner "+r.Name+": "+cleanDetail(why))
 }
 
+const startCreatedAt = `SELECT COALESCE((SELECT created_at FROM runner_order WHERE runner = ? AND kind = 'attempt.start' AND json_extract(body, '$.attempt') = ?), '')`
+
+func (s *Store) StartCreatedAt(ctx context.Context, runnerID, attempt int64) (at string, err error) {
+	return at, s.db.QueryRowContext(ctx, startCreatedAt, runnerID, attempt).Scan(&at)
+}
+
 type RunnerItem struct {
 	Seq     int64  `json:"seq"`
 	Kind    string `json:"kind"`
@@ -183,6 +189,8 @@ type RunnerItem struct {
 	Body    string `json:"body,omitempty"`
 	Next    string `json:"next,omitempty"`
 	Until   string `json:"until,omitempty"`
+
+	StartCreatedAt string `json:"start_created_at,omitempty"`
 }
 
 type ItemRejected struct {
@@ -253,6 +261,13 @@ func (s *Store) applyAttemptItem(tx *sql.Tx, r Runner, it RunnerItem) error {
 	}
 	if a.RunnerID != r.ID {
 		return fmt.Errorf("%w: attempt %s does not run on runner %s", ErrConflict, AttemptRef(it.Attempt), r.Name)
+	}
+	var started string
+	if err := tx.QueryRow(startCreatedAt, r.ID, a.ID).Scan(&started); err != nil {
+		return err
+	}
+	if it.StartCreatedAt != started {
+		return fmt.Errorf("%w: the item is not from the start order of attempt %s", ErrConflict, AttemptRef(a.ID))
 	}
 	running := func() error {
 		_, err := s.runningTx(tx, a.ID, Terminal{}, "on runner "+r.Name)

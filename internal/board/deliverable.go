@@ -23,6 +23,13 @@ var (
 	absolutePath  = regexp.MustCompile(`^(?:/|[A-Za-z]:[\\/]|\\\\)[^\s/\\]`)
 )
 
+func reportDeliverables(r state.Report) []Deliverable {
+	if r.Reader {
+		return nil
+	}
+	return Deliverables(r.Body)
+}
+
 func Deliverables(body string) []Deliverable {
 	var out []Deliverable
 	add := func(ref string) {
@@ -49,7 +56,7 @@ func Newest(reports []state.Report, events []state.Event) []Deliverable {
 	}
 	var all []dated
 	for _, r := range reports {
-		for _, d := range Deliverables(r.Body) {
+		for _, d := range reportDeliverables(r) {
 			all = append(all, dated{parse(r.CreatedAt), d})
 		}
 	}

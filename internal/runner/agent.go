@@ -354,7 +354,7 @@ func (l session) order(ctx context.Context, data []byte, read time.Time) error {
 	if err := l.flush(ctx); err != nil {
 		return err
 	}
-	body, err := json.Marshal(map[string]json.RawMessage{"result": result})
+	body, err := json.Marshal(map[string]any{"created_at": o.CreatedAt, "result": json.RawMessage(result)})
 	if err != nil {
 		return err
 	}
