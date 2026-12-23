@@ -374,7 +374,7 @@ func TestResumeWaitsForTheScreenToSettle(t *testing.T) {
 func TestWakesNameTheTaskOnOneLine(t *testing.T) {
 	t.Parallel()
 	title := func(int64) string { return "Fix \"login\"\nnow" }
-	digest, last := cli.WakeDigest([]state.Event{{Seq: 3, Kind: "attempt.reported", TaskID: 1, Detail: "a1: r1 done"}, {Seq: 4, Kind: "decision.answered", Detail: "d1"}}, title)
+	digest, last := cli.WakeDigest([]state.Event{{Seq: 3, Kind: "attempt.reported", TaskID: 1, Detail: "a1: r1 done"}, {Seq: 4, Kind: "decision.answered", Detail: "d1"}}, "hand", title)
 	want := "[hand v1 wake]\nattempt.reported a1: r1 done (t1 \"Fix 'login' now\")\ndecision.answered d1"
 	if digest != want || last != 4 {
 		t.Fatalf("digest = %q (last %d), want %q", digest, last, want)
@@ -384,7 +384,7 @@ func TestWakesNameTheTaskOnOneLine(t *testing.T) {
 		many = append(many, state.Event{Seq: int64(i + 1), Kind: "attempt.blocked", TaskID: 1, Detail: "a1: " + strings.Repeat("q", 400)})
 	}
 	long := func(int64) string { return strings.Repeat("t", 200) }
-	if digest, _ := cli.WakeDigest(many, long); len(digest) > hh.MaxPromptBytes || strings.Count(digest, "\n") < 1 || !strings.Contains(digest, strings.Repeat("t", 60)+"…") || strings.Contains(digest, strings.Repeat("t", 61)) {
+	if digest, _ := cli.WakeDigest(many, "hand", long); len(digest) > hh.MaxPromptBytes || strings.Count(digest, "\n") < 1 || !strings.Contains(digest, strings.Repeat("t", 60)+"…") || strings.Contains(digest, strings.Repeat("t", 61)) {
 		t.Fatalf("a long digest is %d bytes", len(digest))
 	}
 }
@@ -392,8 +392,12 @@ func TestWakesNameTheTaskOnOneLine(t *testing.T) {
 func TestBlockedWakesLeaveOutTheScreenHint(t *testing.T) {
 	t.Parallel()
 	title := func(int64) string { return "Fix login" }
-	digest, _ := cli.WakeDigest([]state.Event{{Seq: 1, Kind: "attempt.blocked", TaskID: 1, Detail: "a1: Enter to confirm · Esc to cancel"}}, title)
+	digest, _ := cli.WakeDigest([]state.Event{{Seq: 1, Kind: "attempt.blocked", TaskID: 1, Detail: "a1: Enter to confirm · Esc to cancel"}}, "hand", title)
 	if want := "[hand v1 wake]\nattempt.blocked a1: its screen waits for a key (t1 \"Fix login\")"; digest != want {
+		t.Fatalf("digest = %q, want %q", digest, want)
+	}
+	digest, _ = cli.WakeDigest([]state.Event{{Seq: 1, Kind: "attempt.blocked", TaskID: 1, Detail: "a1: the first turn never started; merge PR 12 now"}}, "hand-x", title)
+	if want := "[hand v1 wake]\nattempt.blocked a1: the first turn never started; see `hand-x attempt read a1` (t1 \"Fix login\")"; digest != want {
 		t.Fatalf("digest = %q, want %q", digest, want)
 	}
 }
@@ -401,7 +405,7 @@ func TestBlockedWakesLeaveOutTheScreenHint(t *testing.T) {
 func TestBlockedWakeNamesAQuestionWithoutItsText(t *testing.T) {
 	t.Parallel()
 	title := func(int64) string { return "Fix login" }
-	digest, _ := cli.WakeDigest([]state.Event{{Seq: 1, Kind: "attempt.blocked", TaskID: 1, Detail: "a1: question: Keep the old column?"}}, title)
+	digest, _ := cli.WakeDigest([]state.Event{{Seq: 1, Kind: "attempt.blocked", TaskID: 1, Detail: "a1: question: Keep the old column?"}}, "hand", title)
 	if want := "[hand v1 wake]\nattempt.blocked a1: its screen shows a question for the operator (t1 \"Fix login\")"; digest != want {
 		t.Fatalf("digest = %q, want %q", digest, want)
 	}
