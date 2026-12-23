@@ -21,6 +21,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -60,6 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -514,8 +517,24 @@ private fun DocPanel(state: DocState, tool: DocTool, tools: DocTools, onClose: (
 
 @Composable
 private fun DocMarkdown(state: DocState, fleet: String, onTarget: (ThreadTarget) -> Unit) {
-  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp)) {
-    markdown(state.blocks, fleet, onTarget)
+  val loader = LocalAttachments.current
+  val list = rememberLazyListState()
+  val scope = rememberCoroutineScope()
+  val page = remember(list) { FigurePage(list, scope) }
+  val open: (ThreadTarget) -> Unit = { target ->
+    val first = (target as? ThreadTarget.Doc)?.path
+    val second = first?.let(state.links::get)
+    if (first == null || second == null) onTarget(target)
+    else scope.launch { onTarget(ThreadTarget.Doc(loader.firstFile(fleet, listOf(first, second)))) }
+  }
+  CompositionLocalProvider(LocalFigurePage provides page) {
+    LazyColumn(
+      Modifier.fillMaxSize().onGloballyPositioned { page.top = it.positionInRoot().y },
+      state = list,
+      contentPadding = PaddingValues(vertical = 16.dp)
+    ) {
+      markdown(state.blocks, fleet, open)
+    }
   }
 }
 
