@@ -67,7 +67,12 @@ func (r *runner) supervisorTurn(ctx context.Context, st *state.Store, managed bo
 	} else {
 		turn.Warn = orient.Clip(harness.PolicyFile+" unreadable, the turn_long bound uses "+harness.DefaultAnswerWithin.String()+": "+err.Error(), 400)
 	}
-	if ag, err := r.client(fleet.Session(r.fleet.ID)).Explain(ctx, sup.PaneID); err != nil || ag.Status != "working" {
+	c := r.client(fleet.Session(r.fleet.ID))
+	ag, err := c.Explain(ctx, sup.PaneID)
+	if err == nil && (ag.Status == "blocked" || ag.Status != "working" && trustOpen(ctx, c, sup)) {
+		turn.Asks = turn.Ref
+	}
+	if err != nil || ag.Status != "working" {
 		turn.Ref = ""
 		return turn
 	}
