@@ -16,8 +16,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.jsonArray
@@ -1925,8 +1923,7 @@ class ChatModelTest {
 
   @Test
   fun retryRevealRunsTheLastRevealAgain() = runBlocking {
-    Dispatchers.setMain(Dispatchers.Unconfined)
-    try {
+    onMain {
       val board = revealBoard("")
       board.olderAnswer = { refused(500, "internal", "boom") }
       val chat = model(board)
@@ -1939,8 +1936,6 @@ class ChatModelTest {
       chat.retryReveal()
       eventually("the entry after Retry") { chat.state.value.focus != null }
       assertFalse(chat.state.value.revealFailed)
-    } finally {
-      Dispatchers.resetMain()
     }
   }
 

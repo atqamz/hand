@@ -10,11 +10,8 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -553,11 +550,9 @@ class FleetsModelTest {
     assertNotNull(model.group(LAPTOP).band)
   }
 
-  @OptIn(ExperimentalCoroutinesApi::class)
   @Test
   fun aRetryDuringARoundWithADeadHostRunsAnotherRoundOnceAfterIt() {
-    Dispatchers.setMain(Dispatchers.Unconfined)
-    try {
+    onMain {
       val release = CountDownLatch(1)
       val asked = AtomicInteger()
       val model =
@@ -581,8 +576,6 @@ class FleetsModelTest {
       waitFor("the retry did not ask the dead host again") { asked.get() == 2 }
       Thread.sleep(200)
       assertEquals(2, asked.get())
-    } finally {
-      Dispatchers.resetMain()
     }
   }
 
