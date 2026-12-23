@@ -1,8 +1,11 @@
 package io.github.atqamz.handcompanion
 
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import java.util.TimeZone
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -101,4 +104,38 @@ class HistoryScreenTest {
           )
       )
     )
+}
+
+class HistoryNoticeTest {
+  private val frames = Frames()
+
+  @get:Rule
+  val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, snapshotHandler = frames)
+
+  private fun drawn(state: HistoryState): List<String> {
+    lateinit var view: View
+    var labels = emptyList<String>()
+    frames.onFrame = { labels = Taps(view).labels() }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        HistoryScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, utc)
+      }
+    }
+    return labels
+  }
+
+  @Test
+  fun everyPageWithoutResultsSaysWhy() {
+    val pages =
+      listOf(
+        HistoryState() to listOf("Search the conversation", HISTORY_HINT),
+        HistoryState(query = "zzz", searched = "zzz") to listOf("No matches", "Nothing said here matches “zzz”."),
+        HistoryState(unpaired = true) to
+          listOf("No longer paired", "Pair this Companion again in the Hand window on the host.")
+      )
+    pages.forEach { (state, said) ->
+      assertEquals(said, drawn(state).takeLast(2))
+    }
+  }
 }

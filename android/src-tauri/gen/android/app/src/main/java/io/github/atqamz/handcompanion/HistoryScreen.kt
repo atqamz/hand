@@ -94,7 +94,7 @@ private fun HitRow(hit: HistoryHit, zone: TimeZone, onOpen: (HistoryHit) -> Unit
 }
 
 @Composable
-private fun Notice(title: String, detail: String? = null, action: (@Composable () -> Unit)? = null) {
+private fun SearchMessage(title: String, detail: String? = null, action: (@Composable () -> Unit)? = null) {
   Column(
     Modifier.fillMaxSize().padding(32.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -145,12 +145,12 @@ private fun SearchBody(
   onOpen: (HistoryHit) -> Unit
 ) {
   when {
-    state.unpaired -> Notice("No longer paired", "Pair this Companion again in the Hand window on the host.")
+    state.unpaired -> SearchMessage("No longer paired", "Pair this Companion again in the Hand window on the host.")
     state.searching && state.hits.isEmpty() -> Loading()
     state.problem != null && state.hits.isEmpty() ->
-      Notice("Couldn't search.", state.problem) { Action("Retry", onRetry) }
-    state.searched.isEmpty() -> Notice("Search the conversation", HISTORY_HINT)
-    state.hits.isEmpty() -> Notice("No matches", "Nothing said here matches “${state.searched}”.")
+      SearchMessage("Couldn't search.", state.problem) { Action("Retry", onRetry) }
+    state.searched.isEmpty() -> SearchMessage("Search the conversation", HISTORY_HINT)
+    state.hits.isEmpty() -> SearchMessage("No matches", "Nothing said here matches “${state.searched}”.")
     else -> Hits(state, zone, onMore, onOpen)
   }
 }
@@ -167,7 +167,7 @@ private fun EntryBody(
   val entry = open.entry
   when {
     open.loading -> Loading()
-    entry == null -> Notice("Couldn't read the entry.", open.problem) { Action("Retry", onRetry) }
+    entry == null -> SearchMessage("Couldn't read the entry.", open.problem) { Action("Retry", onRetry) }
     else ->
       Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
