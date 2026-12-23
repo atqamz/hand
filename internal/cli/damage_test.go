@@ -26,10 +26,10 @@ func TestDoctorFindsAnUnusableDatabase(t *testing.T) {
 		{"read-only folder", "database", "cannot write a file in", "permission denied", true, func(t *testing.T, h *harness) {
 			chmod(t, h.home, 0o555)
 		}},
-		{"damaged table", "database", "the database is damaged", "quick_check", false, func(t *testing.T, h *harness) {
+		{"damaged table", "database", "into a new folder and keep them", "quick_check", false, func(t *testing.T, h *harness) {
 			damageTable(t, filepath.Join(h.home, "hand.db"), "event")
 		}},
-		{"not a database", "schema", "the database is damaged", "file is not a database", false, func(t *testing.T, h *harness) {
+		{"not a database", "schema", "into a new folder and keep them", "file is not a database", false, func(t *testing.T, h *harness) {
 			if err := os.WriteFile(filepath.Join(h.home, "hand.db"), bytes.Repeat([]byte{0xa5}, 40000), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -66,6 +66,28 @@ func TestDoctorFindsAnUnusableDatabase(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDoctorSaysBusyForAHeldWriteLock(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.ok("init")
+	db, err := sql.Open("sqlite", filepath.Join(h.home, "hand.db")+"?_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	held, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Rollback() }()
+	out, errOut, _ := h.run("doctor")
+	rows := checkRows(t, out)
+	if rows["database"][0] != "warn" || rows["fleet"][0] != "ok" {
+		t.Fatalf("database row %q, fleet row %q: %s", rows["database"], rows["fleet"], errOut)
+	}
+	has(t, "database row", rows["database"][1], "busy, not checked")
 }
 
 func chmod(t *testing.T, path string, mode fs.FileMode) {

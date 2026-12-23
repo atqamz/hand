@@ -31,7 +31,7 @@ func (r *runner) doctorDatabase(ctx context.Context, st *state.Store, c *checks)
 	case err == nil:
 		c.add("database", "ok", "")
 	case errors.As(err, &e) && e.Code()&0xff == sqlite3.SQLITE_BUSY:
-		c.add("database", "warn", "another process holds the write lock; run `hand doctor` again ("+err.Error()+")")
+		c.add("database", "warn", "busy, not checked: another process holds the write lock; run `hand doctor` again ("+err.Error()+")")
 	default:
 		c.add("database", "fail", err.Error())
 	}
