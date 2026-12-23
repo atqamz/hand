@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/atqamz/hand/internal/desktop/remote"
+	"github.com/atqamz/hand/internal/gstreamer"
 )
 
 type Screen int
@@ -69,6 +70,7 @@ type App struct {
 	// Apple marks Apple hardware, where the send key reads ⌘ Enter; the
 	// desktop starts only on Linux, so no shipped window sets it.
 	Apple bool
+	Linux bool
 	// NameTimeout limits each fleet's name lookup; zero means two seconds.
 	NameTimeout time.Duration
 	// Clock schedules the auto-refresh tick; nil uses the wall clock.
@@ -168,15 +170,16 @@ type App struct {
 	answerFor     string
 	answers       map[string]keptAnswer
 
-	AnswerChoice  string
-	AnswerChoices []string
-	AnswerNote    string
-	answerPics    []chip
-	answerSay     string
-	answerWhy     string
-	ActionErr     string
-	ActionWarn    bool
-	OpenErr       string
+	AnswerChoice   string
+	AnswerChoices  []string
+	AnswerNote     string
+	answerPics     []chip
+	answerSay      string
+	answerWhy      string
+	answerChecking int
+	ActionErr      string
+	ActionWarn     bool
+	OpenErr        string
 
 	Chips      []chip
 	chipSeq    int
@@ -187,6 +190,9 @@ type App struct {
 	Pick       func() []string
 	PickFolder func() string
 	SaveAs     func(name string) string
+	OpenFile   func(path string) error
+	ShowFile   func(path string)
+	VideoParts func(name string) gstreamer.Missing
 	OpenWeb    func(DocFrame) (WebHandle, error)
 	OpenAudio  func([]byte) (AudioPlayer, error)
 	AudioErr   func() error
@@ -412,7 +418,7 @@ type found struct {
 }
 
 func New(connect func() (ReadModel, error)) *App {
-	return &App{Connect: connect, Context: context.Background(), Zoom: zoomDefault, Apple: runtime.GOOS == "darwin"}
+	return &App{Connect: connect, Context: context.Background(), Zoom: zoomDefault, Apple: runtime.GOOS == "darwin", Linux: runtime.GOOS == "linux"}
 }
 
 func (a *App) Boot() {
@@ -475,6 +481,9 @@ func (a *App) SetFocused(focused bool) {
 	a.Unfocused = !focused
 	if !a.pollBusy {
 		a.armPoll()
+	}
+	if focused && a.Screen == DocScreen && len(a.doc.missing.Packages) > 0 {
+		a.loadDoc()
 	}
 }
 
@@ -1188,7 +1197,7 @@ func (a *App) Answer() {
 		choice, choices = "", a.selectedChoices()
 	}
 	names, busy, broken := a.answerPicNames()
-	if busy || broken {
+	if busy || broken || a.answerChecking > 0 {
 		a.answerSay = "Wait for the pictures to attach, or remove the one that failed."
 		a.answerWhy = a.answerSay
 		return

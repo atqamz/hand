@@ -59,6 +59,7 @@ type chip struct {
 	src    string
 	data   []byte
 	cancel context.CancelFunc
+	again  func()
 }
 
 func chipKind(title string) string {
@@ -422,13 +423,21 @@ func (a *App) chipTitle(ch chip) string {
 }
 
 func (a *App) pasteImage(clip ui.Services) bool {
-	if !slices.Contains(clip.ClipboardFormats(), transfer.PNG) {
-		return false
-	}
-	b, err := clip.ReadClipboardData(transfer.PNG).Read(transfer.PNG)
-	if err != nil || len(b) == 0 {
+	b := clipPicture(clip)
+	if b == nil {
 		return false
 	}
 	a.AttachBytes(b)
 	return true
+}
+
+func clipPicture(clip ui.Services) []byte {
+	if !slices.Contains(clip.ClipboardFormats(), transfer.PNG) {
+		return nil
+	}
+	b, err := clip.ReadClipboardData(transfer.PNG).Read(transfer.PNG)
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	return b
 }

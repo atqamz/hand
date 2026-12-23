@@ -130,6 +130,7 @@ type ShortcutRow struct {
 	Group, Does string
 	Caps        [][]string
 	AppleCaps   [][]string
+	LinuxCaps   [][]string
 	Keys        []ui.Key
 	Mods        []ui.Modifiers
 }
@@ -137,7 +138,7 @@ type ShortcutRow struct {
 func ShortcutRows() []ShortcutRow {
 	var out []ShortcutRow
 	for _, s := range shortcuts {
-		r := ShortcutRow{Group: s.Group, Does: s.Does, Caps: s.caps(false), AppleCaps: s.caps(true)}
+		r := ShortcutRow{Group: s.Group, Does: s.Does, Caps: s.caps(false), AppleCaps: s.caps(true), LinuxCaps: s.listed(true).caps(false)}
 		for _, ch := range s.Chords {
 			r.Keys, r.Mods = append(r.Keys, ch.Key), append(r.Mods, ch.Mods)
 		}

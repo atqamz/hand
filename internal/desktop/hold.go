@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -43,6 +44,7 @@ type keptAnswer struct {
 	note     string
 	pics     []chip
 	say, why string
+	checking int
 }
 
 func answerKey(fleet, ref string) string {
@@ -53,7 +55,24 @@ func answerKey(fleet, ref string) string {
 }
 
 func (a *App) useAnswer(ref string) {
-	key := answerKey(a.Fleet.ID, ref)
+	a.switchAnswer(answerKey(a.Fleet.ID, ref))
+}
+
+func (a *App) onAnswer(key string, fn func()) {
+	shown := a.answerFor
+	a.switchAnswer(key)
+	fn()
+	a.switchAnswer(shown)
+}
+
+func (a *App) answerFleet() string {
+	if fleet, _, ok := strings.Cut(a.answerFor, "\x00"); ok {
+		return fleet
+	}
+	return a.Fleet.ID
+}
+
+func (a *App) switchAnswer(key string) {
 	if key == a.answerFor {
 		return
 	}
@@ -61,10 +80,10 @@ func (a *App) useAnswer(ref string) {
 		if a.answers == nil {
 			a.answers = map[string]keptAnswer{}
 		}
-		a.answers[a.answerFor] = keptAnswer{a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy}
+		a.answers[a.answerFor] = keptAnswer{a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking}
 	}
 	if kept, ok := a.answers[key]; ok || a.answerFor != "" {
-		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy = kept.choice, kept.choices, kept.note, kept.pics, kept.say, kept.why
+		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking = kept.choice, kept.choices, kept.note, kept.pics, kept.say, kept.why, kept.checking
 	}
 	delete(a.answers, key)
 	a.answerFor = key
@@ -74,7 +93,7 @@ func (a *App) dropAnswer(fleet, ref string) {
 	key := answerKey(fleet, ref)
 	delete(a.answers, key)
 	if key == a.answerFor {
-		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy = "", nil, "", nil, "", ""
+		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking = "", nil, "", nil, "", "", 0
 	}
 }
 

@@ -204,6 +204,20 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 				h.wait()
 				ask("other")
 			}, func(h *heldWindow) { h.press(ui.Key1) }, "keys:1"},
+		{"a pasted picture goes to no decision that came by itself", []desktop.Need{decisionNeed("d1"), decisionNeed("d2")},
+			func(h *heldWindow) {
+				h.f.features = []string{"answer_attachments"}
+				h.tt = pasteTester(h.app, []byte("png"))
+				h.wait()
+				h.put(decisionNeed("d2"))
+			}, func(h *heldWindow) { h.tt.Key(ui.Cmd, ui.KeyV); h.tt.Frame() }, "upload:image.png"},
+		{"a dropped picture goes to no decision that came by itself", []desktop.Need{decisionNeed("d1"), decisionNeed("d2")},
+			func(h *heldWindow) {
+				h.f.features = []string{"answer_attachments"}
+				h.put(decisionNeed("d2"))
+			}, func(h *heldWindow) {
+				dropOn(h.t, h.tt, "Send answer", fileOf(h.t, h.t.TempDir(), "login-error.png", 1))
+			}, "upload:login-error.png"},
 		{"a second key after a press", []desktop.Need{meetNeed("worker"), otherWorker("a7")},
 			func(h *heldWindow) { h.press(ui.Key1); h.tt.Frame() }, func(h *heldWindow) { h.press(ui.Key1) }, "akeys:a7:1"},
 	} {
@@ -406,46 +420,104 @@ func TestAnAnswerSentBeforeNextLeavesTheNextDecisionReadable(t *testing.T) {
 	mustText(t, tt, "Keep the name d2?", "Send answer")
 }
 
-func TestAPictureThatArrivesAfterNextStaysWithItsDecision(t *testing.T) {
-	f := holding(t, 1100, 760, decisionNeed("d1"), decisionNeed("d2")).f
-	f.features = []string{"answer_attachments"}
-	f.uploadBlock, f.uploadEntered = make(chan struct{}), make(chan struct{}, 1)
-	app, posted := asyncApp(t, f)
-	pic := fileOf(t, t.TempDir(), "login-error.png", 1024)
-	app.Pick = func() []string { return []string{pic} }
-	tt := newTester(app)
-	shown := func(text string) func() bool {
-		return func() bool { tt.Frame(); return tt.HasText(text) }
+func TestAPictureStaysWithTheDecisionThatWasGivenIt(t *testing.T) {
+	button := func(t *testing.T, tt *ui.Tester, _ string) { click(t, tt, "Add picture") }
+	paste := func(t *testing.T, tt *ui.Tester, _ string) {
+		tt.Key(ui.Cmd, ui.KeyV)
+		tt.Frame()
 	}
-	applyUntil(t, posted, "the picture button", shown("Add picture"))
-	click(t, tt, "Add picture")
-	for entered := false; !entered; {
-		select {
-		case fn := <-posted:
-			fn()
-		case <-f.uploadEntered:
-			entered = true
-		case <-time.After(10 * time.Second):
-			t.Fatal("the upload never started")
-		}
-	}
-	click(t, tt, "Next")
-	drainPosts(t, posted)
-	close(f.uploadBlock)
-	drainPosts(t, posted)
-	tt.Frame()
-	if n := app.AnswerPictures(); n != 0 {
-		t.Fatalf("d2 has %d pictures of d1", n)
-	}
-	click(t, tt, "Previous")
-	drainPosts(t, posted)
-	tt.Frame()
-	mustText(t, tt, "login-error.png", "Send answer")
-	app.AnswerChoice = "yes"
-	click(t, tt, "Send answer")
-	applyUntil(t, posted, "the answer", func() bool { return app.AnswerPictures() == 0 })
-	if len(f.answerFiles) != 1 {
-		t.Errorf("d1 was answered with the files %q, want its picture", f.answerFiles)
+	drop := func(t *testing.T, tt *ui.Tester, pic string) { dropOn(t, tt, "Send answer", pic) }
+	for name, c := range map[string]struct {
+		give         func(*testing.T, *ui.Tester, string)
+		check, holds bool
+	}{
+		"the button, with the dialog open": {button, true, false},
+		"the button, during the upload":    {button, false, false},
+		"a paste, during the check":        {paste, true, true},
+		"a paste, during the upload":       {paste, false, false},
+		"a drop, during the check":         {drop, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := holding(t, 1100, 760, decisionNeed("d1"), decisionNeed("d2")).f
+			f.features = []string{"answer_attachments"}
+			app, posted := asyncApp(t, f)
+			pic := fileOf(t, t.TempDir(), "login-error.png", 1024)
+			app.Pick = func() []string { return []string{pic} }
+			tt := pasteTester(app, []byte("png"))
+			applyUntil(t, posted, "the first decision", func() bool { tt.Frame(); return tt.HasText("Add picture") })
+			app.AnswerChoice = "yes"
+			checked, post := make(chan func(), 4), app.Post
+			if c.check {
+				app.Post = func(fn func()) { checked <- fn }
+			} else {
+				f.uploadBlock, f.uploadEntered = make(chan struct{}), make(chan struct{}, 1)
+			}
+			c.give(t, tt, pic)
+			app.Post = post
+			if c.holds {
+				click(t, tt, "Send answer")
+				if f.count("answer:d1") != 0 {
+					t.Fatal("d1 was answered without the picture that was being checked")
+				}
+			}
+			for entered := c.check; !entered; {
+				select {
+				case fn := <-posted:
+					fn()
+				case <-f.uploadEntered:
+					entered = true
+				case <-time.After(10 * time.Second):
+					t.Fatal("the upload never started")
+				}
+			}
+			click(t, tt, "Next")
+			drainPosts(t, posted)
+			tt.Frame()
+			if n := app.AnswerPictures(); n != 0 {
+				t.Fatalf("d2 has %d pictures of d1", n)
+			}
+			app.AnswerChoice = "no"
+			f.decision[fleetID] = f.extra["d2"]
+			click(t, tt, "Send answer")
+			applyUntil(t, posted, "the answer of d2", func() bool { return f.count("answer:d2") == 1 })
+			drainPosts(t, posted)
+			if len(f.answerFiles) != 0 {
+				t.Fatalf("d2 was answered with the files %q", f.answerFiles)
+			}
+			f.decision[fleetID] = f.extra["d1"]
+			app.SelectFleet(secondID)
+			drainPosts(t, posted)
+			tt.Frame()
+			if c.check {
+				select {
+				case fn := <-checked:
+					fn()
+				case <-time.After(10 * time.Second):
+					t.Fatal("the check never ended")
+				}
+			} else {
+				close(f.uploadBlock)
+			}
+			drainPosts(t, posted)
+			if !slices.Equal(f.uploadedTo, []string{fleetID}) {
+				t.Errorf("the picture was uploaded to %q, want %q", f.uploadedTo, fleetID)
+			}
+			if n := app.AnswerPictures(); n != 0 {
+				t.Fatalf("the other fleet has %d pictures of d1", n)
+			}
+			app.SelectFleet(fleetID)
+			applyUntil(t, posted, "d1 again", func() bool { tt.Frame(); return tt.HasText("Send answer") })
+			later(app, tt)
+			if app.AnswerPictures() != 1 || len(app.Chips) != 0 {
+				t.Fatalf("d1 has %d pictures, the chat %d", app.AnswerPictures(), len(app.Chips))
+			}
+			click(t, tt, "Send answer")
+			applyUntil(t, posted, "the answer of d1", func() bool { return f.count("answer:d1") == 1 })
+			drainPosts(t, posted)
+			if len(f.answerFiles) != 1 {
+				t.Errorf("d1 was answered with the files %q, want its picture", f.answerFiles)
+			}
+		})
 	}
 }
 

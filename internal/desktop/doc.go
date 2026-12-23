@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/gstreamer"
 )
 
 const (
@@ -21,7 +23,7 @@ const (
 
 const docCannot = " cannot be shown in this window."
 
-const notText = "This file is not text, so the Board does not show it; download it to open it."
+const notText = "This window cannot show this file."
 
 type docState struct {
 	path     string
@@ -39,6 +41,11 @@ type docState struct {
 	image  *ui.Bitmap
 	row    string
 	table  *docTable
+
+	open      string
+	missing   gstreamer.Missing
+	saved     string
+	savedSize int64
 
 	note      string
 	said      string
@@ -70,6 +77,9 @@ type docEnv struct {
 	web       bool
 	source    bool
 	keep      bool
+	openable  bool
+	file      string
+	parts     func(name string) gstreamer.Missing
 }
 
 type docRead struct {
@@ -83,6 +93,9 @@ type docRead struct {
 	row    string
 	table  *docTable
 	err    error
+
+	open    string
+	missing gstreamer.Missing
 }
 
 var docKindNouns = map[string]string{
@@ -98,6 +111,13 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 		}
 	}
 	d := r.doc
+	switch {
+	case !env.openable || d.Kind == "folder":
+	case env.file != "":
+		r.open = openableFile(env.file)
+	default:
+		r.open = openLabelOf(d.Name)
+	}
 	switch d.Kind {
 	case "folder":
 	case "markdown":
@@ -167,6 +187,11 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 			if f, r.err = m.(DocFramer).DocFrame(ctx, fleet, req.path); r.err == nil {
 				f.Kind = d.Kind
 				r.frame = &f
+			}
+			if d.Kind == "video" && env.parts != nil {
+				if r.missing = env.parts(d.Name); len(r.missing.Packages) > 0 {
+					r.frame = nil
+				}
 			}
 		}
 	default:
@@ -280,7 +305,8 @@ func (a *App) loadDoc() {
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.docCancel = cancel
 	env := docEnv{openAudio: a.audioOpener(), web: a.webReady(), source: a.DocSource,
-		keep: a.audioHeld(a.Ref) || a.web.path == a.Ref && a.web.notice == ""}
+		keep:     a.audioHeld(a.Ref) || a.web.path == a.Ref && a.web.notice == "",
+		openable: a.OpenFile != nil, file: a.localDocFile(), parts: a.VideoParts}
 	apply := func(r docRead) {
 		if a.docGen != gen || a.Fleet.ID != fleet || a.closed {
 			if r.player != nil {
@@ -303,6 +329,7 @@ func (a *App) loadDoc() {
 		}
 		st.doc, st.ok = r.doc, true
 		st.window, st.body, st.image, st.row, st.table = r.window, r.body, r.image, r.row, r.table
+		st.open, st.missing = r.open, r.missing
 		st.srcLines = nil
 		a.settleMedia(r)
 	}

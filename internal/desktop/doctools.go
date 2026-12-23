@@ -2,9 +2,7 @@ package desktop
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -13,14 +11,15 @@ import (
 	"github.com/atqamz/hand/internal/fsx"
 )
 
-const (
-	notTextCopy   = "Copy contents is for text files. This file is not text, so nothing was copied."
-	notCopiedKind = "This kind of file is not copied here, so nothing was copied."
-)
-
-var textKindsNotShown = map[string]bool{"svg": true}
-
-var noCopyKinds = map[string]bool{"pdf": true, "video": true, "audio": true}
+func (a *App) docCopyable() bool {
+	switch a.doc.doc.Kind {
+	case "text", "csv", "tsv", "html":
+		return true
+	case "markdown":
+		return a.doc.row == ""
+	}
+	return false
+}
 
 func (a *App) docTextual() bool {
 	d, st := a.doc.doc, &a.doc
@@ -61,6 +60,9 @@ func (a *App) docTools(c *ui.Context, k kit.Colors, p palette, d Doc) {
 			if (sourceable || a.docLinesShown()) && kit.Button(c, k, "doc:tool:find", "Find", 0, false) {
 				a.findInDoc()
 			}
+			if !a.docCarded() {
+				a.openButton(c, k)
+			}
 			a.docOverflow(c, k, d)
 		})
 		if a.doc.note != "" {
@@ -73,6 +75,7 @@ func (a *App) docTools(c *ui.Context, k kit.Colors, p palette, d Doc) {
 				tone = p.fail
 			}
 			ui.Text(c, shownText(a.doc.note)).FontSize(kit.Meta.Size).TextColor(tone)
+			a.savedButtons(c, k)
 		}
 	})
 }
@@ -113,7 +116,7 @@ func (a *App) docOverflow(c *ui.Context, k kit.Colors, d Doc) {
 		if a.copiedKey == key && !a.copiedAt.IsZero() && c.Now().Sub(a.copiedAt) < copyReceipt {
 			label = "Copied"
 		}
-		if !noCopyKinds[d.Kind] && m.Item(label).Disabled(a.doc.copying).Chosen() {
+		if a.docCopyable() && m.Item(label).Disabled(a.doc.copying).Chosen() {
 			a.copyDoc(c)
 		}
 		if m.Item("Download").Disabled(a.doc.saving || a.SaveAs == nil).Chosen() {
@@ -175,18 +178,14 @@ func (a *App) flushClip(c *ui.Context) {
 
 func (a *App) copyDoc(c *ui.Context) {
 	st, d := &a.doc, a.doc.doc
-	st.note, st.said, st.noteBad = "", "", false
+	st.note, st.said, st.noteBad, st.saved = "", "", false, ""
 	switch {
 	case d.Kind == "markdown" && st.row == "":
 		st.clip, st.clipReady = st.body, true
 	case d.Kind == "text" && d.Size > docRawMax:
 		st.clip, st.clipReady = strings.Join(st.window.Lines, "\n"), true
-	case d.Kind == "text" || d.Kind == "csv" || d.Kind == "tsv" || d.Kind == "html":
+	case a.docCopyable():
 		a.fetchCopy()
-	case textKindsNotShown[d.Kind]:
-		st.note, st.noteBad = notCopiedKind, true
-	default:
-		st.note, st.noteBad = notTextCopy, true
 	}
 	a.flushClip(c)
 }
@@ -217,20 +216,25 @@ func (a *App) fetchCopy() {
 	})
 }
 
-func (a *App) downloadDoc() {
+func (a *App) downloadDoc() { a.saveDocThen(false) }
+
+func (a *App) saveDocThen(open bool) {
 	st, d := &a.doc, a.doc.doc
 	if a.SaveAs == nil || st.saving || a.Model == nil {
 		return
 	}
-	st.saving, st.note, st.said, st.noteBad = true, "", "", false
+	st.saving, st.note, st.said, st.noteBad, st.saved = true, "", "", false, ""
 	op := a.docOp
 	model, fleet, rel, name, save := a.Model, a.Fleet.ID, a.Ref, d.Name, a.SaveAs
 	a.offload(func() func() {
 		dest := save(name)
 		var n int64
 		var err error
+		var label string
 		if dest != "" {
-			n, err = saveDoc(a.Context, model, fleet, rel, dest)
+			if n, err = saveDoc(a.Context, model, fleet, rel, dest); err == nil {
+				label = openableFile(dest)
+			}
 		}
 		return func() {
 			if a.docOp != op || a.Screen != DocScreen || a.Ref != rel || a.Fleet.ID != fleet {
@@ -243,7 +247,13 @@ func (a *App) downloadDoc() {
 			case err != nil:
 				st.note, st.noteBad = "Not saved: "+friendly(err), true
 			default:
-				st.note = fmt.Sprintf("Saved %s to %s", docSize(n), shownText(filepath.Base(dest)))
+				st.saved, st.savedSize = dest, n
+				st.note = a.savedNote()
+				if open && label != "" {
+					a.openChecked(dest)
+				} else if open {
+					st.note, st.noteBad = st.note+". Not opened: "+errNotWhatItsNameSays.Error(), true
+				}
 			}
 		}
 	})

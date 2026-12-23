@@ -910,6 +910,7 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 		}
 		card.BorderWidth(top, 0, 1, 0).BorderColor(k.Line)
 	}
+	veil := open && need.Kind == "decision" && a.Decision.Decision.Ref == need.Decision && a.answerTarget(c, card, a.Decision)
 	card.Children(func() {
 		head := ui.ButtonBase(c.Key("need:" + needKey(need))).Gap(kit.Space10).Label(need.Title)
 		if !inert {
@@ -965,6 +966,9 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 		}
 		if open {
 			a.needBody(c, k, p, need)
+		}
+		if veil {
+			kit.DropVeil(c, k, "")
 		}
 	})
 	if open && a.needReveal == needKey(need) {
@@ -1754,7 +1758,8 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	if len(d.Options) > 0 {
 		note = note.Lines(1, 1).MinHeight(kit.Control)
 	}
-	note = note.Disabled(a.locked())
+	clip := c.Services()
+	note = note.Disabled(a.locked()).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
 	a.hold.noted = a.hold.noted || note.Focused()
 	if a.focusNote {
 		note.Focus()

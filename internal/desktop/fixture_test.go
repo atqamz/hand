@@ -136,6 +136,7 @@ type fixture struct {
 	uploaded       []string
 	uploadErr      error
 	uploadBlock    chan struct{}
+	uploadedTo     []string
 	uploadEntered  chan struct{}
 	attnErr        error
 	fleetsAll      []desktop.Fleet
