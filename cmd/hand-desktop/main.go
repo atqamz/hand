@@ -80,6 +80,12 @@ func handoff(app *desktop.App, args []string) {
 	}
 }
 
+func holdHandoversUntilRun() {
+	if runtime.GOOS == "linux" {
+		mygo.App.SetLanguages()
+	}
+}
+
 func refusal(goos, goarch string) string {
 	if gated && !desktopasset.Supported(goos, goarch, desktopasset.Channel) {
 		return desktopasset.Unsupported(goos, goarch)
@@ -131,6 +137,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "hand-desktop: "+msg)
 		os.Exit(2)
 	}
+	holdHandoversUntilRun()
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
