@@ -67,6 +67,16 @@ func TestAVideoWithMissingPartsShowsTheCommandAndPlaysOnceTheyAreInstalled(t *te
 	if n := r.web.opens(); n != 1 {
 		t.Fatalf("web views opened after the install = %d, want 1", n)
 	}
+
+	r = videoApp(t, "")
+	r.app.VideoParts = func(string) gstreamer.Missing {
+		return gstreamer.Missing{Packages: []string{"gst-plugins-good", "gst-libav"}}
+	}
+	r.app.OpenDoc(clipPath)
+	tt = newTester(r.app)
+	mustText(t, tt, "This video cannot play: gst-plugins-good and gst-libav are not installed.", "Open in the video player")
+	mustNotText(t, tt, "Copy command")
+	mustNotText(t, tt, "Document view")
 }
 
 func TestAFileThatChangedSinceTheButtonWasDrawnIsNotOpened(t *testing.T) {
@@ -115,31 +125,20 @@ func TestASavedFileShowsItsPathAndOffersItsFolder(t *testing.T) {
 	}
 }
 
-func TestScenesAFileTheWindowCannotShow(t *testing.T) {
-	const svgPath = "reports/t1/flow.svg"
+func TestScenesAVideoWithMissingParts(t *testing.T) {
 	pinZone(t)
-	for _, tc := range []struct {
-		base, path string
-		want       []string
-	}{
-		{"216-doc-video-missing-parts", clipPath, []string{"This video cannot play. Install the missing parts:", "Copy command", "Open in the video player"}},
-		{"217-doc-svg-open", svgPath, []string{"An SVG picture cannot be shown in this window.", "Open", "Download"}},
-	} {
-		for _, theme := range []string{"light", "dark"} {
-			name := tc.base + "-1100x760-" + theme
-			t.Run(name, func(t *testing.T) {
-				f := kindsFixture(t)
-				f.docs[svgPath] = desktop.Doc{Path: svgPath, Name: "flow.svg", Kind: "svg", Size: 2048, At: at("1"), FolderPage: 1}
-				app := webApp(t, &framedModel{fixture: f}, &fakeWeb{})
-				app.OpenFile = func(string) error { return nil }
-				app.VideoParts = func(string) gstreamer.Missing {
-					return gstreamer.Missing{Packages: []string{"gst-plugins-good", "gst-libav"}, Command: "sudo pacman -S gst-plugins-good gst-libav"}
-				}
-				app.OpenDoc(tc.path)
-				tt := sized(t, app, windowWidth, windowHeight, theme == "dark")
-				mustText(t, tt, tc.want...)
-				shotSized(t, tt, name, windowWidth, windowHeight)
-			})
-		}
+	for _, theme := range []string{"light", "dark"} {
+		name := "216-doc-video-missing-parts-1100x760-" + theme
+		t.Run(name, func(t *testing.T) {
+			app := webApp(t, &framedModel{fixture: kindsFixture(t)}, &fakeWeb{})
+			app.OpenFile = func(string) error { return nil }
+			app.VideoParts = func(string) gstreamer.Missing {
+				return gstreamer.Missing{Packages: []string{"gst-plugins-good", "gst-libav"}, Command: "sudo pacman -S gst-plugins-good gst-libav"}
+			}
+			app.OpenDoc(clipPath)
+			tt := sized(t, app, windowWidth, windowHeight, theme == "dark")
+			mustText(t, tt, "This video cannot play. Install the missing parts:", "Copy command", "Open in the video player")
+			shotSized(t, tt, name, windowWidth, windowHeight)
+		})
 	}
 }

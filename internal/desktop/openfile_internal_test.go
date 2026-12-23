@@ -55,17 +55,10 @@ func TestOpenIsOfferedOnlyForWhatAFileReallyIs(t *testing.T) {
 		{"a.html", "<p>hi</p>", ""},
 		{"a.exe", "MZ", ""},
 		{"noext", "words", ""},
-		{"a.svg", plain, openPlain},
-		{"b.svg", `<svg><script>alert(1)</script></svg>`, ""},
-		{"c.svg", `<svg onload="alert(1)"/>`, ""},
-		{"d.svg", `<svg><a href=" java&#10;script:alert(1)"/></svg>`, ""},
-		{"e.svg", `<?xml-stylesheet href="x.xsl" type="text/xsl"?><svg/>`, ""},
-		{"f.svg", `<!DOCTYPE svg [<!ENTITY a "b">]><svg/>`, ""},
-		{"g.svg", `<html><body/></html>`, ""},
-		{"h.svg", `<svg><foreignObject><meta xmlns="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=http://127.0.0.1:1/"/></foreignObject></svg>`, ""},
-		{"i.svg", `<svg><meta xmlns="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=http://127.0.0.1:1/"/></svg>`, ""},
-		{"j.svg", `<svg><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">label</div></foreignObject></svg>`, ""},
-		{"k.svg", `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg"><g><text>label</text></g></svg>`, openPlain},
+		{"a.svg", plain, ""},
+		{"c.png", plain, ""},
+		{"b.jpg", plain, ""},
+		{"svg.txt", plain, openPlain},
 	} {
 		path := filepath.Join(dir, tc.name)
 		if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {

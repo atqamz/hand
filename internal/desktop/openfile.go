@@ -3,7 +3,6 @@ package desktop
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/xml"
 	"errors"
 	"io"
 	"io/fs"
@@ -11,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -26,7 +24,6 @@ const (
 	openSound = "Open in the audio player"
 
 	textHeadMax = 64 << 10
-	svgMax      = 8 << 20
 )
 
 var errNotWhatItsNameSays = errors.New("its content is not what its name says")
@@ -43,7 +40,6 @@ var openRules = map[string]openRule{
 	".gif":  {openPlain, startsWith("GIF87a", "GIF89a")},
 	".webp": {openPlain, riff("WEBP")},
 	".bmp":  {openPlain, startsWith("BM")},
-	".svg":  {openPlain, isPlainSVG},
 
 	".mp4":  {openVideo, atom("ftyp")},
 	".m4v":  {openVideo, atom("ftyp")},
@@ -176,55 +172,6 @@ func isPlainText(r io.ReaderAt, size int64) bool {
 		}
 	}
 	return utf8.Valid(b)
-}
-
-func isPlainSVG(r io.ReaderAt, size int64) bool {
-	if size > svgMax {
-		return false
-	}
-	d := xml.NewDecoder(io.NewSectionReader(r, 0, size))
-	rooted := false
-	for {
-		token, err := d.Token()
-		if errors.Is(err, io.EOF) {
-			return rooted
-		}
-		if err != nil {
-			return false
-		}
-		switch t := token.(type) {
-		case xml.ProcInst:
-			if t.Target != "xml" {
-				return false
-			}
-		case xml.Directive:
-			if bytes.Contains(t, []byte("ENTITY")) {
-				return false
-			}
-		case xml.StartElement:
-			name := strings.ToLower(t.Name.Local)
-			if !rooted && name != "svg" {
-				return false
-			}
-			rooted = true
-			switch name {
-			case "script", "iframe", "object", "embed", "handler", "foreignobject", "meta":
-				return false
-			}
-			for _, a := range t.Attr {
-				attr := strings.ToLower(a.Name.Local)
-				value := strings.Map(func(r rune) rune {
-					if unicode.IsSpace(r) || unicode.IsControl(r) {
-						return -1
-					}
-					return unicode.ToLower(r)
-				}, a.Value)
-				if strings.HasPrefix(attr, "on") || attr == "srcdoc" || strings.Contains(value, "javascript:") {
-					return false
-				}
-			}
-		}
-	}
 }
 
 func (a *App) localDocFile() string {
