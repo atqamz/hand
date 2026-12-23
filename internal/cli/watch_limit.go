@@ -17,12 +17,13 @@ func (w *watcher) limitStands(ctx context.Context, c luvus.Client, a state.Attem
 	if err != nil || last != "attempt.limited" {
 		return false, err
 	}
-	if ag, err := c.Explain(ctx, a.PaneID); err != nil || ag.Status == "working" {
-		return false, nil
+	ag, err := c.Explain(ctx, a.PaneID)
+	if err != nil || ag.Status == "working" {
+		return false, err
 	}
 	s, err := c.Read(ctx, a.PaneID, luvus.ScreenLines)
 	if err != nil {
-		return false, nil
+		return false, err
 	}
 	line, ok := harness.LimitAt(a.Harness, s.Text, time.Local, w.r.env.Now())
 	if refusal, refused := harness.Refusal(a.Harness, s.Text); refused {
@@ -31,6 +32,9 @@ func (w *watcher) limitStands(ctx context.Context, c luvus.Client, a state.Attem
 	seen, err := w.st.LastLimit(ctx, a.ID)
 	if err != nil || !ok || shown(line) != shown(seen) {
 		return false, err
+	}
+	if until, known := harness.LimitUntil(a.Harness, seen, time.Local, w.r.env.Now()); known && !until.After(w.r.env.Now()) {
+		return false, nil
 	}
 	delete(w.blockedPending, a.ID)
 	return true, nil

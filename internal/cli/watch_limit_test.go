@@ -138,17 +138,22 @@ func TestAStatusEventFromBeforeTheLimitKeepsIt(t *testing.T) {
 	for _, tc := range []struct {
 		name, status, screen string
 		events               []string
+		later                time.Duration
 		want                 string
+		limits               int
 	}{
-		{"old events at the limit", "idle", banner, []string{"working", "done"}, "attempt.limited"},
-		{"a new turn", "working", banner, []string{"working"}, "attempt.working"},
-		{"old events after the banner left", "idle", "> ", []string{"working", "done"}, "attempt.quiet"},
+		{"old events at the limit", "idle", banner, []string{"working", "done"}, 0, "attempt.limited", 1},
+		{"a new turn", "working", banner, []string{"working"}, 0, "attempt.working", 1},
+		{"old events after the banner left", "idle", "> ", []string{"working", "done"}, 0, "attempt.quiet", 1},
+		{"a turn after the reset", "idle", banner, []string{"working", "done"}, 24 * time.Hour, "attempt.limited", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newAttemptFixture(t)
 			fx.start()
 			handled := watchedEvents(t, fx)
 			startWatch(t, fx)
+			fx.rt.srv.Publish("test.after_first_pass", nil)
+			handled("test.after_first_pass", 1)
 			st := openStore(t, fx.h)
 			publish := func(status, screen string, events ...string) string {
 				t.Helper()
@@ -167,8 +172,12 @@ func TestAStatusEventFromBeforeTheLimitKeepsIt(t *testing.T) {
 			if got := publish("idle", banner, "idle"); got != "attempt.limited" {
 				t.Fatalf("at the limit recorded %s", got)
 			}
+			fx.h.advance(tc.later)
 			if got := publish(tc.status, tc.screen, tc.events...); got != tc.want {
 				t.Fatalf("after %v recorded %s, want %s", tc.events, got, tc.want)
+			}
+			if got := strings.Count(fx.h.ok("wait", "--after", "0", "--timeout", "1ms"), ",attempt.limited,"); got != tc.limits {
+				t.Fatalf("%d attempt.limited events, want %d", got, tc.limits)
 			}
 		})
 	}
