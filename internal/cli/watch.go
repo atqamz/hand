@@ -695,6 +695,9 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 	}
 	for _, a := range live {
 		if a.Status == state.AttemptRunning && !a.Reader && a.PaneID == ev.Pane && a.ServerGeneration == caps.ServerGeneration {
+			if stands, err := w.limitStands(ctx, c, a, ev.Status); err != nil || stands {
+				return err
+			}
 			return w.observe(ctx, c, a, ev.Status)
 		}
 	}

@@ -85,6 +85,15 @@ func lastDetail(t *testing.T, st *state.Store, kind string) string {
 	return e.Detail
 }
 
+func startWatchPastFirstPass(t *testing.T, fx *attemptFixture) func() (string, int) {
+	t.Helper()
+	handled := watchedEvents(t, fx)
+	stop := startWatch(t, fx)
+	fx.rt.srv.Publish("test.after_first_pass", nil)
+	handled("test.after_first_pass", 1)
+	return stop
+}
+
 func TestFixReportGoesToTheReviewer(t *testing.T) {
 	fx, st, after := handedFixture(t, "findings")
 	stop := startWatch(t, fx)
@@ -384,7 +393,7 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 			}
 			t.Run(tc.name+" to "+way.to, func(t *testing.T) {
 				fx, st, after := way.fixture(t)
-				stop := startWatch(t, fx)
+				stop := startWatchPastFirstPass(t, fx)
 				has(t, "report add", way.send(fx), "yes: Hand sends this report to "+way.to)
 				if tc.stopped {
 					stop()
@@ -394,7 +403,7 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 					t.Fatal(err)
 				}
 				if tc.stopped {
-					stop = startWatch(t, fx)
+					stop = startWatchPastFirstPass(t, fx)
 				}
 				eventually(t, func() bool { return lastDetail(t, st, "order.failed") != "" })
 				stop()
@@ -405,9 +414,7 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 				}
 				calls := len(fx.rt.srv.Calls("agent.prompt"))
 				fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
-				stop = startWatch(t, fx)
-				eventually(t, func() bool { return len(fx.rt.srv.Calls("agent.explain")) > 0 })
-				stop()
+				startWatchPastFirstPass(t, fx)()
 				if now := len(fx.rt.srv.Calls("agent.prompt")); now != calls {
 					t.Fatalf("typed again after a restart: %d calls, then %d", calls, now)
 				}
