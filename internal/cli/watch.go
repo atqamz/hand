@@ -69,6 +69,7 @@ type watcher struct {
 	watching time.Time
 	silent   map[int64]string
 	stuck    stuckWake
+	out      outage
 
 	rest           rest
 	still          stillness
@@ -195,17 +196,14 @@ func cmdWatch(r *runner, args []string) error {
 		if errors.Is(err, errHomeMoved) {
 			return fmt.Errorf("%w; restart hand watch from the fleet's new place", err)
 		}
-		if err != nil && ctx.Err() == nil {
-			w.say("luvus: " + err.Error())
+		if ctx.Err() == nil {
+			w.lost(ctx, err)
 		}
 		w.snapshot(ctx)
 		w.pruneInbox(ctx)
 		w.refreshModels(ctx)
 		w.sweepModels(ctx)
-		select {
-		case <-ctx.Done():
-		case <-time.After(reconnectDelay):
-		}
+		w.retry(ctx)
 	}
 	if cause := context.Cause(ctx); errors.Is(cause, errHostLost) {
 		return cause
@@ -267,6 +265,7 @@ func (w *watcher) session(ctx context.Context) error {
 	if err := w.reconcile(sctx, c, caps); err != nil {
 		return err
 	}
+	w.reached(sctx)
 	if err := w.catchUp(sctx, c, caps, carried); err != nil {
 		return err
 	}
