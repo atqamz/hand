@@ -535,15 +535,23 @@ func TestADownloadFromAnEarlierVisitDoesNotLandOnTheNewVisit(t *testing.T) {
 	tt := newTester(app)
 	awaitDoc(t, posted, app, notesPath)
 	tt.Frame()
+	saved, post := make(chan func(), 1), app.Post
+	app.Post = func(fn func()) { saved <- fn }
 	click(t, tt, "Download")
+	app.Post = post
 	<-g.streamed
 	app.OpenDoc(designPath)
-	drain(posted)
+	awaitDoc(t, posted, app, designPath)
 	app.OpenDoc(notesPath)
-	drain(posted)
+	awaitDoc(t, posted, app, notesPath)
 	tt.Frame()
 	close(g.streamGo)
-	drain(posted)
+	select {
+	case land := <-saved:
+		land()
+	case <-time.After(time.Minute):
+		t.Fatal("the save never ended")
+	}
 	tt.Frame()
 	mustNotText(t, tt, "Saved")
 }
