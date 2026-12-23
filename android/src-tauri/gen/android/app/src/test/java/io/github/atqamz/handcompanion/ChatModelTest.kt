@@ -28,6 +28,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -1857,6 +1858,8 @@ class ChatModelTest {
       "Second reply about the kiln schedule",
       displayEntries(again.page, again.older).first { it.key == again.focus }.entry.text
     )
+    chat.revealNow("y10", at, "Second reply about the kiln schedule")
+    assertNotSame(again.jump, chat.state.value.jump)
   }
 
   @Test

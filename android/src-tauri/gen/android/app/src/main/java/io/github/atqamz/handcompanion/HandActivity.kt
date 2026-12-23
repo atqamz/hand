@@ -509,6 +509,7 @@ class HandActivity : ComponentActivity() {
           model::render,
           toggle = model::toggleRendered,
           gone = model::viewGone,
+          leave = model::release,
           video = { playing, modifier -> VideoSurface(playing, model::surface, modifier) },
           html = { page, gone, modifier -> HtmlPreview(page, gone, modifier) }
         )
@@ -829,10 +830,7 @@ class HandActivity : ComponentActivity() {
                   is ThreadTarget.Decision -> Decision(open.orEmpty(), page.ref, target, back)
                   is ThreadTarget.Report -> Report(open.orEmpty(), page.ref, back, target)
                   is ThreadTarget.Attempt ->
-                    Attempt(open.orEmpty(), page.ref, back, target) {
-                      pages = ""
-                      fleet.select(Tab.Chat)
-                    }
+                    Attempt(open.orEmpty(), page.ref, back, target) { reveal(open.orEmpty(), Tab.Chat) }
                   is ThreadTarget.Task -> Task(open.orEmpty(), page.ref, back, target)
                   is ThreadTarget.Browser, ThreadTarget.None -> Unit
                 }
