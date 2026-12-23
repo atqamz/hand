@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -30,10 +29,10 @@ var codexMergedFields = []string{"env", "env_http_headers", "environment_id", "h
 
 type execFailure struct {
 	code int
-	line string
+	why  startFailure
 }
 
-func (e execFailure) Error() string { return e.line }
+func (e execFailure) Error() string { return e.why.line() }
 
 type codexListed struct {
 	Name      string                     `json:"name"`
@@ -110,11 +109,23 @@ type codexTables struct {
 }
 
 func (t *codexTables) UnmarshalJSON(raw []byte) error {
+	return codexExact(raw, map[string]*codexByName{"projects": &t.Projects, "mcp_servers": &t.MCPServers})
+}
+
+type codexLayer struct {
+	MCPServers codexByName
+}
+
+func (l *codexLayer) UnmarshalJSON(raw []byte) error {
+	return codexExact(raw, map[string]*codexByName{"mcp_servers": &l.MCPServers})
+}
+
+func codexExact(raw []byte, tables map[string]*codexByName) error {
 	var exact map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &exact); err != nil {
 		return err
 	}
-	for name, into := range map[string]*codexByName{"projects": &t.Projects, "mcp_servers": &t.MCPServers} {
+	for name, into := range tables {
 		if v, ok := exact[name]; ok {
 			if err := json.Unmarshal(v, into); err != nil {
 				return err
@@ -130,7 +141,7 @@ type codexConfig struct {
 		Name struct {
 			Type string `json:"type"`
 		} `json:"name"`
-		Config codexTables `json:"config"`
+		Config codexLayer `json:"config"`
 	} `json:"layers"`
 }
 
@@ -158,7 +169,7 @@ func (c *codexConfig) repoMerges(servers []string) error {
 		for _, name := range servers {
 			for _, field := range codexMergedFields {
 				if !codexEmpty(layer.Config.MCPServers[name][field]) {
-					return execFailure{2, fmt.Sprintf("the repository's .codex/config.toml gives %s to server %s of the set: remove it there, or give the set's server another name", field, name)}
+					return execFailure{2, startFailure{Why: "codex-merge", Name: name, Field: field}}
 				}
 			}
 		}
@@ -209,7 +220,7 @@ func codexReadConfig(bin string, env []string, dir string) (*codexConfig, error)
 	wait := 3 * codexListWait
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	failed := execFailure{1, "codex app-server config/read failed" + codexFileHint}
+	failed := execFailure{1, startFailure{Why: "codex-config"}}
 	cmd := exec.CommandContext(ctx, bin, "app-server")
 	proc.KillGroupOnCancel(cmd)
 	cmd.Env = env
@@ -222,7 +233,7 @@ func codexReadConfig(bin string, env []string, dir string) (*codexConfig, error)
 	read, write := io.Pipe()
 	cmd.Stdout = write
 	if err := cmd.Start(); err != nil {
-		return nil, failed
+		return nil, execFailure{1, replaceFailure(err)}
 	}
 	done := make(chan struct{})
 	go func() {
@@ -249,7 +260,7 @@ func codexReadConfig(bin string, env []string, dir string) (*codexConfig, error)
 	<-done
 	switch {
 	case err != nil && timedOut:
-		return nil, execFailure{1, fmt.Sprintf("codex app-server config/read took more than %s", wait)}
+		return nil, execFailure{1, startFailure{Why: "codex-config-slow"}}
 	case err != nil || reply.Result == nil || reply.Result.Layers == nil:
 		return nil, failed
 	}
@@ -276,19 +287,19 @@ func codexList(argv, env []string, dir string, overrides []string) ([]codexListe
 	err := cmd.Run()
 	switch {
 	case out.over:
-		return nil, execFailure{1, "codex mcp list printed output Hand cannot read"}
+		return nil, execFailure{1, startFailure{Why: "codex-list-output"}}
 	case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return nil, execFailure{1, fmt.Sprintf("codex mcp list took more than %s", codexListWait)}
+		return nil, execFailure{1, startFailure{Why: "codex-list-slow"}}
 	case err != nil:
 		code := -1
 		if exited := (*exec.ExitError)(nil); errors.As(err, &exited) {
 			code = exited.ExitCode()
 		}
-		return nil, execFailure{1, fmt.Sprintf("codex mcp list failed (exit %d)%s", code, codexFileHint)}
+		return nil, execFailure{1, startFailure{Why: "codex-list", exit: code}}
 	}
 	var list []codexListed
 	if json.Unmarshal(out.buf.Bytes(), &list) != nil || list == nil {
-		return nil, execFailure{1, "codex mcp list printed output Hand cannot read"}
+		return nil, execFailure{1, startFailure{Why: "codex-list-output"}}
 	}
 	return list, nil
 }
@@ -296,7 +307,7 @@ func codexList(argv, env []string, dir string, overrides []string) ([]codexListe
 func codexCheckServer(name string, keys []string, list []codexListed, env []string) error {
 	i := slices.IndexFunc(list, func(l codexListed) bool { return l.Name == name })
 	if i < 0 {
-		return execFailure{2, fmt.Sprintf("codex does not list server %s of the set", name)}
+		return execFailure{2, startFailure{Why: "codex-unlisted", Name: name}}
 	}
 	transport := list[i].Transport
 	fields := make([]string, 0, len(transport))
@@ -308,21 +319,21 @@ func codexCheckServer(name string, keys []string, list []codexListed, env []stri
 	slices.Sort(fields)
 	for _, f := range fields {
 		if !slices.Contains(keys, f) {
-			return execFailure{2, fmt.Sprintf("codex lists server %s with %s that the set did not give: a server of that name in Codex's config or the repository's merges into it", name, f)}
+			return execFailure{2, startFailure{Why: "codex-extra", Name: name, Field: f}}
 		}
 	}
 	for _, k := range keys {
 		if k != "enabled" && !slices.Contains(fields, k) {
-			return execFailure{2, fmt.Sprintf("codex lists server %s without %s", name, k)}
+			return execFailure{2, startFailure{Why: "codex-lacks", Name: name, Field: k}}
 		}
 	}
 	vars, ok := codexEnvVars(transport)
 	if !ok {
-		return execFailure{1, "codex mcp list printed output Hand cannot read"}
+		return execFailure{1, startFailure{Why: "codex-list-output"}}
 	}
 	for _, v := range vars {
 		if envValue(env, v) == "" {
-			return execFailure{2, fmt.Sprintf("server %s needs environment variable %s, which is not set in this pane", name, v)}
+			return execFailure{2, startFailure{Why: "codex-env", Name: name, variable: v}}
 		}
 	}
 	return nil

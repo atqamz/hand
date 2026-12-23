@@ -353,10 +353,22 @@ func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, 
 			r.trust = trustReport{sup.ID, fields, help}
 			waitSettled(ctx, c, sup.PaneID)
 		}
-		if origin, oerr := st.SupervisorOrigin(ctx, sup); oerr == nil && !trustOpen(ctx, c, sup) {
+		if origin, oerr := st.SupervisorOrigin(ctx, sup); oerr == nil {
 			note := "[hand v1 resume] you are now " + state.SupervisorRef(sup.ID) + " (resumes " + state.SupervisorRef(origin) + ")"
+			held, herr := st.HeldResumeNote(ctx, last.ID)
+			if herr != nil {
+				r.warn("could not read the resume note of " + state.SupervisorRef(last.ID) + ": " + herr.Error())
+			}
 			if last.Interrupted() {
 				note += " " + r.supervisorRecovery(ctx, st, last)
+			} else if _, recovery, ok := strings.Cut(held, " Recovery note: "); ok {
+				note += " Recovery note: " + recovery
+			}
+			if trustOpen(ctx, c, sup) {
+				if err := st.NoteSupervisor(ctx, sup.ID, "note_held", note); err != nil {
+					r.warn("could not keep the resume note: " + err.Error())
+				}
+				return sup, nil
 			}
 			sent := detached(ctx, func(ctx context.Context) error { return c.Prompt(ctx, sup.PaneID, sup.TerminalID, note) })
 			if sent == nil {
@@ -370,6 +382,33 @@ func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, 
 		}
 	}
 	return sup, err
+}
+
+func (r *runner) sendHeldNote(ctx context.Context, st *state.Store, c luvus.Client, sup state.Supervisor, status, note string) (string, error) {
+	if status != "working" {
+		waitSettled(ctx, c, sup.PaneID)
+		ag, _ := c.Explain(ctx, sup.PaneID)
+		status = ag.Status
+	}
+	if status != "idle" && status != "done" || trustOpen(ctx, c, sup) {
+		return hold(ctx, st, state.ReasonHeld, "", "the resume note waits until the supervisor is idle")
+	}
+	origin, err := st.SupervisorOrigin(ctx, sup)
+	if err != nil {
+		return "", err
+	}
+	_, sent := sendToSupervisor(ctx, c, sup, status, note)
+	if !errors.Is(sent, errKeysUnknown) && (luvus.Code(sent) != "" || errors.Is(sent, luvus.ErrUnreachable)) {
+		return hold(ctx, st, state.ReasonHeld, "", "the resume note was not typed: "+sent.Error())
+	}
+	kind, detail := "resumed", "continues "+state.SupervisorRef(origin)
+	if sent != nil {
+		kind, detail = "note_unknown", "luvus gave no answer, so the resume note may not have arrived; it is not sent again"
+	}
+	if err := detached(ctx, func(ctx context.Context) error { return st.NoteSupervisor(ctx, sup.ID, kind, detail) }); err != nil || sent != nil {
+		return "", errors.Join(sent, err)
+	}
+	return hold(ctx, st, state.ReasonHeld, "", "the resume note went first")
 }
 
 func (r *runner) supervisorRecovery(ctx context.Context, st *state.Store, last state.Supervisor) string {
@@ -1330,6 +1369,11 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 	default:
 		return hold(ctx, st, state.ReasonHeld, "", "supervisor is "+ag.Status)
 	}
+	if note, err := st.HeldResumeNote(ctx, sup.ID); err != nil {
+		return "", err
+	} else if note != "" {
+		return r.sendHeldNote(ctx, st, c, sup, ag.Status, note)
+	}
 	if sup.Switching() {
 		if ag.Status == "working" {
 			return hold(ctx, st, state.ReasonSwitching, sup.SwitchText(), "switching to "+sup.SwitchText()+" after this turn")
@@ -1342,6 +1386,11 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 		}
 		if ag.Status != "idle" && ag.Status != "done" && ag.Status != "working" {
 			return hold(ctx, st, state.ReasonHeld, "", "supervisor "+state.SupervisorRef(sup.ID)+" is "+ag.Status+" after the switch")
+		}
+		if note, err := st.HeldResumeNote(ctx, sup.ID); err != nil {
+			return "", err
+		} else if note != "" || trustOpen(ctx, c, sup) {
+			return hold(ctx, st, state.ReasonHeld, "", "supervisor "+state.SupervisorRef(sup.ID)+" waits at a trust screen or for its resume note after the switch")
 		}
 	}
 	if why, held, err := st.SupervisorHold(ctx, sup); err != nil {
@@ -1446,6 +1495,8 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 
 var noteWait = 15 * time.Second
 
+var errKeysUnknown = errors.New("the typed keys got no answer, so they may have arrived")
+
 var submitCheck, submitPoll = 1500 * time.Millisecond, 100 * time.Millisecond
 
 func sendToSupervisor(ctx context.Context, c luvus.Client, sup state.Supervisor, status, text string) (bool, error) {
@@ -1453,8 +1504,12 @@ func sendToSupervisor(ctx context.Context, c luvus.Client, sup state.Supervisor,
 	quiet := status == "idle" || status == "done"
 	switch {
 	case err != nil && luvus.Code(err) == "agent_not_ready" && sup.Harness == "claude" && quiet:
-		if detached(ctx, func(ctx context.Context) error { return typeIn(ctx, c, sup, text) }) == nil {
+		terr := detached(ctx, func(ctx context.Context) error { return typeIn(ctx, c, sup, text) })
+		if terr == nil {
 			return true, nil
+		}
+		if errors.Is(terr, errKeysUnknown) {
+			err = fmt.Errorf("%w; %w", err, terr)
 		}
 	case err == nil && sup.Harness == "codex" && quiet:
 		return false, detached(ctx, func(ctx context.Context) error { return submitIfIdle(ctx, c, sup) })
@@ -1717,6 +1772,9 @@ func typeIn(ctx context.Context, c luvus.Client, sup state.Supervisor, text stri
 		}
 		err = c.Keys(ctx, sup.PaneID, keys, s.ContentRevision, sup.TerminalID)
 		if luvus.Code(err) != "content_revision_conflict" {
+			if err != nil && luvus.Code(err) == "" && !errors.Is(err, luvus.ErrUnreachable) {
+				return fmt.Errorf("%w: %w", errKeysUnknown, err)
+			}
 			if err != nil {
 				return runtimeErr(err)
 			}

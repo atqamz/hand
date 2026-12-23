@@ -1183,11 +1183,11 @@ func launch(ctx context.Context, st *state.Store, c luvus.Client, a state.Attemp
 	if err := makePrivate(filepath.Dir(a.Worktree)); err != nil {
 		return a, err
 	}
-	add := []string{"worktree", "add", "--no-track", "-b", a.Branch, a.Worktree, base}
+	add := []string{"--no-track", "-b", a.Branch, a.Worktree, base}
 	if a.Continues != 0 {
-		add = []string{"worktree", "add", a.Worktree, a.Branch}
+		add = []string{a.Worktree, a.Branch}
 	}
-	if _, err := g.Git(ctx, add...); err != nil {
+	if err := g.AddWorktree(ctx, a.Worktree, add...); err != nil {
 		return a, err
 	}
 	if err := harness.OpencodeCreateFor(ctx, a.Argv, a.Worktree, harness.Spec{Harness: a.Harness, Model: a.Model, Effort: a.Effort}); err != nil {
@@ -1296,11 +1296,24 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("kept", a.Kept)
 		}
 		if a.RunnerID != 0 {
-			rn, err := st.Runner(ctx, a.RunnerID)
-			if err != nil {
+			switch rn, err := st.Runner(ctx, a.RunnerID); {
+			case errors.Is(err, state.ErrNotFound):
+				d.Field("runner", "removed")
+			case err != nil:
 				return err
+			default:
+				d.Field("runner", rn.Name)
+				if rn.State == state.RunnerUnreachable {
+					d.Field("unreachable_since", r.since(rn.LastSeen))
+					held, err := st.OpenOrders(ctx, rn.ID)
+					if err != nil {
+						return err
+					}
+					if len(held) > 0 {
+						d.Field("orders_held", strconv.Itoa(len(held))+" waiting, not delivered")
+					}
+				}
 			}
-			d.Field("runner", rn.Name)
 		} else {
 			d.Field("worktree", a.Worktree)
 		}

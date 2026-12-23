@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,11 +26,13 @@ type runnerRig struct {
 	fleet string
 	now   *time.Time
 	peer  string
+	later atomic.Int64
 }
 
 func newRunnerRig(t *testing.T) *runnerRig {
 	t.Helper()
-	st, err := state.Open(filepath.Join(t.TempDir(), "hand.db"), time.Now)
+	rig := &runnerRig{peer: peerIDOf('a')}
+	st, err := state.Open(filepath.Join(t.TempDir(), "hand.db"), func() time.Time { return time.Now().Add(time.Duration(rig.later.Load())) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +42,7 @@ func newRunnerRig(t *testing.T) *runnerRig {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	rig := &runnerRig{st: st, fleet: f.ID, now: &now, peer: peerIDOf('a')}
+	rig.st, rig.fleet, rig.now = st, f.ID, &now
 	rig.b = New(st, "board-token", Options{
 		Base:     "/" + f.ID,
 		Controls: true,
@@ -229,7 +232,7 @@ func TestARunnerCookieWorksOnlyFromThePeerThatPairedWithIt(t *testing.T) {
 		t.Fatalf("no cookie = %q", got)
 	}
 	rs, _ := rig.st.Runners(context.Background())
-	if _, err := rig.st.RemoveRunner(context.Background(), rs[0].ID); err != nil {
+	if _, _, _, err := rig.st.RemoveRunner(context.Background(), rs[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	if got := errCode(t, rig.call("POST", "/api/v1/runner/batch", body, cookie), http.StatusForbidden); got != "revoked" {
@@ -362,6 +365,9 @@ func TestAVersionMismatchFailsLoudlyOnPairingAndOnEveryRunnerRoute(t *testing.T)
 	if rs[0].State == state.RunnerConnected {
 		t.Fatal("a refused connection marked the runner connected")
 	}
+	if n := countEvents(t, rig.st, "runner.refused"); rs[0].Version != "0.15.0+000000000000" || n != 1 {
+		t.Fatalf("the host records version %q and %d events for the refused build", rs[0].Version, n)
+	}
 }
 
 func TestARunnerNameIsValidatedAndUnique(t *testing.T) {
@@ -445,6 +451,26 @@ func TestTheOrderStreamSaysHelloSendsOpenOrdersAndBeats(t *testing.T) {
 	if err != nil || got.State != state.RunnerConnected || got.Version != runnerBuild {
 		t.Fatalf("runner = %+v, %v", got, err)
 	}
+	beats := func(n int) {
+		t.Helper()
+		from := strings.Count(w.text(), "event: beat")
+		waitFor("more beats", func() bool { return strings.Count(w.text(), "event: beat") >= from+n })
+	}
+	rig.later.Store(int64(state.RunnerSilentAfter))
+	beats(2)
+	held, err := rig.st.EnqueueOrder(ctx, rs[0].ID, "ping", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beats(2)
+	id := `"id":"` + state.OrderRef(held.ID) + `"`
+	if strings.Contains(w.text(), id) {
+		t.Fatalf("an order went to a runner that is unreachable:\n%s", w.text())
+	}
+	if rec := rig.call("POST", "/api/v1/runner/batch", `{"items":[]}`, cookie); rec.Code != http.StatusOK {
+		t.Fatalf("beat = %d: %s", rec.Code, rec.Body)
+	}
+	waitFor("the held order", func() bool { return strings.Contains(w.text(), id) })
 	cancel()
 	<-done
 }
@@ -468,6 +494,11 @@ func TestTheHostListsRunnersAndFlagsAVersionThatDiffers(t *testing.T) {
 	rec = rig.do(runnerCall{method: "GET", path: "/api/v1/runners", peer: rig.peer, cookie: runner, version: runnerBuild})
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("a runner reading the runner list = %d", rec.Code)
+	}
+	rig.later.Store(int64(state.RunnerSilentAfter))
+	rec = rig.do(runnerCall{method: "GET", path: "/api/v1/status", host: true})
+	if !strings.Contains(rec.Body.String(), "needs update, not heard since") {
+		t.Fatalf("Needs of a silent runner of another build = %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -514,10 +545,14 @@ func TestThePeerListenerAdmitsARunnerCookieOnlyOnRunnerRoutes(t *testing.T) {
 		t.Fatalf("a Companion cookie on a runner route = %d", rec.Code)
 	}
 	rs, _ := rig.st.Runners(context.Background())
-	if _, err := rig.st.RemoveRunner(context.Background(), rs[0].ID); err != nil {
+	if _, _, _, err := rig.st.RemoveRunner(context.Background(), rs[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	rec := serve("POST", "/api/v1/runner/batch", `{"items":[]}`, cookie)
+	var refusal APIErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil || refusal.Error.Code != "revoked" {
+		t.Fatalf("a removed runner is told apart from a broken connection by the code revoked, got %q (%v)", rec.Body, err)
+	}
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Header().Get("X-Hand-Error"), "no%20longer%20paired") || !strings.Contains(rec.Header().Get("X-Hand-Error"), "hand%20runner%20link") {
 		t.Fatalf("a removed runner = %d, %q", rec.Code, rec.Header().Get("X-Hand-Error"))
 	}
@@ -525,5 +560,56 @@ func TestThePeerListenerAdmitsARunnerCookieOnlyOnRunnerRoutes(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"code": code, "name": "desk", "version": runnerBuild})
 	if rec := serve("POST", "/api/v1/runner/pair", string(body), nil); rec.Code != http.StatusOK {
 		t.Fatalf("pairing through the peer listener = %d: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestABeatFromAnIdleRunnerChangesNothingThatAnyoneReloads(t *testing.T) {
+	rig := newRunnerRig(t)
+	cookie := rig.paired(t, "laptop")
+	ctx := context.Background()
+	rs, err := rig.st.Runners(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.st.SetRunnerState(ctx, rs[0].ID, state.RunnerConnected, runnerBuild); err != nil {
+		t.Fatal(err)
+	}
+	read := func() (int64, int64, version, uint64, string) {
+		t.Helper()
+		events, err := rig.st.LastEventSeq(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		alerts, err := rig.st.LatestAlertSeq(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, _, err := rig.b.version(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rn, err := rig.st.Runner(ctx, rs[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return events, alerts, v, rig.b.versions.gen, rn.LastSeen
+	}
+	events, alerts, v, drops, seen := read()
+	for range 3 {
+		if rec := rig.call("POST", "/api/v1/runner/batch", `{"items":[]}`, cookie); rec.Code != http.StatusOK {
+			t.Fatalf("beat = %d: %s", rec.Code, rec.Body)
+		}
+	}
+	events2, alerts2, v2, drops2, seen2 := read()
+	if events2 != events || alerts2 != alerts || v2 != v || drops2 != drops {
+		t.Fatalf("a beat changed what boards reload on: events %d to %d, alerts %d to %d, cursor %+v to %+v, cache drops %d to %d", events, events2, alerts, alerts2, v, v2, drops, drops2)
+	}
+	if seen2 <= seen {
+		t.Fatalf("a beat did not count as heard: %s then %s", seen, seen2)
+	}
+	rig.later.Store(int64(state.RunnerSilentAfter))
+	events3, alerts3, v3, _, _ := read()
+	if v3 == v || events3 != events || alerts3 != alerts {
+		t.Fatalf("a silent runner must change the cursor and write nothing: events %d to %d, alerts %d to %d, cursor changed=%t", events, events3, alerts, alerts3, v3 != v)
 	}
 }

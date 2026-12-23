@@ -80,7 +80,7 @@ func cmdAttemptSend(r *runner, args []string) error {
 			desc := "unknown"
 			if ag, err := c.Explain(ctx, a.PaneID); err == nil {
 				desc = ag.Status
-				if ag.Hint != "" {
+				if ag.Hint != "" && !r.fromHost {
 					desc += ": " + ag.Hint
 				}
 			}

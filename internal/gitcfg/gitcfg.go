@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -26,7 +27,10 @@ const (
 	worktreeSuffix = " (worktree)"
 	attributes     = ".git/info/attributes"
 	shown          = 10
+	worktreeLock   = "hand-worktrees.lock"
 )
+
+var WorktreeWait = time.Minute
 
 var Listed = []string{
 	"browser.*.cmd",
@@ -123,7 +127,11 @@ func (s Setting) hash() string {
 type Settings []Setting
 
 func attributesPath(ctx context.Context, dir string) (string, error) {
-	path, err := run(ctx, dir, "rev-parse", "--git-path", "info/attributes")
+	return repoPath(ctx, dir, "--git-path", "info/attributes")
+}
+
+func repoPath(ctx context.Context, dir string, query ...string) (string, error) {
+	path, err := run(ctx, dir, append([]string{"rev-parse"}, query...)...)
 	if err != nil {
 		return "", err
 	}
@@ -218,11 +226,12 @@ type Repo struct {
 	Linked     bool
 	attributes string
 	env        []string
+	wait       time.Duration
 }
 
 func Open(ctx context.Context, project, dir, recorded string) (Repo, error) {
 	file, err := attributesPath(ctx, dir)
-	return Repo{Project: project, Dir: dir, Recorded: recorded, attributes: file}, err
+	return Repo{Project: project, Dir: dir, Recorded: recorded, attributes: file, wait: WorktreeWait}, err
 }
 
 func (r Repo) In(dir string) Repo {
@@ -262,6 +271,12 @@ func (e ChangedError) Error() string { return state.ErrInvalid.Error() + ": " + 
 
 func (e ChangedError) Unwrap() error { return state.ErrInvalid }
 
+type BusyError struct{ msg string }
+
+func (e BusyError) Error() string { return state.ErrConflict.Error() + ": " + e.msg }
+
+func (e BusyError) Unwrap() error { return state.ErrConflict }
+
 func Initialised(dir string) bool {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 		return true
@@ -291,10 +306,99 @@ func (r Repo) refusal(names []string) error {
 }
 
 func (r Repo) Git(ctx context.Context, args ...string) (string, error) {
+	if len(args) > 0 && (args[0] == "worktree" || args[0] == "branch") {
+		unlock, err := r.lockWorktrees(ctx)
+		if err != nil {
+			return "", err
+		}
+		defer unlock()
+	}
 	if err := r.Check(ctx); err != nil {
 		return "", err
 	}
+	if len(args) == 3 && args[0] == "worktree" && args[1] == "remove" {
+		if _, err := os.Stat(args[2]); !errors.Is(err, fs.ErrNotExist) {
+			if err := r.In(args[2]).Check(ctx); err != nil {
+				return "", err
+			}
+		}
+	}
 	return runEnv(ctx, r.Dir, r.env, false, false, args...)
+}
+
+func (r Repo) AddWorktree(ctx context.Context, path string, args ...string) error {
+	if _, err := r.Git(ctx, append([]string{"worktree", "add", "--no-checkout"}, args...)...); err != nil {
+		return err
+	}
+	err := r.Check(ctx)
+	if err == nil {
+		env := []string{"GIT_DIR=" + filepath.Join(path, ".git"), "GIT_WORK_TREE=" + path}
+		_, err = runEnv(ctx, path, env, false, false, "reset", "--hard", "--no-recurse-submodules")
+	}
+	if err != nil {
+		rmErr := os.RemoveAll(path)
+		_, gitErr := r.Git(context.WithoutCancel(ctx), "worktree", "remove", "--force", path)
+		return errors.Join(err, rmErr, gitErr)
+	}
+	if err := r.Check(ctx); err != nil {
+		return err
+	}
+	return r.postCheckout(ctx, path)
+}
+
+func (r Repo) postCheckout(ctx context.Context, tree string) error {
+	version, err := run(ctx, r.Dir, "version")
+	if err != nil {
+		return err
+	}
+	var major, minor int
+	if _, err := fmt.Sscanf(version, "git version %d.%d", &major, &minor); err != nil || major < 2 || major == 2 && minor < 54 {
+		return nil
+	}
+	head, err := run(ctx, tree, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	head = strings.TrimSpace(head)
+	_, err = run(ctx, tree, "hook", "run", "--ignore-missing", "post-checkout", "--", strings.Repeat("0", len(head)), head, "1")
+	return err
+}
+
+func (r Repo) lockWorktrees(ctx context.Context) (func(), error) {
+	common, err := repoPath(ctx, r.Dir, "--git-common-dir")
+	if err != nil {
+		return nil, err
+	}
+	return lockFile(ctx, filepath.Join(common, worktreeLock), r.wait)
+}
+
+func lockFile(ctx context.Context, path string, wait time.Duration) (func(), error) {
+	unlocked := func() {}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return unlocked, nil
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		held, err := flock.Lock(f, false)
+		if held {
+			return func() { _ = flock.Release(f) }, nil
+		}
+		if err != nil {
+			_ = f.Close()
+			return unlocked, nil
+		}
+		if !time.Now().Before(deadline) {
+			_ = f.Close()
+			return nil, BusyError{fmt.Sprintf("waited %s for the lock %s, which another hand command holds while it changes or lists the worktrees of this repository; run the command again when that one ends", wait, path)}
+		}
+		select {
+		case <-ctx.Done():
+			_ = f.Close()
+			return nil, fmt.Errorf("waiting for the lock %s: %w", path, ctx.Err())
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 func Toplevel(ctx context.Context, dir string) (string, error) {

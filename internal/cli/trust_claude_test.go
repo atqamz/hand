@@ -237,8 +237,10 @@ func TestASupervisorResumeSettlesAnOpenTrustScreen(t *testing.T) {
 		accepted bool
 		auto     bool
 		quoted   string
+		send     string
 	}{
-		"left alone":                {},
+		"left alone":                {send: "sent after the answer"},
+		"left alone, nothing later": {},
 		"a worker's screen quoted":  {quoted: "Trust this repository?\n\n /home/me/other\n Opened from /home/me/wt/t1-a1\n\n ❯ No, exit\n   Yes, I trust this repository"},
 		"its own screen quoted":     {quoted: "Trust this folder?\n\n FLEET\n\n   No, exit\n ❯ Yes, I trust this folder"},
 		"accepted":                  {accepted: true},
@@ -318,9 +320,35 @@ func TestASupervisorResumeSettlesAnOpenTrustScreen(t *testing.T) {
 			if resumed || slices.Contains(rt.prompts(), "queued before the restart") || len(rt.keysSent()) != 0 || kinds != "supervisor.blocked" {
 				t.Fatalf("resumed=%v keys=%q events=%q", resumed, rt.keysSent(), kinds)
 			}
+			rt.set(func(rt *fakeRuntime) { rt.screen = "❯ \n" })
+			later := tc.send
+			if later != "" {
+				h.ok("supervisor", "send", "--text", later)
+			}
+			if tc.auto {
+				later = "queued before the restart"
+			}
+			startWatch(t, &attemptFixture{h: h, rt: rt}, "--every", "30ms")
+			eventually(t, func() bool {
+				prompts := rt.prompts()
+				return slices.ContainsFunc(prompts, isResumeNote) && (later == "" || slices.Contains(prompts, later))
+			})
+			want := explains(rt) + 8
+			eventually(t, func() bool { return explains(rt) >= want })
+			prompts := rt.prompts()
+			prompts = prompts[max(0, slices.IndexFunc(prompts, isResumeNote)):]
+			if later == "" && len(prompts) != 1 || later != "" && (len(prompts) != 2 || prompts[1] != later) || tc.auto != strings.Contains(prompts[0], "Before repeating") {
+				t.Fatalf("prompts = %q", prompts)
+			}
+			noted, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.resumed"}, 10)
+			if err != nil || len(noted) != 1 || noted[0].Detail != "s2: continues s1" {
+				t.Fatalf("supervisor.resumed = %v, %v", noted, err)
+			}
 		})
 	}
 }
+
+func isResumeNote(prompt string) bool { return strings.HasPrefix(prompt, "[hand v1 resume]") }
 
 func eventKinds(events []state.Event) []string {
 	var kinds []string

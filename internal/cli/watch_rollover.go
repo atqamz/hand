@@ -118,6 +118,9 @@ func (w *watcher) waitingNothing(ctx context.Context, sup state.Supervisor) bool
 	if err != nil || len(pending) > 0 {
 		return false
 	}
+	if note, err := w.st.HeldResumeNote(ctx, sup.ID); err != nil || note != "" {
+		return false
+	}
 	events, err := wakeEvents(ctx, w.st, sup.WakeCursor)
 	return err == nil && len(events) == 0
 }

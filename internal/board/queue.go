@@ -180,19 +180,20 @@ type severityRank struct {
 }
 
 var severity = map[string]severityRank{
-	"blocked":   {0, "fail", "BLOCKED"},
-	"worker":    {1, "fail", "BLOCKED"},
-	"failure":   {2, "fail", "FAILED"},
-	"limited":   {3, "wait", "LIMITED"},
-	"nosup":     {4, "wait", "NO SUPERVISOR"},
-	"stalled":   {4, "wait", "STALLED"},
-	"resume":    {5, "fail", "INTERRUPTED"},
-	"decision":  {6, "wait", "DECISION"},
-	"report":    {7, "neutral", "REPORT"},
-	"quiet":     {8, "neutral", "QUIET"},
-	"long":      {9, "neutral", "LONG TURN"},
-	"kept":      {10, "neutral", "KEPT"},
-	"artifacts": {11, "neutral", "OLD FILES"},
+	"blocked":     {0, "fail", "BLOCKED"},
+	"worker":      {1, "fail", "BLOCKED"},
+	"failure":     {2, "fail", "FAILED"},
+	"limited":     {3, "wait", "LIMITED"},
+	"unreachable": {3, "fail", "UNREACHABLE"},
+	"nosup":       {4, "wait", "NO SUPERVISOR"},
+	"stalled":     {4, "wait", "STALLED"},
+	"resume":      {5, "fail", "INTERRUPTED"},
+	"decision":    {6, "wait", "DECISION"},
+	"report":      {7, "neutral", "REPORT"},
+	"quiet":       {8, "neutral", "QUIET"},
+	"long":        {9, "neutral", "LONG TURN"},
+	"kept":        {10, "neutral", "KEPT"},
+	"artifacts":   {11, "neutral", "OLD FILES"},
 }
 
 func (w waiting) Rank() int { return severity[w.Kind].rank }

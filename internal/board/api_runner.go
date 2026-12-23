@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -87,6 +88,7 @@ type APIRunnerOrder struct {
 	Kind      string          `json:"kind"`
 	Body      json.RawMessage `json:"body"`
 	CreatedAt string          `json:"created_at"`
+	AgeMS     int64           `json:"age_ms"`
 }
 
 type APIRunnerResult struct {
@@ -179,6 +181,15 @@ func runnerGoneText() string {
 	return "This runner is no longer paired with this fleet. Run `hand runner link` on the host, then `hand runner join` here."
 }
 
+func runnerRevoked(w http.ResponseWriter) {
+	msg := runnerGoneText()
+	w.Header().Set("X-Hand-Error", url.PathEscape(msg))
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(APIErrorResponse{Error: APIError{Status: http.StatusForbidden, Code: "revoked", Message: msg}})
+}
+
 func runnerOf(ctx context.Context) runnerSession {
 	s, _ := ctx.Value(runnerKey{}).(runnerSession)
 	return s
@@ -223,8 +234,10 @@ func (b *Board) apiServeRunner(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch fault {
-		case companionGone, companionFailed:
+		case companionGone:
 			b.apiFail(w, http.StatusForbidden, "revoked", runnerGoneText())
+		case companionFailed:
+			b.apiFail(w, http.StatusInternalServerError, "internal", "the host could not read its runners; try again")
 		case companionOther:
 			b.apiFail(w, http.StatusForbidden, "forbidden", "this runner was paired on another connection; pair it again with `hand runner link` and `hand runner join`")
 		default:
@@ -233,16 +246,32 @@ func (b *Board) apiServeRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if got := r.Header.Get(runnerVersionHead); got != b.build() {
+		if saneRunnerVersion(got) {
+			if err := b.st.RefusedRunner(r.Context(), rs.Runner.ID, got); err != nil {
+				b.apiFailErr(w, err)
+				return
+			}
+		}
 		b.apiVersionMismatch(w, got)
 		return
+	}
+	if r.Method == http.MethodPost {
+		if err := b.runnerSeen(r.Context(), rs, r); err != nil {
+			b.apiFailErr(w, err)
+			return
+		}
 	}
 	r = r.WithContext(context.WithValue(r.Context(), runnerKey{}, rs))
 	markAuthed(w)
 	b.mux.ServeHTTP(w, r)
 }
 
+func saneRunnerVersion(v string) bool {
+	return v != "" && len(v) <= runnerVersionLimit && !strings.ContainsFunc(v, func(c rune) bool { return !unicode.IsPrint(c) })
+}
+
 func (b *Board) apiVersionMismatch(w http.ResponseWriter, got string) {
-	if got == "" || len(got) > runnerVersionLimit || strings.ContainsFunc(got, func(c rune) bool { return !unicode.IsPrint(c) }) {
+	if !saneRunnerVersion(got) {
 		got = "no version"
 	}
 	b.apiFail(w, http.StatusConflict, "needs_update", fmt.Sprintf("this runner is hand %s and the host is hand %s; run `hand update` on the older one so both run the same build", got, b.build()))
@@ -400,16 +429,17 @@ func (b *Board) apiRunners(w http.ResponseWriter, r *http.Request) {
 	b.apiOK(w, f, since, v)
 }
 
-func (b *Board) runnerSeen(ctx context.Context, rs runnerSession, r *http.Request) {
-	_, _ = b.st.SetRunnerState(ctx, rs.Runner.ID, state.RunnerConnected, r.Header.Get(runnerVersionHead))
+func (b *Board) runnerSeen(ctx context.Context, rs runnerSession, r *http.Request) error {
+	_, err := b.st.SetRunnerState(ctx, rs.Runner.ID, state.RunnerConnected, r.Header.Get(runnerVersionHead))
+	return err
 }
 
-func orderEvent(o state.Order) APIRunnerOrder {
+func orderEvent(o state.Order, age time.Duration) APIRunnerOrder {
 	body := json.RawMessage(o.Body)
 	if !json.Valid(body) {
 		body = json.RawMessage("{}")
 	}
-	return APIRunnerOrder{ID: state.OrderRef(o.ID), Kind: o.Kind, Body: body, CreatedAt: o.CreatedAt}
+	return APIRunnerOrder{ID: state.OrderRef(o.ID), Kind: o.Kind, Body: body, CreatedAt: o.CreatedAt, AgeMS: age.Milliseconds()}
 }
 
 func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
@@ -426,7 +456,9 @@ func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	b.runnerSeen(ctx, rs, r)
+	if b.runnerSeen(ctx, rs, r) != nil {
+		return
+	}
 	deadline := func() { _ = rc.SetWriteDeadline(time.Now().Add(2 * b.o.Beat)) }
 	write := func(name string, data any) error {
 		deadline()
@@ -446,7 +478,8 @@ func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
 	sent := map[int64]bool{}
 	wrote := time.Now()
 	for {
-		if _, _, ok, err := b.st.RunnerWithSecret(ctx, rs.Runner.Device, rs.hash); err != nil || !ok {
+		rn, _, ok, err := b.st.RunnerWithSecret(ctx, rs.Runner.Device, rs.hash)
+		if err != nil || !ok {
 			return
 		}
 		orders, err := b.st.OpenOrders(ctx, rs.Runner.ID)
@@ -454,10 +487,10 @@ func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, o := range orders {
-			if sent[o.ID] {
+			if sent[o.ID] || rn.State == state.RunnerUnreachable {
 				continue
 			}
-			if write("order", orderEvent(o)) != nil {
+			if write("order", orderEvent(o, b.st.Age(o.CreatedAt))) != nil {
 				return
 			}
 			sent[o.ID] = true
@@ -540,6 +573,11 @@ func (b *Board) apiRunnerBatch(w http.ResponseWriter, r *http.Request) {
 	f, err := b.st.Fleet(ctx)
 	if err != nil {
 		b.apiFailErr(w, err)
+		return
+	}
+	if len(in.Items) == 0 {
+		keepCaches(w)
+		b.apiOK(w, f, "", APIRunnerBatch{Through: rs.Runner.Through, Kept: rs.Runner.Through, Rejected: []APIRunnerRejected{}})
 		return
 	}
 	res, err := b.st.ApplyRunnerBatch(ctx, rs.Runner.ID, in.Items)

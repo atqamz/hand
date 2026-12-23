@@ -109,6 +109,7 @@ func cmdDoctor(r *runner, args []string) error {
 		r.doctorWatchUnits(ctx, &c, root)
 	}
 	r.doctorSkills(&c)
+	r.doctorJoined(ctx, &c)
 	d.Rows("checks", []string{"check", "state", "fix"}, c.rows)
 	d.Help(c.help...)
 	if err := r.print(&d); err != nil {
@@ -282,6 +283,7 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 	r.doctorHost(c)
 	r.doctorLayout(c, root, f.ID)
 	doctorProjects(ctx, st, c)
+	r.doctorRunners(ctx, st, c)
 	_, live, lerr := st.LiveSupervisor(ctx)
 	if _, err := harness.LoadPolicy(r.home); err != nil {
 		c.add(harness.PolicyFile, "fail", err.Error())

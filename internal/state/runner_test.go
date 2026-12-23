@@ -122,7 +122,7 @@ func TestARunnerStateChangeStampsItAndWritesOneEvent(t *testing.T) {
 	}
 }
 
-func TestARunnerAttemptKeepsItsRunnerAndARunnerWithLiveWorkStays(t *testing.T) {
+func TestARunnerAttemptKeepsItsRunnerAndRemovingTheRunnerEndsItsLiveWork(t *testing.T) {
 	s, _ := openTest(t)
 	task := activeTask(t, s)
 	ctx := context.Background()
@@ -158,21 +158,56 @@ func TestARunnerAttemptKeepsItsRunnerAndARunnerWithLiveWorkStays(t *testing.T) {
 	if got, err := s.Attempt(ctx, a.ID); err != nil || got.RunnerID != r.ID {
 		t.Fatalf("Attempt = %+v, %v", got, err)
 	}
-	if _, err := s.RemoveRunner(ctx, r.ID); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "a2") {
-		t.Fatalf("remove with a live attempt = %v, want ErrConflict naming a2", err)
-	}
-	if devices := adoptDevices(t, s); devices != 1 {
-		t.Fatalf("a refused remove changed the device rows to %d", devices)
-	}
 	if _, err := s.AttemptRunning(ctx, a.ID, Terminal{PID: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.EndAttempt(ctx, a.ID, AttemptStopped, "done"); err != nil {
+	other, err := s.AddTask(ctx, "hand", "Fix logout", "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	gone, err := s.RemoveRunner(ctx, r.ID)
-	if err != nil || gone.ID != r.ID {
-		t.Fatalf("remove = %+v, %v", gone, err)
+	if _, err := s.Transition(ctx, other.ID, StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	spec.TaskID = other.ID
+	starting, err := s.AddAttempt(ctx, spec, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EnqueueOrder(ctx, r.ID, "attempt.send", `{"attempt":2,"text":"go"}`); err != nil {
+		t.Fatal(err)
+	}
+	held, err := s.RunnerHoldings(ctx, r.ID)
+	if err != nil || len(held.Live) != 2 || len(held.Uncleaned) != 0 || len(held.Orders) != 1 {
+		t.Fatalf("holdings = %+v, %v", held, err)
+	}
+	if _, err := s.db.Exec(`CREATE TRIGGER no_removed BEFORE INSERT ON event WHEN NEW.kind = 'runner.removed' BEGIN SELECT RAISE(ABORT, 'no event'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.RemoveRunner(ctx, r.ID); err == nil {
+		t.Fatal("a removal that failed at its last step reported success")
+	}
+	if kept, err := s.RunnerHoldings(ctx, r.ID); err != nil || len(kept.Live) != 2 || len(kept.Orders) != 1 || adoptDevices(t, s) != 1 {
+		t.Fatalf("a removal that failed at its last step left part of itself: %+v, %v", kept, err)
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER no_removed`); err != nil {
+		t.Fatal(err)
+	}
+	gone, ended, dropped, err := s.RemoveRunner(ctx, r.ID)
+	if err != nil || gone.ID != r.ID || dropped != 1 || len(ended) != 2 {
+		t.Fatalf("remove = %+v, %+v, %d, %v", gone, ended, dropped, err)
+	}
+	for id, want := range map[int64]string{a.ID: AttemptInterrupted, starting.ID: AttemptFailed} {
+		kept, err := s.Attempt(ctx, id)
+		if err != nil || kept.Status != want || kept.Reason != "runner laptop removed" || kept.EndedAt == "" || kept.RunnerID != r.ID {
+			t.Fatalf("attempt %d = %+v, %v; want %s", id, kept, err, want)
+		}
+	}
+	if after, err := s.RunnerHoldings(ctx, r.ID); err != nil || len(after.Live) != 0 || len(after.Uncleaned) != 2 || len(after.Orders) != 0 {
+		t.Fatalf("holdings after remove = %+v, %v", after, err)
+	}
+	spec.RunnerID, spec.TaskID = 0, task.ID
+	if _, err := s.AddAttempt(ctx, spec, t.TempDir()); err != nil {
+		t.Fatalf("a new attempt after remove = %v", err)
 	}
 	if _, err := s.Runner(ctx, r.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after remove = %v, want ErrNotFound", err)
@@ -180,10 +215,7 @@ func TestARunnerAttemptKeepsItsRunnerAndARunnerWithLiveWorkStays(t *testing.T) {
 	if devices := adoptDevices(t, s); devices != 0 {
 		t.Fatalf("remove left %d device rows", devices)
 	}
-	if kept, err := s.Attempt(ctx, a.ID); err != nil || kept.RunnerID != r.ID {
-		t.Fatalf("history attempt = %+v, %v", kept, err)
-	}
-	if _, err := s.RemoveRunner(ctx, r.ID); !errors.Is(err, ErrNotFound) {
+	if _, _, _, err := s.RemoveRunner(ctx, r.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second remove = %v, want ErrNotFound", err)
 	}
 	if got := runnerEvents(t, s); len(got) != 2 || got[1] != "runner.removed 1 laptop" {

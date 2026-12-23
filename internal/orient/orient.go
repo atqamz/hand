@@ -59,6 +59,7 @@ type section struct {
 
 type Turn struct {
 	Ref, From, Warn string
+	Build           string
 	Age, Bound      time.Duration
 }
 
@@ -226,6 +227,10 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 	if err != nil {
 		return nil, err
 	}
+	silent, err := silentWarning(ctx, st, turn.Build)
+	if err != nil {
+		return nil, err
+	}
 
 	core, err := memory.Read(home, memory.OperatorFile, b.MemoryBytes)
 	if err != nil {
@@ -257,7 +262,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		{"recent", eventFields, eventRows, len(eventRows), ""},
 	}
 	for {
-		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, kept, gcCommand, sections, om)
+		d := render(home, f, move, supervisor, you, turn, watch, managed, resumable, counts, cursor, unwatched, unwatchedTotal, timerRows, limits, folder, artifacts, kept, silent, gcCommand, sections, om)
 		if len(d.String()) < b.Bytes {
 			return d, nil
 		}
@@ -496,6 +501,10 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	if err != nil {
 		return nil, err
 	}
+	silent, err := silentWarning(ctx, st, turn.Build)
+	if err != nil {
+		return nil, err
+	}
 	sections := []*section{
 		{"open_decisions", []string{"id", "task", "question"}, decisionRows, openTotal, "hand decision list --limit 500"},
 		{"unacked_reports", []string{"id", "attempt", "status", "summary"}, reportRows, unacked, "hand report list --unacked --limit 500"},
@@ -504,7 +513,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 		{"events", eventFields, eventRows, eventsTotal, "hand orient"},
 	}
 	for {
-		d := renderShort(since, cursor, you, turn, watch, counts, unwatched, unwatchedTotal, limits, kept, sections, wakeTotal)
+		d := renderShort(since, cursor, you, turn, watch, counts, unwatched, unwatchedTotal, limits, kept, silent, sections, wakeTotal)
 		if len(d.String()) < b.ShortBytes {
 			return d, nil
 		}
@@ -516,7 +525,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 	}
 }
 
-func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts map[string]int, unwatched state.Unwatched, unwatchedTotal int, limits [][]string, keptText string, sections []*section, wakeTotal int) *toon.Doc {
+func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts map[string]int, unwatched state.Unwatched, unwatchedTotal int, limits [][]string, keptText, silent string, sections []*section, wakeTotal int) *toon.Doc {
 	var d toon.Doc
 	d.Field("since", strconv.FormatInt(since, 10))
 	d.Field("cursor", strconv.FormatInt(cursor, 10))
@@ -550,6 +559,9 @@ func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts 
 	}
 	if keptText != "" {
 		d.Field("kept", keptText)
+	}
+	if silent != "" {
+		d.Field("unreachable", silent)
 	}
 	cut := false
 	for _, s := range sections {
@@ -640,6 +652,33 @@ func keptWarning(ctx context.Context, st *state.Store) (string, error) {
 	return fmt.Sprintf("%d %s kept (%s)", len(attempts), noun, strings.Join(parts, "; ")), nil
 }
 
+func silentWarning(ctx context.Context, st *state.Store, build string) (string, error) {
+	silent, err := st.SilentRunners(ctx)
+	if err != nil || len(silent) == 0 {
+		return "", err
+	}
+	shown := silent[:min(3, len(silent))]
+	parts := make([]string, len(shown))
+	for i, r := range shown {
+		parts[i] = "runner " + r.Runner.Name
+		if build != "" && r.Runner.OtherBuild(build) {
+			parts[i] += " needs update,"
+		}
+		parts[i] += " since " + r.Runner.LastSeen
+		if n := len(r.Live); n > 0 {
+			parts[i] += ", " + strconv.Itoa(n) + " not ended"
+		}
+		if n := len(r.Orders); n > 0 {
+			parts[i] += ", " + strconv.Itoa(n) + " held"
+		}
+	}
+	text := strings.Join(parts, "; ")
+	if rest := len(silent) - len(shown); rest > 0 {
+		text += fmt.Sprintf("; and %d more", rest)
+	}
+	return text + " (see `hand runner list`)", nil
+}
+
 func parentCell(t state.Task) string {
 	if t.ParentID == 0 {
 		return ""
@@ -667,7 +706,7 @@ func dropLast(sections []*section) bool {
 	return false
 }
 
-func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, kept, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
+func render(home string, f state.Fleet, move, supervisor, you string, turn Turn, watch, managed, resumable bool, counts map[string]int, cursor int64, unwatched state.Unwatched, unwatchedTotal int, timers, limits [][]string, folder, artifacts, kept, silent, gcCommand string, sections []*section, om *operatorMemory) *toon.Doc {
 	var d toon.Doc
 	d.Field("home", home)
 	d.Field("fleet", f.Name+" ("+f.ID+")")
@@ -717,6 +756,9 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 	}
 	if kept != "" {
 		d.Field("kept", kept)
+	}
+	if silent != "" {
+		d.Field("unreachable", silent)
 	}
 	for _, s := range sections {
 		if len(s.rows) > 0 || s.name != "closable" {

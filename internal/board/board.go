@@ -219,6 +219,12 @@ func (w *writeStatus) Flush() {
 
 func (w *writeStatus) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+func keepCaches(w http.ResponseWriter) {
+	if sw, ok := w.(*writeStatus); ok {
+		sw.authed = false
+	}
+}
+
 func markAuthed(w http.ResponseWriter) {
 	if sw, ok := w.(*writeStatus); ok {
 		sw.authed = true
