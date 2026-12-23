@@ -57,6 +57,7 @@ type watcher struct {
 	kills    map[string]int64
 	eventSeq int64
 	handed   int64
+	unheard  unheardWake
 	pending  sync.WaitGroup
 	warned   atomic.Bool
 	snapped  string
@@ -261,6 +262,11 @@ func (w *watcher) session(ctx context.Context) error {
 		carried[id] = seen == "held"
 	}
 	w.seen, w.heldAt, w.blockedPending = map[int64]string{}, map[int64]time.Time{}, map[int64]struct{}{}
+	seq, err := w.st.LastEventSeq(sctx)
+	if err != nil {
+		return err
+	}
+	w.unheard = unheardWake{base: seq}
 	if err := w.reconcile(sctx, c, caps); err != nil {
 		return err
 	}
@@ -318,6 +324,9 @@ func (w *watcher) session(ctx context.Context) error {
 			}
 			if err == nil {
 				err = w.stall(sctx, c, caps)
+			}
+			if err == nil {
+				err = w.unansweredWake(sctx, c, caps)
 			}
 			if err == nil {
 				w.rollover(sctx, c, caps)
@@ -683,6 +692,11 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 	if ok && sup.Status == state.AttemptRunning && sup.PaneID == ev.Pane && sup.ServerGeneration == caps.ServerGeneration {
 		if ev.Status == "idle" || ev.Status == "done" {
 			if err := w.st.NoteSupervisorTurn(ctx, sup); err != nil {
+				return err
+			}
+		}
+		if ev.Status != "idle" {
+			if err := w.turnSeen(ctx); err != nil {
 				return err
 			}
 		}

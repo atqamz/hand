@@ -94,7 +94,7 @@ func TestStallWakesTheIdleSupervisorThenBacksOff(t *testing.T) {
 		t.Fatalf("stalled before the delay: %d", n)
 	}
 	fx.h.advance(time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 20m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 20m")
 	for _, step := range []struct {
 		wait time.Duration
 		idle string
@@ -106,24 +106,24 @@ func TestStallWakesTheIdleSupervisorThenBacksOff(t *testing.T) {
 			t.Fatalf("woke %v early: %d stalls, want %d", time.Minute, got, n)
 		}
 		fx.h.advance(time.Minute)
-		wantStall(t, fx, n+1, "t1 is active, no attempt is running, idle "+step.idle)
+		wantStall(t, fx, n+1, "t1 is active, no attempt is working, idle "+step.idle)
 	}
 	out, _ := stop()
 	if n := stalls(fx); n != 4 {
 		t.Fatalf("stalls = %d, want 4", n)
 	}
 	alerts := stallAlerts(log)
-	if len(alerts) != 1 || !regexp.MustCompile(`^supervisor\.stalled\|supervisor\|s1 stalled: t1 is active, no attempt is running, idle 1h\|\|handboard://open/f[0-9a-f]{12}/$`).MatchString(alerts[0]) {
+	if len(alerts) != 1 || !regexp.MustCompile(`^supervisor\.stalled\|supervisor\|s1 stalled: t1 is active, no attempt is working, idle 1h\|\|handboard://open/f[0-9a-f]{12}/$`).MatchString(alerts[0]) {
 		t.Fatalf("alerts = %q", alerts)
 	}
-	if !strings.Contains(out, `observed: "s1 stalled: t1 is active, no attempt is running, idle 20m"`) {
+	if !strings.Contains(out, `observed: "s1 stalled: t1 is active, no attempt is working, idle 20m"`) {
 		t.Fatalf("watch out = %q", out)
 	}
 	rows := alertRows(t, fx)
 	if len(rows) != 1 {
 		t.Fatalf("alerts = %+v", rows)
 	}
-	wantAlert(t, rows[0], "supervisor.stalled", "supervisor", "s1 stalled: t1 is active, no attempt is running, idle 1h", "handboard://open/"+fleetID(t, fx.h)+"/", 0)
+	wantAlert(t, rows[0], "supervisor.stalled", "supervisor", "s1 stalled: t1 is active, no attempt is working, idle 1h", "handboard://open/"+fleetID(t, fx.h)+"/", 0)
 }
 
 func TestAnyOtherEventStartsANewStallEpisode(t *testing.T) {
@@ -134,7 +134,7 @@ func TestAnyOtherEventStartsANewStallEpisode(t *testing.T) {
 	defer stop()
 	stallTick(t, fx)
 	fx.h.advance(20 * time.Minute)
-	wantStall(t, fx, 1, "t1 and t2 are active, no attempt is running, idle 20m")
+	wantStall(t, fx, 1, "t1 and t2 are active, no attempt is working, idle 20m")
 	fx.h.ok("task", "add", "app", "Later")
 	fx.h.advance(19 * time.Minute)
 	stallTick(t, fx)
@@ -142,7 +142,7 @@ func TestAnyOtherEventStartsANewStallEpisode(t *testing.T) {
 		t.Fatalf("stalls = %d before the new episode's delay", n)
 	}
 	fx.h.advance(time.Minute)
-	wantStall(t, fx, 2, "t1 and t2 are active, no attempt is running, idle 20m")
+	wantStall(t, fx, 2, "t1 and t2 are active, no attempt is working, idle 20m")
 	if alerts := stallAlerts(log); len(alerts) != 0 {
 		t.Fatalf("alerts before 60m idle = %q", alerts)
 	}
@@ -163,7 +163,7 @@ func TestStallWaitsAfterTheSupervisorWorks(t *testing.T) {
 		t.Fatalf("stalled %d times within 20m of the supervisor's last turn", n)
 	}
 	fx.h.advance(time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 35m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 35m")
 }
 
 func TestNoStallWhileAnAttemptRuns(t *testing.T) {
@@ -177,7 +177,7 @@ func TestNoStallWhileAnAttemptRuns(t *testing.T) {
 	fx.h.ok("attempt", "stop", "a1")
 	stallTick(t, fx)
 	fx.h.advance(20 * time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 20m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 20m")
 }
 
 func TestNoStallWhileADecisionIsOpen(t *testing.T) {
@@ -189,7 +189,7 @@ func TestNoStallWhileADecisionIsOpen(t *testing.T) {
 	fx.h.ok("decision", "answer", "d1", "yes")
 	stallTick(t, fx)
 	fx.h.advance(20 * time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 20m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 20m")
 }
 
 func TestNoStallWithoutAnActiveTask(t *testing.T) {
@@ -218,7 +218,7 @@ func TestNoStallForABlockedSupervisor(t *testing.T) {
 	fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
 	stallTick(t, fx)
 	fx.h.advance(time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 24h1m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 24h1m")
 }
 
 func TestNoStallForALimitedSupervisor(t *testing.T) {
@@ -229,7 +229,7 @@ func TestNoStallForALimitedSupervisor(t *testing.T) {
 	noStall(t, fx)
 	fx.rt.set(func(rt *fakeRuntime) { rt.screen = "> " })
 	fx.h.advance(time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 24h1m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 24h1m")
 }
 
 func TestNoStallWhileASwitchIsPending(t *testing.T) {
@@ -244,7 +244,7 @@ func TestNoStallWhileASwitchIsPending(t *testing.T) {
 	fx.h.ok("supervisor", "switch", "--cancel")
 	stallTick(t, fx)
 	fx.h.advance(20 * time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 20m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 20m")
 }
 
 func TestStallOffNeverWakes(t *testing.T) {
@@ -272,7 +272,7 @@ func TestStallFollowsTheConfiguredDelays(t *testing.T) {
 			t.Fatalf("stalls = %d, want %d", n, i)
 		}
 		fx.h.advance(time.Minute)
-		wantStall(t, fx, i+1, "t1 is active, no attempt is running, idle "+step.idle)
+		wantStall(t, fx, i+1, "t1 is active, no attempt is working, idle "+step.idle)
 	}
 }
 
@@ -281,9 +281,85 @@ func TestABadStallSettingIsNamedAndTheDefaultsApply(t *testing.T) {
 	stop := startWatch(t, fx, "--every", "30ms")
 	stallTick(t, fx)
 	fx.h.advance(20 * time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 20m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 20m")
 	out, _ := stop()
 	if n := strings.Count(out, "routing.json unreadable, stall wakes use the defaults"); n != 1 || !strings.Contains(out, `stall.after is \"soon\"; give a duration from 1m to 24h`) {
 		t.Fatalf("watch out = %q", out)
+	}
+}
+
+func reportedIdleWorker(t *testing.T) (*attemptFixture, string) {
+	t.Helper()
+	fx, log := stallFleet(t, "")
+	fx.rt.set(func(rt *fakeRuntime) { rt.status = "working" })
+	fx.start()
+	fx.h.ok("report", "add", "--attempt", "a1", "--status", "done", "--text", "Fixed login")
+	fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+	return fx, log
+}
+
+func TestAWorkerThatEndedItsTurnDoesNotHideAStall(t *testing.T) {
+	fx, _ := reportedIdleWorker(t)
+	stop := startWatch(t, fx, "--every", "30ms")
+	defer stop()
+	stallTick(t, fx)
+	fx.h.advance(20 * time.Minute)
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 20m")
+}
+
+func TestAWakeThatStartsNoTurnIsTypedOnceMore(t *testing.T) {
+	const empty, drafted = "❯ \n  ⏵⏵ bypass permissions on", "❯ half a sentence\n  ⏵⏵ bypass permissions on"
+	for _, c := range []struct {
+		name, screen, turn string
+		typed              int
+	}{
+		{"no turn", empty, "", 2},
+		{"a turn started", empty, "working", 1},
+		{"the operator's text is in the prompt", drafted, "", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			fx, log := reportedIdleWorker(t)
+			fx.rt.set(func(rt *fakeRuntime) { rt.screen = c.screen })
+			fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
+			stop := startWatch(t, fx, "--every", "30ms")
+			defer stop()
+			typed := func() int {
+				n := 0
+				for _, p := range fx.rt.prompts() {
+					if strings.Contains(p, "\nattempt.reported ") {
+						n++
+					}
+				}
+				return n
+			}
+			eventually(t, func() bool { return typed() == 1 })
+			if c.turn != "" {
+				fx.rt.set(func(rt *fakeRuntime) { rt.status = c.turn })
+				stallTick(t, fx)
+				fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+			}
+			stallTick(t, fx)
+			fx.h.advance(5 * time.Minute)
+			if c.typed == 2 {
+				eventually(t, func() bool { return typed() == 2 })
+			}
+			stallTick(t, fx)
+			if n := typed(); n != c.typed {
+				t.Fatalf("typed %d times, want %d", n, c.typed)
+			}
+			if a := stallAlerts(log); len(a) != 0 {
+				t.Fatalf("alerted at 5m: %q", a)
+			}
+			fx.h.advance(5 * time.Minute)
+			if c.turn == "" {
+				eventually(t, func() bool { return len(stallAlerts(log)) == 1 })
+			}
+			fx.h.advance(time.Hour)
+			stallTick(t, fx)
+			if n, a := typed(), len(stallAlerts(log)); n != c.typed || a != map[string]int{"": 1}[c.turn] {
+				t.Fatalf("typed %d times with %d alerts after an hour", n, a)
+			}
+		})
 	}
 }
