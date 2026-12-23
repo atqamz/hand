@@ -52,7 +52,7 @@ type ReportFilter struct {
 	Oldest    bool
 }
 
-const fromReader = `COALESCE(attempt_id, 0) IN (SELECT id FROM attempt WHERE reader != 0)`
+const fromReader = `COALESCE((SELECT reader FROM attempt WHERE id = attempt_id), 0) != 0`
 
 const reportSelect = `SELECT id, COALESCE(attempt_id, 0), task_id, status, body, created_at, acked_at, acked_by, next, until_at, ` + fromReader + ` FROM report`
 
