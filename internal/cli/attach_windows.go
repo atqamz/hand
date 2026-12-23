@@ -8,9 +8,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func stdinTerminal() bool {
+func stdinTerminal() bool { return fileTerminal(os.Stdin) }
+
+func fileTerminal(f *os.File) bool {
 	var mode uint32
-	return windows.GetConsoleMode(windows.Handle(os.Stdin.Fd()), &mode) == nil
+	return windows.GetConsoleMode(windows.Handle(f.Fd()), &mode) == nil
 }
 
 func replaceProcess(argv, env []string) error {

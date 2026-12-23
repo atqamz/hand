@@ -34,7 +34,7 @@ func exe(dir, name string) string {
 }
 
 func fakeBehaviors() map[string]func([]string) int {
-	return map[string]func([]string) int{"sidecar": sidecarMain, "heldgit": heldGitMain, "mcpserver": mcpServerMain, "desktop": desktopMain, "args": fakebin.RecordArgs, "env": envMain, "fake": fakeMain, "codexmcp": codexMCPMain, "gh": ghMain, "proof": proofMain, "click": clickMain, "lister": listerMain, "ocexport": ocexportMain, "ocapi": ocapiMain, "ocsession": ocsessionMain, "wrap": wrapMain, "die": func([]string) int { fmt.Fprint(os.Stderr, "board cannot start\n"); return 1 }, "linger": lingerMain, "quiet": quietMain, "reporter": reporterMain, "idle": idleMain, "notifyenv": notifyEnvMain, "tailscale": tailscaleMain, "joined": func(args []string) int {
+	return map[string]func([]string) int{"sidecar": sidecarMain, "secretprobe": secretProbeMain, "heldgit": heldGitMain, "mcpserver": mcpServerMain, "desktop": desktopMain, "args": fakebin.RecordArgs, "env": envMain, "fake": fakeMain, "codexmcp": codexMCPMain, "gh": ghMain, "proof": proofMain, "click": clickMain, "lister": listerMain, "ocexport": ocexportMain, "ocapi": ocapiMain, "ocsession": ocsessionMain, "wrap": wrapMain, "die": func([]string) int { fmt.Fprint(os.Stderr, "board cannot start\n"); return 1 }, "linger": lingerMain, "quiet": quietMain, "reporter": reporterMain, "idle": idleMain, "notifyenv": notifyEnvMain, "tailscale": tailscaleMain, "joined": func(args []string) int {
 		fakebin.Append(os.Getenv("XDG_LOG"), strings.Join(args, " "))
 		return 0
 	}, "deskopen": func(args []string) int {
@@ -413,17 +413,18 @@ func fakeMain(args []string) int {
 }
 
 type harness struct {
-	name  string
-	t     *testing.T
-	home  string
-	mu    *sync.Mutex
-	now   time.Time
-	vars  map[string]string
-	cwd   string
-	in    io.Reader
-	tty   bool
-	exec  [][]string
-	board bool
+	name   string
+	t      *testing.T
+	home   string
+	mu     *sync.Mutex
+	now    time.Time
+	vars   map[string]string
+	cwd    string
+	in     io.Reader
+	tty    bool
+	errTTY bool
+	exec   [][]string
+	board  bool
 
 	onGetenv func(string)
 }
@@ -472,7 +473,8 @@ func (h *harness) env(out, errOut io.Writer) cli.Env {
 			h.exec = append(h.exec, append([]string{argv0}, argv...))
 			return nil
 		},
-		Terminal: func() bool { return h.tty },
+		Terminal:       func() bool { return h.tty },
+		StderrTerminal: func() bool { return h.errTTY },
 		Getwd: func() (string, error) {
 			if h.cwd != "" {
 				return h.cwd, nil

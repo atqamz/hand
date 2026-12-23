@@ -40,7 +40,10 @@ func asOldSchema(t *testing.T, home string, version int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drops := []string{`DROP TABLE cache`, `DROP TABLE cache_attempt`, `DROP TABLE outbox`, `DROP TABLE order_done`, `DROP TABLE start_order`}
+	drops := []string{`DROP TABLE secret_use`, `DROP TABLE secret`}
+	if version < 43 {
+		drops = append(drops, `DROP TABLE cache`, `DROP TABLE cache_attempt`, `DROP TABLE outbox`, `DROP TABLE order_done`, `DROP TABLE start_order`)
+	}
 	if version < 42 {
 		drops = append(drops, `DROP INDEX event_task`)
 	}

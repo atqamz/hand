@@ -5,7 +5,7 @@
 
 When the operator pauses work, or it waits on something that will not move soon, and nobody means to drop it: `hand attempt stop aN` if a worker still runs (park is refused while an attempt is live), then `hand task park --note "WHY" tN`. The task goes back to `inbox`, its armed timers end and its open decisions are withdrawn. Unread reports stay unread: read and ack them as usual.
 
-`hand orient` lists a parked task under `inbox` with a `parked` column (the note, or `yes`). Never start a parked task unless the operator asks.
+`hand orient` lists a parked task under `inbox` with a `parked` column (`offer`, the note or `yes`). Never start a parked task unless the operator asks.
 
 ## Resume
 
