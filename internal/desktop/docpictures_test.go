@@ -1,6 +1,7 @@
 package desktop_test
 
 import (
+	"fmt"
 	"image/color"
 	"slices"
 	"strings"
@@ -88,25 +89,144 @@ func TestALinkToAPictureOpensItFromTheFileOrTheFleetFolder(t *testing.T) {
 
 func TestAMarkdownFileReadsAPictureOnlyNearTheViewAndKeepsItsPlace(t *testing.T) {
 	gap := strings.Repeat("A line of the report.\n\n", 200)
-	app, tt, f := auditApp(t, "![One](one.png)\n\n"+gap+"![Two](two.png)\n", "reports/t1/one.png", "reports/t1/two.png")
+	app, tt, f := auditApp(t, "![One](one.png)\n\n"+gap+"![Two](two.png)\n", "reports/t1/one.png")
+	f.docBytes["reports/t1/two.png"] = stripes(t, 480, 90, color.RGBA{0xcc, 0x40, 0x40, 255})
 	defer desktop.SetShotBudget(480 * 270)()
 	if got := raws(f); !slices.Equal(got, []string{"reports/t1/one.png"}) {
 		t.Fatalf("read %q before the second picture was near", got)
 	}
-	before, _ := tt.Find("Picture One")
-	for range 60 {
-		tt.Scroll(600, 500, 0, 1000)
-		tt.Frame()
+	end := func(dy float32) float32 {
+		for range 60 {
+			tt.Scroll(600, 500, 0, dy)
+			tt.Frame()
+		}
+		_, height := desktop.ViewerScroll(app)
+		return height
 	}
+	oneReleased := end(1000)
 	if got := raws(f); !slices.Contains(got, "reports/t1/two.png") {
 		t.Fatalf("the second picture never loaded: %q", got)
 	}
-	for range 60 {
-		tt.Scroll(600, 500, 0, -1000)
+	twoReleased := end(-1000)
+	if oneReleased != twoReleased || desktop.DocPictureHeld(app) > 480*270 {
+		t.Fatalf("the page is %v with the first picture released and %v with the second, held %d",
+			oneReleased, twoReleased, desktop.DocPictureHeld(app))
+	}
+}
+
+func picturedReport(parts int) (body string, pictures []string) {
+	for i := range parts {
+		body += fmt.Sprintf("Line %d of the report.\n\n![P%d](p%d.png)\n\n", i, i, i)
+		pictures = append(pictures, fmt.Sprintf("reports/t1/p%d.png", i))
+	}
+	return body, pictures
+}
+
+func settlePictures(tt *ui.Tester) {
+	for range 6 {
 		tt.Frame()
 	}
-	after, ok := tt.Find("Picture One")
-	if !ok || after.H != before.H || before.H < 100 || desktop.DocPictureHeld(app) > 480*270 {
-		t.Fatalf("the released picture is %v, was %v, held %d", after, before, desktop.DocPictureHeld(app))
+}
+
+func yOf(t *testing.T, tt *ui.Tester, text string) float32 {
+	t.Helper()
+	r, ok := tt.Find(text)
+	if !ok {
+		t.Fatalf("no %q in %q", text, tt.Texts())
+	}
+	return r.Y
+}
+
+func scrollToLine(tt *ui.Tester, text string, step float32) {
+	for range 200 {
+		if r, ok := tt.Find(text); ok && r.Y > 100 && r.Y < 400 {
+			return
+		}
+		tt.Scroll(600, 500, 0, step)
+		settlePictures(tt)
+	}
+}
+
+func TestBackFromAPictureReturnsToTheSameLine(t *testing.T) {
+	body, pictures := picturedReport(12)
+	app, tt, _ := auditApp(t, body, pictures...)
+	scrollToLine(tt, "Line 6 of the report.", 100)
+	before := yOf(t, tt, "Line 6 of the report.")
+	click(t, tt, "Picture P6")
+	settlePictures(tt)
+	if app.Ref != "reports/t1/p6.png" {
+		t.Fatalf("a click opened %q", app.Ref)
+	}
+	app.Back()
+	settlePictures(tt)
+	if after := yOf(t, tt, "Line 6 of the report."); after != before {
+		t.Fatalf("after Back the line stands at %v, was %v", after, before)
+	}
+}
+
+func TestAPictureThatLoadsAboveTheViewDoesNotMoveTheText(t *testing.T) {
+	var body string
+	var pictures []string
+	var lines []string
+	for i := range 6 {
+		body += fmt.Sprintf("![P%d](p%d.png)\n\n", i, i)
+		pictures = append(pictures, fmt.Sprintf("reports/t1/p%d.png", i))
+		for j := range 30 {
+			lines = append(lines, fmt.Sprintf("Part %d line %d.", i, j))
+			body += lines[len(lines)-1] + "\n\n"
+		}
+	}
+	_, tt, f := auditApp(t, body, pictures...)
+	tt.Scroll(600, 500, 0, 1e6)
+	settlePictures(tt)
+	read := len(raws(f))
+	for range 80 {
+		var line string
+		var was float32
+		for _, s := range lines {
+			if r, ok := tt.Find(s); ok && r.H > 10 && r.Y > 200 && r.Y < 560 {
+				line, was = s, r.Y
+				break
+			}
+		}
+		if line == "" {
+			t.Fatalf("no line in view: %q", tt.Texts())
+		}
+		tt.Scroll(600, 500, 0, -100)
+		settlePictures(tt)
+		if now := yOf(t, tt, line); now < was+99 || now > was+101 {
+			t.Fatalf("%q moved from %v to %v over a scroll of 100", line, was, now)
+		}
+		if len(raws(f)) > read+1 {
+			return
+		}
+	}
+	t.Fatalf("too few pictures loaded on the way up: %d, then %q", read, raws(f))
+}
+
+func TestAMarkdownFileKeepsOneFleetsPicturesFromAnother(t *testing.T) {
+	app, tt, f := auditApp(t, "![One](one.png)\n", "reports/t1/one.png")
+	first, _ := tt.Find("Picture One")
+	f.mu.Lock()
+	f.docBytes["reports/t1/one.png"] = stripes(t, 480, 90, color.RGBA{0xcc, 0x40, 0x40, 255})
+	f.mu.Unlock()
+	app.SelectFleet(secondID)
+	app.OpenDoc(auditPath)
+	settlePictures(tt)
+	if second, ok := tt.Find("Picture One"); !ok || second.H >= first.H {
+		t.Fatalf("the other fleet's file draws %v, the first drew %v", second, first)
+	}
+}
+
+func TestARefreshReadsAChangedPictureAgain(t *testing.T) {
+	app, tt, f := auditApp(t, "![One](one.png)\n", "reports/t1/one.png")
+	first, _ := tt.Find("Picture One")
+	f.mu.Lock()
+	f.docBytes["reports/t1/one.png"] = stripes(t, 480, 90, color.RGBA{0xcc, 0x40, 0x40, 255})
+	f.mu.Unlock()
+	app.Reload()
+	settlePictures(tt)
+	if now, ok := tt.Find("Picture One"); !ok || now.H >= first.H {
+		t.Fatalf("after a refresh the picture is %v, was %v", now, first)
 	}
 }

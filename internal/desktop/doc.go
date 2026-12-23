@@ -266,6 +266,7 @@ func (a *App) reloadDoc() {
 		return
 	}
 	a.doc.ok = false
+	a.rereadDocPictures()
 	a.loadDoc()
 }
 

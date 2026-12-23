@@ -197,6 +197,8 @@ type App struct {
 	picSeq    int
 
 	docPics      map[string]*docPicture
+	docSizes     map[string]pictureSize
+	viewerTop    float32
 	docPicBusy   bool
 	docPicGen    int
 	docShownFrom string

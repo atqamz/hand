@@ -21,9 +21,17 @@ type docPicture struct {
 	bmp    *ui.Bitmap
 	w, h   float32
 	rel    string
+	key    string
+	boxH   float32
 	near   bool
+	stale  bool
 	failed bool
 	at     int64
+}
+
+type pictureSize struct {
+	w, h float32
+	rel  string
 }
 
 var (
@@ -173,7 +181,10 @@ func (a *App) docFigure(c *ui.Context, key, caption, dest string) {
 			if a.docPics == nil {
 				a.docPics = map[string]*docPicture{}
 			}
-			st = &docPicture{}
+			st = &docPicture{key: a.Fleet.ID + "\x00" + id}
+			if s, ok := a.docSizes[st.key]; ok {
+				st.w, st.h, st.rel = s.w, s.h, s.rel
+			}
 			a.docPics[id] = st
 		}
 	}
@@ -192,7 +203,14 @@ func (a *App) docFigure(c *ui.Context, key, caption, dest string) {
 			c.Services().Invalidate()
 		}
 		st.near = (r.W > 0 || r.H > 0) && r.Y < 2*float32(h) && r.Y+r.H > -float32(h)
-		if st.near && st.bmp == nil && (!st.failed || a.now().Unix()-st.at > int64(shotRetry.Seconds())) {
+		if st.boxH > 0 && r.H > 0 && r.H != st.boxH && r.Y < a.viewerTop {
+			a.viewerScroll.Y += r.H - st.boxH
+			c.Services().Invalidate()
+		}
+		if r.H > 0 {
+			st.boxH = r.H
+		}
+		if st.near && (st.bmp == nil || st.stale) && (!st.failed || a.now().Unix()-st.at > int64(shotRetry.Seconds())) {
 			a.loadDocPicture(st, cands)
 		}
 	}
@@ -231,7 +249,7 @@ func (a *App) loadDocPicture(st *docPicture, cands []string) {
 	}
 	room := shotBudget
 	for _, o := range a.docPics {
-		if o.near && o.bmp != nil {
+		if o != st && o.near && o.bmp != nil {
 			room -= int(o.w * o.h)
 		}
 	}
@@ -239,7 +257,7 @@ func (a *App) loadDocPicture(st *docPicture, cands []string) {
 		st.failed, st.at = true, a.now().Unix()
 		return
 	}
-	a.docPicBusy = true
+	a.docPicBusy, st.stale = true, false
 	gen, fleet, model, timeout := a.docPicGen, a.Fleet.ID, a.Model, a.pollTimeout()
 	a.offload(func() func() {
 		ctx, cancel := context.WithTimeout(a.Context, timeout)
@@ -266,9 +284,13 @@ func (a *App) loadDocPicture(st *docPicture, cands []string) {
 			}
 			w, h := ui.ImageSize(bmp)
 			if bmp == nil || w <= 0 || h <= 0 {
-				st.failed, st.at = true, a.now().Unix()
+				if st.bmp == nil || noSuchFile(err) {
+					st.bmp, st.failed, st.at = nil, true, a.now().Unix()
+					delete(a.docSizes, st.key)
+				}
 				return
 			}
+			st.bmp = nil
 			for _, o := range a.docPics {
 				if a.docPictureHeld()+int(w*h) <= shotBudget {
 					break
@@ -278,6 +300,10 @@ func (a *App) loadDocPicture(st *docPicture, cands []string) {
 				}
 			}
 			st.bmp, st.w, st.h, st.failed = bmp, w, h, false
+			if a.docSizes == nil {
+				a.docSizes = map[string]pictureSize{}
+			}
+			a.docSizes[st.key] = pictureSize{w, h, st.rel}
 		}
 	})
 }
@@ -285,6 +311,12 @@ func (a *App) loadDocPicture(st *docPicture, cands []string) {
 func noSuchFile(err error) bool {
 	var api *APIError
 	return errors.As(err, &api) && api.Status == http.StatusNotFound
+}
+
+func (a *App) rereadDocPictures() {
+	for _, st := range a.docPics {
+		st.stale, st.failed = true, false
+	}
 }
 
 func (a *App) resetDocPictures() {
