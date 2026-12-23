@@ -268,6 +268,16 @@ func (fx *mcpFixture) noAttempts(t *testing.T) {
 	}
 }
 
+func TestMCPSharedServiceStartsFromInsideAnotherFleet(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	other := t.TempDir()
+	writeFiles(t, other, map[string]string{"hand.db": ""})
+	t.Chdir(other)
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("code=%d out=%q stderr=%q", code, out, errOut)
+	}
+}
+
 func TestMCPSharedServiceIsStartedOnceAndConfigHoldsOnlyItsURL(t *testing.T) {
 	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
 	out, errOut, code := fx.start("t1")
@@ -409,6 +419,7 @@ func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
 			if tc.booting {
 				if !tc.own {
 					serve := exec.Command(os.Args[0], "mcp", "_serve", "--file", fx.set, "browser")
+					serve.Dir = fx.h.home
 					serve.Env = append(fx.h.env(io.Discard, io.Discard).Environ(), "HAND_HOME="+fx.h.home)
 					if err := serve.Start(); err != nil {
 						t.Fatal(err)

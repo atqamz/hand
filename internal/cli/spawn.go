@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -84,7 +85,7 @@ func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
 	}
 	defer log.Close()
 	cmd := exec.Command(exe, s.args...)
-	cmd.Dir = s.dir
+	cmd.Dir = cmp.Or(s.dir, r.home)
 	cmd.Env = withEnv(env, s.env...)
 	cmd.Stdout, cmd.Stderr = log, log
 	proc.Detach(cmd)
