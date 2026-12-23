@@ -164,7 +164,7 @@ func (s shortcut) on(e ui.Element, fn func()) ui.Element {
 
 var keyNames = map[ui.Key]string{
 	ui.KeyEscape: "Esc", ui.KeyEnter: "Enter", ui.KeySlash: "/", ui.KeyEqual: "=", ui.KeyMinus: "-",
-	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
+	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyV: "V", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
 }
 
 var shiftedNames = map[ui.Key]string{ui.KeySlash: "?", ui.KeyEqual: "+"}

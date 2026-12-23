@@ -118,7 +118,7 @@ func (a *App) viewerBody(c *ui.Context, k kit.Colors, p palette) {
 				a.decisionPage(c, k, p)
 			})
 			if veil {
-				kit.DropVeil(c, k)
+				kit.DropVeil(c, k, "")
 			}
 		})
 	}

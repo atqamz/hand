@@ -31,10 +31,10 @@ func TestScenesAnswerPicture(t *testing.T) {
 			tt := darkTester(app, dark)
 			click(t, tt, "Keep the old cookie name?")
 			click(t, tt, "Yes, keep it")
-			click(t, tt, "Add or paste picture")
+			click(t, tt, "Add picture")
 			tt.Frame()
 			choiceShot(t, tt, "choice-picture-"+mode)
-			mustText(t, tt, "Add or paste picture", "login-error.png", "Send answer")
+			mustText(t, tt, "Add picture", "login-error.png", "Send answer")
 		})
 	}
 }
@@ -47,7 +47,7 @@ func TestAnAnswerCarriesItsPictureAndClearsItAfterwards(t *testing.T) {
 	tt := newTester(app)
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
-	click(t, tt, "Add or paste picture")
+	click(t, tt, "Add picture")
 	click(t, tt, "Send answer")
 	if f.choice != "1. Yes, keep it" || !slices.Equal(f.answerFiles, []string{"20261101-050000-1-login-error.png"}) {
 		t.Fatalf("sent choice %q files %q", f.choice, f.answerFiles)
@@ -74,7 +74,7 @@ func TestABoardThatDoesNotListAnswerAttachmentsGetsNoPicker(t *testing.T) {
 			app.Pick = func() []string { calls++; return nil }
 			tt := newTester(app)
 			click(t, tt, "Keep the old cookie name?")
-			click(t, tt, "Add or paste picture")
+			click(t, tt, "Add picture")
 			tt.Frame()
 			if calls != 0 || app.AnswerPictures() != 0 {
 				t.Fatalf("picker opened %d times, %d pictures", calls, app.AnswerPictures())
@@ -93,7 +93,7 @@ func TestAFailedAnswerPictureBlocksTheAnswerUntilRetriedOrRemoved(t *testing.T) 
 	tt := newTester(app)
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
-	click(t, tt, "Add or paste picture")
+	click(t, tt, "Add picture")
 	click(t, tt, "Send answer")
 	if n := f.count("answer:d1"); n != 0 {
 		t.Fatalf("an answer with a failed picture was posted %d times", n)
@@ -116,7 +116,7 @@ func TestOnlyAPictureGoesInAnAnswer(t *testing.T) {
 			app.Pick = func() []string { return []string{file} }
 			tt := newTester(app)
 			click(t, tt, "Keep the old cookie name?")
-			click(t, tt, "Add or paste picture")
+			click(t, tt, "Add picture")
 			tt.Frame()
 			mustText(t, tt, "Only a picture can be attached to an answer.")
 			if f.count("upload:"+name) != 0 {
@@ -174,13 +174,16 @@ func TestAPictureReachesTheOpenAnswer(t *testing.T) {
 		focus string
 		give  func(*testing.T, *ui.Tester, string)
 		sent  string
+		chat  bool
 	}{
-		{"paste in the card's note", false, "Note", paste, pastedPicture},
-		{"paste on an option of the card", false, "Yes, keep it", paste, pastedPicture},
-		{"paste in the page's note", true, "Note", paste, pastedPicture},
-		{"paste on an option of the page", true, "Yes, keep it", paste, pastedPicture},
-		{"drop on the card", false, "", drop, "20261101-050000-1-login-error.png"},
-		{"drop on the page", true, "", drop, "20261101-050000-1-login-error.png"},
+		{"paste in the card's note", false, "Note", paste, pastedPicture, false},
+		{"paste on an option of the card", false, "Yes, keep it", paste, pastedPicture, false},
+		{"paste in the page's note", true, "Note", paste, pastedPicture, false},
+		{"paste on an option of the page", true, "Yes, keep it", paste, pastedPicture, false},
+		{"drop on the card", false, "", drop, "20261101-050000-1-login-error.png", false},
+		{"drop on the page", true, "", drop, "20261101-050000-1-login-error.png", false},
+		{"paste after opening the ticket", false, "ticket", paste, pastedPicture, false},
+		{"paste on a button of the chat pane", false, "Attach files", paste, "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := answerPicFixture(t)
@@ -191,11 +194,23 @@ func TestAPictureReachesTheOpenAnswer(t *testing.T) {
 			} else {
 				openDecisionCard(t, tt)
 			}
-			click(t, tt, "Yes, keep it")
-			if c.focus != "" {
-				click(t, tt, c.focus)
+			app.Pick = func() []string { return nil }
+			if c.focus != "ticket" {
+				click(t, tt, "Yes, keep it")
+				if c.focus != "" {
+					click(t, tt, c.focus)
+				}
 			}
 			c.give(t, tt, fileOf(t, t.TempDir(), "login-error.png", 1024))
+			if c.chat {
+				if app.AnswerPictures() != 0 || len(app.Chips) != 1 {
+					t.Fatalf("answer %d, chat %d", app.AnswerPictures(), len(app.Chips))
+				}
+				return
+			}
+			if c.focus == "ticket" {
+				click(t, tt, "Yes, keep it")
+			}
 			if app.AnswerPictures() != 1 || len(app.Chips) != 0 || app.Draft != "" || app.AnswerNote != "" {
 				t.Fatalf("answer %d, chat %d, draft %q, note %q", app.AnswerPictures(), len(app.Chips), app.Draft, app.AnswerNote)
 			}
@@ -204,6 +219,25 @@ func TestAPictureReachesTheOpenAnswer(t *testing.T) {
 				t.Fatalf("sent files %q", f.answerFiles)
 			}
 		})
+	}
+}
+
+func TestAPictureDroppedWhileTheBoardCannotBeReadKeepsAChipToRetry(t *testing.T) {
+	f := answerPicFixture(t)
+	f.featuresErr = errors.New("refused")
+	app := newApp(t, f)
+	tt := newTester(app)
+	openDecisionCard(t, tt)
+	dropOn(t, tt, "Send answer", fileOf(t, t.TempDir(), "login-error.png", 1024))
+	mustText(t, tt, "login-error.png")
+	if app.AnswerPictures() != 1 || len(f.uploaded) != 0 {
+		t.Fatalf("%d chips, uploaded %q", app.AnswerPictures(), f.uploaded)
+	}
+	f.featuresErr = nil
+	app.RetryAnswerPicture(app.AnswerPictureID(0))
+	tt.Frame()
+	if app.AnswerPictures() != 1 || len(f.uploaded) != 1 {
+		t.Fatalf("after Retry %d chips, uploaded %q", app.AnswerPictures(), f.uploaded)
 	}
 }
 
@@ -281,41 +315,46 @@ func TestAPastedPictureDoesNotFollowTheOperatorToAnotherDecision(t *testing.T) {
 			f := answerPicFixture(t)
 			app, posted := asyncApp(t, f)
 			tt := pasteTester(app, []byte("png"))
-			drainPosts(t, posted)
 			tt.Frame()
 			openDecisionPage(app, tt)
-			drainPosts(t, posted)
+			applyUntil(t, posted, "the decision page", func() bool { return app.Decision.Decision.Ref == "d1" })
 			tt.Frame()
 			click(t, tt, "Yes, keep it")
-			drainPosts(t, posted)
-			tt.Frame()
 			if during == "the upload" {
 				f.uploadEntered, f.uploadBlock = make(chan struct{}, 1), make(chan struct{})
 			}
+			landed, post := make(chan func(), 4), app.Post
+			app.Post = func(fn func()) { landed <- fn }
 			tt.Key(ui.Cmd, ui.KeyV)
 			tt.Frame()
-			if during == "the upload" {
-				for entered := false; !entered; {
-					select {
-					case fn := <-posted:
-						fn()
-					case <-f.uploadEntered:
-						entered = true
-					case <-time.After(10 * time.Second):
-						t.Fatal("the pasted picture never started uploading")
-					}
+			land := func() {
+				select {
+				case fn := <-landed:
+					fn()
+				case <-time.After(time.Minute):
+					t.Fatalf("%s never ended", during)
 				}
+			}
+			if during == "the upload" {
+				land()
+				app.Post = post
+				select {
+				case <-f.uploadEntered:
+				case <-time.After(time.Minute):
+					t.Fatal("the pasted picture never started uploading")
+				}
+				app.OpenRef("t1")
+				close(f.uploadBlock)
+				land()
 			} else {
+				app.Post = post
 				app.Answer()
 				if app.Busy {
 					t.Fatal("the answer left without the picture that was being checked")
 				}
+				app.OpenRef("t1")
+				land()
 			}
-			app.OpenRef("t1")
-			if during == "the upload" {
-				close(f.uploadBlock)
-			}
-			drainPosts(t, posted)
 			tt.Frame()
 			if app.AnswerPictures() != 0 || len(app.Chips) != 0 {
 				t.Fatalf("answer %d, chat %d", app.AnswerPictures(), len(app.Chips))

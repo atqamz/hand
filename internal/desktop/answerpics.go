@@ -67,20 +67,25 @@ func (a *App) PickAnswerPictures() {
 		return
 	}
 	pick := a.Pick
-	a.checkedAnswerPictures(0, func() func() {
+	a.checkedAnswerPictures(0, nil, func() func() {
 		paths := pick()
 		return func() { a.AttachAnswer(paths...) }
 	})
 }
 
-func (a *App) takeAnswerPictures(attach func()) {
+func (a *App) takeAnswerPictures(title string, attach func()) {
 	if !a.canAttach() || a.Busy {
 		return
 	}
-	a.checkedAnswerPictures(1, func() func() { return attach })
+	lost := func() {
+		a.chipSeq++
+		a.answerPics = append(a.answerPics, chip{id: a.chipSeq, state: chipFailed, title: title, err: answerUnchecked,
+			retry: true, again: func() { a.takeAnswerPictures(title, attach) }})
+	}
+	a.checkedAnswerPictures(1, lost, func() func() { return attach })
 }
 
-func (a *App) checkedAnswerPictures(held int, pick func() func()) {
+func (a *App) checkedAnswerPictures(held int, lost func(), pick func() func()) {
 	gen, fleet, ref, model := a.answerGen, a.Fleet.ID, a.answerRefOpen(), a.Model
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.answerChecking += held
@@ -96,6 +101,9 @@ func (a *App) checkedAnswerPictures(held int, pick func() func()) {
 				if gen == a.answerGen {
 					a.answerChecking -= held
 					a.answerSay, a.answerWhy = say, say
+					if err != nil && lost != nil {
+						lost()
+					}
 				}
 			}
 		}
@@ -118,7 +126,7 @@ func (a *App) pasteAnswerImage(clip ui.Services) bool {
 	if b == nil {
 		return false
 	}
-	a.takeAnswerPictures(func() { a.AttachAnswerBytes(b) })
+	a.takeAnswerPictures(pasteName, func() { a.AttachAnswerBytes(b) })
 	return true
 }
 
@@ -126,11 +134,13 @@ func (a *App) answerTarget(c *ui.Context, el ui.Element, d DecisionDetail) (veil
 	if d.Decision.Status != "open" || a.Busy || !a.canAttach() {
 		return false
 	}
-	if keyAnswerPaste.pressedIn(el) {
+	if keyAnswerPaste.pressed(c) {
 		a.pasteAnswerImage(c.Services())
 	}
 	if dropped := slices.Clone(el.DroppedFiles()); len(dropped) > 0 {
-		a.takeAnswerPictures(func() { a.AttachAnswer(dropped...) })
+		for _, path := range dropped {
+			a.takeAnswerPictures(shownText(filepath.Base(path)), func() { a.AttachAnswer(path) })
+		}
 	}
 	return el.FileDragOver()
 }
@@ -228,9 +238,16 @@ func (a *App) answerPicUploaded(gen, id int, f InboxFile, err error) {
 }
 
 func (a *App) RetryAnswerPicture(id int) {
-	if i := a.answerPicAt(id); i >= 0 && a.answerPics[i].state == chipFailed && a.answerPics[i].retry {
-		a.uploadAnswerPic(id)
+	i := a.answerPicAt(id)
+	if i < 0 || a.answerPics[i].state != chipFailed || !a.answerPics[i].retry {
+		return
 	}
+	if again := a.answerPics[i].again; again != nil {
+		a.RemoveAnswerPicture(id)
+		again()
+		return
+	}
+	a.uploadAnswerPic(id)
 }
 
 func (a *App) RemoveAnswerPicture(id int) {
@@ -251,7 +268,7 @@ func (a *App) answerPictures(c *ui.Context, k kit.Colors) {
 		a.answerSay = ""
 	}
 	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Children(func() {
-		if kit.Button(c, k, "answer-picture", "Add or paste picture", 0, a.Busy || a.Pick == nil) {
+		if kit.Button(c, k, "answer-picture", "Add picture", 0, a.Busy || a.Pick == nil) {
 			a.PickAnswerPictures()
 		}
 		if a.answerWhy != "" {

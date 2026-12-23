@@ -59,6 +59,7 @@ type chip struct {
 	src    string
 	data   []byte
 	cancel context.CancelFunc
+	again  func()
 }
 
 func chipKind(title string) string {

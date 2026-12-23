@@ -989,7 +989,7 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 			a.needBody(c, k, p, need)
 		}
 		if veil {
-			kit.DropVeil(c, k)
+			kit.DropVeil(c, k, "")
 		}
 	})
 	if open && a.needReveal == needKey(need) {

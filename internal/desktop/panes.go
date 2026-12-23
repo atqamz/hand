@@ -148,8 +148,11 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 				Gradient(p.panel, p.panel.Alpha(0), 180).IgnoreInput(true)
 		})
 		a.composer(c, k, p, width)
+		if keyAnswerPaste.pressedIn(pane) {
+			a.pasteImage(c.Services())
+		}
 		if pane.FileDragOver() && a.canAttach() {
-			kit.DropVeil(c, k)
+			kit.DropVeil(c, k, kit.DropNote)
 		}
 	})
 }
