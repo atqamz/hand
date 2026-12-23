@@ -285,7 +285,7 @@ func TestALateFindAnswerDoesNotOverwriteANewerOne(t *testing.T) {
 	posted := make(chan func(), 16)
 	app.Post = func(fn func()) { posted <- fn }
 	app.OpenDoc(bigLog)
-	drain(posted)
+	awaitDoc(t, posted, app, bigLog)
 	tt := newTester(app)
 	tt.Frame()
 	model.mu.Lock()
@@ -300,10 +300,10 @@ func TestALateFindAnswerDoesNotOverwriteANewerOne(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("disk")
 	tt.Advance(400 * time.Millisecond)
-	tt.Frame()
-	tt.Frame()
-	drain(posted)
-	tt.Frame()
+	await(t, posted, "the newer find answer", func() bool {
+		tt.Frame()
+		return findCount(tt) == "1 of 1+" && markLine(t, tt) == "Line 77"
+	})
 	close(model.release)
 	drain(posted)
 	tt.Frame()
@@ -737,7 +737,7 @@ func asyncHold(t *testing.T) (*holdWindow, chan func(), *ui.Tester) {
 	posted := make(chan func(), 32)
 	app.Post = func(fn func()) { posted <- fn }
 	app.OpenDoc(bigLog)
-	drain(posted)
+	awaitDoc(t, posted, app, bigLog)
 	tt := newTester(app)
 	tt.Frame()
 	return model, posted, tt
@@ -773,8 +773,7 @@ func TestGoToLineInTheWindowCancelsAPendingFollowSeek(t *testing.T) {
 func TestEndWhileFollowingIgnoresAPullInFlight(t *testing.T) {
 	model, posted, tt := asyncHold(t)
 	click(t, tt, "Follow")
-	drain(posted)
-	tt.Frame()
+	awaitText(t, posted, tt, "row 100000: nothing to see")
 	mustText(t, tt, "Following", "row 100000: nothing to see")
 	model.arm(func(path string, from int) bool { return path == bigLog && from == bigLines })
 	tt.Advance(2500 * time.Millisecond)
@@ -782,8 +781,7 @@ func TestEndWhileFollowingIgnoresAPullInFlight(t *testing.T) {
 	waitHeld(t, model)
 	model.ReadModel.(*fixture).grow(bigLog, "late one", "late two")
 	click(t, tt, "End")
-	drain(posted)
-	tt.Frame()
+	awaitText(t, posted, tt, "late two")
 	close(model.release)
 	drain(posted)
 	tt.Frame()
