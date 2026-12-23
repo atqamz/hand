@@ -143,11 +143,30 @@ func TestAPIGCFlagsWhatIsStillInUse(t *testing.T) {
 	if _, err := fx.st.AddReport(ctx, live[1].ID, state.ReportProgress, "see "+filepath.Join(home, "shots/t52/x.png")); err != nil {
 		t.Fatal(err)
 	}
+	gcWrite(t, home, "reports/t53/x.md", 10, old)
+	if _, err := fx.st.EndAttempt(ctx, live[0].ID, state.AttemptExited, ""); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := fx.st.AddAttempt(ctx, state.AttemptSpec{TaskID: live[0].TaskID, Reader: true, Harness: "claude", Model: "sonnet", Argv: []string{"/bin/claude", "x"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.AttemptRunning(ctx, reader.ID, state.Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "2", PID: 1, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	read, err := fx.st.AddReport(ctx, reader.ID, state.ReportDone, "Done\nDelivered: "+filepath.Join(home, "reports/t53/x.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.AckReport(ctx, read.ID, "operator"); err != nil {
+		t.Fatal(err)
+	}
 	got := map[string]board.APIGCGroup{}
 	for _, g := range gcList(t, h, "").Groups {
 		got[g.Path] = g
 	}
 	want := map[string]string{
+		"reports/t53": "",
 		"reports/t1":  "active task",
 		"reports/t50": "named in an open decision",
 		"reports/t51": "holds a delivered file",

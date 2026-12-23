@@ -66,11 +66,14 @@ var eventTaskSchema string
 //go:embed runner_cache.sql
 var runnerCacheSchema string
 
-var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema}
+//go:embed attempt_reader.sql
+var attemptReaderSchema string
+
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema, attemptReaderSchema}
 
 const MinSchemaVersion = 28
 
-const SchemaVersion = 43
+const SchemaVersion = 44
 
 const lastMigrating = "0.16.0"
 

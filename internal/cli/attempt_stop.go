@@ -177,7 +177,9 @@ func cmdAttemptClean(r *runner, args []string) error {
 				}
 			}
 		}
-		d.Help("Branch " + a.Branch + " is kept; delete it with `git -C " + project.Repo + " branch -D " + a.Branch + "` once merged")
+		if a.Branch != "" {
+			d.Help("Branch " + a.Branch + " is kept; delete it with `git -C " + project.Repo + " branch -D " + a.Branch + "` once merged")
+		}
 		return r.print(&d)
 	})
 }

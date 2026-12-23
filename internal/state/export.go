@@ -66,6 +66,7 @@ type exportAttempt struct {
 	Argv      []string `json:"argv"`
 	Worktree  string   `json:"worktree"`
 	Branch    string   `json:"branch"`
+	Reader    bool     `json:"reader"`
 	Status    string   `json:"status"`
 	Reason    string   `json:"reason"`
 	CreatedAt string   `json:"created_at"`
@@ -319,7 +320,7 @@ func exportTasks(ctx context.Context, tx *sql.Tx, dir string) (int64, error) {
 func exportAttempts(ctx context.Context, tx *sql.Tx, dir string) (int64, error) {
 	n := int64(0)
 	err := writeExportJSONL(dir, "attempts.jsonl", func(emit func(any) error) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, task_id, harness, model, effort, argv, worktree, branch, status, reason, continues, created_at, ended_at, cleaned_at, kept FROM attempt ORDER BY id`)
+		rows, err := tx.QueryContext(ctx, `SELECT id, task_id, harness, model, effort, argv, worktree, branch, status, reason, continues, created_at, ended_at, cleaned_at, kept, reader FROM attempt ORDER BY id`)
 		if err != nil {
 			return err
 		}
@@ -328,7 +329,7 @@ func exportAttempts(ctx context.Context, tx *sql.Tx, dir string) (int64, error) 
 			var id, taskID, continues int64
 			var rec exportAttempt
 			var argv string
-			if err := rows.Scan(&id, &taskID, &rec.Harness, &rec.Model, &rec.Effort, &argv, &rec.Worktree, &rec.Branch, &rec.Status, &rec.Reason, &continues, &rec.CreatedAt, &rec.EndedAt, &rec.CleanedAt, &rec.Kept); err != nil {
+			if err := rows.Scan(&id, &taskID, &rec.Harness, &rec.Model, &rec.Effort, &argv, &rec.Worktree, &rec.Branch, &rec.Status, &rec.Reason, &continues, &rec.CreatedAt, &rec.EndedAt, &rec.CleanedAt, &rec.Kept, &rec.Reader); err != nil {
 				return err
 			}
 			rec.Ref = AttemptRef(id)
