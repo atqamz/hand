@@ -10,6 +10,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func runnable(path string) bool { return unix.Access(path, unix.X_OK) == nil }
+
 func locked(real string) bool {
 	uid := os.Getuid()
 	for path := real; ; path = filepath.Dir(path) {

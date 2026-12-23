@@ -564,7 +564,7 @@ func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string
 	if u.Folder = realFolder(wd); u.Folder == "" {
 		u.Folder = wd
 	}
-	u.SearchPath = r.env.Getenv("PATH")
+	u.SearchPath = absoluteSearch(r.env.Getenv("PATH"))
 	program := findProgram(argv[0], u.Folder, u.SearchPath)
 	if u.Reason, err = r.refuseSecretRun(ctx, v.st, &u, program, values); err != nil {
 		return err
@@ -590,7 +590,7 @@ func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string
 	case u.State != state.UseRunning:
 		return r.printSecretUse(u, v.keyErr)
 	}
-	return r.execSecret(ctx, v, u, program, shortEnviron(r.environ()), values, given)
+	return r.execSecret(ctx, v, u, program, r.secretEnviron(u), values, given)
 }
 
 func (r *runner) execSecret(ctx context.Context, v *vault, u state.SecretUse, program string, env, values, given []string) error {
@@ -647,7 +647,7 @@ func (r *runner) startSecretUse(id int64) error {
 	var files []secret.File
 	if folder != "" {
 		program = findProgram(u.Command[0], u.Folder, u.SearchPath)
-		if files, err = secretFiles(program, u.Folder, u.SearchPath, u.Command); err != nil {
+		if files, err = secretFiles(program, u.Folder, u.SearchPath, u.Command); err != nil && !errors.Is(err, secret.ErrUnnamed) {
 			return err
 		}
 	}
@@ -657,14 +657,31 @@ func (r *runner) startSecretUse(id int64) error {
 	if err != nil {
 		return err
 	}
-	if u.State != state.UseRunning {
+	if u.State != state.UseRunning || given == nil {
 		return r.printSecretUse(u, v.keyErr)
 	}
+	return r.execSecret(ctx, v, u, program, r.secretEnviron(u), values, given)
+}
+
+func (r *runner) secretEnviron(u state.SecretUse) []string {
 	env := slices.DeleteFunc(shortEnviron(r.environ()), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return sameEnvName(name, "PATH")
 	})
-	return r.execSecret(ctx, v, u, program, append(env, "PATH="+u.SearchPath), values, given)
+	return append(env, "PATH="+u.SearchPath)
+}
+
+func absoluteSearch(path string) string {
+	var dirs []string
+	for _, dir := range filepath.SplitList(path) {
+		if filepath.IsAbs(dir) && !strings.ContainsRune(dir, os.PathListSeparator) {
+			dirs = append(dirs, filepath.Clean(dir))
+		}
+	}
+	if len(dirs) == 0 {
+		return os.DevNull
+	}
+	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
 func startSecretProgram(cmd *exec.Cmd) (string, *int) {
@@ -838,6 +855,8 @@ func secretHelp(u state.SecretUse, keyErr error) string {
 		return "the operator types `hand secret add " + u.Secrets[0].Name + "` in a terminal, which answers the card" + secretWaitHelp
 	case u.State == state.UseWaiting:
 		return "nothing ran yet: the operator answers the card" + secretWaitHelp + "; after the answer run `hand secret run " + state.SecretUseRef(u.ID) + "`"
+	case u.State == state.UseRunning:
+		return "nothing more was started: use " + state.SecretUseRef(u.ID) + " already runs; `hand secret history` shows how it ends"
 	case u.State == state.UseChanged:
 		return "nothing ran: the " + u.Reason + " changed since the card; to ask again, run the full command"
 	case u.Reason == "no-value" && keyErr != nil:

@@ -669,7 +669,7 @@ The daily backup, the backup of `hand update` and a fleet move copy the encrypte
 
 One request for secrets, `uN`: a program to run, made by `hand secret run`, or a missing value, asked for by a worker with `hand secret ask`. It records who asked (`aN` for a worker, else `supervisor`, `operator` or `agent`), the secrets, the command, the reason, the answer, the start, the end and the exit code. `hand secret history` prints them, and each step records an event that the task's timeline shows: `secret.waiting`, `secret.answered`, `secret.started`, `secret.finished`, `secret.refused`, `secret.changed`, `secret.cancelled`, `secret.lost` and `secret.output_removed`. No event holds a value.
 
-The start is written before the program starts, and if it cannot be written nothing runs. A use runs at most once. A run with several secrets needs each of them at `always`, or one card for those at `ask`. `hand secret check` makes the checks of `run` and answers `run`, `ask` or `refused`; it asks nothing, starts nothing and records nothing.
+The start is written before the program starts, and if it cannot be written nothing runs. A use runs at most once, and another `hand secret run uN` meanwhile says that it already runs. A run with several secrets needs each of them at `always`, or one card for those at `ask`. `hand secret check` makes the checks of `run` and answers `run`, `ask` or `refused`; it asks nothing, starts nothing and records nothing.
 
 | State | Reasons |
 |---|---|
@@ -683,15 +683,15 @@ The start is written before the program starts, and if it cannot be written noth
 
 - `no-value`: the secret has no value, or this key cannot open it.
 - `variable`: a variable that programs read on their own, such as `PATH`, `HOME`, `LD_PRELOAD`, `NODE_OPTIONS` or any `LD_`, `DYLD_`, `LC_`, `GIT_CONFIG` or `HAND_` name.
-- `program`: no program file by that name in the folder or on `PATH`; a Windows batch file is not started.
+- `program`: no program file by that name in the folder or on `PATH`; a Windows batch file is not started. Folders on `PATH` that are not absolute, the empty entry for the current folder included, are left out of the search path: Hand does not search them, and the program's `PATH` does not hold them.
 - `shell-text`: `cmd`, `env` in front of the program, a shell whose first argument is not a script file (so `-c` and every other shell option), or PowerShell without `-File`, before which only `-NoProfile`, `-NoLogo`, `-NonInteractive` and `-ExecutionPolicy` may stand. Put options such as `set -e` in the script.
 - `literal-secret`: the command, the reason or a name holds a stored value or what looks like a secret. A stored value shorter than 8 bytes is noticed only when it is a whole argument, reason or name, not inside a longer one. The history keeps `[redacted]` in its place.
 - `too-long`: a command of more than 2000 characters, or one whose card would not fit a decision.
 - `on-runner`: secrets stay on the host.
 - `not-now`: the operator answered so, or with a note only.
-- `changed`: what the operator saw is not what would run. `program` is the program file, `file` its `#!` interpreter or a file that an argument names, `folder` the folder, and `secret` a value that changed or an `always` that was taken back. Nothing ran; the full command asks again.
+- `changed`: what the operator saw is not what would run. `program` is the program file or its `#!` interpreter, `file` a file that an argument names, `folder` the folder, and `secret` a value that changed or an `always` that was taken back. Nothing ran; the full command asks again.
 
-The program gets a short environment (`PATH`, the home and user variables, language, time zone, temporary folder and terminal type; on Windows also the system and profile folders) and the named variables. Its standard input is empty. Its output goes to no agent: Hand replaces the values in it, also in base64 and URL form, then what else looks like a secret, keeps the last 64 KiB encrypted for a run of a task, and drops it when the task is `done` or `abandoned`.
+The program gets a short environment (`PATH`, the home and user variables, language, time zone, temporary folder and terminal type; on Windows also the system and profile folders) and the named variables. The home, temporary folder, language and terminal type come from the command that starts the use, and are not compared. Its standard input is empty. Its output goes to no agent: Hand replaces the values in it, also in base64 and URL form, then what else looks like a secret, keeps the last 64 KiB encrypted for a run of a task, and drops it when the task is `done` or `abandoned`.
 
 ### Secret card
 
@@ -711,7 +711,11 @@ An answer that is only a note is "Not now". A card with several secrets at `ask`
 
 It is answered with `hand decision answer` in a terminal, in the Hand window or on a paired device. A phone, and a window paired to another host, cannot choose "Always for this secret": the Board refuses it. After the answer `hand secret run uN`, from a worker of the same task, starts the stored command in the stored folder.
 
-**The same command** is the same task, secrets and variables, arguments, folder, search path and value of each secret, and the same content of the program, of its `#!` interpreter and of every argument that names a file. Asking it again returns the same use and no second card. Hand compares all of it again directly before the start. A program that the user cannot write is compared by its path alone, except on Windows. An argument that names a folder, a device or another thing that is not a plain file is listed and not checked, and a file that the program opens by itself is not checked at all.
+**The same command** is the same task, secrets and variables, arguments, folder, search path and value of each secret, and the same content of the program, of its `#!` interpreter and of every file that an argument names as a path alone, as `@FILE` or as `--option=FILE`. A file named in another form, such as `file=@FILE` or `-fFILE`, is not listed and not compared. Asking it again returns the same use and no second card. Hand compares all of it again directly before the start. A program that the user cannot write is compared by its path alone, except on Windows. An argument that names a folder, a device or another thing that is not a plain file is listed and not checked, and a file that the program opens by itself is not checked at all.
+
+A `#!` line names its interpreter by a path, or as `env NAME`, `env -S NAME …`, `env -SNAME …` or `env --split-string=NAME …`, with NAME on the search path. Hand makes no card for any other `env` line, or for a NAME it cannot find: it could not say what runs.
+
+A "For this task" answer stays while its task is open. While a secret of it is at `never` nothing runs, and when the secret is back at `ask` the same command runs again without a new card.
 
 The wait has no time limit. When the task becomes `done` or `abandoned`, the card is withdrawn and the use is `cancelled`, `task-closed`. When the attempt ends first, the next attempt of the task can use the answer; it runs in the folder the card shows, so a removed worktree answers `changed`, `folder`.
 

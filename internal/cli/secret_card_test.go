@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -306,7 +307,9 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 		}
 	}
 	elsewhere := t.TempDir()
-	write(filepath.Join(elsewhere, "interp"), "#!/bin/sh\nexit 9\n")
+	decoy := "#!/bin/sh\nexit 9\n"
+	write(filepath.Join(elsewhere, "interp"), decoy)
+	relative := filepath.Join("node_modules", ".bin")
 	reset := func() {
 		t.Helper()
 		for _, path := range []string{dir, dir + ".moved"} {
@@ -314,9 +317,11 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := os.Mkdir(dir, 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(dir, relative), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		write(filepath.Join(dir, "interp"), decoy)
+		write(filepath.Join(dir, relative, "interp"), decoy)
 		write(interpreter, "#!/bin/sh\n. \"$1\"\n")
 		write(tool, "#!/usr/bin/env interp\necho \"args=$PATH\" >> '"+ran+"'\n")
 		for _, name := range []string{"data.txt", "opt.txt", "at.txt"} {
@@ -325,10 +330,12 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 		h.cwd, h.vars["PATH"] = dir, w.probes
 	}
 	for i, c := range []struct {
-		what, answer, want string
-		change             func(secret string)
+		what, answer, want, path string
+		change                   func(secret string)
 	}{
 		{what: "nothing", want: "finished exit"},
+		{what: "a relative folder first on the search path", path: relative, want: "finished exit"},
+		{what: "an empty entry first on the search path", path: string(os.PathListSeparator), want: "finished exit"},
 		{what: "the program", want: "changed program", change: appendTo(tool)},
 		{what: "the interpreter", want: "changed program", change: appendTo(interpreter)},
 		{what: "a file that is an argument", want: "changed file", change: appendTo(filepath.Join(dir, "data.txt"))},
@@ -354,6 +361,9 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 		reset()
 		name := "s" + strconv.Itoa(i)
 		secretAdd(h, name, madeUp)
+		if c.path != "" {
+			h.vars["PATH"] = c.path + string(os.PathListSeparator) + w.probes
+		}
 		use, card := w.waiting("A="+name, argv...)
 		if i == 0 && os.Getuid() != 0 {
 			if got := unwrapped(w.decision(card).Question); !strings.Contains(got, "/usr/bin/env (by its path only)") || strings.Contains(got, "data.txt (by its path only)") {
@@ -386,6 +396,73 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 		if again := w.start(use); secretState(again) != c.want || runsSeen(t, ran) != want {
 			t.Errorf("%s: a second call: %s", c.what, safe(again))
 		}
+	}
+
+	reset()
+	secretAdd(h, "open", madeUp)
+	secretAllow(h, "open", "always")
+	h.vars["PATH"] = relative + string(os.PathListSeparator) + string(os.PathListSeparator) + w.probes
+	runs := runsSeen(t, ran)
+	out := w.run("A=open", argv...)
+	if b, err := os.ReadFile(ran); err != nil || secretState(out) != "finished exit" || runsSeen(t, ran) != runs+1 || !strings.HasSuffix(string(b), "args="+w.probes+"\n") {
+		t.Errorf("at always, a relative folder and an empty entry count: %s", safe(out))
+	}
+
+	h.vars["PATH"] = relative
+	if out := w.run("A=open", argv...); !slices.Contains([]string{"126", "127"}, field(out, "exit")) || runsSeen(t, ran) != runs+1 {
+		t.Errorf("at always, no absolute folder is on the search path: %s", safe(out))
+	}
+
+	secretAdd(h, "unnamed", madeUp)
+	write(tool, "#!/usr/bin/env interp\necho \"args=$PATH\" >> '"+ran+"'\n")
+	h.vars["PATH"] = relative
+	if out := w.run("A=unnamed", argv...); !strings.Contains(out, "cannot tell which interpreter") || runsSeen(t, ran) != runs+1 {
+		t.Errorf("a card for an interpreter that only a relative folder holds: %s", safe(out))
+	}
+	h.vars["PATH"] = w.probes
+	use, card := w.waiting("A=unnamed", argv...)
+	w.answer(card, "1")
+	write(tool, "#!/usr/bin/env -i interp\n")
+	if out := w.start(use); secretState(out) != "changed program" || runsSeen(t, ran) != runs+1 {
+		t.Errorf("a `#!` line that Hand cannot read after the answer: %s", safe(out))
+	}
+}
+
+func TestSecretUseStartsOnceAtTheSameMoment(t *testing.T) {
+	t.Parallel()
+	w := newCardWorker(t, "staging-api")
+	ready, seen := filepath.Join(t.TempDir(), "ready"), filepath.Join(t.TempDir(), "seen")
+	fakebin.Install(t, w.probes, "slow", "secretprobe", map[string]string{"log": seen, "ready": ready})
+	use, card := w.waiting("A=staging-api", "slow")
+	w.answer(card, "1")
+	var mu sync.Mutex
+	var outs []string
+	var wg sync.WaitGroup
+	for range 8 {
+		own := *w.h
+		wg.Go(func() {
+			out, errOut, _ := own.run("secret", "run", use)
+			mu.Lock()
+			defer mu.Unlock()
+			outs = append(outs, out+errOut)
+		})
+	}
+	eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(outs) == 7
+	})
+	for _, out := range outs {
+		if secretState(out) != "running " || !strings.Contains(out, "use "+use+" already runs") {
+			t.Errorf("a second start of a running use: %s", safe(out))
+		}
+	}
+	if err := os.WriteFile(ready+".go", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	if got := secretState(outs[7]); got != "finished exit" || runsSeen(t, seen) != 1 {
+		t.Errorf("the start that ran: %s after %d runs", safe(outs[7]), runsSeen(t, seen))
 	}
 }
 

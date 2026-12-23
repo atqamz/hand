@@ -4,12 +4,16 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 )
+
+var ErrUnnamed = errors.New("Hand cannot tell which interpreter a `#!` line of this program starts; write a full path, `#!/usr/bin/env NAME` or `#!/usr/bin/env -S NAME …`, with NAME in a folder on PATH")
 
 const (
 	RoleProgram = "program"
@@ -54,20 +58,26 @@ func Files(program, folder string, args []string, look func(string) string) ([]F
 		return nil
 	}
 	in := func(path string) string {
-		if filepath.IsAbs(path) {
+		switch {
+		case filepath.IsAbs(path):
 			return path
+		case slices.Contains(strings.Split(filepath.ToSlash(path), "/"), ".."):
+			return folder + string(filepath.Separator) + path
 		}
 		return filepath.Join(folder, path)
 	}
 	next := program
-	for range 4 {
-		if next == "" {
-			break
+	for depth := 0; next != ""; depth++ {
+		if depth == 8 {
+			return nil, ErrUnnamed
 		}
 		if err := add(RoleProgram, next); err != nil {
 			return nil, err
 		}
-		interpreter, named := shebang(next)
+		interpreter, named, err := shebang(next)
+		if err != nil {
+			return nil, err
+		}
 		if interpreter == "" {
 			break
 		}
@@ -76,7 +86,14 @@ func Files(program, folder string, args []string, look func(string) string) ([]F
 			if err := add(RoleProgram, next); err != nil {
 				return nil, err
 			}
-			next = look(named)
+			if filepath.Base(named) == named {
+				next = look(named)
+			} else {
+				next = in(named)
+			}
+			if !runnable(next) {
+				return nil, ErrUnnamed
+			}
 		}
 	}
 	for _, arg := range args {
@@ -109,36 +126,49 @@ func sum(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func shebang(path string) (interpreter, named string) {
+func shebang(path string) (interpreter, named string, err error) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return "", ""
+		return "", "", nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return "", ""
+		return "", "", nil
 	}
 	defer f.Close()
-	line, _ := bufio.NewReader(io.LimitReader(f, 256)).ReadString('\n')
+	line, readErr := bufio.NewReader(io.LimitReader(f, 256)).ReadString('\n')
 	rest, ok := strings.CutPrefix(line, "#!")
 	if !ok {
-		return "", ""
+		return "", "", nil
 	}
-	words := strings.Fields(rest)
-	if len(words) == 0 {
-		return "", ""
+	if readErr != nil && len(line) == 256 {
+		return "", "", ErrUnnamed
 	}
-	interpreter = words[0]
-	if filepath.Base(interpreter) != "env" {
-		return interpreter, ""
+	interpreter = strings.Trim(strings.TrimSuffix(rest, "\n"), " \t")
+	arg := ""
+	if i := strings.IndexAny(interpreter, " \t"); i >= 0 {
+		interpreter, arg = interpreter[:i], strings.TrimLeft(interpreter[i:], " \t")
 	}
-	for i := 1; i < len(words); i++ {
-		switch {
-		case words[i] == "-u" || words[i] == "-C":
-			i++
-		case !strings.HasPrefix(words[i], "-") && !strings.Contains(words[i], "="):
-			return interpreter, words[i]
+	if strings.Contains(interpreter, "#") {
+		return "", "", ErrUnnamed
+	}
+	if filepath.Base(interpreter) != "env" || arg == "" {
+		return interpreter, "", nil
+	}
+	named = arg
+	split, ok := strings.CutPrefix(arg, "-S")
+	if !ok {
+		split, ok = strings.CutPrefix(arg, "--split-string=")
+	}
+	if ok {
+		words := strings.FieldsFunc(split, func(r rune) bool { return r == ' ' || r == '\t' })
+		if len(words) == 0 {
+			return "", "", ErrUnnamed
 		}
+		named = words[0]
 	}
-	return interpreter, ""
+	if strings.HasPrefix(named, "-") || strings.ContainsAny(named, " \t=\\\"'$#") || strings.ContainsFunc(named, unicode.IsControl) {
+		return "", "", ErrUnnamed
+	}
+	return interpreter, named, nil
 }
