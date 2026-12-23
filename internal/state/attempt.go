@@ -390,7 +390,7 @@ func (s *Store) FinishReader(ctx context.Context, id int64, status, body string)
 		if !a.Reader {
 			return fmt.Errorf("%w: attempt %s is not a reader", ErrConflict, AttemptRef(id))
 		}
-		if out, err = s.addReportTx(tx, id, status, body, NextSupervisor, time.Time{}); err != nil {
+		if out, err = s.addReportTx(tx, id, status, body, NextSupervisor, time.Time{}, false); err != nil {
 			return err
 		}
 		out.Reader = true
