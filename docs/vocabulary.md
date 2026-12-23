@@ -636,6 +636,7 @@ There is no reminder, and the turn wakes as any other, when:
 - it ended on an API error, a refusal or a usage limit, or its screen asks a question;
 - the last input was `hand attempt keys`, from the supervisor or a client. The keys Hand presses on a launch screen are recorded as `aN: enter at launch` and do not count;
 - the screen says the turn was interrupted. Known limit: Hand sees this only for claude and codex. On the other harnesses it cannot see that someone interrupted a turn at the worker's own terminal;
+- the footer of its screen counts a background job that still runs, such as `1 shell`: the worker waits for it. Known limit: Hand reads this only for claude;
 - the attempt runs on another machine. A [reader](#reader) has no turn end at all, because the watcher reads no agent state for it;
 - the screen does not show an empty input box. Hand knows the box of claude, codex, opencode, copilot, omp and commandcode. It sends none to agy, or on a screen it does not recognise.
 

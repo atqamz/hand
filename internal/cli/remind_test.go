@@ -128,6 +128,7 @@ func TestASilentTurnThatGetsNoReminderWakesAtOnce(t *testing.T) {
 		{name: "an interrupted turn", screen: "  ⎿  Interrupted · What should Claude do instead?\n" + emptyBox},
 		{name: "unsent text", screen: "● Done\n────────────\n❯ wait, also\n────────────\n"},
 		{name: "no input box seen", screen: "● Done\n"},
+		{name: "a background job of its own", screen: emptyBox + "  ⏵⏵ bypass permissions on · 1 shell · ↓ to manage\n"},
 		{name: "keys", keys: "esc"},
 		{name: "a usage limit seen before", screen: "  ⎿  " + limit + "\n" + emptyBox, limited: limit},
 		{name: "another machine", sql: "UPDATE attempt SET runner_id = 7"},

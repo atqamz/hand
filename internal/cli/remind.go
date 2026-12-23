@@ -14,7 +14,7 @@ const reminderText = "[hand v1 reminder] Your turn ended without a report, so no
 
 func (w *watcher) canRemind(ctx context.Context, a state.Attempt, s luvus.Screen) (bool, error) {
 	if a.Status != state.AttemptRunning || a.RunnerID != 0 || s.TerminalID != a.TerminalID ||
-		!harness.EmptyComposer(a.Harness, s.Text) || harness.Interrupted(a.Harness, s.Text) || harness.Waiting(a.Harness, s.Text) {
+		!harness.EmptyComposer(a.Harness, s.Text) || harness.Interrupted(a.Harness, s.Text) || harness.Waiting(a.Harness, s.Text) || harness.Background(a.Harness, s.Text) {
 		return false, nil
 	}
 	cache, err := w.st.RunnerCache(ctx)
