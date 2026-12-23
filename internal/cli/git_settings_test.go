@@ -3,14 +3,18 @@ package cli_test
 import (
 	"database/sql"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/gitcfg"
+	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
 
@@ -283,4 +287,129 @@ func TestAReportFromAWorktreeRunsNoConfiguredProgram(t *testing.T) {
 		t.Fatalf("report = %q", out)
 	}
 	nothingRan(t, log)
+}
+
+func TestCleanWorksWhereAWorktreeReadsLessThanTheProjectsFolder(t *testing.T) {
+	t.Parallel()
+	onBranch := func(string) string { return "onbranch:main" }
+	for name, row := range map[string]struct {
+		condition func(repo string) string
+		base      bool
+	}{
+		"by branch":                  {condition: onBranch},
+		"by folder":                  {condition: func(repo string) string { return "gitdir:**/" + filepath.Base(repo) + "/.git" }},
+		"added to a value both read": {condition: onBranch, base: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fx := newAttemptFixture(t)
+			extra := filepath.Join(t.TempDir(), "extra.cfg")
+			if err := os.WriteFile(extra, []byte("[credential]\n\thelper = store\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if row.base {
+				gitIn(t, fx.repo, "config", "credential.helper", "cache")
+			}
+			gitIn(t, fx.repo, "config", "includeIf."+row.condition(fx.repo)+".path", filepath.ToSlash(extra))
+			if got := gitIn(t, fx.repo, "config", "--includes", "--get", "credential.helper"); got != "store" {
+				t.Fatalf("the condition does not apply in the project's folder: %q", got)
+			}
+			fx.h.ok("project", "trust", "app")
+			fx.start()
+			fx.h.ok("attempt", "stop", "a1")
+			st, err := state.Open(filepath.Join(fx.h.home, "hand.db"), fx.h.clock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			_, dirty := cli.CleanHooks(fx.h.env(io.Discard, io.Discard), fx.h.home, "", st)
+			if lines, err := dirty(t.Context(), 1); err != nil || len(lines) != 0 {
+				t.Fatalf("dirty list = %q, %v", lines, err)
+			}
+			if out := fx.h.ok("attempt", "clean", "a1"); !strings.Contains(out, "removed: ") {
+				t.Fatalf("clean = %q", out)
+			}
+		})
+	}
+}
+
+func TestCleanRunsNothingThatOnlyAWorktreeReads(t *testing.T) {
+	t.Parallel()
+	for name, row := range map[string]struct {
+		key      string
+		plant    func(t *testing.T, repo, wt, included, command string)
+		accepted string
+		trust    bool
+	}{
+		"in the worktree's own configuration": {key: "filter.x.clean (worktree)", plant: func(t *testing.T, repo, wt, _, command string) {
+			gitIn(t, repo, "config", "extensions.worktreeConfig", "true")
+			gitIn(t, wt, "config", "--worktree", "filter.x.clean", command)
+		}},
+		"in a file only the worktree includes": {key: "filter.x.clean", plant: func(t *testing.T, _, _, included, command string) {
+			gitIn(t, filepath.Dir(included), "config", "-f", included, "filter.x.clean", command)
+		}},
+		"over a value the project's folder reads": {key: "filter.x.clean", accepted: "cat", plant: func(t *testing.T, _, _, included, command string) {
+			gitIn(t, filepath.Dir(included), "config", "-f", included, "filter.x.clean", command)
+		}},
+		"in the project's own configuration": {key: "filter.x.clean", trust: true, plant: func(t *testing.T, repo, _, _, command string) {
+			gitIn(t, repo, "config", "filter.x.clean", command)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fx := newAttemptFixture(t)
+			command, log := markerCommand(t)
+			for file, content := range map[string]string{".gitattributes": "f filter=x\n", "f": "x\n"} {
+				if err := os.WriteFile(filepath.Join(fx.repo, file), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gitIn(t, fx.repo, "add", ".gitattributes", "f")
+			gitIn(t, fx.repo, "commit", "-q", "-m", "file")
+			gitIn(t, fx.repo, "push", "-q", "origin", "main")
+			dir := t.TempDir()
+			onlyMain, onlyWorktree := filepath.Join(dir, "main.cfg"), filepath.Join(dir, "worktree.cfg")
+			for file, content := range map[string]string{onlyMain: "[credential]\n\thelper = store\n", onlyWorktree: ""} {
+				if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if row.accepted != "" {
+				gitIn(t, fx.repo, "config", "filter.x.clean", row.accepted)
+			}
+			gitIn(t, fx.repo, "config", "includeIf.onbranch:main.path", filepath.ToSlash(onlyMain))
+			gitIn(t, fx.repo, "config", "includeIf.onbranch:hand/**.path", filepath.ToSlash(onlyWorktree))
+			fx.h.ok("project", "trust", "app")
+			fx.start()
+			fx.h.ok("attempt", "stop", "a1")
+			wt := fx.h.worktree("t1-a1")
+			row.plant(t, fx.repo, wt, onlyWorktree, command)
+			if err := os.Chtimes(filepath.Join(wt, "f"), time.Unix(0, 0), time.Unix(0, 0)); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{`"` + row.key + `"`, string(filepath.Separator) + "t1-a1 --no-pager config --show-origin", "delete the worktree's folder"}
+			if row.trust {
+				want = []string{`"` + row.key + `"`, "Read them in ", ", then accept them with `hand project trust app`"}
+			}
+			for _, args := range [][]string{{"attempt", "clean", "a1"}, {"attempt", "clean", "--discard", "a1"}} {
+				_, errOut, code := fx.h.run(args...)
+				nothingRan(t, log)
+				for _, w := range want {
+					if code != 2 || !strings.Contains(errOut, w) {
+						t.Fatalf("%q: code=%d stderr=%q, missing %q", args, code, errOut, w)
+					}
+				}
+			}
+			if row.trust {
+				gitIn(t, fx.repo, "config", "filter.x.clean", "cat")
+				fx.h.ok("project", "trust", "app")
+			} else if err := os.RemoveAll(wt); err != nil {
+				t.Fatal(err)
+			}
+			if out := fx.h.ok("attempt", "clean", "a1"); !strings.Contains(out, "removed: ") {
+				t.Fatalf("clean after the advice = %q", out)
+			}
+			nothingRan(t, log)
+		})
+	}
 }

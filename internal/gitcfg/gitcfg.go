@@ -2,6 +2,7 @@ package gitcfg
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -219,11 +220,46 @@ func (s Settings) Changed(recorded string, linked bool) []string {
 	return slices.Sorted(maps.Keys(changed))
 }
 
+func (s Settings) beyond(project Settings) []string {
+	rest := map[string][]string{}
+	for _, e := range project {
+		if !strings.HasSuffix(e.Name, worktreeSuffix) {
+			rest[e.Name] = e.Values
+		}
+	}
+	names := map[string]bool{}
+	for _, e := range s {
+		if !within(e.Name, e.Values, rest[e.Name]) {
+			names[e.Name] = true
+		}
+		delete(rest, e.Name)
+	}
+	for name, values := range rest {
+		if !within(name, nil, values) {
+			names[name] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
+}
+
+func within(name string, some, all []string) bool {
+	want := len(some)
+	for _, v := range all {
+		if len(some) > 0 && some[0] == v {
+			some = some[1:]
+		} else if strings.HasSuffix(name, ".enabled") || v == "" && len(some) < want {
+			return false
+		}
+	}
+	return len(some) == 0
+}
+
 type Repo struct {
 	Project    string
 	Dir        string
 	Recorded   string
 	Linked     bool
+	folder     string
 	attributes string
 	env        []string
 	wait       time.Duration
@@ -235,7 +271,7 @@ func Open(ctx context.Context, project, dir, recorded string) (Repo, error) {
 }
 
 func (r Repo) In(dir string) Repo {
-	r.Dir, r.Linked = dir, true
+	r.folder, r.Dir, r.Linked = cmp.Or(r.folder, r.Dir), dir, true
 	return r
 }
 
@@ -248,21 +284,34 @@ func (r Repo) Check(ctx context.Context) error {
 	if r.Recorded == "" {
 		return fmt.Errorf("%w: git settings of project %s are not recorded", state.ErrInvalid, r.Project)
 	}
-	var now Settings
-	var err error
-	if r.attributes == "" {
-		now, err = Read(ctx, r.Dir)
-	} else {
-		now, err = read(ctx, r.Dir, r.attributes)
-	}
+	now, err := r.settings(ctx)
 	if err != nil {
 		return err
 	}
 	names := now.Changed(r.Recorded, r.Linked)
+	if len(names) > 0 && r.Linked {
+		project := r
+		project.Dir, project.Linked = r.folder, false
+		base, err := project.settings(ctx)
+		if err != nil {
+			return err
+		}
+		if changed := base.Changed(r.Recorded, false); len(changed) > 0 {
+			return project.refusal(changed)
+		}
+		names = now.beyond(base)
+	}
 	if len(names) == 0 {
 		return nil
 	}
 	return r.refusal(names)
+}
+
+func (r Repo) settings(ctx context.Context) (Settings, error) {
+	if r.attributes == "" {
+		return Read(ctx, r.Dir)
+	}
+	return read(ctx, r.Dir, r.attributes)
 }
 
 type ChangedError struct{ msg string }
@@ -288,21 +337,17 @@ func Initialised(dir string) bool {
 
 func (r Repo) refusal(names []string) error {
 	quoted := make([]string, 0, shown+1)
-	inWorktree := false
-	for i, name := range names {
-		inWorktree = inWorktree || strings.HasSuffix(name, worktreeSuffix)
-		if i < shown {
-			quoted = append(quoted, strconv.Quote(name))
-		}
+	for _, name := range names[:min(len(names), shown)] {
+		quoted = append(quoted, strconv.Quote(name))
 	}
 	if len(names) > shown {
 		quoted = append(quoted, fmt.Sprintf("and %d more", len(names)-shown))
 	}
-	msg := fmt.Sprintf("git settings of project %s changed since Hand recorded them: %s; Hand ran nothing. Read them in %s, then accept them with `hand project trust %s`", r.Project, strings.Join(quoted, ", "), r.Dir, r.Project)
-	if inWorktree {
-		msg += "; a setting marked (worktree) is kept in that worktree's own configuration and trust does not accept it: remove it there, or delete the worktree's folder and run the command again"
+	msg := fmt.Sprintf("git settings of project %s changed since Hand recorded them: %s; Hand ran nothing. ", r.Project, strings.Join(quoted, ", "))
+	if r.Linked {
+		return ChangedError{msg + fmt.Sprintf("The worktree %[1]s reads them differently from the project's folder %[2]s, so `hand project trust %[3]s` does not accept them: find their files with `git -C %[1]s --no-pager config --show-origin --get-all NAME` and remove what should not be there, or copy out what you need, delete the worktree's folder and run the command again", r.Dir, r.folder, r.Project)}
 	}
-	return ChangedError{msg}
+	return ChangedError{msg + fmt.Sprintf("Read them in %s, then accept them with `hand project trust %s`", r.Dir, r.Project)}
 }
 
 func (r Repo) Git(ctx context.Context, args ...string) (string, error) {

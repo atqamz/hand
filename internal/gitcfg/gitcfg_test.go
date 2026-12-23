@@ -897,3 +897,27 @@ func TestACancelledWaitForTheLockEnds(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestAWorktreeMayReadLessThanTheProjectsFolderAndNothingElse(t *testing.T) {
+	set := func(name string, values ...string) Settings { return Settings{{Name: name, Values: values}} }
+	for _, row := range []struct {
+		name              string
+		project, worktree Settings
+		refused           bool
+	}{
+		{"not read", set("core.editor", "vi"), nil, false},
+		{"fewer values", set("credential.helper", "a", "b"), set("credential.helper", "a"), false},
+		{"a reset that is not read with what follows it", set("credential.helper", "", "a"), nil, false},
+		{"a new name", nil, set("core.editor", "vi"), true},
+		{"another value", set("core.editor", "vi"), set("core.editor", "evil"), true},
+		{"one value more", set("credential.helper", "a"), set("credential.helper", "a", "a"), true},
+		{"another order", set("credential.helper", "a", "b"), set("credential.helper", "b", "a"), true},
+		{"a reset dropped after a value that is read", set("credential.helper", "a", ""), set("credential.helper", "a"), true},
+		{"a hook no longer disabled", set("hook.x.enabled", "false"), nil, true},
+		{"a worktree's own setting", set("core.editor"+worktreeSuffix, "vi"), set("core.editor"+worktreeSuffix, "vi"), true},
+	} {
+		if got := row.worktree.beyond(row.project); len(got) > 0 != row.refused {
+			t.Errorf("%s: beyond = %q", row.name, got)
+		}
+	}
+}
