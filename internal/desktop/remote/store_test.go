@@ -82,7 +82,7 @@ func TestTheStateIsPrivateOnDisk(t *testing.T) {
 			t.Errorf("%s is %v, %v; want %v", path, fi, err, want)
 		}
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, ".remote-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*.tmp")); len(left) != 0 {
 		t.Errorf("temporary files left: %v", left)
 	}
 }

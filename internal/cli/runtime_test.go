@@ -743,11 +743,13 @@ func TestTheCodexMCPHelperIsNotRecordedAsAWorker(t *testing.T) {
 	dir := t.TempDir()
 	pids := filepath.Join(dir, "pids")
 	bin := fakebin.Install(t, dir, "codex", "fake", map[string]string{"pidout": pids, "codexmcp": "1", "stdout": "[]"})
-	if out, err := exec.Command(bin, "mcp", "list", "--json").CombinedOutput(); err != nil {
-		t.Fatalf("codex mcp list: %v: %s", err, out)
-	}
-	if _, err := os.Stat(pids); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the mcp helper recorded itself as a worker: %v", err)
+	for _, helper := range [][]string{{"mcp", "list", "--json"}, {"--version"}} {
+		if out, err := exec.Command(bin, helper...).CombinedOutput(); err != nil {
+			t.Fatalf("codex %q: %v: %s", helper, err, out)
+		}
+		if _, err := os.Stat(pids); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("the helper call %q recorded itself as a worker: %v", helper, err)
+		}
 	}
 	if out, err := exec.Command(bin, "exec", "PROMPT").CombinedOutput(); err != nil {
 		t.Fatalf("codex exec: %v: %s", err, out)

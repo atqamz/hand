@@ -62,5 +62,5 @@ func (a *App) setZoom(z float32) {
 		return
 	}
 	a.Zoom = z
-	a.savePrefs()
+	a.settlePrefs()
 }
