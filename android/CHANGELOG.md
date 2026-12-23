@@ -18,7 +18,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - The alert watchdog no longer waits behind a call that hangs inside the app, and the phone shows `Alerts are not arriving` when Android refuses to start the alert service again.
 - Fixed: a stopped alert service no longer restarts the feed, a bind or close that hangs no longer blocks later checks, and short screen cycles no longer put off the alert watchdog.
 - The task screen has no Plan section: a plan is now a delivered file of its task.
-- Fixed: the search page shows its messages again. Before a search, with no match and for a fleet that is no longer paired, it was blank.
+- Fixed: the search page shows its messages. Before a search, with no match and for a fleet that is no longer paired, it was blank. A search closes the keyboard, a message stays in reach on a phone on its side, and TalkBack is told when there is no match, the search failed or the fleet is no longer paired.
 
 ## 0.1.0
 

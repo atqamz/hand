@@ -27,8 +27,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -94,14 +96,25 @@ private fun HitRow(hit: HistoryHit, zone: TimeZone, onOpen: (HistoryHit) -> Unit
 }
 
 @Composable
-private fun SearchMessage(title: String, detail: String? = null, action: (@Composable () -> Unit)? = null) {
+private fun SearchMessage(
+  title: String,
+  detail: String? = null,
+  announce: Boolean = true,
+  action: (@Composable () -> Unit)? = null
+) {
   Column(
-    Modifier.fillMaxSize().padding(32.dp),
+    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp, 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text(title, style = type.titleMedium)
-    detail?.let { Meta(it) }
+    Column(
+      if (announce) Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite } else Modifier,
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+      Text(title, Modifier.semantics { heading() }, style = type.titleMedium)
+      detail?.let { Meta(it) }
+    }
     action?.invoke()
   }
 }
@@ -149,7 +162,7 @@ private fun SearchBody(
     state.searching && state.hits.isEmpty() -> Loading()
     state.problem != null && state.hits.isEmpty() ->
       SearchMessage("Couldn't search.", state.problem) { Action("Retry", onRetry) }
-    state.searched.isEmpty() -> SearchMessage("Search the conversation", HISTORY_HINT)
+    state.searched.isEmpty() -> SearchMessage("Search the conversation", HISTORY_HINT, announce = false)
     state.hits.isEmpty() -> SearchMessage("No matches", "Nothing said here matches “${state.searched}”.")
     else -> Hits(state, zone, onMore, onOpen)
   }
@@ -211,6 +224,11 @@ fun HistoryScreen(
 ) {
   val hand = LocalHand.current
   val open = state.open
+  val keyboard = LocalSoftwareKeyboardController.current
+  val search = {
+    keyboard?.hide()
+    onSearch()
+  }
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
     Row(
       Modifier.fillMaxWidth().height(56.dp).padding(end = 4.dp),
@@ -232,14 +250,14 @@ fun HistoryScreen(
         Modifier.fillMaxWidth().padding(16.dp, 12.dp),
         placeholder = { Text("Search the conversation", color = hand.muted) },
         trailingIcon = {
-          IconButton(onSearch, enabled = state.query.isNotBlank()) {
+          IconButton(search, enabled = state.query.isNotBlank()) {
             Icon(HandIcons.Search, "Search", Modifier.size(20.dp))
           }
         },
         singleLine = true,
         shape = MaterialTheme.shapes.large,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() })
+        keyboardActions = KeyboardActions(onSearch = { search() })
       )
       HorizontalDivider(color = hand.line)
       Box(Modifier.weight(1f)) { SearchBody(state, zone, onRetry, onMore, onOpen) }
