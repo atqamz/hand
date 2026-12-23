@@ -100,6 +100,7 @@ struct Inner {
     streams: Arc<Semaphore>,
     generation: AtomicU64,
     failed_dials: AtomicU64,
+    network_changes: AtomicU64,
     lost: AtomicU32,
     board_unreachable: AtomicU32,
     #[cfg(test)]
@@ -136,6 +137,7 @@ impl Dialer {
                 streams: Arc::new(Semaphore::new(STREAMS_PER_CONNECTION)),
                 generation: AtomicU64::new(0),
                 failed_dials: AtomicU64::new(0),
+                network_changes: AtomicU64::new(0),
                 lost: AtomicU32::new(0),
                 board_unreachable: AtomicU32::new(0),
                 #[cfg(test)]
@@ -307,6 +309,10 @@ impl Dialer {
         line
     }
 
+    pub fn network_changed(&self) {
+        self.inner.network_changes.fetch_add(1, Ordering::SeqCst);
+    }
+
     pub async fn disconnect(&self) {
         let mut state = self.inner.state.lock().await;
         if let Some(active) = state.connection.take() {
@@ -369,8 +375,10 @@ impl Dialer {
         }
     }
 
-    async fn share_failure(&self, target: &EndpointAddr) {
-        if self.target().await.as_ref() == Some(target) {
+    async fn share_failure(&self, target: &EndpointAddr, network: u64) {
+        if self.inner.network_changes.load(Ordering::SeqCst) == network
+            && self.target().await.as_ref() == Some(target)
+        {
             self.inner.failed_dials.fetch_add(1, Ordering::SeqCst);
         }
     }
@@ -387,6 +395,7 @@ impl Dialer {
         if self.inner.failed_dials.load(Ordering::SeqCst) != failed {
             return Err(OpenError::Unreachable);
         }
+        let network = self.inner.network_changes.load(Ordering::SeqCst);
         loop {
             if self.is_down() {
                 return Err(OpenError::Lost);
@@ -418,7 +427,7 @@ impl Dialer {
                     }
                     let lost = self.inner.lost.fetch_add(1, Ordering::Relaxed) + 1;
                     if lost >= LOST_TRIES {
-                        self.share_failure(&target).await;
+                        self.share_failure(&target, network).await;
                         self.set_notice(Notice::Lost);
                         self.inner.lost.store(0, Ordering::Relaxed);
                         return Err(OpenError::Lost);
@@ -428,7 +437,7 @@ impl Dialer {
                     self.inner.wait_retry().await;
                 }
                 Err(_) => {
-                    self.share_failure(&target).await;
+                    self.share_failure(&target, network).await;
                     self.set_notice(Notice::Unreachable);
                     return Err(OpenError::Unreachable);
                 }
@@ -895,5 +904,26 @@ mod tests {
             Some(OpenError::Unreachable)
         );
         assert!(started.elapsed() >= HANDSHAKE_DEADLINE * 2);
+    }
+
+    #[tokio::test]
+    async fn a_dial_given_up_after_its_last_try_shares_its_failure() {
+        let other = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::Disabled)
+            .portmapper_config(PortmapperConfig::Disabled)
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
+            .alpns(vec![b"other".to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let dialer = Dialer::new(local().await, Some(other.addr()));
+        serve(other, Arc::new(AtomicU32::new(0)));
+        dialer.inner.lost.store(LOST_TRIES - 1, Ordering::Relaxed);
+
+        let (first, second) = tokio::join!(dialer.connection(), dialer.connection());
+
+        assert_eq!(first.err(), Some(OpenError::Lost));
+        assert_eq!(second.err(), Some(OpenError::Unreachable));
     }
 }

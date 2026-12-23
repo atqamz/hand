@@ -424,6 +424,9 @@ impl Companion {
     }
 
     pub async fn network_change(&self, then: impl FnOnce()) {
+        for dialer in self.dialers.all() {
+            dialer.network_changed();
+        }
         self.dialers.endpoint().network_change().await;
         self.network_changes.send_modify(|count| *count += 1);
         then();
@@ -603,6 +606,57 @@ mod tests {
         assert!(live.has_changed().unwrap());
         companion.network_change(|| {}).await;
         assert!(companion.report().await.contains(" network_changes=2"));
+    }
+
+    #[tokio::test]
+    async fn a_dial_that_started_before_a_network_change_does_not_share_its_failure() {
+        let dir = TempDir::new();
+        let companion = Companion::start(config(&dir)).await.unwrap();
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let at = silent.local_addr().unwrap();
+        let identity = SecretKey::from_bytes(&[7; 32]);
+        let target = iroh::EndpointAddr::new(identity.public()).with_ip_addr(at);
+        let dialer = companion.dialers().host("host", target).await;
+        tokio::time::pause();
+        let before = async {
+            let result = dialer.connection().await;
+            tokio::time::resume();
+            result
+        };
+        let back = async {
+            tokio::time::sleep(Duration::from_secs(17)).await;
+            companion.network_change(|| {}).await;
+            drop(silent);
+            let host = Endpoint::builder(presets::Minimal)
+                .secret_key(identity)
+                .relay_mode(iroh::RelayMode::Disabled)
+                .portmapper_config(PortmapperConfig::Disabled)
+                .bind_addr(at)
+                .unwrap()
+                .alpns(vec![ALPN.to_vec()])
+                .bind()
+                .await
+                .unwrap();
+            let accepting = host.clone();
+            tokio::spawn(async move {
+                while let Some(incoming) = accepting.accept().await {
+                    let Ok(connecting) = incoming.accept() else {
+                        continue;
+                    };
+                    tokio::spawn(async move {
+                        if let Ok(connection) = connecting.await {
+                            connection.closed().await;
+                        }
+                    });
+                }
+            });
+            host
+        };
+
+        let (first, second, _host) = tokio::join!(before, dialer.connection(), back);
+
+        assert_eq!(first.err(), Some(crate::dialer::OpenError::Unreachable));
+        assert!(second.is_ok(), "{:?}", second.err());
     }
 
     #[tokio::test]

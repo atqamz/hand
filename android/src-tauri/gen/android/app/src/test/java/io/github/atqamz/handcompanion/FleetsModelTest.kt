@@ -588,7 +588,7 @@ class FleetsModelTest {
 
   @Test
   fun eachHostCountsItsOutageFromItsOwnStart() {
-    var down = setOf(ONE)
+    var down = setOf(ONE, TWO)
     var now = "12:41"
     val model =
       FleetsModel(
@@ -596,7 +596,7 @@ class FleetsModelTest {
         { twoHosts }
       ) { now }
     runBlocking { model.refresh() }
-    down = setOf(ONE, THREE)
+    down = setOf(ONE, TWO, THREE)
     now = "12:50"
     runBlocking { model.refresh() }
     assertEquals("Can't reach atqa-laptop since 12:41", model.group(LAPTOP).band?.title)
@@ -606,10 +606,10 @@ class FleetsModelTest {
     runBlocking { model.refresh() }
     assertNull(model.group(LAPTOP).band)
     assertEquals("Can't reach vps-berlin since 12:50", model.group(VPS).band?.title)
-    down = setOf(ONE)
+    down = setOf(ONE, TWO)
     now = "13:05"
     runBlocking { model.refresh() }
-    down = setOf(ONE, THREE)
+    down = setOf(ONE, TWO, THREE)
     now = "13:10"
     runBlocking { model.refresh() }
     assertEquals("Can't reach vps-berlin since 13:10", model.group(VPS).band?.title)
@@ -618,9 +618,11 @@ class FleetsModelTest {
   @Test
   fun aSlowFleetDoesNotHoldBackTheOtherFleetsOfItsHost() {
     val release = CountDownLatch(1)
+    var up = false
     val model =
       model(
         Host { fleet, _ ->
+          if (!up) throw BoardError.Unreachable
           if (fleet == ONE) {
             release.await(10, TimeUnit.SECONDS)
             throw BoardError.TimedOut
@@ -628,18 +630,25 @@ class FleetsModelTest {
           answers(fleet)
         }
       )
+    runBlocking { model.refresh() }
+    assertNotNull(model.state.value.hosts.single().band)
+    up = true
     val round = thread { runBlocking { model.refresh() } }
     try {
       waitFor("the slow fleet held back the other one") {
         model.state.value.rows.any { it.id == TWO && it.seen != null }
       }
       assertNull(model.state.value.hosts.single().band)
+      assertFalse(model.row(TWO).stale)
+      assertTrue(model.row(ONE).stale)
     } finally {
       release.countDown()
       round.join()
     }
-    assertNotNull(model.state.value.hosts.single().band)
+    assertNull(model.state.value.hosts.single().band)
     assertEquals("12:41", model.row(TWO).seen)
+    assertFalse(model.row(TWO).stale)
+    assertTrue(model.row(ONE).stale)
   }
 
   @Test

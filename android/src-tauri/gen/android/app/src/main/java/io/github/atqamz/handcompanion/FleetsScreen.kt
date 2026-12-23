@@ -370,7 +370,7 @@ fun FleetsScreen(
               Fleet(
                 it,
                 monos.getValue(it.id),
-                group.stale,
+                group.stale || it.stale,
                 onOpen,
                 onAddFleet,
                 { onAsk(Forgetting(group.endpoint, group.name, group.rows.size)) }

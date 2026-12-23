@@ -37,7 +37,8 @@ data class FleetRow(
   val pill: Badge? = null,
   val seen: String? = null,
   val paired: Boolean = true,
-  val unreadable: Boolean = false
+  val unreadable: Boolean = false,
+  val stale: Boolean = false
 )
 
 data class Band(
@@ -381,7 +382,9 @@ class FleetsModel(
     val before = host.fleets.map { known[it.id] ?: FleetRow(it.id, it.name.ifBlank { it.id }) }
     val rows = before.toMutableList()
     val failures = arrayOfNulls<BoardError>(rows.size)
-    fun failure() = failures.firstNotNullOfOrNull { it }
+    var reached = false
+    fun failure() =
+      failures.firstNotNullOfOrNull { it?.takeUnless { error -> reached && error in UNREACHABLE } }
     fun failed() =
       failure()?.let {
         val since =
@@ -401,17 +404,22 @@ class FleetsModel(
         launch {
           try {
             rows[index] = fetch(row.id, row, now)
+            reached = true
           } catch (error: BoardError) {
+            if (error !in UNREACHABLE) reached = true
             when (error) {
               BoardError.Unpaired -> {
                 clients.remove(row.id)
                 rows[index] = row.copy(paired = false)
               }
-              in HOST_LEVEL -> failures[index] = error
-              else -> rows[index] = row.copy(unreadable = true)
+              in HOST_LEVEL -> {
+                failures[index] = error
+                if (error in UNREACHABLE) rows[index] = row.copy(stale = true)
+              }
+              else -> rows[index] = row.copy(unreadable = true, stale = false)
             }
           }
-          land { failed() ?: it?.band }
+          land { failed() ?: it?.band?.takeUnless { reached } }
         }
       }
     }
@@ -423,7 +431,7 @@ class FleetsModel(
     val client = clients.getOrPut(id) { BoardClient(id, transport) }
     return when (val poll = client.status()) {
       is Poll.Changed -> row(poll.envelope, now)
-      Poll.Unchanged -> before.copy(seen = now, unreadable = false)
+      Poll.Unchanged -> before.copy(seen = now, unreadable = false, stale = false)
     }
   }
 }
