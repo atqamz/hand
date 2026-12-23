@@ -96,6 +96,7 @@ private fun MarkdownBlock(
     is MdTable -> Table(block, fleet, onTarget)
     is MdList -> Bullets(block, fleet, onTarget)
     is MdPictures -> PictureRow(fleet, block.pictures, onTarget)
+    is MdFigure -> FigureBlock(fleet, block, onTarget)
   }
 }
 
@@ -149,7 +150,7 @@ private fun Bullets(
           style = type.bodyMedium
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(annotated(item.lead, fleet, onTarget), style = type.bodyMedium)
+          if (item.lead.isNotEmpty()) Text(annotated(item.lead, fleet, onTarget), style = type.bodyMedium)
           item.blocks.forEach { MarkdownBlock(it, fleet, onTarget) }
         }
       }

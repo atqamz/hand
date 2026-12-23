@@ -81,6 +81,7 @@ data class Playback(
 data class DocState(
   val node: DocNode? = null,
   val blocks: List<MdBlock> = emptyList(),
+  val links: Map<String, String> = emptyMap(),
   val source: String? = null,
   val image: ByteArray? = null,
   val audio: Playback? = null,
@@ -306,7 +307,8 @@ class DocModel(
             node.kind == "folder" -> DocState(node = node)
             node.kind == "markdown" -> {
               val source = client.docRaw(path)
-              DocState(node = node, blocks = markdown(source), source = source)
+              val read = markdownDocument(source, path)
+              DocState(node = node, blocks = read.blocks, links = read.links, source = source)
             }
             node.text && node.kind in TEXT_KINDS -> {
               val window = client.docWindow(path, 1).data
