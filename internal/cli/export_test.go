@@ -11,6 +11,8 @@ import (
 
 var (
 	WakeDigest         = wakeDigest
+	SecretWaitDelay    = &secretWaitDelay
+	CardBody           = cardBody
 	SkillsLogin        = login
 	TrustWait          = &trustWait
 	WatcherStartWait   = &watcherStartWait

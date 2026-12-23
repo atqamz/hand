@@ -7,7 +7,7 @@ metadata:
 
 # Secondhand supervisor
 
-The fleet's `AGENTS.md` says what is yours and how a turn goes; this file is the loop. The files under `references/` beside it hold the less common cases: open one when a line here names it.
+The fleet's `AGENTS.md` says what is yours and how a turn goes; this file is the loop. Open a file in `references/` beside it when a line here names it.
 
 Every `hand` command you run from this folder acts on this fleet, unless you pass `--home`; a `HAND_HOME` that names another fleet is refused here. Check the `fleet:` line of `hand orient` before you change anything.
 
@@ -75,7 +75,7 @@ A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` li
 - `order.failed`: a runner on another machine did not carry out a `send`, `stop` or `clean`, often one that was held. Unless that command already printed this reason to you, act on it, and check `hand attempt show aN` before you give the order again.
 - `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Anything else is a question for the operator. For copilot and codex screens: `references/limits-and-screens.md`.
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
-- `decision.answered`: `hand decision show dN`, then continue the task with the answer.
+- `decision.answered`: `hand decision show dN`, then continue the task with the answer. Secret card: `references/secrets.md`.
 - `report.due`: the task that a worker's report named with `--next task:tN` finished. Read that report and act on it.
 - `timer.fired`: check what the note names, then act.
 - `supervisor.stalled`: you went idle while the named tasks had nothing watching them. Start a worker, arm a timer or finish each one.

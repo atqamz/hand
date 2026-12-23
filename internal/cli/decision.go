@@ -109,7 +109,19 @@ func cmdDecisionAnswer(r *runner, args []string) error {
 		return err
 	}
 	defer st.Close()
-	d, err := st.Answer(context.Background(), id, pos[1], *by)
+	card, isCard, err := st.SecretCard(context.Background(), id)
+	if err != nil {
+		return err
+	}
+	var d state.Decision
+	if isCard {
+		if err := r.needTerminal("decision answer "+state.DecisionRef(id), r.terminal()); err != nil {
+			return err
+		}
+		d, err = st.AnswerSecret(context.Background(), id, pos[1], *by, state.ChosenGrant(card, pos[1]))
+	} else {
+		d, err = st.Answer(context.Background(), id, pos[1], *by)
+	}
 	if err != nil {
 		return err
 	}

@@ -34,7 +34,7 @@ The operator evaluated kunchenguid/firstmate (same concept: one liaison agent ru
 - npm packages or other package managers.
 - Versioned contract manifests, DDL relock ceremony, mutation-score gates.
 - A deterministic converter from Hand 0.7 data, or a live cutover. `hand init` refuses to make a fleet in a folder holding 0.7 data (`state/hand.db`) and writes nothing; a fleet starts in a folder of its own. A folder that already has `hand.db` is a fleet and is not refused.
-- Exec-guard, operator attestation, provider identity proofs beyond what the chosen backend gives natively.
+- Exec-guard, operator attestation, provider identity proofs beyond what the chosen backend gives natively. The approval card of a [secret](vocabulary.md#secret) is neither: ordinary commands are not checked, and no fingerprint or password proves who pressed the button.
 - Features for hypothetical other users.
 
 ## Skills

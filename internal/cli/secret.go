@@ -32,10 +32,10 @@ const (
 	maxSecretLine    = 200
 	maxSecretCommand = 2000
 	maxSecretOutput  = 64 << 10
-	secretWaitDelay  = 5 * time.Second
 )
 
 var (
+	secretWaitDelay  = 5 * time.Second
 	errSecretAborted = errors.New("aborted; nothing was stored")
 	errMoreLines     = errors.New("more than one line was pasted; nothing was stored; pipe a value with several lines into this command")
 	errSecretName    = fmt.Errorf("%w: a secret's name is 1 to 64 of a-z, 0-9 and -, and never a value", state.ErrInvalid)
@@ -67,6 +67,8 @@ func cmdSecret(r *runner, args []string) error {
 	table := map[string]handler{
 		"add":     cmdSecretAdd,
 		"allow":   cmdSecretAllow,
+		"ask":     cmdSecretAsk,
+		"check":   cmdSecretCheck,
 		"history": cmdSecretHistory,
 		"list":    cmdSecretList,
 		"output":  cmdSecretOutput,
@@ -162,8 +164,12 @@ func (v *vault) values(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+func holds(text string, values []string) bool {
+	return secret.Contains(text, values) || slices.Contains(values, text)
+}
+
 func literal(text string, values []string) bool {
-	return redact.Text(text) != text || secret.Contains(text, values) || slices.Contains(values, text)
+	return redact.Text(text) != text || holds(text, values)
 }
 
 func cmdSecretAdd(r *runner, args []string) error {
@@ -357,7 +363,11 @@ func (e *envRefs) Set(s string) error {
 	return nil
 }
 
-const secretRunUsage = `secret run --env VAR=NAME [--env VAR=NAME] --reason TEXT -- PROGRAM [ARG...], or secret run uN; VAR is a variable name used once, NAME a secret's name, TEXT one line of at most 200 characters`
+const (
+	secretRunUsage   = `secret run --env VAR=NAME [--env VAR=NAME] --reason TEXT -- PROGRAM [ARG...], or secret run uN; VAR is a variable name used once, NAME a secret's name, TEXT one line of at most 200 characters`
+	secretCheckUsage = `secret check --env VAR=NAME [--env VAR=NAME] [--reason TEXT] -- PROGRAM [ARG...]`
+	secretAskUsage   = `secret ask NAME --reason TEXT --where TEXT; TEXT is one line of at most 200 characters and never a value`
+)
 
 func useID(ref string) (int64, bool) {
 	digits, ok := strings.CutPrefix(ref, "u")
@@ -366,30 +376,107 @@ func useID(ref string) (int64, bool) {
 }
 
 func cmdSecretRun(r *runner, args []string) error {
-	fs := flags("secret run")
+	return r.secretCommand(args, secretRunUsage, false)
+}
+
+func cmdSecretCheck(r *runner, args []string) error {
+	return r.secretCommand(args, secretCheckUsage, true)
+}
+
+func (r *runner) secretCommand(args []string, usage string, check bool) error {
+	name := "secret run"
+	if check {
+		name = "secret check"
+	}
+	fs := flags(name)
 	var refs envRefs
 	fs.Var(&refs, "env", "VAR=NAME: put secret NAME in the variable VAR; repeatable")
 	purpose := fs.String("reason", "", "why the run is needed, one line")
 	cut := slices.Index(args, "--")
 	if cut < 0 {
-		pos, err := secretArgs(fs, args, 1, 1, secretRunUsage)
+		pos, err := secretArgs(fs, args, 1, 1, usage)
 		if err != nil {
 			return err
 		}
 		id, ok := useID(pos[0])
-		if !ok || fs.NFlag() > 0 {
-			return usageError{"usage: hand " + secretRunUsage}
+		if !ok || fs.NFlag() > 0 || check {
+			return usageError{"usage: hand " + usage}
 		}
-		return r.showSecretUse(id)
+		return r.startSecretUse(id)
 	}
-	if _, err := secretArgs(fs, args[:cut], 0, 0, secretRunUsage); err != nil {
+	if _, err := secretArgs(fs, args[:cut], 0, 0, usage); err != nil {
 		return err
 	}
 	argv := args[cut+1:]
-	if len(refs) == 0 || len(argv) == 0 || argv[0] == "" || strings.TrimSpace(*purpose) == "" || !oneShortLine(*purpose) {
-		return usageError{"usage: hand " + secretRunUsage}
+	if len(refs) == 0 || len(argv) == 0 || argv[0] == "" || !check && strings.TrimSpace(*purpose) == "" || !oneShortLine(*purpose) ||
+		slices.ContainsFunc(argv, func(a string) bool { return !utf8.ValidString(a) }) {
+		return usageError{"usage: hand " + usage}
 	}
-	return r.runSecret(refs, *purpose, argv)
+	return r.runSecret(refs, *purpose, argv, check)
+}
+
+func cmdSecretAsk(r *runner, args []string) error {
+	fs := flags("secret ask")
+	purpose := fs.String("reason", "", "why the secret is needed, one line")
+	place := fs.String("where", "", "where the operator finds the value, one line")
+	pos, err := secretArgs(fs, args, 1, 1, secretAskUsage)
+	if err != nil {
+		return err
+	}
+	name := pos[0]
+	if !state.ValidProjectName(name) {
+		return errSecretName
+	}
+	if strings.TrimSpace(*purpose) == "" || strings.TrimSpace(*place) == "" || !oneShortLine(*purpose) || !oneShortLine(*place) {
+		return usageError{"usage: hand " + secretAskUsage}
+	}
+	ctx := context.WithoutCancel(r.ctx())
+	attempt, top, hereErr := r.attemptHere(ctx)
+	if errors.Is(hereErr, state.ErrConflict) {
+		return hereErr
+	}
+	v, err := r.vault(ctx)
+	if err != nil {
+		return err
+	}
+	defer v.st.Close()
+	u, err := r.secretCaller(ctx, v.st, attempt, top, hereErr)
+	if err != nil {
+		return err
+	}
+	if u.TaskID == 0 {
+		return fmt.Errorf("%w: `hand secret ask` puts a card on a task, so a worker runs it in its worktree; the operator adds a value with `hand secret add NAME`", state.ErrConflict)
+	}
+	values, err := v.values(ctx)
+	if err != nil {
+		return err
+	}
+	u.Secrets, u.Purpose, u.Place = []state.SecretRef{{Name: name}}, *purpose, *place
+	for _, text := range []*string{&u.Secrets[0].Name, &u.Purpose, &u.Place} {
+		if literal(*text, values) {
+			*text, u.Reason = "[redacted]", "literal-secret"
+		}
+	}
+	if u.Reason == "" {
+		cache, err := v.st.RunnerCache(ctx)
+		if err != nil {
+			return err
+		}
+		if cache {
+			u.Reason = "on-runner"
+		}
+	}
+	u, works, err := v.st.RequestSecretAsk(ctx, u, state.SecretRequest{Open: v.open, Card: secretAskCard})
+	if err != nil {
+		return err
+	}
+	if works {
+		var d toon.Doc
+		d.Field("secret", name)
+		d.Field("value", "set")
+		return r.print(&d)
+	}
+	return r.printSecretUse(u, v.keyErr)
 }
 
 func (r *runner) secretCaller(ctx context.Context, st *state.Store, attempt int64, top string, hereErr error) (state.SecretUse, error) {
@@ -420,7 +507,37 @@ func (r *runner) loseSecretUses(ctx context.Context, st *state.Store) error {
 	return st.LoseSecretUses(ctx, func(id int64) (bool, error) { return flock.Held(r.secretLock(id)) })
 }
 
-func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string) error {
+func (r *runner) secretHold(release *func()) func(int64) error {
+	return func(id int64) error {
+		unlock, ok, err := r.lock("secret-"+state.SecretUseRef(id), false)
+		if err == nil && !ok {
+			err = fmt.Errorf("%w: use %s is already running", state.ErrConflict, state.SecretUseRef(id))
+		}
+		*release = unlock
+		return err
+	}
+}
+
+func (r *runner) releaseSecretLock(release func(), id int64) {
+	if release != nil {
+		release()
+		_ = os.Remove(r.secretLock(id))
+	}
+}
+
+func realFolder(dir string) string {
+	real, err := filepath.EvalSymlinks(dir)
+	if info, statErr := os.Stat(real); err != nil || statErr != nil || !info.IsDir() {
+		return ""
+	}
+	return real
+}
+
+func secretFiles(program, folder, search string, argv []string) ([]secret.File, error) {
+	return secret.Files(program, folder, argv[1:], func(name string) string { return findProgram(name, folder, search) })
+}
+
+func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string, check bool) error {
 	ctx := context.WithoutCancel(r.ctx())
 	attempt, top, hereErr := r.attemptHere(ctx)
 	if errors.Is(hereErr, state.ErrConflict) {
@@ -444,40 +561,48 @@ func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string
 	if err != nil {
 		return err
 	}
-	program := findProgram(argv[0], wd, r.env.Getenv("PATH"))
+	if u.Folder = realFolder(wd); u.Folder == "" {
+		u.Folder = wd
+	}
+	u.SearchPath = r.env.Getenv("PATH")
+	program := findProgram(argv[0], u.Folder, u.SearchPath)
 	if u.Reason, err = r.refuseSecretRun(ctx, v.st, &u, program, values); err != nil {
 		return err
 	}
-	var release func()
-	u, given, err := v.st.RequestSecretUse(ctx, u, v.open, func(id int64) error {
-		unlock, ok, err := r.lock("secret-"+state.SecretUseRef(id), false)
-		if err == nil && !ok {
-			err = fmt.Errorf("%w: use %s is already running", state.ErrConflict, state.SecretUseRef(id))
+	var filesErr error
+	if u.Reason == "" {
+		u.Checked.Files, filesErr = secretFiles(program, u.Folder, u.SearchPath, argv)
+		if slices.ContainsFunc(u.Checked.Files, func(f secret.File) bool { return holds(f.Path, values) || holds(f.Real, values) }) {
+			u.Command, u.Folder, u.Checked.Files, u.Reason = []string{"[redacted]"}, "[redacted]", nil, "literal-secret"
 		}
-		release = unlock
-		return err
-	})
-	if release != nil {
-		defer func() {
-			release()
-			_ = os.Remove(r.secretLock(u.ID))
-		}()
 	}
+	var release func()
+	u, given, err := v.st.RequestSecretUse(ctx, u, state.SecretRequest{Open: v.open, Hold: r.secretHold(&release), Card: secretRunCard(program), Unchecked: filesErr, DryRun: check})
+	defer func() { r.releaseSecretLock(release, u.ID) }()
 	if err != nil {
 		return err
 	}
-	if u.State != state.UseRunning {
+	switch {
+	case check:
+		return r.printSecretCheck(u, v.keyErr)
+	case u.State == state.UseWaiting && u.Answer != "":
+		return r.startSecretUse(u.ID)
+	case u.State != state.UseRunning:
 		return r.printSecretUse(u, v.keyErr)
 	}
-	env := shortEnviron(r.environ())
+	return r.execSecret(ctx, v, u, program, shortEnviron(r.environ()), values, given)
+}
+
+func (r *runner) execSecret(ctx context.Context, v *vault, u state.SecretUse, program string, env, values, given []string) error {
 	for i, ref := range u.Secrets {
 		env = append(env, ref.Env+"="+given[i])
 	}
 	masker := secret.NewMasker(maxSecretOutput, append(values, given...))
-	cmd := &exec.Cmd{Path: program, Args: argv, Env: env, Dir: wd, Stdout: masker, Stderr: masker, WaitDelay: secretWaitDelay}
+	cmd := &exec.Cmd{Path: program, Args: u.Command, Env: env, Dir: u.Folder, Stdout: masker, Stderr: masker, WaitDelay: secretWaitDelay}
 	reason, code := startSecretProgram(cmd)
 	var sealed []byte
 	if reason != "not-started" {
+		var err error
 		if sealed, err = v.key.Seal(masker.End(redact.Text), v.fleet, "output", state.SecretUseRef(u.ID)); err != nil {
 			return err
 		}
@@ -487,6 +612,59 @@ func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string
 	}
 	u.State, u.Reason, u.ExitCode = state.UseFinished, reason, code
 	return r.printSecretUse(u, nil)
+}
+
+func (r *runner) startSecretUse(id int64) error {
+	ctx := context.WithoutCancel(r.ctx())
+	attempt, top, hereErr := r.attemptHere(ctx)
+	if errors.Is(hereErr, state.ErrConflict) {
+		return hereErr
+	}
+	v, err := r.vault(ctx)
+	if err != nil {
+		return err
+	}
+	defer v.st.Close()
+	if err := r.loseSecretUses(ctx, v.st); err != nil {
+		return err
+	}
+	u, err := v.st.SecretUse(ctx, id)
+	if err != nil {
+		return err
+	}
+	if u.State != state.UseWaiting || u.Answer == "" {
+		return r.printSecretUse(u, v.keyErr)
+	}
+	caller, err := r.secretCaller(ctx, v.st, attempt, top, hereErr)
+	if err != nil {
+		return err
+	}
+	values, err := v.values(ctx)
+	if err != nil {
+		return err
+	}
+	folder, program := realFolder(u.Folder), ""
+	var files []secret.File
+	if folder != "" {
+		program = findProgram(u.Command[0], u.Folder, u.SearchPath)
+		if files, err = secretFiles(program, u.Folder, u.SearchPath, u.Command); err != nil {
+			return err
+		}
+	}
+	var release func()
+	u, given, err := v.st.StartSecretUse(ctx, id, caller.TaskID, folder, files, state.SecretRequest{Open: v.open, Hold: r.secretHold(&release)})
+	defer func() { r.releaseSecretLock(release, id) }()
+	if err != nil {
+		return err
+	}
+	if u.State != state.UseRunning {
+		return r.printSecretUse(u, v.keyErr)
+	}
+	env := slices.DeleteFunc(shortEnviron(r.environ()), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return sameEnvName(name, "PATH")
+	})
+	return r.execSecret(ctx, v, u, program, append(env, "PATH="+u.SearchPath), values, given)
 }
 
 func startSecretProgram(cmd *exec.Cmd) (string, *int) {
@@ -630,33 +808,14 @@ func shortEnviron(environ []string) []string {
 	return out
 }
 
-func (r *runner) showSecretUse(id int64) error {
-	ctx := r.ctx()
-	if _, _, err := r.attemptHere(ctx); errors.Is(err, state.ErrConflict) {
-		return err
-	}
-	st, err := r.store()
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	if err := r.loseSecretUses(ctx, st); err != nil {
-		return err
-	}
-	u, err := st.SecretUse(ctx, id)
-	if err != nil {
-		return err
-	}
-	return r.printSecretUse(u, nil)
-}
-
 const (
-	secretAddHelp    = "nothing ran: `hand secret list` shows the names and which have a value; the operator adds one with `hand secret add NAME` in a terminal"
+	secretAddHelp    = "nothing ran: `hand secret list` shows the names and which have a value; ask for a missing one with `hand secret ask NAME --reason TEXT --where TEXT`, or the operator adds it with `hand secret add NAME` in a terminal"
 	secretScriptHelp = "nothing ran: put the commands in a script file and run that file; Hand runs no command text, no `env` wrapper, no shell option and no command over 2000 characters"
+	secretWaitHelp   = "; do other work, or report progress with `--next operator` and stop"
 )
 
 var secretHelps = map[string]string{
-	"needs-answer":   "nothing ran: each secret must be at `always`, which only the operator sets, with `hand secret allow NAME always` in a terminal; Hand cannot ask yet, so name what you need and why in your report",
+	"needs-answer":   "nothing ran: only a worker's run makes a card for the operator; anywhere else each secret must be at `always`, which the operator sets with `hand secret allow NAME always` in a terminal",
 	"unknown-name":   secretAddHelp,
 	"no-value":       secretAddHelp,
 	"shell-text":     secretScriptHelp,
@@ -665,7 +824,26 @@ var secretHelps = map[string]string{
 	"program":        "nothing ran: no such program file in this folder or on PATH; Hand does not start batch files",
 	"literal-secret": "nothing ran: something in the request looks like a secret; leave values out and name secrets with --env",
 	"on-runner":      "nothing ran: secrets stay on the host; the supervisor starts this task on the host",
-	"lost":           "Hand or the machine stopped during this run, so its result is unknown and it does not run again; check what it did before you ask again",
+	"not-now":        "nothing ran: the operator said not now; ask again only when something has changed",
+	"never":          "nothing ran: the operator set a secret of this run to never",
+	"not-started":    "the file could not be started; does it have a `#!` line, and may you run it?",
+	"lost":           "Hand or the machine stopped during this run, so its result is unknown, the program may still be running and Hand does not run it again; check what it did before you ask again",
+}
+
+func secretHelp(u state.SecretUse, keyErr error) string {
+	switch {
+	case u.State == state.UseWaiting && u.Answer != "":
+		return "the operator answered: `hand secret run " + state.SecretUseRef(u.ID) + "` in a worktree of " + state.TaskRef(u.TaskID) + " starts it"
+	case u.State == state.UseWaiting && u.Kind == state.UseAsk:
+		return "the operator types `hand secret add " + u.Secrets[0].Name + "` in a terminal, which answers the card" + secretWaitHelp
+	case u.State == state.UseWaiting:
+		return "nothing ran yet: the operator answers the card" + secretWaitHelp + "; after the answer run `hand secret run " + state.SecretUseRef(u.ID) + "`"
+	case u.State == state.UseChanged:
+		return "nothing ran: the " + u.Reason + " changed since the card; to ask again, run the full command"
+	case u.Reason == "no-value" && keyErr != nil:
+		return "nothing ran: " + keyErr.Error()
+	}
+	return secretHelps[u.Reason]
 }
 
 func (r *runner) printSecretUse(u state.SecretUse, keyErr error) error {
@@ -678,9 +856,10 @@ func (r *runner) printSecretUse(u state.SecretUse, keyErr error) error {
 	if u.ExitCode != nil {
 		d.Field("exit", strconv.Itoa(*u.ExitCode))
 	}
-	if help := secretHelps[u.Reason]; u.Reason == "no-value" && keyErr != nil {
-		d.Help("nothing ran: " + keyErr.Error())
-	} else if help != "" {
+	if u.State == state.UseWaiting {
+		d.Field("decision", state.DecisionRef(u.DecisionID))
+	}
+	if help := secretHelp(u, keyErr); help != "" {
 		d.Help(help)
 	}
 	if err := r.print(&d); err != nil {
@@ -691,10 +870,37 @@ func (r *runner) printSecretUse(u state.SecretUse, keyErr error) error {
 		return nil
 	case u.ExitCode != nil:
 		return exitStatus{*u.ExitCode}
+	case u.State == state.UseFinished && u.Kind == state.UseAsk:
+		return nil
 	case u.State == state.UseFinished || u.State == state.UseUnknown:
 		return exitStatus{1}
 	}
 	return exitStatus{3}
+}
+
+func (r *runner) printSecretCheck(u state.SecretUse, keyErr error) error {
+	var d toon.Doc
+	decision := "ask"
+	switch {
+	case u.State == state.UseRunning || u.State == state.UseWaiting && u.Answer != "":
+		decision = "run"
+	case u.State != state.UseWaiting:
+		decision = "refused"
+	}
+	d.Field("decision", decision)
+	if decision == "refused" {
+		d.Field("reason", u.Reason)
+		if help := secretHelp(u, keyErr); help != "" {
+			d.Help(help)
+		}
+	}
+	if err := r.print(&d); err != nil {
+		return err
+	}
+	if decision == "refused" {
+		return exitStatus{3}
+	}
+	return nil
 }
 
 func shownCommand(argv []string) string {
@@ -745,7 +951,7 @@ func cmdSecretHistory(r *runner, args []string) error {
 		}
 		var refs []string
 		for _, ref := range u.Secrets {
-			refs = append(refs, ref.Env+"="+ref.Name)
+			refs = append(refs, strings.TrimPrefix(ref.Env+"="+ref.Name, "="))
 		}
 		rows = append(rows, []string{state.SecretUseRef(u.ID), u.AskedAt, u.Who, task, strings.Join(refs, " "), shownCommand(u.Command), u.Purpose, u.Answer, u.State, u.Reason, exit, u.StartedAt, u.EndedAt})
 	}
