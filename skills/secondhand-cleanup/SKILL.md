@@ -22,7 +22,7 @@ metadata:
    - `candidates`: what `--yes` deletes, with `total_files` and `total_bytes`.
    - `in_use`: files that `--yes` keeps, because an unfinished task, an open decision or an unread report needs them.
    - `delivered`: results of finished tasks. They are among the candidates: `--yes` deletes them.
-2. Ask with `hand decision ask tN "QUESTION"` on the most relevant inbox or active task. When none fits, first run `hand task add --goal "Free disk space in reports/ and shots/" PROJECT "Clean up old reports and shots"`, and finish that task after the cleanup. Name every group and every `delivered` file below the first line, and offer to keep the groups with `delivered` files:
+2. Ask with `hand decision ask tN "QUESTION"` on the most relevant inbox or active task. When none fits, first run `hand task add --goal "Free disk space in reports/ and shots/" PROJECT "Clean up old reports and shots"`, and finish that task after the cleanup. Put the total size and the options in the question, name every group and every `delivered` file below the first line, and offer to keep the groups with `delivered` files:
 
    ```
    Free 31.2 GB from old reports and shots?
