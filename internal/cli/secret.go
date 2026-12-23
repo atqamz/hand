@@ -572,8 +572,8 @@ func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string
 	var filesErr error
 	if u.Reason == "" {
 		u.Checked.Files, filesErr = secretFiles(program, u.Folder, u.SearchPath, argv)
-		if slices.ContainsFunc(u.Checked.Files, func(f secret.File) bool { return holds(f.Path, values) || holds(f.Real, values) }) {
-			u.Command, u.Folder, u.Checked.Files, u.Reason = []string{"[redacted]"}, "[redacted]", nil, "literal-secret"
+		if holds(u.Folder, values) || holds(u.SearchPath, values) || slices.ContainsFunc(u.Checked.Files, func(f secret.File) bool { return holds(f.Path, values) || holds(f.Real, values) }) {
+			u.Command, u.Folder, u.SearchPath, u.Checked.Files, u.Reason = []string{"[redacted]"}, "[redacted]", "[redacted]", nil, "literal-secret"
 		}
 		var script secret.Unnamed
 		if errors.As(filesErr, &script) && !holds(string(script), values) {

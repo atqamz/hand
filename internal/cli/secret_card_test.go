@@ -429,13 +429,24 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 
 	const marked = "made-up-folder-value-9931"
 	secretAdd(h, "folder", marked)
-	h.cwd = filepath.Join(w.dir, marked)
-	if err := os.Mkdir(h.cwd, 0o755); err != nil {
+	holding := filepath.Join(w.dir, marked)
+	if err := os.Mkdir(holding, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	write(filepath.Join(h.cwd, "tool"), "#!/usr/bin/env missing\n")
-	if out := w.run("A=unnamed", "./tool"); !strings.Contains(out, "cannot tell which interpreter") || strings.Contains(out, marked) {
+	write(filepath.Join(holding, "stale"), "#!/moved/bin/python3\n")
+	write(filepath.Join(w.dir, "chain"), "#!"+marked+"/stale\n")
+	h.cwd = w.dir
+	if out := w.run("A=unnamed", "./chain"); !strings.Contains(out, "cannot tell which interpreter") || strings.Contains(out, marked) {
 		t.Errorf("the refusal names a path that holds a stored value: %t", strings.Contains(out, marked))
+	}
+	for _, c := range []struct{ name, cwd, path string }{
+		{"the folder", holding, w.probes},
+		{"the search path", w.dir, holding + string(os.PathListSeparator) + w.probes},
+	} {
+		h.cwd, h.vars["PATH"] = c.cwd, c.path
+		if out := w.run("A=unnamed", "probe"); secretState(out) != "refused literal-secret" || field(out, "decision") != "" || strings.Contains(out, marked) {
+			t.Errorf("a stored value in %s: %s", c.name, strings.ReplaceAll(safe(out), marked, "MARKED"))
+		}
 	}
 }
 

@@ -258,6 +258,12 @@ async function afterwards(box, s) {
   const page = await host.get(`/${id}/api/v1/tasks`);
   equal(page.status, 200, `${name}: the Board serves the fleet from the updated binary`);
   matches(page.text, /Add a CSV export/, `${name}: the Board shows the migrated tasks`);
+  if (s.report) {
+    const asked = toon((await fails(await box.hand(['secret', 'ask', 'e2e-token', '--reason', 'smoke test', '--where', 'any string'], { cwd: path.join(box.root, 'worktrees', id, 't1-a1') }), `${name}: a worker asks for a missing secret and waits`, 3)).out).fields;
+    const { csrf } = JSON.parse((await host.get(`/${id}/api/v1/session`)).text).data;
+    const answered = await host.api(`/${id}/api/v1/decision/${asked.decision}/answer`, { choice: '1' }, csrf);
+    equal([answered.status, JSON.parse(answered.text).data?.decision.answered_by], [200, 'operator (desktop)'], `${name}: the host answers a secret card`);
+  }
   if (running.watcher) {
     const now = fs.readFileSync(path.join(box.fleet, 'watch.pid'), 'utf8');
     matches(now, new RegExp(`^\\d+ \\S+ ${escape(bin)}\\s*$`, 'm'), `${name}: watch.pid names the updated binary`);

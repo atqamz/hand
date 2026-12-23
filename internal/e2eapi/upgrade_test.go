@@ -492,6 +492,14 @@ func afterwards(t *testing.T, s *scenario) {
 	matches(t, body, `Add a CSV export`, name+": the Board shows the migrated tasks through the API")
 	status := f.host().get(t, f.api("/status"))
 	equal(t, status.status, 200, name+": the Board serves the fleet status from the updated binary")
+	if s.report {
+		worktree := filepath.Join(b.root, "worktrees", s.id, "t1-a1")
+		asked := toon(fails(t, b.handWith(t, handOpts{cwd: worktree}, "secret", "ask", "e2e-token", "--reason", "smoke test", "--where", "any string"), name+": a worker asks for a missing secret and waits", 3).out).fields
+		host := f.host()
+		csrf := str(at(dataOf(t, host.get(t, f.api("/session")), name+": the host session"), "csrf"))
+		answered := dataOf(t, host.post(t, f.api("/decision/"+asked["decision"]+"/answer"), `{"choice":"1"}`, csrf), name+": the host answers a secret card")
+		equal(t, str(at(answered, "decision.answered_by")), "operator (desktop)", name+": the secret card is answered")
+	}
 	if run.watcher {
 		now := read(filepath.Join(b.fleet, "watch.pid"))
 		matches(t, now, `(?m)^\d+ \S+ `+quote(bin)+`\s*$`, name+": watch.pid names the updated binary")
