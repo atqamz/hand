@@ -169,8 +169,7 @@ func TestEveryKeyTheWindowHandlesComesFromTheTable(t *testing.T) {
 		{"needs.go", "choiceKeys", "0", "key"}:         true,
 		{"needs.go", "choiceKeys", "ui.Shift", "key"}:  true,
 		{"needs.go", "choiceKeys", "0", "ui.KeyEnter"}: true,
-		{"hold.go", "watchTyping", "0", "key"}:         true,
-		{"hold.go", "watchTyping", "ui.Shift", "key"}:  true,
+		{"hold.go", "watchTyping", "mods", "key"}:      true,
 	}
 	wantRefs := map[string]bool{
 		"needs.go choiceKeys ui.KeyEnter": true, "needs.go choicePress ui.Key0": true,

@@ -20,7 +20,7 @@ func sized(t *testing.T, app *desktop.App, width, height int, dark bool) *ui.Tes
 	desktop.NewWindow(app)
 	tt := ui.NewTester(app.View, width, height)
 	tt.SetDark(dark)
-	return tt
+	return readFirstTicket(app, tt)
 }
 
 func chatLeft(t *testing.T, tt *ui.Tester) float32 {

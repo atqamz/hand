@@ -169,6 +169,10 @@ type App struct {
 	noticeKey     string
 	noticeError   bool
 	answerFor     string
+	answerAsked   string
+	answersOnDisk map[string]string
+	unseenPick    map[string]bool
+	swept         map[string]bool
 	answers       map[string]keptAnswer
 
 	AnswerChoice   string
@@ -450,6 +454,7 @@ func (a *App) StartRefresh() {
 // Close stops the auto-refresh loop and cancels a poll in flight.
 func (a *App) Close() {
 	a.flushDraft()
+	a.keepAnswer()
 	a.flushPrefs()
 	a.savePrefs()
 	a.polling, a.closed = false, true
@@ -459,7 +464,7 @@ func (a *App) Close() {
 	a.resetDeny()
 	a.clearAttention()
 	if a.writer != nil {
-		a.writer.Flush()
+		a.writer.retryAnswers()
 	}
 }
 
@@ -1201,6 +1206,7 @@ func (a *App) Answer() {
 		return
 	}
 	a.useAnswer(ref)
+	a.answerAsks(a.Decision)
 	choice, note := a.AnswerChoice, a.AnswerNote
 	var choices []string
 	if a.Decision.Decision.Multi {
@@ -1223,11 +1229,11 @@ func (a *App) Answer() {
 	model, fleet := a.Model, a.Fleet.ID
 	a.Busy = true
 	detail := func(ans Answered) {
+		a.dropAnswer(fleet, ref)
 		if id != a.loadID {
 			return
 		}
 		a.Busy = false
-		a.dropAnswer(fleet, ref)
 		if ans.Decision.Ref != "" && a.Decision.Decision.Ref == ref {
 			a.Decision = ans.DecisionDetail
 		}
@@ -1657,6 +1663,7 @@ func (a *App) PressStop() {
 func (a *App) setStatus(st Status) {
 	a.Status, a.attnSel = st, false
 	a.statusRead, a.recalled = true, false
+	a.sweepAnswers()
 	a.nameFleet(st.FleetName)
 	a.syncAttention()
 	a.observe(a.Fleet.ID, a.signal())
@@ -1907,12 +1914,29 @@ func (a *App) flushDraft() {
 // until every queued draft write has run.
 func (a *App) FlushDrafts() {
 	a.flushDraft()
+	a.keepAnswer()
 	if a.writer != nil {
 		a.writer.Flush()
 	}
 }
 
-func (a *App) draftSaved(fleet, text string, err error) {
+func (a *App) draftSaved(k draftKey, text string, err error) {
+	fleet := k.fleet
+	if k.ref != "" {
+		if err == nil {
+			return
+		}
+		why := draftNotSaved
+		if errors.Is(err, errAnswerTooLong) {
+			why = draftTooLong
+		}
+		if a.Post != nil {
+			a.Post(func() { a.answerNotSaved(answerKey(k.fleet, k.ref), why) })
+			return
+		}
+		a.answerNotSaved(answerKey(k.fleet, k.ref), why)
+		return
+	}
 	if a.Post != nil {
 		a.Post(func() { a.applyDraftSave(fleet, text) })
 		return

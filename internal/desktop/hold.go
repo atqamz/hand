@@ -39,6 +39,7 @@ func switchedTicket() heldTicket {
 }
 
 type keptAnswer struct {
+	asked    string
 	choice   string
 	choices  []string
 	note     string
@@ -72,39 +73,72 @@ func (a *App) answerFleet() string {
 	return a.Fleet.ID
 }
 
+func (a *App) liveAnswer() keptAnswer {
+	return keptAnswer{a.answerAsked, a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking}
+}
+
+func (a *App) setLiveAnswer(k keptAnswer) {
+	a.answerAsked, a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking = k.asked, k.choice, k.choices, k.note, k.pics, k.say, k.why, k.checking
+}
+
 func (a *App) switchAnswer(key string) {
 	if key == a.answerFor {
 		return
 	}
+	a.keepAnswer()
 	if a.answerFor != "" {
 		if a.answers == nil {
 			a.answers = map[string]keptAnswer{}
 		}
-		a.answers[a.answerFor] = keptAnswer{a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking}
+		a.answers[a.answerFor] = a.liveAnswer()
 	}
-	if kept, ok := a.answers[key]; ok || a.answerFor != "" {
-		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking = kept.choice, kept.choices, kept.note, kept.pics, kept.say, kept.why, kept.checking
+	kept, ok := a.answers[key]
+	stored := false
+	if !ok && key != "" {
+		kept, stored = a.storedAnswer(key)
+	}
+	if ok || stored || a.answerFor != "" {
+		a.setLiveAnswer(kept)
 	}
 	delete(a.answers, key)
 	a.answerFor = key
+	if stored {
+		a.checkStoredPictures(key)
+	}
 }
 
 func (a *App) dropAnswer(fleet, ref string) {
 	key := answerKey(fleet, ref)
-	delete(a.answers, key)
 	if key == a.answerFor {
-		a.AnswerChoice, a.AnswerChoices, a.AnswerNote, a.answerPics, a.answerSay, a.answerWhy, a.answerChecking = "", nil, "", nil, "", "", 0
+		a.setLiveAnswer(keptAnswer{})
+	} else {
+		if a.answers == nil {
+			a.answers = map[string]keptAnswer{}
+		}
+		a.answers[key] = keptAnswer{}
 	}
+	delete(a.answersOnDisk, key)
+	a.draftWriter().SaveAnswer(fleet, ref, "")
 }
 
 func (a *App) fresh(t time.Time) bool {
 	return !t.IsZero() && a.now().Sub(t) < readPause
 }
 
-func (a *App) holdShownDecision() {
-	if a.hold.aimed == switched {
-		a.hold.aimed, a.hold.change = a.Fleet.ID, a.now()
+func (a *App) holdShownDecision(d DecisionDetail) {
+	unseen := d.Decision.Status == "open" && a.answerFor == answerKey(a.Fleet.ID, d.Decision.Ref) && a.unseenPick[a.answerFor]
+	if unseen {
+		delete(a.unseenPick, a.answerFor)
 	}
+	switch {
+	case a.hold.aimed == switched:
+		a.hold.aimed = a.Fleet.ID
+	case unseen:
+		a.hold.own = a.hold.own || !a.settling()
+	default:
+		return
+	}
+	a.hold.change = a.now()
 }
 
 func (a *App) settling() bool {
@@ -139,9 +173,10 @@ func (a *App) watchTyping(c *ui.Context) {
 		return
 	}
 	for _, key := range typingKeys {
-		plain, shifted := c.Shortcut(0, key), c.Shortcut(ui.Shift, key)
-		if plain || shifted {
-			a.hold.keyed = a.now()
+		for mods := range (ui.Shift | ui.Ctrl | ui.Alt | ui.Super) + 1 {
+			if !keySend.is(mods, key) && c.Shortcut(mods, key) {
+				a.hold.keyed = a.now()
+			}
 		}
 	}
 }
@@ -249,6 +284,10 @@ func (a *App) ticketAim(items []Need, key string) string {
 	return a.Fleet.ID + "\x00" + key + "\x00" + digest
 }
 
+func (n Need) names(ref string) bool {
+	return ref != "" && slices.Contains([]string{n.Decision, n.Report, n.Ref, n.Attempt}, ref)
+}
+
 func (a *App) aim(items []Need, open string) {
 	key := ""
 	if len(items) > 0 {
@@ -261,9 +300,9 @@ func (a *App) aim(items []Need, open string) {
 	if aimed == a.hold.aimed {
 		return
 	}
-	if a.hold.aimed != "" {
+	if a.hold.aimed != "" || key != "" {
 		a.hold.change = a.now()
-		a.hold.own = a.hold.did != "" && slices.Contains([]string{was.Decision, was.Report, was.Ref, was.Attempt}, a.hold.did)
+		a.hold.own = was.names(a.hold.did)
 		a.hold.did = ""
 		if noted {
 			a.hold.typing, a.hold.keyed = true, a.now()

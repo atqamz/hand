@@ -43,7 +43,9 @@ func (a *App) markSent(ref, digest, label string) {
 		a.sentNeeds = map[string]sentRecord{}
 	}
 	a.sentNeeds[ref] = sentRecord{label: "Sent " + label + " · waiting…", digest: digest}
-	a.hold.did = ref
+	if a.hold.was.names(ref) {
+		a.hold.did = ref
+	}
 }
 
 func sentLabel(values ...string) string {
@@ -277,6 +279,7 @@ func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
 		a.watchTyping(c)
 		if len(items) > 0 {
 			a.syncAnswer(items, a.railOpen)
+			a.holdShownDecision(a.Decision)
 			if !a.settling() {
 				a.choiceKeysFor(c, items, a.railOpen)
 			}
@@ -1720,6 +1723,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		a.answeredDecision(c, k, p, d)
 		return
 	}
+	a.answerAsks(d)
 	multi := d.Decision.Multi
 	selected := []string(nil)
 	if multi {
@@ -1811,6 +1815,7 @@ func (a *App) choiceKeys(c *ui.Context, d DecisionDetail) {
 	if a.locked() || d.Decision.Status != "open" || len(d.Options) == 0 {
 		return
 	}
+	a.answerAsks(d)
 	for _, o := range d.Options {
 		key, shifted, ok := choicePress(o.Key)
 		if !ok {
