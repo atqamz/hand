@@ -142,13 +142,16 @@ func TestAStatusEventFromBeforeTheLimitKeepsIt(t *testing.T) {
 		want                 string
 		limits               int
 		readFail             string
+		explainFail          string
 	}{
-		{"old events at the limit", "idle", banner, []string{"working", "done"}, 0, "attempt.limited", 1, ""},
-		{"a new turn", "working", banner, []string{"working"}, 0, "attempt.working", 1, ""},
-		{"old events after the banner left", "idle", "> ", []string{"working", "done"}, 0, "attempt.quiet", 1, ""},
-		{"a short turn that answered", "idle", banner + "\n\n\u25cf Carried on\n\n> ", []string{"working", "done"}, 0, "attempt.quiet", 1, ""},
-		{"a turn after the reset", "idle", banner, []string{"working", "done"}, 24 * time.Hour, "attempt.limited", 2, ""},
-		{"a screen that cannot be read", "idle", banner, []string{"idle"}, 0, "attempt.limited", 1, "internal"},
+		{"old events at the limit", "idle", banner, []string{"working", "done"}, 0, "attempt.limited", 1, "", ""},
+		{"a new turn", "working", banner, []string{"working"}, 0, "attempt.working", 1, "", ""},
+		{"old events after the banner left", "idle", "> ", []string{"working", "done"}, 0, "attempt.quiet", 1, "", ""},
+		{"a short turn that answered", "idle", banner + "\n\n\u25cf Carried on\n\n> ", []string{"working", "done"}, 0, "attempt.quiet", 1, "", ""},
+		{"a turn after the reset", "idle", banner, []string{"working", "done"}, 24 * time.Hour, "attempt.limited", 2, "", ""},
+		{"a screen that cannot be read", "idle", banner, []string{"idle"}, 0, "attempt.limited", 1, "internal", ""},
+		{"a status that cannot be read", "idle", banner, []string{"idle"}, 0, "attempt.limited", 1, "", "internal"},
+		{"a new turn whose status cannot be read", "working", banner, []string{"working"}, 0, "attempt.working", 1, "", "internal"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newAttemptFixture(t)
@@ -176,7 +179,7 @@ func TestAStatusEventFromBeforeTheLimitKeepsIt(t *testing.T) {
 				t.Fatalf("at the limit recorded %s", got)
 			}
 			fx.h.advance(tc.later)
-			fx.rt.set(func(rt *fakeRuntime) { rt.readFail = tc.readFail })
+			fx.rt.set(func(rt *fakeRuntime) { rt.readFail, rt.explainFail = tc.readFail, tc.explainFail })
 			if got := publish(tc.status, tc.screen, tc.events...); got != tc.want {
 				t.Fatalf("after %v recorded %s, want %s", tc.events, got, tc.want)
 			}
