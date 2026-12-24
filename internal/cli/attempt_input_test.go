@@ -36,7 +36,7 @@ func TestSendIsRefusedAtAPermissionPrompt(t *testing.T) {
 	fx.h.in = strings.NewReader("and the linter")
 	fx.h.ok("attempt", "send", "--file", "-", "a1")
 	fx.h.in = strings.NewReader(strings.Repeat("x", 1<<20+1))
-	if _, errOut, code := fx.h.run("attempt", "send", "--file", "-", "a1"); code != 2 || !strings.Contains(errOut, "message is over") {
+	if _, errOut, code := fx.h.run("attempt", "send", "--file", "-", "a1"); code != 2 || !strings.Contains(errOut, "the most is 16384") {
 		t.Fatalf("an endless message code=%d stderr=%q", code, errOut)
 	}
 	if got := fx.rt.prompts(); !slices.Equal(got, []string{"keep going", "also run the tests", "and the linter"}) {
@@ -44,6 +44,27 @@ func TestSendIsRefusedAtAPermissionPrompt(t *testing.T) {
 	}
 	if _, _, code := fx.h.run("attempt", "send", "a1"); code != 2 {
 		t.Fatalf("no message code = %d, want 2", code)
+	}
+}
+
+func TestSendTakesTheTextThatSupervisorSendTakes(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	fx.start()
+	for _, text := range []string{"stop\x1b[A", "one\rtwo", "ring \a", strings.Repeat("x", 16385), "\xff", " \n\t", "[hand v1 fix] do this"} {
+		_, want, wantCode := fx.h.run("supervisor", "send", "--text", text)
+		_, got, code := fx.h.run("attempt", "send", "--text", text, "a1")
+		if code != 2 || code != wantCode || got != want {
+			t.Fatalf("%.20q: code=%d stderr=%q, supervisor send code=%d stderr=%q", text, code, got, wantCode, want)
+		}
+	}
+	long, crlf := strings.Repeat("x", 16384), strings.Repeat("a\r\n", 8192)
+	fx.h.ok("attempt", "send", "--text", "one\n\ttwo\n", "a1")
+	fx.h.ok("attempt", "send", "--text", long, "a1")
+	fx.h.in = strings.NewReader(crlf)
+	fx.h.ok("attempt", "send", "--file", "-", "a1")
+	if got := fx.rt.prompts(); !slices.Equal(got, []string{"one\n\ttwo\n", long, strings.Repeat("a\n", 8192)}) {
+		t.Fatalf("delivered = %.60q", got)
 	}
 }
 

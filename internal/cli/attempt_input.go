@@ -12,8 +12,6 @@ import (
 	"github.com/atqamz/hand/internal/toon"
 )
 
-const maxSendBytes = 1 << 20
-
 func init() {
 	attemptCommands["send"] = cmdAttemptSend
 	attemptCommands["read"] = cmdAttemptRead
@@ -55,15 +53,13 @@ func cmdAttemptSend(r *runner, args []string) error {
 	}
 	if *file != "" {
 		var err error
-		if *text, err = r.readText(*file, maxSendBytes+1); err != nil {
+		if *text, err = r.readText(*file, 2*state.MaxMessageBytes+1); err != nil {
 			return err
 		}
-		if len(*text) > maxSendBytes {
-			return fmt.Errorf("%w: message is over %d bytes", state.ErrInvalid, maxSendBytes)
-		}
 	}
-	if strings.TrimSpace(*text) == "" {
-		return fmt.Errorf("%w: message must not be empty", state.ErrInvalid)
+	*text = strings.ReplaceAll(*text, "\r\n", "\n")
+	if err := state.CheckMessage(*text); err != nil {
+		return err
 	}
 	id, err := parseID("a", pos[0])
 	if err != nil {
