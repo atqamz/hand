@@ -275,7 +275,7 @@ func (b *Board) apiVersionMismatch(w http.ResponseWriter, got string) {
 	if !saneRunnerVersion(got) {
 		got = "no version"
 	}
-	b.apiFail(w, http.StatusConflict, "needs_update", fmt.Sprintf("this runner is hand %s and the host is hand %s; run `hand update` on the older one so both run the same build", got, b.build()))
+	b.apiFail(w, http.StatusConflict, "needs_update", fmt.Sprintf("this runner is hand %s and the host is hand %s; %s", got, b.build(), state.RunnerUpdate))
 }
 
 func (b *Board) apiRunnerPair(w http.ResponseWriter, r *http.Request) {

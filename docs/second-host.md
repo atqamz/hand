@@ -131,7 +131,7 @@ The last command assumes that the host fleet has a project `demo`, which `hand r
 
 When the host has not heard the runner for 45 seconds, as when the laptop sleeps, it shows the runner as [unreachable](vocabulary.md#unreachable-runner). Nothing is ended or moved. Orders are [held](vocabulary.md#held-order) and run when it is back. `stop` and a plain `clean` run however late; a start, a message and a `clean` that discards are refused after 24 hours. A message the runner was sending when it stopped is not sent again. When the runner refuses or fails a message, a `stop` or a `clean`, the supervisor is woken with `order.failed` and the reason.
 
-After `hand update` on one machine, update the other too. Until then the host refuses the runner, and both say `needs update`.
+After `hand update` on one machine, update the other too. Until then the host refuses the runner, and both say `needs update`. A `hand runner run` that was already started keeps the old build, so restart it.
 
 When the runner is not coming back, `hand runner remove NAME` on the host lists what would be lost, and `hand runner remove NAME --yes` [removes it](vocabulary.md#removing-a-runner). Then the task can start again. A worker still running on the removed machine is not stopped by that: stop it there, with the command that `hand runner status` prints.
 

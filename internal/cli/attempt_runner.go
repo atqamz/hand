@@ -36,7 +36,7 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 	}
 	switch {
 	case rn.OtherBuild(buildID()):
-		return fmt.Errorf("%w: runner %s needs update: it runs %s and this host %s; run `hand update` on the older of the two", state.ErrConflict, rn.Name, printable(rn.Version), buildID())
+		return fmt.Errorf("%w: runner %s needs update: it runs %s and this host %s; %s", state.ErrConflict, rn.Name, printable(rn.Version), buildID(), state.RunnerUpdate)
 	case rn.State == state.RunnerUnreachable:
 		return fmt.Errorf("%w: runner %s is unreachable since %s; run `hand runner run` on it, start the task here or on another runner, or `hand runner remove %s` if it is not coming back", state.ErrConflict, rn.Name, r.since(rn.LastSeen), rn.Name)
 	case rn.State != state.RunnerConnected:
@@ -148,7 +148,7 @@ func (r *runner) onRunner(kind string, body runnerpkg.AttemptOrder) (done bool, 
 	if now, err := st.Runner(ctx, rn.ID); err == nil && now.State == state.RunnerUnreachable {
 		why := "is unreachable since " + r.since(now.LastSeen)
 		if now.OtherBuild(buildID()) {
-			why = "needs update (run `hand update` on the older of the two) and " + why
+			why = "needs update (" + state.RunnerUpdate + ") and " + why
 		}
 		return true, fmt.Errorf("%w: held, not delivered: runner %s %s; order %s waits for it and runs once when it is back%s, so do not give it again; an order.failed event says if it then fails", state.ErrConflict, now.Name, why, state.OrderRef(o.ID), expiryNote(o))
 	}

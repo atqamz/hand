@@ -127,7 +127,7 @@ func cmdRunnerList(r *runner, args []string) error {
 		var note string
 		switch {
 		case rn.NeedsUpdate:
-			note = "needs update: run `hand update` on the older of the two"
+			note = "needs update: " + state.RunnerUpdate
 			if rn.State == state.RunnerUnreachable {
 				note += "; not heard since " + r.since(rn.LastSeen)
 			}

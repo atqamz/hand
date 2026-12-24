@@ -325,7 +325,7 @@ func (l session) hello(ctx context.Context, data []byte) error {
 		return errors.New("the host's greeting cannot be read")
 	}
 	if h.Host != l.a.Version {
-		return &NeedsUpdateError{Message: fmt.Sprintf("needs update: this runner is hand %s and the host is hand %s; run `hand update` on the older one", l.a.Version, h.Host)}
+		return &NeedsUpdateError{Message: fmt.Sprintf("needs update: this runner is hand %s and the host is hand %s; %s", l.a.Version, h.Host, state.RunnerUpdate)}
 	}
 	return l.a.Work.Rebase(ctx, h.Through)
 }

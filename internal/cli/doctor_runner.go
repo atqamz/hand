@@ -23,7 +23,7 @@ func (r *runner) doctorRunners(ctx context.Context, st *state.Store, c *checks) 
 		check := "runner " + rn.Name
 		switch {
 		case rn.OtherBuild(buildID()):
-			detail := "needs update: it runs " + printable(rn.Version) + " and this host " + buildID() + "; run `hand update` on the older of the two"
+			detail := "needs update: it runs " + printable(rn.Version) + " and this host " + buildID() + "; " + state.RunnerUpdate
 			if rn.State == state.RunnerUnreachable {
 				detail += "; not heard since " + r.since(rn.LastSeen)
 			}
