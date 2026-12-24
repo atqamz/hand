@@ -24,6 +24,8 @@ var (
 	WakeDigest         = wakeDigest
 	CheckReader        = &checkReader
 	ReaderLimit        = &readerLimit
+	SecretWaitDelay    = &secretWaitDelay
+	CardBody           = cardBody
 	SkillsLogin        = login
 	TrustWait          = &trustWait
 	WatcherStartWait   = &watcherStartWait

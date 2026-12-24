@@ -72,7 +72,9 @@ func cmdUpdate(r *runner, args []string) error {
 		Version:   updateHooks.Version,
 		Sleep:     updateHooks.Sleep,
 		Client: func(e fleet.Entry) luvus.Client {
-			return (&runner{env: r.env, home: e.Home, root: root}).client(fleet.Session(e.ID))
+			c := (&runner{env: r.env, home: e.Home, root: root}).client(fleet.Session(e.ID))
+			c.Notice = r.env.Stderr
+			return c
 		},
 		Start: func(ctx context.Context, e fleet.Entry) error {
 			_, _, err := updateRunner(r, root, e).luvus(ctx)

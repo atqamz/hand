@@ -994,7 +994,22 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
-	if _, err := b.st.Answer(ctx, id, answer, actor(ctx, "operator (desktop)")); err != nil {
+	card, isCard, err := b.st.SecretCard(ctx, id)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	if isCard {
+		grant := state.ChosenGrant(card, strings.Join(chosen, "; "))
+		if s, _ := ctx.Value(sessionKey{}).(session); grant == state.GrantAlways && s.Device != nil {
+			b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot choose Always for this secret; choose it in the Hand window on the host or in a terminal there")
+			return
+		}
+		_, err = b.st.AnswerSecret(ctx, id, answer, actor(ctx, "operator (desktop)"), grant)
+	} else {
+		_, err = b.st.Answer(ctx, id, answer, actor(ctx, "operator (desktop)"))
+	}
+	if err != nil {
 		b.apiFailErr(w, err)
 		return
 	}

@@ -76,6 +76,31 @@ var source = sync.OnceValues(func() (string, error) {
 	return src, err
 })
 
+var shareDir string
+
+func Share(dir string) { shareDir = dir }
+
+var shared = sync.OnceValues(func() (string, error) {
+	src, err := source()
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(shareDir, "fakebin-shared")
+	return path, WriteExecutable(path, b)
+})
+
+func linkShared(path string) bool {
+	if shareDir == "" {
+		return false
+	}
+	copied, err := shared()
+	return err == nil && os.Link(copied, path) == nil
+}
+
 // WriteExecutable holds syscall.ForkLock while the file is open: a process forked meanwhile keeps the write handle until it execs, and executing the file then fails with "text file busy".
 func WriteExecutable(path string, b []byte) error {
 	syscall.ForkLock.RLock()
@@ -94,7 +119,7 @@ func Install(t testing.TB, dir, name, behavior string, params map[string]string)
 		path += ".exe"
 	}
 	_ = os.Remove(path)
-	if os.Link(exe, path) != nil {
+	if os.Link(exe, path) != nil && !linkShared(path) {
 		b, err := os.ReadFile(exe)
 		if err == nil {
 			err = WriteExecutable(path, b)

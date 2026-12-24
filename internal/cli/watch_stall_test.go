@@ -90,6 +90,18 @@ func wantStall(t *testing.T, fx *attemptFixture, n int, text string) {
 	if got := stallWake(fx, n); got != want {
 		t.Fatalf("stall wake %d =\n%q\nwant\n%q", n, got, want)
 	}
+	st := openStore(t, fx.h)
+	eventually(t, func() bool {
+		stalled, _, err := st.LatestEvent(context.Background(), "supervisor.stalled")
+		if err != nil {
+			t.Fatal(err)
+		}
+		turned, _, err := st.LatestEvent(context.Background(), "supervisor.turned")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return turned.Seq > stalled.Seq
+	})
 	stallTick(t, fx)
 }
 

@@ -87,6 +87,9 @@ func TestReportFooterAsksToWrapHeavyRunsInHandRun(t *testing.T) {
 		if n := strings.Count(footer, ask); n != 1 {
 			t.Errorf("%s footer has %d run asks, want 1", goos, n)
 		}
+		if n := strings.Count(footer, "`hand secret run`"); n != 1 {
+			t.Errorf("%s footer names the secret command %d times, want 1", goos, n)
+		}
 	}
 }
 

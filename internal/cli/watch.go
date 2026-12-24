@@ -61,6 +61,8 @@ type watcher struct {
 	tried    int64
 	gone     int64
 	turns    map[int64]*turn
+	begun    map[string]time.Time
+	proofs   *transcript.Reader
 	kills    map[string]int64
 	eventSeq int64
 	handed   int64
@@ -269,6 +271,7 @@ func (w *watcher) session(ctx context.Context) error {
 		carried[id] = seen == "held"
 	}
 	w.seen, w.heldAt, w.blockedPending = map[int64]string{}, map[int64]time.Time{}, map[int64]struct{}{}
+	w.begun = nil
 	seq, err := w.st.LastEventSeq(sctx)
 	if err != nil {
 		return err
@@ -653,7 +656,7 @@ func (w *watcher) limitCleared(ctx context.Context, c luvus.Client) bool {
 	if err != nil || !ok {
 		return err == nil
 	}
-	line, err := supervisorLimit(ctx, c, sup)
+	line, err := supervisorLimit(ctx, w.st, c, sup)
 	return err == nil && line == ""
 }
 
@@ -712,8 +715,13 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 		return err
 	}
 	if ok && sup.Status == state.AttemptRunning && sup.PaneID == ev.Pane && sup.ServerGeneration == caps.ServerGeneration {
+		from := w.turnBegan(state.SupervisorRef(sup.ID), sup.CreatedAt, ev.Status)
 		if ev.Status == "idle" || ev.Status == "done" {
 			if err := w.st.NoteSupervisorTurn(ctx, sup); err != nil {
+				return err
+			}
+			turn := paneTurn{state.SupervisorRef(sup.ID), sup.Harness, sup.PaneID, func() string { return sup.Session }}
+			if err := w.liftLimit(ctx, c, turn, from); err != nil {
 				return err
 			}
 		}
@@ -739,6 +747,15 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 }
 
 func (w *watcher) catchUp(ctx context.Context, c luvus.Client, caps luvus.Capabilities, carried map[int64]bool) error {
+	sup, ok, err := w.st.LiveSupervisor(ctx)
+	if err != nil {
+		return err
+	}
+	if ok && sup.ServerGeneration == caps.ServerGeneration {
+		if ag, err := c.Explain(ctx, sup.PaneID); err == nil && ag.Status != "working" {
+			w.turnBegan(state.SupervisorRef(sup.ID), sup.CreatedAt, ag.Status)
+		}
+	}
 	live, err := w.st.LiveAttempts(ctx)
 	if err != nil {
 		return err
@@ -847,6 +864,10 @@ func (w *watcher) longTurns(ctx context.Context) error {
 }
 
 func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, status string) error {
+	from := w.turnBegan(state.AttemptRef(a.ID), a.CreatedAt, status)
+	if err := w.liftLimit(ctx, c, w.attemptTurn(ctx, a), from); err != nil {
+		return err
+	}
 	if held, err := w.firstTurn(ctx, a, status); err != nil || held {
 		return err
 	}
@@ -947,15 +968,23 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		if refused {
 			line, ok = state.Refused+refusal, true
 		}
+		var end time.Time
+		var ended bool
+		if stands, known := harness.LimitStands(a.Harness, s.Text); ok && !refused && known {
+			if end, ended, err = w.st.EndedLimit(ctx, a.Harness); err != nil {
+				return err
+			}
+			ok = stands || !ended
+		}
 		if ok {
 			seen, err := w.st.LastLimit(ctx, a.ID)
 			if err != nil {
 				return err
 			}
-			again := false
+			again := ended && from.After(end)
 			if !refused && seen != line {
 				prev, known := harness.LimitUntil(a.Harness, seen, time.Local, w.r.env.Now())
-				again = known && !prev.After(w.r.env.Now())
+				again = again || known && !prev.After(w.r.env.Now())
 			}
 			if shown(seen) != shown(line) || again {
 				var err error

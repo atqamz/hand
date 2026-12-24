@@ -231,8 +231,14 @@ func runCommand(r *runner, argv []string, sig <-chan os.Signal) (int, error) {
 	if wd, err := r.getwd(); err == nil {
 		cmd.Dir = wd
 	}
-	limited := watchCommandMemory()
+	limits := watchCommandLimits()
+	sayLimits := func() {
+		for _, limit := range limits() {
+			fmt.Fprintln(r.env.Stderr, "hand run: "+limit+" while this command ran; run less at once")
+		}
+	}
 	if err := cmd.Start(); err != nil {
+		sayLimits()
 		return 0, err
 	}
 	waited := make(chan error, 1)
@@ -253,9 +259,7 @@ func runCommand(r *runner, argv []string, sig <-chan os.Signal) (int, error) {
 			}
 			var exited *exec.ExitError
 			if errors.As(err, &exited) {
-				if limited() {
-					fmt.Fprintln(r.env.Stderr, "hand run: the workers' memory limit ended a process of this worker while this command ran; run less at once")
-				}
+				sayLimits()
 				code, ok := waitExitCode(exited.ProcessState)
 				if !ok {
 					return 1, nil

@@ -143,20 +143,24 @@ func (s *Store) ask(ctx context.Context, taskID int64, question string, pr PRApp
 	}
 	d := Decision{TaskID: taskID, Question: question, Status: DecisionOpen, CreatedAt: s.stamp(), PR: pr, Multi: multi}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if err := requireOpenTask(tx, taskID); err != nil {
-			return err
-		}
-		res, err := tx.Exec(`INSERT INTO decision(task_id, question, status, created_at, pr_url, pr_head, pr_checks, pr_approve, pr_override, multi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			d.TaskID, d.Question, d.Status, d.CreatedAt, pr.URL, pr.Head, pr.Checks, pr.Approve, pr.Override, d.Multi)
-		if err != nil {
-			return err
-		}
-		if d.ID, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		return emit(tx, d.CreatedAt, "decision.asked", taskID, DecisionRef(d.ID))
+		return insertDecision(tx, &d)
 	})
 	return d, err
+}
+
+func insertDecision(tx *sql.Tx, d *Decision) error {
+	if err := requireOpenTask(tx, d.TaskID); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`INSERT INTO decision(task_id, question, status, created_at, pr_url, pr_head, pr_checks, pr_approve, pr_override, multi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.TaskID, d.Question, d.Status, d.CreatedAt, d.PR.URL, d.PR.Head, d.PR.Checks, d.PR.Approve, d.PR.Override, d.Multi)
+	if err != nil {
+		return err
+	}
+	if d.ID, err = res.LastInsertId(); err != nil {
+		return err
+	}
+	return emit(tx, d.CreatedAt, "decision.asked", d.TaskID, DecisionRef(d.ID))
 }
 
 func (s *Store) Answer(ctx context.Context, id int64, answer, by string) (Decision, error) {
@@ -174,6 +178,10 @@ func (s *Store) Withdraw(ctx context.Context, id int64) (Decision, error) {
 }
 
 func (s *Store) closeDecision(ctx context.Context, id int64, to, answer, by string) (Decision, error) {
+	return s.closeCard(ctx, id, to, answer, by, nil)
+}
+
+func (s *Store) closeCard(ctx context.Context, id int64, to, answer, by string, secretCard func(*sql.Tx, string) error) (Decision, error) {
 	var out Decision
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		d, err := scanDecision(tx.QueryRow(decisionSelect+` WHERE id = ?`, id))
@@ -187,6 +195,19 @@ func (s *Store) closeDecision(ctx context.Context, id int64, to, answer, by stri
 			return fmt.Errorf("%w: decision %s is %s", ErrConflict, DecisionRef(id), d.Status)
 		}
 		now := s.stamp()
+		if secretCard != nil {
+			if err := secretCard(tx, now); err != nil {
+				return err
+			}
+		} else {
+			var cards int
+			if err := tx.QueryRow(`SELECT count(*) FROM secret_use WHERE decision_id = ?`, id).Scan(&cards); err != nil {
+				return err
+			}
+			if cards > 0 {
+				return fmt.Errorf("%w: decision %s is a secret card: only the operator answers it, and it is not withdrawn", ErrConflict, DecisionRef(id))
+			}
+		}
 		res, err := tx.Exec(`UPDATE decision SET status = ?, answer = ?, answered_by = ?, closed_at = ? WHERE id = ? AND status = ?`,
 			to, answer, by, now, id, DecisionOpen)
 		if err != nil {
@@ -203,7 +224,8 @@ func (s *Store) closeDecision(ctx context.Context, id int64, to, answer, by stri
 }
 
 func withdrawOpen(tx *sql.Tx, taskID int64, now string) error {
-	return closeAll(tx, taskID, now, "decision."+DecisionWithdrawn, DecisionRef, `UPDATE decision SET status = ?, closed_at = ? WHERE task_id = ? AND status = ? RETURNING id`,
+	return closeAll(tx, taskID, now, "decision."+DecisionWithdrawn, DecisionRef, `UPDATE decision SET status = ?, closed_at = ? WHERE task_id = ? AND status = ?
+		AND id NOT IN (SELECT decision_id FROM secret_use WHERE state = 'waiting' AND decision_id IS NOT NULL) RETURNING id`,
 		DecisionWithdrawn, now, taskID, DecisionOpen)
 }
 

@@ -1428,7 +1428,7 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 	}
 	status := ag.Status
 	if len(pending) > 0 && (status == "idle" || status == "done") {
-		if line, lerr := supervisorLimit(ctx, c, sup); lerr == nil && line == "" {
+		if line, lerr := supervisorLimit(ctx, st, c, sup); lerr == nil && line == "" {
 			if err := st.NoteSupervisorLimitCleared(ctx, sup.ID, sup.Harness, harness.LimitProvider(sup.Harness)); err != nil {
 				return "", err
 			}
@@ -1450,7 +1450,7 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 			case "content_revision_conflict":
 				why, busy = terminalChanged, true
 			}
-			if line, lerr := supervisorLimit(ctx, c, sup); lerr == nil && line != "" {
+			if line, lerr := supervisorLimit(ctx, st, c, sup); lerr == nil && line != "" {
 				held, err := r.supervisorLimited(ctx, st, sup, line)
 				if err != nil {
 					return "", err
@@ -1480,7 +1480,7 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 	if len(pending) > 0 || (ag.Status != "idle" && ag.Status != "done") {
 		return "", nil
 	}
-	line, err := supervisorLimit(ctx, c, sup)
+	line, err := supervisorLimit(ctx, st, c, sup)
 	if err != nil {
 		return "cannot read the supervisor's screen: " + err.Error(), nil
 	}
@@ -1565,12 +1565,17 @@ func submitIfIdle(ctx context.Context, c luvus.Client, sup state.Supervisor) err
 	return nil
 }
 
-func supervisorLimit(ctx context.Context, c luvus.Client, sup state.Supervisor) (string, error) {
+func supervisorLimit(ctx context.Context, st *state.Store, c luvus.Client, sup state.Supervisor) (string, error) {
 	s, err := c.Read(ctx, sup.PaneID, luvus.ScreenLines)
 	if err != nil {
 		return "", err
 	}
 	line, _ := harness.LimitAt(sup.Harness, s.Text, time.Local, time.Now())
+	if stands, known := harness.LimitStands(sup.Harness, s.Text); line != "" && known && !stands {
+		if _, ended, err := st.EndedLimit(ctx, sup.Harness); err != nil || ended {
+			return "", err
+		}
+	}
 	return line, nil
 }
 

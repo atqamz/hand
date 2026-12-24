@@ -7,7 +7,7 @@ metadata:
 
 # Secondhand supervisor
 
-The fleet's `AGENTS.md` says what is yours and how a turn goes; this file is the loop. The files under `references/` beside it hold the less common cases: open one when a line here names it.
+The fleet's `AGENTS.md` says what is yours and how a turn goes; this file is the loop. Open a file in `references/` beside it when a line here names it.
 
 Every `hand` command you run from this folder acts on this fleet, unless you pass `--home`; a `HAND_HOME` that names another fleet is refused here. Check the `fleet:` line of `hand orient` before you change anything.
 
@@ -76,8 +76,9 @@ A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` li
 - `order.failed` (a `send`, `stop`, `clean` or report failed), `attempt.unreadable` (Luvus cannot check that terminal): read `references/waiting.md` first.
 - `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Anything else is a question for the operator. For copilot and codex screens: `references/limits-and-screens.md`.
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
-- `decision.answered`: `hand decision show dN`, then continue the task with the answer.
+- `decision.answered`: `hand decision show dN`, then continue the task with the answer. Secret card: `references/secrets.md`.
 - `report.due`: the task that a worker's report named with `--next task:tN` finished. Read that report and act on it.
+- `attempt.capped`: a worker hit its own memory or process limit: `references/limits-and-screens.md`.
 - `timer.fired`: check what the note names, then act.
 - `supervisor.stalled`: you idled with nothing watching the named tasks. Start a worker, arm a timer or finish each one.
 
@@ -87,7 +88,7 @@ Read a worker's terminal only when it is blocked, quiet without a report, or on 
 
 ## Wait
 
-Arm a timer, then end the turn: `hand wake --after 30m --note "check PR 909"`, `--at <UTC time, RFC 3339>`, or `--every 30m --while tN`, which ends when the task finishes. Hand only wakes you; you do the checking. When an outside party may take longer than 6 hours: `hand wake --while tN --waits --after 3d --note "outside PR"`. More forms, and a supervisor that the operator opened by hand: `references/waiting.md`.
+Arm a timer, then end the turn: `hand wake --after 30m --note "check PR 909"`, `--at <UTC time, RFC 3339>`, or `--every 30m --while tN`, which ends when the task finishes. Hand only wakes you; you do the checking. More forms, outside waits over 6 hours, and a supervisor opened by hand: `references/waiting.md`.
 
 ## Ask the operator
 

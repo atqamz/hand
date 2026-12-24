@@ -191,7 +191,7 @@ func (s *Store) moveHome(ctx context.Context, from, to string, inPlace bool, aft
 		var recorded string
 		if err := tx.QueryRowContext(ctx, `SELECT home FROM fleet`).Scan(&recorded); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return errNoFleet
+				return ErrNoFleet
 			}
 			return err
 		}
@@ -275,7 +275,7 @@ func fleetName(ctx context.Context, q moveQueryer) (string, error) {
 	var name, home string
 	err := q.QueryRowContext(ctx, `SELECT name, home FROM fleet`).Scan(&name, &home)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", errNoFleet
+		return "", ErrNoFleet
 	}
 	return name, err
 }

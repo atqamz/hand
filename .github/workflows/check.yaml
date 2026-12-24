@@ -40,6 +40,7 @@ jobs:
       e2e_harness: ${{ steps.diff.outputs.e2e_harness }}
       laws: ${{ steps.diff.outputs.laws }}
       system: ${{ steps.diff.outputs.system }}
+      macos: ${{ steps.diff.outputs.macos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,8 +164,11 @@ jobs:
   macos-test:
     name: "[MacOS] Test"
     needs: ci-detect-changes
-    if: needs.ci-detect-changes.outputs.system == 'true'
+    if: needs.ci-detect-changes.outputs.macos == 'true'
     runs-on: macos-latest
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.run_attempt == 1 && 'main-macos-test' || format('{0}-macos-test', github.run_id) }}
+      cancel-in-progress: true
     env:
       TMPDIR: /private/tmp
     steps:
@@ -224,7 +228,7 @@ jobs:
           LUVUS_DIR: ${{ runner.temp }}/luvus
           HAND_LUVUS_EXPAND: 1
         run: bash .github/e2e/install-luvus.sh
-      - run: go test -timeout 40m ./...
+      - run: go test -count=1 -timeout 40m ./...
         if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           TMP: ${{ runner.temp }}
@@ -389,23 +393,30 @@ jobs:
 
   ci-gate:
     name: "[CI] Gate"
-    needs: [ci-detect-changes, linux-test, linux-split-test, macos-test, windows-test]
+    needs: [ci-detect-changes, ci-lint-workflows, linux-test, linux-split-test, macos-test, windows-test, ci-desktop, ci-iroh, ci-setup, ci-laws, ci-e2e-install, ci-e2e-harness]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
-          RESULTS: ${{ needs.ci-detect-changes.result }} ${{ needs.linux-test.result }} ${{ needs.linux-split-test.result }}
-          SYSTEM: ${{ needs.ci-detect-changes.outputs.system }}
-          SYSTEM_RESULTS: ${{ needs.macos-test.result }} ${{ needs.windows-test.result }}
+          CHECKS: >-
+            true:${{ needs.ci-detect-changes.result }}
+            ${{ needs.ci-detect-changes.outputs.workflows }}:${{ needs.ci-lint-workflows.result }}
+            true:${{ needs.linux-test.result }}
+            true:${{ needs.linux-split-test.result }}
+            ${{ needs.ci-detect-changes.outputs.macos }}:${{ needs.macos-test.result }}
+            ${{ needs.ci-detect-changes.outputs.system }}:${{ needs.windows-test.result }}
+            ${{ needs.ci-detect-changes.outputs.desktop }}:${{ needs.ci-desktop.result }}
+            ${{ github.event_name == 'push' && 'false' || needs.ci-detect-changes.outputs.iroh }}:${{ needs.ci-iroh.result }}
+            ${{ needs.ci-detect-changes.outputs.setup }}:${{ needs.ci-setup.result }}
+            ${{ github.event_name == 'push' && 'false' || needs.ci-detect-changes.outputs.laws }}:${{ needs.ci-laws.result }}
+            ${{ needs.ci-detect-changes.outputs.e2e_install }}:${{ needs.ci-e2e-install.result }}
+            ${{ needs.ci-detect-changes.outputs.e2e_harness }}:${{ needs.ci-e2e-harness.result }}
         run: |
-          for r in $RESULTS; do
-            test "$r" = success || { echo "need result: $r"; exit 1; }
-          done
-          want=success
-          if [ "$SYSTEM" = false ]; then want=skipped; fi
-          for r in $SYSTEM_RESULTS; do
-            test "$r" = "$want" || { echo "system need result: $r, want $want"; exit 1; }
+          for c in $CHECKS; do
+            want=success
+            if [ "${c%%:*}" = false ]; then want=skipped; fi
+            test "${c#*:}" = "$want" || { echo "need results, asked:result: $CHECKS"; exit 1; }
           done
 
   android-lint:
@@ -621,6 +632,8 @@ jobs:
     needs: ci-detect-changes
     if: needs.ci-detect-changes.outputs.desktop == 'true'
     uses: ./.github/workflows/desktop.yaml
+    with:
+      macos: ${{ needs.ci-detect-changes.outputs.macos == 'true' }}
 
   ci-iroh:
     name: "[CI] Iroh"
@@ -631,6 +644,8 @@ jobs:
       id-token: write
       attestations: write
     uses: ./.github/workflows/iroh.yaml
+    with:
+      macos: ${{ needs.ci-detect-changes.outputs.macos == 'true' }}
 
   ci-setup:
     name: "[CI] Setup"
@@ -697,17 +712,21 @@ jobs:
     needs: ci-detect-changes
     if: needs.ci-detect-changes.outputs.e2e_install == 'true'
     uses: ./.github/workflows/e2e-install.yaml
+    with:
+      macos: ${{ needs.ci-detect-changes.outputs.macos == 'true' }}
 
   ci-e2e-harness:
     name: "[CI] E2E Harness"
     needs: ci-detect-changes
     if: needs.ci-detect-changes.outputs.e2e_harness == 'true'
     uses: ./.github/workflows/e2e-harness.yaml
+    with:
+      macos: ${{ needs.ci-detect-changes.outputs.macos == 'true' }}
 
   edge-publish:
     name: "[Edge] Publish"
     needs: [ci-detect-changes, linux-test, linux-split-test, macos-test, windows-test]
-    if: github.event_name == 'push' && needs.ci-detect-changes.outputs.go == 'true'
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.ci-detect-changes.outputs.go == 'true' && needs.linux-test.result == 'success' && needs.linux-split-test.result == 'success' && needs.windows-test.result == 'success' && needs.macos-test.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

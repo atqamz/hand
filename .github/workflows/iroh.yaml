@@ -11,6 +11,10 @@ on:
         description: Release tag to attach the assets to; empty builds everything and uploads nothing.
         type: string
         default: ""
+      macos:
+        description: Run the macOS jobs.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -30,16 +34,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux
-            label: Linux
-            os: ubuntu-latest
-          - name: macos
-            label: MacOS
-            os: macos-latest
-          - name: windows
-            label: Windows
-            os: windows-latest
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"name":"linux","label":"Linux","os":"ubuntu-latest"},{"name":"windows","label":"Windows","os":"windows-latest"}',
+          inputs.macos && ',{"name":"macos","label":"MacOS","os":"macos-latest"}' || '')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -72,19 +70,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux-amd64-musl
-            label: Linux Amd64 Musl
-            os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-          - name: linux-arm64-musl
-            label: Linux Arm64 Musl
-            os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-          - name: darwin-amd64
-            label: Darwin Amd64
-            os: macos-latest
-            target: x86_64-apple-darwin
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"name":"linux-amd64-musl","label":"Linux Amd64 Musl","os":"ubuntu-latest","target":"x86_64-unknown-linux-musl"},{"name":"linux-arm64-musl","label":"Linux Arm64 Musl","os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-musl"}',
+          inputs.macos && ',{"name":"darwin-amd64","label":"Darwin Amd64","os":"macos-latest","target":"x86_64-apple-darwin"}' || '')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -122,32 +111,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux-amd64
-            label: Linux Amd64
-            os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            ext: tar.gz
-          - name: linux-arm64
-            label: Linux Arm64
-            os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            ext: tar.gz
-          - name: darwin-arm64
-            label: Darwin Arm64
-            os: macos-latest
-            target: aarch64-apple-darwin
-            ext: tar.gz
-          - name: darwin-amd64
-            label: Darwin Amd64
-            os: macos-latest
-            target: x86_64-apple-darwin
-            ext: tar.gz
-          - name: windows-amd64
-            label: Windows Amd64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            ext: zip
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"name":"linux-amd64","label":"Linux Amd64","os":"ubuntu-latest","target":"x86_64-unknown-linux-musl","ext":"tar.gz"},{"name":"linux-arm64","label":"Linux Arm64","os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-musl","ext":"tar.gz"},{"name":"windows-amd64","label":"Windows Amd64","os":"windows-latest","target":"x86_64-pc-windows-msvc","ext":"zip"}',
+          inputs.macos && ',{"name":"darwin-arm64","label":"Darwin Arm64","os":"macos-latest","target":"aarch64-apple-darwin","ext":"tar.gz"},{"name":"darwin-amd64","label":"Darwin Amd64","os":"macos-latest","target":"x86_64-apple-darwin","ext":"tar.gz"}' || '')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:

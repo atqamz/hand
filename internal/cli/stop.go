@@ -111,7 +111,7 @@ func cmdWatchStop(r *runner, args []string) error {
 	if _, err := parse(flags("watch stop"), args, 0); err != nil {
 		return err
 	}
-	if err := r.needHome(); err != nil {
+	if err := r.needHome(); err != nil && !errors.As(err, new(lostError)) {
 		return err
 	}
 	root, err := r.rootDir()

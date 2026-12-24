@@ -4,12 +4,14 @@ package cli_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -127,6 +129,79 @@ func TestTheWatcherSaysEachMemoryKillOfAWorkerOnce(t *testing.T) {
 	read("3", "6", "1")
 }
 
+func wakes(t *testing.T, st *state.Store) []string {
+	t.Helper()
+	events, err := st.WakeEventsAfter(context.Background(), 0, state.WakeKinds, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var capped []string
+	for _, e := range events {
+		if e.Kind == "attempt.capped" {
+			capped = append(capped, e.Detail)
+		}
+	}
+	return capped
+}
+
+func TestTheWatcherWakesOnceForEachLimitOfAWorker(t *testing.T) {
+	const (
+		memory = "a1: reached its memory limit of 12.0 GiB; the system ends processes of this worker"
+		tasks  = "a1: reached its limit of 2048 processes and threads; new ones are refused"
+	)
+	quiet := map[string]string{"memory.max": "12884901888\n", "memory.events": "oom 0\noom_kill 0\n", "memory.events.local": "oom 0\noom_kill 0\n",
+		"pids.max": "2048\n", "pids.peak": "40\n", "pids.events": "max 0\n"}
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{name: "nothing reached"},
+		{name: "its memory limit", files: map[string]string{"memory.events": "oom 2\noom_kill 3\n", "memory.events.local": "oom 2\noom_kill 3\n"}, want: []string{memory}},
+		{name: "its task limit", files: map[string]string{"pids.peak": "2048\n", "pids.events": "max 7\n"}, want: []string{tasks}},
+		{name: "both", files: map[string]string{"memory.events": "oom 1\noom_kill 1\n", "memory.events.local": "oom 1\noom_kill 1\n", "pids.peak": "2048\n", "pids.events": "max 1\n"}, want: []string{memory, tasks}},
+		{name: "a kill by the whole machine or the shared limit", files: map[string]string{"memory.events": "oom 0\noom_kill 4\n", "memory.events.local": "oom 0\noom_kill 4\n"}},
+		{name: "a limit of a group inside the worker", files: map[string]string{"memory.events": "oom 1\noom_kill 1\n"}},
+		{name: "a refusal by a limit above the worker", files: map[string]string{"pids.events": "max 9\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			fx := newAttemptFixture(t)
+			fx.start()
+			_, group, _ := fakeWorker(t, fx)
+			fleetID := filepath.Base(filepath.Dir(fx.h.worktree("t1-a1")))
+			st := openStore(t, fx.h)
+			a, err := st.Attempt(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range quiet {
+				if changed, ok := tc.files[name]; ok {
+					body = changed
+				}
+				put(t, filepath.Join(group, name), body)
+			}
+			if err := st.NoteAttemptCapped(ctx, 1, a.PID+1, state.CappedTasks, " of a process that is gone"); err != nil {
+				t.Fatal(err)
+			}
+			count := cli.MemoryCounter(fleetID, st)
+			count([]state.Attempt{a})
+			count([]state.Attempt{a})
+			cli.MemoryCounter(fleetID, st)([]state.Attempt{a})
+			if got := wakes(t, st); !slices.Equal(got, tc.want) {
+				t.Fatalf("wakes = %q, want %q", got, tc.want)
+			}
+			if last, err := st.LastAttemptEvent(ctx, 1); err != nil || last == "attempt.capped" {
+				t.Fatalf("last attempt event = %q, %v", last, err)
+			}
+			fx.h.ok("attempt", "stop", "a1")
+			if got := wakes(t, st); len(got) != 0 {
+				t.Fatalf("wakes of a stopped attempt = %q", got)
+			}
+		})
+	}
+}
+
 func TestOnlyAnAgentThatTheLimitKilledSaysSo(t *testing.T) {
 	const killed = "probably ended by the system, the workers' memory limit was reached"
 	for _, tc := range []struct {
@@ -134,7 +209,9 @@ func TestOnlyAnAgentThatTheLimitKilledSaysSo(t *testing.T) {
 		moved  bool
 		detail map[string]any
 		says   bool
+		worker bool
 	}{
+		{name: "killed while only a worker's own limit was reached", moved: true, worker: true, detail: map[string]any{"exit_code": nil, "signal": "SIGKILL"}, says: true},
 		{name: "killed while the count moved", moved: true, detail: map[string]any{"exit_code": nil, "signal": "SIGKILL"}, says: true},
 		{name: "killed while the count stood", detail: map[string]any{"exit_code": nil, "signal": "SIGKILL"}},
 		{name: "its own exit code", moved: true, detail: map[string]any{"exit_code": 137, "signal": nil}},
@@ -145,6 +222,11 @@ func TestOnlyAnAgentThatTheLimitKilledSaysSo(t *testing.T) {
 			fx.start()
 			_, group, _ := fakeWorker(t, fx)
 			slice := filepath.Dir(group)
+			want := killed
+			if tc.worker {
+				put(t, filepath.Join(slice, "memory.events.local"), "oom 0\n")
+				want = "probably ended by the system, a worker's memory limit was reached"
+			}
 			memoryFile(t, slice, 1, 1)
 			memoryFile(t, group, 1, 1)
 			setWait(t, cli.PreemptEvery, 20*time.Millisecond)
@@ -202,7 +284,7 @@ func TestOnlyAnAgentThatTheLimitKilledSaysSo(t *testing.T) {
 				a, err = st.Attempt(context.Background(), 1)
 				return err == nil && !a.Live()
 			})
-			if a.Status != state.AttemptExited || strings.Contains(a.Reason, killed) != tc.says {
+			if a.Status != state.AttemptExited || strings.Contains(a.Reason, want) != tc.says {
 				t.Fatalf("attempt = %s %q, want exited and says the limit: %v", a.Status, a.Reason, tc.says)
 			}
 		})
@@ -239,24 +321,36 @@ func TestAnOldReadingOfTheSliceGivesNoExitReason(t *testing.T) {
 			if tc.slept != 0 {
 				at = cli.WallJumped(t, at, tc.slept)
 			}
-			if got := reached(at); got != tc.says {
-				t.Fatalf("reached = %v, want %v", got, tc.says)
+			want := ""
+			if tc.says {
+				want = "the workers' memory limit was reached"
+			}
+			if got := reached(at); got != want {
+				t.Fatalf("reached = %q, want %q", got, want)
 			}
 		})
 	}
 }
 
 func TestRunSaysThatTheLimitEndedAProcessOfTheWorker(t *testing.T) {
-	const line = "hand run: the workers' memory limit ended a process of this worker while this command ran; run less at once\n"
+	const (
+		line  = "hand run: the workers' memory limit ended a process of this worker while this command ran; run less at once\n"
+		own   = "hand run: this worker's memory limit of 8.0 GiB ended a process of this worker while this command ran; run less at once\n"
+		tasks = "hand run: this worker's limit of 100 processes and threads refused new ones while this command ran; run less at once\n"
+	)
 	events := func(oom, kills int) string {
 		return fmt.Sprintf(`printf 'oom %d\noom_kill %d\n'`, oom, kills)
 	}
-	kill := events(1, 1) + ` >"$1/memory.events"; ` + events(1, 1) + ` >"$2/memory.events"; `
+	kill := events(1, 1) + ` >"$1/memory.events"; ` + events(1, 1) + ` >"$2/memory.events"; echo 'oom 1' >"$2/memory.events.local"; `
+	ownKill := events(1, 1) + ` >"$1/memory.events"; ` + events(1, 1) + ` >"$2/memory.events"; echo 'oom 1' >"$1/memory.events.local"; echo 8589934592 >"$1/memory.max"; `
+	refused := `echo 100 >"$1/pids.max"; echo 100 >"$1/pids.peak"; echo 'max 3' >"$1/pids.events"; `
 	for _, tc := range []struct {
 		name, script  string
 		outside, bare bool
+		unstarted     bool
 		had, code     int
 		says          bool
+		also          []string
 	}{
 		{name: "failed after a kill", script: kill + "exit 1", code: 1, says: true},
 		{name: "killed itself after a kill", script: kill + "kill -9 $$", code: 137, says: true},
@@ -267,6 +361,12 @@ func TestRunSaysThatTheLimitEndedAProcessOfTheWorker(t *testing.T) {
 		{name: "the group is gone", script: kill + `rm -r "$1"; exit 1`, code: 1},
 		{name: "not in a worker's group", script: kill + "exit 1", outside: true, code: 1},
 		{name: "no memory controller", script: kill + "exit 1", bare: true, code: 1},
+		{name: "its own memory limit", script: ownKill + "exit 1", code: 1, also: []string{own}},
+		{name: "ended well at its own memory limit", script: ownKill + "exit 0"},
+		{name: "its own task limit", script: refused + "exit 1", code: 1, also: []string{tasks}},
+		{name: "its own task limit without a memory controller", script: refused + "exit 1", bare: true, code: 1, also: []string{tasks}},
+		{name: "ended well at its own task limit", script: refused + "exit 0"},
+		{name: "its own task limit and a command that cannot start", unstarted: true, code: 1, also: []string{tasks}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
@@ -278,7 +378,11 @@ func TestRunSaysThatTheLimitEndedAProcessOfTheWorker(t *testing.T) {
 			if !tc.bare {
 				memoryFile(t, slice, 0, 0)
 				memoryFile(t, group, 0, tc.had)
+				put(t, filepath.Join(group, "memory.events.local"), "oom 0\n")
+				put(t, filepath.Join(slice, "memory.events.local"), "oom 0\n")
 			}
+			put(t, filepath.Join(group, "pids.events"), "max 0\n")
+			put(t, filepath.Join(group, "pids.max"), "2048\n")
 			own := inWorkerGroup(t, base)
 			if tc.outside {
 				put(t, own, "0::/user.slice/app.slice/terminal.scope\n")
@@ -287,12 +391,40 @@ func TestRunSaysThatTheLimitEndedAProcessOfTheWorker(t *testing.T) {
 			t.Cleanup(func() { *cli.ProcRoot = old })
 			*cli.ProcRoot = filepath.Join(base, "proc")
 			h := newHarness(t)
-			out, errOut, code := h.run("run", "--", "sh", "-c", "echo out; "+tc.script, "sh", group, slice)
-			if code != tc.code || out != "out\n" {
+			argv, printed := []string{"run", "--", "sh", "-c", "echo out; " + tc.script, "sh", group, slice}, "out\n"
+			if tc.unstarted {
+				argv, printed = []string{"run", "--", filepath.Join(base, "no-such-command")}, ""
+				events, next := filepath.Join(group, "pids.events"), filepath.Join(base, "next")
+				put(t, filepath.Join(group, "pids.max"), "100\n")
+				put(t, next, "max 3\n")
+				if err := errors.Join(os.Remove(events), syscall.Mkfifo(events, 0o600)); err != nil {
+					t.Fatal(err)
+				}
+				go func() {
+					if f, err := os.OpenFile(events, os.O_WRONLY, 0); err == nil {
+						defer f.Close()
+						if os.Rename(next, events) == nil {
+							_, _ = f.WriteString("max 0\n")
+						}
+					}
+				}()
+			}
+			out, errOut, code := h.run(argv...)
+			if code != tc.code || out != printed {
 				t.Fatalf("exit %d with %q, want %d with the command's output: %s", code, out, tc.code, errOut)
 			}
-			if said := strings.Contains(errOut, line); said != tc.says {
-				t.Fatalf("stderr = %q, want the line: %v", errOut, tc.says)
+			want := tc.also
+			if tc.says {
+				want = []string{line}
+			}
+			var got []string
+			for _, l := range strings.SplitAfter(errOut, "\n") {
+				if strings.HasPrefix(l, "hand run: ") && strings.Contains(l, " while this command ran") {
+					got = append(got, l)
+				}
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("lines = %q, want %q; %s", got, want, errOut)
 			}
 		})
 	}

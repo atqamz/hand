@@ -7,6 +7,10 @@ on:
         description: Harness versions to install, pinned in .github/e2e/versions.env or the latest releases.
         type: string
         default: pinned
+      macos:
+        description: Run the macOS jobs.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -20,22 +24,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.macos && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
         harness: [claude, codex]
         experimental: [false]
-        include:
-          - harness: claude
-            harness_label: Claude
-            tests: ^TestClaude
-          - harness: codex
-            harness_label: Codex
-            tests: ^TestCodex
-          - os: ubuntu-latest
-            os_label: Linux
-          - os: macos-latest
-            os_label: MacOS
-          - os: windows-latest
-            os_label: Windows
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"harness":"claude","harness_label":"Claude","tests":"^TestClaude"},{"harness":"codex","harness_label":"Codex","tests":"^TestCodex"},{"os":"ubuntu-latest","os_label":"Linux"},{"os":"windows-latest","os_label":"Windows"}',
+          inputs.macos && ',{"os":"macos-latest","os_label":"MacOS"}' || '')) }}
     env:
       VERSIONS: ${{ inputs.versions || (github.event_name == 'schedule' && 'latest' || 'pinned') }}
       HAND_E2E: "1"
