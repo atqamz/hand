@@ -253,7 +253,7 @@ func (b *Board) apiServeRunner(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		b.apiVersionMismatch(w, got)
+		b.apiVersionMismatch(w, got, state.RunnerUpdate)
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -271,11 +271,11 @@ func saneRunnerVersion(v string) bool {
 	return v != "" && len(v) <= runnerVersionLimit && !strings.ContainsFunc(v, func(c rune) bool { return !unicode.IsPrint(c) })
 }
 
-func (b *Board) apiVersionMismatch(w http.ResponseWriter, got string) {
+func (b *Board) apiVersionMismatch(w http.ResponseWriter, got, next string) {
 	if !saneRunnerVersion(got) {
 		got = "no version"
 	}
-	b.apiFail(w, http.StatusConflict, "needs_update", fmt.Sprintf("this runner is hand %s and the host is hand %s; %s", got, b.build(), state.RunnerUpdate))
+	b.apiFail(w, http.StatusConflict, "needs_update", fmt.Sprintf("this runner is hand %s and the host is hand %s; %s", got, b.build(), next))
 }
 
 func (b *Board) apiRunnerPair(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +304,7 @@ func (b *Board) apiRunnerPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if got := *in["version"]; got != b.build() {
-		b.apiVersionMismatch(w, got)
+		b.apiVersionMismatch(w, got, "run `hand update` on the older of the two, then run `hand runner join` again")
 		return
 	}
 	ctx := r.Context()
