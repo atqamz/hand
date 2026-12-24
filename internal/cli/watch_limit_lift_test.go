@@ -203,11 +203,17 @@ func TestWatchKeepsALimitEndedWhileAPaneStillShowsAnOldLine(t *testing.T) {
 	eventually(t, func() bool { return woken(fx, "attempt.limited") })
 	fx.h.advance(time.Minute)
 	publishStates(fx, sup.PaneID, "working")
-	resume(t, fx, st, a.PaneID)
+	fx.rt.set(func(rt *fakeRuntime) { rt.status = "working" })
+	publishStates(fx, a.PaneID, "working")
+	eventually(t, func() bool { return count(t, st, "attempt.working") == 1 })
+	fx.h.advance(time.Minute)
 	answerClaude(t, fx, sup.Session, "claude-sonnet-5-5")
-	fx.rt.set(func(rt *fakeRuntime) { rt.screen = strings.TrimSuffix(claudeLimit, "> ") + "● Carried on\n\n> " })
-	turns := len(turnEvents(t, fx))
 	publishStates(fx, sup.PaneID, "done")
+	eventually(t, func() bool { return count(t, st, "limit.lifted") == 1 })
+	turns := len(turnEvents(t, fx))
+	fx.rt.set(func(rt *fakeRuntime) {
+		rt.status, rt.screen = "done", strings.TrimSuffix(claudeLimit, "> ")+"● Carried on\n\n> "
+	})
 	publishStates(fx, a.PaneID, "done")
 	eventually(t, func() bool { return len(turnEvents(t, fx)) > turns })
 	if limited(t, st) || count(t, st, "limit.lifted") != 1 {
