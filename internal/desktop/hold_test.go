@@ -438,20 +438,32 @@ func TestTypingOnIntoALostNoteReachesNobody(t *testing.T) {
 	workers := []desktop.Need{otherWorker("a7"), otherWorker("a8")}
 	pressed := func(h *heldWindow) int { return h.f.count("akeys:a7:1") + h.f.count("akeys:a8:1") }
 	picked := func(h *heldWindow) int { return len(h.app.AnswerChoice) }
+	chords := func(h *heldWindow) {
+		for _, k := range []struct {
+			mods ui.Modifiers
+			key  ui.Key
+		}{{ui.Ctrl, ui.KeyBackspace}, {ui.Alt, ui.KeyB}, {ui.Super, ui.KeyZ}, {ui.Ctrl | ui.Alt, ui.KeyE}} {
+			h.tt.Key(k.mods, k.key)
+			h.clock.Advance(600 * time.Millisecond)
+			h.tt.Frame()
+		}
+	}
 	for name, c := range map[string]struct {
 		rest    []desktop.Need
 		open    string
 		reached func(h *heldWindow) int
 		end     func(h *heldWindow)
 		empty   bool
+		then    func(h *heldWindow)
 	}{
-		"one second without a key": {workers, "worker:a7", pressed, (*heldWindow).wait, false},
-		"no need for a while":      {workers, "worker:a7", pressed, (*heldWindow).wait, true},
+		"one second without a key": {workers, "worker:a7", pressed, (*heldWindow).wait, false, nil},
+		"no need for a while":      {workers, "worker:a7", pressed, (*heldWindow).wait, true, nil},
 		"a click": {workers, "worker:a7", pressed, func(h *heldWindow) {
 			h.click("Ticket 1 of 2")
 			h.open("worker:a7")
-		}, false},
-		"a decision is next": {[]desktop.Need{decisionNeed("d2")}, "decision:d2", picked, (*heldWindow).wait, false},
+		}, false, nil},
+		"a decision is next":          {[]desktop.Need{decisionNeed("d2")}, "decision:d2", picked, (*heldWindow).wait, false, nil},
+		"only chords for two seconds": {workers, "worker:a7", pressed, (*heldWindow).wait, false, chords},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := holding(t, 1100, 760, append([]desktop.Need{decisionNeed("d1")}, c.rest...)...)
@@ -471,6 +483,10 @@ func TestTypingOnIntoALostNoteReachesNobody(t *testing.T) {
 				h.press(ui.KeyK)
 				h.press(ui.Key1)
 			}
+			if c.then != nil {
+				c.then(h)
+				h.press(ui.Key1)
+			}
 			h.open(c.open)
 			if n := c.reached(h); n != 0 {
 				t.Fatalf("typing on reached the next ticket: %d", n)
@@ -479,6 +495,28 @@ func TestTypingOnIntoALostNoteReachesNobody(t *testing.T) {
 			h.press(ui.Key1)
 			if c.reached(h) == 0 {
 				t.Errorf("a number did nothing after %s", name)
+			}
+		})
+	}
+}
+
+func TestTheSendChordsReachTheMessageBoxWhileTypingHolds(t *testing.T) {
+	for name, mods := range map[string]ui.Modifiers{"Ctrl+Enter": ui.Ctrl, "Super+Enter": ui.Super} {
+		t.Run(name, func(t *testing.T) {
+			h := holding(t, 1100, 760, decisionNeed("d1"), otherWorker("a7"))
+			h.pick("", "keep it")
+			h.put(otherWorker("a7"))
+			for range 100 {
+				if h.tt.Focused("Message the supervisor") {
+					break
+				}
+				h.press(ui.KeyTab)
+			}
+			h.tt.Type("one")
+			h.tt.Key(mods, ui.KeyEnter)
+			h.tt.Frame()
+			if h.f.count("send:"+fleetID) != 1 || h.f.sentText != "one" {
+				t.Errorf("sent %d times, %q", h.f.count("send:"+fleetID), h.f.sentText)
 			}
 		})
 	}

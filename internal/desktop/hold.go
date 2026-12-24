@@ -173,9 +173,10 @@ func (a *App) watchTyping(c *ui.Context) {
 		return
 	}
 	for _, key := range typingKeys {
-		plain, shifted := c.Shortcut(0, key), c.Shortcut(ui.Shift, key)
-		if plain || shifted {
-			a.hold.keyed = a.now()
+		for mods := range (ui.Shift | ui.Ctrl | ui.Alt | ui.Super) + 1 {
+			if !keySend.is(mods, key) && c.Shortcut(mods, key) {
+				a.hold.keyed = a.now()
+			}
 		}
 	}
 }
