@@ -70,8 +70,8 @@ func TestAPITaskUsageIncludesARunningAttempt(t *testing.T) {
 	}
 }
 
-func TestAPITaskCursorMovesWhenLiveUsageChanges(t *testing.T) {
-	fx := apiFixture(t, func() time.Time { return frozen })
+func liveUsageAttempt(t *testing.T, fx *fixture) (string, func()) {
+	t.Helper()
 	ctx := context.Background()
 	task, err := fx.st.AddTask(ctx, "hand", "Live", "")
 	if err != nil {
@@ -99,31 +99,56 @@ func TestAPITaskCursorMovesWhenLiveUsageChanges(t *testing.T) {
 	if err := os.WriteFile(path, []byte(line("m1", 11)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return state.TaskRef(task.ID), func() {
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString(line("m2", 5)); err != nil {
+			_ = f.Close()
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAPITaskCursorMovesWhenLiveUsageChanges(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	fx.options.Tick = time.Hour
+	ref, spend := liveUsageAttempt(t, fx)
 	h := fx.handler()
-	ref := state.TaskRef(task.ID)
 	env, first := apiInto[board.APITaskDetail](t, h, "/api/v1/task/"+ref)
 	if first.Usage == nil || first.Usage.Input != 11 {
 		t.Fatalf("usage before = %+v", first.Usage)
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString(line("m2", 5)); err != nil {
-		_ = f.Close()
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	nextTick()
-	rec := request(h, "GET", "/api/v1/task/"+ref+"?since="+url.QueryEscape(env.Cursor), nil, true)
+	spend()
+	rec := pollCursor(t, h, "/api/v1/task/"+ref, env.Cursor)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("live usage change left the cursor unchanged (%d):\n%s", rec.Code, rec.Body.String())
 	}
 	_, after := apiInto[board.APITaskDetail](t, h, "/api/v1/task/"+ref)
 	if after.Usage == nil || after.Usage.Input != 16 {
 		t.Fatalf("usage after = %+v, want input 16", after.Usage)
+	}
+}
+
+func TestAPILiveUsageMovesNoOtherCursor(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	_, spend := liveUsageAttempt(t, fx)
+	h := fx.handler()
+	cursors := map[string]string{}
+	for _, path := range []string{"/api/v1/status", "/api/v1/timeline", "/api/v1/tasks", "/api/v1/tasks?all=1", "/api/v1/projects", "/api/v1/task/t1"} {
+		env, _ := apiInto[json.RawMessage](t, h, path)
+		cursors[path] = env.Cursor
+	}
+	spend()
+	nextTick()
+	for path, cursor := range cursors {
+		if rec := pollCursor(t, h, path, cursor); rec.Code != http.StatusNotModified {
+			t.Errorf("GET %s after only live usage changed = %d, want 304", path, rec.Code)
+		}
 	}
 }
 

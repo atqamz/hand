@@ -1693,7 +1693,9 @@ func (b *Board) apiMethod(w http.ResponseWriter, r *http.Request) {
 
 func (b *Board) apiStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	f, cursor, seen, ok := b.apiReadVersion(w, r, true)
+	f, cursor, seen, ok := b.apiReadVersion(w, r, func(ctx context.Context, read versionRead) (uint64, error) {
+		return b.sharedScreens(ctx, read.workers)
+	})
 	if !ok {
 		return
 	}
@@ -1901,11 +1903,21 @@ func (b *Board) apiTask(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
-	f, cursor, ok := b.apiRead(w, r)
+	var usage state.Usage
+	f, cursor, _, ok := b.apiReadVersion(w, r, func(ctx context.Context, _ versionRead) (uint64, error) {
+		var err error
+		usage, err = b.taskUsage(ctx, id)
+		if err != nil {
+			return 0, err
+		}
+		sum := fnv.New64a()
+		_, _ = fmt.Fprintf(sum, "%d\x00%d\x00%d\x00%d", usage.Input, usage.CacheWrite, usage.CacheRead, usage.Output)
+		return sum.Sum64(), nil
+	})
 	if !ok {
 		return
 	}
-	data, err := b.apiTaskData(ctx, id)
+	data, err := b.apiTaskData(ctx, id, usage)
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
@@ -2054,19 +2066,19 @@ func (b *Board) apiOK(w http.ResponseWriter, f state.Fleet, since string, data a
 }
 
 func (b *Board) apiRead(w http.ResponseWriter, r *http.Request) (state.Fleet, string, bool) {
-	f, cursor, _, ok := b.apiReadVersion(w, r, false)
+	f, cursor, _, ok := b.apiReadVersion(w, r, nil)
 	return f, cursor, ok
 }
 
-func (b *Board) apiReadVersion(w http.ResponseWriter, r *http.Request, screens bool) (state.Fleet, string, uint64, bool) {
+func (b *Board) apiReadVersion(w http.ResponseWriter, r *http.Request, own func(context.Context, versionRead) (uint64, error)) (state.Fleet, string, uint64, bool) {
 	f, since, ok := b.apiSince(w, r)
 	if !ok {
 		return f, "", 0, false
 	}
 	read, err := b.sharedVersion(r.Context())
 	var seen uint64
-	if err == nil && screens {
-		seen, err = b.sharedScreens(r.Context(), read.workers)
+	if err == nil && own != nil {
+		seen, err = own(r.Context(), read)
 	}
 	if err != nil {
 		b.apiFailErr(w, err)
@@ -2367,7 +2379,32 @@ func (b *Board) apiTaskSearchData(ctx context.Context, q url.Values) (APITaskSea
 	return out, nil
 }
 
-func (b *Board) apiTaskData(ctx context.Context, id int64) (APITaskDetail, error) {
+func (b *Board) taskUsage(ctx context.Context, id int64) (state.Usage, error) {
+	u, err := b.st.TaskUsage(ctx, id)
+	if err != nil || b.o.Transcript == nil {
+		return u, err
+	}
+	live, err := b.st.LiveAttempts(ctx)
+	if err != nil {
+		return u, err
+	}
+	uctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for _, a := range live {
+		if a.TaskID != id {
+			continue
+		}
+		if lu := b.attemptUsage(uctx, a); lu.Known() {
+			u.Input += lu.Input
+			u.CacheWrite += lu.CacheWrite
+			u.CacheRead += lu.CacheRead
+			u.Output += lu.Output
+		}
+	}
+	return u, nil
+}
+
+func (b *Board) apiTaskData(ctx context.Context, id int64, u state.Usage) (APITaskDetail, error) {
 	t, err := b.st.Task(ctx, id)
 	if err != nil {
 		return APITaskDetail{}, err
@@ -2418,29 +2455,6 @@ func (b *Board) apiTaskData(ctx context.Context, id int64) (APITaskDetail, error
 		out.Events = append(out.Events, apiEvent(e))
 	}
 	if len(v.Attempts) > 0 {
-		u, err := b.st.TaskUsage(ctx, id)
-		if err != nil {
-			return APITaskDetail{}, err
-		}
-		if b.o.Transcript != nil {
-			live, err := b.st.LiveAttempts(ctx)
-			if err != nil {
-				return APITaskDetail{}, err
-			}
-			uctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			for _, a := range live {
-				if a.TaskID != id {
-					continue
-				}
-				if lu := b.attemptUsage(uctx, a); lu.Known() {
-					u.Input += lu.Input
-					u.CacheWrite += lu.CacheWrite
-					u.CacheRead += lu.CacheRead
-					u.Output += lu.Output
-				}
-			}
-			cancel()
-		}
 		out.Usage = &APIUsage{Known: u.Known(), Input: u.Input, CacheWrite: u.CacheWrite, CacheRead: u.CacheRead, Output: u.Output, Total: u.Total()}
 	}
 	out.Attachments, err = b.apiTaskFiles(ctx, id)

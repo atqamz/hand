@@ -33,7 +33,6 @@ type version struct {
 	models      int64
 	links       uint64
 	usage       uint64
-	liveUsage   uint64
 	boot        int64
 	old         string
 	day         string
@@ -236,28 +235,6 @@ func (b *Board) version(ctx context.Context) (version, []waiting, error) {
 		return v, nil, err
 	}
 	if b.o.Transcript != nil {
-		uctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		type liveResult struct {
-			id int64
-			u  transcript.Usage
-		}
-		results := make(chan liveResult, len(live))
-		var wg sync.WaitGroup
-		for _, a := range live {
-			wg.Add(1)
-			go func(a state.Attempt) {
-				defer wg.Done()
-				results <- liveResult{id: a.ID, u: b.attemptUsage(uctx, a)}
-			}(a)
-		}
-		wg.Wait()
-		close(results)
-		for r := range results {
-			h := fnv.New64a()
-			_, _ = fmt.Fprintf(h, "%d\x00%d\x00%d\x00%d\x00%d\x00", r.id, r.u.Input, r.u.CacheWrite, r.u.CacheRead, r.u.Output)
-			v.liveUsage += h.Sum64()
-		}
-		cancel()
 		b.usageCache.Forget(b.o.Transcript, live)
 	}
 	signals, err := b.signals(ctx, live)
