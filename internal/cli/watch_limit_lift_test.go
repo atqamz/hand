@@ -68,8 +68,11 @@ func attemptAndSession(t *testing.T, st *state.Store, id int64) (state.Attempt, 
 func resume(t *testing.T, fx *attemptFixture, st *state.Store, pane string) {
 	t.Helper()
 	want := count(t, st, "attempt.working") + 1
+	var before string
+	fx.rt.set(func(rt *fakeRuntime) { before, rt.status = rt.status, "working" })
 	publishStates(fx, pane, "working")
 	eventually(t, func() bool { return count(t, st, "attempt.working") == want })
+	fx.rt.set(func(rt *fakeRuntime) { rt.status = before })
 	fx.h.advance(time.Minute)
 }
 
@@ -231,6 +234,10 @@ func TestWatchEndsACodexLimitOnceATurnAnswersAfterIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "done", cleanScreen })
+	stop := startWatch(t, fx)
+	defer stop()
+	eventually(t, func() bool { return len(turnEvents(t, fx)) == 1 })
 	fx.h.advance(time.Minute)
 	if err := st.NoteAttempt(context.Background(), 1, "turn_started", ""); err != nil {
 		t.Fatal(err)
@@ -240,9 +247,7 @@ func TestWatchEndsACodexLimitOnceATurnAnswersAfterIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	screen := "■ " + line + "\n• Carried on\n\n› "
-	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "done", screen })
-	stop := startWatch(t, fx)
-	defer stop()
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen = screen })
 	fx.h.advance(time.Minute)
 	resume(t, fx, st, a.PaneID)
 	record := func(kind string, payload map[string]any) string {
@@ -266,14 +271,14 @@ func TestWatchEndsACodexLimitOnceATurnAnswersAfterIt(t *testing.T) {
 
 func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 	for name, tc := range map[string]struct {
-		line, screen, model, status string
-		early, refused, lifted      bool
+		line, screen, model             string
+		running, early, refused, lifted bool
 	}{
 		"a turn that answered":           {line: sessionLimit, lifted: true},
 		"the limited model answered":     {line: opusLimit, model: "claude-opus-5-6", lifted: true},
 		"another model answered":         {line: opusLimit},
 		"wording Hand does not know":     {line: "You've hit your monthly spend limit"},
-		"a turn older than the limit":    {line: sessionLimit, status: "working"},
+		"a turn older than the limit":    {line: sessionLimit, running: true},
 		"no answer in the transcript":    {line: sessionLimit, model: "<synthetic>"},
 		"the answer is older":            {line: sessionLimit, early: true},
 		"the turn ended on a refusal":    {line: sessionLimit, refused: true},
@@ -286,6 +291,10 @@ func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 			fx.start()
 			st := openStore(t, fx.h)
 			a, session := attemptAndSession(t, st, 1)
+			fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "done", cleanScreen })
+			stop := startWatch(t, fx)
+			defer stop()
+			eventually(t, func() bool { return len(turnEvents(t, fx)) == 1 })
 			if tc.model == "" {
 				tc.model = "claude-sonnet-5-5"
 			}
@@ -296,20 +305,18 @@ func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 			if err := st.NoteAttempt(context.Background(), 1, "turn_started", ""); err != nil {
 				t.Fatal(err)
 			}
+			if tc.running {
+				resume(t, fx, st, a.PaneID)
+			}
 			if err := st.NoteAttemptLimited(context.Background(), 1, tc.line, "anthropic", fx.h.clock().Add(time.Hour)); err != nil {
 				t.Fatal(err)
-			}
-			if tc.status == "" {
-				tc.status = "done"
 			}
 			if tc.screen == "" {
 				tc.screen = cleanScreen
 			}
-			fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = tc.status, tc.screen })
-			stop := startWatch(t, fx)
-			defer stop()
+			fx.rt.set(func(rt *fakeRuntime) { rt.screen = tc.screen })
 			fx.h.advance(time.Minute)
-			if tc.status == "done" {
+			if !tc.running {
 				resume(t, fx, st, a.PaneID)
 			}
 			if !tc.early {

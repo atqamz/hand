@@ -38,6 +38,14 @@ internal class Taps(private val view: View) {
 
   fun rect(label: String): Rect = rect(nodes().first { node -> names(node).any { it.startsWith(label) } })
 
+  fun visible(label: String): Rect = nodes().first { node -> names(node).any { it.startsWith(label) } }.boundsInRoot
+
+  fun links(label: String): List<Int> =
+    nodes()
+      .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+      .filter { it.text.startsWith(label) }
+      .map { it.getLinkAnnotations(0, it.length).size }
+
   fun slider(): Rect = rect(nodes().first { SemanticsProperties.ProgressBarRangeInfo in it.config })
 
   private fun rect(node: SemanticsNode) =
@@ -65,6 +73,18 @@ internal class Taps(private val view: View) {
       node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
 
   fun labels() = nodes().flatMap(::names)
+
+  fun height(label: String) = nodes().first { label in names(it) }.size.height
+
+  fun announcedHeadings() =
+    nodes()
+      .filter { SemanticsProperties.LiveRegion in it.config && SemanticsProperties.Heading in it.config }
+      .map { names(it).first() }
+
+  fun search() {
+    val field = nodes().first { SemanticsActions.OnImeAction in it.config }
+    checkNotNull(field.config[SemanticsActions.OnImeAction].action).invoke()
+  }
 
   fun disabled(label: String) =
     nodes().first { label in names(it) && SemanticsActions.OnClick in it.config }

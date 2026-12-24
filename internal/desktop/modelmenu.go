@@ -94,7 +94,7 @@ func (a *App) loadModels() {
 
 func (a *App) startSupervisor(harness, model, effort string) {
 	sup := a.Status.Supervisor
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" || sup != nil && sup.Live {
+	if a.locked() || a.Model == nil || a.Fleet.ID == "" || sup != nil && sup.Live {
 		return
 	}
 	read, fleet := a.Model, a.Fleet.ID
@@ -106,7 +106,7 @@ func (a *App) startSupervisor(harness, model, effort string) {
 
 func (a *App) switchSupervisor(sw Switch) {
 	sup := a.Status.Supervisor
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" || sup == nil {
+	if a.locked() || a.Model == nil || a.Fleet.ID == "" || sup == nil {
 		return
 	}
 	if sw.Ref == "" {
@@ -399,7 +399,7 @@ func (a *App) menuChange(c *ui.Context, k kit.Colors, p palette, width float32) 
 				label = "Switch now"
 			}
 			model, effort := a.chosenBare(cur, &a.change, a.Models.Model == "")
-			if kit.Button(c, k, "switch:now", label, width, a.Busy || model == "" && effort == "") {
+			if kit.Button(c, k, "switch:now", label, width, a.locked() || model == "" && effort == "") {
 				a.switchSupervisor(Switch{Model: model, Effort: effort})
 			}
 			if cur.Note != "" {
@@ -422,7 +422,7 @@ func (a *App) menuChange(c *ui.Context, k kit.Colors, p palette, width float32) 
 				FontSize(kit.Meta.Size).TextColor(p.wait)
 		}
 		model, effort := a.chosenBare(target, pk, true)
-		if kit.Button(c, k, "switch:"+target.Name, "Switch to "+target.Name, width, a.Busy || working || blocked || model == "" && needsModel(target)) {
+		if kit.Button(c, k, "switch:"+target.Name, "Switch to "+target.Name, width, a.locked() || working || blocked || model == "" && needsModel(target)) {
 			a.switchSupervisor(Switch{Harness: target.Name, Model: model, Effort: effort})
 		}
 		if target.Note != "" {
@@ -569,7 +569,7 @@ func (a *App) startRow(c *ui.Context, k kit.Colors, p palette, h Harness, width 
 	harness := h
 	pk := a.pickFor(harness)
 	start := func(w float32) {
-		if kit.Button(c, k, "start:"+harness.Name, "Start "+harness.Name, w, a.Busy || harness.Missing != "" || needsModel(harness) && !hasModel(pk)) {
+		if kit.Button(c, k, "start:"+harness.Name, "Start "+harness.Name, w, a.locked() || harness.Missing != "" || needsModel(harness) && !hasModel(pk)) {
 			model, effort := a.chosenBare(harness, pk, true)
 			a.startSupervisor(harness.Name, model, effort)
 		}

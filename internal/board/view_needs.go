@@ -189,7 +189,7 @@ func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, e
 			if len(u.Tasks) != 1 {
 				tasks += "s"
 			}
-			add(waiting{Kind: "stalled", Ref: state.SupervisorRef(sv.Sup.ID), Title: "Supervisor idle for " + u.IdleFor() + " with " + tasks + " and no running attempt", Sup: sv.Sup})
+			add(waiting{Kind: "stalled", Ref: state.SupervisorRef(sv.Sup.ID), Title: "Supervisor idle for " + u.IdleFor() + " with " + tasks + " and no working attempt", Sup: sv.Sup})
 		}
 	}
 	now := b.now()

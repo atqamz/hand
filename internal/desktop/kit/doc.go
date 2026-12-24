@@ -42,9 +42,16 @@ func DocRow(c *ui.Context, k Colors, key, badge, name, meta string, plain bool) 
 }
 
 func DocNotice(c *ui.Context, k Colors, text string, actions func()) {
+	DocCommandNotice(c, k, text, "", actions)
+}
+
+func DocCommandNotice(c *ui.Context, k Colors, text, command string, actions func()) {
 	ui.Column(c).Gap(Space10).Padding(Space10, Space12).Radius(RadiusMD).
 		Background(k.WaitBG).Border(1, k.Line).Children(func() {
 		ui.Text(c, text).FontSize(Body.Size).FixedLineHeight(Body.Line)
+		if command != "" {
+			ui.Text(c, command).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line)
+		}
 		if actions != nil {
 			ui.Row(c).Gap(Space8).Wrap().Children(actions)
 		}

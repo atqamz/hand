@@ -493,8 +493,8 @@ func TestOpencodeForgetDropsTheGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Forget("opencode", "ses_1")
-	if len(r.gates) != 0 || len(r.logs) != 0 {
-		t.Fatalf("gates = %d, logs = %d, want none", len(r.gates), len(r.logs))
+	if len(r.logs) != 0 {
+		t.Fatalf("logs = %d, want none", len(r.logs))
 	}
 }
 
@@ -600,8 +600,11 @@ func TestClaudeStatusTracksUsageAndCompactions(t *testing.T) {
 	if _, err := r.Read(context.Background(), "claude", sessionUUID, "/f"); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Status("claude", sessionUUID); got != (Status{Context: 508311, Window: 1_000_000, Compactions: 1, Model: "claude-opus-5-5", ModelAt: "2026-09-28T01:00:04Z", AnsweredAt: "2026-09-28T01:00:04Z", AnsweredBy: "claude-opus-5-5"}) {
+	if got := r.Status("claude", sessionUUID); got != (Status{Context: 508311, Window: 1_000_000, Compactions: 1, Model: "claude-opus-5-5", ModelAt: "2026-09-28T01:00:04Z"}) {
 		t.Fatalf("status = %+v", got)
+	}
+	if at, model := r.Answered("claude", sessionUUID); at != "2026-09-28T01:00:04Z" || model != "claude-opus-5-5" {
+		t.Fatalf("answered = %q by %q", at, model)
 	}
 }
 

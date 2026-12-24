@@ -70,9 +70,9 @@ func (w *watcher) liftLimit(ctx context.Context, c luvus.Client, t paneTurn, fro
 	if w.proofs.Refresh(ctx, t.harness, session, w.r.home) != nil {
 		return nil
 	}
-	read := w.proofs.Status(t.harness, session)
-	if at, err := time.Parse(time.RFC3339Nano, read.AnsweredAt); err != nil || at.Before(from) {
+	answered, model := w.proofs.Answered(t.harness, session)
+	if at, err := time.Parse(time.RFC3339Nano, answered); err != nil || at.Before(from) {
 		return nil
 	}
-	return w.st.LiftLimit(ctx, t.harness, harness.LimitProvider(t.harness), t.ref, read.AnsweredBy, from)
+	return w.st.LiftLimit(ctx, t.harness, harness.LimitProvider(t.harness), t.ref, model, from)
 }

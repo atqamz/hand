@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	htmlMissing    = "An HTML page cannot be shown in this window: the system web engine is not available (WebKitGTK on Linux, WebView2 on Windows). Download the file to open it elsewhere."
-	htmlUnconfined = "An HTML page cannot be shown in this window: the web view could not be limited to the Board's address, so nothing was loaded. Download the file to open it elsewhere."
+	htmlMissing    = "An HTML page cannot be shown in this window: the system web engine is not available (WebKitGTK on Linux, WebView2 on Windows)."
+	htmlUnconfined = "An HTML page cannot be shown in this window: the web view could not be limited to the Board's address, so nothing was loaded."
 	htmlGone       = "An HTML page stopped drawing: the web view's process ended. The source is shown instead. Choose Rendered to try again."
 	htmlFrame      = "http://127.0.0.1:4100/" + fleetID + "/api/v1/doc/" + pagePath + "?raw&frame"
 )

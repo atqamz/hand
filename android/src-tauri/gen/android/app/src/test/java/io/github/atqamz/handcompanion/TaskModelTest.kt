@@ -5,7 +5,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -94,6 +93,7 @@ private class TaskBoard(
   private val gateAfter: Int = 0
 ) : Transport {
   private val taskReads = java.util.concurrent.atomic.AtomicInteger()
+  private val acked = java.util.concurrent.atomic.AtomicInteger()
   val calls = CopyOnWriteArrayList<String>()
   val posts = CopyOnWriteArrayList<List<String?>>()
 
@@ -114,7 +114,7 @@ private class TaskBoard(
       path == "/api/v1/session" ->
         Raw(200, """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"data":{"csrf":"tok"}}""")
       path.startsWith("/api/v1/report/") -> {
-        gate?.let { kotlinx.coroutines.runBlocking { it.await() } }
+        if (acked.incrementAndGet() == 1) gate?.let { kotlinx.coroutines.runBlocking { it.await() } }
         ackAnswer()
       }
       else -> Raw(200, """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"data":{}}""")
@@ -223,13 +223,13 @@ class TaskModelTest {
     val task = model(board)
     task.load()
     val first = launch(Dispatchers.IO) { task.acknowledge("r90") }
-    withTimeout(5_000) { task.state.first { "r90" in it.marking } }
-    assertNull(task.acknowledge("r90"))
-    assertEquals(1, acks(board))
+    withTimeout(5_000) { while (acks(board) < 1) delay(5) }
+    val second = task.acknowledge("r90")
     gate.complete(Unit)
     first.join()
-    assertEquals("phone (Pixel 8)", task.state.value.detail?.reports?.single()?.ackedBy)
+    assertNull(second)
     assertEquals(1, acks(board))
+    assertEquals("phone (Pixel 8)", task.state.value.detail?.reports?.single()?.ackedBy)
   }
 
   @Test
@@ -299,6 +299,26 @@ class TaskModelTest {
     assertEquals("t40", task.state.value.detail?.task?.ref)
     assertEquals(TaskBody.Content, taskBody(task.state.value))
     assertEquals("The Board's answer could not be read.", task.state.value.notice)
+  }
+
+  @Test
+  fun anOutageIsNamedAndItsNoticeLeavesWithIt() = runBlocking {
+    var down = false
+    val board =
+      TaskBoard(
+        detailAnswer = {
+          if (down) throw BoardError.Unreachable
+          if (it == null) answer(detail()) else Raw(304, "")
+        }
+      )
+    val task = model(board)
+    task.load()
+    down = true
+    task.load()
+    assertEquals("Your host is not reachable.", task.state.value.notice)
+    down = false
+    task.load()
+    assertEquals(null, task.state.value.notice)
   }
 
   @Test
@@ -477,6 +497,27 @@ class TaskModelTest {
     assertEquals("", popTask("t40"))
     assertEquals("t42", currentTask("t40\nt42"))
     assertNull(currentTask(""))
+  }
+
+  @Test
+  fun backReturnsThroughThePagesInTheOrderTheyWereOpened() {
+    val opened =
+      listOf(
+        ThreadTarget.Task("t40"),
+        ThreadTarget.Doc("docs/plan.md"),
+        ThreadTarget.Decision("d12"),
+        ThreadTarget.Attempt("a7"),
+        ThreadTarget.Report("r5")
+      )
+    var pages = opened.fold("", ::openPage)
+    assertEquals(pages, openPage(pages, opened.last()))
+    assertEquals(pages, openPage(pages, ThreadTarget.Browser("https://example.com/")))
+    assertEquals(pages, openPage(pages, ThreadTarget.None))
+    for (target in opened.reversed()) {
+      assertEquals(target, pageTarget(currentTask(pages)!!))
+      pages = popTask(pages)
+    }
+    assertEquals("", pages)
   }
 
   @Test

@@ -9,13 +9,13 @@ import (
 )
 
 const (
-	webEngineMissing = " cannot be shown in this window: the system web engine is not available (WebKitGTK on Linux, WebView2 on Windows). Download the file to open it elsewhere."
-	webUnconfined    = " cannot be shown in this window: the web view could not be limited to the Board's address, so nothing was loaded. Download the file to open it elsewhere."
+	webEngineMissing = " cannot be shown in this window: the system web engine is not available (WebKitGTK on Linux, WebView2 on Windows)."
+	webUnconfined    = " cannot be shown in this window: the web view could not be limited to the Board's address, so nothing was loaded."
 	webPlaceholder   = "The system web view draws the file here. A scene cannot show a real web view."
 	webGone          = " stopped drawing: the web view's process ended. The source is shown instead. Choose Rendered to try again."
-	webGoneVideo     = " stopped playing: the web view's process ended. Download the file to open it elsewhere."
-	webVideoCodec    = " could not be played in this window: the system web engine could not decode it. On Linux the view may need the GStreamer plugins gst-plugins-base, gst-plugins-good and gst-libav (Debian and Ubuntu: gstreamer1.0-plugins-base, gstreamer1.0-plugins-good and gstreamer1.0-libav). Download the file to open it elsewhere."
-	webVideoFailed   = " could not be played in this window: the file could not be loaded. Download the file to open it elsewhere."
+	webGoneVideo     = " stopped playing: the web view's process ended."
+	webVideoCodec    = " could not be played: the web view cannot decode it."
+	webVideoFailed   = " could not be played: the file could not be loaded."
 	webMinHeight     = 360
 )
 
@@ -120,13 +120,13 @@ func (a *App) docWeb(c *ui.Context, k kit.Colors, p palette) {
 	st := &a.doc
 	switch {
 	case st.row != "":
-		a.docRow(c, k, st.row, false)
+		a.docCannotCard(c, k, st.row)
 		return
 	case a.web.path != a.Ref:
 		a.quiet(c, p, "Reading…")
 		return
 	case a.web.notice != "":
-		a.docRow(c, k, a.web.notice, false)
+		a.docCannotCard(c, k, a.web.notice)
 		return
 	}
 	_, h := c.Size()
@@ -150,12 +150,16 @@ func (a *App) docDownload(c *ui.Context, k kit.Colors) {
 }
 
 func (a *App) docVideo(c *ui.Context, k kit.Colors, p palette) {
+	if m := a.doc.missing; len(m.Packages) > 0 {
+		a.docPartsCard(c, k, m)
+		return
+	}
 	notice := a.doc.row
 	if notice == "" && a.web.path == a.Ref {
 		notice = a.web.notice
 	}
 	if notice != "" {
-		kit.DocNotice(c, k, notice, func() { a.docDownload(c, k) })
+		a.docCannotCard(c, k, notice)
 		return
 	}
 	a.docWeb(c, k, p)

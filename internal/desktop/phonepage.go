@@ -442,7 +442,7 @@ func (a *App) phoneBody(c *ui.Context, k kit.Colors, p palette) {
 		a.phoneErrorCard(c, k, p, a.Err)
 		return
 	case !a.ph.loaded:
-		a.emptyCard(c, p, "Reading the Companions", "The window waits for the board to answer.")
+		a.emptyCard(c, p, "Reading the Companions", "")
 		return
 	}
 	d := a.ph.data

@@ -14,12 +14,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 	_ "modernc.org/sqlite"
@@ -812,6 +812,22 @@ func TestAttemptLaunchAddsSettingsOnlyFromASafeHarnessVersion(t *testing.T) {
 	}
 }
 
+func TestAttemptLaunchTurnsOffThePromptSuggestion(t *testing.T) {
+	const name = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
+	fx := newAttemptFixture(t)
+	t.Setenv("HAND_TEST_AS_HAND", "1")
+	fx.rt.env = append(fx.rt.env, name+"=true")
+	out := filepath.Join(t.TempDir(), "env")
+	dir := t.TempDir()
+	fakebin.Install(t, dir, "claude", "env", map[string]string{"out": out})
+	fx.h.vars["PATH"] = dir
+	fx.h.ok("attempt", "start", "--harness", "claude", "--model", "m", "--effort", "low", "--prompt-file", fx.brief, "t1")
+	eventually(t, func() bool { return envWritten(out) })
+	if env, _ := readScratchEnv(t, out); env[name] != "false" {
+		t.Errorf("%s = %q, want false", name, env[name])
+	}
+}
+
 func TestAttemptLaunchSkipsTheSetupScreensOnlyForAnOmpWorker(t *testing.T) {
 	for _, tc := range []struct{ harness, want string }{{"omp", "1"}, {"claude", "0"}} {
 		t.Run(tc.harness, func(t *testing.T) {
@@ -1247,52 +1263,64 @@ func TestAttemptExecCodexMCP(t *testing.T) {
 	}
 	t.Run("app-server takes longer than the limit", func(t *testing.T) {
 		setWait(t, cli.CodexListWait, 300*time.Millisecond)
-		c := newCodexExec(t, map[string]string{"hang": "1m", "execexit": "1"})
+		setWait(t, &proc.Linger, 2*time.Second)
+		setWait(t, &proc.Grace, 500*time.Millisecond)
+		pid := filepath.Join(t.TempDir(), "pid")
+		c := newCodexExec(t, map[string]string{"hang": "1m", "execexit": "1", "pid": pid})
 		_, stderr, code := c.fx.h.run(c.args(c.argv(url))...)
 		if stderr = withoutWarning(stderr); code != 1 || stderr != "attempt _exec: codex app-server config/read took more than 900ms\n" {
 			t.Fatalf("exit %d, stderr %q", code, stderr)
 		}
+		eventually(t, func() bool {
+			b, _ := os.ReadFile(pid)
+			p, err := strconv.Atoi(strings.TrimSpace(string(b)))
+			return err == nil && !alive(p)
+		})
 		if got := c.calls(t); len(got) != 1 {
 			t.Fatalf("calls = %q", got)
 		}
 	})
 	t.Run("the list takes longer than the limit", func(t *testing.T) {
-		setWait(t, cli.CodexListWait, 300*time.Millisecond)
+		setWait(t, cli.CodexListWait, 2*time.Second)
+		setWait(t, &proc.Linger, 2*time.Second)
+		setWait(t, &proc.Grace, 500*time.Millisecond)
 		pids := filepath.Join(t.TempDir(), "pids")
 		c := newCodexExec(t, map[string]string{"delay": "1m", "stdout": "[]", "child": pids})
 		start := time.Now()
 		_, stderr, code := c.fx.h.run(c.args(c.argv(url))...)
 		stderr = withoutWarning(stderr)
-		if code != 1 || stderr != "attempt _exec: codex mcp list took more than 300ms\n" {
+		if code != 1 || stderr != "attempt _exec: codex mcp list took more than 2s\n" {
 			t.Fatalf("exit %d, stderr %q", code, stderr)
 		}
 		if took := time.Since(start); took > 10*time.Second {
 			t.Fatalf("took %v: the child was not killed", took)
 		}
+		want := 2
+		if runtime.GOOS == "windows" {
+			want = 1
+		}
+		var running []int
+		eventually(t, func() bool {
+			raw, _ := os.ReadFile(pids)
+			running = running[:0]
+			for _, field := range strings.Fields(string(raw)) {
+				if pid, err := strconv.Atoi(field); err == nil {
+					running = append(running, pid)
+				}
+			}
+			return len(running) == want
+		})
+		for _, pid := range running {
+			t.Cleanup(func() {
+				if p, err := os.FindProcess(pid); err == nil {
+					_ = p.Kill()
+				}
+			})
+			eventually(t, func() bool { return !alive(pid) })
+		}
 		if got := c.calls(t); len(got) != 2 || got[1][0] != "mcp" {
 			t.Fatalf("calls = %q", got)
 		}
-		if runtime.GOOS == "windows" {
-			return
-		}
-		raw, err := os.ReadFile(pids)
-		if err != nil {
-			t.Fatal(err)
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		alive := func() bool {
-			p, err := os.FindProcess(pid)
-			return err == nil && p.Signal(syscall.Signal(0)) == nil
-		}
-		t.Cleanup(func() {
-			if p, err := os.FindProcess(pid); err == nil {
-				_ = p.Kill()
-			}
-		})
-		eventually(t, func() bool { return !alive() })
 	})
 }
 

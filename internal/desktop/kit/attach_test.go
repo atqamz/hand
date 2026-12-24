@@ -67,7 +67,7 @@ func TestPaperclipMatchesTheBoardsAttachButton(t *testing.T) {
 
 func TestDropVeilMatchesTheBoardsVeil(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { DropVeil(c, ColorsFor(false)) })
+		ui.Column(c).Fill().Children(func() { DropVeil(c, ColorsFor(false), DropNote) })
 	}, 600, 400)
 	r := rect(t, tt, "Drop to attach")
 	if r.X != 8 || r.Y != 8 || r.W != 584 || r.H != 384 {

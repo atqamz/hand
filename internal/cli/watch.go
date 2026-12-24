@@ -53,12 +53,16 @@ type watcher struct {
 	seen     map[int64]string
 	limited  int64
 	alerted  int64
+	tried    int64
+	gone     int64
 	turns    map[int64]*turn
 	begun    map[string]time.Time
 	proofs   *transcript.Reader
 	kills    map[string]int64
 	eventSeq int64
 	handed   int64
+	reminded int64
+	unheard  unheardWake
 	pending  sync.WaitGroup
 	warned   atomic.Bool
 	snapped  string
@@ -264,6 +268,11 @@ func (w *watcher) session(ctx context.Context) error {
 	}
 	w.seen, w.heldAt, w.blockedPending = map[int64]string{}, map[int64]time.Time{}, map[int64]struct{}{}
 	w.begun = nil
+	seq, err := w.st.LastEventSeq(sctx)
+	if err != nil {
+		return err
+	}
+	w.unheard = unheardWake{base: seq}
 	if err := w.reconcile(sctx, c, caps); err != nil {
 		return err
 	}
@@ -323,6 +332,10 @@ func (w *watcher) session(ctx context.Context) error {
 				err = w.stall(sctx, c, caps)
 			}
 			if err == nil {
+				err = w.unansweredWake(sctx, c, caps)
+			}
+			if err == nil {
+				w.ended(sctx, c, caps)
 				w.rollover(sctx, c, caps)
 			}
 			if err == nil {
@@ -379,7 +392,10 @@ func (w *watcher) handle(ctx context.Context, c luvus.Client, caps luvus.Capabil
 		}
 		return w.agentStatus(ctx, c, caps, ev.Data)
 	case "terminal.exited", "pane.closed":
-		return w.reconcile(ctx, c, caps)
+		if err := w.reconcile(ctx, c, caps); err != nil {
+			return err
+		}
+		w.ended(ctx, c, caps)
 	case "events.resync_required":
 		return errors.New("event stream overflowed; reconnecting")
 	}
@@ -633,6 +649,9 @@ func (w *watcher) limitCleared(ctx context.Context, c luvus.Client) bool {
 }
 
 func (w *watcher) autoresume(ctx context.Context, c luvus.Client, caps luvus.Capabilities) {
+	if last, ok, err := w.st.LastStartedSupervisor(ctx); err == nil && ok && last.Interrupted() {
+		w.tried = last.ID
+	}
 	p, err := harness.LoadPolicy(w.r.home)
 	if err != nil {
 		w.say("autoresume: " + err.Error())
@@ -694,6 +713,9 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 				return err
 			}
 		}
+		if err := w.turnSeen(ctx, ev.Status); err != nil {
+			return err
+		}
 		w.deliver(ctx, c, caps)
 		return nil
 	}
@@ -703,6 +725,9 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 	}
 	for _, a := range live {
 		if a.Status == state.AttemptRunning && !a.Reader && a.PaneID == ev.Pane && a.ServerGeneration == caps.ServerGeneration {
+			if stands, err := w.limitStands(ctx, c, a, ev.Status); err != nil || stands {
+				return err
+			}
 			return w.observe(ctx, c, a, ev.Status)
 		}
 	}
@@ -821,7 +846,7 @@ func (w *watcher) longTurns(ctx context.Context) error {
 			return err
 		}
 		t.long = true
-		w.alert(ctx, "attempt.long", state.AttemptRef(id), state.AttemptRef(id)+" long: "+longDetail)
+		w.say(state.AttemptRef(id) + " long: " + longDetail)
 	}
 	return nil
 }
@@ -972,12 +997,21 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		if refused {
 			apiError = state.Refused + refusal
 		}
-		kind, detail, err := w.st.RecordQuiet(ctx, a.ID, apiError)
+		remind := false
+		if !ok && apiError == "" {
+			if remind, err = w.canRemind(ctx, a, s); err != nil {
+				return err
+			}
+		}
+		kind, detail, reminded, err := w.st.RecordTurnEnd(ctx, a.ID, apiError, remind)
 		if errors.Is(err, state.ErrConflict) {
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		if reminded {
+			return w.remind(ctx, c, a)
 		}
 		w.alert(ctx, kind, ref, ref+" quiet: "+detail)
 	}

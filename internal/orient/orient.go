@@ -59,7 +59,7 @@ type section struct {
 
 type Turn struct {
 	Ref, From, Warn string
-	Build           string
+	Build, Asks     string
 	Age, Bound      time.Duration
 }
 
@@ -72,6 +72,13 @@ func (t Turn) hint() string {
 		from = "its last message or wake"
 	}
 	return t.Ref + " is still working " + t.Age.Truncate(time.Second).String() + " after " + from + "; an operator message waits until the turn ends. If you wait on something outside Hand, arm `hand wake` and end the turn; otherwise finish the work"
+}
+
+func (t Turn) waits() string {
+	if t.Asks == "" {
+		return ""
+	}
+	return t.Asks + " waits for a key, so no wake reaches it: answer its screen in Hand Desktop or with `hand attach supervisor`"
 }
 
 func Build(ctx context.Context, st *state.Store, home, pane string, watch, managed bool, turn Turn, b Budget) (*toon.Doc, error) {
@@ -546,6 +553,9 @@ func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts 
 	if you != "" {
 		d.Field("you", you)
 	}
+	if h := turn.waits(); h != "" {
+		d.Field("supervisor_waits", h)
+	}
 	if h := turn.hint(); h != "" {
 		d.Field("turn_long", h)
 	}
@@ -767,6 +777,9 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 	d.Field("supervisor", supervisor)
 	if you != "" {
 		d.Field("you", you)
+	}
+	if h := turn.waits(); h != "" {
+		d.Field("supervisor_waits", h)
 	}
 	if h := turn.hint(); h != "" {
 		d.Field("turn_long", h)

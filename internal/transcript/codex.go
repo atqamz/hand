@@ -33,6 +33,8 @@ func (r *Reader) codex(s *session, id string) error {
 }
 
 func (r *Reader) codexFiles(id string) ([]string, error) {
+	r.codexMu.Lock()
+	defer r.codexMu.Unlock()
 	paths, err := filepath.Glob(filepath.Join(r.Paths.Codex, "sessions", "*", "*", "*", "rollout-*.jsonl"))
 	if err != nil {
 		return nil, err
@@ -107,7 +109,7 @@ func (s *session) codexLine(line []byte) {
 			}
 		}
 	case rec.Type == "response_item" && p.Type == "message" && p.Role == "assistant":
-		s.status.AnsweredAt = rec.Timestamp
+		s.answered = answer{at: rec.Timestamp}
 		for _, c := range p.Content {
 			if c.Type == "output_text" {
 				s.turn, s.shown = &Entry{Role: "supervisor", Text: strings.TrimSpace(c.Text), At: rec.Timestamp}, calm(c.Text, false) || s.afterOperator(c.Text)

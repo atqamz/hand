@@ -134,7 +134,7 @@ func TestATimerWakesTheSupervisorAndHoldsTheStallWake(t *testing.T) {
 	}
 	stallTick(t, fx)
 	fx.h.advance(20 * time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 20m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 20m")
 	out, _ := stop()
 	if !strings.Contains(out, `observed: "timer.fired w1: check PR 909"`) {
 		t.Fatalf("watch out = %q", out)
@@ -158,7 +158,7 @@ func TestARepeatingTimerWakesUntilItsTaskFinishes(t *testing.T) {
 	fx.h.ok("task", "done", "t1")
 	fx.h.advance(10 * time.Minute)
 	stallTick(t, fx)
-	if n := firedEvents(fx); n != 2 {
+	if n := eventCount(t, fx.h.home, "timer.fired"); n != 2 {
 		t.Fatalf("fired %d times, want 2", n)
 	}
 	if out := fx.h.ok("wake", "list"); out != "timers[0]{id,due,every,while,note}:\n" {
@@ -219,7 +219,7 @@ func TestAFarTimerDoesNotHoldTheStallWake(t *testing.T) {
 	stop := startWatch(t, fx, "--every", "30ms")
 	stallTick(t, fx)
 	fx.h.advance(20 * time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 20m; w1 is armed but due in 6h40m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 20m; w1 is armed but due in 6h40m")
 	fx.h.advance(time.Hour)
 	fx.h.advance(5 * time.Hour)
 	stallTick(t, fx)
@@ -335,7 +335,7 @@ func TestAWaitQuietsTheStallWakeUntilItFires(t *testing.T) {
 	}
 	stallTick(t, fx)
 	fx.h.advance(20 * time.Minute)
-	wantStall(t, fx, 1, "t1 is active, no attempt is running, idle 20m")
+	wantStall(t, fx, 1, "t1 is active, no attempt is working, idle 20m")
 	stop()
 	if alerts := stallAlerts(log); len(alerts) != 0 {
 		t.Fatalf("alerts = %q", alerts)

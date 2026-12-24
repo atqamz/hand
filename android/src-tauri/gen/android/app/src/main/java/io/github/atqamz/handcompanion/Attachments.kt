@@ -63,9 +63,17 @@ fun sampleSize(width: Int, height: Int, maxPixels: Int = MAX_PIXELS): Int {
   return size
 }
 
+private fun bounds(bytes: ByteArray) =
+  BitmapFactory.Options().apply {
+    inJustDecodeBounds = true
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, this)
+  }
+
+fun tooManyPixels(bytes: ByteArray): Boolean =
+  bounds(bytes).let { it.outWidth.toLong() * it.outHeight > MAX_SOURCE_PIXELS }
+
 fun decodeBounded(bytes: ByteArray): Bitmap? {
-  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+  val bounds = bounds(bytes)
   val width = bounds.outWidth
   val height = bounds.outHeight
   if (width <= 0 || height <= 0 || width.toLong() * height > MAX_SOURCE_PIXELS) return null
@@ -78,7 +86,7 @@ fun interface FileSource {
 }
 
 object CoreFiles : FileSource {
-  override fun file(fleet: String, path: String): ByteArray? = Core.file(fleet, path)
+  override fun file(fleet: String, path: String): ByteArray = fileBytes(Core.file(fleet, path))
 }
 
 class AttachmentLoader(
@@ -104,7 +112,37 @@ class AttachmentLoader(
   suspend fun picture(fleet: String, path: String): Bitmap? =
     load(fleet, "$fleet/doc/$path") { "/api/v1/doc/${docRoute(path)}?raw" }
 
-  private suspend fun load(fleet: String, key: String, route: () -> String): Bitmap? {
+  suspend fun firstPicture(fleet: String, paths: List<String>): Pair<String, Bitmap?> {
+    for (path in paths) {
+      try {
+        return path to fetch(fleet, "$fleet/doc/$path") { "/api/v1/doc/${docRoute(path)}?raw" }
+      } catch (failed: FileFailed) {
+        if (failed.error !is BoardError.NotFound) return path to null
+      }
+    }
+    return paths.first() to null
+  }
+
+  suspend fun firstFile(fleet: String, paths: List<String>): String =
+    withContext(io) {
+      paths.firstOrNull {
+        try {
+          source.file(fleet, "/api/v1/doc/${docRoute(it)}")
+          true
+        } catch (failed: FileFailed) {
+          failed.error !is BoardError.NotFound
+        }
+      } ?: paths.first()
+    }
+
+  private suspend fun load(fleet: String, key: String, route: () -> String): Bitmap? =
+    try {
+      fetch(fleet, key, route)
+    } catch (_: FileFailed) {
+      null
+    }
+
+  private suspend fun fetch(fleet: String, key: String, route: () -> String): Bitmap? {
     cache.get(key)?.let { return it }
     return gate.withPermit {
       cache.get(key)

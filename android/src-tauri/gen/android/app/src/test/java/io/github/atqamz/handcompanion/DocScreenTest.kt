@@ -241,10 +241,10 @@ class DocScreenTest {
   @Test fun imageDark() = shot(true, "reports/flow.png", imageState(picture()))
 
   @Test fun imageErrorLight() =
-    shot(false, "reports/flow.png", imageState(null, problem = "The image could not be loaded."))
+    shot(false, "reports/flow.png", imageState(null, problem = "The Board could not be reached. Check the host, then Retry."))
 
   @Test fun imageErrorDark() =
-    shot(true, "reports/flow.png", imageState(null, problem = "The image could not be loaded."))
+    shot(true, "reports/flow.png", imageState(null, problem = "The Board could not be reached. Check the host, then Retry."))
 
   @Test fun imageTooLargeLight() = shot(false, "reports/flow.png", imageState(null, IMAGE_LIMIT + 1))
 
@@ -322,7 +322,7 @@ class DocScreenTest {
       "reports/paper.pdf",
       DocState(
         node = pdfNode(21_000_000),
-        notice = DocNotice("This PDF is too large to show here.", "pdf · 20.0 MB. The limit is 15.0 MB."),
+        notice = DocNotice("This PDF is too large to show here.", "pdf · 20.0 MB. The limit is 15.0 MB. Open it on the host."),
         loading = false
       )
     )
@@ -334,7 +334,7 @@ class DocScreenTest {
       "reports/paper.pdf",
       DocState(
         node = pdfNode(21_000_000),
-        notice = DocNotice("This PDF is too large to show here.", "pdf · 20.0 MB. The limit is 15.0 MB."),
+        notice = DocNotice("This PDF is too large to show here.", "pdf · 20.0 MB. The limit is 15.0 MB. Open it on the host."),
         loading = false
       )
     )
@@ -441,7 +441,7 @@ class DocScreenTest {
       "reports/demo.mp4",
       DocState(
         node = DocNode("reports/demo.mp4", "demo.mp4", "video", false, 18_400_000),
-        notice = DocNotice("This video can't be played here.", "video · 17.5 MB"),
+        notice = DocNotice("This video can't be played here.", "video · 17.5 MB. Open it on the host."),
         loading = false
       )
     )

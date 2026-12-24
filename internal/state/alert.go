@@ -41,9 +41,21 @@ func (s *Store) RecordAlert(ctx context.Context, kind, ref, text, link string) e
 }
 
 func (s *Store) AlertStuckWake(ctx context.Context, cursor int64, text, link string) (bool, error) {
+	return s.alertSupervisor(ctx, -cursor-1, text, link)
+}
+
+func (s *Store) AlertSupervisorEnded(ctx context.Context, id int64, text, link string) (bool, error) {
+	var seq int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM event WHERE kind IN ('supervisor.interrupted', 'supervisor.exited', 'supervisor.stopped') AND detail LIKE ?`, SupervisorRef(id)+": %").Scan(&seq); err != nil || seq == 0 {
+		return false, err
+	}
+	return s.alertSupervisor(ctx, seq, text, link)
+}
+
+func (s *Store) alertSupervisor(ctx context.Context, key int64, text, link string) (bool, error) {
 	var raised bool
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := insertAlert(tx, s.now().UTC(), sql.NullInt64{Int64: -cursor - 1, Valid: true}, "supervisor.blocked", "supervisor", text, link)
+		res, err := insertAlert(tx, s.now().UTC(), sql.NullInt64{Int64: key, Valid: true}, "supervisor.blocked", "supervisor", text, link)
 		if err != nil {
 			return err
 		}

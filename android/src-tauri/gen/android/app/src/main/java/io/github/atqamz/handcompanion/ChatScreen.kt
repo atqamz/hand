@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -183,7 +184,12 @@ private fun SupervisorBubble(
 }
 
 @Composable
-private fun OperatorBubble(entry: ChatEntry, fleet: String, zone: TimeZone) {
+private fun OperatorBubble(
+  entry: ChatEntry,
+  fleet: String,
+  zone: TimeZone,
+  onTarget: (ThreadTarget) -> Unit
+) {
   val hand = LocalHand.current
   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
     Box(Modifier.fillMaxWidth(0.88f), contentAlignment = Alignment.CenterEnd) {
@@ -202,7 +208,7 @@ private fun OperatorBubble(entry: ChatEntry, fleet: String, zone: TimeZone) {
       ) {
         MessageHead(entry.entry, true, zone)
         if (entry.entry.shots.isNotEmpty()) {
-          AttachedBody(fleet, entry.entry.text, entry.entry.shots)
+          AttachedBody(fleet, entry.entry.text, entry.entry.shots, onTarget)
         } else if (entry.entry.text.isNotEmpty()) {
           Text(shown(entry.entry.text), style = type.bodyMedium)
         }
@@ -332,7 +338,7 @@ private fun ChatRowView(
     is ChatRow.Wakes ->
       WakesLine(row.entry, zone, row.key in open) { onToggle(row.key) }
     is ChatRow.Message ->
-      if (row.mine) OperatorBubble(row.entry, fleet, zone)
+      if (row.mine) OperatorBubble(row.entry, fleet, zone, onTarget)
       else SupervisorBubble(row.entry, fleet, zone, onTarget)
   }
 }
@@ -425,11 +431,11 @@ private fun ChatEmpty(note: String) {
 @Composable
 private fun ChatRefused(message: String) {
   Column(
-    Modifier.fillMaxSize().padding(32.dp),
+    Modifier.fillMaxSize().padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text(message, style = type.titleMedium)
+    Text(message, Modifier.semantics { heading() }, style = type.titleMedium)
     Meta("The Board refused the conversation.")
   }
 }
@@ -437,11 +443,15 @@ private fun ChatRefused(message: String) {
 @Composable
 private fun ChatFailed(onRetry: () -> Unit) {
   Column(
-    Modifier.fillMaxSize().padding(32.dp),
+    Modifier.fillMaxSize().padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Text("Couldn't read the conversation.", style = type.titleMedium)
+    Text(
+      "Couldn't read the conversation.",
+      Modifier.semantics { heading() },
+      style = type.titleMedium
+    )
     Meta("The Board's answer was not read.")
     Action("Retry", onRetry)
   }
@@ -450,12 +460,13 @@ private fun ChatFailed(onRetry: () -> Unit) {
 @Composable
 private fun ChatUnpaired() {
   Column(
-    Modifier.fillMaxSize().padding(32.dp),
+    Modifier.fillMaxSize().padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite },
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
     Text(
       "No longer paired",
+      Modifier.semantics { heading() },
       color = LocalHand.current.ink(Tone.Fail),
       style = type.titleMedium
     )
@@ -501,9 +512,13 @@ internal fun ChatContent(
       .collect { report.value(it) }
   }
   val shown = rememberUpdatedState(rows)
-  LaunchedEffect(list, state.focus) {
+  LaunchedEffect(list, state.focus, state.jump) {
+    if (state.jump?.done == true) return@LaunchedEffect
     val index = shown.value.indexOfFirst { it.key == state.focus }
-    if (index >= 0) list.scrollToItem(index)
+    if (index >= 0) {
+      list.scrollToItem(index)
+      state.jump?.done = true
+    }
   }
   LaunchedEffect(list, head, threshold) {
     if (head != null &&
