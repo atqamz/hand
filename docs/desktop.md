@@ -41,7 +41,8 @@ A value lives only in its field and in the body of the one request that stores i
 
 - The field is hidden, takes no input method and is not part of an unsent answer or a draft.
 - It is emptied when it is sent, also when the send fails, when the page, the view or the fleet changes, and when its field leaves the screen.
-- While a value is typed, pasted or on its way, no shortcut of a single key works.
+- While a value is typed, pasted or on its way, no letter, digit or sign works as a shortcut. `F1` still opens the help.
+- `Clear`, a refused save, a refused `Not now` and `Retry` put the cursor back in the value field. After an accepted save, letters and digits do nothing until a second passes without one, or until a click.
 - Its widget is replaced each time the window empties it, so that undo cannot bring the value back.
 - A pasted value of several lines shows only its line count, and Save takes the focus.
 - `desktop.Secret`, the type that carries it, prints and marshals as `[hidden]`.

@@ -116,7 +116,7 @@ func (a *App) dropUnseenSecrets() {
 func (a *App) resetSecrets() {
 	a.clearSecrets()
 	a.sec = secretsState{gen: a.sec.gen + 1, historyGen: a.sec.historyGen + 1}
-	a.cardBusy, a.cardErr = "", nil
+	a.cardBusy, a.cardErr, a.typingSecretAt = "", nil, ""
 }
 
 func (a *App) openSecrets() {
@@ -224,7 +224,7 @@ func (a *App) runSecrets(change SecretChange) {
 	if a.Model == nil || a.Fleet.ID == "" || a.sec.acting != "" {
 		return
 	}
-	read, fleet := a.Model, a.Fleet.ID
+	read, fleet, fleetName := a.Model, a.Fleet.ID, a.Fleet.Name
 	key := change.Verb + ":" + change.Name
 	if change.Verb == secretAdd {
 		key = secretAdd
@@ -242,6 +242,9 @@ func (a *App) runSecrets(change SecretChange) {
 				a.noticeTitle = "Secret " + shownText(change.Name) + " was not changed"
 				if change.Verb == secretAdd {
 					a.noticeTitle = "The secret was not added"
+				}
+				if a.Fleet.ID != fleet {
+					a.noticeTitle += " in " + shownText(fleetName)
 				}
 				a.notice, a.noticeKey, a.noticeError = skillsFriendly(err), "secrets:"+key, true
 			}
@@ -407,6 +410,7 @@ func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, 
 				ui.Text(c, fmt.Sprintf("Pasted value · %d lines", lines)).FontSize(kit.Body.Size).Grow(1)
 				if kit.Button(c, k, "secret-clear:"+owner, "Clear", 0, disabled) {
 					a.clearSecrets()
+					a.sec.focus = "value:" + owner
 				}
 			})
 		} else {
@@ -479,11 +483,18 @@ func (a *App) secretSave(c *ui.Context, k kit.Colors, key, owner, label string, 
 	return el.Clicked()
 }
 
+func (a *App) focusSecretCard() {
+	d := a.Decision
+	if d.Secret != nil && !a.remoteFleet() && !a.writingElsewhere() && strings.HasSuffix(a.typingSecretAt, ":card:"+d.Decision.Ref) {
+		a.sec.focus = "value:card:" + d.Decision.Ref
+	}
+}
+
 func (a *App) secretCard(c *ui.Context, k kit.Colors, p palette, d DecisionDetail) {
 	ref, name := d.Decision.Ref, d.Secret.Name
 	busy := a.locked() || a.cardBusy != ""
 	submit, focused := a.secretField(c, k, p, "card:"+ref, "Value of "+name, a.cardErr[ref], busy)
-	a.hold.noted = a.hold.noted || focused || *a.secretHolder("card:" + ref) != ""
+	a.hold.noted = a.hold.noted || focused || a.cardBusy == ref || *a.secretHolder("card:" + ref) != ""
 	ui.Row(c).Gap(kit.Space8).Children(func() {
 		label := "Save value"
 		if a.cardBusy == ref {

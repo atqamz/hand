@@ -325,9 +325,14 @@ func TestARefusedSecretEmptiesItsField(t *testing.T) {
 		field string
 		save  string
 		told  string
+		leave func(*desktop.App)
 	}{
-		{"add", []string{"Add secret"}, "Value of the new secret", "Save", "The secret was not added"},
-		{"new value", []string{"New value for mail-token"}, "New value of mail-token", "Save value", "Secret mail-token was not changed"},
+		{"add", []string{"Add secret"}, "Value of the new secret", "Save", "The secret was not added", nil},
+		{"new value", []string{"New value for mail-token"}, "New value of mail-token", "Save value", "Secret mail-token was not changed", nil},
+		{"add, then another fleet", []string{"Add secret"}, "Value of the new secret", "Save", "The secret was not added in golden",
+			func(app *desktop.App) { app.SelectFleet(secondID) }},
+		{"new value, then another fleet", []string{"New value for mail-token"}, "New value of mail-token", "Save value",
+			"Secret mail-token was not changed in golden", func(app *desktop.App) { app.SelectFleet(secondID) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := secretsFixture(t)
@@ -354,11 +359,18 @@ func TestARefusedSecretEmptiesItsField(t *testing.T) {
 			press(tt, ui.KeyEnter)
 			refused := waitPost(t, posted)
 			app.Post = nil
-			app.Show(desktop.TasksScreen)
+			if c.leave == nil {
+				app.Show(desktop.TasksScreen)
+			} else {
+				c.leave(app)
+			}
 			tt.Frame()
 			refused()
 			tt.Frame()
-			mustText(t, tt, c.told, "made up refusal")
+			mustText(t, tt, "made up refusal")
+			if !slices.Contains(tt.Texts(), c.told) {
+				t.Errorf("no notice %q", c.told)
+			}
 		})
 	}
 }

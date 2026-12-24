@@ -140,6 +140,9 @@ func (a *App) View(c *ui.Context) {
 	a.keysSheet(c, k)
 	a.commandSheet(c, k, p)
 	a.toasts(c, k, p)
+	if a.writingElsewhere() {
+		a.typingSecretAt = ""
+	}
 	a.dropUnseenSecrets()
 }
 

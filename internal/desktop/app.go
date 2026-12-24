@@ -1175,6 +1175,7 @@ func (a *App) Back() {
 }
 
 func (a *App) Retry() {
+	a.focusSecretCard()
 	if a.Model == nil || a.Fleet.ID == "" {
 		a.Refresh()
 		return
@@ -1281,6 +1282,7 @@ func (a *App) Answer() {
 		} else {
 			a.noticeTitle = "The action did not go through"
 			a.notice = friendly(err)
+			a.focusSecretCard()
 		}
 		a.noticeKey = "answer:" + ref
 		a.noticeError = true

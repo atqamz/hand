@@ -40,6 +40,7 @@ type fixture struct {
 	status         map[string]desktop.Status
 	timeline       map[string]desktop.Timeline
 	older          map[string]desktop.Timeline
+	olderErr       error
 	tasks          map[string]desktop.Tasks
 	search         map[desktop.TaskSearchQuery]desktop.TaskSearch
 	searchErr      error
@@ -253,7 +254,7 @@ func (f *fixture) Timeline(ctx context.Context, id string, before int) (desktop.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if before > 0 {
-		return f.older[id], nil
+		return f.older[id], f.olderErr
 	}
 	return f.timeline[id], nil
 }
