@@ -514,6 +514,9 @@ func decisionProse(d DecisionDetail) string {
 
 func decisionAnswer(d DecisionDetail) (keys []string, note string) {
 	first, rest, _ := strings.Cut(d.Decision.Answer, "\n")
+	if d.Decision.PR != nil && d.Decision.PR.NoteBelow {
+		return nil, strings.TrimSpace(d.Decision.Answer)
+	}
 	for _, o := range d.Options {
 		if strings.TrimSpace(o.Value) == strings.TrimSpace(first) {
 			return []string{o.Key}, strings.TrimSpace(rest)

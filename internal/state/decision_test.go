@@ -220,38 +220,67 @@ func TestAskPRStoresTheApprovalAndRefusesABadOne(t *testing.T) {
 
 func TestOnlyTheApprovingOptionsOwnLineApproves(t *testing.T) {
 	t.Parallel()
+	s, _ := openTest(t)
+	seedProject(t, s)
+	ctx := context.Background()
+	task, _ := s.AddTask(ctx, "hand", "Fix login", "")
 	const plain = "Merge?\n\n1. Merge — land it (recommended)\n2. Hold — keep it open"
 	const twice = "Merge?\n\n1. CI is green\n\n1. Merge\n2. Hold"
+	const picture = "1. Merge\n\n[image 1: /fleet/inbox/shot.png]"
 	for _, c := range []struct {
-		question, answer string
-		approves         bool
+		question, answer       string
+		files, approves, noted bool
 	}{
-		{plain, "1. Merge", true},
-		{plain, " 1. Merge \r\n\r\nsent from a phone", true},
-		{plain, "1. Merge\n\nnot yet, after CI", true},
-		{plain, "1. Merge — land it (recommended)", true},
-		{plain, "1. not yet", false},
-		{plain, "1) not yet", false},
-		{plain, "1.\nnot yet", false},
-		{plain, "1) Merge", false},
-		{plain, "1. merge", false},
-		{plain, "1.  Merge", false},
-		{plain, "1. Merge it", false},
-		{plain, "1. Merge; 2. Hold", false},
-		{plain, "1. Merge (recommended)", false},
-		{plain, "1.\u00a0Merge", false},
-		{plain, "\n1. Merge", false},
-		{plain, "1. Merge\rnot yet", false},
-		{plain, "2. Hold", false},
-		{"Merge?\n\n1) Merge", "1) Merge", true},
-		{twice, "1. Merge", false},
-		{twice, "1. CI is green", false},
-		{"Merge?\n\n```\n1. Merge\n```", "1. Merge", false},
-		{"Merge?", "1. Merge", false},
+		{question: plain, answer: "1. Merge", approves: true},
+		{question: plain, answer: "1", approves: true},
+		{question: plain, answer: " 1. Merge \r\n\r\n", approves: true},
+		{question: plain, answer: "1. Merge\n\u00a0\n\t", approves: true},
+		{question: plain, answer: "1. Merge — land it (recommended)", approves: true},
+		{question: plain, answer: picture, files: true, approves: true},
+		{question: plain, answer: picture, noted: true},
+		{question: plain, answer: "1. Merge\n\nnot yet, after CI", noted: true},
+		{question: plain, answer: "1. Merge\nnot yet", noted: true},
+		{question: plain, answer: " 1. Merge \r\n\r\nsent from a phone", noted: true},
+		{question: plain, answer: "1. Merge — land it (recommended)\nnot yet", noted: true},
+		{question: plain, answer: "1. Merge\n\u200b", noted: true},
+		{question: plain, answer: "1. not yet"},
+		{question: plain, answer: "1) not yet"},
+		{question: plain, answer: "1.\nnot yet"},
+		{question: plain, answer: "1\nnot yet"},
+		{question: plain, answer: "1) Merge"},
+		{question: plain, answer: "1. merge"},
+		{question: plain, answer: "1.  Merge"},
+		{question: plain, answer: "1. Merge it"},
+		{question: plain, answer: "1. Merge; 2. Hold"},
+		{question: plain, answer: "1. Merge (recommended)"},
+		{question: plain, answer: "1.\u00a0Merge"},
+		{question: plain, answer: "\n1. Merge"},
+		{question: plain, answer: "1. Merge\rnot yet"},
+		{question: plain, answer: "2. Hold"},
+		{question: plain, answer: "2. Hold\nuntil CI"},
+		{question: "Merge?\n\n1) Merge", answer: "1) Merge", approves: true},
+		{question: twice, answer: "1. Merge"},
+		{question: twice, answer: "1. CI is green"},
+		{question: "Merge?\n\n```\n1. Merge\n```", answer: "1. Merge"},
+		{question: "Merge?", answer: "1. Merge"},
 	} {
-		d := Decision{Question: c.question, Status: DecisionAnswered, Answer: c.answer, PR: PRApproval{URL: "u", Approve: "1"}}
-		if got, miss := d.Approves(), d.ApprovalMiss(); got != c.approves || (miss == "") != c.approves {
-			t.Errorf("answer %q to %q: approves %v, warning %q, want %v", c.answer, c.question, got, miss, c.approves)
+		asked, err := s.AskPR(ctx, task.ID, c.question, PRApproval{URL: "https://github.com/acme/app/pull/7", Head: strings.Repeat("a1", 20), Checks: ChecksGreen, Approve: "1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer := s.Answer
+		if c.files {
+			answer = s.AnswerFilesOnly
+		}
+		if _, err := answer(ctx, asked.ID, c.answer, "operator"); err != nil {
+			t.Fatal(err)
+		}
+		d, err := s.Decision(ctx, asked.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, miss, noted := d.Approves(), d.ApprovalMiss(), d.NoteBelow(); got != c.approves || (miss == "") != c.approves || noted != c.noted {
+			t.Errorf("answer %q (files %v) to %q: approves %v, note %v, warning %q, want %v and %v", c.answer, c.files, c.question, got, noted, miss, c.approves, c.noted)
 		}
 	}
 	d := Decision{Question: "Merge?\n\n1. Merge the \"fix\"\u00a0now", Status: DecisionAnswered, Answer: "no", PR: PRApproval{URL: "u", Approve: "1"}}

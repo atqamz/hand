@@ -53,6 +53,7 @@ type Decision struct {
 	ClosedAt   string
 	PR         PRApproval
 	Multi      bool
+	FilesOnly  bool
 }
 
 type PRApproval struct {
@@ -106,12 +107,12 @@ func (p PRApproval) validate() error {
 	return nil
 }
 
-const decisionSelect = `SELECT id, task_id, question, status, answer, answered_by, created_at, closed_at, pr_url, pr_head, pr_checks, pr_approve, pr_override, multi FROM decision`
+const decisionSelect = `SELECT id, task_id, question, status, answer, answered_by, created_at, closed_at, pr_url, pr_head, pr_checks, pr_approve, pr_override, multi, answer_files_only FROM decision`
 
 func scanDecision(row scanner) (Decision, error) {
 	var d Decision
 	err := row.Scan(&d.ID, &d.TaskID, &d.Question, &d.Status, &d.Answer, &d.AnsweredBy, &d.CreatedAt, &d.ClosedAt,
-		&d.PR.URL, &d.PR.Head, &d.PR.Checks, &d.PR.Approve, &d.PR.Override, &d.Multi)
+		&d.PR.URL, &d.PR.Head, &d.PR.Checks, &d.PR.Approve, &d.PR.Override, &d.Multi, &d.FilesOnly)
 	return d, err
 }
 
@@ -164,24 +165,28 @@ func insertDecision(tx *sql.Tx, d *Decision) error {
 }
 
 func (s *Store) Answer(ctx context.Context, id int64, answer, by string) (Decision, error) {
+	return s.answer(ctx, id, answer, by, false)
+}
+
+func (s *Store) AnswerFilesOnly(ctx context.Context, id int64, answer, by string) (Decision, error) {
+	return s.answer(ctx, id, answer, by, true)
+}
+
+func (s *Store) answer(ctx context.Context, id int64, answer, by string, filesOnly bool) (Decision, error) {
 	if strings.TrimSpace(answer) == "" {
 		return Decision{}, fmt.Errorf("%w: answer must not be empty", ErrInvalid)
 	}
 	if strings.TrimSpace(by) == "" || strings.ContainsAny(by, "\r\n") {
 		return Decision{}, fmt.Errorf("%w: answered-by must be one non-empty line", ErrInvalid)
 	}
-	return s.closeDecision(ctx, id, DecisionAnswered, answer, by)
+	return s.closeCard(ctx, id, DecisionAnswered, answer, by, filesOnly, nil)
 }
 
 func (s *Store) Withdraw(ctx context.Context, id int64) (Decision, error) {
-	return s.closeDecision(ctx, id, DecisionWithdrawn, "", "")
+	return s.closeCard(ctx, id, DecisionWithdrawn, "", "", false, nil)
 }
 
-func (s *Store) closeDecision(ctx context.Context, id int64, to, answer, by string) (Decision, error) {
-	return s.closeCard(ctx, id, to, answer, by, nil)
-}
-
-func (s *Store) closeCard(ctx context.Context, id int64, to, answer, by string, secretCard func(*sql.Tx, string) error) (Decision, error) {
+func (s *Store) closeCard(ctx context.Context, id int64, to, answer, by string, filesOnly bool, secretCard func(*sql.Tx, string) error) (Decision, error) {
 	var out Decision
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		d, err := scanDecision(tx.QueryRow(decisionSelect+` WHERE id = ?`, id))
@@ -209,15 +214,15 @@ func (s *Store) closeCard(ctx context.Context, id int64, to, answer, by string, 
 			}
 			answer = d.spellOut(answer)
 		}
-		res, err := tx.Exec(`UPDATE decision SET status = ?, answer = ?, answered_by = ?, closed_at = ? WHERE id = ? AND status = ?`,
-			to, answer, by, now, id, DecisionOpen)
+		res, err := tx.Exec(`UPDATE decision SET status = ?, answer = ?, answered_by = ?, closed_at = ?, answer_files_only = ? WHERE id = ? AND status = ?`,
+			to, answer, by, now, filesOnly, id, DecisionOpen)
 		if err != nil {
 			return err
 		}
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
 			return fmt.Errorf("%w: decision %s changed concurrently", ErrConflict, DecisionRef(id))
 		}
-		d.Status, d.Answer, d.AnsweredBy, d.ClosedAt = to, answer, by, now
+		d.Status, d.Answer, d.AnsweredBy, d.ClosedAt, d.FilesOnly = to, answer, by, now, filesOnly
 		out = d
 		return emit(tx, now, "decision."+to, d.TaskID, DecisionRef(id))
 	})

@@ -48,6 +48,9 @@ var harnessLimitSchema string
 //go:embed decision_multi.sql
 var decisionMultiSchema string
 
+//go:embed decision_files.sql
+var decisionFilesSchema string
+
 //go:embed runner.sql
 var runnerSchema string
 
@@ -75,11 +78,11 @@ var planDropSchema string
 //go:embed secret.sql
 var secretSchema string
 
-var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema, attemptReaderSchema, secretSchema, planDropSchema}
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema, attemptReaderSchema, secretSchema, planDropSchema, decisionFilesSchema}
 
 const MinSchemaVersion = 28
 
-const SchemaVersion = 46
+const SchemaVersion = 47
 
 const lastMigrating = "0.16.0"
 

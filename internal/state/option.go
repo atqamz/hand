@@ -76,7 +76,14 @@ func (d Decision) ChosenKey() string {
 
 func (d Decision) ApprovingOption() (Option, bool) { return d.option(d.PR.Approve) }
 
-func (d Decision) Approves() bool {
+func (d Decision) Approves() bool { return d.picksApproving() && !d.NoteBelow() }
+
+func (d Decision) NoteBelow() bool {
+	_, rest, _ := strings.Cut(d.Answer, "\n")
+	return !d.FilesOnly && strings.TrimSpace(rest) != "" && d.picksApproving()
+}
+
+func (d Decision) picksApproving() bool {
 	o, ok := d.ApprovingOption()
 	if !ok {
 		return false
@@ -93,6 +100,9 @@ func (d Decision) ApprovalMiss() string {
 	o, ok := d.ApprovingOption()
 	if !ok {
 		return fmt.Sprintf("this answer approves no merge: no answer would, because the question does not have exactly one option %s; ask the question again with each choice numbered once", d.PR.Approve)
+	}
+	if d.NoteBelow() {
+		return fmt.Sprintf(`this answer approves no merge, because a note is below the picked option: the answer "%s" with no note would; ask the question again`, o.Value())
 	}
 	return fmt.Sprintf(`this answer approves no merge: the answer "%s" would; ask the question again`, o.Value())
 }

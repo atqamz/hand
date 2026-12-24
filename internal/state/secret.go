@@ -587,7 +587,7 @@ func (s *Store) SecretCard(ctx context.Context, decisionID int64) (SecretUse, bo
 }
 
 func (s *Store) AnswerSecret(ctx context.Context, id int64, answer, by, grant string) (Decision, error) {
-	return s.closeCard(ctx, id, DecisionAnswered, answer, by, func(tx *sql.Tx, now string) error {
+	return s.closeCard(ctx, id, DecisionAnswered, answer, by, false, func(tx *sql.Tx, now string) error {
 		uses, err := queryUses(tx, `decision_id = ? AND state = 'waiting'`, id)
 		if err != nil || len(uses) == 0 {
 			return cmpErr(err, fmt.Errorf("%w: decision %s is not a waiting secret card", ErrConflict, DecisionRef(id)))

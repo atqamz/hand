@@ -5,7 +5,7 @@ The release job takes the section of the tag's version as the release notes; a t
 ## 0.2.0
 
 - Fixed: an answer that does not approve a merge says so after it is sent, and the fleet screen keeps the warning until you close it.
-- Fixed: an answered merge approval marks an option as your answer only when you picked it or wrote its line. An answer such as `1. not yet` is shown as you wrote it.
+- Fixed: an answered merge approval marks an option as your answer only when you picked it or wrote its line. An answer such as `1. not yet`, or a pick of the approving option with a note below it, is shown as you wrote it. A note never approves a merge.
 - Chat's Attach button offers Photos, Camera and Files.
 - Fixed: Chat, Task, Report, Attempt and the fleet screen no longer stop updating after failed reconnects. They read every 5 seconds until the connection is back, then read what they missed.
 - Fixed: coming back to the app no longer closes a connection that still works, so the screen does not wait another second to connect again.

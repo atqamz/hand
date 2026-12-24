@@ -235,16 +235,17 @@ func TestAnAnsweredDecisionWithNoNoteSaysWhoAndWhen(t *testing.T) {
 
 func TestAnAnsweredMergeApprovalMarksOnlyTheOptionsOwnLine(t *testing.T) {
 	for answer, picked := range map[string]bool{
-		"1. Yes, keep it":     true,
-		"1. not yet":          false,
-		"1) not yet":          false,
-		"1.\nnot yet":         false,
-		"1. Yes, keep it\r\n": true,
+		"1. Yes, keep it":            true,
+		"1. not yet":                 false,
+		"1) not yet":                 false,
+		"1.\nnot yet":                false,
+		"1. Yes, keep it\r\n":        true,
+		"1. Yes, keep it\n\nnot yet": false,
 	} {
 		f := choiceFixture(t)
 		d := f.decision[fleetID]
 		d.Decision.Status, d.Decision.Pill = "answered", "passing"
-		d.Decision.PR = &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "green", Approve: "1"}
+		d.Decision.PR = &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "green", Approve: "1", NoteBelow: strings.Contains(answer, "\n\nnot yet")}
 		d.Decision.Answer = answer
 		f.decision[fleetID] = d
 		app := newApp(t, f)
