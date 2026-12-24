@@ -169,10 +169,10 @@ const (
   /tmp/opencode/t279c/proj                                               2 (0%)  ctrl+p commands    /tmp/opencode/t279c/proj`
 )
 
-func startOpencodeOnScreen(t *testing.T, screen, status string, args ...string) (*attemptFixture, string) {
+func startOpencodeOnScreen(t *testing.T, prefillWait time.Duration, screen, status string, args ...string) (*attemptFixture, string) {
 	t.Helper()
 	prefill, screenWait, confirm := *cli.PrefillWait, *cli.ScreenWait, *cli.SubmitConfirm
-	*cli.PrefillWait, *cli.ScreenWait, *cli.SubmitConfirm = 500*time.Millisecond, 300*time.Millisecond, 300*time.Millisecond
+	*cli.PrefillWait, *cli.ScreenWait, *cli.SubmitConfirm = prefillWait, 300*time.Millisecond, 300*time.Millisecond
 	t.Cleanup(func() { *cli.PrefillWait, *cli.ScreenWait, *cli.SubmitConfirm = prefill, screenWait, confirm })
 	fx := newAttemptFixture(t)
 	installOpencode(t, fx.h, fx.rt, nil)
@@ -198,7 +198,7 @@ func TestOpencodeUnavailableModelIsNamedNotMetWithAnEnterHint(t *testing.T) {
 		"footer truncated by the pane":           {strings.Replace(opencodeUnavailableDisplayNameScreen, "Build auto · zz (unavailable) Local Fake", "Build · gpt-5.1-codex-max-preview-2026-extra-long-name (unavailabl…", 1), nil, "gpt-5.1-codex-max-preview-2026-extra-long-name"},
 		"footer wrapped by the pane":             {strings.Replace(opencodeUnavailableDisplayNameScreen, "Build auto · zz (unavailable) Local Fake", "Build · gpt-5.1-codex-max-preview-2026-extra-long-name (unava\n  ┃  ilable) Local Fake", 1), []string{"--model", "local/long"}, "local/long"},
 	} {
-		fx, out := startOpencodeOnScreen(t, c.screen, "working", c.args...)
+		fx, out := startOpencodeOnScreen(t, 500*time.Millisecond, c.screen, "working", c.args...)
 		if !strings.Contains(out, "prompt: not submitted") || strings.Contains(out, "press Enter") || strings.Contains(out, "keys --revision") || !strings.Contains(out, "hand attempt read a1") {
 			t.Fatalf("%s: start = %q", name, out)
 		}
@@ -211,7 +211,7 @@ func TestOpencodeUnavailableModelIsNamedNotMetWithAnEnterHint(t *testing.T) {
 
 func TestOpencodeUnavailableModelAfterEnterWasSentIsNamedToo(t *testing.T) {
 	screen := strings.Replace(opencodeUnavailableDisplayNameScreen, "Fix the login bug", "When you finish, report to Hand from inside this worktree:", 1)
-	fx, out := startOpencodeOnScreen(t, screen, "idle", "--model", "local/zz")
+	fx, out := startOpencodeOnScreen(t, 30*time.Second, screen, "idle", "--model", "local/zz")
 	if !strings.Contains(out, "prompt: sent unconfirmed") || strings.Contains(out, "only if the briefing") || len(fx.rt.keysSent()) == 0 || slices.Contains(fx.rt.keysSent(), "x") {
 		t.Fatalf("start = %q, keys = %q", out, fx.rt.keysSent())
 	}
@@ -222,7 +222,7 @@ func TestOpencodeUnavailableModelAfterEnterWasSentIsNamedToo(t *testing.T) {
 
 func TestOpencodeHealthyScreenKeepsTheEnterHintWhateverTheBriefQuotes(t *testing.T) {
 	for name, screen := range map[string]string{"after the reply": opencodeHealthyScreen, "brief quoting both phrases": opencodeHealthyBriefScreen} {
-		fx, out := startOpencodeOnScreen(t, screen, "working", "--model", "local/m2")
+		fx, out := startOpencodeOnScreen(t, 500*time.Millisecond, screen, "working", "--model", "local/m2")
 		if !strings.Contains(out, "prompt: not submitted") || !strings.Contains(out, "hand attempt keys --revision N a1 enter") {
 			t.Fatalf("%s: start = %q", name, out)
 		}

@@ -117,7 +117,7 @@ func (r *runner) ownSocket() string {
 	if runtime.GOOS == "windows" && r.env.Getenv("HAND_LUVUS_SOCKET") == "" {
 		return session
 	}
-	return luvus.SocketPath(r.env.Getenv, session)
+	return luvus.SocketPath(r.absoluteEnv, session)
 }
 
 func foreignNote(socket string) string { return "terminal belongs to another luvus (" + socket + ")" }

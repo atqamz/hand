@@ -407,6 +407,11 @@ func fakeMain(args []string) int {
 	}
 	d, _ := time.ParseDuration(p["sleep"])
 	time.Sleep(d)
+	for gate := p["gate"]; gate != ""; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(gate); err == nil {
+			break
+		}
+	}
 	if log := cmp.Or(p["log"], os.Getenv(p["logenv"])); log != "" {
 		fakebin.Append(log, strings.TrimSpace(p["prefix"]+" "+strings.Join(args, " ")))
 	}
