@@ -166,14 +166,6 @@ func (a *App) storedAnswer(key string) (keptAnswer, bool) {
 	return k, true
 }
 
-func (a *App) showUnseenPick(d DecisionDetail) {
-	if d.Decision.Status != "open" || a.answerFor != answerKey(a.Fleet.ID, d.Decision.Ref) || !a.unseenPick[a.answerFor] {
-		return
-	}
-	delete(a.unseenPick, a.answerFor)
-	a.hold.change = a.now()
-}
-
 func (a *App) checkStoredPictures(key string) {
 	fleet, _, _ := strings.Cut(key, "\x00")
 	var pics []chip

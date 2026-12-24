@@ -641,7 +641,6 @@ func (a *App) SelectFleet(id string) {
 	a.hold = heldTicket{}
 	if was != "" {
 		a.hold = switchedTicket()
-		a.hold.change = a.now()
 	}
 	a.needTop, a.needClosedTop, a.needReveal, a.ackDone, a.sentNeeds = "", "", "", nil, nil
 	a.railFocus, a.railOpen, a.railSeen, a.railGhosts = "", "", nil, nil

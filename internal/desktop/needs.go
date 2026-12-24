@@ -279,7 +279,7 @@ func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
 		a.watchTyping(c)
 		if len(items) > 0 {
 			a.syncAnswer(items, a.railOpen)
-			a.showUnseenPick(a.Decision)
+			a.holdShownDecision(a.Decision)
 			if !a.settling() {
 				a.choiceKeysFor(c, items, a.railOpen)
 			}

@@ -125,6 +125,19 @@ func (a *App) fresh(t time.Time) bool {
 	return !t.IsZero() && a.now().Sub(t) < readPause
 }
 
+func (a *App) holdShownDecision(d DecisionDetail) {
+	unseen := d.Decision.Status == "open" && a.answerFor == answerKey(a.Fleet.ID, d.Decision.Ref) && a.unseenPick[a.answerFor]
+	if unseen {
+		delete(a.unseenPick, a.answerFor)
+	}
+	if a.hold.aimed == switched {
+		a.hold.aimed = a.Fleet.ID
+	} else if !unseen {
+		return
+	}
+	a.hold.change = a.now()
+}
+
 func (a *App) settling() bool {
 	return a.fresh(a.hold.change) || a.hold.typing && a.fresh(a.hold.keyed)
 }
