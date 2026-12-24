@@ -1117,6 +1117,8 @@ func (r *runner) settleSupervisor(ctx context.Context, st *state.Store, c luvus.
 	if sup.Live() {
 		to, reason, err := r.observeTerminal(ctx, c, caps, sup.Status, sup.CreatedAt, sup.Terminal)
 		switch {
+		case err != nil && terminalFault(ctx, c, err):
+			return nil
 		case err != nil:
 			return err
 		case to != "":
@@ -1358,7 +1360,11 @@ func (r *runner) deliver(ctx context.Context, st *state.Store, c luvus.Client, c
 	if sup.ServerGeneration != caps.ServerGeneration {
 		return hold(ctx, st, state.ReasonLost, "", "supervisor "+ref+" belongs to an earlier luvus server")
 	}
-	if health, err := c.Validate(ctx, terminal(sup.Terminal)); err != nil || health == "gone" {
+	health, err := c.Validate(ctx, terminal(sup.Terminal))
+	if err != nil {
+		return hold(ctx, st, state.ReasonLost, "", "supervisor "+ref+terminalUnchecked+err.Error())
+	}
+	if health == "gone" {
 		return hold(ctx, st, state.ReasonLost, "", "supervisor "+ref+" terminal is gone")
 	}
 	if sup.Session == "" && sup.Harness != "claude" && sup.Harness != "opencode" {
