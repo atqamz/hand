@@ -125,6 +125,29 @@ class DecisionModelTest {
   }
 
   @Test
+  fun theWarningOfASentAnswerOutlivesItsNeedsCardAndAPageRebuild() {
+    val answered = detailOf("answered", "yes").body.replaceFirst("{", """{"warn":"this answer approves no merge",""")
+    val board = DecisionBoard(post = { Raw(200, answered) })
+    val noNeeds =
+      """{"version":1,"fleet":{"id":"$DECISION_FLEET","name":"atlas"},"cursor":"c","data":{"agent_state":"idle",""" +
+        """"composer_hint":"","pill":"ok","line":"ok","gauge":{"text":"","level":"","pct":0},"compactions":0,""" +
+        """"needs":{"waiting":0,"more":0,"worst_count":0,"items":[]},""" +
+        """"tasks":{"active":0,"inbox":0,"done":0,"abandoned":0},"projects":1}}"""
+    val fleet = FleetModel(DECISION_FLEET, null, { _, _, _, _, _ -> Raw(200, noNeeds) }, { null }, { "12:41" })
+    val model = DecisionModel(DECISION_FLEET, "d12", board, Drafting(), onWarn = { fleet.warn("d12", it) }).loaded()
+    model.edit("yes")
+    runBlocking { model.answer() }
+    board.read = { detailOf("answered", "yes") }
+    model.loaded()
+    runBlocking { fleet.refresh() }
+    assertEquals("this answer approves no merge", model.now().message)
+    assertTrue(fleet.state.value.loaded)
+    assertEquals(mapOf("d12" to "this answer approves no merge"), fleet.state.value.warnings)
+    fleet.closeWarning("d12")
+    assertTrue(fleet.state.value.warnings.isEmpty())
+  }
+
+  @Test
   fun aWarningOnASentAnswerStaysOnTheScreen() {
     val answered = detailOf("answered", "yes").body.replaceFirst("{", """{"warn":"this answer approves no merge",""")
     val board = DecisionBoard(post = { Raw(200, answered) })

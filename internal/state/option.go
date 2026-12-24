@@ -82,5 +82,5 @@ func (d Decision) ApprovalMiss() string {
 	if o, ok := d.option(d.PR.Approve); ok {
 		would = fmt.Sprintf("the answer %q", o.Value())
 	}
-	return fmt.Sprintf("this answer approves no merge: only %s would; ask the question again", would)
+	return fmt.Sprintf("this answer approves no merge: %s would; ask the question again", would)
 }

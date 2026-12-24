@@ -177,11 +177,13 @@ class HandActivity : ComponentActivity() {
       this,
       viewModelFactory {
         initializer {
+          val owner = fleetModel(fleet)
           DecisionModel(
             fleet,
             ref,
             CoreTransport,
-            PrefsDrafts(applicationContext.getSharedPreferences("drafts", MODE_PRIVATE))
+            PrefsDrafts(applicationContext.getSharedPreferences("drafts", MODE_PRIVATE)),
+            onWarn = { owner.warn(ref, it) }
           )
         }
       }
@@ -925,6 +927,7 @@ class HandActivity : ComponentActivity() {
                   search = searchUi,
                   onStep = fleet::step,
                   onControl = onControl,
+                  onCloseWarning = fleet::closeWarning,
                   oldFiles = { OldFiles(open.orEmpty(), { fleet.select(Tab.Chat) }) { fleet.refresh() } }
                 )
               }

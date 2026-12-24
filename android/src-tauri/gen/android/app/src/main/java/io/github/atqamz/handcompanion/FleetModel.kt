@@ -71,6 +71,7 @@ data class FleetState(
   val cleared: String? = null,
   val summary: String? = null,
   val notice: Notice? = null,
+  val warnings: Map<String, String> = emptyMap(),
   val unpaired: Boolean = false,
   val band: Band? = null,
   val reachable: Boolean = true,
@@ -600,6 +601,12 @@ class FleetModel(
 
   fun dismiss(notice: Notice) =
     mutableState.update { if (it.notice === notice) it.noticed(null) else it }
+
+  fun warn(ref: String, text: String) =
+    mutableState.update { it.copy(warnings = it.warnings + (ref to text)) }
+
+  fun closeWarning(ref: String) =
+    mutableState.update { it.copy(warnings = it.warnings - ref) }
 
   fun markRead(ref: String) {
     viewModelScope.launch { acknowledgeAndExpire(ref) }

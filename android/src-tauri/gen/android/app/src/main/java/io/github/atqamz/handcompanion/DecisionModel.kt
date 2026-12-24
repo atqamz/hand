@@ -172,13 +172,15 @@ class DecisionModel(
   transport: Transport,
   private val drafts: Drafts,
   private val io: CoroutineDispatcher = Dispatchers.IO,
-  uploads: Uploads = CoreUploads
+  uploads: Uploads = CoreUploads,
+  private val onWarn: (String) -> Unit = {}
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(DecisionState(note = drafts.read(fleet, ref)))
   val state: StateFlow<DecisionState> = mutableState
 
   private val client = BoardClient(fleet, transport, io, uploads)
   private val uploadLock = Mutex()
+  private var warned: String? = null
 
   fun pick(key: String) = mutableState.update {
     if (it.detail?.decision?.multi == true) {
@@ -284,7 +286,7 @@ class DecisionModel(
       if (!open) drafts.write(fleet, ref, "")
       mutableState.update {
         if (open) it.copy(detail = detail, failed = false, unpaired = false)
-        else it.copy(detail = detail, failed = false, unpaired = false, picks = emptyList(), note = "", message = null)
+        else it.copy(detail = detail, failed = false, unpaired = false, picks = emptyList(), note = "", message = warned)
       }
     } catch (error: BoardError) {
       mutableState.update {
@@ -339,11 +341,11 @@ class DecisionModel(
           }
         }
       sentAnswer()
-      mutableState.update { it.copy(message = warn) }
+      sentWarning(warn)
     } catch (error: BoardError.AppliedUnread) {
       sentAnswer()
       load()
-      mutableState.update { it.copy(message = error.warn) }
+      sentWarning(error.warn)
     } catch (_: BoardError.Conflict) {
       load()
       mutableState.update {
@@ -358,6 +360,12 @@ class DecisionModel(
     } finally {
       mutableState.update { it.copy(sending = false) }
     }
+  }
+
+  private fun sentWarning(warn: String?) {
+    warned = warn
+    mutableState.update { it.copy(message = warn) }
+    if (!warn.isNullOrEmpty()) onWarn(warn)
   }
 
   private fun sentAnswer() {
