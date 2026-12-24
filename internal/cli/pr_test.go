@@ -20,7 +20,7 @@ d=$(dirname "$0")
 [ -e "$d/down" ] && { echo "error connecting to api.github.com" >&2; exit 1; }
 case "$1 $2" in
 "pr view") printf '{"headRefOid":"%s","state":"OPEN"}' "$(cat "$d/head")"; exit 0 ;;
-"pr checks") printf '[{"bucket":"pass"}]'; exit 0 ;;
+"pr checks") cat "$d/checks"; exit 0 ;;
 esac
 [ "$1" = api ] || exit 9
 case "$4" in
