@@ -60,6 +60,11 @@ func cmdHistorySearch(r *runner, args []string) error {
 		return err
 	}
 	defer st.Close()
+	if q.TaskID != 0 {
+		if err := st.NamedTask(context.Background(), q.TaskID); err != nil {
+			return err
+		}
+	}
 	res, err := st.SearchHistory(context.Background(), q)
 	if err != nil {
 		return err

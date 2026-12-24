@@ -595,6 +595,11 @@ func (s *Store) Attempts(ctx context.Context, taskID int64, limit int) ([]Attemp
 }
 
 func (s *Store) AttemptsByStatus(ctx context.Context, taskID int64, statuses []string, limit int) ([]Attempt, error) {
+	if taskID != 0 {
+		if err := s.NamedTask(ctx, taskID); err != nil {
+			return nil, err
+		}
+	}
 	return s.attempts(ctx, taskID, statuses, limit)
 }
 

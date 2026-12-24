@@ -125,7 +125,11 @@ func cmdDecisionAnswer(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	return r.print(decisionDoc(d))
+	doc := decisionDoc(d)
+	if miss := d.ApprovalMiss(); miss != "" {
+		doc.Field("warn", miss)
+	}
+	return r.print(doc)
 }
 
 func cmdDecisionWithdraw(r *runner, args []string) error {
@@ -203,7 +207,7 @@ func cmdDecisionList(r *runner, args []string) error {
 			rows = append(rows, []string{state.DecisionRef(d.ID), state.TaskRef(d.TaskID), d.Status, d.Question})
 		}
 		doc.Rows("decisions", []string{"id", "task", "status", "question"}, rows)
-		doc.Help("Read an answer: `hand decision show dN`")
+		doc.Help(append(moreHint(len(rows), *limit), "Read an answer: `hand decision show dN`")...)
 		return r.print(&doc)
 	}
 	ds, err := st.OpenDecisions(context.Background(), 0, *limit)
@@ -211,7 +215,7 @@ func cmdDecisionList(r *runner, args []string) error {
 		return err
 	}
 	doc.Rows("decisions", []string{"id", "task", "question"}, decisionRows(ds))
-	doc.Help("Answered and withdrawn ones: `hand decision list --all`")
+	doc.Help(append(moreHint(len(ds), *limit), "Answered and withdrawn ones: `hand decision list --all`")...)
 	return r.print(&doc)
 }
 

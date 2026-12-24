@@ -1005,9 +1005,9 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 			b.apiFail(w, http.StatusForbidden, "forbidden", "a paired Companion cannot choose Always for this secret; choose it in the Hand window on the host or in a terminal there")
 			return
 		}
-		_, err = b.st.AnswerSecret(ctx, id, answer, actor(ctx, "operator (desktop)"), grant)
+		d, err = b.st.AnswerSecret(ctx, id, answer, actor(ctx, "operator (desktop)"), grant)
 	} else {
-		_, err = b.st.Answer(ctx, id, answer, actor(ctx, "operator (desktop)"))
+		d, err = b.st.Answer(ctx, id, answer, actor(ctx, "operator (desktop)"))
 	}
 	if err != nil {
 		b.apiFailErr(w, err)
@@ -1017,7 +1017,8 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 	if ref, running := b.supRef(ctx); running {
 		receipt = state.DecisionRef(id) + " answered · " + ref + " reads it now"
 	}
-	b.apiMutationOK(w, f, ctx, apiReply{receipt: receipt}, apiAnswerUnread, func() (any, error) { return b.apiDecisionData(ctx, id) })
+	reply := apiReply{receipt: receipt}.and(d.ApprovalMiss())
+	b.apiMutationOK(w, f, ctx, reply, apiAnswerUnread, func() (any, error) { return b.apiDecisionData(ctx, id) })
 }
 
 func (b *Board) apiPair(w http.ResponseWriter, r *http.Request) {

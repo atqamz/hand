@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,6 +125,21 @@ private fun Tabs(state: FleetState, onTab: (Tab) -> Unit) {
 }
 
 @Composable
+private fun Warning(text: String, onClose: () -> Unit) {
+  Row(
+    Modifier.fillMaxWidth().background(LocalHand.current.fill(Tone.Neutral)).padding(start = 16.dp, end = 4.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      text,
+      Modifier.weight(1f).padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+      style = type.bodyMedium
+    )
+    TextButton(onClose) { Text("Close") }
+  }
+}
+
+@Composable
 internal fun Loading() {
   Column(
     Modifier.fillMaxSize().padding(32.dp),
@@ -155,6 +171,7 @@ fun FleetScreen(
   onStep: (Int) -> Unit = {},
   onControl: (HeadControl) -> Unit = {},
   oldFiles: (@Composable () -> Unit)? = null,
+  onCloseWarning: (String) -> Unit = {},
   chat: @Composable () -> Unit,
   choice: @Composable (String) -> Unit
 ) {
@@ -189,6 +206,7 @@ fun FleetScreen(
         Body.Chat -> chat()
       }
     }
+    state.warnings.forEach { (ref, text) -> Warning("$ref: $text") { onCloseWarning(ref) } }
     state.notice?.let {
       Text(
         it.text,

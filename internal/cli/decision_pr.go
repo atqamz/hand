@@ -15,8 +15,6 @@ type holdError struct{ msg string }
 
 func (e holdError) Error() string { return e.msg }
 
-var answerKey = regexp.MustCompile(`^\s*([0-9]+|[A-Z])[.)]\s`)
-
 func (r *runner) approval(ctx context.Context, st *state.Store, rawURL, approve, question string, override bool) (state.PRApproval, error) {
 	if rawURL == "" || approve == "" {
 		return state.PRApproval{}, usageError{"--pr and --approve-option go together"}
@@ -115,10 +113,10 @@ func approves(d state.Decision) error {
 	case d.Status != state.DecisionAnswered:
 		return hold("%s was %s, not answered", id, d.Status)
 	}
-	if m := answerKey.FindStringSubmatch(d.Answer); m == nil {
+	if key := d.ChosenKey(); key == "" {
 		return hold("%s answer does not choose option %s", id, d.PR.Approve)
-	} else if m[1] != d.PR.Approve {
-		return hold("%s chose option %s, the approving option is %s", id, m[1], d.PR.Approve)
+	} else if key != d.PR.Approve {
+		return hold("%s chose option %s, the approving option is %s", id, key, d.PR.Approve)
 	}
 	return nil
 }

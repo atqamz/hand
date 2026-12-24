@@ -34,6 +34,14 @@ private fun countdown(left: String) =
 
 private val noLongerPaired = FleetState(name = "atlas", loaded = true, tab = Tab.Needs, unpaired = true)
 
+private val answerWarned =
+  FleetState(
+    name = "atlas",
+    loaded = true,
+    tab = Tab.Needs,
+    warnings = mapOf("d12" to "this answer approves no merge: the answer \"1. Merge\" would; ask the question again")
+  )
+
 class StatesScreenTest {
   @get:Rule
   val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 1400))
@@ -50,6 +58,10 @@ class StatesScreenTest {
   @Test fun countdownLongestLight() = fleet(false, countdown("999:00"))
 
   @Test fun countdownLongestDark() = fleet(true, countdown("999:00"))
+
+  @Test fun answerWarningLight() = fleet(false, answerWarned)
+
+  @Test fun answerWarningDark() = fleet(true, answerWarned)
 
   @Test fun fleetNoLongerPairedLight() = fleet(false, noLongerPaired)
 

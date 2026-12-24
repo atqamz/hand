@@ -301,6 +301,19 @@ func TestTaskAttachCopiesAnExternalFileIntoTheInbox(t *testing.T) {
 	}
 }
 
+func TestARefusedTaskAttachRemovesOnlyTheCopiesItMade(t *testing.T) {
+	t.Parallel()
+	h := attachFixture(t)
+	before := inboxNames(t, h)
+	_, errOut, code := h.run("task", "attach", "t1", externalFile(t, "a.txt", []byte("a")), attachedPNG, filepath.Join(t.TempDir(), "missing.txt"))
+	if code != 3 || !strings.Contains(errOut, "does not exist") {
+		t.Fatalf("attach code=%d stderr=%q", code, errOut)
+	}
+	if got := inboxNames(t, h); !slices.Equal(got, before) {
+		t.Fatalf("inbox = %q, want %q", got, before)
+	}
+}
+
 func TestTaskAttachCopiesFromTheReportsFolderButNotFromTheRestOfTheFleetFolder(t *testing.T) {
 	t.Parallel()
 	h := attachFixture(t)

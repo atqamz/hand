@@ -110,12 +110,23 @@ func TestTaskDoneNotesATaskWithNoReport(t *testing.T) {
 	h.ok("task", "add", "hand", "Paperwork")
 	h.ok("task", "start", "t1")
 	out := h.ok("task", "done", "t1")
-	if !strings.Contains(out, "status: done") || !strings.Contains(out, "note: t1 has no report; `hand report add --task t1 --status done --file -` adds one") {
+	if !strings.Contains(out, "status: done") || !strings.Contains(out, "note: t1 has no report; `hand task deliver t1 PATH_OR_URL` records") {
 		t.Fatalf("task done = %q", out)
 	}
+	h.ok("task", "deliver", "t1", "https://example.com/minutes")
 	h.ok("task", "add", "hand", "Abandoned")
 	if out := h.ok("task", "abandon", "t2"); strings.Contains(out, "note:") {
 		t.Fatalf("abandon prints a note: %q", out)
+	}
+}
+
+func TestAListOfATaskThatDoesNotExistIsAnError(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	for _, args := range [][]string{{"report", "list"}, {"attempt", "list"}, {"history", "search", "login"}} {
+		if _, errOut, code := h.run(append(args, "--task", "t9")...); code != 2 || !strings.Contains(errOut, "task t9 does not exist") {
+			t.Fatalf("%v: code=%d stderr=%q", args, code, errOut)
+		}
 	}
 }
 

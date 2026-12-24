@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,11 +71,16 @@ func cmdWait(r *runner, args []string) error {
 		defer cancel()
 	}
 	query := context.WithoutCancel(ctx)
+	last, err := st.LastEventSeq(query)
+	if err != nil {
+		return err
+	}
 	cursor := *after
+	if cursor > last {
+		return fmt.Errorf("%w: --after %d is not a cursor of this fleet (last %d); run `hand orient`", state.ErrInvalid, cursor, last)
+	}
 	if cursor < 0 {
-		if cursor, err = st.LastEventSeq(query); err != nil {
-			return err
-		}
+		cursor = last
 	}
 	for {
 		events, err := wakeEvents(query, st, cursor)

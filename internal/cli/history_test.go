@@ -119,6 +119,7 @@ func TestHistorySearchFiltersBySinceAndTask(t *testing.T) {
 	s.input(2, "2026-09-25T10:00:00Z", "amber new")
 	s.report(3, 7, "2026-09-25T11:00:00Z", "amber seven")
 	s.report(4, 8, "2026-09-25T12:00:00Z", "amber eight")
+	s.exec(`INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (7, 'p', 'seventh', '', 'inbox', '2026-09-25T09:00:00Z', '2026-09-25T09:00:00Z')`)
 	if out := h.ok("history", "search", "amber", "--since", "3d"); !strings.Contains(out, "total: 3\n") || strings.Contains(out, "i1,") {
 		t.Fatalf("since 3d = %q", out)
 	}
