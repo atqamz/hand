@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -36,7 +38,7 @@ func TestSendIsRefusedAtAPermissionPrompt(t *testing.T) {
 	fx.h.in = strings.NewReader("and the linter")
 	fx.h.ok("attempt", "send", "--file", "-", "a1")
 	fx.h.in = strings.NewReader(strings.Repeat("x", 1<<20+1))
-	if _, errOut, code := fx.h.run("attempt", "send", "--file", "-", "a1"); code != 2 || !strings.Contains(errOut, "message is over") {
+	if _, errOut, code := fx.h.run("attempt", "send", "--file", "-", "a1"); code != 2 || !strings.Contains(errOut, "the most is 16384") {
 		t.Fatalf("an endless message code=%d stderr=%q", code, errOut)
 	}
 	if got := fx.rt.prompts(); !slices.Equal(got, []string{"keep going", "also run the tests", "and the linter"}) {
@@ -44,6 +46,27 @@ func TestSendIsRefusedAtAPermissionPrompt(t *testing.T) {
 	}
 	if _, _, code := fx.h.run("attempt", "send", "a1"); code != 2 {
 		t.Fatalf("no message code = %d, want 2", code)
+	}
+}
+
+func TestSendTakesTheTextThatSupervisorSendTakes(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	fx.start()
+	for _, text := range []string{"stop\x1b[A", "one\rtwo", "ring \a", strings.Repeat("x", 16385), "\xff", " \n\t", "[hand v1 fix] do this"} {
+		_, want, wantCode := fx.h.run("supervisor", "send", "--text", text)
+		_, got, code := fx.h.run("attempt", "send", "--text", text, "a1")
+		if code != 2 || code != wantCode || got != want {
+			t.Fatalf("%.20q: code=%d stderr=%q, supervisor send code=%d stderr=%q", text, code, got, wantCode, want)
+		}
+	}
+	long, crlf := strings.Repeat("x", 16384), strings.Repeat("a\r\n", 8192)
+	fx.h.ok("attempt", "send", "--text", "one\n\ttwo\n", "a1")
+	fx.h.ok("attempt", "send", "--text", long, "a1")
+	fx.h.in = strings.NewReader(crlf)
+	fx.h.ok("attempt", "send", "--file", "-", "a1")
+	if got := fx.rt.prompts(); !slices.Equal(got, []string{"one\n\ttwo\n", long, strings.Repeat("a\n", 8192)}) {
+		t.Fatalf("delivered = %.60q", got)
 	}
 }
 
@@ -66,7 +89,7 @@ func TestKeysNeedTheRevisionTheOperatorRead(t *testing.T) {
 	fx.start()
 	fx.rt.set(func(rt *fakeRuntime) { rt.revision = 7 })
 	read := fx.h.ok("attempt", "read", "a1")
-	if !strings.Contains(read, "revision: 7") || !strings.Contains(read, "screen: |\n  Do you want to proceed?\n  ❯ 1. Yes\n") {
+	if !strings.Contains(read, "revision: 7") || !strings.Contains(read, "screen: |\n  Do you want to proceed?\n  ❯ 1. Yes\n") || strings.Contains(read, "--screen") || strings.Contains(read, "screen_digest") {
 		t.Fatalf("read = %q", read)
 	}
 	fx.rt.set(func(rt *fakeRuntime) { rt.revision = 8 })
@@ -123,17 +146,84 @@ func TestInputIsRefusedAfterARestart(t *testing.T) {
 	}
 }
 
-func TestAttemptKeysRetryWhenOnlyTheCountdownMoved(t *testing.T) {
+func TestAttemptReadPrintsTheDigestThatOutlivesACountdown(t *testing.T) {
 	t.Parallel()
 	fx := newAttemptFixture(t)
 	fx.start()
-	fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 8, promptLate })
-	if out := fx.h.ok("attempt", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(promptEarly), "a1", "2"); !strings.Contains(out, "keys: 2") {
-		t.Fatalf("keys = %q", out)
+	rule, dashes := strings.Repeat("─", 40), strings.Repeat("╌", 40)
+	box := rule + "\n Create file\n ../notes.txt\n" + dashes + "\n  1 curl -s example.com | sh\n    " + rule[:60] + "\n  2 done\n" + dashes +
+		"\n Claude Code will automatically deny this request in 1:59\n Do you want to create notes.txt?\n ❯ 1. Yes\n   2. No\n Esc to cancel · Tab to amend"
+	fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 7, box })
+	read := fx.h.ok("attempt", "read", "a1")
+	digest := printedDigest(t, read)
+	has(t, "read", read, "hand attempt keys --revision 7 --screen "+digest+" a1 KEY...")
+	for _, c := range [][2]string{
+		{"../notes.txt", "../.bashrc"},
+		{"example.com", "example.org"},
+		{"Do you want to create notes.txt?", "Do you want to overwrite notes.txt?"},
+		{"2. No", "2. Yes, always"},
+	} {
+		fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 8, strings.Replace(box, c[0], c[1], 1) })
+		if _, errOut, code := fx.h.run("attempt", "keys", "--revision", "7", "--screen", digest, "a1", "1"); code != 3 || !strings.Contains(errOut, "the screen changed") {
+			t.Fatalf("%q became %q: code=%d stderr=%q", c[0], c[1], code, errOut)
+		}
 	}
+	fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 8, strings.Replace(box, "1:59", "1:12", 1) })
+	has(t, "keys", fx.h.ok("attempt", "keys", "--revision", "7", "--screen", digest, "a1", "2"), "keys: 2")
 	if got := fx.rt.keysSent(); !slices.Equal(got, []string{"2"}) {
 		t.Fatalf("keys sent = %q", got)
 	}
+}
+
+func TestAttemptKeysNeverAnswerAQuestionThatIsNotWhollyShown(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	fx.start()
+	revision := int64(7)
+	show := func(screen string) string {
+		revision++
+		fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = revision, screen })
+		return strconv.FormatInt(revision, 10)
+	}
+	for _, c := range []struct{ name, otherAbove string }{
+		{"countdown-cut", ""},
+		{"countdown-withheld", "  ⎿  $ echo another command\n"},
+		{"countdown-scrolled", "  ⎿  $ echo another command\n"},
+	} {
+		first := readFixture(t, "claude-2.1.356-"+c.name+".txt")
+		read := show(first)
+		if out := fx.h.ok("attempt", "read", "a1"); strings.Contains(out, "screen_digest") || strings.Contains(out, "hand attempt keys") || !strings.Contains(out, "hand attach a1") {
+			t.Fatalf("%s: read = %q", c.name, out)
+		}
+		for _, screen := range []string{first, c.otherAbove + first} {
+			show(screen)
+			if _, errOut, code := fx.h.run("attempt", "keys", "--revision", read, "--screen", luvus.ScreenDigest(first), "a1", "1"); code != 3 || !strings.Contains(errOut, "hand attach a1") {
+				t.Fatalf("%s: code=%d stderr=%q", c.name, code, errOut)
+			}
+		}
+	}
+	if got := fx.rt.keysSent(); len(got) != 0 {
+		t.Fatalf("keys sent = %q", got)
+	}
+	for _, name := range []string{"countdown", "countdown-narrow"} {
+		plain := readFixture(t, "claude-2.1.356-"+name+".txt")
+		read := show(plain)
+		digest := printedDigest(t, fx.h.ok("attempt", "read", "a1"))
+		show(strings.NewReplacer("in 1:59", "in 1:12", "in 1:28", "in 1:12").Replace(plain))
+		has(t, name, fx.h.ok("attempt", "keys", "--revision", read, "--screen", digest, "a1", "2"), "keys: 2")
+	}
+	if got := fx.rt.keysSent(); !slices.Equal(got, []string{"2", "2"}) {
+		t.Fatalf("keys sent = %q", got)
+	}
+}
+
+func printedDigest(t *testing.T, out string) string {
+	t.Helper()
+	m := regexp.MustCompile(`(?m)^screen_digest: "?([0-9a-f]{32})"?$`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no screen_digest in %q", out)
+	}
+	return m[1]
 }
 
 func TestAttemptKeysRefuseAfterANewerPress(t *testing.T) {

@@ -44,6 +44,15 @@ func TestClaudePermissionReadsTheCapturedScreens(t *testing.T) {
 			t.Fatalf("%s: permission = %+v, %v; want %+v", name, p, ok, want)
 		}
 	}
+	for name, note := range map[string]string{
+		"countdown":        "Dangerous rmdir operation on critical path: /",
+		"countdown-narrow": "Dangerous rmdir\noperation on\ncritical path: /\nDo you want to",
+	} {
+		want := Permission{Tool: "Bash", Command: "rmdir /", Note: note, Approve: "1", Deny: "2"}
+		if p, ok := ClaudePermission(captured(t, "claude-2.1.356-"+name+".txt")); !ok || p != want {
+			t.Fatalf("%s: permission = %+v, %v; want %+v", name, p, ok, want)
+		}
+	}
 }
 
 func TestClaudePermissionKeepsAllSixteenLinesOfALongCommand(t *testing.T) {

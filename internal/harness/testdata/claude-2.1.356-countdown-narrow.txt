@@ -1,0 +1,38 @@
+▝▜██████▀  API Usage
+ ▝▝   ▝▝   Billing
+           /tmp/repo
+
+
+❯ GO
+
+  Removing the build
+  output
+  ⎿  $ rmdir /
+
+────────────────────
+ Bash command
+ Remove the build
+ output
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ rmdir /
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Dangerous rmdir
+ operation on
+ critical path: /
+ ⚠ Claude Code will
+ automatically
+ block this request
+ in 1:28, to avoid
+ holding up an
+ unattended session
+
+
+ Do you want to
+ proceed?
+ ❯ 1. Yes
+   2. No
+
+ tab to amend · esc
+ to cancel

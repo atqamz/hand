@@ -55,7 +55,6 @@ type prompt struct {
 
 var (
 	numbered = regexp.MustCompile(`^(?:[❯›]\s*)?([1-9])\.\s+(.+?)$`)
-	autoDeny = regexp.MustCompile(`deny this request in (\d+:\d{2})`)
 	boxRule  = regexp.MustCompile(`^\s*(?:[─━]{10,}\s*|╭.*)$`)
 	boxEdge  = regexp.MustCompile(`^[\s│┃]+|[\s│┃]+$`)
 	hintLine = regexp.MustCompile(`(?i)\besc to\b|\benter to\b|\btab to\b`)
@@ -72,16 +71,16 @@ func blockedPrompt(screen string) prompt {
 		}
 	}
 	var p prompt
-	var clean []string
+	var box, clean []string
 	for _, l := range lines {
 		t := boxEdge.ReplaceAllString(l, "")
-		if m := autoDeny.FindStringSubmatch(t); m != nil {
-			p.Deadline = m[1]
-			continue
-		}
-		if t != "" && !hintLine.MatchString(t) {
+		box = append(box, t)
+		if t != "" && !hintLine.MatchString(t) && !luvus.Countdown.MatchString(t) {
 			clean = append(clean, t)
 		}
+	}
+	if m := luvus.Countdown.FindAllStringSubmatch(strings.Join(box, "\n"), -1); m != nil {
+		p.Deadline = m[len(m)-1][2]
 	}
 	end := -1
 	for i := len(clean) - 1; i >= 0 && end < 0; i-- {
