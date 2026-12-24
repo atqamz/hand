@@ -1,7 +1,14 @@
 package io.github.atqamz.handcompanion
 
+import android.view.View
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import java.util.TimeZone
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -90,7 +97,14 @@ class TaskSearchScreenTest {
 
   @Test fun idleDark() = shot(true, TaskSearchState(supported = true, projects = listOf("hand", "api")))
 
-  @Test fun oneProjectLight() = shot(false, TaskSearchState(supported = true, projects = listOf("hand")))
+  private fun sheet(dark: Boolean, search: TaskSearchState) =
+    paparazzi.snapshot { HandTheme(dark) { TaskFilterPanel(TaskSearchUi(search), {}, {}, {}, {}) } }
+
+  @Test fun oneProjectLight() = sheet(false, TaskSearchState(supported = true, projects = listOf("hand")))
+
+  @Test fun sheetLight() = sheet(false, base)
+
+  @Test fun sheetDark() = sheet(true, base)
 
   @Test fun undecidedLight() = shot(false, TaskSearchState(supported = null))
 
@@ -123,4 +137,130 @@ class TaskSearchScreenTest {
 
   @Test
   fun staleDark() = shot(true, base.copy(result = results, stale = "The Board could not be reached."))
+}
+
+private class Asked {
+  var searches = 0
+  var clears = 0
+  var shows = 0
+  var closes = 0
+  val picks = mutableListOf<String>()
+  val days = mutableListOf<TaskDay>()
+
+  fun ui(state: TaskSearchState) =
+    TaskSearchUi(
+      state,
+      onStatus = { picks += "status=$it" },
+      onProject = { picks += "project=$it" },
+      onSince = { picks += "since=$it" },
+      onUntil = { picks += "until=$it" },
+      onSearch = { searches++ },
+      onClear = { clears++ }
+    )
+}
+
+class TaskFilterTest {
+  private val frames = Frames()
+
+  @get:Rule
+  val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, snapshotHandler = frames)
+
+  private fun drawn(content: @Composable () -> Unit, act: Taps.() -> Unit) {
+    lateinit var view: View
+    var drawn = false
+    frames.onFrame = {
+      Taps(view).act()
+      drawn = true
+    }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        content()
+      }
+    }
+    assertTrue(drawn)
+  }
+
+  private fun tasksTab(ui: TaskSearchUi, act: Taps.() -> Unit) =
+    drawn({ FleetScreen("f000000000003", fleet, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, search = ui, chat = {}) {} }, act)
+
+  @Test
+  fun theTasksComeFirstAndTheFiltersWaitBehindOneButton() {
+    val asked = Asked()
+    tasksTab(asked.ui(TaskSearchState(supported = true, projects = listOf("hand", "api")))) {
+      val names = labels()
+      listOf("Status", "Since", "Until", "Project", "Clear").forEach { assertFalse(it, it in names) }
+      assertTrue(rect("Rename the session cookie").top < rect("Needs").top / 3)
+      listOf("Search", "Filters").forEach { assertTrue(it, size(it).second >= 48f) }
+    }
+  }
+
+  @Test
+  fun anAppliedFilterIsOneLineWithClear() {
+    val asked = Asked()
+    tasksTab(asked.ui(base.copy(result = results))) {
+      assertTrue("4 tasks · “fix” · Every status · hand · 1 Nov 2026 – 24 Nov 2026" in labels())
+      assertTrue(size("Clear").second >= 48f)
+      tap("Clear")
+    }
+    assertEquals(1, asked.clears)
+  }
+
+  @Test
+  fun theSearchKeyAndTheSearchIconBothSearch() {
+    val asked = Asked()
+    tasksTab(asked.ui(TaskSearchState(supported = true, form = TaskSearchForm(q = "fix")))) {
+      search()
+      tap("Search")
+    }
+    assertEquals(2, asked.searches)
+  }
+
+  @Test
+  fun theSheetPicksEveryFilterAndSendsOnlyOnShowTasks() {
+    val asked = Asked()
+    drawn({
+      TaskFilterPanel(asked.ui(base), { asked.closes++ }, { asked.shows++ }, { asked.clears++ }) { asked.days += it }
+    }) {
+      assertEquals(emptyList<String>(), undersized())
+      listOf("Default", "Done and abandoned", "Every status", "Done", "Abandoned", "Active", "Inbox", "All projects", "hand", "api")
+        .forEach { assertTrue(it, size(it).second >= 48f) }
+      tap("Done and abandoned")
+      tap("api")
+      tap("From 1 Nov 2026")
+      tap("To 24 Nov 2026")
+      assertEquals(0, asked.shows)
+      tap("Show tasks")
+      tap("Clear")
+      tap("Close")
+    }
+    assertEquals(listOf("status=finished", "project=api"), asked.picks)
+    assertEquals(listOf(TaskDay.Since, TaskDay.Until), asked.days)
+    assertEquals(listOf(1, 1, 1), listOf(asked.shows, asked.clears, asked.closes))
+  }
+
+  @Test
+  fun closingTheSheetDropsPicksThatWereNeverSent() {
+    val asked = Asked()
+    asked.ui(base.copy(form = TaskSearchForm(status = "done", since = "2026-11-09"))).dropPicks()
+    assertEquals(listOf("status=all", "project=hand", "since=2026-11-01", "until=2026-11-24"), asked.picks)
+    asked.picks.clear()
+    asked.ui(TaskSearchState(supported = true, form = TaskSearchForm(status = "done"))).dropPicks()
+    assertEquals(listOf("status=", "project=", "since=", "until="), asked.picks)
+  }
+
+  @Test
+  fun aPickedDayIsTheSameDayEastAndWestOfUtc() {
+    val zone = TimeZone.getDefault()
+    try {
+      listOf("Pacific/Auckland", "America/Los_Angeles").forEach {
+        TimeZone.setDefault(TimeZone.getTimeZone(it))
+        assertEquals("2026-11-01", dayValue(1_793_491_200_000))
+        assertEquals(1_793_491_200_000, dayMillis("2026-11-01"))
+        assertEquals("1 Nov 2026", dayLabel("2026-11-01"))
+      }
+    } finally {
+      TimeZone.setDefault(zone)
+    }
+  }
 }
