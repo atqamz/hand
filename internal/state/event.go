@@ -347,7 +347,7 @@ func (s *Store) NewestEventsAfter(ctx context.Context, after int64, first []stri
 		return nil, 0, 0, fmt.Errorf("%w: limit must be at least 1", ErrInvalid)
 	}
 	quiet := noWakeRules()
-	in := `(kind IN (` + strings.TrimSuffix(strings.Repeat("?,", len(first)), ",") + `) AND (kind != 'attempt.reported' OR rule NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(quiet)), ",") + `)))`
+	in := `(kind IN (` + strings.TrimSuffix(strings.Repeat("?,", len(first)), ",") + `) AND rule != '` + RuleReminded + `' AND (kind != 'attempt.reported' OR rule NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(quiet)), ",") + `)))`
 	args := []any{after}
 	for _, k := range first {
 		args = append(args, k)

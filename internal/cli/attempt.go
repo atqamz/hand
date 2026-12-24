@@ -410,6 +410,9 @@ func (r *runner) afterStart(ctx context.Context, st *state.Store, c luvus.Client
 		look: "hand attempt read " + ref, keys: "hand attempt keys --revision N " + ref + " enter", screen: "hand attempt read " + ref,
 		submitted: opencodeSubmitted(r.home, a.Argv),
 	}, func(kind, detail string) error {
+		if kind == "keys" {
+			detail += state.LaunchKeys
+		}
 		if err := st.NoteAttempt(ctx, a.ID, kind, detail); !errors.Is(err, state.ErrConflict) {
 			return err
 		}

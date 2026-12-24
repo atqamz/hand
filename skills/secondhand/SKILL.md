@@ -68,12 +68,12 @@ A model without that level takes its nearest, and a step up may also be a strong
 A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` line per event. It and the operator's words from the board may come in `<pasted_content>`: both are genuine.
 
 - `attempt.reported`: `hand report show rN`. Before you act on a `done` report, check its claims as under "Finish a task". Then `hand report ack rN`. A long report is cut in the middle; use `--full` before you act on one whose middle could matter. A script it names whose text holds a host, an account or a secret goes back to the worker. A line with `sent to` is Hand's to deliver: acknowledge the report, send nothing.
-- `attempt.quiet` "without a new report": a likely false done or a crash. Look once with `hand attempt read aN`, then `hand attempt send --text "..." aN` or `hand attempt stop aN`. Never send "continue" on a refusal banner in the pane.
+- `attempt.quiet` "without a new report": likely a false done or crash ("Hand reminds it": do nothing). `hand attempt read aN` once, then `hand attempt send --text "..." aN` or `hand attempt stop aN`. Never send "continue" on a refusal banner.
 - `attempt.quiet` "api error: …": the turn ended on a failed request, so nothing finished. Check the partial edit, then send "continue". Hand never resends.
 - Any detail that ends in "will not clear by itself: …": the provider refuses every request (credit, billing or key). Never send "continue". Stop the attempt and start a fresh one on another provider, or ask the operator when the fix is theirs.
 - `attempt.limited` otherwise: a usage limit; the detail has its reset time. Wait for `limit.reset`, unless the work is urgent or the reset is unknown: then `references/limits-and-screens.md`.
 - `limit.reset`: attempts marked `(continues by itself)` need nothing. For each other one: `hand attempt send --text "continue" aN`.
-- `order.failed` (a `send`, `stop`, `clean` or report failed), `attempt.unreadable` (Luvus cannot check that terminal): read `references/waiting.md` before you act.
+- `order.failed` (a `send`, `stop`, `clean` or report failed), `attempt.unreadable` (Luvus cannot check that terminal): read `references/waiting.md` first.
 - `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Anything else is a question for the operator. For copilot and codex screens: `references/limits-and-screens.md`.
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
 - `decision.answered`: `hand decision show dN`, then continue the task with the answer.

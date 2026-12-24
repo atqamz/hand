@@ -41,6 +41,7 @@ type fakeRuntime struct {
 	creates      []createCall
 	env          []string
 	status       string
+	paneStatus   map[string]string
 	hint         string
 	ready        bool
 	revision     int64
@@ -298,7 +299,11 @@ func (rt *fakeRuntime) explain(params json.RawMessage) (any, error) {
 	if rt.explainFail != "" {
 		return nil, fakeuhp.Fail{Code: rt.explainFail, Message: "explain failed"}
 	}
-	out := map[string]any{"pane": p.Pane, "agent": "claude", "status": rt.status, "state_evidence": map[string]any{"blocked_hint": rt.hint}}
+	status := rt.status
+	if s, ok := rt.paneStatus[p.Pane]; ok {
+		status = s
+	}
+	out := map[string]any{"pane": p.Pane, "agent": "claude", "status": status, "state_evidence": map[string]any{"blocked_hint": rt.hint}}
 	if id, ok := rt.sessions[p.Pane]; ok {
 		out["session"] = map[string]any{"agent": "claude", "id": id}
 	}
