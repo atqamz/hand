@@ -73,6 +73,9 @@ func mcpServerMain(args []string) int {
 			return 1
 		}
 	}
+	if d, err := time.ParseDuration(p["slow"]); err == nil {
+		time.Sleep(d)
+	}
 	if p["die"] != "" {
 		fmt.Fprintln(os.Stderr, "boom: cannot start", p["die"])
 		return 1
@@ -495,6 +498,7 @@ func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
 
 func TestMCPSharedServiceStopsWhenIdleAndNotBeforeItsLastWorkerEnds(t *testing.T) {
 	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"600ms"}`)
+	*cli.MCPReadyWait = 30 * time.Second
 	if out, errOut, code := fx.start("t1"); code != 0 {
 		t.Fatalf("start = %d %s %s", code, out, errOut)
 	}
@@ -517,6 +521,37 @@ func TestMCPSharedServiceStopsWhenIdleAndNotBeforeItsLastWorkerEnds(t *testing.T
 	}
 	if got := portOf(t, filepath.Join(fx.h.home, "mcp-run", "browser.port")); got != port || len(fx.starts()) != 2 {
 		t.Fatalf("port %d then %d, starts %q: the port must stay while it is free", port, got, fx.starts())
+	}
+}
+
+func TestMCPSharedServiceDoesNotStopForIdlenessWhileAStartIsUnderWay(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"600ms"}`)
+	*cli.MCPReadyWait = 30 * time.Second
+	slow := fakebin.Install(t, t.TempDir(), "mcpserver", "mcpserver", map[string]string{"log": filepath.Join(t.TempDir(), "slow.log"), "slow": "1500ms"})
+	body := fmt.Sprintf(`{"mcpServers":{"slow":{"command":%q}},"hand":{"shared":{"slow":{%s,"idle":"600ms"}}}}`, slow, mcpHandArgs)
+	set, err := os.ReadFile(fx.set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var both, extra map[string]any
+	if err := json.Unmarshal(set, &both); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(body), &extra); err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(both["mcpServers"].(map[string]any), extra["mcpServers"].(map[string]any))
+	maps.Copy(both["hand"].(map[string]any)["shared"].(map[string]any), extra["hand"].(map[string]any)["shared"].(map[string]any))
+	if set, err = json.Marshal(both); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, fx.h.home, map[string]string{"mcp/web.json": string(set)})
+	t.Cleanup(func() { fx.h.run("mcp", "stop", "slow") })
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("a server that answers after its idle time: start = %d %s %s", code, out, errOut)
+	}
+	if status := fx.h.ok("mcp", "status"); !strings.Contains(status, "browser,up,") || !strings.Contains(status, "slow,up,") {
+		t.Fatalf("a server stopped before the worker's row named it: %s", status)
 	}
 }
 

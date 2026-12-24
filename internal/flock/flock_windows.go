@@ -23,3 +23,7 @@ func Lock(f *os.File, wait bool) (bool, error) {
 	}
 	return err == nil, err
 }
+
+func Share(f *os.File) error {
+	return windows.LockFileEx(windows.Handle(f.Fd()), 0, 0, 1, 0, new(windows.Overlapped))
+}
