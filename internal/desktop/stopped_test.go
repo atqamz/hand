@@ -129,15 +129,17 @@ func TestAStoppedBoardIsNeverAllClear(t *testing.T) {
 			answer()
 			f.fail = nil
 			app.Retry()
-			settle(t, posted)
-			tt.Frame()
+			allClear := func() bool {
+				tt.Frame()
+				return tt.HasText("All clear")
+			}
+			pumpUntil(t, posted, allClear)
 			mustText(t, tt, "All clear")
 			f.statusErr = errStopped
-			for range 2 {
+			pumpUntil(t, posted, func() bool {
 				clock.Advance(desktop.FocusedRefresh)
-				settle(t, posted)
-			}
-			tt.Frame()
+				return !allClear()
+			})
 			mustNotText(t, tt, "All clear")
 		})
 	}
@@ -311,23 +313,27 @@ func stoppedScene(t *testing.T, name string, fail error, act func(*desktop.App),
 }
 
 func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
-	const message = "Message the supervisor"
+	const message, search = "Message the supervisor", "Search tasks"
 	for _, tc := range []struct {
 		name  string
 		width int
 		field string
+		page  string
 	}{
-		{"ticket note, wide", 1100, "Note"},
-		{"ticket note, narrow", 400, "Note"},
-		{"chat message, wide", 1100, message},
-		{"chat message, narrow", 400, message},
+		{"ticket note, wide", 1100, "Note", ""},
+		{"ticket note, narrow", 400, "Note", ""},
+		{"decision page note", 1100, "Note", "d1"},
+		{"chat message, wide", 1100, message, ""},
+		{"chat message, narrow", 400, message, ""},
+		{"task search", 1100, search, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := holding(t, tc.width, 760, decisionNeed("d1"), otherWorker("a7"))
 			h.app.Clock = h.clock
 			h.app.StartRefresh()
 			written := func() string { return h.app.AnswerNote }
-			if tc.field == message {
+			switch tc.field {
+			case message:
 				written = func() string { return h.app.Draft }
 				if tc.width < 900 {
 					click(t, h.tt, "Chat")
@@ -335,7 +341,16 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 				click(t, h.tt, message)
 				h.tt.Type("keep it")
 				h.wait()
-			} else {
+			case search:
+				written = func() string { return h.app.TaskQuery }
+				click(t, h.tt, search)
+				h.tt.Type("keep it")
+				h.wait()
+			default:
+				if tc.page != "" {
+					h.app.OpenRef(tc.page)
+					h.wait()
+				}
 				h.pick("yes", "keep it")
 			}
 			want := "keep it"
@@ -354,7 +369,9 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 			keeps("after a failed poll", " until")
 			h.app.Retry()
 			h.wait()
-			mustText(t, h.tt, "The board could not be read")
+			if tc.page == "" {
+				mustText(t, h.tt, "The board could not be read")
+			}
 			keeps("under the error card", " 1")
 			h.f.fail = nil
 			h.clock.Advance(time.Minute)
@@ -365,8 +382,10 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 			keeps("under a failed action", " or")
 			h.app.OpenErr = "no"
 			keeps("under a link that did not open", " June")
-			h.tt.SetSize(1500-tc.width, 760)
-			keeps("in a window of another width", " 2")
+			if tc.field != search {
+				h.tt.SetSize(1500-tc.width, 760)
+				keeps("in a window of another width", " 2")
+			}
 			h.tt.Key(0, ui.Key1)
 			h.wait()
 			for call := range h.f.calls {
@@ -376,4 +395,28 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 			}
 		})
 	}
+	t.Run("wide, narrow with a page open, wide", func(t *testing.T) {
+		h := holding(t, 1100, 760, decisionNeed("d1"), otherWorker("a7"))
+		h.app.Clock = h.clock
+		h.app.StartRefresh()
+		h.app.OpenRef("t1")
+		h.wait()
+		click(t, h.tt, message)
+		h.tt.Type("later: ")
+		h.wait()
+		h.tt.SetSize(400, 760)
+		h.wait()
+		h.app.CloseViewer()
+		h.wait()
+		click(t, h.tt, "Needs")
+		h.wait()
+		h.pick("yes", "yes from March")
+		h.tt.SetSize(1100, 760)
+		h.wait()
+		h.tt.Type(" on, 1 shop only")
+		h.wait()
+		if !h.tt.Focused("Note") || h.app.AnswerNote != "yes from March on, 1 shop only" || h.app.Draft != "later: " {
+			t.Fatalf("note focused=%v note=%q message=%q", h.tt.Focused("Note"), h.app.AnswerNote, h.app.Draft)
+		}
+	})
 }

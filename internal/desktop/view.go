@@ -73,6 +73,7 @@ func (a *App) View(c *ui.Context) {
 		a.setNarrow(w < kit.BoardWidth)
 	}
 	a.typingIn = typingNowhere
+	due := a.dueFocus()
 	if a.Tab == "" && a.known() {
 		a.Tab = a.defaultTab()
 	}
@@ -121,12 +122,24 @@ func (a *App) View(c *ui.Context) {
 			a.refocus, a.refocusAge = "", 0
 		}
 	}
+	for _, asked := range due {
+		*asked = false
+	}
 	if a.narrow && a.sheetOpen {
 		a.sheet(c, k, p)
 	}
 	a.keysSheet(c, k)
 	a.commandSheet(c, k, p)
 	a.toasts(c, k, p)
+}
+
+func (a *App) dueFocus() (due []*bool) {
+	for _, asked := range [...]*bool{&a.focusComposer, &a.focusNote, &a.focusSend, &a.doc.focusFind} {
+		if *asked {
+			due = append(due, asked)
+		}
+	}
+	return due
 }
 
 const (

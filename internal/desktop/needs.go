@@ -1757,7 +1757,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	if other {
 		placeholder = "Write your answer (required)"
 	}
-	note := ui.TextArea(c.Key("answer-note"), &a.AnswerNote).Label("Note").Placeholder(placeholder)
+	note := ui.TextArea(c, &a.AnswerNote).Label("Note").Placeholder(placeholder)
 	if len(d.Options) > 0 {
 		note = note.Lines(1, 1).MinHeight(kit.Control)
 	}
