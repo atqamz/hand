@@ -472,7 +472,7 @@ func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 			ui.Box(c).Height(1).Background(p.line)
 		})
 		a.useAnswer(d.Decision.Ref)
-		a.holdShownDecision()
+		a.holdShownDecision(d)
 		if a.settling() {
 			c.After(a.settlesIn())
 		} else {
