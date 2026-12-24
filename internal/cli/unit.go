@@ -19,6 +19,8 @@ func init() {
 
 var unitOS = runtime.GOOS
 
+const unitStopSec = "20"
+
 func cmdUnit(r *runner, args []string) error {
 	if unitOS != "linux" {
 		return usageError{"unit: units are systemd-only and this OS has none; see Autostart in the README"}
@@ -84,7 +86,8 @@ func cmdUnit(r *runner, args []string) error {
 		`ExecStart="`+exe+`" board --addr `+*addr+boardArgs+"\n"+
 		"Restart=on-failure\n"+
 		"RestartSec=5\n"+
-		"RestartPreventExitStatus=3\n\n"+
+		"RestartPreventExitStatus=3\n"+
+		"TimeoutStopSec="+unitStopSec+"\n\n"+
 		"[Install]\n"+
 		"WantedBy="+target+"\n")
 	return err

@@ -237,7 +237,7 @@ The app sends it as any other request through the sidecar: `Host: localhost`, th
 
 - **No `after`, or one the Board has not reached.** `cursor` is the latest `seq` and `alerts` is empty, at once, without holding. A first call therefore never replays history, and a database that was recreated (its latest `seq` below the app's cursor) tells the app to start again from the answer's `cursor`.
 - **Which alerts.** Those of the last 24 hours that come after `after`. The Board keeps 7 days of alerts and answers only the last 24 hours, so a Companion that was off for two days is not buried, and a cursor older than the window simply skips what has aged out.
-- **Empty.** An answer with `alerts: []` at the end of the wait is the heartbeat. Send the next request at once.
+- **Empty.** An answer with `alerts: []` at the end of the wait is the heartbeat. Send the next request at once. A Board that begins to stop answers a held request this way at once, and the next request fails until the Board runs again.
 - **`kind`.** One of the kinds in [Alerts on your Companion](alerts.md), as `kinds` in the vectors lists. The set can grow inside this version: treat a kind you do not know as an ordinary alert, never as an error.
 - **`ref`.** `tN`, `dN`, `aN` or `supervisor`, and `mcp` for the alert of a shared MCP server that keeps failing (kind `mcp.down`, `link` empty).
 - **`text`.** What `notify` gets as `HAND_NOTIFY_TEXT`, with control characters replaced by spaces and cut to 200 characters. It is plain text; show it as text. It can hold a line from a worker's screen, as a custom-command recipe can send.

@@ -90,7 +90,8 @@ type apiOut struct {
 }
 
 func (b *Board) apiEvents(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, cancel := b.untilStop(r.Context())
+	defer cancel()
 	f, err := b.st.Fleet(ctx)
 	if err != nil {
 		b.apiFailErr(w, err)
