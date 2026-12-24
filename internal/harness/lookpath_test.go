@@ -30,6 +30,11 @@ func TestLookPathExtPrefersAnExeOverEveryBatchFile(t *testing.T) {
 	put("c", "claude.cmd")
 	put("c", "opencode.cmd")
 	other := put("a", "agy.exe")
+	for _, outside := range []string{dirs["a"] + ".exe", root + ".exe"} {
+		if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	path := strings.Join([]string{dirs["a"], "relative", dirs["b"], dirs["c"]}, string(os.PathListSeparator))
 	const pathext = ".COM;.EXE;.BAT;.CMD"
 	for _, tc := range []struct {
@@ -51,6 +56,8 @@ func TestLookPathExtPrefersAnExeOverEveryBatchFile(t *testing.T) {
 		{name: cmd, ext: pathext, batch: cmd},
 		{name: filepath.Join(dirs["b"], "gemini.exe"), ext: pathext},
 		{name: "b/codex.exe", ext: pathext},
+		{name: ".", ext: pathext},
+		{name: "..", ext: pathext},
 	} {
 		got, err := lookPathExt(tc.name, path, tc.ext)
 		var be *BatchFileError

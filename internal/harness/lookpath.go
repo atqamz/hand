@@ -58,7 +58,7 @@ func candidates(name, path string) []string {
 	if filepath.IsAbs(name) {
 		return []string{name}
 	}
-	if filepath.Base(name) != name {
+	if name == "." || name == ".." || filepath.Base(name) != name {
 		return nil
 	}
 	var files []string
