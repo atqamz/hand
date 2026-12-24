@@ -317,7 +317,15 @@ func countGlobs(t *testing.T) *int {
 	return &n
 }
 
+func stillClock(t *testing.T) {
+	t.Helper()
+	at := time.Now()
+	clock = func() time.Time { return at }
+	t.Cleanup(func() { clock = time.Now })
+}
+
 func TestClaudeFileIsGlobbedOnce(t *testing.T) {
+	stillClock(t)
 	home, path := claudeHome(t, `{"type":"user","timestamp":"t","message":{"role":"user","content":"hi"}}`+"\n")
 	globs := countGlobs(t)
 	r := &Reader{Paths: Paths{Claude: home}}

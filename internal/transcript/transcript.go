@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -74,12 +75,13 @@ type Paths struct {
 }
 
 type Reader struct {
-	Paths   Paths
-	mu      sync.Mutex
-	logs    map[string]*log
-	folders map[string]*listing
-	codexMu sync.Mutex
-	rollout map[string]string
+	Paths    Paths
+	mu       sync.Mutex
+	logs     map[string]*log
+	folders  map[string]*listing
+	listings atomic.Uint64
+	codexMu  sync.Mutex
+	rollout  map[string]string
 }
 
 type log struct {
