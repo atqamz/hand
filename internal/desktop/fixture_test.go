@@ -104,6 +104,7 @@ type fixture struct {
 	pollExited     chan struct{}
 	pollDone       chan struct{}
 	pollErr        error
+	statusErr      error
 	screenErr      error
 	pollScreen     desktop.Screen
 	pollRef        string
@@ -423,6 +424,12 @@ func (f *fixture) Poll(ctx context.Context, id string, screen desktop.Screen, re
 		p.ScreenFresh, p.Alerts = true, f.alerts
 	}
 	p.ScreenFresh = p.ScreenFresh && p.ScreenRead
+	switch {
+	case since.Status.Skip:
+		p.StatusFresh, p.StatusRead = false, false
+	case f.statusErr != nil:
+		p.StatusFresh, p.StatusRead, p.StatusErr = false, false, f.statusErr
+	}
 	return p, nil
 }
 

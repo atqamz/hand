@@ -59,6 +59,7 @@ func TestScenesEachConnectionStateInTheRailAndTheHead(t *testing.T) {
 		r.app.Refresh()
 		r.tt.Frame()
 		mustText(t, r.tt, "Board not running on the host. Start it there.")
+		r.tt.Frame()
 		shot(t, r.tt, name)
 	})
 }

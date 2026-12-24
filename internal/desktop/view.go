@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"net/url"
 	"regexp"
 	"slices"
@@ -69,8 +70,9 @@ func (a *App) View(c *ui.Context) {
 	a.zoomKeys(c)
 	a.helpKeys(c)
 	if w, _ := c.Size(); w > 0 {
-		a.narrow = w < kit.BoardWidth
+		a.setNarrow(w < kit.BoardWidth)
 	}
+	a.typingIn = typingNowhere
 	if a.Tab == "" && a.known() {
 		a.Tab = a.defaultTab()
 	}
@@ -125,6 +127,32 @@ func (a *App) View(c *ui.Context) {
 	a.keysSheet(c, k)
 	a.commandSheet(c, k, p)
 	a.toasts(c, k, p)
+}
+
+const (
+	typingNowhere = iota
+	typingNote
+	typingChat
+	typingSearch
+)
+
+func (a *App) setNarrow(narrow bool) {
+	if narrow == a.narrow {
+		return
+	}
+	a.narrow = narrow
+	tab := ""
+	switch a.typingIn {
+	case typingNote:
+		a.focusNote, tab = true, tabNeeds
+	case typingChat:
+		a.focusComposer, tab = true, tabChat
+	case typingSearch:
+		a.hold.typing, a.hold.keyed = true, a.now()
+	}
+	if narrow && a.Screen == BoardScreen {
+		a.pickTab(tab)
+	}
 }
 
 func (a *App) toasts(c *ui.Context, k kit.Colors, p palette) {
@@ -470,8 +498,12 @@ func (a *App) hostsCard(c *ui.Context, p palette) {
 	})
 }
 
+func place(c *ui.Context, draw func()) {
+	ui.Column(c).Children(draw)
+}
+
 func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
-	a.hostsCard(c, p)
+	place(c, func() { a.hostsCard(c, p) })
 	if !a.boardShown() {
 		ui.Scroll(c).Grow(1).Padding(20, 20, 32).Children(func() {
 			ui.Column(c).Gap(16).Children(func() {
@@ -494,12 +526,12 @@ func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
 		})
 		return
 	}
-	a.needsRail(c, k, p)
+	place(c, func() { a.needsRail(c, k, p) })
 	if a.viewerOpen() {
 		a.objectLayout(c, k, p)
 		return
 	}
-	a.actionCard(c, p)
+	place(c, func() { a.actionCard(c, p) })
 	switch a.underScreen() {
 	case TasksScreen:
 		a.tasksPage(c, k, p)
@@ -552,12 +584,13 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette) {
 		page.Children(func() {
 			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
 				a.limitCards(c, p)
-				if a.Err != "" && !a.errScreen {
-					a.errorCard(c, p)
+				msg := a.boardErr()
+				if msg != "" {
+					a.errorCardFor(c, p, msg)
 				}
 				switch {
 				case !a.statusRead || a.recalled && a.tab() == tabNeeds && !a.railReady():
-					if a.Err == "" {
+					if cmp.Or(a.Err, msg) == "" {
 						a.emptyCard(c, p, "Reading the board", "")
 					}
 				case a.tab() == tabNeeds:
@@ -583,12 +616,13 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 				a.openCard(c, p)
 			}
 			a.limitCards(c, p)
-			if a.Err != "" && !a.errScreen {
-				a.errorCard(c, p)
+			msg := a.boardErr()
+			if msg != "" {
+				a.errorCardFor(c, p, msg)
 			}
 			switch {
 			case !a.statusRead:
-				if a.Err == "" {
+				if cmp.Or(a.Err, msg) == "" {
 					a.emptyCard(c, p, "Reading the board", "")
 				}
 			default:
@@ -598,6 +632,20 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 			}
 		})
 	})
+}
+
+func (a *App) boardErr() string {
+	shown := len(a.visibleNeeds())
+	if a.narrow && a.tab() == tabTasks {
+		shown = len(a.Tasks.Groups)
+	}
+	switch {
+	case a.errScreen:
+		return ""
+	case a.Err == "" && a.statusBehind && shown == 0:
+		return a.pageErr()
+	}
+	return a.Err
 }
 
 func (a *App) errorCard(c *ui.Context, p palette) {

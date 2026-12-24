@@ -730,8 +730,10 @@ func (a *App) needsDetail(c *ui.Context, k kit.Colors, p palette) bool {
 	if at < 0 {
 		return false
 	}
-	a.triageHead(c, k, items, at)
-	a.needRow(c, k, p, items[at], needKey(items[0]), true, false, true)
+	ui.Column(c.Key("ticket")).Gap(kit.Space16).Children(func() {
+		a.triageHead(c, k, items, at)
+		a.needRow(c, k, p, items[at], needKey(items[0]), true, false, true)
+	})
 	return true
 }
 
@@ -1755,13 +1757,16 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	if other {
 		placeholder = "Write your answer (required)"
 	}
-	note := ui.TextArea(c, &a.AnswerNote).Label("Note").Placeholder(placeholder)
+	note := ui.TextArea(c.Key("answer-note"), &a.AnswerNote).Label("Note").Placeholder(placeholder)
 	if len(d.Options) > 0 {
 		note = note.Lines(1, 1).MinHeight(kit.Control)
 	}
 	clip := c.Services()
 	note = note.Disabled(a.locked()).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
 	a.hold.noted = a.hold.noted || note.Focused()
+	if note.FocusWithin() {
+		a.typingIn = typingNote
+	}
 	if a.focusNote {
 		note.Focus()
 		a.focusNote = false

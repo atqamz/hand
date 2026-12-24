@@ -146,6 +146,7 @@ type App struct {
 	denyFired     map[string]string
 	focusSend     bool
 	focusNote     bool
+	typingIn      int
 	decTried      string
 	decGen        int
 	decErr        string
@@ -2195,7 +2196,7 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	if screen == BoardScreen && p.ScreenRead {
 		a.reads[readTasks] = readState{}
 	}
-	a.statusBehind = a.reads[readStatus].err != "" || a.statusBehind && !p.StatusRead
+	a.statusBehind = a.reads[readStatus].err != ""
 	a.Stale = a.reads[readStatus].err
 	if a.Stale == "" {
 		a.Stale = a.reads[readScreen].err
@@ -2258,6 +2259,9 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	if (a.errStatus || a.errScreen) && (!a.errStatus || statusFresh) && (!a.errScreen || screenFresh) {
 		a.setErr("")
+	}
+	if a.Screen == DocScreen && a.doc.lost != "" && p.StatusRead && a.docCancel == nil && !a.waiting(a.doc.wait) {
+		a.reloadDoc()
 	}
 	a.syncAttention()
 	a.armPoll()

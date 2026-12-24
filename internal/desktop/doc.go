@@ -33,6 +33,8 @@ type docState struct {
 	err      string
 	refused  bool
 	conflict bool
+	lost     string
+	wait     retryWait
 
 	doc    Doc
 	ok     bool
@@ -320,10 +322,14 @@ func (a *App) loadDoc() {
 			}
 			return
 		}
+		a.docCancel = nil
 		st := &a.doc
+		st.lost = ""
 		if r.err != nil {
 			var answered *APIError
 			if req.reread && !errors.As(r.err, &answered) {
+				st.lost = friendly(r.err)
+				a.backOff(&st.wait)
 				return
 			}
 			st.ok = st.ok && !req.reread
@@ -338,7 +344,7 @@ func (a *App) loadDoc() {
 			}
 			return
 		}
-		st.doc, st.ok = r.doc, true
+		st.doc, st.ok, st.wait = r.doc, true, retryWait{}
 		st.window, st.body, st.image, st.row, st.table = r.window, r.body, r.image, r.row, r.table
 		st.open, st.missing = r.open, r.missing
 		st.srcLines = nil

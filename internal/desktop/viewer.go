@@ -22,11 +22,13 @@ func (a *App) viewer(c *ui.Context, k kit.Colors, p palette) {
 		OnClose: a.CloseViewer,
 		Keys:    a.pageKeys,
 		Notice: func(nc *ui.Context) {
-			if a.OpenErr != "" {
-				ui.Box(nc).Padding(kit.Space10, kit.Space20, 0).Children(func() {
-					a.openCard(nc, p)
-				})
-			}
+			place(nc, func() {
+				if a.OpenErr != "" {
+					ui.Box(nc).Padding(kit.Space10, kit.Space20, 0).Children(func() {
+						a.openCard(nc, p)
+					})
+				}
+			})
 		},
 		Body: func(*ui.Context) {
 			a.viewerBody(c, k, p)
@@ -91,7 +93,7 @@ func (a *App) viewerBody(c *ui.Context, k kit.Colors, p palette) {
 	}
 	switch a.Screen {
 	case DocScreen:
-		a.actionCard(c, p)
+		place(c, func() { a.actionCard(c, p) })
 		a.docBody(c, k, p)
 	case TaskScreen:
 		if a.Task.Task.Ref != a.Ref {
@@ -140,6 +142,7 @@ func (a *App) readingPage(c *ui.Context, p palette) {
 }
 
 func (a *App) pageScroll(c *ui.Context, body func()) {
+	screen := a.Screen
 	a.restoreScroll()
 	page := ui.Scroll(c).Grow(1).MinHeight(0).Padding(kit.Space16, kit.Space20, 32).
 		Focusable().FocusRing(false).TrackScroll(&a.viewerScroll).Label("The page").
@@ -150,7 +153,7 @@ func (a *App) pageScroll(c *ui.Context, body func()) {
 			body()
 		})
 	})
-	if a.viewerFocus {
+	if a.viewerFocus && a.Screen == screen {
 		a.viewerFocus = false
 		a.viewerPage.Focus(c)
 	}
@@ -189,6 +192,7 @@ func (a *App) taskPage(c *ui.Context, k kit.Colors, p palette, wide bool) {
 }
 
 func (a *App) taskMain(c *ui.Context, k kit.Colors, p palette, asideFirst bool) {
+	screen := a.Screen
 	a.restoreScroll()
 	ui.Scroll(c).Grow(1).FillHeight().MinHeight(0).Padding(kit.Space16, kit.Space20, 32).
 		Focusable().FocusRing(false).TrackScroll(&a.viewerScroll).Label("The page").
@@ -205,7 +209,7 @@ func (a *App) taskMain(c *ui.Context, k kit.Colors, p palette, asideFirst bool) 
 				a.taskSections(c, p)
 			})
 		})
-	if a.viewerFocus {
+	if a.viewerFocus && a.Screen == screen {
 		a.viewerFocus = false
 		a.viewerPage.Focus(c)
 	}
@@ -258,6 +262,7 @@ func (a *App) attemptPage(c *ui.Context, k kit.Colors, p palette, wide bool) {
 }
 
 func (a *App) attemptMain(c *ui.Context, k kit.Colors, p palette, asideFirst bool) {
+	screen := a.Screen
 	a.restoreScroll()
 	ui.Scroll(c).Grow(1).FillHeight().MinHeight(0).Padding(kit.Space16, kit.Space20, 32).
 		Focusable().FocusRing(false).TrackScroll(&a.viewerScroll).Label("The page").
@@ -272,7 +277,7 @@ func (a *App) attemptMain(c *ui.Context, k kit.Colors, p palette, asideFirst boo
 				a.attemptSections(c, p)
 			})
 		})
-	if a.viewerFocus {
+	if a.viewerFocus && a.Screen == screen {
 		a.viewerFocus = false
 		a.viewerPage.Focus(c)
 	}
@@ -452,7 +457,7 @@ func (a *App) events(c *ui.Context, p palette, events []Event) {
 
 func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 	d := a.Decision
-	ui.Column(c).Gap(kit.Space14).Children(func() {
+	ui.Column(c.Key("decision-page")).Gap(kit.Space14).Children(func() {
 		ui.Column(c).Gap(kit.Space6).Children(func() {
 			ui.Text(c, "Fleets / "+shownText(fleetName(a.Fleet))+" / "+shownText(d.Task.Ref)+" / "+shownText(d.Decision.Ref)).
 				FontSize(kit.Body.Size).TextColor(p.neutral).SingleLine()

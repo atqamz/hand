@@ -27,6 +27,11 @@ func (a *App) docName() string {
 
 func (a *App) docBody(c *ui.Context, k kit.Colors, p palette) {
 	st := &a.doc
+	place(c, func() {
+		if st.lost != "" {
+			ui.Column(c).Padding(kit.Space16, kit.Space20, 0).Children(func() { a.viewerError(c, p, st.lost) })
+		}
+	})
 	switch {
 	case st.err != "" && !st.refused:
 		a.pageScroll(c, func() { a.viewerError(c, p, st.err) })

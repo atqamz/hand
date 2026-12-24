@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,9 +111,17 @@ func TestAStoppedBoardIsNeverAllClear(t *testing.T) {
 			f.fail = errStopped
 			tc.act(app, clock)
 			tt.Frame()
-			mustText(t, tt, "Stale · retrying")
+			mustText(t, tt, "Stale · retrying", "The board could not be read", "Retry")
 			mustNotText(t, tt, "All clear")
 			mustNotText(t, tt, "Reading the board")
+			if tc.width < 900 {
+				app.Tab = "tasks"
+				tt.Frame()
+				mustText(t, tt, "The board could not be read")
+			}
+			mustNotText(t, tt, "No tasks")
+			mustNotText(t, tt, "Reading the tasks")
+			app.Tab = "needs"
 			posted := queued(app)
 			answer := unanswered(t, f, posted, app.Retry)
 			tt.Frame()
@@ -123,6 +132,13 @@ func TestAStoppedBoardIsNeverAllClear(t *testing.T) {
 			settle(t, posted)
 			tt.Frame()
 			mustText(t, tt, "All clear")
+			f.statusErr = errStopped
+			for range 2 {
+				clock.Advance(desktop.FocusedRefresh)
+				settle(t, posted)
+			}
+			tt.Frame()
+			mustNotText(t, tt, "All clear")
 		})
 	}
 }
@@ -175,24 +191,40 @@ func TestAPageWhoseFirstReadFailsOffersRetry(t *testing.T) {
 }
 
 func TestAReadDocumentStaysWhenTheBoardStops(t *testing.T) {
-	f := docFixture(t)
-	app, tt, _ := polledApp(t, f, 1400)
-	app.OpenDoc("reports/t1/notes.txt")
-	tt.Frame()
-	const line = "line 2 of the export log"
-	mustText(t, tt, line)
-	f.fail = errStopped
-	f.docErr["reports/t1/notes.txt"] = errStopped
-	app.Retry()
-	tt.Frame()
-	mustText(t, tt, "Stale · retrying", line)
-	mustNotText(t, tt, "The page could not be read")
-	f.fail = nil
-	f.docErr["reports/t1/notes.txt"] = &desktop.APIError{Status: 404, Code: "not_found", Message: "no such file"}
-	app.Retry()
-	tt.Frame()
-	mustText(t, tt, "no such file")
-	mustNotText(t, tt, line)
+	for _, tc := range []struct {
+		name string
+		stop error
+	}{
+		{"the board stops", errStopped},
+		{"only the document read fails", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := docFixture(t)
+			app, tt, clock := polledApp(t, f, 1400)
+			const path = "reports/t1/notes.txt"
+			app.OpenDoc(path)
+			tt.Frame()
+			const line = "line 2 of the export log"
+			mustText(t, tt, line)
+			f.fail, f.docErr[path] = tc.stop, errStopped
+			app.Retry()
+			tt.Frame()
+			mustText(t, tt, line, "The page could not be read", errStopped.Error(), "Retry")
+			f.fail = nil
+			delete(f.docErr, path)
+			f.docLines[path] = []string{"line 1", "line 2 of the new log"}
+			clock.Advance(time.Minute)
+			tt.Frame()
+			mustText(t, tt, "line 2 of the new log")
+			mustNotText(t, tt, "The page could not be read")
+			mustNotText(t, tt, "Stale · retrying")
+			f.docErr[path] = &desktop.APIError{Status: 404, Code: "not_found", Message: "no such file"}
+			app.Retry()
+			tt.Frame()
+			mustText(t, tt, "no such file")
+			mustNotText(t, tt, "line 2 of the new log")
+		})
+	}
 }
 
 func TestTheTaskListStaysUnderItsError(t *testing.T) {
@@ -274,6 +306,74 @@ func stoppedScene(t *testing.T, name string, fail error, act func(*desktop.App),
 			tt := sized(t, app, windowWidth, windowHeight, dark)
 			mustText(t, tt, want...)
 			shot(t, tt, name+theme)
+		})
+	}
+}
+
+func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
+	const message = "Message the supervisor"
+	for _, tc := range []struct {
+		name  string
+		width int
+		field string
+	}{
+		{"ticket note, wide", 1100, "Note"},
+		{"ticket note, narrow", 400, "Note"},
+		{"chat message, wide", 1100, message},
+		{"chat message, narrow", 400, message},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := holding(t, tc.width, 760, decisionNeed("d1"), otherWorker("a7"))
+			h.app.Clock = h.clock
+			h.app.StartRefresh()
+			written := func() string { return h.app.AnswerNote }
+			if tc.field == message {
+				written = func() string { return h.app.Draft }
+				if tc.width < 900 {
+					click(t, h.tt, "Chat")
+				}
+				click(t, h.tt, message)
+				h.tt.Type("keep it")
+				h.wait()
+			} else {
+				h.pick("yes", "keep it")
+			}
+			want := "keep it"
+			keeps := func(when, text string) {
+				t.Helper()
+				h.wait()
+				h.tt.Type(text)
+				want += text
+				h.wait()
+				if !h.tt.Focused(tc.field) || written() != want {
+					t.Fatalf("%s: focused=%v text=%q, want %q", when, h.tt.Focused(tc.field), written(), want)
+				}
+			}
+			h.f.fail = errStopped
+			h.clock.Advance(time.Minute)
+			keeps("after a failed poll", " until")
+			h.app.Retry()
+			h.wait()
+			mustText(t, h.tt, "The board could not be read")
+			keeps("under the error card", " 1")
+			h.f.fail = nil
+			h.clock.Advance(time.Minute)
+			h.wait()
+			mustNotText(t, h.tt, "The board could not be read")
+			keeps("with the board back", " May")
+			h.app.ActionErr = "no"
+			keeps("under a failed action", " or")
+			h.app.OpenErr = "no"
+			keeps("under a link that did not open", " June")
+			h.tt.SetSize(1500-tc.width, 760)
+			keeps("in a window of another width", " 2")
+			h.tt.Key(0, ui.Key1)
+			h.wait()
+			for call := range h.f.calls {
+				if strings.HasPrefix(call, "answer:") || strings.HasPrefix(call, "akeys:") {
+					t.Fatalf("sent %q while text was being written", call)
+				}
+			}
 		})
 	}
 }

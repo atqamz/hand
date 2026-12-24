@@ -10,19 +10,28 @@ import (
 )
 
 func (a *App) tasksScreen(c *ui.Context, p palette) {
+	ui.Column(c.Key("tasks")).Gap(kit.Space16).Children(func() { a.tasksBody(c, p) })
+}
+
+func (a *App) tasksBody(c *ui.Context, p palette) {
 	field := func() ui.Element {
 		return ui.SearchField(c, &a.TaskQuery).Label("Search tasks").Placeholder("Title, goal or ref")
 	}
 	ui.Row(c).Gap(10).Children(func() {
-		if a.narrow {
-			if field().Grow(1).Submitted() {
-				a.OpenTaskSearch(a.TaskQuery)
-			}
-			return
+		if !a.narrow {
+			ui.Text(c, "Tasks").FontSize(kit.Display.Size).Bold()
+			ui.Spacer(c)
 		}
-		ui.Text(c, "Tasks").FontSize(kit.Display.Size).Bold()
-		ui.Spacer(c)
-		if field().Width(240).Submitted() {
+		search := field()
+		if a.narrow {
+			search.Grow(1)
+		} else {
+			search.Width(240)
+		}
+		if search.FocusWithin() {
+			a.typingIn = typingSearch
+		}
+		if search.Submitted() {
 			a.OpenTaskSearch(a.TaskQuery)
 		}
 	})
@@ -32,9 +41,10 @@ func (a *App) tasksScreen(c *ui.Context, p palette) {
 	}
 	if len(a.Tasks.Groups) == 0 {
 		switch {
+		case msg != "" || a.statusBehind:
 		case a.tasksRead:
 			a.emptyCard(c, p, "No tasks", "The supervisor has not captured a task yet.")
-		case msg == "":
+		default:
 			a.emptyCard(c, p, "Reading the tasks", "")
 		}
 		return
