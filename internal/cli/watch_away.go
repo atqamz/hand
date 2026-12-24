@@ -71,9 +71,7 @@ func (w *watcher) lost(ctx context.Context, cause error) {
 func (w *watcher) retry(ctx context.Context) {
 	next := time.After(w.out.wait)
 	for ctx.Err() == nil {
-		if err := w.alertWhileAway(ctx); err != nil && ctx.Err() == nil {
-			w.sayOnce(&w.out.alerts, "alert feed: "+err.Error())
-		}
+		w.alertIfAway(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -81,6 +79,31 @@ func (w *watcher) retry(ctx context.Context) {
 			return
 		case <-time.After(retryAlerts * reconnectDelay):
 		}
+	}
+}
+
+func (w *watcher) alertWhile(ctx context.Context, try func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		try()
+	}()
+	for {
+		select {
+		case <-done:
+			return
+		case <-time.After(retryAlerts * reconnectDelay):
+			w.alertIfAway(ctx)
+		}
+	}
+}
+
+func (w *watcher) alertIfAway(ctx context.Context) {
+	if w.out.since.IsZero() || ctx.Err() != nil {
+		return
+	}
+	if err := w.alertWhileAway(ctx); err != nil && ctx.Err() == nil {
+		w.sayOnce(&w.out.alerts, "alert feed: "+err.Error())
 	}
 }
 
