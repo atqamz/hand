@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop/kit"
+	"github.com/atqamz/hand/internal/toon"
 )
 
 var initTimeout = 6 * time.Minute
@@ -164,8 +165,6 @@ func luvusWarning(out []byte) string {
 
 var plainArg = regexp.MustCompile(`^[A-Za-z0-9_./:-]+$`)
 
-var powerShellQuote = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
-
 func unquotable(goos, arg string) string {
 	if goos == "windows" && (strings.Contains(arg, `"`) || strings.HasSuffix(arg, `\`)) {
 		return "cannot contain a double quote or end in a backslash: the command shown for PowerShell could not be quoted safely."
@@ -180,7 +179,7 @@ func shellJoin(goos string, argv ...string) string {
 		case plainArg.MatchString(a):
 			parts[i] = a
 		case goos == "windows":
-			parts[i] = "'" + powerShellQuote.Replace(a) + "'"
+			parts[i] = toon.PowerShellQuote(a)
 		default:
 			parts[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
 		}
