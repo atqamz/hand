@@ -26,19 +26,6 @@ func isPicture(path string) bool {
 	return slices.Contains(pictureExt, strings.ToLower(filepath.Ext(path)))
 }
 
-func (a *App) resetAnswer(ref string) {
-	for _, ch := range a.answerPics {
-		if ch.cancel != nil {
-			ch.cancel()
-		}
-	}
-	a.answerRef, a.AnswerChoice, a.AnswerNote = ref, "", ""
-	a.AnswerChoices = nil
-	a.answerPics, a.answerSay, a.answerWhy = nil, "", ""
-	a.answerChecking = 0
-	a.answerGen++
-}
-
 func (a *App) answerPicAt(id int) int {
 	for i := range a.answerPics {
 		if a.answerPics[i].id == id {
@@ -99,7 +86,7 @@ func (a *App) takeAnswerPictures(takes ...answerTake) {
 }
 
 func (a *App) checkedAnswerPictures(held int, lost func(), pick func() func()) {
-	gen, fleet, ref, model := a.answerGen, a.Fleet.ID, a.answerRefOpen(), a.Model
+	to, fleet, model := a.answerFor, a.Fleet.ID, a.Model
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.answerChecking += held
 	a.offload(func() func() {
@@ -111,7 +98,7 @@ func (a *App) checkedAnswerPictures(held int, lost func(), pick func() func()) {
 				say = answerUnchecked
 			}
 			return func() {
-				if gen == a.answerGen {
+				a.onAnswer(to, func() {
 					a.answerChecking -= held
 					a.answerSay = say
 					if err != nil && lost != nil {
@@ -119,19 +106,16 @@ func (a *App) checkedAnswerPictures(held int, lost func(), pick func() func()) {
 					} else {
 						a.answerWhy = say
 					}
-				}
+				})
 			}
 		}
 		attach := pick()
 		return func() {
-			if gen != a.answerGen {
-				return
-			}
-			a.answerChecking -= held
-			if fleet == a.Fleet.ID && ref == a.answerRefOpen() {
+			a.onAnswer(to, func() {
+				a.answerChecking -= held
 				a.answerWhy = ""
 				attach()
-			}
+			})
 		}
 	})
 }
@@ -146,7 +130,7 @@ func (a *App) pasteAnswerImage(clip ui.Services) bool {
 }
 
 func (a *App) answerTarget(c *ui.Context, el ui.Element, d DecisionDetail) (veil bool) {
-	if d.Decision.Status != "open" || a.locked() || !a.canAttach() {
+	if d.Decision.Status != "open" || a.locked() || !a.canAttach() || a.settling() {
 		return false
 	}
 	if keyAnswerPaste.pressed(c) {
@@ -158,13 +142,6 @@ func (a *App) answerTarget(c *ui.Context, el ui.Element, d DecisionDetail) (veil
 	}
 	a.takeAnswerPictures(dropped...)
 	return el.FileDragOver()
-}
-
-func (a *App) answerRefOpen() string {
-	if a.Screen == BoardScreen {
-		return a.Decision.Decision.Ref
-	}
-	return a.Ref
 }
 
 func (a *App) answerFail(title string, r *refusal, src string) {
@@ -219,7 +196,7 @@ func (a *App) uploadAnswerPic(id int) {
 	ctx, cancel := context.WithCancel(a.Context)
 	ch := &a.answerPics[i]
 	ch.state, ch.err, ch.retry, ch.cancel = chipUploading, "", false, cancel
-	src, data, title, model, fleet, gen := ch.src, ch.data, ch.title, a.Model, a.Fleet.ID, a.answerGen
+	src, data, title, model, fleet := ch.src, ch.data, ch.title, a.Model, a.answerFleet()
 	a.offload(func() func() {
 		var f InboxFile
 		body, err := data, error(nil)
@@ -230,26 +207,36 @@ func (a *App) uploadAnswerPic(id int) {
 			f, err = model.UploadInbox(ctx, fleet, title, body)
 		}
 		cancel()
-		return func() { a.answerPicUploaded(gen, id, f, err) }
+		return func() { a.answerPicUploaded(id, f, err) }
 	})
 }
 
-func (a *App) answerPicUploaded(gen, id int, f InboxFile, err error) {
-	i := a.answerPicAt(id)
-	if gen != a.answerGen || i < 0 {
+func (a *App) answerPicUploaded(id int, f InboxFile, err error) {
+	if i := a.answerPicAt(id); i >= 0 {
+		a.answerSay = settleUpload(&a.answerPics[i], f, err)
+		a.answerWhy = ""
 		return
 	}
-	ch := &a.answerPics[i]
+	for key, kept := range a.answers {
+		for i := range kept.pics {
+			if kept.pics[i].id == id {
+				kept.say, kept.why = settleUpload(&kept.pics[i], f, err), ""
+				a.answers[key] = kept
+				return
+			}
+		}
+	}
+}
+
+func settleUpload(ch *chip, f InboxFile, err error) string {
 	ch.cancel = nil
-	a.answerWhy = ""
 	if err != nil {
 		ch.state = chipFailed
 		ch.err, ch.retry = uploadFailure(err)
-		a.answerSay = ch.title + " was not attached: " + ch.err
-		return
+		return ch.title + " was not attached: " + ch.err
 	}
 	ch.state, ch.file, ch.data = chipReady, f, nil
-	a.answerSay = "Attached " + shownText(f.Label)
+	return "Attached " + shownText(f.Label)
 }
 
 func (a *App) RetryAnswerPicture(id int) {

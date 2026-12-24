@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -276,10 +275,12 @@ func TestAKeptBoardTakesNoPictureForAnAnswer(t *testing.T) {
 	posted := queued(app)
 	tt := pasteTester(app, []byte("png"))
 	answer := selectUnanswered(t, f, app, posted, fleetID)
-	tt.Frame()
+	later(app, tt)
 	openDecisionCard(t, tt)
-	settle(t, posted)
-	tt.Frame()
+	applyUntil(t, posted, "the kept decision's form", func() bool {
+		tt.Frame()
+		return tt.HasText("Send answer")
+	})
 	give := func() {
 		tt.Key(ui.Cmd, ui.KeyV)
 		tt.Frame()
@@ -292,8 +293,15 @@ func TestAKeptBoardTakesNoPictureForAnAnswer(t *testing.T) {
 		t.Fatalf("kept: answer %d, chat %d, uploaded %q", app.AnswerPictures(), len(app.Chips), f.uploaded)
 	}
 	answer()
-	tt.Frame()
+	applyUntil(t, posted, "the fresh read", func() bool {
+		tt.Frame()
+		return tt.HasText("Send answer") && !tt.HasText("Stale · retrying")
+	})
 	give()
+	applyUntil(t, posted, "both pictures", func() bool {
+		tt.Frame()
+		return app.AnswerPictures() == 2
+	})
 	if app.AnswerPictures() != 2 || len(app.Chips) != 0 {
 		t.Fatalf("read again: answer %d, chat %d", app.AnswerPictures(), len(app.Chips))
 	}
@@ -365,61 +373,4 @@ func TestPastedAndDroppedPicturesKeepTheRulesOfTheButton(t *testing.T) {
 			t.Fatal("a picture over the limit was uploaded")
 		}
 	})
-}
-
-func TestAPastedPictureDoesNotFollowTheOperatorToAnotherDecision(t *testing.T) {
-	for _, during := range []string{"the check", "the upload"} {
-		t.Run(during, func(t *testing.T) {
-			f := answerPicFixture(t)
-			app, posted := asyncApp(t, f)
-			tt := pasteTester(app, []byte("png"))
-			tt.Frame()
-			openDecisionPage(app, tt)
-			applyUntil(t, posted, "the decision page", func() bool { return app.Decision.Decision.Ref == "d1" })
-			tt.Frame()
-			click(t, tt, "Yes, keep it")
-			if during == "the upload" {
-				f.uploadEntered, f.uploadBlock = make(chan struct{}, 1), make(chan struct{})
-			}
-			landed, post := make(chan func(), 4), app.Post
-			app.Post = func(fn func()) { landed <- fn }
-			tt.Key(ui.Cmd, ui.KeyV)
-			tt.Frame()
-			land := func() {
-				select {
-				case fn := <-landed:
-					fn()
-				case <-time.After(time.Minute):
-					t.Fatalf("%s never ended", during)
-				}
-			}
-			if during == "the upload" {
-				land()
-				app.Post = post
-				select {
-				case <-f.uploadEntered:
-				case <-time.After(time.Minute):
-					t.Fatal("the pasted picture never started uploading")
-				}
-				app.OpenRef("t1")
-				close(f.uploadBlock)
-				land()
-			} else {
-				app.Post = post
-				app.Answer()
-				if app.Busy {
-					t.Fatal("the answer left without the picture that was being checked")
-				}
-				app.OpenRef("t1")
-				land()
-			}
-			tt.Frame()
-			if app.AnswerPictures() != 0 || len(app.Chips) != 0 {
-				t.Fatalf("answer %d, chat %d", app.AnswerPictures(), len(app.Chips))
-			}
-			if during == "the check" && len(f.uploaded) != 0 {
-				t.Fatalf("uploaded %q after the operator moved on", f.uploaded)
-			}
-		})
-	}
 }

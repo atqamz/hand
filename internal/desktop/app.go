@@ -117,6 +117,8 @@ type App struct {
 	Busy        bool
 	BusyAction  string
 
+	hold heldTicket
+
 	boards       map[string]seenBoard
 	recalled     bool
 	kept         bool
@@ -124,7 +126,6 @@ type App struct {
 	tasksRead    bool
 	timelineRead bool
 
-	needChosen    map[string]bool
 	needTop       string
 	needClosedTop string
 	needReveal    string
@@ -167,7 +168,8 @@ type App struct {
 	noticeTitle   string
 	noticeKey     string
 	noticeError   bool
-	answerRef     string
+	answerFor     string
+	answers       map[string]keptAnswer
 
 	AnswerChoice   string
 	AnswerChoices  []string
@@ -175,7 +177,6 @@ type App struct {
 	answerPics     []chip
 	answerSay      string
 	answerWhy      string
-	answerGen      int
 	answerChecking int
 	ActionErr      string
 	ActionWarn     bool
@@ -632,7 +633,11 @@ func (a *App) SelectFleet(id string) {
 	a.Models, a.modelErr, a.modelOpen, a.modelsFor = Models{}, "", false, ""
 	a.picks, a.change, a.modelsAgain, a.modelsBusy = nil, pick{}, false, false
 	a.modelsGen++
-	a.needChosen, a.needTop, a.needClosedTop, a.needReveal, a.ackDone, a.sentNeeds = nil, "", "", "", nil, nil
+	a.hold = heldTicket{}
+	if was != "" {
+		a.hold = switchedTicket()
+	}
+	a.needTop, a.needClosedTop, a.needReveal, a.ackDone, a.sentNeeds = "", "", "", nil, nil
 	a.railFocus, a.railOpen, a.railSeen, a.railGhosts = "", "", nil, nil
 	a.misreadOpen = nil
 	a.resetDeny()
@@ -641,7 +646,6 @@ func (a *App) SelectFleet(id string) {
 	a.needAttempt, a.cleanArm = AttemptDetail{}, ""
 	a.TimelineErr, a.OlderErr = "", ""
 	a.Task, a.Attempt, a.Decision = TaskDetail{}, AttemptDetail{}, DecisionDetail{}
-	a.resetAnswer("")
 	a.ActionErr, a.ActionWarn, a.OpenErr = "", false, ""
 	a.DraftErr, a.SendErr, a.Busy, a.BusyAction = "", "", false, ""
 	if a.writer != nil {
@@ -746,7 +750,6 @@ func (a *App) Show(s Screen) {
 	}
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
 	a.tabFor = ""
-	a.resetAnswer("")
 	a.viewerFocus = false
 	if isBase(s) {
 		a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}
@@ -831,7 +834,6 @@ func (a *App) openPage(s Screen, ref, report string, target *Report, opener stri
 	if target != nil {
 		a.pageTarget, a.pageTargetOK, a.pageTargetNeed = *target, true, pageTargetOwed
 	}
-	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll, a.restore = ui.ScrollState{}, ui.ScrollState{}, scrollMemo{}
 	a.Reload()
 }
@@ -1060,7 +1062,6 @@ func (a *App) CloseViewer() {
 	a.Screen, a.Ref, a.back = a.base, "", nil
 	a.resetDoc()
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
-	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll, a.restore = ui.ScrollState{}, ui.ScrollState{}, scrollMemo{}
 	a.viewerFocus = false
 	a.Reload()
@@ -1138,7 +1139,6 @@ func (a *App) Back() {
 		a.pageTargetNeed = pageTargetOwed
 	}
 	a.pageTargetGen++
-	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}
 	a.restore = scrollMemo{true, step.Scroll, step.Aside}
 	a.viewerFocus = true
@@ -1199,6 +1199,7 @@ func (a *App) Answer() {
 	if a.locked() || a.Model == nil || a.Fleet.ID == "" || a.Screen != DecisionScreen && a.Screen != BoardScreen || ref == "" {
 		return
 	}
+	a.useAnswer(ref)
 	choice, note := a.AnswerChoice, a.AnswerNote
 	var choices []string
 	if a.Decision.Decision.Multi {
@@ -1225,8 +1226,8 @@ func (a *App) Answer() {
 			return
 		}
 		a.Busy = false
-		a.answerPics = nil
-		if ans.Decision.Ref != "" {
+		a.dropAnswer(fleet, ref)
+		if ans.Decision.Ref != "" && a.Decision.Decision.Ref == ref {
 			a.Decision = ans.DecisionDetail
 		}
 		if len(choices) > 0 {
@@ -1241,7 +1242,6 @@ func (a *App) Answer() {
 			return
 		}
 		a.setStatus(st)
-		a.nextNeed(ref)
 	}
 	failed := func(err error) {
 		if id != a.loadID {
@@ -1321,6 +1321,7 @@ func (a *App) Ack(ref string) {
 			return
 		}
 		a.Busy, a.ackRef = false, ""
+		a.hold.did = ref
 		if r.Report.Ref != "" {
 			a.applyAck(ref, r.Report)
 		}
@@ -1330,7 +1331,6 @@ func (a *App) Ack(ref string) {
 		}
 		a.ackDone[ref] = true
 		a.syncAttention()
-		a.nextNeed(ref)
 	}
 	status := func(st Status) {
 		if id != a.loadID {
@@ -1338,7 +1338,6 @@ func (a *App) Ack(ref string) {
 		}
 		a.setStatus(st)
 		a.reconcileAcked()
-		a.nextNeed(ref)
 	}
 	failed := func(err error) {
 		if id != a.loadID {

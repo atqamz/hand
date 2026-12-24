@@ -26,6 +26,7 @@ func (f *fixture) UploadInbox(ctx context.Context, id, name string, body []byte)
 	}
 	stored := fmt.Sprintf("20261101-050000-%d-%s", len(f.uploaded)+1, name)
 	f.inbox[stored] = body
+	f.uploadedTo = append(f.uploadedTo, id)
 	f.uploaded = append(f.uploaded, stored)
 	kind := "file"
 	if strings.HasSuffix(name, ".png") {

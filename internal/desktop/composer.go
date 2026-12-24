@@ -128,14 +128,9 @@ func (a *App) openBlockedNeed() {
 	if a.narrow {
 		a.chooseTab(tabNeeds)
 	}
-	items := a.visibleNeeds()
-	if len(items) > 0 {
-		a.needTop = needKey(items[0])
-	}
-	for _, n := range items {
+	for _, n := range a.visibleNeeds() {
 		if n.Kind == "blocked" && a.needOpens(n) {
-			a.needChosen = map[string]bool{needKey(n): true}
-			a.needClosedTop = ""
+			a.chooseNeed(needKey(n))
 			a.needReveal = needKey(n)
 			return
 		}

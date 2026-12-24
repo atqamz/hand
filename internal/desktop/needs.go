@@ -43,6 +43,7 @@ func (a *App) markSent(ref, digest, label string) {
 		a.sentNeeds = map[string]sentRecord{}
 	}
 	a.sentNeeds[ref] = sentRecord{label: "Sent " + label + " · waiting…", digest: digest}
+	a.hold.did = ref
 }
 
 func sentLabel(values ...string) string {
@@ -151,33 +152,6 @@ func (a *App) reconcileAcked() {
 	}
 }
 
-func (a *App) syncTop(items []Need) string {
-	top := needKey(items[0])
-	if top != a.needTop {
-		a.needTop = top
-		if a.needOpens(items[0]) {
-			a.needChosen, a.needClosedTop = nil, ""
-		}
-	}
-	return top
-}
-
-func (a *App) openNeed(items []Need) string {
-	top := a.syncTop(items)
-	for _, n := range items {
-		if a.needChosen[needKey(n)] && a.needOpens(n) {
-			return needKey(n)
-		}
-	}
-	if closed, ok := a.needChosen[top]; ok && !closed {
-		return ""
-	}
-	if top == a.needClosedTop || !a.needOpens(items[0]) {
-		return ""
-	}
-	return top
-}
-
 func (a *App) syncAnswer(items []Need, open string) {
 	ref := ""
 	for _, n := range items {
@@ -186,50 +160,19 @@ func (a *App) syncAnswer(items []Need, open string) {
 			break
 		}
 	}
-	if ref == a.answerRef {
-		return
-	}
-	a.resetAnswer(ref)
+	a.useAnswer(ref)
 }
 
 func (a *App) toggleNeed(key, top string, open bool) {
-	if a.needChosen == nil {
-		a.needChosen = map[string]bool{}
-	}
 	if open {
-		a.needChosen[key] = false
+		a.hold.key = ""
 		a.needClosedTop = top
+		a.takeAim(key)
 	} else {
-		for k, v := range a.needChosen {
-			if v && k != key {
-				a.needChosen[k] = false
-			}
-		}
-		a.needChosen[key] = true
+		a.chooseNeed(key)
 	}
 	a.decTried, a.decErr = "", ""
 	a.attTried, a.attErr = "", ""
-	a.resetAnswer("")
-}
-
-func (a *App) nextNeed(done string) {
-	if a.Screen != BoardScreen || a.answerRef != "" && a.answerRef != done {
-		return
-	}
-	a.needChosen = nil
-	a.decTried, a.decErr = "", ""
-	a.attTried, a.attErr = "", ""
-	a.resetAnswer("")
-	items := a.visibleNeeds()
-	for _, n := range items {
-		if needRef(n) != done && a.needOpens(n) {
-			a.needChosen = map[string]bool{needKey(n): true}
-			return
-		}
-	}
-	if len(items) > 0 {
-		a.needClosedTop = needKey(items[0])
-	}
 }
 
 func (a *App) showReceipt(receipt, warn, key string) {
@@ -321,17 +264,27 @@ func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
 		return
 	}
 	items := a.visibleNeeds()
+	a.noteList(items)
 	a.railOpen = ""
 	full := false
 	if a.railOnBoard() {
 		if len(items) > 0 {
 			a.railOpen = a.openNeed(items)
-			a.syncAnswer(items, a.railOpen)
-			a.choiceKeysFor(c, items, a.railOpen)
-			a.needKeys(c, items, a.railOpen)
 		}
+		a.aim(items, a.railOpen)
 		_, h := c.Size()
 		full = h >= railMinHeight
+		a.watchTyping(c)
+		if len(items) > 0 {
+			a.syncAnswer(items, a.railOpen)
+			if !a.settling() {
+				a.choiceKeysFor(c, items, a.railOpen)
+			}
+			a.needKeys(c, items, a.railOpen)
+		}
+		if a.settling() {
+			c.After(a.settlesIn())
+		}
 	}
 	if full {
 		a.fullRail(c, k, p, items)
@@ -493,22 +446,29 @@ func (a *App) railList(c *ui.Context, k kit.Colors, items []Need, open, focus st
 		return
 	}
 	_, h := c.Size()
-	rows := narrowRows(h)
+	rows := a.listRows(h, len(items))
 	at := max(slices.IndexFunc(items, func(n Need) bool { return needKey(n) == focus }), 0)
 	start := max(at-rows+1, 0)
 	end := min(start+rows, len(items))
 	hidden := a.Status.Needs.More + len(items) - (end - start)
 	top := needKey(items[0])
 	ui.Column(c).Gap(kit.RowGap).AlignItems(ui.Stretch).Label("Tickets").Children(func() {
-		for _, n := range items[start:end] {
+		for i, n := range items[start:end] {
 			key := needKey(n)
-			if kit.TicketRow(c, k, a.ticketSpec(n, key == focus)) {
-				a.toggleNeed(key, top, key == open)
-			}
+			ui.Row(c.Key("line:" + key)).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+					if kit.TicketRow(c, k, a.ticketSpec(n, key == focus)) && a.stood() {
+						a.toggleNeed(key, top, key == open)
+					}
+				})
+				if hidden > 0 && i == end-start-1 {
+					ui.Textf(c, "+%d more", hidden).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).
+						SingleLine().Shrink(0)
+				}
+			})
 		}
-		if hidden > 0 {
-			ui.Textf(c, "+%d more", hidden).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).
-				Padding(kit.Space4, kit.Space4)
+		for i := end - start; i < rows; i++ {
+			ui.Box(c.Key(i)).Height(kit.RowHeight)
 		}
 	})
 }
@@ -526,6 +486,11 @@ func (a *App) railHead(c *ui.Context, k kit.Colors, p palette, items []Need, ope
 			a.railCounts(c, k, p, items)
 		}
 		ui.Box(c).Grow(1)
+		if news, ok := a.newsNeed(items); ok {
+			a.newsRow(c, k, p, items, news)
+			return
+		}
+		a.hold.said = ""
 		a.clearedToday(c, k)
 		if len(items) > 0 && a.railWidth(c) > railHintsMin {
 			a.railHints(c, k, items, open)
@@ -661,7 +626,7 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 		top = needKey(items[0])
 	}
 	var gone []int
-	ui.Row(c).Gap(kit.TicketGap).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c).MinHeight(kit.TicketHeight).Gap(kit.TicketGap).AlignItems(ui.Stretch).Children(func() {
 		for _, s := range slots[start:end] {
 			if s.ghost >= 0 {
 				g := &a.railGhosts[s.ghost]
@@ -675,7 +640,7 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 				continue
 			}
 			key := needKey(s.need)
-			if kit.Ticket(c, k, a.ticketSpec(s.need, key == focus)) {
+			if kit.Ticket(c, k, a.ticketSpec(s.need, key == focus)) && a.stood() {
 				a.railFocus = key
 				a.toggleNeed(key, top, key == open)
 			}
@@ -707,7 +672,12 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 		title = "All clear"
 	}
 	width := a.railWidth(c)
-	fit := max(1, int((width-stripFixed)/stripChipWidth))
+	news, hasNews := a.newsNeed(items)
+	fixed := float32(stripFixed)
+	if hasNews {
+		fixed += stripNewsWidth
+	}
+	fit := max(1, int((width-fixed)/stripChipWidth))
 	kit.Strip(c, k, title, func() {
 		shown := 0
 		for i, n := range items {
@@ -718,7 +688,7 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 			if kit.StripButton(c, k, kit.StripChip{
 				Key: needKey(n), Ref: n.Ref, Age: needAge(n.CreatedAt, a.now()), Tone: ticketTone(n.Tone),
 				Icon: stateIcon(n.Tone), Label: needWord(n.Kind) + " " + n.Ref,
-			}) {
+			}) && a.stood() {
 				a.showNeed(n, items)
 			}
 		}
@@ -729,19 +699,26 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 		} else if rest := len(items) - shown + a.Status.Needs.More; rest > 0 {
 			ui.Textf(c, "+%d more", rest).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
 		}
-	}, func() { a.clearedToday(c, k) })
+	}, func() {
+		if hasNews {
+			a.newsRow(c, k, p, items, news)
+			return
+		}
+		a.hold.said = ""
+		a.clearedToday(c, k)
+	})
 }
 
 const (
 	stripFixed     = 240
 	stripChipWidth = 96
+	stripNewsWidth = 220
 )
 
 func (a *App) showNeed(n Need, items []Need) {
 	a.Show(BoardScreen)
 	a.pickTab(tabNeeds)
 	a.railFocus = needKey(n)
-	a.syncTop(items)
 	if a.needOpens(n) {
 		a.toggleNeed(needKey(n), needKey(items[0]), false)
 	}
@@ -787,7 +764,9 @@ func (a *App) triageButton(c *ui.Context, k kit.Colors, key, label, hint string,
 	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(kit.Meta.Size).TextColor(k.FG).SingleLine()
-		ui.Text(c, hint).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.Muted).SingleLine()
+		if hint != "" {
+			ui.Text(c, hint).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.Muted).SingleLine()
+		}
 	})
 	return b.Clicked()
 }
@@ -815,7 +794,7 @@ func (a *App) moveNeed(items []Need, open string, at, to int) {
 }
 
 func (a *App) needKeys(c *ui.Context, items []Need, open string) {
-	if a.keysOpen {
+	if a.keysOpen || a.settling() && !a.hold.own {
 		return
 	}
 	focus := a.focusKey(items, open)
@@ -829,10 +808,10 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 		a.moveNeed(items, open, at, a.stepTo(items, at, 1))
 	case keyTicketPrev.pressed(c) && !a.optionKeyed(need, open, keyTicketPrev):
 		a.moveNeed(items, open, at, a.stepTo(items, at, -1))
-	case need.Kind == "report" && keyTicketRead.pressed(c):
+	case need.Kind == "report" && keyTicketRead.pressed(c) && !a.settling():
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
-	case a.AnswerChoice == "" && len(a.AnswerChoices) == 0 && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
+	case !a.settling() && a.AnswerChoice == "" && len(a.AnswerChoices) == 0 && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
 		if open == needKey(need) {
 			a.toggleNeed(open, needKey(items[0]), true)
 		} else if a.needOpens(need) {
@@ -854,7 +833,7 @@ func (a *App) optionKeyed(need Need, open string, key shortcut) bool {
 }
 
 func (a *App) pressNth(c *ui.Context, need Need) bool {
-	if a.locked() {
+	if a.locked() || a.settling() {
 		return false
 	}
 	var choices []keyChoice
@@ -1084,7 +1063,8 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 	case "kept":
 		a.loadNeedAttempt(need.Attempt)
 	}
-	ui.Column(c).Gap(kit.Space10).Padding(kit.Space10, 15, 15, 41).Children(func() {
+	body := ui.Column(c.Key("body:" + a.Fleet.ID + ":" + needKey(need))).IgnoreInput(a.settling())
+	body.Gap(kit.Space10).Padding(kit.Space10, 15, 15, 41).Children(func() {
 		link := func(ref string) {
 			if ref == "" {
 				return
@@ -1545,11 +1525,9 @@ func sentKeyLabel(label string) string {
 }
 
 func (a *App) reopenNeed(n Need) {
-	if a.needChosen == nil {
-		a.needChosen = map[string]bool{}
+	if a.hold.key == "" {
+		a.chooseNeed(needKey(n))
 	}
-	a.needChosen[needKey(n)] = true
-	a.needClosedTop = ""
 }
 
 func (a *App) needCountdown(c *ui.Context, p palette, need Need) {
@@ -1782,6 +1760,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	}
 	clip := c.Services()
 	note = note.Disabled(a.locked()).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
+	a.hold.noted = a.hold.noted || note.Focused()
 	if a.focusNote {
 		note.Focus()
 		a.focusNote = false
