@@ -386,10 +386,16 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 		if err != nil {
 			return "", done, err
 		}
-		if b, err := os.ReadFile(mcpRunFile(r.home, svc.Name, "path")); err == nil && harness.MCPServedPath(strings.TrimSpace(string(b))) {
-			svc.Path = strings.TrimSpace(string(b))
+		urls[svc.Name] = r.mcpURL(svc, port)
+	}
+	for _, svc := range f.Services {
+		held, err := lockHeld(mcpRunFile(r.home, svc.Name, "lock"))
+		if err != nil {
+			return "", done, err
 		}
-		urls[svc.Name] = svc.URL(port)
+		if !held || r.mcpURL(svc, mcpReadPort(r.home, svc.Name)) != urls[svc.Name] {
+			return "", done, mcpStopped(mcpShown(svc.Name))
+		}
 	}
 	content, err := harness.MCPGenerate(f, urls)
 	if err != nil {
@@ -405,6 +411,13 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 	}
 	path, err := harness.MCPPath(r.home, rel)
 	return path, done, err
+}
+
+func (r *runner) mcpURL(svc harness.MCPService, port int) string {
+	if b, err := os.ReadFile(mcpRunFile(r.home, svc.Name, "path")); err == nil && harness.MCPServedPath(strings.TrimSpace(string(b))) {
+		svc.Path = strings.TrimSpace(string(b))
+	}
+	return svc.URL(port)
 }
 
 func (r *runner) ensureService(ctx context.Context, st *state.Store, set string, svc harness.MCPService) (int, error) {
