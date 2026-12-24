@@ -138,6 +138,9 @@ func cmdWatch(r *runner, args []string) error {
 	if *every <= 0 {
 		return usageError{"watch: --every must be positive"}
 	}
+	if err := r.accountsRefusal(); err != nil {
+		return err
+	}
 	st, err := r.store()
 	if err != nil {
 		return err

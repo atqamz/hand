@@ -1,0 +1,156 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+
+	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/toon"
+)
+
+const (
+	accountOK        = "ok"
+	accountSignedOut = "not signed in"
+	accountNoFolder  = "no folder"
+	accountUnknown   = "unknown"
+)
+
+const accountUsage = "usage: hand account\nLists the accounts of accounts.json and whether each one is signed in. No command starts an agent on an account yet.\n"
+
+func init() {
+	commands["account"] = cmdAccount
+}
+
+func cmdAccount(r *runner, args []string) error {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
+		return helpError{accountUsage}
+	}
+	if _, err := parse(flags("account"), args, 0); err != nil {
+		return err
+	}
+	path, err := harness.AccountsPath(r.env.Getenv)
+	if err != nil {
+		return err
+	}
+	accounts, err := harness.LoadAccounts(r.env.Getenv)
+	if err != nil {
+		return err
+	}
+	var d toon.Doc
+	var help []string
+	if len(accounts) == 0 {
+		example, err := json.Marshal(map[string]map[string]string{"claude": {"work": filepath.Join(r.env.Getenv("HOME"), ".claude-work")}})
+		if err != nil {
+			return err
+		}
+		d.Field("accounts", "0")
+		d.Field("file", path)
+		help = append(help, "example of the file: "+string(example))
+	} else {
+		var rows [][]string
+		for i, s := range r.accountStates(r.ctx(), accounts) {
+			a := accounts[i]
+			rows = append(rows, []string{a.Harness, a.Name, a.Folder, s.state})
+			switch {
+			case s.state == accountSignedOut || s.state == accountNoFolder:
+				help = append(help, a.Harness+" ("+a.Name+"): run `"+signInCommand(runtime.GOOS, a, s.state)+"`")
+			case s.why != "":
+				help = append(help, a.Harness+" ("+a.Name+"): "+s.why)
+			}
+		}
+		d.Rows("accounts", []string{"harness", "name", "folder", "state"}, rows)
+	}
+	for _, kv := range r.programEnviron() {
+		name, value, _ := strings.Cut(kv, "=")
+		if a, named := harness.NamedAccount(r.env.Getenv, name, value); named {
+			help = append(help, name+" here names "+a.Harness+" ("+a.Name+"), so `default` means ~/."+a.Harness)
+		}
+	}
+	d.Help(help...)
+	return r.print(&d)
+}
+
+func (r *runner) accountsRefusal() error {
+	if r.env.checked {
+		return nil
+	}
+	return harness.StartRefusal(r.env.Getenv, r.programEnviron())
+}
+
+type accountState struct{ state, why string }
+
+func (r *runner) accountStates(ctx context.Context, accounts []harness.Account) []accountState {
+	states := make([]accountState, len(accounts))
+	var wg sync.WaitGroup
+	for i, a := range accounts {
+		wg.Go(func() { states[i] = r.accountState(ctx, a) })
+	}
+	wg.Wait()
+	return states
+}
+
+func (r *runner) accountState(ctx context.Context, a harness.Account) accountState {
+	info, err := os.Stat(a.Folder)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir():
+		return accountState{state: accountNoFolder}
+	case err != nil:
+		return accountState{accountUnknown, err.Error()}
+	}
+	bin, err := harness.Find(a.Harness, harness.EnvOf(r.env.Getenv))
+	if err != nil {
+		return accountState{accountUnknown, err.Error()}
+	}
+	ctx, cancel := context.WithTimeout(ctx, signInWait)
+	defer cancel()
+	status := signInChecks[a.Harness].status
+	_, err = r.signInStatus(ctx, a.Folder, bin, status, harness.AccountEnviron(r.env.Environ(), a.Harness, a.Folder))
+	ran := "`" + bin + " " + strings.Join(status, " ") + "`"
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return accountState{state: accountOK}
+	case errors.Is(err, context.DeadlineExceeded):
+		return accountState{accountUnknown, ran + " did not answer in " + signInWait.String()}
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return accountState{state: accountSignedOut}
+	default:
+		return accountState{accountUnknown, ran + " could not be run: " + err.Error()}
+	}
+}
+
+var plainFolder = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+
+func signInCommand(goos string, a harness.Account, state string) string {
+	variable, run := harness.AccountVar(a.Harness), "claude"
+	if a.Harness == "codex" {
+		run = "codex login"
+	}
+	missing := a.Harness == "codex" && state == accountNoFolder
+	if goos == "windows" {
+		folder := "'" + strings.ReplaceAll(a.Folder, "'", "''") + "'"
+		cmd := "$env:" + variable + "=" + folder + "; " + run
+		if missing {
+			cmd = "mkdir " + folder + "; " + cmd
+		}
+		return cmd
+	}
+	folder := a.Folder
+	if !plainFolder.MatchString(folder) {
+		folder = "'" + strings.ReplaceAll(folder, "'", `'\''`) + "'"
+	}
+	cmd := variable + "=" + folder + " " + run
+	if missing {
+		cmd = "mkdir -p " + folder + " && " + cmd
+	}
+	return cmd
+}

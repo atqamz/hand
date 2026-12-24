@@ -44,14 +44,14 @@ Copilot asks whether to trust a folder, and the flags above do not skip that. Ha
 
 A worker can:
 
-- read every file your OS account can read: `~/.ssh`, `~/.config/gh`, `~/.gnupg`, other fleets, each fleet's `board.token` and the key of its [secrets](#secrets);
-- run any command as that account;
+- read every file your OS user can read: `~/.ssh`, `~/.config/gh`, `~/.gnupg`, other fleets, each fleet's `board.token` and the key of its [secrets](#secrets);
+- run any command as that OS user;
 - push with any credential in reach, and call any API with any token in its environment;
 - be steered by text it reads: an issue, a PR, a review comment, a web page or a file.
 
 A git worktree is not a fence. It is a folder.
 
-Hand gives each worker a scratch folder under the fleet home's `scratch/` and points its temporary-directory variables at it, so its temporary files, downloads and build output have a correct default. That folder is not a fence either: it sits in the fleet home, and a worker that ignores the variables or writes an absolute path can still reach anything its account can.
+Hand gives each worker a scratch folder under the fleet home's `scratch/` and points its temporary-directory variables at it, so its temporary files, downloads and build output have a correct default. That folder is not a fence either: it sits in the fleet home, and a worker that ignores the variables or writes an absolute path can still reach anything its OS user can.
 
 ## What to do about it
 
@@ -59,7 +59,7 @@ In order of value for cost. The first two matter most.
 
 ### 1. Run Hand as its own OS user, or in a VM
 
-Then a worker cannot read your account's private files: your own `~/.ssh`, `gh` login and other folders stay out of reach. A dedicated user is not a VM. World-readable files, shared paths such as `/tmp`, network services and anything else that user may use stay reachable. Use a VM you can throw away if you want stronger isolation: share no folder with the host.
+Then a worker cannot read your own private files: your own `~/.ssh`, `gh` login and other folders stay out of reach. A dedicated user is not a VM. World-readable files, shared paths such as `/tmp`, network services and anything else that user may use stay reachable. Use a VM you can throw away if you want stronger isolation: share no folder with the host.
 
 On Linux, as an administrator:
 
@@ -166,9 +166,9 @@ Claude Code may reach the network on its own while it answers (an authenticated 
 ## What no setup of today prevents
 
 - **Prompt injection that uses access you gave.** A worker that reads hostile text in an issue, a PR or a page can be persuaded to use the repositories, tokens and network it already has. Steps 1 to 4 limit what it can reach. None of them stops it from writing bad code inside that reach, and a prompt would not stop it either: Claude Code's own docs say `bypassPermissions` "offers no protection against prompt injection or unintended actions".
-- **One agent typing into another.** Every pane's environment carries `LUVUS_SOCKET_PATH` and `LUVUS_API_ADDRESS`. A worker, or the supervisor, can list the fleet's panes through the Luvus socket and send keys or prompts to the others, including the one that shows a permission prompt. On the same host and account, a permission prompt is friction for a hijacked agent, not a boundary. Hand does not prevent this. Only a separate OS user or VM does.
-- **Programs git runs for you.** Hand now refuses to run git in a project whose program-naming settings changed. The check has the gaps listed under [What Hand checks before running git](#what-hand-checks-before-running-git), and it does not stop a worker that already runs as your account.
-- **A compromised worker on your own account.** Without steps 1 and 2, it has all of your account's access.
+- **One agent typing into another.** Every pane's environment carries `LUVUS_SOCKET_PATH` and `LUVUS_API_ADDRESS`. A worker, or the supervisor, can list the fleet's panes through the Luvus socket and send keys or prompts to the others, including the one that shows a permission prompt. On the same host and OS user, a permission prompt is friction for a hijacked agent, not a boundary. Hand does not prevent this. Only a separate OS user or VM does.
+- **Programs git runs for you.** Hand now refuses to run git in a project whose program-naming settings changed. The check has the gaps listed under [What Hand checks before running git](#what-hand-checks-before-running-git), and it does not stop a worker that already runs as your OS user.
+- **A compromised worker as your own OS user.** Without steps 1 and 2, it has all of your access.
 - **Isolation between workers of one OS user**, egress control, protection of `board.token` from its own fleet's workers, and an audit log. Hand has none of these.
 
 ## Readers

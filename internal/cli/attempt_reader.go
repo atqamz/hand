@@ -221,6 +221,9 @@ func cmdAttemptReading(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := r.accountsRefusal(); err != nil {
+		return err
+	}
 	r.root = *root
 	st, err := r.store()
 	if err != nil {

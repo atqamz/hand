@@ -26,6 +26,9 @@ func runHelper(args []string) int {
 		fmt.Fprint(os.Stdout, args[2])
 		fmt.Fprint(os.Stderr, args[3])
 		return code
+	case "getenv":
+		fmt.Fprintln(os.Stdout, args[1]+"="+os.Getenv(args[1]))
+		return 0
 	case "gate":
 		logPath, name, ready, release := args[1], args[2], args[3], args[4]
 		appendRunLog(logPath, "start "+name)
