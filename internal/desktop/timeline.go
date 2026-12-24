@@ -385,7 +385,7 @@ func (a *App) working(c *ui.Context, p palette) {
 		w = nil
 	}
 	if w == nil {
-		if a.Timeline.Live {
+		if a.liveNow() {
 			ui.Row(c).FillWidth().Padding(kit.Space10, 0).Children(func() {
 				ui.Spacer(c)
 				ui.Badge(c, "live").Background(p.passBG).TextColor(p.pass)
@@ -397,11 +397,16 @@ func (a *App) working(c *ui.Context, p palette) {
 		ui.Box(c).Size(8, 8).Margin(5, 0, 0).Radius(kit.RadiusPill).Background(p.accent)
 		ui.Text(c, w.Ref+" working").FontSize(kit.Meta.Size).LineHeight(1.5).Bold().SingleLine().Shrink(0)
 		ui.Text(c, "· "+workingText(w, a.now())).FontSize(kit.Meta.Size).LineHeight(1.5).TextColor(p.neutral).MinWidth(0)
-		if a.Timeline.Live {
+		if a.liveNow() {
 			ui.Spacer(c)
 			ui.Badge(c, "live").Background(p.passBG).TextColor(p.pass)
 		}
 	})
+}
+
+func (a *App) liveNow() bool {
+	sup := a.Status.Supervisor
+	return a.Timeline.Live && a.known() && sup != nil && sup.Live
 }
 
 func (a *App) away() bool { return a.scroll.MaxY-a.scroll.Y > awayBy }

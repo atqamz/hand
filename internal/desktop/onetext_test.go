@@ -119,6 +119,24 @@ var onePlaces = []onePlace{
 		f.status[fleetID] = st
 		return oneOpen(t, f, "")
 	}},
+	{"report on a card", true, oneCard(func(f *fixture, text string) desktop.Need {
+		return desktop.Need{Kind: "report", Ref: "r1", Task: "t1", Report: "r1", Attempt: "a1", Status: "done", Excerpt: text}
+	})},
+	{"question on a card", true, oneCard(func(f *fixture, text string) desktop.Need {
+		dd := f.decision[fleetID]
+		dd.Decision.Question = text
+		f.decision[fleetID] = dd
+		return desktop.Need{Kind: "decision", Ref: dd.Decision.Ref, Task: "t1", Decision: dd.Decision.Ref}
+	})},
+	{"supervisor reply", true, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		tl := f.timeline[fleetID]
+		tl.Entries = []desktop.Entry{supervisor(text)}
+		f.timeline[fleetID] = tl
+		st := f.status[fleetID]
+		st.Needs = desktop.Needs{}
+		f.status[fleetID] = st
+		return oneOpen(t, f, "")
+	}},
 	{"opened supervisor entry", true, oneEntry("supervisor")},
 	{"opened own entry", true, oneEntry("operator")},
 	{"opened decision entry", true, oneEntry("decision")},
@@ -161,6 +179,17 @@ func oneSecretCard(page bool) func(*testing.T, *fixture, string) (*desktop.App, 
 		if page {
 			return oneOpen(t, f, dd.Decision.Ref)
 		}
+		return oneOpen(t, f, "")
+	}
+}
+
+func oneCard(set func(*fixture, string) desktop.Need) func(*testing.T, *fixture, string) (*desktop.App, *ui.Tester) {
+	return func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		need := set(f, text)
+		need.Title, need.Word, need.Tone, need.CreatedAt = "Export", "waiting", "neutral", "2026-11-01T04:45:00Z"
+		st := f.status[fleetID]
+		st.Needs = desktop.Needs{Waiting: 1, WorstCount: 1, Items: []desktop.Need{need}}
+		f.status[fleetID] = st
 		return oneOpen(t, f, "")
 	}
 }
@@ -261,6 +290,20 @@ func TestNoTextDrawsADirectionCharacter(t *testing.T) {
 	}
 }
 
+func TestJoinedEmojiAndRightToLeftLettersStayAsWritten(t *testing.T) {
+	const text = "\U0001F469\u200d\U0001F4BB \u05e9\u05dc\u05d5\u05dd \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+	for _, place := range onePlaces {
+		t.Run(place.name, func(t *testing.T) {
+			both(t, func(t *testing.T, dark bool) {
+				_, tt := place.in(t, dark, text)
+				if all := strings.Join(tt.Texts(), "\n"); !strings.Contains(all, text) {
+					t.Errorf("drew %q", tt.Texts())
+				}
+			})
+		})
+	}
+}
+
 func TestYourMessageShowsAsTyped(t *testing.T) {
 	seven := strings.Repeat("![a]("+onePicture+")\n", 6) + "![7](reports/t1/two.png)"
 	for _, name := range []string{"own message", "opened own entry", "opened decision entry", "opened task entry", "answered note"} {
@@ -346,5 +389,21 @@ func TestASkillSourceAddressIsALink(t *testing.T) {
 		if got := tt.OpenedURLs(); len(got) != 1 || got[0] != source {
 			t.Errorf("the source opened %q", got)
 		}
+	})
+}
+
+func TestTheBriefHasACopyButton(t *testing.T) {
+	const brief = "alpha **beta** gamma"
+	i := slices.IndexFunc(onePlaces, func(p onePlace) bool { return p.name == "brief" })
+	inBothThemes(t, "brief", func(t *testing.T, dark bool) {
+		_, tt := onePlaces[i].open(t, oneFixture(t), brief)
+		tt.SetDark(dark)
+		settleOne(tt)
+		click(t, tt, "Copy the brief")
+		tt.Frame()
+		if got := tt.Clipboard(); got != brief {
+			t.Errorf("clipboard = %q, want %q", got, brief)
+		}
+		mustText(t, tt, "Copied")
 	})
 }

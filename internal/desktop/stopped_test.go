@@ -468,3 +468,134 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 		}
 	})
 }
+
+func TestARefusedTextDoesNotComeBack(t *testing.T) {
+	inBothThemes(t, "later", func(t *testing.T, dark bool) {
+		f := docFixture(t)
+		app, tt, _ := polledApp(t, f, 1400)
+		tt.SetDark(dark)
+		const path, line = "reports/t1/notes.txt", "line 2 of the export log"
+		app.OpenDoc(path)
+		tt.Frame()
+		mustText(t, tt, line)
+		f.docErr[path] = &desktop.APIError{Status: 403, Code: "forbidden", Message: "not yours to read"}
+		click(t, tt, "Later")
+		mustText(t, tt, "not yours to read")
+		f.fail, f.docErr[path] = errStopped, errStopped
+		app.Retry()
+		tt.Frame()
+		mustText(t, tt, "The page could not be read")
+		mustNotText(t, tt, line)
+	})
+}
+
+func TestEarlierKeepsItsPlaceAfterAFailedRead(t *testing.T) {
+	inBothThemes(t, "third part", func(t *testing.T, dark bool) {
+		f := docFixture(t)
+		const path = "reports/t1/notes.txt"
+		lines := make([]string, 12)
+		for i := range lines {
+			lines[i] = fmt.Sprintf("row %d.", i+1)
+		}
+		f.docLines[path] = lines
+		app, tt, _ := polledApp(t, f, 1400)
+		tt.SetDark(dark)
+		app.OpenDoc(path)
+		tt.Frame()
+		click(t, tt, "Later")
+		click(t, tt, "Later")
+		mustText(t, tt, "row 7.")
+		f.fail, f.docErr[path] = errStopped, errStopped
+		click(t, tt, "Later")
+		f.fail = nil
+		delete(f.docErr, path)
+		app.Retry()
+		tt.Frame()
+		mustText(t, tt, "row 7.")
+		click(t, tt, "Earlier")
+		mustText(t, tt, "row 4.")
+		mustNotText(t, tt, "row 7.")
+	})
+}
+
+func TestANewStatusStartsItsWaitAgain(t *testing.T) {
+	inBothThemes(t, "ack", func(t *testing.T, dark bool) {
+		f := goldenFixture(t)
+		app, tt, clock := polledApp(t, f, 1400)
+		tt.SetDark(dark)
+		f.statusErr = errStopped
+		for range 4 {
+			clock.Advance(time.Minute)
+			tt.Frame()
+		}
+		f.statusErr = nil
+		app.Ack("r1")
+		tt.Frame()
+		f.statusErr = errStopped
+		clock.Advance(desktop.FocusedRefresh)
+		tt.Frame()
+		mustText(t, tt, "Stale · retrying")
+		f.statusErr = nil
+		for range 3 {
+			clock.Advance(desktop.FocusedRefresh)
+			tt.Frame()
+		}
+		mustNotText(t, tt, "Stale · retrying")
+	})
+}
+
+func TestANewStatusLeavesTheStaleMarkOfAnotherRead(t *testing.T) {
+	inBothThemes(t, "ack", func(t *testing.T, dark bool) {
+		f := goldenFixture(t)
+		app, tt, clock := polledApp(t, f, 1400)
+		tt.SetDark(dark)
+		f.statusErr, f.screenErr = errStopped, errStopped
+		clock.Advance(desktop.FocusedRefresh)
+		tt.Frame()
+		mustText(t, tt, "Stale · retrying")
+		f.statusErr = nil
+		app.Ack("r1")
+		tt.Frame()
+		mustText(t, tt, "Stale · retrying")
+	})
+}
+
+func TestAFieldKeepsTheKeysWhenTheWindowChangesWidth(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		app   func(t *testing.T) *desktop.App
+		typed func(t *testing.T, app *desktop.App, tt *ui.Tester)
+	}{
+		{"Search tasks", func(t *testing.T) *desktop.App {
+			app := newApp(t, goldenFixture(t))
+			app.Show(desktop.TasksScreen)
+			return app
+		}, func(t *testing.T, app *desktop.App, tt *ui.Tester) {
+			if app.SearchQ != "kiln" {
+				t.Fatalf("the field reads %q", app.SearchQ)
+			}
+		}},
+		{"Search the conversation", func(t *testing.T) *desktop.App { return historyApp(t, historyModel(t)) },
+			func(t *testing.T, app *desktop.App, tt *ui.Tester) {
+				tt.Key(0, ui.KeyEnter)
+				tt.Frame()
+				mustText(t, tt, "i7")
+			}},
+	} {
+		inBothThemes(t, tc.field, func(t *testing.T, dark bool) {
+			app := tc.app(t)
+			tt := sized(t, app, 1400, 900, dark)
+			click(t, tt, tc.field)
+			tt.Type("ki")
+			tt.SetSize(400, 900)
+			tt.Type("l")
+			tt.SetSize(1400, 900)
+			tt.Type("n")
+			tt.Frame()
+			if !tt.Focused(tc.field) {
+				t.Fatalf("the field lost the keys: %q", tt.Texts())
+			}
+			tc.typed(t, app, tt)
+		})
+	}
+}

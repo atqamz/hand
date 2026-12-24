@@ -178,7 +178,7 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 		ui.Column(c).Padding(Space6, 0).Radius(RadiusMD).Background(k.Card).Border(1, k.Line).Clip().
 			Label("Text, wrapped").Children(func() {
 			for i, line := range lines {
-				row := ui.Row(c)
+				row := ui.Row(c.Key(first + i))
 				if marked && i == at {
 					row.Background(k.AccentBG).Label("Line " + strconv.Itoa(marks.Line))
 				}

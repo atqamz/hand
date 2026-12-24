@@ -118,7 +118,7 @@ func (a *App) View(c *ui.Context) {
 		if !a.narrow {
 			a.rail(c, k, p)
 		}
-		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
+		ui.Column(c.Key("window")).Grow(1).MinWidth(0).FillHeight().Children(func() {
 			a.masthead(c, k, p)
 			a.body(c, k, p)
 		})
@@ -304,6 +304,14 @@ func (a *App) goPage(s Screen) {
 
 func (a *App) railKeys(c *ui.Context) {
 	if a.keysOpen {
+		return
+	}
+	if (a.rfOpen || a.nfOpen) && keyClosePage.pressedOn(c, a.Apple) {
+		if a.rfOpen {
+			a.closeRemoteForm()
+		} else {
+			a.closeNewFleet()
+		}
 		return
 	}
 	if !a.narrow && keyCommand.pressed(c) {
@@ -992,7 +1000,7 @@ func (a *App) markdownCopy(c *ui.Context, src string) {
 }
 
 func (a *App) markdownAt(c *ui.Context, src string, theme *markdown.Theme) {
-	for _, s := range pictures.Segments(src) {
+	for _, s := range pictures.Segments(shownText(src)) {
 		if s.Text != "" {
 			a.markdownOf(c, a.linked(s.Text), theme)
 		} else {

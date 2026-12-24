@@ -43,7 +43,7 @@ func (a *App) docSourceable() bool {
 
 func (a *App) docLinesShown() bool {
 	d := a.doc.doc
-	return d.Kind == "text" || d.Kind == "markdown" && a.DocSource && a.doc.row == "" || d.Kind == "html" && a.htmlAsSource()
+	return d.Kind == "text" || d.Kind == "markdown" && a.sourceShown() && a.doc.row == "" || d.Kind == "html" && a.htmlAsSource()
 }
 
 func (a *App) docTools(c *ui.Context, k kit.Colors, p palette, d Doc) {
@@ -81,10 +81,10 @@ func (a *App) docTools(c *ui.Context, k kit.Colors, p palette, d Doc) {
 }
 
 func (a *App) docSwitch(c *ui.Context, k kit.Colors) {
-	source := a.DocSource || a.doc.doc.Kind == "html" && a.htmlNotice() != ""
+	source := a.sourceShown() || a.doc.doc.Kind == "html" && a.htmlNotice() != ""
 	ui.Row(c).Gap(0).AlignItems(ui.Center).Label("Rendered or Source").Children(func() {
-		if kit.DocToggle(c, k, "doc:tool:rendered", "Rendered", !source) && (a.DocSource || a.htmlAsSource()) {
-			a.setDocView(func() { a.DocSource = false })
+		if kit.DocToggle(c, k, "doc:tool:rendered", "Rendered", !source) && (a.sourceShown() || a.htmlAsSource()) {
+			a.setDocView(func() { a.DocSource, a.doc.findSource = false, false })
 		}
 		if kit.DocToggle(c, k, "doc:tool:source", "Source", source) && !a.DocSource {
 			a.setDocView(func() { a.DocSource = true })
@@ -92,12 +92,14 @@ func (a *App) docSwitch(c *ui.Context, k kit.Colors) {
 	}).Tooltip("Rendered or Source. " + docStepTip())
 }
 
+func (a *App) sourceShown() bool { return a.DocSource || a.doc.findSource }
+
 func (a *App) findInDoc() {
 	if !a.docLinesShown() {
 		if !a.docSourceable() {
 			return
 		}
-		a.setDocView(func() { a.DocSource = true })
+		a.setDocView(func() { a.doc.findSource = true })
 	}
 	a.focusFindBox()
 }
@@ -155,7 +157,7 @@ func (a *App) setDocView(set func()) {
 }
 
 func (a *App) htmlViewChanged() {
-	if a.DocSource {
+	if a.sourceShown() {
 		a.releaseMedia()
 		return
 	}

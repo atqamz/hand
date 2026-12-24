@@ -632,3 +632,37 @@ func TestABoardLinkOnARemoteFleetOpensInTheWindowAndRunsNoHand(t *testing.T) {
 		t.Fatal("a link with no page in the window said nothing")
 	}
 }
+
+func TestATabAndEscapeLeaveTheFleetForms(t *testing.T) {
+	both(t, func(t *testing.T, dark bool) {
+		r := newRemoteUI(t, false)
+		r.tt.SetDark(dark)
+		r.tt.Frame()
+		for _, form := range []struct{ open, field string }{
+			{"Connect remote fleet", "Pairing link"},
+			{"New fleet", "Fleet name"},
+		} {
+			open := func() {
+				click(t, r.tt, form.open)
+				r.tt.Frame()
+				mustText(t, r.tt, form.field)
+			}
+			open()
+			click(t, r.tt, "Alerts")
+			r.tt.Frame()
+			mustNotText(t, r.tt, form.field)
+			if r.app.Screen != desktop.AlertsScreen {
+				t.Fatalf("%s: the tab left the screen at %v", form.open, r.app.Screen)
+			}
+			open()
+			r.tt.Key(0, ui.KeyEscape)
+			r.tt.Frame()
+			mustNotText(t, r.tt, form.field)
+			open()
+			click(t, r.tt, form.field)
+			r.tt.Key(0, ui.KeyEscape)
+			r.tt.Frame()
+			mustNotText(t, r.tt, form.field)
+		}
+	})
+}

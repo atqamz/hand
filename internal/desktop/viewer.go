@@ -243,6 +243,9 @@ func (a *App) taskHead(c *ui.Context, p palette) {
 }
 
 func attemptTitle(at AttemptDetail) string {
+	if at.Task.Title != "" {
+		return shownText(at.Task.Title)
+	}
 	return shownText(strings.TrimSpace(strings.Join([]string{at.Attempt.Harness, at.Attempt.Model, at.Attempt.Effort}, " ")))
 }
 
@@ -274,7 +277,7 @@ func (a *App) attemptMain(c *ui.Context, k kit.Colors, p palette, asideFirst boo
 				if asideFirst {
 					a.attemptAside(c, p)
 				}
-				a.attemptSections(c, p)
+				a.attemptSections(c, k, p)
 			})
 		})
 	if a.viewerFocus && a.Screen == screen {
@@ -304,8 +307,8 @@ func (a *App) attemptHead(c *ui.Context, p palette) {
 			task := ui.ButtonBase(c.Key("attempt-task:" + at.Task.Ref)).Cursor(ui.CursorPointer).
 				Label("open task " + at.Task.Ref)
 			task.Children(func() {
-				ui.Text(c, shownText(at.Task.Title)).FontSize(kit.Body.Size).
-					TextColor(p.accent).SingleLine().Ellipsis("…")
+				ui.Text(c, shownText(at.Task.Ref)).Font(kit.Mono).FontSize(kit.Meta.Size).
+					TextColor(p.accent)
 			})
 			if task.Clicked() {
 				a.OpenRef(at.Task.Ref)
@@ -375,7 +378,7 @@ func (a *App) attemptFacts(c *ui.Context, p palette) {
 
 type factRow struct{ label, value, open string }
 
-func (a *App) attemptSections(c *ui.Context, p palette) {
+func (a *App) attemptSections(c *ui.Context, k kit.Colors, p palette) {
 	at := a.Attempt
 	if at.ModelNote != "" {
 		a.warnLine(c, p, at.ModelNote)
@@ -391,7 +394,13 @@ func (a *App) attemptSections(c *ui.Context, p palette) {
 		more(c, p, "Older reports are not shown; run hand report list --attempt "+
 			at.Attempt.Ref+" --limit 500.")
 	}
-	a.mainHead(c, "Brief")
+	ui.Row(c).Gap(kit.Space8).AlignItems(ui.End).Children(func() {
+		a.mainHead(c, "Brief")
+		ui.Box(c).Grow(1)
+		if at.Brief != "" {
+			a.copyBrief(c, k, at.Attempt.Ref, at.Brief)
+		}
+	})
 	if at.Brief == "" {
 		a.quiet(c, p, "No brief is recorded for this attempt.")
 	} else {
@@ -852,6 +861,19 @@ func (a *App) warnLine(c *ui.Context, p palette, text string) {
 	ui.Text(c, shownText(text)).FontSize(kit.Body.Size).TextColor(p.wait)
 }
 
+func (a *App) copyBrief(c *ui.Context, k kit.Colors, ref, brief string) {
+	key, text, name := "brief:copy:"+ref, "Copy", "Copy the brief"
+	if a.copiedKey == key && !a.copiedAt.IsZero() && c.Now().Sub(a.copiedAt) < copyReceipt {
+		text, name = "Copied", "Copied"
+	}
+	if kit.LabeledButton(c, k, "brief:copy", text, name, 0, false) {
+		c.WriteClipboard(brief)
+		c.Announce("Copied")
+		a.copiedKey, a.copiedAt = key, c.Now()
+		c.After(copyReceipt)
+	}
+}
+
 // briefMax is the brief box's 24em at the window's 12px Meta size.
 var briefMax = 24 * kit.Meta.Size
 
@@ -1018,18 +1040,17 @@ func (a *App) deliveredAside(c *ui.Context, p palette, i int, d Deliverable) {
 		}
 		switch {
 		case d.Kind == "file" && dest != "":
-			el := ui.ButtonBase(c.Key("aside-file:" + strconv.Itoa(i))).Height(kit.RowSM).
-				AlignSelf(ui.Start).Cursor(ui.CursorPointer).Label("open " + dest)
+			el := ui.ButtonBase(c.Key("aside-file:" + strconv.Itoa(i))).MinHeight(kit.RowSM).
+				AlignSelf(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("open " + dest)
 			el.Children(func() {
-				ui.Text(c, taskFileBase(d.Ref)).Font(kit.Mono).FontSize(kit.Meta.Size).
-					TextColor(p.accent)
+				ui.Text(c, shownText(d.Ref)).Font(kit.Mono).FontSize(kit.Meta.Size).
+					TextColor(p.accent).MinWidth(0)
 			})
 			if el.Clicked() {
 				open()
 			}
+			return
 		case d.Kind == "file":
-			ui.Text(c, taskFileBase(d.Ref)).Font(kit.Mono).FontSize(kit.Meta.Size).
-				TextColor(p.neutral)
 		case dest != "":
 			el := ui.ButtonBase(c.Key("aside-link:" + strconv.Itoa(i))).
 				AlignSelf(ui.Start).Cursor(ui.CursorPointer).Label("open " + d.Ref)

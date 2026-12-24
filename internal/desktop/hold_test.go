@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -348,21 +349,54 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 }
 
 func TestATicketThatJustMovedIsNotClicked(t *testing.T) {
+	ticket := func(label string) func(*heldWindow) func() {
+		return func(h *heldWindow) func() {
+			return func() { h.click(label) }
+		}
+	}
+	menuLine := func(label string) func(*heldWindow) func() {
+		return func(h *heldWindow) func() {
+			for _, text := range h.tt.Texts() {
+				if n, ok := strings.CutSuffix(strings.TrimPrefix(text, "+"), " more"); ok && strings.HasPrefix(text, "+") {
+					h.click(n + " more tickets")
+					break
+				}
+			}
+			h.tt.Frame()
+			r, ok := h.tt.Find(label)
+			if !ok {
+				h.t.Fatalf("no %q in the menu: %q", label, h.tt.Texts())
+			}
+			return func() {
+				h.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+				h.tt.Frame()
+			}
+		}
+	}
+	few := []desktop.Need{decisionNeed("d1"), reportNeed("r1"), reportNeed("r2")}
+	var many []desktop.Need
+	for i := range 14 {
+		many = append(many, reportNeed("r"+strconv.Itoa(i+1)))
+	}
 	for name, c := range map[string]struct {
-		height int
-		label  string
+		height         int
+		start          []desktop.Need
+		aim            func(*heldWindow) func()
+		before, chosen string
 	}{
-		"full":  {760, "Report r1: Cookie fixed r1"},
-		"strip": {520, "Report r1"},
+		"full":  {760, few, ticket("Report r1: Cookie fixed r1"), "decision:d1", "report:r1"},
+		"strip": {520, few, ticket("Report r1"), "decision:d1", "report:r1"},
+		"menu":  {760, many, menuLine("Report r12: Cookie fixed r12"), "report:r1", "report:r12"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := holding(t, 1100, c.height, decisionNeed("d1"), reportNeed("r1"), reportNeed("r2"))
-			h.put(reportNeed("r3"), decisionNeed("d1"), reportNeed("r1"), reportNeed("r2"))
-			h.click(c.label)
-			h.open("decision:d1")
+			h := holding(t, 1100, c.height, c.start...)
+			click := c.aim(h)
+			h.put(append([]desktop.Need{reportNeed("r20")}, c.start...)...)
+			click()
+			h.open(c.before)
 			h.wait()
-			h.click(c.label)
-			h.open("report:r1")
+			c.aim(h)()
+			h.open(c.chosen)
 		})
 	}
 }
