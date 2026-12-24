@@ -183,6 +183,7 @@ func TestWatchDoesNotRecreateAHomeThatMovesDuringAWrite(t *testing.T) {
 func TestWatchEndsForAMovedHomeButNotForAnUnreadableBookmark(t *testing.T) {
 	fx := newAttemptFixture(t)
 	fx.start()
+	fx.awaitWorker()
 	fakeNotify(t, fx)
 	fx.watchExited = make(chan struct{})
 	var checks atomic.Int64
