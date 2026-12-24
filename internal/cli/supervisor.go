@@ -184,6 +184,9 @@ func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Cli
 	}
 	r.warnUsageError(state.SupervisorRef(ended.ID), r.storeSupervisorUsage(ctx, st, ended))
 	next, err := r.startSupervisor(ctx, st, c, spec, "You replace "+ref+", which ran on "+sup.Harness+"; `"+r.env.command()+" orient` has the fleet's state.", sup.WakeCursor)
+	if errors.Is(err, errLaunchUnknown) {
+		return fmt.Errorf("%w; once Hand has failed %s, continue %s with `%s supervisor resume`", err, state.SupervisorRef(next.ID), ref, r.env.command())
+	}
 	if err != nil {
 		return fmt.Errorf("%w; %s stopped, continue it with `%s supervisor resume`", err, ref, r.env.command())
 	}
@@ -849,7 +852,7 @@ func (r *runner) settleLaunch(ctx context.Context, st *state.Store, c luvus.Clie
 		submitted: opencodeSubmitted(r.home, sup.Argv),
 	}, func(kind, detail string) error {
 		if err := st.NoteSupervisor(ctx, sup.ID, kind, detail); err != nil {
-			r.warn(unrecorded(state.SupervisorRef(sup.ID)+" runs and its launch screen was handled", "do not start another, look with `hand supervisor show`", err))
+			r.warn(unrecorded(state.SupervisorRef(sup.ID)+" runs and its launch screen was checked", "do not start another, look with `hand supervisor show`", err))
 		}
 		return nil
 	})

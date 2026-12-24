@@ -141,10 +141,28 @@ func TestASupervisorStartThatMayHaveLeftOneRefusesAnother(t *testing.T) {
 	})
 }
 
+func TestASwitchThatMayHaveStartedTheNextSaysWhenToResume(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	codexCache(t, h)
+	startClaudeSupervisor(h)
+	rt.set(func(rt *fakeRuntime) { rt.status, rt.createFail, rt.createFails = "idle", "drop", 1 })
+	_, errOut, code := h.run("supervisor", "switch", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low")
+	if code == 0 {
+		t.Fatal("switch succeeded")
+	}
+	has(t, "error", errOut, "supervisor s2 stays launching", "once Hand has failed s2, continue s1 with `hand supervisor resume`")
+	if _, errOut, code := h.run("supervisor", "resume"); code != 3 || liveTerminals(rt) != 0 {
+		t.Fatalf("early resume: exit %d, %d terminals, %q", code, liveTerminals(rt), errOut)
+	}
+	h.advance(3 * time.Minute)
+	has(t, "resume", h.ok("supervisor", "resume"), "supervisor: s3", "harness: claude")
+	eventually(t, func() bool { return liveTerminals(rt) == 1 })
+}
+
 func TestASupervisorStartThatRunsButCannotRecordItsScreenSaysSo(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
 	secretSQL(t, h.home, `CREATE TRIGGER no_keys BEFORE INSERT ON event WHEN NEW.kind = 'supervisor.keys' BEGIN SELECT RAISE(ABORT, 'no room'); END`)
-	has(t, "start", startAgySupervisor(t, h, rt), "status: running", "trust: accepted", "s1 runs", "do not start another")
+	has(t, "start", startAgySupervisor(t, h, rt), "status: running", "trust: accepted", "s1 runs and its launch screen was checked", "do not start another")
 	if _, errOut, code := h.run(unrecordedSupervisor...); code != 3 || liveTerminals(rt) != 1 {
 		t.Fatalf("second start: exit %d, %d terminals, %q", code, liveTerminals(rt), errOut)
 	}

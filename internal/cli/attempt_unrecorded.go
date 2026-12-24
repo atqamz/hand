@@ -127,7 +127,10 @@ func (r *runner) noneRuns(role, ref, again string, err, endErr error) error {
 	case wait != "":
 		next = append(next, "start another"+wait)
 	}
-	words := fmt.Sprintf("no %s runs: %s did not start, because %s", role, ref, faultWords(err))
+	words := fmt.Sprintf("%s did not start, because %s", ref, faultWords(err))
+	if again != "" {
+		words = "no " + role + " runs: " + words
+	}
 	if len(next) > 0 {
 		words += "; " + strings.Join(next, ", then ")
 	}
