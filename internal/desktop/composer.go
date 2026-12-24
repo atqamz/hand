@@ -62,6 +62,9 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 				a.sendButton(c, k)
 			})
 		})
+		if message.FocusWithin() {
+			a.typingIn = typingChat
+		}
 		if a.focusComposer {
 			message.Focus()
 			a.focusComposer = false

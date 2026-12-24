@@ -36,6 +36,9 @@ func (f *fixture) DocWindow(ctx context.Context, id, path string, from int) (des
 	f.note(fmt.Sprintf("window:%s:%d", path, from))
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.docErr[path]; err != nil {
+		return desktop.DocWindow{}, err
+	}
 	lines, ok := f.docLines[path]
 	if !ok || from < 1 || from > max(len(lines), 1) {
 		return desktop.DocWindow{}, &desktop.APIError{Status: 400, Code: "bad_request", Message: "this file has no such line"}

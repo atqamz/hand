@@ -31,6 +31,7 @@ func (a *App) recallBoard() {
 	b, ok := a.boards[a.Fleet.ID]
 	a.Status, a.Tasks, a.Timeline = b.status, b.tasks, b.timeline
 	a.statusRead, a.recalled, a.kept = ok, ok, ok
+	a.statusBehind = false
 	a.tasksRead, a.timelineRead = false, false
 }
 

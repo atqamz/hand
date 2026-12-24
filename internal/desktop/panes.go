@@ -108,7 +108,7 @@ func (a *App) supervisorToggle(c *ui.Context, k kit.Colors, label string) {
 }
 
 func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
-	pane := ui.Column(c).Fill().Background(k.Panel)
+	pane := ui.Column(c.Key("chat")).Fill().MinHeight(0).Background(k.Panel)
 	if dropped := pane.DroppedFiles(); len(dropped) > 0 {
 		a.Attach(dropped...)
 	}
