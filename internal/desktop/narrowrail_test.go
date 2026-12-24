@@ -74,7 +74,7 @@ func TestANarrowRailKeepsTheFocusedTicketInViewAndCountsTheRest(t *testing.T) {
 	app := newApp(t, f)
 	tt := sized(t, app, 880, 760, false)
 	click(t, tt, "Needs")
-	tt.Frame()
+	readFirstTicket(app, tt)
 	shown := func() (n int) {
 		for i := 1; i <= 9; i++ {
 			if _, ok := tt.Find(fmt.Sprintf("Report r%d: Report r%d", i, i)); ok {

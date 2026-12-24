@@ -17,7 +17,7 @@ import (
 
 func newTesterAt(app *desktop.App, width, height int) *ui.Tester {
 	desktop.NewWindow(app)
-	return ui.NewTester(app.View, width, height)
+	return readFirstTicket(app, ui.NewTester(app.View, width, height))
 }
 
 func viewFixture(t *testing.T) *fixture {

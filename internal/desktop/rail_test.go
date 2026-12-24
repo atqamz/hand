@@ -601,7 +601,7 @@ func TestScenesTheRailAndTheStrip(t *testing.T) {
 				if sc.width < kit.BoardWidth {
 					click(t, tt, "Needs")
 				}
-				tt.Frame()
+				readFirstTicket(app, tt)
 				if sc.play != nil {
 					sc.play(app, tt)
 				}
@@ -771,7 +771,7 @@ func TestTheOverflowCountKeepsRoomBesideTheLastTicket(t *testing.T) {
 	mustText(t, tt, "+4 more")
 }
 
-func busyDecision(t *testing.T, f *fixture) (*ui.Tester, func()) {
+func busyDecision(t *testing.T, f *fixture) (*desktop.App, *ui.Tester, func()) {
 	t.Helper()
 	app := newApp(t, f)
 	posted := make(chan func(), 32)
@@ -792,17 +792,18 @@ func busyDecision(t *testing.T, f *fixture) (*ui.Tester, func()) {
 	tt.Frame()
 	drain()
 	mustText(t, tt, "Send answer")
-	f.actionBlock = make(chan struct{})
+	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 4)
 	t.Cleanup(func() { close(f.actionBlock) })
-	return tt, drain
+	return app, tt, drain
 }
 
 func TestEnterDoesNotCloseTheTicketWhileItsAnswerIsOnItsWay(t *testing.T) {
 	f := goldenFixture(t)
-	tt, _ := busyDecision(t, f)
+	app, tt, _ := busyDecision(t, f)
 	click(t, tt, "Yes, keep it")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
+	waitActionEntered(t, f, app)
 	if n := f.count("answer:d1"); n != 1 {
 		t.Fatalf("Enter sent the answer %d times, want once", n)
 	}
@@ -819,7 +820,7 @@ func TestJAndKStayWithAnOptionKeyedWithThemWhileItsAnswerIsOnItsWay(t *testing.T
 	d.Options = slices.Clone(d.Options)
 	d.Options[0].Key, d.Options[1].Key = "J", "K"
 	f.decision[fleetID] = d
-	tt, drain := busyDecision(t, f)
+	app, tt, drain := busyDecision(t, f)
 	tt.Key(0, ui.KeyK)
 	tt.Frame()
 	if n := f.count("answer:d1"); n != 0 {
@@ -827,6 +828,7 @@ func TestJAndKStayWithAnOptionKeyedWithThemWhileItsAnswerIsOnItsWay(t *testing.T
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
+	waitActionEntered(t, f, app)
 	if n := f.count("answer:d1"); n != 1 {
 		t.Fatalf("Enter sent the answer %d times, want once", n)
 	}

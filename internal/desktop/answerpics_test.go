@@ -131,13 +131,13 @@ const pastedPicture = "20261101-050000-1-image.png"
 func pasteTester(app *desktop.App, clip []byte) *ui.Tester {
 	desktop.NewWindow(app)
 	first := true
-	return ui.NewTester(func(c *ui.Context) {
+	return readFirstTicket(app, ui.NewTester(func(c *ui.Context) {
 		if first {
 			first = false
 			c.Services().WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, clip))))
 		}
 		app.View(c)
-	}, windowWidth, windowHeight)
+	}, windowWidth, windowHeight))
 }
 
 func dropOn(t *testing.T, tt *ui.Tester, text string, paths ...string) bool {

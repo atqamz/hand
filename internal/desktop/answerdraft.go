@@ -20,6 +20,8 @@ const answerExt = ".answer"
 
 var decisionRefShape = regexp.MustCompile(`^d[1-9][0-9]*$`)
 
+var errAnswerTooLong = errors.New("the answer draft is too long")
+
 type answerDraft struct {
 	Asked   string      `json:"asked,omitempty"`
 	Choice  string      `json:"choice,omitempty"`
@@ -63,7 +65,7 @@ func (d Drafts) saveAnswer(fleet, ref, raw string) error {
 		return d.remove(path)
 	}
 	if len(raw) > maxDraft {
-		return errors.New("the answer draft is too long")
+		return errAnswerTooLong
 	}
 	return d.write(path, raw)
 }
@@ -120,21 +122,22 @@ func (a *App) saveAnswer(key string, k keptAnswer) bool {
 
 func (a *App) keepAnswer() {
 	why := a.answerWhy
-	if why == draftNotSaved {
+	unsaved := why == draftNotSaved || why == draftTooLong
+	if unsaved {
 		a.answerWhy = ""
 	}
-	if !a.saveAnswer(a.answerFor, a.liveAnswer()) && why == draftNotSaved {
+	if !a.saveAnswer(a.answerFor, a.liveAnswer()) && unsaved {
 		a.answerWhy = why
 	}
 }
 
-func (a *App) answerNotSaved(key string) {
+func (a *App) answerNotSaved(key, why string) {
 	if key == a.answerFor {
-		a.answerWhy = draftNotSaved
+		a.answerWhy = why
 		return
 	}
 	if kept, ok := a.answers[key]; ok {
-		kept.why = draftNotSaved
+		kept.why = why
 		a.answers[key] = kept
 	}
 }
@@ -154,7 +157,21 @@ func (a *App) storedAnswer(key string) (keptAnswer, bool) {
 		a.answersOnDisk = map[string]string{}
 	}
 	a.answersOnDisk[key] = k.draft()
+	if k.choice != "" || len(k.choices) > 0 {
+		if a.unseenPick == nil {
+			a.unseenPick = map[string]bool{}
+		}
+		a.unseenPick[key] = true
+	}
 	return k, true
+}
+
+func (a *App) showUnseenPick(d DecisionDetail) {
+	if d.Decision.Status != "open" || a.answerFor != answerKey(a.Fleet.ID, d.Decision.Ref) || !a.unseenPick[a.answerFor] {
+		return
+	}
+	delete(a.unseenPick, a.answerFor)
+	a.hold.change = a.now()
 }
 
 func (a *App) checkStoredPictures(key string) {

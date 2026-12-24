@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -162,7 +163,6 @@ func (d Drafts) remove(path string) error {
 	return err
 }
 
-// draftKey names a fleet's composer draft, or with a ref one answer draft.
 type draftKey struct{ fleet, ref string }
 
 // draftWriter writes drafts on one goroutine, keeping only the latest text per
@@ -175,6 +175,7 @@ type draftWriter struct {
 	mu     sync.Mutex
 	next   map[draftKey]string
 	failed map[string]draftFailure
+	lost   map[draftKey]string
 	wake   chan struct{}
 	clears chan draftClear
 	flush  chan chan struct{}
@@ -199,6 +200,7 @@ func newDraftWriter(d Drafts, report func(k draftKey, text string, err error), i
 		inline: inline,
 		next:   map[draftKey]string{},
 		failed: map[string]draftFailure{},
+		lost:   map[draftKey]string{},
 		wake:   make(chan struct{}, 1),
 		clears: make(chan draftClear),
 		flush:  make(chan chan struct{}),
@@ -251,6 +253,27 @@ func (w *draftWriter) Flush() {
 	<-done
 }
 
+func (w *draftWriter) retryAnswers() {
+	w.Flush()
+	w.mu.Lock()
+	lost := maps.Clone(w.lost)
+	w.mu.Unlock()
+	for k, text := range lost {
+		w.put(k, text)
+	}
+	w.Flush()
+}
+
+func (w *draftWriter) recordAnswer(k draftKey, text string, err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err != nil {
+		w.lost[k] = text
+		return
+	}
+	delete(w.lost, k)
+}
+
 func (w *draftWriter) request(op draftClear) error {
 	w.clears <- op
 	return <-op.reply
@@ -298,6 +321,7 @@ func (w *draftWriter) save(k draftKey, text string) {
 		w.record(k.fleet, text, err)
 	} else {
 		err = w.drafts.saveAnswer(k.fleet, k.ref, text)
+		w.recordAnswer(k, text, err)
 	}
 	w.report(k, text, err)
 }

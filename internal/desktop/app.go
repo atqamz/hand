@@ -171,6 +171,7 @@ type App struct {
 	answerFor     string
 	answerAsked   string
 	answersOnDisk map[string]string
+	unseenPick    map[string]bool
 	swept         map[string]bool
 	answers       map[string]keptAnswer
 
@@ -462,7 +463,7 @@ func (a *App) Close() {
 	a.resetDeny()
 	a.clearAttention()
 	if a.writer != nil {
-		a.writer.Flush()
+		a.writer.retryAnswers()
 	}
 }
 
@@ -1863,11 +1864,15 @@ func (a *App) draftSaved(k draftKey, text string, err error) {
 		if err == nil {
 			return
 		}
+		why := draftNotSaved
+		if errors.Is(err, errAnswerTooLong) {
+			why = draftTooLong
+		}
 		if a.Post != nil {
-			a.Post(func() { a.answerNotSaved(answerKey(k.fleet, k.ref)) })
+			a.Post(func() { a.answerNotSaved(answerKey(k.fleet, k.ref), why) })
 			return
 		}
-		a.answerNotSaved(answerKey(k.fleet, k.ref))
+		a.answerNotSaved(answerKey(k.fleet, k.ref), why)
 		return
 	}
 	if a.Post != nil {

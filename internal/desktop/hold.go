@@ -283,7 +283,7 @@ func (a *App) aim(items []Need, open string) {
 	if aimed == a.hold.aimed {
 		return
 	}
-	if a.hold.aimed != "" {
+	if a.hold.aimed != "" || key != "" {
 		a.hold.change = a.now()
 		a.hold.own = was.names(a.hold.did)
 		a.hold.did = ""

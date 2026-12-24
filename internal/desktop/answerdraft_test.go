@@ -1,9 +1,14 @@
 package desktop_test
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -106,6 +111,29 @@ func TestASavedAnswerGoesWithItsDecision(t *testing.T) {
 			h.app.Reload()
 			h.tt.Frame()
 		}, 0},
+		"answered elsewhere, and the first look at it failed": {func(t *testing.T, h *heldWindow) {
+			closed("answered")(h)
+			leaves(h)
+			reads := make(chan chan error)
+			h.f.decisionIn = reads
+			var failing atomic.Bool
+			failing.Store(true)
+			t.Cleanup(func() { close(reads) })
+			go func() {
+				for answer := range reads {
+					if failing.Load() {
+						answer <- errors.New("the board did not answer")
+					} else {
+						answer <- nil
+					}
+				}
+			}()
+			h.app.Reload()
+			h.tt.Frame()
+			failing.Store(false)
+			h.app.Reload()
+			h.tt.Frame()
+		}, 0},
 		"withdrawn while the window is closed": {func(t *testing.T, h *heldWindow) {
 			h.app.Close()
 			closed("withdrawn")(h)
@@ -184,4 +212,69 @@ func TestAnAnswerThatCannotBeSavedSaysSo(t *testing.T) {
 	h.tt.Frame()
 	mustText(t, h.tt, "the draft was not saved; the folder for drafts could not be written")
 	h.answer("keep it until May", "yes")
+
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	h.app.Close()
+	if n := savedAnswers(t, blocked); n != 1 {
+		t.Errorf("%d saved answers after the window closed, want the one that failed", n)
+	}
+}
+
+func TestAnAnswerTooLongToSaveSaysWhy(t *testing.T) {
+	h := holding(t, 1100, 760, decisionNeed("d1"))
+	h.pick("yes", "")
+	h.app.AnswerNote = strings.Repeat("<", 12<<10)
+	h.tt.Frame()
+	h.tt.Frame()
+	mustText(t, h.tt, "the draft was not saved; it is too long")
+	mustNotText(t, h.tt, "the draft was not saved; the folder for drafts could not be written")
+}
+
+func TestAPictureStillBeingCheckedIsKeptWhenTheWindowCloses(t *testing.T) {
+	h := holding(t, 1100, 760, decisionNeed("d1"))
+	h.f.features = []string{"answer_attachments"}
+	h.tt = pasteTester(h.app, []byte("png"))
+	h.wait()
+	h.pick("yes", "")
+	h.tt.Key(ui.Cmd, ui.KeyV)
+	h.wait()
+	h.app.FlushDrafts()
+	h.app.Close()
+	app := newDesktop(func() (desktop.ReadModel, error) { return h.f, nil })
+	app.DraftDir = h.app.DraftDir
+	app.Boot()
+	posted := queued(app)
+	release := make(chan struct{})
+	h.f.headBlock = map[string]chan struct{}{fleetID: release}
+	h.f.headEntered = make(chan string, 1)
+	defer func() {
+		close(release)
+		settle(t, posted)
+	}()
+	tt := sized(t, app, 1100, 760, false)
+	tt.Frame()
+	select {
+	case <-h.f.headEntered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the saved picture was never checked")
+	}
+	app.AnswerNote = "typed while the picture is checked"
+	tt.Frame()
+	app.Close()
+	raw, err := os.ReadFile(filepath.Join(app.DraftDir, fleetID+".d1.answer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct {
+		Note  string              `json:"note"`
+		Files []desktop.InboxFile `json:"files"`
+	}
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Note != "typed while the picture is checked" || len(saved.Files) != 1 {
+		t.Errorf("saved %s, want the new note and the picture", raw)
+	}
 }
