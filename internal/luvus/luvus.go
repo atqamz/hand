@@ -27,6 +27,7 @@ import (
 
 var (
 	ErrUnreachable  = errors.New("luvus server unreachable")
+	ErrUnknown      = errors.New("not known whether a server runs")
 	ErrIncompatible = errors.New("luvus is incompatible")
 	ErrForeignOwner = errors.New("luvus server belongs to another user")
 )
@@ -71,8 +72,13 @@ func (c Client) dial(ctx context.Context) (net.Conn, error) {
 	addr := c.Socket
 	conn, err := dial(ctx, addr)
 	if err != nil && c.Relist != nil && !errors.Is(err, ErrForeignOwner) {
-		if fresh, listErr := c.Relist(ctx, addr); listErr != nil {
+		if fresh, listErr := c.Relist(ctx, addr); errors.Is(listErr, ErrNoSession) {
 			err = errors.Join(err, listErr)
+		} else if listErr != nil {
+			if addr != "" {
+				listErr = fmt.Errorf("%w (at %s: %w)", listErr, addr, err)
+			}
+			return nil, fmt.Errorf("%w: %w: %w", ErrUnreachable, ErrUnknown, listErr)
 		} else {
 			addr = fresh
 			conn, err = dial(ctx, addr)
@@ -234,7 +240,7 @@ func (c Client) Version(ctx context.Context) (string, error) {
 
 func gone(err error) bool {
 	var timeout interface{ Timeout() bool }
-	return errors.Is(err, ErrUnreachable) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (!errors.As(err, &timeout) || !timeout.Timeout())
+	return errors.Is(err, ErrUnreachable) && !errors.Is(err, ErrUnknown) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (!errors.As(err, &timeout) || !timeout.Timeout())
 }
 
 func (c Client) Running(ctx context.Context) bool {

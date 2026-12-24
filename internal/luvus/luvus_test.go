@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -178,6 +179,58 @@ func TestEnsureStartsTheServerOnlyWhenUnreachable(t *testing.T) {
 	_, err := luvus.Ensure(expired, c, func() error { starts++; return nil })
 	if !errors.Is(err, luvus.ErrUnreachable) || starts != 1 {
 		t.Fatalf("a dial that ran out of time: starts=%d err=%v", starts, err)
+	}
+}
+
+func TestEnsureStartsOnlyWhenLuvusListsNoServer(t *testing.T) {
+	const session = "secondhand-f1"
+	listed := func(address, dir string) string {
+		b, _ := json.Marshal(map[string]any{"sessions": []any{map[string]any{"name": session, "session_dir": dir, "endpoint": map[string]string{"address": address}}}})
+		return string(b)
+	}
+	stale := sock(t)
+	if runtime.GOOS == "windows" {
+		stale = fmt.Sprintf(`\\.\pipe\hand-test-gone-%d`, os.Getpid())
+	}
+	crashed := t.TempDir()
+	if err := os.WriteFile(filepath.Join(crashed, "server.pid"), []byte("999999999 gone\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, known, fake string
+		params            map[string]string
+		timeout           time.Duration
+		starts            int
+		says              string
+	}{
+		{name: "a new machine has no session", fake: "luvus", params: map[string]string{"out": `{"sessions":[]}`}, starts: 1},
+		{name: "a crash left the address and server.pid", known: stale, fake: "luvus", params: map[string]string{"out": listed(stale, crashed)}, starts: 1},
+		{name: "the session list fails", fake: "luvus", params: map[string]string{"exit": "1"}},
+		{name: "the session list is cut short", fake: "luvus", params: map[string]string{"out": `{"sessions":[`}},
+		{name: "the session list takes too long", fake: "sleep", timeout: 500 * time.Millisecond, says: "luvus session list: took over "},
+		{name: "the pipe it knew cannot be dialed", known: stale, fake: "luvus", params: map[string]string{"exit": "1"}, says: stale},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			bin := fakebin.Install(t, dir, "luvus", tc.fake, tc.params)
+			c := luvus.Client{Socket: tc.known, Timeout: tc.timeout, Relist: func(ctx context.Context, _ string) (string, error) {
+				addr, _, err := luvus.Address(ctx, bin, session, os.Environ())
+				return addr, err
+			}}
+			starts := 0
+			_, err := luvus.Ensure(context.Background(), c, func() error {
+				starts++
+				srv := fakeuhp.Start(t, sock(t))
+				fakebin.Install(t, dir, "luvus", "luvus", map[string]string{"out": listed(srv.Socket, dir)})
+				return nil
+			})
+			if starts != tc.starts || (err == nil) != (tc.starts == 1) {
+				t.Fatalf("starts=%d err=%v", starts, err)
+			}
+			if tc.starts == 0 && (!errors.Is(err, luvus.ErrUnreachable) || !strings.Contains(err.Error(), "luvus session list") || !strings.Contains(err.Error(), tc.says)) {
+				t.Fatalf("err = %v", err)
+			}
+		})
 	}
 }
 

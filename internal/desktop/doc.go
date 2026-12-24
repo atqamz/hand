@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -55,6 +56,8 @@ type docState struct {
 	table  *docTable
 
 	findSource bool
+	jump       func()
+	followed   bool
 
 	open      string
 	missing   gstreamer.Missing
@@ -84,6 +87,11 @@ type docState struct {
 	lineSaid    string
 	focusFind   bool
 	navGen      int
+
+	checking    bool
+	seen        Doc
+	changed     bool
+	changedSaid bool
 }
 
 type docEnv struct {
@@ -125,6 +133,9 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 		}
 	}
 	d := r.doc
+	if req.reread && docDiffers(req.doc, d) {
+		env.keep = false
+	}
 	switch {
 	case !env.openable || d.Kind == "folder":
 	case env.file != "":
@@ -145,7 +156,7 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 			r.body = string(b)
 		}
 	case "text":
-		r.window, r.err = m.DocWindow(ctx, fleet, req.path, req.from)
+		r.window, r.err = readWindow(ctx, m, fleet, req)
 	case "image":
 		if d.Size > docRawMax {
 			r.row = docTooLarge
@@ -162,7 +173,7 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 	case "csv", "tsv":
 		r.table, r.err = readTable(ctx, m, fleet, req.path, d.Kind)
 	case "html":
-		if r.window, r.err = m.DocWindow(ctx, fleet, req.path, req.from); r.err != nil {
+		if r.window, r.err = readWindow(ctx, m, fleet, req); r.err != nil {
 			break
 		}
 		switch {
@@ -216,6 +227,14 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 		r.row = noun + docCannot
 	}
 	return r
+}
+
+func readWindow(ctx context.Context, m ReadModel, fleet string, req docState) (DocWindow, error) {
+	w, err := m.DocWindow(ctx, fleet, req.path, req.from)
+	if req.reread && req.from > 1 && isBadRequest(err) {
+		return m.DocWindow(ctx, fleet, req.path, 1)
+	}
+	return w, err
 }
 
 func drawBitmap(b []byte, most int64) (*ui.Bitmap, string) {
@@ -303,9 +322,82 @@ func (a *App) reloadDoc() {
 	if a.Screen != DocScreen {
 		return
 	}
-	a.doc.reread = a.doc.ok
+	a.doc.reread = a.doc.reread || a.doc.ok
 	a.rereadDocPictures()
 	a.loadDoc()
+}
+
+func (a *App) checkDoc() {
+	st := &a.doc
+	if a.Screen != DocScreen || !st.ok || st.err != "" || st.changed || st.checking || a.docCancel != nil {
+		return
+	}
+	st.checking = true
+	gen, op, model, fleet, rel, page := a.docGen, a.docOp, a.Model, a.Fleet.ID, a.Ref, st.page
+	held, followed, timeout := st.doc, st.followed, a.pollTimeout()
+	var left DocWindow
+	if followed && held.Kind == "text" {
+		left = st.window
+		left.Lines = slices.Clone(left.Lines)
+		timeout = findTimeout
+	}
+	ctx, cancel := context.WithTimeout(a.Context, timeout)
+	a.offload(func() func() {
+		d, err := model.Doc(ctx, fleet, rel, page)
+		same := false
+		if err == nil && len(left.Lines) > 0 && held.Kind == d.Kind && held.Size <= d.Size && docDiffers(held, d) {
+			same, err = stillHolds(ctx, model, fleet, rel, left)
+		}
+		cancel()
+		return func() {
+			st := &a.doc
+			if a.docGen != gen || !a.docGuard(op, rel, fleet) {
+				return
+			}
+			st.checking = false
+			switch {
+			case st.follow.on:
+				if err == nil {
+					st.seen = d
+				}
+			case st.followed != followed, len(left.Lines) > 0 && (st.jump != nil || !reflect.DeepEqual(st.window, left)):
+			case err != nil:
+				st.changed = docRefusal(err) != nil
+			case same:
+				st.doc.At, st.doc.Size = d.At, d.Size
+			default:
+				st.changed = docDiffers(st.doc, d)
+			}
+		}
+	})
+}
+
+func stillHolds(ctx context.Context, m ReadModel, fleet, path string, left DocWindow) (bool, error) {
+	from, rest := left.From, left.Lines
+	for {
+		w, err := m.DocWindow(ctx, fleet, path, from)
+		if isBadRequest(err) {
+			return false, nil
+		}
+		if err != nil || len(w.Lines) > len(rest) || !slices.Equal(w.Lines, rest[:len(w.Lines)]) {
+			return false, err
+		}
+		rest = rest[len(w.Lines):]
+		if w.Next == 0 {
+			return len(rest) == 0, nil
+		}
+		from = w.Next
+	}
+}
+
+func docDiffers(held, now Doc) bool {
+	return held.Kind != now.Kind || held.At != now.At || held.Size != now.Size || held.Total != now.Total ||
+		!reflect.DeepEqual(held.Entries, now.Entries)
+}
+
+func (a *App) reloadChangedDoc() {
+	a.viewerFocus = true
+	a.reloadDoc()
 }
 
 func (a *App) loadDoc() {
@@ -316,10 +408,10 @@ func (a *App) loadDoc() {
 		a.docCancel()
 	}
 	a.docGen++
+	a.doc.checking = false
 	gen, model, fleet, post := a.docGen, a.Model, a.Fleet.ID, a.Post
 	req := a.doc
 	req.ok = req.ok && !req.reread
-	a.doc.reread = false
 	a.doc.err, a.doc.refused, a.doc.conflict = "", false, false
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.docCancel = cancel
@@ -348,6 +440,7 @@ func (a *App) loadDoc() {
 			}
 			st.ok = st.ok && !req.reread
 			a.releaseMedia()
+			a.stopFollow("", false)
 			st.err = friendly(r.err)
 			if api := docRefusal(r.err); api != nil {
 				st.err, st.refused, st.conflict = api.Message, true, api.Status == http.StatusConflict
@@ -359,11 +452,30 @@ func (a *App) loadDoc() {
 			}
 			return
 		}
-		st.doc, st.ok, st.wait = r.doc, true, retryWait{}
+		if req.reread && !st.follow.on && st.from != req.from {
+			a.loadDoc()
+			return
+		}
+		if !req.ok {
+			st.seen, st.changed, st.changedSaid = Doc{}, false, false
+		}
+		st.doc, st.ok, st.wait, st.reread = r.doc, true, retryWait{}, false
+		if st.table != nil && r.table != nil {
+			st.table.take(r.table)
+			r.table = st.table
+		}
 		st.window, st.body, st.image, st.row, st.table = r.window, r.body, r.image, r.row, r.table
+		if from := r.window.From; from > 0 && from != st.from {
+			st.from, st.froms = from, nil
+		}
 		st.open, st.missing = r.open, r.missing
 		st.srcLines = nil
 		a.settleMedia(r)
+		if req.reread {
+			st.lineNote, st.lineBad = "", false
+			st.follow.note, st.follow.bad = "", false
+			a.renewReads()
+		}
 	}
 	if post == nil {
 		r := readDoc(ctx, model, fleet, req, env)
@@ -378,8 +490,28 @@ func (a *App) loadDoc() {
 	}()
 }
 
+func (a *App) renewReads() {
+	st := &a.doc
+	f := &st.follow
+	a.recountFind()
+	if f.on && !(a.docLinesShown() && a.docWindowed()) {
+		a.stopFollow("", false)
+	}
+	st.followed = false
+	switch {
+	case f.on:
+		a.dropJump()
+		f.gen++
+		f.busy = false
+		a.followEnd()
+	case st.jump != nil:
+		st.jump()
+	}
+}
+
 func (a *App) docWindowAt(from int, later bool) {
 	st := &a.doc
+	a.dropJump()
 	if st.from == st.window.From {
 		st.shown = slices.Clone(st.froms)
 	}

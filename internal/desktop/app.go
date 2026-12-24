@@ -2290,6 +2290,9 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	if a.Screen == DocScreen && a.doc.lost != "" && p.StatusRead && a.docCancel == nil && !a.waiting(a.doc.wait) {
 		a.reloadDoc()
 	}
+	if p.StatusRead {
+		a.checkDoc()
+	}
 	a.syncAttention()
 	a.armPoll()
 }

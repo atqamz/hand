@@ -245,6 +245,9 @@ func (w *watcher) replace(ctx context.Context, c luvus.Client, sup state.Supervi
 	if !ok {
 		return state.Supervisor{}, false, r.staleGeneration(sup)
 	}
+	if err := r.accountsRefusal(); err != nil {
+		return state.Supervisor{}, false, err
+	}
 	who := r.requester()
 	if rootAlive(sup.PID, sup.StartMarker) {
 		if _, who, err = stopWorker(ctx, c, terminal(sup.Terminal), who); err != nil {

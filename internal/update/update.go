@@ -185,7 +185,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		rep.PinTo = rep.To.Luvus
 	}
 	rep.retireWatchUnits(ctx, o, fleets)
-	server := func(e fleet.Entry) string { return o.serverState(ctx, e, pins[e.ID].pin, pins[e.ID].pinned) }
+	server := func(e fleet.Entry) (string, error) { return o.serverState(ctx, e, pins[e.ID].pin, pins[e.ID].pinned) }
 	irohNext := sidecarPath(o.Target, o.OS)
 	irohStale := false
 	irohHave := ""
@@ -270,7 +270,13 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	if current && !repin {
 		var stale []fleet.Entry
 		if !o.KeepLuvus {
-			stale = slices.DeleteFunc(slices.Clone(fleets), func(e fleet.Entry) bool { return e.State != "ok" || server(e) != "no" })
+			stale = slices.DeleteFunc(slices.Clone(fleets), func(e fleet.Entry) bool {
+				if e.State != "ok" {
+					return true
+				}
+				sv, _ := server(e)
+				return sv != "no"
+			})
 		}
 		if len(stale) > 0 && !o.Check {
 			hold()
@@ -494,7 +500,7 @@ func (r *Report) clearJournal(o Options) {
 	}
 }
 
-func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, full, replaced bool, server func(fleet.Entry) string) {
+func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, full, replaced bool, server func(fleet.Entry) (string, error)) {
 	init := "ok"
 	switch {
 	case o.Check:
@@ -516,7 +522,7 @@ func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, ful
 			r.Fleets = append(r.Fleets, fr)
 			continue
 		}
-		sv := server(e)
+		sv, asked := server(e)
 		switchable := sv == "no" || o.Check && Newer(r.To.Luvus, r.pinned[e.ID]) && sv != "not running" && sv != "unknown"
 		why := ""
 		if switchable && !o.KeepLuvus {
@@ -538,7 +544,11 @@ func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, ful
 			if o.Getenv("HAND_LUVUS_SOCKET") != "" {
 				reason = "cannot be told apart from the others while HAND_LUVUS_SOCKET is set"
 			}
-			r.Help = append(r.Help, "The Luvus server of "+e.Name+" "+reason+", so `hand update` leaves it alone")
+			line := "The Luvus server of " + e.Name + " " + reason + ", so `hand update` leaves it alone"
+			if errors.Is(asked, luvus.ErrUnknown) {
+				line = "`hand update` leaves the Luvus server of " + e.Name + " alone; run it again once `luvus session list` answers: " + asked.Error()
+			}
+			r.Help = append(r.Help, line)
 		case switchable:
 			switch {
 			case o.KeepLuvus:
@@ -688,16 +698,16 @@ func (o Options) running(ctx context.Context, e fleet.Entry) (string, error) {
 	return o.client(e).Version(ctx)
 }
 
-func (o Options) serverState(ctx context.Context, e fleet.Entry, pin luvus.Pin, pinned bool) string {
+func (o Options) serverState(ctx context.Context, e fleet.Entry, pin luvus.Pin, pinned bool) (string, error) {
 	if o.Getenv("HAND_LUVUS_SOCKET") != "" {
-		return "unknown"
+		return "unknown", nil
 	}
 	version, err := o.running(ctx, e)
 	if !pinned && err == nil && version != "" {
-		return "yes"
+		return "yes", nil
 	}
 	_, match := luvus.Match(pin, pinned, version, err)
-	return match
+	return match, err
 }
 
 func (o Options) inside(e fleet.Entry) bool {

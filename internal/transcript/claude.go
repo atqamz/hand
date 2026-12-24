@@ -24,7 +24,7 @@ var (
 )
 
 func (r *Reader) claude(s *session, id string) error {
-	return r.globbed(s, filepath.Join(r.Paths.Claude, "projects"), id+".jsonl", s.claudeLine)
+	return r.globbed(s, r.Paths.homes("claude", r.Paths.Claude, "projects"), id+".jsonl", s.claudeLine)
 }
 
 type listing struct {
@@ -70,7 +70,7 @@ func (r *Reader) find(root, name string, since time.Time, after uint64) (string,
 	return l.files[name], l.at, l.turn, nil
 }
 
-func (r *Reader) globbed(s *session, root, name string, line func([]byte)) error {
+func (r *Reader) globbed(s *session, roots []string, name string, line func([]byte)) error {
 	mark := r.listings.Load()
 	now := clock()
 	var after uint64
@@ -86,9 +86,20 @@ func (r *Reader) globbed(s *session, root, name string, line func([]byte)) error
 		return ErrNoSession
 	}
 	since := now.Add(-globFirst)
-	path, at, turn, err := r.find(root, name, since, after)
-	if err == nil && path == "" && turn <= mark {
-		path, at, turn, err = r.find(root, name, since, mark)
+	var (
+		path string
+		at   time.Time
+		turn uint64
+		err  error
+	)
+	for _, root := range roots {
+		path, at, turn, err = r.find(root, name, since, after)
+		if err == nil && path == "" && turn <= mark {
+			path, at, turn, err = r.find(root, name, since, mark)
+		}
+		if err != nil || path != "" {
+			break
+		}
 	}
 	if err != nil {
 		return err
@@ -102,7 +113,7 @@ func (r *Reader) globbed(s *session, root, name string, line func([]byte)) error
 	s.file = path
 	err = s.follow(path, line)
 	if errors.Is(err, ErrNoSession) && turn <= mark {
-		return r.globbed(s, root, name, line)
+		return r.globbed(s, roots, name, line)
 	}
 	return err
 }

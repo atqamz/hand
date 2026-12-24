@@ -210,3 +210,18 @@ func TestReadTableReportsAReadError(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestAReadTableTakesOverTheChosenRow(t *testing.T) {
+	for _, tc := range []struct{ rows, want int }{{20, 5}, {6, 5}, {5, -1}, {0, -1}} {
+		parsed := func(n int) *docTable {
+			rows, more := parseTable(records(n), ',')
+			return newDocTable(rows, more)
+		}
+		held := parsed(10)
+		held.chosen = 5
+		held.take(parsed(tc.rows))
+		if held.chosen != tc.want || held.state.Selected != &held.chosen || held.dataRows() != tc.rows {
+			t.Errorf("%d rows: chosen %d, %d data rows", tc.rows, held.chosen, held.dataRows())
+		}
+	}
+}

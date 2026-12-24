@@ -16,6 +16,7 @@ import (
 
 	"github.com/atqamz/hand/internal/buildstamp"
 	"github.com/atqamz/hand/internal/gitcfg"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
@@ -44,6 +45,8 @@ type Env struct {
 	StderrTerminal func() bool
 	Board          bool
 	Warned         func(string)
+	given          func() []string
+	checked        bool
 }
 
 type handler func(*runner, []string) error
@@ -157,13 +160,21 @@ func exitCode(err error) int {
 	return 1
 }
 
-var homeless = map[string]bool{"version": true, "skills": true, "fleet": true, "board": true, "unit": true, "update": true, "uninstall": true, "doctor": true, "models": true}
+var homeless = map[string]bool{"version": true, "skills": true, "fleet": true, "board": true, "unit": true, "update": true, "uninstall": true, "doctor": true, "models": true, "account": true}
 
 func dispatch(args []string, env Env) error {
 	flagHome := ""
 	if len(args) >= 2 && args[0] == "--home" {
 		flagHome, args = args[1], args[2:]
 	}
+	environ := env.Environ
+	if environ == nil {
+		environ = os.Environ
+	}
+	if env.given == nil {
+		env.given = environ
+	}
+	env.Getenv, env.Environ = harness.DefaultEnv(env.Getenv, environ)
 	if len(args) >= 2 && args[0] == "attempt" && args[1] == "_exec" {
 		return cmdAttemptExec(&runner{env: env}, args[2:])
 	}

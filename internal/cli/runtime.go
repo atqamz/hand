@@ -49,6 +49,9 @@ func (r *runner) luvus(ctx context.Context) (luvus.Client, luvus.Capabilities, e
 	session := fleet.Session(r.fleet.ID)
 	c := r.client(session)
 	caps, err := luvus.Ensure(ctx, c, func() error {
+		if err := r.accountsRefusal(); err != nil {
+			return err
+		}
 		bin, err := r.luvusBin()
 		if err != nil {
 			return err
