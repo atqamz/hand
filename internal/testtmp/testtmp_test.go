@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +68,9 @@ func killedRun(t *testing.T, root, server string) (dir string, stopServer func()
 }
 
 func TestSweep(t *testing.T) {
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 && mine(string(os.PathSeparator)) {
+		t.Error("a folder of another user counts as mine")
+	}
 	root := t.TempDir()
 	folder := func(name string, files map[string]string) string {
 		dir := filepath.Join(root, name)

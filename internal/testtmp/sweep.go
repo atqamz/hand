@@ -48,7 +48,7 @@ func sweep(root string) {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), prefix) {
 			continue
 		}
-		if dir := filepath.Join(root, e.Name()); ended(dir) && !inUse(dir) {
+		if dir := filepath.Join(root, e.Name()); mine(dir) && ended(dir) && !inUse(dir) {
 			remove(dir)
 		}
 	}
