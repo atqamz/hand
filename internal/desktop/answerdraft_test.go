@@ -204,23 +204,33 @@ func TestARestoredAnswerThatNoLongerFits(t *testing.T) {
 }
 
 func TestAnAnswerThatCannotBeSavedSaysSo(t *testing.T) {
-	h := holding(t, 1100, 760, decisionNeed("d1"))
-	blocked := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h.app.DraftDir = blocked
-	h.pick("yes", "keep it until May")
-	h.tt.Frame()
-	mustText(t, h.tt, "the draft was not saved; the folder for drafts could not be written")
-	h.answer("keep it until May", "yes")
+	for name, more := range map[string]string{"tried again at close": "", "a newer note is kept": " and June"} {
+		t.Run(name, func(t *testing.T) {
+			h := holding(t, 1100, 760, decisionNeed("d1"))
+			blocked := filepath.Join(t.TempDir(), "file")
+			if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h.app.DraftDir = blocked
+			h.pick("yes", "keep it until May")
+			h.tt.Frame()
+			mustText(t, h.tt, "the draft was not saved; the folder for drafts could not be written")
+			h.answer("keep it until May", "yes")
 
-	if err := os.Remove(blocked); err != nil {
-		t.Fatal(err)
-	}
-	h.app.Close()
-	if n := savedAnswers(t, blocked); n != 1 {
-		t.Errorf("%d saved answers after the window closed, want the one that failed", n)
+			if err := os.Remove(blocked); err != nil {
+				t.Fatal(err)
+			}
+			h.tt.Type(more)
+			h.tt.Frame()
+			h.app.Close()
+			raw, err := os.ReadFile(filepath.Join(blocked, fleetID+".d1.answer"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := `"note":"keep it until May` + more + `"`; !strings.Contains(string(raw), want) {
+				t.Errorf("saved %s, want %s", raw, want)
+			}
+		})
 	}
 }
 
@@ -230,7 +240,7 @@ func TestAnAnswerTooLongToSaveSaysWhy(t *testing.T) {
 	h.app.AnswerNote = strings.Repeat("<", 12<<10)
 	h.tt.Frame()
 	h.tt.Frame()
-	mustText(t, h.tt, "the draft was not saved; it is too long")
+	mustText(t, h.tt, "the draft was not saved; send or shorten the note")
 	mustNotText(t, h.tt, "the draft was not saved; the folder for drafts could not be written")
 }
 

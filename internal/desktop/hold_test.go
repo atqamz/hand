@@ -305,6 +305,29 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 				h.wait()
 				h.press(ui.KeyK)
 			}, enter, "answer:d2"},
+		{"a restored pick behind a slow read after K, Enter", []desktop.Need{decisionNeed("d1"), decisionNeed("d2")},
+			func(h *heldWindow) {
+				h.click("Next")
+				h.pick("yes", "")
+				h.click("Previous")
+				h.restart(nil)
+				h.wait()
+				slowReads(h, 1500*time.Millisecond)
+				h.press(ui.KeyK)
+			}, enter, "answer:d2"},
+		{"several restored picks at the start, Enter", []desktop.Need{decisionNeed("d1"), decisionNeed("d2")},
+			func(h *heldWindow) {
+				d := h.f.extra["d2"]
+				d.Decision.Multi = true
+				h.f.extra["d2"] = d
+				h.click("Next")
+				h.app.AnswerChoices = []string{"yes"}
+				h.tt.Frame()
+				h.click("Previous")
+				h.restart(nil)
+				h.wait()
+				h.press(ui.KeyK)
+			}, enter, "answer:d2"},
 		{"a second key after a press", []desktop.Need{meetNeed("worker"), otherWorker("a7")},
 			func(h *heldWindow) { h.press(ui.Key1); h.tt.Frame() }, func(h *heldWindow) { h.press(ui.Key1) }, "akeys:a7:1"},
 	} {
@@ -467,15 +490,25 @@ func TestMovingIsNotHeldAfterThePersonsOwnAction(t *testing.T) {
 		act   func(h *heldWindow)
 		next  string
 		moved string
+		pick  string
 	}{
+		"a restored pick that K moved to": {[]desktop.Need{decisionNeed("d1"), decisionNeed("d2"), reportNeed("r1")},
+			func(h *heldWindow) {
+				h.click("Next")
+				h.pick("yes", "")
+				h.click("Previous")
+				h.restart(nil)
+				h.wait()
+				h.press(ui.KeyK)
+			}, "decision:d2", "report:r1", "yes"},
 		"mark read": {[]desktop.Need{reportNeed("r1"), reportNeed("r2"), reportNeed("r3")},
-			func(h *heldWindow) { h.press(ui.KeyA) }, "report:r2", "report:r3"},
+			func(h *heldWindow) { h.press(ui.KeyA) }, "report:r2", "report:r3", ""},
 		"answer": {[]desktop.Need{decisionNeed("d1"), decisionNeed("d2"), reportNeed("r1")},
 			func(h *heldWindow) {
 				h.f.decision[fleetID] = h.f.extra["d1"]
 				h.pick("yes", "")
 				h.click("Send answer")
-			}, "decision:d2", "report:r1"},
+			}, "decision:d2", "report:r1", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := holding(t, 1100, 760, c.items...)
@@ -488,8 +521,8 @@ func TestMovingIsNotHeldAfterThePersonsOwnAction(t *testing.T) {
 			if n := h.f.count("ack:r2"); n != 0 {
 				t.Errorf("a report not yet read was marked %d times", n)
 			}
-			if h.app.AnswerChoice != "" {
-				t.Errorf("a number picked %q in a ticket not yet read", h.app.AnswerChoice)
+			if h.app.AnswerChoice != c.pick || h.f.count("answer:d2") != 0 {
+				t.Errorf("a ticket not yet read took the pick %q and %d answers", h.app.AnswerChoice, h.f.count("answer:d2"))
 			}
 			h.press(ui.KeyK)
 			h.open(c.moved)
@@ -517,11 +550,16 @@ func TestMovingWaitsWhenAWorkerAsksByItselfAfterAnEarlierKey(t *testing.T) {
 				h.press(ui.KeyK)
 				close(f.actionBlock)
 			}
+			applyUntil(t, posted, "the key's reply", func() bool { return !app.Busy })
 			drainPosts(t, posted)
 			h.wait()
 			h.open("report:r1")
 			ask := func(digest string) {
 				h.put(asks(digest), reportNeed("r1"))
+				applyUntil(t, posted, "the new question", func() bool {
+					i := slices.IndexFunc(app.Status.Needs.Items, func(n desktop.Need) bool { return n.Keys != nil })
+					return i >= 0 && app.Status.Needs.Items[i].Keys.Digest == digest
+				})
 				drainPosts(t, posted)
 				h.tt.Frame()
 			}

@@ -130,9 +130,12 @@ func (a *App) holdShownDecision(d DecisionDetail) {
 	if unseen {
 		delete(a.unseenPick, a.answerFor)
 	}
-	if a.hold.aimed == switched {
+	switch {
+	case a.hold.aimed == switched:
 		a.hold.aimed = a.Fleet.ID
-	} else if !unseen {
+	case unseen:
+		a.hold.own = a.hold.own || !a.settling()
+	default:
 		return
 	}
 	a.hold.change = a.now()

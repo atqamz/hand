@@ -29,7 +29,7 @@ var (
 
 const (
 	draftNotSaved = "the draft was not saved; the folder for drafts could not be written"
-	draftTooLong  = "the draft was not saved; it is too long"
+	draftTooLong  = "the draft was not saved; send or shorten the note"
 	copyFolder    = "A folder is not copied. Paste its path instead."
 )
 
