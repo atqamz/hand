@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	pictures "github.com/atqamz/hand/internal/markdown"
 )
 
 const maxQuoteDepth = 32
@@ -57,7 +59,7 @@ func markBreaks(lines []string, depth int) []string {
 				math = ""
 			}
 		case fence != "":
-			if ind < fenceIndent+4 && closesFence(t, fence) {
+			if ind < fenceIndent+4 && pictures.ClosesFence(t, fence) {
 				fence = ""
 			}
 		case t == "":
@@ -77,8 +79,8 @@ func markBreaks(lines []string, depth int) []string {
 			closer, mathDone, mathOK := mathOpens(t)
 			mathOK = mathOK && ind < 4
 			switch {
-			case opensFence(t) != "":
-				fence, fenceIndent = opensFence(t), ind
+			case pictures.OpensFence(t) != "":
+				fence, fenceIndent = pictures.OpensFence(t), ind
 			case mathOK:
 				if !mathDone {
 					math, mathEnds = closer, -1
@@ -112,7 +114,7 @@ func markBreaks(lines []string, depth int) []string {
 			case bulletItem.MatchString(t) || orderedItem.MatchString(t):
 				inList = true
 				c, d, ok := mathOpens(itemContent(t))
-				if f := opensFence(itemContent(t)); f != "" {
+				if f := pictures.OpensFence(itemContent(t)); f != "" {
 					fence, fenceIndent = f, ind
 				} else if ok {
 					if !d {
@@ -184,23 +186,9 @@ func mathOpens(t string) (closer string, done, ok bool) {
 	return closer, true, true
 }
 
-func opensFence(t string) string {
-	for _, c := range []string{"`", "~"} {
-		run := len(t) - len(strings.TrimLeft(t, c))
-		if run >= 3 && t[0] == c[0] && !(c == "`" && strings.Contains(t[run:], "`")) {
-			return strings.Repeat(c, run)
-		}
-	}
-	return ""
-}
-
 func itemContent(t string) string {
 	t = strings.TrimLeft(t, "0123456789")
 	return strings.TrimLeft(t[1:], " \t")
-}
-
-func closesFence(t, open string) bool {
-	return strings.HasPrefix(t, open) && strings.Trim(strings.TrimRight(t, " \t"), open[:1]) == ""
 }
 
 func rule(t string) bool {

@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -62,5 +64,66 @@ func TestDocStepMatchesTheBoardsNav(t *testing.T) {
 	tt := host(func(c *ui.Context) { DocStep(c, ColorsFor(false), "notes.txt", true) })
 	if got := rect(t, tt, "host").H; got != Control {
 		t.Errorf("the step link is %v tall, want %v", got, Control)
+	}
+}
+
+func TestDocRunCutsMatchesAtTheEdgesOfAFragment(t *testing.T) {
+	run := docRun(ColorsFor(false), "one two one two one", []DocMatch{{From: 0, To: 3}, {From: 8, To: 11, Now: true}, {From: 16, To: 19}})
+	for _, tc := range []struct {
+		from, to int
+		want     string
+	}{
+		{0, 19, "[one] two {one} two [one]"},
+		{1, 10, "[ne] two {on}"},
+		{3, 8, " two "},
+		{10, 17, "{e} two [o]"},
+		{11, 16, " two "},
+		{19, 19, ""},
+	} {
+		var got strings.Builder
+		for _, s := range run(tc.from, tc.to) {
+			switch {
+			case s.Weight == 700:
+				got.WriteString("{" + s.Text + "}")
+			case s.Underline:
+				got.WriteString("[" + s.Text + "]")
+			default:
+				got.WriteString(s.Text)
+			}
+		}
+		if got.String() != tc.want {
+			t.Errorf("%d to %d drew %q, want %q", tc.from, tc.to, got.String(), tc.want)
+		}
+	}
+}
+
+func TestALinkKeepsTheKeyboardWhenTheLinesSlide(t *testing.T) {
+	lines := []string{"https://a.example", "https://b.example", "https://c.example"}
+	for _, dark := range []bool{false, true} {
+		first := 1
+		var followed []string
+		tt := host(func(c *ui.Context) {
+			shown, links := lines[first-1:first+1], map[int][]TextLink{}
+			for i, l := range shown {
+				links[i] = []TextLink{{From: 0, To: len(l), Dest: l}}
+			}
+			DocLinesMarked(c, ColorsFor(dark), first, shown, false, DocMarks{Links: links, Follow: func(dest string) { followed = append(followed, dest) }})
+		})
+		onSecond := func() bool { return tt.Focused(lines[1]) && !tt.Focused(lines[0]) && !tt.Focused(lines[2]) }
+		for range 6 {
+			if onSecond() {
+				break
+			}
+			tt.Key(0, ui.KeyTab)
+		}
+		if !onSecond() {
+			t.Fatalf("dark=%v: Tab never reached the second link", dark)
+		}
+		first = 2
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		if !slices.Equal(followed, lines[1:2]) {
+			t.Errorf("dark=%v: followed %q", dark, followed)
+		}
 	}
 }

@@ -982,10 +982,6 @@ func (a *App) markdown(c *ui.Context, src string) {
 	a.markdownAt(c, src, nil)
 }
 
-func (a *App) markdownRefs(c *ui.Context, src string) {
-	a.markdownOf(c, a.linkedRefs(src), nil)
-}
-
 // markdownCopy renders a body, such as a report's, in the Board's Copy type:
 // 15px on a 24px line, filling its card.
 func (a *App) markdownCopy(c *ui.Context, src string) {
@@ -1007,32 +1003,34 @@ func (a *App) markdownAt(c *ui.Context, src string, theme *markdown.Theme) {
 
 func (a *App) markdownOf(c *ui.Context, linked string, theme *markdown.Theme) {
 	a.md.ShareSelection = true
-	a.md.OnLink = func(dest string) {
-		if a.Screen == DocScreen {
-			if a.openPictureLink(dest) {
-				return
-			}
-			if rel, ok := a.docLink(dest); ok {
-				a.OpenDoc(rel)
-				return
-			}
-		}
-		if ref, ok := refPath(a.Fleet.ID, dest); ok {
-			a.OpenRef(ref)
-			return
-		}
-		target, board := a.linkTarget(dest)
-		switch {
-		case board && a.openDocLink(target):
-		case board:
-			a.openBoardLink(target)
-		case target != "":
-			c.OpenURL(target)
-		}
-	}
+	a.md.OnLink = func(dest string) { a.follow(c, dest) }
 	a.md.Theme = theme
 	markdown.View(c, linked, &a.md)
 	a.md.Theme = nil
+}
+
+func (a *App) follow(c *ui.Context, dest string) {
+	if a.Screen == DocScreen {
+		if a.openPictureLink(dest) {
+			return
+		}
+		if rel, ok := a.docLink(dest); ok {
+			a.OpenDoc(rel)
+			return
+		}
+	}
+	if ref, ok := refPath(a.Fleet.ID, dest); ok {
+		a.OpenRef(ref)
+		return
+	}
+	target, board := a.linkTarget(dest)
+	switch {
+	case board && a.openDocLink(target):
+	case board:
+		a.openBoardLink(target)
+	case target != "":
+		c.OpenURL(target)
+	}
 }
 
 func (a *App) linkTarget(dest string) (string, bool) {

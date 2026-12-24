@@ -6,16 +6,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func choices(picked string) []Choice {
+func choices(c *ui.Context, picked string) []Choice {
+	note := func(text string) func() { return func() { ui.Text(c, text) } }
 	return []Choice{
-		{Value: "1. Pin 0.14.2", Key: "1", Label: "Pin 0.14.2", Note: "reproducible builds; we bump it by hand", Recommended: true, Picked: picked == "1. Pin 0.14.2"},
-		{Value: "2. Track 0.14.x", Key: "2", Label: "Track 0.14.x", Note: "patch fixes arrive by themselves", Picked: picked == "2. Track 0.14.x"},
+		{Value: "1. Pin 0.14.2", Key: "1", Label: "Pin 0.14.2", Note: note("reproducible builds; we bump it by hand"), Recommended: true, Picked: picked == "1. Pin 0.14.2"},
+		{Value: "2. Track 0.14.x", Key: "2", Label: "Track 0.14.x", Note: note("patch fixes arrive by themselves"), Picked: picked == "2. Track 0.14.x"},
 	}
 }
 
 func TestTheChoiceListShowsTheNumberOfItsOptionsAndTheRecommendation(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
-		ChoiceList(c, ColorsFor(false), choices(""), false)
+		ChoiceList(c, ColorsFor(false), choices(c, ""), false)
 	}, 600, 300)
 	for _, want := range []string{"Pin 0.14.2", "1", "Track 0.14.x", "2", "reproducible builds; we bump it by hand", "Recommended"} {
 		if !tt.HasText(want) {
@@ -40,7 +41,7 @@ func TestAPickedOptionFillsItsNumberCircle(t *testing.T) {
 		k := ColorsFor(dark)
 		for _, picked := range []string{"1. Pin 0.14.2", "2. Track 0.14.x"} {
 			tt := ui.NewTester(func(c *ui.Context) {
-				ChoiceList(c, k, choices(picked), false)
+				ChoiceList(c, k, choices(c, picked), false)
 			}, 600, 300)
 			row, ok := tt.Find("1")
 			if !ok {
@@ -62,7 +63,7 @@ func TestAChoiceIsPickedByClickAndNotWhileDisabled(t *testing.T) {
 	for _, disabled := range []bool{false, true} {
 		var got string
 		tt := ui.NewTester(func(c *ui.Context) {
-			opts := choices("")
+			opts := choices(c, "")
 			for i := range opts {
 				opts[i].Disabled = disabled
 			}

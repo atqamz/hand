@@ -598,7 +598,7 @@ func (a *App) skillRow(c *ui.Context, k kit.Colors, p palette, sc SkillScope, s 
 			a.skillActions(c, k, sc, s, key)
 		})
 		if line := skillSourceLine(s); line != "" {
-			ui.Text(c, line).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
+			a.plain(c, line).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
 		}
 		switch {
 		case s.Detail != "":
