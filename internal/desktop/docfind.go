@@ -212,6 +212,10 @@ func (a *App) recountFind() {
 		return
 	}
 	at := f.at
+	if f.busy && at < 0 {
+		a.startFind(f.ran)
+		return
+	}
 	a.runFind(f.ran, max(at+1, 1), func() { f.at = min(at, len(f.hits)-1) })
 }
 
@@ -308,7 +312,7 @@ func (a *App) findLabel() string {
 func (a *App) showLine(n int) {
 	st := &a.doc
 	a.stopFollow("", false)
-	st.navGen++
+	a.dropJump()
 	st.lineNote, st.lineBad = "", false
 	if st.doc.Kind == "markdown" {
 		if _, lines := a.docLineSet(); n > len(lines) {
@@ -323,12 +327,18 @@ func (a *App) showLine(n int) {
 	st.scrollSeq++
 }
 
+func (a *App) dropJump() {
+	a.doc.navGen++
+	a.doc.jump = nil
+}
+
 func (a *App) loadAround(n int) {
 	st := &a.doc
 	if a.Model == nil {
 		return
 	}
-	st.navGen++
+	a.dropJump()
+	st.jump = func() { a.loadAround(n) }
 	gen, op, model, fleet, rel := st.navGen, a.docOp, a.Model, a.Fleet.ID, a.Ref
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.offload(func() func() {
@@ -339,6 +349,7 @@ func (a *App) loadAround(n int) {
 			if st.navGen != gen || !a.docGuard(op, rel, fleet) {
 				return
 			}
+			st.jump = nil
 			switch {
 			case err != nil && isBadRequest(err):
 				st.lineNote, st.lineBad = noLine(n, 0), true
@@ -377,7 +388,8 @@ func (a *App) seekEnd() {
 	if a.Model == nil {
 		return
 	}
-	st.navGen++
+	a.dropJump()
+	st.jump = a.seekEnd
 	if f := &st.follow; f.on {
 		f.gen++
 		f.busy, f.seek = false, true
@@ -392,6 +404,7 @@ func (a *App) seekEnd() {
 			if st.navGen != gen || !a.docGuard(op, rel, fleet) {
 				return
 			}
+			st.jump = nil
 			f := &st.follow
 			f.seek = false
 			if err != nil {
@@ -441,7 +454,10 @@ func (a *App) stopFollow(note string, bad bool) {
 	f := &a.doc.follow
 	was := f.on
 	if f.seek {
-		a.doc.navGen++
+		a.dropJump()
+	}
+	if w := a.doc.window; was && len(w.Lines) > 0 {
+		a.doc.followed = docTail{w.From + len(w.Lines) - 1, w.Lines[len(w.Lines)-1]}
 	}
 	f.on, f.busy, f.seek, f.stick, f.rearm = false, false, false, false, false
 	f.gen++

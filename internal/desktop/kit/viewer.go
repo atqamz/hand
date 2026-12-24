@@ -24,6 +24,7 @@ type ViewerOptions struct {
 	OnBack    func()
 	OnClose   func()
 	OnChanged func()
+	Changing  bool
 	Notice    func(*ui.Context)
 	Body      func(*ui.Context)
 	Keys      func(ui.Element) ui.Element
@@ -72,7 +73,7 @@ func viewerTop(c *ui.Context, k Colors, v ViewerOptions) {
 			}
 			ui.Text(c, strip).Font(Mono).FontSize(Meta.Size).TextColor(k.FG).
 				SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-			if v.OnChanged != nil && Button(c, k, "viewer:changed", "Changed, reload", 0, false) {
+			if v.OnChanged != nil && Button(c, k, "viewer:changed", "Changed, reload", 0, v.Changing) {
 				v.OnChanged()
 			}
 			close := ui.ButtonBase(c.Key("viewer:close")).Size(Control, Control).Radius(RadiusMD).

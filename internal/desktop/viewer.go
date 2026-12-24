@@ -29,6 +29,7 @@ func (a *App) viewer(c *ui.Context, k kit.Colors, p palette) {
 		OnBack:    a.Back,
 		OnClose:   a.CloseViewer,
 		OnChanged: changed,
+		Changing:  a.docCancel != nil,
 		Keys:      a.pageKeys,
 		Notice: func(nc *ui.Context) {
 			place(nc, func() {

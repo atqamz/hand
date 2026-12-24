@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,18 +118,55 @@ func TestAFollowedFileDoesNotSayThatItChanged(t *testing.T) {
 		pollTicks(tt, clock, 2)
 		tt.Advance(2500 * time.Millisecond)
 		tt.Frame()
-		mustText(t, tt, "tick 0801", "Following")
+		mustText(t, tt, "tick 0801", "Following", "Nov 3, 04:40")
 		mustNotText(t, tt, changedButton)
 		click(t, tt, "Following")
 		pollTicks(tt, clock, 2)
 		mustNotText(t, tt, changedButton)
 
+		click(t, tt, "Follow")
 		f.grow(liveLog, "tick 0802")
+		tt.Advance(2500 * time.Millisecond)
+		tt.Frame()
+		mustText(t, tt, "tick 0802")
 		setDoc(f, liveLog, func(d *desktop.Doc) { d.At, d.Size = at("4"), 9020 })
+		click(t, tt, "Following")
+		pollTicks(tt, clock, 3)
+		mustNotText(t, tt, changedButton)
+
+		f.grow(liveLog, "tick 0803")
+		setDoc(f, liveLog, func(d *desktop.Doc) { d.At, d.Size = at("5"), 9030 })
 		pollTicks(tt, clock, 2)
 		mustText(t, tt, changedButton)
 		click(t, tt, changedButton)
-		mustText(t, tt, "tick 0802")
+		mustText(t, tt, "tick 0803")
+		mustNotText(t, tt, changedButton)
+	})
+}
+
+func TestACheckStartedWhileFollowingSaysNothingOnceItStopped(t *testing.T) {
+	both(t, func(t *testing.T, dark bool) {
+		m, _, tt, clock, posted := heldApp(t)
+		tt.SetDark(dark)
+		click(t, tt, "Follow")
+		drain(posted)
+		tt.Frame()
+		m.grow(liveLog, "tick 0801")
+		tt.Advance(2500 * time.Millisecond)
+		tt.Frame()
+		drain(posted)
+		tt.Frame()
+		mustText(t, tt, "tick 0801")
+		setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At = at("3") })
+		m.hold.Store(true)
+		clock.Advance(desktop.FocusedRefresh)
+		tt.Frame()
+		m.held(t, posted)
+		click(t, tt, "Following")
+		drain(posted)
+		m.gate <- struct{}{}
+		drain(posted)
+		tt.Frame()
 		mustNotText(t, tt, changedButton)
 	})
 }
@@ -195,6 +233,24 @@ func TestFollowStopsWhenTheChangedFileCannotBeRead(t *testing.T) {
 	})
 }
 
+func TestFollowStopsWhenTheNewFileCannotBeFollowed(t *testing.T) {
+	const notes = "reports/t1/notes.txt"
+	both(t, func(t *testing.T, dark bool) {
+		f := docFixture(t)
+		app, tt, clock := polledApp(t, f, windowWidth)
+		tt.SetDark(dark)
+		app.OpenDoc(notes)
+		tt.Frame()
+		click(t, tt, "Follow")
+		setDoc(f, notes, func(d *desktop.Doc) { d.Kind, d.Text, d.At = "binary", false, at("2") })
+		app.Reload()
+		tt.Frame()
+		setDoc(f, notes, func(d *desktop.Doc) { d.At = at("3") })
+		pollTicks(tt, clock, 3)
+		mustText(t, tt, changedButton)
+	})
+}
+
 func TestAReloadCountsTheFindAgain(t *testing.T) {
 	const notes = "reports/t1/notes.txt"
 	long := func(n int, hits ...int) []string {
@@ -210,15 +266,18 @@ func TestAReloadCountsTheFindAgain(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, needle string
 		window, next       int
+		refused            bool
 		before, after      []string
 		was, now, then     string
 	}{
-		{"new hits, the page stays", notes, "zebra", 500, 0, long(1500), long(1500, 1200, 1400),
+		{"new hits, the page stays", notes, "zebra", 500, 0, false, long(1500), long(1500, 1200, 1400),
 			"not in this file", "0 of 2", "1 of 2"},
-		{"the same place in the hits", notes, "zebra", 2, 2, long(5, 1, 3, 5), long(6, 1, 3, 5, 6),
+		{"the same place in the hits", notes, "zebra", 2, 2, false, long(5, 1, 3, 5), long(6, 1, 3, 5, 6),
 			"3 of 3", "3 of 4", "4 of 4"},
-		{"fewer hits", notes, "zebra", 500, 1, long(5, 1, 3, 5), long(5, 2), "2 of 3", "1 of 1", "1 of 1"},
-		{"markdown source", designPath, "manifest", 0, 0, nil, nil, "", "not in this file", "not in this file"},
+		{"fewer hits", notes, "zebra", 500, 1, false, long(5, 1, 3, 5), long(5, 2), "2 of 3", "1 of 1", "1 of 1"},
+		{"Retry after a refused reload", notes, "zebra", 500, 1, true, long(5, 1, 3, 5), long(5, 2),
+			"2 of 3", "1 of 1", "1 of 1"},
+		{"markdown source", designPath, "manifest", 0, 0, false, nil, nil, "", "not in this file", "not in this file"},
 	} {
 		both(t, func(t *testing.T, dark bool) {
 			f := docFixture(t)
@@ -253,7 +312,16 @@ func TestAReloadCountsTheFindAgain(t *testing.T) {
 			}
 			setDoc(f, tc.path, func(d *desktop.Doc) { d.At = at("2") })
 			pollTicks(tt, clock, 2)
+			if tc.refused {
+				f.docErr[tc.path] = &desktop.APIError{Status: 404, Code: "not_found", Message: "there is no file or folder at this path"}
+			}
 			click(t, tt, changedButton)
+			if tc.refused {
+				mustText(t, tt, "there is no file or folder at this path")
+				delete(f.docErr, tc.path)
+				app.Retry()
+				tt.Frame()
+			}
 			mustText(t, tt, tc.now)
 			if len(tc.after) > 1000 && !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "From line 1 of ") }) {
 				t.Errorf("%s: the reload moved the page: %q", tc.name, tt.Texts())
@@ -327,7 +395,7 @@ func TestReloadingAShortenedFileStartsAtTheFirstLine(t *testing.T) {
 
 func TestAChangedRecordingOrPDFStaysUntilTheNewOneArrives(t *testing.T) {
 	for _, path := range []string{voicePath, planPath} {
-		t.Run(path, func(t *testing.T) {
+		both(t, func(t *testing.T, dark bool) {
 			f := kindsFixture(t)
 			fa, w := &fakeAudio{dur: time.Minute}, &fakeWeb{}
 			app := newDesktop(func() (desktop.ReadModel, error) { return &framedModel{fixture: f}, nil })
@@ -338,6 +406,7 @@ func TestAChangedRecordingOrPDFStaysUntilTheNewOneArrives(t *testing.T) {
 			app.Boot()
 			app.StartRefresh()
 			tt := newTesterAt(app, windowWidth, 900)
+			tt.SetDark(dark)
 			opened := func() (int, int) {
 				if path == voicePath {
 					closed := 0
@@ -413,9 +482,18 @@ func TestAReloadedTableKeepsItsPlace(t *testing.T) {
 
 type heldDoc struct {
 	*fixture
-	hold          atomic.Bool
-	calls         atomic.Int32
-	entered, gate chan struct{}
+	hold, holdWindow          atomic.Bool
+	calls                     atomic.Int32
+	entered, gate, windowGate chan struct{}
+}
+
+func (h *heldDoc) DocWindow(ctx context.Context, id, path string, from int) (desktop.DocWindow, error) {
+	w, err := h.fixture.DocWindow(ctx, id, path, from)
+	if h.holdWindow.CompareAndSwap(true, false) {
+		h.entered <- struct{}{}
+		<-h.windowGate
+	}
+	return w, err
 }
 
 func (h *heldDoc) Doc(ctx context.Context, id, path string, page int) (desktop.Doc, error) {
@@ -446,7 +524,7 @@ func (h *heldDoc) held(t *testing.T, posted <-chan func()) {
 
 func heldApp(t *testing.T) (*heldDoc, *desktop.App, *ui.Tester, *fakeClock, chan func()) {
 	t.Helper()
-	m := &heldDoc{fixture: findFixture(t), entered: make(chan struct{}, 1), gate: make(chan struct{})}
+	m := &heldDoc{fixture: findFixture(t), entered: make(chan struct{}, 1), gate: make(chan struct{}), windowGate: make(chan struct{})}
 	app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
 	app.DraftDir = t.TempDir()
 	clock := newFakeClock()
@@ -470,8 +548,9 @@ func TestACheckAnswersOnlyForTheReadItStartedFrom(t *testing.T) {
 		{"another document", func(app *desktop.App) { app.OpenDoc("reports/t1") }},
 		{"a reload during the check", (*desktop.App).Reload},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		both(t, func(t *testing.T, dark bool) {
 			m, app, tt, clock, posted := heldApp(t)
+			tt.SetDark(dark)
 			poll := func(n int) {
 				for range n {
 					clock.Advance(desktop.FocusedRefresh)
@@ -488,7 +567,7 @@ func TestACheckAnswersOnlyForTheReadItStartedFrom(t *testing.T) {
 			m.held(t, posted)
 			poll(3)
 			if n := m.calls.Load() - before; n != 1 {
-				t.Errorf("%d checks were started while one was on its way", n)
+				t.Errorf("%s: %d checks were started while one was on its way", tc.name, n)
 			}
 			setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At = at("3") })
 			tc.leave(app)
@@ -505,28 +584,127 @@ func TestACheckAnswersOnlyForTheReadItStartedFrom(t *testing.T) {
 }
 
 func TestPagingDuringAReloadStillReloads(t *testing.T) {
-	m, _, tt, clock, posted := heldApp(t)
-	setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At = at("2") })
-	clock.Advance(desktop.FocusedRefresh)
-	tt.Frame()
-	await(t, posted, "the button", func() bool { tt.Frame(); return tt.HasText(changedButton) })
-	m.hold.Store(true)
-	click(t, tt, changedButton)
-	m.held(t, posted)
-	click(t, tt, "Later")
-	drain(posted)
-	m.gate <- struct{}{}
-	drain(posted)
-	tt.Frame()
-	mustNotText(t, tt, changedButton)
-	setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At = at("3") })
-	clock.Advance(desktop.FocusedRefresh)
-	tt.Frame()
-	await(t, posted, "the button", func() bool { tt.Frame(); return tt.HasText(changedButton) })
-	click(t, tt, "Earlier")
-	drain(posted)
-	tt.Frame()
-	mustText(t, tt, changedButton)
+	both(t, func(t *testing.T, dark bool) {
+		m, _, tt, clock, posted := heldApp(t)
+		tt.SetDark(dark)
+		setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At = at("2") })
+		clock.Advance(desktop.FocusedRefresh)
+		tt.Frame()
+		await(t, posted, "the button", func() bool { tt.Frame(); return tt.HasText(changedButton) })
+		m.hold.Store(true)
+		click(t, tt, changedButton)
+		m.held(t, posted)
+		reading := m.calls.Load()
+		click(t, tt, changedButton)
+		drain(posted)
+		if m.calls.Load() != reading {
+			t.Errorf("a second press started the read again")
+		}
+		click(t, tt, "Later")
+		drain(posted)
+		m.gate <- struct{}{}
+		drain(posted)
+		tt.Frame()
+		mustNotText(t, tt, changedButton)
+		setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At = at("3") })
+		clock.Advance(desktop.FocusedRefresh)
+		tt.Frame()
+		await(t, posted, "the button", func() bool { tt.Frame(); return tt.HasText(changedButton) })
+		click(t, tt, "Earlier")
+		drain(posted)
+		tt.Frame()
+		mustText(t, tt, changedButton)
+	})
+}
+
+func TestAReloadSettlesWhichReadMayWrite(t *testing.T) {
+	goTo := func(t *testing.T, tt *ui.Tester) {
+		click(t, tt, "Go to line")
+		tt.Type("700")
+		click(t, tt, "Go")
+	}
+	for _, tc := range []struct {
+		name       string
+		run        func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func())
+		want, gone string
+	}{
+		{"a jump read before the reload arrives after it",
+			func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func()) {
+				m.holdWindow.Store(true)
+				goTo(t, tt)
+				m.held(t, posted)
+				change()
+				click(t, tt, changedButton)
+				drain(posted)
+				m.windowGate <- struct{}{}
+			}, "tock 0700", "tick 0700"},
+		{"a jump made while the reload reads",
+			func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func()) {
+				change()
+				m.hold.Store(true)
+				click(t, tt, changedButton)
+				m.held(t, posted)
+				goTo(t, tt)
+				drain(posted)
+				m.gate <- struct{}{}
+			}, "tock 0700", "tock 0001"},
+		{"a search still running when the reload lands",
+			func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func()) {
+				change()
+				m.hold.Store(true)
+				click(t, tt, changedButton)
+				m.held(t, posted)
+				m.holdWindow.Store(true)
+				click(t, tt, "Find in file")
+				tt.Type("zebra")
+				tt.Frame()
+				tt.Advance(time.Second)
+				tt.Frame()
+				m.held(t, posted)
+				m.gate <- struct{}{}
+				drain(posted)
+				m.windowGate <- struct{}{}
+			}, "1 of 1", "0 of 1"},
+		{"a page turned after a jump still on its way",
+			func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func()) {
+				m.holdWindow.Store(true)
+				goTo(t, tt)
+				m.held(t, posted)
+				change()
+				click(t, tt, "Later")
+				drain(posted)
+				click(t, tt, changedButton)
+				drain(posted)
+				m.windowGate <- struct{}{}
+			}, "tock 0501", "From line 680 "},
+	} {
+		both(t, func(t *testing.T, dark bool) {
+			m, _, tt, clock, posted := heldApp(t)
+			tt.SetDark(dark)
+			change := func() {
+				lines := make([]string, 800)
+				for i := range lines {
+					lines[i] = fmt.Sprintf("tock %04d", i+1)
+				}
+				lines[699] += " zebra"
+				m.mu.Lock()
+				m.docLines[liveLog] = lines
+				m.mu.Unlock()
+				setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At = at("2") })
+				clock.Advance(desktop.FocusedRefresh)
+				tt.Frame()
+				await(t, posted, "the button", func() bool { tt.Frame(); return tt.HasText(changedButton) })
+			}
+			tc.run(t, m, tt, change, posted)
+			drain(posted)
+			tt.Frame()
+			tt.Frame()
+			shown := strings.Join(tt.Texts(), "\n") + "\n"
+			if !strings.Contains(shown, tc.want) || strings.Contains(shown, tc.gone) {
+				t.Errorf("%s: want %q and not %q in %q", tc.name, tc.want, tc.gone, brief(tt))
+			}
+		})
+	}
 }
 
 func TestScenesAChangedDocument(t *testing.T) {

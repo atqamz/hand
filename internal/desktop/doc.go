@@ -56,6 +56,8 @@ type docState struct {
 	table  *docTable
 
 	findSource bool
+	jump       func()
+	followed   docTail
 
 	open      string
 	missing   gstreamer.Missing
@@ -320,7 +322,7 @@ func (a *App) reloadDoc() {
 	if a.Screen != DocScreen {
 		return
 	}
-	a.doc.reread = a.doc.ok
+	a.doc.reread = a.doc.reread || a.doc.ok
 	a.rereadDocPictures()
 	a.loadDoc()
 }
@@ -332,9 +334,14 @@ func (a *App) checkDoc() {
 	}
 	st.checking = true
 	gen, op, model, fleet, rel, page := a.docGen, a.docOp, a.Model, a.Fleet.ID, a.Ref, st.page
+	held, tail := st.doc, st.followed
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.offload(func() func() {
 		d, err := model.Doc(ctx, fleet, rel, page)
+		shown := false
+		if err == nil && tail.line > 0 && held.Kind == d.Kind && held.Size <= d.Size && docDiffers(held, d) {
+			shown, err = tail.ends(ctx, model, fleet, rel)
+		}
 		cancel()
 		return func() {
 			st := &a.doc
@@ -347,13 +354,29 @@ func (a *App) checkDoc() {
 				if err == nil {
 					st.seen = d
 				}
+			case st.followed != tail:
 			case err != nil:
 				st.changed = docRefusal(err) != nil
+			case shown:
+				st.doc.At, st.doc.Size = d.At, d.Size
 			default:
 				st.changed = docDiffers(st.doc, d)
 			}
 		}
 	})
+}
+
+type docTail struct {
+	line int
+	text string
+}
+
+func (t docTail) ends(ctx context.Context, m ReadModel, fleet, path string) (bool, error) {
+	w, err := m.DocWindow(ctx, fleet, path, t.line)
+	if isBadRequest(err) {
+		return false, nil
+	}
+	return err == nil && w.Next == 0 && len(w.Lines) == 1 && w.Lines[0] == t.text, err
 }
 
 func docDiffers(held, now Doc) bool {
@@ -418,6 +441,10 @@ func (a *App) loadDoc() {
 			}
 			return
 		}
+		if req.reread && !st.follow.on && st.from != req.from {
+			a.loadDoc()
+			return
+		}
 		if !req.ok {
 			st.seen, st.changed, st.changedSaid = Doc{}, false, false
 		}
@@ -436,10 +463,7 @@ func (a *App) loadDoc() {
 		if req.reread {
 			st.lineNote, st.lineBad = "", false
 			st.follow.note, st.follow.bad = "", false
-			a.recountFind()
-			if st.follow.seek {
-				a.followEnd()
-			}
+			a.renewReads()
 		}
 	}
 	if post == nil {
@@ -455,8 +479,28 @@ func (a *App) loadDoc() {
 	}()
 }
 
+func (a *App) renewReads() {
+	st := &a.doc
+	f := &st.follow
+	a.recountFind()
+	if f.on && !(a.docLinesShown() && a.docWindowed()) {
+		a.stopFollow("", false)
+	}
+	st.followed = docTail{}
+	switch {
+	case f.on:
+		a.dropJump()
+		f.gen++
+		f.busy = false
+		a.followEnd()
+	case st.jump != nil && a.docLinesShown():
+		st.jump()
+	}
+}
+
 func (a *App) docWindowAt(from int, later bool) {
 	st := &a.doc
+	a.dropJump()
 	if st.from == st.window.From {
 		st.shown = slices.Clone(st.froms)
 	}
