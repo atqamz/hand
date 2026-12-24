@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/atqamz/hand/internal/lazy"
+	"github.com/atqamz/hand/internal/luvus"
 )
 
 type Permission struct {
@@ -19,18 +20,17 @@ type Permission struct {
 }
 
 var (
-	optionLine  = lazy.MustCompile(`^(?:[❯›]\s*)?([1-9])\.\s+(.+?)$`)
-	ruleLine    = lazy.MustCompile(`^[─━]{10,}\s*$`)
-	dashRule    = lazy.MustCompile(`^\s*╌{10,}\s*$`)
-	boxEdge     = lazy.MustCompile(`^\s*[│┃]|\s*[│┃]?\s*$`)
-	autoDenyRun = lazy.MustCompile(`deny this request in \d+:\d{2}`)
-	alwaysText  = lazy.MustCompile(`^Yes, and (?:don't|don’t) ask again for: (.+) \*$`)
-	patternText = lazy.MustCompile(`^[A-Za-z0-9_./=@%+-]+(?: [A-Za-z0-9_./=@%+-]+)*$`)
-	questionRun = lazy.MustCompile(`^Do you want `)
-	unreviewed  = lazy.MustCompile(`cannot be shown in full|cannot be reviewed`)
-	tipLine     = lazy.MustCompile(`^\s*Tip:`)
-	footerMark  = lazy.MustCompile(`Tab to amend|\(esc\)\s*$`)
-	otherDialog = lazy.MustCompile(`^(?:(?:New MCP server found|\d+ new MCP servers found) in this project\b|Exit plan mode\?|Allow external CLAUDE\.md file imports\?)`)
+	optionLine   = lazy.MustCompile(`^(?:[❯›]\s*)?([1-9])\.\s+(.+?)$`)
+	ruleLine     = lazy.MustCompile(`^[─━]{10,}\s*$`)
+	dashRule     = lazy.MustCompile(`^\s*╌{10,}\s*$`)
+	boxEdge      = lazy.MustCompile(`^\s*[│┃]|\s*[│┃]?\s*$`)
+	autoDenyNote = lazy.MustCompile(`(?m)^[ \t]*(?:⚠\s*)?(?:Claude\s+Code\s+will\s+automatically\s+)?` + luvus.Countdown.String() + `(?:,\s+to\s+avoid\s+(?:holding\s+up\s+an\s+unattended\s+session|blocking\s+progress))?[ \t]*(?:\n|$)`)
+	alwaysText   = lazy.MustCompile(`^Yes, and (?:don't|don’t) ask again for: (.+) \*$`)
+	patternText  = lazy.MustCompile(`^[A-Za-z0-9_./=@%+-]+(?: [A-Za-z0-9_./=@%+-]+)*$`)
+	questionRun  = lazy.MustCompile(`^Do you want `)
+	tipLine      = lazy.MustCompile(`^\s*Tip:`)
+	footerMark   = lazy.MustCompile(`Tab to amend|\(esc\)\s*$`)
+	otherDialog  = lazy.MustCompile(`^(?:(?:New MCP server found|\d+ new MCP servers found) in this project\b|Exit plan mode\?|Allow external CLAUDE\.md file imports\?)`)
 )
 
 const routineNote = "This command requires approval"
@@ -156,7 +156,7 @@ func ClaudePermission(screen string) (Permission, bool) {
 	if !slices.Contains(knownTools, p.Tool) {
 		return Permission{}, false
 	}
-	if slices.ContainsFunc(body[headerAt+1:question], unreviewed.MatchString) {
+	if slices.ContainsFunc(body[headerAt+1:question], luvus.Unreviewed.MatchString) {
 		return Permission{}, false
 	}
 	bash := p.Tool == "Bash"
@@ -169,11 +169,11 @@ func ClaudePermission(screen string) (Permission, bool) {
 			} else if i > dashes[len(dashes)-1] && strings.TrimSpace(body[i]) != "" && strings.TrimSpace(body[i]) != routineNote {
 				note = append(note, strings.TrimSpace(body[i]))
 			}
-		case !dashRule.MatchString(lines[i]) && !tipLine.MatchString(body[i]) && !autoDenyRun.MatchString(body[i]):
+		case !dashRule.MatchString(lines[i]) && !tipLine.MatchString(body[i]) && !luvus.Countdown.MatchString(body[i]):
 			rest = append(rest, body[i])
 		}
 	}
-	p.Command, p.Note = dedent(rest), strings.Join(note, "\n")
+	p.Command, p.Note = dedent(rest), strings.TrimSpace(autoDenyNote.ReplaceAllString(strings.Join(note, "\n"), ""))
 	if p.Command == "" {
 		return Permission{}, false
 	}

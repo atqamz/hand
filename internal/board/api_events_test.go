@@ -166,7 +166,7 @@ func TestACountdownDoesNotSendAnEventPerSecond(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { mu.Lock(); defer mu.Unlock(); return clock })
 	fx.options.Beat = 20 * time.Millisecond
 	fx.status = "blocked"
-	fx.screen = "────────────────────────\n Bash command\n  rm -f $r/$f\n Claude Code will automatically deny this request in 4:55\n Do you want to proceed?\n❯ 1. Yes\n  2. No\n Esc to cancel · Tab to amend"
+	fx.screen = "────────────────────────\n Bash command\n  rm -f $r/$f\n Claude Code will automatically block\n this request in 4:55, to avoid holding\n up an unattended session\n Do you want to proceed?\n❯ 1. Yes\n  2. No\n Esc to cancel · Tab to amend"
 	ch, _ := stream(t, serve(t, board.New(fx.st, token, fx.options))+eventsPath)
 	var need board.APINeed
 	var keys board.APIKeys
