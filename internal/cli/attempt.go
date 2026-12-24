@@ -302,9 +302,12 @@ func cmdAttemptStart(r *runner, args []string) error {
 			}
 		}
 		if mcp != "" {
-			if mcp, err = r.mcpGenerate(ctx, st, mcp); err != nil {
+			path, done, err := r.mcpGenerate(ctx, st, mcp)
+			defer done()
+			if err != nil {
 				return err
 			}
+			mcp = path
 		}
 		r.warnLiveAttempts(ctx, st)
 		reached = true
