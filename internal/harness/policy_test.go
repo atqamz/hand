@@ -47,6 +47,12 @@ func TestLoadPolicyRejectsBadFiles(t *testing.T) {
 			t.Fatalf("policy %q err = %v", body, err)
 		}
 	}
+	for body, want := range map[string]string{"": " is empty; delete it and run `hand init`", " \n": " is empty; delete it and run `hand init`", `{"notify":["x`: " is cut short: its JSON stops in the middle"} {
+		home := writePolicy(t, body)
+		if _, err := LoadPolicy(home); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), filepath.Join(home, PolicyFile)+want) {
+			t.Fatalf("policy %q err = %v, want %q", body, err, want)
+		}
+	}
 	if _, err := LoadPolicy(t.TempDir()); !errors.Is(err, state.ErrInvalid) || !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "hand init") {
 		t.Fatalf("missing policy err = %v", err)
 	}

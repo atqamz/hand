@@ -233,7 +233,11 @@ func LoadPolicy(home string) (Policy, error) {
 	p.Supervisor.AnswerWithin = Span(DefaultAnswerWithin)
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
+	if err := dec.Decode(&p); errors.Is(err, io.EOF) {
+		return Policy{}, fmt.Errorf("%w: %s is empty; delete it and run `hand init` to write a new one", state.ErrInvalid, path)
+	} else if errors.Is(err, io.ErrUnexpectedEOF) {
+		return Policy{}, fmt.Errorf("%w: %s is cut short: its JSON stops in the middle; finish it, or delete it and run `hand init` to write a new one", state.ErrInvalid, path)
+	} else if err != nil {
 		return Policy{}, fmt.Errorf("%w: %s: %v", state.ErrInvalid, path, err)
 	}
 	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
