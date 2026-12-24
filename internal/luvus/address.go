@@ -15,10 +15,15 @@ var ErrNoSession = errors.New("no address and session_dir")
 func Address(ctx context.Context, bin, session string, environ []string) (addr, dir string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	limit, _ := ctx.Deadline()
+	given := time.Until(limit).Round(100 * time.Millisecond)
 	out, err := command(ctx, Scrub(environ), bin, "session", "list", "--json").Output()
 	if err != nil {
 		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			err = fmt.Errorf("took over %g s", given.Seconds())
+		case errors.As(err, &exit) && len(bytes.TrimSpace(exit.Stderr)) > 0:
 			err = fmt.Errorf("%w: %s", err, bytes.TrimSpace(exit.Stderr))
 		}
 		return "", "", fmt.Errorf("luvus session list: %w", err)

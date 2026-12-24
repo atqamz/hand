@@ -75,6 +75,9 @@ func (c Client) dial(ctx context.Context) (net.Conn, error) {
 		if fresh, listErr := c.Relist(ctx, addr); errors.Is(listErr, ErrNoSession) {
 			err = errors.Join(err, listErr)
 		} else if listErr != nil {
+			if addr != "" {
+				listErr = fmt.Errorf("%w (at %s: %w)", listErr, addr, err)
+			}
 			return nil, fmt.Errorf("%w: %w: %w", ErrUnreachable, ErrUnknown, listErr)
 		} else {
 			addr = fresh

@@ -201,12 +201,14 @@ func TestEnsureStartsOnlyWhenLuvusListsNoServer(t *testing.T) {
 		params            map[string]string
 		timeout           time.Duration
 		starts            int
+		says              string
 	}{
 		{name: "a new machine has no session", fake: "luvus", params: map[string]string{"out": `{"sessions":[]}`}, starts: 1},
 		{name: "a crash left the address and server.pid", known: stale, fake: "luvus", params: map[string]string{"out": listed(stale, crashed)}, starts: 1},
 		{name: "the session list fails", fake: "luvus", params: map[string]string{"exit": "1"}},
 		{name: "the session list is cut short", fake: "luvus", params: map[string]string{"out": `{"sessions":[`}},
-		{name: "the session list takes too long", fake: "sleep", timeout: 500 * time.Millisecond},
+		{name: "the session list takes too long", fake: "sleep", timeout: 500 * time.Millisecond, says: "luvus session list: took over "},
+		{name: "the pipe it knew cannot be dialed", known: stale, fake: "luvus", params: map[string]string{"exit": "1"}, says: stale},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -225,7 +227,7 @@ func TestEnsureStartsOnlyWhenLuvusListsNoServer(t *testing.T) {
 			if starts != tc.starts || (err == nil) != (tc.starts == 1) {
 				t.Fatalf("starts=%d err=%v", starts, err)
 			}
-			if tc.starts == 0 && (!errors.Is(err, luvus.ErrUnreachable) || !strings.Contains(err.Error(), "luvus session list")) {
+			if tc.starts == 0 && (!errors.Is(err, luvus.ErrUnreachable) || !strings.Contains(err.Error(), "luvus session list") || !strings.Contains(err.Error(), tc.says)) {
 				t.Fatalf("err = %v", err)
 			}
 		})
