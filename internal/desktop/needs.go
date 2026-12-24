@@ -1724,6 +1724,13 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		return
 	}
 	a.answerAsks(d)
+	if d.Secret != nil {
+		if !a.remoteFleet() {
+			a.secretCard(c, k, p, d)
+			return
+		}
+		ui.Text(c, "Paired host · give the value in the Hand window there").FontSize(kit.Meta.Size).TextColor(p.wait)
+	}
 	multi := d.Decision.Multi
 	selected := []string(nil)
 	if multi {
@@ -1812,7 +1819,7 @@ func choicePress(key string) (ui.Key, bool, bool) {
 }
 
 func (a *App) choiceKeys(c *ui.Context, d DecisionDetail) {
-	if a.locked() || d.Decision.Status != "open" || len(d.Options) == 0 {
+	if a.locked() || d.Decision.Status != "open" || len(d.Options) == 0 || d.Secret != nil && !a.remoteFleet() {
 		return
 	}
 	a.answerAsks(d)

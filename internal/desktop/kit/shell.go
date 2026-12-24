@@ -436,11 +436,11 @@ func SelectScrolling(c *ui.Context, k Colors, value *string, options []Option, s
 	selectField(c, k, "", value, options, state)
 }
 
-func SelectLabel(c *ui.Context, k Colors, label string, value *string, options []Option) {
-	selectField(c, k, label, value, options, nil)
+func SelectLabel(c *ui.Context, k Colors, label string, value *string, options []Option) ui.Element {
+	return selectField(c, k, label, value, options, nil)
 }
 
-func selectField(c *ui.Context, k Colors, name string, value *string, options []Option, state *ui.ScrollState) {
+func selectField(c *ui.Context, k Colors, name string, value *string, options []Option, state *ui.ScrollState) ui.Element {
 	sel := ui.SelectBase(c, value)
 	label := ""
 	for _, o := range options {
@@ -495,6 +495,7 @@ func selectField(c *ui.Context, k Colors, name string, value *string, options []
 	if state != nil && !sel.Open() {
 		*state = ui.ScrollState{}
 	}
+	return trigger
 }
 
 func Button(c *ui.Context, k Colors, key, label string, width float32, disabled bool) bool {

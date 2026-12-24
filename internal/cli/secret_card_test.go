@@ -175,7 +175,7 @@ func TestSecretCardChoices(t *testing.T) {
 		"2. For this task — the same command runs again without asking until t1 ends",
 		"3. Always for this secret — any command of any worker in this fleet gets it without asking (host only)",
 		"4. Not now — nothing runs",
-		"5. Never for this secret — nothing gets it until you change this in a terminal",
+		"5. Never for this secret — nothing gets it until you change this on the host",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("choices = %q", got)
 	}

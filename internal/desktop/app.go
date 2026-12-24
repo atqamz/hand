@@ -156,6 +156,12 @@ type App struct {
 	receiptKey    string
 	receiptWarn   string
 	sk            skillsState
+	sec           secretsState
+	secretsView   bool
+	secretValues  map[string]*string
+	secretGen     int
+	cardBusy      string
+	cardErr       map[string]string
 	hi            histState
 	hq            string
 	ph            phoneState
@@ -632,6 +638,7 @@ func (a *App) SelectFleet(id string) {
 	a.Projects = Projects{}
 	a.searchScroll, a.taskList, a.searchList = ui.ScrollState{}, ui.ListState{}, ui.ListState{}
 	a.resetSkills()
+	a.resetSecrets()
 	a.resetAlerts()
 	a.resetHistory()
 	a.resetPhone()
@@ -746,6 +753,7 @@ func (a *App) Show(s Screen) {
 		a.resetPhone()
 	}
 	a.nfOpen = false
+	a.clearSecrets()
 	a.Screen, a.Ref, a.back = s, "", nil
 	a.resetDoc()
 	if s == AlertsScreen {
@@ -768,7 +776,11 @@ func (a *App) Show(s Screen) {
 		a.openTasks()
 	}
 	if s == SkillsScreen {
-		a.openSkills()
+		if a.secretsView {
+			a.openSecrets()
+		} else {
+			a.openSkills()
+		}
 	}
 	if s == PhoneScreen {
 		a.openPhone()
@@ -822,6 +834,7 @@ func (a *App) openPage(s Screen, ref, report string, target *Report, opener stri
 		a.base = a.Screen
 		a.focusBack = opener
 	}
+	a.clearSecrets()
 	a.viewerFocus = true
 	if a.base == BoardScreen {
 		a.tabFor = ref
@@ -2223,6 +2236,9 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	if a.Fleet.ID == fleet && a.Screen == PhoneScreen {
 		a.pollPhone()
+	}
+	if a.Fleet.ID == fleet && a.Screen == SkillsScreen {
+		a.pollSecrets()
 	}
 	if a.Fleet.ID == fleet && a.Screen == HistoryScreen {
 		if p.TimelineErr != nil && a.hi.loaded && a.hi.stale == "" {

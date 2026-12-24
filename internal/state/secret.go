@@ -176,7 +176,7 @@ func (s *Store) RunnerCache(ctx context.Context) (bool, error) {
 	return n > 0, err
 }
 
-func (s *Store) SetSecret(ctx context.Context, name string, sealed []byte, note *string) error {
+func (s *Store) SetSecret(ctx context.Context, name string, sealed []byte, note *string, want ...bool) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		now := s.stamp()
 		kind := "secret.added"
@@ -186,6 +186,12 @@ func (s *Store) SetSecret(ctx context.Context, name string, sealed []byte, note 
 		}
 		if had > 0 {
 			kind = "secret.value"
+		}
+		if len(want) > 0 && want[0] != (had > 0) {
+			if had > 0 {
+				return fmt.Errorf("%w: a secret named %s exists already", ErrConflict, name)
+			}
+			return errNoSecret
 		}
 		if _, err := tx.Exec(`INSERT INTO secret(name, note, value, created_at, updated_at) VALUES (?, COALESCE(?, ''), ?, ?, ?)
 			ON CONFLICT(name) DO UPDATE SET note = COALESCE(?, note), value = excluded.value, updated_at = excluded.updated_at`,

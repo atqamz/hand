@@ -766,7 +766,7 @@ A worker's model switch is `hand attempt switch aN --model provider/id [--effort
 
 ### Secret
 
-A value an agent uses by its name and is not shown: a token or a password that a program needs. The operator adds it with `hand secret add NAME`. A name follows the rule for a project name: 1 to 64 of `a-z`, `0-9` and `-`, starting with a letter or a digit, and no device name of Windows. A secret has a name, an optional one-line note, a value and a **permission**:
+A value an agent uses by its name and is not shown: a token or a password that a program needs. The operator adds it on the host, on the Secrets page of the Hand window or with `hand secret add NAME`. A name follows the rule for a project name: 1 to 64 of `a-z`, `0-9` and `-`, starting with a letter or a digit, and no device name of Windows. A secret has a name, an optional one-line note, a value and a **permission**:
 
 | Permission | What a request for it gets |
 |---|---|
@@ -774,7 +774,7 @@ A value an agent uses by its name and is not shown: a token or a password that a
 | `always` | the program runs, for any caller and any command, with no card. An MCP server still needs [its own consent](#server-secret). |
 | `never` | refused with `never`. |
 
-`add`, `allow`, `remove` and `output` need a terminal, so an agent's ordinary shell cannot do them. A terminal is not proof of a person: see [Safe use](safe-use.md#secrets).
+`add`, `allow`, `remove` and `output` need a terminal, so an agent's ordinary shell cannot do them. The Hand window on the host does the same four through the [Board](api.md#secrets), which refuses a paired device. Neither a terminal nor the Board's login is proof of a person: see [Safe use](safe-use.md#secrets).
 
 The tables `secret` and `secret_use` are in the fleet's `hand.db` (schema 45; an older `hand` refuses the database). A value is encrypted with AES-256-GCM under the [secret key](#secret-key), with a new random nonce each time, and bound to the fleet ID and the name, so a row that is copied to another name or another fleet does not open. Every change records an event: `secret.added`, `secret.value`, `secret.permission`, `secret.removed`.
 
@@ -822,7 +822,7 @@ So that nothing runs off the side of a phone, Hand breaks each field to 42 chara
 | `4. Not now` | nothing runs |
 | `5. Never for this secret` | sets the secret to `never` |
 
-An answer that is only a note is "Not now". A card with several secrets at `ask` offers 1, 2 and 4: `hand secret allow` sets each one. The card of a missing value offers only "Not now"; `hand secret add NAME` answers it, and the agent hears only that the name now works.
+An answer that is only a note is "Not now". A card with several secrets at `ask` offers 1, 2 and 4: `hand secret allow`, or the Secrets page of the Hand window on the host, sets each one. The card of a missing value offers only "Not now"; `hand secret add NAME`, or the value field of the card in the Hand window on the host, answers it, and the agent hears only that the name now works.
 
 It is answered with `hand decision answer` in a terminal, in the Hand window or on a paired device. A phone, and a window paired to another host, cannot choose "Always for this secret": the Board refuses it. After the answer `hand secret run uN`, from a worker of the same task, starts the stored command in the stored folder.
 

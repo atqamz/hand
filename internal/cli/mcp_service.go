@@ -198,7 +198,7 @@ func cmdMCPServe(r *runner, args []string) error {
 		return err
 	}
 	hash := svc.Hash()
-	var v *vault
+	var v *fleetVault
 	if srv != nil {
 		hash = ""
 		if v, err = r.vaultOn(r.ctx(), st); err != nil {

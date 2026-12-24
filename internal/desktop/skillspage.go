@@ -196,10 +196,23 @@ func withEntry[V any](m map[string]V, key string, v V) map[string]V {
 func (a *App) skillsPage(c *ui.Context, k kit.Colors, p palette) {
 	w, _ := c.Size()
 	m := max(float32(kit.Space20), (w-kit.Measure)/2)
-	page := ui.Scroll(c).Key("skills-scroll").Grow(1).Padding(kit.Space20, m, 32).
-		TrackScroll(&a.sk.scroll).Focusable().FocusRing(false).Label("Skills")
+	key, label, scroll := "skills-scroll", "Skills", &a.sk.scroll
+	if a.secretsView {
+		key, label, scroll = "secrets-scroll", "Secrets", &a.sec.scroll
+	}
+	page := ui.Scroll(c).Key(key).Grow(1).Padding(kit.Space20, m, 32).
+		TrackScroll(scroll).Focusable().FocusRing(false).Label(label)
 	page.Children(func() {
 		ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
+			kit.Tabs(c, k, []kit.Tab{
+				{Key: "view:skills", Label: "Skills", Current: !a.secretsView},
+				{Key: "view:secrets", Label: "Secrets", Current: a.secretsView},
+			}, func(key string) { a.ShowSecrets(key == "view:secrets") })
+			if a.secretsView {
+				ui.Text(c, "Fleets / "+fleetName(a.Fleet)+" / secrets").FontSize(kit.Body.Size).TextColor(p.neutral)
+				a.secretsPage(c, k, p)
+				return
+			}
 			ui.Text(c, "Fleets / "+fleetName(a.Fleet)+" / skills").FontSize(kit.Body.Size).TextColor(p.neutral)
 			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Skills").FontSize(kit.Display.Size).Bold()

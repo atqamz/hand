@@ -1,10 +1,12 @@
 package cli_test
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -473,7 +475,22 @@ func secretEvents(t *testing.T, h *harness) []string {
 	return out
 }
 
+type secretSend struct {
+	path string
+	body map[string]string
+	code int
+}
+
 func secretAPI(t *testing.T, h *harness, paths ...string) []string {
+	t.Helper()
+	sends := make([]secretSend, len(paths))
+	for i, path := range paths {
+		sends[i] = secretSend{path: path, code: http.StatusOK}
+	}
+	return secretBoard(t, h, sends...)
+}
+
+func secretBoard(t *testing.T, h *harness, sends ...secretSend) []string {
 	t.Helper()
 	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
 	if err != nil {
@@ -481,15 +498,26 @@ func secretAPI(t *testing.T, h *harness, paths ...string) []string {
 	}
 	defer st.Close()
 	const token = "made-up-board-token"
-	api := board.New(st, token, board.Options{Controls: true})
+	api := board.New(st, token, board.Options{Controls: true, Root: h.vars["SECONDHAND_HOME"]})
 	var out []string
-	for _, path := range paths {
-		req := httptest.NewRequest("GET", "/api/v1/"+path, nil)
+	for i, send := range sends {
+		method, body := "GET", io.Reader(nil)
+		if send.body != nil {
+			raw, err := json.Marshal(send.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			method, body = "POST", bytes.NewReader(raw)
+		}
+		req := httptest.NewRequest(method, "/api/v1/"+send.path, body)
 		req.AddCookie(&http.Cookie{Name: "hand_board", Value: token})
+		if method == "POST" {
+			req.Header.Set("X-Hand-CSRF", token)
+		}
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET %s = %d", path, rec.Code)
+		if rec.Code != send.code {
+			t.Fatalf("request %d, %s /api/v1/%s = %d, want %d", i, method, safe(send.path), rec.Code, send.code)
 		}
 		out = append(out, rec.Body.String())
 	}
@@ -636,6 +664,7 @@ func TestSecretValueStaysOutOfEverything(t *testing.T) {
 	run(3, "A=one", show, "a card")
 	use, card := field(answers[len(answers)-2], "use"), field(answers[len(answers)-2], "decision")
 	agent(3, "secret", "ask", "missing-api", "--reason", "smoke test", "--where", "the dashboard")
+	missing := field(answers[len(answers)-2], "decision")
 	agent(3, "secret", "ask", "leaked-api", "--reason", "smoke test", "--where", "it is "+madeUp)
 	agent(3, "secret", "check", "--env", "A=one", "--", show, madeUp)
 	agent(0, "secret", "check", "--env", "A=one", "--", show)
@@ -648,6 +677,25 @@ func TestSecretValueStaysOutOfEverything(t *testing.T) {
 
 	h.cwd = ""
 	answers = append(answers, mcpSecretRound(t, fx, "one")...)
+	ok, refused := http.StatusOK, http.StatusBadRequest
+	answers = append(answers, secretBoard(t, h,
+		secretSend{"secrets", map[string]string{"name": "six", "note": "", "value": madeUp}, ok},
+		secretSend{"secrets", map[string]string{"name": "six", "note": "", "value": madeUp}, http.StatusConflict},
+		secretSend{"secrets", map[string]string{"name": "seven", "note": "was " + madeUp, "value": "made up"}, refused},
+		secretSend{"secrets", map[string]string{"name": madeUp, "note": "", "value": "made up"}, refused},
+		secretSend{"secret/six/value", map[string]string{"value": madeUpLines}, ok},
+		secretSend{"secret/six/value", map[string]string{"value": madeUp + "\x00"}, refused},
+		secretSend{"secret/six/allow", map[string]string{"permission": madeUp}, refused},
+		secretSend{"secret/nothing-here/value", map[string]string{"value": madeUp}, http.StatusNotFound},
+		secretSend{"decision/" + missing + "/secret", map[string]string{"value": madeUp + "\x00"}, refused},
+		secretSend{"decision/" + missing + "/secret", map[string]string{"value": madeUp}, ok},
+		secretSend{"decision/" + missing + "/secret", map[string]string{"value": madeUp}, http.StatusConflict},
+		secretSend{"use/u2/output", map[string]string{}, ok},
+		secretSend{path: "secrets", code: ok},
+		secretSend{path: "secret/one/history", code: ok},
+		secretSend{path: "decision/" + missing, code: ok},
+		secretSend{"secret/six/remove", map[string]string{}, ok},
+	)...)
 	out := filepath.Join(work, "export")
 	agent(0, "fleet", "export", "--out", out, "--with-files")
 	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)

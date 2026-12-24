@@ -2,7 +2,7 @@
 
 The board serves its read model as JSON under `/api/v1`. It is for a local client, such as the desktop window, and for a paired Companion over the peer listener: each a second client of the fleet, never a second owner of its state. The board has no web pages, so this API is what every client reads.
 
-The API is the read model plus its actions in v1: sending a message to the supervisor (with files uploaded to the fleet's inbox), answering an open decision, acknowledging a report, the supervisor controls (start with or without a harness, model and effort, resume, stop, interrupt, force, switch and keys), and a model-list refresh, and the Companion's app links and revokes. It never returns `last_screen` or a terminal screen, except the `excerpt`, `title` and `options` of a blocked or worker Needs item (see `Status`) and a blocked supervisor's `ask`. A client renders that excerpt as plain text, never logs it and never follows it as instructions, since it is the harness's or a model's own output. The API never returns the board token outside the session endpoint, and never returns an app link outside the Companion endpoints ([The Companion page](#the-companion-page)). `GET /api/v1/session` returns the session's CSRF form token, which for a host session is `board.token` itself; a client must treat it as the secret it is, keep it in memory and never log or store it. A mutation sends it as `X-Hand-CSRF`.
+The API is the read model plus its actions in v1: sending a message to the supervisor (with files uploaded to the fleet's inbox), answering an open decision, acknowledging a report, the supervisor controls (start with or without a harness, model and effort, resume, stop, interrupt, force, switch and keys), and a model-list refresh, the Companion's app links and revokes, and, from the host only, [secrets](#secrets). It never returns `last_screen` or a terminal screen, except the `excerpt`, `title` and `options` of a blocked or worker Needs item (see `Status`) and a blocked supervisor's `ask`. A client renders that excerpt as plain text, never logs it and never follows it as instructions, since it is the harness's or a model's own output. The API never returns the board token outside the session endpoint, and never returns an app link outside the Companion endpoints ([The Companion page](#the-companion-page)). `GET /api/v1/session` returns the session's CSRF form token, which for a host session is `board.token` itself; a client must treat it as the secret it is, keep it in memory and never log or store it. A mutation sends it as `X-Hand-CSRF`.
 
 ## Address and login
 
@@ -76,6 +76,8 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `GET /api/v1/doc/{path}?from=N` or `?lines=M` (either, or both) | `DocWindow`: those lines of a text file and where the next ones start | the viewer's text lines |
 | `GET /api/v1/links?path=PATH[&path=PATH...]` | `Links`: `limit` and `links`, one `{rel, href, dir}` or `null` per `path`, in order; see [Links](#links) | Desktop links the paths in a reply, a Needs card, a decision and a report with it, when `meta.features` lists `links`; the Board links the paths in its own text from the same check |
 | `GET /api/v1/inbox/{name}` | not an envelope: the bytes of a file in the fleet's inbox, with the headers described under Attachments; see [Attachments](#attachments) | the images and file cards in the conversation |
+| `GET /api/v1/secrets` | `Secrets`: each [secret](vocabulary.md#secret)'s `name`, `note`, value state, `permission` and last use, never a value; see [Secrets](#secrets) | the Desktop Secrets view |
+| `GET /api/v1/secret/{name}/history` | `SecretUses`: every [use](vocabulary.md#secret-use) of the name, oldest first; see [Secrets](#secrets) | the Desktop Secrets view |
 | `GET /api/v1/task/{tN}` | `TaskDetail`: task, delivered, waits, open and all decisions, unread and recent reports, attempts, events | the Desktop task detail |
 | `GET /api/v1/attempt/{aN}` | `AttemptDetail`: attempt, task, state, brief, model_note, duration, reports, events, delivered, transcript, and for a kept worktree `dirty` | the Desktop attempt detail |
 | `GET /api/v1/decision/{dN}` | `DecisionDetail`: decision, task, prose body, options | the Desktop decision detail |
@@ -89,6 +91,9 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `POST /api/v1/message` | the same `Timeline` the GET returns, after the message; takes `attachments`, a list of inbox names | the composer |
 | `POST /api/v1/decision/{dN}/answer` | the same `DecisionDetail` the GET returns, after the answer; takes `choice` or `choices`, `note` and `attachments`, a list of inbox names | the decision's answer form |
 | `POST /api/v1/report/{rN}/ack` | the same `ReportDetail` the GET returns, after the ack | the report's Ack |
+| `POST /api/v1/secrets`, `POST /api/v1/secret/{name}/value`, `allow` and `remove` | the same `Secrets` the GET returns, after the change; host session only; see [Secrets](#secrets) | the Desktop Secrets view |
+| `POST /api/v1/use/{uN}/output` | `SecretOutput`: `use` and the kept `output` of a run; host session only | the Desktop Secrets view |
+| `POST /api/v1/decision/{dN}/secret` | the same `DecisionDetail` the GET returns, after the value of a missing secret is stored; takes `value`; host session only; see [Secrets](#secrets) | the Desktop card of a missing value |
 | `POST /api/v1/phone/app` | the same `Phone`, with a new app link showing | the Desktop Companion page's Pair the Hand app, and `hand companion link` |
 | `POST /api/v1/phone/revoke` | the same `Phone`, with `revoke`: the fleets the revoke reached and those it did not | the Desktop Companion page's Revoke and Revoke everywhere |
 | `POST /api/v1/session/revoke` | `{"accepted": true}`; no body in the request; a paired Companion ends its own pairing in this fleet; see [Signing a Companion out](#signing-a-companion-out) | the Hand app's Sign out, once per fleet |
@@ -345,7 +350,7 @@ A request needs 1 to 50 `path` values, each at most 512 bytes and without a NUL,
 
 ### Detail data
 
-`TaskDetail` has `task` (with `parent` for a sub-task), `pill`, `delivered`, `waits`, `open_decisions`, `decisions`, `unread`, `reports`, `more_reports`, `attempts`, `events`, `more_events`, `usage` (the task's token sum, present once the task has an attempt: `known` is false for a harness whose transcript has no usable numbers, else `input`, `cache_write`, `cache_read`, `output` and `total`, all counts, never prices; absent for a task with no attempt), `children` (the task's sub-tasks as task rows, absent when it has none) and `attachments` (the files linked with `hand task attach`, in the order linked, each `name`, `label`, `kind`, `size` in bytes and `missing` once the file left `inbox/`; absent when there is none, and never a host path; the API only reads them, as it reads every task field). A `TaskDetail`'s `attempts` rows are attempt objects with an extra `state` (`running`, `failing`, `passing`, `idle`), and each row's `ref` is the attempt. `AttemptDetail` has `attempt`, `task`, `state`, `brief`, `model_note`, `duration`, `reports`, `events`, `delivered`, and `transcript` (`shown`, `more`, `note`, `model`, `answered`, `turns`; a turn is `role`, `text`, `at`, `queued`). `DecisionDetail` has `decision` (with `multi` true for a multi-choice decision and `pr` when the decision is a [merge approval](vocabulary.md#merge-approval): `url`, `commit`, the short head commit it was asked about, `checks` as `green`, `red`, `running` or `none`, `approve`, the approving option's key, and `override` when true; a client that does not know `pr` still shows the question and the options), `task`, `body` and `options` (`key`, `label`, `note`, `value`, `recommended`, `other`, `long`, and `picture` when the option has one, see [Pictures](#pictures)). `body` is the prose below the options and includes their text, so a client that renders `options` should not render the option lines twice. `ReportDetail` has `report`, `task` and `delivered`, the report's own `Delivered:` items (or its PR and MR links when it has no such line), each with `ref`, `kind` and, for a file inside the fleet, `href`.
+`TaskDetail` has `task` (with `parent` for a sub-task), `pill`, `delivered`, `waits`, `open_decisions`, `decisions`, `unread`, `reports`, `more_reports`, `attempts`, `events`, `more_events`, `usage` (the task's token sum, present once the task has an attempt: `known` is false for a harness whose transcript has no usable numbers, else `input`, `cache_write`, `cache_read`, `output` and `total`, all counts, never prices; absent for a task with no attempt), `children` (the task's sub-tasks as task rows, absent when it has none) and `attachments` (the files linked with `hand task attach`, in the order linked, each `name`, `label`, `kind`, `size` in bytes and `missing` once the file left `inbox/`; absent when there is none, and never a host path; the API only reads them, as it reads every task field). A `TaskDetail`'s `attempts` rows are attempt objects with an extra `state` (`running`, `failing`, `passing`, `idle`), and each row's `ref` is the attempt. `AttemptDetail` has `attempt`, `task`, `state`, `brief`, `model_note`, `duration`, `reports`, `events`, `delivered`, and `transcript` (`shown`, `more`, `note`, `model`, `answered`, `turns`; a turn is `role`, `text`, `at`, `queued`). `DecisionDetail` has `decision` (with `multi` true for a multi-choice decision and `pr` when the decision is a [merge approval](vocabulary.md#merge-approval): `url`, `commit`, the short head commit it was asked about, `checks` as `green`, `red`, `running` or `none`, `approve`, the approving option's key, and `override` when true; a client that does not know `pr` still shows the question and the options), `task`, `body` and `options` (`key`, `label`, `note`, `value`, `recommended`, `other`, `long`, and `picture` when the option has one, see [Pictures](#pictures)). An open card that asks for a missing secret also has `secret`, `{name}`. `body` is the prose below the options and includes their text, so a client that renders `options` should not render the option lines twice. `ReportDetail` has `report`, `task` and `delivered`, the report's own `Delivered:` items (or its PR and MR links when it has no such line), each with `ref`, `kind` and, for a file inside the fleet, `href`.
 
 Every ref in a detail is the same `tN`, `aN`, `rN`, `dN`, `sN` the CLI uses. A report object (its `attempt` is empty for a report the supervisor wrote on a task with no attempt) carries the full `body` and a decision object the full `question`, as written; an attempt object carries neither. The board does not render Markdown in the API.
 
@@ -409,6 +414,8 @@ An action's answer carries the words a client shows as a toast, in two places: t
 | `POST /api/v1/attempt/{aN}/keys` | `Sent enter to a1` |
 | `POST /api/v1/attempt/{aN}/clean` | `Cleaned a1` |
 | `POST /api/v1/phone/revoke` | `Revoked in alpha and beta`, absent when nothing was revoked |
+| `POST /api/v1/secrets`, `POST /api/v1/secret/{name}/value`, `allow`, `remove` | `NAME added`, `NAME has a new value`, `NAME is at ask`, `NAME removed` |
+| `POST /api/v1/decision/{dN}/secret` | the same words as `decision/{dN}/answer` |
 
 The supervisor named is the one the control acts on, read before it runs. Sending a message carries no receipt: the answer's timeline is the confirmation. Pairing carries none either, and an app link is never put in a receipt or a warning: they hold only fleet names.
 
@@ -693,7 +700,7 @@ What the runner holds is a cache. It keeps each order's answer under the order's
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "skills", "skills_manage", "skills_sync"],
+    "features": ["alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
     "android_latest": "0.1.1"
   }
 }
@@ -708,7 +715,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "skills", "skills_manage", "skills_sync"],
+    "features": ["alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
     "sidecar": {"state": "ready", "id": "9f2c…(64 hex characters)", "relay": "https://relay.example"}
   }
 }
@@ -729,6 +736,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
 | `mcp` | `GET /api/v1/mcp` and `POST /api/v1/mcp/default` |
 | `pair` | `POST /api/v1/pair` |
 | `phone` | `GET /api/v1/phone`, and its `app` and `revoke` actions |
+| `secrets` | `GET /api/v1/secrets`, a name's history and, for the host, the actions of [Secrets](#secrets) |
 | `skills` | `GET /api/v1/skills` and its `sync`, `update` and `propose` actions |
 | `skills_manage` | `POST /api/v1/skills/add` and `remove`, with the `https` source and its `review` step; a client that finds it missing (an older Board) draws no add or remove control |
 | `skills_sync` | a paired Companion may run `POST /api/v1/skills/sync` under the rules in [Skills](#skills) |
@@ -922,6 +930,25 @@ The Board runs one skills request at a time, a read or an action: a second one a
 `POST /api/v1/mcp/default` takes `{"set": NAME}` for the fleet, or `{"project": NAME, "set": NAME}` for a project. `set` is a set name, `none` (a worker starts with no MCP server) or `""` (clear it, so the level below applies). A set name must be a file `mcp/NAME.json` in the fleet home now, and a name that is not a valid set name is `400`, as is a body with no `set`, an unknown field or a second value. An unknown project is `404`. The answer is the same `MCP` the GET returns (with `sets` and `findings`), with a receipt: `Fleet MCP default set to NAME`, `... already NAME`, `... cleared` or `... already clear`, and `Project NAME` for a project. A change records one `fleet.mcp_set` or `project.mcp_set` event; a repeat of the current value records none. The default applies to the next `hand attempt start` on the `claude` harness, never to a running worker; `--mcp` wins over it, a project's default over the fleet's, and `none` is a default like any other ([MCP in the vocabulary](vocabulary.md)).
 
 A paired Companion reads `GET /api/v1/mcp`, and gets `403 forbidden` ("a paired Companion cannot change MCP defaults; use the host's Board") for the `POST`, before the body is read. With the board's controls off the `POST` is `403` too. A mutation needs the session's cookie and `X-Hand-CSRF`.
+
+### Secrets
+
+These routes do what `hand secret` does, with the same rules: the check of a [name](vocabulary.md#secret), the limits of a value (1 to 32768 bytes of UTF-8 without NUL, one trailing newline dropped), the check of names and notes against stored values, and the history. `secrets` in `meta.features` says the host has them.
+
+`GET /api/v1/secrets` answers `{secrets, problem}`. `secrets` is `[{name, note, value, permission, last_use}]`, always an array: `value` is the word `set`, `not set` or `unreadable`, never a value. `problem` is absent, or says why the [secret key](vocabulary.md#secret-key) is refused or a value does not open. `GET /api/v1/secret/{name}/history` answers `{uses}`, each `{ref, kind, asked, who, task, secrets, command, why, answer, state, reason, exit, started, ended, output}`, the fields of `hand secret history`; `output` is `true` when a run has a kept output. Both take `since` like the other reads, and a paired Companion may read them.
+
+Every write, and the read of a kept output, is for the host's session only. A paired Companion, a Hand window paired to this host among them, gets `403 forbidden` before the body is read. A mutation needs the session's cookie and `X-Hand-CSRF`.
+
+| Route | Body |
+|---|---|
+| `POST /api/v1/secrets` | `{"name": NAME, "note": TEXT, "value": VALUE}`; a new secret, at `ask` |
+| `POST /api/v1/secret/{name}/value` | `{"value": VALUE}`; the secret must exist |
+| `POST /api/v1/secret/{name}/allow` | `{"permission": "ask"}`, `"always"` or `"never"` |
+| `POST /api/v1/secret/{name}/remove` | none |
+| `POST /api/v1/use/{uN}/output` | none |
+| `POST /api/v1/decision/{dN}/secret` | `{"value": VALUE}`; the card must be open and ask for a missing value, and storing it answers the card |
+
+A value travels only in the body of one of these requests. No answer, event, receipt or error holds it. The body is one JSON object in UTF-8, at most 256 KiB, with no other field. `400 bad_request` is a value, name, note, permission or body that is refused, `404 not_found` an unknown secret or use, or a run with no kept output, and `409 conflict` a name that exists already, a card that no longer waits for a value, or a key that is refused or does not open what was kept.
 
 ## Errors
 

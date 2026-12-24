@@ -28,6 +28,7 @@ type fixture struct {
 	skillsGate     chan struct{}
 	skillsEntered  chan struct{}
 	skillsLog      []skillsCall
+	sec            secretFake
 	gc             desktop.GC
 	gcErr          error
 	gcConflict     bool

@@ -139,11 +139,11 @@ func secretRunCard(program string) func(state.SecretUse) string {
 			state.GrantTask:   "the same command runs again without asking until " + task + " ends",
 			state.GrantAlways: "any command of any worker in this fleet gets " + it + " without asking (host only)",
 			state.GrantNotNow: "nothing runs",
-			state.GrantNever:  "nothing gets " + it + " until you change this in a terminal",
+			state.GrantNever:  "nothing gets " + it + " until you change this on the host",
 		}
 		var options []string
 		if len(u.Checked.Asked) > 1 {
-			options = append(options, "Always and Never take one secret at a time: set each with `hand secret allow` in a terminal.", "")
+			options = append(options, "Always and Never take one secret at a time: set each on the Secrets page of the Hand window on the host or with `hand secret allow` in a terminal there.", "")
 		}
 		for _, c := range state.OfferedChoices(u) {
 			options = append(options, c.Key+". "+c.Label+" — "+notes[c.Grant])
@@ -182,5 +182,5 @@ func secretAskCard(u state.SecretUse) string {
 		{"Worker says", `"` + visible(u.Purpose) + `"`},
 		{"Where", `"` + visible(u.Place) + `"`},
 		{"Use", state.SecretUseRef(u.ID)},
-	}, "Type `hand secret add "+name+"` in a terminal. Adding the value answers this card.", "", "1. Not now — the name stays without a value")
+	}, "Give the value in the Hand window on the host, or type `hand secret add "+name+"` in a terminal there. Adding the value answers this card.", "", "1. Not now — the name stays without a value")
 }
