@@ -18,6 +18,7 @@ func TestEventQueriesUseAnIndex(t *testing.T) {
 		"attempt before": {attemptBeforeQuery, byTask},
 		"turn start":     {turnStartQuery, byTask},
 		"context marks":  {contextMarksQuery, byKindTask},
+		"capped":         {cappedQuery, byKindTask},
 		"model note":     {modelNoteQuery, byKindTask},
 		"quiet report":   {quietReportQuery, byKindTask},
 		"pending hand":   {pendingHandQuery, byKindTask},

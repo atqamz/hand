@@ -15,6 +15,10 @@ Hand holds new starts on that harness: `hand attempt start` exits 2 and names th
 - The reset is more than an hour away and the work is urgent: ask one decision, to wait for the reset or to move these tasks to another harness (`hand attempt stop aN`, then `hand attempt start --harness H`).
 - Otherwise wait. One `limit.reset` wake covers all the attempts it lists.
 
+## A worker at its own limit
+
+`attempt.capped`: the worker reached its own limit of memory or of processes and threads, so the system ends its processes or refuses new ones, and its commands can fail. Look with `hand attempt read aN`, and run `hand attempt stop aN` if it runs away. No second wake comes for that limit.
+
 ## A blocked screen
 
 - copilot runs on Auto instead of your model: a launch problem. Stop the attempt and start it again with a model the plan has.
