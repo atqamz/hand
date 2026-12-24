@@ -389,6 +389,7 @@ func TestAnAnsweredMessageIsNotInterrupted(t *testing.T) {
 }
 
 func TestAHarnessWhoseRecordShowsNoRunningCallNeverInterrupts(t *testing.T) {
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	h, rt := newSupervisorFixture(t)
 	if err := os.WriteFile(filepath.Join(h.home, "routing.json"), []byte(`{"supervisor":{"interrupt":true}}`), 0o644); err != nil {
 		t.Fatal(err)

@@ -129,6 +129,7 @@ func TestATimerWakesTheSupervisorAndHoldsTheStallWake(t *testing.T) {
 	}
 	fx.h.advance(time.Minute)
 	wantTimerWake(t, fx, 1, "timer.fired w1: check PR 909")
+	wantTurn(t, fx, "timer.fired")
 	if out := fx.h.ok("orient"); strings.Contains(out, "timers") || !strings.Contains(out, "unwatched[1]:\n  - t1\n") {
 		t.Fatalf("orient after the timer = %q", out)
 	}
@@ -329,6 +330,7 @@ func TestAWaitQuietsTheStallWakeUntilItFires(t *testing.T) {
 	}
 	fx.h.advance(24 * time.Hour)
 	wantTimerWake(t, fx, 1, "timer.fired w1: outside PR (t1 \"Fix login\")")
+	wantTurn(t, fx, "timer.fired")
 	out := fx.h.ok("orient")
 	if !strings.Contains(out, "unwatched[1]:\n  - t1\n") || strings.Contains(out, "timers") || strings.Contains(out, "waits") {
 		t.Fatalf("orient after the fire = %q", out)

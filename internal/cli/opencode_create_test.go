@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -233,6 +234,7 @@ func TestOpencodeSupervisorLaunchFailsWhenTheAnswerIsAnotherSession(t *testing.T
 }
 
 func TestOpencodeSupervisorSessionIsCreatedOnItsModelBeforeThePane(t *testing.T) {
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	h, rt := newSupervisorFixture(t)
 	o := installOpencode(t, h, rt, nil)
 	out := h.ok("supervisor", "start", "--harness", "opencode", "--model", "local/m2", "--effort", "deep")
@@ -258,6 +260,7 @@ func TestOpencodeSupervisorLaunchFailsWithOpencodesMessageAndNoPane(t *testing.T
 }
 
 func TestOpencodeSupervisorStartAndResumeKeepTheModelAndResumeCreatesNoSession(t *testing.T) {
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	h, rt := newSupervisorFixture(t)
 	o := installOpencode(t, h, rt, nil)
 	h.ok("supervisor", "start", "--harness", "opencode", "--model", "local/m2", "--effort", "deep")
