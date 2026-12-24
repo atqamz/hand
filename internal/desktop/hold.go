@@ -101,6 +101,12 @@ func (a *App) fresh(t time.Time) bool {
 	return !t.IsZero() && a.now().Sub(t) < readPause
 }
 
+func (a *App) holdShownDecision() {
+	if a.hold.aimed == switched {
+		a.hold.aimed, a.hold.change = a.Fleet.ID, a.now()
+	}
+}
+
 func (a *App) settling() bool {
 	return a.fresh(a.hold.change) || a.hold.typing && a.fresh(a.hold.keyed)
 }

@@ -148,20 +148,34 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 		n.Keys.Digest, n.Keys.Revision = "other", 10
 		return n
 	}
-	linked := func(h *heldWindow) {
-		st := h.f.status[secondID]
-		st.Needs.Items, st.Needs.Waiting = []desktop.Need{decisionNeed("d1")}, 1
-		h.f.status[secondID] = st
-		h.app.SelectFleet(secondID)
-		h.wait()
-		h.pick("yes", "")
-		h.app.SelectFleet(fleetID)
-		h.wait()
-		if err := h.app.OpenLink("handboard://open/" + secondID + "/decision/d1"); err != nil {
-			h.t.Fatal(err)
+	linkedAfter := func(read time.Duration) func(h *heldWindow) {
+		return func(h *heldWindow) {
+			st := h.f.status[secondID]
+			st.Needs.Items, st.Needs.Waiting = []desktop.Need{decisionNeed("d1")}, 1
+			h.f.status[secondID] = st
+			h.app.SelectFleet(secondID)
+			h.wait()
+			h.pick("yes", "")
+			h.app.SelectFleet(fleetID)
+			h.wait()
+			if read > 0 {
+				reads := make(chan chan error)
+				h.f.decisionIn = reads
+				h.t.Cleanup(func() { close(reads) })
+				go func() {
+					for answer := range reads {
+						h.clock.Advance(read)
+						answer <- nil
+					}
+				}()
+			}
+			if err := h.app.OpenLink("handboard://open/" + secondID + "/decision/d1"); err != nil {
+				h.t.Fatal(err)
+			}
+			h.tt.Frame()
 		}
-		h.tt.Frame()
 	}
+	linked := linkedAfter(0)
 	for _, c := range []struct {
 		name   string
 		start  []desktop.Need
@@ -235,6 +249,10 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 		{"a link switched the fleet, Enter on the decision page", []desktop.Need{decisionNeed("d1")}, linked,
 			func(h *heldWindow) { h.press(ui.KeyEnter) }, "answer:d1"},
 		{"a link switched the fleet, a click on the decision page", []desktop.Need{decisionNeed("d1")}, linked,
+			func(h *heldWindow) { _ = h.tt.Click("Send answer"); h.tt.Frame() }, "answer:d1"},
+		{"a slow read after a fleet switch, Enter", []desktop.Need{decisionNeed("d1")}, linkedAfter(1500 * time.Millisecond),
+			func(h *heldWindow) { h.press(ui.KeyEnter) }, "answer:d1"},
+		{"a slow read after a fleet switch, a click", []desktop.Need{decisionNeed("d1")}, linkedAfter(1500 * time.Millisecond),
 			func(h *heldWindow) { _ = h.tt.Click("Send answer"); h.tt.Frame() }, "answer:d1"},
 		{"a second key after a press", []desktop.Need{meetNeed("worker"), otherWorker("a7")},
 			func(h *heldWindow) { h.press(ui.Key1); h.tt.Frame() }, func(h *heldWindow) { h.press(ui.Key1) }, "akeys:a7:1"},
@@ -443,6 +461,10 @@ func TestAnAnswerSentBeforeNextLeavesTheNextDecisionReadable(t *testing.T) {
 	click(t, tt, "Next")
 	drainPosts(t, posted)
 	close(f.actionBlock)
+	applyUntil(t, posted, "the end of the answer and the next decision", func() bool {
+		tt.Frame()
+		return !app.Busy && tt.HasText("Keep the name d2?") && tt.HasText("Send answer")
+	})
 	drainPosts(t, posted)
 	tt.Frame()
 	mustText(t, tt, "Keep the name d2?", "Send answer")
@@ -499,6 +521,10 @@ func TestAPictureStaysWithTheDecisionThatWasGivenIt(t *testing.T) {
 				}
 			}
 			click(t, tt, "Next")
+			applyUntil(t, posted, "the second decision", func() bool {
+				tt.Frame()
+				return tt.HasText("Keep the name d2?") && tt.HasText("Send answer")
+			})
 			drainPosts(t, posted)
 			tt.Frame()
 			if n := app.AnswerPictures(); n != 0 {
@@ -507,7 +533,7 @@ func TestAPictureStaysWithTheDecisionThatWasGivenIt(t *testing.T) {
 			app.AnswerChoice = "no"
 			f.decision[fleetID] = f.extra["d2"]
 			click(t, tt, "Send answer")
-			applyUntil(t, posted, "the answer of d2", func() bool { return f.count("answer:d2") == 1 })
+			applyUntil(t, posted, "the answer of d2", func() bool { return f.count("answer:d2") == 1 && !app.Busy })
 			drainPosts(t, posted)
 			if len(f.answerFiles) != 0 {
 				t.Fatalf("d2 was answered with the files %q", f.answerFiles)
@@ -527,20 +553,23 @@ func TestAPictureStaysWithTheDecisionThatWasGivenIt(t *testing.T) {
 				close(f.uploadBlock)
 			}
 			drainPosts(t, posted)
-			if !slices.Equal(f.uploadedTo, []string{fleetID}) {
-				t.Errorf("the picture was uploaded to %q, want %q", f.uploadedTo, fleetID)
-			}
 			if n := app.AnswerPictures(); n != 0 {
 				t.Fatalf("the other fleet has %d pictures of d1", n)
 			}
 			app.SelectFleet(fleetID)
-			applyUntil(t, posted, "d1 again", func() bool { tt.Frame(); return tt.HasText("Send answer") })
+			applyUntil(t, posted, "d1 again", func() bool {
+				tt.Frame()
+				return tt.HasText("Send answer") && !tt.HasText("Stale · retrying") && app.AnswerPictures() == 1
+			})
+			if !slices.Equal(f.uploadedTo, []string{fleetID}) {
+				t.Errorf("the picture was uploaded to %q, want %q", f.uploadedTo, fleetID)
+			}
 			later(app, tt)
 			if app.AnswerPictures() != 1 || len(app.Chips) != 0 {
 				t.Fatalf("d1 has %d pictures, the chat %d", app.AnswerPictures(), len(app.Chips))
 			}
 			click(t, tt, "Send answer")
-			applyUntil(t, posted, "the answer of d1", func() bool { return f.count("answer:d1") == 1 })
+			applyUntil(t, posted, "the answer of d1", func() bool { return f.count("answer:d1") == 1 && !app.Busy })
 			drainPosts(t, posted)
 			if len(f.answerFiles) != 1 {
 				t.Errorf("d1 was answered with the files %q, want its picture", f.answerFiles)

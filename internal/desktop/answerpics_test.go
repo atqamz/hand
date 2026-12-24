@@ -277,8 +277,10 @@ func TestAKeptBoardTakesNoPictureForAnAnswer(t *testing.T) {
 	answer := selectUnanswered(t, f, app, posted, fleetID)
 	later(app, tt)
 	openDecisionCard(t, tt)
-	settle(t, posted)
-	tt.Frame()
+	applyUntil(t, posted, "the kept decision's form", func() bool {
+		tt.Frame()
+		return tt.HasText("Send answer")
+	})
 	give := func() {
 		tt.Key(ui.Cmd, ui.KeyV)
 		tt.Frame()
@@ -291,8 +293,15 @@ func TestAKeptBoardTakesNoPictureForAnAnswer(t *testing.T) {
 		t.Fatalf("kept: answer %d, chat %d, uploaded %q", app.AnswerPictures(), len(app.Chips), f.uploaded)
 	}
 	answer()
-	tt.Frame()
+	applyUntil(t, posted, "the fresh read", func() bool {
+		tt.Frame()
+		return tt.HasText("Send answer") && !tt.HasText("Stale · retrying")
+	})
 	give()
+	applyUntil(t, posted, "both pictures", func() bool {
+		tt.Frame()
+		return app.AnswerPictures() == 2
+	})
 	if app.AnswerPictures() != 2 || len(app.Chips) != 0 {
 		t.Fatalf("read again: answer %d, chat %d", app.AnswerPictures(), len(app.Chips))
 	}
