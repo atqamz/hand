@@ -102,8 +102,10 @@ func TestASavedAnswerGoesWithItsDecision(t *testing.T) {
 			h.app.SelectFleet(secondID)
 			drainPosts(t, posted)
 			close(h.f.actionBlock)
-			drainPosts(t, posted)
-			h.app.FlushDrafts()
+			applyUntil(t, posted, "the sent answer leaving the disk", func() bool {
+				h.app.FlushDrafts()
+				return savedAnswers(t, h.app.DraftDir) == 0
+			})
 		}, 0},
 		"answered elsewhere while the window is open": {func(t *testing.T, h *heldWindow) {
 			closed("answered")(h)

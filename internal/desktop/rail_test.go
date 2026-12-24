@@ -790,8 +790,11 @@ func busyDecision(t *testing.T, f *fixture) (*desktop.App, *ui.Tester, func()) {
 	}
 	tt.Key(0, ui.KeyK)
 	tt.Frame()
+	applyUntil(t, posted, "the decision's form", func() bool {
+		tt.Frame()
+		return tt.HasText("Send answer")
+	})
 	drain()
-	mustText(t, tt, "Send answer")
 	f.actionBlock, f.actionEntered = make(chan struct{}), make(chan struct{}, 4)
 	t.Cleanup(func() { close(f.actionBlock) })
 	return app, tt, drain
