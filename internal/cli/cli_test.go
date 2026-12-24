@@ -59,15 +59,89 @@ func TestHelpFlagPrintsFlagsAndExitsZero(t *testing.T) {
 		}
 	}
 	for command, want := range map[string]string{
-		"-h":        "usage: hand [--home DIR] COMMAND; commands: ",
-		"--help":    "usage: hand [--home DIR] COMMAND; commands: ",
-		"help":      "usage: hand [--home DIR] COMMAND; commands: ",
-		"wake help": "usage: hand wake [flags] | list | cancel wN\n  -",
+		"-h":         "usage: hand [--home DIR] COMMAND; commands: ",
+		"--help":     "usage: hand [--home DIR] COMMAND; commands: ",
+		"help":       "usage: hand [--home DIR] COMMAND; commands: ",
+		"wake help":  "usage: hand wake [flags] | list | cancel wN\n  -",
+		"board help": "usage: hand board [flags] | start | stop\n  -",
+		"watch help": "usage: hand watch [flags] | stop\n  -",
 	} {
 		out, errOut, code := h.run(strings.Fields(command)...)
 		if code != 0 || errOut != "" || !strings.HasPrefix(out, want) {
 			t.Fatalf("%s: code=%d stdout=%q stderr=%q", command, code, out, errOut)
 		}
+	}
+}
+
+func TestEveryCommandNamesItsArgumentsOrTakesNone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	none := map[string]bool{}
+	for _, name := range []string{
+		"account",
+		"version",
+		"doctor",
+		"orient",
+		"update",
+		"uninstall",
+		"wait",
+		"attempt gc",
+		"attempt list",
+		"attempt track",
+		"companion link",
+		"decision list",
+		"fleet adopt",
+		"fleet export",
+		"fleet list",
+		"fleet unlock",
+		"history import",
+		"inbox prune",
+		"inbox size",
+		"luvus show",
+		"mcp list",
+		"mcp status",
+		"project list",
+		"report add",
+		"report list",
+		"runner link",
+		"runner list",
+		"runner run",
+		"runner status",
+		"secret list",
+		"skills list",
+		"skills outdated",
+		"supervisor force",
+		"supervisor interrupt",
+		"supervisor resume",
+		"supervisor send",
+		"supervisor show",
+		"supervisor start",
+		"supervisor stop",
+		"supervisor switch",
+		"task list",
+	} {
+		none[name] = true
+	}
+	var walk func(name string)
+	walk = func(name string) {
+		out, _, code := h.run(append(strings.Fields(name), "-h")...)
+		if _, list, ok := strings.Cut(out, " SUBCOMMAND; subcommands: "); ok && code == 0 {
+			for _, leaf := range strings.Split(strings.TrimSpace(list), ", ") {
+				walk(name + " " + leaf)
+			}
+			return
+		}
+		if _, ok := cli.Arguments[name]; ok == none[name] {
+			t.Errorf("%s: put it in one of the argument table and the list of commands without arguments", name)
+		}
+		delete(none, name)
+	}
+	_, list, _ := strings.Cut(strings.TrimSpace(h.ok("-h")), "; commands: ")
+	for _, name := range strings.Split(list, ", ") {
+		walk(name)
+	}
+	if len(none) != 0 {
+		t.Errorf("listed as taking no argument, but no such command: %v", none)
 	}
 }
 

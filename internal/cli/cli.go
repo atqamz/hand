@@ -101,16 +101,20 @@ var arguments = map[string]string{
 	"attempt start":      "tN",
 	"attempt stop":       "aN",
 	"attempt switch":     "aN",
+	"board":              "| start | stop",
 	"decision answer":    "dN ANSWER",
 	"decision ask":       "tN [QUESTION]",
 	"decision check":     "dN",
 	"decision show":      "dN",
 	"decision withdraw":  "dN",
-	"fleet move":         "[PATH]",
+	"fleet import":       "SRC INTO DST",
+	"fleet move":         "PATH | --rewrite-only [PATH]",
 	"gc":                 "[SCOPE...]",
 	"history search":     "[QUERY...]",
 	"init":               "[DIR]",
 	"luvus pin":          "[BIN]",
+	"mcp _run":           "NAME",
+	"mcp _serve":         "NAME",
 	"mcp check":          "[SET]",
 	"mcp default":        "[SET|none]",
 	"mcp stop":           "NAME",
@@ -155,6 +159,14 @@ var arguments = map[string]string{
 	"usage":              "[tN]",
 	"wake":               "| list | cancel wN",
 	"wake cancel":        "wN",
+	"watch":              "| stop",
+}
+
+func helpWord(args []string) []string {
+	if len(args) == 1 && args[0] == "help" {
+		return []string{"-h"}
+	}
+	return args
 }
 
 func helpOr(fs *flag.FlagSet, err, otherwise error) error {

@@ -62,9 +62,7 @@ func cmdWake(r *runner, args []string) error {
 			return h(r, args[1:])
 		}
 	}
-	if len(args) == 1 && args[0] == "help" {
-		args = []string{"-h"}
-	}
+	args = helpWord(args)
 	if len(args) == 0 || !strings.HasPrefix(args[0], "-") {
 		return usageError{wakeUsage}
 	}
