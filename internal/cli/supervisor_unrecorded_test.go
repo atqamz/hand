@@ -14,6 +14,7 @@ import (
 
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 	"github.com/atqamz/hand/internal/proc"
 )
 
@@ -97,6 +98,26 @@ func TestASupervisorStartThatMayHaveLeftOneRefusesAnother(t *testing.T) {
 		}
 		has(t, "error", errOut, "a supervisor may run as s1 in the terminal hand-supervisor, so do not start another")
 		refused(t, h)
+	})
+	t.Run("the answer is lost after the terminal started", func(t *testing.T) {
+		h, rt := newSupervisorFixture(t)
+		rt.srv.Handle("terminal.backend.create", func(params json.RawMessage) (any, error) {
+			_, _ = rt.create(params)
+			return nil, fakeuhp.Drop
+		})
+		rt.srv.Handle("terminal.backend.inventory", func(json.RawMessage) (any, error) {
+			return nil, fakeuhp.Fail{Code: "internal", Message: "no list"}
+		})
+		if _, _, code := h.run(unrecordedSupervisor...); code == 0 || liveTerminals(rt) != 1 {
+			t.Fatalf("start: exit %d, %d live terminals", code, liveTerminals(rt))
+		}
+		rt.srv.Handle("terminal.backend.create", rt.create)
+		refused(t, h)
+		h.advance(3 * time.Minute)
+		refused(t, h)
+		rt.srv.Handle("terminal.backend.inventory", rt.inventory)
+		has(t, "start once the terminal can be closed", h.ok(unrecordedSupervisor...), "supervisor: s2")
+		eventually(t, func() bool { return liveTerminals(rt) == 1 })
 	})
 	t.Run("the process cannot be stopped", func(t *testing.T) {
 		if runtime.GOOS != "linux" {
