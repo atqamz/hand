@@ -417,7 +417,7 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 		return err
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, cl luvus.Client) error {
-		start, warning := defaultBase(ctx, g)
+		start, warning := defaultBase(ctx, g, r.env.Now)
 		a, err := r.launchWorker(ctx, st, cl, state.AttemptSpec{ID: o.Attempt, TaskID: o.Task, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort,
 			ArgvFor: func(worktree string) ([]string, error) { return harness.Argv(bin, spec, text, worktree, "") }}, g, start, exe, 0, false)
 		if err != nil {
@@ -429,7 +429,6 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 		if warning != "" {
 			d.Field("warning", warning)
 		}
-		r.fieldWarn(&d)
 		fields, _, err := r.afterStart(ctx, st, cl, a, project.Repo)
 		if err != nil {
 			return err
@@ -437,6 +436,7 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 		for _, f := range fields {
 			d.Field(f[0], f[1])
 		}
+		r.fieldWarn(&d)
 		return r.print(&d)
 	})
 }

@@ -14,12 +14,33 @@ func TestLimitMatchesTheLinesEachHarnessShows(t *testing.T) {
 		{"claude", "● Fixing the redirect\n  ⎿  You've hit your session limit · resets 6:10am (Asia/Jakarta)\n\n───────────\n> \n───────────", "You've hit your session limit · resets 6:10am (Asia/Jakarta)"},
 		{"claude", "  ⎿  You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)\n> ", "You've hit your weekly limit · resets Sep 27, 5pm (Asia/Jakarta)"},
 		{"codex", "■ You've hit your usage limit. Upgrade to Pro (...) or try again at 6:58 PM.\n\n› ", "You've hit your usage limit. Upgrade to Pro (...) or try again at 6:58 PM."},
+		{"codex", "■ You’ve hit your usage limit. Upgrade to Pro (...) or try again at 6:58 PM.\n\n› ", "You’ve hit your usage limit. Upgrade to Pro (...) or try again at 6:58 PM."},
 		{"codex", "■ You've hit your usage limit. Upgrade to Pro (...) or try again at Sep 22nd, 2026 7:16 PM.", "You've hit your usage limit. Upgrade to Pro (...) or try again at Sep 22nd, 2026 7:16 PM."},
 	} {
 		got, ok := Limit(tc.name, tc.screen)
 		got, _, _ = strings.Cut(got, resetMark)
 		if !ok || got != tc.want {
 			t.Errorf("Limit(%s, %q) = %q, %v; want %q", tc.name, tc.screen, got, ok, tc.want)
+		}
+	}
+}
+
+func TestLimitStandsUntilAnAnswerFollowsIt(t *testing.T) {
+	const claude, codex = "  ⎿  You've hit your session limit\n", "■ You've hit your usage limit.\n"
+	for _, tc := range []struct {
+		name, screen  string
+		stands, known bool
+	}{
+		{"claude", claude + "\n> ", true, true},
+		{"claude", claude + "● Carried on\n> ", false, true},
+		{"claude", claude + "⏺ Carried on\n> ", false, true},
+		{"claude", claude + "● Carried on\n" + claude + "> ", true, true},
+		{"codex", codex + "• Queued follow-up inputs\n› ", true, true},
+		{"codex", codex + "• Carried on\n› ", false, true},
+		{"copilot", "Session limit reached.\n", false, false},
+	} {
+		if stands, known := LimitStands(tc.name, tc.screen); known != tc.known || known && stands != tc.stands {
+			t.Errorf("LimitStands(%s, %q) = %v, %v; want %v, %v", tc.name, tc.screen, stands, known, tc.stands, tc.known)
 		}
 	}
 }

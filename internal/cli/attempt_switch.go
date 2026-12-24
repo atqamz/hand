@@ -54,7 +54,7 @@ func cmdAttemptSwitch(r *runner, args []string) error {
 		return err
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
-		unlock, _, err := r.attemptLock(id, true)
+		unlock, err := r.waitAttempt(id)
 		if err != nil {
 			return err
 		}

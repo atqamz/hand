@@ -154,15 +154,20 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 		a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Reader: true,
 			Argv: harness.ReaderArgv(bin, spec, harness.NewSessionID(), prompt)}, fleet.Worktrees(r.root, r.fleet.ID))
 		if err != nil {
-			return err
+			return startedNothing(err)
 		}
+		unlock, err := r.holdLaunch(a.ID)
+		if err != nil {
+			return r.failLaunch(ctx, st, a, err)
+		}
+		defer unlock()
 		running, err := a, copyInputs(r.scratchDir(a), r.readerDir(a), inputs)
 		if err == nil {
 			run := []string{exe, "--home", r.home, "attempt", "_read", "--root", r.root, "--version", version, "--limit", readerLimit.String(), state.AttemptRef(a.ID)}
 			running, err = openPane(ctx, st, c, a, r.readerDir(a), run, r.requester(), r.ownSocket(), func(err error) error { return err })
 		}
 		if err != nil {
-			err = failLaunch(ctx, st, a, err)
+			err = r.failLaunch(ctx, st, a, err)
 			if !errors.Is(err, errLaunchUnknown) {
 				_, warns := removeScratch(scanScratch([]string{r.scratchDir(a)}, 0, r.env.Now()))
 				for _, w := range warns {

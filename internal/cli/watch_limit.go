@@ -28,6 +28,8 @@ func (w *watcher) limitStands(ctx context.Context, c luvus.Client, a state.Attem
 	line, ok := harness.LimitAt(a.Harness, s.Text, time.Local, w.r.env.Now())
 	if refusal, refused := harness.Refusal(a.Harness, s.Text); refused {
 		line, ok = state.Refused+refusal, true
+	} else if stands, known := harness.LimitStands(a.Harness, s.Text); known && !stands {
+		return false, nil
 	}
 	seen, err := w.st.LastLimit(ctx, a.ID)
 	if err != nil || !ok || shown(line) != shown(seen) {

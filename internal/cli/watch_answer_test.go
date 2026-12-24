@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -245,5 +248,32 @@ func TestAMessageTheHarnessRecordedIsStillAnsweredPastTheHorizon(t *testing.T) {
 	f.w.stampAnswers(context.Background())
 	if s, at := f.status(id); s != "answered" || at != "2026-11-17T05:15:00.000Z" {
 		t.Fatalf("a recorded message past the horizon = %s at %q, want answered", s, at)
+	}
+}
+
+func TestTheWatchersMessageChecksNeedNoEvents(t *testing.T) {
+	t.Parallel()
+	f := newAnswerFixture(t)
+	id := f.send("status?")
+	f.append(claudeUser("2026-11-17T04:40:03.000Z", "status?"), claudeReply("2026-11-17T04:40:09.000Z", "t1 is in review"))
+	if err := os.WriteFile(filepath.Join(f.w.r.home, harness.PolicyFile), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`ALTER TABLE event RENAME TO event_away`); err != nil {
+		t.Fatal(err)
+	}
+	f.w.stampAnswers(context.Background())
+	if !f.w.matched[id] {
+		t.Fatal("the answer check read the events before it paired the message")
+	}
+	*f.now = f.now.Add(time.Minute)
+	f.w.preempt(context.Background(), luvus.Client{}, luvus.Capabilities{})
+	if !f.w.interruptWarn {
+		t.Fatal("the interrupt check read the events before it found the message due")
 	}
 }

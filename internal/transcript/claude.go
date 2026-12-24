@@ -232,6 +232,10 @@ func (s *session) claudeLine(line []byte) {
 				s.status.Effort = effort
 			}
 			s.status.Model, s.status.ModelAt = model, rec.Timestamp
+			s.answered = answer{rec.Timestamp, served}
+		}
+		if rec.IsAPIError {
+			s.answered = answer{}
 		}
 		if u := rec.Message.Usage; u != nil && u.Input+u.CacheCreation+u.CacheRead > 0 {
 			s.status.Context = u.Input + u.CacheCreation + u.CacheRead

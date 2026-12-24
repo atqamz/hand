@@ -225,8 +225,12 @@ func startOpencode(fx *attemptFixture, wait time.Duration) (string, string, int)
 	return fx.h.runCtx(ctx, "attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1")
 }
 
+func runOpencode(fx *attemptFixture) (string, string, int) {
+	return fx.h.run("attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1")
+}
+
 func TestOpencodeThatSubmitsItsOwnPromptIsSubmitted(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 30*time.Second)
 	for name, c := range map[string]struct{ screen, status string }{
 		"working, footer scrolled off": {opencodeWorking80x24, "working"},
 		"done, footer scrolled off":    {opencodeDone80x24, "done"},
@@ -234,7 +238,7 @@ func TestOpencodeThatSubmitsItsOwnPromptIsSubmitted(t *testing.T) {
 	} {
 		fx := newAttemptFixture(t)
 		fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = c.screen, c.status })
-		out, errOut, code := startOpencode(fx, time.Minute)
+		out, errOut, code := startOpencode(fx, 30*time.Second)
 		if code != 0 || !strings.Contains(out, "prompt: submitted") || strings.Contains(out, "Press Enter") || len(fx.rt.keysSent()) != 0 {
 			t.Fatalf("%s: code=%d out=%q stderr=%q keys=%q", name, code, out, errOut, fx.rt.keysSent())
 		}
@@ -248,18 +252,18 @@ func TestOpencodeThatSubmitsItsOwnPromptIsSubmitted(t *testing.T) {
 }
 
 func TestOpencodeSessionWithAUserMessageIsSubmittedWhateverTheScreenShows(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 30*time.Second)
 	fx := newAttemptFixture(t)
 	fx.opencodeSession(map[string]string{"messages": "model-switched,user,assistant"})
 	fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = opencodeUnsentScreen, "working" })
-	out, errOut, code := startOpencode(fx, time.Minute)
+	out, errOut, code := startOpencode(fx, 30*time.Second)
 	if code != 0 || !strings.Contains(out, "prompt: submitted") || len(fx.rt.keysSent()) != 0 {
 		t.Fatalf("code=%d out=%q stderr=%q keys=%q", code, out, errOut, fx.rt.keysSent())
 	}
 }
 
 func TestOpencodeSessionWithoutAUserMessageFallsBackToTheScreen(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 30*time.Second)
 	for name, params := range map[string]map[string]string{
 		"no user message": {"messages": "model-switched,assistant,idle"},
 		"unexpected":      {"body": `{"error":"nope"}`},
@@ -268,7 +272,7 @@ func TestOpencodeSessionWithoutAUserMessageFallsBackToTheScreen(t *testing.T) {
 		fx := newAttemptFixture(t)
 		fx.opencodeSession(params)
 		fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = opencodeWorking80x24, "working" })
-		out, errOut, code := startOpencode(fx, time.Minute)
+		out, errOut, code := startOpencode(fx, 30*time.Second)
 		if code != 0 || !strings.Contains(out, "prompt: submitted") || len(fx.rt.keysSent()) != 0 {
 			t.Fatalf("%s: code=%d out=%q stderr=%q keys=%q", name, code, out, errOut, fx.rt.keysSent())
 		}
@@ -276,17 +280,18 @@ func TestOpencodeSessionWithoutAUserMessageFallsBackToTheScreen(t *testing.T) {
 }
 
 func TestOpencodeSessionWithoutAUserMessageDoesNotHideAnUnsentBrief(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	fx := newAttemptFixture(t)
 	fx.opencodeSession(map[string]string{"messages": "model-switched,assistant"})
 	fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = opencodeUnsentScreen, "working" })
-	out, errOut, code := startOpencode(fx, time.Second)
+	out, errOut, code := runOpencode(fx)
 	if code != 0 || !strings.Contains(out, "prompt: not submitted") || len(fx.rt.keysSent()) != 0 {
 		t.Fatalf("code=%d out=%q stderr=%q keys=%q", code, out, errOut, fx.rt.keysSent())
 	}
 }
 
 func TestOpencodeSlowAPIKeepsTheScreenFallback(t *testing.T) {
+	setWait(t, cli.PrefillWait, 30*time.Second)
 	wait := *cli.APICheckWait
 	*cli.APICheckWait = 300 * time.Millisecond
 	t.Cleanup(func() { *cli.APICheckWait = wait })
@@ -335,7 +340,7 @@ func TestOpencodeStillLoadingOrHoldingTheBriefingIsNotSubmitted(t *testing.T) {
 		setWait(t, cli.PrefillWait, 300*time.Millisecond)
 		fx := newAttemptFixture(t)
 		fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = c.screen, c.status })
-		out, errOut, code := startOpencode(fx, time.Second)
+		out, errOut, code := runOpencode(fx)
 		if code != 0 || !strings.Contains(out, "prompt: not submitted") || len(fx.rt.keysSent()) != 0 {
 			t.Fatalf("%s: code=%d out=%q stderr=%q keys=%q", name, code, out, errOut, fx.rt.keysSent())
 		}
@@ -343,7 +348,7 @@ func TestOpencodeStillLoadingOrHoldingTheBriefingIsNotSubmitted(t *testing.T) {
 }
 
 func TestOpencodeUnsentBriefingGetsEnterWhenIdle(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 30*time.Second)
 	fx := newAttemptFixture(t)
 	fx.rt.set(func(rt *fakeRuntime) {
 		rt.screen, rt.revision, rt.status, rt.afterKeys = opencodeUnsentScreen, 7, "idle", "working"
@@ -355,7 +360,7 @@ func TestOpencodeUnsentBriefingGetsEnterWhenIdle(t *testing.T) {
 }
 
 func TestOpencodeBriefingIsSubmittedOnceItIsOnScreen(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 30*time.Second)
 	fx := newAttemptFixture(t)
 	fx.rt.set(func(rt *fakeRuntime) {
 		rt.screen, rt.revision, rt.status, rt.afterKeys = opencodeScreen, 7, "idle", "working"
@@ -377,11 +382,9 @@ func TestOpencodeBriefingIsSubmittedOnceItIsOnScreen(t *testing.T) {
 }
 
 func TestOpencodeBriefingThatNeverAppearsIsReported(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	fx := newAttemptFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	out, errOut, code := fx.h.runCtx(ctx, "attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1")
+	out, errOut, code := runOpencode(fx)
 	if code != 0 || !strings.Contains(out, "prompt: not submitted") || !strings.Contains(out, "hand attempt keys --revision N a1 enter") || len(fx.rt.keysSent()) != 0 {
 		t.Fatalf("code=%d out=%q stderr=%q keys=%q", code, out, errOut, fx.rt.keysSent())
 	}
@@ -394,7 +397,7 @@ func TestOpencodeBriefingThatNeverAppearsIsReported(t *testing.T) {
 }
 
 func TestOpencodeEnterWithoutAStatusChangeIsNotConfirmed(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 30*time.Second)
 	fx := newAttemptFixture(t)
 	fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = opencodeScreen, "idle" })
 	out := fx.h.ok("attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1")
@@ -407,16 +410,14 @@ func TestOpencodeEnterWithoutAStatusChangeIsNotConfirmed(t *testing.T) {
 }
 
 func TestOpencodeGetsEnterOnlyWhileItIsKnownIdle(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	for name, set := range map[string]func(*fakeRuntime){
 		"working":        func(rt *fakeRuntime) { rt.screen, rt.status = opencodeScreen, "working" },
 		"explain failed": func(rt *fakeRuntime) { rt.screen, rt.explainFail = opencodeScreen, "unavailable" },
 	} {
 		fx := newAttemptFixture(t)
 		fx.rt.set(set)
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		out, errOut, code := fx.h.runCtx(ctx, "attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1")
-		cancel()
+		out, errOut, code := runOpencode(fx)
 		if code != 0 || !strings.Contains(out, "prompt: not submitted") || len(fx.rt.keysSent()) != 0 {
 			t.Fatalf("%s: code=%d out=%q stderr=%q keys=%q", name, code, out, errOut, fx.rt.keysSent())
 		}

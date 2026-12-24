@@ -27,7 +27,7 @@ const (
 )
 
 func (w *watcher) preempt(ctx context.Context, c luvus.Client, caps luvus.Capabilities) {
-	inputs, err := w.st.DeliveredSupervisorInputs(ctx, answerLookback)
+	inputs, err := w.st.WatchedSupervisorInputs(ctx, answerLookback)
 	if err != nil {
 		return
 	}
@@ -92,7 +92,7 @@ func (w *watcher) running(ctx context.Context, c luvus.Client, sup state.Supervi
 	if err != nil || ag.Status != "working" {
 		return false
 	}
-	if line, err := supervisorLimit(ctx, c, sup); err != nil || line != "" {
+	if line, err := supervisorLimit(ctx, w.st, c, sup); err != nil || line != "" {
 		return false
 	}
 	_, held, err := w.st.SupervisorHold(ctx, sup)

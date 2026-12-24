@@ -35,7 +35,7 @@ func deliveredTo(sups []state.Supervisor, at time.Time) (state.Supervisor, bool)
 }
 
 func (w *watcher) stampAnswers(ctx context.Context) {
-	inputs, err := w.st.DeliveredSupervisorInputs(ctx, answerLookback)
+	inputs, err := w.st.WatchedSupervisorInputs(ctx, answerLookback)
 	sups, err2 := w.st.Supervisors(ctx)
 	if err != nil || err2 != nil {
 		return

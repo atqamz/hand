@@ -12,27 +12,55 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const damagedWords = "the database is damaged; move hand.db, hand.db-wal and hand.db-shm into a new folder and keep them, because they can hold newer data than a backup, then copy in the newest backup, which the restore points row of `hand doctor` names, as in \"Restore a backup\" of docs/update.md"
+const damagedShort = "the database is damaged"
+
+const damagedWords = damagedShort + "; move hand.db, hand.db-wal and hand.db-shm into a new folder and keep them, because they can hold newer data than a backup, then copy in the newest backup, which the restore points row of `hand doctor` names, as in \"Restore a backup\" of docs/update.md"
 
 const trialWait = 1500 * time.Millisecond
 
-func Explain(err error) error {
+type Fault struct{ What, Fix, SQLite string }
+
+func Diagnose(err error) (Fault, bool) {
 	var e *sqlite.Error
 	if !errors.As(err, &e) {
-		return err
+		return Fault{}, false
 	}
-	var words string
 	switch code := e.Code(); {
 	case code&0xff == sqlite3.SQLITE_FULL || code == sqlite3.SQLITE_IOERR_SHMSIZE:
-		words = "the disk that holds the database is full, or a size limit stops the file from growing; free some space, then look with `hand orient` at what the command already did before you run it again"
+		return Fault{"the disk that holds the database is full, or a size limit stops the file from growing", "free some space", e.Error()}, true
 	case code&0xff == sqlite3.SQLITE_READONLY && code != sqlite3.SQLITE_READONLY_DBMOVED:
-		words = "the database is read-only; make hand.db, hand.db-wal, hand.db-shm and their folder writable for this user, then look with `hand orient` at what the command already did before you run it again"
+		return Fault{"the database is read-only", "make hand.db, hand.db-wal, hand.db-shm and their folder writable for this user", e.Error()}, true
 	case code&0xff == sqlite3.SQLITE_CORRUPT || code&0xff == sqlite3.SQLITE_NOTADB:
-		words = damagedWords
-	default:
+		return Fault{damagedShort, "repair it as the database row of `hand doctor` says", e.Error()}, true
+	}
+	return Fault{}, false
+}
+
+type explained struct {
+	words string
+	cause error
+}
+
+func (e *explained) Error() string { return e.words }
+
+func (e *explained) Unwrap() error { return e.cause }
+
+func Explained(words string, cause error) error { return &explained{words, cause} }
+
+func Explain(err error) error {
+	var done *explained
+	if errors.As(err, &done) {
 		return err
 	}
-	return fmt.Errorf("%s (SQLite: %w)", words, err)
+	f, ok := Diagnose(err)
+	if !ok {
+		return err
+	}
+	words := f.What + "; " + f.Fix + ", then look with `hand orient` at what the command already did before you run it again"
+	if f.What == damagedShort {
+		words = damagedWords
+	}
+	return Explained(words+" (SQLite: "+err.Error()+")", err)
 }
 
 func (s *Store) Damage(ctx context.Context) error {
