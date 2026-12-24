@@ -290,6 +290,15 @@ func Resolves(requested, served string) bool {
 	return ok && strings.HasPrefix(base, "claude-") && claudeDated.MatchString(rest)
 }
 
+func ClaudeFamily(served string) string {
+	for _, alias := range claudeAliases {
+		if servedAs(alias, served) {
+			return alias
+		}
+	}
+	return ""
+}
+
 func servedAs(alias, served string) bool {
 	if strings.HasPrefix(served, "claude-"+alias+"-") {
 		return true

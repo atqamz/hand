@@ -128,18 +128,18 @@ func TestALimitEndsEarlyOnlyForAModelThatCanProveIt(t *testing.T) {
 	const account, opus, fable = "You've hit your session limit", "You've hit your Opus limit", "You've hit your Fable limit"
 	for name, tc := range map[string]struct {
 		lines         []string
-		model         string
+		family        string
 		unknown       bool
 		newer         bool
 		lifted, wakes int
 	}{
-		"any model ends an account limit":    {lines: []string{account}, model: "claude-sonnet-5-5", lifted: 1, wakes: 1},
+		"any model ends an account limit":    {lines: []string{account}, family: "sonnet", lifted: 1, wakes: 1},
 		"an unknown reset wakes nobody":      {lines: []string{account}, unknown: true, lifted: 1},
-		"a narrower line is kept over later": {lines: []string{opus, account}, model: "claude-sonnet-5-5"},
-		"a narrower line replaces":           {lines: []string{account, opus}, model: "claude-sonnet-5-5"},
-		"the narrower model ends both":       {lines: []string{opus, account}, model: "claude-opus-5-6", lifted: 1, wakes: 1},
-		"two models' limits never end early": {lines: []string{opus, fable}, model: "claude-opus-5-6"},
-		"a turn begun before the newer line": {lines: []string{account, "You've hit your weekly limit"}, newer: true, model: "claude-sonnet-5-5"},
+		"a narrower line is kept over later": {lines: []string{opus, account}, family: "sonnet"},
+		"a narrower line replaces":           {lines: []string{account, opus}, family: "sonnet"},
+		"the narrower model ends both":       {lines: []string{opus, account}, family: "opus", lifted: 1, wakes: 1},
+		"two models' limits never end early": {lines: []string{opus, fable}, family: "opus"},
+		"a turn begun before the newer line": {lines: []string{account, "You've hit your weekly limit"}, newer: true, family: "sonnet"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := openLimits(t)
@@ -162,7 +162,7 @@ func TestALimitEndsEarlyOnlyForAModelThatCanProveIt(t *testing.T) {
 				began = f.now.Add(-30 * time.Second)
 			}
 			*f.now = f.now.Add(2 * time.Minute)
-			if err := f.s.LiftLimit(ctx, "claude", "anthropic", "a1", tc.model, began); err != nil {
+			if err := f.s.LiftLimit(ctx, "claude", "anthropic", "a1", tc.family, began); err != nil {
 				t.Fatal(err)
 			}
 			lifted, err := f.s.EventsAfter(ctx, 0, []string{"limit.lifted"}, 10)

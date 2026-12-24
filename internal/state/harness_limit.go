@@ -22,14 +22,18 @@ var (
 	modelLimit   = lazy.MustCompile(`^You've hit your (Opus|Sonnet|Haiku|Fable) (?:(?:session|weekly|usage) )?limit`)
 )
 
-func limitScope(line string) string {
-	if accountLimit.MatchString(line) {
-		return everyModel
-	}
+func LimitModel(line string) string {
 	if m := modelLimit.FindStringSubmatch(line); m != nil {
 		return strings.ToLower(m[1])
 	}
 	return ""
+}
+
+func limitScope(line string) string {
+	if accountLimit.MatchString(line) {
+		return everyModel
+	}
+	return LimitModel(line)
 }
 
 func keptLine(old, line string) string {
@@ -206,14 +210,14 @@ func (s *Store) NoteSupervisorLimitCleared(ctx context.Context, id int64, harnes
 	})
 }
 
-func (s *Store) LiftLimit(ctx context.Context, harness, provider, ref, model string, began time.Time) error {
+func (s *Store) LiftLimit(ctx context.Context, harness, provider, ref, family string, began time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		now := s.now()
 		rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, provider)
 		if err != nil || len(rows) == 0 || !rows[0].Active(now) || !began.After(rows[0].Since) {
 			return err
 		}
-		if scope := limitScope(rows[0].Line); scope != everyModel && (scope == "" || !strings.HasPrefix(model, "claude-"+scope+"-")) {
+		if scope := limitScope(rows[0].Line); scope != everyModel && (scope == "" || scope != family) {
 			return nil
 		}
 		stamp, woken := now.UTC().Format(time.RFC3339Nano), ""

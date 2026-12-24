@@ -57,7 +57,6 @@ type watcher struct {
 	gone     int64
 	turns    map[int64]*turn
 	begun    map[string]time.Time
-	proofs   *transcript.Reader
 	kills    map[string]int64
 	eventSeq int64
 	handed   int64
@@ -644,7 +643,7 @@ func (w *watcher) limitCleared(ctx context.Context, c luvus.Client) bool {
 	if err != nil || !ok {
 		return err == nil
 	}
-	line, err := supervisorLimit(ctx, w.st, c, sup)
+	line, err := w.r.supervisorLimit(ctx, w.st, c, sup)
 	return err == nil && line == ""
 }
 
@@ -950,7 +949,7 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 			if end, ended, err = w.st.EndedLimit(ctx, a.Harness); err != nil {
 				return err
 			}
-			ok = stands || !ended
+			ok = stands || !ended || w.r.refusedOneModel(ctx, a.Harness, w.attemptTurn(ctx, a).session(), line, end)
 		}
 		if ok {
 			seen, err := w.st.LastLimit(ctx, a.ID)

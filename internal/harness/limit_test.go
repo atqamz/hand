@@ -37,6 +37,7 @@ func TestLimitStandsUntilAnAnswerFollowsIt(t *testing.T) {
 		{"claude", claude + "● Carried on\n" + claude + "> ", true, true},
 		{"codex", codex + "• Queued follow-up inputs\n› ", true, true},
 		{"codex", codex + "• Carried on\n› ", false, true},
+		{"codex", codex + "• Quick summary\n› ", false, true},
 		{"copilot", "Session limit reached.\n", false, false},
 	} {
 		if stands, known := LimitStands(tc.name, tc.screen); known != tc.known || known && stands != tc.stands {

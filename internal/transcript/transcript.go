@@ -88,10 +88,11 @@ type Reader struct {
 
 type log struct {
 	session
-	gate   chan struct{}
-	stands Status
-	spent  Usage
-	proof  answer
+	gate    chan struct{}
+	stands  Status
+	spent   Usage
+	proof   answer
+	refusal string
 }
 
 type session struct {
@@ -115,6 +116,7 @@ type session struct {
 	usage     Usage
 	usageSeen map[string]bool
 	answered  answer
+	refused   string
 }
 
 func (s *session) addUsage(key string, u Usage) {
@@ -188,7 +190,7 @@ func (r *Reader) show(key string, l *log) {
 	if r.logs[key] == nil {
 		r.logs[key] = l
 	}
-	l.stands, l.spent, l.proof = l.status, l.usage, l.answered
+	l.stands, l.spent, l.proof, l.refusal = l.status, l.usage, l.answered, l.refused
 }
 
 func (r *Reader) Running(ctx context.Context, harness, id, dir string) ([]Call, error) {
@@ -282,6 +284,15 @@ func (r *Reader) Answered(harness, id string) (at, model string) {
 		return s.proof.at, s.proof.model
 	}
 	return "", ""
+}
+
+func (r *Reader) Refused(harness, id string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s := r.logs[harness+":"+id]; s != nil {
+		return s.refusal
+	}
+	return ""
 }
 
 func (r *Reader) Usage(harness, id string) Usage {

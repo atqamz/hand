@@ -92,7 +92,7 @@ func (w *watcher) running(ctx context.Context, c luvus.Client, sup state.Supervi
 	if err != nil || ag.Status != "working" {
 		return false
 	}
-	if line, err := supervisorLimit(ctx, w.st, c, sup); err != nil || line != "" {
+	if line, err := w.r.supervisorLimit(ctx, w.st, c, sup); err != nil || line != "" {
 		return false
 	}
 	_, held, err := w.st.SupervisorHold(ctx, sup)

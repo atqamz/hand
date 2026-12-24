@@ -61,18 +61,45 @@ func (w *watcher) liftLimit(ctx context.Context, c luvus.Client, t paneTurn, fro
 		return nil
 	}
 	session := t.session()
-	if session == "" {
+	proofs, ok := w.r.proof(ctx, t.harness, session)
+	if !ok {
 		return nil
 	}
-	if w.proofs == nil {
-		w.proofs = &transcript.Reader{Paths: w.r.transcriptPaths()}
-	}
-	if w.proofs.Refresh(ctx, t.harness, session, w.r.home) != nil {
-		return nil
-	}
-	answered, model := w.proofs.Answered(t.harness, session)
+	answered, model := proofs.Answered(t.harness, session)
 	if at, err := time.Parse(time.RFC3339Nano, answered); err != nil || at.Before(from) {
 		return nil
 	}
-	return w.st.LiftLimit(ctx, t.harness, harness.LimitProvider(t.harness), t.ref, model, from)
+	return w.st.LiftLimit(ctx, t.harness, harness.LimitProvider(t.harness), t.ref, harness.ClaudeFamily(model), from)
+}
+
+func (r *runner) proof(ctx context.Context, name, session string) (*transcript.Reader, bool) {
+	if session == "" {
+		return nil, false
+	}
+	if r.proofs == nil {
+		r.proofs = &transcript.Reader{Paths: r.transcriptPaths()}
+	}
+	return r.proofs, r.proofs.Refresh(ctx, name, session, r.home) == nil
+}
+
+func (r *runner) refusedAfter(ctx context.Context, name, session string, end time.Time) (answeredBy string, refused bool) {
+	proofs, ok := r.proof(ctx, name, session)
+	if !ok {
+		return "", false
+	}
+	at, err := time.Parse(time.RFC3339Nano, proofs.Refused(name, session))
+	if err != nil || !at.After(end) {
+		return "", false
+	}
+	_, answeredBy = proofs.Answered(name, session)
+	return answeredBy, true
+}
+
+func (r *runner) refusedOneModel(ctx context.Context, name, session, line string, end time.Time) bool {
+	limited := state.LimitModel(line)
+	if limited == "" {
+		return false
+	}
+	answeredBy, refused := r.refusedAfter(ctx, name, session, end)
+	return refused && harness.ClaudeFamily(answeredBy) != limited
 }
