@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +21,11 @@ func TestWatchRunsTheNotifyCommandForADecision(t *testing.T) {
 	desktop := fakeNotify(t, fx)
 	log := filepath.Join(t.TempDir(), "notify.log")
 	fakebin.Install(t, fx.h.vars["PATH"], "hand-notify", "notifyenv", map[string]string{"log": log})
-	policy := `{"notify":["hand-notify","--title","a b; $(x)"]}`
+	bin, err := json.Marshal(filepath.Join(fx.h.vars["PATH"], "hand-notify"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := `{"notify":[` + string(bin) + `,"--title","a b; $(x)"]}`
 	if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(policy), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -32,7 +32,7 @@ With no `notify` key set, Hand sends a desktop notification on the host; Windows
 
 ## A custom command
 
-Any command can take the alerts, such as a chat webhook or a push service. Put its argv in `routing.json`. This ntfy example is for Linux and macOS:
+Any command can take the alerts, such as a chat webhook or a push service. Put its argv in `routing.json`. The first item is the program: a name that Hand looks up on `PATH`, or the full path of an executable file (on Windows it starts with a drive letter or `\\`, the extension may be left out, a `.bat` or `.cmd` file is not started, and JSON writes each `\` as `\\`). A relative path with a folder in it, such as `./notify.sh` or `~/bin/notify`, is refused, because the watcher does not run in your folder and no shell expands `~`. This ntfy example is for Linux and macOS:
 
 ```json
 "notify": ["sh", "-c", "exec curl -s -H \"Title: $HAND_NOTIFY_REF\" -H \"Click: ${HAND_NOTIFY_APP_URL}\" --data-raw \"$HAND_NOTIFY_TEXT\" https://ntfy.sh/CHOOSE-A-LONG-RANDOM-TOPIC"]

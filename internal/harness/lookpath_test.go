@@ -46,6 +46,11 @@ func TestLookPathExtPrefersAnExeOverEveryBatchFile(t *testing.T) {
 		{name: "opencode", ext: pathext, batch: filepath.Join(dirs["c"], "opencode.cmd")},
 		{name: "codex", ext: ".COM;.BAT;.CMD", batch: cmd},
 		{name: "gemini", ext: pathext},
+		{name: exe, ext: pathext, want: exe},
+		{name: strings.TrimSuffix(other, ".exe"), ext: pathext, want: other},
+		{name: cmd, ext: pathext, batch: cmd},
+		{name: filepath.Join(dirs["b"], "gemini.exe"), ext: pathext},
+		{name: "b/codex.exe", ext: pathext},
 	} {
 		got, err := lookPathExt(tc.name, path, tc.ext)
 		var be *BatchFileError
@@ -55,7 +60,7 @@ func TestLookPathExtPrefersAnExeOverEveryBatchFile(t *testing.T) {
 				t.Errorf("%s %q = %q, %v; want %q", tc.name, tc.ext, got, err, tc.want)
 			}
 		case tc.batch != "":
-			stem := strings.TrimSuffix(tc.name, filepath.Ext(tc.name))
+			stem := strings.TrimSuffix(filepath.Base(tc.name), filepath.Ext(tc.name))
 			if !errors.As(err, &be) || !errors.Is(err, state.ErrInvalid) || got != "" || be.Path != tc.batch || be.Name != stem {
 				t.Errorf("%s %q = %q, %v; want a batch file error for %s", tc.name, tc.ext, got, err, tc.batch)
 			}
@@ -69,7 +74,11 @@ func TestLookPathExtPrefersAnExeOverEveryBatchFile(t *testing.T) {
 				t.Errorf("%s error %q: npm note present is not %v", tc.name, err, npm)
 			}
 		default:
-			if err == nil || errors.As(err, &be) || !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), tc.name+" not found on PATH") {
+			why := " not found on PATH"
+			if filepath.Base(tc.name) != tc.name {
+				why = " is not an executable file at an absolute path"
+			}
+			if err == nil || errors.As(err, &be) || !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), tc.name+why) {
 				t.Errorf("%s = %q, %v; want not found", tc.name, got, err)
 			}
 		}
