@@ -44,6 +44,7 @@ type checkRun struct {
 	App        map[string]string `json:"app"`
 	Status     string            `json:"status"`
 	Conclusion string            `json:"conclusion"`
+	Started    string            `json:"started_at,omitempty"`
 }
 
 func ranAs(name, app, status, conclusion string) checkRun {
@@ -144,6 +145,13 @@ func (p prFixture) suite(status, conclusion string) {
 func inSuite(suite int, runs ...checkRun) []checkRun {
 	for i := range runs {
 		runs[i].Suite = map[string]int{"id": suite}
+	}
+	return runs
+}
+
+func began(at string, runs ...checkRun) []checkRun {
+	for i := range runs {
+		runs[i].Started = at
 	}
 	return runs
 }
@@ -263,13 +271,17 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 		return with(func(p prFixture) { p.runs(c...) })
 	}
 	android := ran("[Android] Gate", "success")
+	const early, late, latest = "2026-12-01T00:00:00Z", "2026-12-01T01:00:00Z", "2026-12-01T02:00:00Z"
 	green := func(suite int) []checkRun {
-		return inSuite(suite, ran("[CI] Gate", "success"), ran("[Android] Gate", "success"))
+		return inSuite(suite, began(late, ran("[CI] Gate", "success"), ran("[Android] Gate", "success"))...)
 	}
 	red := func(suite int) []checkRun {
-		return inSuite(suite, ran("[CI] Gate", "failure"), ran("[Android] Gate", "success"), ran("Test ${{ matrix.name }}", "cancelled"))
+		return inSuite(suite, began(early, ran("[CI] Gate", "failure"), ran("[Android] Gate", "success"), ran("Test ${{ matrix.name }}", "cancelled"))...)
 	}
-	const early, late = "2026-12-01T00:00:00Z", "2026-12-01T01:00:00Z"
+	running := func(run map[string]any) map[string]any {
+		run["status"] = "in_progress"
+		return run
+	}
 	ended := func(run map[string]any, conclusion string) map[string]any {
 		run["conclusion"] = conclusion
 		return run
@@ -279,6 +291,11 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 			p.runs(slices.Concat(jobs...)...)
 			p.workflows(first, second)
 		})
+	}
+	apart := func(key string, value any) func(prFixture) {
+		older := ended(workflowRun(1, "pull_request", early), "failure")
+		older[key] = value
+		return twoRuns(older, workflowRun(2, "pull_request", late), green(2), inSuite(1, began(early, ran("Unit", "failure"))...), inSuite(2, began(late, ran("Unit", "success"))...))
 	}
 	cases := []struct {
 		name  string
@@ -362,7 +379,26 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 		{name: "newest run red after a green one", setup: twoRuns(workflowRun(1, "pull_request", early), ended(workflowRun(2, "pull_request", late), "failure"), green(1), red(2)), rule: "checks", want: `"[CI] Gate" is failure`},
 		{name: "newest run queued with no job yet", setup: twoRuns(workflowRun(1, "pull_request", early), map[string]any{"id": 2, "workflow_id": 5, "check_suite_id": 2, "event": "pull_request", "head_branch": "topic", "run_started_at": late, "status": "queued"}, green(1)), rule: "checks", want: `"[CI] Gate" is absent`},
 		{name: "older red run of another event", setup: twoRuns(ended(workflowRun(1, "push", early), "failure"), workflowRun(2, "pull_request", late), red(1), green(2)), rule: "checks", want: `"[CI] Gate" is failure`},
+		{name: "older red run of another workflow", setup: apart("workflow_id", 6), rule: "checks", want: `"Unit" is failure`},
+		{name: "older red run of another branch", setup: apart("head_branch", "other"), rule: "checks", want: `"Unit" is failure`},
 		{name: "one job name twice in the newest run", setup: twoRuns(ended(workflowRun(1, "pull_request", early), "cancelled"), workflowRun(2, "pull_request", late), green(2), inSuite(2, ran("[CI] Gate", "failure"))), rule: "checks", want: `"[CI] Gate" is failure`},
+		{name: "older run started again in part under a newer red job", setup: twoRuns(workflowRun(1, "pull_request", latest), ended(workflowRun(2, "pull_request", late), "failure"),
+			green(1), inSuite(1, began(early, ran("Unit", "success"))...), inSuite(2, began(late, ran("Unit", "failure"))...)), rule: "checks", want: `"Unit" is failure`},
+		{name: "newer run without the red job of an older one", setup: twoRuns(ended(workflowRun(1, "workflow_dispatch", early), "failure"), workflowRun(2, "workflow_dispatch", late),
+			green(2), inSuite(1, began(early, ran("Unit", "failure"))...), inSuite(2, began(late, ran("Unit", "skipped"))...)), rule: "checks", want: `"Unit" is failure`},
+		{name: "older run started again while the newer one runs", setup: twoRuns(workflowRun(1, "pull_request", latest), running(workflowRun(2, "pull_request", late)),
+			green(1), inSuite(2, began(late, ranAs("Unit", "github-actions", "in_progress", ""))...)), rule: "checks", want: `"Unit" is still running`},
+		{name: "older run still going between two jobs", setup: twoRuns(running(workflowRun(1, "pull_request", early)), workflowRun(2, "pull_request", late), green(2)), rule: "checks", want: "workflow run is still running"},
+		{name: "running job of an older run beside a later green one", setup: twoRuns(running(workflowRun(1, "pull_request", early)), workflowRun(2, "pull_request", late),
+			green(2), inSuite(1, began(early, ranAs("[CI] Gate", "github-actions", "in_progress", ""))...)), rule: "checks", want: `"[CI] Gate" is still running`},
+		{name: "newest run listed before its check suite", setup: with(func(p prFixture) {
+			other := workflowRun(3, "pull_request", early)
+			other["workflow_id"] = 6
+			old := ended(workflowRun(1, "pull_request", early), "cancelled")
+			p.runs(slices.Concat(green(3), inSuite(1, began(early, ran("Unit", "cancelled"))...))...)
+			p.workflows(old, other)
+			p.json("workflows", map[string]any{"total_count": 3, "workflow_runs": []map[string]any{old, other, workflowRun(2, "pull_request", late)}})
+		}), rule: "checks", want: `"Unit" is cancelled`},
 		{name: "workflow run with no start time", setup: with(func(p prFixture) {
 			p.workflows(workflowRun(1, "pull_request", early), map[string]any{"id": 2, "workflow_id": 5, "check_suite_id": 2})
 		}), rule: "read", want: "no workflow, check suite or start time"},

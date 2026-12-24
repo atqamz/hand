@@ -38,6 +38,7 @@ type PR struct {
 
 type CheckRun struct {
 	Suite      int64
+	Started    time.Time
 	Name       string
 	App        string
 	Status     string
@@ -131,16 +132,17 @@ func list[T any](c client, endpoint, key string) ([]T, error) {
 	return nil, fmt.Errorf("gh api %s: more than %d rows", endpoint, maxPages*pageSize)
 }
 
-func replacedSuites(c client, endpoint string) (map[int64]bool, error) {
-	type run struct {
-		ID       int64     `json:"id"`
-		Workflow int64     `json:"workflow_id"`
-		Suite    int64     `json:"check_suite_id"`
-		Event    string    `json:"event"`
-		Branch   string    `json:"head_branch"`
-		Started  time.Time `json:"run_started_at"`
-	}
-	runs, err := list[run](c, endpoint, "workflow_runs")
+type workflowRun struct {
+	ID       int64     `json:"id"`
+	Workflow int64     `json:"workflow_id"`
+	Suite    int64     `json:"check_suite_id"`
+	Event    string    `json:"event"`
+	Branch   string    `json:"head_branch"`
+	Started  time.Time `json:"run_started_at"`
+}
+
+func replacedSuites(c client, endpoint string) (map[int64]int64, error) {
+	runs, err := list[workflowRun](c, endpoint, "workflow_runs")
 	if err != nil {
 		return nil, err
 	}
@@ -148,23 +150,47 @@ func replacedSuites(c client, endpoint string) (map[int64]bool, error) {
 		id            int64
 		event, branch string
 	}
-	newest := map[workflow]run{}
-	replaced := map[int64]bool{}
+	of := func(r workflowRun) workflow { return workflow{r.Workflow, r.Event, r.Branch} }
+	newest := map[workflow]workflowRun{}
 	for _, r := range runs {
 		if r.Workflow == 0 || r.Suite == 0 || r.Started.IsZero() {
 			return nil, errors.New("gh api: a workflow run with no workflow, check suite or start time in the answer")
 		}
-		key := workflow{r.Workflow, r.Event, r.Branch}
-		last, seen := newest[key]
-		if seen {
-			if r.Started.Before(last.Started) || r.Started.Equal(last.Started) && r.ID < last.ID {
-				r, last = last, r
-			}
-			replaced[last.Suite] = true
+		last, seen := newest[of(r)]
+		if !seen || r.Started.After(last.Started) || r.Started.Equal(last.Started) && r.ID > last.ID {
+			newest[of(r)] = r
 		}
-		newest[key] = r
+	}
+	replaced := map[int64]int64{}
+	for _, r := range runs {
+		if by := newest[of(r)].Suite; by != r.Suite {
+			replaced[r.Suite] = by
+		}
 	}
 	return replaced, nil
+}
+
+func dropReplaced(pr *PR, replaced map[int64]int64) {
+	for old, by := range replaced {
+		if !slices.ContainsFunc(pr.Suites, func(s CheckSuite) bool { return s.ID == by }) {
+			delete(replaced, old)
+		}
+	}
+	all := slices.Clone(pr.Runs)
+	pr.Runs = slices.DeleteFunc(pr.Runs, func(r CheckRun) bool {
+		by := replaced[r.Suite]
+		if by == 0 || r.Status != "completed" {
+			return false
+		}
+		switch r.Conclusion {
+		case "success", "skipped", "neutral", "cancelled":
+			return true
+		}
+		return !r.Started.IsZero() && slices.ContainsFunc(all, func(n CheckRun) bool {
+			return n.Suite == by && n.Name == r.Name && n.Conclusion != "skipped" && n.Started.After(r.Started)
+		})
+	})
+	pr.Suites = slices.DeleteFunc(pr.Suites, func(s CheckSuite) bool { return replaced[s.ID] != 0 && s.Status == "completed" })
 }
 
 func ReadPR(ctx context.Context, ref Ref, path string) (PR, error) {
@@ -188,7 +214,7 @@ func ReadPR(ctx context.Context, ref Ref, path string) (PR, error) {
 	}
 	pr := PR{Head: first.Head.SHA, Branch: first.Head.Ref, Base: first.Base.Ref, DefaultBranch: first.Base.Repo.DefaultBranch, Author: first.User.Login, Open: first.State == "open", Draft: first.Draft}
 	commit := "repos/" + ref.Repo + "/commits/" + pr.Head
-	var replaced map[int64]bool
+	var replaced map[int64]int64
 	reads := []func() error{
 		func() error {
 			files, err := list[struct {
@@ -229,16 +255,17 @@ func ReadPR(ctx context.Context, ref Ref, path string) (PR, error) {
 				Suite struct {
 					ID int64 `json:"id"`
 				} `json:"check_suite"`
-				Name       string `json:"name"`
-				App        app    `json:"app"`
-				Status     string `json:"status"`
-				Conclusion string `json:"conclusion"`
+				Started    time.Time `json:"started_at"`
+				Name       string    `json:"name"`
+				App        app       `json:"app"`
+				Status     string    `json:"status"`
+				Conclusion string    `json:"conclusion"`
 			}](c, commit+"/check-runs", "check_runs")
 			if err != nil {
 				return err
 			}
 			for _, r := range runs {
-				pr.Runs = append(pr.Runs, CheckRun{Suite: r.Suite.ID, Name: r.Name, App: r.App.Slug, Status: r.Status, Conclusion: r.Conclusion})
+				pr.Runs = append(pr.Runs, CheckRun{Suite: r.Suite.ID, Started: r.Started, Name: r.Name, App: r.App.Slug, Status: r.Status, Conclusion: r.Conclusion})
 			}
 			return nil
 		},
@@ -309,7 +336,6 @@ func ReadPR(ctx context.Context, ref Ref, path string) (PR, error) {
 	if last.Head.SHA != pr.Head || last.Base.Ref != pr.Base || last.State != first.State || last.Draft != first.Draft {
 		return PR{}, errors.New("the pull request changed while it was read; run the check again")
 	}
-	pr.Runs = slices.DeleteFunc(pr.Runs, func(r CheckRun) bool { return replaced[r.Suite] })
-	pr.Suites = slices.DeleteFunc(pr.Suites, func(s CheckSuite) bool { return replaced[s.ID] })
+	dropReplaced(&pr, replaced)
 	return pr, nil
 }
