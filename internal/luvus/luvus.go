@@ -142,11 +142,20 @@ func (c Client) CallID(ctx context.Context, method string, params, out any) (str
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
+	stop := context.AfterFunc(ctx, func() {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			_ = conn.Close()
+		}
+	})
+	defer stop()
 	if _, err := conn.Write(append(req, '\n')); err != nil {
 		return id, err
 	}
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
 	if err != nil && len(bytes.TrimSpace(line)) == 0 {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			err = ctx.Err()
+		}
 		return id, fmt.Errorf("luvus %s: no reply: %w", method, err)
 	}
 	var resp struct {

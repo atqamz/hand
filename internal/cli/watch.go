@@ -113,6 +113,8 @@ type watcher struct {
 	modelsSaid     map[string]string
 	sessionNote    atomic.Value
 	saying         sync.Mutex
+	alerting       sync.Mutex
+	bookmark       unreadBookmark
 
 	clickCtx  context.Context
 	clicks    atomic.Int32
@@ -196,6 +198,11 @@ func cmdWatch(r *runner, args []string) error {
 	if w.eventSeq, err = st.LastEventSeq(ctx); err != nil {
 		return err
 	}
+	w.pending.Add(1)
+	go func() {
+		defer w.pending.Done()
+		w.alertAlong(clickCtx)
+	}()
 	for ctx.Err() == nil {
 		err := w.session(ctx)
 		if errors.Is(err, luvus.ErrIncompatible) {
@@ -229,7 +236,7 @@ func (r *runner) writePID(path string) func() {
 }
 
 func (w *watcher) session(ctx context.Context) error {
-	if err := w.r.stillHome(); err != nil {
+	if err := w.stillHome(ctx); err != nil {
 		return err
 	}
 	sctx, cancel := context.WithCancel(ctx)
@@ -393,7 +400,7 @@ var eventHandled = func(string) {}
 func (w *watcher) handle(ctx context.Context, c luvus.Client, caps luvus.Capabilities, ev luvus.Event) error {
 	switch ev.Event {
 	case "pane.agent_status_changed":
-		if err := w.r.stillHome(); err != nil {
+		if err := w.stillHome(ctx); err != nil {
 			return err
 		}
 		return w.agentStatus(ctx, c, caps, ev.Data)
@@ -519,7 +526,7 @@ func (l *exitLog) codeOf(id string) (int, bool) {
 }
 
 func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capabilities) error {
-	if err := w.r.stillHome(); err != nil {
+	if err := w.stillHome(ctx); err != nil {
 		return err
 	}
 	w.r.exits.budget()
@@ -555,6 +562,8 @@ func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capa
 }
 
 func (w *watcher) alertEvents(ctx context.Context) error {
+	w.alerting.Lock()
+	defer w.alerting.Unlock()
 	for {
 		events, err := w.st.AlertEventsAfterCursor(ctx, wakeBatch)
 		if err != nil {

@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -172,7 +173,7 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 			t.Cleanup(func() {
 				if t.Failed() {
 					out, code := stop()
-					t.Logf("alerts %v after %d tries, watch exit %d, output:\n%s\nstderr:\n%s", rows(), len(fx.rt.srv.Calls("events.subscribe")), code, out, fx.watchStderr)
+					t.Logf("alerts %v after %d uhp.capabilities and %d events.subscribe calls, watch exit %d, output:\n%s\nstderr:\n%s", rows(), len(fx.rt.srv.Calls("uhp.capabilities")), len(fx.rt.srv.Calls("events.subscribe")), code, out, fx.watchStderr)
 				}
 			})
 			tc.run(t, luvusAway{fx: fx, away: away, tries: tries, leave: leave, mute: hang, back: back, rows: rows})
@@ -199,6 +200,60 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 			if n := said; n != max(tc.said, 1) {
 				t.Errorf("the error was written %d times, want %d:\n%.600s", n, max(tc.said, 1), out)
 			}
+		})
+	}
+}
+
+func TestWatchAlertsWhileACallHangs(t *testing.T) {
+	old := *cli.Reconnect
+	*cli.Reconnect = 10 * time.Millisecond
+	t.Cleanup(func() { *cli.Reconnect = old })
+	for _, c := range []struct {
+		name, method string
+		first        bool
+	}{
+		{"the first try after the start", "events.subscribe", true},
+		{"a terminal check", "terminal.backend.validate", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			setWait(t, cli.LuvusTimeout, time.Hour)
+			fx := newAttemptFixture(t)
+			fx.start()
+			fakeNotify(t, fx)
+			next := fx.rt.validate
+			if c.first {
+				next = func(json.RawMessage) (any, error) {
+					return map[string]any{"type": "subscription_started", "replayed": 0}, nil
+				}
+			}
+			var mute, muted atomic.Bool
+			release := make(chan struct{})
+			fx.rt.srv.Handle(c.method, func(p json.RawMessage) (any, error) {
+				if mute.Load() {
+					muted.Store(true)
+					<-release
+				}
+				return next(p)
+			})
+			mute.Store(c.first)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				fx.h.runCtx(ctx, "watch", "--every", "20ms")
+			}()
+			t.Cleanup(func() {
+				cancel()
+				<-done
+			})
+			t.Cleanup(func() { close(release) })
+			if !c.first {
+				eventually(t, func() bool { return fx.rt.srv.Subscribers() == 1 })
+				mute.Store(true)
+			}
+			eventually(t, muted.Load)
+			fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
+			eventually(t, func() bool { return len(alertRows(t, fx)) == 1 })
 		})
 	}
 }

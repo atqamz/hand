@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -176,5 +177,74 @@ func TestWatchDoesNotRecreateAHomeThatMovesDuringAWrite(t *testing.T) {
 				t.Fatalf("the watcher recreated the old home: %v", err)
 			}
 		})
+	}
+}
+
+func TestWatchEndsForAMovedHomeButNotForAnUnreadableBookmark(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	fakeNotify(t, fx)
+	fx.watchExited = make(chan struct{})
+	var checks atomic.Int64
+	fx.rt.srv.Handle("terminal.backend.validate", func(p json.RawMessage) (any, error) {
+		checks.Add(1)
+		return fx.rt.validate(p)
+	})
+	stop := startWatch(t, fx, "--every", "20ms")
+	root := fx.h.vars["SECONDHAND_HOME"]
+	entries, err := os.ReadDir(filepath.Join(root, "index"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("index = %v, %v", entries, err)
+	}
+	path := filepath.Join(root, "index", entries[0].Name())
+	kept, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replace := func(b []byte) {
+		t.Helper()
+		next := filepath.Join(root, "bookmark.next")
+		if err := os.WriteFile(next, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, func() bool { return os.Rename(next, path) == nil })
+	}
+	passes := func() {
+		t.Helper()
+		want := checks.Load() + 3
+		eventually(t, func() bool { return checks.Load() >= want })
+	}
+	told := func() (n int) {
+		for _, a := range alertRows(t, fx) {
+			if a.Kind == "supervisor.blocked" && strings.Contains(a.Text, "home moved") {
+				n++
+			}
+		}
+		return n
+	}
+	for outage := 1; outage <= 2; outage++ {
+		replace(nil)
+		passes()
+		if n := told(); n != outage-1 {
+			t.Fatalf("outage %d: %d alerts before five minutes", outage, n)
+		}
+		fx.h.advance(6 * time.Minute)
+		eventually(t, func() bool { return told() == outage })
+		fx.h.advance(2 * time.Hour)
+		passes()
+		replace(kept)
+		passes()
+		if n := told(); n != outage {
+			t.Fatalf("outage %d: %d alerts", outage, n)
+		}
+	}
+	replace([]byte(t.TempDir() + "\n"))
+	select {
+	case <-fx.watchExited:
+	case <-time.After(30 * time.Second):
+		t.Fatal("watch still runs for a home whose bookmark names another folder")
+	}
+	if _, code := stop(); code != 3 || !strings.Contains(fx.watchStderr, "restart hand watch") {
+		t.Fatalf("watch exit = %d, stderr:\n%s", code, fx.watchStderr)
 	}
 }

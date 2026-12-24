@@ -190,17 +190,43 @@ func TestScrubDropsAgentAndPaneVariables(t *testing.T) {
 }
 
 func TestCallGivesUpOnASilentServer(t *testing.T) {
-	srv := fakeuhp.Start(t, sock(t))
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	srv.Handle("hang", func(json.RawMessage) (any, error) {
-		<-release
-		return nil, nil
-	})
-	start := time.Now()
-	err := luvus.Client{Socket: srv.Socket, Timeout: 200 * time.Millisecond}.Call(context.Background(), "hang", nil, nil)
-	if err == nil || time.Since(start) > 2*time.Second {
-		t.Fatalf("call = %v after %s", err, time.Since(start))
+	for _, c := range []struct {
+		name    string
+		timeout time.Duration
+		cancel  bool
+		want    error
+	}{
+		{"the time is up", 200 * time.Millisecond, false, os.ErrDeadlineExceeded},
+		{"the context is cancelled", time.Hour, true, context.Canceled},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := fakeuhp.Start(t, sock(t))
+			reached, release := make(chan struct{}), make(chan struct{})
+			t.Cleanup(func() { close(release) })
+			srv.Handle("hang", func(json.RawMessage) (any, error) {
+				close(reached)
+				<-release
+				return nil, nil
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				done <- luvus.Client{Socket: srv.Socket, Timeout: c.timeout}.Call(ctx, "hang", nil, nil)
+			}()
+			<-reached
+			if c.cancel {
+				cancel()
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, c.want) {
+					t.Fatalf("call = %v, want %v", err, c.want)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the call still waits")
+			}
+		})
 	}
 }
 

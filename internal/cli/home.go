@@ -187,10 +187,10 @@ var errHomeMoved = errors.New("this fleet's home moved or was copied")
 func (r *runner) stillHome() error {
 	vanished := func() error {
 		_, err := os.Stat(r.dbPath())
-		if err == nil {
-			return nil
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return fmt.Errorf("%w: %w: %w", state.ErrConflict, errHomeMoved, err)
 		}
-		return fmt.Errorf("%w: %w: %w", state.ErrConflict, errHomeMoved, err)
+		return err
 	}
 	if err := vanished(); err != nil {
 		return err
@@ -199,7 +199,10 @@ func (r *runner) stillHome() error {
 		if verr := vanished(); verr != nil {
 			return verr
 		}
-		return fmt.Errorf("%w: %w", errHomeMoved, err)
+		if errors.Is(err, state.ErrConflict) {
+			return fmt.Errorf("%w: %w", errHomeMoved, err)
+		}
+		return err
 	}
 	return nil
 }
