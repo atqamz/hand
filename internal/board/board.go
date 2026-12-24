@@ -250,8 +250,6 @@ func markAuthed(w http.ResponseWriter) {
 	}
 }
 
-var other = regexp.MustCompile(`(?i)^other\b`)
-
 type option struct {
 	Key, Label, Note, Value  string
 	Recommended, Other, Long bool
@@ -268,7 +266,7 @@ func options(body string) []option {
 		}
 		seen[found.Key] = true
 		o := option{Key: found.Key, Label: found.Label, Note: found.Note, Value: found.Value(), Recommended: found.Recommended,
-			Other: other.MatchString(found.Label), Long: utf8.RuneCountInString(found.Label) > 90}
+			Other: found.Other(), Long: utf8.RuneCountInString(found.Label) > 90}
 		if next := found.Line + 1; next < len(lines) {
 			if p, ok := markdown.PictureLine(lines[next]); ok {
 				o.Picture = &p

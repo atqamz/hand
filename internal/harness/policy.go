@@ -18,6 +18,7 @@ import (
 	"github.com/atqamz/hand/internal/inbox"
 	"github.com/atqamz/hand/internal/lazy"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/toon"
 )
 
 const PolicyFile = "routing.json"
@@ -221,9 +222,10 @@ func (r *Retention) UnmarshalJSON(b []byte) error {
 
 func LoadPolicy(home string) (Policy, error) {
 	path := filepath.Join(home, PolicyFile)
+	init := "`hand init " + toon.ShellWord(home) + "`"
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Policy{}, fmt.Errorf("%w: no routing policy at %s; run `hand init` to write a starter (%w)", state.ErrInvalid, path, fs.ErrNotExist)
+		return Policy{}, fmt.Errorf("%w: no routing policy at %s; run %s to write a starter (%w)", state.ErrInvalid, path, init, fs.ErrNotExist)
 	}
 	if err != nil {
 		return Policy{}, err
@@ -233,7 +235,11 @@ func LoadPolicy(home string) (Policy, error) {
 	p.Supervisor.AnswerWithin = Span(DefaultAnswerWithin)
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
+	if err := dec.Decode(&p); errors.Is(err, io.EOF) {
+		return Policy{}, fmt.Errorf("%w: %s is empty; delete it and run %s to write a new one", state.ErrInvalid, path, init)
+	} else if errors.Is(err, io.ErrUnexpectedEOF) {
+		return Policy{}, fmt.Errorf("%w: %s is cut short: its JSON stops in the middle; finish it, or delete it and run %s to write a new one", state.ErrInvalid, path, init)
+	} else if err != nil {
 		return Policy{}, fmt.Errorf("%w: %s: %v", state.ErrInvalid, path, err)
 	}
 	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {

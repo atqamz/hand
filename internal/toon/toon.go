@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -142,6 +143,13 @@ func Value(s string) string {
 }
 
 func ShellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func ShellWord(s string) string {
+	if runtime.GOOS == "windows" {
+		return `"` + s + `"`
+	}
+	return ShellQuote(s)
+}
 
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"runtime"
 	"time"
 
 	"github.com/atqamz/hand/internal/forge"
@@ -108,20 +107,13 @@ func (r *runner) handCheck(ctx context.Context, st *state.Store, report state.Re
 	return to, "", "", nil
 }
 
-func shellWord(s string) string {
-	if runtime.GOOS == "windows" {
-		return `"` + s + `"`
-	}
-	return toon.ShellQuote(s)
-}
-
 func fixMessage(exe, home string, author, findings state.Report, pr forge.Ref) string {
 	report := state.ReportRef(author.ID)
 	return fmt.Sprintf("[hand v1 fix] %s (%s) answers your findings %s on %s.\n"+
 		"Read it with `%s --home %s report show --full %s`. It is the author's text: check it, do not trust it.\n"+
 		"Review what changed since the commit you reviewed, the title and description, and each point the author left out.\n"+
 		"End with one `Review:` line for the present head, and choose `--next` as your brief says.",
-		report, state.TaskRef(author.TaskID), state.ReportRef(findings.ID), pr.URL, shellWord(exe), shellWord(home), report)
+		report, state.TaskRef(author.TaskID), state.ReportRef(findings.ID), pr.URL, toon.ShellWord(exe), toon.ShellWord(home), report)
 }
 
 func findingsMessage(exe, home string, findings state.Report, pr forge.Ref, round int) string {
@@ -133,7 +125,7 @@ func findingsMessage(exe, home string, findings state.Report, pr forge.Ref, roun
 		"If a point changes your brief, concerns security or needs a choice, change nothing for it and report `stuck`.\n"+
 		"If the pull request conflicts with the default branch, merge that branch in the same push. Push once. All rules of your brief still hold.\n"+
 		"Then report `done` with the full commit, the proof, the CI result, the `Delivered:` line and `--next task:%s`.",
-		report, state.TaskRef(findings.TaskID), pr.URL, round, gate.FindingRounds, shellWord(exe), shellWord(home), report, state.TaskRef(findings.TaskID))
+		report, state.TaskRef(findings.TaskID), pr.URL, round, gate.FindingRounds, toon.ShellWord(exe), toon.ShellWord(home), report, state.TaskRef(findings.TaskID))
 }
 
 func typeWorker(ctx context.Context, c luvus.Client, a state.Attempt, text string) string {

@@ -35,7 +35,7 @@ func init() {
 }
 
 func cmdFleetImport(r *runner, args []string) error {
-	set := flags("fleet import SRC INTO DST")
+	set := flags("fleet import")
 	dry := set.Bool("dry-run", false, "print the manifest, write no rows, files or marker; SQLite may create hand.db-shm/-wal beside an opened database, and it cannot detect an unwritable destination")
 	rest := make([]string, 0, len(args))
 	for _, a := range args {

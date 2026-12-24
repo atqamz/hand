@@ -2,7 +2,7 @@
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/atqamz/hand)
 
-Hand is a personal supervisor layer for agents. You talk to one supervisor agent. It captures every request as a task, starts Claude Code, Codex, opencode, Antigravity, GitHub Copilot or oh-my-pi workers in isolated git worktrees through [Luvus](https://github.com/RizRiyz/luvus), waits for them with zero tokens, reads their reports, and asks you only through decisions. Each fleet is a folder with its own SQLite state, and one `hand board` shows every fleet.
+Hand is a personal supervisor layer for agents. You talk to one supervisor agent. It captures every request as a task, starts Claude Code, Codex, opencode, Antigravity, GitHub Copilot, oh-my-pi or Command Code workers in isolated git worktrees through [Luvus](https://github.com/RizRiyz/luvus), waits for them with zero tokens, reads their reports, and asks you only through decisions. Each fleet is a folder with its own SQLite state, and one `hand board` shows every fleet.
 
 ![The Hand window, light theme. The Board screen lists what waits on the operator as tickets: a failed attempt, a decision and two reports, with the failed attempt open below. On the right, the chat with the supervisor: a status request, its reply and a message field.](docs/images/desktop/02-panes.png)
 
@@ -85,7 +85,7 @@ One autostart is enough: run `hand board` once at login, and the board starts ev
 
 ## If something does not work
 
-Run `hand doctor` in the fleet folder. It checks Hand, git, the harnesses and whether each is signed in, Luvus, the fleet, each project's git settings, the board, the Companion address and the watcher, and prints a fix for each problem. It repairs nothing and spends no tokens, so paste its output into a bug report. The board finds `claude` and the other harnesses on the `PATH` it started with, which can differ from your shell's: restart the board after you install one with `hand board stop` and `hand board`, or restart its unit (a systemd unit keeps the `PATH` from when you ran `hand unit board`, see [Linux](docs/autostart.md#linux)).
+Run `hand doctor` in the fleet folder. It checks Hand, git, the harnesses, whether Claude, Codex and `gh` are signed in, Luvus, the fleet, each project's git settings, the board, the Companion address and the watcher, and prints a fix for each problem. It repairs nothing and spends no tokens, so paste its output into a bug report. The board finds `claude` and the other harnesses on the `PATH` it started with, which can differ from your shell's: restart the board after you install one with `hand board stop` and `hand board`, or restart its unit (a systemd unit keeps the `PATH` from when you ran `hand unit board`, see [Linux](docs/autostart.md#linux)).
 
 Report a problem with the [bug form](https://github.com/atqamz/hand/issues/new?template=bug.yml), and a vulnerability as [`SECURITY.md`](SECURITY.md) says.
 
@@ -132,7 +132,7 @@ go vet ./...
 go test -race ./...
 ```
 
-The tests set `SECONDHAND_HOME` to a temporary folder and never touch the real one. CI runs the full suite with `-race` on Linux only, because the race detector slows the SQLite driver 5 to 14 times. macOS and Windows run the full suite with plain `go test`. All three operating systems run the `TestLive` tests with `-race`. A pull request runs the `[Windows] Test` and `[Windows] Test CLI` jobs only when it changes a system-specific file, and the macOS jobs only when it changes macOS code ([`docs/platforms.md`](docs/platforms.md)). Every run of `main` runs the test jobs of both systems, and a newer push ends `[MacOS] Test` and the Companion macOS Build and Window jobs of an older one.
+The tests set `SECONDHAND_HOME` to a temporary folder and never touch the real one. On Linux and macOS they need `jq` on `PATH`. CI runs the full suite with `-race` on Linux only, because the race detector slows the SQLite driver 5 to 14 times. macOS and Windows run the full suite with plain `go test`. All three operating systems run the `TestLive` tests with `-race`. A pull request runs the `[Windows] Test` and `[Windows] Test CLI` jobs only when it changes a system-specific file, and the macOS jobs only when it changes macOS code ([`docs/platforms.md`](docs/platforms.md)). Every run of `main` runs the test jobs of both systems, and a newer push ends `[MacOS] Test` and the Companion macOS Build and Window jobs of an older one.
 
 On Windows, `.gitattributes` keeps text files LF whatever `core.autocrlf` says, and a short `TEMP` (for example `D:\ht`) keeps paths short. A few tests need `sleep` on `PATH` (Git for Windows' `usr\bin`) or the privilege to create symlinks (Developer Mode), and fail without them. Without a C compiler, `go test -race` cannot run.
 

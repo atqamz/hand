@@ -162,3 +162,5 @@ func SkillsHooks(env Env, home, generation string, st *state.Store) (func(contex
 func CleanHooks(env Env, home, generation string, st *state.Store) (func(context.Context, ...string) (string, error), func(context.Context, int64) ([]string, error)) {
 	return control(env, home, generation), worktreeDirty(st)
 }
+
+var Arguments = arguments

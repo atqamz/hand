@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/toon"
 )
 
 func writePolicy(t *testing.T, body string) string {
@@ -47,7 +48,15 @@ func TestLoadPolicyRejectsBadFiles(t *testing.T) {
 			t.Fatalf("policy %q err = %v", body, err)
 		}
 	}
-	if _, err := LoadPolicy(t.TempDir()); !errors.Is(err, state.ErrInvalid) || !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "hand init") {
+	for body, want := range map[string]string{"": " is empty; delete it and run ", " \n": " is empty; delete it and run ", `{"notify":["x`: " is cut short: its JSON stops in the middle; finish it, or delete it and run "} {
+		home := writePolicy(t, body)
+		want += "`hand init " + toon.ShellWord(home) + "`"
+		if _, err := LoadPolicy(home); !errors.Is(err, state.ErrInvalid) || !strings.Contains(err.Error(), filepath.Join(home, PolicyFile)+want) {
+			t.Fatalf("policy %q err = %v, want %q", body, err, want)
+		}
+	}
+	home := t.TempDir()
+	if _, err := LoadPolicy(home); !errors.Is(err, state.ErrInvalid) || !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "`hand init "+toon.ShellWord(home)+"`") {
 		t.Fatalf("missing policy err = %v", err)
 	}
 }

@@ -24,6 +24,8 @@ func (r *runner) approval(ctx context.Context, st *state.Store, rawURL, approve,
 		return state.PRApproval{}, fmt.Errorf("%w: the question has no option %s to approve with", state.ErrInvalid, approve)
 	case !one:
 		return state.PRApproval{}, fmt.Errorf("%w: more than one line of the question is numbered %s; number only the choices, each once", state.ErrInvalid, approve)
+	case o.Other():
+		return state.PRApproval{}, fmt.Errorf("%w: option %s starts with `Other`, which the Board, Desktop and the phone answer only with a note, and a note approves no merge; give it another label", state.ErrInvalid, approve)
 	}
 	ref, err := forge.Parse(rawURL)
 	if err != nil {
