@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -354,15 +355,12 @@ func (r *runner) taskUsage(ctx context.Context, st *state.Store, taskID int64) (
 			stored[row.ID] = true
 		}
 	}
-	attempts, err := st.AllAttempts(ctx)
+	attempts, err := st.Attempts(ctx, taskID, math.MaxInt32)
 	if err != nil {
 		return state.Usage{}, false, 0
 	}
 	unknown := 0
 	for _, a := range attempts {
-		if a.TaskID != taskID {
-			continue
-		}
 		if a.Live() {
 			if lu := r.attemptUsage(ctx, a); lu.Known() {
 				u.Input += lu.Input
