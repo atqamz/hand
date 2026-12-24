@@ -36,16 +36,20 @@ func docPath(p string) bool {
 	return true
 }
 
-func Segments(text string) []Segment {
+func Segments(text string) []Segment { return segments(text, false) }
+
+func Typed(text string) []Segment { return segments(text, true) }
+
+func segments(text string, typed bool) []Segment {
 	var out []Segment
 	var words []string
 	var run []Picture
 	total, fenced := 0, false
 	flushWords := func() {
-		for len(words) > 0 && strings.TrimSpace(words[0]) == "" {
+		for !typed && len(words) > 0 && strings.TrimSpace(words[0]) == "" {
 			words = words[1:]
 		}
-		for len(words) > 0 && strings.TrimSpace(words[len(words)-1]) == "" {
+		for !typed && len(words) > 0 && strings.TrimSpace(words[len(words)-1]) == "" {
 			words = words[:len(words)-1]
 		}
 		if len(words) > 0 {
@@ -73,11 +77,13 @@ func Segments(text string) []Segment {
 				run = append(run, p)
 				continue
 			}
-			caption := strings.TrimSpace(m[1])
-			if caption == "" {
-				caption = m[2]
+			if !typed {
+				caption := strings.TrimSpace(m[1])
+				if caption == "" {
+					caption = m[2]
+				}
+				line = "[" + caption + "](" + m[2] + ")"
 			}
-			line = "[" + caption + "](" + m[2] + ")"
 		}
 		flushRun()
 		words = append(words, line)

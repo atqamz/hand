@@ -858,7 +858,7 @@ var briefMax = 24 * kit.Meta.Size
 func (a *App) briefBox(c *ui.Context, p palette, text string) {
 	ui.Scroll(c).MaxHeight(briefMax).Padding(kit.Space10, kit.Space12).
 		Border(1, p.line).Radius(kit.RadiusLG).Background(p.card).
-		Focusable().Label("The brief").Children(func() {
+		Focusable().Selectable().Label("The brief").Children(func() {
 		a.markdown(c, shownText(text))
 	})
 }

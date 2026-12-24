@@ -346,11 +346,12 @@ func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) 
 			}
 		})
 		alertCell(c, 3).Children(func() {
-			if len(a.literal(r.Text)) == 0 {
-				ui.Text(c, r.Text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(r.Text)
+			text := shownText(r.Text)
+			if len(a.literal(text)) == 0 {
+				ui.Text(c, text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(text)
 				return
 			}
-			a.plain(c, r.Text).FontSize(kit.Body.Size).Padding(kit.Space4, 0).Grow(1).MinWidth(0)
+			a.plain(c, text).FontSize(kit.Body.Size).Padding(kit.Space4, 0).Grow(1).MinWidth(0)
 		})
 		alertCell(c, 4).Children(func() {
 			switch {

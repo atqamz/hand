@@ -103,7 +103,8 @@ func LinkedRuns(c *ui.Context, k Colors, text string, links []TextLink, pending 
 			}
 			ui.RichText(c, inner...)
 		})
-		if link.Clicked() {
+		entered := link.Shortcut(0, ui.KeyEnter)
+		if link.Clicked() || entered {
 			follow(l.Dest)
 		}
 		at = l.To

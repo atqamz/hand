@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"image/color"
+	"slices"
 	"strings"
 	"testing"
 
@@ -208,5 +209,104 @@ func TestEveryWrittenTextDrawsItsPictures(t *testing.T) {
 				t.Errorf("no picture: %q", tt.Texts())
 			}
 		})
+	}
+}
+
+func TestNoTextDrawsADirectionCharacter(t *testing.T) {
+	for _, place := range onePlaces {
+		for name, text := range map[string]string{
+			"with a link":    "Log in at \u202e" + oneWeb + "\u202c to retry",
+			"without a link": "Log in \u202enow\u202c to retry",
+		} {
+			t.Run(place.name+" "+name, func(t *testing.T) {
+				_, tt := place.open(t, oneFixture(t), text)
+				settleOne(tt)
+				all := strings.Join(tt.Texts(), "\n")
+				if strings.ContainsAny(all, "\u202e\u202c") || !strings.Contains(all, "U+202E") {
+					t.Errorf("drew %q", tt.Texts())
+				}
+			})
+		}
+	}
+}
+
+func TestYourMessageShowsAsTyped(t *testing.T) {
+	seven := strings.Repeat("![a]("+onePicture+")\n", 6) + "![7](reports/t1/two.png)"
+	for _, name := range []string{"own message", "opened own entry", "answered note"} {
+		i := slices.IndexFunc(onePlaces, func(p onePlace) bool { return p.name == name })
+		for _, row := range []struct{ typed, shown string }{
+			{"![x](https://example.com/y.png)", "![x](https://example.com/y.png)"},
+			{"![shot](/tmp/y.png)", "![shot](/tmp/y.png)"},
+			{seven, "![7](reports/t1/two.png)"},
+			{"\n\n  two blanks\n\n\nnext\n\n", "\n\n  two blanks\n\n\nnext\n\n"},
+			{"\n\n  see " + oneWeb + "\n\n", "\n\n  see "},
+			{"![a](" + onePicture + ")\n\nafter the blank", "\nafter the blank"},
+		} {
+			if name == "answered note" && strings.HasPrefix(row.typed, "\n") {
+				continue
+			}
+			t.Run(name+" "+row.typed, func(t *testing.T) {
+				_, tt := onePlaces[i].open(t, oneFixture(t), row.typed)
+				settleOne(tt)
+				if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, row.shown) }) {
+					t.Errorf("drew %q, want %q", tt.Texts(), row.shown)
+				}
+			})
+		}
+	}
+}
+
+func TestTheKeyboardOpensALinkInATableCell(t *testing.T) {
+	i := slices.IndexFunc(onePlaces, func(p onePlace) bool { return p.name == "table cell" })
+	for name, key := range map[string]ui.Key{"Enter": ui.KeyEnter, "Space": ui.KeySpace} {
+		t.Run(name, func(t *testing.T) {
+			for tabs := 1; tabs <= 8; tabs++ {
+				_, tt := onePlaces[i].open(t, oneFixture(t), oneText)
+				settleOne(tt)
+				for range tabs {
+					tt.Key(0, ui.KeyTab)
+					settleOne(tt)
+				}
+				tt.Key(0, key)
+				settleOne(tt)
+				if got := tt.OpenedURLs(); len(got) == 1 && got[0] == oneWeb {
+					return
+				}
+			}
+			t.Errorf("no Tab stop whose %s opens the link", name)
+		})
+	}
+}
+
+func TestTheBriefCanBeSelectedAndCopied(t *testing.T) {
+	const brief = "alpha beta gamma"
+	i := slices.IndexFunc(onePlaces, func(p onePlace) bool { return p.name == "brief" })
+	_, tt := onePlaces[i].open(t, oneFixture(t), brief)
+	settleOne(tt)
+	r, ok := tt.Find(brief)
+	if !ok {
+		t.Fatalf("no brief: %q", tt.Texts())
+	}
+	tt.Press(r.X+1, r.Y+2)
+	tt.Move(r.X+r.W-1, r.Y+r.H-2)
+	tt.Release(r.X+r.W-1, r.Y+r.H-2)
+	tt.Key(ui.Cmd, ui.KeyC)
+	if got := tt.Clipboard(); got != brief {
+		t.Errorf("clipboard = %q, want %q", got, brief)
+	}
+}
+
+func TestASkillSourceAddressIsALink(t *testing.T) {
+	const source = "https://github.com/example/notes.git"
+	f := scopes(goldenFixture(t), "fleet/")
+	f.skills.Scopes[0].Skills = append(f.skills.Scopes[0].Skills, desktop.Skill{Name: "notes", Source: source, Ref: "v1", State: "current"})
+	_, tt := skillsApp(t, f)
+	tt.SetSize(windowWidth, 1400)
+	if _, ok := tt.Find(source); !ok {
+		t.Fatalf("the source is not a link: %q", tt.Texts())
+	}
+	click(t, tt, source)
+	if got := tt.OpenedURLs(); len(got) != 1 || got[0] != source {
+		t.Errorf("the source opened %q", got)
 	}
 }
