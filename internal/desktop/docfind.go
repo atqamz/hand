@@ -465,7 +465,7 @@ func (a *App) pullFollow() {
 	f.busy = true
 	held := len(st.window.Lines) > 0
 	from := max(1, st.window.From+len(st.window.Lines)-1)
-	gen, op, model, fleet, rel := f.gen, a.docOp, a.Model, a.Fleet.ID, a.Ref
+	gen, op, model, fleet, rel, seen := f.gen, a.docOp, a.Model, a.Fleet.ID, a.Ref, st.seen
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.offload(func() func() {
 		nw, err := model.DocWindow(ctx, fleet, rel, from)
@@ -486,6 +486,9 @@ func (a *App) pullFollow() {
 				f.note, f.bad = "", false
 				if !a.mergeFollow(nw) {
 					a.stopFollow(followReset, true)
+				} else if seen.At != "" {
+					st.doc.At, st.doc.Size = seen.At, seen.Size
+					st.changed, st.changedSaid = false, false
 				}
 			}
 		}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -82,6 +83,11 @@ type docState struct {
 	lineSaid    string
 	focusFind   bool
 	navGen      int
+
+	checking    bool
+	seen        Doc
+	changed     bool
+	changedSaid bool
 }
 
 type docEnv struct {
@@ -306,6 +312,49 @@ func (a *App) reloadDoc() {
 	a.loadDoc()
 }
 
+func (a *App) checkDoc() {
+	st := &a.doc
+	if a.Screen != DocScreen || !st.ok || st.err != "" || st.changed && !st.follow.on || st.checking || a.docCancel != nil {
+		return
+	}
+	st.checking = true
+	gen, op, model, fleet, rel, page := a.docGen, a.docOp, a.Model, a.Fleet.ID, a.Ref, st.page
+	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
+	a.offload(func() func() {
+		d, err := model.Doc(ctx, fleet, rel, page)
+		cancel()
+		return func() {
+			st := &a.doc
+			if a.docGen != gen || !a.docGuard(op, rel, fleet) {
+				return
+			}
+			st.checking = false
+			switch {
+			case st.follow.on:
+				if err == nil {
+					st.seen = d
+				}
+			case err != nil:
+				st.changed = docRefusal(err) != nil
+			default:
+				st.changed = docDiffers(st.doc, d)
+			}
+		}
+	})
+}
+
+func docDiffers(held, now Doc) bool {
+	return held.Kind != now.Kind || held.At != now.At || held.Size != now.Size || held.Total != now.Total ||
+		!reflect.DeepEqual(held.Entries, now.Entries)
+}
+
+func (a *App) reloadChangedDoc() {
+	a.doc.changed, a.doc.changedSaid = false, false
+	a.viewerFocus = true
+	a.releaseMedia()
+	a.reloadDoc()
+}
+
 func (a *App) loadDoc() {
 	if a.Model == nil || a.Fleet.ID == "" || a.Screen != DocScreen {
 		return
@@ -314,6 +363,7 @@ func (a *App) loadDoc() {
 		a.docCancel()
 	}
 	a.docGen++
+	a.doc.checking = false
 	gen, model, fleet, post := a.docGen, a.Model, a.Fleet.ID, a.Post
 	req := a.doc
 	req.ok = req.ok && !req.reread
@@ -355,6 +405,9 @@ func (a *App) loadDoc() {
 				st.from, st.froms = 1, nil
 			}
 			return
+		}
+		if !req.ok {
+			st.seen, st.changed, st.changedSaid = Doc{}, false, false
 		}
 		st.doc, st.ok, st.wait = r.doc, true, retryWait{}
 		st.window, st.body, st.image, st.row, st.table = r.window, r.body, r.image, r.row, r.table

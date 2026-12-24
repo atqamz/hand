@@ -14,13 +14,22 @@ import (
 )
 
 func (a *App) viewer(c *ui.Context, k kit.Colors, p palette) {
+	var changed func()
+	if st := &a.doc; a.Screen == DocScreen && st.changed && st.ok && st.err == "" && !st.follow.on {
+		changed = a.reloadChangedDoc
+		if !st.changedSaid {
+			st.changedSaid = true
+			c.Announce(a.docName() + " changed")
+		}
+	}
 	kit.ViewerPage(c, k, kit.ViewerOptions{
-		Name:    a.viewerName(),
-		Strip:   a.viewerStrip(),
-		Wide:    a.DocWide && a.Screen == DocScreen && a.docTextual(),
-		OnBack:  a.Back,
-		OnClose: a.CloseViewer,
-		Keys:    a.pageKeys,
+		Name:      a.viewerName(),
+		Strip:     a.viewerStrip(),
+		Wide:      a.DocWide && a.Screen == DocScreen && a.docTextual(),
+		OnBack:    a.Back,
+		OnClose:   a.CloseViewer,
+		OnChanged: changed,
+		Keys:      a.pageKeys,
 		Notice: func(nc *ui.Context) {
 			place(nc, func() {
 				if a.OpenErr != "" {
