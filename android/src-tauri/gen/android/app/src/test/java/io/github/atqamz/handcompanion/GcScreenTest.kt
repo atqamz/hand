@@ -39,7 +39,7 @@ class GcScreenTest {
               tone = Tone.Wait,
               loaded = true,
               tab = Tab.Needs,
-              bands = bands(listOf(oldFilesNeed)),
+              entries = entriesOf(listOf(oldFilesNeed)),
               open = ""
             )
           ),

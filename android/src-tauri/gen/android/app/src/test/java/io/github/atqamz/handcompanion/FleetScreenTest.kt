@@ -61,7 +61,7 @@ private val several =
     tone = Tone.Fail,
     loaded = true,
     tab = Tab.Needs,
-    bands = bands(needs),
+    entries = entriesOf(needs),
     open = "blocked:s3"
   )
 
@@ -76,8 +76,8 @@ private val rows =
     tone = Tone.Fail,
     loaded = true,
     tab = Tab.Needs,
-    bands =
-      bands(
+    entries =
+      entriesOf(
         listOf(
           needs[0],
           need("worker", "BLOCKED", "fail", "a7", null, "t3", "2026-11-01T11:05:00Z"),
@@ -129,8 +129,8 @@ private fun blocked(
     tone = Tone.Fail,
     loaded = true,
     tab = Tab.Needs,
-    bands =
-      bands(
+    entries =
+      entriesOf(
         listOf(
           Need(
             "blocked",
@@ -171,8 +171,8 @@ private fun worker(left: String? = null, notice: Notice? = null): FleetState =
     tone = Tone.Fail,
     loaded = true,
     tab = Tab.Needs,
-    bands =
-      bands(
+    entries =
+      entriesOf(
         listOf(
           Need(
             "worker",
