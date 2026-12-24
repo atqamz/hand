@@ -257,8 +257,9 @@ func TestDecisionAskRefusesAMisplacedApproval(t *testing.T) {
 		"unknown option": {[]string{"--pr", ghPR, "--approve-option", "3"}, "no option 3"},
 		"number twice":   {[]string{"--pr", ghPR, "--approve-option", "2"}, "more than one line of the question is numbered 2"},
 		"bad address":    {[]string{"--pr", "https://github.com/acme/app/issues/7", "--approve-option", "1"}, "pull request URL must be"},
+		"labelled Other": {[]string{"--pr", ghPR, "--approve-option", "4"}, "option 4 starts with `Other`"},
 	} {
-		_, errOut, code := h.run(append(append([]string{"decision", "ask"}, tc.args...), "t1", mergeQuestion+"\n\n2. CI is green")...)
+		_, errOut, code := h.run(append(append([]string{"decision", "ask"}, tc.args...), "t1", mergeQuestion+"\n\n2. CI is green\n4. Other way: merge it by hand")...)
 		if code != 2 || !strings.Contains(errOut, tc.want) {
 			t.Fatalf("%s: code=%d stderr=%q, want exit 2 with %q", name, code, errOut, tc.want)
 		}
