@@ -11,7 +11,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	fakebin.Main(map[string]func([]string) int{"slowgh": func([]string) int {
+	fakebin.Main(map[string]func([]string) int{"heldgh": heldGH, "slowgh": func([]string) int {
 		time.Sleep(3 * time.Second)
 		if err := os.WriteFile(fakebin.Params()["save"], []byte("saved"), 0o600); err != nil {
 			return 1
