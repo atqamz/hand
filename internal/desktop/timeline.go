@@ -184,9 +184,12 @@ func (a *App) now() time.Time {
 	return time.Now()
 }
 
-func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, column float32) {
+func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, log ui.Element, column float32) {
+	lead := ui.Box(c.Key("timeline:lead")).Height(0).Shrink(0)
+	var older ui.Element
 	if a.Timeline.Older > 0 {
-		if ui.Button(c.Key("timeline:older"), "Older messages").Clicked() {
+		older = ui.Button(c.Key("timeline:older"), "Older messages")
+		if older.Clicked() {
 			a.Older()
 		}
 	}
@@ -212,17 +215,7 @@ func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, column flo
 			}
 		}
 	}
-	g := logGutter(c, column)
-	quiet := false
-	for _, r := range timelineRows(a.Timeline.Entries) {
-		line := r.Day == "" && (r.Entry.Role == "hand" || r.Entry.Role == "wakes")
-		gap := float32(kit.Space14)
-		if line && quiet {
-			gap = kit.Space6
-		}
-		quiet = line
-		ui.Column(c).Margin(gap, 0, 0).Children(func() { a.timelineRow(c, k, p, g, r) })
-	}
+	a.chatRows(c, k, p, logGutter(c, column), log, lead, older, timelineRows(a.Timeline.Entries))
 	a.working(c, p)
 }
 
@@ -439,6 +432,7 @@ func (a *App) latest(c *ui.Context, k kit.Colors) {
 			}
 			a.latestNew = 0
 			a.scroll.ScrollTo(0, math.MaxFloat32, ui.Smooth)
+			a.rows.toEnd = true
 		}
 		if n := a.latestNew; n > 0 {
 			count := strconv.Itoa(n)

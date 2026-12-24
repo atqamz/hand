@@ -365,6 +365,7 @@ type App struct {
 	refocusAge    int
 	boardFocus    bool
 	wakesOpen     map[string]bool
+	rows          chatWindow
 	latestNew     int
 	latestCount   int
 	latestSpoken  int
@@ -628,7 +629,7 @@ func (a *App) SelectFleet(id string) {
 	a.resetDoc()
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
 	a.tabFor = ""
-	a.scroll.Y = math.MaxFloat32
+	a.scroll.Y, a.rows = math.MaxFloat32, chatWindow{}
 	a.boardScroll, a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}, ui.ScrollState{}
 	a.openerRef, a.boardFocus = "", false
 	a.disarmStop()
