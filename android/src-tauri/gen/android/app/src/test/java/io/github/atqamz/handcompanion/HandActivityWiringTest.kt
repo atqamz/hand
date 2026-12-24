@@ -31,7 +31,7 @@ class HandActivityWiringTest {
   fun aLandingSelectsItsTabBeforeTheFleetOpens() {
     assertTrue(activity.contains("val show = { id: String -> reveal(id, to.tab()) }"))
     val reveal = activity.substringAfter("val reveal = { id: String, tab: Tab? ->").substringBefore("val sharing = shared")
-    assertTrue(reveal.indexOf("tab?.let { fleetModel(id).select(it) }") in 0 until reveal.indexOf("open = id"))
+    assertTrue(reveal.indexOf("tab?.let { fleetModel(id).arrive(it) }") in 0 until reveal.indexOf("open = id"))
   }
 
   @Test
@@ -91,6 +91,19 @@ class HandActivityWiringTest {
     val open = body(notifier, "private fun open")
     assertTrue(open.contains("tapOf(spec)"))
     assertTrue(open.contains(".setAction(tap.action)"))
+  }
+
+  @Test
+  fun theNeedsCardsControlsOfOtherModelsWaitLikeItsKeys() {
+    assertTrue(squashed(body(activity, "private fun Choice(")).contains("{act{model.send()}}"))
+    val old = squashed(body(activity, "private fun OldFiles("))
+    assertTrue(old.contains("{act(model::ask)}"))
+    assertTrue(old.contains("{act{model.delete(onDone)}}"))
+    val call = squashed(activity.substringAfter("holder.SaveableStateProvider(\"fleet:\$open\")"))
+    assertTrue(call.contains("act=fleet::act,"))
+    assertTrue(call.contains("Choice(open.orEmpty(),ref,target,fleet::act)"))
+    assertTrue(call.contains("oldFiles={OldFiles(open.orEmpty(),fleet::act,"))
+    assertTrue(squashed(activity).contains("LaunchedEffect(fleet){fleet.appear()}"))
   }
 
   @Test

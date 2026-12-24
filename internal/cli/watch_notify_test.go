@@ -308,3 +308,50 @@ func TestWatchDeliversPendingNotificationsBeforeExiting(t *testing.T) {
 		t.Fatalf("notification lost at shutdown: %q", got)
 	}
 }
+
+func TestWatchReportsAFailingNotifyCommandOncePerRunOfFailures(t *testing.T) {
+	fx := newAttemptFixture(t)
+	dir := t.TempDir()
+	log, broken := filepath.Join(dir, "notify.log"), filepath.Join(dir, "broken")
+	fakebin.Install(t, fx.h.vars["PATH"], "hand-notify", "notifyenv", map[string]string{"log": log, "fail": broken})
+	if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(`{"notify":["hand-notify","--topic","s3cret"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stop := startWatch(t, fx, "--every", "50ms")
+	defer stop()
+	asked := 0
+	send := func(fails bool) {
+		t.Helper()
+		if fails {
+			if err := os.WriteFile(broken, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.Remove(broken); err != nil {
+			t.Fatal(err)
+		}
+		asked++
+		fx.h.ok("decision", "ask", "t1", fmt.Sprintf("Question %d?", asked))
+		eventually(t, func() bool {
+			b, _ := os.ReadFile(log)
+			return strings.Count(string(b), "\n") == asked
+		})
+	}
+	row := func() [2]string {
+		out, _, _ := fx.h.run("doctor")
+		return checkRows(t, out)["notify"]
+	}
+	send(true)
+	eventually(t, func() bool { return row()[0] == "warn" })
+	if fix := row()[1]; !strings.Contains(fix, "exit status 3") || strings.Contains(fix, "s3cret") || strings.Contains(fix, "hand-notify") || strings.Contains(fix, "topic") {
+		t.Fatalf("notify row = %q", fix)
+	}
+	send(true)
+	send(false)
+	eventually(t, func() bool { return row()[0] == "" })
+	send(true)
+	eventually(t, func() bool { return row()[0] == "warn" })
+	all, _ := stop()
+	if strings.Count(all, "notify: the command failed: exit status 3") != 2 || strings.Contains(all, "s3cret") || strings.Contains(all, "no such topic") {
+		t.Fatalf("watch out = %q", all)
+	}
+}

@@ -4,6 +4,7 @@ The release job takes the section of the tag's version as the release notes; a t
 
 ## 0.2.0
 
+- The Tasks tab shows the tasks first. Status, project and dates are in a sheet behind **Filters**, with a date picker, and an active search shows what it filters on, with **Clear**.
 - Fixed: an answer that does not approve a merge says so after it is sent, and the fleet screen keeps the warning until you close it.
 - Fixed: an answered merge approval marks an option as your answer only when you picked it or wrote its line. An answer such as `1. not yet`, or a pick of the approving option with a note below it, is shown as you wrote it. A note never approves a merge.
 - Chat's Attach button offers Photos, Camera and Files.
@@ -33,6 +34,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - Fixed: a file that cannot be shown says why and what to do: the Board cannot be reached, the file is gone, it cannot be decoded or it is too large. A damaged picture no longer reads as too large.
 - Fixed: a video reads ahead so that it does not wait for each block, shows Loading… while it waits, and when the file stops coming says why, keeps the place and offers Retry. The place is also kept when the phone is turned, and leaving a page stops its audio or video.
 - Fixed: a Markdown file in the document viewer shows its pictures, and a link to a picture file opens it.
+- Needs has a one-line head with arrows, the fixed screen keys as a grid, the other items as a list below the open one and the time until a screen denies itself in the card's head. While you look at Needs, news from the Board never puts another card in the open one's place: after an answer the next item waits for your tap. For half a second after a card opens, its keys and the buttons that act ignore a tap.
 
 ## 0.1.0
 

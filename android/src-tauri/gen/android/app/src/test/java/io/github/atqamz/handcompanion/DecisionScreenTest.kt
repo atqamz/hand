@@ -81,8 +81,8 @@ private val needs =
     tone = Tone.Wait,
     loaded = true,
     tab = Tab.Needs,
-    bands =
-      bands(
+    entries =
+      entriesOf(
         listOf(
           Need("decision", "d12", "Pin luvus to which version?", "DECISION", "wait", "t40", createdAt = "2026-11-11T11:40:00Z"),
           Need("decision", "d11", "Keep the old cookie name readable for one release?", "DECISION", "wait", "t41", createdAt = "2026-11-11T10:05:00Z"),

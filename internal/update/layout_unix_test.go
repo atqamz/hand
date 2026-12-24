@@ -4,8 +4,10 @@ package update
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +105,41 @@ func TestEachFleetGetsItsOwnNewerPin(t *testing.T) {
 	}
 	if old, _, _ := luvus.LoadPin(fleet.OldLuvusStore(f.root)); old.Version != "0.14.3" {
 		t.Fatalf("the machine pin changed: %+v", old)
+	}
+}
+
+func TestAFailedPinIsNamedByItsFleetAndCountsAsNothingNew(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only folder")
+	}
+	for name, c := range map[string]struct {
+		fleets  []string
+		nothing bool
+	}{
+		"no fleet was pinned": {[]string{"alpha (old)"}, true},
+		"one fleet was":       {[]string{"alpha (old)", "beta"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFetch(t)
+			f.current()
+			f.pin = keepLuvus(t, f.root, "0.14.3")
+			id, home := newFleet(t, f.root, c.fleets[0])
+			for _, other := range c.fleets[1:] {
+				newFleet(t, f.root, other)
+			}
+			store := fleet.LuvusStore(home)
+			if err := errors.Join(os.MkdirAll(store, 0o700), os.Chmod(store, 0o500)); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(store, 0o700) })
+			rep, err := Run(context.Background(), f.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep.Status != "updated" || rep.NothingNew != c.nothing || !slices.Equal(rep.Steps, []string{"luvus keep " + id}) || len(rep.Failures) != 1 {
+				t.Fatalf("report = %+v", rep)
+			}
+		})
 	}
 }
 

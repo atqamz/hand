@@ -141,6 +141,9 @@ func cliChecks(t *testing.T, b *box) made {
 	}
 	equal(t, state("mcp sets"), "info", "hand doctor: mcp sets is information only while the fleet has no set")
 	equal(t, state("mcp secrets"), "(absent)", "hand doctor: there is no mcp secrets row without a set")
+	for _, name := range []string{"update", "notify"} {
+		equal(t, state(name), "(absent)", "hand doctor: there is no "+name+" row while nothing failed")
+	}
 	if !win {
 		check(t, state("modes") == "ok" || state("modes") == "warn", "hand doctor: the mode check reports a state")
 	}

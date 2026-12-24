@@ -113,6 +113,7 @@ func cmdDoctor(r *runner, args []string) error {
 		r.doctorIroh(ctx, &d, &c, root, path)
 		r.doctorFleet(ctx, &d, &c, root, pin, pinned)
 		r.doctorWatchUnits(ctx, &c, root)
+		r.doctorUpdate(&c, root)
 	}
 	r.doctorSkills(&c)
 	r.doctorJoined(ctx, &c)
@@ -340,6 +341,7 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 	} else {
 		c.add(harness.PolicyFile, "ok", "")
 	}
+	r.doctorNotify(c)
 	doctorMCP(ctx, st, c, r.home)
 	doctorAccounts(ctx, st, c, r.env.Getenv)
 	doctorMCPServices(ctx, st, c, r.home, r.env.Now())

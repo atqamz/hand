@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,5 +177,44 @@ func TestPruneLeavesTheWatcherSnapshots(t *testing.T) {
 	}
 	if got := names(t, dir); !slices.Equal(got, want) {
 		t.Fatalf("Prune left %q, want %q", got, want)
+	}
+}
+
+func TestAFailedBackupLeavesNoCopiesOfThisRun(t *testing.T) {
+	for name, breakLast := range map[string]bool{"a fleet fails": true, "the binary copy fails": false} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			newFleet(t, root, "alpha")
+			newFleet(t, root, "beta")
+			list := entries(t, root)
+			older := filepath.Join(list[0].Home, "backups", "hand.db.20250101T000000")
+			if err := os.MkdirAll(filepath.Dir(older), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			broken := filepath.Join(root, "backups")
+			if breakLast {
+				broken = filepath.Join(list[1].Home, "backups")
+			}
+			for _, p := range []string{older, broken} {
+				if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := Backup(context.Background(), root, binary(t, "old hand"), list, stamp)
+			if err == nil || len(got) != 0 {
+				t.Fatalf("backups = %q, %v", got, err)
+			}
+			if breakLast && !strings.Contains(err.Error(), "back up fleet "+list[1].Name+": ") {
+				t.Fatalf("the error does not name the fleet: %v", err)
+			}
+			if left := names(t, filepath.Dir(older)); !slices.Equal(left, []string{filepath.Base(older)}) {
+				t.Fatalf("%s holds %q", list[0].Name, left)
+			}
+			if !breakLast {
+				if left := names(t, filepath.Join(list[1].Home, "backups")); len(left) != 0 {
+					t.Fatalf("%s holds %q", list[1].Name, left)
+				}
+			}
+		})
 	}
 }

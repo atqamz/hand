@@ -1,6 +1,7 @@
 package io.github.atqamz.handcompanion
 
 import android.view.View
+import android.view.ViewGroup
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -28,6 +29,19 @@ internal class Frames : SnapshotHandler {
   override fun close() = Unit
 }
 
+private fun composed(view: View): List<View> =
+  when (view) {
+    is ViewRootForTest -> listOf(view)
+    is ViewGroup -> (0 until view.childCount).flatMap { composed(view.getChildAt(it)) }
+    else -> emptyList()
+  }
+
+internal fun windows(): List<View> {
+  val global = Class.forName("android.view.WindowManagerGlobal")
+  val views = global.getDeclaredField("mViews").apply { isAccessible = true }
+  return (views.get(global.getMethod("getInstance").invoke(null)) as List<*>).flatMap { composed(it as View) }
+}
+
 @OptIn(InternalComposeUiApi::class)
 internal class Taps(private val view: View) {
   fun size(label: String): Pair<Float, Float> {
@@ -37,6 +51,8 @@ internal class Taps(private val view: View) {
   }
 
   fun rect(label: String): Rect = rect(nodes().first { node -> names(node).any { it.startsWith(label) } })
+
+  fun target(label: String): Rect = rect(nodes().first { label in names(it) && SemanticsActions.OnClick in it.config })
 
   fun visible(label: String): Rect = nodes().first { node -> names(node).any { it.startsWith(label) } }.boundsInRoot
 
@@ -89,6 +105,13 @@ internal class Taps(private val view: View) {
   fun disabled(label: String) =
     nodes().first { label in names(it) && SemanticsActions.OnClick in it.config }
       .config.contains(SemanticsProperties.Disabled)
+
+  fun heading(label: String) = SemanticsProperties.Heading in nodes().first { label in names(it) }.config
+
+  fun scroll(by: Float) {
+    val list = nodes().first { SemanticsActions.ScrollBy in it.config }
+    checkNotNull(list.config[SemanticsActions.ScrollBy].action).invoke(0f, by)
+  }
 
   fun tap(label: String) {
     val node = nodes().first { label in names(it) && SemanticsActions.OnClick in it.config }

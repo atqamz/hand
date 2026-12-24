@@ -51,8 +51,6 @@ data class Entry(val need: Need, val opens: Opens) {
   fun unshown() = "the ${need.word.lowercase()} item" + need.ref?.takeIf(String::isNotEmpty)?.let { " $it" }.orEmpty()
 }
 
-data class NeedsBand(val title: String, val tone: Tone, val entries: List<Entry>)
-
 data class Notice(val ref: String, val text: String)
 
 data class FleetState(
@@ -64,7 +62,7 @@ data class FleetState(
   val agentState: String = "",
   val loaded: Boolean = false,
   val tab: Tab? = null,
-  val bands: List<NeedsBand> = emptyList(),
+  val entries: List<Entry> = emptyList(),
   val more: Int = 0,
   val open: String? = null,
   val marking: Set<String> = emptySet(),
@@ -101,17 +99,7 @@ private fun opens(need: Need) =
     else -> Opens.Unshown
   }
 
-fun bands(items: List<Need>): List<NeedsBand> {
-  val bands = mutableListOf<NeedsBand>()
-  for (need in items) {
-    val title = need.word.lowercase().replaceFirstChar(Char::uppercase)
-    val entry = Entry(need, opens(need))
-    val last = bands.lastOrNull()
-    if (last?.title == title) bands[bands.lastIndex] = last.copy(entries = last.entries + entry)
-    else bands += NeedsBand(title, toneOf(need.tone), listOf(entry))
-  }
-  return bands
-}
+fun entriesOf(items: List<Need>) = items.map { Entry(it, opens(it)) }
 
 private fun refusal(ref: String, error: BoardError) =
   when (error) {
@@ -213,15 +201,13 @@ fun body(state: FleetState) =
   }
 
 private fun FleetState.expanding(): List<String> =
-  bands.flatMap { it.entries }.filter { it.opens == Opens.Card || it.opens == Opens.Choice }.map { it.key }
+  entries.filter { it.opens == Opens.Card || it.opens == Opens.Choice }.map { it.key }
+
+private const val LEFT = "left"
 
 fun FleetState.openKey(): String? {
   val keys = expanding()
-  return when (open) {
-    "" -> null
-    in keys -> open
-    else -> keys.firstOrNull()
-  }
+  return if (open == null) keys.firstOrNull() else open.takeIf { it in keys }
 }
 
 data class Triage(val at: Int, val of: Int) {
@@ -236,7 +222,7 @@ fun FleetState.triage(): Triage? {
 }
 
 fun FleetState.deadline(): Long? {
-  val entry = bands.flatMap { it.entries }.firstOrNull { it.key == openKey() }
+  val entry = entries.firstOrNull { it.key == openKey() }
   return if (entry != null && entry.need.kind in SCREEN_KINDS) epoch(entry.need.denyAt) else null
 }
 
@@ -258,7 +244,7 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
     working = status.agentState == "working",
     loaded = true,
     tab = tab ?: Tab.Tasks,
-    bands = bands(needs.items),
+    entries = entriesOf(needs.items),
     more = needs.more,
     marking = marking intersect refs,
     cleared = needs.cleared?.let(::localTime),
@@ -273,8 +259,15 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
     reachable = true,
     stopArmedUntil = if (supervisor == status.supervisor) stopArmedUntil else null
   )
-  val topMoved = next.expanding().firstOrNull() != expanding().firstOrNull()
-  return if (open == "" && topMoved) next.copy(open = null) else next
+  val keys = next.expanding()
+  val topMoved = keys.firstOrNull() != expanding().firstOrNull()
+  val kept =
+    when {
+      tab != Tab.Needs -> open?.takeIf { it in keys || it == "" && !topMoved }
+      entries.isEmpty() -> null
+      else -> openKey()?.takeIf { it in keys } ?: if (open == "") "" else LEFT
+    }
+  return next.copy(open = kept)
 }
 
 fun limitLine(limit: Limit): String {
@@ -287,6 +280,7 @@ fun limitLine(limit: Limit): String {
 internal val SCREEN_KINDS = setOf("blocked", "worker")
 
 private const val NOTICE_MILLIS = 4_000L
+private const val OPEN_PAUSE_MILLIS = 500L
 private const val SCREEN_MOVED = "The screen moved; nothing was sent."
 private const val SCREEN_DENIED = "The screen was denied."
 private const val LINK_SLOW_MILLIS = 5_000L
@@ -315,7 +309,8 @@ class FleetModel(
   private val warnMillis: Long = WARN_MILLIS,
   private val stopArmMillis: Long = STOP_ARM_MILLIS,
   private val slowMillis: Long = LINK_SLOW_MILLIS,
-  private val tray: Tray = NoTray
+  private val tray: Tray = NoTray,
+  private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 }
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(FleetState(name = name))
   val state: StateFlow<FleetState> = mutableState
@@ -325,6 +320,9 @@ class FleetModel(
   private val tasksLock = Mutex()
   private var downSince: String? = null
   private var denied: Long? = null
+  private var opened: String? = null
+  private var openedAt = 0L
+  private var handled = 0
   private var supported: Boolean? = null
   private var slow: Job? = null
   private var clockOffset: Long = 0
@@ -547,7 +545,27 @@ class FleetModel(
     if (!lock.isLocked && !tasksLock.isLocked) viewModelScope.launch { refresh() }
   }
 
-  fun select(tab: Tab) = mutableState.update { it.copy(tab = tab) }
+  fun select(tab: Tab) {
+    if (mutableState.value.tab != tab) opened = null
+    mutableState.update { it.copy(tab = tab, open = it.open.takeIf { key -> key != LEFT || it.tab == tab }) }
+    arm()
+  }
+
+  fun arrive(tab: Tab) {
+    select(tab)
+    if (tab == Tab.Needs) viewModelScope.launch { openWorst() }
+  }
+
+  suspend fun openWorst() {
+    mutableState.update { it.copy(open = LEFT) }
+    arm()
+    val before = handled
+    refresh()
+    mutableState.update {
+      if (it.open == LEFT && it.band == null && handled == before) it.copy(open = null) else it
+    }
+    arm()
+  }
 
   fun openTasks() {
     if (mutableState.value.tasks.loaded || tasksLock.isLocked) return
@@ -589,15 +607,33 @@ class FleetModel(
       }
     }
 
-  fun toggle(key: String) =
-    mutableState.update { it.copy(open = if (it.openKey() == key) "" else key) }
+  private fun ready() =
+    opened != null && opened == mutableState.value.openKey() && elapsed() - openedAt >= OPEN_PAUSE_MILLIS
 
-  fun step(by: Int) =
+  fun act(action: () -> Unit) {
+    if (ready()) action()
+  }
+
+  fun appear() {
+    opened = null
+    arm()
+  }
+
+  fun toggle(key: String) {
+    handled++
+    mutableState.update { it.copy(open = if (it.openKey() == key) "" else key) }
+    arm()
+  }
+
+  fun step(by: Int) {
+    handled++
     mutableState.update {
       val keys = it.expanding()
       val to = keys.indexOf(it.openKey()).takeIf { at -> at >= 0 }?.plus(by)
       if (to == null || to !in keys.indices) it else it.copy(open = keys[to])
     }
+    arm()
+  }
 
   fun dismiss(notice: Notice) =
     mutableState.update { if (it.notice === notice) it.noticed(null) else it }
@@ -639,9 +675,9 @@ class FleetModel(
 
   private suspend fun send(entryKey: String, keys: List<String>): Receipt? {
     val state = mutableState.value
-    if (entryKey != state.openKey()) return null
+    if (entryKey != state.openKey() || !ready()) return null
     val entry =
-      state.bands.flatMap { it.entries }.firstOrNull {
+      state.entries.firstOrNull {
         it.key == entryKey && it.need.kind in SCREEN_KINDS
       } ?: return null
     val worker = entry.need.kind == "worker"
@@ -690,7 +726,8 @@ class FleetModel(
         if (error is BoardError.Conflict) Notice(ref, SCREEN_MOVED)
         else Notice(ref, pressRefusal(ref, error))
       if (error is BoardError.Conflict) refresh()
-      mutableState.update { it.noticed(notice).copy(open = entry.key) }
+      mutableState.update { it.noticed(notice).copy(open = if (it.openKey() == entry.key) entry.key else it.open) }
+      arm()
       return Receipt(notice, entry.key)
     } finally {
       mutableState.update { it.copy(pressing = it.pressing - entry.key) }
@@ -702,11 +739,12 @@ class FleetModel(
     val notice = Notice(ref, "Sent $keysText to $ref")
     mutableState.update {
       it.copy(
-        open = "",
+        open = if (it.openKey() == entry.key) "" else it.open,
         pressed = mapOf(entry.key to "Sent $keysText · waiting…"),
         notice = notice
       )
     }
+    arm()
     return Receipt(notice, entry.key)
   }
 
@@ -862,7 +900,7 @@ class FleetModel(
       return null
     }
     denied = deadline
-    val entries = state.bands.flatMap { it.entries }
+    val entries = state.entries
     val ref =
       entries.firstOrNull { it.key == state.openKey() && it.need.kind == "worker" }?.need?.ref
         ?: state.supervisor?.ref
@@ -874,6 +912,11 @@ class FleetModel(
   }
 
   private fun arm() {
+    val shown = mutableState.value.openKey()
+    if (shown != opened) {
+      opened = shown
+      openedAt = elapsed()
+    }
     val deadline = mutableState.value.deadline()?.takeIf { it != denied }
     val left = deadline?.let { remaining(it, boardNow()) }
     if (deadline != null && left == null) denied = deadline
