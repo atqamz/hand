@@ -2,9 +2,9 @@ package desktop
 
 import (
 	"net/url"
-	"strconv"
 	"strings"
 
+	"github.com/atqamz/hand/internal/desktop/kit"
 	"github.com/atqamz/hand/internal/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -24,12 +24,13 @@ type refKey struct {
 
 type refVal struct {
 	md    string
+	links []kit.TextLink
 	cands []string
 }
 
 type span struct {
-	lo, hi    int
-	cand, rel string
+	lo, hi         int
+	cand, rel, web string
 }
 
 var (
@@ -38,7 +39,7 @@ var (
 )
 
 func linkRefs(fleet, src string, rel func(string) string) (string, []string) {
-	rs, cands := refRanges(fleet, src, rel)
+	rs, cands := refRanges(fleet, src, rel, false)
 	if len(rs) == 0 {
 		return src, cands
 	}
@@ -63,30 +64,38 @@ func pathLink(fleet, label, rel string) string {
 	if !strings.HasPrefix(label, "`") {
 		label = labelEscape.Replace(label)
 	}
-	return "[" + label + "](/" + fleet + "/doc/" + (&url.URL{Path: rel}).EscapedPath() + ")"
+	return "[" + label + "](" + pathDest(fleet, rel) + ")"
 }
 
 func refLink(fleet, ref string) string {
-	return "[" + ref + "](/" + fleet + "/ref/" + ref + ` "Open ` + ref + `")`
+	return "[" + ref + "](" + refDest(fleet, ref) + ` "Open ` + ref + `")`
 }
+
+func pathDest(fleet, rel string) string {
+	return "/" + fleet + "/doc/" + (&url.URL{Path: rel}).EscapedPath()
+}
+
+func refDest(fleet, ref string) string { return "/" + fleet + "/ref/" + ref }
 
 type walk struct {
 	src      string
 	rel      func(string) string
 	rs       []span
 	cands    []string
+	web      bool
 	last     int
 	seen     int
 	pathSkip int
 }
 
-func refRanges(fleet, src string, rel func(string) string) ([]span, []string) {
-	if !refFleet(fleet) || !strings.ContainsAny(src, "tdar") && (rel == nil || !strings.ContainsAny(src, `/\`)) {
+func refRanges(fleet, src string, rel func(string) string, web bool) ([]span, []string) {
+	addressed := web && (strings.Contains(src, "://") || strings.Contains(src, "www."))
+	if !refFleet(fleet) || !addressed && !strings.ContainsAny(src, "tdar") && (rel == nil || !strings.ContainsAny(src, `/\`)) {
 		return nil, nil
 	}
 	d := newParser()
 	d.Set(src)
-	w := walk{src: src, rel: rel}
+	w := walk{src: src, rel: rel, web: web}
 	for i := 0; i < d.Len(); i++ {
 		in := d.Inlines(i)
 		var open []emph
@@ -96,6 +105,7 @@ func refRanges(fleet, src string, rel func(string) string) ([]span, []string) {
 			}
 			switch in[j].Kind {
 			case parser.Link, parser.Image:
+				w.address(in[j])
 				j = in[j].Next
 				continue
 			case parser.Strong, parser.Emphasis, parser.Strikethrough:
@@ -117,6 +127,16 @@ func refRanges(fleet, src string, rel func(string) string) ([]span, []string) {
 	return w.rs, w.cands
 }
 
+func (w *walk) address(l parser.Inline) {
+	if !w.web || !l.Auto || l.Start < w.last || l.End > len(w.src) || l.Start >= l.End {
+		return
+	}
+	if dest := strings.ToLower(l.Dest); strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") {
+		w.rs = append(w.rs, span{lo: l.Start, hi: l.End, web: l.Dest})
+		w.last = l.End
+	}
+}
+
 func (w *walk) code(c parser.Inline) {
 	if w.rel == nil || c.Start < w.last || c.End > len(w.src) || c.End-c.Start < 3 || w.src[c.Start] != '`' || w.src[c.End-1] != '`' {
 		return
@@ -133,7 +153,7 @@ func (w *walk) cand(lo, hi int, text string) bool {
 	}
 	w.cands = append(w.cands, text)
 	if rel := w.rel(text); rel != "" {
-		w.rs = append(w.rs, span{lo, hi, text, rel})
+		w.rs = append(w.rs, span{lo: lo, hi: hi, cand: text, rel: rel})
 		w.last = hi
 		return true
 	}
@@ -203,77 +223,73 @@ func refFleet(id string) bool {
 	return true
 }
 
-func literalRefs(fleet, src string) string {
-	rs, _ := refRanges(fleet, src, nil)
-	if len(rs) == 0 {
-		return ""
+func literalLinks(fleet, src string, rel func(string) string) ([]kit.TextLink, []string) {
+	var flat strings.Builder
+	var starts, cuts []int
+	cut := 0
+	for line := range strings.Lines(src) {
+		rest := strings.TrimLeft(line, " \t")
+		cut += len(line) - len(rest)
+		starts, cuts = append(starts, flat.Len()), append(cuts, cut)
+		flat.WriteString(rest)
 	}
-	end := len(strings.TrimRight(src, " \t\r\n"))
-	var b strings.Builder
-	bol := true
-	for i := 0; i < end; {
-		if len(rs) > 0 && rs[0].lo == i {
-			b.WriteString(refLink(fleet, src[i:rs[0].hi]))
-			i, rs, bol = rs[0].hi, rs[1:], false
-			continue
+	rs, cands := refRanges(fleet, flat.String(), rel, true)
+	var out []kit.TextLink
+	line := 0
+	for _, r := range rs {
+		for line+1 < len(starts) && starts[line+1] <= r.lo {
+			line++
 		}
-		c := src[i]
-		i++
+		l := kit.TextLink{From: r.lo + cuts[line], To: r.hi + cuts[line]}
 		switch {
-		case c == '\r' && i < end && src[i] == '\n':
-		case c == '\r' || c == '\n':
-			b.WriteString("\\\n")
-			bol = true
-		case bol && c == ' ':
-			b.WriteString("&#32;")
-		case bol && c == '\t':
-			b.WriteString("&#9;")
-		case c > ' ' && c < 0x7f && !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'):
-			b.WriteString("&#" + strconv.Itoa(int(c)) + ";")
-			bol = false
+		case r.web != "":
+			l.Dest = r.web
+		case r.rel != "":
+			l.Dest = pathDest(fleet, r.rel)
 		default:
-			b.WriteByte(c)
-			bol = false
+			ref := src[l.From:l.To]
+			l.Dest, l.Tip = refDest(fleet, ref), "Open "+ref
 		}
+		out = append(out, l)
 	}
-	return b.String()
+	return out, cands
 }
 
-func (a *App) linked(src string) string { return a.memo(src, false, true) }
+func (a *App) linked(src string) string { return a.memo(src, false, true).md }
 
-func (a *App) linkedRefs(src string) string { return a.memo(src, false, false) }
+func (a *App) linkedRefs(src string) string { return a.memo(src, false, false).md }
 
-func (a *App) literal(src string) string { return a.memo(src, true, false) }
+func (a *App) literal(src string) []kit.TextLink { return a.memo(src, true, true).links }
 
-func (a *App) memo(src string, literal, paths bool) string {
+func (a *App) memo(src string, literal, paths bool) refVal {
 	k := refKey{fleet: a.Fleet.ID, src: src, literal: literal, paths: paths}
 	if paths {
 		k.gen = a.pathGen
 	}
 	if v, ok := a.refMemo[k]; ok {
 		a.askPaths(k.fleet, v.cands)
-		return v.md
+		return v
 	}
 	var v refVal
+	var rel func(string) string
+	if paths {
+		rel = a.pathRel(k.fleet)
+	}
 	if literal {
-		v.md = literalRefs(k.fleet, src)
+		v.links, v.cands = literalLinks(k.fleet, src, rel)
 	} else {
-		var rel func(string) string
-		if paths {
-			rel = a.pathRel(k.fleet)
-		}
 		v.md, v.cands = linkRefs(k.fleet, src, rel)
 		v.md = softBreaks(v.md)
-		a.askPaths(k.fleet, v.cands)
 	}
+	a.askPaths(k.fleet, v.cands)
 	n := len(src) + len(v.md)
 	if len(src) > refMemoSrcMax {
-		return v.md
+		return v
 	}
 	if a.refMemo == nil || len(a.refMemo) >= refMemoMax || a.refMemoBytes+n > refMemoBytesMax {
 		a.refMemo, a.refMemoBytes = map[refKey]refVal{}, 0
 	}
 	a.refMemo[k] = v
 	a.refMemoBytes += n
-	return v.md
+	return v
 }

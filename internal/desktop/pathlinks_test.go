@@ -120,10 +120,10 @@ func TestAPathInProseLinksToo(t *testing.T) {
 	}
 }
 
-func TestPathsInFencedCodeLinksAndTheOperatorsTextNeverLink(t *testing.T) {
+func TestPathsInFencedCodeLinkLabelsAndImagesNeverLink(t *testing.T) {
 	f := pathFixture(t, map[string]string{"reports/a.md": "reports/a.md"},
 		supervisor("```\nreports/a.md\n/abs/a.md\n```\n\n[reports/a.md](https://example.test/x)\n\n![alt](reports/a.md)"),
-		operator("see `reports/a.md` and /abs/a.md"))
+		operator("```\n/abs/a.md\n```"))
 	app, tt := pathApp(t, f, pathSizes[0])
 	frames(tt)
 	if got := f.requests(); len(got) != 0 {
@@ -359,8 +359,8 @@ func TestARequestStaysInsideTheBoardsQueryLimit(t *testing.T) {
 	}
 }
 
-func TestAWorkersTranscriptAndADocumentBodyAreNotLinkedForPaths(t *testing.T) {
-	f := withAttemptTranscript(viewFixture(t))
+func TestADocumentBodyIsNotAskedAboutPaths(t *testing.T) {
+	f := viewFixture(t)
 	f.features = []string{"links"}
 	f.linkTable = map[string]desktop.Link{"reports/a.md": link("reports/a.md")}
 	if f.docs == nil {
@@ -368,14 +368,8 @@ func TestAWorkersTranscriptAndADocumentBodyAreNotLinkedForPaths(t *testing.T) {
 	}
 	f.docs["reports/note.md"] = desktop.Doc{Path: "reports/note.md", Name: "note.md", Kind: "markdown", Text: true, Size: 5, FolderPage: 1}
 	f.docBytes["reports/note.md"] = []byte("# Note\n\nsee `reports/a.md` and /abs/a.md")
-	a := f.attempt[fleetID]
-	a.Transcript.Turns[1].Text = "Wrote `reports/a.md` and /abs/a.md."
-	f.attempt[fleetID] = a
 	app := newApp(t, f)
 	tt := newTesterAt(app, 1440, 900)
-	app.OpenRef("a1")
-	frames(tt)
-	mustText(t, tt, "Wrote reports/a.md and /abs/a.md.")
 	app.OpenDoc("reports/note.md")
 	frames(tt)
 	mustText(t, tt, "Note")

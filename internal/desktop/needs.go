@@ -1125,12 +1125,12 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 		case "failure":
 			switch {
 			case need.Reason != "":
-				ui.Text(c, need.Reason).FontSize(kit.Body.Size).TextColor(k.Muted)
+				a.plain(c, need.Reason).FontSize(kit.Body.Size).TextColor(k.Muted)
 			case a.attErr != "" && a.attTried == need.Attempt:
 				a.needReadError(c, p, "retry-attempt:"+need.Attempt, a.attErr, func() { a.attTried, a.attErr = "", "" })
 			case a.needAttempt.Attempt.Ref == need.Attempt:
 				if reason := a.needAttempt.Attempt.Reason; reason != "" {
-					ui.Text(c, reason).FontSize(kit.Body.Size).TextColor(k.Muted)
+					a.plain(c, reason).FontSize(kit.Body.Size).TextColor(k.Muted)
 				}
 			default:
 				if need.Attempt != "" {
@@ -1740,7 +1740,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		options := make([]kit.Choice, 0, len(d.Options))
 		for _, o := range d.Options {
 			options = append(options, kit.Choice{
-				Value: o.Value, Key: o.Key, Label: shownText(o.Label), Note: shownText(o.Note),
+				Value: o.Value, Key: o.Key, Label: shownText(o.Label), Note: a.optionNote(c, o),
 				Recommended: o.Recommended, Long: o.Long,
 				Picked: slices.Contains(selected, o.Value), Disabled: a.locked(),
 				Picture: a.optionPicture(c, o),

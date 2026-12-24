@@ -1,0 +1,212 @@
+package desktop_test
+
+import (
+	"image/color"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/desktop"
+)
+
+const (
+	oneWeb     = "https://example.com/p71"
+	onePath    = "/srv/p/design.md"
+	oneDoc     = "reports/t1/design.md"
+	onePicture = "reports/t1/one.png"
+	oneText    = "see t71, " + oneWeb + " and " + onePath
+)
+
+func oneFixture(t *testing.T) *fixture {
+	t.Helper()
+	inUTC(t)
+	f := withDocs(t, viewFixture(t))
+	f.features = []string{"events", "links"}
+	f.linkTable = map[string]desktop.Link{onePath: link(oneDoc)}
+	f.docBytes[onePicture] = stripes(t, 480, 270, color.RGBA{0x40, 0x7a, 0xcc, 255})
+	f.docs[onePicture] = desktop.Doc{Path: onePicture, Name: "one.png", Kind: "image", Size: 100, At: at("1")}
+	return f
+}
+
+type onePlace struct {
+	name     string
+	pictures bool
+	open     func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester)
+}
+
+func oneOpen(t *testing.T, f *fixture, ref string) (*desktop.App, *ui.Tester) {
+	t.Helper()
+	app := newApp(t, f)
+	tt := sized(t, app, 1100, 2400, false)
+	if ref != "" {
+		app.OpenRef(ref)
+	}
+	return app, tt
+}
+
+func oneAttempt(set func(*desktop.AttemptDetail, string)) func(*testing.T, *fixture, string) (*desktop.App, *ui.Tester) {
+	return func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		ad := f.attempt[fleetID]
+		ad.Brief, ad.Events, ad.Reports, ad.Transcript = "", nil, nil, desktop.Transcript{}
+		set(&ad, text)
+		f.attempt[fleetID] = ad
+		return oneOpen(t, f, ad.Attempt.Ref)
+	}
+}
+
+func oneTask(set func(*desktop.TaskDetail, string)) func(*testing.T, *fixture, string) (*desktop.App, *ui.Tester) {
+	return func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		td := f.task[fleetID]
+		td.Task.Goal, td.Events, td.Reports, td.Decisions, td.Delivered = "", nil, nil, nil, nil
+		set(&td, text)
+		f.task[fleetID] = td
+		return oneOpen(t, f, "t1")
+	}
+}
+
+var onePlaces = []onePlace{
+	{"task goal", true, oneTask(func(td *desktop.TaskDetail, text string) { td.Task.Goal = text })},
+	{"brief", true, oneAttempt(func(ad *desktop.AttemptDetail, text string) { ad.Brief = text })},
+	{"task timeline", false, oneTask(func(td *desktop.TaskDetail, text string) {
+		td.Events = []desktop.Event{{At: "2026-11-01T04:45:00Z", Kind: "task.created", Detail: text}}
+	})},
+	{"attempt timeline", false, oneAttempt(func(ad *desktop.AttemptDetail, text string) {
+		ad.Events = []desktop.Event{{At: "2026-11-01T04:45:00Z", Kind: "attempt.started", Detail: text}}
+	})},
+	{"attempt message", true, oneAttempt(func(ad *desktop.AttemptDetail, text string) {
+		ad.Transcript = desktop.Transcript{Shown: true, Turns: []desktop.Turn{{Role: "assistant", At: "2026-11-01T04:45:00Z", Text: text}}}
+	})},
+	{"attempt reason", false, oneAttempt(func(ad *desktop.AttemptDetail, text string) { ad.Attempt.Reason = text })},
+	{"failure reason", false, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		st := f.status[fleetID]
+		st.Needs = desktop.Needs{Waiting: 1, WorstCount: 1, Items: []desktop.Need{{Kind: "failure", Title: "Export failed", Word: "failed", Tone: "fail", Attempt: "a4", Reason: text, CreatedAt: "2026-11-01T04:45:00Z"}}}
+		f.status[fleetID] = st
+		return oneOpen(t, f, "")
+	}},
+	{"option note", false, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		dd := f.decision[fleetID]
+		dd.Options = []desktop.Option{{Key: "1", Value: "keep", Label: "Keep it", Note: text}, {Key: "2", Value: "drop", Label: "Drop it"}}
+		f.decision[fleetID] = dd
+		return oneOpen(t, f, dd.Decision.Ref)
+	}},
+	{"option note of an answered decision", false, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		dd := f.decision[fleetID]
+		dd.Decision.Status, dd.Decision.Answer, dd.Decision.AnsweredBy = "answered", "1. Keep", "operator"
+		dd.Decision.ClosedAt = "2026-11-01T04:45:00Z"
+		dd.Options = []desktop.Option{{Key: "1", Value: "1. Keep", Label: "Keep it", Note: text}, {Key: "2", Value: "2. Drop", Label: "Drop it"}}
+		f.decision[fleetID] = dd
+		return oneOpen(t, f, dd.Decision.Ref)
+	}},
+	{"answered note", true, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		dd := f.decision[fleetID]
+		dd.Decision.Status, dd.Decision.Answer, dd.Decision.AnsweredBy = "answered", text, "operator"
+		dd.Decision.ClosedAt = "2026-11-01T04:45:00Z"
+		dd.Options = nil
+		f.decision[fleetID] = dd
+		return oneOpen(t, f, dd.Decision.Ref)
+	}},
+	{"answer on the task page", false, oneTask(func(td *desktop.TaskDetail, text string) {
+		td.Decisions = []desktop.Decision{{Ref: "d0", Task: "t1", Status: "answered", Headline: "Rename?", Answer: text}}
+	})},
+	{"own message", true, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		tl := f.timeline[fleetID]
+		tl.Entries = []desktop.Entry{operator(text)}
+		f.timeline[fleetID] = tl
+		st := f.status[fleetID]
+		st.Needs = desktop.Needs{}
+		f.status[fleetID] = st
+		return oneOpen(t, f, "")
+	}},
+	{"opened supervisor entry", true, oneEntry("supervisor")},
+	{"opened own entry", true, oneEntry("operator")},
+	{"alert text", false, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		f = withAlerts(f)
+		f.alerts.Alerts = []desktop.AlertReceipt{{Seq: 1, At: "2026-11-24T10:05:00Z", Kind: "worker.idle", Text: text, FetchedAt: "2026-11-24T10:05:02Z"}}
+		app, tt := oneOpen(t, f, "")
+		app.Show(desktop.AlertsScreen)
+		return app, tt
+	}},
+	{"plain-text file", false, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		f.docLines["reports/t1/notes.txt"] = []string{"first", "    " + text}
+		app, tt := oneOpen(t, f, "")
+		app.OpenDoc("reports/t1/notes.txt")
+		return app, tt
+	}},
+	{"table cell", false, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		body := "note,state\n\"" + text + "\",done\n"
+		f.docBytes["reports/t1/x.csv"] = []byte(body)
+		f.docs["reports/t1/x.csv"] = desktop.Doc{Path: "reports/t1/x.csv", Name: "x.csv", Kind: "csv", Text: true, Size: int64(len(body)), At: at("1")}
+		f.docLines["reports/t1/x.csv"] = strings.Split(strings.TrimSuffix(body, "\n"), "\n")
+		app, tt := oneOpen(t, f, "")
+		app.OpenDoc("reports/t1/x.csv")
+		return app, tt
+	}},
+}
+
+func oneEntry(who string) func(*testing.T, *fixture, string) (*desktop.App, *ui.Tester) {
+	return func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		m := newHistModel(f)
+		m.features = []string{"fleets", "history", "links"}
+		m.entries["y2"] = desktop.HistoryEntry{Ref: "y2", Who: who, At: "2026-11-24T09:01:00Z", Text: text}
+		app := historyApp(t, m)
+		tt := sized(t, app, 1100, 2400, false)
+		app.OpenHistoryHit(desktop.HistoryHit{Ref: "y2", Who: who})
+		return app, tt
+	}
+}
+
+func settleOne(tt *ui.Tester) {
+	for range 8 {
+		tt.Frame()
+	}
+}
+
+func TestEveryTextLinksRefsPathsAndWebAddresses(t *testing.T) {
+	for _, place := range onePlaces {
+		t.Run(place.name, func(t *testing.T) {
+			for _, target := range []string{"t71", oneWeb, onePath} {
+				app, tt := place.open(t, oneFixture(t), oneText)
+				settleOne(tt)
+				if _, ok := tt.Find(target); !ok {
+					t.Errorf("%q is not a link: %q", target, tt.Texts())
+					continue
+				}
+				click(t, tt, target)
+				settleOne(tt)
+				switch target {
+				case "t71":
+					if app.Screen != desktop.TaskScreen || app.Ref != "t71" {
+						t.Errorf("t71 opened screen %v %q", app.Screen, app.Ref)
+					}
+				case oneWeb:
+					if got := tt.OpenedURLs(); len(got) != 1 || got[0] != oneWeb {
+						t.Errorf("the web address opened %q", got)
+					}
+					if len(app.AnswerChoices) != 0 {
+						t.Errorf("the link also picked %q", app.AnswerChoices)
+					}
+				case onePath:
+					if app.Screen != desktop.DocScreen || desktop.DocShown(app) != oneDoc {
+						t.Errorf("the path opened screen %v %q", app.Screen, desktop.DocShown(app))
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestEveryWrittenTextDrawsItsPictures(t *testing.T) {
+	for _, place := range onePlaces {
+		if !place.pictures {
+			continue
+		}
+		t.Run(place.name, func(t *testing.T) {
+			_, tt := place.open(t, oneFixture(t), "before\n![The cart]("+onePicture+")\nafter")
+			settleOne(tt)
+			if _, ok := tt.Find("Picture The cart"); !ok {
+				t.Errorf("no picture: %q", tt.Texts())
+			}
+		})
+	}
+}

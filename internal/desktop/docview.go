@@ -270,7 +270,30 @@ func (a *App) docText(c *ui.Context, k kit.Colors, p palette, d Doc) {
 			lines[i] += "… " + docSize(cut.Bytes) + " more on this line"
 		}
 	}
-	kit.DocLinesMarked(c, k, w.From, lines, a.DocWrap, a.docMarks(lines, w.From))
+	marks := a.docMarks(lines, w.From)
+	marks.Links, marks.Follow = a.docLinks(lines), func(dest string) { a.follow(c, dest) }
+	kit.DocLinesMarked(c, k, w.From, lines, a.DocWrap, marks)
+}
+
+func (a *App) docLinks(lines []string) map[int][]kit.TextLink {
+	st := &a.doc
+	src := strings.Join(lines, "\n")
+	if src != st.linkSrc || a.pathGen != st.linkGen || a.Fleet.ID != st.linkFleet {
+		links, cands := literalLinks(a.Fleet.ID, src, a.pathRel(a.Fleet.ID))
+		st.linkSrc, st.linkGen, st.linkFleet, st.linkCands = src, a.pathGen, a.Fleet.ID, cands
+		st.links = map[int][]kit.TextLink{}
+		line, start := 0, 0
+		for _, l := range links {
+			for line+1 < len(lines) && start+len(lines[line])+1 <= l.From {
+				start += len(lines[line]) + 1
+				line++
+			}
+			l.From, l.To = l.From-start, l.To-start
+			st.links[line] = append(st.links[line], l)
+		}
+	}
+	a.askPaths(a.Fleet.ID, st.linkCands)
+	return st.links
 }
 
 func expandTabs(s string) string {
