@@ -483,6 +483,28 @@ func TestASecondSendLooksForTheFirstBeforeItRepeats(t *testing.T) {
 	}
 }
 
+func TestAFailedSendShowsWhatItReadBeforeIt(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		b := newFakeBoard()
+		app, clock := newBoardApp(t, b)
+		app.StartRefresh()
+		tt := sized(t, app, 1100, 760, dark)
+		click(t, tt, "Message the supervisor")
+		tt.Type("keep this text")
+		for _, reply := range []string{"landed before the first try", "landed before the repeat"} {
+			b.setTimeline(func(tl *desktop.Timeline) {
+				tl.Entries = append(tl.Entries, desktop.Entry{Role: "supervisor", Text: reply})
+			})
+			click(t, tt, "Send")
+			clock.Advance(desktop.FocusedRefresh)
+			tt.Frame()
+			if app.SendErr == "" || !tt.HasText(reply) {
+				t.Fatalf("dark %v: send error %q; the conversation must hold %q", dark, app.SendErr, reply)
+			}
+		}
+	}
+}
+
 func TestASendInFlightKeepsTheTextBoxUntilTheAnswer(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)

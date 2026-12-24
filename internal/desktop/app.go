@@ -1514,6 +1514,7 @@ func (a *App) Send() {
 		}
 		a.setStatus(st)
 	}
+	var seen *Timeline
 	failed := func(err error) {
 		if trackable {
 			if a.unsure == nil {
@@ -1526,6 +1527,9 @@ func (a *App) Send() {
 		}
 		a.Busy = false
 		a.SendErr = friendly(err)
+		if seen != nil {
+			a.takeTimeline(*seen)
+		}
 	}
 	stale := func(err error) {
 		if id != a.loadID {
@@ -1535,14 +1539,21 @@ func (a *App) Send() {
 		a.ActionWarn = true
 	}
 	fetch := func() {
+		read := func() (Timeline, error) {
+			tl, err := model.Timeline(ctx, fleet, 0)
+			if err == nil {
+				seen = &tl
+			}
+			return tl, err
+		}
 		deliver := func() (Sent, error) {
 			if recheck {
-				tl, err := model.Timeline(ctx, fleet, 0)
+				tl, err := read()
 				if err != nil || arrived(tl, held.after, body) {
 					return Sent{Timeline: tl, Fresh: true}, err
 				}
 			} else if trackable {
-				tl, err := model.Timeline(ctx, fleet, 0)
+				tl, err := read()
 				if err != nil {
 					trackable = false
 				} else {
@@ -2202,13 +2213,8 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	a.resolveTab(tasksFresh)
 	if a.Fleet.ID == fleet && p.TimelineFresh {
-		next := mergeTimeline(a.Timeline, p.Timeline)
-		if a.away() {
-			a.latestNew += newSupervisorReplies(a.Timeline, next)
-		} else {
-			a.latestNew = 0
-		}
-		a.Timeline, a.pollTimeline, a.timelineRead = next, p.TimelineCursor, true
+		a.takeTimeline(p.Timeline)
+		a.pollTimeline = p.TimelineCursor
 	}
 	if a.Fleet.ID == fleet {
 		a.TimelineErr = a.reads[readTimeline].err
@@ -2278,6 +2284,16 @@ func ackedBetween(have, next []Report) bool {
 		}
 	}
 	return false
+}
+
+func (a *App) takeTimeline(tl Timeline) {
+	next := mergeTimeline(a.Timeline, tl)
+	if a.away() {
+		a.latestNew += newSupervisorReplies(a.Timeline, next)
+	} else {
+		a.latestNew = 0
+	}
+	a.Timeline, a.timelineRead = next, true
 }
 
 func mergeTimeline(have, next Timeline) Timeline {
