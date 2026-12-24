@@ -139,12 +139,12 @@ func (c Client) CallID(ctx context.Context, method string, params, out any) (str
 		return id, err
 	}
 	defer conn.Close()
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
-	}
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
+	grace := cancelGrace
 	stop := context.AfterFunc(ctx, func() {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			_ = conn.SetDeadline(time.Now().Add(cancelGrace))
+		if until := time.Now().Add(grace); errors.Is(ctx.Err(), context.Canceled) && until.Before(deadline) {
+			_ = conn.SetDeadline(until)
 		}
 	})
 	defer stop()

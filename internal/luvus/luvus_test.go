@@ -201,6 +201,7 @@ func TestCallGivesUpOnASilentServer(t *testing.T) {
 		{"the time is up", 200 * time.Millisecond, false, time.Hour, false, os.ErrDeadlineExceeded},
 		{"the context is cancelled", time.Hour, true, 10 * time.Millisecond, false, context.Canceled},
 		{"the answer comes after the cancel", time.Hour, true, time.Hour, true, nil},
+		{"the time is up before the grace ends", 500 * time.Millisecond, true, time.Hour, false, context.Canceled},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			old := *luvus.CancelGrace
@@ -223,7 +224,16 @@ func TestCallGivesUpOnASilentServer(t *testing.T) {
 			go func() {
 				done <- luvus.Client{Socket: srv.Socket, Timeout: c.timeout}.Call(ctx, "hang", nil, nil)
 			}()
-			<-reached
+			select {
+			case <-reached:
+			case <-time.After(10 * time.Second):
+				select {
+				case err := <-done:
+					t.Fatalf("call = %v, and the server never got it", err)
+				default:
+					t.Fatal("the server never got the call, and it has not returned")
+				}
+			}
 			if c.cancel {
 				cancel()
 			}
