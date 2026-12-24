@@ -200,6 +200,7 @@ func TestWatchKeepsALimitEndedWhileAPaneStillShowsAnOldLine(t *testing.T) {
 	if err := st.NoteAttemptLimited(context.Background(), 1, "You've hit your weekly limit", "anthropic", fx.h.clock().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, func() bool { return woken(fx, "attempt.limited") })
 	fx.h.advance(time.Minute)
 	publishStates(fx, sup.PaneID, "working")
 	resume(t, fx, st, a.PaneID)

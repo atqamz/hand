@@ -145,6 +145,7 @@ func TestAStatusEventFromBeforeTheLimitKeepsIt(t *testing.T) {
 		{"old events at the limit", "idle", banner, []string{"working", "done"}, 0, "attempt.limited", 1},
 		{"a new turn", "working", banner, []string{"working"}, 0, "attempt.working", 1},
 		{"old events after the banner left", "idle", "> ", []string{"working", "done"}, 0, "attempt.quiet", 1},
+		{"a short turn that answered", "idle", banner + "\n\n\u25cf Carried on\n\n> ", []string{"working", "done"}, 0, "attempt.quiet", 1},
 		{"a turn after the reset", "idle", banner, []string{"working", "done"}, 24 * time.Hour, "attempt.limited", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
