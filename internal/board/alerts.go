@@ -121,6 +121,9 @@ func (b *Board) alertFeed(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		select {
+		case <-b.stopping():
+			reply()
+			return
 		case <-ctx.Done():
 			return
 		case <-deadline.C:

@@ -1,0 +1,187 @@
+package cli_test
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/atqamz/hand/internal/cli"
+	"github.com/atqamz/hand/internal/luvus/fakeuhp"
+)
+
+func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
+	old := *cli.Reconnect
+	*cli.Reconnect = 10 * time.Millisecond
+	t.Cleanup(func() { *cli.Reconnect = old })
+	const lost = "luvus events.subscribe: no ack"
+
+	type luvusAway struct {
+		fx    *attemptFixture
+		away  *atomic.Bool
+		tries func(n int)
+		leave func()
+		back  func()
+		rows  func() []string
+	}
+	for _, tc := range []struct {
+		name string
+		idle bool
+		run  func(t *testing.T, l luvusAway)
+		want []string
+		said int
+	}{
+		{
+			name: "a question and then the outage",
+			run: func(t *testing.T, l luvusAway) {
+				l.leave()
+				l.fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
+				eventually(t, func() bool { return len(l.rows()) == 1 })
+				l.fx.h.advance(6 * time.Minute)
+				eventually(t, func() bool { return len(l.rows()) == 2 })
+				l.fx.h.advance(2 * time.Hour)
+				l.tries(2)
+				l.back()
+				l.fx.h.advance(time.Minute)
+				l.leave()
+				l.fx.h.advance(6 * time.Minute)
+				eventually(t, func() bool { return len(l.rows()) == 3 })
+			},
+			want: []string{"decision.asked d1", "supervisor.blocked supervisor", "supervisor.blocked supervisor"},
+			said: 3,
+		},
+		{
+			name: "back before five minutes",
+			run: func(t *testing.T, l luvusAway) {
+				l.leave()
+				l.fx.h.advance(4 * time.Minute)
+				l.tries(2)
+				l.back()
+				l.fx.h.advance(10 * time.Minute)
+				l.leave()
+			},
+			said: 2,
+		},
+		{
+			name: "a report that was already read",
+			run: func(t *testing.T, l luvusAway) {
+				l.leave()
+				l.fx.h.ok("report", "add", "--attempt", "a1", "--status", "stuck", "--next", "operator", "--text", "No phone")
+				l.fx.h.ok("report", "ack", "r1")
+				l.fx.h.advance(6 * time.Minute)
+				eventually(t, func() bool { return len(l.rows()) == 1 })
+				l.tries(2)
+			},
+			want: []string{"supervisor.blocked supervisor"},
+		},
+		{
+			name: "nothing runs and nothing waits",
+			idle: true,
+			run: func(t *testing.T, l luvusAway) {
+				l.leave()
+				l.fx.h.advance(6 * time.Minute)
+				l.tries(2)
+			},
+		},
+		{
+			name: "a report needs the operator",
+			run: func(t *testing.T, l luvusAway) {
+				l.leave()
+				l.fx.h.ok("report", "add", "--attempt", "a1", "--status", "progress", "--next", "operator", "--text", "Plug the phone in")
+				l.fx.h.advance(6 * time.Minute)
+				eventually(t, func() bool { return len(l.rows()) == 2 })
+				l.tries(2)
+			},
+			want: []string{"attempt.blocked a1", "supervisor.blocked supervisor"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			if !tc.idle {
+				fx.start()
+			}
+			fakeNotify(t, fx)
+			handled := watchedEvents(t, fx)
+			away := &atomic.Bool{}
+			fx.rt.srv.Handle("events.subscribe", func(json.RawMessage) (any, error) {
+				if away.Load() {
+					return nil, fakeuhp.Drop
+				}
+				return map[string]any{"type": "subscription_started", "replayed": 0}, nil
+			})
+			stop := startWatch(t, fx)
+			tries := func(n int) {
+				t.Helper()
+				want := len(fx.rt.srv.Calls("events.subscribe")) + n
+				eventually(t, func() bool { return len(fx.rt.srv.Calls("events.subscribe")) >= want })
+			}
+			leave := func() {
+				t.Helper()
+				began := time.Now()
+				away.Store(true)
+				fx.rt.srv.DropSubscribers()
+				tries(8)
+				if waited := time.Since(began); waited < 600*time.Millisecond {
+					t.Errorf("8 tries in %v, want a growing wait between them", waited)
+				}
+			}
+			back := func() {
+				t.Helper()
+				away.Store(false)
+				eventually(t, func() bool { return fx.rt.srv.Subscribers() == 1 })
+				fx.rt.srv.Publish("test.back", map[string]any{})
+				handled("test.back", 1)
+			}
+			rows := func() []string {
+				var got []string
+				for _, a := range alertRows(t, fx) {
+					got = append(got, a.Kind+" "+a.Ref)
+				}
+				return got
+			}
+			tc.run(t, luvusAway{fx: fx, away: away, tries: tries, leave: leave, back: back, rows: rows})
+			got := rows()
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("alerts = %v, want %v", got, tc.want)
+			}
+			for _, a := range alertRows(t, fx) {
+				if a.Kind == "supervisor.blocked" && !strings.Contains(a.Text, lost) {
+					t.Errorf("the alert does not name the error: %s", a.Text)
+				}
+				if a.Ref == "a1" && !strings.HasPrefix(a.Text, "a1 has a step for you (r1)") {
+					t.Errorf("a progress report alerts as %q", a.Text)
+				}
+			}
+			out, _ := stop()
+			said := 0
+			for _, line := range strings.Split(out, "\n") {
+				if strings.Contains(line, lost) && !strings.Contains(line, "cannot work with Luvus") {
+					said++
+				}
+			}
+			if n := said; n != max(tc.said, 1) {
+				t.Errorf("the error was written %d times, want %d:\n%.600s", n, max(tc.said, 1), out)
+			}
+		})
+	}
+}
+
+func TestTheWaitForLuvusGrowsToALimit(t *testing.T) {
+	base := *cli.Reconnect
+	limit := 60 * base
+	for _, c := range []struct{ last, connected, want time.Duration }{
+		{0, 0, base},
+		{base, 0, 2 * base},
+		{32 * base, 0, limit},
+		{limit, 0, limit},
+		{limit, limit - time.Millisecond, limit},
+		{limit, limit, base},
+	} {
+		if got := cli.BackOff(c.last, c.connected); got != c.want {
+			t.Errorf("after a wait of %v and %v connected: %v, want %v", c.last, c.connected, got, c.want)
+		}
+	}
+}

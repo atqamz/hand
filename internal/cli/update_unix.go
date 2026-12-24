@@ -3,15 +3,17 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"syscall"
-	"time"
 
 	"github.com/atqamz/hand/internal/state"
 )
 
-var updateGrace = 15 * time.Second
+func untilStopAsked(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithCancel(ctx)
+}
 
 func stopOne(pid int, marker string) error {
 	if !rootAlive(pid, marker) {

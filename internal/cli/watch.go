@@ -35,11 +35,15 @@ const longDetail = "working for 60m"
 
 var quietGrace = 30 * time.Second
 
+const unreadGrace = 2 * time.Minute
+
 const notifyTimeout = 10 * time.Second
 
 var reconnectDelay = 500 * time.Millisecond
 
 const ledgerPoll = 250 * time.Millisecond
+
+const uncheckedGap = time.Minute
 
 func init() {
 	commands["watch"] = cmdWatch
@@ -50,6 +54,7 @@ type watcher struct {
 	st       *state.Store
 	notify   bool
 	every    time.Duration
+	checked  time.Time
 	seen     map[int64]string
 	limited  int64
 	alerted  int64
@@ -73,6 +78,7 @@ type watcher struct {
 	watching time.Time
 	silent   map[int64]string
 	stuck    stuckWake
+	out      outage
 
 	rest           rest
 	still          stillness
@@ -102,6 +108,7 @@ type watcher struct {
 	busy           map[string]bool
 	heldAt         map[int64]time.Time
 	blockedPending map[int64]struct{}
+	unread         map[int64]time.Time
 	busyNow        chan busyList
 	busyMisses     int
 	modelsSaid     map[string]string
@@ -182,7 +189,7 @@ func cmdWatch(r *runner, args []string) error {
 	r.slice = &sliceWatch{}
 	r.screens = &screenLog{m: map[int64]string{}}
 	clickCtx, clickStop := context.WithCancel(ctx)
-	w := &watcher{r: r, st: st, notify: *notify, every: *every, turns: map[int64]*turn{}, kills: map[string]int64{}, busyNow: make(chan busyList, 1), clickCtx: clickCtx}
+	w := &watcher{r: r, st: st, notify: *notify, every: *every, turns: map[int64]*turn{}, kills: map[string]int64{}, unread: map[int64]time.Time{}, busyNow: make(chan busyList, 1), clickCtx: clickCtx}
 	defer func() {
 		clickStop()
 		w.pending.Wait()
@@ -198,17 +205,14 @@ func cmdWatch(r *runner, args []string) error {
 		if errors.Is(err, errHomeMoved) {
 			return fmt.Errorf("%w; restart hand watch from the fleet's new place", err)
 		}
-		if err != nil && ctx.Err() == nil {
-			w.say("luvus: " + err.Error())
+		if ctx.Err() == nil {
+			w.lost(ctx, err)
 		}
 		w.snapshot(ctx)
 		w.pruneInbox(ctx)
 		w.refreshModels(ctx)
 		w.sweepModels(ctx)
-		select {
-		case <-ctx.Done():
-		case <-time.After(reconnectDelay):
-		}
+		w.retry(ctx)
 	}
 	if cause := context.Cause(ctx); errors.Is(cause, errHostLost) {
 		return cause
@@ -276,6 +280,7 @@ func (w *watcher) session(ctx context.Context) error {
 	if err := w.reconcile(sctx, c, caps); err != nil {
 		return err
 	}
+	w.reached(sctx)
 	if err := w.catchUp(sctx, c, caps, carried); err != nil {
 		return err
 	}
@@ -521,7 +526,14 @@ func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capa
 	if err != nil {
 		return err
 	}
-	if err := w.r.sync(ctx, w.st, c, caps); err != nil {
+	if gap, now := w.every+uncheckedGap, w.r.env.Now().Round(0); w.checked.IsZero() || now.Sub(w.checked) > gap {
+		if err := w.st.RestartAttemptChecks(ctx, before, gap); err != nil {
+			return err
+		}
+	}
+	err = w.r.sync(ctx, w.st, c, caps)
+	w.checked = w.r.env.Now().Round(0)
+	if err != nil {
 		return err
 	}
 	for _, a := range before {
@@ -880,6 +892,9 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		}
 	}
 	delete(w.blockedPending, a.ID)
+	if status == "working" {
+		delete(w.unread, a.ID)
+	}
 	t := w.turns[a.ID]
 	switch {
 	case status != "working":
@@ -935,10 +950,19 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 			return nil
 		}
 		s, err := c.Read(ctx, a.PaneID, luvus.ScreenLines)
-		if err != nil {
+		if err != nil && terminalFault(ctx, c, err) {
+			if first, ok := w.unread[a.ID]; !ok {
+				w.unread[a.ID] = w.r.env.Now()
+				return err
+			} else if w.r.env.Now().Sub(first) < unreadGrace {
+				return err
+			}
+		} else if err != nil {
 			return err
+		} else {
+			delete(w.unread, a.ID)
+			w.r.screens.put(a.ID, s.Text)
 		}
-		w.r.screens.put(a.ID, s.Text)
 		line, ok := harness.LimitAt(a.Harness, s.Text, time.Local, w.r.env.Now())
 		refusal, refused := harness.Refusal(a.Harness, s.Text)
 		if refused {

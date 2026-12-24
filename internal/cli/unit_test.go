@@ -102,7 +102,7 @@ func TestBoardUnitFlags(t *testing.T) {
 		return "[Unit]\nDescription=Hand board\n" + after + "\n[Service]\n" +
 			`Environment="PATH=/usr/bin"` + "\n" +
 			`ExecStart="` + exe + `" board --addr 127.0.0.1:7777` + args + "\n" +
-			"Restart=on-failure\nRestartSec=5\nRestartPreventExitStatus=3\n\n" +
+			"Restart=on-failure\nRestartSec=5\nRestartPreventExitStatus=3\nTimeoutStopSec=20\n\n" +
 			"[Install]\nWantedBy=" + target + "\n"
 	}
 	graphical := "After=graphical-session.target\n"
