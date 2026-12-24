@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -75,7 +76,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 	model := fs.String("model", "", "model alias or name")
 	effort := fs.String("effort", "", "reasoning effort")
 	promptFile := fs.String("prompt-file", "", "file holding the worker's briefing")
-	base := fs.String("base", "", "git ref the worktree starts from (default origin/main, fetched first)")
+	base := fs.String("base", "", "git ref the worktree starts from (default origin/main, fetched unless a fetch of it succeeded under a minute ago)")
 	cont := fs.String("continue", "", "ended, cleaned attempt whose branch the worktree checks out; an omitted --harness, --model or --effort comes from it (a flag, then it, then the harness default)")
 	mcpFile := fs.String("mcp", "", "claude and codex only: a set name (mcp/NAME.json in the fleet home), a path to an MCP config inside it, or none; claude starts with --strict-mcp-config, codex with the set's servers as -c overrides and every global server disabled")
 	anyway := fs.Bool("anyway", false, "start even when the harness is at a usage limit or available memory is below worker.min_free_mib")
@@ -289,8 +290,14 @@ func cmdAttemptStart(r *runner, args []string) error {
 			}
 		}
 		start, warning := *base, ""
-		if start == "" && continues == 0 {
-			start, warning = defaultBase(ctx, g)
+		switch {
+		case continues != 0:
+		case start == "":
+			start, warning = defaultBase(ctx, g, r.env.Now)
+		default:
+			if err := fetchMissing(ctx, g, start, r.env.Now, r.env.Stderr); err != nil {
+				return err
+			}
 		}
 		if mcp != "" {
 			if mcp, err = r.mcpGenerate(ctx, st, mcp); err != nil {
@@ -422,6 +429,8 @@ func (r *runner) afterStart(ctx context.Context, st *state.Store, c luvus.Client
 
 const (
 	fetchWait   = 20 * time.Second
+	fetchFresh  = time.Minute
+	fetchMark   = "hand-fetched"
 	submitTries = 3
 )
 
@@ -1175,13 +1184,61 @@ func makePrivate(fleetDir string) error {
 	return nil
 }
 
-func defaultBase(ctx context.Context, g gitcfg.Repo) (base, warning string) {
-	if _, err := g.Git(ctx, "remote", "get-url", "origin"); err != nil {
+func fetchOrigin(ctx context.Context, g gitcfg.Repo, url string, now func() time.Time) error {
+	started := now()
+	fctx, cancel := context.WithTimeout(ctx, fetchWait)
+	defer cancel()
+	if _, err := g.Git(fctx, "fetch", "origin"); err != nil {
+		return err
+	}
+	if mark, err := g.CommonPath(ctx, fetchMark); err == nil {
+		_ = os.WriteFile(mark, fmt.Appendf(nil, "%x %s", sha256.Sum256([]byte(url)), started.Format(time.RFC3339Nano)), 0o600)
+	}
+	return nil
+}
+
+func fetchedLately(ctx context.Context, g gitcfg.Repo, url string, now time.Time) (time.Duration, bool) {
+	mark, err := g.CommonPath(ctx, fetchMark)
+	if err != nil {
+		return 0, false
+	}
+	b, err := os.ReadFile(mark)
+	if err != nil {
+		return 0, false
+	}
+	of, when, _ := strings.Cut(string(b), " ")
+	at, err := time.Parse(time.RFC3339Nano, when)
+	age := now.Sub(at)
+	return age, err == nil && of == fmt.Sprintf("%x", sha256.Sum256([]byte(url))) && age >= 0 && age < fetchFresh
+}
+
+func fetchMissing(ctx context.Context, g gitcfg.Repo, ref string, now func() time.Time, note io.Writer) error {
+	if _, err := g.Git(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err == nil {
+		return nil
+	}
+	url, err := g.Git(ctx, "remote", "get-url", "origin")
+	if err != nil {
+		return nil
+	}
+	fmt.Fprintf(note, "fetching origin for --base %s (%d s at most)\n", ref, int(fetchWait.Seconds()))
+	if err := fetchOrigin(ctx, g, url, now); err != nil {
+		return fmt.Errorf("%w: --base %s names no commit in %s, and the fetch for it failed: %s", state.ErrInvalid, ref, g.Dir, strings.Join(strings.Fields(err.Error()), " "))
+	}
+	return nil
+}
+
+func defaultBase(ctx context.Context, g gitcfg.Repo, now func() time.Time) (base, warning string) {
+	url, err := g.Git(ctx, "remote", "get-url", "origin")
+	if err != nil {
 		return "HEAD", ""
 	}
-	fctx, cancel := context.WithTimeout(ctx, fetchWait)
-	_, err := g.Git(fctx, "fetch", "origin")
-	cancel()
+	if age, fresh := fetchedLately(ctx, g, url, now()); fresh {
+		if remote := remoteDefault(ctx, g); remote != "" {
+			tip, _ := g.Git(ctx, "rev-parse", "--short", remote)
+			return remote, fmt.Sprintf("not fetched again: %s is at %s, fetched %d s ago; a merge since then is not in this worktree", remote, strings.TrimSpace(tip), int(age.Seconds()))
+		}
+	}
+	err = fetchOrigin(ctx, g, url, now)
 	remote := remoteDefault(ctx, g)
 	switch {
 	case err == nil && remote == "":
