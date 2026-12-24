@@ -261,19 +261,40 @@ func TestRunKeepsAFleetWhoseServerIsNotRunning(t *testing.T) {
 }
 
 func TestRunNeverSwitchesAnUnknownServer(t *testing.T) {
-	f := newCycle(t)
-	f.serverRuns(t)
-	f.uhp.Handle("ping", func(json.RawMessage) (any, error) { return map[string]any{"type": "pong"}, nil })
-	rep, err := Run(context.Background(), f.o)
-	if err != nil || alphaLuvus(t, rep) != "unknown" || len(f.log(t, "server.stop", "force")) != 0 {
-		t.Fatalf("report = %+v, %v", rep, err)
-	}
-	if !slices.ContainsFunc(rep.Help, func(h string) bool { return strings.Contains(h, "does not report its version") }) {
-		t.Fatalf("help = %q", rep.Help)
-	}
-	f.current()
-	if rep, err := Run(context.Background(), f.o); err != nil || rep.Status != "up to date" {
-		t.Fatalf("report = %+v, %v", rep, err)
+	for _, tc := range []struct {
+		name  string
+		setup func(*fixture)
+		help  []string
+	}{
+		{name: "a server without a version", setup: func(f *fixture) {
+			f.uhp.Handle("ping", func(json.RawMessage) (any, error) { return map[string]any{"type": "pong"}, nil })
+		}, help: []string{"does not report its version"}},
+		{name: "a session list that fails", setup: func(f *fixture) {
+			f.o.Client = func(fleet.Entry) luvus.Client {
+				return luvus.Client{Relist: func(context.Context, string) (string, error) {
+					return "", errors.New("luvus session list: exit status 1")
+				}}
+			}
+		}, help: []string{"not known whether a server runs", "luvus session list: exit status 1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCycle(t)
+			f.serverRuns(t)
+			tc.setup(f)
+			rep, err := Run(context.Background(), f.o)
+			if err != nil || alphaLuvus(t, rep) != "unknown" || len(f.log(t, "server.stop", "force")) != 0 {
+				t.Fatalf("report = %+v, %v", rep, err)
+			}
+			for _, want := range tc.help {
+				if !slices.ContainsFunc(rep.Help, func(h string) bool { return strings.Contains(h, want) }) {
+					t.Fatalf("help = %q", rep.Help)
+				}
+			}
+			f.current()
+			if rep, err := Run(context.Background(), f.o); err != nil || rep.Status != "up to date" {
+				t.Fatalf("report = %+v, %v", rep, err)
+			}
+		})
 	}
 }
 
