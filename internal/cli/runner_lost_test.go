@@ -257,14 +257,15 @@ func TestARunnerOfAnotherBuildIsAskedToUpdateBeforeItIsCalledGone(t *testing.T) 
 	h.advance(state.RunnerSilentAfter)
 	doctor, _, _ := h.run("doctor")
 	_, refusal, code := h.run(start...)
-	for name, c := range map[string]struct{ out, want string }{
-		"runner list":   {h.ok("runner", "list"), "restart `hand runner run`"},
-		"doctor":        {doctor, "restart `hand runner run`"},
-		"orient":        {h.ok("orient"), "runner laptop needs update, since"},
-		"attempt start": {refusal, "restart `hand runner run`"},
+	const restart = "restart `hand runner run`"
+	for name, c := range map[string]struct{ out, want, next string }{
+		"runner list":   {h.ok("runner", "list"), "needs update", restart},
+		"doctor":        {doctor, "needs update: it runs v0.0.0-old", restart},
+		"orient":        {h.ok("orient"), "runner laptop needs update, since", ""},
+		"attempt start": {refusal, "runner laptop needs update: it runs v0.0.0-old", restart},
 	} {
-		if !strings.Contains(c.out, c.want) || strings.Contains(c.out, "hand runner remove") {
-			t.Errorf("%s = %q, want %q and no advice to remove", name, c.out, c.want)
+		if !strings.Contains(c.out, c.want) || !strings.Contains(c.out, c.next) || strings.Contains(c.out, "hand runner remove") {
+			t.Errorf("%s = %q, want %q and %q and no advice to remove", name, c.out, c.want, c.next)
 		}
 	}
 	if code == 0 {
