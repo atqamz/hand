@@ -162,8 +162,8 @@ fun FleetScreen(
   onNotice: (String) -> Unit,
   onTask: (String) -> Unit,
   onShowAll: () -> Unit,
-  onPress: (String, List<String>) -> Unit,
-  onForce: () -> Unit,
+  onPress: (Drawn, List<String>) -> Unit,
+  onForce: (Drawn) -> Unit,
   onAttempt: (String) -> Unit,
   onSkills: () -> Unit = {},
   onAlerts: () -> Unit = {},
@@ -173,6 +173,7 @@ fun FleetScreen(
   oldFiles: (@Composable () -> Unit)? = null,
   onCloseWarning: (String) -> Unit = {},
   act: (() -> Unit) -> Unit = { it() },
+  onSupervisor: (Drawn, () -> Unit) -> Unit = { _, action -> action() },
   chat: @Composable () -> Unit,
   choice: @Composable (String) -> Unit
 ) {
@@ -201,7 +202,8 @@ fun FleetScreen(
             onControl,
             { onTab(Tab.Chat) },
             oldFiles,
-            act
+            act,
+            onSupervisor
           )
         Body.Tasks -> TasksScreen(state, onTask, onShowAll, onRetry, search)
         Body.Chat -> chat()
