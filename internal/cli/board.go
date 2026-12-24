@@ -122,6 +122,7 @@ func cmdBoard(r *runner, args []string) error {
 	})
 	defer host.Close()
 	srv := &http.Server{Handler: host, ReadHeaderTimeout: 10 * time.Second}
+	board.CloseUnusedOnShutdown(srv)
 	peer = board.NewPeer(host, secret)
 	generation, forgetGeneration, err := recordGeneration(r.env, root)
 	if err != nil {

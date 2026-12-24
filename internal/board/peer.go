@@ -161,6 +161,7 @@ func NewPeer(h *Host, secret string) *Peer {
 		IdleTimeout:       peerIdleWait,
 		ConnContext:       func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, peerKey{}, c) },
 	}
+	CloseUnusedOnShutdown(p.srv)
 	return p
 }
 
