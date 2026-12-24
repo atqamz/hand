@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,6 +68,7 @@ type Report struct {
 	Fleets         []FleetResult
 	Help           []string
 	Failed         bool
+	Failures       []string
 	journal        journal
 	pinned         map[string]string
 	broken         map[string]string
@@ -80,6 +82,8 @@ func sidecarPath(target, goos string) string {
 	_, exe := packaging(goos)
 	return filepath.Join(filepath.Dir(target), sidecar.Name+exe)
 }
+
+var ErrRunning = fmt.Errorf("%w: update: another hand update is running; wait for it to finish", state.ErrConflict)
 
 func lockFile(root string) (*os.File, bool, error) {
 	f, err := os.OpenFile(filepath.Join(root, "update.lock"), os.O_CREATE|os.O_RDWR, 0o600)
@@ -112,7 +116,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			return rep, err
 		}
 		if !ok {
-			return rep, fmt.Errorf("%w: update: another hand update is running; wait for it to finish", state.ErrConflict)
+			return rep, ErrRunning
 		}
 		defer flock.Release(lock)
 	}
@@ -620,6 +624,7 @@ func (r *Report) stopMCP(o Options, e fleet.Entry) {
 
 func (r *Report) fail(help string) {
 	r.Failed = true
+	r.Failures = append(r.Failures, help)
 	r.Help = append(r.Help, help)
 }
 
@@ -1018,20 +1023,29 @@ func (r *Report) skills(ctx context.Context, o Options, home string) {
 		return
 	}
 	behind := map[string]int{}
-	var broken []string
+	var broken, reasons []string
 	for line := range strings.Lines(out) {
 		cells := strings.SplitN(strings.TrimSpace(line), ",", 4)
 		switch {
 		case len(cells) < 4:
 		case slices.Contains([]string{"behind", "edited", "conflict"}, cells[1]):
 			behind[cells[2]]++
-		case cells[1] == "error" && !slices.Contains(broken, cells[2]):
-			broken = append(broken, cells[2])
+		case cells[1] == "error":
+			if !slices.Contains(broken, cells[2]) {
+				broken = append(broken, cells[2])
+			}
+			if why := clip(lastCell(cells[3])); !slices.Contains(reasons, why) {
+				reasons = append(reasons, why)
+			}
 		}
 	}
 	if len(broken) > 0 {
 		slices.Sort(broken)
-		r.Help = append(r.Help, fmt.Sprintf("skills of %s could not be checked in %s; `hand skills outdated --all` there shows why", strings.Join(broken, ", "), home))
+		line := fmt.Sprintf("skills of %s could not be checked in %s: %s", strings.Join(broken, ", "), home, reasons[0])
+		if more := len(reasons) - 1; more > 0 {
+			line += fmt.Sprintf(" (%d more reason: `hand skills outdated --all` there)", more)
+		}
+		r.Help = append(r.Help, line)
 	}
 	for _, scope := range slices.Sorted(maps.Keys(behind)) {
 		flag := "--fleet"
@@ -1039,6 +1053,25 @@ func (r *Report) skills(ctx context.Context, o Options, home string) {
 			flag = "--project " + name
 		}
 		r.Help = append(r.Help, fmt.Sprintf("%d skill(s) of %s are behind or edited in %s; `hand skills outdated %s` there", behind[scope], scope, home, flag))
+	}
+}
+
+func lastCell(row string) string {
+	for {
+		if quoted, err := strconv.QuotedPrefix(row); err == nil {
+			rest, more := strings.CutPrefix(row[len(quoted):], ",")
+			if !more {
+				cell, _ := strconv.Unquote(quoted)
+				return cell
+			}
+			row = rest
+			continue
+		}
+		cell, rest, more := strings.Cut(row, ",")
+		if !more {
+			return cell
+		}
+		row = rest
 	}
 }
 

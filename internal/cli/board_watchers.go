@@ -24,6 +24,11 @@ func (r *runner) keepWatchers(ctx context.Context, root string, every time.Durat
 	next := time.Now().Add(every)
 	for {
 		r.sweepWatchers(ctx, root, failed)
+		var last error
+		if f, ok := readUpdateFailure(root); ok {
+			last = errors.New(f.String())
+		}
+		r.noteWatcher(ctx, failed, "update failure", last)
 		if every > 0 && ctx.Err() == nil && !time.Now().Before(next) {
 			started, err := r.startUpdate(root, &live)
 			if started {
@@ -72,7 +77,7 @@ func (r *runner) noteWatcher(ctx context.Context, failed map[string]string, id s
 	switch id {
 	case "":
 		label = "fleet list"
-	case "update":
+	case "update", "update failure":
 		label = "update"
 	}
 	fmt.Fprintf(r.env.Stderr, "%s: %s\n", label, msg)

@@ -116,6 +116,7 @@ type watcher struct {
 	sessionNote    atomic.Value
 	saying         sync.Mutex
 	alerting       sync.Mutex
+	notified       sync.Mutex
 	bookmark       unreadBookmark
 
 	clickCtx  context.Context
@@ -1142,7 +1143,7 @@ func (w *watcher) send(ctx context.Context, kind, ref, text string) {
 	bin, err := harness.LookPath(name, w.r.env.Getenv("PATH"))
 	if err != nil {
 		if extra != nil {
-			w.say("notify: " + err.Error())
+			w.noteNotify(err)
 		}
 		return
 	}
@@ -1159,7 +1160,14 @@ func (w *watcher) send(ctx context.Context, kind, ref, text string) {
 		cmd.Env = env
 		proc.KillGroupOnCancel(cmd)
 		proc.NoWindow(cmd)
-		_ = cmd.Run()
+		err := cmd.Run()
+		if extra == nil {
+			return
+		}
+		if err != nil && nctx.Err() != nil {
+			err = nctx.Err()
+		}
+		w.noteNotify(err)
 	}()
 }
 

@@ -87,6 +87,7 @@ async function cli(box, srv) {
   equal(state('memory limit'), 'info', 'hand doctor: the memory limit row says why there is none without a systemd user session');
   equal(state('mcp sets'), 'info', 'hand doctor: mcp sets is information only while the fleet has no set');
   equal(state('mcp secrets'), undefined, 'hand doctor: there is no mcp secrets row without a set');
+  for (const name of ['update', 'notify']) equal(state(name), undefined, `hand doctor: there is no ${name} row while nothing failed`);
   check(['ok', 'info'].includes(state('desktop')), 'hand doctor: the desktop row is ok or information only');
   return made;
 }

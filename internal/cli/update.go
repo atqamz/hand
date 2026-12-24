@@ -21,7 +21,7 @@ func init() {
 
 var updateHooks update.Options
 
-func cmdUpdate(r *runner, args []string) error {
+func cmdUpdate(r *runner, args []string) (failure error) {
 	set := flags("update")
 	channel := set.String("channel", "", "edge or stable; required for a source build")
 	check := set.Bool("check", false, "download and compare, but change nothing")
@@ -38,7 +38,13 @@ func cmdUpdate(r *runner, args []string) error {
 	case *channel == "":
 		*channel = Channel
 	}
+	root, err := r.rootDir()
+	if err != nil {
+		return err
+	}
+	var rep update.Report
 	if !*check {
+		defer func() { r.noteUpdate(root, *auto, rep, failure) }()
 		if err := r.accountsRefusal(); err != nil {
 			return err
 		}
@@ -55,11 +61,7 @@ func cmdUpdate(r *runner, args []string) error {
 			return err
 		}
 	}
-	root, err := r.rootDir()
-	if err != nil {
-		return err
-	}
-	rep, err := update.Run(r.ctx(), update.Options{
+	rep, err = update.Run(r.ctx(), update.Options{
 		Target:    target,
 		From:      update.Build{Version: Version, Channel: Channel, Commit: commit(), Schema: state.SchemaVersion, Luvus: luvus.Tested},
 		Channel:   *channel,

@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -18,6 +19,17 @@ import (
 const stampLayout = "20060102T150405"
 
 func Backup(ctx context.Context, root, target string, fleets []fleet.Entry, now time.Time) ([]string, error) {
+	made, err := backup(ctx, root, target, fleets, now)
+	if err != nil {
+		for _, path := range made {
+			_ = os.Remove(path)
+		}
+		return nil, err
+	}
+	return made, nil
+}
+
+func backup(ctx context.Context, root, target string, fleets []fleet.Entry, now time.Time) ([]string, error) {
 	stamp := now.UTC().Format(stampLayout)
 	for taken(root, fleets, stamp) {
 		now = now.Add(time.Second)
@@ -29,12 +41,13 @@ func Backup(ctx context.Context, root, target string, fleets []fleet.Entry, now 
 			continue
 		}
 		dir := fleet.Backups(e.Home)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return out, err
-		}
 		path := filepath.Join(dir, "hand.db."+stamp)
-		if err := backupStore(ctx, e.Home, path, now); err != nil {
-			return out, err
+		err := os.MkdirAll(dir, 0o700)
+		if err == nil {
+			err = backupStore(ctx, e.Home, path, now)
+		}
+		if err != nil {
+			return out, fmt.Errorf("update: back up fleet %s: %w", e.Name, err)
 		}
 		out = append(out, path)
 	}
@@ -125,5 +138,9 @@ func copyFile(src, dst string, mode os.FileMode) error {
 		_ = os.Remove(dst)
 		return err
 	}
-	return out.Close()
+	if err := out.Close(); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	return nil
 }

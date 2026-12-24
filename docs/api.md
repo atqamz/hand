@@ -260,7 +260,7 @@ A receipt:
 | `delay_seconds` | `acked_at` minus `at`, rounded to the nearest second, or `null` while unacknowledged |
 | `slow` | `delay_seconds` is over `slow_after_seconds`, measured on the unrounded delay |
 
-A receipt carries no link, `task_id` or device. Delivery is reported as `fetched_at` and `acked_at`; there is no channel field, since an alert the watcher raises goes to `notify` and to the feed. The one kind a shared MCP service raises, `mcp.down` (ref `mcp`, empty link, [MCP in the vocabulary](vocabulary.md#mcp)), goes to the feed and this route only, because the service has no `notify` command to run.
+A receipt carries no link, `task_id` or device. Delivery is reported as `fetched_at` and `acked_at`; there is no channel field, since an alert the watcher raises goes to `notify` and to the feed. An automatic `hand update` that keeps failing raises `update.failed` (ref `update`, empty link). The one kind a shared MCP service raises, `mcp.down` (ref `mcp`, empty link, [MCP in the vocabulary](vocabulary.md#mcp)), goes to the feed and this route only, because the service has no `notify` command to run.
 
 ```json
 {

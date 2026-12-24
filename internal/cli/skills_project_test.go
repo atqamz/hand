@@ -293,8 +293,12 @@ func TestSkillsLockKeepsTheEntriesOfOtherToolsAndRefusesAnotherVersion(t *testin
 	if err := os.WriteFile(fleetLock(h.home), []byte(`{"version":1,"skills":{}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, errOut, code := h.run("skills", "list", "--fleet"); code != 2 || !strings.Contains(errOut, "lock version 1") {
+	if _, errOut, code := h.run("skills", "list", "--fleet"); code != 2 || !strings.Contains(errOut, "lock version 1") || !strings.Contains(errOut, "`npx skills install` in its folder upgrades it") {
 		t.Fatalf("version 1: code=%d stderr=%q", code, errOut)
+	}
+	writeFiles(t, filepath.Join(h.vars["HOME"], ".agents"), map[string]string{"skills-lock.json": `{"version":1,"skills":{}}`})
+	if _, errOut, code := h.run("skills", "list", "--user"); code != 2 || !strings.Contains(errOut, "lock version 1") || strings.Contains(errOut, "npx") {
+		t.Fatalf("version 1 of the user lock: code=%d stderr=%q", code, errOut)
 	}
 }
 
