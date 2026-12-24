@@ -3,6 +3,7 @@ package cli_test
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -172,8 +173,10 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				if t.Failed() {
+					held := watcherStacks()
+					caps, subs := len(fx.rt.srv.Calls("uhp.capabilities")), len(fx.rt.srv.Calls("events.subscribe"))
 					out, code := stop()
-					t.Logf("alerts %v after %d uhp.capabilities and %d events.subscribe calls, watch exit %d, output:\n%s\nstderr:\n%s", rows(), len(fx.rt.srv.Calls("uhp.capabilities")), len(fx.rt.srv.Calls("events.subscribe")), code, out, fx.watchStderr)
+					t.Logf("alerts %v after %d uhp.capabilities and %d events.subscribe calls, watch exit %d, output:\n%s\nstderr:\n%s\nwatcher before the stop:\n%s", rows(), caps, subs, code, out, fx.watchStderr, held)
 				}
 			})
 			tc.run(t, luvusAway{fx: fx, away: away, tries: tries, leave: leave, mute: hang, back: back, rows: rows})
@@ -202,6 +205,17 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 			}
 		})
 	}
+}
+
+func watcherStacks() string {
+	buf := make([]byte, 1<<20)
+	var held []string
+	for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+		if strings.Contains(g, "internal/cli.(*watcher)") {
+			held = append(held, g)
+		}
+	}
+	return strings.Join(held, "\n\n")
 }
 
 func TestWatchAlertsWhileACallHangs(t *testing.T) {
