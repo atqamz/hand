@@ -674,7 +674,7 @@ func (a *App) moreNeeds(c *ui.Context, k kit.Colors, size float32, hidden, items
 	more.Children(func() { text(k.Accent) })
 	more.PopoverMenuButton(func(m *ui.Menu) {
 		for _, n := range hidden {
-			if m.Item(menuLine(needWord(n.Kind) + " " + n.Ref + ": " + shownText(needLabel(n)))).Chosen() {
+			if m.Item(menuLine(needWord(n.Kind)+" "+n.Ref+": "+shownText(needLabel(n)))).Chosen() && a.stood() {
 				a.showNeed(n, items)
 			}
 		}
