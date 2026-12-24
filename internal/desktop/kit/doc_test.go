@@ -99,7 +99,7 @@ func TestDocRunCutsMatchesAtTheEdgesOfAFragment(t *testing.T) {
 
 func TestALinkKeepsTheKeyboardWhenTheLinesSlide(t *testing.T) {
 	lines := []string{"https://a.example", "https://b.example", "https://c.example"}
-	for _, dark := range []bool{false, true} {
+	for _, mode := range []struct{ dark, wrap bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
 		first := 1
 		var followed []string
 		tt := host(func(c *ui.Context) {
@@ -107,7 +107,7 @@ func TestALinkKeepsTheKeyboardWhenTheLinesSlide(t *testing.T) {
 			for i, l := range shown {
 				links[i] = []TextLink{{From: 0, To: len(l), Dest: l}}
 			}
-			DocLinesMarked(c, ColorsFor(dark), first, shown, false, DocMarks{Links: links, Follow: func(dest string) { followed = append(followed, dest) }})
+			DocLinesMarked(c, ColorsFor(mode.dark), first, shown, mode.wrap, DocMarks{Links: links, Follow: func(dest string) { followed = append(followed, dest) }})
 		})
 		onSecond := func() bool { return tt.Focused(lines[1]) && !tt.Focused(lines[0]) && !tt.Focused(lines[2]) }
 		for range 6 {
@@ -117,13 +117,13 @@ func TestALinkKeepsTheKeyboardWhenTheLinesSlide(t *testing.T) {
 			tt.Key(0, ui.KeyTab)
 		}
 		if !onSecond() {
-			t.Fatalf("dark=%v: Tab never reached the second link", dark)
+			t.Fatalf("%+v: Tab never reached the second link", mode)
 		}
 		first = 2
 		tt.Frame()
 		tt.Key(0, ui.KeyEnter)
 		if !slices.Equal(followed, lines[1:2]) {
-			t.Errorf("dark=%v: followed %q", dark, followed)
+			t.Errorf("%+v: followed %q", mode, followed)
 		}
 	}
 }
