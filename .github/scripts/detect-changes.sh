@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -eu
-go=false android=false workflows=false desktop=false iroh=false setup=false e2e_install=false e2e_harness=false laws=false docs=false system=false
+go=false android=false workflows=false desktop=false iroh=false setup=false e2e_install=false e2e_harness=false laws=false docs=false system=false macos=false
 emit() {
-  for line in "go=$go" "android=$android" "workflows=$workflows" "desktop=$desktop" "iroh=$iroh" "setup=$setup" "e2e_install=$e2e_install" "e2e_harness=$e2e_harness" "laws=$laws" "docs=$docs" "system=$system"; do
+  for line in "go=$go" "android=$android" "workflows=$workflows" "desktop=$desktop" "iroh=$iroh" "setup=$setup" "e2e_install=$e2e_install" "e2e_harness=$e2e_harness" "laws=$laws" "docs=$docs" "system=$system" "macos=$macos"; do
     echo "$line"
     echo "$line" >> "${GITHUB_OUTPUT:-/dev/null}"
   done
 }
 if [ "${EVENT:-}" = "workflow_dispatch" ]; then
+  macos=true
   case "${AREA:-all}" in
     all) go=true android=true workflows=true desktop=true iroh=true setup=true e2e_install=true e2e_harness=true laws=true system=true ;;
     go) go=true system=true ;;
@@ -83,8 +84,18 @@ while IFS= read -r -d '' file; do
       fi
       ;;
   esac
+  case "$file" in
+    *_darwin.go | *_darwin_*.go) macos=true ;;
+    .github/workflows/check.yaml | .github/workflows/desktop.yaml | .github/workflows/iroh.yaml | .github/workflows/e2e-install.yaml | .github/workflows/e2e-harness.yaml | .github/scripts/detect-changes.sh) macos=true ;;
+    install.sh | internal/launcher/* | internal/desktopasset/* | .github/desktop/* | .github/scripts/build-dist.sh | .github/scripts/build-desktop.sh | .github/e2e/install-*.sh | .github/e2e/versions.env) macos=true ;;
+    *.go | *.rs | *.mjs | *.sh)
+      if { cat -- "$file"; git show "origin/${BASE_REF:-main}:$file"; } 2>/dev/null | grep -qE "[Dd]arwin|target_os *= *\"macos\""; then
+        macos=true
+      fi
+      ;;
+  esac
 done <"$list"
 if [ "${EVENT:-}" = "push" ]; then
-  desktop=true setup=false e2e_install=false e2e_harness=false laws=false system=true
+  go=true desktop=true setup=false e2e_install=false e2e_harness=false laws=false system=true macos=true
 fi
 emit

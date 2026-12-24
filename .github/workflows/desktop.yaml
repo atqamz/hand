@@ -2,6 +2,11 @@ name: "[Reuse] Desktop"
 
 on:
   workflow_call:
+    inputs:
+      macos:
+        description: Run the macOS jobs.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -12,17 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux
-            os: ubuntu-latest
-            label: Linux
-          - name: macos
-            os: macos-latest
-            label: MacOS
-          - name: windows
-            os: windows-latest
-            label: Windows
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"name":"linux","os":"ubuntu-latest","label":"Linux"},{"name":"windows","os":"windows-latest","label":"Windows"}',
+          inputs.macos && ',{"name":"macos","os":"macos-latest","label":"MacOS"}' || '')) }}
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.run_attempt == 1 && matrix.name == 'macos' && 'main-macos-smoke' || format('{0}-smoke-{1}', github.run_id, matrix.name) }}
+      cancel-in-progress: true
     timeout-minutes: 20
     defaults:
       run:
@@ -70,17 +72,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux
-            os: ubuntu-latest
-            label: Linux
-          - name: macos
-            os: macos-latest
-            label: MacOS
-          - name: windows
-            os: windows-latest
-            label: Windows
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"name":"linux","os":"ubuntu-latest","label":"Linux"},{"name":"windows","os":"windows-latest","label":"Windows"}',
+          inputs.macos && ',{"name":"macos","os":"macos-latest","label":"MacOS"}' || '')) }}
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.run_attempt == 1 && matrix.name == 'macos' && 'main-macos-window' || format('{0}-window-{1}', github.run_id, matrix.name) }}
+      cancel-in-progress: true
     timeout-minutes: 20
     defaults:
       run:
@@ -164,6 +163,7 @@ jobs:
   companion-desktop-assets:
     name: "[Companion (Desktop)] Assets"
     needs: desktop-smoke
+    if: ${{ !cancelled() && needs.desktop-smoke.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
