@@ -983,7 +983,7 @@ func (a *App) markdownCopy(c *ui.Context, src string) {
 }
 
 func (a *App) markdownAt(c *ui.Context, src string, theme *markdown.Theme) {
-	for _, s := range pictures.Segments(src) {
+	for _, s := range pictures.Segments(shownText(src)) {
 		if s.Text != "" {
 			a.markdownOf(c, a.linked(s.Text), theme)
 		} else {
