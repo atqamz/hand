@@ -17,7 +17,7 @@ import (
 	"github.com/atqamz/hand/internal/toon"
 )
 
-const stopGrace = 5 * time.Second
+var stopGrace = 5 * time.Second
 
 var killGrace = 2 * time.Second
 

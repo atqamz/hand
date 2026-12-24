@@ -74,6 +74,7 @@ type runner struct {
 	guards     []gitcfg.Repo
 	rec        skillsRec
 	starting   int64
+	supAgain   string
 }
 
 type usageError struct{ msg string }

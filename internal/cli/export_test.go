@@ -54,6 +54,7 @@ var (
 	LaunchWait         = &launchWait
 	ExitWait           = &exitWait
 	KillGrace          = &killGrace
+	StopGrace          = &stopGrace
 	ImportWrite        = &importWriteFile
 	RolloverWait       = &rolloverWait
 	RolloverPoll       = &rolloverPoll

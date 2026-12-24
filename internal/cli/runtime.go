@@ -212,7 +212,7 @@ func (r *runner) sync(ctx context.Context, st *state.Store, c luvus.Client, caps
 		if !ok {
 			continue
 		}
-		if a.Status == state.AttemptLaunching && r.markedNoWorker(a.ID) {
+		if a.Status == state.AttemptLaunching && r.markedNoWorker(state.AttemptRef(a.ID)) {
 			if failed := r.failUnrecorded(ctx, st, a.ID); a.TaskID == r.starting {
 				err = failed
 			}

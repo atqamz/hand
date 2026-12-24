@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/atqamz/hand/internal/gitcfg"
 	"github.com/atqamz/hand/internal/state"
@@ -21,25 +23,38 @@ func faultWords(err error) string {
 	return err.Error()
 }
 
-func startedNothing(err error) error {
+func startedNothing(err error) error { return startedNo("worker", "hand attempt start", err) }
+
+func startedNo(role, again string, err error) error {
 	f, ok := state.Diagnose(err)
 	if !ok {
 		return err
 	}
-	return state.Explained(fmt.Sprintf("%s, so Hand started no worker; %s, then run `hand attempt start` again (SQLite: %s)", f.What, f.Fix, f.SQLite), err)
+	next := f.Fix
+	if again != "" {
+		next += ", then run `" + again + "` again"
+	}
+	return state.Explained(fmt.Sprintf("%s, so Hand started no %s; %s (SQLite: %s)", f.What, role, next, f.SQLite), err)
 }
 
 func unrecorded(happened, next string, err error) string {
 	return fmt.Sprintf("%s, but Hand could not record it; %s (%s)", happened, next, faultWords(err))
 }
 
-func (r *runner) noWorkerMark(id int64) string {
-	return filepath.Join(r.home, "locks", state.AttemptRef(id)+".noworker")
+func (r *runner) noWorkerMark(ref string) string {
+	return filepath.Join(r.home, "locks", ref+".noworker")
 }
 
-func (r *runner) markedNoWorker(id int64) bool {
-	_, err := os.Stat(r.noWorkerMark(id))
+func (r *runner) markedNoWorker(ref string) bool {
+	_, err := os.Stat(r.noWorkerMark(ref))
 	return err == nil
+}
+
+func (r *runner) dropMark(ref string) error {
+	if err := os.Remove(r.noWorkerMark(ref)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (r *runner) waitAttempt(id int64) (func(), error) {
@@ -56,7 +71,7 @@ func (r *runner) holdLaunch(id int64) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Remove(r.noWorkerMark(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := r.dropMark(state.AttemptRef(id)); err != nil {
 		unlock()
 		return nil, err
 	}
@@ -68,7 +83,21 @@ func (r *runner) failUnrecorded(ctx context.Context, st *state.Store, id int64) 
 	if err != nil && !errors.Is(err, state.ErrConflict) {
 		return err
 	}
-	_ = os.Remove(r.noWorkerMark(id))
+	_ = r.dropMark(state.AttemptRef(id))
+	return nil
+}
+
+func (r *runner) failUnrecordedSupervisor(ctx context.Context, st *state.Store, sup *state.Supervisor) error {
+	ref := state.SupervisorRef(sup.ID)
+	if sup.Status != state.AttemptLaunching || !r.markedNoWorker(ref) {
+		return nil
+	}
+	_, err := st.EndSupervisor(ctx, sup.ID, state.AttemptFailed, "launch failed and left no supervisor")
+	if err != nil && !errors.Is(err, state.ErrConflict) {
+		return err
+	}
+	_ = r.dropMark(ref)
+	sup.Status = state.AttemptFailed
 	return nil
 }
 
@@ -77,23 +106,47 @@ func (r *runner) failLaunch(ctx context.Context, st *state.Store, a state.Attemp
 		return err
 	}
 	_, endErr := st.EndAttempt(ctx, a.ID, state.AttemptFailed, err.Error())
-	next := "run `hand attempt start` again"
-	if endErr != nil && !errors.Is(endErr, state.ErrConflict) && os.WriteFile(r.noWorkerMark(a.ID), nil, 0o600) != nil {
-		next += " once " + launchGrace.String() + " have passed"
+	return r.noneRuns("worker", state.AttemptRef(a.ID), "hand attempt start", err, endErr)
+}
+
+func (r *runner) noneRuns(role, ref, again string, err, endErr error) error {
+	wait := ""
+	if endErr != nil && !errors.Is(endErr, state.ErrConflict) && os.WriteFile(r.noWorkerMark(ref), nil, 0o600) != nil {
+		wait = " once " + launchGrace.String() + " have passed"
 	}
+	var next []string
 	for _, cause := range []error{err, endErr} {
 		if f, ok := state.Diagnose(cause); ok {
-			next = f.Fix + ", then " + next
+			next = append(next, f.Fix)
 			break
 		}
 	}
-	return state.Explained(fmt.Sprintf("no worker runs: %s did not start, because %s; %s", state.AttemptRef(a.ID), faultWords(err), next), errors.Join(err, endErr))
+	switch {
+	case again != "":
+		next = append(next, "run `"+again+"` again"+wait)
+	case wait != "":
+		next = append(next, "start another"+wait)
+	}
+	words := fmt.Sprintf("no %s runs: %s did not start, because %s", role, ref, faultWords(err))
+	if len(next) > 0 {
+		words += "; " + strings.Join(next, ", then ")
+	}
+	return state.Explained(words, errors.Join(err, endErr))
 }
 
-func unstopped(a state.Attempt, err, stopped error) error {
-	ref := state.AttemptRef(a.ID)
-	words := fmt.Sprintf("%s may still run, do not start another: Hand could not record its pane (%s) and could not stop it (%v). Hand tries the stop again %s after the start; look with `hand attempt show %s`", ref, faultWords(err), stopped, launchGrace, ref)
+func unstopped(ref, show string, pid int, err, stopped error) error {
+	words := fmt.Sprintf("%s may still run, do not start another: Hand could not record its pane (%s) and could not stop it (%v); end process %d if it still runs. Hand tries the stop again %s after the start; look with `%s`", ref, faultWords(err), stopped, pid, launchGrace, show)
 	return state.Explained(words, errors.Join(errLaunchUnknown, err, stopped))
+}
+
+func liveSupervisorError(sup state.Supervisor) error {
+	err := fmt.Errorf("%w: supervisor %s is already live", state.ErrConflict, state.SupervisorRef(sup.ID))
+	created, perr := time.Parse(time.RFC3339Nano, sup.CreatedAt)
+	if sup.Status != state.AttemptLaunching || perr != nil {
+		return err
+	}
+	until := created.Add(launchGrace + time.Second).Truncate(time.Second).Format(time.RFC3339)
+	return fmt.Errorf("%w: its start did not finish, so a supervisor may run as it; Hand fails it after %s, once its terminal is closed", err, until)
 }
 
 func freeBranch(ctx context.Context, st *state.Store, g gitcfg.Repo, a state.Attempt) {

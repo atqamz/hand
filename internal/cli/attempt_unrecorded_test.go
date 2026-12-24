@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -129,7 +130,7 @@ func TestAStartThatCannotStopItsWorkerKeepsTheTask(t *testing.T) {
 	if code == 0 {
 		t.Fatal("start succeeded")
 	}
-	has(t, "error", errOut, "a1 may still run", "do not start another")
+	has(t, "error", errOut, "a1 may still run", "do not start another", "end process "+strconv.Itoa(dead.Process.Pid))
 	secretSQL(t, fx.h.home, refuseRows)
 	fx.rt.srv.Handle("terminal.backend.create", fx.rt.create)
 	if out, errOut, code := fx.h.run(append(unrecordedStart, fx.brief, "t1")...); code != 3 || !strings.Contains(errOut, "already has live attempt a1") {
