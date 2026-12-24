@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ var (
 	turnBullet    = lazy.MustCompile(`(?m)^[●⏺]`)
 	answerBullets = map[string]*lazy.Regexp{
 		"claude": turnBullet,
-		"codex":  lazy.MustCompile(`(?m)^• [^Q]`),
+		"codex":  lazy.MustCompile(`(?m)^• .*`),
 	}
 	ompBanner  = lazy.MustCompile(`(?m)^((?:Error: |✘ )[^\n]*(?:\n[ \t]*\S[^\n]*)*?)\nDismissed when you send your next message\.[ \t]*(?:\n(?:[ \t]*|[^\w\n●][^\n]*)){0,7}\z`)
 	ompEntry   = lazy.MustCompile(`^(?:Error: |✘ Retry failed after \d+ attempts?: )(.*)$`)
@@ -40,7 +41,8 @@ func LimitStands(name, screen string) (stands, known bool) {
 	}
 	bullet, known := answerBullets[name]
 	all := re.FindAllStringIndex(screen, -1)
-	return all != nil && (!known || !bullet.MatchString(screen[all[len(all)-1][1]:])), known
+	answers := func(m []string) bool { return !strings.HasPrefix(m[0], "• Queued follow-up") }
+	return all != nil && (!known || !slices.ContainsFunc(bullet.FindAllStringSubmatch(screen[all[len(all)-1][1]:], -1), answers)), known
 }
 
 func LimitAt(name, screen string, loc *time.Location, now time.Time) (string, bool) {

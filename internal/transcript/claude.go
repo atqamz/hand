@@ -262,6 +262,9 @@ func (s *session) claudeLine(line []byte) {
 		final := rec.Message.StopReason == "end_turn" || rec.Message.StopReason == "stop_sequence"
 		for _, b := range blocks {
 			if b.Type == "text" {
+				if _, limited := harness.Limit("claude", b.Text); limited && rec.IsAPIError {
+					s.refused = rec.Timestamp
+				}
 				s.reply(b.Text, rec.Timestamp, final)
 			}
 		}

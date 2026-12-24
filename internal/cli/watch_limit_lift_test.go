@@ -203,11 +203,17 @@ func TestWatchKeepsALimitEndedWhileAPaneStillShowsAnOldLine(t *testing.T) {
 	eventually(t, func() bool { return woken(fx, "attempt.limited") })
 	fx.h.advance(time.Minute)
 	publishStates(fx, sup.PaneID, "working")
-	resume(t, fx, st, a.PaneID)
+	fx.rt.set(func(rt *fakeRuntime) { rt.status = "working" })
+	publishStates(fx, a.PaneID, "working")
+	eventually(t, func() bool { return count(t, st, "attempt.working") == 1 })
+	fx.h.advance(time.Minute)
 	answerClaude(t, fx, sup.Session, "claude-sonnet-5-5")
-	fx.rt.set(func(rt *fakeRuntime) { rt.screen = strings.TrimSuffix(claudeLimit, "> ") + "● Carried on\n\n> " })
-	turns := len(turnEvents(t, fx))
 	publishStates(fx, sup.PaneID, "done")
+	eventually(t, func() bool { return count(t, st, "limit.lifted") == 1 })
+	turns := len(turnEvents(t, fx))
+	fx.rt.set(func(rt *fakeRuntime) {
+		rt.status, rt.screen = "done", strings.TrimSuffix(claudeLimit, "> ")+"● Carried on\n\n> "
+	})
 	publishStates(fx, a.PaneID, "done")
 	eventually(t, func() bool { return len(turnEvents(t, fx)) > turns })
 	if limited(t, st) || count(t, st, "limit.lifted") != 1 {
@@ -275,16 +281,17 @@ func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 		line, screen, model             string
 		running, early, refused, lifted bool
 	}{
-		"a turn that answered":           {line: sessionLimit, lifted: true},
-		"the limited model answered":     {line: opusLimit, model: "claude-opus-5-6", lifted: true},
-		"another model answered":         {line: opusLimit},
-		"wording Hand does not know":     {line: "You've hit your monthly spend limit"},
-		"a turn older than the limit":    {line: sessionLimit, running: true},
-		"no answer in the transcript":    {line: sessionLimit, model: "<synthetic>"},
-		"the answer is older":            {line: sessionLimit, early: true},
-		"the turn ended on a refusal":    {line: sessionLimit, refused: true},
-		"a limit line still stands":      {line: sessionLimit, screen: claudeLimit},
-		"the turn ended in an API error": {line: sessionLimit, screen: "  ⎿  API Error: 500 overloaded\n\n> "},
+		"a turn that answered":                           {line: sessionLimit, lifted: true},
+		"the limited model answered":                     {line: opusLimit, model: "claude-opus-5-6", lifted: true},
+		"another model answered":                         {line: opusLimit},
+		"the limited model answered under an older name": {line: "You've hit your Haiku limit", model: "claude-3-5-haiku-20241022", lifted: true},
+		"wording Hand does not know":                     {line: "You've hit your monthly spend limit"},
+		"a turn older than the limit":                    {line: sessionLimit, running: true},
+		"no answer in the transcript":                    {line: sessionLimit, model: "<synthetic>"},
+		"the answer is older":                            {line: sessionLimit, early: true},
+		"the turn ended on a refusal":                    {line: sessionLimit, refused: true},
+		"a limit line still stands":                      {line: sessionLimit, screen: claudeLimit},
+		"the turn ended in an API error":                 {line: sessionLimit, screen: "  ⎿  API Error: 500 overloaded\n\n> "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fx := newAttemptFixture(t)
@@ -334,4 +341,183 @@ func TestWatchEndsALimitOnlyOnProof(t *testing.T) {
 			}
 		})
 	}
+}
+
+func endedLimit(t *testing.T, fx *attemptFixture, st *state.Store) {
+	t.Helper()
+	fx.h.advance(time.Minute)
+	if err := st.LiftLimit(context.Background(), "claude", "anthropic", "a1", "", fx.h.clock()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return len(limitWakes(fx)) == 1 })
+	if limited(t, st) {
+		t.Fatal("the limit did not end, or the old line stored it again")
+	}
+}
+
+func refuseClaude(t *testing.T, fx *attemptFixture, session, line string) {
+	t.Helper()
+	appendClaude(t, fx, session, "<synthetic>", `"isApiErrorMessage":true,`, line)
+}
+
+func TestWatchStoresALimitOfOneModelThatAnotherModelAnswered(t *testing.T) {
+	for name, tc := range map[string]struct {
+		supervisor, refused, stored bool
+		model                       string
+	}{
+		"a worker":                              {refused: true, model: "claude-sonnet-5-5", stored: true},
+		"the supervisor":                        {supervisor: true, refused: true, model: "claude-sonnet-5-5", stored: true},
+		"a worker, the limited model answered":  {refused: true, model: "claude-opus-5-5"},
+		"a worker, an old line and no refusal":  {model: "claude-sonnet-5-5"},
+		"the supervisor, the limited answered":  {supervisor: true, refused: true, model: "claude-opus-5-5"},
+		"the supervisor, an old line on screen": {supervisor: true, model: "claude-sonnet-5-5"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx, _ := stallFleet(t, `,"stall":"off"`)
+			fx.h.vars["CLAUDE_CONFIG_DIR"] = t.TempDir()
+			fx.start()
+			st := openStore(t, fx.h)
+			a, session := attemptAndSession(t, st, 1)
+			sup, ok, err := st.LiveSupervisor(context.Background())
+			if err != nil || !ok {
+				t.Fatalf("supervisor: %v, %v", ok, err)
+			}
+			fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "done", cleanScreen })
+			stop := startWatch(t, fx, "--every", "30ms")
+			defer stop()
+			eventually(t, func() bool { return len(turnEvents(t, fx)) == 1 })
+			if err := st.NoteAttemptLimited(context.Background(), 1, sessionLimit, "anthropic", fx.h.clock().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			endedLimit(t, fx, st)
+			fx.h.advance(time.Minute)
+			fx.rt.set(func(rt *fakeRuntime) { rt.screen = "  ⎿  " + opusLimit + "\n\n● Carried on\n\n> " })
+			turn := func(pane, session string, refused bool) {
+				t.Helper()
+				if refused {
+					refuseClaude(t, fx, session, opusLimit)
+				}
+				answerClaude(t, fx, session, tc.model)
+				publishStates(fx, pane, "done")
+			}
+			if tc.supervisor {
+				publishStates(fx, sup.PaneID, "working")
+				turn(sup.PaneID, sup.Session, tc.refused)
+			}
+			resume(t, fx, st, a.PaneID)
+			seen := len(turnEvents(t, fx)) + count(t, st, "attempt.limited")
+			sent := len(fx.rt.prompts())
+			if tc.supervisor {
+				publishStates(fx, a.PaneID, "done")
+			} else {
+				turn(a.PaneID, session, tc.refused)
+			}
+			eventually(t, func() bool { return len(turnEvents(t, fx))+count(t, st, "attempt.limited") > seen })
+			if tc.supervisor {
+				eventually(t, func() bool { return limited(t, st) || len(fx.rt.prompts()) > sent })
+			}
+			if got := limited(t, st); got != tc.stored {
+				t.Fatalf("limit stored = %v, want %v", got, tc.stored)
+			}
+			if tc.supervisor {
+				eventually(t, func() bool { return len(fx.rt.prompts()) > sent })
+			}
+		})
+	}
+}
+
+func TestWatchKeepsTheWakesOfASupervisorThatAnotherModelServes(t *testing.T) {
+	fx, _ := stallFleet(t, `,"stall":"off"`)
+	fx.h.vars["CLAUDE_CONFIG_DIR"] = t.TempDir()
+	fakeNotify(t, fx)
+	fx.start()
+	st := openStore(t, fx.h)
+	sup, ok, err := st.LiveSupervisor(context.Background())
+	if err != nil || !ok {
+		t.Fatalf("supervisor: %v, %v", ok, err)
+	}
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "done", cleanScreen })
+	stop := startWatch(t, fx, "--every", "30ms")
+	defer stop()
+	eventually(t, func() bool { return len(turnEvents(t, fx)) == 1 })
+	reported := func() bool {
+		return slices.ContainsFunc(fx.rt.prompts(), func(p string) bool { return strings.Contains(p, "\nattempt.reported a1") })
+	}
+	fx.h.advance(time.Minute)
+	refuseClaude(t, fx, sup.Session, opusLimit)
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen = "  ⎿  " + opusLimit + "\n\n● Running a command\n\n> " })
+	fx.h.ok("report", "add", "--attempt", "a1", "--status", "done", "--text", "Fixed login")
+	eventually(t, func() bool { return supervisorLimitedRows(t, fx) == 1 })
+	if reported() {
+		t.Fatal("a wake was typed to a refused supervisor that no model has answered")
+	}
+	fx.h.advance(time.Minute)
+	answerClaude(t, fx, sup.Session, "claude-sonnet-5-5")
+	eventually(t, reported)
+	fx.h.advance(time.Minute)
+	again := "You've hit your Opus limit · resets 7:10am (Asia/Jakarta)"
+	refuseClaude(t, fx, sup.Session, again)
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen = "● Carried on\n  ⎿  " + again + "\n\n> " })
+	eventually(t, func() bool { return supervisorLimitedRows(t, fx) == 2 })
+	stop()
+	fx.h.advance(time.Minute)
+	answerClaude(t, fx, sup.Session, "claude-sonnet-5-5")
+	fx.rt.set(func(rt *fakeRuntime) {
+		rt.screen = "  ⎿  " + again + "\n\n● Carried on\n\n> "
+		rt.promptFail, rt.promptFails = "content_revision_conflict", 1
+	})
+	if out := fx.h.ok("supervisor", "send", "--text", "hello"); !strings.Contains(out, "delivered: no") || strings.Contains(out, "supervisor limited") {
+		t.Fatalf("send to a supervisor that another model serves: %s", out)
+	}
+}
+
+func TestWatchTypesTheWakesAfterARefusalWhoseResetTimeHasPassed(t *testing.T) {
+	fx, _ := stallFleet(t, `,"stall":"off"`)
+	fx.h.vars["CLAUDE_CONFIG_DIR"] = t.TempDir()
+	fx.start()
+	st := openStore(t, fx.h)
+	sup, ok, err := st.LiveSupervisor(context.Background())
+	if err != nil || !ok {
+		t.Fatalf("supervisor: %v, %v", ok, err)
+	}
+	past := "You've hit your session limit · resets Sep 1, 2026, 5pm (Asia/Jakarta)"
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "done", cleanScreen })
+	stop := startWatch(t, fx, "--every", "30ms")
+	defer stop()
+	eventually(t, func() bool { return len(turnEvents(t, fx)) == 1 })
+	refuseClaude(t, fx, sup.Session, past)
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen = "  ⎿  " + past + "\n\n> " })
+	fx.h.ok("report", "add", "--attempt", "a1", "--status", "done", "--text", "Fixed login")
+	eventually(t, func() bool {
+		return slices.ContainsFunc(fx.rt.prompts(), func(p string) bool { return strings.Contains(p, "\nattempt.reported a1") })
+	})
+}
+
+func TestWatchHoldsTheSupervisorRefusedAgainWithTheSameLineAfterAnEarlyEnd(t *testing.T) {
+	fx, _ := stallFleet(t, `,"stall":"off"`)
+	fx.h.vars["CLAUDE_CONFIG_DIR"] = t.TempDir()
+	fx.start()
+	st := openStore(t, fx.h)
+	sup, ok, err := st.LiveSupervisor(context.Background())
+	if err != nil || !ok {
+		t.Fatalf("supervisor: %v, %v", ok, err)
+	}
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "done", cleanScreen })
+	stop := startWatch(t, fx, "--every", "30ms")
+	defer stop()
+	eventually(t, func() bool { return len(turnEvents(t, fx)) == 1 })
+	refused := func() {
+		t.Helper()
+		fx.h.advance(time.Minute)
+		refuseClaude(t, fx, sup.Session, sessionLimit)
+		fx.rt.set(func(rt *fakeRuntime) { rt.screen = claudeLimit })
+		publishStates(fx, sup.PaneID, "working", "done")
+		eventually(t, func() bool { return limited(t, st) })
+	}
+	refused()
+	if err := st.NoteAttemptLimited(context.Background(), 1, sessionLimit, "anthropic", fx.h.clock().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	endedLimit(t, fx, st)
+	refused()
 }

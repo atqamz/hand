@@ -608,6 +608,31 @@ func TestClaudeStatusTracksUsageAndCompactions(t *testing.T) {
 	}
 }
 
+func TestRefusedKeepsTheTimeOfTheLastLimitRefusal(t *testing.T) {
+	claude := func(flags, text string) string {
+		return `{"type":"assistant","timestamp":"2026-09-28T01:00:05Z",` + flags + `"message":{"model":"<synthetic>","content":[{"type":"text","text":"` + text + `"}]}}`
+	}
+	codex := func(info string) string {
+		return `{"type":"event_msg","timestamp":"2026-09-28T01:00:05Z","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"` + info + `"}}}`
+	}
+	for name, tc := range map[string]struct {
+		read    func(*session, []byte)
+		line    string
+		refused bool
+	}{
+		"claude at a limit":         {(*session).claudeLine, claude(`"isApiErrorMessage":true,`, "You've hit your weekly limit"), true},
+		"claude with another error": {(*session).claudeLine, claude(`"isApiErrorMessage":true,`, "API Error: 529 overloaded"), false},
+		"codex at a limit":          {(*session).codexLine, codex("usage_limit_exceeded"), true},
+		"codex with another error":  {(*session).codexLine, codex("server_overloaded"), false},
+	} {
+		s := &session{}
+		tc.read(s, []byte(tc.line))
+		if got := s.refused != ""; got != tc.refused {
+			t.Errorf("%s: refused = %q, want one: %v", name, s.refused, tc.refused)
+		}
+	}
+}
+
 func TestClaudeStatusFollowsTheServedModelAndEffort(t *testing.T) {
 	assistant := func(at, model, extra string) string {
 		return `{"type":"assistant","timestamp":"` + at + `",` + extra + `"message":{"model":"` + model + `","content":[]}}` + "\n"

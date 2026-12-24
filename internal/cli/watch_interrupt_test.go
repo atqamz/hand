@@ -122,6 +122,23 @@ func TestAMessageWaitingPastTheBoundDuringAKnownWaitInterruptsOnceAndIsTypedAgai
 	}
 }
 
+func TestASupervisorThatAnotherModelServesIsStillInterrupted(t *testing.T) {
+	f := newInterruptFixture(t, "")
+	line := "You've hit your Opus limit · resets 6:10am (Asia/Jakarta)"
+	f.h.ok("supervisor", "send", "--text", "status?")
+	f.record(
+		`{"type":"assistant","timestamp":"2026-09-26T00:00:10.000Z","isApiErrorMessage":true,"message":{"model":"<synthetic>","content":[{"type":"text","text":"`+line+`"}]}}`,
+		`{"type":"assistant","timestamp":"2026-09-26T00:00:20.000Z","message":{"model":"claude-sonnet-5-5","content":[{"type":"text","text":"Carried on"}]}}`,
+	)
+	f.running("sleep 300")
+	f.rt.set(func(rt *fakeRuntime) {
+		rt.screen = "  ⎿  " + line + "\n\n● Carried on\n\nidle prompt\n❯ \nfooter"
+	})
+	startWatch(t, f.attemptFixture, "--every", "1h")
+	f.pastTheBound()
+	eventually(t, func() bool { return f.input(t, 1).Reason == state.ReasonInterrupted })
+}
+
 func TestAMessageIsNotInterruptedBeforeTheBound(t *testing.T) {
 	f := newInterruptFixture(t, "")
 	f.h.ok("supervisor", "send", "--text", "status?")

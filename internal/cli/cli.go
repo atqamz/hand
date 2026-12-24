@@ -20,6 +20,7 @@ import (
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
+	"github.com/atqamz/hand/internal/transcript"
 )
 
 var Version = "0.16.0"
@@ -58,6 +59,7 @@ type runner struct {
 	exits      *exitLog
 	slice      *sliceWatch
 	screens    *screenLog
+	proofs     *transcript.Reader
 	warnMu     sync.Mutex
 	warns      []string
 	noteLost   string

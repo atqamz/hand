@@ -84,6 +84,7 @@ func (s *session) codexLine(line []byte) {
 			Role    string          `json:"role"`
 			Model   json.RawMessage `json:"model"`
 			Effort  json.RawMessage `json:"effort"`
+			Error   json.RawMessage `json:"error"`
 			Content []struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
@@ -132,6 +133,12 @@ func (s *session) codexLine(line []byte) {
 			s.status.Window = p.Info.Window
 		}
 	case rec.Type == "event_msg" && p.Type == "task_complete":
+		var failed struct {
+			Info json.RawMessage `json:"codex_error_info"`
+		}
+		if json.Unmarshal(p.Error, &failed) == nil && jsonString(failed.Info) == "usage_limit_exceeded" {
+			s.refused = rec.Timestamp
+		}
 		if s.turn != nil && !s.shown && calm(s.turn.Text, true) {
 			s.add(*s.turn)
 		}
