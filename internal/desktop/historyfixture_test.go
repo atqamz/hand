@@ -150,7 +150,7 @@ func historyApp(t *testing.T, m *histModel) *desktop.App {
 	t.Helper()
 	inUTC(t)
 	app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	app.Show(desktop.HistoryScreen)
 	return app

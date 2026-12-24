@@ -656,7 +656,7 @@ func TestAReadStartedBeforeAnActionIsDroppedWhenItLandsAfter(t *testing.T) {
 			m := phoneFixture(t)
 			inUTC(t)
 			app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
-			app.DraftDir = t.TempDir()
+			draftDir(t, app)
 			app.Now = func() time.Time { return *m.clock }
 			posted := make(chan func(), 8)
 			app.Post = func(fn func()) { posted <- fn }
@@ -711,7 +711,7 @@ func TestAnActionAnswerThatLandsAfterThePageWasLeftIsDropped(t *testing.T) {
 			m.revokeEntered = make(chan struct{}, 2)
 			inUTC(t)
 			app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
-			app.DraftDir = t.TempDir()
+			draftDir(t, app)
 			app.Now = func() time.Time { return *m.clock }
 			posted := make(chan func(), 8)
 			app.Post = func(fn func()) { posted <- fn }
@@ -866,7 +866,7 @@ func TestTheCompanionRailItemOpensThePhonePage(t *testing.T) {
 	m := phoneFixture(t)
 	inUTC(t)
 	app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Now = func() time.Time { return *m.clock }
 	app.Boot()
 	tt := sized(t, app, windowWidth, windowHeight, false)
@@ -1144,7 +1144,7 @@ func TestABoardOutageDropsTheLinkAndItsReturnReadsThePageAtOnce(t *testing.T) {
 		}
 		return m, nil
 	})
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Now = func() time.Time { return *m.clock }
 	app.Boot()
 	app.Show(desktop.PhoneScreen)

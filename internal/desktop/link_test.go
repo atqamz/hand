@@ -273,7 +273,7 @@ func TestViewLinkQueuedBeforeTheBoardOpensItsPageOnceItIsRead(t *testing.T) {
 		}
 		return f, nil
 	})
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	if err := app.OpenLink("handboard://view/" + fleetID + "/log"); err != nil {
 		t.Fatal(err)

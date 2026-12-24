@@ -102,21 +102,22 @@ func startWatch(t *testing.T, fx *attemptFixture, flags ...string) func() (strin
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	type result struct {
-		out  string
-		code int
+		out, errOut string
+		code        int
 	}
 	done := make(chan result, 1)
 	go func() {
-		out, _, code := fx.h.runCtx(ctx, append([]string{"watch"}, flags...)...)
+		out, errOut, code := fx.h.runCtx(ctx, append([]string{"watch"}, flags...)...)
 		if fx.watchExited != nil {
 			fx.watchExit = fmt.Sprintf("exit %d, out %q", code, out)
 			close(fx.watchExited)
 		}
-		done <- result{out, code}
+		done <- result{out, errOut, code}
 	}()
 	stop := sync.OnceValues(func() (string, int) {
 		cancel()
 		r := <-done
+		fx.watchStderr = r.errOut
 		eventually(t, func() bool { return fx.rt.srv.Subscribers() == 0 })
 		return r.out, r.code
 	})

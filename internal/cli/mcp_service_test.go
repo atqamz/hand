@@ -138,11 +138,12 @@ func newMCPFixture(t *testing.T, server map[string]string, hand string) *mcpFixt
 	server = server2(server, fx.log)
 	exe := fakebin.Install(t, t.TempDir(), "mcpserver", "mcpserver", server)
 	*cli.WatchExe = os.Executable
-	ready := *cli.MCPReadyWait
+	ready, lock := *cli.MCPReadyWait, *cli.WatcherStartWait
+	*cli.WatcherStartWait = 30 * time.Second
 	t.Cleanup(func() {
 		fx.h.run("mcp", "stop", fx.name)
 		*cli.WatchExe = func() (string, error) { return "", fmt.Errorf("watcher start disabled in tests") }
-		*cli.MCPReadyWait = ready
+		*cli.MCPReadyWait, *cli.WatcherStartWait = ready, lock
 	})
 	if err := os.Mkdir(filepath.Join(fx.h.home, "mcp"), 0o700); err != nil {
 		t.Fatal(err)
@@ -445,6 +446,9 @@ func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
 				server["plan"], server["count"] = "60000", filepath.Join(t.TempDir(), "count")
 			}
 			fx := newMCPFixture(t, server, `{`+mcpHandArgs+`,"idle":"0"}`)
+			if tc.own {
+				*cli.WatcherStartWait = 3 * time.Second
+			}
 			other := fx.task()
 			var late func() (string, string, int)
 			if tc.booting {

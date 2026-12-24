@@ -18,12 +18,16 @@ func (w *watcher) limitStands(ctx context.Context, c luvus.Client, a state.Attem
 		return false, err
 	}
 	ag, err := c.Explain(ctx, a.PaneID)
-	if err != nil || ag.Status == "working" {
-		return false, err
+	if err != nil {
+		stands, err := w.limitUnread(ctx, c, a.ID, err)
+		return stands && status != "working", err
+	}
+	if ag.Status == "working" {
+		return false, nil
 	}
 	s, err := c.Read(ctx, a.PaneID, luvus.ScreenLines)
 	if err != nil {
-		return false, err
+		return w.limitUnread(ctx, c, a.ID, err)
 	}
 	line, ok := harness.LimitAt(a.Harness, s.Text, time.Local, w.r.env.Now())
 	if refusal, refused := harness.Refusal(a.Harness, s.Text); refused {
@@ -39,5 +43,13 @@ func (w *watcher) limitStands(ctx context.Context, c luvus.Client, a state.Attem
 		return false, nil
 	}
 	delete(w.blockedPending, a.ID)
+	return true, nil
+}
+
+func (w *watcher) limitUnread(ctx context.Context, c luvus.Client, id int64, err error) (bool, error) {
+	if !terminalFault(ctx, c, err) {
+		return false, err
+	}
+	delete(w.blockedPending, id)
 	return true, nil
 }

@@ -91,6 +91,21 @@ func TestFakebinCannotBeStartedOnceItsTestIsOver(t *testing.T) {
 	}
 }
 
+func TestFakebinInstallKeepsAnInstalledProgram(t *testing.T) {
+	dir := t.TempDir()
+	path := fakebin.Install(t, dir, "fake", "echo", map[string]string{"word": "old"})
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	fakebin.Install(t, dir, "fake", "echo", map[string]string{"word": "new"})
+	out, err := exec.Command(path, "c").Output()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 || string(out) != "new c\n" {
+		t.Fatalf("installed again = %q, %v", out, err)
+	}
+}
+
 func TestFakebinEmbedSurvivesACopy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "copy")
 	if runtime.GOOS == "windows" {

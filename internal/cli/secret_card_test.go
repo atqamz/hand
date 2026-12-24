@@ -19,6 +19,7 @@ import (
 	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/secret"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -365,9 +366,13 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 			h.vars["PATH"] = c.path + string(os.PathListSeparator) + w.probes
 		}
 		use, card := w.waiting("A="+name, argv...)
-		if i == 0 && os.Getuid() != 0 {
-			if got := unwrapped(w.decision(card).Question); !strings.Contains(got, "/usr/bin/env (by its path only)") || strings.Contains(got, "data.txt (by its path only)") {
-				t.Fatalf("a program that this user cannot write is compared by its path:\n%s", got)
+		if i == 0 {
+			env, err := secret.Files("/usr/bin/env", dir, nil, nil)
+			if err != nil || len(env) != 1 {
+				t.Fatalf("how /usr/bin/env is compared here: %+v, %v", env, err)
+			}
+			if got := unwrapped(w.decision(card).Question); strings.Contains(got, "/usr/bin/env (by its path only)") != (env[0].By == secret.ByPath) || strings.Contains(got, "data.txt (by its path only)") {
+				t.Fatalf("only a program that this user cannot write is compared by its path:\n%s", got)
 			}
 		}
 		answer := c.answer

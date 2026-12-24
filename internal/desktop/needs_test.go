@@ -918,7 +918,7 @@ func TestTheCountdownTicksLocallyAndThenRefreshes(t *testing.T) {
 	f := blockedScreen(t, true)
 	clock := newFakeClock()
 	app := newDesktop(func() (desktop.ReadModel, error) { return f, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Clock = clock
 	app.Now = func() time.Time {
 		clock.mu.Lock()
@@ -1030,7 +1030,7 @@ func TestScenesBlockedStates(t *testing.T) {
 		mode := map[bool]string{false: "light", true: "dark"}[dark]
 		open := func(t *testing.T, f *fixture, now time.Time) (*desktop.App, *ui.Tester) {
 			app := newDesktop(func() (desktop.ReadModel, error) { return f, nil })
-			app.DraftDir = t.TempDir()
+			draftDir(t, app)
 			app.Now = func() time.Time { return now }
 			app.Boot()
 			return app, darkTester(app, dark)
@@ -1083,7 +1083,7 @@ func TestTheCountdownArmsWhenTheWindowInstallsPost(t *testing.T) {
 	f := blockedScreen(t, true)
 	clock := newFakeClock()
 	app := newDesktop(func() (desktop.ReadModel, error) { return pollUnchanged{f}, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	reads := f.count("status:" + fleetID)
 	app.Clock = clock

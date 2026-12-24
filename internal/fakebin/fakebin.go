@@ -108,6 +108,8 @@ func WriteExecutable(path string, b []byte) error {
 	return os.WriteFile(path, b, 0o755)
 }
 
+var installed sync.Map
+
 func Install(t testing.TB, dir, name, behavior string, params map[string]string) string {
 	t.Helper()
 	exe, err := source()
@@ -118,14 +120,17 @@ func Install(t testing.TB, dir, name, behavior string, params map[string]string)
 	if runtime.GOOS == "windows" {
 		path += ".exe"
 	}
-	_ = os.Remove(path)
-	if os.Link(exe, path) != nil && !linkShared(path) {
-		b, err := os.ReadFile(exe)
-		if err == nil {
-			err = WriteExecutable(path, b)
-		}
-		if err != nil {
-			t.Fatal(err)
+	_, ours := installed.LoadOrStore(path, true)
+	if _, err := os.Lstat(path); !ours || err != nil {
+		_ = os.Remove(path)
+		if os.Link(exe, path) != nil && !linkShared(path) {
+			b, err := os.ReadFile(exe)
+			if err == nil {
+				err = WriteExecutable(path, b)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	b, err := json.Marshal(spec{behavior, params})

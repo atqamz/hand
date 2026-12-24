@@ -75,7 +75,7 @@ func alertsHTTPApp(t *testing.T, b *alertsBoard) (*desktop.App, *fakeClock) {
 		HTTP:  srv.Client(),
 	}
 	app := newDesktop(func() (desktop.ReadModel, error) { return c, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	clock := newFakeClock()
 	app.Clock = clock
 	app.Boot()

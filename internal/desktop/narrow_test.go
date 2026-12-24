@@ -639,7 +639,7 @@ func TestAPendingTabResolvesWhenStatusNamesTheNeed(t *testing.T) {
 	f := goldenFixture(t)
 	model := &statusOnlyPoll{ReadModel: f}
 	app := newDesktop(func() (desktop.ReadModel, error) { return model, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	clock := newFakeClock()
 	app.Clock = clock

@@ -1594,6 +1594,11 @@ func submitIfIdle(ctx context.Context, c luvus.Client, sup state.Supervisor) err
 }
 
 func (r *runner) supervisorLimit(ctx context.Context, st *state.Store, c luvus.Client, sup state.Supervisor) (line string, served bool, err error) {
+	defer func() {
+		if err == nil && (line == "" || served) {
+			r.noLimit = sup.ID
+		}
+	}()
 	s, err := c.Read(ctx, sup.PaneID, luvus.ScreenLines)
 	if err != nil {
 		return "", false, err

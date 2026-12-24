@@ -232,7 +232,7 @@ func TestTheMarkStaysUntilEveryKeptPartIsRead(t *testing.T) {
 			f := withDocs(t, twoQuietFleets())
 			f.timeline[fleetID] = desktop.Timeline{Live: true}
 			app := newDesktop(func() (desktop.ReadModel, error) { return cachedCursors{f}, nil })
-			app.DraftDir = t.TempDir()
+			draftDir(t, app)
 			clock := newFakeClock()
 			app.Clock, app.Now = clock, clock.Now
 			app.Boot()
@@ -311,7 +311,7 @@ func TestAPageWhoseLoadAMessageCutsOffIsReadByThePoll(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := goldenFixture(t)
 			app := newDesktop(func() (desktop.ReadModel, error) { return cachedCursors{f}, nil })
-			app.DraftDir = t.TempDir()
+			draftDir(t, app)
 			clock := newFakeClock()
 			app.Clock, app.Now = clock, clock.Now
 			app.Boot()
@@ -396,7 +396,7 @@ func TestALinkThatCancelsTheFirstReadStillReadsTheFleet(t *testing.T) {
 	f := goldenFixture(t)
 	f.status[secondID], f.timeline[secondID], f.tasks[secondID] = f.status[fleetID], f.timeline[fleetID], f.tasks[fleetID]
 	app := newDesktop(func() (desktop.ReadModel, error) { return cachedCursors{f}, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	clock := newFakeClock()
 	app.Clock, app.Now = clock, clock.Now
 	app.Boot()

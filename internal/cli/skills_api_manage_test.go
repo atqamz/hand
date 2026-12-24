@@ -376,11 +376,16 @@ func boardStopsAnAddWhenItShutsDown(t *testing.T, name, from, body string) {
 	base, stop := startBoard(t, f.h, "127.0.0.1")
 	fleetURL, token := fleetPage(t, base, f.h)
 	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
+	client := &http.Client{Jar: jar, Transport: &http.Transport{DisableKeepAlives: true}}
 	ck := hostCookie(fleetURL, token)
 	ck.Path = "/"
 	fu, _ := url.Parse(fleetURL)
 	jar.SetCookies(fu, []*http.Cookie{ck})
+	unused, err := net.Dial("tcp", fu.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unused.Close() })
 	res, err := client.Get(fleetURL + "/api/v1/session")
 	if err != nil {
 		t.Fatal(err)

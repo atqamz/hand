@@ -76,7 +76,12 @@ func TestOneBadTerminalStopsOnlyItsOwnWorker(t *testing.T) {
 			}
 
 			stop := startWatch(t, fx, "--every", "1h")
-			fx.rt.set(func(rt *fakeRuntime) { killGroup(rt.terms[1].cmd) })
+			var pid int
+			fx.rt.set(func(rt *fakeRuntime) {
+				pid = rt.terms[1].cmd.Process.Pid
+				killGroup(rt.terms[1].cmd)
+			})
+			eventually(t, func() bool { return !alive(pid) })
 			fx.rt.srv.Publish("terminal.exited", map[string]any{"pane_id": "3", "terminal_id": "term-2", "server_generation": "gen-1"})
 			eventually(t, func() bool { return len(alertRows(t, fx)) == 1 })
 			if got := alertRows(t, fx)[0]; got.Ref != "a2" {

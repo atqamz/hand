@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -91,24 +92,38 @@ func TestSupervisorLimitAlertsAgainAfterItClears(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("desktop notifications are Unix-only")
 	}
-	fx := newAttemptFixture(t)
-	notes := fakeNotify(t, fx)
-	pane := supervisorPane(t, startClaudeSupervisor(fx.h))
-	fx.start()
-	fx.h.ok("report", "add", "--attempt", "a1", "--status", "done", "--text", "Fixed login")
-	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "idle", claudeLimit })
-	waitHandled := watchedEvents(t, fx)
-	stop := startWatch(t, fx, "--every", "1h")
-	defer stop()
-	eventually(t, func() bool { return supervisorLimitAlerts(notes) == 1 })
-	fx.rt.set(func(rt *fakeRuntime) { rt.screen = "● Back after the reset\n\n> " })
-	publishStatus(fx, pane, "idle")
-	eventually(t, func() bool { return len(fx.rt.prompts()) == 1 })
-	publishStatus(fx, pane, "working")
-	waitHandled("pane.agent_status_changed", 2)
-	fx.rt.set(func(rt *fakeRuntime) { rt.screen = claudeLimit })
-	publishStatus(fx, pane, "idle")
-	eventually(t, func() bool { return supervisorLimitAlerts(notes) == 2 })
+	for _, tc := range []struct {
+		name  string
+		first []string
+		after string
+	}{
+		{name: "between two passes"},
+		{name: "between the two reads of one pass", first: []string{claudeLimit}, after: claudeLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newAttemptFixture(t)
+			notes := fakeNotify(t, fx)
+			pane := supervisorPane(t, startClaudeSupervisor(fx.h))
+			fx.start()
+			fx.h.ok("report", "add", "--attempt", "a1", "--status", "done", "--text", "Fixed login")
+			fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "idle", claudeLimit })
+			waitHandled := watchedEvents(t, fx)
+			stop := startWatch(t, fx, "--every", "1h")
+			defer stop()
+			eventually(t, func() bool { return supervisorLimitAlerts(notes) == 1 })
+			fx.rt.set(func(rt *fakeRuntime) {
+				rt.screen, rt.screens = "● Back after the reset\n\n> ", tc.first
+				rt.onPrompt = func() { rt.screen = cmp.Or(tc.after, rt.screen) }
+			})
+			publishStatus(fx, pane, "idle")
+			eventually(t, func() bool { return len(fx.rt.prompts()) == 1 })
+			publishStatus(fx, pane, "working")
+			waitHandled("pane.agent_status_changed", 2)
+			fx.rt.set(func(rt *fakeRuntime) { rt.screen = claudeLimit })
+			publishStatus(fx, pane, "idle")
+			eventually(t, func() bool { return supervisorLimitAlerts(notes) == 2 })
+		})
+	}
 }
 
 func supervisorLimitAlerts(notes string) int {

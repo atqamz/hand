@@ -754,7 +754,7 @@ func TestARefreshCancelledByItsContextRecordsNothing(t *testing.T) {
 	f := newFixture(t)
 	pid := filepath.Join(t.TempDir(), "pid")
 	f.install("agy", map[string]string{"sleep": "1m", "stdout": agyList, "pid": pid})
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := Refresh(ctx, "agy", f.env, f.opts); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v", err)

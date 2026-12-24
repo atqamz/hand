@@ -171,8 +171,8 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				if t.Failed() {
-					out, _ := stop()
-					t.Logf("alerts %v after %d tries, watch output:\n%s", rows(), len(fx.rt.srv.Calls("events.subscribe")), out)
+					out, code := stop()
+					t.Logf("alerts %v after %d tries, watch exit %d, output:\n%s\nstderr:\n%s", rows(), len(fx.rt.srv.Calls("events.subscribe")), code, out, fx.watchStderr)
 				}
 			})
 			tc.run(t, luvusAway{fx: fx, away: away, tries: tries, leave: leave, mute: hang, back: back, rows: rows})

@@ -2,12 +2,14 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -156,11 +158,24 @@ func TestHeldIdleTurnThatEndsDuringAReconnectIsStillRecorded(t *testing.T) {
 	fx := newAttemptFixture(t)
 	subagent := opencodeSubagent(t, fx)
 	subagent(true)
-	stop := startWatch(t, fx, "--every", "1h")
+	stop := startWatch(t, fx, "--every", "100ms")
 	defer stop()
 	holdAnIdleTurn(t, fx)
-	subagent(false)
+	away, back := make(chan struct{}, 8), make(chan struct{})
+	release := sync.OnceFunc(func() { close(back) })
+	defer release()
+	fx.rt.srv.Handle("events.subscribe", func(json.RawMessage) (any, error) {
+		away <- struct{}{}
+		<-back
+		return map[string]any{"type": "subscription_started", "replayed": 0}, nil
+	})
 	fx.rt.srv.DropSubscribers()
+	eventually(t, func() bool { return len(away) > 0 })
+	if woken(fx, "attempt.quiet") {
+		t.Fatal("the held turn was recorded before the stream was lost")
+	}
+	subagent(false)
+	release()
 	eventually(t, func() bool { return woken(fx, "attempt.quiet") })
 }
 
