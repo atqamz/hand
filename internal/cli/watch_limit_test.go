@@ -2,13 +2,18 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/cli"
+	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -189,5 +194,52 @@ func TestAStatusEventFromBeforeTheLimitKeepsIt(t *testing.T) {
 				t.Fatalf("%d attempt.limited events, want %d", got, tc.limits)
 			}
 		})
+	}
+}
+
+func TestANewTurnIsNotLostWhenItsStatusReadTimesOutAndOneCheckFails(t *testing.T) {
+	setWait(t, cli.LuvusTimeout, time.Second)
+	setWait(t, cli.Reconnect, 10*time.Millisecond)
+	fx := newAttemptFixture(t)
+	fx.start()
+	var slow, failCheck atomic.Bool
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	fx.rt.srv.Handle("agent.explain", func(params json.RawMessage) (any, error) {
+		if slow.CompareAndSwap(true, false) {
+			failCheck.Store(true)
+			<-release
+		}
+		return fx.rt.explain(params)
+	})
+	fx.rt.srv.Handle("uhp.capabilities", func(json.RawMessage) (any, error) {
+		if failCheck.CompareAndSwap(true, false) {
+			return nil, fakeuhp.Fail{Code: "internal", Message: "check failed"}
+		}
+		return map[string]any{"protocol": map[string]any{"name": "luvus-uhp", "major": 1}, "methods": append(slices.Clone(luvus.Required), "events.subscribe"), "server_generation": fx.rt.srv.Generation()}, nil
+	})
+	st := openStore(t, fx.h)
+	recorded := func(kind string) func() bool {
+		return func() bool {
+			e, _, err := st.AttemptSignal(context.Background(), 1)
+			return err == nil && e.Kind == kind
+		}
+	}
+	handled := watchedEvents(t, fx)
+	startWatch(t, fx)
+	fx.rt.srv.Publish("test.after_first_pass", nil)
+	handled("test.after_first_pass", 1)
+	publish := func(status string) {
+		fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = status, "You've hit your limit · resets 3am (UTC)" })
+		fx.rt.srv.Publish("pane.agent_status_changed", map[string]any{"pane": "2", "status": status, "agent": "claude"})
+	}
+	fx.h.advance(time.Hour)
+	publish("idle")
+	eventually(t, recorded("attempt.limited"))
+	slow.Store(true)
+	publish("working")
+	eventually(t, recorded("attempt.working"))
+	if slow.Load() || failCheck.Load() {
+		t.Fatal("the status read did not time out and fail its check once")
 	}
 }

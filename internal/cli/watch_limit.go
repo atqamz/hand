@@ -19,10 +19,8 @@ func (w *watcher) limitStands(ctx context.Context, c luvus.Client, a state.Attem
 	}
 	ag, err := c.Explain(ctx, a.PaneID)
 	if err != nil {
-		if status == "working" && terminalFault(ctx, c, err) {
-			return false, nil
-		}
-		return w.limitUnread(ctx, c, a.ID, err)
+		stands, err := w.limitUnread(ctx, c, a.ID, err)
+		return stands && status != "working", err
 	}
 	if ag.Status == "working" {
 		return false, nil
