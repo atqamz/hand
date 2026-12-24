@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -227,6 +228,9 @@ func TestAnIdleOpencodeWorkerWithASubagentIsHeldAfterARestart(t *testing.T) {
 	fx := newAttemptFixture(t)
 	subagent := opencodeSubagent(t, fx)
 	subagent(true)
+	if err := openStore(t, fx.h).NoteAttempt(context.Background(), 1, "turn_started", ""); err != nil {
+		t.Fatal(err)
+	}
 	fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
 	stop := startWatch(t, fx, "--every", "100ms")
 	defer stop()
