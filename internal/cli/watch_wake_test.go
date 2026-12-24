@@ -142,10 +142,31 @@ func TestWatchAlertsForAStuckWake(t *testing.T) {
 		fx.watch(t)
 		fx.pass(t, 5*time.Minute)
 	}
+	asking := func(t *testing.T, fx *deafFixture) {
+		fx.watch(t)
+		fx.pass(t, 4*time.Minute)
+		if got := fx.deafAlerts(t); len(got) != 0 {
+			t.Fatalf("alerts after 4m = %+v", got)
+		}
+		fx.pass(t, time.Minute)
+		fx.pass(t, time.Hour)
+		has(t, "alert", fx.deafAlerts(t)[0].Text, "supervisor s1 waits for a key", "attach supervisor`")
+		has(t, "orient", fx.h.ok("orient"), "supervisor_waits: ", "s1 waits for a key")
+	}
 	for name, tc := range map[string]struct {
 		reports int
 		run     func(*testing.T, *deafFixture)
 	}{
+		"a permission screen": {run: func(t *testing.T, fx *deafFixture) {
+			fx.rt.set(func(rt *fakeRuntime) { rt.status = "blocked" })
+			asking(t, fx)
+		}},
+		"a trust question": {run: func(t *testing.T, fx *deafFixture) {
+			fx.rt.set(func(rt *fakeRuntime) {
+				rt.screen = "Quick safety check: Is this a project you created or one you trust?\n❯ Yes, I trust this folder\n  No, exit"
+			})
+			asking(t, fx)
+		}},
 		"behind 50 progress reports": {reports: 50, run: after5m},
 		"behind a refused resume note": {run: func(t *testing.T, fx *deafFixture) {
 			st := openStore(t, fx.h)
@@ -194,6 +215,13 @@ func TestWatchDoesNotAlertForAWakeThatIsNotStuck(t *testing.T) {
 			fx.h.ok("supervisor", "send", "--text", "are you there?")
 			fx.look(t)
 			fx.pass(t, time.Hour)
+		},
+		"the screen was answered in between": func(t *testing.T, fx *deafFixture) {
+			fx.becomes(t, "blocked")
+			fx.pass(t, 4*time.Minute)
+			fx.becomes(t, "working")
+			fx.becomes(t, "blocked")
+			fx.pass(t, 4*time.Minute)
 		},
 		"the supervisor worked in between": func(t *testing.T, fx *deafFixture) {
 			fx.pass(t, 4*time.Minute)

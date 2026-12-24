@@ -21,10 +21,18 @@ type Unwatched struct {
 }
 
 func (s *Store) Unwatched(ctx context.Context, managed bool) (Unwatched, error) {
+	return s.UnwatchedSeeing(ctx, managed, nil)
+}
+
+func (s *Store) UnwatchedSeeing(ctx context.Context, managed bool, busy map[int64]bool) (Unwatched, error) {
 	now := s.now()
-	var live, open int
-	err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM attempt WHERE status IN (?, ?)), (SELECT count(*) FROM decision WHERE status = ?)`, AttemptLaunching, AttemptRunning, DecisionOpen).Scan(&live, &open)
-	if err != nil || live > 0 || open > 0 {
+	watched, err := s.attemptWatched(ctx, now, busy)
+	if err != nil || watched {
+		return Unwatched{At: now}, err
+	}
+	var open int
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM decision WHERE status = ?`, DecisionOpen).Scan(&open)
+	if err != nil || open > 0 {
 		return Unwatched{At: now}, err
 	}
 	var timers []Timer
@@ -67,7 +75,7 @@ func (s *Store) Unwatched(ctx context.Context, managed bool) (Unwatched, error) 
 	}
 	var seq int64
 	var since string
-	if err := s.db.QueryRowContext(ctx, `SELECT seq, at FROM event WHERE kind NOT IN ('supervisor.stalled', 'supervisor.delivered', 'supervisor.replied', 'supervisor.limited', 'supervisor.limit_cleared', 'supervisor.turned', 'model.changed') ORDER BY seq DESC LIMIT 1`).Scan(&seq, &since); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT seq, at FROM event WHERE kind NOT IN ('supervisor.stalled', 'supervisor.delivered', 'supervisor.replied', 'supervisor.limited', 'supervisor.limit_cleared', 'supervisor.turned', 'supervisor.unheard', 'model.changed') ORDER BY seq DESC LIMIT 1`).Scan(&seq, &since); err != nil {
 		return Unwatched{}, err
 	}
 	if u.Since, err = time.Parse(time.RFC3339Nano, since); err != nil {
@@ -86,6 +94,48 @@ func (s *Store) Unwatched(ctx context.Context, managed bool) (Unwatched, error) 
 	}
 	u.Idle = now.Sub(u.Since)
 	return u, nil
+}
+
+func (s *Store) attemptWatched(ctx context.Context, now time.Time, busy map[int64]bool) (bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.harness, a.status, COALESCE((SELECT kind FROM event WHERE task_id = a.task_id AND (detail = 'a' || a.id OR detail LIKE 'a' || a.id || ':%') AND kind IN ('attempt.running', 'attempt.working', 'attempt.sent', 'attempt.keys', 'attempt.blocked', 'attempt.limited', 'attempt.idle', 'attempt.quiet') ORDER BY seq DESC LIMIT 1), '') FROM attempt a WHERE a.status IN (?, ?)`, AttemptLaunching, AttemptRunning)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	limited := map[string]string{}
+	for rows.Next() {
+		var id int64
+		var name, status, last string
+		if err := rows.Scan(&id, &name, &status, &last); err != nil {
+			return false, err
+		}
+		working, seen := busy[id]
+		ended := last == "attempt.blocked" || last == "attempt.limited" || last == "attempt.idle" || last == "attempt.quiet"
+		if status == AttemptLaunching || working || !seen && !ended {
+			return true, nil
+		}
+		if last == "attempt.limited" {
+			limited[AttemptRef(id)] = name
+		}
+	}
+	if err := rows.Err(); err != nil || len(limited) == 0 {
+		return false, err
+	}
+	limits, err := limitRows(ctx, s.db, ``)
+	if err != nil {
+		return false, err
+	}
+	for _, l := range limits {
+		if l.Woken || !now.Before(l.Until) {
+			continue
+		}
+		for _, ref := range l.Stopped {
+			if limited[ref] == l.Harness {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func (u Unwatched) IdleFor() string {

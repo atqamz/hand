@@ -209,7 +209,7 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 		}
 		var fleet string
 		if err := tx.QueryRow(`SELECT id FROM fleet`).Scan(&fleet); errors.Is(err, sql.ErrNoRows) {
-			return errNoFleet
+			return ErrNoFleet
 		} else if err != nil {
 			return err
 		}

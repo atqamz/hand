@@ -48,8 +48,8 @@ func cmdFleetMove(r *runner, args []string) error {
 		return fmt.Errorf("%w: not inside a fleet home; cd into one or pass --home DIR", state.ErrNotFound)
 	}
 	db := filepath.Join(home, "hand.db")
-	if _, err := os.Stat(db); err != nil {
-		return fmt.Errorf("%w: no hand home at %s; run `hand init`", state.ErrNotFound, home)
+	if err := r.databaseAt(home); err != nil {
+		return err
 	}
 	root, err := fleet.Root(r.env.Getenv)
 	if err != nil {

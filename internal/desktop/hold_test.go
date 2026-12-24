@@ -148,6 +148,20 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 		n.Keys.Digest, n.Keys.Revision = "other", 10
 		return n
 	}
+	linked := func(h *heldWindow) {
+		st := h.f.status[secondID]
+		st.Needs.Items, st.Needs.Waiting = []desktop.Need{decisionNeed("d1")}, 1
+		h.f.status[secondID] = st
+		h.app.SelectFleet(secondID)
+		h.wait()
+		h.pick("yes", "")
+		h.app.SelectFleet(fleetID)
+		h.wait()
+		if err := h.app.OpenLink("handboard://open/" + secondID + "/decision/d1"); err != nil {
+			h.t.Fatal(err)
+		}
+		h.tt.Frame()
+	}
 	for _, c := range []struct {
 		name   string
 		start  []desktop.Need
@@ -218,6 +232,10 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 			}, func(h *heldWindow) {
 				dropOn(h.t, h.tt, "Send answer", fileOf(h.t, h.t.TempDir(), "login-error.png", 1))
 			}, "upload:login-error.png"},
+		{"a link switched the fleet, Enter on the decision page", []desktop.Need{decisionNeed("d1")}, linked,
+			func(h *heldWindow) { h.press(ui.KeyEnter) }, "answer:d1"},
+		{"a link switched the fleet, a click on the decision page", []desktop.Need{decisionNeed("d1")}, linked,
+			func(h *heldWindow) { _ = h.tt.Click("Send answer"); h.tt.Frame() }, "answer:d1"},
 		{"a second key after a press", []desktop.Need{meetNeed("worker"), otherWorker("a7")},
 			func(h *heldWindow) { h.press(ui.Key1); h.tt.Frame() }, func(h *heldWindow) { h.press(ui.Key1) }, "akeys:a7:1"},
 	} {
@@ -333,17 +351,27 @@ func TestTypingOnIntoALostNoteReachesNobody(t *testing.T) {
 		open    string
 		reached func(h *heldWindow) int
 		end     func(h *heldWindow)
+		empty   bool
 	}{
-		"one second without a key": {workers, "worker:a7", pressed, (*heldWindow).wait},
+		"one second without a key": {workers, "worker:a7", pressed, (*heldWindow).wait, false},
+		"no need for a while":      {workers, "worker:a7", pressed, (*heldWindow).wait, true},
 		"a click": {workers, "worker:a7", pressed, func(h *heldWindow) {
 			h.click("Ticket 1 of 2")
 			h.open("worker:a7")
-		}},
-		"a decision is next": {[]desktop.Need{decisionNeed("d2")}, "decision:d2", picked, (*heldWindow).wait},
+		}, false},
+		"a decision is next": {[]desktop.Need{decisionNeed("d2")}, "decision:d2", picked, (*heldWindow).wait, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := holding(t, 1100, 760, append([]desktop.Need{decisionNeed("d1")}, c.rest...)...)
 			h.pick("", "keep it")
+			if c.empty {
+				h.put()
+				for range 4 {
+					h.clock.Advance(600 * time.Millisecond)
+					h.tt.Frame()
+					h.press(ui.KeyK)
+				}
+			}
 			h.put(c.rest...)
 			for range 4 {
 				h.clock.Advance(600 * time.Millisecond)
