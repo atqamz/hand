@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -157,39 +158,60 @@ var literalCases = []struct{ name, in, want string }{
 	{"plain kinds", "w5 #6 owner/repo#7 xt1 t01", ""},
 	{"code span", "`t1` and `` a2 ``", ""},
 	{"existing link", "[t1](https://example.com/a2) [x](t3)", ""},
-	{"four kinds", "t1 a2 d3 r4", ref("t1") + " " + ref("a2") + " " + ref("d3") + " " + ref("r4")},
-	{"punctuation is literal", "(t1)*_#-[x]<b>&amp;$\\", "&#40;" + ref("t1") + "&#41;&#42;&#95;&#35;&#45;&#91;x&#93;&#60;b&#62;&#38;amp&#59;&#36;&#92;"},
-	{"newline is a hard break", "t1\nx", ref("t1") + "\\\nx"},
-	{"blank line survives", "t1\n\nx", ref("t1") + "\\\n\\\nx"},
-	{"crlf and lone cr", "t1\r\nx\ry", ref("t1") + "\\\nx\\\ny"},
-	{"trailing space and newlines are dropped", "t1 \n\n\t ", ref("t1")},
-	{"leading space is kept", "t1\n    x\n\ty", ref("t1") + "\\\n&#32;&#32;&#32;&#32;x\\\n&#9;y"},
-	{"inner space is kept", "x  t1", "x  " + ref("t1")},
-	{"unicode", "日 t1 é", "日 " + ref("t1") + " é"},
+	{"four kinds", "t1 a2 d3 r4", "{t1} {a2} {d3} {r4}"},
+	{"punctuation is literal", "(t1)*_#-[x]<b>&amp;$\\", "({t1})*_#-[x]<b>&amp;$\\"},
+	{"lines", "t1\r\n\n  a2\n    d3\n\tr4 t5", "{t1}\r\n\n  {a2}\n    {d3}\n\t{r4} {t5}"},
+	{"inside a list and a quote", "- t1\n> a2", "- {t1}\n> {a2}"},
+	{"fence", "```\nt1\n```\nt2", "```\nt1\n```\n{t2}"},
+	{"unicode", "日 t1 é", "日 {t1} é"},
 	{"unicode neighbours", "日t1 éa2 t3日", ""},
+	{"web addresses", "at https://example.com/a2?x=t3, <http://example.com/d1> or www.example.com.", "at {https://example.com/a2?x=t3}, {<http://example.com/d1>} or {www.example.com}."},
+	{"no web address", "mailto:me@example.com ftp://example.com/x", ""},
+	{"www address alone", "see www.google.com.", "see {www.google.com}."},
+	{"paths", "see /srv/a.md and `reports/b.md`, not `reports/c.md`", "see {/srv/a.md} and {`reports/b.md`}, not `reports/c.md`"},
 }
 
-func TestLiteralRefsKeepsTypedTextAndLinksRefs(t *testing.T) {
+func marked(fleet, src string) string {
+	rel := func(p string) string {
+		if p == "/srv/a.md" || p == "reports/b.md" {
+			return p
+		}
+		return ""
+	}
+	links, _ := literalLinks(fleet, src, rel)
+	if len(links) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	at := 0
+	for _, l := range links {
+		b.WriteString(src[at:l.From] + "{" + src[l.From:l.To] + "}")
+		at = l.To
+	}
+	return b.String() + src[at:]
+}
+
+func TestLiteralLinksKeepTypedTextAndFindWhatToOpen(t *testing.T) {
 	for _, tc := range literalCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := literalRefs("f1", tc.in); got != tc.want {
-				t.Fatalf("literalRefs(%q)\n got %q\nwant %q", tc.in, got, tc.want)
+			if got := marked("f1", tc.in); got != tc.want {
+				t.Fatalf("marked(%q)\n got %q\nwant %q", tc.in, got, tc.want)
 			}
 		})
 	}
-	if got := literalRefs("", "t1"); got != "" {
+	if got := marked("", "t1"); got != "" {
 		t.Fatalf("no fleet: %q", got)
 	}
-	if got := literalRefs("f 1", "t1"); got != "" {
+	if got := marked("f 1", "t1"); got != "" {
 		t.Fatalf("a fleet id that is not one: %q", got)
 	}
 }
 
-func TestLiteralRefsStaysFastOnALongLine(t *testing.T) {
+func TestLiteralLinksStayFastOnALongLine(t *testing.T) {
 	src := "t1 " + strings.Repeat("a*b_c <d> t2 ", 100000)
 	start := time.Now()
-	if got := literalRefs("f1", src); !strings.HasPrefix(got, ref("t1")) {
-		t.Fatalf("got %q", got[:40])
+	if got, _ := literalLinks("f1", src, nil); len(got) == 0 || got[0].Dest != "/f1/ref/t1" {
+		t.Fatalf("got %d links", len(got))
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("took %v", d)
@@ -200,16 +222,16 @@ func TestTheRefMemoIsPerFleetAndPerKind(t *testing.T) {
 	a := &App{Fleet: Fleet{ID: "f1"}}
 	const src = "see t1!"
 	first, firstLit := a.linked(src), a.literal(src)
-	if first != "see "+ref("t1")+"!" || firstLit != "see "+ref("t1")+"&#33;" {
-		t.Fatalf("got %q, %q", first, firstLit)
+	if first != "see "+ref("t1")+"!" || len(firstLit) != 1 || firstLit[0].Dest != "/f1/ref/t1" {
+		t.Fatalf("got %q, %v", first, firstLit)
 	}
 	a.Fleet.ID = "f2"
 	second, secondLit := a.linked(src), a.literal(src)
-	if second != strings.ReplaceAll(first, "/f1/", "/f2/") || secondLit != strings.ReplaceAll(firstLit, "/f1/", "/f2/") {
-		t.Fatalf("a stale entry of the other fleet: %q, %q", second, secondLit)
+	if second != strings.ReplaceAll(first, "/f1/", "/f2/") || len(secondLit) != 1 || secondLit[0].Dest != "/f2/ref/t1" {
+		t.Fatalf("a stale entry of the other fleet: %q, %v", second, secondLit)
 	}
 	a.Fleet.ID = "f1"
-	if a.linked(src) != first || a.literal(src) != firstLit {
+	if a.linked(src) != first || !slices.Equal(a.literal(src), firstLit) {
 		t.Fatal("switching back lost the first fleet's entries")
 	}
 }

@@ -6,12 +6,13 @@ type Choice struct {
 	Value       string
 	Key         string
 	Label       string
-	Note        string
+	Note        func()
 	Recommended bool
 	Long        bool
 	Picked      bool
 	Answer      bool
 	Disabled    bool
+	Record      bool
 	Picture     func()
 }
 
@@ -22,16 +23,21 @@ func ChoiceList(c *ui.Context, k Colors, choices []Choice, multi bool) (picked s
 	list := ui.Column(c).Border(1, k.Line).Radius(RadiusLG).Background(k.BG).Clip().Label("Options")
 	list.Children(func() {
 		for i, choice := range choices {
-			row := ui.ButtonBase(c.Key("choice:"+choice.Value)).
-				MinHeight(RowLG).Padding(Space12, Space14).Gap(Space12).
-				AlignItems(ui.Start).Disabled(choice.Disabled)
+			var row ui.Element
+			if choice.Record {
+				row = ui.Row(c.Key("choice:" + choice.Value)).Opacity(0.5)
+			} else {
+				row = ui.ButtonBase(c.Key("choice:" + choice.Value)).Disabled(choice.Disabled)
+			}
+			row.MinHeight(RowLG).Padding(Space12, Space14).Gap(Space12).AlignItems(ui.Start)
 			if choice.Picked {
 				row.Background(k.AccentBG)
 			}
 			if i > 0 {
 				row.Padding(Space12-1, Space14, Space12).BorderWidth(1, 0, 0, 0).BorderColor(k.Line)
 			}
-			if !choice.Disabled {
+			live := !choice.Record && !choice.Disabled
+			if live {
 				row.Cursor(ui.CursorPointer)
 			}
 			row.Children(func() {
@@ -64,15 +70,15 @@ func ChoiceList(c *ui.Context, k Colors, choices []Choice, multi bool) (picked s
 							ui.Badge(c, "Recommended").Background(k.PassBG).TextColor(k.Pass)
 						}
 					})
-					if choice.Note != "" {
-						ui.Text(c, choice.Note).FontSize(Body.Size).TextColor(k.Muted)
+					if choice.Note != nil {
+						choice.Note()
 					}
 					if choice.Picture != nil {
 						choice.Picture()
 					}
 				})
 			})
-			if !choice.Disabled && row.Clicked() {
+			if live && row.Clicked() {
 				picked = choice.Value
 			}
 		}

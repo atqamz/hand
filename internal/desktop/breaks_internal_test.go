@@ -114,13 +114,6 @@ func TestSoftBreaks(t *testing.T) {
 	}
 }
 
-func TestSoftBreaksLeaveOperatorTextAsIs(t *testing.T) {
-	md := literalRefs("f1", "a\nb\n---\nc t1")
-	if got := softBreaks(md); got != md {
-		t.Fatalf("literal text changed:\n got %q\nwant %q", got, md)
-	}
-}
-
 func TestSoftBreaksVeryLongParagraph(t *testing.T) {
 	const n = 20000
 	lines := make([]string, n)

@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -68,6 +70,52 @@ type DocMarks struct {
 	Scroll bool
 	Seq    int
 	Hits   map[int][]DocMatch
+	Links  map[int][]TextLink
+	Follow func(dest string)
+}
+
+type TextLink struct {
+	From, To  int
+	Dest, Tip string
+}
+
+type linkAt struct{ line, from int }
+
+func LinkedRuns(c *ui.Context, k Colors, line int, text string, links []TextLink, pending *[]ui.Span, spans func(from, to int) []ui.Span, follow func(dest string)) {
+	at := 0
+	for _, l := range links {
+		if l.From < at || l.To > len(text) || l.From >= l.To {
+			continue
+		}
+		if l.From > at {
+			*pending = append(*pending, spans(at, l.From)...)
+		}
+		if len(*pending) > 0 {
+			ui.RichText(c, *pending...)
+			*pending = nil
+		}
+		link := ui.Link(c.Key(linkAt{line, l.From}), "", "").TextColor(k.Accent)
+		if l.Tip != "" {
+			link.Tooltip(l.Tip)
+		}
+		link.Children(func() {
+			inner := spans(l.From, l.To)
+			for i := range inner {
+				if inner[i].Color == k.FG {
+					inner[i].Color = k.Accent
+				}
+			}
+			ui.RichText(c, inner...)
+		})
+		entered := link.Shortcut(0, ui.KeyEnter)
+		if link.Clicked() || entered {
+			follow(l.Dest)
+		}
+		at = l.To
+	}
+	if at < len(text) {
+		*pending = append(*pending, spans(at, len(text))...)
+	}
 }
 
 const (
@@ -102,6 +150,20 @@ func docSpans(k Colors, text string, ms []DocMatch, tail string) []ui.Span {
 	return out
 }
 
+func docRun(k Colors, text string, ms []DocMatch) func(from, to int) []ui.Span {
+	return func(from, to int) []ui.Span {
+		var in []DocMatch
+		first, _ := slices.BinarySearchFunc(ms, from+1, func(m DocMatch, after int) int { return cmp.Compare(m.To, after) })
+		for _, m := range ms[first:] {
+			if m.From >= to {
+				break
+			}
+			in = append(in, DocMatch{From: max(m.From, from) - from, To: min(m.To, to) - from, Now: m.Now})
+		}
+		return docSpans(k, text[from:to], in, "")
+	}
+}
+
 func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap bool, marks DocMarks) {
 	last := first + len(lines) - 1
 	width := max(len(strconv.Itoa(last)), 3)
@@ -124,6 +186,16 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 					ui.Text(c, numbers[i]).Font(Mono).FontSize(Meta.Size).
 						FixedLineHeight(Meta.Line).TextColor(k.Muted).NoWrap().Unselectable().
 						Width(gw+docGutter).Padding(0, Space10, 0, Space12).Shrink(0).TextAlign(ui.End)
+					if links := marks.Links[i]; len(links) > 0 {
+						ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).Grow(1).MinWidth(0).Padding(0, Space12, 0, 0).Children(func() {
+							var spans []ui.Span
+							LinkedRuns(c, k, first+i, line, links, &spans, docRun(k, line, marks.Hits[i]), marks.Follow)
+							if len(spans) > 0 {
+								ui.RichText(c, spans...)
+							}
+						})
+						return
+					}
 					if ms := marks.Hits[i]; len(ms) > 0 {
 						ui.RichText(c, docSpans(k, line, ms, "")...).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).Grow(1).MinWidth(0).Padding(0, Space12, 0, 0)
 						return
@@ -153,6 +225,21 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 			FixedLineHeight(Meta.Line).TextColor(k.Muted).NoWrap().Unselectable().
 			Width(gw+docGutter).Padding(0, Space10, 0, Space12).Shrink(0).TextAlign(ui.End)
 		ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Children(func() {
+			if len(marks.Links) > 0 {
+				ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).NoWrap().Padding(0, Space12, 0, 0).Children(func() {
+					var spans []ui.Span
+					for i, line := range lines {
+						LinkedRuns(c, k, first+i, line, marks.Links[i], &spans, docRun(k, line, marks.Hits[i]), marks.Follow)
+						if i < len(lines)-1 {
+							spans = append(spans, ui.Span{Text: "\n", Font: Mono, Size: Meta.Size, Color: k.FG})
+						}
+					}
+					if len(spans) > 0 {
+						ui.RichText(c, spans...)
+					}
+				})
+				return
+			}
 			if len(marks.Hits) > 0 {
 				var spans []ui.Span
 				for i, line := range lines {

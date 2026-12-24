@@ -285,29 +285,7 @@ func (a *App) handLine(c *ui.Context, p palette, g gutter, text, at string, date
 }
 
 func (a *App) handText(c *ui.Context, p palette, text string) {
-	rs, _ := refRanges(a.Fleet.ID, text, nil)
-	if len(rs) == 0 {
-		ui.Text(c, text).FontSize(kit.Meta.Size).LineHeight(1.5).TextColor(p.neutral).MaxLines(1).MinWidth(0)
-		return
-	}
-	ui.RichText(c).FontSize(kit.Meta.Size).LineHeight(1.5).TextColor(p.neutral).MaxLines(1).MinWidth(0).Children(func() {
-		last := 0
-		for _, r := range rs {
-			if last < r.lo {
-				ui.RichText(c, ui.Span{Text: text[last:r.lo]})
-			}
-			ref := text[r.lo:r.hi]
-			l := ui.Link(c, "", "").TextColor(c.Theme().Accent).Tooltip("Open " + ref)
-			l.Children(func() { ui.RichText(c, ui.Span{Text: ref}) })
-			if l.Clicked() {
-				a.OpenRef(ref)
-			}
-			last = r.hi
-		}
-		if last < len(text) {
-			ui.RichText(c, ui.Span{Text: text[last:]})
-		}
-	})
+	a.plain(c, text).FontSize(kit.Meta.Size).LineHeight(1.5).TextColor(p.neutral).MaxLines(1).MinWidth(0)
 }
 
 func (a *App) wakes(c *ui.Context, p palette, g gutter, e Entry, dated bool) {
@@ -383,7 +361,9 @@ func (a *App) logEntry(c *ui.Context, k kit.Colors, p palette, g gutter, r row, 
 							a.shot(c, k, fmt.Sprintf("shot:%s:%d:%d", entryKey(e), part.shot, i), e.Shots[part.shot])
 						})
 					} else {
-						a.operatorText(c, part.text)
+						a.written(c, part.text, func(t ui.Element) {
+							t.FontSize(kit.Message.Size).LineHeight(kit.Message.Line / kit.Message.Size)
+						})
 					}
 				}
 			default:
@@ -394,14 +374,6 @@ func (a *App) logEntry(c *ui.Context, k kit.Colors, p palette, g gutter, r row, 
 			a.shotRow(c, k, e, placed)
 		})
 	})
-}
-
-func (a *App) operatorText(c *ui.Context, text string) {
-	if md := a.literal(text); md != "" {
-		a.markdownOf(c, md, &markdown.Theme{FontSize: kit.Message.Size, LineHeight: kit.Message.Line / kit.Message.Size})
-	} else {
-		ui.Text(c, text).FontSize(kit.Message.Size).LineHeight(kit.Message.Line / kit.Message.Size)
-	}
 }
 
 func (a *App) working(c *ui.Context, p palette) {

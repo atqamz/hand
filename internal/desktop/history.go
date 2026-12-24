@@ -635,7 +635,14 @@ func (a *App) historyEntryCard(c *ui.Context, k kit.Colors, p palette, o *histOp
 				ui.Text(c, "Task "+e.Task).FontSize(kit.Meta.Size).TextColor(p.neutral)
 			}
 		})
-		ui.Text(c, e.Text).FontSize(kit.Message.Size).LineHeight(kit.Message.Line / kit.Message.Size)
+		switch e.Who {
+		case "operator", "decision", "task":
+			a.written(c, e.Text, func(t ui.Element) {
+				t.FontSize(kit.Message.Size).LineHeight(kit.Message.Line / kit.Message.Size)
+			})
+		default:
+			a.markdownCopy(c, shownText(e.Text))
+		}
 		if e.Truncated {
 			ui.Text(c, "Cut at 16 KiB.").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		}

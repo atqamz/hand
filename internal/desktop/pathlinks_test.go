@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,10 +121,10 @@ func TestAPathInProseLinksToo(t *testing.T) {
 	}
 }
 
-func TestPathsInFencedCodeLinksAndTheOperatorsTextNeverLink(t *testing.T) {
+func TestPathsInFencedCodeLinkLabelsAndImagesNeverLink(t *testing.T) {
 	f := pathFixture(t, map[string]string{"reports/a.md": "reports/a.md"},
 		supervisor("```\nreports/a.md\n/abs/a.md\n```\n\n[reports/a.md](https://example.test/x)\n\n![alt](reports/a.md)"),
-		operator("see `reports/a.md` and /abs/a.md"))
+		operator("```\n/abs/a.md\n```"))
 	app, tt := pathApp(t, f, pathSizes[0])
 	frames(tt)
 	if got := f.requests(); len(got) != 0 {
@@ -359,8 +360,8 @@ func TestARequestStaysInsideTheBoardsQueryLimit(t *testing.T) {
 	}
 }
 
-func TestAWorkersTranscriptAndADocumentBodyAreNotLinkedForPaths(t *testing.T) {
-	f := withAttemptTranscript(viewFixture(t))
+func TestADocumentBodyIsNotAskedAboutPaths(t *testing.T) {
+	f := viewFixture(t)
 	f.features = []string{"links"}
 	f.linkTable = map[string]desktop.Link{"reports/a.md": link("reports/a.md")}
 	if f.docs == nil {
@@ -368,14 +369,8 @@ func TestAWorkersTranscriptAndADocumentBodyAreNotLinkedForPaths(t *testing.T) {
 	}
 	f.docs["reports/note.md"] = desktop.Doc{Path: "reports/note.md", Name: "note.md", Kind: "markdown", Text: true, Size: 5, FolderPage: 1}
 	f.docBytes["reports/note.md"] = []byte("# Note\n\nsee `reports/a.md` and /abs/a.md")
-	a := f.attempt[fleetID]
-	a.Transcript.Turns[1].Text = "Wrote `reports/a.md` and /abs/a.md."
-	f.attempt[fleetID] = a
 	app := newApp(t, f)
 	tt := newTesterAt(app, 1440, 900)
-	app.OpenRef("a1")
-	frames(tt)
-	mustText(t, tt, "Wrote reports/a.md and /abs/a.md.")
 	app.OpenDoc("reports/note.md")
 	frames(tt)
 	mustText(t, tt, "Note")
@@ -568,4 +563,85 @@ func TestScenesPathLinks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestALinkKeepsTheKeyboardWhenAnEarlierPathResolves(t *testing.T) {
+	const web, path, file = "https://example.com/p71", "/srv/p/design.md", "reports/t1/notes.txt"
+	for _, place := range []struct {
+		name string
+		open func(app *desktop.App, f *fixture)
+	}{
+		{"your message", func(*desktop.App, *fixture) {}},
+		{"plain-text file", func(app *desktop.App, f *fixture) {
+			f.docLines = map[string][]string{file: {"see " + path, web, "https://example.com/p72"}}
+			f.docs[file] = desktop.Doc{Path: file, Name: "notes.txt", Kind: "text", Text: true, Size: 5, At: "2026-11-20T12:00:00Z"}
+			app.OpenDoc(file)
+		}},
+	} {
+		t.Run(place.name, func(t *testing.T) {
+			both(t, func(t *testing.T, dark bool) {
+				text := "see " + path + " and " + web
+				if place.name != "your message" {
+					text = "no links"
+				}
+				f := pathFixture(t, map[string]string{path: "reports/t1/design.md"}, operator(text))
+				app := newApp(t, f)
+				posted := make(chan func(), 8)
+				app.Post = func(fn func()) { posted <- fn }
+				tt := sized(t, app, windowWidth, windowHeight, dark)
+				place.open(app, f)
+				frames(tt)
+				for range 8 {
+					if _, ok := tt.Find(web); ok {
+						break
+					}
+					waitPost(t, posted)()
+					frames(tt)
+				}
+				onWeb := func() bool { return tt.Focused(web) && !tt.Focused("https://example.com/p72") }
+				for range 60 {
+					if onWeb() {
+						break
+					}
+					tt.Key(0, ui.KeyTab)
+					tt.Frame()
+				}
+				if _, ok := tt.Find(path); ok || !onWeb() {
+					t.Fatalf("path linked early = %v, web link focused = %v", ok, onWeb())
+				}
+				waitPost(t, posted)()
+				frames(tt)
+				if _, ok := tt.Find(path); !ok || !onWeb() {
+					t.Fatalf("path linked = %v, web link still focused = %v", ok, onWeb())
+				}
+				tt.Key(0, ui.KeyEnter)
+				frames(tt)
+				if got := tt.OpenedURLs(); !slices.Equal(got, []string{web}) {
+					t.Fatalf("opened %q", got)
+				}
+			})
+		})
+	}
+}
+
+func TestOneDocumentLineLinksAtMostTwoHundredTimes(t *testing.T) {
+	const file = "reports/t1/notes.txt"
+	var refs []string
+	for i := range 201 {
+		refs = append(refs, fmt.Sprintf("t%d", i+1))
+	}
+	both(t, func(t *testing.T, dark bool) {
+		f := pathFixture(t, nil)
+		f.docLines = map[string][]string{file: {strings.Join(refs, " "), "see t999"}}
+		f.docs[file] = desktop.Doc{Path: file, Name: "notes.txt", Kind: "text", Text: true, Size: 5, At: "2026-11-20T12:00:00Z"}
+		app := newApp(t, f)
+		tt := sized(t, app, windowWidth, windowHeight, dark)
+		app.OpenDoc(file)
+		frames(tt)
+		for label, want := range map[string]bool{"t200": true, "t201": false, "t999": true} {
+			if _, ok := tt.Find(label); ok != want {
+				t.Errorf("%s is a link = %v, want %v", label, ok, want)
+			}
+		}
+	})
 }

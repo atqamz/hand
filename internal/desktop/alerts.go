@@ -330,7 +330,7 @@ func (a *App) alertHead(c *ui.Context, p palette) {
 
 func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) {
 	key := strconv.FormatInt(r.Seq, 10)
-	ui.Row(c).Height(kit.Control).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
+	ui.Row(c).MinHeight(kit.Control).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
 		Role(ui.RoleListItem).Label("alert " + key).Children(func() {
 		alertCell(c, 0).Children(func() {
 			ui.Text(c, stamp(r.At)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
@@ -346,7 +346,12 @@ func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) 
 			}
 		})
 		alertCell(c, 3).Children(func() {
-			ui.Text(c, r.Text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(r.Text)
+			text := shownText(r.Text)
+			if len(a.literal(text)) == 0 {
+				ui.Text(c, text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(text)
+				return
+			}
+			a.plain(c, text).FontSize(kit.Body.Size).Padding(kit.Space4, 0).Grow(1).MinWidth(0)
 		})
 		alertCell(c, 4).Children(func() {
 			switch {

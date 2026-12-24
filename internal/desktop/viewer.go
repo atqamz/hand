@@ -296,7 +296,7 @@ func (a *App) attemptHead(c *ui.Context, p palette) {
 			ui.Text(c, shownText(at.Attempt.Ref)).Font(kit.Mono).FontSize(kit.Meta.Size).
 				TextColor(p.neutral)
 			if at.Attempt.Reason != "" {
-				ui.Text(c, shownText(at.Attempt.Reason)).FontSize(kit.Meta.Size).
+				a.plain(c, shownText(at.Attempt.Reason)).FontSize(kit.Meta.Size).
 					TextColor(p.neutral).SingleLine().Grow(1).MinWidth(0)
 			} else {
 				ui.Spacer(c)
@@ -395,7 +395,7 @@ func (a *App) attemptSections(c *ui.Context, p palette) {
 	if at.Brief == "" {
 		a.quiet(c, p, "No brief is recorded for this attempt.")
 	} else {
-		a.preBox(c, p, at.Brief)
+		a.briefBox(c, p, at.Brief)
 	}
 	if at.Transcript.Shown || at.Transcript.Note != "" {
 		a.mainHead(c, "Transcript")
@@ -422,7 +422,7 @@ func (a *App) attemptSections(c *ui.Context, p palette) {
 						ui.Badge(c, "queued").Background(p.neutralBG).TextColor(p.neutral)
 					}
 				})
-				a.markdownRefs(c, shownText(turn.Text))
+				a.markdown(c, shownText(turn.Text))
 			})
 		}
 		if at.Transcript.More {
@@ -448,7 +448,7 @@ func (a *App) events(c *ui.Context, p palette, events []Event) {
 				ui.Text(c, stamp(e.At)).Font(kit.Mono).FontSize(kit.Meta.Size).
 					TextColor(p.neutral).Width(96).FontFeatures("tnum")
 				ui.Text(c, plainKind(e.Kind)).FontSize(kit.Meta.Size).Width(140)
-				ui.Text(c, shownText(e.Detail)).FontSize(kit.Meta.Size).
+				a.plain(c, shownText(e.Detail)).FontSize(kit.Meta.Size).
 					TextColor(p.neutral).Grow(1).MinWidth(0)
 			})
 		}
@@ -557,8 +557,8 @@ func (a *App) answeredDecision(c *ui.Context, k kit.Colors, p palette, d Decisio
 			for _, o := range d.Options {
 				answered := slices.Contains(keys, o.Key)
 				choices = append(choices, kit.Choice{
-					Value: o.Value, Key: o.Key, Label: shownText(o.Label), Note: shownText(o.Note),
-					Recommended: o.Recommended, Long: o.Long, Disabled: true,
+					Value: o.Value, Key: o.Key, Label: shownText(o.Label), Note: a.optionNote(c, o),
+					Recommended: o.Recommended, Long: o.Long, Record: true,
 					Picked: answered, Answer: answered,
 				})
 			}
@@ -599,8 +599,11 @@ func (a *App) answeredDecision(c *ui.Context, k kit.Colors, p palette, d Decisio
 					}
 				})
 				ui.Box(c).Padding(kit.Space10, kit.Space12).Children(func() {
-					ui.Text(c, shownText(note)).FontSize(kit.Message.Size).
-						FixedLineHeight(kit.Message.Line)
+					ui.Column(c).Children(func() {
+						a.written(c, shownText(note), func(t ui.Element) {
+							t.FontSize(kit.Message.Size).FixedLineHeight(kit.Message.Line)
+						})
+					})
 				})
 			})
 		})
@@ -796,8 +799,7 @@ func (a *App) taskSections(c *ui.Context, p palette) {
 				ui.Text(c, "goal").FontSize(kit.Meta.Size).Bold()
 			})
 			ui.Box(c).Padding(kit.Space10, kit.Space12).Children(func() {
-				ui.Text(c, shownText(t.Task.Goal)).FontSize(kit.Message.Size).
-					FixedLineHeight(kit.Message.Line)
+				a.markdownCopy(c, shownText(t.Task.Goal))
 			})
 		})
 	}
@@ -850,15 +852,14 @@ func (a *App) warnLine(c *ui.Context, p palette, text string) {
 	ui.Text(c, shownText(text)).FontSize(kit.Body.Size).TextColor(p.wait)
 }
 
-// briefMax is the brief box's 24em at the window's 12px mono.
+// briefMax is the brief box's 24em at the window's 12px Meta size.
 var briefMax = 24 * kit.Meta.Size
 
-func (a *App) preBox(c *ui.Context, p palette, text string) {
+func (a *App) briefBox(c *ui.Context, p palette, text string) {
 	ui.Scroll(c).MaxHeight(briefMax).Padding(kit.Space10, kit.Space12).
 		Border(1, p.line).Radius(kit.RadiusLG).Background(p.card).
-		Focusable().Label("The brief").Children(func() {
-		ui.Text(c, shownText(text)).Font(kit.Mono).FontSize(kit.Meta.Size).
-			FixedLineHeight(kit.Meta.Line)
+		Focusable().Selectable().Label("The brief").Children(func() {
+		a.markdown(c, shownText(text))
 	})
 }
 
@@ -963,7 +964,7 @@ func (a *App) decisionLine(c *ui.Context, p palette, d Decision) {
 			}
 		})
 		if d.Answer != "" {
-			ui.Text(c, shownText(d.Answer)).FontSize(kit.Body.Size).TextColor(p.neutral)
+			a.plain(c, shownText(d.Answer)).FontSize(kit.Body.Size).TextColor(p.neutral)
 		}
 	})
 }
