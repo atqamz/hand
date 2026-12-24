@@ -144,7 +144,7 @@ func (c Client) CallID(ctx context.Context, method string, params, out any) (str
 	}
 	stop := context.AfterFunc(ctx, func() {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			_ = conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(cancelGrace))
 		}
 	})
 	defer stop()
@@ -215,6 +215,7 @@ var (
 	pingWait     = 5 * time.Second
 	serverExitBy = 10 * time.Second
 	muteAfter    = DefaultTimeout
+	cancelGrace  = time.Second
 )
 
 func (c Client) ping(ctx context.Context, out any) error {

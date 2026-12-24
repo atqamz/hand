@@ -194,18 +194,27 @@ func TestCallGivesUpOnASilentServer(t *testing.T) {
 		name    string
 		timeout time.Duration
 		cancel  bool
+		grace   time.Duration
+		answers bool
 		want    error
 	}{
-		{"the time is up", 200 * time.Millisecond, false, os.ErrDeadlineExceeded},
-		{"the context is cancelled", time.Hour, true, context.Canceled},
+		{"the time is up", 200 * time.Millisecond, false, time.Hour, false, os.ErrDeadlineExceeded},
+		{"the context is cancelled", time.Hour, true, 10 * time.Millisecond, false, context.Canceled},
+		{"the answer comes after the cancel", time.Hour, true, time.Hour, true, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			old := *luvus.CancelGrace
+			t.Cleanup(func() { *luvus.CancelGrace = old })
+			*luvus.CancelGrace = c.grace
 			srv := fakeuhp.Start(t, sock(t))
-			reached, release := make(chan struct{}), make(chan struct{})
+			reached, release, answer := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			t.Cleanup(func() { close(release) })
 			srv.Handle("hang", func(json.RawMessage) (any, error) {
 				close(reached)
-				<-release
+				select {
+				case <-release:
+				case <-answer:
+				}
 				return nil, nil
 			})
 			ctx, cancel := context.WithCancel(context.Background())
@@ -217,6 +226,14 @@ func TestCallGivesUpOnASilentServer(t *testing.T) {
 			<-reached
 			if c.cancel {
 				cancel()
+			}
+			if c.answers {
+				select {
+				case err := <-done:
+					t.Fatalf("call = %v before its answer", err)
+				case <-time.After(100 * time.Millisecond):
+				}
+				close(answer)
 			}
 			select {
 			case err := <-done:

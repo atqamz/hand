@@ -14,4 +14,5 @@ var (
 	MuteAfter    = &muteAfter
 	ScanGap      = &scanGap
 	ScanTries    = &scanTries
+	CancelGrace  = &cancelGrace
 )
