@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/proc"
 )
@@ -41,10 +42,10 @@ func (r *runner) signedIn(ctx context.Context, name, bin string) (string, string
 	if name == "gh" {
 		status = append(slices.Clone(status), "--no-refresh")
 	}
-	said, err := r.signInStatus(ctx, bin, status)
+	said, err := r.signInStatus(ctx, bin, status, r.env.Environ())
 	if name == "gh" && strings.Contains(said, "unknown flag: --no-refresh") {
 		status = sc.status
-		said, err = r.signInStatus(ctx, bin, status)
+		said, err = r.signInStatus(ctx, bin, status, r.env.Environ())
 	}
 	ran := "`" + bin + " " + strings.Join(status, " ") + "`"
 	var exit *exec.ExitError
@@ -67,10 +68,10 @@ func (r *runner) signedIn(ctx context.Context, name, bin string) (string, string
 	}
 }
 
-func (r *runner) signInStatus(ctx context.Context, bin string, args []string) (string, error) {
+func (r *runner) signInStatus(ctx context.Context, bin string, args, environ []string) (string, error) {
 	cmd := exec.Command(bin, args...)
 	var said strings.Builder
-	cmd.Env, cmd.Stderr, cmd.WaitDelay = r.env.Environ(), &said, time.Second
+	cmd.Env, cmd.Stderr, cmd.WaitDelay = environ, &said, time.Second
 	proc.NoWindow(cmd)
 	err := proc.Patient(ctx, cmd)
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -92,9 +93,26 @@ func (r *runner) doctorSignedIn(ctx context.Context, c *checks, tools []tool) {
 	for i, t := range tools {
 		wg.Go(func() { levels[i], fixes[i] = r.signedIn(ctx, t.name, t.bin) })
 	}
+	accounts, err := harness.LoadAccounts(r.env.Getenv)
+	states := r.accountStates(ctx, accounts)
 	wg.Wait()
 	for i, t := range tools {
 		c.add("signed in "+t.name, levels[i], fixes[i])
+	}
+	if err != nil {
+		c.add("accounts", "fail", err.Error())
+	}
+	for i, a := range accounts {
+		level, fix := "warn", ""
+		switch s := states[i]; s.state {
+		case accountOK:
+			level = "ok"
+		case accountSignedOut, accountNoFolder:
+			fix = s.state + "; run `" + signInCommand(runtime.GOOS, a, s.state) + "`"
+		default:
+			level, fix = "unknown", s.why
+		}
+		c.add("signed in "+a.Harness+" ("+a.Name+")", level, fix)
 	}
 }
 

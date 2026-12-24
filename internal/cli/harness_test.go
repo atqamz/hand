@@ -34,7 +34,7 @@ func exe(dir, name string) string {
 }
 
 func fakeBehaviors() map[string]func([]string) int {
-	return map[string]func([]string) int{"sidecar": sidecarMain, "reader": readerMain, "secretprobe": secretProbeMain, "heldgit": heldGitMain, "mcpserver": mcpServerMain, "desktop": desktopMain, "args": fakebin.RecordArgs, "env": envMain, "fake": fakeMain, "codexmcp": codexMCPMain, "gh": ghMain, "ghstatus": ghStatusMain, "proof": proofMain, "click": clickMain, "lister": listerMain, "ocexport": ocexportMain, "ocapi": ocapiMain, "ocsession": ocsessionMain, "wrap": wrapMain, "die": func([]string) int { fmt.Fprint(os.Stderr, "board cannot start\n"); return 1 }, "linger": lingerMain, "quiet": quietMain, "reporter": reporterMain, "idle": idleMain, "notifyenv": notifyEnvMain, "tailscale": tailscaleMain, "joined": func(args []string) int {
+	return map[string]func([]string) int{"sidecar": sidecarMain, "reader": readerMain, "secretprobe": secretProbeMain, "heldgit": heldGitMain, "mcpserver": mcpServerMain, "desktop": desktopMain, "args": fakebin.RecordArgs, "env": envMain, "fake": fakeMain, "account": accountMain, "codexmcp": codexMCPMain, "gh": ghMain, "ghstatus": ghStatusMain, "proof": proofMain, "click": clickMain, "lister": listerMain, "ocexport": ocexportMain, "ocapi": ocapiMain, "ocsession": ocsessionMain, "wrap": wrapMain, "die": func([]string) int { fmt.Fprint(os.Stderr, "board cannot start\n"); return 1 }, "linger": lingerMain, "quiet": quietMain, "reporter": reporterMain, "idle": idleMain, "notifyenv": notifyEnvMain, "tailscale": tailscaleMain, "joined": func(args []string) int {
 		fakebin.Append(os.Getenv("XDG_LOG"), strings.Join(args, " "))
 		return 0
 	}, "deskopen": func(args []string) int {

@@ -1,0 +1,169 @@
+package harness
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/state"
+)
+
+const AccountsFile = "accounts.json"
+
+type Account struct{ Harness, Name, Folder string }
+
+var accountVars = map[string]string{"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
+
+var accountKeys = map[string][]string{
+	"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS"},
+	"codex":  {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
+}
+
+var envFold = runtime.GOOS == "windows"
+
+func sameVar(a, b string) bool { return a == b || envFold && strings.EqualFold(a, b) }
+
+func AccountVar(harness string) string { return accountVars[harness] }
+
+func AccountsPath(getenv func(string) string) (string, error) {
+	root, err := fleet.LookupRoot(getenv)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, AccountsFile), nil
+}
+
+func LoadAccounts(getenv func(string) string) ([]Account, error) {
+	path, err := AccountsPath(getenv)
+	if err != nil {
+		return nil, nil
+	}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := parseAccounts(b, getenv("HOME"))
+	if err != nil {
+		err = fmt.Errorf("%w: %s: %v", state.ErrInvalid, path, err)
+	}
+	return accounts, err
+}
+
+func parseAccounts(b []byte, home string) (accounts []Account, first error) {
+	if !json.Valid(b) {
+		return nil, errors.New("not JSON")
+	}
+	bad := func(format string, args ...any) {
+		if first == nil {
+			first = fmt.Errorf(format, args...)
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, _ := dec.Token(); t != json.Delim('{') {
+		return nil, errors.New(`want {"claude":{"NAME":"FOLDER"}}`)
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		t, _ := dec.Token()
+		harness, _ := t.(string)
+		if accountVars[harness] == "" {
+			bad("%q is not claude or codex", harness)
+			_ = dec.Decode(new(json.RawMessage))
+			continue
+		}
+		if t, _ := dec.Token(); t != json.Delim('{') {
+			bad("%s wants names and folders", harness)
+			return accounts, first
+		}
+		for dec.More() {
+			t, _ := dec.Token()
+			name, _ := t.(string)
+			var folder string
+			if err := dec.Decode(&folder); err != nil {
+				bad("%s %q wants a folder path", harness, name)
+				continue
+			}
+			key := harness + " " + name
+			switch {
+			case name == "default" || !state.ValidProjectName(name):
+				bad("%q cannot name an account: use a-z, 0-9 and -, and not default", name)
+			case seen[key]:
+				bad("%s %s is listed twice", harness, name)
+			case !filepath.IsAbs(folder):
+				bad("%s %s: %q is not an absolute path", harness, name, folder)
+			case home != "" && (SameFolder(folder, filepath.Join(home, ".claude")) || SameFolder(folder, filepath.Join(home, ".codex"))):
+				bad("%s %s: %s is the default login's folder", harness, name, folder)
+			case slices.ContainsFunc(accounts, func(a Account) bool { return SameFolder(a.Folder, folder) }):
+				bad("%s is listed twice", folder)
+			default:
+				seen[key] = true
+				accounts = append(accounts, Account{harness, name, filepath.Clean(folder)})
+			}
+		}
+		_, _ = dec.Token()
+	}
+	return accounts, first
+}
+
+func SameFolder(a, b string) bool {
+	if sameVar(filepath.Clean(a), filepath.Clean(b)) {
+		return true
+	}
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
+func NamedAccount(getenv func(string) string, name, value string) (Account, bool) {
+	if value == "" || !sameVar(name, "CLAUDE_CONFIG_DIR") && !sameVar(name, "CODEX_HOME") {
+		return Account{}, false
+	}
+	accounts, _ := LoadAccounts(getenv)
+	i := slices.IndexFunc(accounts, func(a Account) bool { return SameFolder(a.Folder, value) })
+	if i < 0 {
+		return Account{}, false
+	}
+	return accounts[i], true
+}
+
+func DefaultEnv(getenv func(string) string, environ func() []string) (func(string) string, func() []string) {
+	return func(name string) string {
+			v := getenv(name)
+			if _, named := NamedAccount(getenv, name, v); named {
+				return ""
+			}
+			return v
+		}, func() []string {
+			return slices.DeleteFunc(slices.Clone(environ()), func(kv string) bool {
+				name, value, _ := strings.Cut(kv, "=")
+				_, named := NamedAccount(getenv, name, value)
+				return named
+			})
+		}
+}
+
+func AccountEnviron(environ []string, harness, folder string) []string {
+	if folder == "" {
+		return environ
+	}
+	drop := append([]string{accountVars[harness]}, accountKeys[harness]...)
+	out := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.ContainsFunc(drop, func(d string) bool { return sameVar(name, d) })
+	})
+	return append(out, accountVars[harness]+"="+folder)
+}

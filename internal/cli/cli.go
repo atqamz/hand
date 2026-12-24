@@ -16,6 +16,7 @@ import (
 
 	"github.com/atqamz/hand/internal/buildstamp"
 	"github.com/atqamz/hand/internal/gitcfg"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
@@ -50,6 +51,7 @@ type handler func(*runner, []string) error
 
 type runner struct {
 	env        Env
+	inherited  func() []string
 	home       string
 	homeErr    error
 	named      string
@@ -157,13 +159,18 @@ func exitCode(err error) int {
 	return 1
 }
 
-var homeless = map[string]bool{"version": true, "skills": true, "fleet": true, "board": true, "unit": true, "update": true, "uninstall": true, "doctor": true, "models": true}
+var homeless = map[string]bool{"version": true, "skills": true, "fleet": true, "board": true, "unit": true, "update": true, "uninstall": true, "doctor": true, "models": true, "account": true}
 
 func dispatch(args []string, env Env) error {
 	flagHome := ""
 	if len(args) >= 2 && args[0] == "--home" {
 		flagHome, args = args[1], args[2:]
 	}
+	given := env
+	if given.Environ == nil {
+		given.Environ = os.Environ
+	}
+	env.Getenv, env.Environ = harness.DefaultEnv(given.Getenv, given.Environ)
 	if len(args) >= 2 && args[0] == "attempt" && args[1] == "_exec" {
 		return cmdAttemptExec(&runner{env: env}, args[2:])
 	}
@@ -177,7 +184,7 @@ func dispatch(args []string, env Env) error {
 	if !ok {
 		return usageError{fmt.Sprintf("unknown command %q; commands: %s", args[0], names(commands))}
 	}
-	r := &runner{env: env, named: flagHome}
+	r := &runner{env: env, named: flagHome, inherited: given.Environ}
 	r.caller = callerName(env.command(), args)
 	r.generation = env.Getenv("HAND_GENERATION")
 	if args[0] == "init" {

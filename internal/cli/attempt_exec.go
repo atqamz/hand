@@ -202,6 +202,13 @@ func (r *runner) environ() []string {
 	return os.Environ()
 }
 
+func (r *runner) programEnviron() []string {
+	if r.inherited != nil {
+		return r.inherited()
+	}
+	return r.environ()
+}
+
 func scratchEnvironment(environ []string, dir string, compact int, noDisplay bool) []string {
 	out := make([]string, 0, len(environ)+len(scratchEnvVars)+1)
 	for _, kv := range environ {

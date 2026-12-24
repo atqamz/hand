@@ -543,7 +543,17 @@ func (r *runner) transcriptPaths() transcript.Paths {
 		data = filepath.Join(getenv("HOME"), ".local", "share")
 	}
 	opencode, _ := harness.Find("opencode", harness.EnvOf(getenv))
-	return transcript.Paths{Claude: claude, Codex: harness.CodexHome(getenv), Opencode: opencode, OpencodeData: filepath.Join(data, "opencode"), Agy: harness.AgyConversations(getenv), Copilot: harness.CopilotHome(getenv), Omp: harness.OmpAgent(getenv, r.home), CommandCode: harness.CommandCodeHome(getenv)}
+	accounts := func(name string) []string {
+		var folders []string
+		list, _ := harness.LoadAccounts(getenv)
+		for _, a := range list {
+			if a.Harness == name {
+				folders = append(folders, a.Folder)
+			}
+		}
+		return folders
+	}
+	return transcript.Paths{Accounts: accounts, Claude: claude, Codex: harness.CodexHome(getenv), Opencode: opencode, OpencodeData: filepath.Join(data, "opencode"), Agy: harness.AgyConversations(getenv), Copilot: harness.CopilotHome(getenv), Omp: harness.OmpAgent(getenv, r.home), CommandCode: harness.CommandCodeHome(getenv)}
 }
 
 func boardToken(home string) (string, error) {
