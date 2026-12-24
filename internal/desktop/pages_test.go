@@ -233,6 +233,50 @@ func TestAnAnsweredDecisionWithNoNoteSaysWhoAndWhen(t *testing.T) {
 	mustNotText(t, tt, "Send answer")
 }
 
+func TestAnAnsweredMergeApprovalMarksOnlyTheOptionsOwnLine(t *testing.T) {
+	for answer, picked := range map[string]bool{
+		"1. Yes, keep it":     true,
+		"1. not yet":          false,
+		"1) not yet":          false,
+		"1.\nnot yet":         false,
+		"1. Yes, keep it\r\n": true,
+	} {
+		f := choiceFixture(t)
+		d := f.decision[fleetID]
+		d.Decision.Status, d.Decision.Pill = "answered", "passing"
+		d.Decision.PR = &desktop.PR{URL: "https://github.com/acme/app/pull/7", Commit: "1a2b3c4", Checks: "green", Approve: "1"}
+		d.Decision.Answer = answer
+		f.decision[fleetID] = d
+		app := newApp(t, f)
+		tt := newTester(app)
+		app.OpenRef("d1")
+		tt.Frame()
+		if picked {
+			mustText(t, tt, "Your answer")
+			continue
+		}
+		mustNotText(t, tt, "Your answer")
+		mustText(t, tt, strings.TrimSpace(answer))
+	}
+}
+
+func TestATappedOptionSendsItsValueUnchanged(t *testing.T) {
+	const value = "1. **Merge** #7\u00a0– land\u202fit \"now\""
+	f := choiceFixture(t)
+	d := f.decision[fleetID]
+	d.Options[0].Label, d.Options[0].Value = strings.TrimPrefix(value, "1. "), value
+	f.decision[fleetID] = d
+	app := newApp(t, f)
+	tt := newTester(app)
+	app.OpenRef("d1")
+	tt.Frame()
+	tt.Key(0, ui.Key1)
+	tt.Key(0, ui.KeyEnter)
+	if f.choice != value {
+		t.Fatalf("sent %q, want %q", f.choice, value)
+	}
+}
+
 func TestARefusedDecisionAnswerShowsTheToastAndKeepsTheForm(t *testing.T) {
 	f := choiceFixture(t)
 	app := newApp(t, f)

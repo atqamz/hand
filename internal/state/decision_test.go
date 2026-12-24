@@ -217,3 +217,45 @@ func TestAskPRStoresTheApprovalAndRefusesABadOne(t *testing.T) {
 		t.Fatalf("a refused ask stored %d decisions", len(ds)-1)
 	}
 }
+
+func TestOnlyTheApprovingOptionsOwnLineApproves(t *testing.T) {
+	t.Parallel()
+	const plain = "Merge?\n\n1. Merge — land it (recommended)\n2. Hold — keep it open"
+	const twice = "Merge?\n\n1. CI is green\n\n1. Merge\n2. Hold"
+	for _, c := range []struct {
+		question, answer string
+		approves         bool
+	}{
+		{plain, "1. Merge", true},
+		{plain, " 1. Merge \r\n\r\nsent from a phone", true},
+		{plain, "1. Merge\n\nnot yet, after CI", true},
+		{plain, "1. Merge — land it (recommended)", true},
+		{plain, "1. not yet", false},
+		{plain, "1) not yet", false},
+		{plain, "1.\nnot yet", false},
+		{plain, "1) Merge", false},
+		{plain, "1. merge", false},
+		{plain, "1.  Merge", false},
+		{plain, "1. Merge it", false},
+		{plain, "1. Merge; 2. Hold", false},
+		{plain, "1. Merge (recommended)", false},
+		{plain, "1.\u00a0Merge", false},
+		{plain, "\n1. Merge", false},
+		{plain, "1. Merge\rnot yet", false},
+		{plain, "2. Hold", false},
+		{"Merge?\n\n1) Merge", "1) Merge", true},
+		{twice, "1. Merge", false},
+		{twice, "1. CI is green", false},
+		{"Merge?\n\n```\n1. Merge\n```", "1. Merge", false},
+		{"Merge?", "1. Merge", false},
+	} {
+		d := Decision{Question: c.question, Status: DecisionAnswered, Answer: c.answer, PR: PRApproval{URL: "u", Approve: "1"}}
+		if got, miss := d.Approves(), d.ApprovalMiss(); got != c.approves || (miss == "") != c.approves {
+			t.Errorf("answer %q to %q: approves %v, warning %q, want %v", c.answer, c.question, got, miss, c.approves)
+		}
+	}
+	d := Decision{Question: "Merge?\n\n1. Merge the \"fix\"\u00a0now", Status: DecisionAnswered, Answer: "no", PR: PRApproval{URL: "u", Approve: "1"}}
+	if miss := d.ApprovalMiss(); !strings.Contains(miss, "the answer \"1. Merge the \"fix\"\u00a0now\" would") {
+		t.Errorf("warning = %q, want the line as it is, unescaped", miss)
+	}
+}

@@ -133,13 +133,14 @@ fun prose(body: String, options: List<ChoiceOption>): String {
   return keep.joinToString("\n").trim()
 }
 
-fun chosenKeys(options: List<ChoiceOption>, answer: String, multi: Boolean = false): List<String> {
+fun chosenKeys(options: List<ChoiceOption>, answer: String, multi: Boolean = false, approval: Boolean = false): List<String> {
   val first = answer.lineSequence().first()
+  options.firstOrNull { it.value.trim() == first.trim() }?.let { return listOf(it.key) }
   if (!multi) {
+    if (approval) return emptyList()
     val key = optionLine.find(first)?.groupValues?.get(1)
     return listOfNotNull(key?.takeIf { chosen -> options.any { it.key == chosen } })
   }
-  options.firstOrNull { it.value == first }?.let { return listOf(it.key) }
   val keys = mutableListOf<String>()
   var rem = first
   while (rem.isNotEmpty()) {
@@ -155,8 +156,9 @@ fun chosenKeys(options: List<ChoiceOption>, answer: String, multi: Boolean = fal
 
 fun chosenKey(options: List<ChoiceOption>, answer: String): String? = chosenKeys(options, answer).firstOrNull()
 
-fun answerNote(options: List<ChoiceOption>, answer: String) =
-  if (chosenKeys(options, answer).isEmpty()) answer.trim() else answer.substringAfter('\n', "").trim()
+fun answerNote(options: List<ChoiceOption>, answer: String, approval: Boolean = false) =
+  if (chosenKeys(options, answer, approval = approval).isEmpty()) answer.trim()
+  else answer.substringAfter('\n', "").trim()
 
 private fun sendRefusal(ref: String, error: BoardError) =
   when (error) {
