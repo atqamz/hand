@@ -51,8 +51,11 @@ func envMain(args []string) int {
 		fmt.Println(fakebin.Params()["version"])
 		return 0
 	}
+	if len(args) > 0 && args[0] == "auth" {
+		return 0
+	}
 	var lines []string
-	for _, name := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "DISPLAY", "WAYLAND_DISPLAY", "OMP_SKIP_SETUP", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"} {
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "DISPLAY", "WAYLAND_DISPLAY", "OMP_SKIP_SETUP", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_API_KEY"} {
 		lines = append(lines, name+"="+os.Getenv(name))
 	}
 	argv, err := json.Marshal(args)

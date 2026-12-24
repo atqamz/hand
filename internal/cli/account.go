@@ -24,7 +24,7 @@ const (
 	accountUnknown   = "unknown"
 )
 
-const accountUsage = "usage: hand account\nLists the accounts of accounts.json and whether each one is signed in. No command starts an agent on an account yet.\n"
+const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\nLists the accounts of accounts.json and whether each one is signed in. `hand account default` shows or sets the account that workers start on; `hand attempt start --account NAME` picks one for a single start.\n"
 
 func init() {
 	commands["account"] = cmdAccount
@@ -33,6 +33,9 @@ func init() {
 func cmdAccount(r *runner, args []string) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
 		return helpError{accountUsage}
+	}
+	if len(args) > 0 && args[0] == "default" {
+		return cmdAccountDefault(r, args[1:])
 	}
 	if _, err := parse(flags("account"), args, 0); err != nil {
 		return err

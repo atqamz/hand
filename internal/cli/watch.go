@@ -728,7 +728,7 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 			if err := w.st.NoteSupervisorTurn(ctx, sup); err != nil {
 				return err
 			}
-			turn := paneTurn{state.SupervisorRef(sup.ID), sup.Harness, sup.PaneID, func() string { return sup.Session }}
+			turn := paneTurn{state.SupervisorRef(sup.ID), sup.Harness, sup.Account, sup.PaneID, func() string { return sup.Session }}
 			if err := w.liftLimit(ctx, c, turn, from); err != nil {
 				return err
 			}
@@ -979,7 +979,7 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		var end time.Time
 		var ended bool
 		if stands, known := harness.LimitStands(a.Harness, s.Text); ok && !refused && known {
-			if end, ended, err = w.st.EndedLimit(ctx, a.Harness); err != nil {
+			if end, ended, err = w.st.EndedLimit(ctx, a.Harness, a.Account); err != nil {
 				return err
 			}
 			ok = stands || !ended || w.r.refusedOneModel(ctx, a.Harness, w.attemptTurn(ctx, a).session(), line, end)

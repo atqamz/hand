@@ -185,15 +185,15 @@ func TestALimitHoldsUntilItsResetAndAnUnknownOneForAnHour(t *testing.T) {
 	if err := f.s.NoteAttemptLimited(ctx, a.ID, "Session limit reached.", "github", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	l, ok, err := f.s.ActiveLimit(ctx, "copilot")
+	l, ok, err := f.s.ActiveLimit(ctx, "copilot", "")
 	if err != nil || !ok || l.Known() || !l.End().Equal(f.now.Add(UnknownHold)) {
 		t.Fatalf("active = %+v, %v, %v", l, ok, err)
 	}
-	if _, ok, _ := f.s.ActiveLimit(ctx, "claude"); ok {
+	if _, ok, _ := f.s.ActiveLimit(ctx, "claude", ""); ok {
 		t.Fatal("claude is limited by a copilot limit")
 	}
 	*f.now = f.now.Add(UnknownHold)
-	if _, ok, err := f.s.ActiveLimit(ctx, "copilot"); ok || err != nil {
+	if _, ok, err := f.s.ActiveLimit(ctx, "copilot", ""); ok || err != nil {
 		t.Fatalf("active after the hold = %v, %v", ok, err)
 	}
 	if limits, err := f.s.Limits(ctx); err != nil || len(limits) != 0 {
@@ -217,7 +217,7 @@ func TestALimitAfterTheResetOpensANewEpisodeAndTheLaterTimeWins(t *testing.T) {
 	if err := f.s.NoteAttemptLimited(ctx, a.ID, "limit", "anthropic", second); err != nil {
 		t.Fatal(err)
 	}
-	l, ok, err := f.s.ActiveLimit(ctx, "claude")
+	l, ok, err := f.s.ActiveLimit(ctx, "claude", "")
 	if err != nil || !ok || !l.Until.Equal(second) || l.Woken || !l.Since.Equal(*f.now) {
 		t.Fatalf("second episode = %+v, %v, %v", l, ok, err)
 	}
@@ -234,14 +234,14 @@ func TestAnActiveLimitKeepsItsLaterResetWhenAnotherWorkerReportsAnEarlierOne(t *
 	if err := f.s.NoteAttemptLimited(ctx, b.ID, "limit", "anthropic", f.now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	l, ok, err := f.s.ActiveLimit(ctx, "claude")
+	l, ok, err := f.s.ActiveLimit(ctx, "claude", "")
 	if err != nil || !ok || !l.Until.Equal(late) || len(l.Stopped) != 2 {
 		t.Fatalf("limit after an earlier report = %+v, %v, %v", l, ok, err)
 	}
 	if err := f.s.NoteAttemptLimited(ctx, b.ID, "limit", "anthropic", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if l, _, _ = f.s.ActiveLimit(ctx, "claude"); !l.Until.Equal(late) {
+	if l, _, _ = f.s.ActiveLimit(ctx, "claude", ""); !l.Until.Equal(late) {
 		t.Fatalf("an unknown reset replaced a known one: %+v", l)
 	}
 }
@@ -336,7 +336,7 @@ func TestASupervisorBannerAfterTheResetIsFreshOnlyForANewSupervisorOrAfterTheScr
 			if stale != tc.stale {
 				t.Fatalf("stale = %v, want %v", stale, tc.stale)
 			}
-			l, active, err := f.s.ActiveLimit(ctx, "claude")
+			l, active, err := f.s.ActiveLimit(ctx, "claude", "")
 			if err != nil || active != tc.active {
 				t.Fatalf("active = %v, want %v, %v", active, tc.active, err)
 			}
@@ -379,7 +379,7 @@ func TestARepeatedSupervisorBannerOnAWorkerOpenedEpisodeAddsTheSupervisorWhileIt
 	if err != nil || stale {
 		t.Fatalf("repeat banner = %v, %v", stale, err)
 	}
-	l, ok, err := f.s.ActiveLimit(ctx, "claude")
+	l, ok, err := f.s.ActiveLimit(ctx, "claude", "")
 	if err != nil || !ok {
 		t.Fatalf("active = %v, %v", ok, err)
 	}
@@ -414,7 +414,7 @@ func TestAnUnchangedSupervisorBannerKeepsTheDeadlineUntilTheScreenClears(t *test
 	}
 	*f.now = f.now.Add(10 * time.Minute)
 	note()
-	if l, ok, err := f.s.ActiveLimit(ctx, "claude"); err != nil || !ok || !l.Until.Equal(first) {
+	if l, ok, err := f.s.ActiveLimit(ctx, "claude", ""); err != nil || !ok || !l.Until.Equal(first) {
 		t.Fatalf("after a repeated read: %+v, %v, %v; want until %v", l, ok, err, first)
 	}
 	if events, err := f.s.EventsAfter(ctx, 0, []string{"supervisor.limited"}, 10); err != nil || len(events) != 1 {
@@ -423,12 +423,12 @@ func TestAnUnchangedSupervisorBannerKeepsTheDeadlineUntilTheScreenClears(t *test
 	if err := f.s.NoteSupervisorLimitCleared(ctx, sup.ID, "claude", "anthropic"); err != nil {
 		t.Fatal(err)
 	}
-	if l, ok, err := f.s.ActiveLimit(ctx, "claude"); err != nil || !ok || !l.Until.Equal(first) {
+	if l, ok, err := f.s.ActiveLimit(ctx, "claude", ""); err != nil || !ok || !l.Until.Equal(first) {
 		t.Fatalf("a clear read moved the row: %+v, %v, %v", l, ok, err)
 	}
 	*f.now = f.now.Add(5 * time.Minute)
 	note()
-	if l, ok, err := f.s.ActiveLimit(ctx, "claude"); err != nil || !ok || !l.Until.Equal(f.now.Add(time.Hour)) {
+	if l, ok, err := f.s.ActiveLimit(ctx, "claude", ""); err != nil || !ok || !l.Until.Equal(f.now.Add(time.Hour)) {
 		t.Fatalf("a fresh banner after a clear read: %+v, %v, %v; want until %v", l, ok, err, f.now.Add(time.Hour))
 	}
 }

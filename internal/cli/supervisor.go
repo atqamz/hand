@@ -1620,7 +1620,7 @@ func (r *runner) supervisorLimit(ctx context.Context, st *state.Store, c luvus.C
 	}
 	line, _ = harness.LimitAt(sup.Harness, s.Text, time.Local, time.Now())
 	if stands, known := harness.LimitStands(sup.Harness, s.Text); line != "" && known && !stands {
-		end, ended, err := st.EndedLimit(ctx, sup.Harness)
+		end, ended, err := st.EndedLimit(ctx, sup.Harness, sup.Account)
 		if err != nil || ended && !r.refusedOneModel(ctx, sup.Harness, sup.Session, line, end) {
 			return "", false, err
 		}
@@ -1637,7 +1637,7 @@ func (r *runner) supervisorLimited(ctx context.Context, st *state.Store, sup sta
 	if err := fireLimitResets(ctx, st); err != nil {
 		return false, err
 	}
-	end, ended, err := st.EndedLimit(ctx, sup.Harness)
+	end, ended, err := st.EndedLimit(ctx, sup.Harness, sup.Account)
 	if err != nil {
 		return false, err
 	}

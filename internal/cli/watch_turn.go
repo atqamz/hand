@@ -11,8 +11,8 @@ import (
 )
 
 type paneTurn struct {
-	ref, harness, pane string
-	session            func() string
+	ref, harness, account, pane string
+	session                     func() string
 }
 
 func (w *watcher) turnBegan(ref, born, status string) (from time.Time) {
@@ -34,7 +34,7 @@ func (w *watcher) turnBegan(ref, born, status string) (from time.Time) {
 }
 
 func (w *watcher) attemptTurn(ctx context.Context, a state.Attempt) paneTurn {
-	return paneTurn{state.AttemptRef(a.ID), a.Harness, a.PaneID, func() string {
+	return paneTurn{state.AttemptRef(a.ID), a.Harness, a.Account, a.PaneID, func() string {
 		if a.Harness == "codex" {
 			return (&codexSource{transcriptSource{w, a.Harness}}).attemptSession(ctx, a)
 		}
@@ -46,7 +46,7 @@ func (w *watcher) liftLimit(ctx context.Context, c luvus.Client, t paneTurn, fro
 	if from.IsZero() {
 		return nil
 	}
-	limit, ok, err := w.st.ActiveLimit(ctx, t.harness)
+	limit, ok, err := w.st.ActiveLimit(ctx, t.harness, t.account)
 	if err != nil || !ok || !from.After(limit.Since) {
 		return err
 	}
@@ -61,6 +61,7 @@ func (w *watcher) liftLimit(ctx context.Context, c luvus.Client, t paneTurn, fro
 		return nil
 	}
 	session := t.session()
+	w.r.proofReader().Prefer(session, harness.AccountFolder(w.r.env.Getenv, t.harness, t.account))
 	proofs, ok := w.r.proof(ctx, t.harness, session)
 	if !ok {
 		return nil
@@ -72,13 +73,18 @@ func (w *watcher) liftLimit(ctx context.Context, c luvus.Client, t paneTurn, fro
 	return w.st.LiftLimit(ctx, t.harness, harness.LimitProvider(t.harness), t.ref, harness.ClaudeFamily(model), from)
 }
 
+func (r *runner) proofReader() *transcript.Reader {
+	if r.proofs == nil {
+		r.proofs = &transcript.Reader{Paths: r.transcriptPaths()}
+	}
+	return r.proofs
+}
+
 func (r *runner) proof(ctx context.Context, name, session string) (*transcript.Reader, bool) {
 	if session == "" {
 		return nil, false
 	}
-	if r.proofs == nil {
-		r.proofs = &transcript.Reader{Paths: r.transcriptPaths()}
-	}
+	r.proofReader()
 	return r.proofs, r.proofs.Refresh(ctx, name, session, r.home) == nil
 }
 
