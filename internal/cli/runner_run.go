@@ -417,7 +417,7 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 		return err
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, cl luvus.Client) error {
-		start, warning := defaultBase(ctx, g)
+		start, warning := defaultBase(ctx, g, r.env.Now)
 		a, err := r.launchWorker(ctx, st, cl, state.AttemptSpec{ID: o.Attempt, TaskID: o.Task, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort,
 			ArgvFor: func(worktree string) ([]string, error) { return harness.Argv(bin, spec, text, worktree, "") }}, g, start, exe, 0, false)
 		if err != nil {

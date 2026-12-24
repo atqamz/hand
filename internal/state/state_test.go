@@ -381,6 +381,10 @@ func TestTypedDeliveriesAreMarked(t *testing.T) {
 	if err != nil || len(got) != 2 || !got[0].Typed || got[1].Typed {
 		t.Fatalf("delivered = %+v, %v", got, err)
 	}
+	got[0].Typed = false
+	if watched, err := s.WatchedSupervisorInputs(ctx, 10); err != nil || !slices.Equal(watched, got) {
+		t.Fatalf("watched = %+v, %v, want %+v", watched, err, got)
+	}
 	e, ok, err := s.LatestEvent(ctx, "supervisor.delivered")
 	if err != nil || !ok || e.Detail != "i2: typed" {
 		t.Fatalf("latest delivery = %+v %v %v", e, ok, err)
