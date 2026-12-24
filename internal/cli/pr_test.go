@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ case "$4" in
 */check-suites*) cat "$d/suites" ;;
 */check-runs*'&page=2') cat "$d/runs2" ;;
 */check-runs*) cat "$d/runs" ;;
+*/actions/runs'?head_sha='*) cat "$d/workflows" ;;
 */status*) cat "$d/statuses" ;;
 user) printf '{"login":"atqa"}' ;;
 */pulls/7)
@@ -37,6 +39,7 @@ esac
 `
 
 type checkRun struct {
+	Suite      map[string]int    `json:"check_suite"`
 	Name       string            `json:"name"`
 	App        map[string]string `json:"app"`
 	Status     string            `json:"status"`
@@ -44,7 +47,7 @@ type checkRun struct {
 }
 
 func ranAs(name, app, status, conclusion string) checkRun {
-	return checkRun{name, map[string]string{"slug": app}, status, conclusion}
+	return checkRun{Name: name, App: map[string]string{"slug": app}, Status: status, Conclusion: conclusion}
 }
 
 func ran(name, conclusion string) checkRun {
@@ -138,6 +141,34 @@ func (p prFixture) suite(status, conclusion string) {
 	}})
 }
 
+func inSuite(suite int, runs ...checkRun) []checkRun {
+	for i := range runs {
+		runs[i].Suite = map[string]int{"id": suite}
+	}
+	return runs
+}
+
+func workflowRun(id int, event, started string) map[string]any {
+	return map[string]any{"id": id, "workflow_id": 5, "check_suite_id": id, "event": event, "head_branch": "topic", "run_started_at": started}
+}
+
+func (p prFixture) workflows(runs ...map[string]any) {
+	p.t.Helper()
+	suites := make([]map[string]any, len(runs))
+	for i, r := range runs {
+		status, conclusion := "completed", "success"
+		if s, ok := r["status"].(string); ok {
+			status, conclusion = s, ""
+		}
+		if c, ok := r["conclusion"].(string); ok {
+			conclusion = c
+		}
+		suites[i] = map[string]any{"id": r["check_suite_id"], "app": map[string]string{"slug": "github-actions"}, "status": status, "conclusion": conclusion}
+	}
+	p.json("suites", map[string]any{"total_count": len(suites), "check_suites": suites})
+	p.json("workflows", map[string]any{"total_count": len(runs), "workflow_runs": runs})
+}
+
 func (p prFixture) attempt(task int64, continues int64) state.Attempt {
 	p.t.Helper()
 	return p.running(context.Background(), state.AttemptSpec{TaskID: task, Continues: continues})
@@ -207,6 +238,7 @@ func newPRFixture(t *testing.T) prFixture {
 	p.pull(headA, "atqa")
 	p.files("atqa", "main.go")
 	p.set("events", "[]")
+	p.set("workflows", `{"total_count":0,"workflow_runs":[]}`)
 	p.suite("completed", "success")
 	p.runs(ran("[CI] Gate", "success"), ran("[Android] Gate", "success"))
 	p.json("statuses", map[string]any{"total_count": 0, "statuses": []any{}})
@@ -231,6 +263,23 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 		return with(func(p prFixture) { p.runs(c...) })
 	}
 	android := ran("[Android] Gate", "success")
+	green := func(suite int) []checkRun {
+		return inSuite(suite, ran("[CI] Gate", "success"), ran("[Android] Gate", "success"))
+	}
+	red := func(suite int) []checkRun {
+		return inSuite(suite, ran("[CI] Gate", "failure"), ran("[Android] Gate", "success"), ran("Test ${{ matrix.name }}", "cancelled"))
+	}
+	const early, late = "2026-12-01T00:00:00Z", "2026-12-01T01:00:00Z"
+	ended := func(run map[string]any, conclusion string) map[string]any {
+		run["conclusion"] = conclusion
+		return run
+	}
+	twoRuns := func(first, second map[string]any, jobs ...[]checkRun) func(prFixture) {
+		return with(func(p prFixture) {
+			p.runs(slices.Concat(jobs...)...)
+			p.workflows(first, second)
+		})
+	}
 	cases := []struct {
 		name  string
 		setup func(prFixture)
@@ -307,6 +356,16 @@ func TestPRCheckGivesAMergeLineOnlyForAGreenReviewedHead(t *testing.T) {
 		{name: "named check absent", setup: gates(android), rule: "checks", want: `"[CI] Gate" is absent`},
 		{name: "named check from another app", setup: gates(ranAs("[CI] Gate", "intruder", "completed", "success"), android), rule: "checks", want: `from the app "intruder"`},
 		{name: "another check red", setup: gates(ran("[CI] Gate", "success"), android, ran("[Windows] Test", "cancelled")), rule: "checks", want: `"[Windows] Test" is cancelled`},
+		{name: "cancelled run replaced by a newer green one", setup: twoRuns(ended(workflowRun(1, "pull_request", early), "cancelled"), workflowRun(2, "pull_request", late), red(1), green(2))},
+		{name: "older run started again after a newer red one", setup: twoRuns(workflowRun(1, "pull_request", late), ended(workflowRun(2, "pull_request", early), "failure"), green(1), red(2))},
+		{name: "two runs started in the same second", setup: twoRuns(workflowRun(2, "pull_request", early), ended(workflowRun(1, "pull_request", early), "cancelled"), green(2), red(1))},
+		{name: "newest run red after a green one", setup: twoRuns(workflowRun(1, "pull_request", early), ended(workflowRun(2, "pull_request", late), "failure"), green(1), red(2)), rule: "checks", want: `"[CI] Gate" is failure`},
+		{name: "newest run queued with no job yet", setup: twoRuns(workflowRun(1, "pull_request", early), map[string]any{"id": 2, "workflow_id": 5, "check_suite_id": 2, "event": "pull_request", "head_branch": "topic", "run_started_at": late, "status": "queued"}, green(1)), rule: "checks", want: `"[CI] Gate" is absent`},
+		{name: "older red run of another event", setup: twoRuns(ended(workflowRun(1, "push", early), "failure"), workflowRun(2, "pull_request", late), red(1), green(2)), rule: "checks", want: `"[CI] Gate" is failure`},
+		{name: "one job name twice in the newest run", setup: twoRuns(ended(workflowRun(1, "pull_request", early), "cancelled"), workflowRun(2, "pull_request", late), green(2), inSuite(2, ran("[CI] Gate", "failure"))), rule: "checks", want: `"[CI] Gate" is failure`},
+		{name: "workflow run with no start time", setup: with(func(p prFixture) {
+			p.workflows(workflowRun(1, "pull_request", early), map[string]any{"id": 2, "workflow_id": 5, "check_suite_id": 2})
+		}), rule: "read", want: "no workflow, check suite or start time"},
 		{name: "workflow run still going", setup: with(func(p prFixture) { p.suite("in_progress", "") }), rule: "checks", want: "workflow run is still running"},
 		{name: "workflow failed to start", setup: with(func(p prFixture) { p.suite("completed", "startup_failure") }), rule: "checks", want: "workflow run is startup_failure"},
 		{name: "commit status pending", setup: with(func(p prFixture) {

@@ -51,20 +51,24 @@ type prRead struct {
 
 const (
 	heldPull = `{"state":"open","changed_files":1,"user":{"login":"ann"},"head":{"sha":"abc","ref":"topic"},"base":{"ref":"main","repo":{"default_branch":"main"}}}`
-	heldRead = "files suites runs statuses user events"
+	heldRead = "files suites runs workflows statuses user events"
 )
 
 var heldAnswers = map[string]string{
-	"files":    `[{"filename":"b.go","previous_filename":"a.go"}]`,
-	"suites":   `{"total_count":1,"check_suites":[{"app":{"slug":"ci"},"status":"completed","conclusion":"success"}]}`,
-	"runs":     `{"total_count":1,"check_runs":[{"name":"test","app":{"slug":"ci"},"status":"completed","conclusion":"success"}]}`,
-	"statuses": `{"total_count":1,"statuses":[{"context":"lint","state":"success"}]}`,
-	"user":     `{"login":"bob"}`,
-	"events":   `[{"event":"base_ref_changed","created_at":"2026-12-01T00:00:00Z"}]`,
+	"files":     `[{"filename":"b.go","previous_filename":"a.go"}]`,
+	"suites":    `{"total_count":1,"check_suites":[{"app":{"slug":"ci"},"status":"completed","conclusion":"success"}]}`,
+	"runs":      `{"total_count":1,"check_runs":[{"name":"test","app":{"slug":"ci"},"status":"completed","conclusion":"success"}]}`,
+	"workflows": `{"total_count":0,"workflow_runs":[]}`,
+	"statuses":  `{"total_count":1,"statuses":[{"context":"lint","state":"success"}]}`,
+	"user":      `{"login":"bob"}`,
+	"events":    `[{"event":"base_ref_changed","created_at":"2026-12-01T00:00:00Z"}]`,
 }
 
 func callName(endpoint string) string {
 	path, _, _ := strings.Cut(endpoint, "?")
+	if strings.HasSuffix(path, "/actions/runs") {
+		return "workflows"
+	}
 	last := path[strings.LastIndex(path, "/")+1:]
 	switch last {
 	case "check-suites":
@@ -128,13 +132,14 @@ func TestPRReadsAfterTheFirstRunAtOnceAndKeepTheirOrder(t *testing.T) {
 		cancel  bool
 		want    string
 	}{
-		{name: "all answer, last first", release: "events user statuses runs suites files"},
+		{name: "all answer, last first", release: "events user statuses workflows runs suites files"},
 		{name: "a later failure answers first", answers: map[string]string{"files": "!no files", "runs": "!no runs"}, release: "runs files", want: "gh api: no files"},
 		{name: "a failure does not wait for a later call", answers: map[string]string{"suites": "!no suites"}, release: "files suites", want: "gh api: no suites"},
 		{name: "the first call fails while later ones hang", answers: map[string]string{"files": "!no files"}, release: "files", want: "gh api: no files"},
 		{name: "files", answers: map[string]string{"files": "[]"}, release: heldRead, want: "gh api: read 0 of 1 changed files"},
 		{name: "suites", answers: map[string]string{"suites": "!no suites"}, release: heldRead, want: "gh api: no suites"},
 		{name: "runs", answers: map[string]string{"runs": "!no runs"}, release: heldRead, want: "gh api: no runs"},
+		{name: "workflow runs", answers: map[string]string{"workflows": "!no workflow runs"}, release: heldRead, want: "gh api: no workflow runs"},
 		{name: "statuses", answers: map[string]string{"statuses": "!no statuses"}, release: heldRead, want: "gh api: no statuses"},
 		{name: "user", answers: map[string]string{"user": "{}"}, release: heldRead, want: "gh api user: no login in the answer"},
 		{name: "events", answers: map[string]string{"events": `[{"event":"base_ref_changed","created_at":"x"}]`}, release: heldRead, want: "gh api: a base change with no readable time in the answer"},
