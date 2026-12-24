@@ -531,6 +531,9 @@ func TestMCPSharedServiceAStartKeepsOrMissesTheServerItAlreadyChecked(t *testing
 	}{
 		{"its idle time passes", func(*mcpFixture) { time.Sleep(1500 * time.Millisecond) }, 0, "", []string{"browser,up,", "slow,up,"}},
 		{"it is stopped", func(fx *mcpFixture) { fx.h.ok("mcp", "stop", "browser") }, 3, "shared server browser was stopped while this start waited; run the start again", []string{"browser,stopped,"}},
+		{"its address changes", func(fx *mcpFixture) {
+			writeFiles(t, fx.h.home, map[string]string{"mcp-run/browser.path": "/new\n"})
+		}, 3, "shared server browser was stopped while this start waited; run the start again", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"600ms"}`)
