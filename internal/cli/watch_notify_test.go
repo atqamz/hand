@@ -355,3 +355,43 @@ func TestWatchReportsAFailingNotifyCommandOncePerRunOfFailures(t *testing.T) {
 		t.Fatalf("watch out = %q", all)
 	}
 }
+
+func TestWatchSaysWhyANotifyProgramIsNotRun(t *testing.T) {
+	fx := newAttemptFixture(t)
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain")
+	if err := os.WriteFile(plain, []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(fx.h.home, "notify.failed")
+	stop := startWatch(t, fx, "--every", "50ms")
+	defer stop()
+	const byPath = "it is not an executable file at an absolute path"
+	for i, tc := range []struct{ name, why string }{
+		{filepath.Join(dir, "absent"), byPath},
+		{plain, byPath},
+		{"./notify.sh", byPath},
+		{"no-such-notify", "not found on PATH"},
+	} {
+		argv, err := json.Marshal([]string{tc.name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(`{"notify":`+string(argv)+`}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(record); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		fx.h.ok("decision", "ask", "t1", fmt.Sprintf("Question %d?", i))
+		var got string
+		eventually(t, func() bool {
+			b, _ := os.ReadFile(record)
+			got = string(b)
+			return strings.HasSuffix(got, "\n")
+		})
+		if !strings.HasSuffix(got, " "+tc.why+"\n") || strings.Contains(got, tc.name) {
+			t.Errorf("%s: record = %q, want %q", tc.name, got, tc.why)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -70,12 +71,13 @@ func candidates(name, path string) []string {
 	return files
 }
 
+var ErrNotExecutable = errors.New("not an executable file at an absolute path")
+
 func notFound(name string) error {
-	why := "not found on PATH"
 	if filepath.Base(name) != name {
-		why = "is not an executable file at an absolute path"
+		return fmt.Errorf("%w: %s is %w", state.ErrInvalid, name, ErrNotExecutable)
 	}
-	return fmt.Errorf("%w: %s %s", state.ErrInvalid, name, why)
+	return fmt.Errorf("%w: %s not found on PATH", state.ErrInvalid, name)
 }
 
 func lookPathExt(name, path, pathext string) (string, error) {
