@@ -182,15 +182,22 @@ func (w *watcher) lookAgain(ctx context.Context, c luvus.Client, caps luvus.Capa
 	if err != nil {
 		return err
 	}
+	w.lookAt = time.Time{}
 	for _, a := range live {
 		if a.Status != state.AttemptRunning || a.ServerGeneration != caps.ServerGeneration || w.seen[a.ID] == "held" || w.seen[a.ID] == "idle?" {
 			continue
 		}
-		sent, err := w.st.UnansweredHand(ctx, a.ID)
+		sent, err := w.st.UnansweredMessage(ctx, a.ID)
 		if err != nil {
 			return err
 		}
-		if age := w.r.env.Now().Sub(sent); sent.IsZero() || age >= 0 && age < quietGrace {
+		if sent.IsZero() {
+			continue
+		}
+		if age := w.r.env.Now().Sub(sent); age >= 0 && age < quietGrace {
+			if due := sent.Add(quietGrace); w.lookAt.IsZero() || due.Before(w.lookAt) {
+				w.lookAt = due
+			}
 			continue
 		}
 		if ag, err := c.Explain(ctx, a.PaneID); err == nil && (ag.Status == "idle" || ag.Status == "done") {

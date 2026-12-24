@@ -444,6 +444,20 @@ func (s *Store) RecordTurnEnd(ctx context.Context, attemptID int64, apiError str
 		if last.Kind == "attempt.quiet" && !(worked && last.Rule == RuleReminded) || last.Kind == "attempt.idle" || last.Kind == "attempt.reported" && last.Wakes() {
 			kind = "attempt.idle"
 		}
+		if remind && worked && id == 0 {
+			for last.Kind == "attempt.idle" || last.Kind == "attempt.working" {
+				if last, _, err = attemptEventBefore(ctx, tx, attemptID, last.Seq); err != nil {
+					return err
+				}
+			}
+			if last.Kind == "attempt.quiet" && last.Rule != RuleReminded {
+				if first, err := mayRemind(tx, a); err != nil {
+					return err
+				} else if first {
+					kind = "attempt.quiet"
+				}
+			}
+		}
 		rule, silent := "", id == 0
 		if kind == "attempt.quiet" && apiError == "" {
 			f, err := reportFacts(tx, a.TaskID, status, next, untilAt, false)
