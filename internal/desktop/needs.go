@@ -249,10 +249,7 @@ func (a *App) loadNeedAttempt(ref string) {
 }
 
 func (a *App) railReady() bool {
-	if a.Err != "" && !a.errScreen || !a.statusRead {
-		return false
-	}
-	return !a.recalled || len(a.visibleNeeds()) > 0
+	return a.statusRead && (!a.recalled && !a.statusBehind || len(a.visibleNeeds()) > 0)
 }
 
 func (a *App) railOnBoard() bool {
@@ -733,8 +730,10 @@ func (a *App) needsDetail(c *ui.Context, k kit.Colors, p palette) bool {
 	if at < 0 {
 		return false
 	}
-	a.triageHead(c, k, items, at)
-	a.needRow(c, k, p, items[at], needKey(items[0]), true, false, true)
+	ui.Column(c.Key("ticket")).Gap(kit.Space16).Children(func() {
+		a.triageHead(c, k, items, at)
+		a.needRow(c, k, p, items[at], needKey(items[0]), true, false, true)
+	})
 	return true
 }
 
@@ -1765,6 +1764,9 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	clip := c.Services()
 	note = note.Disabled(a.locked()).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
 	a.hold.noted = a.hold.noted || note.Focused()
+	if note.FocusWithin() {
+		a.typingIn = typingNote
+	}
 	if a.focusNote {
 		note.Focus()
 		a.focusNote = false

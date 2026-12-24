@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -123,6 +124,7 @@ type App struct {
 	recalled     bool
 	kept         bool
 	statusRead   bool
+	statusBehind bool
 	tasksRead    bool
 	timelineRead bool
 
@@ -144,6 +146,7 @@ type App struct {
 	denyFired     map[string]string
 	focusSend     bool
 	focusNote     bool
+	typingIn      int
 	decTried      string
 	decGen        int
 	decErr        string
@@ -1663,6 +1666,11 @@ func (a *App) PressStop() {
 func (a *App) setStatus(st Status) {
 	a.Status, a.attnSel = st, false
 	a.statusRead, a.recalled = true, false
+	if rs := &a.reads[readStatus]; rs.err != "" {
+		rs.err, rs.wait = "", retryWait{}
+		a.statusBehind = false
+		a.Stale = cmp.Or(a.reads[readScreen].err, a.reads[readTasks].err)
+	}
 	a.sweepAnswers()
 	a.nameFleet(st.FleetName)
 	a.syncAttention()
@@ -2193,6 +2201,7 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	if screen == BoardScreen && p.ScreenRead {
 		a.reads[readTasks] = readState{}
 	}
+	a.statusBehind = a.reads[readStatus].err != ""
 	a.Stale = a.reads[readStatus].err
 	if a.Stale == "" {
 		a.Stale = a.reads[readScreen].err
@@ -2256,8 +2265,18 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	if (a.errStatus || a.errScreen) && (!a.errStatus || statusFresh) && (!a.errScreen || screenFresh) {
 		a.setErr("")
 	}
+	if a.Screen == DocScreen && a.doc.lost != "" && p.StatusRead && a.docCancel == nil && !a.waiting(a.doc.wait) {
+		a.reloadDoc()
+	}
 	a.syncAttention()
 	a.armPoll()
+}
+
+func (a *App) pageErr() string {
+	if a.Loading {
+		return ""
+	}
+	return cmp.Or(a.Err, a.reads[readScreen].err, a.reads[readStatus].err)
 }
 
 func (a *App) failRead(i int, err error) {
@@ -2484,6 +2503,7 @@ func (a *App) apply(l loaded) {
 	defer a.syncAttention()
 	a.Err, a.errStatus, a.errScreen = l.Err, l.Err != "" && !l.StatusOK, l.Err != "" && l.StatusOK
 	a.auth = l.Auth
+	a.statusBehind = !l.StatusOK
 	a.TimelineErr = l.TimelineErr
 	a.Stale, a.reads = l.Err, [4]readState{}
 	for i := range a.reads {

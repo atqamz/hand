@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"net/url"
 	"regexp"
 	"slices"
@@ -69,8 +70,10 @@ func (a *App) View(c *ui.Context) {
 	a.zoomKeys(c)
 	a.helpKeys(c)
 	if w, _ := c.Size(); w > 0 {
-		a.narrow = w < kit.BoardWidth
+		a.setNarrow(w < kit.BoardWidth)
 	}
+	a.typingIn = typingNowhere
+	due := a.dueFocus()
 	if a.Tab == "" && a.known() {
 		a.Tab = a.defaultTab()
 	}
@@ -119,12 +122,50 @@ func (a *App) View(c *ui.Context) {
 			a.refocus, a.refocusAge = "", 0
 		}
 	}
+	for _, asked := range due {
+		*asked = false
+	}
 	if a.narrow && a.sheetOpen {
 		a.sheet(c, k, p)
 	}
 	a.keysSheet(c, k)
 	a.commandSheet(c, k, p)
 	a.toasts(c, k, p)
+}
+
+func (a *App) dueFocus() (due []*bool) {
+	for _, asked := range [...]*bool{&a.focusComposer, &a.focusNote, &a.focusSend, &a.doc.focusFind} {
+		if *asked {
+			due = append(due, asked)
+		}
+	}
+	return due
+}
+
+const (
+	typingNowhere = iota
+	typingNote
+	typingChat
+	typingSearch
+)
+
+func (a *App) setNarrow(narrow bool) {
+	if narrow == a.narrow {
+		return
+	}
+	a.narrow = narrow
+	tab := ""
+	switch a.typingIn {
+	case typingNote:
+		a.focusNote, tab = true, tabNeeds
+	case typingChat:
+		a.focusComposer, tab = true, tabChat
+	case typingSearch:
+		a.hold.typing, a.hold.keyed = true, a.now()
+	}
+	if narrow && a.Screen == BoardScreen {
+		a.pickTab(tab)
+	}
 }
 
 func (a *App) toasts(c *ui.Context, k kit.Colors, p palette) {
@@ -188,7 +229,7 @@ func (a *App) sections(p palette) []section {
 		{SkillsScreen, kit.NavItem{Key: "page:skills", Keys: keyPageSkills.label(a.Apple), Label: "Skills", Icon: "fleets", Current: cur(SkillsScreen)}},
 		{AlertsScreen, kit.NavItem{Key: "page:alerts", Keys: keyPageAlerts.label(a.Apple), Label: "Alerts", Icon: "waiting", Current: cur(AlertsScreen)}},
 		{HistoryScreen, kit.NavItem{Key: "page:chat", Keys: keyPageChat.label(a.Apple), Label: "Conversation", Icon: "chat",
-			Current: cur(HistoryScreen), Dot: a.Status.AgentState == "working"}},
+			Current: cur(HistoryScreen), Dot: a.busy()}},
 	}
 	if !a.remoteFleet() {
 		out = append(out, section{PhoneScreen, kit.NavItem{Key: "page:companion", Keys: keyPageCompanion.label(a.Apple), Label: "Companion", Icon: "phone", Current: cur(PhoneScreen)}})
@@ -375,6 +416,10 @@ func (a *App) resolveTab(tasksOK bool) {
 	}
 }
 
+func (a *App) busy() bool {
+	return !a.statusBehind && a.Status.AgentState == "working"
+}
+
 func (a *App) masthead(c *ui.Context, k kit.Colors, p palette) {
 	name := fleetName(a.Fleet)
 	if name == "" {
@@ -390,7 +435,7 @@ func (a *App) masthead(c *ui.Context, k kit.Colors, p palette) {
 			tabs = []kit.Tab{
 				{Key: tabNeeds, Label: "Needs", Current: a.tab() == tabNeeds, Count: a.waitingNeeds(), CountBG: bg, CountFG: fg},
 				{Key: tabTasks, Label: "Tasks", Current: a.tab() == tabTasks},
-				{Key: tabChat, Label: "Chat", Current: a.tab() == tabChat, Dot: a.Status.AgentState == "working"},
+				{Key: tabChat, Label: "Chat", Current: a.tab() == tabChat, Dot: a.busy()},
 			}
 		}
 		kit.MastheadTabs(c, k, a.Fleet.ID, name, a.toggleSheet, func() { a.mastheadStrip(c, k, p) }, tabs, a.chooseTab)
@@ -466,8 +511,12 @@ func (a *App) hostsCard(c *ui.Context, p palette) {
 	})
 }
 
+func place(c *ui.Context, draw func()) {
+	ui.Column(c).Children(draw)
+}
+
 func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
-	a.hostsCard(c, p)
+	place(c, func() { a.hostsCard(c, p) })
 	if !a.boardShown() {
 		ui.Scroll(c).Grow(1).Padding(20, 20, 32).Children(func() {
 			ui.Column(c).Gap(16).Children(func() {
@@ -490,12 +539,12 @@ func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
 		})
 		return
 	}
-	a.needsRail(c, k, p)
+	place(c, func() { a.needsRail(c, k, p) })
 	if a.viewerOpen() {
 		a.objectLayout(c, k, p)
 		return
 	}
-	a.actionCard(c, p)
+	place(c, func() { a.actionCard(c, p) })
 	switch a.underScreen() {
 	case TasksScreen:
 		a.tasksPage(c, k, p)
@@ -548,11 +597,15 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette) {
 		page.Children(func() {
 			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
 				a.limitCards(c, p)
+				msg := a.boardErr()
+				if msg != "" {
+					a.errorCardFor(c, p, msg)
+				}
 				switch {
-				case a.Err != "" && !a.errScreen:
-					a.errorCard(c, p)
-				case !a.statusRead || a.tab() == tabNeeds && !a.railReady():
-					a.emptyCard(c, p, "Reading the board", "")
+				case !a.statusRead || a.recalled && a.tab() == tabNeeds && !a.railReady():
+					if cmp.Or(a.Err, msg) == "" {
+						a.emptyCard(c, p, "Reading the board", "")
+					}
 				case a.tab() == tabNeeds:
 					a.needsDetail(c, k, p)
 				default:
@@ -576,11 +629,15 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 				a.openCard(c, p)
 			}
 			a.limitCards(c, p)
+			msg := a.boardErr()
+			if msg != "" {
+				a.errorCardFor(c, p, msg)
+			}
 			switch {
-			case a.Err != "" && !a.errScreen:
-				a.errorCard(c, p)
 			case !a.statusRead:
-				a.emptyCard(c, p, "Reading the board", "")
+				if cmp.Or(a.Err, msg) == "" {
+					a.emptyCard(c, p, "Reading the board", "")
+				}
 			default:
 				if shown := a.needsDetail(c, k, p); !shown || a.tasksReadErr() != "" {
 					a.tasksScreen(c, p)
@@ -588,6 +645,20 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 			}
 		})
 	})
+}
+
+func (a *App) boardErr() string {
+	shown := len(a.visibleNeeds())
+	if a.narrow && a.tab() == tabTasks {
+		shown = len(a.Tasks.Groups)
+	}
+	switch {
+	case a.errScreen:
+		return ""
+	case a.Err == "" && a.statusBehind && shown == 0:
+		return a.pageErr()
+	}
+	return a.Err
 }
 
 func (a *App) errorCard(c *ui.Context, p palette) {
@@ -614,10 +685,32 @@ func (a *App) errorCardFor(c *ui.Context, p palette, msg string) {
 		if len(a.back) > 0 && ui.Button(c.Key("back"), "Back").Width(100).Clicked() {
 			a.Back()
 		}
-		if ui.Button(c.Key("retry"), "Retry").Width(100).Clicked() {
-			a.Retry()
-		}
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.Button(c.Key("retry"), "Retry").Width(100).Clicked() {
+				a.Retry()
+			}
+			a.copyStart(c, msg)
+		})
 	})
+}
+
+const boardStartHint = "`hand board start`"
+
+func (a *App) copyStart(c *ui.Context, msg string) {
+	if !strings.Contains(msg, boardStartHint) || strings.Contains(msg, "`hand board stop`") {
+		return
+	}
+	const key = "board:start"
+	label := "Copy command"
+	if a.copiedKey == key && !a.copiedAt.IsZero() && c.Now().Sub(a.copiedAt) < copyReceipt {
+		label = "Copied"
+	}
+	if ui.Button(c.Key(key), label).Width(140).Clicked() {
+		c.WriteClipboard("hand board start")
+		c.Announce("Copied")
+		a.copiedKey, a.copiedAt = key, c.Now()
+		c.After(copyReceipt)
+	}
 }
 
 func (a *App) openFeedback() bool {
