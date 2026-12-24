@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -67,18 +66,13 @@ func findAccount(getenv func(string) string, harnessName, name string) (harness.
 
 func (r *runner) accountReady(ctx context.Context, verb string, a harness.Account, anyway bool, orElse string) error {
 	label := state.AccountLabel(a.Harness, a.Name)
-	signIn := func(missing string) string {
-		if r.env.Board || verb == rolloverVerb {
-			return "`hand account` shows how to sign it in"
-		}
-		return "run `" + signInCommand(runtime.GOOS, a, missing) + "`"
-	}
+	const signIn = "`hand account` shows how to sign it in"
 	switch s := r.accountState(ctx, a); s.state {
 	case accountNoFolder:
-		return fmt.Errorf("%w: %s: %s has no folder; %s", state.ErrConflict, verb, label, signIn(s.state))
+		return fmt.Errorf("%w: %s: %s has no folder; %s", state.ErrConflict, verb, label, signIn)
 	case accountSignedOut:
 		if !anyway {
-			return fmt.Errorf("%w: %s: %s is not signed in; %s%s", state.ErrConflict, verb, label, signIn(s.state), orElse)
+			return fmt.Errorf("%w: %s: %s is not signed in; %s%s", state.ErrConflict, verb, label, signIn, orElse)
 		}
 		r.warn(label + " is not signed in")
 	case accountUnknown:
@@ -110,32 +104,40 @@ func (r *runner) chooseAccount(ctx context.Context, st *state.Store, verb, proje
 		return c, fmt.Errorf("%w: %s: account %s (%s): %v", state.ErrInvalid, verb, c.name, c.source, err)
 	}
 	c.folder, c.listed = a.Folder, true
-	orElse := ""
-	if verb != switchVerb {
-		orElse = ", or pass --anyway"
-	}
-	return c, r.accountReady(ctx, verb, a, anyway, orElse)
+	return c, r.accountReady(ctx, verb, a, anyway, orAnyway)
 }
 
 const (
 	switchVerb   = "supervisor switch"
 	rolloverVerb = "supervisor rollover"
+	orAnyway     = ", or pass --anyway"
 )
 
-func (r *runner) keptAccount(ctx context.Context, verb, harnessName, name, session string) (accountChoice, error) {
+func (r *runner) keptAccount(ctx context.Context, verb, harnessName, name, session string, anyway bool) (accountChoice, error) {
 	c := accountChoice{name: name}
 	if name == "" || name == state.DefaultAccount {
 		return c, nil
+	}
+	if _, err := harness.LoadAccounts(r.env.Getenv); err != nil {
+		return c, fmt.Errorf("%w: %s: account %s: accounts.json has a fault, which `hand account` shows", state.ErrInvalid, verb, name)
 	}
 	a, err := findAccount(r.env.Getenv, harnessName, name)
 	if err != nil {
 		return c, fmt.Errorf("%w: %s: account %s: %v", state.ErrInvalid, verb, name, err)
 	}
-	if err := r.accountReady(ctx, verb, a, false, ""); err != nil {
+	orElse := orAnyway
+	if verb == rolloverVerb {
+		orElse = ""
+	}
+	if err := r.accountReady(ctx, verb, a, anyway, orElse); err != nil {
 		return c, err
 	}
 	if session != "" && !accountHolds(ctx, a, session, r.home) {
-		return c, fmt.Errorf("%w: %s: the folder of %s holds no session %s, so Hand does not resume it; point %q in accounts.json back at the folder that holds it, or start a new conversation with `hand supervisor start`", state.ErrConflict, verb, state.AccountLabel(harnessName, name), session, name)
+		fresh := ""
+		if verb == switchVerb {
+			fresh = "stop it first, then "
+		}
+		return c, fmt.Errorf("%w: %s: the folder of %s holds no session %s, so Hand does not resume it; point %q in accounts.json back at the folder that holds it, or %sstart a new conversation with `hand supervisor start`", state.ErrConflict, verb, state.AccountLabel(harnessName, name), session, name, fresh)
 	}
 	c.folder, c.listed = a.Folder, true
 	return c, nil

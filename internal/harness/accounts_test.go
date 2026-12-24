@@ -85,6 +85,33 @@ func TestAccountFolderVariableReadsAsUnset(t *testing.T) {
 		t.Fatalf("CLAUDE_CONFIG_DIR = %q, CODEX_HOME = %q; want the listed folder unset and the other kept", claude, codex)
 	}
 	removed := t.TempDir()
+	shell := map[string]string{"SECONDHAND_HOME": root, "CLAUDE_CONFIG_DIR": unlisted, "ANTHROPIC_CONFIG_DIR": filepath.Join(unlisted, "profile"), "CODEX_HOME": unlisted}
+	inside := func(environ []string) (func(string) string, func() []string) {
+		return DefaultEnv(func(name string) string {
+			for _, kv := range environ {
+				if n, v, _ := strings.Cut(kv, "="); n == name {
+					return v
+				}
+			}
+			return ""
+		}, func() []string { return environ })
+	}
+	for _, harness := range []string{"claude", "codex"} {
+		var environ []string
+		for name, value := range shell {
+			environ = append(environ, name+"="+value)
+		}
+		for _, folder := range []string{listed, removed} {
+			_, left := inside(environ)
+			environ = AccountEnviron(left(), harness, folder)
+		}
+		getenv, left := inside(environ)
+		for name, want := range shell {
+			if v := getenv(name); v != want || !slices.Contains(left(), name+"="+want) {
+				t.Errorf("%s from inside a %s account reads as %q, want %q as in the shell", name, harness, v, want)
+			}
+		}
+	}
 	for _, harness := range []string{"claude", "codex"} {
 		environ := AccountEnviron([]string{"SECONDHAND_HOME=" + root}, harness, removed)
 		lookup := func(name string) string {

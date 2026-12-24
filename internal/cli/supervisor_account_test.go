@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -148,6 +149,135 @@ func TestSupervisorStartRefusesAnAccountItCannotUse(t *testing.T) {
 	onAccount(t, rt, "claude", signedOut)
 }
 
+func signOutClaude(t *testing.T, h *harness) {
+	t.Helper()
+	fakebin.Install(t, h.vars["PATH"], "claude", "fake", map[string]string{"on --version": "fake 1.0\n", "on -p": "", "on auth": "", "code auth": "1", "sleep": "300s"})
+}
+
+func TestAnywayResumesAndSwitchesASignedOutSupervisor(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	out := t.TempDir()
+	signOutClaude(t, h)
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"out": out}})
+	h.ok("supervisor", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--account", "out", "--anyway")
+	session := onAccount(t, rt, "claude", out)[3]
+	holdSession(t, out, session)
+	refused := func(args ...string) {
+		t.Helper()
+		created := len(rt.srv.Calls("terminal.backend.create"))
+		stdout, errOut, code := h.run(args...)
+		if code != 3 || len(rt.srv.Calls("terminal.backend.create")) != created {
+			t.Fatalf("%q: exit %d, want 3 with nothing started: %s%s", args, code, stdout, errOut)
+		}
+		has(t, "refusal", errOut, "claude (out) is not signed in; `hand account` shows how to sign it in, or pass --anyway")
+		lacks(t, "refusal", errOut, out)
+	}
+	continued := func() {
+		t.Helper()
+		if argv := onAccount(t, rt, "claude", out); !slices.Contains(argv, "--resume") || !slices.Contains(argv, session) {
+			t.Fatalf("argv = %q, want the session %s", argv, session)
+		}
+	}
+
+	rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+	refused("supervisor", "switch", "--model", "opus")
+	lacks(t, "show", h.ok("supervisor", "show"), "switch")
+	has(t, "switch", h.ok("supervisor", "switch", "--model", "opus", "--anyway"), "switch: applied")
+	continued()
+
+	rt.set(func(rt *fakeRuntime) { rt.status = "working" })
+	has(t, "pending", h.ok("supervisor", "switch", "--model", "sonnet", "--anyway"), "switch: pending")
+	rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+	h.ok("supervisor", "send", "--text", "hello")
+	has(t, "applied later", h.ok("supervisor", "show"), "harness: claude sonnet ")
+	continued()
+
+	h.ok("supervisor", "stop")
+	refused("supervisor", "resume")
+	has(t, "resume", h.ok("supervisor", "resume", "--anyway"), "status: running", "account: out\n")
+	continued()
+}
+
+func TestAPendingSwitchStopsNothingWhenItsAccountIsGone(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	work := t.TempDir()
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": work}})
+	h.ok("supervisor", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--account", "work")
+	holdSession(t, work, onAccount(t, rt, "claude", work)[3])
+	has(t, "switch", h.ok("supervisor", "switch", "--model", "opus"), "switch: pending")
+	writeAccounts(t, h, map[string]map[string]string{"claude": {}})
+	rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+	out, errOut, code := h.run("supervisor", "send", "--text", "hello")
+	if code != 2 {
+		t.Fatalf("send: exit %d: %s%s", code, out, errOut)
+	}
+	has(t, "send", errOut, `no claude account "work"`, "supervisor switch --cancel")
+	has(t, "show", h.ok("supervisor", "show"), "supervisor: s1", "status: running")
+}
+
+func TestASwitchThatCannotResumeSaysToStopFirst(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": t.TempDir()}})
+	h.ok("supervisor", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--account", "work")
+	rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+	_, errOut, code := h.run("supervisor", "switch", "--model", "opus")
+	if code != 3 {
+		t.Fatalf("switch: exit %d: %s", code, errOut)
+	}
+	has(t, "switch", errOut, "holds no session", "stop it first, then start a new conversation")
+}
+
+func TestAFreshSupervisorAfterAFleetMoveKeepsItsAccount(t *testing.T) {
+	h, rt := newMovedSupervisorFixture(t)
+	work := t.TempDir()
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": work}})
+	h.ok("supervisor", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--account", "work")
+	first := onAccount(t, rt, "claude", work)[3]
+	h.ok("supervisor", "stop")
+	moveSupervisorFleet(t, h)
+	has(t, "resume", h.ok("supervisor", "resume"), "account: work\n", "fresh: ")
+	if argv := onAccount(t, rt, "claude", work); slices.Contains(argv, first) {
+		t.Fatalf("argv = %q, want a new session", argv)
+	}
+}
+
+func TestAutoresumeNamesNoFolderOfAnAccount(t *testing.T) {
+	setWait(t, cli.SettleQuiet, 10*time.Millisecond)
+	for name, breaks := range map[string]func(t *testing.T, h *harness, work string){
+		"signed out": func(t *testing.T, h *harness, _ string) { signOutClaude(t, h) },
+		"no folder": func(t *testing.T, h *harness, work string) {
+			writeAccounts(t, h, map[string]map[string]string{"claude": {"work": filepath.Join(work, "gone")}})
+		},
+		"faulty file": func(t *testing.T, h *harness, work string) {
+			writeAccounts(t, h, map[string]map[string]string{"claude": {"work": work, "other": work}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newEndedFixture(t, true)
+			h, work := fx.h, t.TempDir()
+			writeAccounts(t, h, map[string]map[string]string{"claude": {"work": work}})
+			h.ok("supervisor", "stop")
+			h.ok("supervisor", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--account", "work")
+			holdSession(t, work, onAccount(t, fx.rt, "claude", work)[3])
+			fx.watch(t)
+			breaks(t, h, work)
+			fx.crash(t)
+			fx.pass(t, 5*time.Minute)
+			log, _ := fx.stop()
+			_, takenOver, _ := h.run("supervisor", "resume")
+			alerts := alertRows(t, fx.attemptFixture)
+			if len(alerts) != 1 {
+				t.Fatalf("alerts = %+v", alerts)
+			}
+			has(t, "log", log, "autoresume: ", "`hand account`")
+			has(t, "resume", takenOver, "`hand account`")
+			for _, text := range []string{log, takenOver, alerts[0].Text} {
+				lacks(t, name, text, work, filepath.Join(h.vars["SECONDHAND_HOME"], "accounts.json"))
+			}
+		})
+	}
+}
+
 func TestSwitchingHarnessTakesTheFleetsAccount(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
 	codexCache(t, h)
@@ -165,7 +295,11 @@ func TestSwitchingHarnessTakesTheFleetsAccount(t *testing.T) {
 	has(t, "show", h.ok("supervisor", "show"), "supervisor: s1", "account: work\n", "status: running")
 
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": work}, "codex": {"own": own}})
-	has(t, "switch", h.ok(switchTo...), "harness: codex", "account: own (fleet default)\n")
+	fakebin.Install(t, h.vars["PATH"], "codex", "fake", map[string]string{"on --version": "fake 1.0\n", "on debug": "", "on login": "", "code login": "1", "codexmcp": "1", "sleep": "300s"})
+	if _, errOut, code := h.run(switchTo...); code != 3 || !strings.Contains(errOut, "codex (own) is not signed in") || !strings.Contains(errOut, "or pass --anyway") {
+		t.Fatalf("switch to a signed-out account: exit %d: %s", code, errOut)
+	}
+	has(t, "switch", h.ok(append(switchTo, "--anyway")...), "harness: codex", "account: own (fleet default)\n")
 	onAccount(t, rt, "codex", own)
 }
 
@@ -308,6 +442,10 @@ func TestRolloverKeepsTheSupervisorsAccount(t *testing.T) {
 			fx.h.ok("account", "default", "claude", "personal")
 			fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
 			old := fx.session()
+			eventually(t, func() bool {
+				started, _ := os.ReadFile(filepath.Join(fx.h.vars["PATH"], "argv"))
+				return strings.Contains(string(started), "--session-id "+old)
+			})
 			if err := writeContext(parent, old, 350000); err != nil {
 				t.Fatal(err)
 			}

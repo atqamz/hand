@@ -107,7 +107,7 @@ func (r *runner) accountState(ctx context.Context, a harness.Account) accountSta
 	case errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir():
 		return accountState{state: accountNoFolder}
 	case err != nil:
-		return accountState{accountUnknown, err.Error()}
+		return accountState{accountUnknown, errors.Unwrap(err).Error()}
 	}
 	bin, err := harness.Find(a.Harness, harness.EnvOf(r.env.Getenv))
 	if err != nil {

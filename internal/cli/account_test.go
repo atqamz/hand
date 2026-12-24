@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -100,6 +101,11 @@ func TestAccountChecksEachFolderByItself(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(calls); strings.Count(string(got), "\n") != 3 {
 		t.Fatalf("status calls = %q, want one for each folder that exists", got)
+	}
+
+	if runtime.GOOS != "windows" {
+		writeAccounts(t, h, map[string]map[string]string{"claude": {"d": filepath.Join(signed, "signed", "sub")}})
+		has(t, "a folder that cannot be checked", h.ok("account"), "claude (d): not a directory")
 	}
 
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"a": "relative"}})

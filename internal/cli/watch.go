@@ -696,7 +696,7 @@ func (w *watcher) autoresume(ctx context.Context, c luvus.Client, caps luvus.Cap
 	if !p.Supervisor.Autoresume {
 		return
 	}
-	sup, err := w.r.resumeSupervisor(ctx, w.st, c, true)
+	sup, err := w.r.resumeSupervisor(ctx, w.st, c, true, false)
 	w.flushWarns()
 	switch {
 	case err != nil:

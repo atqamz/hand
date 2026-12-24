@@ -406,10 +406,14 @@ func fakeMain(args []string) int {
 		marker, _ := luvus.ProcStartMarker(os.Getpid())
 		fakebin.Append(out, strconv.Itoa(os.Getpid())+" "+marker)
 	}
+	if out := p["argv"]; out != "" {
+		fakebin.Append(out, strings.Join(args, " "))
+	}
 	if len(args) > 0 {
 		if out, ok := p["on "+args[0]]; ok {
 			fmt.Print(out)
-			return 0
+			code, _ := strconv.Atoi(p["code "+args[0]])
+			return code
 		}
 	}
 	d, _ := time.ParseDuration(p["sleep"])

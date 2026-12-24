@@ -91,9 +91,9 @@ func TestAttemptStartRefusesAnAccountItCannotUse(t *testing.T) {
 		has(t, what, errOut, wants...)
 	}
 	refused("unknown", 2, accountStart(fx, "t1", "--account", "nope"), `account nope (--account)`, `no claude account "nope"; known: default, gone, out, signed`)
-	refused("no folder", 3, accountStart(fx, "t1", "--account", "gone"), "claude (gone) has no folder; run `")
+	refused("no folder", 3, accountStart(fx, "t1", "--account", "gone"), "claude (gone) has no folder; `hand account` shows how to sign it in")
 	refused("no folder, forced", 3, accountStart(fx, "t1", "--account", "gone", "--anyway"), "claude (gone) has no folder")
-	refused("signed out", 3, accountStart(fx, "t1", "--account", "out"), "claude (out) is not signed in; run `", "or pass --anyway")
+	refused("signed out", 3, accountStart(fx, "t1", "--account", "out"), "claude (out) is not signed in; `hand account` shows how to sign it in, or pass --anyway")
 	refused("empty", 2, accountStart(fx, "t1", "--account", ""), "--account needs a name")
 	refused("another harness", 2, []string{"attempt", "start", "--harness", "agy", "--model", "gemini-3.8-flash-low", "--prompt-file", fx.brief, "--account", "signed", "t1"}, "--account is only for claude and codex, not agy")
 

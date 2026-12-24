@@ -166,7 +166,7 @@ func (w *watcher) rolled(ctx context.Context, c luvus.Client, sup state.Supervis
 	if _, err := harnessBin(r, lastSpec(sup)); err != nil {
 		return fail("Hand cannot start a fresh session: " + err.Error())
 	}
-	if _, err := r.keptAccount(ctx, rolloverVerb, sup.Harness, sup.Account, ""); err != nil {
+	if _, err := r.keptAccount(ctx, rolloverVerb, sup.Harness, sup.Account, "", false); err != nil {
 		return fail("Hand cannot start a fresh session: " + err.Error())
 	}
 	if current, err := r.checkGeneration(ctx, w.st, sup); err != nil {
@@ -251,7 +251,7 @@ func (w *watcher) replace(ctx context.Context, c luvus.Client, sup state.Supervi
 	if err := r.accountsRefusal(); err != nil {
 		return state.Supervisor{}, false, err
 	}
-	account, err := r.keptAccount(ctx, rolloverVerb, sup.Harness, sup.Account, "")
+	account, err := r.keptAccount(ctx, rolloverVerb, sup.Harness, sup.Account, "", false)
 	if err != nil {
 		return state.Supervisor{}, false, err
 	}
@@ -284,7 +284,7 @@ func (w *watcher) replace(ctx context.Context, c luvus.Client, sup state.Supervi
 		return next, true, fmt.Errorf("%w; %s may still start, and Hand fails it %s after it started if it does not: then continue %s with `%s supervisor resume`", err, state.SupervisorRef(next.ID), launchGrace, ref, cmd)
 	}
 	if err != nil {
-		back, rerr := r.relaunch(ctx, w.st, c, sup, spec)
+		back, rerr := r.relaunch(ctx, w.st, c, sup, spec, false)
 		if rerr != nil {
 			return next, true, fmt.Errorf("%w; resuming %s failed too: %v; continue it with `%s supervisor resume`", err, ref, rerr, cmd)
 		}

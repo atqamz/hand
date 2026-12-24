@@ -147,11 +147,11 @@ func (r *runner) startSupervisor(ctx context.Context, st *state.Store, c luvus.C
 	return r.launchSupervisor(ctx, st, c, state.SupervisorSpec{Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: account.name, Argv: argv, Session: session, WakeCursor: cursor}, account.folder, ref)
 }
 
-func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Client, spec harness.Spec, expect string) error {
+func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Client, spec harness.Spec, expect string, anyway bool) error {
 	if _, err := harnessBin(r, spec); err != nil {
 		return err
 	}
-	chosen, err := r.chooseAccount(ctx, st, switchVerb, "", spec.Harness, "", state.Attempt{}, false)
+	chosen, err := r.chooseAccount(ctx, st, switchVerb, "", spec.Harness, "", state.Attempt{}, anyway)
 	if err != nil {
 		return err
 	}
@@ -214,11 +214,13 @@ func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Cli
 }
 
 func cmdSupervisorResume(r *runner, args []string) error {
-	if _, err := parse(flags("supervisor resume"), args, 0); err != nil {
+	fs := flags("supervisor resume")
+	anyway := fs.Bool("anyway", false, "resume even when the account is not signed in")
+	if _, err := parse(fs, args, 0); err != nil {
 		return err
 	}
 	return r.withSupervisor(func(ctx context.Context, st *state.Store, c luvus.Client, _ luvus.Capabilities) error {
-		sup, err := r.resumeSupervisor(ctx, st, c, false)
+		sup, err := r.resumeSupervisor(ctx, st, c, false, *anyway)
 		if err != nil {
 			return err
 		}
@@ -226,7 +228,7 @@ func cmdSupervisorResume(r *runner, args []string) error {
 	})
 }
 
-func (r *runner) resumeSupervisor(ctx context.Context, st *state.Store, c luvus.Client, auto bool) (state.Supervisor, error) {
+func (r *runner) resumeSupervisor(ctx context.Context, st *state.Store, c luvus.Client, auto, anyway bool) (state.Supervisor, error) {
 	unlock, _, err := r.supervisorLock(true)
 	if err != nil {
 		return state.Supervisor{}, err
@@ -252,13 +254,13 @@ func (r *runner) resumeSupervisor(ctx context.Context, st *state.Store, c luvus.
 	if from, to, moved, err := r.movedSince(ctx, st, last); err != nil {
 		return state.Supervisor{}, err
 	} else if moved && last.Session == "" {
-		return r.freshSupervisor(ctx, st, c, last, spec, from, to)
+		return r.freshSupervisor(ctx, st, c, last, spec, from, to, anyway)
 	}
 	if err := r.findSession(ctx, st, &last); err != nil {
 		return state.Supervisor{}, err
 	}
 	if last.Session == "" {
-		if _, err := r.keptAccount(ctx, "supervisor resume", last.Harness, last.Account, ""); err != nil {
+		if _, err := r.keptAccount(ctx, "supervisor resume", last.Harness, last.Account, "", anyway); err != nil {
 			return state.Supervisor{}, err
 		}
 		if auto {
@@ -269,9 +271,9 @@ func (r *runner) resumeSupervisor(ctx context.Context, st *state.Store, c luvus.
 	if from, to, moved, err := r.movedSince(ctx, st, last); err != nil {
 		return state.Supervisor{}, err
 	} else if moved {
-		return r.freshSupervisor(ctx, st, c, last, spec, from, to)
+		return r.freshSupervisor(ctx, st, c, last, spec, from, to, anyway)
 	}
-	sup, err := r.relaunch(ctx, st, c, last, spec)
+	sup, err := r.relaunch(ctx, st, c, last, spec, anyway)
 	if err != nil && last.Switching() && !errors.Is(err, errLaunchUnknown) {
 		err = fmt.Errorf("%w; retry with %s, or %s", err, r.resumeAction(), r.dropAction(last))
 	}
@@ -291,13 +293,13 @@ func (r *runner) movedSince(ctx context.Context, st *state.Store, sup state.Supe
 	return st.MovedSince(ctx, created)
 }
 
-func (r *runner) freshSupervisor(ctx context.Context, st *state.Store, c luvus.Client, last state.Supervisor, spec harness.Spec, from, to string) (state.Supervisor, error) {
+func (r *runner) freshSupervisor(ctx context.Context, st *state.Store, c luvus.Client, last state.Supervisor, spec harness.Spec, from, to string, anyway bool) (state.Supervisor, error) {
 	origin := state.SupervisorRef(last.ID)
 	note := "You continue " + origin + ", whose session cannot resume after the fleet moved from " + from + " to " + to + "; `" + r.env.command() + " orient` has the fleet's state."
 	if last.Interrupted() {
 		note += " " + r.supervisorRecovery(ctx, st, last)
 	}
-	account, err := r.keptAccount(ctx, "supervisor resume", spec.Harness, last.Account, "")
+	account, err := r.keptAccount(ctx, "supervisor resume", spec.Harness, last.Account, "", anyway)
 	if err != nil {
 		return state.Supervisor{}, err
 	}
@@ -330,12 +332,12 @@ func lastSpec(last state.Supervisor) harness.Spec {
 	return harness.Spec{Harness: last.Harness, Model: last.Model, Effort: last.Effort}
 }
 
-func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, last state.Supervisor, spec harness.Spec) (state.Supervisor, error) {
+func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, last state.Supervisor, spec harness.Spec, anyway bool) (state.Supervisor, error) {
 	bin, err := harnessBin(r, spec)
 	if err != nil {
 		return state.Supervisor{}, err
 	}
-	account, err := r.keptAccount(ctx, "supervisor resume", spec.Harness, last.Account, last.Session)
+	account, err := r.keptAccount(ctx, "supervisor resume", spec.Harness, last.Account, last.Session, anyway)
 	if err != nil {
 		return state.Supervisor{}, err
 	}
@@ -538,7 +540,7 @@ func (r *runner) applySwitch(ctx context.Context, st *state.Store, c luvus.Clien
 	if _, err := harnessBin(r, spec); err != nil {
 		return sup, err
 	}
-	if _, err := r.keptAccount(ctx, switchVerb, sup.Harness, sup.Account, sup.Session); err != nil {
+	if _, err := r.keptAccount(ctx, switchVerb, sup.Harness, sup.Account, sup.Session, true); err != nil {
 		return sup, fmt.Errorf("%w; %s", err, r.dropAction(sup))
 	}
 	unlockGeneration, ok, err := r.guardGeneration(ctx, st, sup)
@@ -562,7 +564,7 @@ func (r *runner) applySwitch(ctx context.Context, st *state.Store, c luvus.Clien
 		return sup, err
 	}
 	r.warnUsageError(state.SupervisorRef(ended.ID), r.storeSupervisorUsage(ctx, st, ended))
-	sup, err = r.relaunch(ctx, st, c, ended, spec)
+	sup, err = r.relaunch(ctx, st, c, ended, spec, true)
 	if err != nil && !errors.Is(err, errLaunchUnknown) {
 		err = fmt.Errorf("%w; supervisor %s stopped for the switch to %s, continue it with %s, or %s", err, state.SupervisorRef(ended.ID), ended.SwitchText(), r.resumeAction(), r.dropAction(ended))
 	}
@@ -576,6 +578,7 @@ func cmdSupervisorSwitch(r *runner, args []string) error {
 	cancel := fs.Bool("cancel", false, "cancel the pending switch")
 	other := fs.String("harness", "", "switch to another harness between turns: claude, codex, opencode, agy, omp or commandcode")
 	expect := fs.String("expect", "", "the supervisor the operator saw; refuse when another one is running")
+	anyway := fs.Bool("anyway", false, "switch even when the account is not signed in")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
 	}
@@ -624,7 +627,7 @@ func cmdSupervisorSwitch(r *runner, args []string) error {
 		}
 		ref := state.SupervisorRef(sup.ID)
 		if routed.Harness != "" && routed.Harness != sup.Harness {
-			return r.switchHarness(ctx, st, c, routed, *expect)
+			return r.switchHarness(ctx, st, c, routed, *expect, *anyway)
 		}
 		spec := harness.Spec{Harness: sup.Harness, Model: sup.Model, Effort: sup.Effort}
 		switch {
@@ -653,7 +656,7 @@ func cmdSupervisorSwitch(r *runner, args []string) error {
 		if sup.Session == "" {
 			return fmt.Errorf("%w: supervisor %s has no known session yet; switch once it has one", state.ErrConflict, ref)
 		}
-		if _, err := r.keptAccount(ctx, switchVerb, sup.Harness, sup.Account, sup.Session); err != nil {
+		if _, err := r.keptAccount(ctx, switchVerb, sup.Harness, sup.Account, sup.Session, *anyway); err != nil {
 			return err
 		}
 		if _, err := st.SetSupervisorSwitch(ctx, sup.ID, spec.Model, spec.Effort); err != nil {
