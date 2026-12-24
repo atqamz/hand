@@ -161,6 +161,20 @@ class DecisionModelTest {
   }
 
   @Test
+  fun aPickWithANoteSaysThatNothingIsApproved() {
+    val warn = "this answer approves no merge, because a note is below the picked option"
+    val answered = detailOf("answered", "1. Pin 0.14.2\\n\\nnot yet").body.replaceFirst("{", """{"warn":"$warn",""")
+    val board = DecisionBoard(post = { Raw(200, answered) })
+    val model = modelOf(board).loaded()
+    model.pick("1")
+    model.edit("not yet")
+    runBlocking { model.answer() }
+    assertEquals("""{"choice":"1. Pin 0.14.2","note":"not yet"}""", board.bodies.single())
+    assertTrue(model.now().answered)
+    assertEquals(warn, model.now().message)
+  }
+
+  @Test
   fun aNoteAloneIsAnAnswer() {
     val board = DecisionBoard()
     val model = modelOf(board).loaded()
@@ -422,12 +436,18 @@ class DecisionModelTest {
   @Test
   fun aMergeApprovalMarksOnlyTheOptionsOwnLineAsTheAnswer() {
     val options = listOf(ChoiceOption("1", "Merge", value = "1. Merge"), ChoiceOption("2", "Hold", value = "2. Hold"))
-    for (answer in listOf("1. Merge", " 1. Merge \r\n\r\nafter lunch")) {
-      assertEquals(answer, listOf("1"), chosenKeys(options, answer, approval = true))
+    val pr = DecisionPr("https://github.com/acme/app/pull/7", "1a2b3c4", "green", "1")
+    for (answer in listOf("1. Merge", " 1. Merge \r\n\r\n", "1. Merge\n\n[image 1: /fleet/inbox/shot.png]")) {
+      assertEquals(answer, listOf("1"), chosenKeys(options, answer, pr = pr))
     }
-    for (answer in listOf("1. not yet", "1) not yet", "1.\nnot yet", "1) Merge", "1. Merge it")) {
-      assertEquals(answer, emptyList<String>(), chosenKeys(options, answer, approval = true))
-      assertEquals(answer, answerNote(options, answer, approval = true))
+    val noted = pr.copy(noteBelow = true)
+    val withNote = "1. Merge\n\nnot yet"
+    assertEquals(emptyList<String>(), chosenKeys(options, withNote, pr = noted))
+    assertEquals(withNote, answerNote(options, withNote, noted))
+    assertTrue(boardJson.decodeFromString<DecisionPr>("""{"url":"u","commit":"c","checks":"green","note_below":true}""").noteBelow)
+    for (answer in listOf("1. not yet", "1) not yet", "1.\nnot yet", "1) Merge", "1. Merge it", "1. Merge\rnot yet")) {
+      assertEquals(answer, emptyList<String>(), chosenKeys(options, answer, pr = pr))
+      assertEquals(answer, answerNote(options, answer, pr))
     }
     assertEquals(listOf("1"), chosenKeys(options, "1. not yet"))
   }

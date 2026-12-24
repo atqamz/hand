@@ -1,0 +1,1 @@
+ALTER TABLE decision ADD COLUMN answer_files_only INTEGER NOT NULL DEFAULT 0;

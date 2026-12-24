@@ -40,7 +40,10 @@ func asOldSchema(t *testing.T, home string, version int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	undo := []string{`CREATE TABLE plan (task_id INTEGER NOT NULL REFERENCES task(id), revision INTEGER NOT NULL CHECK (revision >= 1), body TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, revision)) STRICT`}
+	undo := []string{`ALTER TABLE decision DROP COLUMN answer_files_only`}
+	if version < 46 {
+		undo = append(undo, `CREATE TABLE plan (task_id INTEGER NOT NULL REFERENCES task(id), revision INTEGER NOT NULL CHECK (revision >= 1), body TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (task_id, revision)) STRICT`)
+	}
 	if version < 45 {
 		undo = append(undo, `DROP TABLE secret_use`, `DROP TABLE secret`)
 	}

@@ -48,7 +48,8 @@ data class DecisionPr(
   val commit: String,
   val checks: String,
   val approve: String = "",
-  val override: Boolean = false
+  val override: Boolean = false,
+  @SerialName("note_below") val noteBelow: Boolean = false
 )
 
 fun checksText(checks: String) =
@@ -133,11 +134,12 @@ fun prose(body: String, options: List<ChoiceOption>): String {
   return keep.joinToString("\n").trim()
 }
 
-fun chosenKeys(options: List<ChoiceOption>, answer: String, multi: Boolean = false, approval: Boolean = false): List<String> {
-  val first = answer.lineSequence().first()
+fun chosenKeys(options: List<ChoiceOption>, answer: String, multi: Boolean = false, pr: DecisionPr? = null): List<String> {
+  if (pr?.noteBelow == true) return emptyList()
+  val first = answer.substringBefore('\n')
   options.firstOrNull { it.value.trim() == first.trim() }?.let { return listOf(it.key) }
   if (!multi) {
-    if (approval) return emptyList()
+    if (pr != null) return emptyList()
     val key = optionLine.find(first)?.groupValues?.get(1)
     return listOfNotNull(key?.takeIf { chosen -> options.any { it.key == chosen } })
   }
@@ -156,8 +158,8 @@ fun chosenKeys(options: List<ChoiceOption>, answer: String, multi: Boolean = fal
 
 fun chosenKey(options: List<ChoiceOption>, answer: String): String? = chosenKeys(options, answer).firstOrNull()
 
-fun answerNote(options: List<ChoiceOption>, answer: String, approval: Boolean = false) =
-  if (chosenKeys(options, answer, approval = approval).isEmpty()) answer.trim()
+fun answerNote(options: List<ChoiceOption>, answer: String, pr: DecisionPr? = null) =
+  if (chosenKeys(options, answer, pr = pr).isEmpty()) answer.trim()
   else answer.substringAfter('\n', "").trim()
 
 private fun sendRefusal(ref: String, error: BoardError) =

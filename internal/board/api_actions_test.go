@@ -147,6 +147,50 @@ func TestAPIATappedOptionApprovesItsMerge(t *testing.T) {
 	}
 }
 
+func TestAPIANoteApprovesNoMerge(t *testing.T) {
+	fx := apiInboxFixture(t)
+	h := fx.handler()
+	rec := apiUpload(h, "file", "do not merge.png", pngBytes, token, true)
+	_, file := apiBody[board.APIInboxFile](t, rec)
+	files := []string{file.Name}
+	pr := state.PRApproval{URL: "https://github.com/acme/app/pull/7", Head: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", Checks: state.ChecksGreen, Approve: "1"}
+	for name, c := range map[string]struct {
+		choice, note    string
+		files           []string
+		approves, noted bool
+	}{
+		"the pick alone":               {choice: "1. Merge", approves: true},
+		"a note":                       {choice: "1. Merge", note: "not yet", noted: true},
+		"a blank note":                 {choice: "1. Merge", note: " \u00a0\n ", approves: true},
+		"a file alone":                 {choice: "1. Merge", files: files, approves: true},
+		"a file and words":             {choice: "1. Merge", note: "not yet", files: files, noted: true},
+		"a file and its typed marker":  {choice: "1. Merge", note: "[attachment 1]", files: files, noted: true},
+		"a file line typed by hand":    {choice: "1. Merge", note: "[image 1: /fleet/inbox/shot.png]", noted: true},
+		"words inside the choice":      {choice: "1. Merge\nnot yet", noted: true},
+		"words in the choice, a file":  {choice: "1. Merge\nnot yet", files: files, noted: true},
+		"the other option with a note": {choice: "2. Hold", note: "until CI"},
+		"words without a pick":         {note: "1. Merge\nnot yet", noted: true},
+		"a file without a pick":        {files: files},
+	} {
+		d, err := fx.st.AskPR(context.Background(), 1, "Merge #7?\n\n1. Merge\n2. Hold", pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/v1/decision/" + state.DecisionRef(d.ID)
+		env, done := apiBody[board.APIDecisionDetail](t, apiPost(t, h, path+"/answer", map[string]any{"choice": c.choice, "note": c.note, "attachments": c.files}, token, true))
+		stored, err := fx.st.Decision(context.Background(), d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.Approves() != c.approves || (env.Warn == "") != c.approves || done.Decision.PR.NoteBelow != c.noted {
+			t.Errorf("%s: stored %q, approves %v, note_below %v, warn %q", name, stored.Answer, stored.Approves(), done.Decision.PR.NoteBelow, env.Warn)
+		}
+		if c.noted && !strings.Contains(env.Warn, `a note is below the picked option: the answer "1. Merge" with no note would`) {
+			t.Errorf("%s: warn = %q", name, env.Warn)
+		}
+	}
+}
+
 func TestAPIAnswerRefusals(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	h := fx.handler()

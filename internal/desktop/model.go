@@ -386,11 +386,12 @@ type Decision struct {
 }
 
 type PR struct {
-	URL      string `json:"url"`
-	Commit   string `json:"commit"`
-	Checks   string `json:"checks"`
-	Approve  string `json:"approve"`
-	Override bool   `json:"override,omitempty"`
+	URL       string `json:"url"`
+	Commit    string `json:"commit"`
+	Checks    string `json:"checks"`
+	Approve   string `json:"approve"`
+	Override  bool   `json:"override,omitempty"`
+	NoteBelow bool   `json:"note_below,omitempty"`
 }
 
 type Report struct {

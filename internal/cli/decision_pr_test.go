@@ -95,7 +95,7 @@ func TestMergeApprovalHoldsForOneCommitOnly(t *testing.T) {
 		}
 	}
 	hold("d1", "still open")
-	h.ok("decision", "answer", "d1", "1. Merge\n\nship it")
+	h.ok("decision", "answer", "d1", "1. Merge")
 	out := h.ok("decision", "check", "d1")
 	for _, want := range []string{"approved: 1a2b3c4", "merge: \"gh pr merge " + ghPR + " --match-head-commit " + headA + "\""} {
 		if !strings.Contains(out, want) {
@@ -142,6 +142,9 @@ func TestMergeApprovalHoldsForOneCommitOnly(t *testing.T) {
 	h.ok("decision", "ask", "--pr", ghPR, "--approve-option", "1", "t1", mergeQuestion)
 	h.ok("decision", "withdraw", "d7")
 	hold("d7", "was withdrawn")
+	h.ok("decision", "ask", "--pr", ghPR, "--approve-option", "1", "t1", mergeQuestion)
+	h.ok("decision", "answer", "d8", "1. Merge\n\nnot yet")
+	hold("d8", `text below option 1, and a note there approves no merge: only "1. Merge" with nothing typed below it approves`)
 }
 
 func TestOnlyAnOptionNumberAloneIsSpelledOut(t *testing.T) {
@@ -163,6 +166,7 @@ func TestOnlyAnOptionNumberAloneIsSpelledOut(t *testing.T) {
 		{mergeQuestion, "1. not yet", false},
 		{mergeQuestion, "1) not yet", false},
 		{mergeQuestion, "1.\nnot yet", false},
+		{mergeQuestion, "1. Merge\n\nnot yet", false},
 	} {
 		ref := fmt.Sprintf("d%d", i+1)
 		h.ok("decision", "ask", "--pr", ghPR, "--approve-option", "1", "t1", c.question)

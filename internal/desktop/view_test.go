@@ -977,6 +977,24 @@ func TestAWarnWithNoReceiptBecomesTheToastsTitle(t *testing.T) {
 	mustNotText(t, tt, "d1 answered · no supervisor is running; it waits")
 }
 
+func TestAPickWithANoteSaysThatNothingIsApproved(t *testing.T) {
+	const warn = `this answer approves no merge, because a note is below the picked option: the answer "1. Yes, keep it" with no note would; ask the question again`
+	f := goldenFixture(t)
+	f.warn = warn
+	tt := newTester(newApp(t, f))
+	click(t, tt, "Keep the old cookie name?")
+	click(t, tt, "Yes, keep it")
+	click(t, tt, "Note")
+	tt.Type("not yet")
+	tt.Frame()
+	click(t, tt, "Send answer")
+	tt.Frame()
+	if f.answerNote != "not yet" {
+		t.Fatalf("the answer went with the note %q", f.answerNote)
+	}
+	mustText(t, tt, "d1 answered · s1 reads it now", warn)
+}
+
 func TestASuccessfulAnswerWithNoReceiptShowsNoToast(t *testing.T) {
 	f := goldenFixture(t)
 	f.dropReceipt = true

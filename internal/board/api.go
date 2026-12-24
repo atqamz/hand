@@ -495,11 +495,12 @@ type APIDecision struct {
 }
 
 type APIPR struct {
-	URL      string `json:"url"`
-	Commit   string `json:"commit"`
-	Checks   string `json:"checks"`
-	Approve  string `json:"approve"`
-	Override bool   `json:"override,omitempty"`
+	URL       string `json:"url"`
+	Commit    string `json:"commit"`
+	Checks    string `json:"checks"`
+	Approve   string `json:"approve"`
+	Override  bool   `json:"override,omitempty"`
+	NoteBelow bool   `json:"note_below,omitempty"`
 }
 
 type APIReport struct {
@@ -993,6 +994,7 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, fmt.Errorf("%w: decision %s is %s", state.ErrConflict, state.DecisionRef(id), d.Status))
 		return
 	}
+	filesOnly := len(in.Attachments) > 0 && note == "" && !strings.Contains(strings.Join(chosen, "; "), "\n")
 	note, ok := b.apiAttach(w, note, in.Attachments)
 	if !ok {
 		return
@@ -1015,6 +1017,8 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d, err = b.st.AnswerSecret(ctx, id, answer, actor(ctx, "operator (desktop)"), grant)
+	} else if filesOnly {
+		d, err = b.st.AnswerFilesOnly(ctx, id, answer, actor(ctx, "operator (desktop)"))
 	} else {
 		d, err = b.st.Answer(ctx, id, answer, actor(ctx, "operator (desktop)"))
 	}
@@ -2873,7 +2877,7 @@ func apiAttempt(a state.Attempt) APIAttempt {
 func apiDecision(d state.Decision, pill string) APIDecision {
 	var pr *APIPR
 	if d.PR.Set() {
-		pr = &APIPR{URL: d.PR.URL, Commit: d.PR.Short(), Checks: d.PR.Checks, Approve: d.PR.Approve, Override: d.PR.Override}
+		pr = &APIPR{URL: d.PR.URL, Commit: d.PR.Short(), Checks: d.PR.Checks, Approve: d.PR.Approve, Override: d.PR.Override, NoteBelow: d.NoteBelow()}
 	}
 	return APIDecision{
 		PR:         pr,

@@ -129,6 +129,9 @@ func approves(d state.Decision) error {
 	if !ok {
 		return hold("%s approves no merge: its question does not have exactly one option %s; ask the question again with each choice numbered once", id, d.PR.Approve)
 	}
+	if d.NoteBelow() {
+		return hold(`%s answer has text below option %s, and a note there approves no merge: only "%s" with nothing typed below it approves; ask the question again`, id, d.PR.Approve, o.Value())
+	}
 	return hold(`%s answer starts with option %s but its first line is not that option's line: only "%s" approves; ask the question again`, id, d.PR.Approve, o.Value())
 }
 
