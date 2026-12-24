@@ -46,7 +46,13 @@ func showTasks(t *testing.T, tt *ui.Tester) {
 
 func newTester(app *desktop.App) *ui.Tester {
 	desktop.NewWindow(app)
-	return ui.NewTester(app.View, windowWidth, windowHeight)
+	return readFirstTicket(app, ui.NewTester(app.View, windowWidth, windowHeight))
+}
+
+func readFirstTicket(app *desktop.App, tt *ui.Tester) *ui.Tester {
+	desktop.ReadFirstTicket(app)
+	tt.Frame()
+	return tt
 }
 
 func shot(t *testing.T, tt *ui.Tester, name string) {

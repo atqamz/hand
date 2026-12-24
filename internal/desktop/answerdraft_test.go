@@ -1,0 +1,292 @@
+package desktop_test
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/desktop"
+)
+
+func savedAnswers(t *testing.T, dir string) int {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(dir, "*.answer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(found)
+}
+
+func reopened(t *testing.T, h *heldWindow) *heldWindow {
+	t.Helper()
+	h.app.FlushDrafts()
+	h.app.Close()
+	app := newDesktop(func() (desktop.ReadModel, error) { return h.f, nil })
+	app.DraftDir, app.Now = h.app.DraftDir, h.clock.Now
+	app.Boot()
+	again := &heldWindow{t: t, f: h.f, app: app, tt: sized(t, app, 1100, 760, false), clock: h.clock}
+	again.wait()
+	return again
+}
+
+func TestAnUnsentAnswerSurvivesARestart(t *testing.T) {
+	h := holding(t, 1100, 760, decisionNeed("d1"))
+	h.f.features = []string{"answer_attachments"}
+	second := h.f.status[secondID]
+	second.Needs.Items, second.Needs.Waiting = []desktop.Need{decisionNeed("d1")}, 1
+	h.f.status[secondID] = second
+	h.tt = pasteTester(h.app, []byte("png"))
+	h.wait()
+	h.pick("yes", "keep it until May")
+	h.tt.Key(ui.Cmd, ui.KeyV)
+	h.wait()
+	h.app.SelectFleet(secondID)
+	h.wait()
+	h.pick("no", "not in this fleet")
+
+	h = reopened(t, h)
+	h.answer("keep it until May", "yes")
+	if n := h.app.AnswerPictures(); n != 1 {
+		t.Fatalf("%d pictures after a restart, want 1", n)
+	}
+	mustText(t, h.tt, "image.png")
+	if n := h.f.count("answer:d1"); n != 0 {
+		t.Fatalf("the saved answer was sent %d times by itself", n)
+	}
+	h.app.SelectFleet(secondID)
+	h.wait()
+	h.answer("not in this fleet", "no")
+	h.app.SelectFleet(fleetID)
+	h.wait()
+	h.click("Send answer")
+	if h.f.choice != "yes" || h.f.answerNote != "keep it until May" || len(h.f.answerFiles) != 1 {
+		t.Errorf("d1 was answered with %q, %q, %q", h.f.choice, h.f.answerNote, h.f.answerFiles)
+	}
+}
+
+func TestASavedAnswerGoesWithItsDecision(t *testing.T) {
+	closed := func(status string) func(h *heldWindow) {
+		return func(h *heldWindow) {
+			d := h.f.extra["d1"]
+			d.Decision.Status = status
+			h.f.extra["d1"] = d
+		}
+	}
+	leaves := func(h *heldWindow) {
+		st := h.f.status[fleetID]
+		st.Needs.Items, st.Needs.Waiting = []desktop.Need{reportNeed("r1")}, 1
+		h.f.status[fleetID] = st
+	}
+	for name, c := range map[string]struct {
+		end  func(t *testing.T, h *heldWindow)
+		kept int
+	}{
+		"sent": {func(t *testing.T, h *heldWindow) {
+			h.f.decision[fleetID] = h.f.extra["d1"]
+			h.click("Send answer")
+		}, 0},
+		"sent, with the answer back after a fleet switch": {func(t *testing.T, h *heldWindow) {
+			h.f.decision[fleetID] = h.f.extra["d1"]
+			h.f.actionBlock, h.f.actionEntered = make(chan struct{}), make(chan struct{}, 1)
+			posted := make(chan func(), 64)
+			h.app.Post = func(fn func()) { posted <- fn }
+			h.click("Send answer")
+			waitActionEntered(t, h.f, h.app)
+			h.app.SelectFleet(secondID)
+			drainPosts(t, posted)
+			close(h.f.actionBlock)
+			applyUntil(t, posted, "the sent answer leaving the disk", func() bool {
+				h.app.FlushDrafts()
+				return savedAnswers(t, h.app.DraftDir) == 0
+			})
+		}, 0},
+		"answered elsewhere while the window is open": {func(t *testing.T, h *heldWindow) {
+			closed("answered")(h)
+			leaves(h)
+			h.app.Reload()
+			h.tt.Frame()
+		}, 0},
+		"answered elsewhere, and the first look at it failed": {func(t *testing.T, h *heldWindow) {
+			closed("answered")(h)
+			leaves(h)
+			reads := make(chan chan error)
+			h.f.decisionIn = reads
+			var failing atomic.Bool
+			failing.Store(true)
+			t.Cleanup(func() { close(reads) })
+			go func() {
+				for answer := range reads {
+					if failing.Load() {
+						answer <- errors.New("the board did not answer")
+					} else {
+						answer <- nil
+					}
+				}
+			}()
+			h.app.Reload()
+			h.tt.Frame()
+			failing.Store(false)
+			h.app.Reload()
+			h.tt.Frame()
+		}, 0},
+		"withdrawn while the window is closed": {func(t *testing.T, h *heldWindow) {
+			h.app.Close()
+			closed("withdrawn")(h)
+			leaves(h)
+			reopened(t, h)
+		}, 0},
+		"still open, but past the end of the needs list": {func(t *testing.T, h *heldWindow) {
+			leaves(h)
+			reopened(t, h)
+		}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := holding(t, 1100, 760, decisionNeed("d1"), reportNeed("r1"))
+			h.pick("yes", "keep it until May")
+			h.app.FlushDrafts()
+			if n := savedAnswers(t, h.app.DraftDir); n != 1 {
+				t.Fatalf("%d saved answers before, want 1", n)
+			}
+			c.end(t, h)
+			if n := savedAnswers(t, h.app.DraftDir); n != c.kept {
+				t.Errorf("%d saved answers, want %d", n, c.kept)
+			}
+		})
+	}
+}
+
+func TestARestoredAnswerThatNoLongerFits(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(h *heldWindow)
+		choice string
+		pics   int
+		says   string
+	}{
+		"other options": {func(h *heldWindow) {
+			d := h.f.extra["d1"]
+			d.Options = append([]desktop.Option(nil), d.Options...)
+			d.Options[0].Label = "Yes, and delete the old one"
+			h.f.extra["d1"] = d
+		}, "", 1, "image.png"},
+		"another question": {func(h *heldWindow) {
+			d := h.f.extra["d1"]
+			d.Decision.Question = "Delete the old name?"
+			h.f.extra["d1"] = d
+		}, "", 1, "image.png"},
+		"the picture is gone": {func(h *heldWindow) {
+			clear(h.f.inbox)
+		}, "yes", 0, "image.png is no longer in inbox/"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := holding(t, 1100, 760, decisionNeed("d1"))
+			h.f.features = []string{"answer_attachments"}
+			h.tt = pasteTester(h.app, []byte("png"))
+			h.wait()
+			h.pick("yes", "keep it until May")
+			h.tt.Key(ui.Cmd, ui.KeyV)
+			h.wait()
+			c.change(h)
+			h = reopened(t, h)
+			h.answer("keep it until May", c.choice)
+			if n := h.app.AnswerPictures(); n != c.pics {
+				t.Errorf("%d pictures, want %d", n, c.pics)
+			}
+			mustText(t, h.tt, c.says)
+		})
+	}
+}
+
+func TestAnAnswerThatCannotBeSavedSaysSo(t *testing.T) {
+	for name, more := range map[string]string{"tried again at close": "", "a newer note is kept": " and June"} {
+		t.Run(name, func(t *testing.T) {
+			h := holding(t, 1100, 760, decisionNeed("d1"))
+			blocked := filepath.Join(t.TempDir(), "file")
+			if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h.app.DraftDir = blocked
+			h.pick("yes", "keep it until May")
+			h.tt.Frame()
+			mustText(t, h.tt, "the draft was not saved; the folder for drafts could not be written")
+			h.answer("keep it until May", "yes")
+
+			if err := os.Remove(blocked); err != nil {
+				t.Fatal(err)
+			}
+			h.tt.Type(more)
+			h.tt.Frame()
+			h.app.Close()
+			raw, err := os.ReadFile(filepath.Join(blocked, fleetID+".d1.answer"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := `"note":"keep it until May` + more + `"`; !strings.Contains(string(raw), want) {
+				t.Errorf("saved %s, want %s", raw, want)
+			}
+		})
+	}
+}
+
+func TestAnAnswerTooLongToSaveSaysWhy(t *testing.T) {
+	h := holding(t, 1100, 760, decisionNeed("d1"))
+	h.pick("yes", "")
+	h.app.AnswerNote = strings.Repeat("<", 12<<10)
+	h.tt.Frame()
+	h.tt.Frame()
+	mustText(t, h.tt, "the draft was not saved; send or shorten the note")
+	mustNotText(t, h.tt, "the draft was not saved; the folder for drafts could not be written")
+}
+
+func TestAPictureStillBeingCheckedIsKeptWhenTheWindowCloses(t *testing.T) {
+	h := holding(t, 1100, 760, decisionNeed("d1"))
+	h.f.features = []string{"answer_attachments"}
+	h.tt = pasteTester(h.app, []byte("png"))
+	h.wait()
+	h.pick("yes", "")
+	h.tt.Key(ui.Cmd, ui.KeyV)
+	h.wait()
+	h.app.FlushDrafts()
+	h.app.Close()
+	app := newDesktop(func() (desktop.ReadModel, error) { return h.f, nil })
+	app.DraftDir = h.app.DraftDir
+	app.Boot()
+	posted := queued(app)
+	release := make(chan struct{})
+	h.f.headBlock = map[string]chan struct{}{fleetID: release}
+	h.f.headEntered = make(chan string, 1)
+	defer func() {
+		close(release)
+		settle(t, posted)
+	}()
+	tt := sized(t, app, 1100, 760, false)
+	tt.Frame()
+	select {
+	case <-h.f.headEntered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the saved picture was never checked")
+	}
+	app.AnswerNote = "typed while the picture is checked"
+	tt.Frame()
+	app.Close()
+	raw, err := os.ReadFile(filepath.Join(app.DraftDir, fleetID+".d1.answer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct {
+		Note  string              `json:"note"`
+		Files []desktop.InboxFile `json:"files"`
+	}
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Note != "typed while the picture is checked" || len(saved.Files) != 1 {
+		t.Errorf("saved %s, want the new note and the picture", raw)
+	}
+}

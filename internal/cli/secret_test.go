@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -44,6 +45,9 @@ func secretProbeMain(args []string) int {
 			fmt.Fprintln(os.Stderr, "b64", base64.StdEncoding.EncodeToString([]byte(v)))
 			fmt.Println("url", url.QueryEscape(v))
 		}
+	}
+	if p["echo"] != "" {
+		_, _ = io.Copy(os.Stdout, os.Stdin)
 	}
 	if path := p["cat"]; path != "" {
 		b, err := os.ReadFile(path)
@@ -643,6 +647,7 @@ func TestSecretValueStaysOutOfEverything(t *testing.T) {
 	answers = append(answers, secretAPI(t, h, "decision/"+card, "task/t1", "timeline", "status")...)
 
 	h.cwd = ""
+	answers = append(answers, mcpSecretRound(t, fx, "one")...)
 	out := filepath.Join(work, "export")
 	agent(0, "fleet", "export", "--out", out, "--with-files")
 	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)

@@ -64,6 +64,7 @@ func boardTheme(dark bool) *ui.Theme {
 }
 
 func (a *App) View(c *ui.Context) {
+	defer a.keepAnswer()
 	c.SetZoom(a.drawnZoom(c))
 	a.zoomKeys(c)
 	a.helpKeys(c)

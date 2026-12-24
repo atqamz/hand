@@ -31,7 +31,7 @@ type MCPSetInfo struct {
 
 var (
 	mcpEnvRef   = lazy.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
-	mcpWholeRef = lazy.MustCompile(`^(?:\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*)$`)
+	mcpWholeRef = lazy.MustCompile(`^(?:\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\$\{secret:[a-z0-9-]{1,64}\}|\$[A-Za-z_][A-Za-z0-9_]*)$`)
 	mcpSafeName = lazy.MustCompile(`^[A-Za-z0-9_.@:/ -]{1,64}$`)
 )
 
@@ -148,6 +148,9 @@ func readMCPSet(home string, set *MCPSetInfo) {
 		set.Findings = append(set.Findings, mcpServerFindings(set.Name+"."+shown, server)...)
 	}
 	services, err := mcpServices(doc)
+	if err == nil {
+		_, err = mcpSecretServers(doc, services)
+	}
 	if err != nil {
 		set.Error = strings.TrimPrefix(err.Error(), state.ErrInvalid.Error()+": ")
 		return

@@ -133,7 +133,7 @@ func TestMCPGenerateKeepsOtherServersAndDropsEnvAndHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := MCPGenerate(f, map[string]string{"browser": "http://127.0.0.1:4100/x"})
+	out, err := MCPGenerate(f, map[string]string{"browser": "http://127.0.0.1:4100/x"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestMCPGenerateKeepsOtherServersAndDropsEnvAndHand(t *testing.T) {
 			t.Fatalf("generated config holds %s: %s", leak, out)
 		}
 	}
-	again, _ := MCPGenerate(f, map[string]string{"browser": "http://127.0.0.1:4100/x"})
+	again, _ := MCPGenerate(f, map[string]string{"browser": "http://127.0.0.1:4100/x"}, nil)
 	if string(again) != string(out) || MCPGeneratedFile(out) != MCPGeneratedFile(again) {
 		t.Fatal("generation must be deterministic")
 	}

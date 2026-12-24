@@ -144,7 +144,7 @@ func TestCodexMCPReadsTheGeneratedFileForASharedServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := MCPGenerate(f, map[string]string{"shared": "http://127.0.0.1:4100/mcp"})
+	content, err := MCPGenerate(f, map[string]string{"shared": "http://127.0.0.1:4100/mcp"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestCodexMCPReadsTheGeneratedFileForASharedServer(t *testing.T) {
 		if len(src.Services) != 1 {
 			t.Fatalf("%s: services = %v", row.name, src.Services)
 		}
-		content, err := MCPGenerate(src, map[string]string{src.Services[0].Name: "http://127.0.0.1:4100" + src.Services[0].Path})
+		content, err := MCPGenerate(src, map[string]string{src.Services[0].Name: "http://127.0.0.1:4100" + src.Services[0].Path}, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", row.name, err)
 		}

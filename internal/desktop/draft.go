@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -162,16 +163,19 @@ func (d Drafts) remove(path string) error {
 	return err
 }
 
+type draftKey struct{ fleet, ref string }
+
 // draftWriter writes drafts on one goroutine, keeping only the latest text per
 // fleet and running a clear after the writes it follows. Without a window it
 // writes inline, as Boot reads.
 type draftWriter struct {
 	drafts Drafts
-	report func(fleet, text string, err error)
+	report func(k draftKey, text string, err error)
 	inline bool
 	mu     sync.Mutex
-	next   map[string]string
+	next   map[draftKey]string
 	failed map[string]draftFailure
+	lost   map[draftKey]string
 	wake   chan struct{}
 	clears chan draftClear
 	flush  chan chan struct{}
@@ -189,13 +193,14 @@ type draftClear struct {
 	reply chan error
 }
 
-func newDraftWriter(d Drafts, report func(fleet, text string, err error), inline bool) *draftWriter {
+func newDraftWriter(d Drafts, report func(k draftKey, text string, err error), inline bool) *draftWriter {
 	w := &draftWriter{
 		drafts: d,
 		report: report,
 		inline: inline,
-		next:   map[string]string{},
+		next:   map[draftKey]string{},
 		failed: map[string]draftFailure{},
+		lost:   map[draftKey]string{},
 		wake:   make(chan struct{}, 1),
 		clears: make(chan draftClear),
 		flush:  make(chan chan struct{}),
@@ -206,15 +211,17 @@ func newDraftWriter(d Drafts, report func(fleet, text string, err error), inline
 	return w
 }
 
-func (w *draftWriter) Save(fleet, text string) {
+func (w *draftWriter) Save(fleet, text string) { w.put(draftKey{fleet: fleet}, text) }
+
+func (w *draftWriter) SaveAnswer(fleet, ref, raw string) { w.put(draftKey{fleet, ref}, raw) }
+
+func (w *draftWriter) put(k draftKey, text string) {
 	if w.inline {
-		err := w.drafts.Save(fleet, text)
-		w.record(fleet, text, err)
-		w.report(fleet, text, err)
+		w.save(k, text)
 		return
 	}
 	w.mu.Lock()
-	w.next[fleet] = text
+	w.next[k] = text
 	w.mu.Unlock()
 	select {
 	case w.wake <- struct{}{}:
@@ -246,6 +253,27 @@ func (w *draftWriter) Flush() {
 	<-done
 }
 
+func (w *draftWriter) retryAnswers() {
+	w.Flush()
+	w.mu.Lock()
+	lost := maps.Clone(w.lost)
+	w.mu.Unlock()
+	for k, text := range lost {
+		w.put(k, text)
+	}
+	w.Flush()
+}
+
+func (w *draftWriter) recordAnswer(k draftKey, text string, err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err != nil {
+		w.lost[k] = text
+		return
+	}
+	delete(w.lost, k)
+}
+
 func (w *draftWriter) request(op draftClear) error {
 	w.clears <- op
 	return <-op.reply
@@ -263,6 +291,8 @@ func (w *draftWriter) run() {
 			}
 			op.reply <- w.clear(op)
 		case done := <-w.flush:
+			for w.writeOne() {
+			}
 			close(done)
 		}
 	}
@@ -270,9 +300,9 @@ func (w *draftWriter) run() {
 
 func (w *draftWriter) writeOne() bool {
 	w.mu.Lock()
-	fleet, text, ok := "", "", false
+	k, text, ok := draftKey{}, "", false
 	for f, t := range w.next {
-		fleet, text, ok = f, t, true
+		k, text, ok = f, t, true
 		delete(w.next, f)
 		break
 	}
@@ -280,10 +310,20 @@ func (w *draftWriter) writeOne() bool {
 	if !ok {
 		return false
 	}
-	err := w.drafts.Save(fleet, text)
-	w.record(fleet, text, err)
-	w.report(fleet, text, err)
+	w.save(k, text)
 	return true
+}
+
+func (w *draftWriter) save(k draftKey, text string) {
+	var err error
+	if k.ref == "" {
+		err = w.drafts.Save(k.fleet, text)
+		w.record(k.fleet, text, err)
+	} else {
+		err = w.drafts.saveAnswer(k.fleet, k.ref, text)
+		w.recordAnswer(k, text, err)
+	}
+	w.report(k, text, err)
 }
 
 func (w *draftWriter) clear(op draftClear) error {
