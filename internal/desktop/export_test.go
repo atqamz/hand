@@ -222,3 +222,9 @@ func RailOpen(a *App) string { return a.railOpen }
 func DocPictureHeld(a *App) int { return a.docPictureHeld() }
 
 func ReadFirstTicket(a *App) { a.hold.change = time.Time{} }
+
+var (
+	SecretHeld     = (*App).secretHeld
+	SaveSecretCard = (*App).saveSecretCard
+	LoadSecrets    = (*App).loadSecrets
+)

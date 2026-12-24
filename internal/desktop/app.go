@@ -159,6 +159,9 @@ type App struct {
 	sec           secretsState
 	secretsView   bool
 	secretValues  map[string]*string
+	secretSeen    map[string]bool
+	secretAt      secretPlace
+	focusAged     string
 	secretGen     int
 	cardBusy      string
 	cardErr       map[string]string

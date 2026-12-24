@@ -159,6 +159,16 @@ func TestAPISecretsRefuseWhatTheCommandRefuses(t *testing.T) {
 			t.Fatalf("%s: %q", c.what, secretNames(d))
 		}
 	}
+	over := apiPost(t, h, "/api/v1/secret/one/value", map[string]string{"value": strings.Repeat("\x01", 60<<10)}, token, true)
+	if msg := testAPIError(t, over, http.StatusBadRequest, "bad_request").Message; !strings.Contains(msg, "1 to 32768 bytes") {
+		t.Errorf("a body over the limit says %q", msg)
+	}
+	const later = "zq-made-up-later-value"
+	apiPost(t, h, "/api/v1/secrets", map[string]string{"name": "noted", "note": "becomes " + later, "value": "x1234567"}, token, true)
+	noted := apiPost(t, h, "/api/v1/secret/noted/value", map[string]string{"value": later}, token, true)
+	if msg := testAPIError(t, noted, http.StatusBadRequest, "bad_request").Message; !strings.Contains(msg, "remove the secret and add it with another note") || strings.Contains(msg, later) {
+		t.Errorf("a value that the note holds says %d bytes without what to do", len(msg))
+	}
 }
 
 func secretCard(t *testing.T, fx *fixture, name string) string {
@@ -183,6 +193,16 @@ func TestAPISecretValueAnswersItsCard(t *testing.T) {
 		t.Fatalf("an ordinary card asks for a value: %+v", other.Secret)
 	}
 	testAPIError(t, apiPost(t, h, "/api/v1/decision/d1/secret", map[string]string{"value": madeUpValue}, token, true), http.StatusConflict, "conflict")
+	apiPost(t, h, "/api/v1/secrets", map[string]string{"name": "held-api", "note": "", "value": "x1234567"}, token, true)
+	use, _, err := fx.st.RequestSecretUse(t.Context(), state.SecretUse{TaskID: 1, Who: "worker", Secrets: []state.SecretRef{{Name: "held-api"}}, Purpose: "a test"},
+		state.SecretRequest{Open: func(string, []byte) (string, error) { return "x1234567", nil }, Card: func(state.SecretUse) string { return "t1 wants to use held-api\n\n1. Not now" }})
+	if err != nil || use.DecisionID == 0 {
+		t.Fatalf("a run card: %v %+v", err, use)
+	}
+	testAPIError(t, apiPost(t, h, "/api/v1/decision/"+state.DecisionRef(use.DecisionID)+"/secret", map[string]string{"value": madeUpValue}, token, true), http.StatusConflict, "conflict")
+	if storedValue(t, fx, "held-api") != "x1234567" {
+		t.Fatal("a card that asks to use a secret set its value")
+	}
 	rec := apiPost(t, h, "/api/v1/decision/"+card+"/secret", map[string]string{"value": madeUpValue}, token, true)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("card = %d %s", rec.Code, rec.Body)

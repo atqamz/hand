@@ -88,9 +88,13 @@ func (b *Board) apiSecretHost(w http.ResponseWriter, r *http.Request, what strin
 
 func (b *Board) apiSecretBody(w http.ResponseWriter, r *http.Request, in any) bool {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, secretBodyMax+1))
+	if len(raw) > secretBodyMax {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", vault.ErrValue.Error())
+		return false
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err != nil || len(raw) > secretBodyMax || !utf8.Valid(raw) || dec.Decode(in) != nil || !errors.Is(dec.Decode(&struct{}{}), io.EOF) {
+	if err != nil || !utf8.Valid(raw) || dec.Decode(in) != nil || !errors.Is(dec.Decode(&struct{}{}), io.EOF) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", "send one JSON object in UTF-8 with the fields this action takes")
 		return false
 	}
@@ -102,7 +106,14 @@ func (b *Board) setSecret(ctx context.Context, name string, note *string, value 
 	if err != nil {
 		return err
 	}
-	return v.Set(ctx, name, note, func() (string, error) { return vault.Value([]byte(value)) }, had...)
+	return keptNote(name, note, v.Set(ctx, name, note, func() (string, error) { return vault.Value([]byte(value)) }, had...))
+}
+
+func keptNote(name string, note *string, err error) error {
+	if note == nil && errors.Is(err, vault.ErrNote) {
+		return fmt.Errorf("%w; the note of %s holds this value: remove the secret and add it with another note", err, name)
+	}
+	return err
 }
 
 func (b *Board) apiSecretsData(ctx context.Context) (APISecrets, error) {
@@ -290,10 +301,13 @@ func (b *Board) apiSecretCard(w http.ResponseWriter, r *http.Request) {
 	}
 	name, err := b.secretAsked(ctx, id)
 	if err == nil && (name == "" || d.Status != state.DecisionOpen) {
-		err = fmt.Errorf("%w: decision %s is not waiting for a value", state.ErrConflict, state.DecisionRef(id))
+		err = state.ErrNotAsking(id)
 	}
 	if err == nil {
-		err = b.setSecret(ctx, name, nil, in.Value)
+		var v vault.Vault
+		if v, err = vault.On(ctx, b.st, b.o.Root); err == nil {
+			err = keptNote(name, nil, v.SetAsked(ctx, id, name, func() (string, error) { return vault.Value([]byte(in.Value)) }))
+		}
 	}
 	if err != nil {
 		b.apiFailErr(w, err)

@@ -97,6 +97,14 @@ func (v *Vault) State(s state.Secret) (string, error) {
 }
 
 func (v *Vault) Set(ctx context.Context, name string, note *string, read func() (string, error), had ...bool) error {
+	return v.set(ctx, name, note, read, func(sealed []byte) error { return v.st.SetSecret(ctx, name, sealed, note, had...) })
+}
+
+func (v *Vault) SetAsked(ctx context.Context, decision int64, name string, read func() (string, error)) error {
+	return v.set(ctx, name, nil, read, func(sealed []byte) error { return v.st.SetAskedSecret(ctx, decision, name, sealed) })
+}
+
+func (v *Vault) set(ctx context.Context, name string, note *string, read func() (string, error), store func([]byte) error) error {
 	if !state.ValidProjectName(name) {
 		return ErrName
 	}
@@ -138,7 +146,7 @@ func (v *Vault) Set(ctx context.Context, name string, note *string, read func() 
 	if err != nil {
 		return err
 	}
-	return v.st.SetSecret(ctx, name, sealed, note, had...)
+	return store(sealed)
 }
 
 func (v *Vault) Output(ctx context.Context, id int64) (string, error) {

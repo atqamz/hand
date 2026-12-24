@@ -66,6 +66,12 @@ func boardTheme(dark bool) *ui.Theme {
 func (a *App) View(c *ui.Context) {
 	defer a.keepAnswer()
 	c.SetZoom(a.drawnZoom(c))
+	if at := (secretPlace{a.Screen, a.Ref}); at != a.secretAt {
+		a.secretAt = at
+		a.clearSecrets()
+	}
+	a.secretSeen = map[string]bool{}
+	a.holdSecretKeys(c)
 	a.zoomKeys(c)
 	a.helpKeys(c)
 	if w, _ := c.Size(); w > 0 {
@@ -125,6 +131,8 @@ func (a *App) View(c *ui.Context) {
 	a.keysSheet(c, k)
 	a.commandSheet(c, k, p)
 	a.toasts(c, k, p)
+	a.dropUnseenSecrets()
+	a.expireSecretFocus()
 }
 
 func (a *App) toasts(c *ui.Context, k kit.Colors, p palette) {

@@ -40,9 +40,10 @@ A window paired to another host shows the list and the history and says to use t
 A value lives only in its field and in the body of the one request that stores it:
 
 - The field is hidden, takes no input method and is not part of an unsent answer or a draft.
-- It is emptied when it is sent, also when the send fails, and when the page, the view or the fleet changes.
+- It is emptied when it is sent, also when the send fails, when the page, the view or the fleet changes, and when its field leaves the screen.
+- While a value is typed, pasted or on its way, no shortcut of a single key works.
 - Its widget is replaced each time the window empties it, so that undo cannot bring the value back.
-- A pasted value of several lines shows only its line count.
+- A pasted value of several lines shows only its line count, and Save takes the focus.
 - `desktop.Secret`, the type that carries it, prints and marshals as `[hidden]`.
 
 ## Fleets on other hosts

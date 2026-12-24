@@ -182,5 +182,5 @@ func secretAskCard(u state.SecretUse) string {
 		{"Worker says", `"` + visible(u.Purpose) + `"`},
 		{"Where", `"` + visible(u.Place) + `"`},
 		{"Use", state.SecretUseRef(u.ID)},
-	}, "Give the value in the Hand window on the host, or type `hand secret add "+name+"` in a terminal there. Adding the value answers this card.", "", "1. Not now — the name stays without a value")
+	}, secret.CardHow(name), "", "1. Not now — the name stays without a value")
 }

@@ -30,17 +30,17 @@ func secretsFixture(t *testing.T) *fixture {
 	f := goldenFixture(t)
 	f.features = []string{"secrets"}
 	f.sec.list = desktop.SecretList{Secrets: []desktop.SecretEntry{
-		{Name: "deploy_key", Note: "made up key", Value: "not set", Permission: "ask"},
-		{Name: "mail_token", Value: "set", Permission: "never", LastUse: "2026-10-31T05:00:00Z"},
+		{Name: "deploy-key", Note: "made up key", Value: "not set", Permission: "ask"},
+		{Name: "mail-token", Value: "set", Permission: "never", LastUse: "2026-10-31T05:00:00Z"},
 	}}
-	f.sec.uses = map[string][]desktop.SecretUse{"mail_token": {{Ref: "u1", Kind: "run", State: "done", Task: "t1", Command: "made-up-send", Output: true}}}
+	f.sec.uses = map[string][]desktop.SecretUse{"mail-token": {{Ref: "u1", Kind: "run", State: "done", Task: "t1", Command: "made-up-send", Output: true}}}
 	f.sec.output = map[string]string{"u1": "a made up line"}
 	return f
 }
 
 func askingForValue(f *fixture) *fixture {
 	for id, d := range f.decision {
-		d.Secret = &desktop.SecretAsk{Name: "deploy_key"}
+		d.Secret = &desktop.SecretAsk{Name: "deploy-key"}
 		f.decision[id] = d
 	}
 	return f
@@ -152,7 +152,7 @@ func TestASecretCardSendsTheValueAloneAndKeepsNone(t *testing.T) {
 			f := secretsFixture(t)
 			f.sec.cardErr = c.refused
 			app, tt := secretCardPage(t, f)
-			step(t, tt, "Value of deploy_key")
+			step(t, tt, "Value of deploy-key")
 			if active, plain := tt.TextInputActive(); !active || !plain {
 				t.Fatalf("the field takes text %t and keeps input methods off %t", active, plain)
 			}
@@ -178,7 +178,7 @@ func TestASecretCardSendsTheValueAloneAndKeepsNone(t *testing.T) {
 				mustNotText(t, tt, "Save value")
 				return
 			}
-			step(t, tt, "Value of deploy_key")
+			step(t, tt, "Value of deploy-key")
 			tt.Key(ui.Cmd, ui.KeyZ)
 			tt.Frame()
 			step(t, tt, "Save value")
@@ -214,14 +214,27 @@ func TestASecretValueDoesNotOutliveItsField(t *testing.T) {
 			app.Now = func() time.Time { return later }
 			tt.Frame()
 		}},
+		{"the page closed", func(t *testing.T, app *desktop.App, tt *ui.Tester) {
+			app.CloseViewer()
+			tt.Frame()
+			openDecisionPage(app, tt)
+		}},
+		{"back", func(t *testing.T, app *desktop.App, tt *ui.Tester) {
+			app.Back()
+			tt.Frame()
+			openDecisionPage(app, tt)
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := secretsFixture(t)
 			app, tt := secretCardPage(t, f)
-			step(t, tt, "Value of deploy_key")
+			step(t, tt, "Value of deploy-key")
 			typeIn(tt, madeUpSecret)
 			c.leave(t, app, tt)
 			notShown(t, app, tt, madeUpSecret)
+			step(t, tt, "Value of deploy-key")
+			tt.Key(ui.Cmd, ui.KeyZ)
+			tt.Frame()
 			step(t, tt, "Save value")
 			wantValues(t, "save", cardValues(f), "d1 ")
 		})
@@ -231,7 +244,7 @@ func TestASecretValueDoesNotOutliveItsField(t *testing.T) {
 func TestNotNowAnswersTheCardWithoutTheValue(t *testing.T) {
 	f := secretsFixture(t)
 	app, tt := secretCardPage(t, f)
-	step(t, tt, "Value of deploy_key")
+	step(t, tt, "Value of deploy-key")
 	typeIn(tt, madeUpSecret)
 	step(t, tt, "Not now")
 	wantValues(t, "card", cardValues(f))
@@ -242,20 +255,22 @@ func TestNotNowAnswersTheCardWithoutTheValue(t *testing.T) {
 }
 
 func TestAPastedSecretKeepsItsLines(t *testing.T) {
-	for _, c := range []struct{ name, pasted, sent, shown string }{
-		{"one line with its newline", "made up one\r\n", "made up one", ""},
-		{"more lines", "made up one\nmade up two\n", "made up one\nmade up two\n", "Pasted value · 2 lines"},
+	for _, c := range []struct{ name, typed, pasted, sent, shown string }{
+		{"one line with its newline", "", "made up one\r\n", "made up one", ""},
+		{"one line after typed text", "typed first, ", "made up one\n", "typed first, made up one", ""},
+		{"more lines", "", "made up one\nmade up two\n", "made up one\nmade up two\n", "Pasted value · 2 lines"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := secretsFixture(t)
 			app, tt := secretCardPage(t, f)
-			step(t, tt, "Value of deploy_key")
+			step(t, tt, "Value of deploy-key")
+			typeIn(tt, c.typed)
 			paste(tt, c.pasted)
 			if c.shown != "" {
 				mustText(t, tt, c.shown)
 			}
 			notShown(t, app, tt, "made up one")
-			step(t, tt, "Save value")
+			press(tt, ui.KeyEnter)
 			wantValues(t, "save", cardValues(f), "d1 "+c.sent)
 		})
 	}
@@ -264,10 +279,10 @@ func TestAPastedSecretKeepsItsLines(t *testing.T) {
 func TestSecretsPageAddsAndSetsValues(t *testing.T) {
 	f := secretsFixture(t)
 	app, tt := secretsPage(t, f)
-	mustText(t, tt, "deploy_key", "not set", "made up key", "never used", "mail_token", "set")
+	mustText(t, tt, "deploy-key", "not set", "made up key", "never used", "mail-token", "set")
 
 	step(t, tt, "Add secret")
-	typeIn(tt, "db_password")
+	typeIn(tt, "db-password")
 	press(tt, ui.KeyTab)
 	typeIn(tt, "made up note")
 	press(tt, ui.KeyTab)
@@ -282,13 +297,13 @@ func TestSecretsPageAddsAndSetsValues(t *testing.T) {
 	tt.Frame()
 	app.Post = nil
 	log := changes(f)
-	if len(log) != 1 || log[0].Verb != "add" || log[0].Name != "db_password" || log[0].Note != "made up note" || log[0].Value.Reveal() != madeUpSecret {
+	if len(log) != 1 || log[0].Verb != "add" || log[0].Name != "db-password" || log[0].Note != "made up note" || log[0].Value.Reveal() != madeUpSecret {
 		t.Fatalf("add sent %d changes", len(log))
 	}
 	if strings.Contains(fmt.Sprintf("%v %+v %#v", log[0], log[0], log[0]), madeUpSecret) {
 		t.Error("a debug print of the change shows the value")
 	}
-	mustText(t, tt, "db_password")
+	mustText(t, tt, "db-password")
 	notShown(t, app, tt, madeUpSecret)
 
 	press(tt, ui.KeyEnter)
@@ -296,7 +311,7 @@ func TestSecretsPageAddsAndSetsValues(t *testing.T) {
 	typeIn(tt, madeUpSecret)
 	press(tt, ui.KeyEnter)
 	log = changes(f)
-	if len(log) != 2 || log[1].Verb != "value" || log[1].Name != "db_password" || log[1].Value.Reveal() != madeUpSecret {
+	if len(log) != 2 || log[1].Verb != "value" || log[1].Name != "db-password" || log[1].Value.Reveal() != madeUpSecret {
 		t.Fatalf("Enter in the field did not send the value: %d changes", len(log))
 	}
 	mustNotText(t, tt, "Save value")
@@ -309,9 +324,10 @@ func TestARefusedSecretEmptiesItsField(t *testing.T) {
 		open  []string
 		field string
 		save  string
+		told  string
 	}{
-		{"add", []string{"Add secret"}, "Value of the new secret", "Save"},
-		{"new value", []string{"New value for mail_token"}, "New value of mail_token", "Save value"},
+		{"add", []string{"Add secret"}, "Value of the new secret", "Save", "The secret was not added"},
+		{"new value", []string{"New value for mail-token"}, "New value of mail-token", "Save value", "Secret mail-token was not changed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := secretsFixture(t)
@@ -321,7 +337,7 @@ func TestARefusedSecretEmptiesItsField(t *testing.T) {
 			step(t, tt, c.field)
 			typeIn(tt, madeUpSecret)
 			step(t, tt, c.save)
-			mustText(t, tt, "made up refusal", "deploy_key", c.save)
+			mustText(t, tt, "made up refusal", "deploy-key", c.save)
 			notShown(t, app, tt, madeUpSecret)
 			step(t, tt, c.save)
 			log := changes(f)
@@ -333,6 +349,16 @@ func TestARefusedSecretEmptiesItsField(t *testing.T) {
 			if log := changes(f); len(log) != 3 || log[2].Value.Reveal() != "made-up-more" {
 				t.Fatalf("after a refusal the field had no focus: %d changes", len(log))
 			}
+			posted := postLater(app)
+			typeIn(tt, "made-up-late")
+			press(tt, ui.KeyEnter)
+			refused := waitPost(t, posted)
+			app.Post = nil
+			app.Show(desktop.TasksScreen)
+			tt.Frame()
+			refused()
+			tt.Frame()
+			mustText(t, tt, c.told, "made up refusal")
 		})
 	}
 }
@@ -340,26 +366,26 @@ func TestARefusedSecretEmptiesItsField(t *testing.T) {
 func TestSecretsPageChangesPermissionAndRemovesAfterAsking(t *testing.T) {
 	f := secretsFixture(t)
 	_, tt := secretsPage(t, f)
-	step(t, tt, "Permission of deploy_key", "always")
-	step(t, tt, "Remove mail_token")
-	mustText(t, tt, "Remove mail_token and its value?")
-	if !slices.Contains(tt.Announcements(), "Remove mail_token and its value?") {
+	step(t, tt, "Permission of deploy-key", "always")
+	step(t, tt, "Remove mail-token")
+	mustText(t, tt, "Remove mail-token and its value?")
+	if !slices.Contains(tt.Announcements(), "Remove mail-token and its value?") {
 		t.Error("the question is not announced")
 	}
 	press(tt, ui.KeyEnter)
-	mustNotText(t, tt, "Remove mail_token and its value?")
+	mustNotText(t, tt, "Remove mail-token and its value?")
 	press(tt, ui.KeyEnter)
 	mustText(t, tt, "Save value")
 	step(t, tt, "Cancel")
-	step(t, tt, "Remove mail_token", "Yes, remove mail_token")
-	mustNotText(t, tt, "mail_token and its value?")
+	step(t, tt, "Remove mail-token", "Yes, remove mail-token")
+	mustNotText(t, tt, "mail-token and its value?")
 	press(tt, ui.KeyEnter)
 	mustText(t, tt, "Save value")
 	var sent []string
 	for _, c := range changes(f) {
 		sent = append(sent, strings.TrimSpace(c.Verb+" "+c.Name+" "+c.Permission))
 	}
-	if want := []string{"allow deploy_key always", "remove mail_token"}; !slices.Equal(sent, want) {
+	if want := []string{"allow deploy-key always", "remove mail-token"}; !slices.Equal(sent, want) {
 		t.Fatalf("sent %q, want %q", sent, want)
 	}
 }
@@ -367,11 +393,11 @@ func TestSecretsPageChangesPermissionAndRemovesAfterAsking(t *testing.T) {
 func TestSecretHistoryOpensKeptOutput(t *testing.T) {
 	f := secretsFixture(t)
 	_, tt := secretsPage(t, f)
-	step(t, tt, "History of mail_token")
+	step(t, tt, "History of mail-token")
 	mustText(t, tt, "u1 · run · done", "made-up-send")
 	step(t, tt, "Output of u1")
 	mustText(t, tt, "a made up line")
-	step(t, tt, "History of deploy_key")
+	step(t, tt, "History of deploy-key")
 	mustText(t, tt, "No uses.")
 	mustNotText(t, tt, "a made up line")
 }
@@ -386,10 +412,10 @@ func TestAPairedHostOnlyShowsSecrets(t *testing.T) {
 	}
 	f := paired()
 	_, tt := secretsPage(t, f)
-	mustText(t, tt, "Paired host · change secrets in the Hand window there", "deploy_key", "not set", "permission ask", "permission never")
-	step(t, tt, "History of mail_token")
+	mustText(t, tt, "Paired host · change secrets in the Hand window there", "deploy-key", "not set", "permission ask", "permission never")
+	step(t, tt, "History of mail-token")
 	mustText(t, tt, "u1 · run · done")
-	for _, gone := range []string{"Add secret", "Set value for deploy_key", "New value for mail_token", "Permission of deploy_key", "Remove mail_token", "Output of u1"} {
+	for _, gone := range []string{"Add secret", "Set value for deploy-key", "New value for mail-token", "Permission of deploy-key", "Remove mail-token", "Output of u1"} {
 		if _, ok := tt.Find(gone); ok {
 			t.Errorf("a paired host offers %q", gone)
 		}
@@ -397,7 +423,7 @@ func TestAPairedHostOnlyShowsSecrets(t *testing.T) {
 
 	_, tt = secretCardPage(t, paired())
 	mustText(t, tt, "Paired host · give the value in the Hand window there", "Send answer")
-	for _, gone := range []string{"Value of deploy_key", "Save value"} {
+	for _, gone := range []string{"Value of deploy-key", "Save value"} {
 		if _, ok := tt.Find(gone); ok {
 			t.Errorf("a paired card offers %q", gone)
 		}
@@ -414,16 +440,16 @@ func TestSecretsPageShowsItsState(t *testing.T) {
 		want  []string
 	}{
 		{"none", func(f *fixture) { f.sec.list.Secrets = nil }, nil, nil, []string{"No secrets.", "Add secret"}},
-		{"key refused", func(f *fixture) { f.sec.list.Problem = "made up key problem" }, nil, nil, []string{"Values cannot be read", "made up key problem", "deploy_key"}},
+		{"key refused", func(f *fixture) { f.sec.list.Problem = "made up key problem" }, nil, nil, []string{"Values cannot be read", "made up key problem", "deploy-key"}},
 		{"board away", func(f *fixture) { f.sec.listErr = away }, nil, nil, []string{"The secrets could not be read", "Retry"}},
 		{"older host", func(f *fixture) { f.features = []string{"skills"} }, nil, nil, []string{"This host has no secrets page"}},
-		{"board gone later", nil, nil, func(f *fixture) { f.sec.listErr = away }, []string{"Retry", "deploy_key"}},
+		{"board gone later", nil, nil, func(f *fixture) { f.sec.listErr = away }, []string{"Retry", "deploy-key"}},
 		{"added in another window", nil, nil, func(f *fixture) {
 			f.sec.list.Secrets = append(f.sec.list.Secrets, desktop.SecretEntry{Name: "from_elsewhere", Value: "set", Permission: "ask"})
 		}, []string{"from_elsewhere"}},
-		{"removed in another window", nil, []string{"New value for mail_token"}, func(f *fixture) {
+		{"removed in another window", nil, []string{"New value for mail-token"}, func(f *fixture) {
 			f.sec.list.Secrets = f.sec.list.Secrets[:1]
-		}, []string{"mail_token was removed meanwhile", "deploy_key"}},
+		}, []string{"mail-token was removed meanwhile", "deploy-key"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := secretsFixture(t)
@@ -518,9 +544,9 @@ func TestScenesSecrets(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(theme(dark), func(t *testing.T) {
 			f := secretsFixture(t)
-			const headline = "t1 needs a secret: deploy_key"
-			body := headline + "\n\n```\nSecret       deploy_key\nWorker says  \"the release step signs with it\"\nWhere        \"the deploy settings page\"\nUse          u2\n```\n\n" +
-				"Give the value in the Hand window on the host, or type `hand secret add deploy_key` in a terminal there. Adding the value answers this card."
+			const headline = "t1 needs a secret: deploy-key"
+			body := headline + "\n\n```\nSecret       deploy-key\nWorker says  \"the release step signs with it\"\nWhere        \"the deploy settings page\"\nUse          u2\n```\n\n" +
+				"Give the value in the Hand window on the host, or type `hand secret add deploy-key` in a terminal there. Adding the value answers this card."
 			for id, d := range askingForValue(f).decision {
 				d.Decision.Headline, d.Decision.Question, d.Body = headline, body, body
 				d.Options = []desktop.Option{{Key: "1", Value: "1", Label: "Not now", Note: "the name stays without a value"}}
@@ -529,7 +555,7 @@ func TestScenesSecrets(t *testing.T) {
 			app := newApp(t, f)
 			tt := sized(t, app, windowWidth, windowHeight, dark)
 			openDecisionPage(app, tt)
-			step(t, tt, "Value of deploy_key")
+			step(t, tt, "Value of deploy-key")
 			typeIn(tt, madeUpSecret)
 			mustText(t, tt, "Save value")
 			notShown(t, app, tt, madeUpSecret)
@@ -540,7 +566,7 @@ func TestScenesSecrets(t *testing.T) {
 				width, height int
 				open          []string
 			}{
-				{"218-secrets-1100x760-", windowWidth, windowHeight, []string{"History of mail_token", "Output of u1", "Set value for deploy_key"}},
+				{"218-secrets-1100x760-", windowWidth, windowHeight, []string{"History of mail-token", "Output of u1", "Set value for deploy-key"}},
 				{"219-secrets-add-860x480-", desktop.MinWindowWidth, desktop.MinWindowHeight, []string{"Add secret"}},
 			} {
 				app := newApp(t, secretsFixture(t))
