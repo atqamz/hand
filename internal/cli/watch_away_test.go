@@ -3,9 +3,11 @@ package cli_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -218,16 +220,30 @@ func watcherStacks() string {
 	return strings.Join(held, "\n\n")
 }
 
+type heard struct {
+	word string
+	once sync.Once
+	at   chan struct{}
+}
+
+func (h *heard) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), h.word) {
+		h.once.Do(func() { close(h.at) })
+	}
+	return len(p), nil
+}
+
 func TestWatchAlertsWhileACallHangs(t *testing.T) {
 	old := *cli.Reconnect
 	*cli.Reconnect = 10 * time.Millisecond
 	t.Cleanup(func() { *cli.Reconnect = old })
 	for _, c := range []struct {
-		name, method string
-		first        bool
+		name, method    string
+		first, unstored bool
 	}{
-		{"the first try after the start", "events.subscribe", true},
-		{"a terminal check", "terminal.backend.validate", false},
+		{"the first try after the start", "events.subscribe", true, false},
+		{"a terminal check", "terminal.backend.validate", false, false},
+		{"a first record that fails", "terminal.backend.validate", false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setWait(t, cli.LuvusTimeout, time.Hour)
@@ -251,10 +267,13 @@ func TestWatchAlertsWhileACallHangs(t *testing.T) {
 			})
 			mute.Store(c.first)
 			ctx, cancel := context.WithCancel(context.Background())
+			refused := &heard{word: "alert feed: ", at: make(chan struct{})}
+			env := fx.h.env(refused, io.Discard)
+			env.Context = ctx
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				fx.h.runCtx(ctx, "watch", "--every", "20ms")
+				cli.Run([]string{"watch", "--every", "20ms"}, env)
 			}()
 			t.Cleanup(func() {
 				cancel()
@@ -266,8 +285,23 @@ func TestWatchAlertsWhileACallHangs(t *testing.T) {
 				mute.Store(true)
 			}
 			eventually(t, muted.Load)
+			want := 1
+			if c.unstored {
+				fx.h.ok("decision", "ask", "t1", "Drop the old column?")
+				eventually(t, func() bool { return len(alertRows(t, fx)) == want })
+				want++
+				secretSQL(t, fx.h.home, `CREATE TRIGGER no_alert BEFORE INSERT ON alert BEGIN SELECT RAISE(ABORT, 'no room'); END`)
+			}
 			fx.h.ok("decision", "ask", "t1", "Keep the old cookie name?")
-			eventually(t, func() bool { return len(alertRows(t, fx)) == 1 })
+			if c.unstored {
+				select {
+				case <-refused.at:
+				case <-time.After(30 * time.Second):
+					t.Fatal("the watcher did not try to record the alert")
+				}
+				secretSQL(t, fx.h.home, `DROP TRIGGER no_alert`)
+			}
+			eventually(t, func() bool { return len(alertRows(t, fx)) == want })
 		})
 	}
 }

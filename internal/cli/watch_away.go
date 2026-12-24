@@ -62,7 +62,8 @@ func (w *watcher) alertAlong(ctx context.Context) {
 		}
 		seq, err := w.st.LastEventSeq(ctx)
 		if err == nil && seq != seen {
-			if err = w.alertEvents(ctx); err == nil {
+			before := w.unstored.Load()
+			if err = w.alertEvents(ctx); err == nil && w.unstored.Load() == before {
 				seen = seq
 			}
 		}
