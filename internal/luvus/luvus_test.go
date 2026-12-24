@@ -243,17 +243,74 @@ func TestScrubDropsAgentAndPaneVariables(t *testing.T) {
 }
 
 func TestCallGivesUpOnASilentServer(t *testing.T) {
-	srv := fakeuhp.Start(t, sock(t))
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	srv.Handle("hang", func(json.RawMessage) (any, error) {
-		<-release
-		return nil, nil
-	})
-	start := time.Now()
-	err := luvus.Client{Socket: srv.Socket, Timeout: 200 * time.Millisecond}.Call(context.Background(), "hang", nil, nil)
-	if err == nil || time.Since(start) > 2*time.Second {
-		t.Fatalf("call = %v after %s", err, time.Since(start))
+	for _, c := range []struct {
+		name    string
+		timeout time.Duration
+		cancel  bool
+		grace   time.Duration
+		answers bool
+		want    error
+		or      error
+	}{
+		{"the time is up", 200 * time.Millisecond, false, time.Hour, false, os.ErrDeadlineExceeded, nil},
+		{"the context is cancelled", time.Hour, true, 10 * time.Millisecond, false, context.Canceled, nil},
+		{"the answer comes after the cancel", time.Hour, true, time.Hour, true, nil, nil},
+		{"the time is up before the grace ends", 500 * time.Millisecond, true, time.Hour, false, context.Canceled, os.ErrDeadlineExceeded},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			old := *luvus.CancelGrace
+			t.Cleanup(func() { *luvus.CancelGrace = old })
+			*luvus.CancelGrace = c.grace
+			srv := fakeuhp.Start(t, sock(t))
+			reached, release, answer := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			t.Cleanup(func() { close(release) })
+			srv.Handle("hang", func(json.RawMessage) (any, error) {
+				close(reached)
+				select {
+				case <-release:
+				case <-answer:
+				}
+				return nil, nil
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				done <- luvus.Client{Socket: srv.Socket, Timeout: c.timeout}.Call(ctx, "hang", nil, nil)
+			}()
+			accepted := func(err error) bool {
+				return errors.Is(err, c.want) || c.or != nil && errors.Is(err, c.or)
+			}
+			select {
+			case <-reached:
+			case err := <-done:
+				if !accepted(err) {
+					t.Fatalf("call = %v before the server got it", err)
+				}
+				done <- err
+			case <-time.After(10 * time.Second):
+				t.Fatal("the server never got the call, and it has not returned")
+			}
+			if c.cancel {
+				cancel()
+			}
+			if c.answers {
+				select {
+				case err := <-done:
+					t.Fatalf("call = %v before its answer", err)
+				case <-time.After(100 * time.Millisecond):
+				}
+				close(answer)
+			}
+			select {
+			case err := <-done:
+				if !accepted(err) {
+					t.Fatalf("call = %v, want %v", err, c.want)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the call still waits")
+			}
+		})
 	}
 }
 

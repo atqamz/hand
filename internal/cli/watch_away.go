@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -19,6 +20,57 @@ const (
 type said struct {
 	text string
 	at   time.Time
+}
+
+type unreadBookmark struct {
+	since time.Time
+	told  bool
+	said  said
+}
+
+func (w *watcher) stillHome(ctx context.Context) error {
+	err := w.r.stillHome()
+	if err == nil {
+		w.bookmark = unreadBookmark{}
+		return nil
+	}
+	if errors.Is(err, errHomeMoved) {
+		return err
+	}
+	now, b := w.r.env.Now(), &w.bookmark
+	if b.since.IsZero() {
+		b.since = now
+	}
+	w.sayOnce(&b.said, "home check: "+err.Error())
+	if !b.told && now.Sub(b.since) >= awayAfter {
+		b.told = true
+		w.alert(ctx, "supervisor.blocked", "supervisor", fmt.Sprintf("Hand cannot check since %s whether this fleet's home moved (%s). The watcher goes on and keeps trying.", b.since.Local().Format("15:04"), err))
+	}
+	return nil
+}
+
+func (w *watcher) alertAlong(ctx context.Context) {
+	var seen int64
+	var failed said
+	tick := time.NewTicker(retryAlerts * reconnectDelay)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		seq, err := w.st.LastEventSeq(ctx)
+		if err == nil && seq != seen {
+			before := w.unstored.Load()
+			if err = w.alertEvents(ctx); err == nil && w.unstored.Load() == before {
+				seen = seq
+			}
+		}
+		if err != nil && ctx.Err() == nil {
+			w.sayOnce(&failed, "alert feed: "+err.Error())
+		}
+	}
 }
 
 type outage struct {
