@@ -589,6 +589,7 @@ type attemptFixture struct {
 
 	watchExited chan struct{}
 	watchExit   string
+	watchStderr string
 }
 
 func gitRepo(t *testing.T) string {
