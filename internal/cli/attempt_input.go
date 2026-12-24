@@ -153,12 +153,19 @@ func cmdAttemptRead(r *runner, args []string) error {
 		var d toon.Doc
 		d.Field("attempt", ref)
 		d.Field("revision", rev)
+		keys := !r.fromHost && !a.Reader
+		guard := ""
+		if keys && luvus.Counting(s.Text) {
+			digest := luvus.ScreenDigest(s.Text)
+			d.Field("screen_digest", digest)
+			guard = " --screen " + digest
+		}
 		if capped {
 			d.Field("lines", fmt.Sprintf("capped at %d", maxReadLines))
 		}
 		d.Text("screen", s.Text)
-		if !r.fromHost && !a.Reader {
-			d.Help("Answer exactly what the screen asks: `hand attempt keys --revision " + rev + " " + ref + " KEY...`")
+		if keys {
+			d.Help("Answer exactly what the screen asks: `hand attempt keys --revision " + rev + guard + " " + ref + " KEY...`")
 		}
 		return r.print(&d)
 	})

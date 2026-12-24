@@ -326,8 +326,14 @@ const (
 func TestSupervisorKeysRetryWhenOnlyTheCountdownMoved(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
 	startClaudeSupervisor(h)
-	rt.set(func(rt *fakeRuntime) { rt.status, rt.revision, rt.screen = "blocked", 8, promptLate })
-	has(t, "keys", h.ok("supervisor", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(promptEarly), "2"), "keys: 2")
+	rt.set(func(rt *fakeRuntime) {
+		rt.status, rt.hint, rt.revision, rt.screen = "blocked", "Do you want to proceed?", 7, promptEarly
+	})
+	show := h.ok("supervisor", "show")
+	digest := printedDigest(t, show)
+	has(t, "show", show, "hand supervisor keys --revision 7 --screen "+digest+" KEY...")
+	rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 8, promptLate })
+	has(t, "keys", h.ok("supervisor", "keys", "--revision", "7", "--screen", digest, "2"), "keys: 2")
 	if got := rt.keysSent(); !slices.Equal(got, []string{"2"}) {
 		t.Fatalf("keys = %q", got)
 	}
@@ -361,6 +367,9 @@ func TestSupervisorKeysRetryOnlyDuringACountdown(t *testing.T) {
 	startClaudeSupervisor(h)
 	still := "Bash command\n  rm -f $r/$f\n Do you want to proceed?\n❯ 1. Yes\n  2. No"
 	rt.set(func(rt *fakeRuntime) { rt.status, rt.revision, rt.screen = "blocked", 8, still })
+	if show := h.ok("supervisor", "show"); strings.Contains(show, "screen_digest") {
+		t.Fatalf("a screen that does not count printed a digest: %q", show)
+	}
 	if _, errOut, code := h.run("supervisor", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(still), "2"); code != 3 || !strings.Contains(errOut, "the screen changed") {
 		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}

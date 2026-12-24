@@ -1023,9 +1023,14 @@ func cmdSupervisorShow(r *runner, args []string) error {
 			if err != nil {
 				return runtimeErr(err)
 			}
-			s, err := c.Read(ctx, sup.PaneID, 1)
+			s, err := c.Read(ctx, sup.PaneID, luvus.ScreenLines)
 			if err != nil {
 				return runtimeErr(err)
+			}
+			digest, guard := "", ""
+			if s.TerminalID == sup.TerminalID && luvus.Counting(s.Text) {
+				digest = luvus.ScreenDigest(s.Text)
+				guard = " --screen " + digest
 			}
 			d.Field("pane", sup.PaneID)
 			d.Field("agent", ag.Status)
@@ -1034,10 +1039,13 @@ func cmdSupervisorShow(r *runner, args []string) error {
 			}
 			if ag.Hint != "" {
 				d.Field("blocked_on", ag.Hint)
-				d.Help("Answer it: `hand supervisor keys --revision " + strconv.FormatInt(s.ContentRevision, 10) + " KEY...` with " + strings.Join(state.SupervisorKeys, ", "))
+				d.Help("Answer it: `hand supervisor keys --revision " + strconv.FormatInt(s.ContentRevision, 10) + guard + " KEY...` with " + strings.Join(state.SupervisorKeys, ", "))
 			}
 			if s.TerminalID == sup.TerminalID {
 				d.Field("revision", strconv.FormatInt(s.ContentRevision, 10))
+			}
+			if digest != "" {
+				d.Field("screen_digest", digest)
 			}
 			if why, held, err := st.SupervisorHold(ctx, sup); err != nil {
 				return err

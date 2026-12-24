@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 const ScreenLines = 40
@@ -29,6 +30,6 @@ func ScreenDigest(text string) string {
 func Counting(text string) bool { return countdown.MatchString(text) }
 
 func rule(line string) bool {
-	t := strings.TrimSpace(line)
+	t := strings.TrimRightFunc(line, unicode.IsSpace)
 	return len([]rune(t)) >= 10 && strings.Trim(t, "─━") == ""
 }
