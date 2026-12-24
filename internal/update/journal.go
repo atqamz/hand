@@ -146,7 +146,7 @@ func (r *Report) repair(ctx context.Context, o Options, j journal) {
 			if !ok {
 				if listed && !reported[filepath.Clean(home)] {
 					reported[filepath.Clean(home)] = true
-					r.fail(fmt.Sprintf("could not find a fleet registered at %s to start it; start it by hand", home))
+					r.failAs("find fleet "+home, fmt.Sprintf("could not find a fleet registered at %s to start it; start it by hand", home))
 				}
 				continue
 			}
@@ -165,7 +165,7 @@ func (r *Report) repair(ctx context.Context, o Options, j journal) {
 	}
 	for _, home := range j.Init {
 		if err := child(ctx, o, home, "init"); err != nil {
-			r.fail(fmt.Sprintf("`hand init` failed in %s (%v); run it there; if hand.version there names a newer hand, run `hand update --channel edge` first", home, err))
+			r.failAs("hand init "+home, fmt.Sprintf("`hand init` failed in %s (%v); run it there; if hand.version there names a newer hand, run `hand update --channel edge` first", home, err))
 		}
 	}
 }

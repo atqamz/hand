@@ -77,7 +77,11 @@ func (s Skills) readLock() (lock, error) {
 		return l, fmt.Errorf("%w: %s is not a skills lock: %v", state.ErrInvalid, s.lockPath(), err)
 	}
 	if read.Version != lockVersion {
-		return l, fmt.Errorf("%w: %s is lock version %d; Hand reads version %d (`npx skills check` upgrades it)", state.ErrInvalid, s.lockPath(), read.Version, lockVersion)
+		fix := ""
+		if s.Scope != "user" {
+			fix = " (`npx skills install` in its folder upgrades it, and replaces the skills edited there)"
+		}
+		return l, fmt.Errorf("%w: %s is lock version %d; Hand reads version %d%s", state.ErrInvalid, s.lockPath(), read.Version, lockVersion, fix)
 	}
 	return read, nil
 }
