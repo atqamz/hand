@@ -145,6 +145,9 @@ func TestASupervisorStartThatRunsButCannotRecordItsScreenSaysSo(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
 	secretSQL(t, h.home, `CREATE TRIGGER no_keys BEFORE INSERT ON event WHEN NEW.kind = 'supervisor.keys' BEGIN SELECT RAISE(ABORT, 'no room'); END`)
 	has(t, "start", startAgySupervisor(t, h, rt), "status: running", "trust: accepted", "s1 runs", "do not start another")
+	if _, errOut, code := h.run(unrecordedSupervisor...); code != 3 || liveTerminals(rt) != 1 {
+		t.Fatalf("second start: exit %d, %d terminals, %q", code, liveTerminals(rt), errOut)
+	}
 }
 
 func TestASupervisorStartOnAReadOnlyDatabaseSaysWhetherOneRuns(t *testing.T) {
@@ -174,6 +177,13 @@ func TestASupervisorStartOnAReadOnlyDatabaseSaysWhetherOneRuns(t *testing.T) {
 				t.Fatalf("exit %d: %s", code, errOut)
 			}
 			has(t, "error", errOut, tc.words, tc.next)
+			want := 0
+			if tc.live && !tc.ended {
+				want = 1
+			}
+			if n := liveTerminals(rt); n != want {
+				t.Fatalf("%d live terminals, want %d", n, want)
+			}
 		})
 	}
 }
