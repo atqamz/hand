@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,18 @@ func (r *runner) luvus(ctx context.Context) (luvus.Client, luvus.Capabilities, e
 		return luvus.StartServer(ctx, bin, session, dir, fleetEnv(r.env.Environ()))
 	})
 	return c, caps, runtimeErr(err)
+}
+
+func (r *runner) subscribe(ctx, sctx context.Context) (luvus.Client, luvus.Capabilities, *luvus.Stream, error) {
+	c, caps, err := r.luvus(ctx)
+	if err != nil {
+		return c, caps, nil, err
+	}
+	if !slices.Contains(caps.Methods, "events.subscribe") {
+		return c, caps, nil, fmt.Errorf("%w: server lacks method events.subscribe", luvus.ErrIncompatible)
+	}
+	stream, err := c.Subscribe(sctx)
+	return c, caps, stream, runtimeErr(err)
 }
 
 var luvusTimeout time.Duration

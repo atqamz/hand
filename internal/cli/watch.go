@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -233,18 +232,15 @@ func (w *watcher) session(ctx context.Context) error {
 	if err := w.r.stillHome(); err != nil {
 		return err
 	}
-	c, caps, err := w.r.luvus(ctx)
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(caps.Methods, "events.subscribe") {
-		return fmt.Errorf("%w: server lacks method events.subscribe", luvus.ErrIncompatible)
-	}
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := c.Subscribe(sctx)
+	var c luvus.Client
+	var caps luvus.Capabilities
+	var stream *luvus.Stream
+	var err error
+	w.alertWhile(ctx, func() { c, caps, stream, err = w.r.subscribe(ctx, sctx) })
 	if err != nil {
-		return runtimeErr(err)
+		return err
 	}
 	defer stream.Close()
 	events := make(chan luvus.Event, 64)

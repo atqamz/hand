@@ -23,12 +23,14 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 		away  *atomic.Bool
 		tries func(n int)
 		leave func()
+		mute  func()
 		back  func()
 		rows  func() []string
 	}
 	for _, tc := range []struct {
 		name string
 		idle bool
+		hung bool
 		run  func(t *testing.T, l luvusAway)
 		want []string
 		said int
@@ -96,6 +98,18 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 			},
 			want: []string{"attempt.blocked a1", "supervisor.blocked supervisor"},
 		},
+		{
+			name: "a report while a try gets no answer",
+			hung: true,
+			run: func(t *testing.T, l luvusAway) {
+				l.leave()
+				l.mute()
+				l.fx.h.ok("report", "add", "--attempt", "a1", "--status", "progress", "--next", "operator", "--text", "Plug the phone in")
+				l.fx.h.advance(6 * time.Minute)
+				eventually(t, func() bool { return len(l.rows()) == 2 })
+			},
+			want: []string{"attempt.blocked a1", "supervisor.blocked supervisor"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newAttemptFixture(t)
@@ -104,13 +118,22 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 			}
 			fakeNotify(t, fx)
 			handled := watchedEvents(t, fx)
-			away := &atomic.Bool{}
+			away, mute, muted := &atomic.Bool{}, &atomic.Bool{}, &atomic.Bool{}
+			answer := make(chan struct{})
+			t.Cleanup(func() { close(answer) })
 			fx.rt.srv.Handle("events.subscribe", func(json.RawMessage) (any, error) {
+				if mute.Load() {
+					muted.Store(true)
+					<-answer
+				}
 				if away.Load() {
 					return nil, fakeuhp.Drop
 				}
 				return map[string]any{"type": "subscription_started", "replayed": 0}, nil
 			})
+			if tc.hung {
+				setWait(t, cli.LuvusTimeout, time.Hour)
+			}
 			stop := startWatch(t, fx)
 			tries := func(n int) {
 				t.Helper()
@@ -127,6 +150,11 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 					t.Errorf("8 tries in %v, want a growing wait between them", waited)
 				}
 			}
+			hang := func() {
+				t.Helper()
+				mute.Store(true)
+				eventually(t, muted.Load)
+			}
 			back := func() {
 				t.Helper()
 				away.Store(false)
@@ -141,7 +169,13 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 				}
 				return got
 			}
-			tc.run(t, luvusAway{fx: fx, away: away, tries: tries, leave: leave, back: back, rows: rows})
+			t.Cleanup(func() {
+				if t.Failed() {
+					out, _ := stop()
+					t.Logf("alerts %v after %d tries, watch output:\n%s", rows(), len(fx.rt.srv.Calls("events.subscribe")), out)
+				}
+			})
+			tc.run(t, luvusAway{fx: fx, away: away, tries: tries, leave: leave, mute: hang, back: back, rows: rows})
 			got := rows()
 			slices.Sort(got)
 			if !slices.Equal(got, tc.want) {
