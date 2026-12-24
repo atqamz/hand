@@ -1666,6 +1666,11 @@ func (a *App) PressStop() {
 func (a *App) setStatus(st Status) {
 	a.Status, a.attnSel = st, false
 	a.statusRead, a.recalled = true, false
+	if rs := &a.reads[readStatus]; rs.err != "" {
+		rs.err, rs.wait = "", retryWait{}
+		a.statusBehind = false
+		a.Stale = cmp.Or(a.reads[readScreen].err, a.reads[readTasks].err)
+	}
 	a.sweepAnswers()
 	a.nameFleet(st.FleetName)
 	a.syncAttention()

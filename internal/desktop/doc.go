@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -30,6 +31,7 @@ type docState struct {
 	page     int
 	from     int
 	froms    []int
+	shown    []int
 	err      string
 	refused  bool
 	conflict bool
@@ -327,9 +329,12 @@ func (a *App) loadDoc() {
 		st.lost = ""
 		if r.err != nil {
 			var answered *APIError
-			if req.reread && !errors.As(r.err, &answered) {
+			if st.ok && !errors.As(r.err, &answered) {
 				st.lost = friendly(r.err)
 				a.backOff(&st.wait)
+				if from := st.window.From; from > 0 && from != st.from {
+					st.from, st.froms = from, st.shown
+				}
 				return
 			}
 			st.ok = st.ok && !req.reread
@@ -365,6 +370,9 @@ func (a *App) loadDoc() {
 
 func (a *App) docWindowAt(from int, later bool) {
 	st := &a.doc
+	if st.from == st.window.From {
+		st.shown = slices.Clone(st.froms)
+	}
 	if later {
 		st.froms = append(st.froms, st.from)
 	} else if n := len(st.froms); n > 0 {
