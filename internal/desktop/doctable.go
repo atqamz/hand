@@ -109,6 +109,16 @@ func newDocTable(raw [][]string, more bool) *docTable {
 	return t
 }
 
+func (t *docTable) take(now *docTable) {
+	state, chosen, focus := t.state, t.chosen, t.focus
+	*t = *now
+	t.state, t.chosen, t.focus = state, chosen, focus
+	t.state.Selected = &t.chosen
+	if t.chosen >= t.dataRows() {
+		t.chosen = -1
+	}
+}
+
 func (t *docTable) dataRows() int { return max(len(t.rows)-1, 0) }
 
 func (t *docTable) cell(row, col int) string {

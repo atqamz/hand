@@ -203,6 +203,19 @@ func (a *App) docGuard(op int, rel, fleet string) bool {
 }
 
 func (a *App) startFind(q string) {
+	a.runFind(q, 1, func() { a.stepFind(1) })
+}
+
+func (a *App) recountFind() {
+	f := &a.doc.find
+	if f.ran == "" {
+		return
+	}
+	at := f.at
+	a.runFind(f.ran, max(at+1, 1), func() { f.at = min(at, len(f.hits)-1) })
+}
+
+func (a *App) runFind(q string, want int, then func()) {
 	f := &a.doc.find
 	if f.cancel != nil {
 		f.cancel()
@@ -216,13 +229,13 @@ func (a *App) startFind(q string) {
 	if a.doc.doc.Kind == "markdown" {
 		_, lines := a.docLineSet()
 		f.hits, f.done = memHits(lines, q), true
-		a.stepFind(1)
+		then()
 		return
 	}
-	a.scanFind(1)
+	a.scanFind(want, then)
 }
 
-func (a *App) scanFind(step int) {
+func (a *App) scanFind(want int, then func()) {
 	f := &a.doc.find
 	if a.Model == nil {
 		return
@@ -232,10 +245,6 @@ func (a *App) scanFind(step int) {
 	f.cancel = cancel
 	gen, op, model, fleet, rel, q, from, have := f.gen, a.docOp, a.Model, a.Fleet.ID, a.Ref, f.ran, f.next, len(f.hits)
 	a.offload(func() func() {
-		want := findStep
-		if have == 0 {
-			want = 1
-		}
 		hits, next, done, err := scanHits(ctx, model, fleet, rel, q, from, want, findMax-have)
 		cancel()
 		return func() {
@@ -250,7 +259,7 @@ func (a *App) scanFind(step int) {
 			}
 			f.hits = append(f.hits, hits...)
 			f.next, f.done = next, done
-			a.stepFind(step)
+			then()
 		}
 	})
 }
@@ -262,7 +271,7 @@ func (a *App) stepFind(step int) {
 	}
 	i := f.at + step
 	if i >= len(f.hits) && !f.done {
-		a.scanFind(step)
+		a.scanFind(findStep, func() { a.stepFind(step) })
 		return
 	}
 	switch {
@@ -408,12 +417,23 @@ func (a *App) toggleFollow() {
 	f.on, f.note, f.bad, f.busy = true, "", false, false
 	f.gen++
 	st.mark, st.lineNote = 0, ""
+	if st.changed {
+		f.seek = true
+		a.reloadDoc()
+		return
+	}
+	a.followEnd()
+}
+
+func (a *App) followEnd() {
+	st := &a.doc
+	f := &st.follow
 	if st.window.Next > 0 {
 		f.seek = true
 		a.seekEnd()
 		return
 	}
-	f.stick, f.rearm = true, true
+	f.seek, f.stick, f.rearm = false, true, true
 	a.viewerScroll.Y = math.MaxFloat32
 }
 

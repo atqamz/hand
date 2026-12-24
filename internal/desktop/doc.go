@@ -129,6 +129,9 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 		}
 	}
 	d := r.doc
+	if req.reread && docDiffers(req.doc, d) {
+		env.keep = false
+	}
 	switch {
 	case !env.openable || d.Kind == "folder":
 	case env.file != "":
@@ -149,7 +152,7 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 			r.body = string(b)
 		}
 	case "text":
-		r.window, r.err = m.DocWindow(ctx, fleet, req.path, req.from)
+		r.window, r.err = readWindow(ctx, m, fleet, req)
 	case "image":
 		if d.Size > docRawMax {
 			r.row = docTooLarge
@@ -166,7 +169,7 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 	case "csv", "tsv":
 		r.table, r.err = readTable(ctx, m, fleet, req.path, d.Kind)
 	case "html":
-		if r.window, r.err = m.DocWindow(ctx, fleet, req.path, req.from); r.err != nil {
+		if r.window, r.err = readWindow(ctx, m, fleet, req); r.err != nil {
 			break
 		}
 		switch {
@@ -220,6 +223,14 @@ func readDoc(ctx context.Context, m ReadModel, fleet string, req docState, env d
 		r.row = noun + docCannot
 	}
 	return r
+}
+
+func readWindow(ctx context.Context, m ReadModel, fleet string, req docState) (DocWindow, error) {
+	w, err := m.DocWindow(ctx, fleet, req.path, req.from)
+	if req.reread && req.from > 1 && isBadRequest(err) {
+		return m.DocWindow(ctx, fleet, req.path, 1)
+	}
+	return w, err
 }
 
 func drawBitmap(b []byte, most int64) (*ui.Bitmap, string) {
@@ -314,7 +325,7 @@ func (a *App) reloadDoc() {
 
 func (a *App) checkDoc() {
 	st := &a.doc
-	if a.Screen != DocScreen || !st.ok || st.err != "" || st.changed && !st.follow.on || st.checking || a.docCancel != nil {
+	if a.Screen != DocScreen || !st.ok || st.err != "" || st.changed || st.checking || a.docCancel != nil {
 		return
 	}
 	st.checking = true
@@ -349,9 +360,7 @@ func docDiffers(held, now Doc) bool {
 }
 
 func (a *App) reloadChangedDoc() {
-	a.doc.changed, a.doc.changedSaid = false, false
 	a.viewerFocus = true
-	a.releaseMedia()
 	a.reloadDoc()
 }
 
@@ -367,7 +376,6 @@ func (a *App) loadDoc() {
 	gen, model, fleet, post := a.docGen, a.Model, a.Fleet.ID, a.Post
 	req := a.doc
 	req.ok = req.ok && !req.reread
-	a.doc.reread = false
 	a.doc.err, a.doc.refused, a.doc.conflict = "", false, false
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.docCancel = cancel
@@ -396,6 +404,7 @@ func (a *App) loadDoc() {
 			}
 			st.ok = st.ok && !req.reread
 			a.releaseMedia()
+			a.stopFollow("", false)
 			st.err = friendly(r.err)
 			if api := docRefusal(r.err); api != nil {
 				st.err, st.refused, st.conflict = api.Message, true, api.Status == http.StatusConflict
@@ -409,11 +418,26 @@ func (a *App) loadDoc() {
 		if !req.ok {
 			st.seen, st.changed, st.changedSaid = Doc{}, false, false
 		}
-		st.doc, st.ok, st.wait = r.doc, true, retryWait{}
+		st.doc, st.ok, st.wait, st.reread = r.doc, true, retryWait{}, false
+		if st.table != nil && r.table != nil {
+			st.table.take(r.table)
+			r.table = st.table
+		}
 		st.window, st.body, st.image, st.row, st.table = r.window, r.body, r.image, r.row, r.table
+		if from := r.window.From; from > 0 && from != st.from {
+			st.from, st.froms = from, nil
+		}
 		st.open, st.missing = r.open, r.missing
 		st.srcLines = nil
 		a.settleMedia(r)
+		if req.reread {
+			st.lineNote, st.lineBad = "", false
+			st.follow.note, st.follow.bad = "", false
+			a.recountFind()
+			if st.follow.seek {
+				a.followEnd()
+			}
+		}
 	}
 	if post == nil {
 		r := readDoc(ctx, model, fleet, req, env)
