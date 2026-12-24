@@ -241,10 +241,14 @@ func TestOpencodeSupervisorThatNeverSubmitsRecordsABlockedNote(t *testing.T) {
 	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	h, rt := newSupervisorFixture(t)
 	opencodeSupervisor(t, h, rt, func(int32) {})
-	rt.set(func(rt *fakeRuntime) { rt.screen = "" })
-	out, errOut, code := h.run("supervisor", "start", "--harness", "opencode")
-	if code != 0 || !strings.Contains(out, "prompt: not submitted") {
-		t.Fatalf("code=%d out=%q stderr=%q", code, out, errOut)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rt.set(func(rt *fakeRuntime) {
+		rt.screen, rt.onRead = "", func() { time.AfterFunc(time.Minute, cancel) }
+	})
+	out, errOut, code := h.runCtx(ctx, "supervisor", "start", "--harness", "opencode")
+	if ctx.Err() != nil || code != 0 || !strings.Contains(out, "prompt: not submitted") {
+		t.Fatalf("ended by the test=%v code=%d out=%q stderr=%q", ctx.Err() != nil, code, out, errOut)
 	}
 	events, err := openStore(t, h).EventsAfter(context.Background(), 0, []string{"supervisor.blocked"}, 10)
 	if err != nil || len(events) != 1 || events[0].Detail != "s1: launch prompt not submitted; press Enter" {
