@@ -58,7 +58,9 @@ func cmdSupervisorStart(r *runner, args []string) error {
 	if err := harness.CheckSupervisor(spec); err != nil {
 		return err
 	}
-	return r.withSupervisor(func(ctx context.Context, st *state.Store, c luvus.Client, _ luvus.Capabilities) error {
+	r.supAgain = "hand supervisor start"
+	reached := false
+	err := r.withSupervisor(func(ctx context.Context, st *state.Store, c luvus.Client, _ luvus.Capabilities) error {
 		unlock, _, err := r.supervisorLock(true)
 		if err != nil {
 			return err
@@ -67,6 +69,9 @@ func cmdSupervisorStart(r *runner, args []string) error {
 		last, ok, err := st.LatestSupervisor(ctx)
 		if err != nil {
 			return err
+		}
+		if ok && last.Live() {
+			return liveSupervisorError(last)
 		}
 		if spec == (harness.Spec{}) {
 			if !ok {
@@ -80,12 +85,17 @@ func cmdSupervisorStart(r *runner, args []string) error {
 		} else if cursor, err = st.LastEventSeq(ctx); err != nil {
 			return err
 		}
+		reached = true
 		sup, err := r.startSupervisor(ctx, st, c, spec, "", cursor)
 		if err != nil {
 			return err
 		}
 		return r.reportLaunch(ctx, st, c, sup, true)
 	})
+	if !reached {
+		return startedNo("supervisor", r.supAgain, err)
+	}
+	return err
 }
 
 func (r *runner) startSupervisor(ctx context.Context, st *state.Store, c luvus.Client, spec harness.Spec, note string, cursor int64) (state.Supervisor, error) {
@@ -174,6 +184,9 @@ func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Cli
 	}
 	r.warnUsageError(state.SupervisorRef(ended.ID), r.storeSupervisorUsage(ctx, st, ended))
 	next, err := r.startSupervisor(ctx, st, c, spec, "You replace "+ref+", which ran on "+sup.Harness+"; `"+r.env.command()+" orient` has the fleet's state.", sup.WakeCursor)
+	if errors.Is(err, errLaunchUnknown) {
+		return fmt.Errorf("%w; once Hand has failed %s, continue %s with `%s supervisor resume`", err, state.SupervisorRef(next.ID), ref, r.env.command())
+	}
 	if err != nil {
 		return fmt.Errorf("%w; %s stopped, continue it with `%s supervisor resume`", err, ref, r.env.command())
 	}
@@ -794,15 +807,16 @@ func installText(name string) string {
 func (r *runner) launchSupervisor(ctx context.Context, st *state.Store, c luvus.Client, spec state.SupervisorSpec, want string) (state.Supervisor, error) {
 	sup, err := st.AddSupervisor(ctx, spec)
 	if err != nil {
-		return sup, err
+		return sup, startedNo("supervisor", r.supAgain, err)
 	}
 	ref := state.SupervisorRef(sup.ID)
 	who := r.requester()
 	fail := func(err error) (state.Supervisor, error) {
-		if _, endErr := st.EndSupervisor(ctx, sup.ID, state.AttemptFailed, who.note(err.Error())); endErr != nil {
-			return sup, errors.Join(err, endErr)
-		}
-		return sup, err
+		_, endErr := st.EndSupervisor(ctx, sup.ID, state.AttemptFailed, who.note(err.Error()))
+		return sup, r.noneRuns("supervisor", ref, r.supAgain, err, endErr)
+	}
+	if err := r.dropMark(ref); err != nil {
+		return fail(err)
 	}
 	if want != "" && ref != want {
 		return fail(fmt.Errorf("%w: the launch prompt names %s but the supervisor was numbered %s", state.ErrConflict, want, ref))
@@ -815,14 +829,17 @@ func (r *runner) launchSupervisor(ctx context.Context, st *state.Store, c luvus.
 	term, err := c.Create(ctx, r.home, supervisorLabel, spec.Argv)
 	if err != nil {
 		if luvus.Code(err) == "" {
-			err = fmt.Errorf("%w: %w; supervisor %s stays launching, and sync fails it %s after it started", errLaunchUnknown, err, ref, launchGrace)
+			err = fmt.Errorf("%w: %w; a supervisor may run as %s in the terminal %s, so do not start another: supervisor %s stays launching, and sync fails it %s after it started", errLaunchUnknown, err, ref, supervisorLabel, ref, launchGrace)
 			return sup, errors.Join(err, closeErr(closeLabelled(ctx, c, supervisorLabel, "", who)))
 		}
 		return fail(fmt.Errorf("%w; launching %s", runtimeErr(err), strings.Join(strings.Fields(spec.Harness+" "+spec.Model), " ")))
 	}
 	running, err := st.SupervisorRunning(ctx, sup.ID, stateTerminal(term, r.ownSocket()))
 	if err != nil {
-		return sup, errors.Join(err, stopErr(stopWorker(ctx, c, term, who)))
+		if stopped := stopErr(stopWorker(ctx, c, term, who)); stopped != nil {
+			return sup, unstopped(ref, "hand supervisor show", term.Root.PID, err, stopped)
+		}
+		return fail(fmt.Errorf("%w: %w", errPaneUnrecorded, err))
 	}
 	return running, nil
 }
@@ -833,7 +850,12 @@ func (r *runner) settleLaunch(ctx context.Context, st *state.Store, c luvus.Clie
 		marker: supervisorMarker, thing: "launch prompt", who: "supervisor", model: sup.Model,
 		look: "hand attach supervisor", keys: "hand supervisor keys --revision N enter", screen: "hand attach supervisor",
 		submitted: opencodeSubmitted(r.home, sup.Argv),
-	}, func(kind, detail string) error { return st.NoteSupervisor(ctx, sup.ID, kind, detail) })
+	}, func(kind, detail string) error {
+		if err := st.NoteSupervisor(ctx, sup.ID, kind, detail); err != nil {
+			r.warn(unrecorded(state.SupervisorRef(sup.ID)+" runs and its launch screen was checked", "do not start another, look with `hand supervisor show`", err))
+		}
+		return nil
+	})
 }
 
 func (r *runner) reportLaunch(ctx context.Context, st *state.Store, c luvus.Client, running state.Supervisor, prompted bool) error {
@@ -850,7 +872,6 @@ func (r *runner) reportLaunch(ctx context.Context, st *state.Store, c luvus.Clie
 	if isFresh {
 		d.Field("fresh", fresh)
 	}
-	r.fieldWarn(&d)
 	help := []string{"Check it: `hand supervisor show`", "Watch it live: `hand attach supervisor`"}
 	var trust trustReport
 	if r.trust.id == running.ID {
@@ -864,6 +885,7 @@ func (r *runner) reportLaunch(ctx context.Context, st *state.Store, c luvus.Clie
 	for _, f := range trust.fields {
 		d.Field(f[0], f[1])
 	}
+	r.fieldWarn(&d)
 	help = append(help, trust.help...)
 	if _, err := r.ensureWatcher(ctx); err != nil {
 		help = append(help, "Start the watcher: `hand watch` (starting it failed: "+err.Error()+")")
@@ -1112,6 +1134,12 @@ func (r *runner) settleSupervisor(ctx context.Context, st *state.Store, c luvus.
 	defer unlock()
 	sup, ok, err := st.LatestSupervisor(ctx)
 	if err != nil || !ok {
+		return err
+	}
+	if err := r.failUnrecordedSupervisor(ctx, st, &sup); err != nil {
+		if r.supAgain == "" {
+			return nil
+		}
 		return err
 	}
 	if sup.Live() {

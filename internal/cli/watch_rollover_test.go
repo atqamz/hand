@@ -634,7 +634,7 @@ func TestRolloverResumesTheOldSessionWhenTheFreshOneCannotStart(t *testing.T) {
 	fx.duringAsk(func(rt *fakeRuntime, _ *state.Store) { rt.createFail, rt.createFails = "create_refused", 1 })
 	startWatch(t, fx.attemptFixture, "--every", "30ms")
 	fx.idle(t)
-	fx.alertedOnce(t, "s1 wrote its handoff note", "the fresh session did not start", "resumed s1 as s3", "will not ask it again")
+	fx.alertedOnce(t, "s1 wrote its handoff note", "the fresh session did not start: s2 did not start, because", "resumed s1 as s3", "will not ask it again")
 	fx.h.advance(2 * time.Hour)
 	fx.idle(t)
 	sups := fx.supervisors(t)

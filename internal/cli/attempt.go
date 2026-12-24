@@ -1298,7 +1298,8 @@ func openPane(ctx context.Context, st *state.Store, c luvus.Client, a state.Atte
 			return running, nil
 		}
 		if stopped := stopErr(stopWorker(ctx, c, term, who)); stopped != nil {
-			return a, unstopped(a, err, stopped)
+			ref := state.AttemptRef(a.ID)
+			return a, unstopped(ref, "hand attempt show "+ref, term.Root.PID, err, stopped)
 		}
 		return a, fmt.Errorf("%w: %w", errPaneUnrecorded, err)
 	}
