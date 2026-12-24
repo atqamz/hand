@@ -3,14 +3,17 @@ package luvus
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -61,6 +64,7 @@ type Client struct {
 	Socket  string
 	Timeout time.Duration
 	Relist  func(ctx context.Context, stale string) (string, error)
+	Notice  io.Writer
 }
 
 func (c Client) dial(ctx context.Context) (net.Conn, error) {
@@ -229,15 +233,19 @@ func (c Client) Running(ctx context.Context) bool {
 }
 
 func (c Client) replies(ctx context.Context) bool {
-	ctx, cancel := context.WithTimeout(ctx, muteAfter)
-	defer cancel()
-	for ; ctx.Err() == nil; time.Sleep(500 * time.Millisecond) {
+	replied := func(ctx context.Context) bool {
 		var refusal *Error
-		if err := c.Call(ctx, "ping", nil, nil); err == nil || errors.As(err, &refusal) {
+		err := c.Call(ctx, "ping", nil, nil)
+		return err == nil || errors.As(err, &refusal)
+	}
+	window, cancel := context.WithTimeout(ctx, muteAfter)
+	defer cancel()
+	for ; window.Err() == nil; time.Sleep(500 * time.Millisecond) {
+		if replied(window) {
 			return true
 		}
 	}
-	return false
+	return replied(ctx)
 }
 
 func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid int, marker string) error) error {
@@ -281,9 +289,15 @@ func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid
 		return fmt.Errorf("luvus server %d refused server.stop; it was left running", pid)
 	}
 	if stopErr != nil {
-		replied := c.replies(ctx)
-		if err := ctx.Err(); err != nil {
-			return err
+		asking, stop := signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
+		if c.Notice != nil {
+			upTo := muteAfter + cmp.Or(c.Timeout, DefaultTimeout)
+			fmt.Fprintf(c.Notice, "hand: luvus server %d did not answer server.stop; asking it for at most %.0f seconds before ending it; Ctrl-C leaves it running\n", pid, upTo.Seconds())
+		}
+		replied := c.replies(asking)
+		if err := asking.Err(); err != nil {
+			return fmt.Errorf("the wait for luvus server %d was interrupted, so it was left running: %w", pid, err)
 		}
 		if replied {
 			return fmt.Errorf("luvus server %d did not answer server.stop but still answers; it was left running", pid)

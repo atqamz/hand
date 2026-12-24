@@ -1,6 +1,7 @@
 package luvus_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -190,6 +192,7 @@ func TestStopServerForcesOnlyAnAcknowledgedOrMuteServer(t *testing.T) {
 	for name, c := range map[string]struct {
 		stop, ping func(json.RawMessage) (any, error)
 		forced     int32
+		waited     bool
 	}{
 		"acknowledged and answering":             {stop: ack, forced: 1},
 		"mute":                                   {stop: drop, ping: drop, forced: 1},
@@ -198,19 +201,29 @@ func TestStopServerForcesOnlyAnAcknowledgedOrMuteServer(t *testing.T) {
 		"mute to stop, slow to ping":             {stop: drop, ping: slow, forced: 0},
 		"mute to stop, answering a second ping":  {stop: drop, ping: second, forced: 0},
 		"mute to stop, answering ping by errors": {stop: drop, ping: refuse, forced: 0},
+		"mute to stop, the wait already over":    {stop: drop, forced: 0, waited: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newFakeServer(t)
 			old := *luvus.PingWait
 			*luvus.PingWait = 50 * time.Millisecond
 			t.Cleanup(func() { *luvus.PingWait = old })
+			if c.waited {
+				*luvus.MuteAfter = 0
+			}
 			s.uhp.Handle("server.stop", c.stop)
 			if c.ping != nil {
 				s.uhp.Handle("ping", c.ping)
 			}
-			err := s.client().StopServer(context.Background(), s.dir, s.forceKill)
+			var notice bytes.Buffer
+			client := s.client()
+			client.Notice = &notice
+			err := client.StopServer(context.Background(), s.dir, s.forceKill)
 			if s.forced.Load() != c.forced || (err != nil) != (c.forced == 0) || s.alive() == (c.forced == 1) {
 				t.Fatalf("forced %d, err = %v, alive %v", s.forced.Load(), err, s.alive())
+			}
+			if (notice.Len() > 0) != strings.HasPrefix(name, "mute") {
+				t.Fatalf("notice = %q", notice.String())
 			}
 		})
 	}
