@@ -77,7 +77,7 @@ func cmdDecisionAsk(r *runner, args []string) error {
 	}
 	var pr state.PRApproval
 	if *prURL != "" || *approve != "" || *override {
-		if pr, err = r.approval(context.Background(), *prURL, *approve, question, *override); err != nil {
+		if pr, err = r.approval(context.Background(), st, *prURL, *approve, question, *override); err != nil {
 			return err
 		}
 	}
