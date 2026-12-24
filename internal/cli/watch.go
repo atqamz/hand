@@ -66,6 +66,7 @@ type watcher struct {
 	kills    map[string]int64
 	eventSeq int64
 	handed   int64
+	lookAt   time.Time
 	reminded int64
 	unheard  unheardWake
 	pending  sync.WaitGroup
@@ -365,6 +366,11 @@ func (w *watcher) session(ctx context.Context) error {
 				return err
 			}
 			if seq == w.eventSeq {
+				if !w.lookAt.IsZero() && !w.r.env.Now().Before(w.lookAt) {
+					if err := w.lookAgain(sctx, c, caps); err != nil {
+						return err
+					}
+				}
 				continue
 			}
 			w.eventSeq = seq

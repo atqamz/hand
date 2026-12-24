@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -237,4 +239,88 @@ func TestAWatcherRestartDoesNotTypeTheReminderAgain(t *testing.T) {
 			t.Fatalf("typed %q, wake %s", sent, wakeLines(s.fx, s.after))
 		}
 	})
+}
+
+func TestAQuickTurnAfterAMessageIsLookedAtAgain(t *testing.T) {
+	old := *cli.QuietGrace
+	*cli.QuietGrace = 30 * time.Second
+	t.Cleanup(func() { *cli.QuietGrace = old })
+	const noBox = "● Done\n"
+	for _, tc := range []struct {
+		name, screen, report, turnEnd string
+		handed                        bool
+		typed, listed                 int
+	}{
+		{name: "no report", screen: noBox, turnEnd: "a1: turn ended without a new report", typed: 1, listed: 1},
+		{name: "no report, reminded first", screen: emptyBox, turnEnd: "a1: turn ended without a new report; Hand reminds it", typed: 2, listed: 2},
+		{name: "a report", screen: emptyBox, report: "Fixed", turnEnd: "a1: turn ended; reported r1 done", typed: 1},
+		{name: "a report Hand sends on", screen: emptyBox, handed: true, turnEnd: "a1: turn ended; reported r2 done", typed: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s *silent
+			if tc.handed {
+				fx, st, after := handedFixture(t, "findings")
+				s = &silent{fx: fx, st: st, after: after, handled: watchedEvents(t, fx)}
+			} else {
+				s = silentFixture(t)
+			}
+			s.screen = tc.screen
+			tasks := 1
+			if tc.handed {
+				tasks = 2
+			}
+			passes := 0
+			ledgerPass := func() {
+				t.Helper()
+				s.fx.h.ok("task", "add", "app", "Other")
+				passes++
+				tasks++
+				s.fx.h.ok("decision", "ask", "t"+strconv.Itoa(tasks), "Go on?")
+				eventually(t, func() bool {
+					alerts, err := s.st.Alerts(context.Background())
+					n := 0
+					for _, a := range alerts {
+						if a.Kind == "decision.asked" {
+							n++
+						}
+					}
+					return err == nil && n == passes
+				})
+			}
+			quickTurn := func() {
+				t.Helper()
+				s.publish("working")
+				switch {
+				case tc.handed:
+					answerFindings(s.fx)
+				case tc.report != "":
+					s.fx.h.ok("report", "add", "--attempt", "a1", "--status", "done", "--text", tc.report)
+				}
+				s.publish("done")
+				ledgerPass()
+				s.fx.h.advance(*cli.QuietGrace)
+			}
+			ended := func(detail string) func() bool {
+				return func() bool {
+					return slices.ContainsFunc(turnEvents(t, s.fx), func(e state.Event) bool { return e.Detail == detail })
+				}
+			}
+			startWatch(t, s.fx, "--every", "1h")
+			s.fx.h.ok("attempt", "send", "a1", "--text", "status?")
+			quickTurn()
+			eventually(t, ended(tc.turnEnd))
+			if tc.typed == 2 {
+				eventually(t, func() bool { return strings.HasPrefix(lastDetail(t, s.st, "attempt.sent"), "a1: reminder, ") })
+				if s.quietWakes() != 0 {
+					t.Fatalf("the reminded turn wakes: %s", wakeLines(s.fx, s.after))
+				}
+				quickTurn()
+				eventually(t, ended("a1: turn ended without a new report"))
+			}
+			ledgerPass()
+			if sent := s.fx.rt.prompts(); len(sent) < tc.typed || !tc.handed && len(sent) != tc.typed || s.quietWakes() != tc.listed {
+				t.Fatalf("typed %q, wake %s", sent, wakeLines(s.fx, s.after))
+			}
+		})
+	}
 }
