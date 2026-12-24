@@ -57,6 +57,9 @@ func cmdBoard(r *runner, args []string) error {
 	if *every != 0 && *every < updateMin {
 		return usageError{"board: --update-every must be 0 or at least " + updateMin.String()}
 	}
+	if err := r.accountsRefusal(); err != nil {
+		return err
+	}
 	root, err := fleet.Root(r.env.Getenv)
 	if err != nil {
 		return err

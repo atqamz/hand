@@ -1,9 +1,14 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -217,5 +222,42 @@ func TestTheWaitForLuvusGrowsToALimit(t *testing.T) {
 		if got := cli.BackOff(c.last, c.connected); got != c.want {
 			t.Errorf("after a wait of %v and %v connected: %v, want %v", c.last, c.connected, got, c.want)
 		}
+	}
+}
+
+func TestARunningWatcherOutlivesAFaultyAccountsFile(t *testing.T) {
+	setWait(t, cli.Reconnect, 10*time.Millisecond)
+	fx := newAttemptFixture(t)
+	startClaudeSupervisor(fx.h)
+	fx.h.vars["CLAUDE_CONFIG_DIR"] = t.TempDir()
+	out, errOut := &syncBuffer{}, &syncBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	env := fx.h.env(out, errOut)
+	env.Context = ctx
+	done := make(chan int, 1)
+	go func() { done <- cli.Run([]string{"watch"}, env) }()
+	stop := sync.OnceValue(func() int {
+		cancel()
+		return <-done
+	})
+	t.Cleanup(func() { stop() })
+	eventuallyWithin(t, 30*time.Second, func() bool { return fx.rt.srv.Subscribers() == 1 })
+	socket := fx.h.vars["HAND_LUVUS_SOCKET"]
+	if err := errors.Join(os.WriteFile(filepath.Join(fx.h.vars["SECONDHAND_HOME"], "accounts.json"), []byte("{"), 0o600), os.Rename(socket, socket+".away")); err != nil {
+		t.Fatal(err)
+	}
+	fx.rt.srv.DropSubscribers()
+	eventually(t, func() bool { return strings.Contains(out.String(), "accounts.json") })
+	eventually(t, func() bool {
+		fx.h.advance(6 * time.Minute)
+		rows := alertRows(t, fx)
+		return len(rows) == 1 && strings.Contains(rows[0].Text, "accounts.json")
+	})
+	if err := os.Rename(socket+".away", socket); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return fx.rt.srv.Subscribers() == 1 })
+	if code := stop(); code != 0 {
+		t.Fatalf("watch exit %d: %s", code, errOut)
 	}
 }

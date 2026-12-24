@@ -1,8 +1,11 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -10,7 +13,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 )
 
@@ -22,7 +27,14 @@ func accountMain(args []string) int {
 			return 0
 		}
 	}
-	if _, err := os.Stat(filepath.Join(os.Getenv(p["var"]), "signed")); err != nil {
+	folder := os.Getenv(p["var"])
+	wd, _ := os.Getwd()
+	here, _ := os.Stat(wd)
+	there, _ := os.Stat(folder)
+	if !os.SameFile(here, there) || p["var"] == "CLAUDE_CONFIG_DIR" && os.Getenv("ANTHROPIC_CONFIG_DIR") != filepath.Join(folder, "anthropic") {
+		return 0
+	}
+	if _, err := os.Stat(filepath.Join(folder, "signed")); err != nil {
 		return 1
 	}
 	return 0
@@ -54,7 +66,7 @@ func TestAccountChecksEachFolderByItself(t *testing.T) {
 	tools := t.TempDir()
 	calls := filepath.Join(t.TempDir(), "calls")
 	keys := map[string]string{
-		"claude": "ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_PROFILE ANTHROPIC_FEDERATION_RULE_ID ANTHROPIC_ORGANIZATION_ID CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_USE_ANTHROPIC_AWS",
+		"claude": "ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_PROFILE ANTHROPIC_FEDERATION_RULE_ID ANTHROPIC_ORGANIZATION_ID CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_USE_ANTHROPIC_AWS CLAUDE_SECURESTORAGE_CONFIG_DIR",
 		"codex":  "CODEX_API_KEY CODEX_ACCESS_TOKEN",
 	}
 	for name, variable := range map[string]string{"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"} {
@@ -64,6 +76,7 @@ func TestAccountChecksEachFolderByItself(t *testing.T) {
 		}
 	}
 	h.vars["PATH"], h.vars["HOME"] = tools, t.TempDir()
+	h.vars["ANTHROPIC_CONFIG_DIR"] = t.TempDir()
 
 	out := h.ok("account")
 	has(t, "account without the file", out, "accounts: 0\n", "accounts.json")
@@ -111,6 +124,56 @@ func TestDoctorAddsRowsOnlyForListedAccounts(t *testing.T) {
 	if row := rows["signed in claude (typo)"]; row[0] != "warn" || !strings.Contains(row[1], "no folder") {
 		t.Fatalf("signed in claude (typo) = %q", row)
 	}
+}
+
+func TestAccountsFaultStopsEveryStart(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	h := fx.h
+	root := h.vars["SECONDHAND_HOME"]
+	h.vars["HAND_INSTALL_BASE"] = "http://127.0.0.1:1"
+	startClaudeSupervisor(h)
+	listed := t.TempDir()
+	start := []string{"attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t1"}
+	starts := [][]string{
+		start,
+		{"supervisor", "switch", "--harness", "codex", "--model", "gpt-5.5", "--effort", "low"},
+		{"watch"},
+		{"board", "--addr", "127.0.0.1:0"},
+		{"board", "start"},
+		{"update", "--channel", "edge"},
+		{"attempt", "_exec", "--", "true"},
+		{"--home", h.home, "attempt", "_read", "a1"},
+	}
+	h.ok(start...)
+	for name, file := range map[string]string{"not JSON": `{"claude":{"work":%q,}}`, "one refused entry": `{"claude":{"Work":%q}}`} {
+		if err := os.WriteFile(filepath.Join(root, "accounts.json"), fmt.Appendf(nil, file, filepath.ToSlash(listed)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.vars["CLAUDE_CONFIG_DIR"] = listed
+		for _, args := range starts {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			_, errOut, code := h.runCtx(ctx, args...)
+			cancel()
+			if code != 3 || !strings.Contains(errOut, "accounts.json") || !strings.Contains(errOut, "unset CLAUDE_CONFIG_DIR") {
+				t.Errorf("%s: %q: exit %d: %s", name, args, code, errOut)
+			}
+		}
+		has(t, "the supervisor after a refused switch", h.ok("supervisor", "show"), "status: running", "harness: claude")
+		h.ok("orient")
+		h.ok("report", "add", "--attempt", "a1", "--status", "progress", "--text", name)
+		if started, err := cli.EnsureWatcher(context.Background(), h.env(io.Discard, io.Discard), h.home, root, ""); started || err == nil || !strings.Contains(err.Error(), "accounts.json") {
+			t.Errorf("%s: a new watcher: started %t, err %v", name, started, err)
+		}
+	}
+	holdWatchLock(t, h.home)
+	if _, err := cli.EnsureWatcher(context.Background(), h.env(io.Discard, io.Discard), h.home, root, ""); err != nil {
+		t.Errorf("a watcher that runs: %v", err)
+	}
+	h.ok("attempt", "stop", "a1")
+	h.ok("supervisor", "stop")
+	delete(h.vars, "CLAUDE_CONFIG_DIR")
+	has(t, "start without the variable", h.ok(start...), "status: running")
 }
 
 func TestRunKeepsAListedFolderVariable(t *testing.T) {

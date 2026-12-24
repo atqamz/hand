@@ -48,6 +48,9 @@ func cmdAttemptExec(r *runner, args []string) error {
 	if *compact < 0 || *compact > 100 {
 		return usageError{fmt.Sprintf("attempt _exec: --compact-percent is %d; give 0 to 100, 0 is off", *compact)}
 	}
+	if err := r.accountsRefusal(); err != nil {
+		return err
+	}
 	argv := fs.Args()
 	scratch, fleetID, err := attemptScratch(*root, *dir, argv)
 	if err != nil {
@@ -203,8 +206,8 @@ func (r *runner) environ() []string {
 }
 
 func (r *runner) programEnviron() []string {
-	if r.inherited != nil {
-		return r.inherited()
+	if r.env.given != nil {
+		return r.env.given()
 	}
 	return r.environ()
 }

@@ -42,10 +42,10 @@ func (r *runner) signedIn(ctx context.Context, name, bin string) (string, string
 	if name == "gh" {
 		status = append(slices.Clone(status), "--no-refresh")
 	}
-	said, err := r.signInStatus(ctx, bin, status, r.env.Environ())
+	said, err := r.signInStatus(ctx, "", bin, status, r.env.Environ())
 	if name == "gh" && strings.Contains(said, "unknown flag: --no-refresh") {
 		status = sc.status
-		said, err = r.signInStatus(ctx, bin, status, r.env.Environ())
+		said, err = r.signInStatus(ctx, "", bin, status, r.env.Environ())
 	}
 	ran := "`" + bin + " " + strings.Join(status, " ") + "`"
 	var exit *exec.ExitError
@@ -68,8 +68,9 @@ func (r *runner) signedIn(ctx context.Context, name, bin string) (string, string
 	}
 }
 
-func (r *runner) signInStatus(ctx context.Context, bin string, args, environ []string) (string, error) {
+func (r *runner) signInStatus(ctx context.Context, dir, bin string, args, environ []string) (string, error) {
 	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
 	var said strings.Builder
 	cmd.Env, cmd.Stderr, cmd.WaitDelay = environ, &said, time.Second
 	proc.NoWindow(cmd)

@@ -28,6 +28,7 @@ func TestLoadAccountsRefusesABadFile(t *testing.T) {
 		kept      []string
 	}{
 		{`{"claude":{"work":` + a + `,"home":` + b + `},"codex":{}}`, "", []string{"claude work", "claude home"}},
+		{"\ufeff" + `{"claude":{"work":` + a + `}}`, "", []string{"claude work"}},
 		{`{"claude":`, "not JSON", nil},
 		{`["work"]`, "want", nil},
 		{`{"gemini":{"work":` + a + `}}`, "not claude or codex", nil},
@@ -42,6 +43,16 @@ func TestLoadAccountsRefusesABadFile(t *testing.T) {
 		{`{"claude":{"work":` + quote(filepath.Join(home, ".claude")) + `}}`, "default login", nil},
 		{`{"codex":{"work":` + quote(filepath.Join(home, ".codex")+string(filepath.Separator)) + `}}`, "default login", nil},
 	}
+	real, link := filepath.Join(root, "real"), filepath.Join(root, "link")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err == nil {
+		cases = append(cases, struct {
+			file, why string
+			kept      []string
+		}{`{"claude":{"work":` + quote(real) + `,"home":` + quote(link) + `}}`, "listed twice", []string{"claude work"}})
+	}
 	for _, c := range cases {
 		if err := os.WriteFile(filepath.Join(root, AccountsFile), []byte(c.file), 0o600); err != nil {
 			t.Fatal(err)
@@ -55,5 +66,22 @@ func TestLoadAccountsRefusesABadFile(t *testing.T) {
 		if !slices.Equal(kept, c.kept) || c.why == "" && err != nil || c.why != "" && !bad {
 			t.Errorf("%s: accounts %q, err %v", c.file, kept, err)
 		}
+	}
+}
+
+func TestAccountFolderVariableReadsAsUnset(t *testing.T) {
+	t.Parallel()
+	root, listed, unlisted := t.TempDir(), t.TempDir(), t.TempDir()
+	b, err := json.Marshal(map[string]map[string]string{"claude": {"work": listed}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, AccountsFile), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vars := map[string]string{"SECONDHAND_HOME": root, "CLAUDE_CONFIG_DIR": listed, "CODEX_HOME": unlisted}
+	getenv, _ := DefaultEnv(func(name string) string { return vars[name] }, func() []string { return nil })
+	if claude, codex := getenv("CLAUDE_CONFIG_DIR"), getenv("CODEX_HOME"); claude != "" || codex != unlisted {
+		t.Fatalf("CLAUDE_CONFIG_DIR = %q, CODEX_HOME = %q; want the listed folder unset and the other kept", claude, codex)
 	}
 }

@@ -45,13 +45,14 @@ type Env struct {
 	StderrTerminal func() bool
 	Board          bool
 	Warned         func(string)
+	given          func() []string
+	checked        bool
 }
 
 type handler func(*runner, []string) error
 
 type runner struct {
 	env        Env
-	inherited  func() []string
 	home       string
 	homeErr    error
 	named      string
@@ -166,11 +167,14 @@ func dispatch(args []string, env Env) error {
 	if len(args) >= 2 && args[0] == "--home" {
 		flagHome, args = args[1], args[2:]
 	}
-	given := env
-	if given.Environ == nil {
-		given.Environ = os.Environ
+	environ := env.Environ
+	if environ == nil {
+		environ = os.Environ
 	}
-	env.Getenv, env.Environ = harness.DefaultEnv(given.Getenv, given.Environ)
+	if env.given == nil {
+		env.given = environ
+	}
+	env.Getenv, env.Environ = harness.DefaultEnv(env.Getenv, environ)
 	if len(args) >= 2 && args[0] == "attempt" && args[1] == "_exec" {
 		return cmdAttemptExec(&runner{env: env}, args[2:])
 	}
@@ -184,7 +188,7 @@ func dispatch(args []string, env Env) error {
 	if !ok {
 		return usageError{fmt.Sprintf("unknown command %q; commands: %s", args[0], names(commands))}
 	}
-	r := &runner{env: env, named: flagHome, inherited: given.Environ}
+	r := &runner{env: env, named: flagHome}
 	r.caller = callerName(env.command(), args)
 	r.generation = env.Getenv("HAND_GENERATION")
 	if args[0] == "init" {

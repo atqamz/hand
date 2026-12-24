@@ -46,6 +46,9 @@ func (r *runner) ensureBoardWithPath(ctx context.Context, token string, recorded
 	if ok, err := up(); ok || err != nil {
 		return err
 	}
+	if err := r.accountsRefusal(); err != nil {
+		return err
+	}
 	if err := r.startBoard(ctx, up, recorded); err != nil {
 		return fmt.Errorf("%w: no board is running and starting one failed: %v; %s", state.ErrNotFound, err, boardHint)
 	}

@@ -23,7 +23,7 @@ type Account struct{ Harness, Name, Folder string }
 var accountVars = map[string]string{"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 
 var accountKeys = map[string][]string{
-	"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS"},
+	"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR"},
 	"codex":  {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
 }
 
@@ -61,6 +61,7 @@ func LoadAccounts(getenv func(string) string) ([]Account, error) {
 }
 
 func parseAccounts(b []byte, home string) (accounts []Account, first error) {
+	b = bytes.TrimPrefix(b, []byte("\ufeff"))
 	if !json.Valid(b) {
 		return nil, errors.New("not JSON")
 	}
@@ -156,6 +157,25 @@ func DefaultEnv(getenv func(string) string, environ func() []string) (func(strin
 		}
 }
 
+func StartRefusal(getenv func(string) string, environ []string) error {
+	var set []string
+	for _, harness := range []string{"claude", "codex"} {
+		if slices.ContainsFunc(environ, func(kv string) bool {
+			name, value, _ := strings.Cut(kv, "=")
+			return value != "" && sameVar(name, accountVars[harness])
+		}) {
+			set = append(set, accountVars[harness])
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	if _, err := LoadAccounts(getenv); err != nil {
+		return fmt.Errorf("%w: %s; Hand starts nothing until you fix the file or unset %s", state.ErrConflict, strings.TrimPrefix(err.Error(), state.ErrInvalid.Error()+": "), strings.Join(set, " and "))
+	}
+	return nil
+}
+
 func AccountEnviron(environ []string, harness, folder string) []string {
 	if folder == "" {
 		return environ
@@ -165,5 +185,9 @@ func AccountEnviron(environ []string, harness, folder string) []string {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.ContainsFunc(drop, func(d string) bool { return sameVar(name, d) })
 	})
-	return append(out, accountVars[harness]+"="+folder)
+	out = append(out, accountVars[harness]+"="+folder)
+	if harness == "claude" {
+		out = append(out, "ANTHROPIC_CONFIG_DIR="+filepath.Join(folder, "anthropic"))
+	}
+	return out
 }

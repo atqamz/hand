@@ -74,7 +74,7 @@ A Codex, agy, omp or commandcode supervisor whose session neither Hand has found
 
 ### Account
 
-A name for one folder in which a person signed in to `claude` or `codex`, listed in `accounts.json` of the Secondhand folder (see [Accounts](accounts.md)). `default` is the login the harness uses when Hand chooses no folder, and no account may take that name. `hand account` and `hand doctor` check an account, and a [transcript](#transcript) is searched in the harness's own folder and in each account's. No command starts an agent on an account yet. A `CLAUDE_CONFIG_DIR` or `CODEX_HOME` that names a listed folder counts as not set in Hand, except for the command that `hand run` starts.
+A name for one folder in which a person signed in to `claude` or `codex`, listed in `accounts.json` of the Secondhand folder (see [Accounts](accounts.md)). `default` is the login the harness uses when Hand chooses no folder, and no account may take that name. `hand account` and `hand doctor` check an account, and a [transcript](#transcript) is searched in the harness's own folder and in each account's. No command starts an agent on an account yet. A `CLAUDE_CONFIG_DIR` or `CODEX_HOME` that names a listed folder counts as not set in Hand, except for the command that `hand run` starts. While `accounts.json` has a fault and one of the two variables is set, Hand starts no Luvus server, Board, watcher, supervisor, worker or update.
 
 ## Fleets and files
 

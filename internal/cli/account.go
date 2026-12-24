@@ -79,6 +79,13 @@ func cmdAccount(r *runner, args []string) error {
 	return r.print(&d)
 }
 
+func (r *runner) accountsRefusal() error {
+	if r.env.checked {
+		return nil
+	}
+	return harness.StartRefusal(r.env.Getenv, r.programEnviron())
+}
+
 type accountState struct{ state, why string }
 
 func (r *runner) accountStates(ctx context.Context, accounts []harness.Account) []accountState {
@@ -106,7 +113,7 @@ func (r *runner) accountState(ctx context.Context, a harness.Account) accountSta
 	ctx, cancel := context.WithTimeout(ctx, signInWait)
 	defer cancel()
 	status := signInChecks[a.Harness].status
-	_, err = r.signInStatus(ctx, bin, status, harness.AccountEnviron(r.env.Environ(), a.Harness, a.Folder))
+	_, err = r.signInStatus(ctx, a.Folder, bin, status, harness.AccountEnviron(r.env.Environ(), a.Harness, a.Folder))
 	ran := "`" + bin + " " + strings.Join(status, " ") + "`"
 	var exit *exec.ExitError
 	switch {

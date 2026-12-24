@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"syscall"
 
 	"github.com/atqamz/hand/internal/fleet"
@@ -36,6 +37,13 @@ func cmdUpdate(r *runner, args []string) error {
 		return usageError{"update: this hand was built from source; pass --channel edge or --channel stable"}
 	case *channel == "":
 		*channel = Channel
+	}
+	if !*check {
+		if err := r.accountsRefusal(); err != nil {
+			return err
+		}
+		environ := r.env.Environ()
+		r.env.Environ, r.env.checked = func() []string { return slices.Clone(environ) }, true
 	}
 	target := updateHooks.Target
 	if target == "" {

@@ -765,6 +765,9 @@ func (r *runner) fieldWarn(d *toon.Doc) {
 }
 
 func harnessBin(r *runner, spec harness.Spec) (string, error) {
+	if err := r.accountsRefusal(); err != nil {
+		return "", err
+	}
 	bin, warn, err := checkedBin(r, spec)
 	r.warn(warn)
 	return bin, err
