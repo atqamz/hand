@@ -1,6 +1,8 @@
 package desktop_test
 
 import (
+	"image/color"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,5 +292,76 @@ func TestANoteKeepsTheKeysWhenItsCardAsksForASecret(t *testing.T) {
 	h.wait()
 	if !h.tt.Focused("Note") || h.app.AnswerNote != "keep going" {
 		t.Errorf("note focused=%t, %q", h.tt.Focused("Note"), h.app.AnswerNote)
+	}
+}
+
+func TestALatePictureTakesNoKeysFromASecretCard(t *testing.T) {
+	for name, page := range map[string]bool{"rail": false, "decision page": true} {
+		t.Run(name, func(t *testing.T) {
+			f := withDocs(t, secretsFixture(t))
+			f.features = []string{"secrets", "events", "links"}
+			f.linkTable = map[string]desktop.Link{onePath: link(oneDoc)}
+			f.docBytes[onePicture] = stripes(t, 480, 270, color.RGBA{0x40, 0x7a, 0xcc, 255})
+			f.docs[onePicture] = desktop.Doc{Path: onePicture, Name: "one.png", Kind: "image", Size: 100, At: at("1")}
+			gate := make(chan struct{})
+			f.rawHeld, f.rawGate = onePicture, gate
+			d := f.decision[fleetID]
+			d.Body = oneText + "\n\n[the guide](" + oneWeb + ")\n\n![The cart](" + onePicture + ")"
+			d.Decision.Question = d.Decision.Headline + "\n\n" + d.Body
+			d.Options, d.Secret = nil, &desktop.SecretAsk{Name: "deploy-key"}
+			f.decision[fleetID] = d
+			st := f.status[fleetID]
+			st.Needs.Items, st.Needs.Waiting = []desktop.Need{decisionNeed(d.Decision.Ref), otherWorker("a7")}, 2
+			f.status[fleetID] = st
+			app := newApp(t, f)
+			clock, posted := newFakeClock(), make(chan func(), 256)
+			app.Now, app.Post = clock.Now, func(fn func()) { posted <- fn }
+			h := &heldWindow{t: t, f: f, app: app, tt: sized(t, app, 1100, 2400, false), clock: clock}
+			if page {
+				app.OpenRef(d.Decision.Ref)
+			}
+			shows := func(label string) {
+				t.Helper()
+				pumpUntil(t, posted, func() bool {
+					h.tt.Frame()
+					_, ok := h.tt.Find(label)
+					return ok
+				})
+			}
+			shows("Value of deploy-key")
+			shows(oneWeb)
+			h.wait()
+			h.click("Value of deploy-key")
+			h.tt.Type(madeUpSecret[:len(madeUpSecret)/2])
+			h.tt.Frame()
+			if _, ok := h.tt.Find("Picture The cart"); ok {
+				t.Fatalf("the picture was not late: %q", h.tt.Texts())
+			}
+			close(gate)
+			shows("Picture The cart")
+			h.tt.Type(madeUpSecret[len(madeUpSecret)/2:])
+			h.press(ui.KeyK)
+			h.press(ui.Key1)
+			h.press(ui.KeyEnter)
+			pumpUntil(t, posted, func() bool { return len(cardValues(f)) > 0 })
+			wantValues(t, "save", cardValues(f), d.Decision.Ref+" "+madeUpSecret)
+			if got := h.tt.OpenedURLs(); len(got) != 0 || app.Screen == desktop.DocScreen || app.Screen == desktop.TaskScreen || f.count("akeys:a7:1") != 0 {
+				t.Errorf("a key opened %q, screen %v, or answered the worker", strings.Join(got, " "), app.Screen)
+			}
+		})
+	}
+}
+
+func TestTheSecretsPageDrawsNoDirectionCharacter(t *testing.T) {
+	f := secretsFixture(t)
+	const reason = "Log in \u202enow\u202c to retry"
+	f.sec.list.Secrets[1].Note = reason
+	f.sec.uses["mail-token"][0].Why = reason
+	f.sec.uses["mail-token"][0].Command = reason
+	_, tt := secretsPage(t, f)
+	step(t, tt, "History of mail-token")
+	all := strings.Join(tt.Texts(), "\n")
+	if strings.ContainsAny(all, "\u202e\u202c") || strings.Count(all, "U+202E") != 3 {
+		t.Errorf("drew %q", tt.Texts())
 	}
 }

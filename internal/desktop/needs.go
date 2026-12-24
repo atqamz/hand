@@ -1111,7 +1111,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 			case d.Decision.Ref == need.Decision:
 				a.prLine(c, p, d.Decision.PR)
 				if body := a.cardProse(d, questionBody(d.Decision.Question, d.Decision.Headline, d.Options)); body != "" {
-					a.markdown(c, body)
+					a.markdown(c, shownText(body))
 				}
 				a.answerForm(c, k, p, d)
 			default:
