@@ -43,7 +43,9 @@ if [ "$computed" -eq 0 ]; then
 fi
 changed() {
   if [ -n "$range" ]; then
-    git diff --no-ext-diff --no-renames --unified=0 --function-context "$range" -- "$1" | sed -n '/^@@/,$p' | grep -v '^@@'
+    local lines
+    lines=$(git diff --no-ext-diff --no-renames --unified=0 --function-context "$range" -- "$1") || { echo darwin; return; }
+    printf '%s\n' "$lines" | sed -n '/^@@/,$p' | grep -v '^@@'
   else
     cat -- "$1"
   fi

@@ -519,6 +519,15 @@ func TestASharedFileRunsTheMacOSJobsOnlyWhenTheChangeIsAboutMacOS(t *testing.T) 
 	test := "package x\n\nfunc TestCycle(t *testing.T) {\n\tfiles[\"hand-darwin-arm64.tar.gz\"] = archive\n\trun(1)\n}\n"
 	assets := "set -eu\n\nassets='hand-linux-amd64 hand-darwin-arm64'\n\ncase \"$1\" in\n  upload) echo ;;\nesac\n"
 	dist := "set -eu\n\nfor target in linux/amd64 darwin/arm64; do\n\techo \"$target\"\ndone\n"
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := t.TempDir()
+	shim := "#!/bin/sh\nfor a; do [ \"$a\" = --function-context ] && exit 128; done\nexec '" + git + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(broken, "git"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name, file, before, old, new string
 		want                         bool
@@ -558,6 +567,11 @@ func TestASharedFileRunsTheMacOSJobsOnlyWhenTheChangeIsAboutMacOS(t *testing.T) 
 		write(strings.Replace(c.before, c.old, c.new, 1))
 		if out := run("bash", script); !strings.Contains(out, fmt.Sprintf("\nmacos=%t\n", c.want)) {
 			t.Errorf("%s: a change of %s wants macos=%t:\n%s", c.name, c.file, c.want, out)
+		}
+		if !c.want {
+			if out := run("env", "PATH="+broken+string(os.PathListSeparator)+os.Getenv("PATH"), "bash", script); !strings.Contains(out, "\nmacos=true\n") {
+				t.Errorf("%s: git cannot make the diff of %s, so the macOS jobs must run:\n%s", c.name, c.file, out)
+			}
 		}
 	}
 }
