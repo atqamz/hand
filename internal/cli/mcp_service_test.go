@@ -3,6 +3,7 @@ package cli_test
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,6 +47,9 @@ func mcpServerMain(args []string) int {
 		host = "0.0.0.0"
 	}
 	fakebin.Append(p["log"], fmt.Sprintf("start %s %d", port, time.Now().UnixNano()))
+	if v := os.Getenv(p["show"]); v != "" {
+		fmt.Fprintln(os.Stderr, "raw", v, "b64", base64.StdEncoding.EncodeToString([]byte(v)), "url", url.QueryEscape(v))
+	}
 	if n, _ := strconv.Atoi(p["crashes"]); n > 0 {
 		b, _ := os.ReadFile(p["count"])
 		if done, _ := strconv.Atoi(strings.TrimSpace(string(b))); done < n {

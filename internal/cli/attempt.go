@@ -300,7 +300,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 			}
 		}
 		if mcp != "" {
-			if mcp, err = r.mcpGenerate(ctx, st, mcp); err != nil {
+			if mcp, err = r.mcpGenerate(ctx, st, mcp, taskID); err != nil {
 				return err
 			}
 		}

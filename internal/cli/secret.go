@@ -125,9 +125,16 @@ func (r *runner) vault(ctx context.Context) (*vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := st.Fleet(ctx)
+	v, err := r.vaultOn(ctx, st)
 	if err != nil {
 		st.Close()
+	}
+	return v, err
+}
+
+func (r *runner) vaultOn(ctx context.Context, st *state.Store) (*vault, error) {
+	f, err := st.Fleet(ctx)
+	if err != nil {
 		return nil, err
 	}
 	v := &vault{st: st, fleet: f.ID}

@@ -3,6 +3,7 @@ package secret
 import (
 	"bytes"
 	"encoding/base64"
+	"io"
 	"net/url"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ type Masker struct {
 	covered int
 	keep    int
 	out     []byte
+	to      io.Writer
 }
 
 func NewMasker(keep int, values []string) *Masker {
@@ -27,6 +29,12 @@ func NewMasker(keep int, values []string) *Masker {
 			m.longest = max(m.longest, len(f))
 		}
 	}
+	return m
+}
+
+func NewStreamMasker(to io.Writer, values []string) *Masker {
+	m := NewMasker(0, values)
+	m.to = to
 	return m
 }
 
@@ -68,8 +76,33 @@ func Contains(text string, values []string) bool {
 
 func (m *Masker) Write(p []byte) (int, error) {
 	m.pending = append(m.pending, p...)
+	if m.to != nil {
+		m.mask(m.open())
+		return len(p), m.drain()
+	}
 	m.mask(len(m.pending) - max(m.longest, 1) + 1)
 	return len(p), nil
+}
+
+func (m *Masker) open() int {
+	for i := max(0, len(m.pending)-m.longest+1); i < len(m.pending); i++ {
+		rest := m.pending[i:]
+		if slices.ContainsFunc(m.forms, func(f []byte) bool { return len(f) > len(rest) && bytes.HasPrefix(f, rest) }) {
+			return i
+		}
+	}
+	return len(m.pending)
+}
+
+func (m *Masker) drain() error {
+	_, err := m.to.Write(m.out)
+	m.out = m.out[:0]
+	return err
+}
+
+func (m *Masker) Flush() error {
+	m.mask(len(m.pending))
+	return m.drain()
 }
 
 func (m *Masker) mask(limit int) {
@@ -94,7 +127,7 @@ func (m *Masker) mask(limit int) {
 		}
 	}
 	m.pending = append(m.pending[:0], m.pending[i:]...)
-	if len(m.out) > 3*m.keep {
+	if m.to == nil && len(m.out) > 3*m.keep {
 		m.out = append(m.out[:0], m.out[len(m.out)-2*m.keep:]...)
 	}
 }

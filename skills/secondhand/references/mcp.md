@@ -8,6 +8,13 @@ A worker starts with no MCP server unless a default applies. Only `claude` and `
 - Never cat or paste a set file: it can hold a token. `hand mcp list` shows the sets and their servers, and `hand mcp check` names where a value looks like a secret, never the value.
 - The operator may set a default set for the fleet or a project. A start without `--mcp` then uses it and prints `mcp: NAME (project default)`. On a harness other than claude and codex a default makes the start fail with `cannot apply`: tell the operator, who clears it with `hand mcp default --clear`, or `hand mcp default --project NAME --clear` for a project's. Never run `hand mcp default` yourself.
 
+## A server with a secret
+
+- A start refused with exit 3 and `waits for the operator's answer: decision dN`: the set gives a server a secret, and only the operator allows that. Tell the operator the decision and the task. Never answer it, never edit the set to get around it, and do not start without the set unless the operator says so.
+- After the answer wakes you with `decision.answered`, run the same `hand attempt start` again. "Not now" means no start with that set for now.
+- A refusal that names a missing secret, a secret without a value or one at `never` names the command that repairs it. It needs a terminal: give it to the operator and never ask for the value.
+- `hand mcp check` shows the same for every set and changes nothing.
+
 ## Shared servers
 
 A set whose `hand.shared` key shares a server runs it once, as a local service that `hand attempt start` starts and every worker with that set uses. It stops by itself after its idle time with no live worker. The worker's config holds the service's URL: `hand attempt show` prints a path under `mcp-run/gen/` and no `mcp_set` on claude, and `mcp: codex overrides (servers a, b)` on codex.
