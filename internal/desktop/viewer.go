@@ -95,19 +95,19 @@ func (a *App) viewerBody(c *ui.Context, k kit.Colors, p palette) {
 		a.docBody(c, k, p)
 	case TaskScreen:
 		if a.Task.Task.Ref != a.Ref {
-			a.readingPage(c, p)
+			a.unreadPage(c, p)
 			return
 		}
 		a.taskPage(c, k, p, a.workW >= kit.ViewerColumns)
 	case AttemptScreen:
 		if a.Attempt.Attempt.Ref != a.Ref {
-			a.readingPage(c, p)
+			a.unreadPage(c, p)
 			return
 		}
 		a.attemptPage(c, k, p, a.workW >= kit.ViewerColumns)
 	case DecisionScreen:
 		if a.Decision.Decision.Ref != a.Ref {
-			a.readingPage(c, p)
+			a.unreadPage(c, p)
 			return
 		}
 		page := ui.Column(c).Grow(1).MinHeight(0)
@@ -122,6 +122,15 @@ func (a *App) viewerBody(c *ui.Context, k kit.Colors, p palette) {
 			}
 		})
 	}
+}
+
+func (a *App) unreadPage(c *ui.Context, p palette) {
+	msg := a.pageErr()
+	if msg == "" {
+		a.readingPage(c, p)
+		return
+	}
+	a.pageScroll(c, func() { a.viewerError(c, p, msg) })
 }
 
 func (a *App) readingPage(c *ui.Context, p palette) {
@@ -159,6 +168,7 @@ func (a *App) viewerError(c *ui.Context, p palette, msg string) {
 			if ui.Button(c.Key("viewer:error-retry"), "Retry").Width(100).Clicked() {
 				a.Retry()
 			}
+			a.copyStart(c, msg)
 		})
 	})
 }

@@ -405,7 +405,7 @@ func (a *App) operatorText(c *ui.Context, text string) {
 }
 
 func (a *App) working(c *ui.Context, p palette) {
-	if a.recalled || !a.timelineRead {
+	if a.recalled || !a.timelineRead || a.statusBehind {
 		return
 	}
 	w := a.Timeline.Working

@@ -36,6 +36,7 @@ type docState struct {
 
 	doc    Doc
 	ok     bool
+	reread bool
 	window DocWindow
 	body   string
 	image  *ui.Bitmap
@@ -289,7 +290,7 @@ func (a *App) reloadDoc() {
 	if a.Screen != DocScreen {
 		return
 	}
-	a.doc.ok = false
+	a.doc.reread = a.doc.ok
 	a.rereadDocPictures()
 	a.loadDoc()
 }
@@ -304,6 +305,8 @@ func (a *App) loadDoc() {
 	a.docGen++
 	gen, model, fleet, post := a.docGen, a.Model, a.Fleet.ID, a.Post
 	req := a.doc
+	req.ok = req.ok && !req.reread
+	a.doc.reread = false
 	a.doc.err, a.doc.refused, a.doc.conflict = "", false, false
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.docCancel = cancel
@@ -319,6 +322,11 @@ func (a *App) loadDoc() {
 		}
 		st := &a.doc
 		if r.err != nil {
+			var answered *APIError
+			if req.reread && !errors.As(r.err, &answered) {
+				return
+			}
+			st.ok = st.ok && !req.reread
 			a.releaseMedia()
 			st.err = friendly(r.err)
 			if api := docRefusal(r.err); api != nil {

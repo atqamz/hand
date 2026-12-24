@@ -422,6 +422,7 @@ func (f *fixture) Poll(ctx context.Context, id string, screen desktop.Screen, re
 	case desktop.AlertsScreen:
 		p.ScreenFresh, p.Alerts = true, f.alerts
 	}
+	p.ScreenFresh = p.ScreenFresh && p.ScreenRead
 	return p, nil
 }
 

@@ -1,0 +1,279 @@
+package desktop_test
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/desktop"
+)
+
+var errStopped = errors.New("dial tcp 127.0.0.1:34285: connect: connection refused")
+
+func polledApp(t *testing.T, f *fixture, width int) (*desktop.App, *ui.Tester, *fakeClock) {
+	t.Helper()
+	app := newDesktop(func() (desktop.ReadModel, error) { return f, nil })
+	app.DraftDir = t.TempDir()
+	clock := newFakeClock()
+	app.Clock, app.Now = clock, clock.Now
+	app.Boot()
+	app.StartRefresh()
+	return app, newTesterAt(app, width, 900), clock
+}
+
+func pressWithKeys(t *testing.T, tt *ui.Tester, label, around string) {
+	t.Helper()
+	for range 200 {
+		tt.Key(0, ui.KeyTab)
+		if tt.Focused(label) && !tt.Focused(around) {
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+			return
+		}
+	}
+	t.Fatalf("Tab never reached %q in %q", label, tt.Texts())
+}
+
+func TestAStoppedBoardKeepsItsTickets(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int
+		act   func(app *desktop.App)
+	}{
+		{"retry", 1400, (*desktop.App).Retry},
+		{"refresh", 1400, (*desktop.App).Refresh},
+		{"another section and back", 1400, func(app *desktop.App) {
+			app.Show(desktop.SkillsScreen)
+			app.Show(desktop.BoardScreen)
+		}},
+		{"a document closed", 1400, func(app *desktop.App) {
+			app.OpenDoc("reports/t2/design.md")
+			app.CloseViewer()
+		}},
+		{"retry, narrow", 400, (*desktop.App).Retry},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := goldenFixture(t)
+			app, tt, _ := polledApp(t, f, tc.width)
+			title := app.Status.Needs.Items[0].Title
+			mustText(t, tt, title)
+			wide := tc.width > 900
+			if wide {
+				mustText(t, tt, "s1 working")
+			}
+			f.fail = errStopped
+			tc.act(app)
+			tt.Frame()
+			bothThemes(tt, func() {
+				mustText(t, tt, "The board could not be read", "Retry", "Stale · retrying", title)
+				mustNotText(t, tt, "Reading the board")
+				mustNotText(t, tt, "s1 working")
+				if countExact(tt, "live") != 0 || countExact(tt, "Working") != 0 {
+					t.Errorf("a stopped board still says the supervisor works: %q", tt.Texts())
+				}
+			})
+			f.fail = nil
+			pressWithKeys(t, tt, "Retry", "The board could not be read")
+			mustText(t, tt, title)
+			mustNotText(t, tt, "The board could not be read")
+			mustNotText(t, tt, "Stale · retrying")
+			if wide {
+				mustText(t, tt, "s1 working")
+			}
+			if countExact(tt, "Working") == 0 {
+				t.Errorf("the working mark did not come back: %q", tt.Texts())
+			}
+		})
+	}
+}
+
+func TestAStoppedBoardIsNeverAllClear(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int
+		act   func(app *desktop.App, clock *fakeClock)
+	}{
+		{"a poll", 1400, func(_ *desktop.App, clock *fakeClock) { clock.Advance(time.Minute) }},
+		{"a poll, narrow", 400, func(_ *desktop.App, clock *fakeClock) { clock.Advance(time.Minute) }},
+		{"a retry", 1400, func(app *desktop.App, _ *fakeClock) { app.Retry() }},
+		{"a retry, narrow", 400, func(app *desktop.App, _ *fakeClock) { app.Retry() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := emptyFixture()
+			app, tt, clock := polledApp(t, f, tc.width)
+			app.Tab = "needs"
+			tt.Frame()
+			mustText(t, tt, "All clear")
+			f.fail = errStopped
+			tc.act(app, clock)
+			tt.Frame()
+			mustText(t, tt, "Stale · retrying")
+			mustNotText(t, tt, "All clear")
+			mustNotText(t, tt, "Reading the board")
+			posted := queued(app)
+			answer := unanswered(t, f, posted, app.Retry)
+			tt.Frame()
+			mustNotText(t, tt, "All clear")
+			answer()
+			f.fail = nil
+			app.Retry()
+			settle(t, posted)
+			tt.Frame()
+			mustText(t, tt, "All clear")
+		})
+	}
+}
+
+func TestAPageWhoseFirstReadFailsOffersRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ref  string
+		fail func(f *fixture)
+		heal func(f *fixture)
+		want string
+	}{
+		{"task, no board", "t1", func(f *fixture) { f.fail = errStopped }, func(f *fixture) { f.fail = nil }, "The page could not be read"},
+		{"attempt, no board", "a1", func(f *fixture) { f.fail = errStopped }, func(f *fixture) { f.fail = nil }, "The page could not be read"},
+		{"decision, no board", "d1", func(f *fixture) { f.fail = errStopped }, func(f *fixture) { f.fail = nil }, "The page could not be read"},
+		{"task, board back without the page", "t1",
+			func(f *fixture) { f.fail, f.taskErr, f.screenErr = errStopped, errStopped, errStopped },
+			func(f *fixture) { f.taskErr, f.screenErr = nil, nil }, "The page could not be read"},
+		{"alerts, board back without them", "",
+			func(f *fixture) { f.fail, f.alertsErr, f.screenErr = errStopped, errStopped, errStopped },
+			func(f *fixture) { f.alertsErr, f.screenErr = nil, nil }, "The board could not be read"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := withAlerts(goldenFixture(t))
+			app, tt, clock := polledApp(t, f, 1400)
+			tc.fail(f)
+			if tc.ref == "" {
+				app.Show(desktop.AlertsScreen)
+			} else {
+				app.OpenRef(tc.ref)
+			}
+			check := func() {
+				tt.Frame()
+				mustText(t, tt, tc.want, errStopped.Error(), "Retry")
+				mustNotText(t, tt, fmt.Sprintf("Reading %s…", tc.ref))
+				mustNotText(t, tt, "Reading the alerts")
+			}
+			check()
+			if f.taskErr != nil || f.alertsErr != nil {
+				f.fail = nil
+				clock.Advance(time.Minute)
+				check()
+			}
+			f.fail = nil
+			tc.heal(f)
+			pressWithKeys(t, tt, "Retry", tc.want)
+			mustNotText(t, tt, tc.want)
+		})
+	}
+}
+
+func TestAReadDocumentStaysWhenTheBoardStops(t *testing.T) {
+	f := docFixture(t)
+	app, tt, _ := polledApp(t, f, 1400)
+	app.OpenDoc("reports/t1/notes.txt")
+	tt.Frame()
+	const line = "line 2 of the export log"
+	mustText(t, tt, line)
+	f.fail = errStopped
+	f.docErr["reports/t1/notes.txt"] = errStopped
+	app.Retry()
+	tt.Frame()
+	mustText(t, tt, "Stale · retrying", line)
+	mustNotText(t, tt, "The page could not be read")
+	f.fail = nil
+	f.docErr["reports/t1/notes.txt"] = &desktop.APIError{Status: 404, Code: "not_found", Message: "no such file"}
+	app.Retry()
+	tt.Frame()
+	mustText(t, tt, "no such file")
+	mustNotText(t, tt, line)
+}
+
+func TestTheTaskListStaysUnderItsError(t *testing.T) {
+	f := goldenFixture(t)
+	app, tt, _ := polledApp(t, f, 1400)
+	app.Status.Needs.Items = nil
+	title := app.Tasks.Groups[0].Tasks[0].Title
+	f.tasksErr = errStopped
+	st := f.status[fleetID]
+	st.Needs = desktop.Needs{}
+	f.status[fleetID] = st
+	app.Retry()
+	tt.Frame()
+	mustText(t, tt, "The board could not be read", "Retry", title)
+}
+
+func TestTheErrorCardCopiesTheStartCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		err   error
+		ref   string
+		card  string
+		offer bool
+	}{
+		{"no board", desktop.ErrNoBoard, "", "The board could not be read", true},
+		{"no board, an unread page", desktop.ErrNoBoard, "d1", "The page could not be read", true},
+		{"a refused token", &desktop.APIError{Status: 401, Code: "unauthorized", Message: "no cookie"}, "", "", false},
+		{"another failure", errStopped, "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := goldenFixture(t)
+			app, tt, clock := polledApp(t, f, 1400)
+			f.fail = tc.err
+			if tc.ref == "" {
+				app.Retry()
+			} else {
+				app.OpenRef(tc.ref)
+			}
+			tt.Frame()
+			if !tc.offer {
+				mustNotText(t, tt, "Copy command")
+				return
+			}
+			pressWithKeys(t, tt, "Copy command", tc.card)
+			if got := tt.Clipboard(); got != "hand board start" {
+				t.Errorf("copied %q", got)
+			}
+			mustText(t, tt, "Copied")
+			tt.Advance(time.Minute)
+			clock.Advance(time.Minute)
+			tt.Frame()
+			mustText(t, tt, "Copy command")
+		})
+	}
+}
+
+func TestScenesAStoppedBoard(t *testing.T) {
+	stoppedScene(t, "217-board-stopped-1100x760", desktop.ErrNoBoard, (*desktop.App).Retry,
+		"Stale · retrying", "The board could not be read", "Copy command", "Waiting on you")
+}
+
+func TestScenesAnUnreadPage(t *testing.T) {
+	stoppedScene(t, "218-page-unread-1100x760", errStopped, func(app *desktop.App) { app.OpenRef("d1") },
+		"The page could not be read", "Retry", "Close")
+}
+
+func stoppedScene(t *testing.T, name string, fail error, act func(*desktop.App), want ...string) {
+	t.Helper()
+	for _, dark := range []bool{false, true} {
+		theme := "-light"
+		if dark {
+			theme = "-dark"
+		}
+		t.Run(name+theme, func(t *testing.T) {
+			f := goldenFixture(t)
+			app := newApp(t, f)
+			f.fail = fail
+			act(app)
+			tt := sized(t, app, windowWidth, windowHeight, dark)
+			mustText(t, tt, want...)
+			shot(t, tt, name+theme)
+		})
+	}
+}

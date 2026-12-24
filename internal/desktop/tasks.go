@@ -26,16 +26,17 @@ func (a *App) tasksScreen(c *ui.Context, p palette) {
 			a.OpenTaskSearch(a.TaskQuery)
 		}
 	})
-	if msg := a.tasksReadErr(); msg != "" {
+	msg := a.tasksReadErr()
+	if msg != "" {
 		a.errorCardFor(c, p, msg)
-		return
 	}
 	if len(a.Tasks.Groups) == 0 {
-		if !a.tasksRead {
+		switch {
+		case a.tasksRead:
+			a.emptyCard(c, p, "No tasks", "The supervisor has not captured a task yet.")
+		case msg == "":
 			a.emptyCard(c, p, "Reading the tasks", "")
-			return
 		}
-		a.emptyCard(c, p, "No tasks", "The supervisor has not captured a task yet.")
 		return
 	}
 	lines := boardLines(a.Tasks.Groups)

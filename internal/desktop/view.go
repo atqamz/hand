@@ -188,7 +188,7 @@ func (a *App) sections(p palette) []section {
 		{SkillsScreen, kit.NavItem{Key: "page:skills", Keys: keyPageSkills.label(a.Apple), Label: "Skills", Icon: "fleets", Current: cur(SkillsScreen)}},
 		{AlertsScreen, kit.NavItem{Key: "page:alerts", Keys: keyPageAlerts.label(a.Apple), Label: "Alerts", Icon: "waiting", Current: cur(AlertsScreen)}},
 		{HistoryScreen, kit.NavItem{Key: "page:chat", Keys: keyPageChat.label(a.Apple), Label: "Conversation", Icon: "chat",
-			Current: cur(HistoryScreen), Dot: a.Status.AgentState == "working"}},
+			Current: cur(HistoryScreen), Dot: a.busy()}},
 	}
 	if !a.remoteFleet() {
 		out = append(out, section{PhoneScreen, kit.NavItem{Key: "page:companion", Keys: keyPageCompanion.label(a.Apple), Label: "Companion", Icon: "phone", Current: cur(PhoneScreen)}})
@@ -375,6 +375,10 @@ func (a *App) resolveTab(tasksOK bool) {
 	}
 }
 
+func (a *App) busy() bool {
+	return !a.statusBehind && a.Status.AgentState == "working"
+}
+
 func (a *App) masthead(c *ui.Context, k kit.Colors, p palette) {
 	name := fleetName(a.Fleet)
 	if name == "" {
@@ -390,7 +394,7 @@ func (a *App) masthead(c *ui.Context, k kit.Colors, p palette) {
 			tabs = []kit.Tab{
 				{Key: tabNeeds, Label: "Needs", Current: a.tab() == tabNeeds, Count: a.waitingNeeds(), CountBG: bg, CountFG: fg},
 				{Key: tabTasks, Label: "Tasks", Current: a.tab() == tabTasks},
-				{Key: tabChat, Label: "Chat", Current: a.tab() == tabChat, Dot: a.Status.AgentState == "working"},
+				{Key: tabChat, Label: "Chat", Current: a.tab() == tabChat, Dot: a.busy()},
 			}
 		}
 		kit.MastheadTabs(c, k, a.Fleet.ID, name, a.toggleSheet, func() { a.mastheadStrip(c, k, p) }, tabs, a.chooseTab)
@@ -548,11 +552,14 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette) {
 		page.Children(func() {
 			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
 				a.limitCards(c, p)
-				switch {
-				case a.Err != "" && !a.errScreen:
+				if a.Err != "" && !a.errScreen {
 					a.errorCard(c, p)
-				case !a.statusRead || a.tab() == tabNeeds && !a.railReady():
-					a.emptyCard(c, p, "Reading the board", "")
+				}
+				switch {
+				case !a.statusRead || a.recalled && a.tab() == tabNeeds && !a.railReady():
+					if a.Err == "" {
+						a.emptyCard(c, p, "Reading the board", "")
+					}
 				case a.tab() == tabNeeds:
 					a.needsDetail(c, k, p)
 				default:
@@ -576,11 +583,14 @@ func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
 				a.openCard(c, p)
 			}
 			a.limitCards(c, p)
-			switch {
-			case a.Err != "" && !a.errScreen:
+			if a.Err != "" && !a.errScreen {
 				a.errorCard(c, p)
+			}
+			switch {
 			case !a.statusRead:
-				a.emptyCard(c, p, "Reading the board", "")
+				if a.Err == "" {
+					a.emptyCard(c, p, "Reading the board", "")
+				}
 			default:
 				if shown := a.needsDetail(c, k, p); !shown || a.tasksReadErr() != "" {
 					a.tasksScreen(c, p)
@@ -614,10 +624,32 @@ func (a *App) errorCardFor(c *ui.Context, p palette, msg string) {
 		if len(a.back) > 0 && ui.Button(c.Key("back"), "Back").Width(100).Clicked() {
 			a.Back()
 		}
-		if ui.Button(c.Key("retry"), "Retry").Width(100).Clicked() {
-			a.Retry()
-		}
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.Button(c.Key("retry"), "Retry").Width(100).Clicked() {
+				a.Retry()
+			}
+			a.copyStart(c, msg)
+		})
 	})
+}
+
+const boardStartHint = "`hand board start`"
+
+func (a *App) copyStart(c *ui.Context, msg string) {
+	if !strings.Contains(msg, boardStartHint) || strings.Contains(msg, "`hand board stop`") {
+		return
+	}
+	const key = "board:start"
+	label := "Copy command"
+	if a.copiedKey == key && !a.copiedAt.IsZero() && c.Now().Sub(a.copiedAt) < copyReceipt {
+		label = "Copied"
+	}
+	if ui.Button(c.Key(key), label).Width(140).Clicked() {
+		c.WriteClipboard("hand board start")
+		c.Announce("Copied")
+		a.copiedKey, a.copiedAt = key, c.Now()
+		c.After(copyReceipt)
+	}
 }
 
 func (a *App) openFeedback() bool {

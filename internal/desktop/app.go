@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -123,6 +124,7 @@ type App struct {
 	recalled     bool
 	kept         bool
 	statusRead   bool
+	statusBehind bool
 	tasksRead    bool
 	timelineRead bool
 
@@ -2193,6 +2195,7 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	if screen == BoardScreen && p.ScreenRead {
 		a.reads[readTasks] = readState{}
 	}
+	a.statusBehind = a.reads[readStatus].err != "" || a.statusBehind && !p.StatusRead
 	a.Stale = a.reads[readStatus].err
 	if a.Stale == "" {
 		a.Stale = a.reads[readScreen].err
@@ -2258,6 +2261,13 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	a.syncAttention()
 	a.armPoll()
+}
+
+func (a *App) pageErr() string {
+	if a.Loading {
+		return ""
+	}
+	return cmp.Or(a.Err, a.reads[readScreen].err, a.reads[readStatus].err)
 }
 
 func (a *App) failRead(i int, err error) {
@@ -2484,6 +2494,7 @@ func (a *App) apply(l loaded) {
 	defer a.syncAttention()
 	a.Err, a.errStatus, a.errScreen = l.Err, l.Err != "" && !l.StatusOK, l.Err != "" && l.StatusOK
 	a.auth = l.Auth
+	a.statusBehind = !l.StatusOK
 	a.TimelineErr = l.TimelineErr
 	a.Stale, a.reads = l.Err, [4]readState{}
 	for i := range a.reads {

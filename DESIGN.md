@@ -644,7 +644,7 @@ The signature interaction. Pressing a key on a blocked screen marks the item sen
 - **Keys:** a wrapping row with 6px gaps. Each key is a default button in mono, at least 2.6em wide, with the keycap edge, labelled from the screen's own options ("1 Yes", "2 No") or the fixed key set. Each key is its own form carrying the screen revision and digest, so a stale screen refuses the press.
 
 ### All clear
-With nothing open, Needs shows the passing icon in green, "All clear" in ink at 600, and in muted ink the time it was last cleared and a summary: "All clear since 12:41 · 1 running · 6 inbox".
+With nothing open, Needs shows the passing icon in green, "All clear" in ink at 600, and in muted ink the time it was last cleared and a summary: "All clear since 12:41 · 1 running · 6 inbox". The window never shows it from a status it cannot read: while the Board is stopped the last tickets and pages stay under the error card and the "Stale · retrying" note.
 
 ### Tasks
 Under a "Tasks" head with a search field, grouped by status (Active and Inbox, then a Finished group holding the five most recent finished tasks), each group with a muted label head and a count badge. The Finished count is every finished task, not the five shown.

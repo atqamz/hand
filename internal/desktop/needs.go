@@ -249,10 +249,7 @@ func (a *App) loadNeedAttempt(ref string) {
 }
 
 func (a *App) railReady() bool {
-	if a.Err != "" && !a.errScreen || !a.statusRead {
-		return false
-	}
-	return !a.recalled || len(a.visibleNeeds()) > 0
+	return a.statusRead && (!a.recalled && !a.statusBehind || len(a.visibleNeeds()) > 0)
 }
 
 func (a *App) railOnBoard() bool {
