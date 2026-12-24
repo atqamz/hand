@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,6 +80,7 @@ type usageEntry struct {
 	endedAt string
 	u       transcript.Usage
 	known   bool
+	unknown int
 }
 
 func usageID(kind string, id int64) string {
@@ -263,38 +265,47 @@ func groupedUsage(entries []usageEntry, key func(usageEntry) string) map[string]
 			g.u.CacheRead += e.u.CacheRead
 			g.u.Output += e.u.Output
 			g.known = true
+		} else {
+			g.unknown++
 		}
 		out[k] = g
 	}
 	return out
 }
 
+func usageGroupRows(d *toon.Doc, key string, names []string, groups map[string]usageEntry) {
+	header := usageGroupHeader(key)
+	missing := slices.ContainsFunc(names, func(name string) bool { return groups[name].unknown > 0 })
+	if missing {
+		header = append(header, "unknown runs")
+	}
+	rows := make([][]string, 0, len(names))
+	for _, name := range names {
+		g := groups[name]
+		n := usageNumbers(g)
+		row := []string{name, n[0], n[1], n[2], n[3], usageTotal(g)}
+		if missing {
+			row = append(row, strconv.Itoa(g.unknown))
+		}
+		rows = append(rows, row)
+	}
+	d.Rows("usage", header, rows)
+}
+
 func usageByRole(d *toon.Doc, entries []usageEntry) {
 	groups := groupedUsage(entries, func(e usageEntry) string { return e.role })
-	rows := [][]string{}
+	roles := []string{}
 	for _, role := range []string{"worker", "supervisor"} {
-		if g, ok := groups[role]; ok {
-			n := usageNumbers(g)
-			rows = append(rows, []string{role, n[0], n[1], n[2], n[3], usageTotal(g)})
+		if _, ok := groups[role]; ok {
+			roles = append(roles, role)
 		}
 	}
-	d.Rows("usage", usageGroupHeader("role"), rows)
+	usageGroupRows(d, "role", roles, groups)
 }
 
 func usageByModel(d *toon.Doc, entries []usageEntry) {
 	groups := groupedUsage(entries, func(e usageEntry) string { return e.model })
-	models := make([]string, 0, len(groups))
-	for m := range groups {
-		models = append(models, m)
-	}
-	slices.Sort(models)
-	rows := make([][]string, 0, len(models))
-	for _, m := range models {
-		g := groups[m]
-		n := usageNumbers(g)
-		rows = append(rows, []string{m, n[0], n[1], n[2], n[3], usageTotal(g)})
-	}
-	d.Rows("usage", usageGroupHeader("model"), rows)
+	usageGroupRows(d, "model", slices.Sorted(maps.Keys(groups)), groups)
 }
 
 func usageByTask(d *toon.Doc, entries []usageEntry) {
@@ -304,10 +315,9 @@ func usageByTask(d *toon.Doc, entries []usageEntry) {
 		}
 		return state.TaskRef(e.taskID)
 	})
-	rows := [][]string{}
-	if g, ok := groups["supervisor"]; ok {
-		n := usageNumbers(g)
-		rows = append(rows, []string{"supervisor", n[0], n[1], n[2], n[3], usageTotal(g)})
+	names := []string{}
+	if _, ok := groups["supervisor"]; ok {
+		names = append(names, "supervisor")
 	}
 	var tasks []int64
 	seen := map[int64]bool{}
@@ -319,38 +329,55 @@ func usageByTask(d *toon.Doc, entries []usageEntry) {
 	}
 	slices.Sort(tasks)
 	for _, id := range tasks {
-		g := groups[state.TaskRef(id)]
-		n := usageNumbers(g)
-		rows = append(rows, []string{state.TaskRef(id), n[0], n[1], n[2], n[3], usageTotal(g)})
+		names = append(names, state.TaskRef(id))
 	}
-	d.Rows("usage", usageGroupHeader("task"), rows)
+	usageGroupRows(d, "task", names, groups)
 }
 
 func usageTokens(u state.Usage) string {
 	return fmt.Sprintf("%s (input %s, cache write %s, cache read %s, output %s)",
 		tokens(u.Total()), tokens(u.Input), tokens(u.CacheWrite), tokens(u.CacheRead), tokens(u.Output))
 }
-func (r *runner) taskUsage(ctx context.Context, st *state.Store, taskID int64) (state.Usage, bool) {
+func (r *runner) taskUsage(ctx context.Context, st *state.Store, taskID int64) (state.Usage, bool, int) {
 	u, err := st.TaskUsage(ctx, taskID)
 	if err != nil {
-		return state.Usage{}, false
+		return state.Usage{}, false, 0
 	}
 	known := u.Known()
-	if live, err := st.LiveAttempts(ctx); err == nil {
-		for _, a := range live {
-			if a.TaskID != taskID {
-				continue
-			}
+	rows, err := st.Usages(ctx)
+	if err != nil {
+		return state.Usage{}, false, 0
+	}
+	stored := map[int64]bool{}
+	for _, row := range rows {
+		if row.Kind == state.UsageAttempt {
+			stored[row.ID] = true
+		}
+	}
+	attempts, err := st.AllAttempts(ctx)
+	if err != nil {
+		return state.Usage{}, false, 0
+	}
+	unknown := 0
+	for _, a := range attempts {
+		if a.TaskID != taskID {
+			continue
+		}
+		if a.Live() {
 			if lu := r.attemptUsage(ctx, a); lu.Known() {
 				u.Input += lu.Input
 				u.CacheWrite += lu.CacheWrite
 				u.CacheRead += lu.CacheRead
 				u.Output += lu.Output
 				known = true
+				continue
 			}
 		}
+		if !stored[a.ID] {
+			unknown++
+		}
 	}
-	return u, known
+	return u, known, unknown
 }
 
 func (r *runner) attemptUsage(ctx context.Context, a state.Attempt) transcript.Usage {

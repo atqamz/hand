@@ -229,8 +229,36 @@ func TestUsageShowsUnknownForEndedRunsWithoutNumbers(t *testing.T) {
 	if _, err := st.EndSupervisor(ctx, sup.ID, state.AttemptExited, "done"); err != nil {
 		t.Fatal(err)
 	}
+	counted, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "claude", Model: "opus", Argv: []string{"claude"}}, h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AttemptRunning(ctx, counted.ID, state.Terminal{ServerGeneration: "1", TerminalID: "t", PaneID: "p", PID: 3, StartMarker: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EndAttempt(ctx, counted.ID, state.AttemptExited, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.StoreUsage(ctx, state.Usage{Kind: state.UsageAttempt, ID: counted.ID, TaskID: task.ID, Model: "opus", Input: 100}); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
+	}
+	for by, want := range map[string][]string{
+		"role":  {"total,unknown runs}", "worker,100,0,0,0,100,1", "supervisor,unknown,unknown,unknown,unknown,unknown,1"},
+		"task":  {"total,unknown runs}", "t1,100,0,0,0,100,1", "supervisor,unknown,unknown,unknown,unknown,unknown,1"},
+		"model": {"total,unknown runs}", "auto,unknown,unknown,unknown,unknown,unknown,1", "opus,100,0,0,0,100,1"},
+	} {
+		out := h.ok("usage", "--by", by)
+		for _, part := range want {
+			if !strings.Contains(out, part) {
+				t.Fatalf("usage --by %s = %q, want %q", by, out, part)
+			}
+		}
+	}
+	if out := h.ok("task", "show", "t1"); field(out, "unknown runs") != "1" || !strings.HasPrefix(field(out, "usage"), "100 (input 100,") {
+		t.Fatalf("task show = %q, want 100 tokens and 1 unknown run", out)
 	}
 	out := h.ok("usage")
 	for _, want := range []string{
