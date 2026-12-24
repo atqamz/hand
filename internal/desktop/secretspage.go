@@ -99,6 +99,10 @@ func (a *App) holdSecretKeys(c *ui.Context) {
 	}
 }
 
+func (a *App) writingElsewhere() bool {
+	return a.typingIn != typingNowhere && a.typingIn != typingSecret
+}
+
 func (a *App) dropUnseenSecrets() {
 	for owner, v := range a.secretValues {
 		if !a.secretSeen[owner] {
@@ -107,13 +111,6 @@ func (a *App) dropUnseenSecrets() {
 			a.secretGen++
 		}
 	}
-}
-
-func (a *App) expireSecretFocus() {
-	if a.sec.focus == a.focusAged {
-		a.sec.focus = ""
-	}
-	a.focusAged = a.sec.focus
 }
 
 func (a *App) resetSecrets() {
@@ -269,7 +266,9 @@ func (a *App) runSecrets(change SecretChange) {
 					a.sec.failed = withEntry(a.sec.failed, key, skillsFriendly(err))
 					switch change.Verb {
 					case secretAdd, secretSet:
-						a.sec.focus = "value:" + key
+						if !a.writingElsewhere() {
+							a.sec.focus = "value:" + key
+						}
 					default:
 						a.sec.say = a.sec.failed[key]
 					}
@@ -381,7 +380,7 @@ func (a *App) saveSecretCard(ref string) {
 			var unread *AppliedUnread
 			if err != nil && !errors.As(err, &unread) {
 				a.cardErr = withEntry(a.cardErr, ref, skillsFriendly(err))
-				if a.secretSeen["card:"+ref] {
+				if a.secretSeen["card:"+ref] && !a.writingElsewhere() {
 					a.sec.focus = "value:card:" + ref
 				}
 				a.Reload()
@@ -449,6 +448,9 @@ func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, 
 					a.sec.focus = ""
 				}
 				submit, focused = in.Submitted(), in.Focused()
+				if focused {
+					a.typingIn, a.typingSecretAt = typingSecret, "value:"+owner
+				}
 			})
 		}
 		if problem != "" {
@@ -470,6 +472,9 @@ func (a *App) secretSave(c *ui.Context, k kit.Colors, key, owner, label string, 
 	if a.sec.focus == "save:"+owner {
 		el.Focus()
 		a.sec.focus = ""
+	}
+	if el.Focused() {
+		a.typingIn, a.typingSecretAt = typingSecret, "save:"+owner
 	}
 	return el.Clicked()
 }
@@ -584,6 +589,9 @@ func (a *App) secretInput(c *ui.Context, k kit.Colors, label, focus string, valu
 		if a.sec.focus == focus {
 			in.Focus()
 			a.sec.focus = ""
+		}
+		if in.Focused() {
+			a.typingIn = typingForm
 		}
 	})
 }

@@ -228,3 +228,5 @@ var (
 	SaveSecretCard = (*App).saveSecretCard
 	LoadSecrets    = (*App).loadSecrets
 )
+
+func NewSecretName(a *App) string { return a.sec.name }

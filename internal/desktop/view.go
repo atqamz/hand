@@ -79,7 +79,7 @@ func (a *App) View(c *ui.Context) {
 		a.setNarrow(w < kit.BoardWidth)
 	}
 	a.typingIn = typingNowhere
-	due := a.dueFocus()
+	due, dueSecret := a.dueFocus()
 	if a.Tab == "" && a.known() {
 		a.Tab = a.defaultTab()
 	}
@@ -131,6 +131,9 @@ func (a *App) View(c *ui.Context) {
 	for _, asked := range due {
 		*asked = false
 	}
+	if a.sec.focus == dueSecret {
+		a.sec.focus = ""
+	}
 	if a.narrow && a.sheetOpen {
 		a.sheet(c, k, p)
 	}
@@ -138,16 +141,15 @@ func (a *App) View(c *ui.Context) {
 	a.commandSheet(c, k, p)
 	a.toasts(c, k, p)
 	a.dropUnseenSecrets()
-	a.expireSecretFocus()
 }
 
-func (a *App) dueFocus() (due []*bool) {
+func (a *App) dueFocus() (due []*bool, secret string) {
 	for _, asked := range [...]*bool{&a.focusComposer, &a.focusNote, &a.focusSend, &a.doc.focusFind} {
 		if *asked {
 			due = append(due, asked)
 		}
 	}
-	return due
+	return due, a.sec.focus
 }
 
 const (
@@ -155,6 +157,8 @@ const (
 	typingNote
 	typingChat
 	typingSearch
+	typingSecret
+	typingForm
 )
 
 func (a *App) setNarrow(narrow bool) {
@@ -170,6 +174,8 @@ func (a *App) setNarrow(narrow bool) {
 		a.focusComposer, tab = true, tabChat
 	case typingSearch:
 		a.hold.typing, a.hold.keyed = true, a.now()
+	case typingSecret:
+		a.sec.focus, tab = a.typingSecretAt, tabNeeds
 	}
 	if narrow && a.Screen == BoardScreen {
 		a.pickTab(tab)

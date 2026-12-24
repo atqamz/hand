@@ -559,15 +559,15 @@ func TestScenesSecrets(t *testing.T) {
 			typeIn(tt, madeUpSecret)
 			mustText(t, tt, "Save value")
 			notShown(t, app, tt, madeUpSecret)
-			shot(t, tt, "217-secret-card-1100x760-"+theme(dark))
+			shot(t, tt, "219-secret-card-1100x760-"+theme(dark))
 
 			for _, size := range []struct {
 				name          string
 				width, height int
 				open          []string
 			}{
-				{"218-secrets-1100x760-", windowWidth, windowHeight, []string{"History of mail-token", "Output of u1", "Set value for deploy-key"}},
-				{"219-secrets-add-860x480-", desktop.MinWindowWidth, desktop.MinWindowHeight, []string{"Add secret"}},
+				{"220-secrets-1100x760-", windowWidth, windowHeight, []string{"History of mail-token", "Output of u1", "Set value for deploy-key"}},
+				{"221-secrets-add-860x480-", desktop.MinWindowWidth, desktop.MinWindowHeight, []string{"Add secret"}},
 			} {
 				app := newApp(t, secretsFixture(t))
 				tt := sized(t, app, size.width, size.height, dark)
