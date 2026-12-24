@@ -79,6 +79,10 @@ func TestEveryCommandNamesItsArgumentsOrTakesNone(t *testing.T) {
 	none := map[string]bool{}
 	for _, name := range []string{
 		"account",
+		"board start",
+		"board stop",
+		"wake list",
+		"watch stop",
 		"version",
 		"doctor",
 		"orient",
@@ -137,7 +141,8 @@ func TestEveryCommandNamesItsArgumentsOrTakesNone(t *testing.T) {
 		delete(none, name)
 	}
 	_, list, _ := strings.Cut(strings.TrimSpace(h.ok("-h")), "; commands: ")
-	for _, name := range strings.Split(list, ", ") {
+	inHandler := []string{"account default", "board start", "board stop", "wake cancel", "wake list", "watch stop"}
+	for _, name := range append(strings.Split(list, ", "), inHandler...) {
 		walk(name)
 	}
 	if len(none) != 0 {

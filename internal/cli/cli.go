@@ -92,6 +92,7 @@ type helpError struct{ text string }
 func (e helpError) Error() string { return e.text }
 
 var arguments = map[string]string{
+	"account default":    "[HARNESS ACCOUNT|HARNESS --clear]",
 	"attach":             "[supervisor|aN]",
 	"attempt clean":      "aN",
 	"attempt keys":       "aN KEY...",
