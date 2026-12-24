@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -30,12 +31,16 @@ type docState struct {
 	page     int
 	from     int
 	froms    []int
+	shown    []int
 	err      string
 	refused  bool
 	conflict bool
+	lost     string
+	wait     retryWait
 
 	doc    Doc
 	ok     bool
+	reread bool
 	window DocWindow
 	body   string
 	image  *ui.Bitmap
@@ -289,7 +294,7 @@ func (a *App) reloadDoc() {
 	if a.Screen != DocScreen {
 		return
 	}
-	a.doc.ok = false
+	a.doc.reread = a.doc.ok
 	a.rereadDocPictures()
 	a.loadDoc()
 }
@@ -304,6 +309,8 @@ func (a *App) loadDoc() {
 	a.docGen++
 	gen, model, fleet, post := a.docGen, a.Model, a.Fleet.ID, a.Post
 	req := a.doc
+	req.ok = req.ok && !req.reread
+	a.doc.reread = false
 	a.doc.err, a.doc.refused, a.doc.conflict = "", false, false
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.docCancel = cancel
@@ -317,8 +324,20 @@ func (a *App) loadDoc() {
 			}
 			return
 		}
+		a.docCancel = nil
 		st := &a.doc
+		st.lost = ""
 		if r.err != nil {
+			var answered *APIError
+			if st.ok && !errors.As(r.err, &answered) {
+				st.lost = friendly(r.err)
+				a.backOff(&st.wait)
+				if from := st.window.From; from > 0 && from != st.from {
+					st.from, st.froms = from, st.shown
+				}
+				return
+			}
+			st.ok = st.ok && !req.reread
 			a.releaseMedia()
 			st.err = friendly(r.err)
 			if api := docRefusal(r.err); api != nil {
@@ -330,7 +349,7 @@ func (a *App) loadDoc() {
 			}
 			return
 		}
-		st.doc, st.ok = r.doc, true
+		st.doc, st.ok, st.wait = r.doc, true, retryWait{}
 		st.window, st.body, st.image, st.row, st.table = r.window, r.body, r.image, r.row, r.table
 		st.open, st.missing = r.open, r.missing
 		st.srcLines = nil
@@ -351,6 +370,9 @@ func (a *App) loadDoc() {
 
 func (a *App) docWindowAt(from int, later bool) {
 	st := &a.doc
+	if st.from == st.window.From {
+		st.shown = slices.Clone(st.froms)
+	}
 	if later {
 		st.froms = append(st.froms, st.from)
 	} else if n := len(st.froms); n > 0 {

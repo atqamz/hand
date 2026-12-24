@@ -101,8 +101,8 @@ func (a *App) alertsBody(c *ui.Context, p palette) {
 	case a.al.old:
 		a.emptyCard(c, p, "This host is too old for Alerts", "Update hand on the host and restart its Board to see its alert receipts here.")
 		return
-	case !a.al.loaded && a.Err != "":
-		a.errorCardFor(c, p, a.Err)
+	case !a.al.loaded && a.pageErr() != "":
+		a.errorCardFor(c, p, a.pageErr())
 		return
 	case !a.al.loaded:
 		a.emptyCard(c, p, "Reading the alerts", "")

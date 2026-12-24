@@ -164,7 +164,9 @@ func TestAnUnreadStatusShowsNoStateWord(t *testing.T) {
 	tt := sized(t, app, windowWidth, windowHeight, false)
 	mustText(t, tt, "unknown")
 	for _, word := range []string{"blocked", "failing", "ready"} {
-		mustNotText(t, tt, word)
+		if countExact(tt, word) != 0 {
+			t.Errorf("the unread status shows the word %q in %q", word, tt.Texts())
+		}
 	}
 }
 

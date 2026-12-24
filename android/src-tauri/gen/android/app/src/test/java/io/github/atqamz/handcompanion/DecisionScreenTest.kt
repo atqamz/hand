@@ -51,6 +51,13 @@ private val answered =
     message = "d12 is already answered."
   )
 
+private val answeredApproval =
+  DecisionState(
+    detailOf("answered", "1. not yet", "phone (Pixel 8)").let {
+      it.copy(decision = it.decision.copy(pr = DecisionPr("https://github.com/acme/app/pull/7", "1a2b3c4", "green", "1")))
+    }
+  )
+
 private fun multiDetailOf(status: String = "open", answer: String = "", by: String = "") =
   detailOf(status, answer, by).let { it.copy(decision = it.decision.copy(multi = true)) }
 
@@ -146,6 +153,10 @@ class DecisionScreenTest {
   @Test fun answeredLight() = screen(false, answered)
 
   @Test fun answeredDark() = screen(true, answered)
+
+  @Test fun answeredApprovalLight() = screen(false, answeredApproval)
+
+  @Test fun answeredApprovalDark() = screen(true, answeredApproval)
 
   @Test fun multiLight() = screen(false, multiOpen)
 

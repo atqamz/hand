@@ -74,13 +74,25 @@ func (d Decision) ChosenKey() string {
 	return ""
 }
 
+func (d Decision) ApprovingOption() (Option, bool) { return d.option(d.PR.Approve) }
+
+func (d Decision) Approves() bool {
+	o, ok := d.ApprovingOption()
+	if !ok {
+		return false
+	}
+	first, _, _ := strings.Cut(d.Answer, "\n")
+	first = strings.TrimSpace(first)
+	return first == strings.TrimSpace(o.Value()) || first == strings.TrimSpace(strings.Split(d.Body(), "\n")[o.Line])
+}
+
 func (d Decision) ApprovalMiss() string {
-	if !d.PR.Set() || d.Status != DecisionAnswered || d.ChosenKey() == d.PR.Approve {
+	if !d.PR.Set() || d.Status != DecisionAnswered || d.Approves() {
 		return ""
 	}
-	would := fmt.Sprintf("an answer that starts %q", d.PR.Approve+". ")
-	if o, ok := d.option(d.PR.Approve); ok {
-		would = fmt.Sprintf("the answer %q", o.Value())
+	o, ok := d.ApprovingOption()
+	if !ok {
+		return fmt.Sprintf("this answer approves no merge: no answer would, because the question does not have exactly one option %s; ask the question again with each choice numbered once", d.PR.Approve)
 	}
-	return fmt.Sprintf("this answer approves no merge: %s would; ask the question again", would)
+	return fmt.Sprintf(`this answer approves no merge: the answer "%s" would; ask the question again`, o.Value())
 }

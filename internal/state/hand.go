@@ -134,13 +134,13 @@ func (s *Store) Undelivered(ctx context.Context, reportID int64) (bool, error) {
 	return n > 0, err
 }
 
-func (s *Store) UnansweredHand(ctx context.Context, attemptID int64) (time.Time, error) {
+func (s *Store) UnansweredMessage(ctx context.Context, attemptID int64) (time.Time, error) {
 	ref := AttemptRef(attemptID)
 	var at string
 	err := s.db.QueryRowContext(ctx, `SELECT at FROM event h WHERE `+ofAttempt+` AND kind = 'attempt.sent' AND detail LIKE ? AND NOT EXISTS (
 		SELECT 1 FROM event e WHERE e.task_id = h.task_id AND e.seq > h.seq AND e.detail LIKE ?
 		AND e.kind IN ('attempt.quiet', 'attempt.idle', 'attempt.limited', 'attempt.blocked', 'attempt.sent', 'attempt.keys'))
-		ORDER BY seq DESC LIMIT 1`, attemptID, ref+": r%", ref+": %").Scan(&at)
+		ORDER BY seq DESC LIMIT 1`, attemptID, ref+": %", ref+": %").Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, nil
 	}

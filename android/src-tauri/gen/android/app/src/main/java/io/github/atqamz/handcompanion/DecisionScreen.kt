@@ -134,7 +134,7 @@ private fun Answered(detail: DecisionDetail) {
   val info = detail.decision
   val by = if (info.answeredBy.isEmpty()) "" else " by ${info.answeredBy}"
   Meta(if (info.status == "withdrawn") "Withdrawn by the supervisor" else "Answered$by")
-  val note = answerNote(detail.options, info.answer)
+  val note = answerNote(detail.options, info.answer, info.pr != null)
   if (note.isNotEmpty()) {
     Text(
       note,
@@ -170,7 +170,7 @@ fun ChoiceForm(
           state.message?.let { Problem(it) }
           Options(
             detail.options,
-            chosenKeys(detail.options, detail.decision.answer, multi).toSet(),
+            chosenKeys(detail.options, detail.decision.answer, multi, detail.decision.pr != null).toSet(),
             multi,
             true,
             onPick,
