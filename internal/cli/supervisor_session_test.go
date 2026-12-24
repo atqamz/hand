@@ -34,7 +34,6 @@ func TestOpencodeSupervisorPromptIsSubmitted(t *testing.T) {
 
 func TestOpencodeEnterIsRetriedWhileItsScreenLoads(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
-	setWait(t, cli.PrefillWait, 30*time.Second)
 	opencodeSupervisor(t, h, rt, func(n int32) {
 		if n == 2 {
 			rt.set(func(rt *fakeRuntime) { rt.status = "working" })
@@ -239,6 +238,7 @@ func TestAnAgyStartWithoutATrustScreenDoesNotWait(t *testing.T) {
 }
 
 func TestOpencodeSupervisorThatNeverSubmitsRecordsABlockedNote(t *testing.T) {
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	h, rt := newSupervisorFixture(t)
 	opencodeSupervisor(t, h, rt, func(int32) {})
 	rt.set(func(rt *fakeRuntime) { rt.screen = "" })

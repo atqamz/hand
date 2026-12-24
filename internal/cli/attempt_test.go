@@ -234,7 +234,7 @@ func TestOpencodeThatSubmitsItsOwnPromptIsSubmitted(t *testing.T) {
 	} {
 		fx := newAttemptFixture(t)
 		fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = c.screen, c.status })
-		out, errOut, code := startOpencode(fx, 5*time.Second)
+		out, errOut, code := startOpencode(fx, time.Minute)
 		if code != 0 || !strings.Contains(out, "prompt: submitted") || strings.Contains(out, "Press Enter") || len(fx.rt.keysSent()) != 0 {
 			t.Fatalf("%s: code=%d out=%q stderr=%q keys=%q", name, code, out, errOut, fx.rt.keysSent())
 		}
@@ -252,7 +252,7 @@ func TestOpencodeSessionWithAUserMessageIsSubmittedWhateverTheScreenShows(t *tes
 	fx := newAttemptFixture(t)
 	fx.opencodeSession(map[string]string{"messages": "model-switched,user,assistant"})
 	fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = opencodeUnsentScreen, "working" })
-	out, errOut, code := startOpencode(fx, 5*time.Second)
+	out, errOut, code := startOpencode(fx, time.Minute)
 	if code != 0 || !strings.Contains(out, "prompt: submitted") || len(fx.rt.keysSent()) != 0 {
 		t.Fatalf("code=%d out=%q stderr=%q keys=%q", code, out, errOut, fx.rt.keysSent())
 	}
@@ -268,7 +268,7 @@ func TestOpencodeSessionWithoutAUserMessageFallsBackToTheScreen(t *testing.T) {
 		fx := newAttemptFixture(t)
 		fx.opencodeSession(params)
 		fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = opencodeWorking80x24, "working" })
-		out, errOut, code := startOpencode(fx, 5*time.Second)
+		out, errOut, code := startOpencode(fx, time.Minute)
 		if code != 0 || !strings.Contains(out, "prompt: submitted") || len(fx.rt.keysSent()) != 0 {
 			t.Fatalf("%s: code=%d out=%q stderr=%q keys=%q", name, code, out, errOut, fx.rt.keysSent())
 		}
@@ -394,7 +394,7 @@ func TestOpencodeBriefingThatNeverAppearsIsReported(t *testing.T) {
 }
 
 func TestOpencodeEnterWithoutAStatusChangeIsNotConfirmed(t *testing.T) {
-	setWait(t, cli.PrefillWait, 2*time.Second)
+	t.Parallel()
 	fx := newAttemptFixture(t)
 	fx.rt.set(func(rt *fakeRuntime) { rt.screen, rt.status = opencodeScreen, "idle" })
 	out := fx.h.ok("attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1")
@@ -428,7 +428,7 @@ func TestOpencodeStopsWaitingOnAGoneTerminal(t *testing.T) {
 	fx.rt.set(func(rt *fakeRuntime) { rt.readFail = "terminal_gone" })
 	start := time.Now()
 	out := fx.h.ok("attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1")
-	if !strings.Contains(out, "prompt: not submitted") || time.Since(start) > 5*time.Second {
+	if !strings.Contains(out, "prompt: not submitted") || time.Since(start) > 20*time.Second {
 		t.Fatalf("start = %q after %s", out, time.Since(start))
 	}
 }

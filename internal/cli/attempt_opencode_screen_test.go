@@ -172,7 +172,10 @@ const (
 func startOpencodeOnScreen(t *testing.T, screen, status string, args ...string) (*attemptFixture, string) {
 	t.Helper()
 	prefill, screenWait, confirm := *cli.PrefillWait, *cli.ScreenWait, *cli.SubmitConfirm
-	*cli.PrefillWait, *cli.ScreenWait, *cli.SubmitConfirm = 500*time.Millisecond, 300*time.Millisecond, 300*time.Millisecond
+	if status == "working" {
+		*cli.PrefillWait = 500 * time.Millisecond
+	}
+	*cli.ScreenWait, *cli.SubmitConfirm = 300*time.Millisecond, 300*time.Millisecond
 	t.Cleanup(func() { *cli.PrefillWait, *cli.ScreenWait, *cli.SubmitConfirm = prefill, screenWait, confirm })
 	fx := newAttemptFixture(t)
 	installOpencode(t, fx.h, fx.rt, nil)
