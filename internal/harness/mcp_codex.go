@@ -60,6 +60,7 @@ func codexServers(file string, source bool) ([]string, error) {
 		return nil, err
 	}
 	skip := map[string]string{}
+	wrapped := map[string]bool{}
 	if source {
 		services, err := mcpServices(doc)
 		if err != nil {
@@ -68,6 +69,13 @@ func codexServers(file string, source bool) ([]string, error) {
 		for _, svc := range services {
 			skip[svc.Name] = svc.Path
 		}
+		secrets, err := mcpSecretServers(doc, services)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range secrets {
+			wrapped[s.Name] = true
+		}
 	}
 	servers, _ := doc["mcpServers"].(map[string]any)
 	set := MCPName(strings.TrimSuffix(filepath.Base(file), ".json"), "set")
@@ -75,8 +83,11 @@ func codexServers(file string, source bool) ([]string, error) {
 	for i, name := range sortedKeys(servers) {
 		entry := servers[name]
 		path, shared := skip[name]
-		if shared {
+		switch {
+		case shared:
 			entry = map[string]any{"url": "http://127.0.0.1:1" + path}
+		case wrapped[name]:
+			entry = map[string]any{"command": "hand"}
 		}
 		pairs, err := codexServer(set, name, fmt.Sprintf("#%d", i+1), entry)
 		if err != nil {

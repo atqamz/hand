@@ -302,7 +302,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 			}
 		}
 		if mcp != "" {
-			path, done, err := r.mcpGenerate(ctx, st, mcp)
+			path, done, err := r.mcpGenerate(ctx, st, mcp, taskID)
 			defer done()
 			if err != nil {
 				return err

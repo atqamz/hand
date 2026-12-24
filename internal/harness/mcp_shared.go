@@ -39,6 +39,7 @@ type MCPService struct {
 type MCPFile struct {
 	Raw      map[string]json.RawMessage
 	Services []MCPService
+	Secrets  []MCPSecretServer
 	Hand     bool
 }
 
@@ -84,25 +85,40 @@ func ReadMCPFile(path string) (MCPFile, error) {
 	if err != nil {
 		return MCPFile{}, fmt.Errorf("%w: mcp set cannot be read", state.ErrInvalid)
 	}
+	unread := fmt.Errorf("%w: mcp set holds a secret reference and is larger than 1 MiB or is not a JSON object Hand can read", state.ErrInvalid)
 	if len(data) > mcpSetLimit {
 		if hasTopLevelKey(io.MultiReader(bytes.NewReader(data), f), "hand") {
 			return MCPFile{}, fmt.Errorf("%w: mcp set with a hand key is larger than 1 MiB", state.ErrInvalid)
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil || mcpStreamHoldsRef(f) {
+			return MCPFile{}, unread
 		}
 		return MCPFile{}, nil
 	}
 	var raw map[string]json.RawMessage
 	if json.Unmarshal(data, &raw) != nil {
+		if mcpRawHoldsRef(data) {
+			return MCPFile{}, unread
+		}
 		return MCPFile{}, nil
 	}
-	if _, hand := raw["hand"]; !hand {
-		return MCPFile{Raw: raw}, nil
-	}
+	_, hand := raw["hand"]
 	var doc map[string]any
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return MCPFile{}, fmt.Errorf("%w: hand: the set holds a value Hand cannot read", state.ErrInvalid)
+		if hand {
+			return MCPFile{}, fmt.Errorf("%w: hand: the set holds a value Hand cannot read", state.ErrInvalid)
+		}
+		if mcpRawHoldsRef(data) {
+			return MCPFile{}, unread
+		}
+		return MCPFile{Raw: raw}, nil
 	}
 	services, err := mcpServices(doc)
-	return MCPFile{Raw: raw, Services: services, Hand: true}, err
+	if err != nil {
+		return MCPFile{}, err
+	}
+	secrets, err := mcpSecretServers(doc, services)
+	return MCPFile{Raw: raw, Services: services, Secrets: secrets, Hand: hand}, err
 }
 
 func hasTopLevelKey(r io.Reader, key string) bool {
@@ -249,7 +265,7 @@ func mcpStrings(v any) ([]string, error) {
 	return out, nil
 }
 
-func MCPGenerate(f MCPFile, urls map[string]string) ([]byte, error) {
+func MCPGenerate(f MCPFile, urls map[string]string, commands map[string][]string) ([]byte, error) {
 	out := make(map[string]json.RawMessage, len(f.Raw))
 	for k, v := range f.Raw {
 		if k != "hand" {
@@ -262,6 +278,13 @@ func MCPGenerate(f MCPFile, urls map[string]string) ([]byte, error) {
 	}
 	for name, url := range urls {
 		b, _ := json.Marshal(map[string]string{"type": "http", "url": url})
+		servers[name] = b
+	}
+	for name, argv := range commands {
+		b, _ := json.Marshal(struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		}{argv[0], argv[1:]})
 		servers[name] = b
 	}
 	out["mcpServers"], _ = json.Marshal(servers)

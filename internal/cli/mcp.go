@@ -183,6 +183,11 @@ func cmdMCPCheck(r *runner, args []string) error {
 			rows = append(rows, []string{s.Name, f, "looks like a literal secret"})
 		}
 	}
+	missing, err := mcpCheckSecrets(r, sets)
+	if err != nil {
+		return err
+	}
+	rows = append(rows, missing...)
 	var d toon.Doc
 	d.Field("checked", fmt.Sprint(len(sets)))
 	d.Rows("findings", []string{"set", "path", "problem"}, rows)

@@ -25,6 +25,7 @@ import (
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/retention"
+	"github.com/atqamz/hand/internal/secret"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
@@ -134,6 +135,10 @@ func cmdMCPServe(r *runner, args []string) error {
 		return fmt.Errorf("%w: the set declares no shared server %s", state.ErrConflict, mcpShown(name))
 	}
 	svc := f.Services[i]
+	var srv *harness.MCPSecretServer
+	if j := slices.IndexFunc(f.Secrets, func(s harness.MCPSecretServer) bool { return s.Name == name }); j >= 0 {
+		srv = &f.Secrets[j]
+	}
 	if err := fsx.MkdirBelow(r.home, filepath.Join(r.home, "mcp-run", "gen"), 0o700); err != nil {
 		return err
 	}
@@ -192,7 +197,15 @@ func cmdMCPServe(r *runner, args []string) error {
 	if err := writeFile(mcpRunFile(r.home, name, "port"), strconv.Itoa(port)+"\n"); err != nil {
 		return err
 	}
-	if err := writeFile(mcpRunFile(r.home, name, "hash"), svc.Hash()+"\n"); err != nil {
+	hash := svc.Hash()
+	var v *vault
+	if srv != nil {
+		hash = ""
+		if v, err = r.vaultOn(r.ctx(), st); err != nil {
+			return err
+		}
+	}
+	if err := writeFile(mcpRunFile(r.home, name, "hash"), hash+"\n"); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancelCause(sig)
@@ -216,6 +229,9 @@ func cmdMCPServe(r *runner, args []string) error {
 			<-counted
 		}()
 	}
+	if srv != nil {
+		go r.mcpWatchSecrets(ctx, cancel, st, srv.Secrets)
+	}
 	backoff, alerted := time.Duration(0), harness.MCPFlapping(harness.MCPRestarts(r.home, name, r.env.Now()), r.env.Now())
 	for ctx.Err() == nil {
 		if svc.Port == 0 && !mcpFree(port) {
@@ -234,8 +250,32 @@ func cmdMCPServe(r *runner, args []string) error {
 		proc.DieWithParent(cmd)
 		cmd.Env = withEnv(os.Environ(), svc.Env...)
 		cmd.Stdout, cmd.Stderr = logFile, logFile
+		var masker *secret.Masker
+		if srv != nil {
+			u, env, values, err := r.mcpStart(context.WithoutCancel(ctx), v, *srv, state.SecretUse{Who: "shared"})
+			if err == nil {
+				hash, err = mcpSecretHash(context.WithoutCancel(ctx), st, svc, u)
+			}
+			if err == nil {
+				err = writeFile(mcpRunFile(r.home, name, "hash"), hash+"\n")
+			}
+			if err != nil {
+				logf("%v", err)
+				note("service_stopped", shown+" secret")
+				return err
+			}
+			masker = secret.NewStreamMasker(logFile, values)
+			cmd.Path, cmd.Err = findProgram(exe, u.Folder, u.SearchPath), nil
+			cmd.Env, cmd.Dir, cmd.WaitDelay = env, u.Folder, secretWaitDelay
+			cmd.Stdout, cmd.Stderr = masker, masker
+		}
 		began := time.Now()
 		runErr := runOnThread(cmd)
+		if masker != nil {
+			if err := masker.Flush(); err != nil {
+				logf("cannot write the log: %v", err)
+			}
+		}
 		if ctx.Err() != nil {
 			break
 		}
@@ -263,8 +303,11 @@ func cmdMCPServe(r *runner, args []string) error {
 		}
 	}
 	why := "signal"
-	if errors.Is(context.Cause(ctx), errMCPIdle) {
+	switch {
+	case errors.Is(context.Cause(ctx), errMCPIdle):
 		why = "idle"
+	case errors.Is(context.Cause(ctx), errMCPSecret):
+		why = "secret"
 	}
 	if why == "signal" {
 		if _, err := lock.WriteAt([]byte(strconv.FormatInt(time.Now().UnixNano(), 10)), 0); err != nil {
@@ -352,7 +395,7 @@ func mcpUnusedGenerated(ctx context.Context, st *state.Store, home string) ([]re
 	return out, nil
 }
 
-func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (string, func(), error) {
+func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string, task int64) (string, func(), error) {
 	var used []*os.File
 	done := func() {
 		for _, use := range used {
@@ -363,13 +406,17 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 	if err != nil {
 		return "", done, err
 	}
-	if !f.Hand {
+	if !f.Hand && len(f.Secrets) == 0 {
 		return set, done, nil
 	}
 	if runtime.GOOS == "windows" && len(f.Services) > 0 {
 		return "", done, fmt.Errorf("%w: hand.shared is not supported on Windows", state.ErrInvalid)
 	}
 	if err := fsx.MkdirBelow(r.home, filepath.Join(r.home, "mcp-run", "gen"), 0o700); err != nil {
+		return "", done, err
+	}
+	hashes, err := r.mcpConsent(ctx, st, f.Secrets, task)
+	if err != nil {
 		return "", done, err
 	}
 	urls := make(map[string]string, len(f.Services))
@@ -382,7 +429,7 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 		if err := flock.Share(use); err != nil {
 			return "", done, err
 		}
-		port, err := r.ensureService(ctx, st, set, svc)
+		port, err := r.ensureService(ctx, st, set, svc, cmp.Or(hashes[svc.Name], svc.Hash()))
 		if err != nil {
 			return "", done, err
 		}
@@ -397,7 +444,18 @@ func (r *runner) mcpGenerate(ctx context.Context, st *state.Store, set string) (
 			return "", done, mcpStopped(mcpShown(svc.Name))
 		}
 	}
-	content, err := harness.MCPGenerate(f, urls)
+	commands := map[string][]string{}
+	for _, srv := range f.Secrets {
+		if srv.Shared != nil {
+			continue
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return "", done, err
+		}
+		commands[srv.Name] = []string{exe, "--home", r.home, "mcp", "_run", "--root", r.root, "--file", set, srv.Name}
+	}
+	content, err := harness.MCPGenerate(f, urls, commands)
 	if err != nil {
 		return "", done, err
 	}
@@ -420,9 +478,9 @@ func (r *runner) mcpURL(svc harness.MCPService, port int) string {
 	return svc.URL(port)
 }
 
-func (r *runner) ensureService(ctx context.Context, st *state.Store, set string, svc harness.MCPService) (int, error) {
+func (r *runner) ensureService(ctx context.Context, st *state.Store, set string, svc harness.MCPService, want string) (int, error) {
 	for try := 0; ; try++ {
-		port, gone, err := r.ensureOnce(ctx, st, set, svc)
+		port, gone, err := r.ensureOnce(ctx, st, set, svc, want)
 		if gone && try == 0 {
 			continue
 		}
@@ -449,7 +507,7 @@ func (r *runner) mcpScrub(svc harness.MCPService, err error) error {
 	return mcpShownError{err, strings.ReplaceAll(text, svc.Name, shown)}
 }
 
-func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, svc harness.MCPService) (int, bool, error) {
+func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, svc harness.MCPService, want string) (int, bool, error) {
 	shown := mcpShown(svc.Name)
 	if err := fsx.MkdirBelow(r.home, filepath.Join(r.home, "mcp-run", "gen"), 0o700); err != nil {
 		return 0, false, err
@@ -460,7 +518,7 @@ func (r *runner) ensureOnce(ctx context.Context, st *state.Store, set string, sv
 		return 0, false, err
 	}
 	if held {
-		if b, _ := os.ReadFile(mcpRunFile(r.home, svc.Name, "hash")); strings.TrimSpace(string(b)) != "" && strings.TrimSpace(string(b)) != svc.Hash() {
+		if b, _ := os.ReadFile(mcpRunFile(r.home, svc.Name, "hash")); strings.TrimSpace(string(b)) != "" && strings.TrimSpace(string(b)) != want {
 			n, err := harness.MCPUsers(ctx, st, mcpReadPort(r.home, svc.Name))
 			if err != nil {
 				return 0, false, err

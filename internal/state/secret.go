@@ -36,8 +36,9 @@ const (
 )
 
 const (
-	UseRun = "run"
-	UseAsk = "ask"
+	UseRun    = "run"
+	UseAsk    = "ask"
+	UseServer = "server"
 )
 
 const (
@@ -46,6 +47,7 @@ const (
 	GrantAlways = SecretAlways
 	GrantNotNow = "not-now"
 	GrantNever  = SecretNever
+	GrantAllow  = "allow"
 )
 
 type SecretChoice struct{ Key, Grant, Label string }
@@ -58,8 +60,18 @@ var SecretChoices = []SecretChoice{
 	{"5", GrantNever, "Never for this secret"},
 }
 
+var ServerChoices = []SecretChoice{
+	{"1", GrantAllow, "Allow this server"},
+	{"2", GrantNotNow, "Not now"},
+	{"3", GrantNever, "Never for this secret"},
+}
+
 func OfferedChoices(u SecretUse) []SecretChoice {
-	return slices.DeleteFunc(slices.Clone(SecretChoices), func(c SecretChoice) bool {
+	choices := SecretChoices
+	if u.Kind == UseServer {
+		choices = ServerChoices
+	}
+	return slices.DeleteFunc(slices.Clone(choices), func(c SecretChoice) bool {
 		return (c.Grant == GrantAlways || c.Grant == GrantNever) && len(u.Checked.Asked) != 1
 	})
 }
@@ -67,7 +79,7 @@ func OfferedChoices(u SecretUse) []SecretChoice {
 func ChosenGrant(u SecretUse, answer string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(answer), "\n")
 	line = strings.TrimSpace(line)
-	if u.Kind != UseRun {
+	if u.Kind == UseAsk {
 		return GrantNotNow
 	}
 	for _, c := range OfferedChoices(u) {
@@ -88,6 +100,7 @@ type SecretChecked struct {
 	Files  []secret.File `json:"files,omitempty"`
 	Values []string      `json:"values,omitempty"`
 	Asked  []string      `json:"asked,omitempty"`
+	Entry  string        `json:"entry,omitempty"`
 }
 
 func SecretUseRef(id int64) string { return "u" + strconv.FormatInt(id, 10) }
@@ -556,7 +569,7 @@ func (s *Store) AnswerSecret(ctx context.Context, id int64, answer, by, grant st
 			return cmpErr(err, fmt.Errorf("%w: decision %s is not a waiting secret card", ErrConflict, DecisionRef(id)))
 		}
 		u := uses[0]
-		if grant != GrantNotNow && (u.Kind != UseRun || !slices.ContainsFunc(OfferedChoices(u), func(c SecretChoice) bool { return c.Grant == grant })) {
+		if grant != GrantNotNow && (u.Kind == UseAsk || !slices.ContainsFunc(OfferedChoices(u), func(c SecretChoice) bool { return c.Grant == grant })) {
 			return fmt.Errorf("%w: decision %s does not offer %q", ErrInvalid, DecisionRef(id), grant)
 		}
 		if grant == GrantAlways || grant == GrantNever {
@@ -565,8 +578,11 @@ func (s *Store) AnswerSecret(ctx context.Context, id int64, answer, by, grant st
 			}
 		}
 		u.State, u.Reason, u.EndedAt = UseWaiting, "", ""
-		if grant == GrantNever || grant == GrantNotNow {
+		switch grant {
+		case GrantNever, GrantNotNow:
 			u.State, u.Reason, u.EndedAt = UseRefused, grant, now
+		case GrantAllow:
+			u.State, u.EndedAt = UseFinished, now
 		}
 		if _, err := tx.Exec(`UPDATE secret_use SET state = ?, reason = ?, answer = ?, answered_at = ?, ended_at = ? WHERE id = ?`, u.State, u.Reason, grant, now, u.EndedAt, u.ID); err != nil {
 			return err

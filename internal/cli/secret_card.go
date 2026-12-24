@@ -130,17 +130,6 @@ func secretRunCard(program string) func(state.SecretUse) string {
 		for _, a := range u.Command[1:] {
 			command = append(command, visibleWord(a))
 		}
-		var checked []string
-		for _, f := range u.Checked.Files {
-			note := ""
-			switch f.By {
-			case secret.ByPath:
-				note = " (by its path only)"
-			case secret.Unchecked:
-				note = " (not a plain file, not checked)"
-			}
-			checked = append(checked, visibleWord(f.Path)+note)
-		}
 		it := "it"
 		if len(given) > 1 && len(u.Checked.Asked) == 1 {
 			it = u.Checked.Asked[0]
@@ -164,11 +153,26 @@ func secretRunCard(program string) func(state.SecretUse) string {
 			{label, strings.Join(given, "; ")},
 			{"Runs", strings.Join(command, " ")},
 			{"Folder", visible(u.Folder)},
-			{"Checked", strings.Join(checked, ", ") + ". Files the program opens itself are not checked."},
+			{"Checked", checkedFiles(u.Checked.Files) + ". Files the program opens itself are not checked."},
 			{"Worker says", `"` + visible(u.Purpose) + `"`},
 			{"Use", state.SecretUseRef(u.ID)},
 		}, options...)
 	}
+}
+
+func checkedFiles(files []secret.File) string {
+	var out []string
+	for _, f := range files {
+		note := ""
+		switch f.By {
+		case secret.ByPath:
+			note = " (by its path only)"
+		case secret.Unchecked:
+			note = " (not a plain file, not checked)"
+		}
+		out = append(out, visibleWord(f.Path)+note)
+	}
+	return strings.Join(out, ", ")
 }
 
 func secretAskCard(u state.SecretUse) string {
