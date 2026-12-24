@@ -33,6 +33,8 @@ func (r *Reader) codex(s *session, id string) error {
 }
 
 func (r *Reader) codexFiles(id string) ([]string, error) {
+	r.codexMu.Lock()
+	defer r.codexMu.Unlock()
 	paths, err := filepath.Glob(filepath.Join(r.Paths.Codex, "sessions", "*", "*", "*", "rollout-*.jsonl"))
 	if err != nil {
 		return nil, err

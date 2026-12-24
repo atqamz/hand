@@ -5,22 +5,21 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 private const val FLEET = "f000000000007"
@@ -41,6 +40,8 @@ private class FakeClip(
   override val height: Int = 720
 ) : VideoPlayer {
   override var position = 0
+  override var loading = false
+  override var broke: IOException? = null
   var released = false
   var running = false
   val shown = mutableListOf<Boolean>()
@@ -78,8 +79,9 @@ private class FakeVideos : VideoOpener {
 
   override fun open(fleet: String, route: String, size: Long, events: AudioEvents): VideoPlayer {
     asked += "$fleet $route $size"
+    val held = gate
     entered?.countDown()
-    gate?.await(5, TimeUnit.SECONDS)
+    held?.await(5, TimeUnit.SECONDS)
     failure?.let { throw it }
     this.events = events
     return FakeClip().also { clips += it }
@@ -88,9 +90,7 @@ private class FakeVideos : VideoOpener {
 
 @OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class)
 class DocVideoTest {
-  @Before fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
-
-  @After fun reset() = Dispatchers.resetMain()
+  @get:Rule val main = MainRule()
 
   private val videos = FakeVideos()
   private val unused = FileSource { _, _ -> throw AssertionError("a video is never fetched whole") }
@@ -144,6 +144,23 @@ class DocVideoTest {
     model.load()
     assertNull(model.state.value.problem)
     assertEquals(DocBody.Video, docBody(model.state.value))
+  }
+
+  @Test
+  fun aVideoThatCannotBeFetchedNamesItsCauseOnTheFirstAndALaterOpen() = runBlocking {
+    videos.failure = FileFailed(BoardError.Unreachable)
+    val model = model()
+    model.load()
+    assertEquals("The Board could not be reached. Check the host, then Retry.", model.state.value.problem)
+    videos.failure = null
+    model.load()
+    model.release()
+    videos.failure = FileFailed(BoardError.NotFound(null))
+    model.start()
+    assertEquals(
+      "The video could not be played. There is no file at this path now. Go back, or press Retry later.",
+      model.state.value.audio!!.error
+    )
   }
 
   @Test
@@ -207,6 +224,133 @@ class DocVideoTest {
     model.start()
     assertNull(model.state.value.audio!!.error)
     assertTrue(model.state.value.audio!!.playing)
+  }
+
+  @Test
+  fun theReaderFetchesAheadOfThePlayerAndNoFurther() {
+    val asked = CopyOnWriteArrayList<Long>()
+    val first = CountDownLatch(5)
+    val next = CountDownLatch(6)
+    val reader =
+      RangedReader(STREAM_BLOCK * 40L) { from, to ->
+        asked += from / STREAM_BLOCK
+        first.countDown()
+        next.countDown()
+        ByteArray((to - from + 1).toInt())
+      }
+    reader.read(0, ByteArray(10), 0, 10)
+    assertTrue("only $asked was asked", first.await(5, TimeUnit.SECONDS))
+    assertEquals(listOf(0L, 1L, 2L, 3L, 4L), asked.sorted())
+    reader.read(STREAM_BLOCK.toLong(), ByteArray(10), 0, 10)
+    assertTrue("only $asked was asked", next.await(5, TimeUnit.SECONDS))
+    assertEquals(listOf(0L, 1L, 2L, 3L, 4L, 5L), asked.sorted())
+    for (block in 2L until 40L) reader.read(block * STREAM_BLOCK, ByteArray(10), 0, 10)
+    assertTrue("the reader holds more than it needs", (field(reader, "blocks") as Map<*, *>).size <= 10)
+    reader.close()
+    assertBlockDropped(reader)
+  }
+
+  @Test
+  fun aSlowStretchAndAReopenShowAsLoadingAndASecondPressOpensNothing() = runBlocking {
+    val model = model()
+    model.load()
+    model.start()
+    videos.clips[0].loading = true
+    model.tick()
+    assertTrue(model.state.value.audio!!.loading)
+    videos.clips[0].loading = false
+    model.tick()
+    assertFalse(model.state.value.audio!!.loading)
+    model.release()
+    videos.entered = CountDownLatch(1)
+    videos.gate = CountDownLatch(1)
+    val first = GlobalScope.launch(Dispatchers.IO) { model.start() }
+    assertTrue(videos.entered!!.await(5, TimeUnit.SECONDS))
+    assertTrue(model.state.value.audio!!.loading)
+    val second = GlobalScope.launch(Dispatchers.IO) { model.start() }
+    videos.gate!!.countDown()
+    first.join()
+    second.join()
+    assertEquals(2, videos.clips.size)
+    assertFalse(model.state.value.audio!!.loading)
+    assertTrue(model.state.value.audio!!.playing)
+  }
+
+  @Test
+  fun aLostConnectionSaysSoKeepsThePlaceAndOffersRetry() = runBlocking {
+    val cause = "The Board could not be reached. Check the host, then press Retry."
+    for (end in listOf<AudioEvents.() -> Unit>({ failed() }, { ended() })) {
+      videos.clips.clear()
+      videos.failure = null
+      val model = model()
+      model.load()
+      model.start()
+      videos.clips[0].position = 41_000
+      model.tick()
+      videos.clips[0].broke = FileFailed(BoardError.Unreachable)
+      videos.events!!.end()
+      var audio = model.state.value.audio!!
+      assertEquals("The video stopped. $cause", audio.error)
+      assertTrue(audio.retry)
+      assertFalse(audio.playing)
+      assertEquals(41_000, audio.position)
+      videos.failure = FileFailed(BoardError.Unreachable)
+      model.start()
+      audio = model.state.value.audio!!
+      assertEquals("The video could not be played. $cause", audio.error)
+      assertTrue(audio.retry)
+      videos.failure = null
+      model.start()
+      audio = model.state.value.audio!!
+      assertNull(audio.error)
+      assertFalse(audio.retry)
+      assertEquals(listOf(41_000), videos.clips[1].seeks)
+    }
+  }
+
+  @Test
+  fun readingThePageAgainKeepsThePlaceAlsoAfterAReadThatFailed() = runBlocking {
+    val model = model()
+    model.load()
+    model.start()
+    videos.clips[0].position = 41_000
+    model.release()
+    model.load()
+    assertEquals(41_000, model.state.value.audio!!.position)
+    videos.failure = FileFailed(BoardError.Unreachable)
+    model.load()
+    videos.failure = null
+    model.load()
+    assertEquals(41_000, model.state.value.audio!!.position)
+  }
+
+  @Test
+  fun playStillOpensAfterThePageCouldNotBeReadAgainAndWaitsWhileItIsRead() = runBlocking {
+    val board = ClipBoard { clip("video", 40_000_000, "clip one.mp4") }
+    val model = DocModel(FLEET, "reports/clip one.mp4", board, files = unused, videoOpener = videos)
+    model.load()
+    model.release()
+    board.answer = { throw BoardError.Unreachable }
+    model.load()
+    model.start()
+    assertEquals(2, videos.clips.size)
+    assertTrue(videos.clips[1].running)
+    val entered = CountDownLatch(1)
+    val gate = CountDownLatch(1)
+    board.answer = {
+      entered.countDown()
+      gate.await(5, TimeUnit.SECONDS)
+      clip("video", 40_000_000, "clip one.mp4")
+    }
+    val reading = GlobalScope.launch(Dispatchers.IO) { model.load() }
+    assertTrue(entered.await(5, TimeUnit.SECONDS))
+    model.release()
+    model.start()
+    gate.countDown()
+    reading.join()
+    assertEquals(3, videos.clips.size)
+    assertTrue(videos.clips.none { it.running && !it.released })
+    assertFalse(model.state.value.audio!!.loading)
   }
 
   @Test
@@ -324,11 +468,12 @@ class DocVideoTest {
     videos.gate = gate
     val job = GlobalScope.launch(Dispatchers.Default) { model.start() }
     assertTrue(entered.await(5, TimeUnit.SECONDS))
+    videos.gate = null
     runBlocking { model.load() }
     gate.countDown()
     runBlocking { job.join() }
-    assertTrue(videos.clips[1].released)
-    assertFalse(videos.clips[2].released)
+    assertFalse(videos.clips[1].released)
+    assertTrue(videos.clips[2].released)
     assertFalse(model.state.value.audio!!.playing)
   }
 
@@ -347,7 +492,7 @@ class DocVideoTest {
   @Test
   fun aBlockIsFetchedForItsRangeAndCachedUntilTheReadMovesOutOfIt() {
     val blocks = Blocks(STREAM_BLOCK * 2L + 100)
-    val reader = RangedReader(blocks.size) { from, to -> blocks.fetch(from, to) }
+    val reader = RangedReader(blocks.size, ahead = 0) { from, to -> blocks.fetch(from, to) }
     val out = ByteArray(1000)
     assertEquals(1000, reader.read(10, out, 0, 1000))
     assertEquals(blocks.body.copyOfRange(10, 1010).toList(), out.toList())
@@ -458,22 +603,36 @@ class DocVideoTest {
   }
 
   @Test
-  fun closingDropsTheCachedBlockAndItsPosition() {
+  fun closingDropsTheCachedBlocks() {
     val reader = RangedReader(100) { _, to -> ByteArray((to + 1).toInt()) }
     assertEquals(10, reader.read(0, ByteArray(10), 0, 10))
-    assertEquals(100, blockSize(reader))
     reader.close()
     assertBlockDropped(reader)
+  }
+
+  @Test
+  fun aBlockWhoseEarlyReadFailedIsAskedAgain() {
+    val blocks = Blocks(3L * STREAM_BLOCK)
+    val asked = AtomicInteger()
+    val reader =
+      RangedReader(blocks.size, ahead = 1) { from, to ->
+        if (from == STREAM_BLOCK.toLong() && asked.incrementAndGet() == 1) null else blocks.fetch(from, to)
+      }
+    val buffer = ByteArray(1)
+    reader.read(0, buffer, 0, 1)
+    val early = (field(reader, "blocks") as Map<*, *>)[1L] as FutureTask<*>
+    runCatching { early.get(5, TimeUnit.SECONDS) }
+    assertEquals(1, reader.read(STREAM_BLOCK.toLong(), buffer, 0, 1))
+    assertEquals(blocks.body[STREAM_BLOCK], buffer[0])
+    assertEquals(2, asked.get())
+    reader.close()
   }
 
   private fun field(reader: RangedReader, name: String) =
     RangedReader::class.java.getDeclaredField(name).apply { isAccessible = true }.get(reader)
 
-  private fun blockSize(reader: RangedReader) = (field(reader, "block") as ByteArray).size
-
   private fun assertBlockDropped(reader: RangedReader) {
-    assertEquals(0, blockSize(reader))
-    assertEquals(-1L, field(reader, "from"))
+    assertEquals(0, (field(reader, "blocks") as Map<*, *>).size)
   }
 
   @Test

@@ -185,6 +185,30 @@ func (r *runner) withSupervisor(fn func(context.Context, *state.Store, luvus.Cli
 	return fn(ctx, st, c, caps)
 }
 
+func (r *runner) withView(fn func(ctx context.Context, st *state.Store, c luvus.Client, unknown string) error) error {
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := context.Background()
+	c := r.client(fleet.Session(r.fleet.ID))
+	unknown := ""
+	if caps, err := c.Check(ctx); err != nil {
+		unknown = "not known: " + err.Error()
+		if errors.Is(err, luvus.ErrUnreachable) {
+			unknown = "not known: no Luvus server answers"
+		}
+	} else if err := r.sync(ctx, st, c, caps); errors.Is(err, luvus.ErrUnreachable) {
+		unknown = "not known: the Luvus server stopped answering"
+	} else if err != nil {
+		return err
+	}
+	return fn(ctx, st, c, unknown)
+}
+
+func liveHere(a state.Attempt) bool { return a.Live() && a.RunnerID == 0 }
+
 func (r *runner) sync(ctx context.Context, st *state.Store, c luvus.Client, caps luvus.Capabilities) error {
 	live, err := st.LiveAttempts(ctx)
 	if err != nil {

@@ -1,7 +1,10 @@
 package io.github.atqamz.handcompanion
 
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -81,6 +84,34 @@ private val needs =
       ),
     open = "decision:d12"
   )
+
+class DecisionRouteTest {
+  private val frames = Frames()
+
+  @get:Rule
+  val paparazzi =
+    Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 2000), snapshotHandler = frames)
+
+  @Test
+  fun theTaskOfADecisionOpensOnATapOfFullHeight() {
+    val opened = mutableListOf<ThreadTarget>()
+    var small = emptyList<String>()
+    lateinit var view: View
+    frames.onFrame = {
+      val taps = Taps(view)
+      small = taps.undersized().filter { "t40" in it }
+      taps.tap("for t40 Pin the luvus version in CI")
+    }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        DecisionScreen("d12", recommended, {}, {}, {}, {}, {}, onTarget = { opened += it })
+      }
+    }
+    assertEquals(listOf<ThreadTarget>(ThreadTarget.Task("t40")), opened)
+    assertEquals(emptyList<String>(), small)
+  }
+}
 
 class DecisionScreenTest {
   @get:Rule

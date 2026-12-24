@@ -79,6 +79,79 @@ class PicturesTest {
   }
 
   @Test
+  fun aDocumentPictureResolvesAsInHandDesktop() {
+    val cases =
+      mapOf(
+        "shots/a.png" to listOf("reports/t1/shots/a.png", "shots/a.png"),
+        "./a.png" to listOf("reports/t1/a.png", "a.png"),
+        "../t9/a.png" to listOf("reports/t9/a.png"),
+        "../../a.png" to listOf("a.png"),
+        "../../../a.png" to emptyList(),
+        "a%20b+c.png?raw=0#top" to listOf("reports/t1/a b+c.png", "a b+c.png"),
+        "%2e%2e/%2e%2e/%2e%2e/a.png" to emptyList(),
+        "https://example.test/a.png" to emptyList(),
+        "//example.test/a.png" to emptyList(),
+        "/a.png" to emptyList(),
+        "%2Fa.png" to emptyList(),
+        "file:a.png" to emptyList(),
+        "a%5Cb.png" to emptyList(),
+        "a%00.png" to emptyList(),
+        "a%zz.png" to emptyList(),
+        "#top" to emptyList()
+      )
+    cases.forEach { (dest, paths) -> assertEquals(dest, paths, pictureCandidates("reports/t1", dest)) }
+    assertEquals(listOf("a.png"), pictureCandidates("", "a.png"))
+  }
+
+  @Test
+  fun aDocumentDrawsAPictureAloneOnItsLineAndLinksTheOthers() {
+    fun drawn(blocks: List<MdBlock>): List<String> =
+      blocks.flatMap {
+        when (it) {
+          is MdFigure -> listOf(it.written)
+          is MdQuote -> drawn(it.blocks)
+          is MdList -> it.items.flatMap { item -> drawn(item.blocks) }
+          else -> emptyList()
+        }
+      }
+    val source =
+      listOf(
+        "Text before",
+        "![a](<with space.png>)",
+        "![b](b.png \"title\")\\",
+        "> ![c](c.png)",
+        "- ![d](d(1).png)",
+        "- [x] ![e](e.png)",
+        "1. step",
+        "   ![f](f.png)",
+        "# ![g](g.png)",
+        "see ![h](h.png) here",
+        "",
+        "| ![i](i.png) |",
+        "| --- |",
+        "",
+        "[![j](j.png)](https://example.test/page)",
+        "`![k](k.png)`",
+        "```",
+        "![l](l.png)",
+        "```"
+      )
+    val read = markdownDocument(source.joinToString("\n"), "reports/t1/audit.md")
+    assertEquals(
+      listOf("with space.png", "b.png", "c.png", "d(1).png", "e.png", "f.png"),
+      drawn(read.blocks)
+    )
+    assertEquals(setOf("reports/t1/g.png", "reports/t1/h.png", "reports/t1/i.png"), read.links.keys)
+    assertEquals(emptyList<String>(), drawn(markdown(source.joinToString("\n"))))
+  }
+
+  @Test
+  fun aVeryLongPictureAddressIsReadWithoutOverflowingTheStack() {
+    val long = "![a](data:image/png;base64," + "A".repeat(200_000) + ")"
+    assertEquals(1, markdownDocument(long, "reports/a.md").blocks.size)
+  }
+
+  @Test
   fun aThirtySixMegapixelPictureIsSampledDown() {
     assertTrue(36_000_000L < MAX_SOURCE_PIXELS)
     val size = sampleSize(6000, 6000)

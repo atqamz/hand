@@ -384,6 +384,8 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 	return out, err
 }
 
+var DeliveredLine = regexp.MustCompile(`(?m)^[ \t]*(?:[-*][ \t]+)?Delivered:(.+)$`)
+
 var (
 	absolutePathRun = regexp.MustCompile("(?:\\b[A-Za-z]:[\\\\/]|\\\\\\\\|/)[^\\s\\p{Z}\"'`()<>\\[\\]{},;|]*")
 	absolutePath    = regexp.MustCompile(`^(?:/|[A-Za-z]:[\\/]|\\\\)[^\s/\\]`)

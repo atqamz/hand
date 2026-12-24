@@ -17,7 +17,7 @@ import (
 	"github.com/atqamz/hand/internal/proc"
 )
 
-var codexListWait = 10 * time.Second
+var codexListWait, codexExitWait = 10 * time.Second, 2 * time.Second
 
 const (
 	codexListMax   = 1 << 20
@@ -221,25 +221,19 @@ func codexReadConfig(bin string, env []string, dir string) (*codexConfig, error)
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	failed := execFailure{1, startFailure{Why: "codex-config"}}
-	cmd := exec.CommandContext(ctx, bin, "app-server")
-	proc.KillGroupOnCancel(cmd)
+	cmd := exec.Command(bin, "app-server")
 	cmd.Env = env
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, failed
-	}
+	ask, stdin := io.Pipe()
 	read, write := io.Pipe()
-	cmd.Stdout = write
-	if err := cmd.Start(); err != nil {
-		return nil, execFailure{1, replaceFailure(err)}
-	}
-	done := make(chan struct{})
+	cmd.Stdin, cmd.Stdout = ask, write
+	done := make(chan error, 1)
 	go func() {
-		defer close(done)
-		_ = cmd.Wait()
+		err := proc.Patient(ctx, cmd)
+		_ = ask.Close()
 		_ = write.Close()
+		done <- err
 	}()
 	send := json.NewEncoder(stdin)
 	_ = send.Encode(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{"clientInfo": map[string]string{"name": "hand", "version": "0"}}})
@@ -250,15 +244,25 @@ func codexReadConfig(bin string, env []string, dir string) (*codexConfig, error)
 		Result *codexConfig    `json:"result"`
 	}
 	dec := json.NewDecoder(io.LimitReader(read, codexConfigMax))
+	var err error
 	for err == nil && string(reply.ID) != "2" {
 		reply.ID, reply.Result = nil, nil
 		err = dec.Decode(&reply)
 	}
 	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
-	cancel()
+	_ = stdin.Close()
 	_ = read.Close()
-	<-done
+	var ran error
+	select {
+	case ran = <-done:
+	case <-time.After(codexExitWait):
+		cancel()
+		ran = <-done
+	}
+	var exit *exec.ExitError
 	switch {
+	case err != nil && !timedOut && ran != nil && !errors.As(ran, &exit) && !errors.Is(ran, context.Canceled):
+		return nil, execFailure{1, replaceFailure(ran)}
 	case err != nil && timedOut:
 		return nil, execFailure{1, startFailure{Why: "codex-config-slow"}}
 	case err != nil || reply.Result == nil || reply.Result.Layers == nil:
@@ -278,13 +282,12 @@ func codexList(argv, env []string, dir string, overrides []string) ([]codexListe
 	ctx, cancel := context.WithTimeout(context.Background(), codexListWait)
 	defer cancel()
 	out := &capWriter{cancel: cancel}
-	cmd := exec.CommandContext(ctx, argv[0], args...)
-	proc.KillGroupOnCancel(cmd)
+	cmd := exec.Command(argv[0], args...)
 	cmd.Env = env
 	cmd.Dir = dir
 	cmd.Stdout = out
 	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	err := proc.Patient(ctx, cmd)
 	switch {
 	case out.over:
 		return nil, execFailure{1, startFailure{Why: "codex-list-output"}}

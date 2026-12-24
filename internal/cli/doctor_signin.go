@@ -28,29 +28,60 @@ var signInChecks = map[string]signInCheck{
 	"gh":     {[]string{"auth", "status"}, "gh auth login"},
 }
 
+var signInWait = 10 * time.Second
+
 func (r *runner) signedIn(ctx context.Context, name, bin string) (string, string) {
 	sc, ok := signInChecks[name]
 	if !ok {
 		return "unknown", name + " has no status command Hand can run; if a worker stops at a login prompt, sign in with " + name
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, signInWait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, sc.status...)
-	cmd.Env, cmd.WaitDelay = r.env.Environ(), time.Second
-	proc.NoWindow(cmd)
+	status := sc.status
+	if name == "gh" {
+		status = append(slices.Clone(status), "--no-refresh")
+	}
+	said, err := r.signInStatus(ctx, bin, status)
+	if name == "gh" && strings.Contains(said, "unknown flag: --no-refresh") {
+		status = sc.status
+		said, err = r.signInStatus(ctx, bin, status)
+	}
+	ran := "`" + bin + " " + strings.Join(status, " ") + "`"
 	var exit *exec.ExitError
-	switch err := cmd.Run(); {
+	switch {
 	case err == nil:
 		return "ok", ""
+	case errors.Is(err, context.DeadlineExceeded):
+		return "unknown", ran + " did not answer in " + signInWait.String() + "; it is left to finish, so run `hand doctor` again later"
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
 		level := "fail"
 		if name == "gh" {
+			if ghOnlyExpired(said) {
+				return "unknown", "a login token has expired and this check does not renew it; the next `gh` command does"
+			}
 			level = "warn"
 		}
 		return level, "not signed in; run `" + sc.login + "`"
 	default:
-		return "unknown", "`" + bin + " " + strings.Join(sc.status, " ") + "` could not be run: " + err.Error()
+		return "unknown", ran + " could not be run: " + err.Error()
 	}
+}
+
+func (r *runner) signInStatus(ctx context.Context, bin string, args []string) (string, error) {
+	cmd := exec.Command(bin, args...)
+	var said strings.Builder
+	cmd.Env, cmd.Stderr, cmd.WaitDelay = r.env.Environ(), &said, time.Second
+	proc.NoWindow(cmd)
+	err := proc.Patient(ctx, cmd)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "", err
+	}
+	return said.String(), err
+}
+
+func ghOnlyExpired(said string) bool {
+	return strings.Contains(said, "(without --no-refresh)") && !strings.Contains(said, "is invalid") &&
+		!strings.Contains(said, "was rejected") && !strings.Contains(said, "To re-authenticate")
 }
 
 type tool struct{ name, bin string }

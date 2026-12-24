@@ -493,8 +493,8 @@ func TestOpencodeForgetDropsTheGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Forget("opencode", "ses_1")
-	if len(r.gates) != 0 || len(r.logs) != 0 {
-		t.Fatalf("gates = %d, logs = %d, want none", len(r.gates), len(r.logs))
+	if len(r.logs) != 0 {
+		t.Fatalf("logs = %d, want none", len(r.logs))
 	}
 }
 

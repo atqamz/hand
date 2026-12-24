@@ -270,10 +270,27 @@ class AttachmentScreenTest {
   }
 
   @Test
+  fun aPictureAsLargeAsTheAppMaySendIsDrawnAndFetchedOnce() = runBlocking {
+    val asked = AtomicInteger()
+    val drawn = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    val source = FileSource { _, _ -> asked.incrementAndGet(); ByteArray(MAX_UPLOAD_BYTES.toInt()) }
+    val loader = AttachmentLoader(source, Dispatchers.Unconfined) { drawn }
+    assertNotNull(loader.image(FLEET, FIRST))
+    assertNotNull(loader.image(FLEET, FIRST))
+    assertEquals(1, asked.get())
+  }
+
+  @Test
   fun aNameIsEncodedAsOnePathSegment() = runBlocking {
     val loader = AttachmentLoader(inbox, Dispatchers.Unconfined)
     assertNull(loader.image(FLEET, "a b/../c?d"))
     assertEquals("/api/v1/inbox/a%20b%2F..%2Fc%3Fd", inbox.asked.single().second)
+  }
+
+  @Test
+  fun aPictureTheCoreCannotFetchIsNoneAndDoesNotThrow() = runBlocking {
+    val loader = AttachmentLoader({ _, _ -> throw FileFailed(BoardError.Unreachable) }, Dispatchers.Unconfined)
+    assertNull(loader.picture(FLEET, "reports/t1/flow.png"))
   }
 
   @Test

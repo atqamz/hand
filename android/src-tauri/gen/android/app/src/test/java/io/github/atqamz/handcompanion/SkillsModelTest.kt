@@ -3,12 +3,9 @@ package io.github.atqamz.handcompanion
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -410,11 +407,9 @@ class SkillsModelTest {
     assertEquals(2, board.bodies.size)
   }
 
-  @OptIn(ExperimentalCoroutinesApi::class)
   @Test
   fun syncRunsInTheModelsOwnScope() {
-    Dispatchers.setMain(Dispatchers.Unconfined)
-    try {
+    onMain {
       val board = SkillsBoard()
       val model = synced(board)
       model.sync("fleet")
@@ -422,8 +417,6 @@ class SkillsModelTest {
         withTimeout(5000) { while (model.state.value.outcome == null || model.state.value.loading) delay(5) }
       }
       assertEquals(listOf("""{"scope":"fleet"}"""), board.bodies.toList())
-    } finally {
-      Dispatchers.resetMain()
     }
   }
 

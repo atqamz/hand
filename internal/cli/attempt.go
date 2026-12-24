@@ -1280,7 +1280,7 @@ func cmdAttemptList(r *runner, args []string) error {
 			}
 		}
 	}
-	return r.withAttempts(func(ctx context.Context, st *state.Store, _ luvus.Client) error {
+	return r.withView(func(ctx context.Context, st *state.Store, _ luvus.Client, unknown string) error {
 		as, err := st.AttemptsByStatus(ctx, taskID, statuses, *limit)
 		if err != nil {
 			return err
@@ -1290,6 +1290,9 @@ func cmdAttemptList(r *runner, args []string) error {
 			rows = append(rows, []string{state.AttemptRef(a.ID), state.TaskRef(a.TaskID), a.Harness, a.Model, a.Status})
 		}
 		var d toon.Doc
+		if unknown != "" && slices.ContainsFunc(as, liveHere) {
+			d.Field("live", unknown)
+		}
 		d.Rows("attempts", []string{"id", "task", "harness", "model", "status"}, rows)
 		return r.print(&d)
 	})
@@ -1304,7 +1307,7 @@ func cmdAttemptShow(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
+	return r.withView(func(ctx context.Context, st *state.Store, c luvus.Client, unknown string) error {
 		a, err := st.Attempt(ctx, id)
 		if err != nil {
 			return err
@@ -1320,6 +1323,9 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("model_note", note)
 		}
 		d.Field("status", a.Status)
+		if unknown != "" && liveHere(a) {
+			d.Field("live", unknown)
+		}
 		d.Field("created_at", a.CreatedAt)
 		if a.Live() {
 			check, err := st.AttemptCheck(ctx, a.ID)
@@ -1379,7 +1385,7 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("rules", rel)
 			d.Field("rules_sha256", hash)
 		}
-		if a.Status == state.AttemptRunning && a.RunnerID == 0 {
+		if unknown == "" && a.Status == state.AttemptRunning && a.RunnerID == 0 {
 			ag, err := c.Explain(ctx, a.PaneID)
 			if err != nil {
 				if luvus.Code(err) == "" {

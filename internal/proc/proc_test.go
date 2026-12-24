@@ -9,6 +9,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if role := os.Getenv("HAND_PROC_ROLE"); role != "" {
+		os.Exit(playRole(role))
+	}
 	if path := os.Getenv("HAND_PROC_MARK"); path != "" {
 		if err := os.WriteFile(path, []byte("ran"), 0o600); err != nil {
 			os.Exit(1)

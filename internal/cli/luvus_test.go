@@ -134,7 +134,7 @@ func TestTheServerRefusesAChangedPin(t *testing.T) {
 	if err := os.Remove(pinned); err != nil {
 		t.Fatal(err)
 	}
-	if _, errOut, code := h.run("attempt", "list"); code != 3 || !strings.Contains(errOut, "changed on disk; re-pin with") {
+	if _, errOut, code := h.run("attempt", "send", "--text", "hi", "a1"); code != 3 || !strings.Contains(errOut, "changed on disk; re-pin with") {
 		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}
 	if got, _ := os.ReadFile(calls); len(got) != 0 {

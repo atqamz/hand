@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -74,6 +75,20 @@ func cmdGC(r *runner, args []string) error {
 	all = append(all, gen...)
 	now := r.env.Now()
 	found := retention.Within(retention.Older(all, now, age), scopes)
+	marks, err := retention.Marks(r.ctx(), st, r.home, found)
+	if err != nil {
+		return err
+	}
+	var inUse, delivered [][]string
+	for _, f := range found {
+		switch m, ok := marks[f.Path]; {
+		case m.Keep:
+			inUse = append(inUse, []string{f.Path, m.Reason})
+		case ok:
+			delivered = append(delivered, []string{f.Path, m.Reason})
+		}
+	}
+	found = slices.DeleteFunc(found, func(f retention.File) bool { return marks[f.Path].Keep })
 	var failed []retention.Failure
 	var audit error
 	if *yes {
@@ -95,9 +110,19 @@ func cmdGC(r *runner, args []string) error {
 		d.Rows("deleted", gcFields, rows)
 	} else {
 		d.Rows("candidates", gcFields, rows)
+		if len(delivered) > 0 {
+			d.Rows("delivered", []string{"path", "reason"}, delivered)
+		}
 	}
 	d.Field("total_files", strconv.Itoa(len(found)))
 	d.Field("total_bytes", strconv.FormatInt(retention.Bytes(found), 10))
+	switch {
+	case len(inUse) == 0:
+	case *yes:
+		d.Field("kept_in_use", strconv.Itoa(len(inUse)))
+	default:
+		d.Rows("in_use", []string{"path", "reason"}, inUse)
+	}
 	if len(failed) > 0 {
 		frows := make([][]string, len(failed))
 		for i, f := range failed {

@@ -82,7 +82,7 @@ func (s Signal) Mark() (tone, status string) {
 
 func (a *App) mark(f Fleet) (tone, status string) {
 	switch sig, ok := a.attn[f.ID]; {
-	case f.ID == a.Fleet.ID && a.Loading:
+	case f.ID == a.Fleet.ID && (a.Loading || a.recalled && a.Stale == ""):
 		return "", ""
 	case f.ID == a.Fleet.ID:
 		return a.signal().Mark()
@@ -108,6 +108,9 @@ func (a *App) signal() Signal {
 		return s
 	}
 	s.Name = a.Fleet.Name
+	if a.recalled {
+		return s
+	}
 	n := a.Status.Needs
 	s.Waiting, s.Worst, s.WorstWord = a.waitingNeeds(), n.Worst, n.WorstWord
 	s.Working = a.Status.AgentState == "working"
