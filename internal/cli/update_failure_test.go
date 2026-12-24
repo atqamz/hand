@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,6 +185,83 @@ func TestWhoHearsOfAFailingUpdate(t *testing.T) {
 		}
 		if got := calls(); len(got) != 1 {
 			t.Fatalf("calls = %q", got)
+		}
+	})
+
+	stamp := func(at time.Time) string { return at.UTC().Local().Format("2006-01-02 15:04") }
+	feed := func(t *testing.T, h *harness) []string {
+		t.Helper()
+		rows, err := openStore(t, h).Alerts(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var texts []string
+		for _, row := range rows {
+			texts = append(texts, row.Text)
+		}
+		return texts
+	}
+	step := func(at time.Time) string {
+		return "a step of the hourly update failed at " + stamp(at) + " and is still open; run `hand doctor`"
+	}
+	failing := func(steps ...string) update.Report {
+		return update.Report{Status: "up to date", Failed: true, Failures: steps}
+	}
+
+	t.Run("steps that are due together give one alert, and a later one its own", func(t *testing.T) {
+		t.Parallel()
+		h, _, _, note := setup(t, "a")
+		first := h.env(io.Discard, io.Discard).Now()
+		note(failing("the Luvus switch of x failed", "the Luvus switch of y failed"), cli.ErrUpdateSteps)
+		for range 7 {
+			note(update.Report{Status: "up to date"}, nil)
+		}
+		second := h.env(io.Discard, io.Discard).Now()
+		note(failing("the Luvus switch of z failed"), cli.ErrUpdateSteps)
+		for range 8 {
+			note(update.Report{Status: "up to date"}, nil)
+		}
+		if got, want := feed(t, h), []string{step(second), step(first)}; !slices.Equal(got, want) {
+			t.Fatalf("alerts = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a step alert that nobody took is sent again", func(t *testing.T) {
+		t.Parallel()
+		_, homes, calls, note := setup(t, "a")
+		broken := filepath.Join(filepath.Dir(homes[0]), "broken")
+		if err := os.WriteFile(broken, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		newer(t, homes[0], 1)
+		note(failing("the Luvus switch of x failed"), cli.ErrUpdateSteps)
+		for range 7 {
+			note(update.Report{Status: "up to date"}, nil)
+		}
+		if err := os.Remove(broken); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			note(update.Report{Status: "up to date"}, nil)
+		}
+		if got := calls(); len(got) != 3 {
+			t.Fatalf("calls = %q", got)
+		}
+	})
+
+	t.Run("an alert for both kinds names the date of the stopped runs", func(t *testing.T) {
+		t.Parallel()
+		h, _, _, note := setup(t, "a")
+		note(failing("the Luvus switch of x failed"), cli.ErrUpdateSteps)
+		note(update.Report{Status: "up to date"}, nil)
+		since := h.env(io.Discard, io.Discard).Now()
+		note(update.Report{}, stopped)
+		note(update.Report{}, stopped)
+		h.advance(12 * time.Hour)
+		note(update.Report{}, stopped)
+		note(update.Report{}, stopped)
+		if got, want := feed(t, h), []string{"the hourly update has failed since " + stamp(since) + "; run `hand doctor`"}; !slices.Equal(got, want) {
+			t.Fatalf("alerts = %q, want %q", got, want)
 		}
 	})
 

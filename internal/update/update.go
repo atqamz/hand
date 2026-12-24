@@ -69,6 +69,8 @@ type Report struct {
 	Help           []string
 	Failed         bool
 	Failures       []string
+	Steps          []string
+	NothingNew     bool
 	journal        journal
 	pinned         map[string]string
 	broken         map[string]string
@@ -174,7 +176,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		pin, pinned, err := fleet.LoadPin(o.Root, e.Home)
 		if err != nil {
 			rep.broken[e.ID] = err.Error()
-			rep.fail(fmt.Sprintf("the Luvus pin of %s is unusable (%v); its Luvus stays as it is, the other fleets went on", e.Name, err))
+			rep.failAs("luvus pin "+e.ID, fmt.Sprintf("the Luvus pin of %s is unusable (%v); its Luvus stays as it is, the other fleets went on", e.Name, err))
 			continue
 		}
 		pins[e.ID] = fleetPin{pin, pinned}
@@ -322,6 +324,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			return rep, err
 		}
 	}
+	kept := false
 	if repin {
 		bin, err := FetchLuvus(ctx, o.LuvusBase, rep.To.Luvus, o.OS, o.Arch, tmp)
 		if err != nil {
@@ -335,9 +338,10 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			pin, err := luvus.Keep(ctx, fleet.LuvusStore(e.Home), bin, o.Env, o.Now())
 			if err != nil {
 				rep.broken[e.ID] = err.Error()
-				rep.fail(fmt.Sprintf("Luvus %s was not pinned for %s (%v); its Luvus stays as it is, the other fleets went on", rep.To.Luvus, e.Name, err))
+				rep.failAs("luvus keep "+e.ID, fmt.Sprintf("Luvus %s was not pinned for %s (%v); its Luvus stays as it is, the other fleets went on", rep.To.Luvus, e.Name, err))
 				continue
 			}
+			kept = true
 			pins[e.ID] = fleetPin{pin, true}
 			rep.pinned[e.ID] = pin.Version
 			rep.PinTo = pin.Version
@@ -396,7 +400,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		}
 		if err := child(ctx, o, e.Home, "init"); err != nil {
 			rep.Fleets[i].Init = "failed: " + err.Error()
-			rep.fail(fmt.Sprintf("`hand init` failed in %s (%v); run it there; if hand.version there names a newer hand, run `hand update --channel edge` first", e.Home, err))
+			rep.failAs("hand init "+e.Home, fmt.Sprintf("`hand init` failed in %s (%v); run it there; if hand.version there names a newer hand, run `hand update --channel edge` first", e.Home, err))
 		} else {
 			inited = append(inited, e.Home)
 		}
@@ -407,7 +411,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		rep.skills(ctx, o, home)
 	}
 	o.launcher(&rep, desktopOn, desktopNext)
-	rep.Status = "updated"
+	rep.Status, rep.NothingNew = "updated", current && !kept
 	return rep, nil
 }
 
@@ -623,7 +627,12 @@ func (r *Report) stopMCP(o Options, e fleet.Entry) {
 }
 
 func (r *Report) fail(help string) {
+	r.failAs("", help)
+}
+
+func (r *Report) failAs(step, help string) {
 	r.Failed = true
+	r.Steps = append(r.Steps, step)
 	r.Failures = append(r.Failures, help)
 	r.Help = append(r.Help, help)
 }
@@ -641,7 +650,7 @@ func (r *Report) start(ctx context.Context, o Options, name string, entries []fl
 		}
 		if err != nil {
 			res.Result = "failed: " + err.Error()
-			r.fail(fmt.Sprintf("could not start %s (%v); run `hand %s` for it", name, err, strings.Fields(name)[0]))
+			r.failAs("start "+name, fmt.Sprintf("could not start %s (%v); run `hand %s` for it", name, err, strings.Fields(name)[0]))
 		}
 	}
 	r.Units = append(r.Units, res)
@@ -666,7 +675,7 @@ func (r *Report) stopPID(o Options, name, path string, mark func(*journal)) (sto
 	}
 	if mark != nil {
 		if err := r.record(o, mark); err != nil {
-			r.fail(fmt.Sprintf("could not write %s (%v), so %s keeps running and its Luvus server is left alone", journalPath(o.Root), err, name))
+			r.failAs("journal "+name, fmt.Sprintf("could not write %s (%v), so %s keeps running and its Luvus server is left alone", journalPath(o.Root), err, name))
 			return false, false
 		}
 	}
@@ -674,7 +683,7 @@ func (r *Report) stopPID(o Options, name, path string, mark func(*journal)) (sto
 	err := o.Stop(e.pid, e.marker)
 	if err != nil {
 		res.Result = "failed: " + err.Error()
-		r.fail(fmt.Sprintf("could not stop %s (%v); stop process %d", name, err, e.pid))
+		r.failAs("stop "+name, fmt.Sprintf("could not stop %s (%v); stop process %d", name, err, e.pid))
 	} else if now, gone := os.ReadFile(path); gone == nil && bytes.Equal(now, recorded) {
 		_ = os.Remove(path)
 	}
@@ -828,7 +837,7 @@ func (r *Report) resume(ctx context.Context, o Options, home string) error {
 	}
 	err := child(ctx, o, home, "supervisor", "resume")
 	if err != nil {
-		r.fail(fmt.Sprintf("`hand supervisor resume` failed in %s (%v); run it there", home, err))
+		r.failAs("supervisor resume "+home, fmt.Sprintf("`hand supervisor resume` failed in %s (%v); run it there", home, err))
 	}
 	return err
 }
@@ -843,7 +852,7 @@ func (r *Report) restore(ctx context.Context, o Options, home string) bool {
 
 func (r *Report) failSwitch(ctx context.Context, st *state.Store, e fleet.Entry, reason string) string {
 	reason = strings.Join(strings.Fields(reason), " ")
-	r.fail(fmt.Sprintf("the Luvus switch of %s failed (%s); the board's timer will not try again, but `hand update` will", e.Name, reason))
+	r.failAs("luvus switch "+e.ID, fmt.Sprintf("the Luvus switch of %s failed (%s); the board's timer will not try again, but `hand update` will", e.Name, reason))
 	if err := st.NoteLuvus(ctx, "failed", r.PinTo+": "+reason); err != nil {
 		r.Help = append(r.Help, fmt.Sprintf("could not record luvus.failed in %s (%v)", e.Home, err))
 	}
