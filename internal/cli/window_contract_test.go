@@ -34,6 +34,7 @@ type handWindow struct {
 	tt     *ui.Tester
 	lists  map[string]desktop.Harness
 	posted []sentRequest
+	read   time.Duration
 }
 
 func (w *handWindow) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -99,6 +100,7 @@ func newHandWindow(t *testing.T) *handWindow {
 	})
 	w.app = desktop.New(func() (desktop.ReadModel, error) { return connect() })
 	w.app.DraftDir = t.TempDir()
+	w.app.Now = func() time.Time { return time.Now().Add(w.read) }
 	w.app.Boot()
 	w.tt = ui.NewTester(w.app.View, 1280, 1400)
 	w.tt.Frame()
@@ -130,6 +132,8 @@ func (w *handWindow) writesSession() {
 func (w *handWindow) screen(status string) {
 	w.rt.set(func(rt *fakeRuntime) { rt.status = status })
 	w.app.Refresh()
+	w.tt.Frame()
+	w.read += time.Second
 	w.tt.Frame()
 }
 
