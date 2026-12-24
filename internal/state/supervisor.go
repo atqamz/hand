@@ -513,10 +513,16 @@ func (s *Store) NoteSupervisor(ctx context.Context, id int64, kind, detail strin
 
 const inputColumns = `id, body, created_at, delivered_at, answered_at, reason, reason_detail`
 
+const watchedInputs = `SELECT ` + inputColumns + `, 0 FROM supervisor_input WHERE delivered_at != '' ORDER BY id DESC LIMIT ?`
+
 const deliveredInputs = `SELECT ` + inputColumns + `, ('i' || id || ': typed') IN (SELECT detail FROM event WHERE kind = 'supervisor.delivered') FROM supervisor_input WHERE delivered_at != '' ORDER BY id DESC LIMIT ?`
 
 func (s *Store) DeliveredSupervisorInputs(ctx context.Context, limit int) ([]SupervisorInput, error) {
 	return s.inputs(ctx, deliveredInputs, limit)
+}
+
+func (s *Store) WatchedSupervisorInputs(ctx context.Context, limit int) ([]SupervisorInput, error) {
+	return s.inputs(ctx, watchedInputs, limit)
 }
 
 func (s *Store) PendingSupervisorInputs(ctx context.Context) ([]SupervisorInput, error) {

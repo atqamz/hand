@@ -38,6 +38,7 @@ func TestSafetyRulesStayInTheInstalledTexts(t *testing.T) {
 		{"only the operator stops the board or a watcher", "bootstrap.md", "Never stop the board or a watcher, by command or by signal"},
 		{"rm never runs on reports or worktrees", "bootstrap.md", "Never run `rm` on `reports/`, `shots/` or a worktree."},
 		{"a session that is not the supervisor does not dispatch or answer decisions", "bootstrap.md", "While `hand orient` shows a running supervisor and prints no `you: sN` line for you (either `you: not the supervisor` or no `you:` line at all), you are not the supervisor. Do not dispatch or answer decisions"},
+		{"the supervisor never answers a secret card", "secondhand/references/secrets.md", "The card is the operator's. Never answer it"},
 		{"cleanup never deletes a delivered file that the operator did not see", "secondhand-cleanup/SKILL.md", "Never delete a `delivered` file that the operator did not see in the question"},
 	} {
 		if !strings.Contains(files[r.file], r.text) {

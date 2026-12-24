@@ -3,6 +3,7 @@ package cifilter
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -40,8 +42,9 @@ var (
 	slashComment = regexp.MustCompile(`(?m)^\s*//.*$`)
 	jobIf        = regexp.MustCompile(`(?m)^    if: needs\.ci-detect-changes\.outputs\.(\w+) == 'true'$`)
 	jobNeeds     = regexp.MustCompile(`(?m)^    needs: \[([^\]]*)\]$`)
-	stepEnv      = regexp.MustCompile(`(?m)^          (\w+): (.*)$`)
-	expression   = regexp.MustCompile(`\$\{\{ needs\.([\w-]+)\.(result|outputs\.system) \}\}`)
+	jobName      = regexp.MustCompile(`(?m)^  ([\w-]+):$`)
+	jobCondition = regexp.MustCompile(`(?m)^    if: (github\.event_name != 'push' && )?needs\.ci-detect-changes\.outputs\.(\w+) == 'true'$`)
+	gateCheck    = regexp.MustCompile(`(?m)^            (.+):\$\{\{ needs\.([\w-]+)\.result \}\}$`)
 )
 
 type need struct{ output, file string }
@@ -374,10 +377,35 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 		t.Skip("the filter is a bash script; the Linux and macOS jobs run this")
 	}
 	r := repo{t: t}
-	for _, job := range []string{"macos-test", "windows-test"} {
-		if m := jobIf.FindStringSubmatch(r.jobBody(workflow, job)); m == nil || m[1] != "system" {
-			t.Errorf("%s does not run on the system output alone: %q", job, m)
+	for job, output := range map[string]string{"macos-test": "macos", "windows-test": "system"} {
+		if m := jobIf.FindStringSubmatch(r.jobBody(workflow, job)); m == nil || m[1] != output {
+			t.Errorf("%s does not run on the %s output alone: %q", job, output, m)
 		}
+	}
+	for _, name := range []string{"desktop", "iroh", "e2e-install", "e2e-harness"} {
+		if !strings.Contains(r.jobBody(workflow, "ci-"+name), "      macos: ${{ needs.ci-detect-changes.outputs.macos == 'true' }}\n") {
+			t.Errorf("ci-%s does not tell %s.yaml whether to run its macOS jobs", name, name)
+		}
+		for _, line := range strings.Split(r.workflowJobs(".github/workflows/"+name+".yaml"), "\n") {
+			if strings.Contains(line, "macos-latest") && !strings.Contains(line, "inputs.macos") && !strings.Contains(line, "matrix.os") {
+				t.Errorf("%s.yaml starts a macOS runner when macos is false: %q", name, strings.TrimSpace(line))
+			}
+		}
+	}
+	for file, jobs := range map[string][]string{workflow: {"macos-test"}, ".github/workflows/desktop.yaml": {"desktop-smoke", "desktop-window"}} {
+		group := "'main-macos-"
+		if file != workflow {
+			group = "matrix.name == 'macos' && " + group
+		}
+		for _, job := range jobs {
+			body := r.jobBody(file, job)
+			if !strings.Contains(body, "github.event_name == 'push' && github.run_attempt == 1 && ") || !strings.Contains(body, group) || !strings.Contains(body, "\n      cancel-in-progress: true\n") {
+				t.Errorf("%s: a newer push to main does not end the older macOS job of %s", file, job)
+			}
+		}
+	}
+	if !strings.Contains(r.jobBody(workflow, "edge-publish"), "needs.macos-test.result != 'failure' }}") {
+		t.Error("edge-publish does not run when a newer push ended its macOS test")
 	}
 	for _, vet := range []string{"GOOS=windows GOARCH=amd64 go vet ./...", "GOOS=darwin GOARCH=arm64 go vet ./..."} {
 		if !strings.Contains(r.jobBody(workflow, "linux-test"), vet) {
@@ -428,6 +456,36 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 			t.Errorf("a pull request that changes %s: system=%t, want %t", file, got, want)
 		}
 	}
+	mac := map[string]bool{
+		"x/y_darwin.go":                             true,
+		"x/y_darwin_arm64_test.go":                  true,
+		"x/bundle_e2e_test.go":                      true,
+		"install.sh":                                true,
+		"internal/launcher/x.go":                    true,
+		"internal/desktopasset/x.go":                true,
+		".github/desktop/smoke.sh":                  true,
+		".github/scripts/build-desktop.sh":          true,
+		".github/workflows/check.yaml":              true,
+		".github/workflows/desktop.yaml":            true,
+		".github/scripts/detect-changes.sh":         true,
+		"x/y_windows.go":                            false,
+		"x/y_unix.go":                               false,
+		"internal/state/x.go":                       false,
+		".github/workflows/labeler.yaml":            false,
+		"internal/cifilter/testdata/constrained.go": false,
+		"docs/x.md":                                 false,
+	}
+	set = r.triggers(slices.Sorted(maps.Keys(mac)))
+	for file, want := range mac {
+		if got := set[need{"macos", file}]; got != want {
+			t.Errorf("a pull request that changes %s: macos=%t, want %t", file, got, want)
+		}
+	}
+	for _, output := range []string{"go", "desktop", "macos"} {
+		if !r.triggers([]string{"android/x.md"}, "EVENT=push")[need{output, "android/x.md"}] {
+			t.Errorf("a push to main: %s=false, so a macOS test that this push ended is never run", output)
+		}
+	}
 	for _, c := range []struct {
 		env  []string
 		want bool
@@ -448,71 +506,158 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 	}
 }
 
+func TestASharedFileRunsTheMacOSJobsOnlyWhenTheChangeIsAboutMacOS(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the filter is a bash script; the Linux and macOS jobs run this")
+	}
+	script, err := filepath.Abs(path.Join(root, filter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := "package x\n\nfunc New() bool {\n\treturn runtime.GOOS == \"darwin\"\n}\n\nfunc Draw() {\n\tprintln(1)\n}\n"
+	table := "package x\n\nvar triples = map[string]string{\n\t\"linux/amd64\": \"l\",\n\n\t\"darwin/arm64\": \"d\",\n}\n"
+	test := "package x\n\nfunc TestCycle(t *testing.T) {\n\tfiles[\"hand-darwin-arm64.tar.gz\"] = archive\n\trun(1)\n}\n"
+	assets := "set -eu\n\nassets='hand-linux-amd64 hand-darwin-arm64'\n\ncase \"$1\" in\n  upload) echo ;;\nesac\n"
+	dist := "set -eu\n\nfor target in linux/amd64 darwin/arm64; do\n\techo \"$target\"\ndone\n"
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := t.TempDir()
+	shim := "#!/bin/sh\nfor a; do [ \"$a\" = --function-context ] && exit 128; done\nexec '" + git + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(broken, "git"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, file, before, old, new string
+		want                         bool
+	}{
+		{"another function", "app.go", app, "println(1)", "println(2)", false},
+		{"the line that names darwin", "app.go", app, `== "darwin"`, `!= "darwin"`, true},
+		{"the function that names darwin", "new.go", app, "return ", "return !", true},
+		{"a table of targets", "fetch.go", table, `"d"`, `"e"`, true},
+		{"a test that feeds a macOS archive", "run_test.go", test, "run(1)", "run(2)", true},
+		{"a list of assets", "release-assets.sh", assets, "hand-darwin-arm64'", "hand-darwin-arm64 x'", true},
+		{"another command of that script", "keep.sh", assets, "upload) echo", "upload) true", false},
+		{"a loop over targets", "e2e-dist.sh", dist, `echo "$target"`, `printf "$target"`, true},
+		{"a build tag for darwin", "tag.go", "//go:build linux || darwin\n\npackage x\n\nvar a = 1\n", "a = 1", "a = 2", true},
+		{"a build tag against darwin", "not.go", "//go:build unix && !darwin\n\npackage x\n\nvar a = 1\n", "a = 1", "a = 2", false},
+	} {
+		dir := t.TempDir()
+		run := func(name string, args ...string) string {
+			cmd := exec.Command(name, args...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "EVENT=pull_request", "BASE_REF=main", "BEFORE=", "GITHUB_OUTPUT=")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s: %s %q: %v\n%s", c.name, name, args, err, out)
+			}
+			return string(out)
+		}
+		write := func(body string) {
+			if err := os.WriteFile(filepath.Join(dir, c.file), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			run("git", "add", c.file)
+			run("git", "commit", "-qm", "x")
+		}
+		run("git", "init", "-q")
+		write(c.before)
+		run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+		write(strings.Replace(c.before, c.old, c.new, 1))
+		if out := run("bash", script); !strings.Contains(out, fmt.Sprintf("\nmacos=%t\n", c.want)) {
+			t.Errorf("%s: a change of %s wants macos=%t:\n%s", c.name, c.file, c.want, out)
+		}
+		if !c.want {
+			if out := run("env", "PATH="+broken+string(os.PathListSeparator)+os.Getenv("PATH"), "bash", script); !strings.Contains(out, "\nmacos=true\n") {
+				t.Errorf("%s: git cannot make the diff of %s, so the macOS jobs must run:\n%s", c.name, c.file, out)
+			}
+		}
+	}
+}
+
 func TestCIGateAcceptsOnlyTheSkipTheFilterAskedFor(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the gate is a bash script; the Linux and macOS jobs run this")
 	}
-	gate := repo{t: t}.jobBody(workflow, "ci-gate")
-	env, script, ok := strings.Cut(gate, "\n        run: |\n")
+	r := repo{t: t}
+	gate := r.jobBody(workflow, "ci-gate")
+	_, script, ok := strings.Cut(gate, "\n        run: |\n")
 	needs := jobNeeds.FindStringSubmatch(gate)
-	if !ok || needs == nil {
-		t.Fatalf("%s: ci-gate has no needs list or no run block", workflow)
+	android := jobNeeds.FindStringSubmatch(r.jobBody(workflow, "android-gate"))
+	if !ok || needs == nil || android == nil {
+		t.Fatalf("%s: a gate has no needs list or no run block", workflow)
 	}
-	run := func(system string, results map[string]string) bool {
-		cmd := exec.Command("bash", "-e", "-c", script)
-		cmd.Env = os.Environ()
-		for _, m := range stepEnv.FindAllStringSubmatch(env, -1) {
-			value := expression.ReplaceAllStringFunc(m[2], func(e string) string {
-				part := expression.FindStringSubmatch(e)
-				if part[2] != "result" {
-					return system
-				}
-				return cmp.Or(results[part[1]], "success")
-			})
-			if strings.Contains(value, "${{") {
-				t.Fatalf("ci-gate env %s holds an expression this test cannot evaluate: %s", m[1], value)
-			}
-			cmd.Env = append(cmd.Env, m[1]+"="+value)
+	gated := strings.Split(needs[1], ", ")
+
+	ungated := []string{"ci-gate", "android-gate", "edge-publish", "edge-iroh", "edge-setup"}
+	for _, m := range jobName.FindAllStringSubmatch(r.workflowJobs(workflow), -1) {
+		if !slices.Contains(ungated, m[1]) && !slices.Contains(gated, m[1]) && !slices.Contains(strings.Split(android[1], ", "), m[1]) {
+			t.Errorf("no gate needs %s, so a pull request can merge before it ends", m[1])
 		}
+	}
+
+	checks := map[string]string{}
+	for _, m := range gateCheck.FindAllStringSubmatch(gate, -1) {
+		checks[m[2]] = m[1]
+	}
+	for _, job := range gated {
+		want := "true"
+		if m := jobCondition.FindStringSubmatch(r.jobBody(workflow, job)); m != nil {
+			want = "${{ needs.ci-detect-changes.outputs." + m[2] + " }}"
+			if m[1] != "" {
+				want = "${{ github.event_name == 'push' && 'false' || needs.ci-detect-changes.outputs." + m[2] + " }}"
+			}
+		}
+		if checks[job] != want {
+			t.Errorf("ci-gate checks %s against %q, its own condition asks for %q", job, checks[job], want)
+		}
+	}
+
+	run := func(asked string, results map[string]string) bool {
+		var list []string
+		for _, job := range gated {
+			value := asked
+			if checks[job] == "true" {
+				value = "true"
+			}
+			list = append(list, value+":"+cmp.Or(results[job], "success"))
+		}
+		cmd := exec.Command("bash", "-e", "-c", script)
+		cmd.Env = append(os.Environ(), "CHECKS="+strings.Join(list, " "))
 		return cmd.Run() == nil
 	}
-	skipped := map[string]string{"macos-test": "skipped", "windows-test": "skipped"}
+	skipped := map[string]string{}
+	for _, job := range gated {
+		if checks[job] != "true" {
+			skipped[job] = "skipped"
+		}
+	}
 	if !run("true", nil) {
 		t.Error("every job passed: the gate fails")
 	}
 	if !run("false", skipped) {
-		t.Error("the filter skipped the macOS and Windows jobs: the gate fails")
+		t.Error("the filter skipped every conditional job: the gate fails")
 	}
-	for _, job := range strings.Split(needs[1], ", ") {
-		for _, result := range []string{"failure", "cancelled"} {
-			for system, base := range map[string]map[string]string{"true": nil, "false": skipped} {
+	for _, job := range gated {
+		for _, result := range []string{"failure", "cancelled", ""} {
+			for asked, base := range map[string]map[string]string{"true": nil, "false": skipped} {
 				results := maps.Clone(base)
 				if results == nil {
 					results = map[string]string{}
 				}
-				results[job] = result
-				if run(system, results) {
-					t.Errorf("system=%s and %s ended %s: the gate passes", system, job, result)
+				results[job] = cmp.Or(result, "skipped")
+				if result == "" && base[job] == "skipped" {
+					continue
+				}
+				if run(asked, results) {
+					t.Errorf("asked=%s and %s ended %s: the gate passes", asked, job, results[job])
 				}
 			}
 		}
 	}
-	for _, job := range []string{"linux-test", "linux-split-test"} {
-		if run("true", map[string]string{job: "skipped"}) {
-			t.Errorf("%s was skipped: the gate passes", job)
-		}
-	}
-	for job := range skipped {
-		if run("true", map[string]string{job: "skipped"}) {
-			t.Errorf("%s was skipped although the filter asked for it: the gate passes", job)
-		}
-	}
 	if run("", skipped) {
-		t.Error("the filter named no system and the macOS and Windows jobs were skipped: the gate passes")
-	}
-	failed := map[string]string{"ci-detect-changes": "failure", "linux-test": "skipped", "linux-split-test": "skipped", "macos-test": "skipped", "windows-test": "skipped"}
-	if run("", failed) {
-		t.Error("the filter job failed: the gate passes")
+		t.Error("the filter named nothing and the conditional jobs were skipped: the gate passes")
 	}
 }
 
@@ -555,20 +700,26 @@ func TestReleaseNeedsBothSystemTestsOnTheTaggedCommit(t *testing.T) {
 	}
 	done := func(name, conclusion string) string { return job(name, "completed", conclusion, 1) }
 	mac, win, gate := done("[MacOS] Test", "success"), done("[Windows] Test", "success"), done("[CI] Gate", "success")
+	build, window := done("[CI] Desktop / [Companion (MacOS)] Build", "success"), done("[CI] Desktop / [Companion (MacOS)] Window", "success")
 	for _, c := range []struct {
 		name    string
 		jobs    []string
 		refused []string
 	}{
-		{"both passed", []string{mac, win}, nil},
+		{"all passed", []string{mac, win}, nil},
+		{"the build on macOS is missing", []string{mac, win, window}, []string{"[Companion (MacOS)] Build on c0ffee: missing"}},
+		{"the window on macOS failed", []string{mac, win, done("[CI] Desktop / [Companion (MacOS)] Window", "failure")}, []string{"[Companion (MacOS)] Window on c0ffee: failure"}},
 		{"one failed", []string{done("[MacOS] Test", "failure"), win}, []string{"[MacOS] Test on c0ffee: failure"}},
 		{"one missing", []string{mac, gate}, []string{"[Windows] Test on c0ffee: missing"}},
 		{"both skipped under a green gate", []string{done("[MacOS] Test", "skipped"), done("[Windows] Test", "skipped"), gate}, []string{"[MacOS] Test on c0ffee: skipped", "[Windows] Test on c0ffee: skipped"}},
 		{"one cancelled", []string{mac, done("[Windows] Test", "cancelled")}, []string{"[Windows] Test on c0ffee: cancelled"}},
 		{"one still running", []string{mac, job("[Windows] Test", "in_progress", "null", 1)}, []string{"[Windows] Test on c0ffee: in_progress"}},
-		{"failed first and then passed", []string{mac, done("[Windows] Test", "failure"), job("[MacOS] Test", "completed", "success", 2), job("[Windows] Test", "completed", "success", 2)}, nil},
+		{"failed first and then passed", []string{mac, done("[Windows] Test", "failure"), job("[MacOS] Test", "completed", "success", 2), job("[Windows] Test", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Build", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Window", "completed", "success", 2)}, nil},
 		{"no run of a push to main", nil, []string{"[MacOS] Test on c0ffee: missing", "[Windows] Test on c0ffee: missing"}},
 	} {
+		if c.refused == nil && c.name == "all passed" {
+			c.jobs = append(c.jobs, build, window)
+		}
 		runs := `{"workflow_runs":[{"id":7}]}`
 		if c.jobs == nil {
 			runs = `{"workflow_runs":[]}`
@@ -619,11 +770,13 @@ func TestEveryFileACIJobReadsTriggersIt(t *testing.T) {
 			}
 		}
 		for _, output := range outputs {
-			r.job(output, body)
+			if output != "macos" {
+				r.job(output, body)
+			}
 		}
 	}
 	for _, m := range declared.FindAllStringSubmatch(jobs, -1) {
-		if !slices.ContainsFunc(slices.Collect(maps.Keys(r.needs)), func(n need) bool { return n.output == m[1] }) {
+		if m[1] != "macos" && !slices.ContainsFunc(slices.Collect(maps.Keys(r.needs)), func(n need) bool { return n.output == m[1] }) {
 			t.Errorf("found no file read by a job gated on %q: this test no longer understands %s", m[1], workflow)
 		}
 	}

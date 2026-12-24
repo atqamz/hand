@@ -2,11 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -28,12 +30,30 @@ type spawnSpec struct {
 	private  bool
 }
 
+var callerPaths = []string{"SECONDHAND_HOME", "LUVUS_HOME", "HAND_LUVUS_SOCKET"}
+
+func (r *runner) absoluteEnv(name string) string {
+	v := r.env.Getenv(name)
+	if v == "" || !slices.Contains(callerPaths, name) {
+		return v
+	}
+	if abs, err := filepath.Abs(v); err == nil {
+		return abs
+	}
+	return v
+}
+
 func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
 	exe, err := watchExecutable()
 	if err != nil {
 		return false, err
 	}
 	env := luvus.Scrub(r.env.Environ())
+	for _, name := range callerPaths {
+		if v := r.absoluteEnv(name); v != "" {
+			env = withEnv(env, name+"="+v)
+		}
+	}
 	path := r.env.Getenv("PATH")
 	for _, kv := range s.env {
 		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
@@ -53,7 +73,7 @@ func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
 		}
 		args = append(args, "--setenv=PATH="+path)
 		for _, name := range []string{"SECONDHAND_HOME", "LUVUS_HOME", "HAND_LUVUS_SOCKET", "HOME"} {
-			if v := r.env.Getenv(name); v != "" {
+			if v := r.absoluteEnv(name); v != "" {
 				args = append(args, "--setenv="+name+"="+v)
 			}
 		}
@@ -84,7 +104,7 @@ func (r *runner) startService(ctx context.Context, s spawnSpec) (bool, error) {
 	}
 	defer log.Close()
 	cmd := exec.Command(exe, s.args...)
-	cmd.Dir = s.dir
+	cmd.Dir = cmp.Or(s.dir, r.home)
 	cmd.Env = withEnv(env, s.env...)
 	cmd.Stdout, cmd.Stderr = log, log
 	proc.Detach(cmd)

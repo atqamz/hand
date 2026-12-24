@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -25,6 +26,8 @@ type Status struct {
 	Model, Effort   string
 	ModelAt         string
 }
+
+type answer struct{ at, model string }
 type Usage struct {
 	Input      int64
 	CacheWrite int64
@@ -74,12 +77,13 @@ type Paths struct {
 }
 
 type Reader struct {
-	Paths   Paths
-	mu      sync.Mutex
-	logs    map[string]*log
-	folders map[string]*listing
-	codexMu sync.Mutex
-	rollout map[string]string
+	Paths    Paths
+	mu       sync.Mutex
+	logs     map[string]*log
+	folders  map[string]*listing
+	listings atomic.Uint64
+	codexMu  sync.Mutex
+	rollout  map[string]string
 }
 
 type log struct {
@@ -87,6 +91,7 @@ type log struct {
 	gate   chan struct{}
 	stands Status
 	spent  Usage
+	proof  answer
 }
 
 type session struct {
@@ -109,6 +114,7 @@ type session struct {
 	status    Status
 	usage     Usage
 	usageSeen map[string]bool
+	answered  answer
 }
 
 func (s *session) addUsage(key string, u Usage) {
@@ -182,7 +188,7 @@ func (r *Reader) show(key string, l *log) {
 	if r.logs[key] == nil {
 		r.logs[key] = l
 	}
-	l.stands, l.spent = l.status, l.usage
+	l.stands, l.spent, l.proof = l.status, l.usage, l.answered
 }
 
 func (r *Reader) Running(ctx context.Context, harness, id, dir string) ([]Call, error) {
@@ -269,6 +275,15 @@ func (r *Reader) Status(harness, id string) Status {
 	}
 	return Status{}
 }
+func (r *Reader) Answered(harness, id string) (at, model string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s := r.logs[harness+":"+id]; s != nil {
+		return s.proof.at, s.proof.model
+	}
+	return "", ""
+}
+
 func (r *Reader) Usage(harness, id string) Usage {
 	r.mu.Lock()
 	defer r.mu.Unlock()

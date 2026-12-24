@@ -15,7 +15,7 @@ func (s *Store) Backup(ctx context.Context, path string) error {
 		if errors.Is(statErr, fs.ErrNotExist) {
 			_ = os.Remove(path)
 		}
-		return fmt.Errorf("state: backup %s: %w", path, err)
+		return fmt.Errorf("state: backup %s: %w", path, Explain(err))
 	}
 	err := check(ctx, path)
 	if err != nil {

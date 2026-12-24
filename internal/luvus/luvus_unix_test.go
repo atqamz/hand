@@ -4,15 +4,38 @@ package luvus_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 )
+
+func TestStopServerEndsItsWaitOnCtrlCAndKillsNothing(t *testing.T) {
+	held := make(chan os.Signal, 1)
+	signal.Notify(held, os.Interrupt)
+	defer signal.Stop(held)
+	s := newFakeServer(t)
+	s.uhp.Handle("server.stop", func(json.RawMessage) (any, error) { return nil, fakeuhp.Drop })
+	var once sync.Once
+	s.uhp.Handle("ping", func(json.RawMessage) (any, error) {
+		once.Do(func() { _ = syscall.Kill(os.Getpid(), syscall.SIGINT) })
+		return nil, fakeuhp.Drop
+	})
+	err := s.client().StopServer(context.Background(), s.dir, s.forceKill)
+	if !errors.Is(err, context.Canceled) || s.forced.Load() != 0 || !s.alive() {
+		t.Fatalf("forced %d, err = %v, alive %v", s.forced.Load(), err, s.alive())
+	}
+}
 
 func TestSocketPath(t *testing.T) {
 	if got := luvus.SocketPath(vars(map[string]string{"HOME": "/home/me"}), "hand"); got != "/home/me/.luvus/sessions/hand/luvus.sock" {

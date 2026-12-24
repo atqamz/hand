@@ -7,6 +7,10 @@ on:
         description: Git ref to build and test; the default is the ref that triggered the run.
         type: string
         default: ""
+      macos:
+        description: Run the macOS jobs.
+        type: boolean
+        default: true
     outputs:
       sha:
         description: The commit that was built and tested.
@@ -47,16 +51,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux
-            label: Linux
-            os: ubuntu-latest
-          - name: macos
-            label: MacOS
-            os: macos-latest
-          - name: windows
-            label: Windows
-            os: windows-latest
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"name":"linux","label":"Linux","os":"ubuntu-latest"},{"name":"windows","label":"Windows","os":"windows-latest"}',
+          inputs.macos && ',{"name":"macos","label":"MacOS","os":"macos-latest"}' || '')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 70
     env:
@@ -111,16 +109,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux
-            label: Linux
-            os: ubuntu-latest
-          - name: macos
-            label: MacOS
-            os: macos-latest
-          - name: windows
-            label: Windows
-            os: windows-latest
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"name":"linux","label":"Linux","os":"ubuntu-latest"},{"name":"windows","label":"Windows","os":"windows-latest"}',
+          inputs.macos && ',{"name":"macos","label":"MacOS","os":"macos-latest"}' || '')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/atqamz/hand/internal/fakebin"
 )
 
 func Run(m *testing.M) int {
@@ -39,20 +41,24 @@ func leaveFleet() (cleanup func(), err error) {
 	if c, err := os.UserCacheDir(); err == nil {
 		roots = append(roots, c)
 	}
+	var failed error
 	for _, root := range roots {
 		if in, err := inFleet(root); err != nil || in {
 			continue
 		}
-		dir, err := os.MkdirTemp(root, "hand-test-")
+		sweep(root)
+		dir, done, err := claim(root)
 		if err != nil {
+			failed = err
 			continue
 		}
 		for _, k := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR"} {
 			_ = os.Setenv(k, dir)
 		}
-		return func() { _ = os.RemoveAll(dir) }, nil
+		fakebin.Share(dir)
+		return done, nil
 	}
-	return nil, fmt.Errorf("a temp dir is inside a fleet home and no folder outside one is available; set TMPDIR and GOTMPDIR to a folder outside every fleet")
+	return nil, errors.Join(fmt.Errorf("a temp dir is inside a fleet home and no folder outside one is available; set TMPDIR and GOTMPDIR to a folder outside every fleet"), failed)
 }
 
 func inFleet(dir string) (bool, error) {
