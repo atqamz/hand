@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -560,6 +561,65 @@ func TestScenesPathLinks(t *testing.T) {
 			if desktop.DocShown(app) != "reports/standup/2026-11-20.md" {
 				t.Fatalf("doc %q", desktop.DocShown(app))
 			}
+		})
+	}
+}
+
+func TestALinkKeepsTheKeyboardWhenAnEarlierPathResolves(t *testing.T) {
+	const web, path, file = "https://example.com/p71", "/srv/p/design.md", "reports/t1/notes.txt"
+	for _, place := range []struct {
+		name string
+		open func(app *desktop.App, f *fixture)
+	}{
+		{"your message", func(*desktop.App, *fixture) {}},
+		{"plain-text file", func(app *desktop.App, f *fixture) {
+			f.docLines = map[string][]string{file: {"see " + path, web, "https://example.com/p72"}}
+			f.docs[file] = desktop.Doc{Path: file, Name: "notes.txt", Kind: "text", Text: true, Size: 5, At: "2026-11-20T12:00:00Z"}
+			app.OpenDoc(file)
+		}},
+	} {
+		t.Run(place.name, func(t *testing.T) {
+			both(t, func(t *testing.T, dark bool) {
+				text := "see " + path + " and " + web
+				if place.name != "your message" {
+					text = "no links"
+				}
+				f := pathFixture(t, map[string]string{path: "reports/t1/design.md"}, operator(text))
+				app := newApp(t, f)
+				posted := make(chan func(), 8)
+				app.Post = func(fn func()) { posted <- fn }
+				tt := sized(t, app, windowWidth, windowHeight, dark)
+				place.open(app, f)
+				frames(tt)
+				for range 8 {
+					if _, ok := tt.Find(web); ok {
+						break
+					}
+					waitPost(t, posted)()
+					frames(tt)
+				}
+				onWeb := func() bool { return tt.Focused(web) && !tt.Focused("https://example.com/p72") }
+				for range 60 {
+					if onWeb() {
+						break
+					}
+					tt.Key(0, ui.KeyTab)
+					tt.Frame()
+				}
+				if _, ok := tt.Find(path); ok || !onWeb() {
+					t.Fatalf("path linked early = %v, web link focused = %v", ok, onWeb())
+				}
+				waitPost(t, posted)()
+				frames(tt)
+				if _, ok := tt.Find(path); !ok || !onWeb() {
+					t.Fatalf("path linked = %v, web link still focused = %v", ok, onWeb())
+				}
+				tt.Key(0, ui.KeyEnter)
+				frames(tt)
+				if got := tt.OpenedURLs(); !slices.Equal(got, []string{web}) {
+					t.Fatalf("opened %q", got)
+				}
+			})
 		})
 	}
 }

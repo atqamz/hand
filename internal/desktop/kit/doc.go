@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -77,7 +79,9 @@ type TextLink struct {
 	Dest, Tip string
 }
 
-func LinkedRuns(c *ui.Context, k Colors, text string, links []TextLink, pending *[]ui.Span, spans func(from, to int) []ui.Span, follow func(dest string)) {
+type linkAt struct{ line, from int }
+
+func LinkedRuns(c *ui.Context, k Colors, line int, text string, links []TextLink, pending *[]ui.Span, spans func(from, to int) []ui.Span, follow func(dest string)) {
 	at := 0
 	for _, l := range links {
 		if l.From < at || l.To > len(text) || l.From >= l.To {
@@ -90,7 +94,7 @@ func LinkedRuns(c *ui.Context, k Colors, text string, links []TextLink, pending 
 			ui.RichText(c, *pending...)
 			*pending = nil
 		}
-		link := ui.Link(c, "", "").TextColor(k.Accent)
+		link := ui.Link(c.Key(linkAt{line, l.From}), "", "").TextColor(k.Accent)
 		if l.Tip != "" {
 			link.Tooltip(l.Tip)
 		}
@@ -149,11 +153,12 @@ func docSpans(k Colors, text string, ms []DocMatch, tail string) []ui.Span {
 func docRun(k Colors, text string, ms []DocMatch) func(from, to int) []ui.Span {
 	return func(from, to int) []ui.Span {
 		var in []DocMatch
-		for _, m := range ms {
-			lo, hi := max(m.From, from), min(m.To, to)
-			if lo < hi {
-				in = append(in, DocMatch{From: lo - from, To: hi - from, Now: m.Now})
+		first, _ := slices.BinarySearchFunc(ms, from+1, func(m DocMatch, after int) int { return cmp.Compare(m.To, after) })
+		for _, m := range ms[first:] {
+			if m.From >= to {
+				break
 			}
+			in = append(in, DocMatch{From: max(m.From, from) - from, To: min(m.To, to) - from, Now: m.Now})
 		}
 		return docSpans(k, text[from:to], in, "")
 	}
@@ -184,7 +189,7 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 					if links := marks.Links[i]; len(links) > 0 {
 						ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).Grow(1).MinWidth(0).Padding(0, Space12, 0, 0).Children(func() {
 							var spans []ui.Span
-							LinkedRuns(c, k, line, links, &spans, docRun(k, line, marks.Hits[i]), marks.Follow)
+							LinkedRuns(c, k, first+i, line, links, &spans, docRun(k, line, marks.Hits[i]), marks.Follow)
 							if len(spans) > 0 {
 								ui.RichText(c, spans...)
 							}
@@ -224,7 +229,7 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 				ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).NoWrap().Padding(0, Space12, 0, 0).Children(func() {
 					var spans []ui.Span
 					for i, line := range lines {
-						LinkedRuns(c, k, line, marks.Links[i], &spans, docRun(k, line, marks.Hits[i]), marks.Follow)
+						LinkedRuns(c, k, first+i, line, marks.Links[i], &spans, docRun(k, line, marks.Hits[i]), marks.Follow)
 						if i < len(lines)-1 {
 							spans = append(spans, ui.Span{Text: "\n", Font: Mono, Size: Meta.Size, Color: k.FG})
 						}

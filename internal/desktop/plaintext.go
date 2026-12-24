@@ -20,7 +20,7 @@ func (a *App) plain(c *ui.Context, text string) ui.Element {
 	}
 	return ui.RichText(c).Children(func() {
 		var spans []ui.Span
-		kit.LinkedRuns(c, kit.ColorsFor(c.Theme().Dark), text, links, &spans, func(from, to int) []ui.Span {
+		kit.LinkedRuns(c, kit.ColorsFor(c.Theme().Dark), 0, text, links, &spans, func(from, to int) []ui.Span {
 			return []ui.Span{{Text: text[from:to]}}
 		}, func(dest string) { a.follow(c, dest) })
 		if len(spans) > 0 {

@@ -121,6 +121,8 @@ var onePlaces = []onePlace{
 	}},
 	{"opened supervisor entry", true, oneEntry("supervisor")},
 	{"opened own entry", true, oneEntry("operator")},
+	{"opened decision entry", true, oneEntry("decision")},
+	{"opened task entry", true, oneEntry("task")},
 	{"alert text", false, func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
 		f = withAlerts(f)
 		f.alerts.Alerts = []desktop.AlertReceipt{{Seq: 1, At: "2026-11-24T10:05:00Z", Kind: "worker.idle", Text: text, FetchedAt: "2026-11-24T10:05:02Z"}}
@@ -163,36 +165,45 @@ func settleOne(tt *ui.Tester) {
 	}
 }
 
+func (p onePlace) in(t *testing.T, dark bool, text string) (*desktop.App, *ui.Tester) {
+	t.Helper()
+	app, tt := p.open(t, oneFixture(t), text)
+	tt.SetDark(dark)
+	settleOne(tt)
+	return app, tt
+}
+
 func TestEveryTextLinksRefsPathsAndWebAddresses(t *testing.T) {
 	for _, place := range onePlaces {
 		t.Run(place.name, func(t *testing.T) {
-			for _, target := range []string{"t71", oneWeb, onePath} {
-				app, tt := place.open(t, oneFixture(t), oneText)
-				settleOne(tt)
-				if _, ok := tt.Find(target); !ok {
-					t.Errorf("%q is not a link: %q", target, tt.Texts())
-					continue
+			both(t, func(t *testing.T, dark bool) {
+				for _, target := range []string{"t71", oneWeb, onePath} {
+					app, tt := place.in(t, dark, oneText)
+					if _, ok := tt.Find(target); !ok {
+						t.Errorf("%q is not a link: %q", target, tt.Texts())
+						continue
+					}
+					click(t, tt, target)
+					settleOne(tt)
+					switch target {
+					case "t71":
+						if app.Screen != desktop.TaskScreen || app.Ref != "t71" {
+							t.Errorf("t71 opened screen %v %q", app.Screen, app.Ref)
+						}
+					case oneWeb:
+						if got := tt.OpenedURLs(); len(got) != 1 || got[0] != oneWeb {
+							t.Errorf("the web address opened %q", got)
+						}
+					case onePath:
+						if app.Screen != desktop.DocScreen || desktop.DocShown(app) != oneDoc {
+							t.Errorf("the path opened screen %v %q", app.Screen, desktop.DocShown(app))
+						}
+					}
+					if app.AnswerChoice != "" || len(app.AnswerChoices) != 0 {
+						t.Errorf("the link to %q also picked %q %q", target, app.AnswerChoice, app.AnswerChoices)
+					}
 				}
-				click(t, tt, target)
-				settleOne(tt)
-				switch target {
-				case "t71":
-					if app.Screen != desktop.TaskScreen || app.Ref != "t71" {
-						t.Errorf("t71 opened screen %v %q", app.Screen, app.Ref)
-					}
-				case oneWeb:
-					if got := tt.OpenedURLs(); len(got) != 1 || got[0] != oneWeb {
-						t.Errorf("the web address opened %q", got)
-					}
-					if len(app.AnswerChoices) != 0 {
-						t.Errorf("the link also picked %q", app.AnswerChoices)
-					}
-				case onePath:
-					if app.Screen != desktop.DocScreen || desktop.DocShown(app) != oneDoc {
-						t.Errorf("the path opened screen %v %q", app.Screen, desktop.DocShown(app))
-					}
-				}
-			}
+			})
 		})
 	}
 }
@@ -203,11 +214,12 @@ func TestEveryWrittenTextDrawsItsPictures(t *testing.T) {
 			continue
 		}
 		t.Run(place.name, func(t *testing.T) {
-			_, tt := place.open(t, oneFixture(t), "before\n![The cart]("+onePicture+")\nafter")
-			settleOne(tt)
-			if _, ok := tt.Find("Picture The cart"); !ok {
-				t.Errorf("no picture: %q", tt.Texts())
-			}
+			both(t, func(t *testing.T, dark bool) {
+				_, tt := place.in(t, dark, "before\n![The cart]("+onePicture+")\nafter")
+				if _, ok := tt.Find("Picture The cart"); !ok {
+					t.Errorf("no picture: %q", tt.Texts())
+				}
+			})
 		})
 	}
 }
@@ -219,12 +231,13 @@ func TestNoTextDrawsADirectionCharacter(t *testing.T) {
 			"without a link": "Log in \u202enow\u202c to retry",
 		} {
 			t.Run(place.name+" "+name, func(t *testing.T) {
-				_, tt := place.open(t, oneFixture(t), text)
-				settleOne(tt)
-				all := strings.Join(tt.Texts(), "\n")
-				if strings.ContainsAny(all, "\u202e\u202c") || !strings.Contains(all, "U+202E") {
-					t.Errorf("drew %q", tt.Texts())
-				}
+				both(t, func(t *testing.T, dark bool) {
+					_, tt := place.in(t, dark, text)
+					all := strings.Join(tt.Texts(), "\n")
+					if strings.ContainsAny(all, "\u202e\u202c") || !strings.Contains(all, "U+202E") {
+						t.Errorf("drew %q", tt.Texts())
+					}
+				})
 			})
 		}
 	}
@@ -232,9 +245,10 @@ func TestNoTextDrawsADirectionCharacter(t *testing.T) {
 
 func TestYourMessageShowsAsTyped(t *testing.T) {
 	seven := strings.Repeat("![a]("+onePicture+")\n", 6) + "![7](reports/t1/two.png)"
-	for _, name := range []string{"own message", "opened own entry", "answered note"} {
+	for _, name := range []string{"own message", "opened own entry", "opened decision entry", "opened task entry", "answered note"} {
 		i := slices.IndexFunc(onePlaces, func(p onePlace) bool { return p.name == name })
 		for _, row := range []struct{ typed, shown string }{
+			{"keep **this** and `that`", "keep **this** and `that`"},
 			{"![x](https://example.com/y.png)", "![x](https://example.com/y.png)"},
 			{"![shot](/tmp/y.png)", "![shot](/tmp/y.png)"},
 			{seven, "![7](reports/t1/two.png)"},
@@ -246,11 +260,12 @@ func TestYourMessageShowsAsTyped(t *testing.T) {
 				continue
 			}
 			t.Run(name+" "+row.typed, func(t *testing.T) {
-				_, tt := onePlaces[i].open(t, oneFixture(t), row.typed)
-				settleOne(tt)
-				if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, row.shown) }) {
-					t.Errorf("drew %q, want %q", tt.Texts(), row.shown)
-				}
+				both(t, func(t *testing.T, dark bool) {
+					_, tt := onePlaces[i].in(t, dark, row.typed)
+					if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, row.shown) }) {
+						t.Errorf("drew %q, want %q", tt.Texts(), row.shown)
+					}
+				})
 			})
 		}
 	}
@@ -260,20 +275,21 @@ func TestTheKeyboardOpensALinkInATableCell(t *testing.T) {
 	i := slices.IndexFunc(onePlaces, func(p onePlace) bool { return p.name == "table cell" })
 	for name, key := range map[string]ui.Key{"Enter": ui.KeyEnter, "Space": ui.KeySpace} {
 		t.Run(name, func(t *testing.T) {
-			for tabs := 1; tabs <= 8; tabs++ {
-				_, tt := onePlaces[i].open(t, oneFixture(t), oneText)
-				settleOne(tt)
-				for range tabs {
-					tt.Key(0, ui.KeyTab)
+			both(t, func(t *testing.T, dark bool) {
+				for tabs := 1; tabs <= 8; tabs++ {
+					_, tt := onePlaces[i].in(t, dark, oneText)
+					for range tabs {
+						tt.Key(0, ui.KeyTab)
+						settleOne(tt)
+					}
+					tt.Key(0, key)
 					settleOne(tt)
+					if got := tt.OpenedURLs(); len(got) == 1 && got[0] == oneWeb {
+						return
+					}
 				}
-				tt.Key(0, key)
-				settleOne(tt)
-				if got := tt.OpenedURLs(); len(got) == 1 && got[0] == oneWeb {
-					return
-				}
-			}
-			t.Errorf("no Tab stop whose %s opens the link", name)
+				t.Errorf("no Tab stop whose %s opens the link", name)
+			})
 		})
 	}
 }
@@ -281,32 +297,36 @@ func TestTheKeyboardOpensALinkInATableCell(t *testing.T) {
 func TestTheBriefCanBeSelectedAndCopied(t *testing.T) {
 	const brief = "alpha beta gamma"
 	i := slices.IndexFunc(onePlaces, func(p onePlace) bool { return p.name == "brief" })
-	_, tt := onePlaces[i].open(t, oneFixture(t), brief)
-	settleOne(tt)
-	r, ok := tt.Find(brief)
-	if !ok {
-		t.Fatalf("no brief: %q", tt.Texts())
-	}
-	tt.Press(r.X+1, r.Y+2)
-	tt.Move(r.X+r.W-1, r.Y+r.H-2)
-	tt.Release(r.X+r.W-1, r.Y+r.H-2)
-	tt.Key(ui.Cmd, ui.KeyC)
-	if got := tt.Clipboard(); got != brief {
-		t.Errorf("clipboard = %q, want %q", got, brief)
-	}
+	both(t, func(t *testing.T, dark bool) {
+		_, tt := onePlaces[i].in(t, dark, brief)
+		r, ok := tt.Find(brief)
+		if !ok {
+			t.Fatalf("no brief: %q", tt.Texts())
+		}
+		tt.Press(r.X+1, r.Y+2)
+		tt.Move(r.X+r.W-1, r.Y+r.H-2)
+		tt.Release(r.X+r.W-1, r.Y+r.H-2)
+		tt.Key(ui.Cmd, ui.KeyC)
+		if got := tt.Clipboard(); got != brief {
+			t.Errorf("clipboard = %q, want %q", got, brief)
+		}
+	})
 }
 
 func TestASkillSourceAddressIsALink(t *testing.T) {
 	const source = "https://github.com/example/notes.git"
-	f := scopes(goldenFixture(t), "fleet/")
-	f.skills.Scopes[0].Skills = append(f.skills.Scopes[0].Skills, desktop.Skill{Name: "notes", Source: source, Ref: "v1", State: "current"})
-	_, tt := skillsApp(t, f)
-	tt.SetSize(windowWidth, 1400)
-	if _, ok := tt.Find(source); !ok {
-		t.Fatalf("the source is not a link: %q", tt.Texts())
-	}
-	click(t, tt, source)
-	if got := tt.OpenedURLs(); len(got) != 1 || got[0] != source {
-		t.Errorf("the source opened %q", got)
-	}
+	both(t, func(t *testing.T, dark bool) {
+		f := scopes(goldenFixture(t), "fleet/")
+		f.skills.Scopes[0].Skills = append(f.skills.Scopes[0].Skills, desktop.Skill{Name: "notes", Source: source, Ref: "v1", State: "current"})
+		_, tt := skillsApp(t, f)
+		tt.SetDark(dark)
+		tt.SetSize(windowWidth, 1400)
+		if _, ok := tt.Find(source); !ok {
+			t.Fatalf("the source is not a link: %q", tt.Texts())
+		}
+		click(t, tt, source)
+		if got := tt.OpenedURLs(); len(got) != 1 || got[0] != source {
+			t.Errorf("the source opened %q", got)
+		}
+	})
 }
