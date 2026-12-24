@@ -57,7 +57,7 @@ type docState struct {
 
 	findSource bool
 	jump       func()
-	followed   docTail
+	followed   bool
 
 	open      string
 	missing   gstreamer.Missing
@@ -334,13 +334,19 @@ func (a *App) checkDoc() {
 	}
 	st.checking = true
 	gen, op, model, fleet, rel, page := a.docGen, a.docOp, a.Model, a.Fleet.ID, a.Ref, st.page
-	held, tail := st.doc, st.followed
-	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
+	held, followed, timeout := st.doc, st.followed, a.pollTimeout()
+	var left DocWindow
+	if followed && held.Kind == "text" {
+		left = st.window
+		left.Lines = slices.Clone(left.Lines)
+		timeout = findTimeout
+	}
+	ctx, cancel := context.WithTimeout(a.Context, timeout)
 	a.offload(func() func() {
 		d, err := model.Doc(ctx, fleet, rel, page)
-		shown := false
-		if err == nil && tail.line > 0 && held.Kind == d.Kind && held.Size <= d.Size && docDiffers(held, d) {
-			shown, err = tail.ends(ctx, model, fleet, rel)
+		same := false
+		if err == nil && len(left.Lines) > 0 && held.Kind == d.Kind && held.Size <= d.Size && docDiffers(held, d) {
+			same, err = stillHolds(ctx, model, fleet, rel, left)
 		}
 		cancel()
 		return func() {
@@ -354,10 +360,10 @@ func (a *App) checkDoc() {
 				if err == nil {
 					st.seen = d
 				}
-			case st.followed != tail:
+			case st.followed != followed, len(left.Lines) > 0 && (st.jump != nil || !reflect.DeepEqual(st.window, left)):
 			case err != nil:
 				st.changed = docRefusal(err) != nil
-			case shown:
+			case same:
 				st.doc.At, st.doc.Size = d.At, d.Size
 			default:
 				st.changed = docDiffers(st.doc, d)
@@ -366,17 +372,22 @@ func (a *App) checkDoc() {
 	})
 }
 
-type docTail struct {
-	line int
-	text string
-}
-
-func (t docTail) ends(ctx context.Context, m ReadModel, fleet, path string) (bool, error) {
-	w, err := m.DocWindow(ctx, fleet, path, t.line)
-	if isBadRequest(err) {
-		return false, nil
+func stillHolds(ctx context.Context, m ReadModel, fleet, path string, left DocWindow) (bool, error) {
+	from, rest := left.From, left.Lines
+	for {
+		w, err := m.DocWindow(ctx, fleet, path, from)
+		if isBadRequest(err) {
+			return false, nil
+		}
+		if err != nil || len(w.Lines) > len(rest) || !slices.Equal(w.Lines, rest[:len(w.Lines)]) {
+			return false, err
+		}
+		rest = rest[len(w.Lines):]
+		if w.Next == 0 {
+			return len(rest) == 0, nil
+		}
+		from = w.Next
 	}
-	return err == nil && w.Next == 0 && len(w.Lines) == 1 && w.Lines[0] == t.text, err
 }
 
 func docDiffers(held, now Doc) bool {
@@ -486,14 +497,14 @@ func (a *App) renewReads() {
 	if f.on && !(a.docLinesShown() && a.docWindowed()) {
 		a.stopFollow("", false)
 	}
-	st.followed = docTail{}
+	st.followed = false
 	switch {
 	case f.on:
 		a.dropJump()
 		f.gen++
 		f.busy = false
 		a.followEnd()
-	case st.jump != nil && a.docLinesShown():
+	case st.jump != nil:
 		st.jump()
 	}
 }

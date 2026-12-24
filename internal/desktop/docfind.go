@@ -456,9 +456,7 @@ func (a *App) stopFollow(note string, bad bool) {
 	if f.seek {
 		a.dropJump()
 	}
-	if w := a.doc.window; was && len(w.Lines) > 0 {
-		a.doc.followed = docTail{w.From + len(w.Lines) - 1, w.Lines[len(w.Lines)-1]}
-	}
+	a.doc.followed = a.doc.followed || was
 	f.on, f.busy, f.seek, f.stick, f.rearm = false, false, false, false, false
 	f.gen++
 	if was || note != "" {

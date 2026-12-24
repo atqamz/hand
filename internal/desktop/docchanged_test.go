@@ -482,18 +482,32 @@ func TestAReloadedTableKeepsItsPlace(t *testing.T) {
 
 type heldDoc struct {
 	*fixture
-	hold, holdWindow          atomic.Bool
-	calls                     atomic.Int32
+	hold, holdWindow, lost    atomic.Bool
+	partial                   atomic.Bool
+	calls, asked              atomic.Int32
+	deadline                  atomic.Int64
 	entered, gate, windowGate chan struct{}
 }
 
 func (h *heldDoc) DocWindow(ctx context.Context, id, path string, from int) (desktop.DocWindow, error) {
+	if h.lost.Load() {
+		return desktop.DocWindow{}, errors.New("the connection was reset")
+	}
+	if d, ok := ctx.Deadline(); ok {
+		h.deadline.Store(int64(time.Until(d)))
+	}
+	h.asked.Add(1)
 	w, err := h.fixture.DocWindow(ctx, id, path, from)
+	w.Partial = h.partial.Load() && w.Next == 0
 	if h.holdWindow.CompareAndSwap(true, false) {
 		h.entered <- struct{}{}
 		<-h.windowGate
 	}
 	return w, err
+}
+
+func (h *heldDoc) DocFrame(ctx context.Context, id, path string) (desktop.DocFrame, error) {
+	return (&framedModel{fixture: h.fixture}).DocFrame(ctx, id, path)
 }
 
 func (h *heldDoc) Doc(ctx context.Context, id, path string, page int) (desktop.Doc, error) {
@@ -617,21 +631,31 @@ func TestPagingDuringAReloadStillReloads(t *testing.T) {
 	})
 }
 
+type rereading struct {
+	m                       *heldDoc
+	app                     *desktop.App
+	tt                      *ui.Tester
+	posted                  chan func()
+	rewrite, change, button func()
+}
+
+func goTo700(t *testing.T, tt *ui.Tester) {
+	click(t, tt, "Go to line")
+	tt.Type("700")
+	click(t, tt, "Go")
+}
+
 func TestAReloadSettlesWhichReadMayWrite(t *testing.T) {
-	goTo := func(t *testing.T, tt *ui.Tester) {
-		click(t, tt, "Go to line")
-		tt.Type("700")
-		click(t, tt, "Go")
-	}
 	for _, tc := range []struct {
 		name       string
-		run        func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func())
+		run        func(t *testing.T, r rereading)
 		want, gone string
 	}{
 		{"a jump read before the reload arrives after it",
-			func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func()) {
+			func(t *testing.T, r rereading) {
+				m, tt, change, posted := r.m, r.tt, r.change, r.posted
 				m.holdWindow.Store(true)
-				goTo(t, tt)
+				goTo700(t, tt)
 				m.held(t, posted)
 				change()
 				click(t, tt, changedButton)
@@ -639,17 +663,19 @@ func TestAReloadSettlesWhichReadMayWrite(t *testing.T) {
 				m.windowGate <- struct{}{}
 			}, "tock 0700", "tick 0700"},
 		{"a jump made while the reload reads",
-			func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func()) {
+			func(t *testing.T, r rereading) {
+				m, tt, change, posted := r.m, r.tt, r.change, r.posted
 				change()
 				m.hold.Store(true)
 				click(t, tt, changedButton)
 				m.held(t, posted)
-				goTo(t, tt)
+				goTo700(t, tt)
 				drain(posted)
 				m.gate <- struct{}{}
 			}, "tock 0700", "tock 0001"},
 		{"a search still running when the reload lands",
-			func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func()) {
+			func(t *testing.T, r rereading) {
+				m, tt, change, posted := r.m, r.tt, r.change, r.posted
 				change()
 				m.hold.Store(true)
 				click(t, tt, changedButton)
@@ -666,9 +692,10 @@ func TestAReloadSettlesWhichReadMayWrite(t *testing.T) {
 				m.windowGate <- struct{}{}
 			}, "1 of 1", "0 of 1"},
 		{"a page turned after a jump still on its way",
-			func(t *testing.T, m *heldDoc, tt *ui.Tester, change func(), posted chan func()) {
+			func(t *testing.T, r rereading) {
+				m, tt, change, posted := r.m, r.tt, r.change, r.posted
 				m.holdWindow.Store(true)
-				goTo(t, tt)
+				goTo700(t, tt)
 				m.held(t, posted)
 				change()
 				click(t, tt, "Later")
@@ -677,11 +704,112 @@ func TestAReloadSettlesWhichReadMayWrite(t *testing.T) {
 				drain(posted)
 				m.windowGate <- struct{}{}
 			}, "tock 0501", "From line 680 "},
+		{"a pull still on its way when Follow reads again",
+			func(t *testing.T, r rereading) {
+				click(t, r.tt, "Follow")
+				drain(r.posted)
+				r.tt.Frame()
+				r.m.holdWindow.Store(true)
+				r.tt.Advance(2500 * time.Millisecond)
+				r.tt.Frame()
+				r.m.held(t, r.posted)
+				r.rewrite()
+				r.app.Reload()
+				drain(r.posted)
+				r.m.windowGate <- struct{}{}
+				drain(r.posted)
+				r.tt.Frame()
+				r.m.grow(liveLog, "tock 0801")
+				r.tt.Advance(2500 * time.Millisecond)
+				r.tt.Frame()
+			}, "tock 0801", "replaced or shortened"},
+		{"a jump to the end still on its way when Follow reads again",
+			func(t *testing.T, r rereading) {
+				const notes = "reports/t1/notes.txt"
+				r.m.docLines[notes] = []string{"old end"}
+				r.app.OpenDoc(notes)
+				drain(r.posted)
+				r.tt.Frame()
+				click(t, r.tt, "Follow")
+				drain(r.posted)
+				r.tt.Frame()
+				r.m.holdWindow.Store(true)
+				click(t, r.tt, "End")
+				r.m.held(t, r.posted)
+				r.m.mu.Lock()
+				r.m.docLines[notes] = []string{"new end"}
+				r.m.mu.Unlock()
+				r.app.Reload()
+				drain(r.posted)
+				r.m.windowGate <- struct{}{}
+			}, "new end", "old end"},
+		{"Follow turned on while the reload reads",
+			func(t *testing.T, r rereading) {
+				r.m.hold.Store(true)
+				r.app.Reload()
+				r.m.held(t, r.posted)
+				click(t, r.tt, "Follow")
+				drain(r.posted)
+				reads := r.m.calls.Load()
+				r.m.gate <- struct{}{}
+				drain(r.posted)
+				if n := r.m.calls.Load() - reads; n != 0 {
+					t.Errorf("the reload read the document %d more times while Follow ran", n)
+				}
+			}, "tick 0800", "tick 0001"},
+		{"a line asked for before the rendered page took its place",
+			func(t *testing.T, r rereading) {
+				r.app.OpenWeb = (&fakeWeb{}).open
+				setDoc(r.m.fixture, liveLog, func(d *desktop.Doc) { d.Kind = "html" })
+				r.app.Reload()
+				drain(r.posted)
+				r.tt.Frame()
+				click(t, r.tt, "Source")
+				drain(r.posted)
+				r.m.holdWindow.Store(true)
+				goTo700(t, r.tt)
+				r.m.held(t, r.posted)
+				click(t, r.tt, "Rendered")
+				drain(r.posted)
+				r.rewrite()
+				r.app.Reload()
+				drain(r.posted)
+				r.m.windowGate <- struct{}{}
+				drain(r.posted)
+				click(t, r.tt, "Source")
+			}, "tock 0700", "tick 0700"},
+		{"a reload after a finished go to line",
+			func(t *testing.T, r rereading) {
+				goTo700(t, r.tt)
+				drain(r.posted)
+				r.m.mu.Lock()
+				r.m.docLines[liveLog] = r.m.docLines[liveLog][:600]
+				r.m.mu.Unlock()
+				setDoc(r.m.fixture, liveLog, func(d *desktop.Doc) { d.At, d.Size = at("2"), 7000 })
+				r.button()
+				click(t, r.tt, changedButton)
+			}, "tick 0001", "no line 700"},
+		{"a reload after a finished jump to the end",
+			func(t *testing.T, r rereading) {
+				click(t, r.tt, "End")
+				drain(r.posted)
+				for i := range 1200 {
+					r.m.grow(liveLog, fmt.Sprintf("tick %04d", 801+i))
+				}
+				setDoc(r.m.fixture, liveLog, func(d *desktop.Doc) { d.At = at("2") })
+				r.button()
+				click(t, r.tt, changedButton)
+			}, "From line 701 ", "From line 1901 "},
 	} {
 		both(t, func(t *testing.T, dark bool) {
-			m, _, tt, clock, posted := heldApp(t)
+			m, app, tt, clock, posted := heldApp(t)
 			tt.SetDark(dark)
-			change := func() {
+			button := func() {
+				clock.Advance(desktop.FocusedRefresh)
+				tt.Frame()
+				await(t, posted, "the button", func() bool { tt.Frame(); return tt.HasText(changedButton) })
+			}
+			rewrite := func() {
 				lines := make([]string, 800)
 				for i := range lines {
 					lines[i] = fmt.Sprintf("tock %04d", i+1)
@@ -691,11 +819,12 @@ func TestAReloadSettlesWhichReadMayWrite(t *testing.T) {
 				m.docLines[liveLog] = lines
 				m.mu.Unlock()
 				setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At = at("2") })
-				clock.Advance(desktop.FocusedRefresh)
-				tt.Frame()
-				await(t, posted, "the button", func() bool { tt.Frame(); return tt.HasText(changedButton) })
 			}
-			tc.run(t, m, tt, change, posted)
+			change := func() {
+				rewrite()
+				button()
+			}
+			tc.run(t, rereading{m, app, tt, posted, rewrite, change, button})
 			drain(posted)
 			tt.Frame()
 			tt.Frame()
@@ -705,6 +834,190 @@ func TestAReloadSettlesWhichReadMayWrite(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWhatFollowShowedIsNotOfferedAgain(t *testing.T) {
+	stop := func(t *testing.T, app *desktop.App, tt *ui.Tester) { click(t, tt, "Following") }
+	touch := func(m *heldDoc, d *desktop.Doc) {}
+	edit := func(keep int, size int64) func(*heldDoc, *desktop.Doc) {
+		return func(m *heldDoc, d *desktop.Doc) {
+			m.docLines[liveLog] = m.docLines[liveLog][:keep]
+			d.Size = size
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		kind    string
+		follow  bool
+		stop    func(t *testing.T, app *desktop.App, tt *ui.Tester)
+		change  func(m *heldDoc, d *desktop.Doc)
+		offered bool
+	}{
+		{"a time alone", "text", true, stop, touch, false},
+		{"a file that grew", "text", true, stop, func(m *heldDoc, d *desktop.Doc) {
+			for range 200 {
+				m.docLines[liveLog], d.Size = append(m.docLines[liveLog], "more"), 9001
+			}
+		}, true},
+		{"a line above the last one", "text", true, stop, func(m *heldDoc, d *desktop.Doc) {
+			m.docLines[liveLog][749], d.Size = "rewritten", 9001
+		}, true},
+		{"a smaller file", "text", true, stop, edit(800, 8999), true},
+		{"fewer lines than the page shows", "text", true, stop, edit(799, 9001), true},
+		{"shorter than where the page starts", "text", true, stop, edit(10, 9001), true},
+		{"another kind of file", "text", true, stop, func(m *heldDoc, d *desktop.Doc) { d.Kind = "html" }, true},
+		{"an HTML file", "html", true, stop, touch, true},
+		{"the lines cannot be read just now", "text", true, stop, func(m *heldDoc, d *desktop.Doc) { m.lost.Store(true) }, false},
+		{"more lines than one read gives", "text", true, func(t *testing.T, app *desktop.App, tt *ui.Tester) {
+			for range 2 {
+				tt.Advance(2500 * time.Millisecond)
+				tt.Frame()
+			}
+			click(t, tt, "Following")
+		}, touch, false},
+		{"Follow stopped by a line on the page", "text", true, func(t *testing.T, app *desktop.App, tt *ui.Tester) {
+			goTo700(t, tt)
+			click(t, tt, "Go to line")
+			tt.Key(ui.Cmd, ui.KeyA)
+			tt.Type("750")
+			click(t, tt, "Go")
+		}, touch, false},
+		{"a reload since", "text", true, func(t *testing.T, app *desktop.App, tt *ui.Tester) {
+			click(t, tt, "Following")
+			app.Reload()
+			tt.Frame()
+		}, touch, true},
+		{"never followed", "text", false, func(t *testing.T, app *desktop.App, tt *ui.Tester) {
+			click(t, tt, "End")
+			click(t, tt, "Go to line")
+			tt.Type("750")
+			click(t, tt, "Go")
+		}, touch, true},
+	} {
+		both(t, func(t *testing.T, dark bool) {
+			m := &heldDoc{fixture: findFixture(t)}
+			setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.Kind = tc.kind })
+			app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
+			app.DraftDir = t.TempDir()
+			clock := newFakeClock()
+			app.Clock, app.Now = clock, clock.Now
+			app.Boot()
+			app.StartRefresh()
+			tt := newTesterAt(app, windowWidth, 900)
+			tt.SetDark(dark)
+			app.OpenDoc(liveLog)
+			tt.Frame()
+			if tc.follow {
+				click(t, tt, "Follow")
+				if tc.name == "more lines than one read gives" {
+					for i := range 600 {
+						m.grow(liveLog, fmt.Sprintf("tick %04d", 801+i))
+					}
+				}
+			}
+			tc.stop(t, app, tt)
+			read, asked := m.served(), m.asked.Load()
+			pollTicks(tt, clock, 3)
+			if n := m.served() - read; n != 0 {
+				t.Errorf("%s: %d lines were read with nothing changed", tc.name, n)
+			}
+			setDoc(m.fixture, liveLog, func(d *desktop.Doc) {
+				d.At = at("3")
+				tc.change(m, d)
+			})
+			pollTicks(tt, clock, 3)
+			if tt.HasText(changedButton) != tc.offered {
+				t.Errorf("%s: the button is offered = %v, want %v", tc.name, !tc.offered, tc.offered)
+			}
+			if !tc.offered && !m.lost.Load() {
+				mustText(t, tt, "Nov 3, 04:40")
+				if d := time.Duration(m.deadline.Load()); d < 30*time.Second {
+					t.Errorf("%s: the lines shown were read again with %v left, too little for many of them", tc.name, d)
+				}
+			}
+			if !tc.follow && m.asked.Load() != asked {
+				t.Errorf("%s: a file that was never followed had its lines asked for again", tc.name)
+			}
+		})
+	}
+}
+
+func TestAJumpAroundTheCompareKeepsTheButton(t *testing.T) {
+	for _, during := range []bool{false, true} {
+		both(t, func(t *testing.T, dark bool) {
+			m, _, tt, clock, posted := heldApp(t)
+			tt.SetDark(dark)
+			poll := func() {
+				clock.Advance(desktop.FocusedRefresh)
+				tt.Frame()
+				drain(posted)
+				tt.Frame()
+			}
+			click(t, tt, "Follow")
+			drain(posted)
+			tt.Frame()
+			click(t, tt, "Following")
+			m.holdWindow.Store(true)
+			goTo700(t, tt)
+			m.held(t, posted)
+			m.mu.Lock()
+			m.docLines[liveLog][689] = "rewritten"
+			m.mu.Unlock()
+			setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At, d.Size = at("3"), 9001 })
+			if during {
+				m.hold.Store(true)
+				clock.Advance(desktop.FocusedRefresh)
+				tt.Frame()
+				m.held(t, posted)
+				m.windowGate <- struct{}{}
+				drain(posted)
+				m.gate <- struct{}{}
+				drain(posted)
+			} else {
+				poll()
+				m.windowGate <- struct{}{}
+				drain(posted)
+			}
+			poll()
+			if !tt.HasText(changedButton) {
+				t.Errorf("the jump landed during the compare = %v: old lines, and no button", during)
+			}
+		})
+	}
+}
+
+func TestACompareIsDroppedWhenFollowFinishedALineMeanwhile(t *testing.T) {
+	both(t, func(t *testing.T, dark bool) {
+		m, _, tt, clock, posted := heldApp(t)
+		tt.SetDark(dark)
+		m.partial.Store(true)
+		follow := func() {
+			click(t, tt, "Follow")
+			drain(posted)
+			tt.Frame()
+		}
+		follow()
+		click(t, tt, "Following")
+		m.holdWindow.Store(true)
+		setDoc(m.fixture, liveLog, func(d *desktop.Doc) { d.At, d.Size = at("3"), 9001 })
+		clock.Advance(desktop.FocusedRefresh)
+		tt.Frame()
+		m.held(t, posted)
+		follow()
+		m.mu.Lock()
+		m.docLines[liveLog][799] = "tick 0800 and the rest"
+		m.mu.Unlock()
+		tt.Advance(2500 * time.Millisecond)
+		tt.Frame()
+		drain(posted)
+		tt.Frame()
+		mustText(t, tt, "tick 0800 and the rest")
+		click(t, tt, "Following")
+		m.windowGate <- struct{}{}
+		drain(posted)
+		tt.Frame()
+		mustNotText(t, tt, changedButton)
+	})
 }
 
 func TestScenesAChangedDocument(t *testing.T) {
