@@ -171,7 +171,10 @@ func (a *App) timelineError(c *ui.Context, p palette) {
 		fail("timeline:retry", "The conversation could not be read", a.TimelineErr, a.Retry)
 	}
 	if a.OlderErr != "" {
-		fail("timeline:older-retry", "The earlier messages could not be read", a.OlderErr, a.Older)
+		fail("timeline:older-retry", "The earlier messages could not be read", a.OlderErr, func() {
+			a.focusSecretCard()
+			a.Older()
+		})
 	}
 }
 

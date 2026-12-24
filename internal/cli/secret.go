@@ -16,20 +16,19 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
-	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/redact"
 	"github.com/atqamz/hand/internal/secret"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
+	"github.com/atqamz/hand/internal/vault"
 )
 
 const (
-	maxSecretValue   = 32 << 10
-	maxSecretLine    = 200
+	maxSecretValue   = vault.MaxValue
+	maxSecretLine    = vault.MaxLine
 	maxSecretCommand = 2000
 	maxSecretOutput  = 64 << 10
 )
@@ -38,7 +37,6 @@ var (
 	secretWaitDelay  = 5 * time.Second
 	errSecretAborted = errors.New("aborted; nothing was stored")
 	errMoreLines     = errors.New("more than one line was pasted; nothing was stored; pipe a value with several lines into this command")
-	errSecretName    = fmt.Errorf("%w: a secret's name is 1 to 64 of a-z, 0-9 and -, and never a value", state.ErrInvalid)
 )
 
 var envVarName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
@@ -113,14 +111,12 @@ func (r *runner) stderrTerminal() bool {
 	return fileTerminal(os.Stderr)
 }
 
-type vault struct {
-	st     *state.Store
-	fleet  string
-	key    secret.Key
-	keyErr error
+type fleetVault struct {
+	vault.Vault
+	st *state.Store
 }
 
-func (r *runner) vault(ctx context.Context) (*vault, error) {
+func (r *runner) vault(ctx context.Context) (*fleetVault, error) {
 	st, err := r.store()
 	if err != nil {
 		return nil, err
@@ -132,51 +128,12 @@ func (r *runner) vault(ctx context.Context) (*vault, error) {
 	return v, err
 }
 
-func (r *runner) vaultOn(ctx context.Context, st *state.Store) (*vault, error) {
-	f, err := st.Fleet(ctx)
+func (r *runner) vaultOn(ctx context.Context, st *state.Store) (*fleetVault, error) {
+	v, err := vault.On(ctx, st, r.root)
 	if err != nil {
 		return nil, err
 	}
-	v := &vault{st: st, fleet: f.ID}
-	v.key, v.keyErr = secret.Load(r.root)
-	return v, nil
-}
-
-func (v *vault) unseal(kind, name string, sealed []byte) (string, error) {
-	if v.keyErr != nil {
-		return "", v.keyErr
-	}
-	plain, err := v.key.Open(sealed, v.fleet, kind, name)
-	return string(plain), err
-}
-
-func (v *vault) open(name string, sealed []byte) (string, error) {
-	return v.unseal("value", name, sealed)
-}
-
-func (v *vault) values(ctx context.Context) ([]string, error) {
-	secrets, err := v.st.Secrets(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, s := range secrets {
-		if s.Value == nil {
-			continue
-		}
-		if value, err := v.open(s.Name, s.Value); err == nil {
-			out = append(out, value)
-		}
-	}
-	return out, nil
-}
-
-func holds(text string, values []string) bool {
-	return secret.Contains(text, values) || slices.Contains(values, text)
-}
-
-func literal(text string, values []string) bool {
-	return redact.Text(text) != text || holds(text, values)
+	return &fleetVault{Vault: v, st: st}, nil
 }
 
 func cmdSecretAdd(r *runner, args []string) error {
@@ -192,7 +149,7 @@ func cmdSecretAdd(r *runner, args []string) error {
 	}
 	name := pos[0]
 	if !state.ValidProjectName(name) {
-		return errSecretName
+		return vault.ErrName
 	}
 	typed := r.terminal()
 	if err := r.needTerminal("secret add", typed || r.stderrTerminal()); err != nil {
@@ -204,45 +161,11 @@ func cmdSecretAdd(r *runner, args []string) error {
 		return err
 	}
 	defer v.st.Close()
-	secrets, err := v.st.Secrets(ctx)
+	err = v.Set(ctx, name, note, func() (string, error) { return r.readSecret(name, typed) })
+	if errors.Is(err, vault.ErrNote) {
+		return fmt.Errorf("%w; replace it with --note", err)
+	}
 	if err != nil {
-		return err
-	}
-	valuesExist := slices.ContainsFunc(secrets, func(s state.Secret) bool { return s.Value != nil })
-	if errors.Is(v.keyErr, secret.ErrNoKey) {
-		v.key, v.keyErr = secret.Create(r.root, valuesExist)
-	}
-	if v.keyErr != nil {
-		return fmt.Errorf("%w: %w", state.ErrConflict, v.keyErr)
-	}
-	others, err := v.values(ctx)
-	if err != nil {
-		return err
-	}
-	if literal(name, others) {
-		return errSecretName
-	}
-	value, err := r.readSecret(name, typed)
-	if err != nil {
-		return err
-	}
-	if literal(name, []string{value}) {
-		return errSecretName
-	}
-	kept := ""
-	if note != nil {
-		kept = *note
-	} else if i := slices.IndexFunc(secrets, func(s state.Secret) bool { return s.Name == name }); i >= 0 {
-		kept = secrets[i].Note
-	}
-	if !oneShortLine(kept) || literal(kept, append(others, value)) {
-		return fmt.Errorf("%w: a note is one line of at most %d characters and never a value; replace it with --note", state.ErrInvalid, maxSecretLine)
-	}
-	sealed, err := v.key.Seal([]byte(value), v.fleet, "value", name)
-	if err != nil {
-		return err
-	}
-	if err := v.st.SetSecret(ctx, name, sealed, note); err != nil {
 		return err
 	}
 	var d toon.Doc
@@ -259,26 +182,11 @@ func (r *runner) readSecret(name string, typed bool) (string, error) {
 		data, err = readHidden(f, r.env.Stderr, prompt, maxSecretValue)
 	} else {
 		data, err = io.ReadAll(io.LimitReader(r.env.Stdin, maxSecretValue+3))
-		if n := len(data); n > 0 && data[n-1] == '\n' {
-			data = data[:n-1]
-			if n > 1 && data[n-2] == '\r' {
-				data = data[:n-2]
-			}
-		}
 	}
 	if err != nil {
 		return "", err
 	}
-	if len(data) == 0 || len(data) > maxSecretValue || !utf8.Valid(data) || slices.Contains(data, 0) {
-		return "", fmt.Errorf("%w: a value is 1 to %d bytes of UTF-8 text without NUL; nothing was stored", state.ErrInvalid, maxSecretValue)
-	}
-	return string(data), nil
-}
-
-func unprintable(c rune) bool { return !unicode.IsPrint(c) }
-
-func oneShortLine(s string) bool {
-	return utf8.RuneCountInString(s) <= maxSecretLine && !strings.ContainsFunc(s, unprintable)
+	return vault.Value(data)
 }
 
 func cmdSecretList(r *runner, args []string) error {
@@ -298,13 +206,9 @@ func cmdSecretList(r *runner, args []string) error {
 	var rows [][]string
 	var help []string
 	for _, s := range secrets {
-		value := "not set"
-		if s.Value != nil {
-			value = "set"
-			if _, err := v.open(s.Name, s.Value); err != nil {
-				value = "unreadable"
-				help = []string{err.Error() + "; restore the key, or add the value again"}
-			}
+		value, err := v.State(s)
+		if err != nil {
+			help = []string{err.Error() + "; restore the key, or add the value again"}
 		}
 		rows = append(rows, []string{s.Name, s.Note, value, s.Permission, s.LastUsed})
 	}
@@ -415,7 +319,7 @@ func (r *runner) secretCommand(args []string, usage string, check bool) error {
 		return err
 	}
 	argv := args[cut+1:]
-	if len(refs) == 0 || len(argv) == 0 || argv[0] == "" || !check && strings.TrimSpace(*purpose) == "" || !oneShortLine(*purpose) ||
+	if len(refs) == 0 || len(argv) == 0 || argv[0] == "" || !check && strings.TrimSpace(*purpose) == "" || !vault.OneShortLine(*purpose) ||
 		slices.ContainsFunc(argv, func(a string) bool { return !utf8.ValidString(a) }) {
 		return usageError{"usage: hand " + usage}
 	}
@@ -432,9 +336,9 @@ func cmdSecretAsk(r *runner, args []string) error {
 	}
 	name := pos[0]
 	if !state.ValidProjectName(name) {
-		return errSecretName
+		return vault.ErrName
 	}
-	if strings.TrimSpace(*purpose) == "" || strings.TrimSpace(*place) == "" || !oneShortLine(*purpose) || !oneShortLine(*place) {
+	if strings.TrimSpace(*purpose) == "" || strings.TrimSpace(*place) == "" || !vault.OneShortLine(*purpose) || !vault.OneShortLine(*place) {
 		return usageError{"usage: hand " + secretAskUsage}
 	}
 	ctx := context.WithoutCancel(r.ctx())
@@ -454,13 +358,13 @@ func cmdSecretAsk(r *runner, args []string) error {
 	if u.TaskID == 0 {
 		return fmt.Errorf("%w: `hand secret ask` puts a card on a task, so a worker runs it in its worktree; the operator adds a value with `hand secret add NAME`", state.ErrConflict)
 	}
-	values, err := v.values(ctx)
+	values, err := v.Values(ctx)
 	if err != nil {
 		return err
 	}
 	u.Secrets, u.Purpose, u.Place = []state.SecretRef{{Name: name}}, *purpose, *place
 	for _, text := range []*string{&u.Secrets[0].Name, &u.Purpose, &u.Place} {
-		if literal(*text, values) {
+		if vault.Literal(*text, values) {
 			*text, u.Reason = "[redacted]", "literal-secret"
 		}
 	}
@@ -473,7 +377,7 @@ func cmdSecretAsk(r *runner, args []string) error {
 			u.Reason = "on-runner"
 		}
 	}
-	u, works, err := v.st.RequestSecretAsk(ctx, u, state.SecretRequest{Open: v.open, Card: secretAskCard})
+	u, works, err := v.st.RequestSecretAsk(ctx, u, state.SecretRequest{Open: v.Open, Card: secretAskCard})
 	if err != nil {
 		return err
 	}
@@ -483,7 +387,7 @@ func cmdSecretAsk(r *runner, args []string) error {
 		d.Field("value", "set")
 		return r.print(&d)
 	}
-	return r.printSecretUse(u, v.keyErr)
+	return r.printSecretUse(u, v.KeyErr)
 }
 
 func (r *runner) secretCaller(ctx context.Context, st *state.Store, attempt int64, top string, hereErr error) (state.SecretUse, error) {
@@ -506,14 +410,6 @@ func (r *runner) secretCaller(ctx context.Context, st *state.Store, attempt int6
 	return u, nil
 }
 
-func (r *runner) secretLock(id int64) string {
-	return filepath.Join(r.home, "locks", "secret-"+state.SecretUseRef(id)+".lock")
-}
-
-func (r *runner) loseSecretUses(ctx context.Context, st *state.Store) error {
-	return st.LoseSecretUses(ctx, func(id int64) (bool, error) { return flock.Held(r.secretLock(id)) })
-}
-
 func (r *runner) secretHold(release *func()) func(int64) error {
 	return func(id int64) error {
 		unlock, ok, err := r.lock("secret-"+state.SecretUseRef(id), false)
@@ -528,7 +424,7 @@ func (r *runner) secretHold(release *func()) func(int64) error {
 func (r *runner) releaseSecretLock(release func(), id int64) {
 	if release != nil {
 		release()
-		_ = os.Remove(r.secretLock(id))
+		_ = os.Remove(vault.LockPath(r.home, id))
 	}
 }
 
@@ -564,7 +460,7 @@ func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string
 		return err
 	}
 	u.Secrets, u.Command, u.Purpose = refs, argv, purpose
-	values, err := v.values(ctx)
+	values, err := v.Values(ctx)
 	if err != nil {
 		return err
 	}
@@ -579,32 +475,32 @@ func (r *runner) runSecret(refs []state.SecretRef, purpose string, argv []string
 	var filesErr error
 	if u.Reason == "" {
 		u.Checked.Files, filesErr = secretFiles(program, u.Folder, u.SearchPath, argv)
-		if holds(u.Folder, values) || holds(u.SearchPath, values) || slices.ContainsFunc(u.Checked.Files, func(f secret.File) bool { return holds(f.Path, values) || holds(f.Real, values) }) {
+		if vault.Holds(u.Folder, values) || vault.Holds(u.SearchPath, values) || slices.ContainsFunc(u.Checked.Files, func(f secret.File) bool { return vault.Holds(f.Path, values) || vault.Holds(f.Real, values) }) {
 			u.Command, u.Folder, u.SearchPath, u.Checked.Files, u.Reason = []string{"[redacted]"}, "[redacted]", "[redacted]", nil, "literal-secret"
 		}
 		var script secret.Unnamed
-		if errors.As(filesErr, &script) && !holds(string(script), values) {
+		if errors.As(filesErr, &script) && !vault.Holds(string(script), values) {
 			filesErr = fmt.Errorf("%w; it stopped at the `#!` line of %s", filesErr, visible(string(script)))
 		}
 	}
 	var release func()
-	u, given, err := v.st.RequestSecretUse(ctx, u, state.SecretRequest{Open: v.open, Hold: r.secretHold(&release), Card: secretRunCard(program), Unchecked: filesErr, DryRun: check})
+	u, given, err := v.st.RequestSecretUse(ctx, u, state.SecretRequest{Open: v.Open, Hold: r.secretHold(&release), Card: secretRunCard(program), Unchecked: filesErr, DryRun: check})
 	defer func() { r.releaseSecretLock(release, u.ID) }()
 	if err != nil {
 		return err
 	}
 	switch {
 	case check:
-		return r.printSecretCheck(u, v.keyErr)
+		return r.printSecretCheck(u, v.KeyErr)
 	case u.State == state.UseWaiting && u.Answer != "":
 		return r.startSecretUse(u.ID)
 	case u.State != state.UseRunning:
-		return r.printSecretUse(u, v.keyErr)
+		return r.printSecretUse(u, v.KeyErr)
 	}
 	return r.execSecret(ctx, v, u, program, r.secretEnviron(u), values, given)
 }
 
-func (r *runner) execSecret(ctx context.Context, v *vault, u state.SecretUse, program string, env, values, given []string) error {
+func (r *runner) execSecret(ctx context.Context, v *fleetVault, u state.SecretUse, program string, env, values, given []string) error {
 	for i, ref := range u.Secrets {
 		env = append(env, ref.Env+"="+given[i])
 	}
@@ -614,7 +510,7 @@ func (r *runner) execSecret(ctx context.Context, v *vault, u state.SecretUse, pr
 	var sealed []byte
 	if reason != "not-started" {
 		var err error
-		if sealed, err = v.key.Seal(masker.End(redact.Text), v.fleet, "output", state.SecretUseRef(u.ID)); err != nil {
+		if sealed, err = v.Key.Seal(masker.End(redact.Text), v.Fleet, "output", state.SecretUseRef(u.ID)); err != nil {
 			return err
 		}
 	}
@@ -636,7 +532,7 @@ func (r *runner) startSecretUse(id int64) error {
 		return err
 	}
 	defer v.st.Close()
-	if err := r.loseSecretUses(ctx, v.st); err != nil {
+	if err := vault.LoseUses(ctx, v.st, r.home); err != nil {
 		return err
 	}
 	u, err := v.st.SecretUse(ctx, id)
@@ -644,13 +540,13 @@ func (r *runner) startSecretUse(id int64) error {
 		return err
 	}
 	if u.State != state.UseWaiting || u.Answer == "" {
-		return r.printSecretUse(u, v.keyErr)
+		return r.printSecretUse(u, v.KeyErr)
 	}
 	caller, err := r.secretCaller(ctx, v.st, attempt, top, hereErr)
 	if err != nil {
 		return err
 	}
-	values, err := v.values(ctx)
+	values, err := v.Values(ctx)
 	if err != nil {
 		return err
 	}
@@ -663,13 +559,13 @@ func (r *runner) startSecretUse(id int64) error {
 		}
 	}
 	var release func()
-	u, given, err := v.st.StartSecretUse(ctx, id, caller.TaskID, folder, files, state.SecretRequest{Open: v.open, Hold: r.secretHold(&release)})
+	u, given, err := v.st.StartSecretUse(ctx, id, caller.TaskID, folder, files, state.SecretRequest{Open: v.Open, Hold: r.secretHold(&release)})
 	defer func() { r.releaseSecretLock(release, id) }()
 	if err != nil {
 		return err
 	}
 	if u.State != state.UseRunning || given == nil {
-		return r.printSecretUse(u, v.keyErr)
+		return r.printSecretUse(u, v.KeyErr)
 	}
 	return r.execSecret(ctx, v, u, program, r.secretEnviron(u), values, given)
 }
@@ -729,12 +625,12 @@ func startSecretProgram(cmd *exec.Cmd) (string, *int) {
 func (r *runner) refuseSecretRun(ctx context.Context, st *state.Store, u *state.SecretUse, program string, values []string) (string, error) {
 	hit := false
 	hide := func(s *string) {
-		if literal(*s, values) {
+		if vault.Literal(*s, values) {
 			*s, hit = "[redacted]", true
 		}
 	}
 	command := strings.Join(u.Command, " ")
-	argvHit := literal(command, values) || slices.ContainsFunc(u.Command, func(a string) bool { return literal(a, values) })
+	argvHit := vault.Literal(command, values) || slices.ContainsFunc(u.Command, func(a string) bool { return vault.Literal(a, values) })
 	if argvHit {
 		u.Command, hit = []string{"[redacted]"}, true
 	}
@@ -837,13 +733,13 @@ func shortEnviron(environ []string) []string {
 }
 
 const (
-	secretAddHelp    = "nothing ran: `hand secret list` shows the names and which have a value; ask for a missing one with `hand secret ask NAME --reason TEXT --where TEXT`, or the operator adds it with `hand secret add NAME` in a terminal"
+	secretAddHelp    = "nothing ran: `hand secret list` shows the names and which have a value; ask for a missing one with `hand secret ask NAME --reason TEXT --where TEXT`, or the operator adds it on the host, in the Hand window or with `hand secret add NAME` in a terminal"
 	secretScriptHelp = "nothing ran: put the commands in a script file and run that file; Hand runs no command text, no `env` wrapper, no shell option and no command over 2000 characters"
 	secretWaitHelp   = "; do other work, or report progress with `--next operator` and stop"
 )
 
 var secretHelps = map[string]string{
-	"needs-answer":   "nothing ran: only a worker's run makes a card for the operator; anywhere else each secret must be at `always`, which the operator sets with `hand secret allow NAME always` in a terminal",
+	"needs-answer":   "nothing ran: only a worker's run makes a card for the operator; anywhere else each secret must be at `always`, which the operator sets on the host, in the Hand window or with `hand secret allow NAME always` in a terminal",
 	"unknown-name":   secretAddHelp,
 	"no-value":       secretAddHelp,
 	"shell-text":     secretScriptHelp,
@@ -863,7 +759,7 @@ func secretHelp(u state.SecretUse, keyErr error) string {
 	case u.State == state.UseWaiting && u.Answer != "":
 		return "the operator answered: `hand secret run " + state.SecretUseRef(u.ID) + "` in a worktree of " + state.TaskRef(u.TaskID) + " starts it"
 	case u.State == state.UseWaiting && u.Kind == state.UseAsk:
-		return "the operator types `hand secret add " + u.Secrets[0].Name + "` in a terminal, which answers the card" + secretWaitHelp
+		return "the operator gives the value in the Hand window on the host or types `hand secret add " + u.Secrets[0].Name + "` in a terminal there, which answers the card" + secretWaitHelp
 	case u.State == state.UseWaiting:
 		return "nothing ran yet: the operator answers the card" + secretWaitHelp + "; after the answer run `hand secret run " + state.SecretUseRef(u.ID) + "`"
 	case u.State == state.UseRunning:
@@ -933,20 +829,6 @@ func (r *runner) printSecretCheck(u state.SecretUse, keyErr error) error {
 	return nil
 }
 
-func shownCommand(argv []string) string {
-	out := make([]string, len(argv))
-	for i, a := range argv {
-		switch {
-		case strings.ContainsFunc(a, unprintable):
-			a = strconv.Quote(a)
-		case a == "" || strings.ContainsAny(a, " '\"\\$`;&|<>()*?"):
-			a = toon.ShellQuote(a)
-		}
-		out[i] = a
-	}
-	return strings.Join(out, " ")
-}
-
 func cmdSecretHistory(r *runner, args []string) error {
 	fs := flags("secret history")
 	pos, err := secretArgs(fs, args, 0, 1, "secret history [NAME]")
@@ -963,10 +845,7 @@ func cmdSecretHistory(r *runner, args []string) error {
 		return err
 	}
 	defer st.Close()
-	if err := r.loseSecretUses(ctx, st); err != nil {
-		return err
-	}
-	uses, err := st.SecretUses(ctx, name)
+	uses, err := vault.Uses(ctx, st, r.home, name)
 	if err != nil {
 		return err
 	}
@@ -983,7 +862,7 @@ func cmdSecretHistory(r *runner, args []string) error {
 		for _, ref := range u.Secrets {
 			refs = append(refs, strings.TrimPrefix(ref.Env+"="+ref.Name, "="))
 		}
-		rows = append(rows, []string{state.SecretUseRef(u.ID), u.AskedAt, u.Who, task, strings.Join(refs, " "), shownCommand(u.Command), u.Purpose, u.Answer, u.State, u.Reason, exit, u.StartedAt, u.EndedAt})
+		rows = append(rows, []string{state.SecretUseRef(u.ID), u.AskedAt, u.Who, task, strings.Join(refs, " "), vault.ShownCommand(u.Command), u.Purpose, u.Answer, u.State, u.Reason, exit, u.StartedAt, u.EndedAt})
 	}
 	var d toon.Doc
 	d.Rows("uses", []string{"use", "asked", "who", "task", "secrets", "command", "why", "answer", "state", "reason", "exit", "started", "ended"}, rows)
@@ -1008,19 +887,12 @@ func cmdSecretOutput(r *runner, args []string) error {
 		return err
 	}
 	defer v.st.Close()
-	u, err := v.st.SecretUse(ctx, id)
+	out, err := v.Output(ctx, id)
 	if err != nil {
 		return err
 	}
-	if u.Output == nil {
-		return fmt.Errorf("%w: no output is kept for %s: it is kept only for a finished run of a task, until the task closes", state.ErrNotFound, pos[0])
-	}
-	out, err := v.unseal("output", state.SecretUseRef(id), u.Output)
-	if err != nil {
-		return fmt.Errorf("%w: %w", state.ErrConflict, err)
-	}
 	var d toon.Doc
 	d.Field("use", pos[0])
-	d.Text("output", strings.ToValidUTF8(out, "?"))
+	d.Text("output", out)
 	return r.print(&d)
 }
