@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -44,11 +45,28 @@ func TestNoCommandIsUsageError(t *testing.T) {
 
 func TestHelpFlagPrintsFlagsAndExitsZero(t *testing.T) {
 	t.Parallel()
-	for _, flag := range []string{"-h", "--help"} {
-		h := newHarness(t)
-		out, errOut, code := h.run("init", flag)
-		if code != 0 || errOut != "" || !strings.HasPrefix(out, "usage: hand init [flags]\n") || !strings.Contains(out, "  -") {
-			t.Fatalf("%s: code=%d stdout=%q stderr=%q", flag, code, out, errOut)
+	h := newHarness(t)
+	h.ok("init")
+	for name, args := range cli.Arguments {
+		if name == "unit" && runtime.GOOS != "linux" {
+			continue
+		}
+		for _, flag := range []string{"-h", "--help"} {
+			out, errOut, code := h.run(append(strings.Fields(name), flag)...)
+			if code != 0 || errOut != "" || !strings.HasPrefix(out, "usage: hand "+name+" [flags] "+args+"\n") {
+				t.Fatalf("%s %s: code=%d stdout=%q stderr=%q", name, flag, code, out, errOut)
+			}
+		}
+	}
+	for command, want := range map[string]string{
+		"-h":        "usage: hand [--home DIR] COMMAND; commands: ",
+		"--help":    "usage: hand [--home DIR] COMMAND; commands: ",
+		"help":      "usage: hand [--home DIR] COMMAND; commands: ",
+		"wake help": "usage: hand wake [flags] | list | cancel wN\n  -",
+	} {
+		out, errOut, code := h.run(strings.Fields(command)...)
+		if code != 0 || errOut != "" || !strings.HasPrefix(out, want) {
+			t.Fatalf("%s: code=%d stdout=%q stderr=%q", command, code, out, errOut)
 		}
 	}
 }

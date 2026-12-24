@@ -1,6 +1,6 @@
 # Commands
 
-Run `hand` with no command to list the commands, and a command with no subcommand, such as `hand attempt`, to list its subcommands. Unless a command's row says otherwise, flags may come before or after the positional arguments; `--` stops flag parsing, so a positional value that starts with `-` follows it. `hand gc` takes its scopes after the flags; `hand task deliver` takes its values after the ref, and `hand open` also takes `--delivered` after the ref. `--home DIR`, given before the command, picks the fleet. `-h` or `--help` after a command that takes flags prints them and exits 0; `-h`, `--help` or `help` on a command group prints its usage and exits 0, and `hand --version` prints the version.
+Run `hand` with no command to list the commands, and a command with no subcommand, such as `hand attempt`, to list its subcommands. Unless a command's row says otherwise, flags may come before or after the positional arguments; `--` stops flag parsing, so a positional value that starts with `-` follows it. `hand gc` takes its scopes after the flags; `hand task deliver` takes its values after the ref, and `hand open` also takes `--delivered` after the ref. `--home DIR`, given before the command, picks the fleet. `hand -h`, `--help` or `help` lists the commands and exits 0; `-h` or `--help` after a command that takes arguments or flags prints them and exits 0; `-h`, `--help` or `help` on a command group prints its usage and exits 0, and `hand --version` prints the version.
 
 | Command | Purpose |
 |---|---|

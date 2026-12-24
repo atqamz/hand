@@ -91,12 +91,86 @@ type helpError struct{ text string }
 
 func (e helpError) Error() string { return e.text }
 
+var arguments = map[string]string{
+	"attach":             "[supervisor|aN]",
+	"attempt clean":      "aN",
+	"attempt keys":       "aN KEY...",
+	"attempt read":       "aN",
+	"attempt send":       "aN",
+	"attempt show":       "aN",
+	"attempt start":      "tN",
+	"attempt stop":       "aN",
+	"attempt switch":     "aN",
+	"decision answer":    "dN ANSWER",
+	"decision ask":       "tN [QUESTION]",
+	"decision check":     "dN",
+	"decision show":      "dN",
+	"decision withdraw":  "dN",
+	"fleet move":         "[PATH]",
+	"gc":                 "[SCOPE...]",
+	"history search":     "[QUERY...]",
+	"init":               "[DIR]",
+	"luvus pin":          "[BIN]",
+	"mcp check":          "[SET]",
+	"mcp default":        "[SET|none]",
+	"mcp stop":           "NAME",
+	"models":             "[HARNESS]",
+	"open":               "[supervisor|companion|phone|tasks [QUERY]|tN|dN|rN|aN]",
+	"pr check":           "URL",
+	"project add":        "NAME PATH",
+	"project scripts":    "[NAME]",
+	"project trust":      "NAME",
+	"report ack":         "rN",
+	"report show":        "rN",
+	"run":                "-- COMMAND...",
+	"runner join":        "LINK|-",
+	"runner project add": "NAME PATH",
+	"runner remove":      "NAME",
+	"secret add":         "NAME",
+	"secret allow":       "NAME " + strings.Join(state.SecretPermissions, "|"),
+	"secret ask":         "NAME",
+	"secret check":       "-- PROGRAM [ARG...]",
+	"secret history":     "[NAME]",
+	"secret output":      "uN",
+	"secret remove":      "NAME",
+	"secret run":         "-- PROGRAM [ARG...] | uN",
+	"skills add":         "NAME|PATH|URL",
+	"skills propose":     "NAME",
+	"skills remove":      "[NAME]",
+	"skills sync":        "[NAME]",
+	"skills update":      "[NAME]",
+	"supervisor keys":    "KEY...",
+	"task abandon":       "tN",
+	"task add":           "PROJECT TITLE",
+	"task attach":        "tN FILE...",
+	"task deliver":       "tN PATH_OR_URL...",
+	"task detach":        "tN FILE...",
+	"task done":          "tN",
+	"task edit":          "tN",
+	"task parent":        "tN",
+	"task park":          "tN",
+	"task show":          "tN",
+	"task start":         "tN",
+	"unit":               "board",
+	"usage":              "[tN]",
+	"wake":               "| list | cancel wN",
+	"wake cancel":        "wN",
+}
+
 func helpOr(fs *flag.FlagSet, err, otherwise error) error {
+	var help helpError
+	if errors.As(err, &help) {
+		return help
+	}
 	if !errors.Is(err, flag.ErrHelp) {
 		return otherwise
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "usage: hand %s [flags]\n", fs.Name())
+	usage := []string{"usage: hand", fs.Name(), "[flags]"}
+	if a := arguments[fs.Name()]; a != "" {
+		usage = append(usage, a)
+	}
+	fmt.Fprintln(&b, strings.Join(usage, " "))
 	fs.SetOutput(&b)
 	fs.PrintDefaults()
 	return helpError{b.String()}
@@ -178,8 +252,12 @@ func dispatch(args []string, env Env) error {
 	if len(args) >= 2 && args[0] == "attempt" && args[1] == "_exec" {
 		return cmdAttemptExec(&runner{env: env}, args[2:])
 	}
+	usage := "usage: hand [--home DIR] COMMAND; commands: " + names(commands)
 	if len(args) == 0 {
-		return usageError{"usage: hand [--home DIR] COMMAND; commands: " + names(commands)}
+		return usageError{usage}
+	}
+	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		return helpError{usage + "\n"}
 	}
 	if len(args) == 1 && args[0] == "--version" {
 		args[0] = "version"
