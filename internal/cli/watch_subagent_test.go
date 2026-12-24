@@ -156,7 +156,7 @@ func TestHeldIdleTurnThatEndsDuringAReconnectIsStillRecorded(t *testing.T) {
 	fx := newAttemptFixture(t)
 	subagent := opencodeSubagent(t, fx)
 	subagent(true)
-	stop := startWatch(t, fx, "--every", "1h")
+	stop := startWatch(t, fx, "--every", "100ms")
 	defer stop()
 	holdAnIdleTurn(t, fx)
 	subagent(false)
