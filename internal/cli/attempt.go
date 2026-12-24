@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -294,7 +295,9 @@ func cmdAttemptStart(r *runner, args []string) error {
 		case start == "":
 			start, warning = defaultBase(ctx, g, r.env.Now)
 		default:
-			fetchMissing(ctx, g, start, r.env.Now)
+			if err := fetchMissing(ctx, g, start, r.env.Now, r.env.Stderr); err != nil {
+				return err
+			}
 		}
 		if mcp != "" {
 			if mcp, err = r.mcpGenerate(ctx, st, mcp); err != nil {
@@ -1181,7 +1184,7 @@ func makePrivate(fleetDir string) error {
 	return nil
 }
 
-func fetchOrigin(ctx context.Context, g gitcfg.Repo, now func() time.Time) error {
+func fetchOrigin(ctx context.Context, g gitcfg.Repo, url string, now func() time.Time) error {
 	started := now()
 	fctx, cancel := context.WithTimeout(ctx, fetchWait)
 	defer cancel()
@@ -1189,41 +1192,53 @@ func fetchOrigin(ctx context.Context, g gitcfg.Repo, now func() time.Time) error
 		return err
 	}
 	if mark, err := g.CommonPath(ctx, fetchMark); err == nil {
-		_ = os.WriteFile(mark, []byte(started.Format(time.RFC3339Nano)), 0o600)
+		_ = os.WriteFile(mark, fmt.Appendf(nil, "%x %s", sha256.Sum256([]byte(url)), started.Format(time.RFC3339Nano)), 0o600)
 	}
 	return nil
 }
 
-func fetchedLately(ctx context.Context, g gitcfg.Repo, now time.Time) bool {
+func fetchedLately(ctx context.Context, g gitcfg.Repo, url string, now time.Time) (time.Duration, bool) {
 	mark, err := g.CommonPath(ctx, fetchMark)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	b, err := os.ReadFile(mark)
 	if err != nil {
-		return false
+		return 0, false
 	}
-	at, err := time.Parse(time.RFC3339Nano, string(b))
+	of, when, _ := strings.Cut(string(b), " ")
+	at, err := time.Parse(time.RFC3339Nano, when)
 	age := now.Sub(at)
-	return err == nil && age >= 0 && age < fetchFresh
+	return age, err == nil && of == fmt.Sprintf("%x", sha256.Sum256([]byte(url))) && age >= 0 && age < fetchFresh
 }
 
-func fetchMissing(ctx context.Context, g gitcfg.Repo, ref string, now func() time.Time) {
-	if _, err := g.Git(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err != nil {
-		_ = fetchOrigin(ctx, g, now)
+func fetchMissing(ctx context.Context, g gitcfg.Repo, ref string, now func() time.Time, note io.Writer) error {
+	if _, err := g.Git(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err == nil {
+		return nil
 	}
+	url, err := g.Git(ctx, "remote", "get-url", "origin")
+	if err != nil {
+		return nil
+	}
+	fmt.Fprintf(note, "fetching origin for --base %s (%d s at most)\n", ref, int(fetchWait.Seconds()))
+	if err := fetchOrigin(ctx, g, url, now); err != nil {
+		return fmt.Errorf("%w: --base %s names no commit in %s, and the fetch for it failed: %s", state.ErrInvalid, ref, g.Dir, strings.Join(strings.Fields(err.Error()), " "))
+	}
+	return nil
 }
 
 func defaultBase(ctx context.Context, g gitcfg.Repo, now func() time.Time) (base, warning string) {
-	if _, err := g.Git(ctx, "remote", "get-url", "origin"); err != nil {
+	url, err := g.Git(ctx, "remote", "get-url", "origin")
+	if err != nil {
 		return "HEAD", ""
 	}
-	if fetchedLately(ctx, g, now()) {
+	if age, fresh := fetchedLately(ctx, g, url, now()); fresh {
 		if remote := remoteDefault(ctx, g); remote != "" {
-			return remote, ""
+			tip, _ := g.Git(ctx, "rev-parse", "--short", remote)
+			return remote, fmt.Sprintf("not fetched again: %s is at %s, fetched %d s ago; a merge since then is not in this worktree", remote, strings.TrimSpace(tip), int(age.Seconds()))
 		}
 	}
-	err := fetchOrigin(ctx, g, now)
+	err = fetchOrigin(ctx, g, url, now)
 	remote := remoteDefault(ctx, g)
 	switch {
 	case err == nil && remote == "":

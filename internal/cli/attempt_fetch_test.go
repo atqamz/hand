@@ -45,11 +45,23 @@ func TestAttemptStartFetchesAgainOnlyAfterAMinuteOrForAMissingRef(t *testing.T) 
 	first := push("main")
 	start(first, "the first start")
 	second := push("main")
-	start(first, "at once")
+	note := "not fetched again: origin/main is at " + gitIn(t, fx.repo, "rev-parse", "--short", first) + ", fetched 0 s ago"
+	if out := start(first, "at once"); !strings.Contains(out, note) {
+		t.Fatalf("start at once = %q, want %q", out, note)
+	}
 	fx.h.advance(time.Minute - time.Nanosecond)
 	start(first, "just under a minute")
 	fx.h.advance(time.Nanosecond)
-	start(second, "after a minute")
+	if out := start(second, "after a minute"); strings.Contains(out, "not fetched again") {
+		t.Fatalf("start after a minute = %q", out)
+	}
+	later := push("main")
+	fx.h.advance(-time.Second)
+	start(later, "the clock went back")
+	second = push("main")
+	gitIn(t, fx.repo, "remote", "set-url", "origin", origin+"/.")
+	start(second, "another origin address")
+	gitIn(t, fx.repo, "remote", "set-url", "origin", origin)
 
 	third := push("main")
 	fx.h.advance(time.Minute)
@@ -58,6 +70,10 @@ func TestAttemptStartFetchesAgainOnlyAfterAMinuteOrForAMissingRef(t *testing.T) 
 	}
 	if out := start(second, "origin away"); !strings.Contains(out, "fetch failed (") {
 		t.Fatalf("start with origin away = %q", out)
+	}
+	out, errOut, code := fx.h.run("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "--base", "origin/nothing", "t1")
+	if code == 0 || !strings.Contains(errOut, "fetching origin for --base origin/nothing") || !strings.Contains(out+errOut, "the fetch for it failed") {
+		t.Fatalf("missing base with origin away: exit %d: %s%s", code, out, errOut)
 	}
 	if err := os.Rename(origin+".away", origin); err != nil {
 		t.Fatal(err)
