@@ -116,7 +116,7 @@ class WorkerCardRouteTest {
 
   @Test
   fun aWorkerWithNoKeysOpensItsAttemptScreen() {
-    val taken = shown(workerState("a62", null)) { tap("Bash: git push --force") }
+    val taken = shown(workerState("a62", null)) { tap("Blocked · Bash: git push --force") }
     assertEquals(listOf("a62"), taken.attempts)
     assertTrue(taken.presses.isEmpty())
     assertTrue(taken.toggles.isEmpty())

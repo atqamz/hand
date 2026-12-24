@@ -7,54 +7,55 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
 internal val KEY_ROW = 48.dp
 
-private const val DIMMED = .55f
+private val FIXED_KEYS = listOf(listOf("1", "2", "3"), listOf("esc", "up", "down"), listOf("enter"))
 
-private val FIXED_KEYS = listOf("enter", "esc", "up", "down", "1", "2", "3")
-
-private fun title(need: Need) =
-  need.title ?: "${need.word.lowercase().replaceFirstChar(Char::uppercase)} ${need.ref.orEmpty()}".trim()
+private fun title(need: Need): String {
+  val word = need.word.lowercase().replaceFirstChar(Char::uppercase)
+  val title = need.title ?: return "$word ${need.ref.orEmpty()}".trim()
+  return if (title.startsWith("$word ", ignoreCase = true)) title else "$word · $title"
+}
 
 private fun supervisorLabel(supervisor: Supervisor?) =
   supervisor?.let { s ->
@@ -87,7 +88,7 @@ private fun NeedRow(entry: Entry, supervisor: Supervisor?, sent: String?, onClic
   ) {
     Icon(glyph(tone), null, Modifier.size(20.dp), hand.ink(tone))
     Column(Modifier.weight(1f)) {
-      Text(title(entry.need), maxLines = 1, overflow = TextOverflow.Ellipsis, style = type.bodyLarge)
+      Text(title(entry.need), maxLines = 2, overflow = TextOverflow.Ellipsis, style = type.bodyLarge)
       Meta(meta(entry, supervisor, sent))
     }
     if (onClick != null) {
@@ -100,17 +101,6 @@ private fun NeedRow(entry: Entry, supervisor: Supervisor?, sent: String?, onClic
     }
   }
   HorizontalDivider(color = hand.line)
-}
-
-@Composable
-private fun Countdown(left: String) {
-  val hand = LocalHand.current
-  Row(
-    Modifier.height(22.dp).background(hand.bg, CircleShape).padding(horizontal = 8.dp),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    Label(left, hand.ink(Tone.Fail))
-  }
 }
 
 @Composable
@@ -139,24 +129,45 @@ private fun NeedCard(
       Icon(glyph(tone), null, Modifier.size(20.dp), hand.ink(tone))
       Column(Modifier.weight(1f)) {
         Text(title(need), style = type.titleMedium)
-        Meta(meta(entry, supervisor, sent))
+        val about = meta(entry, supervisor, sent)
+        Text(
+          buildAnnotatedString {
+            append(about)
+            countdown?.let {
+              if (about.isNotEmpty()) append(" · ")
+              withStyle(SpanStyle(color = hand.ink(Tone.Fail), fontWeight = FontWeight.SemiBold)) {
+                append("denies itself in $it")
+              }
+            }
+          },
+          color = hand.muted,
+          style = type.bodySmall.copy(fontFeatureSettings = "tnum")
+        )
       }
-      countdown?.let { Countdown(it) }
     }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
   }
 }
 
 @Composable
-private fun KeyRow(
-  keys: List<Pair<String, List<String>>>,
-  enabled: Boolean,
-  onPress: (List<String>) -> Unit
-) {
+private fun Key(label: String, keys: List<String>, enabled: Boolean, onPress: (List<String>) -> Unit, modifier: Modifier) =
+  Action(label, { onPress(keys) }, modifier.heightIn(min = KEY_ROW), enabled)
+
+@Composable
+private fun FixedKeys(enabled: Boolean, onPress: (List<String>) -> Unit) {
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    keys.forEach { (label, press) ->
-      Action(label, { onPress(press) }, Modifier.fillMaxWidth().heightIn(min = KEY_ROW), enabled)
+    FIXED_KEYS.forEach { line ->
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        line.forEach { Key(it, listOf(it), enabled, onPress, Modifier.weight(1f)) }
+      }
     }
+  }
+}
+
+@Composable
+private fun OptionKeys(options: List<AskOption>, enabled: Boolean, onPress: (List<String>) -> Unit) {
+  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    options.forEach { Key(it.label, it.keys, enabled, onPress, Modifier.fillMaxWidth()) }
   }
 }
 
@@ -218,11 +229,7 @@ private fun BlockedBody(
   ScreenExcerpt(need.excerpt)
   val ask = supervisor?.ask
   val enabled = supervisor?.keys != null && !pressing
-  if (ask != null) {
-    KeyRow(ask.options.map { it.label to it.keys }, enabled, onPress)
-  } else {
-    KeyRow(FIXED_KEYS.map { it to listOf(it) }, enabled, onPress)
-  }
+  if (ask != null) OptionKeys(ask.options, enabled, onPress) else FixedKeys(enabled, onPress)
   Misread(need.ref.orEmpty(), onForce)
 }
 
@@ -234,7 +241,7 @@ private fun WorkerBody(
   onOpen: () -> Unit
 ) {
   ScreenExcerpt(need.excerpt)
-  KeyRow(need.keys?.options.orEmpty().map { it.label to it.keys }, !pressing, onPress)
+  OptionKeys(need.keys?.options.orEmpty(), !pressing, onPress)
   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
     TextButton(onOpen, Modifier.heightIn(min = KEY_ROW)) {
       Text("Open ${need.attempt ?: need.ref.orEmpty()}", color = LocalHand.current.ink(Tone.Accent), style = type.bodyMedium)
@@ -282,53 +289,44 @@ private fun SupervisorBody(
   state.headNote?.let { Meta(it.text) }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TriageHead(
-  triage: Triage,
-  onStep: (Int) -> Unit,
-  onTasks: () -> Unit
-) {
+private fun TriageHead(triage: Triage, onStep: (Int) -> Unit) {
   val hand = LocalHand.current
-  val position = "Ticket ${triage.at} of ${triage.of}"
-  Column(
-    Modifier.fillMaxWidth().padding(16.dp, 8.dp).semantics { isTraversalGroup = true },
-    verticalArrangement = Arrangement.spacedBy(8.dp)
+  Row(
+    Modifier.fillMaxWidth()
+      .heightIn(min = KEY_ROW)
+      .padding(start = 16.dp, end = 8.dp)
+      .semantics { isTraversalGroup = true },
+    verticalAlignment = Alignment.CenterVertically
   ) {
     Text(
-      position,
-      Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+      "${triage.at} of ${triage.of}",
+      Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
       color = hand.fg,
       style = type.labelLarge
     )
-    FlowRow(
-      Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      val tickets = Modifier.heightIn(min = KEY_ROW)
-      Action(
-        "Previous",
-        { onStep(-1) },
-        tickets.alpha(if (triage.first) DIMMED else 1f).semantics {
-          contentDescription =
-            if (triage.first) "No previous ticket, this is ticket ${triage.at} of ${triage.of}"
-            else "Previous ticket, ${triage.at - 1} of ${triage.of}"
-        },
+    if (triage.of > 1) {
+      Step(
+        if (triage.first) "No previous ticket, this is ticket ${triage.at} of ${triage.of}"
+        else "Previous ticket, ${triage.at - 1} of ${triage.of}",
+        180f,
         !triage.first
-      )
-      Action(
-        "Next",
-        { onStep(1) },
-        tickets.alpha(if (triage.last) DIMMED else 1f).semantics {
-          contentDescription =
-            if (triage.last) "No next ticket, this is ticket ${triage.at} of ${triage.of}"
-            else "Next ticket, ${triage.at + 1} of ${triage.of}"
-        },
+      ) { onStep(-1) }
+      Step(
+        if (triage.last) "No next ticket, this is ticket ${triage.at} of ${triage.of}"
+        else "Next ticket, ${triage.at + 1} of ${triage.of}",
+        0f,
         !triage.last
-      )
-      Action("Show tasks", onTasks, tickets)
+      ) { onStep(1) }
     }
+  }
+  HorizontalDivider(color = hand.line)
+}
+
+@Composable
+private fun Step(name: String, turn: Float, enabled: Boolean, onClick: () -> Unit) {
+  IconButton(onClick, Modifier.size(KEY_ROW).semantics { contentDescription = name }, enabled) {
+    Icon(HandIcons.Chevron, null, Modifier.size(20.dp).rotate(turn))
   }
 }
 
@@ -370,67 +368,61 @@ fun NeedsScreen(
   onAttempt: (String) -> Unit,
   choice: @Composable (String) -> Unit,
   onStep: (Int) -> Unit = {},
-  onTasks: () -> Unit = {},
   onControl: (HeadControl) -> Unit = {},
   onChat: () -> Unit = {},
   oldFiles: (@Composable () -> Unit)? = null
 ) {
   if (state.bands.isEmpty()) return AllClear(state)
   val open = state.openKey()
+  val entries = state.bands.flatMap { it.entries }
+  val list = rememberLazyListState()
+  LaunchedEffect(open) { if (open != null) list.scrollToItem(0) }
   Column(Modifier.fillMaxSize()) {
-    state.triage()?.let { TriageHead(it, onStep, onTasks) }
-    LazyColumn(Modifier.weight(1f)) {
+    state.triage()?.let { TriageHead(it, onStep) }
+    LazyColumn(Modifier.weight(1f), list) {
       items(state.limits) { LimitLine(it) }
-      for (band in state.bands) {
-        item(key = band.title) {
-          Text(
-            band.title,
-            Modifier.fillMaxWidth().semantics { heading() }.padding(16.dp, 16.dp, 16.dp, 4.dp),
-            color = LocalHand.current.ink(band.tone),
-            style = type.labelLarge,
-            textAlign = TextAlign.Start
-          )
-        }
-        items(band.entries, key = { it.key }) { entry ->
-          val expands = entry.opens == Opens.Card || entry.opens == Opens.Choice
-          val ref = entry.need.ref.orEmpty()
-          val attempt = entry.need.attempt?.takeIf(String::isNotEmpty)
-          val sent = state.pressed[entry.key]
-          when {
-            expands && entry.key == open ->
-              NeedCard(
-                entry,
-                state.supervisor,
-                sent,
-                if (entry.need.kind in SCREEN_KINDS) state.left else null,
-                { onToggle(entry.key) }
-              ) {
-                when {
-                  entry.need.kind == "blocked" ->
-                    BlockedBody(
-                      entry.need,
-                      state.supervisor,
-                      entry.key in state.pressing,
-                      { onPress(entry.key, it) },
-                      onForce
-                    )
-                  entry.need.kind == "worker" ->
-                    WorkerBody(entry.need, entry.key in state.pressing, { onPress(entry.key, it) }) {
-                      onAttempt(attempt ?: ref)
-                    }
-                  entry.opens == Opens.Choice -> choice(ref)
-                  else -> SupervisorBody(entry.need, state, onControl, onChat, oldFiles)
+      entries.firstOrNull { it.key == open }?.let { entry ->
+        val ref = entry.need.ref.orEmpty()
+        val attempt = entry.need.attempt?.takeIf(String::isNotEmpty)
+        item(key = "card:${entry.key}") {
+          NeedCard(
+            entry,
+            state.supervisor,
+            state.pressed[entry.key],
+            if (entry.need.kind in SCREEN_KINDS) state.left else null,
+            { onToggle(entry.key) }
+          ) {
+            when {
+              entry.need.kind == "blocked" ->
+                BlockedBody(
+                  entry.need,
+                  state.supervisor,
+                  entry.key in state.pressing,
+                  { onPress(entry.key, it) },
+                  onForce
+                )
+              entry.need.kind == "worker" ->
+                WorkerBody(entry.need, entry.key in state.pressing, { onPress(entry.key, it) }) {
+                  onAttempt(attempt ?: ref)
                 }
-              }
-            expands -> NeedRow(entry, state.supervisor, sent) { onToggle(entry.key) }
-            entry.opens == Opens.Report ->
-              NeedRow(entry, state.supervisor, sent) { onReport(ref) }
-            entry.opens == Opens.Unshown ->
-              NeedRow(entry, state.supervisor, sent) {
-                if (attempt != null) onAttempt(attempt) else onNotice(notShown(entry.unshown()))
-              }
-            else -> NeedRow(entry, state.supervisor, sent, attempt?.let { { onAttempt(it) } })
+              entry.opens == Opens.Choice -> choice(ref)
+              else -> SupervisorBody(entry.need, state, onControl, onChat, oldFiles)
+            }
           }
+        }
+      }
+      items(entries.filter { it.key != open }, key = { it.key }) { entry ->
+        val ref = entry.need.ref.orEmpty()
+        val attempt = entry.need.attempt?.takeIf(String::isNotEmpty)
+        val sent = state.pressed[entry.key]
+        when (entry.opens) {
+          Opens.Card, Opens.Choice -> NeedRow(entry, state.supervisor, sent) { onToggle(entry.key) }
+          Opens.Report -> NeedRow(entry, state.supervisor, sent) { onReport(ref) }
+          Opens.Unshown ->
+            NeedRow(entry, state.supervisor, sent) {
+              if (attempt != null) onAttempt(attempt) else onNotice(notShown(entry.unshown()))
+            }
+          Opens.Row -> NeedRow(entry, state.supervisor, sent, attempt?.let { { onAttempt(it) } })
         }
       }
       if (state.more > 0) {

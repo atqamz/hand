@@ -38,6 +38,8 @@ internal class Taps(private val view: View) {
 
   fun rect(label: String): Rect = rect(nodes().first { node -> names(node).any { it.startsWith(label) } })
 
+  fun target(label: String): Rect = rect(nodes().first { label in names(it) && SemanticsActions.OnClick in it.config })
+
   fun visible(label: String): Rect = nodes().first { node -> names(node).any { it.startsWith(label) } }.boundsInRoot
 
   fun links(label: String): List<Int> =

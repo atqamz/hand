@@ -65,7 +65,6 @@ private fun queue(open: String?, vararg needs: Need) =
 
 private class Stepped {
   val steps = mutableListOf<Int>()
-  var tasks = 0
 }
 
 private val choices =
@@ -127,13 +126,94 @@ class NeedsTriageScreenTest {
   }
 
   @Test
-  fun everyKeyIsAFullWidthRowOfAtLeast48dp() {
+  fun theFixedKeysAreAGridOfDigitsThenEscAndArrowsThenAFullWidthEnter() {
     shown(queue(null, blockedNeed)) {
-      val sizes = listOf("enter", "esc", "up", "down", "1", "2", "3").map { size(it) }
-      assertTrue(sizes.all { it.second >= 48f })
-      assertEquals(1, sizes.map { it.first }.toSet().size)
-      assertTrue(sizes.first().first > 280f)
+      val lines = listOf(listOf("1", "2", "3"), listOf("esc", "up", "down"), listOf("enter"))
+      lines.forEach { line ->
+        assertEquals(line.toString(), 1, line.map { target(it).top }.toSet().size)
+        assertEquals(line.map { target(it).left }.sorted(), line.map { target(it).left })
+        line.forEach { assertTrue(it, size(it).second >= 48f && size(it).first >= 48f) }
+      }
+      assertEquals(lines.map { target(it.first()).top }.sorted(), lines.map { target(it.first()).top })
+      assertTrue(size("enter").first > 280f)
     }
+  }
+
+  @Test
+  fun everyAnswerKeyIsAFullWidthLineOfItsOwn() {
+    shown(queue(null, workerNeed)) {
+      val labels = workerKeys.options.map { it.label }
+      assertEquals(labels.size, labels.map { target(it).top }.toSet().size)
+      labels.forEach { assertTrue(it, size(it).first > 280f && size(it).second >= 48f) }
+    }
+  }
+
+  @Test
+  fun theOpenCardStandsAboveEveryOtherItemAndNoneIsListedTwice() {
+    shown(queue("worker:a61", reportNeed, blockedNeed, workerNeed, decisionNeed)) {
+      val card = rect("Open a61").top
+      listOf("Report · Cookie rename: done", "Blocked · Bash: rm -f", "Decision · Pin the parser").forEach {
+        assertTrue(it, rect(it).top > card)
+      }
+      assertEquals(1, labels().count { it == "Blocked · Bash: git push --force · proceed?" })
+    }
+  }
+
+  @Test
+  fun theCountdownStandsInTheOpenCardsHeader() {
+    shown(queue(null, blockedNeed, workerNeed).copy(left = "1:59")) {
+      assertTrue(labels().any { it.endsWith("s3 · claude opus high · denies itself in 1:59") })
+      assertTrue(rect("s3 · claude opus high").top < rect("Run git push").top)
+    }
+  }
+
+  @Test
+  fun aTitleThatStartsWithItsWordDoesNotSayItTwice() {
+    val none = Need("nosup", "n1", "No supervisor is running", "NO SUPERVISOR", "wait")
+    val reporting = Need("report", "r92", "Reporting is slow", "REPORT", "neutral", report = "r92")
+    shown(queue("", none, reporting)) {
+      assertTrue(labels().toString(), "No supervisor is running" in labels())
+      assertTrue(labels().toString(), "Report · Reporting is slow" in labels())
+    }
+  }
+
+  @Test
+  fun theOtherItemsRowsOpenNothingButThemselves() {
+    val toggled = mutableListOf<String>()
+    val pressed = mutableListOf<String>()
+    val reports = mutableListOf<String>()
+    lateinit var view: View
+    frames.onFrame = {
+      val taps = Taps(view)
+      taps.tap("Blocked · Bash: git push --force · proceed?")
+      taps.tap("Decision · Pin the parser to which version?")
+      taps.tap("Report · Cookie rename: done")
+    }
+    paparazzi.snapshot {
+      HandTheme(false) {
+        view = LocalView.current
+        FleetScreen(
+          "f000000000003",
+          queue(null, blockedNeed, workerNeed, decisionNeed, reportNeed),
+          {},
+          {},
+          {},
+          { toggled += it },
+          { reports += it },
+          {},
+          {},
+          {},
+          { key, _ -> pressed += key },
+          {},
+          {},
+          chat = {},
+          choice = {}
+        )
+      }
+    }
+    assertEquals(listOf("worker:a61", "decision:d12"), toggled)
+    assertEquals(listOf("r91"), reports)
+    assertTrue(pressed.isEmpty())
   }
 
   @Test
@@ -149,7 +229,7 @@ class NeedsTriageScreenTest {
   fun theMisreadToggleAndTheOpenCardsHeaderAreAtLeast48dp() {
     shown(queue(null, blockedNeed)) {
       assertTrue(size("Screen misread?").second >= 48f)
-      assertTrue(size("Bash: rm -f \$r/\$f · proceed?").second >= 48f)
+      assertTrue(size("Blocked · Bash: rm -f \$r/\$f · proceed?").second >= 48f)
     }
   }
 
@@ -177,23 +257,30 @@ class NeedsTriageScreenTest {
   @Test
   fun collapsedNeedRowsAreAtLeast48dp() {
     shown(queue("", blockedNeed, workerNeed, decisionNeed)) {
-      listOf("Bash: rm -f \$r/\$f · proceed?", "Bash: git push --force · proceed?", "Pin the parser to which version?")
+      listOf(
+        "Blocked · Bash: rm -f \$r/\$f · proceed?",
+        "Blocked · Bash: git push --force · proceed?",
+        "Decision · Pin the parser to which version?"
+      )
         .forEach { assertTrue(it, size(it).second >= 48f) }
     }
   }
 
   @Test
-  fun theTriageHeadReadsTheTicketAndItsButtonsAreAtLeast48dp() {
+  fun theHeadReadsThePlaceAndItsArrowsAreAtLeast48dp() {
     shown(queue(null, blockedNeed, reportNeed, workerNeed)) {
-      assertTrue("Ticket 1 of 2" in labels())
-      listOf("Previous", "Next", "Show tasks").forEach { assertTrue(it, size(it).second >= 48f) }
+      assertTrue("1 of 2" in labels())
+      assertFalse("Show tasks" in labels())
+      listOf("No previous ticket, this is ticket 1 of 2", "Next ticket, 2 of 2").forEach {
+        assertTrue(it, size(it).first >= 48f && size(it).second >= 48f)
+      }
     }
   }
 
   @Test
-  fun theButtonsNameTheirActionAndWhereTheyGo() {
+  fun theArrowsNameTheirActionAndWhereTheyGo() {
     shown(queue("worker:a61", blockedNeed, workerNeed, decisionNeed)) {
-      assertTrue("Ticket 2 of 3" in labels())
+      assertTrue("2 of 3" in labels())
       assertTrue("Previous ticket, 1 of 3" in labels())
       assertTrue("Next ticket, 3 of 3" in labels())
     }
@@ -202,62 +289,42 @@ class NeedsTriageScreenTest {
   @Test
   fun previousIsOffOnTheFirstTicketAndNextOnTheLast() {
     shown(queue(null, blockedNeed, workerNeed)) {
-      assertTrue(disabled("Previous"))
-      assertFalse(disabled("Next"))
-      assertFalse(disabled("Show tasks"))
-      assertTrue("No previous ticket, this is ticket 1 of 2" in labels())
+      assertTrue(disabled("No previous ticket, this is ticket 1 of 2"))
+      assertFalse(disabled("Next ticket, 2 of 2"))
     }
     shown(queue("worker:a61", blockedNeed, workerNeed)) {
-      assertFalse(disabled("Previous"))
-      assertTrue(disabled("Next"))
-      assertTrue("No next ticket, this is ticket 2 of 2" in labels())
+      assertFalse(disabled("Previous ticket, 1 of 2"))
+      assertTrue(disabled("No next ticket, this is ticket 2 of 2"))
     }
   }
 
   @Test
-  fun theButtonsStepOneWayOrTheOtherAndNothingElse() {
+  fun theArrowsStepOneWayOrTheOtherAndNothingElse() {
     val taken =
       shown(queue("worker:a61", blockedNeed, workerNeed, decisionNeed)) {
-        tap("Previous")
-        tap("Next")
+        tap("Previous ticket, 1 of 3")
+        tap("Next ticket, 3 of 3")
       }
     assertEquals(listOf(-1, 1), taken.steps)
   }
 
   @Test
-  fun noTicketHeadWhenNothingIsOpenOrNothingOpens() {
-    shown(queue("", blockedNeed, workerNeed)) { assertFalse(labels().any { it.startsWith("Ticket ") }) }
-    shown(queue(null, reportNeed)) { assertFalse("Next" in labels()) }
+  fun oneWaitingCardHasNoArrowsAndTheSameHeadHeight() {
+    var alone = 0f
+    var two = 0f
+    shown(queue(null, blockedNeed)) {
+      assertTrue("1 of 1" in labels())
+      assertFalse(labels().any { "previous" in it.lowercase() || "next" in it.lowercase() })
+      alone = rect("Blocked · Bash").top
+    }
+    shown(queue(null, blockedNeed, workerNeed)) { two = rect("Blocked · Bash").top }
+    assertEquals(two, alone)
   }
 
   @Test
-  fun showTasksOpensTheTasksTab() {
-    val tabs = mutableListOf<Tab>()
-    lateinit var view: View
-    frames.onFrame = { Taps(view).tap("Show tasks") }
-    paparazzi.snapshot {
-      HandTheme(false) {
-        view = LocalView.current
-        FleetScreen(
-          "f000000000003",
-          queue(null, blockedNeed),
-          {},
-          {},
-          { tabs += it },
-          {},
-          {},
-          {},
-          {},
-          {},
-          { _, _ -> },
-          {},
-          {},
-          chat = {},
-          choice = {}
-        )
-      }
-    }
-    assertEquals(listOf(Tab.Tasks), tabs)
+  fun noHeadWhenNothingIsOpenOrNothingOpens() {
+    shown(queue("", blockedNeed, workerNeed)) { assertFalse(labels().any { it.endsWith(" of 2") }) }
+    shown(queue(null, reportNeed)) { assertFalse(labels().any { it.endsWith(" of 1") }) }
   }
 
   @Test

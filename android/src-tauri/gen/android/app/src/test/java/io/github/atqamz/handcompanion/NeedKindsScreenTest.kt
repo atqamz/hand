@@ -212,7 +212,7 @@ class NeedKindsRouteTest {
   fun aKindThatNamesAnAttemptOpensThatAttempt() {
     val taken =
       shown(interrupted) {
-        tap("Flaky test in the nightly pipeline")
+        tap("Failed · Flaky test in the nightly pipeline")
         tap("Limited a70")
       }
     assertEquals(listOf("a61", "a70"), taken.attempts)
@@ -259,10 +259,10 @@ class NeedKindsRouteTest {
   fun theBackgroundKindsOpenTheirAttemptAndTheOldFilesCardTakesNoNotice() {
     val taken =
       shown(background) {
-        tap("Its turn ended without a report")
-        tap("Turn running for 3h 05m")
-        tap("Worktree kept: uncommitted changes")
-        tap("3 old files in reports/ and shots/")
+        tap("Quiet · Its turn ended without a report")
+        tap("Long turn · Turn running for 3h 05m")
+        tap("Kept · Worktree kept: uncommitted changes")
+        tap("Old files · 3 old files in reports/ and shots/")
       }
     assertEquals(listOf("a8", "a9", "a55"), taken.attempts)
     assertTrue(taken.notices.isEmpty())

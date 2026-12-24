@@ -197,7 +197,6 @@ fun FleetScreen(
             onAttempt,
             choice,
             onStep,
-            { onTab(Tab.Tasks) },
             onControl,
             { onTab(Tab.Chat) },
             oldFiles

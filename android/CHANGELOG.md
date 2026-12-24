@@ -33,6 +33,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - Fixed: a file that cannot be shown says why and what to do: the Board cannot be reached, the file is gone, it cannot be decoded or it is too large. A damaged picture no longer reads as too large.
 - Fixed: a video reads ahead so that it does not wait for each block, shows Loading… while it waits, and when the file stops coming says why, keeps the place and offers Retry. The place is also kept when the phone is turned, and leaving a page stops its audio or video.
 - Fixed: a Markdown file in the document viewer shows its pictures, and a link to a picture file opens it.
+- Needs has a one-line head with arrows, the fixed screen keys as a grid, the other items as a list below the open one and the time until a screen denies itself in the card's head. While you look at Needs, another card never takes the open one's place: after an answer you tap the next item yourself.
 
 ## 0.1.0
 

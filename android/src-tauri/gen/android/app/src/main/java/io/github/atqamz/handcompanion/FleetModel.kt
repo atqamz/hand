@@ -215,13 +215,11 @@ fun body(state: FleetState) =
 private fun FleetState.expanding(): List<String> =
   bands.flatMap { it.entries }.filter { it.opens == Opens.Card || it.opens == Opens.Choice }.map { it.key }
 
+private const val LEFT = "left"
+
 fun FleetState.openKey(): String? {
   val keys = expanding()
-  return when (open) {
-    "" -> null
-    in keys -> open
-    else -> keys.firstOrNull()
-  }
+  return if (open == null) keys.firstOrNull() else open.takeIf { it in keys }
 }
 
 data class Triage(val at: Int, val of: Int) {
@@ -273,8 +271,15 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
     reachable = true,
     stopArmedUntil = if (supervisor == status.supervisor) stopArmedUntil else null
   )
-  val topMoved = next.expanding().firstOrNull() != expanding().firstOrNull()
-  return if (open == "" && topMoved) next.copy(open = null) else next
+  val keys = next.expanding()
+  val topMoved = keys.firstOrNull() != expanding().firstOrNull()
+  val kept =
+    when {
+      tab != Tab.Needs -> open?.takeIf { it in keys || it == "" && !topMoved }
+      bands.isEmpty() -> null
+      else -> openKey()?.takeIf { it in keys } ?: if (open == "") "" else LEFT
+    }
+  return next.copy(open = kept)
 }
 
 fun limitLine(limit: Limit): String {
@@ -547,7 +552,18 @@ class FleetModel(
     if (!lock.isLocked && !tasksLock.isLocked) viewModelScope.launch { refresh() }
   }
 
-  fun select(tab: Tab) = mutableState.update { it.copy(tab = tab) }
+  fun select(tab: Tab) =
+    mutableState.update { it.copy(tab = tab, open = it.open.takeIf { key -> key != LEFT || it.tab == tab }) }
+
+  fun arrive(tab: Tab) {
+    select(tab)
+    if (tab == Tab.Needs) viewModelScope.launch { openWorst() }
+  }
+
+  suspend fun openWorst() {
+    refresh()
+    mutableState.update { it.copy(open = null) }
+  }
 
   fun openTasks() {
     if (mutableState.value.tasks.loaded || tasksLock.isLocked) return
@@ -690,7 +706,7 @@ class FleetModel(
         if (error is BoardError.Conflict) Notice(ref, SCREEN_MOVED)
         else Notice(ref, pressRefusal(ref, error))
       if (error is BoardError.Conflict) refresh()
-      mutableState.update { it.noticed(notice).copy(open = entry.key) }
+      mutableState.update { it.noticed(notice).copy(open = if (it.openKey() == entry.key) entry.key else it.open) }
       return Receipt(notice, entry.key)
     } finally {
       mutableState.update { it.copy(pressing = it.pressing - entry.key) }

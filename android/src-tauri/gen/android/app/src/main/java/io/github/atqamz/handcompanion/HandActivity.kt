@@ -638,7 +638,7 @@ class HandActivity : ComponentActivity() {
           history = null
           alerts = null
           phone = false
-          tab?.let { fleetModel(id).select(it) }
+          tab?.let { fleetModel(id).arrive(it) }
           open = id
         }
         val browse = { url: String ->
