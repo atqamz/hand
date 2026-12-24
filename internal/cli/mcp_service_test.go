@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +44,7 @@ func mcpServerMain(args []string) int {
 			port = args[i+1]
 		}
 	}
+	fakebin.Append(p["log"]+".env", os.Getenv("LUVUS_HOME")+"\n"+os.Getenv("HAND_LUVUS_SOCKET"))
 	if p["wide"] != "" {
 		host = "0.0.0.0"
 	}
@@ -273,6 +275,39 @@ func (fx *mcpFixture) noAttempts(t *testing.T) {
 	}
 }
 
+func useRelativePaths(t *testing.T, h *harness) {
+	t.Helper()
+	if err := os.Symlink(h.vars["HAND_LUVUS_SOCKET"], "luvus.sock"); err != nil {
+		t.Fatal(err)
+	}
+	old := maps.Clone(h.vars)
+	h.vars["SECONDHAND_HOME"], h.vars["LUVUS_HOME"], h.vars["HAND_LUVUS_SOCKET"] = "shared", "luvus", "luvus.sock"
+	t.Cleanup(func() { h.vars = old })
+}
+
+func TestMCPSharedServiceStartsFromInsideAnotherFleet(t *testing.T) {
+	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
+	other := t.TempDir()
+	writeFiles(t, other, map[string]string{"hand.db": ""})
+	t.Chdir(other)
+	useRelativePaths(t, fx.h)
+	if out, errOut, code := fx.start("t1"); code != 0 {
+		t.Fatalf("code=%d out=%q stderr=%q", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(fx.h.home, "shared")); !os.IsNotExist(err) {
+		t.Fatalf("the server used a second shared folder inside its fleet home: %v", err)
+	}
+	sock := filepath.Join(other, "luvus.sock")
+	eventually(t, func() bool { return len(fx.starts()) == 1 })
+	got, _ := os.ReadFile(fx.log + ".env")
+	if want := filepath.Join(other, "luvus") + "\n" + sock + "\n"; string(got) != want {
+		t.Fatalf("the server's Luvus paths = %q, want %q", got, want)
+	}
+	if got := storedSocket(t, fx.h, "attempt"); got != sock {
+		t.Fatalf("attempt socket = %q, want %q: a started service takes this row for another luvus's", got, sock)
+	}
+}
+
 func TestMCPSharedServiceIsStartedOnceAndConfigHoldsOnlyItsURL(t *testing.T) {
 	fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"0"}`)
 	out, errOut, code := fx.start("t1")
@@ -414,6 +449,7 @@ func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
 			if tc.booting {
 				if !tc.own {
 					serve := exec.Command(os.Args[0], "mcp", "_serve", "--file", fx.set, "browser")
+					serve.Dir = fx.h.home
 					serve.Env = append(fx.h.env(io.Discard, io.Discard).Environ(), "HAND_HOME="+fx.h.home)
 					if err := serve.Start(); err != nil {
 						t.Fatal(err)

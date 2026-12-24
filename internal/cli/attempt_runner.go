@@ -92,7 +92,7 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 		},
 	}, fleet.Worktrees(r.root, r.fleet.ID))
 	if err != nil {
-		return err
+		return startedNothing(err)
 	}
 	fmt.Fprintf(r.env.Stdout, "attempt: %s\nrunner: %s\n", state.AttemptRef(a.ID), rn.Name)
 	return r.awaitOrder(ctx, st, rn, order)

@@ -429,7 +429,6 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 		if warning != "" {
 			d.Field("warning", warning)
 		}
-		r.fieldWarn(&d)
 		fields, _, err := r.afterStart(ctx, st, cl, a, project.Repo)
 		if err != nil {
 			return err
@@ -437,6 +436,7 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 		for _, f := range fields {
 			d.Field(f[0], f[1])
 		}
+		r.fieldWarn(&d)
 		return r.print(&d)
 	})
 }
