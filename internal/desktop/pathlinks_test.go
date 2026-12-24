@@ -623,3 +623,25 @@ func TestALinkKeepsTheKeyboardWhenAnEarlierPathResolves(t *testing.T) {
 		})
 	}
 }
+
+func TestOneDocumentLineLinksAtMostTwoHundredTimes(t *testing.T) {
+	const file = "reports/t1/notes.txt"
+	var refs []string
+	for i := range 201 {
+		refs = append(refs, fmt.Sprintf("t%d", i+1))
+	}
+	both(t, func(t *testing.T, dark bool) {
+		f := pathFixture(t, nil)
+		f.docLines = map[string][]string{file: {strings.Join(refs, " "), "see t999"}}
+		f.docs[file] = desktop.Doc{Path: file, Name: "notes.txt", Kind: "text", Text: true, Size: 5, At: "2026-11-20T12:00:00Z"}
+		app := newApp(t, f)
+		tt := sized(t, app, windowWidth, windowHeight, dark)
+		app.OpenDoc(file)
+		frames(tt)
+		for label, want := range map[string]bool{"t200": true, "t201": false, "t999": true} {
+			if _, ok := tt.Find(label); ok != want {
+				t.Errorf("%s is a link = %v, want %v", label, ok, want)
+			}
+		}
+	})
+}

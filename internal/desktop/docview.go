@@ -275,6 +275,8 @@ func (a *App) docText(c *ui.Context, k kit.Colors, p palette, d Doc) {
 	kit.DocLinesMarked(c, k, w.From, lines, a.DocWrap, marks)
 }
 
+const docLineLinks = 200
+
 func (a *App) docLinks(lines []string) map[int][]kit.TextLink {
 	st := &a.doc
 	src := strings.Join(lines, "\n")
@@ -289,7 +291,9 @@ func (a *App) docLinks(lines []string) map[int][]kit.TextLink {
 				line++
 			}
 			l.From, l.To = l.From-start, l.To-start
-			st.links[line] = append(st.links[line], l)
+			if len(st.links[line]) < docLineLinks {
+				st.links[line] = append(st.links[line], l)
+			}
 		}
 	}
 	a.askPaths(a.Fleet.ID, st.linkCands)
