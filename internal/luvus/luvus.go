@@ -189,7 +189,7 @@ func (c Client) Check(ctx context.Context) (Capabilities, error) {
 
 func Ensure(ctx context.Context, c Client, start func() error) (Capabilities, error) {
 	caps, err := c.Check(ctx)
-	if !errors.Is(err, ErrUnreachable) {
+	if !gone(err) {
 		return caps, err
 	}
 	if err := start(); err != nil {
@@ -201,6 +201,7 @@ func Ensure(ctx context.Context, c Client, start func() error) (Capabilities, er
 var (
 	pingWait     = 5 * time.Second
 	serverExitBy = 10 * time.Second
+	muteAfter    = DefaultTimeout
 )
 
 func (c Client) ping(ctx context.Context, out any) error {
@@ -227,6 +228,18 @@ func (c Client) Running(ctx context.Context) bool {
 	return !gone(err) && !errors.Is(err, ErrForeignOwner)
 }
 
+func (c Client) replies(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, muteAfter)
+	defer cancel()
+	for ; ctx.Err() == nil; time.Sleep(500 * time.Millisecond) {
+		var refusal *Error
+		if err := c.Call(ctx, "ping", nil, nil); err == nil || errors.As(err, &refusal) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid int, marker string) error) error {
 	file := filepath.Join(sessionDir, "server.pid")
 	var pid int
@@ -248,7 +261,9 @@ func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid
 		}
 		return nil
 	}
-	acked := c.Call(ctx, "server.stop", nil, nil) == nil
+	stopErr := c.Call(ctx, "server.stop", nil, nil)
+	var refusal *Error
+	refused := errors.As(stopErr, &refusal)
 	waitCtx, cancel := context.WithTimeout(ctx, serverExitBy)
 	defer cancel()
 	for ; waitCtx.Err() == nil; time.Sleep(50 * time.Millisecond) {
@@ -259,8 +274,20 @@ func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !acked && answers(ctx) {
-		return fmt.Errorf("luvus server %d refused server.stop and still answers; it was left running", pid)
+	if refused {
+		if !alive() {
+			return nil
+		}
+		return fmt.Errorf("luvus server %d refused server.stop; it was left running", pid)
+	}
+	if stopErr != nil {
+		replied := c.replies(ctx)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if replied {
+			return fmt.Errorf("luvus server %d did not answer server.stop but still answers; it was left running", pid)
+		}
 	}
 	if err := kill(pid, marker); err != nil {
 		return err

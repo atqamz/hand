@@ -76,9 +76,9 @@ func newFakeServer(t *testing.T) *fakeServer {
 	}
 	s.writePID(t, s.marker)
 	s.uhp.Handle("ping", func(json.RawMessage) (any, error) { return map[string]any{"version": "0.14.3"}, nil })
-	old := *luvus.ServerExitBy
-	*luvus.ServerExitBy = 400 * time.Millisecond
-	t.Cleanup(func() { *luvus.ServerExitBy = old })
+	old, oldMute := *luvus.ServerExitBy, *luvus.MuteAfter
+	*luvus.ServerExitBy, *luvus.MuteAfter = 400*time.Millisecond, 2*time.Second
+	t.Cleanup(func() { *luvus.ServerExitBy, *luvus.MuteAfter = old, oldMute })
 	return s
 }
 
@@ -176,16 +176,34 @@ func TestStopServerForcesOnlyAnAcknowledgedOrMuteServer(t *testing.T) {
 	refuse := func(json.RawMessage) (any, error) { return nil, fakeuhp.Fail{Code: "busy", Message: "no"} }
 	drop := func(json.RawMessage) (any, error) { return nil, fakeuhp.Drop }
 	ack := func(json.RawMessage) (any, error) { return map[string]any{}, nil }
+	slow := func(json.RawMessage) (any, error) { time.Sleep(150 * time.Millisecond); return map[string]any{}, nil }
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	hang := func(json.RawMessage) (any, error) { <-release; return nil, fakeuhp.Drop }
+	var pings atomic.Int32
+	second := func(json.RawMessage) (any, error) {
+		if pings.Add(1) == 1 {
+			return nil, fakeuhp.Drop
+		}
+		return map[string]any{}, nil
+	}
 	for name, c := range map[string]struct {
 		stop, ping func(json.RawMessage) (any, error)
 		forced     int32
 	}{
-		"acknowledged and answering": {stop: ack, forced: 1},
-		"mute":                       {stop: drop, ping: drop, forced: 1},
-		"refusing but answering":     {stop: refuse, forced: 0},
+		"acknowledged and answering":             {stop: ack, forced: 1},
+		"mute":                                   {stop: drop, ping: drop, forced: 1},
+		"refusing but answering":                 {stop: refuse, forced: 0},
+		"refusing, then too slow to ping":        {stop: refuse, ping: hang, forced: 0},
+		"mute to stop, slow to ping":             {stop: drop, ping: slow, forced: 0},
+		"mute to stop, answering a second ping":  {stop: drop, ping: second, forced: 0},
+		"mute to stop, answering ping by errors": {stop: drop, ping: refuse, forced: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newFakeServer(t)
+			old := *luvus.PingWait
+			*luvus.PingWait = 50 * time.Millisecond
+			t.Cleanup(func() { *luvus.PingWait = old })
 			s.uhp.Handle("server.stop", c.stop)
 			if c.ping != nil {
 				s.uhp.Handle("ping", c.ping)
@@ -195,6 +213,18 @@ func TestStopServerForcesOnlyAnAcknowledgedOrMuteServer(t *testing.T) {
 				t.Fatalf("forced %d, err = %v, alive %v", s.forced.Load(), err, s.alive())
 			}
 		})
+	}
+}
+
+func TestStopServerKillsNothingOnceItsContextEnds(t *testing.T) {
+	s := newFakeServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.uhp.Handle("server.stop", func(json.RawMessage) (any, error) { return nil, fakeuhp.Drop })
+	s.uhp.Handle("ping", func(json.RawMessage) (any, error) { cancel(); return nil, fakeuhp.Drop })
+	err := s.client().StopServer(ctx, s.dir, s.forceKill)
+	if !errors.Is(err, context.Canceled) || s.forced.Load() != 0 || !s.alive() {
+		t.Fatalf("forced %d, err = %v, alive %v", s.forced.Load(), err, s.alive())
 	}
 }
 

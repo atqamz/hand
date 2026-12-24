@@ -173,6 +173,12 @@ func TestEnsureStartsTheServerOnlyWhenUnreachable(t *testing.T) {
 	if _, err := luvus.Ensure(context.Background(), c, start); err != nil || starts != 1 {
 		t.Fatalf("second ensure: starts=%d err=%v", starts, err)
 	}
+	expired, stop := context.WithTimeout(context.Background(), 0)
+	defer stop()
+	_, err := luvus.Ensure(expired, c, func() error { starts++; return nil })
+	if !errors.Is(err, luvus.ErrUnreachable) || starts != 1 {
+		t.Fatalf("a dial that ran out of time: starts=%d err=%v", starts, err)
+	}
 }
 
 func TestScrubDropsAgentAndPaneVariables(t *testing.T) {
