@@ -367,6 +367,11 @@ func cmdReportList(r *runner, args []string) error {
 		return err
 	}
 	defer st.Close()
+	if f.TaskID != 0 {
+		if err := st.NamedTask(context.Background(), f.TaskID); err != nil {
+			return err
+		}
+	}
 	reps, err := st.Reports(context.Background(), f, *limit)
 	if err != nil {
 		return err
@@ -381,6 +386,7 @@ func cmdReportList(r *runner, args []string) error {
 	}
 	var d toon.Doc
 	d.Rows("reports", []string{"id", "attempt", "task", "status", "acked", "summary"}, rows)
+	d.Help(moreHint(len(rows), *limit)...)
 	return r.print(&d)
 }
 

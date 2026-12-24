@@ -26,6 +26,9 @@ func TestWaitReturnsOnlyWakeEventsAfterTheCursor(t *testing.T) {
 	if !strings.Contains(empty, "events[0]{seq,kind,task,detail}:") || field(empty, "cursor") != next {
 		t.Fatalf("timed-out wait = %q", empty)
 	}
+	if _, errOut, code := h.run("wait", "--after", "999", "--timeout", "300ms"); code != 2 || !strings.Contains(errOut, "--after 999 is not a cursor of this fleet") {
+		t.Fatalf("wait beyond the last event: code=%d stderr=%q", code, errOut)
+	}
 }
 
 func TestWaitBlocksUntilAWakeEventArrives(t *testing.T) {

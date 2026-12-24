@@ -125,6 +125,17 @@ class DecisionModelTest {
   }
 
   @Test
+  fun aWarningOnASentAnswerStaysOnTheScreen() {
+    val answered = detailOf("answered", "yes").body.replaceFirst("{", """{"warn":"this answer approves no merge",""")
+    val board = DecisionBoard(post = { Raw(200, answered) })
+    val model = modelOf(board).loaded()
+    model.edit("yes")
+    runBlocking { model.answer() }
+    assertTrue(model.now().answered)
+    assertEquals("this answer approves no merge", model.now().message)
+  }
+
+  @Test
   fun aNoteAloneIsAnAnswer() {
     val board = DecisionBoard()
     val model = modelOf(board).loaded()

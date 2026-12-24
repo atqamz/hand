@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"modernc.org/sqlite"
 )
 
 const (
@@ -38,6 +41,7 @@ type TransitionOpts struct {
 	Delivered  []string
 	Note       string
 	NoDelivery bool
+	Withdrawn  *[]int64
 }
 
 type Task struct {
@@ -135,6 +139,13 @@ func (s *Store) Task(ctx context.Context, id int64) (Task, error) {
 	return t, err
 }
 
+func (s *Store) NamedTask(ctx context.Context, id int64) error {
+	if _, err := s.Task(ctx, id); !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return fmt.Errorf("%w: task %s does not exist", ErrInvalid, TaskRef(id))
+}
+
 func (s *Store) Tasks(ctx context.Context, want []string, limit int) ([]Task, error) {
 	if limit < 1 {
 		return nil, fmt.Errorf("%w: limit must be at least 1", ErrInvalid)
@@ -200,6 +211,15 @@ func StatusWords(list string) ([]string, error) {
 
 const finishedAt = `COALESCE(f.at, t.updated_at)`
 
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("unicode_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		if s, ok := args[0].(string); ok {
+			return strings.ToLower(s), nil
+		}
+		return args[0], nil
+	})
+}
+
 func (s *Store) SearchTasks(ctx context.Context, q TaskQuery) ([]Task, int, error) {
 	if q.Limit < 1 {
 		return nil, 0, fmt.Errorf("%w: limit must be at least 1", ErrInvalid)
@@ -232,7 +252,7 @@ func (s *Store) SearchTasks(ctx context.Context, q TaskQuery) ([]Task, int, erro
 		args = append(args, d.value)
 	}
 	for _, w := range strings.Fields(strings.ToLower(q.Q)) {
-		where = append(where, `(instr(lower(t.title), ?) > 0 OR instr(lower(t.former_titles), ?) > 0 OR instr(lower(t.goal), ?) > 0 OR 't' || t.id = ?)`)
+		where = append(where, `(instr(unicode_lower(t.title), ?) > 0 OR instr(unicode_lower(t.former_titles), ?) > 0 OR instr(unicode_lower(t.goal), ?) > 0 OR 't' || t.id = ?)`)
 		args = append(args, w, w, w, w)
 	}
 	from := ` FROM task t LEFT JOIN (SELECT task_id, max(at) AS at FROM event WHERE kind IN ('task.done', 'task.abandoned') GROUP BY task_id) f ON f.task_id = t.id`
@@ -377,7 +397,7 @@ func (s *Store) Transition(ctx context.Context, id int64, to string, opt ...Tran
 			}
 		}
 		if releases {
-			if err := withdrawOpen(tx, id, now); err != nil {
+			if err := withdrawOpen(tx, id, now, o.Withdrawn); err != nil {
 				return err
 			}
 			return cancelTimers(tx, id, now)

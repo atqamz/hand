@@ -390,9 +390,7 @@ func cmdTaskList(r *runner, args []string) error {
 	}
 	var d toon.Doc
 	d.Rows("tasks", header, rows)
-	if len(tasks) == *limit {
-		d.Help("More may exist: rerun with `--limit " + strconv.Itoa(*limit*2) + "`")
-	}
+	d.Help(moreHint(len(tasks), *limit)...)
 	return r.print(&d)
 }
 
@@ -401,6 +399,13 @@ func parentRef(t state.Task) string {
 		return ""
 	}
 	return state.TaskRef(t.ParentID)
+}
+
+func moreHint(rows, limit int) []string {
+	if rows != limit {
+		return nil
+	}
+	return []string{"More may exist: rerun with `--limit " + strconv.Itoa(limit*2) + "`"}
 }
 
 func transitionCommand(name, to string) handler {
@@ -435,7 +440,8 @@ func transitionCommand(name, to string) handler {
 			return err
 		}
 		defer st.Close()
-		t, err := st.Transition(context.Background(), id, to, state.TransitionOpts{Delivered: delivered, Note: note, NoDelivery: noDelivery})
+		var withdrawn []int64
+		t, err := st.Transition(context.Background(), id, to, state.TransitionOpts{Delivered: delivered, Note: note, NoDelivery: noDelivery, Withdrawn: &withdrawn})
 		if err != nil {
 			if len(delivered) > 0 {
 				err = fmt.Errorf("%w; no deliverable was recorded", err)
@@ -462,8 +468,15 @@ func transitionCommand(name, to string) handler {
 			if _, reported, err := st.LatestReport(context.Background(), state.ReportFilter{TaskID: id}); err != nil {
 				return err
 			} else if !attempted && !reported {
-				d.Field("note", fmt.Sprintf("%s has no report; `%s report add --task %s --status done --file -` adds one", state.TaskRef(t.ID), r.env.command(), state.TaskRef(t.ID)))
+				d.Field("note", fmt.Sprintf("%s has no report; `%s task deliver %s PATH_OR_URL` records a file or link it produced", state.TaskRef(t.ID), r.env.command(), state.TaskRef(t.ID)))
 			}
+		}
+		if len(withdrawn) > 0 {
+			refs := make([]string, len(withdrawn))
+			for i, q := range withdrawn {
+				refs[i] = state.DecisionRef(q)
+			}
+			d.List("withdrawn", refs)
 		}
 		if len(delivered) > 0 {
 			d.List("delivered", delivered)
@@ -516,9 +529,9 @@ func cmdTaskDeliver(r *runner, args []string) error {
 	return r.print(&d)
 }
 
-func (r *runner) inboxFile(arg string, mustExist bool) (string, error) {
+func (r *runner) inboxFile(arg string, mustExist bool) (name string, copied bool, err error) {
 	dir := filepath.Join(r.home, inbox.Folder)
-	name := arg
+	name = arg
 	if filepath.IsAbs(arg) {
 		parent, err := filepath.EvalSymlinks(filepath.Dir(arg))
 		want, werr := filepath.EvalSymlinks(dir)
@@ -526,27 +539,28 @@ func (r *runner) inboxFile(arg string, mustExist bool) (string, error) {
 		case err == nil && werr == nil && parent == want:
 			name = filepath.Base(arg)
 		case mustExist:
-			return r.copyIn(arg)
+			name, err = r.copyIn(arg)
+			return name, err == nil, err
 		default:
-			return "", fmt.Errorf("%w: %s is not a file directly in this fleet's inbox/", state.ErrInvalid, arg)
+			return "", false, fmt.Errorf("%w: %s is not a file directly in this fleet's inbox/", state.ErrInvalid, arg)
 		}
 	}
 	if !inbox.Stored.MatchString(name) {
-		return "", fmt.Errorf("%w: %q is not the name of a file Hand stored in inbox/ (YYYYMMDD-HHMMSS-N-label)", state.ErrInvalid, name)
+		return "", false, fmt.Errorf("%w: %q is not the name of a file Hand stored in inbox/ (YYYYMMDD-HHMMSS-N-label)", state.ErrInvalid, name)
 	}
 	if !mustExist {
-		return name, nil
+		return name, false, nil
 	}
 	fi, err := os.Lstat(filepath.Join(dir, name))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return "", fmt.Errorf("%w: %s is not in inbox/", state.ErrNotFound, name)
+		return "", false, fmt.Errorf("%w: %s is not in inbox/", state.ErrNotFound, name)
 	case err != nil:
-		return "", err
+		return "", false, err
 	case !fi.Mode().IsRegular():
-		return "", fmt.Errorf("%w: %s in inbox/ is not a regular file", state.ErrInvalid, name)
+		return "", false, fmt.Errorf("%w: %s in inbox/ is not a regular file", state.ErrInvalid, name)
 	}
-	return name, nil
+	return name, false, nil
 }
 
 func (r *runner) copyIn(arg string) (string, error) {
@@ -662,15 +676,26 @@ func (r *runner) taskFileChange(name string, args []string, mustExist bool, appl
 		}
 	}
 	names := make([]string, len(pos)-1)
+	var copies []string
+	defer func() {
+		for _, c := range copies {
+			_ = os.Remove(filepath.Join(r.home, inbox.Folder, c))
+		}
+	}()
 	for i, arg := range pos[1:] {
-		if names[i], err = r.inboxFile(arg, mustExist); err != nil {
+		var copied bool
+		if names[i], copied, err = r.inboxFile(arg, mustExist); err != nil {
 			return err
+		}
+		if copied {
+			copies = append(copies, names[i])
 		}
 	}
 	n, err := apply(r.ctx(), st, id, names)
 	if err != nil {
 		return err
 	}
+	copies = nil
 	files, err := st.TaskFiles(r.ctx(), id)
 	if err != nil {
 		return err

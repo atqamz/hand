@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -138,6 +139,41 @@ func TestMergeApprovalHoldsForOneCommitOnly(t *testing.T) {
 	h.ok("decision", "ask", "--pr", ghPR, "--approve-option", "1", "t1", mergeQuestion)
 	h.ok("decision", "withdraw", "d6")
 	hold("d6", "was withdrawn")
+}
+
+func TestOnlyAnOptionNumberAloneIsSpelledOut(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	h.ok("task", "add", "hand", "Ship login")
+	newForgeFake(t, h, "gh", fakeGH)
+	twoLists := "Merge #7?\n\n1. CI is green\n\n1. Merge\n2. Hold"
+	for i, c := range []struct {
+		question, answer string
+		approves         bool
+	}{
+		{mergeQuestion, "1", true},
+		{mergeQuestion, " 1) ", true},
+		{mergeQuestion, "2", false},
+		{mergeQuestion, "yes", false},
+		{mergeQuestion, "9", false},
+		{mergeQuestion, "1 after CI", false},
+		{mergeQuestion, "1, 2", false},
+		{twoLists, "1", false},
+	} {
+		ref := fmt.Sprintf("d%d", i+1)
+		h.ok("decision", "ask", "--pr", ghPR, "--approve-option", "1", "t1", c.question)
+		out := h.ok("decision", "answer", ref, c.answer)
+		if warned := strings.Contains(out, "approves no merge"); warned == c.approves {
+			t.Fatalf("answer %q = %q, approves %v", c.answer, out, c.approves)
+		}
+		show := h.ok("decision", "show", ref)
+		if spelled := strings.Contains(show, "answer: 1. Merge\n"); spelled != c.approves {
+			t.Fatalf("answer %q is stored as %q", c.answer, show)
+		}
+		if _, errOut, code := h.run("decision", "check", ref); (code == 0) != c.approves {
+			t.Fatalf("answer %q: check code=%d stderr=%q", c.answer, code, errOut)
+		}
+	}
 }
 
 func TestOverrideCountsForTheCommitItWasAskedAbout(t *testing.T) {

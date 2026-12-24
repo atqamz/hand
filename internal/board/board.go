@@ -249,12 +249,7 @@ func markAuthed(w http.ResponseWriter) {
 	}
 }
 
-var (
-	optionLine  = regexp.MustCompile(`^\s*(\d+|[A-Z])[.)]\s+(.+)$`)
-	recommended = regexp.MustCompile(`(?i)\s*\(recommended\)`)
-	consequence = regexp.MustCompile(`\s+[—–-]\s+`)
-	other       = regexp.MustCompile(`(?i)^other\b`)
-)
+var other = regexp.MustCompile(`(?i)^other\b`)
 
 type option struct {
 	Key, Label, Note, Value  string
@@ -262,40 +257,23 @@ type option struct {
 	Picture                  *markdown.Picture
 }
 
-func parseOption(line string) (option, bool) {
-	m := optionLine.FindStringSubmatch(line)
-	if m == nil {
-		return option{}, false
-	}
-	text := strings.TrimSpace(m[2])
-	o := option{Key: m[1], Recommended: recommended.MatchString(text)}
-	text = strings.TrimSpace(recommended.ReplaceAllString(text, ""))
-	o.Label = text
-	if parts := consequence.Split(text, 2); len(parts) == 2 {
-		o.Label, o.Note = parts[0], parts[1]
-	}
-	o.Other, o.Long = other.MatchString(o.Label), utf8.RuneCountInString(o.Label) > 90
-	o.Value = o.Key + ". " + o.Label
-	return o, o.Label != ""
-}
-
 func options(body string) []option {
 	var opts []option
 	seen := map[string]bool{}
-	fenced := false
 	lines := strings.Split(body, "\n")
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fenced = !fenced
-		} else if o, ok := parseOption(line); ok && !fenced && !seen[o.Key] {
-			seen[o.Key] = true
-			if i+1 < len(lines) {
-				if p, ok := markdown.PictureLine(lines[i+1]); ok {
-					o.Picture = &p
-				}
-			}
-			opts = append(opts, o)
+	for _, found := range state.Options(body) {
+		if seen[found.Key] {
+			continue
 		}
+		seen[found.Key] = true
+		o := option{Key: found.Key, Label: found.Label, Note: found.Note, Value: found.Value(), Recommended: found.Recommended,
+			Other: other.MatchString(found.Label), Long: utf8.RuneCountInString(found.Label) > 90}
+		if next := found.Line + 1; next < len(lines) {
+			if p, ok := markdown.PictureLine(lines[next]); ok {
+				o.Picture = &p
+			}
+		}
+		opts = append(opts, o)
 	}
 	return opts
 }

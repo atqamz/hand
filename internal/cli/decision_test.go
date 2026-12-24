@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,6 +125,41 @@ func TestDecisionListAllShowsAnsweredOnes(t *testing.T) {
 	for _, want := range []string{"decisions[2]{id,task,status,question}:", "d1,t1,answered,Keep the old cookie name?", "d2,t1,open,Ship behind a flag?", "hand decision show dN"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("list --all missing %q in %q", want, all)
+		}
+	}
+}
+
+func TestACutListOfDecisionsOrReportsSaysSo(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	h.ok("task", "add", "hand", "Fix login")
+	for _, q := range []string{"Keep the old cookie name?", "Ship behind a flag?"} {
+		h.ok("decision", "ask", "t1", q)
+		h.ok("report", "add", "--task", "t1", "--status", "progress", "--text", q)
+	}
+	for _, list := range [][]string{{"decision", "list"}, {"decision", "list", "--all"}, {"report", "list"}} {
+		if out := h.ok(append(list, "--limit", "1")...); !strings.Contains(out, "More may exist: rerun with `--limit 2`") || strings.Count(out, "help[") != 1 {
+			t.Fatalf("cut %v = %q", list, out)
+		}
+		if out := h.ok(append(list, "--limit", "3")...); strings.Contains(out, "More may exist") {
+			t.Fatalf("whole %v = %q", list, out)
+		}
+	}
+}
+
+func TestClosingOrParkingATaskNamesTheWithdrawnQuestions(t *testing.T) {
+	t.Parallel()
+	h := initWithProject(t)
+	for i, verb := range []string{"done", "abandon", "park"} {
+		task := fmt.Sprintf("t%d", i+1)
+		h.ok("task", "add", "hand", "Fix login")
+		h.ok("task", "start", task)
+		for _, q := range []string{"Keep the old cookie name?", "Ship behind a flag?"} {
+			h.ok("decision", "ask", task, q)
+		}
+		out := h.ok("task", verb, task)
+		if want := fmt.Sprintf("withdrawn[2]:\n  - d%d\n  - d%d\n", 2*i+1, 2*i+2); !strings.Contains(out, want) {
+			t.Fatalf("task %s = %q, want %q", verb, out, want)
 		}
 	}
 }

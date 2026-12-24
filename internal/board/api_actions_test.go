@@ -107,6 +107,10 @@ func TestAPIDecisionCarriesItsMergeApproval(t *testing.T) {
 	if strings.Contains(rec.Body.String(), `"pr"`) {
 		t.Fatalf("a decision with no merge approval carries a pr: %s", rec.Body.String())
 	}
+	env, done := apiBody[board.APIDecisionDetail](t, apiPost(t, h, "/api/v1/decision/d2/answer", map[string]any{"note": "yes"}, token, true))
+	if done.Decision.Answer != "yes" || !strings.Contains(env.Warn, `approves no merge: only the answer "1. Merge" would`) {
+		t.Fatalf("answer = %q, warn = %q", done.Decision.Answer, env.Warn)
+	}
 }
 
 func TestAPIAnswerRefusals(t *testing.T) {

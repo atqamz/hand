@@ -327,14 +327,23 @@ class DecisionModel(
       if (files.isNotEmpty()) put("attachments", buildJsonArray { files.forEach { add(it.name) } })
     }
     try {
-      when (val sent = client.write("decision/$ref/answer", body.toString(), DecisionDetail.serializer())) {
-        is Write.Updated -> mutableState.update { it.copy(detail = sent.envelope.data) }
-        is Write.Accepted -> load()
-      }
+      val warn =
+        when (val sent = client.write("decision/$ref/answer", body.toString(), DecisionDetail.serializer())) {
+          is Write.Updated -> {
+            mutableState.update { it.copy(detail = sent.envelope.data) }
+            sent.envelope.warn
+          }
+          is Write.Accepted -> {
+            load()
+            sent.warn
+          }
+        }
       sentAnswer()
-    } catch (_: BoardError.AppliedUnread) {
+      mutableState.update { it.copy(message = warn) }
+    } catch (error: BoardError.AppliedUnread) {
       sentAnswer()
       load()
+      mutableState.update { it.copy(message = error.warn) }
     } catch (_: BoardError.Conflict) {
       load()
       mutableState.update {

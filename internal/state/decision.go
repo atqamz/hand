@@ -207,6 +207,7 @@ func (s *Store) closeCard(ctx context.Context, id int64, to, answer, by string, 
 			if cards > 0 {
 				return fmt.Errorf("%w: decision %s is a secret card: only the operator answers it, and it is not withdrawn", ErrConflict, DecisionRef(id))
 			}
+			answer = d.spellOut(answer)
 		}
 		res, err := tx.Exec(`UPDATE decision SET status = ?, answer = ?, answered_by = ?, closed_at = ? WHERE id = ? AND status = ?`,
 			to, answer, by, now, id, DecisionOpen)
@@ -223,8 +224,14 @@ func (s *Store) closeCard(ctx context.Context, id int64, to, answer, by string, 
 	return out, err
 }
 
-func withdrawOpen(tx *sql.Tx, taskID int64, now string) error {
-	return closeAll(tx, taskID, now, "decision."+DecisionWithdrawn, DecisionRef, `UPDATE decision SET status = ?, closed_at = ? WHERE task_id = ? AND status = ?
+func withdrawOpen(tx *sql.Tx, taskID int64, now string, withdrawn *[]int64) error {
+	ref := func(id int64) string {
+		if withdrawn != nil {
+			*withdrawn = append(*withdrawn, id)
+		}
+		return DecisionRef(id)
+	}
+	return closeAll(tx, taskID, now, "decision."+DecisionWithdrawn, ref, `UPDATE decision SET status = ?, closed_at = ? WHERE task_id = ? AND status = ?
 		AND id NOT IN (SELECT decision_id FROM secret_use WHERE state = 'waiting' AND decision_id IS NOT NULL) RETURNING id`,
 		DecisionWithdrawn, now, taskID, DecisionOpen)
 }

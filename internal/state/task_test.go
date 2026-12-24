@@ -222,7 +222,7 @@ func TestSearchTasks(t *testing.T) {
 	finish("hand", "Fix Login cookie", "", StatusDone)
 	finish("hand", "Write docs", "mention the login page", StatusDone)
 	finish("docs", "Drop chore", "", StatusAbandoned)
-	finish("hand", "Fix search", "", StatusDone)
+	finish("hand", "Fix search", "find École", StatusDone)
 	open, err := s.AddTask(ctx, "hand", "Fix inbox", "")
 	if err != nil {
 		t.Fatal(err)
@@ -253,6 +253,7 @@ func TestSearchTasks(t *testing.T) {
 		{"newest first", TaskQuery{Statuses: done}, "t4 t3 t2 t1", 4},
 		{"every word, any case", TaskQuery{Q: "LOGIN fix", Statuses: done}, "t1", 1},
 		{"goal", TaskQuery{Q: "login page", Statuses: done}, "t2", 1},
+		{"a capital outside A to Z", TaskQuery{Q: "école"}, "t4", 1},
 		{"ref", TaskQuery{Q: "t3", Statuses: done}, "t3", 1},
 		{"a bare number is not a ref", TaskQuery{Q: "3", Statuses: done}, "", 0},
 		{"status", TaskQuery{Statuses: []string{StatusAbandoned}}, "t3", 1},
