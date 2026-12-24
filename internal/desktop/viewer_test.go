@@ -1442,26 +1442,45 @@ func TestAnAttemptAtTheLatestInstantStaysInsideTheTrack(t *testing.T) {
 
 func TestAReportReadElsewhereLeavesTheFieldBeingWritten(t *testing.T) {
 	const message = "Message the supervisor"
-	inBothThemes(t, "message", func(t *testing.T, dark bool) {
-		f := goldenFixture(t)
-		app, tt, clock := polledApp(t, f, 1400)
-		tt.SetDark(dark)
-		app.OpenRef("t1")
-		tt.Frame()
-		click(t, tt, message)
-		tt.Type("hel")
-		tt.Frame()
-		td := f.task[fleetID]
-		td.Reports = slices.Clone(td.Reports)
-		td.Reports[0].AckedAt = td.Reports[0].CreatedAt
-		f.task[fleetID] = td
-		clock.Advance(desktop.FocusedRefresh)
-		tt.Frame()
-		mustNotText(t, tt, "Mark read")
-		tt.Type("lo")
-		tt.Frame()
-		if !tt.Focused(message) || app.Draft != "hello" {
-			t.Fatalf("focused=%v draft=%q, want the message field with %q", tt.Focused(message), app.Draft, "hello")
-		}
-	})
+	for name, field := range map[string]struct {
+		label string
+		reach func(t *testing.T, tt *ui.Tester, f *fixture)
+	}{
+		"message": {message, func(*testing.T, *ui.Tester, *fixture) {}},
+		"model":   {"claude other model", openMenu},
+		"go to": {"Go to a ref, a title or a document", func(_ *testing.T, tt *ui.Tester, _ *fixture) {
+			tt.Key(ui.Cmd, ui.KeyK)
+			tt.Frame()
+		}},
+	} {
+		inBothThemes(t, name, func(t *testing.T, dark bool) {
+			f := goldenFixture(t)
+			app, tt, clock := polledApp(t, f, 1400)
+			tt.SetDark(dark)
+			app.OpenRef("t1")
+			tt.Frame()
+			field.reach(t, tt, f)
+			click(t, tt, field.label)
+			tt.Type("hel")
+			tt.Frame()
+			if !tt.Focused(field.label) {
+				t.Fatalf("no %q field to write in: %q", field.label, tt.Texts())
+			}
+			td := f.task[fleetID]
+			td.Reports = slices.Clone(td.Reports)
+			td.Reports[0].AckedAt = td.Reports[0].CreatedAt
+			f.task[fleetID] = td
+			clock.Advance(desktop.FocusedRefresh)
+			tt.Frame()
+			mustNotText(t, tt, "Mark read")
+			tt.Type("lo")
+			tt.Frame()
+			if !tt.Focused(field.label) {
+				t.Fatalf("the %q field lost the keys", field.label)
+			}
+			if field.label == message && app.Draft != "hello" {
+				t.Fatalf("draft = %q, want %q", app.Draft, "hello")
+			}
+		})
+	}
 }
