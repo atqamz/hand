@@ -450,7 +450,7 @@ func (a *App) railList(c *ui.Context, k kit.Colors, items []Need, open, focus st
 	at := max(slices.IndexFunc(items, func(n Need) bool { return needKey(n) == focus }), 0)
 	start := max(at-rows+1, 0)
 	end := min(start+rows, len(items))
-	hidden := a.Status.Needs.More + len(items) - (end - start)
+	hidden := slices.Concat(items[:start], items[end:])
 	top := needKey(items[0])
 	ui.Column(c).Gap(kit.RowGap).AlignItems(ui.Stretch).Label("Tickets").Children(func() {
 		for i, n := range items[start:end] {
@@ -461,9 +461,8 @@ func (a *App) railList(c *ui.Context, k kit.Colors, items []Need, open, focus st
 						a.toggleNeed(key, top, key == open)
 					}
 				})
-				if hidden > 0 && i == end-start-1 {
-					ui.Textf(c, "+%d more", hidden).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).
-						SingleLine().Shrink(0)
+				if i == end-start-1 {
+					a.moreNeeds(c, k, kit.Body.Size, hidden, items).Shrink(0)
 				}
 			})
 		}
@@ -610,15 +609,10 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 	at := slices.IndexFunc(slots, func(s railSlot) bool { return s.ghost < 0 && needKey(s.need) == focus })
 	start := max(at-visible+1, 0)
 	end := min(start+visible, len(slots))
-	hidden := a.Status.Needs.More
-	for _, s := range slots[:start] {
+	var hidden []Need
+	for _, s := range slices.Concat(slots[:start], slots[end:]) {
 		if s.ghost < 0 {
-			hidden++
-		}
-	}
-	for _, s := range slots[end:] {
-		if s.ghost < 0 {
-			hidden++
+			hidden = append(hidden, s.need)
 		}
 	}
 	top := ""
@@ -645,10 +639,7 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 				a.toggleNeed(key, top, key == open)
 			}
 		}
-		if hidden > 0 {
-			ui.Textf(c, "+%d more", hidden).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).
-				Padding(kit.Space8, kit.Space4)
-		}
+		a.moreNeeds(c, k, kit.Body.Size, hidden, items).Padding(kit.Space8, kit.Space4)
 	})
 	for i, s := range slots {
 		if s.ghost >= 0 && (i < start || i >= end) {
@@ -665,6 +656,43 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 }
 
 const railMoreWidth = 88
+
+func (a *App) moreNeeds(c *ui.Context, k kit.Colors, size float32, hidden, items []Need) ui.Element {
+	left := a.Status.Needs.More
+	count := len(hidden) + left
+	if count == 0 {
+		return ui.Element{}
+	}
+	text := func(color ui.Color) ui.Element {
+		return ui.Textf(c, "+%d more", count).Font(kit.Mono).FontSize(size).Bold().TextColor(color).SingleLine()
+	}
+	if len(hidden) == 0 {
+		return text(k.FG)
+	}
+	more := ui.ButtonBase(c.Key("needs:more")).MinHeight(kit.Control).MinWidth(kit.Control).Radius(kit.RadiusMD).
+		Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(fmt.Sprintf("%d more tickets", count))
+	more.Children(func() { text(k.Accent) })
+	more.PopoverMenuButton(func(m *ui.Menu) {
+		for _, n := range hidden {
+			if m.Item(menuLine(needWord(n.Kind)+" "+n.Ref+": "+shownText(needLabel(n)))).Chosen() && a.stood() {
+				a.showNeed(n, items)
+			}
+		}
+		if left > 0 {
+			m.Item(fmt.Sprintf("+%d more", left)).Disabled(true)
+		}
+	})
+	return more
+}
+
+const menuRunes = 72
+
+func menuLine(s string) string {
+	if short := clipRunes(s, menuRunes); short != s {
+		return short + "…"
+	}
+	return s
+}
 
 func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	title := "Waiting"
@@ -696,8 +724,8 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 			if n := a.waitingNeeds(); n > 0 {
 				ui.Textf(c, "%d more waiting", n).FontSize(kit.Meta.Size).TextColor(k.Muted)
 			}
-		} else if rest := len(items) - shown + a.Status.Needs.More; rest > 0 {
-			ui.Textf(c, "+%d more", rest).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
+		} else {
+			a.moreNeeds(c, k, kit.Meta.Size, items[shown:], items)
 		}
 	}, func() {
 		if hasNews {

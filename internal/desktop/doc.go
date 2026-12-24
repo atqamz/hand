@@ -55,6 +55,8 @@ type docState struct {
 	row    string
 	table  *docTable
 
+	findSource bool
+
 	open      string
 	missing   gstreamer.Missing
 	saved     string
@@ -379,7 +381,7 @@ func (a *App) loadDoc() {
 	a.doc.err, a.doc.refused, a.doc.conflict = "", false, false
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.docCancel = cancel
-	env := docEnv{openAudio: a.audioOpener(), web: a.webReady(), source: a.DocSource,
+	env := docEnv{openAudio: a.audioOpener(), web: a.webReady(), source: a.sourceShown(),
 		keep:     a.audioHeld(a.Ref) || a.web.path == a.Ref && a.web.notice == "",
 		openable: a.OpenFile != nil, file: a.localDocFile(), parts: a.VideoParts}
 	apply := func(r docRead) {
@@ -408,6 +410,7 @@ func (a *App) loadDoc() {
 			st.err = friendly(r.err)
 			if api := docRefusal(r.err); api != nil {
 				st.err, st.refused, st.conflict = api.Message, true, api.Status == http.StatusConflict
+				st.ok = false
 			}
 			var bad *APIError
 			if errors.As(r.err, &bad) && bad.Status == http.StatusBadRequest {

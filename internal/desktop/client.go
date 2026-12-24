@@ -179,6 +179,7 @@ var (
 	fleetIDShape = regexp.MustCompile(`^f[0-9a-f]{12}$`)
 	// ErrNoBoard says why a window has nothing to read.
 	ErrNoBoard = errors.New("no board is running; the window reads a fleet through its board, so start one with `hand board start` in a fleet")
+	errNoToken = errors.New("no board.token yet; start the board with `hand board start` in that fleet")
 )
 
 const (
@@ -360,11 +361,11 @@ func fleetHome(dir, id string) (string, error) {
 
 func readBoardToken(path string) (string, error) {
 	if path == "" {
-		return "", errors.New("no board.token yet; start the board with `hand board start` in that fleet")
+		return "", errNoToken
 	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", errors.New("no board.token yet; start the board with `hand board start` in that fleet")
+		return "", errNoToken
 	}
 	if err != nil {
 		return "", fmt.Errorf("board.token cannot be read: %w; delete it, then start the board with `hand board start` in that fleet", err)
@@ -1142,6 +1143,10 @@ func (c *HTTPClient) prepare(ctx context.Context, fleet string) (string, error) 
 		}
 	}
 	token, err := c.Token(fleet)
+	if errors.Is(err, errNoToken) && !c.Paired {
+		_ = c.prove(ctx, fleet, "")
+		token, err = c.Token(fleet)
+	}
 	if err != nil {
 		return "", fmt.Errorf("fleet %s: %w", fleet, err)
 	}

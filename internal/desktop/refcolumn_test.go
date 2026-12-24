@@ -119,10 +119,8 @@ func TestTheViewerPrintsAnObjectsTitleOnce(t *testing.T) {
 		ref   string
 		title func() string
 	}{
-		"task": {"t1", func() string { return f.task[fleetID].Task.Title }},
-		"attempt": {"a1", func() string {
-			return f.attempt[fleetID].Attempt.Harness + " " + f.attempt[fleetID].Attempt.Model + " " + f.attempt[fleetID].Attempt.Effort
-		}},
+		"task":     {"t1", func() string { return f.task[fleetID].Task.Title }},
+		"attempt":  {"a1", func() string { return f.attempt[fleetID].Task.Title }},
 		"decision": {"d1", func() string { return f.decision[fleetID].Decision.Headline }},
 	} {
 		t.Run(name, func(t *testing.T) {

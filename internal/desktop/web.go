@@ -113,7 +113,7 @@ func (a *App) htmlNotice() string {
 }
 
 func (a *App) htmlAsSource() bool {
-	return a.DocSource || a.htmlNotice() != ""
+	return a.sourceShown() || a.htmlNotice() != ""
 }
 
 func (a *App) docWeb(c *ui.Context, k kit.Colors, p palette) {

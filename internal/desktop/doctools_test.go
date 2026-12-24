@@ -663,12 +663,23 @@ func TestFindButtonOpensTheFindBoxAndSourceForRenderedMarkdown(t *testing.T) {
 	click(t, tt, "Find")
 	tt.Frame()
 	tt.Frame()
-	if !app.DocSource {
-		t.Fatal("Find on rendered markdown did not switch to Source")
-	}
+	mustText(t, tt, "## Goals")
 	if !tt.Focused("Find in file") {
 		t.Fatal("the find box has no focus")
 	}
+	if app.DocSource {
+		t.Fatal("Find saved Source as the view of every document")
+	}
+	click(t, tt, "Rendered")
+	tt.Frame()
+	mustNotText(t, tt, "## Goals")
+	click(t, tt, "Find")
+	tt.Frame()
+	app.OpenDoc(pagePath)
+	app.OpenDoc(designPath)
+	tt.Frame()
+	tt.Frame()
+	mustNotText(t, tt, "## Goals")
 }
 
 func settleDoc(tt *ui.Tester) {
