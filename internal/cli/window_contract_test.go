@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/desktop"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/state"
@@ -252,6 +253,7 @@ func supervisorHarnesses() []string {
 }
 
 func TestTheWindowsStartRequestsAreAcceptedByTheCommand(t *testing.T) {
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	for _, harness := range supervisorHarnesses() {
 		t.Run(harness, func(t *testing.T) {
 			w := newHandWindow(t)
@@ -264,6 +266,7 @@ func TestTheWindowsStartRequestsAreAcceptedByTheCommand(t *testing.T) {
 }
 
 func TestTheWindowsSwitchRequestsAreAcceptedByTheCommand(t *testing.T) {
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	w := newHandWindow(t)
 	harnesses := supervisorHarnesses()
 	current := harnesses[0]

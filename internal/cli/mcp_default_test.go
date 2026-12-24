@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/toon"
 )
 
@@ -222,7 +224,7 @@ func TestMCPDefaultContinueResolvesAgain(t *testing.T) {
 }
 
 func TestMCPDefaultAppliesOnCodexAndRefusesWithoutAMode(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	fx := newAttemptFixture(t)
 	writeCodexSet(t, fx, "web", codexSetBody)
 	fx.h.ok("mcp", "default", "web")
