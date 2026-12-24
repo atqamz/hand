@@ -593,9 +593,10 @@ class HandActivity : ComponentActivity() {
     val model = remember(fleet, ref) { taskModel(fleet, ref) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) {
+      model.appear()
       lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.run() }
     }
-    TaskScreen(fleet, ref, state, onBack, model::retry, model::markRead, onTarget)
+    TaskScreen(fleet, ref, state, onBack, model::retry, model::markRead, onTarget, model::toggleHistory)
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {

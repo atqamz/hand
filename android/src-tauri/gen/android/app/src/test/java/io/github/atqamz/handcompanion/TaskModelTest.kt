@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -129,6 +130,11 @@ private fun reads(board: TaskBoard) = board.calls.count { it.startsWith("GET /ap
 
 private fun acks(board: TaskBoard) = board.calls.count { it == "POST /api/v1/report/r90/ack" }
 
+private fun movedOn() =
+  detail(open = false, acked = true)
+    .replace(""""open_decisions":[]""", """"open_decisions":[${decision("d13")}]""")
+    .replace(""""unread":[]""", """"unread":[${report("r91")}]""")
+
 class TaskModelTest {
   @Test
   fun oneReadOnOpenAndTheCursorOnTheNext() = runBlocking {
@@ -214,6 +220,52 @@ class TaskModelTest {
     assertTrue(state.marking.isEmpty())
     assertEquals("phone (Pixel 8)", state.detail?.reports?.single()?.ackedBy)
     assertTrue(state.detail?.unread?.isEmpty() == true)
+  }
+
+  @Test
+  fun whatWaitsStaysWhereItIsAndNewOnesComeLastUntilThePageIsShownAgain() = runBlocking {
+    val board =
+      TaskBoard(detailAnswer = { since -> if (since == null) answer(detail(), "c1") else answer(movedOn(), "c2") })
+    val task = model(board)
+    task.load()
+    assertEquals(listOf("d12", "r90"), task.state.value.waiting.map { it.ref })
+    task.toggleHistory()
+    task.load()
+    val waiting = task.state.value.waiting
+    assertEquals(listOf("d12", "r90", "d13", "r91"), waiting.map { it.ref })
+    assertEquals("answered", (waiting[0] as Waiting.Asked).decision.status)
+    assertEquals("phone (Pixel 8)", (waiting[1] as Waiting.Unread).report.ackedBy)
+    assertTrue(task.state.value.history)
+    task.appear()
+    assertEquals(listOf("d13", "r91"), task.state.value.waiting.map { it.ref })
+  }
+
+  @Test
+  fun markReadTakesNoTapUntilThePageHasStoodStill() = onMain {
+    var now = 0L
+    var later = false
+    val board =
+      TaskBoard(
+        detailAnswer = { if (later) answer(movedOn().replace(""""reports":[""", """"reports":[${report("r92")},"""), "c2") else answer(detail()) }
+      )
+    val task = TaskModel(FLEET, "t40", board, LiveBus(8), elapsed = { now })
+    fun taken(at: Long): Boolean {
+      now = at
+      task.markRead("r92")
+      return runBlocking {
+        withTimeoutOrNull(200) { while (board.calls.none { it == "POST /api/v1/report/r92/ack" }) delay(5) } != null
+      }
+    }
+    runBlocking { task.load() }
+    assertFalse("just shown", taken(499))
+    now = 600
+    task.appear()
+    assertFalse("shown again", taken(1_099))
+    later = true
+    now = 1_200
+    runBlocking { task.load() }
+    assertFalse("the list changed", taken(1_699))
+    assertTrue(taken(1_700))
   }
 
   @Test
