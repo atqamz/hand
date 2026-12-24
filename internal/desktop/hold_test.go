@@ -50,6 +50,33 @@ func holding(t *testing.T, width, height int, items ...desktop.Need) *heldWindow
 	return h
 }
 
+func slowReads(h *heldWindow, read time.Duration) {
+	reads := make(chan chan error)
+	h.f.decisionIn = reads
+	h.t.Cleanup(func() { close(reads) })
+	go func() {
+		for answer := range reads {
+			h.clock.Advance(read)
+			answer <- nil
+		}
+	}()
+}
+
+func (h *heldWindow) restart(before func(app *desktop.App)) {
+	h.t.Helper()
+	h.app.FlushDrafts()
+	h.app.Close()
+	app := newDesktop(func() (desktop.ReadModel, error) { return h.f, nil })
+	app.DraftDir, app.Now = h.app.DraftDir, h.clock.Now
+	app.Boot()
+	if before != nil {
+		before(app)
+	}
+	desktop.NewWindow(app)
+	h.app, h.tt = app, ui.NewTester(app.View, 1100, 760)
+	h.tt.Frame()
+}
+
 func (h *heldWindow) wait() {
 	h.tt.Frame()
 	h.clock.Advance(time.Second)
@@ -159,15 +186,7 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 			h.app.SelectFleet(fleetID)
 			h.wait()
 			if read > 0 {
-				reads := make(chan chan error)
-				h.f.decisionIn = reads
-				h.t.Cleanup(func() { close(reads) })
-				go func() {
-					for answer := range reads {
-						h.clock.Advance(read)
-						answer <- nil
-					}
-				}()
+				slowReads(h, read)
 			}
 			if err := h.app.OpenLink("handboard://open/" + secondID + "/decision/d1"); err != nil {
 				h.t.Fatal(err)
@@ -176,6 +195,13 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 		}
 	}
 	linked := linkedAfter(0)
+	enter := func(h *heldWindow) { h.press(ui.KeyEnter) }
+	restored := func(before func(h *heldWindow) func(app *desktop.App)) func(h *heldWindow) {
+		return func(h *heldWindow) {
+			h.pick("yes", "")
+			h.restart(before(h))
+		}
+	}
 	for _, c := range []struct {
 		name   string
 		start  []desktop.Need
@@ -254,6 +280,31 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 			func(h *heldWindow) { h.press(ui.KeyEnter) }, "answer:d1"},
 		{"a slow read after a fleet switch, a click", []desktop.Need{decisionNeed("d1")}, linkedAfter(1500 * time.Millisecond),
 			func(h *heldWindow) { _ = h.tt.Click("Send answer"); h.tt.Frame() }, "answer:d1"},
+		{"a number at once after the start", []desktop.Need{meetNeed("worker")},
+			func(h *heldWindow) { h.restart(nil) }, func(h *heldWindow) { h.press(ui.Key1) }, "akeys:a1:1"},
+		{"a restored pick at the start, Enter", []desktop.Need{decisionNeed("d1")},
+			restored(func(*heldWindow) func(*desktop.App) { return nil }), enter, "answer:d1"},
+		{"a restored pick behind a slow read, Enter", []desktop.Need{decisionNeed("d1")},
+			restored(func(h *heldWindow) func(*desktop.App) {
+				return func(*desktop.App) { slowReads(h, 1500*time.Millisecond) }
+			}), enter, "answer:d1"},
+		{"a restored pick on the page a link opened, Enter", []desktop.Need{decisionNeed("d1")},
+			restored(func(h *heldWindow) func(*desktop.App) {
+				return func(app *desktop.App) {
+					if err := app.OpenLink("handboard://open/" + fleetID + "/decision/d1"); err != nil {
+						h.t.Fatal(err)
+					}
+				}
+			}), enter, "answer:d1"},
+		{"a restored pick on the decision K moved to, Enter", []desktop.Need{decisionNeed("d1"), decisionNeed("d2")},
+			func(h *heldWindow) {
+				h.click("Next")
+				h.pick("yes", "")
+				h.click("Previous")
+				h.restart(nil)
+				h.wait()
+				h.press(ui.KeyK)
+			}, enter, "answer:d2"},
 		{"a second key after a press", []desktop.Need{meetNeed("worker"), otherWorker("a7")},
 			func(h *heldWindow) { h.press(ui.Key1); h.tt.Frame() }, func(h *heldWindow) { h.press(ui.Key1) }, "akeys:a7:1"},
 	} {
