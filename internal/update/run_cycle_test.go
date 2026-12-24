@@ -275,6 +275,21 @@ func TestUpdateDoesNotRestartWhatItFailedToStop(t *testing.T) {
 	absent(t, filepath.Join(f.root, "update.json"))
 }
 
+func TestUpdateLeavesThePIDFileOfABoardStartedDuringTheStop(t *testing.T) {
+	f := newCycle(t)
+	f.boardRuns(t)
+	file := filepath.Join(f.root, "board.pid")
+	f.o.Stop = func(int, string) error {
+		return os.WriteFile(file, []byte("a newer board\n"), 0o600)
+	}
+	if rep, err := Run(context.Background(), f.o); err != nil || rep.Failed {
+		t.Fatalf("report = %+v, %v", rep, err)
+	}
+	if b, err := os.ReadFile(file); err != nil || string(b) != "a newer board\n" {
+		t.Fatalf("the newer board's pid file = %q, %v", b, err)
+	}
+}
+
 func TestUpdateReportsAFailedStart(t *testing.T) {
 	f := newCycle(t)
 	f.watcherRuns(t)

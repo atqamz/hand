@@ -482,6 +482,79 @@ func (s *Store) NoteAttempt(ctx context.Context, id int64, kind, detail string) 
 	})
 }
 
+const unreadableAfter = 5 * time.Minute
+
+func (s *Store) attemptCheck(ctx context.Context, id int64) (kind, at, said string, err error) {
+	ref := AttemptRef(id)
+	err = s.db.QueryRowContext(ctx, checkNotedQuery, len(ref)+3, id, ref+": %").Scan(&kind, &at, &said)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", nil
+	}
+	return kind, at, said, err
+}
+
+func (s *Store) AttemptCheck(ctx context.Context, id int64) (string, error) {
+	kind, _, said, err := s.attemptCheck(ctx, id)
+	if kind == "attempt.checked" {
+		said = ""
+	}
+	return said, err
+}
+
+func (s *Store) NoteAttemptCheck(ctx context.Context, a Attempt, failure string) error {
+	noted, at, _, err := s.attemptCheck(ctx, a.ID)
+	if err != nil {
+		return err
+	}
+	failing := noted == "attempt.unchecked" || noted == "attempt.unreadable"
+	kind, detail := "", failure
+	switch {
+	case failure == "" && failing:
+		kind, detail = "attempt.checked", "its terminal check answers again"
+	case failure != "" && !failing:
+		kind = "attempt.unchecked"
+	case failure != "" && noted == "attempt.unchecked":
+		since, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil {
+			return err
+		}
+		if s.now().Sub(since) >= unreadableAfter {
+			kind = "attempt.unreadable"
+		}
+	}
+	if kind == "" {
+		return nil
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		return emit(tx, s.stamp(), kind, a.TaskID, AttemptRef(a.ID)+": "+detail)
+	})
+}
+
+func (s *Store) RestartAttemptChecks(ctx context.Context, attempts []Attempt, gap time.Duration) error {
+	for _, a := range attempts {
+		kind, at, said, err := s.attemptCheck(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		if kind != "attempt.unchecked" {
+			continue
+		}
+		since, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil {
+			return err
+		}
+		if s.now().Sub(since) <= gap {
+			continue
+		}
+		if err := s.tx(ctx, func(tx *sql.Tx) error {
+			return emit(tx, s.stamp(), kind, a.TaskID, AttemptRef(a.ID)+": "+said)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) NoteAttemptMemory(ctx context.Context, id int64, pid int, kills int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		a, err := getAttempt(tx, id)

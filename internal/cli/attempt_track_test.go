@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/toon"
 )
 
@@ -39,7 +41,7 @@ func TestAttemptStartTakesTheHarnessFlags(t *testing.T) {
 }
 
 func TestAttemptStartStartsAnOpencodeWithNothingElse(t *testing.T) {
-	t.Parallel()
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	fx := newAttemptFixture(t)
 	fx.h.ok("attempt", "start", "--harness", "opencode", "--prompt-file", fx.brief, "t1")
 }

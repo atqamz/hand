@@ -125,7 +125,7 @@ jobs:
             jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100" --jq '.jobs[] | [.name, if .status == "completed" then .conclusion else .status end] | @tsv')"
           fi
           refused=0
-          for job in '[MacOS] Test' '[Windows] Test' '[CI] Desktop / [Companion (MacOS)] Build' '[CI] Desktop / [Companion (MacOS)] Window'; do
+          for job in '[MacOS] Test' '[Windows] Test' '[Windows] Test CLI (A to M)' '[CI] Desktop / [Companion (MacOS)] Build' '[CI] Desktop / [Companion (MacOS)] Window'; do
             state="$(awk -F '\t' -v job="$job" '$1 == job { print $2 }' <<<"$jobs")"
             if [ "$state" != success ]; then
               echo "release refused: $job on $sha: ${state:-missing}" >&2

@@ -163,6 +163,7 @@ func TestOpencodeResumeAfterAPendingSwitchSwitchesBeforeTheNewPane(t *testing.T)
 }
 
 func TestSwitchingFromClaudeToOpencodeStartsAFreshSession(t *testing.T) {
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	h, rt := newSupervisorFixture(t)
 	o := installOpencode(t, h, rt, map[string]string{"models": "local/m1\nlocal/m2\n"})
 	startClaudeSupervisor(h)

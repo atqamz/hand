@@ -1395,6 +1395,15 @@ func cmdAttemptShow(r *runner, args []string) error {
 			d.Field("live", unknown)
 		}
 		d.Field("created_at", a.CreatedAt)
+		if a.Live() {
+			check, err := st.AttemptCheck(ctx, a.ID)
+			if err != nil {
+				return err
+			}
+			if check != "" {
+				d.Field("terminal_check", check)
+			}
+		}
 		if a.EndedAt != "" {
 			d.Field("ended_at", a.EndedAt)
 		}
@@ -1447,7 +1456,10 @@ func cmdAttemptShow(r *runner, args []string) error {
 		if unknown == "" && a.Status == state.AttemptRunning && a.RunnerID == 0 {
 			ag, err := c.Explain(ctx, a.PaneID)
 			if err != nil {
-				return runtimeErr(err)
+				if luvus.Code(err) == "" {
+					return err
+				}
+				ag.Status = "unknown, " + err.Error()
 			}
 			d.Field("pane", a.PaneID)
 			d.Field("agent", ag.Status)

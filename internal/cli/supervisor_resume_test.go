@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -250,6 +251,7 @@ func TestSupervisorStartKeepsPendingWakes(t *testing.T) {
 }
 
 func TestSwitchingHarnessKeepsPendingWakes(t *testing.T) {
+	setWait(t, cli.PrefillWait, 600*time.Millisecond)
 	fx := newAttemptFixture(t)
 	startClaudeSupervisor(fx.h)
 	cursor := wakeCursor(t, fx.h)
