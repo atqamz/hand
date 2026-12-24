@@ -33,6 +33,7 @@ type chatWindow struct {
 	toEnd     bool
 	stops     map[string]stopText
 	stopGen   int
+	said      map[string]spokenText
 }
 
 type stopText struct {
@@ -167,7 +168,7 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, g gutter, log, le
 		}
 	}
 	if focused >= 0 {
-		build[focused] = true
+		build[focused], build[max(focused-1, 0)], build[min(focused+1, n-1)] = true, true, true
 		a.keepStops(rows, keys, build, focused+1, 1, chatStops)
 		a.keepStops(rows, keys, build, focused-1, -1, chatStops)
 	}
@@ -191,7 +192,11 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, g gutter, log, le
 			if whole || lo < 0 {
 				lo, hi = 0, n-1
 			}
-			w.pinFrom, w.pinTo = keys[lo], keys[hi]
+			pad := 0
+			if c.Modifiers()&ui.Shift != 0 {
+				pad = 1
+			}
+			w.pinFrom, w.pinTo = keys[max(lo-pad, 0)], keys[min(hi+pad, n-1)]
 		}
 		lo, okFrom := at[w.pinFrom]
 		hi, okTo := at[w.pinTo]
@@ -210,9 +215,10 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, g gutter, log, le
 	built := make(map[string]bool, len(w.built))
 	for i, r := range rows {
 		if !build[i] {
-			boxes[i].Height(heights[i])
+			boxes[i].Height(heights[i]).Role(ui.RoleText).Label(a.spoken(keys[i], r))
 			continue
 		}
+		boxes[i].Role(ui.RoleGroup)
 		if !w.built[keys[i]] {
 			boxes[i].Children(func() { inner[i] = ui.Column(c).Shrink(0) })
 		}

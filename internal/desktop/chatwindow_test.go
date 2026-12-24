@@ -104,6 +104,25 @@ func topLine(t *testing.T, tt *ui.Tester) (string, float32) {
 	return best, y - viewport(t, tt).Y
 }
 
+func middleLine(t *testing.T, tt *ui.Tester) ui.Rect {
+	t.Helper()
+	v := viewport(t, tt)
+	var best ui.Rect
+	off := func(r ui.Rect) float32 { return max(r.Y-v.Y-v.H/2, v.Y+v.H/2-r.Y) }
+	for _, s := range tt.Texts() {
+		if !strings.HasPrefix(s, "wake ") {
+			continue
+		}
+		if r, ok := seen(t, tt, s); ok && (best.H == 0 || off(r) < off(best)) {
+			best = r
+		}
+	}
+	if best.H == 0 {
+		t.Fatalf("no line in view, among %q", tt.Texts())
+	}
+	return best
+}
+
 func stays(t *testing.T, tt *ui.Tester, line string, at float32, after string) {
 	t.Helper()
 	r, ok := tt.Find(line)
@@ -115,7 +134,7 @@ func stays(t *testing.T, tt *ui.Tester, line string, at float32, after string) {
 func laidOut(tt *ui.Tester) int {
 	n := 0
 	for _, s := range tt.Texts() {
-		if strings.HasPrefix(s, "wake ") || strings.HasPrefix(s, "ask ") || strings.HasPrefix(s, "answer ") {
+		if !strings.Contains(s, "\n") && (strings.HasPrefix(s, "wake ") || strings.HasPrefix(s, "ask ") || strings.HasPrefix(s, "answer ")) {
 			n++
 		}
 	}
@@ -337,6 +356,41 @@ func lacks(t *testing.T, text string, from, to int, how string) {
 	}
 }
 
+func spread(entries []desktop.Entry) []desktop.Entry {
+	base := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	for i := range entries {
+		at := base.Add(time.Duration(len(entries)-i) * 4 * time.Hour).Format(time.RFC3339)
+		entries[i].At = at
+		for w := range entries[i].Wakes {
+			entries[i].Wakes[w].At = at
+		}
+	}
+	return entries
+}
+
+func unbroken(t *testing.T, text string, entries []desktop.Entry, how string) {
+	t.Helper()
+	var lines []string
+	for _, e := range slices.Backward(entries) {
+		if e.Role != "wakes" {
+			words := strings.Fields(e.Text)
+			lines = append(lines, words[0]+" "+words[1])
+		}
+	}
+	first, last, n := -1, -1, 0
+	for i, line := range lines {
+		if strings.Contains(text, line) {
+			if first < 0 {
+				first = i
+			}
+			last, n = i, n+1
+		}
+	}
+	if n < 2 || n > 60 || n != last-first+1 {
+		t.Errorf("%s: copied %d messages between %d and %d", how, n, first, last)
+	}
+}
+
 func TestASelectionHoldsTheMessagesScrolledAway(t *testing.T) {
 	eachTheme(t, func(t *testing.T, dark bool) {
 		_, tt := conversation(t, handTalk(300), dark)
@@ -386,6 +440,63 @@ func TestASelectionHoldsTheMessagesScrolledAway(t *testing.T) {
 		}
 		tt.Frame()
 		lacks(t, copied(tt), 0, 299, "select all by the menu")
+
+		_, tt = conversation(t, handTalk(300), dark)
+		scrollUntil(t, tt, -250, "wake 0100")
+		tt.Advance(time.Second)
+		from, _ = seen(t, tt, "wake 0100")
+		tt.ClickAt(from.X+1, from.Y+from.H/2)
+		tt.Key(ui.Ctrl|ui.Shift, ui.KeyEnd)
+		tt.Frame()
+		lacks(t, copied(tt), 101, 299, "Ctrl+Shift+End")
+
+		_, tt = conversation(t, handTalk(300), dark)
+		from = scrollUntil(t, tt, -250, "wake 0100")
+		tt.Advance(time.Second)
+		from, _ = seen(t, tt, "wake 0100")
+		tt.ClickAt(from.X+1, from.Y+from.H/2)
+		to = scrollUntil(t, tt, 250, "wake 0200")
+		tt.Advance(time.Second)
+		to, _ = seen(t, tt, "wake 0200")
+		tt.ClickAtWith(ui.Shift, to.X+to.W-1, to.Y+to.H/2)
+		tt.Frame()
+		for range 20 {
+			scrollChat(t, tt, 600)
+		}
+		tt.Advance(time.Second)
+		if _, ok := seen(t, tt, "wake 0299"); !ok {
+			t.Fatal("the view did not reach the end")
+		}
+		tt.Key(ui.Shift, ui.KeyLeft)
+		tt.Frame()
+		lacks(t, copied(tt), 101, 199, "shortened from the end of the conversation")
+
+		for name, entries := range map[string][]desktop.Entry{"lines": handTalk(300), "days and groups": spread(longTalk(300))} {
+			for _, key := range []ui.Key{ui.KeyDown, ui.KeyUp} {
+				for _, away := range []bool{false, true} {
+					_, tt = conversation(t, entries, dark)
+					for range 10 {
+						scrollChat(t, tt, -400)
+					}
+					tt.Advance(time.Second)
+					r := middleLine(t, tt)
+					tt.ClickAt(r.X+1, r.Y+r.H/2)
+					presses := 60
+					if away {
+						for range 10 {
+							scrollChat(t, tt, -500)
+						}
+						tt.Advance(time.Second)
+						presses = 20
+					}
+					for range presses {
+						tt.Key(ui.Shift, key)
+						tt.Frame()
+					}
+					unbroken(t, copied(tt), entries, fmt.Sprintf("%s, Shift and arrow %v, scrolled away %v", name, key, away))
+				}
+			}
+		}
 	})
 }
 
@@ -424,5 +535,139 @@ func TestTabReachesALinkFarFromTheView(t *testing.T) {
 		tab(0, "Copy code")
 		tab(0, "ops@example.com")
 		tab(0, "oldest log")
+	})
+}
+
+func put(entries []desktop.Entry, at int, e desktop.Entry) {
+	old := &entries[len(entries)-1-at]
+	e.Key, e.At = old.Key, old.At
+	*old = e
+}
+
+func firstStop(t *testing.T, tt *ui.Tester, labels ...string) string {
+	t.Helper()
+	click(t, tt, "Message the supervisor")
+	for range 200 {
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+		for _, label := range labels {
+			if tt.Focused(label) {
+				return label
+			}
+		}
+	}
+	t.Fatalf("tab reached none of %q", labels)
+	return ""
+}
+
+func TestTabReachesEveryKindOfMessageFarFromTheView(t *testing.T) {
+	said := func(role, text string) desktop.Entry { return desktop.Entry{Role: role, Ref: "s1", Text: text} }
+	sent := said("operator", "here it is")
+	sent.Shots = []desktop.Shot{{Name: sentImage, Label: "notes.txt", Kind: "file", Size: "1 KB"}}
+	group := desktop.Entry{Role: "wakes", Wakes: []desktop.Entry{
+		{Role: "hand", At: "2026-10-31T12:00:00Z", Text: "a1 started"},
+		{Role: "hand", At: "2026-10-31T12:00:00Z", Text: "a1 reported"},
+	}}
+	stops := []struct {
+		label string
+		entry desktop.Entry
+	}{
+		{"https://example.com/in-a-line", said("hand", "see https://example.com/in-a-line")},
+		{"https://example.com/asked", said("operator", "ask https://example.com/asked")},
+		{"notes.txt", sent},
+		{"the flow", said("supervisor", "![the flow](pics/flow.png)")},
+		{"[1]", said("supervisor", "as noted[^why]\n\n[^why]: the reason")},
+		{"2 wakes", group},
+	}
+	eachTheme(t, func(t *testing.T, dark bool) {
+		entries := handTalk(500)
+		var labels []string
+		for i, s := range stops {
+			put(entries, 70*(i+1), s.entry)
+			labels = append(labels, s.label)
+		}
+		_, tt := conversation(t, entries, dark)
+		if got := firstStop(t, tt, labels...); got != labels[0] {
+			t.Fatalf("tab came first to %q", got)
+		}
+		for _, label := range labels[1:] {
+			for n := 0; !tt.Focused(label); n++ {
+				if n == 40 {
+					t.Fatalf("tab never reached %q", label)
+				}
+				tt.Key(0, ui.KeyTab)
+				tt.Frame()
+			}
+		}
+
+		entries = handTalk(500)
+		put(entries, 280, said("supervisor", "[later](https://example.com/later)"))
+		app, tt := conversation(t, entries, dark)
+		if got := firstStop(t, tt, "earlier", "later"); got != "later" {
+			t.Fatalf("tab came first to %q", got)
+		}
+		changed := slices.Clone(entries)
+		put(changed, 140, said("supervisor", "[earlier](https://example.com/earlier)"))
+		app.Timeline = desktop.Timeline{Entries: changed}
+		tt.Frame()
+		if got := firstStop(t, tt, "earlier", "later"); got != "earlier" {
+			t.Errorf("after a message changed, tab came first to %q", got)
+		}
+
+		const path = "/srv/p/design.md"
+		entries = handTalk(500)
+		put(entries, 140, said("hand", "wrote "+path))
+		put(entries, 280, said("supervisor", "[later](https://example.com/later)"))
+		app = newApp(t, pathFixture(t, map[string]string{path: "reports/t1/design.md"}, entries...))
+		posted := make(chan func(), 64)
+		app.Post = func(fn func()) { posted <- fn }
+		tt = sized(t, app, 1100, 760, dark)
+		drainUntil(t, posted, tt, func() bool {
+			return len(app.Timeline.Entries) == 500 && firstStop(t, tt, path, "later") == path
+		})
+	})
+}
+
+func TestTheReadersLineMovesOnceForAScrollStep(t *testing.T) {
+	eachTheme(t, func(t *testing.T, dark bool) {
+		app, tt := conversation(t, longTalk(300), dark)
+		now := app.Now
+		line, places := "", []float32(nil)
+		app.Now = func() time.Time {
+			if r, ok := tt.Find(line); ok && (len(places) == 0 || places[len(places)-1] != r.Y) {
+				places = append(places, r.Y)
+			}
+			return now()
+		}
+		for range 6 {
+			scrollChat(t, tt, -600)
+		}
+		for step := range 16 {
+			tt.Advance(time.Second)
+			line, _ = topLine(t, tt)
+			places = nil
+			scrollChat(t, tt, -150)
+			if len(places) != 2 {
+				t.Errorf("step %d: %q was shown at %v", step, line, places)
+			}
+		}
+	})
+}
+
+func TestAMessageThatGrowsWhileTheReaderIsAwayCoversNothing(t *testing.T) {
+	eachTheme(t, func(t *testing.T, dark bool) {
+		entries := longTalk(300)
+		app, tt := conversation(t, entries, dark)
+		scrollUntil(t, tt, -100, "wake 0265")
+		tt.Advance(time.Second)
+		changed := slices.Clone(entries)
+		changed[len(entries)-1-264].Text = "answer 0264" + strings.Repeat("\n\nmore", 8) + "\n\nthe very end"
+		app.Timeline = desktop.Timeline{Entries: changed}
+		tt.Frame()
+		end, ok := tt.Find("the very end")
+		below, found := tt.Find("wake 0265")
+		if !ok || !found || end.H == 0 || below.H == 0 || end.Y+end.H > below.Y {
+			t.Errorf("the grown message ends at %v over the line below at %v", end, below)
+		}
 	})
 }
