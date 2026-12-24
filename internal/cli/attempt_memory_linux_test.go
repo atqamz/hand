@@ -29,6 +29,47 @@ func memoryFile(t *testing.T, group string, oom, kills int) {
 	}
 }
 
+func climbingMemory(t *testing.T, group string) {
+	t.Helper()
+	path := filepath.Join(group, "memory.events")
+	renew := func() error {
+		next := path + ".next"
+		if err := syscall.Mkfifo(next, 0o600); err != nil {
+			return err
+		}
+		return os.Rename(next, path)
+	}
+	if err := renew(); err != nil {
+		t.Fatal(err)
+	}
+	var over atomic.Bool
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		for n := 2; ; n++ {
+			w, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil || over.Load() {
+				return
+			}
+			err = errors.Join(renew(), func() error { _, err := fmt.Fprintf(w, "oom %d\noom_kill %d\n", n, n); return err }(), w.Close())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		over.Store(true)
+		r, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		<-finished
+		_ = r.Close()
+	})
+}
+
 func fakeWorker(t *testing.T, fx *attemptFixture) (base, group string, p fakeProc) {
 	t.Helper()
 	pid := fx.rt.lastPID()
@@ -238,28 +279,7 @@ func TestOnlyAnAgentThatTheLimitKilledSaysSo(t *testing.T) {
 			eventually(t, func() bool { return len(memoryEventCounts(t, st)) >= 2 })
 
 			if tc.moved {
-				var bumps atomic.Int32
-				done := make(chan struct{})
-				finished := make(chan struct{})
-				go func() {
-					defer close(finished)
-					tick := time.NewTicker(2 * time.Millisecond)
-					defer tick.Stop()
-					for {
-						select {
-						case <-done:
-							return
-						case <-tick.C:
-							n := int(bumps.Add(1)) + 1
-							memoryFile(t, slice, n, n)
-						}
-					}
-				}()
-				defer func() {
-					close(done)
-					<-finished
-				}()
-				eventually(t, func() bool { return bumps.Load() > 3 })
+				climbingMemory(t, slice)
 			}
 
 			var term *fakeTerm
