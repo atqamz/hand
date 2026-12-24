@@ -117,6 +117,7 @@ type watcher struct {
 	saying         sync.Mutex
 	alerting       sync.Mutex
 	notified       sync.Mutex
+	took           atomic.Bool
 	bookmark       unreadBookmark
 
 	clickCtx  context.Context
@@ -1161,6 +1162,9 @@ func (w *watcher) send(ctx context.Context, kind, ref, text string) {
 		proc.KillGroupOnCancel(cmd)
 		proc.NoWindow(cmd)
 		err := cmd.Run()
+		if err == nil {
+			w.took.Store(true)
+		}
 		if extra == nil {
 			return
 		}

@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -32,4 +33,30 @@ func TestStoreBackupMakesAReadableCopy(t *testing.T) {
 		t.Fatalf("a refused backup removed the earlier one: %v", err)
 	}
 	_ = again.Close()
+}
+
+func TestAFailedBackupTakesItsJournalWithIt(t *testing.T) {
+	s, _ := openTest(t)
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, earlier := range map[string]bool{"a copy of this run": false, "a copy that was there": true} {
+		path := filepath.Join(t.TempDir(), "hand.db.20261002T010203")
+		files := []string{path + "-journal"}
+		if earlier {
+			files = append(files, path)
+		}
+		for _, f := range files {
+			if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Backup(cancelled, path); err == nil {
+			t.Fatalf("%s: the backup worked", name)
+		}
+		for _, f := range files {
+			if _, err := os.Stat(f); (err == nil) != earlier {
+				t.Fatalf("%s: %s is left = %v", name, filepath.Base(f), err == nil)
+			}
+		}
+	}
 }

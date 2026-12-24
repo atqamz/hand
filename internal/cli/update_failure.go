@@ -22,17 +22,28 @@ const (
 	updateTellAfter  = 6 * time.Hour
 )
 
+var errSteps = errors.New("update: some steps failed; run the help lines")
+
 type updateFailure struct {
-	Since   time.Time `json:"since"`
-	At      time.Time `json:"at"`
-	Reason  string    `json:"reason"`
-	Runs    int       `json:"runs"`
-	Told    bool      `json:"told,omitempty"`
-	Partial bool      `json:"partial,omitempty"`
+	Since    time.Time `json:"since,omitzero"`
+	At       time.Time `json:"at,omitzero"`
+	Reason   string    `json:"reason,omitempty"`
+	Runs     int       `json:"runs,omitempty"`
+	Told     bool      `json:"told,omitempty"`
+	Step     string    `json:"step,omitempty"`
+	StepAt   time.Time `json:"step_at,omitzero"`
+	StepTold bool      `json:"step_told,omitempty"`
 }
 
 func (f updateFailure) String() string {
-	return "failed at " + f.At.Format(time.RFC3339) + ": " + f.Reason
+	var parts []string
+	if f.Reason != "" {
+		parts = append(parts, "failed at "+f.At.Format(time.RFC3339)+": "+f.Reason)
+	}
+	if f.Step != "" {
+		parts = append(parts, "has had a failed step since "+f.StepAt.Format(time.RFC3339)+": "+f.Step)
+	}
+	return strings.Join(parts, "; ")
 }
 
 func readUpdateFailure(root string) (updateFailure, bool) {
@@ -42,65 +53,98 @@ func readUpdateFailure(root string) (updateFailure, bool) {
 }
 
 func (r *runner) noteUpdate(root string, auto bool, rep update.Report, err error) {
-	f, failed := readUpdateFailure(root)
-	path := filepath.Join(root, updateFailedFile)
-	var why string
-	switch {
-	case errors.Is(err, update.ErrRunning):
-		return
-	case rep.Failed:
-		why = strings.Join(rep.Failures, "; ")
-	case err != nil:
-		why = err.Error()
-	default:
-		moved := rep.Status != "up to date" || strings.HasSuffix(rep.Desktop, " installed")
-		if !auto || !f.Partial || moved {
-			_ = os.Remove(path)
-		}
+	if errors.Is(err, update.ErrRunning) {
 		return
 	}
 	if !auto {
+		if err == nil {
+			_ = os.Remove(filepath.Join(root, updateFailedFile))
+		}
 		return
 	}
+	f, _ := readUpdateFailure(root)
 	now := r.env.Now().UTC()
-	if !failed {
-		f = updateFailure{Since: now}
+	steps := oneLine(strings.Join(rep.Failures, "; "))
+	if err != nil && !errors.Is(err, errSteps) {
+		if f.Runs == 0 {
+			f.Since = now
+		}
+		f.At, f.Reason = now, oneLine(err.Error())
+		f.Runs++
+		switch {
+		case steps == "" || steps == f.Step:
+		case f.Step == "":
+			f.Step, f.StepAt = steps, now
+		default:
+			f.Reason += "; " + steps
+		}
+	} else {
+		f.Since, f.At, f.Reason, f.Runs, f.Told = time.Time{}, time.Time{}, "", 0, false
+		switch {
+		case steps != "":
+			if f.Step == "" {
+				f.StepAt = now
+			}
+			f.Step = steps
+		case rep.Status == "updated" || strings.HasSuffix(rep.Desktop, " installed"):
+			f.Step, f.StepAt, f.StepTold = "", time.Time{}, false
+		}
 	}
-	f.At, f.Reason, f.Partial = now, strings.Join(strings.Fields(why), " "), rep.Failed
-	f.Runs++
-	tell := !f.Told && f.Runs >= updateTellRuns && now.Sub(f.Since) >= updateTellAfter
-	f.Told = f.Told || tell
-	b, err := json.Marshal(f)
-	if err == nil {
-		err = writeFile(path, string(b))
+	if f.Reason == "" && f.Step == "" {
+		_ = os.Remove(filepath.Join(root, updateFailedFile))
+		return
 	}
-	if err != nil {
-		_, _ = fmt.Fprintf(r.env.Stderr, "update: cannot record the failure: %v\n", err)
-	} else if tell {
-		r.tellUpdateFailure(root, f.Since)
+	stopped := !f.Told && f.Runs >= updateTellRuns && now.Sub(f.Since) >= updateTellAfter
+	step := !f.StepTold && f.Step != "" && now.Sub(f.StepAt) >= updateTellAfter
+	f.Told, f.StepTold = f.Told || stopped, f.StepTold || step
+	if !r.writeUpdateFailure(root, f) || !stopped && !step {
+		return
+	}
+	since := f.Since
+	if step && (!stopped || f.StepAt.Before(since)) {
+		since = f.StepAt
+	}
+	if !r.tellUpdateFailure(root, since) {
+		f.Told, f.StepTold = f.Told && !stopped, f.StepTold && !step
+		r.writeUpdateFailure(root, f)
 	}
 }
 
-func (r *runner) tellUpdateFailure(root string, since time.Time) {
+func (r *runner) writeUpdateFailure(root string, f updateFailure) bool {
+	b, err := json.Marshal(f)
+	if err == nil {
+		err = writeFile(filepath.Join(root, updateFailedFile), string(b))
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(r.env.Stderr, "update: cannot record the failure: %v\n", err)
+	}
+	return err == nil
+}
+
+func (r *runner) tellUpdateFailure(root string, since time.Time) bool {
 	entries, err := fleet.List(root)
 	if err != nil {
-		return
+		return false
 	}
 	ctx := r.ctx()
 	clicks, cancel := context.WithCancel(ctx)
 	cancel()
-	text := "the hourly update fails since " + since.Local().Format("2006-01-02 15:04") + "; run `hand doctor`"
+	text := "the hourly update has failed since " + since.Local().Format("2006-01-02 15:04") + "; run `hand doctor`"
 	sent := map[string]bool{}
+	told := false
 	for _, e := range entries {
-		if e.State != "ok" {
+		if e.Home == "" || e.State != "ok" && !strings.HasPrefix(e.State, "unreadable: ") {
 			continue
 		}
+		w := &watcher{r: updateRunner(r, root, e), clickCtx: clicks}
 		st, err := state.Open(filepath.Join(e.Home, "hand.db"), r.env.Now)
-		if err != nil {
-			continue
+		if err == nil {
+			w.st = st
+			if err = st.RecordAlert(ctx, "update.failed", "update", text, ""); err == nil {
+				told = true
+			}
 		}
-		w := &watcher{r: updateRunner(r, root, e), st: st, clickCtx: clicks}
-		if err := st.RecordAlert(ctx, "update.failed", "update", text, ""); err != nil {
+		if err != nil {
 			_, _ = fmt.Fprintf(r.env.Stderr, "alert feed: %v\n", err)
 		}
 		p, _ := harness.LoadPolicy(e.Home)
@@ -108,9 +152,13 @@ func (r *runner) tellUpdateFailure(root string, since time.Time) {
 			sent[command] = true
 			w.send(ctx, "update.failed", "update", text)
 			w.pending.Wait()
+			told = told || w.took.Load()
 		}
-		_ = st.Close()
+		if st != nil {
+			_ = st.Close()
+		}
 	}
+	return told
 }
 
 func (r *runner) doctorUpdate(c *checks, root string) {

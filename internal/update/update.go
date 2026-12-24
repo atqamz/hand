@@ -1043,7 +1043,7 @@ func (r *Report) skills(ctx context.Context, o Options, home string) {
 		slices.Sort(broken)
 		line := fmt.Sprintf("skills of %s could not be checked in %s: %s", strings.Join(broken, ", "), home, reasons[0])
 		if more := len(reasons) - 1; more > 0 {
-			line += fmt.Sprintf(" (%d more reason: `hand skills outdated --all` there)", more)
+			line += fmt.Sprintf(" (%d more reason(s): `hand skills outdated --all` there)", more)
 		}
 		r.Help = append(r.Help, line)
 	}

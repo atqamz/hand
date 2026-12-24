@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/signal"
 	"runtime"
@@ -112,7 +111,7 @@ func cmdUpdate(r *runner, args []string) (failure error) {
 		return err
 	}
 	if rep.Failed {
-		return errors.New("update: some steps failed; run the help lines")
+		return errSteps
 	}
 	return nil
 }

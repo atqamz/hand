@@ -100,7 +100,7 @@ func TestUpdateReportsSkillsThatCouldNotBeCheckedAsOneLine(t *testing.T) {
 	}
 	var broken, conflict int
 	for _, h := range rep.Help {
-		if strings.Contains(h, "could not be checked") && strings.Contains(h, "fleet, project/app") && strings.Contains(h, ": invalid: /h/skills-lock.json is lock version 1; Hand reads version 2 (1 more reason: `hand skills outdated --all` there)") {
+		if strings.Contains(h, "could not be checked") && strings.Contains(h, "fleet, project/app") && strings.Contains(h, ": invalid: /h/skills-lock.json is lock version 1; Hand reads version 2 (1 more reason(s): `hand skills outdated --all` there)") {
 			broken++
 		}
 		if strings.Contains(h, "1 skill(s) of fleet are behind or edited") {
