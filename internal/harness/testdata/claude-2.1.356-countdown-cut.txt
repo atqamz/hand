@@ -1,0 +1,40 @@
+ │ echo line34
+ │ echo line35
+ │ echo line36
+ │ echo line37
+ │ echo line38
+ │ echo line39
+ │ echo line40
+ │ echo line41
+ │ echo line42
+ │ echo line43
+ │ echo line44
+ │ echo line45
+ │ echo line46
+ │ echo line47
+ │ echo line48
+ │ echo line49
+ │ echo line50
+ │ echo line51
+ │ echo line52
+ │ echo line53
+ │ echo line54
+ │ echo line55
+ │ echo line56
+ │ echo line57
+ │ echo line58
+ │ echo line59
+ │ echo line60
+ │ rmdir /
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Dangerous rmdir operation on critical path: /
+ ⚠ Claude Code will automatically block this request in 1:59, to avoid holding
+ up an unattended session
+
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ ↑ 39 more lines
+ tab to amend · esc to cancel

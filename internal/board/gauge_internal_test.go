@@ -1,6 +1,8 @@
 package board
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -52,6 +54,13 @@ func TestBlockedPromptsReadTheScreen(t *testing.T) {
 	want := prompt{Headline: "Bash: rm -f $r/$f · Do you want to proceed?", Options: []key{{"2", "2 No"}, {"esc", "Esc"}, {"1", "1 Yes"}}, Deadline: "1:59"}
 	if got := blockedPrompt(screen); !reflect.DeepEqual(got, want) {
 		t.Fatalf("prompt = %+v, want %+v", got, want)
+	}
+	wrapped, err := os.ReadFile(filepath.Join("..", "harness", "testdata", "claude-2.1.356-countdown-narrow.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := blockedPrompt(string(wrapped)); got.Deadline != "1:28" {
+		t.Fatalf("a countdown wrapped in a narrow pane gave the deadline %q", got.Deadline)
 	}
 	if got := blockedPrompt("Press Enter to continue"); got.Headline != "" || got.Options != nil || got.Deadline != "" {
 		t.Fatalf("a screen without a question invented %+v", got)

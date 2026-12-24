@@ -155,7 +155,7 @@ func cmdAttemptRead(r *runner, args []string) error {
 		d.Field("revision", rev)
 		keys := !r.fromHost && !a.Reader
 		guard := ""
-		if keys && luvus.Counting(s.Text) {
+		if keys && luvus.Answerable(s.Text) {
 			digest := luvus.ScreenDigest(s.Text)
 			d.Field("screen_digest", digest)
 			guard = " --screen " + digest
@@ -164,7 +164,10 @@ func cmdAttemptRead(r *runner, args []string) error {
 			d.Field("lines", fmt.Sprintf("capped at %d", maxReadLines))
 		}
 		d.Text("screen", s.Text)
-		if keys {
+		switch {
+		case keys && guard == "" && luvus.Counting(s.Text):
+			d.Help("The whole question is not on the screen, so no key from here answers it: `hand attach " + ref + "`")
+		case keys:
 			d.Help("Answer exactly what the screen asks: `hand attempt keys --revision " + rev + guard + " " + ref + " KEY...`")
 		}
 		return r.print(&d)
@@ -201,7 +204,7 @@ func cmdAttemptKeys(r *runner, args []string) error {
 		if err := pressedSince(ctx, st, state.AttemptRef(id), *after); err != nil {
 			return err
 		}
-		if err := pressKeys(ctx, c, a.PaneID, a.TerminalID, keys, *revision, *screen); err != nil {
+		if err := pressKeys(ctx, c, a.PaneID, a.TerminalID, state.AttemptRef(id), keys, *revision, *screen); err != nil {
 			if luvus.Code(err) == "content_revision_conflict" {
 				return fmt.Errorf("%w: the screen changed since revision %d; nothing was sent; read it again", state.ErrConflict, *revision)
 			}

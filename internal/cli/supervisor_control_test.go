@@ -318,10 +318,31 @@ func TestSupervisorForceRefusesAPaneThatNoLongerHoldsTheSupervisor(t *testing.T)
 }
 
 const (
-	promptEarly = "Bash command\n  rm -f $r/$f\n Claude Code will automatically deny this request in 1:59\n Do you want to proceed?\n❯ 1. Yes\n  2. No"
-	promptLate  = "Bash command\n  rm -f $r/$f\n Claude Code will automatically deny this request in 1:12\n Do you want to proceed?\n❯ 1. Yes\n  2. No"
-	promptOther = "Edit file\n Claude Code will automatically deny this request in 1:12\n Do you want to make this edit?\n❯ 1. Yes\n  2. No"
+	promptRule  = "────────────────────\n"
+	promptFoot  = "\n Esc to cancel · Tab to amend"
+	promptEarly = promptRule + "Bash command\n  rm -f $r/$f\n Claude Code will automatically deny this request in 1:59\n Do you want to proceed?\n❯ 1. Yes\n  2. No" + promptFoot
+	promptLate  = promptRule + "Bash command\n  rm -f $r/$f\n Claude Code will automatically deny this request in 1:12\n Do you want to proceed?\n❯ 1. Yes\n  2. No" + promptFoot
+	promptOther = promptRule + "Edit file\n Claude Code will automatically deny this request in 1:12\n Do you want to make this edit?\n❯ 1. Yes\n  2. No" + promptFoot
 )
+
+func TestSupervisorKeysNeverAnswerAQuestionThatIsNotWhollyShown(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	startClaudeSupervisor(h)
+	cut := readFixture(t, "claude-2.1.356-countdown-cut.txt")
+	rt.set(func(rt *fakeRuntime) {
+		rt.status, rt.hint, rt.revision, rt.screen = "blocked", "Do you want to proceed?", 7, cut
+	})
+	if show := h.ok("supervisor", "show"); strings.Contains(show, "screen_digest") || strings.Contains(show, "hand supervisor keys") || !strings.Contains(show, "hand attach supervisor") {
+		t.Fatalf("show = %q", show)
+	}
+	rt.set(func(rt *fakeRuntime) { rt.revision = 8 })
+	if _, errOut, code := h.run("supervisor", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(cut), "1"); code != 3 || !strings.Contains(errOut, "hand attach supervisor") {
+		t.Fatalf("code=%d stderr=%q", code, errOut)
+	}
+	if got := rt.keysSent(); len(got) != 0 {
+		t.Fatalf("keys = %q", got)
+	}
+}
 
 func TestSupervisorKeysRetryWhenOnlyTheCountdownMoved(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
