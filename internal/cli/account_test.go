@@ -95,13 +95,20 @@ func TestAccountChecksEachFolderByItself(t *testing.T) {
 			t.Errorf("%s = %q, want %q in %q", row, got, want, out)
 		}
 	}
-	has(t, "account", out, "CLAUDE_CONFIG_DIR here names claude (b)")
+	has(t, "account", out, "CLAUDE_CONFIG_DIR here names claude (b), so `default` means ~/.claude")
 	if _, err := os.Stat(typo); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("a wrong path was created: %v", err)
 	}
 	if got, _ := os.ReadFile(calls); strings.Count(string(got), "\n") != 3 {
 		t.Fatalf("status calls = %q, want one for each folder that exists", got)
 	}
+
+	shell := t.TempDir()
+	h.vars["HAND_ACCOUNT_PREVIOUS_CLAUDE_CONFIG_DIR"] = shell
+	out = h.ok("account")
+	has(t, "account inside a named one", out, "CLAUDE_CONFIG_DIR here names claude (b), so `default` means the folder that your shell had set")
+	lacks(t, "account inside a named one", out, shell)
+	delete(h.vars, "HAND_ACCOUNT_PREVIOUS_CLAUDE_CONFIG_DIR")
 
 	if runtime.GOOS != "windows" {
 		writeAccounts(t, h, map[string]map[string]string{"claude": {"d": filepath.Join(signed, "signed", "sub")}})

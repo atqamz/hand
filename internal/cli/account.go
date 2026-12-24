@@ -75,7 +75,11 @@ func cmdAccount(r *runner, args []string) error {
 	for _, kv := range r.programEnviron() {
 		name, value, _ := strings.Cut(kv, "=")
 		if a, named := harness.NamedAccount(r.env.Getenv, name, value); named {
-			help = append(help, name+" here names "+a.Harness+" ("+a.Name+"), so `default` means ~/."+a.Harness)
+			means := "~/." + a.Harness
+			if r.env.Getenv(name) != "" {
+				means = "the folder that your shell had set"
+			}
+			help = append(help, name+" here names "+a.Harness+" ("+a.Name+"), so `default` means "+means)
 		}
 	}
 	d.Help(help...)

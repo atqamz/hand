@@ -113,7 +113,7 @@ func TestAccountFolderVariableReadsAsUnset(t *testing.T) {
 		}
 	}
 	for _, harness := range []string{"claude", "codex"} {
-		environ := AccountEnviron([]string{"SECONDHAND_HOME=" + root}, harness, removed)
+		environ := AccountEnviron([]string{"SECONDHAND_HOME=" + root, "CLAUDE_CONFIG_DIR=" + listed}, harness, removed)
 		lookup := func(name string) string {
 			for _, kv := range environ {
 				if n, v, _ := strings.Cut(kv, "="); n == name {
