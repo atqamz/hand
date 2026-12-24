@@ -42,6 +42,15 @@ func (r *runner) markedNoWorker(id int64) bool {
 	return err == nil
 }
 
+func (r *runner) waitAttempt(id int64) (func(), error) {
+	unlock, held, err := r.attemptLock(id, false)
+	if err == nil && !held {
+		fmt.Fprintf(r.env.Stderr, "hand: waiting for the command that starts or changes %s; if it never ends, end that command\n", state.AttemptRef(id))
+		unlock, _, err = r.attemptLock(id, true)
+	}
+	return unlock, err
+}
+
 func (r *runner) holdLaunch(id int64) (func(), error) {
 	unlock, _, err := r.attemptLock(id, true)
 	if err != nil {
@@ -68,14 +77,8 @@ func (r *runner) failLaunch(ctx context.Context, st *state.Store, a state.Attemp
 		return err
 	}
 	_, endErr := st.EndAttempt(ctx, a.ID, state.AttemptFailed, err.Error())
-	switch {
-	case errors.Is(endErr, state.ErrConflict):
-		return errors.Join(err, endErr)
-	case endErr == nil && !errors.Is(err, errPaneUnrecorded):
-		return err
-	}
 	next := "run `hand attempt start` again"
-	if endErr != nil && os.WriteFile(r.noWorkerMark(a.ID), nil, 0o600) != nil {
+	if endErr != nil && !errors.Is(endErr, state.ErrConflict) && os.WriteFile(r.noWorkerMark(a.ID), nil, 0o600) != nil {
 		next += " once " + launchGrace.String() + " have passed"
 	}
 	for _, cause := range []error{err, endErr} {

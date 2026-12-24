@@ -1,14 +1,18 @@
 package cli_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/proc"
 )
@@ -53,6 +57,7 @@ func TestAStartThatFailsLeavesNoWorkerAndCanBeRepeated(t *testing.T) {
 	}{
 		{"the worktree is not made and the failure is not recorded", []string{refuseFailed}, blockWorktree, false},
 		{"the terminal is refused and the failure is not recorded", []string{refuseFailed}, refuseTerminal, false},
+		{"the terminal is refused", nil, refuseTerminal, false},
 		{"the pane is not recorded", []string{refuseRunning}, nil, true},
 		{"neither the pane nor the failure is recorded", []string{refuseRunning, refuseFailed}, nil, true},
 	} {
@@ -73,6 +78,12 @@ func TestAStartThatFailsLeavesNoWorkerAndCanBeRepeated(t *testing.T) {
 			eventually(t, func() bool { return liveWorkers(fx) == 0 })
 			if _, err := os.Stat(fx.h.worktree("t1-a1")); tc.keepTree && err != nil {
 				t.Fatalf("the worktree a worker ran in is gone: %v", err)
+			}
+			if slices.Contains(tc.refuse, refuseFailed) {
+				fx.h.ok("attempt", "list")
+				if _, errOut, code := fx.h.run(append(unrecordedStart, fx.brief, "t1")...); code == 0 || strings.Contains(errOut, "already has live attempt") {
+					t.Fatalf("start while the database still refuses: exit %d, %q", code, errOut)
+				}
 			}
 			secretSQL(t, fx.h.home, refuseRows)
 			if out := fx.start(); field(out, "attempt") != "a2" {
@@ -100,6 +111,12 @@ func TestAStartThatCannotStopItsWorkerKeepsTheTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, func() bool { return zombie(dead.Process.Pid) })
+	if err := os.MkdirAll(filepath.Join(fx.h.home, "locks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fx.h.home, "locks", "a1.noworker"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	fx.rt.srv.Handle("terminal.backend.create", func(params json.RawMessage) (any, error) {
 		res, err := fx.rt.create(params)
 		if wire, ok := res.(map[string]any); ok {
@@ -117,6 +134,34 @@ func TestAStartThatCannotStopItsWorkerKeepsTheTask(t *testing.T) {
 	fx.rt.srv.Handle("terminal.backend.create", fx.rt.create)
 	if out, errOut, code := fx.h.run(append(unrecordedStart, fx.brief, "t1")...); code != 3 || !strings.Contains(errOut, "already has live attempt a1") {
 		t.Fatalf("second start: exit %d, %q %q", code, out, errOut)
+	}
+}
+
+func TestNoCheckEndsAnAttemptWhoseStartStillRuns(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	in, gate := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	fx.rt.set(func(rt *fakeRuntime) { rt.onCreate = func(createCall) { close(in); <-gate } })
+	started := make(chan struct{})
+	go func() { defer close(started); fx.h.run(append(unrecordedStart, fx.brief, "t1")...) }()
+	<-in
+	secretSQL(t, fx.h.home, `UPDATE attempt SET created_at='2020-01-01T00:00:00Z'`)
+	if show := fx.h.ok("attempt", "show", "a1"); field(show, "status") != "launching" {
+		t.Fatalf("a check during the start left %q", show)
+	}
+	var out bytes.Buffer
+	errOut := &syncBuffer{}
+	stopped := make(chan int, 1)
+	go func() { stopped <- cli.Run([]string{"attempt", "stop", "a1"}, fx.h.env(&out, errOut)) }()
+	eventually(t, func() bool {
+		return strings.Contains(errOut.String(), "waiting for the command that starts or changes a1")
+	})
+	release()
+	<-started
+	if code := <-stopped; code != 0 {
+		t.Fatalf("stop: exit %d, %q", code, errOut.String())
 	}
 }
 

@@ -158,6 +158,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 		return err
 	}
 	spec := harness.Spec{Harness: *name, Model: *model, Effort: *effort}
+	r.starting = taskID
 	if *reader {
 		return startReader(r, taskID, spec, prompt, inputs, *anyway)
 	}
