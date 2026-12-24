@@ -248,11 +248,12 @@ func TestAQuickTurnAfterAMessageIsLookedAtAgain(t *testing.T) {
 	const noBox = "● Done\n"
 	for _, tc := range []struct {
 		name, screen, report, turnEnd string
-		handed                        bool
+		handed, later                 bool
 		typed, listed                 int
 	}{
 		{name: "no report", screen: noBox, turnEnd: "a1: turn ended without a new report", typed: 1, listed: 1},
 		{name: "no report, reminded first", screen: emptyBox, turnEnd: "a1: turn ended without a new report; Hand reminds it", typed: 2, listed: 2},
+		{name: "no report while its own job runs", screen: emptyBox + "  ⏵⏵ bypass permissions on · 1 shell · ↓ to manage\n", turnEnd: "a1: turn ended without a new report", later: true, typed: 2, listed: 3},
 		{name: "a report", screen: emptyBox, report: "Fixed", turnEnd: "a1: turn ended; reported r1 done", typed: 1},
 		{name: "a report Hand sends on", screen: emptyBox, handed: true, turnEnd: "a1: turn ended; reported r2 done", typed: 1},
 	} {
@@ -309,7 +310,12 @@ func TestAQuickTurnAfterAMessageIsLookedAtAgain(t *testing.T) {
 			s.fx.h.ok("attempt", "send", "a1", "--text", "status?")
 			quickTurn()
 			eventually(t, ended(tc.turnEnd))
-			if tc.typed == 2 {
+			if tc.later {
+				s.screen = emptyBox
+				s.turn()
+				eventually(t, ended("a1: turn ended without a new report; Hand reminds it"))
+				s.turn()
+			} else if tc.typed == 2 {
 				eventually(t, func() bool { return strings.HasPrefix(lastDetail(t, s.st, "attempt.sent"), "a1: reminder, ") })
 				if s.quietWakes() != 0 {
 					t.Fatalf("the reminded turn wakes: %s", wakeLines(s.fx, s.after))

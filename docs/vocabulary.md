@@ -643,7 +643,7 @@ The function runs twice. A report that names a `--next`, or is `done` or `stuck`
 
 ### Short turn
 
-A worker's turn that ends less than 30 seconds after its start records nothing at that moment, because a harness can read `idle` for a moment while it starts or takes input. A turn that follows a message is looked at again, whether `hand attempt send` typed it, for the supervisor or a client, or `hand watch` did (a [fix message](#fix-message), a [findings message](#findings-message) or a [reminder](#reminder)). A worker that is `idle` or `done` 30 seconds after the message, with no turn end, block or limit recorded since and no later message or `hand attempt keys`, has its turn end recorded by the same rules as any other. So a quick answer without a report, or a message that started no turn, wakes the supervisor, after the [reminder](#reminder) where one applies, and a report that already woke the supervisor or that Hand sends to another worker does not wake it again. A short turn that no message preceded, such as a worker's first turn, is not looked at again.
+A worker's turn that follows its launch, a message or `hand attempt keys`, with no turn end recorded in between, records nothing at that moment when it ends less than 30 seconds after its start, because a harness can read `idle` for a moment while it starts or takes input. An `api error`, and a refusal or a usage limit that is new to the attempt, are recorded at once. A turn that follows a message is looked at again, whether `hand attempt send` typed it, for the supervisor or a client, or `hand watch` did (a [fix message](#fix-message), a [findings message](#findings-message) or a [reminder](#reminder)). A worker that is `idle` or `done` 30 seconds after the message, with no turn end, block or limit recorded since and no later message or `hand attempt keys`, has its turn end recorded by the same rules as any other. So a quick answer without a report, or a message that started no turn, wakes the supervisor, after the [reminder](#reminder) where one applies, and a report that already woke the supervisor or that Hand sends to another worker does not wake it again. A short turn that only the launch or keys preceded, such as a worker's first turn, is not looked at again.
 
 ### Reminder
 
@@ -657,7 +657,7 @@ If it is not finished, go on with it. Do not report `done` for work that is not 
 
 Then it records `attempt.sent` with `aN: reminder, B bytes`. The next wake for something else shows the turn end, and so do `hand orient` and the task's timeline. The Board's "needs you" list does not show the attempt for it.
 
-An attempt gets no second reminder until it adds a report or gets a message: one from the supervisor or the operator, or a [fix message](#fix-message) or [findings message](#findings-message). Until then its next silent turn wakes, also after a watcher restart.
+An attempt gets no second reminder until it adds a report or gets a message: one from the supervisor or the operator, or a [fix message](#fix-message) or [findings message](#findings-message). Until then its next silent turn wakes, also after a watcher restart. A turn end that woke without a reminder, for example while the worker waited for its own job, does not use it up: when the worker works again and ends that turn without a report, it gets the reminder then.
 
 There is no reminder, and the turn wakes as any other, when:
 
