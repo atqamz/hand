@@ -128,55 +128,64 @@ type App struct {
 	tasksRead    bool
 	timelineRead bool
 
-	needTop       string
-	needClosedTop string
-	needReveal    string
-	railFocus     string
-	railOpen      string
-	railFleet     string
-	railSeen      []Need
-	railGhosts    []railGhost
-	ackDone       map[string]bool
-	ackRef        string
-	sentNeeds     map[string]sentRecord
-	misreadOpen   map[string]*bool
-	denyTimer     func()
-	denyGen       int
-	denyWatch     string
-	denyFired     map[string]string
-	focusSend     bool
-	focusNote     bool
-	typingIn      int
-	decTried      string
-	decGen        int
-	decErr        string
-	attTried      string
-	attGen        int
-	attErr        string
-	needAttempt   AttemptDetail
-	cleanArm      string
-	receipt       string
-	receiptKey    string
-	receiptWarn   string
-	sk            skillsState
-	hi            histState
-	hq            string
-	ph            phoneState
-	gc            gcState
-	al            alertsState
-	au            audioState
-	web           webState
-	webGen        int
-	notice        string
-	noticeTitle   string
-	noticeKey     string
-	noticeError   bool
-	answerFor     string
-	answerAsked   string
-	answersOnDisk map[string]string
-	unseenPick    map[string]bool
-	swept         map[string]bool
-	answers       map[string]keptAnswer
+	needTop        string
+	needClosedTop  string
+	needReveal     string
+	railFocus      string
+	railOpen       string
+	railFleet      string
+	railSeen       []Need
+	railGhosts     []railGhost
+	ackDone        map[string]bool
+	ackRef         string
+	sentNeeds      map[string]sentRecord
+	misreadOpen    map[string]*bool
+	denyTimer      func()
+	denyGen        int
+	denyWatch      string
+	denyFired      map[string]string
+	focusSend      bool
+	focusNote      bool
+	typingIn       int
+	typingSecretAt string
+	decTried       string
+	decGen         int
+	decErr         string
+	attTried       string
+	attGen         int
+	attErr         string
+	needAttempt    AttemptDetail
+	cleanArm       string
+	receipt        string
+	receiptKey     string
+	receiptWarn    string
+	sk             skillsState
+	sec            secretsState
+	secretsView    bool
+	secretValues   map[string]*string
+	secretSeen     map[string]bool
+	secretAt       secretPlace
+	secretGen      int
+	cardBusy       string
+	cardErr        map[string]string
+	hi             histState
+	hq             string
+	ph             phoneState
+	gc             gcState
+	al             alertsState
+	au             audioState
+	web            webState
+	webGen         int
+	notice         string
+	noticeTitle    string
+	noticeKey      string
+	noticeError    bool
+	answerFor      string
+	answerAsked    string
+	answersOnDisk  map[string]string
+	unseenPick     map[string]bool
+	swept          map[string]bool
+	answers        map[string]keptAnswer
 
 	AnswerChoice   string
 	AnswerChoices  []string
@@ -635,6 +644,7 @@ func (a *App) SelectFleet(id string) {
 	a.Projects = Projects{}
 	a.searchScroll, a.taskList, a.searchList = ui.ScrollState{}, ui.ListState{}, ui.ListState{}
 	a.resetSkills()
+	a.resetSecrets()
 	a.resetAlerts()
 	a.resetHistory()
 	a.resetPhone()
@@ -749,6 +759,7 @@ func (a *App) Show(s Screen) {
 		a.resetPhone()
 	}
 	a.nfOpen = false
+	a.clearSecrets()
 	a.Screen, a.Ref, a.back = s, "", nil
 	a.resetDoc()
 	if s == AlertsScreen {
@@ -771,7 +782,11 @@ func (a *App) Show(s Screen) {
 		a.openTasks()
 	}
 	if s == SkillsScreen {
-		a.openSkills()
+		if a.secretsView {
+			a.openSecrets()
+		} else {
+			a.openSkills()
+		}
 	}
 	if s == PhoneScreen {
 		a.openPhone()
@@ -825,6 +840,7 @@ func (a *App) openPage(s Screen, ref, report string, target *Report, opener stri
 		a.base = a.Screen
 		a.focusBack = opener
 	}
+	a.clearSecrets()
 	a.viewerFocus = true
 	if a.base == BoardScreen {
 		a.tabFor = ref
@@ -1159,6 +1175,7 @@ func (a *App) Back() {
 }
 
 func (a *App) Retry() {
+	a.focusSecretCard()
 	if a.Model == nil || a.Fleet.ID == "" {
 		a.Refresh()
 		return
@@ -1265,6 +1282,7 @@ func (a *App) Answer() {
 		} else {
 			a.noticeTitle = "The action did not go through"
 			a.notice = friendly(err)
+			a.focusSecretCard()
 		}
 		a.noticeKey = "answer:" + ref
 		a.noticeError = true
@@ -2232,6 +2250,9 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	if a.Fleet.ID == fleet && a.Screen == PhoneScreen {
 		a.pollPhone()
+	}
+	if a.Fleet.ID == fleet && a.Screen == SkillsScreen {
+		a.pollSecrets()
 	}
 	if a.Fleet.ID == fleet && a.Screen == HistoryScreen {
 		if p.TimelineErr != nil && a.hi.loaded && a.hi.stale == "" {

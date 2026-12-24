@@ -176,27 +176,51 @@ func (s *Store) RunnerCache(ctx context.Context) (bool, error) {
 	return n > 0, err
 }
 
-func (s *Store) SetSecret(ctx context.Context, name string, sealed []byte, note *string) error {
+func (s *Store) SetSecret(ctx context.Context, name string, sealed []byte, note *string, want ...bool) error {
+	return s.tx(ctx, func(tx *sql.Tx) error { return setSecret(tx, s.stamp(), name, sealed, note, want...) })
+}
+
+func (s *Store) SetAskedSecret(ctx context.Context, decision int64, name string, sealed []byte) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		now := s.stamp()
-		kind := "secret.added"
-		var had int
-		if err := tx.QueryRow(`SELECT count(*) FROM secret WHERE name = ?`, name).Scan(&had); err != nil {
+		var open int
+		if err := tx.QueryRow(`SELECT count(*) FROM decision WHERE id = ? AND status = ?`, decision, DecisionOpen).Scan(&open); err != nil {
 			return err
 		}
-		if had > 0 {
-			kind = "secret.value"
+		if open == 0 {
+			return ErrNotAsking(decision)
 		}
-		if _, err := tx.Exec(`INSERT INTO secret(name, note, value, created_at, updated_at) VALUES (?, COALESCE(?, ''), ?, ?, ?)
-			ON CONFLICT(name) DO UPDATE SET note = COALESCE(?, note), value = excluded.value, updated_at = excluded.updated_at`,
-			name, note, sealed, now, now, note); err != nil {
-			return err
-		}
-		if err := emit(tx, now, kind, 0, name); err != nil {
-			return err
-		}
-		return answerSecretAsks(tx, name, now)
+		return setSecret(tx, s.stamp(), name, sealed, nil)
 	})
+}
+
+func ErrNotAsking(decision int64) error {
+	return fmt.Errorf("%w: decision %s is not waiting for a value", ErrConflict, DecisionRef(decision))
+}
+
+func setSecret(tx *sql.Tx, now, name string, sealed []byte, note *string, want ...bool) error {
+	kind := "secret.added"
+	var had int
+	if err := tx.QueryRow(`SELECT count(*) FROM secret WHERE name = ?`, name).Scan(&had); err != nil {
+		return err
+	}
+	if had > 0 {
+		kind = "secret.value"
+	}
+	if len(want) > 0 && want[0] != (had > 0) {
+		if had > 0 {
+			return fmt.Errorf("%w: a secret named %s exists already", ErrConflict, name)
+		}
+		return errNoSecret
+	}
+	if _, err := tx.Exec(`INSERT INTO secret(name, note, value, created_at, updated_at) VALUES (?, COALESCE(?, ''), ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET note = COALESCE(?, note), value = excluded.value, updated_at = excluded.updated_at`,
+		name, note, sealed, now, now, note); err != nil {
+		return err
+	}
+	if err := emit(tx, now, kind, 0, name); err != nil {
+		return err
+	}
+	return answerSecretAsks(tx, name, now)
 }
 
 func answerSecretAsks(tx *sql.Tx, name, now string) error {

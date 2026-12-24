@@ -499,10 +499,11 @@ type Picture struct {
 }
 
 type DecisionDetail struct {
-	Decision Decision `json:"decision"`
-	Task     Task     `json:"task"`
-	Body     string   `json:"body"`
-	Options  []Option `json:"options"`
+	Decision Decision   `json:"decision"`
+	Task     Task       `json:"task"`
+	Body     string     `json:"body"`
+	Options  []Option   `json:"options"`
+	Secret   *SecretAsk `json:"secret,omitempty"`
 }
 
 type ReportDetail struct {
