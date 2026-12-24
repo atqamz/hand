@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,13 +47,24 @@ func launchMarker(ref string) string { return supervisorMarker + ref + " of the 
 
 func (r *runner) supervisorLock(wait bool) (func(), bool, error) { return r.lock("supervisor", wait) }
 
+func (r *runner) preferAccount(rd *transcript.Reader, sup state.Supervisor) {
+	rd.Prefer(sup.Session, harness.AccountFolder(r.env.Getenv, sup.Harness, sup.Account))
+}
+
 func cmdSupervisorStart(r *runner, args []string) error {
 	fs := flags("supervisor start")
 	name := fs.String("harness", "", "claude, codex, opencode, agy, omp or commandcode")
 	model := fs.String("model", "", "model alias or name")
 	effort := fs.String("effort", "", "reasoning effort")
+	account := fs.String("account", "", "claude and codex only: the account of accounts.json to start on, or default (without it: the fleet's `hand account default`)")
+	anyway := fs.Bool("anyway", false, "start even when the account is not signed in")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
+	}
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "account" })
+	if given && *account == "" {
+		return usageError{"supervisor start: --account needs a name"}
 	}
 	spec := harness.Spec{Harness: *name, Model: *model, Effort: *effort}
 	if err := harness.CheckSupervisor(spec); err != nil {
@@ -79,6 +91,10 @@ func cmdSupervisorStart(r *runner, args []string) error {
 			}
 			spec = lastSpec(last)
 		}
+		chosen, err := r.chooseAccount(ctx, st, "supervisor start", "", spec.Harness, *account, state.Attempt{}, *anyway)
+		if err != nil {
+			return err
+		}
 		var cursor int64
 		if ok {
 			cursor = last.WakeCursor
@@ -86,11 +102,11 @@ func cmdSupervisorStart(r *runner, args []string) error {
 			return err
 		}
 		reached = true
-		sup, err := r.startSupervisor(ctx, st, c, spec, "", cursor)
+		sup, err := r.startSupervisor(ctx, st, c, spec, chosen, "", cursor)
 		if err != nil {
 			return err
 		}
-		return r.reportLaunch(ctx, st, c, sup, true)
+		return r.reportLaunch(ctx, st, c, sup, true, chosen.source)
 	})
 	if !reached {
 		return startedNo("supervisor", r.supAgain, err)
@@ -98,7 +114,7 @@ func cmdSupervisorStart(r *runner, args []string) error {
 	return err
 }
 
-func (r *runner) startSupervisor(ctx context.Context, st *state.Store, c luvus.Client, spec harness.Spec, note string, cursor int64) (state.Supervisor, error) {
+func (r *runner) startSupervisor(ctx context.Context, st *state.Store, c luvus.Client, spec harness.Spec, account accountChoice, note string, cursor int64) (state.Supervisor, error) {
 	bin, err := harnessBin(r, spec)
 	if err != nil {
 		return state.Supervisor{}, err
@@ -128,11 +144,15 @@ func (r *runner) startSupervisor(ctx context.Context, st *state.Store, c luvus.C
 	if err != nil {
 		return state.Supervisor{}, err
 	}
-	return r.launchSupervisor(ctx, st, c, state.SupervisorSpec{Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Argv: argv, Session: session, WakeCursor: cursor}, ref)
+	return r.launchSupervisor(ctx, st, c, state.SupervisorSpec{Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: account.name, Argv: argv, Session: session, WakeCursor: cursor}, account.folder, ref)
 }
 
 func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Client, spec harness.Spec, expect string) error {
 	if _, err := harnessBin(r, spec); err != nil {
+		return err
+	}
+	chosen, err := r.chooseAccount(ctx, st, switchVerb, "", spec.Harness, "", state.Attempt{}, false)
+	if err != nil {
 		return err
 	}
 	unlock, _, err := r.supervisorLock(true)
@@ -183,14 +203,14 @@ func (r *runner) switchHarness(ctx context.Context, st *state.Store, c luvus.Cli
 		return err
 	}
 	r.warnUsageError(state.SupervisorRef(ended.ID), r.storeSupervisorUsage(ctx, st, ended))
-	next, err := r.startSupervisor(ctx, st, c, spec, "You replace "+ref+", which ran on "+sup.Harness+"; `"+r.env.command()+" orient` has the fleet's state.", sup.WakeCursor)
+	next, err := r.startSupervisor(ctx, st, c, spec, chosen, "You replace "+ref+", which ran on "+sup.Harness+"; `"+r.env.command()+" orient` has the fleet's state.", sup.WakeCursor)
 	if errors.Is(err, errLaunchUnknown) {
 		return fmt.Errorf("%w; once Hand has failed %s, continue %s with `%s supervisor resume`", err, state.SupervisorRef(next.ID), ref, r.env.command())
 	}
 	if err != nil {
 		return fmt.Errorf("%w; %s stopped, continue it with `%s supervisor resume`", err, ref, r.env.command())
 	}
-	return r.reportLaunch(ctx, st, c, next, true)
+	return r.reportLaunch(ctx, st, c, next, true, chosen.source)
 }
 
 func cmdSupervisorResume(r *runner, args []string) error {
@@ -202,7 +222,7 @@ func cmdSupervisorResume(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		return r.reportLaunch(ctx, st, c, sup, false)
+		return r.reportLaunch(ctx, st, c, sup, false, "")
 	})
 }
 
@@ -238,6 +258,9 @@ func (r *runner) resumeSupervisor(ctx context.Context, st *state.Store, c luvus.
 		return state.Supervisor{}, err
 	}
 	if last.Session == "" {
+		if _, err := r.keptAccount(ctx, "supervisor resume", last.Harness, last.Account, ""); err != nil {
+			return state.Supervisor{}, err
+		}
 		if auto {
 			return state.Supervisor{}, fmt.Errorf("%s has no known session; start a new one", state.SupervisorRef(last.ID))
 		}
@@ -274,7 +297,11 @@ func (r *runner) freshSupervisor(ctx context.Context, st *state.Store, c luvus.C
 	if last.Interrupted() {
 		note += " " + r.supervisorRecovery(ctx, st, last)
 	}
-	sup, err := r.startSupervisor(ctx, st, c, spec, note, last.WakeCursor)
+	account, err := r.keptAccount(ctx, "supervisor resume", spec.Harness, last.Account, "")
+	if err != nil {
+		return state.Supervisor{}, err
+	}
+	sup, err := r.startSupervisor(ctx, st, c, spec, account, note, last.WakeCursor)
 	if err != nil {
 		return sup, err
 	}
@@ -305,6 +332,10 @@ func lastSpec(last state.Supervisor) harness.Spec {
 
 func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, last state.Supervisor, spec harness.Spec) (state.Supervisor, error) {
 	bin, err := harnessBin(r, spec)
+	if err != nil {
+		return state.Supervisor{}, err
+	}
+	account, err := r.keptAccount(ctx, "supervisor resume", spec.Harness, last.Account, last.Session)
 	if err != nil {
 		return state.Supervisor{}, err
 	}
@@ -351,7 +382,7 @@ func (r *runner) relaunch(ctx context.Context, st *state.Store, c luvus.Client, 
 		row.Effort = ""
 	}
 	r.setNoteLost("")
-	sup, err := r.launchSupervisor(ctx, st, c, state.SupervisorSpec{Harness: row.Harness, Model: row.Model, Effort: row.Effort, Argv: argv, Session: last.Session, WakeCursor: last.WakeCursor}, "")
+	sup, err := r.launchSupervisor(ctx, st, c, state.SupervisorSpec{Harness: row.Harness, Model: row.Model, Effort: row.Effort, Account: account.name, Argv: argv, Session: last.Session, WakeCursor: last.WakeCursor}, account.folder, "")
 	if err != nil && !errors.Is(err, errLaunchUnknown) {
 		err = revert(err)
 	}
@@ -507,6 +538,9 @@ func (r *runner) applySwitch(ctx context.Context, st *state.Store, c luvus.Clien
 	if _, err := harnessBin(r, spec); err != nil {
 		return sup, err
 	}
+	if _, err := r.keptAccount(ctx, switchVerb, sup.Harness, sup.Account, sup.Session); err != nil {
+		return sup, fmt.Errorf("%w; %s", err, r.dropAction(sup))
+	}
 	unlockGeneration, ok, err := r.guardGeneration(ctx, st, sup)
 	if err != nil {
 		return sup, err
@@ -618,6 +652,9 @@ func cmdSupervisorSwitch(r *runner, args []string) error {
 		}
 		if sup.Session == "" {
 			return fmt.Errorf("%w: supervisor %s has no known session yet; switch once it has one", state.ErrConflict, ref)
+		}
+		if _, err := r.keptAccount(ctx, switchVerb, sup.Harness, sup.Account, sup.Session); err != nil {
+			return err
 		}
 		if _, err := st.SetSupervisorSwitch(ctx, sup.ID, spec.Model, spec.Effort); err != nil {
 			return err
@@ -807,7 +844,7 @@ func installText(name string) string {
 	return name
 }
 
-func (r *runner) launchSupervisor(ctx context.Context, st *state.Store, c luvus.Client, spec state.SupervisorSpec, want string) (state.Supervisor, error) {
+func (r *runner) launchSupervisor(ctx context.Context, st *state.Store, c luvus.Client, spec state.SupervisorSpec, folder, want string) (state.Supervisor, error) {
 	sup, err := st.AddSupervisor(ctx, spec)
 	if err != nil {
 		return sup, startedNo("supervisor", r.supAgain, err)
@@ -829,7 +866,15 @@ func (r *runner) launchSupervisor(ctx context.Context, st *state.Store, c luvus.
 			return fail(err)
 		}
 	}
-	term, err := c.Create(ctx, r.home, supervisorLabel, spec.Argv)
+	argv := spec.Argv
+	if folder != "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return fail(err)
+		}
+		argv = append([]string{exe, "supervisor", "_exec", "--account-harness", spec.Harness, "--account-folder", folder, "--"}, argv...)
+	}
+	term, err := c.Create(ctx, r.home, supervisorLabel, argv)
 	if err != nil {
 		if luvus.Code(err) == "" {
 			err = fmt.Errorf("%w: %w; a supervisor may run as %s in the terminal %s, so do not start another: supervisor %s stays launching, and sync fails it %s after it started", errLaunchUnknown, err, ref, supervisorLabel, ref, launchGrace)
@@ -861,10 +906,13 @@ func (r *runner) settleLaunch(ctx context.Context, st *state.Store, c luvus.Clie
 	})
 }
 
-func (r *runner) reportLaunch(ctx context.Context, st *state.Store, c luvus.Client, running state.Supervisor, prompted bool) error {
+func (r *runner) reportLaunch(ctx context.Context, st *state.Store, c luvus.Client, running state.Supervisor, prompted bool, source string) error {
 	var d toon.Doc
 	d.Field("supervisor", state.SupervisorRef(running.ID))
 	d.Field("harness", running.Harness)
+	if account := r.rowAccount(running.Harness, running.Account, source); account != "" {
+		d.Field("account", account)
+	}
 	d.Field("status", running.Status)
 	d.Field("pane", running.PaneID)
 	d.Field("session", running.Session)
@@ -1003,6 +1051,9 @@ func cmdSupervisorShow(r *runner, args []string) error {
 			d.Field("resumes", state.SupervisorRef(origin))
 		}
 		d.Field("harness", strings.Join(slices.DeleteFunc([]string{sup.Harness, sup.Model, sup.Effort}, func(v string) bool { return v == "" }), " "))
+		if account := r.rowAccount(sup.Harness, sup.Account, ""); account != "" {
+			d.Field("account", account)
+		}
 		if note, err := st.ModelNote(ctx, state.SupervisorRef(sup.ID), sup.Model, sup.Effort); err != nil {
 			return err
 		} else if note != "" {
@@ -1264,7 +1315,13 @@ func (r *runner) findSession(ctx context.Context, st *state.Store, sup *state.Su
 	var id string
 	switch sup.Harness {
 	case "codex":
-		id, err = harness.CodexSession(harness.CodexHome(r.env.Getenv), dir, since, marker)
+		codex := harness.CodexHome(r.env.Getenv)
+		if sup.Account != "" && sup.Account != state.DefaultAccount {
+			if codex = harness.AccountFolder(r.env.Getenv, "codex", sup.Account); codex == "" {
+				return nil
+			}
+		}
+		id, err = harness.CodexSession(codex, dir, since, marker)
 	case "agy":
 		id, err = harness.AgySession(harness.AgyConversations(r.env.Getenv), dir, since, marker+r.fleet.Name+".")
 	case "omp":
@@ -1621,6 +1678,7 @@ func (r *runner) supervisorLimit(ctx context.Context, st *state.Store, c luvus.C
 	line, _ = harness.LimitAt(sup.Harness, s.Text, time.Local, time.Now())
 	if stands, known := harness.LimitStands(sup.Harness, s.Text); line != "" && known && !stands {
 		end, ended, err := st.EndedLimit(ctx, sup.Harness, sup.Account)
+		r.preferAccount(r.proofReader(), sup)
 		if err != nil || ended && !r.refusedOneModel(ctx, sup.Harness, sup.Session, line, end) {
 			return "", false, err
 		}
@@ -1642,6 +1700,7 @@ func (r *runner) supervisorLimited(ctx context.Context, st *state.Store, sup sta
 		return false, err
 	}
 	if ended {
+		r.preferAccount(r.proofReader(), sup)
 		if _, refused := r.refusedAfter(ctx, sup.Harness, sup.Session, end); refused && (until.IsZero() || until.After(r.env.Now())) {
 			if err := st.NoteSupervisorLimitCleared(ctx, sup.ID, sup.Harness, harness.LimitProvider(sup.Harness)); err != nil {
 				return false, err

@@ -54,6 +54,7 @@ func (w *watcher) stampAnswers(ctx context.Context) {
 		}
 	}
 	groups, ended, live := map[answerSession][]transcript.Sent{}, map[answerSession]bool{}, map[answerSession]bool{}
+	rows := map[answerSession]state.Supervisor{}
 	for _, in := range inputs {
 		at, err := time.Parse(time.RFC3339Nano, in.DeliveredAt)
 		if err != nil {
@@ -61,6 +62,7 @@ func (w *watcher) stampAnswers(ctx context.Context) {
 		}
 		if sup, ok := deliveredTo(sups, at); ok && sup.Session != "" {
 			k := answerSession{sup.Harness, sup.Session}
+			rows[k] = sup
 			groups[k] = append(groups[k], transcript.Sent{ID: in.ID, Body: in.Body, CreatedAt: in.CreatedAt})
 			ended[k] = !sup.Live()
 			if open[in.ID] && (now.Sub(at) <= answerHorizon || w.matched[in.ID]) {
@@ -82,6 +84,7 @@ func (w *watcher) stampAnswers(ctx context.Context) {
 		if !live[k] {
 			continue
 		}
+		w.r.preferAccount(w.answers, rows[k])
 		dir := w.transcriptDir(k.harness)
 		read := w.answers.Read
 		if ended[k] {

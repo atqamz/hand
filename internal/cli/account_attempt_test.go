@@ -23,7 +23,7 @@ func TestAttemptStartUsesTheChosenAccount(t *testing.T) {
 	t.Parallel()
 	fx := newAttemptFixture(t)
 	h := fx.h
-	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": t.TempDir(), "personal": t.TempDir()}})
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": t.TempDir(), "personal": t.TempDir()}, "codex": {"personal": t.TempDir()}})
 	has(t, "account default", h.ok("account", "default"), "claude: default\n", "codex: default\n")
 	next := 0
 	start := func(account string, args []string) {
@@ -31,6 +31,7 @@ func TestAttemptStartUsesTheChosenAccount(t *testing.T) {
 		next++
 		ref := "a" + strconv.Itoa(next)
 		has(t, "start "+ref, h.ok(args...), "attempt: "+ref+"\n", "account: "+account+"\n")
+		has(t, "show "+ref, h.ok("attempt", "show", ref), "account: "+strings.Fields(account)[0]+"\n")
 		h.ok("attempt", "stop", ref)
 		h.ok("attempt", "clean", ref)
 	}
@@ -49,6 +50,8 @@ func TestAttemptStartUsesTheChosenAccount(t *testing.T) {
 	start("personal (continued a4)", continued("--continue", "a4"))
 	start("default (--account)", continued("--continue", "a4", "--account", "default"))
 	start("default (continued a6)", continued("--continue", "a6"))
+	codexCache(t, h)
+	start("default", continued("--continue", "a4", "--harness", "codex", "--model", "gpt-6-luna", "--effort", "low"))
 	has(t, "clear", h.ok("account", "default", "--project", "app", "claude", "--clear"), "status: cleared\n")
 	start("personal (fleet default)", accountStart(fx, "t1"))
 
@@ -218,20 +221,37 @@ func TestAReaderRunsOnItsAccount(t *testing.T) {
 
 func TestAReaderThatCannotUseItsAccountReportsStuck(t *testing.T) {
 	t.Parallel()
-	fx := newReaderFixture(t, nil)
-	folder := t.TempDir()
-	if err := os.WriteFile(filepath.Join(fx.h.vars["SECONDHAND_HOME"], "accounts.json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	fx.rt.env = append(fx.rt.env, "CLAUDE_CONFIG_DIR="+folder)
-	fx.read(fx.input("one.txt", "first"))
-	fx.cleaned(1)
-	rows := fx.reports()
-	if len(rows) != 1 || !strings.Contains(rows[0].Body, "its account cannot be used") {
-		t.Fatalf("reports = %+v", rows)
-	}
-	if _, err := os.Stat(fx.seen); err == nil {
-		t.Fatal("claude ran although its account could not be used")
+	for _, tc := range []struct {
+		name    string
+		prepare func(fx *readerFixture, folder string) []string
+	}{
+		{"faulty file", func(fx *readerFixture, folder string) []string {
+			if err := os.WriteFile(filepath.Join(fx.h.vars["SECONDHAND_HOME"], "accounts.json"), []byte("{"), 0o600); err != nil {
+				fx.h.t.Fatal(err)
+			}
+			fx.rt.env = append(fx.rt.env, "CLAUDE_CONFIG_DIR="+folder)
+			return nil
+		}},
+		{"folder gone", func(fx *readerFixture, folder string) []string {
+			writeAccounts(fx.h.t, fx.h, map[string]map[string]string{"claude": {"work": folder}})
+			fx.rt.set(func(rt *fakeRuntime) { rt.onCreate = func(createCall) { _ = os.RemoveAll(folder) } })
+			return []string{"--account", "work"}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newReaderFixture(t, nil)
+			extra := tc.prepare(fx, t.TempDir())
+			fx.h.ok(fx.args(append([]string{"--reader", "--input", fx.input("one.txt", "first")}, extra...)...)...)
+			fx.cleaned(1)
+			rows := fx.reports()
+			if len(rows) != 1 || !strings.Contains(rows[0].Body, "its account cannot be used") {
+				t.Fatalf("reports = %+v", rows)
+			}
+			if _, err := os.Stat(fx.seen); err == nil {
+				t.Fatal("claude ran although its account could not be used")
+			}
+		})
 	}
 }
 
@@ -249,6 +269,20 @@ func TestARunnerNeverStartsAnotherAccountThanTheOneAsked(t *testing.T) {
 	eventually(t, func() bool { return strings.Contains(h.ok("attempt", "show", "a1"), "status: failed") })
 
 	folder := t.TempDir()
+	fakebin.Install(t, m.vars["PATH"], "claude", "account", map[string]string{"log": filepath.Join(t.TempDir(), "calls"), "var": "CLAUDE_CONFIG_DIR"})
+	for i, unusable := range []string{filepath.Join(folder, "gone"), folder} {
+		writeAccounts(t, m, map[string]map[string]string{"claude": {"work": unusable}})
+		out, errOut, code := h.run(work...)
+		if code == 0 || !strings.Contains(errOut, "claude (work) is not signed in on this runner") {
+			t.Fatalf("a start in %s: exit %d: %s%s\n%s", unusable, code, out, errOut, log())
+		}
+		eventually(t, func() bool {
+			return strings.Contains(h.ok("attempt", "show", "a"+strconv.Itoa(i+2)), "status: failed")
+		})
+	}
+	if err := os.WriteFile(filepath.Join(folder, "signed"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	writeAccounts(t, m, map[string]map[string]string{"claude": {"work": folder}})
 	has(t, "start", h.ok(work...), "account: work (--account)\n", "status: running")
 	sent := p.machine.rt.lastSent().Command

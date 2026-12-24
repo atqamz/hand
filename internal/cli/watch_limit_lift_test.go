@@ -26,7 +26,12 @@ func answerClaude(t *testing.T, fx *attemptFixture, session, model string) {
 
 func appendClaude(t *testing.T, fx *attemptFixture, session, model, flags, text string) {
 	t.Helper()
-	path := filepath.Join(fx.h.vars["CLAUDE_CONFIG_DIR"], "projects", "p", session+".jsonl")
+	appendClaudeIn(t, fx, fx.h.vars["CLAUDE_CONFIG_DIR"], session, model, flags, text)
+}
+
+func appendClaudeIn(t *testing.T, fx *attemptFixture, folder, session, model, flags, text string) {
+	t.Helper()
+	path := filepath.Join(folder, "projects", "p", session+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -363,9 +368,10 @@ func refuseClaude(t *testing.T, fx *attemptFixture, session, line string) {
 func TestWatchStoresALimitOfOneModelThatAnotherModelAnswered(t *testing.T) {
 	for name, tc := range map[string]struct {
 		supervisor, refused, stored bool
-		model                       string
+		model, account              string
 	}{
 		"a worker":                              {refused: true, model: "claude-sonnet-5-5", stored: true},
+		"a worker on a named account":           {refused: true, model: "claude-sonnet-5-5", account: "work", stored: true},
 		"the supervisor":                        {supervisor: true, refused: true, model: "claude-sonnet-5-5", stored: true},
 		"a worker, the limited model answered":  {refused: true, model: "claude-opus-5-5"},
 		"a worker, an old line and no refusal":  {model: "claude-sonnet-5-5"},
@@ -374,8 +380,14 @@ func TestWatchStoresALimitOfOneModelThatAnotherModelAnswered(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			fx, _ := stallFleet(t, `,"stall":"off"`)
-			fx.h.vars["CLAUDE_CONFIG_DIR"] = t.TempDir()
-			fx.start()
+			own, work := t.TempDir(), t.TempDir()
+			fx.h.vars["CLAUDE_CONFIG_DIR"] = own
+			if tc.account == "" {
+				fx.start()
+			} else {
+				writeAccounts(t, fx.h, map[string]map[string]string{"claude": {tc.account: work}})
+				fx.h.ok(accountStart(fx, "t1", "--account", tc.account)...)
+			}
 			st := openStore(t, fx.h)
 			a, session := attemptAndSession(t, st, 1)
 			sup, ok, err := st.LiveSupervisor(context.Background())
@@ -394,10 +406,16 @@ func TestWatchStoresALimitOfOneModelThatAnotherModelAnswered(t *testing.T) {
 			fx.rt.set(func(rt *fakeRuntime) { rt.screen = "  ⎿  " + opusLimit + "\n\n● Carried on\n\n> " })
 			turn := func(pane, session string, refused bool) {
 				t.Helper()
-				if refused {
+				folder := own
+				if tc.account != "" {
 					refuseClaude(t, fx, session, opusLimit)
+					answerClaude(t, fx, session, "claude-opus-5-5")
+					folder = work
 				}
-				answerClaude(t, fx, session, tc.model)
+				if refused {
+					appendClaudeIn(t, fx, folder, session, "<synthetic>", `"isApiErrorMessage":true,`, opusLimit)
+				}
+				appendClaudeIn(t, fx, folder, session, tc.model, "", "Done")
 				publishStates(fx, pane, "done")
 			}
 			if tc.supervisor {
@@ -416,8 +434,8 @@ func TestWatchStoresALimitOfOneModelThatAnotherModelAnswered(t *testing.T) {
 			if tc.supervisor {
 				eventually(t, func() bool { return limited(t, st) || len(fx.rt.prompts()) > sent })
 			}
-			if got := limited(t, st); got != tc.stored {
-				t.Fatalf("limit stored = %v, want %v", got, tc.stored)
+			if _, got, err := st.ActiveLimit(context.Background(), "claude", tc.account); err != nil || got != tc.stored {
+				t.Fatalf("limit stored = %v, %v, want %v", got, err, tc.stored)
 			}
 			if tc.supervisor {
 				eventually(t, func() bool { return len(fx.rt.prompts()) > sent })

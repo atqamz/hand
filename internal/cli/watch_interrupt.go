@@ -117,6 +117,7 @@ func (w *watcher) judge(ctx context.Context, c luvus.Client, sup state.Superviso
 	if w.calls == nil {
 		w.calls = &transcript.Reader{Paths: w.r.transcriptPaths()}
 	}
+	w.r.preferAccount(w.calls, sup)
 	entries, err := w.calls.Read(ctx, sup.Harness, sup.Session, w.r.home)
 	if err != nil {
 		w.waited(ctx, due, state.WaitUnknown)

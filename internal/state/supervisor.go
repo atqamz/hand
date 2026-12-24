@@ -19,6 +19,7 @@ type SupervisorSpec struct {
 	Harness    string
 	Model      string
 	Effort     string
+	Account    string
 	Argv       []string
 	Session    string
 	WakeCursor int64
@@ -175,7 +176,7 @@ func (s *Store) AddSupervisor(ctx context.Context, spec SupervisorSpec) (Supervi
 	if err != nil {
 		return Supervisor{}, err
 	}
-	out := Supervisor{Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Argv: spec.Argv, Session: spec.Session, Status: AttemptLaunching, WakeCursor: spec.WakeCursor, CreatedAt: s.stamp()}
+	out := Supervisor{Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: spec.Account, Argv: spec.Argv, Session: spec.Session, Status: AttemptLaunching, WakeCursor: spec.WakeCursor, CreatedAt: s.stamp()}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var live int64
 		err := tx.QueryRow(`SELECT id FROM supervisor WHERE status IN (?, ?)`, AttemptLaunching, AttemptRunning).Scan(&live)
@@ -185,8 +186,8 @@ func (s *Store) AddSupervisor(ctx context.Context, spec SupervisorSpec) (Supervi
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		res, err := tx.Exec(`INSERT INTO supervisor(harness, model, effort, argv, session, status, wake_cursor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			out.Harness, out.Model, out.Effort, string(argv), out.Session, out.Status, out.WakeCursor, out.CreatedAt)
+		res, err := tx.Exec(`INSERT INTO supervisor(harness, model, effort, account, argv, session, status, wake_cursor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			out.Harness, out.Model, out.Effort, out.Account, string(argv), out.Session, out.Status, out.WakeCursor, out.CreatedAt)
 		if err != nil {
 			return err
 		}

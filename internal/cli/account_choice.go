@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
+	"github.com/atqamz/hand/internal/transcript"
 )
 
 type accountChoice struct {
@@ -37,7 +39,7 @@ func pickAccount(defaults state.AccountDefaults, project, harnessName, given str
 	case prev.Harness == harnessName && prev.Account != "":
 		return prev.Account, "continued " + state.AttemptRef(prev.ID)
 	}
-	if name := defaults.Named(project, harnessName); name != "" {
+	if name := defaults.Named(project, harnessName); name != "" && project != "" {
 		return name, "project default"
 	}
 	if name := defaults.Named("", harnessName); name != "" {
@@ -63,14 +65,20 @@ func findAccount(getenv func(string) string, harnessName, name string) (harness.
 	return harness.Account{}, fmt.Errorf("accounts.json has no %s account %q; known: %s", harnessName, name, strings.Join(known, ", "))
 }
 
-func (r *runner) accountReady(ctx context.Context, a harness.Account, anyway bool, orElse string) error {
+func (r *runner) accountReady(ctx context.Context, verb string, a harness.Account, anyway bool, orElse string) error {
 	label := state.AccountLabel(a.Harness, a.Name)
+	signIn := func(missing string) string {
+		if r.env.Board || verb == rolloverVerb {
+			return "`hand account` shows how to sign it in"
+		}
+		return "run `" + signInCommand(runtime.GOOS, a, missing) + "`"
+	}
 	switch s := r.accountState(ctx, a); s.state {
 	case accountNoFolder:
-		return fmt.Errorf("%w: attempt start: %s has no folder; run `%s`", state.ErrConflict, label, signInCommand(runtime.GOOS, a, s.state))
+		return fmt.Errorf("%w: %s: %s has no folder; %s", state.ErrConflict, verb, label, signIn(s.state))
 	case accountSignedOut:
 		if !anyway {
-			return fmt.Errorf("%w: attempt start: %s is not signed in; run `%s`%s", state.ErrConflict, label, signInCommand(runtime.GOOS, a, s.state), orElse)
+			return fmt.Errorf("%w: %s: %s is not signed in; %s%s", state.ErrConflict, verb, label, signIn(s.state), orElse)
 		}
 		r.warn(label + " is not signed in")
 	case accountUnknown:
@@ -79,10 +87,10 @@ func (r *runner) accountReady(ctx context.Context, a harness.Account, anyway boo
 	return nil
 }
 
-func (r *runner) chooseAccount(ctx context.Context, st *state.Store, project, harnessName, given string, prev state.Attempt, anyway bool) (accountChoice, error) {
+func (r *runner) chooseAccount(ctx context.Context, st *state.Store, verb, project, harnessName, given string, prev state.Attempt, anyway bool) (accountChoice, error) {
 	if harness.AccountVar(harnessName) == "" {
 		if given != "" {
-			return accountChoice{}, usageError{"attempt start: --account is only for claude and codex, not " + harnessName}
+			return accountChoice{}, usageError{verb + ": --account is only for claude and codex, not " + harnessName}
 		}
 		return accountChoice{}, nil
 	}
@@ -99,10 +107,54 @@ func (r *runner) chooseAccount(ctx context.Context, st *state.Store, project, ha
 	}
 	a, err := findAccount(r.env.Getenv, harnessName, c.name)
 	if err != nil {
-		return c, fmt.Errorf("%w: attempt start: account %s (%s): %v", state.ErrInvalid, c.name, c.source, err)
+		return c, fmt.Errorf("%w: %s: account %s (%s): %v", state.ErrInvalid, verb, c.name, c.source, err)
 	}
 	c.folder, c.listed = a.Folder, true
-	return c, r.accountReady(ctx, a, anyway, ", or pass --anyway")
+	orElse := ""
+	if verb != switchVerb {
+		orElse = ", or pass --anyway"
+	}
+	return c, r.accountReady(ctx, verb, a, anyway, orElse)
+}
+
+const (
+	switchVerb   = "supervisor switch"
+	rolloverVerb = "supervisor rollover"
+)
+
+func (r *runner) keptAccount(ctx context.Context, verb, harnessName, name, session string) (accountChoice, error) {
+	c := accountChoice{name: name}
+	if name == "" || name == state.DefaultAccount {
+		return c, nil
+	}
+	a, err := findAccount(r.env.Getenv, harnessName, name)
+	if err != nil {
+		return c, fmt.Errorf("%w: %s: account %s: %v", state.ErrInvalid, verb, name, err)
+	}
+	if err := r.accountReady(ctx, verb, a, false, ""); err != nil {
+		return c, err
+	}
+	if session != "" && !accountHolds(ctx, a, session, r.home) {
+		return c, fmt.Errorf("%w: %s: the folder of %s holds no session %s, so Hand does not resume it; point %q in accounts.json back at the folder that holds it, or start a new conversation with `hand supervisor start`", state.ErrConflict, verb, state.AccountLabel(harnessName, name), session, name)
+	}
+	c.folder, c.listed = a.Folder, true
+	return c, nil
+}
+
+func accountHolds(ctx context.Context, a harness.Account, session, dir string) bool {
+	rd := &transcript.Reader{Paths: transcript.Paths{Claude: a.Folder, Codex: a.Folder}}
+	_, err := rd.Read(ctx, a.Harness, session, dir)
+	return !errors.Is(err, transcript.ErrNoSession)
+}
+
+func (r *runner) rowAccount(harnessName, account, source string) string {
+	if harness.AccountVar(harnessName) == "" {
+		return ""
+	}
+	c := accountChoice{name: cmp.Or(account, state.DefaultAccount), source: source}
+	accounts, _ := harness.LoadAccounts(r.env.Getenv)
+	c.listed = slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == harnessName })
+	return c.receipt()
 }
 
 func cmdAccountDefault(r *runner, args []string) error {

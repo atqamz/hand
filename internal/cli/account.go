@@ -24,7 +24,7 @@ const (
 	accountUnknown   = "unknown"
 )
 
-const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\nLists the accounts of accounts.json and whether each one is signed in. `hand account default` shows or sets the account that workers start on; `hand attempt start --account NAME` picks one for a single start.\n"
+const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\nLists the accounts of accounts.json and whether each one is signed in. `hand account default` shows or sets the account that workers and a new supervisor start on; `--account NAME` of `hand attempt start` or `hand supervisor start` picks one for a single start.\n"
 
 func init() {
 	commands["account"] = cmdAccount

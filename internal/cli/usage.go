@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 	"github.com/atqamz/hand/internal/transcript"
@@ -23,7 +25,7 @@ func init() {
 func cmdUsage(r *runner, args []string) error {
 	fs := flags("usage")
 	since := fs.String("since", "", "on or after this UTC date, YYYY-MM-DD; the day the attempt or session ended")
-	by := fs.String("by", "", "group rows: task, model or role")
+	by := fs.String("by", "", "group rows: task, model, role or account")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -43,9 +45,9 @@ func cmdUsage(r *runner, args []string) error {
 		}
 	}
 	switch *by {
-	case "", "task", "model", "role":
+	case "", "task", "model", "role", "account":
 	default:
-		return usageError{fmt.Sprintf("usage: --by %q; want task, model or role", *by)}
+		return usageError{fmt.Sprintf("usage: --by %q; want task, model, role or account", *by)}
 	}
 	st, err := r.store()
 	if err != nil {
@@ -65,6 +67,8 @@ func cmdUsage(r *runner, args []string) error {
 		usageByModel(&d, entries)
 	case "role":
 		usageByRole(&d, entries)
+	case "account":
+		usageByAccount(&d, entries)
 	default:
 		usageRows(&d, entries)
 	}
@@ -74,6 +78,8 @@ func cmdUsage(r *runner, args []string) error {
 type usageEntry struct {
 	ref     string
 	role    string
+	harness string
+	account string
 	model   string
 	taskID  int64
 	kind    string
@@ -196,8 +202,19 @@ func (r *runner) usageEntries(ctx context.Context, st *state.Store) ([]usageEntr
 			endedAt: g.latest.EndedAt,
 		}
 	}
+	ran := map[string][2]string{}
+	for _, a := range attempts {
+		ran[usageID(state.UsageAttempt, a.ID)] = [2]string{a.Harness, a.Account}
+	}
+	for origin, g := range groups {
+		ran[usageID(state.UsageSupervisor, origin)] = [2]string{g.latest.Harness, g.latest.Account}
+	}
 	out := make([]usageEntry, 0, len(byID))
-	for _, e := range byID {
+	for key, e := range byID {
+		e.harness, e.account = ran[key][0], ran[key][1]
+		if harness.AccountVar(e.harness) != "" {
+			e.account = cmp.Or(e.account, state.DefaultAccount)
+		}
 		out = append(out, e)
 	}
 	slices.SortFunc(out, func(x, y usageEntry) int {
@@ -249,7 +266,7 @@ func usageRows(d *toon.Doc, entries []usageEntry) {
 }
 
 func usageGroupHeader(key string) []string {
-	return []string{key, "input", "cache write", "cache read", "output", "total"}
+	return append(strings.Split(key, "\x00"), "input", "cache write", "cache read", "output", "total")
 }
 
 func groupedUsage(entries []usageEntry, key func(usageEntry) string) map[string]usageEntry {
@@ -284,7 +301,7 @@ func usageGroupRows(d *toon.Doc, key string, names []string, groups map[string]u
 	for _, name := range names {
 		g := groups[name]
 		n := usageNumbers(g)
-		row := []string{name, n[0], n[1], n[2], n[3], usageTotal(g)}
+		row := append(strings.Split(name, "\x00"), n[0], n[1], n[2], n[3], usageTotal(g))
 		if missing {
 			row = append(row, strconv.Itoa(g.unknown))
 		}
@@ -302,6 +319,11 @@ func usageByRole(d *toon.Doc, entries []usageEntry) {
 		}
 	}
 	usageGroupRows(d, "role", roles, groups)
+}
+
+func usageByAccount(d *toon.Doc, entries []usageEntry) {
+	groups := groupedUsage(entries, func(e usageEntry) string { return e.harness + "\x00" + e.account })
+	usageGroupRows(d, "harness\x00account", slices.Sorted(maps.Keys(groups)), groups)
 }
 
 func usageByModel(d *toon.Doc, entries []usageEntry) {

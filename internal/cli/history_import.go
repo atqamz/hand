@@ -132,6 +132,7 @@ func importSession(ctx context.Context, r *runner, st *state.Store, group []stat
 		}
 	}
 	read := &transcript.Reader{Paths: paths}
+	r.preferAccount(read, first)
 	found, err := read.ReadEnded(ctx, first.Harness, first.Session, r.transcriptDir(first.Harness))
 	switch {
 	case errors.Is(err, transcript.ErrNoSession):

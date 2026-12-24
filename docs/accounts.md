@@ -46,13 +46,21 @@ hand account default --project NAME claude work   # one project's
 hand attempt start --account work …               # one start
 ```
 
-A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness, else on the project's choice, else on the fleet's, else on `default`. `--account default` picks the harness's own login. A supervisor stays on `default` for now. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
+A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness, else on the project's choice, else on the fleet's, else on `default`. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
 
 A start that cannot use its account is refused, and never runs on another one: an unknown name, a missing folder, or a folder that is not signed in (`--anyway` starts that one). When the status cannot be read, it starts with a warning.
 
 With `--runner` the host sends the name. The runner looks it up in its own `accounts.json` and refuses one it cannot use.
 
-A usage limit belongs to one account: a limit on one does not stop a start on another. Hand never moves work to another account by itself.
+A usage limit belongs to one account: a limit on one does not stop a start on another. Hand never moves work to another account by itself. `hand usage --by account` sums the tokens of each harness and account.
+
+## The supervisor
+
+`hand supervisor start` takes `--account`, else the fleet's choice, else `default`; a project's choice does not count. `hand supervisor switch --harness` takes the fleet's choice for the new harness. The supervisor then keeps that account: a resume, a model switch, a rollover and `hand update` use the stored one, also after the fleet's choice changed. `hand supervisor show` prints it.
+
+To move the supervisor to another account, set the fleet's choice, then run `hand supervisor stop` and `hand supervisor start`. That starts a new conversation. `hand supervisor resume` goes back to the old one, on its account.
+
+A supervisor whose account is unknown, has no folder or is signed out is not started on another one: `hand supervisor start`, `resume` and `switch` are refused with the reason (`hand supervisor start --anyway` starts a signed-out one), and you learn of it as of any supervisor that does not come back (see [When the supervisor stands still](supervisor.md#when-the-supervisor-stands-still)). When the name now points to a folder that does not hold the session, the resume is refused: point it back, or start a new conversation.
 
 A `CLAUDE_CONFIG_DIR` or `CODEX_HOME` that names a listed folder, or the folder that Hand started a worker on, counts as not set in Hand, so that Luvus, the Board, the watcher or an update started from a session on one account does not take it as `default`. The command that `hand run` starts keeps it. If you set one of them in your shell and also list that folder, `default` means `~/.claude` or `~/.codex`, and `hand account` says so. After you list such a folder, restart a Luvus server that already runs: until then a supervisor still starts on that folder.
 
