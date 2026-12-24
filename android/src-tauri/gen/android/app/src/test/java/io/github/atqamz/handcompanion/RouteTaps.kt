@@ -92,6 +92,13 @@ internal class Taps(private val view: View) {
     nodes().first { label in names(it) && SemanticsActions.OnClick in it.config }
       .config.contains(SemanticsProperties.Disabled)
 
+  fun heading(label: String) = SemanticsProperties.Heading in nodes().first { label in names(it) }.config
+
+  fun scroll(by: Float) {
+    val list = nodes().first { SemanticsActions.ScrollBy in it.config }
+    checkNotNull(list.config[SemanticsActions.ScrollBy].action).invoke(0f, by)
+  }
+
   fun tap(label: String) {
     val node = nodes().first { label in names(it) && SemanticsActions.OnClick in it.config }
     checkNotNull(node.config[SemanticsActions.OnClick].action).invoke()

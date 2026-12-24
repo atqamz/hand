@@ -57,7 +57,7 @@ private fun queue(vararg needs: Need) =
     tone = Tone.Wait,
     loaded = true,
     tab = Tab.Needs,
-    bands = bands(needs.toList()),
+    entries = entriesOf(needs.toList()),
     open = ""
   )
 
@@ -120,7 +120,7 @@ class NeedKindsScreenTest {
 }
 
 class NeedKindsTest {
-  private fun entries(vararg needs: Need) = bands(needs.toList()).flatMap { it.entries }
+  private fun entries(vararg needs: Need) = entriesOf(needs.toList())
 
   @Test
   fun everyKindOpensTheWayItsRowPromises() {
@@ -138,20 +138,6 @@ class NeedKindsTest {
         Opens.Card
       ),
       entries(failure, resume, limited, limitedAttempt, nosup, stalled, quiet, long, kept, artifacts).map { it.opens }
-    )
-  }
-
-  @Test
-  fun aBandHoldsRunsOfOneWordInTheBoardsOrderAndTakesTheKindsTone() {
-    val bands = bands(listOf(failure, resume, limited, limitedAttempt, nosup, stalled, quiet, long, kept, artifacts))
-    assertEquals(
-      listOf("Failed", "Interrupted", "Limited", "No supervisor", "Stalled", "Quiet", "Long turn", "Kept", "Old files"),
-      bands.map { it.title }
-    )
-    assertEquals(2, bands.first { it.title == "Limited" }.entries.size)
-    assertEquals(
-      listOf(Tone.Fail, Tone.Fail, Tone.Wait, Tone.Wait, Tone.Wait, Tone.Neutral, Tone.Neutral, Tone.Neutral, Tone.Neutral),
-      bands.map { it.tone }
     )
   }
 

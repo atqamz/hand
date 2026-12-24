@@ -1,6 +1,10 @@
 package io.github.atqamz.handcompanion
 
 import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -58,7 +62,7 @@ private fun queue(open: String?, vararg needs: Need) =
     tone = Tone.Fail,
     loaded = true,
     tab = Tab.Needs,
-    bands = bands(needs.toList()),
+    entries = entriesOf(needs.toList()),
     supervisor = Supervisor("s3", "claude", "opus", "high", "running", true, 0, false, blocked = true, keys = Keys(7, DIGEST, 0)),
     open = open
   )
@@ -325,6 +329,133 @@ class NeedsTriageScreenTest {
   fun noHeadWhenNothingIsOpenOrNothingOpens() {
     shown(queue("", blockedNeed, workerNeed)) { assertFalse(labels().any { it.endsWith(" of 2") }) }
     shown(queue(null, reportNeed)) { assertFalse(labels().any { it.endsWith(" of 1") }) }
+  }
+
+  @Test
+  fun aLimitLineMovesNoKeyOfTheOpenCard() {
+    val limit = "codex is at its usage limit, resets at 15:30 · a3"
+    listOf(blockedNeed to "enter", workerNeed to "1 Yes").forEach { (need, key) ->
+      var without = 0f
+      shown(queue(null, need)) { without = target(key).top }
+      shown(queue(null, need).copy(limits = listOf(limit))) {
+        assertEquals(key, without, target(key).top)
+        assertTrue(limit in labels())
+      }
+    }
+  }
+
+  @Test
+  fun theOpenCardsTitleIsAHeading() {
+    shown(queue(null, blockedNeed, workerNeed)) {
+      assertTrue(heading("Blocked · Bash: rm -f \$r/\$f · proceed?"))
+      assertFalse(heading("Blocked · Bash: git push --force · proceed?"))
+    }
+  }
+
+  @Test
+  fun onlyACardWithAScreenShowsACountdown() {
+    shown(queue("decision:d12", decisionNeed).copy(left = "1:59")) {
+      assertFalse(labels().any { "denies itself" in it })
+    }
+  }
+
+  private fun tapped(state: FleetState, open: Boolean, vararg labels: String): List<String> {
+    val fired = mutableListOf<String>()
+    var next = 0
+    lateinit var view: View
+    frames.onFrame = {
+      val taps = Taps(view)
+      if (next < labels.size && labels[next] in taps.labels()) taps.tap(labels[next++])
+    }
+    paparazzi.gif(start = 0L, end = 600L, fps = 10) {
+      HandTheme(false) {
+        view = LocalView.current
+        FleetScreen(
+          "f000000000003",
+          state,
+          {},
+          {},
+          { fired += it.name },
+          {},
+          {},
+          {},
+          {},
+          {},
+          { key, keys -> fired += "$key ${keys.joinToString(" ")}" },
+          { fired += "force" },
+          {},
+          onControl = { fired += it.label },
+          act = { if (open) it() },
+          chat = {},
+          choice = {}
+        )
+      }
+    }
+    assertEquals(labels.joinToString(), labels.size, next)
+    return fired
+  }
+
+  @Test
+  fun aKeyPressNamesTheCardItStandsOn() {
+    assertEquals(
+      listOf("blocked:s3 1", "blocked:s3 enter"),
+      tapped(queue(null, blockedNeed, workerNeed), true, "1", "enter")
+    )
+    assertEquals(listOf("worker:a61 1"), tapped(queue("worker:a61", blockedNeed, workerNeed), true, "1 Yes"))
+  }
+
+  @Test
+  fun everyOtherControlOfAnOpenCardThatActsAsksFirst() {
+    val gone = Supervisor("s3", "claude", "opus", "high", "interrupted", false, 0, true)
+    val cases =
+      listOf(
+        Triple(queue(null, blockedNeed), listOf("Screen misread?", "Type queued messages anyway"), listOf("force")),
+        Triple(
+          queue(null, failureOf("stalled", "STALLED", "s3", "Supervisor idle")),
+          listOf("Interrupt", "Message the supervisor"),
+          listOf("Interrupt", "Chat")
+        ),
+        Triple(queue(null, failureOf("limited", "LIMITED", "s3", null)), listOf("Switch model"), listOf("Chat")),
+        Triple(
+          queue(null, failureOf("resume", "INTERRUPTED", "s3", "The supervisor stopped")).copy(supervisor = gone),
+          listOf("Resume", "Start new"),
+          listOf("Resume", "Start new")
+        )
+      )
+    cases.forEach { (state, labels, sends) ->
+      assertEquals(emptyList<String>(), tapped(state, false, *labels.toTypedArray()))
+      assertEquals(sends, tapped(state, true, *labels.toTypedArray()))
+    }
+  }
+
+  @Test
+  fun openingACardScrollsBackToTheTop() {
+    val needs = (1..40).map { workerNeed.copy(ref = "a$it", attempt = "a$it", title = "Push $it") }
+    var state by mutableStateOf(queue("", *needs.toTypedArray()))
+    var frame = 0
+    var scrolled = false
+    var seen = false
+    lateinit var view: View
+    frames.onFrame = {
+      val taps = Taps(view)
+      when (frame++) {
+        1 -> taps.scroll(3000f)
+        12 -> {
+          scrolled = "Blocked · Push 1" !in taps.labels()
+          state = state.copy(open = "worker:a30")
+          Snapshot.sendApplyNotifications()
+        }
+        19 -> seen = "Open a30" in taps.labels()
+      }
+    }
+    paparazzi.gif(start = 0L, end = 2000L, fps = 10) {
+      HandTheme(false) {
+        view = LocalView.current
+        FleetScreen("f000000000003", state, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, chat = {}, choice = {})
+      }
+    }
+    assertTrue("the list did not scroll", scrolled)
+    assertTrue("the opened card is not on the screen", seen)
   }
 
   @Test

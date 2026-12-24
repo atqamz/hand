@@ -23,8 +23,8 @@ private fun workerState(ref: String, keys: NeedKeys?, title: String = "Bash: git
     tone = Tone.Fail,
     loaded = true,
     tab = Tab.Needs,
-    bands =
-      bands(
+    entries =
+      entriesOf(
         listOf(
           Need(
             "worker",

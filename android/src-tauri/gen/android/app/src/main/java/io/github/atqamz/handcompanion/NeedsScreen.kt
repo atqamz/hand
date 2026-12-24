@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -122,7 +123,10 @@ private fun NeedCard(
         .background(hand.fill(tone))
         .heightIn(min = KEY_ROW)
         .clickable(onClick = onClose)
-        .semantics { stateDescription = "Expanded" }
+        .semantics {
+          heading()
+          stateDescription = "Expanded"
+        }
         .padding(16.dp, 12.dp),
       horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -370,17 +374,17 @@ fun NeedsScreen(
   onStep: (Int) -> Unit = {},
   onControl: (HeadControl) -> Unit = {},
   onChat: () -> Unit = {},
-  oldFiles: (@Composable () -> Unit)? = null
+  oldFiles: (@Composable () -> Unit)? = null,
+  act: (() -> Unit) -> Unit = { it() }
 ) {
-  if (state.bands.isEmpty()) return AllClear(state)
+  if (state.entries.isEmpty()) return AllClear(state)
   val open = state.openKey()
-  val entries = state.bands.flatMap { it.entries }
+  val entries = state.entries
   val list = rememberLazyListState()
   LaunchedEffect(open) { if (open != null) list.scrollToItem(0) }
   Column(Modifier.fillMaxSize()) {
     state.triage()?.let { TriageHead(it, onStep) }
     LazyColumn(Modifier.weight(1f), list) {
-      items(state.limits) { LimitLine(it) }
       entries.firstOrNull { it.key == open }?.let { entry ->
         val ref = entry.need.ref.orEmpty()
         val attempt = entry.need.attempt?.takeIf(String::isNotEmpty)
@@ -399,18 +403,26 @@ fun NeedsScreen(
                   state.supervisor,
                   entry.key in state.pressing,
                   { onPress(entry.key, it) },
-                  onForce
+                  { act(onForce) }
                 )
               entry.need.kind == "worker" ->
                 WorkerBody(entry.need, entry.key in state.pressing, { onPress(entry.key, it) }) {
                   onAttempt(attempt ?: ref)
                 }
               entry.opens == Opens.Choice -> choice(ref)
-              else -> SupervisorBody(entry.need, state, onControl, onChat, oldFiles)
+              else ->
+                SupervisorBody(
+                  entry.need,
+                  state,
+                  { control -> act { onControl(control) } },
+                  { act(onChat) },
+                  oldFiles
+                )
             }
           }
         }
       }
+      items(state.limits) { LimitLine(it) }
       items(entries.filter { it.key != open }, key = { it.key }) { entry ->
         val ref = entry.need.ref.orEmpty()
         val attempt = entry.need.attempt?.takeIf(String::isNotEmpty)

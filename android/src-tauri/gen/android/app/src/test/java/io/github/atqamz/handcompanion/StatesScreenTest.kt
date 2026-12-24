@@ -28,7 +28,7 @@ private fun countdown(left: String) =
     tone = Tone.Fail,
     loaded = true,
     tab = Tab.Needs,
-    bands = bands(listOf(waiting("worker", "a61", "t39"))),
+    entries = entriesOf(listOf(waiting("worker", "a61", "t39"))),
     left = left
   )
 

@@ -94,6 +94,19 @@ class HandActivityWiringTest {
   }
 
   @Test
+  fun theNeedsCardsControlsOfOtherModelsWaitLikeItsKeys() {
+    assertTrue(squashed(body(activity, "private fun Choice(")).contains("{act{model.send()}}"))
+    val old = squashed(body(activity, "private fun OldFiles("))
+    assertTrue(old.contains("{act(model::ask)}"))
+    assertTrue(old.contains("{act{model.delete(onDone)}}"))
+    val call = squashed(activity.substringAfter("holder.SaveableStateProvider(\"fleet:\$open\")"))
+    assertTrue(call.contains("act=fleet::act,"))
+    assertTrue(call.contains("Choice(open.orEmpty(),ref,target,fleet::act)"))
+    assertTrue(call.contains("oldFiles={OldFiles(open.orEmpty(),fleet::act,"))
+    assertTrue(squashed(activity).contains("LaunchedEffect(fleet){fleet.appear()}"))
+  }
+
+  @Test
   fun theFleetClearsItsSettledAlertsFromThePhonesList() {
     assertTrue(body(activity, "private fun fleetModel(").contains("tray = Notifier.tray(applicationContext)"))
   }
