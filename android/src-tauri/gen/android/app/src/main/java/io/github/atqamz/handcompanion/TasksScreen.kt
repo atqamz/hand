@@ -178,14 +178,6 @@ internal fun searchMeta(row: TaskSearchRow, projects: Int): String =
     row.openDecisions.takeIf { it > 0 }?.let { "$it open ${if (it == 1) "decision" else "decisions"}" }
   ).joinToString(" · ")
 
-internal fun TaskSearchUi.dropPicks() {
-  val kept = state.applied ?: TaskSearchQuery()
-  onStatus(kept.status)
-  onProject(kept.project)
-  onSince(kept.since)
-  onUntil(kept.until)
-}
-
 internal fun filterSummary(query: TaskSearchQuery): String {
   val since = query.since.takeIf(String::isNotEmpty)?.let(::dayLabel)
   val until = query.until.takeIf(String::isNotEmpty)?.let(::dayLabel)
@@ -246,7 +238,7 @@ private fun ActiveFilter(state: TaskSearchState, onClear: () -> Unit) {
   ) {
     Column(Modifier.weight(1f)) {
       Meta(listOfNotNull(count, filterSummary(applied)).joinToString(" · "))
-      state.stale?.let {
+      state.stale?.takeIf { state.result != null }?.let {
         Text(
           "Stale · $it",
           Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -320,10 +312,7 @@ private fun SearchTasks(
   if (filtering) {
     TaskFilterSheet(
       ui,
-      onDismiss = {
-        ui.dropPicks()
-        filtering = false
-      },
+      onDismiss = { filtering = false },
       onShow = {
         ui.onSearch()
         filtering = false

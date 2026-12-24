@@ -4,7 +4,7 @@ The release job takes the section of the tag's version as the release notes; a t
 
 ## 0.2.0
 
-- The Tasks tab shows the tasks first. Status, project and dates are in a sheet behind **Filters**, with a date picker, and an active search shows as one line with **Clear**.
+- The Tasks tab shows the tasks first. Status, project and dates are in a sheet behind **Filters**, with a date picker, and an active search shows what it filters on, with **Clear**.
 - Fixed: an answer that does not approve a merge says so after it is sent, and the fleet screen keeps the warning until you close it.
 - Fixed: an answered merge approval marks an option as your answer only when you picked it or wrote its line. An answer such as `1. not yet`, or a pick of the approving option with a note below it, is shown as you wrote it. A note never approves a merge.
 - Chat's Attach button offers Photos, Camera and Files.

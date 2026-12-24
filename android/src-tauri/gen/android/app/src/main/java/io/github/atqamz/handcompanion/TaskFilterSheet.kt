@@ -65,20 +65,36 @@ internal enum class TaskDay {
 @Composable
 internal fun TaskFilterSheet(ui: TaskSearchUi, onDismiss: () -> Unit, onShow: () -> Unit, onClear: () -> Unit) {
   var day by rememberSaveable { mutableStateOf<TaskDay?>(null) }
+  var status by rememberSaveable { mutableStateOf(ui.state.applied?.status.orEmpty()) }
+  var project by rememberSaveable { mutableStateOf(ui.state.applied?.project.orEmpty()) }
+  var since by rememberSaveable { mutableStateOf(ui.state.applied?.since.orEmpty()) }
+  var until by rememberSaveable { mutableStateOf(ui.state.applied?.until.orEmpty()) }
+  val picks =
+    TaskSearchUi(
+      ui.state.copy(form = ui.state.form.copy(status = status, project = project, since = since, until = until)),
+      onStatus = { status = it },
+      onProject = { project = it },
+      onSince = { since = it },
+      onUntil = { until = it }
+    )
+  val send = {
+    ui.onStatus(status)
+    ui.onProject(project)
+    ui.onSince(since)
+    ui.onUntil(until)
+    onShow()
+  }
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     containerColor = LocalHand.current.bg,
     dragHandle = null
   ) {
-    TaskFilterPanel(ui, onDismiss, onShow, onClear) { day = it }
+    TaskFilterPanel(picks, onDismiss, send, onClear) { day = it }
   }
   day?.let { picked ->
-    val since = picked == TaskDay.Since
-    DayDialog(
-      if (since) ui.state.form.since else ui.state.form.until,
-      if (since) ui.onSince else ui.onUntil
-    ) { day = null }
+    val from = picked == TaskDay.Since
+    DayDialog(if (from) since else until, if (from) picks.onSince else picks.onUntil) { day = null }
   }
 }
 

@@ -2,6 +2,12 @@ package io.github.atqamz.handcompanion
 
 import android.view.View
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -196,6 +202,14 @@ class TaskFilterTest {
   }
 
   @Test
+  fun theLineSaysStaleOnlyUnderAResult() {
+    val why = "The Board could not be reached."
+    listOf(base.copy(result = results, stale = why) to true, base.copy(error = why, stale = why) to false).forEach { (state, said) ->
+      tasksTab(Asked().ui(state)) { assertEquals(said, "Stale · $why" in labels()) }
+    }
+  }
+
+  @Test
   fun anAppliedFilterIsOneLineWithClear() {
     val asked = Asked()
     tasksTab(asked.ui(base.copy(result = results))) {
@@ -239,14 +253,111 @@ class TaskFilterTest {
     assertEquals(listOf(1, 1, 1), listOf(asked.shows, asked.clears, asked.closes))
   }
 
+  private var tab by mutableStateOf(Tab.Tasks)
+
+  private fun walked(content: @Composable () -> Unit, vararg steps: () -> Unit) {
+    var frame = 0
+    var next = 0
+    frames.onFrame = { if (++frame % 3 == 0 && next < steps.size) steps[next++]() }
+    paparazzi.gif(start = 0L, end = (steps.size + 1) * 300L, fps = 10) { HandTheme(false) { content() } }
+    assertEquals(steps.size, next)
+  }
+
+  @Composable
+  private fun TasksTab(ui: TaskSearchUi) =
+    FleetScreen("f000000000003", fleet.copy(tab = tab), {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, search = ui, chat = {}) {}
+
+  private fun top(label: String) = Taps(windows().last { label in Taps(it).labels() })
+
+  private fun tap(label: String): () -> Unit = { top(label).tap(label) }
+
+  private fun shown(label: String) = windows().any { label in Taps(it).labels() }
+
+  private val sent = listOf("status=all", "project=hand", "since=2026-11-01", "until=2026-11-24")
+
   @Test
-  fun closingTheSheetDropsPicksThatWereNeverSent() {
+  fun filtersOpensTheSheetAndOnlyShowTasksWritesThePicksAndSearches() {
     val asked = Asked()
-    asked.ui(base.copy(form = TaskSearchForm(status = "done", since = "2026-11-09"))).dropPicks()
-    assertEquals(listOf("status=all", "project=hand", "since=2026-11-01", "until=2026-11-24"), asked.picks)
-    asked.picks.clear()
-    asked.ui(TaskSearchState(supported = true, form = TaskSearchForm(status = "done"))).dropPicks()
-    assertEquals(listOf("status=", "project=", "since=", "until="), asked.picks)
+    walked(
+      { TasksTab(asked.ui(base)) },
+      { assertFalse(shown("Filter tasks")) },
+      tap("Filters"),
+      tap("Done and abandoned"),
+      tap("api"),
+      { assertEquals(emptyList<String>() to 0, asked.picks to asked.searches) },
+      tap("Show tasks"),
+      { assertFalse(shown("Filter tasks")) }
+    )
+    assertEquals(listOf("status=finished", "project=api", "since=2026-11-01", "until=2026-11-24"), asked.picks)
+    assertEquals(1, asked.searches)
+  }
+
+  @Test
+  fun picksThatWereNeverSentGoWithTheSheet() {
+    val asked = Asked()
+    walked(
+      { TasksTab(asked.ui(base)) },
+      tap("Filters"),
+      tap("Done"),
+      { tab = Tab.Needs },
+      { tab = Tab.Tasks },
+      { assertFalse(shown("Filter tasks")) },
+      tap("Search"),
+      tap("Filters"),
+      tap("Inbox"),
+      tap("Close"),
+      { assertFalse(shown("Filter tasks")) },
+      tap("Filters"),
+      { assertEquals(emptyList<String>(), asked.picks) },
+      tap("Show tasks")
+    )
+    assertEquals(sent, asked.picks)
+  }
+
+  @Test
+  fun clearInTheSheetClearsAndClosesIt() {
+    val asked = Asked()
+    walked({ TasksTab(asked.ui(base)) }, tap("Filters"), tap("Clear"), { assertFalse(shown("Filter tasks")) })
+    assertEquals(1, asked.clears)
+    assertEquals(emptyList<String>(), asked.picks)
+  }
+
+  @Test
+  fun fromAndToEachTakeTheirOwnDayFromThePicker() {
+    val asked = Asked()
+    walked(
+      { TasksTab(asked.ui(base)) },
+      tap("Filters"),
+      tap("From 1 Nov 2026"),
+      tap("Monday, November 9, 2026"),
+      tap("OK"),
+      { assertTrue(shown("From 9 Nov 2026") && shown("To 24 Nov 2026")) },
+      tap("To 24 Nov 2026"),
+      tap("Any day"),
+      { assertTrue(shown("From 9 Nov 2026") && shown("To any day")) },
+      tap("Show tasks")
+    )
+    assertEquals(listOf("status=all", "project=hand", "since=2026-11-09", "until="), asked.picks)
+  }
+
+  @Test
+  fun theOpenSheetKeepsItsPicksWhenTheScreenIsBuiltAgain() {
+    val asked = Asked()
+    var registry by mutableStateOf<SaveableStateRegistry?>(SaveableStateRegistry(null) { true })
+    var saved = emptyMap<String, List<Any?>>()
+    walked(
+      { registry?.let { CompositionLocalProvider(LocalSaveableStateRegistry provides it) { TasksTab(asked.ui(base)) } } },
+      tap("Filters"),
+      tap("api"),
+      {
+        saved = checkNotNull(registry).performSave()
+        registry = null
+      },
+      { assertFalse(shown("Filter tasks")) },
+      { registry = SaveableStateRegistry(saved) { true } },
+      tap("Show tasks")
+    )
+    assertEquals(listOf("status=all", "project=api", "since=2026-11-01", "until=2026-11-24"), asked.picks)
   }
 
   @Test

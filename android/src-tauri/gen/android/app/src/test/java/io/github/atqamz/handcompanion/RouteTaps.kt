@@ -1,6 +1,7 @@
 package io.github.atqamz.handcompanion
 
 import android.view.View
+import android.view.ViewGroup
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -26,6 +27,19 @@ internal class Frames : SnapshotHandler {
     } as SnapshotHandler.FrameHandler
 
   override fun close() = Unit
+}
+
+private fun composed(view: View): List<View> =
+  when (view) {
+    is ViewRootForTest -> listOf(view)
+    is ViewGroup -> (0 until view.childCount).flatMap { composed(view.getChildAt(it)) }
+    else -> emptyList()
+  }
+
+internal fun windows(): List<View> {
+  val global = Class.forName("android.view.WindowManagerGlobal")
+  val views = global.getDeclaredField("mViews").apply { isAccessible = true }
+  return (views.get(global.getMethod("getInstance").invoke(null)) as List<*>).flatMap { composed(it as View) }
 }
 
 @OptIn(InternalComposeUiApi::class)
