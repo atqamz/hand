@@ -405,6 +405,16 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 	if !strings.Contains(r.jobBody(workflow, "edge-publish"), "needs.macos-test.result != 'failure' }}") {
 		t.Error("edge-publish does not run when a newer push ended its macOS test")
 	}
+	edge := r.jobBody(workflow, "edge-publish")
+	if m := jobNeeds.FindStringSubmatch(edge); m == nil {
+		t.Error("edge-publish has no needs list")
+	} else {
+		for _, job := range strings.Split(m[1], ", ") {
+			if job != "ci-detect-changes" && job != "macos-test" && !strings.Contains(edge, "needs."+job+".result == 'success'") {
+				t.Errorf("edge-publish does not wait for %s to succeed", job)
+			}
+		}
+	}
 	for _, vet := range []string{"GOOS=windows GOARCH=amd64 go vet ./...", "GOOS=darwin GOARCH=arm64 go vet ./..."} {
 		if !strings.Contains(r.jobBody(workflow, "linux-test"), vet) {
 			t.Errorf("linux-test does not run %q, so a change that skips that system's job is not even compiled for it", vet)
@@ -642,6 +652,7 @@ func TestReleaseNeedsBothSystemTestsOnTheTaggedCommit(t *testing.T) {
 		{"one missing", []string{mac, gate}, []string{"[Windows] Test on c0ffee: missing"}},
 		{"both skipped under a green gate", []string{done("[MacOS] Test", "skipped"), done("[Windows] Test", "skipped"), gate}, []string{"[MacOS] Test on c0ffee: skipped", "[Windows] Test on c0ffee: skipped"}},
 		{"one cancelled", []string{mac, done("[Windows] Test", "cancelled")}, []string{"[Windows] Test on c0ffee: cancelled"}},
+		{"one part of the Windows tests failed", []string{mac, win, done("[Windows] Test CLI (A to M)", "failure")}, []string{"[Windows] Test on c0ffee: failure"}},
 		{"one still running", []string{mac, job("[Windows] Test", "in_progress", "null", 1)}, []string{"[Windows] Test on c0ffee: in_progress"}},
 		{"failed first and then passed", []string{mac, done("[Windows] Test", "failure"), job("[MacOS] Test", "completed", "success", 2), job("[Windows] Test", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Build", "completed", "success", 2), job("[CI] Desktop / [Companion (MacOS)] Window", "completed", "success", 2)}, nil},
 		{"no run of a push to main", nil, []string{"[MacOS] Test on c0ffee: missing", "[Windows] Test on c0ffee: missing"}},

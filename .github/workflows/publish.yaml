@@ -127,6 +127,8 @@ jobs:
           refused=0
           for job in '[MacOS] Test' '[Windows] Test' '[CI] Desktop / [Companion (MacOS)] Build' '[CI] Desktop / [Companion (MacOS)] Window'; do
             state="$(awk -F '\t' -v job="$job" '$1 == job { print $2 }' <<<"$jobs")"
+            parts="$(awk -F '\t' -v part="$job " 'index($1, part) == 1 && $2 != "success" { print $2; exit }' <<<"$jobs")"
+            if [ "$state" = success ] && [ -n "$parts" ]; then state=$parts; fi
             if [ "$state" != success ]; then
               echo "release refused: $job on $sha: ${state:-missing}" >&2
               refused=1

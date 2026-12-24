@@ -90,10 +90,10 @@ jobs:
         if: needs.ci-detect-changes.outputs.go == 'true'
       - run: GOOS=darwin GOARCH=arm64 go vet ./...
         if: needs.ci-detect-changes.outputs.go == 'true'
-      - name: Test every package but internal/board and internal/cli
+      - name: Test every package but internal/board, internal/cli and internal/desktop
         if: needs.ci-detect-changes.outputs.go == 'true'
         run: |
-          go list ./... | grep -vE '/internal/(board|cli)$' > "$RUNNER_TEMP/packages"
+          go list ./... | grep -vE '/internal/(board|cli|desktop)$' > "$RUNNER_TEMP/packages"
           scratch=$RUNNER_TEMP/fleet/scratch/t1000-a1000
           mkdir -p "$scratch"
           touch "$RUNNER_TEMP/fleet/hand.db"
@@ -148,6 +148,16 @@ jobs:
             tests: the rest
             flag: -skip
             pattern: '^Test[A-M]'
+          - name: desktop
+            package: ./internal/desktop
+            tests: A to K
+            flag: -run
+            pattern: '^Test[A-K]'
+          - name: desktop
+            package: ./internal/desktop
+            tests: the rest
+            flag: -skip
+            pattern: '^Test[A-K]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -228,7 +238,11 @@ jobs:
           LUVUS_DIR: ${{ runner.temp }}/luvus
           HAND_LUVUS_EXPAND: 1
         run: bash .github/e2e/install-luvus.sh
-      - run: go test -count=1 -timeout 40m ./...
+      - name: Test every package but internal/cli
+        run: |
+          $packages = go list ./... | Where-Object { $_ -notmatch '/internal/cli$' }
+          if ($LASTEXITCODE -or -not $packages) { exit 1 }
+          go test -count=1 -timeout 40m $packages
         if: needs.ci-detect-changes.outputs.go == 'true'
         env:
           TMP: ${{ runner.temp }}
@@ -391,9 +405,50 @@ jobs:
           & "$dir\hand.exe" orient
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+  windows-split-test:
+    name: "[Windows] Test CLI (${{ matrix.tests }})"
+    needs: ci-detect-changes
+    if: needs.ci-detect-changes.outputs.system == 'true'
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tests: A to M
+            flag: -run
+            pattern: '^Test[A-M]'
+          - tests: the rest
+            flag: -skip
+            pattern: '^Test[A-M]'
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: needs.ci-detect-changes.outputs.go == 'true'
+        with:
+          go-version-file: go.mod
+      - name: Reserve the Windows exception stack (golang/go#81238)
+        if: needs.ci-detect-changes.outputs.go == 'true'
+        shell: bash
+        run: sh .github/scripts/windows-stack-reserve.sh
+      - name: Install the Luvus build
+        if: needs.ci-detect-changes.outputs.go == 'true'
+        shell: bash
+        env:
+          LUVUS_DIR: ${{ runner.temp }}/luvus
+          HAND_LUVUS_EXPAND: 1
+        run: bash .github/e2e/install-luvus.sh
+      - run: go test -count=1 -timeout 40m ${{ matrix.flag }} '${{ matrix.pattern }}' ./internal/cli
+        if: needs.ci-detect-changes.outputs.go == 'true'
+        env:
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+
   ci-gate:
     name: "[CI] Gate"
-    needs: [ci-detect-changes, ci-lint-workflows, linux-test, linux-split-test, macos-test, windows-test, ci-desktop, ci-iroh, ci-setup, ci-laws, ci-e2e-install, ci-e2e-harness]
+    needs: [ci-detect-changes, ci-lint-workflows, linux-test, linux-split-test, macos-test, windows-test, windows-split-test, ci-desktop, ci-iroh, ci-setup, ci-laws, ci-e2e-install, ci-e2e-harness]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -406,6 +461,7 @@ jobs:
             true:${{ needs.linux-split-test.result }}
             ${{ needs.ci-detect-changes.outputs.macos }}:${{ needs.macos-test.result }}
             ${{ needs.ci-detect-changes.outputs.system }}:${{ needs.windows-test.result }}
+            ${{ needs.ci-detect-changes.outputs.system }}:${{ needs.windows-split-test.result }}
             ${{ needs.ci-detect-changes.outputs.desktop }}:${{ needs.ci-desktop.result }}
             ${{ github.event_name == 'push' && 'false' || needs.ci-detect-changes.outputs.iroh }}:${{ needs.ci-iroh.result }}
             ${{ needs.ci-detect-changes.outputs.setup }}:${{ needs.ci-setup.result }}
@@ -725,8 +781,8 @@ jobs:
 
   edge-publish:
     name: "[Edge] Publish"
-    needs: [ci-detect-changes, linux-test, linux-split-test, macos-test, windows-test]
-    if: ${{ !cancelled() && github.event_name == 'push' && needs.ci-detect-changes.outputs.go == 'true' && needs.linux-test.result == 'success' && needs.linux-split-test.result == 'success' && needs.windows-test.result == 'success' && needs.macos-test.result != 'failure' }}
+    needs: [ci-detect-changes, linux-test, linux-split-test, macos-test, windows-test, windows-split-test]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.ci-detect-changes.outputs.go == 'true' && needs.linux-test.result == 'success' && needs.linux-split-test.result == 'success' && needs.windows-test.result == 'success' && needs.windows-split-test.result == 'success' && needs.macos-test.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
