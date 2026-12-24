@@ -23,12 +23,16 @@ var mcpSecretHelps = map[string]string{
 	"literal-secret": "something in the entry looks like a secret; leave values out and write `${secret:NAME}` in env",
 	"on-runner":      "secrets stay on the host; the supervisor starts this task on the host",
 	"too-long":       "its command or its card is over the size limit; put the arguments in a script file",
-	"variable":       "programs read that env name on their own; choose a name such as API_TOKEN",
+	"variable":       "programs read that env name on their own: a secret needs a name such as API_TOKEN, and `env` sets no `PATH`, on which Hand finds the files it checks",
 	"program":        "its command or bridge is no program file at that path or on PATH; Hand does not start batch files",
 	"shell-text":     "Hand runs no command text, no `env` wrapper and no shell option; name a program or a script file",
 	"task-closed":    "the task is closed",
 	"needs-answer":   "no consent covers this entry and the files it names; `hand attempt start` makes the card",
 }
+
+type mcpUnread struct{ error }
+
+func (e mcpUnread) Unwrap() error { return e.error }
 
 func init() {
 	mcpCommands["_run"] = cmdMCPRun
@@ -111,6 +115,12 @@ func (r *runner) mcpUse(ctx context.Context, st *state.Store, srv harness.MCPSec
 			reason = "shell-text"
 		}
 	}
+	if reason == "" && slices.ContainsFunc(srv.Literal(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return strings.EqualFold(name, "PATH")
+	}) {
+		reason = "variable"
+	}
 	if u.Reason = reason; reason != "" {
 		return u, nil, nil
 	}
@@ -123,6 +133,12 @@ func (r *runner) mcpUse(ctx context.Context, st *state.Store, srv harness.MCPSec
 	var script secret.Unnamed
 	if errors.As(unchecked, &script) && !holds(string(script), values) {
 		unchecked = fmt.Errorf("%w; it stopped at the `#!` line of %s", unchecked, visible(string(script)))
+	}
+	if unchecked != nil && holds(unchecked.Error(), values) {
+		unchecked = errors.New("a file it names cannot be read")
+	}
+	if unchecked != nil {
+		unchecked = mcpUnread{unchecked}
 	}
 	return u, unchecked, nil
 }
@@ -462,10 +478,11 @@ func mcpCheckSecrets(r *runner, sets []harness.MCPSetInfo) ([][]string, error) {
 			}
 			u, err := r.mcpAsk(ctx, v, srv, 0, values, true)
 			problem := ""
+			var unread mcpUnread
 			if err == nil {
 				problem, err = r.mcpProblem(ctx, v, u)
-			} else if errors.Is(err, secret.ErrUnnamed) {
-				problem, err = err.Error(), nil
+			} else if errors.As(err, &unread) {
+				problem, err = unread.Error(), nil
 			}
 			if err != nil {
 				return nil, err

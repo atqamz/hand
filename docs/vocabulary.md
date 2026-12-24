@@ -827,7 +827,7 @@ The wait has no time limit. When the task becomes `done` or `abandoned`, the car
 
 A server of an [MCP](#mcp) set can get a [secret](#secret) by its name: `"env": {"API_TOKEN": "${secret:staging-api}"}`. No set file, generated config, command line or record holds the value.
 
-**The set.** A reference is the whole value of a key in `env` of a server. A reference anywhere else, such as in `args`, `command`, `url`, `headers` or a key, and a malformed name, make the set `invalid`, and a start with it is refused with exit 2. A server that names a secret has a name of letters, digits, `_` and `-` that does not start with `-`, holds only `type`, `command`, `args` and `env`, is a stdio server, and has no `${VAR}` in its command, `args`, `env` or its shared `args` and `bridge`.
+**The set.** A reference is the whole value of a key in `env` of a server. A reference anywhere else, such as in `args`, `command`, `url`, `headers` or a key, a malformed name, and another spelling such as `${SECRET:NAME}` or `$secret:NAME`, make the set `invalid`, and a start with it is refused with exit 2. A server that names a secret has a name of letters, digits, `_` and `-` that does not start with `-`, holds only `type`, `command`, `args` and `env`, is a stdio server, and has no `${VAR}` in its command, `args`, `env` or its shared `args` and `bridge`. Its `env` sets no `PATH`, in any letter case: Hand finds the files it checks on the search path of the start, so a start with one is refused with `variable`.
 
 **Who starts it.** In the generated config, and in the overrides of a codex worker, the command of such a server is `hand mcp _run`, which reads the value and then becomes the server. On Windows it stays between them: standard input and output pass through, the exit code is kept, and the server ends with `hand` or the harness. A [shared server](#mcp) gets its value in `hand mcp _serve`, directly before each start and restart.
 
@@ -841,7 +841,7 @@ A server of an [MCP](#mcp) set can get a [secret](#secret) by its name: `"env": 
 | `2. Not now` | nothing starts; the next `hand attempt start` makes a new card |
 | `3. Never for this secret` | sets the secret to `never`; offered for one secret |
 
-The card is answered like any [secret card](#secret-card), by the operator, never by the supervisor or a worker; a paired phone may allow a server. Starting again while the card is open returns the same card. Closing its task withdraws it. A changed entry or checked file needs a new card. Checked files are those of [Secret card](#secret-card): a file the server opens or downloads is not checked.
+The card is answered like any [secret card](#secret-card), by the operator, never by the supervisor or a worker; a paired phone may allow a server. Starting again while the card is open returns the same card. Closing its task withdraws it. A changed entry or checked file needs a new card. A card counts only while its own search path still finds the files it lists, so a new program earlier on that path needs a new card too. A consent names its secrets, not their values: it also covers a secret that was removed and added again under the same name. Checked files are those of [Secret card](#secret-card): a file the server opens or downloads is not checked.
 
 **Before the start** Hand compares the entry, the files and the permission again. A refused start says why in the server's output, or in `mcp-run/NAME.log` for a shared one. Each start is recorded before the server starts, as a use with the state `finished` and the reason `started`; no end is recorded. A start that cannot be recorded does not happen. On a runner a set that names a secret is refused with `on-runner`.
 
@@ -849,7 +849,7 @@ The card is answered like any [secret card](#secret-card), by the operator, neve
 
 **The log** of a shared server has every stored value replaced by `[redacted:secret]`, also in base64 and URL forms and when a read cuts it. This holds for values under 8 bytes too, so the same letters elsewhere in the log are replaced. A server that a harness starts writes to the harness, and Hand does not read that output.
 
-`hand mcp check` names each server with a missing secret, a secret without a value or no consent, and asks, starts and records nothing.
+`hand mcp check` names each server with a missing secret, a secret without a value or no consent, and asks, starts and records nothing. A server whose files cannot be read gets a row too.
 
 ### Secret key
 

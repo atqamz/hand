@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,9 +14,8 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
-const mcpRefStart = "${secret:"
-
 var (
+	mcpRefLike   = lazy.MustCompile(`(?i)\$\{secret:(?:[^-]|$)|(?:^|[\s"])\$secret:[a-z0-9]`)
 	mcpSecretRef = lazy.MustCompile(`^\$\{secret:([a-z0-9-]+)\}$`)
 	mcpEnvName   = lazy.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
@@ -60,13 +58,13 @@ func mcpRefPlaces(v any, path []string) error {
 		return strings.Join(out, ".")
 	}
 	misplaced := func() error {
-		return fmt.Errorf("%w: mcp set: %s holds a secret reference; only a value in env of a server may hold one", state.ErrInvalid, shown())
+		return fmt.Errorf("%w: mcp set: %s holds a secret reference; only a value in env of a server may hold one, as `${secret:NAME}`", state.ErrInvalid, shown())
 	}
 	env := len(path) == 4 && path[0] == "mcpServers" && path[2] == "env"
 	switch v := v.(type) {
 	case string:
 		switch {
-		case !strings.Contains(v, mcpRefStart):
+		case !mcpRefLike.MatchString(v):
 		case !env:
 			return misplaced()
 		case mcpRefName(v) == "":
@@ -80,7 +78,7 @@ func mcpRefPlaces(v any, path []string) error {
 		}
 	case map[string]any:
 		for _, k := range sortedKeys(v) {
-			if strings.Contains(k, mcpRefStart) {
+			if mcpRefLike.MatchString(k) {
 				return misplaced()
 			}
 			if err := mcpRefPlaces(v[k], append(path, k)); err != nil {
@@ -160,10 +158,10 @@ func mcpStreamHoldsRef(r io.Reader) bool {
 		if err != nil {
 			return false
 		}
-		if s, ok := t.(string); ok && strings.Contains(s, mcpRefStart) {
+		if s, ok := t.(string); ok && mcpRefLike.MatchString(s) {
 			return true
 		}
 	}
 }
 
-func mcpRawHoldsRef(data []byte) bool { return bytes.Contains(data, []byte(mcpRefStart)) }
+func mcpRawHoldsRef(data []byte) bool { return mcpRefLike.MatchString(string(data)) }

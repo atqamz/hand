@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +23,7 @@ type secretSetFixture struct {
 	fx                *attemptFixture
 	h                 *harness
 	server, cfg, seen string
+	env               map[string]string
 	tasks             int
 }
 
@@ -45,8 +48,9 @@ func (s *secretSetFixture) write(path, body string) {
 
 func (s *secretSetFixture) set(secret string, args ...string) {
 	s.t.Helper()
-	body, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"search": map[string]any{"command": s.server, "args": args,
-		"env": map[string]string{"API_TOKEN": "${secret:" + secret + "}", "GORACE": "atexit_sleep_ms=0"}}}})
+	env := map[string]string{"API_TOKEN": "${secret:" + secret + "}", "GORACE": "atexit_sleep_ms=0"}
+	maps.Copy(env, s.env)
+	body, err := json.Marshal(map[string]any{"mcpServers": map[string]any{"search": map[string]any{"command": s.server, "args": args, "env": env}}})
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -220,6 +224,13 @@ func TestMCPSecretServerStartsOnlyAsTheOperatorAllowedIt(t *testing.T) {
 		}
 	}
 	works()
+	path, elsewhere := h.vars["PATH"], t.TempDir()
+	h.vars["PATH"] = elsewhere + string(os.PathListSeparator) + path
+	works()
+	h.vars["PATH"] = path
+	if b, err := os.ReadFile(s.seen); err != nil || strings.Contains(string(b), filepath.Base(filepath.Dir(elsewhere))+string(filepath.Separator)+filepath.Base(elsewhere)) {
+		t.Fatalf("the start took the caller's search path: %v", err)
+	}
 	if history := h.ok("secret", "history", "search-key"); !strings.Contains(history, "started") || holdsSecret(history) {
 		t.Fatalf("history: %s", safe(history))
 	}
@@ -272,6 +283,47 @@ func TestMCPSecretServerStartsOnlyAsTheOperatorAllowedIt(t *testing.T) {
 
 	s.set("search-key", "--config", s.cfg, "--more")
 	refused("no consent")
+	s.env = map[string]string{"GORACE": "atexit_sleep_ms=1"}
+	s.set("search-key", "--config", s.cfg)
+	refused("no consent")
+	s.env = map[string]string{"Path": elsewhere}
+	s.set("search-key", "--config", s.cfg)
+	refused("sets no `PATH`")
+	out, code = s.claude(changed)
+	says(out, code, "sets no `PATH`")
+	s.env = nil
+	s.set("search-key", "--config", s.cfg)
+
+	if runtime.GOOS != "windows" && os.Getuid() != 0 {
+		if err := os.Chmod(s.cfg, 0); err != nil {
+			t.Fatal(err)
+		}
+		if out := check(); !strings.Contains(out, "mcpServers.search") || !strings.Contains(out, "permission denied") {
+			t.Fatalf("check with an unreadable file: %s", out)
+		}
+		if err := os.Chmod(s.cfg, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	program, shadow := s.server, t.TempDir()
+	s.server = filepath.Base(program)
+	h.vars["PATH"] = shadow + string(os.PathListSeparator) + filepath.Dir(program) + string(os.PathListSeparator) + path
+	s.set("search-key", "--config", s.cfg)
+	bare := s.task()
+	allowed := s.card(bare)
+	s.answer(allowed, "1")
+	fakebin.Install(t, shadow, "server", "secretprobe", map[string]string{"exit": "0"})
+	h.vars["PATH"] = filepath.Dir(program) + string(os.PathListSeparator) + path
+	renewed := s.card(bare)
+	if renewed == allowed {
+		t.Fatal("a shadowed program keeps the card")
+	}
+	s.answer(renewed, "1")
+	if out, code := s.claude(bare); code != 0 {
+		t.Fatalf("start after the new card: exit %d, %s", code, safe(out))
+	}
+	h.vars["PATH"], s.server = path, program
 	s.set("search-key", "--config", s.cfg)
 
 	secretAllow(h, "search-key", "never")

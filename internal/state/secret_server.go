@@ -52,7 +52,8 @@ func (s *Store) RequestServerUse(ctx context.Context, u SecretUse, matched []int
 			}
 			var open *SecretUse
 			for _, p := range cards {
-				if !slices.Equal(p.Secrets, u.Secrets) || !slices.Contains(matched, p.ID) && !slices.Equal(p.Checked.Files, u.Checked.Files) {
+				same := p.SearchPath == u.SearchPath && slices.Equal(p.Checked.Files, u.Checked.Files)
+				if !slices.Equal(p.Secrets, u.Secrets) || !same && !slices.Contains(matched, p.ID) {
 					continue
 				}
 				if p.Answer == GrantAllow {

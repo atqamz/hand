@@ -220,7 +220,7 @@ An [MCP server](vocabulary.md#server-secret) gets a secret the same way, after y
 - Every worker with the set can use the server's tools. A shared server has no authentication, so any process on the machine that reaches its port uses the secret through it.
 - The answers of the server to a worker are not filtered. A server that returns the value gives it to the agent.
 - A server that a harness starts takes `HOME` and the temporary folder from the process that starts it, so a worker can point a server that reads its config there at other files.
-- The replacing in a shared server's log misses wrapped base64, base64 inside longer base64, hex and split values.
+- The replacing in a shared server's log misses wrapped base64, base64 inside longer base64, hex, split values, JSON-escaped values such as a key of several lines logged with `\n`, and values added after the server started.
 
 It does not do the following.
 
