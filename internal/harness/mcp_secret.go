@@ -15,7 +15,8 @@ import (
 )
 
 var (
-	mcpRefLike   = lazy.MustCompile(`(?i)\$\{secret:(?:[^-]|$)|(?:^|[\s"])\$secret:[a-z0-9]`)
+	mcpRefLike   = lazy.MustCompile(`\$\{secret:(?:[^-?+=0-9]|[0-9]+(?:[^0-9:]|$)|$)`)
+	mcpRefOther  = lazy.MustCompile(`(?i)^\$\{?secret:[a-z0-9][a-z0-9-]*\}?$`)
 	mcpSecretRef = lazy.MustCompile(`^\$\{secret:([a-z0-9-]+)\}$`)
 	mcpEnvName   = lazy.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
@@ -64,7 +65,7 @@ func mcpRefPlaces(v any, path []string) error {
 	switch v := v.(type) {
 	case string:
 		switch {
-		case !mcpRefLike.MatchString(v):
+		case !mcpRefLike.MatchString(v) && !(env && mcpRefOther.MatchString(v)):
 		case !env:
 			return misplaced()
 		case mcpRefName(v) == "":

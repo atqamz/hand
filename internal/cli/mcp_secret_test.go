@@ -420,4 +420,51 @@ func TestMCPSecretSharedServerNeedsConsentOnEveryStartAndHidesItsLog(t *testing.
 	if holdsSecret(log()) {
 		t.Fatal("the log holds a value")
 	}
+	secretSQL(t, h.home, `DROP TRIGGER no_history`)
+
+	var doc struct {
+		MCPServers map[string]struct{ Command string } `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	exe := doc.MCPServers["browser"].Command
+	write(strings.ReplaceAll(string(body), exe, filepath.Base(exe)))
+	shadow, path := t.TempDir(), h.vars["PATH"]
+	without := filepath.Dir(exe) + string(os.PathListSeparator) + path
+	allow := func(search string) string {
+		t.Helper()
+		h.vars["PATH"] = search
+		task := fx.task()
+		out, errOut, _ := fx.start(task)
+		card := cardRef.FindStringSubmatch(out + errOut)
+		if card == nil {
+			t.Fatalf("no card: %s", safe(errOut))
+		}
+		if _, errOut, code := operator(h, "decision", "answer", card[1], "1"); code != 0 {
+			t.Fatalf("answer: %s", safe(errOut))
+		}
+		return task
+	}
+	allow(shadow + string(os.PathListSeparator) + without)
+	fakebin.Install(t, shadow, filepath.Base(exe), "secretprobe", map[string]string{"exit": "0"})
+	allow(without)
+	if err := os.Remove(filepath.Join(shadow, filepath.Base(exe))); err != nil {
+		t.Fatal(err)
+	}
+	stopped := regexp.MustCompile(`a\d+`)
+	start := func() {
+		t.Helper()
+		out, errOut, code := fx.start(fx.task())
+		if code != 0 || strings.Contains(out+errOut, "older definition") {
+			t.Fatalf("start with two consents: exit %d, %s", code, safe(out+errOut))
+		}
+		h.ok("attempt", "stop", stopped.FindString(out))
+	}
+	start()
+	settled := len(fx.starts())
+	start()
+	if n := len(fx.starts()); n != settled {
+		t.Fatalf("two matching consents restart an unchanged server %d times", n-settled)
+	}
 }

@@ -294,7 +294,7 @@ func (r *runner) mcpStart(ctx context.Context, v *vault, srv harness.MCPSecretSe
 	search := absoluteSearch(r.env.Getenv("PATH"))
 	allowed := slices.DeleteFunc(cards, func(p state.SecretUse) bool { return p.Answer != state.GrantAllow })
 	if len(allowed) > 0 {
-		search = allowed[len(allowed)-1].SearchPath
+		search = allowed[0].SearchPath
 		allowed = slices.DeleteFunc(allowed, func(p state.SecretUse) bool { return p.SearchPath != search })
 	}
 	u, _, err := r.mcpUse(ctx, v.st, srv, search, values)
