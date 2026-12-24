@@ -311,6 +311,7 @@ func TestAQuickTurnAfterAMessageIsLookedAtAgain(t *testing.T) {
 			quickTurn()
 			eventually(t, ended(tc.turnEnd))
 			if tc.later {
+				s.turn()
 				s.screen = emptyBox
 				s.turn()
 				eventually(t, ended("a1: turn ended without a new report; Hand reminds it"))

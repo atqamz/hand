@@ -657,7 +657,7 @@ If it is not finished, go on with it. Do not report `done` for work that is not 
 
 Then it records `attempt.sent` with `aN: reminder, B bytes`. The next wake for something else shows the turn end, and so do `hand orient` and the task's timeline. The Board's "needs you" list does not show the attempt for it.
 
-An attempt gets no second reminder until it adds a report or gets a message: one from the supervisor or the operator, or a [fix message](#fix-message) or [findings message](#findings-message). Until then its next silent turn wakes, also after a watcher restart. A turn end that woke without a reminder, for example while the worker waited for its own job, does not use it up: when the worker works again and ends that turn without a report, it gets the reminder then.
+An attempt gets no second reminder until it adds a report or gets a message: one from the supervisor or the operator, or a [fix message](#fix-message) or [findings message](#findings-message). Until then its next silent turn wakes, also after a watcher restart. A turn end that woke without a reminder, for example while the worker waited for its own job, does not use it up: a later turn that ends without a report gets the reminder, also after further silent turns that got none, as long as no report came in between.
 
 There is no reminder, and the turn wakes as any other, when:
 
