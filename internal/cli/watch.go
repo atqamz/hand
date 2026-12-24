@@ -70,6 +70,7 @@ type watcher struct {
 	pending  sync.WaitGroup
 	warned   atomic.Bool
 	unstored atomic.Int64
+	refused  said
 	snapped  string
 	pruned   string
 	reaped   atomic.Value
@@ -595,9 +596,10 @@ func (w *watcher) alertEvents(ctx context.Context) error {
 			inserted, err := w.st.RecordEventAlert(ctx, e.Seq, kind, ref, text, w.appURL(ctx, ref))
 			if err != nil {
 				w.unstored.Add(1)
-				w.say("alert feed: " + err.Error())
+				w.sayOnce(&w.refused, "alert feed: "+err.Error())
 				return nil
 			}
+			w.refused = said{}
 			if inserted {
 				w.say(text)
 				w.send(ctx, kind, ref, text)

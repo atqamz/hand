@@ -309,6 +309,45 @@ func TestWatchAlertsWhileACallHangs(t *testing.T) {
 	}
 }
 
+func TestWatchSaysARefusedAlertOnce(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	fx.awaitWorker()
+	fakeNotify(t, fx)
+	var checks atomic.Int64
+	fx.rt.srv.Handle("terminal.backend.validate", func(p json.RawMessage) (any, error) {
+		checks.Add(1)
+		return fx.rt.validate(p)
+	})
+	out := &syncBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	env := fx.h.env(out, io.Discard)
+	env.Context = ctx
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		cli.Run([]string{"watch", "--every", "20ms"}, env)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	eventually(t, func() bool { return fx.rt.srv.Subscribers() == 1 })
+	lines := func() int { return strings.Count(out.String(), "alert feed: ") }
+	for outage, question := range []string{"Drop the old column?", "Keep the old cookie name?"} {
+		secretSQL(t, fx.h.home, `CREATE TRIGGER no_alert BEFORE INSERT ON alert BEGIN SELECT RAISE(ABORT, 'no room'); END`)
+		fx.h.ok("decision", "ask", "t1", question)
+		eventually(t, func() bool { return lines() > outage })
+		want := checks.Load() + 5
+		eventually(t, func() bool { return checks.Load() >= want })
+		if n := lines(); n != outage+1 {
+			t.Fatalf("outage %d: %d lines for a record that keeps failing:\n%s", outage+1, n, out.String())
+		}
+		secretSQL(t, fx.h.home, `DROP TRIGGER no_alert`)
+		eventually(t, func() bool { return len(alertRows(t, fx)) == outage+1 })
+	}
+}
+
 func TestTheWaitForLuvusGrowsToALimit(t *testing.T) {
 	base := *cli.Reconnect
 	limit := 60 * base
