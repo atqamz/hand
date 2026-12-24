@@ -23,6 +23,7 @@ type session struct {
 	harness string
 	id      string
 	dir     string
+	folder  string
 }
 
 type Cache struct {
@@ -34,7 +35,7 @@ func resolveAttempt(a state.Attempt, getenv func(string) string, home string) (s
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}
-	s := session{harness: a.Harness, dir: home}
+	s := session{harness: a.Harness, dir: home, folder: harness.AccountFolder(getenv, a.Harness, a.Account)}
 	switch a.Harness {
 	case "claude":
 		s.id = argvValue(a.Argv, "--session-id")
@@ -71,6 +72,7 @@ func Attempt(ctx context.Context, rd *transcript.Reader, getenv func(string) str
 	if !ok {
 		return transcript.Usage{}
 	}
+	rd.Prefer(s.id, s.folder)
 	return read(ctx, rd, s.harness, s.id, s.dir, !a.Live())
 }
 
@@ -97,6 +99,7 @@ func (c *Cache) Attempt(ctx context.Context, rd *transcript.Reader, getenv func(
 		}
 		c.mu.Unlock()
 	}
+	rd.Prefer(s.id, s.folder)
 	u := read(ctx, rd, s.harness, s.id, s.dir, !a.Live())
 	c.mu.RLock()
 	kept := c.sessions[a.ID] == s

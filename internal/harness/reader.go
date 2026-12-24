@@ -76,8 +76,8 @@ func readerVersion(ctx context.Context, bin string, env []string) (string, error
 	return strings.Fields(got)[0], nil
 }
 
-func RunReader(ctx context.Context, argv, environ []string, dir, version string, limit time.Duration) ReaderAnswer {
-	env := append(readerEnv(environ), "CLAUDE_CODE_TMPDIR="+filepath.Dir(dir))
+func RunReader(ctx context.Context, argv, environ []string, account, dir, version string, limit time.Duration) ReaderAnswer {
+	env := append(AccountEnviron(readerEnv(environ), "claude", account), "CLAUDE_CODE_TMPDIR="+filepath.Dir(dir))
 	return runReader(ctx, argv, env, dir, version, limit, false)
 }
 

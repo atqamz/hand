@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -108,7 +109,7 @@ func (r *runner) readerDir(a state.Attempt) string {
 	return filepath.Join(r.scratchDir(a), "read")
 }
 
-func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths []string, anyway bool) error {
+func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths []string, account string, anyway bool) error {
 	if runtime.GOOS == "windows" {
 		return fmt.Errorf("%w: attempt start: a reader does not run on Windows", state.ErrInvalid)
 	}
@@ -141,7 +142,15 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 		return err
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
-		if err := r.startGuards(ctx, st, spec.Harness, minFree, anyway); err != nil {
+		task, err := st.Task(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		chosen, err := r.chooseAccount(ctx, st, task.Project, spec.Harness, account, state.Attempt{}, anyway)
+		if err != nil {
+			return err
+		}
+		if err := r.startGuards(ctx, st, spec.Harness, chosen.name, task.Project, minFree, anyway); err != nil {
 			return err
 		}
 		checking, stop := signal.NotifyContext(r.ctx(), runSignals()...)
@@ -151,7 +160,7 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 			return err
 		}
 		r.warnLiveAttempts(ctx, st)
-		a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Reader: true,
+		a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, Reader: true,
 			Argv: harness.ReaderArgv(bin, spec, harness.NewSessionID(), prompt)}, fleet.Worktrees(r.root, r.fleet.ID))
 		if err != nil {
 			return startedNothing(err)
@@ -163,7 +172,11 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 		defer unlock()
 		running, err := a, copyInputs(r.scratchDir(a), r.readerDir(a), inputs)
 		if err == nil {
-			run := []string{exe, "--home", r.home, "attempt", "_read", "--root", r.root, "--version", version, "--limit", readerLimit.String(), state.AttemptRef(a.ID)}
+			run := []string{exe, "--home", r.home, "attempt", "_read", "--root", r.root, "--version", version, "--limit", readerLimit.String()}
+			if chosen.folder != "" {
+				run = append(run, "--account-folder", chosen.folder)
+			}
+			run = append(run, state.AttemptRef(a.ID))
 			running, err = openPane(ctx, st, c, a, r.readerDir(a), run, r.requester(), r.ownSocket(), func(err error) error { return err })
 		}
 		if err != nil {
@@ -181,6 +194,9 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 		d.Field("attempt", ref)
 		d.Field("task", state.TaskRef(running.TaskID))
 		d.Field("status", running.Status)
+		if receipt := chosen.receipt(); receipt != "" {
+			d.Field("account", receipt)
+		}
 		r.fieldWarn(&d)
 		d.Field("pane", running.PaneID)
 		d.Help("Its report wakes the supervisor, and Hand then cleans the attempt", "Check it: `hand attempt show "+ref+"`")
@@ -213,6 +229,7 @@ func cmdAttemptReading(r *runner, args []string) error {
 	root := fs.String("root", "", "")
 	version := fs.String("version", "", "")
 	limit := fs.Duration("limit", harness.ReaderTimeout, "")
+	folder := fs.String("account-folder", "", "")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -221,9 +238,7 @@ func cmdAttemptReading(r *runner, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.accountsRefusal(); err != nil {
-		return err
-	}
+	refusal := r.accountsRefusal()
 	r.root = *root
 	st, err := r.store()
 	if err != nil {
@@ -236,15 +251,25 @@ func cmdAttemptReading(r *runner, args []string) error {
 		return err
 	}
 	if !a.Reader || a.Status != state.AttemptRunning {
-		return fmt.Errorf("%w: attempt %s is %s; only a running reader reads", state.ErrConflict, ref, a.Status)
+		return cmp.Or(refusal, fmt.Errorf("%w: attempt %s is %s; only a running reader reads", state.ErrConflict, ref, a.Status))
+	}
+	if refusal == nil && *folder != "" {
+		if info, err := os.Stat(*folder); err != nil || !info.IsDir() {
+			refusal = fmt.Errorf("%w: the folder of account %s is gone", state.ErrConflict, a.Account)
+		}
 	}
 	if err := enterWorkerGroup(ctx, r.environ(), r.fleet.ID, a.ID); err != nil {
 		fmt.Fprintln(r.env.Stderr, "warning: this reader has no systemd group of its own: "+err.Error())
 	} else if err := limitWorkers(ctx, r.environ()); err != nil {
 		fmt.Fprintln(r.env.Stderr, "warning: Hand could not set "+err.Error())
 	}
-	fmt.Fprintln(r.env.Stdout, ref+" is reading; its report goes to Hand when claude ends")
-	answer := harness.RunReader(ctx, a.Argv, r.environ(), r.readerDir(a), *version, *limit)
+	var answer harness.ReaderAnswer
+	if refusal != nil {
+		answer = harness.ReaderAnswer{Status: state.ReportStuck, Text: "the reader did not start: its account cannot be used; run `hand account`"}
+	} else {
+		fmt.Fprintln(r.env.Stdout, ref+" is reading; its report goes to Hand when claude ends")
+		answer = harness.RunReader(ctx, a.Argv, r.environ(), *folder, r.readerDir(a), *version, *limit)
+	}
 	unlock, _, err := r.attemptLock(id, true)
 	if err != nil {
 		return err
@@ -266,7 +291,7 @@ func cmdAttemptReading(r *runner, args []string) error {
 	d.Field("report", state.ReportRef(report.ID))
 	d.Field("status", report.Status)
 	r.fieldWarn(&d)
-	return r.print(&d)
+	return errors.Join(r.print(&d), refusal)
 }
 
 func awaitLaunched(ctx context.Context, st *state.Store, id int64) (state.Attempt, error) {

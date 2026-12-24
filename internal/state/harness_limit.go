@@ -49,6 +49,7 @@ func keptLine(old, line string) string {
 
 type Limit struct {
 	Harness, Provider, Line string
+	Account                 string
 	Since, Until            time.Time
 	Stopped                 []string
 	Woken                   bool
@@ -67,10 +68,12 @@ func (l Limit) End() time.Time {
 
 func (l Limit) Active(now time.Time) bool { return now.Before(l.End()) }
 
+func (l Limit) Label() string { return AccountLabel(l.Harness, l.Account) }
+
 func scanLimit(row scanner) (Limit, error) {
 	var l Limit
 	var since, until, stopped, woken, supUntil string
-	if err := row.Scan(&l.Harness, &l.Provider, &l.Line, &since, &until, &stopped, &woken, &l.SupRef, &l.SupLine, &supUntil); err != nil {
+	if err := row.Scan(&l.Harness, &l.Provider, &l.Account, &l.Line, &since, &until, &stopped, &woken, &l.SupRef, &l.SupLine, &supUntil); err != nil {
 		return Limit{}, err
 	}
 	l.Since, _ = time.Parse(time.RFC3339Nano, since)
@@ -85,12 +88,12 @@ func scanLimit(row scanner) (Limit, error) {
 	return l, nil
 }
 
-const limitSelect = `SELECT harness, provider, line, since, until, stopped, woken_at, sup_ref, sup_line, sup_until FROM harness_limit`
+const limitSelect = `SELECT harness, provider, account, line, since, until, stopped, woken_at, sup_ref, sup_line, sup_until FROM harness_limit`
 
 func limitRows(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, where string, args ...any) ([]Limit, error) {
-	rows, err := q.QueryContext(ctx, limitSelect+where+` ORDER BY harness, provider`, args...)
+	rows, err := q.QueryContext(ctx, limitSelect+where+` ORDER BY harness, provider, account`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,8 +109,27 @@ func limitRows(ctx context.Context, q interface {
 	return out, rows.Err()
 }
 
+const limitKey = ` WHERE harness = ? AND provider = ? AND account = ?`
+
+func accountOfRef(tx *sql.Tx, ref string) (string, error) {
+	table, id := "attempt", strings.TrimPrefix(ref, "a")
+	if rest, ok := strings.CutPrefix(ref, "s"); ok {
+		table, id = "supervisor", rest
+	}
+	var account string
+	err := tx.QueryRow(`SELECT account FROM `+table+` WHERE id = ?`, id).Scan(&account)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return limitAccount(account), err
+}
+
 func noteLimit(ctx context.Context, tx *sql.Tx, now time.Time, harness, provider, ref, line string, until time.Time) (changed bool, err error) {
-	rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, provider)
+	account, err := accountOfRef(tx, ref)
+	if err != nil {
+		return false, err
+	}
+	rows, err := limitRows(ctx, tx, limitKey, harness, provider, account)
 	if err != nil {
 		return false, err
 	}
@@ -117,9 +139,9 @@ func noteLimit(ctx context.Context, tx *sql.Tx, now time.Time, harness, provider
 		untilText = until.UTC().Format(time.RFC3339Nano)
 	}
 	if len(rows) == 0 || !rows[0].Active(now) {
-		_, err = tx.Exec(`INSERT INTO harness_limit(harness, provider, line, since, until, stopped, woken_at) VALUES (?, ?, ?, ?, ?, ?, '')
-			ON CONFLICT(harness, provider) DO UPDATE SET line = excluded.line, since = excluded.since, until = excluded.until, stopped = excluded.stopped, woken_at = ''`,
-			harness, provider, cutStamp(line), stamp, untilText, ref)
+		_, err = tx.Exec(`INSERT INTO harness_limit(harness, provider, account, line, since, until, stopped, woken_at) VALUES (?, ?, ?, ?, ?, ?, ?, '')
+			ON CONFLICT(harness, provider, account) DO UPDATE SET line = excluded.line, since = excluded.since, until = excluded.until, stopped = excluded.stopped, woken_at = ''`,
+			harness, provider, account, cutStamp(line), stamp, untilText, ref)
 		return true, err
 	}
 	l := rows[0]
@@ -130,8 +152,8 @@ func noteLimit(ctx context.Context, tx *sql.Tx, now time.Time, harness, provider
 	if !slices.Contains(l.Stopped, ref) {
 		l.Stopped = append(l.Stopped, ref)
 	}
-	_, err = tx.Exec(`UPDATE harness_limit SET line = ?, since = ?, until = ?, stopped = ? WHERE harness = ? AND provider = ?`,
-		keptLine(l.Line, cutStamp(line)), stamp, untilText, strings.Join(l.Stopped, " "), harness, provider)
+	_, err = tx.Exec(`UPDATE harness_limit SET line = ?, since = ?, until = ?, stopped = ?`+limitKey,
+		keptLine(l.Line, cutStamp(line)), stamp, untilText, strings.Join(l.Stopped, " "), harness, provider, account)
 	return changed, err
 }
 
@@ -155,7 +177,11 @@ func (s *Store) NoteAttemptLimited(ctx context.Context, id int64, line, provider
 func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, provider, line string, until time.Time) (stale bool, err error) {
 	ref, now := SupervisorRef(id), s.now()
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, provider)
+		account, err := accountOfRef(tx, ref)
+		if err != nil {
+			return err
+		}
+		rows, err := limitRows(ctx, tx, limitKey, harness, provider, account)
 		if err != nil {
 			return err
 		}
@@ -169,7 +195,7 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 				return nil
 			}
 			stopped := append(slices.Clone(l.Stopped), ref)
-			if _, err := tx.Exec(`UPDATE harness_limit SET stopped = ? WHERE harness = ? AND provider = ?`, strings.Join(stopped, " "), harness, provider); err != nil {
+			if _, err := tx.Exec(`UPDATE harness_limit SET stopped = ?`+limitKey, strings.Join(stopped, " "), harness, provider, account); err != nil {
 				return err
 			}
 			return emit(tx, s.stamp(), "supervisor.limited", 0, ref+": "+line)
@@ -182,7 +208,7 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 		if supUntil.IsZero() {
 			supUntil = now.Add(UnknownHold)
 		}
-		if _, err := tx.Exec(`UPDATE harness_limit SET sup_ref = ?, sup_line = ?, sup_until = ? WHERE harness = ? AND provider = ?`, ref, cutStamp(line), supUntil.UTC().Format(time.RFC3339Nano), harness, provider); err != nil {
+		if _, err := tx.Exec(`UPDATE harness_limit SET sup_ref = ?, sup_line = ?, sup_until = ?`+limitKey, ref, cutStamp(line), supUntil.UTC().Format(time.RFC3339Nano), harness, provider, account); err != nil {
 			return err
 		}
 		if !changed {
@@ -199,11 +225,15 @@ func (s *Store) NoteSupervisorLimited(ctx context.Context, id int64, harness, pr
 func (s *Store) NoteSupervisorLimitCleared(ctx context.Context, id int64, harness, provider string) error {
 	ref := SupervisorRef(id)
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, provider)
+		account, err := accountOfRef(tx, ref)
+		if err != nil {
+			return err
+		}
+		rows, err := limitRows(ctx, tx, limitKey, harness, provider, account)
 		if err != nil || len(rows) == 0 || rows[0].SupRef != ref || rows[0].SupLine == "" {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE harness_limit SET sup_line = '' WHERE harness = ? AND provider = ?`, harness, provider); err != nil {
+		if _, err := tx.Exec(`UPDATE harness_limit SET sup_line = ''`+limitKey, harness, provider, account); err != nil {
 			return err
 		}
 		return emit(tx, s.stamp(), "supervisor.limit_cleared", 0, ref+": "+rows[0].SupLine)
@@ -213,7 +243,11 @@ func (s *Store) NoteSupervisorLimitCleared(ctx context.Context, id int64, harnes
 func (s *Store) LiftLimit(ctx context.Context, harness, provider, ref, family string, began time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		now := s.now()
-		rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, provider)
+		account, err := accountOfRef(tx, ref)
+		if err != nil {
+			return err
+		}
+		rows, err := limitRows(ctx, tx, limitKey, harness, provider, account)
 		if err != nil || len(rows) == 0 || !rows[0].Active(now) || !began.After(rows[0].Since) {
 			return err
 		}
@@ -224,15 +258,19 @@ func (s *Store) LiftLimit(ctx context.Context, harness, provider, ref, family st
 		if !rows[0].Known() {
 			woken = stamp
 		}
-		if _, err := tx.Exec(`UPDATE harness_limit SET until = ?, woken_at = ? WHERE harness = ? AND provider = ?`, stamp, woken, harness, provider); err != nil {
+		if _, err := tx.Exec(`UPDATE harness_limit SET until = ?, woken_at = ?`+limitKey, stamp, woken, harness, provider, account); err != nil {
 			return err
 		}
-		return emit(tx, stamp, "limit.lifted", 0, fmt.Sprintf("%s (%s): %s ended a turn normally", harness, provider, ref))
+		which := harness + " (" + provider + ")"
+		if account != "" {
+			which = AccountLabel(harness, account)
+		}
+		return emit(tx, stamp, "limit.lifted", 0, fmt.Sprintf("%s: %s ended a turn normally", which, ref))
 	})
 }
 
-func (s *Store) EndedLimit(ctx context.Context, harness string) (time.Time, bool, error) {
-	rows, err := limitRows(ctx, s.db, ` WHERE harness = ?`, harness)
+func (s *Store) EndedLimit(ctx context.Context, harness, account string) (time.Time, bool, error) {
+	rows, err := limitRows(ctx, s.db, ` WHERE harness = ? AND account = ?`, harness, limitAccount(account))
 	if err != nil {
 		return time.Time{}, false, err
 	}
@@ -273,8 +311,8 @@ func (s *Store) Limits(ctx context.Context) ([]Limit, error) {
 	return out, nil
 }
 
-func (s *Store) ActiveLimit(ctx context.Context, harness string) (Limit, bool, error) {
-	rows, err := limitRows(ctx, s.db, ` WHERE harness = ?`, harness)
+func (s *Store) ActiveLimit(ctx context.Context, harness, account string) (Limit, bool, error) {
+	rows, err := limitRows(ctx, s.db, ` WHERE harness = ? AND account = ?`, harness, limitAccount(account))
 	if err != nil {
 		return Limit{}, false, err
 	}
@@ -371,13 +409,17 @@ func (s *Store) FireLimitResets(ctx context.Context, continues func(harness stri
 					}
 				}
 			}
-			if _, err := tx.Exec(`UPDATE harness_limit SET woken_at = ? WHERE harness = ? AND provider = ?`, now.UTC().Format(time.RFC3339Nano), l.Harness, l.Provider); err != nil {
+			if _, err := tx.Exec(`UPDATE harness_limit SET woken_at = ?`+limitKey, now.UTC().Format(time.RFC3339Nano), l.Harness, l.Provider, l.Account); err != nil {
 				return err
 			}
 			if len(waiting) == 0 {
 				continue
 			}
-			detail := l.Harness + " (" + l.Provider + ") reset at " + l.Until.UTC().Format(time.RFC3339) + ": waiting " + strings.Join(waiting, ", ")
+			which := l.Harness + " (" + l.Provider + ")"
+			if l.Account != "" {
+				which = l.Label()
+			}
+			detail := which + " reset at " + l.Until.UTC().Format(time.RFC3339) + ": waiting " + strings.Join(waiting, ", ")
 			if supervisor != "" {
 				detail += "; supervisor " + supervisor
 			}

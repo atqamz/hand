@@ -42,6 +42,10 @@ func (f startFailure) line() string {
 	}
 	field := cmp.Or(f.Field, "a field")
 	switch f.Why {
+	case "accounts":
+		return "accounts.json is faulty while CLAUDE_CONFIG_DIR or CODEX_HOME is set in the worker's pane"
+	case "account":
+		return "the folder of " + cmp.Or(f.Name, "the account") + " is gone"
 	case "exec-missing":
 		return "the harness program, or the interpreter it names, is missing"
 	case "exec-denied":
@@ -131,7 +135,11 @@ func (r *runner) startFailureNote(a state.Attempt) string {
 	if !slices.Contains(harness.ArgvMCP(a.Argv).Servers, f.Name) {
 		f.Name = ""
 	}
-	if line := f.recorded().line(); line != "" {
+	f = f.recorded()
+	if f.Why == "account" {
+		f.Name = state.AccountLabel(a.Harness, a.Account)
+	}
+	if line := f.line(); line != "" {
 		return "; start step: " + line
 	}
 	return ""

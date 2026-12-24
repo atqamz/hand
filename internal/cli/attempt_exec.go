@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -42,25 +43,35 @@ func cmdAttemptExec(r *runner, args []string) error {
 	claudeSkip := fs.Bool("claude-skip-bypass-warning", false, "")
 	ompSkip := fs.Bool("omp-skip-setup", false, "")
 	agyTrust := fs.String("agy-trust", "", "")
+	accountHarness := fs.String("account-harness", "", "")
+	accountFolder := fs.String("account-folder", "", "")
 	if err := fs.Parse(args); err != nil {
 		return usageError{fmt.Sprintf("attempt _exec: %v", err)}
 	}
 	if *compact < 0 || *compact > 100 {
 		return usageError{fmt.Sprintf("attempt _exec: --compact-percent is %d; give 0 to 100, 0 is off", *compact)}
 	}
-	if err := r.accountsRefusal(); err != nil {
-		return err
-	}
+	refusal := r.accountsRefusal()
 	argv := fs.Args()
 	scratch, fleetID, err := attemptScratch(*root, *dir, argv)
 	if err != nil {
-		return err
+		return cmp.Or(refusal, err)
 	}
 	if warn := scratchSocketWarning(scratch); warn != "" {
 		fmt.Fprintln(r.env.Stderr, "warning: "+warn)
 	}
 	if err := makePrivate(scratch); err != nil {
 		return err
+	}
+	if refusal != nil {
+		writeStartFailure(scratch, startFailure{Why: "accounts"})
+		return refusal
+	}
+	if *accountFolder != "" {
+		if info, err := os.Stat(*accountFolder); err != nil || !info.IsDir() {
+			writeStartFailure(scratch, startFailure{Why: "account"})
+			return fmt.Errorf("%w: attempt _exec: the folder of the chosen account is gone", state.ErrConflict)
+		}
 	}
 	_, attemptID, _ := parseScratchKey(filepath.Base(scratch))
 	if err := enterWorkerGroup(r.ctx(), r.environ(), fleetID, attemptID); err != nil {
@@ -69,6 +80,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 		fmt.Fprintln(r.env.Stderr, "warning: Hand could not set "+err.Error())
 	}
 	env := withEnv(scratchEnvironment(r.environ(), scratch, *compact, *noDisplay), "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false")
+	env = harness.AccountEnviron(env, *accountHarness, *accountFolder)
 	if *ompSkip {
 		env = append(slices.DeleteFunc(env, func(kv string) bool {
 			name, _, _ := strings.Cut(kv, "=")

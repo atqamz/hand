@@ -282,6 +282,7 @@ type APIStatus struct {
 
 type APILimit struct {
 	Harness  string   `json:"harness"`
+	Account  string   `json:"account,omitempty"`
 	Provider string   `json:"provider"`
 	Since    string   `json:"since"`
 	Until    string   `json:"until,omitempty"`
@@ -2253,7 +2254,7 @@ func (b *Board) apiLimits(ctx context.Context) ([]APILimit, error) {
 	}
 	out := make([]APILimit, 0, len(rows))
 	for _, l := range rows {
-		item := APILimit{Harness: l.Harness, Provider: l.Provider, Since: l.Since.UTC().Format(time.RFC3339), Stopped: append([]string{}, l.Stopped...)}
+		item := APILimit{Harness: l.Harness, Account: l.Account, Provider: l.Provider, Since: l.Since.UTC().Format(time.RFC3339), Stopped: append([]string{}, l.Stopped...)}
 		if l.Known() {
 			item.Until = l.Until.UTC().Format(time.RFC3339)
 		}

@@ -95,6 +95,7 @@ func (w *watcher) sweepModels(ctx context.Context) {
 				continue
 			}
 			w.modelSessions[a.ID] = modelSession{a.Harness, id}
+			w.transcripts.Prefer(id, harness.AccountFolder(w.r.env.Getenv, a.Harness, a.Account))
 			dir := w.r.home
 			if a.Harness == "omp" {
 				dir = harness.OmpAgent(w.r.env.Getenv, a.Worktree)
@@ -259,6 +260,7 @@ func (c *codexSource) attemptSession(_ context.Context, a state.Attempt) string 
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = real
 	}
-	id, _ := harness.CodexSession(harness.CodexHome(c.w.r.env.Getenv), dir, created.Truncate(time.Second), a.Argv[len(a.Argv)-1])
+	home := cmp.Or(harness.AccountFolder(c.w.r.env.Getenv, a.Harness, a.Account), harness.CodexHome(c.w.r.env.Getenv))
+	id, _ := harness.CodexSession(home, dir, created.Truncate(time.Second), a.Argv[len(a.Argv)-1])
 	return id
 }

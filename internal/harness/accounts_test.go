@@ -84,4 +84,22 @@ func TestAccountFolderVariableReadsAsUnset(t *testing.T) {
 	if claude, codex := getenv("CLAUDE_CONFIG_DIR"), getenv("CODEX_HOME"); claude != "" || codex != unlisted {
 		t.Fatalf("CLAUDE_CONFIG_DIR = %q, CODEX_HOME = %q; want the listed folder unset and the other kept", claude, codex)
 	}
+	removed := t.TempDir()
+	for _, harness := range []string{"claude", "codex"} {
+		environ := AccountEnviron([]string{"SECONDHAND_HOME=" + root}, harness, removed)
+		lookup := func(name string) string {
+			for _, kv := range environ {
+				if n, v, _ := strings.Cut(kv, "="); n == name {
+					return v
+				}
+			}
+			return ""
+		}
+		getenv, left := DefaultEnv(lookup, func() []string { return environ })
+		for _, name := range []string{AccountVar(harness), "ANTHROPIC_CONFIG_DIR"} {
+			if v := getenv(name); v != "" || slices.ContainsFunc(left(), func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
+				t.Errorf("%s of an account that is no longer listed still reads as set: %q", name, v)
+			}
+		}
+	}
 }

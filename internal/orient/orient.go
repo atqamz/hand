@@ -1,6 +1,7 @@
 package orient
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -580,7 +581,7 @@ func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts 
 		d.Field("unwatched_idle", unwatched.IdleFor())
 	}
 	if len(limits) > 0 {
-		d.Rows("limits", limitFields, limits)
+		d.Rows("limits", limitFields(limits), limits)
 	}
 	if keptText != "" {
 		d.Field("kept", keptText)
@@ -811,7 +812,7 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 		d.Rows("timers", []string{"id", "due", "note"}, timers)
 	}
 	if len(limits) > 0 {
-		d.Rows("limits", limitFields, limits)
+		d.Rows("limits", limitFields(limits), limits)
 	}
 	if folder != "" {
 		d.Field("inbox_folder", folder)
@@ -902,20 +903,31 @@ func Clip(s string, n int) string {
 	return "…"
 }
 
-var limitFields = []string{"harness", "provider", "since", "until", "stopped"}
+func limitFields(rows [][]string) []string {
+	fields := []string{"harness", "provider", "since", "until", "stopped"}
+	if len(rows) > 0 && len(rows[0]) > len(fields) {
+		return slices.Insert(fields, 1, "account")
+	}
+	return fields
+}
 
 func limitRows(ctx context.Context, st *state.Store) ([][]string, error) {
 	limits, err := st.Limits(ctx)
 	if err != nil {
 		return nil, err
 	}
+	named := slices.ContainsFunc(limits, func(l state.Limit) bool { return l.Account != "" })
 	rows := make([][]string, 0, len(limits))
 	for _, l := range limits {
 		until := "reset unknown"
 		if l.Known() {
 			until = l.Until.UTC().Format(time.RFC3339)
 		}
-		rows = append(rows, []string{l.Harness, l.Provider, l.Since.UTC().Format(time.RFC3339), until, strings.Join(l.Stopped, " ")})
+		row := []string{l.Harness, l.Provider, l.Since.UTC().Format(time.RFC3339), until, strings.Join(l.Stopped, " ")}
+		if named {
+			row = slices.Insert(row, 1, cmp.Or(l.Account, state.DefaultAccount))
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
