@@ -78,7 +78,7 @@ func (w *fakeWeb) closes() int { w.mu.Lock(); defer w.mu.Unlock(); return w.clos
 func webApp(t *testing.T, m *framedModel, w *fakeWeb) *desktop.App {
 	t.Helper()
 	app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	if app.Err != "" {
 		t.Fatalf("boot: %s", app.Err)
@@ -170,7 +170,7 @@ func TestAWindowWithNoWebHookShowsTheOldNotice(t *testing.T) {
 func TestAModelThatCannotFrameShowsTheOldNotice(t *testing.T) {
 	w := &fakeWeb{}
 	app := newDesktop(func() (desktop.ReadModel, error) { return kindsFixture(t), nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	app.OpenWeb = w.open
 	app.OpenDoc(planPath)

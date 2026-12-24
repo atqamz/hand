@@ -17,7 +17,7 @@ var errStopped = errors.New("dial tcp 127.0.0.1:34285: connect: connection refus
 func polledApp(t *testing.T, f *fixture, width int) (*desktop.App, *ui.Tester, *fakeClock) {
 	t.Helper()
 	app := newDesktop(func() (desktop.ReadModel, error) { return f, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	clock := newFakeClock()
 	app.Clock, app.Now = clock, clock.Now
 	app.Boot()

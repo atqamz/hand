@@ -168,7 +168,7 @@ func phoneApp(t *testing.T, m *phoneModel) *desktop.App {
 	t.Helper()
 	inUTC(t)
 	app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Now = func() time.Time { return *m.clock }
 	app.Boot()
 	app.Show(desktop.PhoneScreen)

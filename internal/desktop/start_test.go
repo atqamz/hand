@@ -65,7 +65,7 @@ func (s *startSpy) waitStarts(t *testing.T, want int) {
 func startApp(t *testing.T, connect func() (desktop.ReadModel, error), start func(context.Context, string) (string, error)) *desktop.App {
 	t.Helper()
 	app := newDesktop(connect)
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Start = start
 	app.Boot()
 	t.Cleanup(app.Close)
@@ -183,7 +183,7 @@ func TestClosingTheWindowDoesNotCancelTheStart(t *testing.T) {
 	release := make(chan struct{})
 	started, done := make(chan struct{}), make(chan error, 1)
 	app := newDesktop(func() (desktop.ReadModel, error) { return nil, desktop.ErrNoBoard })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Start = func(ctx context.Context, _ string) (string, error) {
 		close(started)
 		<-release

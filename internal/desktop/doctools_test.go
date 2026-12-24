@@ -463,7 +463,7 @@ func (g *gatedCopy) DocStream(ctx context.Context, id, path string, dst io.Write
 func gatedApp(t *testing.T, g *gatedCopy) (*desktop.App, chan func()) {
 	t.Helper()
 	app := newDesktop(func() (desktop.ReadModel, error) { return g, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	posted := make(chan func(), 16)
 	app.Post = func(fn func()) { posted <- fn }
 	app.Boot()
@@ -564,7 +564,7 @@ func TestACopyFromAnEarlierVisitDoesNotLandOnTheNewVisit(t *testing.T) {
 	f := docFixture(t)
 	g := &gatedCopy{fixture: f, entered: make(chan struct{}, 4), release: make(chan struct{})}
 	app := newDesktop(func() (desktop.ReadModel, error) { return g, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	posted := make(chan func(), 16)
 	app.Post = func(fn func()) { posted <- fn }
 	app.Boot()

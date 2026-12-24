@@ -670,7 +670,7 @@ func (m *screenErrorPoll) Poll(ctx context.Context, fleet string, screen desktop
 func reportPageApp(t *testing.T, model desktop.ReadModel) *desktop.App {
 	t.Helper()
 	app := newDesktop(func() (desktop.ReadModel, error) { return model, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	if app.Err != "" {
 		t.Fatalf("boot: %s", app.Err)

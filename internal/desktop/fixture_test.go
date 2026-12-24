@@ -873,10 +873,16 @@ func noFleetsFixture() *fixture {
 	}
 }
 
+func draftDir(t *testing.T, app *desktop.App) {
+	t.Helper()
+	app.DraftDir = t.TempDir()
+	t.Cleanup(app.FlushDrafts)
+}
+
 func newApp(t *testing.T, f *fixture) *desktop.App {
 	t.Helper()
 	app := newDesktop(func() (desktop.ReadModel, error) { return f, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	if app.Err != "" && f.fail == nil {
 		t.Fatalf("boot: %s", app.Err)
@@ -887,7 +893,7 @@ func newApp(t *testing.T, f *fixture) *desktop.App {
 func newLandingApp(t *testing.T, f *fixture) *desktop.App {
 	t.Helper()
 	app := newDesktop(func() (desktop.ReadModel, error) { return f, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	return app
 }

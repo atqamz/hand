@@ -257,7 +257,7 @@ func newBoardApp(t *testing.T, b *fakeBoard) (*desktop.App, *fakeClock) {
 		HTTP:  srv.Client(),
 	}
 	app := newDesktop(func() (desktop.ReadModel, error) { return c, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	clock := newFakeClock()
 	app.Clock, app.Now = clock, clock.Now
 	app.Boot()
@@ -700,7 +700,7 @@ func TestAFailingReadRetriesWithinItsCapAfterABlur(t *testing.T) {
 		{"history", func(t *testing.T) (*desktop.App, func(*ui.Tester), func() int) {
 			m := newHistModel(goldenFixture(t))
 			app := newDesktop(func() (desktop.ReadModel, error) { return m, nil })
-			app.DraftDir = t.TempDir()
+			draftDir(t, app)
 			app.Boot()
 			app.Show(desktop.HistoryScreen)
 			return app, func(*ui.Tester) {
@@ -809,7 +809,7 @@ func TestAManualRefreshClearsTheStaleNote(t *testing.T) {
 func TestRefreshPausesWithoutAFleet(t *testing.T) {
 	f := &fixture{}
 	app := newDesktop(func() (desktop.ReadModel, error) { return f, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	clock := newFakeClock()
 	app.Clock = clock
 	app.Boot()

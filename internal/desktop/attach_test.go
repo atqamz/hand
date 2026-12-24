@@ -87,7 +87,6 @@ func asyncApp(t *testing.T, f *fixture) (*desktop.App, chan func()) {
 	app := newApp(t, f)
 	posted := make(chan func(), 64)
 	app.Post = func(fn func()) { posted <- fn }
-	t.Cleanup(app.FlushDrafts)
 	return app, posted
 }
 

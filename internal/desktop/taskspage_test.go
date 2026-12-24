@@ -299,7 +299,7 @@ func TestScenesTheTasksSearchWithAnOvertakenAnswer(t *testing.T) {
 			model := &slowSearch{ReadModel: f, gate: "slow",
 				entered: make(chan struct{}, 1), release: make(chan struct{})}
 			app := newDesktop(func() (desktop.ReadModel, error) { return model, nil })
-			app.DraftDir = t.TempDir()
+			draftDir(t, app)
 			app.Boot()
 			app.Show(desktop.TasksScreen)
 			posted := make(chan func(), 8)
@@ -706,7 +706,7 @@ func quietApp(t *testing.T, f *fixture, fresh bool) (*desktop.App, *ui.Tester) {
 	t.Helper()
 	model := &quietBoard{ReadModel: f, fresh: fresh}
 	app := newDesktop(func() (desktop.ReadModel, error) { return model, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	app.Show(desktop.TasksScreen)
 	return app, newTester(app)
@@ -1056,7 +1056,7 @@ func workerApp(t *testing.T, f *fixture) *desktop.App {
 	t.Helper()
 	model := &workerPoll{ReadModel: f, cursor: "cursor-1"}
 	app := newDesktop(func() (desktop.ReadModel, error) { return model, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	app.Show(desktop.TasksScreen)
 	return app

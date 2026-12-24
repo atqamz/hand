@@ -36,7 +36,7 @@ func reportAppWith(t *testing.T, body, home string, tweak func(*fixture)) (*desk
 	td.Reports[0].Body = body
 	f.task[fleetID] = td
 	app := newDesktop(func() (desktop.ReadModel, error) { return f, nil })
-	app.DraftDir = t.TempDir()
+	draftDir(t, app)
 	app.Boot()
 	tt := newTester(app)
 	click(t, tt, "Board")
