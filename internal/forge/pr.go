@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/atqamz/hand/internal/harness"
@@ -142,75 +143,110 @@ func ReadPR(ctx context.Context, ref Ref, path string) (PR, error) {
 		return PR{}, errors.New("gh api: no base or default branch in the answer")
 	}
 	pr := PR{Head: first.Head.SHA, Branch: first.Head.Ref, Base: first.Base.Ref, DefaultBranch: first.Base.Repo.DefaultBranch, Author: first.User.Login, Open: first.State == "open", Draft: first.Draft}
-	files, err := list[struct {
-		Name     string `json:"filename"`
-		Previous string `json:"previous_filename"`
-	}](c, at+"/files", "")
-	if err != nil {
-		return PR{}, err
-	}
-	if len(files) != first.ChangedFiles {
-		return PR{}, fmt.Errorf("gh api: read %d of %d changed files", len(files), first.ChangedFiles)
-	}
-	for _, f := range files {
-		pr.Files = append(pr.Files, f.Name)
-		if f.Previous != "" {
-			pr.Files = append(pr.Files, f.Previous)
-		}
-	}
 	commit := "repos/" + ref.Repo + "/commits/" + pr.Head
-	suites, err := list[struct {
-		App        app    `json:"app"`
-		Status     string `json:"status"`
-		Conclusion string `json:"conclusion"`
-	}](c, commit+"/check-suites", "check_suites")
-	if err != nil {
-		return PR{}, err
+	reads := []func() error{
+		func() error {
+			files, err := list[struct {
+				Name     string `json:"filename"`
+				Previous string `json:"previous_filename"`
+			}](c, at+"/files", "")
+			if err != nil {
+				return err
+			}
+			if len(files) != first.ChangedFiles {
+				return fmt.Errorf("gh api: read %d of %d changed files", len(files), first.ChangedFiles)
+			}
+			for _, f := range files {
+				pr.Files = append(pr.Files, f.Name)
+				if f.Previous != "" {
+					pr.Files = append(pr.Files, f.Previous)
+				}
+			}
+			return nil
+		},
+		func() error {
+			suites, err := list[struct {
+				App        app    `json:"app"`
+				Status     string `json:"status"`
+				Conclusion string `json:"conclusion"`
+			}](c, commit+"/check-suites", "check_suites")
+			if err != nil {
+				return err
+			}
+			for _, s := range suites {
+				pr.Suites = append(pr.Suites, CheckSuite{App: s.App.Slug, Status: s.Status, Conclusion: s.Conclusion})
+			}
+			return nil
+		},
+		func() error {
+			runs, err := list[struct {
+				Name       string `json:"name"`
+				App        app    `json:"app"`
+				Status     string `json:"status"`
+				Conclusion string `json:"conclusion"`
+			}](c, commit+"/check-runs", "check_runs")
+			if err != nil {
+				return err
+			}
+			for _, r := range runs {
+				pr.Runs = append(pr.Runs, CheckRun{Name: r.Name, App: r.App.Slug, Status: r.Status, Conclusion: r.Conclusion})
+			}
+			return nil
+		},
+		func() (err error) {
+			pr.Statuses, err = list[Status](c, commit+"/status", "statuses")
+			return err
+		},
+		func() error {
+			var me struct {
+				Login string `json:"login"`
+			}
+			if err := c.get("user", &me); err != nil {
+				return err
+			}
+			if pr.Me = me.Login; pr.Me == "" {
+				return errors.New("gh api user: no login in the answer")
+			}
+			return nil
+		},
+		func() error {
+			events, err := list[struct {
+				Event   string `json:"event"`
+				Created string `json:"created_at"`
+			}](c, "repos/"+ref.Repo+"/issues/"+ref.Number+"/events", "")
+			if err != nil {
+				return err
+			}
+			for _, e := range events {
+				if e.Event != "base_ref_changed" && e.Event != "automatic_base_change_succeeded" {
+					continue
+				}
+				at, err := time.Parse(time.RFC3339, e.Created)
+				if err != nil {
+					return errors.New("gh api: a base change with no readable time in the answer")
+				}
+				if at.After(pr.BaseChanged) {
+					pr.BaseChanged = at
+				}
+			}
+			return nil
+		},
 	}
-	for _, s := range suites {
-		pr.Suites = append(pr.Suites, CheckSuite{App: s.App.Slug, Status: s.Status, Conclusion: s.Conclusion})
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	results := make([]chan error, len(reads))
+	for i, read := range reads {
+		results[i] = make(chan error, 1)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] <- read()
+		}()
 	}
-	runs, err := list[struct {
-		Name       string `json:"name"`
-		App        app    `json:"app"`
-		Status     string `json:"status"`
-		Conclusion string `json:"conclusion"`
-	}](c, commit+"/check-runs", "check_runs")
-	if err != nil {
-		return PR{}, err
-	}
-	for _, r := range runs {
-		pr.Runs = append(pr.Runs, CheckRun{Name: r.Name, App: r.App.Slug, Status: r.Status, Conclusion: r.Conclusion})
-	}
-	if pr.Statuses, err = list[Status](c, commit+"/status", "statuses"); err != nil {
-		return PR{}, err
-	}
-	var me struct {
-		Login string `json:"login"`
-	}
-	if err := c.get("user", &me); err != nil {
-		return PR{}, err
-	}
-	if pr.Me = me.Login; pr.Me == "" {
-		return PR{}, errors.New("gh api user: no login in the answer")
-	}
-	events, err := list[struct {
-		Event   string `json:"event"`
-		Created string `json:"created_at"`
-	}](c, "repos/"+ref.Repo+"/issues/"+ref.Number+"/events", "")
-	if err != nil {
-		return PR{}, err
-	}
-	for _, e := range events {
-		if e.Event != "base_ref_changed" && e.Event != "automatic_base_change_succeeded" {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339, e.Created)
-		if err != nil {
-			return PR{}, errors.New("gh api: a base change with no readable time in the answer")
-		}
-		if at.After(pr.BaseChanged) {
-			pr.BaseChanged = at
+	for _, result := range results {
+		if err := <-result; err != nil {
+			return PR{}, err
 		}
 	}
 	var last pull

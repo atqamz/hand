@@ -96,11 +96,12 @@ func cmdAttemptSend(r *runner, args []string) error {
 		}
 		n := strconv.Itoa(len(*text))
 		if err := st.NoteAttempt(ctx, id, "sent", n+" bytes"); err != nil {
-			return err
+			r.warn(unrecorded("the message was sent to "+ref, "do not send it again", err))
 		}
 		var d toon.Doc
 		d.Field("attempt", ref)
 		d.Field("sent_bytes", n)
+		r.fieldWarn(&d)
 		return r.print(&d)
 	})
 }
@@ -185,7 +186,7 @@ func cmdAttemptKeys(r *runner, args []string) error {
 	}
 	keys := pos[1:]
 	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
-		unlock, _, err := r.attemptLock(id, true)
+		unlock, err := r.waitAttempt(id)
 		if err != nil {
 			return err
 		}
@@ -205,11 +206,12 @@ func cmdAttemptKeys(r *runner, args []string) error {
 		}
 		joined := strings.Join(keys, " ")
 		if err := st.NoteAttempt(ctx, id, "keys", joined); err != nil {
-			return err
+			r.warn(unrecorded("the keys were pressed in "+state.AttemptRef(id), "do not press them again", err))
 		}
 		var d toon.Doc
 		d.Field("attempt", state.AttemptRef(id))
 		d.Field("keys", joined)
+		r.fieldWarn(&d)
 		return r.print(&d)
 	})
 }

@@ -117,7 +117,7 @@ func (r *runner) ownSocket() string {
 	if runtime.GOOS == "windows" && r.env.Getenv("HAND_LUVUS_SOCKET") == "" {
 		return session
 	}
-	return luvus.SocketPath(r.env.Getenv, session)
+	return luvus.SocketPath(r.absoluteEnv, session)
 }
 
 func foreignNote(socket string) string { return "terminal belongs to another luvus (" + socket + ")" }
@@ -212,7 +212,13 @@ func (r *runner) sync(ctx context.Context, st *state.Store, c luvus.Client, caps
 		if !ok {
 			continue
 		}
-		err = r.settle(ctx, st, c, caps, a.ID)
+		if a.Status == state.AttemptLaunching && r.markedNoWorker(a.ID) {
+			if failed := r.failUnrecorded(ctx, st, a.ID); a.TaskID == r.starting {
+				err = failed
+			}
+		} else {
+			err = r.settle(ctx, st, c, caps, a.ID)
+		}
 		unlock()
 		if err != nil {
 			return err
@@ -266,8 +272,10 @@ func (r *runner) settle(ctx context.Context, st *state.Store, c luvus.Client, ca
 		return nil
 	}
 	signalled := rootAlive(a.PID, a.StartMarker)
-	if to == state.AttemptExited && !signalled && reason == killedExit && r.slice.reached(r.env.Now()) {
-		reason += "; probably ended by the system, the workers' memory limit was reached"
+	if to == state.AttemptExited && !signalled && reason == killedExit {
+		if why := r.slice.reached(r.env.Now()); why != "" {
+			reason += "; probably ended by the system, " + why
+		}
 	}
 	if err := stopRoot(a.PID, a.StartMarker); err != nil {
 		return err

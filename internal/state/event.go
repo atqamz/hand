@@ -18,7 +18,7 @@ const ofAttempt = `task_id IS (SELECT task_id FROM attempt WHERE id = ?)`
 const (
 	memoryNotedQuery   = `SELECT kind, substr(detail, ?) FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.memory', 'attempt.switched') AND detail LIKE ? ORDER BY seq DESC LIMIT 1`
 	contextMarksQuery  = `SELECT kind, substr(detail, ?) FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.context', 'attempt.context_unknown') AND detail LIKE ?`
-	attemptBeforeQuery = `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE ` + ofAttempt + ` AND kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown', 'attempt.turn_started', 'attempt.memory') AND (detail = ? OR detail LIKE ?) AND seq < ? ORDER BY seq DESC LIMIT 1`
+	attemptBeforeQuery = `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE ` + ofAttempt + ` AND kind LIKE 'attempt.%' AND kind NOT IN ('attempt.context', 'attempt.context_unknown', 'attempt.turn_started', 'attempt.memory', 'attempt.capped') AND (detail = ? OR detail LIKE ?) AND seq < ? ORDER BY seq DESC LIMIT 1`
 	turnStartQuery     = `SELECT at, kind FROM event WHERE ` + ofAttempt + ` AND kind IN ('attempt.running', 'attempt.quiet', 'attempt.idle', 'attempt.blocked', 'attempt.limited', 'attempt.sent', 'attempt.keys', 'attempt.long') AND detail LIKE ? ORDER BY seq DESC`
 	touchedCountQuery  = `SELECT count(DISTINCT task_id) FROM event NOT INDEXED WHERE seq > ?`
 	touchedQuery       = `SELECT task_id FROM event NOT INDEXED WHERE seq > ? AND task_id IS NOT NULL GROUP BY task_id ORDER BY max(seq) DESC LIMIT ?`
@@ -339,7 +339,7 @@ func (s *Store) TouchedAfter(ctx context.Context, after int64, limit int) ([]int
 	return ids, total, rows.Err()
 }
 
-var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired", "report.due", "limit.reset", "order.failed"}
+var WakeKinds = []string{"attempt.blocked", "attempt.quiet", "attempt.limited", "attempt.reported", "attempt.exited", "attempt.interrupted", "attempt.failed", "decision.answered", "supervisor.stalled", "timer.fired", "report.due", "limit.reset", "order.failed", "attempt.capped"}
 
 func (s *Store) NewestEventsAfter(ctx context.Context, after int64, first []string, limit int) ([]Event, int, int, error) {
 	if limit < 1 {
@@ -390,7 +390,7 @@ const staleWake = ` AND NOT EXISTS (SELECT 1 FROM attempt a WHERE (event.kind LI
 	AND NOT (event.kind = 'limit.reset' AND event.detail NOT LIKE '%; supervisor s%' AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.status IN ('launching', 'running') AND event.detail || ' ' GLOB '* a' || a.id || '[ ,;]*' AND NOT ` + workedSince + `))`
 
 func (s *Store) WakeEventsAfter(ctx context.Context, after int64, kinds []string, limit int) ([]Event, error) {
-	return s.eventsAfter(ctx, staleWake, after, kinds, limit)
+	return s.eventsAfter(ctx, staleWake+staleCapped, after, kinds, limit)
 }
 
 func eventsAfterQuery(where string, after int64, kinds []string, limit int) (string, []any) {

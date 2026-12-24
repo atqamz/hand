@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -75,7 +76,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 	model := fs.String("model", "", "model alias or name")
 	effort := fs.String("effort", "", "reasoning effort")
 	promptFile := fs.String("prompt-file", "", "file holding the worker's briefing")
-	base := fs.String("base", "", "git ref the worktree starts from (default origin/main, fetched first)")
+	base := fs.String("base", "", "git ref the worktree starts from (default origin/main, fetched unless a fetch of it succeeded under a minute ago)")
 	cont := fs.String("continue", "", "ended, cleaned attempt whose branch the worktree checks out; an omitted --harness, --model or --effort comes from it (a flag, then it, then the harness default)")
 	mcpFile := fs.String("mcp", "", "claude and codex only: a set name (mcp/NAME.json in the fleet home), a path to an MCP config inside it, or none; claude starts with --strict-mcp-config, codex with the set's servers as -c overrides and every global server disabled")
 	anyway := fs.Bool("anyway", false, "start even when the harness is at a usage limit or available memory is below worker.min_free_mib")
@@ -158,6 +159,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 		return err
 	}
 	spec := harness.Spec{Harness: *name, Model: *model, Effort: *effort}
+	r.starting = taskID
 	if *reader {
 		return startReader(r, taskID, spec, prompt, inputs, *anyway)
 	}
@@ -242,7 +244,8 @@ func cmdAttemptStart(r *runner, args []string) error {
 	if err := harness.CheckPrompt(spec.Harness, text); err != nil {
 		return err
 	}
-	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
+	reached := false
+	err = r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
 		task, err := st.Task(ctx, taskID)
 		if err != nil {
 			return err
@@ -289,8 +292,14 @@ func cmdAttemptStart(r *runner, args []string) error {
 			}
 		}
 		start, warning := *base, ""
-		if start == "" && continues == 0 {
-			start, warning = defaultBase(ctx, g)
+		switch {
+		case continues != 0:
+		case start == "":
+			start, warning = defaultBase(ctx, g, r.env.Now)
+		default:
+			if err := fetchMissing(ctx, g, start, r.env.Now, r.env.Stderr); err != nil {
+				return err
+			}
 		}
 		if mcp != "" {
 			if mcp, err = r.mcpGenerate(ctx, st, mcp); err != nil {
@@ -298,6 +307,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 			}
 		}
 		r.warnLiveAttempts(ctx, st)
+		reached = true
 		running, err := r.launchWorker(ctx, st, c, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, ArgvFor: argvFor, Continues: continues}, g, start, exe, compact, noDisplay)
 		if err != nil {
 			return err
@@ -318,7 +328,6 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if mcpReceipt != "" {
 			d.Field("mcp", mcpReceipt)
 		}
-		r.fieldWarn(&d)
 		d.Field("pane", running.PaneID)
 		help := []string{"Check it: `hand attempt show " + ref + "`", "Watch it live: `hand attach " + ref + "`"}
 		fields, more, err := r.afterStart(ctx, st, c, running, project.Repo)
@@ -328,10 +337,15 @@ func cmdAttemptStart(r *runner, args []string) error {
 		for _, f := range fields {
 			d.Field(f[0], f[1])
 		}
+		r.fieldWarn(&d)
 		help = append(help, more...)
 		d.Help(help...)
 		return r.print(&d)
 	})
+	if !reached {
+		return startedNothing(err)
+	}
+	return err
 }
 
 func (r *runner) startGuards(ctx context.Context, st *state.Store, name string, minFree int64, anyway bool) error {
@@ -361,21 +375,16 @@ func (r *runner) warnLiveAttempts(ctx context.Context, st *state.Store) {
 	}
 }
 
-func failLaunch(ctx context.Context, st *state.Store, a state.Attempt, err error) error {
-	if errors.Is(err, errLaunchUnknown) {
-		return err
-	}
-	if _, endErr := st.EndAttempt(ctx, a.ID, state.AttemptFailed, err.Error()); endErr != nil {
-		return errors.Join(err, endErr)
-	}
-	return err
-}
-
 func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Client, spec state.AttemptSpec, g gitcfg.Repo, start, exe string, compact int, noDisplay bool) (state.Attempt, error) {
 	a, err := st.AddAttempt(ctx, spec, fleet.Worktrees(r.root, r.fleet.ID))
 	if err != nil {
-		return a, err
+		return a, startedNothing(err)
 	}
+	unlock, err := r.holdLaunch(a.ID)
+	if err != nil {
+		return a, r.failLaunch(ctx, st, a, err)
+	}
+	defer unlock()
 	wrapper := []string{exe, "attempt", "_exec", "--root", r.root, "--dir", r.scratchDir(a)}
 	if compact > 0 {
 		wrapper = append(wrapper, "--compact-percent", strconv.Itoa(compact))
@@ -397,7 +406,7 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 	}
 	running, err := launch(ctx, st, c, a, g, start, append(append(wrapper, "--"), a.Argv...), r.requester(), r.ownSocket())
 	if err != nil {
-		return a, failLaunch(ctx, st, a, err)
+		return a, r.failLaunch(ctx, st, a, err)
 	}
 	return running, nil
 }
@@ -413,8 +422,8 @@ func (r *runner) afterStart(ctx context.Context, st *state.Store, c luvus.Client
 		if kind == "keys" {
 			detail += state.LaunchKeys
 		}
-		if err := st.NoteAttempt(ctx, a.ID, kind, detail); !errors.Is(err, state.ErrConflict) {
-			return err
+		if err := st.NoteAttempt(ctx, a.ID, kind, detail); err != nil && !errors.Is(err, state.ErrConflict) {
+			r.warn(unrecorded(ref+" runs and its launch screen was handled", "do not start it again, look with `hand attempt read "+ref+"`", err))
 		}
 		return nil
 	})
@@ -422,6 +431,8 @@ func (r *runner) afterStart(ctx context.Context, st *state.Store, c luvus.Client
 
 const (
 	fetchWait   = 20 * time.Second
+	fetchFresh  = time.Minute
+	fetchMark   = "hand-fetched"
 	submitTries = 3
 )
 
@@ -1175,13 +1186,61 @@ func makePrivate(fleetDir string) error {
 	return nil
 }
 
-func defaultBase(ctx context.Context, g gitcfg.Repo) (base, warning string) {
-	if _, err := g.Git(ctx, "remote", "get-url", "origin"); err != nil {
+func fetchOrigin(ctx context.Context, g gitcfg.Repo, url string, now func() time.Time) error {
+	started := now()
+	fctx, cancel := context.WithTimeout(ctx, fetchWait)
+	defer cancel()
+	if _, err := g.Git(fctx, "fetch", "origin"); err != nil {
+		return err
+	}
+	if mark, err := g.CommonPath(ctx, fetchMark); err == nil {
+		_ = os.WriteFile(mark, fmt.Appendf(nil, "%x %s", sha256.Sum256([]byte(url)), started.Format(time.RFC3339Nano)), 0o600)
+	}
+	return nil
+}
+
+func fetchedLately(ctx context.Context, g gitcfg.Repo, url string, now time.Time) (time.Duration, bool) {
+	mark, err := g.CommonPath(ctx, fetchMark)
+	if err != nil {
+		return 0, false
+	}
+	b, err := os.ReadFile(mark)
+	if err != nil {
+		return 0, false
+	}
+	of, when, _ := strings.Cut(string(b), " ")
+	at, err := time.Parse(time.RFC3339Nano, when)
+	age := now.Sub(at)
+	return age, err == nil && of == fmt.Sprintf("%x", sha256.Sum256([]byte(url))) && age >= 0 && age < fetchFresh
+}
+
+func fetchMissing(ctx context.Context, g gitcfg.Repo, ref string, now func() time.Time, note io.Writer) error {
+	if _, err := g.Git(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err == nil {
+		return nil
+	}
+	url, err := g.Git(ctx, "remote", "get-url", "origin")
+	if err != nil {
+		return nil
+	}
+	fmt.Fprintf(note, "fetching origin for --base %s (%d s at most)\n", ref, int(fetchWait.Seconds()))
+	if err := fetchOrigin(ctx, g, url, now); err != nil {
+		return fmt.Errorf("%w: --base %s names no commit in %s, and the fetch for it failed: %s", state.ErrInvalid, ref, g.Dir, strings.Join(strings.Fields(err.Error()), " "))
+	}
+	return nil
+}
+
+func defaultBase(ctx context.Context, g gitcfg.Repo, now func() time.Time) (base, warning string) {
+	url, err := g.Git(ctx, "remote", "get-url", "origin")
+	if err != nil {
 		return "HEAD", ""
 	}
-	fctx, cancel := context.WithTimeout(ctx, fetchWait)
-	_, err := g.Git(fctx, "fetch", "origin")
-	cancel()
+	if age, fresh := fetchedLately(ctx, g, url, now()); fresh {
+		if remote := remoteDefault(ctx, g); remote != "" {
+			tip, _ := g.Git(ctx, "rev-parse", "--short", remote)
+			return remote, fmt.Sprintf("not fetched again: %s is at %s, fetched %d s ago; a merge since then is not in this worktree", remote, strings.TrimSpace(tip), int(age.Seconds()))
+		}
+	}
+	err = fetchOrigin(ctx, g, url, now)
 	remote := remoteDefault(ctx, g)
 	switch {
 	case err == nil && remote == "":
@@ -1216,6 +1275,7 @@ func launch(ctx context.Context, st *state.Store, c luvus.Client, a state.Attemp
 	}
 	add := []string{"--no-track", "-b", a.Branch, a.Worktree, base}
 	if a.Continues != 0 {
+		freeBranch(ctx, st, g, a)
 		add = []string{a.Worktree, a.Branch}
 	}
 	if err := g.AddWorktree(ctx, a.Worktree, add...); err != nil {
@@ -1231,13 +1291,17 @@ func openPane(ctx context.Context, st *state.Store, c luvus.Client, a state.Atte
 	term, err := c.Create(ctx, dir, "hand-"+state.AttemptRef(a.ID), run)
 	if err == nil {
 		running, err := st.AttemptRunning(ctx, a.ID, stateTerminal(term, socket))
-		if err != nil {
-			return a, errors.Join(err, stopErr(stopWorker(ctx, c, term, who)))
+		if err == nil {
+			return running, nil
 		}
-		return running, nil
+		if stopped := stopErr(stopWorker(ctx, c, term, who)); stopped != nil {
+			return a, unstopped(a, err, stopped)
+		}
+		return a, fmt.Errorf("%w: %w", errPaneUnrecorded, err)
 	}
 	if luvus.Code(err) == "" {
-		err = fmt.Errorf("%w: %w; attempt %s stays launching, and sync fails it %s after it started", errLaunchUnknown, err, state.AttemptRef(a.ID), launchGrace)
+		ref := state.AttemptRef(a.ID)
+		err = fmt.Errorf("%w: %w; a worker may run as %s, so do not start another: attempt %s stays launching, and sync fails it %s after it started", errLaunchUnknown, err, ref, ref, launchGrace)
 		return a, errors.Join(err, closeErr(closeLabelled(ctx, c, "hand-"+state.AttemptRef(a.ID), a.TerminalID, who)))
 	}
 	return a, undo(runtimeErr(err))

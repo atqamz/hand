@@ -3,14 +3,17 @@ package luvus
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -61,6 +64,7 @@ type Client struct {
 	Socket  string
 	Timeout time.Duration
 	Relist  func(ctx context.Context, stale string) (string, error)
+	Notice  io.Writer
 }
 
 func (c Client) dial(ctx context.Context) (net.Conn, error) {
@@ -189,7 +193,7 @@ func (c Client) Check(ctx context.Context) (Capabilities, error) {
 
 func Ensure(ctx context.Context, c Client, start func() error) (Capabilities, error) {
 	caps, err := c.Check(ctx)
-	if !errors.Is(err, ErrUnreachable) {
+	if !gone(err) {
 		return caps, err
 	}
 	if err := start(); err != nil {
@@ -201,6 +205,7 @@ func Ensure(ctx context.Context, c Client, start func() error) (Capabilities, er
 var (
 	pingWait     = 5 * time.Second
 	serverExitBy = 10 * time.Second
+	muteAfter    = DefaultTimeout
 )
 
 func (c Client) ping(ctx context.Context, out any) error {
@@ -227,6 +232,22 @@ func (c Client) Running(ctx context.Context) bool {
 	return !gone(err) && !errors.Is(err, ErrForeignOwner)
 }
 
+func (c Client) replies(ctx context.Context) bool {
+	replied := func(ctx context.Context) bool {
+		var refusal *Error
+		err := c.Call(ctx, "ping", nil, nil)
+		return err == nil || errors.As(err, &refusal)
+	}
+	window, cancel := context.WithTimeout(ctx, muteAfter)
+	defer cancel()
+	for ; window.Err() == nil; time.Sleep(500 * time.Millisecond) {
+		if replied(window) {
+			return true
+		}
+	}
+	return replied(ctx)
+}
+
 func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid int, marker string) error) error {
 	file := filepath.Join(sessionDir, "server.pid")
 	var pid int
@@ -248,7 +269,9 @@ func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid
 		}
 		return nil
 	}
-	acked := c.Call(ctx, "server.stop", nil, nil) == nil
+	stopErr := c.Call(ctx, "server.stop", nil, nil)
+	var refusal *Error
+	refused := errors.As(stopErr, &refusal)
 	waitCtx, cancel := context.WithTimeout(ctx, serverExitBy)
 	defer cancel()
 	for ; waitCtx.Err() == nil; time.Sleep(50 * time.Millisecond) {
@@ -259,8 +282,26 @@ func (c Client) StopServer(ctx context.Context, sessionDir string, kill func(pid
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !acked && answers(ctx) {
-		return fmt.Errorf("luvus server %d refused server.stop and still answers; it was left running", pid)
+	if refused {
+		if !alive() {
+			return nil
+		}
+		return fmt.Errorf("luvus server %d refused server.stop; it was left running", pid)
+	}
+	if stopErr != nil {
+		asking, stop := signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
+		if c.Notice != nil {
+			upTo := muteAfter + cmp.Or(c.Timeout, DefaultTimeout)
+			fmt.Fprintf(c.Notice, "hand: luvus server %d did not answer server.stop; asking it for at most %.0f seconds before ending it; Ctrl-C leaves it running\n", pid, upTo.Seconds())
+		}
+		replied := c.replies(asking)
+		if err := asking.Err(); err != nil {
+			return fmt.Errorf("the wait for luvus server %d was interrupted, so it was left running: %w", pid, err)
+		}
+		if replied {
+			return fmt.Errorf("luvus server %d did not answer server.stop but still answers; it was left running", pid)
+		}
 	}
 	if err := kill(pid, marker); err != nil {
 		return err

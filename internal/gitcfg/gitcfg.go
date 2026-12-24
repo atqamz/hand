@@ -439,6 +439,14 @@ func (r Repo) postCheckout(ctx context.Context, tree string) error {
 	return err
 }
 
+func (r Repo) CommonPath(ctx context.Context, name string) (string, error) {
+	common, err := repoPath(ctx, r.Dir, "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(common, name), nil
+}
+
 func (r Repo) lockWorktrees(ctx context.Context) (func(), error) {
 	common, err := repoPath(ctx, r.Dir, "--git-common-dir")
 	if err != nil {

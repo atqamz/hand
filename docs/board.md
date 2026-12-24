@@ -65,6 +65,8 @@ A Companion signs in without being given the fleet's token. The Hand window's Co
 3. **The Companion's session** is its own. The board stores a hash of the Companion's secret in `hand.db`, never the secret, and the answer to the pair call carries the secret once. The app sends it as the cookie `hand_phone_<fleet id>` for 90 days, only from the iroh endpoint that paired, and only to that fleet's API and alert feed.
 4. **Revoke** a Companion on the Companion screen, or `POST /api/v1/phone/revoke`. The device's row goes, its cookie fails at once, and the endpoint's live connections are closed. A Companion can also end its own pairing with `POST /api/v1/session/revoke` ([Signing a Companion out](api.md#signing-a-companion-out)).
 
+A Companion answers decisions as the host does, with one exception: on a [secret card](vocabulary.md#secret-card) it cannot choose "Always for this secret", which the board answers with `403`. A Hand window paired to another host is a Companion here.
+
 The board records `board.paired` and `board.revoked` events (the detail is the Companion's number and name, never a code or a secret).
 
 Through the Companion's address the board also:

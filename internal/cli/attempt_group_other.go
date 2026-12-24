@@ -25,8 +25,8 @@ func markWorkerCommands(string, []state.Attempt) {}
 
 type sliceWatch struct{}
 
-func (*sliceWatch) reached(time.Time) bool { return false }
+func (*sliceWatch) reached(time.Time) string { return "" }
 
 func (w *watcher) countMemory(context.Context, []state.Attempt) {}
 
-func watchCommandMemory() func() bool { return func() bool { return false } }
+func watchCommandLimits() func() []string { return func() []string { return nil } }

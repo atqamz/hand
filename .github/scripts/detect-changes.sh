@@ -27,18 +27,29 @@ fi
 list=$(mktemp)
 trap 'rm -f "$list"' EXIT
 computed=0
+range=
 if [ -n "${BASE_REF:-}" ] && git rev-parse --verify --quiet "origin/$BASE_REF" >/dev/null; then
-  git diff -z --no-renames --name-only "origin/$BASE_REF...HEAD" >"$list" && computed=1
+  git diff -z --no-renames --name-only "origin/$BASE_REF...HEAD" >"$list" && computed=1 range="origin/$BASE_REF...HEAD"
 elif [ -n "${BEFORE:-}" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
   git diff -z --no-renames --name-only "$BEFORE" HEAD >"$list" && computed=1
 fi
 if [ "$computed" -eq 0 ] && git rev-parse --verify --quiet "origin/main" >/dev/null; then
-  git diff -z --no-renames --name-only "origin/main...HEAD" >"$list" && computed=1
+  git diff -z --no-renames --name-only "origin/main...HEAD" >"$list" && computed=1 range="origin/main...HEAD"
   [ -s "$list" ] || computed=0
 fi
 if [ "$computed" -eq 0 ]; then
   git ls-files -z >"$list"
+  range=
 fi
+changed() {
+  if [ -n "$range" ]; then
+    local lines
+    lines=$(git diff --no-ext-diff --no-renames --unified=0 --function-context "$range" -- "$1") || { echo darwin; return; }
+    printf '%s\n' "$lines" | sed -n '/^@@/,$p' | grep -v '^@@'
+  else
+    cat -- "$1"
+  fi
+}
 while IFS= read -r -d '' file; do
   case "$file" in
     android/*/HandThemeTokens.kt | android/*/Status.kt | android/*/BoardClient.kt | android/*/resources/api/message-sent.json) go=true ;;
@@ -85,11 +96,12 @@ while IFS= read -r -d '' file; do
       ;;
   esac
   case "$file" in
-    *_darwin.go | *_darwin_*.go) macos=true ;;
+    *_darwin.go | *_darwin_*.go | */bundle_e2e_test.go) macos=true ;;
     .github/workflows/check.yaml | .github/workflows/desktop.yaml | .github/workflows/iroh.yaml | .github/workflows/e2e-install.yaml | .github/workflows/e2e-harness.yaml | .github/scripts/detect-changes.sh) macos=true ;;
     install.sh | internal/launcher/* | internal/desktopasset/* | .github/desktop/* | .github/scripts/build-dist.sh | .github/scripts/build-desktop.sh | .github/e2e/install-*.sh | .github/e2e/versions.env) macos=true ;;
     *.go | *.rs | *.mjs | *.sh)
-      if { cat -- "$file"; git show "origin/${BASE_REF:-main}:$file"; } 2>/dev/null | grep -qE "[Dd]arwin|target_os *= *\"macos\""; then
+      if { cat -- "$file"; git show "origin/${BASE_REF:-main}:$file"; } 2>/dev/null | grep -qE '^//go:build (.*[^!a-z])?darwin' ||
+        changed "$file" 2>/dev/null | grep -qE "[Dd]arwin|target_os *= *\"macos\""; then
         macos=true
       fi
       ;;

@@ -154,15 +154,20 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 		a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Reader: true,
 			Argv: harness.ReaderArgv(bin, spec, harness.NewSessionID(), prompt)}, fleet.Worktrees(r.root, r.fleet.ID))
 		if err != nil {
-			return err
+			return startedNothing(err)
 		}
+		unlock, err := r.holdLaunch(a.ID)
+		if err != nil {
+			return r.failLaunch(ctx, st, a, err)
+		}
+		defer unlock()
 		running, err := a, copyInputs(r.scratchDir(a), r.readerDir(a), inputs)
 		if err == nil {
 			run := []string{exe, "--home", r.home, "attempt", "_read", "--root", r.root, "--version", version, "--limit", readerLimit.String(), state.AttemptRef(a.ID)}
 			running, err = openPane(ctx, st, c, a, r.readerDir(a), run, r.requester(), r.ownSocket(), func(err error) error { return err })
 		}
 		if err != nil {
-			err = failLaunch(ctx, st, a, err)
+			err = r.failLaunch(ctx, st, a, err)
 			if !errors.Is(err, errLaunchUnknown) {
 				_, warns := removeScratch(scanScratch([]string{r.scratchDir(a)}, 0, r.env.Now()))
 				for _, w := range warns {
@@ -233,7 +238,7 @@ func cmdAttemptReading(r *runner, args []string) error {
 	if err := enterWorkerGroup(ctx, r.environ(), r.fleet.ID, a.ID); err != nil {
 		fmt.Fprintln(r.env.Stderr, "warning: this reader has no systemd group of its own: "+err.Error())
 	} else if err := limitWorkers(ctx, r.environ()); err != nil {
-		fmt.Fprintln(r.env.Stderr, "warning: Hand could not set the memory limit of the workers: "+err.Error())
+		fmt.Fprintln(r.env.Stderr, "warning: Hand could not set "+err.Error())
 	}
 	fmt.Fprintln(r.env.Stdout, ref+" is reading; its report goes to Hand when claude ends")
 	answer := harness.RunReader(ctx, a.Argv, r.environ(), r.readerDir(a), *version, *limit)
