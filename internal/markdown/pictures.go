@@ -36,6 +36,20 @@ func docPath(p string) bool {
 	return true
 }
 
+func OpensFence(t string) string {
+	for _, c := range []string{"`", "~"} {
+		run := len(t) - len(strings.TrimLeft(t, c))
+		if run >= 3 && t[0] == c[0] && !(c == "`" && strings.Contains(t[run:], "`")) {
+			return strings.Repeat(c, run)
+		}
+	}
+	return ""
+}
+
+func ClosesFence(t, open string) bool {
+	return strings.HasPrefix(t, open) && strings.Trim(strings.TrimRight(t, " \t"), open[:1]) == ""
+}
+
 func Segments(text string) []Segment { return segments(text, false) }
 
 func Typed(text string) []Segment { return segments(text, true) }
@@ -44,7 +58,7 @@ func segments(text string, typed bool) []Segment {
 	var out []Segment
 	var words []string
 	var run []Picture
-	total, fenced := 0, false
+	total, fence := 0, ""
 	flushWords := func() {
 		for !typed && len(words) > 0 && strings.TrimSpace(words[0]) == "" {
 			words = words[1:]
@@ -65,10 +79,13 @@ func segments(text string, typed bool) []Segment {
 		}
 	}
 	for _, line := range strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fenced = !fenced
+		switch t := strings.TrimSpace(line); {
+		case fence == "":
+			fence = OpensFence(t)
+		case ClosesFence(t, fence):
+			fence = ""
 		}
-		if m := pictureLine.FindStringSubmatch(line); m != nil && !fenced {
+		if m := pictureLine.FindStringSubmatch(line); m != nil && fence == "" {
 			if p, ok := PictureLine(line); ok && total < MaxPictures {
 				total++
 				if len(run) == 0 {

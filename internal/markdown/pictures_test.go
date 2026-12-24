@@ -57,3 +57,36 @@ func TestPictureVectors(t *testing.T) {
 		}
 	}
 }
+
+func TestAPictureLineInAFenceStaysText(t *testing.T) {
+	const line = "![a](a.png)"
+	for name, row := range map[string]struct {
+		body string
+		want int
+	}{
+		"backticks":                      {"```\n" + line + "\n```", 0},
+		"tildes":                         {"~~~\n" + line + "\n~~~", 0},
+		"tildes with an info string":     {"~~~ md `x`\n" + line + "\n~~~", 0},
+		"after tildes close":             {"~~~\ncode\n~~~\n" + line, 1},
+		"backticks inside tildes":        {"~~~\n```\n" + line + "\n~~~", 0},
+		"a shorter run does not close":   {"````\n```\n" + line + "\n````", 0},
+		"an info string does not close":  {"```\n```go\n" + line + "\n```", 0},
+		"inline code does not open":      {"```a``` b\n" + line, 1},
+		"two characters do not open":     {"~~\n" + line, 1},
+		"a longer run closes":            {"```\n`````\n" + line, 1},
+		"an open fence holds to the end": {"~~~\n" + line, 0},
+		"an indented fence still counts": {"  ~~~\n" + line + "\n  ~~~", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, segments := range []func(string) []markdown.Segment{markdown.Segments, markdown.Typed} {
+				got := 0
+				for _, s := range segments(row.body) {
+					got += len(s.Pictures)
+				}
+				if got != row.want {
+					t.Errorf("%q drew %d pictures, want %d", row.body, got, row.want)
+				}
+			}
+		})
+	}
+}
