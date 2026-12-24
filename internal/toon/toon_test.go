@@ -83,6 +83,7 @@ func TestShellWordNamesAFolderLiterallyInPowerShell(t *testing.T) {
 		"C:\\fleets\\a`b":           "'C:\\fleets\\a`b'",
 		`C:\fleets\O'Brien $x`:      `'C:\fleets\O''Brien $x'`,
 		"C:\\fleets\\\u201cq\u201d": "'C:\\fleets\\\u201cq\u201d'",
+		"C:\\fleets\\q\u201e":       "'C:\\fleets\\q\u201e'",
 		"C:\\fleets\\$\u2019":       "'C:\\fleets\\$\u2019\u2019'",
 	} {
 		if got := shellWord("windows", in); got != want {
