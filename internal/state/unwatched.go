@@ -75,7 +75,7 @@ func (s *Store) UnwatchedSeeing(ctx context.Context, managed bool, busy map[int6
 	}
 	var seq int64
 	var since string
-	if err := s.db.QueryRowContext(ctx, `SELECT seq, at FROM event WHERE kind NOT IN ('supervisor.stalled', 'supervisor.delivered', 'supervisor.replied', 'supervisor.limited', 'supervisor.limit_cleared', 'supervisor.turned', 'supervisor.unheard', 'model.changed') ORDER BY seq DESC LIMIT 1`).Scan(&seq, &since); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT seq, at FROM event WHERE kind NOT IN ('supervisor.stalled', 'supervisor.delivered', 'supervisor.replied', 'supervisor.limited', 'supervisor.limit_cleared', 'supervisor.turned', 'supervisor.unheard', 'limit.lifted', 'model.changed') ORDER BY seq DESC LIMIT 1`).Scan(&seq, &since); err != nil {
 		return Unwatched{}, err
 	}
 	if u.Since, err = time.Parse(time.RFC3339Nano, since); err != nil {
