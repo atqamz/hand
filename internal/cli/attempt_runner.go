@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +24,10 @@ var (
 	orderPoll = 200 * time.Millisecond
 )
 
-func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prompt []byte) error {
+func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prompt []byte, account string) error {
+	if account != "" && (harness.AccountVar(spec.Harness) == "" || !state.ValidProjectName(account)) {
+		return usageError{"attempt start: --account takes the name of a claude or codex account"}
+	}
 	st, err := r.store()
 	if err != nil {
 		return err
@@ -82,12 +86,24 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 	if err != nil || origin == "" {
 		return fmt.Errorf("%w: project %s has no origin remote that a runner could check its checkout against", state.ErrInvalid, project.Name)
 	}
+	defaults, err := st.AccountDefaults(ctx)
+	if err != nil {
+		return err
+	}
+	var chosen accountChoice
+	chosen.name, chosen.source = pickAccount(defaults, project.Name, spec.Harness, account, state.Attempt{})
+	accounts, _ := harness.LoadAccounts(r.env.Getenv)
+	chosen.listed = slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == spec.Harness })
+	sent := chosen.name
+	if sent == state.DefaultAccount {
+		sent = ""
+	}
 	var order state.Order
 	a, err := st.AddAttempt(ctx, state.AttemptSpec{
-		TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Argv: []string{spec.Harness, brief}, RunnerID: rn.ID, Started: &order,
+		TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, Argv: []string{spec.Harness, brief}, RunnerID: rn.ID, Started: &order,
 		StartBody: func(a state.Attempt) (string, error) {
 			b, err := json.Marshal(runnerpkg.StartOrder{Attempt: a.ID, Task: taskID, Project: project.Name, Title: task.Title, Goal: task.Goal,
-				Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Origin: origin, Brief: brief})
+				Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Origin: origin, Brief: brief, Account: sent})
 			return string(b), err
 		},
 	}, fleet.Worktrees(r.root, r.fleet.ID))
@@ -95,6 +111,13 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 		return startedNothing(err)
 	}
 	fmt.Fprintf(r.env.Stdout, "attempt: %s\nrunner: %s\n", state.AttemptRef(a.ID), rn.Name)
+	if receipt := chosen.receipt(); receipt != "" {
+		var d toon.Doc
+		d.Field("account", receipt)
+		if err := r.print(&d); err != nil {
+			return err
+		}
+	}
 	return r.awaitOrder(ctx, st, rn, order)
 }
 

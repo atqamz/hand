@@ -87,6 +87,22 @@ func texts(es []Entry) []string {
 	return out
 }
 
+func TestTheFolderASessionPrefersIsReadFirst(t *testing.T) {
+	other, own := t.TempDir(), t.TempDir()
+	for home, text := range map[string]string{other: "from the default login", own: "from the account"} {
+		rollout(t, home, "rollout-2026-09-28T01-00-00-codex-1.jsonl", meta("codex-1")+userLine(text))
+	}
+	r := &Reader{Paths: Paths{Codex: other}}
+	r.Prefer("codex-1", own)
+	got, err := r.Read(context.Background(), "codex", "codex-1", "/fleets/demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"operator: from the account"}; !slices.Equal(texts(got), want) {
+		t.Fatalf("entries = %v, want %v", texts(got), want)
+	}
+}
+
 func TestCodexTranscriptIsCalm(t *testing.T) {
 	home := t.TempDir()
 	fixture, err := os.ReadFile(filepath.Join("testdata", "codex-calm.jsonl"))

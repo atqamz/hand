@@ -2,7 +2,9 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -176,5 +178,155 @@ func TestWatchDoesNotRecreateAHomeThatMovesDuringAWrite(t *testing.T) {
 				t.Fatalf("the watcher recreated the old home: %v", err)
 			}
 		})
+	}
+}
+
+func TestWatchEndsForAMovedHomeButNotForAnUnreadableBookmark(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	fx.awaitWorker()
+	fakeNotify(t, fx)
+	fx.watchExited = make(chan struct{})
+	var checks atomic.Int64
+	fx.rt.srv.Handle("terminal.backend.validate", func(p json.RawMessage) (any, error) {
+		checks.Add(1)
+		return fx.rt.validate(p)
+	})
+	stop := startWatch(t, fx, "--every", "20ms")
+	root := fx.h.vars["SECONDHAND_HOME"]
+	entries, err := os.ReadDir(filepath.Join(root, "index"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("index = %v, %v", entries, err)
+	}
+	path := filepath.Join(root, "index", entries[0].Name())
+	kept, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replace := func(b []byte) {
+		t.Helper()
+		next := filepath.Join(root, "bookmark.next")
+		if err := os.WriteFile(next, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, func() bool { return os.Rename(next, path) == nil })
+	}
+	passes := func() {
+		t.Helper()
+		want := checks.Load() + 3
+		eventually(t, func() bool { return checks.Load() >= want })
+	}
+	told := func() (n int) {
+		for _, a := range alertRows(t, fx) {
+			if a.Kind == "supervisor.blocked" && strings.Contains(a.Text, "home moved") {
+				n++
+			}
+		}
+		return n
+	}
+	for outage := 1; outage <= 2; outage++ {
+		replace(nil)
+		passes()
+		if n := told(); n != outage-1 {
+			t.Fatalf("outage %d: %d alerts before five minutes", outage, n)
+		}
+		fx.h.advance(6 * time.Minute)
+		eventually(t, func() bool { return told() == outage })
+		fx.h.advance(2 * time.Hour)
+		passes()
+		replace(kept)
+		passes()
+		if n := told(); n != outage {
+			t.Fatalf("outage %d: %d alerts", outage, n)
+		}
+	}
+	for i, c := range []struct {
+		name string
+		code int
+		fill func(dir string)
+	}{
+		{"an empty folder", 3, func(string) {}},
+		{"a damaged database", 2, func(dir string) {
+			if err := os.WriteFile(filepath.Join(dir, "hand.db"), []byte(strings.Repeat("damaged ", 1024)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a database of a newer schema", 2, func(dir string) { secretSQL(t, dir, "PRAGMA user_version = 100000") }},
+	} {
+		if i > 0 {
+			replace(kept)
+			fx.watchExited = make(chan struct{})
+			stop = startWatch(t, fx, "--every", "20ms")
+			passes()
+		}
+		other := t.TempDir()
+		c.fill(other)
+		replace([]byte(other + "\n"))
+		select {
+		case <-fx.watchExited:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("watch still runs for a home whose bookmark names %s", c.name)
+		}
+		if _, code := stop(); code != c.code || !strings.Contains(fx.watchStderr, "restart hand watch") {
+			t.Fatalf("%s: watch exit = %d, want %d, stderr:\n%s", c.name, code, c.code, fx.watchStderr)
+		}
+	}
+}
+
+func TestWatchGoesOnWhenItCannotLookAtItsDatabase(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder mode that stops a look inside: not on Windows, and not as root")
+	}
+	fx := newAttemptFixture(t)
+	fx.start()
+	fx.awaitWorker()
+	var checks atomic.Int64
+	fx.rt.srv.Handle("terminal.backend.validate", func(p json.RawMessage) (any, error) {
+		checks.Add(1)
+		return fx.rt.validate(p)
+	})
+	out := &syncBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	env := fx.h.env(out, io.Discard)
+	env.Context = ctx
+	done := make(chan int, 1)
+	go func() { done <- cli.Run([]string{"watch", "--every", "20ms"}, env) }()
+	stop := sync.OnceValue(func() int {
+		cancel()
+		return <-done
+	})
+	t.Cleanup(func() { stop() })
+	running := func(ok func() bool) {
+		t.Helper()
+		eventually(t, func() bool {
+			select {
+			case code := <-done:
+				done <- code
+				t.Fatalf("watch ended with exit %d:\n%s", code, out.String())
+			default:
+			}
+			return ok()
+		})
+	}
+	running(func() bool { return checks.Load() > 0 })
+	mode, err := os.Stat(fx.h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() {
+		if err := os.Chmod(fx.h.home, mode.Mode()); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := os.Chmod(fx.h.home, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(open)
+	running(func() bool { return strings.Contains(out.String(), "home check: stat ") })
+	open()
+	want := checks.Load() + 3
+	running(func() bool { return checks.Load() >= want })
+	if code := stop(); code != 0 {
+		t.Fatalf("watch exit = %d:\n%s", code, out.String())
 	}
 }

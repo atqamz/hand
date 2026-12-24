@@ -16,7 +16,10 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
-const AccountsFile = "accounts.json"
+const (
+	AccountsFile  = "accounts.json"
+	accountMarker = "HAND_ACCOUNT_FOLDER"
+)
 
 type Account struct{ Harness, Name, Folder string }
 
@@ -141,18 +144,34 @@ func NamedAccount(getenv func(string) string, name, value string) (Account, bool
 	return accounts[i], true
 }
 
+func accountSet(getenv func(string) string, name, value string) bool {
+	if sameVar(name, "ANTHROPIC_CONFIG_DIR") {
+		if filepath.Base(value) != "anthropic" {
+			return false
+		}
+		name, value = "CLAUDE_CONFIG_DIR", filepath.Dir(value)
+	}
+	if value == "" || !sameVar(name, "CLAUDE_CONFIG_DIR") && !sameVar(name, "CODEX_HOME") {
+		return false
+	}
+	if marker := getenv(accountMarker); marker != "" && SameFolder(marker, value) {
+		return true
+	}
+	_, named := NamedAccount(getenv, name, value)
+	return named
+}
+
 func DefaultEnv(getenv func(string) string, environ func() []string) (func(string) string, func() []string) {
 	return func(name string) string {
 			v := getenv(name)
-			if _, named := NamedAccount(getenv, name, v); named {
+			if accountSet(getenv, name, v) {
 				return ""
 			}
 			return v
 		}, func() []string {
 			return slices.DeleteFunc(slices.Clone(environ()), func(kv string) bool {
 				name, value, _ := strings.Cut(kv, "=")
-				_, named := NamedAccount(getenv, name, value)
-				return named
+				return accountSet(getenv, name, value)
 			})
 		}
 }
@@ -180,14 +199,26 @@ func AccountEnviron(environ []string, harness, folder string) []string {
 	if folder == "" {
 		return environ
 	}
-	drop := append([]string{accountVars[harness]}, accountKeys[harness]...)
+	drop := append([]string{accountVars[harness], accountMarker}, accountKeys[harness]...)
 	out := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.ContainsFunc(drop, func(d string) bool { return sameVar(name, d) })
 	})
-	out = append(out, accountVars[harness]+"="+folder)
+	out = append(out, accountVars[harness]+"="+folder, accountMarker+"="+folder)
 	if harness == "claude" {
 		out = append(out, "ANTHROPIC_CONFIG_DIR="+filepath.Join(folder, "anthropic"))
 	}
 	return out
+}
+
+func AccountFolder(getenv func(string) string, harness, name string) string {
+	if name == "" || name == state.DefaultAccount {
+		return ""
+	}
+	accounts, _ := LoadAccounts(getenv)
+	i := slices.IndexFunc(accounts, func(a Account) bool { return a.Harness == harness && a.Name == name })
+	if i < 0 {
+		return ""
+	}
+	return accounts[i].Folder
 }

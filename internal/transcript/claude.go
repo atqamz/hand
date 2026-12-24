@@ -24,7 +24,7 @@ var (
 )
 
 func (r *Reader) claude(s *session, id string) error {
-	return r.globbed(s, r.Paths.homes("claude", r.Paths.Claude, "projects"), id+".jsonl", s.claudeLine)
+	return r.globbed(s, r.homes(id, "claude", r.Paths.Claude, "projects"), id+".jsonl", s.claudeLine)
 }
 
 type listing struct {

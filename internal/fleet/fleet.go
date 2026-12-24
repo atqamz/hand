@@ -96,8 +96,10 @@ func Check(root, id, home string) error {
 		}
 		return err
 	}
-	if err := refuseCopy(target, id); err != nil {
+	if err := refuseCopy(target, id); errors.Is(err, state.ErrConflict) {
 		return err
+	} else if err != nil {
+		return fmt.Errorf("%w: the bookmark of fleet %s names %s, which cannot be checked: %w", state.ErrConflict, id, target, err)
 	}
 	return fmt.Errorf("%w: fleet %s moved here from %s; run `hand init` to adopt this place", state.ErrConflict, id, target)
 }

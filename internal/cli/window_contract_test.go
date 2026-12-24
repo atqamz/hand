@@ -101,6 +101,7 @@ func newHandWindow(t *testing.T) *handWindow {
 	})
 	w.app = desktop.New(func() (desktop.ReadModel, error) { return connect() })
 	w.app.DraftDir = t.TempDir()
+	t.Cleanup(w.app.FlushDrafts)
 	w.app.Now = func() time.Time { return time.Now().Add(w.read) }
 	w.app.Boot()
 	w.tt = ui.NewTester(w.app.View, 1280, 1400)

@@ -2,8 +2,6 @@
 
 An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads, copies or prints a login.
 
-Hand lists and checks accounts. No command starts a worker or a supervisor on one yet.
-
 ## Sign in
 
 Sign in with the harness, in a folder of its own.
@@ -38,9 +36,25 @@ On Windows, write each `\` twice:
 
 `hand account` lists each account as `ok`, `not signed in`, `no folder` or `unknown` (the status command could not be run or did not answer in time). `hand doctor` has one `signed in HARNESS (NAME)` row per account. Both run `claude auth status` or `codex login status` in the folder and use only the exit status. A wrong path is not created.
 
-A provider key wins over the login of a folder, so the check removes these variables: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`. For Claude it also sets `ANTHROPIC_CONFIG_DIR` to `anthropic` inside the account's folder, so that no profile outside it signs in.
+A provider key wins over the login of a folder, so the check and a start on an account remove these variables: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_PROFILE`, `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_USE_MANTLE`, `CLAUDE_CODE_USE_ANTHROPIC_AWS`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`. For Claude it also sets `ANTHROPIC_CONFIG_DIR` to `anthropic` inside the account's folder, so that no profile outside it signs in.
 
-A `CLAUDE_CONFIG_DIR` or `CODEX_HOME` that names a listed folder counts as not set in Hand, so that Luvus, the Board, the watcher or an update started from a session on one account does not take it as `default`. The command that `hand run` starts keeps it. If you set one of them in your shell and also list that folder, `default` means `~/.claude` or `~/.codex`, and `hand account` says so. After you list such a folder, restart a Luvus server that already runs: until then a supervisor still starts on that folder.
+## Use an account
+
+```sh
+hand account default claude work                  # the fleet's choice
+hand account default --project NAME claude work   # one project's
+hand attempt start --account work …               # one start
+```
+
+A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness, else on the project's choice, else on the fleet's, else on `default`. `--account default` picks the harness's own login. A supervisor stays on `default` for now. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
+
+A start that cannot use its account is refused, and never runs on another one: an unknown name, a missing folder, or a folder that is not signed in (`--anyway` starts that one). When the status cannot be read, it starts with a warning.
+
+With `--runner` the host sends the name. The runner looks it up in its own `accounts.json` and refuses one it cannot use.
+
+A usage limit belongs to one account: a limit on one does not stop a start on another. Hand never moves work to another account by itself.
+
+A `CLAUDE_CONFIG_DIR` or `CODEX_HOME` that names a listed folder, or the folder that Hand started a worker on, counts as not set in Hand, so that Luvus, the Board, the watcher or an update started from a session on one account does not take it as `default`. The command that `hand run` starts keeps it. If you set one of them in your shell and also list that folder, `default` means `~/.claude` or `~/.codex`, and `hand account` says so. After you list such a folder, restart a Luvus server that already runs: until then a supervisor still starts on that folder.
 
 When the file has a fault, a refused entry included, and one of these two variables is set, Hand cannot tell which login you mean. It then starts no Luvus server, Board, watcher, supervisor, worker or update, and names the file, the fault and the variable. Commands that only read and `hand report add` still work, and a watcher or Board that already runs goes on. A watcher or Board that systemd would start stays stopped: start it again after you fix the file.
 
@@ -59,11 +73,13 @@ Copy `settings.json` once and read it first: `apiKeyHelper` or a key under `env`
 
 ## Remove an account
 
-Sign out with `CLAUDE_CONFIG_DIR=~/.claude-work claude auth logout` or `CODEX_HOME=~/.codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it.
+Clear the choices that name it (`hand account default … --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.claude-work claude auth logout` or `CODEX_HOME=~/.codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it.
 
 ## What this does not protect
 
 - It does not separate company and personal work. All workers run as one OS user, so a worker on your personal account can read the company's folder, its login and its transcripts. Only [another OS user or another machine](safe-use.md#1-run-hand-as-its-own-os-user-or-in-a-vm) separates them.
+- A project's own `.claude/settings.json` can override the account, with a key helper or a provider switch. Hand does not read or change it.
+- `hand secret run` and MCP servers that name a secret pass neither `CLAUDE_CONFIG_DIR` nor `CODEX_HOME`, so a harness started through them uses the default login.
 - Hand trusts the name. It cannot tell which login `work` holds, or that two folders hold the same one.
 - A supervisor sees the tasks of every project in its fleet. If company text must not reach your personal account, give the company its own fleet.
 - Usage limits exist to be kept. Claude Code's [legal page](https://code.claude.com/docs/en/legal-and-compliance) lets you sign in to the unmodified program with your own subscription and says the plan limits assume ordinary, individual usage. It does not mention two accounts. Hand never moves work to another account to get past a limit.

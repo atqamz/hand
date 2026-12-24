@@ -145,14 +145,23 @@ func (c Client) CallID(ctx context.Context, method string, params, out any) (str
 		return id, err
 	}
 	defer conn.Close()
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
-	}
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
+	grace := cancelGrace
+	stop := context.AfterFunc(ctx, func() {
+		if until := time.Now().Add(grace); errors.Is(ctx.Err(), context.Canceled) && until.Before(deadline) {
+			_ = conn.SetDeadline(until)
+		}
+	})
+	defer stop()
 	if _, err := conn.Write(append(req, '\n')); err != nil {
 		return id, err
 	}
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
 	if err != nil && len(bytes.TrimSpace(line)) == 0 {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			err = ctx.Err()
+		}
 		return id, fmt.Errorf("luvus %s: no reply: %w", method, err)
 	}
 	var resp struct {
@@ -212,6 +221,7 @@ var (
 	pingWait     = 5 * time.Second
 	serverExitBy = 10 * time.Second
 	muteAfter    = DefaultTimeout
+	cancelGrace  = time.Second
 )
 
 func (c Client) ping(ctx context.Context, out any) error {

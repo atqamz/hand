@@ -1,0 +1,176 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/toon"
+)
+
+type accountChoice struct {
+	name, source, folder string
+	listed               bool
+}
+
+func (c accountChoice) receipt() string {
+	switch {
+	case c.name == "" || c.name == state.DefaultAccount && !c.listed:
+		return ""
+	case c.source == "":
+		return c.name
+	}
+	return c.name + " (" + c.source + ")"
+}
+
+func pickAccount(defaults state.AccountDefaults, project, harnessName, given string, prev state.Attempt) (string, string) {
+	switch {
+	case harness.AccountVar(harnessName) == "":
+		return "", ""
+	case given != "":
+		return given, "--account"
+	case prev.Harness == harnessName && prev.Account != "":
+		return prev.Account, "continued " + state.AttemptRef(prev.ID)
+	}
+	if name := defaults.Named(project, harnessName); name != "" {
+		return name, "project default"
+	}
+	if name := defaults.Named("", harnessName); name != "" {
+		return name, "fleet default"
+	}
+	return state.DefaultAccount, ""
+}
+
+func findAccount(getenv func(string) string, harnessName, name string) (harness.Account, error) {
+	accounts, err := harness.LoadAccounts(getenv)
+	if err != nil {
+		return harness.Account{}, errors.New(strings.TrimPrefix(err.Error(), state.ErrInvalid.Error()+": "))
+	}
+	known := []string{state.DefaultAccount}
+	for _, a := range accounts {
+		if a.Harness == harnessName {
+			if a.Name == name {
+				return a, nil
+			}
+			known = append(known, a.Name)
+		}
+	}
+	return harness.Account{}, fmt.Errorf("accounts.json has no %s account %q; known: %s", harnessName, name, strings.Join(known, ", "))
+}
+
+func (r *runner) accountReady(ctx context.Context, a harness.Account, anyway bool, orElse string) error {
+	label := state.AccountLabel(a.Harness, a.Name)
+	switch s := r.accountState(ctx, a); s.state {
+	case accountNoFolder:
+		return fmt.Errorf("%w: attempt start: %s has no folder; run `%s`", state.ErrConflict, label, signInCommand(runtime.GOOS, a, s.state))
+	case accountSignedOut:
+		if !anyway {
+			return fmt.Errorf("%w: attempt start: %s is not signed in; run `%s`%s", state.ErrConflict, label, signInCommand(runtime.GOOS, a, s.state), orElse)
+		}
+		r.warn(label + " is not signed in")
+	case accountUnknown:
+		r.warn("could not check the sign-in of " + label + ": " + s.why)
+	}
+	return nil
+}
+
+func (r *runner) chooseAccount(ctx context.Context, st *state.Store, project, harnessName, given string, prev state.Attempt, anyway bool) (accountChoice, error) {
+	if harness.AccountVar(harnessName) == "" {
+		if given != "" {
+			return accountChoice{}, usageError{"attempt start: --account is only for claude and codex, not " + harnessName}
+		}
+		return accountChoice{}, nil
+	}
+	defaults, err := st.AccountDefaults(ctx)
+	if err != nil {
+		return accountChoice{}, err
+	}
+	var c accountChoice
+	c.name, c.source = pickAccount(defaults, project, harnessName, given, prev)
+	if c.name == state.DefaultAccount {
+		accounts, _ := harness.LoadAccounts(r.env.Getenv)
+		c.listed = slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == harnessName })
+		return c, nil
+	}
+	a, err := findAccount(r.env.Getenv, harnessName, c.name)
+	if err != nil {
+		return c, fmt.Errorf("%w: attempt start: account %s (%s): %v", state.ErrInvalid, c.name, c.source, err)
+	}
+	c.folder, c.listed = a.Folder, true
+	return c, r.accountReady(ctx, a, anyway, ", or pass --anyway")
+}
+
+func cmdAccountDefault(r *runner, args []string) error {
+	fs := flags("account default")
+	project := fs.String("project", "", "set the default of this project instead of the fleet's")
+	clear := fs.Bool("clear", false, "remove the default, so the level below applies")
+	pos, err := parseArgs(fs, args)
+	if err != nil {
+		return err
+	}
+	show := len(pos) == 0 && !*clear && *project == ""
+	if !show && (*clear && len(pos) != 1 || !*clear && len(pos) != 2) {
+		return usageError{"account default: give HARNESS ACCOUNT, HARNESS --clear, or nothing"}
+	}
+	if !show && harness.AccountVar(pos[0]) == "" {
+		return usageError{"account default: HARNESS is claude or codex, not " + pos[0]}
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := r.ctx()
+	var d toon.Doc
+	if show {
+		defaults, err := st.AccountDefaults(ctx)
+		if err != nil {
+			return err
+		}
+		for _, h := range []string{"claude", "codex"} {
+			name, _ := pickAccount(defaults, "", h, "", state.Attempt{})
+			d.Field(h, name)
+		}
+		var rows [][]string
+		for _, c := range defaults {
+			if c.Project != "" {
+				rows = append(rows, []string{c.Project, c.Harness, c.Name})
+			}
+		}
+		d.Rows("projects", []string{"name", "harness", "account"}, rows)
+		return r.print(&d)
+	}
+	name := ""
+	if !*clear {
+		if name = pos[1]; name != state.DefaultAccount {
+			if _, err := findAccount(r.env.Getenv, pos[0], name); err != nil {
+				return fmt.Errorf("%w: account default: %v", state.ErrInvalid, err)
+			}
+		}
+	}
+	old, err := st.SetAccountDefault(ctx, *project, pos[0], name)
+	if err != nil {
+		return err
+	}
+	status := "set"
+	switch {
+	case old == name:
+		status = "unchanged"
+	case name == "":
+		status = "cleared"
+	}
+	d.Field("status", status)
+	if *project != "" {
+		d.Field("project", *project)
+	}
+	d.Field("harness", pos[0])
+	if name != "" {
+		d.Field("account", name)
+	}
+	return r.print(&d)
+}

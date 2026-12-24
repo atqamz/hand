@@ -79,7 +79,8 @@ func cmdAttemptStart(r *runner, args []string) error {
 	base := fs.String("base", "", "git ref the worktree starts from (default origin/main, fetched unless a fetch of it succeeded under a minute ago)")
 	cont := fs.String("continue", "", "ended, cleaned attempt whose branch the worktree checks out; an omitted --harness, --model or --effort comes from it (a flag, then it, then the harness default)")
 	mcpFile := fs.String("mcp", "", "claude and codex only: a set name (mcp/NAME.json in the fleet home), a path to an MCP config inside it, or none; claude starts with --strict-mcp-config, codex with the set's servers as -c overrides and every global server disabled")
-	anyway := fs.Bool("anyway", false, "start even when the harness is at a usage limit or available memory is below worker.min_free_mib")
+	account := fs.String("account", "", "claude and codex only: the account of accounts.json to start on, or default (without it: the continued attempt's, then `hand account default`)")
+	anyway := fs.Bool("anyway", false, "start even when the harness is at a usage limit, the account is not signed in, or available memory is below worker.min_free_mib")
 	onName := fs.String("runner", "", "start the worker on this paired runner instead of on this machine")
 	reader := fs.Bool("reader", false, "claude only: start a reader, which reads copies of the --input files, can do nothing else, and reports its answer as data")
 	var inputs fileList
@@ -103,6 +104,11 @@ func cmdAttemptStart(r *runner, args []string) error {
 	case !*reader && len(inputs) > 0:
 		return usageError{"attempt start: --input needs --reader"}
 	}
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if given["account"] && *account == "" {
+		return usageError{"attempt start: --account needs a name"}
+	}
 	if *onName != "" && (*base != "" || *cont != "" || *mcpFile != "" || *anyway) {
 		return usageError{"attempt start: --base, --continue, --mcp and --anyway do not apply with --runner"}
 	}
@@ -119,8 +125,6 @@ func cmdAttemptStart(r *runner, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", state.ErrInvalid, err)
 	}
-	given := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	var inherited, noRoute bool
 	if continues != 0 && (!given["harness"] || !given["model"] || !given["effort"]) {
 		prev, err := func() (state.Attempt, error) {
@@ -161,10 +165,10 @@ func cmdAttemptStart(r *runner, args []string) error {
 	spec := harness.Spec{Harness: *name, Model: *model, Effort: *effort}
 	r.starting = taskID
 	if *reader {
-		return startReader(r, taskID, spec, prompt, inputs, *anyway)
+		return startReader(r, taskID, spec, prompt, inputs, *account, *anyway)
 	}
 	if *onName != "" {
-		return startOnRunner(r, *onName, taskID, spec, prompt)
+		return startOnRunner(r, *onName, taskID, spec, prompt, *account)
 	}
 	bin, err := harnessBin(r, spec)
 	if err != nil {
@@ -258,7 +262,17 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := r.startGuards(ctx, st, spec.Harness, minFree, *anyway); err != nil {
+		var prev state.Attempt
+		if continues != 0 {
+			if prev, err = st.Attempt(ctx, continues); err != nil {
+				return err
+			}
+		}
+		chosen, err := r.chooseAccount(ctx, st, project.Name, spec.Harness, *account, prev, *anyway)
+		if err != nil {
+			return err
+		}
+		if err := r.startGuards(ctx, st, spec.Harness, chosen.name, project.Name, minFree, *anyway); err != nil {
 			return err
 		}
 		defaults, err := st.MCPDefaults(ctx)
@@ -283,10 +297,6 @@ func cmdAttemptStart(r *runner, args []string) error {
 		}
 		argvFor := func(worktree string) ([]string, error) { return harness.Argv(bin, spec, text, worktree, mcp) }
 		if continues != 0 {
-			prev, err := st.Attempt(ctx, continues)
-			if err != nil {
-				return err
-			}
 			if _, err := g.Git(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+prev.Branch); err != nil && !prev.Reader {
 				return fmt.Errorf("%w: branch %s of attempt %s no longer exists; start a fresh attempt with --base REF", state.ErrConflict, prev.Branch, state.AttemptRef(prev.ID))
 			}
@@ -311,7 +321,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 		}
 		r.warnLiveAttempts(ctx, st)
 		reached = true
-		running, err := r.launchWorker(ctx, st, c, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, ArgvFor: argvFor, Continues: continues}, g, start, exe, compact, noDisplay)
+		running, err := r.launchWorker(ctx, st, c, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, ArgvFor: argvFor, Continues: continues}, g, start, exe, chosen.folder, compact, noDisplay)
 		if err != nil {
 			return err
 		}
@@ -320,6 +330,9 @@ func cmdAttemptStart(r *runner, args []string) error {
 		d.Field("attempt", ref)
 		d.Field("task", state.TaskRef(running.TaskID))
 		d.Field("status", running.Status)
+		if receipt := chosen.receipt(); receipt != "" {
+			d.Field("account", receipt)
+		}
 		d.Field("worktree", running.Worktree)
 		d.Field("branch", running.Branch)
 		if running.Continues != 0 {
@@ -351,11 +364,11 @@ func cmdAttemptStart(r *runner, args []string) error {
 	return err
 }
 
-func (r *runner) startGuards(ctx context.Context, st *state.Store, name string, minFree int64, anyway bool) error {
+func (r *runner) startGuards(ctx context.Context, st *state.Store, name, account, project string, minFree int64, anyway bool) error {
 	if anyway {
 		return nil
 	}
-	if err := r.limitRefusal(ctx, st, name); err != nil {
+	if err := r.limitRefusal(ctx, st, name, account, project); err != nil {
 		return err
 	}
 	if minFree <= 0 {
@@ -378,7 +391,7 @@ func (r *runner) warnLiveAttempts(ctx context.Context, st *state.Store) {
 	}
 }
 
-func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Client, spec state.AttemptSpec, g gitcfg.Repo, start, exe string, compact int, noDisplay bool) (state.Attempt, error) {
+func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Client, spec state.AttemptSpec, g gitcfg.Repo, start, exe string, folder string, compact int, noDisplay bool) (state.Attempt, error) {
 	a, err := st.AddAttempt(ctx, spec, fleet.Worktrees(r.root, r.fleet.ID))
 	if err != nil {
 		return a, startedNothing(err)
@@ -394,6 +407,9 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 	}
 	if noDisplay {
 		wrapper = append(wrapper, "--no-display")
+	}
+	if folder != "" {
+		wrapper = append(wrapper, "--account-harness", spec.Harness, "--account-folder", folder)
 	}
 	if spec.Harness == "claude" {
 		wrapper = append(wrapper, "--claude-skip-bypass-warning")
@@ -450,22 +466,24 @@ type launched struct {
 	repos                                       []string
 }
 
-func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name string) error {
-	limit, ok, err := st.ActiveLimit(ctx, name)
+func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name, account, project string) error {
+	limit, ok, err := st.ActiveLimit(ctx, name, account)
 	if err != nil || !ok {
 		return err
 	}
-	limits, err := st.Limits(ctx)
+	defaults, err := st.AccountDefaults(ctx)
 	if err != nil {
 		return err
 	}
-	limited := map[string]bool{}
-	for _, l := range limits {
-		limited[l.Harness] = true
-	}
 	var free []string
 	for _, h := range state.Harnesses {
-		if limited[h] || (h == "commandcode" && runtime.GOOS == "windows") {
+		if h == name || (h == "commandcode" && runtime.GOOS == "windows") {
+			continue
+		}
+		plain, _ := pickAccount(defaults, project, h, "", state.Attempt{})
+		if _, limited, err := st.ActiveLimit(ctx, h, plain); err != nil {
+			return err
+		} else if limited {
 			continue
 		}
 		if _, err := harness.Find(h, harness.EnvOf(r.env.Getenv)); err == nil {
@@ -476,7 +494,10 @@ func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name string)
 	if len(free) > 0 {
 		alt = "installed without a limit: " + strings.Join(free, ", ")
 	}
-	return fmt.Errorf("%w: attempt start: %s is at its usage limit, %s; %s; pass --anyway to start on %s anyway", state.ErrInvalid, name, limitUntil(limit, r.env.Now()), alt, name)
+	if limit.Account != "" {
+		alt = "Hand does not move work to another account; " + alt
+	}
+	return fmt.Errorf("%w: attempt start: %s is at its usage limit, %s; %s; pass --anyway to start on %s anyway", state.ErrInvalid, limit.Label(), limitUntil(limit, r.env.Now()), alt, limit.Label())
 }
 
 func limitUntil(l state.Limit, now time.Time) string {

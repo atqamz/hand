@@ -69,6 +69,8 @@ type watcher struct {
 	unheard  unheardWake
 	pending  sync.WaitGroup
 	warned   atomic.Bool
+	unstored atomic.Int64
+	refused  said
 	snapped  string
 	pruned   string
 	reaped   atomic.Value
@@ -113,6 +115,8 @@ type watcher struct {
 	modelsSaid     map[string]string
 	sessionNote    atomic.Value
 	saying         sync.Mutex
+	alerting       sync.Mutex
+	bookmark       unreadBookmark
 
 	clickCtx  context.Context
 	clicks    atomic.Int32
@@ -200,6 +204,11 @@ func cmdWatch(r *runner, args []string) error {
 	if w.eventSeq, err = st.LastEventSeq(ctx); err != nil {
 		return err
 	}
+	w.pending.Add(1)
+	go func() {
+		defer w.pending.Done()
+		w.alertAlong(clickCtx)
+	}()
 	for ctx.Err() == nil {
 		err := w.session(ctx)
 		if errors.Is(err, luvus.ErrIncompatible) {
@@ -233,7 +242,7 @@ func (r *runner) writePID(path string) func() {
 }
 
 func (w *watcher) session(ctx context.Context) error {
-	if err := w.r.stillHome(); err != nil {
+	if err := w.stillHome(ctx); err != nil {
 		return err
 	}
 	sctx, cancel := context.WithCancel(ctx)
@@ -397,7 +406,7 @@ var eventHandled = func(string) {}
 func (w *watcher) handle(ctx context.Context, c luvus.Client, caps luvus.Capabilities, ev luvus.Event) error {
 	switch ev.Event {
 	case "pane.agent_status_changed":
-		if err := w.r.stillHome(); err != nil {
+		if err := w.stillHome(ctx); err != nil {
 			return err
 		}
 		return w.agentStatus(ctx, c, caps, ev.Data)
@@ -523,7 +532,7 @@ func (l *exitLog) codeOf(id string) (int, bool) {
 }
 
 func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capabilities) error {
-	if err := w.r.stillHome(); err != nil {
+	if err := w.stillHome(ctx); err != nil {
 		return err
 	}
 	w.r.exits.budget()
@@ -559,6 +568,8 @@ func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capa
 }
 
 func (w *watcher) alertEvents(ctx context.Context) error {
+	w.alerting.Lock()
+	defer w.alerting.Unlock()
 	for {
 		events, err := w.st.AlertEventsAfterCursor(ctx, wakeBatch)
 		if err != nil {
@@ -585,9 +596,11 @@ func (w *watcher) alertEvents(ctx context.Context) error {
 			}
 			inserted, err := w.st.RecordEventAlert(ctx, e.Seq, kind, ref, text, w.appURL(ctx, ref))
 			if err != nil {
-				w.say("alert feed: " + err.Error())
+				w.unstored.Add(1)
+				w.sayOnce(&w.refused, "alert feed: "+err.Error())
 				return nil
 			}
+			w.refused = said{}
 			if inserted {
 				w.say(text)
 				w.send(ctx, kind, ref, text)
@@ -729,7 +742,7 @@ func (w *watcher) agentStatus(ctx context.Context, c luvus.Client, caps luvus.Ca
 			if err := w.st.NoteSupervisorTurn(ctx, sup); err != nil {
 				return err
 			}
-			turn := paneTurn{state.SupervisorRef(sup.ID), sup.Harness, sup.PaneID, func() string { return sup.Session }}
+			turn := paneTurn{state.SupervisorRef(sup.ID), sup.Harness, sup.Account, sup.PaneID, func() string { return sup.Session }}
 			if err := w.liftLimit(ctx, c, turn, from); err != nil {
 				return err
 			}
@@ -980,7 +993,7 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		var end time.Time
 		var ended bool
 		if stands, known := harness.LimitStands(a.Harness, s.Text); ok && !refused && known {
-			if end, ended, err = w.st.EndedLimit(ctx, a.Harness); err != nil {
+			if end, ended, err = w.st.EndedLimit(ctx, a.Harness, a.Account); err != nil {
 				return err
 			}
 			ok = stands || !ended || w.r.refusedOneModel(ctx, a.Harness, w.attemptTurn(ctx, a).session(), line, end)

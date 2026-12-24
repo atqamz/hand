@@ -29,6 +29,7 @@ type Supervisor struct {
 	Harness string
 	Model   string
 	Effort  string
+	Account string
 	Argv    []string
 	Session string
 	Status  string
@@ -143,12 +144,12 @@ func SupervisorRef(id int64) string { return "s" + strconv.FormatInt(id, 10) }
 
 func inputRef(id int64) string { return "i" + strconv.FormatInt(id, 10) }
 
-const supervisorSelect = `SELECT id, harness, model, effort, argv, session, status, server_generation, terminal_id, pane_id, pid, start_marker, socket, wake_cursor, reason, created_at, ended_at, switch_model, switch_effort, resume_hold FROM supervisor`
+const supervisorSelect = `SELECT id, harness, model, effort, account, argv, session, status, server_generation, terminal_id, pane_id, pid, start_marker, socket, wake_cursor, reason, created_at, ended_at, switch_model, switch_effort, resume_hold FROM supervisor`
 
 func scanSupervisor(row scanner) (Supervisor, error) {
 	var s Supervisor
 	var argv string
-	err := row.Scan(&s.ID, &s.Harness, &s.Model, &s.Effort, &argv, &s.Session, &s.Status, &s.ServerGeneration, &s.TerminalID, &s.PaneID, &s.PID, &s.StartMarker, &s.Socket, &s.WakeCursor, &s.Reason, &s.CreatedAt, &s.EndedAt, &s.SwitchModel, &s.SwitchEffort, &s.ResumeHold)
+	err := row.Scan(&s.ID, &s.Harness, &s.Model, &s.Effort, &s.Account, &argv, &s.Session, &s.Status, &s.ServerGeneration, &s.TerminalID, &s.PaneID, &s.PID, &s.StartMarker, &s.Socket, &s.WakeCursor, &s.Reason, &s.CreatedAt, &s.EndedAt, &s.SwitchModel, &s.SwitchEffort, &s.ResumeHold)
 	if err != nil {
 		return s, err
 	}

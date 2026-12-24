@@ -124,6 +124,13 @@ func TestDoctorAddsRowsOnlyForListedAccounts(t *testing.T) {
 	if row := rows["signed in claude (typo)"]; row[0] != "warn" || !strings.Contains(row[1], "no folder") {
 		t.Fatalf("signed in claude (typo) = %q", row)
 	}
+	writeAccounts(t, fx.h, map[string]map[string]string{"claude": {"work": t.TempDir()}})
+	fx.h.ok("account", "default", "claude", "work")
+	writeAccounts(t, fx.h, map[string]map[string]string{"claude": {"other": t.TempDir()}})
+	out, _, _ = fx.h.run("doctor")
+	if row := checkRows(t, out)["accounts"]; row[0] != "warn" || !strings.Contains(out, "account default claude --clear") {
+		t.Fatalf("a default that names a removed account = %q in %q", row, out)
+	}
 }
 
 func TestAccountsFaultStopsEveryStart(t *testing.T) {

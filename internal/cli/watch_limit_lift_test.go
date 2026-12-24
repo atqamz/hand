@@ -78,7 +78,7 @@ func resume(t *testing.T, fx *attemptFixture, st *state.Store, pane string) {
 
 func limited(t *testing.T, st *state.Store) bool {
 	t.Helper()
-	_, ok, err := st.ActiveLimit(context.Background(), "claude")
+	_, ok, err := st.ActiveLimit(context.Background(), "claude", "")
 	if err != nil {
 		t.Fatal(err)
 	}

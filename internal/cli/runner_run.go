@@ -408,6 +408,10 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 	if err != nil {
 		return err
 	}
+	account, folder, err := r.runnerAccount(ctx, o.Harness, o.Account)
+	if err != nil {
+		return err
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -418,8 +422,8 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 	}
 	return r.withAttempts(func(ctx context.Context, st *state.Store, cl luvus.Client) error {
 		start, warning := defaultBase(ctx, g, r.env.Now)
-		a, err := r.launchWorker(ctx, st, cl, state.AttemptSpec{ID: o.Attempt, TaskID: o.Task, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort,
-			ArgvFor: func(worktree string) ([]string, error) { return harness.Argv(bin, spec, text, worktree, "") }}, g, start, exe, 0, false)
+		a, err := r.launchWorker(ctx, st, cl, state.AttemptSpec{ID: o.Attempt, TaskID: o.Task, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: account,
+			ArgvFor: func(worktree string) ([]string, error) { return harness.Argv(bin, spec, text, worktree, "") }}, g, start, exe, folder, 0, false)
 		if err != nil {
 			return err
 		}
@@ -439,6 +443,27 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 		r.fieldWarn(&d)
 		return r.print(&d)
 	})
+}
+
+func (r *runner) runnerAccount(ctx context.Context, harnessName, name string) (string, string, error) {
+	if name == "" {
+		if harness.AccountVar(harnessName) == "" {
+			return "", "", nil
+		}
+		return state.DefaultAccount, "", nil
+	}
+	label := state.AccountLabel(harnessName, name)
+	a, err := findAccount(r.env.Getenv, harnessName, name)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: attempt start: this runner's accounts.json cannot give %s; run `hand account` there", state.ErrInvalid, label)
+	}
+	switch r.accountState(ctx, a).state {
+	case accountNoFolder, accountSignedOut:
+		return "", "", fmt.Errorf("%w: attempt start: %s is not signed in on this runner; run `hand account` there", state.ErrConflict, label)
+	case accountUnknown:
+		r.warn("could not check the sign-in of " + label + " on this runner")
+	}
+	return a.Name, a.Folder, nil
 }
 
 func cmdRunnerRun(r *runner, args []string) error {
