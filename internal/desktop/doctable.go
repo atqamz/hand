@@ -211,7 +211,7 @@ func (a *App) docGrid(c *ui.Context, k kit.Colors, t *docTable) {
 		}
 	}
 	ui.Table(c, &t.state, cols, t.dataRows(), func(row, col int) {
-		ui.Text(c, t.cell(row+1, col)).FontSize(kit.Body.Size).TextColor(k.FG).SingleLine().Ellipsis("…").
+		a.plain(c, t.cell(row+1, col)).FontSize(kit.Body.Size).TextColor(k.FG).SingleLine().Ellipsis("…").
 			FontFeatures("tnum")
 	}).Grow(1).Bind(&t.focus).Label("Table of " + a.docName())
 	if a.viewerFocus {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/atqamz/hand/internal/desktop/kit"
 	"github.com/atqamz/hand/internal/gstreamer"
 )
 
@@ -27,6 +28,12 @@ const docCannot = " cannot be shown in this window."
 const notText = "This window cannot show this file."
 
 type docState struct {
+	linkSrc   string
+	linkFleet string
+	linkGen   int
+	linkCands []string
+	links     map[int][]kit.TextLink
+
 	path     string
 	page     int
 	from     int
