@@ -643,8 +643,8 @@ func (w *watcher) limitCleared(ctx context.Context, c luvus.Client) bool {
 	if err != nil || !ok {
 		return err == nil
 	}
-	line, err := w.r.supervisorLimit(ctx, w.st, c, sup)
-	return err == nil && line == ""
+	line, served, err := w.r.supervisorLimit(ctx, w.st, c, sup)
+	return err == nil && (line == "" || served)
 }
 
 func (w *watcher) autoresume(ctx context.Context, c luvus.Client, caps luvus.Capabilities) {

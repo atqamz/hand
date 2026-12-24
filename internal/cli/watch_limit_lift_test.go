@@ -419,8 +419,78 @@ func TestWatchStoresALimitOfOneModelThatAnotherModelAnswered(t *testing.T) {
 			if got := limited(t, st); got != tc.stored {
 				t.Fatalf("limit stored = %v, want %v", got, tc.stored)
 			}
+			if tc.supervisor {
+				eventually(t, func() bool { return len(fx.rt.prompts()) > sent })
+			}
 		})
 	}
+}
+
+func TestWatchKeepsTheWakesOfASupervisorThatAnotherModelServes(t *testing.T) {
+	fx, _ := stallFleet(t, `,"stall":"off"`)
+	fx.h.vars["CLAUDE_CONFIG_DIR"] = t.TempDir()
+	fakeNotify(t, fx)
+	fx.start()
+	st := openStore(t, fx.h)
+	sup, ok, err := st.LiveSupervisor(context.Background())
+	if err != nil || !ok {
+		t.Fatalf("supervisor: %v, %v", ok, err)
+	}
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "done", cleanScreen })
+	stop := startWatch(t, fx, "--every", "30ms")
+	defer stop()
+	eventually(t, func() bool { return len(turnEvents(t, fx)) == 1 })
+	reported := func() bool {
+		return slices.ContainsFunc(fx.rt.prompts(), func(p string) bool { return strings.Contains(p, "\nattempt.reported a1") })
+	}
+	fx.h.advance(time.Minute)
+	refuseClaude(t, fx, sup.Session, opusLimit)
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen = "  ⎿  " + opusLimit + "\n\n● Running a command\n\n> " })
+	fx.h.ok("report", "add", "--attempt", "a1", "--status", "done", "--text", "Fixed login")
+	eventually(t, func() bool { return supervisorLimitedRows(t, fx) == 1 })
+	if reported() {
+		t.Fatal("a wake was typed to a refused supervisor that no model has answered")
+	}
+	fx.h.advance(time.Minute)
+	answerClaude(t, fx, sup.Session, "claude-sonnet-5-5")
+	eventually(t, reported)
+	fx.h.advance(time.Minute)
+	again := "You've hit your Opus limit · resets 7:10am (Asia/Jakarta)"
+	refuseClaude(t, fx, sup.Session, again)
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen = "● Carried on\n  ⎿  " + again + "\n\n> " })
+	eventually(t, func() bool { return supervisorLimitedRows(t, fx) == 2 })
+	stop()
+	fx.h.advance(time.Minute)
+	answerClaude(t, fx, sup.Session, "claude-sonnet-5-5")
+	fx.rt.set(func(rt *fakeRuntime) {
+		rt.screen = "  ⎿  " + again + "\n\n● Carried on\n\n> "
+		rt.promptFail, rt.promptFails = "content_revision_conflict", 1
+	})
+	if out := fx.h.ok("supervisor", "send", "--text", "hello"); !strings.Contains(out, "delivered: no") || strings.Contains(out, "supervisor limited") {
+		t.Fatalf("send to a supervisor that another model serves: %s", out)
+	}
+}
+
+func TestWatchTypesTheWakesAfterARefusalWhoseResetTimeHasPassed(t *testing.T) {
+	fx, _ := stallFleet(t, `,"stall":"off"`)
+	fx.h.vars["CLAUDE_CONFIG_DIR"] = t.TempDir()
+	fx.start()
+	st := openStore(t, fx.h)
+	sup, ok, err := st.LiveSupervisor(context.Background())
+	if err != nil || !ok {
+		t.Fatalf("supervisor: %v, %v", ok, err)
+	}
+	past := "You've hit your session limit · resets Sep 1, 2026, 5pm (Asia/Jakarta)"
+	fx.rt.set(func(rt *fakeRuntime) { rt.status, rt.screen = "done", cleanScreen })
+	stop := startWatch(t, fx, "--every", "30ms")
+	defer stop()
+	eventually(t, func() bool { return len(turnEvents(t, fx)) == 1 })
+	refuseClaude(t, fx, sup.Session, past)
+	fx.rt.set(func(rt *fakeRuntime) { rt.screen = "  ⎿  " + past + "\n\n> " })
+	fx.h.ok("report", "add", "--attempt", "a1", "--status", "done", "--text", "Fixed login")
+	eventually(t, func() bool {
+		return slices.ContainsFunc(fx.rt.prompts(), func(p string) bool { return strings.Contains(p, "\nattempt.reported a1") })
+	})
 }
 
 func TestWatchHoldsTheSupervisorRefusedAgainWithTheSameLineAfterAnEarlyEnd(t *testing.T) {
