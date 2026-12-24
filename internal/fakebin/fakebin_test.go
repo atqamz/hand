@@ -91,7 +91,7 @@ func TestFakebinCannotBeStartedOnceItsTestIsOver(t *testing.T) {
 	}
 }
 
-func TestFakebinInstallKeepsAProgramThatRuns(t *testing.T) {
+func TestFakebinInstallKeepsAnInstalledProgram(t *testing.T) {
 	dir := t.TempDir()
 	path := fakebin.Install(t, dir, "fake", "echo", map[string]string{"word": "old"})
 	if err := os.Chmod(dir, 0o555); err != nil {
