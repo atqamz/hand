@@ -27,7 +27,7 @@ const (
 )
 
 func (w *watcher) preempt(ctx context.Context, c luvus.Client, caps luvus.Capabilities) {
-	inputs, err := w.st.DeliveredSupervisorInputs(ctx, answerLookback)
+	inputs, err := w.st.WatchedSupervisorInputs(ctx, answerLookback)
 	if err != nil {
 		return
 	}
