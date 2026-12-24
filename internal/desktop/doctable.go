@@ -129,6 +129,7 @@ func (t *docTable) value(row, col int) string {
 func (a *App) copyCells(c *ui.Context, cells ...string) {
 	a.doc.clip, a.doc.clipReady = strings.Join(cells, "\t"), true
 	a.flushClip(c)
+	a.copiedKey = ""
 }
 
 func (t *docTable) sizeColumns(c *ui.Context) {

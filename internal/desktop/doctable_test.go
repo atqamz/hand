@@ -368,6 +368,7 @@ func TestATableCopiesItsFileACellAndARow(t *testing.T) {
 			if got := tt.Clipboard(); got != want {
 				t.Errorf("%s left %q, want %q", item, got, want)
 			}
+			mustText(t, tt, "Copy the table")
 		}
 	})
 }
