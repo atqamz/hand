@@ -304,7 +304,7 @@ func (b *Board) apiRunnerPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if got := *in["version"]; got != b.build() {
-		b.apiVersionMismatch(w, got, "run `hand update` on the older of the two, then run `hand runner join` again")
+		b.apiVersionMismatch(w, got, "run `hand update` on the older of the two, then run `hand runner join` again; an updated host needs a new `hand runner link` first")
 		return
 	}
 	ctx := r.Context()
