@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -18,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/board"
+	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -41,11 +45,28 @@ func secretProbeMain(args []string) int {
 			fmt.Println("url", url.QueryEscape(v))
 		}
 	}
+	if path := p["cat"]; path != "" {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return 1
+		}
+		fmt.Println("read", string(b))
+	}
+	if path := p["spawn"]; path != "" {
+		child := exec.Command(path)
+		child.Stdout = os.Stdout
+		if err := child.Start(); err != nil {
+			return 1
+		}
+	}
 	if ready := p["ready"]; ready != "" {
 		if err := os.WriteFile(ready, nil, 0o644); err != nil {
 			return 1
 		}
 		for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline) && !fileExists(ready+".go"); time.Sleep(10 * time.Millisecond) {
+		}
+		if err := os.WriteFile(ready+".done", nil, 0o644); err != nil {
+			return 1
 		}
 	}
 	code, _ := strconv.Atoi(p["exit"])
@@ -187,6 +208,11 @@ func TestSecretRunByName(t *testing.T) {
 	}
 	if out := h.ok("secret", "list"); !strings.Contains(out, "set,always,\"2026-") {
 		t.Fatalf("list has no last use: %s", safe(out))
+	}
+
+	secretSQL(t, h.home, `UPDATE fleet SET id = 'another-fleet'`)
+	if out := h.ok("secret", "list"); !strings.Contains(out, "staging-api,\"\",unreadable,always") {
+		t.Fatalf("a value copied to another fleet: %s", safe(out))
 	}
 
 	if _, errOut, code := operator(h, "secret", "remove", "staging-api"); code != 0 {
@@ -417,7 +443,7 @@ func TestSecretUseIsWrittenBeforeTheProgramStartsAndNeverRunsTwice(t *testing.T)
 
 	secretSQL(t, h.home, `UPDATE secret_use SET state = 'running', reason = '', exit_code = NULL, ended_at = ''`)
 	out, _, code := h.run("secret", "run", "u1")
-	if code != 1 || !strings.Contains(out, "state: unknown\nreason: lost\n") || runsSeen(t, seen) != 1 {
+	if code != 1 || !strings.Contains(out, "state: unknown\nreason: lost\n") || !strings.Contains(out, "may still be running") || runsSeen(t, seen) != 1 {
 		t.Fatalf("a run whose Hand died: exit %d, %d runs, %s", code, runsSeen(t, seen), safe(out))
 	}
 	if events := secretEvents(t, h); !slices.Contains(events, "secret.started u1 staging-api") || !slices.Contains(events, "secret.lost u1") {
@@ -439,6 +465,29 @@ func secretEvents(t *testing.T, h *harness) []string {
 	var out []string
 	for _, e := range events {
 		out = append(out, e.Kind+" "+e.Detail)
+	}
+	return out
+}
+
+func secretAPI(t *testing.T, h *harness, paths ...string) []string {
+	t.Helper()
+	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const token = "made-up-board-token"
+	api := board.New(st, token, board.Options{Controls: true})
+	var out []string
+	for _, path := range paths {
+		req := httptest.NewRequest("GET", "/api/v1/"+path, nil)
+		req.AddCookie(&http.Cookie{Name: "hand_board", Value: token})
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, rec.Code)
+		}
+		out = append(out, rec.Body.String())
 	}
 	return out
 }
@@ -515,6 +564,9 @@ func TestSecretValueStaysOutOfEverything(t *testing.T) {
 	agent(0, "secret", "run", "--env", "A=one", "--env", "B=two", "--reason", "smoke test", "--", show)
 	run(4, "A=one", fail)
 	run(1, "A=one", broken)
+	if out := answers[len(answers)-2]; !strings.Contains(out, "reason: not-started") || !strings.Contains(out, "`#!`") {
+		t.Fatalf("a file that cannot start: %s", safe(out))
+	}
 	run(3, "A=one", show, madeUp)
 	run(3, "A=one", show, "second-line-Vb8t3 and first-line-Qm4x9\nsecond-line-Vb8t3")
 	run(3, "A=one", madeUp)
@@ -576,6 +628,20 @@ func TestSecretValueStaysOutOfEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	human(0, "secret", "allow", "one", "ask")
+	run(3, "A=one", show, "a card")
+	use, card := field(answers[len(answers)-2], "use"), field(answers[len(answers)-2], "decision")
+	agent(3, "secret", "ask", "missing-api", "--reason", "smoke test", "--where", "the dashboard")
+	agent(3, "secret", "ask", "leaked-api", "--reason", "smoke test", "--where", "it is "+madeUp)
+	agent(3, "secret", "check", "--env", "A=one", "--", show, madeUp)
+	agent(0, "secret", "check", "--env", "A=one", "--", show)
+	agent(3, "decision", "answer", card, "1")
+	human(0, "decision", "answer", card, "1")
+	agent(0, "secret", "run", use)
+	agent(0, "decision", "show", card)
+	agent(0, "decision", "list")
+	answers = append(answers, secretAPI(t, h, "decision/"+card, "task/t1", "timeline", "status")...)
+
 	h.cwd = ""
 	out := filepath.Join(work, "export")
 	agent(0, "fleet", "export", "--out", out, "--with-files")
@@ -617,6 +683,28 @@ func TestSecretValueStaysOutOfEverything(t *testing.T) {
 	}
 }
 
+func TestSecretRunEndsWhenAChildHoldsTheOutput(t *testing.T) {
+	prior := *cli.SecretWaitDelay
+	*cli.SecretWaitDelay = 100 * time.Millisecond
+	t.Cleanup(func() { *cli.SecretWaitDelay = prior })
+	h := initWithProject(t)
+	probes := t.TempDir()
+	ready := filepath.Join(t.TempDir(), "ready")
+	fakebin.Install(t, probes, "holder", "secretprobe", map[string]string{"ready": ready})
+	_, _ = secretProbe(h, map[string]string{"spawn": exe(probes, "holder")})
+	secretAdd(h, "staging-api", madeUp)
+	secretAllow(h, "staging-api", "always")
+	out, errOut, code := secretRun(h, "A=staging-api", "probe")
+	stillHeld := !fileExists(ready + ".done")
+	if err := os.WriteFile(ready+".go", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return fileExists(ready + ".done") })
+	if code != 0 || !stillHeld {
+		t.Fatalf("a child that holds the output: exit %d, returned before the child ended = %t, %s %s", code, stillHeld, safe(out), safe(errOut))
+	}
+}
+
 func TestSecretOutputGoesWithItsTask(t *testing.T) {
 	t.Parallel()
 	fx := newAttemptFixture(t)
@@ -624,7 +712,14 @@ func TestSecretOutputGoesWithItsTask(t *testing.T) {
 	h := fx.h
 	probes := t.TempDir()
 	probe := filepath.Join(probes, "probe")
-	fakebin.Install(t, probes, "probe", "secretprobe", map[string]string{"show": "A"})
+	notGiven := filepath.Join(t.TempDir(), "not-given")
+	if err := os.WriteFile(notGiven, []byte(madeUpLines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fakebin.Install(t, probes, "probe", "secretprobe", map[string]string{"show": "A", "cat": notGiven})
+	ready, wait := filepath.Join(t.TempDir(), "ready"), filepath.Join(probes, "wait")
+	fakebin.Install(t, probes, "wait", "secretprobe", map[string]string{"show": "A", "ready": ready})
+	secretAdd(h, "not-given", madeUpLines)
 	secretAdd(h, "staging-api", madeUp)
 	secretAllow(h, "staging-api", "always")
 	h.cwd = h.worktree("t1-a1")
@@ -635,11 +730,31 @@ func TestSecretOutputGoesWithItsTask(t *testing.T) {
 	if history := h.ok("secret", "history"); !strings.Contains(history, ",a1,t1,") {
 		t.Fatalf("history names no worker: %s", safe(history))
 	}
-	if out, errOut, code := operator(h, "secret", "output", "u1"); code != 0 || !strings.Contains(out, "raw [redacted:secret]") || holdsSecret(out+errOut) {
+	if out, errOut, code := operator(h, "secret", "output", "u1"); code != 0 || !strings.Contains(out, "raw [redacted:secret]") || !strings.Contains(out, "read [redacted:secret]") || holdsSecret(out+errOut) {
 		t.Fatalf("output: exit %d, %s %s", code, safe(out), safe(errOut))
 	}
+	h.cwd = ""
 	h.ok("attempt", "stop", "a1")
-	h.ok("task", "abandon", "t1")
+	h.cwd = h.worktree("t1-a1")
+	done := make(chan int)
+	go func() {
+		_, _, code := secretRun(h, "A=staging-api", wait)
+		done <- code
+	}()
+	eventually(t, func() bool { return fileExists(ready) })
+	supervisor := *h
+	supervisor.cwd = ""
+	supervisor.ok("task", "abandon", "t1")
+	if err := os.WriteFile(ready+".go", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-done; code != 0 {
+		t.Fatalf("a run while its task closed: exit %d", code)
+	}
+	h.cwd = ""
+	if out, errOut, code := operator(h, "secret", "output", "u2"); code != 3 || !strings.Contains(errOut, "no output is kept for u2") {
+		t.Fatalf("a task closed during the run: exit %d, %s %s", code, safe(out), safe(errOut))
+	}
 	out, errOut, code := operator(h, "secret", "output", "u1")
 	if code != 3 || !strings.Contains(errOut, "no output is kept for u1") {
 		t.Fatalf("after the task closed: exit %d, %s %s", code, safe(out), safe(errOut))

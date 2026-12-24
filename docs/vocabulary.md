@@ -441,6 +441,8 @@ A line of a decision, report or reply that is only `![caption](PATH)`, with `PAT
 | `answered` | the operator answered on the board or with `hand decision answer dN "ANSWER"` |
 | `withdrawn` | the supervisor withdrew it with `hand decision withdraw dN`, or its task became `done`, `abandoned` or `inbox` (parked) |
 
+A [secret card](#secret-card) is a decision that only the operator answers. `hand decision withdraw` refuses it, and parking its task keeps it open.
+
 ### Merge approval
 
 A decision asked with `hand decision ask --pr URL --approve-option N tN`, where `URL` is a GitHub pull request (`https://HOST/OWNER/REPO/pull/N`, read through `gh`) or a GitLab merge request (`https://HOST/GROUP/PROJECT/-/merge_requests/N`, read through `glab`) and `N` is a numbered option of the question. It is schema 34: the decision stores the URL, the head commit, the state of the required checks (`green`, `red`, `running`, or `none` when the provider reports none; with no required checks it reads all of them) and the approving option, read when the question is asked; the ask is refused, with exit 2 and nothing stored, when the option is missing from the question, the address is not one of those forms, the request is not open or the provider cannot be read. Clients show the short commit and "checks green", "checks red" or "checks running" with the decision.
@@ -752,8 +754,8 @@ A value an agent uses by its name and is not shown: a token or a password that a
 
 | Permission | What a request for it gets |
 |---|---|
-| `ask` | refused with `needs-answer`: Hand cannot ask the operator yet. A new secret is at `ask`. |
-| `always` | the program runs, for any caller and any command. |
+| `ask` | a worker's run makes a [secret card](#secret-card) and answers `waiting`; anywhere else it is refused with `needs-answer`. A new secret is at `ask`. |
+| `always` | the program runs, for any caller and any command, with no card. |
 | `never` | refused with `never`. |
 
 `add`, `allow`, `remove` and `output` need a terminal, so an agent's ordinary shell cannot do them. A terminal is not proof of a person: see [Safe use](safe-use.md#secrets).
@@ -764,27 +766,57 @@ The daily backup, the backup of `hand update` and a fleet move copy the encrypte
 
 ### Secret use
 
-One request to run a program with secrets, `uN`, made by `hand secret run`. It records who asked (`aN` for a worker, else `supervisor`, `operator` or `agent`), the secrets, the command, the reason, the answer, the start, the end and the exit code. `hand secret history` prints them, and each step records an event that the task's timeline shows: `secret.started`, `secret.finished`, `secret.refused`, `secret.cancelled`, `secret.lost` and `secret.output_removed`. No event holds a value.
+One request for secrets, `uN`: a program to run, made by `hand secret run`, or a missing value, asked for by a worker with `hand secret ask`. It records who asked (`aN` for a worker, else `supervisor`, `operator` or `agent`), the secrets, the command, the reason, the answer, the start, the end and the exit code. `hand secret history` prints them, and each step records an event that the task's timeline shows: `secret.waiting`, `secret.answered`, `secret.started`, `secret.finished`, `secret.refused`, `secret.changed`, `secret.cancelled`, `secret.lost` and `secret.output_removed`. No event holds a value.
 
-The start is written before the program starts, and if it cannot be written nothing runs. A use runs at most once.
+The start is written before the program starts, and if it cannot be written nothing runs. A use runs at most once, and another `hand secret run uN` meanwhile says that it already runs. A run with several secrets needs each of them at `always`, or one card for those at `ask`. `hand secret check` makes the checks of `run` and answers `run`, `ask` or `refused`; it asks nothing, starts nothing and records nothing.
 
 | State | Reasons |
 |---|---|
+| `waiting` | `needs-answer` while the card is open; none once the operator has answered and the command has not started |
 | `running` | none |
-| `finished` | `exit`, `signal`, `not-started` |
-| `refused` | `needs-answer`, `never`, `unknown-name`, `no-value`, `variable`, `program`, `shell-text`, `literal-secret`, `too-long`, `on-runner` |
+| `finished` | `exit`, `signal`, `not-started`; none for a missing value that was added |
+| `refused` | `needs-answer`, `never`, `unknown-name`, `no-value`, `variable`, `program`, `shell-text`, `literal-secret`, `too-long`, `on-runner`, `not-now` |
+| `changed` | `program`, `file`, `folder`, `secret` |
 | `cancelled` | `task-closed` |
-| `unknown` | `lost`: the `hand` that ran it stopped, so the result is not known and it does not run again |
+| `unknown` | `lost`: the `hand` that ran it stopped, so the result is not known and it does not run again. The program may still be running |
 
 - `no-value`: the secret has no value, or this key cannot open it.
 - `variable`: a variable that programs read on their own, such as `PATH`, `HOME`, `LD_PRELOAD`, `NODE_OPTIONS` or any `LD_`, `DYLD_`, `LC_`, `GIT_CONFIG` or `HAND_` name.
-- `program`: no program file by that name in the folder or on `PATH`; a Windows batch file is not started.
+- `program`: no program file by that name in the folder or on `PATH`; a Windows batch file is not started. Folders on `PATH` that are not absolute, the empty entry for the current folder included, are left out of the search path: Hand does not search them, and the program's `PATH` does not hold them.
 - `shell-text`: `cmd`, `env` in front of the program, a shell whose first argument is not a script file (so `-c` and every other shell option), or PowerShell without `-File`, before which only `-NoProfile`, `-NoLogo`, `-NonInteractive` and `-ExecutionPolicy` may stand. Put options such as `set -e` in the script.
-- `literal-secret`: the command, the reason or a name holds a stored value or what looks like a secret. The history keeps `[redacted]` in its place.
-- `too-long`: a command of more than 2000 characters.
+- `literal-secret`: the command, the reason or a name holds a stored value or what looks like a secret, or the folder, the search path or the path of a compared file holds a stored value. A stored value shorter than 8 bytes is noticed only when it is a whole argument, reason or name, not inside a longer one. The history keeps `[redacted]` in its place.
+- `too-long`: a command of more than 2000 characters, or one whose card would not fit a decision.
 - `on-runner`: secrets stay on the host.
+- `not-now`: the operator answered so, or with a note only.
+- `changed`: what the operator saw is not what would run. `program` is the program file or its `#!` interpreter, `file` a file that an argument names, `folder` the folder, and `secret` a value that changed or an `always` that was taken back. Nothing ran; the full command asks again.
 
-The program gets a short environment (`PATH`, the home and user variables, language, time zone, temporary folder and terminal type; on Windows also the system and profile folders) and the named variables. Its standard input is empty. Its output goes to no agent: Hand replaces the values in it, also in base64 and URL form, then what else looks like a secret, keeps the last 64 KiB encrypted for a run of a task, and drops it when the task is `done` or `abandoned`.
+The program gets a short environment (`PATH`, the home and user variables, language, time zone, temporary folder and terminal type; on Windows also the system and profile folders) and the named variables. The home, temporary folder, language and terminal type come from the command that starts the use, and are not compared. Its standard input is empty. Its output goes to no agent: Hand replaces the values in it, also in base64 and URL form, then what else looks like a secret, keeps the last 64 KiB encrypted for a run of a task, and drops it when the task is `done` or `abandoned`.
+
+### Secret card
+
+A [decision](#decision) that Hand makes from a stored command, or from a missing name, and links to that use. A decision with the same words that a supervisor or a worker asked is not one, and gives nothing. It shows the secrets and their variables, the program and its arguments, the folder, the files that were checked, the worker's reason in quotes and the use. Every field shows line breaks, characters that do not print or that change the reading direction, and letters of right-to-left scripts, as codes such as `⟨U+200B⟩`.
+
+So that nothing runs off the side of a phone, Hand breaks each field to 42 characters. A further line of a field starts with `»`. A line that ends with `⟨+⟩` goes on without a space; any other goes on after one space.
+
+| Choice | What it does |
+|---|---|
+| `1. Only this time` | the stored command runs once |
+| `2. For this task` | the same command runs again without asking until the task closes |
+| `3. Always for this secret` | sets the secret to `always`; only on the host |
+| `4. Not now` | nothing runs |
+| `5. Never for this secret` | sets the secret to `never` |
+
+An answer that is only a note is "Not now". A card with several secrets at `ask` offers 1, 2 and 4: `hand secret allow` sets each one. The card of a missing value offers only "Not now"; `hand secret add NAME` answers it, and the agent hears only that the name now works.
+
+It is answered with `hand decision answer` in a terminal, in the Hand window or on a paired device. A phone, and a window paired to another host, cannot choose "Always for this secret": the Board refuses it. After the answer `hand secret run uN`, from a worker of the same task, starts the stored command in the stored folder.
+
+**The same command** is the same task, secrets and variables, arguments, folder, search path and value of each secret, and the same content of the program, of its `#!` interpreter and of every file that an argument names as a path alone, as `@FILE` or as `--option=FILE`. A file named in another form, such as `file=@FILE` or `-fFILE`, is not listed and not compared. Asking it again returns the same use and no second card. Hand compares all of it again directly before the start. A program that the user cannot write is compared by its path alone, except on Windows. An argument that names a folder, a device or another thing that is not a plain file is listed and not checked, and a file that the program opens by itself is not checked at all.
+
+A `#!` line names its interpreter by a path, or as `env NAME`, `env -S NAME …`, `env -SNAME …` or `env --split-string=NAME …`, with NAME on the search path. Hand makes no card for any other `env` line, for a NAME it cannot find, or for an interpreter in the chain that is not an executable file: it could not say what runs. When the system cannot start the first match on the search path although it is an executable file, `env` can take the next one, and the card does not show that. The last program is also not listed when `env` has another name, when a script is itself named `env`, with `env -S env NAME`, or when `env` gives a file without a `#!` line to `/bin/sh`.
+
+A "For this task" answer stays while its task is open. While a secret of it is at `never` nothing runs, and when the secret is back at `ask` the same command runs again without a new card.
+
+The wait has no time limit. When the task becomes `done` or `abandoned`, the card is withdrawn and the use is `cancelled`, `task-closed`. When the attempt ends first, the next attempt of the task can use the answer; it runs in the folder the card shows, so a removed worktree answers `changed`, `folder`.
 
 ### Secret key
 
