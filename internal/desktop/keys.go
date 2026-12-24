@@ -53,6 +53,7 @@ var (
 	keyFind      = shortcut{Group: groupDoc, Does: "Find in the document", Chords: []chord{{ui.Cmd, ui.KeyF}, {0, ui.KeySlash}}}
 	keyPrevDoc   = shortcut{Group: groupDoc, Does: "Open the previous document in this folder", Chords: []chord{{0, ui.KeyBracketLeft}}}
 	keyNextDoc   = shortcut{Group: groupDoc, Does: "Open the next document in this folder", Chords: []chord{{0, ui.KeyBracketRight}}}
+	keyCopyRow   = shortcut{Group: groupDoc, Does: "Copy the chosen table row", Chords: []chord{{ui.Cmd, ui.KeyC}}}
 
 	keyFindNext  = shortcut{Group: groupFind, Does: "Next match", Chords: []chord{{0, ui.KeyEnter}}}
 	keyFindPrev  = shortcut{Group: groupFind, Does: "Previous match", Chords: []chord{{ui.Shift, ui.KeyEnter}}}
@@ -89,7 +90,7 @@ var (
 
 var shortcuts = []shortcut{
 	keyHelp, keyCommand, keyZoomIn, keyZoomOut, keyZoomReset,
-	keyBack, keyClosePage, keyFind, keyPrevDoc, keyNextDoc,
+	keyBack, keyClosePage, keyFind, keyPrevDoc, keyNextDoc, keyCopyRow,
 	keyFindNext, keyFindPrev, keyFindClear,
 	keyGoNext, keyGoPrev, keyGoOpen,
 	keyChoose, keyAnswer, keyAnswerPaste,
@@ -166,7 +167,7 @@ func (s shortcut) on(e ui.Element, fn func()) ui.Element {
 
 var keyNames = map[ui.Key]string{
 	ui.KeyEscape: "Esc", ui.KeyF1: "F1", ui.KeyEnter: "Enter", ui.KeySlash: "/", ui.KeyEqual: "=", ui.KeyMinus: "-",
-	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyV: "V", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
+	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyC: "C", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyV: "V", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
 }
 
 var shiftedNames = map[ui.Key]string{ui.KeySlash: "?", ui.KeyEqual: "+"}

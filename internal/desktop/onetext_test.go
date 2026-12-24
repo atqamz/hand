@@ -330,3 +330,19 @@ func TestASkillSourceAddressIsALink(t *testing.T) {
 		}
 	})
 }
+
+func TestTheBriefHasACopyButton(t *testing.T) {
+	const brief = "alpha **beta** gamma"
+	i := slices.IndexFunc(onePlaces, func(p onePlace) bool { return p.name == "brief" })
+	inBothThemes(t, "brief", func(t *testing.T, dark bool) {
+		_, tt := onePlaces[i].open(t, oneFixture(t), brief)
+		tt.SetDark(dark)
+		settleOne(tt)
+		click(t, tt, "Copy the brief")
+		tt.Frame()
+		if got := tt.Clipboard(); got != brief {
+			t.Errorf("clipboard = %q, want %q", got, brief)
+		}
+		mustText(t, tt, "Copied")
+	})
+}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -181,15 +182,23 @@ func TestTheTableTakesTheKeyboardAndScrolls(t *testing.T) {
 }
 
 func TestTabReachesTheToolbarThenTheTable(t *testing.T) {
-	_, tt := openKind(t, eventsFixture(t, 30), bigCSV, false)
-	tt.Key(ui.Shift, ui.KeyTab)
-	if !tt.Focused("More document actions") {
-		t.Fatalf("Shift+Tab from the table did not reach the document menu")
-	}
-	tt.Key(0, ui.KeyTab)
-	if !tt.Focused("Table of events.csv") {
-		t.Fatalf("Tab from the document menu did not reach the table")
-	}
+	both(t, func(t *testing.T, dark bool) {
+		_, tt := openKind(t, eventsFixture(t, 30), bigCSV, dark)
+		for _, step := range []struct {
+			mods ui.Modifiers
+			to   string
+		}{
+			{ui.Shift, "Copy the table"},
+			{ui.Shift, "More document actions"},
+			{0, "Copy the table"},
+			{0, "Table of events.csv"},
+		} {
+			tt.Key(step.mods, ui.KeyTab)
+			if !tt.Focused(step.to) {
+				t.Fatalf("Tab did not reach %q", step.to)
+			}
+		}
+	})
 }
 
 func TestOtherKindsShowOneSentenceTheNameAndTheSize(t *testing.T) {
@@ -329,4 +338,52 @@ func TestTheTableKeepsItsHeadAndRowsAtTheNarrowestWindows(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestATableCopiesItsFileACellAndARow(t *testing.T) {
+	both(t, func(t *testing.T, dark bool) {
+		_, tt := openKind(t, kindsFixture(t), salesCSV, dark)
+		tt.Key(0, ui.KeyDown)
+		tt.Key(ui.Cmd, ui.KeyC)
+		row := tt.Clipboard()
+		if !strings.HasPrefix(row, "north\t1204\t48210.50\t") || strings.Contains(row, "\n") {
+			t.Fatalf("the copy key left %q for the chosen row", row)
+		}
+		tt.Advance(2 * time.Second)
+		tt.Frame()
+		click(t, tt, "Copy the table")
+		tt.Frame()
+		if got := tt.Clipboard(); got != salesBody {
+			t.Fatalf("clipboard = %q, want the file", got)
+		}
+		mustText(t, tt, "Copied")
+		for item, want := range map[string]string{"Copy cell": "north", "Copy row": row} {
+			if err := tt.RightClick("north"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.ChooseMenuItem(item); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if got := tt.Clipboard(); got != want {
+				t.Errorf("%s left %q, want %q", item, got, want)
+			}
+		}
+	})
+}
+
+func TestACopiedRowKeepsEveryCharacterOfItsCells(t *testing.T) {
+	both(t, func(t *testing.T, dark bool) {
+		f := kindsFixture(t)
+		const long = "reports/t1/long.csv"
+		cell := strings.Repeat("x", 400) + "  end"
+		f.docLines[long] = []string{"a,b", cell + ",2"}
+		f.docs[long] = desktop.Doc{Path: long, Name: "long.csv", Kind: "csv", Text: true, Size: 420, FolderPage: 1}
+		_, tt := openKind(t, f, long, dark)
+		tt.Key(0, ui.KeyDown)
+		tt.Key(ui.Cmd, ui.KeyC)
+		if got := tt.Clipboard(); got != cell+"\t2" {
+			t.Errorf("clipboard = %q", got)
+		}
+	})
 }

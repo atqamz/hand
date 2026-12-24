@@ -749,6 +749,7 @@ func (a *App) Show(s Screen) {
 		a.resetPhone()
 	}
 	a.nfOpen = false
+	a.closeRemoteForm()
 	a.Screen, a.Ref, a.back = s, "", nil
 	a.resetDoc()
 	if s == AlertsScreen {
@@ -2299,7 +2300,7 @@ func (a *App) setScreen(screen Screen, key string, p *Poll) {
 	case BoardScreen:
 		a.Tasks, a.tasksRead = p.Tasks, true
 	case TaskScreen:
-		if a.Task.Task.Ref == p.Task.Task.Ref && ackedBetween(a.Task.Reports, p.Task.Reports) {
+		if a.Task.Task.Ref == p.Task.Task.Ref && ackedBetween(a.Task.Reports, p.Task.Reports) && a.typingIn == typingNowhere {
 			a.viewerFocus = true
 		}
 		a.applyTask(p.Task)

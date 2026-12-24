@@ -283,6 +283,11 @@ func TestADeliveredItemOpensWhereItBelongs(t *testing.T) {
 			tt.Scroll(400, 400, 0, -5000)
 			tt.Frame()
 			mustText(t, tt, "Delivered", "PR", "outside.pdf", "my design.md")
+			for _, name := range []string{"my design.md", "outside.pdf"} {
+				if n := countNode(t, tt, name); n != 1 {
+					t.Fatalf("the delivered file %q is written %d times, want 1", name, n)
+				}
+			}
 
 			click(t, tt, "open https://github.com/atqamz/hand/pull/7")
 			click(t, tt, "open https://docs.example.com/q3")

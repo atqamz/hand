@@ -75,7 +75,7 @@ func (a *App) docPage(c *ui.Context, k kit.Colors, p palette) {
 			a.docCannotCard(c, k, a.doc.row)
 			return
 		}
-		if a.DocSource {
+		if a.sourceShown() {
 			a.docSource(c, k, p)
 			return
 		}
@@ -97,7 +97,7 @@ func (a *App) docPage(c *ui.Context, k kit.Colors, p palette) {
 	case "video":
 		a.docVideo(c, k, p)
 	case "html":
-		if n := a.htmlNotice(); n != "" && !a.DocSource {
+		if n := a.htmlNotice(); n != "" && !a.sourceShown() {
 			a.docRow(c, k, n, false)
 		}
 		if a.htmlAsSource() {

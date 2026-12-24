@@ -289,6 +289,13 @@ func TestLiveShowsWithoutATurn(t *testing.T) {
 	if !hasTextNode(tt, "live") {
 		t.Fatalf("live is true with no turn, and the conversation has no live badge in %q", tt.Texts())
 	}
+	sup := *app.Status.Supervisor
+	sup.Status, sup.Live = "exited", false
+	app.Status.Supervisor = &sup
+	tt.Frame()
+	if hasTextNode(tt, "live") {
+		t.Fatalf("the supervisor has ended and the conversation still says live: %q", tt.Texts())
+	}
 }
 
 func TestTheModelShowsOnlyWhenItChanged(t *testing.T) {

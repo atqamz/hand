@@ -23,6 +23,7 @@ const (
 
 type docTable struct {
 	rows    [][]string
+	raw     [][]string
 	cols    int
 	numeric []bool
 	widths  []float32
@@ -95,7 +96,7 @@ func numericColumns(rows [][]string, cols int) []bool {
 }
 
 func newDocTable(raw [][]string, more bool) *docTable {
-	t := &docTable{more: more, chosen: -1}
+	t := &docTable{raw: raw, more: more, chosen: -1}
 	for _, rec := range raw {
 		row := make([]string, len(rec))
 		for i, c := range rec {
@@ -116,6 +117,18 @@ func (t *docTable) cell(row, col int) string {
 		return ""
 	}
 	return t.rows[row][col]
+}
+
+func (t *docTable) value(row, col int) string {
+	if row < 0 || row >= len(t.raw) || col < 0 || col >= len(t.raw[row]) {
+		return ""
+	}
+	return t.raw[row][col]
+}
+
+func (a *App) copyCells(c *ui.Context, cells ...string) {
+	a.doc.clip, a.doc.clipReady = strings.Join(cells, "\t"), true
+	a.flushClip(c)
 }
 
 func (t *docTable) sizeColumns(c *ui.Context) {
@@ -166,7 +179,13 @@ func (a *App) docGridPage(c *ui.Context, k kit.Colors, p palette) {
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).Gap(kit.Space16).Padding(kit.Space16, kit.Space20, kit.Space8).Children(func() {
 			a.docHead(c, k, p, d)
-			a.docGridNote(c, p, t)
+			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+				a.docGridNote(c, p, t)
+				ui.Box(c).Grow(1)
+				if t.cols > 0 {
+					a.copyTable(c, k)
+				}
+			})
 		})
 		if t.cols == 0 {
 			return
@@ -175,6 +194,16 @@ func (a *App) docGridPage(c *ui.Context, k kit.Colors, p palette) {
 			a.docGrid(c, k, t)
 		})
 	})
+}
+
+func (a *App) copyTable(c *ui.Context, k kit.Colors) {
+	key, text, name := "doc:contents:"+a.Ref, "Copy", "Copy the table"
+	if a.copiedKey == key && !a.copiedAt.IsZero() && c.Now().Sub(a.copiedAt) < copyReceipt {
+		text, name = "Copied", "Copied"
+	}
+	if kit.LabeledButton(c, k, "doc:copy-table", text, name, 0, a.doc.copying) {
+		a.copyDoc(c)
+	}
 }
 
 func (a *App) docGridNote(c *ui.Context, p palette, t *docTable) {
@@ -210,10 +239,21 @@ func (a *App) docGrid(c *ui.Context, k kit.Colors, t *docTable) {
 			cols[i].Align = ui.End
 		}
 	}
-	ui.Table(c, &t.state, cols, t.dataRows(), func(row, col int) {
+	t.state.CellMenu = func(m *ui.Menu, row, col int) {
+		if m.Item("Copy cell").Chosen() {
+			a.copyCells(c, t.value(row+1, col))
+		}
+		if m.Item("Copy row").Chosen() {
+			a.copyCells(c, t.raw[row+1]...)
+		}
+	}
+	grid := ui.Table(c, &t.state, cols, t.dataRows(), func(row, col int) {
 		a.plain(c, t.cell(row+1, col)).FontSize(kit.Body.Size).TextColor(k.FG).SingleLine().Ellipsis("…").
 			FontFeatures("tnum")
 	}).Grow(1).Bind(&t.focus).Label("Table of " + a.docName())
+	if keyCopyRow.pressedIn(grid) && t.chosen >= 0 && t.chosen < t.dataRows() {
+		a.copyCells(c, t.raw[t.chosen+1]...)
+	}
 	if a.viewerFocus {
 		a.viewerFocus = false
 		t.focus.Focus(c)

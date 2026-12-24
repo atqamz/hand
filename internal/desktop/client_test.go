@@ -535,6 +535,40 @@ func TestATokenlessFleetIsNamedInTheError(t *testing.T) {
 	mustNotText(t, tt, "no fleets are registered")
 }
 
+func TestARunningBoardIsAskedForTheTokenItHasNotWrittenYet(t *testing.T) {
+	root := t.TempDir()
+	home, _ := writeLocal(t, root)
+	token := filepath.Join(home, "board.token")
+	if err := os.Remove(token); err != nil {
+		t.Fatal(err)
+	}
+	inner, _ := linksBoard(t)
+	board := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/"+fleetID+"/proof" {
+			if err := os.WriteFile(token, []byte(testToken+"\n"), 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(board.Close)
+	if err := os.WriteFile(filepath.Join(root, "board.addr"), []byte(strings.TrimPrefix(board.URL, "http://")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := desktop.NewLocal(func(key string) string {
+		if key == "SECONDHAND_HOME" {
+			return root
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Links(context.Background(), fleetID, []string{"reports/a.md"}); err != nil {
+		t.Fatalf("a running board that had not written the token: %v", err)
+	}
+}
+
 func TestATokenCreatedAfterLaunchIsRead(t *testing.T) {
 	root := t.TempDir()
 	home, _ := writeLocal(t, root)

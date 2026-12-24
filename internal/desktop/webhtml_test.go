@@ -257,3 +257,23 @@ func TestScenesAnHTMLPageWhoseWebViewEnded(t *testing.T) {
 			inked(t, tt, pageSource)
 		})
 }
+
+func TestFindOnAWebPageShowsItsSourceForThatPageOnly(t *testing.T) {
+	both(t, func(t *testing.T, dark bool) {
+		w := &fakeWeb{}
+		app, tt, _ := htmlApp(t, w, false)
+		tt.SetDark(dark)
+		tt.Frame()
+		click(t, tt, "Find")
+		tt.Frame()
+		mustContain(t, tt, "<script>run()</script>")
+		if app.DocSource || w.closes() != 1 {
+			t.Fatalf("source saved = %v, closes = %d", app.DocSource, w.closes())
+		}
+		app.OpenDoc(planPath)
+		app.OpenDoc(pagePath)
+		tt.Frame()
+		tt.Frame()
+		mustText(t, tt, pdfPlaceholder)
+	})
+}
