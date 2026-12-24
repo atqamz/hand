@@ -490,8 +490,13 @@ func decisionProse(d DecisionDetail) string {
 
 func decisionAnswer(d DecisionDetail) (keys []string, note string) {
 	first, rest, _ := strings.Cut(d.Decision.Answer, "\n")
+	for _, o := range d.Options {
+		if strings.TrimSpace(o.Value) == strings.TrimSpace(first) {
+			return []string{o.Key}, strings.TrimSpace(rest)
+		}
+	}
 	if !d.Decision.Multi {
-		if m := optionLine.FindStringSubmatch(first); m != nil {
+		if m := optionLine.FindStringSubmatch(first); m != nil && d.Decision.PR == nil {
 			for _, o := range d.Options {
 				if o.Key == m[1] {
 					return []string{o.Key}, strings.TrimSpace(rest)
@@ -499,11 +504,6 @@ func decisionAnswer(d DecisionDetail) (keys []string, note string) {
 			}
 		}
 		return nil, strings.TrimSpace(d.Decision.Answer)
-	}
-	for _, o := range d.Options {
-		if o.Value == first {
-			return []string{o.Key}, strings.TrimSpace(rest)
-		}
 	}
 	rem := first
 	for rem != "" {

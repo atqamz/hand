@@ -1,6 +1,8 @@
 package io.github.atqamz.handcompanion
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -415,6 +417,30 @@ class DecisionModelTest {
     model.edit("yes")
     runBlocking { model.answer() }
     assertEquals("""{"choice":"","note":"yes"}""", board.bodies.single())
+  }
+
+  @Test
+  fun aMergeApprovalMarksOnlyTheOptionsOwnLineAsTheAnswer() {
+    val options = listOf(ChoiceOption("1", "Merge", value = "1. Merge"), ChoiceOption("2", "Hold", value = "2. Hold"))
+    for (answer in listOf("1. Merge", " 1. Merge \r\n\r\nafter lunch")) {
+      assertEquals(answer, listOf("1"), chosenKeys(options, answer, approval = true))
+    }
+    for (answer in listOf("1. not yet", "1) not yet", "1.\nnot yet", "1) Merge", "1. Merge it")) {
+      assertEquals(answer, emptyList<String>(), chosenKeys(options, answer, approval = true))
+      assertEquals(answer, answerNote(options, answer, approval = true))
+    }
+    assertEquals(listOf("1"), chosenKeys(options, "1. not yet"))
+  }
+
+  @Test
+  fun aTappedOptionSendsItsValueUnchanged() {
+    val value = "1. **Merge** #7\u00a0\u2013 land\u202fit 'now' (all)\u00a0"
+    val opts = """[{"key":"1","label":"Merge","value":"$value"}]"""
+    val board = DecisionBoard(read = { detailOf(opts = opts) })
+    val model = modelOf(board).loaded()
+    model.pick("1")
+    runBlocking { model.answer() }
+    assertEquals(value, boardJson.parseToJsonElement(board.bodies.single()!!).jsonObject["choice"]!!.jsonPrimitive.content)
   }
 }
 

@@ -137,8 +137,11 @@ func TestMergeApprovalHoldsForOneCommitOnly(t *testing.T) {
 	h.ok("decision", "answer", "d5", "ship it")
 	hold("d5", "does not choose option 1")
 	h.ok("decision", "ask", "--pr", ghPR, "--approve-option", "1", "t1", mergeQuestion)
-	h.ok("decision", "withdraw", "d6")
-	hold("d6", "was withdrawn")
+	h.ok("decision", "answer", "d6", "1. not yet")
+	hold("d6", `only "1. Merge" approves; ask the question again`)
+	h.ok("decision", "ask", "--pr", ghPR, "--approve-option", "1", "t1", mergeQuestion)
+	h.ok("decision", "withdraw", "d7")
+	hold("d7", "was withdrawn")
 }
 
 func TestOnlyAnOptionNumberAloneIsSpelledOut(t *testing.T) {
@@ -146,7 +149,6 @@ func TestOnlyAnOptionNumberAloneIsSpelledOut(t *testing.T) {
 	h := initWithProject(t)
 	h.ok("task", "add", "hand", "Ship login")
 	newForgeFake(t, h, "gh", fakeGH)
-	twoLists := "Merge #7?\n\n1. CI is green\n\n1. Merge\n2. Hold"
 	for i, c := range []struct {
 		question, answer string
 		approves         bool
@@ -158,7 +160,9 @@ func TestOnlyAnOptionNumberAloneIsSpelledOut(t *testing.T) {
 		{mergeQuestion, "9", false},
 		{mergeQuestion, "1 after CI", false},
 		{mergeQuestion, "1, 2", false},
-		{twoLists, "1", false},
+		{mergeQuestion, "1. not yet", false},
+		{mergeQuestion, "1) not yet", false},
+		{mergeQuestion, "1.\nnot yet", false},
 	} {
 		ref := fmt.Sprintf("d%d", i+1)
 		h.ok("decision", "ask", "--pr", ghPR, "--approve-option", "1", "t1", c.question)
@@ -247,9 +251,10 @@ func TestDecisionAskRefusesAMisplacedApproval(t *testing.T) {
 		"no option":      {[]string{"--pr", ghPR}, "go together"},
 		"no pr":          {[]string{"--approve-option", "1"}, "go together"},
 		"unknown option": {[]string{"--pr", ghPR, "--approve-option", "3"}, "no option 3"},
+		"number twice":   {[]string{"--pr", ghPR, "--approve-option", "2"}, "more than one line of the question is numbered 2"},
 		"bad address":    {[]string{"--pr", "https://github.com/acme/app/issues/7", "--approve-option", "1"}, "pull request URL must be"},
 	} {
-		_, errOut, code := h.run(append(append([]string{"decision", "ask"}, tc.args...), "t1", mergeQuestion)...)
+		_, errOut, code := h.run(append(append([]string{"decision", "ask"}, tc.args...), "t1", mergeQuestion+"\n\n2. CI is green")...)
 		if code != 2 || !strings.Contains(errOut, tc.want) {
 			t.Fatalf("%s: code=%d stderr=%q, want exit 2 with %q", name, code, errOut, tc.want)
 		}

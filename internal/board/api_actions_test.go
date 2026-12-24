@@ -113,6 +113,40 @@ func TestAPIDecisionCarriesItsMergeApproval(t *testing.T) {
 	}
 }
 
+func TestAPIATappedOptionApprovesItsMerge(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	h := fx.handler()
+	pr := state.PRApproval{URL: "https://github.com/acme/app/pull/7", Head: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", Checks: state.ChecksGreen, Approve: "1"}
+	for name, line := range map[string]string{
+		"markdown":               "1. **Merge** `#7` — land it",
+		"a long line":            "1. Merge " + strings.Repeat("the change that the review found clean ", 6),
+		"recommended":            "1. Merge (recommended)",
+		"recommended in capital": "1) Merge - land it (Recommended)",
+		"windows line ends":      "1. Merge (recommended)\r\n2. Hold\r",
+		"no-break spaces":        "1. Merge\u00a0#7\u00a0—\u00a0land it",
+		"no-break space at end":  "1. Merge\u00a0 — land it",
+		"narrow space":           "1. Merge\u202f#7",
+		"en dash":                "1. Merge – land it",
+		"other dashes":           "1. Merge ‑ land ― it",
+		"quotes and backslashes": `1. Merge "#7" \o/ <b>&amp;`,
+	} {
+		d, err := fx.st.AskPR(context.Background(), 1, "Merge #7?\n\n"+line+"\n2. Hold", pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/v1/decision/" + state.DecisionRef(d.ID)
+		_, shown := apiInto[board.APIDecisionDetail](t, h, path)
+		env, done := apiBody[board.APIDecisionDetail](t, apiPost(t, h, path+"/answer", map[string]any{"choice": shown.Options[0].Value, "note": ""}, token, true))
+		stored, err := fx.st.Decision(context.Background(), d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env.Warn != "" || !stored.Approves() {
+			t.Errorf("%s: tapped %q, stored %q, warn = %q", name, shown.Options[0].Value, done.Decision.Answer, env.Warn)
+		}
+	}
+}
+
 func TestAPIAnswerRefusals(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	h := fx.handler()

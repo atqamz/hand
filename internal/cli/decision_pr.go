@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/atqamz/hand/internal/forge"
@@ -19,8 +18,12 @@ func (r *runner) approval(ctx context.Context, st *state.Store, rawURL, approve,
 	if rawURL == "" || approve == "" {
 		return state.PRApproval{}, usageError{"--pr and --approve-option go together"}
 	}
-	if !regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(approve) + `[.)]\s+\S`).MatchString(question) {
+	asked := state.Decision{Question: strings.TrimSpace(question), PR: state.PRApproval{Approve: approve}}
+	switch o, one := asked.ApprovingOption(); {
+	case o.Key == "":
 		return state.PRApproval{}, fmt.Errorf("%w: the question has no option %s to approve with", state.ErrInvalid, approve)
+	case !one:
+		return state.PRApproval{}, fmt.Errorf("%w: more than one line of the question is numbered %s; number only the choices, each once", state.ErrInvalid, approve)
 	}
 	ref, err := forge.Parse(rawURL)
 	if err != nil {
@@ -113,12 +116,20 @@ func approves(d state.Decision) error {
 	case d.Status != state.DecisionAnswered:
 		return hold("%s was %s, not answered", id, d.Status)
 	}
-	if key := d.ChosenKey(); key == "" {
+	if d.Approves() {
+		return nil
+	}
+	switch key := d.ChosenKey(); {
+	case key == "":
 		return hold("%s answer does not choose option %s", id, d.PR.Approve)
-	} else if key != d.PR.Approve {
+	case key != d.PR.Approve:
 		return hold("%s chose option %s, the approving option is %s", id, key, d.PR.Approve)
 	}
-	return nil
+	o, ok := d.ApprovingOption()
+	if !ok {
+		return hold("%s approves no merge: its question does not have exactly one option %s; ask the question again with each choice numbered once", id, d.PR.Approve)
+	}
+	return hold(`%s answer starts with option %s but its first line is not that option's line: only "%s" approves; ask the question again`, id, d.PR.Approve, o.Value())
 }
 
 func checksWord(checks string) string {
