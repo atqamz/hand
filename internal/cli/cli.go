@@ -60,6 +60,7 @@ type runner struct {
 	slice      *sliceWatch
 	screens    *screenLog
 	proofs     *transcript.Reader
+	noLimit    int64
 	warnMu     sync.Mutex
 	warns      []string
 	noteLost   string

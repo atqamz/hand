@@ -615,8 +615,12 @@ func (w *watcher) deliver(ctx context.Context, c luvus.Client, caps luvus.Capabi
 	if w.limited != 0 && w.limitCleared(ctx, c) {
 		w.limited = 0
 	}
+	w.r.noLimit = 0
 	why, err := w.r.deliver(ctx, w.st, c, caps, false, "")
 	w.flushWarns()
+	if w.r.noLimit == w.limited {
+		w.limited = 0
+	}
 	if err != nil {
 		w.say("supervisor delivery: " + err.Error())
 	} else if err := w.refusedWake(ctx, c, why); err != nil {
