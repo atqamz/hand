@@ -1,6 +1,7 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -654,11 +655,12 @@ func (r *Report) stopPID(o Options, name, path string, mark func(*journal)) (sto
 			return false, false
 		}
 	}
+	recorded, _ := os.ReadFile(path)
 	err := o.Stop(e.pid, e.marker)
 	if err != nil {
 		res.Result = "failed: " + err.Error()
 		r.fail(fmt.Sprintf("could not stop %s (%v); stop process %d", name, err, e.pid))
-	} else {
+	} else if now, gone := os.ReadFile(path); gone == nil && bytes.Equal(now, recorded) {
 		_ = os.Remove(path)
 	}
 	r.Units = append(r.Units, res)

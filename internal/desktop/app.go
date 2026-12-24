@@ -117,6 +117,8 @@ type App struct {
 	Busy        bool
 	BusyAction  string
 
+	hold heldTicket
+
 	boards       map[string]seenBoard
 	recalled     bool
 	kept         bool
@@ -124,7 +126,6 @@ type App struct {
 	tasksRead    bool
 	timelineRead bool
 
-	needChosen    map[string]bool
 	needTop       string
 	needClosedTop string
 	needReveal    string
@@ -167,7 +168,8 @@ type App struct {
 	noticeTitle   string
 	noticeKey     string
 	noticeError   bool
-	answerRef     string
+	answerFor     string
+	answers       map[string]keptAnswer
 
 	AnswerChoice   string
 	AnswerChoices  []string
@@ -175,7 +177,6 @@ type App struct {
 	answerPics     []chip
 	answerSay      string
 	answerWhy      string
-	answerGen      int
 	answerChecking int
 	ActionErr      string
 	ActionWarn     bool
@@ -371,6 +372,7 @@ type App struct {
 	copiedKey     string
 	copiedAt      time.Time
 
+	unsure     map[string]unsureSend
 	polling    bool
 	closed     bool
 	pollGen    int
@@ -632,7 +634,11 @@ func (a *App) SelectFleet(id string) {
 	a.Models, a.modelErr, a.modelOpen, a.modelsFor = Models{}, "", false, ""
 	a.picks, a.change, a.modelsAgain, a.modelsBusy = nil, pick{}, false, false
 	a.modelsGen++
-	a.needChosen, a.needTop, a.needClosedTop, a.needReveal, a.ackDone, a.sentNeeds = nil, "", "", "", nil, nil
+	a.hold = heldTicket{}
+	if was != "" {
+		a.hold = switchedTicket()
+	}
+	a.needTop, a.needClosedTop, a.needReveal, a.ackDone, a.sentNeeds = "", "", "", nil, nil
 	a.railFocus, a.railOpen, a.railSeen, a.railGhosts = "", "", nil, nil
 	a.misreadOpen = nil
 	a.resetDeny()
@@ -641,7 +647,6 @@ func (a *App) SelectFleet(id string) {
 	a.needAttempt, a.cleanArm = AttemptDetail{}, ""
 	a.TimelineErr, a.OlderErr = "", ""
 	a.Task, a.Attempt, a.Decision = TaskDetail{}, AttemptDetail{}, DecisionDetail{}
-	a.resetAnswer("")
 	a.ActionErr, a.ActionWarn, a.OpenErr = "", false, ""
 	a.DraftErr, a.SendErr, a.Busy, a.BusyAction = "", "", false, ""
 	if a.writer != nil {
@@ -746,7 +751,6 @@ func (a *App) Show(s Screen) {
 	}
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
 	a.tabFor = ""
-	a.resetAnswer("")
 	a.viewerFocus = false
 	if isBase(s) {
 		a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}
@@ -831,7 +835,6 @@ func (a *App) openPage(s Screen, ref, report string, target *Report, opener stri
 	if target != nil {
 		a.pageTarget, a.pageTargetOK, a.pageTargetNeed = *target, true, pageTargetOwed
 	}
-	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll, a.restore = ui.ScrollState{}, ui.ScrollState{}, scrollMemo{}
 	a.Reload()
 }
@@ -1060,7 +1063,6 @@ func (a *App) CloseViewer() {
 	a.Screen, a.Ref, a.back = a.base, "", nil
 	a.resetDoc()
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
-	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll, a.restore = ui.ScrollState{}, ui.ScrollState{}, scrollMemo{}
 	a.viewerFocus = false
 	a.Reload()
@@ -1138,7 +1140,6 @@ func (a *App) Back() {
 		a.pageTargetNeed = pageTargetOwed
 	}
 	a.pageTargetGen++
-	a.resetAnswer("")
 	a.viewerScroll, a.asideScroll = ui.ScrollState{}, ui.ScrollState{}
 	a.restore = scrollMemo{true, step.Scroll, step.Aside}
 	a.viewerFocus = true
@@ -1199,6 +1200,7 @@ func (a *App) Answer() {
 	if a.locked() || a.Model == nil || a.Fleet.ID == "" || a.Screen != DecisionScreen && a.Screen != BoardScreen || ref == "" {
 		return
 	}
+	a.useAnswer(ref)
 	choice, note := a.AnswerChoice, a.AnswerNote
 	var choices []string
 	if a.Decision.Decision.Multi {
@@ -1225,8 +1227,8 @@ func (a *App) Answer() {
 			return
 		}
 		a.Busy = false
-		a.answerPics = nil
-		if ans.Decision.Ref != "" {
+		a.dropAnswer(fleet, ref)
+		if ans.Decision.Ref != "" && a.Decision.Decision.Ref == ref {
 			a.Decision = ans.DecisionDetail
 		}
 		if len(choices) > 0 {
@@ -1241,7 +1243,6 @@ func (a *App) Answer() {
 			return
 		}
 		a.setStatus(st)
-		a.nextNeed(ref)
 	}
 	failed := func(err error) {
 		if id != a.loadID {
@@ -1321,6 +1322,7 @@ func (a *App) Ack(ref string) {
 			return
 		}
 		a.Busy, a.ackRef = false, ""
+		a.hold.did = ref
 		if r.Report.Ref != "" {
 			a.applyAck(ref, r.Report)
 		}
@@ -1330,7 +1332,6 @@ func (a *App) Ack(ref string) {
 		}
 		a.ackDone[ref] = true
 		a.syncAttention()
-		a.nextNeed(ref)
 	}
 	status := func(st Status) {
 		if id != a.loadID {
@@ -1338,7 +1339,6 @@ func (a *App) Ack(ref string) {
 		}
 		a.setStatus(st)
 		a.reconcileAcked()
-		a.nextNeed(ref)
 	}
 	failed := func(err error) {
 		if id != a.loadID {
@@ -1438,6 +1438,28 @@ func ackedReports(have []Report, ref string, r Report) []Report {
 	return out
 }
 
+type unsureSend struct {
+	text  string
+	after int64
+}
+
+func lastInput(tl Timeline) int64 {
+	var last int64
+	for _, e := range tl.Entries {
+		if e.Role == "operator" {
+			last = max(last, e.Input)
+		}
+	}
+	return last
+}
+
+func arrived(tl Timeline, after int64, text string) bool {
+	plain := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	return slices.ContainsFunc(tl.Entries, func(e Entry) bool {
+		return e.Role == "operator" && e.Input > after && plain(e.Text) == plain(text)
+	})
+}
+
 func (a *App) Send() {
 	text := a.Draft
 	sentIDs, names := a.readyChips()
@@ -1454,9 +1476,16 @@ func (a *App) Send() {
 	id, ctx, cancel := a.nextLoad()
 	post := a.Post
 	model, fleet, writer, gen := a.Model, a.Fleet.ID, a.draftWriter(), a.chipGen
+	held, recheck := a.unsure[fleet]
+	recheck = recheck && held.text == text && len(names) == 0
+	if !recheck {
+		held = unsureSend{text: text}
+	}
+	trackable := len(names) == 0
 	a.Busy = true
 	a.DraftErr, a.SendErr = "", ""
 	applied := func(sent Sent) {
+		delete(a.unsure, fleet)
 		if a.Fleet.ID == fleet && a.Draft == text {
 			a.Draft, a.draftAt, a.draftRestored = "", time.Time{}, false
 		}
@@ -1484,12 +1513,22 @@ func (a *App) Send() {
 		}
 		a.setStatus(st)
 	}
+	var seen *Timeline
 	failed := func(err error) {
+		if trackable {
+			if a.unsure == nil {
+				a.unsure = map[string]unsureSend{}
+			}
+			a.unsure[fleet] = held
+		}
 		if id != a.loadID {
 			return
 		}
 		a.Busy = false
 		a.SendErr = friendly(err)
+		if seen != nil {
+			a.takeTimeline(*seen)
+		}
 	}
 	stale := func(err error) {
 		if id != a.loadID {
@@ -1499,7 +1538,30 @@ func (a *App) Send() {
 		a.ActionWarn = true
 	}
 	fetch := func() {
-		sent, err := model.SendMessage(ctx, fleet, body, names)
+		read := func() (Timeline, error) {
+			tl, err := model.Timeline(ctx, fleet, 0)
+			if err == nil {
+				seen = &tl
+			}
+			return tl, err
+		}
+		deliver := func() (Sent, error) {
+			if recheck {
+				tl, err := read()
+				if err != nil || arrived(tl, held.after, body) {
+					return Sent{Timeline: tl, Fresh: true}, err
+				}
+			} else if trackable {
+				tl, err := read()
+				if err != nil {
+					trackable = false
+				} else {
+					held.after = lastInput(tl)
+				}
+			}
+			return model.SendMessage(ctx, fleet, body, names)
+		}
+		sent, err := deliver()
 		if err != nil {
 			cancel()
 			if post == nil {
@@ -2150,13 +2212,8 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	a.resolveTab(tasksFresh)
 	if a.Fleet.ID == fleet && p.TimelineFresh {
-		next := mergeTimeline(a.Timeline, p.Timeline)
-		if a.away() {
-			a.latestNew += newSupervisorReplies(a.Timeline, next)
-		} else {
-			a.latestNew = 0
-		}
-		a.Timeline, a.pollTimeline, a.timelineRead = next, p.TimelineCursor, true
+		a.takeTimeline(p.Timeline)
+		a.pollTimeline = p.TimelineCursor
 	}
 	if a.Fleet.ID == fleet {
 		a.TimelineErr = a.reads[readTimeline].err
@@ -2226,6 +2283,16 @@ func ackedBetween(have, next []Report) bool {
 		}
 	}
 	return false
+}
+
+func (a *App) takeTimeline(tl Timeline) {
+	next := mergeTimeline(a.Timeline, tl)
+	if a.away() {
+		a.latestNew += newSupervisorReplies(a.Timeline, next)
+	} else {
+		a.latestNew = 0
+	}
+	a.Timeline, a.timelineRead = next, true
 }
 
 func mergeTimeline(have, next Timeline) Timeline {

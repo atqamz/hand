@@ -78,6 +78,11 @@ func mcpServerMain(args []string) int {
 			return 1
 		}
 	}
+	if gate := p["gate"]; gate != "" {
+		for _, err := os.Stat(gate); err != nil; _, err = os.Stat(gate) {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	if p["die"] != "" {
 		fmt.Fprintln(os.Stderr, "boom: cannot start", p["die"])
 		return 1
@@ -134,7 +139,6 @@ func newMCPFixture(t *testing.T, server map[string]string, hand string) *mcpFixt
 	exe := fakebin.Install(t, t.TempDir(), "mcpserver", "mcpserver", server)
 	*cli.WatchExe = os.Executable
 	ready := *cli.MCPReadyWait
-	*cli.MCPReadyWait = 3 * time.Second
 	t.Cleanup(func() {
 		fx.h.run("mcp", "stop", fx.name)
 		*cli.WatchExe = func() (string, error) { return "", fmt.Errorf("watcher start disabled in tests") }
@@ -441,9 +445,6 @@ func TestMCPSharedServiceLateStartStaysDownOnlyAfterAStop(t *testing.T) {
 				server["plan"], server["count"] = "60000", filepath.Join(t.TempDir(), "count")
 			}
 			fx := newMCPFixture(t, server, `{`+mcpHandArgs+`,"idle":"0"}`)
-			if tc.booting {
-				*cli.MCPReadyWait = 20 * time.Second
-			}
 			other := fx.task()
 			var late func() (string, string, int)
 			if tc.booting {
@@ -522,6 +523,72 @@ func TestMCPSharedServiceStopsWhenIdleAndNotBeforeItsLastWorkerEnds(t *testing.T
 	}
 	if got := portOf(t, filepath.Join(fx.h.home, "mcp-run", "browser.port")); got != port || len(fx.starts()) != 2 {
 		t.Fatalf("port %d then %d, starts %q: the port must stay while it is free", port, got, fx.starts())
+	}
+}
+
+func TestMCPSharedServiceAStartKeepsOrMissesTheServerItAlreadyChecked(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		meddle  func(*mcpFixture)
+		code    int
+		refusal string
+		rows    []string
+	}{
+		{"its idle time passes", func(*mcpFixture) { time.Sleep(1500 * time.Millisecond) }, 0, "", []string{"browser,up,", "slow,up,"}},
+		{"it is stopped", func(fx *mcpFixture) { fx.h.ok("mcp", "stop", "browser") }, 3, "shared server browser was stopped while this start waited; run the start again", []string{"browser,stopped,"}},
+		{"its address changes", func(fx *mcpFixture) {
+			writeFiles(t, fx.h.home, map[string]string{"mcp-run/browser.path": "/new\n"})
+		}, 3, "shared server browser was stopped while this start waited; run the start again", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newMCPFixture(t, nil, `{`+mcpHandArgs+`,"idle":"600ms"}`)
+			gate, log := filepath.Join(t.TempDir(), "gate"), filepath.Join(t.TempDir(), "slow.log")
+			slow := fakebin.Install(t, t.TempDir(), "mcpserver", "mcpserver", map[string]string{"log": log, "gate": gate})
+			body := fmt.Sprintf(`{"mcpServers":{"slow":{"command":%q}},"hand":{"shared":{"slow":{%s,"idle":"600ms"}}}}`, slow, mcpHandArgs)
+			set, err := os.ReadFile(fx.set)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var both, extra map[string]any
+			if err := json.Unmarshal(set, &both); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(body), &extra); err != nil {
+				t.Fatal(err)
+			}
+			maps.Copy(both["mcpServers"].(map[string]any), extra["mcpServers"].(map[string]any))
+			maps.Copy(both["hand"].(map[string]any)["shared"].(map[string]any), extra["hand"].(map[string]any)["shared"].(map[string]any))
+			if set, err = json.Marshal(both); err != nil {
+				t.Fatal(err)
+			}
+			writeFiles(t, fx.h.home, map[string]string{"mcp/web.json": string(set)})
+			t.Cleanup(func() { fx.h.run("mcp", "stop", "slow") })
+			var out, errOut string
+			var code int
+			done := make(chan struct{})
+			go func() { defer close(done); out, errOut, code = fx.start("t1") }()
+			for booting := false; !booting; {
+				select {
+				case <-done:
+					t.Fatalf("the start ended before the second server booted: %d %s %s", code, out, errOut)
+				case <-time.After(25 * time.Millisecond):
+					_, err := os.Stat(log)
+					booting = err == nil
+				}
+			}
+			tc.meddle(fx)
+			writeFiles(t, filepath.Dir(gate), map[string]string{"gate": ""})
+			<-done
+			if code != tc.code || !strings.Contains(errOut, tc.refusal) {
+				t.Fatalf("start = %d %s %s", code, out, errOut)
+			}
+			status := fx.h.ok("mcp", "status")
+			for _, row := range tc.rows {
+				if !strings.Contains(status, row) {
+					t.Fatalf("no %q in status = %s", row, status)
+				}
+			}
+		})
 	}
 }
 
@@ -1065,7 +1132,6 @@ func TestMCPSharedServiceBackoffResetsAfterALongRun(t *testing.T) {
 	fx := newMCPFixture(t, map[string]string{"plan": "0,0,0,0,0,0,800", "count": filepath.Join(t.TempDir(), "count")}, `{`+mcpHandArgs+`,"idle":"0"}`)
 	slept := filepath.Join(t.TempDir(), "slept")
 	fx.h.vars["HAND_TEST_MCP_BACKOFF"], fx.h.vars["HAND_TEST_MCP_WAITS"] = "20ms", slept
-	*cli.MCPReadyWait = 15 * time.Second
 	if out, errOut, code := fx.start("t1"); code != 0 {
 		t.Fatalf("start = %d %s %s", code, out, errOut)
 	}

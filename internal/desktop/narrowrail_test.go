@@ -177,7 +177,7 @@ func TestAnAnsweredNarrowTicketStaysInertOnAClick(t *testing.T) {
 	mustNotText(t, tt, "Send answer")
 	click(t, tt, label)
 	tt.Frame()
-	mustText(t, tt, "Ticket 1 of 4")
+	mustText(t, tt, "Ticket 3 of 4")
 }
 
 func TestAClickOnTheOpenNarrowTicketClosesItAndKeepsTheFocusThere(t *testing.T) {

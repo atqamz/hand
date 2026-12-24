@@ -117,6 +117,25 @@ type card struct {
 	Waits     *state.Timer
 }
 
+func (b *Board) stopping() <-chan struct{} {
+	if b.o.Lifetime == nil {
+		return nil
+	}
+	return b.o.Lifetime.Done()
+}
+
+func (b *Board) untilStop(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	if b.o.Lifetime == nil {
+		return ctx, cancel
+	}
+	stop := context.AfterFunc(b.o.Lifetime, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}
+
 func New(st *state.Store, token string, o Options) http.Handler {
 	if o.Tick <= 0 {
 		o.Tick = time.Second

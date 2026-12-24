@@ -94,7 +94,7 @@ func TestWatchSnapshotsWhileReconcileFails(t *testing.T) {
 		return len(m) == 1
 	})
 	cancel()
-	if out := <-done; !strings.Contains(out, "validate down") {
+	if out := <-done; !strings.Contains(out, "terminal.backend.validate: no reply") {
 		t.Fatalf("reconcile did not fail: %q", out)
 	}
 }

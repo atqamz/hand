@@ -485,8 +485,7 @@ func TestMarkReadOpensTheNextNeed(t *testing.T) {
 	click(t, tt, "Cookie fixed")
 	mustNotText(t, tt, "View a2")
 	click(t, tt, "Mark read")
-	mustText(t, tt, "View a2")
-	mustNotText(t, tt, "Mark read")
+	mustText(t, tt, "Ticket 3 of 3", "Mark read")
 }
 
 func TestAnAnswerOpensTheNextNeed(t *testing.T) {
@@ -496,7 +495,7 @@ func TestAnAnswerOpensTheNextNeed(t *testing.T) {
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
 	click(t, tt, "Send answer")
-	mustText(t, tt, "View a2")
+	mustText(t, tt, "Ticket 3 of 4", "Mark read")
 	mustNotText(t, tt, "Send answer")
 }
 
@@ -638,8 +637,7 @@ func TestAFailedStatusAfterMarkReadKeepsTheReportRead(t *testing.T) {
 	waitPost(t, posted)()
 	waitPost(t, posted)()
 	tt.Frame()
-	mustText(t, tt, "r1 marked read", "View a2", "16")
-	mustNotText(t, tt, "Mark read")
+	mustText(t, tt, "r1 marked read", "Ticket 3 of 3", "16")
 	if hasTextNode(tt, "17") {
 		t.Errorf("the stale waiting count is still shown in %q", tt.Texts())
 	}
@@ -756,33 +754,16 @@ func TestAFailedDecisionRereadShowsTheErrorNotTheCachedForm(t *testing.T) {
 func TestTwoActionReceiptsStayForTheirFullInterval(t *testing.T) {
 	f := goldenFixture(t)
 	f.keepNeeds = true
-	tt := newTester(newApp(t, f))
+	app := newApp(t, f)
+	tt := newTester(app)
 	click(t, tt, "Cookie fixed")
 	click(t, tt, "Mark read")
+	later(app, tt)
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
 	click(t, tt, "Send answer")
 	tt.Frame()
 	mustText(t, tt, "r1 marked read", "d1 answered · s1 reads it now")
-}
-
-func TestAFreshTopNeedOpensOverALowerSelection(t *testing.T) {
-	f := goldenFixture(t)
-	detail := f.attemptRefs["a2"]
-	detail.Attempt.Ref = "a9"
-	f.attemptRefs["a9"] = detail
-	tt := newTester(newApp(t, f))
-	click(t, tt, "Cookie fixed")
-	mustText(t, tt, "Mark read")
-	st := f.status[fleetID]
-	st.Needs.Items = append([]desktop.Need{{
-		Kind: "failure", Ref: "a9", Title: "Fresh failure", Word: "FAILED", Tone: "fail", Task: "t9", Attempt: "a9",
-	}}, st.Needs.Items...)
-	st.Needs.Waiting = len(st.Needs.Items)
-	f.status[fleetID] = st
-	menu(t, tt, "Refresh now")
-	mustText(t, tt, "Fresh failure", "View a9")
-	mustNotText(t, tt, "Mark read")
 }
 
 func TestNoAllClearWhileMoreNeedsWait(t *testing.T) {
@@ -1163,6 +1144,10 @@ func TestASentRecordDoesNotCoverTheNextPromptOnTheSameSupervisor(t *testing.T) {
 
 	laterPrompt(t, f, 12, nextDigest, "the screen asks again")
 	app.Reload()
+	tt.Frame()
+	mustText(t, tt, "s1 is waiting")
+	later(app, tt)
+	click(t, tt, "Open s1")
 	tt.Frame()
 	mustNotText(t, tt, "Sent 1 · waiting…")
 	mustText(t, tt, "the screen asks again")

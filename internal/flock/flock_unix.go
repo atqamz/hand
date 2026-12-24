@@ -24,3 +24,5 @@ func Lock(f *os.File, wait bool) (bool, error) {
 	}
 	return err == nil, err
 }
+
+func Share(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_SH) }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -178,6 +179,17 @@ func TestWatchAlertsForAStuckWake(t *testing.T) {
 				t.Fatal(err)
 			}
 			after5m(t, fx)
+		}},
+		"Luvus cannot check its terminal": {run: func(t *testing.T, fx *deafFixture) {
+			var broken atomic.Bool
+			broken.Store(true)
+			fx.rt.srv.Handle("terminal.backend.validate", failFor(&broken, "term-1", fx.rt.validate))
+			fx.rt.srv.Handle("agent.explain", failFor(&broken, fx.pane, fx.rt.explain))
+			after5m(t, fx)
+			broken.Store(false)
+			if got := fx.deafAlerts(t); len(got) == 1 {
+				has(t, "alert", got[0].Text, "Luvus cannot check the terminal of supervisor s1, so a wake waits since ")
+			}
 		}},
 		"the terminal keeps changing":     {run: refusedWith("content_revision_conflict")},
 		"Luvus refuses with another code": {run: refusedWith("agent_busy")},

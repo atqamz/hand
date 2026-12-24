@@ -423,7 +423,7 @@ func TestAnAnsweredDecisionsTicketGoesInert(t *testing.T) {
 	click(t, tt, "Yes, keep it")
 	click(t, tt, "Send answer")
 	tt.Frame()
-	mustText(t, tt, "View a2")
+	mustText(t, tt, "Ticket 3 of 4")
 	click(t, tt, "Decision d1: "+decisionTitle)
 	tt.Frame()
 	mustNotText(t, tt, "Send answer")

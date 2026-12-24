@@ -471,8 +471,16 @@ func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 			}
 			ui.Box(c).Height(1).Background(p.line)
 		})
-		a.choiceKeys(c, d)
-		a.answerForm(c, k, p, d)
+		a.useAnswer(d.Decision.Ref)
+		a.holdShownDecision()
+		if a.settling() {
+			c.After(a.settlesIn())
+		} else {
+			a.choiceKeys(c, d)
+		}
+		ui.Column(c).Gap(kit.Space14).IgnoreInput(a.settling()).Children(func() {
+			a.answerForm(c, k, p, d)
+		})
 	})
 }
 

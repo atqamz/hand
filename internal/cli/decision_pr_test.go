@@ -164,6 +164,41 @@ func TestOverrideCountsForTheCommitItWasAskedAbout(t *testing.T) {
 	}
 }
 
+func TestDecisionAskRefusesAHeadThatNothingChecks(t *testing.T) {
+	t.Parallel()
+	p := newPRFixture(t)
+	p.set("checks", "[]")
+	ask := []string{"--pr", ghPR, "--approve-option", "1", "t1", mergeQuestion}
+
+	p.h.ok(append([]string{"decision", "ask"}, ask...)...)
+	p.h.ok("decision", "answer", "d1", "1. Merge")
+	if _, errOut, code := p.h.run("decision", "check", "d1"); code != 2 || !strings.Contains(errOut, "checks are not reported") || strings.Contains(errOut, "override") {
+		t.Fatalf("listed but not started code=%d stderr=%q", code, errOut)
+	}
+
+	refused := func(cause string) {
+		t.Helper()
+		_, errOut, code := p.h.run(append([]string{"decision", "ask"}, ask...)...)
+		if code != 2 || !strings.Contains(errOut, "no check is reported for 1a2b3c4") || !strings.Contains(errOut, cause) || !strings.Contains(errOut, "`--override`") {
+			t.Fatalf("no checks code=%d stderr=%q, want %q", code, errOut, cause)
+		}
+	}
+	writeFiles(t, p.h.home, map[string]string{"gates/app.txt": "check [CI] Gate\nchek x\n"})
+	refused("line 2: unknown rule chek")
+	if err := os.Remove(filepath.Join(p.h.home, "gates", "app.txt")); err != nil {
+		t.Fatal(err)
+	}
+	refused("no gate list at")
+	if list := p.h.ok("decision", "list", "--all"); strings.Contains(list, "d2") {
+		t.Fatalf("a refused ask stored a decision: %q", list)
+	}
+	p.h.ok(append([]string{"decision", "ask", "--override"}, ask...)...)
+	p.h.ok("decision", "answer", "d2", "1. Merge")
+	if out := p.h.ok("decision", "check", "d2"); !strings.Contains(out, "override: yes") {
+		t.Fatalf("check = %q", out)
+	}
+}
+
 func TestDecisionAskRefusesAMisplacedApproval(t *testing.T) {
 	t.Parallel()
 	h := initWithProject(t)

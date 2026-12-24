@@ -71,7 +71,7 @@ func (r *runner) mcpFiles(srv harness.MCPSecretServer, folder, search string) ([
 	return files, err
 }
 
-func (r *runner) mcpUse(ctx context.Context, st *state.Store, srv harness.MCPSecretServer, search string, values []string) (state.SecretUse, error, error) {
+func (r *runner) mcpSecretUse(ctx context.Context, st *state.Store, srv harness.MCPSecretServer, search string, values []string) (state.SecretUse, error, error) {
 	argv := mcpArgv(srv)
 	u := state.SecretUse{Secrets: slices.Clone(srv.Secrets), Command: slices.Clone(argv), Folder: mcpNeutralDir(), SearchPath: search, Checked: state.SecretChecked{Entry: srv.Entry()}}
 	shown := slices.Concat(srv.Literal(), mcpBridge(srv), []string{srv.Name})
@@ -170,7 +170,7 @@ func useIDs(uses []state.SecretUse) []int64 {
 }
 
 func (r *runner) mcpAsk(ctx context.Context, v *vault, srv harness.MCPSecretServer, task int64, values []string, dry bool) (state.SecretUse, error) {
-	u, unchecked, err := r.mcpUse(ctx, v.st, srv, absoluteSearch(r.env.Getenv("PATH")), values)
+	u, unchecked, err := r.mcpSecretUse(ctx, v.st, srv, absoluteSearch(r.env.Getenv("PATH")), values)
 	if err != nil {
 		return u, err
 	}
@@ -297,7 +297,7 @@ func (r *runner) mcpStart(ctx context.Context, v *vault, srv harness.MCPSecretSe
 		search = allowed[0].SearchPath
 		allowed = slices.DeleteFunc(allowed, func(p state.SecretUse) bool { return p.SearchPath != search })
 	}
-	u, _, err := r.mcpUse(ctx, v.st, srv, search, values)
+	u, _, err := r.mcpSecretUse(ctx, v.st, srv, search, values)
 	if err != nil {
 		return fail(err)
 	}

@@ -152,7 +152,7 @@ func TestBadgeSetAfterTheStateIsKnownStillReachesTheSink(t *testing.T) {
 	}
 }
 
-func TestAStatusLoadAfterAnAnswerKeepsAnotherDecisionsPictures(t *testing.T) {
+func TestAnAnswerDropsOnlyItsOwnPictures(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		open    string
@@ -163,14 +163,11 @@ func TestAStatusLoadAfterAnAnswerKeepsAnotherDecisionsPictures(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := &App{Model: struct{ ReadModel }{}, Fleet: Fleet{ID: "f1", Name: "alpha"}, Screen: BoardScreen}
-			a.resetAnswer(c.open)
+			a.useAnswer(c.open)
 			a.answerPics = []chip{{id: 1, state: chipReady, title: "login.png"}}
-			a.nextNeed("d1")
+			a.dropAnswer("f1", "d1")
 			if got := len(a.answerPics) == 0; got != c.cleared {
 				t.Fatalf("pictures cleared = %v, want %v", got, c.cleared)
-			}
-			if !c.cleared && a.answerRef != "d2" {
-				t.Fatalf("open decision became %q", a.answerRef)
 			}
 		})
 	}

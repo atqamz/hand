@@ -2,12 +2,23 @@ package cli
 
 import (
 	"context"
+	"time"
 
 	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
+
+func backOff(last, connected time.Duration) time.Duration {
+	now := time.Now()
+	o := outage{wait: last}
+	if connected > 0 {
+		o.reached = now.Add(-connected)
+	}
+	o.backOff(now)
+	return o.wait
+}
 
 var (
 	WakeDigest         = wakeDigest
@@ -38,6 +49,8 @@ var (
 	BuildID            = buildID
 	BoardWait          = &boardStartWait
 	Reconnect          = &reconnectDelay
+	BackOff            = backOff
+	LuvusTimeout       = &luvusTimeout
 	UpdateMin          = &updateMin
 	UpdateHooks        = &updateHooks
 	UninstallHooks     = &uninstallHooks

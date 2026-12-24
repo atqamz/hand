@@ -38,7 +38,10 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 				Lines(1, composerLines(viewport)).FixedLineHeight(kit.Body.Line).
 				Grow(1).MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
 				TextColor(k.FG).PlaceholderColor(k.Muted).
-				OnChange(func() { a.saveDraft() }).
+				OnChange(func() {
+					delete(a.unsure, a.Fleet.ID)
+					a.saveDraft()
+				}).
 				OnPaste(func(text string) bool { return text == "" && a.pasteImage(clip) }).
 				OnTextKey(func(key ui.TextKey) bool {
 					if !keySend.is(key.Mods, key.Key) {
@@ -128,14 +131,9 @@ func (a *App) openBlockedNeed() {
 	if a.narrow {
 		a.chooseTab(tabNeeds)
 	}
-	items := a.visibleNeeds()
-	if len(items) > 0 {
-		a.needTop = needKey(items[0])
-	}
-	for _, n := range items {
+	for _, n := range a.visibleNeeds() {
 		if n.Kind == "blocked" && a.needOpens(n) {
-			a.needChosen = map[string]bool{needKey(n): true}
-			a.needClosedTop = ""
+			a.chooseNeed(needKey(n))
 			a.needReveal = needKey(n)
 			return
 		}

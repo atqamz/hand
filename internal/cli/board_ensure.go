@@ -86,9 +86,9 @@ func (r *runner) startBoard(ctx context.Context, up func() (bool, error), record
 			return await(ctx, "run `journalctl --user -u "+boardUnit+"`")
 		}
 	}
-	args, props := []string{"board"}, []string(nil)
+	args, props := []string{"board"}, []string{"TimeoutStopSec=" + unitStopSec}
 	if every := recordedEvery(r.root); every > 0 {
-		args, props = append(args, "--update-every", every.String()), []string{"KillMode=process"}
+		args, props = append(args, "--update-every", every.String()), append(props, "KillMode=process")
 	}
 	if recordedIroh(r.root) {
 		args = append(args, "--iroh")

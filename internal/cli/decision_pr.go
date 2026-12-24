@@ -17,7 +17,7 @@ func (e holdError) Error() string { return e.msg }
 
 var answerKey = regexp.MustCompile(`^\s*([0-9]+|[A-Z])[.)]\s`)
 
-func (r *runner) approval(ctx context.Context, rawURL, approve, question string, override bool) (state.PRApproval, error) {
+func (r *runner) approval(ctx context.Context, st *state.Store, rawURL, approve, question string, override bool) (state.PRApproval, error) {
 	if rawURL == "" || approve == "" {
 		return state.PRApproval{}, usageError{"--pr and --approve-option go together"}
 	}
@@ -34,6 +34,11 @@ func (r *runner) approval(ctx context.Context, rawURL, approve, question string,
 	}
 	if !info.Open {
 		return state.PRApproval{}, fmt.Errorf("%w: the pull request is not open", state.ErrInvalid)
+	}
+	if info.Checks == state.ChecksNone && !override {
+		if _, err := r.gateList(ctx, st, ref); err != nil {
+			return state.PRApproval{}, fmt.Errorf("%w: no check is reported for %s and the gate list gives none (%s), so `hand decision check` would refuse the yes; when the checks only have not started, ask again once they are reported; when the repository has none, ask with `--override` and say so in the question", state.ErrInvalid, state.ShortHead(info.Head), err)
+		}
 	}
 	return state.PRApproval{URL: ref.URL, Head: info.Head, Checks: info.Checks, Approve: approve, Override: override}, nil
 }
