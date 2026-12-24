@@ -17,6 +17,7 @@ import (
 var claudeInjected = regexp.MustCompile(`^<(task-notification|command-[a-z-]+|local-command-[a-z-]+|system-reminder|bash-[a-z-]+)>`)
 
 var (
+	clock     = time.Now
 	globFiles = filepath.Glob
 	globFirst = time.Second
 	globCap   = time.Minute
@@ -29,10 +30,11 @@ func (r *Reader) claude(s *session, id string) error {
 type listing struct {
 	mu    sync.Mutex
 	at    time.Time
+	turn  uint64
 	files map[string]string
 }
 
-func (r *Reader) find(root, name string, since time.Time) (string, time.Time, error) {
+func (r *Reader) find(root, name string, since time.Time, after uint64) (string, time.Time, uint64, error) {
 	r.mu.Lock()
 	l := r.folders[root]
 	if l == nil {
@@ -45,13 +47,13 @@ func (r *Reader) find(root, name string, since time.Time) (string, time.Time, er
 	r.mu.Unlock()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.at.Before(since) {
-		at := time.Now()
+	if l.turn <= after || l.at.Before(since) {
+		at, turn := clock(), r.listings.Add(1)
 		paths, err := globFiles(filepath.Join(root, "*", "*.jsonl"))
 		if err != nil {
-			return "", at, err
+			return "", at, turn, err
 		}
-		l.at, l.files = at, make(map[string]string, len(paths))
+		l.at, l.turn, l.files = at, turn, make(map[string]string, len(paths))
 		for _, p := range paths {
 			if base := filepath.Base(p); l.files[base] == "" {
 				l.files[base] = p
@@ -65,25 +67,28 @@ func (r *Reader) find(root, name string, since time.Time) (string, time.Time, er
 			}
 		})
 	}
-	return l.files[name], l.at, nil
+	return l.files[name], l.at, l.turn, nil
 }
 
 func (r *Reader) globbed(s *session, root, name string, line func([]byte)) error {
-	now := time.Now()
-	since := now.Add(-globFirst)
+	mark := r.listings.Load()
+	now := clock()
+	var after uint64
 	if s.file != "" {
 		err := s.follow(s.file, line)
 		if !errors.Is(err, ErrNoSession) {
 			return err
 		}
 		*s = session{offsets: map[string]int64{}}
-		since = now
+		mark = r.listings.Load()
+		after = mark
 	} else if now.Before(s.retryAt) {
 		return ErrNoSession
 	}
-	path, at, err := r.find(root, name, since)
-	if err == nil && path == "" && at.Before(now) {
-		path, at, err = r.find(root, name, now)
+	since := now.Add(-globFirst)
+	path, at, turn, err := r.find(root, name, since, after)
+	if err == nil && path == "" && turn <= mark {
+		path, at, turn, err = r.find(root, name, since, mark)
 	}
 	if err != nil {
 		return err
@@ -96,7 +101,7 @@ func (r *Reader) globbed(s *session, root, name string, line func([]byte)) error
 	s.retryAt, s.wait = time.Time{}, 0
 	s.file = path
 	err = s.follow(path, line)
-	if errors.Is(err, ErrNoSession) && at.Before(now) {
+	if errors.Is(err, ErrNoSession) && turn <= mark {
 		return r.globbed(s, root, name, line)
 	}
 	return err

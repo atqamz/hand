@@ -69,8 +69,9 @@ func TestASessionThatReadsSlowlyBlocksNoOther(t *testing.T) {
 }
 
 func TestColdSessionsShareOneFolderSearch(t *testing.T) {
-	home, id := coldHome(t, 20)
+	home, id := coldHome(t, 21)
 	globs := countGlobs(t)
+	stillClock(t)
 	previous := globFirst
 	globFirst = time.Hour
 	t.Cleanup(func() { globFirst = previous })
@@ -87,12 +88,19 @@ func TestColdSessionsShareOneFolderSearch(t *testing.T) {
 	if *globs != 1 {
 		t.Fatalf("globs = %d, want 1", *globs)
 	}
-	if err := os.WriteFile(filepath.Join(home, "projects", "-p0", id(20)+".jsonl"), []byte(coldLine), 0o600); err != nil {
+	if err := os.Rename(filepath.Join(home, "projects", "-p2", id(20)+".jsonl"), filepath.Join(home, "projects", "-p0", id(20)+".jsonl")); err != nil {
 		t.Fatal(err)
 	}
 	read(20)
 	if *globs != 2 {
-		t.Fatalf("globs after a new file = %d, want 2", *globs)
+		t.Fatalf("globs after a moved file = %d, want 2", *globs)
+	}
+	if err := os.WriteFile(filepath.Join(home, "projects", "-p0", id(21)+".jsonl"), []byte(coldLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read(21)
+	if *globs != 3 {
+		t.Fatalf("globs after a new file = %d, want 3", *globs)
 	}
 }
 
