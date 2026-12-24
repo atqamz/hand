@@ -15,6 +15,7 @@ import (
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/secret"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/vault"
 )
 
 var errMCPSecret = errors.New("secret")
@@ -90,12 +91,12 @@ func (r *runner) mcpSecretUse(ctx context.Context, st *state.Store, srv harness.
 	hidden := func() {
 		u.Command, u.SearchPath, u.Checked.Files, u.Reason = []string{"[redacted]"}, "[redacted]", nil, "literal-secret"
 		for i, ref := range u.Secrets {
-			if literal(ref.Env, values) || literal(ref.Name, values) {
+			if vault.Literal(ref.Env, values) || vault.Literal(ref.Name, values) {
 				u.Secrets[i], u.Checked.Asked = state.SecretRef{Env: "[redacted]", Name: "[redacted]"}, nil
 			}
 		}
 	}
-	if holds(search, values) || slices.ContainsFunc(shown, func(s string) bool { return literal(s, values) }) {
+	if vault.Holds(search, values) || slices.ContainsFunc(shown, func(s string) bool { return vault.Literal(s, values) }) {
 		hidden()
 		return u, nil, nil
 	}
@@ -126,15 +127,15 @@ func (r *runner) mcpSecretUse(ctx context.Context, st *state.Store, srv harness.
 	}
 	var unchecked error
 	u.Checked.Files, unchecked = r.mcpFiles(srv, u.Folder, search)
-	if slices.ContainsFunc(u.Checked.Files, func(f secret.File) bool { return holds(f.Path, values) || holds(f.Real, values) }) {
+	if slices.ContainsFunc(u.Checked.Files, func(f secret.File) bool { return vault.Holds(f.Path, values) || vault.Holds(f.Real, values) }) {
 		hidden()
 		return u, nil, nil
 	}
 	var script secret.Unnamed
-	if errors.As(unchecked, &script) && !holds(string(script), values) {
+	if errors.As(unchecked, &script) && !vault.Holds(string(script), values) {
 		unchecked = fmt.Errorf("%w; it stopped at the `#!` line of %s", unchecked, visible(string(script)))
 	}
-	if unchecked != nil && holds(unchecked.Error(), values) {
+	if unchecked != nil && vault.Holds(unchecked.Error(), values) {
 		unchecked = errors.New("a file it names cannot be read")
 	}
 	if unchecked != nil {
@@ -155,7 +156,7 @@ func (r *runner) mcpMatched(ctx context.Context, st *state.Store, srv harness.MC
 }
 
 func mcpSecretName(name string, values []string) string {
-	if holds(name, values) {
+	if vault.Holds(name, values) {
 		return "[redacted]"
 	}
 	return name
@@ -169,7 +170,7 @@ func useIDs(uses []state.SecretUse) []int64 {
 	return out
 }
 
-func (r *runner) mcpAsk(ctx context.Context, v *vault, srv harness.MCPSecretServer, task int64, values []string, dry bool) (state.SecretUse, error) {
+func (r *runner) mcpAsk(ctx context.Context, v *fleetVault, srv harness.MCPSecretServer, task int64, values []string, dry bool) (state.SecretUse, error) {
 	u, unchecked, err := r.mcpSecretUse(ctx, v.st, srv, absoluteSearch(r.env.Getenv("PATH")), values)
 	if err != nil {
 		return u, err
@@ -185,10 +186,10 @@ func (r *runner) mcpAsk(ctx context.Context, v *vault, srv harness.MCPSecretServ
 			return u, err
 		}
 	}
-	return v.st.RequestServerUse(ctx, u, useIDs(matched), state.SecretRequest{Open: v.open, Card: mcpCard(srv), Unchecked: unchecked, DryRun: dry})
+	return v.st.RequestServerUse(ctx, u, useIDs(matched), state.SecretRequest{Open: v.Open, Card: mcpCard(srv), Unchecked: unchecked, DryRun: dry})
 }
 
-func (r *runner) mcpProblem(ctx context.Context, v *vault, u state.SecretUse) (string, error) {
+func (r *runner) mcpProblem(ctx context.Context, v *fleetVault, u state.SecretUse) (string, error) {
 	switch {
 	case u.Answer == state.GrantAllow && u.State == state.UseFinished:
 		return "", nil
@@ -214,7 +215,7 @@ func (r *runner) mcpProblem(ctx context.Context, v *vault, u state.SecretUse) (s
 		case secrets[i].Value == nil:
 			out = append(out, "secret "+name+" has no value; the operator adds it with `hand secret add "+name+"`")
 		default:
-			if _, err := v.open(name, secrets[i].Value); err != nil {
+			if _, err := v.Open(name, secrets[i].Value); err != nil {
 				out = append(out, "the value of secret "+name+" cannot be read ("+err.Error()+"); the operator adds it with `hand secret add "+name+"`")
 			}
 		}
@@ -231,7 +232,7 @@ func (r *runner) mcpConsent(ctx context.Context, st *state.Store, servers []harn
 	if err != nil {
 		return nil, err
 	}
-	values, err := v.values(ctx)
+	values, err := v.Values(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -279,11 +280,11 @@ func mcpSecretHash(ctx context.Context, st *state.Store, svc harness.MCPService,
 	return svc.Hash() + hex.EncodeToString(sum[:8]), nil
 }
 
-func (r *runner) mcpStart(ctx context.Context, v *vault, srv harness.MCPSecretServer, caller state.SecretUse) (state.SecretUse, []string, []string, error) {
+func (r *runner) mcpStart(ctx context.Context, v *fleetVault, srv harness.MCPSecretServer, caller state.SecretUse) (state.SecretUse, []string, []string, error) {
 	fail := func(err error) (state.SecretUse, []string, []string, error) {
 		return state.SecretUse{}, nil, nil, err
 	}
-	values, err := v.values(ctx)
+	values, err := v.Values(ctx)
 	if err != nil {
 		return fail(err)
 	}
@@ -302,7 +303,7 @@ func (r *runner) mcpStart(ctx context.Context, v *vault, srv harness.MCPSecretSe
 		return fail(err)
 	}
 	u.Who, u.TaskID, u.AttemptID = caller.Who, caller.TaskID, caller.AttemptID
-	u, given, err := v.st.StartServerUse(ctx, u, useIDs(allowed), state.SecretRequest{Open: v.open})
+	u, given, err := v.st.StartServerUse(ctx, u, useIDs(allowed), state.SecretRequest{Open: v.Open})
 	if err != nil {
 		return fail(fmt.Errorf("the start could not be recorded, so nothing started: %w", err))
 	}
@@ -436,11 +437,11 @@ func mcpCard(srv harness.MCPSecretServer) func(state.SecretUse) string {
 		notes := map[string]string{
 			state.GrantAllow:  "every task's workers get this exact server until the entry or a checked file changes",
 			state.GrantNotNow: "no worker starts with this server",
-			state.GrantNever:  "nothing gets " + names + " until you change this in a terminal",
+			state.GrantNever:  "nothing gets " + names + " until you change this on the host",
 		}
 		var options []string
 		if len(u.Checked.Asked) > 1 {
-			options = append(options, "Never takes one secret at a time: set each with `hand secret allow` in a terminal.", "")
+			options = append(options, "Never takes one secret at a time: set each on the Secrets page of the Hand window on the host or with `hand secret allow` in a terminal there.", "")
 		}
 		for _, c := range state.OfferedChoices(u) {
 			options = append(options, c.Key+". "+c.Label+" — "+notes[c.Grant])
@@ -451,7 +452,7 @@ func mcpCard(srv harness.MCPSecretServer) func(state.SecretUse) string {
 
 func mcpCheckSecrets(r *runner, sets []harness.MCPSetInfo) ([][]string, error) {
 	var rows [][]string
-	var v *vault
+	var v *fleetVault
 	var values []string
 	ctx := r.ctx()
 	for _, s := range sets {
@@ -472,7 +473,7 @@ func mcpCheckSecrets(r *runner, sets []harness.MCPSetInfo) ([][]string, error) {
 					return nil, err
 				}
 				defer v.st.Close()
-				if values, err = v.values(ctx); err != nil {
+				if values, err = v.Values(ctx); err != nil {
 					return nil, err
 				}
 			}

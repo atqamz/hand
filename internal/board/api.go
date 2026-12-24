@@ -66,6 +66,8 @@ var apiRoutes = []apiRoute{
 	{http.MethodGet, "/skills", func(b *Board) http.HandlerFunc { return b.apiSkills }},
 	{http.MethodGet, "/gc", func(b *Board) http.HandlerFunc { return b.apiGC }},
 	{http.MethodGet, "/mcp", func(b *Board) http.HandlerFunc { return b.apiMCP }},
+	{http.MethodGet, "/secrets", func(b *Board) http.HandlerFunc { return b.apiSecrets }},
+	{http.MethodGet, "/secret/{name}/history", func(b *Board) http.HandlerFunc { return b.apiSecretHistory }},
 	{http.MethodGet, "/task/{id}", func(b *Board) http.HandlerFunc { return b.apiTask }},
 	{http.MethodGet, "/attempt/{id}", func(b *Board) http.HandlerFunc { return b.apiAttempt }},
 	{http.MethodGet, "/decision/{id}", func(b *Board) http.HandlerFunc { return b.apiDecision }},
@@ -78,6 +80,12 @@ var apiRoutes = []apiRoute{
 	{http.MethodPost, "/inbox", func(b *Board) http.HandlerFunc { return b.apiInboxUpload }},
 	{http.MethodPost, "/phone/app", func(b *Board) http.HandlerFunc { return b.apiPhoneApp }},
 	{http.MethodPost, "/phone/revoke", func(b *Board) http.HandlerFunc { return b.apiPhoneRevoke }},
+	{http.MethodPost, "/secrets", func(b *Board) http.HandlerFunc { return b.apiSecretAdd }},
+	{http.MethodPost, "/secret/{name}/value", func(b *Board) http.HandlerFunc { return b.apiSecretValue }},
+	{http.MethodPost, "/secret/{name}/allow", func(b *Board) http.HandlerFunc { return b.apiSecretAllow }},
+	{http.MethodPost, "/secret/{name}/remove", func(b *Board) http.HandlerFunc { return b.apiSecretRemove }},
+	{http.MethodPost, "/use/{id}/output", func(b *Board) http.HandlerFunc { return b.apiSecretOutput }},
+	{http.MethodPost, "/decision/{id}/secret", func(b *Board) http.HandlerFunc { return b.apiSecretCard }},
 	{http.MethodPost, "/session/revoke", func(b *Board) http.HandlerFunc { return b.apiSessionRevoke }},
 	{http.MethodPost, "/message", func(b *Board) http.HandlerFunc { return b.apiMessage }},
 	{http.MethodPost, "/supervisor/start", func(b *Board) http.HandlerFunc { return b.apiStart }},
@@ -596,10 +604,11 @@ type APIPicture struct {
 }
 
 type APIDecisionDetail struct {
-	Decision APIDecision `json:"decision"`
-	Task     APITask     `json:"task"`
-	Body     string      `json:"body"`
-	Options  []APIOption `json:"options"`
+	Decision APIDecision   `json:"decision"`
+	Task     APITask       `json:"task"`
+	Body     string        `json:"body"`
+	Options  []APIOption   `json:"options"`
+	Secret   *APISecretAsk `json:"secret,omitempty"`
 }
 
 type APIReportDetail struct {
@@ -2499,6 +2508,15 @@ func (b *Board) apiDecisionData(ctx context.Context, id int64) (APIDecisionDetai
 		Task:     apiTask(v.Task),
 		Body:     v.Decision.Body(),
 		Options:  make([]APIOption, 0, len(opts)),
+	}
+	if v.Decision.Status == state.DecisionOpen {
+		name, err := b.secretAsked(ctx, id)
+		if err != nil {
+			return APIDecisionDetail{}, err
+		}
+		if name != "" {
+			out.Secret = &APISecretAsk{Name: name}
+		}
 	}
 	for _, o := range opts {
 		ao := APIOption{Key: o.Key, Label: o.Label, Note: o.Note, Value: o.Value, Recommended: o.Recommended, Other: o.Other, Long: o.Long}

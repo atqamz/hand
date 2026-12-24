@@ -436,11 +436,11 @@ func SelectScrolling(c *ui.Context, k Colors, value *string, options []Option, s
 	selectField(c, k, "", value, options, state)
 }
 
-func SelectLabel(c *ui.Context, k Colors, label string, value *string, options []Option) {
-	selectField(c, k, label, value, options, nil)
+func SelectLabel(c *ui.Context, k Colors, label string, value *string, options []Option) ui.Element {
+	return selectField(c, k, label, value, options, nil)
 }
 
-func selectField(c *ui.Context, k Colors, name string, value *string, options []Option, state *ui.ScrollState) {
+func selectField(c *ui.Context, k Colors, name string, value *string, options []Option, state *ui.ScrollState) ui.Element {
 	sel := ui.SelectBase(c, value)
 	label := ""
 	for _, o := range options {
@@ -495,6 +495,7 @@ func selectField(c *ui.Context, k Colors, name string, value *string, options []
 	if state != nil && !sel.Open() {
 		*state = ui.ScrollState{}
 	}
+	return trigger
 }
 
 func Button(c *ui.Context, k Colors, key, label string, width float32, disabled bool) bool {
@@ -515,6 +516,10 @@ func LabeledButton(c *ui.Context, k Colors, key, text, label string, width float
 }
 
 func PrimaryButton(c *ui.Context, k Colors, key, label string, width float32, disabled bool) bool {
+	return PrimaryElement(c, k, key, label, width, disabled).Clicked()
+}
+
+func PrimaryElement(c *ui.Context, k Colors, key, label string, width float32, disabled bool) ui.Element {
 	el := ui.ButtonBase(c.Key(key)).Height(Control).Padding(0, Space10).Radius(RadiusMD).
 		Background(k.Primary).Justify(ui.Center).AlignItems(ui.Center).
 		Disabled(disabled).Cursor(ui.CursorPointer).Label(label)
@@ -524,7 +529,7 @@ func PrimaryButton(c *ui.Context, k Colors, key, label string, width float32, di
 	el.Children(func() {
 		ui.Text(c, label).FontSize(Body.Size).Bold().TextColor(k.OnPrimary).SingleLine()
 	})
-	return el.Clicked()
+	return el
 }
 
 func TextButton(c *ui.Context, k Colors, key, label string) bool {

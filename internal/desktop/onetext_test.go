@@ -163,6 +163,24 @@ var onePlaces = []onePlace{
 		app.OpenDoc("reports/t1/x.csv")
 		return app, tt
 	}},
+	{"secret card on the rail", true, oneSecretCard(false)},
+	{"secret card page", true, oneSecretCard(true)},
+}
+
+func oneSecretCard(page bool) func(*testing.T, *fixture, string) (*desktop.App, *ui.Tester) {
+	return func(t *testing.T, f *fixture, text string) (*desktop.App, *ui.Tester) {
+		dd := f.decision[fleetID]
+		dd.Decision.Headline, dd.Decision.Question, dd.Body = "Needs a secret", "Needs a secret\n\n"+text, text
+		dd.Options, dd.Secret = nil, &desktop.SecretAsk{Name: "deploy-key"}
+		f.decision[fleetID] = dd
+		st := f.status[fleetID]
+		st.Needs = desktop.Needs{Waiting: 1, Items: []desktop.Need{decisionNeed(dd.Decision.Ref)}}
+		f.status[fleetID] = st
+		if page {
+			return oneOpen(t, f, dd.Decision.Ref)
+		}
+		return oneOpen(t, f, "")
+	}
 }
 
 func oneCard(set func(*fixture, string) desktop.Need) func(*testing.T, *fixture, string) (*desktop.App, *ui.Tester) {

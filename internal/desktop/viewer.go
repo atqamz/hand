@@ -481,7 +481,7 @@ func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 					TextColor(p.neutral).FontFeatures("tnum")
 			})
 			a.prLine(c, p, d.Decision.PR)
-			if body := decisionProse(d); body != "" {
+			if body := a.cardProse(d, decisionProse(d)); body != "" {
 				a.markdown(c, body)
 			}
 			task := ui.ButtonBase(c.Key("decision-task:" + d.Task.Ref)).AlignSelf(ui.Start).

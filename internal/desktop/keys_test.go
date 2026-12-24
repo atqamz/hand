@@ -166,10 +166,12 @@ func TestEveryKeyTheWindowHandlesComesFromTheTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCalls := map[callSite]bool{
-		{"needs.go", "choiceKeys", "0", "key"}:         true,
-		{"needs.go", "choiceKeys", "ui.Shift", "key"}:  true,
-		{"needs.go", "choiceKeys", "0", "ui.KeyEnter"}: true,
-		{"hold.go", "watchTyping", "mods", "key"}:      true,
+		{"needs.go", "choiceKeys", "0", "key"}:                  true,
+		{"needs.go", "choiceKeys", "ui.Shift", "key"}:           true,
+		{"needs.go", "choiceKeys", "0", "ui.KeyEnter"}:          true,
+		{"hold.go", "watchTyping", "mods", "key"}:               true,
+		{"secretspage.go", "holdSecretKeys", "0", "key"}:        true,
+		{"secretspage.go", "holdSecretKeys", "ui.Shift", "key"}: true,
 	}
 	wantRefs := map[string]bool{
 		"needs.go choiceKeys ui.KeyEnter": true, "needs.go choicePress ui.Key0": true,

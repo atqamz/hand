@@ -316,6 +316,11 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 	henv.Dir = home
 	henv.Cache = fleet.ModelsCache(home)
 	henv.Finds = harness.NewFindCache(5*time.Second, r.env.Now)
+	root, rootErr := r.rootDir()
+	if rootErr != nil {
+		_ = st.Close()
+		return nil, nil, rootErr
+	}
 	fb := &fleetBoard{home: home, st: st, opts: board.Options{
 		Controls:   loopback,
 		Control:    control(r.env, home, r.generation),
@@ -325,6 +330,7 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 		Luvus:      r.client(fleet.Session(id)),
 		Transcript: transcripts,
 		Home:       home,
+		Root:       root,
 		Base:       "/" + id,
 		Iroh:       iroh,
 		HostName:   hostName(),

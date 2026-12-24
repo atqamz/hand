@@ -1138,8 +1138,8 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 				a.needReadError(c, p, "retry-decision:"+need.Decision, a.decErr, func() { a.decTried, a.decErr = "", "" })
 			case d.Decision.Ref == need.Decision:
 				a.prLine(c, p, d.Decision.PR)
-				if body := questionBody(d.Decision.Question, d.Decision.Headline, d.Options); body != "" {
-					a.markdown(c, body)
+				if body := a.cardProse(d, questionBody(d.Decision.Question, d.Decision.Headline, d.Options)); body != "" {
+					a.markdown(c, shownText(body))
 				}
 				a.answerForm(c, k, p, d)
 			default:
@@ -1751,6 +1751,13 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		return
 	}
 	a.answerAsks(d)
+	if d.Secret != nil {
+		if !a.remoteFleet() {
+			a.secretCard(c, k, p, d)
+			return
+		}
+		ui.Text(c, "Paired host · give the value in the Hand window there").FontSize(kit.Meta.Size).TextColor(p.wait)
+	}
 	multi := d.Decision.Multi
 	selected := []string(nil)
 	if multi {
@@ -1785,7 +1792,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	if other {
 		placeholder = "Write your answer (required)"
 	}
-	note := ui.TextArea(c, &a.AnswerNote).Label("Note").Placeholder(placeholder)
+	note := ui.TextArea(c.Key("answer-note"), &a.AnswerNote).Label("Note").Placeholder(placeholder)
 	if len(d.Options) > 0 {
 		note = note.Lines(1, 1).MinHeight(kit.Control)
 	}
@@ -1842,7 +1849,7 @@ func choicePress(key string) (ui.Key, bool, bool) {
 }
 
 func (a *App) choiceKeys(c *ui.Context, d DecisionDetail) {
-	if a.locked() || d.Decision.Status != "open" || len(d.Options) == 0 {
+	if a.locked() || d.Decision.Status != "open" || len(d.Options) == 0 || d.Secret != nil && !a.remoteFleet() {
 		return
 	}
 	a.answerAsks(d)

@@ -62,6 +62,7 @@ type Options struct {
 	Luvus      luvus.Client
 	Transcript *transcript.Reader
 	Home       string
+	Root       string
 	Base       string
 	Tick       time.Duration
 	Beat       time.Duration
