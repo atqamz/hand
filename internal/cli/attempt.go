@@ -242,7 +242,8 @@ func cmdAttemptStart(r *runner, args []string) error {
 	if err := harness.CheckPrompt(spec.Harness, text); err != nil {
 		return err
 	}
-	return r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
+	reached := false
+	err = r.withAttempts(func(ctx context.Context, st *state.Store, c luvus.Client) error {
 		task, err := st.Task(ctx, taskID)
 		if err != nil {
 			return err
@@ -298,6 +299,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 			}
 		}
 		r.warnLiveAttempts(ctx, st)
+		reached = true
 		running, err := r.launchWorker(ctx, st, c, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, ArgvFor: argvFor, Continues: continues}, g, start, exe, compact, noDisplay)
 		if err != nil {
 			return err
@@ -318,7 +320,6 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if mcpReceipt != "" {
 			d.Field("mcp", mcpReceipt)
 		}
-		r.fieldWarn(&d)
 		d.Field("pane", running.PaneID)
 		help := []string{"Check it: `hand attempt show " + ref + "`", "Watch it live: `hand attach " + ref + "`"}
 		fields, more, err := r.afterStart(ctx, st, c, running, project.Repo)
@@ -328,10 +329,15 @@ func cmdAttemptStart(r *runner, args []string) error {
 		for _, f := range fields {
 			d.Field(f[0], f[1])
 		}
+		r.fieldWarn(&d)
 		help = append(help, more...)
 		d.Help(help...)
 		return r.print(&d)
 	})
+	if !reached {
+		return startedNothing(err)
+	}
+	return err
 }
 
 func (r *runner) startGuards(ctx context.Context, st *state.Store, name string, minFree int64, anyway bool) error {
@@ -361,21 +367,16 @@ func (r *runner) warnLiveAttempts(ctx context.Context, st *state.Store) {
 	}
 }
 
-func failLaunch(ctx context.Context, st *state.Store, a state.Attempt, err error) error {
-	if errors.Is(err, errLaunchUnknown) {
-		return err
-	}
-	if _, endErr := st.EndAttempt(ctx, a.ID, state.AttemptFailed, err.Error()); endErr != nil {
-		return errors.Join(err, endErr)
-	}
-	return err
-}
-
 func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Client, spec state.AttemptSpec, g gitcfg.Repo, start, exe string, compact int, noDisplay bool) (state.Attempt, error) {
 	a, err := st.AddAttempt(ctx, spec, fleet.Worktrees(r.root, r.fleet.ID))
 	if err != nil {
-		return a, err
+		return a, startedNothing(err)
 	}
+	unlock, err := r.holdLaunch(a.ID)
+	if err != nil {
+		return a, r.failLaunch(ctx, st, a, err)
+	}
+	defer unlock()
 	wrapper := []string{exe, "attempt", "_exec", "--root", r.root, "--dir", r.scratchDir(a)}
 	if compact > 0 {
 		wrapper = append(wrapper, "--compact-percent", strconv.Itoa(compact))
@@ -397,7 +398,7 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 	}
 	running, err := launch(ctx, st, c, a, g, start, append(append(wrapper, "--"), a.Argv...), r.requester(), r.ownSocket())
 	if err != nil {
-		return a, failLaunch(ctx, st, a, err)
+		return a, r.failLaunch(ctx, st, a, err)
 	}
 	return running, nil
 }
@@ -413,8 +414,8 @@ func (r *runner) afterStart(ctx context.Context, st *state.Store, c luvus.Client
 		if kind == "keys" {
 			detail += state.LaunchKeys
 		}
-		if err := st.NoteAttempt(ctx, a.ID, kind, detail); !errors.Is(err, state.ErrConflict) {
-			return err
+		if err := st.NoteAttempt(ctx, a.ID, kind, detail); err != nil && !errors.Is(err, state.ErrConflict) {
+			r.warn(unrecorded(ref+" runs and its launch screen was handled", "do not start it again, look with `hand attempt read "+ref+"`", err))
 		}
 		return nil
 	})
@@ -1216,6 +1217,7 @@ func launch(ctx context.Context, st *state.Store, c luvus.Client, a state.Attemp
 	}
 	add := []string{"--no-track", "-b", a.Branch, a.Worktree, base}
 	if a.Continues != 0 {
+		freeBranch(ctx, st, g, a)
 		add = []string{a.Worktree, a.Branch}
 	}
 	if err := g.AddWorktree(ctx, a.Worktree, add...); err != nil {
@@ -1231,13 +1233,17 @@ func openPane(ctx context.Context, st *state.Store, c luvus.Client, a state.Atte
 	term, err := c.Create(ctx, dir, "hand-"+state.AttemptRef(a.ID), run)
 	if err == nil {
 		running, err := st.AttemptRunning(ctx, a.ID, stateTerminal(term, socket))
-		if err != nil {
-			return a, errors.Join(err, stopErr(stopWorker(ctx, c, term, who)))
+		if err == nil {
+			return running, nil
 		}
-		return running, nil
+		if stopped := stopErr(stopWorker(ctx, c, term, who)); stopped != nil {
+			return a, unstopped(a, err, stopped)
+		}
+		return a, fmt.Errorf("%w: %w", errPaneUnrecorded, err)
 	}
 	if luvus.Code(err) == "" {
-		err = fmt.Errorf("%w: %w; attempt %s stays launching, and sync fails it %s after it started", errLaunchUnknown, err, state.AttemptRef(a.ID), launchGrace)
+		ref := state.AttemptRef(a.ID)
+		err = fmt.Errorf("%w: %w; a worker may run as %s, so do not start another: attempt %s stays launching, and sync fails it %s after it started", errLaunchUnknown, err, ref, ref, launchGrace)
 		return a, errors.Join(err, closeErr(closeLabelled(ctx, c, "hand-"+state.AttemptRef(a.ID), a.TerminalID, who)))
 	}
 	return a, undo(runtimeErr(err))
