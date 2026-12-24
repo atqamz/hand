@@ -176,13 +176,19 @@ func TestDecisionAskRefusesAHeadThatNothingChecks(t *testing.T) {
 		t.Fatalf("listed but not started code=%d stderr=%q", code, errOut)
 	}
 
+	refused := func(cause string) {
+		t.Helper()
+		_, errOut, code := p.h.run(append([]string{"decision", "ask"}, ask...)...)
+		if code != 2 || !strings.Contains(errOut, "no check is reported for 1a2b3c4") || !strings.Contains(errOut, cause) || !strings.Contains(errOut, "`--override`") {
+			t.Fatalf("no checks code=%d stderr=%q, want %q", code, errOut, cause)
+		}
+	}
+	writeFiles(t, p.h.home, map[string]string{"gates/app.txt": "check [CI] Gate\nchek x\n"})
+	refused("line 2: unknown rule chek")
 	if err := os.Remove(filepath.Join(p.h.home, "gates", "app.txt")); err != nil {
 		t.Fatal(err)
 	}
-	_, errOut, code := p.h.run(append([]string{"decision", "ask"}, ask...)...)
-	if code != 2 || !strings.Contains(errOut, "no check is reported for 1a2b3c4") || !strings.Contains(errOut, "`--override`") {
-		t.Fatalf("no checks code=%d stderr=%q", code, errOut)
-	}
+	refused("no gate list at")
 	if list := p.h.ok("decision", "list", "--all"); strings.Contains(list, "d2") {
 		t.Fatalf("a refused ask stored a decision: %q", list)
 	}
