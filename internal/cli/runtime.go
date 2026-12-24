@@ -212,7 +212,13 @@ func (r *runner) sync(ctx context.Context, st *state.Store, c luvus.Client, caps
 		if !ok {
 			continue
 		}
-		err = r.settle(ctx, st, c, caps, a.ID)
+		if a.Status == state.AttemptLaunching && r.markedNoWorker(a.ID) {
+			if failed := r.failUnrecorded(ctx, st, a.ID); a.TaskID == r.starting {
+				err = failed
+			}
+		} else {
+			err = r.settle(ctx, st, c, caps, a.ID)
+		}
 		unlock()
 		if err != nil {
 			return err
