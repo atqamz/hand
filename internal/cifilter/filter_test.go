@@ -3,6 +3,7 @@ package cifilter
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -457,7 +459,7 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 	mac := map[string]bool{
 		"x/y_darwin.go":                             true,
 		"x/y_darwin_arm64_test.go":                  true,
-		"internal/cifilter/testdata/branches.go":    true,
+		"x/bundle_e2e_test.go":                      true,
 		"install.sh":                                true,
 		"internal/launcher/x.go":                    true,
 		"internal/desktopasset/x.go":                true,
@@ -466,7 +468,6 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 		".github/workflows/check.yaml":              true,
 		".github/workflows/desktop.yaml":            true,
 		".github/scripts/detect-changes.sh":         true,
-		"internal/cifilter/testdata/asset.go":       true,
 		"x/y_windows.go":                            false,
 		"x/y_unix.go":                               false,
 		"internal/state/x.go":                       false,
@@ -501,6 +502,62 @@ func TestOnlySystemSpecificChangesRunTheWindowsAndMacOSTests(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%v: system=%t, want %t", c.env, got, c.want)
+		}
+	}
+}
+
+func TestASharedFileRunsTheMacOSJobsOnlyWhenTheChangeIsAboutMacOS(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the filter is a bash script; the Linux and macOS jobs run this")
+	}
+	script, err := filepath.Abs(path.Join(root, filter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := "package x\n\nfunc New() bool {\n\treturn runtime.GOOS == \"darwin\"\n}\n\nfunc Draw() {\n\tprintln(1)\n}\n"
+	table := "package x\n\nvar triples = map[string]string{\n\t\"linux/amd64\": \"l\",\n\n\t\"darwin/arm64\": \"d\",\n}\n"
+	test := "package x\n\nfunc TestCycle(t *testing.T) {\n\tfiles[\"hand-darwin-arm64.tar.gz\"] = archive\n\trun(1)\n}\n"
+	assets := "set -eu\n\nassets='hand-linux-amd64 hand-darwin-arm64'\n\ncase \"$1\" in\n  upload) echo ;;\nesac\n"
+	dist := "set -eu\n\nfor target in linux/amd64 darwin/arm64; do\n\techo \"$target\"\ndone\n"
+	for _, c := range []struct {
+		name, file, before, old, new string
+		want                         bool
+	}{
+		{"another function", "app.go", app, "println(1)", "println(2)", false},
+		{"the line that names darwin", "app.go", app, `== "darwin"`, `!= "darwin"`, true},
+		{"the function that names darwin", "new.go", app, "return ", "return !", true},
+		{"a table of targets", "fetch.go", table, `"d"`, `"e"`, true},
+		{"a test that feeds a macOS archive", "run_test.go", test, "run(1)", "run(2)", true},
+		{"a list of assets", "release-assets.sh", assets, "hand-darwin-arm64'", "hand-darwin-arm64 x'", true},
+		{"another command of that script", "keep.sh", assets, "upload) echo", "upload) true", false},
+		{"a loop over targets", "e2e-dist.sh", dist, `echo "$target"`, `printf "$target"`, true},
+		{"a build tag for darwin", "tag.go", "//go:build linux || darwin\n\npackage x\n\nvar a = 1\n", "a = 1", "a = 2", true},
+		{"a build tag against darwin", "not.go", "//go:build unix && !darwin\n\npackage x\n\nvar a = 1\n", "a = 1", "a = 2", false},
+	} {
+		dir := t.TempDir()
+		run := func(name string, args ...string) string {
+			cmd := exec.Command(name, args...)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "EVENT=pull_request", "BASE_REF=main", "BEFORE=", "GITHUB_OUTPUT=")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s: %s %q: %v\n%s", c.name, name, args, err, out)
+			}
+			return string(out)
+		}
+		write := func(body string) {
+			if err := os.WriteFile(filepath.Join(dir, c.file), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			run("git", "add", c.file)
+			run("git", "commit", "-qm", "x")
+		}
+		run("git", "init", "-q")
+		write(c.before)
+		run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+		write(strings.Replace(c.before, c.old, c.new, 1))
+		if out := run("bash", script); !strings.Contains(out, fmt.Sprintf("\nmacos=%t\n", c.want)) {
+			t.Errorf("%s: a change of %s wants macos=%t:\n%s", c.name, c.file, c.want, out)
 		}
 	}
 }
