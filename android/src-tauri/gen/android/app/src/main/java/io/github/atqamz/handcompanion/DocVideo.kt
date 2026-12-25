@@ -1,7 +1,13 @@
 package io.github.atqamz.handcompanion
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaDataSource
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.media.MediaPlayer
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -31,6 +37,77 @@ interface VideoPlayer : AudioPlayer {
     get() = null
 
   fun display(holder: SurfaceHolder?)
+
+  fun setMuted(muted: Boolean) {}
+}
+
+internal fun audioFocusLoss(change: Int): Boolean =
+  change == AudioManager.AUDIOFOCUS_LOSS ||
+    change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+    change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+
+interface AudioFocus {
+  fun hold(video: Boolean, onLost: () -> Unit): Boolean
+
+  fun drop()
+}
+
+object NoAudioFocus : AudioFocus {
+  override fun hold(video: Boolean, onLost: () -> Unit) = true
+
+  override fun drop() {}
+}
+
+class PlatformAudioFocus(context: Context) : AudioFocus {
+  private val manager = context.getSystemService(AudioManager::class.java)
+  private val handler = Handler(Looper.getMainLooper())
+  private var request: AudioFocusRequest? = null
+  private var legacy: AudioManager.OnAudioFocusChangeListener? = null
+  private var held = false
+
+  override fun hold(video: Boolean, onLost: () -> Unit): Boolean {
+    val audio = manager ?: return false
+    if (held) return true
+    val listener = AudioManager.OnAudioFocusChangeListener { change ->
+      if (audioFocusLoss(change)) handler.post(onLost)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val built =
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+          .setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_MEDIA)
+              .setContentType(if (video) AudioAttributes.CONTENT_TYPE_MOVIE else AudioAttributes.CONTENT_TYPE_MUSIC)
+              .build()
+          )
+          .setWillPauseWhenDucked(true)
+          .setOnAudioFocusChangeListener(listener, handler)
+          .build()
+      request = built
+      held = audio.requestAudioFocus(built) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+      if (!held) request = null
+    } else {
+      legacy = listener
+      @Suppress("DEPRECATION")
+      held = audio.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+      if (!held) legacy = null
+    }
+    return held
+  }
+
+  override fun drop() {
+    val audio = manager ?: return
+    if (!held) return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      request?.let(audio::abandonAudioFocusRequest)
+    } else {
+      @Suppress("DEPRECATION")
+      audio.abandonAudioFocus(legacy)
+    }
+    held = false
+    request = null
+    legacy = null
+  }
 }
 
 fun interface VideoOpener {
@@ -217,6 +294,11 @@ object PlatformVideo : VideoOpener {
       override fun display(holder: SurfaceHolder?) =
         try {
           player.setDisplay(holder)
+        } catch (_: IllegalStateException) {}
+
+      override fun setMuted(muted: Boolean) =
+        try {
+          player.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f)
         } catch (_: IllegalStateException) {}
 
       override fun release() = releaseStream(reader, player::release)

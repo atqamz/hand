@@ -435,7 +435,13 @@ class HandActivity : ComponentActivity() {
       this,
       viewModelFactory {
         initializer {
-          DocModel(fleet, path, CoreTransport, pdfOpener = PlatformPdf(File(cacheDir, "doc")))
+          DocModel(
+            fleet,
+            path,
+            CoreTransport,
+            pdfOpener = PlatformPdf(File(cacheDir, "doc")),
+            focus = PlatformAudioFocus(applicationContext)
+          )
         }
       }
     )["doc:$fleet:$path", DocModel::class.java]
@@ -674,7 +680,9 @@ class HandActivity : ComponentActivity() {
           openWith = openWith,
           save = save,
           share = shareFile,
-          copyPath = copyPath
+          copyPath = copyPath,
+          mute = model::toggleMute,
+          fullScreen = model::toggleFullscreen
         )
       }
     DocScreen(fleet, path, state, onBack, model::retry, model::more, model::page, onTarget, tools)
@@ -1017,7 +1025,13 @@ class HandActivity : ComponentActivity() {
               )
             }
             if (top != null) {
-              BackHandler(onBack = back)
+              BackHandler(
+                onBack = {
+                  val page = pageTarget(top)
+                  val doc = if (page is ThreadTarget.Doc) docModel(open.orEmpty(), page.path) else null
+                  if (doc != null && doc.state.value.audio?.fullscreen == true) doc.toggleFullscreen() else back()
+                }
+              )
               holder.SaveableStateProvider("page:$open:$top") {
                 when (val page = pageTarget(top)) {
                   is ThreadTarget.Doc -> Doc(open.orEmpty(), page.path, back, target) { refused = it }
