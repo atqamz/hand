@@ -35,6 +35,7 @@ type TicketSpec struct {
 	Focus bool
 	Inert bool
 	Label string
+	Menu  func(m *ui.Menu)
 }
 
 func toneInk(k Colors, t TicketTone) (fill, ink ui.Color) {
@@ -84,6 +85,9 @@ func Ticket(c *ui.Context, k Colors, s TicketSpec) bool {
 	if !s.Inert {
 		el.Cursor(ui.CursorPointer)
 	}
+	if s.Menu != nil {
+		el = el.ContextMenu(s.Menu)
+	}
 	el.Children(func() { ticketBody(c, k, s) })
 	return el.Clicked() && !s.Inert
 }
@@ -99,6 +103,9 @@ func TicketRow(c *ui.Context, k Colors, s TicketSpec) bool {
 	}
 	if !s.Inert {
 		el.Cursor(ui.CursorPointer)
+	}
+	if s.Menu != nil {
+		el = el.ContextMenu(s.Menu)
 	}
 	el.Children(func() {
 		ui.Box(c).Padding(0, Space6).Height(Badge - 4).Radius(RadiusXS).Background(fill).
@@ -138,6 +145,7 @@ type StripChip struct {
 	Tone  TicketTone
 	Icon  *ui.SVG
 	Label string
+	Menu  func(m *ui.Menu)
 }
 
 func (s StripChip) ink(k Colors) ui.Color {
@@ -162,6 +170,9 @@ func Strip(c *ui.Context, k Colors, title string, chips func(), right func()) {
 
 func StripButton(c *ui.Context, k Colors, s StripChip) bool {
 	el := ui.ButtonBase(c.Key("strip:" + s.Key)).Height(Control).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(s.Label)
+	if s.Menu != nil {
+		el = el.ContextMenu(s.Menu)
+	}
 	el.Children(func() {
 		ui.Row(c).Height(22).Padding(0, Space8).Gap(Space6).AlignItems(ui.Center).
 			Radius(RadiusSM).Background(k.Ticket).Shadow(0, 1, 2, 0, k.Shadow).Children(func() {

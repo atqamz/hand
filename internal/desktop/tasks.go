@@ -187,6 +187,12 @@ func (a *App) taskTable(c *ui.Context, p palette, st *ui.ListState, lines []task
 		}
 		return lines[i].row.Ref
 	}
+	st.CellMenu = func(m *ui.Menu, row, col int) {
+		if row < 0 || row >= len(lines) || lines[row].head {
+			return
+		}
+		a.refMenu(c, lines[row].row.Ref, "")(m)
+	}
 	var tbl ui.Element
 	box := ui.Column(c).Children(func() {
 		tbl = ui.Table(c, st, heads, len(lines), func(i, col int) {
@@ -215,28 +221,29 @@ func (a *App) taskGroupHead(c *ui.Context, p palette, l taskLine) {
 
 func (a *App) taskCell(c *ui.Context, p palette, l taskLine, kind string) {
 	r := l.row
+	menu := a.refMenu(c, r.Ref, "")
 	switch kind {
 	case "state":
 		state := taskState(r)
-		ui.Icon(c, stateIcon(state)).TextColor(stateColor(state, p)).Label("state " + stateWord(state))
+		ui.Icon(c, stateIcon(state)).TextColor(stateColor(state, p)).Label("state " + stateWord(state)).ContextMenu(menu)
 	case "ref":
-		kit.Ref(c, r.Ref, p.accent)
+		kit.Ref(c, r.Ref, p.accent).ContextMenu(menu)
 	case "title":
 		a.taskTitle(c, p, l)
 	case "project":
 		if r.Project != "" {
 			ui.Badge(c, taskProject(r.Project)).Background(p.neutralBG).TextColor(p.neutral).
-				Label("project " + r.Project).Tooltip(r.Project).MinWidth(0)
+				Label("project " + r.Project).Tooltip(r.Project).MinWidth(0).ContextMenu(menu)
 		}
 	case "activity":
 		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 			if r.Attempt != nil {
 				ui.Text(c, taskAttemptLine(r)).FontSize(kit.Meta.Size).TextColor(p.neutral).
-					SingleLine().Ellipsis("…").MinWidth(0)
+					SingleLine().Ellipsis("…").MinWidth(0).ContextMenu(menu)
 			}
 			if r.Waits != nil {
 				ui.Text(c, taskWaitsLine(*r.Waits)).FontSize(kit.Meta.Size).TextColor(p.neutral).
-					SingleLine().Ellipsis("…").MinWidth(0)
+					SingleLine().Ellipsis("…").MinWidth(0).ContextMenu(menu)
 			}
 		})
 	case "delivered":
@@ -246,12 +253,12 @@ func (a *App) taskCell(c *ui.Context, p palette, l taskLine, kind string) {
 	case "decisions":
 		if n := l.decisions; n > 0 {
 			ui.Badge(c, fmt.Sprintf("%d %s", n, decisionWord(n))).Background(p.waitBG).TextColor(p.wait).
-				Label(fmt.Sprintf("%d open %s", n, decisionWord(n))).Shrink(0)
+				Label(fmt.Sprintf("%d open %s", n, decisionWord(n))).Shrink(0).ContextMenu(menu)
 		}
 	case "finished":
 		if l.finished != "" {
 			ui.Text(c, taskClock(l.finished)).Font(kit.Mono).FontSize(kit.Meta.Size).
-				TextColor(p.neutral).FontFeatures("tnum").SingleLine()
+				TextColor(p.neutral).FontFeatures("tnum").SingleLine().ContextMenu(menu)
 		}
 	}
 }

@@ -474,6 +474,11 @@ type Transcript struct {
 	Turns    []Turn `json:"turns"`
 }
 
+type Doing struct {
+	Text string `json:"text"`
+	At   string `json:"at,omitempty"`
+}
+
 type AttemptDetail struct {
 	Attempt     Attempt       `json:"attempt"`
 	Task        Task          `json:"task"`
@@ -487,6 +492,7 @@ type AttemptDetail struct {
 	MoreEvents  bool          `json:"more_events"`
 	Delivered   []Deliverable `json:"delivered"`
 	Transcript  Transcript    `json:"transcript"`
+	Doing       *Doing        `json:"doing,omitempty"`
 	Dirty       *Dirty        `json:"dirty,omitempty"`
 }
 

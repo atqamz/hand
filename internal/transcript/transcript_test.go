@@ -95,6 +95,24 @@ func TestUnwrapIsLinear(t *testing.T) {
 
 const sessionUUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
+func TestLatestIsTheNewestWorkerSentence(t *testing.T) {
+	body := strings.Join([]string{
+		`{"type":"user","timestamp":"2026-09-28T01:00:01Z","message":{"role":"user","content":"run the tests"}}`,
+		`{"type":"assistant","timestamp":"2026-09-28T01:00:02Z","message":{"id":"m1","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Running the tests."}]}}`,
+		`{"type":"user","timestamp":"2026-09-28T01:00:03Z","message":{"role":"user","content":"next"}}`,
+		`{"type":"assistant","timestamp":"2026-09-28T01:00:04Z","message":{"id":"m2","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Tests pass."}]}}`,
+	}, "\n") + "\n"
+	home, _ := claudeHome(t, body)
+	r := &Reader{Paths: Paths{Claude: home}}
+	got, err := r.Latest(context.Background(), "claude", sessionUUID, "/fleets/demo", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Text != "Tests pass." || got.At != "2026-09-28T01:00:04Z" || got.Role != "supervisor" {
+		t.Fatalf("latest = %+v", got)
+	}
+}
+
 func claudeHome(t *testing.T, body string) (string, string) {
 	t.Helper()
 	home := t.TempDir()

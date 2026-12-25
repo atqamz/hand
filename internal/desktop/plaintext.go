@@ -22,7 +22,7 @@ func (a *App) plain(c *ui.Context, text string) ui.Element {
 		var spans []ui.Span
 		kit.LinkedRuns(c, kit.ColorsFor(c.Theme().Dark), 0, text, links, &spans, func(from, to int) []ui.Span {
 			return []ui.Span{{Text: text[from:to]}}
-		}, func(dest string) { a.follow(c, dest) })
+		}, func(dest string) { a.follow(c, dest) }, func(m *ui.Menu, dest string) { a.linkMenu(c, dest)(m) })
 		if len(spans) > 0 {
 			ui.RichText(c, spans...)
 		}

@@ -101,6 +101,7 @@ type attemptView struct {
 	Delivered   []Deliverable
 	Duration    string
 	Transcript  workerView
+	Doing       *workerDoing
 }
 
 type attemptLive struct {
@@ -109,6 +110,7 @@ type attemptLive struct {
 	Delivered   []Deliverable
 	Duration    string
 	Transcript  workerView
+	Doing       *workerDoing
 	Dirty       *APIDirty
 }
 
@@ -128,7 +130,7 @@ func (b *Board) attemptLive(ctx context.Context, a state.Attempt) (attemptLive, 
 	}
 	live := attemptLive{
 		Reports: reports, MoreReports: moreReports, Delivered: b.linked(Newest(reports, nil)),
-		Duration: elapsed(end.Sub(parse(a.CreatedAt))), Transcript: b.workerTurns(ctx, a),
+		Duration: elapsed(end.Sub(parse(a.CreatedAt))), Transcript: b.workerTurns(ctx, a), Doing: b.workerDoing(ctx, a),
 	}
 	if b.o.Dirty != nil && a.Kept != "" && a.CleanedAt == "" && !a.Live() {
 		if lines, err := b.o.Dirty(ctx, a.ID); err == nil {
@@ -170,7 +172,7 @@ func (b *Board) buildAttempt(ctx context.Context, a state.Attempt, live attemptL
 		Attempt: a, ModelNote: note, Task: t, State: attemptState(a, done),
 		Brief: brief, Reports: live.Reports, MoreReports: live.MoreReports, Events: events, MoreEvents: moreEvents,
 		Delivered: live.Delivered, Duration: live.Duration,
-		Transcript: live.Transcript,
+		Transcript: live.Transcript, Doing: live.Doing,
 	}, nil
 }
 

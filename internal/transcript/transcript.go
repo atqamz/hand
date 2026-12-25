@@ -144,6 +144,7 @@ type session struct {
 	usageSeen map[string]bool
 	answered  answer
 	refused   string
+	latest    Entry
 }
 
 func (s *session) addUsage(key string, u Usage) {
@@ -180,6 +181,17 @@ func (r *Reader) Read(ctx context.Context, harness, id, dir string) ([]Entry, er
 
 func (r *Reader) ReadEnded(ctx context.Context, harness, id, dir string) ([]Entry, error) {
 	return r.read(ctx, harness, id, dir, true)
+}
+
+func (r *Reader) Latest(ctx context.Context, harness, id, dir string, ended bool) (Entry, error) {
+	var out Entry
+	err := r.with(ctx, harness, id, dir, ended, func(s *session) {
+		out = s.latest
+		if s.turn != nil && strings.TrimSpace(s.turn.Text) != "" && (strings.TrimSpace(out.Text) == "" || s.turn.At >= out.At) {
+			out = *s.turn
+		}
+	})
+	return out, err
 }
 
 func (r *Reader) read(ctx context.Context, harness, id, dir string, ended bool) ([]Entry, error) {
@@ -392,7 +404,15 @@ func (s *session) follow(path string, line func([]byte)) error {
 	}
 }
 
-func (s *session) add(e Entry) { s.entries = append(s.entries, e) }
+func (s *session) add(e Entry) {
+	s.entries = append(s.entries, e)
+	switch e.Role {
+	case "supervisor", "worker", "tool":
+		if strings.TrimSpace(e.Text) != "" {
+			s.latest = e
+		}
+	}
+}
 
 func (s *session) user(text, at string) {
 	if e, ok := classify(text); ok {

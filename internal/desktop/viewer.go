@@ -298,34 +298,104 @@ func (a *App) attemptMain(c *ui.Context, k kit.Colors, p palette, asideFirst boo
 
 func (a *App) attemptHead(c *ui.Context, p palette) {
 	at := a.Attempt
+	k := kit.ColorsFor(c.Theme().Dark)
+	meta := attemptLine(AttemptRow{Attempt: at.Attempt})
+	if d := shownText(at.Duration); d != "" {
+		if meta != "" {
+			meta += " · "
+		}
+		meta += d
+	}
 	ui.Column(c).Gap(kit.Space6).Children(func() {
 		ui.Text(c, "Fleets / "+shownText(fleetName(a.Fleet))+" / "+shownText(at.Task.Ref)+" / "+shownText(at.Attempt.Ref)).
 			FontSize(kit.Body.Size).TextColor(p.neutral).SingleLine()
 		ui.Text(c, attemptTitle(at)).FontSize(kit.Display.Size).
 			FixedLineHeight(kit.Display.Line).FontWeight(600)
-		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Children(func() {
 			bg, fg := toneColors(at.State, p)
 			ui.Badge(c, shownText(at.Attempt.Status)).Background(bg).TextColor(fg)
 			ui.Text(c, shownText(at.Attempt.Ref)).Font(kit.Mono).FontSize(kit.Meta.Size).
 				TextColor(p.neutral)
-			if at.Attempt.Reason != "" {
-				a.plain(c, shownText(at.Attempt.Reason)).FontSize(kit.Meta.Size).
-					TextColor(p.neutral).SingleLine().Grow(1).MinWidth(0)
-			} else {
-				ui.Spacer(c)
+			if meta != "" {
+				ui.Text(c, meta).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
 			}
 			task := ui.ButtonBase(c.Key("attempt-task:" + at.Task.Ref)).Cursor(ui.CursorPointer).
 				Label("open task " + at.Task.Ref)
 			task.Children(func() {
-				ui.Text(c, shownText(at.Task.Ref)).Font(kit.Mono).FontSize(kit.Meta.Size).
-					TextColor(p.accent)
+				ui.Text(c, "Open task "+shownText(at.Task.Ref)).FontSize(kit.Meta.Size).TextColor(p.accent).SingleLine()
 			})
 			if task.Clicked() {
 				a.OpenRef(at.Task.Ref)
 			}
 		})
+		if at.Attempt.Reason != "" {
+			a.plain(c, shownText(at.Attempt.Reason)).FontSize(kit.Meta.Size).
+				TextColor(p.neutral).SingleLine()
+		}
+		if at.Doing != nil && shownText(at.Doing.Text) != "" {
+			ui.Row(c).Margin(kit.Space6, 0, kit.Space6).Padding(kit.Space10, kit.Space10, kit.Space10, 15).
+				Gap(kit.Space12).AlignItems(ui.Center).Radius(kit.RadiusLG).Background(k.Card).
+				Border(1, k.Line).Label("Now").Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(kit.Space2).Children(func() {
+					ui.Text(c, shownText(at.Doing.Text)).FontSize(kit.Body.Size).Bold().MaxLines(2).Ellipsis("…")
+					if age := doingAge(at.Doing.At, a.now()); age != "" {
+						ui.Text(c, "Last sign of work "+age+" ago").FontSize(kit.Meta.Size).
+							TextColor(p.neutral).SingleLine()
+					}
+				})
+				if kit.Button(c, k, "attempt:ask", a.askLabel(at.Attempt.Ref), 0, false) {
+					a.askAbout(at.Attempt.Ref)
+				}
+			})
+		}
 		ui.Box(c).Height(1).Background(p.line)
 	})
+}
+
+func doingAge(at string, now time.Time) string {
+	t, ok := parseAt(at)
+	if !ok {
+		return ""
+	}
+	d := max(now.Sub(t), 0)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%d s", int(d/time.Second))
+	case d < time.Hour:
+		return fmt.Sprintf("%d m", int(d/time.Minute))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d h", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%d d", int(d/(24*time.Hour)))
+}
+
+func (a *App) askLabel(ref string) string {
+	who := "the supervisor"
+	if sup := a.Status.Supervisor; sup != nil && sup.Ref != "" {
+		who = sup.Ref
+	}
+	return "Ask " + who + " about " + ref
+}
+
+func (a *App) askAbout(ref string) {
+	line := "About " + ref + ": "
+	if strings.TrimSpace(a.Draft) == "" {
+		a.Draft = line
+	} else {
+		a.Draft = strings.TrimRight(a.Draft, " \n") + "\n" + line
+	}
+	a.saveDraft()
+	a.focusMessage()
+}
+
+func (a *App) focusMessage() {
+	if !a.boardShown() {
+		return
+	}
+	if a.Screen != BoardScreen && (a.narrow || isBase(a.Screen)) {
+		a.Show(BoardScreen)
+	}
+	a.messageSupervisor()
 }
 
 func (a *App) attemptAside(c *ui.Context, p palette) {
@@ -901,8 +971,9 @@ func (a *App) briefBox(c *ui.Context, p palette, text string) {
 func (a *App) reportCard(c *ui.Context, p palette, r Report, target bool) {
 	bg, _ := toneColors(reportTone(r.Status), p)
 	badgeBG, badgeFG := toneColors(reportBadgeTone(r.Status), p)
+	menu := a.reportMenu(c, r)
 	card := ui.Column(c).Border(1, p.line).Radius(kit.RadiusLG).Clip().
-		Label("report " + r.Ref).Children(func() {
+		Label("report " + r.Ref).ContextMenu(menu).Children(func() {
 		ui.Column(c).Gap(kit.Space2).Padding(kit.Space6, kit.Space12).
 			Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(p.line).Children(func() {
 			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
@@ -916,7 +987,7 @@ func (a *App) reportCard(c *ui.Context, p palette, r Report, target bool) {
 					a.openReport(r.Ref)
 				}
 				ui.Text(c, shownText(r.Summary)).FontSize(kit.Body.Size).Bold().
-					Grow(1).MinWidth(0).SingleLine()
+					Grow(1).MinWidth(0).SingleLine().ContextMenu(menu)
 				a.ackControl(c, p, r)
 			})
 			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
@@ -973,8 +1044,9 @@ func (a *App) ackControl(c *ui.Context, p palette, r Report) {
 }
 
 func (a *App) decisionLine(c *ui.Context, p palette, d Decision) {
+	menu := a.refMenu(c, d.Ref, "")
 	ui.Column(c).Gap(kit.Space2).Padding(kit.Space6, kit.Space4).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Children(func() {
+		BorderWidth(0, 0, 1, 0).BorderColor(p.line).ContextMenu(menu).Children(func() {
 		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
 			ref := ui.ButtonBase(c.Key("decision:" + d.Ref)).Cursor(ui.CursorPointer).
 				Label("Open " + d.Ref)
@@ -986,7 +1058,7 @@ func (a *App) decisionLine(c *ui.Context, p palette, d Decision) {
 				a.OpenRef(d.Ref)
 			}
 			ui.Text(c, shownText(d.Headline)).FontSize(kit.Body.Size).Bold().
-				Grow(1).MinWidth(0).SingleLine()
+				Grow(1).MinWidth(0).SingleLine().ContextMenu(menu)
 			if d.Answer == "" {
 				answer := ui.ButtonBase(c.Key("answer:" + d.Ref)).Cursor(ui.CursorPointer).
 					Label("Answer " + d.Ref)
@@ -1085,6 +1157,7 @@ func (a *App) deliveredAside(c *ui.Context, p palette, i int, d Deliverable) {
 func (a *App) subtaskRow(c *ui.Context, p palette, r TaskRow) {
 	el := ui.ButtonBase(c.Key("sub:" + r.Ref)).MinHeight(kit.Row).Padding(kit.Space4).
 		Gap(kit.Space8).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("task " + r.Ref)
+	el = el.ContextMenu(a.refMenu(c, r.Ref, ""))
 	el.Children(func() {
 		state := taskState(r)
 		ui.Icon(c, stateIcon(state)).TextColor(stateColor(state, p)).
@@ -1101,6 +1174,7 @@ func (a *App) subtaskRow(c *ui.Context, p palette, r TaskRow) {
 func (a *App) asideAttempt(c *ui.Context, p palette, at AttemptRow) {
 	el := ui.ButtonBase(c.Key("attempt:"+at.Ref)).Padding(kit.Space6, kit.Space4).
 		Gap(kit.Space8).AlignItems(ui.Start).Cursor(ui.CursorPointer).Label("attempt " + at.Ref)
+	el = el.ContextMenu(a.refMenu(c, at.Ref, ""))
 	el.Children(func() {
 		ui.Icon(c, stateIcon(at.State)).TextColor(stateColor(at.State, p)).
 			Label("state " + stateWord(at.State))

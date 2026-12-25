@@ -586,6 +586,19 @@ func (a *App) historyHit(c *ui.Context, p palette, i int, hit HistoryHit) {
 	el := ui.ButtonBase(c.Key(key)).Cursor(ui.CursorPointer).Padding(kit.Space8, kit.Space4).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Role(ui.RoleListItem).
 		Label("Open " + hit.Ref + " from " + historyWho(hit.Who))
+	el = el.ContextMenu(func(m *ui.Menu) {
+		if m.Item("Open").Chosen() {
+			a.OpenHistoryHit(hit)
+		}
+		if m.Item("Copy " + hit.Ref).Chosen() {
+			c.WriteClipboard(hit.Ref)
+		}
+		if link := a.viewLink(hit.Ref, hit.Task); link != "" {
+			if m.Item("Copy link").Chosen() {
+				c.WriteClipboard(link)
+			}
+		}
+	})
 	el.Children(func() {
 		ui.Column(c).Gap(kit.Space4).FillWidth().Children(func() {
 			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Children(func() {

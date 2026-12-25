@@ -340,7 +340,7 @@ func (a *App) ticketSlug(n Need) string {
 	return task
 }
 
-func (a *App) ticketSpec(n Need, focus bool) kit.TicketSpec {
+func (a *App) ticketSpec(c *ui.Context, n Need, focus bool) kit.TicketSpec {
 	_, wasSent := a.sentNeed(n)
 	return kit.TicketSpec{
 		Key:   needKey(n),
@@ -353,6 +353,7 @@ func (a *App) ticketSpec(n Need, focus bool) kit.TicketSpec {
 		Focus: focus,
 		Inert: !needHasBody(n) || wasSent,
 		Label: needWord(n.Kind) + " " + n.Ref + ": " + needLabel(n),
+		Menu:  a.needMenu(c, n),
 	}
 }
 
@@ -457,7 +458,7 @@ func (a *App) railList(c *ui.Context, k kit.Colors, items []Need, open, focus st
 			key := needKey(n)
 			ui.Row(c.Key("line:" + key)).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-					if kit.TicketRow(c, k, a.ticketSpec(n, key == focus)) && a.stood() {
+					if kit.TicketRow(c, k, a.ticketSpec(c, n, key == focus)) && a.stood() {
 						a.toggleNeed(key, top, key == open)
 					}
 				})
@@ -624,7 +625,7 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 		for _, s := range slots[start:end] {
 			if s.ghost >= 0 {
 				g := &a.railGhosts[s.ghost]
-				if kit.TicketGhost(c, k, a.ticketSpec(g.need, false), g.leaving) {
+				if kit.TicketGhost(c, k, a.ticketSpec(c, g.need, false), g.leaving) {
 					gone = append(gone, s.ghost)
 				}
 				if !g.leaving {
@@ -634,7 +635,7 @@ func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus
 				continue
 			}
 			key := needKey(s.need)
-			if kit.Ticket(c, k, a.ticketSpec(s.need, key == focus)) && a.stood() {
+			if kit.Ticket(c, k, a.ticketSpec(c, s.need, key == focus)) && a.stood() {
 				a.railFocus = key
 				a.toggleNeed(key, top, key == open)
 			}
@@ -728,7 +729,7 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 			}
 			if kit.StripButton(c, k, kit.StripChip{
 				Key: needKey(n), Ref: n.Ref, Text: text, Age: needAge(n.CreatedAt, a.now()), Tone: ticketTone(n.Tone),
-				Icon: stateIcon(n.Tone), Label: label,
+				Icon: stateIcon(n.Tone), Label: label, Menu: a.needMenu(c, n),
 			}) && a.stood() {
 				a.showNeed(n, items)
 			}
@@ -960,6 +961,7 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 		if !inert {
 			head.Cursor(ui.CursorPointer)
 		}
+		head = head.ContextMenu(a.needMenu(c, need))
 		if open {
 			head.Background(bg).Padding(kit.Space12, 15, kit.Space10).AlignItems(ui.Start)
 		} else {

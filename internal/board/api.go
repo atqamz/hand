@@ -571,6 +571,11 @@ type APITranscript struct {
 	Turns    []APITurn `json:"turns"`
 }
 
+type APIDoing struct {
+	Text string `json:"text"`
+	At   string `json:"at,omitempty"`
+}
+
 type APIAttemptDetail struct {
 	Attempt     APIAttempt       `json:"attempt"`
 	Task        APITask          `json:"task"`
@@ -584,6 +589,7 @@ type APIAttemptDetail struct {
 	MoreEvents  bool             `json:"more_events"`
 	Delivered   []APIDeliverable `json:"delivered"`
 	Transcript  APITranscript    `json:"transcript"`
+	Doing       *APIDoing        `json:"doing,omitempty"`
 	Dirty       *APIDirty        `json:"dirty,omitempty"`
 }
 
@@ -1961,7 +1967,12 @@ func (b *Board) apiAttempt(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
-	raw, err := json.Marshal([]any{live.Duration, apiDeliverables(live.Delivered), apiTranscript(live.Transcript), live.Dirty})
+	parts := []any{live.Duration, apiDeliverables(live.Delivered), apiTranscript(live.Transcript)}
+	if d := apiDoing(live.Doing); d != nil {
+		parts = append(parts, d)
+	}
+	parts = append(parts, live.Dirty)
+	raw, err := json.Marshal(parts)
 	if err != nil {
 		b.apiFailErr(w, err)
 		return
@@ -2547,6 +2558,7 @@ func (b *Board) apiAttemptDetail(ctx context.Context, a state.Attempt, live atte
 		MoreReports: v.MoreReports,
 		MoreEvents:  v.MoreEvents,
 		Transcript:  apiTranscript(v.Transcript),
+		Doing:       apiDoing(v.Doing),
 		Dirty:       live.Dirty,
 	}
 	for _, r := range v.Reports {
@@ -3041,6 +3053,13 @@ func apiWaits(t state.Timer) APIWaits {
 		out.Every = t.Every.String()
 	}
 	return out
+}
+
+func apiDoing(d *workerDoing) *APIDoing {
+	if d == nil {
+		return nil
+	}
+	return &APIDoing{Text: d.Text, At: d.At}
 }
 
 func apiTranscript(v workerView) APITranscript {

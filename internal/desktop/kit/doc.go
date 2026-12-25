@@ -16,7 +16,7 @@ const (
 	docDigits = 8
 )
 
-func DocRow(c *ui.Context, k Colors, key, badge, name, meta string, plain bool) bool {
+func DocRow(c *ui.Context, k Colors, key, badge, name, meta string, plain bool, menu func(m *ui.Menu)) bool {
 	fg, tone := k.FG, k.Neutral
 	var el ui.Element
 	if plain {
@@ -26,6 +26,9 @@ func DocRow(c *ui.Context, k Colors, key, badge, name, meta string, plain bool) 
 		el = ui.ButtonBase(c.Key(key)).Cursor(ui.CursorPointer)
 		if el.Hovered() {
 			el.Background(k.Hover)
+		}
+		if menu != nil {
+			el = el.ContextMenu(menu)
 		}
 	}
 	el.MinHeight(Tap).Padding(0, Space4).Gap(Space10).AlignItems(ui.Center).
@@ -72,6 +75,7 @@ type DocMarks struct {
 	Hits   map[int][]DocMatch
 	Links  map[int][]TextLink
 	Follow func(dest string)
+	Menu   func(m *ui.Menu, dest string)
 }
 
 type TextLink struct {
@@ -81,7 +85,7 @@ type TextLink struct {
 
 type linkAt struct{ line, from int }
 
-func LinkedRuns(c *ui.Context, k Colors, line int, text string, links []TextLink, pending *[]ui.Span, spans func(from, to int) []ui.Span, follow func(dest string)) {
+func LinkedRuns(c *ui.Context, k Colors, line int, text string, links []TextLink, pending *[]ui.Span, spans func(from, to int) []ui.Span, follow func(dest string), menu func(m *ui.Menu, dest string)) {
 	at := 0
 	for _, l := range links {
 		if l.From < at || l.To > len(text) || l.From >= l.To {
@@ -95,6 +99,10 @@ func LinkedRuns(c *ui.Context, k Colors, line int, text string, links []TextLink
 			*pending = nil
 		}
 		link := ui.Link(c.Key(linkAt{line, l.From}), "", "").TextColor(k.Accent)
+		if menu != nil {
+			dest := l.Dest
+			link = link.ContextMenu(func(m *ui.Menu) { menu(m, dest) })
+		}
 		if l.Tip != "" {
 			link.Tooltip(l.Tip)
 		}
@@ -189,7 +197,7 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 					if links := marks.Links[i]; len(links) > 0 {
 						ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).Grow(1).MinWidth(0).Padding(0, Space12, 0, 0).Children(func() {
 							var spans []ui.Span
-							LinkedRuns(c, k, first+i, line, links, &spans, docRun(k, line, marks.Hits[i]), marks.Follow)
+							LinkedRuns(c, k, first+i, line, links, &spans, docRun(k, line, marks.Hits[i]), marks.Follow, marks.Menu)
 							if len(spans) > 0 {
 								ui.RichText(c, spans...)
 							}
@@ -229,7 +237,7 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 				ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).NoWrap().Padding(0, Space12, 0, 0).Children(func() {
 					var spans []ui.Span
 					for i, line := range lines {
-						LinkedRuns(c, k, first+i, line, marks.Links[i], &spans, docRun(k, line, marks.Hits[i]), marks.Follow)
+						LinkedRuns(c, k, first+i, line, marks.Links[i], &spans, docRun(k, line, marks.Hits[i]), marks.Follow, marks.Menu)
 						if i < len(lines)-1 {
 							spans = append(spans, ui.Span{Text: "\n", Font: Mono, Size: Meta.Size, Color: k.FG})
 						}

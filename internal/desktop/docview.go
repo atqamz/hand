@@ -221,7 +221,19 @@ func (a *App) docFolder(c *ui.Context, k kit.Colors, p palette, d Doc) {
 			if e.Refused != "" {
 				text = shownText(e.Refused)
 			}
-			if kit.DocRow(c, k, "doc:entry:"+e.Path, shownText(e.Label), name, text, e.Refused != "") {
+			var menu func(m *ui.Menu)
+			if e.Refused == "" {
+				path := e.Path
+				menu = func(m *ui.Menu) {
+					if m.Item("Open").Chosen() {
+						a.OpenDoc(path)
+					}
+					if m.Item("Copy path").Chosen() {
+						c.WriteClipboard(a.fullDocPath(path))
+					}
+				}
+			}
+			if kit.DocRow(c, k, "doc:entry:"+e.Path, shownText(e.Label), name, text, e.Refused != "", menu) {
 				a.OpenDoc(e.Path)
 			}
 		}
@@ -282,6 +294,7 @@ func (a *App) docText(c *ui.Context, k kit.Colors, p palette, d Doc) {
 	}
 	marks := a.docMarks(lines, w.From)
 	marks.Links, marks.Follow = a.docLinks(lines), func(dest string) { a.follow(c, dest) }
+	marks.Menu = func(m *ui.Menu, dest string) { a.linkMenu(c, dest)(m) }
 	kit.DocLinesMarked(c, k, w.From, lines, a.DocWrap, marks)
 }
 

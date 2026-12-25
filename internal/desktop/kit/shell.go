@@ -22,12 +22,11 @@ const (
 	RefWidth     = 52
 )
 
-func Ref(c *ui.Context, text string, fg ui.Color) {
+func Ref(c *ui.Context, text string, fg ui.Color) ui.Element {
 	if text == "" {
-		ui.Box(c).Width(RefWidth).Shrink(0)
-		return
+		return ui.Box(c).Width(RefWidth).Shrink(0)
 	}
-	ui.Text(c, text).Font(Mono).FontSize(Meta.Size).TextColor(fg).FontFeatures("tnum").
+	return ui.Text(c, text).Font(Mono).FontSize(Meta.Size).TextColor(fg).FontFeatures("tnum").
 		SingleLine().Ellipsis("…").Width(RefWidth).Shrink(0)
 }
 
