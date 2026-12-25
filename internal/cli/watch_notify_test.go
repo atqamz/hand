@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +21,11 @@ func TestWatchRunsTheNotifyCommandForADecision(t *testing.T) {
 	desktop := fakeNotify(t, fx)
 	log := filepath.Join(t.TempDir(), "notify.log")
 	fakebin.Install(t, fx.h.vars["PATH"], "hand-notify", "notifyenv", map[string]string{"log": log})
-	policy := `{"notify":["hand-notify","--title","a b; $(x)"]}`
+	bin, err := json.Marshal(filepath.Join(fx.h.vars["PATH"], "hand-notify"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := `{"notify":[` + string(bin) + `,"--title","a b; $(x)"]}`
 	if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(policy), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -348,5 +353,45 @@ func TestWatchReportsAFailingNotifyCommandOncePerRunOfFailures(t *testing.T) {
 	all, _ := stop()
 	if strings.Count(all, "notify: the command failed: exit status 3") != 2 || strings.Contains(all, "s3cret") || strings.Contains(all, "no such topic") {
 		t.Fatalf("watch out = %q", all)
+	}
+}
+
+func TestWatchSaysWhyANotifyProgramIsNotRun(t *testing.T) {
+	fx := newAttemptFixture(t)
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain")
+	if err := os.WriteFile(plain, []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(fx.h.home, "notify.failed")
+	stop := startWatch(t, fx, "--every", "50ms")
+	defer stop()
+	const byPath = "it is not an executable file at an absolute path"
+	for i, tc := range []struct{ name, why string }{
+		{filepath.Join(dir, "absent"), byPath},
+		{plain, byPath},
+		{"./notify.sh", byPath},
+		{"no-such-notify", "not found on PATH"},
+	} {
+		argv, err := json.Marshal([]string{tc.name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(fx.h.home, "routing.json"), []byte(`{"notify":`+string(argv)+`}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(record); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		fx.h.ok("decision", "ask", "t1", fmt.Sprintf("Question %d?", i))
+		var got string
+		eventually(t, func() bool {
+			b, _ := os.ReadFile(record)
+			got = string(b)
+			return strings.HasSuffix(got, "\n")
+		})
+		if !strings.HasSuffix(got, " "+tc.why+"\n") || strings.Contains(got, tc.name) {
+			t.Errorf("%s: record = %q, want %q", tc.name, got, tc.why)
+		}
 	}
 }

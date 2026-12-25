@@ -144,11 +144,20 @@ func Value(s string) string {
 
 func ShellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-func ShellWord(s string) string {
-	if runtime.GOOS == "windows" {
-		return `"` + s + `"`
+var powerShellLiteral = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+
+func PowerShellQuote(s string) string { return "'" + powerShellLiteral.Replace(s) + "'" }
+
+func ShellWord(s string) string { return shellWord(runtime.GOOS, s) }
+
+func shellWord(goos, s string) string {
+	if goos != "windows" {
+		return ShellQuote(s)
 	}
-	return ShellQuote(s)
+	if strings.ContainsAny(s, "$`\u201c\u201d\u201e") {
+		return PowerShellQuote(s)
+	}
+	return `"` + s + `"`
 }
 
 func oneLine(s string) string {

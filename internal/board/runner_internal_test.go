@@ -348,7 +348,7 @@ func TestAVersionMismatchFailsLoudlyOnPairingAndOnEveryRunnerRoute(t *testing.T)
 	rig := newRunnerRig(t)
 	code := rig.link(t)
 	rec := rig.pair(code, "laptop", "0.15.0+000000000000", rig.peer)
-	if got := errCode(t, rec, http.StatusConflict); got != "needs_update" || !strings.Contains(rec.Body.String(), "run `hand update` on the older of the two, then run `hand runner join` again") {
+	if got := errCode(t, rec, http.StatusConflict); got != "needs_update" || !strings.Contains(rec.Body.String(), "run `hand update` on the older of the two, then run `hand runner join` again; an updated host needs a new `hand runner link` first") {
 		t.Fatalf("pair mismatch = %q: %s", got, rec.Body)
 	}
 	cookie := &http.Cookie{}

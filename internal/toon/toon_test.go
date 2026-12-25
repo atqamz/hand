@@ -74,3 +74,23 @@ func TestReplaceHintsTouchesOnlyHelpAndMoreLines(t *testing.T) {
 		t.Fatalf("doc = %q, want %q", got, want)
 	}
 }
+
+func TestShellWordNamesAFolderLiterallyInPowerShell(t *testing.T) {
+	for in, want := range map[string]string{
+		`C:\fleets\plain`:           `"C:\fleets\plain"`,
+		`C:\Users\O'Brien\my fleet`: `"C:\Users\O'Brien\my fleet"`,
+		`C:\fleets\$draft`:          `'C:\fleets\$draft'`,
+		"C:\\fleets\\a`b":           "'C:\\fleets\\a`b'",
+		`C:\fleets\O'Brien $x`:      `'C:\fleets\O''Brien $x'`,
+		"C:\\fleets\\\u201cq\u201d": "'C:\\fleets\\\u201cq\u201d'",
+		"C:\\fleets\\q\u201e":       "'C:\\fleets\\q\u201e'",
+		"C:\\fleets\\$\u2019":       "'C:\\fleets\\$\u2019\u2019'",
+	} {
+		if got := shellWord("windows", in); got != want {
+			t.Errorf("windows %q = %s, want %s", in, got, want)
+		}
+	}
+	if got := shellWord("linux", `/srv/$draft`); got != `'/srv/$draft'` {
+		t.Errorf("linux = %s", got)
+	}
+}

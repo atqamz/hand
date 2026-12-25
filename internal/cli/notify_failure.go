@@ -39,6 +39,8 @@ func notifyReason(err error) string {
 	switch {
 	case errors.As(err, &batch):
 		return "it is a batch file, which Hand does not start"
+	case errors.Is(err, harness.ErrNotExecutable):
+		return "it is " + harness.ErrNotExecutable.Error()
 	case errors.Is(err, state.ErrInvalid), errors.Is(err, exec.ErrNotFound):
 		return "not found on PATH"
 	case errors.Is(err, context.DeadlineExceeded):

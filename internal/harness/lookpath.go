@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -54,6 +55,31 @@ func npmExe(stem, shim, arch string) (string, bool) {
 	return emulated, emulated != ""
 }
 
+func candidates(name, path string) []string {
+	if filepath.IsAbs(name) {
+		return []string{name}
+	}
+	if name == "." || name == ".." || filepath.Base(name) != name {
+		return nil
+	}
+	var files []string
+	for _, dir := range filepath.SplitList(path) {
+		if filepath.IsAbs(dir) {
+			files = append(files, filepath.Join(dir, name))
+		}
+	}
+	return files
+}
+
+var ErrNotExecutable = errors.New("not an executable file at an absolute path")
+
+func notFound(name string) error {
+	if filepath.Base(name) != name {
+		return fmt.Errorf("%w: %s is %w", state.ErrInvalid, name, ErrNotExecutable)
+	}
+	return fmt.Errorf("%w: %s not found on PATH", state.ErrInvalid, name)
+}
+
 func lookPathExt(name, path, pathext string) (string, error) {
 	if pathext == "" {
 		pathext = ".COM;.EXE;.BAT;.CMD"
@@ -73,13 +99,11 @@ func lookPathExt(name, path, pathext string) (string, error) {
 	case slices.Contains(native, own):
 		native = append([]string{""}, native...)
 	}
+	stem = filepath.Base(stem)
 	for i, exts := range [][]string{native, batch} {
-		for _, dir := range filepath.SplitList(path) {
-			if !filepath.IsAbs(dir) {
-				continue
-			}
+		for _, file := range candidates(name, path) {
 			for _, ext := range exts {
-				p := filepath.Join(dir, name+ext)
+				p := file + ext
 				if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
 					continue
 				}
@@ -93,5 +117,5 @@ func lookPathExt(name, path, pathext string) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("%w: %s not found on PATH", state.ErrInvalid, name)
+	return "", notFound(name)
 }
