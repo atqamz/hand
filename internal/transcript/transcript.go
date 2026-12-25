@@ -105,6 +105,7 @@ func (r *Reader) homes(id, harness, first, sub string) []string {
 type Reader struct {
 	own      sync.Map
 	Paths    Paths
+	OpenFile func(string) (OpenedFile, error)
 	mu       sync.Mutex
 	logs     map[string]*log
 	folders  map[string]*listing
@@ -144,6 +145,7 @@ type session struct {
 	usageSeen map[string]bool
 	answered  answer
 	refused   string
+	latest    Entry
 }
 
 func (s *session) addUsage(key string, u Usage) {
@@ -182,17 +184,28 @@ func (r *Reader) ReadEnded(ctx context.Context, harness, id, dir string) ([]Entr
 	return r.read(ctx, harness, id, dir, true)
 }
 
-func (r *Reader) read(ctx context.Context, harness, id, dir string, ended bool) ([]Entry, error) {
-	var out []Entry
-	err := r.with(ctx, harness, id, dir, ended, func(s *session) { out = slices.Clone(s.entries) })
+func (r *Reader) Latest(ctx context.Context, harness, id, dir string, ended bool) (Entry, error) {
+	var out Entry
+	err := r.with(ctx, harness, id, dir, ended, true, func(s *session) {
+		out = s.latest
+		if s.turn != nil && strings.TrimSpace(s.turn.Text) != "" && (strings.TrimSpace(out.Text) == "" || s.turn.At >= out.At) {
+			out = *s.turn
+		}
+	})
 	return out, err
 }
 
-func (r *Reader) with(ctx context.Context, harness, id, dir string, ended bool, use func(*session)) error {
+func (r *Reader) read(ctx context.Context, harness, id, dir string, ended bool) ([]Entry, error) {
+	var out []Entry
+	err := r.with(ctx, harness, id, dir, ended, false, func(s *session) { out = slices.Clone(s.entries) })
+	return out, err
+}
+
+func (r *Reader) with(ctx context.Context, harness, id, dir string, ended, live bool, use func(*session)) error {
 	if !sessionID.MatchString(id) {
 		return ErrNoSession
 	}
-	if harness != "opencode" {
+	if harness != "opencode" && !live {
 		ctx = context.WithoutCancel(ctx)
 	}
 	key := harness + ":" + id
@@ -225,7 +238,7 @@ func (r *Reader) Running(ctx context.Context, harness, id, dir string) ([]Call, 
 		return nil, ErrNoCalls
 	}
 	var out []Call
-	err := r.with(ctx, harness, id, dir, false, func(s *session) { out = slices.Clone(s.calls) })
+	err := r.with(ctx, harness, id, dir, false, false, func(s *session) { out = slices.Clone(s.calls) })
 	return out, err
 }
 
@@ -244,7 +257,7 @@ func (s *session) endCall(id string) {
 }
 
 func (r *Reader) Refresh(ctx context.Context, harness, id, dir string) error {
-	return r.with(ctx, harness, id, dir, false, func(s *session) { s.entries = nil })
+	return r.with(ctx, harness, id, dir, false, false, func(s *session) { s.entries = nil })
 }
 
 func (r *Reader) session(key string) *log {
@@ -262,26 +275,32 @@ func (r *Reader) session(key string) *log {
 }
 
 func (r *Reader) load(ctx context.Context, s *session, harness, id, dir string, ended bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var err error
 	switch harness {
 	case "claude":
-		err = r.claude(s, id)
+		err = r.claude(ctx, s, id)
 	case "codex":
-		err = r.codex(s, id)
+		err = r.codex(ctx, s, id)
 	case "opencode":
 		err = r.opencode(ctx, s, id, dir, ended)
 	case "agy":
-		err = r.agy(s, id)
+		err = r.agy(ctx, s, id)
 	case "copilot":
-		err = r.copilot(s, id)
+		err = r.copilot(ctx, s, id)
 	case "omp":
-		err = r.omp(s, id, dir)
+		err = r.omp(ctx, s, id, dir)
 	case "commandcode":
-		err = r.commandCode(s, id)
+		err = r.commandCode(ctx, s, id)
 	default:
 		err = fmt.Errorf("transcript: harness %q has no reader", harness)
 	}
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if s.lines > 0 && s.known == 0 {
@@ -331,17 +350,29 @@ func (r *Reader) Usage(harness, id string) Usage {
 	return Usage{}
 }
 
-type openedFile interface {
+type OpenedFile interface {
 	io.Reader
 	io.Seeker
 	io.Closer
 	Stat() (fs.FileInfo, error)
 }
 
-var openFile = func(name string) (openedFile, error) { return os.Open(name) }
+type openedFile = OpenedFile
 
-func (s *session) follow(path string, line func([]byte)) error {
-	f, err := openFile(path)
+var openFile = func(name string) (OpenedFile, error) { return os.Open(name) }
+
+func (r *Reader) opener() func(string) (OpenedFile, error) {
+	if r.OpenFile != nil {
+		return r.OpenFile
+	}
+	return openFile
+}
+
+func (s *session) follow(ctx context.Context, open func(string) (OpenedFile, error), path string, line func([]byte)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f, err := open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ErrNoSession
 	}
@@ -367,6 +398,9 @@ func (s *session) follow(path string, line func([]byte)) error {
 	br := bufio.NewReaderSize(f, int(min(fi.Size()-off, readSize)))
 	var long []byte
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		l, err := br.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
 			long = append(long, l...)
@@ -392,7 +426,25 @@ func (s *session) follow(path string, line func([]byte)) error {
 	}
 }
 
-func (s *session) add(e Entry) { s.entries = append(s.entries, e) }
+func (s *session) note(e Entry) {
+	switch e.Role {
+	case "supervisor", "worker", "tool":
+	default:
+		return
+	}
+	if strings.TrimSpace(e.Text) == "" {
+		return
+	}
+	if s.latest.Text != "" && s.latest.At != "" && e.At != "" && e.At < s.latest.At {
+		return
+	}
+	s.latest = e
+}
+
+func (s *session) add(e Entry) {
+	s.entries = append(s.entries, e)
+	s.note(e)
+}
 
 func (s *session) user(text, at string) {
 	if e, ok := classify(text); ok {
@@ -407,8 +459,14 @@ func (s *session) afterOperator(text string) bool {
 }
 
 func (s *session) reply(text, at string, final bool) {
-	if calm(text, final) || s.afterOperator(text) {
-		s.add(Entry{Role: "supervisor", Text: strings.TrimSpace(text), At: at})
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return
+	}
+	e := Entry{Role: "supervisor", Text: t, At: at}
+	s.note(e)
+	if calm(text, final) || s.afterOperator(t) {
+		s.add(e)
 	}
 }
 

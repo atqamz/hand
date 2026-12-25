@@ -330,13 +330,28 @@ func (a *App) alertHead(c *ui.Context, p palette) {
 
 func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) {
 	key := strconv.FormatInt(r.Seq, 10)
-	ui.Row(c).MinHeight(kit.Control).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
-		Role(ui.RoleListItem).Label("alert " + key).Children(func() {
+	var menu, textMenu func(m *ui.Menu)
+	if alertRefLink(r.Ref) {
+		menu = a.refMenu(c, r.Ref, "")
+		textMenu = selectableMenu(menu)
+	}
+	row := ui.Row(c).MinHeight(kit.Control).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
+		Role(ui.RoleListItem).Label("alert " + key)
+	if menu != nil {
+		row = row.ContextMenu(menu)
+	}
+	row.Children(func() {
 		alertCell(c, 0).Children(func() {
-			ui.Text(c, stamp(r.At)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
+			text := ui.Text(c, stamp(r.At)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
+			if textMenu != nil {
+				text.ContextMenu(textMenu)
+			}
 		})
 		alertCell(c, 1).Children(func() {
-			ui.Text(c, r.Kind).Font(kit.Mono).FontSize(kit.Meta.Size).SingleLine().Ellipsis("…")
+			text := ui.Text(c, r.Kind).Font(kit.Mono).FontSize(kit.Meta.Size).SingleLine().Ellipsis("…")
+			if textMenu != nil {
+				text.ContextMenu(textMenu)
+			}
 		})
 		alertCell(c, 2).Children(func() {
 			if alertRefLink(r.Ref) {
@@ -348,7 +363,10 @@ func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) 
 		alertCell(c, 3).Children(func() {
 			text := shownText(r.Text)
 			if len(a.literal(text)) == 0 {
-				ui.Text(c, text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(text)
+				t := ui.Text(c, text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(text)
+				if textMenu != nil {
+					t.ContextMenu(textMenu)
+				}
 				return
 			}
 			a.plain(c, text).FontSize(kit.Body.Size).Padding(kit.Space4, 0).Grow(1).MinWidth(0)
@@ -371,10 +389,16 @@ func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) 
 			}
 		})
 		alertCell(c, 5).Children(func() {
-			ui.Text(c, alertWhen(r.FetchedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
+			text := ui.Text(c, alertWhen(r.FetchedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
+			if textMenu != nil {
+				text.ContextMenu(textMenu)
+			}
 		})
 		alertCell(c, 6).Children(func() {
-			ui.Text(c, alertWhen(r.AckedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
+			text := ui.Text(c, alertWhen(r.AckedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
+			if textMenu != nil {
+				text.ContextMenu(textMenu)
+			}
 		})
 	})
 }

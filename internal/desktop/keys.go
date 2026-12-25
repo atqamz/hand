@@ -41,6 +41,7 @@ var (
 	keyHelp = shortcut{Group: groupAnywhere, Does: "Show this list", Chords: []chord{{ui.Shift, ui.KeySlash}, {0, ui.KeyF1}},
 		LinuxUnlisted: []chord{{ui.Shift, ui.KeySlash}}}
 	keyCommand   = shortcut{Group: groupAnywhere, Does: "Go to a ref, a title or a document", Chords: []chord{{ui.Cmd, ui.KeyK}}}
+	keyComposer  = shortcut{Group: groupAnywhere, Does: "Focus the message box", Chords: []chord{{0, ui.KeyM}}}
 	keyZoomIn    = shortcut{Group: groupAnywhere, Does: "Zoom in", Chords: []chord{{ui.Ctrl, ui.KeyEqual}, {ui.Ctrl | ui.Shift, ui.KeyEqual}}}
 	keyZoomOut   = shortcut{Group: groupAnywhere, Does: "Zoom out", Chords: []chord{{ui.Ctrl, ui.KeyMinus}}}
 	keyZoomReset = shortcut{Group: groupAnywhere, Does: "Reset the zoom", Chords: []chord{{ui.Ctrl, ui.Key0}}}
@@ -89,7 +90,7 @@ var (
 )
 
 var shortcuts = []shortcut{
-	keyHelp, keyCommand, keyZoomIn, keyZoomOut, keyZoomReset,
+	keyHelp, keyCommand, keyComposer, keyZoomIn, keyZoomOut, keyZoomReset,
 	keyBack, keyClosePage, keyFind, keyPrevDoc, keyNextDoc, keyCopyRow,
 	keyFindNext, keyFindPrev, keyFindClear,
 	keyGoNext, keyGoPrev, keyGoOpen,
@@ -167,7 +168,7 @@ func (s shortcut) on(e ui.Element, fn func()) ui.Element {
 
 var keyNames = map[ui.Key]string{
 	ui.KeyEscape: "Esc", ui.KeyF1: "F1", ui.KeyEnter: "Enter", ui.KeySlash: "/", ui.KeyEqual: "=", ui.KeyMinus: "-",
-	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyC: "C", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyV: "V", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
+	ui.Key0: "0", ui.Key1: "1", ui.Key2: "2", ui.Key3: "3", ui.Key4: "4", ui.Key5: "5", ui.Key6: "6", ui.Key7: "7", ui.Key8: "8", ui.Key9: "9", ui.KeyA: "A", ui.KeyB: "B", ui.KeyC: "C", ui.KeyF: "F", ui.KeyJ: "J", ui.KeyK: "K", ui.KeyM: "M", ui.KeyV: "V", ui.KeyLeft: "←", ui.KeyUp: "↑", ui.KeyDown: "↓", ui.KeyBack: "Back", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
 }
 
 var shiftedNames = map[ui.Key]string{ui.KeySlash: "?", ui.KeyEqual: "+"}

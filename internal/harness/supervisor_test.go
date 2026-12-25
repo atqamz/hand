@@ -203,6 +203,34 @@ func TestAgySessionPicksTheLaunchedConversation(t *testing.T) {
 	}
 }
 
+func TestSessionDiscoveryHonorsCanceledContext(t *testing.T) {
+	since := time.Now().Add(-time.Minute)
+	at := since.Add(time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	codex := t.TempDir()
+	rollout(t, codex, at, "mine", "/fleet", marker+"x.")
+	if id, err := CodexSessionContext(ctx, codex, "/fleet", since, marker); !errors.Is(err, context.Canceled) || id != "" {
+		t.Fatalf("codex canceled = %q, %v", id, err)
+	}
+	omp := t.TempDir()
+	ompRollout(t, omp, "-fleet", "a.jsonl", "mine", "/fleet", marker+"x.", at)
+	if id, err := OmpSessionContext(ctx, omp, "/fleet", since, marker); !errors.Is(err, context.Canceled) || id != "" {
+		t.Fatalf("omp canceled = %q, %v", id, err)
+	}
+	commandCode := t.TempDir()
+	commandCodeSession(t, commandCode, "-fleet", "mine", "/fleet", marker+"x.", at, nil)
+	if id, err := CommandCodeSessionContext(ctx, commandCode, "/fleet", since, marker); !errors.Is(err, context.Canceled) || id != "" {
+		t.Fatalf("commandcode canceled = %q, %v", id, err)
+	}
+	agy := t.TempDir()
+	fleet := t.TempDir()
+	agytest.Conversation(t, agy, "mine", fleet, 0, 0, agytest.Step{Type: 14, Text: marker + "demo.", At: at})
+	if id, err := AgySessionContext(ctx, agy, fleet, since, marker); !errors.Is(err, context.Canceled) || id != "" {
+		t.Fatalf("agy canceled = %q, %v", id, err)
+	}
+}
+
 func ompRollout(t *testing.T, home, project, name, id, cwd, prompt string, at time.Time) string {
 	t.Helper()
 	dir := filepath.Join(home, "sessions", project)

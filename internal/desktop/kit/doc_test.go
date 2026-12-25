@@ -28,8 +28,8 @@ func rect(t *testing.T, tt *ui.Tester, label string) ui.Rect {
 
 func TestDocRowMatchesTheListing(t *testing.T) {
 	tt := host(func(c *ui.Context) {
-		DocRow(c, ColorsFor(false), "a", "MD", "design.md", "2 KiB", false)
-		DocRow(c, ColorsFor(false), "b", "TXT", "notes.txt", "1 B", false)
+		DocRow(c, ColorsFor(false), "a", "MD", "design.md", "2 KiB", false, nil)
+		DocRow(c, ColorsFor(false), "b", "TXT", "notes.txt", "1 B", false, nil)
 	})
 	if got := rect(t, tt, "host").H; got != 2*Tap {
 		t.Errorf("two rows are %v tall, want %v", got, 2*Tap)

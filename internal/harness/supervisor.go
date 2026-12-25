@@ -136,10 +136,21 @@ func supervisorArgv(bin string, s Spec, session, prompt, dir string, resume bool
 }
 
 func OmpSession(agentDir, cwd string, since time.Time, marker string) (string, error) {
-	return jsonlSession(filepath.Join(agentDir, "sessions"), cwd, since, marker, nil)
+	return OmpSessionContext(context.Background(), agentDir, cwd, since, marker)
+}
+
+func OmpSessionContext(ctx context.Context, agentDir, cwd string, since time.Time, marker string) (string, error) {
+	return jsonlSessionContext(ctx, filepath.Join(agentDir, "sessions"), cwd, since, marker, nil)
 }
 
 func jsonlSession(base, cwd string, since time.Time, marker string, skip func(name string) bool) (string, error) {
+	return jsonlSessionContext(context.Background(), base, cwd, since, marker, skip)
+}
+
+func jsonlSessionContext(ctx context.Context, base, cwd string, since time.Time, marker string, skip func(name string) bool) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	dirs, err := os.ReadDir(base)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -149,11 +160,17 @@ func jsonlSession(base, cwd string, since time.Time, marker string, skip func(na
 	}
 	var files []string
 	for _, dir := range dirs {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		entries, err := os.ReadDir(filepath.Join(base, dir.Name()))
 		if err != nil {
 			continue
 		}
 		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".jsonl") && (skip == nil || !skip(entry.Name())) {
 				files = append(files, filepath.Join(base, dir.Name(), entry.Name()))
 			}
@@ -163,6 +180,9 @@ func jsonlSession(base, cwd string, since time.Time, marker string, skip func(na
 	var id string
 	var newest time.Time
 	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		gotID, at, from, err := sessionMeta(file)
 		if err != nil {
 			continue
@@ -173,6 +193,9 @@ func jsonlSession(base, cwd string, since time.Time, marker string, skip func(na
 		ok, err := messageLaunched(file, marker)
 		if err != nil {
 			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
 		}
 		if ok {
 			id, newest = gotID, at
@@ -265,12 +288,23 @@ func (b *blocks) UnmarshalJSON(data []byte) error {
 }
 
 func CommandCodeSession(commandCodeHome, cwd string, since time.Time, marker string) (string, error) {
-	return jsonlSession(filepath.Join(commandCodeHome, "projects"), cwd, since, marker, func(name string) bool {
+	return CommandCodeSessionContext(context.Background(), commandCodeHome, cwd, since, marker)
+}
+
+func CommandCodeSessionContext(ctx context.Context, commandCodeHome, cwd string, since time.Time, marker string) (string, error) {
+	return jsonlSessionContext(ctx, filepath.Join(commandCodeHome, "projects"), cwd, since, marker, func(name string) bool {
 		return strings.HasSuffix(name, ".checkpoints.jsonl") || strings.HasSuffix(name, ".prompts.jsonl")
 	})
 }
 
 func AgySession(dir, cwd string, since time.Time, marker string) (string, error) {
+	return AgySessionContext(context.Background(), dir, cwd, since, marker)
+}
+
+func AgySessionContext(ctx context.Context, dir, cwd string, since time.Time, marker string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -282,6 +316,9 @@ func AgySession(dir, cwd string, since time.Time, marker string) (string, error)
 	var id string
 	var newest time.Time
 	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		name, ok := strings.CutSuffix(e.Name(), ".db")
 		if !ok || e.IsDir() {
 			continue
@@ -290,32 +327,58 @@ func AgySession(dir, cwd string, since time.Time, marker string) (string, error)
 		if err != nil || fi.ModTime().Before(since) || !fi.ModTime().After(newest) {
 			continue
 		}
-		if agyLaunched(filepath.Join(dir, e.Name()), want, marker) {
+		ok, err = agyLaunched(ctx, filepath.Join(dir, e.Name()), want, marker)
+		if err != nil {
+			return "", err
+		}
+		if ok {
 			id, newest = name, fi.ModTime()
 		}
 	}
 	return id, nil
 }
 
-func agyLaunched(path, cwd, marker string) bool {
+func agyLaunched(ctx context.Context, path, cwd, marker string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	db, err := agydb.Open(path)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	defer db.Close()
-	if ws, err := agydb.Workspace(db); err != nil || (ws != "" && realPath(ws) != cwd) {
-		return false
+	if err := db.PingContext(ctx); err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, nil
 	}
-	steps, err := agydb.Steps(db)
+	ws, err := agydb.WorkspaceContext(ctx, db)
 	if err != nil {
-		return false
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, nil
+	}
+	if ws != "" && realPath(ws) != cwd {
+		return false, nil
+	}
+	steps, err := agydb.StepsContext(ctx, db)
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, nil
 	}
 	for _, s := range steps {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		if s.Type == 14 {
-			return launches(s.Text, marker)
+			return launches(s.Text, marker), nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func realPath(p string) string {
@@ -346,16 +409,29 @@ func NewOpencodeSessionID() string {
 const promptScan = 1 << 20
 
 func CodexSession(codexHome, cwd string, since time.Time, marker string) (string, error) {
+	return CodexSessionContext(context.Background(), codexHome, cwd, since, marker)
+}
+
+func CodexSessionContext(ctx context.Context, codexHome, cwd string, since time.Time, marker string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	var first string
 	var firstAt time.Time
 	today := time.Now()
 	for day := since.Local(); ; day = day.AddDate(0, 0, 1) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		dir := filepath.Join(codexHome, "sessions", day.Format("2006"), day.Format("01"), day.Format("02"))
 		files, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
 		if err != nil {
 			return "", err
 		}
 		for _, file := range files {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			id, at, from, err := codexMeta(file)
 			if err != nil {
 				return "", err
@@ -365,6 +441,9 @@ func CodexSession(codexHome, cwd string, since time.Time, marker string) (string
 			}
 			ok, err := codexLaunched(file, marker)
 			if err != nil {
+				return "", err
+			}
+			if err := ctx.Err(); err != nil {
 				return "", err
 			}
 			if ok {

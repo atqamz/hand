@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -9,7 +10,7 @@ import (
 	"strings"
 )
 
-func (r *Reader) omp(s *session, id, dir string) error {
+func (r *Reader) omp(ctx context.Context, s *session, id, dir string) error {
 	roots := []string{r.Paths.Omp}
 	if dir != "" && dir != r.Paths.Omp {
 		roots = append(roots, dir)
@@ -53,8 +54,9 @@ func (r *Reader) omp(s *session, id, dir string) error {
 			break
 		}
 	}
+	open := r.opener()
 	for _, f := range files {
-		if err := s.follow(f, s.ompLine); err != nil {
+		if err := s.follow(ctx, open, f, s.ompLine); err != nil {
 			return err
 		}
 	}

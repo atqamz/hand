@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -14,11 +15,11 @@ const (
 	copilotText = 4000
 )
 
-func (r *Reader) copilot(s *session, id string) error {
+func (r *Reader) copilot(ctx context.Context, s *session, id string) error {
 	if r.Paths.Copilot == "" {
 		return errors.New("copilot home unknown")
 	}
-	return s.follow(filepath.Join(r.Paths.Copilot, "session-state", id, "events.jsonl"), s.copilotLine)
+	return s.follow(ctx, r.opener(), filepath.Join(r.Paths.Copilot, "session-state", id, "events.jsonl"), s.copilotLine)
 }
 
 func (s *session) copilotLine(line []byte) {

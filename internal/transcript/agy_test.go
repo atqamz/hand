@@ -85,6 +85,38 @@ func TestAgyTranscriptKeepsEntriesWhileLocked(t *testing.T) {
 	}
 }
 
+func TestAgyLatestHonorsADeadlineOnALockedConversation(t *testing.T) {
+	dir := t.TempDir()
+	path := agytest.Conversation(t, dir, "c1", "/srv/fleet", 18001, 256000, agytest.Step{Type: 14, Text: "hello", At: agyT0})
+	r := &Reader{Paths: Paths{Agy: dir}}
+	w, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	conn, err := w.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for _, q := range []string{"PRAGMA locking_mode=EXCLUSIVE", "BEGIN EXCLUSIVE", "INSERT INTO steps (idx, step_type) VALUES (99, 0)"} {
+		if _, err := conn.ExecContext(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer conn.ExecContext(context.Background(), "ROLLBACK")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = r.Latest(ctx, "agy", "c1", "", false)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Latest = %v, want deadline exceeded", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("Latest took %v", took)
+	}
+}
+
 func TestAgyTranscriptThatCannotBeDecodedIsUnreadable(t *testing.T) {
 	dir := t.TempDir()
 	agytest.Conversation(t, dir, "c1", "/srv/fleet", 0, 0, agytest.Step{Type: 14, Raw: []byte{0x0a, 0xff}}, agytest.Step{Type: 15, Raw: []byte{0x0a, 0xff}})
