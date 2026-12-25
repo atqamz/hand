@@ -1,6 +1,7 @@
 package io.github.atqamz.handcompanion
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -9,7 +10,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +71,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -91,6 +95,88 @@ private fun DocMessage(title: String, detail: String, tone: Tone? = null, action
     )
     Meta(detail)
     actions()
+  }
+}
+
+private fun docKindName(kind: String) =
+  if (kind == "svg") "SVG" else kind.replaceFirstChar { it.titlecase() }
+
+@Composable
+private fun DocFileButton(
+  label: String,
+  icon: ImageVector,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  primary: Boolean = false
+) {
+  val hand = LocalHand.current
+  if (primary) {
+    Button(
+      onClick,
+      modifier.heightIn(min = 48.dp),
+      shape = MaterialTheme.shapes.medium,
+      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+      val tint = LocalContentColor.current
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, null, Modifier.size(16.dp), tint = tint)
+        Text(label, color = tint, textAlign = TextAlign.Center, style = type.bodyMedium)
+      }
+    }
+  } else {
+    OutlinedButton(
+      onClick,
+      modifier.heightIn(min = 48.dp),
+      shape = MaterialTheme.shapes.medium,
+      border = BorderStroke(1.dp, hand.lineStrong),
+      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(icon, null, Modifier.size(16.dp), tint = hand.fg)
+        Text(label, color = hand.fg, textAlign = TextAlign.Center, style = type.bodyMedium)
+      }
+    }
+  }
+}
+
+@Composable
+private fun DocNoViewer(node: DocNode, tools: DocTools) {
+  val hand = LocalHand.current
+  Column(Modifier.fillMaxSize()) {
+    Column(
+      Modifier.weight(1f).fillMaxWidth().padding(32.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+      horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+      Icon(HandIcons.File, null, Modifier.size(48.dp), tint = hand.muted)
+      Text(
+        "Hand has no viewer for this file",
+        color = hand.fg,
+        textAlign = TextAlign.Center,
+        style = type.titleMedium
+      )
+      Meta("${docKindName(node.kind)} file · ${docSize(node.size)}")
+    }
+    HorizontalDivider(color = hand.line)
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      DocFileButton(
+        "Open with another app",
+        HandIcons.OpenOut,
+        tools.openWith,
+        Modifier.fillMaxWidth(),
+        primary = true
+      )
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        DocFileButton("Save to phone", HandIcons.Save, tools.save, Modifier.weight(1f))
+        DocFileButton("Share", HandIcons.Share, tools.share, Modifier.weight(1f))
+      }
+      DocFileButton(
+        "Copy the path on the host",
+        HandIcons.Copy,
+        tools.copyPath,
+        Modifier.fillMaxWidth()
+      )
+    }
   }
 }
 
@@ -412,7 +498,11 @@ class DocTools(
   val gone: () -> Unit = {},
   val leave: () -> Unit = {},
   val video: @Composable (Boolean, Modifier) -> Unit = { _, _ -> },
-  val html: @Composable (String, () -> Unit, Modifier) -> Unit = { _, _, _ -> }
+  val html: @Composable (String, () -> Unit, Modifier) -> Unit = { _, _, _ -> },
+  val openWith: () -> Unit = {},
+  val save: () -> Unit = {},
+  val share: () -> Unit = {},
+  val copyPath: () -> Unit = {}
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -558,11 +648,12 @@ fun DocScreen(
   val hand = LocalHand.current
   val node = state.node
   val body = docBody(state)
+  val file = node != null && node.kind != "folder"
   var tool by rememberSaveable { mutableStateOf(seed) }
   DisposableEffect(tools) { onDispose { tools.leave() } }
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
     Row(
-      Modifier.fillMaxWidth().height(56.dp).padding(end = 16.dp),
+      Modifier.fillMaxWidth().height(56.dp).padding(end = if (file) 4.dp else 16.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -580,6 +671,16 @@ fun DocScreen(
           overflow = TextOverflow.Ellipsis,
           color = hand.muted,
           style = HandMono
+        )
+      }
+      if (file) {
+        Menu(
+          listOf(
+            "Open with another app" to tools.openWith,
+            "Save to phone" to tools.save,
+            "Share" to tools.share,
+            "Copy the path on the host" to tools.copyPath
+          )
         )
       }
     }
@@ -630,11 +731,7 @@ fun DocScreen(
         DocBody.Pdf -> DocPdf(state, tools)
         DocBody.MediaNotice ->
           DocMessage(state.notice?.title.orEmpty(), state.notice?.detail.orEmpty()) {}
-        DocBody.Notice ->
-          DocMessage(
-            "This file can't be shown here.",
-            listOfNotNull(node?.kind, node?.size?.let(::docSize)).joinToString(" · ")
-          ) {}
+        DocBody.Notice -> node?.let { DocNoViewer(it, tools) }
       }
     }
   }
