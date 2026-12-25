@@ -793,7 +793,7 @@ The daily backup, the backup of `hand update` and a fleet move copy the encrypte
 
 One request for secrets, `uN`: a program to run, made by `hand secret run`, a missing value, asked for by a worker with `hand secret ask`, or the consent for or a start of an [MCP server](#server-secret). It records who asked (`aN` for a worker, else `supervisor`, `operator` or `agent`), the secrets, the command, the reason, the answer, the start, the end and the exit code. `hand secret history` prints them, and each step records an event that the task's timeline shows: `secret.waiting`, `secret.answered`, `secret.started`, `secret.finished`, `secret.refused`, `secret.changed`, `secret.cancelled`, `secret.lost` and `secret.output_removed`. No event holds a value.
 
-The start is written before the program starts, and if it cannot be written nothing runs. A use runs at most once, and another `hand secret run uN` meanwhile says that it already runs. A run with several secrets needs each of them at `always`, or one card for those at `ask`. `hand secret check` makes the checks of `run` and answers `run`, `ask` or `refused`; it asks nothing, starts nothing and records nothing.
+The start is written before the program starts, and if it cannot be written nothing runs. A use runs at most once, unless a restored backup brings it back (see [Restore a backup](update.md#restore-a-backup)), and another `hand secret run uN` meanwhile says that it already runs. A run with several secrets needs each of them at `always`, or one card for those at `ask`. `hand secret check` makes the checks of `run` and answers `run`, `ask` or `refused`; it asks nothing, starts nothing and records nothing.
 
 | State | Reasons |
 |---|---|
