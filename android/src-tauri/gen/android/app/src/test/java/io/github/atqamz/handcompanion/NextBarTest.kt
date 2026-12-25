@@ -1,10 +1,16 @@
 package io.github.atqamz.handcompanion
 
 import android.view.View
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalView
 import app.cash.paparazzi.DeviceConfig
@@ -321,6 +327,80 @@ class NextBarTest {
       }
     }
     assertEquals("", problems.joinToString("\n"))
+  }
+
+  @Test
+  fun bothBarsHideWhenNothingIsOffered() {
+    var which by mutableStateOf(0)
+    var full = 0f
+    var needs = 0f
+    var page = 0f
+    var frame = 0
+    frames.onFrame = {
+      when (frame) {
+        2 -> {
+          full = Taps(view).size("probe").second
+          which = 1
+        }
+        5 -> {
+          needs = Taps(view).size("probe").second
+          which = 2
+        }
+        8 -> page = Taps(view).size("probe").second
+      }
+      frame++
+      Snapshot.sendApplyNotifications()
+    }
+    paparazzi.gif(start = 0L, end = 1_200L, fps = 10) {
+      HandTheme(false) {
+        view = LocalView.current
+        Column(Modifier.fillMaxSize()) {
+          Button({}, Modifier.fillMaxWidth().weight(1f)) { Text("probe") }
+          if (which == 1) NextBar("x", null, {}, { 0 })
+          if (which == 2) PageNextBar(true, true, null, {}, {}, { 0 })
+        }
+      }
+    }
+    assertEquals("Needs bar leaves space", full, needs, 0.5f)
+    assertEquals("Page bar leaves space", full, page, 0.5f)
+  }
+
+  @Test
+  fun theNeedsBarRestartsItsPauseWhenTheCardIsPressedLater() {
+    clock = 0
+    play(
+      listOf(
+        { clock = 5_000 },
+        { fleet = cardPressed },
+        {
+          clock = 5_499
+          tap("Next: Failed a58")
+          assertEquals(emptyList<String>(), opened)
+          clock = 5_500
+          tap("Next: Failed a58")
+        }
+      )
+    ) {
+      FleetScreen(
+        "f000000000003",
+        fleet,
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        { _, _ -> },
+        {},
+        {},
+        onNext = { opened += it.key },
+        elapsed = { clock },
+        chat = {}
+      ) {}
+    }
+    assertEquals(listOf(failed.key), opened)
   }
 
   @Test
