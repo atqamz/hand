@@ -936,6 +936,7 @@ class HandActivity : ComponentActivity() {
                   onControl = onControl,
                   onCloseWarning = fleet::closeWarning,
                   act = fleet::act,
+                  onSupervisor = fleet::onSupervisor,
                   oldFiles = { OldFiles(open.orEmpty(), fleet::act, { fleet.select(Tab.Chat) }) { fleet.refresh() } }
                 )
               }
