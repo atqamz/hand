@@ -237,15 +237,234 @@ func TestPageKeysDoNothingWhileTheBoxIsOpen(t *testing.T) {
 	}
 }
 
-func TestEnterWithNothingTypedDoesNothing(t *testing.T) {
+func TestEnterWithNothingTypedRunsTheFirstEntry(t *testing.T) {
 	app, tt := goldenApp(t)
 	openGoTo(t, tt)
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	mustText(t, tt, "A ref like t12, a task title, or a document path.")
+	mustNotText(t, tt, "A ref like t12, a task title, or a document path.")
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("screen %v", app.Screen)
 	}
+}
+
+func TestAnEmptyBoxOffersPagesAndActions(t *testing.T) {
+	app, tt := goldenApp(t)
+	openGoTo(t, tt)
+	mustText(t, tt, "Page Board", "Page Tasks", "Page Skills", "Page Alerts", "Page Conversation",
+		"Action Refresh now", "Action Refresh models", "Action Keyboard shortcuts", "Action New fleet")
+	click(t, tt, "Page Tasks")
+	tt.Frame()
+	if app.Screen != desktop.TasksScreen {
+		t.Fatalf("screen %v, want the tasks page", app.Screen)
+	}
+	if _, open := tt.Find("Go to"); open {
+		t.Fatal("the go-to box stayed open after a row ran")
+	}
+}
+
+func TestTheEmptyBoxFitsTheMinimumWindow(t *testing.T) {
+	app, _, _ := osApp(t, withDocs(t, goldenFixture(t)), func(a *desktop.App) {
+		a.Notify = true
+		a.NotifyOK = func() bool { return true }
+		a.RemoteOff = "Remote fleets are not supported here."
+	})
+	tt := sized(t, app, 1100, 480, false)
+	openGoTo(t, tt)
+	panel, ok := tt.Find("Go to")
+	if !ok {
+		t.Fatal("no go-to panel")
+	}
+	if panel.X < 0 || panel.Y < 0 || panel.X+panel.W > 1100 || panel.Y+panel.H > 480 {
+		t.Fatalf("go-to panel %v is outside the 1100x480 window", panel)
+	}
+	labels := []string{
+		"Page Board", "Page Tasks", "Page Skills", "Page Alerts", "Page Conversation", "Page Companion",
+		"Action Refresh now", "Action Refresh models", "Action Notify when a screen is blocked (on)",
+		"Action Keyboard shortcuts", "Action New fleet", "Action Connect remote fleet",
+	}
+	seen := map[string]bool{}
+	x, y := panel.X+panel.W/2, panel.Y+panel.H/2
+	for range 12 {
+		for _, label := range labels {
+			if seen[label] {
+				continue
+			}
+			r, ok := tt.Find(label)
+			if ok && r.H >= kit.RowSM-0.5 && r.X >= 0 && r.Y >= 0 && r.X+r.W <= 1100 && r.Y+r.H <= 480 {
+				seen[label] = true
+			}
+		}
+		if len(seen) == len(labels) {
+			break
+		}
+		tt.Scroll(x, y, 0, kit.RowSM)
+		tt.Frame()
+	}
+	for _, label := range labels {
+		if !seen[label] {
+			t.Errorf("%q never showed at full height inside the 1100x480 window; texts %q", label, tt.Texts())
+		}
+	}
+}
+
+func TestAPageNameInTheBoxOpensThatPage(t *testing.T) {
+	app, tt := goldenApp(t)
+	goTo(t, tt, "tasks")
+	mustText(t, tt, "Page Tasks")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if app.Screen != desktop.TasksScreen {
+		t.Fatalf("screen %v, want the tasks page", app.Screen)
+	}
+}
+
+func TestAnActionNameInTheBoxRunsThatAction(t *testing.T) {
+	app, tt := goldenApp(t)
+	goTo(t, tt, "keyboard")
+	mustText(t, tt, "Action Keyboard shortcuts")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	mustText(t, tt, "Go to a ref, a title or a document", "In the go-to box")
+	if _, open := tt.Find("Go to"); open {
+		t.Fatal("the go-to box stayed open after the action ran")
+	}
+	if app.Screen != desktop.BoardScreen {
+		t.Fatalf("screen %v after opening the shortcuts", app.Screen)
+	}
+}
+
+func withReportDoc(t *testing.T) *fixture {
+	t.Helper()
+	f := withDocs(t, goldenFixture(t))
+	d := f.docs["reports/t1/design.md"]
+	d.Path, d.Name = "reports/t1/report.md", "report.md"
+	f.docs["reports/t1/report.md"] = d
+	f.docBytes["reports/t1/report.md"] = f.docBytes["reports/t1/design.md"]
+	return f
+}
+
+func TestTheBoxFindsARecentDocumentByFileName(t *testing.T) {
+	f := withReportDoc(t)
+	app := newApp(t, f)
+	tt := newTester(app)
+	tt.Frame()
+	app.OpenDoc("reports/t1/report.md")
+	tt.Frame()
+	app.Show(desktop.BoardScreen)
+	tt.Frame()
+	goTo(t, tt, "report.md")
+	mustText(t, tt, "Document doc reports/t1/report.md")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if app.Screen != desktop.DocScreen || app.Ref != "reports/t1/report.md" {
+		t.Fatalf("screen %v ref %q after opening the recent document", app.Screen, app.Ref)
+	}
+}
+
+func TestAPartialRecentPathOpensTheRecentDocument(t *testing.T) {
+	f := withReportDoc(t)
+	app := newApp(t, f)
+	tt := newTester(app)
+	tt.Frame()
+	app.OpenDoc("reports/t1/report.md")
+	tt.Frame()
+	app.Show(desktop.BoardScreen)
+	tt.Frame()
+	goTo(t, tt, "reports/t1/rep")
+	mustText(t, tt, "Document doc reports/t1/report.md")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if app.Screen != desktop.DocScreen || app.Ref != "reports/t1/report.md" {
+		t.Fatalf("screen %v ref %q after opening the partial recent path", app.Screen, app.Ref)
+	}
+}
+
+func TestAFailedDocumentOpenIsNotRemembered(t *testing.T) {
+	f := withDocs(t, goldenFixture(t))
+	f.docErr["reports/t1/nope.md"] = &desktop.APIError{Status: 404, Code: "not_found", Message: "there is no file or folder at this path"}
+	f.docErr["reports/t1/private.md"] = &desktop.APIError{Status: 403, Code: "forbidden", Message: "the Board does not show this file"}
+	app := newApp(t, f)
+	tt := newTester(app)
+	tt.Frame()
+	for _, rel := range []string{"reports/t1/nope.md", "reports/t1/private.md"} {
+		app.OpenDoc(rel)
+		tt.Frame()
+		app.Show(desktop.BoardScreen)
+		tt.Frame()
+	}
+	for _, name := range []string{"nope.md", "private.md"} {
+		goTo(t, tt, name)
+		mustNotText(t, tt, "Document doc reports/t1/"+name)
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+	}
+}
+
+func TestADeletedRecentDocumentIsDroppedOnAFailedLoad(t *testing.T) {
+	f := withDocs(t, goldenFixture(t))
+	app := newApp(t, f)
+	tt := newTester(app)
+	tt.Frame()
+	app.OpenDoc("reports/t1/design.md")
+	tt.Frame()
+	f.docErr["reports/t1/design.md"] = &desktop.APIError{Status: 404, Code: "not_found", Message: "there is no file or folder at this path"}
+	app.Show(desktop.BoardScreen)
+	tt.Frame()
+	app.OpenDoc("reports/t1/design.md")
+	tt.Frame()
+	app.Show(desktop.BoardScreen)
+	tt.Frame()
+	goTo(t, tt, "design.md")
+	mustNotText(t, tt, "Document doc reports/t1/design.md")
+}
+
+func TestTheEmptyBoxScrollsTheSelectedRowIntoView(t *testing.T) {
+	app, _, _ := osApp(t, withDocs(t, goldenFixture(t)), func(a *desktop.App) {
+		a.Notify = true
+		a.NotifyOK = func() bool { return true }
+		a.RemoteOff = "Remote fleets are not supported here."
+	})
+	tt := sized(t, app, 1100, 480, false)
+	openGoTo(t, tt)
+	for range 11 {
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+	}
+	r, ok := tt.Find("Action Connect remote fleet")
+	if !ok || r.H < kit.RowSM-0.5 || r.Y < 0 || r.Y+r.H > 480 {
+		t.Fatalf("the selected last row is at %v, want full height inside the 1100x480 window", r)
+	}
+}
+
+func TestAStaleDocumentLoadDoesNotRememberTheNextRef(t *testing.T) {
+	f := withDocs(t, goldenFixture(t))
+	app := newApp(t, f)
+	posted := make(chan func(), 16)
+	app.Post = func(fn func()) { posted <- fn }
+	tt := newTester(app)
+	app.OpenDoc("reports/t1/design.md")
+	docApply := <-posted
+	app.OpenRef("t1")
+	docApply()
+	tt.Frame()
+	goTo(t, tt, "t1")
+	mustText(t, tt, "Task t1 Fix login")
+	mustNotText(t, tt, "Document doc t1")
+}
+
+func TestTheNotifyActionShowsItsState(t *testing.T) {
+	app, _, _ := osApp(t, withDocs(t, goldenFixture(t)), func(a *desktop.App) {
+		a.Notify = true
+		a.NotifyOK = func() bool { return true }
+	})
+	tt := newTester(app)
+	openGoTo(t, tt)
+	mustText(t, tt, "Action Notify when a screen is blocked (on)")
+	click(t, tt, "Action Notify when a screen is blocked (on)")
+	tt.Frame()
+	openGoTo(t, tt)
+	mustText(t, tt, "Action Notify when a screen is blocked (off)")
 }
 
 func TestTheShortcutSheetListsTheGoToKeys(t *testing.T) {
@@ -322,6 +541,44 @@ func TestTheHeaderHoldsTheTabsBesideTheFleetName(t *testing.T) {
 		t.Fatalf("header %v tall", head.H)
 	}
 	mustText(t, tt, "golden")
+}
+
+func TestScenesGoToEmpty(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			app := newApp(t, withDocs(t, goldenFixture(t)))
+			tt := sized(t, app, windowWidth, windowHeight, dark)
+			tt.Frame()
+			tt.Key(ui.Cmd, ui.KeyK)
+			tt.Frame()
+			mustText(t, tt, "Page Board", "Action Keyboard shortcuts")
+			shot(t, tt, "158-go-to-empty-1100x760-"+theme(dark))
+		})
+	}
+}
+
+func TestScenesGoToFileName(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			f := withDocs(t, goldenFixture(t))
+			d := f.docs["reports/t1/design.md"]
+			d.Path, d.Name = "reports/t1/report.md", "report.md"
+			f.docs["reports/t1/report.md"] = d
+			f.docBytes["reports/t1/report.md"] = f.docBytes["reports/t1/design.md"]
+			app := newApp(t, f)
+			tt := sized(t, app, windowWidth, windowHeight, dark)
+			tt.Frame()
+			app.OpenDoc("reports/t1/report.md")
+			tt.Frame()
+			app.Show(desktop.BoardScreen)
+			tt.Frame()
+			tt.Key(ui.Cmd, ui.KeyK)
+			tt.Type("report.md")
+			tt.Frame()
+			mustText(t, tt, "Document doc reports/t1/report.md")
+			shot(t, tt, "159-go-to-file-1100x760-"+theme(dark))
+		})
+	}
 }
 
 func TestScenesGoTo(t *testing.T) {

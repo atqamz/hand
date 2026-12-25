@@ -258,7 +258,36 @@ func docRefusal(err error) *APIError {
 	return nil
 }
 
+const recentDocsMax = 20
+
 func (a *App) OpenDoc(rel string) { a.showDoc(rel, 1, true) }
+
+func (a *App) rememberDoc(rel string) {
+	if rel == "" {
+		return
+	}
+	out := make([]string, 0, min(len(a.recentDocs)+1, recentDocsMax))
+	out = append(out, rel)
+	for _, p := range a.recentDocs {
+		if p != rel && len(out) < recentDocsMax {
+			out = append(out, p)
+		}
+	}
+	a.recentDocs = out
+}
+
+func (a *App) forgetDoc(rel string) {
+	if rel == "" {
+		return
+	}
+	out := make([]string, 0, len(a.recentDocs))
+	for _, p := range a.recentDocs {
+		if p != rel {
+			out = append(out, p)
+		}
+	}
+	a.recentDocs = out
+}
 
 func (a *App) showDoc(rel string, page int, push bool) {
 	if rel == "" || a.Fleet.ID == "" {
@@ -445,6 +474,9 @@ func (a *App) loadDoc() {
 			if api := docRefusal(r.err); api != nil {
 				st.err, st.refused, st.conflict = api.Message, true, api.Status == http.StatusConflict
 				st.ok = false
+				if api.Status == http.StatusNotFound || api.Status == http.StatusForbidden {
+					a.forgetDoc(req.path)
+				}
 			}
 			var bad *APIError
 			if errors.As(r.err, &bad) && bad.Status == http.StatusBadRequest {
@@ -460,6 +492,9 @@ func (a *App) loadDoc() {
 			st.seen, st.changed, st.changedSaid = Doc{}, false, false
 		}
 		st.doc, st.ok, st.wait, st.reread = r.doc, true, retryWait{}, false
+		if a.Screen == DocScreen {
+			a.rememberDoc(req.path)
+		}
 		if st.table != nil && r.table != nil {
 			st.table.take(r.table)
 			r.table = st.table
