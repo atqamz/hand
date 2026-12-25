@@ -46,38 +46,40 @@ func (a *App) docLinesShown() bool {
 	return d.Kind == "text" || d.Kind == "markdown" && a.sourceShown() && a.doc.row == "" || d.Kind == "html" && a.htmlAsSource()
 }
 
-func (a *App) docTools(c *ui.Context, k kit.Colors, p palette, d Doc) {
+func (a *App) docActions(c *ui.Context, k kit.Colors, p palette, d Doc) {
 	if d.Kind == "folder" {
 		return
 	}
 	a.flushClip(c)
-	ui.Column(c).Gap(kit.Space6).Children(func() {
-		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Label("Document actions").Children(func() {
-			sourceable := a.docSourceable()
-			if sourceable {
-				a.docSwitch(c, k)
-			}
-			if (sourceable || a.docLinesShown()) && kit.Button(c, k, "doc:tool:find", "Find", 0, false) {
-				a.findInDoc()
-			}
-			if !a.docCarded() {
-				a.openButton(c, k)
-			}
-			a.docOverflow(c, k, d)
-		})
-		if a.doc.note != "" {
-			if a.doc.note != a.doc.said {
-				a.doc.said = a.doc.note
-				c.Announce(a.doc.note)
-			}
-			tone := p.neutral
-			if a.doc.noteBad {
-				tone = p.fail
-			}
-			ui.Text(c, shownText(a.doc.note)).FontSize(kit.Meta.Size).TextColor(tone)
-			a.savedButtons(c, k)
+	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Shrink(0).Label("Document actions").Children(func() {
+		sourceable := a.docSourceable()
+		if sourceable {
+			a.docSwitch(c, k)
 		}
+		if (sourceable || a.docLinesShown()) && kit.Button(c, k, "doc:tool:find", "Find", 0, false) {
+			a.findInDoc()
+		}
+		if !a.docCarded() {
+			a.openButton(c, k)
+		}
+		a.docOverflow(c, k, d)
 	})
+}
+
+func (a *App) docNote(c *ui.Context, k kit.Colors, p palette) {
+	if a.doc.note == "" {
+		return
+	}
+	if a.doc.note != a.doc.said {
+		a.doc.said = a.doc.note
+		c.Announce(a.doc.note)
+	}
+	tone := p.neutral
+	if a.doc.noteBad {
+		tone = p.fail
+	}
+	ui.Text(c, shownText(a.doc.note)).FontSize(kit.Meta.Size).TextColor(tone)
+	a.savedButtons(c, k)
 }
 
 func (a *App) docSwitch(c *ui.Context, k kit.Colors) {

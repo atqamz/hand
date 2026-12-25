@@ -189,7 +189,9 @@ func TestTabReachesTheToolbarThenTheTable(t *testing.T) {
 			to   string
 		}{
 			{ui.Shift, "Copy the table"},
+			{ui.Shift, "Copy path"},
 			{ui.Shift, "More document actions"},
+			{0, "Copy path"},
 			{0, "Copy the table"},
 			{0, "Table of events.csv"},
 		} {

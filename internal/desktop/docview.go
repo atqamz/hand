@@ -111,35 +111,45 @@ func (a *App) docPage(c *ui.Context, k kit.Colors, p palette) {
 }
 
 func (a *App) docHead(c *ui.Context, k kit.Colors, p palette, d Doc) {
-	ui.Column(c).Gap(kit.Space6).Children(func() {
+	ui.Column(c).Gap(kit.Space4).Children(func() {
 		a.docCrumbs(c, k, p, d)
-		title := shownText(d.Name)
-		if d.Kind == "folder" {
-			title += "/"
-		}
-		ui.Text(c, title).FontSize(kit.Display.Size).FixedLineHeight(kit.Display.Line).FontWeight(600)
-		ui.Row(c).GapY(kit.Space4).GapX(kit.Space12).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Text(c, shownText(d.Path)).Font(kit.Mono).FontSize(kit.Meta.Size).
-				FixedLineHeight(kit.Meta.Line).TextColor(p.neutral).MinWidth(0)
-			a.copyPath(c, k, a.fullDocPath(d.Path))
-			if d.Kind != "folder" {
-				ui.Text(c, docSize(d.Size)).FontSize(kit.Meta.Size).TextColor(p.neutral)
+		ui.Row(c).GapX(kit.Space12).AlignItems(ui.Center).Children(func() {
+			title := shownText(d.Name)
+			if d.Kind == "folder" {
+				title += "/"
 			}
-			if d.At != "" {
-				ui.Text(c, stamp(d.At)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral).FontFeatures("tnum")
+			ui.Text(c, title).FontSize(kit.Display.Size).FixedLineHeight(kit.Display.Line).FontWeight(600).
+				Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			a.docActions(c, k, p, d)
+		})
+		ui.Row(c).GapY(kit.Space4).GapX(kit.Space12).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Row(c).GapX(kit.Space12).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+				var meta []string
+				if d.Kind != "folder" {
+					meta = append(meta, docSize(d.Size))
+				}
+				if d.At != "" {
+					meta = append(meta, stamp(d.At))
+				}
+				if len(meta) > 0 {
+					ui.Text(c, strings.Join(meta, " · ")).FontSize(kit.Meta.Size).TextColor(p.neutral).
+						FontFeatures("tnum")
+				}
+				a.copyPath(c, k, a.fullDocPath(d.Path))
+			})
+			if d.Prev != nil || d.Next != nil {
+				ui.Row(c).GapX(kit.Space16).AlignItems(ui.Center).Shrink(0).Children(func() {
+					if d.Prev != nil && kit.DocStep(c, k, shownText(d.Prev.Name), false) {
+						a.showDoc(d.Prev.Path, 1, false)
+					}
+					if d.Next != nil && kit.DocStep(c, k, shownText(d.Next.Name), true) {
+						a.showDoc(d.Next.Path, 1, false)
+					}
+				})
 			}
 		})
-		a.docTools(c, k, p, d)
-		if d.Prev != nil || d.Next != nil {
-			ui.Row(c).Gap(kit.Space16).Children(func() {
-				if d.Prev != nil && kit.DocStep(c, k, shownText(d.Prev.Name), false) {
-					a.showDoc(d.Prev.Path, 1, false)
-				}
-				ui.Spacer(c)
-				if d.Next != nil && kit.DocStep(c, k, shownText(d.Next.Name), true) {
-					a.showDoc(d.Next.Path, 1, false)
-				}
-			})
+		if d.Kind != "folder" {
+			a.docNote(c, k, p)
 		}
 		ui.Box(c).Height(1).Background(p.line)
 	})

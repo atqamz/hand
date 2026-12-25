@@ -773,7 +773,8 @@ func TestScenesASentImageOpensInTheOverlay(t *testing.T) {
 			if app.Screen != desktop.DocScreen || app.Ref != "inbox/"+sentImage {
 				t.Fatalf("screen %v ref %q, want the overlay on the inbox file", app.Screen, app.Ref)
 			}
-			mustText(t, tt, "inbox/"+sentImage, "Copy path")
+			mustText(t, tt, sentImage, "Copy path")
+			mustNotText(t, tt, "inbox/"+sentImage)
 			shotSized(t, tt, "75-conversation-image-overlay-1100x760-"+theme(dark), 1100, 760)
 		})
 	}
