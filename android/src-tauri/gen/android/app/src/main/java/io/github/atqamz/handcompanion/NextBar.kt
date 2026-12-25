@@ -41,17 +41,25 @@ private fun uptime() = System.nanoTime() / 1_000_000
 
 @Composable
 fun NextBar(item: String, offer: Offer?, onNext: (Entry) -> Unit, elapsed: () -> Long = ::uptime) {
-  Slot(item, offer) {
-    val since = remember(offer?.entry?.key) { elapsed() }
-    Row(
-      Modifier.fillMaxWidth().height(64.dp).padding(16.dp, 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+  Slot(offer) {
+    val since = remember(item, offer?.entry?.key) { elapsed() }
+    Column(Modifier.fillMaxWidth().padding(16.dp, 8.dp)) {
       if (offer != null) {
-        Count(offer.count, Modifier.weight(1f))
-        offer.entry?.let { entry ->
-          Next(entry, Modifier) { if (elapsed() - since >= OPEN_PAUSE_MILLIS) onNext(entry) }
+        Text(
+          moreLine(offer.count),
+          color = LocalHand.current.muted,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          style = type.bodySmall
+        )
+        Row(
+          Modifier.fillMaxWidth().height(48.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.End
+        ) {
+          offer.entry?.let { entry ->
+            Next(entry, Modifier) { if (elapsed() - since >= OPEN_PAUSE_MILLIS) onNext(entry) }
+          }
         }
       }
     }
@@ -71,7 +79,7 @@ fun PageNextBar(
   if (open) seen = true
   if (!seen) return
   val shown = offer?.let { if (settled) it else it.copy(entry = null) }
-  Slot("page", shown) {
+  Slot(shown) {
     val since = remember(shown?.entry?.key) { elapsed() }
     fun tap(action: () -> Unit) {
       if (elapsed() - since >= OPEN_PAUSE_MILLIS) action()
@@ -95,25 +103,12 @@ fun PageNextBar(
 }
 
 @Composable
-private fun Slot(item: String, offer: Offer?, content: @Composable () -> Unit) {
-  var reserved by remember(item) { mutableStateOf(false) }
-  if (offer != null) reserved = true
+private fun Slot(offer: Offer?, content: @Composable () -> Unit) {
   val density = LocalDensity.current
-  if (!reserved || keyboardShown(WindowInsets.ime.getBottom(density), WindowInsets.navigationBars.getBottom(density))) return
+  if (offer == null || keyboardShown(WindowInsets.ime.getBottom(density), WindowInsets.navigationBars.getBottom(density))) return
   HorizontalDivider(color = LocalHand.current.line)
   content()
 }
-
-@Composable
-private fun Count(count: Int, modifier: Modifier) =
-  Text(
-    moreLine(count),
-    modifier,
-    color = LocalHand.current.muted,
-    maxLines = 2,
-    overflow = TextOverflow.Ellipsis,
-    style = type.bodySmall
-  )
 
 @Composable
 private fun Next(entry: Entry, modifier: Modifier, onClick: () -> Unit) =

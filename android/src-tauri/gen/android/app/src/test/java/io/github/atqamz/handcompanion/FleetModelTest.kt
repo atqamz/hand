@@ -682,6 +682,62 @@ class FleetModelTest {
   }
 
   @Test
+  fun theBarOffersNoItemWhoseRefNamesNoPageAndDropsThePageNothing() {
+    val model = model(Board({ status(emptyList()) })) { 10_000 }
+    val orphans =
+      entriesOf(
+        listOf(
+          Need("report", null, "Done", "REPORT", "neutral"),
+          Need("failure", "a1", "Flaky test", "FAILED", "fail")
+        )
+      )
+    assertEquals(Offer(null, 2), FleetState(waiting = 2, entries = orphans).offer { false })
+    orphans.forEach { assertEquals("t40\nd9", model.next(it, "t40\nd9")) }
+  }
+
+  @Test
+  fun aFinishedCardOfferEndsOnceNeedsIsClear() {
+    var needs = listOf(stuck, report)
+    val model = model(Board({ status(needs) }))
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      model.pressNow("worker:a1", listOf("1"))
+      assertEquals("report:r1", model.now().needsOffer()?.entry?.key)
+      needs = emptyList()
+      model.refresh()
+      assertNull(model.now().finished)
+      assertNull(model.now().needsOffer())
+      needs = listOf(report)
+      model.refresh()
+      assertNull(model.now().finished)
+      assertNull(model.now().needsOffer())
+    }
+  }
+
+  @Test
+  fun showingRowsClearsTheOpenCardsCountdown() {
+    val base = 1_700_000_000_000L
+    val deny = Instant.ofEpochMilli(base + 61_000).toString()
+    val model =
+      FleetModel(
+        FLEET,
+        null,
+        Board({ status(listOf(workerNeed(deny = deny), blockedNeed())) }),
+        { null },
+        { "12:41" },
+        4_000,
+        { base }
+      )
+    model.select(Tab.Needs)
+    runBlocking { model.refresh() }
+    assertEquals("1:01", model.now().left)
+    model.showRows()
+    assertNull(model.now().left)
+    assertNull(model.now().openKey())
+  }
+
+  @Test
   fun aCardOrPageThatTheBarOpensTakesNothingForHalfASecond() {
     var clock = 0L
     val model = model(Board({ status(listOf(stuck, workerNeed(ref = "a2"))) })) { clock }
@@ -702,6 +758,11 @@ class FleetModelTest {
     assertTrue(model.takes())
     model.landed { ran++ }
     assertEquals(2, ran)
+    clock += 500
+    model.openCard("worker:a2")
+    assertFalse(model.takes())
+    clock += 500
+    assertTrue(model.takes())
   }
 
   @Test
@@ -719,6 +780,7 @@ class FleetModelTest {
     assertEquals("", model.next(card, "t40\nd9"))
     assertEquals(Tab.Needs, model.now().tab)
     assertEquals(card.key, model.now().openKey())
+    assertFalse(model.takes())
   }
 
   @Test

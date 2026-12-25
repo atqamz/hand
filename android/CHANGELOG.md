@@ -4,6 +4,7 @@ The release job takes the section of the tag's version as the release notes; a t
 
 ## 0.2.0
 
+- After an answer or **Mark read**, a bar at the bottom offers the next item in Needs' order: **All needs** or **Next:** the next item's word and ref. A tap opens it and the page never moves by itself; the bar and an item it opens ignore taps for half a second, and a decision's task line is a link.
 - The Alerts page has one row for each alert, in plain words, and a tap opens its item. Only an alert that arrived late or was not received carries a mark.
 - Fixed: an idle phone confirms an alert as soon as it shows it, so the alert's delay no longer counts the time to the next poll.
 - A task page shows what waits for you once, on top: a decision with **Answer**, and an unread report formatted, with **Mark read**. The events are under **History**, closed until a tap.

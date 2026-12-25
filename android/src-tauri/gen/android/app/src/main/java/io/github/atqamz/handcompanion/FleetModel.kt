@@ -238,16 +238,18 @@ fun FleetState.triage(): Triage? {
 
 data class Offer(val entry: Entry?, val count: Int)
 
+fun Entry.page(): ThreadTarget =
+  if (opens == Opens.Report) refTarget((need.report ?: need.ref).orEmpty())
+  else refTarget(need.attempt.orEmpty())
+
 private fun Entry.openable() =
   when (opens) {
     Opens.Card,
-    Opens.Choice,
-    Opens.Report -> true
+    Opens.Choice -> true
+    Opens.Report -> page() is ThreadTarget.Report
     Opens.Row,
-    Opens.Unshown -> !need.attempt.isNullOrEmpty()
+    Opens.Unshown -> page() is ThreadTarget.Attempt
   }
-
-fun Entry.page(): ThreadTarget = refTarget(if (opens == Opens.Report) need.ref.orEmpty() else need.attempt.orEmpty())
 
 fun FleetState.offer(done: (Entry) -> Boolean): Offer? {
   val rest = entries.filterNot { done(it) || it.key in pressed }
@@ -309,7 +311,8 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
       else -> openKey()?.takeIf { it in keys } ?: if (open == "") "" else LEFT
     }
   val gone = openKey()?.takeIf { tab == Tab.Needs && kept == LEFT }
-  return next.copy(open = kept, finished = gone ?: finished)
+  val cleared = entries.isEmpty() || next.entries.isEmpty()
+  return next.copy(open = kept, finished = if (cleared) null else gone ?: finished)
 }
 
 fun limitLine(limit: Limit): String {
@@ -688,8 +691,12 @@ class FleetModel(
 
   fun openCard(key: String) {
     select(Tab.Needs)
-    handled++
-    mutableState.update { it.copy(open = key, finished = null) }
+    if (mutableState.value.openKey() == key) {
+      handled++
+      mutableState.update { it.copy(finished = null) }
+    } else {
+      toggle(key)
+    }
     opened = null
     arm()
   }
@@ -699,14 +706,17 @@ class FleetModel(
       openCard(entry.key)
       return ""
     }
+    val target = entry.page()
+    if (target == ThreadTarget.None) return pages
     land()
-    return openPage(popTask(pages), entry.page())
+    return openPage(popTask(pages), target)
   }
 
   fun showRows() {
     select(Tab.Needs)
     handled++
     mutableState.update { it.copy(open = "", finished = null) }
+    arm()
   }
 
   fun land() {
