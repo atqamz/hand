@@ -1361,8 +1361,8 @@ async fn a_poll_asleep_continues_the_live_cursor_and_the_live_feed_continues_the
                 alert(9, "attempt.failed", "a9", "a9 failed", &link("attempt/a9")),
             ],
         ),
-        4 => answer(9, vec![]),
-        5 => answer(
+        4 | 5 => answer(9, vec![]),
+        6 => answer(
             10,
             vec![alert(
                 10,
@@ -1407,9 +1407,10 @@ async fn a_poll_asleep_continues_the_live_cursor_and_the_live_feed_continues_the
     assert_eq!(harness.seqs(), [6, 7, 8, 9, 10]);
     assert_eq!(harness.cursor().as_deref(), Some("10"));
     assert_eq!(
-        harness.polled()[3..6],
+        harness.polled()[3..7],
         [
             format!("/{FLEET}/alerts/feed?after=7&wait=0"),
+            format!("/{FLEET}/alerts/feed?after=9&wait=0"),
             format!("/{FLEET}/alerts/feed?after=9&wait=0"),
             format!("/{FLEET}/alerts/feed?after=9&wait=25"),
         ]
@@ -1443,7 +1444,11 @@ async fn a_poll_that_the_sink_fails_leaves_the_cursor_so_the_next_poll_delivers_
             ],
         )
     };
-    let harness = Harness::start(&bin, 60, move |_, _| two()).await;
+    let harness = Harness::start(&bin, 60, move |n, _| match n {
+        0 | 1 => two(),
+        _ => answer(12, vec![]),
+    })
+    .await;
     harness.keep_cursor(10);
     harness.sink.fail_on(12);
     harness.sleep_and_wake_for_a_poll().await;
@@ -1509,6 +1514,7 @@ async fn a_poll_follows_more_with_no_wait_and_a_failed_poll_changes_nothing() {
         [
             format!("/{FLEET}/alerts/feed?after=0&wait=0"),
             format!("/{FLEET}/alerts/feed?after=1"),
+            format!("/{FLEET}/alerts/feed?after=2&wait=0"),
         ]
     );
 
@@ -1518,7 +1524,49 @@ async fn a_poll_follows_more_with_no_wait_and_a_failed_poll_changes_nothing() {
     );
     assert_eq!(harness.cursor().as_deref(), Some("2"));
     assert_eq!(harness.seqs(), [1, 2]);
+    assert_eq!(harness.board.seen().len(), 4);
+}
+
+#[tokio::test]
+async fn a_poll_that_delivered_confirms_the_alert_at_once() {
+    let Some(bin) = sidecar_bin() else {
+        return;
+    };
+    let harness = Harness::start(&bin, 60, |n, _| match n {
+        0 => answer(
+            5,
+            vec![alert(
+                5,
+                "attempt.failed",
+                "a5",
+                "a5 failed",
+                &link("attempt/a5"),
+            )],
+        ),
+        _ => answer(5, vec![]),
+    })
+    .await;
+    harness.keep_cursor(4);
+    let feed = harness.feed();
+
+    assert_eq!(
+        feed.once(FLEET, &Cookies, &harness.sink, false).await,
+        Once::Answered
+    );
+    assert_eq!(
+        harness.polled(),
+        [
+            format!("/{FLEET}/alerts/feed?after=4&wait=0"),
+            format!("/{FLEET}/alerts/feed?after=5&wait=0"),
+        ]
+    );
+
+    assert_eq!(
+        feed.once(FLEET, &Cookies, &harness.sink, false).await,
+        Once::Answered
+    );
     assert_eq!(harness.board.seen().len(), 3);
+    assert_eq!(harness.seqs(), [5]);
 }
 
 fn refusing_supervisor(harness: &Harness, cookies: &Shared) -> Arc<Supervisor<Shared, Sink>> {

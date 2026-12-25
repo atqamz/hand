@@ -22,7 +22,7 @@ class AlertsScreenTest {
   val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 2400))
 
   private fun shot(dark: Boolean, state: AlertsState) =
-    paparazzi.snapshot { HandTheme(dark) { AlertsScreen(state, {}, {}, utc) } }
+    paparazzi.snapshot { HandTheme(dark) { AlertsScreen(state, {}, {}, {}, utc) } }
 
   @Test fun rowsLight() = shot(false, listed)
 

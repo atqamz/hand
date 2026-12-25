@@ -332,8 +332,8 @@ async fn a_cookie_for_one_host_never_reaches_the_other_on_any_path() {
         sink.alerts(),
         [(FLEET_A.to_owned(), 6), (FLEET_B.to_owned(), 6)]
     );
-    assert_eq!(rig.a.requests("/alerts/feed").len(), 2);
-    assert_eq!(rig.b.requests("/alerts/feed").len(), 2);
+    assert_eq!(rig.a.requests("/alerts/feed").len(), 3);
+    assert_eq!(rig.b.requests("/alerts/feed").len(), 3);
 
     clean(&rig.a, &rig.b);
     clean(&rig.b, &rig.a);
@@ -426,7 +426,7 @@ async fn forgetting_one_host_keeps_the_other_hosts_cursor_and_its_alerts_flowing
     assert_eq!(rig.cursor(FLEET_B).as_deref(), Some("5"));
     assert!(supervisor.poll_once(POLL).await);
     assert_eq!(rig.a.requests("/alerts/feed").len(), 1);
-    assert_eq!(rig.b.requests("/alerts/feed").len(), 2);
+    assert_eq!(rig.b.requests("/alerts/feed").len(), 3);
     assert_eq!(rig.cursor(FLEET_B).as_deref(), Some("6"));
     assert_eq!(sink.alerts(), [(FLEET_B.to_owned(), 6)]);
     assert_eq!(rig.sessions.hosts().len(), 1);

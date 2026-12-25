@@ -348,11 +348,11 @@ class HandActivity : ComponentActivity() {
     )["alerts:$fleet", AlertsModel::class.java]
 
   @Composable
-  private fun Alerts(fleet: String, onBack: () -> Unit) {
+  private fun Alerts(fleet: String, onBack: () -> Unit, onOpen: (AlertOpens) -> Unit) {
     val model = remember(fleet) { alertsModel(fleet) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.reload() }
-    AlertsScreen(state, onBack, model::reload)
+    AlertsScreen(state, onBack, model::reload, onOpen)
   }
 
   private fun modelsModel(fleet: String): ModelsModel =
@@ -851,7 +851,12 @@ class HandActivity : ComponentActivity() {
             } else if (alerts == open) {
               BackHandler { alerts = null }
               holder.SaveableStateProvider("alerts:$open") {
-                Alerts(open.orEmpty()) { alerts = null }
+                Alerts(open.orEmpty(), { alerts = null }) {
+                  when (it) {
+                    is AlertOpens.Page -> target(it.target)
+                    AlertOpens.Needs -> reveal(open.orEmpty(), Tab.Needs)
+                  }
+                }
               }
             } else if (skills == open) {
               BackHandler { skills = null }
