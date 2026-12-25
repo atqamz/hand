@@ -1,11 +1,14 @@
 package io.github.atqamz.handcompanion
 
+import android.app.Activity
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,7 +32,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -79,6 +84,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 @Composable
 private fun DocMessage(title: String, detail: String, tone: Tone? = null, actions: @Composable () -> Unit) {
@@ -438,8 +446,42 @@ private fun PlayControls(audio: Playback, tools: DocTools, wide: Boolean = false
         Meta(clock(audio.position))
         Meta(clock(audio.duration))
       }
-      Button(act, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ready, shape = MaterialTheme.shapes.medium) {
-        Text(label, style = type.bodyMedium)
+      Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Button(
+          act,
+          Modifier.weight(1f).heightIn(min = 48.dp),
+          enabled = ready,
+          shape = MaterialTheme.shapes.medium,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+          Text(label, style = type.bodyMedium)
+        }
+        IconButton(
+          tools.mute,
+          Modifier.size(48.dp).border(1.dp, hand.lineStrong, MaterialTheme.shapes.medium)
+        ) {
+          Icon(
+            if (audio.muted) HandIcons.Muted else HandIcons.Volume,
+            if (audio.muted) "Unmute" else "Mute",
+            Modifier.size(20.dp),
+            tint = hand.fg
+          )
+        }
+        IconButton(
+          tools.fullScreen,
+          Modifier.size(48.dp).border(1.dp, hand.lineStrong, MaterialTheme.shapes.medium)
+        ) {
+          Icon(
+            if (audio.fullscreen) HandIcons.FullScreenExit else HandIcons.FullScreen,
+            if (audio.fullscreen) "Exit full screen" else "Full screen",
+            Modifier.size(20.dp),
+            tint = hand.fg
+          )
+        }
       }
     } else {
       Meta("${clock(audio.position)} / ${clock(audio.duration)}")
@@ -512,7 +554,9 @@ class DocTools(
   val openWith: () -> Unit = {},
   val save: () -> Unit = {},
   val share: () -> Unit = {},
-  val copyPath: () -> Unit = {}
+  val copyPath: () -> Unit = {},
+  val mute: () -> Unit = {},
+  val fullScreen: () -> Unit = {}
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -659,89 +703,122 @@ fun DocScreen(
   val node = state.node
   val body = docBody(state)
   val file = node != null && node.kind != "folder"
+  val full = body == DocBody.Video && node?.kind == "video" && state.audio?.fullscreen == true
+  val view = LocalView.current
+  val window = (view.context as? Activity)?.window
+  val orientation = LocalConfiguration.current.orientation
   var tool by rememberSaveable { mutableStateOf(seed) }
   DisposableEffect(tools) { onDispose { tools.leave() } }
-  Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-    Row(
-      Modifier.fillMaxWidth().height(56.dp).padding(end = if (file) 4.dp else 16.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      IconButton(onBack) { Icon(HandIcons.Back, "Back", Modifier.size(20.dp)) }
-      Column(Modifier.weight(1f)) {
-        Text(
-          node?.name ?: path.substringAfterLast('/'),
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          style = type.titleMedium
-        )
-        Text(
-          path,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          color = hand.muted,
-          style = HandMono
-        )
-      }
-      if (file) {
-        Menu(
-          listOf(
-            "Open with another app" to tools.openWith,
-            "Save to phone" to tools.save,
-            "Share" to tools.share,
-            "Copy the path on the host" to tools.copyPath
-          )
-        )
+  DisposableEffect(window, full, orientation) {
+    if (full && window != null) {
+      val bars = WindowCompat.getInsetsController(window, view)
+      bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      bars.hide(WindowInsetsCompat.Type.systemBars())
+    }
+    onDispose {
+      if (full && window != null) {
+        WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars())
       }
     }
-    HorizontalDivider(color = hand.line)
-    DocToolbar(state, body, tool, { tool = it }, tools)
-    if (tool != null && body == DocBody.Text) DocPanel(state, tool!!, tools) { tool = null }
-    if (body == DocBody.Text && state.notice != null) {
-      val notice = "${state.notice.title} ${state.notice.detail}"
-      if (state.notice.retry) DocStale(notice, onRetry)
-      else
-        Box(Modifier.padding(16.dp, 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-          Meta(notice, hand.ink(Tone.Wait))
+  }
+  Box(Modifier.fillMaxSize().background(if (full) hand.bg else Color.Transparent)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+      if (!full) {
+        Row(
+          Modifier.fillMaxWidth().height(56.dp).padding(end = if (file) 4.dp else 16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          IconButton(onBack) { Icon(HandIcons.Back, "Back", Modifier.size(20.dp)) }
+          Column(Modifier.weight(1f)) {
+            Text(
+              node?.name ?: path.substringAfterLast('/'),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              style = type.titleMedium
+            )
+            Text(
+              path,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              color = hand.muted,
+              style = HandMono
+            )
+          }
+          if (file) {
+            Menu(
+              listOf(
+                "Open with another app" to tools.openWith,
+                "Save to phone" to tools.save,
+                "Share" to tools.share,
+                "Copy the path on the host" to tools.copyPath
+              )
+            )
+          }
         }
-    }
-    if (node != null && state.problem != null && body != DocBody.Failed) DocStale("Showing the last read. ${state.problem}", onRetry)
-    Column(Modifier.weight(1f)) {
-      when (body) {
-        DocBody.Loading -> Loading()
-        DocBody.Unpaired ->
-          DocMessage("No longer paired", "Pair this Companion again in the Hand window on the host.", Tone.Fail) {}
-        DocBody.TooOld ->
-          DocMessage("This host cannot show documents", "Update Hand on the host, then try again.") {
-            Action("Retry", onRetry)
-          }
-        DocBody.Refused ->
-          DocMessage(state.refused.orEmpty(), "The Board does not show this document.") {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-              Action("Retry", onRetry)
-              Action("Back", onBack)
+        HorizontalDivider(color = hand.line)
+        DocToolbar(state, body, tool, { tool = it }, tools)
+        if (tool != null && body == DocBody.Text) DocPanel(state, tool!!, tools) { tool = null }
+        if (body == DocBody.Text && state.notice != null) {
+          val notice = "${state.notice.title} ${state.notice.detail}"
+          if (state.notice.retry) DocStale(notice, onRetry)
+          else
+            Box(Modifier.padding(16.dp, 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+              Meta(notice, hand.ink(Tone.Wait))
             }
-          }
-        DocBody.Failed ->
-          DocMessage("Couldn't read ${path.substringAfterLast('/')}.", state.problem.orEmpty()) {
-            Action("Retry", onRetry)
-          }
-        DocBody.Folder -> node?.let { DocFolder(it, onPage, onTarget) }
-        DocBody.Markdown -> DocMarkdown(state, fleet, onTarget)
-        DocBody.Text -> DocText(state, onMore, tools.earlier)
-        DocBody.Image -> DocImage(state)
-        DocBody.ImageTooLarge ->
-          DocMessage(
-            "This image is too large to show here.",
-            "${node?.kind} · ${docSize(node?.size ?: 0)}. The limit is ${docSize(IMAGE_LIMIT)}. Open it on the host."
-          ) {}
-        DocBody.Audio -> DocAudio(state, tools)
-        DocBody.Video -> DocVideo(state, tools)
-        DocBody.Html -> DocHtml(state, tools)
-        DocBody.Pdf -> DocPdf(state, tools)
-        DocBody.MediaNotice ->
-          DocMessage(state.notice?.title.orEmpty(), state.notice?.detail.orEmpty()) {}
-        DocBody.Notice -> node?.let { DocNoViewer(it, tools) }
+        }
+        if (node != null && state.problem != null && body != DocBody.Failed) DocStale("Showing the last read. ${state.problem}", onRetry)
+      }
+      Column(Modifier.weight(1f)) {
+        when (body) {
+          DocBody.Loading -> Loading()
+          DocBody.Unpaired ->
+            DocMessage("No longer paired", "Pair this Companion again in the Hand window on the host.", Tone.Fail) {}
+          DocBody.TooOld ->
+            DocMessage("This host cannot show documents", "Update Hand on the host, then try again.") {
+              Action("Retry", onRetry)
+            }
+          DocBody.Refused ->
+            DocMessage(state.refused.orEmpty(), "The Board does not show this document.") {
+              Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Action("Retry", onRetry)
+                Action("Back", onBack)
+              }
+            }
+          DocBody.Failed ->
+            DocMessage("Couldn't read ${path.substringAfterLast('/')}.", state.problem.orEmpty()) {
+              Action("Retry", onRetry)
+            }
+          DocBody.Folder -> node?.let { DocFolder(it, onPage, onTarget) }
+          DocBody.Markdown -> DocMarkdown(state, fleet, onTarget)
+          DocBody.Text -> DocText(state, onMore, tools.earlier)
+          DocBody.Image -> DocImage(state)
+          DocBody.ImageTooLarge ->
+            DocMessage(
+              "This image is too large to show here.",
+              "${node?.kind} · ${docSize(node?.size ?: 0)}. The limit is ${docSize(IMAGE_LIMIT)}. Open it on the host."
+            ) {}
+          DocBody.Audio -> DocAudio(state, tools)
+          DocBody.Video -> DocVideo(state, tools)
+          DocBody.Html -> DocHtml(state, tools)
+          DocBody.Pdf -> DocPdf(state, tools)
+          DocBody.MediaNotice ->
+            DocMessage(state.notice?.title.orEmpty(), state.notice?.detail.orEmpty()) {}
+          DocBody.Notice -> node?.let { DocNoViewer(it, tools) }
+        }
+      }
+    }
+    if (full) {
+      Box(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp),
+        contentAlignment = Alignment.TopStart
+      ) {
+        IconButton(
+          tools.fullScreen,
+          Modifier.size(48.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)
+        ) {
+          Icon(HandIcons.Back, "Back", Modifier.size(20.dp), tint = Color.White)
+        }
       }
     }
   }

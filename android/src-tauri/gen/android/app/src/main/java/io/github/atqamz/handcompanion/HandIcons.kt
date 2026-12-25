@@ -113,6 +113,35 @@ object HandIcons {
       Shape("M8 10.5V2M4.75 5.25L8 2l3.25 3.25"),
       Shape("M2.5 9v3.75h11V9")
     )
+  val Volume =
+    icon(
+      "volume",
+      Shape("M2.5 6h2.5L8.5 3v10L5 9.5H2.5z"),
+      Shape("M10.5 5.5a3.5 3.5 0 0 1 0 5"),
+      Shape("M12.5 3.5a6.5 6.5 0 0 1 0 9")
+    )
+  val Muted =
+    icon(
+      "muted",
+      Shape("M2.5 6h2.5L8.5 3v10L5 9.5H2.5z"),
+      Shape("M10.5 6l4 4M14.5 6l-4 4")
+    )
+  val FullScreen =
+    icon(
+      "full-screen",
+      Shape("M2.5 6V2.5H6"),
+      Shape("M10 2.5h3.5V6"),
+      Shape("M13.5 10v3.5H10"),
+      Shape("M6 13.5H2.5V10")
+    )
+  val FullScreenExit =
+    icon(
+      "full-screen-exit",
+      Shape("M6 2.5V6H2.5"),
+      Shape("M10 2.5V6h3.5"),
+      Shape("M13.5 10H10v3.5"),
+      Shape("M2.5 10H6v3.5")
+    )
   val Needs = icon("needs", Shape("M2.75 3.25h10.5v9.5H2.75z"), Shape("M8 3.25v9.5"))
   val Tasks = icon("tasks", Shape("M6 4.5h7.5M6 8h7.5M6 11.5h7.5M2.5 4.5h.01M2.5 8h.01M2.5 11.5h.01"))
   val Chat = icon("chat", Shape("M2.5 3.25h11v7.5H8L5 13.5v-2.75H2.5z"))

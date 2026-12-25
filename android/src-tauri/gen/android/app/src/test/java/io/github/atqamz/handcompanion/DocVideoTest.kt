@@ -44,8 +44,10 @@ private class FakeClip(
   override var broke: IOException? = null
   var released = false
   var running = false
+  var silent = false
   val shown = mutableListOf<Boolean>()
   val seeks = mutableListOf<Int>()
+  val mutes = mutableListOf<Boolean>()
 
   override fun start() {
     running = true
@@ -64,8 +66,31 @@ private class FakeClip(
     shown += holder != null
   }
 
+  override fun setMuted(muted: Boolean) {
+    silent = muted
+    mutes += muted
+  }
+
   override fun release() {
     released = true
+  }
+}
+
+private class RecordingFocus : AudioFocus {
+  var holds = 0
+  var drops = 0
+  var video = false
+  var onLost: (() -> Unit)? = null
+
+  override fun hold(video: Boolean, onLost: () -> Unit) {
+    holds++
+    this.video = video
+    this.onLost = onLost
+  }
+
+  override fun drop() {
+    drops++
+    onLost = null
   }
 }
 
@@ -274,6 +299,93 @@ class DocVideoTest {
     assertEquals(2, videos.clips.size)
     assertFalse(model.state.value.audio!!.loading)
     assertTrue(model.state.value.audio!!.playing)
+  }
+
+  @Test
+  fun mutingChangesOnlyVolumeAndSurvivesReopenAndReload() = runBlocking {
+    val model = model()
+    model.load()
+    model.start()
+    model.toggleMute()
+    assertTrue(model.state.value.audio!!.muted)
+    assertTrue(videos.clips[0].silent)
+    assertTrue(videos.clips[0].running)
+    assertFalse(videos.clips[0].released)
+    model.toggleMute()
+    assertFalse(model.state.value.audio!!.muted)
+    assertFalse(videos.clips[0].silent)
+    model.toggleMute()
+    model.release()
+    assertTrue(model.state.value.audio!!.muted)
+    model.start()
+    assertEquals(2, videos.clips.size)
+    assertTrue(videos.clips[1].silent)
+    model.load()
+    assertEquals(3, videos.clips.size)
+    assertTrue(videos.clips[2].silent)
+    assertTrue(model.state.value.audio!!.muted)
+  }
+
+  @Test
+  fun fullScreenSurvivesReleaseAndReload() = runBlocking {
+    val model = model()
+    model.load()
+    model.toggleFullscreen()
+    assertTrue(model.state.value.audio!!.fullscreen)
+    model.release()
+    assertTrue(model.state.value.audio!!.fullscreen)
+    model.start()
+    assertTrue(model.state.value.audio!!.fullscreen)
+    model.load()
+    assertTrue(model.state.value.audio!!.fullscreen)
+    model.toggleFullscreen()
+    assertFalse(model.state.value.audio!!.fullscreen)
+  }
+
+  @Test
+  fun playingHoldsAudioFocusAndPausingOrReleasingDropsIt() = runBlocking {
+    val focus = RecordingFocus()
+    val model =
+      DocModel(
+        FLEET,
+        "reports/clip one.mp4",
+        ClipBoard { clip("video", 40_000_000, "clip one.mp4") },
+        files = unused,
+        videoOpener = videos,
+        focus = focus
+      )
+    model.load()
+    assertEquals(0, focus.holds)
+    model.start()
+    assertEquals(1, focus.holds)
+    assertTrue(focus.video)
+    assertNotNull(focus.onLost)
+    model.pause()
+    assertEquals(1, focus.drops)
+    model.start()
+    assertEquals(2, focus.holds)
+    model.release()
+    assertEquals(2, focus.drops)
+  }
+
+  @Test
+  fun losingAudioFocusPausesPlayback() = runBlocking {
+    val focus = RecordingFocus()
+    val model =
+      DocModel(
+        FLEET,
+        "reports/clip one.mp4",
+        ClipBoard { clip("video", 40_000_000, "clip one.mp4") },
+        files = unused,
+        videoOpener = videos,
+        focus = focus
+      )
+    model.load()
+    model.start()
+    focus.onLost!!.invoke()
+    assertFalse(model.state.value.audio!!.playing)
+    assertEquals(1, focus.drops)
+    assertTrue(videos.clips[0].running.not())
   }
 
   @Test

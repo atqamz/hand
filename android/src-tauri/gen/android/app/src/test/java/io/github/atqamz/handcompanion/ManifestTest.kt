@@ -45,6 +45,16 @@ class ManifestTest {
   }
 
   @Test
+  fun rotationKeepsTheActivitySoPlaybackContinues() {
+    val hand = activities.single { it.named(".HandActivity") }
+    val changes = hand.getAttributeNS(ANDROID, "configChanges").split('|').toSet()
+    assertTrue(
+      "configChanges=$changes",
+      changes.containsAll(setOf("orientation", "screenSize", "screenLayout", "smallestScreenSize", "keyboardHidden"))
+    )
+  }
+
+  @Test
   fun handActivityIsTheOnlyActivity() {
     assertEquals(listOf(".HandActivity"), activities.map { it.getAttributeNS(ANDROID, "name") })
     assertTrue(root.children("activity-alias").isEmpty())

@@ -76,7 +76,9 @@ data class Playback(
   val width: Int = 0,
   val height: Int = 0,
   val loading: Boolean = false,
-  val retry: Boolean = false
+  val retry: Boolean = false,
+  val muted: Boolean = false,
+  val fullscreen: Boolean = false
 )
 
 data class DocState(
@@ -250,7 +252,8 @@ class DocModel(
   private val audioOpener: AudioOpener = PlatformAudio,
   private val videoOpener: VideoOpener = PlatformVideo,
   private val pdfOpener: PdfOpener = PdfOpener { throw IOException("No PDF renderer.") },
-  private val ranges: FileRange = CoreRanges
+  private val ranges: FileRange = CoreRanges,
+  private val focus: AudioFocus = NoAudioFocus
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(DocState())
   val state: StateFlow<DocState> = mutableState
@@ -338,7 +341,14 @@ class DocModel(
       mutableState.update {
         if (mine != generation.get()) it
         else {
-          val audio = shown.audio?.let { opened -> opened.copy(position = resume.coerceAtMost(opened.duration)) }
+          val audio =
+            shown.audio?.let { opened ->
+              opened.copy(
+                position = resume.coerceAtMost(opened.duration),
+                muted = it.audio?.muted == true,
+                fullscreen = it.audio?.fullscreen == true
+              )
+            }
           shown.copy(loading = false, wrap = it.wrap, audio = audio)
         }
       }
@@ -440,10 +450,12 @@ class DocModel(
         return DocState(node = node, problem = "The video could not be loaded.")
       }
     val live = currentCoroutineContext().isActive
+    val muted = mutableState.value.audio?.muted == true
     if (!adopt(opened, live, mine, open)) return DocState(node = node)
+    (opened as? VideoPlayer)?.setMuted(muted)
     return DocState(
       node = node,
-      audio = Playback(duration = opened.duration, width = opened.width, height = opened.height)
+      audio = Playback(duration = opened.duration, width = opened.width, height = opened.height, muted = muted)
     )
   }
 
@@ -500,11 +512,13 @@ class DocModel(
   private var pdf: PdfPages? = null
   private var stops = 0
   private var resume = 0
+  private var hasFocus = false
 
   private val events =
     object : AudioEvents {
       override fun ended() {
         if (broke() != null) return failed()
+        giveFocus()
         mutableState.update {
           it.copy(audio = it.audio?.copy(playing = false, loading = false, position = it.audio.duration))
         }
@@ -537,6 +551,17 @@ class DocModel(
   private fun releasePlayer() {
     val held = synchronized(media) { player.also { player = null } }
     held?.release()
+    giveFocus()
+  }
+
+  private fun takeFocus(video: Boolean) {
+    val take = synchronized(media) { if (hasFocus) false else { hasFocus = true; true } }
+    if (take) focus.hold(video) { pause() }
+  }
+
+  private fun giveFocus() {
+    val drop = synchronized(media) { hasFocus.also { hasFocus = false } }
+    if (drop) focus.drop()
   }
 
   private fun closePdf() {
@@ -594,11 +619,16 @@ class DocModel(
           return
         }
         player = current
-        (current as? VideoPlayer)?.display(holder)
+        (current as? VideoPlayer)?.let {
+          it.setMuted(mutableState.value.audio?.muted == true)
+          it.display(holder)
+        }
       }
     }
+    (current as? VideoPlayer)?.setMuted(mutableState.value.audio?.muted == true)
     val from = if (view.duration > 0 && view.position >= view.duration) 0 else view.position
     current.seekTo(from)
+    takeFocus(current is VideoPlayer)
     current.start()
     mutableState.update {
       it.copy(audio = it.audio?.copy(playing = true, loading = false, retry = false, position = from, error = null))
@@ -626,7 +656,21 @@ class DocModel(
     val held = synchronized(media) { player } ?: return
     held.pause()
     val at = held.position
+    giveFocus()
     mutableState.update { it.copy(audio = it.audio?.copy(playing = false, loading = false, position = at)) }
+  }
+
+  fun toggleMute() {
+    val muted = !(mutableState.value.audio?.muted ?: false)
+    synchronized(media) { (player as? VideoPlayer)?.setMuted(muted) }
+    mutableState.update { it.copy(audio = it.audio?.copy(muted = muted)) }
+  }
+
+  fun toggleFullscreen() {
+    mutableState.update { state ->
+      if (state.node?.kind != "video" || state.audio == null) state
+      else state.copy(audio = state.audio.copy(fullscreen = !state.audio.fullscreen))
+    }
   }
 
   fun seek(millis: Int) {
