@@ -722,9 +722,13 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 			if i < worded {
 				text = needLabel(n)
 			}
+			label := needWord(n.Kind) + " " + n.Ref
+			if text != "" {
+				label += " " + text
+			}
 			if kit.StripButton(c, k, kit.StripChip{
 				Key: needKey(n), Ref: n.Ref, Text: text, Age: needAge(n.CreatedAt, a.now()), Tone: ticketTone(n.Tone),
-				Icon: stateIcon(n.Tone), Label: needWord(n.Kind) + " " + n.Ref,
+				Icon: stateIcon(n.Tone), Label: label,
 			}) && a.stood() {
 				a.showNeed(n, items)
 			}

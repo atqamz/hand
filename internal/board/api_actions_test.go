@@ -82,6 +82,7 @@ func TestAPIAnswerMultiDecision(t *testing.T) {
 		t.Fatalf("a multi answer without a note = %q", bare.Decision.Answer)
 	}
 
+	testAPIError(t, apiPost(t, h, "/api/v1/decision/d1/answer", map[string]any{"choice": "", "note": ""}, token, true), http.StatusBadRequest, "bad_request")
 	testAPIError(t, apiPost(t, h, "/api/v1/decision/d1/answer", map[string]any{"choices": []string{"1. Yes, keep it", "2. No, rename it"}}, token, true), http.StatusBadRequest, "bad_request")
 	testAPIError(t, apiPost(t, h, "/api/v1/decision/d1/answer", map[string]any{"choices": []string{"9. Missing"}}, token, true), http.StatusBadRequest, "bad_request")
 	_, single := apiBody[board.APIDecisionDetail](t, apiPost(t, h, "/api/v1/decision/d1/answer", map[string]any{"choices": []string{"1. Yes, keep it"}}, token, true))

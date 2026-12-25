@@ -275,7 +275,7 @@ func TestTheAlertsPageShowsWhenEachAlertWasFetched(t *testing.T) {
 	f.alerts.Alerts[2].FetchedAt = ""
 	app := alertsApp(t, f)
 	tt := sized(t, app, windowWidth, windowHeight, false)
-	mustText(t, tt, "Fetched", "Nov 24 10:07")
+	mustText(t, tt, "Fetched", "Nov 24, 10:07")
 	if n := exactTexts(tt, "–"); n != 3 {
 		t.Fatalf("%d dashes, want 2 empty Read cells and 1 empty Fetched cell: %q", n, tt.Texts())
 	}
@@ -317,8 +317,8 @@ func TestTheAlertsChartLabelsItsEndsWithTheOldestAndNewestTimeItDraws(t *testing
 	for _, dark := range []bool{false, true} {
 		t.Run(theme(dark), func(t *testing.T) {
 			tt := sized(t, alertsApp(t, withAlerts(goldenFixture(t))), windowWidth, windowHeight, dark)
-			o, ok1 := tt.Find("oldest Nov 22 08:00")
-			n, ok2 := tt.Find("newest Nov 24 10:06")
+			o, ok1 := tt.Find("oldest Nov 22, 08:00")
+			n, ok2 := tt.Find("newest Nov 24, 10:06")
 			if !ok1 || !ok2 {
 				t.Fatalf("chart ends are not oldest Nov 22 and newest Nov 24, in %q", tt.Texts())
 			}

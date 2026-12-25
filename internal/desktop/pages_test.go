@@ -53,8 +53,8 @@ func TestTheAttemptPageShowsItsFactsAndTranscript(t *testing.T) {
 	f := attemptPageFixture(t)
 	app := newApp(t, f)
 	tt := newTesterAt(app, 1440, 900)
-	started := time.Date(2026, 11, 1, 4, 40, 0, 0, time.UTC).Local().Format("Jan 2 15:04")
-	stopped := time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC).Local().Format("Jan 2 15:04")
+	started := time.Date(2026, 11, 1, 4, 40, 0, 0, time.UTC).Local().Format("Jan 2, 15:04")
+	stopped := time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC).Local().Format("Jan 2, 15:04")
 	app.OpenRef("a1")
 	tt.Frame()
 	mustText(t, tt, "Fleets / golden / t1 / a1", "claude sonnet low", "running",

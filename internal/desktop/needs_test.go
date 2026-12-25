@@ -90,7 +90,7 @@ func TestTheOpenNeedHasTheTonedHeaderOfItsBand(t *testing.T) {
 			if c.title != "Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump" {
 				click(t, tt, c.title)
 			}
-			r, ok := tt.Find("Nov 1 04:40")
+			r, ok := tt.Find("Nov 1, 04:40")
 			if !ok {
 				t.Fatalf("no open header for %q", c.title)
 			}
@@ -166,7 +166,7 @@ func TestTheTopNeedStartsOpenAndClosesAgain(t *testing.T) {
 
 func when(at string) string {
 	parsed, _ := time.Parse(time.RFC3339, at)
-	return parsed.Local().Format("Jan 2 15:04")
+	return parsed.Local().Format("Jan 2, 15:04")
 }
 
 func TestTheOpenItemsSlugLineCarriesTheAttemptsWords(t *testing.T) {
@@ -446,6 +446,23 @@ func TestAnAnsweredFourthTicketOpensTheFifth(t *testing.T) {
 	mustNotText(t, tt, "Body of r1")
 }
 
+func TestAnsweringTheLastTicketDoesNotJumpToTheFirst(t *testing.T) {
+	items := []desktop.Need{
+		reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour), reportAged("r3", 3*time.Hour),
+		{Kind: "decision", Ref: "d1", Title: "Keep the old cookie name?", Word: "DECISION", Tone: "wait",
+			Task: "t1", Decision: "d1", Headline: "Keep the old cookie name?", Status: "open", CreatedAt: "2026-11-01T04:40:00Z"},
+	}
+	f := withItems(t, items...)
+	tt := newTester(newApp(t, f))
+	click(t, tt, "Keep the old cookie name?")
+	mustText(t, tt, "Ticket 4 of 4")
+	click(t, tt, "Yes, keep it")
+	click(t, tt, "Send answer")
+	tt.Frame()
+	mustNotText(t, tt, "Body of r1")
+	mustNotText(t, tt, "Ticket 1 of 3")
+}
+
 func TestTheReceiptSitsAboveTheComposer(t *testing.T) {
 	f := goldenFixture(t)
 	f.receipt = "d1 answered · s1 reads it now"
@@ -536,7 +553,7 @@ func TestAReportOpenCardShowsItsAttemptAndStatus(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
 	click(t, tt, "Cookie fixed")
 	at, _ := time.Parse(time.RFC3339, "2026-11-01T04:40:00Z")
-	mustText(t, tt, "r1", "t1", "a1 · done", at.Local().Format("Jan 2 15:04"))
+	mustText(t, tt, "r1", "t1", "a1 · done", at.Local().Format("Jan 2, 15:04"))
 }
 
 func TestACutExcerptReadsMore(t *testing.T) {
@@ -662,7 +679,7 @@ func TestAllClearShowsWhenItClearedAndTheSummary(t *testing.T) {
 	})
 	tt := newTester(newApp(t, f))
 	at, _ := time.Parse(time.RFC3339, "2026-11-01T04:40:00Z")
-	mustText(t, tt, "All clear", "since "+at.Local().Format("Jan 2 15:04")+" · 3 reports read")
+	mustText(t, tt, "All clear", "since "+at.Local().Format("Jan 2, 15:04")+" · 3 reports read")
 	mustNotText(t, tt, "Nothing waits on you.")
 }
 

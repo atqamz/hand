@@ -326,6 +326,26 @@ func TestAFailureSaysWhoWasToldAndWhen(t *testing.T) {
 	if decision.Next != "" {
 		t.Fatalf("decision carries next %q", decision.Next)
 	}
+	ended := apiFixture(t, func() time.Time { return frozen })
+	ended.options.Zone = time.UTC
+	if _, err := ended.st.EndSupervisor(ctx, 1, state.AttemptStopped, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, failure = needItem(t, ended.handler(), "failure")
+	if want := "No worker runs for t2. No supervisor is running."; failure.Next != want {
+		t.Fatalf("next with an ended, untold supervisor = %q, want %q", failure.Next, want)
+	}
+	noSup := newFixture(t)
+	noSup.st = openNow(t, "f00000000e0aa")
+	noSup.options.Now = func() time.Time { return frozen }
+	noSup.options.Controls = true
+	noSup.options.Base = ""
+	noSup.options.Tick = apiTick
+	apiSeed(t, noSup)
+	_, failure = needItem(t, noSup.handler(), "failure")
+	if want := "No worker runs for t2. No supervisor is running."; failure.Next != want {
+		t.Fatalf("next with no supervisor = %q, want %q", failure.Next, want)
+	}
 }
 
 func TestAPIStatusCountsWhatClearedToday(t *testing.T) {
