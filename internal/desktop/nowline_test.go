@@ -48,6 +48,34 @@ func TestTheAttemptPageShowsTheWorkAndTheNewestLine(t *testing.T) {
 	})
 }
 
+func TestTheRuleRendersBetweenParagraphs(t *testing.T) {
+	themes(t, func(t *testing.T, dark bool, _ string) {
+		render := func(body string) (float32, float32) {
+			f := goldenFixture(t)
+			tl := f.timeline[fleetID]
+			tl.Entries = []desktop.Entry{supervisor(body)}
+			f.timeline[fleetID] = tl
+			app := newApp(t, f)
+			tt := sized(t, app, 1100, 760, dark)
+			frames(tt)
+			before, ok := tt.Find("Before the rule.")
+			if !ok {
+				t.Fatalf("no first paragraph for %q", body)
+			}
+			after, ok := tt.Find("After the rule.")
+			if !ok {
+				t.Fatalf("no second paragraph for %q", body)
+			}
+			return before.Y, after.Y
+		}
+		top0, bottom0 := render("Before the rule.\n\nAfter the rule.")
+		top1, bottom1 := render("Before the rule.\n\n---\n\nAfter the rule.")
+		if bottom1-top1 <= bottom0-top0 {
+			t.Fatalf("the rule gap %v is not larger than the paragraph gap %v", bottom1-top1, bottom0-top0)
+		}
+	})
+}
+
 func TestTheAttemptPageHasNoNowCardWithoutADoingLine(t *testing.T) {
 	themes(t, func(t *testing.T, dark bool, _ string) {
 		f := attemptPageFixture(t)

@@ -77,12 +77,15 @@ func argvValue(argv []string, flag string) string {
 	return ""
 }
 
-func (b *Board) attemptSession(a state.Attempt) string {
+func (b *Board) attemptSession(ctx context.Context, a state.Attempt) string {
 	if id := argvValue(a.Argv, "--session-id"); id != "" {
 		return id
 	}
 	if id := argvValue(a.Argv, "--session"); id != "" {
 		return id
+	}
+	if err := ctx.Err(); err != nil {
+		return ""
 	}
 	switch a.Harness {
 	case "claude", "copilot", "opencode":
@@ -102,25 +105,25 @@ func (b *Board) attemptSession(a state.Attempt) string {
 	switch a.Harness {
 	case "codex":
 		home := cmp.Or(harness.AccountFolder(getenv, a.Harness, a.Account), b.o.Transcript.Paths.Codex, harness.CodexHome(getenv))
-		id, _ := harness.CodexSession(home, dir, since, marker)
+		id, _ := harness.CodexSessionContext(ctx, home, dir, since, marker)
 		return id
 	case "omp":
 		folder := harness.OmpAgent(getenv, a.Worktree)
-		id, _ := harness.OmpSession(folder, dir, since, marker)
+		id, _ := harness.OmpSessionContext(ctx, folder, dir, since, marker)
 		return id
 	case "commandcode":
 		folder := b.o.Transcript.Paths.CommandCode
 		if folder == "" {
 			folder = harness.CommandCodeHome(getenv)
 		}
-		id, _ := harness.CommandCodeSession(folder, dir, since, marker)
+		id, _ := harness.CommandCodeSessionContext(ctx, folder, dir, since, marker)
 		return id
 	case "agy":
 		folder := b.o.Transcript.Paths.Agy
 		if folder == "" {
 			folder = harness.AgyConversations(getenv)
 		}
-		id, _ := harness.AgySession(folder, dir, since, marker)
+		id, _ := harness.AgySessionContext(ctx, folder, dir, since, marker)
 		return id
 	}
 	return ""
@@ -130,7 +133,9 @@ func (b *Board) workerDoing(ctx context.Context, a state.Attempt) *workerDoing {
 	if b.o.Transcript == nil {
 		return nil
 	}
-	id := b.attemptSession(a)
+	ctx, cancel := context.WithTimeout(ctx, doingWait)
+	defer cancel()
+	id := b.attemptSession(ctx, a)
 	if id == "" {
 		return nil
 	}
@@ -138,8 +143,6 @@ func (b *Board) workerDoing(ctx context.Context, a state.Attempt) *workerDoing {
 	if a.Harness == "omp" && b.o.Harness.Getenv != nil {
 		dir = harness.OmpAgent(b.o.Harness.Getenv, a.Worktree)
 	}
-	ctx, cancel := context.WithTimeout(ctx, doingWait)
-	defer cancel()
 	e, err := b.o.Transcript.Latest(ctx, a.Harness, id, dir, !a.Live())
 	if err != nil {
 		return nil

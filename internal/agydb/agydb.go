@@ -1,6 +1,7 @@
 package agydb
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -23,7 +24,11 @@ func Open(path string) (*sql.DB, error) {
 }
 
 func Steps(db *sql.DB) ([]Step, error) {
-	rows, err := db.Query("SELECT step_type, step_payload FROM steps WHERE step_type IN (14, 15) ORDER BY idx")
+	return StepsContext(context.Background(), db)
+}
+
+func StepsContext(ctx context.Context, db *sql.DB) ([]Step, error) {
+	rows, err := db.QueryContext(ctx, "SELECT step_type, step_payload FROM steps WHERE step_type IN (14, 15) ORDER BY idx")
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +70,11 @@ func stamp(p []byte) time.Time {
 }
 
 func Workspace(db *sql.DB) (string, error) {
-	rows, err := db.Query("SELECT step_payload FROM steps WHERE step_type = 14 ORDER BY idx")
+	return WorkspaceContext(context.Background(), db)
+}
+
+func WorkspaceContext(ctx context.Context, db *sql.DB) (string, error) {
+	rows, err := db.QueryContext(ctx, "SELECT step_payload FROM steps WHERE step_type = 14 ORDER BY idx")
 	if err != nil {
 		return "", err
 	}
@@ -83,8 +92,12 @@ func Workspace(db *sql.DB) (string, error) {
 }
 
 func Usage(db *sql.DB) (used, window int64, err error) {
+	return UsageContext(context.Background(), db)
+}
+
+func UsageContext(ctx context.Context, db *sql.DB) (used, window int64, err error) {
 	var data []byte
-	err = db.QueryRow("SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT 1").Scan(&data)
+	err = db.QueryRowContext(ctx, "SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT 1").Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, nil
 	}

@@ -287,7 +287,7 @@ func (r *Reader) load(ctx context.Context, s *session, harness, id, dir string, 
 	case "opencode":
 		err = r.opencode(ctx, s, id, dir, ended)
 	case "agy":
-		err = r.agy(s, id)
+		err = r.agy(ctx, s, id)
 	case "copilot":
 		err = r.copilot(ctx, s, id)
 	case "omp":

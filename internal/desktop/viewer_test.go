@@ -992,6 +992,9 @@ func TestScenesViewer(t *testing.T) {
 			tl := f.timeline[fleetID]
 			tl.Entries = []desktop.Entry{supervisor("Before the rule.\n\n---\n\nAfter the rule.")}
 			f.timeline[fleetID] = tl
+			app.Reload()
+			tt.Frame()
+			mustText(t, tt, "Before the rule.", "After the rule.")
 			return nil
 		}},
 		{"decision", func(t *testing.T, f *fixture, app *desktop.App, tt *ui.Tester) func() {
