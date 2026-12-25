@@ -259,10 +259,14 @@ func (a *App) newFleetFields(c *ui.Context, k kit.Colors, p palette) {
 		a.nf.auto = a.nf.folder
 	}
 	kit.FieldLabel(c, k, "Name")
-	submit := ui.TextInput(c, &a.nf.name).Placeholder("Fleet name").Label("Fleet name").Submitted()
+	name := ui.TextInput(c, &a.nf.name).Placeholder("Fleet name").Label("Fleet name")
+	a.trackField(name)
+	submit := name.Submitted()
 	kit.FieldLabel(c, k, "Folder")
 	ui.Row(c).Gap(kit.Space8).Children(func() {
-		submit = ui.TextInput(c, &a.nf.folder).Placeholder("Absolute folder").Label("Fleet folder").Grow(1).Submitted() || submit
+		folder := ui.TextInput(c, &a.nf.folder).Placeholder("Absolute folder").Label("Fleet folder").Grow(1)
+		a.trackField(folder)
+		submit = folder.Submitted() || submit
 		if a.PickFolder != nil && button(c, k, "nf:choose", "Choose...", false) {
 			a.chooseFolder()
 		}

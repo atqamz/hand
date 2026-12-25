@@ -512,17 +512,17 @@ func orText(value, fallback string) string {
 func (a *App) menuFields(c *ui.Context, k kit.Colors, p palette, h Harness, pk *pick, keepModel, keepEffort string, bare bool) {
 	if len(h.Groups) == 0 {
 		kit.FieldLabel(c, k, "Model")
-		ui.TextInput(c, &pk.other).Placeholder(orText(h.Model, "model")).Label(h.Name + " model")
+		a.trackField(ui.TextInput(c, &pk.other).Placeholder(orText(h.Model, "model")).Label(h.Name + " model"))
 		if !noVariant(h, pk, bare) {
 			kit.FieldLabel(c, k, effortWord(h))
-			ui.TextInput(c, &pk.effort).Placeholder(orText(h.Effort, "effort")).Label(h.Name + " " + strings.ToLower(effortWord(h)))
+			a.trackField(ui.TextInput(c, &pk.effort).Placeholder(orText(h.Effort, "effort")).Label(h.Name + " " + strings.ToLower(effortWord(h))))
 		}
 		return
 	}
 	kit.FieldLabel(c, k, "Model")
 	kit.SelectScrolling(c, k, &pk.model, modelOptions(h, keepModel), &pk.scroll)
 	kit.FieldLabel(c, k, "Other model")
-	ui.TextInput(c, &pk.other).Placeholder("Other model").Label(h.Name + " other model")
+	a.trackField(ui.TextInput(c, &pk.other).Placeholder("Other model").Label(h.Name + " other model"))
 	if noVariant(h, pk, bare) {
 		return
 	}
@@ -530,7 +530,7 @@ func (a *App) menuFields(c *ui.Context, k kit.Colors, p palette, h Harness, pk *
 	if hidden {
 		if h.Name == "opencode" {
 			kit.FieldLabel(c, k, effortWord(h))
-			ui.TextInput(c, &pk.effort).Placeholder("variant").Label(h.Name + " variant")
+			a.trackField(ui.TextInput(c, &pk.effort).Placeholder("variant").Label(h.Name + " variant"))
 		} else {
 			pk.effort = ""
 		}
@@ -670,7 +670,7 @@ func (a *App) stripFields(c *ui.Context, k kit.Colors, h Harness, pk *pick, wide
 	}
 	if len(h.Groups) == 0 {
 		field(1).Children(func() {
-			ui.TextInput(c, &pk.other).Placeholder("model").Label(h.Name + " model")
+			a.trackField(ui.TextInput(c, &pk.other).Placeholder("model").Label(h.Name + " model"))
 		})
 		placeholder := "effort"
 		if h.Name == "opencode" {
@@ -678,7 +678,7 @@ func (a *App) stripFields(c *ui.Context, k kit.Colors, h Harness, pk *pick, wide
 		}
 		if !noVariant(h, pk, true) {
 			effortField(1).Children(func() {
-				ui.TextInput(c, &pk.effort).Placeholder(placeholder).Label(h.Name + " " + placeholder)
+				a.trackField(ui.TextInput(c, &pk.effort).Placeholder(placeholder).Label(h.Name + " " + placeholder))
 			})
 		}
 		return
@@ -688,7 +688,7 @@ func (a *App) stripFields(c *ui.Context, k kit.Colors, h Harness, pk *pick, wide
 	})
 	if wide {
 		field(otherGrow).Children(func() {
-			ui.TextInput(c, &pk.other).Placeholder("Other model").Label(h.Name + " other model")
+			a.trackField(ui.TextInput(c, &pk.other).Placeholder("Other model").Label(h.Name + " other model"))
 		})
 	}
 	if noVariant(h, pk, true) {
@@ -701,7 +701,7 @@ func (a *App) stripFields(c *ui.Context, k kit.Colors, h Harness, pk *pick, wide
 			return
 		}
 		effortField(effortGrow).Children(func() {
-			ui.TextInput(c, &pk.effort).Placeholder("variant").Label(h.Name + " variant")
+			a.trackField(ui.TextInput(c, &pk.effort).Placeholder("variant").Label(h.Name + " variant"))
 		})
 		return
 	}

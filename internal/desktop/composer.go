@@ -64,6 +64,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 		})
 		if message.FocusWithin() {
 			a.typingIn = typingChat
+			a.sec.focusNext = false
 		}
 		if a.focusComposer {
 			message.Focus()

@@ -1880,6 +1880,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	a.hold.noted = a.hold.noted || note.Focused()
 	if note.FocusWithin() {
 		a.typingIn = typingNote
+		a.sec.focusNext = false
 	}
 	if a.focusNote {
 		note.Focus()

@@ -78,6 +78,9 @@ func (a *App) View(c *ui.Context) {
 	if w, _ := c.Size(); w > 0 {
 		a.setNarrow(w < kit.BoardWidth)
 	}
+	if a.writingElsewhere() || a.focusComposer || a.focusNote || a.focusSend || a.doc.focusFind {
+		a.sec.focusNext = false
+	}
 	a.typingIn = typingNowhere
 	due, dueSecret := a.dueFocus()
 	if a.Tab == "" && a.known() {
@@ -142,8 +145,16 @@ func (a *App) View(c *ui.Context) {
 	a.toasts(c, k, p)
 	if a.writingElsewhere() {
 		a.typingSecretAt = ""
+		a.sec.focusNext = false
 	}
 	a.dropUnseenSecrets()
+}
+
+func (a *App) trackField(el ui.Element) {
+	if el.FocusWithin() {
+		a.typingIn = typingForm
+		a.sec.focusNext = false
+	}
 }
 
 func (a *App) dueFocus() (due []*bool, secret string) {

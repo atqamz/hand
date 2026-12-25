@@ -30,6 +30,7 @@ func (a *App) tasksBody(c *ui.Context, p palette) {
 		}
 		if search.FocusWithin() {
 			a.typingIn = typingSearch
+			a.sec.focusNext = false
 		}
 		if search.Submitted() {
 			a.OpenTaskSearch(a.TaskQuery)

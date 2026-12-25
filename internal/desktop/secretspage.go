@@ -475,6 +475,7 @@ func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, 
 				submit, focused = in.Submitted(), in.Focused()
 				if focused {
 					a.typingIn, a.typingSecretAt = typingSecret, "value:"+owner
+					a.sec.focusNext = false
 				}
 			})
 		}
@@ -500,6 +501,7 @@ func (a *App) secretSave(c *ui.Context, k kit.Colors, key, owner, label string, 
 	}
 	if el.Focused() {
 		a.typingIn, a.typingSecretAt = typingSecret, "save:"+owner
+		a.sec.focusNext = false
 	}
 	return el.Clicked()
 }
@@ -514,7 +516,7 @@ func (a *App) focusSecretCard() {
 func (a *App) secretCard(c *ui.Context, k kit.Colors, p palette, d DecisionDetail) {
 	ref, name := d.Decision.Ref, d.Secret.Name
 	busy := a.locked() || a.cardBusy != ""
-	if a.sec.focusNext && !busy && !a.settling() {
+	if a.sec.focusNext && !busy && !a.settling() && !a.writingElsewhere() && !a.focusComposer && !a.focusNote && !a.doc.focusFind {
 		a.sec.focusNext = false
 		a.sec.focus = "value:card:" + ref
 	}
@@ -629,6 +631,7 @@ func (a *App) secretInput(c *ui.Context, k kit.Colors, label, focus string, valu
 		}
 		if in.Focused() {
 			a.typingIn = typingForm
+			a.sec.focusNext = false
 		}
 	})
 }
