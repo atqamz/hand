@@ -3,6 +3,8 @@ package io.github.atqamz.handcompanion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +29,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.Ref
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -154,29 +160,56 @@ private fun NeedCard(
 }
 
 @Composable
-private fun Key(label: String, keys: List<String>, enabled: Boolean, onPress: (List<String>) -> Unit, modifier: Modifier) =
-  Action(label, { onPress(keys) }, modifier.heightIn(min = KEY_ROW), enabled)
+private fun <T> DrawnAction(label: String, drawn: T, onClick: (T) -> Unit, modifier: Modifier, enabled: Boolean = true) {
+  val latest by rememberUpdatedState(drawn)
+  val touched = remember { Ref<T>() }
+  Action(
+    label,
+    {
+      val pressed = touched.value ?: latest
+      touched.value = null
+      onClick(pressed)
+    },
+    modifier.pointerInput(Unit) {
+      awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        touched.value = latest
+      }
+    },
+    enabled
+  )
+}
 
 @Composable
-private fun FixedKeys(enabled: Boolean, onPress: (List<String>) -> Unit) {
+private fun Key(
+  label: String,
+  drawn: Drawn,
+  keys: List<String>,
+  enabled: Boolean,
+  onPress: (Drawn, List<String>) -> Unit,
+  modifier: Modifier
+) = DrawnAction(label, drawn to keys, { onPress(it.first, it.second) }, modifier.heightIn(min = KEY_ROW), enabled)
+
+@Composable
+private fun FixedKeys(drawn: Drawn, enabled: Boolean, onPress: (Drawn, List<String>) -> Unit) {
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     FIXED_KEYS.forEach { line ->
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        line.forEach { Key(it, listOf(it), enabled, onPress, Modifier.weight(1f)) }
+        line.forEach { Key(it, drawn, listOf(it), enabled, onPress, Modifier.weight(1f)) }
       }
     }
   }
 }
 
 @Composable
-private fun OptionKeys(options: List<AskOption>, enabled: Boolean, onPress: (List<String>) -> Unit) {
+private fun OptionKeys(drawn: Drawn, options: List<AskOption>, enabled: Boolean, onPress: (Drawn, List<String>) -> Unit) {
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    options.forEach { Key(it.label, it.keys, enabled, onPress, Modifier.fillMaxWidth()) }
+    options.forEach { Key(it.label, drawn, it.keys, enabled, onPress, Modifier.fillMaxWidth()) }
   }
 }
 
 @Composable
-private fun Misread(ref: String, onForce: () -> Unit) {
+private fun Misread(ref: String, drawn: Drawn, onForce: (Drawn) -> Unit) {
   val hand = LocalHand.current
   var open by remember(ref) { mutableStateOf(false) }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,7 +235,7 @@ private fun Misread(ref: String, onForce: () -> Unit) {
     }
     if (open) {
       Meta("Types the queued messages, or else the wakes, into its prompt.")
-      Action("Type queued messages anyway", onForce, Modifier.heightIn(min = KEY_ROW))
+      DrawnAction("Type queued messages anyway", drawn, onForce, Modifier.heightIn(min = KEY_ROW))
     }
   }
 }
@@ -226,26 +259,28 @@ private fun ScreenExcerpt(excerpt: String?) {
 private fun BlockedBody(
   need: Need,
   supervisor: Supervisor?,
+  drawn: Drawn,
   pressing: Boolean,
-  onPress: (List<String>) -> Unit,
-  onForce: () -> Unit
+  onPress: (Drawn, List<String>) -> Unit,
+  onForce: (Drawn) -> Unit
 ) {
   ScreenExcerpt(need.excerpt)
   val ask = supervisor?.ask
   val enabled = supervisor?.keys != null && !pressing
-  if (ask != null) OptionKeys(ask.options, enabled, onPress) else FixedKeys(enabled, onPress)
-  Misread(need.ref.orEmpty(), onForce)
+  if (ask != null) OptionKeys(drawn, ask.options, enabled, onPress) else FixedKeys(drawn, enabled, onPress)
+  Misread(need.ref.orEmpty(), drawn, onForce)
 }
 
 @Composable
 private fun WorkerBody(
   need: Need,
+  drawn: Drawn,
   pressing: Boolean,
-  onPress: (List<String>) -> Unit,
+  onPress: (Drawn, List<String>) -> Unit,
   onOpen: () -> Unit
 ) {
   ScreenExcerpt(need.excerpt)
-  OptionKeys(need.keys?.options.orEmpty(), !pressing, onPress)
+  OptionKeys(drawn, need.keys?.options.orEmpty(), !pressing, onPress)
   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
     TextButton(onOpen, Modifier.heightIn(min = KEY_ROW)) {
       Text("Open ${need.attempt ?: need.ref.orEmpty()}", color = LocalHand.current.ink(Tone.Accent), style = type.bodyMedium)
@@ -257,8 +292,9 @@ private fun WorkerBody(
 private fun SupervisorBody(
   need: Need,
   state: FleetState,
-  onControl: (HeadControl) -> Unit,
-  onChat: () -> Unit,
+  drawn: Drawn,
+  onControl: (Drawn, HeadControl) -> Unit,
+  onChat: (Drawn) -> Unit,
   oldFiles: (@Composable () -> Unit)?
 ) {
   val hand = LocalHand.current
@@ -267,15 +303,15 @@ private fun SupervisorBody(
   val row = Modifier.fillMaxWidth().heightIn(min = KEY_ROW)
   when (need.kind) {
     "stalled" -> {
-      Action("Message the supervisor", onChat, row)
+      DrawnAction("Message the supervisor", drawn, onChat, row)
       if (supervisor?.status == "running") {
-        Action(HeadControl.Interrupt.label, { onControl(HeadControl.Interrupt) }, row, idle)
+        DrawnAction(HeadControl.Interrupt.label, drawn, { onControl(it, HeadControl.Interrupt) }, row, idle)
       }
     }
     "limited" -> {
       Text("The supervisor hit its usage limit.", style = type.bodyMedium)
       supervisor?.let { Text(supervisorLabel(it).orEmpty(), color = hand.muted, style = HandMono) }
-      Action("Switch model", onChat, row)
+      DrawnAction("Switch model", drawn, onChat, row)
     }
     "artifacts" ->
       if (oldFiles != null) {
@@ -287,7 +323,7 @@ private fun SupervisorBody(
     else -> {
       val controls = headControls(supervisor, "").filter { it == HeadControl.Resume || it == HeadControl.Start }
       if (controls.isEmpty()) Meta("A supervisor is already running.")
-      controls.forEach { Action(it.label, { onControl(it) }, row, idle) }
+      controls.forEach { DrawnAction(it.label, drawn to it, { (at, control) -> onControl(at, control) }, row, idle) }
     }
   }
   state.headNote?.let { Meta(it.text) }
@@ -367,15 +403,16 @@ fun NeedsScreen(
   onToggle: (String) -> Unit,
   onReport: (String) -> Unit,
   onNotice: (String) -> Unit,
-  onPress: (String, List<String>) -> Unit,
-  onForce: () -> Unit,
+  onPress: (Drawn, List<String>) -> Unit,
+  onForce: (Drawn) -> Unit,
   onAttempt: (String) -> Unit,
   choice: @Composable (String) -> Unit,
   onStep: (Int) -> Unit = {},
   onControl: (HeadControl) -> Unit = {},
   onChat: () -> Unit = {},
   oldFiles: (@Composable () -> Unit)? = null,
-  act: (() -> Unit) -> Unit = { it() }
+  act: (() -> Unit) -> Unit = { it() },
+  onSupervisor: (Drawn, () -> Unit) -> Unit = { _, action -> action() }
 ) {
   if (state.entries.isEmpty()) return AllClear(state)
   val open = state.openKey()
@@ -388,6 +425,7 @@ fun NeedsScreen(
       entries.firstOrNull { it.key == open }?.let { entry ->
         val ref = entry.need.ref.orEmpty()
         val attempt = entry.need.attempt?.takeIf(String::isNotEmpty)
+        val drawn = state.drawn(entry)
         item(key = "card:${entry.key}") {
           NeedCard(
             entry,
@@ -401,12 +439,13 @@ fun NeedsScreen(
                 BlockedBody(
                   entry.need,
                   state.supervisor,
+                  drawn,
                   entry.key in state.pressing,
-                  { onPress(entry.key, it) },
-                  { act(onForce) }
+                  onPress,
+                  { at -> act { onForce(at) } }
                 )
               entry.need.kind == "worker" ->
-                WorkerBody(entry.need, entry.key in state.pressing, { onPress(entry.key, it) }) {
+                WorkerBody(entry.need, drawn, entry.key in state.pressing, onPress) {
                   onAttempt(attempt ?: ref)
                 }
               entry.opens == Opens.Choice -> choice(ref)
@@ -414,8 +453,9 @@ fun NeedsScreen(
                 SupervisorBody(
                   entry.need,
                   state,
-                  { control -> act { onControl(control) } },
-                  { act(onChat) },
+                  drawn,
+                  { at, control -> act { onSupervisor(at) { onControl(control) } } },
+                  { at -> act { onSupervisor(at, onChat) } },
                   oldFiles
                 )
             }

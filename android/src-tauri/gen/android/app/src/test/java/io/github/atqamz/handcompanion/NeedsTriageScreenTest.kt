@@ -1,10 +1,13 @@
 package io.github.atqamz.handcompanion
 
+import android.view.MotionEvent
 import android.view.View
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -207,7 +210,7 @@ class NeedsTriageScreenTest {
           {},
           {},
           {},
-          { key, _ -> pressed += key },
+          { drawn, _ -> pressed += drawn.entry },
           {},
           {},
           chat = {},
@@ -381,7 +384,7 @@ class NeedsTriageScreenTest {
           {},
           {},
           {},
-          { key, keys -> fired += "$key ${keys.joinToString(" ")}" },
+          { drawn, keys -> fired += "${drawn.entry} ${keys.joinToString(" ")}" },
           { fired += "force" },
           {},
           onControl = { fired += it.label },
@@ -393,6 +396,123 @@ class NeedsTriageScreenTest {
     }
     assertEquals(labels.joinToString(), labels.size, next)
     return fired
+  }
+
+  private var clock = 0L
+
+  private fun touch(view: View, action: Int, at: Offset, millis: Long) {
+    val event = MotionEvent.obtain(1_000, millis, action, at.x, at.y, 0)
+    view.dispatchTouchEvent(event)
+    event.recycle()
+  }
+
+  private fun held(before: FleetState, after: FleetState, label: String, first: String? = null): List<String> {
+    val fired = mutableListOf<String>()
+    var state by mutableStateOf(before)
+    var frame = 0
+    var down: Pair<Offset, Int>? = null
+    var opened = first == null
+    var redrawn = false
+    var released = false
+    lateinit var view: View
+    frames.onFrame = {
+      frame++
+      val taps = Taps(view)
+      val held = down
+      if (!opened) {
+        if (first in taps.labels()) {
+          taps.tap(first.orEmpty())
+          Snapshot.sendApplyNotifications()
+          opened = true
+        }
+      } else if (held == null) {
+        if (label in taps.labels()) {
+          val at = taps.target(label).center
+          touch(view, MotionEvent.ACTION_DOWN, at, 1_000)
+          down = at to frame
+        }
+      } else if (frame == held.second + 2) {
+        state = after
+        Snapshot.sendApplyNotifications()
+      } else if (frame == held.second + 5) {
+        assertTrue("$label: the new state was drawn before the finger lifted", redrawn)
+        touch(view, MotionEvent.ACTION_UP, held.first, 1_300)
+        released = true
+      }
+    }
+    clock += 10_000
+    paparazzi.gif(start = clock, end = clock + 1_500L, fps = 10) {
+      HandTheme(false) {
+        view = LocalView.current
+        val drawnState = state
+        SideEffect { if (drawnState === after) redrawn = true }
+        FleetScreen(
+          "f000000000003",
+          state,
+          {},
+          {},
+          { fired += it.name },
+          {},
+          {},
+          {},
+          {},
+          {},
+          { drawn, keys -> fired += "${drawn.ref} ${drawn.keys?.revision} ${keys.joinToString(" ")}" },
+          { fired += "force ${it.ref} ${it.keys?.revision}" },
+          {},
+          onControl = { fired += it.label },
+          onSupervisor = { drawn, action ->
+            fired += drawn.ref.orEmpty()
+            action()
+          },
+          chat = {},
+          choice = {}
+        )
+      }
+    }
+    assertTrue("$label: the finger lifted", released)
+    return fired
+  }
+
+  @Test
+  fun aPressSendsWhatWasDrawnWhenTheFingerWentDown() {
+    val blocked = queue(null, blockedNeed)
+    val s3 = blocked.supervisor!!
+    val moved = blocked.copy(supervisor = s3.copy(keys = Keys(8, "moved", 0)))
+    val asked = blocked.copy(supervisor = s3.copy(ask = Ask("Proceed?", listOf(AskOption("Yes", listOf("1"))))))
+    val askedAgain =
+      moved.copy(supervisor = s3.copy(keys = Keys(8, "moved", 0), ask = Ask("Delete?", listOf(AskOption("Yes", listOf("9"))))))
+    val nextKeys = workerKeys.copy(options = listOf(AskOption("1 Yes", listOf("9"))), revision = 7)
+    val stalled = queue(null, Need("stalled", "s3", "Supervisor is quiet", "STALLED", "wait"))
+    val limited = queue(null, Need("limited", "s3", "Usage limit", "LIMITED", "wait"))
+    val resume = queue(null, Need("resume", "s3", "Supervisor stopped", "RESUME", "wait"))
+      .copy(supervisor = s3.copy(status = "interrupted", live = false, resumable = true, blocked = false, keys = null))
+    fun next(state: FleetState) = state.copy(supervisor = state.supervisor!!.copy(ref = "s4"))
+
+    assertEquals("a fixed key", listOf("s3 7 2"), held(blocked, moved, "2"))
+    assertEquals("an option", listOf("s3 7 1"), held(asked, askedAgain, "Yes"))
+    assertEquals(
+      "a worker's key",
+      listOf("a61 6 1"),
+      held(queue(null, workerNeed), queue(null, workerNeed.copy(keys = nextKeys)), "1 Yes")
+    )
+    assertEquals(
+      "a forced type",
+      listOf("force s3 7"),
+      held(blocked, moved, "Type queued messages anyway", "Screen misread?")
+    )
+    assertEquals("Interrupt", listOf("s3", "Interrupt"), held(stalled, next(stalled), "Interrupt"))
+    assertEquals(
+      "Message the supervisor",
+      listOf("s3", "Chat"),
+      held(stalled, next(stalled), "Message the supervisor")
+    )
+    assertEquals("Switch model", listOf("s3", "Chat"), held(limited, next(limited), "Switch model"))
+    assertEquals(
+      "Resume where Start new now stands",
+      listOf("s3", "Resume"),
+      held(resume, next(resume).let { it.copy(supervisor = it.supervisor!!.copy(resumable = false)) }, "Resume")
+    )
   }
 
   @Test

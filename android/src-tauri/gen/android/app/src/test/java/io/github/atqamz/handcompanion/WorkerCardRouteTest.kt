@@ -78,7 +78,7 @@ class WorkerCardRouteTest {
           {},
           {},
           {},
-          { entry, keys -> taken.presses += entry to keys },
+          { drawn, keys -> taken.presses += drawn.entry to keys },
           {},
           { taken.attempts += it },
           chat = {}
