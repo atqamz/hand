@@ -199,7 +199,7 @@ func TestTheDocumentHeadIsCompactAndNamesTheFileOnce(t *testing.T) {
 		divider := -1
 		for y := int(page.Y) + 1; y < int(heading.Y) && divider < 0; y++ {
 			run := 0
-			for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+			for x := int(page.X); x < int(page.X+page.W); x++ {
 				if rgbIs(img.RGBAAt(x, y), line) {
 					if run++; run >= 200 {
 						divider = y
