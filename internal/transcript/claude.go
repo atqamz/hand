@@ -3,6 +3,7 @@ package transcript
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -37,8 +38,8 @@ func globUnder(root, pattern string) ([]string, error) {
 	return out, nil
 }
 
-func (r *Reader) claude(s *session, id string) error {
-	return r.globbed(s, r.homes(id, "claude", r.Paths.Claude, "projects"), id+".jsonl", s.claudeLine)
+func (r *Reader) claude(ctx context.Context, s *session, id string) error {
+	return r.globbed(ctx, s, r.homes(id, "claude", r.Paths.Claude, "projects"), id+".jsonl", s.claudeLine)
 }
 
 type listing struct {
@@ -84,12 +85,13 @@ func (r *Reader) find(root, name string, since time.Time, after uint64) (string,
 	return l.files[name], l.at, l.turn, nil
 }
 
-func (r *Reader) globbed(s *session, roots []string, name string, line func([]byte)) error {
+func (r *Reader) globbed(ctx context.Context, s *session, roots []string, name string, line func([]byte)) error {
 	mark := r.listings.Load()
 	now := clock()
 	var after uint64
+	open := r.opener()
 	if s.file != "" {
-		err := s.follow(s.file, line)
+		err := s.follow(ctx, open, s.file, line)
 		if !errors.Is(err, ErrNoSession) {
 			return err
 		}
@@ -125,9 +127,9 @@ func (r *Reader) globbed(s *session, roots []string, name string, line func([]by
 	}
 	s.retryAt, s.wait = time.Time{}, 0
 	s.file = path
-	err = s.follow(path, line)
+	err = s.follow(ctx, open, path, line)
 	if errors.Is(err, ErrNoSession) && turn <= mark {
-		return r.globbed(s, roots, name, line)
+		return r.globbed(ctx, s, roots, name, line)
 	}
 	return err
 }

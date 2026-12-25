@@ -118,32 +118,12 @@ func (a *App) mdTheme(c *ui.Context) markdown.Theme {
 	return out
 }
 
-func ruleMargin(d *parser.Document, i int, th *markdown.Theme) float32 {
-	parent := d.Block(i).Parent
-	first := true
-	for j := parent + 1; j < d.Block(parent).Next; j = d.Block(j).Next {
-		if j == i {
-			break
-		}
-		if d.Block(j).Kind != parser.FootnoteDefinition {
-			first = false
-		}
-	}
-	if !first {
-		return 0
-	}
-	return th.FontSize * 0.25
-}
-
 func (a *App) linkBlock(c *ui.Context, d *parser.Document, i int) bool {
 	b := d.Block(i)
 	switch b.Kind {
 	case parser.ThematicBreak:
 		th := a.mdTheme(c)
-		box := ui.Box(c).Height(1).Background(th.Rule).AlignSelf(ui.Stretch)
-		if top := ruleMargin(d, i, &th); top > 0 {
-			box = box.Margin(top, 0)
-		}
+		ui.Box(c).Height(1).Background(th.Rule).AlignSelf(ui.Stretch).Margin(th.FontSize*0.25, 0)
 		return true
 	case parser.Paragraph, parser.Heading:
 	default:

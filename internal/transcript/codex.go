@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"regexp"
@@ -9,7 +10,7 @@ import (
 
 var codexInjected = regexp.MustCompile(`^(<[a-z_]+[ >]|# AGENTS\.md instructions)`)
 
-func (r *Reader) codex(s *session, id string) error {
+func (r *Reader) codex(ctx context.Context, s *session, id string) error {
 	files, err := r.codexFiles(id)
 	if err != nil {
 		return err
@@ -23,8 +24,9 @@ func (r *Reader) codex(s *session, id string) error {
 			break
 		}
 	}
+	open := r.opener()
 	for _, f := range files {
-		if err := s.follow(f, s.codexLine); err != nil {
+		if err := s.follow(ctx, open, f, s.codexLine); err != nil {
 			return err
 		}
 	}

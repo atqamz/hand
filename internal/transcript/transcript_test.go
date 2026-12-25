@@ -95,6 +95,75 @@ func TestUnwrapIsLinear(t *testing.T) {
 
 const sessionUUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
+type trickleFile struct {
+	openedFile
+	delay time.Duration
+}
+
+func (f *trickleFile) Read(p []byte) (int, error) {
+	time.Sleep(f.delay)
+	if len(p) > 128 {
+		p = p[:128]
+	}
+	return f.openedFile.Read(p)
+}
+
+func TestLatestHonorsADeadlineWhileWaitingForTheGate(t *testing.T) {
+	home, _ := claudeHome(t, coldLine)
+	r := &Reader{Paths: Paths{Claude: home}}
+	l := r.session("claude:" + sessionUUID)
+	l.gate <- struct{}{}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := r.Latest(ctx, "claude", sessionUUID, "/fleets/demo", false)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Latest = %v, want deadline exceeded", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("Latest took %v", took)
+	}
+	<-l.gate
+}
+
+func TestLatestHonorsADeadlineInTheLineLoop(t *testing.T) {
+	var body strings.Builder
+	for range 200 {
+		body.WriteString(`{"type":"user","timestamp":"2026-09-28T01:00:01Z","message":{"role":"user","content":"hello there"}}` + "\n")
+	}
+	home, path := claudeHome(t, body.String())
+	previous := openFile
+	openFile = func(name string) (openedFile, error) {
+		f, err := previous(name)
+		if err != nil || filepath.Base(name) != filepath.Base(path) {
+			return f, err
+		}
+		return &trickleFile{openedFile: f, delay: 5 * time.Millisecond}, nil
+	}
+	t.Cleanup(func() { openFile = previous })
+	r := &Reader{Paths: Paths{Claude: home}}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := r.Latest(ctx, "claude", sessionUUID, "/fleets/demo", false)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Latest = %v, want deadline exceeded", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("Latest took %v", took)
+	}
+}
+
+func TestReadStillIgnoresCancellation(t *testing.T) {
+	home, _ := claudeHome(t, coldLine)
+	r := &Reader{Paths: Paths{Claude: home}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := r.Read(ctx, "claude", sessionUUID, "/fleets/demo"); err != nil {
+		t.Fatalf("Read = %v, want its existing recovery behavior", err)
+	}
+}
+
 func TestLatestKeepsANewerShortToolUseLine(t *testing.T) {
 	body := strings.Join([]string{
 		`{"type":"user","timestamp":"2026-09-28T01:00:01Z","message":{"role":"user","content":"run the tests"}}`,
@@ -319,7 +388,7 @@ func TestFollowStreamsALargeFileLineByLine(t *testing.T) {
 	counts := countReads(t)
 	var longest, lines int
 	s := &session{offsets: map[string]int64{}}
-	err = s.follow(path, func(l []byte) {
+	err = s.follow(context.Background(), openFile, path, func(l []byte) {
 		lines++
 		longest = max(longest, len(l))
 	})
@@ -344,7 +413,7 @@ func TestFollowStreamsALargeFileLineByLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rest []string
-	if err := s.follow(path, func(l []byte) { rest = append(rest, string(l)) }); err != nil {
+	if err := s.follow(context.Background(), openFile, path, func(l []byte) { rest = append(rest, string(l)) }); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(rest, []string{`{"partial":1}`}) || s.lines != lines+1 {

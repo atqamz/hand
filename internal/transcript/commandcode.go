@@ -1,17 +1,18 @@
 package transcript
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
 )
 
-func (r *Reader) commandCode(s *session, id string) error {
+func (r *Reader) commandCode(ctx context.Context, s *session, id string) error {
 	if r.Paths.CommandCode == "" {
 		return errors.New("commandcode home unknown")
 	}
-	return r.globbed(s, []string{filepath.Join(r.Paths.CommandCode, "projects")}, id+".jsonl", s.commandCodeLine)
+	return r.globbed(ctx, s, []string{filepath.Join(r.Paths.CommandCode, "projects")}, id+".jsonl", s.commandCodeLine)
 }
 
 type commandCodeBlock struct {

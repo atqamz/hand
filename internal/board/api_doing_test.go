@@ -3,6 +3,8 @@ package board_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +16,7 @@ import (
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/transcript"
 )
 
 func TestAPIAttemptCarriesTheWorkersNewestLine(t *testing.T) {
@@ -67,6 +70,91 @@ func TestAPIAttemptCarriesTheWorkersNewestLine(t *testing.T) {
 	_, none := apiInto[board.APIAttemptDetail](t, fx.handler(), "/api/v1/attempt/a2")
 	if none.Doing != nil {
 		t.Fatalf("an attempt with no transcript has doing %+v", none.Doing)
+	}
+}
+
+type slowClaudeFile struct {
+	*os.File
+	delay time.Duration
+}
+
+func (f *slowClaudeFile) Read(p []byte) (int, error) {
+	time.Sleep(f.delay)
+	if len(p) > 128 {
+		p = p[:128]
+	}
+	return f.File.Read(p)
+}
+
+func TestAPIAttemptDoingRespectsADeadlineForClaude(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	ctx := context.Background()
+	task, err := fx.st.AddTask(ctx, "hand", "Claude work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task, err = fx.st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	const session = "22222222-3333-4444-8555-666666666666"
+	a, err := fx.st.AddAttempt(ctx, state.AttemptSpec{
+		TaskID: task.ID, Harness: "claude", Model: "sonnet", Effort: "low",
+		Argv: []string{"/bin/claude", "--session-id", session, "brief"},
+	}, filepath.Join(t.TempDir(), "worktrees"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err = fx.st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "gen-1", TerminalID: "t1", PaneID: "3", PID: 1, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(fx.claude, "projects", "-fleet")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var body strings.Builder
+	for range 100 {
+		body.WriteString(`{"type":"user","timestamp":"2026-10-31T04:40:00Z","message":{"role":"user","content":"keep going"}}` + "\n")
+	}
+	body.WriteString(`{"type":"assistant","timestamp":"2026-10-31T04:41:00Z","message":{"id":"m1","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Still working."}]}}` + "\n")
+	if err := os.WriteFile(filepath.Join(dir, session+".jsonl"), []byte(body.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fx.options.Transcript.OpenFile = func(name string) (transcript.OpenedFile, error) {
+		f, err := os.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		if filepath.Base(name) != session+".jsonl" {
+			return f, nil
+		}
+		return &slowClaudeFile{File: f, delay: 25 * time.Millisecond}, nil
+	}
+	h := fx.handler()
+	reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	path := "/api/v1/attempt/" + state.AttemptRef(a.ID)
+	req := httptest.NewRequest("GET", path, nil).WithContext(reqCtx)
+	req.AddCookie(&http.Cookie{Name: "hand_board", Value: token})
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	h.ServeHTTP(rec, req)
+	if took := time.Since(start); took > 4*time.Second {
+		t.Fatalf("GET %s took %v with a slow Claude transcript", path, took)
+	}
+	if rec.Code != 200 {
+		t.Fatalf("GET %s = %d:\n%s", path, rec.Code, rec.Body.String())
+	}
+	var env struct {
+		Data board.APIAttemptDetail `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Data.Task.Title != "Claude work" {
+		t.Fatalf("base detail lost its task: %+v", env.Data.Task)
+	}
+	if env.Data.Doing != nil {
+		t.Fatalf("a Claude read past its deadline has doing %+v", env.Data.Doing)
 	}
 }
 
