@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -199,13 +200,65 @@ func TestHandoffAckTokenIsStrippedAndRoundTrips(t *testing.T) {
 	if got != "" || len(clean) != 3 {
 		t.Fatalf("an invalid ack token was taken: clean = %q, token = %q", clean, got)
 	}
-	path := filepath.Join(t.TempDir(), "ack")
-	if readHandoffAck(path) != "" {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ack")
+	if consumeHandoffAck(path, token) {
 		t.Fatal("a missing ack file read as an acknowledgement")
 	}
 	writeHandoffAck(path, token)
-	if readHandoffAck(path) != token {
-		t.Fatalf("ack file = %q, want %q", readHandoffAck(path), token)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("ack file not written: %v", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("ack write left temp files behind: %v, %v", entries, err)
+	}
+	if consumeHandoffAck(path, strings.Repeat("0", 32)) {
+		t.Fatal("an ack file accepted another token")
+	}
+	if !consumeHandoffAck(path, token) {
+		t.Fatal("the ack file did not accept its token")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the consumed ack file stayed: %v", err)
+	}
+	if consumeHandoffAck(path, token) {
+		t.Fatal("a consumed ack file acknowledged again")
+	}
+}
+
+func TestTwoOverlappingSecondStartsReadTheirOwnAck(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	a, b := newHandoffToken(), newHandoffToken()
+	if a == b {
+		t.Fatal("two generated tokens are equal")
+	}
+	pathA, pathB := handoffAckPath(a), handoffAckPath(b)
+	if pathA == pathB {
+		t.Fatal("two tokens share one ack path")
+	}
+	writeHandoffAck(pathA, a)
+	writeHandoffAck(pathB, b)
+	for _, tc := range []struct {
+		name  string
+		token string
+		path  string
+	}{{"a", a, pathA}, {"b", b, pathB}} {
+		var clock time.Duration
+		own, code := startInstance(
+			func() bool { return false },
+			func() bool { return consumeHandoffAck(tc.path, tc.token) },
+			time.Second, 50*time.Millisecond,
+			func(d time.Duration) { clock += d },
+			func() time.Time { return time.Unix(0, 0).Add(clock) },
+			func(msg string) { t.Fatalf("%s reported %q although its hand-over was acknowledged", tc.name, msg) },
+		)
+		if own || code != 0 {
+			t.Fatalf("%s: own = %v, code = %d, want a hand-over with no message", tc.name, own, code)
+		}
+		if _, err := os.Stat(tc.path); !os.IsNotExist(err) {
+			t.Fatalf("%s: ack file was not removed: %v", tc.name, err)
+		}
 	}
 }
 

@@ -139,24 +139,41 @@ func newHandoffToken() string {
 	return hex.EncodeToString(b[:])
 }
 
-func handoffAckPath() string {
+func handoffAckPath(token string) string {
 	dir := os.Getenv("XDG_RUNTIME_DIR")
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, fmt.Sprintf("hand-desktop-%d.ack", os.Getuid()))
+	return filepath.Join(dir, fmt.Sprintf("hand-desktop-%d-%s.ack", os.Getuid(), token))
 }
 
-func readHandoffAck(path string) string {
+func consumeHandoffAck(path, token string) bool {
 	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
+	if err != nil || string(b) != token {
+		return false
 	}
-	return string(b)
+	_ = os.Remove(path)
+	return true
 }
 
 func writeHandoffAck(path, token string) {
-	_ = os.WriteFile(path, []byte(token), 0o600)
+	f, err := os.CreateTemp(filepath.Dir(path), ".hand-desktop-ack-*")
+	if err != nil {
+		return
+	}
+	tmp := f.Name()
+	if _, err := f.WriteString(token); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+	}
 }
 
 func waitForInstance(acquire, acked func() bool, wait, poll time.Duration, sleep func(time.Duration), now func() time.Time) secondOutcome {
@@ -273,7 +290,7 @@ func main() {
 	}
 	holdHandoversUntilRun()
 	token := newHandoffToken()
-	ackPath := handoffAckPath()
+	ackPath := handoffAckPath(token)
 	savedArgs := os.Args
 	os.Args = append(append([]string{}, savedArgs...), handoffAckFlag+token)
 	own, code := startInstance(
@@ -286,7 +303,7 @@ func main() {
 			}
 			return false
 		},
-		func() bool { return readHandoffAck(ackPath) == token },
+		func() bool { return consumeHandoffAck(ackPath, token) },
 		handoffWait, handoffPoll, time.Sleep, time.Now, reportNoAnswer,
 	)
 	os.Args = savedArgs
@@ -352,7 +369,7 @@ func main() {
 			}
 			handoff(app, clean)
 			if token != "" {
-				writeHandoffAck(ackPath, token)
+				writeHandoffAck(handoffAckPath(token), token)
 			}
 		})
 		win.Restore()
@@ -442,7 +459,7 @@ func main() {
 		for _, p := range early {
 			handoff(app, p.args)
 			if p.ack != "" {
-				writeHandoffAck(ackPath, p.ack)
+				writeHandoffAck(handoffAckPath(p.ack), p.ack)
 			}
 		}
 		for _, id := range earlyClicks {
