@@ -50,7 +50,7 @@ func subtaskSearchFixture(t *testing.T) *fixture {
 	}
 	group[0].OpenDecisions = 2
 	group[2].OpenDecisions = 1
-	f.search[desktop.TaskSearchQuery{Page: 1}] = desktop.TaskSearch{
+	f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = desktop.TaskSearch{
 		Page: 1, PageSize: 50, Total: 5, Pages: 1,
 		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 5, Tasks: group}},
 	}
@@ -187,11 +187,11 @@ func TestTheSearchRowsDrawTheStatusAndTheDecisionBadge(t *testing.T) {
 
 func TestASearchRowWithoutDecisionsHasNoBadge(t *testing.T) {
 	f := subtaskSearchFixture(t)
-	s := f.search[desktop.TaskSearchQuery{Page: 1}]
+	s := f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}]
 	for i := range s.Groups[0].Tasks {
 		s.Groups[0].Tasks[i].OpenDecisions = 0
 	}
-	f.search[desktop.TaskSearchQuery{Page: 1}] = s
+	f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = s
 	app, _ := searchApp(t, f)
 	tt := sized(t, app, windowWidth, windowHeight, false)
 	for _, w := range []string{"1 decision", "2 decisions"} {

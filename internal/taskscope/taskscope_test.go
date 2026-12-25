@@ -8,7 +8,7 @@ import (
 )
 
 func TestTheTaskStatusValuesAreTheStatesTheStoreUses(t *testing.T) {
-	want := []string{"", "finished", "all", state.StatusDone, state.StatusAbandoned, state.StatusActive, state.StatusInbox}
+	want := []string{"", "finished", "all", state.StatusDone, state.StatusAbandoned, state.StatusActive, state.StatusInbox, "open"}
 	if len(taskscope.Scopes) != len(want) {
 		t.Fatalf("scopes = %d, want %d", len(taskscope.Scopes), len(want))
 	}

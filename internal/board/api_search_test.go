@@ -174,6 +174,7 @@ func TestAPITasksSearchEchoesItsQuery(t *testing.T) {
 		{"q": {"fix"}, "status": {"abandoned"}},
 		{"q": {"fix"}, "status": {"active"}},
 		{"q": {"fix"}, "status": {"inbox"}},
+		{"q": {"fix"}, "status": {"open"}},
 		{"q": {"fix"}, "project": {"docs"}},
 		{"q": {"login"}, "since": {"2026-10-04"}},
 		{"q": {"login"}, "until": {"2026-10-03"}},
@@ -193,6 +194,49 @@ func TestAPITasksSearchEchoesItsQuery(t *testing.T) {
 		{"q": {"boundary"}, "since": {"2026-10-05"}, "until": {"2026-10-06"}},
 	} {
 		searchTasks(t, h, q)
+	}
+}
+
+func TestAPITasksSearchOpenScopeIsActiveAndInbox(t *testing.T) {
+	fx, _ := apiSearchFixture(t)
+	ctx := context.Background()
+	if _, err := fx.st.AddProject(ctx, "hand", filepath.Join(t.TempDir(), "hand"), ""); err != nil {
+		t.Fatal(err)
+	}
+	add := func(title string) state.Task {
+		t.Helper()
+		task, err := fx.st.AddTask(ctx, "hand", title, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	open := func(task state.Task) state.Task {
+		t.Helper()
+		if _, err := fx.st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	inbox := add("Wait in inbox")
+	active := open(add("Work in progress"))
+	for _, task := range []state.Task{open(add("Finished")), open(add("Abandoned"))} {
+		status := state.StatusDone
+		if task.Title == "Abandoned" {
+			status = state.StatusAbandoned
+		}
+		if _, err := fx.st.Transition(ctx, task.ID, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := fx.handler()
+	got := searchTasks(t, h, url.Values{"status": {"open"}})
+	if got.Status != "open" || got.Total != 2 || len(got.Groups) != 1 || len(got.Groups[0].Tasks) != 2 {
+		t.Fatalf("open search = %+v", got)
+	}
+	refs := []string{got.Groups[0].Tasks[0].Ref, got.Groups[0].Tasks[1].Ref}
+	if !slices.Contains(refs, state.TaskRef(inbox.ID)) || !slices.Contains(refs, state.TaskRef(active.ID)) {
+		t.Fatalf("open refs = %v, want %s and %s", refs, state.TaskRef(inbox.ID), state.TaskRef(active.ID))
 	}
 }
 
@@ -294,8 +338,8 @@ func TestAPITasksSearchRefusesBadParameters(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	h := fx.handler()
 	for _, c := range []struct{ query, want string }{
-		{"status=junk", `status "junk" must be one of finished, all, done, abandoned, active, inbox`},
-		{"status=done%2Cabandoned", `status "done,abandoned" must be one of finished, all, done, abandoned, active, inbox`},
+		{"status=junk", `status "junk" must be one of finished, all, done, abandoned, active, inbox, open`},
+		{"status=done%2Cabandoned", `status "done,abandoned" must be one of finished, all, done, abandoned, active, inbox, open`},
 		{"since=2026-13-01", `since "2026-13-01" is not a date; want YYYY-MM-DD`},
 		{"since=2026-1-1", `since "2026-1-1" is not a date; want YYYY-MM-DD`},
 		{"until=October", `until "October" is not a date; want YYYY-MM-DD`},

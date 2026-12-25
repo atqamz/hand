@@ -10,6 +10,7 @@ var Scopes = []Scope{
 	{"abandoned", "Abandoned"},
 	{"active", "Active"},
 	{"inbox", "Inbox"},
+	{"open", "Open"},
 }
 
 func Label(value string) string {
