@@ -151,12 +151,19 @@ type archiveView struct {
 func (b *Board) buildArchive(ctx context.Context, v url.Values) (archiveView, error) {
 	q := strings.TrimSpace(v.Get("q"))
 	statuses := finished
-	switch s := v.Get("status"); {
+	s := v.Get("status")
+	switch {
+	case s == "":
+		if q != "" {
+			statuses = nil
+		}
 	case s == "all":
 		statuses = nil
-	case s == "" && q != "":
-		statuses = nil
-	case slices.ContainsFunc(taskscope.Scopes[3:], func(o taskscope.Scope) bool { return o.Value == s }):
+	case s == "open":
+		statuses = []string{state.StatusActive, state.StatusInbox}
+	case s == "finished":
+		statuses = finished
+	case slices.ContainsFunc(taskscope.Scopes, func(o taskscope.Scope) bool { return o.Value == s && s != "" }):
 		statuses = []string{s}
 	}
 	page := 1

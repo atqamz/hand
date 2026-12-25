@@ -14,9 +14,18 @@ import (
 
 type taskChip struct{ Key, Label string }
 
+const (
+	taskStatusDefault  = "open"
+	taskStatusFinished = "finished"
+	taskStatusAll      = "all"
+)
+
 func (a *App) openTasks() {
 	if a.Model == nil || a.Fleet.ID == "" {
 		return
+	}
+	if a.SearchStatus == "" {
+		a.SearchStatus = taskStatusDefault
 	}
 	a.projectsFor = ""
 	a.projectsWait = retryWait{}
@@ -27,7 +36,7 @@ func (a *App) openTasks() {
 
 func (a *App) OpenTaskSearch(q string) {
 	a.SearchQ = strings.TrimSpace(q)
-	a.SearchStatus, a.SearchProject = "", ""
+	a.SearchStatus, a.SearchProject = taskStatusDefault, ""
 	a.SearchSince, a.SearchUntil = "", ""
 	if a.Screen == TasksScreen {
 		a.SearchNow()
@@ -196,8 +205,8 @@ func (a *App) taskChips() []taskChip {
 	if q.Q != "" {
 		out = append(out, taskChip{"q", clipTaskChip(`Search “` + q.Q + `”`)})
 	}
-	if q.Status != "" {
-		out = append(out, taskChip{"status", clipTaskChip("Status " + taskscope.Label(q.Status))})
+	if q.Status != "" && q.Status != taskStatusDefault {
+		out = append(out, taskChip{"status", clipTaskChip("Status " + taskStatusLabel(q.Status))})
 	}
 	if q.Project != "" {
 		out = append(out, taskChip{"project", clipTaskChip("Project " + q.Project)})
@@ -212,7 +221,7 @@ func (a *App) taskChips() []taskChip {
 }
 
 func (a *App) resetTaskForm() {
-	a.SearchQ, a.SearchStatus, a.SearchProject = "", "", ""
+	a.SearchQ, a.SearchStatus, a.SearchProject = "", taskStatusDefault, ""
 	a.SearchSince, a.SearchUntil = "", ""
 }
 
@@ -227,7 +236,7 @@ func (a *App) dropTaskChip(key string) {
 	case "q":
 		a.SearchQ = ""
 	case "status":
-		a.SearchStatus = ""
+		a.SearchStatus = taskStatusDefault
 	case "project":
 		a.SearchProject = ""
 	case "since":
@@ -251,11 +260,20 @@ func clipTaskChip(s string) string {
 }
 
 func statusOptions() []kit.Option {
-	out := make([]kit.Option, 0, len(taskscope.Scopes))
-	for _, s := range taskscope.Scopes {
-		out = append(out, kit.Option{Value: s.Value, Label: s.Label})
+	return []kit.Option{
+		{Value: taskStatusDefault, Label: "Open"},
+		{Value: taskStatusFinished, Label: "Done"},
+		{Value: taskStatusAll, Label: "All"},
 	}
-	return out
+}
+
+func taskStatusLabel(value string) string {
+	for _, o := range statusOptions() {
+		if o.Value == value {
+			return o.Label
+		}
+	}
+	return taskscope.Label(value)
 }
 
 func (a *App) projectOptions() []kit.Option {

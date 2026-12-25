@@ -56,7 +56,7 @@ func searchFixture(t *testing.T) *fixture {
 	st.Projects = 1
 	f.status[fleetID] = st
 	f.projects[fleetID] = desktop.Projects{Projects: []string{"hand"}}
-	f.search[desktop.TaskSearchQuery{Page: 1}] = daySearch()
+	f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = daySearch()
 	return f
 }
 
@@ -110,7 +110,7 @@ func TestTheTasksPageClockFollowsTheHostZone(t *testing.T) {
 				row := taskSearchRow("t1", "Fix login", "hand", "done", "passing")
 				row.FinishedAt = "2026-10-05T17:30:00Z"
 				row.UpdatedAt = row.FinishedAt
-				f.search[desktop.TaskSearchQuery{Page: 1}] = desktop.TaskSearch{
+				f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = desktop.TaskSearch{
 					Page: 1, PageSize: 50, Total: 1, Pages: 1,
 					Groups: []desktop.TaskSearchGroup{{Name: c.group, Count: 1, Tasks: []desktop.TaskSearchRow{row}}},
 				}
@@ -133,7 +133,7 @@ func TestScenesTheTasksSearch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			app, _ := searchApp(t, searchFixture(t))
 			tt := sized(t, app, windowWidth, windowHeight, dark)
-			mustText(t, tt, "Fleets / golden / tasks", "Tasks", "Search", "Default",
+			mustText(t, tt, "Fleets / golden / tasks", "Tasks", "Search", "Open",
 				"Sun 1 Nov UTC", "Sat 31 Oct UTC", "Move the rail to 1024 px",
 				"a11 codex gpt-6-luna · exited", "5 tasks", "Check the Windows pipe address")
 			mustNotText(t, tt, "No tasks match.")
@@ -150,8 +150,8 @@ func TestScenesTheTasksSearchOnTheSecondPage(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := searchFixture(t)
-			f.search[desktop.TaskSearchQuery{Page: 1}] = pageOneSearch()
-			f.search[desktop.TaskSearchQuery{Page: 2}] = pageTwoSearch()
+			f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = pageOneSearch()
+			f.search[desktop.TaskSearchQuery{Status: "open", Page: 2}] = pageTwoSearch()
 			app, _ := searchApp(t, f)
 			app.SearchPage(2)
 			tt := sized(t, app, windowWidth, windowHeight, dark)
@@ -205,8 +205,8 @@ func TestScenesTheTasksSearchFindsNothing(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := searchFixture(t)
-			f.search[desktop.TaskSearchQuery{Q: "nothing", Page: 1}] = desktop.TaskSearch{
-				Q: "nothing", Page: 1, PageSize: 50,
+			f.search[desktop.TaskSearchQuery{Q: "nothing", Status: "open", Page: 1}] = desktop.TaskSearch{
+				Q: "nothing", Status: "open", Page: 1, PageSize: 50,
 			}
 			app, _ := searchApp(t, f)
 			app.SearchQ = "nothing"
@@ -227,8 +227,8 @@ func TestScenesTheTasksSearchPastTheLastPage(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := searchFixture(t)
-			f.search[desktop.TaskSearchQuery{Page: 1}] = pageOneSearch()
-			f.search[desktop.TaskSearchQuery{Page: 3}] = desktop.TaskSearch{Page: 3, PageSize: 50, Total: 60, Pages: 2}
+			f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = pageOneSearch()
+			f.search[desktop.TaskSearchQuery{Status: "open", Page: 3}] = desktop.TaskSearch{Page: 3, PageSize: 50, Total: 60, Pages: 2}
 			app, _ := searchApp(t, f)
 			app.SearchPage(3)
 			tt := sized(t, app, windowWidth, windowHeight, dark)
@@ -249,13 +249,13 @@ func TestScenesTheTasksSearchRefusesAParameter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := searchFixture(t)
 			f.searchErr = &desktop.APIError{Status: 400, Code: "bad_request",
-				Message: `status "nope" must be one of finished, all, done, abandoned, active, inbox`}
+				Message: `status "nope" must be one of finished, all, done, abandoned, active, inbox, open`}
 			app, _ := searchApp(t, f)
 			app.SearchStatus = "nope"
 			app.SearchNow()
 			tt := sized(t, app, windowWidth, windowHeight, dark)
 			mustText(t, tt, "The tasks could not be searched", "Retry",
-				`status "nope" must be one of finished, all, done, abandoned, active, inbox`)
+				`status "nope" must be one of finished, all, done, abandoned, active, inbox, open`)
 			mustNotText(t, tt, "No tasks match.")
 			shotSized(t, tt, name, windowWidth, windowHeight)
 		})
@@ -290,10 +290,10 @@ func TestScenesTheTasksSearchWithAnOvertakenAnswer(t *testing.T) {
 			slow.FinishedAt = "2026-11-01T09:00:00Z"
 			fast := taskSearchRow("t31", "Fast answer", "hand", "done", "passing")
 			fast.FinishedAt = "2026-11-01T10:00:00Z"
-			f.search[desktop.TaskSearchQuery{Q: "slow", Page: 1}] = desktop.TaskSearch{Q: "slow",
+			f.search[desktop.TaskSearchQuery{Q: "slow", Status: "open", Page: 1}] = desktop.TaskSearch{Q: "slow", Status: "open",
 				Page: 1, PageSize: 50, Total: 1, Pages: 1,
 				Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{slow}}}}
-			f.search[desktop.TaskSearchQuery{Q: "fast", Page: 1}] = desktop.TaskSearch{Q: "fast",
+			f.search[desktop.TaskSearchQuery{Q: "fast", Status: "open", Page: 1}] = desktop.TaskSearch{Q: "fast", Status: "open",
 				Page: 1, PageSize: 50, Total: 1, Pages: 1,
 				Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{fast}}}}
 			model := &slowSearch{ReadModel: f, gate: "slow",
@@ -369,7 +369,7 @@ func TestTheFleetPagesSearchFieldOpensTheTasksPageWithTheQuery(t *testing.T) {
 	f := searchFixture(t)
 	row := taskSearchRow("t1", "Fix login", "hand", "active", "waiting")
 	row.UpdatedAt = "2026-11-01T09:00:00Z"
-	f.search[desktop.TaskSearchQuery{Q: "login", Page: 1}] = desktop.TaskSearch{Q: "login",
+	f.search[desktop.TaskSearchQuery{Q: "login", Status: "open", Page: 1}] = desktop.TaskSearch{Q: "login", Status: "open",
 		Page: 1, PageSize: 50, Total: 1, Pages: 1,
 		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{row}}}}
 	app := newApp(t, f)
@@ -384,20 +384,36 @@ func TestTheFleetPagesSearchFieldOpensTheTasksPageWithTheQuery(t *testing.T) {
 	mustText(t, tt, `Search “login”`, "Fix login")
 }
 
+func TestTheTasksPageStartsWithOpenAndOffersThreeChoices(t *testing.T) {
+	app, tt := searchApp(t, searchFixture(t))
+	if want := (desktop.TaskSearchQuery{Status: "open", Page: 1}); app.SearchQuery != want {
+		t.Fatalf("query = %+v, want %+v", app.SearchQuery, want)
+	}
+	mustText(t, tt, "Status", "Open")
+	mustNotText(t, tt, "Default")
+	click(t, tt, "Open")
+	tt.Frame()
+	mustText(t, tt, "Open", "Done", "All")
+	for _, word := range []string{"Default", "Active", "Inbox", "Abandoned"} {
+		mustNotText(t, tt, word)
+	}
+}
+
 func TestTheStatusFilterAppliesWithTheBoardsWords(t *testing.T) {
 	f := searchFixture(t)
-	row := taskSearchRow("t3", "Docs", "hand", "active", "running")
-	row.UpdatedAt = "2026-11-01T09:00:00Z"
-	f.search[desktop.TaskSearchQuery{Status: "active", Page: 1}] = desktop.TaskSearch{Status: "active",
+	row := taskSearchRow("t3", "Docs", "hand", "done", "passing")
+	row.FinishedAt = "2026-11-01T09:00:00Z"
+	row.UpdatedAt = row.FinishedAt
+	f.search[desktop.TaskSearchQuery{Status: "finished", Page: 1}] = desktop.TaskSearch{Status: "finished",
 		Page: 1, PageSize: 50, Total: 1, Pages: 1,
 		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{row}}}}
 	_, tt := searchApp(t, f)
-	click(t, tt, "Default")
+	click(t, tt, "Open")
 	tt.Frame()
-	click(t, tt, "Active")
+	click(t, tt, "Done")
 	click(t, tt, "Search")
 	tt.Frame()
-	mustText(t, tt, "Status", "Active", "Docs")
+	mustText(t, tt, "Status", "Done", "Docs")
 	mustNotText(t, tt, "Move the rail to 1024 px")
 }
 
@@ -409,7 +425,7 @@ func TestTheProjectFilterListsTheProjectsAndApplies(t *testing.T) {
 	f.projects[fleetID] = desktop.Projects{Projects: []string{"api", "web"}}
 	row := taskSearchRow("t1", "Fix login", "web", "active", "waiting")
 	row.UpdatedAt = "2026-11-01T09:00:00Z"
-	f.search[desktop.TaskSearchQuery{Project: "web", Page: 1}] = desktop.TaskSearch{Project: "web",
+	f.search[desktop.TaskSearchQuery{Status: "open", Project: "web", Page: 1}] = desktop.TaskSearch{Project: "web",
 		Page: 1, PageSize: 50, Total: 1, Pages: 1,
 		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{row}}}}
 	_, tt := searchApp(t, f)
@@ -426,7 +442,7 @@ func TestTheProjectFilterListsTheProjectsAndApplies(t *testing.T) {
 
 func TestTheDateFiltersApplyAndAChipRemovesThem(t *testing.T) {
 	f := searchFixture(t)
-	f.search[desktop.TaskSearchQuery{Since: "2026-10-01", Page: 1}] = desktop.TaskSearch{Since: "2026-10-01",
+	f.search[desktop.TaskSearchQuery{Status: "open", Since: "2026-10-01", Page: 1}] = desktop.TaskSearch{Since: "2026-10-01",
 		Page: 1, PageSize: 50, Total: 1, Pages: 1,
 		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{taskSearchRow("t1", "Fix login", "hand", "done", "passing")}}}}
 	_, tt := searchApp(t, f)
@@ -443,8 +459,8 @@ func TestTheDateFiltersApplyAndAChipRemovesThem(t *testing.T) {
 
 func TestThePagerMovesBetweenPagesAndShowsTheTotal(t *testing.T) {
 	f := searchFixture(t)
-	f.search[desktop.TaskSearchQuery{Page: 1}] = pageOneSearch()
-	f.search[desktop.TaskSearchQuery{Page: 2}] = pageTwoSearch()
+	f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = pageOneSearch()
+	f.search[desktop.TaskSearchQuery{Status: "open", Page: 2}] = pageTwoSearch()
 	_, tt := searchApp(t, f)
 	mustText(t, tt, "60 tasks", "Page 1 of 2", "Next")
 	if _, ok := tt.Find("Previous"); ok {
@@ -494,7 +510,7 @@ func TestTheNarrowTasksPageIsOneColumn(t *testing.T) {
 	_, tt := searchApp(t, searchFixture(t))
 	tt.SetSize(880, 760)
 	tt.Frame()
-	status, ok := tt.Find("Default")
+	status, ok := tt.Find("Open")
 	if !ok {
 		t.Fatalf("no status filter in %q", tt.Texts())
 	}
@@ -549,7 +565,7 @@ func TestAFleetPageSearchStartsWithNoFilters(t *testing.T) {
 	f := searchFixture(t)
 	row := taskSearchRow("t1", "Fix login", "hand", "active", "waiting")
 	row.UpdatedAt = "2026-11-01T09:00:00Z"
-	f.search[desktop.TaskSearchQuery{Q: "login", Page: 1}] = desktop.TaskSearch{Q: "login",
+	f.search[desktop.TaskSearchQuery{Q: "login", Status: "open", Page: 1}] = desktop.TaskSearch{Q: "login", Status: "open",
 		Page: 1, PageSize: 50, Total: 1, Pages: 1,
 		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{row}}}}
 	app := newApp(t, f)
@@ -557,7 +573,7 @@ func TestAFleetPageSearchStartsWithNoFilters(t *testing.T) {
 	app.SearchSince, app.SearchUntil = "2026-10-01", "2026-10-31"
 	app.OpenTaskSearch("login")
 	tt := newTester(app)
-	if want := (desktop.TaskSearchQuery{Q: "login", Page: 1}); app.SearchQuery != want {
+	if want := (desktop.TaskSearchQuery{Q: "login", Status: "open", Page: 1}); app.SearchQuery != want {
 		t.Fatalf("query = %+v, want %+v", app.SearchQuery, want)
 	}
 	mustText(t, tt, `Search “login”`, "Fix login")
@@ -571,7 +587,7 @@ func TestTheRailStartsTheTasksPageWithNoFilters(t *testing.T) {
 	tt := newTester(app)
 	click(t, tt, "Tasks")
 	tt.Frame()
-	if want := (desktop.TaskSearchQuery{Page: 1}); app.SearchQuery != want {
+	if want := (desktop.TaskSearchQuery{Status: "open", Page: 1}); app.SearchQuery != want {
 		t.Fatalf("query = %+v, want %+v", app.SearchQuery, want)
 	}
 	mustText(t, tt, "Sun 1 Nov UTC", "Move the rail to 1024 px")
@@ -580,7 +596,7 @@ func TestTheRailStartsTheTasksPageWithNoFilters(t *testing.T) {
 
 func TestAPastTheLastPageWithOnePageOffersPrevious(t *testing.T) {
 	f := searchFixture(t)
-	f.search[desktop.TaskSearchQuery{Page: 2}] = desktop.TaskSearch{Page: 2, PageSize: 50, Total: 5, Pages: 1}
+	f.search[desktop.TaskSearchQuery{Status: "open", Page: 2}] = desktop.TaskSearch{Page: 2, PageSize: 50, Total: 5, Pages: 1}
 	app, tt := searchApp(t, f)
 	app.SearchPage(2)
 	tt.Frame()
@@ -603,7 +619,7 @@ func TestAChipRemovesOnlyTheAppliedFilter(t *testing.T) {
 	app.SearchQ = "unsent"
 	click(t, tt, "Status Active")
 	tt.Frame()
-	if want := (desktop.TaskSearchQuery{Page: 1}); app.SearchQuery != want {
+	if want := (desktop.TaskSearchQuery{Status: "open", Page: 1}); app.SearchQuery != want {
 		t.Fatalf("query = %+v, want %+v", app.SearchQuery, want)
 	}
 	mustText(t, tt, "5 tasks", "Move the rail to 1024 px")
@@ -787,7 +803,7 @@ func TestClearDropsEveryFilterAndTheUnsentEdit(t *testing.T) {
 	app.SearchQ = "unsent"
 	click(t, tt, "Clear")
 	tt.Frame()
-	if want := (desktop.TaskSearchQuery{Page: 1}); app.SearchQuery != want {
+	if want := (desktop.TaskSearchQuery{Status: "open", Page: 1}); app.SearchQuery != want {
 		t.Fatalf("query = %+v, want %+v", app.SearchQuery, want)
 	}
 	mustText(t, tt, "5 tasks", "Move the rail to 1024 px")
@@ -866,7 +882,7 @@ func TestScenesTheTasksSearchSecondPageOfOne(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			f := searchFixture(t)
-			f.search[desktop.TaskSearchQuery{Page: 2}] = desktop.TaskSearch{Page: 2, PageSize: 50, Total: 5, Pages: 1}
+			f.search[desktop.TaskSearchQuery{Status: "open", Page: 2}] = desktop.TaskSearch{Page: 2, PageSize: 50, Total: 5, Pages: 1}
 			app, _ := searchApp(t, f)
 			app.SearchPage(2)
 			tt := sized(t, app, windowWidth, windowHeight, dark)
@@ -1315,7 +1331,7 @@ func TestARefusedAutomaticSearchStopsRetrying(t *testing.T) {
 	app.StartRefresh()
 	model := app.Model.(*quietBoard)
 	model.fresh = true
-	f.searchErr = &desktop.APIError{Status: 400, Code: "bad_request", Message: `status "nope" must be one of finished, all, done, abandoned, active, inbox`}
+	f.searchErr = &desktop.APIError{Status: 400, Code: "bad_request", Message: `status "nope" must be one of finished, all, done, abandoned, active, inbox, open`}
 	clock.Advance(desktop.FocusedRefresh)
 	model.fresh = false
 	after := f.count("search")

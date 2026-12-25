@@ -60,7 +60,7 @@ func TestTheSearchTableBuildsOnlyTheRowsInView(t *testing.T) {
 	for i, r := range rows {
 		group[i] = desktop.TaskSearchRow{TaskRow: r}
 	}
-	f.search[desktop.TaskSearchQuery{Page: 1}] = desktop.TaskSearch{
+	f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = desktop.TaskSearch{
 		Page: 1, PageSize: 500, Total: 500, Pages: 1,
 		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 500, Tasks: group}},
 	}
@@ -83,7 +83,7 @@ func searchGroupOf(name string, from, n int) desktop.TaskSearchGroup {
 func twoGroupSearch(t *testing.T, n int) *fixture {
 	t.Helper()
 	f := subtaskSearchFixture(t)
-	f.search[desktop.TaskSearchQuery{Page: 1}] = desktop.TaskSearch{
+	f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = desktop.TaskSearch{
 		Page: 1, PageSize: 100, Total: 2 * n, Pages: 1,
 		Groups: []desktop.TaskSearchGroup{searchGroupOf("Sun 1 Nov UTC", 0, n), searchGroupOf("Sat 31 Oct UTC", n, n)},
 	}
@@ -273,7 +273,7 @@ func TestAResizedTitleKeepsActivityOutUntilItIsWideEnough(t *testing.T) {
 func TestThePagerIsReachableAtEverySize(t *testing.T) {
 	for _, sz := range [][2]int{{windowWidth, windowHeight}, {desktop.MinWindowWidth, desktop.MinWindowHeight}, {windowWidth, desktop.MinWindowHeight}} {
 		f := twoGroupSearch(t, 40)
-		q := desktop.TaskSearchQuery{Page: 1}
+		q := desktop.TaskSearchQuery{Status: "open", Page: 1}
 		ts := f.search[q]
 		ts.Pages, ts.Total = 2, 160
 		f.search[q] = ts

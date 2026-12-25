@@ -91,7 +91,7 @@ func TestTasksPageRefsFormOneColumn(t *testing.T) {
 	for _, c := range refCases {
 		rows = append(rows, taskSearchRow(c.ref, c.title, "hand", "active", "idle"))
 	}
-	f.search[desktop.TaskSearchQuery{Page: 1}] = desktop.TaskSearch{
+	f.search[desktop.TaskSearchQuery{Status: "open", Page: 1}] = desktop.TaskSearch{
 		Page: 1, PageSize: 50, Total: 3, Pages: 1,
 		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 3, Tasks: rows}},
 	}
