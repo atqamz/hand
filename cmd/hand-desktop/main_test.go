@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/desktop"
 	"github.com/atqamz/hand/internal/desktopasset"
@@ -115,6 +117,95 @@ func TestSecondInstanceWithAHostileLinkIsRefusedOnScreen(t *testing.T) {
 		if app.Err == "" || app.Screen != desktop.BoardScreen || len(app.Err) > 400 || strings.ContainsAny(app.Err, "\x1b\x07") {
 			t.Fatalf("%.100q: screen %d, err %.200q", args, app.Screen, app.Err)
 		}
+	}
+}
+
+func TestSecondStartWhileTheFirstWindowClosesOpensAWindow(t *testing.T) {
+	var clock time.Duration
+	now := func() time.Time { return time.Unix(0, 0).Add(clock) }
+	sleep := func(d time.Duration) { clock += d }
+	acquires := 0
+	own, code := startInstance(
+		func() bool {
+			acquires++
+			return acquires == 4
+		},
+		func() bool { return false },
+		time.Second, 50*time.Millisecond, sleep, now,
+		func(msg string) { t.Fatalf("reported %q instead of opening a window", msg) },
+	)
+	if !own || code != 0 {
+		t.Fatalf("own = %v, code = %d, want the second start to take the lock and become the window", own, code)
+	}
+	if acquires != 4 {
+		t.Fatalf("lock attempts = %d, want 4", acquires)
+	}
+}
+
+func TestSecondStartWhenTheFirstAnswersHandsOver(t *testing.T) {
+	acked := false
+	own, code := startInstance(
+		func() bool {
+			acked = true
+			return false
+		},
+		func() bool { return acked },
+		time.Second, 50*time.Millisecond,
+		func(time.Duration) { t.Fatal("slept after the first instance answered") },
+		func() time.Time { return time.Unix(0, 0) },
+		func(msg string) { t.Fatalf("reported %q after a hand-over", msg) },
+	)
+	if own || code != 0 {
+		t.Fatalf("own = %v, code = %d, want a hand-over with no message", own, code)
+	}
+}
+
+func TestSecondStartWhenTheFirstDoesNotAnswerReportsWhy(t *testing.T) {
+	var clock time.Duration
+	var reported string
+	own, code := startInstance(
+		func() bool { return false },
+		func() bool { return false },
+		300*time.Millisecond, 100*time.Millisecond,
+		func(d time.Duration) { clock += d },
+		func() time.Time { return time.Unix(0, 0).Add(clock) },
+		func(msg string) { reported = msg },
+	)
+	if own {
+		t.Fatal("the second start became the window although the first still held the lock")
+	}
+	if code == 0 {
+		t.Fatal("the second start exited 0 without a window or a message")
+	}
+	if clock > 400*time.Millisecond {
+		t.Fatalf("waited %v, want a bounded wait near 300ms", clock)
+	}
+	if !strings.Contains(reported, "already running") || !strings.Contains(reported, "did not answer") {
+		t.Fatalf("reported %q, want the reason no window opened", reported)
+	}
+}
+
+func TestHandoffAckTokenIsStrippedAndRoundTrips(t *testing.T) {
+	token := newHandoffToken()
+	if !validHandoffToken(token) {
+		t.Fatalf("token %q is not 32 lower-case hex digits", token)
+	}
+	link := "handboard://open/" + fleetID + "/decision/d3"
+	clean, got := splitHandoffAck([]string{"--open", link, "--handoff-ack=" + token})
+	if got != token || len(clean) != 2 || clean[0] != "--open" || clean[1] != link {
+		t.Fatalf("clean = %q, token = %q", clean, got)
+	}
+	clean, got = splitHandoffAck([]string{"--open", link, "--handoff-ack=not-a-token"})
+	if got != "" || len(clean) != 3 {
+		t.Fatalf("an invalid ack token was taken: clean = %q, token = %q", clean, got)
+	}
+	path := filepath.Join(t.TempDir(), "ack")
+	if readHandoffAck(path) != "" {
+		t.Fatal("a missing ack file read as an acknowledgement")
+	}
+	writeHandoffAck(path, token)
+	if readHandoffAck(path) != token {
+		t.Fatalf("ack file = %q, want %q", readHandoffAck(path), token)
 	}
 }
 
