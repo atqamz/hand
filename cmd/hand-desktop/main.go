@@ -142,12 +142,14 @@ func main() {
 		return
 	}
 	var repaint atomic.Pointer[func()]
+	app := desktop.New(nil)
+	app.WatchSelf()
 	rd, closeRemote := remotes(os.Getenv, runtime.GOOS, func() {
 		if f := repaint.Load(); f != nil {
 			(*f)()
 		}
 	})
-	app := desktop.New(desktop.Connect(os.Getenv, rd.RemoteStore, rd.RemoteClients, nil))
+	app.Connect = desktop.Connect(os.Getenv, rd.RemoteStore, rd.RemoteClients, nil)
 	app.Remote, app.RemoteOff = rd.desk, rd.off
 	app.Start = desktop.StartBoard(os.Getenv)
 	app.NewFleet = desktop.NewFleet(os.Getenv)

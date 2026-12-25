@@ -180,6 +180,10 @@ type App struct {
 	noticeTitle    string
 	noticeKey      string
 	noticeError    bool
+	installed      bool
+	self           selfWatch
+	installedTimer func()
+	installedGen   int
 	answerFor      string
 	answerAsked    string
 	answersOnDisk  map[string]string
@@ -460,6 +464,7 @@ func (a *App) StartRefresh() {
 	a.notifyOK = a.NotifyOK != nil && a.NotifyOK()
 	a.armPoll()
 	a.armAttention()
+	a.armInstalled()
 	a.watchDeny()
 	a.maybeStart()
 }
@@ -475,6 +480,7 @@ func (a *App) Close() {
 	a.resetPoll()
 	a.resetAttention()
 	a.resetDeny()
+	a.resetInstalled()
 	a.clearAttention()
 	if a.writer != nil {
 		a.writer.retryAnswers()
@@ -1482,11 +1488,28 @@ func lastInput(tl Timeline) int64 {
 	return last
 }
 
-func arrived(tl Timeline, after int64, text string) bool {
+func arrived(tl Timeline, after int64, text string, names []string) bool {
 	plain := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
 	return slices.ContainsFunc(tl.Entries, func(e Entry) bool {
-		return e.Role == "operator" && e.Input > after && plain(e.Text) == plain(text)
+		return e.Role == "operator" && e.Input > after && plain(e.Text) == plain(text) && sameShots(e.Shots, names)
 	})
+}
+
+func sameShots(shots []Shot, names []string) bool {
+	if len(shots) != len(names) {
+		return false
+	}
+	want := make(map[string]int, len(names))
+	for _, name := range names {
+		want[name]++
+	}
+	for _, s := range shots {
+		if want[s.Name] == 0 {
+			return false
+		}
+		want[s.Name]--
+	}
+	return true
 }
 
 func (a *App) Send() {
@@ -1511,8 +1534,10 @@ func (a *App) Send() {
 		held = unsureSend{text: text}
 	}
 	trackable := len(names) == 0
+	matchText := prose
 	a.Busy = true
 	a.DraftErr, a.SendErr = "", ""
+	var seen, baseline *Timeline
 	applied := func(sent Sent) {
 		delete(a.unsure, fleet)
 		if a.Fleet.ID == fleet && a.Draft == text {
@@ -1523,12 +1548,15 @@ func (a *App) Send() {
 			return
 		}
 		a.Busy = false
+		if baseline != nil {
+			a.takeTimeline(*baseline)
+		}
 		if !sent.Fresh {
 			a.ActionErr = "the message was sent, but the conversation could not be read; refresh to see it"
 			a.ActionWarn = true
 			return
 		}
-		a.Timeline, a.timelineRead = mergeTimeline(a.Timeline, sent.Timeline), true
+		a.takeTimeline(sent.Timeline)
 	}
 	uncleared := func(err error) {
 		if id != a.loadID {
@@ -1542,7 +1570,6 @@ func (a *App) Send() {
 		}
 		a.setStatus(st)
 	}
-	var seen *Timeline
 	failed := func(err error) {
 		if trackable {
 			if a.unsure == nil {
@@ -1577,20 +1604,27 @@ func (a *App) Send() {
 		deliver := func() (Sent, error) {
 			if recheck {
 				tl, err := read()
-				if err != nil || arrived(tl, held.after, body) {
+				if err != nil || arrived(tl, held.after, body, names) {
 					return Sent{Timeline: tl, Fresh: true}, err
 				}
-			} else if trackable {
+				baseline = &tl
+			} else if trackable || matchText {
 				tl, err := read()
 				if err != nil {
-					trackable = false
+					trackable, matchText = false, false
 				} else {
 					held.after = lastInput(tl)
+					baseline = &tl
 				}
 			}
 			return model.SendMessage(ctx, fleet, body, names)
 		}
 		sent, err := deliver()
+		if err != nil && matchText {
+			if tl, rerr := read(); rerr == nil && arrived(tl, held.after, body, names) {
+				sent, err = Sent{Timeline: tl, Fresh: true}, nil
+			}
+		}
 		if err != nil {
 			cancel()
 			if post == nil {

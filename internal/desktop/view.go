@@ -542,6 +542,7 @@ func place(c *ui.Context, draw func()) {
 
 func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
 	place(c, func() { a.hostsCard(c, p) })
+	place(c, func() { a.installedNotice(c, p) })
 	if !a.boardShown() {
 		ui.Scroll(c).Grow(1).Padding(20, 20, 32).Children(func() {
 			ui.Column(c).Gap(16).Children(func() {

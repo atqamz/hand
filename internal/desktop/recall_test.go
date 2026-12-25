@@ -192,7 +192,7 @@ func TestTheMarkStaysUntilEveryKeptPartIsRead(t *testing.T) {
 		{name: "a message answered without the conversation", act: func(f *fixture, app *desktop.App) {
 			f.stale = true
 			send(app)
-		}, marked: true, says: []string{"Reading the tasks", "Reading the conversation"}, neverIn: []string{"No tasks", "No messages", "live"}},
+		}, marked: true, says: []string{"Reading the tasks", "All good."}, neverIn: []string{"No tasks", "No messages", "live"}},
 		{name: "back to the Board and a message before its load ends",
 			act: func(_ *fixture, app *desktop.App) { app.Show(desktop.SkillsScreen) },
 			then: func(t *testing.T, f *fixture, app *desktop.App, posted chan func()) {
