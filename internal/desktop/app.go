@@ -233,6 +233,7 @@ type App struct {
 	docPicGen    int
 	docShownFrom string
 	docShown     string
+	recentDocs   []string
 
 	Draft     string
 	TaskQuery string
@@ -607,6 +608,7 @@ func (a *App) clearFleet() {
 	a.Screen, a.Ref, a.back = BoardScreen, "", nil
 	a.base = BoardScreen
 	a.resetDoc()
+	a.recentDocs = nil
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
 	a.tabFor = ""
 	a.recallBoard()
@@ -627,6 +629,7 @@ func (a *App) SelectFleet(id string) {
 	}
 	a.Screen, a.Ref, a.back = BoardScreen, "", nil
 	a.resetDoc()
+	a.recentDocs = nil
 	a.pageReport, a.pageTarget, a.pageTargetOK, a.pageTargetNeed, a.scrollTo = "", Report{}, false, pageTargetSettled, ""
 	a.tabFor = ""
 	a.scroll.Y, a.rows = math.MaxFloat32, chatWindow{}

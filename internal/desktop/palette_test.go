@@ -237,14 +237,77 @@ func TestPageKeysDoNothingWhileTheBoxIsOpen(t *testing.T) {
 	}
 }
 
-func TestEnterWithNothingTypedDoesNothing(t *testing.T) {
+func TestEnterWithNothingTypedRunsTheFirstEntry(t *testing.T) {
 	app, tt := goldenApp(t)
 	openGoTo(t, tt)
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	mustText(t, tt, "A ref like t12, a task title, or a document path.")
+	mustNotText(t, tt, "A ref like t12, a task title, or a document path.")
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("screen %v", app.Screen)
+	}
+}
+
+func TestAnEmptyBoxOffersPagesAndActions(t *testing.T) {
+	app, tt := goldenApp(t)
+	openGoTo(t, tt)
+	mustText(t, tt, "Page Board", "Page Tasks", "Page Skills", "Page Alerts", "Page Conversation",
+		"Action Refresh now", "Action Refresh models", "Action Keyboard shortcuts", "Action New fleet")
+	click(t, tt, "Page Tasks")
+	tt.Frame()
+	if app.Screen != desktop.TasksScreen {
+		t.Fatalf("screen %v, want the tasks page", app.Screen)
+	}
+	if _, open := tt.Find("Go to"); open {
+		t.Fatal("the go-to box stayed open after a row ran")
+	}
+}
+
+func TestAPageNameInTheBoxOpensThatPage(t *testing.T) {
+	app, tt := goldenApp(t)
+	goTo(t, tt, "tasks")
+	mustText(t, tt, "Page Tasks")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if app.Screen != desktop.TasksScreen {
+		t.Fatalf("screen %v, want the tasks page", app.Screen)
+	}
+}
+
+func TestAnActionNameInTheBoxRunsThatAction(t *testing.T) {
+	app, tt := goldenApp(t)
+	goTo(t, tt, "keyboard")
+	mustText(t, tt, "Action Keyboard shortcuts")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	mustText(t, tt, "Go to a ref, a title or a document", "In the go-to box")
+	if _, open := tt.Find("Go to"); open {
+		t.Fatal("the go-to box stayed open after the action ran")
+	}
+	if app.Screen != desktop.BoardScreen {
+		t.Fatalf("screen %v after opening the shortcuts", app.Screen)
+	}
+}
+
+func TestTheBoxFindsARecentDocumentByFileName(t *testing.T) {
+	f := withDocs(t, goldenFixture(t))
+	d := f.docs["reports/t1/design.md"]
+	d.Path, d.Name = "reports/t1/report.md", "report.md"
+	f.docs["reports/t1/report.md"] = d
+	f.docBytes["reports/t1/report.md"] = f.docBytes["reports/t1/design.md"]
+	app := newApp(t, f)
+	tt := newTester(app)
+	tt.Frame()
+	app.OpenDoc("reports/t1/report.md")
+	tt.Frame()
+	app.Show(desktop.BoardScreen)
+	tt.Frame()
+	goTo(t, tt, "report.md")
+	mustText(t, tt, "Document doc reports/t1/report.md")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if app.Screen != desktop.DocScreen || app.Ref != "reports/t1/report.md" {
+		t.Fatalf("screen %v ref %q after opening the recent document", app.Screen, app.Ref)
 	}
 }
 
@@ -322,6 +385,44 @@ func TestTheHeaderHoldsTheTabsBesideTheFleetName(t *testing.T) {
 		t.Fatalf("header %v tall", head.H)
 	}
 	mustText(t, tt, "golden")
+}
+
+func TestScenesGoToEmpty(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			app := newApp(t, withDocs(t, goldenFixture(t)))
+			tt := sized(t, app, windowWidth, windowHeight, dark)
+			tt.Frame()
+			tt.Key(ui.Cmd, ui.KeyK)
+			tt.Frame()
+			mustText(t, tt, "Page Board", "Action Keyboard shortcuts")
+			shot(t, tt, "158-go-to-empty-1100x760-"+theme(dark))
+		})
+	}
+}
+
+func TestScenesGoToFileName(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			f := withDocs(t, goldenFixture(t))
+			d := f.docs["reports/t1/design.md"]
+			d.Path, d.Name = "reports/t1/report.md", "report.md"
+			f.docs["reports/t1/report.md"] = d
+			f.docBytes["reports/t1/report.md"] = f.docBytes["reports/t1/design.md"]
+			app := newApp(t, f)
+			tt := sized(t, app, windowWidth, windowHeight, dark)
+			tt.Frame()
+			app.OpenDoc("reports/t1/report.md")
+			tt.Frame()
+			app.Show(desktop.BoardScreen)
+			tt.Frame()
+			tt.Key(ui.Cmd, ui.KeyK)
+			tt.Type("report.md")
+			tt.Frame()
+			mustText(t, tt, "Document doc reports/t1/report.md")
+			shot(t, tt, "159-go-to-file-1100x760-"+theme(dark))
+		})
+	}
 }
 
 func TestScenesGoTo(t *testing.T) {

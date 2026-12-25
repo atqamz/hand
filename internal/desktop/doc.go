@@ -258,12 +258,29 @@ func docRefusal(err error) *APIError {
 	return nil
 }
 
+const recentDocsMax = 20
+
 func (a *App) OpenDoc(rel string) { a.showDoc(rel, 1, true) }
+
+func (a *App) rememberDoc(rel string) {
+	if rel == "" {
+		return
+	}
+	out := make([]string, 0, min(len(a.recentDocs)+1, recentDocsMax))
+	out = append(out, rel)
+	for _, p := range a.recentDocs {
+		if p != rel && len(out) < recentDocsMax {
+			out = append(out, p)
+		}
+	}
+	a.recentDocs = out
+}
 
 func (a *App) showDoc(rel string, page int, push bool) {
 	if rel == "" || a.Fleet.ID == "" {
 		return
 	}
+	a.rememberDoc(rel)
 	if a.Screen == DocScreen && a.Ref == rel && a.doc.page == page {
 		return
 	}
