@@ -5,6 +5,7 @@ import android.view.SurfaceHolder
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -231,6 +232,15 @@ private fun docLines(window: DocWindow): List<String> {
   }
 }
 
+fun interface FileRange {
+  fun range(fleet: String, route: String, from: Long, to: Long): ByteArray
+}
+
+object CoreRanges : FileRange {
+  override fun range(fleet: String, route: String, from: Long, to: Long): ByteArray =
+    fileBytes(Core.range(fleet, route, from, to))
+}
+
 class DocModel(
   private val fleetId: String,
   private val path: String,
@@ -239,7 +249,8 @@ class DocModel(
   private val files: FileSource = CoreFiles,
   private val audioOpener: AudioOpener = PlatformAudio,
   private val videoOpener: VideoOpener = PlatformVideo,
-  private val pdfOpener: PdfOpener = PdfOpener { throw IOException("No PDF renderer.") }
+  private val pdfOpener: PdfOpener = PdfOpener { throw IOException("No PDF renderer.") },
+  private val ranges: FileRange = CoreRanges
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(DocState())
   val state: StateFlow<DocState> = mutableState
@@ -796,6 +807,42 @@ class DocModel(
         else if (error == BoardError.Unpaired) it.copy(paging = false, unpaired = true)
         else it.copy(paging = false, moreProblem = historyProblem(error))
       }
+    }
+  }
+
+  suspend fun copyTo(out: OutputStream): String? {
+    val loaded = mutableState.value.node ?: return "There is no file to copy."
+    val fresh =
+      try {
+        withContext(fetch) { client.doc(path, loaded.page).data }
+      } catch (error: BoardError) {
+        return fileProblem(error)
+      } catch (error: FileFailed) {
+        return fileProblem(error.error)
+      }
+    val size = fresh.size
+    if (size <= 0L) return null
+    val reader = RangedReader(size) { from, to -> ranges.range(fleetId, docRoute(path), from, to) }
+    return try {
+      withContext(fetch) {
+        val buffer = ByteArray(STREAM_BLOCK)
+        var at = 0L
+        while (at < size) {
+          val want = minOf(buffer.size.toLong(), size - at).toInt()
+          val read = reader.read(at, buffer, 0, want)
+          if (read <= 0) throw IOException("The file ended early.")
+          out.write(buffer, 0, read)
+          at += read
+        }
+        out.flush()
+        null
+      }
+    } catch (error: FileFailed) {
+      "The file could not be read. ${fileProblem(error.error, "try again")}"
+    } catch (_: IOException) {
+      "The file could not be copied."
+    } finally {
+      reader.close()
     }
   }
 

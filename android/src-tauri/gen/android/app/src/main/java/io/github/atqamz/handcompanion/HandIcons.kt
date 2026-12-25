@@ -89,6 +89,30 @@ object HandIcons {
       Shape("M3.5 10.5H3A1.5 1.5 0 0 1 1.5 9V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5")
     )
   val Copied = icon("copied", Shape("M3 8.5l3.5 3.5L13 4.5"))
+  val File =
+    icon(
+      "file",
+      Shape("M4 1.75h5l3 3v9.5H4z"),
+      Shape("M9 1.75v3h3")
+    )
+  val OpenOut =
+    icon(
+      "open-out",
+      Shape("M9.5 2.5H4A1.5 1.5 0 0 0 2.5 4v8A1.5 1.5 0 0 0 4 13.5h8a1.5 1.5 0 0 0 1.5-1.5V9"),
+      Shape("M8 8l5-5M9.5 3H13v3.5")
+    )
+  val Save =
+    icon(
+      "save",
+      Shape("M8 2v8.25M4.75 7.25L8 10.5l3.25-3.25"),
+      Shape("M2.5 10.75v2.5h11v-2.5")
+    )
+  val Share =
+    icon(
+      "share",
+      Shape("M8 10.5V2M4.75 5.25L8 2l3.25 3.25"),
+      Shape("M2.5 9v3.75h11V9")
+    )
   val Needs = icon("needs", Shape("M2.75 3.25h10.5v9.5H2.75z"), Shape("M8 3.25v9.5"))
   val Tasks = icon("tasks", Shape("M6 4.5h7.5M6 8h7.5M6 11.5h7.5M2.5 4.5h.01M2.5 8h.01M2.5 11.5h.01"))
   val Chat = icon("chat", Shape("M2.5 3.25h11v7.5H8L5 13.5v-2.75H2.5z"))

@@ -331,10 +331,15 @@ class NoWebSourceTest {
     val holders = files.filter { lines(it, *views) > 0 }
     assertEquals(listOf("AlertNotice.kt", "HandActivity.kt"), holders.map { it.name })
     val activity = File(SOURCES, "HandActivity.kt")
-    assertEquals(1, lines(activity, *views))
+    assertEquals(2, lines(activity, *views))
     val code = activity.readText()
     val opener = code.substringAfter("val browse = { url: String ->").substringBefore("val sharing")
     assertTrue(opener, "Intent.ACTION_VIEW, Uri.parse(url)" in opener)
+    val openWith = code.substringAfter("val openWith: () -> Unit =").substringBefore("val shareFile")
+    assertTrue(openWith, "Intent(Intent.ACTION_VIEW)" in openWith)
+    assertTrue(openWith, "FileProvider.getUriForFile" in openWith)
+    assertTrue(openWith, ".setDataAndType(uri, mime)" in openWith)
+    assertFalse(openWith, "Uri.parse(" in openWith)
     val feeds = code.lines().filter { Regex("""\bbrowse\b""").containsMatchIn(it) && "val browse" !in it }.map { it.trim() }
     assertEquals(listOf("browse", "if (to is ThreadTarget.Browser) browse(to.url) else pages = openPage(pages, to)"), feeds)
     val screen = File(SOURCES, "ThisPhoneScreen.kt").readText()

@@ -114,6 +114,28 @@ class ManifestTest {
   }
 
   @Test
+  fun openWithAndShareCanSeeTheAppsThatTakeThem() {
+    val queries = root.children("queries").single()
+    val view = queries.children("intent").single { intent -> intent.children("action").single().named("android.intent.action.VIEW") }
+    assertEquals(setOf("content"), view.children("data").map { it.getAttributeNS(ANDROID, "scheme") }.filter(String::isNotEmpty).toSet())
+    assertEquals(setOf("*/*"), view.children("data").map { it.getAttributeNS(ANDROID, "mimeType") }.filter(String::isNotEmpty).toSet())
+    val send = queries.children("intent").single { intent -> intent.children("action").single().named("android.intent.action.SEND") }
+    assertEquals(setOf("*/*"), send.children("data").map { it.getAttributeNS(ANDROID, "mimeType") }.filter(String::isNotEmpty).toSet())
+  }
+
+  @Test
+  fun theExportCacheIsSharedThroughThePrivateFileProvider() {
+    val paths =
+      DocumentBuilderFactory.newInstance()
+        .apply { isNamespaceAware = true }
+        .newDocumentBuilder()
+        .parse(File("src/main/res/xml/file_paths.xml"))
+        .documentElement
+    val export = paths.children("cache-path").single { it.getAttribute("name") == "export" }
+    assertEquals("export/", export.getAttribute("path"))
+  }
+
+  @Test
   fun theCameraPicturesGoThroughAPrivateFileProviderOverTheCacheFolder() {
     val provider = root.children("provider").single()
     assertEquals("androidx.core.content.FileProvider", provider.getAttributeNS(ANDROID, "name"))

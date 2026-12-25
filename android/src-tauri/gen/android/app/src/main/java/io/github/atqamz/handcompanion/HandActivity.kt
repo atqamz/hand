@@ -2,12 +2,15 @@ package io.github.atqamz.handcompanion
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,6 +30,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -56,6 +61,11 @@ private const val REFUSED_MILLIS = 4_000L
 private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 private const val NO_CAMERA_APP = "No camera app found."
 private const val NO_LINK_APP = "No app on this phone can open this link."
+private const val NO_FILE_APP = "No app on this phone can open this file."
+private const val NO_SHARE_APP = "No app on this phone can share this file."
+private const val PATH_COPIED = "The path was copied."
+private const val PATH_COPY_FAILED = "The path could not be copied."
+private const val FILE_SAVED = "Saved to phone."
 private const val CAMERA_OFF = "Camera is off for Hand. Allow it in the phone's settings."
 
 @Composable
@@ -404,6 +414,22 @@ class HandActivity : ComponentActivity() {
       }
     )["$fleet/chat", ChatModel::class.java]
 
+  private fun docMime(node: DocNode): String {
+    val ext = node.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    val known = if (ext.isEmpty()) null else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+    if (known != null) return known
+    return when (node.kind) {
+      "image" -> "image/*"
+      "svg" -> "image/svg+xml"
+      "video" -> "video/*"
+      "audio" -> "audio/*"
+      "pdf" -> "application/pdf"
+      "html" -> "text/html"
+      "markdown", "text", "csv", "tsv" -> "text/plain"
+      else -> "application/octet-stream"
+    }
+  }
+
   private fun docModel(fleet: String, path: String): DocModel =
     ViewModelProvider(
       this,
@@ -497,12 +523,134 @@ class HandActivity : ComponentActivity() {
     fleet: String,
     path: String,
     onBack: () -> Unit,
-    onTarget: (ThreadTarget) -> Unit
+    onTarget: (ThreadTarget) -> Unit,
+    onMessage: (String) -> Unit
   ) {
     val model = remember(fleet, path) { docModel(fleet, path) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.load() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.release() }
+    val scope = rememberCoroutineScope()
+    val say = rememberUpdatedState(onMessage)
+    val saveMime = state.node?.let(::docMime) ?: "application/octet-stream"
+    val createDoc = remember(saveMime) { ActivityResultContracts.CreateDocument(saveMime) }
+    val saveToPhone =
+      rememberLauncherForActivityResult(createDoc) { uri ->
+        if (uri != null) {
+          scope.launch {
+            var saved = false
+            try {
+              val problem =
+                withContext(Dispatchers.IO) {
+                  val out =
+                    try {
+                      contentResolver.openOutputStream(uri, "w")
+                    } catch (_: Exception) {
+                      null
+                    }
+                  if (out == null) "The file could not be saved."
+                  else
+                    try {
+                      out.use { model.copyTo(it) }
+                    } catch (stop: kotlinx.coroutines.CancellationException) {
+                      throw stop
+                    } catch (_: Exception) {
+                      "The file could not be saved."
+                    }
+                }
+              if (problem == null) {
+                saved = true
+                say.value(FILE_SAVED)
+              } else say.value(problem)
+            } finally {
+              if (!saved) {
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                  runCatching { contentResolver.delete(uri, null, null) }
+                }
+              }
+            }
+          }
+        }
+      }
+    fun exportFile(node: DocNode, done: (File, String) -> Unit) {
+      val root = File(cacheDir, "export")
+      val file = DocExports.fileFor(root, fleet, path, node.name)
+      scope.launch {
+        var problem: String? = null
+        try {
+          problem =
+            withContext(Dispatchers.IO) {
+              DocExports.sweep(root, keep = file, now = System.currentTimeMillis())
+              file.parentFile?.mkdirs()
+              val out = file.outputStream()
+              val answer = out.use { model.copyTo(it) }
+              if (answer != null) file.delete()
+              answer
+            }
+        } catch (stop: kotlinx.coroutines.CancellationException) {
+          withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            runCatching { file.delete() }
+          }
+          throw stop
+        } catch (_: Exception) {
+          withContext(Dispatchers.IO) { runCatching { file.delete() } }
+          problem = "The file could not be copied."
+        }
+        if (problem != null) say.value(problem)
+        else done(file, docMime(node))
+      }
+    }
+    val openWith: () -> Unit = {
+      model.state.value.node?.let { node ->
+        exportFile(node) { file, mime ->
+          val uri = FileProvider.getUriForFile(this@HandActivity, "$packageName.files", file)
+          val intent =
+            Intent(Intent.ACTION_VIEW)
+              .setDataAndType(uri, mime)
+              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          intent.clipData = ClipData.newRawUri(node.name, uri)
+          if (intent.resolveActivity(packageManager) == null) say.value(NO_FILE_APP)
+          else
+            try {
+              startActivity(Intent.createChooser(intent, "Open with"))
+            } catch (_: ActivityNotFoundException) {
+              say.value(NO_FILE_APP)
+            }
+        }
+      }
+    }
+    val shareFile: () -> Unit = {
+      model.state.value.node?.let { node ->
+        exportFile(node) { file, mime ->
+          val uri = FileProvider.getUriForFile(this@HandActivity, "$packageName.files", file)
+          val intent =
+            Intent(Intent.ACTION_SEND)
+              .setType(mime)
+              .putExtra(Intent.EXTRA_STREAM, uri)
+              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          intent.clipData = ClipData.newRawUri(node.name, uri)
+          if (intent.resolveActivity(packageManager) == null) say.value(NO_SHARE_APP)
+          else
+            try {
+              startActivity(Intent.createChooser(intent, "Share ${node.name}"))
+            } catch (_: ActivityNotFoundException) {
+              say.value(NO_SHARE_APP)
+            }
+        }
+      }
+    }
+    val save: () -> Unit = {
+      val node = model.state.value.node
+      if (node != null) saveToPhone.launch(node.name.ifBlank { "file" })
+    }
+    val copyPath: () -> Unit = {
+      val clipboard = getSystemService(ClipboardManager::class.java)
+      if (clipboard == null) say.value(PATH_COPY_FAILED)
+      else {
+        clipboard.setPrimaryClip(ClipData.newPlainText("path", path))
+        say.value(PATH_COPIED)
+      }
+    }
     val tools =
       remember(model) {
         DocTools(
@@ -522,7 +670,11 @@ class HandActivity : ComponentActivity() {
           gone = model::viewGone,
           leave = model::release,
           video = { playing, modifier -> VideoSurface(playing, model::surface, modifier) },
-          html = { page, gone, modifier -> HtmlPreview(page, gone, modifier) }
+          html = { page, gone, modifier -> HtmlPreview(page, gone, modifier) },
+          openWith = openWith,
+          save = save,
+          share = shareFile,
+          copyPath = copyPath
         )
       }
     DocScreen(fleet, path, state, onBack, model::retry, model::more, model::page, onTarget, tools)
@@ -868,7 +1020,7 @@ class HandActivity : ComponentActivity() {
               BackHandler(onBack = back)
               holder.SaveableStateProvider("page:$open:$top") {
                 when (val page = pageTarget(top)) {
-                  is ThreadTarget.Doc -> Doc(open.orEmpty(), page.path, back, target)
+                  is ThreadTarget.Doc -> Doc(open.orEmpty(), page.path, back, target) { refused = it }
                   is ThreadTarget.Decision -> Decision(open.orEmpty(), page.ref, target, back, bar)
                   is ThreadTarget.Report -> Report(open.orEmpty(), page.ref, back, target, bar)
                   is ThreadTarget.Attempt ->
