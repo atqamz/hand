@@ -352,6 +352,182 @@ func TestALatePictureTakesNoKeysFromASecretCard(t *testing.T) {
 	}
 }
 
+func TestARefusedNotNowLeavesTheValueFieldEmpty(t *testing.T) {
+	h := secretHolding(t, theCardsPage, decisionNeed("d1"), otherWorker("a7"))
+	h.app.Clock = h.clock
+	h.app.StartRefresh()
+	h.click("Value of deploy-key")
+	h.f.action = madeUpRefusal
+	posted := postLater(h.app)
+	h.click("Not now")
+	late := []func(){waitPost(t, posted), waitPost(t, posted)}
+	h.app.Post = nil
+	h.tt.Type("hel")
+	h.wait()
+	for _, arrive := range late {
+		arrive()
+	}
+	h.wait()
+	mustText(t, h.tt, "The action did not go through")
+	if h.tt.Focused("Value of deploy-key") {
+		t.Fatal("the value field took the keys after Not now was refused")
+	}
+	h.app.Post = func(func()) {}
+	h.tt.Type("lo")
+	h.wait()
+	if !strings.HasPrefix(h.app.Draft, "lo") {
+		t.Errorf("the message box did not take the keys: draft is %q", h.app.Draft)
+	}
+	h.press(ui.KeyEnter)
+	h.wait()
+	wantValues(t, "not now refused", cardValues(h.f))
+}
+
+func TestASavedCardGivesTheNextSecretFieldTheKeys(t *testing.T) {
+	h := secretHolding(t, theCardsPage, decisionNeed("d1"), decisionNeed("d2"), otherWorker("a7"))
+	h.app.Clock = h.clock
+	h.app.StartRefresh()
+	h.click("Value of deploy-key")
+	posted := postLater(h.app)
+	h.tt.Type(madeUpSecret)
+	h.press(ui.KeyEnter)
+	saved := waitPost(t, posted)
+	h.app.Post = nil
+	st := h.f.status[fleetID]
+	st.Needs.Items, st.Needs.Waiting = []desktop.Need{decisionNeed("d2"), otherWorker("a7")}, 2
+	h.f.status[fleetID] = st
+	saved()
+	h.wait()
+	if !h.tt.Focused("Value of deploy-key") {
+		t.Fatal("the next secret field did not take the keys")
+	}
+}
+
+func TestAChangeOfFleetForgetsTheRememberedSecretField(t *testing.T) {
+	h := secretHolding(t, theCardsPage, decisionNeed("d1"), otherWorker("a7"))
+	h.app.Clock = h.clock
+	h.app.StartRefresh()
+	h.click("Value of deploy-key")
+	h.tt.Type(madeUpSecret)
+	h.wait()
+	h.app.SelectFleet(secondID)
+	h.wait()
+	h.app.SelectFleet(fleetID)
+	h.wait()
+	h.app.Retry()
+	h.wait()
+	if h.tt.Focused("Value of deploy-key") {
+		t.Error("the value field took the keys after the fleet changed")
+	}
+}
+
+func TestASavedCardLeavesTheKeysInAnotherViewersField(t *testing.T) {
+	h := secretHolding(t, theCardsPage, decisionNeed("d1"), decisionNeed("d2"), otherWorker("a7"))
+	d := h.f.extra["d2"]
+	d.Secret = nil
+	h.f.extra["d2"] = d
+	h.click("Value of deploy-key")
+	posted := postLater(h.app)
+	h.tt.Type(madeUpSecret)
+	h.press(ui.KeyEnter)
+	saved := waitPost(t, posted)
+	h.app.Post = nil
+	h.app.OpenRef("d2")
+	h.wait()
+	h.click("Note")
+	h.tt.Type("keep")
+	h.wait()
+	if h.app.AnswerNote != "keep" {
+		t.Fatalf("the note is %q", h.app.AnswerNote)
+	}
+	saved()
+	h.wait()
+	h.tt.Type(" going")
+	h.wait()
+	if h.app.AnswerNote != "keep going" {
+		t.Errorf("the answer took the keys from the field being written: %q", h.app.AnswerNote)
+	}
+}
+
+func TestASavedCardLeavesTheKeysInTheMessageBoxDuringTheHold(t *testing.T) {
+	h := secretHolding(t, theCardsPage, decisionNeed("d1"), decisionNeed("d2"), otherWorker("a7"))
+	h.app.Clock = h.clock
+	h.app.StartRefresh()
+	h.click("Value of deploy-key")
+	posted := postLater(h.app)
+	h.tt.Type(madeUpSecret)
+	h.press(ui.KeyEnter)
+	saved := waitPost(t, posted)
+	h.app.Post = nil
+	st := h.f.status[fleetID]
+	st.Needs.Items, st.Needs.Waiting = []desktop.Need{decisionNeed("d2"), otherWorker("a7")}, 2
+	h.f.status[fleetID] = st
+	saved()
+	h.tt.Frame()
+	h.app.Post = func(func()) {}
+	h.click("Message the supervisor")
+	h.tt.Type("keep")
+	h.tt.Frame()
+	h.clock.Advance(2 * time.Second)
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.tt.Focused("Message the supervisor") {
+		t.Fatal("the message box lost the keys")
+	}
+	if h.tt.Focused("Value of deploy-key") {
+		t.Fatal("the next secret field took the keys from the message box")
+	}
+	h.tt.Type("going")
+	h.tt.Frame()
+	if h.app.Draft != "keepgoing" {
+		t.Fatalf("the message box has %q, want %q", h.app.Draft, "keepgoing")
+	}
+	h.press(ui.KeyEnter)
+	h.tt.Frame()
+	if got := cardValues(h.f); len(got) != 1 || got[0] != "d1 "+madeUpSecret {
+		t.Errorf("Enter sent a card value: %q", got)
+	}
+}
+
+func TestASavedCardLeavesTheKeysInTheDocumentFindField(t *testing.T) {
+	for _, tc := range []struct {
+		name, label, first, second, want string
+	}{
+		{"find", "Find in file", "line", " 2", "line 2"},
+		{"line", "Go to line", "1", "2", "12"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := secretHolding(t, theCardsPage, decisionNeed("d1"), otherWorker("a7"))
+			h.f = withDocs(t, h.f)
+			h.app.Clock = h.clock
+			h.click("Value of deploy-key")
+			posted := postLater(h.app)
+			h.tt.Type(madeUpSecret)
+			h.press(ui.KeyEnter)
+			saved := waitPost(t, posted)
+			h.app.Post = nil
+			h.app.OpenDoc("reports/t1/notes.txt")
+			h.wait()
+			h.click(tc.label)
+			h.tt.Type(tc.first)
+			h.tt.Frame()
+			if !h.tt.Focused(tc.label) {
+				t.Fatalf("%s has no focus after the click", tc.label)
+			}
+			saved()
+			h.tt.Frame()
+			h.tt.Type(tc.second)
+			h.tt.Frame()
+			if !h.tt.Focused(tc.label) {
+				t.Fatalf("the save took the keys from %s", tc.label)
+			}
+			if !h.tt.HasText(tc.want) {
+				t.Fatalf("%s received %q, want %q in %q", tc.label, tc.first+tc.second, tc.want, h.tt.Texts())
+			}
+		})
+	}
+}
+
 func TestTheSecretsPageDrawsNoDirectionCharacter(t *testing.T) {
 	f := secretsFixture(t)
 	const reason = "Log in \u202enow\u202c to retry"

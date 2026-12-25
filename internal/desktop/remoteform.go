@@ -151,9 +151,11 @@ func (a *App) remoteFields(c *ui.Context, k kit.Colors, p palette) {
 			FontSize(kit.Meta.Size).TextColor(k.Muted)
 	default:
 		kit.FieldLabel(c, k, "Link")
-		submit := ui.TextInput(c, &a.rf.link).Placeholder("handboard://c#v=1&…").Label("Pairing link").Submitted()
+		link := ui.TextInput(c, &a.rf.link).Placeholder("handboard://c#v=1&…").Label("Pairing link")
+		a.trackField(link)
+		submit := link.Submitted()
 		kit.FieldLabel(c, k, "Name")
-		ui.TextInput(c, &a.rf.name).Placeholder(defaultDeviceName).Label("Device name")
+		a.trackField(ui.TextInput(c, &a.rf.name).Placeholder(defaultDeviceName).Label("Device name"))
 		a.rf.name = clipRunes(a.rf.name, 40)
 		if submit {
 			a.checkRemoteLink()

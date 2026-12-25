@@ -214,7 +214,7 @@ func (a *App) commandSheet(c *ui.Context, k kit.Colors, p palette) {
 		keyCommand.on(panel, func() { st.open = false })
 		panel.Children(func() {
 			ui.Column(c).Grow(1).Padding(kit.Space12).Gap(kit.Space8).Children(func() {
-				ui.TextInput(c, &st.text).Bind(&st.box).Placeholder(commandHint).Label("Go to a ref, a title or a document").
+				in := ui.TextInput(c, &st.text).Bind(&st.box).Placeholder(commandHint).Label("Go to a ref, a title or a document").
 					FontSize(kit.Body.Size).FillWidth().
 					OnTextKey(func(key ui.TextKey) bool {
 						switch {
@@ -237,6 +237,7 @@ func (a *App) commandSheet(c *ui.Context, k kit.Colors, p palette) {
 					st.focus = false
 					st.box.Focus(c)
 				}
+				a.trackField(in)
 				reveal := st.reveal
 				st.reveal = false
 				if st.text == "" {

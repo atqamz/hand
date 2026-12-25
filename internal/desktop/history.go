@@ -491,8 +491,10 @@ func (a *App) historySearchBar(c *ui.Context, k kit.Colors, p palette) {
 	ui.Column(c).Gap(kit.Space8).Padding(kit.Space12).Radius(kit.RadiusLG).
 		Background(k.Panel).Border(1, p.line).Children(func() {
 		ui.Row(c).Gap(kit.Space8).Children(func() {
-			submitted := ui.SearchField(c, &a.hq).Grow(1).Height(kit.Control).
-				Label("Search the conversation").Placeholder("Search the conversation").Submitted()
+			field := ui.SearchField(c, &a.hq).Grow(1).Height(kit.Control).
+				Label("Search the conversation").Placeholder("Search the conversation")
+			a.trackField(field)
+			submitted := field.Submitted()
 			if kit.PrimaryButton(c, k, "history:search", "Search", 96, a.hi.searching) || submitted {
 				a.SearchHistory()
 			}

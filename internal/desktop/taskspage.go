@@ -305,8 +305,10 @@ func (a *App) taskFilters(c *ui.Context, k kit.Colors, p palette) {
 	ui.Column(c).Gap(kit.Space8).Padding(kit.Space12).Radius(kit.RadiusLG).
 		Background(k.Panel).Border(1, p.line).Children(func() {
 		ui.Row(c).Gap(kit.Space8).Children(func() {
-			submitted := ui.SearchField(c, &a.SearchQ).Grow(1).Height(kit.Control).
-				Label("Search tasks").Placeholder("Title, goal or ref").Submitted()
+			field := ui.SearchField(c, &a.SearchQ).Grow(1).Height(kit.Control).
+				Label("Search tasks").Placeholder("Title, goal or ref")
+			a.trackField(field)
+			submitted := field.Submitted()
 			if kit.PrimaryButton(c, k, "tasks:search", "Search", 96, a.SearchBusy) || submitted {
 				a.SearchNow()
 			}

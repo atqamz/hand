@@ -375,6 +375,23 @@ func TestARefusedSecretEmptiesItsField(t *testing.T) {
 	}
 }
 
+func TestARefusedCardSaveAfterAFleetChangeNamesTheFleet(t *testing.T) {
+	f := secretsFixture(t)
+	f.sec.cardErr = madeUpRefusal
+	app, tt := secretCardPage(t, f)
+	step(t, tt, "Value of deploy-key")
+	posted := postLater(app)
+	typeIn(tt, madeUpSecret)
+	press(tt, ui.KeyEnter)
+	refused := waitPost(t, posted)
+	app.Post = nil
+	app.SelectFleet(secondID)
+	tt.Frame()
+	refused()
+	tt.Frame()
+	mustText(t, tt, "Secret deploy-key was not changed in golden", "made up refusal")
+}
+
 func TestSecretsPageChangesPermissionAndRemovesAfterAsking(t *testing.T) {
 	f := secretsFixture(t)
 	_, tt := secretsPage(t, f)

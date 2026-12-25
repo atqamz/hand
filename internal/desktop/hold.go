@@ -184,6 +184,7 @@ func (a *App) watchTyping(c *ui.Context) {
 func (a *App) pointerDown(ev ui.InputEvent) bool {
 	if ev.Kind == ui.InputPointerDown {
 		a.hold.typing = false
+		a.sec.focusNext = false
 	}
 	return false
 }

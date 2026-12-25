@@ -270,6 +270,9 @@ func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
 		if len(items) > 0 {
 			a.railOpen = a.openNeed(items)
 		}
+		if a.sec.focusNext && !a.Loading && !strings.HasPrefix(a.railOpen, "decision:") {
+			a.sec.focusNext = false
+		}
 		a.aim(items, a.railOpen)
 		_, h := c.Size()
 		full = h >= railMinHeight
@@ -1826,7 +1829,10 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 			a.secretCard(c, k, p, d)
 			return
 		}
+		a.sec.focusNext = false
 		ui.Text(c, "Paired host · give the value in the Hand window there").FontSize(kit.Meta.Size).TextColor(p.wait)
+	} else if a.sec.focusNext {
+		a.sec.focusNext = false
 	}
 	multi := d.Decision.Multi
 	selected := []string(nil)
@@ -1874,6 +1880,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	a.hold.noted = a.hold.noted || note.Focused()
 	if note.FocusWithin() {
 		a.typingIn = typingNote
+		a.sec.focusNext = false
 	}
 	if a.focusNote {
 		note.Focus()
