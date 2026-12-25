@@ -697,7 +697,7 @@ func (w *watcher) autoresume(ctx context.Context, c luvus.Client, caps luvus.Cap
 	if !p.Supervisor.Autoresume {
 		return
 	}
-	sup, err := w.r.resumeSupervisor(ctx, w.st, c, true)
+	sup, err := w.r.resumeSupervisor(ctx, w.st, c, true, false)
 	w.flushWarns()
 	switch {
 	case err != nil:
@@ -999,7 +999,11 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 			if end, ended, err = w.st.EndedLimit(ctx, a.Harness, a.Account); err != nil {
 				return err
 			}
-			ok = stands || !ended || w.r.refusedOneModel(ctx, a.Harness, w.attemptTurn(ctx, a).session(), line, end)
+			if ok = stands || !ended; !ok {
+				session := w.attemptTurn(ctx, a).session()
+				w.r.proofReader().Prefer(session, harness.AccountFolder(w.r.env.Getenv, a.Harness, a.Account))
+				ok = w.r.refusedOneModel(ctx, a.Harness, session, line, end)
+			}
 		}
 		if ok {
 			seen, err := w.st.LastLimit(ctx, a.ID)

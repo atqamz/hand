@@ -175,6 +175,7 @@ type APIGauge struct {
 type APISupervisor struct {
 	Ref        string   `json:"ref"`
 	Harness    string   `json:"harness"`
+	Account    string   `json:"account,omitempty"`
 	Model      string   `json:"model,omitempty"`
 	Effort     string   `json:"effort,omitempty"`
 	Status     string   `json:"status"`
@@ -357,6 +358,7 @@ type APIAttempt struct {
 	Ref       string `json:"ref"`
 	Task      string `json:"task"`
 	Harness   string `json:"harness"`
+	Account   string `json:"account,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Effort    string `json:"effort,omitempty"`
 	Status    string `json:"status"`
@@ -831,6 +833,7 @@ type apiStartBody struct {
 	Harness string `json:"harness"`
 	Model   string `json:"model"`
 	Effort  string `json:"effort"`
+	Account string `json:"account"`
 }
 
 type apiSwitchBody struct {
@@ -1222,7 +1225,7 @@ func (b *Board) apiStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in apiStartBody
-	if !b.apiObject(w, r, &in, "send one JSON object with harness, model and effort") {
+	if !b.apiObject(w, r, &in, "send one JSON object with harness, model, effort and account") {
 		return
 	}
 	h, m, e := strings.TrimSpace(in.Harness), strings.TrimSpace(in.Model), strings.TrimSpace(in.Effort)
@@ -1267,6 +1270,9 @@ func (b *Board) apiStart(w http.ResponseWriter, r *http.Request) {
 		if e != "" {
 			args = append(args, "--effort", e)
 		}
+	}
+	if account := strings.TrimSpace(in.Account); account != "" {
+		args = append(args, "--account", account)
 	}
 	f, err := b.st.Fleet(ctx)
 	if err != nil {
@@ -2570,6 +2576,7 @@ func apiSupervisor(v supervisorView, pressed int64) *APISupervisor {
 	out := &APISupervisor{
 		Ref:       v.Ref,
 		Harness:   v.Sup.Harness,
+		Account:   namedAccount(v.Sup.Account),
 		Model:     v.Sup.Model,
 		Effort:    v.Sup.Effort,
 		Status:    v.Sup.Status,
@@ -2866,11 +2873,19 @@ func apiTask(t state.Task) APITask {
 	}
 }
 
+func namedAccount(account string) string {
+	if account == state.DefaultAccount {
+		return ""
+	}
+	return account
+}
+
 func apiAttempt(a state.Attempt) APIAttempt {
 	out := APIAttempt{
 		Ref:       state.AttemptRef(a.ID),
 		Task:      state.TaskRef(a.TaskID),
 		Harness:   a.Harness,
+		Account:   namedAccount(a.Account),
 		Model:     a.Model,
 		Effort:    a.Effort,
 		Status:    a.Status,

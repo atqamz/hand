@@ -312,7 +312,7 @@ func countGlobs(t *testing.T) *int {
 	t.Helper()
 	n := 0
 	orig := globFiles
-	globFiles = func(p string) ([]string, error) { n++; return orig(p) }
+	globFiles = func(root, pattern string) ([]string, error) { n++; return orig(root, pattern) }
 	t.Cleanup(func() { globFiles = orig })
 	return &n
 }

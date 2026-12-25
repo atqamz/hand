@@ -24,7 +24,7 @@ const (
 	accountUnknown   = "unknown"
 )
 
-const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\nLists the accounts of accounts.json and whether each one is signed in. `hand account default` shows or sets the account that workers start on; `hand attempt start --account NAME` picks one for a single start.\n"
+const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\nLists the accounts of accounts.json and whether each one is signed in. `hand account default` shows or sets the account that workers and a new supervisor start on; `--account NAME` of `hand attempt start` or `hand supervisor start` picks one for a single start.\n"
 
 func init() {
 	commands["account"] = cmdAccount
@@ -75,7 +75,11 @@ func cmdAccount(r *runner, args []string) error {
 	for _, kv := range r.programEnviron() {
 		name, value, _ := strings.Cut(kv, "=")
 		if a, named := harness.NamedAccount(r.env.Getenv, name, value); named {
-			help = append(help, name+" here names "+a.Harness+" ("+a.Name+"), so `default` means ~/."+a.Harness)
+			means := "~/." + a.Harness
+			if r.env.Getenv(name) != "" {
+				means = "the folder that your shell had set"
+			}
+			help = append(help, name+" here names "+a.Harness+" ("+a.Name+"), so `default` means "+means)
 		}
 	}
 	d.Help(help...)
@@ -107,7 +111,7 @@ func (r *runner) accountState(ctx context.Context, a harness.Account) accountSta
 	case errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir():
 		return accountState{state: accountNoFolder}
 	case err != nil:
-		return accountState{accountUnknown, err.Error()}
+		return accountState{accountUnknown, errors.Unwrap(err).Error()}
 	}
 	bin, err := harness.Find(a.Harness, harness.EnvOf(r.env.Getenv))
 	if err != nil {

@@ -656,6 +656,7 @@ func TestRolloverKeepsTheSupervisorWhenTheAccountsFileBecomesFaulty(t *testing.T
 	startWatch(t, fx.attemptFixture, "--every", "30ms")
 	fx.idle(t)
 	fx.alertedOnce(t, "it wrote its handoff note", "accounts.json", "nothing was stopped")
+	lacks(t, "alert", strings.Join(rolloverAlerts(fx.notify), "\n"), file)
 	if sups := fx.supervisors(t); len(sups) != 1 || !sups[0].Live() || sups[0].Session != old {
 		t.Fatalf("supervisors = %+v", sups)
 	}

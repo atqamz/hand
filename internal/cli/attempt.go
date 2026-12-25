@@ -268,7 +268,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 				return err
 			}
 		}
-		chosen, err := r.chooseAccount(ctx, st, project.Name, spec.Harness, *account, prev, *anyway)
+		chosen, err := r.chooseAccount(ctx, st, "attempt start", project.Name, spec.Harness, *account, prev, *anyway)
 		if err != nil {
 			return err
 		}
@@ -1410,6 +1410,9 @@ func cmdAttemptShow(r *runner, args []string) error {
 			return err
 		} else if note != "" {
 			d.Field("model_note", note)
+		}
+		if account := r.rowAccount(a.Harness, a.Account, ""); account != "" {
+			d.Field("account", account)
 		}
 		d.Field("status", a.Status)
 		if unknown != "" && liveHere(a) {

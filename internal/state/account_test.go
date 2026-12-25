@@ -33,6 +33,19 @@ func TestAHomeBeforeAccountsKeepsItsLimitsAttemptsAndSupervisor(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
+	old, err := OpenRead(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := old.Attempt(ctx, 1); err != nil || a.Account != "" || a.Worktree != "/w" {
+		t.Fatalf("attempt read before the migration = %+v, %v", a, err)
+	}
+	if sup, ok, err := old.LiveSupervisor(ctx); err != nil || !ok || sup.Account != "" || sup.Effort != "low" {
+		t.Fatalf("supervisor read before the migration = %+v, %v, %v", sup, ok, err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
 	s, err := Open(path, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)

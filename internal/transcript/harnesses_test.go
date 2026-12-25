@@ -582,6 +582,37 @@ func TestOmpTranscriptReadsAnAgentFolderWithGlobCharacters(t *testing.T) {
 	}
 }
 
+func TestClaudeAndCodexTranscriptsReadAFolderWithGlobCharacters(t *testing.T) {
+	parent := t.TempDir()
+	home := filepath.Join(parent, "[ab]")
+	sibling := filepath.Join(parent, "a")
+	for _, dir := range []string{home, sibling} {
+		text := "literal"
+		if dir == sibling {
+			text = "sibling"
+		}
+		claudeDir := filepath.Join(dir, "projects", "-fleets-demo")
+		if err := os.MkdirAll(claudeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		line := `{"type":"user","timestamp":"2026-09-28T01:00:01Z","message":{"role":"user","content":` + strconv.Quote(text) + `}}` + "\n"
+		if err := os.WriteFile(filepath.Join(claudeDir, "claude-1.jsonl"), []byte(line), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rollout(t, dir, "rollout-2026-09-28T01-00-00-codex-1.jsonl", meta("codex-1")+userLine(text))
+	}
+	r := &Reader{Paths: Paths{Claude: home, Codex: home}}
+	for harness, id := range map[string]string{"claude": "claude-1", "codex": "codex-1"} {
+		got, err := r.Read(context.Background(), harness, id, "/fleets/demo")
+		if err != nil {
+			t.Fatalf("%s: %v", harness, err)
+		}
+		if want := []string{"operator: literal"}; !slices.Equal(texts(got), want) {
+			t.Fatalf("%s entries = %q, want %q", harness, texts(got), want)
+		}
+	}
+}
+
 func TestOmpReadsASessionThatAppearsLateAndToleratesATruncatedLine(t *testing.T) {
 	home := t.TempDir()
 	r := &Reader{Paths: Paths{Omp: home}}

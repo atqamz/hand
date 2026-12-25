@@ -41,6 +41,7 @@ func (w *watcher) storeReplies(ctx context.Context, sup state.Supervisor, ended 
 	if w.replies == nil {
 		w.replies = &transcript.Reader{Paths: w.r.transcriptPaths()}
 	}
+	w.r.preferAccount(w.replies, sup)
 	read := w.replies.Read
 	if ended {
 		read = w.replies.ReadEnded

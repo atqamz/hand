@@ -727,6 +727,9 @@ func (b *Board) conversation(ctx context.Context, sup state.Supervisor, ok, ende
 		}
 		dir = harness.OmpAgent(getenv, b.o.Home)
 	}
+	if getenv := b.o.Harness.Getenv; getenv != nil {
+		b.o.Transcript.Prefer(sup.Session, harness.AccountFolder(getenv, sup.Harness, sup.Account))
+	}
 	read := b.o.Transcript.Read
 	if ended {
 		read = b.o.Transcript.ReadEnded
