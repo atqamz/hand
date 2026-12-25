@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -146,7 +147,7 @@ func (r *runner) keptAccount(ctx context.Context, verb, harnessName, name, sessi
 func accountHolds(ctx context.Context, a harness.Account, session, dir string) bool {
 	rd := &transcript.Reader{Paths: transcript.Paths{Claude: a.Folder, Codex: a.Folder}}
 	_, err := rd.Read(ctx, a.Harness, session, dir)
-	return !errors.Is(err, transcript.ErrNoSession)
+	return !errors.Is(err, transcript.ErrNoSession) && !errors.Is(err, filepath.ErrBadPattern)
 }
 
 func (r *runner) rowAccount(harnessName, account, source string) string {

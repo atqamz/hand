@@ -113,6 +113,12 @@ func TestASupervisorIsNeverMovedToAnotherAccount(t *testing.T) {
 	holdSession(t, work, session)
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": t.TempDir(), "personal": personal}})
 	refused("the name points elsewhere", 3, "holds no session "+session)
+	broken := filepath.Join(t.TempDir(), "[work")
+	if err := os.Mkdir(broken, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": broken, "personal": personal}})
+	refused("the folder cannot be searched", 3, "holds no session "+session)
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"personal": personal}})
 	refused("the account is gone", 2, "account work", `no claude account "work"`)
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": filepath.Join(work, "gone")}})
@@ -271,6 +277,7 @@ func TestAutoresumeNamesNoFolderOfAnAccount(t *testing.T) {
 			}
 			has(t, "log", log, "autoresume: ", "`hand account`")
 			has(t, "resume", takenOver, "`hand account`")
+			has(t, "alert", alerts[0].Text, "claude (work) with `hand account`")
 			for _, text := range []string{log, takenOver, alerts[0].Text} {
 				lacks(t, name, text, work, filepath.Join(h.vars["SECONDHAND_HOME"], "accounts.json"))
 			}
