@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"errors"
+	"image"
 	"slices"
 	"strings"
 	"testing"
@@ -116,7 +117,7 @@ func TestEverySurfaceShowsTheSupervisorsOneStateWord(t *testing.T) {
 					}
 				}
 				want := []string{c.word, c.word}
-				if c.sup == nil {
+				if c.sup == nil || c.word == "working" {
 					want = want[:1]
 				}
 				if !slices.Equal(got, want) {
@@ -137,9 +138,9 @@ func TestEverySurfaceShowsTheSupervisorsOneStateWord(t *testing.T) {
 						t.Errorf("dark=%v: the word %q is shown %d times, want once on the ticket and once on the open card", dark, badge, n)
 					}
 				}
-				working := countExact(tt, "s1 working")
-				if (c.word == "working") != (working == 1) || working > 1 {
-					t.Errorf("dark=%v: the working line is shown %d times in state %q", dark, working, c.word)
+				working := slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasSuffix(s, "since the turn began") })
+				if (c.word == "working") != working {
+					t.Errorf("dark=%v: the working line is shown %v in state %q", dark, working, c.word)
 				}
 			}
 		})
@@ -185,8 +186,8 @@ func TestAWorkersLimitKeepsItsOwnWord(t *testing.T) {
 	if n := countExact(tt, "limited"); n != 0 {
 		t.Errorf("the worker's limit puts limited on the supervisor %d times", n)
 	}
-	if n := countExact(tt, "working"); n != 2 {
-		t.Errorf("the supervisor's own word is shown %d times, want the masthead and the head", n)
+	if n := countExact(tt, "working"); n != 1 {
+		t.Errorf("the supervisor's own word is shown %d times, want only the masthead", n)
 	}
 }
 
@@ -201,6 +202,10 @@ func TestTheHeadWordIsDrawnInItsStateColour(t *testing.T) {
 			want := map[string]ui.Color{"fail": k.Fail, "wait": k.Wait, "pass": k.Pass, "accent": k.Accent}[tone]
 			tt := sized(t, newApp(t, c.fixture(t)), windowWidth, windowHeight, dark)
 			head := bandRect(t, tt, "Supervisor")
+			if c.name == "working" || c.name == "decision open" {
+				r := bandRect(t, tt, "working")
+				head = image.Rect(r.Min.X-28, r.Min.Y-8, r.Max.X+8, r.Max.Y+8)
+			}
 			if n := countNear(tt.Image(), head, want, 12); n < 20 {
 				t.Errorf("%s dark=%v: %d pixels of the %s colour in the pane head, want the word in it", c.name, dark, n, tone)
 			}

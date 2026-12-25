@@ -50,7 +50,9 @@
             "status": "failed",
             "ended_at": "2026-11-01T04:40:00Z"
           },
-          "reason": "launch did not finish: the worktree already exists at a path that is not ours"
+          "reason": "launch did not finish: the worktree already exists at a path that is not ours",
+          "next": "No worker runs for t2. s1 has not been told yet.",
+          "created_at": "2026-11-01T04:40:00Z"
         },
         {
           "kind": "decision",

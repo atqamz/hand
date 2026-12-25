@@ -158,6 +158,7 @@ type Need struct {
 	Attempt     string       `json:"attempt,omitempty"`
 	AttemptMeta *NeedAttempt `json:"attempt_meta,omitempty"`
 	Reason      string       `json:"reason,omitempty"`
+	Next        string       `json:"next,omitempty"`
 	Headline    string       `json:"headline,omitempty"`
 	Status      string       `json:"status,omitempty"`
 	CreatedAt   string       `json:"created_at,omitempty"`

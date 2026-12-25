@@ -45,6 +45,7 @@ type waiting struct {
 	Cut              bool
 	Prompt           prompt
 	Refused          bool
+	Next             string
 }
 
 type prompt struct {

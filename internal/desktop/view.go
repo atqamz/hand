@@ -185,9 +185,24 @@ func (a *App) setNarrow(narrow bool) {
 	}
 }
 
+func (a *App) chatOnScreen() bool {
+	if !a.boardShown() {
+		return false
+	}
+	if a.narrow {
+		return a.Screen == BoardScreen && a.tab() == tabChat
+	}
+	return !a.collapsedSupervisor() && (a.Screen == BoardScreen || a.viewerOpen())
+}
+
 func (a *App) toasts(c *ui.Context, k kit.Colors, p palette) {
+	bottom := float32(kit.Space16)
+	if a.chatOnScreen() {
+		h := max(a.composerH, 58)
+		bottom += h + kit.Space8
+	}
 	ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.Padding(kit.Space16).Gap(kit.Space8).AlignItems(ui.End)
+		viewport.Padding(kit.Space16, kit.Space16, bottom, kit.Space16).Gap(kit.Space8).AlignItems(ui.End)
 		for _, t := range toasts {
 			parts := ui.ToastBase(c, t)
 			border := p.line

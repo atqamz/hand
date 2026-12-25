@@ -125,10 +125,13 @@ func TestTheBoardShowsTheRailAndEverySectionShowsTheStrip(t *testing.T) {
 			if !hasTextNode(tt, "Waiting") {
 				t.Errorf("screen %v: no strip in %q", s, tt.Texts())
 			}
-			for _, ref := range []string{"a2", "d1", "r1", "r2"} {
+			for _, ref := range []string{"a2", "d1", "r1"} {
 				if !hasTextNode(tt, ref) {
 					t.Errorf("screen %v: no chip for %s", s, ref)
 				}
+			}
+			if !tt.HasText("+1 more") {
+				t.Errorf("screen %v: the hidden chip has no count in %q", s, tt.Texts())
 			}
 			mustNotText(t, tt, "Enter")
 		}
@@ -157,6 +160,47 @@ func TestAStripChipOpensItsNeedOnTheBoard(t *testing.T) {
 	}
 	mustText(t, tt, "Send answer")
 	mustNotText(t, tt, "View a2")
+}
+
+func TestTheWaitingStripNamesTheFirstNeedsWithTheirAge(t *testing.T) {
+	first := reportAged("r1", 29*time.Minute)
+	first.Title = "Export the invoices as CSV"
+	second := decisionNeed("d1")
+	second.Title = "Keep the old cookie name?"
+	second.CreatedAt = sceneNow.Add(-40 * time.Minute).Format(time.RFC3339)
+	third := reportAged("r3", time.Hour)
+	third.Title = "Third title stays out"
+	f := withItems(t, first, second, third)
+	app := newApp(t, f)
+	tt := sized(t, app, windowWidth, windowHeight, false)
+	app.Show(desktop.TasksScreen)
+	tt.Frame()
+	mustText(t, tt, "Export the invoices as CSV", "Keep the old cookie name?", "29m", "40m")
+	mustNotText(t, tt, "Third title stays out")
+	ref, _ := tt.Find("r1")
+	title, _ := tt.Find("Export the invoices as CSV")
+	age, _ := tt.Find("29m")
+	if !(ref.X < title.X && title.X < age.X) {
+		t.Fatalf("strip chip order is r1 %v, title %v, age %v", ref, title, age)
+	}
+}
+
+func TestTicketsAlignAtTheirTop(t *testing.T) {
+	first := reportAged("r1", time.Hour)
+	first.Task = ""
+	first.Title = "A long title that wraps over two lines in the ticket so the content is taller than its neighbour"
+	second := reportAged("r2", 2*time.Hour)
+	f := withItems(t, first, second)
+	tt := sized(t, newApp(t, f), 1440, 900, false)
+	tt.Frame()
+	a, okA := tt.Find("r1")
+	b, okB := tt.Find("r2")
+	if !okA || !okB {
+		t.Fatalf("tickets missing: r1 %v r2 %v in %q", okA, okB, tt.Texts())
+	}
+	if d := a.Y - b.Y; d < -1 || d > 1 {
+		t.Fatalf("ticket headers sit at y %.0f and %.0f, want them aligned at the top", a.Y, b.Y)
+	}
 }
 
 func TestAStripThatCannotHoldEveryChipCountsTheRest(t *testing.T) {

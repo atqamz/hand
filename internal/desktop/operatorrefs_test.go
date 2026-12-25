@@ -216,7 +216,7 @@ func TestALongHandLineStaysOneLineAndKeepsItsClock(t *testing.T) {
 	if cut.H != short.H || math.Abs(float64(cut.Y-short.Y)) > float64(2*short.H) {
 		t.Fatalf("the long line is not one line: short %v, long %v", short, cut)
 	}
-	if r, ok := tt.Find("Oct 31, 12:04"); !ok || r.X+r.W > 1100 || r.Y > cut.Y+cut.H || r.Y+r.H < cut.Y {
+	if r, ok := tt.Find("Oct 31 12:04"); !ok || r.X+r.W > 1100 || r.Y > cut.Y+cut.H || r.Y+r.H < cut.Y {
 		t.Fatalf("the clock of the long line is at %v", r)
 	}
 	if _, ok := tt.Find("t79"); ok {

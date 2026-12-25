@@ -110,6 +110,7 @@ type App struct {
 	prefsGen    int
 	paneW       float32
 	chatH       float32
+	composerH   float32
 	StopArmed   bool
 	TimelineErr string
 	OlderErr    string

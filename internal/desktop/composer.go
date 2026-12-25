@@ -88,6 +88,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 	if box.FocusWithin() {
 		box.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
 	}
+	a.composerH = box.Bounds().H
 }
 
 func composerLines(viewport float32) int {
