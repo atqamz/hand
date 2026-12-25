@@ -53,6 +53,7 @@ fun inlineParts(text: String, shots: List<Shot>): List<Part> {
 }
 
 const val MAX_PIXELS = 2_000_000
+const val MAX_PAGE_PIXELS = 12_000_000
 const val MAX_SOURCE_PIXELS = 100_000_000L
 private const val CACHE_BYTES = 16 * 1024 * 1024
 private const val CONCURRENT_FETCHES = 2
@@ -72,12 +73,14 @@ private fun bounds(bytes: ByteArray) =
 fun tooManyPixels(bytes: ByteArray): Boolean =
   bounds(bytes).let { it.outWidth.toLong() * it.outHeight > MAX_SOURCE_PIXELS }
 
-fun decodeBounded(bytes: ByteArray): Bitmap? {
+fun decodePage(bytes: ByteArray): Bitmap? = decodeBounded(bytes, MAX_PAGE_PIXELS)
+
+fun decodeBounded(bytes: ByteArray, maxPixels: Int = MAX_PIXELS): Bitmap? {
   val bounds = bounds(bytes)
   val width = bounds.outWidth
   val height = bounds.outHeight
   if (width <= 0 || height <= 0 || width.toLong() * height > MAX_SOURCE_PIXELS) return null
-  val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(width, height) }
+  val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(width, height, maxPixels) }
   return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
 

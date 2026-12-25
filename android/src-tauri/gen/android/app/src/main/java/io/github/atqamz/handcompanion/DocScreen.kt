@@ -6,6 +6,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -14,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -21,14 +28,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -83,6 +97,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -349,10 +364,173 @@ private fun DocText(state: DocState, onMore: () -> Unit, onEarlier: () -> Unit) 
   }
 }
 
+internal const val ZOOM_MAX = 5f
+internal const val ZOOM_TAP = 2.5f
+
+internal data class ZoomView(val scale: Float = 1f, val x: Float = 0f, val y: Float = 0f) {
+  val zoomed: Boolean get() = scale > 1.001f
+}
+
+internal fun clampZoom(view: ZoomView, width: Int, height: Int): ZoomView {
+  val scale = view.scale.coerceIn(1f, ZOOM_MAX)
+  if (scale <= 1f) return ZoomView()
+  if (width <= 0 || height <= 0) return ZoomView(scale, 0f, 0f)
+  val maxX = (scale - 1f) * width / 2f
+  val maxY = (scale - 1f) * height / 2f
+  return ZoomView(scale, view.x.coerceIn(-maxX, maxX), view.y.coerceIn(-maxY, maxY))
+}
+
+internal fun doubleTapZoom(view: ZoomView, point: Offset, width: Int, height: Int): ZoomView {
+  if (view.zoomed) return ZoomView()
+  val scale = ZOOM_TAP.coerceAtMost(ZOOM_MAX)
+  val cx = width / 2f
+  val cy = height / 2f
+  return clampZoom(
+    ZoomView(scale, (point.x - cx) * (1f - scale), (point.y - cy) * (1f - scale)),
+    width,
+    height
+  )
+}
+
+internal fun pinchZoom(
+  view: ZoomView,
+  zoom: Float,
+  pan: Offset,
+  centroid: Offset,
+  width: Int,
+  height: Int
+): ZoomView {
+  val old = view.scale.coerceAtLeast(1f)
+  val scale = (old * zoom).coerceIn(1f, ZOOM_MAX)
+  val actual = scale / old
+  val cx = width / 2f
+  val cy = height / 2f
+  val dx = centroid.x - cx
+  val dy = centroid.y - cy
+  return clampZoom(
+    ZoomView(
+      scale,
+      view.x * actual + pan.x + dx * (1f - actual),
+      view.y * actual + pan.y + dy * (1f - actual)
+    ),
+    width,
+    height
+  )
+}
+
+internal fun panZoom(view: ZoomView, pan: Offset, width: Int, height: Int): ZoomView =
+  clampZoom(view.copy(x = view.x + pan.x, y = view.y + pan.y), width, height)
+
+class ZoomMemory {
+  private val saved = mutableStateMapOf<String, ZoomView>()
+
+  internal fun get(key: String): ZoomView = saved[key] ?: ZoomView()
+
+  internal fun set(key: String, view: ZoomView) {
+    if (view.zoomed) saved[key] = view else saved.remove(key)
+  }
+
+  internal fun reset(key: String) {
+    saved.remove(key)
+  }
+}
+
 @Composable
-private fun DocImage(state: DocState) {
+private fun Zoomable(
+  key: String,
+  memory: ZoomMemory,
+  modifier: Modifier = Modifier,
+  inner: Modifier = Modifier,
+  content: @Composable () -> Unit
+) {
+  val hand = LocalHand.current
+  val view = memory.get(key)
+  var size by remember { mutableStateOf(IntSize.Zero) }
+  val gestures =
+    Modifier
+      .onSizeChanged { next ->
+        size = next
+        val old = memory.get(key)
+        val fitted = clampZoom(old, next.width, next.height)
+        if (fitted != old) memory.set(key, fitted)
+      }
+      .clipToBounds()
+      .pointerInput(key) {
+        awaitEachGesture {
+          awaitFirstDown(requireUnconsumed = false)
+          var dragged = false
+          var downAt: Offset? = null
+          do {
+            val event = awaitPointerEvent()
+            val pressed = event.changes.filter { it.pressed }
+            if (pressed.size >= 2) {
+              val zoom = event.calculateZoom()
+              val pan = event.calculatePan()
+              val centroid = event.calculateCentroid(useCurrent = false)
+              if (zoom != 1f || pan != Offset.Zero) {
+                memory.set(key, pinchZoom(memory.get(key), zoom, pan, centroid, size.width, size.height))
+                event.changes.forEach { if (it.pressed) it.consume() }
+              }
+              dragged = true
+            } else if (pressed.size == 1 && memory.get(key).zoomed) {
+              val at = pressed.single().position
+              val start = downAt ?: at.also { downAt = it }
+              if (dragged || (at - start).getDistance() > viewConfiguration.touchSlop) {
+                dragged = true
+                val pan = event.calculatePan()
+                if (pan != Offset.Zero) {
+                  memory.set(key, panZoom(memory.get(key), pan, size.width, size.height))
+                  event.changes.forEach { if (it.pressed) it.consume() }
+                }
+              }
+            }
+          } while (event.changes.any { it.pressed })
+        }
+      }
+      .pointerInput(key) {
+        detectTapGestures(
+          onDoubleTap = { point ->
+            if (size.width > 0 && size.height > 0) {
+              memory.set(key, doubleTapZoom(memory.get(key), point, size.width, size.height))
+            }
+          }
+        )
+      }
+  Box(modifier) {
+    Box(inner.then(gestures)) {
+      Box(
+        Modifier.graphicsLayer {
+          scaleX = view.scale
+          scaleY = view.scale
+          translationX = view.x
+          translationY = view.y
+          transformOrigin = TransformOrigin(0.5f, 0.5f)
+        }
+      ) {
+        content()
+      }
+    }
+    Box(Modifier.matchParentSize()) {
+      if (view.zoomed) {
+        OutlinedButton(
+          { memory.reset(key) },
+          Modifier.align(Alignment.TopEnd).padding(8.dp).heightIn(min = 48.dp),
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.dp, hand.lineStrong),
+          colors = ButtonDefaults.outlinedButtonColors(containerColor = hand.bg),
+          contentPadding = PaddingValues(horizontal = 14.dp)
+        ) {
+          Text("Reset zoom", color = hand.fg, style = type.bodyMedium)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DocImage(state: DocState, memory: ZoomMemory) {
   val bytes = state.image ?: return
-  val bitmap = remember(bytes) { decodeBounded(bytes) }
+  val bitmap = remember(bytes) { decodePage(bytes) }
   if (bitmap == null) {
     val huge = remember(bytes) { tooManyPixels(bytes) }
     DocMessage(
@@ -360,12 +538,14 @@ private fun DocImage(state: DocState) {
       if (huge) "It has too many pixels to decode. Open it on the host." else "The file may be damaged. Open it on the host."
     ) {}
   } else {
-    Image(
-      bitmap.asImageBitmap(),
-      state.node?.name,
-      Modifier.fillMaxSize().padding(16.dp),
-      contentScale = ContentScale.Fit
-    )
+    Zoomable("image", memory, Modifier.fillMaxSize().padding(16.dp), Modifier.fillMaxSize()) {
+      Image(
+        bitmap.asImageBitmap(),
+        state.node?.name,
+        Modifier.fillMaxSize(),
+        contentScale = ContentScale.Fit
+      )
+    }
   }
 }
 
@@ -494,7 +674,7 @@ private fun PlayControls(audio: Playback, tools: DocTools, wide: Boolean = false
 }
 
 @Composable
-private fun DocPdf(state: DocState, tools: DocTools) {
+private fun DocPdf(state: DocState, tools: DocTools, memory: ZoomMemory) {
   val hand = LocalHand.current
   val density = LocalDensity.current
   LazyColumn(
@@ -513,12 +693,19 @@ private fun DocPdf(state: DocState, tools: DocTools) {
               Meta("Page ${index + 1}")
             }
           } else {
-            Image(
-              shown.asImageBitmap(),
-              "Page ${index + 1} of ${state.pdfPages}",
-              Modifier.widthIn(max = with(density) { shown.width.toDp() }).fillMaxWidth(),
-              contentScale = ContentScale.Fit
-            )
+            Zoomable(
+              "page:$index",
+              memory,
+              Modifier.fillMaxWidth(),
+              Modifier.widthIn(max = with(density) { shown.width.toDp() }).fillMaxWidth()
+            ) {
+              Image(
+                shown.asImageBitmap(),
+                "Page ${index + 1} of ${state.pdfPages}",
+                Modifier.fillMaxWidth(),
+                contentScale = ContentScale.Fit
+              )
+            }
           }
           Meta("Page ${index + 1} of ${state.pdfPages}")
         }
@@ -697,13 +884,16 @@ fun DocScreen(
   onPage: (Int) -> Unit,
   onTarget: (ThreadTarget) -> Unit,
   tools: DocTools = DocTools(),
-  seed: DocTool? = null
+  seed: DocTool? = null,
+  zoomMemory: ZoomMemory? = null
 ) {
   val hand = LocalHand.current
   val node = state.node
   val body = docBody(state)
   val file = node != null && node.kind != "folder"
   val full = body == DocBody.Video && node?.kind == "video" && state.audio?.fullscreen == true
+  val rememberedZooms = remember(fleet, path) { ZoomMemory() }
+  val zooms = zoomMemory ?: rememberedZooms
   val view = LocalView.current
   val window = (view.context as? Activity)?.window
   val orientation = LocalConfiguration.current.orientation
@@ -792,7 +982,7 @@ fun DocScreen(
           DocBody.Folder -> node?.let { DocFolder(it, onPage, onTarget) }
           DocBody.Markdown -> DocMarkdown(state, fleet, onTarget)
           DocBody.Text -> DocText(state, onMore, tools.earlier)
-          DocBody.Image -> DocImage(state)
+          DocBody.Image -> DocImage(state, zooms)
           DocBody.ImageTooLarge ->
             DocMessage(
               "This image is too large to show here.",
@@ -801,7 +991,7 @@ fun DocScreen(
           DocBody.Audio -> DocAudio(state, tools)
           DocBody.Video -> DocVideo(state, tools)
           DocBody.Html -> DocHtml(state, tools)
-          DocBody.Pdf -> DocPdf(state, tools)
+          DocBody.Pdf -> DocPdf(state, tools, zooms)
           DocBody.MediaNotice ->
             DocMessage(state.notice?.title.orEmpty(), state.notice?.detail.orEmpty()) {}
           DocBody.Notice -> node?.let { DocNoViewer(it, tools) }
