@@ -125,7 +125,7 @@ func TestAWorkerRunsInTheFolderOfItsAccount(t *testing.T) {
 	fakebin.Install(t, h.vars["PATH"], "claude", "env", map[string]string{"out": envOut, "version": "2.1.354 (Claude Code)"})
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": work, "personal": personal}})
 	fx.rt.env = append(fx.rt.env, "ANTHROPIC_API_KEY=not-a-key", "CLAUDE_CONFIG_DIR="+other, "ANTHROPIC_CONFIG_DIR=")
-	for _, tc := range []struct{ account, folder, config, key string }{
+	for i, tc := range []struct{ account, folder, config, key string }{
 		{"work", work, filepath.Join(work, "anthropic"), ""},
 		{"personal", personal, filepath.Join(personal, "anthropic"), ""},
 		{"default", other, "", "not-a-key"},
@@ -139,6 +139,7 @@ func TestAWorkerRunsInTheFolderOfItsAccount(t *testing.T) {
 		if err := os.Remove(envOut); err != nil {
 			t.Fatal(err)
 		}
+		eventually(t, func() bool { return strings.Contains(h.ok("attempt", "show", "a"+strconv.Itoa(i+1)), "status: exited") })
 	}
 }
 
