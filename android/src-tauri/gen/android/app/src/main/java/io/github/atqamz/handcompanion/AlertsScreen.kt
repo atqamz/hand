@@ -1,18 +1,21 @@
 package io.github.atqamz.handcompanion
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -21,83 +24,100 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import java.util.TimeZone
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StatCell(label: String, value: String, tone: Tone) {
+private fun Head(head: AlertsHead) {
   val hand = LocalHand.current
-  Row(
-    Modifier.semantics(mergeDescendants = true) { contentDescription = "$value $label" },
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(6.dp)
-  ) {
-    Text(value, color = hand.ink(tone), style = HandMono)
-    Meta(label)
-  }
-}
-
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun Stats(stats: AlertStats) {
   FlowRow(
-    Modifier.fillMaxWidth().padding(16.dp, 8.dp),
-    horizontalArrangement = Arrangement.spacedBy(16.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp)
-  ) {
-    alertStatCells(stats).forEach { (label, value) ->
-      val tone =
-        when {
-          label == "not acknowledged" && stats.unacked > 0 -> Tone.Wait
-          label == "slow" && stats.slow > 0 -> Tone.Wait
-          else -> Tone.Neutral
-        }
-      StatCell(label, value, tone)
-    }
-  }
-}
-
-@Composable
-private fun AlertRow(line: AlertLine) {
-  val hand = LocalHand.current
-  Column(
-    Modifier.fillMaxWidth()
-      .padding(16.dp, 10.dp)
-      .semantics(mergeDescendants = true) {
-        contentDescription =
-          "${line.kind} ${line.ref}, ${line.raised}, ${line.delivered}, ${line.acknowledged}, ${line.delay}" +
-            if (line.slow) ", slow" else ""
-      },
+    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(16.dp, 12.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
     verticalArrangement = Arrangement.spacedBy(4.dp)
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text(line.kind, Modifier.weight(1f, fill = false), style = HandMono)
-      if (line.ref.isNotEmpty()) Meta(line.ref)
-      if (line.slow) Chip("slow", Tone.Wait, 24, glyph(Tone.Wait))
+    Text(
+      buildAnnotatedString {
+        append(head.count)
+        head.missing?.let {
+          append(", ")
+          withStyle(SpanStyle(color = hand.ink(Tone.Wait), fontWeight = FontWeight.SemiBold)) { append(it) }
+        }
+      },
+      style = type.bodyMedium
+    )
+    head.usual?.let { Meta(it) }
+  }
+  HorizontalDivider(color = hand.line)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AlertRow(line: AlertLine, onOpen: (AlertOpens) -> Unit) {
+  val hand = LocalHand.current
+  val opens = line.opens
+  val spoken =
+    listOfNotNull(
+        "${line.title} ${line.ref}".trim(),
+        line.detail.takeIf(String::isNotEmpty),
+        "${line.day} ${line.time}",
+        line.mark
+      )
+      .joinToString(", ")
+  Row(
+    Modifier.fillMaxWidth()
+      .then(if (opens != null) Modifier.clickable(role = Role.Button) { onOpen(opens) } else Modifier)
+      .semantics(mergeDescendants = true) { contentDescription = spoken }
+      .heightIn(min = 56.dp)
+      .padding(16.dp, 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
+    Icon(glyph(line.tone), null, Modifier.size(20.dp), hand.ink(line.tone))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(line.title, Modifier.alignByBaseline(), style = type.titleSmall)
+        if (line.ref.isNotEmpty()) {
+          Text(line.ref, Modifier.alignByBaseline(), color = hand.ink(Tone.Accent), style = HandMono)
+        }
+      }
+      if (line.detail.isNotEmpty()) Meta(line.detail)
     }
-    Text(line.text, style = type.bodyMedium)
-    Meta("Raised ${line.raised}")
-    Meta("Delivered ${line.delivered}")
-    Meta("Acknowledged ${line.acknowledged}")
-    Meta("Delay ${line.delay}", if (line.slow) hand.ink(Tone.Wait) else hand.muted)
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Meta(line.time)
+      line.mark?.let { Chip(it, Tone.Wait, 24) }
+    }
+    if (opens != null) RowChevron() else Spacer(Modifier.size(16.dp))
   }
   HorizontalDivider(color = hand.line)
 }
 
 @Composable
-private fun AlertsList(data: AlertsData, zone: TimeZone) {
+private fun AlertsList(data: AlertsData, zone: TimeZone, onOpen: (AlertOpens) -> Unit) {
   val hand = LocalHand.current
   LazyColumn(Modifier.fillMaxSize()) {
-    item { Text(ALERTS_NOTE, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), color = hand.muted, style = type.bodySmall) }
-    item { Stats(data.stats) }
-    item { HorizontalDivider(color = hand.line) }
     if (data.alerts.isEmpty()) {
       item { Text(ALERTS_NONE, Modifier.padding(16.dp), color = hand.muted, style = type.bodyMedium) }
+    } else {
+      item { Head(alertsHead(data)) }
+      var day = ""
+      data.alerts.forEach { alert ->
+        val line = alertLine(alert, zone)
+        if (line.day != day) {
+          day = line.day
+          item(key = "day-${line.seq}") { SectionHead(line.day) }
+        }
+        item(key = line.seq) { AlertRow(line, onOpen) }
+      }
     }
-    items(data.alerts, key = { it.seq }) { AlertRow(alertLine(it, zone)) }
   }
 }
 
@@ -110,7 +130,7 @@ private fun AlertsProblem(text: String, onRetry: () -> Unit) {
   ) {
     Text("Couldn't read the alerts.", style = type.titleMedium)
     Meta(text)
-    Action("Retry", onRetry)
+    Action("Retry", onRetry, Modifier.height(48.dp))
   }
 }
 
@@ -119,6 +139,7 @@ fun AlertsScreen(
   state: AlertsState,
   onBack: () -> Unit,
   onRetry: () -> Unit,
+  onOpen: (AlertOpens) -> Unit,
   zone: TimeZone = TimeZone.getDefault()
 ) {
   val hand = LocalHand.current
@@ -130,7 +151,7 @@ fun AlertsScreen(
     ) {
       IconButton(onBack) { Icon(HandIcons.Back, "Back", Modifier.size(20.dp)) }
       Text("Alerts", Modifier.weight(1f), style = type.headlineSmall)
-      if (state.data != null && !state.loading) Action("Refresh", onRetry)
+      if (state.data != null && !state.loading) Action("Refresh", onRetry, Modifier.height(48.dp))
     }
     HorizontalDivider(color = hand.line)
     Box(Modifier.weight(1f)) {
@@ -154,7 +175,7 @@ fun AlertsScreen(
                 style = type.bodySmall
               )
             }
-            AlertsList(state.data, zone)
+            AlertsList(state.data, zone, onOpen)
           }
         state.problem != null -> AlertsProblem(state.problem, onRetry)
         else -> Loading()

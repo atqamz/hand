@@ -151,6 +151,7 @@ struct Cycle<'a> {
     cursor: Option<u64>,
     name: Option<String>,
     refused_before: bool,
+    delivered: bool,
 }
 
 enum Step {
@@ -301,15 +302,20 @@ impl Feed {
             return Once::Stopped(Stop::CookieGone);
         };
         let mut more = false;
+        let mut confirming = false;
         loop {
             match self
                 .step(&mut cycle, cookies, sink, more, Duration::ZERO)
                 .await
             {
                 Step::Stop(stop) => return Once::Stopped(stop),
+                Step::Retry if confirming => return Once::Answered,
                 Step::Retry => return Once::Retry,
-                Step::Next(false) => return Once::Answered,
-                Step::Next(true) => more = true,
+                Step::Next(false) if !cycle.delivered => return Once::Answered,
+                Step::Next(next) => {
+                    more = next;
+                    confirming = !next;
+                }
             }
         }
     }
@@ -324,6 +330,7 @@ impl Feed {
                 path,
                 name: None,
                 refused_before,
+                delivered: false,
             }
         })
     }
@@ -375,6 +382,7 @@ impl Feed {
                 return Step::Retry;
             }
         }
+        cycle.delivered = !answer.alerts.is_empty() && cycle.cursor != Some(answer.cursor);
         if cycle.cursor != Some(answer.cursor) {
             let Some(written) =
                 self.advance(cycle.fleet, cycle.generation, &cycle.path, answer.cursor)
