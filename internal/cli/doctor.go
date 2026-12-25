@@ -525,18 +525,29 @@ func doctorProjects(ctx context.Context, st *state.Store, c *checks) {
 	}
 	for _, p := range projects {
 		check := "project " + p.Name
-		if p.Settings == "" {
-			c.add(check, "info", "its git settings are recorded the first time Hand runs git in it")
-			continue
+		var err error
+		if p.Settings != "" {
+			err = (gitcfg.Repo{Project: p.Name, Dir: p.Repo, Recorded: p.Settings}).Check(ctx)
 		}
 		var changed gitcfg.ChangedError
-		switch err := (gitcfg.Repo{Project: p.Name, Dir: p.Repo, Recorded: p.Settings}).Check(ctx); {
+		switch {
 		case errors.As(err, &changed):
 			c.add(check, "fail", err.Error())
-		case err != nil:
-			c.add(check, "warn", err.Error())
-		default:
+		case err == nil && p.Settings != "":
 			c.add(check, "ok", "")
+		default:
+			found := gitcfg.Repository(ctx, p.Repo)
+			var none gitcfg.NoRepoError
+			switch {
+			case errors.As(found, &none):
+				c.add(check, "fail", found.Error()+"; put the repository back there")
+			case err != nil:
+				c.add(check, "warn", err.Error())
+			case found != nil:
+				c.add(check, "warn", found.Error())
+			default:
+				c.add(check, "info", "its git settings are recorded the first time Hand runs git in it")
+			}
 		}
 	}
 }

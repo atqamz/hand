@@ -349,6 +349,8 @@ func TestFleetImportReusesAProjectSpelledRelativeOnTheDestination(t *testing.T) 
 	if err := os.MkdirAll(repo, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	gitIn(t, repo, "init", "-q")
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "root")
 	fx.h.ok("project", "add", "shared", repo)
 	fx.h.ok("--home", fx.src, "project", "add", "shared", repo)
 	if got := importQuery(t, fx.dest, `SELECT repo FROM project WHERE name = 'shared'`); got != "repo" {

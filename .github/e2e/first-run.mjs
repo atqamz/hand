@@ -89,6 +89,12 @@ async function cli(box, srv) {
   equal(state('mcp secrets'), undefined, 'hand doctor: there is no mcp secrets row without a set');
   for (const name of ['update', 'notify']) equal(state(name), undefined, `hand doctor: there is no ${name} row while nothing failed`);
   check(['ok', 'info'].includes(state('desktop')), 'hand doctor: the desktop row is ok or information only');
+  const beta = path.join(box.dir, 'repo-beta');
+  fs.renameSync(beta, `${beta}-moved`);
+  const moved = await box.hand(['doctor']);
+  fs.renameSync(`${beta}-moved`, beta);
+  await fails(moved, 'hand doctor fails for a project whose folder is gone', 1);
+  equal(toon(moved.out).tables.checks.find((c) => c.check === 'project beta')?.state, 'fail', 'hand doctor: project beta fails while its folder is gone');
   return made;
 }
 
