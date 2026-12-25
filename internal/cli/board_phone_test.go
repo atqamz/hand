@@ -155,3 +155,52 @@ func TestOneLinkPairsAPhoneWithSeveralFleetsAndARevokeReachesEachThroughTheRealB
 		t.Fatalf("the Companion list after a revoke everywhere:\n%s", out)
 	}
 }
+
+func TestTheBoardUsesTheRunnersClockForAPairedPhone(t *testing.T) {
+	t.Parallel()
+	a := newHarness(t)
+	a.now = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	a.ok("init", "--name", "alpha")
+	tools := t.TempDir()
+	fakebin.Install(t, tools, "hand-iroh", "sidecar", map[string]string{"log": filepath.Join(t.TempDir(), "log"), "version": sidecar.Version})
+	a.vars["PATH"] = tools
+	base, peer, _ := startPeerBoard(t, a, "--iroh")
+	urlA, tokenA := fleetPage(t, base, a)
+	idA := path.Base(urlA)
+	raw, err := os.ReadFile(filepath.Join(a.vars["SECONDHAND_HOME"], "board.peer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := strings.TrimSpace(string(raw))
+	host := []*http.Cookie{hostCookie(urlA, tokenA)}
+	var res *http.Response
+	var minted phoneData
+	var out string
+	eventually(t, func() bool {
+		res, minted, out = hostAPI(t, "POST", urlA, "/phone/app", map[string]any{"fleets": []string{idA}}, tokenA, host)
+		return res.StatusCode != http.StatusConflict
+	})
+	if res.StatusCode != http.StatusOK || minted.Data.App == nil {
+		t.Fatalf("no code for the fleet = %d:\n%s", res.StatusCode, out)
+	}
+	status, out := peerCall(t, peer, secret, "POST", "/"+idA+"/api/v1/pair", map[string]string{"code": regexp.MustCompile(`&c=([0-9A-Z]{10})`).FindStringSubmatch(minted.Data.App.Link)[1], "name": "Pixel"}, nil)
+	var paired struct {
+		Data struct {
+			Fleets []struct {
+				CookieName  string `json:"cookie_name"`
+				CookieValue string `json:"cookie_value"`
+			} `json:"fleets"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &paired); err != nil || status != http.StatusOK || len(paired.Data.Fleets) != 1 {
+		t.Fatalf("pair = %d:\n%s", status, out)
+	}
+	phone := &http.Cookie{Name: paired.Data.Fleets[0].CookieName, Value: paired.Data.Fleets[0].CookieValue}
+	if status, out := peerCall(t, peer, secret, "GET", "/api/v1/fleets", nil, []*http.Cookie{phone}); status != http.StatusOK {
+		t.Fatalf("the phone's fleets on the runner's clock = %d:\n%s", status, out)
+	}
+	a.advance(90*24*time.Hour + time.Second)
+	if status, out := peerCall(t, peer, secret, "GET", "/api/v1/fleets", nil, []*http.Cookie{phone}); status != http.StatusForbidden || !strings.Contains(out, "no longer paired") {
+		t.Fatalf("the phone's fleets after 90 days = %d:\n%s", status, out)
+	}
+}
