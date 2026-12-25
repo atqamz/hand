@@ -260,7 +260,7 @@ func smallTargets(hits []hitBox, tol tolerance, width int) []string {
 func pastClip(hits []hitBox) []string {
 	var out []string
 	for i, h := range hits {
-		if h.Flags&hitClickable == 0 {
+		if h.Flags&hitClickable == 0 || scrolledAway(hits[:i], h) {
 			continue
 		}
 		cy := h.R.Y + h.R.H/2

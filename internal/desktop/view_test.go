@@ -467,7 +467,7 @@ func TestNeedsOpensADecisionInPlace(t *testing.T) {
 func TestTheConversationShowsItsEntriesAndTheWorkingLine(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	mustText(t, tt, "Conversation", "s1 working", "All good.", "status?", "you", "s1 started")
+	mustText(t, tt, "Conversation", "since the turn began", "All good.", "status?", "you", "s1 started")
 }
 
 func TestComposerSendsWithCtrlEnter(t *testing.T) {
@@ -1253,7 +1253,7 @@ func TestAHungBoardDoesNotFreezeTheWindow(t *testing.T) {
 	f.block, f.entered = make(chan struct{}), make(chan struct{}, 1)
 	menu(t, tt, "Refresh now")
 	waitPost(t, posted)()
-	mustText(t, tt, "Waiting on you", "s1 working")
+	mustText(t, tt, "Waiting on you", "since the turn began")
 	waitPost(t, posted)()
 	select {
 	case <-f.entered:
@@ -1264,7 +1264,7 @@ func TestAHungBoardDoesNotFreezeTheWindow(t *testing.T) {
 	waitPost(t, posted)()
 	waitPost(t, posted)()
 	tt.Frame()
-	mustText(t, tt, "Waiting on you", "s1 working")
+	mustText(t, tt, "Waiting on you", "since the turn began")
 	mustNotText(t, tt, "Reading the board")
 }
 
@@ -1277,7 +1277,7 @@ func TestAFailedFetchShowsTheErrorOffTheRenderPath(t *testing.T) {
 	f.fail = &desktop.APIError{Status: 503, Code: "unavailable", Message: "the board is restarting"}
 	menu(t, tt, "Refresh now")
 	waitPost(t, posted)()
-	mustText(t, tt, "Waiting on you", "s1 working")
+	mustText(t, tt, "Waiting on you", "since the turn began")
 	waitPost(t, posted)()
 	waitPost(t, posted)()
 	waitPost(t, posted)()
@@ -1946,7 +1946,7 @@ func TestTheWorkingBannerSitsBelowTheLastMessage(t *testing.T) {
 	texts := tt.Texts()
 	idx := func(s string) int {
 		for i, x := range texts {
-			if x == s {
+			if strings.Contains(x, s) {
 				return i
 			}
 		}
@@ -1954,7 +1954,7 @@ func TestTheWorkingBannerSitsBelowTheLastMessage(t *testing.T) {
 		return -1
 	}
 	e := app.Timeline.Entries
-	if idx("s1 working") < idx(e[0].Text) || idx("s1 working") > idx("Message the supervisor") {
+	if idx("since the turn began") < idx(e[0].Text) || idx("since the turn began") > idx("Message the supervisor") {
 		t.Fatalf("banner is not between the last message and the composer in %q", texts)
 	}
 }

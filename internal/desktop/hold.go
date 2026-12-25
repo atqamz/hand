@@ -218,6 +218,10 @@ func (a *App) holdNeed(items []Need) string {
 		if next := a.nextInOrder(items, a.hold.key); next != "" {
 			return next
 		}
+		if slices.Contains(a.hold.order, a.hold.key) {
+			a.needClosedTop = top
+			return ""
+		}
 	}
 	if newTop && a.needOpens(items[0]) {
 		a.needClosedTop = ""
@@ -230,11 +234,12 @@ func (a *App) holdNeed(items []Need) string {
 
 func (a *App) nextInOrder(items []Need, gone string) string {
 	if at := slices.Index(a.hold.order, gone); at >= 0 {
-		for _, key := range slices.Concat(a.hold.order[at+1:], a.hold.order[:at]) {
+		for _, key := range a.hold.order[at+1:] {
 			if i := a.needAt(items, key); i >= 0 && a.needOpens(items[i]) {
 				return key
 			}
 		}
+		return ""
 	}
 	for _, n := range items {
 		if a.needOpens(n) {

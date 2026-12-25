@@ -105,7 +105,7 @@ func TestTheTabsHoldTheirPanelAcrossARepaintAndNeverSwitchThemselves(t *testing.
 		t.Fatalf("a waiting item moved the tab to %q, want it left on chat", app.Tab)
 	}
 	mustText(t, tt, "Message the supervisor")
-	mustNotText(t, tt, "Flaky test in the nightly pipeline")
+	mustNotText(t, tt, "Ticket 1 of 4")
 	if app.Draft != "a draft across the tick" {
 		t.Fatalf("the repaint changed the draft to %q", app.Draft)
 	}

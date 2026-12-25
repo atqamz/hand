@@ -164,7 +164,7 @@ func TestReportBoardLinkOpensInTheWindowAndRunsNoHand(t *testing.T) {
 func TestPlainTextSelectsAndCopies(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	line := "s1 working"
+	line := "· 7h 20m · last output 7h 19m ago · since the turn began"
 	r, ok := tt.Find(line)
 	if !ok {
 		t.Fatalf("need row %q not on screen", line)

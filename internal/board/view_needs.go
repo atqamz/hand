@@ -105,6 +105,9 @@ func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, e
 		return v, err
 	}
 	for _, w := range failures {
+		if w.Next, err = b.failureNext(ctx, sv.Sup, w); err != nil {
+			return v, err
+		}
 		add(w)
 	}
 	kept, err := b.st.KeptAttempts(ctx)
@@ -231,6 +234,66 @@ func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, e
 		}
 	}
 	return v, nil
+}
+
+func (b *Board) failureNext(ctx context.Context, sup *state.Supervisor, w waiting) (string, error) {
+	base := "No worker runs for " + state.TaskRef(w.Task.ID) + "."
+	if sup == nil {
+		return base + " No supervisor is running.", nil
+	}
+	ref := state.SupervisorRef(sup.ID)
+	end, ok, err := b.st.AttemptEndEvent(ctx, w.Attempt.ID)
+	if err != nil {
+		return "", err
+	}
+	told, toldOK := "", false
+	if ok {
+		if told, toldOK, err = b.wakeTold(ctx, end.Seq, sup); err != nil {
+			return "", err
+		}
+	}
+	switch {
+	case !sup.Live() && !toldOK:
+		return base + " No supervisor is running.", nil
+	case !sup.Live():
+		return base + " " + ref + " was told at " + Since(told, b.zone(), b.now()) + " and is not running.", nil
+	case !toldOK:
+		return base + " " + ref + " has not been told yet.", nil
+	}
+	return base + " " + ref + " was told at " + Since(told, b.zone(), b.now()) + " and has not started another one.", nil
+}
+
+func (b *Board) wakeTold(ctx context.Context, seq int64, sup *state.Supervisor) (string, bool, error) {
+	after := seq
+	for {
+		events, err := b.st.EventsAfter(ctx, after, []string{"supervisor.delivered"}, 100)
+		if err != nil {
+			return "", false, err
+		}
+		for _, e := range events {
+			rest, ok := strings.CutPrefix(e.Detail, "wake to ")
+			if !ok {
+				continue
+			}
+			toText, fromText, ok := strings.Cut(rest, " after ")
+			if !ok {
+				continue
+			}
+			to, toErr := strconv.ParseInt(toText, 10, 64)
+			from, fromErr := strconv.ParseInt(fromText, 10, 64)
+			if toErr != nil || fromErr != nil || !(from < seq && seq <= to) {
+				continue
+			}
+			if sup != nil && parse(e.At).Before(parse(sup.CreatedAt)) {
+				continue
+			}
+			return e.At, true, nil
+		}
+		if len(events) < 100 {
+			return "", false, nil
+		}
+		after = events[len(events)-1].Seq
+	}
 }
 
 func Since(at string, z *time.Location, now time.Time) string {

@@ -177,6 +177,15 @@ func (s *Store) LastAttemptEvent(ctx context.Context, attemptID int64) (string, 
 	return e.Kind, err
 }
 
+func (s *Store) AttemptEndEvent(ctx context.Context, attemptID int64) (Event, bool, error) {
+	var e Event
+	err := s.db.QueryRowContext(ctx, `SELECT seq, at, kind, COALESCE(task_id, 0), detail, rule FROM event WHERE kind IN ('attempt.failed', 'attempt.exited', 'attempt.interrupted') AND detail LIKE ? ORDER BY seq DESC LIMIT 1`, AttemptRef(attemptID)+": %").Scan(&e.Seq, &e.At, &e.Kind, &e.TaskID, &e.Detail, &e.Rule)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Event{}, false, nil
+	}
+	return e, err == nil, err
+}
+
 func (s *Store) ContextMarks(ctx context.Context, attemptID int64) (map[int64]bool, bool, error) {
 	rows, err := s.db.QueryContext(ctx, contextMarksQuery, len(AttemptRef(attemptID))+3, attemptID, AttemptRef(attemptID)+": %")
 	if err != nil {

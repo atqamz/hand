@@ -294,18 +294,47 @@ func TestAMultiChoiceAnsweredShowsEveryChosenOption(t *testing.T) {
 	mustNotText(t, tt, "Send answer")
 }
 
-func TestAnEmptyAnswerIsRefusedInTheReceipt(t *testing.T) {
+func TestSendAnswerIsOffUntilSomethingIsPicked(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := newTester(app)
 	click(t, tt, "Keep the old cookie name?")
-	f.action = &desktop.APIError{Status: 400, Code: "bad_request", Message: "pick an option or write an answer"}
+	mustNotText(t, tt, "Pick one or more")
+	send, ok := tt.Find("Send answer")
+	if !ok || !disabledAt(hitsOf(tt), send) {
+		t.Fatalf("Send answer is not off before a pick: %v %v", ok, tt.Texts())
+	}
 	click(t, tt, "Send answer")
 	tt.Frame()
-	mustText(t, tt, "pick an option or write an answer", "Send answer")
-	mustNotText(t, tt, "Sent")
-	if n := f.count("answer:d1"); n != 1 {
-		t.Errorf("the empty answer was posted %d times, want one server refusal", n)
+	if n := f.count("answer:d1"); n != 0 {
+		t.Fatalf("the empty answer was posted %d times", n)
+	}
+	click(t, tt, "Yes, keep it")
+	tt.Frame()
+	send, _ = tt.Find("Send answer")
+	if disabledAt(hitsOf(tt), send) {
+		t.Fatal("Send answer stayed off after a pick")
+	}
+}
+
+func TestMultiSendAnswerStaysOffUntilAnOptionIsPicked(t *testing.T) {
+	f := choiceMultiFixture(t)
+	app := newApp(t, f)
+	tt := newTester(app)
+	click(t, tt, "Keep the old cookie name?")
+	mustText(t, tt, "Pick one or more")
+	send, wrong := tt.Find("Send answer")
+	if !wrong {
+		t.Fatal("no Send answer")
+	}
+	if !disabledAt(hitsOf(tt), send) {
+		t.Fatal("Send answer is not off before a multi pick")
+	}
+	click(t, tt, "No, rename it")
+	tt.Frame()
+	send, _ = tt.Find("Send answer")
+	if disabledAt(hitsOf(tt), send) {
+		t.Fatal("Send answer stayed off after a multi pick")
 	}
 }
 

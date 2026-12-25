@@ -398,6 +398,89 @@ func TestAFailureShowsTheAttemptsReason(t *testing.T) {
 	mustText(t, newTester(newApp(t, goldenFixture(t))), reason, "View a2")
 }
 
+func TestAFailureSaysWhoActsNextAndAsksThem(t *testing.T) {
+	const (
+		reason = "launch did not finish: the worktree already exists at a path that is not ours"
+		next   = "No worker runs for t2. s1 was told at 04:40 and has not started another one."
+	)
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	tt := newTester(app)
+	mustText(t, tt, reason, next, "Ask s1 about a2", "View a2")
+	click(t, tt, "Ask s1 about a2")
+	tt.Frame()
+	if app.Draft != "Settle a2: "+reason {
+		t.Fatalf("draft = %q", app.Draft)
+	}
+	if f.count("answer:a2") != 0 || f.count("send:"+fleetID) != 0 {
+		t.Fatal("asking the supervisor sent something")
+	}
+}
+
+func TestAFailureWithoutASupervisorOffersOnlyTheAttempt(t *testing.T) {
+	f := needsWith(t, func(st *desktop.Status) {
+		st.Supervisor = nil
+		st.Needs.Items = append([]desktop.Need(nil), st.Needs.Items...)
+		st.Needs.Items[0].Next = "No worker runs for t2. No supervisor is running."
+	})
+	tt := newTester(newApp(t, f))
+	mustText(t, tt, "No worker runs for t2. No supervisor is running.", "View a2")
+	mustNotText(t, tt, "Ask s1 about a2")
+}
+
+func TestAnAnsweredFourthTicketOpensTheFifth(t *testing.T) {
+	items := []desktop.Need{
+		reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour), reportAged("r3", 3*time.Hour),
+		{Kind: "decision", Ref: "d1", Title: "Keep the old cookie name?", Word: "DECISION", Tone: "wait",
+			Task: "t1", Decision: "d1", Headline: "Keep the old cookie name?", Status: "open", CreatedAt: "2026-11-01T04:40:00Z"},
+		reportAged("r5", 5*time.Hour),
+	}
+	f := withItems(t, items...)
+	tt := newTester(newApp(t, f))
+	click(t, tt, "Keep the old cookie name?")
+	mustText(t, tt, "Ticket 4 of 5")
+	click(t, tt, "Yes, keep it")
+	click(t, tt, "Send answer")
+	tt.Frame()
+	mustText(t, tt, "Ticket 4 of 4", "Body of r5")
+	mustNotText(t, tt, "Body of r1")
+}
+
+func TestAnsweringTheLastTicketDoesNotJumpToTheFirst(t *testing.T) {
+	items := []desktop.Need{
+		reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour), reportAged("r3", 3*time.Hour),
+		{Kind: "decision", Ref: "d1", Title: "Keep the old cookie name?", Word: "DECISION", Tone: "wait",
+			Task: "t1", Decision: "d1", Headline: "Keep the old cookie name?", Status: "open", CreatedAt: "2026-11-01T04:40:00Z"},
+	}
+	f := withItems(t, items...)
+	tt := newTester(newApp(t, f))
+	click(t, tt, "Keep the old cookie name?")
+	mustText(t, tt, "Ticket 4 of 4")
+	click(t, tt, "Yes, keep it")
+	click(t, tt, "Send answer")
+	tt.Frame()
+	mustNotText(t, tt, "Body of r1")
+	mustNotText(t, tt, "Ticket 1 of 3")
+}
+
+func TestTheReceiptSitsAboveTheComposer(t *testing.T) {
+	f := goldenFixture(t)
+	f.receipt = "d1 answered · s1 reads it now"
+	tt := newTester(newApp(t, f))
+	click(t, tt, "Keep the old cookie name?")
+	click(t, tt, "Yes, keep it")
+	click(t, tt, "Send answer")
+	tt.Frame()
+	toast, ok := tt.Find(f.receipt)
+	if !ok {
+		t.Fatalf("no toast %q in %q", f.receipt, tt.Texts())
+	}
+	box := composerBox(t, tt)
+	if gap := box.Y - (toast.Y + toast.H); gap < 4 || gap > 32 {
+		t.Fatalf("toast ends %.0f above the composer %v, want just above it", gap, box)
+	}
+}
+
 func TestAFailedAttemptReadOffersRetry(t *testing.T) {
 	f := goldenFixture(t)
 	saved := f.attemptRefs

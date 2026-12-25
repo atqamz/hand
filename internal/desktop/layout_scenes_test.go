@@ -378,7 +378,7 @@ func TestLayoutDayDividersFollowTheLocalZone(t *testing.T) {
 			if fmt.Sprint(got) != "[Sun, Nov 1]" {
 				t.Fatalf("dividers %v, want one at the local day change [Sun, Nov 1]", got)
 			}
-			for _, clock := range []string{"Oct 31, 09:00", "Oct 31, 23:30"} {
+			for _, clock := range []string{"Oct 31 09:00", "Oct 31 23:30"} {
 				if !tt.HasText(clock) {
 					t.Fatalf("no card time %q in the local zone", clock)
 				}
@@ -541,6 +541,8 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 		{"a button wider than a card that comes after it", []hitBox{box(110, 485, 505, 32, hitClickable), card}, 0},
 		{"a wide button below its card", []hitBox{card, box(110, 640, 505, 32, hitClickable)}, 0},
 		{"a button that starts outside the card", []hitBox{card, box(20, 485, 700, 32, hitClickable)}, 0},
+		{"a link scrolled above its viewport inside another clip", []hitBox{card, box(450, 650, 300, 100, hitScrollY), box(500, 200, 150, 21, hitClickable)}, 0},
+		{"a link in its viewport inside another clip", []hitBox{card, box(450, 150, 300, 500, hitScrollY), box(500, 200, 150, 21, hitClickable)}, 1},
 	} {
 		if got := pastClip(c.hits); len(got) != c.want {
 			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)

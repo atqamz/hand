@@ -74,7 +74,7 @@ func TestAStoppedBoardKeepsItsTickets(t *testing.T) {
 			mustText(t, tt, title)
 			wide := tc.width > 900
 			if wide {
-				mustText(t, tt, "s1 working")
+				mustText(t, tt, "since the turn began")
 			}
 			f.fail = errStopped
 			tc.act(app)
@@ -82,7 +82,7 @@ func TestAStoppedBoardKeepsItsTickets(t *testing.T) {
 			bothThemes(tt, func() {
 				mustText(t, tt, "The board could not be read", "Retry", "Stale · retrying", title)
 				mustNotText(t, tt, "Reading the board")
-				mustNotText(t, tt, "s1 working")
+				mustNotText(t, tt, "since the turn began")
 				if countExact(tt, "live") != 0 || countExact(tt, "Working") != 0 {
 					t.Errorf("a stopped board still says the supervisor works: %q", tt.Texts())
 				}
@@ -93,7 +93,7 @@ func TestAStoppedBoardKeepsItsTickets(t *testing.T) {
 			mustNotText(t, tt, "The board could not be read")
 			mustNotText(t, tt, "Stale · retrying")
 			if wide {
-				mustText(t, tt, "s1 working")
+				mustText(t, tt, "since the turn began")
 			}
 			if countExact(tt, "Working") == 0 {
 				t.Errorf("the working mark did not come back: %q", tt.Texts())
@@ -267,7 +267,7 @@ func TestAnAckThatReadsTheStatusEndsTheStaleMark(t *testing.T) {
 		app.Ack("r1")
 		tt.Frame()
 		mustNotText(t, tt, "Stale · retrying")
-		mustText(t, tt, "s1 working")
+		mustText(t, tt, "since the turn began")
 	})
 }
 

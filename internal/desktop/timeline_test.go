@@ -83,7 +83,7 @@ func TestScenesTheConversationAsTheBoardDrawsIt(t *testing.T) {
 			tt := sized(t, app, 1100, 760, dark)
 			mustText(t, tt, "Message from you", "Message from s1", "run the tests", "delivered 12:05",
 				"typed anyway 12:04", "status?", "queued", "3 wakes", "12:00–12:02", "Sat, Oct 31",
-				"s1 working", "· 8m · last output 2m ago · since the turn began")
+				"· 8m · last output 2m ago · since the turn began")
 			if !hasTextNode(tt, "live") {
 				t.Fatal("no live badge")
 			}
@@ -149,7 +149,7 @@ func TestScenesScrolledUpTheLatestButtonReturnsToTheNewestEntry(t *testing.T) {
 func TestTheWorkingLineCountsOnTheWindowsClock(t *testing.T) {
 	app, now := talk(t)
 	tt := sized(t, app, 1100, 760, false)
-	mustText(t, tt, "· 4m · last output 2m ago", "s1 working")
+	mustText(t, tt, "· 4m · last output 2m ago")
 	if !hasTextNode(tt, "live") {
 		t.Fatal("the working row has no live badge")
 	}
@@ -410,12 +410,12 @@ func TestTheLatestButtonKeepsTheKeyboardFocusOnAPointerClick(t *testing.T) {
 func TestADayDividerKeepsTimesShortAfterIt(t *testing.T) {
 	app, _ := talk(t)
 	tt := sized(t, app, 1100, 760, false)
-	mustText(t, tt, "Oct 30, 11:35", "Sat, Oct 31", "11:00", "12:02")
+	mustText(t, tt, "Oct 30 11:35", "Sat, Oct 31", "11:00", "12:02")
 	if n := countText(t, tt, "Sat, Oct 31"); n != 1 {
 		t.Errorf("the day divider shows %d times, want once", n)
 	}
-	mustNotText(t, tt, "Oct 31, 11:00")
-	mustNotText(t, tt, "Oct 31, 12:02")
+	mustNotText(t, tt, "Oct 31 11:00")
+	mustNotText(t, tt, "Oct 31 12:02")
 }
 
 func filled(t *testing.T, n int) (*desktop.App, *ui.Tester) {

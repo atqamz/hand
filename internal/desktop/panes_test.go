@@ -255,6 +255,51 @@ func TestTheHeadsButtonsFollowTheBoardsOrder(t *testing.T) {
 	}
 }
 
+func buttonRect(t *testing.T, tt *ui.Tester, label string) ui.Rect {
+	t.Helper()
+	r, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("no %q in %q", label, tt.Texts())
+	}
+	var best ui.Rect
+	found := false
+	for _, h := range hitsOf(tt) {
+		if h.Flags&hitClickable == 0 || !inside(r, h.R) || h.R.H > 48 || h.R.W > 300 {
+			continue
+		}
+		if !found || h.R.W < best.W {
+			best, found = h.R, true
+		}
+	}
+	if !found {
+		t.Fatalf("no button around %q", label)
+	}
+	return best
+}
+
+func TestArmingStopKeepsItsWidthAndTheGearInside(t *testing.T) {
+	for _, width := range []int{1100, 1024} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			tt := sized(t, newApp(t, goldenFixture(t)), width, 760, false)
+			stopBefore := buttonRect(t, tt, "Stop")
+			moreBefore := buttonRect(t, tt, "More")
+			click(t, tt, "Stop")
+			tt.Frame()
+			stopAfter := buttonRect(t, tt, "Press again to stop")
+			moreAfter := buttonRect(t, tt, "More")
+			if stopBefore.W != stopAfter.W {
+				t.Errorf("stop button grew from %.0f to %.0f", stopBefore.W, stopAfter.W)
+			}
+			if moreBefore.X != moreAfter.X || moreBefore.W != moreAfter.W {
+				t.Errorf("gear moved from %v to %v", moreBefore, moreAfter)
+			}
+			if edge := float32(width) - (moreAfter.X + moreAfter.W); edge < kit.Space12 {
+				t.Errorf("gear ends %.0f from the window edge, want %d or more", edge, kit.Space12)
+			}
+		})
+	}
+}
+
 func TestStopArmedInOneFleetIsNotArmedInTheNext(t *testing.T) {
 	if desktop.StopWindow != 4*time.Second {
 		t.Fatalf("StopWindow = %v, want the Board's 4s", desktop.StopWindow)

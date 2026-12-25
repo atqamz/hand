@@ -832,6 +832,13 @@ func goldenFixture(t *testing.T) *fixture {
 	var dd desktop.DecisionDetail
 	var rd desktop.ReportDetail
 	load("status", &st)
+	for i := range st.Needs.Items {
+		if st.Needs.Items[i].Kind == "failure" {
+			st.Needs.Items = append([]desktop.Need(nil), st.Needs.Items...)
+			st.Needs.Items[i].Next = "No worker runs for t2. s1 was told at 04:40 and has not started another one."
+			break
+		}
+	}
 	st.Gauge = desktop.Gauge{Text: "610K / 1M", Pct: 61}
 	sup := *st.Supervisor
 	sup.Pending = 1

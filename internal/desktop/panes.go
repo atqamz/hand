@@ -233,6 +233,9 @@ func (a *App) needWord(n Need) string {
 
 func (a *App) headWord(c *ui.Context, p palette) {
 	word := a.supWord()
+	if word == "working" {
+		return
+	}
 	ui.Row(c).Gap(kit.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
 		ui.Icon(c, stateIcon(word)).TextColor(stateColor(word, p))
 		ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(stateColor(word, p)).SingleLine()
@@ -375,8 +378,9 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		}
 		return headButton(c, "control:"+action, label, icon, l, a.locked())
 	}
-	plain := look{k.LineStrong, k.FG, k.BG}
-	danger := look{k.Fail, k.Fail, k.BG}
+	stopWidth := headButtonWidth(c, "Press again to stop")
+	plain := look{edge: k.LineStrong, fg: k.FG, bg: k.BG}
+	danger := look{edge: k.Fail, fg: k.Fail, bg: k.BG}
 	if !sup.Live && a.Models.Drop != "" {
 		if headButton(c, "switch:drop", "Drop switch", nil, plain, a.locked()) {
 			a.cancelSwitch(a.Models.DropRef)
@@ -391,17 +395,18 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		if sup.Blocked && button("force", "Force", "Forcing…", nil, plain) {
 			a.Supervise("force")
 		}
-		stop, label := look{k.LineStrong, k.Muted, k.BG}, "Stop"
+		stop, label := look{edge: k.LineStrong, fg: k.Muted, bg: k.BG}, "Stop"
 		if a.StopArmed && a.stopRef == sup.Ref {
-			stop, label = look{k.Fail, k.Fail, k.FailBG}, "Press again to stop"
+			stop, label = look{edge: k.Fail, fg: k.Fail, bg: k.FailBG}, "Press again to stop"
 		}
+		stop.width = stopWidth
 		if button("stop", label, "Stopping…", nil, stop) {
 			a.PressStop()
 		}
 	case sup.Live:
 		ui.Text(c, "starting…").FontSize(kit.Body.Size).TextColor(k.Muted)
 	case headShowsResume(sup):
-		if button("resume", "Resume", "Resuming…", nil, look{ui.Transparent, k.OnPrimary, k.Primary}) {
+		if button("resume", "Resume", "Resuming…", nil, look{edge: ui.Transparent, fg: k.OnPrimary, bg: k.Primary}) {
 			a.Supervise("resume")
 		}
 	default:
@@ -542,12 +547,23 @@ func (a *App) overflow(c *ui.Context, k kit.Colors, sup *Supervisor) {
 	})
 }
 
-type look struct{ edge, fg, bg ui.Color }
+type look struct {
+	edge, fg, bg ui.Color
+	width        float32
+}
+
+func headButtonWidth(c *ui.Context, label string) float32 {
+	w, _ := c.MeasureText(1e6, ui.Span{Text: label, Font: kit.Sans, Size: kit.Body.Size})
+	return w + 2*kit.Space10 + 4
+}
 
 func headButton(c *ui.Context, key, label string, icon *ui.SVG, l look, disabled bool) bool {
 	el := ui.ButtonBase(c.Key(key)).Height(kit.Control).Padding(0, kit.Space10).Gap(kit.Space6).
 		Radius(kit.RadiusMD).Border(1, l.edge).Background(l.bg).Justify(ui.Center).AlignItems(ui.Center).
 		Disabled(disabled).Cursor(ui.CursorPointer).Label(label)
+	if l.width > 0 {
+		el.Width(l.width)
+	}
 	el.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).TextColor(l.fg)

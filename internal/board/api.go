@@ -228,6 +228,7 @@ type APINeed struct {
 	Attempt     string          `json:"attempt,omitempty"`
 	AttemptMeta *APINeedAttempt `json:"attempt_meta,omitempty"`
 	Reason      string          `json:"reason,omitempty"`
+	Next        string          `json:"next,omitempty"`
 	Headline    string          `json:"headline,omitempty"`
 	Status      string          `json:"status,omitempty"`
 	CreatedAt   string          `json:"created_at,omitempty"`
@@ -2760,6 +2761,10 @@ func apiNeed(w waiting) APINeed {
 			EndedAt: w.Attempt.EndedAt,
 		}
 		out.Reason = Scrub(w.Attempt.Reason)
+		if w.Kind == "failure" {
+			out.CreatedAt = w.Attempt.EndedAt
+			out.Next = Scrub(w.Next)
+		}
 	}
 	return out
 }

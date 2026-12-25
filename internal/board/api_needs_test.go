@@ -283,6 +283,71 @@ func TestANeedCarriesTheOpenItemsSlugData(t *testing.T) {
 	}
 }
 
+func TestAFailureSaysWhoWasToldAndWhen(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	fx.options.Zone = time.UTC
+	h := fx.handler()
+	_, failure := needItem(t, h, "failure")
+	if failure.CreatedAt != "2026-11-01T04:40:00Z" {
+		t.Fatalf("created_at = %q, want the attempt's ended_at", failure.CreatedAt)
+	}
+	if want := "No worker runs for t2. s1 has not been told yet."; failure.Next != want {
+		t.Fatalf("next before the wake = %q, want %q", failure.Next, want)
+	}
+	ctx := context.Background()
+	events, err := fx.st.EventsAfter(ctx, 0, []string{"attempt.failed"}, 10)
+	if err != nil || len(events) == 0 {
+		t.Fatalf("no failed event: %v", err)
+	}
+	var seq int64
+	for _, e := range events {
+		if strings.HasPrefix(e.Detail, "a2: ") {
+			seq = e.Seq
+		}
+	}
+	if seq == 0 {
+		t.Fatalf("no a2 failure in %+v", events)
+	}
+	if err := fx.st.AdvanceWakeCursor(ctx, 1, seq); err != nil {
+		t.Fatal(err)
+	}
+	_, failure = needItem(t, h, "failure")
+	if want := "No worker runs for t2. s1 was told at 04:40 and has not started another one."; failure.Next != want {
+		t.Fatalf("next after the wake = %q, want %q", failure.Next, want)
+	}
+	if _, err := fx.st.EndSupervisor(ctx, 1, state.AttemptStopped, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, failure = needItem(t, h, "failure")
+	if want := "No worker runs for t2. s1 was told at 04:40 and is not running."; failure.Next != want {
+		t.Fatalf("next after the supervisor ended = %q, want %q", failure.Next, want)
+	}
+	_, decision := needItem(t, h, "decision")
+	if decision.Next != "" {
+		t.Fatalf("decision carries next %q", decision.Next)
+	}
+	ended := apiFixture(t, func() time.Time { return frozen })
+	ended.options.Zone = time.UTC
+	if _, err := ended.st.EndSupervisor(ctx, 1, state.AttemptStopped, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, failure = needItem(t, ended.handler(), "failure")
+	if want := "No worker runs for t2. No supervisor is running."; failure.Next != want {
+		t.Fatalf("next with an ended, untold supervisor = %q, want %q", failure.Next, want)
+	}
+	noSup := newFixture(t)
+	noSup.st = openNow(t, "f00000000e0aa")
+	noSup.options.Now = func() time.Time { return frozen }
+	noSup.options.Controls = true
+	noSup.options.Base = ""
+	noSup.options.Tick = apiTick
+	apiSeed(t, noSup)
+	_, failure = needItem(t, noSup.handler(), "failure")
+	if want := "No worker runs for t2. No supervisor is running."; failure.Next != want {
+		t.Fatalf("next with no supervisor = %q, want %q", failure.Next, want)
+	}
+}
+
 func TestAPIStatusCountsWhatClearedToday(t *testing.T) {
 	fx := apiFixture(t, func() time.Time { return frozen })
 	h := fx.handler()

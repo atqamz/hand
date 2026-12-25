@@ -706,6 +706,11 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 		fixed += stripNewsWidth
 	}
 	fit := max(1, int((width-fixed)/stripChipWidth))
+	worded := 0
+	if n := min(len(items), 2); n > 0 && width > 700 {
+		worded = n
+		fit = min(fit, worded+max(0, int((width-stripFixed-float32(worded)*stripWordWidth)/stripChipWidth)))
+	}
 	kit.Strip(c, k, title, func() {
 		shown := 0
 		for i, n := range items {
@@ -713,9 +718,17 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 				break
 			}
 			shown++
+			text := ""
+			if i < worded {
+				text = needLabel(n)
+			}
+			label := needWord(n.Kind) + " " + n.Ref
+			if text != "" {
+				label += " " + text
+			}
 			if kit.StripButton(c, k, kit.StripChip{
-				Key: needKey(n), Ref: n.Ref, Age: needAge(n.CreatedAt, a.now()), Tone: ticketTone(n.Tone),
-				Icon: stateIcon(n.Tone), Label: needWord(n.Kind) + " " + n.Ref,
+				Key: needKey(n), Ref: n.Ref, Text: text, Age: needAge(n.CreatedAt, a.now()), Tone: ticketTone(n.Tone),
+				Icon: stateIcon(n.Tone), Label: label,
 			}) && a.stood() {
 				a.showNeed(n, items)
 			}
@@ -740,6 +753,7 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 const (
 	stripFixed     = 240
 	stripChipWidth = 96
+	stripWordWidth = 300
 	stripNewsWidth = 220
 )
 
@@ -1151,21 +1165,42 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 		case "worker":
 			a.workerNeedBody(c, p, need)
 		case "failure":
+			ref := need.Attempt
+			if ref == "" {
+				ref = need.Ref
+			}
+			reason := need.Reason
+			loaded := a.needAttempt.Attempt.Ref == need.Attempt
+			if reason == "" && loaded {
+				reason = a.needAttempt.Attempt.Reason
+			}
 			switch {
-			case need.Reason != "":
-				a.plain(c, need.Reason).FontSize(kit.Body.Size).TextColor(k.Muted)
+			case need.Reason != "" || loaded:
+				if reason != "" {
+					a.plain(c, reason).FontSize(kit.Body.Size).TextColor(k.FG)
+				}
+				if need.Next != "" {
+					a.plain(c, need.Next).FontSize(kit.Body.Size).TextColor(k.Muted)
+				}
+				ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+					if sup := a.Status.Supervisor; sup != nil && ref != "" {
+						if kit.PrimaryButton(c, k, "failure:ask:"+ref, "Ask "+sup.Ref+" about "+ref, 0, false) {
+							a.settleKept(ref, reason)
+						}
+					}
+					if ref != "" && kit.Button(c, k, "failure:view:"+ref, "View "+ref, 0, false) {
+						a.OpenRef(ref)
+					}
+				})
 			case a.attErr != "" && a.attTried == need.Attempt:
 				a.needReadError(c, p, "retry-attempt:"+need.Attempt, a.attErr, func() { a.attTried, a.attErr = "", "" })
-			case a.needAttempt.Attempt.Ref == need.Attempt:
-				if reason := a.needAttempt.Attempt.Reason; reason != "" {
-					a.plain(c, reason).FontSize(kit.Body.Size).TextColor(k.Muted)
-				}
+				link(need.Attempt)
 			default:
 				if need.Attempt != "" {
 					ui.Text(c, "Reading "+need.Attempt+"…").FontSize(kit.Body.Size).TextColor(k.Muted)
 				}
+				link(need.Attempt)
 			}
-			link(need.Attempt)
 		case "kept":
 			a.keptNeedBody(c, k, p, need)
 			link(need.Attempt)
@@ -1266,7 +1301,10 @@ func (a *App) keptNeedBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 }
 
 func (a *App) settleKept(ref, reason string) {
-	line := "Settle " + ref + ": " + reason
+	line := "Settle " + ref
+	if strings.TrimSpace(reason) != "" {
+		line += ": " + reason
+	}
 	if a.Draft != "" {
 		line = a.Draft + "\n" + line
 	}
@@ -1772,6 +1810,9 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		}
 	}
 	if len(d.Options) > 0 {
+		if multi {
+			ui.Text(c, "Pick one or more").FontSize(kit.Meta.Size).TextColor(p.neutral)
+		}
 		options := make([]kit.Choice, 0, len(d.Options))
 		for _, o := range d.Options {
 			options = append(options, kit.Choice{
@@ -1810,26 +1851,31 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	if other && strings.TrimSpace(a.AnswerNote) == "" {
 		ui.Text(c, noteRequiredText).FontSize(kit.Meta.Size).TextColor(p.fail)
 	}
-	a.sendAnswer(c, k)
+	ready := len(selected) > 0 || strings.TrimSpace(a.AnswerNote) != "" || len(a.answerPics) > 0
+	a.sendAnswer(c, k, ready)
 }
 
-func (a *App) sendAnswer(c *ui.Context, k kit.Colors) {
+func (a *App) sendAnswer(c *ui.Context, k kit.Colors, ready bool) {
 	label := "Send answer"
 	if a.Busy {
 		label = "Sending…"
 	}
+	bg, fg, edge := k.Primary, k.OnPrimary, ui.Transparent
+	if !ready {
+		bg, fg, edge = k.BG, k.Muted, k.Line
+	}
 	ui.Row(c).Children(func() {
 		b := ui.ButtonBase(c.Key("send-answer")).Height(kit.Control).Padding(0, kit.Space12).
-			Radius(kit.RadiusMD).Background(k.Primary).Justify(ui.Center).AlignItems(ui.Center).
-			Disabled(a.locked()).Cursor(ui.CursorPointer).Label(label)
+			Radius(kit.RadiusMD).Background(bg).Border(1, edge).Justify(ui.Center).AlignItems(ui.Center).
+			Disabled(a.locked() || !ready).Cursor(ui.CursorPointer).Label(label)
 		b.Children(func() {
-			ui.Text(c, label).FontSize(kit.Body.Size).Bold().TextColor(k.OnPrimary).SingleLine()
+			ui.Text(c, label).FontSize(kit.Body.Size).Bold().TextColor(fg).SingleLine()
 		})
 		if a.focusSend {
 			b.Focus()
 			a.focusSend = false
 		}
-		if b.Clicked() {
+		if b.Clicked() && ready {
 			a.Answer()
 		}
 	})

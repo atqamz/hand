@@ -62,7 +62,7 @@ func TestAFleetReadBeforeIsShownBeforeTheBoardAnswers(t *testing.T) {
 				len(app.Timeline.Entries), len(app.Status.Needs.Items), len(app.Tasks.Groups))
 		}
 		mustText(t, tt, "Stale · retrying")
-		for _, s := range []string{"Reading the board", "Reading the conversation", "No messages", "unknown", "s1 working", "live"} {
+		for _, s := range []string{"Reading the board", "Reading the conversation", "No messages", "unknown", "since the turn began", "live"} {
 			mustNotText(t, tt, s)
 		}
 		if got := app.Title(); got != "Hand · golden" {
@@ -72,7 +72,7 @@ func TestAFleetReadBeforeIsShownBeforeTheBoardAnswers(t *testing.T) {
 	answer()
 	tt.Frame()
 	mustNotText(t, tt, "Stale · retrying")
-	mustText(t, tt, "s1 working")
+	mustText(t, tt, "since the turn began")
 	if got := app.Title(); got != title {
 		t.Errorf("title = %q after the board answered, want %q", got, title)
 	}

@@ -133,6 +133,7 @@ func TicketGhost(c *ui.Context, k Colors, s TicketSpec, leaving bool) (done bool
 type StripChip struct {
 	Key   string
 	Ref   string
+	Text  string
 	Age   string
 	Tone  TicketTone
 	Icon  *ui.SVG
@@ -166,6 +167,9 @@ func StripButton(c *ui.Context, k Colors, s StripChip) bool {
 			Radius(RadiusSM).Background(k.Ticket).Shadow(0, 1, 2, 0, k.Shadow).Children(func() {
 			ui.Icon(c, s.Icon).TextColor(s.ink(k))
 			ui.Text(c, s.Ref).Font(Mono).FontSize(Meta.Size).Bold().TextColor(k.FG).FontFeatures("tnum").SingleLine()
+			if s.Text != "" {
+				ui.Text(c, s.Text).FontSize(Meta.Size).TextColor(k.FG).SingleLine().Ellipsis("…").MaxWidth(200)
+			}
 			if s.Age != "" {
 				ui.Text(c, s.Age).Font(Mono).FontSize(Meta.Size).TextColor(k.Muted).FontFeatures("tnum").SingleLine()
 			}
