@@ -18,24 +18,25 @@ import (
 const secretsEvery = 5 * time.Second
 
 type secretsState struct {
-	data     SecretList
-	loaded   bool
-	old      bool
-	err      string
-	notice   string
-	say      string
-	busy     bool
-	gen      int
-	tick     int
-	acting   string
-	failed   map[string]string
-	adding   bool
-	name     string
-	note     string
-	editing  string
-	removing string
-	picks    map[string]*string
-	focus    string
+	data      SecretList
+	loaded    bool
+	old       bool
+	err       string
+	notice    string
+	say       string
+	busy      bool
+	gen       int
+	tick      int
+	acting    string
+	failed    map[string]string
+	adding    bool
+	name      string
+	note      string
+	editing   string
+	removing  string
+	picks     map[string]*string
+	focus     string
+	focusNext bool
 
 	history    string
 	historyGen int
@@ -370,13 +371,22 @@ func (a *App) saveSecretCard(ref string) {
 		return
 	}
 	value := a.takeSecret("card:" + ref)
-	read, fleet := a.Model, a.Fleet.ID
+	read, fleet, fleetName := a.Model, a.Fleet.ID, a.Fleet.Name
+	name := ref
+	if a.Decision.Secret != nil && a.Decision.Decision.Ref == ref {
+		name = a.Decision.Secret.Name
+	}
 	a.cardBusy = ref
 	delete(a.cardErr, ref)
 	a.offThread(func(ctx context.Context) func() {
 		ans, err := read.SecretCard(ctx, fleet, ref, value)
 		return func() {
 			if a.Fleet.ID != fleet || a.cardBusy != ref {
+				var unread *AppliedUnread
+				if a.Fleet.ID != fleet && err != nil && !errors.As(err, &unread) {
+					a.noticeTitle = "Secret " + shownText(name) + " was not changed in " + shownText(fleetName)
+					a.notice, a.noticeKey, a.noticeError = skillsFriendly(err), "secrets:card:"+ref, true
+				}
 				return
 			}
 			a.cardBusy = ""
@@ -392,8 +402,19 @@ func (a *App) saveSecretCard(ref string) {
 			if a.Decision.Decision.Ref == ref && ans.Decision.Ref == ref {
 				a.Decision = ans.DecisionDetail
 			}
+			if v := a.secretValues["card:"+ref]; v != nil {
+				*v = ""
+				delete(a.secretValues, "card:"+ref)
+			}
 			a.markSent(ref, "", "the value")
-			a.viewerFocus = a.viewerOpen()
+			if a.writingElsewhere() || a.typingIn == typingSecret && !strings.HasSuffix(a.typingSecretAt, ":card:"+ref) {
+				a.viewerFocus = false
+			} else {
+				a.viewerFocus = a.viewerOpen()
+				if a.Screen == BoardScreen {
+					a.sec.focusNext = true
+				}
+			}
 			a.showReceipt(ans.Receipt, ans.Warn, "secret:"+ref)
 			a.Reload()
 		}
@@ -485,7 +506,7 @@ func (a *App) secretSave(c *ui.Context, k kit.Colors, key, owner, label string, 
 
 func (a *App) focusSecretCard() {
 	d := a.Decision
-	if d.Secret != nil && !a.remoteFleet() && !a.writingElsewhere() && strings.HasSuffix(a.typingSecretAt, ":card:"+d.Decision.Ref) {
+	if d.Secret != nil && !a.remoteFleet() && strings.HasSuffix(a.typingSecretAt, ":card:"+d.Decision.Ref) {
 		a.sec.focus = "value:card:" + d.Decision.Ref
 	}
 }
@@ -493,6 +514,10 @@ func (a *App) focusSecretCard() {
 func (a *App) secretCard(c *ui.Context, k kit.Colors, p palette, d DecisionDetail) {
 	ref, name := d.Decision.Ref, d.Secret.Name
 	busy := a.locked() || a.cardBusy != ""
+	if a.sec.focusNext && !busy && !a.settling() {
+		a.sec.focusNext = false
+		a.sec.focus = "value:card:" + ref
+	}
 	submit, focused := a.secretField(c, k, p, "card:"+ref, "Value of "+name, a.cardErr[ref], busy)
 	a.hold.noted = a.hold.noted || focused || a.cardBusy == ref || *a.secretHolder("card:" + ref) != ""
 	ui.Row(c).Gap(kit.Space8).Children(func() {
@@ -505,6 +530,7 @@ func (a *App) secretCard(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		}
 		if len(d.Options) > 0 && kit.Button(c, k, "secret-later:"+ref, "Not now", 0, busy) {
 			a.clearSecrets()
+			a.typingSecretAt = ""
 			a.AnswerNote, a.AnswerChoices, a.AnswerChoice = "", nil, d.Options[0].Value
 			a.Answer()
 		}

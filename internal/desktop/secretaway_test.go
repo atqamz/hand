@@ -113,7 +113,7 @@ func TestNoWorkerIsAnsweredWhenAValueMayBeTypedOnACard(t *testing.T) {
 			paste(h.tt, strings.Repeat("a", 32769))
 			h.press(ui.KeyEnter)
 		}},
-		{name: "not now refused", posts: 2, want: "The action did not go through", given: func(f *fixture) { f.action = madeUpRefusal }, field: true, step: func(h *heldWindow) {
+		{name: "not now refused", posts: 2, want: "The action did not go through", given: func(f *fixture) { f.action = madeUpRefusal }, step: func(h *heldWindow) {
 			h.click("Not now")
 		}},
 		{name: "saved by Enter", posts: 1, next: workers, step: func(h *heldWindow) {

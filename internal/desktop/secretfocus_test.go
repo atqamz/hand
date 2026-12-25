@@ -352,6 +352,103 @@ func TestALatePictureTakesNoKeysFromASecretCard(t *testing.T) {
 	}
 }
 
+func TestARefusedNotNowLeavesTheValueFieldEmpty(t *testing.T) {
+	h := secretHolding(t, theCardsPage, decisionNeed("d1"), otherWorker("a7"))
+	h.app.Clock = h.clock
+	h.app.StartRefresh()
+	h.click("Value of deploy-key")
+	h.f.action = madeUpRefusal
+	posted := postLater(h.app)
+	h.click("Not now")
+	late := []func(){waitPost(t, posted), waitPost(t, posted)}
+	h.app.Post = nil
+	h.tt.Type("hel")
+	h.wait()
+	for _, arrive := range late {
+		arrive()
+	}
+	h.wait()
+	mustText(t, h.tt, "The action did not go through")
+	if h.tt.Focused("Value of deploy-key") {
+		t.Fatal("the value field took the keys after Not now was refused")
+	}
+	h.app.Post = func(func()) {}
+	h.tt.Type("lo")
+	h.wait()
+	if !strings.HasPrefix(h.app.Draft, "lo") {
+		t.Errorf("the message box did not take the keys: draft is %q", h.app.Draft)
+	}
+	h.press(ui.KeyEnter)
+	h.wait()
+	wantValues(t, "not now refused", cardValues(h.f))
+}
+
+func TestASavedCardGivesTheNextSecretFieldTheKeys(t *testing.T) {
+	h := secretHolding(t, theCardsPage, decisionNeed("d1"), decisionNeed("d2"), otherWorker("a7"))
+	h.app.Clock = h.clock
+	h.app.StartRefresh()
+	h.click("Value of deploy-key")
+	posted := postLater(h.app)
+	h.tt.Type(madeUpSecret)
+	h.press(ui.KeyEnter)
+	saved := waitPost(t, posted)
+	h.app.Post = nil
+	st := h.f.status[fleetID]
+	st.Needs.Items, st.Needs.Waiting = []desktop.Need{decisionNeed("d2"), otherWorker("a7")}, 2
+	h.f.status[fleetID] = st
+	saved()
+	h.wait()
+	if !h.tt.Focused("Value of deploy-key") {
+		t.Fatal("the next secret field did not take the keys")
+	}
+}
+
+func TestAChangeOfFleetForgetsTheRememberedSecretField(t *testing.T) {
+	h := secretHolding(t, theCardsPage, decisionNeed("d1"), otherWorker("a7"))
+	h.app.Clock = h.clock
+	h.app.StartRefresh()
+	h.click("Value of deploy-key")
+	h.tt.Type(madeUpSecret)
+	h.wait()
+	h.app.SelectFleet(secondID)
+	h.wait()
+	h.app.SelectFleet(fleetID)
+	h.wait()
+	h.app.Retry()
+	h.wait()
+	if h.tt.Focused("Value of deploy-key") {
+		t.Error("the value field took the keys after the fleet changed")
+	}
+}
+
+func TestASavedCardLeavesTheKeysInAnotherViewersField(t *testing.T) {
+	h := secretHolding(t, theCardsPage, decisionNeed("d1"), decisionNeed("d2"), otherWorker("a7"))
+	d := h.f.extra["d2"]
+	d.Secret = nil
+	h.f.extra["d2"] = d
+	h.click("Value of deploy-key")
+	posted := postLater(h.app)
+	h.tt.Type(madeUpSecret)
+	h.press(ui.KeyEnter)
+	saved := waitPost(t, posted)
+	h.app.Post = nil
+	h.app.OpenRef("d2")
+	h.wait()
+	h.click("Note")
+	h.tt.Type("keep")
+	h.wait()
+	if h.app.AnswerNote != "keep" {
+		t.Fatalf("the note is %q", h.app.AnswerNote)
+	}
+	saved()
+	h.wait()
+	h.tt.Type(" going")
+	h.wait()
+	if h.app.AnswerNote != "keep going" {
+		t.Errorf("the answer took the keys from the field being written: %q", h.app.AnswerNote)
+	}
+}
+
 func TestTheSecretsPageDrawsNoDirectionCharacter(t *testing.T) {
 	f := secretsFixture(t)
 	const reason = "Log in \u202enow\u202c to retry"

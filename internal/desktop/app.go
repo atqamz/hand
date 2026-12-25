@@ -772,6 +772,7 @@ func (a *App) Show(s Screen) {
 	a.nfOpen = false
 	a.closeRemoteForm()
 	a.clearSecrets()
+	a.sec.focusNext = false
 	a.Screen, a.Ref, a.back = s, "", nil
 	a.resetDoc()
 	if s == AlertsScreen {
@@ -853,6 +854,7 @@ func (a *App) openPage(s Screen, ref, report string, target *Report, opener stri
 		a.focusBack = opener
 	}
 	a.clearSecrets()
+	a.sec.focusNext = false
 	a.viewerFocus = true
 	if a.base == BoardScreen {
 		a.tabFor = ref
@@ -1294,7 +1296,11 @@ func (a *App) Answer() {
 		} else {
 			a.noticeTitle = "The action did not go through"
 			a.notice = friendly(err)
-			a.focusSecretCard()
+			if a.Decision.Secret != nil && !a.remoteFleet() {
+				a.messageSupervisor()
+			} else {
+				a.focusSecretCard()
+			}
 		}
 		a.noticeKey = "answer:" + ref
 		a.noticeError = true
