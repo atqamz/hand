@@ -127,7 +127,7 @@ fun alertOpens(ref: String): AlertOpens? =
   else refTarget(ref).takeIf { it != ThreadTarget.None }?.let(AlertOpens::Page)
 
 private fun reportAsks(alert: AlertReceipt) =
-  alert.kind == "attempt.blocked" && !alert.text.startsWith("${alert.ref} blocked: ")
+  alert.kind == "attempt.blocked" && !alert.text.startsWith("${alert.ref} blocked:")
 
 private fun alertTitle(kind: String) =
   ALERT_TITLES[kind] ?: kind.replace('.', ' ').replaceFirstChar(Char::uppercaseChar).ifEmpty { "Alert" }
@@ -137,7 +137,7 @@ private fun alertDetail(alert: AlertReceipt) =
     reportAsks(alert) -> alert.text.removePrefix("${alert.ref} ")
     alert.kind == "decision.asked" -> alert.text.replaceFirst(DECISION_HEAD, "$1: ")
     alert.kind.startsWith("attempt.") ->
-      alert.text.removePrefix("${alert.ref} ${alert.kind.substringAfter('.')}: ")
+      alert.text.removePrefix("${alert.ref} ${alert.kind.substringAfter('.')}:").trimStart()
     else -> alert.text
   }
 

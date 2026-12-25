@@ -121,6 +121,10 @@ class AlertsModelTest {
       line("attempt.blocked", "a3", "a3 blocked: no disk")
     )
     assertEquals(
+      listOf("Worker blocked", "a3", "", page(ThreadTarget.Attempt("a3"))),
+      line("attempt.blocked", "a3", "a3 blocked:")
+    )
+    assertEquals(
       listOf("Worker needs you", "a3", "needs you (r12): no disk", page(ThreadTarget.Attempt("a3"))),
       line("attempt.blocked", "a3", "a3 needs you (r12): no disk")
     )
