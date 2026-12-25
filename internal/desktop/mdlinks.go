@@ -30,8 +30,6 @@ type mdBuild struct {
 	pieces []mdPiece
 	html   []string
 	onLink func(string)
-	a      *App
-	c      *ui.Context
 }
 
 func (a *App) withLinkBlock(prev func(*ui.Context, *parser.Document, int) bool) func(*ui.Context, *parser.Document, int) bool {
@@ -160,7 +158,7 @@ func (a *App) linkBlock(c *ui.Context, d *parser.Document, i int) bool {
 		base.size = heading.Size * th.FontSize
 		base.color = heading.Color
 	}
-	md := &mdBuild{th: &th, in: in, onLink: a.md.OnLink, a: a, c: c}
+	md := &mdBuild{th: &th, in: in, onLink: a.md.OnLink}
 	md.inlines(0, len(in), base, -1)
 	pieces := md.pieces
 	var el ui.Element
