@@ -211,6 +211,34 @@ func TestReadTableReportsAReadError(t *testing.T) {
 	}
 }
 
+func TestAReadTableKeepsTheChosenRecord(t *testing.T) {
+	makeTable := func(rows ...string) *docTable {
+		raw := [][]string{{"id"}}
+		for _, row := range rows {
+			raw = append(raw, []string{row})
+		}
+		return newDocTable(raw, false)
+	}
+	for _, tc := range []struct {
+		name          string
+		before, after []string
+		chosen, want  int
+	}{
+		{"rows added above", []string{"a", "b", "c"}, []string{"new", "a", "b", "c"}, 2, 3},
+		{"rows removed above", []string{"new", "a", "b", "c"}, []string{"a", "b", "c"}, 3, 2},
+		{"record gone", []string{"a", "b", "c"}, []string{"a", "c"}, 1, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			held := makeTable(tc.before...)
+			held.chosen = tc.chosen
+			held.take(makeTable(tc.after...))
+			if held.chosen != tc.want || held.state.Selected != &held.chosen {
+				t.Fatalf("chosen %d, want %d", held.chosen, tc.want)
+			}
+		})
+	}
+}
+
 func TestAReadTableTakesOverTheChosenRow(t *testing.T) {
 	for _, tc := range []struct{ rows, want int }{{20, 5}, {6, 5}, {5, -1}, {0, -1}} {
 		parsed := func(n int) *docTable {

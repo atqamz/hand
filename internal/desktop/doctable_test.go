@@ -375,6 +375,31 @@ func TestATableCopiesItsFileACellAndARow(t *testing.T) {
 	})
 }
 
+func TestACopiedRowFollowsItsRecordAcrossAReload(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprint("dark=", dark), func(t *testing.T) {
+			f := kindsFixture(t)
+			const path = "reports/t1/insert.csv"
+			f.docLines[path] = []string{"id,note", "a,1", "b,2", "c,3"}
+			f.docs[path] = desktop.Doc{Path: path, Name: "insert.csv", Kind: "csv", Text: true, Size: 40, FolderPage: 1}
+			app, tt := openKind(t, f, path, dark)
+			tt.Key(0, ui.KeyDown)
+			tt.Key(0, ui.KeyDown)
+			tt.Key(ui.Cmd, ui.KeyC)
+			if got := tt.Clipboard(); got != "b\t2" {
+				t.Fatalf("before reload the copy is %q", got)
+			}
+			f.docLines[path] = []string{"id,note", "new,0", "a,1", "b,2", "c,3"}
+			app.Retry()
+			tt.Frame()
+			tt.Key(ui.Cmd, ui.KeyC)
+			if got := tt.Clipboard(); got != "b\t2" {
+				t.Errorf("the reload moved the chosen row: the copy is %q", got)
+			}
+		})
+	}
+}
+
 func TestACopiedRowKeepsEveryCharacterOfItsCells(t *testing.T) {
 	both(t, func(t *testing.T, dark bool) {
 		f := kindsFixture(t)

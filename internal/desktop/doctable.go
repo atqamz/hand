@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -111,13 +112,19 @@ func newDocTable(raw [][]string, more bool) *docTable {
 }
 
 func (t *docTable) take(now *docTable) {
-	state, chosen, focus := t.state, t.chosen, t.focus
+	state, chosen, focus := t.state, -1, t.focus
+	if t.chosen >= 0 && t.chosen < t.dataRows() && t.chosen+1 < len(t.raw) {
+		row := t.raw[t.chosen+1]
+		for i := 1; i < len(now.raw); i++ {
+			if slices.Equal(now.raw[i], row) {
+				chosen = i - 1
+				break
+			}
+		}
+	}
 	*t = *now
 	t.state, t.chosen, t.focus = state, chosen, focus
 	t.state.Selected = &t.chosen
-	if t.chosen >= t.dataRows() {
-		t.chosen = -1
-	}
 }
 
 func (t *docTable) dataRows() int { return max(len(t.rows)-1, 0) }
