@@ -58,20 +58,58 @@ const val ALERTS_TOO_OLD = "This host is too old to list alerts. Update Hand on 
 
 const val ALERTS_NONE = "No alerts in the last 7 days."
 
-const val ALERTS_NOTE =
-  "The last 7 days. Delay is the time from raised to acknowledged. Over 1 minute counts as slow."
-
 data class AlertLine(
   val seq: Long,
-  val raised: String,
-  val kind: String,
+  val day: String,
+  val time: String,
+  val title: String,
   val ref: String,
-  val text: String,
-  val delivered: String,
-  val acknowledged: String,
-  val delay: String,
-  val slow: Boolean
+  val detail: String,
+  val tone: Tone,
+  val mark: String?,
+  val opens: AlertOpens?
 )
+
+sealed interface AlertOpens {
+  data class Page(val target: ThreadTarget) : AlertOpens
+
+  data object Needs : AlertOpens
+}
+
+data class AlertsHead(val count: String, val missing: String?, val usual: String?)
+
+private val ALERT_TITLES =
+  mapOf(
+    "decision.asked" to "Decision asked",
+    "attempt.blocked" to "Worker blocked",
+    "attempt.quiet" to "Worker went quiet",
+    "attempt.limited" to "Worker hit a limit",
+    "attempt.failed" to "Worker failed",
+    "attempt.exited" to "Worker ended",
+    "attempt.interrupted" to "Worker interrupted",
+    "supervisor.blocked" to "Supervisor needs you",
+    "supervisor.limited" to "Supervisor hit a limit",
+    "supervisor.stalled" to "Supervisor stalled",
+    "supervisor.rollover" to "Supervisor rollover",
+    "runner.unreachable" to "Runner unreachable",
+    "mcp.down" to "MCP server failing",
+    "update.failed" to "Update failed"
+  )
+
+private val FAILED_KINDS = setOf("attempt.failed", "runner.unreachable", "mcp.down", "update.failed")
+
+private val WAITING_KINDS =
+  setOf(
+    "decision.asked",
+    "attempt.blocked",
+    "attempt.limited",
+    "supervisor.blocked",
+    "supervisor.limited",
+    "supervisor.stalled",
+    "supervisor.rollover"
+  )
+
+private val DECISION_HEAD = Regex("^(t\\d+) decision: ")
 
 fun alertDuration(seconds: Long): String {
   val hours = seconds / 3600
@@ -84,30 +122,56 @@ fun alertDuration(seconds: Long): String {
   }
 }
 
-fun alertLine(alert: AlertReceipt, zone: TimeZone): AlertLine =
-  AlertLine(
-    alert.seq,
-    historyWhen(alert.at, zone),
-    alert.kind,
-    alert.ref,
-    alert.text,
-    alert.fetchedAt.takeIf(String::isNotEmpty)?.let { historyWhen(it, zone) } ?: "no",
-    alert.ackedAt.takeIf(String::isNotEmpty)?.let { historyWhen(it, zone) } ?: "no",
-    alert.delaySeconds?.let(::alertDuration) ?: "no",
-    alert.slow
-  )
+fun alertOpens(ref: String): AlertOpens? =
+  if (ref == "supervisor" || ref.startsWith("runner:")) AlertOpens.Needs
+  else refTarget(ref).takeIf { it != ThreadTarget.None }?.let(AlertOpens::Page)
 
-fun alertStatCells(stats: AlertStats): List<Pair<String, String>> =
-  buildList {
-    add("alerts" to stats.total.toString())
-    add("not acknowledged" to stats.unacked.toString())
-    add("slow" to stats.slow.toString())
-    if (stats.p50 != null && stats.p95 != null && stats.max != null) {
-      add("median delay" to alertDuration(stats.p50))
-      add("95th percentile delay" to alertDuration(stats.p95))
-      add("longest delay" to alertDuration(stats.max))
-    }
+private fun alertTitle(kind: String) =
+  ALERT_TITLES[kind] ?: kind.replace('.', ' ').replaceFirstChar(Char::uppercaseChar).ifEmpty { "Alert" }
+
+private fun alertDetail(alert: AlertReceipt) =
+  when {
+    alert.kind == "decision.asked" -> alert.text.replaceFirst(DECISION_HEAD, "$1: ")
+    alert.kind.startsWith("attempt.") ->
+      alert.text.removePrefix("${alert.ref} ${alert.kind.substringAfter('.')}: ")
+    else -> alert.text
   }
+
+private fun alertTone(kind: String) =
+  when (kind) {
+    in FAILED_KINDS -> Tone.Fail
+    in WAITING_KINDS -> Tone.Wait
+    else -> Tone.Neutral
+  }
+
+private fun alertMark(alert: AlertReceipt) =
+  when {
+    alert.ackedAt.isEmpty() -> "not received"
+    alert.slow -> alert.delaySeconds?.let { "${alertDuration(it)} late" }
+    else -> null
+  }
+
+fun alertLine(alert: AlertReceipt, zone: TimeZone): AlertLine {
+  val opens = alertOpens(alert.ref)
+  return AlertLine(
+    alert.seq,
+    chatDay(alert.at, zone),
+    chatClock(alert.at, zone),
+    alertTitle(alert.kind),
+    if (opens is AlertOpens.Page) alert.ref else "",
+    alertDetail(alert),
+    alertTone(alert.kind),
+    alertMark(alert),
+    opens
+  )
+}
+
+fun alertsHead(data: AlertsData) =
+  AlertsHead(
+    "${data.stats.total} in ${data.days} days",
+    data.stats.unacked.takeIf { it > 0 }?.let { "$it not received" },
+    data.stats.p50?.let { "usual delay ${alertDuration(it)}" }
+  )
 
 fun alertsNewestFirst(data: AlertsData): AlertsData =
   data.copy(alerts = data.alerts.sortedByDescending { it.seq })

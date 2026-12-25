@@ -80,63 +80,67 @@ class AlertsModelTest {
   }
 
   @Test
-  fun theStatsCellsCarryTheTotalUnackedSlowAndEachPercentileUnderItsOwnName() {
-    assertEquals(
-      listOf(
-        "alerts" to "4",
-        "not acknowledged" to "1",
-        "slow" to "1",
-        "median delay" to "4s",
-        "95th percentile delay" to "1m35s",
-        "longest delay" to "1m35s"
-      ),
-      alertStatCells(alertsData.stats)
-    )
+  fun theHeadCountsTheAlertsSaysWhatIsMissingAndTheUsualDelay() {
+    assertEquals(AlertsHead("4 in 7 days", "1 not received", "usual delay 4s"), alertsHead(alertsData))
+    val received =
+      boardJson.decodeFromString(
+        AlertsData.serializer(),
+        alertsJson(stats = """{"total":5,"unacked":0,"slow":0,"p50_seconds":200,"p95_seconds":3700,"max_seconds":3700}""")
+      )
+    assertEquals(AlertsHead("5 in 7 days", null, "usual delay 3m20s"), alertsHead(received))
+    val none = boardJson.decodeFromString(AlertsData.serializer(), alertsJson(emptyList(), EMPTY_STATS))
+    assertEquals(AlertsHead("0 in 7 days", null, null), alertsHead(none))
   }
 
   @Test
-  fun theMedianAndThe95thPercentileAreNotTheSameCell() {
-    val stats = AlertStats(total = 5, unacked = 2, slow = 1, p50 = 10, p95 = 200, max = 3700)
-    val cells = alertStatCells(stats).toMap()
-    assertEquals("10s", cells["median delay"])
-    assertEquals("3m20s", cells["95th percentile delay"])
-    assertEquals("1h1m40s", cells["longest delay"])
-    assertEquals("2", cells["not acknowledged"])
-    assertEquals("1", cells["slow"])
-    assertEquals("5", cells["alerts"])
-  }
-
-  @Test
-  fun noAcknowledgedAlertShowsOnlyTheCounts() {
-    val cells = alertStatCells(boardJson.decodeFromString(AlertStats.serializer(), EMPTY_STATS))
-    assertEquals(listOf("alerts", "not acknowledged", "slow"), cells.map { it.first })
-  }
-
-  @Test
-  fun aReceiptLineSaysWhatWasDeliveredAcknowledgedAndHowLateItWas() {
+  fun onlyALateOrAMissingAlertCarriesAMark() {
     val lines = alertsData.alerts.map { alertLine(it, utc) }
-    val unacked = lines[0]
-    assertEquals("Tue 24 Nov 09:59", unacked.raised)
-    assertEquals("Tue 24 Nov 09:59", unacked.delivered)
-    assertEquals("no", unacked.acknowledged)
-    assertEquals("no", unacked.delay)
-    assertFalse(unacked.slow)
-    val slow = lines[1]
-    assertEquals("1m35s", slow.delay)
-    assertTrue(slow.slow)
-    assertEquals("Tue 24 Nov 09:01", slow.acknowledged)
-    assertEquals("attempt.failed", slow.kind)
-    assertEquals("a3", slow.ref)
-    assertEquals("a3 failed: boom", slow.text)
-    assertEquals("4s", lines[2].delay)
-    assertFalse(lines[2].slow)
-    assertFalse(lines[3].slow)
+    assertEquals(listOf("not received", "1m35s late", null, null), lines.map { it.mark })
+    assertEquals(listOf("09:59", "09:00", "18:30", "08:15"), lines.map { it.time })
+    assertEquals(listOf("Tue 24 Nov", "Tue 24 Nov", "Mon 23 Nov", "Mon 23 Nov"), lines.map { it.day })
   }
 
   @Test
-  fun anUndeliveredReceiptSaysSo() {
-    val line = alertLine(AlertReceipt(seq = 9, at = "2026-11-24T10:00:00Z", kind = "decision.asked"), utc)
-    assertEquals("no", line.delivered)
+  fun aRowSaysTheKindInWordsAndDropsOnlyWhatItAlreadySays() {
+    fun line(kind: String, ref: String, text: String) =
+      alertLine(AlertReceipt(seq = 9, kind = kind, ref = ref, text = text), utc)
+        .let { listOf(it.title, it.ref, it.detail, it.opens) }
+
+    fun page(target: ThreadTarget) = AlertOpens.Page(target)
+
+    assertEquals(
+      listOf("Worker failed", "a4", "boom", page(ThreadTarget.Attempt("a4"))),
+      line("attempt.failed", "a4", "a4 failed: boom")
+    )
+    assertEquals(
+      listOf("Worker went quiet", "a3", "turn ended without a new report", page(ThreadTarget.Attempt("a3"))),
+      line("attempt.quiet", "a3", "a3 quiet: turn ended without a new report")
+    )
+    assertEquals(
+      listOf("Worker blocked", "a3", "a3 reported stuck (r12): no disk", page(ThreadTarget.Attempt("a3"))),
+      line("attempt.blocked", "a3", "a3 reported stuck (r12): no disk")
+    )
+    assertEquals(
+      listOf("Decision asked", "d12", "t40: Pick a version", page(ThreadTarget.Decision("d12"))),
+      line("decision.asked", "d12", "t40 decision: Pick a version")
+    )
+    assertEquals(
+      listOf("Supervisor needs you", "", "supervisor s3 blocked: a key", AlertOpens.Needs),
+      line("supervisor.blocked", "supervisor", "supervisor s3 blocked: a key")
+    )
+    assertEquals(
+      listOf("Runner unreachable", "", "Runner box unreachable since 09:00", AlertOpens.Needs),
+      line("runner.unreachable", "runner:box", "Runner box unreachable since 09:00")
+    )
+    assertEquals(
+      listOf("MCP server failing", "", "Shared MCP server x keeps failing", null),
+      line("mcp.down", "mcp", "Shared MCP server x keeps failing")
+    )
+    assertEquals(
+      listOf("Update failed", "", "the hourly update has failed", null),
+      line("update.failed", "update", "the hourly update has failed")
+    )
+    assertEquals(listOf("Timer fired", "", "x1: later", null), line("timer.fired", "", "x1: later"))
   }
 
   @Test
