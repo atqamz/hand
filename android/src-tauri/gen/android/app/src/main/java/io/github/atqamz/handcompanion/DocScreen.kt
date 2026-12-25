@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -413,6 +415,7 @@ class DocTools(
   val html: @Composable (String, () -> Unit, Modifier) -> Unit = { _, _, _ -> }
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DocToolbar(
   state: DocState,
@@ -434,9 +437,10 @@ private fun DocToolbar(
   val text = body == DocBody.Text
   val preview = state.node?.kind == "html" && state.html != null
   if (!text && body != DocBody.Markdown && body != DocBody.Html) return
-  Row(
-    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(16.dp, 8.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp)
+  FlowRow(
+    Modifier.fillMaxWidth().padding(16.dp, 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp)
   ) {
     if (preview) Action(if (state.rendered) "Source" else "Rendered", tools.toggle)
     if (text) {
