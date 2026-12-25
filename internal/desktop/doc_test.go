@@ -130,15 +130,93 @@ func TestScenesTheMarkdownDocument(t *testing.T) {
 	docShots(t, "55-doc-markdown-1100x760", windowWidth, windowHeight,
 		func(a *desktop.App) { a.OpenDoc("reports/t1/design.md") },
 		func(t *testing.T, tt *ui.Tester, dark bool) {
-			mustText(t, tt, "Fleets / golden /", "reports", "t1", "design.md", "reports/t1/design.md", "Copy path",
+			mustText(t, tt, "Fleets / golden /", "reports", "t1", "design.md", "Copy path",
 				"2 KiB", "Next →", "notes.txt", "Nightly export pipeline: design", "Goals", "A manifest written last",
 				"Shipped", "Export job retried clean", "Region split", "Blocked")
+			mustNotText(t, tt, "reports/t1/design.md")
 			mustNotText(t, tt, "← Previous")
 			standupShape(t, tt, dark)
-			if !rowRun(tt.Image(), 720, kit.ColorsFor(dark).BG, 500) {
+			goals, ok := tt.Find("Goals")
+			if !ok {
+				t.Fatal("no Goals heading")
+			}
+			if !rowRun(tt.Image(), int(goals.Y)-8, kit.ColorsFor(dark).BG, 500) {
 				t.Error("the page under the text has no run of the ground")
 			}
 		})
+}
+
+func TestTheDocumentHeadIsCompactAndNamesTheFileOnce(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		app := newApp(t, docFixture(t))
+		app.OpenDoc("reports/t1/design.md")
+		tt := sized(t, app, windowWidth, windowHeight, dark)
+		texts := tt.Texts()
+		pageIdx := -1
+		for i, s := range texts {
+			if s == "The page" {
+				pageIdx = i
+				break
+			}
+		}
+		if pageIdx < 0 {
+			t.Fatal("no document page")
+		}
+		n := 0
+		for _, s := range texts[pageIdx+1:] {
+			if strings.Contains(s, "design.md") {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("dark=%v: the head names the file %d times, want once: %q", dark, n, texts[pageIdx+1:])
+		}
+		crumbs, ok := tt.Find("Fleets / golden /")
+		if !ok {
+			t.Fatal("no crumbs")
+		}
+		rendered, ok := tt.Find("Rendered")
+		if !ok {
+			t.Fatal("no Rendered toggle")
+		}
+		copyPath, ok := tt.Find("Copy path")
+		if !ok {
+			t.Fatal("no Copy path button")
+		}
+		if rendered.Y <= crumbs.Y || rendered.Y+rendered.H > copyPath.Y {
+			t.Errorf("dark=%v: the actions are not in the title row above the meta row: crumbs %v, toggle %v, copy %v",
+				dark, crumbs, rendered, copyPath)
+		}
+		page, ok := tt.Find("The page")
+		if !ok {
+			t.Fatal("no page")
+		}
+		heading, ok := tt.Find("Nightly export pipeline: design")
+		if !ok {
+			t.Fatal("no body heading")
+		}
+		img, line := tt.Image(), kit.ColorsFor(dark).Line
+		divider := -1
+		for y := int(page.Y) + 1; y < int(heading.Y) && divider < 0; y++ {
+			run := 0
+			for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+				if rgbIs(img.RGBAAt(x, y), line) {
+					if run++; run >= 200 {
+						divider = y
+						break
+					}
+				} else {
+					run = 0
+				}
+			}
+		}
+		if divider < 0 {
+			t.Fatalf("dark=%v: no divider under the head", dark)
+		}
+		if h := float32(divider) - page.Y; h > 125 {
+			t.Errorf("dark=%v: the document head is %.0f px tall, want at most 125", dark, h)
+		}
+	}
 }
 
 func TestScenesTheFolderListing(t *testing.T) {
@@ -656,7 +734,8 @@ func TestCopyPathCopiesTheFleetFolderJoinedWithThePath(t *testing.T) {
 	app := newApp(t, f)
 	app.OpenDoc("reports/t1/design.md")
 	tt := newTester(app)
-	mustText(t, tt, "reports/t1/design.md", "Copy path")
+	mustNotText(t, tt, "reports/t1/design.md")
+	mustText(t, tt, "Copy path")
 	click(t, tt, "Copy path")
 	if got, want := tt.Clipboard(), filepath.Join(home, "reports", "t1", "design.md"); got != want {
 		t.Fatalf("clipboard = %q, want %q", got, want)
