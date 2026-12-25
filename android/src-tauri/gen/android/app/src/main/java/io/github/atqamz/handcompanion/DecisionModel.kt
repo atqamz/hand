@@ -113,21 +113,25 @@ private val optionLine = Regex("""^\s*(\d+|[A-Z])[.)]\s+(.+)$""")
 fun prose(body: String, options: List<ChoiceOption>): String {
   if (options.isEmpty()) return body
   val left = options.associate { it.key to (it.picture != null) }.toMutableMap()
-  var fenced = false
+  var fence = ""
   val lines = body.lines()
   val keep = mutableListOf<String>()
   var i = 0
   while (i < lines.size) {
     val line = lines[i]
     i++
-    if (line.trim().startsWith("```")) {
-      fenced = !fenced
-    } else if (!fenced) {
-      val drawn = optionLine.find(line)?.groupValues?.get(1)?.let(left::remove)
-      if (drawn != null) {
-        if (drawn && i < lines.size && pictureLine(lines[i]) != null) i++
-        continue
+    val t = line.trimStart()
+    if (fence.isEmpty()) {
+      fence = opensFence(t)
+      if (fence.isEmpty()) {
+        val drawn = optionLine.find(line)?.groupValues?.get(1)?.let(left::remove)
+        if (drawn != null) {
+          if (drawn && i < lines.size && pictureLine(lines[i]) != null) i++
+          continue
+        }
       }
+    } else if (closesFence(t, fence)) {
+      fence = ""
     }
     keep += line
   }

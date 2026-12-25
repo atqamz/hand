@@ -185,6 +185,8 @@ func TestRenderOffersCandidates(t *testing.T) {
 		{"fenced with info", "```sh\ncat /abs/a.md\n```", nil},
 		{"fenced then prose", "```\n/abs/a.md\n```\n\n/abs/b.md", []string{"/abs/b.md"}},
 		{"unterminated fence", "```\n/abs/a.md", nil},
+		{"tilde fenced", "~~~\n/abs/a.md\n`reports/b.md`\n~~~", nil},
+		{"tilde fenced then prose", "~~~\n/abs/a.md\n~~~\n\n/abs/b.md", []string{"/abs/b.md"}},
 		{"markdown link text", "[/abs/a.md](https://x.test/y)", nil},
 		{"unclosed code span stays prose", "`/abs/a.md", []string{"/abs/a.md"}},
 	} {

@@ -28,13 +28,16 @@ func exportedLinks(text string, resolve func(string) string) []string {
 		}
 		return href != ""
 	}
-	fenced := false
+	fence := ""
 	for _, line := range strings.Split(text, "\n") {
-		if strings.HasPrefix(line, "```") {
-			fenced = !fenced
+		t := strings.TrimSpace(line)
+		if fence != "" {
+			if markdown.ClosesFence(t, fence) {
+				fence = ""
+			}
 			continue
 		}
-		if fenced {
+		if fence = markdown.OpensFence(t); fence != "" {
 			continue
 		}
 		line = strings.NewReplacer("**", " ", "~~", " ", "*", " ").Replace(line)
@@ -88,6 +91,7 @@ func TestRenderLinksWhatTheExportedCandidatesAndResolutionAccept(t *testing.T) {
 		"| a | b |\n|---|---|\n| " + abs("reports/one.md") + " | `reports/t1/flow.png` |",
 		"# " + abs("reports/one.md") + "\n\n## `reports/one.md`",
 		"```\n" + abs("reports/one.md") + "\n`reports/one.md`\n```\n\n" + abs("reports/t1/flow.png"),
+		"~~~\n" + abs("reports/one.md") + "\n`reports/one.md`\n~~~\n\n" + abs("reports/t1/flow.png"),
 		"x" + abs("reports/one.md") + " a/" + abs("reports/one.md") + " https://x.test" + abs("reports/one.md"),
 		"[" + abs("reports/one.md") + "](https://x.test/y) `" + abs("reports/one.md"),
 		"`reports/one.md` `reports/one.md` " + abs("reports/one.md") + " " + abs("reports/one.md"),

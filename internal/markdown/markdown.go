@@ -83,8 +83,9 @@ func blocks(b *strings.Builder, lines []string, quotes bool, refs opts, depth in
 		case strings.TrimSpace(line) == "":
 			i++
 		case fence(line):
+			open := OpensFence(strings.TrimSpace(line))
 			j := i + 1
-			for j < len(lines) && !fence(lines[j]) {
+			for j < len(lines) && !ClosesFence(strings.TrimSpace(lines[j]), open) {
 				j++
 			}
 			b.WriteString("<pre><code>" + html.EscapeString(strings.Join(lines[i+1:j], "\n")) + "</code></pre>")
@@ -271,7 +272,7 @@ func heading(line string) int {
 	return n
 }
 
-func fence(line string) bool { return strings.HasPrefix(strings.TrimSpace(line), "```") }
+func fence(line string) bool { return OpensFence(strings.TrimSpace(line)) != "" }
 
 func list(b *strings.Builder, lines []string, i int, tag string, ordered bool, refs opts, depth int) int {
 	open := "<" + tag + ">"

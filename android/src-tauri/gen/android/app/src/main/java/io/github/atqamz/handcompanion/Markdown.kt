@@ -103,8 +103,9 @@ private class MarkdownParser(private val options: MarkdownOptions) {
       when {
         line.isBlank() -> i++
         fence(line) -> {
+          val open = opensFence(line)
           var j = i + 1
-          while (j < lines.size && !fence(lines[j])) j++
+          while (j < lines.size && !closesFence(lines[j], open)) j++
           out += MdCodeBlock(lines.subList(i + 1, j).joinToString("\n"))
           i = j + 1
         }
@@ -469,7 +470,25 @@ private fun merge(spans: List<MdInline>): List<MdInline> {
   return out
 }
 
-private fun fence(line: String) = line.trimStart().startsWith("```")
+internal fun opensFence(line: String): String {
+  val t = line.trimStart()
+  if (t.isEmpty()) return ""
+  val c = t[0]
+  if (c != '`' && c != '~') return ""
+  var n = 1
+  while (n < t.length && t[n] == c) n++
+  if (n < 3) return ""
+  if (c == '`' && '`' in t.substring(n)) return ""
+  return t.substring(0, n)
+}
+
+internal fun closesFence(line: String, open: String): Boolean {
+  val t = line.trimStart().trimEnd(' ', '\t')
+  if (open.isEmpty() || !t.startsWith(open)) return false
+  return t.all { it == open[0] }
+}
+
+private fun fence(line: String) = opensFence(line) != ""
 
 private fun rule(line: String): Boolean {
   val text = line.trim().replace(" ", "")
