@@ -218,6 +218,15 @@ private fun FleetModel.takes(): Boolean {
 
 private fun FleetModel.now() = state.value
 
+private fun FleetModel.drawn(entry: String): Drawn =
+  now().entries.firstOrNull { it.key == entry }?.let { now().drawn(it) } ?: Drawn(entry, null, null)
+
+private suspend fun FleetModel.pressNow(entry: String, keys: List<String>) = pressNow(drawn(entry), keys)
+
+private suspend fun FleetModel.pressAndExpire(entry: String, keys: List<String>) = pressAndExpire(drawn(entry), keys)
+
+private suspend fun FleetModel.forceNow() = forceNow(drawn("blocked:s1"))
+
 private class FakeTray(vararg refs: String) : Tray {
   val posted = refs.associate { "$FLEET/$it" to 1L }.toMutableMap()
 
@@ -778,6 +787,7 @@ class FleetModelTest {
       assertNull(model.pressNow("worker:a1", listOf("1")))
       assertFalse(model.takes())
       ms = 499
+      model.refresh()
       assertNull(model.pressNow("worker:a1", listOf("1")))
       assertFalse(model.takes())
       assertTrue(board.posts.isEmpty())
@@ -810,6 +820,10 @@ class FleetModelTest {
       model.toggle("worker:a1")
       model.toggle("worker:a1")
       waits("the same row again")
+      model.pressNow("worker:a1", listOf("1"))
+      assertNull("a pressed card closes", model.now().openKey())
+      model.toggle("worker:a1")
+      waits("a pressed card opened again")
       model.step(-1)
       waits("an arrow")
       model.select(Tab.Tasks)
@@ -1155,6 +1169,79 @@ class FleetModelTest {
   }
 
   @Test
+  fun aPressForAChangedQuestionCarriesTheDrawnGuardOnce() {
+    var needs = listOf(blockedNeed())
+    var held = supervisor()
+    val board =
+      Board(
+        { status(needs, supervisor = held) },
+        keysAnswer = { refused(409, "conflict") },
+        ackAnswer = { refused(409, "conflict") }
+      )
+    val model = model(board)
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      val blocked = model.drawn("blocked:s1")
+      held = supervisor(revision = 8)
+      model.refresh()
+      assertEquals("The screen moved; nothing was sent.", model.pressNow(blocked, listOf("2"))?.text)
+      needs = listOf(workerNeed())
+      model.refresh()
+      model.toggle("worker:a1")
+      val worker = model.drawn("worker:a1")
+      needs = listOf(workerNeed(digest = "moved"))
+      model.refresh()
+      assertEquals("The screen moved; nothing was sent.", model.pressNow(worker, listOf("1"))?.text)
+    }
+    assertEquals(
+      listOf(
+        "/api/v1/supervisor/keys" to """{"keys":["2"],"revision":7,"digest":"$DIGEST","after":0,"ref":"s1"}""",
+        "/api/v1/attempt/a1/keys" to """{"key":"1","revision":6,"after":2,"screen":"$DIGEST"}"""
+      ),
+      board.posts
+    )
+  }
+
+  @Test
+  fun aForcedTypeForAScreenThatMovedSendsNothingAndReadsAgain() {
+    val next = supervisor().replace(""""ref":"s1"""", """"ref":"s2"""")
+    listOf("another question" to supervisor(revision = 8), "another supervisor" to next, "no supervisor" to null)
+      .forEach { (way, after) ->
+        var held: String? = supervisor()
+        val board = Board({ status(listOf(blockedNeed()), supervisor = held) })
+        val model = model(board)
+        runBlocking {
+          model.refresh()
+          val drawn = model.drawn("blocked:s1")
+          held = after
+          model.refresh()
+          val reads = board.calls.size
+          assertEquals(way, "s1 moved; nothing was typed.", model.forceNow(drawn)?.text)
+          assertTrue(way, board.calls.size > reads)
+        }
+        assertTrue(way, board.posts.isEmpty())
+      }
+  }
+
+  @Test
+  fun aSupervisorControlActsOnlyOnTheSupervisorThatWasDrawn() {
+    var held = supervisor()
+    val model = model(Board({ status(listOf(blockedNeed()), supervisor = held) }))
+    var ran = 0
+    runBlocking {
+      model.refresh()
+      val drawn = model.drawn("blocked:s1")
+      model.onSupervisor(drawn) { ran++ }
+      held = supervisor().replace(""""ref":"s1"""", """"ref":"s2"""")
+      model.refresh()
+      model.onSupervisor(drawn) { ran++ }
+    }
+    assertEquals(1, ran)
+    assertEquals(Notice("s1", "The supervisor changed; nothing was done."), model.now().notice)
+  }
+
+  @Test
   fun theForceBodyNamesTheSupervisorOnScreen() {
     val board =
       Board(
@@ -1492,6 +1579,7 @@ class FleetModelTest {
       model.refresh()
       model.pressNow("blocked:s1", listOf("2"))
       assertEquals("Sent 2 · waiting…", model.now().pressed["blocked:s1"])
+      model.toggle("blocked:s1")
       model.forceNow()
     }
     assertEquals(Notice("s1", "Typed the queued messages to s1."), model.now().notice)
