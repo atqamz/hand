@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -117,6 +119,7 @@ private fun TaskHead(detail: TaskDetail, onTarget: (ThreadTarget) -> Unit) {
   HorizontalDivider(color = hand.line)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AskedCard(decision: TaskDecision, onTarget: (ThreadTarget) -> Unit) {
   val hand = LocalHand.current
@@ -137,7 +140,10 @@ private fun AskedCard(decision: TaskDecision, onTarget: (ThreadTarget) -> Unit) 
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Text(decision.headline, style = type.titleMedium)
       answerLine(decision)?.let { Meta(it) }
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+      ) {
         Chip(if (open) "decision" else decision.status, if (open) Tone.Wait else Tone.Neutral, 20)
         Text(decision.ref, color = hand.muted, style = HandMono)
         localTime(decision.createdAt)?.let { Meta(it) }
@@ -192,6 +198,7 @@ internal fun ReportCard(
 ) {
   val hand = LocalHand.current
   val shape = MaterialTheme.shapes.large
+  val titled = remember(report) { titled(report) }
   Column(
     Modifier.fillMaxWidth()
       .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -201,21 +208,16 @@ internal fun ReportCard(
     Column(
       Modifier.fillMaxWidth()
         .background(hand.fill(reportFill(report.status)))
+        .clickable { onTarget(reportTarget(report)) }
         .padding(12.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          report.ref,
-          Modifier.clickable { onTarget(reportTarget(report)) },
-          color = hand.muted,
-          style = HandMono
-        )
+        Text(report.ref, color = hand.muted, style = HandMono)
         Text(
           annotated(markdownInline(shown(report.summary)), fleet, onTarget),
-          Modifier.weight(1f)
-            .clickable { onTarget(reportTarget(report)) },
-          maxLines = if (titled(report)) Int.MAX_VALUE else 2,
+          Modifier.weight(1f),
+          maxLines = if (titled) Int.MAX_VALUE else 2,
           overflow = TextOverflow.Ellipsis,
           style = type.titleMedium
         )
@@ -244,7 +246,7 @@ internal fun ReportCard(
         localTime(report.createdAt)?.let { Meta(it) }
       }
     }
-    val body = if (titled(report)) reportRest(report.body) else report.body
+    val body = if (titled) reportRest(report.body) else report.body
     if (body.isNotEmpty()) {
       val blocks = remember(body) { markdownWithPictures(body) }
       Column(Modifier.padding(12.dp, 12.dp, 12.dp, 2.dp)) { MarkdownBody(blocks, fleet, onTarget) }
@@ -356,9 +358,7 @@ private const val TITLE_CHARS = 80
 
 private fun titled(report: TaskReport): Boolean =
   report.summary.length <= TITLE_CHARS &&
-    !report.summary.startsWith("```") &&
-    !report.summary.startsWith("|") &&
-    report.body.trim().substringBefore('\n').trim() == report.summary
+    (markdownWithPictures(report.body).firstOrNull() as? MdParagraph)?.lines?.first() == markdownInline(report.summary)
 
 @Composable
 private fun HistoryHead(events: List<TaskEvent>, more: Boolean, open: Boolean, onToggle: () -> Unit) {

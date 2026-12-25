@@ -53,6 +53,8 @@ data class Entry(val need: Need, val opens: Opens) {
 
 data class Notice(val ref: String, val text: String)
 
+data class Drawn(val entry: String, val ref: String?, val keys: Keys?)
+
 data class FleetState(
   val name: String? = null,
   val pill: Badge? = null,
@@ -210,6 +212,16 @@ fun FleetState.openKey(): String? {
   return if (open == null) keys.firstOrNull() else open.takeIf { it in keys }
 }
 
+fun FleetState.drawn(entry: Entry): Drawn {
+  val need = entry.need
+  if (need.kind != "worker") return Drawn(entry.key, supervisor?.ref, supervisor?.keys)
+  return Drawn(
+    entry.key,
+    need.attempt?.takeIf(String::isNotEmpty) ?: need.ref,
+    need.keys?.let { Keys(it.revision, it.digest, it.pressed) }
+  )
+}
+
 data class Triage(val at: Int, val of: Int) {
   val first = at == 1
   val last = at == of
@@ -282,6 +294,7 @@ internal val SCREEN_KINDS = setOf("blocked", "worker")
 private const val NOTICE_MILLIS = 4_000L
 internal const val OPEN_PAUSE_MILLIS = 500L
 private const val SCREEN_MOVED = "The screen moved; nothing was sent."
+private const val SUPERVISOR_CHANGED = "The supervisor changed; nothing was done."
 private const val SCREEN_DENIED = "The screen was denied."
 private const val LINK_SLOW_MILLIS = 5_000L
 private const val LIVE_FAILURES = 3
@@ -614,6 +627,17 @@ class FleetModel(
     if (ready()) action()
   }
 
+  fun onSupervisor(drawn: Drawn, action: () -> Unit) {
+    val state = mutableState.value
+    if (drawn.entry == state.openKey() && drawn.ref == state.supervisor?.ref) return action()
+    val notice = Notice(drawn.ref.orEmpty(), SUPERVISOR_CHANGED)
+    mutableState.update { it.noticed(notice) }
+    viewModelScope.launch {
+      refresh()
+      expire(notice)
+    }
+  }
+
   fun appear() {
     opened = null
     arm()
@@ -663,31 +687,26 @@ class FleetModel(
     }
   }
 
-  fun press(entry: String, keys: List<String>) {
-    viewModelScope.launch { pressAndExpire(entry, keys) }
+  fun press(drawn: Drawn, keys: List<String>) {
+    viewModelScope.launch { pressAndExpire(drawn, keys) }
   }
 
-  suspend fun pressAndExpire(entry: String, keys: List<String>) {
-    send(entry, keys)?.let { expire(it.notice, it.entry) }
+  suspend fun pressAndExpire(drawn: Drawn, keys: List<String>) {
+    send(drawn, keys)?.let { expire(it.notice, it.entry) }
   }
 
-  suspend fun pressNow(entry: String, keys: List<String>): Notice? = send(entry, keys)?.notice
+  suspend fun pressNow(drawn: Drawn, keys: List<String>): Notice? = send(drawn, keys)?.notice
 
-  private suspend fun send(entryKey: String, keys: List<String>): Receipt? {
+  private suspend fun send(drawn: Drawn, keys: List<String>): Receipt? {
     val state = mutableState.value
-    if (entryKey != state.openKey() || !ready()) return null
+    if (drawn.entry != state.openKey() || !ready()) return null
     val entry =
       state.entries.firstOrNull {
-        it.key == entryKey && it.need.kind in SCREEN_KINDS
+        it.key == drawn.entry && it.need.kind in SCREEN_KINDS
       } ?: return null
     val worker = entry.need.kind == "worker"
-    val supervisor = state.supervisor
-    val ref =
-      if (worker) entry.need.attempt?.takeIf(String::isNotEmpty) ?: entry.need.ref ?: return null
-      else supervisor?.ref ?: return null
-    val guard =
-      if (worker) entry.need.keys?.let { Keys(it.revision, it.digest, it.pressed) }
-      else supervisor?.keys
+    val ref = drawn.ref ?: return null
+    val guard = drawn.keys
     if (guard == null || entry.key in state.pressing) return null
     mutableState.update { it.noticed(null).copy(pressing = it.pressing + entry.key) }
     try {
@@ -748,15 +767,23 @@ class FleetModel(
     return Receipt(notice, entry.key)
   }
 
-  fun force() {
-    viewModelScope.launch { forceNow() }
+  fun force(drawn: Drawn) {
+    viewModelScope.launch { forceNow(drawn) }
   }
 
-  suspend fun forceNow(): Notice? {
-    val supervisor = mutableState.value.supervisor ?: return null
+  suspend fun forceNow(drawn: Drawn): Notice? {
+    val ref = drawn.ref ?: return null
     mutableState.update { it.noticed(null) }
-    val body = buildJsonObject { put("ref", supervisor.ref) }
-    val typed = Notice(supervisor.ref, "Typed the queued messages to ${supervisor.ref}.")
+    val state = mutableState.value
+    val current = state.entries.firstOrNull { it.key == drawn.entry && it.key == state.openKey() }
+    val moved = Notice(ref, "$ref moved; nothing was typed.")
+    if (current == null || state.drawn(current) != drawn) {
+      refresh()
+      mutableState.update { it.noticed(moved) }
+      return moved
+    }
+    val body = buildJsonObject { put("ref", ref) }
+    val typed = Notice(ref, "Typed the queued messages to $ref.")
     val notice =
       try {
         when (val sent = client.write("supervisor/force", body.toString(), Status.serializer())) {
@@ -769,15 +796,19 @@ class FleetModel(
         typed
       } catch (error: BoardError) {
         if (error == BoardError.Unpaired) mutableState.update { it.copy(unpaired = true) }
-        Notice(
-          supervisor.ref,
-          when (error) {
-            is BoardError.Conflict -> "${supervisor.ref} moved; nothing was typed."
-            BoardError.Lost,
-            BoardError.TimedOut -> "Not sure the messages reached ${supervisor.ref}."
-            else -> "Could not type the queued messages."
-          }
-        )
+        if (error is BoardError.Conflict) {
+          refresh()
+          moved
+        } else {
+          Notice(
+            ref,
+            when (error) {
+              BoardError.Lost,
+              BoardError.TimedOut -> "Not sure the messages reached $ref."
+              else -> "Could not type the queued messages."
+            }
+          )
+        }
       }
     mutableState.update { it.noticed(notice) }
     return notice

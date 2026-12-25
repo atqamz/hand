@@ -72,8 +72,10 @@ class TaskTapsTest {
       tap("Pin luvus to which version?")
       tap("Mark r90 read")
       tap("History")
+      assertTrue(size("Three places install luvus").second >= 48f)
+      tap("Three places install luvus")
     }
-    assertEquals(listOf("open d12", "open d12", "read r90", "history"), did)
+    assertEquals(listOf("open d12", "open d12", "read r90", "history", "open null"), did)
     assertEquals(1, labels.count { it == "Pin luvus to which version?" })
     assertEquals(1, labels.count { it == "Three places install luvus" })
     assertFalse("the history is closed", labels.any { "d12 asked" in it })
@@ -86,6 +88,26 @@ class TaskTapsTest {
     var labels = emptyList<String>()
     shown(waiting.copy(waiting = listOf(Waiting.Unread(report)))) { labels = labels() }
     assertEquals(2, labels.count { it == long })
+  }
+
+  @Test
+  fun aShortFirstLineWithALinkKeepsTheLink() {
+    val line = "Log: [run 5](https://example.test/run/5)"
+    val report = unread.copy(summary = line, body = "$line\n\nOnly ci.yaml floats.")
+    var links = emptyList<Int>()
+    shown(waiting.copy(waiting = listOf(Waiting.Unread(report)))) { links = links("Log: ") }
+    assertEquals(1, links.sum())
+  }
+
+  @Test
+  fun theTimeOfADecisionStaysOnOneLineOnANarrowPhoneWithLargeText() {
+    paparazzi.unsafeUpdateConfig(
+      DeviceConfig.NEXUS_4.copy(screenWidth = 720, screenHeight = 3000, fontScale = 1.5f, orientation = ScreenOrientation.PORTRAIT)
+    )
+    val time = localTime(asked.createdAt)!!
+    var heights = 0 to 0
+    shown(waiting) { heights = leafHeight(time) to leafHeight("d12") }
+    assertTrue("$heights", heights.second > 0 && heights.first < heights.second * 3 / 2)
   }
 
   @Test
