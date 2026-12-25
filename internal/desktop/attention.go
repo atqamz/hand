@@ -360,10 +360,12 @@ func (a *App) notify(fleet string, s Signal) {
 	if f, ok := a.fleetByID(fleet); ok && f.Name != "" {
 		title += " · " + f.Name
 	}
+	id := notifyPrefix + fleet
 	if notifyRef.MatchString(s.Ref) {
 		body = s.Ref + " is blocked"
+		id += ":" + s.Ref
 	}
-	a.OnNotify(Alert{ID: notifyPrefix + fleet, Title: title, Body: body})
+	a.OnNotify(Alert{ID: id, Title: title, Body: body})
 }
 
 func (a *App) SetNotify(on bool) {
@@ -380,10 +382,20 @@ func (a *App) NotifyDenied() {
 }
 
 func (a *App) OpenAttention(id string) bool {
-	fleet, ok := strings.CutPrefix(id, notifyPrefix)
-	if !ok || !fleetIDShape.MatchString(fleet) || !a.hasFleet(fleet) {
+	rest, ok := strings.CutPrefix(id, notifyPrefix)
+	if !ok {
+		return false
+	}
+	fleet, ref, hasRef := strings.Cut(rest, ":")
+	if !fleetIDShape.MatchString(fleet) || !a.hasFleet(fleet) {
+		return false
+	}
+	if hasRef && !notifyRef.MatchString(ref) {
 		return false
 	}
 	a.SelectFleet(fleet)
+	if ref != "" {
+		a.OpenRef(ref)
+	}
 	return true
 }

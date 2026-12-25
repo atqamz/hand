@@ -64,7 +64,7 @@ func TestABlockedRiseNotifiesTheSelectedFleetWithItsRef(t *testing.T) {
 	app.SetFocused(false)
 	setNeeds(f, fleetID, blockedNeed)
 	n.advance(clock, 10*time.Second)
-	want := desktop.Alert{ID: "attn:" + fleetID, Title: "Hand · golden", Body: "s1 is blocked"}
+	want := desktop.Alert{ID: "attn:" + fleetID + ":s1", Title: "Hand · golden", Body: "s1 is blocked"}
 	if len(n.got) != 1 || n.got[0] != want {
 		t.Fatalf("alerts %v, want [%v]", n.got, want)
 	}
@@ -90,7 +90,7 @@ func TestAWorkerBlockNotifiesToo(t *testing.T) {
 	app.SetFocused(false)
 	setNeeds(f, fleetID, desktop.Needs{Waiting: 1, Worst: "worker", WorstWord: "blocked", Items: []desktop.Need{{Kind: "worker", Ref: "a1"}}})
 	n.advance(clock, 10*time.Second)
-	if len(n.got) != 1 || n.got[0].Body != "a1 is blocked" {
+	if len(n.got) != 1 || n.got[0].ID != "attn:"+fleetID+":a1" || n.got[0].Body != "a1 is blocked" {
 		t.Fatalf("alerts %v", n.got)
 	}
 }
@@ -205,7 +205,7 @@ func TestTwoFleetsAreNotifiedTenSecondsApart(t *testing.T) {
 	n.advance(clock, 5*time.Second)
 	setAttn(f, secondID, blockedNeed)
 	n.advance(clock, 5*time.Second)
-	if len(n.got) != 1 || n.got[0].ID != "attn:"+fleetID {
+	if len(n.got) != 1 || n.got[0].ID != "attn:"+fleetID+":s1" {
 		t.Fatalf("alerts %v inside ten seconds", n.got)
 	}
 	setAttn(f, secondID, desktop.Needs{})
@@ -290,10 +290,39 @@ func TestClickingANotificationOpensItsFleetsBoard(t *testing.T) {
 	}
 }
 
+func TestClickingANotificationOpensItsItem(t *testing.T) {
+	cases := []struct {
+		ref   string
+		want  desktop.Screen
+		opref string
+	}{
+		{"t1", desktop.TaskScreen, "t1"},
+		{"a1", desktop.AttemptScreen, "a1"},
+		{"d1", desktop.DecisionScreen, "d1"},
+		{"r1", desktop.TaskScreen, "t1"},
+	}
+	for _, c := range cases {
+		t.Run(c.ref, func(t *testing.T) {
+			f := quietPair(t)
+			app, _, _ := notifyApp(t, f)
+			app.SelectFleet(secondID)
+			app.Show(desktop.TasksScreen)
+			if !app.OpenAttention("attn:" + fleetID + ":" + c.ref) {
+				t.Fatal("a notification of a known fleet and ref was refused")
+			}
+			if app.Fleet.ID != fleetID || app.Screen != c.want || app.Ref != c.opref {
+				t.Fatalf("fleet %q screen %v ref %q after the click", app.Fleet.ID, app.Screen, app.Ref)
+			}
+		})
+	}
+}
+
 func TestAHostileNotificationIDChangesNothing(t *testing.T) {
 	for _, id := range []string{
 		"", "attn:", "attn:../x", "attn:" + strings.ToUpper(fleetID), "attn:fffffffffffff",
 		"attn:" + fleetID + "/x", fleetID, "x:" + fleetID, "attn:attn:" + fleetID, " attn:" + fleetID,
+		"attn:" + fleetID + ":", "attn:" + fleetID + ":../x", "attn:" + fleetID + ":S1",
+		"attn:" + fleetID + ":s1/x", "attn:" + fleetID + ":s1:extra",
 	} {
 		t.Run(id, func(t *testing.T) {
 			f := quietPair(t)
@@ -315,6 +344,9 @@ func TestAFleetThatLeftTheRailCannotBeOpenedFromANotification(t *testing.T) {
 	app, _, _ := notifyApp(t, f)
 	if app.OpenAttention("attn:f0000000000ff") {
 		t.Fatal("an unknown fleet was opened")
+	}
+	if app.OpenAttention("attn:f0000000000ff:a1") {
+		t.Fatal("an unknown fleet with a ref was opened")
 	}
 }
 
