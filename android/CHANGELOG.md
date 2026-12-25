@@ -8,6 +8,7 @@ The release job takes the section of the tag's version as the release notes; a t
 - Fixed: the document viewer's toolbar wraps its buttons so **Copy contents** never runs off the edge, also at large text.
 - Every file has a three-dot menu with **Open with another app**, **Save to phone**, **Share** and **Copy the path on the host**, including video, PDF, pictures and files with no viewer; larger files are copied in blocks.
 - Videos have **Mute** and **Full screen** controls; playback holds audio focus and continues when the phone turns, and full screen keeps Back and the controls reachable in both orientations.
+- Pictures and PDF pages zoom with two fingers or a double tap, pan while zoomed, and offer **Reset zoom**; a picture on its page keeps up to 12 million pixels so zooming stays sharp.
 - After an answer or **Mark read**, a bar at the bottom offers the next item in Needs' order: **All needs** or **Next:** the next item's word and ref. A tap opens it and the page never moves by itself; the bar and an item it opens ignore taps for half a second, and a decision's task line is a link.
 - The Alerts page has one row for each alert, in plain words, and a tap opens its item. Only an alert that arrived late or was not received carries a mark.
 - Fixed: an idle phone confirms an alert as soon as it shows it, so the alert's delay no longer counts the time to the next poll.
