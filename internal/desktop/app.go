@@ -180,6 +180,8 @@ type App struct {
 	noticeTitle    string
 	noticeKey      string
 	noticeError    bool
+	installed      bool
+	self           selfWatch
 	answerFor      string
 	answerAsked    string
 	answersOnDisk  map[string]string

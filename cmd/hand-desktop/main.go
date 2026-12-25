@@ -148,6 +148,8 @@ func main() {
 		}
 	})
 	app := desktop.New(desktop.Connect(os.Getenv, rd.RemoteStore, rd.RemoteClients, nil))
+	self, _ := os.Executable()
+	app.WatchExecutable(self)
 	app.Remote, app.RemoteOff = rd.desk, rd.off
 	app.Start = desktop.StartBoard(os.Getenv)
 	app.NewFleet = desktop.NewFleet(os.Getenv)

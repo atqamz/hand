@@ -77,7 +77,7 @@ While a document or folder is open, each board read asks `GET /api/v1/doc/PATH` 
 
 ## Launch and links
 
-The window holds a single-instance lock; a second launch hands its arguments to the running window, and `--open LINK` takes only the `handboard://open/` and `handboard://view/` grammars of `docs/companion.md`, validated before the lock and again by the window that receives it. The window never runs `hand open` and opens no Board page in a browser, because the Board has none: a Board link with no screen in the window shows an error, a test fails if any window entry runs `hand open`, and outside links (a delivered PR, an external Markdown link) still go to the system opener.
+The window holds a single-instance lock; a second launch hands its arguments to the running window, and `--open LINK` takes only the `handboard://open/` and `handboard://view/` grammars of `docs/companion.md`, validated before the lock and again by the window that receives it. A running window notices when its own executable file on disk is replaced and shows `A newer Hand Desktop is installed; close and open the window.` above the board. The window never runs `hand open` and opens no Board page in a browser, because the Board has none: a Board link with no screen in the window shows an error, a test fails if any window entry runs `hand open`, and outside links (a delivered PR, an external Markdown link) still go to the system opener.
 
 ## New fleet form
 
