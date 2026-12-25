@@ -90,10 +90,10 @@ jobs:
         if: needs.ci-detect-changes.outputs.go == 'true'
       - run: GOOS=darwin GOARCH=arm64 go vet ./...
         if: needs.ci-detect-changes.outputs.go == 'true'
-      - name: Test every package but internal/board and internal/cli
+      - name: Test every package but internal/board, internal/cli and internal/desktop
         if: needs.ci-detect-changes.outputs.go == 'true'
         run: |
-          go list ./... | grep -vE '/internal/(board|cli)$' > "$RUNNER_TEMP/packages"
+          go list ./... | grep -vE '/internal/(board|cli|desktop)$' > "$RUNNER_TEMP/packages"
           scratch=$RUNNER_TEMP/fleet/scratch/t1000-a1000
           mkdir -p "$scratch"
           touch "$RUNNER_TEMP/fleet/hand.db"
@@ -148,6 +148,31 @@ jobs:
             tests: the rest
             flag: -skip
             pattern: '^Test[A-M]'
+          - name: desktop
+            package: ./internal/desktop
+            tests: A3 to AL
+            flag: -run
+            pattern: '^TestA[0-9A-L]'
+          - name: desktop
+            package: ./internal/desktop
+            tests: AM to AR
+            flag: -run
+            pattern: '^TestA[M-R]'
+          - name: desktop
+            package: ./internal/desktop
+            tests: AS to At
+            flag: -run
+            pattern: '^TestA[S-Za-z]'
+          - name: desktop
+            package: ./internal/desktop
+            tests: B to R
+            flag: -run
+            pattern: '^Test[B-R]'
+          - name: desktop
+            package: ./internal/desktop
+            tests: the rest
+            flag: -skip
+            pattern: '^(TestA[0-9A-L]|TestA[M-R]|TestA[S-Za-z]|Test[B-R])'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
