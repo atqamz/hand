@@ -345,8 +345,8 @@ class DocModel(
             shown.audio?.let { opened ->
               opened.copy(
                 position = resume.coerceAtMost(opened.duration),
-                muted = it.audio?.muted == true,
-                fullscreen = it.audio?.fullscreen == true
+                muted = this.muted,
+                fullscreen = this.fullscreen
               )
             }
           shown.copy(loading = false, wrap = it.wrap, audio = audio)
@@ -450,12 +450,18 @@ class DocModel(
         return DocState(node = node, problem = "The video could not be loaded.")
       }
     val live = currentCoroutineContext().isActive
-    val muted = mutableState.value.audio?.muted == true
     if (!adopt(opened, live, mine, open)) return DocState(node = node)
     (opened as? VideoPlayer)?.setMuted(muted)
     return DocState(
       node = node,
-      audio = Playback(duration = opened.duration, width = opened.width, height = opened.height, muted = muted)
+      audio =
+        Playback(
+          duration = opened.duration,
+          width = opened.width,
+          height = opened.height,
+          muted = muted,
+          fullscreen = fullscreen
+        )
     )
   }
 
@@ -513,6 +519,8 @@ class DocModel(
   private var stops = 0
   private var resume = 0
   private var hasFocus = false
+  private var muted = false
+  private var fullscreen = false
 
   private val events =
     object : AudioEvents {
@@ -554,9 +562,11 @@ class DocModel(
     giveFocus()
   }
 
-  private fun takeFocus(video: Boolean) {
-    val take = synchronized(media) { if (hasFocus) false else { hasFocus = true; true } }
-    if (take) focus.hold(video) { pause() }
+  private fun takeFocus(video: Boolean): Boolean {
+    if (synchronized(media) { hasFocus }) return true
+    if (!focus.hold(video) { pause() }) return false
+    synchronized(media) { hasFocus = true }
+    return true
   }
 
   private fun giveFocus() {
@@ -620,15 +630,18 @@ class DocModel(
         }
         player = current
         (current as? VideoPlayer)?.let {
-          it.setMuted(mutableState.value.audio?.muted == true)
+          it.setMuted(muted)
           it.display(holder)
         }
       }
     }
-    (current as? VideoPlayer)?.setMuted(mutableState.value.audio?.muted == true)
+    (current as? VideoPlayer)?.setMuted(muted)
     val from = if (view.duration > 0 && view.position >= view.duration) 0 else view.position
+    if (!takeFocus(current is VideoPlayer)) {
+      mutableState.update { it.copy(audio = it.audio?.copy(playing = false, loading = false)) }
+      return
+    }
     current.seekTo(from)
-    takeFocus(current is VideoPlayer)
     current.start()
     mutableState.update {
       it.copy(audio = it.audio?.copy(playing = true, loading = false, retry = false, position = from, error = null))
@@ -661,15 +674,16 @@ class DocModel(
   }
 
   fun toggleMute() {
-    val muted = !(mutableState.value.audio?.muted ?: false)
+    muted = !muted
     synchronized(media) { (player as? VideoPlayer)?.setMuted(muted) }
     mutableState.update { it.copy(audio = it.audio?.copy(muted = muted)) }
   }
 
   fun toggleFullscreen() {
+    if (mutableState.value.node?.kind != "video") return
+    fullscreen = !fullscreen
     mutableState.update { state ->
-      if (state.node?.kind != "video" || state.audio == null) state
-      else state.copy(audio = state.audio.copy(fullscreen = !state.audio.fullscreen))
+      if (state.audio == null) state else state.copy(audio = state.audio.copy(fullscreen = fullscreen))
     }
   }
 

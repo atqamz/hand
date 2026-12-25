@@ -1,5 +1,6 @@
 package io.github.atqamz.handcompanion
 
+import android.media.AudioManager
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -80,12 +81,14 @@ private class RecordingFocus : AudioFocus {
   var holds = 0
   var drops = 0
   var video = false
+  var allow = true
   var onLost: (() -> Unit)? = null
 
-  override fun hold(video: Boolean, onLost: () -> Unit) {
+  override fun hold(video: Boolean, onLost: () -> Unit): Boolean {
     holds++
     this.video = video
-    this.onLost = onLost
+    this.onLost = if (allow) onLost else null
+    return allow
   }
 
   override fun drop() {
@@ -366,6 +369,61 @@ class DocVideoTest {
     assertEquals(2, focus.holds)
     model.release()
     assertEquals(2, focus.drops)
+  }
+
+  @Test
+  fun deniedAudioFocusDoesNotStartPlayback() = runBlocking {
+    val focus = RecordingFocus().apply { allow = false }
+    val model =
+      DocModel(
+        FLEET,
+        "reports/clip one.mp4",
+        ClipBoard { clip("video", 40_000_000, "clip one.mp4") },
+        files = unused,
+        videoOpener = videos,
+        focus = focus
+      )
+    model.load()
+    model.start()
+    assertEquals(1, focus.holds)
+    assertFalse(model.state.value.audio!!.playing)
+    assertFalse(model.state.value.audio!!.loading)
+    assertFalse(videos.clips[0].running)
+    assertEquals(0, focus.drops)
+    focus.allow = true
+    model.start()
+    assertEquals(2, focus.holds)
+    assertTrue(model.state.value.audio!!.playing)
+    assertTrue(videos.clips[0].running)
+  }
+
+  @Test
+  fun theFocusLossClassesThatPauseIncludeDuckableLoss() {
+    assertTrue(audioFocusLoss(AudioManager.AUDIOFOCUS_LOSS))
+    assertTrue(audioFocusLoss(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT))
+    assertTrue(audioFocusLoss(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK))
+    assertFalse(audioFocusLoss(AudioManager.AUDIOFOCUS_GAIN))
+  }
+
+  @Test
+  fun aFailedReloadKeepsMuteAndFullScreenForTheNextRetry() = runBlocking {
+    val model = model()
+    model.load()
+    model.toggleMute()
+    model.toggleFullscreen()
+    assertTrue(model.state.value.audio!!.muted)
+    assertTrue(model.state.value.audio!!.fullscreen)
+    videos.failure = FileFailed(BoardError.Unreachable)
+    model.load()
+    assertNull(model.state.value.audio)
+    videos.failure = null
+    model.load()
+    val restored = model.state.value.audio
+    assertNotNull(restored)
+    assertTrue(restored!!.muted)
+    assertTrue(restored.fullscreen)
+    assertEquals(2, videos.clips.size)
+    assertTrue(videos.clips[1].silent)
   }
 
   @Test

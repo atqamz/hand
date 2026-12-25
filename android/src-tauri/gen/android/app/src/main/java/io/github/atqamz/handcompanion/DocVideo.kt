@@ -41,14 +41,19 @@ interface VideoPlayer : AudioPlayer {
   fun setMuted(muted: Boolean) {}
 }
 
+internal fun audioFocusLoss(change: Int): Boolean =
+  change == AudioManager.AUDIOFOCUS_LOSS ||
+    change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+    change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+
 interface AudioFocus {
-  fun hold(video: Boolean, onLost: () -> Unit)
+  fun hold(video: Boolean, onLost: () -> Unit): Boolean
 
   fun drop()
 }
 
 object NoAudioFocus : AudioFocus {
-  override fun hold(video: Boolean, onLost: () -> Unit) {}
+  override fun hold(video: Boolean, onLost: () -> Unit) = true
 
   override fun drop() {}
 }
@@ -60,11 +65,11 @@ class PlatformAudioFocus(context: Context) : AudioFocus {
   private var legacy: AudioManager.OnAudioFocusChangeListener? = null
   private var held = false
 
-  override fun hold(video: Boolean, onLost: () -> Unit) {
-    val audio = manager ?: return
-    if (held) return
+  override fun hold(video: Boolean, onLost: () -> Unit): Boolean {
+    val audio = manager ?: return false
+    if (held) return true
     val listener = AudioManager.OnAudioFocusChangeListener { change ->
-      if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) handler.post(onLost)
+      if (audioFocusLoss(change)) handler.post(onLost)
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val built =
@@ -79,16 +84,15 @@ class PlatformAudioFocus(context: Context) : AudioFocus {
           .setOnAudioFocusChangeListener(listener, handler)
           .build()
       request = built
-      if (audio.requestAudioFocus(built) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) held = true else request = null
+      held = audio.requestAudioFocus(built) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+      if (!held) request = null
     } else {
       legacy = listener
       @Suppress("DEPRECATION")
-      if (audio.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-        held = true
-      } else {
-        legacy = null
-      }
+      held = audio.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+      if (!held) legacy = null
     }
+    return held
   }
 
   override fun drop() {
