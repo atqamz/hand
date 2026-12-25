@@ -64,6 +64,7 @@ private const val NO_LINK_APP = "No app on this phone can open this link."
 private const val NO_FILE_APP = "No app on this phone can open this file."
 private const val NO_SHARE_APP = "No app on this phone can share this file."
 private const val PATH_COPIED = "The path was copied."
+private const val PATH_COPY_FAILED = "The path could not be copied."
 private const val FILE_SAVED = "Saved to phone."
 private const val CAMERA_OFF = "Camera is off for Hand. Allow it in the phone's settings."
 
@@ -413,28 +414,6 @@ class HandActivity : ComponentActivity() {
       }
     )["$fleet/chat", ChatModel::class.java]
 
-  private fun docExportFile(fleet: String, path: String, name: String): File {
-    val root = File(cacheDir, "export")
-    val digest =
-      java.security.MessageDigest.getInstance("SHA-256")
-        .digest("$fleet:$path".toByteArray())
-        .take(8)
-        .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
-    val now = System.currentTimeMillis()
-    root.listFiles()?.forEach { old ->
-      if (old.name != digest && now - old.lastModified() > DAY_MILLIS) old.deleteRecursively()
-    }
-    val clean =
-      name.substringAfterLast('/')
-        .map { ch -> if (ch.isLetterOrDigit() || ch in "._- ") ch else '_' }
-        .joinToString("")
-        .trim()
-        .ifBlank { "file" }
-    val safe = if (clean == "." || clean == "..") "file" else clean
-    val dir = File(root, digest).apply { mkdirs() }
-    return File(dir, safe)
-  }
-
   private fun docMime(node: DocNode): String {
     val ext = node.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
     val known = if (ext.isEmpty()) null else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
@@ -553,55 +532,70 @@ class HandActivity : ComponentActivity() {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.release() }
     val scope = rememberCoroutineScope()
     val say = rememberUpdatedState(onMessage)
-    val createDoc = remember { ActivityResultContracts.CreateDocument("*/*") }
+    val saveMime = state.node?.let(::docMime) ?: "application/octet-stream"
+    val createDoc = remember(saveMime) { ActivityResultContracts.CreateDocument(saveMime) }
     val saveToPhone =
       rememberLauncherForActivityResult(createDoc) { uri ->
         if (uri != null) {
           scope.launch {
-            val problem =
-              withContext(Dispatchers.IO) {
-                val out =
-                  try {
-                    contentResolver.openOutputStream(uri, "w")
-                  } catch (_: Exception) {
-                    null
-                  }
-                if (out == null) "The file could not be saved."
-                else
-                  try {
-                    out.use { model.copyTo(it) }
-                  } catch (stop: kotlinx.coroutines.CancellationException) {
-                    throw stop
-                  } catch (_: Exception) {
-                    "The file could not be saved."
-                  }
+            var saved = false
+            try {
+              val problem =
+                withContext(Dispatchers.IO) {
+                  val out =
+                    try {
+                      contentResolver.openOutputStream(uri, "w")
+                    } catch (_: Exception) {
+                      null
+                    }
+                  if (out == null) "The file could not be saved."
+                  else
+                    try {
+                      out.use { model.copyTo(it) }
+                    } catch (stop: kotlinx.coroutines.CancellationException) {
+                      throw stop
+                    } catch (_: Exception) {
+                      "The file could not be saved."
+                    }
+                }
+              if (problem == null) {
+                saved = true
+                say.value(FILE_SAVED)
+              } else say.value(problem)
+            } finally {
+              if (!saved) {
+                withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                  runCatching { contentResolver.delete(uri, null, null) }
+                }
               }
-            if (problem == null) say.value(FILE_SAVED)
-            else {
-              withContext(Dispatchers.IO) { runCatching { contentResolver.delete(uri, null, null) } }
-              say.value(problem)
             }
           }
         }
       }
     fun exportFile(node: DocNode, done: (File, String) -> Unit) {
+      val root = File(cacheDir, "export")
+      val file = DocExports.fileFor(root, fleet, path, node.name)
       scope.launch {
-        val file = docExportFile(fleet, path, node.name)
-        val problem =
-          withContext(Dispatchers.IO) {
-            try {
+        var problem: String? = null
+        try {
+          problem =
+            withContext(Dispatchers.IO) {
+              DocExports.sweep(root, keep = file, now = System.currentTimeMillis())
               file.parentFile?.mkdirs()
               val out = file.outputStream()
               val answer = out.use { model.copyTo(it) }
               if (answer != null) file.delete()
               answer
-            } catch (stop: kotlinx.coroutines.CancellationException) {
-              throw stop
-            } catch (_: Exception) {
-              file.delete()
-              "The file could not be copied."
             }
+        } catch (stop: kotlinx.coroutines.CancellationException) {
+          withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            runCatching { file.delete() }
           }
+          throw stop
+        } catch (_: Exception) {
+          withContext(Dispatchers.IO) { runCatching { file.delete() } }
+          problem = "The file could not be copied."
+        }
         if (problem != null) say.value(problem)
         else done(file, docMime(node))
       }
@@ -650,8 +644,12 @@ class HandActivity : ComponentActivity() {
       if (node != null) saveToPhone.launch(node.name.ifBlank { "file" })
     }
     val copyPath: () -> Unit = {
-      getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("path", path))
-      say.value(PATH_COPIED)
+      val clipboard = getSystemService(ClipboardManager::class.java)
+      if (clipboard == null) say.value(PATH_COPY_FAILED)
+      else {
+        clipboard.setPrimaryClip(ClipData.newPlainText("path", path))
+        say.value(PATH_COPIED)
+      }
     }
     val tools =
       remember(model) {

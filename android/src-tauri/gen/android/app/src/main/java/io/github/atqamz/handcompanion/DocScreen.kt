@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -143,19 +144,28 @@ private fun DocFileButton(
 private fun DocNoViewer(node: DocNode, tools: DocTools) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize()) {
-    Column(
-      Modifier.weight(1f).fillMaxWidth().padding(32.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-      horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-      Icon(HandIcons.File, null, Modifier.size(48.dp), tint = hand.muted)
-      Text(
-        "Hand has no viewer for this file",
-        color = hand.fg,
-        textAlign = TextAlign.Center,
-        style = type.titleMedium
-      )
-      Meta("${docKindName(node.kind)} file · ${docSize(node.size)}")
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+      val compact = maxHeight < 200.dp
+      val gap = if (compact) 2.dp else 8.dp
+      val vertical = if (compact) 4.dp else 32.dp
+      val iconSize = if (compact) 28.dp else 48.dp
+      Column(
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .heightIn(min = maxHeight)
+          .padding(horizontal = 32.dp, vertical = vertical),
+        verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+      ) {
+        Icon(HandIcons.File, null, Modifier.size(iconSize), tint = hand.muted)
+        Text(
+          "Hand has no viewer for this file",
+          color = hand.fg,
+          textAlign = TextAlign.Center,
+          style = type.titleMedium
+        )
+        Meta("${docKindName(node.kind)} file · ${docSize(node.size)}")
+      }
     }
     HorizontalDivider(color = hand.line)
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

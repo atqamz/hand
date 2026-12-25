@@ -811,8 +811,16 @@ class DocModel(
   }
 
   suspend fun copyTo(out: OutputStream): String? {
-    val node = mutableState.value.node ?: return "There is no file to copy."
-    val size = node.size
+    val loaded = mutableState.value.node ?: return "There is no file to copy."
+    val fresh =
+      try {
+        withContext(fetch) { client.doc(path, loaded.page).data }
+      } catch (error: BoardError) {
+        return fileProblem(error)
+      } catch (error: FileFailed) {
+        return fileProblem(error.error)
+      }
+    val size = fresh.size
     if (size <= 0L) return null
     val reader = RangedReader(size) { from, to -> ranges.range(fleetId, docRoute(path), from, to) }
     return try {
