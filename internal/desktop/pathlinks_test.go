@@ -624,6 +624,85 @@ func TestALinkKeepsTheKeyboardWhenAnEarlierPathResolves(t *testing.T) {
 	}
 }
 
+func TestAMarkdownLinkKeepsTheKeyboardWhenAnEarlierPathResolves(t *testing.T) {
+	for _, place := range []struct {
+		name string
+		set  func(f *fixture, text string) string
+	}{
+		{"supervisor reply", func(f *fixture, text string) string {
+			tl := f.timeline[fleetID]
+			tl.Entries = []desktop.Entry{supervisor(text)}
+			f.timeline[fleetID] = tl
+			st := f.status[fleetID]
+			st.Needs = desktop.Needs{}
+			f.status[fleetID] = st
+			return ""
+		}},
+		{"task goal", func(f *fixture, text string) string {
+			td := f.task[fleetID]
+			td.Task.Goal = text
+			f.task[fleetID] = td
+			return "t1"
+		}},
+		{"report card", func(f *fixture, text string) string {
+			td := f.task[fleetID]
+			td.Task.Goal = ""
+			td.Reports = append([]desktop.Report(nil), td.Reports...)
+			td.Reports[0].Body = "Result\n\n" + text
+			f.task[fleetID] = td
+			return "t1"
+		}},
+	} {
+		t.Run(place.name, func(t *testing.T) {
+			f := oneFixture(t)
+			ref := place.set(f, "see "+onePath+" and "+oneWeb)
+			app := newApp(t, f)
+			posted := make(chan func(), 8)
+			app.Post = func(fn func()) { posted <- fn }
+			tt := sized(t, app, 1100, 2400, false)
+			if ref != "" {
+				app.OpenRef(ref)
+				tt.Frame()
+			}
+			frames(tt)
+			for range 8 {
+				if tt.HasText(oneWeb) {
+					break
+				}
+				waitPost(t, posted)()
+				frames(tt)
+			}
+			if !tt.HasText(oneWeb) {
+				t.Fatalf("no %q in %q", oneWeb, tt.Texts())
+			}
+			if _, ok := tt.Find(onePath); ok {
+				t.Fatal("the path is a link before the board answers")
+			}
+			onWeb := func() bool { return tt.Focused(oneWeb) && !tt.Focused(onePath) && !tt.Focused("The page") }
+			for range 60 {
+				if onWeb() {
+					break
+				}
+				tt.Key(0, ui.KeyTab)
+				tt.Frame()
+			}
+			if !onWeb() {
+				t.Fatalf("Tab never reached %q", oneWeb)
+			}
+			waitPost(t, posted)()
+			frames(tt)
+			if _, ok := tt.Find(onePath); !ok || !onWeb() {
+				t.Fatalf("path linked = %v, web still focused = %v", ok, onWeb())
+			}
+			tt.Key(0, ui.KeyEnter)
+			frames(tt)
+			if got := tt.OpenedURLs(); !slices.Equal(got, []string{oneWeb}) {
+				t.Fatalf("opened %q", got)
+			}
+		})
+	}
+}
+
 func TestOneDocumentLineLinksAtMostTwoHundredTimes(t *testing.T) {
 	const file = "reports/t1/notes.txt"
 	var refs []string

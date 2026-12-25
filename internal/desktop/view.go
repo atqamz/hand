@@ -971,20 +971,25 @@ func questionBody(question, headline string, options []Option) string {
 	}
 	seen := map[string]bool{}
 	var keep []string
-	fenced := false
+	fence := ""
 	lines := strings.Split(body, "\n")
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fenced = !fenced
-		} else if key, ok := optionKey(line); ok && !fenced && !seen[key] {
-			seen[key] = true
-			if optionPicture(options, key) && i+1 < len(lines) {
-				if _, ok := pictures.PictureLine(lines[i+1]); ok {
-					i++
-				}
+		t := strings.TrimSpace(line)
+		if fence != "" {
+			if pictures.ClosesFence(t, fence) {
+				fence = ""
 			}
-			continue
+		} else if fence = pictures.OpensFence(t); fence == "" {
+			if key, ok := optionKey(line); ok && !seen[key] {
+				seen[key] = true
+				if optionPicture(options, key) && i+1 < len(lines) {
+					if _, ok := pictures.PictureLine(lines[i+1]); ok {
+						i++
+					}
+				}
+				continue
+			}
 		}
 		keep = append(keep, line)
 	}

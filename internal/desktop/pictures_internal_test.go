@@ -9,6 +9,15 @@ import (
 	"github.com/atqamz/hand/internal/markdown"
 )
 
+func TestQuestionBodyHidesOptionLinesInTildeFences(t *testing.T) {
+	body := "Pick one\n\n~~~\n1. keep\n```\n2. keep too\n~~~\n\n1. Drop\n2. Keep"
+	options := []Option{{Key: "1", Label: "Drop"}, {Key: "2", Label: "Keep"}}
+	want := "Pick one\n\n~~~\n1. keep\n```\n2. keep too\n~~~"
+	if got := questionBody(body, "", options); got != want {
+		t.Errorf("questionBody = %q, want %q", got, want)
+	}
+}
+
 func TestQuestionBodyDrawsTheSharedPictureVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../docs/picture-vectors.json")
 	if err != nil {

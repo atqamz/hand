@@ -164,6 +164,14 @@ func (a *App) linkBlock(c *ui.Context, d *parser.Document, i int) bool {
 	md := &mdBuild{th: &th, in: in, onLink: a.md.OnLink}
 	md.inlines(0, len(in), base, -1)
 	pieces := md.pieces
+	offsets := make([]int, len(pieces))
+	at := 0
+	for i := range pieces {
+		offsets[i] = at
+		for _, sp := range pieces[i].spans {
+			at += len(sp.Text)
+		}
+	}
 	var el ui.Element
 	switch {
 	case len(pieces) == 0:
@@ -171,19 +179,20 @@ func (a *App) linkBlock(c *ui.Context, d *parser.Document, i int) bool {
 	case pieces[0].link == -1:
 		el = ui.RichText(c, pieces[0].spans...)
 		pieces = pieces[1:]
+		offsets = offsets[1:]
 	default:
 		el = ui.RichText(c)
 	}
 	var hits []kit.LinkHit
 	if len(pieces) > 0 {
 		el.Children(func() {
-			for _, p := range pieces {
+			for i, p := range pieces {
 				if p.link < 0 {
 					ui.RichText(c, p.spans...)
 					continue
 				}
 				in := md.in[p.link]
-				l := ui.Link(c, "", "")
+				l := ui.Link(c.Key(offsets[i]), "", "")
 				clicked := l.Clicked()
 				l.TextColor(th.Link)
 				l.Children(func() {

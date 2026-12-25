@@ -375,6 +375,13 @@ class MarkdownTest {
       "intro\n- a\n\nafter" to "<p>intro</p><ul><li>a</li></ul><p>after</p>",
       "```go\n<b>\n```" to "<pre><code>&lt;b&gt;</code></pre>",
       "```\na\n\nb\n```\nnext" to "<pre><code>a\n\nb</code></pre><p>next</p>",
+      "~~~go\n<b>\n~~~" to "<pre><code>&lt;b&gt;</code></pre>",
+      "~~~\na\n\nb\n~~~\nnext" to "<pre><code>a\n\nb</code></pre><p>next</p>",
+      "~~~\na\n```\nb\n~~~\nnext" to "<pre><code>a\n```\nb</code></pre><p>next</p>",
+      "```\na\n~~~\nb\n```" to "<pre><code>a\n~~~\nb</code></pre>",
+      "~~~\n~~~go\na\n~~~" to "<pre><code>~~~go\na</code></pre>",
+      "~~~~\na\n~~~\nb\n~~~~\nnext" to "<pre><code>a\n~~~\nb</code></pre><p>next</p>",
+      "~~~ md `x`\na\n~~~" to "<pre><code>a</code></pre>",
       "[PR](https://github.com/a/b/pull/1)" to
         "<p><a href=\"https://github.com/a/b/pull/1\" target=\"_blank\" rel=\"noopener noreferrer\">PR</a></p>",
       "see https://x.io/a?b=1&c=2." to
@@ -387,7 +394,7 @@ class MarkdownTest {
       "[x](https://[::1]/x)" to
         "<p><a href=\"https://[::1]/x\" target=\"_blank\" rel=\"noopener noreferrer\">x</a></p>",
       "x****y" to "<p>x****y</p>",
-      "~~~~" to "<p>~~~~</p>",
+      "~~~~" to "<pre><code></code></pre>",
       "``" to "<p>``</p>",
       "`**not bold**`" to "<p><code>**not bold**</code></p>",
       "#not a heading" to "<p>#not a heading</p>",

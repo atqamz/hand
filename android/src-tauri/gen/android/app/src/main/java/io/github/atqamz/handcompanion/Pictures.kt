@@ -64,7 +64,7 @@ fun pictureSegments(text: String): List<Segment> {
   var words = mutableListOf<String>()
   val run = mutableListOf<Picture>()
   var total = 0
-  var fenced = false
+  var fence = ""
   fun flushWords() {
     val kept = words.dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
     if (kept.isNotEmpty()) out += Segment(text = kept.joinToString("\n"))
@@ -76,8 +76,13 @@ fun pictureSegments(text: String): List<Segment> {
   }
   for (line0 in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")) {
     var line = line0
-    if (line.trim().startsWith("```")) fenced = !fenced
-    val m = if (fenced) null else pictureText.find(line)
+    val t = line.trimStart()
+    if (fence.isEmpty()) {
+      fence = opensFence(t)
+    } else if (closesFence(t, fence)) {
+      fence = ""
+    }
+    val m = if (fence.isNotEmpty()) null else pictureText.find(line)
     if (m != null) {
       val picture = pictureLine(line)
       if (picture != null && total < MAX_PICTURES) {

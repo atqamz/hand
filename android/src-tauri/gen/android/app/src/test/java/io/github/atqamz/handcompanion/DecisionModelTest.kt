@@ -93,6 +93,17 @@ class DecisionModelTest {
   }
 
   @Test
+  fun aNumberedLineInATildeFenceStaysInTheProse() {
+    val body = "Pick\n\n~~~\n1. kept in the tilde fence\n~~~\n\n1. Keep - note\n2. Drop"
+    val options =
+      listOf(
+        ChoiceOption("1", "1", value = "1. Keep"),
+        ChoiceOption("2", "2", value = "2. Drop")
+      )
+    assertEquals("Pick\n\n~~~\n1. kept in the tilde fence\n~~~", prose(body, options))
+  }
+
+  @Test
   fun aBodyWithoutOptionsStaysWhole() {
     assertEquals("1. a\n2. b", prose("1. a\n2. b", emptyList()))
   }

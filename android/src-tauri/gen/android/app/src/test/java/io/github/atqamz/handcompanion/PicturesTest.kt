@@ -56,6 +56,28 @@ class PicturesTest {
   }
 
   @Test
+  fun aPictureLineInATildeFenceStaysText() {
+    val line = "![a](a.png)"
+    val cases =
+      mapOf(
+        "backticks" to ("```\n$line\n```" to 0),
+        "tildes" to ("~~~\n$line\n~~~" to 0),
+        "tildes with an info string" to ("~~~ md `x`\n$line\n~~~" to 0),
+        "after tildes close" to ("~~~\ncode\n~~~\n$line" to 1),
+        "backticks inside tildes" to ("~~~\n```\n$line\n~~~" to 0),
+        "a shorter run does not close" to ("````\n```\n$line\n````" to 0),
+        "an info string does not close" to ("```\n```go\n$line\n```" to 0),
+        "inline code does not open" to ("```a``` b\n$line" to 1),
+        "two characters do not open" to ("~~\n$line" to 1),
+        "a longer run closes" to ("```\n`````\n$line" to 1)
+      )
+    for ((name, row) in cases) {
+      val (body, want) = row
+      assertEquals(name, want, pictureSegments(body).sumOf { it.pictures.size })
+    }
+  }
+
+  @Test
   fun aPictureMarkdownBlockIsNotAParagraph() {
     val blocks = markdownWithPictures("Look\n\n![a](reports/a.png)\n![b](reports/b.png)\n\nDone")
     assertEquals(

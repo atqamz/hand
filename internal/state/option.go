@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/atqamz/hand/internal/markdown"
 )
 
 var (
@@ -27,14 +29,20 @@ func (o Option) Other() bool { return otherLabel.MatchString(o.Label) }
 
 func Options(body string) []Option {
 	var opts []Option
-	fenced := false
+	fence := ""
 	for i, line := range strings.Split(body, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fenced = !fenced
+		t := strings.TrimSpace(line)
+		if fence != "" {
+			if markdown.ClosesFence(t, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if fence = markdown.OpensFence(t); fence != "" {
 			continue
 		}
 		m := optionLine.FindStringSubmatch(line)
-		if m == nil || fenced {
+		if m == nil {
 			continue
 		}
 		text := strings.TrimSpace(m[2])

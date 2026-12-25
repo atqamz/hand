@@ -4,6 +4,7 @@ The release job takes the section of the tag's version as the release notes; a t
 
 ## 0.2.0
 
+- Fixed: Markdown code blocks fenced with `~~~` show as code in decisions, reports, supervisor replies and documents, as backtick fences do.
 - Fixed: the document viewer's toolbar wraps its buttons so **Copy contents** never runs off the edge, also at large text.
 - Every file has a three-dot menu with **Open with another app**, **Save to phone**, **Share** and **Copy the path on the host**, including video, PDF, pictures and files with no viewer; larger files are copied in blocks.
 - After an answer or **Mark read**, a bar at the bottom offers the next item in Needs' order: **All needs** or **Next:** the next item's word and ref. A tap opens it and the page never moves by itself; the bar and an item it opens ignore taps for half a second, and a decision's task line is a link.
