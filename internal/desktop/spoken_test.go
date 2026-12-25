@@ -29,17 +29,20 @@ func TestAScreenReaderHasEveryMessage(t *testing.T) {
 			entries[n-1-i] = e
 		}
 		long := strings.Repeat("and then the next step ", 1000) + "the very end"
-		put(104, desktop.Entry{Role: "supervisor", Ref: "s2", Model: "sonnet low", Text: "# Head\n\n" +
-			"first *para* with `code` and\n[a link](https://example.com)\n\n3. three\n4. four\n\n- [x] shipped\n- [ ] open\n- plain\n\n```\nfenced line\n```\n\n" +
-			"| left | right |\n|---|---|\n| c1 | c2 |\n\n![the chart](docs/chart.png)\n\n" + long})
+		put(236, desktop.Entry{Role: "supervisor", Ref: "s2", Model: "sonnet low", Text: "# Head\n\n" +
+			"first *para* with `code` and\n[a link](https://example.com)\n\n3. three\n4. four\n   - nested\n\n- [x] shipped\n- [ ] open\n- plain\n\n> quoted\n\n```\nfenced line\n```\n\n" +
+			"| left | right |\n|---|---|\n| c1 | c2 |\n\n![the chart](docs/chart.png)\n\nas said[^a] and[^b]\n\n[^b]: second\n\n[^a]: first\n\n" + long})
+		put(40, desktop.Entry{Role: "supervisor", Ref: "s2", Model: "sonnet low", Text: "# Far head\n\n- far item\n\nfar end"})
 		put(108, desktop.Entry{Role: "operator", Text: "see [attachment 1] now", Delivery: "delivered", Delivered: "2026-10-31T12:03:00Z",
-			Shots: []desktop.Shot{{N: 1, Name: "0-none.png", Label: "screen.png", Kind: "PNG", Image: true}, {N: 2, Name: "0-none.txt", Label: "notes.txt", Kind: "TXT"}}})
+			Shots: []desktop.Shot{{N: 1, Name: sentImage, Label: "screen.png", Kind: "PNG", Image: true}, {N: 2, Name: sentLog, Label: "notes.txt", Kind: "TXT", Size: "2 KB"}}})
 		put(116, desktop.Entry{Role: "operator", Text: "still waiting\u202e", Queued: true})
-		_, tt := conversation(t, entries, dark)
+		app, tt := conversation(t, entries, dark)
 
 		marker := func(i int) string {
 			switch {
-			case i == 104:
+			case i == 40:
+				return "far end"
+			case i == 236:
 				return "the very end"
 			case i == 108:
 				return "Attached image screen.png"
@@ -103,14 +106,36 @@ func TestAScreenReaderHasEveryMessage(t *testing.T) {
 				t.Errorf("no message reads %.300q; got %.300q", strings.Join(parts, "\n"), got)
 			}
 		}
+		apart := func(parts ...string) {
+			t.Helper()
+			texts := tt.Texts()
+			for i := range len(texts) - len(parts) + 1 {
+				if slices.Equal(texts[i:i+len(parts)], parts) {
+					return
+				}
+			}
+			i := max(slices.Index(texts, parts[0]), 0)
+			t.Errorf("no message reads as the elements %.300q; got %.300q", parts, texts[i:min(i+len(parts), len(texts))])
+		}
+		delivered := "delivered " + time.Date(2026, 10, 31, 12, 3, 0, 0, time.UTC).Local().Format("15:04")
 		check("at the end")
-		spoken(at(104), "s2", "sonnet low", "Head", "first para with code and a link", "3. three", "4. four", "checked shipped", "not checked open", "• plain", "fenced line",
-			"left", "right", "c1", "c2", "Picture the chart", long)
-		spoken(at(108), "you", "delivered "+time.Date(2026, 10, 31, 12, 3, 0, 0, time.UTC).Local().Format("15:04"),
-			"see", "Attached image screen.png", "now", "notes.txt")
+		apart(at(236), "s2", "sonnet low", "Head", "first para with code and a link", "3. three", "4. four", "• nested", "checked shipped", "not checked open", "• plain", "quoted", "fenced line",
+			"left", "right", "c1", "c2", "Picture the chart", "as said[2] and[1]", long, "1. second", "2. first")
+		spoken(at(40), "s2", "sonnet low", "Far head", "• far item", "far end")
+		spoken(at(108), "you", delivered, "see", "Attached image screen.png", "now", "TXT", "notes.txt", "TXT · 2 KB")
 		spoken(at(116), "you", "queued", "still waitingU+202E")
 		spoken(at(117), "wake 0117")
 		spoken(at(112), "6 wakes", at(112)+"–"+at(112))
+
+		gone := slices.Clone(entries)
+		e := &gone[n-1-108]
+		e.Shots = slices.Clone(e.Shots)
+		e.Shots[0].Missing, e.Shots[1].Missing = true, true
+		app.Timeline = desktop.Timeline{Entries: gone}
+		tt.Frame()
+		spoken(at(108), "you", delivered, "see", "PNG", "screen.png", "no longer in inbox/", "now", "TXT", "notes.txt", "no longer in inbox/")
+		app.Timeline = desktop.Timeline{Entries: entries}
+		tt.Frame()
 
 		for range 60 {
 			scrollChat(t, tt, -600)

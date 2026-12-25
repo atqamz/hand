@@ -15,6 +15,7 @@ import (
 const (
 	chatStops = 3
 	chatStill = 2
+	chatShape = 100
 )
 
 type chatWindow struct {
@@ -34,6 +35,7 @@ type chatWindow struct {
 	stops     map[string]stopText
 	stopGen   int
 	said      map[string]spokenText
+	parts     int
 }
 
 type stopText struct {
@@ -173,7 +175,7 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, g gutter, log, le
 		a.keepStops(rows, keys, build, focused-1, -1, chatStops)
 	}
 	if len(parts) == 0 {
-		w.ends, w.pinFrom, w.pinTo = selectionEnds{}, "", ""
+		w.ends, w.pinFrom, w.pinTo, w.parts = selectionEnds{}, "", "", 0
 	} else {
 		start, stop := parts[0], parts[len(parts)-1]
 		if ends := (selectionEnds{start.ID, stop.ID, start.Start, stop.End}); ends != w.ends {
@@ -193,10 +195,11 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, g gutter, log, le
 				lo, hi = 0, n-1
 			}
 			pad := 0
-			if c.Modifiers()&ui.Shift != 0 {
+			if c.Modifiers()&ui.Shift != 0 && len(parts) != w.parts {
 				pad = 1
 			}
 			w.pinFrom, w.pinTo = keys[max(lo-pad, 0)], keys[min(hi+pad, n-1)]
+			w.parts = len(parts)
 		}
 		lo, okFrom := at[w.pinFrom]
 		hi, okTo := at[w.pinTo]
@@ -215,7 +218,7 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, g gutter, log, le
 	built := make(map[string]bool, len(w.built))
 	for i, r := range rows {
 		if !build[i] {
-			boxes[i].Height(heights[i]).Role(ui.RoleText).Label(a.spoken(keys[i], r))
+			speak(c, boxes[i].Height(heights[i]), a.spoken(keys[i], r), i >= first-chatShape && i <= last+chatShape)
 			continue
 		}
 		boxes[i].Role(ui.RoleGroup)

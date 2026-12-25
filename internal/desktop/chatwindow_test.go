@@ -162,6 +162,17 @@ func TestOnlyTheMessagesNearTheViewAreLaidOut(t *testing.T) {
 		if app.Draft != "a" {
 			t.Errorf("draft %q", app.Draft)
 		}
+
+		_, tt = conversation(t, handTalk(1000), dark)
+		scrollUntil(t, tt, -250, "wake 0900")
+		tt.Advance(time.Second)
+		r := middleLine(t, tt)
+		tt.ClickAt(r.X+1, r.Y+r.H/2)
+		for range 200 {
+			tt.Key(ui.Shift, ui.KeyLeft)
+		}
+		tt.Frame()
+		check("after many presses that select a few lines")
 	})
 }
 
@@ -471,6 +482,28 @@ func TestASelectionHoldsTheMessagesScrolledAway(t *testing.T) {
 		tt.Frame()
 		lacks(t, copied(tt), 101, 199, "shortened from the end of the conversation")
 
+		again := handTalk(300)
+		_, tt = conversation(t, again, dark)
+		for range 10 {
+			scrollChat(t, tt, -400)
+		}
+		tt.Advance(time.Second)
+		spot := middleLine(t, tt)
+		tt.ClickAt(spot.X+1, spot.Y+spot.H/2)
+		tt.Key(ui.Shift, ui.KeyDown)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.ClickAt(spot.X+1, spot.Y+spot.H/2)
+		for range 10 {
+			scrollChat(t, tt, -500)
+		}
+		tt.Advance(time.Second)
+		for range 20 {
+			tt.Key(ui.Shift, ui.KeyDown)
+			tt.Frame()
+		}
+		unbroken(t, copied(tt), again, "Shift and arrow after an earlier selection was cleared")
+
 		for name, entries := range map[string][]desktop.Entry{"lines": handTalk(300), "days and groups": spread(longTalk(300))} {
 			for _, key := range []ui.Key{ui.KeyDown, ui.KeyUp} {
 				for _, away := range []bool{false, true} {
@@ -634,7 +667,7 @@ func TestTheReadersLineMovesOnceForAScrollStep(t *testing.T) {
 		now := app.Now
 		line, places := "", []float32(nil)
 		app.Now = func() time.Time {
-			if r, ok := tt.Find(line); ok && (len(places) == 0 || places[len(places)-1] != r.Y) {
+			if r, ok := tt.Find(line); ok && (len(places) == 0 || max(places[len(places)-1]-r.Y, r.Y-places[len(places)-1]) > 0.5) {
 				places = append(places, r.Y)
 			}
 			return now()
