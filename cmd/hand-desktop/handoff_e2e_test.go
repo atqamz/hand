@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"net"
 	"os"
@@ -111,10 +112,31 @@ func TestRealWindowHandoff(t *testing.T) {
 	}
 	defer held.Close()
 
+	mark := filepath.Join(root, "forwarded")
+	var secondOut bytes.Buffer
 	second := run(exec.Command(deskBin, "--open", "handboard://view/"+entries[0].Name()+"/tasks?q=heldlink"))
-	second.Env = append(append([]string{}, env...), "XAUTHORITY="+plain)
-	if b, err := second.CombinedOutput(); err != nil {
-		t.Fatalf("the second start: %v\n%s", err, b)
+	second.Env = append(append([]string{}, env...), "XAUTHORITY="+plain, "HAND_WINDOW_HANDOFF_MARK="+mark)
+	second.Stdout, second.Stderr = &secondOut, &secondOut
+	if err := second.Start(); err != nil {
+		t.Fatalf("the second start: %v", err)
+	}
+	secondDone := make(chan struct{})
+	var secondErr error
+	go func() {
+		secondErr = second.Wait()
+		close(secondDone)
+	}()
+	t.Cleanup(func() {
+		_ = second.Process.Kill()
+		<-secondDone
+	})
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(mark); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the second start did not hand over while the first window was starting in 30 s")
+		}
 	}
 	if err := os.Rename(plain, pipe); err != nil {
 		t.Fatal(err)
@@ -124,6 +146,10 @@ func TestRealWindowHandoff(t *testing.T) {
 	}
 	if err := held.Close(); err != nil {
 		t.Fatal(err)
+	}
+	<-secondDone
+	if secondErr != nil {
+		t.Fatalf("the second start: %v\n%s", secondErr, secondOut.String())
 	}
 
 	var conn net.Conn

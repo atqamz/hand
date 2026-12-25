@@ -2,14 +2,19 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -26,6 +31,24 @@ import (
 var gated = true
 
 const notifyTimeout = 5 * time.Second
+
+const (
+	handoffWait    = 4 * time.Second
+	handoffPoll    = 100 * time.Millisecond
+	handoffAckFlag = "--handoff-ack="
+
+	noAnswerTitle   = "Hand Desktop"
+	noAnswerMessage = "Hand Desktop is already running and did not answer."
+	noAnswerDetail  = "It may be busy or hung. Close its window and try again; if no window appears, end the hand-desktop process first."
+)
+
+type secondOutcome int
+
+const (
+	secondOwnsLock secondOutcome = iota
+	secondHandedOver
+	secondNoAnswer
+)
 
 type options struct {
 	version bool
@@ -80,6 +103,133 @@ func handoff(app *desktop.App, args []string) {
 	}
 }
 
+func validHandoffToken(s string) bool {
+	if len(s) != 32 {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func splitHandoffAck(args []string) ([]string, string) {
+	var rest []string
+	var token string
+	for _, a := range args {
+		if strings.HasPrefix(a, handoffAckFlag) {
+			if t := strings.TrimPrefix(a, handoffAckFlag); validHandoffToken(t) {
+				token = t
+				continue
+			}
+		}
+		rest = append(rest, a)
+	}
+	return rest, token
+}
+
+func newHandoffToken() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())))
+		copy(b[:], sum[:16])
+	}
+	return hex.EncodeToString(b[:])
+}
+
+func handoffAckPath(token string) string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, fmt.Sprintf("hand-desktop-%d-%s.ack", os.Getuid(), token))
+}
+
+func consumeHandoffAck(path, token string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != token {
+		return false
+	}
+	_ = os.Remove(path)
+	return true
+}
+
+func writeHandoffAck(path, token string) {
+	f, err := os.CreateTemp(filepath.Dir(path), ".hand-desktop-ack-*")
+	if err != nil {
+		return
+	}
+	tmp := f.Name()
+	if _, err := f.WriteString(token); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+func waitForInstance(acquire, acked func() bool, wait, poll time.Duration, sleep func(time.Duration), now func() time.Time) secondOutcome {
+	deadline := now().Add(wait)
+	for {
+		if acquire() {
+			return secondOwnsLock
+		}
+		if acked() {
+			return secondHandedOver
+		}
+		if !now().Before(deadline) {
+			return secondNoAnswer
+		}
+		sleep(poll)
+		if acked() {
+			return secondHandedOver
+		}
+		if !now().Before(deadline) {
+			return secondNoAnswer
+		}
+	}
+}
+
+func secondStartMessage(outcome secondOutcome) string {
+	if outcome == secondNoAnswer {
+		return noAnswerMessage
+	}
+	return ""
+}
+
+func startInstance(acquire, acked func() bool, wait, poll time.Duration, sleep func(time.Duration), now func() time.Time, report func(string)) (bool, int) {
+	outcome := waitForInstance(acquire, acked, wait, poll, sleep, now)
+	if msg := secondStartMessage(outcome); msg != "" {
+		report(msg)
+		return false, 1
+	}
+	return outcome == secondOwnsLock, 0
+}
+
+func reportNoAnswer(message string) {
+	fmt.Fprintln(os.Stderr, "hand-desktop:", message, noAnswerDetail)
+	mygo.App.WhenReady(func() {
+		_, _ = mygo.Dialog.Message(mygo.MessageOptions{
+			Type:    mygo.MessageError,
+			Title:   noAnswerTitle,
+			Message: message,
+			Detail:  noAnswerDetail,
+		})
+		mygo.App.Quit()
+	})
+	if err := mygo.App.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "hand-desktop:", err)
+	}
+}
+
 func holdHandoversUntilRun() {
 	if runtime.GOOS == "linux" {
 		mygo.App.SetLanguages()
@@ -118,6 +268,7 @@ func remotes(getenv func(string) string, goos string, repaint func()) (remoteDes
 }
 
 var probe func()
+var onHandoffForwarded func()
 
 func main() {
 	if probe != nil {
@@ -138,7 +289,28 @@ func main() {
 		os.Exit(2)
 	}
 	holdHandoversUntilRun()
-	if !mygo.App.RequestSingleInstanceLock() {
+	token := newHandoffToken()
+	ackPath := handoffAckPath(token)
+	savedArgs := os.Args
+	os.Args = append(append([]string{}, savedArgs...), handoffAckFlag+token)
+	own, code := startInstance(
+		func() bool {
+			if mygo.App.RequestSingleInstanceLock() {
+				return true
+			}
+			if onHandoffForwarded != nil {
+				onHandoffForwarded()
+			}
+			return false
+		},
+		func() bool { return consumeHandoffAck(ackPath, token) },
+		handoffWait, handoffPoll, time.Sleep, time.Now, reportNoAnswer,
+	)
+	os.Args = savedArgs
+	if code != 0 {
+		os.Exit(code)
+	}
+	if !own {
 		return
 	}
 	var repaint atomic.Pointer[func()]
@@ -159,7 +331,13 @@ func main() {
 		app.OpenFleet(opts.fleet)
 	}
 	var win *mygo.Window
-	var early [][]string
+	type pendingHandoff struct {
+		args []string
+		ack  string
+	}
+	var early []pendingHandoff
+	seen := map[string]bool{}
+	var closing atomic.Bool
 	var earlyClicks []string
 	var openAttention func(string)
 	mygo.App.OnNotificationClick(func(id string) {
@@ -169,12 +347,31 @@ func main() {
 		}
 		openAttention(id)
 	})
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { closing.Store(true) })
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
-		if win == nil {
-			early = append(early, args)
+		clean, token := splitHandoffAck(args)
+		if token != "" {
+			if seen[token] {
+				return
+			}
+			seen[token] = true
+		}
+		if closing.Load() {
 			return
 		}
-		win.Update(func() { handoff(app, args) })
+		if win == nil {
+			early = append(early, pendingHandoff{args: clean, ack: token})
+			return
+		}
+		win.Update(func() {
+			if closing.Load() {
+				return
+			}
+			handoff(app, clean)
+			if token != "" {
+				writeHandoffAck(handoffAckPath(token), token)
+			}
+		})
 		win.Restore()
 		win.Focus()
 	})
@@ -251,13 +448,19 @@ func main() {
 			w, h := win.Size()
 			app.SetWindowSize(w, h)
 		})
-		win.OnClosed(func() { app.Close() })
+		win.OnClosed(func() {
+			closing.Store(true)
+			app.Close()
+		})
 		if err := startLink(app, web.Open, opts.open); err != nil && app.Model != nil {
 			fmt.Fprintln(os.Stderr, "hand-desktop:", err)
 			os.Exit(2)
 		}
-		for _, args := range early {
-			handoff(app, args)
+		for _, p := range early {
+			handoff(app, p.args)
+			if p.ack != "" {
+				writeHandoffAck(handoffAckPath(p.ack), p.ack)
+			}
 		}
 		for _, id := range earlyClicks {
 			openAttention(id)

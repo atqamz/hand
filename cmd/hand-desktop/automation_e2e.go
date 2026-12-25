@@ -12,6 +12,9 @@ import (
 
 func init() {
 	gated = false
+	if p := os.Getenv("HAND_WINDOW_HANDOFF_MARK"); p != "" {
+		onHandoffForwarded = func() { _ = os.WriteFile(p, []byte("forwarded"), 0o600) }
+	}
 	if os.Getenv("MYGO_AUTOMATION") == "" {
 		return
 	}
