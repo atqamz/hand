@@ -365,7 +365,13 @@ func Repository(ctx context.Context, dir string) error {
 		return NoRepoError{dir + " is not a folder"}
 	}
 	_, err = runEnv(ctx, dir, []string{"LC_ALL=C"}, false, false, "rev-parse", "--git-dir")
-	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "not a git repository") &&
+		!strings.Contains(msg, "gitfile does not point to a valid repository") &&
+		!strings.Contains(msg, "invalid gitfile format") {
 		return err
 	}
 	entries, err := os.ReadDir(dir)

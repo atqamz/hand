@@ -158,3 +158,22 @@ func TestDoctorFailsForAProjectWhoseFolderIsGone(t *testing.T) {
 		t.Errorf("project fine: %q, code=%d", rows["project fine"], code)
 	}
 }
+
+func TestDoctorFailsForALinkedWorktreeWhoseRepositoryMoved(t *testing.T) {
+	fx := newDoctorFixture(t)
+	main := gitRepo(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitIn(t, main, "worktree", "add", "-q", linked, "-b", "side")
+	fx.h.ok("project", "add", "linked", linked)
+	if err := os.Rename(main, main+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut, code := fx.h.run("project", "add", "other", linked); code != 2 || !strings.Contains(errOut, "is not a git repository") || !strings.Contains(errOut, linked) {
+		t.Errorf("add linked worktree: code=%d stderr=%q", code, errOut)
+	}
+	out, _, code := fx.h.run("doctor")
+	row := checkRows(t, out)["project linked"]
+	if fix := strings.ReplaceAll(row[1], `\\`, `\`); row[0] != "fail" || !strings.Contains(fix, linked) || !strings.Contains(fix, "is not a git repository") || code != 1 {
+		t.Errorf("project linked: %q, code=%d", row, code)
+	}
+}
