@@ -410,12 +410,12 @@ func TestTheLatestButtonKeepsTheKeyboardFocusOnAPointerClick(t *testing.T) {
 func TestADayDividerKeepsTimesShortAfterIt(t *testing.T) {
 	app, _ := talk(t)
 	tt := sized(t, app, 1100, 760, false)
-	mustText(t, tt, "Oct 30 11:35", "Sat, Oct 31", "11:00", "12:02")
+	mustText(t, tt, "Oct 30, 11:35", "Sat, Oct 31", "11:00", "12:02")
 	if n := countText(t, tt, "Sat, Oct 31"); n != 1 {
 		t.Errorf("the day divider shows %d times, want once", n)
 	}
-	mustNotText(t, tt, "Oct 31 11:00")
-	mustNotText(t, tt, "Oct 31 12:02")
+	mustNotText(t, tt, "Oct 31, 11:00")
+	mustNotText(t, tt, "Oct 31, 12:02")
 }
 
 func filled(t *testing.T, n int) (*desktop.App, *ui.Tester) {

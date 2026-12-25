@@ -1291,7 +1291,7 @@ func TestTheTaskPageDrawsAttemptsAsBarsAgainstTheClock(t *testing.T) {
 	app := newApp(t, attemptsFixture(t))
 	tt := newTesterAt(app, 1440, 900)
 	click(t, tt, "Fix login")
-	mustText(t, tt, "Attempts over time", "a1", "a2", "a3", "running", "failing", "now", "Nov 1, 02:00", "1h 5m", "7h 20m")
+	mustText(t, tt, "Attempts over time", "a1", "a2", "a3", "running", "failing", "now", "Nov 1 02:00", "1h 5m", "7h 20m")
 	var rects []ui.Rect
 	for _, ref := range []string{"a3", "a2", "a1"} {
 		bar, ok := findBar(tt, ref)
@@ -1336,7 +1336,7 @@ func TestTheTimelineEndsAtTheLastStopWhenNothingRuns(t *testing.T) {
 	app := newApp(t, f)
 	tt := newTesterAt(app, 1440, 900)
 	click(t, tt, "Fix login")
-	mustText(t, tt, "Attempts over time", "Nov 1, 06:00", "1h 20m")
+	mustText(t, tt, "Attempts over time", "Nov 1 06:00", "1h 20m")
 	for _, s := range tt.Texts() {
 		if s == "now" || strings.HasSuffix(s, " so far") {
 			t.Errorf("unexpected %q in %q", s, tt.Texts())

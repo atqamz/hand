@@ -378,7 +378,7 @@ func TestLayoutDayDividersFollowTheLocalZone(t *testing.T) {
 			if fmt.Sprint(got) != "[Sun, Nov 1]" {
 				t.Fatalf("dividers %v, want one at the local day change [Sun, Nov 1]", got)
 			}
-			for _, clock := range []string{"Oct 31 09:00", "Oct 31 23:30"} {
+			for _, clock := range []string{"Oct 31, 09:00", "Oct 31, 23:30"} {
 				if !tt.HasText(clock) {
 					t.Fatalf("no card time %q in the local zone", clock)
 				}

@@ -118,7 +118,7 @@ func TestAFollowedFileDoesNotSayThatItChanged(t *testing.T) {
 		pollTicks(tt, clock, 2)
 		tt.Advance(2500 * time.Millisecond)
 		tt.Frame()
-		mustText(t, tt, "tick 0801", "Following", "Nov 3, 04:40")
+		mustText(t, tt, "tick 0801", "Following", "Nov 3 04:40")
 		mustNotText(t, tt, changedButton)
 		click(t, tt, "Following")
 		pollTicks(tt, clock, 2)
@@ -930,7 +930,7 @@ func TestWhatFollowShowedIsNotOfferedAgain(t *testing.T) {
 				t.Errorf("%s: the button is offered = %v, want %v", tc.name, !tc.offered, tc.offered)
 			}
 			if !tc.offered && !m.lost.Load() {
-				mustText(t, tt, "Nov 3, 04:40")
+				mustText(t, tt, "Nov 3 04:40")
 				if d := time.Duration(m.deadline.Load()); d < 30*time.Second {
 					t.Errorf("%s: the lines shown were read again with %v left, too little for many of them", tc.name, d)
 				}

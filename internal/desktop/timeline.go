@@ -40,7 +40,7 @@ func clockOf(at string, dated bool) string {
 	case !ok:
 		return at
 	case dated:
-		return t.Format("Jan 2 15:04")
+		return t.Format("Jan 2, 15:04")
 	}
 	return t.Format("15:04")
 }
@@ -225,7 +225,7 @@ type gutter struct {
 }
 
 func logGutter(c *ui.Context, column float32) gutter {
-	w, _ := c.MeasureText(1e6, ui.Span{Text: "Jan 00 00:00", Font: kit.Mono, Size: kit.Meta.Size})
+	w, _ := c.MeasureText(1e6, ui.Span{Text: "Jan 00, 00:00", Font: kit.Mono, Size: kit.Meta.Size})
 	w = float32(math.Ceil(float64(w)))
 	body := min(column-w-kit.Space12, kit.MeasureOf(c))
 	return gutter{width: w, body: max(body, 0)}

@@ -20,7 +20,7 @@ func TestAScreenReaderHasEveryMessage(t *testing.T) {
 				t.Fatal(err)
 			}
 			if i < 4 {
-				return when.Local().Format("Jan 2 15:04")
+				return when.Local().Format("Jan 2, 15:04")
 			}
 			return when.Local().Format("15:04")
 		}

@@ -90,7 +90,7 @@ func TestTheOpenNeedHasTheTonedHeaderOfItsBand(t *testing.T) {
 			if c.title != "Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump" {
 				click(t, tt, c.title)
 			}
-			r, ok := tt.Find("Nov 1, 04:40")
+			r, ok := tt.Find("Nov 1 04:40")
 			if !ok {
 				t.Fatalf("no open header for %q", c.title)
 			}
@@ -166,7 +166,7 @@ func TestTheTopNeedStartsOpenAndClosesAgain(t *testing.T) {
 
 func when(at string) string {
 	parsed, _ := time.Parse(time.RFC3339, at)
-	return parsed.Local().Format("Jan 2, 15:04")
+	return parsed.Local().Format("Jan 2 15:04")
 }
 
 func TestTheOpenItemsSlugLineCarriesTheAttemptsWords(t *testing.T) {
@@ -536,7 +536,7 @@ func TestAReportOpenCardShowsItsAttemptAndStatus(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
 	click(t, tt, "Cookie fixed")
 	at, _ := time.Parse(time.RFC3339, "2026-11-01T04:40:00Z")
-	mustText(t, tt, "r1", "t1", "a1 · done", at.Local().Format("Jan 2, 15:04"))
+	mustText(t, tt, "r1", "t1", "a1 · done", at.Local().Format("Jan 2 15:04"))
 }
 
 func TestACutExcerptReadsMore(t *testing.T) {
@@ -662,7 +662,7 @@ func TestAllClearShowsWhenItClearedAndTheSummary(t *testing.T) {
 	})
 	tt := newTester(newApp(t, f))
 	at, _ := time.Parse(time.RFC3339, "2026-11-01T04:40:00Z")
-	mustText(t, tt, "All clear", "since "+at.Local().Format("Jan 2, 15:04")+" · 3 reports read")
+	mustText(t, tt, "All clear", "since "+at.Local().Format("Jan 2 15:04")+" · 3 reports read")
 	mustNotText(t, tt, "Nothing waits on you.")
 }
 
