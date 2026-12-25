@@ -419,6 +419,40 @@ func TestADeletedRecentDocumentIsDroppedOnAFailedLoad(t *testing.T) {
 	mustNotText(t, tt, "Document doc reports/t1/design.md")
 }
 
+func TestTheEmptyBoxScrollsTheSelectedRowIntoView(t *testing.T) {
+	app, _, _ := osApp(t, withDocs(t, goldenFixture(t)), func(a *desktop.App) {
+		a.Notify = true
+		a.NotifyOK = func() bool { return true }
+		a.RemoteOff = "Remote fleets are not supported here."
+	})
+	tt := sized(t, app, 1100, 480, false)
+	openGoTo(t, tt)
+	for range 11 {
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+	}
+	r, ok := tt.Find("Action Connect remote fleet")
+	if !ok || r.H < kit.RowSM-0.5 || r.Y < 0 || r.Y+r.H > 480 {
+		t.Fatalf("the selected last row is at %v, want full height inside the 1100x480 window", r)
+	}
+}
+
+func TestAStaleDocumentLoadDoesNotRememberTheNextRef(t *testing.T) {
+	f := withDocs(t, goldenFixture(t))
+	app := newApp(t, f)
+	posted := make(chan func(), 16)
+	app.Post = func(fn func()) { posted <- fn }
+	tt := newTester(app)
+	app.OpenDoc("reports/t1/design.md")
+	docApply := <-posted
+	app.OpenRef("t1")
+	docApply()
+	tt.Frame()
+	goTo(t, tt, "t1")
+	mustText(t, tt, "Task t1 Fix login")
+	mustNotText(t, tt, "Document doc t1")
+}
+
 func TestTheNotifyActionShowsItsState(t *testing.T) {
 	app, _, _ := osApp(t, withDocs(t, goldenFixture(t)), func(a *desktop.App) {
 		a.Notify = true

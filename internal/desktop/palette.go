@@ -18,11 +18,12 @@ const (
 )
 
 type commandState struct {
-	open  bool
-	text  string
-	sel   int
-	box   ui.Handle
-	focus bool
+	open   bool
+	text   string
+	sel    int
+	box    ui.Handle
+	focus  bool
+	reveal bool
 }
 
 type commandRow struct {
@@ -219,8 +220,10 @@ func (a *App) commandSheet(c *ui.Context, k kit.Colors, p palette) {
 						switch {
 						case keyGoNext.is(key.Mods, key.Key):
 							st.sel = min(st.sel+1, max(len(rows)-1, 0))
+							st.reveal = true
 						case keyGoPrev.is(key.Mods, key.Key):
 							st.sel = max(st.sel-1, 0)
+							st.reveal = true
 						case keyGoOpen.is(key.Mods, key.Key):
 							st.text = key.Text()
 							rows = a.commandRows(st.text)
@@ -234,12 +237,14 @@ func (a *App) commandSheet(c *ui.Context, k kit.Colors, p palette) {
 					st.focus = false
 					st.box.Focus(c)
 				}
+				reveal := st.reveal
+				st.reveal = false
 				if st.text == "" {
 					ui.Text(c, "A ref like t12, a task title, or a document path.").FontSize(kit.Meta.Size).TextColor(k.Muted)
 					ui.Scroll(c).Grow(1).Children(func() {
 						ui.Column(c).Children(func() {
 							for i, r := range rows {
-								a.commandRow(c, k, i, r, i == st.sel)
+								a.commandRow(c, k, i, r, i == st.sel, reveal)
 							}
 						})
 					})
@@ -249,7 +254,7 @@ func (a *App) commandSheet(c *ui.Context, k kit.Colors, p palette) {
 					ui.Scroll(c).Grow(1).Children(func() {
 						ui.Column(c).Children(func() {
 							for i, r := range rows {
-								a.commandRow(c, k, i, r, i == st.sel)
+								a.commandRow(c, k, i, r, i == st.sel, reveal)
 							}
 						})
 					})
@@ -262,13 +267,16 @@ func (a *App) commandSheet(c *ui.Context, k kit.Colors, p palette) {
 	}
 }
 
-func (a *App) commandRow(c *ui.Context, k kit.Colors, i int, r commandRow, sel bool) {
+func (a *App) commandRow(c *ui.Context, k kit.Colors, i int, r commandRow, sel, reveal bool) {
 	bg, fg := ui.Transparent, k.FG
 	if sel {
 		bg = k.AccentBG
 	}
 	el := ui.ButtonBase(c.Key(fmt.Sprintf("cmd:row:%d", i))).Height(kit.RowSM).Padding(0, kit.Space8).Gap(kit.Space12).
 		AlignItems(ui.Center).Radius(kit.RadiusMD).Background(bg).Cursor(ui.CursorPointer).Label(r.label())
+	if sel && reveal {
+		el.ScrollIntoView()
+	}
 	el.Children(func() {
 		if r.lead != "" {
 			ui.Text(c, r.lead).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(k.Muted).FontFeatures("tnum").SingleLine().Width(kit.RefWidth).Shrink(0)

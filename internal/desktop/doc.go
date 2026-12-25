@@ -475,7 +475,7 @@ func (a *App) loadDoc() {
 				st.err, st.refused, st.conflict = api.Message, true, api.Status == http.StatusConflict
 				st.ok = false
 				if api.Status == http.StatusNotFound || api.Status == http.StatusForbidden {
-					a.forgetDoc(a.Ref)
+					a.forgetDoc(req.path)
 				}
 			}
 			var bad *APIError
@@ -492,7 +492,9 @@ func (a *App) loadDoc() {
 			st.seen, st.changed, st.changedSaid = Doc{}, false, false
 		}
 		st.doc, st.ok, st.wait, st.reread = r.doc, true, retryWait{}, false
-		a.rememberDoc(a.Ref)
+		if a.Screen == DocScreen {
+			a.rememberDoc(req.path)
+		}
 		if st.table != nil && r.table != nil {
 			st.table.take(r.table)
 			r.table = st.table
