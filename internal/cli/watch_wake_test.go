@@ -169,6 +169,18 @@ func TestWatchAlertsForAStuckWake(t *testing.T) {
 			asking(t, fx)
 		}},
 		"behind 50 progress reports": {reports: 50, run: after5m},
+		"the record fails for a while": {run: func(t *testing.T, fx *deafFixture) {
+			stop := fx.watch(t)
+			secretSQL(t, fx.h.home, noAlert)
+			for range 3 {
+				fx.pass(t, 5*time.Minute)
+			}
+			secretSQL(t, fx.h.home, `DROP TRIGGER no_alert`)
+			fx.look(t)
+			if out, _ := stop(); strings.Count(out, "alert feed: ") != 1 {
+				t.Fatalf("a record that keeps failing:\n%s", out)
+			}
+		}},
 		"behind a refused resume note": {run: func(t *testing.T, fx *deafFixture) {
 			st := openStore(t, fx.h)
 			sup, _, err := st.LiveSupervisor(context.Background())

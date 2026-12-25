@@ -60,6 +60,7 @@ func (w *watcher) alertAlong(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
+		w.record(ctx)
 		seq, err := w.st.LastEventSeq(ctx)
 		if err == nil && seq != seen {
 			before := w.unstored.Load()

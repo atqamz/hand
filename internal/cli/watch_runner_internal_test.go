@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"path/filepath"
 	"strings"
@@ -125,5 +126,45 @@ func TestAHostClockOrASlowWatcherNeitherRaisesNorHidesARunnerAlert(t *testing.T)
 				t.Fatalf("a watcher that started again raised the same silence: %+v", got)
 			}
 		})
+	}
+}
+
+func TestASilentRunnerAlertThatFailsIsSaidOnce(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	home := t.TempDir()
+	now := time.Now()
+	clock := func() time.Time { return now }
+	st, err := state.Open(filepath.Join(home, "hand.db"), clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rn, err := st.AddRunner(ctx, "laptop", "iroh:"+strings.Repeat("a", 32), strings.Repeat("b", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetRunnerState(ctx, rn.ID, state.RunnerConnected, "v0.0.0-old"); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(home, "hand.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TRIGGER no_alert BEFORE INSERT ON alert BEGIN SELECT RAISE(ABORT, 'no room'); END`); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	w := &watcher{st: st, notify: true, r: &runner{home: home, env: Env{Now: clock, Stdout: &out, Stderr: io.Discard,
+		Getenv: func(string) string { return "" }, Environ: func() []string { return nil }}}}
+	for range 10 {
+		now = now.Add(20 * time.Second)
+		if err := w.silentRunners(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := strings.Count(out.String(), "alert feed: "); n != 1 {
+		t.Fatalf("%d lines for a record that keeps failing:\n%s", n, out.String())
 	}
 }

@@ -1022,6 +1022,8 @@ What an alert sends to open an item in the Hand app: `handboard://open/<fleet id
 
 The `alert` table of `hand.db` and the route that serves it to the Hand app: `GET /<fleet id>/alerts/feed?after=SEQ&wait=25` on the [peer listener](#peer-listener), held for at most 25 seconds. The watcher writes a row (`seq`, `at`, `kind`, `ref`, `task_id`, `text`, `link`) for every alert it sends to `notify`, so the feed is what `notify` gets plus the `mcp.down` rows a [shared MCP service](#mcp) writes itself and the `update.failed` rows an automatic `hand update` writes, and Hand keeps 7 days. It is not the event log: its rows are not events, appear on no task page and in no event response, and an alert is written without an event of its own because the change it announces already has one. Each row also has `fetched_at`, when the Board wrote it to an answer, and `acked_at`, when the next request arrived with `after` at or past its `seq`; `/<fleet id>/alerts` lists them with the delay between raising and acknowledging, and `GET /api/v1/alerts` returns the same receipts and delay stats as JSON ([`Alerts.data`](api.md#alertsdata)). See [`alerts.md`](alerts.md) and the [contract](companion.md#the-alert-feed).
 
+When the database refuses a row, the watcher tries again and writes one `alert feed:` line for a run of failures, repeated each hour while it lasts. An alert that `notify` already got is tried until its row is written, even when its cause is gone by then, and `notify` does not run again for it. The watcher keeps it in memory only, so a watcher that restarts first forgets it.
+
 ### TOON
 
 The compact text format of every command's output: `key: value` fields, `name[N]{fields}:` tables, and `help[N]:` hints that name the next command.
