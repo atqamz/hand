@@ -142,7 +142,7 @@ func TestDoctorMCPRows(t *testing.T) {
 				fx.h.t.Fatal(err)
 			}
 			defer st.Close()
-			if _, err := st.AddProject(context.Background(), "app", fx.h.t.TempDir(), ""); err != nil {
+			if _, err := st.AddProject(context.Background(), "app", gitRepo(fx.h.t), ""); err != nil {
 				fx.h.t.Fatal(err)
 			}
 			writeSet(fx.h.t, fx.h.home, "gone", `{"mcpServers":{}}`, 0o600)

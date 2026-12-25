@@ -34,7 +34,7 @@ func TestProjectScriptsListsFieldsAndState(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.ok("init")
-	repo := t.TempDir()
+	repo := gitRepo(t)
 	script := filepath.Join(repo, "scripts", "shots.sh")
 	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestProjectScriptsBareListsEveryProject(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.ok("init")
-	appRepo, webRepo := t.TempDir(), t.TempDir()
+	appRepo, webRepo := gitRepo(t), gitRepo(t)
 	appScript := filepath.Join(appRepo, "shots.sh")
 	webScript := filepath.Join(webRepo, "deploy.sh")
 	for _, file := range []string{appScript, webScript} {
@@ -100,7 +100,7 @@ func TestProjectScriptsRefusesAnUnknownProject(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.ok("init")
-	h.ok("project", "add", "app", t.TempDir())
+	h.ok("project", "add", "app", gitRepo(t))
 	out, errOut, code := h.run("project", "scripts", "nope")
 	if code != 3 || !strings.Contains(errOut, "not found: project nope; known projects: app") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errOut)
@@ -111,7 +111,7 @@ func TestProjectScriptsRefusesAnEmptyName(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.ok("init")
-	h.ok("project", "add", "app", t.TempDir())
+	h.ok("project", "add", "app", gitRepo(t))
 	out, errOut, code := h.run("project", "scripts", "")
 	if code != 2 || !strings.Contains(errOut, "project scripts: the project name is empty") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, errOut)
@@ -122,7 +122,7 @@ func TestProjectScriptsSaysWhenThereAreNone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.ok("init")
-	h.ok("project", "add", "app", t.TempDir())
+	h.ok("project", "add", "app", gitRepo(t))
 	if out := h.ok("project", "scripts", "app"); !strings.Contains(out, "scripts: no reusable scripts") {
 		t.Fatalf("empty output = %q", out)
 	}

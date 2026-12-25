@@ -348,13 +348,48 @@ func (e BusyError) Error() string { return state.ErrConflict.Error() + ": " + e.
 
 func (e BusyError) Unwrap() error { return state.ErrConflict }
 
-func Initialised(dir string) bool {
-	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-		return true
+type NoRepoError struct{ msg string }
+
+func (e NoRepoError) Error() string { return state.ErrInvalid.Error() + ": " + e.msg }
+
+func (e NoRepoError) Unwrap() error { return state.ErrInvalid }
+
+func Repository(ctx context.Context, dir string) error {
+	info, err := os.Stat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return NoRepoError{"folder " + dir + " does not exist"}
+	case err != nil:
+		return err
+	case !info.IsDir():
+		return NoRepoError{dir + " is not a folder"}
 	}
-	_, head := os.Stat(filepath.Join(dir, "HEAD"))
-	_, objects := os.Stat(filepath.Join(dir, "objects"))
-	return head == nil && objects == nil
+	_, err = runEnv(ctx, dir, []string{"LC_ALL=C"}, false, false, "rev-parse", "--git-dir")
+	if err == nil || !strings.Contains(err.Error(), "not a git repository") {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return NoRepoError{"folder " + dir + " is empty: no git repository is in it, or its disk is not mounted"}
+	}
+	return NoRepoError{dir + " is not a git repository"}
+}
+
+func Startable(ctx context.Context, dir string) error {
+	refs, err := run(ctx, dir, "for-each-ref", "--count=1", "--format=%(refname)")
+	if err != nil || refs != "" {
+		return err
+	}
+	if _, err := run(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+		return nil
+	}
+	if _, err := run(ctx, dir, "config", "--get", "remote.origin.url"); err == nil {
+		return nil
+	}
+	return NoRepoError{dir + " is a git repository without a commit, so no worker can get a worktree from it; make a first commit"}
 }
 
 func (r Repo) refusal(names []string) error {

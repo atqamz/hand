@@ -165,6 +165,17 @@ func cliChecks(t *testing.T, b *box) made {
 	matches(t, dd.fields["iroh"], `^`+quote(irohVersion)+` `, "hand doctor: the installed sidecar and its version are listed")
 	equal(t, state("skills"), "ok", "hand doctor: skills is ok with no managed skill")
 	check(t, state("desktop") == "ok" || state("desktop") == "info", "hand doctor: the desktop row is ok or information only")
+	beta := filepath.Join(b.dir, "repo-beta")
+	if err := os.Rename(beta, beta+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	moved := b.hand(t, "doctor")
+	if err := os.Rename(beta+"-moved", beta); err != nil {
+		t.Fatal(err)
+	}
+	fails(t, moved, "hand doctor fails for a project whose folder is gone", 1)
+	gone := checkRow(toon(moved.out).tables["checks"], "project beta")
+	check(t, gone != nil && gone["state"] == "fail", "hand doctor: project beta fails while its folder is gone")
 	return m
 }
 

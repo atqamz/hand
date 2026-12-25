@@ -299,7 +299,7 @@ func TestFleetMoveRewritesTheDatabaseThenMovesTheFolder(t *testing.T) {
 
 func TestFleetMoveCarriesProjectRules(t *testing.T) {
 	h, home, _ := initMoveFleet(t)
-	h.ok("project", "add", "app", t.TempDir())
+	h.ok("project", "add", "app", gitRepo(t))
 	dir := filepath.Join(home, "projects", "app")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
