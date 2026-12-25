@@ -63,7 +63,13 @@ The window tells the OS about a need only through `App.OnTitle`, `OnBadge`, `OnF
 
 ## Notification
 
-The notification is opt-in, off by default, one checkbox item in the overflow menu (disabled with `Notifications are not available here` when `NotifyOK` says no), kept as `notify` in `prefs.json` and never per fleet: it fires only on an edge into a blocked or worker screen (not on any rise of open items, which is what the Board's tab notification does, and not on a decision, a report or a failure) in any fleet while the window is unfocused or minimized, never on a fleet's first read, at most once per fleet per 60 s (`NotifyFleetGap`) and once per 10 s overall (`NotifyGap`), with `ID` `attn:<fleet id>` so a newer one replaces the older, a title of `Hand · <fleet name>` and a body that is only `<ref> is blocked` (a ref of the open fleet that has the shape of one, which a minimized window never has because the fleets read carries no ref) or `A screen is blocked` (every other case, so also the open fleet while the window is minimized), never the ask or a command. `OnNotificationClick` is registered before `Run` and a click is taken only as `attn:` plus the id of a fleet on the rail (`App.OpenAttention`), then selects it, restores and focuses the window; `ErrNotificationsDenied` turns the setting off and says so in the menu, and focus clears the app's notifications while the setting is on.
+The notification is opt-in, off by default, one checkbox item in the overflow menu (disabled with `Notifications are not available here` when `NotifyOK` says no), kept as `notify` in `prefs.json` and never per fleet: it fires only on an edge into a blocked or worker screen (not on any rise of open items, which is what the Board's tab notification does, and not on a decision, a report or a failure) in any fleet while the window is unfocused or minimized, never on a fleet's first read, at most once per fleet per 60 s (`NotifyFleetGap`) and once per 10 s overall (`NotifyGap`), with `ID` `attn:<fleet id>` or `attn:<fleet id>:<ref>` when the body carries a ref, so a newer one replaces the older one for the same fleet and ref, a title of `Hand · <fleet name>` and a body that is only `<ref> is blocked` (a ref of the open fleet that has the shape of one, which a
+minimized window never has because the fleets read carries no ref) or `A screen is blocked` (every other case, so also the open
+fleet while the window is minimized), never the ask or a command. `OnNotificationClick` is registered before `Run` and a click is
+taken only as `attn:` plus the id of a fleet on the rail and an optional ref of the same shape (`App.OpenAttention`), then selects
+the fleet, opens the ref through `OpenRef` when it names a task, attempt, decision or report, restores and focuses the window;
+`ErrNotificationsDenied` turns the setting off and says so in the menu, and focus clears the app's notifications while the setting
+is on.
 
 ## Documents, video and audio
 
