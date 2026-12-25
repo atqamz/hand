@@ -142,7 +142,8 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 				c.Invalidate()
 			}
 			scroll.Children(func() {
-				ui.Column(c).Selectable().FillWidth().MinHeight(held).Justify(ui.End).Children(func() { a.timelineEntries(c, k, p, column) })
+				log := ui.Column(c).Selectable().FillWidth().MinHeight(held).Justify(ui.End)
+				log.Children(func() { a.timelineEntries(c, k, p, log, column) })
 			})
 			ui.Box(c).Absolute().Top(0).Left(m).Right(m).Height(kit.Space16).
 				Gradient(p.panel, p.panel.Alpha(0), 180).IgnoreInput(true)
