@@ -353,20 +353,53 @@ func TestAFailedSendKeepsTheChipsWhenTheTextIsAbsent(t *testing.T) {
 }
 
 func TestAnArrivedSendWithChipsClearsTheDraftAndDoesNotFail(t *testing.T) {
-	f := sentFixture(t)
-	app := newApp(t, f)
-	_, img, _ := twoFiles(t)
-	app.Draft = "try this"
-	app.Attach(img)
-	f.action, f.actionLands = errors.New("the board did not answer"), true
-	app.Send()
-	if len(app.Chips) != 0 || app.Draft != "" || app.SendErr != "" {
-		t.Fatalf("after an arrived send: %d chips, draft %q, error %q", len(app.Chips), app.Draft, app.SendErr)
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			f := sentFixture(t)
+			app := newApp(t, f)
+			tt := sized(t, app, 1100, 760, dark)
+			_, img, _ := twoFiles(t)
+			app.Draft = "try this"
+			app.Attach(img)
+			f.action, f.actionLands = errors.New("the board did not answer"), true
+			app.Send()
+			tt.Frame()
+			if len(app.Chips) != 0 || app.Draft != "" || app.SendErr != "" {
+				t.Fatalf("after an arrived send: %d chips, draft %q, error %q", len(app.Chips), app.Draft, app.SendErr)
+			}
+			if got := f.count("send:" + fleetID); got != 1 {
+				t.Fatalf("the arrived send ran %d times, want one", got)
+			}
+			mustText(t, tt, "try this")
+		})
 	}
-	if got := f.count("send:" + fleetID); got != 1 {
-		t.Fatalf("the arrived send ran %d times, want one", got)
+}
+
+func TestASendWithAttachmentsDoesNotMatchAnotherMessageWithTheSameText(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		shots []string
+	}{
+		{"without attachments", []string{}},
+		{"with a different attachment", []string{"20261101-050000-9-other.png"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := sentFixture(t)
+			app := newApp(t, f)
+			_, img, _ := twoFiles(t)
+			app.Draft = "try this"
+			app.Attach(img)
+			shots := append([]string(nil), tc.shots...)
+			f.action, f.actionLands, f.actionShots = errors.New("the board did not answer"), true, &shots
+			app.Send()
+			if len(app.Chips) != 1 || app.Draft != "try this" || app.SendErr == "" {
+				t.Fatalf("after a concurrent %s message: %d chips, draft %q, error %q", tc.name, len(app.Chips), app.Draft, app.SendErr)
+			}
+			if got := f.count("send:" + fleetID); got != 1 {
+				t.Fatalf("the failed send ran %d times, want one", got)
+			}
+		})
 	}
-	mustText(t, newTester(app), "try this")
 }
 
 func TestScenesAFailedUploadOffersRetry(t *testing.T) {

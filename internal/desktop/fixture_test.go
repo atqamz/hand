@@ -59,6 +59,8 @@ type fixture struct {
 	fail           error
 	action         error
 	actionLands    bool
+	actionShots    *[]string
+	actionReply    string
 	taskErr        error
 	tasksErr       error
 	keepNeeds      bool
@@ -535,7 +537,19 @@ func (f *fixture) SendMessage(ctx context.Context, id, text string, attachments 
 					next = max(next, e.Input)
 				}
 			}
-			tl.Entries = append([]desktop.Entry{{Role: "operator", Text: text, At: "2026-11-01T05:00:00Z", Input: next + 1, Queued: true}}, tl.Entries...)
+			shotNames := attachments
+			if f.actionShots != nil {
+				shotNames = *f.actionShots
+			}
+			shots := make([]desktop.Shot, len(shotNames))
+			for i, name := range shotNames {
+				shots[i] = desktop.Shot{N: i + 1, Name: name, Label: name, Kind: "file"}
+			}
+			entries := []desktop.Entry{{Role: "operator", Text: text, At: "2026-11-01T05:00:00Z", Input: next + 1, Queued: true, Shots: shots}}
+			if f.actionReply != "" {
+				entries = append(entries, desktop.Entry{Role: "supervisor", At: "2026-11-01T05:00:02Z", Text: f.actionReply})
+			}
+			tl.Entries = append(entries, tl.Entries...)
 			f.timeline[id] = tl
 			f.mu.Unlock()
 		}

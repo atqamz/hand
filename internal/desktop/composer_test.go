@@ -504,6 +504,55 @@ func TestASendThatArrivedAfterACutClearsTheDraftAndDoesNotFail(t *testing.T) {
 	}
 }
 
+func TestASendInstallsTheTimelineItReadBeforeSending(t *testing.T) {
+	f := goldenFixture(t)
+	app := newApp(t, f)
+	f.mu.Lock()
+	tl := f.timeline[fleetID]
+	tl.Entries = append([]desktop.Entry{{Role: "supervisor", At: "2026-11-01T05:00:01Z", Text: "arrived before the send"}}, tl.Entries...)
+	f.timeline[fleetID] = tl
+	f.stale = true
+	f.mu.Unlock()
+	app.Draft = "keep this text"
+	app.Send()
+	for _, e := range app.Timeline.Entries {
+		if e.Role == "supervisor" && e.Text == "arrived before the send" {
+			return
+		}
+	}
+	t.Fatalf("timeline after a successful send = %+v, want the baseline reply", app.Timeline.Entries)
+}
+
+func TestARecoveredTimelineCountsANewSupervisorReplyWhileScrolledUp(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			f := goldenFixture(t)
+			tl := f.timeline[fleetID]
+			for i := range 20 {
+				tl.Entries = append(tl.Entries, desktop.Entry{Role: "supervisor", At: fmt.Sprintf("2026-10-30T%02d:00:00Z", i), Text: fmt.Sprintf("Earlier %d", i)})
+			}
+			f.timeline[fleetID] = tl
+			app := newApp(t, f)
+			tt := sized(t, app, 1100, 760, dark)
+			chat, _ := tt.Find("Supervisor")
+			for range 4 {
+				tt.Scroll(chat.X+100, chat.Y+150, 0, -400)
+				tt.Frame()
+			}
+			mustText(t, tt, "Scroll to latest message")
+			click(t, tt, "Message the supervisor")
+			tt.Type("keep this text")
+			f.action, f.actionLands, f.actionReply = errors.New("the connection was cut"), true, "A reply while away."
+			click(t, tt, "Send")
+			tt.Frame()
+			if got := desktop.LatestNew(app); got != 1 {
+				t.Fatalf("dark %v: latest new = %d after recovering a supervisor reply, want 1", dark, got)
+			}
+			mustText(t, tt, "Scroll to latest, 1 new message")
+		})
+	}
+}
+
 func TestAFailedSendShowsWhatItReadBeforeIt(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		b := newFakeBoard()

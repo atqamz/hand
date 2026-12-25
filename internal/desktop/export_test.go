@@ -31,6 +31,8 @@ func SetLatestNew(a *App, n int) { a.latestNew = n }
 
 func LatestNew(a *App) int { return a.latestNew }
 
+const InstalledRefresh = installedRefresh
+
 func ViewerName(a *App) string { return a.viewerName() }
 
 func AckDisabled(a *App, ref string) bool { return a.ackDisabled(ref) }
