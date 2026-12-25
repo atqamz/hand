@@ -48,6 +48,8 @@ enum class Opens {
 data class Entry(val need: Need, val opens: Opens) {
   val key = "${need.kind}:${need.ref}"
 
+  val expands = opens == Opens.Card || opens == Opens.Choice
+
   fun unshown() = "the ${need.word.lowercase()} item" + need.ref?.takeIf(String::isNotEmpty)?.let { " $it" }.orEmpty()
 }
 
@@ -86,6 +88,7 @@ data class FleetState(
   val pressing: Set<String> = emptySet(),
   val deadline: Long? = null,
   val left: String? = null,
+  val finished: String? = null,
   val tasks: TasksState = TasksState()
 )
 
@@ -203,7 +206,7 @@ fun body(state: FleetState) =
   }
 
 private fun FleetState.expanding(): List<String> =
-  entries.filter { it.opens == Opens.Card || it.opens == Opens.Choice }.map { it.key }
+  entries.filter { it.expands }.map { it.key }
 
 private const val LEFT = "left"
 
@@ -231,6 +234,32 @@ fun FleetState.triage(): Triage? {
   val keys = expanding()
   val at = keys.indexOf(openKey())
   return if (at < 0) null else Triage(at + 1, keys.size)
+}
+
+data class Offer(val entry: Entry?, val count: Int)
+
+private fun Entry.openable() =
+  when (opens) {
+    Opens.Card,
+    Opens.Choice,
+    Opens.Report -> true
+    Opens.Row,
+    Opens.Unshown -> !need.attempt.isNullOrEmpty()
+  }
+
+fun Entry.page(): ThreadTarget = refTarget(if (opens == Opens.Report) need.ref.orEmpty() else need.attempt.orEmpty())
+
+fun FleetState.offer(done: (Entry) -> Boolean): Offer? {
+  val rest = entries.filterNot { done(it) || it.key in pressed }
+  val count = waiting - (entries.size - rest.size)
+  return if (count > 0) Offer(rest.firstOrNull { it.openable() }, count) else null
+}
+
+fun FleetState.needsOffer(): Offer? {
+  val open = openKey()
+  val done = open ?: finished ?: return null
+  val offer = offer { it.key == done } ?: return null
+  return if (open != null) offer.copy(entry = null) else offer
 }
 
 fun FleetState.deadline(): Long? {
@@ -279,7 +308,8 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
       entries.isEmpty() -> null
       else -> openKey()?.takeIf { it in keys } ?: if (open == "") "" else LEFT
     }
-  return next.copy(open = kept)
+  val gone = openKey()?.takeIf { tab == Tab.Needs && kept == LEFT }
+  return next.copy(open = kept, finished = gone ?: finished)
 }
 
 fun limitLine(limit: Limit): String {
@@ -292,7 +322,7 @@ fun limitLine(limit: Limit): String {
 internal val SCREEN_KINDS = setOf("blocked", "worker")
 
 private const val NOTICE_MILLIS = 4_000L
-private const val OPEN_PAUSE_MILLIS = 500L
+internal const val OPEN_PAUSE_MILLIS = 500L
 private const val SCREEN_MOVED = "The screen moved; nothing was sent."
 private const val SUPERVISOR_CHANGED = "The supervisor changed; nothing was done."
 private const val SCREEN_DENIED = "The screen was denied."
@@ -335,6 +365,7 @@ class FleetModel(
   private var denied: Long? = null
   private var opened: String? = null
   private var openedAt = 0L
+  private var landedAt: Long? = null
   private var handled = 0
   private var supported: Boolean? = null
   private var slow: Job? = null
@@ -560,7 +591,13 @@ class FleetModel(
 
   fun select(tab: Tab) {
     if (mutableState.value.tab != tab) opened = null
-    mutableState.update { it.copy(tab = tab, open = it.open.takeIf { key -> key != LEFT || it.tab == tab }) }
+    mutableState.update {
+      it.copy(
+        tab = tab,
+        open = it.open.takeIf { key -> key != LEFT || it.tab == tab },
+        finished = it.finished.takeIf { _ -> it.tab == tab }
+      )
+    }
     arm()
   }
 
@@ -570,7 +607,7 @@ class FleetModel(
   }
 
   suspend fun openWorst() {
-    mutableState.update { it.copy(open = LEFT) }
+    mutableState.update { it.copy(open = LEFT, finished = null) }
     arm()
     val before = handled
     refresh()
@@ -645,8 +682,39 @@ class FleetModel(
 
   fun toggle(key: String) {
     handled++
-    mutableState.update { it.copy(open = if (it.openKey() == key) "" else key) }
+    mutableState.update { it.copy(open = if (it.openKey() == key) "" else key, finished = null) }
     arm()
+  }
+
+  fun openCard(key: String) {
+    select(Tab.Needs)
+    handled++
+    mutableState.update { it.copy(open = key, finished = null) }
+    opened = null
+    arm()
+  }
+
+  fun next(entry: Entry, pages: String): String {
+    if (entry.expands) {
+      openCard(entry.key)
+      return ""
+    }
+    land()
+    return openPage(popTask(pages), entry.page())
+  }
+
+  fun showRows() {
+    select(Tab.Needs)
+    handled++
+    mutableState.update { it.copy(open = "", finished = null) }
+  }
+
+  fun land() {
+    landedAt = elapsed()
+  }
+
+  fun landed(action: () -> Unit) {
+    if (landedAt?.let { elapsed() - it >= OPEN_PAUSE_MILLIS } != false) action()
   }
 
   fun step(by: Int) {
@@ -654,7 +722,7 @@ class FleetModel(
     mutableState.update {
       val keys = it.expanding()
       val to = keys.indexOf(it.openKey()).takeIf { at -> at >= 0 }?.plus(by)
-      if (to == null || to !in keys.indices) it else it.copy(open = keys[to])
+      if (to == null || to !in keys.indices) it else it.copy(open = keys[to], finished = null)
     }
     arm()
   }
@@ -759,6 +827,7 @@ class FleetModel(
     mutableState.update {
       it.copy(
         open = if (it.openKey() == entry.key) "" else it.open,
+        finished = if (it.openKey() == entry.key) entry.key else it.finished,
         pressed = mapOf(entry.key to "Sent $keysText · waiting…"),
         notice = notice
       )

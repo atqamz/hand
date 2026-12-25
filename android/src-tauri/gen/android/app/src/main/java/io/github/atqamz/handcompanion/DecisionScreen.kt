@@ -237,7 +237,8 @@ fun DecisionScreen(
   onRetry: () -> Unit,
   fleet: String = "",
   onTarget: (ThreadTarget) -> Unit = {},
-  pictures: PictureAttach? = null
+  pictures: PictureAttach? = null,
+  bar: @Composable () -> Unit = {}
 ) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -267,22 +268,25 @@ fun DecisionScreen(
         }
         Row(
           Modifier.fillMaxWidth()
-            .clickable { onTarget(ThreadTarget.Task(detail.task.ref)) }
+            .clickable(role = Role.Button) { onTarget(ThreadTarget.Task(detail.task.ref)) }
             .heightIn(min = 48.dp),
-          verticalAlignment = Alignment.CenterVertically
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
           Text(
             buildAnnotatedString {
-              append("for ")
-              withStyle(SpanStyle(color = hand.ink(Tone.Accent))) { append(detail.task.ref) }
-              append(" ${detail.task.title}")
+              withStyle(SpanStyle(color = hand.muted)) { append("for ") }
+              append("${detail.task.ref} ${detail.task.title}")
             },
-            color = hand.muted,
-            style = type.bodySmall
+            Modifier.weight(1f),
+            color = hand.ink(Tone.Accent),
+            style = type.bodyMedium
           )
+          RowChevron()
         }
       }
       ChoiceForm(ref, state, onPick, onNote, onSend, onRetry, fleet, onTarget, pictures)
     }
+    bar()
   }
 }

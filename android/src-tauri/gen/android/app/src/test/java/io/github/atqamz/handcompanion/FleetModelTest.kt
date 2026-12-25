@@ -129,6 +129,8 @@ private fun tasksData(all: Boolean = false, hidden: Int = 0): Raw {
   )
 }
 
+private fun parsed(item: String) = Json.decodeFromString(Need.serializer(), item)
+
 private class Board(
   var statusAnswer: () -> Raw,
   var ackAnswer: () -> Raw = { Raw(200, "{}") },
@@ -622,6 +624,101 @@ class FleetModelTest {
     model.step(-1)
     model.step(-1)
     assertEquals("blocked:b1", model.now().openKey())
+  }
+
+  @Test
+  fun theNeedsBarOffersTheNextItemOnlyOnceTheOpenOneIsFinished() {
+    var items = listOf(stuck, workerNeed(ref = "a2"), report)
+    val model = model(Board({ status(items) }))
+    runBlocking {
+      model.refresh()
+      assertEquals(Offer(null, 2), model.now().needsOffer())
+
+      model.pressNow("worker:a1", listOf("1"))
+      assertEquals("worker:a2" to 2, model.now().needsOffer()?.let { it.entry?.key to it.count })
+
+      model.openCard("worker:a2")
+      assertEquals("worker:a2", model.now().openKey())
+      model.toggle("worker:a2")
+      assertNull(model.now().needsOffer())
+
+      model.toggle("worker:a2")
+      items = listOf(stuck, report)
+      model.refresh()
+      assertNull(model.now().openKey())
+      assertEquals("report:r1", model.now().needsOffer()?.entry?.key)
+
+      model.showRows()
+      assertNull(model.now().openKey())
+      assertNull(model.now().needsOffer())
+    }
+  }
+
+  @Test
+  fun leavingNeedsDropsTheOfferOfAFinishedCard() {
+    val model = model(Board({ status(listOf(stuck, report)) }))
+    runBlocking {
+      model.refresh()
+      model.pressNow("worker:a1", listOf("1"))
+      model.select(Tab.Chat)
+      model.select(Tab.Needs)
+    }
+
+    assertNull(model.now().needsOffer())
+  }
+
+  @Test
+  fun theOfferKeepsTheBoardOrderAndPassesWhatHasNoPageToOpen() {
+    val attempted = need("failure", "FAILED", "fail", ""","attempt":"a5"""")
+    val state = FleetState(waiting = 3, entries = entriesOf(listOf(failure, attempted, report).map(::parsed)))
+
+    assertEquals("failure:f1" to 2, state.offer { it.need.names("r1") }?.let { it.entry?.key to it.count })
+    assertEquals("report:r1", state.offer { it.need.kind == "failure" }?.entry?.key)
+    assertEquals(
+      Offer(null, 1),
+      state.copy(waiting = 2, entries = entriesOf(listOf(failure, report).map(::parsed))).offer { it.need.names("r1") }
+    )
+    assertNull(state.copy(waiting = 1, entries = entriesOf(listOf(parsed(report)))).offer { it.need.names("r1") })
+  }
+
+  @Test
+  fun aCardOrPageThatTheBarOpensTakesNothingForHalfASecond() {
+    var clock = 0L
+    val model = model(Board({ status(listOf(stuck, workerNeed(ref = "a2"))) })) { clock }
+    var ran = 0
+    model.landed { ran++ }
+    assertEquals(1, ran)
+    runBlocking { model.refresh() }
+    clock = 10_000
+    model.openCard("worker:a2")
+    model.land()
+
+    clock += 499
+    assertFalse(model.takes())
+    model.landed { ran++ }
+    assertEquals(1, ran)
+
+    clock += 1
+    assertTrue(model.takes())
+    model.landed { ran++ }
+    assertEquals(2, ran)
+  }
+
+  @Test
+  fun aTapOnTheBarOpensACardOnNeedsAndPutsAPageInThePlaceOfTheOneShown() {
+    val model = model(Board({ status(listOf(asked, report)) })) { 10_000 }
+    runBlocking { model.refresh() }
+    val (card, page) = model.now().entries
+    model.select(Tab.Chat)
+
+    assertEquals("t40\nr1", model.next(page, "t40\nd9"))
+    var ran = false
+    model.landed { ran = true }
+    assertFalse(ran)
+
+    assertEquals("", model.next(card, "t40\nd9"))
+    assertEquals(Tab.Needs, model.now().tab)
+    assertEquals(card.key, model.now().openKey())
   }
 
   @Test
