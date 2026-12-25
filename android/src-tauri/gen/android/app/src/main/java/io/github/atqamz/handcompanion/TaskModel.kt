@@ -108,6 +108,34 @@ data class ReportDetail(
   val delivered: List<TaskDeliverable> = emptyList()
 )
 
+sealed interface Waiting {
+  val ref: String
+
+  data class Asked(val decision: TaskDecision) : Waiting {
+    override val ref get() = decision.ref
+  }
+
+  data class Unread(val report: TaskReport) : Waiting {
+    override val ref get() = report.ref
+  }
+}
+
+fun waitingFirst(before: List<Waiting>, detail: TaskDetail): List<Waiting> {
+  val decisions = (detail.decisions + detail.openDecisions).associateBy { it.ref }
+  val reports = (detail.reports + detail.unread).associateBy { it.ref }
+  val kept =
+    before.mapNotNull { item ->
+      when (item) {
+        is Waiting.Asked -> decisions[item.ref]?.let(Waiting::Asked)
+        is Waiting.Unread ->
+          (reports[item.ref] ?: item.report.takeIf { it.ackedAt.isNotEmpty() })?.let(Waiting::Unread)
+      }
+    }
+  val shown = kept.mapTo(HashSet()) { it.ref }
+  val new = detail.openDecisions.map(Waiting::Asked) + detail.unread.map(Waiting::Unread)
+  return kept + new.filter { it.ref !in shown }
+}
+
 data class TaskState(
   val detail: TaskDetail? = null,
   val loading: Boolean = true,
@@ -116,7 +144,9 @@ data class TaskState(
   val unpaired: Boolean = false,
   val marking: Set<String> = emptySet(),
   val errors: Map<String, String> = emptyMap(),
-  val notice: String? = null
+  val notice: String? = null,
+  val waiting: List<Waiting> = detail?.let { waitingFirst(emptyList(), it) }.orEmpty(),
+  val history: Boolean = false
 )
 
 enum class TaskBody {
@@ -287,7 +317,8 @@ class TaskModel(
   private val ref: String,
   transport: Transport,
   private val bus: LiveBus = LiveBus.shared,
-  private val pollMillis: Long = POLL_MILLIS
+  private val pollMillis: Long = POLL_MILLIS,
+  private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 }
 ) : ViewModel() {
   private val mutableState = MutableStateFlow(TaskState())
   val state: StateFlow<TaskState> = mutableState
@@ -297,6 +328,25 @@ class TaskModel(
   @Volatile private var cursor: String? = null
   @Volatile private var supported: Boolean? = null
   @Volatile private var pending = false
+  @Volatile private var movedAt = elapsed()
+
+  private fun change(transform: (TaskState) -> TaskState) {
+    val before = placed(mutableState.value)
+    mutableState.update(transform)
+    if (placed(mutableState.value) != before) movedAt = elapsed()
+  }
+
+  private fun placed(state: TaskState) =
+    listOf(state.detail?.task, state.detail?.pill, state.detail?.waits, state.waiting, state.errors)
+
+  fun appear() {
+    mutableState.update { state ->
+      state.copy(waiting = state.detail?.let { waitingFirst(emptyList(), it) }.orEmpty())
+    }
+    movedAt = elapsed()
+  }
+
+  fun toggleHistory() = mutableState.update { it.copy(history = !it.history) }
 
   suspend fun run() {
     pending = false
@@ -343,9 +393,10 @@ class TaskModel(
     when (poll) {
       is Poll.Changed -> {
         cursor = poll.envelope.cursor
-        mutableState.update {
+        change {
           it.copy(
             detail = poll.envelope.data,
+            waiting = waitingFirst(it.waiting, poll.envelope.data),
             loading = false,
             failed = false,
             refused = null,
@@ -456,12 +507,13 @@ class TaskModel(
   }
 
   fun markRead(report: String) {
+    if (elapsed() - movedAt < OPEN_PAUSE_MILLIS) return
     viewModelScope.launch { acknowledge(report) }
   }
 
   suspend fun acknowledge(report: String): String? {
     if (report in mutableState.value.marking) return null
-    mutableState.update {
+    change {
       it.copy(marking = it.marking + report, errors = it.errors - report)
     }
     return try {
@@ -482,7 +534,7 @@ class TaskModel(
         null
       } else {
         val message = "Not sure $report was marked read."
-        mutableState.update { it.copy(errors = it.errors + (report to message)) }
+        change { it.copy(errors = it.errors + (report to message)) }
         message
       }
     } catch (error: BoardError) {
@@ -491,24 +543,24 @@ class TaskModel(
         null
       } else {
         val message = readRefusal(report, error)
-        mutableState.update { it.copy(errors = it.errors + (report to message)) }
+        change { it.copy(errors = it.errors + (report to message)) }
         message
       }
     } finally {
-      mutableState.update { it.copy(marking = it.marking - report) }
+      change { it.copy(marking = it.marking - report) }
     }
   }
 
   private fun applyRead(report: TaskReport) {
-    mutableState.update { state ->
-      val detail = state.detail ?: return@update state
-      state.copy(
-        detail =
-          detail.copy(
-            reports = detail.reports.map { if (it.ref == report.ref) report else it },
-            unread = detail.unread.filterNot { it.ref == report.ref }
-          )
-      )
+    change { state ->
+      val detail = state.detail ?: return@change state
+      val read =
+        detail.copy(
+          reports = detail.reports.map { if (it.ref == report.ref) report else it },
+          unread = detail.unread.filterNot { it.ref == report.ref }
+        )
+      val waiting = state.waiting.map { if (it is Waiting.Unread && it.ref == report.ref) Waiting.Unread(report) else it }
+      state.copy(detail = read, waiting = waitingFirst(waiting, read))
     }
   }
 }

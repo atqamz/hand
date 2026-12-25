@@ -292,7 +292,7 @@ fun limitLine(limit: Limit): String {
 internal val SCREEN_KINDS = setOf("blocked", "worker")
 
 private const val NOTICE_MILLIS = 4_000L
-private const val OPEN_PAUSE_MILLIS = 500L
+internal const val OPEN_PAUSE_MILLIS = 500L
 private const val SCREEN_MOVED = "The screen moved; nothing was sent."
 private const val SUPERVISOR_CHANGED = "The supervisor changed; nothing was done."
 private const val SCREEN_DENIED = "The screen was denied."
