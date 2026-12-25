@@ -631,7 +631,7 @@ func fakeBin(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	withPids := func(m map[string]string) map[string]string {
-		m["pidout"] = filepath.Join(dir, "pids")
+		m["pidout"], m["argv"] = filepath.Join(dir, "pids"), filepath.Join(dir, "argv")
 		return m
 	}
 	for name, listing := range map[string]string{"claude": "on -p", "codex": "on debug", "opencode": "on models"} {
