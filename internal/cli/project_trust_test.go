@@ -101,8 +101,11 @@ func TestTrustRefusesWhatItCannotReadOrFind(t *testing.T) {
 	if _, _, code := fx.h.run("project", "trust"); code != 2 {
 		t.Fatalf("no name: code=%d", code)
 	}
-	gone := t.TempDir()
+	gone := gitRepo(t)
 	fx.h.ok("project", "add", "plain", gone)
+	if err := os.RemoveAll(filepath.Join(gone, ".git")); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, code := fx.h.run("project", "trust", "plain"); code != 1 {
 		t.Fatalf("not a repository: code=%d", code)
 	}

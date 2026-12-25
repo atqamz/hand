@@ -24,8 +24,6 @@ import (
 	"github.com/atqamz/hand/internal/luvus"
 )
 
-var handRepo, _ = filepath.Abs("/home/me/hand")
-
 func exe(dir, name string) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"

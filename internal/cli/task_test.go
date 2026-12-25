@@ -17,7 +17,7 @@ func initWithProject(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
 	h.ok("init")
-	h.ok("project", "add", "hand", handRepo)
+	h.ok("project", "add", "hand", gitRepo(t))
 	return h
 }
 
