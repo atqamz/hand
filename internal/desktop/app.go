@@ -1511,6 +1511,7 @@ func (a *App) Send() {
 		held = unsureSend{text: text}
 	}
 	trackable := len(names) == 0
+	matchText := prose
 	a.Busy = true
 	a.DraftErr, a.SendErr = "", ""
 	applied := func(sent Sent) {
@@ -1580,10 +1581,10 @@ func (a *App) Send() {
 				if err != nil || arrived(tl, held.after, body) {
 					return Sent{Timeline: tl, Fresh: true}, err
 				}
-			} else if trackable {
+			} else if trackable || matchText {
 				tl, err := read()
 				if err != nil {
-					trackable = false
+					trackable, matchText = false, false
 				} else {
 					held.after = lastInput(tl)
 				}
@@ -1591,6 +1592,11 @@ func (a *App) Send() {
 			return model.SendMessage(ctx, fleet, body, names)
 		}
 		sent, err := deliver()
+		if err != nil && matchText {
+			if tl, rerr := read(); rerr == nil && arrived(tl, held.after, body) {
+				sent, err = Sent{Timeline: tl, Fresh: true}, nil
+			}
+		}
 		if err != nil {
 			cancel()
 			if post == nil {

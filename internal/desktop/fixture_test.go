@@ -58,6 +58,7 @@ type fixture struct {
 	report         map[string]desktop.ReportDetail
 	fail           error
 	action         error
+	actionLands    bool
 	taskErr        error
 	tasksErr       error
 	keepNeeds      bool
@@ -525,6 +526,19 @@ func (f *fixture) SendMessage(ctx context.Context, id, text string, attachments 
 	f.mu.Unlock()
 	f.stallAction()
 	if f.action != nil {
+		if f.actionLands {
+			f.mu.Lock()
+			tl := f.timeline[id]
+			next := int64(0)
+			for _, e := range tl.Entries {
+				if e.Role == "operator" {
+					next = max(next, e.Input)
+				}
+			}
+			tl.Entries = append([]desktop.Entry{{Role: "operator", Text: text, At: "2026-11-01T05:00:00Z", Input: next + 1, Queued: true}}, tl.Entries...)
+			f.timeline[id] = tl
+			f.mu.Unlock()
+		}
 		return desktop.Sent{}, f.action
 	}
 	f.mu.Lock()

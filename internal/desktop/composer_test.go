@@ -483,6 +483,27 @@ func TestASecondSendLooksForTheFirstBeforeItRepeats(t *testing.T) {
 	}
 }
 
+func TestASendThatArrivedAfterACutClearsTheDraftAndDoesNotFail(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		f := goldenFixture(t)
+		app := newApp(t, f)
+		tt := sized(t, app, 1100, 760, dark)
+		click(t, tt, "Message the supervisor")
+		tt.Type("keep this text")
+		f.action, f.actionLands = errors.New("the connection was cut"), true
+		click(t, tt, "Send")
+		tt.Frame()
+		if app.Draft != "" || app.SendErr != "" {
+			t.Fatalf("dark %v, after an arrived send: draft %q, error %q", dark, app.Draft, app.SendErr)
+		}
+		mustText(t, tt, "keep this text")
+		mustNotText(t, tt, "The action did not go through")
+		if got := f.count("send:" + fleetID); got != 1 {
+			t.Fatalf("dark %v: the arrived send ran %d times, want one", dark, got)
+		}
+	}
+}
+
 func TestAFailedSendShowsWhatItReadBeforeIt(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		b := newFakeBoard()

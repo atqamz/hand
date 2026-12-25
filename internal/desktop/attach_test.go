@@ -331,7 +331,7 @@ func TestSendDoesNothingWithoutTextOrFiles(t *testing.T) {
 	}
 }
 
-func TestAFailedSendKeepsTheChips(t *testing.T) {
+func TestAFailedSendKeepsTheChipsWhenTheTextIsAbsent(t *testing.T) {
 	f := sentFixture(t)
 	app := newApp(t, f)
 	_, img, _ := twoFiles(t)
@@ -350,6 +350,23 @@ func TestAFailedSendKeepsTheChips(t *testing.T) {
 	if len(sent) != 1 || len(app.Chips) != 0 {
 		t.Fatalf("the retry sent %v and left %d chips", sent, len(app.Chips))
 	}
+}
+
+func TestAnArrivedSendWithChipsClearsTheDraftAndDoesNotFail(t *testing.T) {
+	f := sentFixture(t)
+	app := newApp(t, f)
+	_, img, _ := twoFiles(t)
+	app.Draft = "try this"
+	app.Attach(img)
+	f.action, f.actionLands = errors.New("the board did not answer"), true
+	app.Send()
+	if len(app.Chips) != 0 || app.Draft != "" || app.SendErr != "" {
+		t.Fatalf("after an arrived send: %d chips, draft %q, error %q", len(app.Chips), app.Draft, app.SendErr)
+	}
+	if got := f.count("send:" + fleetID); got != 1 {
+		t.Fatalf("the arrived send ran %d times, want one", got)
+	}
+	mustText(t, newTester(app), "try this")
 }
 
 func TestScenesAFailedUploadOffersRetry(t *testing.T) {
