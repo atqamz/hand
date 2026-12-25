@@ -85,8 +85,34 @@ type TextLink struct {
 
 type linkAt struct{ line, from int }
 
-func LinkedRuns(c *ui.Context, k Colors, line int, text string, links []TextLink, pending *[]ui.Span, spans func(from, to int) []ui.Span, follow func(dest string), menu func(m *ui.Menu, dest string)) {
+type LinkHit struct {
+	Dest, Label string
+}
+
+func LinkMenu(hits []LinkHit, menu func(m *ui.Menu, dest string)) func(m *ui.Menu) {
+	if len(hits) == 0 || menu == nil {
+		return nil
+	}
+	return func(m *ui.Menu) {
+		if len(hits) == 1 {
+			menu(m, hits[0].Dest)
+		} else {
+			for _, h := range hits {
+				label := h.Label
+				if label == "" {
+					label = h.Dest
+				}
+				dest := h.Dest
+				m.Submenu(label, func(sub *ui.Menu) { menu(sub, dest) })
+			}
+		}
+		m.EditItems()
+	}
+}
+
+func LinkedRuns(c *ui.Context, k Colors, line int, text string, links []TextLink, pending *[]ui.Span, spans func(from, to int) []ui.Span, follow func(dest string)) []LinkHit {
 	at := 0
+	var hits []LinkHit
 	for _, l := range links {
 		if l.From < at || l.To > len(text) || l.From >= l.To {
 			continue
@@ -99,9 +125,8 @@ func LinkedRuns(c *ui.Context, k Colors, line int, text string, links []TextLink
 			*pending = nil
 		}
 		link := ui.Link(c.Key(linkAt{line, l.From}), "", "").TextColor(k.Accent)
-		if menu != nil {
-			dest := l.Dest
-			link = link.ContextMenu(func(m *ui.Menu) { menu(m, dest) })
+		if l.Dest != "" {
+			hits = append(hits, LinkHit{Dest: l.Dest, Label: strings.TrimSpace(text[l.From:l.To])})
 		}
 		if l.Tip != "" {
 			link.Tooltip(l.Tip)
@@ -124,6 +149,7 @@ func LinkedRuns(c *ui.Context, k Colors, line int, text string, links []TextLink
 	if at < len(text) {
 		*pending = append(*pending, spans(at, len(text))...)
 	}
+	return hits
 }
 
 const (
@@ -195,13 +221,18 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 						FixedLineHeight(Meta.Line).TextColor(k.Muted).NoWrap().Unselectable().
 						Width(gw+docGutter).Padding(0, Space10, 0, Space12).Shrink(0).TextAlign(ui.End)
 					if links := marks.Links[i]; len(links) > 0 {
-						ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).Grow(1).MinWidth(0).Padding(0, Space12, 0, 0).Children(func() {
+						para := ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).Grow(1).MinWidth(0).Padding(0, Space12, 0, 0)
+						var hits []LinkHit
+						para.Children(func() {
 							var spans []ui.Span
-							LinkedRuns(c, k, first+i, line, links, &spans, docRun(k, line, marks.Hits[i]), marks.Follow, marks.Menu)
+							hits = LinkedRuns(c, k, first+i, line, links, &spans, docRun(k, line, marks.Hits[i]), marks.Follow)
 							if len(spans) > 0 {
 								ui.RichText(c, spans...)
 							}
 						})
+						if menu := LinkMenu(hits, marks.Menu); menu != nil {
+							para = para.ContextMenu(menu)
+						}
 						return
 					}
 					if ms := marks.Hits[i]; len(ms) > 0 {
@@ -234,10 +265,12 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 			Width(gw+docGutter).Padding(0, Space10, 0, Space12).Shrink(0).TextAlign(ui.End)
 		ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Children(func() {
 			if len(marks.Links) > 0 {
-				ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).NoWrap().Padding(0, Space12, 0, 0).Children(func() {
+				para := ui.RichText(c).Font(Mono).FontSize(Meta.Size).FixedLineHeight(Meta.Line).NoWrap().Padding(0, Space12, 0, 0)
+				var hits []LinkHit
+				para.Children(func() {
 					var spans []ui.Span
 					for i, line := range lines {
-						LinkedRuns(c, k, first+i, line, marks.Links[i], &spans, docRun(k, line, marks.Hits[i]), marks.Follow, marks.Menu)
+						hits = append(hits, LinkedRuns(c, k, first+i, line, marks.Links[i], &spans, docRun(k, line, marks.Hits[i]), marks.Follow)...)
 						if i < len(lines)-1 {
 							spans = append(spans, ui.Span{Text: "\n", Font: Mono, Size: Meta.Size, Color: k.FG})
 						}
@@ -246,6 +279,9 @@ func DocLinesMarked(c *ui.Context, k Colors, first int, lines []string, wrap boo
 						ui.RichText(c, spans...)
 					}
 				})
+				if menu := LinkMenu(hits, marks.Menu); menu != nil {
+					para = para.ContextMenu(menu)
+				}
 				return
 			}
 			if len(marks.Hits) > 0 {

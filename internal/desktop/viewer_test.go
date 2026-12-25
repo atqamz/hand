@@ -979,6 +979,12 @@ func TestScenesViewer(t *testing.T) {
 		}},
 		{"attempt", func(t *testing.T, f *fixture, app *desktop.App, tt *ui.Tester) func() {
 			withAttemptTranscript(f)
+			ad := f.attempt[fleetID]
+			ad.Doing = &desktop.Doing{
+				Text: "Runs go test ./internal/cart after changing the rounding in total.go",
+				At:   sceneNow.Add(-40 * time.Second).Format(time.RFC3339),
+			}
+			f.attempt[fleetID] = ad
 			app.OpenRef("a1")
 			return nil
 		}},

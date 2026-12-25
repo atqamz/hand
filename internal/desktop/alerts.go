@@ -330,9 +330,10 @@ func (a *App) alertHead(c *ui.Context, p palette) {
 
 func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) {
 	key := strconv.FormatInt(r.Seq, 10)
-	var menu func(m *ui.Menu)
+	var menu, textMenu func(m *ui.Menu)
 	if alertRefLink(r.Ref) {
 		menu = a.refMenu(c, r.Ref, "")
+		textMenu = selectableMenu(menu)
 	}
 	row := ui.Row(c).MinHeight(kit.Control).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
 		Role(ui.RoleListItem).Label("alert " + key)
@@ -342,14 +343,14 @@ func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) 
 	row.Children(func() {
 		alertCell(c, 0).Children(func() {
 			text := ui.Text(c, stamp(r.At)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
-			if menu != nil {
-				text.ContextMenu(menu)
+			if textMenu != nil {
+				text.ContextMenu(textMenu)
 			}
 		})
 		alertCell(c, 1).Children(func() {
 			text := ui.Text(c, r.Kind).Font(kit.Mono).FontSize(kit.Meta.Size).SingleLine().Ellipsis("…")
-			if menu != nil {
-				text.ContextMenu(menu)
+			if textMenu != nil {
+				text.ContextMenu(textMenu)
 			}
 		})
 		alertCell(c, 2).Children(func() {
@@ -363,8 +364,8 @@ func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) 
 			text := shownText(r.Text)
 			if len(a.literal(text)) == 0 {
 				t := ui.Text(c, text).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(text)
-				if menu != nil {
-					t.ContextMenu(menu)
+				if textMenu != nil {
+					t.ContextMenu(textMenu)
 				}
 				return
 			}
@@ -389,14 +390,14 @@ func (a *App) alertRow(c *ui.Context, p palette, r AlertReceipt, scale float64) 
 		})
 		alertCell(c, 5).Children(func() {
 			text := ui.Text(c, alertWhen(r.FetchedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
-			if menu != nil {
-				text.ContextMenu(menu)
+			if textMenu != nil {
+				text.ContextMenu(textMenu)
 			}
 		})
 		alertCell(c, 6).Children(func() {
 			text := ui.Text(c, alertWhen(r.AckedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).FontFeatures("tnum").TextColor(p.neutral).SingleLine()
-			if menu != nil {
-				text.ContextMenu(menu)
+			if textMenu != nil {
+				text.ContextMenu(textMenu)
 			}
 		})
 	})

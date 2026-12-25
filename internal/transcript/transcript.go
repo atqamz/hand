@@ -404,14 +404,24 @@ func (s *session) follow(path string, line func([]byte)) error {
 	}
 }
 
-func (s *session) add(e Entry) {
-	s.entries = append(s.entries, e)
+func (s *session) note(e Entry) {
 	switch e.Role {
 	case "supervisor", "worker", "tool":
-		if strings.TrimSpace(e.Text) != "" {
-			s.latest = e
-		}
+	default:
+		return
 	}
+	if strings.TrimSpace(e.Text) == "" {
+		return
+	}
+	if s.latest.Text != "" && s.latest.At != "" && e.At != "" && e.At < s.latest.At {
+		return
+	}
+	s.latest = e
+}
+
+func (s *session) add(e Entry) {
+	s.entries = append(s.entries, e)
+	s.note(e)
 }
 
 func (s *session) user(text, at string) {
@@ -427,8 +437,14 @@ func (s *session) afterOperator(text string) bool {
 }
 
 func (s *session) reply(text, at string, final bool) {
-	if calm(text, final) || s.afterOperator(text) {
-		s.add(Entry{Role: "supervisor", Text: strings.TrimSpace(text), At: at})
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return
+	}
+	e := Entry{Role: "supervisor", Text: t, At: at}
+	s.note(e)
+	if calm(text, final) || s.afterOperator(t) {
+		s.add(e)
 	}
 }
 

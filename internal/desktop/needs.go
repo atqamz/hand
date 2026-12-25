@@ -877,6 +877,34 @@ func (a *App) optionKeyed(need Need, open string, key shortcut) bool {
 	return false
 }
 
+func (a *App) decisionTakes(key shortcut) bool {
+	if a.locked() || a.settling() {
+		return false
+	}
+	d := a.Decision
+	if d.Decision.Status != "open" || len(d.Options) == 0 || d.Secret != nil && !a.remoteFleet() {
+		return false
+	}
+	active := a.Screen == DecisionScreen && d.Decision.Ref == a.Ref
+	if !active && a.railOpen != "" {
+		for _, n := range a.visibleNeeds() {
+			if needKey(n) == a.railOpen && n.Kind == "decision" && n.Decision == d.Decision.Ref {
+				active = true
+				break
+			}
+		}
+	}
+	if !active {
+		return false
+	}
+	for _, o := range d.Options {
+		if got, _, ok := choicePress(o.Key); ok && key.is(0, got) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) pressNth(c *ui.Context, need Need) bool {
 	if a.locked() || a.settling() {
 		return false
@@ -1406,6 +1434,8 @@ func (a *App) nosupNeedBody(c *ui.Context, k kit.Colors, need Need) {
 func (a *App) messageSupervisor() {
 	if a.narrow {
 		a.chooseTab(tabChat)
+	} else {
+		a.supCollapsed = false
 	}
 	a.focusComposer = true
 }

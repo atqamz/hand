@@ -21,6 +21,9 @@ func (a *App) viewLink(ref, task string) string {
 	l := viewlink.Link{Fleet: a.Fleet.ID, Page: viewlink.Item}
 	if ref[0] == 'r' {
 		if task == "" {
+			task, _ = a.reportTask(ref)
+		}
+		if task == "" {
 			return ""
 		}
 		l.Ref, l.Report = task, ref
@@ -82,6 +85,30 @@ func (a *App) linkPath(dest string) (string, bool) {
 	return "", false
 }
 
+func selectableMenu(menu func(m *ui.Menu)) func(m *ui.Menu) {
+	return func(m *ui.Menu) {
+		menu(m)
+		m.Separator()
+		m.EditItems()
+	}
+}
+
+func (a *App) canFollow(dest string) bool {
+	if dest == "" {
+		return false
+	}
+	if a.Screen == DocScreen {
+		if _, ok := a.docLink(dest); ok {
+			return true
+		}
+	}
+	if _, ok := refPath(a.Fleet.ID, dest); ok {
+		return true
+	}
+	_, board := a.linkTarget(dest)
+	return board
+}
+
 func (a *App) linkMenu(c *ui.Context, dest string) func(m *ui.Menu) {
 	if ref, ok := refPath(a.Fleet.ID, dest); ok {
 		return a.refMenu(c, ref, "")
@@ -110,7 +137,7 @@ func (a *App) linkMenu(c *ui.Context, dest string) func(m *ui.Menu) {
 		if dest == "" {
 			return
 		}
-		if m.Item("Open").Chosen() {
+		if a.canFollow(dest) && m.Item("Open").Chosen() {
 			a.follow(c, dest)
 		}
 		if m.Item("Copy link").Chosen() {

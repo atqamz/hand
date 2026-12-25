@@ -37,7 +37,10 @@ type workerDoing struct {
 	Text, At string
 }
 
-const doingMax = 300
+const (
+	doingMax  = 300
+	doingWait = 1500 * time.Millisecond
+)
 
 func clipDoing(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
@@ -102,10 +105,7 @@ func (b *Board) attemptSession(a state.Attempt) string {
 		id, _ := harness.CodexSession(home, dir, since, marker)
 		return id
 	case "omp":
-		folder := b.o.Transcript.Paths.Omp
-		if folder == "" {
-			folder = harness.OmpAgent(getenv, a.Worktree)
-		}
+		folder := harness.OmpAgent(getenv, a.Worktree)
 		id, _ := harness.OmpSession(folder, dir, since, marker)
 		return id
 	case "commandcode":
@@ -134,7 +134,13 @@ func (b *Board) workerDoing(ctx context.Context, a state.Attempt) *workerDoing {
 	if id == "" {
 		return nil
 	}
-	e, err := b.o.Transcript.Latest(ctx, a.Harness, id, b.o.Home, !a.Live())
+	dir := b.o.Home
+	if a.Harness == "omp" && b.o.Harness.Getenv != nil {
+		dir = harness.OmpAgent(b.o.Harness.Getenv, a.Worktree)
+	}
+	ctx, cancel := context.WithTimeout(ctx, doingWait)
+	defer cancel()
+	e, err := b.o.Transcript.Latest(ctx, a.Harness, id, dir, !a.Live())
 	if err != nil {
 		return nil
 	}

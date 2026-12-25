@@ -95,6 +95,32 @@ func TestUnwrapIsLinear(t *testing.T) {
 
 const sessionUUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
+func TestLatestKeepsANewerShortToolUseLine(t *testing.T) {
+	body := strings.Join([]string{
+		`{"type":"user","timestamp":"2026-09-28T01:00:01Z","message":{"role":"user","content":"run the tests"}}`,
+		`{"type":"assistant","timestamp":"2026-09-28T01:00:02Z","message":{"id":"m1","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"I will check the failing test now."}]}}`,
+		`{"type":"assistant","timestamp":"2026-09-28T01:00:03Z","message":{"id":"m2","role":"assistant","stop_reason":"tool_use","content":[{"type":"text","text":"Found the failure."}]}}`,
+	}, "\n") + "\n"
+	home, _ := claudeHome(t, body)
+	r := &Reader{Paths: Paths{Claude: home}}
+	got, err := r.Latest(context.Background(), "claude", sessionUUID, "/fleets/demo", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Text != "Found the failure." || got.At != "2026-09-28T01:00:03Z" {
+		t.Fatalf("latest = %+v", got)
+	}
+	entries, err := r.Read(context.Background(), "claude", sessionUUID, "/fleets/demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Text == "Found the failure." {
+			t.Fatalf("timeline kept the calm-filtered tool_use line: %+v", entries)
+		}
+	}
+}
+
 func TestLatestIsTheNewestWorkerSentence(t *testing.T) {
 	body := strings.Join([]string{
 		`{"type":"user","timestamp":"2026-09-28T01:00:01Z","message":{"role":"user","content":"run the tests"}}`,

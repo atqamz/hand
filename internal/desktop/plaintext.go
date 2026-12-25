@@ -18,15 +18,21 @@ func (a *App) plain(c *ui.Context, text string) ui.Element {
 	if len(links) == 0 {
 		return ui.Text(c, text)
 	}
-	return ui.RichText(c).Children(func() {
+	para := ui.RichText(c)
+	var hits []kit.LinkHit
+	para.Children(func() {
 		var spans []ui.Span
-		kit.LinkedRuns(c, kit.ColorsFor(c.Theme().Dark), 0, text, links, &spans, func(from, to int) []ui.Span {
+		hits = kit.LinkedRuns(c, kit.ColorsFor(c.Theme().Dark), 0, text, links, &spans, func(from, to int) []ui.Span {
 			return []ui.Span{{Text: text[from:to]}}
-		}, func(dest string) { a.follow(c, dest) }, func(m *ui.Menu, dest string) { a.linkMenu(c, dest)(m) })
+		}, func(dest string) { a.follow(c, dest) })
 		if len(spans) > 0 {
 			ui.RichText(c, spans...)
 		}
 	})
+	if menu := kit.LinkMenu(hits, func(m *ui.Menu, dest string) { a.linkMenu(c, dest)(m) }); menu != nil {
+		para = para.ContextMenu(menu)
+	}
+	return para
 }
 
 func (a *App) optionNote(c *ui.Context, o Option) func() {

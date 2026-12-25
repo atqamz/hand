@@ -329,7 +329,7 @@ func (a *App) railKeys(c *ui.Context) {
 		}
 		return
 	}
-	if keyComposer.pressed(c) {
+	if !a.decisionTakes(keyComposer) && keyComposer.pressed(c) {
 		a.focusMessage()
 		return
 	}
@@ -1034,9 +1034,7 @@ func (a *App) markdownOf(c *ui.Context, linked string, theme *markdown.Theme) {
 	a.md.OnLink = func(dest string) { a.follow(c, dest) }
 	a.md.Theme = theme
 	prev := a.md.Block
-	if strings.Contains(linked, "](") || strings.Contains(linked, "://") {
-		a.md.Block = a.withLinkBlock(prev)
-	}
+	a.md.Block = a.withLinkBlock(prev)
 	markdown.View(c, linked, &a.md)
 	a.md.Block = prev
 	a.md.Theme = nil

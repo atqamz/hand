@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/board"
+	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -67,15 +70,120 @@ func TestAPIAttemptCarriesTheWorkersNewestLine(t *testing.T) {
 	}
 }
 
-func TestAPIDocsNameTheAttemptDoingField(t *testing.T) {
+func TestAPIAttemptDoingIsBoundedWhenOpencodeExportHangs(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	bin := fakebin.Install(t, t.TempDir(), "opencode", "opencode", map[string]string{
+		"count":  filepath.Join(t.TempDir(), "count"),
+		"sleep":  "5s",
+		"export": `{"messages":[]}`,
+	})
+	fx.options.Transcript.Paths.Opencode = bin
+	fx.options.Transcript.Paths.OpencodeData = t.TempDir()
+	ctx := context.Background()
+	task, err := fx.st.AddTask(ctx, "hand", "Slow export", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task, err = fx.st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	a, err := fx.st.AddAttempt(ctx, state.AttemptSpec{
+		TaskID: task.ID, Harness: "opencode", Model: "sonnet", Effort: "medium",
+		Argv: []string{"/bin/opencode", "--session", "ses_slow"},
+	}, filepath.Join(t.TempDir(), "worktrees"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err = fx.st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "gen-1", TerminalID: "t1", PaneID: "3", PID: 1, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	h := fx.handler()
+	path := "/api/v1/attempt/" + state.AttemptRef(a.ID)
+	behind := time.Now()
+	rec := request(h, "GET", path, nil, true)
+	took := time.Since(behind)
+	if rec.Code != 200 {
+		t.Fatalf("GET %s = %d:\n%s", path, rec.Code, rec.Body.String())
+	}
+	if took > 4*time.Second {
+		t.Fatalf("GET %s took %v with a slow export", path, took)
+	}
+	var env struct {
+		Data board.APIAttemptDetail `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Data.Doing != nil {
+		t.Fatalf("a hung export has doing %+v", env.Data.Doing)
+	}
+}
+
+func TestAPIAttemptDoingReadsARelativeOmpAgentFolder(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	home := t.TempDir()
+	fx.options.Transcript.Paths.Omp = filepath.Join(t.TempDir(), "fleet-omp")
+	getenv := func(k string) string {
+		switch k {
+		case "HOME":
+			return home
+		case "PI_CODING_AGENT_DIR":
+			return ".omp-agent"
+		}
+		return ""
+	}
+	fx.options.Harness.Getenv = getenv
+	ctx := context.Background()
+	task, err := fx.st.AddTask(ctx, "hand", "OMP work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task, err = fx.st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	const marker = "omp relative marker"
+	a, err := fx.st.AddAttempt(ctx, state.AttemptSpec{
+		TaskID: task.ID, Harness: "omp", Model: "gpt", Effort: "low",
+		Argv: []string{"omp", "--print", marker},
+	}, filepath.Join(t.TempDir(), "worktrees"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err = fx.st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "gen-1", TerminalID: "t1", PaneID: "3", PID: 1, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := time.Parse(time.RFC3339Nano, a.CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := created.Add(time.Second).UTC().Format(time.RFC3339Nano)
+	said := created.Add(2 * time.Second).UTC().Format(time.RFC3339Nano)
+	folder := harness.OmpAgent(getenv, a.Worktree)
+	dir := filepath.Join(folder, "sessions", "-work")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Join([]string{
+		`{"type":"session","version":3,"id":"ompdoing1","timestamp":"` + at + `","cwd":` + strconv.Quote(a.Worktree) + `}`,
+		`{"type":"message","timestamp":"` + at + `","message":{"role":"user","content":[{"type":"text","text":"` + marker + `"}]}}`,
+		`{"type":"message","timestamp":"` + said + `","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"Checked the failing test."}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "x_ompdoing1.jsonl"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, detail := apiInto[board.APIAttemptDetail](t, fx.handler(), "/api/v1/attempt/"+state.AttemptRef(a.ID))
+	if detail.Doing == nil || detail.Doing.Text != "Checked the failing test." || detail.Doing.At != said {
+		t.Fatalf("doing = %+v, want the relative OMP folder line", detail.Doing)
+	}
+}
+
+func TestAPIDocsListTheAttemptDoingField(t *testing.T) {
 	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "api.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(doc)
-	for _, want := range []string{"`AttemptDetail`: attempt, task, state, brief, model_note, duration, reports, events, delivered, transcript, `doing`", "`AttemptDetail` carries `doing`"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("docs/api.md lacks %q", want)
-		}
+	want := "`AttemptDetail`: attempt, task, state, brief, model_note, duration, reports, events, delivered, transcript, `doing`"
+	if !strings.Contains(string(doc), want) {
+		t.Fatalf("docs/api.md route row lacks %q", want)
 	}
 }

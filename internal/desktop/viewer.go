@@ -987,7 +987,7 @@ func (a *App) reportCard(c *ui.Context, p palette, r Report, target bool) {
 					a.openReport(r.Ref)
 				}
 				ui.Text(c, shownText(r.Summary)).FontSize(kit.Body.Size).Bold().
-					Grow(1).MinWidth(0).SingleLine().ContextMenu(menu)
+					Grow(1).MinWidth(0).SingleLine().ContextMenu(selectableMenu(menu))
 				a.ackControl(c, p, r)
 			})
 			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
@@ -1058,7 +1058,7 @@ func (a *App) decisionLine(c *ui.Context, p palette, d Decision) {
 				a.OpenRef(d.Ref)
 			}
 			ui.Text(c, shownText(d.Headline)).FontSize(kit.Body.Size).Bold().
-				Grow(1).MinWidth(0).SingleLine().ContextMenu(menu)
+				Grow(1).MinWidth(0).SingleLine().ContextMenu(selectableMenu(menu))
 			if d.Answer == "" {
 				answer := ui.ButtonBase(c.Key("answer:" + d.Ref)).Cursor(ui.CursorPointer).
 					Label("Answer " + d.Ref)

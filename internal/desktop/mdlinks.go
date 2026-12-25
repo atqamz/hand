@@ -6,6 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
+
+	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 type mdStyle struct {
@@ -116,11 +118,32 @@ func (a *App) mdTheme(c *ui.Context) markdown.Theme {
 	return out
 }
 
+func ruleMargin(d *parser.Document, i int, th *markdown.Theme) float32 {
+	parent := d.Block(i).Parent
+	first := true
+	for j := parent + 1; j < d.Block(parent).Next; j = d.Block(j).Next {
+		if j == i {
+			break
+		}
+		if d.Block(j).Kind != parser.FootnoteDefinition {
+			first = false
+		}
+	}
+	if !first {
+		return 0
+	}
+	return th.FontSize * 0.25
+}
+
 func (a *App) linkBlock(c *ui.Context, d *parser.Document, i int) bool {
 	b := d.Block(i)
 	switch b.Kind {
 	case parser.ThematicBreak:
-		ui.Box(c).Height(1).Background(a.mdTheme(c).Rule).AlignSelf(ui.Stretch)
+		th := a.mdTheme(c)
+		box := ui.Box(c).Height(1).Background(th.Rule).AlignSelf(ui.Stretch)
+		if top := ruleMargin(d, i, &th); top > 0 {
+			box = box.Margin(top, 0)
+		}
 		return true
 	case parser.Paragraph, parser.Heading:
 	default:
@@ -171,6 +194,7 @@ func (a *App) linkBlock(c *ui.Context, d *parser.Document, i int) bool {
 	default:
 		el = ui.RichText(c)
 	}
+	var hits []kit.LinkHit
 	if len(pieces) > 0 {
 		el.Children(func() {
 			for _, p := range pieces {
@@ -191,14 +215,20 @@ func (a *App) linkBlock(c *ui.Context, d *parser.Document, i int) bool {
 					l.Tooltip(in.Dest)
 				}
 				if !in.Pending && in.Dest != "" {
-					dest := in.Dest
-					l = l.ContextMenu(func(m *ui.Menu) { a.linkMenu(c, dest)(m) })
+					var label strings.Builder
+					for _, sp := range p.spans {
+						label.WriteString(sp.Text)
+					}
+					hits = append(hits, kit.LinkHit{Dest: in.Dest, Label: strings.TrimSpace(label.String())})
 				}
 				if clicked && md.onLink != nil {
 					md.onLink(in.Dest)
 				}
 			}
 		})
+	}
+	if menu := kit.LinkMenu(hits, func(m *ui.Menu, dest string) { a.linkMenu(c, dest)(m) }); menu != nil {
+		el = el.ContextMenu(menu)
 	}
 	if b.Kind == parser.Heading {
 		el.Role(ui.RoleHeading).Level(b.Level)
