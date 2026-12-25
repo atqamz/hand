@@ -371,7 +371,11 @@ func TestSecretRunStartsOnlyWhatTheCardShowed(t *testing.T) {
 			if err != nil || len(env) != 1 {
 				t.Fatalf("how /usr/bin/env is compared here: %+v, %v", env, err)
 			}
-			if got := unwrapped(w.decision(card).Question); strings.Contains(got, "/usr/bin/env (by its path only)") != (env[0].By == secret.ByPath) || strings.Contains(got, "data.txt (by its path only)") {
+			own, err := secret.Files(tool, dir, argv[1:], func(name string) string { return filepath.Join(w.probes, name) })
+			if err != nil || len(own) == 0 || own[0].By != secret.ByContent {
+				t.Fatalf("how a program of this user is compared here: %+v, %v", own, err)
+			}
+			if got := unwrapped(w.decision(card).Question); strings.Contains(got, "/usr/bin/env (by its path only)") != (env[0].By == secret.ByPath) || strings.Contains(got, filepath.Base(tool)+" (by its path only)") || strings.Contains(got, "data.txt (by its path only)") {
 				t.Fatalf("only a program that this user cannot write is compared by its path:\n%s", got)
 			}
 		}

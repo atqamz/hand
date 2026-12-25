@@ -140,6 +140,8 @@ func TestWatchTellsTheOperatorWhileLuvusIsAway(t *testing.T) {
 			})
 			if tc.hung {
 				setWait(t, cli.LuvusTimeout, time.Hour)
+			} else {
+				setWait(t, cli.LuvusTimeout, 5*time.Second)
 			}
 			stop := startWatch(t, fx)
 			tries := func(n int) {
