@@ -32,6 +32,18 @@ func TestAttemptStartUsesTheChosenAccount(t *testing.T) {
 		ref := "a" + strconv.Itoa(next)
 		has(t, "start "+ref, h.ok(args...), "attempt: "+ref+"\n", "account: "+account+"\n")
 		has(t, "show "+ref, h.ok("attempt", "show", ref), "account: "+strings.Fields(account)[0]+"\n")
+		harnessName, model := "claude", "sonnet"
+		if i := slices.Index(args, "--harness"); i >= 0 && i+1 < len(args) {
+			harnessName = args[i+1]
+		}
+		if i := slices.Index(args, "--model"); i >= 0 && i+1 < len(args) {
+			model = args[i+1]
+		}
+		label := harnessName
+		if name := strings.Fields(account)[0]; name != "default" {
+			label = harnessName + " (" + name + ")"
+		}
+		has(t, "list "+ref, h.ok("attempt", "list", "--limit", "1"), ref+",t1,"+label+","+model+",running")
 		h.ok("attempt", "stop", ref)
 		h.ok("attempt", "clean", ref)
 	}

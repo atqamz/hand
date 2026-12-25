@@ -65,6 +65,7 @@ data class TaskAttempt(
   val ref: String,
   val task: String,
   val harness: String,
+  val account: String = "",
   val model: String = "",
   val effort: String = "",
   val status: String,
@@ -189,13 +190,13 @@ fun reportTone(status: String) =
 fun eventWords(kind: String) = kind.replace('.', ' ').replace('_', ' ')
 
 fun attemptTitle(attempt: TaskAttempt) =
-  attemptTitle(attempt.harness, attempt.model, attempt.effort)
+  attemptTitle(attempt.harness, attempt.account, attempt.model, attempt.effort)
 
 fun attemptTitle(attempt: AttemptRecord) =
-  attemptTitle(attempt.harness, attempt.model, attempt.effort)
+  attemptTitle(attempt.harness, attempt.account, attempt.model, attempt.effort)
 
-private fun attemptTitle(harness: String, model: String, effort: String) =
-  listOf(harness, model, effort)
+private fun attemptTitle(harness: String, account: String, model: String, effort: String) =
+  listOf(accountLabel(harness, account), model, effort)
     .filter(String::isNotEmpty)
     .joinToString(" · ")
 

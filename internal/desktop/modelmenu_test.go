@@ -168,6 +168,15 @@ func TestScenesTheModelMenu(t *testing.T) {
 			click(t, tt, "codex")
 			tt.Frame()
 		}, []string{"Start codex", "claude", "opencode"}},
+		{"first-run-accounts", func(f *fixture) {
+			st := f.status[fleetID]
+			st.Supervisor = nil
+			f.status[fleetID] = st
+			ms := firstRunModels()
+			ms.Harnesses[0].Accounts = []string{"work", "default", "personal"}
+			f.models[fleetID] = ms
+			f.timeline[fleetID] = desktop.Timeline{}
+		}, nil, []string{"Account", "work", "Start claude"}},
 		{"stop-armed", nil, func(t *testing.T, tt *ui.Tester, f *fixture) {
 			click(t, tt, "Stop")
 			tt.Frame()
@@ -464,12 +473,55 @@ func TestTheFirstRunStripStartsTheChosenHarness(t *testing.T) {
 	click(t, tt, "Start claude")
 	tt.Frame()
 	f.mu.Lock()
-	harness, model, effort := f.startHarness, f.startModel, f.startEffort
+	harness, model, effort, account := f.startHarness, f.startModel, f.startEffort, f.startAccount
 	f.mu.Unlock()
-	if harness != "claude" || model != "sonnet" || effort != "high" {
-		t.Fatalf("start sent %q %q %q", harness, model, effort)
+	if harness != "claude" || model != "sonnet" || effort != "high" || account != "" {
+		t.Fatalf("start sent %q %q %q %q", harness, model, effort, account)
 	}
 	mustText(t, tt, "Starting the supervisor…")
+}
+
+func TestTheStartStripOffersTheFleetAccountFirstAndSendsTheChosenOne(t *testing.T) {
+	f := menuFixture(t, func(f *fixture) {
+		st := f.status[fleetID]
+		st.Supervisor = nil
+		f.status[fleetID] = st
+		ms := startableModels("")
+		ms.Harnesses[0].Accounts = []string{"work", "default", "personal"}
+		f.models[fleetID] = ms
+	})
+	tt := newTester(newApp(t, f))
+	openStart(t, tt, "claude")
+	mustText(t, tt, "Account", "work")
+	click(t, tt, "Start claude")
+	tt.Frame()
+	f.mu.Lock()
+	account := f.startAccount
+	f.mu.Unlock()
+	if account != "work" {
+		t.Fatalf("the first account sent %q, want the fleet's choice work", account)
+	}
+	if f.count("start:claude") != 1 {
+		t.Fatalf("start sent %d times", f.count("start:claude"))
+	}
+	openStart(t, tt, "claude")
+	click(t, tt, "work")
+	click(t, tt, "personal")
+	tt.Frame()
+	click(t, tt, "Start claude")
+	tt.Frame()
+	f.mu.Lock()
+	account = f.startAccount
+	f.mu.Unlock()
+	if account != "personal" {
+		t.Fatalf("the chosen account sent %q, want personal", account)
+	}
+}
+
+func TestTheStartStripHasNoAccountChoiceWithoutNamedAccounts(t *testing.T) {
+	_, tt := firstRunStrip(t)
+	openStart(t, tt, "claude")
+	mustNotText(t, tt, "Account")
 }
 
 func startableModels(lastHarness string) desktop.Models {
@@ -526,8 +578,11 @@ func TestTheStartStripSendsARequestStartAcceptsForEveryHarness(t *testing.T) {
 					t.Fatalf("Start %s sent no request", name)
 				}
 				f.mu.Lock()
-				harnessName, model, effort := f.startHarness, f.startModel, f.startEffort
+				harnessName, model, effort, account := f.startHarness, f.startModel, f.startEffort, f.startAccount
 				f.mu.Unlock()
+				if account != "" {
+					t.Fatalf("Start %s sent account %q, want none", name, account)
+				}
 				if harnessName != name {
 					t.Fatalf("start sent %q, want %q", harnessName, name)
 				}

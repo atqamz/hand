@@ -14,11 +14,13 @@ private fun sup(
   resumable: Boolean = false,
   blocked: Boolean = false,
   ref: String = "s1",
-  hold: String? = null
+  hold: String? = null,
+  account: String = ""
 ) =
   Supervisor(
     ref = ref,
     harness = "claude",
+    account = account,
     model = model,
     effort = effort,
     status = status,
@@ -95,6 +97,13 @@ class ChatHeadTest {
   }
 
   @Test
+  fun aRunningSupervisorShowsItsNamedAccount() {
+    assertEquals("claude (work) · opus · high", supervisorWords(sup(account = "work")))
+    assertEquals("claude (work) · high", supervisorWords(sup(model = null, account = "work")))
+    assertEquals("opus · high", supervisorWords(sup(account = "default")))
+  }
+
+  @Test
   fun anUnreachableHostDisablesEveryControlWithTheBandSentence() {
     val head =
       chatHead(sup(), "working", reachable = false, reason = "Can't reach 4d92…6ed6 since 12:41")
@@ -133,6 +142,15 @@ class ChatHeadTest {
     assertEquals("""{"ref":"s1"}""", controlBody(HeadControl.Stop, "s1"))
     assertNull(controlBody(HeadControl.Resume, "s1"))
     assertNull(controlBody(HeadControl.Start, "s1"))
+    assertEquals("""{"account":"work"}""", controlBody(HeadControl.Start, "s1", "work"))
+    assertNull(controlBody(HeadControl.Start, "s1", null))
+  }
+
+  @Test
+  fun anAccountIsNamedBesideItsHarness() {
+    assertEquals("claude (work)", accountLabel("claude", "work"))
+    assertEquals("claude", accountLabel("claude", ""))
+    assertEquals("claude", accountLabel("claude", "default"))
   }
 
   @Test

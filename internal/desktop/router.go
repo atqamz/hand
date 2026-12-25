@@ -360,8 +360,8 @@ func (r *Router) Supervise(ctx context.Context, fleet, action, ref string) (Cont
 	return route(r, fleet, func(m ReadModel) (Control, error) { return m.Supervise(ctx, fleet, action, ref) })
 }
 
-func (r *Router) StartWith(ctx context.Context, fleet, harness, model, effort string) (Control, error) {
-	return route(r, fleet, func(m ReadModel) (Control, error) { return m.StartWith(ctx, fleet, harness, model, effort) })
+func (r *Router) StartWith(ctx context.Context, fleet, harness, model, effort, account string) (Control, error) {
+	return route(r, fleet, func(m ReadModel) (Control, error) { return m.StartWith(ctx, fleet, harness, model, effort, account) })
 }
 
 func (r *Router) Switch(ctx context.Context, fleet string, sw Switch) (Control, error) {

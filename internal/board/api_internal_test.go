@@ -59,6 +59,23 @@ func TestANeedCarriesTheAttemptTheBoardDraws(t *testing.T) {
 	}
 }
 
+func TestANeedNamesTheAccountOfItsAttempt(t *testing.T) {
+	got := apiNeed(waiting{
+		Kind: "worker", Ref: "a2", Title: "Bash", Task: state.Task{ID: 2, Project: "hand"},
+		Attempt: &state.Attempt{ID: 2, TaskID: 2, Harness: "claude", Account: "work", Model: "sonnet", Status: state.AttemptRunning},
+	})
+	if got.AttemptMeta == nil || got.AttemptMeta.Harness != "claude" || got.AttemptMeta.Account != "work" || got.AttemptMeta.Model != "sonnet" {
+		t.Fatalf("attempt_meta = %+v", got.AttemptMeta)
+	}
+	plain := apiNeed(waiting{
+		Kind: "worker", Ref: "a3", Title: "Bash", Task: state.Task{ID: 3, Project: "hand"},
+		Attempt: &state.Attempt{ID: 3, TaskID: 3, Harness: "claude", Account: state.DefaultAccount, Status: state.AttemptRunning},
+	})
+	if plain.AttemptMeta == nil || plain.AttemptMeta.Account != "" {
+		t.Fatalf("default attempt_meta = %+v", plain.AttemptMeta)
+	}
+}
+
 func TestANeedWithoutAnAttemptOmitsItsSlugData(t *testing.T) {
 	raw, err := json.Marshal(apiNeed(waiting{Kind: "nosup", Title: "Work is waiting for a supervisor"}))
 	if err != nil {

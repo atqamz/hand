@@ -1376,7 +1376,7 @@ func cmdAttemptList(r *runner, args []string) error {
 		}
 		rows := make([][]string, 0, len(as))
 		for _, a := range as {
-			rows = append(rows, []string{state.AttemptRef(a.ID), state.TaskRef(a.TaskID), a.Harness, a.Model, a.Status})
+			rows = append(rows, []string{state.AttemptRef(a.ID), state.TaskRef(a.TaskID), state.AccountLabel(a.Harness, a.Account), a.Model, a.Status})
 		}
 		var d toon.Doc
 		if unknown != "" && slices.ContainsFunc(as, liveHere) {

@@ -320,7 +320,7 @@ func taskAttemptLine(r TaskRow) string {
 	if word == "" {
 		word = a.Status
 	}
-	parts := []string{a.Ref, a.Harness}
+	parts := []string{a.Ref, accountLabel(a.Harness, a.Account)}
 	if a.Model != "" {
 		parts = append(parts, a.Model)
 	}

@@ -256,7 +256,7 @@ func attemptTitle(at AttemptDetail) string {
 	if at.Task.Title != "" {
 		return shownText(at.Task.Title)
 	}
-	return shownText(strings.TrimSpace(strings.Join([]string{at.Attempt.Harness, at.Attempt.Model, at.Attempt.Effort}, " ")))
+	return shownText(strings.TrimSpace(strings.Join([]string{accountLabel(at.Attempt.Harness, at.Attempt.Account), at.Attempt.Model, at.Attempt.Effort}, " ")))
 }
 
 func (a *App) attemptPage(c *ui.Context, k kit.Colors, p palette, wide bool) {
@@ -345,7 +345,7 @@ func (a *App) attemptAside(c *ui.Context, p palette) {
 func (a *App) attemptFacts(c *ui.Context, p palette) {
 	at := a.Attempt
 	facts := []factRow{
-		{"Harness", shownText(at.Attempt.Harness), ""},
+		{"Harness", shownText(accountLabel(at.Attempt.Harness, at.Attempt.Account)), ""},
 		{"Model", shownText(at.Attempt.Model), ""},
 		{"Effort", shownText(at.Attempt.Effort), ""},
 		{"Answered by", shownText(at.Transcript.Answered), ""},
@@ -1124,7 +1124,7 @@ func (a *App) asideAttempt(c *ui.Context, p palette, at AttemptRow) {
 }
 
 func attemptLine(at AttemptRow) string {
-	return strings.TrimSpace(strings.Join([]string{at.Harness, at.Model, at.Effort}, " "))
+	return strings.TrimSpace(strings.Join([]string{accountLabel(at.Harness, at.Account), at.Model, at.Effort}, " "))
 }
 
 func attemptStatus(at AttemptRow) string {

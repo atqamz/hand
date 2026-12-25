@@ -47,7 +47,7 @@ func TestAPIModelsServesTheBoardsOwnMenu(t *testing.T) {
 		t.Fatalf("models = %+v", models)
 	}
 	claude := models.Harnesses[0]
-	if claude.Model != "opus" || claude.Effort != "high" || !slices.Equal(claude.Efforts, strings.Fields(claudeEfforts)) {
+	if claude.Model != "opus" || claude.Effort != "high" || !slices.Equal(claude.Efforts, strings.Fields(claudeEfforts)) || len(claude.Accounts) != 0 {
 		t.Fatalf("claude = %+v", claude)
 	}
 	wantGroups := []struct {
@@ -194,6 +194,7 @@ func TestAPIStartWithAHarnessModelAndEffort(t *testing.T) {
 	refuse(map[string]string{"harness": "claude", "model": "a b"}, `claude model "a b" must be 1 to 200 characters of letters, digits and . _ : / @ [ ] # + -, starting with a letter or digit`)
 	testAPIError(t, apiPostRaw(t, h, "/api/v1/supervisor/start", `{"harness":"claude"} {}`, token, true), http.StatusBadRequest, "bad_request")
 	testAPIError(t, apiPostRaw(t, h, "/api/v1/supervisor/start", `{"harness":1}`, token, true), http.StatusBadRequest, "bad_request")
+	testAPIError(t, apiPostRaw(t, h, "/api/v1/supervisor/start", `{"harness":"claude","model":"opus","made_up":true}`, token, true), http.StatusBadRequest, "bad_request")
 
 	if err := os.Remove(filepath.Join(r.home, "models", "codex.json")); err != nil {
 		t.Fatal(err)
@@ -215,6 +216,40 @@ func TestAPIStartWithAHarnessModelAndEffort(t *testing.T) {
 	}
 	if want := []string{"supervisor", "start", "--harness", "claude", "--model", "gpt-6-luna"}; !slices.Equal(calls[len(calls)-1], want) {
 		t.Fatalf("start called %q, want %q", calls[len(calls)-1], want)
+	}
+}
+
+func TestAPIModelsOffersAccountNamesNeverFolders(t *testing.T) {
+	r := newModelRig(t)
+	r.all(t)
+	work, personal := t.TempDir(), t.TempDir()
+	file, err := json.Marshal(map[string]map[string]string{"claude": {"work": work, "personal": personal}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.home, "accounts.json"), file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := r.fx.st.SetAccountDefault(ctx, "", "claude", "personal"); err != nil {
+		t.Fatal(err)
+	}
+	h := r.fx.handler()
+	raw := apiRaw(t, h, "/api/v1/models")
+	if strings.Contains(raw, work) || strings.Contains(raw, personal) {
+		t.Fatalf("the models answer carries an account folder: %s", raw)
+	}
+	_, models := apiInto[board.APIModels](t, h, "/api/v1/models")
+	var offers []string
+	for _, h := range models.Harnesses {
+		if h.Name == "claude" {
+			offers = h.Accounts
+		} else if len(h.Accounts) != 0 {
+			t.Fatalf("%s offers accounts: %q", h.Name, h.Accounts)
+		}
+	}
+	if want := []string{"personal", "default", "work"}; !slices.Equal(offers, want) {
+		t.Fatalf("claude accounts = %q, want %q", offers, want)
 	}
 }
 

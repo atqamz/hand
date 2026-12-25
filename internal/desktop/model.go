@@ -43,6 +43,7 @@ type APIErrorResponse struct {
 type Supervisor struct {
 	Ref        string `json:"ref"`
 	Harness    string `json:"harness"`
+	Account    string `json:"account,omitempty"`
 	Model      string `json:"model,omitempty"`
 	Effort     string `json:"effort,omitempty"`
 	Status     string `json:"status"`
@@ -71,13 +72,14 @@ type ModelGroup struct {
 }
 
 type Harness struct {
-	Name    string       `json:"name"`
-	Groups  []ModelGroup `json:"groups"`
-	Efforts []string     `json:"efforts,omitempty"`
-	Note    string       `json:"note,omitempty"`
-	Missing string       `json:"missing,omitempty"`
-	Model   string       `json:"model,omitempty"`
-	Effort  string       `json:"effort,omitempty"`
+	Name     string       `json:"name"`
+	Groups   []ModelGroup `json:"groups"`
+	Efforts  []string     `json:"efforts,omitempty"`
+	Note     string       `json:"note,omitempty"`
+	Missing  string       `json:"missing,omitempty"`
+	Model    string       `json:"model,omitempty"`
+	Effort   string       `json:"effort,omitempty"`
+	Accounts []string     `json:"accounts,omitempty"`
 }
 
 type Models struct {
@@ -91,6 +93,13 @@ type Models struct {
 	DropRef    string    `json:"drop_ref,omitempty"`
 	Switchable bool      `json:"switchable,omitempty"`
 	Resumable  bool      `json:"resumable,omitempty"`
+}
+
+func accountLabel(harness, account string) string {
+	if account == "" || account == "default" {
+		return harness
+	}
+	return harness + " (" + account + ")"
 }
 
 type Switch struct {
@@ -162,6 +171,7 @@ type Need struct {
 type NeedAttempt struct {
 	Ref     string `json:"ref"`
 	Harness string `json:"harness"`
+	Account string `json:"account,omitempty"`
 	Model   string `json:"model,omitempty"`
 	Status  string `json:"status"`
 	EndedAt string `json:"ended_at,omitempty"`
@@ -204,6 +214,7 @@ type Status struct {
 
 type Limit struct {
 	Harness  string   `json:"harness"`
+	Account  string   `json:"account,omitempty"`
 	Provider string   `json:"provider"`
 	Since    string   `json:"since"`
 	Until    string   `json:"until,omitempty"`
@@ -280,6 +291,7 @@ type Attempt struct {
 	Ref       string `json:"ref"`
 	Task      string `json:"task"`
 	Harness   string `json:"harness"`
+	Account   string `json:"account,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Effort    string `json:"effort,omitempty"`
 	Status    string `json:"status"`

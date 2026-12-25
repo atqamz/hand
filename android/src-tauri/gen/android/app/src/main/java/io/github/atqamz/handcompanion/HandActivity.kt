@@ -929,56 +929,78 @@ class HandActivity : ComponentActivity() {
                   { name -> models.pick(name, state.supervisor?.ref) { fleet.refresh() } },
                   models::reload
                 )
+              var startAccount by remember(open) { mutableStateOf<String?>(null) }
+              val offeredAccounts = modelsState.accounts
               val onControl = { control: HeadControl ->
                 when (control) {
                   HeadControl.Interrupt -> fleet.interrupt()
                   HeadControl.Stop -> fleet.stop()
                   HeadControl.Resume -> fleet.resume()
-                  HeadControl.Start -> fleet.start()
+                  HeadControl.Start ->
+                    if (offeredAccounts.isEmpty()) {
+                      fleet.start()
+                    } else {
+                      startAccount = offeredAccounts.first()
+                    }
                 }
               }
               holder.SaveableStateProvider("fleet:$open") {
-                FleetScreen(
-                  open.orEmpty(),
-                  state,
-                  { open = null },
-                  fleet::retry,
-                  { tab ->
-                    fleet.select(tab)
-                    if (tab == Tab.Tasks) fleet.openTasks()
-                  },
-                  fleet::toggle,
-                  { pages = openPage(pages, refTarget(it)) },
-                  { refused = it },
-                  { pages = openPage(pages, refTarget(it)) },
-                  fleet::showAll,
-                  fleet::press,
-                  fleet::force,
-                  { pages = openPage(pages, refTarget(it)) },
-                  chat = {
-                    Chat(
-                      open.orEmpty(),
-                      state.hint,
-                      state.hintBlocked,
-                      state.head(),
-                      target,
-                      { fleet.select(Tab.Needs) },
-                      { history = open },
-                      modelsUi
-                    ) { control -> onControl(control) }
-                  },
-                  choice = { ref -> Choice(open.orEmpty(), ref, target, fleet::act) { target(ThreadTarget.Decision(ref)) } },
-                  onSkills = { skills = open },
-                  onAlerts = { alerts = open },
-                  search = searchUi,
-                  onStep = fleet::step,
-                  onControl = onControl,
-                  onCloseWarning = fleet::closeWarning,
-                  act = fleet::act,
-                  onSupervisor = fleet::onSupervisor,
-                  onNext = next,
-                  oldFiles = { OldFiles(open.orEmpty(), fleet::act, { fleet.select(Tab.Chat) }) { fleet.refresh() } }
-                )
+                Box(Modifier.fillMaxSize()) {
+                  FleetScreen(
+                    open.orEmpty(),
+                    state,
+                    { open = null },
+                    fleet::retry,
+                    { tab ->
+                      fleet.select(tab)
+                      if (tab == Tab.Tasks) fleet.openTasks()
+                    },
+                    fleet::toggle,
+                    { pages = openPage(pages, refTarget(it)) },
+                    { refused = it },
+                    { pages = openPage(pages, refTarget(it)) },
+                    fleet::showAll,
+                    fleet::press,
+                    fleet::force,
+                    { pages = openPage(pages, refTarget(it)) },
+                    chat = {
+                      Chat(
+                        open.orEmpty(),
+                        state.hint,
+                        state.hintBlocked,
+                        state.head(),
+                        target,
+                        { fleet.select(Tab.Needs) },
+                        { history = open },
+                        modelsUi
+                      ) { control -> onControl(control) }
+                    },
+                    choice = { ref -> Choice(open.orEmpty(), ref, target, fleet::act) { target(ThreadTarget.Decision(ref)) } },
+                    onSkills = { skills = open },
+                    onAlerts = { alerts = open },
+                    search = searchUi,
+                    onStep = fleet::step,
+                    onControl = onControl,
+                    onCloseWarning = fleet::closeWarning,
+                    act = fleet::act,
+                    onSupervisor = fleet::onSupervisor,
+                    onNext = next,
+                    oldFiles = { OldFiles(open.orEmpty(), fleet::act, { fleet.select(Tab.Chat) }) { fleet.refresh() } }
+                  )
+                  startAccount?.let { selected ->
+                    StartAccountDialog(
+                      offeredAccounts,
+                      selected,
+                      { startAccount = it },
+                      {
+                        val account = offeredStartAccount(modelsState, startAccount)
+                        startAccount = null
+                        fleet.start(account)
+                      },
+                      { startAccount = null }
+                    )
+                  }
+                }
               }
             }
           }

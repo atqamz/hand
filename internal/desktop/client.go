@@ -66,7 +66,7 @@ type ReadModel interface {
 	InboxHead(ctx context.Context, fleet, name string) (int64, error)
 	InboxBytes(ctx context.Context, fleet, name string) ([]byte, error)
 	Supervise(ctx context.Context, fleet, action, ref string) (Control, error)
-	StartWith(ctx context.Context, fleet, harness, model, effort string) (Control, error)
+	StartWith(ctx context.Context, fleet, harness, model, effort, account string) (Control, error)
 	Switch(ctx context.Context, fleet string, sw Switch) (Control, error)
 	Models(ctx context.Context, fleet string) (Models, error)
 	RefreshModels(ctx context.Context, fleet, harness string) (Refreshed, error)
@@ -864,14 +864,15 @@ type startChoice struct {
 	Harness string `json:"harness"`
 	Model   string `json:"model,omitempty"`
 	Effort  string `json:"effort,omitempty"`
+	Account string `json:"account,omitempty"`
 }
 
-func (c *HTTPClient) StartWith(ctx context.Context, fleet, harness, model, effort string) (Control, error) {
+func (c *HTTPClient) StartWith(ctx context.Context, fleet, harness, model, effort, account string) (Control, error) {
 	if harness == "" {
 		return Control{}, errors.New("a first supervisor needs a harness")
 	}
 	var out controlReply
-	env, err := c.post(ctx, fleet, "/supervisor/start", startChoice{Harness: harness, Model: model, Effort: effort}, &out)
+	env, err := c.post(ctx, fleet, "/supervisor/start", startChoice{Harness: harness, Model: model, Effort: effort, Account: account}, &out)
 	ctl := out.control()
 	ctl.Receipt, ctl.Warn = env.Receipt, env.Warn
 	return ctl, err

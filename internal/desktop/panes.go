@@ -358,7 +358,9 @@ func switchLine(switching string) string {
 func modelLine(sup *Supervisor) string {
 	line := sup.Model
 	if line == "" {
-		line = sup.Harness
+		line = accountLabel(sup.Harness, sup.Account)
+	} else if sup.Account != "" && sup.Account != "default" {
+		line = accountLabel(sup.Harness, sup.Account) + " · " + line
 	}
 	if sup.Effort != "" {
 		line += " · " + sup.Effort

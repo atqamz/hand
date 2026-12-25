@@ -165,6 +165,7 @@ class AttemptModelTest {
     attempt.load()
     val detail = attempt.state.value.detail ?: error("no detail")
     assertEquals("copilot · gpt-5 · high", attemptTitle(detail.attempt))
+    assertEquals("copilot (work) · gpt-5 · high", attemptTitle(detail.attempt.copy(account = "work")))
     assertEquals("running", detail.attempt.status)
     assertEquals("running", detail.state)
     assertEquals("21m", detail.duration)

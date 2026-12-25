@@ -188,6 +188,24 @@ func TestTheOpenItemsSlugLineCarriesTheAttemptsWords(t *testing.T) {
 	mustText(t, tt, "REPORT", "r1", "t1", "project hand", "a1 · done", when(ended))
 }
 
+func TestASlugLineNamesTheAccount(x *testing.T) {
+	const ended = "2026-11-01T04:40:00Z"
+	f := needsWith(x, func(st *desktop.Status) {
+		sup := *st.Supervisor
+		sup.Account = "work"
+		st.Supervisor = &sup
+		st.Needs.Items = []desktop.Need{
+			{Kind: "failure", Ref: "a2", Title: "Failing run", Word: "FAILED", Tone: "fail",
+				Task: "t2", Attempt: "a2",
+				AttemptMeta: &desktop.NeedAttempt{Ref: "a2", Harness: "codex", Account: "personal", Model: "gpt-6-luna", Status: "failed", EndedAt: ended}},
+			{Kind: "resume", Ref: "s1", Title: "The supervisor stopped", Word: "RESUME", Tone: "fail"},
+		}
+	})
+	tt := newTester(newApp(x, f))
+	mustText(x, tt, "codex (personal) gpt-6-luna", "claude (work) sonnet")
+	shot(x, tt, "accounts-needs")
+}
+
 func TestASlugLineLeavesNoGapForAFieldTheBoardOmitted(t *testing.T) {
 	f := needsWith(t, func(st *desktop.Status) {
 		st.Needs.Items = []desktop.Need{{

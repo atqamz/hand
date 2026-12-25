@@ -20,17 +20,21 @@ func (a *App) limitCards(c *ui.Context, p palette) {
 }
 
 func (a *App) limitCard(c *ui.Context, p palette, l Limit) {
-	ui.Column(c.Key("limit:"+l.Harness+":"+l.Provider)).Gap(kit.Space4).Padding(kit.Space12, kit.Space16).Radius(10).
-		Background(p.waitBG).Border(1, p.wait).Label(l.Harness + " usage limit").Children(func() {
-		ui.Textf(c, "! %s is at its usage limit", l.Harness).FontSize(kit.Body.Size).Bold().TextColor(p.wait)
+	label := accountLabel(l.Harness, l.Account)
+	next := "New starts on " + label + " are refused until then. Another harness works."
+	if l.Account != "" && l.Account != "default" {
+		next = "New starts on " + label + " are refused until then. Your other accounts and harnesses still work."
+	}
+	ui.Column(c.Key("limit:"+l.Harness+":"+l.Provider+":"+l.Account)).Gap(kit.Space4).Padding(kit.Space12, kit.Space16).Radius(10).
+		Background(p.waitBG).Border(1, p.wait).Label(label + " usage limit").Children(func() {
+		ui.Textf(c, "! %s is at its usage limit", label).FontSize(kit.Body.Size).Bold().TextColor(p.wait)
 		ui.Text(c, limitReset(l.Until, a.now())).FontSize(kit.Body.Size)
 		if len(l.Stopped) > 0 {
 			ui.Text(c, "Stopped: "+strings.Join(l.Stopped, ", ")).FontSize(kit.Meta.Size).TextColor(p.neutral)
 		} else {
 			ui.Text(c, "No attempt or supervisor is waiting on it.").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		}
-		ui.Text(c, "New starts on "+l.Harness+" are refused until then. Another harness works.").
-			FontSize(kit.Meta.Size).TextColor(p.neutral)
+		ui.Text(c, next).FontSize(kit.Meta.Size).TextColor(p.neutral)
 	})
 }
 

@@ -331,10 +331,10 @@ func (a *App) ticketSlug(n Need) string {
 	}
 	switch {
 	case n.AttemptMeta != nil:
-		return joined(task, strings.TrimSpace(n.AttemptMeta.Harness+" "+n.AttemptMeta.Model))
+		return joined(task, strings.TrimSpace(accountLabel(n.AttemptMeta.Harness, n.AttemptMeta.Account)+" "+n.AttemptMeta.Model))
 	case n.Kind == "blocked" || n.Kind == "resume":
 		if sup := a.Status.Supervisor; sup != nil {
-			return joined(task, strings.TrimSpace(sup.Harness+" "+sup.Model))
+			return joined(task, strings.TrimSpace(accountLabel(sup.Harness, sup.Account)+" "+sup.Model))
 		}
 	}
 	return task
@@ -1048,11 +1048,11 @@ func (a *App) needSlug(c *ui.Context, k kit.Colors, p palette, need Need, bg, in
 			if sup == nil {
 				return
 			}
-			meta(joined(strings.TrimSpace(sup.Harness+" "+sup.Model), a.unlessWord(need, sup.Status)))
+			meta(joined(strings.TrimSpace(accountLabel(sup.Harness, sup.Account)+" "+sup.Model), a.unlessWord(need, sup.Status)))
 			meta(at(sup.EndedAt))
 		case need.AttemptMeta != nil:
 			m := need.AttemptMeta
-			meta(joined(strings.TrimSpace(m.Harness+" "+m.Model), a.unlessWord(need, m.Status)))
+			meta(joined(strings.TrimSpace(accountLabel(m.Harness, m.Account)+" "+m.Model), a.unlessWord(need, m.Status)))
 			meta(at(m.EndedAt))
 		}
 	})
@@ -1357,7 +1357,7 @@ func (a *App) nosupNeedBody(c *ui.Context, k kit.Colors, need Need) {
 			off := a.locked() || h.Missing != "" || needsModel(h) && !hasModel(pk)
 			if ui.Button(c.Key("nosup-start:"+h.Name), "Start "+h.Name).Disabled(off).Clicked() {
 				model, effort := a.chosenBare(h, pk, true)
-				a.startSupervisor(h.Name, model, effort)
+				a.startSupervisor(h.Name, model, effort, a.pickAccount(h, pk))
 			}
 		}
 	})
@@ -1399,7 +1399,7 @@ func (a *App) canSwitchModel() bool {
 func (a *App) limitedNeedBody(c *ui.Context, k kit.Colors, need Need) {
 	ui.Text(c, "The supervisor hit its usage limit.").FontSize(kit.Body.Size)
 	if sup := a.Status.Supervisor; sup != nil {
-		if line := strings.TrimSpace(sup.Harness + " " + sup.Model); line != "" {
+		if line := strings.TrimSpace(accountLabel(sup.Harness, sup.Account) + " " + sup.Model); line != "" {
 			ui.Text(c, line).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(k.Muted)
 		}
 	}

@@ -43,6 +43,7 @@ data class AttemptRecord(
   val ref: String,
   val task: String,
   val harness: String,
+  val account: String = "",
   val model: String = "",
   val effort: String = "",
   val status: String,
