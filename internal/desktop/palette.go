@@ -101,11 +101,17 @@ func (a *App) commandPages() []commandRow {
 
 func (a *App) commandActions() []commandRow {
 	rows := []commandRow{{title: "Refresh now", kind: "Action", run: a.Refresh}}
-	if !a.remoteFleet() {
+	if !a.remoteFleet() && !a.modelsBusy {
 		rows = append(rows, commandRow{title: "Refresh models", kind: "Action", run: a.refreshModels})
 	}
 	if a.notifyOK {
-		rows = append(rows, commandRow{title: "Notify when a screen is blocked", kind: "Action", run: func() { a.SetNotify(!a.Notify) }})
+		title := "Notify when a screen is blocked"
+		if a.Notify {
+			title += " (on)"
+		} else {
+			title += " (off)"
+		}
+		rows = append(rows, commandRow{title: title, kind: "Action", run: func() { a.SetNotify(!a.Notify) }})
 	}
 	rows = append(rows, commandRow{title: "Keyboard shortcuts", kind: "Action", run: func() { a.keysOpen = true }})
 	if !a.noFleets {
@@ -149,13 +155,13 @@ func (a *App) commandRows(q string) []commandRow {
 		}
 		addRef(low, title)
 	}
-	if !strings.ContainsAny(q, " \t") && markdown.PathCode(q) {
-		add("doc:"+q, commandRow{lead: "doc", title: q, kind: "Document", run: func() { a.OpenDoc(q) }})
-	}
 	for _, rel := range a.recentDocs {
 		if strings.Contains(strings.ToLower(path.Base(rel)), low) || strings.Contains(strings.ToLower(rel), low) {
 			add("doc:"+rel, commandRow{lead: "doc", title: rel, kind: "Document", run: func() { a.OpenDoc(rel) }})
 		}
+	}
+	if !strings.ContainsAny(q, " \t") && markdown.PathCode(q) {
+		add("doc:"+q, commandRow{lead: "doc", title: q, kind: "Document", run: func() { a.OpenDoc(q) }})
 	}
 	if refPrefix(low) {
 		for _, t := range known {
@@ -199,13 +205,14 @@ func (a *App) commandSheet(c *ui.Context, k kit.Colors, p palette) {
 	st.sel = max(min(st.sel, len(rows)-1), 0)
 	el := ui.DialogBase(c, &st.open, func(backdrop, panel ui.Element) {
 		backdrop.Background(k.Backdrop)
-		w, _ := c.Size()
+		w, h := c.Size()
 		width := min(commandWidth, w-2*kit.Space16)
-		panel.Absolute().Top(kit.Space24*2).Left((w-width)/2).Width(width).Background(k.BG).
+		top := float32(kit.Space24 * 2)
+		panel.Absolute().Top(top).Left((w-width)/2).Width(width).MaxHeight(max(h-top-kit.Space16, 0)).Background(k.BG).
 			Border(1, k.LineStrong).Radius(kit.RadiusLG).Shadow(0, 8, 24, 0, k.Shadow).Label("Go to")
 		keyCommand.on(panel, func() { st.open = false })
 		panel.Children(func() {
-			ui.Column(c).Padding(kit.Space12).Gap(kit.Space8).Children(func() {
+			ui.Column(c).Grow(1).Padding(kit.Space12).Gap(kit.Space8).Children(func() {
 				ui.TextInput(c, &st.text).Bind(&st.box).Placeholder(commandHint).Label("Go to a ref, a title or a document").
 					FontSize(kit.Body.Size).FillWidth().
 					OnTextKey(func(key ui.TextKey) bool {
@@ -229,17 +236,23 @@ func (a *App) commandSheet(c *ui.Context, k kit.Colors, p palette) {
 				}
 				if st.text == "" {
 					ui.Text(c, "A ref like t12, a task title, or a document path.").FontSize(kit.Meta.Size).TextColor(k.Muted)
-					ui.Column(c).Children(func() {
-						for i, r := range rows {
-							a.commandRow(c, k, i, r, i == st.sel)
-						}
+					ui.Scroll(c).Grow(1).Children(func() {
+						ui.Column(c).Children(func() {
+							for i, r := range rows {
+								a.commandRow(c, k, i, r, i == st.sel)
+							}
+						})
 					})
 					return
 				}
 				ui.Column(c).Label("Matches").Children(func() {
-					for i, r := range rows {
-						a.commandRow(c, k, i, r, i == st.sel)
-					}
+					ui.Scroll(c).Grow(1).Children(func() {
+						ui.Column(c).Children(func() {
+							for i, r := range rows {
+								a.commandRow(c, k, i, r, i == st.sel)
+							}
+						})
+					})
 				})
 			})
 		})

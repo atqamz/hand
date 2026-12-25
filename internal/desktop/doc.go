@@ -276,11 +276,23 @@ func (a *App) rememberDoc(rel string) {
 	a.recentDocs = out
 }
 
+func (a *App) forgetDoc(rel string) {
+	if rel == "" {
+		return
+	}
+	out := make([]string, 0, len(a.recentDocs))
+	for _, p := range a.recentDocs {
+		if p != rel {
+			out = append(out, p)
+		}
+	}
+	a.recentDocs = out
+}
+
 func (a *App) showDoc(rel string, page int, push bool) {
 	if rel == "" || a.Fleet.ID == "" {
 		return
 	}
-	a.rememberDoc(rel)
 	if a.Screen == DocScreen && a.Ref == rel && a.doc.page == page {
 		return
 	}
@@ -462,6 +474,9 @@ func (a *App) loadDoc() {
 			if api := docRefusal(r.err); api != nil {
 				st.err, st.refused, st.conflict = api.Message, true, api.Status == http.StatusConflict
 				st.ok = false
+				if api.Status == http.StatusNotFound || api.Status == http.StatusForbidden {
+					a.forgetDoc(a.Ref)
+				}
 			}
 			var bad *APIError
 			if errors.As(r.err, &bad) && bad.Status == http.StatusBadRequest {
@@ -477,6 +492,7 @@ func (a *App) loadDoc() {
 			st.seen, st.changed, st.changedSaid = Doc{}, false, false
 		}
 		st.doc, st.ok, st.wait, st.reread = r.doc, true, retryWait{}, false
+		a.rememberDoc(a.Ref)
 		if st.table != nil && r.table != nil {
 			st.table.take(r.table)
 			r.table = st.table
