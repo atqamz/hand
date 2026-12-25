@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -74,9 +75,35 @@ type Paths struct {
 	Copilot      string
 	Omp          string
 	CommandCode  string
+	Accounts     func(harness string) []string
+}
+
+func (p Paths) homes(harness, first, sub string) []string {
+	out := []string{filepath.Join(first, sub)}
+	if p.Accounts != nil {
+		for _, folder := range p.Accounts(harness) {
+			out = append(out, filepath.Join(folder, sub))
+		}
+	}
+	return out
+}
+
+func (r *Reader) Prefer(id, folder string) {
+	if folder != "" {
+		r.own.Store(id, folder)
+	}
+}
+
+func (r *Reader) homes(id, harness, first, sub string) []string {
+	out := r.Paths.homes(harness, first, sub)
+	if own, ok := r.own.Load(id); ok {
+		out = slices.Insert(out, 0, filepath.Join(own.(string), sub))
+	}
+	return out
 }
 
 type Reader struct {
+	own      sync.Map
 	Paths    Paths
 	mu       sync.Mutex
 	logs     map[string]*log

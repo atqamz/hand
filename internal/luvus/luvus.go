@@ -27,6 +27,7 @@ import (
 
 var (
 	ErrUnreachable  = errors.New("luvus server unreachable")
+	ErrUnknown      = errors.New("not known whether a server runs")
 	ErrIncompatible = errors.New("luvus is incompatible")
 	ErrForeignOwner = errors.New("luvus server belongs to another user")
 )
@@ -71,8 +72,13 @@ func (c Client) dial(ctx context.Context) (net.Conn, error) {
 	addr := c.Socket
 	conn, err := dial(ctx, addr)
 	if err != nil && c.Relist != nil && !errors.Is(err, ErrForeignOwner) {
-		if fresh, listErr := c.Relist(ctx, addr); listErr != nil {
+		if fresh, listErr := c.Relist(ctx, addr); errors.Is(listErr, ErrNoSession) {
 			err = errors.Join(err, listErr)
+		} else if listErr != nil {
+			if addr != "" {
+				listErr = fmt.Errorf("%w (at %s: %w)", listErr, addr, err)
+			}
+			return nil, fmt.Errorf("%w: %w: %w", ErrUnreachable, ErrUnknown, listErr)
 		} else {
 			addr = fresh
 			conn, err = dial(ctx, addr)
@@ -139,14 +145,23 @@ func (c Client) CallID(ctx context.Context, method string, params, out any) (str
 		return id, err
 	}
 	defer conn.Close()
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
-	}
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
+	grace := cancelGrace
+	stop := context.AfterFunc(ctx, func() {
+		if until := time.Now().Add(grace); errors.Is(ctx.Err(), context.Canceled) && until.Before(deadline) {
+			_ = conn.SetDeadline(until)
+		}
+	})
+	defer stop()
 	if _, err := conn.Write(append(req, '\n')); err != nil {
 		return id, err
 	}
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
 	if err != nil && len(bytes.TrimSpace(line)) == 0 {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			err = ctx.Err()
+		}
 		return id, fmt.Errorf("luvus %s: no reply: %w", method, err)
 	}
 	var resp struct {
@@ -206,6 +221,7 @@ var (
 	pingWait     = 5 * time.Second
 	serverExitBy = 10 * time.Second
 	muteAfter    = DefaultTimeout
+	cancelGrace  = time.Second
 )
 
 func (c Client) ping(ctx context.Context, out any) error {
@@ -224,7 +240,7 @@ func (c Client) Version(ctx context.Context) (string, error) {
 
 func gone(err error) bool {
 	var timeout interface{ Timeout() bool }
-	return errors.Is(err, ErrUnreachable) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (!errors.As(err, &timeout) || !timeout.Timeout())
+	return errors.Is(err, ErrUnreachable) && !errors.Is(err, ErrUnknown) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (!errors.As(err, &timeout) || !timeout.Timeout())
 }
 
 func (c Client) Running(ctx context.Context) bool {

@@ -128,6 +128,9 @@ func TestAPITaskCursorMovesWhenLiveUsageChanges(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("live usage change left the cursor unchanged (%d):\n%s", rec.Code, rec.Body.String())
 	}
+	if _, polled := apiBody[board.APITaskDetail](t, rec); polled.Usage == nil || polled.Usage.Input != 16 {
+		t.Fatalf("usage in the poll body = %+v, want input 16", polled.Usage)
+	}
 	_, after := apiInto[board.APITaskDetail](t, h, "/api/v1/task/"+ref)
 	if after.Usage == nil || after.Usage.Input != 16 {
 		t.Fatalf("usage after = %+v, want input 16", after.Usage)

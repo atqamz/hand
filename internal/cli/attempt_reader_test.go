@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,10 +22,11 @@ import (
 )
 
 type readerSeen struct {
-	Args  []string
-	Env   []string
-	Dir   string
-	Files map[string]string
+	Args   []string
+	Env    []string
+	Dir    string
+	Config string
+	Files  map[string]string
 }
 
 func readerMain(args []string) int {
@@ -36,9 +38,12 @@ func readerMain(args []string) int {
 	if slices.Contains(args, "--input-format") {
 		return 1
 	}
+	if len(args) > 0 && args[0] == "auth" {
+		return 0
+	}
 	marker, _ := luvus.ProcStartMarker(os.Getpid())
 	fakebin.Append(p["pidout"], strconv.Itoa(os.Getpid())+" "+marker)
-	seen := readerSeen{Args: args, Files: map[string]string{}}
+	seen := readerSeen{Args: args, Config: os.Getenv("CLAUDE_CONFIG_DIR"), Files: map[string]string{}}
 	seen.Dir, _ = os.Getwd()
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
@@ -52,7 +57,7 @@ func readerMain(args []string) int {
 	b, _ := json.Marshal(seen)
 	_ = os.WriteFile(p["seen"], b, 0o600)
 	if i := slices.Index(args, "--session-id"); i >= 0 {
-		dir := filepath.Join(os.Getenv("HOME"), ".claude", "projects", "reader")
+		dir := filepath.Join(cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(os.Getenv("HOME"), ".claude")), "projects", "reader")
 		_ = os.MkdirAll(dir, 0o700)
 		_ = os.WriteFile(filepath.Join(dir, args[i+1]+".jsonl"), []byte(`{"type":"assistant","timestamp":"2026-09-26T00:00:00Z","message":{"id":"m1","model":"sonnet","stop_reason":"end_turn","usage":{"input_tokens":7,"cache_creation_input_tokens":1,"cache_read_input_tokens":2,"output_tokens":3},"content":[{"type":"text","text":"x"}]}}`+"\n"), 0o600)
 	}

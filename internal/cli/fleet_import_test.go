@@ -370,7 +370,7 @@ func TestFleetImportHelpNamesTheGrammarAndDryRunCaveat(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("help: exit %d: %s", code, out)
 	}
-	for _, want := range []string{"usage: hand fleet import SRC INTO DST [flags]", "hand.db-shm", "-dry-run"} {
+	for _, want := range []string{"usage: hand fleet import [flags] SRC INTO DST", "hand.db-shm", "-dry-run"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("help missing %q:\n%s", want, out)
 		}

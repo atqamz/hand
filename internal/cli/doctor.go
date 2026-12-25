@@ -113,6 +113,7 @@ func cmdDoctor(r *runner, args []string) error {
 		r.doctorIroh(ctx, &d, &c, root, path)
 		r.doctorFleet(ctx, &d, &c, root, pin, pinned)
 		r.doctorWatchUnits(ctx, &c, root)
+		r.doctorUpdate(&c, root)
 	}
 	r.doctorSkills(&c)
 	r.doctorJoined(ctx, &c)
@@ -340,7 +341,9 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 	} else {
 		c.add(harness.PolicyFile, "ok", "")
 	}
+	r.doctorNotify(c)
 	doctorMCP(ctx, st, c, r.home)
+	doctorAccounts(ctx, st, c, r.env.Getenv)
 	doctorMCPServices(ctx, st, c, r.home, r.env.Now())
 	doctorMemory(c, r.home)
 	version, err := r.client(fleet.Session(f.ID)).Version(ctx)
@@ -378,6 +381,30 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 		c.add("watcher", "warn", "a supervisor runs but no watcher does; a running board starts one within 30 seconds, or run `hand watch`")
 	default:
 		c.add("watcher", "info", "none runs, and none is needed until a supervisor starts")
+	}
+}
+
+func doctorAccounts(ctx context.Context, st *state.Store, c *checks, getenv func(string) string) {
+	defaults, err := st.AccountDefaults(ctx)
+	if err != nil {
+		c.add("accounts", "warn", err.Error())
+		return
+	}
+	var problems []string
+	for _, d := range defaults {
+		if d.Name == state.DefaultAccount {
+			continue
+		}
+		if _, err := findAccount(getenv, d.Harness, d.Name); err != nil {
+			which, flag := "the fleet default", ""
+			if d.Project != "" {
+				which, flag = "project "+d.Project, " --project "+d.Project
+			}
+			problems = append(problems, which+" uses "+state.AccountLabel(d.Harness, d.Name)+": "+err.Error()+"; fix the file, or `hand account default"+flag+" "+d.Harness+" --clear`")
+		}
+	}
+	if len(problems) > 0 {
+		c.add("accounts", "warn", strings.Join(problems, "; "))
 	}
 }
 

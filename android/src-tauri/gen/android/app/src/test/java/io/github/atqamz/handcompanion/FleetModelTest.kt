@@ -199,8 +199,22 @@ private fun runStatus(
   agentState: String = "working"
 ) = status(emptyList(), "working", agentState, supervisor = supervisor)
 
-private fun model(board: Board, name: String? = null) =
-  FleetModel(FLEET, name, board, { "4d92…6ed6" }, { "12:41" })
+private fun stepping(): () -> Long {
+  var at = 0L
+  return {
+    at += 1_000
+    at
+  }
+}
+
+private fun model(board: Board, name: String? = null, elapsed: () -> Long = stepping()) =
+  FleetModel(FLEET, name, board, { "4d92…6ed6" }, { "12:41" }, elapsed = elapsed)
+
+private fun FleetModel.takes(): Boolean {
+  var ran = false
+  act { ran = true }
+  return ran
+}
 
 private fun FleetModel.now() = state.value
 
@@ -225,7 +239,7 @@ private fun tray(board: Board, tray: Tray) =
   FleetModel(FLEET, null, board, { "4d92…6ed6" }, { "12:41" }, tray = tray)
 
 private fun opensOf(json: String) =
-  bands(listOf(Json.decodeFromString<Need>(json))).single().entries.single().opens
+  entriesOf(listOf(Json.decodeFromString<Need>(json))).single().opens
 
 class FleetModelTest {
   @Test
@@ -351,18 +365,7 @@ class FleetModelTest {
   }
 
   @Test
-  fun adjacentItemsOfTheSameWordShareABandInTheBoardsOrder() {
-    val items = listOf(blocked, worker, failure, decision, report, another)
-    val model = model(Board({ status(items) }))
-    runBlocking { model.refresh() }
-    val bands = model.now().bands
-    assertEquals(listOf("Blocked", "Failed", "Decision", "Report"), bands.map { it.title })
-    assertEquals(listOf(Tone.Fail, Tone.Fail, Tone.Wait, Tone.Neutral), bands.map { it.tone })
-    assertEquals(listOf(2, 1, 1, 2), bands.map { it.entries.size })
-  }
-
-  @Test
-  fun everyKindHandSendsIsShownUnderItsWord() {
+  fun everyKindHandSendsIsShownInTheBoardsOrder() {
     val kinds =
       listOf(
         "blocked" to "BLOCKED",
@@ -387,41 +390,7 @@ class FleetModelTest {
         Board({ status(kinds.map { (kind, word) -> need(kind, word, tones[kind] ?: "neutral") }) })
       )
     runBlocking { model.refresh() }
-    assertEquals(
-      listOf(
-        "Blocked",
-        "Failed",
-        "Limited",
-        "No supervisor",
-        "Stalled",
-        "Interrupted",
-        "Decision",
-        "Report",
-        "Quiet",
-        "Long turn",
-        "Kept",
-        "Old files"
-      ),
-      model.now().bands.map { it.title }
-    )
-    assertEquals(
-      listOf(
-        Tone.Fail,
-        Tone.Fail,
-        Tone.Wait,
-        Tone.Wait,
-        Tone.Wait,
-        Tone.Fail,
-        Tone.Wait,
-        Tone.Neutral,
-        Tone.Neutral,
-        Tone.Neutral,
-        Tone.Neutral,
-        Tone.Neutral
-      ),
-      model.now().bands.map { it.tone }
-    )
-    assertEquals(13, model.now().bands.sumOf { it.entries.size })
+    assertEquals(kinds.map { it.first }, model.now().entries.map { it.need.kind })
   }
 
   @Test
@@ -683,6 +652,291 @@ class FleetModelTest {
   }
 
   @Test
+  fun onNeedsNoOtherCardEverTakesTheShownOnesPlace() {
+    var needs = listOf(workerNeed())
+    val board = Board({ status(needs, supervisor = supervisor()) })
+    val model = model(board)
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      needs = listOf(blockedNeed(), workerNeed())
+      model.refresh()
+      assertEquals("worker:a1", model.now().openKey())
+      assertNull(model.pressNow("blocked:s1", listOf("1")))
+      needs = listOf(blockedNeed(), workerNeed(ref = "a2"))
+      model.refresh()
+      assertNull(model.now().openKey())
+      assertNull(model.pressNow("blocked:s1", listOf("1")))
+      assertNull(model.pressNow("worker:a2", listOf("1")))
+      needs = listOf(workerNeed())
+      model.refresh()
+      assertNull(model.now().openKey())
+    }
+    assertTrue(board.posts.isEmpty())
+    model.select(Tab.Tasks)
+    model.select(Tab.Needs)
+    assertEquals("worker:a1", model.now().openKey())
+  }
+
+  @Test
+  fun onNeedsNoCardAppearsByItselfAmongRowsButOneAfterAllClearDoes() {
+    var needs = listOf(report)
+    val model = model(Board({ status(needs) }))
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      needs = listOf(blocked, report)
+      model.refresh()
+      assertNull(model.now().openKey())
+      needs = emptyList()
+      model.refresh()
+      needs = listOf(blocked)
+      model.refresh()
+    }
+    assertEquals("blocked:b1", model.now().openKey())
+  }
+
+  @Test
+  fun onNeedsAPressLeavesTheNextItemClosed() {
+    var needs = listOf(workerNeed(), workerNeed(ref = "a2"))
+    val model = model(Board({ status(needs) }))
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      model.pressNow("worker:a1", listOf("1"))
+      needs = listOf(workerNeed(ref = "a2"))
+      model.refresh()
+    }
+    assertNull(model.now().openKey())
+  }
+
+  @Test
+  fun aPressAnotherDeviceBeatOpensNoOtherCard() {
+    var needs = listOf(workerNeed(), workerNeed(ref = "a2"))
+    val board =
+      Board({ status(needs) }, ackAnswer = {
+        needs = listOf(workerNeed(ref = "a2"))
+        refused(409, "conflict")
+      })
+    val model = model(board)
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      model.pressNow("worker:a1", listOf("1"))
+      assertNull(model.pressNow("worker:a2", listOf("1")))
+    }
+    assertNull(model.now().openKey())
+    assertEquals(Notice("a1", "The screen moved; nothing was sent."), model.now().notice)
+    assertEquals(1, board.posts.size)
+  }
+
+  @Test
+  fun aRefusedPressDoesNotPullTheOperatorBackFromAnotherCard() {
+    val gate = CompletableDeferred<Unit>()
+    val board =
+      Board({ status(listOf(workerNeed(), workerNeed(ref = "a2"))) }, ackAnswer = {
+        runBlocking { gate.await() }
+        refused(409, "conflict")
+      })
+    val model = model(board)
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      val press = async(Dispatchers.IO) { model.pressNow("worker:a1", listOf("1")) }
+      try {
+        withTimeout(5_000) { model.state.first { "worker:a1" in it.pressing } }
+        model.toggle("worker:a2")
+      } finally {
+        gate.complete(Unit)
+      }
+      withTimeout(5_000) { press.await() }
+    }
+    assertEquals("worker:a2", model.now().openKey())
+  }
+
+  @Test
+  fun anAlertTapShowsTheWorstItemEvenWithAnotherCardShown() {
+    var needs = listOf(workerNeed())
+    val model = model(Board({ status(needs, supervisor = supervisor()) }))
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      needs = listOf(blockedNeed(), workerNeed())
+      model.openWorst()
+    }
+    assertEquals("blocked:s1", model.now().openKey())
+  }
+
+  @Test
+  fun aCardTakesNoPressUntilItHasBeenOpenHalfASecond() {
+    var ms = 0L
+    val board = Board({ status(listOf(workerNeed()), supervisor = supervisor()) })
+    val model = model(board) { ms }
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      assertNull(model.pressNow("worker:a1", listOf("1")))
+      assertFalse(model.takes())
+      ms = 499
+      assertNull(model.pressNow("worker:a1", listOf("1")))
+      assertFalse(model.takes())
+      assertTrue(board.posts.isEmpty())
+      ms = 500
+      assertTrue(model.takes())
+      model.pressNow("worker:a1", listOf("2"))
+    }
+    assertEquals(1, board.posts.size)
+    assertTrue(board.posts.single().second.orEmpty().contains(""""key":"2""""))
+  }
+
+  @Test
+  fun everyWayOfOpeningACardStartsThePauseAgain() {
+    var ms = 0L
+    var needs = listOf(blockedNeed(), workerNeed())
+    val model = model(Board({ status(needs, supervisor = supervisor()) })) { ms }
+    fun waits(way: String) {
+      assertFalse(way, model.takes())
+      ms += 500
+      assertTrue(way, model.takes())
+    }
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      waits("the first load")
+      model.toggle("blocked:s1")
+      assertFalse("no card", model.takes())
+      model.toggle("worker:a1")
+      waits("a tapped row")
+      model.toggle("worker:a1")
+      model.toggle("worker:a1")
+      waits("the same row again")
+      model.step(-1)
+      waits("an arrow")
+      model.select(Tab.Tasks)
+      model.select(Tab.Needs)
+      waits("the Needs tab")
+      model.openWorst()
+      waits("an alert")
+      model.appear()
+      waits("the fleet shown again")
+      needs = emptyList()
+      model.refresh()
+      assertFalse("all clear", model.takes())
+      needs = listOf(workerNeed())
+      model.refresh()
+      waits("a card after all clear")
+    }
+  }
+
+  @Test
+  fun anAlertOpensNothingOnceTheOperatorHasOpenedACard() {
+    var needs = listOf(blockedNeed(), workerNeed())
+    var during: () -> Unit = {}
+    val model =
+      model(
+        Board({
+          during()
+          status(needs, supervisor = supervisor())
+        })
+      )
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      during = { model.toggle("worker:a1") }
+      model.openWorst()
+      assertEquals("worker:a1", model.now().openKey())
+      during = {
+        model.toggle("blocked:s1")
+        needs = listOf(workerNeed())
+        during = {}
+      }
+      model.openWorst()
+    }
+    assertNull(model.now().openKey())
+  }
+
+  @Test
+  fun anAlertThatCannotReadLeavesOnlyTheRows() {
+    var down = false
+    val model =
+      model(
+        Board({
+          if (down) refused(502, "unreachable")
+          else status(listOf(blockedNeed()), supervisor = supervisor())
+        })
+      )
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      down = true
+      model.openWorst()
+    }
+    assertNull(model.now().openKey())
+  }
+
+  @Test
+  fun anAlertForNeedsStartsTheOpening() = onMain {
+    var needs = listOf(workerNeed())
+    val model = model(Board({ status(needs, supervisor = supervisor()) }))
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      needs = listOf(blockedNeed(), workerNeed())
+      model.arrive(Tab.Needs)
+      withTimeout(10_000) { model.state.first { it.openKey() == "blocked:s1" } }
+    }
+  }
+
+  @Test
+  fun theCountdownFollowsTheCardThatIsOpened() {
+    val base = 1_700_000_000_000L
+    val deny = Instant.ofEpochMilli(base + 61_000).toString()
+    var needs = listOf(blockedNeed(), workerNeed(deny = deny))
+    val board = Board({ status(needs, supervisor = supervisor()) })
+    val model = FleetModel(FLEET, null, board, { null }, { "12:41" }, 4_000, { base })
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      assertNull(model.now().left)
+      model.toggle("worker:a1")
+      assertEquals("1:01", model.now().left)
+      model.step(-1)
+      assertNull(model.now().left)
+      model.step(1)
+      assertEquals("1:01", model.now().left)
+      model.toggle("worker:a1")
+      assertNull(model.now().left)
+      needs = listOf(workerNeed(deny = deny, ref = "a2"), workerNeed(deny = deny))
+      model.refresh()
+      assertNull(model.now().left)
+      model.openWorst()
+    }
+    assertEquals("worker:a2", model.now().openKey())
+    assertEquals("1:01", model.now().left)
+  }
+
+  @Test
+  fun aPressThatAnswersLateLeavesTheCardOpenedSince() {
+    lateinit var model: FleetModel
+    val board =
+      Board(
+        { status(listOf(workerNeed(), workerNeed(ref = "a2")), supervisor = supervisor()) },
+        ackAnswer = {
+          model.toggle("worker:a2")
+          Raw(200, "{}")
+        }
+      )
+    model = model(board)
+    model.select(Tab.Needs)
+    runBlocking {
+      model.refresh()
+      model.pressNow("worker:a1", listOf("1"))
+    }
+    assertEquals("worker:a2", model.now().openKey())
+    assertEquals("Sent 1 · waiting…", model.now().pressed["worker:a1"])
+  }
+
+  @Test
   fun markReadPostsTheAckAndTheNextPollDropsTheItem() {
     var read = false
     val board =
@@ -693,7 +947,7 @@ class FleetModelTest {
       model.acknowledge("r1")
     }
     assertTrue("POST /api/v1/report/r1/ack" in board.calls)
-    assertEquals(listOf("Decision"), model.now().bands.map { it.title })
+    assertEquals(listOf("decision"), model.now().entries.map { it.need.kind })
     assertNull(model.now().notice)
     assertTrue(model.now().marking.isEmpty())
   }
@@ -720,7 +974,7 @@ class FleetModelTest {
       model.acknowledge("r1")
     }
     assertEquals(Notice("r1", "r1 is already read."), model.now().notice)
-    assertEquals(listOf("Report"), model.now().bands.map { it.title })
+    assertEquals(listOf("report"), model.now().entries.map { it.need.kind })
     assertTrue(model.now().marking.isEmpty())
   }
 
@@ -786,7 +1040,7 @@ class FleetModelTest {
       model(Board({ status(emptyList(), "ready", "idle", "2026-11-01T12:41:00Z", "1 running · 6 inbox") }))
     runBlocking { model.refresh() }
     val state = model.now()
-    assertTrue(state.bands.isEmpty())
+    assertTrue(state.entries.isEmpty())
     assertEquals("12:41", state.cleared)
     assertEquals("1 running · 6 inbox", state.summary)
     assertTrue(state.loaded)
@@ -801,7 +1055,7 @@ class FleetModelTest {
     down = true
     runBlocking { model.refresh() }
     assertEquals("Can't reach 4d92…6ed6 since 12:41", model.now().band?.title)
-    assertEquals(listOf("Report"), model.now().bands.map { it.title })
+    assertEquals(listOf("report"), model.now().entries.map { it.need.kind })
     down = false
     runBlocking { model.refresh() }
     assertNull(model.now().band)
@@ -1211,7 +1465,7 @@ class FleetModelTest {
         { status(listOf(blockedNeed()), supervisor = supervisor()) },
         keysAnswer = { status(listOf(blockedNeed()), supervisor = supervisor(revision = 8, pressed = 1)) }
       )
-    val model = FleetModel(FLEET, null, board, { null }, { "12:41" }, 50)
+    val model = FleetModel(FLEET, null, board, { null }, { "12:41" }, 50, elapsed = stepping())
     runBlocking {
       model.refresh()
       withTimeout(5_000) {

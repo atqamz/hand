@@ -222,7 +222,7 @@ func writePin(store string, p Pin) error {
 
 func Match(pin Pin, pinned bool, version string, err error) (server, match string) {
 	switch {
-	case errors.Is(err, ErrUnreachable):
+	case errors.Is(err, ErrUnreachable) && !errors.Is(err, ErrUnknown):
 		return "not running", "not running"
 	case err != nil || version == "":
 		return "unknown", "unknown"

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -295,7 +296,7 @@ func (s *apiStream) steady(cur *APIStatus) {
 		}
 		is.DenyAt = was
 		steady[i] = true
-		if old := s.status.Needs.Items[j].Excerpt; autoDeny.ReplaceAllLiteralString(old, "") == autoDeny.ReplaceAllLiteralString(is.Excerpt, "") {
+		if old := s.status.Needs.Items[j].Excerpt; luvus.Countdown.ReplaceAllLiteralString(old, "") == luvus.Countdown.ReplaceAllLiteralString(is.Excerpt, "") {
 			is.Excerpt = old
 		}
 		own = own || cur.Supervisor != nil && is.Ref == cur.Supervisor.Ref

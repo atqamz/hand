@@ -48,10 +48,13 @@ func (r *runner) ensureWatcher(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if held && r.watcherGeneration() == r.generation {
+		return false, nil
+	}
+	if err := r.accountsRefusal(); err != nil {
+		return false, err
+	}
 	if held {
-		if r.watcherGeneration() == r.generation {
-			return false, nil
-		}
 		if _, _, err := stopPIDFile("watcher", filepath.Join(r.home, "watch.pid")); err != nil {
 			return false, err
 		}

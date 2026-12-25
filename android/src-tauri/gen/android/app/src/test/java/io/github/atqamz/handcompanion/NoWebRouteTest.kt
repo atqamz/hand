@@ -218,7 +218,7 @@ class QueueRouteTest {
   private fun need(kind: String, ref: String? = "x1", keys: Boolean = false) =
     Need(kind, ref, "title", kind.uppercase(), "neutral", keys = if (keys) NeedKeys(emptyList(), 1, "d", 1) else null)
 
-  private fun opensOf(need: Need) = bands(listOf(need)).single().entries.single().opens
+  private fun opensOf(need: Need) = entriesOf(listOf(need)).single().opens
 
   @Test
   fun everyQueueKindOpensANativeScreenAndOnlyAFutureKindTheNotice() {
@@ -237,11 +237,11 @@ class QueueRouteTest {
   fun theNoticeNamesTheItemThatWasTapped() {
     assertEquals(
       "This app does not show the limited item s2.",
-      notShown(bands(listOf(need("limited", "s2"))).single().entries.single().unshown())
+      notShown(entriesOf(listOf(need("limited", "s2"))).single().unshown())
     )
     assertEquals(
       "This app does not show the a-future-kind item.",
-      notShown(bands(listOf(need("a-future-kind", null))).single().entries.single().unshown())
+      notShown(entriesOf(listOf(need("a-future-kind", null))).single().unshown())
     )
   }
 }

@@ -100,6 +100,9 @@ func (s *Store) readCompat(q string) string {
 	if s.schema == 0 {
 		return q
 	}
+	if s.schema < 48 {
+		q = strings.Replace(q, ", effort, account, ", ", effort, '', ", 1)
+	}
 	if s.schema < 44 {
 		q = strings.Replace(q, ", reader, kept,", ", 0, kept,", 1)
 	}

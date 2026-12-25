@@ -12,6 +12,7 @@ docs/companion-app.md
 docs/alerts.md
 docs/inbox.md
 docs/safe-use.md
+docs/accounts.md
 docs/how-it-works.md
 docs/vocabulary.md
 docs/api.md

@@ -3,6 +3,7 @@ package board_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -36,6 +37,32 @@ func TestAPIStatusListsUsageLimits(t *testing.T) {
 	}
 	if l := byHarness["codex"]; l.Provider != "openai" || l.Until != "" {
 		t.Fatalf("codex limit = %+v", l)
+	}
+	ctx := context.Background()
+	task, err := fx.st.AddTask(ctx, "hand", "Fix login", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	a, err := fx.st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "claude", Account: "work", Argv: []string{"claude"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.st.NoteAttemptLimited(ctx, a.ID, "anthropic", "You've hit your session limit", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	_, got = apiInto[board.APIStatus](t, h, "/api/v1/status")
+	var accounts []string
+	for _, l := range got.Limits {
+		if l.Harness == "claude" {
+			accounts = append(accounts, l.Account)
+		}
+	}
+	slices.Sort(accounts)
+	if !slices.Equal(accounts, []string{"", "work"}) {
+		t.Fatalf("claude limits by account = %q", accounts)
 	}
 }
 

@@ -348,7 +348,7 @@ func TestAVersionMismatchFailsLoudlyOnPairingAndOnEveryRunnerRoute(t *testing.T)
 	rig := newRunnerRig(t)
 	code := rig.link(t)
 	rec := rig.pair(code, "laptop", "0.15.0+000000000000", rig.peer)
-	if got := errCode(t, rec, http.StatusConflict); got != "needs_update" || !strings.Contains(rec.Body.String(), "hand update") {
+	if got := errCode(t, rec, http.StatusConflict); got != "needs_update" || !strings.Contains(rec.Body.String(), "run `hand update` on the older of the two, then run `hand runner join` again") {
 		t.Fatalf("pair mismatch = %q: %s", got, rec.Body)
 	}
 	cookie := &http.Cookie{}
@@ -362,8 +362,8 @@ func TestAVersionMismatchFailsLoudlyOnPairingAndOnEveryRunnerRoute(t *testing.T)
 	for _, v := range []string{"", "0.15.0+000000000000"} {
 		for _, rt := range [][2]string{{"POST", "/api/v1/runner/batch"}, {"GET", "/api/v1/runner/orders"}, {"POST", "/api/v1/runner/orders/o1/result"}} {
 			rec := rig.do(runnerCall{method: rt[0], path: rt[1], body: `{"items":[]}`, peer: rig.peer, cookie: cookie, version: v})
-			if got := errCode(t, rec, http.StatusConflict); got != "needs_update" {
-				t.Errorf("%s %s with version %q = %q", rt[0], rt[1], v, got)
+			if got := errCode(t, rec, http.StatusConflict); got != "needs_update" || !strings.Contains(rec.Body.String(), "run `hand update` on the older of the two, then restart `hand runner run`") {
+				t.Errorf("%s %s with version %q = %q: %s", rt[0], rt[1], v, got, rec.Body)
 			}
 		}
 	}

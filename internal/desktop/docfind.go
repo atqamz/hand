@@ -203,6 +203,23 @@ func (a *App) docGuard(op int, rel, fleet string) bool {
 }
 
 func (a *App) startFind(q string) {
+	a.runFind(q, 1, func() { a.stepFind(1) })
+}
+
+func (a *App) recountFind() {
+	f := &a.doc.find
+	if f.ran == "" {
+		return
+	}
+	at := f.at
+	if f.busy && at < 0 {
+		a.startFind(f.ran)
+		return
+	}
+	a.runFind(f.ran, max(at+1, 1), func() { f.at = min(at, len(f.hits)-1) })
+}
+
+func (a *App) runFind(q string, want int, then func()) {
 	f := &a.doc.find
 	if f.cancel != nil {
 		f.cancel()
@@ -216,13 +233,13 @@ func (a *App) startFind(q string) {
 	if a.doc.doc.Kind == "markdown" {
 		_, lines := a.docLineSet()
 		f.hits, f.done = memHits(lines, q), true
-		a.stepFind(1)
+		then()
 		return
 	}
-	a.scanFind(1)
+	a.scanFind(want, then)
 }
 
-func (a *App) scanFind(step int) {
+func (a *App) scanFind(want int, then func()) {
 	f := &a.doc.find
 	if a.Model == nil {
 		return
@@ -232,10 +249,6 @@ func (a *App) scanFind(step int) {
 	f.cancel = cancel
 	gen, op, model, fleet, rel, q, from, have := f.gen, a.docOp, a.Model, a.Fleet.ID, a.Ref, f.ran, f.next, len(f.hits)
 	a.offload(func() func() {
-		want := findStep
-		if have == 0 {
-			want = 1
-		}
 		hits, next, done, err := scanHits(ctx, model, fleet, rel, q, from, want, findMax-have)
 		cancel()
 		return func() {
@@ -250,7 +263,7 @@ func (a *App) scanFind(step int) {
 			}
 			f.hits = append(f.hits, hits...)
 			f.next, f.done = next, done
-			a.stepFind(step)
+			then()
 		}
 	})
 }
@@ -262,7 +275,7 @@ func (a *App) stepFind(step int) {
 	}
 	i := f.at + step
 	if i >= len(f.hits) && !f.done {
-		a.scanFind(step)
+		a.scanFind(findStep, func() { a.stepFind(step) })
 		return
 	}
 	switch {
@@ -299,7 +312,7 @@ func (a *App) findLabel() string {
 func (a *App) showLine(n int) {
 	st := &a.doc
 	a.stopFollow("", false)
-	st.navGen++
+	a.dropJump()
 	st.lineNote, st.lineBad = "", false
 	if st.doc.Kind == "markdown" {
 		if _, lines := a.docLineSet(); n > len(lines) {
@@ -314,12 +327,18 @@ func (a *App) showLine(n int) {
 	st.scrollSeq++
 }
 
+func (a *App) dropJump() {
+	a.doc.navGen++
+	a.doc.jump = nil
+}
+
 func (a *App) loadAround(n int) {
 	st := &a.doc
 	if a.Model == nil {
 		return
 	}
-	st.navGen++
+	a.dropJump()
+	st.jump = func() { a.loadAround(n) }
 	gen, op, model, fleet, rel := st.navGen, a.docOp, a.Model, a.Fleet.ID, a.Ref
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.offload(func() func() {
@@ -330,6 +349,7 @@ func (a *App) loadAround(n int) {
 			if st.navGen != gen || !a.docGuard(op, rel, fleet) {
 				return
 			}
+			st.jump = nil
 			switch {
 			case err != nil && isBadRequest(err):
 				st.lineNote, st.lineBad = noLine(n, 0), true
@@ -368,7 +388,8 @@ func (a *App) seekEnd() {
 	if a.Model == nil {
 		return
 	}
-	st.navGen++
+	a.dropJump()
+	st.jump = a.seekEnd
 	if f := &st.follow; f.on {
 		f.gen++
 		f.busy, f.seek = false, true
@@ -383,6 +404,7 @@ func (a *App) seekEnd() {
 			if st.navGen != gen || !a.docGuard(op, rel, fleet) {
 				return
 			}
+			st.jump = nil
 			f := &st.follow
 			f.seek = false
 			if err != nil {
@@ -408,12 +430,23 @@ func (a *App) toggleFollow() {
 	f.on, f.note, f.bad, f.busy = true, "", false, false
 	f.gen++
 	st.mark, st.lineNote = 0, ""
+	if st.changed {
+		f.seek = true
+		a.reloadDoc()
+		return
+	}
+	a.followEnd()
+}
+
+func (a *App) followEnd() {
+	st := &a.doc
+	f := &st.follow
 	if st.window.Next > 0 {
 		f.seek = true
 		a.seekEnd()
 		return
 	}
-	f.stick, f.rearm = true, true
+	f.seek, f.stick, f.rearm = false, true, true
 	a.viewerScroll.Y = math.MaxFloat32
 }
 
@@ -421,8 +454,9 @@ func (a *App) stopFollow(note string, bad bool) {
 	f := &a.doc.follow
 	was := f.on
 	if f.seek {
-		a.doc.navGen++
+		a.dropJump()
 	}
+	a.doc.followed = a.doc.followed || was
 	f.on, f.busy, f.seek, f.stick, f.rearm = false, false, false, false, false
 	f.gen++
 	if was || note != "" {
@@ -465,7 +499,7 @@ func (a *App) pullFollow() {
 	f.busy = true
 	held := len(st.window.Lines) > 0
 	from := max(1, st.window.From+len(st.window.Lines)-1)
-	gen, op, model, fleet, rel := f.gen, a.docOp, a.Model, a.Fleet.ID, a.Ref
+	gen, op, model, fleet, rel, seen := f.gen, a.docOp, a.Model, a.Fleet.ID, a.Ref, st.seen
 	ctx, cancel := context.WithTimeout(a.Context, a.pollTimeout())
 	a.offload(func() func() {
 		nw, err := model.DocWindow(ctx, fleet, rel, from)
@@ -486,6 +520,9 @@ func (a *App) pullFollow() {
 				f.note, f.bad = "", false
 				if !a.mergeFollow(nw) {
 					a.stopFollow(followReset, true)
+				} else if seen.At != "" {
+					st.doc.At, st.doc.Size = seen.At, seen.Size
+					st.changed, st.changedSaid = false, false
 				}
 			}
 		}

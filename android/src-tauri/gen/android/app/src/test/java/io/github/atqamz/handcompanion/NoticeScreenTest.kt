@@ -21,7 +21,7 @@ private val queued =
     tone = Tone.Wait,
     loaded = true,
     tab = Tab.Needs,
-    bands = bands(listOf(stalled, artifacts)),
+    entries = entriesOf(listOf(stalled, artifacts)),
     open = ""
   )
 
@@ -39,7 +39,7 @@ class NoticeScreenTest {
       }
     }
 
-  private val item = notShown(queued.bands.last().entries.single().unshown())
+  private val item = notShown(queued.entries.last().unshown())
 
   private val page = notShown((landing("x") { """{"path":"/f000000000003/connect"}""" } as Landing.Unshown).what)
 

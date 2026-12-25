@@ -260,6 +260,7 @@ class HandActivity : ComponentActivity() {
     fleet: String,
     ref: String,
     onTarget: (ThreadTarget) -> Unit,
+    act: (() -> Unit) -> Unit,
     onOpen: (() -> Unit)?
   ) {
     val model = remember(fleet, ref) { choiceModel(fleet, ref) }
@@ -267,7 +268,7 @@ class HandActivity : ComponentActivity() {
     LaunchedEffect(model) { model.reload() }
     val pictures =
       PictureAttach(rememberAttachActions(false, model::attach, model::attachProblem), model::detach)
-    ChoiceForm(ref, state, model::pick, model::edit, model::send, model::reload, fleet, onTarget, pictures, onOpen)
+    ChoiceForm(ref, state, model::pick, model::edit, { act { model.send() } }, model::reload, fleet, onTarget, pictures, onOpen)
   }
 
   @Composable
@@ -318,16 +319,21 @@ class HandActivity : ComponentActivity() {
     )["gc:$fleet", GcModel::class.java]
 
   @Composable
-  private fun OldFiles(fleet: String, onChat: () -> Unit, onDone: suspend () -> Unit) {
+  private fun OldFiles(
+    fleet: String,
+    act: (() -> Unit) -> Unit,
+    onChat: () -> Unit,
+    onDone: suspend () -> Unit
+  ) {
     val model = remember(fleet) { gcModel(fleet) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.reload() }
     OldFilesBody(
       state,
       model::toggle,
-      model::ask,
+      { act(model::ask) },
       model::cancel,
-      { model.delete(onDone) },
+      { act { model.delete(onDone) } },
       model::reload,
       onChat
     )
@@ -638,7 +644,7 @@ class HandActivity : ComponentActivity() {
           history = null
           alerts = null
           phone = false
-          tab?.let { fleetModel(id).select(it) }
+          tab?.let { fleetModel(id).arrive(it) }
           open = id
         }
         val browse = { url: String ->
@@ -853,6 +859,7 @@ class HandActivity : ComponentActivity() {
               }
             } else {
               BackHandler { open = null }
+              LaunchedEffect(fleet) { fleet.appear() }
               val taskSearch = remember(open) { taskSearchModel(open.orEmpty()) }
               val found by taskSearch.state.collectAsStateWithLifecycle()
               LaunchedEffect(taskSearch, state.tab) {
@@ -921,14 +928,15 @@ class HandActivity : ComponentActivity() {
                       modelsUi
                     ) { control -> onControl(control) }
                   },
-                  choice = { ref -> Choice(open.orEmpty(), ref, target) { target(ThreadTarget.Decision(ref)) } },
+                  choice = { ref -> Choice(open.orEmpty(), ref, target, fleet::act) { target(ThreadTarget.Decision(ref)) } },
                   onSkills = { skills = open },
                   onAlerts = { alerts = open },
                   search = searchUi,
                   onStep = fleet::step,
                   onControl = onControl,
                   onCloseWarning = fleet::closeWarning,
-                  oldFiles = { OldFiles(open.orEmpty(), { fleet.select(Tab.Chat) }) { fleet.refresh() } }
+                  act = fleet::act,
+                  oldFiles = { OldFiles(open.orEmpty(), fleet::act, { fleet.select(Tab.Chat) }) { fleet.refresh() } }
                 )
               }
             }

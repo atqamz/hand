@@ -646,6 +646,21 @@ func TestRolloverResumesTheOldSessionWhenTheFreshOneCannotStart(t *testing.T) {
 	}
 }
 
+func TestRolloverKeepsTheSupervisorWhenTheAccountsFileBecomesFaulty(t *testing.T) {
+	fx := newRolloverFixture(t, "")
+	old := fx.session()
+	fx.context(old, 350000)
+	fx.h.vars["CLAUDE_CONFIG_DIR"] = filepath.Join(fx.h.vars["HOME"], ".claude")
+	file := filepath.Join(fx.h.vars["SECONDHAND_HOME"], "accounts.json")
+	fx.duringAsk(func(*fakeRuntime, *state.Store) { _ = os.WriteFile(file, []byte("{"), 0o600) })
+	startWatch(t, fx.attemptFixture, "--every", "30ms")
+	fx.idle(t)
+	fx.alertedOnce(t, "it wrote its handoff note", "accounts.json", "nothing was stopped")
+	if sups := fx.supervisors(t); len(sups) != 1 || !sups[0].Live() || sups[0].Session != old {
+		t.Fatalf("supervisors = %+v", sups)
+	}
+}
+
 func TestRolloverStandsDownForASwitchRequestedDuringTheExchange(t *testing.T) {
 	fx := newRolloverFixture(t, "")
 	fx.context(fx.session(), 350000)

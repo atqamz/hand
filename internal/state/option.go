@@ -12,6 +12,7 @@ var (
 	consequence  = regexp.MustCompile(`\s+[—–-]\s+`)
 	bareKey      = regexp.MustCompile(`^([0-9]+|[A-Z])[.)]?$`)
 	choicePrefix = regexp.MustCompile(`^\s*([0-9]+|[A-Z])[.)]\s`)
+	otherLabel   = regexp.MustCompile(`(?i)^other\b`)
 )
 
 type Option struct {
@@ -21,6 +22,8 @@ type Option struct {
 }
 
 func (o Option) Value() string { return o.Key + ". " + o.Label }
+
+func (o Option) Other() bool { return otherLabel.MatchString(o.Label) }
 
 func Options(body string) []Option {
 	var opts []Option

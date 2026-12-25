@@ -35,23 +35,28 @@ func (r *Reader) codex(s *session, id string) error {
 func (r *Reader) codexFiles(id string) ([]string, error) {
 	r.codexMu.Lock()
 	defer r.codexMu.Unlock()
-	paths, err := filepath.Glob(filepath.Join(r.Paths.Codex, "sessions", "*", "*", "*", "rollout-*.jsonl"))
-	if err != nil {
-		return nil, err
-	}
 	if r.rollout == nil {
 		r.rollout = map[string]string{}
 	}
 	var out []string
-	for _, p := range paths {
-		got, ok := r.rollout[p]
-		if !ok {
-			if got = rolloutID(p); got != "" {
-				r.rollout[p] = got
+	for _, root := range r.homes(id, "codex", r.Paths.Codex, "sessions") {
+		paths, err := filepath.Glob(filepath.Join(root, "*", "*", "*", "rollout-*.jsonl"))
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range paths {
+			got, ok := r.rollout[p]
+			if !ok {
+				if got = rolloutID(p); got != "" {
+					r.rollout[p] = got
+				}
+			}
+			if got == id {
+				out = append(out, p)
 			}
 		}
-		if got == id {
-			out = append(out, p)
+		if len(out) > 0 {
+			break
 		}
 	}
 	return out, nil

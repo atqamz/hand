@@ -9,7 +9,7 @@ An "api error: …" detail is different (claude's `API Error: …`, omp's `Error
 
 ## A usage limit
 
-Hand holds new starts on that harness: `hand attempt start` exits 2 and names the harnesses without a limit (`--anyway` overrides), and `hand orient` shows the limit under `limits`.
+For claude, codex, agy, copilot and commandcode, Hand holds new starts on that harness and account: `hand attempt start` exits 2 and names the harnesses without a limit (`--anyway` overrides), and `hand orient` shows the limit under `limits`. For opencode and omp Hand records no limit and holds nothing: when their screen shows one, start no more on that provider until it resets.
 
 - `reset unknown`: no `limit.reset` wake comes. Arm `hand wake --after 1h --note "check the usage limit"`, or ask the operator when the work is urgent.
 - The reset is more than an hour away and the work is urgent: ask one decision, to wait for the reset or to move these tasks to another harness (`hand attempt stop aN`, then `hand attempt start --harness H`).

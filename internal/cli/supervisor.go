@@ -765,6 +765,9 @@ func (r *runner) fieldWarn(d *toon.Doc) {
 }
 
 func harnessBin(r *runner, spec harness.Spec) (string, error) {
+	if err := r.accountsRefusal(); err != nil {
+		return "", err
+	}
 	bin, warn, err := checkedBin(r, spec)
 	r.warn(warn)
 	return bin, err
@@ -1023,9 +1026,14 @@ func cmdSupervisorShow(r *runner, args []string) error {
 			if err != nil {
 				return runtimeErr(err)
 			}
-			s, err := c.Read(ctx, sup.PaneID, 1)
+			s, err := c.Read(ctx, sup.PaneID, luvus.ScreenLines)
 			if err != nil {
 				return runtimeErr(err)
+			}
+			digest, guard := "", ""
+			if s.TerminalID == sup.TerminalID && luvus.Answerable(s.Text) {
+				digest = luvus.ScreenDigest(s.Text)
+				guard = " --screen " + digest
 			}
 			d.Field("pane", sup.PaneID)
 			d.Field("agent", ag.Status)
@@ -1034,10 +1042,17 @@ func cmdSupervisorShow(r *runner, args []string) error {
 			}
 			if ag.Hint != "" {
 				d.Field("blocked_on", ag.Hint)
-				d.Help("Answer it: `hand supervisor keys --revision " + strconv.FormatInt(s.ContentRevision, 10) + " KEY...` with " + strings.Join(state.SupervisorKeys, ", "))
+				if digest == "" && luvus.Counting(s.Text) {
+					d.Help("The whole question is not on the screen, so no key from here answers it: `hand attach supervisor`")
+				} else {
+					d.Help("Answer it: `hand supervisor keys --revision " + strconv.FormatInt(s.ContentRevision, 10) + guard + " KEY...` with " + strings.Join(state.SupervisorKeys, ", "))
+				}
 			}
 			if s.TerminalID == sup.TerminalID {
 				d.Field("revision", strconv.FormatInt(s.ContentRevision, 10))
+			}
+			if digest != "" {
+				d.Field("screen_digest", digest)
 			}
 			if why, held, err := st.SupervisorHold(ctx, sup); err != nil {
 				return err
@@ -1110,7 +1125,7 @@ func cmdSupervisorKeys(r *runner, args []string) error {
 		if err := pressedSince(ctx, st, state.SupervisorRef(sup.ID), *after); err != nil {
 			return err
 		}
-		if err := pressKeys(ctx, c, sup.PaneID, sup.TerminalID, keys, *revision, *screen); err != nil {
+		if err := pressKeys(ctx, c, sup.PaneID, sup.TerminalID, "supervisor", keys, *revision, *screen); err != nil {
 			if luvus.Code(err) == "content_revision_conflict" {
 				return fmt.Errorf("%w: the screen changed since revision %d; nothing was sent; check it again", state.ErrConflict, *revision)
 			}
@@ -1605,7 +1620,7 @@ func (r *runner) supervisorLimit(ctx context.Context, st *state.Store, c luvus.C
 	}
 	line, _ = harness.LimitAt(sup.Harness, s.Text, time.Local, time.Now())
 	if stands, known := harness.LimitStands(sup.Harness, s.Text); line != "" && known && !stands {
-		end, ended, err := st.EndedLimit(ctx, sup.Harness)
+		end, ended, err := st.EndedLimit(ctx, sup.Harness, sup.Account)
 		if err != nil || ended && !r.refusedOneModel(ctx, sup.Harness, sup.Session, line, end) {
 			return "", false, err
 		}
@@ -1622,7 +1637,7 @@ func (r *runner) supervisorLimited(ctx context.Context, st *state.Store, sup sta
 	if err := fireLimitResets(ctx, st); err != nil {
 		return false, err
 	}
-	end, ended, err := st.EndedLimit(ctx, sup.Harness)
+	end, ended, err := st.EndedLimit(ctx, sup.Harness, sup.Account)
 	if err != nil {
 		return false, err
 	}
@@ -1806,13 +1821,19 @@ func pressedSince(ctx context.Context, st *state.Store, ref string, after int64)
 	return nil
 }
 
-func pressKeys(ctx context.Context, c luvus.Client, pane, terminal string, keys []string, revision int64, digest string) error {
+func pressKeys(ctx context.Context, c luvus.Client, pane, terminal, target string, keys []string, revision int64, digest string) error {
 	err := c.Keys(ctx, pane, keys, revision, terminal)
 	if digest == "" || luvus.Code(err) != "content_revision_conflict" {
 		return err
 	}
 	s, rerr := c.Read(ctx, pane, luvus.ScreenLines)
-	if rerr != nil || s.TerminalID != terminal || !luvus.Counting(s.Text) || luvus.ScreenDigest(s.Text) != digest {
+	if rerr != nil || s.TerminalID != terminal || !luvus.Counting(s.Text) {
+		return err
+	}
+	if !luvus.Answerable(s.Text) {
+		return fmt.Errorf("%w: the whole question is not on the screen, so --screen cannot answer it and nothing was sent; answer it with `hand attach %s`", state.ErrConflict, target)
+	}
+	if luvus.ScreenDigest(s.Text) != digest {
 		return err
 	}
 	return c.Keys(ctx, pane, keys, s.ContentRevision, terminal)

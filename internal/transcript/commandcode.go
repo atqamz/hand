@@ -11,7 +11,7 @@ func (r *Reader) commandCode(s *session, id string) error {
 	if r.Paths.CommandCode == "" {
 		return errors.New("commandcode home unknown")
 	}
-	return r.globbed(s, filepath.Join(r.Paths.CommandCode, "projects"), id+".jsonl", s.commandCodeLine)
+	return r.globbed(s, []string{filepath.Join(r.Paths.CommandCode, "projects")}, id+".jsonl", s.commandCodeLine)
 }
 
 type commandCodeBlock struct {

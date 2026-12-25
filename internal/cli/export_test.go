@@ -8,7 +8,14 @@ import (
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
+	"github.com/atqamz/hand/internal/update"
 )
+
+var ErrUpdateSteps = errSteps
+
+func NoteUpdate(env Env, root string, rep update.Report, err error) {
+	(&runner{env: env}).noteUpdate(root, true, rep, err)
+}
 
 func backOff(last, connected time.Duration) time.Duration {
 	now := time.Now()
@@ -162,3 +169,5 @@ func SkillsHooks(env Env, home, generation string, st *state.Store) (func(contex
 func CleanHooks(env Env, home, generation string, st *state.Store) (func(context.Context, ...string) (string, error), func(context.Context, int64) ([]string, error)) {
 	return control(env, home, generation), worktreeDirty(st)
 }
+
+var Arguments = arguments

@@ -14,6 +14,7 @@ func (s *Store) Backup(ctx context.Context, path string) error {
 	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
 		if errors.Is(statErr, fs.ErrNotExist) {
 			_ = os.Remove(path)
+			_ = os.Remove(path + "-journal")
 		}
 		return fmt.Errorf("state: backup %s: %w", path, Explain(err))
 	}

@@ -57,7 +57,7 @@ private fun queue(vararg needs: Need) =
     tone = Tone.Wait,
     loaded = true,
     tab = Tab.Needs,
-    bands = bands(needs.toList()),
+    entries = entriesOf(needs.toList()),
     open = ""
   )
 
@@ -120,7 +120,7 @@ class NeedKindsScreenTest {
 }
 
 class NeedKindsTest {
-  private fun entries(vararg needs: Need) = bands(needs.toList()).flatMap { it.entries }
+  private fun entries(vararg needs: Need) = entriesOf(needs.toList())
 
   @Test
   fun everyKindOpensTheWayItsRowPromises() {
@@ -138,20 +138,6 @@ class NeedKindsTest {
         Opens.Card
       ),
       entries(failure, resume, limited, limitedAttempt, nosup, stalled, quiet, long, kept, artifacts).map { it.opens }
-    )
-  }
-
-  @Test
-  fun aBandHoldsRunsOfOneWordInTheBoardsOrderAndTakesTheKindsTone() {
-    val bands = bands(listOf(failure, resume, limited, limitedAttempt, nosup, stalled, quiet, long, kept, artifacts))
-    assertEquals(
-      listOf("Failed", "Interrupted", "Limited", "No supervisor", "Stalled", "Quiet", "Long turn", "Kept", "Old files"),
-      bands.map { it.title }
-    )
-    assertEquals(2, bands.first { it.title == "Limited" }.entries.size)
-    assertEquals(
-      listOf(Tone.Fail, Tone.Fail, Tone.Wait, Tone.Wait, Tone.Wait, Tone.Neutral, Tone.Neutral, Tone.Neutral, Tone.Neutral),
-      bands.map { it.tone }
     )
   }
 
@@ -212,7 +198,7 @@ class NeedKindsRouteTest {
   fun aKindThatNamesAnAttemptOpensThatAttempt() {
     val taken =
       shown(interrupted) {
-        tap("Flaky test in the nightly pipeline")
+        tap("Failed · Flaky test in the nightly pipeline")
         tap("Limited a70")
       }
     assertEquals(listOf("a61", "a70"), taken.attempts)
@@ -259,10 +245,10 @@ class NeedKindsRouteTest {
   fun theBackgroundKindsOpenTheirAttemptAndTheOldFilesCardTakesNoNotice() {
     val taken =
       shown(background) {
-        tap("Its turn ended without a report")
-        tap("Turn running for 3h 05m")
-        tap("Worktree kept: uncommitted changes")
-        tap("3 old files in reports/ and shots/")
+        tap("Quiet · Its turn ended without a report")
+        tap("Long turn · Turn running for 3h 05m")
+        tap("Kept · Worktree kept: uncommitted changes")
+        tap("Old files · 3 old files in reports/ and shots/")
       }
     assertEquals(listOf("a8", "a9", "a55"), taken.attempts)
     assertTrue(taken.notices.isEmpty())

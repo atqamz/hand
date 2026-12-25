@@ -267,6 +267,7 @@ func TestMatch(t *testing.T) {
 		{true, "", nil, "unknown", "unknown"},
 		{true, "", luvus.ErrUnreachable, "not running", "not running"},
 		{true, "", errors.New("timeout"), "unknown", "unknown"},
+		{true, "", fmt.Errorf("%w: %w", luvus.ErrUnreachable, luvus.ErrUnknown), "unknown", "unknown"},
 	} {
 		if server, match := luvus.Match(pin, c.pinned, c.version, c.err); server != c.server || match != c.match {
 			t.Fatalf("%+v: got %q %q", c, server, match)

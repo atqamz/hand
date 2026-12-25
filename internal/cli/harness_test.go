@@ -34,7 +34,7 @@ func exe(dir, name string) string {
 }
 
 func fakeBehaviors() map[string]func([]string) int {
-	return map[string]func([]string) int{"sidecar": sidecarMain, "reader": readerMain, "secretprobe": secretProbeMain, "heldgit": heldGitMain, "mcpserver": mcpServerMain, "desktop": desktopMain, "args": fakebin.RecordArgs, "env": envMain, "fake": fakeMain, "codexmcp": codexMCPMain, "gh": ghMain, "ghstatus": ghStatusMain, "proof": proofMain, "click": clickMain, "lister": listerMain, "ocexport": ocexportMain, "ocapi": ocapiMain, "ocsession": ocsessionMain, "wrap": wrapMain, "die": func([]string) int { fmt.Fprint(os.Stderr, "board cannot start\n"); return 1 }, "linger": lingerMain, "quiet": quietMain, "reporter": reporterMain, "idle": idleMain, "notifyenv": notifyEnvMain, "tailscale": tailscaleMain, "joined": func(args []string) int {
+	return map[string]func([]string) int{"sidecar": sidecarMain, "reader": readerMain, "secretprobe": secretProbeMain, "heldgit": heldGitMain, "mcpserver": mcpServerMain, "desktop": desktopMain, "args": fakebin.RecordArgs, "env": envMain, "fake": fakeMain, "account": accountMain, "codexmcp": codexMCPMain, "gh": ghMain, "ghstatus": ghStatusMain, "proof": proofMain, "click": clickMain, "lister": listerMain, "ocexport": ocexportMain, "ocapi": ocapiMain, "ocsession": ocsessionMain, "wrap": wrapMain, "die": func([]string) int { fmt.Fprint(os.Stderr, "board cannot start\n"); return 1 }, "linger": lingerMain, "quiet": quietMain, "reporter": reporterMain, "idle": idleMain, "notifyenv": notifyEnvMain, "tailscale": tailscaleMain, "joined": func(args []string) int {
 		fakebin.Append(os.Getenv("XDG_LOG"), strings.Join(args, " "))
 		return 0
 	}, "deskopen": func(args []string) int {
@@ -51,8 +51,11 @@ func envMain(args []string) int {
 		fmt.Println(fakebin.Params()["version"])
 		return 0
 	}
+	if len(args) > 0 && args[0] == "auth" {
+		return 0
+	}
 	var lines []string
-	for _, name := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "DISPLAY", "WAYLAND_DISPLAY", "OMP_SKIP_SETUP", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"} {
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "DISPLAY", "WAYLAND_DISPLAY", "OMP_SKIP_SETUP", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_API_KEY"} {
 		lines = append(lines, name+"="+os.Getenv(name))
 	}
 	argv, err := json.Marshal(args)
@@ -346,6 +349,10 @@ func idleMain(args []string) int {
 func notifyEnvMain(args []string) int {
 	line := strings.Join(append(args, os.Getenv("HAND_NOTIFY_KIND"), os.Getenv("HAND_NOTIFY_REF"), os.Getenv("HAND_NOTIFY_TEXT"), os.Getenv("HAND_NOTIFY_URL"), os.Getenv("HAND_NOTIFY_APP_URL")), "|")
 	fakebin.Append(fakebin.Params()["log"], line)
+	if _, err := os.Stat(fakebin.Params()["fail"]); err == nil {
+		fmt.Fprintln(os.Stderr, "no such topic: "+strings.Join(args, " "))
+		return 3
+	}
 	return 0
 }
 

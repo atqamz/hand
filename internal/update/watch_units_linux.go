@@ -172,7 +172,7 @@ func (r *Report) retireWatchUnit(ctx context.Context, o Options, env []string, b
 	if u.fragment != "" {
 		if err := os.Remove(u.fragment); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			res.Result = "failed: " + err.Error()
-			r.fail(fmt.Sprintf("could not remove %s (%v)", u.fragment, err))
+			r.failAs("remove "+u.fragment, fmt.Sprintf("could not remove %s (%v)", u.fragment, err))
 			r.Units = append(r.Units, res)
 			return false
 		}

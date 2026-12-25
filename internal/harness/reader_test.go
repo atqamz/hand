@@ -459,7 +459,7 @@ func TestRunReaderPassesOnlyTheAllowedVariables(t *testing.T) {
 	statfile := filepath.Join(t.TempDir(), "stat")
 	bin = fakebin.Install(t, t.TempDir(), "claude", "reader", map[string]string{"envfile": envfile, "statfile": statfile})
 	RunReader(context.Background(), []string{bin}, []string{"HOME=/h", "ANTHROPIC_API_KEY=k", "LUVUS_SOCKET=s", "HAND_HOME=h",
-		"SECONDHAND_HOME=s", "GITHUB_TOKEN=g", "ANTHROPIC_API_KEY_OTHER=o", "CLAUDECODE=1", "CLAUDE_CODE_TMPDIR=/elsewhere"}, dir, "2.1.356", time.Minute)
+		"SECONDHAND_HOME=s", "GITHUB_TOKEN=g", "ANTHROPIC_API_KEY_OTHER=o", "CLAUDECODE=1", "CLAUDE_CODE_TMPDIR=/elsewhere"}, "", dir, "2.1.356", time.Minute)
 	if runtime.GOOS == "linux" {
 		groupAndSession := func(file string) []string {
 			b, err := os.ReadFile(file)
@@ -488,6 +488,31 @@ func TestRunReaderPassesOnlyTheAllowedVariables(t *testing.T) {
 	}
 	if want := "CLAUDE_CODE_TMPDIR=" + filepath.Dir(dir); !slices.Contains(strings.Split(string(b), "\n"), want) {
 		t.Errorf("claude keeps its temporary files elsewhere, want %s", want)
+	}
+}
+
+func TestRunReaderStartsOnItsAccount(t *testing.T) {
+	envfile, folder := filepath.Join(t.TempDir(), "env"), t.TempDir()
+	dir := filepath.Join(t.TempDir(), "read")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	bin := fakebin.Install(t, t.TempDir(), "claude", "reader", map[string]string{"envfile": envfile})
+	RunReader(context.Background(), []string{bin}, []string{"HOME=/h", "ANTHROPIC_API_KEY=k", "CLAUDE_CONFIG_DIR=/other"}, folder, dir, "2.1.356", time.Minute)
+	b, err := os.ReadFile(envfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Split(string(b), "\n")
+	for _, want := range []string{"CLAUDE_CONFIG_DIR=" + folder, "ANTHROPIC_CONFIG_DIR=" + filepath.Join(folder, "anthropic")} {
+		if !slices.Contains(got, want) {
+			t.Errorf("claude got no %s", want)
+		}
+	}
+	for _, kv := range got {
+		if strings.HasPrefix(kv, "ANTHROPIC_API_KEY=") || kv == "CLAUDE_CONFIG_DIR=/other" {
+			t.Errorf("claude got %s", kv)
+		}
 	}
 }
 

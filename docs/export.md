@@ -50,7 +50,7 @@ Refs stay as Hand prints them: tasks `tN`, attempts `aN`, decisions `dN`, report
 
 ### `attempts.jsonl`
 
-Fields: `ref`, `task`, `continues` (ref of the continued attempt or `""`), `harness`, `model`, `effort`, `argv` (array of strings), `worktree`, `branch` (empty when `reader` is true), `reader` (the attempt's reports count as no review, delivery or reusable script), `status`, `reason`, `created_at`, `ended_at`, `cleaned_at`, `kept`. Runtime fields of the launch (PID, terminal, pane, Luvus generation, socket, start marker and the last screen) are not exported.
+Fields: `ref`, `task`, `continues` (ref of the continued attempt or `""`), `harness`, `model`, `effort`, `account` (the name it started on; `""` for a harness without accounts and for an attempt from before schema 48), `argv` (array of strings), `worktree`, `branch` (empty when `reader` is true), `reader` (the attempt's reports count as no review, delivery or reusable script), `status`, `reason`, `created_at`, `ended_at`, `cleaned_at`, `kept`. Runtime fields of the launch (PID, terminal, pane, Luvus generation, socket, start marker and the last screen) are not exported.
 
 ### `decisions.jsonl`
 

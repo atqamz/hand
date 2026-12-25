@@ -227,7 +227,7 @@ func runCommand(r *runner, argv []string, sig <-chan os.Signal) (int, error) {
 	cmd.Stdin = r.env.Stdin
 	cmd.Stdout = r.env.Stdout
 	cmd.Stderr = r.env.Stderr
-	cmd.Env = r.environ()
+	cmd.Env = r.programEnviron()
 	if wd, err := r.getwd(); err == nil {
 		cmd.Dir = wd
 	}

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,6 +68,9 @@ type Report struct {
 	Fleets         []FleetResult
 	Help           []string
 	Failed         bool
+	Failures       []string
+	Steps          []string
+	NothingNew     bool
 	journal        journal
 	pinned         map[string]string
 	broken         map[string]string
@@ -80,6 +84,8 @@ func sidecarPath(target, goos string) string {
 	_, exe := packaging(goos)
 	return filepath.Join(filepath.Dir(target), sidecar.Name+exe)
 }
+
+var ErrRunning = fmt.Errorf("%w: update: another hand update is running; wait for it to finish", state.ErrConflict)
 
 func lockFile(root string) (*os.File, bool, error) {
 	f, err := os.OpenFile(filepath.Join(root, "update.lock"), os.O_CREATE|os.O_RDWR, 0o600)
@@ -112,7 +118,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			return rep, err
 		}
 		if !ok {
-			return rep, fmt.Errorf("%w: update: another hand update is running; wait for it to finish", state.ErrConflict)
+			return rep, ErrRunning
 		}
 		defer flock.Release(lock)
 	}
@@ -170,7 +176,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		pin, pinned, err := fleet.LoadPin(o.Root, e.Home)
 		if err != nil {
 			rep.broken[e.ID] = err.Error()
-			rep.fail(fmt.Sprintf("the Luvus pin of %s is unusable (%v); its Luvus stays as it is, the other fleets went on", e.Name, err))
+			rep.failAs("luvus pin "+e.ID, fmt.Sprintf("the Luvus pin of %s is unusable (%v); its Luvus stays as it is, the other fleets went on", e.Name, err))
 			continue
 		}
 		pins[e.ID] = fleetPin{pin, pinned}
@@ -185,7 +191,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		rep.PinTo = rep.To.Luvus
 	}
 	rep.retireWatchUnits(ctx, o, fleets)
-	server := func(e fleet.Entry) string { return o.serverState(ctx, e, pins[e.ID].pin, pins[e.ID].pinned) }
+	server := func(e fleet.Entry) (string, error) { return o.serverState(ctx, e, pins[e.ID].pin, pins[e.ID].pinned) }
 	irohNext := sidecarPath(o.Target, o.OS)
 	irohStale := false
 	irohHave := ""
@@ -270,7 +276,13 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	if current && !repin {
 		var stale []fleet.Entry
 		if !o.KeepLuvus {
-			stale = slices.DeleteFunc(slices.Clone(fleets), func(e fleet.Entry) bool { return e.State != "ok" || server(e) != "no" })
+			stale = slices.DeleteFunc(slices.Clone(fleets), func(e fleet.Entry) bool {
+				if e.State != "ok" {
+					return true
+				}
+				sv, _ := server(e)
+				return sv != "no"
+			})
 		}
 		if len(stale) > 0 && !o.Check {
 			hold()
@@ -312,6 +324,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			return rep, err
 		}
 	}
+	kept := false
 	if repin {
 		bin, err := FetchLuvus(ctx, o.LuvusBase, rep.To.Luvus, o.OS, o.Arch, tmp)
 		if err != nil {
@@ -325,9 +338,10 @@ func Run(ctx context.Context, o Options) (Report, error) {
 			pin, err := luvus.Keep(ctx, fleet.LuvusStore(e.Home), bin, o.Env, o.Now())
 			if err != nil {
 				rep.broken[e.ID] = err.Error()
-				rep.fail(fmt.Sprintf("Luvus %s was not pinned for %s (%v); its Luvus stays as it is, the other fleets went on", rep.To.Luvus, e.Name, err))
+				rep.failAs("luvus keep "+e.ID, fmt.Sprintf("Luvus %s was not pinned for %s (%v); its Luvus stays as it is, the other fleets went on", rep.To.Luvus, e.Name, err))
 				continue
 			}
+			kept = true
 			pins[e.ID] = fleetPin{pin, true}
 			rep.pinned[e.ID] = pin.Version
 			rep.PinTo = pin.Version
@@ -386,7 +400,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		}
 		if err := child(ctx, o, e.Home, "init"); err != nil {
 			rep.Fleets[i].Init = "failed: " + err.Error()
-			rep.fail(fmt.Sprintf("`hand init` failed in %s (%v); run it there; if hand.version there names a newer hand, run `hand update --channel edge` first", e.Home, err))
+			rep.failAs("hand init "+e.Home, fmt.Sprintf("`hand init` failed in %s (%v); run it there; if hand.version there names a newer hand, run `hand update --channel edge` first", e.Home, err))
 		} else {
 			inited = append(inited, e.Home)
 		}
@@ -397,7 +411,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 		rep.skills(ctx, o, home)
 	}
 	o.launcher(&rep, desktopOn, desktopNext)
-	rep.Status = "updated"
+	rep.Status, rep.NothingNew = "updated", current && !kept
 	return rep, nil
 }
 
@@ -494,7 +508,7 @@ func (r *Report) clearJournal(o Options) {
 	}
 }
 
-func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, full, replaced bool, server func(fleet.Entry) string) {
+func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, full, replaced bool, server func(fleet.Entry) (string, error)) {
 	init := "ok"
 	switch {
 	case o.Check:
@@ -516,7 +530,7 @@ func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, ful
 			r.Fleets = append(r.Fleets, fr)
 			continue
 		}
-		sv := server(e)
+		sv, asked := server(e)
 		switchable := sv == "no" || o.Check && Newer(r.To.Luvus, r.pinned[e.ID]) && sv != "not running" && sv != "unknown"
 		why := ""
 		if switchable && !o.KeepLuvus {
@@ -538,7 +552,11 @@ func (r *Report) cycle(ctx context.Context, o Options, fleets []fleet.Entry, ful
 			if o.Getenv("HAND_LUVUS_SOCKET") != "" {
 				reason = "cannot be told apart from the others while HAND_LUVUS_SOCKET is set"
 			}
-			r.Help = append(r.Help, "The Luvus server of "+e.Name+" "+reason+", so `hand update` leaves it alone")
+			line := "The Luvus server of " + e.Name + " " + reason + ", so `hand update` leaves it alone"
+			if errors.Is(asked, luvus.ErrUnknown) {
+				line = "`hand update` leaves the Luvus server of " + e.Name + " alone; run it again once `luvus session list` answers: " + asked.Error()
+			}
+			r.Help = append(r.Help, line)
 		case switchable:
 			switch {
 			case o.KeepLuvus:
@@ -609,7 +627,13 @@ func (r *Report) stopMCP(o Options, e fleet.Entry) {
 }
 
 func (r *Report) fail(help string) {
+	r.failAs("", help)
+}
+
+func (r *Report) failAs(step, help string) {
 	r.Failed = true
+	r.Steps = append(r.Steps, step)
+	r.Failures = append(r.Failures, help)
 	r.Help = append(r.Help, help)
 }
 
@@ -626,7 +650,7 @@ func (r *Report) start(ctx context.Context, o Options, name string, entries []fl
 		}
 		if err != nil {
 			res.Result = "failed: " + err.Error()
-			r.fail(fmt.Sprintf("could not start %s (%v); run `hand %s` for it", name, err, strings.Fields(name)[0]))
+			r.failAs("start "+name, fmt.Sprintf("could not start %s (%v); run `hand %s` for it", name, err, strings.Fields(name)[0]))
 		}
 	}
 	r.Units = append(r.Units, res)
@@ -651,7 +675,7 @@ func (r *Report) stopPID(o Options, name, path string, mark func(*journal)) (sto
 	}
 	if mark != nil {
 		if err := r.record(o, mark); err != nil {
-			r.fail(fmt.Sprintf("could not write %s (%v), so %s keeps running and its Luvus server is left alone", journalPath(o.Root), err, name))
+			r.failAs("journal "+name, fmt.Sprintf("could not write %s (%v), so %s keeps running and its Luvus server is left alone", journalPath(o.Root), err, name))
 			return false, false
 		}
 	}
@@ -659,7 +683,7 @@ func (r *Report) stopPID(o Options, name, path string, mark func(*journal)) (sto
 	err := o.Stop(e.pid, e.marker)
 	if err != nil {
 		res.Result = "failed: " + err.Error()
-		r.fail(fmt.Sprintf("could not stop %s (%v); stop process %d", name, err, e.pid))
+		r.failAs("stop "+name, fmt.Sprintf("could not stop %s (%v); stop process %d", name, err, e.pid))
 	} else if now, gone := os.ReadFile(path); gone == nil && bytes.Equal(now, recorded) {
 		_ = os.Remove(path)
 	}
@@ -688,16 +712,16 @@ func (o Options) running(ctx context.Context, e fleet.Entry) (string, error) {
 	return o.client(e).Version(ctx)
 }
 
-func (o Options) serverState(ctx context.Context, e fleet.Entry, pin luvus.Pin, pinned bool) string {
+func (o Options) serverState(ctx context.Context, e fleet.Entry, pin luvus.Pin, pinned bool) (string, error) {
 	if o.Getenv("HAND_LUVUS_SOCKET") != "" {
-		return "unknown"
+		return "unknown", nil
 	}
 	version, err := o.running(ctx, e)
 	if !pinned && err == nil && version != "" {
-		return "yes"
+		return "yes", nil
 	}
 	_, match := luvus.Match(pin, pinned, version, err)
-	return match
+	return match, err
 }
 
 func (o Options) inside(e fleet.Entry) bool {
@@ -813,7 +837,7 @@ func (r *Report) resume(ctx context.Context, o Options, home string) error {
 	}
 	err := child(ctx, o, home, "supervisor", "resume")
 	if err != nil {
-		r.fail(fmt.Sprintf("`hand supervisor resume` failed in %s (%v); run it there", home, err))
+		r.failAs("supervisor resume "+home, fmt.Sprintf("`hand supervisor resume` failed in %s (%v); run it there", home, err))
 	}
 	return err
 }
@@ -828,7 +852,7 @@ func (r *Report) restore(ctx context.Context, o Options, home string) bool {
 
 func (r *Report) failSwitch(ctx context.Context, st *state.Store, e fleet.Entry, reason string) string {
 	reason = strings.Join(strings.Fields(reason), " ")
-	r.fail(fmt.Sprintf("the Luvus switch of %s failed (%s); the board's timer will not try again, but `hand update` will", e.Name, reason))
+	r.failAs("luvus switch "+e.ID, fmt.Sprintf("the Luvus switch of %s failed (%s); the board's timer will not try again, but `hand update` will", e.Name, reason))
 	if err := st.NoteLuvus(ctx, "failed", r.PinTo+": "+reason); err != nil {
 		r.Help = append(r.Help, fmt.Sprintf("could not record luvus.failed in %s (%v)", e.Home, err))
 	}
@@ -1008,20 +1032,29 @@ func (r *Report) skills(ctx context.Context, o Options, home string) {
 		return
 	}
 	behind := map[string]int{}
-	var broken []string
+	var broken, reasons []string
 	for line := range strings.Lines(out) {
 		cells := strings.SplitN(strings.TrimSpace(line), ",", 4)
 		switch {
 		case len(cells) < 4:
 		case slices.Contains([]string{"behind", "edited", "conflict"}, cells[1]):
 			behind[cells[2]]++
-		case cells[1] == "error" && !slices.Contains(broken, cells[2]):
-			broken = append(broken, cells[2])
+		case cells[1] == "error":
+			if !slices.Contains(broken, cells[2]) {
+				broken = append(broken, cells[2])
+			}
+			if why := clip(lastCell(cells[3])); !slices.Contains(reasons, why) {
+				reasons = append(reasons, why)
+			}
 		}
 	}
 	if len(broken) > 0 {
 		slices.Sort(broken)
-		r.Help = append(r.Help, fmt.Sprintf("skills of %s could not be checked in %s; `hand skills outdated --all` there shows why", strings.Join(broken, ", "), home))
+		line := fmt.Sprintf("skills of %s could not be checked in %s: %s", strings.Join(broken, ", "), home, reasons[0])
+		if more := len(reasons) - 1; more > 0 {
+			line += fmt.Sprintf(" (%d more reason(s): `hand skills outdated --all` there)", more)
+		}
+		r.Help = append(r.Help, line)
 	}
 	for _, scope := range slices.Sorted(maps.Keys(behind)) {
 		flag := "--fleet"
@@ -1029,6 +1062,25 @@ func (r *Report) skills(ctx context.Context, o Options, home string) {
 			flag = "--project " + name
 		}
 		r.Help = append(r.Help, fmt.Sprintf("%d skill(s) of %s are behind or edited in %s; `hand skills outdated %s` there", behind[scope], scope, home, flag))
+	}
+}
+
+func lastCell(row string) string {
+	for {
+		if quoted, err := strconv.QuotedPrefix(row); err == nil {
+			rest, more := strings.CutPrefix(row[len(quoted):], ",")
+			if !more {
+				cell, _ := strconv.Unquote(quoted)
+				return cell
+			}
+			row = rest
+			continue
+		}
+		cell, rest, more := strings.Cut(row, ",")
+		if !more {
+			return cell
+		}
+		row = rest
 	}
 }
 

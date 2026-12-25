@@ -92,7 +92,7 @@ func TestUpdateKeepsAFailingSkillsStepToAFewLines(t *testing.T) {
 
 func TestUpdateReportsSkillsThatCouldNotBeCheckedAsOneLine(t *testing.T) {
 	f := newCycle(t)
-	f.o.Env = append(f.o.Env, "HAND_OUT=skills[3]{name,state,scope,source,ref,commit,latest,detail}:\n  a,error,fleet,s,main,c1,,gone\n  b,error,project/app,s,main,c1,,gone\n  c,conflict,fleet,s,main,c1,c2,\"\"\n")
+	f.o.Env = append(f.o.Env, "HAND_OUT=skills[3]{name,state,scope,source,ref,commit,latest,detail}:\n  a,error,fleet,s,main,c1,,\"invalid: /h/skills-lock.json is lock version 1; Hand reads version 2\"\n  b,error,project/app,\"o/r, x\",main,c1,,gone\n  c,conflict,fleet,s,main,c1,c2,\"\"\n")
 	f.o.Getenv = lookup(f.o.Env)
 	rep, err := Run(context.Background(), f.o)
 	if err != nil || rep.Failed {
@@ -100,7 +100,7 @@ func TestUpdateReportsSkillsThatCouldNotBeCheckedAsOneLine(t *testing.T) {
 	}
 	var broken, conflict int
 	for _, h := range rep.Help {
-		if strings.Contains(h, "could not be checked") && strings.Contains(h, "fleet, project/app") {
+		if strings.Contains(h, "could not be checked") && strings.Contains(h, "fleet, project/app") && strings.Contains(h, ": invalid: /h/skills-lock.json is lock version 1; Hand reads version 2 (1 more reason(s): `hand skills outdated --all` there)") {
 			broken++
 		}
 		if strings.Contains(h, "1 skill(s) of fleet are behind or edited") {

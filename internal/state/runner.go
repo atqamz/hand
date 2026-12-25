@@ -54,6 +54,8 @@ func ValidRunnerName(s string) bool {
 	return true
 }
 
+const RunnerUpdate = "run `hand update` on the older of the two, then restart `hand runner run`"
+
 func (r Runner) OtherBuild(build string) bool { return r.Version != "" && r.Version != build }
 
 func (s *Store) RefusedRunner(ctx context.Context, id int64, version string) error {

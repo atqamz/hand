@@ -1,5 +1,6 @@
 package io.github.atqamz.handcompanion
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,13 +16,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -142,7 +143,7 @@ private fun TaskList(tasks: TasksState, onOpen: (String) -> Unit, onShowAll: () 
   LazyColumn(Modifier.fillMaxSize()) { taskItems(tasks, onOpen, onShowAll) }
 }
 
-private val STATUS_CHOICES =
+internal val STATUS_CHOICES =
   listOf(
     "" to "Default",
     "finished" to "Done and abandoned",
@@ -177,101 +178,76 @@ internal fun searchMeta(row: TaskSearchRow, projects: Int): String =
     row.openDecisions.takeIf { it > 0 }?.let { "$it open ${if (it == 1) "decision" else "decisions"}" }
   ).joinToString(" · ")
 
-@Composable
-private fun Choice(label: String, value: String, options: List<Pair<String, String>>, onPick: (String) -> Unit, modifier: Modifier) {
-  var open by remember { mutableStateOf(false) }
-  Box(modifier) {
-    Column(Modifier.fillMaxWidth()) {
-      Meta(label)
-      Action(value, { open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp))
+internal fun filterSummary(query: TaskSearchQuery): String {
+  val since = query.since.takeIf(String::isNotEmpty)?.let(::dayLabel)
+  val until = query.until.takeIf(String::isNotEmpty)?.let(::dayLabel)
+  return listOfNotNull(
+    query.q.takeIf(String::isNotEmpty)?.let { "“$it”" },
+    query.status.takeIf(String::isNotEmpty)?.let(::statusLabel),
+    query.project.takeIf(String::isNotEmpty),
+    when {
+      since != null && until != null -> "$since – $until"
+      since != null -> "from $since"
+      until != null -> "to $until"
+      else -> null
     }
-    DropdownMenu(open, { open = false }) {
-      for ((key, text) in options) {
-        DropdownMenuItem(
-          { Text(text) },
-          {
-            open = false
-            onPick(key)
-          }
-        )
-      }
-    }
-  }
+  ).joinToString(" · ")
 }
 
 @Composable
-private fun DateField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier) {
-  OutlinedTextField(
-    value,
-    onChange,
-    modifier,
-    label = { Text(label) },
-    placeholder = { Text("YYYY-MM-DD") },
-    singleLine = true,
-    shape = MaterialTheme.shapes.medium
-  )
-}
-
-@Composable
-private fun TaskFilters(ui: TaskSearchUi) {
-  val form = ui.state.form
-  Column(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun SearchBar(ui: TaskSearchUi, onFilters: () -> Unit) {
+  val hand = LocalHand.current
+  Row(
+    Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 0.dp),
+    verticalAlignment = Alignment.Bottom,
+    horizontalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
     OutlinedTextField(
-      form.q,
+      ui.state.form.q,
       ui.onQ,
-      Modifier.fillMaxWidth(),
+      Modifier.weight(1f),
       label = { Text("Search tasks") },
       placeholder = { Text("Title, goal or ref") },
+      leadingIcon = {
+        IconButton(ui.onSearch, Modifier.size(48.dp), enabled = !ui.state.busy) { Icon(HandIcons.Search, "Search", Modifier.size(20.dp)) }
+      },
       singleLine = true,
       keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
       keyboardActions = KeyboardActions(onSearch = { ui.onSearch() }),
       shape = MaterialTheme.shapes.medium
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Choice("Status", statusLabel(form.status), STATUS_CHOICES, ui.onStatus, Modifier.weight(1f))
-      if (ui.state.projects.size > 1) {
-        Choice(
-          "Project",
-          form.project.ifEmpty { "All projects" },
-          listOf("" to "All projects") + ui.state.projects.map { it to it },
-          ui.onProject,
-          Modifier.weight(1f)
-        )
-      }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      DateField("Since", form.since, ui.onSince, Modifier.weight(1f))
-      DateField("Until", form.until, ui.onUntil, Modifier.weight(1f))
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-      Action(if (ui.state.busy) "Searching…" else "Search", ui.onSearch, Modifier.height(48.dp), enabled = !ui.state.busy)
-      Action(
-        "Clear",
-        ui.onClear,
-        Modifier.height(48.dp),
-        enabled = ui.state.applied != null || form != TaskSearchForm()
-      )
+    OutlinedIconButton(
+      onFilters,
+      Modifier.size(56.dp),
+      shape = MaterialTheme.shapes.medium,
+      border = BorderStroke(1.dp, hand.lineStrong)
+    ) {
+      Icon(HandIcons.Filter, "Filters", Modifier.size(20.dp), hand.fg)
     }
   }
 }
 
 @Composable
-private fun SearchSummary(state: TaskSearchState) {
-  val result = state.result ?: return
+private fun ActiveFilter(state: TaskSearchState, onClear: () -> Unit) {
+  val applied = state.applied ?: return
+  val count = state.result?.let { "${it.total} ${if (it.total == 1) "task" else "tasks"}" }
   Row(
-    Modifier.fillMaxWidth().padding(16.dp, 4.dp),
+    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp)
+    horizontalArrangement = Arrangement.spacedBy(8.dp)
   ) {
-    Meta("${result.total} ${if (result.total == 1) "task" else "tasks"}")
-    state.stale?.let {
-      Text(
-        "Stale · $it",
-        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        color = LocalHand.current.ink(Tone.Wait),
-        style = type.bodySmall
-      )
+    Column(Modifier.weight(1f)) {
+      Meta(listOfNotNull(count, filterSummary(applied)).joinToString(" · "))
+      state.stale?.takeIf { state.result != null }?.let {
+        Text(
+          "Stale · $it",
+          Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          color = LocalHand.current.ink(Tone.Wait),
+          style = type.bodySmall
+        )
+      }
     }
+    TextButton(onClear, Modifier.heightIn(min = 48.dp)) { Text("Clear") }
   }
 }
 
@@ -332,8 +308,28 @@ private fun SearchTasks(
   onRetry: () -> Unit
 ) {
   val search = ui.state
+  var filtering by rememberSaveable { mutableStateOf(false) }
+  if (filtering) {
+    TaskFilterSheet(
+      ui,
+      onDismiss = { filtering = false },
+      onShow = {
+        ui.onSearch()
+        filtering = false
+      },
+      onClear = {
+        ui.onClear()
+        filtering = false
+      }
+    )
+  }
   LazyColumn(Modifier.fillMaxSize()) {
-    item(key = "filters") { TaskFilters(ui) }
+    item(key = "filters") {
+      Column {
+        SearchBar(ui) { filtering = true }
+        ActiveFilter(search, ui.onClear)
+      }
+    }
     when (searchBody(search)) {
       SearchBody.Legacy ->
         when (tasksBody(state.tasks)) {
@@ -345,12 +341,10 @@ private fun SearchTasks(
       SearchBody.Loading -> item(key = "searching") { Box(Modifier.padding(16.dp)) { Meta("Searching…") } }
       SearchBody.Failed -> item(key = "search-failed") { SearchFailed(search.error.orEmpty(), ui.onRetry.takeIf { search.retriable }) }
       SearchBody.Empty -> {
-        item(key = "summary") { SearchSummary(search) }
         item(key = "none") { Box(Modifier.padding(16.dp)) { Meta("No tasks match.") } }
         item(key = "pager") { SearchPager(ui) }
       }
       SearchBody.Rows -> {
-        item(key = "summary") { SearchSummary(search) }
         for (group in search.result?.groups.orEmpty()) {
           if (group.tasks.isEmpty()) continue
           item(key = "group:${group.name}") { SearchGroupHead(group) }
