@@ -117,8 +117,16 @@ class AlertsModelTest {
       line("attempt.quiet", "a3", "a3 quiet: turn ended without a new report")
     )
     assertEquals(
-      listOf("Worker blocked", "a3", "a3 reported stuck (r12): no disk", page(ThreadTarget.Attempt("a3"))),
-      line("attempt.blocked", "a3", "a3 reported stuck (r12): no disk")
+      listOf("Worker blocked", "a3", "no disk", page(ThreadTarget.Attempt("a3"))),
+      line("attempt.blocked", "a3", "a3 blocked: no disk")
+    )
+    assertEquals(
+      listOf("Worker needs you", "a3", "needs you (r12): no disk", page(ThreadTarget.Attempt("a3"))),
+      line("attempt.blocked", "a3", "a3 needs you (r12): no disk")
+    )
+    assertEquals(
+      listOf("Worker needs you", "a3", "has a step for you (r14): review it", page(ThreadTarget.Attempt("a3"))),
+      line("attempt.blocked", "a3", "a3 has a step for you (r14): review it")
     )
     assertEquals(
       listOf("Decision asked", "d12", "t40: Pick a version", page(ThreadTarget.Decision("d12"))),

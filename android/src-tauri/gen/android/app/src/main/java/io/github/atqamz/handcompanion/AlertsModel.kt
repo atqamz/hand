@@ -126,11 +126,15 @@ fun alertOpens(ref: String): AlertOpens? =
   if (ref == "supervisor" || ref.startsWith("runner:")) AlertOpens.Needs
   else refTarget(ref).takeIf { it != ThreadTarget.None }?.let(AlertOpens::Page)
 
+private fun reportAsks(alert: AlertReceipt) =
+  alert.kind == "attempt.blocked" && !alert.text.startsWith("${alert.ref} blocked: ")
+
 private fun alertTitle(kind: String) =
   ALERT_TITLES[kind] ?: kind.replace('.', ' ').replaceFirstChar(Char::uppercaseChar).ifEmpty { "Alert" }
 
 private fun alertDetail(alert: AlertReceipt) =
   when {
+    reportAsks(alert) -> alert.text.removePrefix("${alert.ref} ")
     alert.kind == "decision.asked" -> alert.text.replaceFirst(DECISION_HEAD, "$1: ")
     alert.kind.startsWith("attempt.") ->
       alert.text.removePrefix("${alert.ref} ${alert.kind.substringAfter('.')}: ")
@@ -157,7 +161,7 @@ fun alertLine(alert: AlertReceipt, zone: TimeZone): AlertLine {
     alert.seq,
     chatDay(alert.at, zone),
     chatClock(alert.at, zone),
-    alertTitle(alert.kind),
+    if (reportAsks(alert)) "Worker needs you" else alertTitle(alert.kind),
     if (opens is AlertOpens.Page) alert.ref else "",
     alertDetail(alert),
     alertTone(alert.kind),
