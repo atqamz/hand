@@ -26,7 +26,8 @@ private val report =
     attempt = "a62",
     status = "progress",
     summary = "Three places install luvus",
-    body = "Only ci.yaml floats; the e2e image and install.sh already pin 0.14.2. " +
+    body = "Three places install luvus\n\nOnly `ci.yaml` floats; the other two already pin **0.14.2**:\n\n" +
+      "- the e2e image\n- `install.sh`\n\n" +
       "I will pin ci.yaml and add a check that fails when the pins differ.",
     createdAt = "2026-11-11T11:31:00Z"
   )
@@ -108,6 +109,11 @@ private fun detail(
 private fun state(detail: TaskDetail? = detail(), failed: Boolean = false, loading: Boolean = false) =
   TaskState(detail = detail, loading = loading, failed = failed)
 
+private fun answeredHere(): TaskState {
+  val done = detail(openDecision = false, unread = false)
+  return state(done).copy(waiting = waitingFirst(state().waiting, done))
+}
+
 class TaskScreenTest {
   @get:Rule
   val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 3000))
@@ -156,4 +162,12 @@ class TaskScreenTest {
   @Test fun failedLight() = shot(false, state(detail = null, failed = true, loading = false))
 
   @Test fun failedDark() = shot(true, state(detail = null, failed = true, loading = false))
+
+  @Test fun historyLight() = shot(false, state().copy(history = true))
+
+  @Test fun historyDark() = shot(true, state().copy(history = true))
+
+  @Test fun doneInPlaceLight() = shot(false, answeredHere())
+
+  @Test fun doneInPlaceDark() = shot(true, answeredHere())
 }

@@ -116,6 +116,27 @@ func cmdAttemptExec(r *runner, args []string) error {
 	return err
 }
 
+func cmdSupervisorExec(r *runner, args []string) error {
+	fs := flags("supervisor _exec")
+	accountHarness := fs.String("account-harness", "", "")
+	accountFolder := fs.String("account-folder", "", "")
+	if err := fs.Parse(args); err != nil {
+		return usageError{fmt.Sprintf("supervisor _exec: %v", err)}
+	}
+	argv := fs.Args()
+	if harness.AccountVar(*accountHarness) == "" || *accountFolder == "" || len(argv) == 0 {
+		return usageError{"supervisor _exec: give --account-harness, --account-folder and a command"}
+	}
+	if info, err := os.Stat(*accountFolder); err != nil || !info.IsDir() {
+		return fmt.Errorf("%w: supervisor _exec: the folder of the chosen account is gone", state.ErrConflict)
+	}
+	err := replaceProcess(argv, harness.AccountEnviron(r.environ(), *accountHarness, *accountFolder))
+	if code, ok := processExitCode(err); ok {
+		return exitStatus{code}
+	}
+	return err
+}
+
 func scratchShapeUsage(dir string) error {
 	return usageError{fmt.Sprintf("attempt _exec: --dir must be the attempt's scratch folder, <fleet home>/scratch/tN-aM, not %s", dir)}
 }

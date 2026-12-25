@@ -29,6 +29,7 @@ var errNoTurns = errors.New("the session holds no operator or supervisor turn")
 func lastTurnsPath(home string) string { return filepath.Join(home, "memory", "last-turns.md") }
 
 func (w *watcher) tailOf(ctx context.Context, rd *transcript.Reader, sup state.Supervisor) (string, error) {
+	w.r.preferAccount(rd, sup)
 	entries, err := rd.Read(ctx, sup.Harness, sup.Session, w.transcriptDir(sup.Harness))
 	if err != nil {
 		return "", err

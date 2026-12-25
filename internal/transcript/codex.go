@@ -3,7 +3,6 @@ package transcript
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -40,7 +39,7 @@ func (r *Reader) codexFiles(id string) ([]string, error) {
 	}
 	var out []string
 	for _, root := range r.homes(id, "codex", r.Paths.Codex, "sessions") {
-		paths, err := filepath.Glob(filepath.Join(root, "*", "*", "*", "rollout-*.jsonl"))
+		paths, err := globFiles(root, "*/*/*/rollout-*.jsonl")
 		if err != nil {
 			return nil, err
 		}

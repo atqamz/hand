@@ -144,6 +144,9 @@ func Supervisor(ctx context.Context, rd *transcript.Reader, getenv func(string) 
 		}
 		dir = harness.OmpAgent(getenv, home)
 	}
+	if getenv != nil {
+		rd.Prefer(sup.Session, harness.AccountFolder(getenv, sup.Harness, sup.Account))
+	}
 	return read(ctx, rd, sup.Harness, sup.Session, dir, !sup.Live())
 }
 

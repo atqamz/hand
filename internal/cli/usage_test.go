@@ -116,7 +116,7 @@ func TestUsagePrintsStoredRows(t *testing.T) {
 func TestUsageRejectsABadGroupingAndBadDate(t *testing.T) {
 	h := newHarness(t)
 	h.ok("init")
-	if _, errOut, code := h.run("usage", "--by", "nope"); code != 2 || !strings.Contains(errOut, "task, model or role") {
+	if _, errOut, code := h.run("usage", "--by", "nope"); code != 2 || !strings.Contains(errOut, "task, model, role or account") {
 		t.Fatalf("usage --by nope = exit %d, %q", code, errOut)
 	}
 	if _, errOut, code := h.run("usage", "--since", "not-a-date"); code != 2 || !strings.Contains(errOut, "YYYY-MM-DD") {
@@ -246,9 +246,10 @@ func TestUsageShowsUnknownForEndedRunsWithoutNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for by, want := range map[string][]string{
-		"role":  {"total,unknown runs}", "worker,100,0,0,0,100,1", "supervisor,unknown,unknown,unknown,unknown,unknown,1"},
-		"task":  {"total,unknown runs}", "t1,100,0,0,0,100,1", "supervisor,unknown,unknown,unknown,unknown,unknown,1"},
-		"model": {"total,unknown runs}", "auto,unknown,unknown,unknown,unknown,unknown,1", "opus,100,0,0,0,100,1"},
+		"role":    {"total,unknown runs}", "worker,100,0,0,0,100,1", "supervisor,unknown,unknown,unknown,unknown,unknown,1"},
+		"task":    {"total,unknown runs}", "t1,100,0,0,0,100,1", "supervisor,unknown,unknown,unknown,unknown,unknown,1"},
+		"model":   {"total,unknown runs}", "auto,unknown,unknown,unknown,unknown,unknown,1", "opus,100,0,0,0,100,1"},
+		"account": {"{harness,account,input,", "total,unknown runs}", "claude,default,100,0,0,0,100,1", ",unknown,unknown,unknown,unknown,unknown,1"},
 	} {
 		out := h.ok("usage", "--by", by)
 		for _, part := range want {

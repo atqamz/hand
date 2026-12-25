@@ -428,7 +428,18 @@ func realWindow(t *testing.T, fromBundle, zeroFleet, attention, pdf bool) {
 		t.Fatal(err)
 	}
 	if attention {
-		checkAttention(t, run, handBin, fleet, win.Process.Pid, bus)
+		project := dir("project")
+		for _, args := range [][]string{
+			{"init", "-q"},
+			{"-c", "user.name=Hand", "-c", "user.email=hand@example.com", "commit", "-q", "--allow-empty", "-m", "initial"},
+		} {
+			cmd := run(exec.Command("git", args...))
+			cmd.Dir = project
+			if b, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, b)
+			}
+		}
+		checkAttention(t, run, handBin, project, win.Process.Pid, bus)
 	}
 	if pdf {
 		if err := os.MkdirAll(filepath.Join(fleet, "reports"), 0o755); err != nil {

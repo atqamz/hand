@@ -5,6 +5,8 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,10 +20,22 @@ var claudeInjected = regexp.MustCompile(`^<(task-notification|command-[a-z-]+|lo
 
 var (
 	clock     = time.Now
-	globFiles = filepath.Glob
+	globFiles = globUnder
 	globFirst = time.Second
 	globCap   = time.Minute
 )
+
+func globUnder(root, pattern string) ([]string, error) {
+	rel, err := fs.Glob(os.DirFS(root), pattern)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(rel))
+	for i, p := range rel {
+		out[i] = filepath.Join(root, filepath.FromSlash(p))
+	}
+	return out, nil
+}
 
 func (r *Reader) claude(s *session, id string) error {
 	return r.globbed(s, r.homes(id, "claude", r.Paths.Claude, "projects"), id+".jsonl", s.claudeLine)
@@ -49,7 +63,7 @@ func (r *Reader) find(root, name string, since time.Time, after uint64) (string,
 	defer l.mu.Unlock()
 	if l.turn <= after || l.at.Before(since) {
 		at, turn := clock(), r.listings.Add(1)
-		paths, err := globFiles(filepath.Join(root, "*", "*.jsonl"))
+		paths, err := globFiles(root, "*/*.jsonl")
 		if err != nil {
 			return "", at, turn, err
 		}

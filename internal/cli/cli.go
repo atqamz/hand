@@ -265,6 +265,9 @@ func dispatch(args []string, env Env) error {
 	if len(args) >= 2 && args[0] == "attempt" && args[1] == "_exec" {
 		return cmdAttemptExec(&runner{env: env}, args[2:])
 	}
+	if len(args) >= 2 && args[0] == "supervisor" && args[1] == "_exec" {
+		return cmdSupervisorExec(&runner{env: env}, args[2:])
+	}
 	usage := "usage: hand [--home DIR] COMMAND; commands: " + names(commands)
 	if len(args) == 0 {
 		return usageError{usage}

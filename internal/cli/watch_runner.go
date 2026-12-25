@@ -36,7 +36,7 @@ func (w *watcher) silentRunners(ctx context.Context) error {
 		if w.notify {
 			raised, err := w.st.AlertSilentRunner(ctx, rn.Runner.ID, w.watching, text, w.appURL(ctx, ""))
 			if err != nil {
-				w.say("alert feed: " + err.Error())
+				w.feedFailed(err)
 				continue
 			}
 			if raised {

@@ -158,6 +158,7 @@ func TestAPIStartWithAHarnessModelAndEffort(t *testing.T) {
 		{map[string]string{"harness": "claude", "model": "opus"}, []string{"supervisor", "start", "--harness", "claude", "--model", "opus"}},
 		{map[string]string{"harness": "codex", "model": "gpt-6-luna"}, []string{"supervisor", "start", "--harness", "codex", "--model", "gpt-6-luna"}},
 		{map[string]string{"harness": "opencode"}, []string{"supervisor", "start", "--harness", "opencode"}},
+		{map[string]string{"harness": "claude", "model": "opus", "account": "work"}, []string{"supervisor", "start", "--harness", "claude", "--model", "opus", "--account", "work"}},
 	} {
 		env, _ := apiBody[board.APIStatus](t, apiPost(t, h, "/api/v1/supervisor/start", c.body, token, true))
 		if !slices.Equal(calls[len(calls)-1], c.argv) || env.Warn != "" {
@@ -228,6 +229,10 @@ func TestAPIStartWithoutABodyCopiesTheLastSupervisor(t *testing.T) {
 	env, _ := apiBody[board.APIStatus](t, apiPost(t, h, "/api/v1/supervisor/start", nil, token, true))
 	if want := []string{"supervisor", "start"}; !slices.Equal(calls[len(calls)-1], want) || env.Receipt != "Starting the supervisor…" {
 		t.Fatalf("start called %q, receipt %q", calls[len(calls)-1], env.Receipt)
+	}
+	apiBody[board.APIStatus](t, apiPost(t, h, "/api/v1/supervisor/start", map[string]string{"account": "work"}, token, true))
+	if want := []string{"supervisor", "start", "--account", "work"}; !slices.Equal(calls[len(calls)-1], want) {
+		t.Fatalf("start with only an account called %q, want %q", calls[len(calls)-1], want)
 	}
 	fresh := newFixture(t)
 	err := testAPIError(t, apiPost(t, fresh.handler(), "/api/v1/supervisor/start", nil, token, true), http.StatusConflict, "conflict")

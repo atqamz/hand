@@ -55,6 +55,7 @@ func (w *watcher) sweepModels(ctx context.Context) {
 		var sup modelSession
 		if s, ok, err := w.st.LiveSupervisor(ctx); err == nil && ok && w.sources[s.Harness] != nil && s.Session != "" {
 			sup = modelSession{s.Harness, s.Session}
+			w.r.preferAccount(w.transcripts, s)
 			since, _ := time.Parse(time.RFC3339Nano, s.CreatedAt)
 			dir := w.r.home
 			if s.Harness == "omp" {

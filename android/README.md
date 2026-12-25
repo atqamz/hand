@@ -411,13 +411,20 @@ the Board stores an answer once and answers a repeat with `409`, shown as "alrea
 Board gets no picture control and no `attachments` field.
 
 `TaskScreen` reads `GET /api/v1/task/{tN}` once when it opens, with the envelope's cursor on later
-reads, and shows the Board's phone column: the open decisions and unread reports waiting on the
-task first, then Delivered, Sub-tasks, Reports, Decisions, Attempts and Events. A section the
-answer leaves empty has no heading. The head shows the task's title, its `status` word with `pill`'s
-tone, and the project, parent, waits and updated time; `goal` is lead text, not a section. A report card shows its ref, summary, "from aN", state and time,
-and **Mark read** until `acked_at` is set, when it reads "read by …" from the `ReportDetail` the
-ack answered. A second tap while the ack is in flight is ignored; a refusal keeps the button and
-says so under the card, and nothing on the screen is cleared. A task, sub-task, decision, attempt or report ref opens
+reads. What waits for the operator is on top, under **Waiting for you**: an open decision as a card
+with **Answer**, which opens the decision, and an unread report as a report card. Delivered,
+Sub-tasks, Reports, Decisions, Attempts and History follow; Reports and Decisions leave out what is
+already on top. History is one line with the event count and the last time, and a tap opens the
+events. A section the answer leaves empty has no heading. The head shows the task's title, its
+`status` word with `pill`'s tone, and the project, parent, waits and updated time; `goal` is lead
+text, not a section. A report card shows its ref, summary, "from aN", state, time and formatted
+body, and **Mark read** until `acked_at` is set, when it reads "read by …" from the `ReportDetail`
+the ack answered. A short first line of a report is the card's title and is not repeated in the body.
+While the page is shown, an item on top stays in its place when it is answered or read, here or on
+another device, and a new one comes after it; when nothing waits any more the heading reads
+**Nothing waiting**. For half a second after the page appears, or after the head or the items on
+top change, **Mark read** ignores a tap. A second tap while the ack is in flight is ignored; a
+refusal keeps the button and says so under the card, and nothing on the screen is cleared. A task, sub-task, decision, attempt or report ref opens
 its native screen; a fleet-relative repository path and a delivered file with a `/doc/...` href open `DocScreen`
 (a file outside the fleet stays plain text), and a PR or other link opens the browser. `LiveBus` hints that name this task or one of its sub-tasks, or a
 report, decision or attempt the detail holds, re-read it; a hint naming anything else does not, and

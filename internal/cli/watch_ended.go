@@ -22,7 +22,7 @@ func (w *watcher) ended(ctx context.Context, c luvus.Client, caps luvus.Capabili
 		w.autoresume(ctx, c, caps)
 	}
 	if err := w.alertEnded(ctx); err != nil {
-		w.say("alert feed: " + err.Error())
+		w.feedFailed(err)
 	}
 }
 
@@ -53,6 +53,9 @@ func (w *watcher) alertEnded(ctx context.Context) error {
 	}
 	text := "supervisor " + state.SupervisorRef(sup.ID) + " ended at " + board.Since(sup.EndedAt, time.Local, now) +
 		" and has not come back, so reports and timers wait: press Resume or run `" + w.r.env.command() + " supervisor resume`"
+	if sup.Account != "" && sup.Account != state.DefaultAccount {
+		text += "; if that is refused, check " + state.AccountLabel(sup.Harness, sup.Account) + " with `" + w.r.env.command() + " account`"
+	}
 	if !w.notify {
 		w.say(text)
 		w.gone = sup.ID

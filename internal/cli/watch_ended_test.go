@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -127,6 +128,19 @@ func TestWatchAlertsOnceForASupervisorThatDoesNotComeBack(t *testing.T) {
 			has(t, "stop", fx.h.ok("supervisor", "stop"), "status: stopped", "root process already gone")
 			fx.watch(t)
 			fx.pass(t, time.Hour)
+		}},
+		"the record fails for a while": {alerts: 1, says: "supervisor s1 ended at ", creates: 1, run: func(t *testing.T, fx *endedFixture) {
+			fx.watch(t)
+			fx.crash(t)
+			secretSQL(t, fx.h.home, noAlert)
+			for range 3 {
+				fx.pass(t, 5*time.Minute)
+			}
+			secretSQL(t, fx.h.home, `DROP TRIGGER no_alert`)
+			fx.look(t)
+			if out, _ := fx.stop(); strings.Count(out, "alert feed: ") != 1 {
+				t.Fatalf("a record that keeps failing:\n%s", out)
+			}
 		}},
 		"it was resumed in time": {creates: 2, run: func(t *testing.T, fx *endedFixture) {
 			fx.watch(t)

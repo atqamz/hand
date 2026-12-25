@@ -146,7 +146,7 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 		if err != nil {
 			return err
 		}
-		chosen, err := r.chooseAccount(ctx, st, task.Project, spec.Harness, account, state.Attempt{}, anyway)
+		chosen, err := r.chooseAccount(ctx, st, "attempt start", task.Project, spec.Harness, account, state.Attempt{}, anyway)
 		if err != nil {
 			return err
 		}

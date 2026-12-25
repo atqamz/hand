@@ -6,6 +6,7 @@ The release job takes the section of the tag's version as the release notes; a t
 
 - The Alerts page has one row for each alert, in plain words, and a tap opens its item. Only an alert that arrived late or was not received carries a mark.
 - Fixed: an idle phone confirms an alert as soon as it shows it, so the alert's delay no longer counts the time to the next poll.
+- A task page shows what waits for you once, on top: a decision with **Answer**, and an unread report formatted, with **Mark read**. The events are under **History**, closed until a tap.
 - Fixed: a tap in Needs no longer answers or types into a question that replaced the one on the screen while your finger was down.
 - The Tasks tab shows the tasks first. Status, project and dates are in a sheet behind **Filters**, with a date picker, and an active search shows what it filters on, with **Clear**.
 - Fixed: an answer that does not approve a merge says so after it is sent, and the fleet screen keeps the warning until you close it.

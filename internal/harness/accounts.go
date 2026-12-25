@@ -19,6 +19,7 @@ import (
 const (
 	AccountsFile  = "accounts.json"
 	accountMarker = "HAND_ACCOUNT_FOLDER"
+	accountKept   = "HAND_ACCOUNT_PREVIOUS_"
 )
 
 type Account struct{ Harness, Name, Folder string }
@@ -161,18 +162,32 @@ func accountSet(getenv func(string) string, name, value string) bool {
 	return named
 }
 
+func keptFolder(getenv func(string) string, name string) string {
+	v := getenv(accountKept + name)
+	if accountSet(getenv, name, v) {
+		return ""
+	}
+	return v
+}
+
 func DefaultEnv(getenv func(string) string, environ func() []string) (func(string) string, func() []string) {
 	return func(name string) string {
 			v := getenv(name)
 			if accountSet(getenv, name, v) {
-				return ""
+				return keptFolder(getenv, name)
 			}
 			return v
 		}, func() []string {
-			return slices.DeleteFunc(slices.Clone(environ()), func(kv string) bool {
+			out := []string{}
+			for _, kv := range environ() {
 				name, value, _ := strings.Cut(kv, "=")
-				return accountSet(getenv, name, value)
-			})
+				if !accountSet(getenv, name, value) {
+					out = append(out, kv)
+				} else if kept := keptFolder(getenv, strings.ToUpper(name)); kept != "" {
+					out = append(out, name+"="+kept)
+				}
+			}
+			return out
 		}
 }
 
@@ -190,7 +205,7 @@ func StartRefusal(getenv func(string) string, environ []string) error {
 		return nil
 	}
 	if _, err := LoadAccounts(getenv); err != nil {
-		return fmt.Errorf("%w: %s; Hand starts nothing until you fix the file or unset %s", state.ErrConflict, strings.TrimPrefix(err.Error(), state.ErrInvalid.Error()+": "), strings.Join(set, " and "))
+		return fmt.Errorf("%w: accounts.json has a fault, which `hand account` shows; Hand starts nothing until you fix the file or unset %s", state.ErrConflict, strings.Join(set, " and "))
 	}
 	return nil
 }
@@ -199,12 +214,29 @@ func AccountEnviron(environ []string, harness, folder string) []string {
 	if folder == "" {
 		return environ
 	}
+	replaced := []string{accountVars[harness]}
+	if harness == "claude" {
+		replaced = append(replaced, "ANTHROPIC_CONFIG_DIR")
+	}
 	drop := append([]string{accountVars[harness], accountMarker}, accountKeys[harness]...)
+	var kept []string
+	for _, name := range replaced {
+		drop = append(drop, accountKept+name)
+		i := slices.IndexFunc(environ, func(kv string) bool {
+			n, _, _ := strings.Cut(kv, "=")
+			return sameVar(n, name)
+		})
+		if i >= 0 {
+			if _, value, _ := strings.Cut(environ[i], "="); value != "" {
+				kept = append(kept, accountKept+name+"="+value)
+			}
+		}
+	}
 	out := slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.ContainsFunc(drop, func(d string) bool { return sameVar(name, d) })
 	})
-	out = append(out, accountVars[harness]+"="+folder, accountMarker+"="+folder)
+	out = append(append(out, kept...), accountVars[harness]+"="+folder, accountMarker+"="+folder)
 	if harness == "claude" {
 		out = append(out, "ANTHROPIC_CONFIG_DIR="+filepath.Join(folder, "anthropic"))
 	}
