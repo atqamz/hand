@@ -22,7 +22,7 @@ func (w *watcher) ended(ctx context.Context, c luvus.Client, caps luvus.Capabili
 		w.autoresume(ctx, c, caps)
 	}
 	if err := w.alertEnded(ctx); err != nil {
-		w.say("alert feed: " + err.Error())
+		w.feedFailed(err)
 	}
 }
 

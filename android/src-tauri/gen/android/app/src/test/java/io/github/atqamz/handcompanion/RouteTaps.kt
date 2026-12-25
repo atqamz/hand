@@ -93,6 +93,9 @@ internal class Taps(private val view: View) {
 
   fun labels() = nodes().flatMap(::names)
 
+  fun leafHeight(label: String) =
+    walk((view as ViewRootForTest).semanticsOwner.unmergedRootSemanticsNode).first { label in names(it) }.size.height
+
   fun height(label: String) = nodes().first { label in names(it) }.size.height
 
   fun announcedHeadings() =

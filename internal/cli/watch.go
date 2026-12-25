@@ -119,6 +119,7 @@ type watcher struct {
 	notified       sync.Mutex
 	took           atomic.Bool
 	bookmark       unreadBookmark
+	owed           []owedAlert
 
 	clickCtx  context.Context
 	clicks    atomic.Int32
@@ -649,7 +650,7 @@ func (w *watcher) deliver(ctx context.Context, c luvus.Client, caps luvus.Capabi
 	if err != nil {
 		w.say("supervisor delivery: " + err.Error())
 	} else if err := w.refusedWake(ctx, c, why); err != nil {
-		w.say("alert feed: " + err.Error())
+		w.feedFailed(err)
 	}
 	if strings.HasPrefix(why, ompSessionNote) {
 		if prev, _ := w.sessionNote.Load().(string); prev != why {
@@ -1134,10 +1135,30 @@ func (w *watcher) alert(ctx context.Context, kind, ref, text string) {
 	if !w.notify || kind == "attempt.idle" {
 		return
 	}
-	if err := w.st.RecordAlert(ctx, kind, ref, text, w.appURL(ctx, ref)); err != nil {
-		w.say("alert feed: " + err.Error())
-	}
+	w.record(ctx, owedAlert{kind, ref, text})
 	w.send(ctx, kind, ref, text)
+}
+
+type owedAlert struct{ kind, ref, text string }
+
+func (w *watcher) record(ctx context.Context, add ...owedAlert) {
+	w.alerting.Lock()
+	defer w.alerting.Unlock()
+	w.owed = append(w.owed, add...)
+	for len(w.owed) > 0 {
+		a := w.owed[0]
+		if err := w.st.RecordAlert(ctx, a.kind, a.ref, a.text, w.appURL(ctx, a.ref)); err != nil {
+			w.sayOnce(&w.refused, "alert feed: "+err.Error())
+			return
+		}
+		w.owed, w.refused = w.owed[1:], said{}
+	}
+}
+
+func (w *watcher) feedFailed(err error) {
+	w.alerting.Lock()
+	defer w.alerting.Unlock()
+	w.sayOnce(&w.refused, "alert feed: "+err.Error())
 }
 
 func (w *watcher) send(ctx context.Context, kind, ref, text string) {

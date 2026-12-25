@@ -340,6 +340,7 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 		Iroh:       iroh,
 		HostName:   hostName(),
 		Version:    buildID(),
+		Now:        r.env.Now,
 		ClosePeer:  closePeer,
 		Lifetime:   ctx,
 		Skills:     skillsRead(r.env, home, r.generation, st),

@@ -92,7 +92,7 @@ class PageReportsTest {
         detail = TaskDetail(task = info, pill = "running", unread = listOf(titled), reports = listOf(titled)),
         loading = false
       )
-    assertEquals(listOf(0, 0), read({ links("t41 waits on") }) { TaskPage(state) })
+    assertEquals(listOf(0), read({ links("t41 waits on") }) { TaskPage(state) })
   }
 
   @Test

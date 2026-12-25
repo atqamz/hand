@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -36,11 +37,18 @@ func cmdProjectAdd(r *runner, args []string) error {
 	defer st.Close()
 	ctx := r.ctx()
 	settings := ""
-	switch now, err := gitcfg.Read(ctx, pos[1]); {
-	case err == nil:
+	if repo := filepath.Clean(pos[1]); filepath.IsAbs(repo) {
+		if err := gitcfg.Repository(ctx, repo); err != nil {
+			return err
+		}
+		now, err := gitcfg.Read(ctx, repo)
+		if err != nil {
+			return err
+		}
+		if err := gitcfg.Startable(ctx, repo); err != nil {
+			return err
+		}
 		settings = now.Digest()
-	case gitcfg.Initialised(pos[1]):
-		return err
 	}
 	p, err := st.AddProject(ctx, pos[0], pos[1], settings)
 	if err != nil {

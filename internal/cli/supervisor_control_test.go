@@ -233,7 +233,7 @@ func TestSupervisorForceRecordsWhatItTypedBeforeTheContextWasCancelled(t *testin
 	for name, queue := range map[string]func(*harness){
 		"queued message": func(h *harness) { h.ok("supervisor", "send", "--text", "1. MIT") },
 		"wake digest": func(h *harness) {
-			h.ok("project", "add", "hand", handRepo)
+			h.ok("project", "add", "hand", gitRepo(t))
 			h.ok("task", "add", "hand", "Fix login")
 			h.ok("decision", "ask", "t1", "Keep it?")
 			h.ok("decision", "answer", "d1", "yes")
@@ -271,7 +271,7 @@ func TestSupervisorForceRecordsWhatItTypedBeforeTheContextWasCancelled(t *testin
 func TestSupervisorForceTypesTheWakesWhenNoMessageWaits(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
 	startClaudeSupervisor(h)
-	h.ok("project", "add", "hand", handRepo)
+	h.ok("project", "add", "hand", gitRepo(t))
 	h.ok("task", "add", "hand", "Fix login")
 	h.ok("decision", "ask", "t1", "Keep it?")
 	h.ok("decision", "answer", "d1", "yes")
@@ -463,7 +463,7 @@ func TestSupervisorForceDeliversNormallyWhenNotBlocked(t *testing.T) {
 func TestSupervisorForceReportsAWakeDigestConflict(t *testing.T) {
 	h, rt := newSupervisorFixture(t)
 	startClaudeSupervisor(h)
-	h.ok("project", "add", "hand", handRepo)
+	h.ok("project", "add", "hand", gitRepo(t))
 	h.ok("task", "add", "hand", "Fix login")
 	h.ok("decision", "ask", "t1", "Keep it?")
 	h.ok("decision", "answer", "d1", "yes")
@@ -483,7 +483,7 @@ func TestSupervisorForceReportsAWakeThatLuvusRefused(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			h, rt := newSupervisorFixture(t)
 			startClaudeSupervisor(h)
-			h.ok("project", "add", "hand", handRepo)
+			h.ok("project", "add", "hand", gitRepo(t))
 			h.ok("task", "add", "hand", "Fix login")
 			h.ok("decision", "ask", "t1", "Keep it?")
 			h.ok("decision", "answer", "d1", "yes")

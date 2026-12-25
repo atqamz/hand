@@ -563,16 +563,6 @@ func TestARefusalIsAChangedErrorThatIsInvalid(t *testing.T) {
 	}
 }
 
-func TestInitialisedSeesAWorkingTreeAndABareRepository(t *testing.T) {
-	work, bare := newRepo(t), filepath.Join(t.TempDir(), "bare.git")
-	gitc(t, work, "clone", "-q", "--bare", work, bare)
-	for dir, want := range map[string]bool{work: true, bare: true, t.TempDir(): false, filepath.Join(t.TempDir(), "gone"): false} {
-		if got := Initialised(dir); got != want {
-			t.Errorf("Initialised(%s) = %v", dir, got)
-		}
-	}
-}
-
 func TestACheckWithNothingRecordedOrNoRepositoryFails(t *testing.T) {
 	ctx := context.Background()
 	if err := (Repo{Project: "app", Dir: newRepo(t)}).Check(ctx); !errors.Is(err, state.ErrInvalid) {

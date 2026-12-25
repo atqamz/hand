@@ -262,6 +262,8 @@ func TestInitRebasesAnAbsoluteProjectPathFromTheOldHome(t *testing.T) {
 	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	gitIn(t, repo, "init", "-q")
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "root")
 	h.ok("project", "add", "app", repo)
 	db, err := sql.Open("sqlite", filepath.Join(h.home, "hand.db"))
 	if err != nil {
