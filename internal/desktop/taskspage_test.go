@@ -192,6 +192,9 @@ func TestScenesTheTasksSearchWithEveryFilter(t *testing.T) {
 			tt := sized(t, app, windowWidth, windowHeight, dark)
 			mustText(t, tt, `Search “login”`, "Status", "Active", "Project web", "Since 2026-10-01",
 				"Until 2026-10-31", "Clear", "1 task", "project web", "Fri 30 Oct UTC")
+			if n := count(tt, "Active"); n != 2 {
+				t.Errorf("Status select shows Active %d times, want the trigger label and its text", n)
+			}
 			shotSized(t, tt, name, windowWidth, windowHeight)
 		})
 	}
@@ -391,11 +394,23 @@ func TestTheTasksPageStartsWithOpenAndOffersThreeChoices(t *testing.T) {
 	}
 	mustText(t, tt, "Status", "Open")
 	mustNotText(t, tt, "Default")
+	mustNotText(t, tt, "Status Open")
 	click(t, tt, "Open")
 	tt.Frame()
 	mustText(t, tt, "Open", "Done", "All")
 	for _, word := range []string{"Default", "Active", "Inbox", "Abandoned"} {
 		mustNotText(t, tt, word)
+	}
+}
+
+func TestTheStatusSelectShowsAnAppliedStatusOutsideTheChoices(t *testing.T) {
+	app, tt := searchApp(t, searchFixture(t))
+	app.SearchStatus = "active"
+	app.SearchNow()
+	tt.Frame()
+	mustText(t, tt, "Status Active")
+	if n := count(tt, "Active"); n != 2 {
+		t.Fatalf("Status select shows Active %d times, want the trigger label and its text", n)
 	}
 }
 
@@ -985,6 +1000,9 @@ func TestScenesTheTasksSearchStaleWithChips(t *testing.T) {
 			clock.Advance(desktop.FocusedRefresh)
 			tt := sized(t, app, windowWidth, windowHeight, dark)
 			mustText(t, tt, "Stale · retrying", "Status Active", "Clear", "1 task", "Docs")
+			if n := count(tt, "Active"); n != 2 {
+				t.Errorf("Status select shows Active %d times, want the trigger label and its text", n)
+			}
 			shotSized(t, tt, name, windowWidth, windowHeight)
 		})
 	}

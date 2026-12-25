@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -312,7 +313,11 @@ func (a *App) taskFilters(c *ui.Context, k kit.Colors, p palette) {
 		})
 		fields := func() {
 			ui.Column(c).Grow(1).MinWidth(140).Children(func() {
-				kit.SelectLabel(c, k, "Status", &a.SearchStatus, statusOptions())
+				opts := statusOptions()
+				if a.SearchStatus != "" && !slices.ContainsFunc(opts, func(o kit.Option) bool { return o.Value == a.SearchStatus }) {
+					opts = append(opts, kit.Option{Value: a.SearchStatus, Label: taskStatusLabel(a.SearchStatus)})
+				}
+				kit.SelectLabel(c, k, "Status", &a.SearchStatus, opts)
 			})
 			if len(a.Projects.Projects) > 1 {
 				ui.Column(c).Grow(1).MinWidth(140).Children(func() {
