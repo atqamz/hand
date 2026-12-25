@@ -64,18 +64,23 @@ private fun title(need: Need): String {
   return if (title.startsWith("$word ", ignoreCase = true)) title else "$word · $title"
 }
 
-private fun supervisorLabel(supervisor: Supervisor?) =
+internal fun supervisorLabel(supervisor: Supervisor?) =
   supervisor?.let { s ->
-    listOfNotNull(s.harness, s.model, s.effort).joinToString(" ").takeIf(String::isNotEmpty)
+    listOfNotNull(accountLabel(s.harness, s.account), s.model, s.effort).joinToString(" ").takeIf(String::isNotEmpty)
   }
 
-private fun meta(entry: Entry, supervisor: Supervisor?, sent: String?): String {
+internal fun meta(entry: Entry, supervisor: Supervisor?, sent: String?): String {
   if (sent != null) return sent
   val need = entry.need
   return when (need.kind) {
     "blocked" -> listOfNotNull(need.ref, supervisorLabel(supervisor)).joinToString(" · ")
     else ->
-      listOfNotNull(need.ref, need.task, need.attemptMeta?.harness, need.createdAt?.let(::localTime))
+      listOfNotNull(
+          need.ref,
+          need.task,
+          need.attemptMeta?.let { accountLabel(it.harness, it.account) },
+          need.createdAt?.let(::localTime)
+        )
         .joinToString(" · ")
   }
 }

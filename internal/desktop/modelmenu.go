@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -10,9 +11,9 @@ import (
 )
 
 type pick struct {
-	model, other, effort, harness string
-	fold                          int
-	scroll                        ui.ScrollState
+	model, other, effort, harness, account string
+	fold                                   int
+	scroll                                 ui.ScrollState
 }
 
 const (
@@ -92,7 +93,7 @@ func (a *App) loadModels() {
 	}()
 }
 
-func (a *App) startSupervisor(harness, model, effort string) {
+func (a *App) startSupervisor(harness, model, effort, account string) {
 	sup := a.Status.Supervisor
 	if a.locked() || a.Model == nil || a.Fleet.ID == "" || sup != nil && sup.Live {
 		return
@@ -100,7 +101,7 @@ func (a *App) startSupervisor(harness, model, effort string) {
 	read, fleet := a.Model, a.Fleet.ID
 	a.modelOpen = false
 	a.runControl("start", func(ctx context.Context) (Control, error) {
-		return read.StartWith(ctx, fleet, harness, model, effort)
+		return read.StartWith(ctx, fleet, harness, model, effort, account)
 	})
 }
 
@@ -181,7 +182,7 @@ func (a *App) pickFor(h Harness) *pick {
 	}
 	p, ok := a.picks[h.Name]
 	if !ok {
-		p = &pick{effort: h.Effort}
+		p = &pick{effort: h.Effort, account: firstAccount(h)}
 		if _, found := modelNamed(h, h.Model); found {
 			p.model = h.Model
 		} else if needsModel(h) {
@@ -190,6 +191,32 @@ func (a *App) pickFor(h Harness) *pick {
 		a.picks[h.Name] = p
 	}
 	return p
+}
+
+func firstAccount(h Harness) string {
+	if len(h.Accounts) == 0 {
+		return ""
+	}
+	return h.Accounts[0]
+}
+
+func accountOptions(h Harness) []kit.Option {
+	options := make([]kit.Option, 0, len(h.Accounts))
+	for _, name := range h.Accounts {
+		options = append(options, kit.Option{Value: name, Label: name})
+	}
+	return options
+}
+
+func (a *App) pickAccount(h Harness, p *pick) string {
+	if len(h.Accounts) == 0 {
+		p.account = ""
+		return ""
+	}
+	if !slices.Contains(h.Accounts, p.account) {
+		p.account = h.Accounts[0]
+	}
+	return p.account
 }
 
 func modelNamed(h Harness, name string) (ModelOption, bool) {
@@ -351,7 +378,11 @@ func (a *App) menuNow(c *ui.Context, k kit.Colors, p palette) {
 			ui.Text(c, value).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Grow(1)
 		})
 	}
-	dl("Harness", a.Models.Current)
+	harnessName := a.Models.Current
+	if sup := a.Status.Supervisor; sup != nil && sup.Harness == a.Models.Current {
+		harnessName = accountLabel(sup.Harness, sup.Account)
+	}
+	dl("Harness", harnessName)
 	if a.Models.Model != "" {
 		dl("Model", a.Models.Model)
 	}
@@ -571,7 +602,7 @@ func (a *App) startRow(c *ui.Context, k kit.Colors, p palette, h Harness, width 
 	start := func(w float32) {
 		if kit.Button(c, k, "start:"+harness.Name, "Start "+harness.Name, w, a.locked() || harness.Missing != "" || needsModel(harness) && !hasModel(pk)) {
 			model, effort := a.chosenBare(harness, pk, true)
-			a.startSupervisor(harness.Name, model, effort)
+			a.startSupervisor(harness.Name, model, effort, a.pickAccount(harness, pk))
 		}
 	}
 	ui.Column(c).Gap(kit.Space4).Children(func() {
@@ -601,12 +632,25 @@ func (a *App) startRow(c *ui.Context, k kit.Colors, p palette, h Harness, width 
 			a.stripFields(c, k, harness, pk, width >= 520)
 			start(120)
 		})
+		a.accountField(c, k, harness, pk)
 		if unverified(harness, pk) {
 			ui.Text(c, "efforts unverified").FontSize(kit.Meta.Size).Bold().TextColor(p.wait)
 		}
 		if harness.Note != "" {
 			ui.Text(c, harness.Note).FontSize(kit.Meta.Size).TextColor(p.wait)
 		}
+	})
+}
+
+func (a *App) accountField(c *ui.Context, k kit.Colors, h Harness, pk *pick) {
+	if len(h.Accounts) == 0 {
+		return
+	}
+	a.pickAccount(h, pk)
+	ui.Row(c).FillWidth().Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			kit.SelectLabel(c, k, "Account", &pk.account, accountOptions(h))
+		})
 	})
 }
 

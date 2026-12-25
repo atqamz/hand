@@ -241,6 +241,7 @@ type APINeed struct {
 type APINeedAttempt struct {
 	Ref     string `json:"ref"`
 	Harness string `json:"harness"`
+	Account string `json:"account,omitempty"`
 	Model   string `json:"model,omitempty"`
 	Status  string `json:"status"`
 	EndedAt string `json:"ended_at,omitempty"`
@@ -635,13 +636,14 @@ type APIModelGroup struct {
 }
 
 type APIHarness struct {
-	Name    string          `json:"name"`
-	Groups  []APIModelGroup `json:"groups"`
-	Efforts []string        `json:"efforts,omitempty"`
-	Note    string          `json:"note,omitempty"`
-	Missing string          `json:"missing,omitempty"`
-	Model   string          `json:"model,omitempty"`
-	Effort  string          `json:"effort,omitempty"`
+	Name     string          `json:"name"`
+	Groups   []APIModelGroup `json:"groups"`
+	Efforts  []string        `json:"efforts,omitempty"`
+	Note     string          `json:"note,omitempty"`
+	Missing  string          `json:"missing,omitempty"`
+	Model    string          `json:"model,omitempty"`
+	Effort   string          `json:"effort,omitempty"`
+	Accounts []string        `json:"accounts,omitempty"`
 }
 
 type APIModels struct {
@@ -1225,7 +1227,7 @@ func (b *Board) apiStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in apiStartBody
-	if !b.apiObject(w, r, &in, "send one JSON object with harness, model, effort and account") {
+	if !b.apiObjectStrict(w, r, &in, "send one JSON object with harness, model, effort and account", true) {
 		return
 	}
 	h, m, e := strings.TrimSpace(in.Harness), strings.TrimSpace(in.Model), strings.TrimSpace(in.Effort)
@@ -2269,6 +2271,47 @@ func (b *Board) apiLimits(ctx context.Context) ([]APILimit, error) {
 	return out, nil
 }
 
+func (b *Board) accountOffers(ctx context.Context) (map[string][]string, error) {
+	getenv := b.o.Harness.Getenv
+	if getenv == nil {
+		return nil, nil
+	}
+	accounts, err := harness.LoadAccounts(getenv)
+	if err != nil || len(accounts) == 0 {
+		return nil, nil
+	}
+	defaults, err := b.st.AccountDefaults(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byHarness := map[string][]string{}
+	for _, a := range accounts {
+		byHarness[a.Harness] = append(byHarness[a.Harness], a.Name)
+	}
+	out := make(map[string][]string, len(byHarness))
+	for name, listed := range byHarness {
+		if len(listed) == 0 {
+			continue
+		}
+		slices.Sort(listed)
+		choice := defaults.Named("", name)
+		if !slices.Contains(listed, choice) {
+			choice = state.DefaultAccount
+		}
+		offered := []string{choice}
+		if choice != state.DefaultAccount {
+			offered = append(offered, state.DefaultAccount)
+		}
+		for _, n := range listed {
+			if n != choice {
+				offered = append(offered, n)
+			}
+		}
+		out[name] = offered
+	}
+	return out, nil
+}
+
 func (b *Board) apiModelsData(ctx context.Context) (APIModels, error) {
 	sv, err := b.buildSupervisor(ctx, url.Values{"pick": {"1"}})
 	if err != nil {
@@ -2286,15 +2329,20 @@ func (b *Board) apiModelsData(ctx context.Context) (APIModels, error) {
 		out.Current, out.Model, out.Effort = sv.Sup.Harness, sv.Sup.Model, sv.Sup.Effort
 		out.Switching = sv.Sup.SwitchText()
 	}
+	offers, err := b.accountOffers(ctx)
+	if err != nil {
+		return APIModels{}, err
+	}
 	for _, c := range sv.StartHarnesses {
 		h := APIHarness{
-			Name:    c.Name,
-			Groups:  make([]APIModelGroup, 0, len(c.Groups)),
-			Efforts: c.Efforts,
-			Note:    Scrub(c.Note),
-			Missing: Scrub(c.Missing),
-			Model:   c.Model,
-			Effort:  c.Effort,
+			Name:     c.Name,
+			Groups:   make([]APIModelGroup, 0, len(c.Groups)),
+			Efforts:  c.Efforts,
+			Note:     Scrub(c.Note),
+			Missing:  Scrub(c.Missing),
+			Model:    c.Model,
+			Effort:   c.Effort,
+			Accounts: offers[c.Name],
 		}
 		for _, g := range c.Groups {
 			group := APIModelGroup{Label: g.Label, Models: make([]APIModel, 0, len(g.Models))}
@@ -2706,6 +2754,7 @@ func apiNeed(w waiting) APINeed {
 		out.AttemptMeta = &APINeedAttempt{
 			Ref:     state.AttemptRef(w.Attempt.ID),
 			Harness: w.Attempt.Harness,
+			Account: namedAccount(w.Attempt.Account),
 			Model:   w.Attempt.Model,
 			Status:  w.Attempt.Status,
 			EndedAt: w.Attempt.EndedAt,

@@ -14,7 +14,12 @@ import kotlinx.serialization.json.put
 
 @Serializable data class ModelGroup(val models: List<ModelItem> = emptyList())
 
-@Serializable data class HarnessModels(val name: String, val groups: List<ModelGroup> = emptyList())
+@Serializable
+data class HarnessModels(
+  val name: String,
+  val accounts: List<String> = emptyList(),
+  val groups: List<ModelGroup> = emptyList()
+)
 
 @Serializable
 data class ModelsData(
@@ -30,6 +35,7 @@ data class ModelChoice(val name: String, val text: String, val current: Boolean)
 data class ModelsState(
   val supported: Boolean? = null,
   val choices: List<ModelChoice> = emptyList(),
+  val accounts: List<String> = emptyList(),
   val switchable: Boolean = false,
   val pending: String? = null,
   val switching: String? = null,
@@ -56,6 +62,9 @@ fun modelChoices(data: ModelsData): List<ModelChoice> =
     ?.flatMap { it.models }
     ?.map { ModelChoice(it.name, it.text.ifEmpty { it.name }, it.name == data.model) }
     .orEmpty()
+
+fun offeredStartAccount(state: ModelsState, chosen: String?): String? =
+  chosen?.takeIf { it in state.accounts }
 
 fun switchBody(ref: String, model: String): String =
   buildJsonObject {
@@ -88,6 +97,7 @@ class ModelsModel(fleet: String, transport: Transport) : ViewModel() {
           supported = true,
           error = null,
           choices = modelChoices(data),
+          accounts = data.harnesses.firstOrNull { it.name == data.current }?.accounts.orEmpty(),
           switchable = data.switchable,
           pending = data.switching?.takeIf(String::isNotEmpty)
         )

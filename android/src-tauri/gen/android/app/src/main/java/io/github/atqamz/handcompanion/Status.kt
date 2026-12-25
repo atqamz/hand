@@ -35,10 +35,11 @@ data class Supervisor(
   val held: Boolean = false,
   val switching: String? = null,
   val reason: String? = null,
-  @SerialName("resume_hold") val resumeHold: String? = null
+  @SerialName("resume_hold") val resumeHold: String? = null,
+  val account: String = ""
 )
 
-@Serializable data class NeedAttempt(val harness: String? = null)
+@Serializable data class NeedAttempt(val harness: String? = null, val account: String = "")
 
 @Serializable
 data class Need(
@@ -120,5 +121,12 @@ data class Limit(
   val provider: String,
   val since: String,
   val until: String? = null,
-  val stopped: List<String> = emptyList()
+  val stopped: List<String> = emptyList(),
+  val account: String = ""
 )
+
+fun accountLabel(harness: String?, account: String?): String {
+  val name = harness.orEmpty()
+  if (name.isEmpty() || account.isNullOrEmpty() || account == "default") return name
+  return "$name ($account)"
+}

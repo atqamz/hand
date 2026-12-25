@@ -49,8 +49,15 @@ fun supervisorWords(supervisor: Supervisor?): String =
     supervisor == null -> "No supervisor"
     supervisor.live && supervisor.status != "running" -> "starting…"
     supervisor.status == "running" -> {
-      val model = supervisor.model?.takeIf(String::isNotEmpty) ?: supervisor.harness
-      listOfNotNull(model, supervisor.effort?.takeIf(String::isNotEmpty)).joinToString(" · ")
+      val harness = accountLabel(supervisor.harness, supervisor.account)
+      val model = supervisor.model?.takeIf(String::isNotEmpty)
+      val shown =
+        if (model != null && supervisor.account.isNotEmpty() && supervisor.account != "default") {
+          "$harness · $model"
+        } else {
+          model ?: harness
+        }
+      listOfNotNull(shown, supervisor.effort?.takeIf(String::isNotEmpty)).joinToString(" · ")
     }
     !supervisor.resumeHold.isNullOrEmpty() -> "${supervisor.ref} held"
     else -> "${supervisor.ref} ${supervisor.status}"
@@ -116,12 +123,13 @@ fun controlPath(control: HeadControl): String =
     HeadControl.Start -> "supervisor/start"
   }
 
-fun controlBody(control: HeadControl, ref: String): String? =
+fun controlBody(control: HeadControl, ref: String, account: String? = null): String? =
   when (control) {
     HeadControl.Interrupt,
     HeadControl.Stop -> buildJsonObject { put("ref", ref) }.toString()
-    HeadControl.Resume,
-    HeadControl.Start -> null
+    HeadControl.Resume -> null
+    HeadControl.Start ->
+      account?.takeIf(String::isNotEmpty)?.let { buildJsonObject { put("account", it) }.toString() }
   }
 
 fun headNoteMillis(

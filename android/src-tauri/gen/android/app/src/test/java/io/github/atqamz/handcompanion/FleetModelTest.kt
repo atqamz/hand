@@ -138,7 +138,8 @@ private class Board(
   var forceAnswer: () -> Raw = { statusAnswer() },
   var controlAnswer: (String) -> Raw = { statusAnswer() },
   var tasksAnswer: (Boolean) -> Raw = { all -> tasksData(all = all) },
-  private val gate: CompletableDeferred<Unit>? = null
+  private val gate: CompletableDeferred<Unit>? = null,
+  private val rejectAccount: Boolean = false
 ) : Transport {
   val calls = mutableListOf<String>()
   val posts = mutableListOf<Pair<String, String?>>()
@@ -154,6 +155,8 @@ private class Board(
         Raw(200, """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"data":{"csrf":"tok"}}""")
       path == "/api/v1/supervisor/keys" -> keysAnswer()
       path == "/api/v1/supervisor/force" -> forceAnswer()
+      path == "/api/v1/supervisor/start" && rejectAccount && body?.contains("\"account\"") == true ->
+        refused(400, "bad_request", "unknown field")
       path.startsWith("/api/v1/supervisor/") -> {
         gate?.let { runBlocking { it.await() } }
         controlAnswer(path.substringAfterLast('/'))
@@ -1443,6 +1446,36 @@ class FleetModelTest {
   }
 
   @Test
+  fun needsNameTheAccountOfTheirSupervisorOrWorker() {
+    val sup = supervisor().replace(""""harness":"claude"""", """"harness":"claude","account":"work"""")
+    val parsed = boardJson.decodeFromString(Supervisor.serializer(), sup)
+    assertEquals("claude (work) sonnet low", supervisorLabel(parsed))
+    val entry = Entry(parsed(workerNeed().replace(""""attempt_meta":{"harness":"codex"}""", """"attempt_meta":{"harness":"codex","account":"personal"}""")), Opens.Row)
+    assertEquals("a1 · t9 · codex (personal)", meta(entry, parsed, null))
+  }
+
+  @Test
+  fun aStartSendsTheChosenAccountOnlyWhenTheBoardOffersOne() = runBlocking {
+    val old = Board({ runStatus() }, controlAnswer = { answered(runStatus()) }, rejectAccount = true)
+    val model = model(old)
+    model.refresh()
+    model.controlNow(HeadControl.Start)
+    assertEquals(listOf("/api/v1/supervisor/start" to ""), old.posts)
+    assertNull(model.now().headNote)
+    model.controlNow(HeadControl.Start, account = offeredStartAccount(ModelsState(accounts = emptyList()), "work"))
+    assertEquals("", old.posts.last().second)
+    assertNull(model.now().headNote)
+    model.controlNow(HeadControl.Start, account = "work")
+    assertEquals("unknown field", model.now().headNote?.text)
+    val current = Board({ runStatus() }, controlAnswer = { answered(runStatus()) })
+    val fresh = model(current)
+    fresh.refresh()
+    fresh.controlNow(HeadControl.Start, account = "work")
+    assertEquals("""{"account":"work"}""", current.posts.last().second)
+    assertNull(fresh.now().headNote)
+  }
+
+  @Test
   fun theFirstStopPressOnlyArmsAndTheSecondSendsOnce() {
     val board = Board({ runStatus() }, controlAnswer = { answered(runStatus()) })
     val model = model(board)
@@ -1988,6 +2021,10 @@ class FleetModelTest {
     assertEquals(
       "claude is at its usage limit, resets at ${localTime(until)} · a3 a5 s1",
       limitLine(known)
+    )
+    assertEquals(
+      "claude (work) is at its usage limit, resets at ${localTime(until)} · a3 a5 s1",
+      limitLine(known.copy(account = "work"))
     )
     assertEquals(
       "copilot is at its usage limit, reset unknown",

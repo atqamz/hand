@@ -8,6 +8,10 @@ The board has no web pages, so no browser, tunnel or proxy makes it usable from 
 
 **A Companion you paired through Tailscale.** Hand no longer runs `tailscale`, looks for `tailscale serve` or trusts the `Tailscale-User-Login` header, so such a Companion cannot sign in again. Its row stays on the Companion page until its 90 days end. Revoke it there, then pair the app.
 
+## Accounts and limits
+
+The app reads each harness's offered account names from `GET /api/v1/models` (names only, never folders) and shows them beside the harness as `claude (work)`, with nothing extra for `default`, in Needs, task attempt rows, the attempt page and the supervisor title. A usage limit names its account in its line (`claude (work) is at its usage limit`); a limit on `default` keeps the old wording. Starting a supervisor with a named account opens an **Account** choice, shown only when the Board offers accounts for the current harness; its first entry is the fleet's choice, and the app posts `account` only when the Board offered accounts, so a Board that does not know the field never receives it and refuses an unknown field in a start. The rest of the app follows [`accounts.md`](accounts.md).
+
 ## Install and update the app
 
 Open the [release page](https://github.com/atqamz/hand/releases) on the phone, take a release named `android-vMAJOR.MINOR.PATCH` and download its `hand-android-MAJOR.MINOR.PATCH.apk`. Android asks once to allow installs from the browser. Every release is signed by the same key, so a later release installs over the earlier one and keeps the pairing; an app installed from a debug build must be uninstalled first, and pairs again (`android/README.md`). Releases named `vMAJOR.MINOR.PATCH` and `edge` are Hand's own and carry no APK.

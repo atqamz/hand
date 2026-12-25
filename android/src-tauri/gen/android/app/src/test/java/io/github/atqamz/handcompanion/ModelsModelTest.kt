@@ -230,4 +230,27 @@ class ModelsModelTest {
     model.load()
     assertNull(model.state.value.error)
   }
+
+  @Test
+  fun theOfferedAccountsAreTheRunningHarnessesInTheBoardsOrder() = runBlocking {
+    val raw =
+      Raw(
+        200,
+        """{"version":1,"fleet":{"id":"$FLEET","name":"atlas"},"data":{"harnesses":[""" +
+          """{"name":"claude","accounts":["work","default","personal"],"groups":[{"label":"built-in","models":[{"name":"opus","text":"opus"}]}]},""" +
+          """{"name":"codex","accounts":["work"],"groups":[{"label":"built-in","models":[{"name":"gpt-6","text":"gpt-6"}]}]}],""" +
+          """"current":"claude","model":"opus","switchable":true}}"""
+      )
+    val model = ModelsModel(FLEET, ModelsBoard(models = { raw }))
+    model.load()
+    val state = model.state.value
+    assertEquals(listOf("work", "default", "personal"), state.accounts)
+    assertEquals("work", offeredStartAccount(state, "work"))
+    assertEquals("personal", offeredStartAccount(state, "personal"))
+    assertNull(offeredStartAccount(state, "other"))
+    val old = ModelsModel(FLEET, ModelsBoard())
+    old.load()
+    assertTrue(old.state.value.accounts.isEmpty())
+    assertNull(offeredStartAccount(old.state.value, "work"))
+  }
 }

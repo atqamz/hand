@@ -124,6 +124,7 @@ type fixture struct {
 	startHarness   string
 	startModel     string
 	startEffort    string
+	startAccount   string
 	switchReq      desktop.Switch
 	refreshWith    string
 	refreshErr     error
@@ -596,10 +597,10 @@ func (f *fixture) Models(ctx context.Context, id string) (desktop.Models, error)
 	return read, nil
 }
 
-func (f *fixture) StartWith(ctx context.Context, id, harness, model, effort string) (desktop.Control, error) {
+func (f *fixture) StartWith(ctx context.Context, id, harness, model, effort, account string) (desktop.Control, error) {
 	f.note("start:" + harness)
 	f.mu.Lock()
-	f.startHarness, f.startModel, f.startEffort = harness, model, effort
+	f.startHarness, f.startModel, f.startEffort, f.startAccount = harness, model, effort, account
 	override := f.receipt
 	f.mu.Unlock()
 	receipt := override

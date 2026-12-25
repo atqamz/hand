@@ -1022,7 +1022,7 @@ func TestHTTPClientStartsWithAChoiceSwitchesAndRefreshes(t *testing.T) {
 	c.HTTP = &http.Client{Timeout: 10 * time.Second, Transport: waits}
 	ctx := context.Background()
 
-	start, err := c.StartWith(ctx, fleetID, "claude", "opus", "high")
+	start, err := c.StartWith(ctx, fleetID, "claude", "opus", "high", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1032,8 +1032,17 @@ func TestHTTPClientStartsWithAChoiceSwitchesAndRefreshes(t *testing.T) {
 	m.mu.Lock()
 	body := m.body
 	m.mu.Unlock()
-	if !strings.Contains(body, `"harness":"claude"`) || !strings.Contains(body, `"model":"opus"`) || !strings.Contains(body, `"effort":"high"`) {
+	if !strings.Contains(body, `"harness":"claude"`) || !strings.Contains(body, `"model":"opus"`) || !strings.Contains(body, `"effort":"high"`) || strings.Contains(body, `"account"`) {
 		t.Fatalf("start body = %q", body)
+	}
+	if _, err := c.StartWith(ctx, fleetID, "claude", "opus", "high", "work"); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	body = m.body
+	m.mu.Unlock()
+	if !strings.Contains(body, `"account":"work"`) {
+		t.Fatalf("start with an account sent %q", body)
 	}
 
 	sw, err := c.Switch(ctx, fleetID, desktop.Switch{Ref: "s1", Model: "opus", Effort: "high"})

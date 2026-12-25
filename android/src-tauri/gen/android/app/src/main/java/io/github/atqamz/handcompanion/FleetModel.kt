@@ -317,7 +317,7 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
 
 fun limitLine(limit: Limit): String {
   val reset = limit.until?.let(::localTime)?.let { "resets at $it" } ?: "reset unknown"
-  return listOf("${limit.harness} is at its usage limit, $reset", limit.stopped.joinToString(" "))
+  return listOf("${accountLabel(limit.harness, limit.account)} is at its usage limit, $reset", limit.stopped.joinToString(" "))
     .filter(String::isNotEmpty)
     .joinToString(" · ")
 }
@@ -905,8 +905,8 @@ class FleetModel(
     viewModelScope.launch { controlAndExpire(HeadControl.Resume) }
   }
 
-  fun start() {
-    viewModelScope.launch { controlAndExpire(HeadControl.Start) }
+  fun start(account: String? = null) {
+    viewModelScope.launch { controlAndExpire(HeadControl.Start, account) }
   }
 
   fun stop() {
@@ -926,13 +926,13 @@ class FleetModel(
     }
   }
 
-  suspend fun controlAndExpire(action: HeadControl): HeadNote? {
-    val note = controlNow(action) ?: return null
+  suspend fun controlAndExpire(action: HeadControl, account: String? = null): HeadNote? {
+    val note = controlNow(action, account = account) ?: return null
     expireHead(note)
     return note
   }
 
-  suspend fun controlNow(action: HeadControl, now: Long = nowMillis()): HeadNote? {
+  suspend fun controlNow(action: HeadControl, now: Long = nowMillis(), account: String? = null): HeadNote? {
     val held = mutableState.value
     if (held.controlBusy != null) return null
     val supervisor = held.supervisor
@@ -947,7 +947,7 @@ class FleetModel(
     mutableState.update { it.copy(controlBusy = action, stopArmedUntil = null, headNote = null) }
     val note =
       try {
-        val body = controlBody(action, supervisor?.ref.orEmpty())
+        val body = controlBody(action, supervisor?.ref.orEmpty(), account)
         when (val sent = client.write(controlPath(action), body, Status.serializer())) {
           is Write.Updated -> {
             apply(sent.envelope)

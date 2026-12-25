@@ -119,6 +119,15 @@ func TestTheTaskMetaLineCarriesTheAttemptRefs(t *testing.T) {
 	mustNotText(t, tt, "a1 claude sonnet · running")
 }
 
+func TestTheTaskMetaLineCarriesTheAttemptAccount(t *testing.T) {
+	f := taskFixture(t)
+	rows := f.tasks[fleetID].Groups[0].Tasks
+	rows[0].Attempt.Account = "work"
+	f.tasks[fleetID].Groups[0].Tasks = rows
+	tt := sized(t, newApp(t, f), 1440, 900, false)
+	mustText(t, tt, "a1 claude (work) sonnet · working")
+}
+
 func TestTheTaskSublineCarriesTheWaitsAndNestingMarks(t *testing.T) {
 	tt := sized(t, newApp(t, taskFixture(t)), 1440, 900, false)
 	mustText(t, tt, "Waits until Nov 20: the API freeze", "1 sub-task", "under t1")
