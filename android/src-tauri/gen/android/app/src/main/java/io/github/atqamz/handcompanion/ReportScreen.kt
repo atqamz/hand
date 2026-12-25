@@ -185,7 +185,8 @@ fun ReportScreen(
   onBack: () -> Unit,
   onRetry: () -> Unit,
   onMarkRead: () -> Unit,
-  onTarget: (ThreadTarget) -> Unit
+  onTarget: (ThreadTarget) -> Unit,
+  bar: @Composable () -> Unit = {}
 ) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -218,5 +219,6 @@ fun ReportScreen(
           }
       }
     }
+    bar()
   }
 }

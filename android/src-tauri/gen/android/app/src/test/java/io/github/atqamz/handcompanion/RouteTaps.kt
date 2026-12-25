@@ -67,6 +67,9 @@ internal class Taps(private val view: View) {
   private fun rect(node: SemanticsNode) =
     Rect(node.positionInRoot, Size(node.size.width.toFloat(), node.size.height.toFloat()))
 
+  fun pressable(): List<Rect> =
+    nodes().filter { SemanticsActions.OnClick in it.config }.map { it.boundsInRoot }.filter { !it.isEmpty }
+
   fun undersized(minDp: Float = 48f): List<String> {
     val density = view.resources.displayMetrics.density
     return nodes()

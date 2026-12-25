@@ -130,6 +130,18 @@ class HandActivityWiringTest {
     assertTrue(activity.contains("onSkills = { skills = open }"))
   }
 
+  @Test
+  fun aReportOrAttemptOpenedFromTheBarWaitsBeforeMarkReadAndKeptActions() {
+    val attempt = squashed(body(activity, "private fun Attempt("))
+    assertTrue(attempt.contains("{report->owner.landed{model.markRead(report)}}"))
+    assertTrue(attempt.contains("{owner.landed{model.armDiscard()}}"))
+    assertTrue(attempt.contains("{owner.landed{model.keepChanges()}}"))
+    assertTrue(attempt.contains("{discard->owner.landed{model.clean(discard)}}"))
+    assertTrue(attempt.contains("{line->owner.landed{chat.edit(withLine(chat.state.value.draft,line))"))
+    val report = squashed(body(activity, "private fun Report("))
+    assertTrue(report.contains("{owner.landed{model.markRead()}}"))
+  }
+
   private fun squashed(text: String) = text.replace(Regex("\\s+"), "")
 
   @Test

@@ -174,6 +174,8 @@ fun FleetScreen(
   onCloseWarning: (String) -> Unit = {},
   act: (() -> Unit) -> Unit = { it() },
   onSupervisor: (Drawn, () -> Unit) -> Unit = { _, action -> action() },
+  onNext: (Entry) -> Unit = {},
+  elapsed: () -> Long = { System.nanoTime() / 1_000_000 },
   chat: @Composable () -> Unit,
   choice: @Composable (String) -> Unit
 ) {
@@ -223,6 +225,9 @@ fun FleetScreen(
     val density = LocalDensity.current
     val keyboard =
       keyboardShown(WindowInsets.ime.getBottom(density), WindowInsets.navigationBars.getBottom(density))
+    if (body(state) == Body.Needs) {
+      (state.openKey() ?: state.finished)?.let { NextBar(it, state.needsOffer(), onNext, elapsed) }
+    }
     if (tabsVisible(state.tab, keyboard)) Tabs(state, onTab)
   }
 }

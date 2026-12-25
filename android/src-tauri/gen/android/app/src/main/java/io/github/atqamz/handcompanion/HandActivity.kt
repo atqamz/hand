@@ -276,14 +276,17 @@ class HandActivity : ComponentActivity() {
     fleet: String,
     ref: String,
     onTarget: (ThreadTarget) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    bar: @Composable (String, Boolean, Boolean) -> Unit
   ) {
     val model = remember(fleet, ref) { choiceModel(fleet, ref) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.reload() }
     val pictures =
       PictureAttach(rememberAttachActions(false, model::attach, model::attachProblem), model::detach)
-    DecisionScreen(ref, state, onBack, model::pick, model::edit, model::send, model::reload, fleet, onTarget, pictures)
+    DecisionScreen(ref, state, onBack, model::pick, model::edit, model::send, model::reload, fleet, onTarget, pictures) {
+      bar(ref, state.detail?.decision?.status == "open", state.answered)
+    }
   }
 
   private fun taskModel(fleet: String, ref: String): TaskModel =
@@ -533,6 +536,7 @@ class HandActivity : ComponentActivity() {
     onTarget: (ThreadTarget) -> Unit,
     onAsk: () -> Unit
   ) {
+    val owner = remember(fleet) { fleetModel(fleet) }
     val model = remember(fleet, ref) { attemptModel(fleet, ref) }
     val chat = remember(fleet) { chatModel(fleet) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -546,15 +550,17 @@ class HandActivity : ComponentActivity() {
       model::toggleBrief,
       onBack,
       model::retry,
-      model::markRead,
+      { report -> owner.landed { model.markRead(report) } },
       onTarget,
       KeptActions(
-        model::armDiscard,
-        model::keepChanges,
-        model::clean,
+        { owner.landed { model.armDiscard() } },
+        { owner.landed { model.keepChanges() } },
+        { discard -> owner.landed { model.clean(discard) } },
         { line ->
-          chat.edit(withLine(chat.state.value.draft, line))
-          onAsk()
+          owner.landed {
+            chat.edit(withLine(chat.state.value.draft, line))
+            onAsk()
+          }
         }
       )
     )
@@ -565,8 +571,10 @@ class HandActivity : ComponentActivity() {
     fleet: String,
     ref: String,
     onBack: () -> Unit,
-    onTarget: (ThreadTarget) -> Unit
+    onTarget: (ThreadTarget) -> Unit,
+    bar: @Composable (String, Boolean, Boolean) -> Unit
   ) {
+    val owner = remember(fleet) { fleetModel(fleet) }
     val model = remember(fleet, ref) { reportModel(fleet, ref) }
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) {
@@ -578,9 +586,12 @@ class HandActivity : ComponentActivity() {
       state,
       onBack,
       model::retry,
-      model::markRead,
+      { owner.landed { model.markRead() } },
       onTarget
-    )
+    ) {
+      val acked = state.detail?.report?.ackedAt
+      bar(ref, acked?.isEmpty() == true, !acked.isNullOrEmpty())
+    }
   }
 
   @Composable
@@ -831,13 +842,35 @@ class HandActivity : ComponentActivity() {
               if (to is ThreadTarget.Browser) browse(to.url) else pages = openPage(pages, to)
             }
             val back = { pages = popTask(pages) }
+            val needs = {
+              pages = ""
+              history = null
+              alerts = null
+              skills = null
+            }
+            val next: (Entry) -> Unit = { entry ->
+              if (entry.expands) needs()
+              pages = fleet.next(entry, pages)
+            }
+            val bar: @Composable (String, Boolean, Boolean) -> Unit = { ref, unsettled, settled ->
+              PageNextBar(
+                unsettled,
+                settled,
+                state.offer { it.need.names(ref) },
+                {
+                  needs()
+                  fleet.showRows()
+                },
+                next
+              )
+            }
             if (top != null) {
               BackHandler(onBack = back)
               holder.SaveableStateProvider("page:$open:$top") {
                 when (val page = pageTarget(top)) {
                   is ThreadTarget.Doc -> Doc(open.orEmpty(), page.path, back, target)
-                  is ThreadTarget.Decision -> Decision(open.orEmpty(), page.ref, target, back)
-                  is ThreadTarget.Report -> Report(open.orEmpty(), page.ref, back, target)
+                  is ThreadTarget.Decision -> Decision(open.orEmpty(), page.ref, target, back, bar)
+                  is ThreadTarget.Report -> Report(open.orEmpty(), page.ref, back, target, bar)
                   is ThreadTarget.Attempt ->
                     Attempt(open.orEmpty(), page.ref, back, target) { reveal(open.orEmpty(), Tab.Chat) }
                   is ThreadTarget.Task -> Task(open.orEmpty(), page.ref, back, target)
@@ -943,6 +976,7 @@ class HandActivity : ComponentActivity() {
                   onCloseWarning = fleet::closeWarning,
                   act = fleet::act,
                   onSupervisor = fleet::onSupervisor,
+                  onNext = next,
                   oldFiles = { OldFiles(open.orEmpty(), fleet::act, { fleet.select(Tab.Chat) }) { fleet.refresh() } }
                 )
               }
