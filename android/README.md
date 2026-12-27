@@ -325,6 +325,12 @@ newest operator `input` held at the send; a draft restored with that same text s
 message was sent." and checks the timeline before it posts, so the check survives the process. Any
 edit away from that text, a successful send or an empty draft removes the key.
 
+**Ask about this**, at the top of a task, report, decision and attempt page, adds the line
+`About <ref>: ` (for example `About r90: `) at the end of the fleet's draft and opens Chat; nothing is
+sent. A kept worktree's **Ask the supervisor** adds its `Settle <ref>: <reason>` line the same way. Both
+restore the stored draft first, so a box that Chat has not filled yet since the app started does not
+replace what was typed before.
+
 Attached files read from the operator entry's `shots` (`n`, `name`, `label`, `kind`, `size`, `image`,
 `missing`). `inlineParts` draws shot `n` where the text holds exactly `[attachment N]` (N from 1 to
 9999, no leading zero): a token with no shot stays text, the same N may stand several times and

@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -186,19 +185,12 @@ fun ReportScreen(
   onRetry: () -> Unit,
   onMarkRead: () -> Unit,
   onTarget: (ThreadTarget) -> Unit,
+  onAsk: () -> Unit = {},
   bar: @Composable () -> Unit = {}
 ) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-    Row(
-      Modifier.fillMaxWidth().height(56.dp).padding(end = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      IconButton(onBack) { Icon(HandIcons.Back, "Back", Modifier.size(20.dp)) }
-      Text(ref, color = hand.muted, style = type.titleMedium)
-    }
-    HorizontalDivider(color = hand.line)
+    PageHead(ref, onBack, onAsk.takeIf { !state.unpaired && reportBody(state) == ReportBody.Content })
     Box(Modifier.weight(1f)) {
       when {
         state.unpaired ->

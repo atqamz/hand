@@ -118,6 +118,8 @@ fun discardQuestion(ref: String, count: Int) =
 
 fun settleLine(ref: String, reason: String) = "Settle $ref: $reason"
 
+fun aboutLine(ref: String) = "About $ref: "
+
 fun withLine(draft: String, line: String) = if (draft.isEmpty()) line else "$draft\n$line"
 
 private fun cleanRefusal(error: BoardError) =

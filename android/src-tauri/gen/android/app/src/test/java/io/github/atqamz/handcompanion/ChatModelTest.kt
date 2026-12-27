@@ -1,6 +1,7 @@
 package io.github.atqamz.handcompanion
 
 import android.content.SharedPreferences
+import androidx.compose.ui.text.TextRange
 import java.util.TimeZone
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -1242,6 +1243,18 @@ class ChatModelTest {
     typed.restoreDraft()
     assertEquals("mine", typed.state.value.draft)
     assertEquals("", typed.state.value.draftNote)
+  }
+
+  @Test
+  fun askingFromAPageBeforeChatOpenedKeepsTheStoredDraft() = runBlocking {
+    val drafts = ComposingDrafts(mapOf(FLEET to ("half a thought" to 1_760_000_000_000)))
+    val chat = model(ChatBoard(), drafts = drafts)
+    chat.append(aboutLine("r90"))
+    assertEquals("half a thought\nAbout r90: ", chat.state.value.draft)
+    assertEquals(TextRange(chat.state.value.draft.length), chat.state.value.selection)
+    val empty = model(ChatBoard())
+    empty.append(aboutLine("t40"))
+    assertEquals("About t40: ", empty.state.value.draft)
   }
 
   @Test

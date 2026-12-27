@@ -533,6 +533,11 @@ class ChatModel(
     edits.trySend(Unit)
   }
 
+  fun append(line: String) {
+    restoreDraft()
+    edit(withLine(mutableState.value.draft, line))
+  }
+
   fun attach(picks: List<Pick>) {
     viewModelScope.launch { attachNow(picks) }
   }

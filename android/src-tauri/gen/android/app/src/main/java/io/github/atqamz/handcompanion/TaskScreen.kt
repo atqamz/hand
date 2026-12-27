@@ -55,6 +55,21 @@ internal fun SectionHead(text: String) {
 }
 
 @Composable
+internal fun PageHead(ref: String, onBack: () -> Unit, onAsk: (() -> Unit)?) {
+  val hand = LocalHand.current
+  Row(
+    Modifier.fillMaxWidth().height(56.dp).padding(end = 16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
+    IconButton(onBack) { Icon(HandIcons.Back, "Back", Modifier.size(20.dp)) }
+    Text(ref, Modifier.weight(1f), color = hand.muted, style = type.titleMedium)
+    onAsk?.let { Action("Ask about this", it, Modifier.heightIn(min = 48.dp)) }
+  }
+  HorizontalDivider(color = hand.line)
+}
+
+@Composable
 internal fun RowChevron() {
   Icon(
     HandIcons.Chevron,
@@ -521,19 +536,12 @@ fun TaskScreen(
   onRetry: () -> Unit,
   onMarkRead: (String) -> Unit,
   onTarget: (ThreadTarget) -> Unit,
-  onHistory: () -> Unit = {}
+  onHistory: () -> Unit = {},
+  onAsk: () -> Unit = {}
 ) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-    Row(
-      Modifier.fillMaxWidth().height(56.dp).padding(end = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      IconButton(onBack) { Icon(HandIcons.Back, "Back", Modifier.size(20.dp)) }
-      Text(ref, color = hand.muted, style = type.titleMedium)
-    }
-    HorizontalDivider(color = hand.line)
+    PageHead(ref, onBack, onAsk.takeIf { !state.unpaired && taskBody(state) == TaskBody.Content })
     Box(Modifier.weight(1f)) {
       when {
         state.unpaired ->

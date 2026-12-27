@@ -137,7 +137,7 @@ class HandActivityWiringTest {
     assertTrue(attempt.contains("{owner.landed{model.armDiscard()}}"))
     assertTrue(attempt.contains("{owner.landed{model.keepChanges()}}"))
     assertTrue(attempt.contains("{discard->owner.landed{model.clean(discard)}}"))
-    assertTrue(attempt.contains("{line->owner.landed{chat.edit(withLine(chat.state.value.draft,line))"))
+    assertTrue(attempt.contains("{line->owner.landed{onAsk(line)}}"))
     val report = squashed(body(activity, "private fun Report("))
     assertTrue(report.contains("{owner.landed{model.markRead()}}"))
   }
@@ -171,9 +171,15 @@ class HandActivityWiringTest {
   }
 
   @Test
-  fun askingTheSupervisorFromAnAttemptLeavesTheSearchBeneathIt() {
-    val attempt = activity.substringAfter("is ThreadTarget.Attempt ->").substringBefore("is ThreadTarget.Task ->")
-    assertTrue(attempt.contains("reveal(open.orEmpty(), Tab.Chat)"))
+  fun askingTheSupervisorFromAPageAppendsToTheDraftAndOpensChat() {
+    val ask = squashed(activity.substringAfter("val ask =").substringBefore("if (top != null)"))
+    assertTrue(ask.contains("chatModel(id).append(line)reveal(id,Tab.Chat)"))
+    for (page in listOf("Decision", "Report", "Attempt", "Task")) {
+      val route = activity.substringAfter("is ThreadTarget.$page -> $page(").substringBefore("\n")
+      assertTrue(page, route.contains(", ask"))
+      val wired = squashed(body(activity, "private fun $page("))
+      assertTrue(page, wired.contains("{owner.landed{onAsk(aboutLine(ref))}}"))
+    }
   }
 
   @Test
