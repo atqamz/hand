@@ -264,9 +264,43 @@ func (a *App) sweepAnswers() {
 				case err != nil && !notFound(err):
 					delete(a.swept, key)
 				case err == nil && d.Decision.Status != "" && d.Decision.Status != "open":
-					a.dropAnswer(fleet, ref)
+					a.closeAnswer(fleet, ref, d.Decision.Answer)
 				}
 			}
 		})
 	}
+}
+
+func unsentNote(note, answer string) bool {
+	note = strings.TrimSpace(note)
+	return note != "" && !strings.Contains("\n"+answer+"\n", "\n"+note+"\n")
+}
+
+func (a *App) closeAnswer(fleet, ref, answer string) {
+	kept := false
+	a.onAnswer(answerKey(fleet, ref), func() {
+		if kept = unsentNote(a.AnswerNote, answer); kept {
+			a.setLiveAnswer(keptAnswer{note: a.AnswerNote})
+		}
+	})
+	switch {
+	case !kept:
+		a.dropAnswer(fleet, ref)
+	case fleet == a.Fleet.ID:
+		a.keptNotes = append(a.keptNotes, ref)
+	default:
+		delete(a.swept, answerKey(fleet, ref))
+	}
+}
+
+func (a *App) noteToMessage(ref string) {
+	line := "Note on " + ref + ": " + strings.TrimSpace(a.AnswerNote)
+	if strings.TrimSpace(a.Draft) != "" {
+		line = strings.TrimRight(a.Draft, " \n") + "\n" + line
+	}
+	a.Draft = line
+	a.saveDraft()
+	a.flushDraft()
+	a.focusMessage()
+	a.dropAnswer(a.Fleet.ID, ref)
 }

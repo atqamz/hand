@@ -116,6 +116,17 @@ func (a *App) View(c *ui.Context) {
 			Type: kind, Timeout: timeout})
 		a.notice, a.noticeTitle, a.noticeKey, a.noticeError = "", "", "", false
 	}
+	for _, ref := range a.keptNotes {
+		fleet := a.Fleet.ID
+		c.AddToast(ui.Toast{ID: "note:" + fleet + ":" + ref, Title: ref + " is no longer open",
+			Description: "Your unsent note is kept on its page.", Timeout: errorFor, Action: "Show note",
+			OnAction: func() {
+				if a.Fleet.ID == fleet {
+					a.OpenRef(ref)
+				}
+			}})
+	}
+	a.keptNotes = nil
 	a.railKeys(c)
 	ui.Row(c).Fill().HandleInput(a.pointerDown).Children(func() {
 		if !a.narrow {
@@ -230,6 +241,10 @@ func (a *App) toasts(c *ui.Context, k kit.Colors, p palette) {
 				ui.Text(c, t.Title).FontSize(kit.Body.Size).Bold().TextColor(k.FG)
 				if t.Description != "" {
 					ui.Text(c, t.Description).FontSize(kit.Body.Size).TextColor(k.Muted)
+				}
+				if t.Action != "" {
+					action := parts.ActionButton().AlignSelf(ui.Start).Cursor(ui.CursorPointer).Label(t.Action)
+					action.Children(func() { ui.Text(c, t.Action).FontSize(kit.Body.Size).Bold().TextColor(k.Accent) })
 				}
 			})
 		}

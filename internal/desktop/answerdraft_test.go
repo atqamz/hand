@@ -85,13 +85,14 @@ func TestASavedAnswerGoesWithItsDecision(t *testing.T) {
 		h.f.status[fleetID] = st
 	}
 	for name, c := range map[string]struct {
-		end  func(t *testing.T, h *heldWindow)
-		kept int
+		end      func(t *testing.T, h *heldWindow)
+		kept     int
+		noteOnly bool
 	}{
 		"sent": {func(t *testing.T, h *heldWindow) {
 			h.f.decision[fleetID] = h.f.extra["d1"]
 			h.click("Send answer")
-		}, 0},
+		}, 0, false},
 		"sent, with the answer back after a fleet switch": {func(t *testing.T, h *heldWindow) {
 			h.f.decision[fleetID] = h.f.extra["d1"]
 			h.f.actionBlock, h.f.actionEntered = make(chan struct{}), make(chan struct{}, 1)
@@ -106,13 +107,21 @@ func TestASavedAnswerGoesWithItsDecision(t *testing.T) {
 				h.app.FlushDrafts()
 				return savedAnswers(t, h.app.DraftDir) == 0
 			})
-		}, 0},
+		}, 0, false},
 		"answered elsewhere while the window is open": {func(t *testing.T, h *heldWindow) {
 			closed("answered")(h)
 			leaves(h)
 			h.app.Reload()
 			h.tt.Frame()
-		}, 0},
+		}, 1, true},
+		"answered elsewhere with the same note": {func(t *testing.T, h *heldWindow) {
+			d := h.f.extra["d1"]
+			d.Decision.Status, d.Decision.Answer = "answered", "Yes\n\nkeep it until May"
+			h.f.extra["d1"] = d
+			leaves(h)
+			h.app.Reload()
+			h.tt.Frame()
+		}, 0, false},
 		"answered elsewhere, and the first look at it failed": {func(t *testing.T, h *heldWindow) {
 			closed("answered")(h)
 			leaves(h)
@@ -135,17 +144,17 @@ func TestASavedAnswerGoesWithItsDecision(t *testing.T) {
 			failing.Store(false)
 			h.app.Reload()
 			h.tt.Frame()
-		}, 0},
+		}, 1, true},
 		"withdrawn while the window is closed": {func(t *testing.T, h *heldWindow) {
 			h.app.Close()
 			closed("withdrawn")(h)
 			leaves(h)
 			reopened(t, h)
-		}, 0},
+		}, 1, true},
 		"still open, but past the end of the needs list": {func(t *testing.T, h *heldWindow) {
 			leaves(h)
 			reopened(t, h)
-		}, 1},
+		}, 1, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := holding(t, 1100, 760, decisionNeed("d1"), reportNeed("r1"))
@@ -158,8 +167,84 @@ func TestASavedAnswerGoesWithItsDecision(t *testing.T) {
 			if n := savedAnswers(t, h.app.DraftDir); n != c.kept {
 				t.Errorf("%d saved answers, want %d", n, c.kept)
 			}
+			if !c.noteOnly {
+				return
+			}
+			raw, err := os.ReadFile(filepath.Join(h.app.DraftDir, fleetID+".d1.answer"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := `{"note":"keep it until May"}`; string(raw) != want {
+				t.Errorf("saved %s, want %s", raw, want)
+			}
 		})
 	}
+}
+
+func TestANoteOfADecisionAnsweredElsewhereCanBeTakenBack(t *testing.T) {
+	for button, draft := range map[string]string{
+		"Add to message": "half a message\nNote on d1: keep it until May",
+		"Discard note":   "half a message",
+	} {
+		t.Run(button, func(t *testing.T) {
+			h := holding(t, 1100, 760, decisionNeed("d1"), reportNeed("r1"))
+			h.pick("yes", "keep it until May")
+			h.app.Draft = "half a message"
+			d := h.f.extra["d1"]
+			d.Decision.Status, d.Decision.Answer = "answered", "No"
+			h.f.extra["d1"], h.f.decision[fleetID] = d, d
+			h.put(reportNeed("r1"))
+			mustText(t, h.tt, "d1 is no longer open", "Your unsent note is kept on its page.")
+
+			h.click("Show note")
+			h.wait()
+			mustText(t, h.tt, "Your unsent note", "keep it until May")
+			h.click(button)
+			h.wait()
+			if h.app.Draft != draft {
+				t.Errorf("the message box holds %q, want %q", h.app.Draft, draft)
+			}
+			mustNotText(t, h.tt, "Your unsent note")
+			h.app.FlushDrafts()
+			if n := savedAnswers(t, h.app.DraftDir); n != 0 {
+				t.Errorf("%d saved answers, want 0", n)
+			}
+		})
+	}
+}
+
+func TestAKeptNoteIsAnnouncedAfterAFleetSwitch(t *testing.T) {
+	h := holding(t, 1100, 760, decisionNeed("d1"), reportNeed("r1"))
+	h.pick("yes", "keep it until May")
+	d := h.f.extra["d1"]
+	d.Decision.Status, d.Decision.Answer = "answered", "No"
+	h.f.extra["d1"] = d
+	posted := queued(h.app)
+	reads := make(chan chan error, 8)
+	h.f.decisionIn = reads
+	st := h.f.status[fleetID]
+	st.Needs.Items, st.Needs.Waiting = []desktop.Need{reportNeed("r1")}, 1
+	h.f.status[fleetID] = st
+	h.app.Reload()
+	var first chan error
+	pumpUntil(t, posted, func() bool {
+		select {
+		case first = <-reads:
+		default:
+		}
+		return first != nil
+	})
+	h.app.SelectFleet(secondID)
+	first <- nil
+	settle(t, posted)
+	h.tt.Frame()
+	mustNotText(t, h.tt, "d1 is no longer open")
+
+	h.f.decisionIn = nil
+	h.app.SelectFleet(fleetID)
+	settle(t, posted)
+	h.tt.Frame()
+	mustText(t, h.tt, "d1 is no longer open")
 }
 
 func TestARestoredAnswerThatNoLongerFits(t *testing.T) {

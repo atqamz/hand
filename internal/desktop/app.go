@@ -190,6 +190,7 @@ type App struct {
 	answersOnDisk  map[string]string
 	unseenPick     map[string]bool
 	swept          map[string]bool
+	keptNotes      []string
 	answers        map[string]keptAnswer
 
 	AnswerChoice   string
