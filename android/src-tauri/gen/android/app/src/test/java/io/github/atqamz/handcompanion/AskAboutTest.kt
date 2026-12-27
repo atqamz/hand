@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalView
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -73,5 +74,23 @@ class AskAboutTest {
     }
     assertEquals(pages.map { it.first }, asked)
     assertEquals(emptyList<String>(), small)
+  }
+
+  @Test
+  fun aDecisionThatHasNotLoadedHasNoAskButton() {
+    lateinit var view: View
+    var taps = emptyList<String>()
+    var frame = 0
+    frames.onFrame = {
+      frame++
+      val found = runCatching { Taps(view).target(ASK) }.isSuccess
+      if (found) taps += "frame $frame"
+    }
+    paparazzi.snapshot {
+      view = LocalView.current
+      HandTheme(false) { DecisionScreen("d12", DecisionState(), {}, {}, {}, {}, {}) }
+    }
+    assertTrue(frame > 0)
+    assertEquals(emptyList<String>(), taps)
   }
 }

@@ -337,6 +337,8 @@ private sealed interface Arrival {
   data object Unread : Arrival
 }
 
+private fun continues(draft: String, sent: String) = draft.startsWith("$sent\n")
+
 private fun sameMessage(entry: String, sent: String) =
   entry.replace("\r\n", "\n").trim() == sent.replace("\r\n", "\n").trim()
 
@@ -509,7 +511,8 @@ class ChatModel(
     val held = drafts.read(fleet, nowMillis())
     val files = drafts.readFiles(fleet, nowMillis())
     if (held.isEmpty() && files.isEmpty()) return
-    val restored = drafts.readUnsure(fleet)?.takeIf { it.text == held }
+    val restored =
+      drafts.readUnsure(fleet)?.takeIf { it.text == held || continues(held, it.text) }
     mutableState.update {
       if (it.draft.isNotEmpty() || it.attached.isNotEmpty()) it
       else {
@@ -526,7 +529,10 @@ class ChatModel(
   }
 
   fun edit(text: String, selection: TextRange = TextRange(text.length)) {
-    if (unsure?.let { it.text != text } == true) holdUnsure(null)
+    unsure?.let {
+      val kept = continues(mutableState.value.draft, it.text) && continues(text, it.text)
+      if (it.text != text && !kept) holdUnsure(null)
+    }
     mutableState.update {
       it.copy(draft = text, selection = selection, sendError = "", sendNote = "", attachError = "")
     }
@@ -535,7 +541,12 @@ class ChatModel(
 
   fun append(line: String) {
     restoreDraft()
-    edit(withLine(mutableState.value.draft, line))
+    val draft = mutableState.value.draft
+    val held = unsure?.takeIf { it.text == draft || continues(draft, it.text) }
+    edit(withLine(draft, line))
+    if (held == null) return
+    holdUnsure(held)
+    if (!mutableState.value.sending) mutableState.update { it.copy(sendError = UNSURE_SENT) }
   }
 
   fun attach(picks: List<Pick>) {
@@ -591,6 +602,7 @@ class ChatModel(
         return
       }
       val file = client.upload(label, bytes)
+      if (unsure?.let { continues(mutableState.value.draft, it.text) } == true) holdUnsure(null)
       mutableState.update {
         val field = insertToken(Field(it.draft, it.selection), it.attached.size + 1)
         it.copy(
@@ -693,12 +705,12 @@ class ChatModel(
     mutableState.update { it.copy(sending = true, sendError = "", sendNote = "") }
     flushDraft()
     try {
-      val prior = unsure?.takeIf { it.text == text }
+      val prior = unsure?.takeIf { it.text == text || continues(text, it.text) }
       if (prior != null) {
-        when (val found = landed(text, prior.after)) {
+        when (val found = landed(prior.text, prior.after)) {
           is Arrival.Found -> {
             holdUnsure(null)
-            if (accepted(text)) {
+            if (accepted(prior.text)) {
               val words = deliveryWords(found.entry)
               mutableState.update {
                 it.copy(sendNote = if (words.isEmpty()) "Already sent" else "Already sent, $words")
@@ -773,27 +785,29 @@ class ChatModel(
 
   private fun accepted(sent: String): Boolean {
     val held = mutableState.value.draft
-    drafts.writeFiles(fleet, emptyList(), nowMillis())
-    if (held == sent) {
-      drafts.write(fleet, "", nowMillis())
-      mutableState.update {
-        if (it.draft == sent) {
-          it.copy(
-            draft = "",
-            selection = TextRange.Zero,
-            attached = emptyList(),
-            draftNote = "",
-            sending = false
-          )
-        } else {
-          it.copy(attached = emptyList(), sending = false)
-        }
+    val gone = held == sent || continues(held, sent)
+    val rest =
+      when {
+        held == sent -> ""
+        gone -> held.substring(sent.length + 1)
+        else -> held
       }
-    } else {
-      drafts.write(fleet, held, nowMillis())
-      mutableState.update { it.copy(attached = emptyList(), sending = false) }
+    drafts.writeFiles(fleet, emptyList(), nowMillis())
+    drafts.write(fleet, rest, nowMillis())
+    mutableState.update {
+      if (gone && it.draft == held) {
+        it.copy(
+          draft = rest,
+          selection = TextRange(rest.length),
+          attached = emptyList(),
+          draftNote = "",
+          sending = false
+        )
+      } else {
+        it.copy(attached = emptyList(), sending = false)
+      }
     }
-    return held == sent
+    return gone
   }
 
   suspend fun poll(): Nothing {
