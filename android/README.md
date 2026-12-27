@@ -517,7 +517,7 @@ The package, the signing key and the iroh key stay. The session store starts emp
 
 ## Dependencies
 
-- `iroh` 1.7.0 and `tokio` 1.54.2: the dialer and the runtime, pinned to the sidecar's versions. `src-tauri/src/host.rs` builds and owns the one multi-threaded runtime, starts it on the first `Core.start`, and runs every core future on it.
+- `iroh` 1.7.0 and `tokio` 1.54.2: the dialer and the runtime; `iroh` is pinned to the sidecar's version. `src-tauri/src/host.rs` builds and owns the one multi-threaded runtime, starts it on the first `Core.start`, and runs every core future on it.
 - `rand` 0.10.5: the backoff jitter; the standard library has no random source.
 - `serde` 1.0.230: the session store's format and the alert feed's `Deserialize` derives.
 - `serde_json` 1.0.157: the core reads the alert feed's and the store's JSON with it, its tests read the contract's vectors, and the JNI replies are JSON.
@@ -526,7 +526,7 @@ The package, the signing key and the iroh key stay. The session store starts emp
 - `org.jetbrains.kotlinx:kotlinx-serialization-json` 1.13.0 and its compiler plugin 2.5.0, Android: decodes Hand's JSON into typed models that ignore unknown fields. `org.json` is absent from JVM unit tests and gives untyped maps.
 - `androidx.compose:compose-bom` 2026.12.00 with `material3`, `androidx.activity:activity-compose` 1.10.1 and `androidx.lifecycle:lifecycle-runtime-compose` 2.10.0, and the Kotlin Compose compiler plugin 2.5.0, Android: the native screens. They add 8,549,266 B to the debug APK's entries (CI at this PR's head against CI at its base), 8,152,271 B of it dex, since debug builds are not minified. Compose needs JVM target 11, so the app module's `compileOptions` and `jvmTarget` moved from 1.8 to 11.
 - `app.cash.paparazzi` 2.0.0-alpha05.1, tests only: renders the screens on the JVM, light and dark, and checks them against stored images, so a screen change is reviewed as a picture without a device. It is an alpha because its release notes name Android Gradle plugin 9 support, which this build needs (9.3.1); it never reaches the APK.
-- `com.google.zxing:core` 3.6.0 and `com.journeyapps:zxing-android-embedded` 4.3.0, Android: the QR decoder and the camera preview that feeds it. They add 463,884 B to the debug APK; the two artifacts are 610,364 and 151,839 B, about 0.76 MB together. They need no Google Play services; the embedded library's own `core` is excluded so the decoder is pinned directly. A hand-written camera loop would be more code for the same result.
+- `com.google.zxing:core` 3.6.0 and `com.journeyapps:zxing-android-embedded` 4.3.0, Android: the QR decoder and the camera preview that feeds it. They add 463,884 B to the debug APK (measured with 3.5.4); the two artifacts are 630,132 and 151,839 B, about 0.78 MB together. They need no Google Play services; the embedded library's own `core` is excluded so the decoder is pinned directly. A hand-written camera loop would be more code for the same result.
 
 `Cargo.lock` holds every transitive version.
 
