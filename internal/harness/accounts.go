@@ -2,6 +2,7 @@ package harness
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,9 +28,11 @@ type Account struct{ Harness, Name, Folder string }
 var accountVars = map[string]string{"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 
 var accountKeys = map[string][]string{
-	"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR"},
+	"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"},
 	"codex":  {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
 }
+
+var claudeChoices = []string{"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_SECURESTORAGE_CONFIG_DIR"}
 
 var envFold = runtime.GOOS == "windows"
 
@@ -170,17 +173,37 @@ func keptFolder(getenv func(string) string, name string) string {
 	return v
 }
 
+func shellChoice(getenv func(string) string, name string) string {
+	i := slices.IndexFunc(claudeChoices, func(c string) bool { return sameVar(name, c) })
+	if i < 0 {
+		return ""
+	}
+	v := getenv(accountKept + claudeChoices[i])
+	if v == "" || !accountSet(getenv, "CLAUDE_CONFIG_DIR", getenv("CLAUDE_CONFIG_DIR")) {
+		return ""
+	}
+	return v
+}
+
 func DefaultEnv(getenv func(string) string, environ func() []string) (func(string) string, func() []string) {
 	return func(name string) string {
 			v := getenv(name)
 			if accountSet(getenv, name, v) {
 				return keptFolder(getenv, name)
 			}
-			return v
+			return cmp.Or(shellChoice(getenv, name), v)
 		}, func() []string {
 			out := []string{}
+			for _, name := range claudeChoices {
+				if v := shellChoice(getenv, name); v != "" {
+					out = append(out, name+"="+v)
+				}
+			}
 			for _, kv := range environ() {
 				name, value, _ := strings.Cut(kv, "=")
+				if shellChoice(getenv, name) != "" {
+					continue
+				}
 				if !accountSet(getenv, name, value) {
 					out = append(out, kv)
 				} else if kept := keptFolder(getenv, strings.ToUpper(name)); kept != "" {
@@ -214,14 +237,14 @@ func AccountEnviron(environ []string, harness, folder string) []string {
 	if folder == "" {
 		return environ
 	}
-	replaced := []string{accountVars[harness]}
+	saved := []string{accountVars[harness]}
 	if harness == "claude" {
-		replaced = append(replaced, "ANTHROPIC_CONFIG_DIR")
+		saved = append(append(saved, "ANTHROPIC_CONFIG_DIR"), claudeChoices...)
 	}
-	drop := append([]string{accountVars[harness], accountMarker}, accountKeys[harness]...)
+	drop := append([]string{accountMarker}, accountKeys[harness]...)
 	var kept []string
-	for _, name := range replaced {
-		drop = append(drop, accountKept+name)
+	for _, name := range saved {
+		drop = append(drop, name, accountKept+name)
 		i := slices.IndexFunc(environ, func(kv string) bool {
 			n, _, _ := strings.Cut(kv, "=")
 			return sameVar(n, name)
