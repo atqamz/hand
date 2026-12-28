@@ -543,7 +543,7 @@ class ChatModel(
     restoreDraft()
     val draft = mutableState.value.draft
     val held = unsure?.takeIf { it.text == draft || continues(draft, it.text) }
-    edit(withLine(draft, line))
+    edit(if (held == null) withLine(draft, line) else "$draft\n$line")
     if (held == null) return
     holdUnsure(held)
     if (!mutableState.value.sending) mutableState.update { it.copy(sendError = UNSURE_SENT) }

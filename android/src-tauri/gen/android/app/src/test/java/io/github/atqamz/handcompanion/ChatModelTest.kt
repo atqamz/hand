@@ -1312,6 +1312,25 @@ class ChatModelTest {
   }
 
   @Test
+  fun askingOverAnUnsureSendOfFilesAloneDoesNotSendThemAgain() = runBlocking {
+    val drafts = ComposingDrafts()
+    drafts.writeFiles(FLEET, listOf(Attached("a.png")), 1_760_000_000_000)
+    drafts.writeUnsure(FLEET, UnsureSend("", 0))
+    val board =
+      ChatBoard(
+        timelineAnswer = {
+          Raw(200, timeline(0, entry("i1", "operator", "2026-11-01T04:40:00Z", "", input = 1)))
+        }
+      )
+    val chat = model(board, drafts = drafts)
+    chat.append(aboutLine("r90"))
+    chat.sendNow()
+    assertEquals(emptyList<String?>(), board.posts.toList())
+    assertEquals("About r90: ", chat.state.value.draft)
+    assertEquals(emptyList<Attached>(), chat.state.value.attached)
+  }
+
+  @Test
   fun emptyingTheBoxByHandDropsTheStoredDraft() = runBlocking {
     val drafts = ComposingDrafts()
     val chat = model(ChatBoard(), drafts = drafts, draftMillis = 50)

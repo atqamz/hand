@@ -330,8 +330,8 @@ about this** adds below that text is not such an edit.
 `About <ref>: ` (for example `About r90: `) at the end of the fleet's draft and opens Chat; nothing is
 sent. A kept worktree's **Ask the supervisor** adds its `Settle <ref>: <reason>` line the same way. Both
 restore the stored draft first, so a box that Chat has not filled yet since the app started does not
-replace what was typed before. A tap while a message is sending leaves only the new line once it has
-gone. A tap on a draft whose send is unsure keeps the warning, and if the timeline shows the earlier
+replace what was typed before. Once a message has gone, the lines added below its text while it was
+sending, by a tap or by typing, are all that stays in the box. A tap on a draft whose send is unsure keeps the warning, and if the timeline shows the earlier
 text, the next send removes it from the box and posts nothing. A file attached after that tap ends
 the check, as attaching to an unsure draft already does.
 
