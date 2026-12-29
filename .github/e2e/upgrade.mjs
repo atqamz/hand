@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { initialize } from './fixture.mjs';
-import { asset, Box, candidate, check, cleaned, Client, commit, distDir, equal, exe, fails, goarch, goos, install, irohAsset, irohVersion, luvusTested, matches, nextCommit, ok, phase, run, saveLuvus, schema, seedLuvus, serve, sha256, shells, startBoard, stopAll, stub, sums, tmpRoot, toon, version, win } from './lib.mjs';
+import { asset, Box, candidate, check, cleaned, Client, commit, distDir, equal, exe, fails, goarch, goos, install, irohAsset, irohVersion, luvusTested, matches, nextCommit, ok, phase, run, saveLuvus, schema, seedLuvus, serve, sha256, shells, startBoard, stopAll, stub, sums, tmpRoot, toon, version, watcher, win } from './lib.mjs';
 
 const previous = 'v0.15.0';
 const previousSchema = 28;
@@ -136,19 +136,6 @@ async function seed(box, label, withReport, pinned) {
     await ok(await box.hand(['attempt', 'stop', 'a1']), 'attempt stop a1');
   }
   return init.id;
-}
-
-async function watcher(box) {
-  const bin = path.join(box.bin, `hand${exe}`);
-  spawn(bin, ['watch', '--notify=false'], { cwd: box.fleet, env: box.env(), stdio: 'ignore', detached: true, windowsHide: true }).unref();
-  for (let i = 0; i < 100 && !fs.existsSync(path.join(box.fleet, 'watch.pid')); i++) await new Promise((r) => setTimeout(r, 100));
-  let text = '';
-  for (let i = 0; i < 50 && !/^\d+ \S+ \S/.test(text); i++) {
-    text = fs.readFileSync(path.join(box.fleet, 'watch.pid'), 'utf8');
-    if (!/^\d+ \S+ \S/.test(text)) await new Promise((r) => setTimeout(r, 100));
-  }
-  check(/^\d+ \S+ \S/.test(text), 'a watcher runs and records watch.pid');
-  return Number(text.split(' ')[0]);
 }
 
 async function update(box, s) {

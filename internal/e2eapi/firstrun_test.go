@@ -2,6 +2,7 @@ package e2eapi_test
 
 import (
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -398,6 +399,22 @@ func boardChecks(t *testing.T, b *box, m made) {
 	refused(t, host.post(t, fb.api("/phone/code"), `{"base":"`+fb.origin+`"}`, csrf), 404, "not_found", "the pairing code route is gone")
 	refused(t, host.post(t, fb.api("/phone/app"), `{"fleets":["`+m.id+`x"]}`, csrf), 403, "forbidden", "a fleet the session does not prove is refused before anything is made")
 	refused(t, anon.post(t, fb.api("/phone/app"), ``, csrf), 401, "unauthorized", "an app link is not made without the session")
+
+	brief := filepath.Join(b.dir, "brief.md")
+	write(t, brief, "Change the redirect so that people land on the home page after signing in.\n")
+	ok(t, b.hand(t, "task", "start", "t1"), "hand task start t1")
+	ok(t, b.handWith(t, handOpts{harness: stub(t, b), timeout: 3 * time.Minute}, "attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", brief, "t1"), "attempt start with a stand-in harness")
+	watcher(t, b)
+	asked := toon(ok(t, b.handWith(t, handOpts{input: "Which colour?\n\n1. red\n2. blue\n"}, "decision", "ask", "--to", "a1", "--file", "-", "t1"), "hand decision ask --to a1").out).fields["decision"]
+	routed := host.post(t, fb.api("/decision/"+asked+"/answer"), `{"choice":"2. blue"}`, csrf)
+	dataOf(t, routed, "the host answers a routed decision")
+	receipt := asked + " answered · Hand sends it to a1"
+	equal(t, str(at(parse(t, routed.body), "receipt")), receipt, "the receipt of a routed answer names the worker")
+	header, badHeader := url.PathUnescape(routed.header.Get("X-Hand-Receipt"))
+	check(t, badHeader == nil && header == receipt, "the receipt header says the same")
+	ok(t, b.hand(t, "watch", "stop"), "hand watch stop with a routed answer")
+	ok(t, b.hand(t, "attempt", "stop", "a1"), "attempt stop a1")
+	ok(t, b.hand(t, "attempt", "clean", "a1"), "attempt clean a1")
 
 	doctor := toon(b.hand(t, "doctor").out).tables["checks"]
 	equal(t, checkRow(doctor, "board")["state"], "ok", "hand doctor: the board answers")
