@@ -563,7 +563,7 @@ func (a *App) startStrip(c *ui.Context, k kit.Colors, p palette, width float32) 
 	}
 	_, h := c.Size()
 	opened := a.startOpened()
-	ui.Scroll(c).FillWidth().MaxHeight(max(float32(h)-260, 200)).Children(func() {
+	ui.Scroll(c).FillWidth().MinHeight(0).MaxHeight(max(float32(h)-260, 200)).Children(func() {
 		ui.Column(c).FillWidth().Gap(kit.Space8).Children(func() {
 			kit.FieldLabel(c, k, "Other harness, model or effort")
 			for _, harness := range a.Models.Harnesses {
