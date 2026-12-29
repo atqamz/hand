@@ -3,6 +3,8 @@ package desktop
 import (
 	"strconv"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestAFlushWritesTheDraftQueuedJustBeforeIt(t *testing.T) {
@@ -29,5 +31,17 @@ func TestAChangeNotYetDrawnIsSavedWhenAnotherDecisionTakesTheForm(t *testing.T) 
 	a.useAnswer("d2")
 	if got, _ := a.drafts().loadAnswer(a.Fleet.ID, "d1"); got.Note != "arrived between two frames" {
 		t.Errorf("d1 saved the note %q", got.Note)
+	}
+}
+
+func TestAKeptNoteIsDrawnOnlyUnderItsOwnDecision(t *testing.T) {
+	a := &App{DraftDir: t.TempDir()}
+	a.Fleet.ID = "f0123456789ab"
+	a.useAnswer("d1")
+	a.AnswerNote = "keep it until May"
+	d := DecisionDetail{Decision: Decision{Ref: "d2", Status: "answered", Answer: "No"}}
+	tt := ui.NewTester(func(c *ui.Context) { a.keptNote(c, palette{}, d) }, 400, 300)
+	if tt.HasText("Your unsent note") {
+		t.Errorf("the note of d1 is drawn under d2: %q", tt.Texts())
 	}
 }
