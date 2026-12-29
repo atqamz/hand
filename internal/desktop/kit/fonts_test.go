@@ -57,16 +57,19 @@ func TestTheFontsKeepTheirFaces(t *testing.T) {
 }
 
 func TestATextWithMissingLettersStillDraws(t *testing.T) {
-	draw := func(s string) []byte {
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Text(c, s).Font(Sans).FontSize(Display.Size).TextColor(ui.Hex("#000000"))
-		}, 200, 60)
-		return tt.Image().Pix
-	}
-	missing := draw("\U0010FFFD\U0010FFFD")
-	hausa := draw("ƙƴ")
-	if bytes.Equal(hausa, draw("")) || bytes.Equal(hausa, missing) {
-		t.Errorf("Hausa letters that %s lacks draw as nothing or as the missing-letter mark: no system font filled in", Sans)
+	for _, dark := range []bool{false, true} {
+		draw := func(s string) []byte {
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Text(c, s).Font(Sans).FontSize(Display.Size)
+			}, 200, 60)
+			tt.SetDark(dark)
+			return tt.Image().Pix
+		}
+		missing := draw("\U0010FFFD\U0010FFFD")
+		hausa := draw("ƙƴ")
+		if bytes.Equal(hausa, draw("")) || bytes.Equal(hausa, missing) {
+			t.Errorf("dark=%v: Hausa letters that %s lacks draw as nothing or as the missing-letter mark: no system font filled in", dark, Sans)
+		}
 	}
 }
 
