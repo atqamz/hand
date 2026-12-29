@@ -23,8 +23,10 @@ until the app shows one more, and prints how many seconds that took.
 
 awake  screen on, nothing forced: the live feed
 kill   am kill on the app's process, then a new alert; the service has to come
-       back by itself (falls back to am crash when the process survives am kill)
-doze   unplug, screen off, deep Doze forced with dumpsys deviceidle
+       back by itself (a process that survives am kill is killed with run-as,
+       which only a debug build allows)
+doze   unplug, screen off, wait until the app stops its live feed (about 2 to 4
+       minutes), deep Doze forced with dumpsys deviceidle
 EOF
   exit 2
 }
@@ -91,16 +93,29 @@ prepare() {
       local after
       after=$(pid_)
       if [ -n "$before" ] && [ "$after" = "$before" ]; then
-        echo "kill: pid $before survived am kill, using am crash"
-        sh_ am crash "$package" || true
+        echo "kill: pid $before survived am kill, using run-as"
+        sh_ run-as "$package" kill -9 "$before" || true
         sleep 3
         after=$(pid_)
+        if [ "$after" = "$before" ]; then
+          echo "kill: pid $before was not killed, this round measures a running app"
+        fi
       fi
       echo "kill: pid ${before:-none} -> ${after:-none}"
       ;;
     doze)
       sh_ dumpsys battery unplug
+      adb_ logcat -c
       sh_ input keyevent KEYCODE_SLEEP
+      local waited=0
+      until adb_ logcat -d -s HandAlerts | grep 'idle sleep' >/dev/null; do
+        if [ "$waited" -ge 600 ]; then
+          echo "doze: the app did not stop its live feed in 600s" >&2
+          exit 1
+        fi
+        sleep 5
+        waited=$((waited + 5))
+      done
       sh_ dumpsys deviceidle enable deep >/dev/null
       sh_ dumpsys deviceidle force-idle >/dev/null
       echo "doze: deep state $(sh_ dumpsys deviceidle get deep)"
