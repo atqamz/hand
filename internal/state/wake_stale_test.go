@@ -78,7 +78,7 @@ func TestAWakeIsDroppedOnlyWhenNothingIsLeftToDo(t *testing.T) {
 	share := func(t *testing.T, s *Store, a Attempt) {
 		t.Helper()
 		must(t, s.NoteHeldSend(ctx, a.ID))
-		_, err := s.FireOpenShares(ctx, func(string, string) bool { return false })
+		_, err := s.FireOpenShares(ctx, func(string, string) (bool, error) { return false, nil })
 		must(t, err)
 	}
 	for _, c := range []struct {

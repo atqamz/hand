@@ -180,7 +180,7 @@ func (w *watcher) limits(ctx context.Context, c luvus.Client, caps luvus.Capabil
 	if err != nil {
 		return err
 	}
-	open, err := w.st.FireOpenShares(ctx, w.shareNotOpen)
+	open, err := w.st.FireOpenShares(ctx, w.share)
 	if err != nil {
 		return err
 	}

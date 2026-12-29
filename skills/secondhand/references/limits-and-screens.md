@@ -17,7 +17,7 @@ For claude, codex, agy, copilot and commandcode, Hand holds new starts on that h
 
 ## The operator's own share
 
-`is at your own share`: the operator lets only part of a Claude account's week open each workday, and that part is used. Hand refuses starts and messages on that account until the time it names, keeps its own messages to workers, and sends one `limit.reset` wake when more opens. The wake names what was refused and which workers wait, and none comes when there is neither: so try the command once, then do not poll or arm a timer for it. Pass `--anyway` (it covers one command), or start the work on another account or harness, only when the operator said so for that task: the hold is the operator's choice. A refusal that names a fault in `budget.json` is the operator's to repair.
+`is at your own share`: the operator lets only part of a Claude account's week open each workday, and that part is used. Hand refuses starts and messages on that account until the time it names, keeps its own messages to workers, and sends one `limit.reset` wake when more opens. The wake names what was refused at the share and which workers wait; without either, none comes. So try the command once, and do not poll or arm a timer for it. Hand forgets a start that a fault in `budget.json` refused: start it again after the repair. Pass `--anyway` (it covers one command), or start the work on another account or harness, only when the operator said so for that task: the hold is the operator's choice. A refusal that names a fault in `budget.json` is the operator's to repair.
 
 ## A worker at its own limit
 

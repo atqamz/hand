@@ -94,14 +94,14 @@ func (r *runner) shareHold(harnessName, account string) (s budget.Share, held bo
 	return s, held, nil
 }
 
-func (w *watcher) shareHeld(harnessName, account string) bool {
-	_, held, err := budget.Held(w.r.env.Getenv, harnessName, account, w.r.env.Now())
-	return held && err == nil
+func (w *watcher) share(harnessName, account string) (held bool, err error) {
+	_, held, err = budget.Held(w.r.env.Getenv, harnessName, account, w.r.env.Now())
+	return held, err
 }
 
-func (w *watcher) shareNotOpen(harnessName, account string) bool {
-	_, held, err := budget.Held(w.r.env.Getenv, harnessName, account, w.r.env.Now())
-	return held || err != nil
+func (w *watcher) shareHeld(harnessName, account string) bool {
+	held, err := w.share(harnessName, account)
+	return held && err == nil
 }
 
 func (w *watcher) startsHeld(ctx context.Context, tasks []int64) (bool, error) {

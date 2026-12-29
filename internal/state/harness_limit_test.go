@@ -549,8 +549,8 @@ func TestAShareHoldIsNoUsageLimit(t *testing.T) {
 	if limits, err := f.s.Limits(ctx); err != nil || len(limits) != 0 {
 		t.Fatalf("limits beside the hold = %+v, %v", limits, err)
 	}
-	held := func(string, string) bool { return true }
-	open := func(harness, account string) bool { return harness != "claude" || account != "" }
+	held := func(string, string) (bool, error) { return true, nil }
+	open := func(harness, account string) (bool, error) { return harness != "claude" || account != "", nil }
 	if end, ok, err := f.s.EndedLimit(ctx, "claude", ""); err != nil || !ok || end.IsZero() {
 		t.Fatalf("the ended limits beside the hold: %s, %v, %v", end, ok, err)
 	}
@@ -583,7 +583,7 @@ func TestTheNextHoldKeepsWhoStillWaits(t *testing.T) {
 	opens := func(want string) {
 		t.Helper()
 		*f.now = f.now.Add(24 * time.Hour)
-		fired, err := f.s.FireOpenShares(ctx, func(string, string) bool { return false })
+		fired, err := f.s.FireOpenShares(ctx, func(string, string) (bool, error) { return false, nil })
 		if want = "your own share of claude (default) is open again: " + want; err != nil || !slices.Equal(fired, []string{want}) {
 			t.Fatalf("opened = %q, %v; want %q", fired, err, want)
 		}
@@ -600,6 +600,56 @@ func TestTheNextHoldKeepsWhoStillWaits(t *testing.T) {
 		t.Fatalf("the second hold lists %+v, %v; want a2, a4 and a1", rows, err)
 	}
 	opens("waiting a2 (message not sent), a4 (message not sent), a1")
+
+	for _, share := range []struct {
+		held  bool
+		fault error
+		want  bool
+	}{{false, ErrInvalid, true}, {true, nil, false}, {false, ErrInvalid, false}} {
+		fired, err := f.s.FireOpenShares(ctx, func(string, string) (bool, error) { return share.held, share.fault })
+		if err != nil || len(fired) != 0 {
+			t.Fatalf("held %v, fault %v: opened = %q, %v", share.held, share.fault, fired, err)
+		}
+		if rows, err := limitRows(ctx, f.s.db, ` WHERE provider = '`+shareProvider+`'`); err != nil || len(rows) != 1 || rows[0].Woken != share.want {
+			t.Fatalf("held %v, fault %v: %+v, %v; want woken %v", share.held, share.fault, rows, err, share.want)
+		}
+	}
+	opens("waiting a2 (message not sent), a4 (message not sent), a1")
+}
+
+func TestARefusedStartIsNamedUntilAWorkerStarts(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	a := f.attempt(t, "claude")
+	refused := func() {
+		t.Helper()
+		if err := f.s.NoteHeldStart(ctx, a.TaskID, "claude", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opens := func(want string) {
+		t.Helper()
+		fired, err := f.s.FireOpenShares(ctx, func(string, string) (bool, error) { return false, nil })
+		if want = "your own share of claude (default) is open again: no worker waits" + want; err != nil || !slices.Equal(fired, []string{want}) {
+			t.Fatalf("opened = %q, %v; want %q", fired, err, want)
+		}
+	}
+	end := func(id int64) {
+		t.Helper()
+		if _, err := f.s.EndAttempt(ctx, id, AttemptFailed, "gone"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end(a.ID)
+	refused()
+	opens("; not started t1")
+	refused()
+	b, err := f.s.AddAttempt(ctx, AttemptSpec{TaskID: a.TaskID, Harness: "claude", Model: "m", Argv: []string{"/bin/claude"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	end(b.ID)
+	opens("")
 }
 
 func TestAHeldWorkerIsWatchedUnlessTheShareHasAFault(t *testing.T) {

@@ -33,23 +33,29 @@ func waitForShare(ctx context.Context, tx *sql.Tx, at, harness, account, ref str
 			harness, shareProvider, account, at, ref)
 		return err
 	}
-	var refs []string
-	for _, r := range rows[0].Stopped {
-		note := r
-		if rows[0].Woken && r != ref {
-			if note, err = waitsForShare(ctx, tx, r, rows[0].Since); err != nil {
-				return err
-			}
-		}
-		if note != "" {
-			refs = append(refs, r)
-		}
+	refs, err := stillWait(ctx, tx, rows[0], ref)
+	if err != nil {
+		return err
 	}
 	if !slices.Contains(refs, ref) {
 		refs = append(refs, ref)
 	}
 	_, err = tx.Exec(`UPDATE harness_limit SET stopped = ?, woken_at = ''`+limitKey, strings.Join(refs, " "), harness, shareProvider, account)
 	return err
+}
+
+func stillWait(ctx context.Context, tx *sql.Tx, l Limit, keep string) ([]string, error) {
+	var refs []string
+	for _, ref := range l.Stopped {
+		note, err := waitsForShare(ctx, tx, ref, l.Since)
+		if err != nil {
+			return nil, err
+		}
+		if note != "" || ref == keep {
+			refs = append(refs, ref)
+		}
+	}
+	return refs, nil
 }
 
 func (s *Store) NoteHeldSend(ctx context.Context, attemptID int64) error {
@@ -99,31 +105,48 @@ func (s *Store) NoteHeldTurnEnd(ctx context.Context, attemptID int64) (waits boo
 	return waits && err == nil, err
 }
 
-func (s *Store) FireOpenShares(ctx context.Context, held func(harness, account string) bool) ([]string, error) {
-	const unfired = ` WHERE woken_at = '' AND provider = '` + shareProvider + `'`
-	rows, err := limitRows(ctx, s.db, unfired)
+func (s *Store) FireOpenShares(ctx context.Context, share func(harness, account string) (held bool, err error)) ([]string, error) {
+	const shares = ` WHERE provider = '` + shareProvider + `'`
+	rows, err := limitRows(ctx, s.db, shares)
 	if err != nil {
 		return nil, err
 	}
-	open := map[string]bool{}
+	turned := map[string]bool{}
 	for _, l := range rows {
-		if !held(l.Harness, l.Account) {
-			open[shareLabel(l.Harness, l.Account)] = true
+		if held, err := share(l.Harness, l.Account); err == nil && held == l.Woken {
+			turned[shareLabel(l.Harness, l.Account)] = held
 		}
 	}
-	if len(open) == 0 {
+	if len(turned) == 0 {
 		return nil, nil
 	}
 	var fired []string
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		fired = nil
-		rows, err := limitRows(ctx, tx, unfired)
+		rows, err := limitRows(ctx, tx, shares)
 		if err != nil {
 			return err
 		}
 		for _, l := range rows {
 			label := shareLabel(l.Harness, l.Account)
-			if !open[label] {
+			held, ok := turned[label]
+			if !ok || held != l.Woken {
+				continue
+			}
+			if held {
+				refs, err := stillWait(ctx, tx, l, "")
+				if err != nil {
+					return err
+				}
+				if len(refs) == 0 {
+					continue
+				}
+				if _, err := tx.Exec(`UPDATE harness_limit SET stopped = ?, woken_at = ''`+limitKey, strings.Join(refs, " "), l.Harness, l.Provider, l.Account); err != nil {
+					return err
+				}
+				if err := emit(tx, s.stamp(), "limit.held", 0, "your own share of "+label+" is used up again: "+strings.Join(refs, ", ")+" still waiting"); err != nil {
+					return err
+				}
 				continue
 			}
 			var workers, tasks []string
@@ -170,7 +193,9 @@ func waitsForShare(ctx context.Context, tx *sql.Tx, ref string, since time.Time)
 	}
 	if strings.HasPrefix(ref, "t") {
 		var n int
-		err := tx.QueryRow(`SELECT count(*) FROM task t WHERE t.id = ? AND t.status = ? AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.task_id = t.id AND a.status IN (?, ?))`,
+		err := tx.QueryRow(`SELECT count(*) FROM task t WHERE t.id = ? AND t.status = ? AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.task_id = t.id AND a.status IN (?, ?))
+			AND NOT EXISTS (SELECT 1 FROM event e WHERE e.task_id = t.id AND e.kind = 'attempt.launching' AND e.seq > (
+				SELECT max(h.seq) FROM event h WHERE h.task_id = t.id AND h.kind = 'limit.held' AND h.detail LIKE 't' || t.id || ': %'))`,
 			id, StatusActive, AttemptLaunching, AttemptRunning).Scan(&n)
 		if err != nil || n == 0 {
 			return "", err
