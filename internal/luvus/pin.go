@@ -30,7 +30,7 @@ type Pin struct {
 	PinnedAt string `json:"pinned_at"`
 }
 
-const Tested = "0.14.3"
+const Tested = "0.15.0"
 
 var versionLine = regexp.MustCompile(`^luvus (\d+\.\d+\.\d+)$`)
 
@@ -155,6 +155,24 @@ func Keep(ctx context.Context, store, bin string, env []string, now time.Time) (
 	}
 	p := Pin{Path: dest, SHA256: hash, Version: version, Source: bin, PinnedAt: now.UTC().Format(time.RFC3339)}
 	return p, writePin(store, p)
+}
+
+func Kept(store string, pin Pin, version string) (string, bool) {
+	dirs, _ := os.ReadDir(store)
+	for _, d := range dirs {
+		short, ok := strings.CutPrefix(d.Name(), version+"-")
+		if !ok || len(short) != 8 {
+			continue
+		}
+		path := filepath.Join(store, d.Name(), filepath.Base(pin.Path))
+		if resolvesInside(store, path) != nil {
+			continue
+		}
+		if have, err := fileSum(path); err == nil && strings.HasPrefix(have, short) {
+			return path, true
+		}
+	}
+	return "", false
 }
 
 func (p Pin) Verify() error {

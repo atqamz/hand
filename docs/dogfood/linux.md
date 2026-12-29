@@ -94,7 +94,7 @@ echo "export FID=$FID LUVUS_BIN=$(hand luvus show | sed -n 's/^pin: [^ ]* //p') 
 
 Expected:
 - the install prints `installed hand version: 0.11.0 to /tmp/hand-dogfood.XXXXXX/bin/hand` (the version can be newer), and `command -v hand` prints that path;
-- `hand init` prints `created: true` and a `luvus: pinned 0.14.3 (...)` line (the version is the tested one; on arm64 the download is the `aarch64-unknown-linux-musl` build);
+- `hand init` prints `created: true` and a `luvus:` line with `pinned VERSION (...)`: VERSION is that of the `luvus` on `PATH`, and with none there the tested one, `0.15.0` (on arm64 the download is the `aarch64-unknown-linux-musl` build);
 - `hand fleet list` shows exactly one fleet, whose home is under the temporary folder, with state `ok`;
 - `hand models claude` shows a `claude,haiku` row;
 - after `. $D/env.sh`, `echo "${XDG_RUNTIME_DIR:-unset}"` prints `unset`.

@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/luvus"
 )
 
 var realHand = sync.OnceValues(func() (string, error) {
@@ -40,6 +43,8 @@ func TestRunLeavesAFleetThatStillHasA07FileIntact(t *testing.T) {
 	f.srv.files["hand-linux-amd64.tar.gz"] = archive
 	f.srv.files["hand-darwin-arm64.tar.gz"] = archive
 	f.srv.files["checksums.txt"] = []byte(s + "  hand-linux-amd64.tar.gz\n" + s + "  hand-linux-arm64.tar.gz\n" + s + "  hand-darwin-arm64.tar.gz\n")
+	keepLuvusIn(t, fleet.LuvusStore(f.alpha), luvus.Tested)
+	f.version = luvus.Tested
 	f.setenv("SECONDHAND_HOME=" + f.root)
 	marker := filepath.Join(f.alpha, "state", "hand.db")
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {

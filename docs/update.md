@@ -27,6 +27,8 @@ A server that runs another version than the pin is switched, fleet by fleet, onl
 
 Any failure at step 4 to 6 (the supervisor's stop, the server's stop or start, a wrong version) records `luvus.failed` with the reason (a server that comes back with another version is one), puts the supervisor and the watcher back, and leaves `hand update` with a non-zero exit. The board's timer does not try that pin again; your own `hand update` does, once the fleet is settled again. `luvus.failed` and `luvus.switched` are events like the others, so the 15 minutes start again after each. A `hand update` run inside a fleet's Luvus panes (`LUVUS_SESSION` names that fleet's session) leaves that fleet pending; the board's timer runs outside every pane and may switch it later.
 
+While a fleet waits for its switch, its server still runs the older Luvus and its workers go on. Luvus 0.15.0 attaches only to a server of its own version, so `hand attach` then runs the kept copy of the server's version from the fleet's `luvus/` folder. Without that copy it exits 3 and attach works again after the switch. Do not run `luvus server restart`, which a Luvus of another version advises: it ends the live workers.
+
 What a switch costs:
 - a `hand attach` viewer is disconnected (Luvus cannot tell Hand who is attached): attach again;
 - text typed but not sent in the supervisor's pane is lost if the screen stayed still for the 30 seconds (a supervisor whose screen keeps changing while idle never passes that check, so its fleet stays pending);

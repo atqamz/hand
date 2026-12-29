@@ -55,7 +55,7 @@ body:
         channel: stable
         commit: 0123456789ab
         schema: 10
-        luvus: 0.14.3
+        luvus: 0.15.0
     validations:
       required: true
   - type: input

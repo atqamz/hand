@@ -496,6 +496,7 @@ The copy of a Luvus binary that Hand runs, kept in the fleet folder under `luvus
 
 - `hand init` pins the `luvus` on `PATH` when there is no pin, and downloads the tested version, checked against its SHA-256, when there is none on `PATH` either. `hand luvus pin` without `BIN` does the same when there is no pin. `hand luvus pin [BIN]` pins another binary, and old copies stay for rollback.
 - The server start and `hand attach` check the copy's sha256 and refuse a copy that changed on disk.
+- While the running server's version is not the pinned one, `hand attach` runs the kept copy of the server's version, and exits 3 when the fleet keeps none.
 - A new pin reaches a running server only when that server restarts. `hand luvus show` prints the server's version (from a UHP `ping`) and whether it is the pinned copy: `yes`, `no`, `not running` or `unknown`. Restarting it ends every live pane, so Hand does it only for a quiet, settled fleet (Luvus switch, under Update): `hand update` or the board's timer switches such a fleet, or you stop the server yourself, let the next `hand` command start the pinned copy, and resume the supervisor.
 
 ### Pane

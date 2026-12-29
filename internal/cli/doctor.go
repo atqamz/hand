@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -107,11 +108,11 @@ func cmdDoctor(r *runner, args []string) error {
 		c.add("fleet", "info", "the fleet checks were skipped: they need the secondhand folder")
 	} else {
 		pin, pinned := r.doctorPin(ctx, &d, &c, root, path)
-		if pinned {
-			r.doctorCodexWake(ctx, &c, tools, pin.Version)
-		}
 		r.doctorIroh(ctx, &d, &c, root, path)
-		r.doctorFleet(ctx, &d, &c, root, pin, pinned)
+		running := r.doctorFleet(ctx, &d, &c, root, pin, pinned)
+		if pinned {
+			r.doctorCodexWake(ctx, &c, tools, cmp.Or(running, pin.Version))
+		}
 		r.doctorWatchUnits(ctx, &c, root)
 		r.doctorUpdate(&c, root)
 	}
@@ -133,7 +134,7 @@ var (
 	versionNumber = regexp.MustCompile(`\d+\.\d+\.\d+`)
 )
 
-func (r *runner) doctorCodexWake(ctx context.Context, c *checks, tools []tool, pinned string) {
+func (r *runner) doctorCodexWake(ctx context.Context, c *checks, tools []tool, server string) {
 	i := slices.IndexFunc(tools, func(t tool) bool { return t.name == "codex" })
 	if doctorOS != "windows" || i < 0 {
 		return
@@ -142,7 +143,7 @@ func (r *runner) doctorCodexWake(ctx context.Context, c *checks, tools []tool, p
 	if err != nil {
 		return
 	}
-	fix := codexWakeFix(out, pinned)
+	fix := codexWakeFix(out, server)
 	for _, row := range c.rows {
 		if fix != "" && row[0] == "harness codex" {
 			row[1], row[2] = "warn", fix
@@ -150,12 +151,12 @@ func (r *runner) doctorCodexWake(ctx context.Context, c *checks, tools []tool, p
 	}
 }
 
-func codexWakeFix(version, pinned string) string {
+func codexWakeFix(version, server string) string {
 	codex := versionNumber.FindString(version)
-	if codex == "" || update.Newer("0.174.0", codex) || update.Newer(pinned, "0.14.3") {
+	if codex == "" || update.Newer("0.174.0", codex) || update.Newer(server, "0.14.3") {
 		return ""
 	}
-	return "Luvus " + pinned + " cannot see this Codex's prompt on Windows, so wakes and messages wait; set NO_COLOR=1 before the Luvus server starts, or use Codex 0.173.0"
+	return "Luvus " + server + " cannot see this Codex's prompt on Windows, so wakes and messages wait; set NO_COLOR=1 before the Luvus server starts, or use Codex 0.173.0"
 }
 
 func doctorHand(d *toon.Doc, c *checks, path string) {
@@ -272,7 +273,7 @@ func (r *runner) doctorLayout(c *checks, root, id string) {
 	}
 }
 
-func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root string, pin luvus.Pin, pinned bool) {
+func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root string, pin luvus.Pin, pinned bool) (running string) {
 	var id string
 	if r.home != "" {
 		defer func() { r.doctorRestorePoints(c, root, id) }()
@@ -346,8 +347,8 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 	doctorAccounts(ctx, st, c, r.env.Getenv)
 	doctorMCPServices(ctx, st, c, r.home, r.env.Now())
 	doctorMemory(c, r.home)
-	version, err := r.client(fleet.Session(f.ID)).Version(ctx)
-	server, match := luvus.Match(pin, pinned, version, err)
+	running, err = r.client(fleet.Session(f.ID)).Version(ctx)
+	server, match := luvus.Match(pin, pinned, running, err)
 	d.Field("server", server)
 	switch match {
 	case "yes":
@@ -382,6 +383,7 @@ func (r *runner) doctorFleet(ctx context.Context, d *toon.Doc, c *checks, root s
 	default:
 		c.add("watcher", "info", "none runs, and none is needed until a supervisor starts")
 	}
+	return
 }
 
 func doctorAccounts(ctx context.Context, st *state.Store, c *checks, getenv func(string) string) {

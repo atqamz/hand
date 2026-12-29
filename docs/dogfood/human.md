@@ -36,7 +36,7 @@ Hand: 0.11.0 stable abc1234def56   (the first lines of `hand version`)
 OS: macOS 15.1, arm64
 Shell: zsh 5.9
 claude: 2.1.0
-Luvus: 0.14.3
+Luvus: 0.15.0
 Run: human
 
 - [x] M0 Install and temporary home: pass
