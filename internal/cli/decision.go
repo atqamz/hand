@@ -41,12 +41,13 @@ func cmdDecisionAsk(r *runner, args []string) error {
 	prURL := fs.String("pr", "", "pull or merge request this decision approves a merge of")
 	approve := fs.String("approve-option", "", "option that approves the merge of --pr")
 	override := fs.Bool("override", false, "the question asks to override a red or running check of --pr")
+	to := fs.String("to", "", "attempt that a plain choice from the listed options goes straight to")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) < 1 || (*file == "") != (len(pos) == 2) || len(pos) > 2 {
-		return usageError{"usage: hand decision ask [--multi] [--file PATH|-] [--pr URL --approve-option N [--override]] tN [QUESTION]; give exactly one of --file or QUESTION"}
+		return usageError{"usage: hand decision ask [--multi] [--file PATH|-] [--to aN | --pr URL --approve-option N [--override]] tN [QUESTION]; give exactly one of --file or QUESTION"}
 	}
 	if *multi && (*prURL != "" || *approve != "" || *override) {
 		return usageError{"--multi cannot go with --pr, --approve-option or --override; a merge approval picks one option"}
@@ -54,6 +55,15 @@ func cmdDecisionAsk(r *runner, args []string) error {
 	id, err := parseID("t", pos[0])
 	if err != nil {
 		return err
+	}
+	var target int64
+	if *to != "" {
+		if *prURL != "" || *approve != "" || *override {
+			return usageError{"--to cannot go with --pr, --approve-option or --override; a merge approval is for the supervisor"}
+		}
+		if target, err = parseID("a", *to); err != nil {
+			return err
+		}
 	}
 	question := ""
 	if len(pos) == 2 {
@@ -82,15 +92,22 @@ func cmdDecisionAsk(r *runner, args []string) error {
 		}
 	}
 	var d state.Decision
-	if *multi {
+	switch {
+	case target != 0:
+		d, err = st.AskTo(context.Background(), id, question, *multi, target)
+	case *multi:
 		d, err = st.AskMulti(context.Background(), id, question)
-	} else {
+	default:
 		d, err = st.AskPR(context.Background(), id, question, pr)
 	}
 	if err != nil {
 		return err
 	}
-	return r.print(decisionDoc(d))
+	doc := decisionDoc(d)
+	if target != 0 {
+		doc.Field("to", state.AttemptRef(target))
+	}
+	return r.print(doc)
 }
 
 func cmdDecisionAnswer(r *runner, args []string) error {
@@ -114,13 +131,16 @@ func cmdDecisionAnswer(r *runner, args []string) error {
 		return err
 	}
 	var d state.Decision
+	var to int64
+	why := ""
 	if isCard {
 		if err := r.needTerminal("decision answer "+state.DecisionRef(id), r.terminal()); err != nil {
 			return err
 		}
 		d, err = st.AnswerSecret(context.Background(), id, pos[1], *by, state.ChosenGrant(card, pos[1]))
 	} else {
-		d, err = st.Answer(context.Background(), id, pos[1], *by)
+		held, heldErr := r.watchHeld()
+		d, to, why, err = st.AnswerRouted(context.Background(), id, pos[1], *by, heldErr == nil && held)
 	}
 	if err != nil {
 		return err
@@ -128,6 +148,13 @@ func cmdDecisionAnswer(r *runner, args []string) error {
 	doc := decisionDoc(d)
 	if miss := d.ApprovalMiss(); miss != "" {
 		doc.Field("warn", miss)
+	}
+	switch {
+	case to == 0:
+	case why == "":
+		doc.Field("direct", "yes: Hand sends this answer to "+state.AttemptRef(to)+" and does not wake the supervisor for it")
+	default:
+		doc.Field("direct", "no: "+why+"; the supervisor is woken")
 	}
 	return r.print(doc)
 }

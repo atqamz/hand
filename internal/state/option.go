@@ -3,6 +3,7 @@ package state
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/atqamz/hand/internal/markdown"
@@ -76,6 +77,26 @@ func (d Decision) spellOut(answer string) string {
 		}
 	}
 	return answer
+}
+
+func (d Decision) plainChoice() bool {
+	if d.PR.Set() {
+		return false
+	}
+	options, rest, taken := Options(d.Body()), d.Answer, map[string]bool{}
+	for rest != "" {
+		i := slices.IndexFunc(options, func(o Option) bool {
+			after, ok := strings.CutPrefix(rest, o.Value())
+			_, one := d.option(o.Key)
+			return ok && one && !o.Other() && !taken[o.Key] && (after == "" || d.Multi && strings.HasPrefix(after, "; ") && after != "; ")
+		})
+		if i < 0 {
+			return false
+		}
+		taken[options[i].Key] = true
+		rest = strings.TrimPrefix(strings.TrimPrefix(rest, options[i].Value()), "; ")
+	}
+	return len(taken) > 0
 }
 
 func (d Decision) ChosenKey() string {

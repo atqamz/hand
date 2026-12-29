@@ -384,6 +384,23 @@ func (s *Store) idSet(ctx context.Context, q string, args ...any) (map[int64]boo
 	return out, rows.Err()
 }
 
+func (s *Store) idList(ctx context.Context, q string, args ...any) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) UnackedReportCount(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM report WHERE acked_at = ''`).Scan(&n)
@@ -393,7 +410,7 @@ func (s *Store) UnackedReportCount(ctx context.Context) (int, error) {
 const quietReportQuery = `SELECT id, status, next, until_at FROM report WHERE attempt_id = ? AND EXISTS (
 	SELECT 1 FROM event WHERE task_id = ? AND kind = 'attempt.reported' AND detail LIKE ?
 	AND seq > max(COALESCE((SELECT MAX(seq) FROM event WHERE task_id = ? AND kind IN ('attempt.quiet', 'attempt.idle') AND detail LIKE ?), 0),
-		COALESCE((SELECT MAX(seq) FROM event WHERE task_id = ? AND kind = 'attempt.sent' AND detail LIKE ?), 0))
+		COALESCE((SELECT MAX(seq) FROM event WHERE task_id = ? AND kind = 'attempt.sent' AND (detail LIKE ? OR detail GLOB ?)), 0))
 ) ORDER BY id DESC LIMIT 1`
 
 func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError string) (kind, detail string, err error) {
@@ -415,7 +432,7 @@ func (s *Store) RecordTurnEnd(ctx context.Context, attemptID int64, apiError str
 		prefix := AttemptRef(attemptID) + ": %"
 		var id int64
 		var status, next, untilAt string
-		err = tx.QueryRow(quietReportQuery, attemptID, a.TaskID, prefix, a.TaskID, prefix, a.TaskID, AttemptRef(attemptID)+": r%").Scan(&id, &status, &next, &untilAt)
+		err = tx.QueryRow(quietReportQuery, attemptID, a.TaskID, prefix, a.TaskID, prefix, a.TaskID, AttemptRef(attemptID)+": r%", AttemptRef(attemptID)+": d[0-9]*").Scan(&id, &status, &next, &untilAt)
 		switch {
 		case err == nil:
 			detail = "turn ended; reported " + ReportRef(id) + " " + status

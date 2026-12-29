@@ -23,26 +23,35 @@ func wakeEvents(ctx context.Context, st *state.Store, after int64) ([]state.Even
 		return nil, err
 	}
 	for i, e := range events {
-		if e.Kind != "attempt.reported" || e.Rule != state.RuleHanded {
+		if e.Rule != state.RuleHanded {
 			continue
 		}
-		_, rest, _ := strings.Cut(e.Detail, ": ")
-		ref, _, _ := strings.Cut(rest, " ")
-		id, err := parseID("r", ref)
+		prefix, note := "r", st.HandNote
+		ref := e.Detail
+		switch e.Kind {
+		case "attempt.reported":
+			_, rest, _ := strings.Cut(e.Detail, ": ")
+			ref, _, _ = strings.Cut(rest, " ")
+		case "decision.answered":
+			prefix, note = "d", st.AnswerNote
+		default:
+			continue
+		}
+		id, err := parseID(prefix, ref)
 		if err != nil {
 			return nil, err
 		}
-		note, err := st.HandNote(ctx, id)
+		added, err := note(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		events[i].Detail += note
+		events[i].Detail += added
 	}
 	return events, nil
 }
 
 func wakes(e state.Event) bool {
-	return e.Rule != state.RuleReminded && (e.Kind != "attempt.reported" || e.Wakes())
+	return e.Rule != state.RuleReminded && (e.Kind != "attempt.reported" && e.Kind != "decision.answered" || e.Wakes())
 }
 
 func init() {

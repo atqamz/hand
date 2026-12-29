@@ -73,10 +73,10 @@ A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` li
 - Any detail that ends in "will not clear by itself: …": the provider refuses every request (credit, billing or key). Never send "continue". Stop the attempt and start a fresh one on another provider, or ask the operator when the fix is theirs.
 - `attempt.limited` otherwise: a usage limit; the detail has its reset time. Wait for `limit.reset`, unless the work is urgent or the reset is unknown: then `references/limits-and-screens.md`.
 - `limit.reset`: attempts marked `(continues by itself)` need nothing. For each other one: `hand attempt send --text "continue" aN`.
-- `order.failed` (a `send`, `stop`, `clean` or report failed), `attempt.unreadable` (Luvus cannot check that terminal): read `references/waiting.md` first.
+- `order.failed` (a `send`, `stop`, `clean`, report or answer failed), `attempt.unreadable` (Luvus cannot check that terminal): read `references/waiting.md` first.
 - `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Anything else is a question for the operator. For copilot and codex screens: `references/limits-and-screens.md`.
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
-- `decision.answered`: `hand decision show dN`, then continue the task with the answer. Secret card: `references/secrets.md`.
+- `decision.answered`: `hand decision show dN`, then continue the task with the answer; with `sent to`, send nothing. Secret card: `references/secrets.md`.
 - `report.due`: the task that a worker's report named with `--next task:tN` finished. Read that report and act on it.
 - `attempt.capped`: a worker hit its own memory or process limit: `references/limits-and-screens.md`.
 - `timer.fired`: check what the note names, then act.
@@ -95,7 +95,7 @@ Arm a timer, then end the turn: `hand wake --after 30m --note "check PR 909"`, `
 `hand decision ask tN "QUESTION"`.
 
 - The first line is a headline of at most 120 characters. Details follow below it, with commands in code blocks. For a long question use `hand decision ask --file - tN` with the text on stdin.
-- Write each option on one numbered line as `N. Label — consequence (recommended)`, and number nothing else. When several may be chosen, add `--multi` (not with `--pr`, `--approve-option` or `--override`).
+- Write each option on one numbered line as `N. Label — consequence (recommended)`, and number nothing else. Several choices: `--multi`. When aN needs only the chosen option to go on: `--to aN`. Neither with `--pr`, `--approve-option` or `--override`.
 - A visual choice shows a picture: save it under this folder and put `![caption](reports/tN/file.png)` on a line of its own, or below the option it shows. At most 6; web addresses are not loaded. Show proof of a result in a report the same way.
 - Name a document for the operator by its absolute path in the body, not the headline, so the Board links it.
 

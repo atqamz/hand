@@ -145,7 +145,7 @@ func Build(ctx context.Context, st *state.Store, home, pane string, watch, manag
 		if err != nil {
 			return nil, err
 		}
-		row := []string{state.TaskRef(t.ID), t.Project, Clip(t.Title, b.TitleBytes), c.attempt, c.report, strconv.Itoa(c.open)}
+		row := []string{state.TaskRef(t.ID), t.Project, Clip(t.Title, b.TitleBytes), c.attempt, c.report, strconv.Itoa(c.open) + c.answers}
 		if activeNested {
 			row = append(row, parentCell(t))
 		}
@@ -354,14 +354,17 @@ func queues(ctx context.Context, st *state.Store, b Budget) (decisionRows [][]st
 }
 
 type cells struct {
-	attempt, report string
-	open            int
+	attempt, report, answers string
+	open                     int
 }
 
 func taskCells(ctx context.Context, st *state.Store, t state.Task, signals map[int64]state.Event, waits map[int64]state.Timer) (cells, error) {
 	c := cells{attempt: "none", report: "none"}
 	var err error
 	if c.open, err = st.OpenDecisionCount(ctx, t.ID); err != nil {
+		return c, err
+	}
+	if c.answers, err = st.AnswerNotes(ctx, t.ID); err != nil {
 		return c, err
 	}
 	a, ok, err := st.LatestAttempt(ctx, t.ID)
@@ -485,7 +488,7 @@ func Short(ctx context.Context, st *state.Store, since int64, pane string, watch
 		if err != nil {
 			return nil, err
 		}
-		taskRows = append(taskRows, []string{state.TaskRef(t.ID), t.Project, Clip(t.Title, b.TitleBytes), t.Status, c.attempt, c.report, strconv.Itoa(c.open)})
+		taskRows = append(taskRows, []string{state.TaskRef(t.ID), t.Project, Clip(t.Title, b.TitleBytes), t.Status, c.attempt, c.report, strconv.Itoa(c.open) + c.answers})
 	}
 	decisionRows, openTotal, reportRows, unacked, err := queues(ctx, st, b)
 	if err != nil {

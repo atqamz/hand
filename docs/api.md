@@ -403,7 +403,7 @@ An action's answer carries the words a client shows as a toast, in two places: t
 
 | Action | `receipt` |
 |---|---|
-| `POST /api/v1/decision/{dN}/answer` | `d1 answered · s1 reads it now`, or `d1 answered · no supervisor is running; it waits` |
+| `POST /api/v1/decision/{dN}/answer` | `d1 answered · s1 reads it now`, or `d1 answered · no supervisor is running; it waits`, or `d1 answered · Hand sends it to a1` for a plain choice that goes [straight to its worker](vocabulary.md#answer-message) |
 | `POST /api/v1/report/{rN}/ack` | `r1 marked read` |
 | `POST /api/v1/supervisor/start`, `resume` | `Starting the supervisor…` |
 | `POST /api/v1/supervisor/stop` | `s1 stopping` |

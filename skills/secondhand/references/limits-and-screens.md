@@ -23,4 +23,4 @@ For claude, codex, agy, copilot and commandcode, Hand holds new starts on that h
 
 - copilot runs on Auto instead of your model: a launch problem. Stop the attempt and start it again with a model the plan has.
 - copilot is not signed in: it dropped the brief. Ask the operator to run `copilot login`, then stop the attempt and start it again.
-- A codex worker's `question: …` detail is its question to the operator, and keys cannot answer it. Ask with `hand decision ask tN "QUESTION"`, and when the answer arrives `hand attempt send --text "..." aN` it.
+- A codex worker's `question: …` detail is its question to the operator, and keys cannot answer it. Ask with `hand decision ask tN "QUESTION"`, and when the answer arrives `hand attempt send --text "..." aN` it. `--to` does not reach a worker at a question.

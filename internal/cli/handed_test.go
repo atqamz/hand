@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/cli"
+	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -61,15 +63,160 @@ func reportFindings(fx *attemptFixture) string {
 
 type handed struct {
 	from, to, next, pane string
+	ref, what, waiting   string
 	task                 int64
 	fixture              func(*testing.T) (*attemptFixture, *state.Store, string)
 	send                 func(*attemptFixture) string
 }
 
-var fixToReviewer = handed{"a1", "a2", "t2", "3", 2,
+var fixToReviewer = handed{"a1", "a2", "t2", "3", "r2", "report", "a1: r2 done, to be sent to t2", 2,
 	func(t *testing.T) (*attemptFixture, *state.Store, string) { return handedFixture(t, "findings") }, answerFindings}
 
-var findingsToAuthor = handed{"a2", "a1", "t1", "2", 1, authoredFixture, reportFindings}
+var findingsToAuthor = handed{"a2", "a1", "t1", "2", "r2", "report", "a2: r2 done, to be sent to t1", 1, authoredFixture, reportFindings}
+
+var answerToWorker = handed{"a1", "a1", "t1", "2", "d1", "answer", "d1, to be sent to a1", 1, askedFixture, answerColour}
+
+const colours = "Which colour?\n1. red (recommended)\n2. blue\n3. Other: tell me"
+
+func askedFixture(t *testing.T) (*attemptFixture, *state.Store, string) {
+	t.Helper()
+	fx := newAttemptFixture(t)
+	fx.start()
+	fx.h.ok("task", "add", "app", "Another task")
+	fx.h.ok("task", "start", "t2")
+	fx.h.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t2")
+	fx.h.ok("report", "add", "--attempt", "a1", "--status", "stuck", "--text", "Which colour?")
+	has(t, "decision ask", fx.h.ok("decision", "ask", "--to", "a1", "t1", colours), "to: a1")
+	st := openStore(t, fx.h)
+	after, err := st.LastEventSeq(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fx, st, strconv.FormatInt(after, 10)
+}
+
+func answerColour(fx *attemptFixture) string {
+	fx.h.t.Helper()
+	return fx.h.ok("decision", "answer", "d1", "1")
+}
+
+func TestPlainAnswerGoesToTheWorker(t *testing.T) {
+	fx, st, after := askedFixture(t)
+	fx.rt.set(func(rt *fakeRuntime) {
+		rt.status = "idle"
+		rt.onPrompt = func() { rt.status = "working" }
+	})
+	stop := startWatch(t, fx)
+	has(t, "decision answer", answerColour(fx), "yes: Hand sends this answer to a1")
+	eventually(t, func() bool { return lastDetail(t, st, "attempt.sent") != "" })
+	stop()
+
+	sent := fx.rt.prompts()
+	if len(sent) != 1 {
+		t.Fatalf("typed %d messages: %q", len(sent), sent)
+	}
+	has(t, "message", sent[0],
+		"[hand v1 answer] The operator answered d1, a question about your task t1.\n",
+		"decision show d1`.\n",
+		"All rules of your brief still hold.")
+	if strings.Contains(sent[0], "1. red") {
+		t.Fatalf("the message holds the answer: %q", sent[0])
+	}
+	if got, want := lastDetail(t, st, "attempt.sent"), "a1: d1, "+strconv.Itoa(len(sent[0]))+" bytes"; got != want {
+		t.Fatalf("attempt.sent = %q, want %q", got, want)
+	}
+	if out := wakeLines(fx, after); strings.Contains(out, "decision.") || strings.Contains(out, "order.failed") {
+		t.Fatalf("the supervisor is woken: %s", out)
+	}
+	has(t, "orient", fx.h.ok("orient"), "d1 sent to a1")
+	startWatchPastFirstPass(t, fx)()
+	if sent := fx.rt.prompts(); len(sent) != 1 {
+		t.Fatalf("typed again after a restart: %q", sent)
+	}
+	fx.h.ok("report", "add", "--attempt", "a1", "--status", "stuck", "--text", "blocked again")
+	has(t, "wake", wakeLines(fx, after), ",decision.answered,t1,\"d1, sent to a1\"")
+	if out := fx.h.ok("orient"); strings.Contains(out, "d1 sent to") {
+		t.Fatalf("orient after the report: %s", out)
+	}
+}
+
+func TestOnlyAPlainChoiceFromTheListIsSent(t *testing.T) {
+	fx := newAttemptFixture(t)
+	fx.start()
+	st := openStore(t, fx.h)
+	lock, err := os.OpenFile(filepath.Join(fx.h.home, "watch.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"--to", "a1", "--pr", reviewedPR, "--approve-option", "1", "t1", colours},
+		{"--to", "a1", "--override", "t1", colours},
+		{"--to", "a9", "t1", colours},
+	} {
+		if out, _, code := fx.h.run(append([]string{"decision", "ask"}, args...)...); code == 0 {
+			t.Fatalf("decision ask %v: %s", args, out)
+		}
+	}
+	const unheld = "no: no `hand watch` runs for this fleet"
+	const own = "no: the answer is not a plain choice from the listed options"
+	const sends = "yes: Hand sends this answer to a1"
+	ask := func(multi bool, question string) string {
+		args := []string{"decision", "ask", "--to", "a1", "t1", question}
+		if multi {
+			args = append(args, "--multi")
+		}
+		out := fx.h.ok(args...)
+		_, rest, _ := strings.Cut(out, "decision: ")
+		ref, _, _ := strings.Cut(rest, "\n")
+		return ref
+	}
+	has(t, "decision answer", fx.h.ok("decision", "answer", ask(false, colours), "1"), unheld)
+	if ok, err := flock.Lock(lock, false); !ok || err != nil {
+		t.Fatalf("lock = %v, %v", ok, err)
+	}
+	t.Cleanup(func() { _ = flock.Release(lock); _ = lock.Close() })
+	for _, tc := range []struct {
+		name, question, answer, want string
+		multi                        bool
+	}{
+		{"a key", colours, "2", sends, false},
+		{"a choice", colours, "1. red", sends, false},
+		{"own words", colours, "green", own, false},
+		{"a choice with a note", colours, "1. red\n\nbut darker", own, false},
+		{"the Other option", colours, "3", own, false},
+		{"two options of one choice", colours, "1. red; 2. blue", own, false},
+		{"several options", colours, "1. red; 2. blue", sends, true},
+		{"several with own words", colours, "1. red; green", own, true},
+		{"an option twice", colours, "1. red; 1. red", own, true},
+		{"no listed options", "Why?", "because", own, false},
+	} {
+		after, err := st.LastEventSeq(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := ask(tc.multi, tc.question)
+		has(t, tc.name, fx.h.ok("decision", "answer", ref, tc.answer), tc.want)
+		wakes := wakeLines(fx, strconv.FormatInt(after, 10))
+		if woken := strings.Contains(wakes, ",decision.answered,t1,"+ref); woken == (tc.want == sends) {
+			t.Fatalf("%s: wake = %q", tc.name, wakes)
+		}
+	}
+	pending, err := st.PendingHands(context.Background(), 0)
+	if err != nil || len(pending) < 2 {
+		t.Fatalf("pending = %+v, %v", pending, err)
+	}
+	for _, h := range pending[:2] {
+		if why, err := st.StartHand(context.Background(), h, 1); err != nil || why != "" {
+			t.Fatalf("StartHand %s after another answer = %q, %v", h.Ref(), why, err)
+		}
+		if err := st.EndHand(context.Background(), h.Ref(), 1, 10, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ref := ask(false, colours)
+	fx.h.ok("attempt", "stop", "a1")
+	has(t, "stopped", fx.h.ok("decision", "answer", ref, "1"), "no: a1 is stopped")
+}
 
 func wakeLines(fx *attemptFixture, after string) string {
 	out, _, _ := fx.h.run("wait", "--after", after, "--timeout", "1ms")
@@ -267,6 +414,7 @@ func TestHandedReportTargetThatStopsWakesTheSupervisor(t *testing.T) {
 		{name: "a watcher restart within 30s", way: fixToReviewer, turn: 10 * time.Second, restart: true, kind: "attempt.quiet", quiet: 1},
 		{name: "an author that never starts", way: findingsToAuthor, kind: "attempt.quiet", quiet: 1},
 		{name: "an author that stops at once", way: findingsToAuthor, turn: 10 * time.Second, kind: "attempt.quiet", quiet: 1},
+		{name: "an answer with no report after it", way: answerToWorker, turn: 40 * time.Second, kind: "attempt.quiet", quiet: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			way := tc.way
@@ -357,12 +505,22 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 		{"another message", true, false, func(_ *testing.T, fx *attemptFixture, _ *state.Store, way handed) {
 			fx.h.ok("attempt", "send", way.to, "--text", "hi")
 			idle(fx)
-		}, "not sent: %s got another message after the report", 1},
+		}, "not sent: %s got another message after the %what", 1},
+		{"a key press", false, false, func(t *testing.T, fx *attemptFixture, st *state.Store, way handed) {
+			id, err := strconv.ParseInt(way.to[1:], 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.NoteAttempt(context.Background(), id, "keys", "r"); err != nil {
+				t.Fatal(err)
+			}
+			idle(fx)
+		}, "not sent: %s got another message after the %what", 0},
 		{"a newer verdict", true, false, func(_ *testing.T, fx *attemptFixture, _ *state.Store, _ handed) {
 			fx.h.ok("report", "add", "--attempt", "a2", "--status", "done", "--text", reviewLine("findings"))
 			idle(fx)
 		}, "not sent: r3 is newer than r2", 0},
-		{"in a turn too long", true, false, func(_ *testing.T, fx *attemptFixture, _ *state.Store, _ handed) { fx.h.advance(11 * time.Minute) }, "not sent: %s was not at its prompt 10 minutes after the report", 0},
+		{"in a turn too long", true, false, func(_ *testing.T, fx *attemptFixture, _ *state.Store, _ handed) { fx.h.advance(11 * time.Minute) }, "not sent: %s was not at its prompt 10 minutes after the %what", 0},
 		{"refused", false, false, func(_ *testing.T, fx *attemptFixture, _ *state.Store, _ handed) {
 			fx.rt.set(func(rt *fakeRuntime) {
 				rt.status, rt.promptFails, rt.promptFail = "idle", 1, "content_revision_conflict"
@@ -380,7 +538,7 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 			if err := st.NoteAttempt(context.Background(), way.task, "long", "seen"); err != nil {
 				t.Fatal(err)
 			}
-			has(t, "wake while it waits", wakeLines(fx, "0"), way.from+": r2 done, to be sent to "+way.next)
+			has(t, "wake while it waits", wakeLines(fx, "0"), way.waiting)
 			if err := st.EndReminder(context.Background(), way.task, 10, ""); err != nil {
 				t.Fatal(err)
 			}
@@ -390,14 +548,14 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 			idle(fx)
 		}, "may have arrived: Hand stopped while it typed it", 0},
 	} {
-		for _, way := range []handed{fixToReviewer, findingsToAuthor} {
-			if way.to == findingsToAuthor.to && !tc.both {
+		for _, way := range []handed{fixToReviewer, findingsToAuthor, answerToWorker} {
+			if way.from == findingsToAuthor.from && !tc.both || way.what == "answer" && tc.name == "a newer verdict" {
 				continue
 			}
-			t.Run(tc.name+" to "+way.to, func(t *testing.T) {
+			t.Run(tc.name+", the "+way.what+" to "+way.to, func(t *testing.T) {
 				fx, st, after := way.fixture(t)
 				stop := startWatchPastFirstPass(t, fx)
-				has(t, "report add", way.send(fx), "yes: Hand sends this report to "+way.to)
+				has(t, way.what, way.send(fx), "yes: Hand sends this "+way.what+" to "+way.to)
 				if tc.stopped {
 					stop()
 				}
@@ -410,8 +568,8 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 				}
 				eventually(t, func() bool { return lastDetail(t, st, "order.failed") != "" })
 				stop()
-				want := strings.Replace(tc.want, "%s", way.to, 1)
-				has(t, "wake", wakeLines(fx, after), ",order.failed,"+way.next+",", way.to+": send r2: "+want)
+				want := strings.NewReplacer("%s", way.to, "%what", way.what).Replace(tc.want)
+				has(t, "wake", wakeLines(fx, after), ",order.failed,"+way.next+",", way.to+": send "+way.ref+": "+want)
 				if sent := fx.rt.prompts(); len(sent) != tc.typed {
 					t.Fatalf("typed %q", sent)
 				}

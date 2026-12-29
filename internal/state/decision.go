@@ -117,18 +117,22 @@ func scanDecision(row scanner) (Decision, error) {
 }
 
 func (s *Store) Ask(ctx context.Context, taskID int64, question string) (Decision, error) {
-	return s.ask(ctx, taskID, question, PRApproval{}, false)
+	return s.ask(ctx, taskID, question, PRApproval{}, false, 0)
 }
 
 func (s *Store) AskPR(ctx context.Context, taskID int64, question string, pr PRApproval) (Decision, error) {
-	return s.ask(ctx, taskID, question, pr, false)
+	return s.ask(ctx, taskID, question, pr, false, 0)
 }
 
 func (s *Store) AskMulti(ctx context.Context, taskID int64, question string) (Decision, error) {
-	return s.ask(ctx, taskID, question, PRApproval{}, true)
+	return s.ask(ctx, taskID, question, PRApproval{}, true, 0)
 }
 
-func (s *Store) ask(ctx context.Context, taskID int64, question string, pr PRApproval, multi bool) (Decision, error) {
+func (s *Store) AskTo(ctx context.Context, taskID int64, question string, multi bool, attemptID int64) (Decision, error) {
+	return s.ask(ctx, taskID, question, PRApproval{}, multi, attemptID)
+}
+
+func (s *Store) ask(ctx context.Context, taskID int64, question string, pr PRApproval, multi bool, to int64) (Decision, error) {
 	if multi && pr.Set() {
 		return Decision{}, fmt.Errorf("%w: a pull request approval picks one option, not a multi-choice decision", ErrInvalid)
 	}
@@ -144,7 +148,21 @@ func (s *Store) ask(ctx context.Context, taskID int64, question string, pr PRApp
 	}
 	d := Decision{TaskID: taskID, Question: question, Status: DecisionOpen, CreatedAt: s.stamp(), PR: pr, Multi: multi}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		return insertDecision(tx, &d)
+		if err := insertDecision(tx, &d); err != nil || to == 0 {
+			return err
+		}
+		a, err := getAttempt(tx, to)
+		switch {
+		case err != nil:
+			return err
+		case a.TaskID != d.TaskID:
+			return fmt.Errorf("%w: attempt %s is not of task %s", ErrInvalid, AttemptRef(to), TaskRef(d.TaskID))
+		case !a.Live():
+			return fmt.Errorf("%w: attempt %s is %s", ErrConflict, AttemptRef(to), a.Status)
+		case a.Reader:
+			return fmt.Errorf("%w: attempt %s is a reader and takes no input", ErrInvalid, AttemptRef(to))
+		}
+		return emit(tx, d.CreatedAt, "decision.routed", d.TaskID, DecisionRef(d.ID)+" to "+AttemptRef(to))
 	})
 	return d, err
 }
@@ -165,28 +183,55 @@ func insertDecision(tx *sql.Tx, d *Decision) error {
 }
 
 func (s *Store) Answer(ctx context.Context, id int64, answer, by string) (Decision, error) {
-	return s.answer(ctx, id, answer, by, false)
+	return s.answer(ctx, id, answer, by, false, false)
 }
 
 func (s *Store) AnswerFilesOnly(ctx context.Context, id int64, answer, by string) (Decision, error) {
-	return s.answer(ctx, id, answer, by, true)
+	return s.answer(ctx, id, answer, by, true, false)
 }
 
-func (s *Store) answer(ctx context.Context, id int64, answer, by string, filesOnly bool) (Decision, error) {
+func (s *Store) AnswerRouted(ctx context.Context, id int64, answer, by string, watched bool) (Decision, int64, string, error) {
+	asked, err := s.Decision(ctx, id)
+	if err != nil {
+		return Decision{}, 0, "", err
+	}
+	var to int64
+	err = s.db.QueryRowContext(ctx, `SELECT CAST(substr(detail, instr(detail, ' to a') + 5) AS INTEGER) FROM event WHERE task_id = ? AND kind = 'decision.routed' AND detail LIKE ?`,
+		asked.TaskID, DecisionRef(id)+" to a%").Scan(&to)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Decision{}, 0, "", err
+	}
+	why := ""
+	if to != 0 {
+		if _, why, err = s.HandTarget(ctx, asked.TaskID, to); err != nil {
+			return Decision{}, 0, "", err
+		}
+		if why == "" && !watched {
+			why = "no `hand watch` runs for this fleet, so nothing can send it"
+		}
+	}
+	d, err := s.answer(ctx, id, answer, by, false, to != 0 && why == "")
+	if err == nil && to != 0 && !d.plainChoice() {
+		why = "the answer is not a plain choice from the listed options"
+	}
+	return d, to, why, err
+}
+
+func (s *Store) answer(ctx context.Context, id int64, answer, by string, filesOnly, direct bool) (Decision, error) {
 	if strings.TrimSpace(answer) == "" {
 		return Decision{}, fmt.Errorf("%w: answer must not be empty", ErrInvalid)
 	}
 	if strings.TrimSpace(by) == "" || strings.ContainsAny(by, "\r\n") {
 		return Decision{}, fmt.Errorf("%w: answered-by must be one non-empty line", ErrInvalid)
 	}
-	return s.closeCard(ctx, id, DecisionAnswered, answer, by, filesOnly, nil)
+	return s.closeCard(ctx, id, DecisionAnswered, answer, by, filesOnly, direct, nil)
 }
 
 func (s *Store) Withdraw(ctx context.Context, id int64) (Decision, error) {
-	return s.closeCard(ctx, id, DecisionWithdrawn, "", "", false, nil)
+	return s.closeCard(ctx, id, DecisionWithdrawn, "", "", false, false, nil)
 }
 
-func (s *Store) closeCard(ctx context.Context, id int64, to, answer, by string, filesOnly bool, secretCard func(*sql.Tx, string) error) (Decision, error) {
+func (s *Store) closeCard(ctx context.Context, id int64, to, answer, by string, filesOnly, direct bool, secretCard func(*sql.Tx, string) error) (Decision, error) {
 	var out Decision
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		d, err := scanDecision(tx.QueryRow(decisionSelect+` WHERE id = ?`, id))
@@ -224,7 +269,11 @@ func (s *Store) closeCard(ctx context.Context, id int64, to, answer, by string, 
 		}
 		d.Status, d.Answer, d.AnsweredBy, d.ClosedAt, d.FilesOnly = to, answer, by, now, filesOnly
 		out = d
-		return emit(tx, now, "decision."+to, d.TaskID, DecisionRef(id))
+		rule := ""
+		if direct && d.plainChoice() {
+			rule = RuleHanded
+		}
+		return emitRule(tx, now, "decision."+to, d.TaskID, DecisionRef(id), rule)
 	})
 	return out, err
 }
