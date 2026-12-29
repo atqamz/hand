@@ -537,11 +537,26 @@ func TestDoctorWarnsOfACodexWhosePromptLuvusCannotSeeOnWindowsOnly(t *testing.T)
 	fakebin.Install(t, fx.tools, "codex", "fake", map[string]string{"on --version": "codex-cli 0.174.0\n"})
 	old := *cli.DoctorOS
 	t.Cleanup(func() { *cli.DoctorOS = old })
-	for goos, want := range map[string]string{"linux": "ok", "windows": "warn"} {
-		*cli.DoctorOS = goos
+	live, stopped := fx.h.vars["HAND_LUVUS_SOCKET"], fakeuhp.ShortSocket(t)
+	for _, c := range []struct{ goos, pin, server, warns string }{
+		{"linux", "0.14.3", "0.14.3", ""},
+		{"windows", "0.14.3", "0.14.3", "0.14.3"},
+		{"windows", "0.14.3", "", "0.14.3"},
+		{"windows", "0.14.3", "0.15.0", ""},
+		{"windows", "0.15.0", "0.14.3", "0.14.3"},
+		{"windows", "0.15.0", "", ""},
+	} {
+		pinnable(t, fx.h, c.pin)
+		fx.h.ok("luvus", "pin")
+		fx.h.vars["HAND_LUVUS_SOCKET"] = stopped
+		if c.server != "" {
+			fx.h.vars["HAND_LUVUS_SOCKET"] = live
+			fx.serve(c.server)
+		}
+		*cli.DoctorOS = c.goos
 		row := checkRows(t, fx.h.ok("doctor"))["harness codex"]
-		if row[0] != want || (want == "warn") != strings.Contains(row[1], "set NO_COLOR=1") {
-			t.Fatalf("harness codex on %s = %q", goos, row)
+		if (row[0] == "warn") != (c.warns != "") || c.warns != "" && !strings.Contains(row[1], "Luvus "+c.warns+" cannot see") {
+			t.Fatalf("harness codex %+v = %q", c, row)
 		}
 	}
 }

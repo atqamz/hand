@@ -105,7 +105,7 @@ echo "export FID=$FID LUVUS_BIN=$(hand luvus show | sed -n 's/^pin: [^ ]* //p') 
 
 Expected:
 - the install prints `installed hand version: 0.11.0 to /tmp/hand-dogfood.XXXXXX/bin/hand` (the version can be newer), and `command -v hand` prints that path;
-- `hand init` prints `created: true` and a `luvus: pinned 0.15.0 (...)` line (the version is the tested one);
+- `hand init` prints `created: true` and a `luvus:` line with `pinned VERSION (...)`: VERSION is that of the `luvus` on `PATH`, and with none there the tested one, `0.15.0`;
 - `hand fleet list` shows exactly one fleet, whose home is under the temporary folder, with state `ok`;
 - `hand models claude` shows a `claude,haiku` row;
 - the answer to the question is no.
