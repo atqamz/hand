@@ -481,6 +481,34 @@ func TestTheFirstRunStripStartsTheChosenHarness(t *testing.T) {
 	mustText(t, tt, "Starting the supervisor…")
 }
 
+func TestTheFirstRunStripLeavesTheComposerInTheWindow(t *testing.T) {
+	const hint = "No supervisor is running; your message waits."
+	for _, size := range []struct{ width, height int }{{1084, 712}, {1280, 729}, {1440, 900}, {840, 712}} {
+		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+			f := menuFixture(t, func(f *fixture) {
+				st := f.status[fleetID]
+				st.Supervisor, st.ComposerHint = nil, hint
+				f.status[fleetID] = st
+				ms := firstRunModels()
+				for i, h := range ms.Harnesses {
+					ms.Harnesses[i].Missing = h.Name + " not found on the board's PATH; restart the board after installing it"
+				}
+				f.models[fleetID] = ms
+			})
+			tt := sized(t, newApp(t, f), size.width, size.height, false)
+			if size.width < 900 {
+				click(t, tt, "Chat")
+				tt.Frame()
+			}
+			tt.Frame()
+			r, ok := tt.Find(hint)
+			if !ok || int(r.Y+r.H) > size.height {
+				t.Fatalf("the composer hint ends at %v in a window %d high", r.Y+r.H, size.height)
+			}
+		})
+	}
+}
+
 func TestTheStartStripOffersTheFleetAccountFirstAndSendsTheChosenOne(t *testing.T) {
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]

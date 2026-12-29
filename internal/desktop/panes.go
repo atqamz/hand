@@ -257,7 +257,7 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 	}
 	own := sup != nil && sup.Status == "running" && a.Models.Switching == "" && width < need
 	below := a.known() && (sup == nil || a.Models.Switching != "" || own)
-	head := ui.Column(c).FillWidth().Label("Supervisor")
+	head := ui.Column(c).FillWidth().MinHeight(0).Label("Supervisor")
 	if below {
 		head.BorderWidth(0, 0, 1, 0).BorderColor(k.Line)
 	}
@@ -295,7 +295,7 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 			return
 		}
 		if sup == nil {
-			ui.Column(c).FillWidth().Padding(0, kit.Space16, kit.Space12).Children(func() {
+			ui.Column(c).FillWidth().MinHeight(0).Padding(0, kit.Space16, kit.Space12).Children(func() {
 				a.startStrip(c, k, p, width)
 			})
 			return

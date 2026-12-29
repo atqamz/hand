@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/atqamz/hand/internal/desktopasset"
@@ -108,6 +109,9 @@ func Run(o Options) (Report, error) {
 
 	rep.Blocked = o.running()
 	if !shared {
+		if win && windowRuns(o.Target) {
+			rep.Blocked = append(rep.Blocked, "the window is running; close it")
+		}
 		blocked, left := o.servers()
 		rep.Blocked = append(rep.Blocked, blocked...)
 		rep.Help = append(rep.Help, left...)
@@ -278,6 +282,13 @@ func remove(path string) error {
 func isFile(path string) bool {
 	fi, err := os.Lstat(path)
 	return err == nil && fi.Mode().IsRegular()
+}
+
+func windowRuns(target string) bool {
+	window := filepath.Join(filepath.Dir(target), withExt(desktopasset.Name, "windows"))
+	return slices.ContainsFunc(append(update.OldFiles(target), window), func(p string) bool {
+		return strings.HasPrefix(filepath.Base(p), desktopasset.Name) && inUse(p)
+	})
 }
 
 func (o Options) running() []string {

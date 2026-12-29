@@ -133,7 +133,7 @@ begin
   List := ExpandConstant('{tmp}\servers.txt');
   SetEnvironmentVariableW('HAND_SERVERS', List);
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -NonInteractive -Command "$r = $env:SECONDHAND_HOME; if (-not $r) { $r = Join-Path $env:USERPROFILE ''.secondhand'' }; '
+    '-NoProfile -NonInteractive -Command "$r = $env:SECONDHAND_HOME; if (-not $r) { $h = $env:HOME; if (-not $h) { $h = $env:USERPROFILE }; $r = Join-Path $h ''.secondhand'' }; '
     + '$q = [string][char]39; '
     + '$all = @(Get-Process -Name luvus -ErrorAction SilentlyContinue); '
     + '$out = @(foreach ($d in ''index'', ''fleets'') { '
@@ -151,7 +151,7 @@ begin
     Result := Result + #13#10 + Lines[I];
   if Result <> '' then
     Result := 'A Luvus server of a fleet is running and holds files in the fleet folder. Stopping it ends every agent in it, and this never ends a fleet''s work by itself. After any command above, run in PowerShell, then uninstall again:'
-      + #13#10 + Result;
+      + #13#10 + Result + #13#10#13#10 + 'If the uninstall still stops, end luvus.exe in Task Manager.';
 end;
 
 procedure CloseWindow;
