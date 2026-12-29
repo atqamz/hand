@@ -52,7 +52,7 @@ func tolerances() tolerance {
 }
 
 func otherTolerance(ink float64) tolerance {
-	return tolerance{ink: ink, linkW: 11, linkH: 15, textH: 14, arc: 4, viewer: true}
+	return tolerance{ink: ink, linkW: 10.9, linkH: 15, textH: 14, arc: 4, viewer: true}
 }
 
 const (
