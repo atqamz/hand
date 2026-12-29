@@ -191,9 +191,8 @@ var severity = map[string]severityRank{
 	"decision":    {6, "wait", "DECISION"},
 	"report":      {7, "neutral", "REPORT"},
 	"quiet":       {8, "neutral", "QUIET"},
-	"long":        {9, "neutral", "LONG TURN"},
-	"kept":        {10, "neutral", "KEPT"},
-	"artifacts":   {11, "neutral", "OLD FILES"},
+	"kept":        {9, "neutral", "KEPT"},
+	"artifacts":   {10, "neutral", "OLD FILES"},
 }
 
 func (w waiting) Rank() int { return severity[w.Kind].rank }
@@ -214,14 +213,14 @@ func (b *Board) signals(ctx context.Context, live []state.Attempt) (map[int64]st
 	}
 	for _, a := range live {
 		kind := out[a.ID].Kind
-		if kind != "attempt.blocked" && kind != "attempt.limited" && kind != "attempt.long" && kind != "attempt.quiet" && kind != "attempt.idle" {
+		if kind != "attempt.blocked" && kind != "attempt.limited" && kind != "attempt.quiet" && kind != "attempt.idle" {
 			continue
 		}
 		ag, err := b.o.Luvus.Explain(ctx, a.PaneID)
 		if err != nil {
 			continue
 		}
-		if (kind == "attempt.blocked" && ag.Status != "blocked" && ag.Status != "idle") || (kind == "attempt.limited" && ag.Status == "working") || (kind == "attempt.long" && ag.Status != "working") || ((kind == "attempt.quiet" || kind == "attempt.idle") && ag.Status == "working") {
+		if (kind == "attempt.blocked" && ag.Status != "blocked" && ag.Status != "idle") || (kind == "attempt.limited" && ag.Status == "working") || ((kind == "attempt.quiet" || kind == "attempt.idle") && ag.Status == "working") {
 			delete(out, a.ID)
 		}
 	}
@@ -254,12 +253,10 @@ func (b *Board) workers(ctx context.Context, live []state.Attempt, signals map[i
 			kind = "quiet"
 		case e.Kind == "attempt.limited":
 			kind = "limited"
-		case e.Kind == "attempt.long":
-			kind = "long"
 		default:
 			continue
 		}
-		if supervised && kind != "limited" && kind != "long" && now.Sub(parse(e.At)) < workerGrace {
+		if supervised && kind != "limited" && now.Sub(parse(e.At)) < workerGrace {
 			continue
 		}
 		t, err := b.st.Task(ctx, a.TaskID)

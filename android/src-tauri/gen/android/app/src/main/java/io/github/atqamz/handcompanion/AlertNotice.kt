@@ -126,7 +126,7 @@ object NoTray : Tray {
 
 private val SETTLING_REF = Regex("""[ad]\d+""")
 
-private val ATTEMPT_ITEMS = setOf("worker", "limited", "quiet", "long", "failure", "kept")
+private val ATTEMPT_ITEMS = setOf("worker", "limited", "quiet", "failure", "kept")
 
 class Settling(private val fleet: String) {
   private val waited = mutableMapOf<String, Pair<Long, Boolean>>()

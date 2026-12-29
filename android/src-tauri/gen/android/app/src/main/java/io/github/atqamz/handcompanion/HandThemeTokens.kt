@@ -125,7 +125,6 @@ internal object HandTokenWords {
   const val monoUnknown = '?'
   val need =
     mapOf(
-      "long" to "Long turn",
       "nosup" to "No supervisor",
       "quiet" to "Quiet turn"
     )

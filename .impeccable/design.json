@@ -1742,11 +1742,6 @@
           "kind": "quiet",
           "tone": "neutral",
           "word": "QUIET"
-        },
-        {
-          "kind": "long",
-          "tone": "neutral",
-          "word": "LONG TURN"
         }
       ],
       "uses": [

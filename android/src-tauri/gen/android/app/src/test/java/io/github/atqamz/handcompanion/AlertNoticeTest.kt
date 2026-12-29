@@ -142,7 +142,6 @@ class AlertNoticeTest {
         "supervisor.blocked",
         "supervisor.limited",
         "supervisor.stalled",
-        "attempt.long",
         "future.kind",
         ""
       )

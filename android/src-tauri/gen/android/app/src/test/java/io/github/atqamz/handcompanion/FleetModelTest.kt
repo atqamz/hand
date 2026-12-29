@@ -392,7 +392,6 @@ class FleetModelTest {
         "decision" to "DECISION",
         "report" to "REPORT",
         "quiet" to "QUIET",
-        "long" to "LONG TURN",
         "kept" to "KEPT",
         "artifacts" to "OLD FILES"
       )

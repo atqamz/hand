@@ -2,11 +2,15 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -296,9 +300,22 @@ func TestLongTurnRecordsButDoesNotWake(t *testing.T) {
 	if woken(fx, "attempt.long") {
 		t.Fatal("attempt.long woke the supervisor")
 	}
-	alerts, err := openStore(t, fx.h).Alerts(context.Background())
-	if err != nil || slices.ContainsFunc(alerts, func(a state.Alert) bool { return a.Kind == "attempt.long" }) {
+	st := openStore(t, fx.h)
+	alerts, err := st.Alerts(context.Background())
+	if err != nil || slices.ContainsFunc(alerts, func(a state.Alert) bool { return a.Ref == "a1" }) {
 		t.Fatalf("a long turn alerted the operator: %+v, %v", alerts, err)
+	}
+	const token = "long-turn-token"
+	req := httptest.NewRequest("GET", "/api/v1/status", nil)
+	req.AddCookie(&http.Cookie{Name: "hand_board", Value: token})
+	rec := httptest.NewRecorder()
+	board.New(st, token, board.Options{Controls: true, Home: fx.h.home, Now: fx.h.clock}).ServeHTTP(rec, req)
+	var status struct{ Data board.APIStatus }
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d %s, %v", rec.Code, rec.Body, err)
+	}
+	if slices.ContainsFunc(status.Data.Needs.Items, func(n board.APINeed) bool { return n.Ref == "a1" }) {
+		t.Fatalf("a long turn needs the operator: %+v", status.Data.Needs.Items)
 	}
 	if out := fx.h.ok("orient", "--since", "0"); !strings.Contains(out, ",attempt.long,") {
 		t.Fatalf("orient --since does not show the long turn: %q", out)
