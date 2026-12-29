@@ -142,15 +142,15 @@ func TestTheStatusLineRecordsTheWeekAndRunsTheOperatorsOwn(t *testing.T) {
 	h.ok("init", h.home)
 	ownSettings(t, h, `{"statusLine":{"type":"command","command":"read -r in; printf 'mine %s' \"$in\"; exit 3"}}`)
 	writeBudget(t, h, `{"claude":{"default":20}}`)
-	has(t, "orient", h.ok("orient"), "share: claude (default) no reading yet, not held\n")
-	has(t, "account", h.ok("account"), "claude,default,20%,no reading yet", "a reading arrives")
+	has(t, "orient", h.ok("orient"), "share: \"claude (default) no reading yet, not held\"\n")
+	has(t, "account", h.ok("account"), "claude,default,20%,\"no reading yet, not held\"", "a reading arrives")
 
 	reset := h.clock().Add(110 * time.Hour)
 	out, code := usageReading(t, h, "default", 52, reset)
 	if code != 3 || !strings.HasPrefix(out, `mine {"session_id":"s-default"`) {
 		t.Errorf("the operator's own status line: exit %d, %q", code, out)
 	}
-	line := "52% of the week used, 48% open until Mon 00:00"
+	line := "52% used, 48% open: held until Mon 00:00 (68% opens)"
 	has(t, "orient", h.ok("orient"), `share: "claude (default) `+line+`"`)
 	has(t, "orient since", h.ok("orient", "--since", "0"), `share: "claude (default) `+line+`"`)
 	has(t, "account", h.ok("account"), `claude,default,20%,"`+line+`"`)
@@ -293,5 +293,5 @@ func TestARunnersWorkerReportsWhereItsMachineReads(t *testing.T) {
 	if got, err := c.CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v\n%s", command, err, got)
 	}
-	has(t, "account on the runner", m.ok("account"), "claude,default,20%,\"52% of the week used")
+	has(t, "account on the runner", m.ok("account"), "claude,default,20%,\"52% used")
 }
