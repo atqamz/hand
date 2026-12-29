@@ -404,6 +404,7 @@ func boardChecks(t *testing.T, b *box, m made) {
 	write(t, brief, "Change the redirect so that people land on the home page after signing in.\n")
 	ok(t, b.hand(t, "task", "start", "t1"), "hand task start t1")
 	ok(t, b.handWith(t, handOpts{harness: stub(t, b), timeout: 3 * time.Minute}, "attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", brief, "t1"), "attempt start with a stand-in harness")
+	t.Cleanup(func() { b.hand(t, "attempt", "stop", "a1") })
 	watcher(t, b)
 	asked := toon(ok(t, b.handWith(t, handOpts{input: "Which colour?\n\n1. red\n2. blue\n"}, "decision", "ask", "--to", "a1", "--file", "-", "t1"), "hand decision ask --to a1").out).fields["decision"]
 	routed := host.post(t, fb.api("/decision/"+asked+"/answer"), `{"choice":"2. blue"}`, csrf)

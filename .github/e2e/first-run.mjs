@@ -223,13 +223,16 @@ async function board(box, srv, made) {
   fs.writeFileSync(brief, 'Change the redirect so that people land on the home page after signing in.\n');
   await ok(await box.hand(['task', 'start', 't1']), 'hand task start t1');
   await ok(await box.hand(['attempt', 'start', '--harness', 'claude', '--model', 'sonnet', '--effort', 'low', '--prompt-file', brief, 't1'], { harness: stub(box), timeout: 180_000 }), 'attempt start with a stand-in harness');
-  await watcher(box);
-  const asked = toon((await ok(await box.hand(['decision', 'ask', '--to', 'a1', '--file', '-', 't1'], { input: 'Which colour?\n\n1. red\n2. blue\n' }), 'hand decision ask --to a1')).out).fields.decision;
-  const routed = await host.api(`/${id}/api/v1/decision/${asked}/answer`, { choice: '2. blue' }, csrf);
-  const receipt = `${asked} answered · Hand sends it to a1`;
-  equal([routed.status, JSON.parse(routed.text).receipt, decodeURIComponent(routed.headers.get('x-hand-receipt') ?? '')], [200, receipt, receipt], 'the receipt of a routed answer names the worker');
-  await ok(await box.hand(['watch', 'stop']), 'hand watch stop with a routed answer');
-  await ok(await box.hand(['attempt', 'stop', 'a1']), 'attempt stop a1');
+  try {
+    await watcher(box);
+    const asked = toon((await ok(await box.hand(['decision', 'ask', '--to', 'a1', '--file', '-', 't1'], { input: 'Which colour?\n\n1. red\n2. blue\n' }), 'hand decision ask --to a1')).out).fields.decision;
+    const routed = await host.api(`/${id}/api/v1/decision/${asked}/answer`, { choice: '2. blue' }, csrf);
+    const receipt = `${asked} answered · Hand sends it to a1`;
+    equal([routed.status, JSON.parse(routed.text).receipt, decodeURIComponent(routed.headers.get('x-hand-receipt') ?? '')], [200, receipt, receipt], 'the receipt of a routed answer names the worker');
+    await ok(await box.hand(['watch', 'stop']), 'hand watch stop with a routed answer');
+  } finally {
+    await ok(await box.hand(['attempt', 'stop', 'a1']), 'attempt stop a1');
+  }
   await ok(await box.hand(['attempt', 'clean', 'a1']), 'attempt clean a1');
 
   const doctor = toon((await box.hand(['doctor'])).out).tables.checks;
