@@ -192,6 +192,7 @@ func TestOnlyAPlainChoiceFromTheListIsSent(t *testing.T) {
 		{"several options", colours, "1. red; 2. blue", sends, true},
 		{"several with own words", colours, "1. red; green", own, true},
 		{"an option twice", colours, "1. red; 1. red", own, true},
+		{"a number used twice", "Which colour?\n1. red\n1. blue", "1. red", own, false},
 		{"no listed options", "Why?", "because", own, false},
 	} {
 		after, err := st.LastEventSeq(context.Background())
