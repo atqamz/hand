@@ -100,7 +100,7 @@ func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 			return ""
 		}, func() []string { return environ })
 	}
-	for harness, keys := range map[string][]string{"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}, "codex": {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}} {
+	for harness, keys := range map[string][]string{"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK", "ANTHROPIC_FOUNDRY_API_KEY"}, "codex": {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}} {
 		var environ []string
 		for _, key := range keys {
 			environ = append(environ, key+"=secret")
@@ -111,9 +111,9 @@ func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 		for _, folder := range []string{listed, removed} {
 			_, left := inside(environ)
 			environ = AccountEnviron(left(), harness, folder)
-		}
-		if slices.ContainsFunc(environ, func(kv string) bool { return strings.HasSuffix(kv, "=secret") }) {
-			t.Errorf("the key of the shell is in the %s account's environment: %q", harness, environ)
+			if slices.ContainsFunc(environ, func(kv string) bool { return strings.HasSuffix(kv, "=secret") }) {
+				t.Errorf("the key of the shell is in the %s account's environment: %q", harness, environ)
+			}
 		}
 		getenv, left := inside(environ)
 		for name, want := range shell {
