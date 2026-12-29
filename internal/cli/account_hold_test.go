@@ -139,7 +139,8 @@ func TestAMessageOfHandWaitsForTheShareAndThenArrives(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		handed
-	}{{"findings", findingsToAuthor}, {"a fix", fixToReviewer}, {"an answer", answerToWorker}} {
+		busy bool
+	}{{"findings", findingsToAuthor, false}, {"a fix", fixToReviewer, false}, {"an answer", answerToWorker, false}, {"findings to a worker that stays busy", findingsToAuthor, true}} {
 		t.Run(c.name, func(t *testing.T) {
 			fx, st, after := c.fixture(t)
 			atShare(t, fx.h)
@@ -159,9 +160,14 @@ func TestAMessageOfHandWaitsForTheShareAndThenArrives(t *testing.T) {
 			lacks(t, "wakes while held", wakeLines(fx, after), "order.failed")
 
 			fx.rt.set(func(rt *fakeRuntime) { rt.status = "working" })
-			writeBudget(t, fx.h, `{"claude":{"default":100}}`)
+			fx.h.advance(48 * time.Hour)
 			watchTicks(t, fx)
 			lacks(t, "a busy worker just after the opening", wakeLines(fx, after), "order.failed")
+			if c.busy {
+				fx.h.advance(11 * time.Minute)
+				eventually(t, func() bool { return strings.Contains(wakeLines(fx, after), "order.failed") })
+				return
+			}
 			fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
 			eventually(t, func() bool { return lastDetail(t, st, "attempt.sent") != "" })
 			stop()

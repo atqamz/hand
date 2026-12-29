@@ -677,10 +677,11 @@ Then it records `attempt.sent` with `aN: reminder, B bytes`. The next wake for s
 
 An attempt gets no second reminder until it adds a report or gets a message: one from the supervisor or the operator, or a [fix message](#fix-message), [findings message](#findings-message) or [answer message](#answer-message). Until then its next silent turn wakes, also after a watcher restart. A turn end that woke without a reminder, for example while the worker waited for its own job, does not use it up: a later turn that ends without a report gets the reminder, also after further silent turns that got none, as long as no report came in between.
 
+While its account is held at the operator's [weekly share](#weekly-share), a silent turn end gets no reminder and wakes nobody.
+
 There is no reminder, and the turn wakes as any other, when:
 
 - it ended on an API error, a refusal or a usage limit, or its screen asks a question;
-- its account is held at the operator's [weekly share](#weekly-share);
 - the last input was `hand attempt keys`, from the supervisor or a client. The keys Hand presses on a launch screen are recorded as `aN: enter at launch` and do not count;
 - the screen says the turn was interrupted. Known limit: Hand sees this only for claude and codex. On the other harnesses it cannot see that someone interrupted a turn at the worker's own terminal;
 - the footer of its screen counts a background job that still runs, such as `1 shell`: the worker waits for it. Known limit: Hand reads this only for claude;

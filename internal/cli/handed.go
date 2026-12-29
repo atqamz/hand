@@ -187,7 +187,7 @@ func (w *watcher) sendHand(ctx context.Context, c luvus.Client, caps luvus.Capab
 			if w.handHeld == nil {
 				w.handHeld = map[int64]time.Time{}
 			}
-			w.handHeld[h.Seq] = w.r.env.Now()
+			w.handHeld[h.Seq] = time.Time{}
 			return true, nil
 		}
 		if to.ServerGeneration == caps.ServerGeneration {
@@ -195,8 +195,12 @@ func (w *watcher) sendHand(ctx context.Context, c luvus.Client, caps luvus.Capab
 			ready = err == nil && (ag.Status == "idle" || ag.Status == "done")
 		}
 		written, err := time.Parse(time.RFC3339Nano, h.At)
-		if held := w.handHeld[h.Seq]; held.After(written) {
-			written = held
+		if opened, held := w.handHeld[h.Seq]; held {
+			if opened.IsZero() {
+				opened = w.r.env.Now()
+				w.handHeld[h.Seq] = opened
+			}
+			written = opened
 		}
 		if !ready && err == nil && w.r.env.Now().Sub(written) < handWait {
 			return true, nil
