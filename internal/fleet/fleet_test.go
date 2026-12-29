@@ -938,7 +938,7 @@ func TestHomesReadsTheBookmarksAndWritesNothing(t *testing.T) {
 	if _, err := os.Lstat(root); err == nil {
 		t.Fatal("Homes created the root")
 	}
-	for name, body := range map[string]string{"index/f0123456789ab": "/one\n", "index/f0123456789ac": " \n", "index/notafleet": "/x", "fleets/f0123456789ad": "/legacy"} {
+	for name, body := range map[string]string{"index/f0123456789ab": "/one\n", "index/f0123456789ae": "/one\n", "index/f0123456789ac": " \n", "index/notafleet": "/x", "fleets/f0123456789ad": "/legacy"} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)

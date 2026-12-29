@@ -252,7 +252,9 @@ func Homes(root string) ([]string, error) {
 	marks, err := Bookmarks(root)
 	var homes []string
 	for _, m := range marks {
-		homes = append(homes, m.Home)
+		if !slices.Contains(homes, m.Home) {
+			homes = append(homes, m.Home)
+		}
 	}
 	return homes, err
 }
