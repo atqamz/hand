@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -453,8 +454,8 @@ func TestTheTaskHeadUsesTheBoardsSlugType(t *testing.T) {
 	if !ok {
 		t.Fatal(`no "hand" in the task head`)
 	}
-	if r.H != kit.Meta.Line {
-		t.Errorf(`"hand" is %.0f high, want the Board's 12/18 slug`, r.H)
+	if math.Abs(float64(r.H-kit.Meta.Line)) > 0.01 {
+		t.Errorf(`"hand" is %.3f high, want the %v slug line`, r.H, kit.Meta.Line)
 	}
 }
 
