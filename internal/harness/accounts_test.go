@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,7 +72,6 @@ func TestLoadAccountsRefusesABadFile(t *testing.T) {
 }
 
 func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
-	t.Parallel()
 	root, listed, unlisted := t.TempDir(), t.TempDir(), t.TempDir()
 	b, err := json.Marshal(map[string]map[string]string{"claude": {"work": listed}})
 	if err != nil {
@@ -100,8 +100,11 @@ func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 			return ""
 		}, func() []string { return environ })
 	}
-	for harness, key := range map[string]string{"claude": "ANTHROPIC_API_KEY", "codex": "CODEX_API_KEY"} {
-		environ := []string{key + "=secret"}
+	for harness, keys := range map[string][]string{"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}, "codex": {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}} {
+		var environ []string
+		for _, key := range keys {
+			environ = append(environ, key+"=secret")
+		}
 		for name, value := range shell {
 			environ = append(environ, name+"="+value)
 		}
@@ -119,9 +122,13 @@ func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 			}
 		}
 	}
-	added := AccountEnviron([]string{"SECONDHAND_HOME=" + root, "ANTHROPIC_PROFILE=shell"}, "claude", listed)
-	if _, left := inside(append(added, "ANTHROPIC_PROFILE=account")); !slices.Contains(left(), "ANTHROPIC_PROFILE=shell") || slices.Contains(left(), "ANTHROPIC_PROFILE=account") {
+	added := AccountEnviron([]string{"SECONDHAND_HOME=" + root, "ANTHROPIC_PROFILE=shell", "HAND_ACCOUNT_PREVIOUS_CLAUDE_CODE_USE_VERTEX=stale"}, "claude", listed)
+	getenv, left := inside(append(added, "ANTHROPIC_PROFILE=account"))
+	if getenv("ANTHROPIC_PROFILE") != "shell" || !slices.Contains(left(), "ANTHROPIC_PROFILE=shell") || slices.Contains(left(), "ANTHROPIC_PROFILE=account") {
 		t.Errorf("a profile that the account's session added reached default: %q", left())
+	}
+	if v := getenv("CLAUDE_CODE_USE_VERTEX"); v != "" {
+		t.Errorf("a choice that the shell no longer has came back as %q", v)
 	}
 	outside := []string{"SECONDHAND_HOME=" + root, "ANTHROPIC_PROFILE=own", "HAND_ACCOUNT_PREVIOUS_ANTHROPIC_PROFILE=stale"}
 	if getenv, left := inside(outside); getenv("ANTHROPIC_PROFILE") != "own" || !slices.Equal(left(), outside) {
@@ -143,5 +150,12 @@ func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 				t.Errorf("%s of an account that is no longer listed still reads as set: %q", name, v)
 			}
 		}
+	}
+	envFold = true
+	t.Cleanup(func() { envFold = runtime.GOOS == "windows" })
+	mixed := AccountEnviron([]string{"SECONDHAND_HOME=" + root, "Anthropic_Profile=shell"}, "claude", listed)
+	getenv, left = inside(append(mixed, "Anthropic_Profile=account"))
+	if getenv("Anthropic_Profile") != "shell" || slices.Contains(left(), "Anthropic_Profile=account") {
+		t.Errorf("a choice in another case, which Windows reads as the same, was not restored: %q", left())
 	}
 }
