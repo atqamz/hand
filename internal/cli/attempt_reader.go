@@ -150,7 +150,7 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 		if err != nil {
 			return err
 		}
-		if err := r.startGuards(ctx, st, spec.Harness, chosen.name, task, minFree, anyway); err != nil {
+		if chosen, err = r.startGuards(ctx, st, spec.Harness, chosen, task, minFree, anyway); err != nil {
 			return err
 		}
 		checking, stop := signal.NotifyContext(r.ctx(), runSignals()...)

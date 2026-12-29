@@ -114,8 +114,16 @@ func (w *watcher) startsHeld(ctx context.Context, tasks []int64) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if account, _ := pickAccount(defaults, t.Project, budget.Harness, "", state.Attempt{}); !w.shareHeld(budget.Harness, account) {
+		account, source := pickAccount(defaults, t.Project, budget.Harness, "", state.Attempt{})
+		own, held, err := budget.Held(w.r.env.Getenv, budget.Harness, account, w.r.env.Now())
+		if err != nil || !held {
 			return false, nil
+		}
+		if !fleetsOwn(source) {
+			continue
+		}
+		if spare, err := w.r.spareFor(ctx, w.st, own); err != nil || spare.serves() {
+			return false, err
 		}
 	}
 	return true, nil

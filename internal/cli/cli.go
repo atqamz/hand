@@ -93,6 +93,7 @@ func (e helpError) Error() string { return e.text }
 
 var arguments = map[string]string{
 	"account default":    "[HARNESS ACCOUNT|HARNESS --clear]",
+	"account spare":      "claude ACCOUNT|claude --clear",
 	"attach":             "[supervisor|aN]",
 	"attempt clean":      "aN",
 	"attempt keys":       "aN KEY...",

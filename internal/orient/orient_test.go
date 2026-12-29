@@ -499,6 +499,40 @@ func TestOrientKeepsARepeatedRefusalAndDropsALabelOnAStoppedAttempt(t *testing.T
 	}
 }
 
+func TestTheAttemptNamesAnAccountOtherThanTheFleets(t *testing.T) {
+	ctx := context.Background()
+	st, _ := setup(t)
+	if _, err := st.AddProject(ctx, "hand", handRepo, ""); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.AddTask(ctx, "hand", "Work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetAccountDefault(ctx, "", "claude", "work"); err != nil {
+		t.Fatal(err)
+	}
+	for account, want := range map[string]string{"": "", "work": "", "side": " on claude (side)", state.DefaultAccount: " on claude (default)"} {
+		a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "claude", Model: "m", Account: account, Argv: []string{"/bin/claude"}}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := taskCells(ctx, st, task, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if live := state.AttemptRef(a.ID) + " launching" + want; c.attempt != live {
+			t.Errorf("account %q: attempt = %q, want %q", account, c.attempt, live)
+		}
+		if _, err := st.EndAttempt(ctx, a.ID, state.AttemptFailed, "gone"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestInboxFolderShowsOnlyWhenLarge(t *testing.T) {
 	st, home := setup(t)
 	dir := filepath.Join(home, "inbox")

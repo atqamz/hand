@@ -615,6 +615,35 @@ func TestTheNextHoldKeepsWhoStillWaits(t *testing.T) {
 		}
 	}
 	opens("waiting a2 (message not sent), a4 (message not sent), a1")
+
+	hold := func() {
+		t.Helper()
+		if fired, err := f.s.FireOpenShares(ctx, func(string, string) (bool, error) { return true, nil }); err != nil || len(fired) != 0 {
+			t.Fatalf("a further hold = %q, %v", fired, err)
+		}
+	}
+	hold()
+	want := "your own share of claude (default) is used up again: a2, a4, a1 still waiting"
+	if e, _, err := f.s.LatestEvent(ctx, "limit.held"); err != nil || e.Detail != want {
+		t.Fatalf("event of a further hold = %q, %v; want %q", e.Detail, err, want)
+	}
+	opens("waiting a2 (message not sent), a4 (message not sent), a1")
+	for _, a := range []Attempt{ended, unsent, again} {
+		if err := f.s.NoteAttempt(ctx, a.ID, "sent", "8 bytes"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last, _, err := f.s.LatestEvent(ctx, "limit.held")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold()
+	if e, _, err := f.s.LatestEvent(ctx, "limit.held"); err != nil || e.Seq != last.Seq {
+		t.Fatalf("a hold with nobody waiting = %q, %v", e.Detail, err)
+	}
+	if fired, err := f.s.FireOpenShares(ctx, func(string, string) (bool, error) { return false, nil }); err != nil || len(fired) != 0 {
+		t.Fatalf("an opening with nobody waiting = %q, %v", fired, err)
+	}
 }
 
 func TestARefusedStartIsNamedUntilAWorkerStarts(t *testing.T) {

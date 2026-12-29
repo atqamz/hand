@@ -24,7 +24,7 @@ const (
 	accountUnknown   = "unknown"
 )
 
-const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\nLists the accounts of accounts.json and whether each one is signed in, and, with a budget.json, each account's share of its week. `hand account default` shows or sets the account that workers and a new supervisor start on; `--account NAME` of `hand attempt start` or `hand supervisor start` picks one for a single start.\n"
+const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\n       hand account spare claude (ACCOUNT | --clear)\nLists the accounts of accounts.json and whether each one is signed in, and, with a budget.json, each account's share of its week. `hand account default` shows or sets the account that workers and a new supervisor start on; `--account NAME` of `hand attempt start` or `hand supervisor start` picks one for a single start. `hand account spare` sets the account that a new worker starts on while the fleet's own account is held at your own share; it is off by default.\n"
 
 func init() {
 	commands["account"] = cmdAccount
@@ -36,6 +36,9 @@ func cmdAccount(r *runner, args []string) error {
 	}
 	if len(args) > 0 && args[0] == "default" {
 		return cmdAccountDefault(r, args[1:])
+	}
+	if len(args) > 0 && args[0] == "spare" {
+		return cmdAccountSpare(r, args[1:])
 	}
 	if _, err := parse(flags("account"), args, 0); err != nil {
 		return err
@@ -83,7 +86,9 @@ func cmdAccount(r *runner, args []string) error {
 		}
 	}
 	shares, fault := r.accountShares(&d)
-	d.Help(append(help, shares...)...)
+	help = append(help, shares...)
+	help = append(help, r.accountSpare(&d)...)
+	d.Help(help...)
 	if err := r.print(&d); err != nil {
 		return err
 	}

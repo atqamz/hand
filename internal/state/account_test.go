@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,8 @@ func TestAHomeBeforeAccountsKeepsItsLimitsAttemptsAndSupervisor(t *testing.T) {
 	now := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	stamp := now.Format(time.RFC3339Nano)
 	until := now.Add(3 * time.Hour)
-	q := schema + strings.Join(migrations[:len(migrations)-1], "\n") + fmt.Sprintf(`PRAGMA user_version = %d;`, SchemaVersion-1) +
+	before := slices.Index(migrations, accountSchema)
+	q := schema + strings.Join(migrations[:before], "\n") + fmt.Sprintf(`PRAGMA user_version = %d;`, MinSchemaVersion+before) +
 		`INSERT INTO fleet(only, id, name) VALUES (1, 'f0123456789ab', 'old');
 		INSERT INTO project(name, repo, created_at) VALUES ('hand', '/repo', '` + stamp + `');
 		INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'hand', 'Work', '', 'active', '` + stamp + `', '` + stamp + `');

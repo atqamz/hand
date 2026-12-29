@@ -272,7 +272,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := r.startGuards(ctx, st, spec.Harness, chosen.name, task, minFree, *anyway); err != nil {
+		if chosen, err = r.startGuards(ctx, st, spec.Harness, chosen, task, minFree, *anyway); err != nil {
 			return err
 		}
 		defaults, err := st.MCPDefaults(ctx)
@@ -364,25 +364,26 @@ func cmdAttemptStart(r *runner, args []string) error {
 	return err
 }
 
-func (r *runner) startGuards(ctx context.Context, st *state.Store, name, account string, task state.Task, minFree int64, anyway bool) error {
+func (r *runner) startGuards(ctx context.Context, st *state.Store, name string, chosen accountChoice, task state.Task, minFree int64, anyway bool) (accountChoice, error) {
 	if anyway {
-		return nil
+		return chosen, nil
 	}
-	if err := r.limitRefusal(ctx, st, name, account, task); err != nil {
-		return err
+	chosen, err := r.openAccount(ctx, st, name, chosen, task)
+	if err != nil {
+		return chosen, err
 	}
 	if minFree <= 0 {
-		return nil
+		return chosen, nil
 	}
 	avail, ok := availableMemory()
 	if !ok || avail >= minFree {
-		return nil
+		return chosen, nil
 	}
 	live, err := st.LiveAttempts(ctx)
 	if err != nil {
-		return err
+		return chosen, err
 	}
-	return fmt.Errorf("%w: attempt start: %d MiB available memory is below worker.min_free_mib (%d MiB); live workers: %s; pass --anyway to start anyway, or stop one with `hand attempt stop aN`", state.ErrInvalid, avail, minFree, liveWorkerNames(live))
+	return chosen, fmt.Errorf("%w: attempt start: %d MiB available memory is below worker.min_free_mib (%d MiB); live workers: %s; pass --anyway to start anyway, or stop one with `hand attempt stop aN`", state.ErrInvalid, avail, minFree, liveWorkerNames(live))
 }
 
 func (r *runner) warnLiveAttempts(ctx context.Context, st *state.Store) {
@@ -471,29 +472,43 @@ type launched struct {
 	repos                                       []string
 }
 
-func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name, account string, task state.Task) error {
-	limit, limited, err := st.ActiveLimit(ctx, name, account)
+func (r *runner) openAccount(ctx context.Context, st *state.Store, name string, chosen accountChoice, task state.Task) (accountChoice, error) {
+	limit, limited, err := st.ActiveLimit(ctx, name, chosen.name)
 	if err != nil {
-		return err
+		return chosen, err
 	}
-	share, held, fault := r.shareHold(name, account)
+	share, held, fault := r.shareHold(name, chosen.name)
 	if fault != nil {
-		return fmt.Errorf("%w: attempt start: no %s worker starts while budget.json has a fault: %v; repair the file, or pass --anyway to go on now", state.ErrInvalid, name, fault)
+		return chosen, fmt.Errorf("%w: attempt start: no %s worker starts while budget.json has a fault: %v; repair the file, or pass --anyway to go on now", state.ErrInvalid, name, fault)
 	}
 	if held {
-		if err := st.NoteHeldStart(ctx, task.ID, name, account); err != nil {
-			return err
+		var spare spareAccount
+		if chosen.movable {
+			if spare, err = r.spareStart(ctx, st, share); err != nil {
+				return chosen, err
+			}
+		}
+		if spare.serves() {
+			return accountChoice{name: spare.name, source: share.Account + " is at its share", folder: spare.folder, listed: true}, nil
+		}
+		if err := st.NoteHeldStart(ctx, task.ID, name, chosen.name); err != nil {
+			return chosen, err
+		}
+		if spare.atShare && spare.opens.Before(share.Opens) {
+			if err := st.NoteHeldStart(ctx, task.ID, name, spare.name); err != nil {
+				return chosen, err
+			}
 		}
 		if !limited || !limit.End().After(share.Opens) {
-			return fmt.Errorf("%w: attempt start: %s. Pass --anyway to go on now", state.ErrInvalid, share.Refusal())
+			return chosen, fmt.Errorf("%w: attempt start: %s", state.ErrInvalid, spare.refusal(share))
 		}
 	}
 	if !limited {
-		return nil
+		return chosen, nil
 	}
 	defaults, err := st.AccountDefaults(ctx)
 	if err != nil {
-		return err
+		return chosen, err
 	}
 	var free []string
 	for _, h := range state.Harnesses {
@@ -502,7 +517,7 @@ func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name, accoun
 		}
 		plain, _ := pickAccount(defaults, task.Project, h, "", state.Attempt{})
 		if _, limited, err := st.ActiveLimit(ctx, h, plain); err != nil {
-			return err
+			return chosen, err
 		} else if _, held, fault := r.shareHold(h, plain); limited || held || fault != nil {
 			continue
 		}
@@ -517,7 +532,7 @@ func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name, accoun
 	if limit.Account != "" {
 		alt = "Hand does not move work to another account; " + alt
 	}
-	return fmt.Errorf("%w: attempt start: %s is at its usage limit, %s; %s; pass --anyway to start on %s anyway", state.ErrInvalid, limit.Label(), limitUntil(limit, r.env.Now()), alt, limit.Label())
+	return chosen, fmt.Errorf("%w: attempt start: %s is at its usage limit, %s; %s; pass --anyway to start on %s anyway", state.ErrInvalid, limit.Label(), limitUntil(limit, r.env.Now()), alt, limit.Label())
 }
 
 func limitUntil(l state.Limit, now time.Time) string {
