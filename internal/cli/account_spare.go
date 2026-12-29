@@ -2,19 +2,23 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/budget"
+	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
 
 type spareAccount struct {
-	name, folder, why string
-	opens             time.Time
-	atShare           bool
+	name, folder, why, from string
+	opens                   time.Time
+	atShare                 bool
 }
 
 func (s spareAccount) label() string { return budget.Harness + " (" + s.name + ")" }
@@ -39,9 +43,27 @@ func (r *runner) spareFor(ctx context.Context, st *state.Store, own budget.Share
 			s.why = "cannot serve: " + err.Error()
 			return s, nil
 		}
+		info, err := os.Stat(a.Folder)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			s.why = "cannot serve: " + err.Error()
+			return s, nil
+		}
+		if err != nil || !info.IsDir() {
+			s.why = "cannot serve: " + s.label() + " has no folder; `hand account` shows how to sign it in"
+			return s, nil
+		}
 		s.folder = a.Folder
 	}
 	share, held, err := budget.Held(r.env.Getenv, budget.Harness, name, r.env.Now())
+	if err != nil {
+		s.why = "cannot serve: " + err.Error()
+		return s, nil
+	}
+	root, err := fleet.LookupRoot(r.env.Getenv)
+	if err != nil {
+		return s, err
+	}
+	week, known, err := budget.Read(root, name, r.env.Now())
 	if err != nil {
 		s.why = "cannot serve: " + err.Error()
 		return s, nil
@@ -51,10 +73,16 @@ func (r *runner) spareFor(ctx context.Context, st *state.Store, own budget.Share
 		return s, err
 	}
 	if held {
-		s.atShare, s.opens, s.why = true, share.Opens, "is at its share too, held until "+own.At(share.Opens)
+		s.atShare, s.opens, s.from = true, share.Opens, own.At(share.Opens)
+		s.why = "is at its share too, held until " + s.from
+	}
+	if known && week.Used >= 100 && week.Reset.After(s.opens) {
+		s.opens, s.from = week.Reset, week.Reset.UTC().Format(time.RFC3339)
+		s.why = "has used up its week, held until " + s.from
 	}
 	if limited && limit.End().After(s.opens) {
-		s.opens, s.why = limit.End(), "is at its usage limit, held until "+own.At(limit.End())
+		s.opens, s.from = limit.End(), limit.End().UTC().Format(time.RFC3339)
+		s.why = "is at its usage limit, held until " + s.from
 	}
 	return s, nil
 }
@@ -78,11 +106,11 @@ func (s spareAccount) refusal(own budget.Share) string {
 	}
 	text += "; the spare account " + s.label() + " " + s.why
 	if !s.opens.IsZero() {
-		first := own.Opens
-		if s.opens.Before(first) {
-			first = s.opens
+		first := own.At(own.Opens)
+		if s.opens.Before(own.Opens) {
+			first = s.from
 		}
-		text += "; a start can go on from " + own.At(first)
+		text += "; a start can go on from " + first
 	}
 	return text + ". Pass --anyway to go on now on " + own.Label()
 }

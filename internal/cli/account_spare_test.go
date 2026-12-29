@@ -120,18 +120,21 @@ func TestBothAccountsHeldRefuseAStartUntilTheEarlierTime(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		own, side float64
+		share     string
 		limit     time.Duration
 		want      string
 		noted     []string
 	}{
-		{"the own share opens first", 61, 70, 0,
+		{"the own share opens first", 61, 70, `,"side":20`, 0,
 			"; the spare account claude (side) is at its share too, held until Tue 00:00; a start can go on from Mon 00:00. Pass --anyway to go on now on claude (default)", []string{"default"}},
-		{"the share of the spare opens first", 70, 61, 0,
+		{"the share of the spare opens first", 70, 61, `,"side":20`, 0,
 			"held until Tue 00:00; the spare account claude (side) is at its share too, held until Mon 00:00; a start can go on from Mon 00:00.", []string{"default", "side"}},
-		{"the limit of the spare ends first", 61, 10, 30 * time.Hour,
-			"held until Mon 00:00; the spare account claude (side) is at its usage limit, held until Sun 06:00; a start can go on from Sun 06:00.", []string{"default"}},
-		{"the limit of the spare ends after its share", 61, 61, 60 * time.Hour,
-			"the spare account claude (side) is at its usage limit, held until Mon 12:00; a start can go on from Mon 00:00.", []string{"default"}},
+		{"the limit of the spare ends first", 61, 10, `,"side":20`, 30*time.Hour + 30*time.Second,
+			"held until Mon 00:00; the spare account claude (side) is at its usage limit, held until 2026-09-27T06:00:30Z; a start can go on from 2026-09-27T06:00:30Z.", []string{"default"}},
+		{"the limit of the spare ends after its share", 61, 61, `,"side":20`, 60 * time.Hour,
+			"the spare account claude (side) is at its usage limit, held until 2026-09-28T12:00:00Z; a start can go on from Mon 00:00.", []string{"default"}},
+		{"the week of a spare without a share is used up", 61, 100, "", 0,
+			"the spare account claude (side) has used up its week, held until 2026-09-30T14:00:00Z; a start can go on from Mon 00:00.", []string{"default"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -142,7 +145,7 @@ func TestBothAccountsHeldRefuseAStartUntilTheEarlierTime(t *testing.T) {
 			h.ok(accountStart(fx, "t1", "--account", "side")...)
 			activeTask(h, 2)
 			reset := atShare(t, h)
-			writeBudget(t, h, `{"claude":{"default":20,"side":20}}`)
+			writeBudget(t, h, `{"claude":{"default":20`+c.share+`}}`)
 			usageReading(t, h, "default", c.own, reset)
 			usageReading(t, h, "side", c.side, reset)
 			st := openStore(t, h)
@@ -294,7 +297,14 @@ func TestTheStallWakeAsksForAWorkerWhileTheSpareIsOpen(t *testing.T) {
 	if n := stalls(fx); n != 0 {
 		t.Fatalf("%d stall wakes while both accounts are held", n)
 	}
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"side": filepath.Join(t.TempDir(), "gone")}})
 	writeBudget(t, h, `{"claude":{"default":20,"side":40}}`)
+	stallTick(t, fx)
+	stallTick(t, fx)
+	if n := stalls(fx); n != 0 {
+		t.Fatalf("%d stall wakes while the spare has no folder", n)
+	}
+	spareFolders(t, h)
 	stallTick(t, fx)
 	h.advance(time.Hour)
 	eventually(t, func() bool { return stalls(fx) == 1 })

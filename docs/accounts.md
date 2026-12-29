@@ -137,9 +137,9 @@ The spare does not serve:
 - a start with `--runner`, which no share holds;
 - while the own account is at a real usage limit of the provider, or its week is used up. Hand knows a usage limit only from a session of this fleet that met it.
 
-The spare has its own limits. Its share, when `budget.json` has one, and its usage limit hold it as they hold any account. Set a share for it, or this fleet can use up its whole week. When both accounts are held, the start is refused with both reasons and the earlier time at which one opens. There is no second spare.
+The spare has its own limits. Its share, when `budget.json` has one, and its usage limit hold it as they hold any account, and so does a week that reads as used up. Set a share for it, or this fleet can use up its whole week. When both accounts are held, the start is refused with both reasons and the earlier time at which one opens. There is no second spare.
 
-The `limit.reset` wake also comes when the share of the spare opens first, and names the task. No wake comes when a usage limit of the spare ends first.
+The `limit.reset` wake also comes when the share of the spare opens first, and names the task. No wake comes when a usage limit or the used-up week of the spare ends first; the refusal names that time in the form that `hand wake --at` takes.
 
 A fault starts nothing: with a fault in `budget.json` or `accounts.json`, or a spare that is not listed, not signed in or has no folder, the start is refused and names what is wrong. When the status of its sign-in cannot be read, the worker starts on the spare with a warning.
 
