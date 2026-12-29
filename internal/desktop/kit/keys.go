@@ -20,7 +20,7 @@ var keySigns = map[string]keySign{
 	"↓":     {"key-down", "Down"},
 	"←":     {"key-left", "Left"},
 	"→":     {"key-right", "Right"},
-	"⌘":     {"", "Command"},
+	"⌘":     {"key-command", "Command"},
 }
 
 func KeyName(key string) string {

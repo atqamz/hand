@@ -20,7 +20,7 @@ func TestIconNames(t *testing.T) {
 	for _, control := range []string{"attach", "back", "check", "chevron", "close", "down", "fleets", "fold", "gear", "lock", "mark", "menu", "more", "note", "open", "plus", "search", "send", "sidebar", "stop", "unfold", "zoom"} {
 		want = append(want, control+"-16")
 	}
-	for _, key := range []string{"ctrl", "down", "enter", "esc", "left", "right", "shift", "space", "up"} {
+	for _, key := range []string{"command", "ctrl", "down", "enter", "esc", "left", "right", "shift", "space", "up"} {
 		want = append(want, "key-"+key+"-16")
 	}
 	slices.Sort(want)
