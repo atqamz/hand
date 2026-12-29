@@ -15,9 +15,13 @@ type Share struct {
 	Entry
 	Known      bool
 	Unlisted   bool
+	Held       bool
 	Used, Open float64
 	Reset      time.Time
 	Until      time.Time
+	Opens      time.Time
+	Then       float64
+	now        time.Time
 }
 
 func Shares(getenv func(string) string, now time.Time) ([]Share, error) {
@@ -39,32 +43,70 @@ func Shares(getenv func(string) string, now time.Time) ([]Share, error) {
 		if err != nil {
 			return nil, err
 		}
+		if !ok && !r.Reset.IsZero() {
+			r = Reading{Reset: r.Reset.Add(week)}
+			open, _ := Open(e.Daily, now, r.Reset)
+			ok = open == 0
+		}
 		if ok {
-			s.Known, s.Used, s.Reset = true, r.Used, r.Reset
+			s.Known, s.Used, s.Reset, s.now = true, r.Used, r.Reset, now
 			s.Open, s.Until = Open(e.Daily, now, r.Reset)
+			if reached(s.Used, s.Open) {
+				s.Held = !s.Unlisted
+				s.Opens, s.Then = nextOpen(e.Daily, s.Used, now, r.Reset)
+			}
 		}
 		shares = append(shares, s)
 	}
 	return shares, nil
 }
 
+func Held(getenv func(string) string, harnessName, account string, now time.Time) (Share, bool, error) {
+	if harnessName != Harness {
+		return Share{}, false, nil
+	}
+	shares, err := Shares(getenv, now)
+	i := slices.IndexFunc(shares, func(s Share) bool { return s.Account == named(account) })
+	if err != nil || i < 0 {
+		return Share{}, false, err
+	}
+	return shares[i], shares[i].Held, nil
+}
+
 func (s Share) Label() string { return s.Harness + " (" + s.Account + ")" }
 
 func (s Share) Status() string {
-	if !s.Known {
-		return "no reading yet"
+	switch {
+	case !s.Known:
+		return "no reading yet, not held"
+	case s.Held:
+		return percent(s.Used) + "% used, " + s.held() + " (" + percent(s.Then) + "% opens)"
 	}
 	return percent(s.Used) + "% of the week used, " + s.open()
 }
 
 func (s Share) String() string { return s.Label() + " " + s.Status() }
 
-func (s Share) open() string {
-	return percent(s.Open) + "% open until " + s.Until.Format("Mon 15:04")
+func (s Share) at(t time.Time) string {
+	if t.Sub(s.now) >= 6*24*time.Hour {
+		return t.Format("Mon 2 Jan 15:04")
+	}
+	return t.Format("Mon 15:04")
 }
+
+func (s Share) open() string { return percent(s.Open) + "% open until " + s.at(s.Until) }
+
+func (s Share) held() string { return percent(s.Open) + "% open: held until " + s.at(s.Opens) }
 
 func (s Share) Near() bool { return s.Known && s.Open >= warnBelow && s.Used >= s.Open-warnBelow }
 
 func (s Share) Warning() string {
+	if s.Held {
+		return s.Label() + " is at your own share: " + s.Status() + "."
+	}
 	return s.Label() + " is near your share: " + percent(s.Used) + "% used, " + s.open() + "."
+}
+
+func (s Share) Refusal() string {
+	return s.Label() + " is at your own share: " + percent(s.Used) + "% of the week used, " + s.held()
 }

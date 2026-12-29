@@ -21,12 +21,12 @@ type Unwatched struct {
 }
 
 func (s *Store) Unwatched(ctx context.Context, managed bool) (Unwatched, error) {
-	return s.UnwatchedSeeing(ctx, managed, nil)
+	return s.UnwatchedSeeing(ctx, managed, nil, false)
 }
 
-func (s *Store) UnwatchedSeeing(ctx context.Context, managed bool, busy map[int64]bool) (Unwatched, error) {
+func (s *Store) UnwatchedSeeing(ctx context.Context, managed bool, busy map[int64]bool, shareFault bool) (Unwatched, error) {
 	now := s.now()
-	watched, err := s.attemptWatched(ctx, now, busy)
+	watched, err := s.attemptWatched(ctx, now, busy, shareFault)
 	if err != nil || watched {
 		return Unwatched{At: now}, err
 	}
@@ -96,7 +96,7 @@ func (s *Store) UnwatchedSeeing(ctx context.Context, managed bool, busy map[int6
 	return u, nil
 }
 
-func (s *Store) attemptWatched(ctx context.Context, now time.Time, busy map[int64]bool) (bool, error) {
+func (s *Store) attemptWatched(ctx context.Context, now time.Time, busy map[int64]bool, shareFault bool) (bool, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.harness, a.status, COALESCE((SELECT kind FROM event WHERE task_id = a.task_id AND (detail = 'a' || a.id OR detail LIKE 'a' || a.id || ':%') AND kind IN ('attempt.running', 'attempt.working', 'attempt.sent', 'attempt.keys', 'attempt.blocked', 'attempt.limited', 'attempt.idle', 'attempt.quiet') ORDER BY seq DESC LIMIT 1), '') FROM attempt a WHERE a.status IN (?, ?)`, AttemptLaunching, AttemptRunning)
 	if err != nil {
 		return false, err
@@ -126,7 +126,8 @@ func (s *Store) attemptWatched(ctx context.Context, now time.Time, busy map[int6
 		return false, err
 	}
 	for _, l := range limits {
-		if l.Woken || !now.Before(l.Until) {
+		share := l.Provider == shareProvider
+		if l.Woken || share && shareFault || !share && !now.Before(l.Until) {
 			continue
 		}
 		for _, ref := range l.Stopped {

@@ -75,6 +75,12 @@ func TestAWakeIsDroppedOnlyWhenNothingIsLeftToDo(t *testing.T) {
 		_, err := s.FireLimitResets(ctx, nil)
 		must(t, err)
 	}
+	share := func(t *testing.T, s *Store, a Attempt) {
+		t.Helper()
+		must(t, s.NoteHeldSend(ctx, a.ID))
+		_, err := s.FireOpenShares(ctx, func(string, string) (bool, error) { return false, nil })
+		must(t, err)
+	}
 	for _, c := range []struct {
 		name, kind string
 		sent       bool
@@ -102,6 +108,8 @@ func TestAWakeIsDroppedOnlyWhenNothingIsLeftToDo(t *testing.T) {
 			must(t, err)
 		}},
 		{"a reset with a worker that waits", "limit.reset", true, limit},
+		{"an open share after every worker works again", "limit.reset", true, func(t *testing.T, s *Store, a Attempt) { share(t, s, a); note(t, s, a, "working") }},
+		{"a worker that waits at the share", "attempt.limited", false, func(t *testing.T, s *Store, a Attempt) { _, err := s.NoteHeldTurnEnd(ctx, a.ID); must(t, err) }},
 		{"a reset after every worker works again", "limit.reset", false, func(t *testing.T, s *Store, a Attempt) { limit(t, s, a); note(t, s, a, "working") }},
 		{"a reset that names the supervisor, after every worker works again", "limit.reset", true, func(t *testing.T, s *Store, a Attempt) {
 			sup, err := s.AddSupervisor(ctx, supervisorSpec)

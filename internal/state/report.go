@@ -413,6 +413,15 @@ const quietReportQuery = `SELECT id, status, next, until_at FROM report WHERE at
 		COALESCE((SELECT MAX(seq) FROM event WHERE task_id = ? AND kind = 'attempt.sent' AND (detail LIKE ? OR detail GLOB ?)), 0))
 ) ORDER BY id DESC LIMIT 1`
 
+func newReport(tx *sql.Tx, a Attempt) (id int64, status, next, untilAt string, err error) {
+	ref := AttemptRef(a.ID)
+	err = tx.QueryRow(quietReportQuery, a.ID, a.TaskID, ref+": %", a.TaskID, ref+": %", a.TaskID, ref+": r%", ref+": d[0-9]*").Scan(&id, &status, &next, &untilAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return id, status, next, untilAt, err
+}
+
 func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError string) (kind, detail string, err error) {
 	kind, detail, _, err = s.RecordTurnEnd(ctx, attemptID, apiError, false)
 	return kind, detail, err
@@ -429,19 +438,14 @@ func (s *Store) RecordTurnEnd(ctx context.Context, attemptID int64, apiError str
 		if !a.Live() {
 			return fmt.Errorf("%w: attempt %s is %s", ErrConflict, AttemptRef(attemptID), a.Status)
 		}
-		prefix := AttemptRef(attemptID) + ": %"
-		var id int64
-		var status, next, untilAt string
-		err = tx.QueryRow(quietReportQuery, attemptID, a.TaskID, prefix, a.TaskID, prefix, a.TaskID, AttemptRef(attemptID)+": r%", AttemptRef(attemptID)+": d[0-9]*").Scan(&id, &status, &next, &untilAt)
+		id, status, next, untilAt, err := newReport(tx, a)
 		switch {
-		case err == nil:
-			detail = "turn ended; reported " + ReportRef(id) + " " + status
-		case !errors.Is(err, sql.ErrNoRows):
+		case err != nil:
 			return err
-		default:
-			if apiError != "" && !refused {
-				detail = "api error: " + apiError
-			}
+		case id != 0:
+			detail = "turn ended; reported " + ReportRef(id) + " " + status
+		case apiError != "" && !refused:
+			detail = "api error: " + apiError
 		}
 		if refused {
 			detail += ": " + apiError

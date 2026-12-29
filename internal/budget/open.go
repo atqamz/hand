@@ -42,3 +42,18 @@ func Open(daily float64, now, reset time.Time) (open float64, until time.Time) {
 	}
 	return min(open, 100), until.In(loc)
 }
+
+func reached(used, open float64) bool { return used >= open*(1-1e-9) }
+
+func nextOpen(daily, used float64, now, reset time.Time) (at time.Time, open float64) {
+	for at = now; ; {
+		open, until := Open(daily, at, reset)
+		if !reached(used, open) {
+			return at, open
+		}
+		if !until.Before(reset.Round(time.Minute)) {
+			reset, used = reset.Add(week), 0
+		}
+		at = until
+	}
+}

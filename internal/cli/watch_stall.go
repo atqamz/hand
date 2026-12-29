@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atqamz/hand/internal/budget"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/state"
@@ -49,7 +50,8 @@ func (w *watcher) stall(ctx context.Context, c luvus.Client, caps luvus.Capabili
 	if slices.Contains(slices.Collect(maps.Values(busy)), true) {
 		w.rest.worked = w.r.env.Now()
 	}
-	u, err := w.st.UnwatchedSeeing(ctx, true, busy)
+	_, shareFault := budget.Shares(w.r.env.Getenv, w.r.env.Now())
+	u, err := w.st.UnwatchedSeeing(ctx, true, busy, shareFault != nil)
 	if err != nil || len(u.Tasks) == 0 {
 		return err
 	}
@@ -84,6 +86,9 @@ func (w *watcher) stall(ctx context.Context, c luvus.Client, caps luvus.Capabili
 	}
 	if now.Before(due) || now.Before(w.rest.worked.Add(p.Stall.After)) {
 		return nil
+	}
+	if held, err := w.startsHeld(ctx, u.Tasks); err != nil || held {
+		return err
 	}
 	text := stalled(u)
 	if err := w.st.NoteSupervisor(ctx, sup.ID, "stalled", text+". Start a worker, arm a timer with `"+w.r.env.command()+" wake`, or finish the task."); err != nil {
@@ -172,8 +177,15 @@ func (w *watcher) limits(ctx context.Context, c luvus.Client, caps luvus.Capabil
 		return err
 	}
 	fired, err := w.st.FireLimitResets(ctx, harness.ContinuesAtReset)
-	if err != nil || len(fired) == 0 {
+	if err != nil {
 		return err
+	}
+	open, err := w.st.FireOpenShares(ctx, w.share)
+	if err != nil {
+		return err
+	}
+	if fired = append(fired, open...); len(fired) == 0 {
+		return nil
 	}
 	for _, line := range fired {
 		w.say("limit.reset " + line)

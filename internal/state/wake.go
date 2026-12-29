@@ -91,7 +91,7 @@ func noWakeRules() []string {
 }
 
 func WakeEvent(kind, rule string) bool {
-	if rule == RuleReminded || !slices.Contains(WakeKinds, kind) {
+	if rule == RuleReminded || kind == "attempt.limited" && rule == RuleShare || !slices.Contains(WakeKinds, kind) {
 		return false
 	}
 	return kind != "attempt.reported" && kind != "decision.answered" || rule == "" || RuleWakes(rule)

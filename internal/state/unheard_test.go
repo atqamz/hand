@@ -52,7 +52,7 @@ func TestAnAttemptThatWaitsForTheSupervisorIsNotWatched(t *testing.T) {
 				}
 			}
 			advance(c.later)
-			u, err := s.UnwatchedSeeing(ctx, true, c.seen)
+			u, err := s.UnwatchedSeeing(ctx, true, c.seen, false)
 			if err != nil || (len(u.Tasks) == 0) != c.watched {
 				t.Fatalf("unwatched = %+v, %v; want watched %v", u, err, c.watched)
 			}

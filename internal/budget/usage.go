@@ -54,6 +54,11 @@ func Record(root, account, session string, r Reading, now time.Time) error {
 	}
 	dir := filepath.Join(root, usageDir)
 	path := filepath.Join(dir, Harness+"."+account+"."+session+".json")
+	unlock, err := locked(root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if old, ok := readUsage(path); ok && old.Reset.Sub(r.Reset).Abs() <= sameWeek && old.Used >= r.Used {
 		return nil
 	}
@@ -94,7 +99,7 @@ func Read(root, account string, now time.Time) (Reading, bool, error) {
 	}
 	prefix := Harness + "." + named(account) + "."
 	var readings []Reading
-	var newest Reading
+	var newest, past Reading
 	var written time.Time
 	for _, e := range entries {
 		if !strings.HasPrefix(e.Name(), prefix) || !strings.HasSuffix(e.Name(), ".json") {
@@ -102,7 +107,13 @@ func Read(root, account string, now time.Time) (Reading, bool, error) {
 		}
 		r, ok := readUsage(filepath.Join(dir, e.Name()))
 		info, err := e.Info()
-		if !ok || err != nil || !r.Reset.After(now) || r.Reset.Sub(now) > farAhead {
+		if !ok || err != nil || r.Reset.Sub(now) > farAhead {
+			continue
+		}
+		if !r.Reset.After(now) {
+			if r.Reset.After(past.Reset) && now.Sub(r.Reset) < week {
+				past = r
+			}
 			continue
 		}
 		readings = append(readings, r)
@@ -111,7 +122,7 @@ func Read(root, account string, now time.Time) (Reading, bool, error) {
 		}
 	}
 	if written.IsZero() {
-		return Reading{}, false, nil
+		return past, false, nil
 	}
 	for _, r := range readings {
 		if r.Reset.Sub(newest.Reset).Abs() <= sameWeek && r.Used > newest.Used {
@@ -121,18 +132,31 @@ func Read(root, account string, now time.Time) (Reading, bool, error) {
 	return newest, true, nil
 }
 
-func MarkWarned(root string, s Share) (bool, error) {
+func Warn(root string, s Share, store func() error) (stored bool, err error) {
+	unlock, err := locked(root)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
 	dir := filepath.Join(root, usageDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return false, err
 	}
-	name := "warned." + s.Harness + "." + s.Account + "." + strconv.FormatInt(s.Until.Unix(), 10)
-	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if errors.Is(err, fs.ErrExist) {
-		return false, nil
-	}
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return false, err
 	}
-	return true, f.Close()
+	prefix := "warned." + s.Harness + "." + s.Account + "."
+	for _, e := range entries {
+		text, ok := strings.CutPrefix(e.Name(), prefix)
+		if until, err := strconv.ParseInt(text, 10, 64); ok && err == nil && SamePiece(time.Unix(until, 0), s.Until) {
+			return false, nil
+		}
+	}
+	if err := store(); err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(filepath.Join(dir, prefix+strconv.FormatInt(s.Until.Unix(), 10)), nil, 0o600)
 }
+
+func SamePiece(a, b time.Time) bool { return a.Sub(b).Abs() <= sameWeek }

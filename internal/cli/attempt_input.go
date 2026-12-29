@@ -44,6 +44,7 @@ func cmdAttemptSend(r *runner, args []string) error {
 	fs := flags("attempt send")
 	text := fs.String("text", "", "message for the worker")
 	file := fs.String("file", "", "file holding the message, or - for stdin")
+	anyway := fs.Bool("anyway", false, "send even while the worker's account is at your own share of the week")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -74,6 +75,14 @@ func cmdAttemptSend(r *runner, args []string) error {
 			return err
 		}
 		ref := state.AttemptRef(id)
+		if !*anyway && !r.fromHost {
+			if share, held, _ := r.shareHold(a.Harness, a.Account); held {
+				if err := st.NoteHeldSend(ctx, id); err != nil {
+					return err
+				}
+				return fmt.Errorf("%w: attempt send: %s; nothing was sent, and a wake names %s when the share opens. Pass --anyway to go on now", state.ErrConflict, share.Refusal(), ref)
+			}
+		}
 		if err := c.Prompt(ctx, a.PaneID, a.TerminalID, *text); err != nil {
 			if luvus.Code(err) == "content_revision_conflict" {
 				return fmt.Errorf("%w: attempt %s terminal changed; nothing was sent", state.ErrConflict, ref)

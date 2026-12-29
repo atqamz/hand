@@ -72,7 +72,7 @@ When the file has a fault, a refused entry included, and one of these two variab
 
 ## Share of the week
 
-A share opens a Claude account's weekly limit day by day, so that the week does not run out early. For now Hand reports the share and warns; it holds no start.
+A share opens a Claude account's weekly limit day by day, so that the week does not run out early. When the use reaches what is open, new work on that account waits until more opens.
 
 Write `~/.secondhand/budget.json` (`$SECONDHAND_HOME/budget.json` when you set it), with `default` or a name of `accounts.json`:
 
@@ -97,14 +97,24 @@ A week runs from one weekly reset of the account to the next, cut at midnight in
 
 A worker or a supervisor on such an account starts with Hand's own status line, which Hand passes to Claude Code with `--settings`. Claude Code gives a status line the percent of the week used and the time of the reset. Hand saves those two numbers in the `usage` folder beside `budget.json`, one file for each session, which every fleet reads; a file that no new number changed for a week is deleted. Then it runs your own status line, the `statusLine` of the `settings.json` in the account's folder, and prints its output. Hand changes no settings file and opens no login. If the `hand` binary that started a session is removed, that session shows no status line, yours included, and no error.
 
-`hand account` shows the file and each share, and `hand orient` has a `share` line. When the use is within 5 points of what is open, the watcher raises one [alert](alerts.md), at most once each time more opens.
+`hand account` shows the file and each share, and `hand orient` has a `share` line. When the use is within 5 points of what is open, the watcher raises one [alert](alerts.md), at most once each time more opens. While less than 5% is open it raises none, so a week that starts late in a workday can reach its share without a warning.
 
-- No number arrives before the first answer of a session, from a reader, or from a login without a weekly limit, such as an API key.
-- A session that ran when you added the entry sends nothing until it starts again. A [runner](vocabulary.md#runner) reads its own `budget.json` and keeps its numbers.
+While the use is at or over what is open, the account is held:
+
+- `hand attempt start` and `hand attempt send` on it are refused, and the message says until when: `claude (work) is at your own share: 61% of the week used, 60% open: held until Wed 00:00`. `--anyway` lets that one command through.
+- A message that Hand itself types to a worker (review findings, a fix, the answer to a decision) waits and goes out when the share opens. Hand types no [reminder](vocabulary.md#reminder).
+- A worker in a turn finishes it. When it ends the turn without a report, it waits, with no wake.
+- The supervisor goes on, and no `supervisor.stalled` wake asks it for a worker while the account that a new Claude worker would use is held.
+- When more opens, one `limit.reset` wake names each worker that waits, each whose message was refused, and each task whose worker was not started. One that nobody continued is named again after the next hold. When nothing was refused and no worker began to wait, no wake comes. A real usage limit beside the hold still ends at its own time; a refused start names the one that ends later.
+
+Hand compares the numbers each time, so a changed `budget.json` counts at once. After a reset on a Saturday or a Sunday the account is held until Monday, because those days open nothing. `hand attempt keys` and `hand attach` are your own hands on the terminal and are never held.
+
+- Without a number nothing is held. No number arrives before the first answer of a session, from a reader, or from a login without a weekly limit, such as an API key.
+- A session that ran when you added the entry sends nothing until it starts again. A [runner](vocabulary.md#runner) reads its own `budget.json` and keeps its numbers, which `hand account` shows there. It starts no watcher, so it gives no warning and no wake of its own, and it holds no work, also when `hand account` there says `held`.
 - A project's own status line is not shown in these sessions. `disableAllHooks` and a managed setting can turn the status line off, and then no number arrives.
 - On Windows Hand sets no status line, so no number arrives.
 - Hand keeps the highest number of the week. When the provider lowers it inside a week, delete the `usage` folder.
-- A file with a fault gives no start the status line; `hand account` shows the fault and `hand orient` names it.
+- While the file has a fault, a new Claude worker is refused with the file and the fault, unless you pass `--anyway`. Running workers, messages to them and the supervisor go on as if there were no share. A fault is no opening: the `limit.reset` wake comes once the file is repaired and more is open. It does not name a start that the fault refused: start that again after the repair. `hand account` shows the fault and `hand orient` names it.
 
 ## Fill a new Claude folder
 

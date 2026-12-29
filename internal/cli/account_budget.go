@@ -10,18 +10,22 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/budget"
 	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
 
 const (
 	budgetFault = "budget.json has a fault, which `hand account` shows"
 	usageFault  = "the usage folder cannot be read, which `hand account` shows"
+
+	shareLineBytes = 400
 )
 
 func statusLineCommand(exe, root, account string) string {
@@ -49,13 +53,72 @@ func (r *runner) shareLine() string {
 	if err != nil {
 		return usageFault
 	}
-	var lines []string
+	shares = slices.DeleteFunc(shares, func(s budget.Share) bool { return s.Unlisted })
+	slices.SortStableFunc(shares, func(a, b budget.Share) int {
+		switch {
+		case a.Held == b.Held:
+			return 0
+		case a.Held:
+			return -1
+		}
+		return 1
+	})
+	line, left := "", 0
 	for _, s := range shares {
-		if !s.Unlisted {
-			lines = append(lines, s.String())
+		switch text := s.String(); {
+		case line == "":
+			line = text
+		case left == 0 && len(line)+len(text) < shareLineBytes:
+			line += "; " + text
+		default:
+			left++
 		}
 	}
-	return strings.Join(lines, "; ")
+	if left > 0 {
+		line += "; " + strconv.Itoa(left) + " more in `hand account`"
+	}
+	return line
+}
+
+func (r *runner) shareHold(harnessName, account string) (s budget.Share, held bool, fault error) {
+	if harnessName != budget.Harness {
+		return budget.Share{}, false, nil
+	}
+	if _, err := budget.Load(r.env.Getenv); err != nil {
+		return budget.Share{}, false, errors.New(strings.TrimPrefix(err.Error(), state.ErrInvalid.Error()+": "))
+	}
+	s, held, err := budget.Held(r.env.Getenv, harnessName, account, r.env.Now())
+	if err != nil {
+		r.warn(usageFault + ", so your own share holds nothing")
+	}
+	return s, held, nil
+}
+
+func (w *watcher) share(harnessName, account string) (held bool, err error) {
+	_, held, err = budget.Held(w.r.env.Getenv, harnessName, account, w.r.env.Now())
+	return held, err
+}
+
+func (w *watcher) shareHeld(harnessName, account string) bool {
+	held, err := w.share(harnessName, account)
+	return held && err == nil
+}
+
+func (w *watcher) startsHeld(ctx context.Context, tasks []int64) (bool, error) {
+	defaults, err := w.st.AccountDefaults(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range tasks {
+		t, err := w.st.Task(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		if account, _ := pickAccount(defaults, t.Project, budget.Harness, "", state.Attempt{}); !w.shareHeld(budget.Harness, account) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 const shareAlert = "account.share"
@@ -66,12 +129,16 @@ func (w *watcher) nearShare(ctx context.Context) {
 		return
 	}
 	for _, s := range shares {
-		if s.Unlisted || !s.Near() || w.shareWarned[s.Account].Equal(s.Until) {
+		if s.Unlisted || !s.Near() || budget.SamePiece(w.shareWarned[s.Account], s.Until) {
 			continue
 		}
-		first := true
+		ref, text, stored := "share:"+s.Harness+":"+s.Account, s.Warning(), false
 		if w.notify {
-			if first, err = budget.MarkWarned(w.r.root, s); err != nil {
+			stored, err = budget.Warn(w.r.root, s, func() error {
+				return w.st.RecordAlert(ctx, shareAlert, ref, text, w.appURL(ctx, ref))
+			})
+			if err != nil && !stored {
+				w.feedFailed(err)
 				continue
 			}
 		}
@@ -79,10 +146,12 @@ func (w *watcher) nearShare(ctx context.Context) {
 			w.shareWarned = map[string]time.Time{}
 		}
 		w.shareWarned[s.Account] = s.Until
-		if !first {
-			continue
+		if stored || !w.notify {
+			w.say(text)
 		}
-		w.alert(ctx, shareAlert, "share:"+s.Harness+":"+s.Account, s.Warning())
+		if stored {
+			w.send(ctx, shareAlert, ref, text)
+		}
 	}
 }
 

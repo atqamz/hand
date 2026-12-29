@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -163,5 +164,102 @@ func TestReadTakesTheHighestOfTheCurrentWeek(t *testing.T) {
 	record("work", "sweeps", 4, reset.Add(week))
 	if _, err := os.Stat(filepath.Join(root, usageDir, "claude.work.idle.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a file of a week ago is still there: %v", err)
+	}
+}
+
+func TestTheHoldEndsWhenMoreOpensThanWasUsed(t *testing.T) {
+	getenv, root := env(t)
+	write(t, filepath.Join(root, File), `{"claude":{"work":20}}`)
+	write(t, filepath.Join(root, "accounts.json"), `{"claude":{"work":"`+filepath.ToSlash(filepath.Join(root, "work"))+`"}}`)
+	midweek, weekend := at(time.UTC, 9, 30, 14, 0), at(time.UTC, 10, 3, 10, 0)
+	for i, c := range []struct {
+		name       string
+		used       float64
+		reset, now time.Time
+		held       bool
+		opens      time.Time
+		status     string
+	}{
+		{"the next day", 50, midweek, at(time.UTC, 9, 25, 12, 0), true, at(time.UTC, 9, 28, 0, 0), "50% used, 48% open: held until Mon 00:00 (68% opens)"},
+		{"two days on", 70, midweek, at(time.UTC, 9, 25, 12, 0), true, at(time.UTC, 9, 29, 0, 0), "70% used, 48% open: held until Tue 00:00 (88% opens)"},
+		{"the whole week used", 100, midweek, at(time.UTC, 9, 29, 12, 0), true, midweek, "100% used, 88% open: held until Wed 14:00 (8% opens)"},
+		{"a reset on a saturday opens nothing", 100, weekend, at(time.UTC, 10, 2, 12, 0), true, at(time.UTC, 10, 5, 0, 0), "100% used, 100% open: held until Mon 00:00 (20% opens)"},
+		{"a new week on a saturday", 100, weekend, at(time.UTC, 10, 3, 12, 0), true, at(time.UTC, 10, 5, 0, 0), "0% used, 0% open: held until Mon 00:00 (20% opens)"},
+		{"a new week on a workday", 100, midweek, at(time.UTC, 9, 30, 15, 0), false, time.Time{}, "no reading yet, not held"},
+		{"below the share", 47, midweek, at(time.UTC, 9, 25, 12, 0), false, time.Time{}, "47% of the week used, 48% open until Mon 00:00"},
+	} {
+		dir := filepath.Join(root, usageDir)
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := Record(root, "work", "s"+string(rune('a'+i)), Reading{c.used, c.reset}, c.now); err != nil {
+			t.Fatal(err)
+		}
+		s, held, err := Held(getenv, Harness, "work", c.now)
+		if err != nil || held != c.held || !s.Opens.Equal(c.opens) || s.Status() != c.status {
+			t.Errorf("%s: held %v until %s, %q, %v", c.name, held, s.Opens, s.Status(), err)
+		}
+	}
+	if _, held, err := Held(getenv, "codex", "work", midweek); held || err != nil {
+		t.Errorf("codex: %v %v", held, err)
+	}
+}
+
+func TestALateLowerNumberDoesNotOpenAHeldShare(t *testing.T) {
+	getenv, root := env(t)
+	write(t, filepath.Join(root, File), `{"claude":{"default":20}}`)
+	reset, now := at(time.UTC, 9, 30, 14, 0), at(time.UTC, 9, 25, 12, 0)
+	for i, used := range []float64{50, 40, 47} {
+		if err := Record(root, "", "s"+string(rune('a'+i)), Reading{used, reset.Add(time.Duration(i) * time.Second)}, now); err != nil {
+			t.Fatal(err)
+		}
+		if s, held, err := Held(getenv, Harness, "", now); !held || err != nil || s.Used != 50 {
+			t.Errorf("after %v%%: %+v %v %v", used, s, held, err)
+		}
+	}
+}
+
+func TestTwoReadingsAtOnceKeepTheHigher(t *testing.T) {
+	_, root := env(t)
+	now := time.Now()
+	reset := now.Add(48 * time.Hour)
+	for round := range 20 {
+		session := "s" + string(rune('a'+round))
+		var wg sync.WaitGroup
+		for _, used := range []float64{10, 60, 20, 50, 30, 40} {
+			wg.Go(func() {
+				if err := Record(root, "work", session, Reading{used, reset}, now); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if r, ok := readUsage(filepath.Join(root, usageDir, "claude.work."+session+".json")); !ok || r.Used != 60 {
+			t.Fatalf("round %d kept %v %v", round, r.Used, ok)
+		}
+	}
+}
+
+func TestAWarningIsStoredBeforeItsMarkAndOnceForAPiece(t *testing.T) {
+	_, root := env(t)
+	until := at(time.UTC, 9, 30, 14, 0)
+	calls := 0
+	for _, c := range []struct {
+		name   string
+		until  time.Time
+		err    error
+		stored bool
+		calls  int
+	}{
+		{"the store fails", until, errors.New("busy"), false, 1},
+		{"the next tick", until, nil, true, 2},
+		{"again", until, nil, false, 2},
+		{"a reset that moved by a minute", until.Add(time.Minute), nil, false, 2},
+		{"the next piece", until.Add(24 * time.Hour), nil, true, 3},
+	} {
+		stored, err := Warn(root, Share{Entry: Entry{Harness, "work", 20}, Until: c.until}, func() error { calls++; return c.err })
+		if stored != c.stored || !errors.Is(err, c.err) || calls != c.calls {
+			t.Errorf("%s: stored %v, %v, %d calls", c.name, stored, err, calls)
+		}
 	}
 }

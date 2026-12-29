@@ -272,7 +272,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := r.startGuards(ctx, st, spec.Harness, chosen.name, project.Name, minFree, *anyway); err != nil {
+		if err := r.startGuards(ctx, st, spec.Harness, chosen.name, task, minFree, *anyway); err != nil {
 			return err
 		}
 		defaults, err := st.MCPDefaults(ctx)
@@ -364,11 +364,11 @@ func cmdAttemptStart(r *runner, args []string) error {
 	return err
 }
 
-func (r *runner) startGuards(ctx context.Context, st *state.Store, name, account, project string, minFree int64, anyway bool) error {
+func (r *runner) startGuards(ctx context.Context, st *state.Store, name, account string, task state.Task, minFree int64, anyway bool) error {
 	if anyway {
 		return nil
 	}
-	if err := r.limitRefusal(ctx, st, name, account, project); err != nil {
+	if err := r.limitRefusal(ctx, st, name, account, task); err != nil {
 		return err
 	}
 	if minFree <= 0 {
@@ -471,10 +471,25 @@ type launched struct {
 	repos                                       []string
 }
 
-func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name, account, project string) error {
-	limit, ok, err := st.ActiveLimit(ctx, name, account)
-	if err != nil || !ok {
+func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name, account string, task state.Task) error {
+	limit, limited, err := st.ActiveLimit(ctx, name, account)
+	if err != nil {
 		return err
+	}
+	share, held, fault := r.shareHold(name, account)
+	if fault != nil {
+		return fmt.Errorf("%w: attempt start: no %s worker starts while budget.json has a fault: %v; repair the file, or pass --anyway to go on now", state.ErrInvalid, name, fault)
+	}
+	if held {
+		if err := st.NoteHeldStart(ctx, task.ID, name, account); err != nil {
+			return err
+		}
+		if !limited || !limit.End().After(share.Opens) {
+			return fmt.Errorf("%w: attempt start: %s. Pass --anyway to go on now", state.ErrInvalid, share.Refusal())
+		}
+	}
+	if !limited {
+		return nil
 	}
 	defaults, err := st.AccountDefaults(ctx)
 	if err != nil {
@@ -485,10 +500,10 @@ func (r *runner) limitRefusal(ctx context.Context, st *state.Store, name, accoun
 		if h == name || (h == "commandcode" && runtime.GOOS == "windows") {
 			continue
 		}
-		plain, _ := pickAccount(defaults, project, h, "", state.Attempt{})
+		plain, _ := pickAccount(defaults, task.Project, h, "", state.Attempt{})
 		if _, limited, err := st.ActiveLimit(ctx, h, plain); err != nil {
 			return err
-		} else if limited {
+		} else if _, held, fault := r.shareHold(h, plain); limited || held || fault != nil {
 			continue
 		}
 		if _, err := harness.Find(h, harness.EnvOf(r.env.Getenv)); err == nil {

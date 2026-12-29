@@ -171,6 +171,7 @@ func (w *watcher) lookAgain(ctx context.Context, c luvus.Client, caps luvus.Capa
 
 func (w *watcher) sendHand(ctx context.Context, c luvus.Client, caps luvus.Capabilities, h state.Hand) (bool, error) {
 	end := func(to int64, bytes int, why string) error {
+		delete(w.handHeld, h.Seq)
 		return detached(ctx, func(ctx context.Context) error { return w.st.EndHand(ctx, h.Ref(), to, bytes, why) })
 	}
 	if h.To != 0 {
@@ -182,11 +183,25 @@ func (w *watcher) sendHand(ctx context.Context, c luvus.Client, caps luvus.Capab
 	}
 	ready := false
 	if why == "" {
+		if w.shareHeld(to.Harness, to.Account) {
+			if w.handHeld == nil {
+				w.handHeld = map[int64]time.Time{}
+			}
+			w.handHeld[h.Seq] = time.Time{}
+			return true, nil
+		}
 		if to.ServerGeneration == caps.ServerGeneration {
 			ag, err := c.Explain(ctx, to.PaneID)
 			ready = err == nil && (ag.Status == "idle" || ag.Status == "done")
 		}
 		written, err := time.Parse(time.RFC3339Nano, h.At)
+		if opened, held := w.handHeld[h.Seq]; held {
+			if opened.IsZero() {
+				opened = w.r.env.Now()
+				w.handHeld[h.Seq] = opened
+			}
+			written = opened
+		}
 		if !ready && err == nil && w.r.env.Now().Sub(written) < handWait {
 			return true, nil
 		}
