@@ -189,16 +189,7 @@ func shareWakes(fx *attemptFixture) []string {
 	return wakes
 }
 
-func TestTheOpeningWakeNamesTheWaitingWorkers(t *testing.T) {
-	fx, _ := stallFleet(t, `,"stall":"off"`)
-	h := fx.h
-	fx.start()
-	for id := 2; id <= 4; id++ {
-		h.ok(accountStart(fx, activeTask(h, id))...)
-	}
-	activeTask(h, 5)
-	st := openStore(t, h)
-	atShare(t, h)
+func emptyPanes(fx *attemptFixture) {
 	fx.rt.srv.Handle("agent.read", func(params json.RawMessage) (any, error) {
 		var p struct{ Target string }
 		if err := json.Unmarshal(params, &p); err != nil {
@@ -213,6 +204,19 @@ func TestTheOpeningWakeNamesTheWaitingWorkers(t *testing.T) {
 		}
 		return nil, fakeuhp.Fail{Code: "not_found", Message: "no pane " + p.Target}
 	})
+}
+
+func TestTheOpeningWakeNamesTheWaitingWorkers(t *testing.T) {
+	fx, _ := stallFleet(t, `,"stall":"off"`)
+	h := fx.h
+	fx.start()
+	for id := 2; id <= 4; id++ {
+		h.ok(accountStart(fx, activeTask(h, id))...)
+	}
+	activeTask(h, 5)
+	st := openStore(t, h)
+	atShare(t, h)
+	emptyPanes(fx)
 	fx.rt.set(func(rt *fakeRuntime) { rt.paneStatus = map[string]string{"6": "idle"} })
 	h.ok("report", "add", "--attempt", "a2", "--status", "progress", "--text", "Half")
 	if err := st.NoteAttemptLimited(context.Background(), 4, "You've hit your limit", "anthropic", h.clock().Add(2*time.Hour)); err != nil {
@@ -263,8 +267,17 @@ func TestTheOpeningWakeNamesTheWaitingWorkers(t *testing.T) {
 
 func TestNoStallWakeAsksForAWorkerWhileTheDefaultAccountIsHeld(t *testing.T) {
 	fx, _ := stallFleet(t, "")
+	fx.start()
 	atShare(t, fx.h)
+	emptyPanes(fx)
+	st := openStore(t, fx.h)
 	startWatch(t, fx, "--every", "30ms")
+	for _, status := range []string{"working", "done"} {
+		publishStatus(fx, "3", status)
+		watchTicks(t, fx)
+		fx.h.advance(time.Minute)
+	}
+	eventually(t, func() bool { return lastDetail(t, st, "attempt.limited") == "a1: waits at your own share" })
 	stallTick(t, fx)
 	noStall(t, fx)
 	has(t, "a message to the supervisor", fx.h.ok("supervisor", "send", "--text", "hello"), "delivered: yes")
@@ -272,4 +285,30 @@ func TestNoStallWakeAsksForAWorkerWhileTheDefaultAccountIsHeld(t *testing.T) {
 	stallTick(t, fx)
 	fx.h.advance(time.Hour)
 	eventually(t, func() bool { return stalls(fx) == 1 })
+}
+
+func TestAFaultInTheBudgetIsNoOpening(t *testing.T) {
+	fx, _ := stallFleet(t, `,"stall":"off"`)
+	h := fx.h
+	fx.start()
+	activeTask(h, 2)
+	atShare(t, h)
+	emptyPanes(fx)
+	if _, _, code := h.run("attempt", "send", "--text", "go on", "a1"); code != 3 {
+		t.Fatalf("send at the share: exit %d", code)
+	}
+	if _, _, code := h.run(accountStart(fx, "t2")...); code != 2 {
+		t.Fatalf("start at the share: exit %d", code)
+	}
+	startWatch(t, fx, "--every", "20ms")
+	for _, text := range []string{`{"claude":{"default":150}}`, `{"cla`, `{"claude":{"default":20}}`} {
+		writeBudget(t, h, text)
+		watchTicks(t, fx)
+		if got := shareWakes(fx); len(got) != 0 {
+			t.Fatalf("budget.json %s opened the share: %q", text, got)
+		}
+	}
+	h.advance(48 * time.Hour)
+	eventually(t, func() bool { return len(shareWakes(fx)) == 1 })
+	has(t, "wake", shareWakes(fx)[0], "is open again: waiting a1 (message not sent); not started t2")
 }

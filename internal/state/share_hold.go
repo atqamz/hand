@@ -28,16 +28,27 @@ func waitForShare(ctx context.Context, tx *sql.Tx, at, harness, account, ref str
 	if err != nil {
 		return err
 	}
-	if len(rows) == 0 || rows[0].Woken {
-		_, err := tx.Exec(`INSERT INTO harness_limit(harness, provider, account, line, since, until, stopped, woken_at) VALUES (?, ?, ?, '', ?, '', ?, '')
-			ON CONFLICT(harness, provider, account) DO UPDATE SET since = excluded.since, stopped = excluded.stopped, woken_at = ''`,
+	if len(rows) == 0 {
+		_, err := tx.Exec(`INSERT INTO harness_limit(harness, provider, account, line, since, until, stopped, woken_at) VALUES (?, ?, ?, '', ?, '', ?, '')`,
 			harness, shareProvider, account, at, ref)
 		return err
 	}
-	if slices.Contains(rows[0].Stopped, ref) {
-		return nil
+	var refs []string
+	for _, r := range rows[0].Stopped {
+		note := r
+		if rows[0].Woken && r != ref {
+			if note, err = waitsForShare(ctx, tx, r, rows[0].Since); err != nil {
+				return err
+			}
+		}
+		if note != "" {
+			refs = append(refs, r)
+		}
 	}
-	_, err = tx.Exec(`UPDATE harness_limit SET stopped = ?`+limitKey, strings.Join(append(rows[0].Stopped, ref), " "), harness, shareProvider, account)
+	if !slices.Contains(refs, ref) {
+		refs = append(refs, ref)
+	}
+	_, err = tx.Exec(`UPDATE harness_limit SET stopped = ?, woken_at = ''`+limitKey, strings.Join(refs, " "), harness, shareProvider, account)
 	return err
 }
 

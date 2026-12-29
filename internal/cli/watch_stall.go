@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atqamz/hand/internal/budget"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/state"
@@ -49,7 +50,8 @@ func (w *watcher) stall(ctx context.Context, c luvus.Client, caps luvus.Capabili
 	if slices.Contains(slices.Collect(maps.Values(busy)), true) {
 		w.rest.worked = w.r.env.Now()
 	}
-	u, err := w.st.UnwatchedSeeing(ctx, true, busy)
+	_, shareFault := budget.Shares(w.r.env.Getenv, w.r.env.Now())
+	u, err := w.st.UnwatchedSeeing(ctx, true, busy, shareFault != nil)
 	if err != nil || len(u.Tasks) == 0 {
 		return err
 	}
@@ -178,7 +180,7 @@ func (w *watcher) limits(ctx context.Context, c luvus.Client, caps luvus.Capabil
 	if err != nil {
 		return err
 	}
-	open, err := w.st.FireOpenShares(ctx, w.shareHeld)
+	open, err := w.st.FireOpenShares(ctx, w.shareNotOpen)
 	if err != nil {
 		return err
 	}

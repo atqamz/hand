@@ -99,6 +99,11 @@ func (w *watcher) shareHeld(harnessName, account string) bool {
 	return held && err == nil
 }
 
+func (w *watcher) shareNotOpen(harnessName, account string) bool {
+	_, held, err := budget.Held(w.r.env.Getenv, harnessName, account, w.r.env.Now())
+	return held || err != nil
+}
+
 func (w *watcher) startsHeld(ctx context.Context, tasks []int64) (bool, error) {
 	defaults, err := w.st.AccountDefaults(ctx)
 	if err != nil {

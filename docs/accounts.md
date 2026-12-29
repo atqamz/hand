@@ -105,7 +105,7 @@ While the use is at or over what is open, the account is held:
 - A message that Hand itself types to a worker (review findings, a fix, the answer to a decision) waits and goes out when the share opens. Hand types no [reminder](vocabulary.md#reminder).
 - A worker in a turn finishes it. When it ends the turn without a report, it waits, with no wake.
 - The supervisor goes on, and no `supervisor.stalled` wake asks it for a worker while the account that a new Claude worker would use is held.
-- When more opens, one `limit.reset` wake names each worker that waits, each whose message was refused, and each task whose worker was not started. A real usage limit beside the hold still ends at its own time; a refused start names the one that ends later.
+- When more opens, one `limit.reset` wake names each worker that waits, each whose message was refused, and each task whose worker was not started. One that nobody continued is named again after the next hold. When nothing was refused and no worker waits, no wake comes. A real usage limit beside the hold still ends at its own time; a refused start names the one that ends later.
 
 Hand compares the numbers each time, so a changed `budget.json` counts at once. After a reset on a Saturday or a Sunday the account is held until Monday, because those days open nothing. `hand attempt keys` and `hand attach` are your own hands on the terminal and are never held.
 
@@ -114,7 +114,7 @@ Hand compares the numbers each time, so a changed `budget.json` counts at once. 
 - A project's own status line is not shown in these sessions. `disableAllHooks` and a managed setting can turn the status line off, and then no number arrives.
 - On Windows Hand sets no status line, so no number arrives.
 - Hand keeps the highest number of the week. When the provider lowers it inside a week, delete the `usage` folder.
-- While the file has a fault, a new Claude worker is refused with the file and the fault, unless you pass `--anyway`. Running workers, messages to them and the supervisor go on as if there were no share. `hand account` shows the fault and `hand orient` names it.
+- While the file has a fault, a new Claude worker is refused with the file and the fault, unless you pass `--anyway`. Running workers, messages to them and the supervisor go on as if there were no share. A fault is no opening: the `limit.reset` wake comes once the file is repaired and more is open. `hand account` shows the fault and `hand orient` names it.
 
 ## Fill a new Claude folder
 
