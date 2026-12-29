@@ -162,18 +162,11 @@ func update(getenv func(string) string, change func([]Entry) []Entry) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	unlock, err := locked(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	if _, err := flock.Lock(lock, true); err != nil {
-		_ = lock.Close()
-		return err
-	}
-	defer func() { _ = flock.Release(lock) }()
+	defer unlock()
 	entries, err := load(path)
 	if err != nil {
 		return err
@@ -190,6 +183,21 @@ func update(getenv func(string) string, change func([]Entry) []Entry) error {
 		_, err := w.Write(append(b, '\n'))
 		return err
 	})
+}
+
+func locked(root string) (unlock func(), err error) {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(root, File+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := flock.Lock(lock, true); err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return func() { _ = flock.Release(lock) }, nil
 }
 
 func percent(x float64) string { return fmt.Sprintf("%d", int(math.Floor(x+1e-6))) }

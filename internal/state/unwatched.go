@@ -126,7 +126,7 @@ func (s *Store) attemptWatched(ctx context.Context, now time.Time, busy map[int6
 		return false, err
 	}
 	for _, l := range limits {
-		if l.Woken || !now.Before(l.Until) {
+		if l.Woken || l.Provider != shareProvider && !now.Before(l.Until) {
 			continue
 		}
 		for _, ref := range l.Stopped {

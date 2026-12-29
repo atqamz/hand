@@ -121,7 +121,7 @@ func (s *Store) HandTarget(ctx context.Context, task, want int64) (Attempt, stri
 		return a, ref + " is a reader and takes no input", nil
 	case a.Status != AttemptRunning:
 		return a, ref + " is " + a.Status, nil
-	case refused || e.Kind == "attempt.limited":
+	case refused || e.Kind == "attempt.limited" && e.Rule != RuleShare:
 		return a, ref + " is stopped by a limit or an API error", nil
 	case e.Kind == "attempt.blocked":
 		return a, ref + " is blocked at a question", nil

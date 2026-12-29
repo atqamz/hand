@@ -494,3 +494,64 @@ func TestASupervisorLimitIsNotActivityForTheStallClock(t *testing.T) {
 		t.Fatalf("unwatched %+v then %+v, %v", before, after, err)
 	}
 }
+
+func TestAShareHoldIsNoUsageLimit(t *testing.T) {
+	f := openLimits(t)
+	ctx := context.Background()
+	a, b, c := f.attempt(t, "claude"), f.attempt(t, "claude"), f.attempt(t, "claude")
+	early, late := f.now.Add(time.Hour), f.now.Add(3*time.Hour)
+	if err := f.s.NoteAttemptLimited(ctx, a.ID, "You've hit your limit", "anthropic", late); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.NoteAttemptLimited(ctx, a.ID, "You've hit your limit", "aa-other", early); err != nil {
+		t.Fatal(err)
+	}
+	if l, ok, err := f.s.ActiveLimit(ctx, "claude", ""); err != nil || !ok || !l.Until.Equal(late) {
+		t.Fatalf("two limits: %+v, %v, %v; want the later end", l, ok, err)
+	}
+	if err := f.s.NoteHeldSend(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if waits, err := f.s.NoteHeldTurnEnd(ctx, b.ID); err != nil || !waits {
+		t.Fatalf("a silent turn end waits: %v, %v", waits, err)
+	}
+	if _, err := f.s.AttemptRunning(ctx, c.ID, Terminal{ServerGeneration: "g", TerminalID: "t", PaneID: "2", PID: 1, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.AddReport(ctx, c.ID, ReportDone, "Fixed login"); err != nil {
+		t.Fatal(err)
+	}
+	if waits, err := f.s.NoteHeldTurnEnd(ctx, c.ID); err != nil || waits {
+		t.Fatalf("a reported turn end waits: %v, %v", waits, err)
+	}
+	if err := f.s.NoteHeldStart(ctx, c.TaskID, "claude", ""); err != nil {
+		t.Fatal(err)
+	}
+	if limits, err := f.s.Limits(ctx); err != nil || len(limits) != 2 {
+		t.Fatalf("limits = %+v, %v", limits, err)
+	}
+	held := func(string, string) bool { return true }
+	open := func(harness, account string) bool { return harness != "claude" || account != "" }
+	*f.now = late.Add(time.Minute)
+	if end, ok, err := f.s.EndedLimit(ctx, "claude", ""); err != nil || !ok || end.IsZero() {
+		t.Fatalf("the ended limits beside the hold: %s, %v, %v", end, ok, err)
+	}
+	if fired, err := f.s.FireLimitResets(ctx, nil); err != nil || len(fired) != 2 || strings.Contains(strings.Join(fired, " "), "a2") {
+		t.Fatalf("limit resets = %q, %v", fired, err)
+	}
+	if fired, err := f.s.FireOpenShares(ctx, held); err != nil || len(fired) != 0 {
+		t.Fatalf("opened while held: %q, %v", fired, err)
+	}
+	want := "your own share of claude (default) is open again: waiting a2 (message not sent)"
+	for _, wants := range [][]string{{want}, nil} {
+		if fired, err := f.s.FireOpenShares(ctx, open); err != nil || !slices.Equal(fired, wants) {
+			t.Fatalf("opened = %q, %v; want %q", fired, err, wants)
+		}
+	}
+	if err := f.s.NoteHeldStart(ctx, c.TaskID, "claude", ""); err != nil {
+		t.Fatal(err)
+	}
+	if fired, err := f.s.FireOpenShares(ctx, open); err != nil || !slices.Equal(fired, []string{"your own share of claude (default) is open again: no worker waits"}) {
+		t.Fatalf("the next hold = %q, %v", fired, err)
+	}
+}

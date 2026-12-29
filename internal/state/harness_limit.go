@@ -270,7 +270,7 @@ func (s *Store) LiftLimit(ctx context.Context, harness, provider, ref, family st
 }
 
 func (s *Store) EndedLimit(ctx context.Context, harness, account string) (time.Time, bool, error) {
-	rows, err := limitRows(ctx, s.db, ` WHERE harness = ? AND account = ?`, harness, limitAccount(account))
+	rows, err := limitRows(ctx, s.db, ` WHERE harness = ? AND account = ? AND`+realLimits, harness, limitAccount(account))
 	if err != nil {
 		return time.Time{}, false, err
 	}
@@ -291,7 +291,7 @@ func cutStamp(line string) string {
 }
 
 func (s *Store) Limits(ctx context.Context) ([]Limit, error) {
-	rows, err := limitRows(ctx, s.db, ``)
+	rows, err := limitRows(ctx, s.db, ` WHERE`+realLimits)
 	if err != nil {
 		return nil, err
 	}
@@ -312,17 +312,19 @@ func (s *Store) Limits(ctx context.Context) ([]Limit, error) {
 }
 
 func (s *Store) ActiveLimit(ctx context.Context, harness, account string) (Limit, bool, error) {
-	rows, err := limitRows(ctx, s.db, ` WHERE harness = ? AND account = ?`, harness, limitAccount(account))
+	rows, err := limitRows(ctx, s.db, ` WHERE harness = ? AND account = ? AND`+realLimits, harness, limitAccount(account))
 	if err != nil {
 		return Limit{}, false, err
 	}
 	now := s.now()
+	var last Limit
+	found := false
 	for _, l := range rows {
-		if l.Active(now) {
-			return l, true, nil
+		if l.Active(now) && (!found || l.End().After(last.End())) {
+			last, found = l, true
 		}
 	}
-	return Limit{}, false, nil
+	return last, found, nil
 }
 
 func (s *Store) liveRefs(ctx context.Context) (map[string]bool, error) {
@@ -346,14 +348,14 @@ func (s *Store) liveRefs(ctx context.Context) (map[string]bool, error) {
 
 func (s *Store) FireLimitResets(ctx context.Context, continues func(harness string) bool) ([]string, error) {
 	now := s.now()
-	rows, err := limitRows(ctx, s.db, ` WHERE woken_at = ''`)
+	rows, err := limitRows(ctx, s.db, ` WHERE woken_at = '' AND`+realLimits)
 	if err != nil || !slices.ContainsFunc(rows, func(l Limit) bool { return !l.Active(now) }) {
 		return nil, err
 	}
 	var fired []string
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		fired = nil
-		rows, err := limitRows(ctx, tx, ` WHERE woken_at = ''`)
+		rows, err := limitRows(ctx, tx, ` WHERE woken_at = '' AND`+realLimits)
 		if err != nil {
 			return err
 		}
@@ -383,7 +385,7 @@ func (s *Store) FireLimitResets(ctx context.Context, continues func(harness stri
 						if err != nil {
 							return err
 						}
-						if !ok || e.Kind != "attempt.limited" {
+						if !ok || e.Kind != "attempt.limited" || e.Rule == RuleShare {
 							continue
 						}
 						if lifted == 0 && continues != nil && continues(a.Harness) {

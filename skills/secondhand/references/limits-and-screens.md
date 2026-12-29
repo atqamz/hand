@@ -15,6 +15,10 @@ For claude, codex, agy, copilot and commandcode, Hand holds new starts on that h
 - The reset is more than an hour away and the work is urgent: ask one decision, to wait for the reset or to move these tasks to another harness (`hand attempt stop aN`, then `hand attempt start --harness H`).
 - Otherwise wait. One `limit.reset` wake covers all the attempts it lists.
 
+## The operator's own share
+
+`is at your own share`: the operator lets only part of a Claude account's week open each workday, and that part is used. Hand refuses starts and messages on that account until the time it names, keeps its own messages to workers, and sends one `limit.reset` wake when more opens. Do not poll or arm a timer for it. Pass `--anyway` (it covers one command), or start the work on another account or harness, only when the operator said so for that task: the hold is the operator's choice. A refusal that names a fault in `budget.json` is the operator's to repair.
+
 ## A worker at its own limit
 
 `attempt.capped`: the worker reached its own limit of memory or of processes and threads, so the system ends its processes or refuses new ones, and its commands can fail. Look with `hand attempt read aN`, and run `hand attempt stop aN` if it runs away. No second wake comes for that limit.

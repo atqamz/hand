@@ -64,6 +64,7 @@ type watcher struct {
 	kills       map[string]int64
 	eventSeq    int64
 	handed      int64
+	handHeld    map[int64]time.Time
 	lookAt      time.Time
 	reminded    int64
 	unheard     unheardWake
@@ -1051,6 +1052,19 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		}
 		if refused {
 			apiError = state.Refused + refusal
+		}
+		if !ok && apiError == "" && a.RunnerID == 0 && s.TerminalID == a.TerminalID && !harness.Interrupted(a.Harness, s.Text) && !harness.Waiting(a.Harness, s.Text) && w.shareHeld(a.Harness, a.Account) {
+			waits, err := w.st.NoteHeldTurnEnd(ctx, a.ID)
+			if errors.Is(err, state.ErrConflict) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if waits {
+				w.say(ref + " waits at your own share")
+				return nil
+			}
 		}
 		remind := false
 		if !ok && apiError == "" {

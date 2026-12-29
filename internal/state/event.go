@@ -232,7 +232,7 @@ func Refusal(e Event) (string, bool) {
 func (s *Store) LastLimit(ctx context.Context, attemptID int64) (string, error) {
 	prefix := AttemptRef(attemptID) + ": "
 	var detail string
-	err := s.db.QueryRowContext(ctx, `SELECT detail FROM event WHERE kind = 'attempt.limited' AND detail LIKE ? ORDER BY seq DESC LIMIT 1`, prefix+"%").Scan(&detail)
+	err := s.db.QueryRowContext(ctx, `SELECT detail FROM event WHERE kind = 'attempt.limited' AND rule != '`+RuleShare+`' AND detail LIKE ? ORDER BY seq DESC LIMIT 1`, prefix+"%").Scan(&detail)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -356,7 +356,7 @@ func (s *Store) NewestEventsAfter(ctx context.Context, after int64, first []stri
 		return nil, 0, 0, fmt.Errorf("%w: limit must be at least 1", ErrInvalid)
 	}
 	quiet := noWakeRules()
-	in := `(kind IN (` + strings.TrimSuffix(strings.Repeat("?,", len(first)), ",") + `) AND rule != '` + RuleReminded + `' AND (kind NOT IN ('attempt.reported', 'decision.answered') OR rule NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(quiet)), ",") + `)))`
+	in := `(kind IN (` + strings.TrimSuffix(strings.Repeat("?,", len(first)), ",") + `) AND rule != '` + RuleReminded + `' AND NOT (kind = 'attempt.limited' AND rule = '` + RuleShare + `') AND (kind NOT IN ('attempt.reported', 'decision.answered') OR rule NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(quiet)), ",") + `)))`
 	args := []any{after}
 	for _, k := range first {
 		args = append(args, k)
@@ -397,7 +397,8 @@ const staleWake = ` AND NOT EXISTS (SELECT 1 FROM attempt a WHERE (event.kind LI
 	OR event.kind = 'attempt.blocked' AND ` + workedSince + `))
 	AND NOT (event.kind = 'attempt.reported' AND EXISTS (SELECT 1 FROM report r WHERE r.id = CAST(substr(event.detail, instr(event.detail, ': r') + 3) AS INTEGER) AND r.acked_by = 'supervisor'))
 	AND NOT (event.kind = 'timer.fired' AND EXISTS (SELECT 1 FROM event d WHERE d.task_id = event.task_id AND d.seq > event.seq AND +d.kind IN ('task.done', 'task.abandoned')))
-	AND NOT (event.kind = 'limit.reset' AND event.detail NOT LIKE '%; supervisor s%' AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.status IN ('launching', 'running') AND event.detail || ' ' GLOB '* a' || a.id || '[ ,;]*' AND NOT ` + workedSince + `))`
+	AND NOT (event.kind = 'attempt.limited' AND event.rule = '` + RuleShare + `')
+	AND NOT (event.kind = 'limit.reset' AND event.rule != '` + RuleShare + `' AND event.detail NOT LIKE '%; supervisor s%' AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.status IN ('launching', 'running') AND event.detail || ' ' GLOB '* a' || a.id || '[ ,;]*' AND NOT ` + workedSince + `))`
 
 func (s *Store) WakeEventsAfter(ctx context.Context, after int64, kinds []string, limit int) ([]Event, error) {
 	return s.eventsAfter(ctx, staleWake+staleCapped, after, kinds, limit)
