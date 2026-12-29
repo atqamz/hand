@@ -101,16 +101,16 @@ func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 		}, func() []string { return environ })
 	}
 	for harness, keys := range map[string][]string{"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK", "ANTHROPIC_FOUNDRY_API_KEY"}, "codex": {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}} {
-		var environ []string
+		var environ, secrets []string
 		for _, key := range keys {
-			environ = append(environ, key+"=secret")
+			secrets = append(secrets, key+"=secret")
 		}
 		for name, value := range shell {
 			environ = append(environ, name+"="+value)
 		}
 		for _, folder := range []string{listed, removed} {
 			_, left := inside(environ)
-			environ = AccountEnviron(left(), harness, folder)
+			environ = AccountEnviron(append(left(), secrets...), harness, folder)
 			if slices.ContainsFunc(environ, func(kv string) bool { return strings.HasSuffix(kv, "=secret") }) {
 				t.Errorf("the key of the shell is in the %s account's environment: %q", harness, environ)
 			}
