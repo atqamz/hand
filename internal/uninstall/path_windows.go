@@ -5,6 +5,7 @@ package uninstall
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -12,6 +13,14 @@ import (
 )
 
 var envKey = "Environment"
+
+func inUse(path string) bool {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err == nil {
+		_ = f.Close()
+	}
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+}
 
 var sendMessage = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW")
 

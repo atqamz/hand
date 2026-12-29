@@ -5,9 +5,14 @@ package uninstall
 import (
 	"crypto/rand"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/atqamz/hand/internal/state"
 )
 
 func TestUserPathEditsOnlyTheListedFolder(t *testing.T) {
@@ -50,5 +55,42 @@ func TestUserPathEditsOnlyTheListedFolder(t *testing.T) {
 	}
 	if _, _, err := k.GetStringValue("Path"); !errors.Is(err, registry.ErrNotExist) {
 		t.Fatalf("an emptied Path was kept: %v", err)
+	}
+}
+
+func TestUninstallRemovesNothingWhileTheWindowRuns(t *testing.T) {
+	ping, err := os.ReadFile(filepath.Join(os.Getenv("SystemRoot"), "System32", "ping.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"hand-desktop.exe", "hand-desktop.exe.old"} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			target, window := filepath.Join(bin, "hand.exe"), filepath.Join(bin, name)
+			for _, p := range []string{target, window, filepath.Join(bin, "hand.ico")} {
+				if err := os.WriteFile(p, ping, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command(window, "-n", "60", "127.0.0.1")
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			})
+			_, err := Run(Options{Target: target, Root: t.TempDir(), OS: "windows",
+				Getenv:   func(string) string { return "" },
+				Owned:    func(func(string) string) ([]string, string, error) { return nil, "", nil },
+				UserPath: func(string, bool) (bool, error) { return false, nil },
+			})
+			if !errors.Is(err, state.ErrConflict) {
+				t.Fatalf("uninstall with %s running = %v", name, err)
+			}
+			if _, err := os.Stat(filepath.Join(bin, "hand.ico")); err != nil {
+				t.Fatalf("a refused uninstall removed a file: %v", err)
+			}
+		})
 	}
 }
