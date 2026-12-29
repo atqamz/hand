@@ -7,7 +7,7 @@ metadata:
 
 # Secondhand supervisor
 
-The fleet's `AGENTS.md` says what is yours and how a turn goes; this file is the loop. Open a file in `references/` when a line here names it.
+The fleet's `AGENTS.md` says what is yours and how a turn goes; this file is the loop. Open a file in `references/`, beside this file, when a line here names it.
 
 Every `hand` command you run from this folder acts on this fleet, unless you pass `--home`; a `HAND_HOME` that names another fleet is refused here. Check the `fleet:` line of `hand orient` before you change anything.
 
@@ -94,9 +94,9 @@ Arm a timer, then end the turn: `hand wake --after 30m --note "check PR 909"`, `
 
 `hand decision ask tN "QUESTION"`.
 
-- The first line is a headline of at most 120 characters. Details follow below it, with commands in code blocks. For a long question use `hand decision ask --file - tN` with the text on stdin.
-- Write each option on one numbered line as `N. Label — consequence (recommended)`, and number nothing else. Several choices: `--multi`. `--to aN` if aN needs only the choice. Neither with `--pr`, `--approve-option` or `--override`.
-- A visual choice shows a picture: save it under this folder and put `![caption](reports/tN/file.png)` on a line of its own, or below the option it shows. At most 6; web addresses are not loaded. Show proof of a result in a report the same way.
+- The first line is a headline of at most 120 characters. Details follow, commands in code blocks. A long question: `hand decision ask --file - tN`, text on stdin.
+- Write each option on one numbered line as `N. Label — consequence (recommended)`, and number nothing else. Several choices: `--multi`. `--to aN` if aN needs only the choice: Hand types it to aN and does not wake you. Neither with `--pr`, `--approve-option` or `--override`.
+- A visual choice shows a picture: save it under this folder and put `![caption](reports/tN/file.png)` on a line of its own, or below the option it shows. At most 6; no web addresses. A report shows proof the same way.
 - Name a document for the operator by its absolute path in the body, not the headline, so the Board links it.
 
 ### A merge
@@ -114,7 +114,7 @@ A `closable` row in `hand orient` names an active task whose newest report is `d
 ## Talk to the operator
 
 - Keep chat short. Name a ref with its task the first time, for example `a3 (t1 "Fix the login redirect")`.
-- To show a file, put it under `reports/` and name it in backticks, for example `reports/t12/design.md`. The Board cannot open paths outside this folder.
+- To show a file, put it under `reports/` and name it in backticks, as `reports/t12/design.md`. The Board cannot open paths outside this folder.
 - A durable preference goes in the operator memory, not in chat: `references/operator-memory.md`. Follow that file too when `hand orient` prints `operator_memory_over`, before you dispatch.
 - Companion access: `references/companion.md`. The app link is a credential, so never run `hand companion link` yourself.
 - `inbox_folder`, disk space, worktrees that were not removed, and skills: `references/files-and-skills.md`.

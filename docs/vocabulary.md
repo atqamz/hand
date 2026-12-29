@@ -643,7 +643,7 @@ A pure function over stored facts, `state.Decide`, decides whether a report or a
 | `stuck` | the report is `stuck`, or `--next supervisor` | wake |
 | `handed` | a `done` report with `--next task:tN` that Hand sends to tN's worker (see [Fix message](#fix-message) and [Findings message](#findings-message)), and the turn end that follows it | no wake: it rides in the next wake |
 | `done` | the report is `done` | wake |
-| `asked` | `--next operator` and the task has an open decision | no wake: `decision.answered` wakes |
+| `asked` | `--next operator` and the task has an open decision | no wake: `decision.answered` wakes, except for an [answer sent to the worker](#answer-message) |
 | `unasked` | `--next operator` and no open decision | wake |
 | `task` | `--next task:tN` and tN is still `inbox` or `active` | no wake: `report.due` wakes when tN becomes `done` or `abandoned` |
 | `until` | `--next outside` and the wait for `--until` is armed | no wake: `timer.fired` wakes at that time |
@@ -720,7 +720,7 @@ The send, its events, the 10 minutes, `may have arrived`, the look at the worker
 
 ### Answer message
 
-When the operator's answer to a decision asked with `--to aN` is a plain choice from its listed options, `hand watch` types one message to aN and the supervisor is not woken for the answer. A plain choice is the stored line of one option, such as `1. Merge`, or with `--multi` several of them joined with `; `. An option whose label starts with `Other`, a note below the choice, words of the operator's own, a [secret card](#secret-card) and a [merge approval](#merge-approval) go to the supervisor, as does an answer to a decision asked without `--to`. A note sent to the Board with no chosen option is words of the operator's own, even when it reads like an option. When the answer is given, aN must be live, on this machine, not a [reader](#reader), `running`, not at a limit or a blocked question, and a watcher must run for the fleet. `hand decision answer` prints `direct: yes` or `direct: no:` with the reason, and the Board's receipt says `Hand sends it to aN`. A worker that stopped to ask a question of its own, as a codex `question:` does, is at a blocked question, so its answer goes to the supervisor.
+When the operator's answer to a decision asked with `--to aN` is a plain choice from its listed options, `hand watch` types one message to aN and the supervisor is not woken for the answer. A plain choice is the stored line of one option, such as `2. blue`, or with `--multi` several of them joined with `; `. An option whose label starts with `Other`, a note below the choice, words of the operator's own, a [secret card](#secret-card) and a [merge approval](#merge-approval) go to the supervisor, as does an answer to a decision asked without `--to`. A note sent to the Board with no chosen option is words of the operator's own, even when it reads like an option. When the answer is given, aN must be live, on this machine, not a [reader](#reader), `running`, not at a limit or a blocked question, and a watcher must run for the fleet. `hand decision answer` prints `direct: yes` or `direct: no:` with the reason, and the Board's receipt says `Hand sends it to aN`. A worker that stopped to ask a question of its own, as a codex `question:` does, is at a blocked question, so its answer goes to the supervisor.
 
 The message holds refs and fixed sentences only:
 

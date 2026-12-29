@@ -143,6 +143,9 @@ func TestPlainAnswerGoesToTheWorker(t *testing.T) {
 func TestOnlyAPlainChoiceFromTheListIsSent(t *testing.T) {
 	fx := newAttemptFixture(t)
 	fx.start()
+	fx.h.ok("task", "add", "app", "Another task")
+	fx.h.ok("task", "start", "t2")
+	fx.h.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t2")
 	st := openStore(t, fx.h)
 	lock, err := os.OpenFile(filepath.Join(fx.h.home, "watch.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -152,6 +155,7 @@ func TestOnlyAPlainChoiceFromTheListIsSent(t *testing.T) {
 		{"--to", "a1", "--pr", reviewedPR, "--approve-option", "1", "t1", colours},
 		{"--to", "a1", "--override", "t1", colours},
 		{"--to", "a9", "t1", colours},
+		{"--to", "a2", "t1", colours},
 	} {
 		if out, _, code := fx.h.run(append([]string{"decision", "ask"}, args...)...); code == 0 {
 			t.Fatalf("decision ask %v: %s", args, out)
@@ -500,6 +504,11 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 		typed         int
 	}{
 		{"ended", false, false, func(_ *testing.T, fx *attemptFixture, _ *state.Store, way handed) { fx.h.ok("attempt", "stop", way.to) }, "not sent: %s is stopped", 0},
+		{"replaced", false, true, func(_ *testing.T, fx *attemptFixture, _ *state.Store, way handed) {
+			fx.h.ok("attempt", "stop", way.to)
+			fx.h.ok("attempt", "start", "--harness", "claude", "--model", "sonnet", "--effort", "low", "--prompt-file", fx.brief, "t1")
+			idle(fx)
+		}, "not sent: %s is stopped", 0},
 		{"limited", false, false, note("limited"), "not sent: %s is stopped by a limit or an API error", 0},
 		{"blocked", false, false, note("blocked"), "not sent: %s is blocked at a question", 0},
 		{"another message", true, false, func(_ *testing.T, fx *attemptFixture, _ *state.Store, way handed) {
@@ -549,7 +558,7 @@ func TestHandedReportThatCannotBeSentWakesTheSupervisor(t *testing.T) {
 		}, "may have arrived: Hand stopped while it typed it", 0},
 	} {
 		for _, way := range []handed{fixToReviewer, findingsToAuthor, answerToWorker} {
-			if way.from == findingsToAuthor.from && !tc.both || way.what == "answer" && tc.name == "a newer verdict" {
+			if way.from == findingsToAuthor.from && !tc.both || way.what == "answer" && tc.name == "a newer verdict" || way.what != "answer" && tc.name == "replaced" {
 				continue
 			}
 			t.Run(tc.name+", the "+way.what+" to "+way.to, func(t *testing.T) {
