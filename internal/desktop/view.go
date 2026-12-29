@@ -70,6 +70,7 @@ func (a *App) View(c *ui.Context) {
 	if at := (secretPlace{a.Screen, a.Ref}); at != a.secretAt {
 		a.secretAt = at
 		a.clearSecrets()
+		a.noteArm = ""
 	}
 	a.secretSeen = map[string]bool{}
 	a.holdSecretKeys(c)
@@ -116,6 +117,7 @@ func (a *App) View(c *ui.Context) {
 			Type: kind, Timeout: timeout})
 		a.notice, a.noticeTitle, a.noticeKey, a.noticeError = "", "", "", false
 	}
+	a.announceNotes(c)
 	a.railKeys(c)
 	ui.Row(c).Fill().HandleInput(a.pointerDown).Children(func() {
 		if !a.narrow {
@@ -206,6 +208,41 @@ func (a *App) chatOnScreen() bool {
 	return !a.collapsedSupervisor() && (a.Screen == BoardScreen || a.viewerOpen())
 }
 
+const noticesShown = 3
+
+func (a *App) announceNotes(c *ui.Context) {
+	for key := range a.notesUp {
+		if fleet, _, _ := strings.Cut(key, "\x00"); fleet != a.Fleet.ID {
+			delete(a.swept, key)
+			c.CloseToast("note:" + key)
+		}
+	}
+	later := a.keptNotes[:0]
+	for _, key := range a.keptNotes {
+		fleet, ref, _ := strings.Cut(key, "\x00")
+		switch {
+		case fleet != a.Fleet.ID:
+			delete(a.swept, key)
+		case a.answersOnDisk[key] == "":
+		case len(a.notesUp) == noticesShown:
+			later = append(later, key)
+		default:
+			c.AddToast(ui.Toast{ID: "note:" + key, Title: ref + " is no longer open",
+				Description: "Your unsent note is kept on its page.", Timeout: errorFor, Action: "Show note",
+				OnAction: func() { a.OpenRef(ref) },
+				OnClose: func() {
+					delete(a.notesUp, key)
+					c.Invalidate()
+				}})
+			if a.notesUp == nil {
+				a.notesUp = map[string]bool{}
+			}
+			a.notesUp[key] = true
+		}
+	}
+	a.keptNotes = later
+}
+
 func (a *App) toasts(c *ui.Context, k kit.Colors, p palette) {
 	bottom := float32(kit.Space16)
 	if a.chatOnScreen() {
@@ -230,6 +267,10 @@ func (a *App) toasts(c *ui.Context, k kit.Colors, p palette) {
 				ui.Text(c, t.Title).FontSize(kit.Body.Size).Bold().TextColor(k.FG)
 				if t.Description != "" {
 					ui.Text(c, t.Description).FontSize(kit.Body.Size).TextColor(k.Muted)
+				}
+				if t.Action != "" {
+					action := parts.ActionButton().AlignSelf(ui.Start).Cursor(ui.CursorPointer).Label(t.Action)
+					action.Children(func() { ui.Text(c, t.Action).FontSize(kit.Body.Size).Bold().TextColor(k.Accent) })
 				}
 			})
 		}

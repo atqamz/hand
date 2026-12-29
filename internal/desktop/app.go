@@ -190,6 +190,11 @@ type App struct {
 	answersOnDisk  map[string]string
 	unseenPick     map[string]bool
 	swept          map[string]bool
+	keptNotes      []string
+	notesUp        map[string]bool
+	noteArm        string
+	secretNotes    map[string]bool
+	sending        map[string]int
 	answers        map[string]keptAnswer
 
 	AnswerChoice   string
@@ -1547,8 +1552,13 @@ func (a *App) Send() {
 	matchText := prose
 	a.Busy = true
 	a.DraftErr, a.SendErr = "", ""
+	if a.sending == nil {
+		a.sending = map[string]int{}
+	}
+	a.sending[fleet]++
 	var seen, baseline *Timeline
 	applied := func(sent Sent) {
+		a.sending[fleet]--
 		delete(a.unsure, fleet)
 		if a.Fleet.ID == fleet && a.Draft == text {
 			a.Draft, a.draftAt, a.draftRestored = "", time.Time{}, false
@@ -1581,6 +1591,7 @@ func (a *App) Send() {
 		a.setStatus(st)
 	}
 	failed := func(err error) {
+		a.sending[fleet]--
 		if trackable {
 			if a.unsure == nil {
 				a.unsure = map[string]unsureSend{}

@@ -314,7 +314,7 @@ func (a *App) aim(items []Need, open string) {
 			a.hold.typing, a.hold.keyed = true, a.now()
 		}
 		a.focusSend, a.focusNote = false, false
-		a.cleanArm = ""
+		a.cleanArm, a.noteArm = "", ""
 	}
 	a.hold.aimed = aimed
 }

@@ -108,6 +108,9 @@ func (k keptAnswer) draft() string {
 
 func (a *App) saveAnswer(key string, k keptAnswer) bool {
 	fleet, ref, ok := strings.Cut(key, "\x00")
+	if a.secretNotes[key] {
+		k.note = ""
+	}
 	raw := k.draft()
 	if !ok || raw == a.answersOnDisk[key] {
 		return false
@@ -235,6 +238,12 @@ func (a *App) answerAsks(d DecisionDetail) {
 		a.AnswerChoice, a.AnswerChoices = "", nil
 	}
 	a.answerAsked = asked
+	if d.Secret != nil {
+		if a.secretNotes == nil {
+			a.secretNotes = map[string]bool{}
+		}
+		a.secretNotes[a.answerFor] = true
+	}
 }
 
 func (a *App) sweepAnswers() {
@@ -264,9 +273,45 @@ func (a *App) sweepAnswers() {
 				case err != nil && !notFound(err):
 					delete(a.swept, key)
 				case err == nil && d.Decision.Status != "" && d.Decision.Status != "open":
-					a.dropAnswer(fleet, ref)
+					a.closeAnswer(fleet, ref, d.Decision.Answer)
 				}
 			}
 		})
+	}
+}
+
+func unsentNote(note, answer string) bool {
+	note = strings.TrimSpace(note)
+	return note != "" && !strings.Contains("\n"+answer+"\n", "\n"+note+"\n")
+}
+
+func (a *App) closeAnswer(fleet, ref, answer string) {
+	key, kept := answerKey(fleet, ref), false
+	a.onAnswer(key, func() {
+		if kept = !a.secretNotes[key] && unsentNote(a.AnswerNote, answer); kept {
+			a.setLiveAnswer(keptAnswer{note: a.AnswerNote})
+		}
+	})
+	if !kept {
+		a.dropAnswer(fleet, ref)
+		return
+	}
+	a.keptNotes = append(a.keptNotes, key)
+}
+
+func (a *App) noteToMessage(ref string) {
+	line := "Note on " + ref + ": " + strings.TrimSpace(a.AnswerNote)
+	if !strings.Contains("\n"+a.Draft+"\n", "\n"+line+"\n") {
+		if strings.TrimSpace(a.Draft) != "" {
+			line = strings.TrimRight(a.Draft, " \n") + "\n" + line
+		}
+		a.Draft = line
+	}
+	a.saveDraft()
+	a.flushDraft()
+	a.draftWriter().Flush()
+	a.focusMessage()
+	if _, unsaved := a.draftWriter().unsaved(a.Fleet.ID); !unsaved {
+		a.dropAnswer(a.Fleet.ID, ref)
 	}
 }

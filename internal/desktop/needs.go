@@ -1821,6 +1821,7 @@ func (a *App) answerNeedsNote(choice string, choices []string, note string) bool
 func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetail) {
 	if d.Decision.Status != "open" {
 		a.answeredDecision(c, k, p, d)
+		a.keptNote(c, p, d)
 		return
 	}
 	a.answerAsks(d)
@@ -1892,6 +1893,39 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	}
 	ready := len(selected) > 0 || strings.TrimSpace(a.AnswerNote) != "" || len(a.answerPics) > 0
 	a.sendAnswer(c, k, ready)
+}
+
+func (a *App) keptNote(c *ui.Context, p palette, d DecisionDetail) {
+	ref := d.Decision.Ref
+	key := answerKey(a.Fleet.ID, ref)
+	if a.answerFor != key || a.secretNotes[key] || !unsentNote(a.AnswerNote, d.Decision.Answer) {
+		return
+	}
+	ui.Column(c).Gap(kit.Space8).Children(func() {
+		ui.Text(c, "Your unsent note").FontSize(kit.Meta.Size).Bold().TextColor(p.wait)
+		a.written(c, shownText(a.AnswerNote), func(t ui.Element) { t.FontSize(kit.Body.Size) })
+		ui.Row(c).Gap(kit.Space8).Wrap().Children(func() {
+			if ui.Button(c.Key("note-move:"+ref), "Add to message").Disabled(a.Busy || a.sending[a.Fleet.ID] > 0).Clicked() {
+				a.noteToMessage(ref)
+			}
+			if ui.Button(c.Key("note-discard:"+ref), "Discard note").Clicked() {
+				a.noteArm = key
+			}
+		})
+		if a.noteArm != key {
+			return
+		}
+		ui.Text(c, "Discard this note? This is the only copy.").FontSize(kit.Body.Size).TextColor(p.fail)
+		ui.Row(c).Gap(kit.Space8).Wrap().Children(func() {
+			if ui.Button(c.Key("note-discard-yes:"+ref), "Discard it").Clicked() {
+				a.noteArm = ""
+				a.dropAnswer(a.Fleet.ID, ref)
+			}
+			if ui.Button(c.Key("note-discard-no:"+ref), "Keep note").Clicked() {
+				a.noteArm = ""
+			}
+		})
+	})
 }
 
 func (a *App) sendAnswer(c *ui.Context, k kit.Colors, ready bool) {
