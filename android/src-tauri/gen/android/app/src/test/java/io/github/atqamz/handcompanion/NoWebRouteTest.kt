@@ -224,7 +224,7 @@ class QueueRouteTest {
   fun everyQueueKindOpensANativeScreenAndOnlyAFutureKindTheNotice() {
     val native = setOf(Opens.Card, Opens.Choice, Opens.Row, Opens.Report)
     val kinds =
-      listOf("blocked", "worker", "decision", "failure", "report", "limited", "resume", "stalled", "nosup", "quiet", "long", "kept", "artifacts")
+      listOf("blocked", "worker", "decision", "failure", "report", "limited", "resume", "stalled", "nosup", "quiet", "kept", "artifacts")
     for (kind in kinds) {
       val opens = opensOf(need(kind))
       assertTrue("$kind $opens", opens in native)

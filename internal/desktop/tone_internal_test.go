@@ -6,7 +6,7 @@ func TestToneFollowsTheBoardsSeverityKeys(t *testing.T) {
 	want := map[string]string{
 		"blocked": "fail", "worker": "fail", "failure": "fail", "resume": "fail",
 		"limited": "wait", "nosup": "wait", "stalled": "wait", "decision": "wait",
-		"report": "neutral", "quiet": "neutral", "long": "neutral", "kept": "neutral", "artifacts": "neutral",
+		"report": "neutral", "quiet": "neutral", "kept": "neutral", "artifacts": "neutral",
 		"unreachable": "fail",
 	}
 	for key, tone := range want {

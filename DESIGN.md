@@ -507,7 +507,7 @@ For the window, `docs/tokens.json` is the single source of colour, type, spacing
 - **Label** (600, 12px, 18px): the task groups' heads and labels in menus.
 - **Meta** (400, 12px, 18px, tabular): times, meta, message head lines, card header strips, Hand lines, the working line, hints and notes.
 - **Mono** (400, 12px, 18px, tabular): refs, the fleet id, `kbd` keycaps, the context figure and the countdown (at 600).
-- **Severity code** (600, 12px, 18px, 0.03em, uppercase mono): the severity word on the task page's waiting rows. A Needs band head sets the same word in Label type, in sentence case (Blocked, Failed, Limited, No supervisor, Stalled, Interrupted, Decision, Report, Quiet, Long turn).
+- **Severity code** (600, 12px, 18px, 0.03em, uppercase mono): the severity word on the task page's waiting rows. A Needs band head sets the same word in Label type, in sentence case (Blocked, Failed, Limited, No supervisor, Stalled, Interrupted, Decision, Report, Quiet).
 - **Code block** (400, 12px, 18px, mono): terminal excerpts and preformatted blocks.
 
 ### Named Rules
@@ -598,7 +598,7 @@ Below 900px, a bar under the masthead row with a hairline between.
 - **Chat:** a 6px accent dot while the supervisor works.
 
 ### Needs items
-The signature component. Needs orders its items by severity rank, most severe first: Blocked, Failed, Limited, No supervisor, Stalled, Interrupted, Decision, Report, and the rarer Quiet, Long turn, Kept and Old files, so a blocked supervisor screen and a blocked worker screen both read Blocked at the first two ranks. The window draws a collapsed item as a ticket with the word in its tone; the rail shows as many as fit, counts the rest (`+N more`) and counts the words over it, and a short window shows the strip instead.
+The signature component. Needs orders its items by severity rank, most severe first: Blocked, Failed, Limited, No supervisor, Stalled, Interrupted, Decision, Report, and the rarer Quiet, Kept and Old files, so a blocked supervisor screen and a blocked worker screen both read Blocked at the first two ranks. The window draws a collapsed item as a ticket with the word in its tone; the rail shows as many as fit, counts the rest (`+N more`) and counts the words over it, and a short window shows the strip instead.
 
 Each item is a button. A ticket holds the word chip, the ref, the age and the title on up to two lines; the open item is a card in the work pane, and the strip's chip holds the state icon, the ref and the age. There is no hover wash. The ticket carries the word, so no row repeats the severity code; an open item's slug line keeps the refs, harness, model, status and time. The focus ring is MyGo's, drawn 3px outside the head.
 
@@ -616,9 +616,8 @@ The worst item opens until the operator closes it, and any other opens in its pl
 | a decision | 7 | wait | DECISION |
 | an unread report | 8 | neutral | REPORT |
 | an attempt that stopped without a report | 9 | neutral | QUIET |
-| an attempt whose turn has run 60 minutes | 10 | neutral | LONG TURN |
-| an attempt whose worktree was kept | 11 | neutral | KEPT |
-| reports or shots over their size or age limit | 12 | neutral | OLD FILES |
+| an attempt whose worktree was kept | 10 | neutral | KEPT |
+| reports or shots over their size or age limit | 11 | neutral | OLD FILES |
 
 - **Header (open item):** a wrapping row of a 16px state icon, the headline and the countdown and chevron, with the slug line under the headline, padded 12px by 15px by 10px on the tone's pale fill (`fail-bg`, `wait-bg` or `neutral-bg`). The icon takes the tone: failure for fail, waiting for wait, idle for neutral.
 - **Slug line:** the refs, harness and model, status and time, separated by an 8px gap and indented to the headline. Refs in the slug take the line's size and colour, and linked ones underline in hairline colour. On a red or amber header the slug text mixes 55% of the tone into the ink. A collapsed row shows only its refs and time.
@@ -630,7 +629,6 @@ The worst item opens until the operator closes it, and any other opens in its pl
   - a failure shows its reason in muted ink and a "View aN" link;
   - a report shows its excerpt, Mark read and an open link;
   - a quiet attempt says it stopped without a report and links to it;
-  - a long turn says the attempt has been working for a long time and links to it;
   - a limited attempt's headline is its limit line, and its body says it stopped at a usage limit and links to it;
   - a limited supervisor's headline is its limit line, and its body says Hand holds wakes until that line leaves the screen;
   - a no-supervisor item shows Resume or Start, and an interrupted supervisor shows the primary Resume and New session.

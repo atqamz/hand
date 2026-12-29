@@ -43,8 +43,6 @@ private val stalled =
   kind("stalled", "STALLED", "wait", "s2", "Supervisor idle with 2 inbox tasks and no running attempt")
 private val quiet =
   kind("quiet", "QUIET", "neutral", "a8", "Its turn ended without a report", "t12", "a8", "2026-11-01T10:10:00Z")
-private val long =
-  kind("long", "LONG TURN", "neutral", "a9", "Turn running for 3h 05m", "t13", "a9", "2026-11-01T08:00:00Z")
 private val kept =
   kind("kept", "KEPT", "neutral", "a55", "Worktree kept: uncommitted changes", "t30", "a55", "2026-11-01T09:00:00Z")
 private val artifacts = kind("artifacts", "OLD FILES", "neutral", null, "3 old files in reports/ and shots/")
@@ -67,7 +65,7 @@ private fun opened(need: Need, supervisor: Supervisor?) =
   queue(need).let { it.copy(supervisor = supervisor, open = "${need.kind}:${need.ref}") }
 
 private val interrupted = queue(failure, resume, limited, limitedAttempt, nosup, stalled)
-private val background = queue(quiet, long, kept, artifacts)
+private val background = queue(quiet, kept, artifacts)
 private val withLimits =
   queue(limited).copy(
     limits =
@@ -90,9 +88,9 @@ class NeedKindsScreenTest {
 
   @Test fun failureResumeLimitedStalledDark() = shot(true, interrupted)
 
-  @Test fun quietLongKeptArtifactsLight() = shot(false, background)
+  @Test fun quietKeptArtifactsLight() = shot(false, background)
 
-  @Test fun quietLongKeptArtifactsDark() = shot(true, background)
+  @Test fun quietKeptArtifactsDark() = shot(true, background)
 
   @Test fun noSupervisorCardLight() = shot(false, opened(nosup, null))
 
@@ -134,10 +132,9 @@ class NeedKindsTest {
         Opens.Card,
         Opens.Row,
         Opens.Row,
-        Opens.Row,
         Opens.Card
       ),
-      entries(failure, resume, limited, limitedAttempt, nosup, stalled, quiet, long, kept, artifacts).map { it.opens }
+      entries(failure, resume, limited, limitedAttempt, nosup, stalled, quiet, kept, artifacts).map { it.opens }
     )
   }
 
@@ -246,11 +243,10 @@ class NeedKindsRouteTest {
     val taken =
       shown(background) {
         tap("Quiet · Its turn ended without a report")
-        tap("Long turn · Turn running for 3h 05m")
         tap("Kept · Worktree kept: uncommitted changes")
         tap("Old files · 3 old files in reports/ and shots/")
       }
-    assertEquals(listOf("a8", "a9", "a55"), taken.attempts)
+    assertEquals(listOf("a8", "a55"), taken.attempts)
     assertTrue(taken.notices.isEmpty())
   }
 }

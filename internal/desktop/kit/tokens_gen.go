@@ -168,7 +168,6 @@ const (
 )
 
 var NeedWords = map[string]string{
-	"long":  "Long turn",
 	"nosup": "No supervisor",
 	"quiet": "Quiet turn",
 }
