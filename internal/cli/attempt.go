@@ -414,6 +414,11 @@ func (r *runner) launchWorker(ctx context.Context, st *state.Store, c luvus.Clie
 	if spec.Harness == "claude" {
 		wrapper = append(wrapper, "--claude-skip-bypass-warning")
 	}
+	if account := r.usageAccount(spec.Harness, spec.Account); account != "" {
+		if shared, err := fleet.LookupRoot(r.env.Getenv); err == nil {
+			wrapper = append(wrapper, "--usage-account", account, "--usage-root", shared)
+		}
+	}
 	if spec.Harness == "omp" {
 		wrapper = append(wrapper, "--omp-skip-setup")
 	}

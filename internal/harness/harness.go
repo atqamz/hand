@@ -384,13 +384,6 @@ func claudeMCP(mcp string) []string {
 	return []string{"--strict-mcp-config", "--mcp-config=" + mcp}
 }
 
-func ClaudeSkipBypassWarning(ctx context.Context, argv, env []string) []string {
-	if len(argv) < 2 || !versionAtLeast(ctx, argv[0], env, [3]int{2, 1, 53}) {
-		return argv
-	}
-	return withSettings(argv, len(argv)-1, `{"skipDangerousModePermissionPrompt":true}`)
-}
-
 func AgyTrustWorktree(ctx context.Context, argv, env []string, worktree string) []string {
 	if len(argv) < 2 || !versionAtLeast(ctx, argv[0], env, [3]int{1, 4, 10}) {
 		return argv

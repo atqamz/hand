@@ -24,7 +24,7 @@ const (
 	accountUnknown   = "unknown"
 )
 
-const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\nLists the accounts of accounts.json and whether each one is signed in. `hand account default` shows or sets the account that workers and a new supervisor start on; `--account NAME` of `hand attempt start` or `hand supervisor start` picks one for a single start.\n"
+const accountUsage = "usage: hand account\n       hand account default [--project NAME] [HARNESS ACCOUNT | HARNESS --clear]\nLists the accounts of accounts.json and whether each one is signed in, and, with a budget.json, each account's share of its week. `hand account default` shows or sets the account that workers and a new supervisor start on; `--account NAME` of `hand attempt start` or `hand supervisor start` picks one for a single start.\n"
 
 func init() {
 	commands["account"] = cmdAccount
@@ -82,8 +82,12 @@ func cmdAccount(r *runner, args []string) error {
 			help = append(help, name+" here names "+a.Harness+" ("+a.Name+"), so `default` means "+means)
 		}
 	}
-	d.Help(help...)
-	return r.print(&d)
+	shares, fault := r.accountShares(&d)
+	d.Help(append(help, shares...)...)
+	if err := r.print(&d); err != nil {
+		return err
+	}
+	return fault
 }
 
 func (r *runner) accountsRefusal() error {
