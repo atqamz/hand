@@ -147,8 +147,12 @@ func TestReadTakesTheHighestOfTheCurrentWeek(t *testing.T) {
 		t.Errorf("an ended week still counts: %v", used)
 	}
 	record("work", "next", 3, reset.Add(week))
-	if used, ok := read(now); !ok || used != 3 {
+	if used, ok := read(reset.Add(-time.Minute)); !ok || used != 3 {
 		t.Errorf("the next week: %v %v", used, ok)
+	}
+	record("work", "far", 1, now.Add(30*24*time.Hour))
+	if used, ok := read(reset.Add(-time.Minute)); !ok || used != 3 {
+		t.Errorf("a reset a month ahead hid the week: %v %v", used, ok)
 	}
 	for _, session := range []string{"", "../x", "a.b"} {
 		if Record(root, "work", session, Reading{1, reset}, now) == nil {

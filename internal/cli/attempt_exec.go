@@ -42,6 +42,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	codexRepo := fs.String("codex-repo", "", "")
 	claudeSkip := fs.Bool("claude-skip-bypass-warning", false, "")
 	usageAccount := fs.String("usage-account", "", "")
+	usageRoot := fs.String("usage-root", "", "")
 	ompSkip := fs.Bool("omp-skip-setup", false, "")
 	agyTrust := fs.String("agy-trust", "", "")
 	accountHarness := fs.String("account-harness", "", "")
@@ -91,7 +92,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	if *claudeSkip || *usageAccount != "" {
 		statusLine := ""
 		if exe, err := os.Executable(); err == nil && *usageAccount != "" {
-			statusLine = statusLineCommand(exe, *root, *usageAccount)
+			statusLine = statusLineCommand(exe, *usageRoot, *usageAccount)
 		}
 		argv = harness.ClaudeSettings(r.ctx(), argv, env, len(argv)-1, *claudeSkip, statusLine)
 	}

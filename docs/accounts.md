@@ -82,6 +82,8 @@ Write `~/.secondhand/budget.json` (`$SECONDHAND_HOME/budget.json` when you set i
 
 The number is the percent of the week that each workday opens, above 0 and at most 100. Delete the entry to set no share. Without the file nothing changes.
 
+`default` is one name for the whole machine, so list in `accounts.json` each folder that a shell sets with `CLAUDE_CONFIG_DIR`: the numbers of two unlisted folders mix in `default`.
+
 A week runs from one weekly reset of the account to the next, cut at midnight in the host's time zone. Monday to Friday open the number, Saturday and Sunday open nothing, and a workday that the reset cuts is split by its hours. What is not used stays open until the reset; in the week of a clock change the total can end an hour short of 100%. All use of the account counts, yours included. With 20 and a reset on Wednesday at 14:00:
 
 | From | Open |
@@ -93,7 +95,7 @@ A week runs from one weekly reset of the account to the next, cut at midnight in
 | Tuesday | 88% |
 | Wednesday 00:00 to 14:00 | 100% |
 
-A worker or a supervisor on such an account starts with Hand's own status line, which Hand passes to Claude Code with `--settings`. Claude Code gives a status line the percent of the week used and the time of the reset. Hand saves those two numbers in the `usage` folder beside `budget.json`, one file for each session, which every fleet reads; a file that no new number changed for a week is deleted. Then it runs your own status line, the `statusLine` of the `settings.json` in the account's folder, and prints its output. Hand changes no settings file and opens no login.
+A worker or a supervisor on such an account starts with Hand's own status line, which Hand passes to Claude Code with `--settings`. Claude Code gives a status line the percent of the week used and the time of the reset. Hand saves those two numbers in the `usage` folder beside `budget.json`, one file for each session, which every fleet reads; a file that no new number changed for a week is deleted. Then it runs your own status line, the `statusLine` of the `settings.json` in the account's folder, and prints its output. Hand changes no settings file and opens no login. If the `hand` binary that started a session is removed, that session shows no status line, yours included, and no error.
 
 `hand account` shows the file and each share, and `hand orient` has a `share` line. When the use is within 5 points of what is open, the watcher raises one [alert](alerts.md), at most once each time more opens.
 

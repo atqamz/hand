@@ -82,7 +82,7 @@ func cmdAccount(r *runner, args []string) error {
 			help = append(help, name+" here names "+a.Harness+" ("+a.Name+"), so `default` means "+means)
 		}
 	}
-	shares, fault := r.accountShares(&d, accounts)
+	shares, fault := r.accountShares(&d)
 	d.Help(append(help, shares...)...)
 	if err := r.print(&d); err != nil {
 		return err

@@ -10,18 +10,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/atqamz/hand/internal/budget"
 	"github.com/atqamz/hand/internal/harness"
-	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 )
 
-const budgetFault = "budget.json has a fault, which `hand account` shows"
+const (
+	budgetFault = "budget.json has a fault, which `hand account` shows"
+	usageFault  = "the usage folder cannot be read, which `hand account` shows"
+)
 
 func statusLineCommand(exe, root, account string) string {
 	return toon.ShellQuote(exe) + " account _statusline --root " + toon.ShellQuote(root) + " --account " + toon.ShellQuote(account)
@@ -41,13 +42,18 @@ func (r *runner) usageAccount(harnessName, account string) string {
 }
 
 func (r *runner) shareLine() string {
-	shares, err := budget.Shares(r.env.Getenv, r.env.Now())
-	if err != nil {
+	if _, err := budget.Load(r.env.Getenv); err != nil {
 		return budgetFault
 	}
-	lines := make([]string, len(shares))
-	for i, s := range shares {
-		lines[i] = s.String()
+	shares, err := budget.Shares(r.env.Getenv, r.env.Now())
+	if err != nil {
+		return usageFault
+	}
+	var lines []string
+	for _, s := range shares {
+		if !s.Unlisted {
+			lines = append(lines, s.String())
+		}
 	}
 	return strings.Join(lines, "; ")
 }
@@ -60,7 +66,7 @@ func (w *watcher) nearShare(ctx context.Context) {
 		return
 	}
 	for _, s := range shares {
-		if !s.Near() || w.shareWarned[s.Account].Equal(s.Until) {
+		if s.Unlisted || !s.Near() || w.shareWarned[s.Account].Equal(s.Until) {
 			continue
 		}
 		first := true
@@ -80,7 +86,7 @@ func (w *watcher) nearShare(ctx context.Context) {
 	}
 }
 
-func (r *runner) accountShares(d *toon.Doc, accounts []harness.Account) (help []string, err error) {
+func (r *runner) accountShares(d *toon.Doc) (help []string, err error) {
 	shares, err := budget.Shares(r.env.Getenv, r.env.Now())
 	if err != nil || len(shares) == 0 {
 		return nil, err
@@ -94,11 +100,10 @@ func (r *runner) accountShares(d *toon.Doc, accounts []harness.Account) (help []
 	unread := false
 	for _, s := range shares {
 		rows = append(rows, []string{s.Harness, s.Account, strconv.FormatFloat(s.Daily, 'f', -1, 64) + "%", s.Status()})
-		known := s.Account == state.DefaultAccount || slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == s.Harness && a.Name == s.Account })
-		if !known {
+		if s.Unlisted {
 			help = append(help, s.Label()+": accounts.json has no such account, so this share does nothing")
 		}
-		unread = unread || known && !s.Known
+		unread = unread || !s.Unlisted && !s.Known
 	}
 	d.Rows("shares", []string{"harness", "name", "workday", "week"}, rows)
 	switch {

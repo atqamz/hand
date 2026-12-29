@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -160,6 +161,15 @@ func TestTheStatusLineRecordsTheWeekAndRunsTheOperatorsOwn(t *testing.T) {
 	}
 	has(t, "a late lower number", h.ok("orient"), line)
 
+	usage := filepath.Join(h.vars["SECONDHAND_HOME"], "usage")
+	if err := os.RemoveAll(usage); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(usage, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	has(t, "an unreadable usage folder", h.ok("orient"), "the usage folder cannot be read")
+
 	writeBudget(t, h, `{"claude":{"default":150}}`)
 	has(t, "faulty", h.ok("orient"), "budget.json has a fault")
 	stdout, errOut, code := h.run("account")
@@ -177,7 +187,7 @@ func TestTheWatcherWarnsOnceEachTimeMoreOpens(t *testing.T) {
 	fakeNotify(t, fx)
 	work := t.TempDir()
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": work}})
-	writeBudget(t, h, `{"claude":{"default":20,"work":20}}`)
+	writeBudget(t, h, `{"claude":{"gone":20,"default":20,"work":20}}`)
 	st, err := state.Open(filepath.Join(h.home, "hand.db"), h.clock)
 	if err != nil {
 		t.Fatal(err)
@@ -207,6 +217,7 @@ func TestTheWatcherWarnsOnceEachTimeMoreOpens(t *testing.T) {
 
 	usageReading(t, h, "default", 46, reset)
 	usageReading(t, h, "work", 44, reset)
+	usageReading(t, h, "gone", 44, reset)
 	stop = startWatch(t, fx, "--every", "20ms")
 	eventually(t, func() bool { return len(warnings()) >= 2 })
 	first := "share:claude:default claude (default) is near your share: 44% used, 48% open until Mon 00:00."
@@ -220,4 +231,36 @@ func TestTheWatcherWarnsOnceEachTimeMoreOpens(t *testing.T) {
 	eventually(t, func() bool { return len(warnings()) == 3 })
 	stop()
 	has(t, "monday", strings.Join(warnings(), "\n"), "66% used, 68% open until Tue 00:00.")
+	if got := h.ok("orient"); !strings.Contains(got, "claude (work)") || strings.Contains(got, "gone") {
+		t.Errorf("orient with a removed account: %s", got)
+	}
+	has(t, "account", h.ok("account"), "claude (gone): accounts.json has no such account, so this share does nothing")
+}
+
+func TestARunnersWorkerReportsWhereItsMachineReads(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows gets no status line")
+	}
+	p := joinRunner(t)
+	h, m := p.host.h, p.machine.h
+	m.ok("runner", "project", "add", "app", p.checkout)
+	writeBudget(t, m, `{"claude":{"default":20}}`)
+	dir := t.TempDir()
+	out := filepath.Join(t.TempDir(), "env")
+	fakebin.Install(t, dir, "claude", "env", map[string]string{"out": out, "version": "2.1.354 (Claude Code)"})
+	m.vars["PATH"] = dir
+	startRunner(t, m)
+	eventually(t, func() bool { return strings.Contains(h.ok("runner", "list"), "laptop,connected") })
+	h.ok(p.start...)
+	eventually(t, func() bool { return envWritten(out) })
+	_, argv := readScratchEnv(t, out)
+	command, _ := settingsOf(t, argv).StatusLine["command"].(string)
+
+	c := exec.Command("sh", "-c", command)
+	c.Env = environment(os.Environ(), "HAND_TEST_AS_HAND=1", "HOME="+t.TempDir(), "CLAUDE_CONFIG_DIR=")
+	c.Stdin = strings.NewReader(`{"session_id":"s1","rate_limits":{"seven_day":{"used_percentage":52,"resets_at":` + strconv.FormatInt(m.clock().Add(110*time.Hour).Unix(), 10) + `}}}`)
+	if got, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", command, err, got)
+	}
+	has(t, "account on the runner", m.ok("account"), "claude,default,20%,\"52% of the week used")
 }

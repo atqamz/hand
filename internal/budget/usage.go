@@ -20,6 +20,7 @@ const (
 	usageDir  = "usage"
 	sameWeek  = time.Minute
 	usageKept = week
+	farAhead  = week + 24*time.Hour
 )
 
 var sessionName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
@@ -101,7 +102,7 @@ func Read(root, account string, now time.Time) (Reading, bool, error) {
 		}
 		r, ok := readUsage(filepath.Join(dir, e.Name()))
 		info, err := e.Info()
-		if !ok || err != nil || !r.Reset.After(now) {
+		if !ok || err != nil || !r.Reset.After(now) || r.Reset.Sub(now) > farAhead {
 			continue
 		}
 		readings = append(readings, r)
