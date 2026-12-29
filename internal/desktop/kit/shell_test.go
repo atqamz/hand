@@ -317,6 +317,9 @@ func TestAWideMonogramFitsTheTile(t *testing.T) {
 	k := ColorsFor(false)
 	for _, mono := range []string{"WW", "MW", "日", "AB"} {
 		tt := ui.NewTester(func(c *ui.Context) {
+			th := ui.LightTheme()
+			th.Font = Sans
+			c.SetTheme(th)
 			Rail(c, k, func() { Nav(c, k, NavItem{Key: "f", Label: "fleet", Fleet: "f1", Mono: mono, Open: true}) })
 		}, 400, 300)
 		tt.Frame()
