@@ -6,8 +6,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -22,22 +20,24 @@ func (f Fail) Error() string { return f.Code + ": " + f.Message }
 
 var Drop = errors.New("drop the connection without a reply")
 
+type conn interface {
+	io.ReadWriteCloser
+	SetWriteDeadline(time.Time) error
+}
+
 type Server struct {
 	Socket     string
 	mu         sync.Mutex
 	generation string
 	seq        int64
-	subs       []net.Conn
+	subs       []conn
 	handlers   map[string]func(json.RawMessage) (any, error)
 	calls      map[string][]json.RawMessage
+	stop       func()
 }
 
 func Start(t testing.TB, socket string) *Server {
 	t.Helper()
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
 	s := &Server{Socket: socket, generation: "gen-1", handlers: map[string]func(json.RawMessage) (any, error){}, calls: map[string][]json.RawMessage{}}
 	s.Handle("uhp.capabilities", func(json.RawMessage) (any, error) {
 		return map[string]any{
@@ -52,9 +52,31 @@ func Start(t testing.TB, socket string) *Server {
 		defer s.mu.Unlock()
 		return map[string]any{"type": "subscription_started", "sequence": s.seq, "replayed": 0}, nil
 	})
-	go s.serve(ln)
-	t.Cleanup(func() { _ = ln.Close(); s.DropSubscribers() })
+	s.Listen(t)
+	t.Cleanup(s.Close)
 	return s
+}
+
+func (s *Server) Listen(t testing.TB) {
+	t.Helper()
+	accept, stop, err := listen(s.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		s.serve(accept)
+	}()
+	s.stop = sync.OnceFunc(func() {
+		stop()
+		<-served
+	})
+}
+
+func (s *Server) Close() {
+	s.stop()
+	s.DropSubscribers()
 }
 
 func (s *Server) Handle(method string, fn func(json.RawMessage) (any, error)) {
@@ -81,25 +103,33 @@ func (s *Server) Generation() string {
 	return s.generation
 }
 
-func (s *Server) serve(ln net.Listener) {
+func listenUnix(socket string) (func() (conn, error), func(), error) {
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		return nil, nil, err
+	}
+	return func() (conn, error) { return ln.Accept() }, func() { _ = ln.Close() }, nil
+}
+
+func (s *Server) serve(accept func() (conn, error)) {
 	for {
-		conn, err := ln.Accept()
+		c, err := accept()
 		if err != nil {
 			return
 		}
-		go s.reply(conn)
+		go s.reply(c)
 	}
 }
 
-func (s *Server) reply(conn net.Conn) {
-	line, err := bufio.NewReader(conn).ReadBytes('\n')
+func (s *Server) reply(c conn) {
+	line, err := bufio.NewReader(c).ReadBytes('\n')
 	if err != nil {
-		_ = conn.Close()
+		_ = c.Close()
 		return
 	}
 	id, method, result, err := s.dispatch(line)
 	if errors.Is(err, Drop) {
-		_ = conn.Close()
+		_ = c.Close()
 		return
 	}
 	resp := map[string]any{"id": id}
@@ -114,8 +144,8 @@ func (s *Server) reply(conn net.Conn) {
 	}
 	if method != "events.subscribe" || err != nil {
 		b, _ := json.Marshal(resp)
-		_, _ = conn.Write(append(b, '\n'))
-		_ = conn.Close()
+		_, _ = c.Write(append(b, '\n'))
+		_ = c.Close()
 		return
 	}
 	s.mu.Lock()
@@ -123,13 +153,13 @@ func (s *Server) reply(conn net.Conn) {
 		ack["sequence"] = s.seq
 	}
 	b, _ := json.Marshal(resp)
-	_, _ = conn.Write(append(b, '\n'))
-	s.subs = append(s.subs, conn)
+	_, _ = c.Write(append(b, '\n'))
+	s.subs = append(s.subs, c)
 	s.mu.Unlock()
 	go func() {
-		_, _ = io.Copy(io.Discard, conn)
+		_, _ = io.Copy(io.Discard, c)
 		s.mu.Lock()
-		s.subs = slices.DeleteFunc(s.subs, func(c net.Conn) bool { return c == conn })
+		s.subs = slices.DeleteFunc(s.subs, func(other conn) bool { return other == c })
 		s.mu.Unlock()
 	}()
 }
@@ -183,14 +213,4 @@ func (s *Server) DropSubscribers() {
 	for _, c := range subs {
 		_ = c.Close()
 	}
-}
-
-func ShortSocket(t testing.TB) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "uhp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return filepath.Join(dir, "s")
 }

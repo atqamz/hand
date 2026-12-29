@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -43,9 +41,6 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 		"again when the keys never reached Luvus":     {keysGone: true, notes: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if runtime.GOOS == "windows" && (tc.promptGone || tc.keysGone) {
-				t.Skip("makes Luvus unreachable by renaming a listening Unix socket")
-			}
 			setWait(t, cli.TrustGrace, 10*time.Millisecond)
 			setWait(t, cli.SettleQuiet, 10*time.Millisecond)
 			h, rt := newSupervisorFixture(t)
@@ -95,18 +90,13 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 				})
 			}
 			var asked atomic.Int32
-			hide := func() {
-				if err := os.Rename(rt.srv.Socket, rt.srv.Socket+".gone"); err != nil {
-					t.Error(err)
-				}
-			}
 			if tc.readLost || tc.keysGone {
 				rt.srv.Handle("agent.read", func(params json.RawMessage) (any, error) {
 					if refused.Load() && dropped.CompareAndSwap(false, true) {
 						if tc.readLost {
 							return nil, fakeuhp.Drop
 						}
-						hide()
+						rt.srv.Close()
 					}
 					return rt.read(params)
 				})
@@ -118,7 +108,7 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 				})
 				rt.srv.Handle("agent.read", func(params json.RawMessage) (any, error) {
 					if asked.Load() == 2 && dropped.CompareAndSwap(false, true) {
-						hide()
+						rt.srv.Close()
 					}
 					return rt.read(params)
 				})
@@ -133,9 +123,7 @@ func TestAHeldResumeNoteIsSentAtMostOnce(t *testing.T) {
 			}
 			h.run("supervisor", "send", "--text", "later")
 			if tc.promptGone || tc.keysGone {
-				if err := os.Rename(rt.srv.Socket+".gone", rt.srv.Socket); err != nil {
-					t.Fatal(err)
-				}
+				rt.srv.Listen(t)
 			}
 			if tc.working || tc.turnStarts || tc.opens {
 				if got := rt.prompts()[before:]; len(got) != 0 {

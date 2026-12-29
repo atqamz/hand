@@ -36,12 +36,7 @@ func newCycle(t *testing.T) *fixture {
 		f.note("force")
 		return nil
 	}
-	dir, err := os.MkdirTemp("", "u")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	f.uhp = fakeuhp.Start(t, filepath.Join(dir, "s"))
+	f.uhp = fakeuhp.Start(t, fakeuhp.ShortSocket(t))
 	f.version, f.sessionDir = f.pin.Version, t.TempDir()
 	f.uhp.Handle("ping", func(json.RawMessage) (any, error) {
 		f.mu.Lock()
