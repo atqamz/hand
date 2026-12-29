@@ -49,31 +49,32 @@ func init() {
 }
 
 type watcher struct {
-	r        *runner
-	st       *state.Store
-	notify   bool
-	every    time.Duration
-	checked  time.Time
-	seen     map[int64]string
-	limited  int64
-	alerted  int64
-	tried    int64
-	gone     int64
-	turns    map[int64]*turn
-	begun    map[string]time.Time
-	kills    map[string]int64
-	eventSeq int64
-	handed   int64
-	lookAt   time.Time
-	reminded int64
-	unheard  unheardWake
-	pending  sync.WaitGroup
-	warned   atomic.Bool
-	unstored atomic.Int64
-	refused  said
-	snapped  string
-	pruned   string
-	reaped   atomic.Value
+	r           *runner
+	st          *state.Store
+	notify      bool
+	every       time.Duration
+	checked     time.Time
+	seen        map[int64]string
+	limited     int64
+	alerted     int64
+	tried       int64
+	gone        int64
+	turns       map[int64]*turn
+	begun       map[string]time.Time
+	kills       map[string]int64
+	eventSeq    int64
+	handed      int64
+	lookAt      time.Time
+	reminded    int64
+	unheard     unheardWake
+	pending     sync.WaitGroup
+	warned      atomic.Bool
+	unstored    atomic.Int64
+	refused     said
+	shareWarned map[string]time.Time
+	snapped     string
+	pruned      string
+	reaped      atomic.Value
 
 	looked   time.Time
 	watching time.Time
@@ -566,6 +567,7 @@ func (w *watcher) reconcile(ctx context.Context, c luvus.Client, caps luvus.Capa
 	if err := w.alertEvents(ctx); err != nil {
 		return err
 	}
+	w.nearShare(ctx)
 	w.deliver(ctx, c, caps)
 	return nil
 }
@@ -1214,7 +1216,7 @@ func (w *watcher) notifier(ctx context.Context, kind, ref, text string) (string,
 }
 
 func (w *watcher) appURL(ctx context.Context, ref string) string {
-	if strings.HasPrefix(ref, "runner:") {
+	if strings.HasPrefix(ref, "runner:") || strings.HasPrefix(ref, "share:") {
 		ref = ""
 	}
 	path, fragment, err := boardPage(ctx, w.st, ref)

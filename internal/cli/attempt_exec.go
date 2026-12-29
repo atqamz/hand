@@ -41,6 +41,7 @@ func cmdAttemptExec(r *runner, args []string) error {
 	codexMCP := fs.Bool("codex-mcp", false, "")
 	codexRepo := fs.String("codex-repo", "", "")
 	claudeSkip := fs.Bool("claude-skip-bypass-warning", false, "")
+	usageAccount := fs.String("usage-account", "", "")
 	ompSkip := fs.Bool("omp-skip-setup", false, "")
 	agyTrust := fs.String("agy-trust", "", "")
 	accountHarness := fs.String("account-harness", "", "")
@@ -87,8 +88,12 @@ func cmdAttemptExec(r *runner, args []string) error {
 			return sameEnvName(name, "OMP_SKIP_SETUP")
 		}), "OMP_SKIP_SETUP=1")
 	}
-	if *claudeSkip {
-		argv = harness.ClaudeSkipBypassWarning(r.ctx(), argv, env)
+	if *claudeSkip || *usageAccount != "" {
+		statusLine := ""
+		if exe, err := os.Executable(); err == nil && *usageAccount != "" {
+			statusLine = statusLineCommand(exe, *root, *usageAccount)
+		}
+		argv = harness.ClaudeSettings(r.ctx(), argv, env, len(argv)-1, *claudeSkip, statusLine)
 	}
 	if *agyTrust != "" {
 		argv = harness.AgyTrustWorktree(r.ctx(), argv, env, *agyTrust)

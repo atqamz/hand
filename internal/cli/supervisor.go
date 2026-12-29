@@ -870,12 +870,18 @@ func (r *runner) launchSupervisor(ctx context.Context, st *state.Store, c luvus.
 		}
 	}
 	argv := spec.Argv
-	if folder != "" {
+	usage := r.usageAccount(spec.Harness, spec.Account)
+	if folder != "" || usage != "" {
 		exe, err := os.Executable()
 		if err != nil {
 			return fail(err)
 		}
-		argv = append([]string{exe, "supervisor", "_exec", "--account-harness", spec.Harness, "--account-folder", folder, "--"}, argv...)
+		if usage != "" {
+			argv = harness.ClaudeSettings(ctx, argv, harness.AccountEnviron(r.environ(), spec.Harness, folder), 1, false, statusLineCommand(exe, r.root, usage))
+		}
+		if folder != "" {
+			argv = append([]string{exe, "supervisor", "_exec", "--account-harness", spec.Harness, "--account-folder", folder, "--"}, argv...)
+		}
 	}
 	term, err := c.Create(ctx, r.home, supervisorLabel, argv)
 	if err != nil {

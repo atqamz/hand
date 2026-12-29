@@ -61,6 +61,7 @@ type section struct {
 type Turn struct {
 	Ref, From, Warn string
 	Build, Asks     string
+	Share           string
 	Age, Bound      time.Duration
 }
 
@@ -586,6 +587,9 @@ func renderShort(since, cursor int64, you string, turn Turn, watch bool, counts 
 	if len(limits) > 0 {
 		d.Rows("limits", limitFields(limits), limits)
 	}
+	if turn.Share != "" {
+		d.Field("share", turn.Share)
+	}
 	if keptText != "" {
 		d.Field("kept", keptText)
 	}
@@ -816,6 +820,9 @@ func render(home string, f state.Fleet, move, supervisor, you string, turn Turn,
 	}
 	if len(limits) > 0 {
 		d.Rows("limits", limitFields(limits), limits)
+	}
+	if turn.Share != "" {
+		d.Field("share", turn.Share)
 	}
 	if folder != "" {
 		d.Field("inbox_folder", folder)

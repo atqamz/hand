@@ -70,6 +70,40 @@ A start on a named account removes the keys and tokens of its own harness and do
 
 When the file has a fault, a refused entry included, and one of these two variables is set, Hand cannot tell which login you mean. It then starts no Luvus server, Board, watcher, supervisor, worker or update, says that `accounts.json` has a fault and names the variable; `hand account` shows the file and the fault. Commands that only read and `hand report add` still work, and a watcher or Board that already runs goes on. A watcher or Board that systemd would start stays stopped: start it again after you fix the file.
 
+## Share of the week
+
+A share opens a Claude account's weekly limit day by day, so that the week does not run out early. For now Hand reports the share and warns; it holds no start.
+
+Write `~/.secondhand/budget.json` (`$SECONDHAND_HOME/budget.json` when you set it), with `default` or a name of `accounts.json`:
+
+```json
+{"claude": {"work": 20}}
+```
+
+The number is the percent of the week that each workday opens, above 0 and at most 100. Delete the entry to set no share. Without the file nothing changes.
+
+A week runs from one weekly reset of the account to the next, cut at midnight in the host's time zone. Monday to Friday open the number, Saturday and Sunday open nothing, and a workday that the reset cuts is split by its hours. What is not used stays open until the reset; in the week of a clock change the total can end an hour short of 100%. All use of the account counts, yours included. With 20 and a reset on Wednesday at 14:00:
+
+| From | Open |
+|---|---|
+| Wednesday 14:00 | 8% |
+| Thursday | 28% |
+| Friday, and the weekend | 48% |
+| Monday | 68% |
+| Tuesday | 88% |
+| Wednesday 00:00 to 14:00 | 100% |
+
+A worker or a supervisor on such an account starts with Hand's own status line, which Hand passes to Claude Code with `--settings`. Claude Code gives a status line the percent of the week used and the time of the reset. Hand saves those two numbers in the `usage` folder beside `budget.json`, one file for each session, which every fleet reads; a file that no new number changed for a week is deleted. Then it runs your own status line, the `statusLine` of the `settings.json` in the account's folder, and prints its output. Hand changes no settings file and opens no login.
+
+`hand account` shows the file and each share, and `hand orient` has a `share` line. When the use is within 5 points of what is open, the watcher raises one [alert](alerts.md), at most once each time more opens.
+
+- No number arrives before the first answer of a session, from a reader, or from a login without a weekly limit, such as an API key.
+- A session that ran when you added the entry sends nothing until it starts again. A [runner](vocabulary.md#runner) reads its own `budget.json` and keeps its numbers.
+- A project's own status line is not shown in these sessions. `disableAllHooks` and a managed setting can turn the status line off, and then no number arrives.
+- On Windows Hand sets no status line, so no number arrives.
+- Hand keeps the highest number of the week. When the provider lowers it inside a week, delete the `usage` folder.
+- A file with a fault gives no start the status line; `hand account` shows the fault and `hand orient` names it.
+
 ## Fill a new Claude folder
 
 It starts empty: none of your `CLAUDE.md`, rules, skills, settings or hooks, including any hook that keeps secrets out of transcripts.
