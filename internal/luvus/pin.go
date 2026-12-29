@@ -157,6 +157,24 @@ func Keep(ctx context.Context, store, bin string, env []string, now time.Time) (
 	return p, writePin(store, p)
 }
 
+func Kept(store string, pin Pin, version string) (string, bool) {
+	dirs, _ := os.ReadDir(store)
+	for _, d := range dirs {
+		short, ok := strings.CutPrefix(d.Name(), version+"-")
+		if !ok || len(short) != 8 {
+			continue
+		}
+		path := filepath.Join(store, d.Name(), filepath.Base(pin.Path))
+		if resolvesInside(store, path) != nil {
+			continue
+		}
+		if have, err := fileSum(path); err == nil && strings.HasPrefix(have, short) {
+			return path, true
+		}
+	}
+	return "", false
+}
+
 func (p Pin) Verify() error {
 	if have, err := fileSum(p.Path); err != nil || have != p.SHA256 {
 		return fmt.Errorf("%w: %s changed on disk; re-pin with `hand luvus pin`", ErrPinChanged, p.Path)

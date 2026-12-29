@@ -90,8 +90,9 @@ func TestLuvusPinRefusals(t *testing.T) {
 }
 
 func TestAttachUsesThePinnedLuvus(t *testing.T) {
-	h, _ := newSupervisorFixture(t)
+	h, rt := newSupervisorFixture(t)
 	startClaudeSupervisor(h)
+	rt.srv.Handle("ping", func(json.RawMessage) (any, error) { return map[string]any{"version": "0.14.3"}, nil })
 	pinnable(t, h, "0.14.3")
 	pinned := pinnedPath(t, h.ok("luvus", "pin"))
 	h.tty = true
@@ -194,7 +195,7 @@ func TestLuvusShowPrintsTheServerVersion(t *testing.T) {
 	has(t, "unknown", h.ok("luvus", "show"), "server: unknown", "match: unknown")
 	reply("0.14.2")
 	has(t, "stale", h.ok("luvus", "show"), "server: 0.14.2", "match: no", "run `hand update`")
-	has(t, "pin", h.ok("luvus", "pin", fakeLuvusAt(t, t.TempDir(), "0.14.4")), "server: 0.14.2", "match: no", "`hand attach` refuses a server of another version", "until the server restarts")
+	has(t, "pin", h.ok("luvus", "pin", fakeLuvusAt(t, t.TempDir(), "0.14.4")), "server: 0.14.2", "match: no", "until then `hand attach` uses the kept copy of its version")
 }
 
 func TestAdoptingAMovedFleetLeavesThePinAlone(t *testing.T) {

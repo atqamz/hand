@@ -1,9 +1,11 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/atqamz/hand/internal/fakebin"
@@ -49,6 +51,38 @@ func TestAttachWithNoTargetOpensTheWholeSession(t *testing.T) {
 	h.ok("attach")
 	if len(h.exec) != 1 || !slices.Equal(h.exec[0], []string{luvus, luvus, "session", "attach", "secondhand-" + fleetID(t, h)}) {
 		t.Fatalf("exec = %q", h.exec)
+	}
+}
+
+func TestAttachWhileTheSwitchWaitsUsesTheServersLuvus(t *testing.T) {
+	h, rt := newSupervisorFixture(t)
+	h.tty = true
+	pinnable(t, h, "0.14.3")
+	old := pinnedPath(t, h.ok("luvus", "pin"))
+	startClaudeSupervisor(h)
+	pinned := pinnedPath(t, h.ok("luvus", "pin", fakeLuvusAt(t, t.TempDir(), "0.15.0")))
+	var server atomic.Value
+	server.Store("")
+	rt.srv.Handle("ping", func(json.RawMessage) (any, error) {
+		return map[string]any{"type": "pong", "version": server.Load()}, nil
+	})
+	session := "secondhand-" + fleetID(t, h)
+	for i, c := range []struct{ server, bin string }{{"0.15.0", pinned}, {"0.14.3", old}} {
+		server.Store(c.server)
+		h.ok("attach", "supervisor")
+		if want := []string{c.bin, c.bin, "--session", session, "attach", "2"}; len(h.exec) != i+1 || !slices.Equal(h.exec[i], want) {
+			t.Fatalf("server %s: exec = %q, want %q", c.server, h.exec, want)
+		}
+	}
+	server.Store("0.14.2")
+	for _, args := range [][]string{{"attach"}, {"attach", "supervisor"}} {
+		_, errOut, code := h.run(args...)
+		if code != 3 || !strings.Contains(errOut, "still runs on Luvus 0.14.2") || !strings.Contains(errOut, "do not restart the Luvus server by hand") {
+			t.Fatalf("%q: code=%d stderr=%q", args, code, errOut)
+		}
+	}
+	if len(h.exec) != 2 {
+		t.Fatalf("exec = %q, want no attach across versions", h.exec)
 	}
 }
 

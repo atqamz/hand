@@ -136,7 +136,7 @@ func cmdLuvusPin(r *runner, args []string) error {
 	d.Field("sha256", pin.SHA256)
 	d.Field("source", pin.Source)
 	d.Field("previous", previous)
-	help := []string{"The running server keeps its binary until it restarts, and `hand attach` refuses a server of another version until the server restarts; check it with `hand luvus show`"}
+	help := []string{"The running server keeps its binary until it restarts, and until then `hand attach` uses the kept copy of its version; check it with `hand luvus show`"}
 	d.Help(append(help, r.serverFields(&d, session, pin, true)...)...)
 	return r.print(&d)
 }
