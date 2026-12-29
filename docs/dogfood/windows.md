@@ -165,7 +165,7 @@ Add-Content "$D\env.ps1" "`$fid = '$fid'`n`$luvus = '$luvus'"
 
 Expected:
 - the install prints `installed hand version: 0.11.0 to ...\bin\hand.exe` (the version can be newer), and `(Get-Command hand).Source` is that path;
-- `hand init` prints `created: true` and a `luvus:` line. With no `luvus.exe` on `PATH` it reads `"downloaded and pinned 0.14.3 (...)"`, and the pinned file is under `$D\home\luvus`; with one on `PATH` it reads `"pinned 0.14.3 (...)"`. Both are quoted, with doubled backslashes;
+- `hand init` prints `created: true` and a `luvus:` line. With no `luvus.exe` on `PATH` it reads `"downloaded and pinned 0.15.0 (...)"`, and the pinned file is under `$D\home\luvus`; with one on `PATH` it reads `"pinned 0.15.0 (...)"`. Both are quoted, with doubled backslashes;
 - `hand fleet list` shows exactly one fleet, whose home is under the temporary folder, with state `ok`;
 - `hand models claude` shows a `claude,haiku` row;
 - the answer is no.

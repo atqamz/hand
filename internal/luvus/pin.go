@@ -30,7 +30,7 @@ type Pin struct {
 	PinnedAt string `json:"pinned_at"`
 }
 
-const Tested = "0.14.3"
+const Tested = "0.15.0"
 
 var versionLine = regexp.MustCompile(`^luvus (\d+\.\d+\.\d+)$`)
 

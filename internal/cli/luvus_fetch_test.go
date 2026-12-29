@@ -19,6 +19,7 @@ import (
 
 	"github.com/atqamz/hand/internal/fakebin"
 	"github.com/atqamz/hand/internal/fleet"
+	"github.com/atqamz/hand/internal/luvus"
 )
 
 type luvusRelease struct {
@@ -34,7 +35,7 @@ func (l *luvusRelease) requests() []string {
 
 func serveLuvus(t *testing.T, h *harness, corrupt bool) *luvusRelease {
 	t.Helper()
-	body := fakebin.Embed(t, "fake", map[string]string{"on --version": "luvus 0.14.3\n"})
+	body := fakebin.Embed(t, "fake", map[string]string{"on --version": "luvus " + luvus.Tested + "\n"})
 	exeName, ext := "luvus", ".tar.gz"
 	if runtime.GOOS == "windows" {
 		exeName, ext = "luvus.exe", ".zip"
@@ -81,7 +82,7 @@ func serveLuvus(t *testing.T, h *harness, corrupt bool) *luvusRelease {
 		rel.mu.Unlock()
 		name := path.Base(r.URL.Path)
 		switch {
-		case !strings.HasPrefix(r.URL.Path, "/download/v0.14.3/luvus-v0.14.3-"):
+		case !strings.HasPrefix(r.URL.Path, "/download/v"+luvus.Tested+"/luvus-v"+luvus.Tested+"-"):
 			http.NotFound(w, r)
 		case strings.HasSuffix(name, ".sha256"):
 			_, _ = w.Write([]byte(digest + "  " + strings.TrimSuffix(name, ".sha256") + ext + "\n"))
@@ -105,7 +106,7 @@ func TestInitDownloadsTheTestedLuvusWhenNoneIsOnPath(t *testing.T) {
 	rel := serveLuvus(t, h, false)
 	out := h.ok("init")
 	store := fleet.LuvusStore(h.home)
-	if !strings.HasPrefix(field(out, "luvus"), "downloaded and pinned 0.14.3 ("+filepath.Join(store, "0.14.3-")) {
+	if !strings.HasPrefix(field(out, "luvus"), "downloaded and pinned "+luvus.Tested+" ("+filepath.Join(store, luvus.Tested+"-")) {
 		t.Fatalf("init = %q", out)
 	}
 	if strings.Count(out, "Install Luvus") != 0 || len(rel.requests()) != 2 {
@@ -114,7 +115,7 @@ func TestInitDownloadsTheTestedLuvusWhenNoneIsOnPath(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(store, ".fetch-*")); len(left) != 0 {
 		t.Fatalf("left %q", left)
 	}
-	if out := h.ok("luvus", "show"); !strings.HasPrefix(field(out, "pin"), "0.14.3 ") {
+	if out := h.ok("luvus", "show"); !strings.HasPrefix(field(out, "pin"), luvus.Tested+" ") {
 		t.Fatalf("show = %q", out)
 	}
 }
@@ -123,7 +124,7 @@ func TestInitRefusesADownloadWithABadChecksum(t *testing.T) {
 	h := newHarness(t)
 	noLuvusOnPath(h, t)
 	serveLuvus(t, h, true)
-	has(t, "init", h.ok("init"), "Install Luvus, then pin it: `hand luvus pin` (download failed: checksum mismatch for luvus-v0.14.3-")
+	has(t, "init", h.ok("init"), "Install Luvus, then pin it: `hand luvus pin` (download failed: checksum mismatch for luvus-v"+luvus.Tested+"-")
 	if _, err := os.Stat(filepath.Join(fleet.LuvusStore(h.home), "pin.json")); err == nil {
 		t.Fatal("an unverified luvus was pinned")
 	}
@@ -166,12 +167,12 @@ func TestLuvusPinDownloadsWhenNoneIsOnPathOrPinned(t *testing.T) {
 	noLuvusOnPath(h, t)
 	serveLuvus(t, h, true)
 	h.ok("init")
-	if _, errOut, code := h.run("luvus", "pin"); code != 2 || !strings.Contains(errOut, "luvus not found on PATH (download failed: checksum mismatch for luvus-v0.14.3-") {
+	if _, errOut, code := h.run("luvus", "pin"); code != 2 || !strings.Contains(errOut, "luvus not found on PATH (download failed: checksum mismatch for luvus-v"+luvus.Tested+"-") {
 		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(fleet.LuvusStore(h.home), "pin.json")); err == nil {
 		t.Fatal("an unverified luvus was pinned")
 	}
 	serveLuvus(t, h, false)
-	has(t, "pin", h.ok("luvus", "pin"), "version: 0.14.3", "previous: none")
+	has(t, "pin", h.ok("luvus", "pin"), "version: "+luvus.Tested, "previous: none")
 }

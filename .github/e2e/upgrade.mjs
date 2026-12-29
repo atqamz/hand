@@ -52,7 +52,7 @@ async function installOld(box, previousRoot) {
   box.bin = dir;
   const v = toon((await ok(await box.hand(['version']), 'hand version')).out).fields;
   equal([v.version, v.channel, v.schema], [previous.slice(1), 'stable', String(previousSchema)], `the installed build is ${previous}`);
-  return { version: previous.slice(1), commit: v.commit, schema: previousSchema, sha: sha256(path.join(dir, `hand${exe}`)) };
+  return { version: previous.slice(1), commit: v.commit, schema: previousSchema, sha: sha256(path.join(dir, `hand${exe}`)), luvus: previousLuvus };
 }
 
 async function installCandidate(box, srv) {
@@ -60,7 +60,7 @@ async function installCandidate(box, srv) {
   await ok(await install(shells.at(-1), srv.base, dir, {}, box), 'the installer installs the candidate');
   check(fs.existsSync(path.join(dir, `hand${exe}`)), 'the candidate is installed');
   box.bin = dir;
-  return { version, commit: commit(), schema, sha: sha256(path.join(dir, `hand${exe}`)) };
+  return { version, commit: commit(), schema, sha: sha256(path.join(dir, `hand${exe}`)), luvus: luvusTested };
 }
 
 async function planBody(box, id, shown) {
@@ -156,7 +156,9 @@ async function update(box, s) {
   equal(doc.fields.status, 'updated', `${name}: the update says updated`);
   equal(doc.fields.from, `${from.version} stable ${from.commit}`, `${name}: it started from the installed build`);
   equal(doc.fields.to, `${version} stable ${to.commit}`, `${name}: it moved to the served build`);
-  equal(doc.fields.luvus, `${luvusTested} kept`, `${name}: the Luvus pin stays`);
+  const moved = from.luvus !== luvusTested;
+  const column = moved ? 'pending: the fleet recorded an event within the last 15 minutes' : 'kept';
+  equal(doc.fields.luvus, moved ? `${from.luvus} -> ${luvusTested}` : `${luvusTested} kept`, `${name}: the report names the Luvus pin of the new build`);
   check(to.srv.requests.some((r) => r.startsWith('/latest/download/')), `${name}: it fetched the stable channel`);
   if (s.sidecar) {
     equal(doc.fields.iroh, `${irohVersion} installed`, `${name}: the update installs the sidecar of the new build`);
@@ -173,14 +175,14 @@ async function update(box, s) {
   check(Boolean(binBackup) && fs.existsSync(binBackup) && path.dirname(binBackup) === backups, `${name}: the old-binary backup exists under backups`);
   equal(userVersion(dbBackup), from.schema, `${name}: the hand.db backup keeps schema ${from.schema}`);
   equal(sha256(binBackup), from.sha, `${name}: the binary backup is the old binary`);
-  equal(doc.tables.fleets.map((f) => [f.name, f.init]), [['fleet', 'ok']], `${name}: hand init ran in the fleet`);
+  equal(doc.tables.fleets.map((f) => [f.name, f.init, f.luvus]), [['fleet', 'ok', column]], `${name}: hand init ran in the fleet, and a moved Luvus pin waits for a quiet fleet`);
   const units = doc.tables.units.map((u) => [u.name.split(' ')[0], u.action, u.result]);
   const wanted = [];
   if (running.watcher) wanted.push(['watch', 'stop', 'ok']);
   if (running.board) wanted.push(['board', 'stop', 'ok'], ['board', 'start', 'ok']);
   if (running.watcher) wanted.push(['watch', 'start', 'ok']);
   equal(units, wanted, `${name}: the stop and start steps are the ones that were running`);
-  check(!doc.lists.help && !/failed/.test(res.out), `${name}: no step failed and no help line`);
+  check((doc.lists.help ?? []).length === (moved ? 1 : 0) && !/failed/.test(res.out), `${name}: no step failed, and only a pending Luvus switch has a help line`);
   check(!fs.existsSync(box.file('update.json')), `${name}: the journal is gone after a clean update`);
   if (win) check(fs.existsSync(`${bin}.old`), `${name}: Windows renamed the running executable to hand.exe.old`);
 
@@ -206,6 +208,7 @@ async function afterwards(box, s) {
   const store = path.join(box.fleet, 'luvus', `${goos}-${goarch}`);
   const pinned = JSON.parse(fs.readFileSync(path.join(store, 'pin.json'), 'utf8'));
   check(!path.isAbsolute(pinned.path) && fs.existsSync(path.join(store, pinned.path)), `${name}: the fleet holds its own Luvus copy and pin.json names it relative to its folder`);
+  equal(pinned.version, luvusTested, `${name}: the fleet pins the Luvus of the new build`);
   check(fs.existsSync(path.join(box.fleet, 'cache', 'models')) && fs.readdirSync(path.join(box.fleet, 'backups')).some((n) => n.startsWith('hand.db.')), `${name}: the fleet holds the update's hand.db backup and a cache folder`);
   const routing = path.join(box.fleet, 'routing.json');
   const policy = JSON.parse(fs.readFileSync(routing, 'utf8'));

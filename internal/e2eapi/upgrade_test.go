@@ -35,6 +35,7 @@ var (
 type build struct {
 	version, commit, sha string
 	schema               int
+	luvus                string
 }
 
 type target struct {
@@ -131,7 +132,7 @@ func installOld(t *testing.T, b *box, previousRoot string) build {
 	b.bin = dir
 	v := toon(ok(t, b.hand(t, "version"), "hand version").out).fields
 	equal(t, []string{v["version"], v["channel"], v["schema"]}, []string{previous[1:], "stable", strconv.Itoa(previousSchema)}, "the installed build is "+previous)
-	return build{version: previous[1:], commit: v["commit"], schema: previousSchema, sha: sha(t, filepath.Join(dir, "hand"+exe))}
+	return build{version: previous[1:], commit: v["commit"], schema: previousSchema, sha: sha(t, filepath.Join(dir, "hand"+exe)), luvus: previousLuvus}
 }
 
 func installCandidate(t *testing.T, b *box, srv *server) build {
@@ -140,7 +141,7 @@ func installCandidate(t *testing.T, b *box, srv *server) build {
 	ok(t, install(t, shells[len(shells)-1], srv.base(), dir, nil, b), "the installer installs the candidate")
 	check(t, exists(filepath.Join(dir, "hand"+exe)), "the candidate is installed")
 	b.bin = dir
-	return build{version: version, commit: commit(t), schema: state.SchemaVersion, sha: sha(t, filepath.Join(dir, "hand"+exe))}
+	return build{version: version, commit: commit(t), schema: state.SchemaVersion, sha: sha(t, filepath.Join(dir, "hand"+exe)), luvus: luvusTested}
 }
 
 func snapshot(t *testing.T, b *box) snap {
@@ -316,7 +317,11 @@ func update(t *testing.T, s *scenario) {
 	equal(t, doc.fields["status"], "updated", name+": the update says updated")
 	equal(t, doc.fields["from"], from.version+" stable "+from.commit, name+": it started from the installed build")
 	equal(t, doc.fields["to"], version+" stable "+to.commit, name+": it moved to the served build")
-	equal(t, doc.fields["luvus"], luvusTested+" kept", name+": the Luvus pin stays")
+	pinLine, column, helps := luvusTested+" kept", "kept", 0
+	if from.luvus != luvusTested {
+		pinLine, column, helps = from.luvus+" -> "+luvusTested, "pending: the fleet recorded an event within the last 15 minutes", 1
+	}
+	equal(t, doc.fields["luvus"], pinLine, name+": the report names the Luvus pin of the new build")
 	asked := to.srv.take()
 	check(t, slices.ContainsFunc(asked, func(r string) bool { return strings.HasPrefix(r, "/latest/download/") }), name+": it fetched the stable channel")
 	if s.sidecar {
@@ -343,9 +348,9 @@ func update(t *testing.T, s *scenario) {
 	equal(t, sha(t, binBackup), from.sha, name+": the binary backup is the old binary")
 	var fleets [][]string
 	for _, f := range doc.tables["fleets"] {
-		fleets = append(fleets, []string{f["name"], f["init"]})
+		fleets = append(fleets, []string{f["name"], f["init"], f["luvus"]})
 	}
-	equal(t, fleets, [][]string{{"fleet", "ok"}}, name+": hand init ran in the fleet")
+	equal(t, fleets, [][]string{{"fleet", "ok", column}}, name+": hand init ran in the fleet, and a moved Luvus pin waits for a quiet fleet")
 	var units [][]string
 	for _, u := range doc.tables["units"] {
 		unit := strings.Fields(u["name"])
@@ -365,7 +370,7 @@ func update(t *testing.T, s *scenario) {
 		wanted = append(wanted, []string{"watch", "start", "ok"})
 	}
 	equal(t, units, wanted, name+": the stop and start steps are the ones that were running")
-	check(t, len(doc.lists["help"]) == 0 && !strings.Contains(res.out, "failed"), name+": no step failed and no help line")
+	check(t, len(doc.lists["help"]) == helps && !strings.Contains(res.out, "failed"), name+": no step failed, and only a pending Luvus switch has a help line")
 	check(t, !exists(b.file("update.json")), name+": the journal is gone after a clean update")
 	if win {
 		check(t, exists(bin+".old"), name+": Windows renamed the running executable to hand.exe.old")
@@ -420,11 +425,12 @@ func afterwards(t *testing.T, s *scenario) {
 		waitFor(t, name+": the sidecar is ready after the update", func() bool { text, _ := b.read("board.iroh"); return ready.MatchString(text) })
 	}
 	store := filepath.Join(b.fleet, "luvus", runtime.GOOS+"-"+goarch)
-	var pinned struct{ Path string }
+	var pinned struct{ Path, Version string }
 	if err := json.Unmarshal([]byte(read(filepath.Join(store, "pin.json"))), &pinned); err != nil {
 		t.Fatal(err)
 	}
 	check(t, !filepath.IsAbs(pinned.Path) && exists(filepath.Join(store, pinned.Path)), name+": the fleet holds its own Luvus copy and pin.json names it relative to its folder")
+	equal(t, pinned.Version, luvusTested, name+": the fleet pins the Luvus of the new build")
 	hasBackup := false
 	for _, n := range names(t, filepath.Join(b.fleet, "backups")) {
 		hasBackup = hasBackup || strings.HasPrefix(n, "hand.db.")
