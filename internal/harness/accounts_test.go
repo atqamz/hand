@@ -87,7 +87,7 @@ func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 	}
 	removed := t.TempDir()
 	shell := map[string]string{"SECONDHAND_HOME": root, "CLAUDE_CONFIG_DIR": unlisted, "ANTHROPIC_CONFIG_DIR": filepath.Join(unlisted, "profile"), "CODEX_HOME": unlisted}
-	for i, name := range []string{"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_SECURESTORAGE_CONFIG_DIR"} {
+	for i, name := range []string{"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_SECURESTORAGE_CONFIG_DIR"} {
 		shell[name] = strconv.Itoa(i)
 	}
 	inside := func(environ []string) (func(string) string, func() []string) {
@@ -100,7 +100,7 @@ func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 			return ""
 		}, func() []string { return environ })
 	}
-	for harness, keys := range map[string][]string{"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK", "ANTHROPIC_FOUNDRY_API_KEY"}, "codex": {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}} {
+	for harness, keys := range map[string][]string{"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_AUTH_TOKEN", "ANTHROPIC_AWS_API_KEY", "ANTHROPIC_IDENTITY_TOKEN"}, "codex": {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}} {
 		var environ, secrets []string
 		for _, key := range keys {
 			secrets = append(secrets, key+"=secret")
