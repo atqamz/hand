@@ -161,6 +161,17 @@ try {
     Expect (-not $said.Contains($other)) 'the log names a Luvus of no fleet'
     $server.Refresh()
     Expect (-not $server.HasExited) "the blocked uninstall ended the fleet's server"
+
+    Write-Host '== with HOME set and no SECONDHAND_HOME, the fleets are those under HOME'
+    $oldHome = $env:HOME
+    $env:HOME = Join-Path $Work 'posix'
+    New-Item -ItemType Directory -Path (Join-Path $env:HOME '.secondhand\index') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $env:HOME ".secondhand\index\$id") -Value $fleet
+    Remove-Item Env:SECONDHAND_HOME
+    Expect ((Invoke-Uninstall (Join-Path $logs 'uninstall-home.log')) -ne 0) "the uninstall ran while the server of a fleet under HOME was up"
+    Expect ((Get-Content -Raw -LiteralPath (Join-Path $logs 'uninstall-home.log')).Contains("--session secondhand-$id server stop")) 'the log does not name the server of the fleet under HOME'
+    $env:SECONDHAND_HOME = Join-Path $Work 'home'
+    $env:HOME = $oldHome
     Stop-Process -Id $server.Id -Force
     Expect (Wait-Until { $server.Refresh(); $server.HasExited } 30) "the stand-in server did not stop"
     $server = $null
