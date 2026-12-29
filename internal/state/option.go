@@ -83,12 +83,14 @@ func (d Decision) plainChoice() bool {
 	if d.PR.Set() {
 		return false
 	}
-	options, rest, taken := Options(d.Body()), d.Answer, map[string]bool{}
+	options, rest, taken, listed := Options(d.Body()), d.Answer, map[string]bool{}, map[string]int{}
+	for _, o := range options {
+		listed[o.Key]++
+	}
 	for rest != "" {
 		i := slices.IndexFunc(options, func(o Option) bool {
 			after, ok := strings.CutPrefix(rest, o.Value())
-			_, one := d.option(o.Key)
-			return ok && one && !o.Other() && !taken[o.Key] && (after == "" || d.Multi && strings.HasPrefix(after, "; ") && after != "; ")
+			return ok && listed[o.Key] == 1 && !o.Other() && !taken[o.Key] && (after == "" || d.Multi && strings.HasPrefix(after, "; ") && after != "; ")
 		})
 		if i < 0 {
 			return false

@@ -859,6 +859,7 @@ func TestEveryActionAnswersWithTheBoardsReceipt(t *testing.T) {
 	}{
 		{"answer", "/api/v1/decision/d1/answer", map[string]string{"choice": "1. Yes, keep it", "note": "the docs keep the old name"}, "d1 answered · s1 reads it now"},
 		{"a plain answer for a worker", "", map[string]string{"choice": "2. blue"}, "Hand sends it to a1"},
+		{"a note alone for a worker", "", map[string]string{"note": "2"}, "s1 reads it now"},
 		{"ack", "/api/v1/report/r1/ack", nil, "r1 marked read"},
 		{"start", "/api/v1/supervisor/start", nil, "Starting the supervisor…"},
 		{"resume", "/api/v1/supervisor/resume", nil, "Starting the supervisor…"},

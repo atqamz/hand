@@ -1036,6 +1036,8 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		d, err = b.st.AnswerSecret(ctx, id, answer, actor(ctx, "operator (desktop)"), grant)
 	} else if filesOnly {
 		d, err = b.st.AnswerFilesOnly(ctx, id, answer, actor(ctx, "operator (desktop)"))
+	} else if len(chosen) == 0 {
+		d, err = b.st.Answer(ctx, id, answer, actor(ctx, "operator (desktop)"))
 	} else {
 		held, heldErr := flock.Held(filepath.Join(b.o.Home, "watch.lock"))
 		d, to, undelivered, err = b.st.AnswerRouted(ctx, id, answer, actor(ctx, "operator (desktop)"), heldErr == nil && held)
