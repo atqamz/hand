@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -40,15 +41,26 @@ func listen(socket string) (func() (conn, error), func(), error) {
 	}
 	stopped, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
+		_ = windows.CloseHandle(next)
 		return nil, nil, err
 	}
-	accept := func() (conn, error) {
+	done := make(chan struct{})
+	accept := func() (_ conn, failed error) {
+		defer func() {
+			if failed != nil {
+				close(done)
+			}
+		}()
 		connected, err := windows.CreateEvent(nil, 1, 0, nil)
 		if err != nil {
+			_ = windows.CloseHandle(next)
 			return nil, err
 		}
 		defer windows.CloseHandle(connected)
 		h, ov := next, windows.Overlapped{HEvent: connected}
+		var pin runtime.Pinner
+		pin.Pin(&ov)
+		defer pin.Unpin()
 		err = windows.ConnectNamedPipe(h, &ov)
 		if errors.Is(err, windows.ERROR_IO_PENDING) {
 			var first uint32
@@ -72,5 +84,9 @@ func listen(socket string) (func() (conn, error), func(), error) {
 		}
 		return os.NewFile(uintptr(h), socket), nil
 	}
-	return accept, func() { _ = windows.SetEvent(stopped) }, nil
+	return accept, func() {
+		_ = windows.SetEvent(stopped)
+		<-done
+		_ = windows.CloseHandle(stopped)
+	}, nil
 }
