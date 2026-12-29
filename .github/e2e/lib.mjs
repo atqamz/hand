@@ -503,6 +503,19 @@ export async function stopAll(box) {
   }
 }
 
+export async function watcher(box) {
+  const bin = path.join(box.bin, `hand${exe}`);
+  spawn(bin, ['watch', '--notify=false'], { cwd: box.fleet, env: box.env(), stdio: 'ignore', detached: true, windowsHide: true }).unref();
+  for (let i = 0; i < 100 && !fs.existsSync(path.join(box.fleet, 'watch.pid')); i++) await new Promise((r) => setTimeout(r, 100));
+  let text = '';
+  for (let i = 0; i < 50 && !/^\d+ \S+ \S/.test(text); i++) {
+    text = fs.readFileSync(path.join(box.fleet, 'watch.pid'), 'utf8');
+    if (!/^\d+ \S+ \S/.test(text)) await new Promise((r) => setTimeout(r, 100));
+  }
+  check(/^\d+ \S+ \S/.test(text), 'a watcher runs and records watch.pid');
+  return Number(text.split(' ')[0]);
+}
+
 export function stub(box) {
   const dir = path.join(box.dir, 'harness');
   fs.mkdirSync(dir, { recursive: true });

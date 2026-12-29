@@ -6,16 +6,26 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
 
 type Hand struct {
-	Seq      int64
-	ReportID int64
-	TaskID   int64
-	Target   int64
-	At       string
-	To       int64
+	Seq        int64
+	ReportID   int64
+	DecisionID int64
+	TaskID     int64
+	Target     int64
+	Attempt    int64
+	At         string
+	To         int64
+}
+
+func (h Hand) Ref() string {
+	if h.DecisionID != 0 {
+		return DecisionRef(h.DecisionID)
+	}
+	return ReportRef(h.ReportID)
 }
 
 const handEnded = `SELECT 1 FROM event
@@ -24,6 +34,10 @@ const handEnded = `SELECT 1 FROM event
 
 const wasHanded = `SELECT 1 FROM event
 		WHERE task_id = r.task_id AND kind = 'attempt.reported' AND rule = 'handed' AND detail LIKE 'a%: r' || r.id || ' %'`
+
+const answerEnded = `SELECT 1 FROM event
+		WHERE kind IN ('attempt.sent', 'order.failed') AND task_id = e.task_id
+		AND (detail LIKE 'a%: ' || e.detail || ', %' OR detail LIKE 'a%: send ' || e.detail || ': %')`
 
 const pendingHandQuery = `SELECT CAST(substr(r.next, 7) AS INTEGER) FROM report r WHERE r.id = ?
 	AND EXISTS (` + wasHanded + `)
@@ -34,15 +48,22 @@ const undeliveredQuery = `SELECT count(*) FROM report r WHERE r.id = ?
 	AND NOT EXISTS (SELECT 1 FROM event
 		WHERE kind = 'attempt.sent' AND task_id = CAST(substr(r.next, 7) AS INTEGER) AND detail LIKE 'a%: r' || r.id || ', %')`
 
-const pendingHandsQuery = `SELECT e.seq, r.id, r.task_id, CAST(substr(r.next, 7) AS INTEGER), r.created_at,
+const pendingHandsQuery = `SELECT e.seq, r.id, 0, r.task_id, CAST(substr(r.next, 7) AS INTEGER), 0, r.created_at,
 	COALESCE((SELECT CAST(substr(h.detail, instr(h.detail, ' to a') + 5) AS INTEGER) FROM event h
 		WHERE h.kind = 'report.handed' AND h.task_id = r.task_id AND h.detail LIKE 'r' || r.id || ' to %'), 0)
 	FROM event e JOIN report r ON r.id = CAST(substr(e.detail, instr(e.detail, ': r') + 3) AS INTEGER)
 	WHERE e.seq > ? AND +e.kind = 'attempt.reported' AND e.rule = 'handed' AND NOT EXISTS (` + handEnded + `)
-	ORDER BY e.seq`
+	UNION ALL
+	SELECT e.seq, 0, CAST(substr(e.detail, 2) AS INTEGER), e.task_id, e.task_id,
+	COALESCE((SELECT CAST(substr(t.detail, instr(t.detail, ' to a') + 5) AS INTEGER) FROM event t
+		WHERE t.task_id = e.task_id AND t.kind = 'decision.routed' AND t.detail LIKE e.detail || ' to a%'), 0), e.at,
+	COALESCE((SELECT CAST(substr(h.detail, instr(h.detail, ' to a') + 5) AS INTEGER) FROM event h
+		WHERE h.task_id = e.task_id AND h.kind = 'decision.handed' AND h.detail LIKE e.detail || ' to a%'), 0)
+	FROM event e WHERE e.seq > ? AND +e.kind = 'decision.answered' AND e.rule = 'handed' AND NOT EXISTS (` + answerEnded + `)
+	ORDER BY 1`
 
 func (s *Store) PendingHands(ctx context.Context, after int64) ([]Hand, error) {
-	rows, err := s.db.QueryContext(ctx, pendingHandsQuery, after)
+	rows, err := s.db.QueryContext(ctx, pendingHandsQuery, after, after)
 	if err != nil {
 		return nil, err
 	}
@@ -50,12 +71,62 @@ func (s *Store) PendingHands(ctx context.Context, after int64) ([]Hand, error) {
 	var out []Hand
 	for rows.Next() {
 		var h Hand
-		if err := rows.Scan(&h.Seq, &h.ReportID, &h.TaskID, &h.Target, &h.At, &h.To); err != nil {
+		if err := rows.Scan(&h.Seq, &h.ReportID, &h.DecisionID, &h.TaskID, &h.Target, &h.Attempt, &h.At, &h.To); err != nil {
 			return nil, err
 		}
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) HandTarget(ctx context.Context, task, want int64) (Attempt, string, error) {
+	var a Attempt
+	if want != 0 {
+		named, err := s.Attempt(ctx, want)
+		if err != nil || !named.Live() {
+			return named, AttemptRef(want) + " is " + named.Status, err
+		}
+		a = named
+	} else {
+		live, err := s.LiveAttempts(ctx)
+		if err != nil {
+			return Attempt{}, "", err
+		}
+		var on []Attempt
+		for _, l := range live {
+			if l.TaskID == task {
+				on = append(on, l)
+			}
+		}
+		if len(on) != 1 {
+			last, found, err := s.LatestAttempt(ctx, task)
+			why := fmt.Sprintf("%s has %d live attempts, not one", TaskRef(task), len(on))
+			if len(on) == 0 && found {
+				why = AttemptRef(last.ID) + " is " + last.Status
+			}
+			return last, why, err
+		}
+		a = on[0]
+	}
+	e, _, err := s.AttemptSignal(ctx, a.ID)
+	if err != nil {
+		return a, "", err
+	}
+	ref := AttemptRef(a.ID)
+	_, refused := Refusal(e)
+	switch {
+	case a.RunnerID != 0:
+		return a, ref + " runs on another machine", nil
+	case a.Reader:
+		return a, ref + " is a reader and takes no input", nil
+	case a.Status != AttemptRunning:
+		return a, ref + " is " + a.Status, nil
+	case refused || e.Kind == "attempt.limited":
+		return a, ref + " is stopped by a limit or an API error", nil
+	case e.Kind == "attempt.blocked":
+		return a, ref + " is blocked at a question", nil
+	}
+	return a, "", nil
 }
 
 func (s *Store) StartHand(ctx context.Context, h Hand, to int64) (string, error) {
@@ -65,36 +136,41 @@ func (s *Store) StartHand(ctx context.Context, h Hand, to int64) (string, error)
 		if err != nil {
 			return err
 		}
-		ref, report := AttemptRef(to), ReportRef(h.ReportID)
-		var started, messaged int
-		if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'report.handed' AND task_id = ? AND detail LIKE ?`, h.TaskID, report+" to %").Scan(&started); err != nil {
+		ref, what := AttemptRef(to), h.Ref()
+		started, subject, own := "report.handed", "report", reminderSent+"*"
+		if h.DecisionID != 0 {
+			started, subject, own = "decision.handed", "answer", "r*"
+		}
+		var begun, messaged int
+		if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = ? AND task_id = ? AND detail LIKE ?`, started, h.TaskID, what+" to %").Scan(&begun); err != nil {
 			return err
 		}
-		if started > 0 {
-			return fmt.Errorf("%w: report %s is already handed", ErrConflict, report)
+		if begun > 0 {
+			return fmt.Errorf("%w: %s %s is already handed", ErrConflict, subject, what)
 		}
-		if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind IN ('attempt.sent', 'attempt.keys') AND task_id = ? AND detail LIKE ? AND detail NOT LIKE ? AND seq > ?`, a.TaskID, ref+": %", ref+": "+reminderSent+"%", h.Seq).Scan(&messaged); err != nil {
+		if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind IN ('attempt.sent', 'attempt.keys') AND task_id = ? AND detail LIKE ? AND NOT (kind = 'attempt.sent' AND (detail GLOB ? OR detail GLOB ?)) AND seq > ?`,
+			a.TaskID, ref+": %", ref+": "+own, ref+": d[0-9]*", h.Seq).Scan(&messaged); err != nil {
 			return err
 		}
 		if messaged > 0 {
-			why = ref + " got another message after the report"
+			why = ref + " got another message after the " + subject
 			return nil
 		}
-		return emit(tx, s.stamp(), "report.handed", h.TaskID, report+" to "+ref)
+		return emit(tx, s.stamp(), started, h.TaskID, what+" to "+ref)
 	})
 	return why, err
 }
 
-func (s *Store) EndHand(ctx context.Context, reportID, to int64, bytes int, why string) error {
+func (s *Store) EndHand(ctx context.Context, what string, to int64, bytes int, why string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		a, err := getAttempt(tx, to)
 		if err != nil {
 			return err
 		}
 		if why != "" {
-			return emit(tx, s.stamp(), "order.failed", a.TaskID, AttemptRef(to)+": send "+ReportRef(reportID)+": "+why)
+			return emit(tx, s.stamp(), "order.failed", a.TaskID, AttemptRef(to)+": send "+what+": "+why)
 		}
-		return emit(tx, s.stamp(), "attempt.sent", a.TaskID, AttemptRef(to)+": "+ReportRef(reportID)+", "+strconv.Itoa(bytes)+" bytes")
+		return emit(tx, s.stamp(), "attempt.sent", a.TaskID, AttemptRef(to)+": "+what+", "+strconv.Itoa(bytes)+" bytes")
 	})
 }
 
@@ -126,6 +202,47 @@ func (s *Store) HandNote(ctx context.Context, reportID int64) (string, error) {
 		return "", err
 	}
 	return ", to be sent to " + TaskRef(task), nil
+}
+
+func (s *Store) AnswerNote(ctx context.Context, decisionID int64) (string, error) {
+	var to string
+	var sent, failed bool
+	err := s.db.QueryRowContext(ctx, `SELECT substr(t.detail, instr(t.detail, ' to ') + 4),
+		EXISTS (SELECT 1 FROM event d WHERE d.task_id = e.task_id AND d.kind = 'attempt.sent' AND d.detail LIKE 'a%: ' || e.detail || ', %'),
+		EXISTS (SELECT 1 FROM event d WHERE d.task_id = e.task_id AND d.kind = 'order.failed' AND d.detail LIKE 'a%: send ' || e.detail || ': %')
+		FROM decision c JOIN event e ON e.task_id = c.task_id AND e.kind = 'decision.answered' AND e.rule = 'handed' AND e.detail = ?
+		JOIN event t ON t.task_id = e.task_id AND t.kind = 'decision.routed' AND t.detail LIKE e.detail || ' to a%'
+		WHERE c.id = ?`, DecisionRef(decisionID), decisionID).Scan(&to, &sent, &failed)
+	switch {
+	case errors.Is(err, sql.ErrNoRows) || err == nil && !sent && failed:
+		return "", nil
+	case err != nil:
+		return "", err
+	case sent:
+		return ", sent to " + to, nil
+	}
+	return ", to be sent to " + to, nil
+}
+
+func (s *Store) AnswerNotes(ctx context.Context, taskID int64) (string, error) {
+	ids, err := s.idList(ctx, `SELECT CAST(substr(e.detail, 2) AS INTEGER) FROM event e WHERE e.task_id = ? AND e.kind = 'decision.answered' AND e.rule = 'handed'
+		AND NOT EXISTS (SELECT 1 FROM event d JOIN event r ON r.task_id = d.task_id AND r.seq > d.seq AND r.kind = 'attempt.reported'
+			WHERE d.task_id = e.task_id AND d.kind = 'attempt.sent' AND d.detail LIKE 'a%: ' || e.detail || ', %')
+		ORDER BY e.seq`, taskID)
+	if err != nil {
+		return "", err
+	}
+	out := ""
+	for _, id := range ids {
+		note, err := s.AnswerNote(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if note != "" {
+			out += ", " + DecisionRef(id) + strings.TrimPrefix(note, ",")
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) Undelivered(ctx context.Context, reportID int64) (bool, error) {

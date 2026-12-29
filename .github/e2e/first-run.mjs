@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fixture } from './fixture.mjs';
-import { Box, candidate, check, Client, commit, distDir, equal, exe, fails, irohVersion, lacks, luvusTested, matches, ok, phase, schema, serve, startBoard, stopAll, textOf, toon, version, win } from './lib.mjs';
+import { Box, candidate, check, Client, commit, distDir, equal, exe, fails, irohVersion, lacks, luvusTested, matches, ok, phase, schema, serve, startBoard, stopAll, stub, textOf, toon, version, watcher, win } from './lib.mjs';
 
 const missing = (h) => (h === 'commandcode' && win ? 'commandcode is unsupported on Windows' : `${h} not found on PATH`);
 
@@ -218,6 +218,22 @@ async function board(box, srv, made) {
   equal([gc.older_than, gc.total_files, gc.groups.length, typeof gc.digest], ['30d', 0, 0, 'string'], 'the host reads the old files: none in a new fleet');
   const stale = await host.api(`/${id}/api/v1/gc`, { older_than: '30d', groups: ['reports/t1'], expect_files: 0, expect_bytes: 0, digest: 'stale' }, csrf);
   equal([stale.status, JSON.parse(stale.text).error.code], [409, 'conflict'], 'a removal against a stale digest is refused');
+
+  const brief = path.join(box.dir, 'brief.md');
+  fs.writeFileSync(brief, 'Change the redirect so that people land on the home page after signing in.\n');
+  await ok(await box.hand(['task', 'start', 't1']), 'hand task start t1');
+  await ok(await box.hand(['attempt', 'start', '--harness', 'claude', '--model', 'sonnet', '--effort', 'low', '--prompt-file', brief, 't1'], { harness: stub(box), timeout: 180_000 }), 'attempt start with a stand-in harness');
+  try {
+    await watcher(box);
+    const asked = toon((await ok(await box.hand(['decision', 'ask', '--to', 'a1', '--file', '-', 't1'], { input: 'Which colour?\n\n1. red\n2. blue\n' }), 'hand decision ask --to a1')).out).fields.decision;
+    const routed = await host.api(`/${id}/api/v1/decision/${asked}/answer`, { choice: '2. blue' }, csrf);
+    const receipt = `${asked} answered · Hand sends it to a1`;
+    equal([routed.status, JSON.parse(routed.text).receipt, decodeURIComponent(routed.headers.get('x-hand-receipt') ?? '')], [200, receipt, receipt], 'the receipt of a routed answer names the worker');
+    await ok(await box.hand(['watch', 'stop']), 'hand watch stop with a routed answer');
+  } finally {
+    await ok(await box.hand(['attempt', 'stop', 'a1']), 'attempt stop a1');
+  }
+  await ok(await box.hand(['attempt', 'clean', 'a1']), 'attempt clean a1');
 
   const doctor = toon((await box.hand(['doctor'])).out).tables.checks;
   equal(doctor.find((c) => c.check === 'board')?.state, 'ok', 'hand doctor: the board answers');

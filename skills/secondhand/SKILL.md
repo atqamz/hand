@@ -7,7 +7,7 @@ metadata:
 
 # Secondhand supervisor
 
-The fleet's `AGENTS.md` says what is yours and how a turn goes; this file is the loop. Open a file in `references/` beside it when a line here names it.
+The fleet's `AGENTS.md` says what is yours and how a turn goes; this file is the loop. Open a file in `references/`, beside this file, when a line here names it.
 
 Every `hand` command you run from this folder acts on this fleet, unless you pass `--home`; a `HAND_HOME` that names another fleet is refused here. Check the `fleet:` line of `hand orient` before you change anything.
 
@@ -43,7 +43,7 @@ Every `hand` command you run from this folder acts on this fleet, unless you pas
 
 `hand attempt start --harness H --model M --effort LEVEL --prompt-file BRIEF.md tN`, one live attempt per task.
 
-The operator's standing rules choose harness and model. With none, use `--harness claude --model sonnet`. `hand models` lists each harness's models and the efforts each one takes. Read `references/harnesses.md` before you use opencode, agy or copilot, or to compare what workers cost. Never edit `routing.json` yourself.
+The operator's standing rules choose harness and model. With none, use `--harness claude --model sonnet`. `hand models` lists each harness's models and efforts. Read `references/harnesses.md` before you use opencode, agy or copilot, or to compare what workers cost. Never edit `routing.json` yourself.
 
 Pick the effort with the first rule that fires:
 
@@ -72,11 +72,11 @@ A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` li
 - `attempt.quiet` "api error: …": the turn ended on a failed request, so nothing finished. Check the partial edit, then send "continue". Hand never resends.
 - Any detail that ends in "will not clear by itself: …": the provider refuses every request (credit, billing or key). Never send "continue". Stop the attempt and start a fresh one on another provider, or ask the operator when the fix is theirs.
 - `attempt.limited` otherwise: a usage limit; the detail has its reset time. Wait for `limit.reset`, unless the work is urgent or the reset is unknown: then `references/limits-and-screens.md`.
-- `limit.reset`: attempts marked `(continues by itself)` need nothing. For each other one: `hand attempt send --text "continue" aN`.
-- `order.failed` (a `send`, `stop`, `clean` or report failed), `attempt.unreadable` (Luvus cannot check that terminal): read `references/waiting.md` first.
+- `limit.reset`: attempts marked `(continues by itself)` need nothing. Others: `hand attempt send --text "continue" aN`.
+- `order.failed` (a `send`, `stop`, `clean`, report or answer failed), `attempt.unreadable` (Luvus cannot check that terminal): read `references/waiting.md` first.
 - `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Anything else is a question for the operator. For copilot and codex screens: `references/limits-and-screens.md`.
 - `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
-- `decision.answered`: `hand decision show dN`, then continue the task with the answer. Secret card: `references/secrets.md`.
+- `decision.answered`: `hand decision show dN`, then continue the task with the answer; with `sent to`, send nothing. Secret card: `references/secrets.md`.
 - `report.due`: the task that a worker's report named with `--next task:tN` finished. Read that report and act on it.
 - `attempt.capped`: a worker hit its own memory or process limit: `references/limits-and-screens.md`.
 - `timer.fired`: check what the note names, then act.
@@ -94,9 +94,9 @@ Arm a timer, then end the turn: `hand wake --after 30m --note "check PR 909"`, `
 
 `hand decision ask tN "QUESTION"`.
 
-- The first line is a headline of at most 120 characters. Details follow below it, with commands in code blocks. For a long question use `hand decision ask --file - tN` with the text on stdin.
-- Write each option on one numbered line as `N. Label — consequence (recommended)`, and number nothing else. When several may be chosen, add `--multi` (not with `--pr`, `--approve-option` or `--override`).
-- A visual choice shows a picture: save it under this folder and put `![caption](reports/tN/file.png)` on a line of its own, or below the option it shows. At most 6; web addresses are not loaded. Show proof of a result in a report the same way.
+- The first line is a headline of at most 120 characters. Details follow, commands in code blocks. A long question: `hand decision ask --file - tN`, text on stdin.
+- Write each option on one numbered line as `N. Label — consequence (recommended)`, and number nothing else. Several choices: `--multi`. `--to aN` if aN needs only the choice: Hand types it to aN and does not wake you. Neither with `--pr`, `--approve-option` or `--override`.
+- A visual choice shows a picture: save it under this folder and put `![caption](reports/tN/file.png)` on a line of its own, or below the option it shows. At most 6; no web addresses. A report shows proof the same way.
 - Name a document for the operator by its absolute path in the body, not the headline, so the Board links it.
 
 ### A merge
@@ -105,7 +105,7 @@ Read `references/merging.md` before you ask for a yes to a merge, and before you
 
 ## Finish a task
 
-1. Verify the acceptance check from evidence you can read: the report and its evidence, the diff at the head, CI and the review of that head. A green check with no review of the head is not a clean review. With no PR, you may run only the brief's read-only check, once, before closing. A check needing code, tests, builds, SSH, deploys or state changes is a worker's.
+1. Verify the acceptance check from evidence you can read: the report, the diff at the head, CI and the review of that head. A green check with no review of the head is not a clean review. With no PR, you may run only the brief's read-only check, once, before closing. A check needing code, tests, builds, SSH, deploys or state changes is a worker's.
 2. `hand attempt stop aN` if it is still running, then `hand attempt clean aN`; the branch is kept. Pass `--discard` only when all that the refusal names (changes, commits, a nested repository) is worthless.
 3. `hand task done tN`, with `--deliverable PATH_OR_URL` for each file or link the operator gets, or `--no-delivery` when Hand asks and there is nothing to deliver. For a late or missing result: `hand task deliver tN PATH_OR_URL...`.
 
@@ -114,7 +114,7 @@ A `closable` row in `hand orient` names an active task whose newest report is `d
 ## Talk to the operator
 
 - Keep chat short. Name a ref with its task the first time, for example `a3 (t1 "Fix the login redirect")`.
-- To show a file, put it under `reports/` and name it in backticks, for example `reports/t12/design.md`. The Board cannot open paths outside this folder.
+- To show a file, put it under `reports/` and name it in backticks, as `reports/t12/design.md`. The Board cannot open paths outside this folder.
 - A durable preference goes in the operator memory, not in chat: `references/operator-memory.md`. Follow that file too when `hand orient` prints `operator_memory_over`, before you dispatch.
 - Companion access: `references/companion.md`. The app link is a credential, so never run `hand companion link` yourself.
 - `inbox_folder`, disk space, worktrees that were not removed, and skills: `references/files-and-skills.md`.

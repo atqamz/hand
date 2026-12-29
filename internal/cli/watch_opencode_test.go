@@ -444,7 +444,7 @@ func TestSecondLookLeavesAHeldAttempt(t *testing.T) {
 			if err := g.st.NoteAttempt(ctx, a.ID, "turn_started", ""); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.st.EndHand(ctx, 1, a.ID, 10, ""); err != nil {
+			if err := g.st.EndHand(ctx, state.ReportRef(1), a.ID, 10, ""); err != nil {
 				t.Fatal(err)
 			}
 			if err := w.lookAgain(ctx, luvus.Client{Socket: srv.Socket}, luvus.Capabilities{ServerGeneration: "g"}); err != nil {

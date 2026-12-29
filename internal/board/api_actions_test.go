@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/board"
+	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -855,6 +858,9 @@ func TestEveryActionAnswersWithTheBoardsReceipt(t *testing.T) {
 		want       string
 	}{
 		{"answer", "/api/v1/decision/d1/answer", map[string]string{"choice": "1. Yes, keep it", "note": "the docs keep the old name"}, "d1 answered · s1 reads it now"},
+		{"a plain answer for a worker", "", map[string]string{"choice": "2. blue"}, "Hand sends it to a1"},
+		{"a note alone for a worker", "", map[string]string{"note": "2"}, "s1 reads it now"},
+		{"a plain answer with no watcher", "unwatched", map[string]string{"choice": "2. blue"}, "s1 reads it now"},
 		{"ack", "/api/v1/report/r1/ack", nil, "r1 marked read"},
 		{"start", "/api/v1/supervisor/start", nil, "Starting the supervisor…"},
 		{"resume", "/api/v1/supervisor/resume", nil, "Starting the supervisor…"},
@@ -864,6 +870,25 @@ func TestEveryActionAnswersWithTheBoardsReceipt(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fx := apiFixture(t, func() time.Time { return frozen })
+			routed := c.path == "" || c.path == "unwatched"
+			if routed {
+				d, err := fx.st.AskTo(context.Background(), 1, "Which colour?\n\n1. red\n2. blue", false, 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.path == "" {
+					lock, err := os.OpenFile(filepath.Join(fx.options.Home, "watch.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if ok, err := flock.Lock(lock, false); !ok || err != nil {
+						t.Fatalf("lock = %v, %v", ok, err)
+					}
+					t.Cleanup(func() { _ = flock.Release(lock); _ = lock.Close() })
+				}
+				ref := state.DecisionRef(d.ID)
+				c.path, c.want = "/api/v1/decision/"+ref+"/answer", ref+" answered · "+c.want
+			}
 			rec := apiPost(t, fx.handler(), c.path, c.body, token, true)
 			env, _ := apiBody[any](t, rec)
 			if env.Receipt != c.want {
@@ -874,6 +899,15 @@ func TestEveryActionAnswersWithTheBoardsReceipt(t *testing.T) {
 			}
 			if env.Warn != "" || rec.Header().Get("X-Hand-Warn") != "" {
 				t.Fatalf("warn = %q, header %q", env.Warn, rec.Header().Get("X-Hand-Warn"))
+			}
+			if routed {
+				e, _, err := fx.st.LatestEvent(context.Background(), "decision.answered")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if woken := e.Wakes(); woken == strings.Contains(c.want, "Hand sends it") {
+					t.Fatalf("supervisor woken = %v", woken)
+				}
 			}
 		})
 	}

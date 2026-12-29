@@ -15,47 +15,6 @@ import (
 
 const handWait = 10 * time.Minute
 
-func handState(ctx context.Context, st *state.Store, task int64) (state.Attempt, string, error) {
-	live, err := st.LiveAttempts(ctx)
-	if err != nil {
-		return state.Attempt{}, "", err
-	}
-	var on []state.Attempt
-	for _, a := range live {
-		if a.TaskID == task {
-			on = append(on, a)
-		}
-	}
-	if len(on) != 1 {
-		last, found, err := st.LatestAttempt(ctx, task)
-		why := fmt.Sprintf("%s has %d live attempts, not one", state.TaskRef(task), len(on))
-		if len(on) == 0 && found {
-			why = state.AttemptRef(last.ID) + " is " + last.Status
-		}
-		return last, why, err
-	}
-	a := on[0]
-	e, _, err := st.AttemptSignal(ctx, a.ID)
-	if err != nil {
-		return a, "", err
-	}
-	ref := state.AttemptRef(a.ID)
-	_, refused := state.Refusal(e)
-	switch {
-	case a.RunnerID != 0:
-		return a, ref + " runs on another machine", nil
-	case a.Reader:
-		return a, ref + " is a reader and takes no input", nil
-	case a.Status != state.AttemptRunning:
-		return a, ref + " is " + a.Status, nil
-	case refused || e.Kind == "attempt.limited":
-		return a, ref + " is stopped by a limit or an API error", nil
-	case e.Kind == "attempt.blocked":
-		return a, ref + " is blocked at a question", nil
-	}
-	return a, "", nil
-}
-
 func handPlan(ctx context.Context, st *state.Store, report state.Report, to int64) (func(exe, home string) string, int, string, error) {
 	about := func(number string) ([]state.Report, error) { return st.PRReports(ctx, number) }
 	open := func(task int64) (bool, error) {
@@ -97,7 +56,7 @@ func (r *runner) handCheck(ctx context.Context, st *state.Store, report state.Re
 	if err != nil || why != "" {
 		return to, why, note, err
 	}
-	to, why, err = handState(ctx, st, task)
+	to, why, err = st.HandTarget(ctx, task, 0)
 	if err != nil || why != "" {
 		return to, why, "", err
 	}
@@ -126,6 +85,14 @@ func findingsMessage(exe, home string, findings state.Report, pr forge.Ref, roun
 		"If the pull request conflicts with the default branch, merge that branch in the same push. Push once. All rules of your brief still hold.\n"+
 		"Then report `done` with the full commit, the proof, the CI result, the `Delivered:` line and `--next task:%s`.",
 		report, state.TaskRef(findings.TaskID), pr.URL, round, gate.FindingRounds, toon.ShellWord(exe), toon.ShellWord(home), report, state.TaskRef(findings.TaskID))
+}
+
+func answerMessage(exe, home string, decision, task int64) string {
+	ref := state.DecisionRef(decision)
+	return fmt.Sprintf("[hand v1 answer] The operator answered %s, a question about your task %s.\n"+
+		"Read it with `%s --home %s decision show %s`.\n"+
+		"Go on with the option the answer names. Report as your brief says. All rules of your brief still hold.",
+		ref, state.TaskRef(task), toon.ShellWord(exe), toon.ShellWord(home), ref)
 }
 
 func typeWorker(ctx context.Context, c luvus.Client, a state.Attempt, text string) string {
@@ -204,12 +171,12 @@ func (w *watcher) lookAgain(ctx context.Context, c luvus.Client, caps luvus.Capa
 
 func (w *watcher) sendHand(ctx context.Context, c luvus.Client, caps luvus.Capabilities, h state.Hand) (bool, error) {
 	end := func(to int64, bytes int, why string) error {
-		return detached(ctx, func(ctx context.Context) error { return w.st.EndHand(ctx, h.ReportID, to, bytes, why) })
+		return detached(ctx, func(ctx context.Context) error { return w.st.EndHand(ctx, h.Ref(), to, bytes, why) })
 	}
 	if h.To != 0 {
 		return false, end(h.To, 0, "may have arrived: Hand stopped while it typed it")
 	}
-	to, why, err := handState(ctx, w.st, h.Target)
+	to, why, err := w.st.HandTarget(ctx, h.Target, h.Attempt)
 	if err != nil {
 		return false, err
 	}
@@ -224,13 +191,16 @@ func (w *watcher) sendHand(ctx context.Context, c luvus.Client, caps luvus.Capab
 			return true, nil
 		}
 	}
-	report, err := w.st.Report(ctx, h.ReportID)
-	if err != nil {
-		return false, err
-	}
-	message, _, changed, err := handPlan(ctx, w.st, report, h.Target)
-	if err != nil {
-		return false, err
+	message, after, changed := func(exe, home string) string { return answerMessage(exe, home, h.DecisionID, h.TaskID) }, "answer", ""
+	if h.DecisionID == 0 {
+		report, err := w.st.Report(ctx, h.ReportID)
+		if err != nil {
+			return false, err
+		}
+		if message, _, changed, err = handPlan(ctx, w.st, report, h.Target); err != nil {
+			return false, err
+		}
+		after = "report"
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -241,7 +211,7 @@ func (w *watcher) sendHand(ctx context.Context, c luvus.Client, caps luvus.Capab
 	case changed != "":
 		why = changed
 	case !ready:
-		why = fmt.Sprintf("%s was not at its prompt %d minutes after the report", state.AttemptRef(to.ID), int(handWait.Minutes()))
+		why = fmt.Sprintf("%s was not at its prompt %d minutes after the %s", state.AttemptRef(to.ID), int(handWait.Minutes()), after)
 	default:
 		if why, err = w.st.StartHand(ctx, h, to.ID); err != nil {
 			return false, err

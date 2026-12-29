@@ -9,6 +9,7 @@
 
 - A runner on another machine did not carry out a `send`, `stop` or `clean`, often one that was held. Unless that command already printed this reason to you, act on it, and check `hand attempt show aN` before you give the order again.
 - `aN: send rM`: Hand did not get report rM to aN itself. Act on the reason. After `may have arrived`, read `hand attempt read aN` before you send anything, or aN may get it twice.
+- `aN: send dN`: the same for the operator's answer to decision dN. Read it with `hand decision show dN`, then act on it.
 
 ## `attempt.unreadable`
 

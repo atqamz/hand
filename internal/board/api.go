@@ -16,6 +16,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/taskscope"
@@ -1023,6 +1025,8 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
+	var to int64
+	undelivered := ""
 	if isCard {
 		grant := state.ChosenGrant(card, strings.Join(chosen, "; "))
 		if s, _ := ctx.Value(sessionKey{}).(session); grant == state.GrantAlways && s.Device != nil {
@@ -1032,8 +1036,11 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 		d, err = b.st.AnswerSecret(ctx, id, answer, actor(ctx, "operator (desktop)"), grant)
 	} else if filesOnly {
 		d, err = b.st.AnswerFilesOnly(ctx, id, answer, actor(ctx, "operator (desktop)"))
-	} else {
+	} else if len(chosen) == 0 {
 		d, err = b.st.Answer(ctx, id, answer, actor(ctx, "operator (desktop)"))
+	} else {
+		held, heldErr := flock.Held(filepath.Join(b.o.Home, "watch.lock"))
+		d, to, undelivered, err = b.st.AnswerRouted(ctx, id, answer, actor(ctx, "operator (desktop)"), heldErr == nil && held)
 	}
 	if err != nil {
 		b.apiFailErr(w, err)
@@ -1042,6 +1049,9 @@ func (b *Board) apiAnswer(w http.ResponseWriter, r *http.Request) {
 	receipt := state.DecisionRef(id) + " answered · no supervisor is running; it waits"
 	if ref, running := b.supRef(ctx); running {
 		receipt = state.DecisionRef(id) + " answered · " + ref + " reads it now"
+	}
+	if to != 0 && undelivered == "" {
+		receipt = state.DecisionRef(id) + " answered · Hand sends it to " + state.AttemptRef(to)
 	}
 	reply := apiReply{receipt: receipt}.and(d.ApprovalMiss())
 	b.apiMutationOK(w, f, ctx, reply, apiAnswerUnread, func() (any, error) { return b.apiDecisionData(ctx, id) })
