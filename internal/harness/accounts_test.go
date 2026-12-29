@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -69,8 +71,7 @@ func TestLoadAccountsRefusesABadFile(t *testing.T) {
 	}
 }
 
-func TestAccountFolderVariableReadsAsUnset(t *testing.T) {
-	t.Parallel()
+func TestDefaultInsideAnAccountReadsAsInTheShell(t *testing.T) {
 	root, listed, unlisted := t.TempDir(), t.TempDir(), t.TempDir()
 	b, err := json.Marshal(map[string]map[string]string{"claude": {"work": listed}})
 	if err != nil {
@@ -86,6 +87,9 @@ func TestAccountFolderVariableReadsAsUnset(t *testing.T) {
 	}
 	removed := t.TempDir()
 	shell := map[string]string{"SECONDHAND_HOME": root, "CLAUDE_CONFIG_DIR": unlisted, "ANTHROPIC_CONFIG_DIR": filepath.Join(unlisted, "profile"), "CODEX_HOME": unlisted}
+	for i, name := range []string{"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_SECURESTORAGE_CONFIG_DIR"} {
+		shell[name] = strconv.Itoa(i)
+	}
 	inside := func(environ []string) (func(string) string, func() []string) {
 		return DefaultEnv(func(name string) string {
 			for _, kv := range environ {
@@ -96,8 +100,11 @@ func TestAccountFolderVariableReadsAsUnset(t *testing.T) {
 			return ""
 		}, func() []string { return environ })
 	}
-	for _, harness := range []string{"claude", "codex"} {
+	for harness, keys := range map[string][]string{"claude": {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}, "codex": {"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}} {
 		var environ []string
+		for _, key := range keys {
+			environ = append(environ, key+"=secret")
+		}
 		for name, value := range shell {
 			environ = append(environ, name+"="+value)
 		}
@@ -105,12 +112,27 @@ func TestAccountFolderVariableReadsAsUnset(t *testing.T) {
 			_, left := inside(environ)
 			environ = AccountEnviron(left(), harness, folder)
 		}
+		if slices.ContainsFunc(environ, func(kv string) bool { return strings.HasSuffix(kv, "=secret") }) {
+			t.Errorf("the key of the shell is in the %s account's environment: %q", harness, environ)
+		}
 		getenv, left := inside(environ)
 		for name, want := range shell {
 			if v := getenv(name); v != want || !slices.Contains(left(), name+"="+want) {
 				t.Errorf("%s from inside a %s account reads as %q, want %q as in the shell", name, harness, v, want)
 			}
 		}
+	}
+	added := AccountEnviron([]string{"SECONDHAND_HOME=" + root, "ANTHROPIC_PROFILE=shell", "HAND_ACCOUNT_PREVIOUS_CLAUDE_CODE_USE_VERTEX=stale"}, "claude", listed)
+	getenv, left := inside(append(added, "ANTHROPIC_PROFILE=account"))
+	if getenv("ANTHROPIC_PROFILE") != "shell" || !slices.Contains(left(), "ANTHROPIC_PROFILE=shell") || slices.Contains(left(), "ANTHROPIC_PROFILE=account") {
+		t.Errorf("a profile that the account's session added reached default: %q", left())
+	}
+	if v := getenv("CLAUDE_CODE_USE_VERTEX"); v != "" {
+		t.Errorf("a choice that the shell no longer has came back as %q", v)
+	}
+	outside := []string{"SECONDHAND_HOME=" + root, "ANTHROPIC_PROFILE=own", "HAND_ACCOUNT_PREVIOUS_ANTHROPIC_PROFILE=stale"}
+	if getenv, left := inside(outside); getenv("ANTHROPIC_PROFILE") != "own" || !slices.Equal(left(), outside) {
+		t.Errorf("a saved profile replaced the one of a shell outside an account: %q", left())
 	}
 	for _, harness := range []string{"claude", "codex"} {
 		environ := AccountEnviron([]string{"SECONDHAND_HOME=" + root, "CLAUDE_CONFIG_DIR=" + listed}, harness, removed)
@@ -128,5 +150,12 @@ func TestAccountFolderVariableReadsAsUnset(t *testing.T) {
 				t.Errorf("%s of an account that is no longer listed still reads as set: %q", name, v)
 			}
 		}
+	}
+	envFold = true
+	t.Cleanup(func() { envFold = runtime.GOOS == "windows" })
+	mixed := AccountEnviron([]string{"SECONDHAND_HOME=" + root, "Anthropic_Profile=shell"}, "claude", listed)
+	getenv, left = inside(append(mixed, "Anthropic_Profile=account"))
+	if getenv("Anthropic_Profile") != "shell" || slices.Contains(left(), "Anthropic_Profile=account") {
+		t.Errorf("a choice in another case, which Windows reads as the same, was not restored: %q", left())
 	}
 }
