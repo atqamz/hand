@@ -9,6 +9,7 @@ import (
 
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 )
 
 func TestTwoFleetsSharingARepoKeepTheirWorkersApart(t *testing.T) {
@@ -37,11 +38,11 @@ func TestTwoFleetsSharingARepoKeepTheirWorkersApart(t *testing.T) {
 		h.vars["HOME"] = t.TempDir()
 		id := field(h.ok("init"), "id")
 		sock := luvus.SocketPath(func(k string) string { return h.vars[k] }, fleet.Session(id))
-		if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
-			t.Fatal(err)
-		}
 		if runtime.GOOS == "windows" {
+			sock = fakeuhp.ShortSocket(t)
 			h.vars["HAND_LUVUS_SOCKET"] = sock
+		} else if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+			t.Fatal(err)
 		}
 		rt := startRuntime(t, sock)
 		rt.env = []string{"SECONDHAND_HOME=" + root}
