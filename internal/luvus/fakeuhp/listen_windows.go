@@ -62,7 +62,7 @@ func listen(socket string) (func() (conn, error), func(), error) {
 			}
 			err = windows.GetOverlappedResult(h, &ov, &n, true)
 		}
-		if err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
+		if err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) && !errors.Is(err, windows.ERROR_NO_DATA) {
 			_ = windows.CloseHandle(h)
 			return nil, err
 		}
