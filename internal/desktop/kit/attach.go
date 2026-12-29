@@ -37,11 +37,14 @@ func kindPill(c *ui.Context, text string, fg, bg ui.Color) {
 
 func AttachChip(c *ui.Context, k Colors, ch Chip) (remove, retry, insert bool) {
 	edge, bg, nameFG, metaFG, metaLine, pillBG := k.Line, k.Panel, k.FG, k.Muted, float32(Body.Line), k.NeutralBG
+	if ch.Tone == ChipFail {
+		metaLine = Meta.Line
+	}
 	switch ch.Tone {
 	case ChipBusy:
 		nameFG = k.Muted
 	case ChipFail:
-		edge, bg, metaFG, metaLine, pillBG = k.Fail, k.FailBG, k.Fail, 16, k.BG
+		edge, bg, metaFG, pillBG = k.Fail, k.FailBG, k.Fail, k.BG
 	}
 	pill := k.Neutral
 	if ch.Tone == ChipFail {

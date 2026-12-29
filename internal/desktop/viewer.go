@@ -811,7 +811,7 @@ func (a *App) attemptLane(c *ui.Context, p palette, b attemptBar) {
 		Cursor(ui.CursorPointer).Label("attempt bar " + b.ref + ", " + stateWord(b.state))
 	lane.Children(func() {
 		ui.Row(c).Width(kit.AttemptLabel).Shrink(0).Gap(kit.Space6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, stateIcon(b.state)).TextColor(stateColor(b.state, p))
+			stateSign(c, kit.ColorsFor(p.dark), b.state)
 			ui.Text(c, shownText(b.ref)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.accent).SingleLine()
 			ui.Text(c, stateWord(b.state)).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine().
 				Ellipsis("…").MinWidth(0)
@@ -845,7 +845,7 @@ func (a *App) taskWaiting(c *ui.Context, p palette) {
 	}
 	ui.Column(c).Gap(0).Children(func() {
 		for _, d := range t.OpenDecisions {
-			a.waitingRow(c, p, "DECISION", "wait", d.Ref, d.Headline, d.Ref)
+			a.waitingRow(c, p, "DECISION", "decision", d.Ref, d.Headline, d.Ref)
 		}
 		for _, r := range t.Unread {
 			a.waitingRow(c, p, "REPORT", "neutral", r.Ref, r.Summary, "")
@@ -1033,7 +1033,7 @@ func (a *App) ackControl(c *ui.Context, p palette, r Report) {
 		label = "Marking read…"
 	}
 	el := ui.ButtonBase(c.Key("ack:"+r.Ref)).Height(kit.Control).Padding(0, kit.Space12).
-		Border(1, p.lineStrong).Radius(kit.RadiusMD).Cursor(ui.CursorPointer).
+		Border(1, p.lineStrong).Background(p.bg).Radius(kit.RadiusMD).Cursor(ui.CursorPointer).
 		Label("Mark read " + r.Ref).Disabled(a.ackDisabled(r.Ref))
 	el.Children(func() {
 		ui.Text(c, label).FontSize(kit.Body.Size)
@@ -1160,7 +1160,7 @@ func (a *App) subtaskRow(c *ui.Context, p palette, r TaskRow) {
 	el = el.ContextMenu(a.refMenu(c, r.Ref, ""))
 	el.Children(func() {
 		state := taskState(r)
-		ui.Icon(c, stateIcon(state)).TextColor(stateColor(state, p)).
+		stateSign(c, kit.ColorsFor(p.dark), state).
 			Label("state " + stateWord(state))
 		kit.Ref(c, shownText(r.Ref), p.accent)
 		ui.Text(c, shownText(r.Title)).FontSize(kit.Body.Size).Grow(1).MinWidth(0).SingleLine()
@@ -1176,7 +1176,7 @@ func (a *App) asideAttempt(c *ui.Context, p palette, at AttemptRow) {
 		Gap(kit.Space8).AlignItems(ui.Start).Cursor(ui.CursorPointer).Label("attempt " + at.Ref)
 	el = el.ContextMenu(a.refMenu(c, at.Ref, ""))
 	el.Children(func() {
-		ui.Icon(c, stateIcon(at.State)).TextColor(stateColor(at.State, p)).
+		stateSign(c, kit.ColorsFor(p.dark), at.State).
 			Label("state " + stateWord(at.State))
 		ui.Column(c).Grow(1).MinWidth(0).Gap(kit.Space2).Children(func() {
 			ui.Row(c).Gap(kit.Space6).AlignItems(ui.Center).Children(func() {

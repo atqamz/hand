@@ -85,7 +85,7 @@ func (a *App) supervisorStrip(c *ui.Context, k kit.Colors, p palette) {
 	if sup != nil {
 		name += " " + sup.Ref + " " + a.supWord()
 	}
-	ui.Column(c).Width(kit.SupStrip).FillHeight().Shrink(0).Background(k.Panel).
+	ui.Column(c).Width(kit.SupStrip).FillHeight().Shrink(0).Background(k.Chat).
 		BorderWidth(0, 0, 0, 1).BorderColor(k.Line).AlignItems(ui.Center).
 		Padding(kit.Space8, 0).Gap(kit.Space10).Label(name).Children(func() {
 		a.supervisorToggle(c, k, "Expand the supervisor")
@@ -93,7 +93,7 @@ func (a *App) supervisorStrip(c *ui.Context, k kit.Colors, p palette) {
 			return
 		}
 		word := a.supWord()
-		ui.Icon(c, stateIcon(word)).TextColor(stateColor(word, p))
+		stateSign(c, k, word)
 		ui.Text(c, sup.Ref).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().SingleLine().TextColor(k.FG)
 	})
 }
@@ -108,7 +108,8 @@ func (a *App) supervisorToggle(c *ui.Context, k kit.Colors, label string) {
 }
 
 func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
-	pane := ui.Column(c.Key("chat")).Fill().MinHeight(0).Background(k.Panel)
+	k.Muted, p.neutral = k.ChatMuted, k.ChatMuted
+	pane := ui.Column(c.Key("chat")).Fill().MinHeight(0).Background(k.Chat)
 	if dropped := pane.DroppedFiles(); len(dropped) > 0 {
 		a.Attach(dropped...)
 	}
@@ -146,7 +147,7 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 				log.Children(func() { a.timelineEntries(c, k, p, log, column) })
 			})
 			ui.Box(c).Absolute().Top(0).Left(m).Right(m).Height(kit.Space16).
-				Gradient(p.panel, p.panel.Alpha(0), 180).IgnoreInput(true)
+				Gradient(k.Chat, k.Chat.Alpha(0), 180).IgnoreInput(true)
 		})
 		a.composer(c, k, p, width)
 		if keyAnswerPaste.pressedIn(pane) {
@@ -237,7 +238,7 @@ func (a *App) headWord(c *ui.Context, p palette) {
 		return
 	}
 	ui.Row(c).Gap(kit.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Icon(c, stateIcon(word)).TextColor(stateColor(word, p))
+		stateSign(c, kit.ColorsFor(p.dark), word)
 		ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(stateColor(word, p)).SingleLine()
 	})
 }
@@ -389,7 +390,7 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 	switch {
 	case sup.Status == "running":
 		if a.Status.AgentState == "working" && !sup.Blocked &&
-			button("interrupt", "Interrupt", "Interrupting…", kit.Icon("interrupt"), danger) {
+			button("interrupt", "Interrupt", "Interrupting…", kit.Icon("stop"), danger) {
 			a.Supervise("interrupt")
 		}
 		if sup.Blocked && button("force", "Force", "Forcing…", nil, plain) {

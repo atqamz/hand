@@ -333,15 +333,15 @@ func TestTheSendKeyHintFollowsTheHardwareAndThePane(t *testing.T) {
 	}
 	tt, app := wide(false)
 	mustText(t, tt, "Ctrl Enter")
-	mustNotText(t, tt, "⌘ Enter")
+	mustNotText(t, tt, "Command Enter")
 
 	tt, app = wide(true)
-	mustText(t, tt, "⌘ Enter")
+	mustText(t, tt, "Command Enter")
 	mustNotText(t, tt, "Ctrl Enter")
 
 	narrow := sized(t, newApp(t, goldenFixture(t)), 1100, 760, false)
 	mustNotText(t, narrow, "Ctrl Enter")
-	mustNotText(t, narrow, "⌘ Enter")
+	mustNotText(t, narrow, "Command Enter")
 	if chat := 1100 - chatLeft(t, narrow); chat >= 520 {
 		t.Fatalf("the pane is %.0f wide, want under 520 for the hidden key", chat)
 	}

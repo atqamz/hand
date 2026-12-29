@@ -194,8 +194,10 @@ func (a *App) taskTable(c *ui.Context, p palette, st *ui.ListState, lines []task
 		}
 		a.refMenu(c, lines[row].row.Ref, "")(m)
 	}
+	band := *c.Theme()
+	band.Surface = p.panel
 	var tbl ui.Element
-	box := ui.Column(c).Children(func() {
+	box := ui.Themed(c, &band).Background(ui.Transparent).Children(func() {
 		tbl = ui.Table(c, st, heads, len(lines), func(i, col int) {
 			l := lines[i]
 			if l.head {
@@ -226,7 +228,7 @@ func (a *App) taskCell(c *ui.Context, p palette, l taskLine, kind string) {
 	switch kind {
 	case "state":
 		state := taskState(r)
-		ui.Icon(c, stateIcon(state)).TextColor(stateColor(state, p)).Label("state " + stateWord(state)).ContextMenu(menu)
+		stateSign(c, kit.ColorsFor(p.dark), state).Label("state " + stateWord(state)).ContextMenu(menu)
 	case "ref":
 		kit.Ref(c, r.Ref, p.accent).ContextMenu(menu)
 	case "title":
@@ -253,7 +255,7 @@ func (a *App) taskCell(c *ui.Context, p palette, l taskLine, kind string) {
 		}
 	case "decisions":
 		if n := l.decisions; n > 0 {
-			ui.Badge(c, fmt.Sprintf("%d %s", n, decisionWord(n))).Background(p.waitBG).TextColor(p.wait).
+			ui.Badge(c, fmt.Sprintf("%d %s", n, decisionWord(n))).Background(p.decisionBG).TextColor(p.decision).
 				Label(fmt.Sprintf("%d open %s", n, decisionWord(n))).Shrink(0).ContextMenu(menu)
 		}
 	case "finished":
@@ -291,9 +293,9 @@ func (a *App) taskTitle(c *ui.Context, p palette, l taskLine) {
 }
 
 func (a *App) taskLink(c *ui.Context, p palette, key, ref, text string) {
-	el := ui.ButtonBase(c.Key(key)).Cursor(ui.CursorPointer).Shrink(0).Label(text)
+	el := ui.ButtonBase(c.Key(key)).Cursor(ui.CursorPointer).Shrink(0).MinWidth(kit.Space12).Label(text)
 	el.Children(func() {
-		ui.Text(c, text).FontSize(kit.Meta.Size).TextColor(p.accent).FixedLineHeight(18).SingleLine()
+		ui.Text(c, text).FontSize(kit.Meta.Size).TextColor(p.accent).FixedLineHeight(kit.Meta.Line).SingleLine()
 	})
 	if el.Clicked() {
 		a.OpenRef(ref)

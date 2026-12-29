@@ -11,11 +11,11 @@ func TestATaskStateTakesTheBoardsToneAndIcon(t *testing.T) {
 	cases := []struct {
 		state, icon string
 	}{
-		{"waiting", "waiting"},
-		{"failing", "failure"},
-		{"running", "running"},
+		{"waiting", "decision"},
+		{"failing", "failed"},
+		{"running", "working"},
 		{"idle", "idle"},
-		{"passing", "passing"},
+		{"passing", "done"},
 		{"", "idle"},
 		{"unknown", "idle"},
 	}
@@ -25,11 +25,11 @@ func TestATaskStateTakesTheBoardsToneAndIcon(t *testing.T) {
 			icon  string
 			color ui.Color
 		}{
-			"waiting": {"waiting", p.wait},
-			"failing": {"failure", p.fail},
-			"running": {"running", p.pass},
+			"waiting": {"decision", p.decision},
+			"failing": {"failed", p.fail},
+			"running": {"working", p.accent},
 			"idle":    {"idle", p.neutral},
-			"passing": {"passing", p.pass},
+			"passing": {"done", p.pass},
 			"":        {"idle", p.neutral},
 			"unknown": {"idle", p.neutral},
 		}
@@ -73,11 +73,11 @@ func TestATaskRowIsDrawnFromItsStatus(t *testing.T) {
 		{"abandoned", "failing", "abandoned", "close"},
 		{"inbox", "idle", "inbox", "idle"},
 		{"inbox", "waiting", "inbox", "idle"},
-		{"done", "idle", "done", "passing"},
-		{"done", "failing", "done", "passing"},
-		{"active", "waiting", "waiting", "waiting"},
-		{"active", "running", "running", "running"},
-		{"active", "failing", "failing", "failure"},
+		{"done", "idle", "done", "done"},
+		{"done", "failing", "done", "done"},
+		{"active", "waiting", "waiting", "decision"},
+		{"active", "running", "running", "working"},
+		{"active", "failing", "failing", "failed"},
 		{"active", "", "", "idle"},
 	}
 	for _, tc := range cases {

@@ -54,10 +54,10 @@ func nav(t *testing.T, n NavItem) *ui.Tester {
 }
 
 func TestNavBadgeShowsOnlyWithACount(t *testing.T) {
-	if tt := nav(t, NavItem{Key: "a", Label: "Board", Icon: "board", Count: 8}); !tt.HasText("8") {
+	if tt := nav(t, NavItem{Key: "a", Label: "Board", Icon: "list", Count: 8}); !tt.HasText("8") {
 		t.Errorf("no count in %q", tt.Texts())
 	}
-	if tt := nav(t, NavItem{Key: "a", Label: "Board", Icon: "board"}); tt.HasText("0") {
+	if tt := nav(t, NavItem{Key: "a", Label: "Board", Icon: "list"}); tt.HasText("0") {
 		t.Errorf("count shown in %q", tt.Texts())
 	}
 }
@@ -148,7 +148,7 @@ func inertRail(clicked *[]string) *ui.Tester {
 	return ui.NewTester(func(c *ui.Context) {
 		Rail(c, k, func() {
 			for _, n := range []NavItem{
-				{Key: "board", Label: "Board", Icon: "board"},
+				{Key: "board", Label: "Board", Icon: "list"},
 				{Key: "phone", Label: "Companion", Icon: "phone", Inert: true},
 				{Key: "tasks", Label: "Tasks", Icon: "tasks"},
 			} {
@@ -234,7 +234,7 @@ func TestAClosedRailDrawsTheLinkShapeAtTheLowerRightOfTheFleetMark(t *testing.T)
 		mk := func(link string) *ui.Tester {
 			tt := ui.NewTester(func(c *ui.Context) {
 				Rail(c, k, func() {
-					Nav(c, k, NavItem{Key: "f", Label: "lab", Fleet: "f00000000e0aa", Link: link, LinkIcon: "failure", LinkFG: probe})
+					Nav(c, k, NavItem{Key: "f", Label: "lab", Fleet: "f00000000e0aa", Link: link, LinkIcon: "failed", LinkFG: probe})
 				})
 			}, 400, 300)
 			tt.SetDark(dark)
@@ -342,7 +342,11 @@ func TestANavFleetDrawsItsMonogram(t *testing.T) {
 }
 
 func TestTheGearHasEightTeeth(t *testing.T) {
-	if n := strings.Count(sources["gear"], "L"); n != 31 {
+	gear, err := iconFiles.ReadFile("icons/gear-16.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(gear), "L"); n != 31 {
 		t.Errorf("the gear outline has %d line segments, want 31 for 8 teeth", n)
 	}
 }
@@ -466,7 +470,7 @@ func TestTheRailEdgeIsToldFromTheSteel(t *testing.T) {
 func TestAnOpenNavItemShowsItsKeyBesideABadgeAndADot(t *testing.T) {
 	k := ColorsFor(false)
 	for name, n := range map[string]NavItem{
-		"count": {Key: "a", Label: "Board", Icon: "board", Keys: "Ctrl 1", Count: 3, CountBG: k.Panel, CountFG: k.FG},
+		"count": {Key: "a", Label: "Board", Icon: "list", Keys: "Ctrl 1", Count: 3, CountBG: k.Panel, CountFG: k.FG},
 		"dot":   {Key: "a", Label: "Conversation", Icon: "chat", Keys: "Ctrl 5", Dot: true},
 		"plain": {Key: "a", Label: "Tasks", Icon: "tasks", Keys: "Ctrl 2"},
 	} {

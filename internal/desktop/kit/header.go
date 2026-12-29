@@ -51,6 +51,9 @@ func sectionTab(c *ui.Context, k Colors, t Tab, pick func(string)) {
 	}
 	el := ui.ButtonBase(c.Key(t.Key)).Height(TabHeight).Padding(0, Space12).Gap(Space6).
 		AlignItems(ui.Center).Background(ui.Transparent).Cursor(ui.CursorPointer).Label(name)
+	if t.Keys != "" {
+		el.Description(KeysName(t.Keys))
+	}
 	el.Children(func() {
 		ui.Text(c, t.Label).FontSize(Body.Size).Bold().TextColor(fg).SingleLine()
 		if t.Count > 0 {
@@ -77,11 +80,11 @@ func sectionTab(c *ui.Context, k Colors, t Tab, pick func(string)) {
 func CommandField(c *ui.Context, k Colors, hint, keys string) bool {
 	el := ui.ButtonBase(c.Key("cmd:field")).Width(CommandWidth).Height(Control).Padding(0, Space8).Gap(Space8).
 		AlignItems(ui.Center).Radius(RadiusMD).Border(1, k.LineStrong).Background(k.BG).
-		Cursor(ui.CursorPointer).Label("Go to a ref, a title or a document · " + keys)
+		Cursor(ui.CursorPointer).Label("Go to a ref, a title or a document · " + KeysName(keys))
 	el.Children(func() {
-		ui.Icon(c, Icon("search")).Size(14, 14).TextColor(k.Muted)
+		ui.Icon(c, Icon("search")).Size(16, 16).TextColor(k.Muted)
 		ui.Text(c, hint).FontSize(Body.Size).TextColor(k.Muted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		Keycap(c, k, keys)
+		Keys(c, k, keys)
 	})
 	return el.Clicked()
 }

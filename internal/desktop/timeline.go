@@ -278,7 +278,7 @@ func (a *App) handLine(c *ui.Context, p palette, g gutter, text, at string, date
 }
 
 func (a *App) handText(c *ui.Context, p palette, text string) {
-	a.plain(c, text).FontSize(kit.Meta.Size).LineHeight(1.5).TextColor(p.neutral).MaxLines(1).MinWidth(0)
+	a.plain(c, text).FontSize(kit.Meta.Size).FixedLineHeight(kit.Meta.Line).TextColor(p.neutral).MaxLines(1).MinWidth(0)
 }
 
 func (a *App) wakes(c *ui.Context, p palette, g gutter, e Entry, dated bool) {
@@ -360,9 +360,7 @@ func (a *App) logEntry(c *ui.Context, k kit.Colors, p palette, g gutter, r row, 
 					}
 				}
 			default:
-				a.md.Theme = &markdown.Theme{FontSize: kit.Message.Size, LineHeight: kit.Message.Line / kit.Message.Size}
-				a.markdown(c, e.Text)
-				a.md.Theme = nil
+				a.markdownAt(c, e.Text, &markdown.Theme{CodeBlockBackground: k.BG})
 			}
 			a.shotRow(c, k, e, placed)
 		})
@@ -388,8 +386,8 @@ func (a *App) working(c *ui.Context, p palette) {
 	}
 	ui.Row(c).FillWidth().Gap(kit.Space8).Padding(kit.Space10, 0).AlignItems(ui.Start).Children(func() {
 		ui.Box(c).Size(8, 8).Margin(5, 0, 0).Radius(kit.RadiusPill).Background(p.accent)
-		ui.Text(c, w.Ref).FontSize(kit.Meta.Size).LineHeight(1.5).Bold().SingleLine().Shrink(0)
-		ui.Text(c, "· "+workingText(w, a.now())).FontSize(kit.Meta.Size).LineHeight(1.5).TextColor(p.neutral).MinWidth(0)
+		ui.Text(c, w.Ref).FontSize(kit.Meta.Size).FixedLineHeight(kit.Meta.Line).Bold().SingleLine().Shrink(0)
+		ui.Text(c, "· "+workingText(w, a.now())).FontSize(kit.Meta.Size).FixedLineHeight(kit.Meta.Line).TextColor(p.neutral).MinWidth(0)
 		if a.liveNow() {
 			ui.Spacer(c)
 			ui.Badge(c, "live").Background(p.passBG).TextColor(p.pass)
@@ -419,7 +417,7 @@ func (a *App) latest(c *ui.Context, k kit.Colors) {
 			label = fmt.Sprintf("Scroll to latest, %d new messages", n)
 		}
 		b := ui.ButtonBase(c.Key("timeline:latest")).Size(kit.Control, kit.Control).
-			Radius(kit.RadiusPill).Border(1, k.LineStrong).Background(k.Panel).Justify(ui.Center).AlignItems(ui.Center).
+			Radius(kit.RadiusPill).Border(1, k.LineStrong).Background(k.BG).Justify(ui.Center).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer).KeepFocus().Label(label).
 			Transition(ui.ElementTransition{
 				Duration: 150 * time.Millisecond, Position: true,

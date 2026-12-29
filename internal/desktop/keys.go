@@ -292,17 +292,14 @@ const keysWidth = 520
 
 func (a *App) shortcutRow(c *ui.Context, k kit.Colors, s shortcut) {
 	s = s.listed(a.Linux)
-	ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Label(s.Does + ": " + s.label(a.Apple)).Children(func() {
+	ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Label(s.Does + ": " + kit.KeysName(s.label(a.Apple))).Children(func() {
 		ui.Row(c).Gap(kit.Space6).AlignItems(ui.Center).Width(keyColumn).Shrink(0).Children(func() {
 			for i, caps := range s.caps(a.Apple) {
 				if i > 0 {
 					ui.Text(c, "or").FontSize(kit.Meta.Size).TextColor(k.Muted)
 				}
 				for _, part := range caps {
-					ui.Box(c).Padding(kit.Space2, kit.Space6).Radius(kit.RadiusSM).Border(1, k.LineStrong).
-						Background(k.Panel).Children(func() {
-						ui.Text(c, part).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
-					})
+					kit.Keycap(c, k, part)
 				}
 			}
 		})

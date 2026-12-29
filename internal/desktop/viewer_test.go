@@ -534,7 +534,7 @@ func TestTheWaitingRowsCarryTheirCodes(t *testing.T) {
 		"REPORT", "r1", "Cookie fixed")
 	img := tt.Image()
 	for word, want := range map[string]ui.Color{
-		"DECISION": kit.ColorsFor(false).WaitBG,
+		"DECISION": kit.ColorsFor(false).DecisionBG,
 		"REPORT":   kit.ColorsFor(false).NeutralBG,
 	} {
 		r, ok := tt.Find(word)
@@ -872,8 +872,8 @@ func TestTheSupervisorCollapsesToAStripAndExpandsAgain(t *testing.T) {
 	if toggle.W > float32(kit.SupStrip) || toggle.X+toggle.W < 1090 {
 		t.Fatalf("the toggle is %v, want it inside the 40px strip at the right edge", toggle)
 	}
-	if got := tt.Image().RGBAAt(1080, 400); !rgbIs(got, kit.ColorsFor(false).Panel) {
-		t.Fatalf("the strip paints %v, want the panel", got)
+	if got := tt.Image().RGBAAt(1080, 400); !rgbIs(got, kit.ColorsFor(false).Chat) {
+		t.Fatalf("the strip paints %v, want the chat ground", got)
 	}
 	click(t, tt, "Expand the supervisor")
 	mustText(t, tt, "Message the supervisor", "Collapse the supervisor")
@@ -1390,11 +1390,11 @@ func TestARunningBarIsOpenAndAClosedBarIsFilled(t *testing.T) {
 		if !ok {
 			t.Fatal("no bar for a1")
 		}
-		if got := img.RGBAAt(int(live.X+live.W/2), int(live.Y+live.H/2)); !rgbIs(got, k.PassBG) {
-			t.Errorf("dark=%v: the running bar's middle paints %v, want the open fill %v", dark, got, k.PassBG)
+		if got := img.RGBAAt(int(live.X+live.W/2), int(live.Y+live.H/2)); !rgbIs(got, k.AccentBG) {
+			t.Errorf("dark=%v: the running bar's middle paints %v, want the open fill %v", dark, got, k.AccentBG)
 		}
-		if got := img.RGBAAt(int(live.X), int(live.Y+live.H/2)); !rgbIs(got, k.Pass) {
-			t.Errorf("dark=%v: the running bar's left edge paints %v, want the pass outline %v", dark, got, k.Pass)
+		if got := img.RGBAAt(int(live.X), int(live.Y+live.H/2)); !rgbIs(got, k.Accent) {
+			t.Errorf("dark=%v: the running bar's left edge paints %v, want the working outline %v", dark, got, k.Accent)
 		}
 	}
 }

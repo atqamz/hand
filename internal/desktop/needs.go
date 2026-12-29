@@ -298,6 +298,9 @@ func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
 }
 
 func ticketTone(tone string) kit.TicketTone {
+	if tone == "decision" {
+		return kit.TicketAsk
+	}
 	switch toneOf(tone) {
 	case "fail":
 		return kit.TicketFail
@@ -352,7 +355,7 @@ func (a *App) ticketSpec(c *ui.Context, n Need, focus bool) kit.TicketSpec {
 		Age:   needAge(n.CreatedAt, a.now()),
 		Title: needLabel(n),
 		Slug:  a.ticketSlug(n),
-		Tone:  ticketTone(n.Tone),
+		Tone:  ticketTone(needTone(n)),
 		Focus: focus,
 		Inert: !needHasBody(n) || wasSent,
 		Label: needWord(n.Kind) + " " + n.Ref + ": " + needLabel(n),
@@ -552,9 +555,7 @@ func (a *App) railHints(c *ui.Context, k kit.Colors, items []Need, open string) 
 	}
 	for _, h := range hints {
 		ui.Row(c).Gap(kit.Space4).AlignItems(ui.Center).Shrink(0).Label(h.name + ": " + h.does).Children(func() {
-			ui.Box(c).Padding(kit.Space2, kit.Space6).Radius(kit.RadiusSM).Border(1, k.LineStrong).Background(k.Ticket).Children(func() {
-				ui.Text(c, h.keys).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
-			})
+			kit.Keys(c, k, h.keys)
 			ui.Text(c, h.does).FontSize(kit.Meta.Size).TextColor(k.Muted).SingleLine()
 		})
 	}
@@ -571,7 +572,7 @@ func (a *App) railCounts(c *ui.Context, k kit.Colors, p palette, items []Need) {
 		word := a.needWord(n)
 		i := slices.IndexFunc(counts, func(x count) bool { return x.word == word })
 		if i < 0 {
-			counts = append(counts, count{word: word, tone: n.Tone})
+			counts = append(counts, count{word: word, tone: needState(n)})
 			i = len(counts) - 1
 		}
 		counts[i].n++
@@ -582,7 +583,7 @@ func (a *App) railCounts(c *ui.Context, k kit.Colors, p palette, items []Need) {
 			word += "s"
 		}
 		ui.Row(c).Gap(kit.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Icon(c, stateIcon(x.tone)).TextColor(stateColor(x.tone, p))
+			stateSign(c, k, x.tone)
 			ui.Textf(c, "%d %s", x.n, word).FontSize(kit.Meta.Size).TextColor(k.FG).SingleLine()
 		})
 	}
@@ -731,8 +732,8 @@ func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
 				label += " " + text
 			}
 			if kit.StripButton(c, k, kit.StripChip{
-				Key: needKey(n), Ref: n.Ref, Text: text, Age: needAge(n.CreatedAt, a.now()), Tone: ticketTone(n.Tone),
-				Icon: stateIcon(n.Tone), Label: label, Menu: a.needMenu(c, n),
+				Key: needKey(n), Ref: n.Ref, Text: text, Age: needAge(n.CreatedAt, a.now()), Tone: ticketTone(needTone(n)),
+				Icon: kit.Sign(stateIconName(needState(n)), 16), Label: label, Menu: a.needMenu(c, n),
 			}) && a.stood() {
 				a.showNeed(n, items)
 			}
@@ -802,7 +803,7 @@ func (a *App) triageHead(c *ui.Context, k kit.Colors, items []Need, at int) {
 
 func (a *App) triageButton(c *ui.Context, k kit.Colors, key, label, hint string, off bool, h *ui.Handle) bool {
 	b := ui.ButtonBase(c.Key(key)).Height(kit.Control-kit.Space8).Padding(0, kit.Space8).Gap(kit.Space6).
-		AlignItems(ui.Center).Radius(kit.RadiusMD).Border(1, k.LineStrong).Background(k.Ticket).
+		AlignItems(ui.Center).Radius(kit.RadiusMD).Border(1, k.LineStrong).Background(k.BG).
 		Disabled(off).Cursor(ui.CursorPointer).Label(label)
 	if off {
 		b.Opacity(.55)
@@ -810,10 +811,13 @@ func (a *App) triageButton(c *ui.Context, k kit.Colors, key, label, hint string,
 	if h != nil {
 		b.Bind(h)
 	}
+	if hint != "" {
+		b.Description(kit.KeysName(hint))
+	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(kit.Meta.Size).TextColor(k.FG).SingleLine()
 		if hint != "" {
-			ui.Text(c, hint).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(k.Muted).SingleLine()
+			kit.Keys(c, k, hint)
 		}
 	})
 	return b.Clicked()
@@ -959,7 +963,7 @@ func (a *App) allClear(c *ui.Context, k kit.Colors) {
 		rest += " · " + n.Summary
 	}
 	ui.Row(c).Gap(kit.Space6).AlignItems(ui.Center).Wrap().Children(func() {
-		ui.Icon(c, kit.Icon("passing")).TextColor(k.Pass)
+		ui.Icon(c, kit.Sign(kit.SignDone, 16)).TextColor(k.SignDone)
 		ui.Text(c, "All clear").FontSize(kit.Body.Size).Bold()
 		if rest = strings.TrimSpace(rest); rest != "" {
 			ui.Text(c, rest).FontSize(kit.Body.Size).TextColor(k.Muted)
@@ -971,7 +975,7 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 	sent, wasSent := a.sentNeed(need)
 	inert := !needHasBody(need) || wasSent
 	open = open && !inert
-	bg, ink := toneColors(need.Tone, p)
+	bg, ink := toneColors(needTone(need), p)
 	task := ""
 	if need.Task != "" && need.Task != need.Ref {
 		task = need.Task
@@ -999,7 +1003,7 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 			head.MinHeight(kit.Tap).Padding(0, kit.Space16).AlignItems(ui.Center)
 		}
 		head.Children(func() {
-			icon := ui.Icon(c, stateIcon(need.Tone)).TextColor(ink)
+			icon := stateSign(c, k, needState(need))
 			if open {
 				icon.Margin(3, 0, 0)
 			}
@@ -1056,8 +1060,8 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 
 func (a *App) needSlug(c *ui.Context, k kit.Colors, p palette, need Need, bg, ink ui.Color) {
 	slug := k.Muted
-	switch need.Tone {
-	case "fail", "wait":
+	switch needTone(need) {
+	case "fail", "wait", "decision":
 		slug = ink.Mix(k.FG, 0.45)
 	}
 	meta := func(line string) {
