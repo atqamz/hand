@@ -76,9 +76,13 @@ private class Held : ComposerDrafts {
     this.text = text
   }
 
-  override fun readUnsure(fleet: String): UnsureSend? = null
+  var unsure: UnsureSend? = null
 
-  override fun writeUnsure(fleet: String, sent: UnsureSend?) {}
+  override fun readUnsure(fleet: String) = unsure
+
+  override fun writeUnsure(fleet: String, sent: UnsureSend?) {
+    unsure = sent
+  }
 
   override fun readFiles(fleet: String, now: Long) = files
 
@@ -95,6 +99,18 @@ private fun pick(name: String, size: Long = 7, bytes: Int = 7): Pick = {
 }
 
 class ChatAttachTest {
+  @Test
+  fun aFileAttachedAfterAskingOverAnUnsureDraftIsNotClearedAsSent() = runBlocking {
+    val drafts = Held().apply {
+      text = "ok"
+      unsure = UnsureSend("ok", 0)
+    }
+    val model = chat(Posts(), Uploaded(), drafts)
+    model.append(aboutLine("r90"))
+    model.attachNow(listOf(pick("a.png")))
+    assertNull(drafts.unsure)
+  }
+
   @Test
   fun aPickedFileIsUploadedWithTheSessionsTokenAndItsTokenLandsAtTheCursor() = runBlocking {
     val uploads = Uploaded()

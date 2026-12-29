@@ -4,6 +4,8 @@ The release job takes the section of the tag's version as the release notes; a t
 
 ## 0.2.0
 
+- A task, report, decision and attempt page has **Ask about this**: it puts `About <ref>: ` into the Chat draft and opens Chat.
+- Fixed: **Ask the supervisor** on a kept worktree no longer replaces the saved Chat draft when Chat was not yet opened.
 - Fixed: Markdown code blocks fenced with `~~~` show as code in decisions, reports, supervisor replies and documents, as backtick fences do.
 - Fixed: the document viewer's toolbar wraps its buttons so **Copy contents** never runs off the edge, also at large text.
 - Every file has a three-dot menu with **Open with another app**, **Save to phone**, **Share** and **Copy the path on the host**, including video, PDF, pictures and files with no viewer; larger files are copied in blocks.

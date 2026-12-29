@@ -1,6 +1,7 @@
 package io.github.atqamz.handcompanion
 
 import android.content.SharedPreferences
+import androidx.compose.ui.text.TextRange
 import java.util.TimeZone
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -1242,6 +1243,91 @@ class ChatModelTest {
     typed.restoreDraft()
     assertEquals("mine", typed.state.value.draft)
     assertEquals("", typed.state.value.draftNote)
+  }
+
+  @Test
+  fun askingFromAPageBeforeChatOpenedKeepsTheStoredDraft() = runBlocking {
+    val drafts = ComposingDrafts(mapOf(FLEET to ("half a thought" to 1_760_000_000_000)))
+    val chat = model(ChatBoard(), drafts = drafts)
+    chat.append(aboutLine("r90"))
+    assertEquals("half a thought\nAbout r90: ", chat.state.value.draft)
+    assertEquals(TextRange(chat.state.value.draft.length), chat.state.value.selection)
+    val empty = model(ChatBoard())
+    empty.append(aboutLine("t40"))
+    assertEquals("About t40: ", empty.state.value.draft)
+  }
+
+  @Test
+  fun askingWhileAMessageIsSendingLeavesOnlyTheNewLine() = runBlocking {
+    val gate = CompletableDeferred<Unit>()
+    val board =
+      ChatBoard(
+        messageAnswer = {
+          kotlinx.coroutines.runBlocking { gate.await() }
+          Raw(200, golden("message-sent"))
+        }
+      )
+    val drafts = ComposingDrafts()
+    val chat = model(board, drafts = drafts)
+    chat.load()
+    chat.edit("restart the worker")
+    val sending = launch(Dispatchers.Default) { chat.sendNow() }
+    try {
+      eventually("the message is in flight") { chat.state.value.sending }
+      chat.append(aboutLine("r90"))
+    } finally {
+      gate.complete(Unit)
+    }
+    sending.join()
+    assertEquals("About r90: ", chat.state.value.draft)
+    assertEquals("About r90: ", drafts.text())
+    chat.sendNow()
+    assertEquals("""{"text":"About r90: "}""", board.posts.last())
+  }
+
+  @Test
+  fun askingOverAnUnsureDraftStillChecksTheTimelineBeforeItSends() = runBlocking {
+    val drafts = ComposingDrafts(mapOf(FLEET to ("ok" to 1_760_000_000_000)))
+    drafts.writeUnsure(FLEET, UnsureSend("ok", 0))
+    val board =
+      ChatBoard(
+        timelineAnswer = {
+          Raw(200, timeline(0, entry("i1", "operator", "2026-11-01T04:40:00Z", "ok", input = 1)))
+        }
+      )
+    val asking = model(board, drafts = drafts)
+    asking.append(aboutLine("r90"))
+    assertEquals(UNSURE_SENT, asking.state.value.sendError)
+    asking.edit("ok\nAbout r90: why")
+    asking.flushDraft()
+    val fresh = model(board, drafts = drafts)
+    fresh.restoreDraft()
+    assertEquals(UNSURE_SENT, fresh.state.value.sendError)
+    fresh.sendNow()
+    assertEquals(emptyList<String?>(), board.posts.toList())
+    assertEquals("About r90: why", fresh.state.value.draft)
+    assertEquals("About r90: why", drafts.text())
+    assertTrue(fresh.state.value.sendNote.startsWith("Already sent"))
+    assertEquals(null, drafts.readUnsure(FLEET))
+  }
+
+  @Test
+  fun askingOverAnUnsureSendOfFilesAloneDoesNotSendThemAgain() = runBlocking {
+    val drafts = ComposingDrafts()
+    drafts.writeFiles(FLEET, listOf(Attached("a.png")), 1_760_000_000_000)
+    drafts.writeUnsure(FLEET, UnsureSend("", 0))
+    val board =
+      ChatBoard(
+        timelineAnswer = {
+          Raw(200, timeline(0, entry("i1", "operator", "2026-11-01T04:40:00Z", "", input = 1)))
+        }
+      )
+    val chat = model(board, drafts = drafts)
+    chat.append(aboutLine("r90"))
+    chat.sendNow()
+    assertEquals(emptyList<String?>(), board.posts.toList())
+    assertEquals("About r90: ", chat.state.value.draft)
+    assertEquals(emptyList<Attached>(), chat.state.value.attached)
   }
 
   @Test

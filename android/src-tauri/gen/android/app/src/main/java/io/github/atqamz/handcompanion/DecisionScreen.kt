@@ -25,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -238,19 +237,12 @@ fun DecisionScreen(
   fleet: String = "",
   onTarget: (ThreadTarget) -> Unit = {},
   pictures: PictureAttach? = null,
+  onAsk: () -> Unit = {},
   bar: @Composable () -> Unit = {}
 ) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-    Row(
-      Modifier.fillMaxWidth().height(56.dp).padding(end = 16.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      IconButton(onBack) { Icon(HandIcons.Back, "Back", Modifier.size(20.dp)) }
-      Text(ref, color = hand.muted, style = type.titleMedium)
-    }
-    HorizontalDivider(color = hand.line)
+    PageHead(ref, onBack, onAsk.takeIf { !state.unpaired && state.detail != null })
     Column(
       Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)

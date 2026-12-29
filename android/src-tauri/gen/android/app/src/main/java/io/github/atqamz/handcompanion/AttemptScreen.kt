@@ -16,14 +16,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -289,19 +287,12 @@ fun AttemptScreen(
   onRetry: () -> Unit,
   onMarkRead: (String) -> Unit,
   onTarget: (ThreadTarget) -> Unit,
-  kept: KeptActions = KeptActions()
+  kept: KeptActions = KeptActions(),
+  onAsk: () -> Unit = {}
 ) {
   val hand = LocalHand.current
   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-    Row(
-      Modifier.fillMaxWidth().height(56.dp).padding(end = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      IconButton(onBack) { Icon(HandIcons.Back, "Back", Modifier.size(20.dp)) }
-      Text(ref, color = hand.muted, style = type.titleMedium)
-    }
-    HorizontalDivider(color = hand.line)
+    PageHead(ref, onBack, onAsk.takeIf { !state.unpaired && attemptBody(state) == AttemptBody.Content })
     Box(Modifier.weight(1f)) {
       when {
         state.unpaired ->
