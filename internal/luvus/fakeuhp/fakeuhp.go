@@ -33,14 +33,11 @@ type Server struct {
 	subs       []conn
 	handlers   map[string]func(json.RawMessage) (any, error)
 	calls      map[string][]json.RawMessage
+	stop       func()
 }
 
 func Start(t testing.TB, socket string) *Server {
 	t.Helper()
-	accept, stop, err := listen(socket)
-	if err != nil {
-		t.Fatal(err)
-	}
 	s := &Server{Socket: socket, generation: "gen-1", handlers: map[string]func(json.RawMessage) (any, error){}, calls: map[string][]json.RawMessage{}}
 	s.Handle("uhp.capabilities", func(json.RawMessage) (any, error) {
 		return map[string]any{
@@ -55,9 +52,31 @@ func Start(t testing.TB, socket string) *Server {
 		defer s.mu.Unlock()
 		return map[string]any{"type": "subscription_started", "sequence": s.seq, "replayed": 0}, nil
 	})
-	go s.serve(accept)
-	t.Cleanup(func() { stop(); s.DropSubscribers() })
+	s.Listen(t)
+	t.Cleanup(s.Close)
 	return s
+}
+
+func (s *Server) Listen(t testing.TB) {
+	t.Helper()
+	accept, stop, err := listen(s.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		s.serve(accept)
+	}()
+	s.stop = sync.OnceFunc(func() {
+		stop()
+		<-served
+	})
+}
+
+func (s *Server) Close() {
+	s.stop()
+	s.DropSubscribers()
 }
 
 func (s *Server) Handle(method string, fn func(json.RawMessage) (any, error)) {

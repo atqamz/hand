@@ -181,9 +181,7 @@ func TestAFleetsLuvusServerIsNeverLeftWithoutAWord(t *testing.T) {
 				if f.x.snapshot() != before {
 					t.Fatal("a refused uninstall changed files")
 				}
-				if err := os.Remove(f.fleetSock); err != nil {
-					t.Fatal(err)
-				}
+				f.fleetSrv.Close()
 				if rep, err := f.x.run(false); err != nil || len(rep.Blocked) != 0 {
 					t.Fatalf("with the server stopped: %v, blocked %v", err, rep.Blocked)
 				}

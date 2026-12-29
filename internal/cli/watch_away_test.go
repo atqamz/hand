@@ -3,7 +3,6 @@ package cli_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -384,20 +383,17 @@ func TestARunningWatcherOutlivesAFaultyAccountsFile(t *testing.T) {
 	})
 	t.Cleanup(func() { stop() })
 	eventuallyWithin(t, 30*time.Second, func() bool { return fx.rt.srv.Subscribers() == 1 })
-	socket := fx.h.vars["HAND_LUVUS_SOCKET"]
-	if err := errors.Join(os.WriteFile(filepath.Join(fx.h.vars["SECONDHAND_HOME"], "accounts.json"), []byte("{"), 0o600), os.Rename(socket, socket+".away")); err != nil {
+	if err := os.WriteFile(filepath.Join(fx.h.vars["SECONDHAND_HOME"], "accounts.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fx.rt.srv.DropSubscribers()
+	fx.rt.srv.Close()
 	eventually(t, func() bool { return strings.Contains(out.String(), "accounts.json") })
 	eventually(t, func() bool {
 		fx.h.advance(6 * time.Minute)
 		rows := alertRows(t, fx)
 		return len(rows) == 1 && strings.Contains(rows[0].Text, "accounts.json")
 	})
-	if err := os.Rename(socket+".away", socket); err != nil {
-		t.Fatal(err)
-	}
+	fx.rt.srv.Listen(t)
 	eventually(t, func() bool { return fx.rt.srv.Subscribers() == 1 })
 	if code := stop(); code != 0 {
 		t.Fatalf("watch exit %d: %s", code, errOut)
