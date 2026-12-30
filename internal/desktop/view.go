@@ -932,7 +932,7 @@ func stateIconName(state string) string {
 		return kit.SignWorking
 	case "blocked", "worker":
 		return kit.SignBlocked
-	case "decision", "waiting":
+	case "decision":
 		return kit.SignDecision
 	case "report":
 		return kit.SignReport
@@ -946,16 +946,15 @@ func stateIconName(state string) string {
 		return kit.SignFailed
 	case "pass":
 		return kit.SignDone
+	case "wait":
+		return kit.SignWait
 	}
 	return kit.SignIdle
 }
 
 func signColor(state string, k kit.Colors) ui.Color {
 	name := stateIconName(state)
-	switch {
-	case name == kit.SignIdle && toneOf(state) == "wait":
-		return k.Wait
-	case name == "close":
+	if name == "close" {
 		return k.Neutral
 	}
 	return kit.SignColor(k, name)

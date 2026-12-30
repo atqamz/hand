@@ -51,6 +51,7 @@ const (
 	SignDone     = "done"
 	SignIdle     = "idle"
 	SignNosup    = "nosup"
+	SignWait     = "wait"
 )
 
 func Sign(name string, size int) *ui.SVG {
@@ -69,6 +70,8 @@ func SignColor(k Colors, name string) ui.Color {
 		return k.SignDecision
 	case SignReport:
 		return k.SignReport
+	case SignWait:
+		return k.Wait
 	case SignWorking:
 		return k.SignWorking
 	case SignDone:

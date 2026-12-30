@@ -9,7 +9,7 @@ import (
 
 func TestIconNames(t *testing.T) {
 	want := []string{}
-	for _, sign := range []string{SignBlocked, SignFailed, SignDecision, SignReport, SignWorking, SignDone, SignIdle, SignNosup} {
+	for _, sign := range []string{SignBlocked, SignFailed, SignDecision, SignReport, SignWorking, SignDone, SignIdle, SignNosup, SignWait} {
 		for _, size := range []int{16, 20, 28} {
 			want = append(want, sign+"-"+strconv.Itoa(size))
 		}

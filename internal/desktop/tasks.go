@@ -227,8 +227,8 @@ func (a *App) taskCell(c *ui.Context, p palette, l taskLine, kind string) {
 	menu := a.refMenu(c, r.Ref, "")
 	switch kind {
 	case "state":
-		state := taskState(r)
-		stateSign(c, kit.ColorsFor(p.dark), state).Label("state " + stateWord(state)).ContextMenu(menu)
+		sign, word := a.taskSign(r, l.decisions)
+		stateSign(c, kit.ColorsFor(p.dark), sign).Label("state " + word).ContextMenu(menu)
 	case "ref":
 		kit.Ref(c, r.Ref, p.accent).ContextMenu(menu)
 	case "title":
@@ -308,6 +308,27 @@ func taskState(r TaskRow) string {
 		return r.Status
 	}
 	return r.State
+}
+
+func (a *App) taskSign(r TaskRow, decisions int) (sign, word string) {
+	state := taskState(r)
+	if state != "waiting" {
+		return state, stateWord(state)
+	}
+	if decisions > 0 {
+		return "decision", "decision"
+	}
+	sign, word = "wait", state
+	for _, n := range a.Status.Needs.Items {
+		switch {
+		case n.Task != r.Ref:
+		case n.Kind == "decision":
+			return n.Kind, n.Kind
+		case n.Kind == "report":
+			sign, word = n.Kind, n.Kind
+		}
+	}
+	return sign, word
 }
 
 func (a *App) taskDeliverable(c *ui.Context, p palette, d Deliverable) {

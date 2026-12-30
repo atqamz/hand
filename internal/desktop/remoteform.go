@@ -252,11 +252,11 @@ func linkFor(st sidecar.ClientStatus, refusal string) linkMark {
 	case sidecar.Connected:
 		return linkMark{"Connected", "done", "pass"}
 	case sidecar.Busy:
-		return linkMark{"Host busy", "idle", "wait"}
+		return linkMark{"Host busy", "wait", "wait"}
 	case sidecar.Unreachable:
 		return linkMark{"Can't reach host", "failed", "fail"}
 	case sidecar.BoardDown:
-		return linkMark{"Board not running", "idle", "wait"}
+		return linkMark{"Board not running", "wait", "wait"}
 	}
 	return linkMark{"Connecting", "working", "accent"}
 }

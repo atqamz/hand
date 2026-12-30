@@ -1160,11 +1160,12 @@ func (a *App) subtaskRow(c *ui.Context, p palette, r TaskRow) {
 	el = el.ContextMenu(a.refMenu(c, r.Ref, ""))
 	el.Children(func() {
 		state := taskState(r)
-		stateSign(c, kit.ColorsFor(p.dark), state).
-			Label("state " + stateWord(state))
+		sign, word := a.taskSign(r, 0)
+		stateSign(c, kit.ColorsFor(p.dark), sign).
+			Label("state " + word)
 		kit.Ref(c, shownText(r.Ref), p.accent)
 		ui.Text(c, shownText(r.Title)).FontSize(kit.Body.Size).Grow(1).MinWidth(0).SingleLine()
-		ui.Text(c, stateWord(state)).FontSize(kit.Meta.Size).TextColor(stateColor(state, p))
+		ui.Text(c, stateWord(state)).FontSize(kit.Meta.Size).TextColor(stateColor(sign, p))
 	})
 	if el.Clicked() {
 		a.OpenRef(r.Ref)
