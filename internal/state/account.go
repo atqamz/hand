@@ -136,6 +136,11 @@ func (s *Store) SetAccountSpare(ctx context.Context, harness, name string) (old 
 		if _, err := tx.Exec(query, args...); err != nil {
 			return err
 		}
+		if old != "" {
+			if err := dropSpareTasks(ctx, tx, harness, limitAccount(old)); err != nil {
+				return err
+			}
+		}
 		return emit(tx, s.stamp(), "fleet.spare_set", 0, harness+" "+dash(old)+" "+dash(name))
 	})
 	return old, err

@@ -46,7 +46,7 @@ hand account default --project NAME claude work   # one project's
 hand attempt start --account work …               # one start
 ```
 
-A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness, else on the project's choice, else on the fleet's, else on `default`. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
+A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness, else on the project's choice, else on the fleet's, else on `default`. While the account of the last two is held at your share, a new start goes on the fleet's [spare account](#spare-account) instead, if you turned one on. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
 
 A start on a named account that cannot use it is refused, and never runs on another one: an unknown name, a missing folder, or a folder that is not signed in (`--anyway` starts that one). When the status cannot be read, it starts with a warning. `default` is the harness's own login, and Hand does not check its sign-in or folder.
 
@@ -104,7 +104,7 @@ While the use is at or over what is open, the account is held:
 - `hand attempt start` and `hand attempt send` on it are refused, and the message says until when: `claude (work) is at your own share: 61% of the week used, 60% open: held until Wed 00:00`. `--anyway` lets that one command through. A new worker can start on a [spare account](#spare-account) instead.
 - A message that Hand itself types to a worker (review findings, a fix, the answer to a decision) waits and goes out when the share opens. Hand types no [reminder](vocabulary.md#reminder).
 - A worker in a turn finishes it. When it ends the turn without a report, it waits, with no wake.
-- The supervisor goes on, and no `supervisor.stalled` wake asks it for a worker while the account that a new Claude worker would use is held and no spare can take it.
+- The supervisor goes on, and no `supervisor.stalled` wake asks it for a worker while the account that a new Claude worker would use is held and no spare can take it. The watcher asks a listed spare for its sign-in at most every 10 minutes, so after you sign it in the wake can come that much later.
 - When more opens, one `limit.reset` wake names each worker that waits, each whose message was refused, and each task whose worker was not started. One that nobody continued is named again after the next hold. When nothing was refused and no worker began to wait, no wake comes. When all of them were continued before the opening, with `--anyway` for example, the wake still comes and says `no worker waits`. A real usage limit beside the hold still ends at its own time; a refused start names the one that ends later.
 
 Hand compares the numbers each time, so a changed `budget.json` counts at once. After a reset on a Saturday or a Sunday the account is held until Monday, because those days open nothing. `hand attempt keys` and `hand attach` are your own hands on the terminal and are never held.
@@ -135,13 +135,13 @@ The spare does not serve:
 - a start with `--continue`, a message, a worker that waits, or the supervisor: each stays on its account;
 - a project with its own `hand account default --project`: that choice is a name too;
 - a start with `--runner`, which no share holds;
-- while the own account is at a real usage limit of the provider, or its week is used up. Hand knows a usage limit only from a session of this fleet that met it.
+- while the own account is at a real usage limit of the provider, or its week is used up; the refusal names the end of it. Hand knows a usage limit only from a session of this fleet that met it.
 
 The spare has its own limits. Its share, when `budget.json` has one, and its usage limit hold it as they hold any account, and so does a week that reads as used up. Set a share for it, or this fleet can use up its whole week. When both accounts are held, the start is refused with both reasons and the earlier time at which one opens. There is no second spare.
 
-The `limit.reset` wake also comes when the share of the spare opens first, and names the task. No wake comes when a usage limit or the used-up week of the spare ends first; the refusal names that time in the form that `hand wake --at` takes.
+The `limit.reset` wake also comes when the share of the spare opens first, and names the task. When a usage limit or the used-up week of the spare lasts longer than its share, no wake comes for the spare. If that still ends before the own account opens, the refusal names the time in the form that `hand wake --at` takes. After you turn the spare off or name another one, the old one's share wakes nobody for these tasks: they wait for the own account.
 
-A fault starts nothing: with a fault in `budget.json` or `accounts.json`, or a spare that is not listed, not signed in or has no folder, the start is refused and names what is wrong. When the status of its sign-in cannot be read, the worker starts on the spare with a warning.
+A fault starts nothing: with a fault in `budget.json` or `accounts.json`, or a spare that is not listed, not signed in or has no folder, the start is refused and names what is wrong. When the status of its sign-in cannot be read, the worker starts on the spare with a warning. With `default` as the spare, Hand checks neither its sign-in nor its folder, as for any start on `default`: a worker on a signed-out one stops at the login.
 
 Turning the spare off does not stop or move a worker that runs on it, and `--continue` of that worker stays on it; pass `--account` to continue on another one.
 

@@ -31,10 +31,15 @@ func (r *runner) spareFor(ctx context.Context, st *state.Store, own budget.Share
 		return spareAccount{}, err
 	}
 	s := spareAccount{name: name}
-	if _, limited, err := st.ActiveLimit(ctx, budget.Harness, own.Account); err != nil {
+	full, limited, err := st.ActiveLimit(ctx, budget.Harness, own.Account)
+	if err != nil {
 		return s, err
-	} else if limited || own.Used >= 100 {
-		s.why = "does not serve at the usage limit of " + own.Label()
+	}
+	if own.Used >= 100 && (!limited || own.Reset.After(full.End())) {
+		full, limited = state.Limit{Until: own.Reset}, true
+	}
+	if limited {
+		s.why = "does not serve at the usage limit of " + own.Label() + ", " + limitUntil(full, r.env.Now())
 		return s, nil
 	}
 	if name != state.DefaultAccount {
@@ -81,7 +86,7 @@ func (r *runner) spareFor(ctx context.Context, st *state.Store, own budget.Share
 		s.why = "has used up its week, held until " + s.from
 	}
 	if limited && limit.End().After(s.opens) {
-		s.opens, s.from = limit.End(), limit.End().UTC().Format(time.RFC3339)
+		s.atShare, s.opens, s.from = false, limit.End(), limit.End().UTC().Format(time.RFC3339)
 		s.why = "is at its usage limit, held until " + s.from
 	}
 	return s, nil
