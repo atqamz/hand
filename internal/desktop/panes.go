@@ -3,6 +3,7 @@ package desktop
 import (
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -551,16 +552,14 @@ func (a *App) keyButtons(c *ui.Context, p palette, need Need, choices []keyChoic
 			Padding(0, kit.Space10).Radius(kit.RadiusMD).BorderWidth(1, 1, 2, 1).
 			BorderColor(p.lineStrong).Background(p.bg).Justify(ui.Center).AlignItems(ui.Center).
 			Disabled(disabled || a.locked()).Cursor(ui.CursorPointer).Shrink(1)
-		if slices.IndexFunc(choices, func(ch keyChoice) bool { return ch.Action == option.Action }) == i {
-			button.Bind(a.answerAt(a.keysOf(need), option.Action))
-			if a.showsAnswer(a.keysOf(need), option.Action) {
-				button.ScrollIntoView()
-			}
+		name := option.Action
+		if slices.IndexFunc(choices, func(ch keyChoice) bool { return ch.Action == option.Action }) != i {
+			name += "#" + strconv.Itoa(i)
 		}
 		button.Children(func() {
 			ui.Text(c, label).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		})
-		if button.Clicked() && !disabled && !a.locked() && !a.settling() {
+		if a.pressed(c, button, a.keysOf(need), name, &a.answerScroll.Handle) && !disabled && !a.locked() && !a.settling() {
 			act(option)
 		}
 	}

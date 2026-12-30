@@ -367,6 +367,7 @@ type App struct {
 	boardScroll   ui.ScrollState
 	boardFor      string
 	answerScroll  ui.ScrollState
+	itemCard      ui.Handle
 	view          answerView
 	viewerPage    ui.Handle
 	pager         [2]ui.Handle

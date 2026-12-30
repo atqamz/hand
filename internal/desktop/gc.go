@@ -249,10 +249,10 @@ func (a *App) removeGC() {
 	})
 }
 
-func (a *App) gcNeedBody(c *ui.Context, k kit.Colors, p palette, title string) bool {
+func (a *App) gcNeedBody(c *ui.Context, k kit.Colors, p palette, need Need) bool {
 	s := &a.gc
-	if s.fleet != a.Fleet.ID || s.title != title && !s.busy && !s.reading {
-		a.loadGC(title, s.fleet == a.Fleet.ID)
+	if s.fleet != a.Fleet.ID || s.title != need.Title && !s.busy && !s.reading {
+		a.loadGC(need.Title, s.fleet == a.Fleet.ID)
 	}
 	if s.old {
 		return false
@@ -268,7 +268,7 @@ func (a *App) gcNeedBody(c *ui.Context, k kit.Colors, p palette, title string) b
 	case !s.loaded:
 		ui.Text(c, "Listing old files…").FontSize(kit.Meta.Size).TextColor(p.neutral)
 	default:
-		a.gcList(c, k, p)
+		a.gcList(c, k, p, need)
 	}
 	if s.note != "" {
 		tone := p.pass
@@ -280,7 +280,7 @@ func (a *App) gcNeedBody(c *ui.Context, k kit.Colors, p palette, title string) b
 	return true
 }
 
-func (a *App) gcList(c *ui.Context, k kit.Colors, p palette) {
+func (a *App) gcList(c *ui.Context, k kit.Colors, p palette, need Need) {
 	s := &a.gc
 	ui.Text(c, fmt.Sprintf("%s in %d groups", gcCount(s.data.TotalFiles, s.data.TotalBytes), len(s.data.Groups))).
 		FontSize(kit.Body.Size).Bold()
@@ -308,7 +308,7 @@ func (a *App) gcList(c *ui.Context, k kit.Colors, p palette) {
 			ui.Text(c, fmt.Sprintf("Delete %s from %d groups older than %s? This cannot be undone.", gcCount(files, bytes), len(paths), s.data.OlderThan)).
 				FontSize(kit.Meta.Size)
 			ui.Row(c).Gap(kit.Space8).Children(func() {
-				if kit.PrimaryButton(c, k, "gc:confirm", "Delete now", 110, s.busy || a.recalled) {
+				if a.pressed(c, kit.PrimaryElement(c, k, "gc:confirm", "Delete now", 110, s.busy || a.recalled), a.keysOf(need), "gc", &a.boardScroll.Handle) {
 					a.removeGC()
 				}
 				if kit.Button(c, k, "gc:cancel", "Cancel", 96, false) {

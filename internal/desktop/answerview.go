@@ -5,13 +5,18 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 const (
-	shortItem  = 320
-	minAnswer  = 88
-	minItemRow = 44
-	minNote    = 200
+	shortItem    = 352
+	minAnswer    = 88
+	minItemRow   = 44
+	minNote      = 200
+	minAnswerRow = kit.Control + 2*kit.Space10 + 1
+
+	bodyShrinkFirst = 1e6
 )
 
 type answerView struct {
@@ -38,12 +43,44 @@ func (a *App) answerAt(of, name string) *ui.Handle {
 	return h
 }
 
-func inView(c *ui.Context, h, port *ui.Handle) bool {
+func (a *App) inView(c *ui.Context, h, port *ui.Handle) bool {
 	box, view := h.Bounds(c), port.Bounds(c)
-	if box.H <= 0 || view.H <= 0 {
+	top, end := view.Y, view.Y+view.H
+	if port != &a.viewerPage {
+		card := a.itemCard.Bounds(c)
+		top, end = max(top, card.Y), min(end, card.Y+card.H)
+	}
+	if box.H <= 0 || end <= top {
 		return false
 	}
-	return min(box.Y+box.H, view.Y+view.H)-max(box.Y, view.Y) >= min(box.H, view.H)-1
+	return min(box.Y+box.H, end)-max(box.Y, top) >= min(box.H, view.H)-1
+}
+
+func (a *App) placeAnswer(el ui.Element, of, name string) {
+	el.Bind(a.answerAt(of, name))
+	if a.showsAnswer(of, name) {
+		el.ScrollIntoView()
+	}
+}
+
+func (a *App) answerSeen(c *ui.Context, of, name string, port *ui.Handle) bool {
+	if a.answerPaused() {
+		return false
+	}
+	if a.inView(c, a.answerAt(of, name), port) {
+		return true
+	}
+	a.showAnswer(name)
+	return false
+}
+
+func (a *App) pressed(c *ui.Context, b ui.Element, of, name string, port *ui.Handle) bool {
+	a.placeAnswer(b, of, name)
+	enter, space := b.Shortcut(0, ui.KeyEnter), b.Shortcut(0, ui.KeySpace)
+	if enter || space {
+		return !a.locked() && !a.settling() && a.answerSeen(c, of, name, port)
+	}
+	return b.Clicked()
 }
 
 func (a *App) showAnswer(name string) {
@@ -79,7 +116,7 @@ func (a *App) picked() []string {
 func (a *App) unseenPicks(c *ui.Context, d DecisionDetail, port *ui.Handle) []string {
 	of := answerKey(a.Fleet.ID, d.Decision.Ref)
 	return slices.DeleteFunc(a.picked(), func(value string) bool {
-		return inView(c, a.answerAt(of, value), port) || d.Decision.Multi && a.view.walked[value]
+		return a.inView(c, a.answerAt(of, value), port) || d.Decision.Multi && a.view.walked[value]
 	})
 }
 

@@ -583,7 +583,7 @@ func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 			a.choiceKeys(c, d, &a.viewerPage)
 		}
 		ui.Column(c).Gap(kit.Space14).IgnoreInput(a.settling()).Children(func() {
-			a.answerOptions(c, k, p, d)
+			a.answerOptions(c, k, p, d, &a.viewerPage)
 			if a.answerOpen(d) {
 				a.answerRow(c, k, p, d, &a.viewerPage)
 			}

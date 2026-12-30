@@ -1,0 +1,319 @@
+package desktop_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/desktop"
+)
+
+func opened(t *testing.T, f *fixture, width, height int, dark bool) *heldWindow {
+	t.Helper()
+	f.keepNeeds = true
+	app := newApp(t, f)
+	clock := newFakeClock()
+	app.Now = clock.Now
+	h := &heldWindow{t: t, f: f, app: app, tt: sized(t, app, width, height, dark), clock: clock}
+	if width < 900 {
+		click(t, h.tt, "Needs")
+	}
+	h.wait()
+	return h
+}
+
+func (h *heldWindow) tabTo(label string) {
+	h.t.Helper()
+	for range 200 {
+		h.press(ui.KeyTab)
+		if h.tt.Focused(label) && !h.tt.Focused("The board") && !h.tt.Focused("Your answer") {
+			return
+		}
+	}
+	h.t.Fatalf("Tab does not reach %q", label)
+}
+
+func (h *heldWindow) scrollArea(area string, dy float32) {
+	h.t.Helper()
+	r, ok := h.tt.Find(area)
+	if !ok || r.H <= 0 {
+		h.t.Fatalf("no %q in view: %q", area, brief(h.tt))
+	}
+	h.tt.Scroll(r.X+r.W/2, r.Y+min(r.H, 20)/2, 0, dy)
+	h.wait()
+}
+
+func screenOf(kind, title string, labels ...string) desktop.Need {
+	need := meetNeed(kind)
+	need.DenyAt, need.Title, need.Options = "", title, nil
+	need.Excerpt = strings.Repeat("one more line of the screen\n", 40)
+	for i, label := range labels {
+		keys := []string{fmt.Sprint(i + 1)}
+		if kind == "blocked" {
+			keys = append(slices.Repeat([]string{"down"}, i), "enter")
+		}
+		need.Options = append(need.Options, desktop.AskOption{Label: label, Keys: keys})
+	}
+	need.Keys.Options = need.Options
+	return need
+}
+
+func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
+	nine := make([]string, 9)
+	for i := range nine {
+		nine[i] = fmt.Sprintf("%d %s", i+1, strings.Repeat("a long answer ", 5))
+	}
+	screen := func(kind string) func(t *testing.T, width, height int, dark bool) *heldWindow {
+		return func(t *testing.T, width, height int, dark bool) *heldWindow {
+			return answering(t, width, height, dark, screenOf(kind, "Bash: rm -f build · Do you want to proceed?", nine...), nil)
+		}
+	}
+	secret := func(t *testing.T, width, height int, dark bool) *heldWindow {
+		h := answering(t, width, height, dark, decisionNeed("d1"), func(d *desktop.DecisionDetail) {
+			d.Secret = &desktop.SecretAsk{Name: "deploy-key"}
+		})
+		h.tabTo("Value of deploy-key")
+		h.tt.Type(madeUpSecret)
+		h.wait()
+		return h
+	}
+	saved := func(f *fixture) int { return len(cardValues(f)) }
+	calls := func(call string) func(f *fixture) int { return func(f *fixture) int { return f.count(call) } }
+	for name, tc := range map[string]struct {
+		open   func(t *testing.T, width, height int, dark bool) *heldWindow
+		label  string
+		area   string
+		away   float32
+		sent   func(f *fixture) int
+		inkeys []ui.Key
+	}{
+		"blocked":    {open: screen("blocked"), label: nine[0], area: "Your answer", away: 9000, sent: calls("keys:enter")},
+		"worker":     {open: screen("worker"), label: nine[0], area: "Your answer", away: 9000, sent: calls("akeys:a1:1")},
+		"Not now":    {open: secret, label: "Not now", area: "The board", away: -9000, sent: calls("answer:d1")},
+		"Save value": {open: secret, label: "Save value", area: "The board", away: -9000, sent: saved},
+		"value field": {open: secret, label: "Value of deploy-key", area: "The board", away: -9000, sent: saved,
+			inkeys: []ui.Key{ui.KeyEnter}},
+		"discard": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
+			f := keptFixture(t, dirtyThree())
+			d := f.attemptRefs["a2"]
+			d.Attempt.Kept = strings.Repeat("it has uncommitted changes, ", 120)
+			f.attemptRefs["a2"] = d
+			h := opened(t, f, width, height, dark)
+			h.tabTo("Discard changes and clean")
+			h.press(ui.KeyEnter)
+			h.wait()
+			return h
+		}, label: "Discard 3 files", area: "The board", away: -9000, sent: calls("clean:a2")},
+		"force": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
+			h := answering(t, width, height, dark, screenOf("blocked", "Bash: rm -f build · Do you want to proceed?", "1 Yes", "2 No"), nil)
+			h.tabTo("Screen misread?")
+			h.press(ui.KeyEnter)
+			h.tt.Advance(300 * time.Millisecond)
+			h.wait()
+			return h
+		}, label: "Type queued messages anyway", area: "The board", away: -9000, sent: calls("control:force")},
+		"mark read": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
+			need := reportNeed("r1")
+			need.Excerpt = strings.Repeat("One more line of the report.\n\n", 60)
+			return answering(t, width, height, dark, need, nil)
+		}, label: "Mark read", area: "The board", away: -9000, sent: calls("ack:r1")},
+		"old files": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
+			f := gcFixture(t)
+			for i := range 30 {
+				f.gc.Groups = append(f.gc.Groups, desktop.GCGroup{Path: fmt.Sprintf("reports/x%d", i), Files: 1, Bytes: 1 << 20, Oldest: "2026-08-02T09:00:00Z"})
+			}
+			h := opened(t, f, width, height, dark)
+			h.tabTo("Delete 41 files (1330.0 MiB)")
+			h.press(ui.KeyEnter)
+			h.wait()
+			return h
+		}, label: "Delete now", area: "The board", away: -9000, sent: func(f *fixture) int { return len(f.gcLog) }},
+	} {
+		keys := map[string]ui.Key{"Enter": ui.KeyEnter, "Space": ui.KeySpace}
+		if tc.inkeys != nil {
+			delete(keys, "Space")
+		}
+		for keyName, key := range keys {
+			t.Run(name+"/"+keyName, func(t *testing.T) {
+				eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+					h := tc.open(t, width, height, dark)
+					h.tabTo(tc.label)
+					h.scrollArea(tc.area, tc.away)
+					if h.sees(tc.label) {
+						t.Fatal("the button did not scroll out of view")
+					}
+					h.press(key)
+					if n := tc.sent(h.f); n != 0 {
+						t.Fatalf("acted %d times while the button was out of view", n)
+					}
+					h.wait()
+					if !h.sees(tc.label) {
+						t.Fatal("the key did not bring the button into view")
+					}
+					h.press(key)
+					if n := tc.sent(h.f); n != 1 {
+						t.Fatalf("acted %d times with the button in view, want 1", n)
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
+	labels := []string{"1 Yes", "2 Yes, and don't ask again for go test commands in this folder",
+		"3 Yes, and allow all edits during this session (shift+tab)", "4 No, and tell the agent what to do differently (esc)"}
+	last := labels[3]
+	for _, size := range [][2]int{{1100, 760}, {1100, 560}, {1100, 580}, {1100, 620}, {900, 560}, {900, 600}, {900, 620}, {860, 480}, {1512, 380}} {
+		for _, length := range []int{46, 108, 200} {
+			title := strings.Repeat("Bash: go test ./internal/desktop -count=1 && git push · ", 4)[:length]
+			inBothThemes(t, fmt.Sprintf("%dx%d/%d", size[0], size[1], length), func(t *testing.T, dark bool) {
+				for _, kind := range []string{"blocked", "worker"} {
+					need := screenOf(kind, title, labels...)
+					if length == 200 {
+						need.DenyAt = "2026-11-09T12:01:30Z"
+					}
+					h := answering(t, size[0], size[1], dark, need, nil)
+					sent := func() int { return h.f.count("keys:down down down enter") + h.f.count("akeys:a1:4") }
+					r, _ := h.tt.Find(last)
+					if size[1] == 760 && r.H < 17 {
+						t.Fatalf("%s: %.0f px of the last answer in view in a window with room for all four", kind, r.H)
+					}
+					h.press(ui.Key4)
+					if n := sent(); n != 0 && r.H < 17 {
+						t.Fatalf("%s: 4 sent an answer with %.0f px of it in view", kind, r.H)
+					}
+					if sent() == 0 {
+						h.wait()
+						if r, _ = h.tt.Find(last); r.H < 17 {
+							t.Fatalf("%s: 4 brought %.0f px of its answer into view", kind, r.H)
+						}
+						h.press(ui.Key4)
+					}
+					if n := sent(); n != 1 {
+						t.Fatalf("%s: %d answers sent, want 1", kind, n)
+					}
+				}
+
+				f := goldenFixture(t)
+				f.features = []string{"answer_attachments"}
+				need := decisionNeed("d1")
+				need.Title = title
+				setStatus(f, func(st *desktop.Status) { st.Needs.Items, st.Needs.Waiting = []desktop.Need{need}, 1 })
+				h := opened(t, f, size[0], size[1], dark)
+				dir := t.TempDir()
+				var pictures []string
+				for i := range 4 {
+					pictures = append(pictures, fileOf(t, dir, fmt.Sprintf("a-long-name-of-a-screenshot-%d.png", i), 1024))
+				}
+				h.app.Pick = func() []string { return pictures }
+				h.click("Add picture")
+				h.wait()
+				h.scrollArea("Your answer", 9000)
+				if r, _ := h.tt.Find("Send answer"); r.H < 17 {
+					t.Fatalf("%.0f px of Send answer in view at the end of the answer row", r.H)
+				}
+			})
+		}
+	}
+}
+
+func TestNoKeySendsAnAnswerThatItsItemCutsOff(t *testing.T) {
+	for _, kind := range []string{"blocked", "worker"} {
+		for width, words := range map[int]int{1100: 50, 860: 110} {
+			title := strings.Repeat("a title with no end ", words)
+			inBothThemes(t, fmt.Sprintf("%s/%d", kind, width), func(t *testing.T, dark bool) {
+				cut := 0
+				for height := 480; height <= 900; height += 3 {
+					h := answering(t, width, height, dark, screenOf(kind, title, "1 Yes", "2 No"), nil)
+					sent := func() int { return h.f.count("keys:enter") + h.f.count("akeys:a1:1") }
+					for range 3 {
+						r, _ := h.tt.Find("1 Yes")
+						if r.H < 17 {
+							cut++
+						}
+						h.press(ui.Key1)
+						if sent() != 0 && r.H < 17 {
+							t.Fatalf("%d high: sent an answer with %.0f px of it in view", height, r.H)
+						}
+						if sent() != 0 {
+							break
+						}
+						h.wait()
+					}
+				}
+				if cut == 0 {
+					t.Fatal("no height cuts the answer off, so the windows prove nothing")
+				}
+			})
+		}
+	}
+}
+
+func TestEnterAwayFromTheSendButtonSendsNoAnswerThatIsOutOfView(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := answering(t, width, height, dark, decisionNeed("d1"), nil)
+		h.press(ui.Key1)
+		h.wait()
+		h.scrollArea("The board", -9000)
+		r, _ := h.tt.Find("The board")
+		h.tt.ClickAt(r.X+r.W-30, r.Y+r.H/2)
+		h.wait()
+		if h.sees("Yes, keep it") || h.tt.Focused("Send answer") {
+			t.Fatal("the option is in view or Send answer has the focus, so the window proves nothing")
+		}
+		h.press(ui.KeyEnter)
+		if n := h.f.count("answer:d1"); n != 0 {
+			t.Fatalf("%d answers sent while the option was out of view", n)
+		}
+	})
+}
+
+func TestAKeySendsNoAnswerThatIsPartlyOutOfView(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := answering(t, width, height, dark, decisionNeed("d1"), nil)
+		h.press(ui.Key1)
+		h.wait()
+		whole, _ := h.tt.Find("Yes, keep it")
+		board, _ := h.tt.Find("The board")
+		h.scrollArea("The board", whole.Y+whole.H/2-board.Y-board.H)
+		if part, _ := h.tt.Find("Yes, keep it"); part.H < 3 || part.H > whole.H-3 {
+			t.Fatalf("%.0f of %.0f px of the option in view, so the window proves nothing", part.H, whole.H)
+		}
+		h.press(ui.KeyEnter)
+		if n := h.f.count("answer:d1"); n != 0 {
+			t.Fatalf("%d answers sent with part of the option in view", n)
+		}
+	})
+}
+
+func TestPicksTooFarApartToShowTogetherAreShownInTurn(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := answering(t, width, height, dark, decisionNeed("d1"), func(d *desktop.DecisionDetail) {
+			d.Decision.Multi, d.Options = true, nil
+			for i := range 9 {
+				d.Options = append(d.Options, desktop.Option{Key: fmt.Sprint(i + 1), Value: fmt.Sprint("v", i+1), Label: fmt.Sprint("Pick ", i+1), Note: strings.Repeat("What happens then. ", 40)})
+			}
+		})
+		h.press(ui.Key1)
+		h.wait()
+		h.press(ui.Key9)
+		h.wait()
+		if h.sees("Pick 1") || !h.sees("Pick 9") {
+			t.Fatal("the picks are in view together, so the window proves nothing")
+		}
+		h.press(ui.KeyEnter)
+		h.wait()
+		if n := h.f.count("answer:d1"); n != 0 || !h.sees("Pick 1") {
+			t.Fatalf("%d answers sent, first pick in view: %v", n, h.sees("Pick 1"))
+		}
+		h.press(ui.KeyEnter)
+		if n := h.f.count("answer:d1"); n != 1 {
+			t.Fatalf("%d answers sent after both picks were shown, want 1", n)
+		}
+	})
+}

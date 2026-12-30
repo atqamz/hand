@@ -876,11 +876,7 @@ func (a *App) pressNth(c *ui.Context, need Need) bool {
 	} else if i >= len(choices) || digitKeyed(choices[i]) {
 		return false
 	}
-	if a.answerPaused() {
-		return true
-	}
-	if !inView(c, a.answerAt(a.keysOf(need), choices[i].Action), &a.answerScroll.Handle) {
-		a.showAnswer(choices[i].Action)
+	if !a.answerSeen(c, a.keysOf(need), choices[i].Action, &a.answerScroll.Handle) {
 		return true
 	}
 	if need.Kind == "blocked" {
@@ -917,7 +913,7 @@ func (a *App) allClear(c *ui.Context, k kit.Colors) {
 
 func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top string, height float32, short func()) {
 	bg, ink := toneColors(needTone(need), p)
-	card := ui.Column(c.Key("card")).Margin(kit.Space6, 0, kit.Space10).Shrink(1).MinHeight(0).Border(1, k.Line).Radius(kit.RadiusLG).Clip()
+	card := ui.Column(c.Key("card")).Margin(kit.Space6, 0, kit.Space10).Shrink(1).MinHeight(0).Border(1, k.Line).Radius(kit.RadiusLG).Clip().Bind(&a.itemCard)
 	veil := need.Kind == "decision" && a.Decision.Decision.Ref == need.Decision && a.answerTarget(c, card, a.Decision)
 	headRow := func() {
 		head := ui.ButtonBase(c.Key("need:"+needKey(need))).Gap(kit.Space10).Label(need.Title).Shrink(0).
@@ -942,7 +938,7 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 		if short == nil {
 			headRow()
 		}
-		a.boardScrollArea(c).Shrink(1).MinHeight(minItemRow).Children(func() {
+		a.boardScrollArea(c).Shrink(bodyShrinkFirst).MinHeight(minItemRow).Children(func() {
 			if short != nil {
 				ui.Column(c).Padding(kit.Space8, 15).Children(short)
 				headRow()
@@ -950,7 +946,7 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 			a.needBody(c, k, p, need)
 		})
 		if answer := a.needAnswer(c, k, p, need); answer != nil {
-			ui.Column(c.Key("answer-row")).Shrink(0).Children(func() {
+			ui.Column(c.Key("answer-row")).Shrink(1).MinHeight(minAnswerRow).Children(func() {
 				ui.Scroll(c.Key("answer:"+a.Fleet.ID+":"+needKey(need))).Label("Your answer").TrackScroll(&a.answerScroll).
 					MaxHeight(max(height/2, minAnswer)).Padding(kit.Space10, 15).
 					BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Children(func() {
@@ -1089,7 +1085,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 				if a.Busy {
 					label = "Marking read…"
 				}
-				if ui.Button(c.Key("ack:"+need.Report), label).Disabled(a.locked()).Clicked() {
+				if a.pressed(c, ui.Button(c.Key("ack:"+need.Report), label).Disabled(a.locked()), a.keysOf(need), "ack", &a.boardScroll.Handle) {
 					a.Ack(need.Report)
 				}
 				link(need.Report)
@@ -1104,7 +1100,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 				if body := a.cardProse(d, questionBody(d.Decision.Question, d.Decision.Headline, d.Options)); body != "" {
 					a.markdown(c, shownText(body))
 				}
-				a.answerOptions(c, k, p, d)
+				a.answerOptions(c, k, p, d, &a.boardScroll.Handle)
 			default:
 				ui.Text(c, "Reading "+need.Decision+"…").FontSize(kit.Body.Size).TextColor(k.Muted)
 			}
@@ -1239,7 +1235,7 @@ func (a *App) keptNeedBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 	if armed {
 		ui.Text(c, "Discard "+fileCount(dirtyFiles)+" in "+ref+" and remove the worktree? The branch is kept.").FontSize(kit.Body.Size).TextColor(p.fail)
 		ui.Row(c).Gap(kit.Space8).Children(func() {
-			if ui.Button(c.Key("kept-discard-yes:"+ref), "Discard "+fileCount(dirtyFiles)).Disabled(a.locked()).Clicked() {
+			if a.pressed(c, ui.Button(c.Key("kept-discard-yes:"+ref), "Discard "+fileCount(dirtyFiles)).Disabled(a.locked()), a.keysOf(need), "discard", &a.boardScroll.Handle) {
 				a.cleanKept(ref, true, dirty.Digest)
 			}
 			if ui.Button(c.Key("kept-discard-no:"+ref), "Keep them").Clicked() {
@@ -1404,7 +1400,7 @@ func (a *App) limitedNeedBody(c *ui.Context, k kit.Colors, need Need) {
 }
 
 func (a *App) artifactsNeedBody(c *ui.Context, k kit.Colors, p palette, need Need) {
-	if a.gcNeedBody(c, k, p, need.Title) {
+	if a.gcNeedBody(c, k, p, need) {
 		return
 	}
 	ui.Text(c, "List what is old, then delete it:").FontSize(kit.Body.Size).TextColor(k.Muted)
@@ -1477,7 +1473,7 @@ func (a *App) misread(c *ui.Context, p palette, need Need) {
 		force := ui.Column(c).Gap(kit.Space8).Bind(&a.view.force)
 		if a.view.forcing {
 			force.ScrollIntoView()
-			a.view.forcing = !inView(c, &a.view.force, &a.boardScroll.Handle)
+			a.view.forcing = !a.inView(c, &a.view.force, &a.boardScroll.Handle)
 		}
 		force.Children(func() {
 			ui.Text(c, "Types the queued messages, or else the wakes, into its prompt.").
@@ -1486,7 +1482,7 @@ func (a *App) misread(c *ui.Context, p palette, need Need) {
 			if a.BusyAction == "force" {
 				label = "Forcing…"
 			}
-			if ui.Button(c.Key("force:"+need.Ref), label).Disabled(a.locked()).Clicked() {
+			if a.pressed(c, ui.Button(c.Key("force:"+need.Ref), label).Disabled(a.locked()), a.keysOf(need), "force", &a.boardScroll.Handle) {
 				a.Supervise("force")
 			}
 		})
@@ -1772,7 +1768,7 @@ func (a *App) answerOpen(d DecisionDetail) bool {
 	return d.Decision.Status == "open" && (d.Secret == nil || a.remoteFleet())
 }
 
-func (a *App) answerOptions(c *ui.Context, k kit.Colors, p palette, d DecisionDetail) {
+func (a *App) answerOptions(c *ui.Context, k kit.Colors, p palette, d DecisionDetail, port *ui.Handle) {
 	if d.Decision.Status != "open" {
 		a.answeredDecision(c, k, p, d)
 		a.keptNote(c, p, d)
@@ -1781,7 +1777,7 @@ func (a *App) answerOptions(c *ui.Context, k kit.Colors, p palette, d DecisionDe
 	a.answerAsks(d)
 	if d.Secret != nil {
 		if !a.remoteFleet() {
-			a.secretCard(c, k, p, d)
+			a.secretCard(c, k, p, d, port)
 			return
 		}
 		a.sec.focusNext = false
@@ -1944,7 +1940,7 @@ func (a *App) choiceKeys(c *ui.Context, d DecisionDetail, port *ui.Handle) {
 		if c.Shortcut(0, key) || shifted && c.Shortcut(ui.Shift, key) {
 			a.pickChoice(o.Value, d.Options, d.Decision.Multi)
 			a.answerPaused()
-			if !inView(c, a.answerAt(answerKey(a.Fleet.ID, d.Decision.Ref), o.Value), port) {
+			if !a.inView(c, a.answerAt(answerKey(a.Fleet.ID, d.Decision.Ref), o.Value), port) {
 				a.showAnswer(o.Value)
 			}
 			break
