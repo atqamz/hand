@@ -1167,28 +1167,56 @@ func TestScenesTheComposerLongMessage(t *testing.T) {
 }
 
 func TestANeedThatComesOrGoesKeepsTheCaretInTheMessage(t *testing.T) {
-	f := goldenFixture(t)
-	full := f.status[fleetID]
-	none := full
-	none.Needs.Items, none.Needs.Waiting = nil, 0
-	f.status[fleetID] = none
-	app := newApp(t, f)
-	tt := sized(t, app, splitWidth, 760, false)
-	click(t, tt, "Message the supervisor")
-	tt.Type("ab")
-	tt.Key(0, ui.KeyLeft)
-	for i, st := range []desktop.Status{full, none} {
-		st.Line = fmt.Sprint("changed ", i)
-		f.status[fleetID] = st
-		app.Reload()
-		tt.Frame()
-		tt.Frame()
-		if _, open := tt.Find("Triage"); open != (i == 0) {
-			t.Fatalf("step %d: the need detail is open: %v", i, open)
-		}
-		tt.Type("X")
+	caret := func(tt *ui.Tester) {
+		tt.Type("ab")
+		tt.Key(0, ui.KeyLeft)
 	}
-	if app.Draft != "aXXb" {
-		t.Fatalf("the draft is %q, want aXXb", app.Draft)
+	for _, c := range []struct {
+		name          string
+		before, after func(*ui.Tester)
+		want          string
+	}{
+		{"caret", caret, func(tt *ui.Tester) { tt.Type("X") }, "aXb"},
+		{"unfinished input", func(tt *ui.Tester) {
+			caret(tt)
+			tt.Compose("pending", 7)
+		}, func(tt *ui.Tester) { tt.Key(0, ui.KeyEnter) }, "apending\nb"},
+		{"undo", func(tt *ui.Tester) {
+			tt.Type("keep this")
+			tt.Command("selectAll")
+			tt.Key(0, ui.KeyBackspace)
+		}, func(tt *ui.Tester) { tt.Command("undo") }, "keep this"},
+	} {
+		for _, width := range []int{1100, splitWidth} {
+			for _, comes := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s at %d, comes=%v", c.name, width, comes), func(t *testing.T) {
+					f := goldenFixture(t)
+					full := f.status[fleetID]
+					none := full
+					none.Needs.Items, none.Needs.Waiting = nil, 0
+					from, to := full, none
+					if comes {
+						from, to = none, full
+					}
+					f.status[fleetID] = from
+					app := newApp(t, f)
+					tt := sized(t, app, width, 760, false)
+					click(t, tt, "Message the supervisor")
+					c.before(tt)
+					to.Line = "changed"
+					f.status[fleetID] = to
+					app.Reload()
+					tt.Frame()
+					tt.Frame()
+					if _, open := tt.Find("Triage"); open != comes {
+						t.Fatalf("the need detail is open: %v", open)
+					}
+					c.after(tt)
+					if app.Draft != c.want {
+						t.Fatalf("the draft is %q, want %q", app.Draft, c.want)
+					}
+				})
+			}
+		}
 	}
 }

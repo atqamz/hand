@@ -861,3 +861,52 @@ func clickWorkingTab(t *testing.T, tt *ui.Tester) {
 	tt.ClickAt((needs.X+needs.W+places.X)/2, places.Y+places.H/2)
 	tt.Frame()
 }
+
+func TestAWorkerOpenedFromTheWorkingTabReturnsToItsRow(t *testing.T) {
+	f := goldenFixture(t)
+	tt := sized(t, newApp(t, f), 880, 760, false)
+	clickWorkingTab(t, tt)
+	for _, r := range f.tasks[fleetID].Groups[0].Tasks {
+		if r.Attempt == nil || r.Attempt.Status != "running" {
+			continue
+		}
+		label := "Working " + r.Attempt.Ref + " on " + r.Ref + ": " + r.Title
+		click(t, tt, label)
+		tt.Frame()
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		if !tt.Focused(label) {
+			t.Errorf("closing %s left its row without the focus: %q", r.Ref, tt.Texts())
+		}
+	}
+}
+
+func TestClosingAFinishedWorkerLeavesTheListWithTheFocus(t *testing.T) {
+	for _, width := range []int{1440, 880} {
+		f := goldenFixture(t)
+		app := newApp(t, f)
+		tt := sized(t, app, width, 760, false)
+		if float32(width) < kit.BoardWidth {
+			clickWorkingTab(t, tt)
+		}
+		rows := f.tasks[fleetID].Groups[0].Tasks
+		i := slices.IndexFunc(rows, func(r desktop.TaskRow) bool { return r.Attempt != nil && r.Attempt.Status == "running" })
+		if i < 0 {
+			t.Fatal("no running worker in the fixture")
+		}
+		r := rows[i]
+		click(t, tt, "Working "+r.Attempt.Ref+" on "+r.Ref+": "+r.Title)
+		tt.Frame()
+		done := *r.Attempt
+		done.Status = "done"
+		rows[i].Attempt = &done
+		app.Refresh()
+		tt.Frame()
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		tt.Frame()
+		if !tt.Focused("The board") {
+			t.Errorf("%d px: closing the finished %s left nothing focused: %q", width, r.Ref, tt.Texts())
+		}
+	}
+}

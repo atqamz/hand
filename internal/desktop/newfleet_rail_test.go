@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop"
-	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 type folderPicker struct {
@@ -91,15 +90,6 @@ func itemPixel(t *testing.T, tt *ui.Tester, name string) color.Color {
 		t.Fatalf("no %s item", name)
 	}
 	return tt.Image().At(int(r.X+r.W)-3, int(r.Y+r.H/2))
-}
-
-func tabPixel(t *testing.T, tt *ui.Tester, name string) color.Color {
-	t.Helper()
-	r, ok := tt.Find(name)
-	if !ok {
-		t.Fatalf("no %s tab", name)
-	}
-	return tt.Image().At(int(r.X+r.W/2), int(r.Y+r.H/2)+kit.TabHeight/2-1)
 }
 
 func railPixel(t *testing.T, tt *ui.Tester) color.Color {
@@ -358,7 +348,7 @@ func TestOnlyNewFleetIsSelectedWhileTheFormShows(t *testing.T) {
 				app.Show(screen)
 				click(t, tt, "New fleet")
 				tt.Frame()
-				board, tasks, add := tabPixel(t, tt, "Chat"), tabPixel(t, tt, "Tasks"), railPixel(t, tt)
+				board, tasks, add := itemPixel(t, tt, "Chat"), itemPixel(t, tt, "Tasks"), railPixel(t, tt)
 				if board != tasks {
 					t.Fatalf("screen %v: Board %v and Tasks %v differ under the form", screen, board, tasks)
 				}

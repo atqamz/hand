@@ -2,10 +2,12 @@ package desktop_test
 
 import (
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/atqamz/hand/internal/desktop"
 	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
@@ -131,6 +133,23 @@ func TestScenesSupervisorHead(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				shotSized(t, headTester(t, hc, dark), name, hc.w, hc.h)
 			})
+		}
+	}
+}
+
+func TestTheStatusLineCentresItsText(t *testing.T) {
+	for _, width := range []int{880, 1100} {
+		app := newApp(t, goldenFixture(t))
+		tt := sized(t, app, width, windowHeight, false)
+		app.Show(desktop.TasksScreen)
+		tt.Frame()
+		row, ok := tt.Find("Supervisor")
+		text, found := tt.Find("1 queued")
+		if !ok || !found {
+			t.Fatalf("no status line in %q", tt.Texts())
+		}
+		if off := (text.Y + text.H/2) - (row.Y + row.H/2); math.Abs(float64(off)) > 1.5 {
+			t.Errorf("%d: the text sits %v from the middle of the row %v", width, off, row)
 		}
 	}
 }

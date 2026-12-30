@@ -238,10 +238,13 @@ func noOverflow(tt *ui.Tester, width, height int, vertical bool, known []hitBox)
 
 func inChrome(h hitBox, width int) bool {
 	if width >= kit.BoardWidth {
-		head := width < splitFrom && h.R.Y+h.R.H/2 < kit.Sheet && h.R.X+h.R.W <= float32(width)-kit.ListWidth+layoutSlack
-		return inSidebar(h) || head
+		return inSidebar(h) || width < splitFrom && inHead(h, width)
 	}
 	return h.R.Y+h.R.H/2 < chromeTop
+}
+
+func inHead(h hitBox, width int) bool {
+	return !inSidebar(h) && h.R.Y+h.R.H/2 < kit.Sheet && h.R.X+h.R.W <= float32(width)-kit.ListWidth+layoutSlack
 }
 
 func smallTargets(hits []hitBox, tol tolerance, width int) []string {
@@ -251,6 +254,12 @@ func smallTargets(hits []hitBox, tol tolerance, width int) []string {
 			continue
 		}
 		minW, minH, what := tol.linkW, tol.linkH, "link"
+		if width >= splitFrom && inHead(h, width) {
+			if scrolledAway(hits[:i], h) {
+				continue
+			}
+			minW, minH, what = headTarget, headTarget, "head control"
+		}
 		if inChrome(h, width) {
 			if scrolledAway(hits[:i], h) {
 				continue
@@ -306,8 +315,9 @@ func resizeGrip(h hitBox) bool {
 }
 
 const (
-	gripWidth = 8
-	splitFrom = 1260
+	gripWidth  = 8
+	splitFrom  = 1260
+	headTarget = 24
 )
 
 func inSidebar(h hitBox) bool { return h.R.X+h.R.W <= kit.SidebarWidth+layoutSlack }
@@ -402,13 +412,25 @@ func clippedAway(x ui.Rect, hits []hitBox, width, height int) bool {
 		return true
 	}
 	for _, h := range hits {
-		if h.Flags&hitScrollX != 0 && h.R.W >= 100 && x.X >= h.R.X+h.R.W-layoutSlack && x.Y >= h.R.Y && x.Y < h.R.Y+h.R.H {
+		if h.Flags&hitScrollX != 0 && h.R.W >= 100 && x.X >= h.R.X+h.R.W-layoutSlack && x.Y >= h.R.Y && x.Y < h.R.Y+h.R.H && inSideContent(x, h, hits) {
 			return true
 		}
 		if h.Flags&(hitClip|hitScrollY) == 0 || h.R.W < 100 || h.R.H < 100 || x.X < h.R.X || x.X >= h.R.X+h.R.W {
 			continue
 		}
 		if (x.Y >= h.R.Y+h.R.H-layoutSlack || h.Flags&hitScrollY != 0 && x.Y <= h.R.Y+layoutSlack) && inContent(x, h, hits) {
+			return true
+		}
+	}
+	return false
+}
+
+func inSideContent(x ui.Rect, view hitBox, hits []hitBox) bool {
+	for _, c := range hits {
+		if c.R.W <= view.R.W || c.R.Y < view.R.Y-layoutSlack || c.R.Y+c.R.H > view.R.Y+view.R.H+layoutSlack {
+			continue
+		}
+		if x.X >= c.R.X && x.X < c.R.X+c.R.W && x.Y >= c.R.Y && x.Y < c.R.Y+c.R.H {
 			return true
 		}
 	}

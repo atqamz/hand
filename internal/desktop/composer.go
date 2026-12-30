@@ -100,7 +100,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 type composerPlace struct{ narrow, split, viewer bool }
 
 func (a *App) keepComposerFocus(message ui.Element) {
-	at := composerPlace{a.narrow, a.splitFits() && (a.viewerOpen() || a.detailOpen()), a.viewerOpen()}
+	at := composerPlace{a.narrow, a.splitFits(), a.viewerOpen()}
 	moved := at != a.composerAt && at.viewer == a.composerAt.viewer
 	a.composerAt = at
 	switch {

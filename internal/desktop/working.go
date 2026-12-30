@@ -72,10 +72,10 @@ func (a *App) workingList(c *ui.Context, k kit.Colors, p palette) {
 const workerFocus = "work:"
 
 func (a *App) openWorker(ref string) {
-	fromBase := isBase(a.Screen)
+	fromBase, tab := isBase(a.Screen), a.Tab
 	a.OpenRef(ref)
 	if fromBase {
-		a.focusBack = workerFocus + ref
+		a.focusBack, a.Tab, a.tabFor = workerFocus+ref, tab, ""
 	}
 }
 

@@ -414,7 +414,7 @@ func (a *App) waitingList(c *ui.Context, k kit.Colors, p palette, items []Need) 
 			return
 		}
 		a.needList(c, k, items, open, focus)
-		if len(items) > 0 {
+		if len(items) > 0 && a.railOnBoard() {
 			ui.Row(c).Wrap().Gap(kit.Space12).Padding(kit.Space4, kit.Space12).AlignItems(ui.Center).Children(func() {
 				a.railHints(c, k, items, open)
 			})
@@ -469,7 +469,7 @@ func (a *App) needList(c *ui.Context, k kit.Colors, items []Need, open, focus st
 				continue
 			}
 			key := needKey(s.need)
-			spec := a.rowSpec(c, k, s.need, key == focus)
+			spec := a.rowSpec(c, k, s.need, key == focus && a.railOnBoard())
 			if a.railReveal == key {
 				spec.Reveal, a.railReveal = true, ""
 			}

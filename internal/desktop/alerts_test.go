@@ -494,3 +494,38 @@ func exactTexts(tt *ui.Tester, want string) int {
 	}
 	return n
 }
+
+func TestANarrowAlertTableShowsItsScrollBarAndTheBarScrollsIt(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(theme(dark), func(t *testing.T) {
+			tt := sized(t, alertsApp(t, withAlerts(goldenFixture(t))), windowWidth, windowHeight, dark)
+			head, ok := tt.Find("alert columns")
+			if !ok {
+				t.Fatalf("no table head in %q", tt.Texts())
+			}
+			tt.Move(2, 2)
+			tt.Frame()
+			img := tt.Image()
+			x, y := int(head.X)+20, int(head.Y)-kit.Space12/2
+			if img.RGBAAt(x, y) == img.RGBAAt(x, int(head.Y)-1) {
+				t.Errorf("no scroll bar above the table head at %d,%d", x, y)
+			}
+			shown := func() bool {
+				r, ok := tt.Find("Fetched")
+				return ok && r.W > 0
+			}
+			if shown() {
+				t.Fatalf("Fetched is in view before the table scrolls: %q", tt.Texts())
+			}
+			tt.Move(float32(x), float32(y))
+			tt.Frame()
+			tt.Press(float32(x), float32(y))
+			tt.Move(float32(x)+600, float32(y))
+			tt.Release(float32(x)+600, float32(y))
+			tt.Frame()
+			if !shown() {
+				t.Errorf("dragging the bar did not bring Fetched into view: %q", tt.Texts())
+			}
+		})
+	}
+}

@@ -653,7 +653,7 @@ func (a *App) statusLine(c *ui.Context, k kit.Colors, p palette) {
 		return
 	}
 	ui.Row(c).Shrink(0).Wrap().MinHeight(kit.Row).Padding(kit.Space4, kit.Space16).Gap(kit.Space8).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.Line).Label("Supervisor").Children(func() {
+		AlignContent(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.Line).Label("Supervisor").Children(func() {
 		if fleet {
 			ref := ""
 			if sup := a.knownSupervisor(); sup != nil {
@@ -811,10 +811,14 @@ func (a *App) boardMiddle(c *ui.Context, k kit.Colors, p palette) {
 		})
 	}
 	switch {
+	case a.splitFits():
+		var work func()
+		if a.detailOpen() {
+			work = func() { a.workPane(c, k, p) }
+		}
+		a.panes(c, k, p, work)
 	case !a.detailOpen():
 		a.chatPane(c, k, p, nil)
-	case a.splitFits():
-		a.panes(c, k, p, func() { a.workPane(c, k, p) })
 	default:
 		a.chatPane(c, k, p, func(height float32) ui.Element {
 			page := a.boardScrollArea(c).Shrink(1).MinHeight(0).MaxHeight(max(height*.62, blockedMax)).
@@ -925,17 +929,10 @@ func (a *App) errorCard(c *ui.Context, p palette) {
 }
 
 func (a *App) tasksReadErr() string {
-	switch {
-	case a.Screen == TasksScreen:
-		return a.reads[readTasks].err
-	case a.Screen != BoardScreen:
+	if a.Screen != TasksScreen && (a.errStatus || a.reads[readStatus].err != "") {
 		return ""
-	case a.errScreen:
-		return a.Err
-	case a.reads[readStatus].err == "":
-		return a.reads[readScreen].err
 	}
-	return ""
+	return a.tasksErr
 }
 
 func (a *App) errorCardFor(c *ui.Context, p palette, msg string) {
@@ -1042,17 +1039,6 @@ func (a *App) deliveredTarget(d Deliverable) (string, bool) {
 		return a.linkTarget(d.Ref)
 	}
 	return "", false
-}
-
-func statusPill(c *ui.Context, p palette, word string) {
-	if word == "" {
-		word = "unknown"
-	}
-	bg, fg := toneColors(word, p)
-	ui.Row(c).Gap(5).Padding(1, 8).Radius(999).Background(bg).Children(func() {
-		stateSign(c, kit.ColorsFor(p.dark), word)
-		ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(fg)
-	})
 }
 
 func toneOf(state string) string {

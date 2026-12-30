@@ -79,8 +79,11 @@ func Nav(c *ui.Context, k Colors, n NavItem) bool {
 				Background(k.Tint[TintOf(n.Fleet)]).Label("Current fleet")
 		}
 	})
-	if n.Keys != "" {
+	switch {
+	case n.Keys != "":
 		tooltip(c, k, el, n.Label+" · "+n.Keys)
+	case n.Link != "":
+		tooltip(c, k, el, n.Name())
 	}
 	return el.Clicked()
 }

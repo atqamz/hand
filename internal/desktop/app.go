@@ -127,6 +127,7 @@ type App struct {
 	statusRead   bool
 	statusBehind bool
 	tasksRead    bool
+	tasksErr     string
 	timelineRead bool
 
 	needTop        string
@@ -1108,7 +1109,7 @@ func (a *App) CloseViewer() {
 	}
 	if a.openerRef != "" && !a.liveRef(a.openerRef) || a.Screen == DocScreen && a.base == BoardScreen {
 		a.boardFocus = true
-	} else if a.taskRowRef(strings.TrimPrefix(a.focusBack, workerFocus)) {
+	} else if a.rowShown(a.focusBack) {
 		a.refocus, a.refocusAge = a.focusBack, 0
 	} else if a.base == BoardScreen {
 		a.boardFocus = true
@@ -1128,6 +1129,13 @@ func (a *App) CloseViewer() {
 	if a.Screen == TasksScreen {
 		a.refreshTaskSearch()
 	}
+}
+
+func (a *App) rowShown(key string) bool {
+	if ref, worker := strings.CutPrefix(key, workerFocus); worker {
+		return slices.ContainsFunc(a.workers(), func(r TaskRow) bool { return r.Ref == ref })
+	}
+	return a.taskRowRef(key)
 }
 
 func (a *App) taskRowRef(ref string) bool {
@@ -2289,6 +2297,16 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	if screen == BoardScreen && p.ScreenRead {
 		a.reads[readTasks] = readState{}
 	}
+	tasks := readTasks
+	if screen == BoardScreen {
+		tasks = readScreen
+	}
+	switch {
+	case read[tasks]:
+		a.tasksErr = ""
+	case !a.pollSkipped[tasks] && (errs[tasks] != nil || err != nil):
+		a.tasksErr = a.reads[tasks].err
+	}
 	a.statusBehind = a.reads[readStatus].err != ""
 	a.Stale = a.reads[readStatus].err
 	if a.Stale == "" {
@@ -2541,6 +2559,7 @@ type loaded struct {
 	TimelineOK  bool
 	TimelineErr string
 	TasksOK     bool
+	TasksErr    string
 }
 
 func fetch(model ReadModel, ctx context.Context, fleet string, screen Screen, ref string) loaded {
@@ -2562,8 +2581,11 @@ func fetch(model ReadModel, ctx context.Context, fleet string, screen Screen, re
 	var tasksErr error
 	l.Tasks, tasksErr = model.Tasks(ctx, fleet, true)
 	l.TasksOK = tasksErr == nil
-	if tasksErr != nil && ctx.Err() == nil && screen == BoardScreen {
-		l.Err = friendly(tasksErr)
+	if tasksErr != nil && ctx.Err() == nil {
+		l.TasksErr = friendly(tasksErr)
+		if screen == BoardScreen {
+			l.Err = l.TasksErr
+		}
 	}
 	switch screen {
 	case TaskScreen:
@@ -2599,7 +2621,10 @@ func (a *App) apply(l loaded) {
 	a.auth = l.Auth
 	a.statusBehind = !l.StatusOK
 	a.TimelineErr = l.TimelineErr
-	a.Stale, a.reads = l.Err, [4]readState{}
+	a.Stale, a.reads = cmp.Or(l.Err, l.TasksErr), [4]readState{}
+	if l.TasksOK || l.TasksErr != "" {
+		a.tasksErr = l.TasksErr
+	}
 	for i := range a.reads {
 		a.reads[i].fresh = l.Err != "" || i == readTimeline && l.TimelineErr != ""
 	}

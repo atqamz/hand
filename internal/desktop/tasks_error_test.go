@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/desktop"
 )
@@ -90,6 +91,46 @@ func TestATasksOnlyPollFailureDrawsTheCardAndRecovers(t *testing.T) {
 	tt.Frame()
 	mustNotText(t, tt, "The board could not be read")
 	mustText(t, tt, "Waiting on you")
+}
+
+func TestAFailedTasksReadSaysSoOnEveryPage(t *testing.T) {
+	for _, page := range []string{"Chat", "Tasks", "Skills", "Alerts"} {
+		for _, path := range []string{"reload", "poll"} {
+			t.Run(page+" by "+path, func(t *testing.T) {
+				f := goldenFixture(t)
+				app := newApp(t, f)
+				clock := newFakeClock()
+				app.Clock = clock
+				tt := sized(t, app, 1100, 760, false)
+				click(t, tt, page)
+				read := func() {
+					if path == "reload" {
+						app.Reload()
+					} else {
+						app.StartRefresh()
+						clock.Advance(desktop.FocusedRefresh)
+					}
+					tt.Frame()
+					tt.Frame()
+				}
+				f.tasksErr = errors.New(tasksFailed)
+				read()
+				mustText(t, tt, "Stale · retrying", tasksFailed)
+				other := "Skills"
+				if page == other {
+					other = "Chat"
+				}
+				click(t, tt, other)
+				tt.Frame()
+				mustText(t, tt, tasksFailed)
+				f.tasksErr = nil
+				clock.Advance(time.Hour)
+				read()
+				mustNotText(t, tt, tasksFailed)
+				mustNotText(t, tt, "Stale · retrying")
+			})
+		}
+	}
 }
 
 func TestAStatusFailureStillDrawsOneBoardCard(t *testing.T) {

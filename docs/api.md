@@ -85,7 +85,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `GET /api/v1/report/{rN}` | `ReportDetail`: report, task, delivered | the Desktop report card |
 | `GET /api/v1/session` | `Session`: `csrf` | none; the token a mutation sends |
 | `GET /api/v1/events` | a Server-Sent Events stream; see [The event stream](#the-event-stream) | Desktop and the Android app, to learn that something changed |
-| `GET /api/v1/fleets` | `Fleets`: every fleet this session proves, each with its Needs summary and supervisor pill; host level, see [The fleet list and the features](#the-fleet-list-and-the-features) | Desktop's fleet rail and the Android app's fleet list, each fleet with its status line |
+| `GET /api/v1/fleets` | `Fleets`: every fleet this session proves, each with its Needs summary and supervisor pill; host level, see [The fleet list and the features](#the-fleet-list-and-the-features) | Desktop's sidebar and the Android app's fleet list, each fleet with its status line |
 | `GET /api/v1/gc?older_than=30d` | `GC`: the old files of `reports/` and `shots/` as groups, with totals and a digest, deleting nothing; see [Old files](#old-files) | the OLD FILES ticket's dry run in Desktop and the Companion |
 | `GET /api/v1/meta` | `Meta`: Hand's version, the `features` list and the sidecar's state; host level | none; what a client checks before it shows a feature |
 | `POST /api/v1/inbox` | `InboxFile`: the stored file's inbox `name`, `label`, `kind` and `size`; see [Attachments](#attachments) | the composer's paperclip, drop and paste |
@@ -697,7 +697,7 @@ What the runner holds is a cache. It keeps each order's answer under the order's
 }
 ```
 
-`fleets` holds every fleet the request's cookies prove, in the Board's fleet order, and nothing else: a fleet it does not prove never appears, not by id, name or count. A host session proves each fleet whose `hand_board_<fleet id>` cookie holds that fleet's token, a paired Companion each fleet whose `hand_phone_<fleet id>` cookie proves it from this endpoint. `pill` and `line` are `Status.pill` and `Status.line` of that fleet, and `needs` carries `waiting`, `worst`, `worst_word`, `worst_count` and `summary` as `Status.needs` does; the two are one computation, so a list and a status read agree. A proven fleet that will not open has `unavailable: true` and no `pill` or `needs`. A fleet that has left the Board's list, and a Companion's fleet that will not open, are not listed, as the rail does not list them. The list carries no path, ref or item text.
+`fleets` holds every fleet the request's cookies prove, in the Board's fleet order, and nothing else: a fleet it does not prove never appears, not by id, name or count. A host session proves each fleet whose `hand_board_<fleet id>` cookie holds that fleet's token, a paired Companion each fleet whose `hand_phone_<fleet id>` cookie proves it from this endpoint. `pill` and `line` are `Status.pill` and `Status.line` of that fleet, and `needs` carries `waiting`, `worst`, `worst_word`, `worst_count` and `summary` as `Status.needs` does; the two are one computation, so a list and a status read agree. A proven fleet that will not open has `unavailable: true` and no `pill` or `needs`. A fleet that has left the Board's list, and a Companion's fleet that will not open, are not listed, as the sidebar does not list them. The list carries no path, ref or item text.
 
 `GET /api/v1/meta` answers any caller that can read a fleet's `status`. A paired Companion on the peer listener receives `android_latest` when the host knows one:
 

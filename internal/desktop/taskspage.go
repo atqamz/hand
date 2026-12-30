@@ -36,14 +36,16 @@ func (a *App) openTasks() {
 }
 
 func (a *App) OpenTaskSearch(q string) {
+	a.resetTaskForm()
 	a.SearchQ = strings.TrimSpace(q)
-	a.SearchStatus, a.SearchProject = taskStatusDefault, ""
-	a.SearchSince, a.SearchUntil = "", ""
-	if a.Screen == TasksScreen {
+	switch {
+	case a.Screen != TasksScreen:
+		a.Show(TasksScreen)
+	case a.SearchQ == "":
+		a.openTasks()
+	default:
 		a.SearchNow()
-		return
 	}
-	a.Show(TasksScreen)
 }
 
 func (a *App) SearchNow() {

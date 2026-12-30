@@ -33,6 +33,7 @@ func (a *App) recallBoard() {
 	a.statusRead, a.recalled, a.kept = ok, ok, ok
 	a.statusBehind = false
 	a.tasksRead, a.timelineRead = false, false
+	a.tasksErr = ""
 }
 
 func (a *App) pruneBoards() {

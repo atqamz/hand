@@ -50,6 +50,11 @@ func (a *App) panes(c *ui.Context, k kit.Colors, p palette, work func()) {
 		})
 		return
 	}
+	if work == nil {
+		a.workW = 0
+		box.Children(func() { splitClosed(c, func() { a.chatPane(c, k, p, nil) }) })
+		return
+	}
 	split := max(total-chatWidth(a.Chat, total, total+side), 0)
 	a.workW = split
 	box.Children(func() {
@@ -60,6 +65,16 @@ func (a *App) panes(c *ui.Context, k kit.Colors, p palette, work func()) {
 				a.settlePrefs()
 			}
 		}
+	})
+}
+
+func splitClosed(c *ui.Context, second func()) {
+	ui.Row(c).Grow(1).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+			ui.Box(c)
+			ui.Box(c)
+			ui.Box(c).Grow(1).MinWidth(0).Clip().Children(second)
+		})
 	})
 }
 

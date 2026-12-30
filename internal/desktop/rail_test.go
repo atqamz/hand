@@ -826,3 +826,32 @@ func TestTheCountOfHiddenTicketsOpensThem(t *testing.T) {
 		})
 	}
 }
+
+func TestTheWaitingListShowsKeysOnlyWhereTheyWork(t *testing.T) {
+	for _, page := range []string{"Tasks", "Skills", "Alerts"} {
+		t.Run(page, func(t *testing.T) {
+			tt := newTester(newApp(t, goldenFixture(t)))
+			chosen := func() (rows int) {
+				k := colorsFor(false)
+				for _, label := range tt.Texts() {
+					if r, ok := tt.Find(label); ok && strings.Contains(label, ": ") && r.H >= kit.ListRow {
+						if sameInk(tt.Image().RGBAAt(int(r.X)+1, int(r.Y+r.H/2)), k.Accent) {
+							rows++
+						}
+					}
+				}
+				return rows
+			}
+			if _, ok := tt.Find("J and K: move"); !ok || chosen() != 1 {
+				t.Fatalf("the Chat page draws %d chosen rows, texts %q", chosen(), tt.Texts())
+			}
+			click(t, tt, page)
+			for _, hint := range []string{"J and K: move", "Enter: close", "Enter: expand", "A: mark read", "1 to 9: answer"} {
+				mustNotText(t, tt, hint)
+			}
+			if n := chosen(); n != 0 {
+				t.Fatalf("%s draws %d chosen rows where no key acts on one", page, n)
+			}
+		})
+	}
+}

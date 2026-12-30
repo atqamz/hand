@@ -16,8 +16,8 @@ import (
 )
 
 type alertsState struct {
-	loaded, old bool
-	scroll      ui.ScrollState
+	loaded, old   bool
+	scroll, table ui.ScrollState
 }
 
 type AlertStats struct {
@@ -143,7 +143,19 @@ func (a *App) alertsBody(c *ui.Context, p palette) {
 		table()
 		return
 	}
-	ui.ScrollHorizontal(c.Key("alerts-table")).Shrink(0).Children(func() { table().Width(alertTableMin).Shrink(0) })
+	theme := *c.Theme()
+	theme.Scrollbar = p.neutral
+	ui.Themed(c, &theme).Shrink(0).Children(func() {
+		wide := ui.ScrollHorizontal(c.Key("alerts-table")).TrackScroll(&a.al.table).Shrink(0).Padding(kit.Space12, 0, 0)
+		if h := wide.Bounds().H; h > kit.Space12 {
+			wide.ScrollbarInsets(0, 0, h-kit.Space12, 0)
+		}
+		wide.DrawOver(func(paint *ui.Painter, r ui.Rect) {
+			paint.Scrollbar(ui.Scrollbar{Box: ui.Rect{X: r.X, Y: r.Y, W: r.W, H: kit.Space12}, Horizontal: true,
+				View: r.W, Content: alertTableMin, Offset: a.al.table.X}, ui.ScrollbarState{})
+		})
+		wide.Children(func() { table().Width(alertTableMin).Shrink(0) })
+	})
 }
 
 func (a *App) alertStats(c *ui.Context, p palette, s AlertStats) {

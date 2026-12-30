@@ -525,18 +525,21 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 	}
 	scroll := box(625, 140, 399, 500, hitScrollY)
 	for _, c := range []struct {
-		name string
-		hits []hitBox
-		want int
+		name  string
+		hits  []hitBox
+		want  int
+		width int
 	}{
-		{"a 20x32 control in the supervisor head row", []hitBox{box(752, 52, 20, 32, hitClickable)}, 1},
-		{"a 32x32 control in the supervisor head row", []hitBox{box(752, 52, 32, 32, hitClickable)}, 0},
-		{"a 32x32 control in the supervisor head row with a 20 px high pill", []hitBox{box(752, 52, 32, 20, hitClickable)}, 1},
-		{"a link scrolled above its conversation viewport", []hitBox{scroll, box(752, 60, 13, 21, hitClickable)}, 0},
-		{"a link drawn above a viewport that comes later", []hitBox{box(752, 60, 13, 21, hitClickable), scroll}, 1},
-		{"a 10x32 target below a viewport that comes first", []hitBox{scroll, box(752, 700, 10, 32, hitClickable)}, 1},
+		{"a 20x32 control in the supervisor head row", []hitBox{box(752, 52, 20, 32, hitClickable)}, 1, desktop.MinWindowWidth},
+		{"a 32x32 control in the supervisor head row", []hitBox{box(752, 52, 32, 32, hitClickable)}, 0, desktop.MinWindowWidth},
+		{"a 32x32 control in the supervisor head row with a 20 px high pill", []hitBox{box(752, 52, 32, 20, hitClickable)}, 1, desktop.MinWindowWidth},
+		{"a link scrolled above its conversation viewport", []hitBox{scroll, box(752, 60, 13, 21, hitClickable)}, 0, desktop.MinWindowWidth},
+		{"a link drawn above a viewport that comes later", []hitBox{box(752, 60, 13, 21, hitClickable), scroll}, 1, desktop.MinWindowWidth},
+		{"a 10x32 target below a viewport that comes first", []hitBox{scroll, box(752, 700, 10, 32, hitClickable)}, 1, desktop.MinWindowWidth},
+		{"a 22 px high control in the head from the split width", []hitBox{box(600, 10, 32, 22, hitClickable)}, 1, 1440},
+		{"a 24 px high control in the head from the split width", []hitBox{box(600, 10, 32, 24, hitClickable)}, 0, 1440},
 	} {
-		if got := smallTargets(c.hits, tolerance{linkW: 12, linkH: 16}, desktop.MinWindowWidth); len(got) != c.want {
+		if got := smallTargets(c.hits, tolerance{linkW: 12, linkH: 16}, c.width); len(got) != c.want {
 			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
 		}
 	}
@@ -719,6 +722,20 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 		{"a collapsed child scrolled above its own panel", []hitBox{scroller, box(100, 0, 400, 900, 0)}, 0},
 	} {
 		if got := collapsed(layer{texts: header, hits: c.hits}, 1000, 800); len(got) != c.want {
+			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
+		}
+	}
+	sideways := box(200, 250, 400, 200, hitScrollX|hitClip)
+	aside := []textBox{label("Column", 800, 300, 0, 17)}
+	for _, c := range []struct {
+		name string
+		hits []hitBox
+		want int
+	}{
+		{"a collapsed label beside a sideways scroller it does not belong to", []hitBox{sideways}, 1},
+		{"a collapsed label in the content of a sideways scroller", []hitBox{sideways, box(200, 260, 700, 180, 0)}, 0},
+	} {
+		if got := collapsed(layer{texts: aside, hits: c.hits}, 1000, 800); len(got) != c.want {
 			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
 		}
 	}

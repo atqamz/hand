@@ -194,7 +194,7 @@ func TestTheBlockedKeysAreNotInTheChatPane(t *testing.T) {
 	for width, right := range map[int]float32{780: 780, 860: 860, 1260: 1260 - kit.ListWidth} {
 		tt := sized(t, newApp(t, blockedFixture(t)), width, 700, false)
 		chatTab(t, tt, width)
-		inPane(t, tt, width, 700, "Message the supervisor", "Send", "Force")
+		inPane(t, tt, int(right), 700, "Message the supervisor", "Send", "Force")
 		left := chatLeft(t, tt)
 		head, _ := tt.Find("Waiting on you")
 		for _, key := range []string{"Enter", "Esc", "1"} {

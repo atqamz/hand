@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -301,6 +302,23 @@ func TestEachStateHasItsWordInTheHeadAndTheMarkName(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestARemoteFleetRowShowsItsFullWordsOnHover(t *testing.T) {
+	r := newRemoteUI(t, false)
+	r.status(up(r, sidecar.Unreachable))
+	r.tt.Frame()
+	texts := r.tt.Texts()
+	i := slices.IndexFunc(texts, func(s string) bool { return strings.Contains(s, ", Can't reach host") })
+	if i < 0 {
+		t.Fatalf("no sidebar row with the link word in %q", texts)
+	}
+	row := texts[i]
+	before := occurrences(r.tt, row)
+	hoverTip(t, r.tt, row)
+	if got := occurrences(r.tt, row); got <= before {
+		t.Errorf("hovering the row showed %q %d times, want more than %d: %q", row, got, before, r.tt.Texts())
 	}
 }
 
