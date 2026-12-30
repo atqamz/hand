@@ -163,20 +163,27 @@ func (a *App) runAccounts(key string, change AccountChange) {
 			var unread *AppliedUnread
 			applied := err == nil || errors.As(err, &unread)
 			here := a.Fleet.ID == fleet && a.acc.gen == gen
+			var refused *APIError
+			why := ""
+			if !applied {
+				why = skillsFriendly(err)
+				if !errors.As(err, &refused) {
+					why += ". Check Accounts for what is set now."
+				}
+			}
 			if !applied && !(here && a.Screen == SkillsScreen && a.skillsTab == accountsTab) {
 				what, done := "The share of "+shareLabel(change.Harness, change.Account), " may not have been changed"
 				if change.Spare {
 					what = "The spare account"
 				}
-				var refused *APIError
-				if errors.As(err, &refused) {
+				if refused != nil {
 					done = " was not changed"
 				}
 				a.noticeTitle = what + done
 				if a.Fleet.ID != fleet {
 					a.noticeTitle += " in " + shownText(fleetName)
 				}
-				a.notice, a.noticeKey, a.noticeError = skillsFriendly(err), "accounts:"+key, true
+				a.notice, a.noticeKey, a.noticeError = why, "accounts:"+key, true
 			}
 			if !here {
 				return
@@ -186,7 +193,7 @@ func (a *App) runAccounts(key string, change AccountChange) {
 				if change.Spare && change.Account == "" {
 					a.acc.spare = a.acc.data.Spare
 				}
-				a.accountsFailed(key, skillsFriendly(err))
+				a.accountsFailed(key, why)
 				a.loadAccounts()
 				return
 			}

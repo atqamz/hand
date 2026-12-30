@@ -321,6 +321,10 @@ func TestASaveWithoutAnAnswerIsNotCalledUnchanged(t *testing.T) {
 				if !slices.Contains(tt.Texts(), c.title) {
 					t.Errorf("no notice %q in %q", c.title, tt.Texts())
 				}
+				how := slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasSuffix(s, ". Check Accounts for what is set now.") })
+				if how != (c.err == lost) {
+					t.Errorf("says where to look: %t in %q", how, tt.Texts())
+				}
 			})
 		})
 	}
