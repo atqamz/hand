@@ -100,12 +100,12 @@ func spokenLines(out []spokenPart, lines ...string) []spokenPart {
 
 func say(r row, open bool) []spokenPart {
 	e := r.Entry
-	out := spokenLines(nil, clockOf(e.At, r.Dated))
+	at := clockOf(e.At, r.Dated)
 	switch {
 	case e.Role == "hand":
-		return spokenLines(out, shownText(e.Text))
+		return spokenLines(nil, at, shownText(e.Text))
 	case e.Role == "wakes" && len(e.Wakes) > 0:
-		out = spokenLines(out, fmt.Sprintf("%d wakes", len(e.Wakes)), wakeSpan(e))
+		out := spokenLines(nil, at, fmt.Sprintf("%d wakes", len(e.Wakes)), wakeSpan(e))
 		if open {
 			for _, w := range e.Wakes {
 				out = spokenLines(out, clockOf(w.At, r.Dated), shownText(w.Text))
@@ -114,12 +114,14 @@ func say(r row, open bool) []spokenPart {
 		return out
 	}
 	you := e.Role != "supervisor"
+	textless := e.Text == "" && len(e.Shots) == 0
+	var out []spokenPart
+	if textless {
+		out = spokenLines(out, stampOf(r))
+	}
 	out = spokenLines(out, roleName(e))
 	if !you && r.ModelChanged {
 		out = spokenLines(out, e.Model)
-	}
-	if d := delivery(e); d != "" {
-		out = spokenLines(out, d)
 	}
 	placed := make([]bool, len(e.Shots))
 	switch {
@@ -153,6 +155,9 @@ func say(r row, open bool) []spokenPart {
 		if !placed[i] {
 			out = sayShot(out, s)
 		}
+	}
+	if !textless {
+		out = spokenLines(out, stampOf(r))
 	}
 	return out
 }

@@ -286,7 +286,7 @@ func (a *App) textless(c *ui.Context, k kit.Colors, column float32, r row) {
 	e := r.Entry
 	who := roleName(e)
 	captionBox(c, k, column).Label("Message from " + who).Children(func() {
-		a.captionTime(c, clockOf(e.At, r.Dated))
+		a.captionTime(c, stampOf(r))
 		a.captionText(c, who)
 		if e.Role == "supervisor" && r.ModelChanged {
 			a.captionText(c, e.Model)
@@ -337,6 +337,14 @@ func delivery(e Entry) string {
 	return ""
 }
 
+func stampOf(r row) string {
+	stamp := clockOf(r.Entry.At, r.Dated)
+	if d := delivery(r.Entry); d != "" {
+		stamp += " · " + d
+	}
+	return stamp
+}
+
 func (a *App) message(c *ui.Context, k kit.Colors, column float32, r row) {
 	e := r.Entry
 	you := e.Role != "supervisor"
@@ -345,10 +353,7 @@ func (a *App) message(c *ui.Context, k kit.Colors, column float32, r row) {
 	if you {
 		fill, fg, line, soft = k.You, k.YouFG, k.YouLine, k.YouTime
 	}
-	stamp := clockOf(e.At, r.Dated)
-	if d := delivery(e); d != "" {
-		stamp += " · " + d
-	}
+	stamp := stampOf(r)
 	var (
 		parts  []inlinePart
 		placed []bool
