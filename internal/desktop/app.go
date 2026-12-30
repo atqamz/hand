@@ -147,6 +147,7 @@ type App struct {
 	denyFired      map[string]string
 	focusSend      bool
 	focusNote      bool
+	composerTall   bool
 	typingIn       int
 	typingSecretAt string
 	decTried       string

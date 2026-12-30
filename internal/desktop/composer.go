@@ -33,7 +33,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 		_, viewport := c.Size()
 		clip := c.Services()
 		var message ui.Element
-		ui.Row(c).FillWidth().AlignItems(ui.End).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Justify(ui.End).Children(func() {
 			message = ui.TextAreaBase(c, &a.Draft).Label("Message the supervisor").Placeholder("Message the supervisor").
 				Lines(1, composerLines(viewport)).FixedLineHeight(kit.Body.Line).
 				Grow(1).MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
@@ -52,6 +52,9 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 					a.Send()
 					return true
 				})
+			if basis := a.composerBasis(c, message); basis > 0 {
+				message.Basis(basis)
+			}
 			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Padding(0, kit.Space6, kit.Space4, 0).Children(func() {
 				if kit.IconButton(c, k, "composer:attach", "Attach files", "attach") {
 					a.PickFiles()
@@ -90,6 +93,18 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 		box.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
 	}
 	a.composerH = box.Bounds().H
+}
+
+func (a *App) composerBasis(c *ui.Context, message ui.Element) float32 {
+	a.composerTall = message.Composing() && (a.composerTall || message.Bounds().H > kit.Tap)
+	switch {
+	case a.composerTall || strings.ContainsAny(a.Draft, "\n\r\u2028\u2029"):
+		return composerMax
+	case a.Draft == "":
+		return 0
+	}
+	width, _ := c.MeasureText(0, ui.Span{Text: strings.ReplaceAll(a.Draft, "\t", "        ") + "|"})
+	return width + 2*kit.Space10
 }
 
 func composerLines(viewport float32) int {
