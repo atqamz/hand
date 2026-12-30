@@ -98,12 +98,12 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 func (a *App) composerBasis(c *ui.Context, message ui.Element) float32 {
 	a.composerTall = message.Composing() && (a.composerTall || message.Bounds().H > kit.Tap)
 	switch {
-	case a.composerTall || strings.Contains(a.Draft, "\n"):
+	case a.composerTall || strings.ContainsAny(a.Draft, "\n\r\u2028\u2029"):
 		return composerMax
 	case a.Draft == "":
 		return 0
 	}
-	width, _ := c.MeasureText(0, ui.Span{Text: a.Draft + "|"})
+	width, _ := c.MeasureText(0, ui.Span{Text: strings.ReplaceAll(a.Draft, "\t", "        ") + "|"})
 	return width + 2*kit.Space10
 }
 

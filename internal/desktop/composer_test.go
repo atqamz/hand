@@ -1048,6 +1048,9 @@ func TestALongMessageTakesTheWholeBoxWithTheButtonsBelow(t *testing.T) {
 			below := func() bool {
 				t.Helper()
 				tt.Frame()
+				if tt.FramePending() {
+					t.Fatalf("%q: the composer never settles", app.Draft)
+				}
 				box, text := composerBox(t, tt), composerText(t, tt)
 				send, ok := tt.Find("Send")
 				if !ok {
@@ -1106,6 +1109,14 @@ func TestALongMessageTakesTheWholeBoxWithTheButtonsBelow(t *testing.T) {
 			if below() {
 				t.Fatal("a short message kept the buttons below")
 			}
+
+			for _, draft := range []string{"a\rb", "a\u2028b", "a\u2029b", strings.Repeat("a\t", 20)} {
+				app.Draft = draft
+				if !below() {
+					t.Fatalf("%q stayed beside the buttons", draft)
+				}
+			}
+			replace("b")
 
 			composed := strings.Repeat("nihao ", 30)
 			tt.Compose(composed, 0)
