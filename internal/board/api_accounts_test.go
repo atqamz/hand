@@ -94,6 +94,21 @@ func TestAPIStatusListsTheShares(t *testing.T) {
 		t.Fatalf("without a reading = %+v", unread)
 	}
 	ctx := t.Context()
+	spareOf := func(set string, sideUsed float64) string {
+		t.Helper()
+		if _, err := r.fx.st.SetAccountSpare(ctx, "claude", set); err != nil {
+			t.Fatal(err)
+		}
+		r.used(t, "side", sideUsed)
+		_, got := status()
+		return got.Shares[i].Spare + got.Shares[1-i].Spare
+	}
+	if _, err := r.fx.st.SetAccountDefault(ctx, "", "claude", "studio"); err != nil {
+		t.Fatal(err)
+	}
+	if off, on, held, off2 := spareOf("", 1), spareOf("side", 1), spareOf("side", 61), spareOf("", 61); off+held+off2 != "" || on != "side" {
+		t.Fatalf("the spare of the held account: off %q, on %q, held %q, off again %q", off, on, held, off2)
+	}
 	task, err := r.fx.st.AddTask(ctx, "hand", "Fix login", "")
 	if err != nil {
 		t.Fatal(err)
@@ -189,6 +204,7 @@ func TestAPIAccountsRefusesWhatTheCommandRefusesAndChangesNothing(t *testing.T) 
 		{"no account", "share", `{"harness":"claude","daily":20}`, fine, "", 400, "send one JSON object"},
 		{"an unlisted account", "share", `{"harness":"claude","account":"gone","daily":20}`, fine, "", 404, `accounts.json has no claude account "gone"`},
 		{"another harness", "share", `{"harness":"codex","account":"default","daily":20}`, fine, "", 400, "only claude accounts do"},
+		{"another harness off", "share", `{"harness":"codex","account":"default","off":true}`, fine, "", 400, "only claude accounts do"},
 		{"a share over a fault", "share", `{"harness":"claude","account":"side","daily":20}`, `{"claude":{"side":"x"}}`, "", 400, "budget.json: claude side wants a number"},
 		{"off over a fault", "share", `{"harness":"claude","account":"side","off":true}`, `{"claude":`, "", 400, "budget.json: not JSON"},
 		{"the own account as the spare", "spare", `{"harness":"claude","account":"studio"}`, fine, "", 400, "is the fleet's own account"},
@@ -204,7 +220,6 @@ func TestAPIAccountsRefusesWhatTheCommandRefusesAndChangesNothing(t *testing.T) 
 			r.write(t, "budget.json", c.budget)
 			if c.accounts != "" {
 				r.write(t, "accounts.json", c.accounts)
-		{"another harness off", "share", `{"harness":"codex","account":"default","off":true}`, fine, "", 400, "only claude accounts do"},
 			}
 			e := testAPIError(t, apiPostRaw(t, h, "/api/v1/accounts/"+c.path, c.body, token, true), c.code, map[int]string{400: "bad_request", 404: "not_found"}[c.code])
 			if !strings.Contains(e.Message, c.want) || strings.Contains(e.Message, r.root) || strings.HasPrefix(e.Message, "invalid") {

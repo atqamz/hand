@@ -14,6 +14,7 @@ type Share struct {
 	Used    int      `json:"used"`
 	Open    int      `json:"open"`
 	Opens   string   `json:"opens,omitempty"`
+	Spare   string   `json:"spare,omitempty"`
 	Stopped []string `json:"stopped"`
 }
 

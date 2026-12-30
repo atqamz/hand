@@ -47,7 +47,7 @@ The Skills screen has three views: Skills, Secrets and Accounts. The Accounts vi
 
 The window checks only that the field holds a number; the Board holds every other rule, and its refusal is shown in its own words. While `accounts.json` or `budget.json` has a fault, the view names the file and the fault and the share controls are off. A window paired to another host shows the values and draws no control. An older Board gets one line that says to update Hand. Typed text stays while the view reads again.
 
-Above the board, an account at its share draws a card like a usage limit card, with when more opens and the workers that wait. Accounts with a share that is open are one quiet line each, and a fault in the two files is one line. Without a share nothing is drawn.
+Above the board, an account at its share draws a card like a usage limit card, with when more opens, the workers that wait and, while new workers start on the spare account, its name. Accounts with a share that is open are one quiet line each, and a fault in the two files is one line. Without a share nothing is drawn.
 
 ## Secrets
 

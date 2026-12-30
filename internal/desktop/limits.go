@@ -58,6 +58,9 @@ func (a *App) shareCard(c *ui.Context, p palette, s Share) {
 			stopped = "Stopped: " + strings.Join(s.Stopped, ", ")
 		}
 		ui.Text(c, stopped).FontSize(kit.Meta.Size).TextColor(p.neutral)
+		if s.Spare != "" {
+			ui.Text(c, "New workers start on the spare, "+shareLabel(s.Harness, s.Spare)+".").FontSize(kit.Meta.Size).TextColor(p.neutral)
+		}
 	})
 }
 

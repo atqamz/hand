@@ -38,8 +38,8 @@ func TestScenesAUsageLimitCard(t *testing.T) {
 			{Harness: "claude", Account: "studio", Known: true, Held: true, Used: 61, Open: 60, Opens: "2026-11-02T00:00:00Z", Stopped: []string{"a12", "a15"}},
 			{Harness: "claude", Account: "side", Known: true, Held: true, Used: 20, Open: 20, Opens: "2026-11-03T00:00:00Z", Stopped: []string{}},
 		}, ""},
-		{"share-held-narrow-720x700", 720, 700, nil, []string{"! claude (studio) is at your own share", "Stopped: a12, a15"}, []desktop.Share{
-			{Harness: "claude", Account: "studio", Known: true, Held: true, Used: 61, Open: 60, Opens: "2026-11-02T00:00:00Z", Stopped: []string{"a12", "a15"}},
+		{"share-held-narrow-720x700", 720, 700, nil, []string{"! claude (studio) is at your own share", "Stopped: a12, a15", "New workers start on the spare, claude (side)."}, []desktop.Share{
+			{Harness: "claude", Account: "studio", Known: true, Held: true, Used: 61, Open: 60, Opens: "2026-11-02T00:00:00Z", Spare: "side", Stopped: []string{"a12", "a15"}},
 		}, ""},
 		{"share-fault-1100x760", windowWidth, windowHeight, nil, []string{"The shares cannot be read: budget.json: claude side wants a number above 0 and at most 100"}, nil, "budget.json: claude side wants a number above 0 and at most 100"},
 	}

@@ -23,6 +23,7 @@ type APIShare struct {
 	Used    int      `json:"used"`
 	Open    int      `json:"open"`
 	Opens   string   `json:"opens,omitempty"`
+	Spare   string   `json:"spare,omitempty"`
 	Stopped []string `json:"stopped"`
 }
 
@@ -83,7 +84,39 @@ func (b *Board) apiShares(ctx context.Context) (shares []APIShare, fault string,
 		}
 		shares = append(shares, item)
 	}
+	if err := b.nameSpare(ctx, shares); err != nil {
+		return nil, "", err
+	}
 	return shares, "", nil
+}
+
+func (b *Board) nameSpare(ctx context.Context, shares []APIShare) error {
+	spare, err := b.st.AccountSpare(ctx, budget.Harness)
+	if err != nil || spare == "" {
+		return err
+	}
+	defaults, err := b.st.AccountDefaults(ctx)
+	if err != nil {
+		return err
+	}
+	own := cmp.Or(defaults.Named("", budget.Harness), state.DefaultAccount)
+	i := slices.IndexFunc(shares, func(s APIShare) bool { return s.Account == own && s.Held && s.Used < 100 })
+	if i < 0 || slices.ContainsFunc(shares, func(s APIShare) bool { return s.Account == spare && s.Held }) {
+		return nil
+	}
+	if spare != state.DefaultAccount {
+		listed, err := harness.LoadAccounts(b.o.Harness.Getenv)
+		if err != nil || !slices.ContainsFunc(listed, func(a harness.Account) bool { return a.Harness == budget.Harness && a.Name == spare }) {
+			return nil
+		}
+	}
+	for _, name := range []string{own, spare} {
+		if _, limited, err := b.st.ActiveLimit(ctx, budget.Harness, name); err != nil || limited {
+			return err
+		}
+	}
+	shares[i].Spare = spare
+	return nil
 }
 
 func (b *Board) apiAccountsData(ctx context.Context) (APIAccounts, error) {

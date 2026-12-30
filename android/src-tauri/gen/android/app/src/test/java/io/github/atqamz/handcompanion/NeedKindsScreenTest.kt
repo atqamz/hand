@@ -74,7 +74,7 @@ private val withLimits =
         "codex is at its usage limit, reset unknown · a4"
       )
   )
-private val atShare = queue().copy(limits = listOf("claude (studio) is at your own share, opens at 30 Dec 00:00 · a12 a15"))
+private val atShare = queue().copy(limits = listOf("claude (studio) is at your own share, opens at 30 Dec 00:00 · new workers start on claude (side) · a12 a15"))
 
 class NeedKindsScreenTest {
   @get:Rule

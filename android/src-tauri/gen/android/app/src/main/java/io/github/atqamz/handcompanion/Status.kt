@@ -132,7 +132,8 @@ data class Share(
   val account: String,
   val held: Boolean,
   val opens: String? = null,
-  val stopped: List<String> = emptyList()
+  val stopped: List<String> = emptyList(),
+  val spare: String = ""
 )
 
 fun accountLabel(harness: String?, account: String?): String {

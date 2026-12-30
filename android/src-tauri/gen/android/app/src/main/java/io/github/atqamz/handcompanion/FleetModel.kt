@@ -324,7 +324,8 @@ fun limitLine(limit: Limit): String {
 
 fun shareLine(share: Share): String {
   val opens = share.opens?.let(::localDay)?.let { "opens at $it" } ?: "opening time unknown"
-  return listOf("${share.harness} (${share.account}) is at your own share, $opens", share.stopped.joinToString(" "))
+  val spare = if (share.spare.isEmpty()) "" else "new workers start on ${share.harness} (${share.spare})"
+  return listOf("${share.harness} (${share.account}) is at your own share, $opens", spare, share.stopped.joinToString(" "))
     .filter(String::isNotEmpty)
     .joinToString(" · ")
 }

@@ -2035,13 +2035,13 @@ class FleetModelTest {
   fun aHeldShareIsOneLineAndAnOpenOneIsNone() = runBlocking {
     val opens = "2026-12-30T00:00:00Z"
     val shares =
-      """"shares":[{"harness":"claude","account":"studio","known":true,"held":true,"used":61,"open":60,"opens":"$opens","stopped":["a12","a15"]},""" +
+      """"shares":[{"harness":"claude","account":"studio","known":true,"held":true,"used":61,"open":60,"opens":"$opens","spare":"side","stopped":["a12","a15"]},""" +
         """{"harness":"claude","account":"side","known":true,"held":false,"used":5,"open":60,"stopped":[]}],"""
     val body = status(listOf()).body.replace(""""agent_state"""", shares + """"agent_state"""")
     val model = model(Board({ Raw(200, body) }))
     model.refresh()
     assertEquals(
-      listOf("claude (studio) is at your own share, opens at ${localDay(opens)} · a12 a15"),
+      listOf("claude (studio) is at your own share, opens at ${localDay(opens)} · new workers start on claude (side) · a12 a15"),
       model.now().limits
     )
     assertTrue(Regex("(29|30|31) Dec \\d\\d:\\d\\d").matches(localDay(opens)!!))
