@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -107,6 +108,25 @@ func TestAKeySendsNoAnswerThatIsOutOfView(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAChoiceKeyKeepsTheShownAnswerFromLeavingForASecond(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := answering(t, width, height, dark, decisionNeed("d1"), nil)
+		h.press(ui.Key1)
+		h.clock.Advance(750 * time.Millisecond)
+		h.press(ui.Key1)
+		h.clock.Advance(400 * time.Millisecond)
+		h.press(ui.KeyEnter)
+		if n := h.f.count("answer:d1"); n != 0 {
+			t.Fatalf("%d answers sent 400 ms after a choice key", n)
+		}
+		h.wait()
+		h.press(ui.KeyEnter)
+		if n := h.f.count("answer:d1"); n != 1 {
+			t.Fatalf("%d answers sent after a second without a key, want 1", n)
+		}
+	})
 }
 
 func TestTheSendButtonsKeysSendNoAnswerThatIsOutOfView(t *testing.T) {

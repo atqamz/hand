@@ -133,6 +133,28 @@ func TestLayoutNoRuleIsDoubled(t *testing.T) {
 	})
 }
 
+func TestLayoutAnEdgeScrolledToTheAnswerRowIsNoSecondRule(t *testing.T) {
+	for _, sc := range layoutScenes() {
+		if sc.name != "ask" {
+			continue
+		}
+		inBothThemes(t, "1024x768", func(t *testing.T, dark bool) {
+			tt := sc.open(t, 1024, 768, dark)
+			board, ok := tt.Find("The board")
+			if !ok || board.H == 0 {
+				t.Fatalf("no open item in %q", brief(tt))
+			}
+			var found []string
+			for range 90 {
+				tt.Scroll(board.X+board.W/2, board.Y+board.H/2, 0, 1)
+				tt.Frame()
+				found = append(found, doubledRules(rulePairs(tt.Image(), dark), hitsOf(tt), tolerances())...)
+			}
+			report(t, "double hairline", found)
+		})
+	}
+}
+
 func ruleRows(img *image.RGBA, colors ...ui.Color) map[int][][2]int {
 	b := img.Bounds()
 	want := make([][3]uint8, len(colors))

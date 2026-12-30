@@ -950,10 +950,14 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top str
 			a.needBody(c, k, p, need)
 		})
 		if answer := a.needAnswer(c, k, p, need); answer != nil {
-			ui.Scroll(c.Key("answer:"+a.Fleet.ID+":"+needKey(need))).Label("Your answer").TrackScroll(&a.answerScroll).
-				Shrink(0).MaxHeight(max(height/2, minAnswer)).Padding(kit.Space10, 15).
-				BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Children(func() {
-				ui.Column(c.Key("answer")).Gap(kit.Space8).IgnoreInput(a.settling()).Children(answer)
+			ui.Column(c.Key("answer-row")).Shrink(0).Children(func() {
+				ui.Scroll(c.Key("answer:"+a.Fleet.ID+":"+needKey(need))).Label("Your answer").TrackScroll(&a.answerScroll).
+					MaxHeight(max(height/2, minAnswer)).Padding(kit.Space10, 15).
+					BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Children(func() {
+					ui.Column(c.Key("answer")).Gap(kit.Space8).IgnoreInput(a.settling()).Children(answer)
+				})
+				ui.Box(c).Absolute().Top(-kit.Space8).Left(0).Right(0).Height(kit.Space8).
+					Gradient(k.BG.Alpha(0), k.BG, 180).IgnoreInput(true)
 			})
 		}
 		if veil {
@@ -1939,6 +1943,7 @@ func (a *App) choiceKeys(c *ui.Context, d DecisionDetail, port *ui.Handle) {
 		}
 		if c.Shortcut(0, key) || shifted && c.Shortcut(ui.Shift, key) {
 			a.pickChoice(o.Value, d.Options, d.Decision.Multi)
+			a.answerPaused()
 			if !inView(c, a.answerAt(answerKey(a.Fleet.ID, d.Decision.Ref), o.Value), port) {
 				a.showAnswer(o.Value)
 			}
