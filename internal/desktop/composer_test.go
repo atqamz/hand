@@ -893,6 +893,9 @@ func TestTheTextBoxGrowsToFortyPercentThenScrolls(t *testing.T) {
 			if bottom := box.Y + box.H; bottom > float32(tc.height) {
 				t.Errorf("the grown composer ends at %.0f in a %d px window", bottom, tc.height)
 			}
+			if send, ok := tt.Find("Send"); !ok || send.Y < grown.Y+grown.H || send.Y+send.H > box.Y+box.H {
+				t.Errorf("Send is at %.0f, want below the text that ends at %.0f and inside the box", send.Y, grown.Y+grown.H)
+			}
 			if gap := float32(tc.height) - (box.Y + box.H); gap < 15 || gap > 17 {
 				t.Errorf("the grown composer ends %.0f px above the bottom, want 16", gap)
 			}
@@ -1032,5 +1035,120 @@ func TestADisabledSendReadsAsQuietText(t *testing.T) {
 				t.Errorf("enabled Send's fill is %v, want primary %v", got, k.Primary)
 			}
 		})
+	}
+}
+
+func TestALongMessageTakesTheWholeBoxWithTheButtonsBelow(t *testing.T) {
+	for _, width := range []int{900, 1100} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			f := goldenFixture(t)
+			app := newApp(t, f)
+			tt := sized(t, app, width, 760, false)
+			click(t, tt, "Message the supervisor")
+			below := func() bool {
+				t.Helper()
+				tt.Frame()
+				box, text := composerBox(t, tt), composerText(t, tt)
+				send, ok := tt.Find("Send")
+				if !ok {
+					t.Fatal("no Send button")
+				}
+				if send.Y+send.H > box.Y+box.H || box.Y+box.H > 760 {
+					t.Fatalf("Send ends at %.0f, the box at %.0f", send.Y+send.H, box.Y+box.H)
+				}
+				if send.Y >= text.Y+text.H {
+					if full := box.W - 2*kit.Space4 - 2; text.W != full {
+						t.Fatalf("%q: above the buttons the text is %.0f wide, want %.0f", app.Draft, text.W, full)
+					}
+					return true
+				}
+				if text.H != 44 || text.X+text.W > send.X {
+					t.Fatalf("%q: beside the buttons the text is %.0f high and ends at %.0f, Send starts at %.0f",
+						app.Draft, text.H, text.X+text.W, send.X)
+				}
+				return false
+			}
+			const words = "merge them "
+			for i := 0; !below(); i++ {
+				if i > 200 {
+					t.Fatal("the buttons never moved below")
+				}
+				tt.Type(string(words[i%len(words)]))
+			}
+			border := app.Draft
+			tt.Type("x")
+			if !below() {
+				t.Fatalf("%q went back beside the buttons", app.Draft)
+			}
+			tt.Key(0, ui.KeyBackspace)
+			if !below() || app.Draft != border {
+				t.Fatalf("%q went back beside the buttons", app.Draft)
+			}
+			tt.Key(0, ui.KeyBackspace)
+			if below() {
+				t.Fatalf("%q fits and kept the buttons below", app.Draft)
+			}
+			tt.Type(border[len(border)-1:])
+			if !below() {
+				t.Fatalf("%q does not fit and stayed beside the buttons", app.Draft)
+			}
+
+			replace := func(text string) {
+				tt.Key(ui.Cmd, ui.KeyA)
+				tt.Key(0, ui.KeyBackspace)
+				tt.Type(text)
+			}
+			replace("a\nb")
+			if !below() {
+				t.Fatal("two lines stayed beside the buttons")
+			}
+			replace("b")
+			if below() {
+				t.Fatal("a short message kept the buttons below")
+			}
+
+			composed := strings.Repeat("nihao ", 30)
+			tt.Compose(composed, 0)
+			tt.Frame()
+			tt.Compose(composed+"a", 0)
+			if !below() {
+				t.Fatal("a long composition stayed beside the buttons")
+			}
+			tt.Compose("", 0)
+			if below() {
+				t.Fatal("an ended composition kept the buttons below")
+			}
+
+			word := strings.Repeat("a", 200)
+			replace(word)
+			below()
+			click(t, tt, "Send")
+			if f.sentText != word {
+				t.Errorf("sent %q, want the typed word unchanged", f.sentText)
+			}
+		})
+	}
+}
+
+func TestScenesTheComposerLongMessage(t *testing.T) {
+	const text = "Merge the two notes into one message and keep the second paragraph. " +
+		"Say that the nightly run passed on every system we test, and that the release can go out on Monday " +
+		"once the changelog is read."
+	for _, width := range []int{880, 1100} {
+		for _, dark := range []bool{false, true} {
+			name := fmt.Sprintf("37-composer-long-%dx760-%s", width, theme(dark))
+			t.Run(name, func(t *testing.T) {
+				app := newApp(t, goldenFixture(t))
+				app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
+				tt := sized(t, app, width, 760, dark)
+				if width < kit.BoardWidth {
+					click(t, tt, "Chat")
+				}
+				click(t, tt, "Message the supervisor")
+				tt.Type(text)
+				tt.Frame()
+				shotSized(t, tt, name, width, 760)
+			})
+		}
 	}
 }
