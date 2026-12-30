@@ -358,6 +358,7 @@ func TestTheStallWakeAsksForAWorkerWhileTheSpareIsOpen(t *testing.T) {
 		t.Fatalf("%d stall wakes while both accounts are held", n)
 	}
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"side": filepath.Join(t.TempDir(), "gone")}})
+	stallTick(t, fx)
 	writeBudget(t, h, `{"claude":{"default":20,"side":40}}`)
 	stallTick(t, fx)
 	stallTick(t, fx)
@@ -375,6 +376,7 @@ func TestTheStallWakeAsksForAWorkerWhileTheSpareIsOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.ok("account", "default", "--project", "app", "claude", "default")
+	stallTick(t, fx)
 	h.advance(5 * time.Hour)
 	stallTick(t, fx)
 	stallTick(t, fx)
