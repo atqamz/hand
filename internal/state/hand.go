@@ -126,7 +126,8 @@ func (s *Store) HandTarget(ctx context.Context, task, want int64) (Attempt, stri
 	case e.Kind == "attempt.blocked":
 		return a, ref + " is blocked at a question", nil
 	}
-	return a, "", nil
+	why, _, err := s.LeftSpare(ctx, a)
+	return a, why, err
 }
 
 func (s *Store) StartHand(ctx context.Context, h Hand, to int64) (string, error) {

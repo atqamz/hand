@@ -428,3 +428,105 @@ func TestAReaderStartsOnTheSpareToo(t *testing.T) {
 		t.Fatalf("the reader ran on %q", got)
 	}
 }
+
+func onTheSpare(t *testing.T, extra ...string) *attemptFixture {
+	t.Helper()
+	fx := newAttemptFixture(t)
+	spareFolders(t, fx.h)
+	fx.h.ok("account", "spare", "claude", "side")
+	atShare(t, fx.h)
+	has(t, "start", fx.h.ok(accountStart(fx, "t1", extra...)...), "account: side (")
+	writeBudget(t, fx.h, `{}`)
+	return fx
+}
+
+func TestWorkOfASpareThatIsNoLongerTheSpareIsNotContinuedThere(t *testing.T) {
+	t.Parallel()
+	off := []string{"--clear"}
+	const stays = "account: side (continued a1)\n"
+	for _, c := range []struct {
+		name          string
+		start, extra  []string
+		spare, own    []string
+		wants, chains string
+	}{
+		{name: "off", spare: off, wants: "the spare is off now"},
+		{name: "another spare", spare: []string{"other"}, wants: "the spare is claude (other) now"},
+		{name: "off, to the own account", spare: off, extra: []string{"--account", "default"}, wants: "account: default (--account)\n"},
+		{name: "off, to the old spare by name", spare: off, extra: []string{"--account", "side"}, wants: "account: side (--account)\n", chains: "account: side (continued a2)\n"},
+		{name: "off, started there by name", start: []string{"--account", "side"}, spare: off, wants: stays},
+		{name: "still the spare", spare: []string{"side"}, wants: stays, chains: "the spare is off now"},
+		{name: "now the own account", spare: off, own: []string{"side"}, wants: stays},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			fx := onTheSpare(t, c.start...)
+			h := fx.h
+			st := openStore(t, h)
+			first, err := st.Attempt(context.Background(), 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next := func(prev, want string, extra ...string) {
+				t.Helper()
+				h.ok("attempt", "stop", prev)
+				h.ok("attempt", "clean", prev)
+				out, errOut, code := h.run(accountStart(fx, "t1", append([]string{"--continue", prev}, extra...)...)...)
+				if strings.HasPrefix(want, "account: ") {
+					has(t, "continue "+prev, out, want, "continues: "+prev+"\n", "branch: "+first.Branch+"\n")
+					return
+				}
+				if code != 3 || out != "" {
+					t.Fatalf("continue %s: exit %d: %s%s", prev, code, out, errOut)
+				}
+				has(t, "continue "+prev, errOut, prev+" is on claude (side), which was the spare account of this fleet; "+want+", so Hand does not continue "+prev+" there and that conversation is lost.",
+					"Start the work fresh on claude (default)", "`--account default`")
+			}
+			h.ok(append([]string{"account", "spare", "claude"}, c.spare...)...)
+			if c.own != nil {
+				h.ok(append([]string{"account", "default", "claude"}, c.own...)...)
+			}
+			next("a1", c.wants, c.extra...)
+			if c.chains != "" {
+				h.ok("account", "spare", "claude", "--clear")
+				next("a2", c.chains)
+			}
+		})
+	}
+}
+
+func TestHandTypesNothingToAWorkerOnASpareThatIsOff(t *testing.T) {
+	const why = "a1 is on claude (side), which was the spare account of this fleet; the spare is off now"
+	t.Run("an answer", func(t *testing.T) {
+		fx := onTheSpare(t)
+		st := openStore(t, fx.h)
+		fx.h.ok("report", "add", "--attempt", "a1", "--status", "stuck", "--text", "Which colour?")
+		fx.h.ok("decision", "ask", "--to", "a1", "t1", colours)
+		fx.h.ok("decision", "ask", "--to", "a1", "t1", colours)
+		fx.rt.set(func(rt *fakeRuntime) { rt.status = "working" })
+		stop := startWatchPastFirstPass(t, fx)
+		has(t, "the spare is on", fx.h.ok("decision", "answer", "d1", "1"), "yes: Hand sends this answer to a1")
+		fx.h.ok("account", "spare", "claude", "--clear")
+		has(t, "the spare is off", fx.h.ok("decision", "answer", "d2", "1"), "no: "+why)
+		fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+		eventually(t, func() bool { return lastDetail(t, st, "order.failed") == "a1: send d1: not sent: "+why })
+		stop()
+		if sent := fx.rt.prompts(); len(sent) != 0 {
+			t.Fatalf("typed to the old spare: %q", sent)
+		}
+		if a, err := st.Attempt(context.Background(), 1); err != nil || a.Status != state.AttemptRunning {
+			t.Fatalf("a1 is %s, %v", a.Status, err)
+		}
+		has(t, "a message by command", fx.h.ok("attempt", "send", "--text", "commit and push", "a1"), "attempt: a1\n")
+	})
+	t.Run("a reminder", func(t *testing.T) {
+		s := silentOn(t, onTheSpare(t))
+		s.fx.h.ok("account", "spare", "claude", "--clear")
+		startWatch(t, s.fx)
+		s.turn()
+		eventually(t, func() bool { return s.quietWakes() == 1 })
+		if sent := s.fx.rt.prompts(); len(sent) != 0 {
+			t.Fatalf("typed to the old spare: %q", sent)
+		}
+	})
+}

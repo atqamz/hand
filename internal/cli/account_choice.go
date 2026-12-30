@@ -18,6 +18,7 @@ import (
 type accountChoice struct {
 	name, source, folder string
 	listed, movable      bool
+	spare                bool
 }
 
 func (c accountChoice) receipt() string {
@@ -100,6 +101,16 @@ func (r *runner) chooseAccount(ctx context.Context, st *state.Store, verb, proje
 	var c accountChoice
 	c.name, c.source = pickAccount(defaults, project, harnessName, given, prev)
 	c.movable = prev.ID == 0 && fleetsOwn(c.source)
+	if given == "" && prev.Harness == harnessName && prev.Account != "" {
+		why, own, err := st.LeftSpare(ctx, prev)
+		if err != nil {
+			return c, err
+		}
+		if why != "" {
+			return c, fmt.Errorf("%w: %s: %s, so Hand does not continue %s there and that conversation is lost. Start the work fresh on %s (%s), the account that the fleet uses for it: the same command with `--account %s` starts a new worker there, on the branch of %s", state.ErrConflict, verb, why, state.AttemptRef(prev.ID), harnessName, own, own, state.AttemptRef(prev.ID))
+		}
+		c.spare = prev.Spare
+	}
 	if c.name == state.DefaultAccount {
 		accounts, _ := harness.LoadAccounts(r.env.Getenv)
 		c.listed = slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == harnessName })

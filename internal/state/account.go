@@ -114,6 +114,32 @@ func (s *Store) AccountSpare(ctx context.Context, harness string) (string, error
 	return name, err
 }
 
+func (s *Store) LeftSpare(ctx context.Context, a Attempt) (why, own string, err error) {
+	if !a.Spare {
+		return "", "", nil
+	}
+	spare, err := s.AccountSpare(ctx, a.Harness)
+	if err != nil || spare == a.Account {
+		return "", "", err
+	}
+	task, err := s.Task(ctx, a.TaskID)
+	if err != nil {
+		return "", "", err
+	}
+	defaults, err := s.AccountDefaults(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if own = cmp.Or(defaults.Named(task.Project, a.Harness), defaults.Named("", a.Harness), DefaultAccount); own == a.Account {
+		return "", "", nil
+	}
+	now := "the spare is off now"
+	if spare != "" {
+		now = "the spare is " + shareLabel(a.Harness, spare) + " now"
+	}
+	return AttemptRef(a.ID) + " is on " + shareLabel(a.Harness, a.Account) + ", which was the spare account of this fleet; " + now, own, nil
+}
+
 func (s *Store) SetAccountSpare(ctx context.Context, harness, name string) (old string, err error) {
 	if name != "" && name != DefaultAccount && !ValidProjectName(name) {
 		return "", fmt.Errorf("%w: account %q must be %s", ErrInvalid, name, projectName)

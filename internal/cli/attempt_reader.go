@@ -160,7 +160,7 @@ func startReader(r *runner, taskID int64, spec harness.Spec, brief []byte, paths
 			return err
 		}
 		r.warnLiveAttempts(ctx, st)
-		a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, Reader: true,
+		a, err := st.AddAttempt(ctx, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, Spare: chosen.spare, Reader: true,
 			Argv: harness.ReaderArgv(bin, spec, harness.NewSessionID(), prompt)}, fleet.Worktrees(r.root, r.fleet.ID))
 		if err != nil {
 			return startedNothing(err)

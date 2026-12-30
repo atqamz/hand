@@ -46,7 +46,7 @@ hand account default --project NAME claude work   # one project's
 hand attempt start --account work …               # one start
 ```
 
-A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness, else on the project's choice, else on the fleet's, else on `default`. While the account of the last two is held at your share, a new start goes on the fleet's [spare account](#spare-account) instead, if you turned one on. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
+A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness (not on a [spare that is off](#turn-the-spare-off)), else on the project's choice, else on the fleet's, else on `default`. While the account of the last two is held at your share, a new start goes on the fleet's [spare account](#spare-account) instead, if you turned one on. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
 
 A start on a named account that cannot use it is refused, and never runs on another one: an unknown name, a missing folder, or a folder that is not signed in (`--anyway` starts that one). When the status cannot be read, it starts with a warning. `default` is the harness's own login, and Hand does not check its sign-in or folder.
 
@@ -135,7 +135,7 @@ The start says it, as `account: side (work is at its share)`; `hand attempt show
 The spare does not serve:
 
 - a start that names an account, also the held one, or that has `--anyway`: it goes on the account it would use without a spare;
-- a start with `--continue`, a message, a worker that waits, or the supervisor: each stays on its account;
+- a start with `--continue`, a message, a worker that waits, or the supervisor: each stays on its account, until you [turn the spare off](#turn-the-spare-off);
 - a project with its own `hand account default --project`: that choice is a name too;
 - a start with `--runner`, which no share holds;
 - while the own account is at a real usage limit of the provider, or its week is used up; the refusal names the end of it. Hand knows a usage limit only from a session of this fleet that met it.
@@ -146,7 +146,17 @@ The `limit.reset` wake also comes when the share of the spare opens first, and n
 
 A fault starts nothing: with a fault in `budget.json` or `accounts.json`, or a spare that is not listed, not signed in or has no folder, the start is refused and names what is wrong. When the status of its sign-in cannot be read, the worker starts on the spare with a warning. With `default` as the spare, Hand checks neither its sign-in nor its folder, as for any start on `default`: a worker on a signed-out one stops at the login.
 
-Turning the spare off does not stop or move a worker that runs on it, and `--continue` of that worker stays on it; pass `--account` to continue on another one.
+### Turn the spare off
+
+Off means off, and naming another spare turns the old one off. Hand then continues nothing on the old spare that ran there only because it was the spare:
+
+- `hand attempt start --continue aN` is refused with the reason. That conversation is lost. Start the work fresh on the fleet's own account: the same command with `--account` and the name that the refusal gives starts a new worker there, on the branch of `aN` with all that `aN` committed.
+- A worker that runs there is not stopped or moved, and its turn goes on there. Hand types nothing more to it by itself: no review findings, fix, answer to a decision or reminder. The supervisor gets a wake instead. `hand attempt send` still reaches it, on that subscription, so that you can have it commit its work before you stop it. Stop it with `hand attempt stop aN` when nothing more may go there.
+- `hand attempt clean` still refuses a worktree with work that is not committed, so the refusal loses none.
+
+Work that a start put on that account with `--account`, or that a project's or the fleet's choice put there, is not affected: `--continue` of it stays there. So does work on an account that is now the one of the project or the fleet, and the work of a spare that you turn on again.
+
+Hand records which attempts ran on the spare since schema 50. An older attempt counts as one that did when its account was ever the spare of this fleet, also when you had named the account for it. To continue such work there on purpose, pass `--account` with that name.
 
 ## Fill a new Claude folder
 

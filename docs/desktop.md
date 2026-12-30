@@ -43,7 +43,7 @@ The supervisor start strip adds an `Account` choice only when `/api/v1/models` o
 The Skills screen has three views: Skills, Secrets and Accounts. The Accounts view sets what [accounts](accounts.md) describes, through the [Accounts routes](api.md#accounts):
 
 - One row for each Claude account that Hand knows, with its state (`61% of the week used, 60% open`), a field for the percent that opens each workday, Save, and Turn off while a share is set. The share holds in every fleet of the host.
-- The spare account of the shown fleet, a menu with Off and the other accounts. Off applies at once. An account applies only after Turn on, below the sentence that says that the text of this fleet's work then also goes to that subscription.
+- The spare account of the shown fleet, a menu with Off and the other accounts. The text above it says what happens to work that runs on the spare when it is [turned off or changed](accounts.md#turn-the-spare-off). Off applies at once. An account applies only after Turn on, below the sentence that says that the text of this fleet's work then also goes to that subscription.
 
 The window checks only that the field holds a number; the Board holds every other rule, and its refusal is shown in its own words. While `accounts.json` or `budget.json` has a fault, the view names the file and the fault and the share controls are off. A window paired to another host shows the values and draws no control. An older Board gets one line that says to update Hand. Typed text stays while the view reads again.
 
