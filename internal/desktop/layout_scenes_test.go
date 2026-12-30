@@ -463,6 +463,11 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 		{"a landmark holding a label", []textBox{label("Masthead", 0, 0, 800, 48), label("working", 700, 16, 50, 17)}, 0},
 		{"an accessible name holding its words", []textBox{label("golden, failed", 0, 0, 200, 40), label("failed", 100, 10, 40, 17)}, 0},
 		{"two labels partly over each other", []textBox{label("One", 10, 10, 100, 20), label("Two", 60, 15, 100, 20)}, 1},
+		{"a balloon's time on the last line of its text", []textBox{label("Message from s1", 0, 0, 300, 61), label("two lines", 14, 8, 270, 44), label("Oct 31 12:00", 220, 32, 64, 18)}, 0},
+		{"a balloon's time over an upper line of its text", []textBox{label("Message from s1", 0, 0, 300, 61), label("two lines", 14, 8, 270, 44), label("Oct 31 12:00", 220, 12, 64, 18)}, 1},
+		{"a balloon's time over the start of its text", []textBox{label("Message from s1", 0, 0, 300, 61), label("one line", 14, 8, 100, 22), label("12:00", 14, 10, 64, 18)}, 1},
+		{"a balloon's time over the end of a full line", []textBox{label("Message from s1", 0, 0, 300, 61), label("words that reach up to the time", 14, 8, 270, 22), label("Oct 31 12:00", 220, 10, 64, 18)}, 1},
+		{"a time over a line that no balloon holds", []textBox{label("two lines", 14, 8, 270, 44), label("12:00", 220, 32, 64, 18)}, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := overprinted(layer{texts: c.texts}); len(got) != c.want {

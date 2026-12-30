@@ -89,10 +89,10 @@ func TestScenesTheConversationAsTheBoardDrawsIt(t *testing.T) {
 			}
 			mustNotText(t, tt, "a1 started")
 			mustNotText(t, tt, "Fri, Oct 30")
-			if at, ok := tt.Find("12:06"); ok {
-				if model, ok := tt.Find("sonnet low"); !ok || at.X > model.X {
-					t.Errorf("the head puts the time at %.0f and the model at %.0f, want the author, the time, then the model", at.X, model.X)
-				}
+			model, _ := tt.Find("sonnet low")
+			said, _ := tt.Find("Message from s1")
+			if at, ok := tt.Find("12:06"); !ok || model.H == 0 || model.Y+model.H > said.Y || at.Y < said.Y || at.Y+at.H > said.Y+said.H {
+				t.Errorf("the model is at %v, the time at %v and the balloon at %v, want the model above the balloon and the time in it", model, at, said)
 			}
 			shotSized(t, tt, "23-conversation-"+name, 1100, 760)
 
@@ -100,8 +100,8 @@ func TestScenesTheConversationAsTheBoardDrawsIt(t *testing.T) {
 			click(t, tt, "3 wakes")
 			mustText(t, tt, "a1 started", "a1 working", "a1 reported", "12:00")
 			wake, _ := tt.Find("a1 started")
-			if wake.X < collapsed.X+15 {
-				t.Errorf("the unfolded wake starts at %.0f, want it indented 16 from %.0f", wake.X, collapsed.X)
+			if wake.X < collapsed.X+13 {
+				t.Errorf("the unfolded wake starts at %.0f, want it indented 14 from %.0f", wake.X, collapsed.X)
 			}
 			shotSized(t, tt, "24-conversation-unfolded-"+name, 1100, 760)
 			click(t, tt, "3 wakes")
@@ -158,92 +158,112 @@ func TestTheWorkingLineCountsOnTheWindowsClock(t *testing.T) {
 	mustText(t, tt, "· 7m · last output 5m ago")
 }
 
-func TestBothVoicesShareTheGutterAndTheBodyColumn(t *testing.T) {
+func TestEachVoiceKeepsItsOwnSide(t *testing.T) {
 	app, _ := talk(t)
+	app.Timeline = desktop.Timeline{Entries: []desktop.Entry{
+		{Role: "supervisor", Ref: "s1", No: 2, At: "2026-10-31T12:02:00Z", Text: "All clear."},
+		{Role: "operator", No: 1, At: "2026-10-31T12:00:00Z", Text: "status?"},
+	}}
 	tt := sized(t, app, 1100, 760, false)
-	left := chatLeft(t, tt)
-	you, _ := tt.Find("status?")
+	composer, _ := tt.Find("Composer")
+	you, _ := tt.Find("Message from you")
 	sup, _ := tt.Find("Message from s1")
-	if d := you.X - sup.X - kit.Space8; d < -1 || d > 1 {
-		t.Errorf("the operator's text starts at %.1f, the supervisor's entry at %.1f, want one body column", you.X, sup.X)
+	if d := sup.X - composer.X; d < -1 || d > 1 {
+		t.Errorf("the supervisor's balloon starts at %.1f, the column at %.1f", sup.X, composer.X)
 	}
-	clock, ok := tt.Find("11:00")
-	if !ok {
-		t.Fatal("no time in the gutter")
-	}
-	if clock.X > left+20 || clock.X+clock.W > you.X {
-		t.Errorf("the time is at %v, want it left of the body at %.1f", clock, you.X)
-	}
-	if you.X-left < 60 {
-		t.Errorf("the body starts %.0f from the pane edge, want a gutter before it", you.X-left)
+	if d := you.X + you.W - composer.X - composer.W; d < -1 || d > 1 {
+		t.Errorf("the operator's balloon ends at %.1f, the column at %.1f", you.X+you.W, composer.X+composer.W)
 	}
 }
 
-func TestEveryRowKeepsItsTimeInTheGutter(t *testing.T) {
-	app, _ := talk(t)
-	tt := sized(t, app, 1100, 760, false)
-	head, _ := tt.Find("queued")
-	a, _ := tt.Find("11:00")
-	b, _ := tt.Find("12:01")
-	c, _ := tt.Find("12:02")
-	for _, r := range []ui.Rect{b, c} {
-		if d := a.X - r.X; d < -1 || d > 1 {
-			t.Errorf("a time is at %.1f, another at %.1f, want one gutter", a.X, r.X)
+func TestTheTimeEndsTheLastLineOfABalloon(t *testing.T) {
+	var full string
+	ui.NewTester(func(c *ui.Context) {
+		for w := float32(0); w < 452; w, _ = c.MeasureText(1e6, ui.Span{Text: full, Size: kit.Chat.Size, Font: kit.Sans}) {
+			full += "m"
 		}
-	}
-	if d := a.Y - head.Y; d < -1 || d > 1 {
-		t.Errorf("the time sits at y=%.0f, the entry's head line at y=%.0f", a.Y, head.Y)
+	}, 10, 10)
+	for _, tc := range []struct {
+		name, role, text, last string
+		beside                 bool
+	}{
+		{"a short reply", "supervisor", "Pushed both.", "Pushed both.", true},
+		{"a short message", "operator", "run the tests", "run the tests", true},
+		{"a reply that ends with a sentence", "supervisor", "- one\n\nThat is all.", "That is all.", true},
+		{"a reply that ends with a list", "supervisor", "Two things:\n\n- one\n- two", "two", false},
+		{"a reply that ends with code", "supervisor", "Run this:\n\n```\nmake test\n```", "make test", false},
+		{"a last line with no room", "operator", full, full, false},
+		{"a right-to-left message", "operator", "שלום", "שלום", false},
+		{"a reply that ends right to left", "supervisor", "Done.\n\nمرحبا", "مرحبا", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, _ := talk(t)
+			app.Chat = 900
+			app.Timeline = desktop.Timeline{Entries: []desktop.Entry{{Role: tc.role, Ref: "s1", No: 1, At: "2026-10-31T12:00:00Z", Text: tc.text}}}
+			tt := sized(t, app, 1440, 900, false)
+			label := "Message from you"
+			if tc.role == "supervisor" {
+				label = "Message from s1"
+			}
+			box, _ := tt.Find(label)
+			last, ok := tt.Find(tc.last)
+			at, timed := tt.Find("Oct 31 12:00")
+			var width float32
+			ui.NewTester(func(c *ui.Context) {
+				width, _ = c.MeasureText(1e6, ui.Span{Text: tc.last, Size: kit.Chat.Size, Font: kit.Sans})
+			}, 10, 10)
+			if !ok || !timed || at.X < box.X || at.Y < box.Y || at.X+at.W > box.X+box.W || at.Y+at.H > box.Y+box.H {
+				t.Fatalf("the time is at %v and the text at %v, want both in the balloon at %v", at, last, box)
+			}
+			if tc.beside && (at.Y >= last.Y+last.H || at.X < last.X+width) {
+				t.Errorf("the time is at %v, want it after the last line %v", at, last)
+			}
+			if !tc.beside && at.Y < last.Y+last.H {
+				t.Errorf("the time is at %v, want a line of its own under %v", at, last)
+			}
+		})
 	}
 }
 
-func TestEntriesCarryNoBubble(t *testing.T) {
+func TestBalloonsAreHeldToTheirWidth(t *testing.T) {
 	app, _ := talk(t)
-	tt := sized(t, app, 1100, 760, false)
-	left := chatLeft(t, tt)
-	you, _ := tt.Find("status?")
-	if you.X > left+140 {
-		t.Errorf("the operator's text starts at %.0f, want it on the left of the pane like the log (pane %.0f)", you.X, left)
-	}
-}
-
-func TestMessagesAreHeldToTheMeasure(t *testing.T) {
-	app, _ := talk(t)
-	long := ""
-	for range 40 {
-		long += "measure "
-	}
+	long := strings.Repeat("measure ", 60)
 	app.Timeline = desktop.Timeline{Entries: []desktop.Entry{
 		{Role: "supervisor", Ref: "s1", No: 2, At: "2026-10-31T12:02:00Z", Text: long},
 		{Role: "operator", No: 1, At: "2026-10-31T12:00:00Z", Text: long},
 	}}
 	tt := sized(t, app, 2400, 900, false)
-	var measure float32
-	ui.NewTester(func(c *ui.Context) { measure = kit.MeasureOf(c) }, 200, 200)
 	for _, label := range []string{"Message from s1", "Message from you"} {
-		r, ok := tt.Find(label)
-		if !ok || r.W > measure+31 || r.W < 300 {
-			t.Errorf("%q is %.0f wide, want the %d-character measure of at most %.0f", label, r.W, kit.MeasureCharacters, measure+30)
+		if r, ok := tt.Find(label); !ok || r.W > kit.BalloonMost+1 || r.W < kit.BalloonMost-40 {
+			t.Errorf("%q is %.0f wide, want %d", label, r.W, kit.BalloonMost)
 		}
 	}
 }
 
-func TestMessageTextIs15OnA24Line(t *testing.T) {
+func TestMessageTextIs16OnA22Line(t *testing.T) {
 	app, _ := talk(t)
 	run := strings.Repeat("W", 12)
-	app.Timeline = desktop.Timeline{Entries: []desktop.Entry{
-		{Role: "operator", No: 1, At: "2026-10-31T12:00:00Z", Text: run},
-	}}
-	tt := sized(t, app, 1100, 760, false)
-	r, ok := tt.Find(run)
-	if !ok || r.H < 23.5 || r.H > 24.5 {
-		t.Fatalf("the message text box is %v, want a 24 px line", r)
-	}
-	var w15 float32
+	var width float32
 	ui.NewTester(func(c *ui.Context) {
-		w15, _ = c.MeasureText(1e6, ui.Span{Text: run, Size: kit.Message.Size, Font: kit.Sans})
+		width, _ = c.MeasureText(1e6, ui.Span{Text: run, Size: kit.Chat.Size, Font: kit.Sans})
 	}, 10, 10)
-	if d := r.W - w15; d < -3 || d > 3 {
-		t.Errorf("the run is %.0f wide, want %.0f at %v px", r.W, w15, kit.Message.Size)
+	for _, tc := range []struct {
+		role, text string
+		lines      float32
+	}{{"operator", run + "\nx", 2}, {"supervisor", run, 1}} {
+		app.Timeline = desktop.Timeline{Entries: []desktop.Entry{
+			{Role: tc.role, Ref: "s1", No: 1, At: "2026-10-31T12:00:00Z", Text: tc.text},
+		}}
+		tt := sized(t, app, 1100, 760, false)
+		r, ok := tt.Find(tc.text)
+		if d := r.H - tc.lines*kit.Chat.Line; !ok || d < -0.5 || d > 0.5 {
+			t.Fatalf("the %s text box is %v, want %v px lines", tc.role, r, kit.Chat.Line)
+		}
+		if tc.role == "operator" {
+			if d := r.W - width; d < -3 || d > 3 {
+				t.Errorf("the run is %.0f wide, want %.0f at %v px", r.W, width, kit.Chat.Size)
+			}
+		}
 	}
 }
 
@@ -253,31 +273,12 @@ func TestTheConversationSitsInTheBoardsColumn(t *testing.T) {
 	tt := sized(t, app, 1440, 900, false)
 	composer, _ := tt.Find("Composer")
 	sup, _ := tt.Find("Message from s1")
-	clock, _ := tt.Find("12:02")
+	you, _ := tt.Find("Message from you")
 	if composer.W < 759 || composer.W > 761 {
 		t.Errorf("the composer is %.0f wide, want the Board's 760 column", composer.W)
 	}
-	if clock.X < composer.X-1 || sup.X+sup.W > composer.X+composer.W+1 {
-		t.Errorf("the log runs %.1f to %.1f, the column %.1f to %.1f", clock.X, sup.X+sup.W, composer.X, composer.X+composer.W)
-	}
-}
-
-func TestLongRepliesHoldTheMeasureAndTheColumn(t *testing.T) {
-	app, _ := talk(t)
-	app.Chat = 900
-	long := strings.Repeat("measure ", 60)
-	app.Timeline = desktop.Timeline{Entries: []desktop.Entry{
-		{Role: "supervisor", Ref: "s1", No: 2, At: "2026-10-31T12:02:00Z", Text: long},
-		{Role: "operator", No: 1, At: "2026-10-31T12:00:00Z", Text: long},
-	}}
-	tt := sized(t, app, 1440, 900, false)
-	var measure float32
-	ui.NewTester(func(c *ui.Context) { measure = kit.MeasureOf(c) }, 200, 200)
-	for _, label := range []string{"Message from s1", "Message from you"} {
-		r, _ := tt.Find(label)
-		if r.W > measure+1 || r.W < measure-40 {
-			t.Errorf("%q is %.0f wide, want the measure %.0f", label, r.W, measure)
-		}
+	if sup.X < composer.X-1 || you.X+you.W > composer.X+composer.W+1 {
+		t.Errorf("the balloons run %.1f to %.1f, the column %.1f to %.1f", sup.X, you.X+you.W, composer.X, composer.X+composer.W)
 	}
 }
 
@@ -315,7 +316,7 @@ func TestTheModelShowsOnlyWhenItChanged(t *testing.T) {
 	mustText(t, tt, "fourth", "third", "second")
 }
 
-func TestTheOperatorHeadEndsWithItsDeliveryState(t *testing.T) {
+func TestTheOperatorTimeCarriesTheDeliveryState(t *testing.T) {
 	app, _ := talk(t)
 	app.Timeline = desktop.Timeline{Entries: []desktop.Entry{
 		{Role: "operator", No: 3, At: "2026-10-31T12:03:00Z", Text: "later", Delivery: "delivered", Delivered: "2026-10-31T12:07:00Z"},
@@ -323,12 +324,7 @@ func TestTheOperatorHeadEndsWithItsDeliveryState(t *testing.T) {
 		{Role: "operator", No: 1, At: "2026-10-31T12:01:00Z", Text: "waiting", Delivery: "queued"},
 	}}
 	tt := sized(t, app, 1100, 760, false)
-	mustText(t, tt, "delivered 12:07", "typed anyway 12:03", "queued")
-	at, _ := tt.Find("12:03")
-	delivery, _ := tt.Find("delivered 12:07")
-	if at.X >= delivery.X {
-		t.Errorf("the head puts the time at %.0f after the delivery state at %.0f", at.X, delivery.X)
-	}
+	mustText(t, tt, "12:03 · delivered 12:07", "12:02 · typed anyway 12:03", "12:01 · queued")
 }
 
 func TestTheLatestCountIsSpokenOnceItHolds(t *testing.T) {
@@ -455,17 +451,17 @@ func TestAnEntryArrivingWhileScrolledUpMovesNothing(t *testing.T) {
 		tt.Frame()
 	}
 	mustText(t, tt, "Scroll to latest message")
-	before, ok := tt.Find("filler 10")
+	before, ok := tt.Find("filler 05")
 	if !ok || before.H == 0 {
-		t.Fatalf("filler 10 is at %v, want it in view", before)
+		t.Fatalf("filler 05 is at %v, want it in view", before)
 	}
 	app.Timeline.Entries = append([]desktop.Entry{
 		{Role: "supervisor", Ref: "s1", No: 100, At: "2026-11-01T10:00:00Z", Text: "arrived while scrolled up"},
 	}, app.Timeline.Entries...)
 	tt.Frame()
-	after, _ := tt.Find("filler 10")
+	after, _ := tt.Find("filler 05")
 	if after != before {
-		t.Errorf("filler 10 moved from %v to %v as an entry arrived", before, after)
+		t.Errorf("filler 05 moved from %v to %v as an entry arrived", before, after)
 	}
 	mustText(t, tt, "Scroll to latest message")
 }

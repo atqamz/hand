@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -9,9 +10,20 @@ import (
 	pictures "github.com/atqamz/hand/internal/markdown"
 )
 
+var newlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 func (a *App) plain(c *ui.Context, text string) ui.Element {
+	return a.linkedText(c, kit.ColorsFor(c.Theme().Dark), text, false)
+}
+
+func (a *App) plainCaption(c *ui.Context, k kit.Colors, text string) ui.Element {
+	k.Accent = k.CaptionFG
+	return a.linkedText(c, k, text, true)
+}
+
+func (a *App) linkedText(c *ui.Context, k kit.Colors, text string, underline bool) ui.Element {
 	if strings.Contains(text, "\r") {
-		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+		text = newlines.Replace(text)
 	}
 	text = shownText(text)
 	links := a.literal(text)
@@ -22,8 +34,9 @@ func (a *App) plain(c *ui.Context, text string) ui.Element {
 	var hits []kit.LinkHit
 	para.Children(func() {
 		var spans []ui.Span
-		hits = kit.LinkedRuns(c, kit.ColorsFor(c.Theme().Dark), 0, text, links, &spans, func(from, to int) []ui.Span {
-			return []ui.Span{{Text: text[from:to]}}
+		hits = kit.LinkedRuns(c, k, 0, text, links, &spans, func(from, to int) []ui.Span {
+			isLink := slices.ContainsFunc(links, func(l kit.TextLink) bool { return l.From == from })
+			return []ui.Span{{Text: text[from:to], Underline: underline && isLink}}
 		}, func(dest string) { a.follow(c, dest) })
 		if len(spans) > 0 {
 			ui.RichText(c, spans...)

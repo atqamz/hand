@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,6 +37,8 @@ type chatWindow struct {
 	stopGen   int
 	said      map[string]spokenText
 	parts     int
+	first     bool
+	stamp     uint64
 }
 
 type stopText struct {
@@ -48,7 +51,7 @@ type selectionEnds struct {
 	start, end int
 }
 
-func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, g gutter, log, lead, older ui.Element, rows []row) {
+func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, column float32, log, lead, older ui.Element, rows []row) {
 	w := &a.rows
 	n := len(rows)
 	if w.height == nil {
@@ -190,7 +193,7 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, g gutter, log, le
 				lo, hi = min(lo, focused), max(hi, focused)
 			}
 			whole := c.Modifiers()&(ui.Ctrl|ui.Cmd) != 0 ||
-				start.Text == clockOf(rows[0].Entry.At, rows[0].Dated) && len(parts) >= len(w.built)
+				len(parts) >= len(w.built) && slices.ContainsFunc(parts, func(t ui.SelectedText) bool { return t.ID == w.stamp })
 			if whole || lo < 0 {
 				lo, hi = 0, n-1
 			}
@@ -238,7 +241,9 @@ func (a *App) chatRows(c *ui.Context, k kit.Colors, p palette, g gutter, log, le
 		inner[i].Children(func() {
 			seq := a.picSeq
 			a.picSeq = 0
-			a.timelineRow(c, k, p, g, r)
+			w.first = i == 0
+			a.timelineRow(c, k, p, column, r)
+			w.first = false
 			a.picSeq = seq
 		})
 	}
@@ -321,17 +326,24 @@ func rowKey(r row) string {
 
 func (a *App) estimateRow(r row) float32 {
 	e := r.Entry
+	line := float32(kit.Caption.Line + kit.Space6)
 	switch {
 	case r.Day != "":
-		return kit.Badge + 2*kit.Space6
+		return kit.Caption.Line
 	case e.Role == "hand":
-		return kit.Meta.Line
+		return line
 	case e.Role == "wakes" && len(e.Wakes) > 0:
 		if a.wakesOpen["wakes/"+e.Wakes[0].At] {
-			return float32(1+len(e.Wakes)) * (kit.Meta.Line + kit.Space6)
+			return float32(1+len(e.Wakes)) * (line + kit.Space6)
 		}
-		return kit.Meta.Line
+		return line
+	case e.Text == "" && len(e.Shots) == 0:
+		return line
 	}
-	lines := 1 + strings.Count(e.Text, "\n") + len(e.Text)/80
-	return kit.Space4 + kit.Space6 + kit.Meta.Line + float32(lines)*kit.Message.Line
+	lines := 1 + strings.Count(e.Text, "\n") + len(e.Text)/60
+	h := kit.Space8 + 9 + float32(lines)*kit.Chat.Line
+	if r.ModelChanged {
+		h += line + kit.Space6
+	}
+	return h
 }

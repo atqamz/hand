@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func linear(c ui.Color, exp float64) float64 {
@@ -105,6 +106,23 @@ func TestColorsKeepWCAGContrast(t *testing.T) {
 	for _, p := range chips {
 		pairs = append(pairs, pair{p.fg.name + "/" + p.bg.name, p.fg.get, p.bg.get, 4.5})
 	}
+	say := tone{"Say", func(c Colors) ui.Color { return c.Say }}
+	you := tone{"You", func(c Colors) ui.Color { return c.You }}
+	caption := tone{"Caption", func(c Colors) ui.Color { return c.Caption }}
+	captionFG := tone{"CaptionFG", func(c Colors) ui.Color { return c.CaptionFG }}
+	chat := tone{"Chat", func(c Colors) ui.Color { return c.Chat }}
+	sayFG := tone{"SayFG", func(c Colors) ui.Color { return c.SayFG }}
+	youFG := tone{"YouFG", func(c Colors) ui.Color { return c.YouFG }}
+	for _, p := range []struct {
+		fg, bg tone
+	}{
+		{sayFG, say}, {tone{"SayTime", func(c Colors) ui.Color { return c.SayTime }}, say},
+		{youFG, you}, {tone{"YouTime", func(c Colors) ui.Color { return c.YouTime }}, you},
+		{text[3], say}, {text[3], you}, {sayFG, chat},
+		{captionFG, caption}, {text[0], caption},
+	} {
+		pairs = append(pairs, pair{p.fg.name + "/" + p.bg.name, p.fg.get, p.bg.get, 4.5})
+	}
 	line := tone{"LineStrong", func(c Colors) ui.Color { return c.LineStrong }}
 	pairs = append(pairs, pair{"LineStrong/BG", line.get, grounds[0].get, 3})
 	for _, theme := range []struct {
@@ -112,6 +130,18 @@ func TestColorsKeepWCAGContrast(t *testing.T) {
 		dark bool
 	}{{"light", false}, {"dark", true}} {
 		c := ColorsFor(theme.dark)
+		base := ui.LightTheme()
+		if theme.dark {
+			base = ui.DarkTheme()
+		}
+		for kind, token := range editor.DefaultTheme(base).Tokens {
+			if token.Color == (ui.Color{}) {
+				continue
+			}
+			if got := wcagRatio(token.Color, BalloonCode(c)); got < 4.5 {
+				t.Errorf("%s syntax colour %d on the code ground of a balloon: WCAG 2 contrast %.2f, want at least 4.5", theme.name, kind, got)
+			}
+		}
 		for _, p := range pairs {
 			got := wcagRatio(p.fg(c), p.bg(c))
 			t.Logf("%s %s: %.2f", theme.name, p.name, got)

@@ -235,6 +235,8 @@ const (
 
 var (
 	Body    = Role{15, 20}
+	Caption = Role{14, 19}
+	Chat    = Role{16, 22}
 	Display = Role{24, 30}
 	Heading = Role{18, 24}
 	Message = Role{16, 24}

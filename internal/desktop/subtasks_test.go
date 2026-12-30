@@ -227,11 +227,19 @@ func TestTheViewerWithoutAParentHasNoLink(t *testing.T) {
 
 func TestTheViewerSubTaskRowsShowTheTaskStatus(t *testing.T) {
 	eachTheme(t, func(t *testing.T, dark bool) {
-		app := newApp(t, subtaskViewFixture(t))
+		f := subtaskViewFixture(t)
+		td := f.task[fleetID]
+		td.Children = append(td.Children, desktop.TaskRow{Ref: "t14", Title: "Read the report", Project: "hand", Status: "active", State: "waiting", Parent: "t1"})
+		f.task[fleetID] = td
+		st := f.status[fleetID]
+		st.Needs.Items = []desktop.Need{{Kind: "report", Task: "t14", Ref: "r1"}}
+		f.status[fleetID] = st
+		app := newApp(t, f)
 		app.OpenRef("t1")
 		tt := sized(t, app, windowWidth, windowHeight, dark)
-		mustText(t, tt, "state abandoned", "state inbox", "state done", "abandoned", "inbox", "done")
+		mustText(t, tt, "state abandoned", "state inbox", "state done", "abandoned", "inbox", "done", "state report", "waiting")
 		mustNotText(t, tt, "state idle")
+		mustNotText(t, tt, "state waiting")
 		click(t, tt, "task t11")
 		mustOpen(t, app, tt, "t11")
 	})

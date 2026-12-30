@@ -119,11 +119,11 @@ func TestAScreenReaderHasEveryMessage(t *testing.T) {
 		}
 		delivered := "delivered " + time.Date(2026, 10, 31, 12, 3, 0, 0, time.UTC).Local().Format("15:04")
 		check("at the end")
-		apart(at(236), "s2", "sonnet low", "Head", "first para with code and a link", "3. three", "4. four", "• nested", "checked shipped", "not checked open", "• plain", "quoted", "fenced line",
-			"left", "right", "c1", "c2", "Picture the chart", "as said[2] and[1]", long, "1. second", "2. first")
-		spoken(at(40), "s2", "sonnet low", "Far head", "• far item", "far end")
-		spoken(at(108), "you", delivered, "see", "Attached image screen.png", "now", "TXT", "notes.txt", "TXT · 2 KB")
-		spoken(at(116), "you", "queued", "still waitingU+202E")
+		apart("s2", "sonnet low", "Head", "first para with code and a link", "3. three", "4. four", "• nested", "checked shipped", "not checked open", "• plain", "quoted", "fenced line",
+			"left", "right", "c1", "c2", "Picture the chart", "as said[2] and[1]", long, "1. second", "2. first", at(236))
+		spoken("s2", "sonnet low", "Far head", "• far item", "far end", at(40))
+		spoken("you", "see", "Attached image screen.png", "now", "TXT", "notes.txt", "TXT · 2 KB", at(108)+" · "+delivered)
+		spoken("you", "still waitingU+202E", at(116)+" · queued")
 		spoken(at(117), "wake 0117")
 		spoken(at(112), "6 wakes", at(112)+"–"+at(112))
 
@@ -133,7 +133,7 @@ func TestAScreenReaderHasEveryMessage(t *testing.T) {
 		e.Shots[0].Missing, e.Shots[1].Missing = true, true
 		app.Timeline = desktop.Timeline{Entries: gone}
 		tt.Frame()
-		spoken(at(108), "you", delivered, "see", "PNG", "screen.png", "no longer in inbox/", "now", "TXT", "notes.txt", "no longer in inbox/")
+		spoken("you", "see", "PNG", "screen.png", "no longer in inbox/", "now", "TXT", "notes.txt", "no longer in inbox/", at(108)+" · "+delivered)
 		app.Timeline = desktop.Timeline{Entries: entries}
 		tt.Frame()
 
