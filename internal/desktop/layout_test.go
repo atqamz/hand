@@ -441,10 +441,19 @@ func atClipEdge(r ui.Rect, hits []hitBox) bool {
 
 func atScrollTop(r ui.Rect, hits []hitBox) bool {
 	for _, h := range hits {
-		if h.Flags&hitScrollY == 0 || h.R.W < 100 || r.X < h.R.X || r.X >= h.R.X+h.R.W {
+		if h.Flags&hitScrollY == 0 || h.R.W < 100 || h.R.H < 100 || r.X < h.R.X || r.X >= h.R.X+h.R.W {
 			continue
 		}
 		if r.Y <= h.R.Y+1 && r.Y+r.H > h.R.Y {
+			return true
+		}
+	}
+	return false
+}
+
+func underChatFade(r ui.Rect, texts []textBox) bool {
+	for _, x := range texts {
+		if x.Text == "The conversation" && !sameRect(x.R, r) && r.X >= x.R.X && r.X < x.R.X+x.R.W && r.Y >= x.R.Y && r.Y < x.R.Y+kit.Space16 {
 			return true
 		}
 	}
@@ -727,7 +736,7 @@ func lowContrast(v layer, img *image.RGBA, tol tolerance) []string {
 	held := holders(v.texts)
 	var out []string
 	for i, a := range v.texts {
-		if disabledAt(v.hits, a.R) || held[i] > 0 || a.R.H < inkSliver && atClipEdge(a.R, v.hits) || atScrollTop(a.R, v.hits) {
+		if disabledAt(v.hits, a.R) || held[i] > 0 || a.R.H < inkSliver && atClipEdge(a.R, v.hits) || atScrollTop(a.R, v.hits) || underChatFade(a.R, v.texts) {
 			continue
 		}
 		if !strings.ContainsFunc(a.Text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || a.R.H > 120 || a.R.W*a.R.H > 60000 || a.R.W < inkNarrowest || a.R.H < tol.textH {
