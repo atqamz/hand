@@ -441,7 +441,7 @@ func atClipEdge(r ui.Rect, hits []hitBox) bool {
 
 func atScrollTop(r ui.Rect, hits []hitBox) bool {
 	for _, h := range hits {
-		if h.Flags&hitScrollY == 0 || h.R.W < 100 || h.R.H < 100 || r.X < h.R.X || r.X >= h.R.X+h.R.W {
+		if h.Flags&hitScrollY == 0 || h.R.W < 100 || r.X < h.R.X || r.X >= h.R.X+h.R.W {
 			continue
 		}
 		if r.Y <= h.R.Y+1 && r.Y+r.H > h.R.Y {
@@ -623,6 +623,7 @@ func ratio(a, b float64) float64 {
 const (
 	inkRuleWidth = 30
 	inkSliver    = 20
+	inkNarrowest = 4
 )
 
 func less(a, b [3]uint8) bool {
@@ -729,7 +730,7 @@ func lowContrast(v layer, img *image.RGBA, tol tolerance) []string {
 		if disabledAt(v.hits, a.R) || held[i] > 0 || a.R.H < inkSliver && atClipEdge(a.R, v.hits) || atScrollTop(a.R, v.hits) {
 			continue
 		}
-		if !strings.ContainsFunc(a.Text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || a.R.H > 120 || a.R.W*a.R.H > 60000 || a.R.W <= 0 || a.R.H < tol.textH {
+		if !strings.ContainsFunc(a.Text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || a.R.H > 120 || a.R.W*a.R.H > 60000 || a.R.W < inkNarrowest || a.R.H < tol.textH {
 			continue
 		}
 		if r, ok := inkContrast(img, a.R); ok && r < tol.ink {

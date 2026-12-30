@@ -316,7 +316,7 @@ type alertCol struct {
 	width float32
 }
 
-const alertTableMin = 772
+const alertTableMin = 832
 
 var alertCols = []alertCol{{"Sent", 104}, {"Kind", 140}, {"Ref", 40}, {"Alert", 0}, {"Delay", 140}, {"Fetched", 104}, {"Read", 104}}
 

@@ -42,6 +42,7 @@ func TestScenesTheComposerAtRest(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			app := newApp(t, goldenFixture(t))
 			app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
+			app.Apple = false
 			tt := sized(t, app, 1100, 760, dark)
 			mustText(t, tt, "Message the supervisor", "Send", "Ctrl Enter")
 			mustNotText(t, tt, "Clear")
