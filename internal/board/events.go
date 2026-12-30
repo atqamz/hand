@@ -37,6 +37,7 @@ type version struct {
 	old         string
 	day         string
 	limits      string
+	shares      string
 }
 
 type versionRead struct {
@@ -208,6 +209,11 @@ func (b *Board) version(ctx context.Context) (version, []waiting, error) {
 		return v, nil, err
 	}
 	v.limits = fmt.Sprint(limits)
+	shares, fault, err := b.apiShares(ctx)
+	if err != nil {
+		return v, nil, err
+	}
+	v.shares = fmt.Sprint(shares, fault)
 	runners, err := b.st.Runners(ctx)
 	if err != nil {
 		return v, nil, err

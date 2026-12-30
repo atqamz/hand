@@ -74,6 +74,7 @@ private val withLimits =
         "codex is at its usage limit, reset unknown · a4"
       )
   )
+private val atShare = queue().copy(limits = listOf("claude (studio) is at your own share, opens at 30 Dec 00:00 · a12 a15"))
 
 class NeedKindsScreenTest {
   @get:Rule
@@ -111,6 +112,10 @@ class NeedKindsScreenTest {
   @Test fun limitsLight() = shot(false, withLimits)
 
   @Test fun limitsDark() = shot(true, withLimits)
+
+  @Test fun shareHeldLight() = shot(false, atShare)
+
+  @Test fun shareHeldDark() = shot(true, atShare)
 
   @Test fun artifactsCardLight() = shot(false, opened(artifacts, null))
 

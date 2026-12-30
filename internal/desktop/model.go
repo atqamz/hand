@@ -210,6 +210,8 @@ type Status struct {
 	Tasks        TaskCounts  `json:"tasks"`
 	Projects     int         `json:"projects"`
 	Limits       []Limit     `json:"limits,omitempty"`
+	Shares       []Share     `json:"shares"`
+	ShareFault   string      `json:"share_fault,omitempty"`
 	Screens      bool        `json:"screens_in_cursor,omitempty"`
 }
 

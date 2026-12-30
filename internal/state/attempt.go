@@ -135,7 +135,9 @@ func scanAttemptFields(row scanner, argv *string) (Attempt, error) {
 	return a, row.Scan(dest...)
 }
 
-func getAttempt(tx *sql.Tx, id int64) (Attempt, error) {
+func getAttempt(tx interface {
+	QueryRow(string, ...any) *sql.Row
+}, id int64) (Attempt, error) {
 	a, err := scanAttempt(tx.QueryRow(attemptSelect+` WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Attempt{}, fmt.Errorf("%w: attempt %s", ErrNotFound, AttemptRef(id))

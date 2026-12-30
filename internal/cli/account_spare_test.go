@@ -384,6 +384,37 @@ func TestTheStallWakeAsksForAWorkerWhileTheSpareIsOpen(t *testing.T) {
 	eventually(t, func() bool { return stalls(fx) == 1 })
 }
 
+func TestTheStallCheckAsksAnotherSpareFolderAnewAndTakesAnUnreadableAnswerAsSignedIn(t *testing.T) {
+	fx, _ := stallFleet(t, "")
+	h := fx.h
+	spareFolders(t, h)
+	h.ok("account", "spare", "claude", "side")
+	atShare(t, h)
+	calls, tools := filepath.Join(t.TempDir(), "calls"), t.TempDir()
+	fakebin.Install(t, tools, "claude", "account", map[string]string{"log": calls, "var": "CLAUDE_CONFIG_DIR"})
+	h.vars["PATH"] = tools + string(os.PathListSeparator) + h.vars["PATH"]
+	asked := func() int {
+		b, _ := os.ReadFile(calls)
+		return strings.Count(string(b), "auth status")
+	}
+	startWatch(t, fx, "--every", "30ms")
+	stallTick(t, fx)
+	h.advance(5 * time.Hour)
+	eventually(t, func() bool { return asked() == 1 })
+	spareFolders(t, h)
+	eventually(t, func() bool { return asked() == 2 })
+	stallTick(t, fx)
+	if n, looks := stalls(fx), asked(); n != 0 || looks != 2 {
+		t.Fatalf("%d stall wakes and %d looks at the sign-in of two signed-out folders", n, looks)
+	}
+	side := t.TempDir()
+	if err := os.WriteFile(filepath.Join(side, "unreadable"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"side": side, "other": t.TempDir()}})
+	eventually(t, func() bool { return stalls(fx) == 1 })
+}
+
 func TestAReaderStartsOnTheSpareToo(t *testing.T) {
 	t.Parallel()
 	fx := newReaderFixture(t, nil)

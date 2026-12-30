@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
@@ -221,4 +222,6 @@ func locked(root string) (unlock func(), err error) {
 	return func() { _ = flock.Release(lock) }, nil
 }
 
-func percent(x float64) string { return fmt.Sprintf("%d", int(math.Floor(x+1e-6))) }
+func Percent(x float64) int { return int(math.Floor(x + 1e-6)) }
+
+func percent(x float64) string { return strconv.Itoa(Percent(x)) }

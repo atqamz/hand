@@ -82,6 +82,8 @@ Write `~/.secondhand/budget.json` (`$SECONDHAND_HOME/budget.json` when you set i
 
 The number is the percent of the week that each workday opens, above 0 and at most 100. Delete the entry to set no share. Without the file nothing changes.
 
+You can also set it in the Hand window on the host: open Skills, then Accounts, enter the percent beside the account and press Save, or press Turn off. The window writes the same file, for every fleet of this machine. A number that Hand refuses, or a file with a fault, changes nothing, and the window says why. A paired phone or a window paired to another host cannot change it.
+
 `default` is one name for the whole machine, so list in `accounts.json` each folder that a shell sets with `CLAUDE_CONFIG_DIR`: the numbers of two unlisted folders mix in `default`.
 
 A week runs from one weekly reset of the account to the next, cut at midnight in the host's time zone. Monday to Friday open the number, Saturday and Sunday open nothing, and a workday that the reset cuts is split by its hours. What is not used stays open until the reset; in the week of a clock change the total can end an hour short of 100%. All use of the account counts, yours included. With 20 and a reset on Wednesday at 14:00:
@@ -102,6 +104,7 @@ A worker or a supervisor on such an account starts with Hand's own status line, 
 While the use is at or over what is open, the account is held:
 
 - `hand attempt start` and `hand attempt send` on it are refused, and the message says until when: `claude (work) is at your own share: 61% of the week used, 60% open: held until Wed 00:00`. `--anyway` lets that one command through. A new worker can start on a [spare account](#spare-account) instead.
+- Hand Desktop shows a card above the work, with the time at which more opens and the workers that wait. The phone shows one line at the foot of Needs, such as `claude (work) is at your own share, opens at 30 Dec 00:00 · a12 a15`.
 - A message that Hand itself types to a worker (review findings, a fix, the answer to a decision) waits and goes out when the share opens. Hand types no [reminder](vocabulary.md#reminder).
 - A worker in a turn finishes it. When it ends the turn without a report, it waits, with no wake.
 - The supervisor goes on, and no `supervisor.stalled` wake asks it for a worker while the account that a new Claude worker would use is held and no spare can take it. The watcher asks a listed spare for its sign-in at most every 10 minutes, so after you sign it in the wake can come that much later.
@@ -123,7 +126,7 @@ hand account spare claude side      # turn it on for this fleet
 hand account spare claude --clear   # turn it off
 ```
 
-A spare is a second Claude account that a new worker or [reader](vocabulary.md#reader) starts on while the fleet's own account is held at your share. It is off until you set it, for each fleet by itself, and `hand account` shows it as `spare`. It is `default` or a name of `accounts.json`, never the fleet's own account: the one of `hand account default`, else `default`.
+A spare is a second Claude account that a new worker or [reader](vocabulary.md#reader) starts on while the fleet's own account is held at your share. It is off until you set it, for each fleet by itself, and `hand account` shows it as `spare`. The Accounts view of the Hand window on the host sets it too, and asks you to confirm before it turns one on. It is `default` or a name of `accounts.json`, never the fleet's own account: the one of `hand account default`, else `default`.
 
 **What it sends where.** The brief, the code that the worker reads and all it writes go to the subscription of the spare. Do not set a personal account as the spare of a fleet that holds company text. The worker also reads the instructions, settings and hooks in the folder of the spare, not those of your own account (see [Fill a new Claude folder](#fill-a-new-claude-folder)).
 

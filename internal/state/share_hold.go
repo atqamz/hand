@@ -44,7 +44,21 @@ func waitForShare(ctx context.Context, tx *sql.Tx, at, harness, account, ref str
 	return err
 }
 
-func stillWait(ctx context.Context, tx *sql.Tx, l Limit) ([]string, error) {
+type shareReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryRow(string, ...any) *sql.Row
+}
+
+func (s *Store) ShareWaits(ctx context.Context, harness, account string) ([]string, error) {
+	rows, err := limitRows(ctx, s.db, limitKey, harness, shareProvider, limitAccount(account))
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return stillWait(ctx, s.db, rows[0])
+}
+
+func stillWait(ctx context.Context, tx shareReader, l Limit) ([]string, error) {
 	var refs []string
 	for _, ref := range l.Stopped {
 		note, err := waitsForShare(ctx, tx, ref, l.Since)
@@ -213,7 +227,7 @@ func (s *Store) FireOpenShares(ctx context.Context, share func(harness, account 
 	return fired, err
 }
 
-func waitsForShare(ctx context.Context, tx *sql.Tx, ref string, since time.Time) (string, error) {
+func waitsForShare(ctx context.Context, tx shareReader, ref string, since time.Time) (string, error) {
 	id, err := strconv.ParseInt(ref[1:], 10, 64)
 	if err != nil {
 		return "", nil

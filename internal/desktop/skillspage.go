@@ -197,18 +197,33 @@ func (a *App) skillsPage(c *ui.Context, k kit.Colors, p palette) {
 	w, _ := c.Size()
 	m := max(float32(kit.Space20), (w-kit.Measure)/2)
 	key, label, scroll := "skills-scroll", "Skills", &a.sk.scroll
-	if a.secretsView {
+	switch a.skillsTab {
+	case secretsTab:
 		key, label, scroll = "secrets-scroll", "Secrets", &a.sec.scroll
+	case accountsTab:
+		key, label, scroll = "accounts-scroll", "Accounts", &a.acc.scroll
 	}
 	page := ui.Scroll(c).Key(key).Grow(1).Padding(kit.Space20, m, 32).
 		TrackScroll(scroll).Focusable().FocusRing(false).Label(label)
 	page.Children(func() {
 		ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
 			kit.Tabs(c, k, []kit.Tab{
-				{Key: "view:skills", Label: "Skills", Current: !a.secretsView},
-				{Key: "view:secrets", Label: "Secrets", Current: a.secretsView},
-			}, func(key string) { a.ShowSecrets(key == "view:secrets") })
-			if a.secretsView {
+				{Key: "view:skills", Label: "Skills", Current: a.skillsTab == skillsTab},
+				{Key: "view:secrets", Label: "Secrets", Current: a.skillsTab == secretsTab},
+				{Key: "view:accounts", Label: "Accounts", Current: a.skillsTab == accountsTab},
+			}, func(key string) {
+				if key == "view:accounts" {
+					a.ShowAccounts()
+					return
+				}
+				a.ShowSecrets(key == "view:secrets")
+			})
+			if a.skillsTab == accountsTab {
+				ui.Text(c, "Fleets / "+fleetName(a.Fleet)+" / accounts").FontSize(kit.Body.Size).TextColor(p.neutral)
+				a.accountsPage(c, k, p)
+				return
+			}
+			if a.skillsTab == secretsTab {
 				ui.Text(c, "Fleets / "+fleetName(a.Fleet)+" / secrets").FontSize(kit.Body.Size).TextColor(p.neutral)
 				a.secretsPage(c, k, p)
 				return

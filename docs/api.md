@@ -71,6 +71,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `GET /api/v1/alerts` | `Alerts`: the last 7 days of alert receipts, newest first, and the delay stats; see [`Alerts.data`](#alertsdata) | the Android Companion's Alerts screen and the Desktop Alerts page; `/alerts/feed` is not this route |
 | `GET /api/v1/skills[?scope=SCOPE[&project=NAME]]` | `Skills`: each scope's skills with source, ref, commit, latest commit, trust, drift state and the pending diff; see [Skills](#skills) | none yet; `hand skills list` for every scope |
 | `GET /api/v1/mcp` | `MCP`: the fleet's `default` set, the `projects` that have their own, the `sets` in `mcp/`, the `findings` in them and the shared `services` with their state; see [MCP defaults](#mcp-defaults) | none; `hand mcp default` |
+| `GET /api/v1/accounts` | `Accounts`: the Claude accounts with their share per workday, the fleet's own account and its spare; see [Accounts](#accounts) | the Desktop Accounts view |
 | `GET /api/v1/doc/{path}[?page=N]` | `DocFolder` for a folder (entries and pager) or `DocFile` for a file (name, kind, size, time, neighbours); see [Documents](#documents) | the Desktop document viewer; the Android app |
 | `GET /api/v1/doc/{path}?raw` | not an envelope: the file's bytes (see `?raw` below) | the Desktop document viewer and Download |
 | `GET /api/v1/doc/{path}?from=N` or `?lines=M` (either, or both) | `DocWindow`: those lines of a text file and where the next ones start | the viewer's text lines |
@@ -118,6 +119,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `POST /api/v1/skills/add` | the same `SkillsRun`, one `added` row; for an `https` source, a `review` row with the new skill's diff first | none yet; `hand skills add` |
 | `POST /api/v1/skills/remove` | the same `SkillsRun`, one `removed` or `refused` row | none yet; `hand skills remove` |
 | `POST /api/v1/mcp/default` | the same `MCP` the GET returns, after the change | none; `hand mcp default` |
+| `POST /api/v1/accounts/share`, `POST /api/v1/accounts/spare` | the same `Accounts` the GET returns, after the change; host session only; see [Accounts](#accounts) | the Desktop Accounts view |
 | `POST /api/v1/models/refresh` | the same `Models` the GET returns, after the refresh started | the overflow menu's Refresh models |
 | `POST /api/v1/attempt/{aN}/keys` | the same `AttemptDetail` the GET returns, after the key press | the attempt detail's key buttons |
 | `POST /api/v1/attempt/{aN}/clean` | the same `AttemptDetail` the GET returns, after the worktree was removed | the Kept ticket's clean buttons |
@@ -153,6 +155,8 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
   "tasks": {"active": 3, "inbox": 3, "done": 0, "abandoned": 0},
   "projects": 1,
   "limits": [],
+  "shares": [{"harness": "claude", "account": "studio", "known": true, "held": true, "used": 61, "open": 60,
+              "opens": "2026-11-02T00:00:00Z", "stopped": ["a12", "a15"]}],
   "screens_in_cursor": true
 }
 ```
@@ -160,6 +164,8 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 `screens_in_cursor` says that the status cursor covers a blocked worker's screen, so a conditional read is enough while one is shown. It is `false` when the Board could not read the screen of a `worker` item in the answer; a client then reads `status` without `since` until it is `true` again. An answer whose workers differ from what its cursor covers carries a cursor that matches nothing, so the next conditional read answers `200`. Only `status` reads worker screens for its cursor; it reads them together and gives each read at most 2 s.
 
 `limits` lists the usage limits that are active (see [Usage limit](vocabulary.md#usage-limit)), empty when none is: each has `harness`, `provider`, `account` (the [account](accounts.md)'s name, absent for `default`), `since` (RFC 3339 UTC), `until` (RFC 3339 UTC, absent for `reset unknown`) and `stopped`, the refs of the live attempts and supervisor it stopped. A client that draws it shows the reset time in the viewer's zone.
+
+`shares` lists the Claude accounts that have a [share of the week](accounts.md#share-of-the-week), in the order of `budget.json`, empty when none has one. `used` and `open` are whole percents of the account's week: what it used and what is open now. `known` is `false` when Hand has no number for the account, and then nothing is held. `held` is `true` while the account is at its share; then `opens` (RFC 3339 UTC) is when the next part opens and `stopped` holds the refs of the live attempts and the supervisor that wait for it. An account that `accounts.json` no longer lists is left out. When `accounts.json` or `budget.json` cannot be read, `shares` is empty and `share_fault` holds the message that names the file and the fault; it is absent otherwise.
 
 `supervisor` is absent when no supervisor exists; it carries the supervisor's `ref`, `harness`, `model`, `effort`, `status`, `live`, `pending` and `resumable` (`model` and `effort` absent when empty), `account` (the [account](accounts.md)'s name, absent for `default`) and, while the last supervisor is under a [resume hold](vocabulary.md#resume-hold), `resume_hold` (the reason, `ended twice within 30 minutes without a finished turn`; absent otherwise), and `ended_at` (RFC 3339) once it has ended, the time a `resume` item's slug line prints beside its harness and status. A `blocked` or `worker` item carries `deny_at` (RFC 3339) only while its screen shows an automatic-deny countdown of up to 999 minutes; otherwise it is absent. `needs.items` is in the Board's order and carries the same `kind`, `ref`, `word` and `tone` (`blocked`, `worker`, `failure`, `limited`, `nosup`, `stalled`, `resume`, `decision`, `report`, `quiet`, `kept`, `artifacts`). `cleared` and `summary` appear when nothing needs the operator ("All clear"). `cleared_today` is the number of decisions answered, reports acknowledged, key presses sent to the supervisor or a worker, removals of old files with `gc`, and worktrees removed (`attempt.cleaned`, by `hand attempt clean`, the Kept ticket or the daily retention pass) since midnight in the Board's own time zone; it is absent when it is 0, and it is not in the fleets list. For a `limited` item, `title` is absent because it comes from a terminal screen; use `ref`, `kind` and the attempt or supervisor detail instead. A `blocked` or `worker` item carries its screen as the Board prints it, only when the Board has read one: `excerpt` is the screen's last 20 lines as the Board shows them, unredacted; `title` is the Board's own title for the item, always present for these two kinds, even when the parser rejects the screen; `options` are the keys the Board offers for the screen (the numbered answers and `esc`, and for a worker also the entries of a `◯`/`◉` list, from the same parser), each a `label` and the `keys` that press it (`["2"]`, or `["down", "enter"]`), a label clipped to 60 characters like `ask`, absent when the Board offers none or when the parser returns more than 8; `deny_at` is as above. An item with a screen to guard carries `keys`: the same buttons under `options` (the parsed options when they fit those bounds, else the Board's fixed seven-key toolbar) plus the guard a press needs, `revision`, `digest` and `pressed`, exactly the three values `supervisor.keys` carries for a blocked supervisor. A `blocked` item always carries it; a `worker` carries it once the Board has read its screen. Those lines can show a command, a path or a prompt's text, as the Board does. The full screen stays out of the API, and `excerpt` is not `cut`, which belongs to a report. A `stalled` title leaves out how long the supervisor has been idle, so a client does not show a count that a `304` would freeze.
 
@@ -702,7 +708,7 @@ What the runner holds is a cache. It keeps each order's answer under the order's
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
+    "features": ["accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
     "android_latest": "0.1.1"
   }
 }
@@ -717,7 +723,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
   "data": {
     "version": "0.14.0",
     "host": "workstation",
-    "features": ["alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
+    "features": ["accounts", "alerts", "answer_attachments", "events", "fleets", "gc", "history", "host", "links", "mcp", "pair", "phone", "secrets", "skills", "skills_manage", "skills_sync"],
     "sidecar": {"state": "ready", "id": "9f2c…(64 hex characters)", "relay": "https://relay.example"}
   }
 }
@@ -727,6 +733,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
 
 | Feature | Means |
 |---|---|
+| `accounts` | `GET /api/v1/accounts` and, for the host, its `share` and `spare` actions; see [Accounts](#accounts) |
 | `alerts` | `GET /api/v1/alerts` |
 | `answer_attachments` | `attachments` in the body of `POST /api/v1/decision/{ref}/answer` |
 | `events` | `GET /api/v1/events`, the change stream |
@@ -932,6 +939,19 @@ The Board runs one skills request at a time, a read or an action: a second one a
 `POST /api/v1/mcp/default` takes `{"set": NAME}` for the fleet, or `{"project": NAME, "set": NAME}` for a project. `set` is a set name, `none` (a worker starts with no MCP server) or `""` (clear it, so the level below applies). A set name must be a file `mcp/NAME.json` in the fleet home now, and a name that is not a valid set name is `400`, as is a body with no `set`, an unknown field or a second value. An unknown project is `404`. The answer is the same `MCP` the GET returns (with `sets` and `findings`), with a receipt: `Fleet MCP default set to NAME`, `... already NAME`, `... cleared` or `... already clear`, and `Project NAME` for a project. A change records one `fleet.mcp_set` or `project.mcp_set` event; a repeat of the current value records none. The default applies to the next `hand attempt start` on the `claude` harness, never to a running worker; `--mcp` wins over it, a project's default over the fleet's, and `none` is a default like any other ([MCP in the vocabulary](vocabulary.md)).
 
 A paired Companion reads `GET /api/v1/mcp`, and gets `403 forbidden` ("a paired Companion cannot change MCP defaults; use the host's Board") for the `POST`, before the body is read. With the board's controls off the `POST` is `403` too. A mutation needs the session's cookie and `X-Hand-CSRF`.
+
+### Accounts
+
+These routes set what `budget.json` and `hand account spare` hold, through the same functions and with the same rules as Hand's commands; [accounts](accounts.md) explains both. `accounts` in `meta.features` says the host has them.
+
+`GET /api/v1/accounts` answers `{accounts, own, spare, problem, note}`. `accounts` is `[{harness, name, daily, unlisted}]`, `default` first and then the names of `accounts.json`: `daily` is the percent of the week that opens each workday, `0` when the account has no share, and `unlisted` is `true` for a name that only `budget.json` holds. `own` is the account this fleet starts on and `spare` its spare account, `""` when the spare is off. `problem` is absent, or names the file that cannot be read and its fault. `note` is absent, or says why a share holds nothing on this host. It takes `since` like the other reads, and a paired Companion may read it.
+
+| Route | Body |
+|---|---|
+| `POST /api/v1/accounts/share` | `{"harness": "claude", "account": NAME, "daily": NUMBER}`, above 0 and at most 100, or `"off": true` in place of `daily` |
+| `POST /api/v1/accounts/spare` | `{"harness": "claude", "account": NAME}`; `""` turns the spare off |
+
+The share is the operator's and holds in every fleet of the host; the spare is this fleet's. A change that is refused writes nothing: `400 bad_request` for a number out of range, another harness, the fleet's own account as its spare, or a file that cannot be read, and `404 not_found` for an account that `accounts.json` does not list. A Companion, a Hand window paired to this host among them, gets `403 forbidden` for both before the body is read, and so does every caller while the board's controls are off. A mutation needs the session's cookie and `X-Hand-CSRF`.
 
 ### Secrets
 
