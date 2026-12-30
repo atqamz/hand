@@ -365,6 +365,9 @@ type App struct {
 	viewerScroll  ui.ScrollState
 	asideScroll   ui.ScrollState
 	boardScroll   ui.ScrollState
+	boardFor      string
+	answerScroll  ui.ScrollState
+	view          answerView
 	viewerPage    ui.Handle
 	pager         [2]ui.Handle
 	findBox       ui.Handle

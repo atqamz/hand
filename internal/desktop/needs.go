@@ -267,6 +267,9 @@ func (a *App) prepareNeeds(c *ui.Context) []Need {
 		if len(items) > 0 {
 			a.railOpen = a.openNeed(items)
 		}
+		if of := a.Fleet.ID + "\x00" + a.railOpen; of != a.boardFor {
+			a.boardFor, a.boardScroll.Y, a.answerScroll.Y = of, 0, 0
+		}
 		if a.sec.focusNext && !a.Loading && !strings.HasPrefix(a.railOpen, "decision:") {
 			a.sec.focusNext = false
 		}
@@ -597,7 +600,11 @@ func (a *App) railHints(c *ui.Context, k kit.Colors, items []Need, open string) 
 	}
 	switch {
 	case isOpen && focus.Kind == "decision" && (a.AnswerChoice != "" || len(a.AnswerChoices) > 0):
-		hints = append(hints, hint{"Enter", "Enter", "send"})
+		does := "send"
+		if a.Decision.Decision.Ref == focus.Decision && len(a.unseenPicks(c, a.Decision, &a.boardScroll.Handle)) > 0 {
+			does = "show answer"
+		}
+		hints = append(hints, hint{"Enter", "Enter", does})
 	case isOpen:
 		hints = append(hints, hint{"Enter", "Enter", "close"})
 	case a.needOpens(focus):
@@ -690,17 +697,25 @@ func (a *App) showNeed(n Need, items []Need) {
 	}
 }
 
-func (a *App) needsDetail(c *ui.Context, k kit.Colors, p palette) bool {
+func (a *App) needsDetail(c *ui.Context, k kit.Colors, p palette, height float32) {
 	items := a.visibleNeeds()
 	at := slices.IndexFunc(items, func(n Need) bool { return needKey(n) == a.railOpen })
 	if at < 0 {
-		return false
+		return
 	}
-	ui.Column(c.Key("ticket")).Gap(kit.Space16).Children(func() {
-		a.triageHead(c, k, items, at)
-		a.needRow(c, k, p, items[at], needKey(items[0]), true, false, true)
+	if a.view.y != a.boardScroll.Y {
+		a.view.y = a.boardScroll.Y
+		c.Invalidate()
+	}
+	short := height < shortItem
+	head := func() { a.triageHead(c, k, items, at) }
+	ui.Column(c.Key("ticket")).Gap(kit.Space16).Shrink(1).MinHeight(0).Selectable().Children(func() {
+		if !short {
+			head()
+			head = nil
+		}
+		a.needRow(c, k, p, items[at], needKey(items[0]), height, head)
 	})
-	return true
 }
 
 func (a *App) triageHead(c *ui.Context, k kit.Colors, items []Need, at int) {
@@ -861,6 +876,13 @@ func (a *App) pressNth(c *ui.Context, need Need) bool {
 	} else if i >= len(choices) || digitKeyed(choices[i]) {
 		return false
 	}
+	if a.answerPaused() {
+		return true
+	}
+	if !inView(c, a.answerAt(a.keysOf(need), choices[i].Action), &a.answerScroll.Handle) {
+		a.showAnswer(choices[i].Action)
+		return true
+	}
 	if need.Kind == "blocked" {
 		a.Press(choices[i].Label, choices[i].Keys...)
 	} else {
@@ -868,6 +890,8 @@ func (a *App) pressNth(c *ui.Context, need Need) bool {
 	}
 	return true
 }
+
+func (a *App) keysOf(need Need) string { return a.Fleet.ID + "\x00" + needKey(need) }
 
 func digitKeyed(ch keyChoice) bool {
 	return len(ch.Keys) == 1 && len(ch.Keys[0]) == 1 && ch.Keys[0][0] >= '1' && ch.Keys[0][0] <= '9'
@@ -891,91 +915,51 @@ func (a *App) allClear(c *ui.Context, k kit.Colors) {
 	})
 }
 
-func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top string, first, afterOpen, open bool) {
-	sent, wasSent := a.sentNeed(need)
-	inert := !needHasBody(need) || wasSent
-	open = open && !inert
+func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top string, height float32, short func()) {
 	bg, ink := toneColors(needTone(need), p)
-	task := ""
-	if need.Task != "" && need.Task != need.Ref {
-		task = need.Task
-	}
-	card := ui.Column(c)
-	if open {
-		card.Margin(kit.Space6, 0, kit.Space10).Border(1, k.Line).Radius(kit.RadiusLG).Clip()
-	} else {
-		top := float32(0)
-		if first || afterOpen {
-			top = 1
-		}
-		card.BorderWidth(top, 0, 1, 0).BorderColor(k.Line)
-	}
-	veil := open && need.Kind == "decision" && a.Decision.Decision.Ref == need.Decision && a.answerTarget(c, card, a.Decision)
-	card.Children(func() {
-		head := ui.ButtonBase(c.Key("need:" + needKey(need))).Gap(kit.Space10).Label(need.Title)
-		if !inert {
-			head.Cursor(ui.CursorPointer)
-		}
-		head = head.ContextMenu(a.needMenu(c, need))
-		if open {
-			head.Background(bg).Padding(kit.Space12, 15, kit.Space10).AlignItems(ui.Start)
-		} else {
-			head.MinHeight(kit.Tap).Padding(0, kit.Space16).AlignItems(ui.Center)
-		}
+	card := ui.Column(c.Key("card")).Margin(kit.Space6, 0, kit.Space10).Shrink(1).MinHeight(0).Border(1, k.Line).Radius(kit.RadiusLG).Clip()
+	veil := need.Kind == "decision" && a.Decision.Decision.Ref == need.Decision && a.answerTarget(c, card, a.Decision)
+	headRow := func() {
+		head := ui.ButtonBase(c.Key("need:"+needKey(need))).Gap(kit.Space10).Label(need.Title).Shrink(0).
+			Cursor(ui.CursorPointer).ContextMenu(a.needMenu(c, need)).
+			Background(bg).Padding(kit.Space12, 15, kit.Space10).AlignItems(ui.Start)
 		head.Children(func() {
-			icon := stateSign(c, k, needState(need))
-			if open {
-				icon.Margin(3, 0, 0)
-			}
-			closed := func() {
-				if task != "" {
-					ui.Text(c, task).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(k.Muted).SingleLine()
-				}
-				if need.CreatedAt != "" {
-					ui.Text(c, stamp(need.CreatedAt)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(k.Muted).SingleLine()
-				}
-			}
-			title := needLabel(need)
-			if !open {
-				kit.Ref(c, need.Ref, k.Muted)
-			}
-			if open {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(kit.Space2).Children(func() {
-					ui.Text(c, title).FontSize(kit.Title.Size).Bold()
-					a.needSlug(c, k, p, need, bg, ink)
-				})
-			} else {
-				ui.Text(c, title).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-				if wasSent {
-					ui.Text(c, sent).FontSize(kit.Meta.Size).TextColor(k.Muted).SingleLine()
-				} else {
-					closed()
-				}
-			}
-			if !wasSent && need.DenyAt != "" {
+			stateSign(c, k, needState(need)).Margin(3, 0, 0)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(kit.Space2).Children(func() {
+				ui.Text(c, needLabel(need)).FontSize(kit.Title.Size).Bold()
+				a.needSlug(c, k, p, need, bg, ink)
+			})
+			if need.DenyAt != "" {
 				a.needCountdown(c, p, need)
 			}
-			if !inert {
-				chevron := ui.Icon(c, kit.Icon("chevron")).TextColor(k.Muted)
-				if open {
-					chevron.Rotate(180)
-				}
-			}
+			ui.Icon(c, kit.Icon("chevron")).TextColor(k.Muted).Rotate(180)
 		})
-		if head.Clicked() && !inert {
-			a.toggleNeed(needKey(need), top, open)
+		if head.Clicked() {
+			a.toggleNeed(needKey(need), top, true)
 		}
-		if open {
+	}
+	card.Children(func() {
+		if short == nil {
+			headRow()
+		}
+		a.boardScrollArea(c).Shrink(1).MinHeight(minItemRow).Children(func() {
+			if short != nil {
+				ui.Column(c).Padding(kit.Space8, 15).Children(short)
+				headRow()
+			}
 			a.needBody(c, k, p, need)
+		})
+		if answer := a.needAnswer(c, k, p, need); answer != nil {
+			ui.Scroll(c.Key("answer:"+a.Fleet.ID+":"+needKey(need))).Label("Your answer").TrackScroll(&a.answerScroll).
+				Shrink(0).MaxHeight(max(height/2, minAnswer)).Padding(kit.Space10, 15).
+				BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Children(func() {
+				ui.Column(c.Key("answer")).Gap(kit.Space8).IgnoreInput(a.settling()).Children(answer)
+			})
 		}
 		if veil {
 			kit.DropVeil(c, k, "")
 		}
 	})
-	if open && a.needReveal == needKey(need) {
-		a.needReveal = ""
-		card.ScrollIntoView()
-	}
 }
 
 func (a *App) needSlug(c *ui.Context, k kit.Colors, p palette, need Need, bg, ink ui.Color) {
@@ -1065,6 +1049,10 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 		a.loadNeedAttempt(need.Attempt)
 	}
 	body := ui.Column(c.Key("body:" + a.Fleet.ID + ":" + needKey(need))).IgnoreInput(a.settling())
+	if a.needReveal == needKey(need) {
+		a.needReveal = ""
+		body.ScrollIntoView()
+	}
 	body.Gap(kit.Space10).Padding(kit.Space10, 15, 15, 41).Children(func() {
 		link := func(ref string) {
 			if ref == "" {
@@ -1112,7 +1100,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 				if body := a.cardProse(d, questionBody(d.Decision.Question, d.Decision.Headline, d.Options)); body != "" {
 					a.markdown(c, shownText(body))
 				}
-				a.answerForm(c, k, p, d)
+				a.answerOptions(c, k, p, d)
 			default:
 				ui.Text(c, "Reading "+need.Decision+"…").FontSize(kit.Body.Size).TextColor(k.Muted)
 			}
@@ -1431,11 +1419,6 @@ func (a *App) blockedNeedBody(c *ui.Context, k kit.Colors, p palette, need Need)
 		ui.Text(c, ask.Question).FontSize(kit.Body.Size).Bold()
 	}
 	a.screenExcerpt(c, p, need.Excerpt, need.Cut)
-	choices := supervisorKeyChoices(&Supervisor{Ask: ask})
-	enabled := sup != nil && sup.Blocked && sup.Keys != nil
-	a.keyRow(c, p, choices, !enabled, func(choice keyChoice) {
-		a.Press(choice.Label, choice.Keys...)
-	})
 	if sup != nil && sup.Blocked {
 		a.misread(c, p, need)
 	}
@@ -1443,7 +1426,32 @@ func (a *App) blockedNeedBody(c *ui.Context, k kit.Colors, p palette, need Need)
 
 func (a *App) workerNeedBody(c *ui.Context, p palette, need Need) {
 	a.screenExcerpt(c, p, need.Excerpt, need.Cut)
-	a.workerKeyButtons(c, p, need)
+}
+
+func (a *App) needAnswer(c *ui.Context, k kit.Colors, p palette, need Need) func() {
+	switch need.Kind {
+	case "decision":
+		d := a.Decision
+		if a.decTried == need.Decision && a.decErr != "" || d.Decision.Ref != need.Decision || !a.answerOpen(d) {
+			return nil
+		}
+		return func() { a.answerRow(c, k, p, d, &a.boardScroll.Handle) }
+	case "blocked":
+		return func() {
+			sup := a.knownSupervisor()
+			var ask *Ask
+			if sup != nil && sup.Blocked {
+				ask = sup.Ask
+			}
+			enabled := sup != nil && sup.Blocked && sup.Keys != nil
+			a.keyRow(c, p, need, supervisorKeyChoices(&Supervisor{Ask: ask}), !enabled, func(choice keyChoice) {
+				a.Press(choice.Label, choice.Keys...)
+			})
+		}
+	case "worker":
+		return func() { a.workerKeyButtons(c, p, need) }
+	}
+	return nil
 }
 
 func (a *App) screenExcerpt(c *ui.Context, p palette, text string, cut bool) {
@@ -1459,8 +1467,15 @@ func (a *App) screenExcerpt(c *ui.Context, p palette, text string, cut bool) {
 }
 
 func (a *App) misread(c *ui.Context, p palette, need Need) {
-	ui.Collapsible(c, "Screen misread?", a.misreadFor(needKey(need)), func() {
-		ui.Column(c).Gap(kit.Space8).Children(func() {
+	open := a.misreadFor(needKey(need))
+	was := *open
+	ui.Collapsible(c, "Screen misread?", open, func() {
+		force := ui.Column(c).Gap(kit.Space8).Bind(&a.view.force)
+		if a.view.forcing {
+			force.ScrollIntoView()
+			a.view.forcing = !inView(c, &a.view.force, &a.boardScroll.Handle)
+		}
+		force.Children(func() {
 			ui.Text(c, "Types the queued messages, or else the wakes, into its prompt.").
 				FontSize(kit.Meta.Size).TextColor(p.neutral)
 			label := "Type queued messages anyway"
@@ -1472,6 +1487,9 @@ func (a *App) misread(c *ui.Context, p palette, need Need) {
 			}
 		})
 	})
+	if *open != was {
+		a.view.forcing = *open
+	}
 }
 
 func (a *App) misreadFor(key string) *bool {
@@ -1696,6 +1714,7 @@ func (a *App) needReadError(c *ui.Context, p palette, key, msg string, retry fun
 }
 
 func (a *App) pickChoice(value string, options []Option, multi bool) {
+	a.view.walked = nil
 	if multi {
 		if slices.Contains(a.AnswerChoices, value) {
 			a.AnswerChoices = slices.DeleteFunc(a.AnswerChoices, func(v string) bool { return v == value })
@@ -1745,7 +1764,11 @@ func (a *App) answerNeedsNote(choice string, choices []string, note string) bool
 	return false
 }
 
-func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetail) {
+func (a *App) answerOpen(d DecisionDetail) bool {
+	return d.Decision.Status == "open" && (d.Secret == nil || a.remoteFleet())
+}
+
+func (a *App) answerOptions(c *ui.Context, k kit.Colors, p palette, d DecisionDetail) {
 	if d.Decision.Status != "open" {
 		a.answeredDecision(c, k, p, d)
 		a.keptNote(c, p, d)
@@ -1762,36 +1785,35 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	} else if a.sec.focusNext {
 		a.sec.focusNext = false
 	}
-	multi := d.Decision.Multi
-	selected := []string(nil)
-	if multi {
-		selected = a.selectedChoices()
-	} else if a.AnswerChoice != "" {
-		selected = []string{a.AnswerChoice}
-	}
-	other := false
-	for _, o := range d.Options {
-		if slices.Contains(selected, o.Value) && o.Other {
-			other = true
-		}
-	}
+	multi, selected := d.Decision.Multi, a.picked()
+	of := answerKey(a.Fleet.ID, d.Decision.Ref)
 	if len(d.Options) > 0 {
 		if multi {
 			ui.Text(c, "Pick one or more").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		}
 		options := make([]kit.Choice, 0, len(d.Options))
-		for _, o := range d.Options {
+		for i, o := range d.Options {
+			var at *ui.Handle
+			if slices.IndexFunc(d.Options, func(x Option) bool { return x.Value == o.Value }) == i {
+				at = a.answerAt(of, o.Value)
+			}
 			options = append(options, kit.Choice{
 				Value: o.Value, Key: o.Key, Label: shownText(o.Label), Note: a.optionNote(c, o),
 				Recommended: o.Recommended, Long: o.Long,
 				Picked: slices.Contains(selected, o.Value), Disabled: a.locked(),
 				Picture: a.optionPicture(c, o),
+				At:      at, Show: a.showsAnswer(of, o.Value),
 			})
 		}
 		if picked := kit.ChoiceList(c, k, options, multi); picked != "" && !a.locked() {
 			a.pickChoice(picked, d.Options, multi)
 		}
 	}
+}
+
+func (a *App) answerRow(c *ui.Context, k kit.Colors, p palette, d DecisionDetail, port *ui.Handle) {
+	selected := a.picked()
+	other := slices.ContainsFunc(d.Options, func(o Option) bool { return o.Other && slices.Contains(selected, o.Value) })
 	placeholder := "Your answer"
 	if len(d.Options) > 0 {
 		placeholder = "Add a note (optional)"
@@ -1799,28 +1821,33 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	if other {
 		placeholder = "Write your answer (required)"
 	}
-	note := ui.TextArea(c.Key("answer-note"), &a.AnswerNote).Label("Note").Placeholder(placeholder)
-	if len(d.Options) > 0 {
-		note = note.Lines(1, 1).MinHeight(kit.Control)
-	}
-	clip := c.Services()
-	note = note.Disabled(a.locked()).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
-	a.hold.noted = a.hold.noted || note.Focused()
-	if note.FocusWithin() {
-		a.typingIn = typingNote
-		a.sec.focusNext = false
-	}
-	if a.focusNote {
-		note.Focus()
-		a.focusNote = false
-		a.typingIn = typingNote
-	}
 	a.answerPictures(c, k)
 	if other && strings.TrimSpace(a.AnswerNote) == "" {
 		ui.Text(c, noteRequiredText).FontSize(kit.Meta.Size).TextColor(p.fail)
 	}
-	ready := len(selected) > 0 || strings.TrimSpace(a.AnswerNote) != "" || len(a.answerPics) > 0
-	a.sendAnswer(c, k, ready)
+	ui.Row(c.Key("answer-line")).Gap(kit.Space8).AlignItems(ui.End).Wrap().Children(func() {
+		note := ui.TextArea(c.Key("answer-note"), &a.AnswerNote).Label("Note").Placeholder(placeholder).Grow(1).MinWidth(minNote)
+		if len(d.Options) > 0 {
+			note = note.Lines(1, 1).MinHeight(kit.Control)
+		}
+		clip := c.Services()
+		note = note.Disabled(a.locked()).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
+		a.hold.noted = a.hold.noted || note.Focused()
+		if note.FocusWithin() {
+			a.typingIn = typingNote
+			a.sec.focusNext = false
+		}
+		if a.focusNote {
+			note.Focus()
+			a.focusNote = false
+			a.typingIn = typingNote
+		}
+		if kit.Button(c, k, "answer-picture", "Add picture", 0, a.locked() || a.Pick == nil) {
+			a.PickAnswerPictures()
+		}
+		ready := len(selected) > 0 || strings.TrimSpace(a.AnswerNote) != "" || len(a.answerPics) > 0
+		a.sendAnswer(c, k, d, port, ready)
+	})
 }
 
 func (a *App) keptNote(c *ui.Context, p palette, d DecisionDetail) {
@@ -1856,7 +1883,7 @@ func (a *App) keptNote(c *ui.Context, p palette, d DecisionDetail) {
 	})
 }
 
-func (a *App) sendAnswer(c *ui.Context, k kit.Colors, ready bool) {
+func (a *App) sendAnswer(c *ui.Context, k kit.Colors, d DecisionDetail, port *ui.Handle, ready bool) {
 	label := "Send answer"
 	if a.Busy {
 		label = "Sending…"
@@ -1865,21 +1892,26 @@ func (a *App) sendAnswer(c *ui.Context, k kit.Colors, ready bool) {
 	if !ready {
 		bg, fg, edge = k.BG, k.Muted, k.Line
 	}
-	ui.Row(c).Children(func() {
-		b := ui.ButtonBase(c.Key("send-answer")).Height(kit.Control).Padding(0, kit.Space12).
-			Radius(kit.RadiusMD).Background(bg).Border(1, edge).Justify(ui.Center).AlignItems(ui.Center).
-			Disabled(a.locked() || !ready).Cursor(ui.CursorPointer).Label(label)
-		b.Children(func() {
-			ui.Text(c, label).FontSize(kit.Body.Size).Bold().TextColor(fg).SingleLine()
-		})
-		if a.focusSend {
-			b.Focus()
-			a.focusSend = false
-		}
-		if b.Clicked() && ready {
-			a.Answer()
-		}
+	b := ui.ButtonBase(c.Key("send-answer")).Height(kit.Control).Shrink(0).Padding(0, kit.Space12).
+		Radius(kit.RadiusMD).Background(bg).Border(1, edge).Justify(ui.Center).AlignItems(ui.Center).
+		Disabled(a.locked() || !ready).Cursor(ui.CursorPointer).Label(label)
+	b.Children(func() {
+		ui.Text(c, label).FontSize(kit.Body.Size).Bold().TextColor(fg).SingleLine()
 	})
+	if a.focusSend {
+		b.Focus()
+		a.focusSend = false
+	}
+	enter, space := b.Shortcut(0, ui.KeyEnter), b.Shortcut(0, ui.KeySpace)
+	switch {
+	case !ready:
+	case enter || space:
+		if !a.settling() && !a.locked() {
+			a.answerByKey(c, d, port)
+		}
+	case b.Clicked():
+		a.Answer()
+	}
 }
 
 func choicePress(key string) (ui.Key, bool, bool) {
@@ -1895,7 +1927,7 @@ func choicePress(key string) (ui.Key, bool, bool) {
 	return 0, false, false
 }
 
-func (a *App) choiceKeys(c *ui.Context, d DecisionDetail) {
+func (a *App) choiceKeys(c *ui.Context, d DecisionDetail, port *ui.Handle) {
 	if a.locked() || d.Decision.Status != "open" || len(d.Options) == 0 || d.Secret != nil && !a.remoteFleet() {
 		return
 	}
@@ -1907,11 +1939,14 @@ func (a *App) choiceKeys(c *ui.Context, d DecisionDetail) {
 		}
 		if c.Shortcut(0, key) || shifted && c.Shortcut(ui.Shift, key) {
 			a.pickChoice(o.Value, d.Options, d.Decision.Multi)
+			if !inView(c, a.answerAt(answerKey(a.Fleet.ID, d.Decision.Ref), o.Value), port) {
+				a.showAnswer(o.Value)
+			}
 			break
 		}
 	}
 	if (a.AnswerChoice != "" || len(a.AnswerChoices) > 0) && c.Shortcut(0, ui.KeyEnter) {
-		a.Answer()
+		a.answerByKey(c, d, port)
 	}
 }
 
@@ -1924,7 +1959,7 @@ func (a *App) choiceKeysFor(c *ui.Context, items []Need, open string) {
 			continue
 		}
 		if a.Decision.Decision.Ref == n.Decision {
-			a.choiceKeys(c, a.Decision)
+			a.choiceKeys(c, a.Decision, &a.boardScroll.Handle)
 		}
 		return
 	}

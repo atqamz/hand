@@ -699,7 +699,7 @@ func TestAMessageThatGrowsWhileTheReaderIsAwayCoversNothing(t *testing.T) {
 		changed[len(entries)-1-264].Text = "answer 0264" + strings.Repeat("\n\nmore", 8) + "\n\nthe very end"
 		app.Timeline = desktop.Timeline{Entries: changed}
 		tt.Frame()
-		scrollChat(t, tt, -60)
+		scrollChat(t, tt, -40)
 		end, ok := tt.Find("the very end")
 		below, found := tt.Find("wake 0265")
 		if !ok || !found || end.H == 0 || below.H == 0 || end.Y+end.H > below.Y {

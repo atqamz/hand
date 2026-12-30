@@ -172,6 +172,8 @@ func TestEveryKeyTheWindowHandlesComesFromTheTable(t *testing.T) {
 		{"needs.go", "choiceKeys", "0", "key"}:                  true,
 		{"needs.go", "choiceKeys", "ui.Shift", "key"}:           true,
 		{"needs.go", "choiceKeys", "0", "ui.KeyEnter"}:          true,
+		{"needs.go", "sendAnswer", "0", "ui.KeyEnter"}:          true,
+		{"needs.go", "sendAnswer", "0", "ui.KeySpace"}:          true,
 		{"hold.go", "watchTyping", "mods", "key"}:               true,
 		{"secretspage.go", "holdSecretKeys", "0", "key"}:        true,
 		{"secretspage.go", "holdSecretKeys", "ui.Shift", "key"}: true,
@@ -179,6 +181,7 @@ func TestEveryKeyTheWindowHandlesComesFromTheTable(t *testing.T) {
 	wantRefs := map[string]bool{
 		"needs.go choiceKeys ui.KeyEnter": true, "needs.go choicePress ui.Key0": true,
 		"needs.go choicePress ui.KeyA": true, "needs.go choicePress ui.Key": true,
+		"needs.go sendAnswer ui.KeyEnter": true, "needs.go sendAnswer ui.KeySpace": true,
 	}
 	gotCalls, gotRefs := map[callSite]bool{}, map[string]bool{}
 	fset := token.NewFileSet()

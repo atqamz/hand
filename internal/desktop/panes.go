@@ -534,14 +534,14 @@ func workerKeyChoices(need Need) []keyChoice {
 	return choices
 }
 
-func (a *App) keyRow(c *ui.Context, p palette, choices []keyChoice, disabled bool, act func(keyChoice)) {
+func (a *App) keyRow(c *ui.Context, p palette, need Need, choices []keyChoice, disabled bool, act func(keyChoice)) {
 	ui.Row(c).Gap(6).Wrap().Children(func() {
-		a.keyButtons(c, p, choices, disabled, act)
+		a.keyButtons(c, p, need, choices, disabled, act)
 	})
 }
 
-func (a *App) keyButtons(c *ui.Context, p palette, choices []keyChoice, disabled bool, act func(keyChoice)) {
-	for _, choice := range choices {
+func (a *App) keyButtons(c *ui.Context, p palette, need Need, choices []keyChoice, disabled bool, act func(keyChoice)) {
+	for i, choice := range choices {
 		option := choice
 		label := option.Label
 		if a.BusyAction == option.Action {
@@ -551,6 +551,12 @@ func (a *App) keyButtons(c *ui.Context, p palette, choices []keyChoice, disabled
 			Padding(0, kit.Space10).Radius(kit.RadiusMD).BorderWidth(1, 1, 2, 1).
 			BorderColor(p.lineStrong).Background(p.bg).Justify(ui.Center).AlignItems(ui.Center).
 			Disabled(disabled || a.locked()).Cursor(ui.CursorPointer).Shrink(1)
+		if slices.IndexFunc(choices, func(ch keyChoice) bool { return ch.Action == option.Action }) == i {
+			button.Bind(a.answerAt(a.keysOf(need), option.Action))
+			if a.showsAnswer(a.keysOf(need), option.Action) {
+				button.ScrollIntoView()
+			}
+		}
 		button.Children(func() {
 			ui.Text(c, label).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		})
@@ -562,7 +568,7 @@ func (a *App) keyButtons(c *ui.Context, p palette, choices []keyChoice, disabled
 
 func (a *App) workerKeyButtons(c *ui.Context, p palette, need Need) {
 	enabled := need.Keys != nil
-	a.keyRow(c, p, workerKeyChoices(need), !enabled, func(choice keyChoice) {
+	a.keyRow(c, p, need, workerKeyChoices(need), !enabled, func(choice keyChoice) {
 		a.pressWorker(need, choice)
 	})
 }

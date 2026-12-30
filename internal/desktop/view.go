@@ -821,12 +821,11 @@ func (a *App) boardMiddle(c *ui.Context, k kit.Colors, p palette) {
 		a.chatPane(c, k, p, nil)
 	default:
 		a.chatPane(c, k, p, func(height float32) ui.Element {
-			page := a.boardScrollArea(c).Shrink(1).MinHeight(0).MaxHeight(max(height*.62, blockedMax)).
+			height = max(height*.58, blockedMax)
+			page := ui.Column(c.Key("item")).Shrink(1).MinHeight(0).MaxHeight(height).
 				Padding(kit.Space12, kit.Space16).BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Background(k.BG)
 			page.DroppedFiles()
-			page.Children(func() {
-				ui.Column(c).Gap(16).Selectable().Children(func() { a.needsDetail(c, k, p) })
-			})
+			page.Children(func() { a.needsDetail(c, k, p, height) })
 			return page
 		})
 	}
@@ -863,6 +862,10 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) 
 			a.chatPane(c, k, p, nil)
 			return
 		}
+		if a.tab() == tabNeeds && a.detailOpen() {
+			a.narrowItem(c, k, p, items, m)
+			return
+		}
 		page := a.boardScrollArea(c).Grow(1).Padding(kit.Space20, m, 32)
 		page.Children(func() {
 			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
@@ -874,9 +877,7 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) 
 					return
 				}
 				a.waitingList(c, k, p, items)
-				if !a.detailOpen() || !a.needsDetail(c, k, p) {
-					a.workingList(c, k, p)
-				}
+				a.workingList(c, k, p)
 				a.shareLines(c, p)
 			})
 		})
@@ -904,9 +905,30 @@ func (a *App) listColumn(c *ui.Context, k kit.Colors, p palette, items []Need, s
 }
 
 func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
-	page := a.boardScrollArea(c).Grow(1).Padding(20, 20, 32)
+	page := ui.Column(c.Key("item")).Grow(1).MinHeight(0).Padding(kit.Space20)
+	height := page.Bounds().H
+	if height <= 0 {
+		_, height = c.Size()
+	}
+	page.Children(func() { a.needsDetail(c, k, p, height) })
+}
+
+func (a *App) narrowItem(c *ui.Context, k kit.Colors, p palette, items []Need, m float32) {
+	page := ui.Column(c.Key("item")).Grow(1).MinHeight(0).Padding(kit.Space12, m).Gap(kit.Space12)
+	height := page.Bounds().H
+	if height <= 0 {
+		_, height = c.Size()
+	}
 	page.Children(func() {
-		ui.Column(c).Gap(16).Selectable().Children(func() { a.needsDetail(c, k, p) })
+		ui.Scroll(c.Key("item-list")).Label("Needs and workers").Shrink(0).MaxHeight(height / 2).Children(func() {
+			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
+				a.boardNotices(c, p)
+				a.limitCards(c, p)
+				a.waitingList(c, k, p, items)
+				a.shareLines(c, p)
+			})
+		})
+		a.needsDetail(c, k, p, height/2)
 	})
 }
 

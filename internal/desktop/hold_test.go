@@ -20,6 +20,8 @@ func reportNeed(ref string) desktop.Need {
 	return desktop.Need{Kind: "report", Ref: ref, Title: "Cookie fixed " + ref, Word: "REPORT", Tone: "neutral", Task: "t1", Report: ref, CreatedAt: "2026-11-01T04:40:00Z"}
 }
 
+const keepIt = "1. Yes, keep it"
+
 type heldWindow struct {
 	t     *testing.T
 	f     *fixture
@@ -183,7 +185,7 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 			h.f.status[secondID] = st
 			h.app.SelectFleet(secondID)
 			h.wait()
-			h.pick("yes", "")
+			h.pick(keepIt, "")
 			h.app.SelectFleet(fleetID)
 			h.wait()
 			if read > 0 {
@@ -199,7 +201,7 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 	enter := func(h *heldWindow) { h.press(ui.KeyEnter) }
 	restored := func(before func(h *heldWindow) func(app *desktop.App)) func(h *heldWindow) {
 		return func(h *heldWindow) {
-			h.pick("yes", "")
+			h.pick(keepIt, "")
 			h.restart(before(h))
 		}
 	}
@@ -300,7 +302,7 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 		{"a restored pick on the decision K moved to, Enter", []desktop.Need{decisionNeed("d1"), decisionNeed("d2")},
 			func(h *heldWindow) {
 				h.click("Next")
-				h.pick("yes", "")
+				h.pick(keepIt, "")
 				h.click("Previous")
 				h.restart(nil)
 				h.wait()
@@ -309,7 +311,7 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 		{"a restored pick behind a slow read after K, Enter", []desktop.Need{decisionNeed("d1"), decisionNeed("d2")},
 			func(h *heldWindow) {
 				h.click("Next")
-				h.pick("yes", "")
+				h.pick(keepIt, "")
 				h.click("Previous")
 				h.restart(nil)
 				h.wait()
@@ -322,7 +324,7 @@ func TestActionsWaitAfterTheTicketChangesByItself(t *testing.T) {
 				d.Decision.Multi = true
 				h.f.extra["d2"] = d
 				h.click("Next")
-				h.app.AnswerChoices = []string{"yes"}
+				h.app.AnswerChoices = []string{keepIt}
 				h.tt.Frame()
 				h.click("Previous")
 				h.restart(nil)
@@ -404,23 +406,23 @@ func TestATicketThatJustMovedIsNotClicked(t *testing.T) {
 func TestEachDecisionKeepsItsOwnAnswer(t *testing.T) {
 	items := []desktop.Need{decisionNeed("d1"), decisionNeed("d2"), reportNeed("r1")}
 	h := holding(t, 1100, 760, items...)
-	h.pick("yes", "keep it until May")
+	h.pick(keepIt, "keep it until May")
 	h.click("Next")
 	h.open("decision:d2")
 	h.answer("", "")
 	h.pick("no", "not before June")
 	h.click("Previous")
-	h.answer("keep it until May", "yes")
+	h.answer("keep it until May", keepIt)
 	h.click("Open d1")
-	h.answer("keep it until May", "yes")
+	h.answer("keep it until May", keepIt)
 	h.app.Back()
 	h.tt.Frame()
-	h.answer("keep it until May", "yes")
+	h.answer("keep it until May", keepIt)
 	h.app.Show(desktop.TasksScreen)
 	h.tt.Frame()
 	h.app.Show(desktop.BoardScreen)
 	h.wait()
-	h.answer("keep it until May", "yes")
+	h.answer("keep it until May", keepIt)
 	second := h.f.status[secondID]
 	second.Needs.Items, second.Needs.Waiting = []desktop.Need{decisionNeed("d1")}, 1
 	h.f.status[secondID] = second
@@ -430,11 +432,11 @@ func TestEachDecisionKeepsItsOwnAnswer(t *testing.T) {
 	h.answer("", "")
 	h.app.SelectFleet(fleetID)
 	h.wait()
-	h.answer("keep it until May", "yes")
+	h.answer("keep it until May", keepIt)
 	h.put(items...)
-	h.answer("keep it until May", "yes")
+	h.answer("keep it until May", keepIt)
 	h.click("Send answer")
-	if h.f.choice != "yes" || h.f.answerNote != "keep it until May" {
+	if h.f.choice != keepIt || h.f.answerNote != "keep it until May" {
 		t.Fatalf("d1 was answered with %q, %q", h.f.choice, h.f.answerNote)
 	}
 	h.open("decision:d2")
@@ -451,7 +453,7 @@ func TestTheNextTicketInOrderFollowsAnAnswer(t *testing.T) {
 		{"answer", []desktop.Need{decisionNeed("d1"), decisionNeed("d2"), reportNeed("r1")},
 			func(h *heldWindow) {
 				h.f.decision[fleetID] = h.f.extra["d2"]
-				h.pick("yes", "")
+				h.pick(keepIt, "")
 				h.click("Send answer")
 			}, "report:r1"},
 		{"mark read", []desktop.Need{decisionNeed("d1"), reportNeed("r1"), decisionNeed("d2")},
@@ -567,18 +569,18 @@ func TestMovingIsNotHeldAfterThePersonsOwnAction(t *testing.T) {
 		"a restored pick that K moved to": {[]desktop.Need{decisionNeed("d1"), decisionNeed("d2"), reportNeed("r1")},
 			func(h *heldWindow) {
 				h.click("Next")
-				h.pick("yes", "")
+				h.pick(keepIt, "")
 				h.click("Previous")
 				h.restart(nil)
 				h.wait()
 				h.press(ui.KeyK)
-			}, "decision:d2", "report:r1", "yes"},
+			}, "decision:d2", "report:r1", keepIt},
 		"mark read": {[]desktop.Need{reportNeed("r1"), reportNeed("r2"), reportNeed("r3")},
 			func(h *heldWindow) { h.press(ui.KeyA) }, "report:r2", "report:r3", ""},
 		"answer": {[]desktop.Need{decisionNeed("d1"), decisionNeed("d2"), reportNeed("r1")},
 			func(h *heldWindow) {
 				h.f.decision[fleetID] = h.f.extra["d1"]
-				h.pick("yes", "")
+				h.pick(keepIt, "")
 				h.click("Send answer")
 			}, "decision:d2", "report:r1", ""},
 	} {
@@ -658,7 +660,7 @@ func TestAnAnswerSentBeforeNextLeavesTheNextDecisionReadable(t *testing.T) {
 		return func() bool { tt.Frame(); return tt.HasText(text) }
 	}
 	applyUntil(t, posted, "the first decision", shown("Send answer"))
-	app.AnswerChoice = "yes"
+	app.AnswerChoice = keepIt
 	click(t, tt, "Send answer")
 	waitActionEntered(t, f, app)
 	click(t, tt, "Next")
@@ -698,7 +700,7 @@ func TestAPictureStaysWithTheDecisionThatWasGivenIt(t *testing.T) {
 			app.Pick = func() []string { return []string{pic} }
 			tt := pasteTester(app, []byte("png"))
 			applyUntil(t, posted, "the first decision", func() bool { tt.Frame(); return tt.HasText("Add picture") })
-			app.AnswerChoice = "yes"
+			app.AnswerChoice = keepIt
 			checked, post := make(chan func(), 4), app.Post
 			if c.check {
 				app.Post = func(fn func()) { checked <- fn }

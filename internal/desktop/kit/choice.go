@@ -14,6 +14,8 @@ type Choice struct {
 	Disabled    bool
 	Record      bool
 	Picture     func()
+	At          *ui.Handle
+	Show        bool
 }
 
 func ChoiceList(c *ui.Context, k Colors, choices []Choice, multi bool) (picked string) {
@@ -40,6 +42,9 @@ func ChoiceList(c *ui.Context, k Colors, choices []Choice, multi bool) (picked s
 			if live {
 				row.Cursor(ui.CursorPointer)
 			}
+			if choice.Show {
+				row.ScrollIntoView()
+			}
 			row.Children(func() {
 				shape := float32(RadiusPill)
 				if multi {
@@ -58,7 +63,14 @@ func ChoiceList(c *ui.Context, k Colors, choices []Choice, multi bool) (picked s
 					ui.Text(c, choice.Key).Font(Mono).FontSize(Meta.Size).Bold().TextColor(fg)
 				})
 				ui.Column(c).Gap(Space2).Grow(1).MinWidth(0).Children(func() {
-					ui.Row(c).Gap(Space12).AlignItems(ui.Center).Children(func() {
+					line := ui.Row(c).Gap(Space12).AlignItems(ui.Center)
+					if choice.At != nil {
+						line.Bind(choice.At)
+					}
+					if choice.Show {
+						line.ScrollIntoView()
+					}
+					line.Children(func() {
 						label := ui.Text(c, choice.Label).FontSize(Body.Size).Grow(1).MinWidth(0)
 						if !choice.Long {
 							label.Bold()

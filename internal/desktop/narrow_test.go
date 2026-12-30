@@ -785,7 +785,7 @@ func TestPickingATabResetsTheWorkPanesScroll(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := sized(t, app, 880, 300, false)
 	click(t, tt, "Needs")
-	tt.Scroll(20, 150, 0, 400)
+	tt.Scroll(400, 262, 0, 400)
 	if y, m := desktop.BoardScroll(app); y == 0 {
 		t.Fatalf("the narrow Needs tab does not scroll at 880x300: max %v", m)
 	}
