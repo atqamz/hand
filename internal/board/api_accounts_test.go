@@ -110,13 +110,19 @@ func TestAPIStatusListsTheShares(t *testing.T) {
 		t.Fatalf("the spare of the held account: off %q, on %q, held %q, off again %q", off, on, held, off2)
 	}
 	r.write(t, "budget.json", `{"claude":{"studio":20}}`)
-	for used, want := range map[float64]string{99: "side", 100: ""} {
+	for _, week := range []struct {
+		used  float64
+		reset time.Duration
+		want  string
+	}{{99, 110 * time.Hour, "side"}, {100, 110 * time.Hour, ""}, {100, -time.Hour, "side"}} {
 		if _, err := r.fx.st.SetAccountSpare(ctx, "claude", "side"); err != nil {
 			t.Fatal(err)
 		}
-		r.used(t, "side", used)
-		if _, got := status(); len(got.Shares) != 1 || got.Shares[0].Spare != want {
-			t.Fatalf("a spare without a share at %v%% of its week: %+v, want spare %q", used, got.Shares, want)
+		if err := budget.Record(r.root, "side", "s-side", budget.Reading{Used: week.used, Reset: frozen.Add(week.reset)}, frozen); err != nil {
+			t.Fatal(err)
+		}
+		if _, got := status(); len(got.Shares) != 1 || got.Shares[0].Spare != week.want {
+			t.Fatalf("a spare without a share at %v%% of its week: %+v, want spare %q", week.used, got.Shares, week.want)
 		}
 	}
 	r.write(t, "budget.json", `{"claude":{"studio":20,"side":20,"gone":20}}`)
