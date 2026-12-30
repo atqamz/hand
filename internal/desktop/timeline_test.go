@@ -193,6 +193,8 @@ func TestTheTimeEndsTheLastLineOfABalloon(t *testing.T) {
 		{"a reply that ends with a list", "supervisor", "Two things:\n\n- one\n- two", "two", false},
 		{"a reply that ends with code", "supervisor", "Run this:\n\n```\nmake test\n```", "make test", false},
 		{"a last line with no room", "operator", full, full, false},
+		{"a right-to-left message", "operator", "שלום", "שלום", false},
+		{"a reply that ends right to left", "supervisor", "Done.\n\nمرحبا", "مرحبا", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, _ := talk(t)

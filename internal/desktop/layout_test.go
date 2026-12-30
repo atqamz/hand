@@ -540,9 +540,24 @@ func timeAfter(texts []textBox, stamp, text textBox) bool {
 	if !balloonTime.MatchString(stamp.Text) || stamp.R.Y < below-kit.Chat.Line-layoutSlack || stamp.R.Y+stamp.R.H > below+layoutSlack {
 		return false
 	}
+	if stamp.R.X+stamp.R.W < text.R.X+text.R.W-layoutSlack || !roomAfter(text.Text, text.R.W, stamp.R.W) {
+		return false
+	}
 	return slices.ContainsFunc(texts, func(b textBox) bool {
 		return strings.HasPrefix(b.Text, "Message from ") && inside(stamp.R, b.R) && inside(text.R, b.R)
 	})
+}
+
+func roomAfter(text string, width, object float32) bool {
+	var fits bool
+	ui.NewTester(func(c *ui.Context) {
+		words := ui.Span{Text: text, Size: kit.Chat.Size, Font: kit.Sans}
+		_, alone := c.MeasureText(width, words)
+		_, with := c.MeasureText(width, words, ui.Span{Text: " ", Size: kit.Chat.Size, Font: kit.Sans},
+			ui.Span{Text: "\uFFFC", ObjectWidth: object, ObjectHeight: 1})
+		fits = with <= alone
+	}, 10, 10)
+	return fits
 }
 
 func overprinted(v layer) []string {

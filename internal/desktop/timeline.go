@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -367,7 +368,7 @@ func (a *App) message(c *ui.Context, k kit.Colors, column float32, r row) {
 	}
 	most := min(column, float32(kit.BalloonMost))
 	var beside float32
-	if spans := a.lastLine(c, e, parts, placed, reply); spans != nil {
+	if spans := a.lastLine(c, e, parts, placed, reply); spans != nil && !rightToLeft(spans) {
 		beside = besideTime(c, most-2*sideInset, spans, stamp)
 	}
 	if !you && r.ModelChanged {
@@ -458,6 +459,27 @@ func (a *App) lastLine(c *ui.Context, e Entry, parts []inlinePart, placed []bool
 		spans = append(spans, piece.spans...)
 	}
 	return spans
+}
+
+var rightToLeftScripts = []*unicode.RangeTable{
+	unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko, unicode.Samaritan, unicode.Mandaic, unicode.Adlam,
+}
+
+func rightToLeft(spans []ui.Span) bool {
+	var text strings.Builder
+	for _, s := range spans {
+		text.WriteString(s.Text)
+	}
+	last := text.String()
+	for _, r := range last[strings.LastIndexByte(last, '\n')+1:] {
+		switch {
+		case unicode.In(r, rightToLeftScripts...):
+			return true
+		case unicode.IsLetter(r):
+			return false
+		}
+	}
+	return false
 }
 
 func besideTime(c *ui.Context, width float32, spans []ui.Span, stamp string) float32 {
