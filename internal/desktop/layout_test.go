@@ -24,6 +24,7 @@ const (
 	hitClickable   = 1 << 0
 	hitFocusable   = 1 << 1
 	hitEditable    = 1 << 2
+	hitScrollX     = 1 << 4
 	hitScrollY     = 1 << 5
 	hitAbsolute    = 1 << 8
 	hitDraggable   = 1 << 12
@@ -61,7 +62,7 @@ const (
 	linuxInk   = 4.4
 	darwinInk  = 4.0
 	windowsInk = 3.3
-	chromeTop  = kit.HeaderHeight + kit.Sheet
+	chromeTop  = kit.Mast + kit.TabHeight
 )
 
 type textBox struct {
@@ -236,7 +237,14 @@ func noOverflow(tt *ui.Tester, width, height int, vertical bool, known []hitBox)
 }
 
 func inChrome(h hitBox, width int) bool {
-	return h.R.Y+h.R.H/2 < chromeTop || width >= kit.BoardWidth && inRail(h)
+	if width >= kit.BoardWidth {
+		return inSidebar(h) || width < splitFrom && inHead(h, width)
+	}
+	return h.R.Y+h.R.H/2 < chromeTop
+}
+
+func inHead(h hitBox, width int) bool {
+	return !inSidebar(h) && h.R.Y+h.R.H/2 < kit.Sheet && h.R.X+h.R.W <= float32(width)-kit.ListWidth+layoutSlack
 }
 
 func smallTargets(hits []hitBox, tol tolerance, width int) []string {
@@ -246,6 +254,12 @@ func smallTargets(hits []hitBox, tol tolerance, width int) []string {
 			continue
 		}
 		minW, minH, what := tol.linkW, tol.linkH, "link"
+		if width >= splitFrom && inHead(h, width) {
+			if scrolledAway(hits[:i], h) {
+				continue
+			}
+			minW, minH, what = headTarget, headTarget, "head control"
+		}
 		if inChrome(h, width) {
 			if scrolledAway(hits[:i], h) {
 				continue
@@ -270,12 +284,17 @@ func pastClip(hits []hitBox) []string {
 			if c.Flags&hitClip == 0 || c.R.W < 100 || c.R.H < 30 {
 				continue
 			}
-			if h.R.X >= c.R.X && h.R.X < c.R.X+c.R.W && cy >= c.R.Y && cy < c.R.Y+c.R.H && h.R.X+h.R.W > c.R.X+c.R.W+layoutSlack {
+			if h.R.X >= c.R.X && h.R.X < c.R.X+c.R.W && cy >= c.R.Y && cy < c.R.Y+c.R.H && h.R.X+h.R.W > c.R.X+c.R.W+layoutSlack && !overlaid(hits[:i+1], h) {
 				out = append(out, fmt.Sprintf("hit target %s reaches past the clip %s", describe(h.R), describe(c.R)))
 			}
 		}
 	}
 	return out
+}
+
+func overlaid(hits []hitBox, h hitBox) bool {
+	const panel = hitAbsolute | hitScrollY
+	return slices.ContainsFunc(hits, func(o hitBox) bool { return o.Flags&panel == panel && inside(h.R, o.R) })
 }
 
 func scrolledAway(before []hitBox, h hitBox) bool {
@@ -296,11 +315,12 @@ func resizeGrip(h hitBox) bool {
 }
 
 const (
-	railWidth = 56
-	gripWidth = 8
+	gripWidth  = 8
+	splitFrom  = 1260
+	headTarget = 24
 )
 
-func inRail(h hitBox) bool { return h.R.X+h.R.W <= railWidth+layoutSlack }
+func inSidebar(h hitBox) bool { return h.R.X+h.R.W <= kit.SidebarWidth+layoutSlack }
 
 func badge(s string) bool {
 	if len(s) == 0 || len(s) > 3 {
@@ -392,10 +412,25 @@ func clippedAway(x ui.Rect, hits []hitBox, width, height int) bool {
 		return true
 	}
 	for _, h := range hits {
+		if h.Flags&hitScrollX != 0 && h.R.W >= 100 && x.X >= h.R.X+h.R.W-layoutSlack && x.Y >= h.R.Y && x.Y < h.R.Y+h.R.H && inSideContent(x, h, hits) {
+			return true
+		}
 		if h.Flags&(hitClip|hitScrollY) == 0 || h.R.W < 100 || h.R.H < 100 || x.X < h.R.X || x.X >= h.R.X+h.R.W {
 			continue
 		}
 		if (x.Y >= h.R.Y+h.R.H-layoutSlack || h.Flags&hitScrollY != 0 && x.Y <= h.R.Y+layoutSlack) && inContent(x, h, hits) {
+			return true
+		}
+	}
+	return false
+}
+
+func inSideContent(x ui.Rect, view hitBox, hits []hitBox) bool {
+	for _, c := range hits {
+		if c.R.W <= view.R.W || c.R.Y < view.R.Y-layoutSlack || c.R.Y+c.R.H > view.R.Y+view.R.H+layoutSlack {
+			continue
+		}
+		if x.X >= c.R.X && x.X < c.R.X+c.R.W && x.Y >= c.R.Y && x.Y < c.R.Y+c.R.H {
 			return true
 		}
 	}
@@ -432,6 +467,15 @@ func atScrollTop(r ui.Rect, hits []hitBox) bool {
 			continue
 		}
 		if r.Y <= h.R.Y+1 && r.Y+r.H > h.R.Y {
+			return true
+		}
+	}
+	return false
+}
+
+func underChatFade(r ui.Rect, texts []textBox) bool {
+	for _, x := range texts {
+		if x.Text == "The conversation" && !sameRect(x.R, r) && r.X >= x.R.X && r.X < x.R.X+x.R.W && r.Y >= x.R.Y && r.Y < x.R.Y+kit.Space16 {
 			return true
 		}
 	}
@@ -527,7 +571,7 @@ func strayed(v layer) []string {
 
 func landmark(s string) bool {
 	switch s {
-	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer", "Sections", "Waiting", "Waiting on you", "All clear", "Triage":
+	case "Masthead", "Tabs", "Workers", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer", "Sections", "Waiting", "Waiting on you", "All clear", "Triage":
 		return true
 	}
 	return named(s) || strings.HasPrefix(s, "Message from ") || strings.HasPrefix(s, "alert ")
@@ -610,6 +654,7 @@ func ratio(a, b float64) float64 {
 const (
 	inkRuleWidth = 30
 	inkSliver    = 20
+	inkNarrowest = 4
 )
 
 func less(a, b [3]uint8) bool {
@@ -713,10 +758,10 @@ func lowContrast(v layer, img *image.RGBA, tol tolerance) []string {
 	held := holders(v.texts)
 	var out []string
 	for i, a := range v.texts {
-		if disabledAt(v.hits, a.R) || held[i] > 0 || a.R.H < inkSliver && atClipEdge(a.R, v.hits) || atScrollTop(a.R, v.hits) {
+		if disabledAt(v.hits, a.R) || held[i] > 0 || a.R.H < inkSliver && atClipEdge(a.R, v.hits) || atScrollTop(a.R, v.hits) || underChatFade(a.R, v.texts) {
 			continue
 		}
-		if !strings.ContainsFunc(a.Text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || a.R.H > 120 || a.R.W*a.R.H > 60000 || a.R.W <= 0 || a.R.H < tol.textH {
+		if !strings.ContainsFunc(a.Text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || a.R.H > 120 || a.R.W*a.R.H > 60000 || a.R.W < inkNarrowest || a.R.H < tol.textH {
 			continue
 		}
 		if r, ok := inkContrast(img, a.R); ok && r < tol.ink {

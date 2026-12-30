@@ -102,40 +102,42 @@ func TestTheOpenNeedHasTheTonedHeaderOfItsBand(t *testing.T) {
 	}
 }
 
-func TestTicketsRunInTheBoardsOrderAndTheHeaderCountsEachKind(t *testing.T) {
-	f := needsWith(t, func(st *desktop.Status) {
-		st.Needs.Items = []desktop.Need{
-			{Kind: "failure", Ref: "a2", Title: "Failing run", Word: "FAILED", Tone: "fail", Task: "t2", Attempt: "a2"},
-			{Kind: "decision", Ref: "d1", Title: "First decision", Word: "DECISION", Tone: "wait", Task: "t1", Decision: "d1", CreatedAt: "2026-11-01T04:40:00Z"},
-			{Kind: "decision", Ref: "d2", Title: "Second decision", Word: "DECISION", Tone: "wait", Task: "t1", Decision: "d2", CreatedAt: "2026-11-01T05:40:00Z"},
-			{Kind: "report", Ref: "r1", Title: "First report", Word: "REPORT", Tone: "neutral", Task: "t1", Report: "r1", CreatedAt: "2026-11-01T04:40:00Z"},
-			{Kind: "report", Ref: "r2", Title: "Second report", Word: "REPORT", Tone: "neutral", Task: "t3", Report: "r2", CreatedAt: "2026-11-01T05:40:00Z"},
+func TestNeedsRunDownTheRightColumnInTheBoardsOrderAndCountEachKind(t *testing.T) {
+	inBothThemes(t, "1440", func(t *testing.T, dark bool) {
+		f := needsWith(t, func(st *desktop.Status) {
+			st.Needs.Items = []desktop.Need{
+				{Kind: "failure", Ref: "a2", Title: "Failing run", Word: "FAILED", Tone: "fail", Task: "t2", Attempt: "a2"},
+				{Kind: "decision", Ref: "d1", Title: "First decision", Word: "DECISION", Tone: "wait", Task: "t1", Decision: "d1", CreatedAt: "2026-11-01T04:40:00Z"},
+				{Kind: "decision", Ref: "d2", Title: "Second decision", Word: "DECISION", Tone: "wait", Task: "t1", Decision: "d2", CreatedAt: "2026-11-01T05:40:00Z"},
+				{Kind: "report", Ref: "r1", Title: "First report", Word: "REPORT", Tone: "neutral", Task: "t1", Report: "r1", CreatedAt: "2026-11-01T04:40:00Z"},
+				{Kind: "report", Ref: "r2", Title: "Second report", Word: "REPORT", Tone: "neutral", Task: "t3", Report: "r2", CreatedAt: "2026-11-01T05:40:00Z"},
+			}
+		})
+		tt := sized(t, newApp(t, f), 1440, 900, dark)
+		last := float32(-1)
+		for _, label := range []string{
+			"Failure a2: Failing run", "Decision d1: First decision", "Decision d2: Second decision",
+			"Report r1: First report", "Report r2: Second report",
+		} {
+			r, ok := tt.Find(label)
+			if !ok {
+				t.Fatalf("no ticket %q in %q", label, tt.Texts())
+			}
+			if r.Y <= last {
+				t.Errorf("%q is at y=%v, not under the row before it (%v)", label, r.Y, last)
+			}
+			if r.X < 1440-kit.ListWidth || r.X+r.W > 1440 {
+				t.Errorf("%q is at %v, want it inside the right column", label, r)
+			}
+			last = r.Y
+		}
+		mustText(t, tt, "Waiting on you", "1 failed", "2 decisions", "2 reports")
+		for _, kind := range []string{"FAILED", "DECISION", "REPORT"} {
+			if n := countText(t, tt, kind); n == 0 {
+				t.Errorf("no %q word on a ticket", kind)
+			}
 		}
 	})
-	tt := sized(t, newApp(t, f), 1440, 900, false)
-	last := float32(-1)
-	for _, label := range []string{
-		"Failure a2: Failing run", "Decision d1: First decision", "Decision d2: Second decision",
-		"Report r1: First report", "Report r2: Second report",
-	} {
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("no ticket %q in %q", label, tt.Texts())
-		}
-		if r.X <= last {
-			t.Errorf("%q is at x=%v, not right of the ticket before it (%v)", label, r.X, last)
-		}
-		if r.W != kit.TicketWidth {
-			t.Errorf("%q is %v wide, want %d", label, r.W, kit.TicketWidth)
-		}
-		last = r.X
-	}
-	mustText(t, tt, "Waiting on you", "1 failed", "2 decisions", "2 reports")
-	for _, kind := range []string{"FAILED", "DECISION", "REPORT"} {
-		if n := countText(t, tt, kind); n == 0 {
-			t.Errorf("no %q word on a ticket", kind)
-		}
-	}
 }
 
 func TestOneNeedIsOpenAtATime(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1276,6 +1277,7 @@ func TestPollReadsOnlyTheOpenScreensData(t *testing.T) {
 			seen: func(p desktop.Poll) bool { return p.ScreenFresh && p.Attempt.Attempt.Ref == "a1" }},
 		{screen: desktop.DecisionScreen, ref: "d1", path: "/api/v1/decision/d1", data: `{"decision":{"ref":"d1"}}`,
 			seen: func(p desktop.Poll) bool { return p.ScreenFresh && p.Decision.Decision.Ref == "d1" }},
+		{screen: desktop.SkillsScreen},
 	}
 	data := map[string]string{}
 	for _, tc := range cases {
@@ -1324,6 +1326,7 @@ func TestPollReadsOnlyTheOpenScreensData(t *testing.T) {
 		if tc.screen != desktop.BoardScreen {
 			want = []string{"/api/v1/status", tc.path, "/api/v1/tasks?all=1", "/api/v1/timeline"}
 		}
+		want = slices.DeleteFunc(want, func(path string) bool { return path == "" })
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("poll screen %d read %v, want %v", tc.screen, got, want)
 		}

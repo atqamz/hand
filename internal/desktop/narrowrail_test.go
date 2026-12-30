@@ -19,35 +19,37 @@ func manyReports(n int) []desktop.Need {
 	return items
 }
 
-func TestTheNarrowRailStacksItsTicketsDownTheWindow(t *testing.T) {
-	tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, false)
-	click(t, tt, "Needs")
-	tt.Frame()
-	labels := []string{"Decision d1: " + decisionTitle, "Report r1: " + reportTitle}
-	first, ok := tt.Find(labels[0])
-	if !ok {
-		t.Fatalf("no ticket %q in %q", labels[0], tt.Texts())
-	}
-	second, ok := tt.Find(labels[1])
-	if !ok {
-		t.Fatalf("no ticket %q in %q", labels[1], tt.Texts())
-	}
-	if second.Y <= first.Y || second.X != first.X {
-		t.Fatalf("the tickets sit at %v and %v, want one under the other", first, second)
-	}
-	if first.W < 600 {
-		t.Errorf("a ticket is %v px wide, want a row across the window", first.W)
-	}
-	if first.H < kit.RowHeight || second.H < kit.RowHeight || kit.RowHeight < 40 {
-		t.Errorf("a ticket is %v and %v px high, want at least %v and never under 40", first.H, second.H, kit.RowHeight)
-	}
-	wide := sized(t, newApp(t, goldenFixture(t)), 900, 760, false)
-	wide.Frame()
-	a, _ := wide.Find(labels[0])
-	b, _ := wide.Find(labels[1])
-	if a.Y != b.Y || b.X <= a.X {
-		t.Errorf("at 900 the tickets sit at %v and %v, want them side by side", a, b)
-	}
+func TestNeedsTakeTheNarrowWindowAndTheRightColumnOfAWideOne(t *testing.T) {
+	inBothThemes(t, "880 and 900", func(t *testing.T, dark bool) {
+		tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, dark)
+		click(t, tt, "Needs")
+		tt.Frame()
+		labels := []string{"Decision d1: " + decisionTitle, "Report r1: " + reportTitle}
+		first, ok := tt.Find(labels[0])
+		if !ok {
+			t.Fatalf("no ticket %q in %q", labels[0], tt.Texts())
+		}
+		second, ok := tt.Find(labels[1])
+		if !ok {
+			t.Fatalf("no ticket %q in %q", labels[1], tt.Texts())
+		}
+		if second.Y <= first.Y || second.X != first.X {
+			t.Fatalf("the tickets sit at %v and %v, want one under the other", first, second)
+		}
+		if first.W < 600 {
+			t.Errorf("a ticket is %v px wide, want a row across the window", first.W)
+		}
+		if first.H < kit.ListRow-pxRound || second.H < kit.ListRow-pxRound || kit.ListRow < 40 {
+			t.Errorf("a ticket is %v and %v px high, want at least %v and never under 40", first.H, second.H, kit.ListRow)
+		}
+		wide := sized(t, newApp(t, goldenFixture(t)), 900, 760, dark)
+		wide.Frame()
+		a, _ := wide.Find(labels[0])
+		b, _ := wide.Find(labels[1])
+		if b.Y <= a.Y || a.X < 900-kit.ListWidth || a.X+a.W > 900 {
+			t.Errorf("at 900 the tickets sit at %v and %v, want them one under the other in the right column", a, b)
+		}
+	})
 }
 
 func TestANarrowTicketClickOpensItAndJKMoveTheOpenOne(t *testing.T) {
@@ -64,7 +66,7 @@ func TestANarrowTicketClickOpensItAndJKMoveTheOpenOne(t *testing.T) {
 	mustText(t, tt, "Ticket 1 of 4")
 	click(t, tt, "Next")
 	mustText(t, tt, "Ticket 2 of 4")
-	click(t, tt, "Show tasks")
+	click(t, tt, "Close")
 	tt.Frame()
 	mustNotText(t, tt, "Ticket 2 of 4")
 }
@@ -100,10 +102,10 @@ func TestANarrowRailKeepsTheFocusedTicketInViewAndCountsTheRest(t *testing.T) {
 	mustText(t, tt, "+5 more")
 	refreshWith(app, tt, f, func(st *desktop.Status) { st.Needs.More = 3 })
 	mustText(t, tt, "+8 more")
-	tt.SetSize(880, 600)
+	tt.SetSize(880, 620)
 	tt.Frame()
 	if got := shown(); got != 2 {
-		t.Fatalf("a 600 high window lists %d tickets, want 2", got)
+		t.Fatalf("a 620 high window lists %d tickets, want 2", got)
 	}
 }
 
@@ -131,13 +133,14 @@ func TestANarrowTicketIsATabStopThatEnterOpens(t *testing.T) {
 	click(t, tt, "Needs")
 	tt.Frame()
 	label := "Decision d1: " + decisionTitle
-	for range 20 {
-		if tt.Focused(label) {
+	onRow := func() bool { return tt.Focused(label) && !tt.Focused("Waiting on you") }
+	for range 30 {
+		if onRow() {
 			break
 		}
 		tt.Key(0, ui.KeyTab)
 	}
-	if !tt.Focused(label) {
+	if !onRow() {
 		t.Fatalf("Tab never reached the ticket %q", label)
 	}
 	tt.Key(0, ui.KeyEnter)
@@ -145,10 +148,10 @@ func TestANarrowTicketIsATabStopThatEnterOpens(t *testing.T) {
 	mustText(t, tt, "Ticket 2 of 4", "Send answer")
 }
 
-func TestTheNarrowListHoldsTwoThreeOrFourRowsByHeight(t *testing.T) {
-	for _, tc := range []struct{ height, rows int }{{600, 2}, {637, 2}, {638, 3}, {683, 3}, {684, 4}, {900, 4}} {
-		t.Run(fmt.Sprint(tc.height), func(t *testing.T) {
-			tt := sized(t, newApp(t, withItems(t, manyReports(9)...)), 880, tc.height, false)
+func TestTheNarrowListHoldsOneToFourRowsByHeight(t *testing.T) {
+	for _, tc := range []struct{ height, rows int }{{600, 1}, {619, 1}, {620, 2}, {679, 2}, {680, 3}, {739, 3}, {740, 4}, {900, 4}} {
+		inBothThemes(t, fmt.Sprint(tc.height), func(t *testing.T, dark bool) {
+			tt := sized(t, newApp(t, withItems(t, manyReports(9)...)), 880, tc.height, dark)
 			click(t, tt, "Needs")
 			tt.Frame()
 			got := 0

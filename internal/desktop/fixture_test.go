@@ -430,6 +430,13 @@ func (f *fixture) Poll(ctx context.Context, id string, screen desktop.Screen, re
 	case desktop.AlertsScreen:
 		p.ScreenFresh, p.Alerts = true, f.alerts
 	}
+	switch {
+	case f.tasksErr == nil:
+	case screen == desktop.BoardScreen:
+		p.ScreenRead, p.ScreenErr = false, f.tasksErr
+	default:
+		p.TasksFresh, p.TasksRead, p.TasksErr = false, false, f.tasksErr
+	}
 	p.ScreenFresh = p.ScreenFresh && p.ScreenRead
 	switch {
 	case since.Status.Skip:

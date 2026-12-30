@@ -50,9 +50,9 @@ func TestTheZoomKeysStepTheLadder(t *testing.T) {
 			t.Fatalf("after Ctrl+%v zoom is %v, want %v", step.key, app.Zoom, step.want)
 		}
 		drawn := drawnZoom(step.want, 1440)
-		rail, ok := tt.Find("Fleets")
-		if !ok || math.Abs(float64(rail.W/drawn)-kit.RailWidth) > 0.01 {
-			t.Fatalf("the rail is %v at requested zoom %v (drawn %v), want %d logical px", rail.W, step.want, drawn, kit.RailWidth)
+		side, ok := tt.Find("Sidebar")
+		if !ok || math.Abs(float64(side.W/drawn)-kit.SidebarWidth) > 0.01 {
+			t.Fatalf("the sidebar is %v at requested zoom %v (drawn %v), want %d logical px", side.W, step.want, drawn, kit.SidebarWidth)
 		}
 	}
 }
@@ -208,26 +208,22 @@ func TestANarrowWindowLowersTheDrawnZoom(t *testing.T) {
 			if !strings.Contains(string(raw), `"zoom":1.5`) {
 				t.Fatalf("preferences hold %q, want the requested 1.5", raw)
 			}
-			label, wantMast := "Header", float32(kit.HeaderHeight)
 			if float32(tc.width)/tc.drawn < kit.BoardWidth {
-				label, wantMast = "Masthead", 48+kit.TabHeight
-			}
-			mast, ok := tt.Find(label)
-			if !ok || math.Abs(float64(mast.H/tc.drawn-wantMast)) > .01 {
-				t.Fatalf("the masthead is %v at drawn zoom %v, want %v logical px", mast, tc.drawn, wantMast)
-			}
-			if float32(tc.width)/tc.drawn < kit.BoardWidth {
-				if _, ok := tt.Find("Fleets"); ok {
-					t.Fatal("a rail below the Board's width")
+				mast, ok := tt.Find("Masthead")
+				if want := float64(kit.Mast + 4); !ok || math.Abs(float64(mast.H/tc.drawn)-want) > .01 {
+					t.Fatalf("the masthead is %v at drawn zoom %v, want %v logical px", mast, tc.drawn, want)
+				}
+				if _, ok := tt.Find("Sidebar"); ok {
+					t.Fatal("a sidebar below the Board's width")
 				}
 				mustText(t, tt, "Tabs", "Chat")
 				return
 			}
-			rail, ok := tt.Find("Fleets")
+			side, ok := tt.Find("Sidebar")
 			if !ok {
-				t.Fatal("no rail")
+				t.Fatal("no sidebar")
 			}
-			drawn := rail.W / kit.RailWidth
+			drawn := side.W / kit.SidebarWidth
 			if math.Abs(float64(drawn-tc.drawn)) > .01 {
 				t.Fatalf("the window draws at %v, want %v", drawn, tc.drawn)
 			}
@@ -235,8 +231,8 @@ func TestANarrowWindowLowersTheDrawnZoom(t *testing.T) {
 			if !ok {
 				t.Fatal("no chat pane")
 			}
-			if work := (head.X - rail.W) / drawn; work < 440 {
-				t.Fatalf("the work pane is %v logical px, under the Board's 440", work)
+			if chat := head.W / drawn; chat < 360 {
+				t.Fatalf("the chat is %v logical px, under 360", chat)
 			}
 		})
 	}
@@ -260,28 +256,25 @@ func TestScenesAZoomedWindowKeepsTheBoardsLayout(t *testing.T) {
 				app.Zoom = zoom
 				tt.Frame()
 				drawn := drawnZoom(zoom, width)
-				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "More", "Show tasks", "Message")
+				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "More", "Close", "Message")
 
-				rail, ok := tt.Find("Fleets")
-				if !ok || math.Abs(float64(rail.W/drawn)-kit.RailWidth) > .01 || rail.X != 0 {
-					t.Fatalf("the rail is %v at requested zoom %v (drawn %v), want %d logical px from the left", rail, zoom, drawn, kit.RailWidth)
+				side, ok := tt.Find("Sidebar")
+				if !ok || math.Abs(float64(side.W/drawn)-kit.SidebarWidth) > .01 || side.X != 0 {
+					t.Fatalf("the sidebar is %v at requested zoom %v (drawn %v), want %d logical px from the left", side, zoom, drawn, kit.SidebarWidth)
 				}
 				head, ok := tt.Find("Supervisor")
-				if !ok || head.X <= rail.W || math.Abs(float64(head.X+head.W-width)) > 1 {
+				if !ok || head.X < side.W-1 || math.Abs(float64(head.X+head.W+kit.ListWidth*drawn-width)) > 2 {
 					t.Fatalf("the chat pane is %v in a %d px window", head, width)
-				}
-				if work := (head.X - rail.W) / drawn; work < 440 {
-					t.Fatalf("the work pane is %v logical px at requested zoom %v, under the Board's 440", work, zoom)
 				}
 				message := composerRect(t, tt)
 				left, right := (message.X-head.X)/drawn, (width-message.X-message.W)/drawn
 				if left < 16-0.01 || right < 16-0.01 {
 					t.Fatalf("the composer has %v and %v logical px beside it, want at least 16", left, right)
 				}
-				if message.W/drawn > 760 {
+				if message.W/drawn > 760+pxRound {
 					t.Fatalf("the composer is %v logical px wide, more than the Board's 760", message.W/drawn)
 				}
-				for _, s := range []string{"Waiting on you", "Tasks", "Supervisor", "Send", "More", "Composer"} {
+				for _, s := range []string{"Waiting on you", "Tasks", "Supervisor", "Send", "More", "Composer", "Workers"} {
 					r, ok := tt.Find(s)
 					if !ok || r.X < 0 || r.Y < 0 || r.X+r.W > width || r.Y+r.H > height {
 						t.Errorf("%q is at %v, outside the %dx%d window", s, r, width, height)

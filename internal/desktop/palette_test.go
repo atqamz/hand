@@ -60,7 +60,7 @@ func TestCtrlKDoesNothingWithoutABoard(t *testing.T) {
 
 func TestTheHeaderFieldOpensTheGoToBox(t *testing.T) {
 	_, tt := goldenApp(t)
-	click(t, tt, "Go to t12, d5, a path…")
+	click(t, tt, commandHintText)
 	tt.Frame()
 	mustText(t, tt, "A ref like t12, a task title, or a document path.")
 }
@@ -251,7 +251,7 @@ func TestEnterWithNothingTypedRunsTheFirstEntry(t *testing.T) {
 func TestAnEmptyBoxOffersPagesAndActions(t *testing.T) {
 	app, tt := goldenApp(t)
 	openGoTo(t, tt)
-	mustText(t, tt, "Page Board", "Page Tasks", "Page Skills", "Page Alerts", "Page Conversation",
+	mustText(t, tt, "Page Chat", "Page Tasks", "Page Skills", "Page Alerts", "Page Conversation",
 		"Action Refresh now", "Action Refresh models", "Action Keyboard shortcuts", "Action New fleet")
 	click(t, tt, "Page Tasks")
 	tt.Frame()
@@ -279,7 +279,7 @@ func TestTheEmptyBoxFitsTheMinimumWindow(t *testing.T) {
 		t.Fatalf("go-to panel %v is outside the 1100x480 window", panel)
 	}
 	labels := []string{
-		"Page Board", "Page Tasks", "Page Skills", "Page Alerts", "Page Conversation", "Page Companion",
+		"Page Chat", "Page Tasks", "Page Skills", "Page Alerts", "Page Conversation", "Page Companion",
 		"Action Refresh now", "Action Refresh models", "Action Notify when a screen is blocked (on)",
 		"Action Keyboard shortcuts", "Action New fleet", "Action Connect remote fleet",
 	}
@@ -484,7 +484,7 @@ func TestEachHeaderTabOpensItsPage(t *testing.T) {
 		{"Alerts", desktop.AlertsScreen},
 		{"Conversation", desktop.HistoryScreen},
 		{"Companion", desktop.PhoneScreen},
-		{"Board", desktop.BoardScreen},
+		{"Chat", desktop.BoardScreen},
 	}
 	app, tt := goldenApp(t)
 	for _, c := range tabs {
@@ -507,40 +507,29 @@ func TestTheCompanionTabIsNotOnARemoteFleet(t *testing.T) {
 	}
 }
 
-func TestTheRailHoldsFleetsOnlyAndIsFortyEightWide(t *testing.T) {
-	app, _ := goldenApp(t)
-	tt := sized(t, app, 1100, 760, false)
-	tt.Frame()
-	rail, ok := tt.Find("Fleets")
-	if !ok {
-		t.Fatalf("no rail in %q", tt.Texts())
-	}
-	if rail.W != kit.RailWidth {
-		t.Fatalf("rail %v wide", rail.W)
-	}
-	for _, name := range []string{"Tasks", "Skills", "Alerts", "Conversation"} {
-		el, ok := tt.Find(name)
+func TestTheSidebarHoldsTheFleetsAndThePagesAtItsOwnWidth(t *testing.T) {
+	inBothThemes(t, "1100", func(t *testing.T, dark bool) {
+		app, _ := goldenApp(t)
+		tt := sized(t, app, 1100, 760, dark)
+		tt.Frame()
+		side, ok := tt.Find("Sidebar")
 		if !ok {
-			t.Fatalf("no %s", name)
+			t.Fatalf("no sidebar in %q", tt.Texts())
 		}
-		if el.X < rail.W {
-			t.Fatalf("%s sits in the rail at %v", name, el)
+		if side.W != kit.SidebarWidth || side.X != 0 {
+			t.Fatalf("the sidebar is %v", side)
 		}
-	}
-}
-
-func TestTheHeaderHoldsTheTabsBesideTheFleetName(t *testing.T) {
-	app, _ := goldenApp(t)
-	tt := sized(t, app, 1100, 760, false)
-	tt.Frame()
-	head, ok := tt.Find("Header")
-	if !ok {
-		t.Fatal("no header")
-	}
-	if head.H != kit.HeaderHeight {
-		t.Fatalf("header %v tall", head.H)
-	}
-	mustText(t, tt, "golden")
+		mustText(t, tt, "Go to", "Fleets", "golden", "Chat", "Tasks", "Skills", "Alerts", "This computer", "Companion")
+		for _, name := range []string{"Tasks", "Skills", "Alerts", "Conversation", "Companion", "New fleet"} {
+			el, ok := tt.Find(name)
+			if !ok {
+				t.Fatalf("no %s", name)
+			}
+			if el.X+el.W > side.W {
+				t.Fatalf("%s is at %v, outside the sidebar", name, el)
+			}
+		}
+	})
 }
 
 func TestScenesGoToEmpty(t *testing.T) {
@@ -551,7 +540,7 @@ func TestScenesGoToEmpty(t *testing.T) {
 			tt.Frame()
 			tt.Key(ui.Cmd, ui.KeyK)
 			tt.Frame()
-			mustText(t, tt, "Page Board", "Action Keyboard shortcuts")
+			mustText(t, tt, "Page Chat", "Action Keyboard shortcuts")
 			shot(t, tt, "158-go-to-empty-1100x760-"+theme(dark))
 		})
 	}
@@ -597,18 +586,19 @@ func TestScenesGoTo(t *testing.T) {
 	}
 }
 
-func TestScenesHeaderAtTheBreakpoint(t *testing.T) {
+func TestScenesColumnsAtTheBreakpoint(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(theme(dark), func(t *testing.T) {
 			app := newApp(t, withDocs(t, goldenFixture(t)))
 			tt := sized(t, app, kit.BoardWidth, windowHeight, dark)
 			tt.Frame()
-			tab, _ := tt.Find("Companion")
-			strip, ok := tt.Find("1 queued")
-			if !ok || tab.X+tab.W > strip.X {
-				t.Fatalf("the tabs run into the status strip: %v %v", tab, strip)
+			side, ok := tt.Find("Sidebar")
+			message, sent := tt.Find("Message the supervisor")
+			first, listed := tt.Find("Decision d1: " + decisionTitle)
+			if !ok || !sent || !listed || message.X < side.X+side.W || message.X+message.W > kit.BoardWidth-kit.ListWidth || first.X < kit.BoardWidth-kit.ListWidth {
+				t.Fatalf("the columns cross: sidebar %v, message %v, first need %v", side, message, first)
 			}
-			shotSized(t, tt, "157-header-900x760-"+theme(dark), kit.BoardWidth, windowHeight)
+			shotSized(t, tt, "157-columns-900x760-"+theme(dark), kit.BoardWidth, windowHeight)
 		})
 	}
 }
@@ -627,7 +617,7 @@ func bulkApp(t *testing.T) (*desktop.App, *ui.Tester) {
 	return app, tt
 }
 
-const commandHintText = "Go to t12, d5, a path…"
+const commandHintText = "Go to…"
 
 func matchRows(tt *ui.Tester) []string {
 	texts := tt.Texts()

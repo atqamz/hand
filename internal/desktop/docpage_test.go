@@ -33,7 +33,7 @@ func TestADocumentIsAPageWithNoBackdropAndNoOpenAsAPage(t *testing.T) {
 		t.Fatalf("screen %v", app.Screen)
 	}
 	mustNotText(t, tt, "Open as a page")
-	mustText(t, tt, "Back", "Close the viewer", "Header")
+	mustText(t, tt, "Back", "Close the viewer", "Sidebar")
 	tt.ClickAt(4, 4)
 	tt.Frame()
 	if app.Screen != desktop.DocScreen {
@@ -234,10 +234,10 @@ func TestEscapeOnARailItemLeavesThePageOpen(t *testing.T) {
 	app, tt, _ := docPageApp(t)
 	app.OpenDoc("reports/t1/design.md")
 	tt.Frame()
-	for i := 0; i < 40 && !tt.Focused("Board"); i++ {
+	for i := 0; i < 40 && !tt.Focused("Chat"); i++ {
 		tt.Key(ui.Shift, ui.KeyTab)
 	}
-	if !tt.Focused("Board") {
+	if !tt.Focused("Chat") {
 		t.Fatal("could not reach the rail's Board item")
 	}
 	tt.Key(0, ui.KeyEscape)

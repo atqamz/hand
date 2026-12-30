@@ -16,8 +16,8 @@ import (
 )
 
 type alertsState struct {
-	loaded, old bool
-	scroll      ui.ScrollState
+	loaded, old   bool
+	scroll, table ui.ScrollState
 }
 
 type AlertStats struct {
@@ -83,8 +83,7 @@ func alertRefLink(ref string) bool {
 }
 
 func (a *App) alertsPage(c *ui.Context, k kit.Colors, p palette) {
-	w, _ := c.Size()
-	m := max(float32(kit.Space20), (w-kit.Measure)/2)
+	m := a.pageMargin(c)
 	page := ui.Scroll(c).Key("alerts-scroll").Grow(1).Padding(kit.Space20, m, 32).
 		TrackScroll(&a.al.scroll).Focusable().FocusRing(false).Label("Alerts")
 	page.Children(func() {
@@ -130,11 +129,32 @@ func (a *App) alertsBody(c *ui.Context, p palette) {
 	}
 	a.alertChart(c, p, d.Alerts, slow)
 	scale := alertScale(d.Alerts, slow)
-	ui.Column(c).Gap(0).Label("alert receipts").Children(func() {
-		a.alertHead(c, p)
-		for _, r := range d.Alerts {
-			a.alertRow(c, p, r, scale)
+	table := func() ui.Element {
+		t := ui.Column(c).Gap(0).Label("alert receipts")
+		t.Children(func() {
+			a.alertHead(c, p)
+			for _, r := range d.Alerts {
+				a.alertRow(c, p, r, scale)
+			}
+		})
+		return t
+	}
+	if a.pageWidth(c)-2*a.pageMargin(c) >= alertTableMin {
+		table()
+		return
+	}
+	theme := *c.Theme()
+	theme.Scrollbar = p.neutral
+	ui.Themed(c, &theme).Shrink(0).Children(func() {
+		wide := ui.ScrollHorizontal(c.Key("alerts-table")).TrackScroll(&a.al.table).Shrink(0).Padding(kit.Space12, 0, 0)
+		if h := wide.Bounds().H; h > kit.Space12 {
+			wide.ScrollbarInsets(0, 0, h-kit.Space12, 0)
 		}
+		wide.DrawOver(func(paint *ui.Painter, r ui.Rect) {
+			paint.Scrollbar(ui.Scrollbar{Box: ui.Rect{X: r.X, Y: r.Y, W: r.W, H: kit.Space12}, Horizontal: true,
+				View: r.W, Content: alertTableMin, Offset: a.al.table.X}, ui.ScrollbarState{})
+		})
+		wide.Children(func() { table().Width(alertTableMin).Shrink(0) })
 	})
 }
 
@@ -307,6 +327,8 @@ type alertCol struct {
 	title string
 	width float32
 }
+
+const alertTableMin = 832
 
 var alertCols = []alertCol{{"Sent", 104}, {"Kind", 140}, {"Ref", 40}, {"Alert", 0}, {"Delay", 140}, {"Fetched", 104}, {"Read", 104}}
 

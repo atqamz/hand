@@ -84,7 +84,11 @@ func searchApp(t *testing.T, f *fixture) (*desktop.App, *ui.Tester) {
 	inUTC(t)
 	app := newApp(t, f)
 	app.Show(desktop.TasksScreen)
-	return app, newTester(app)
+	tt := newTester(app)
+	app.SearchNow()
+	tt.Frame()
+	tt.Frame()
+	return app, tt
 }
 
 func inZone(t *testing.T, name string) {
@@ -135,7 +139,7 @@ func TestScenesTheTasksSearch(t *testing.T) {
 			tt := sized(t, app, windowWidth, windowHeight, dark)
 			mustText(t, tt, "Fleets / golden / tasks", "Tasks", "Search", "Open",
 				"Sun 1 Nov UTC", "Sat 31 Oct UTC", "Move the rail to 1024 px",
-				"a11 codex gpt-6-luna · exited", "5 tasks", "Check the Windows pipe address")
+				"5 tasks", "Check the Windows pipe address")
 			mustNotText(t, tt, "No tasks match.")
 			shotSized(t, tt, name, windowWidth, windowHeight)
 		})
@@ -275,7 +279,6 @@ func TestScenesTheTasksSearchInANarrowWindow(t *testing.T) {
 			app, _ := searchApp(t, searchFixture(t))
 			tt := sized(t, app, 880, 760, dark)
 			mustText(t, tt, "Fleets / golden / tasks", "Sun 1 Nov UTC", "Move the rail to 1024 px", "Since", "Until")
-			mustNotText(t, tt, "Chat")
 			shotSized(t, tt, name, 880, 760)
 		})
 	}
@@ -364,27 +367,32 @@ func TestTheRailOpensTheTasksPage(t *testing.T) {
 	if app.Screen != desktop.TasksScreen {
 		t.Fatalf("screen = %v, want the tasks page", app.Screen)
 	}
-	mustText(t, tt, "Fleets / golden / tasks", "Sun 1 Nov UTC", "Move the rail to 1024 px", "Search")
+	mustText(t, tt, "Fleets / golden / tasks", "Active", "Search")
 	mustNotText(t, tt, "Message the supervisor")
 }
 
-func TestTheFleetPagesSearchFieldOpensTheTasksPageWithTheQuery(t *testing.T) {
-	f := searchFixture(t)
-	row := taskSearchRow("t1", "Fix login", "hand", "active", "waiting")
-	row.UpdatedAt = "2026-11-01T09:00:00Z"
-	f.search[desktop.TaskSearchQuery{Q: "login", Status: "open", Page: 1}] = desktop.TaskSearch{Q: "login", Status: "open",
-		Page: 1, PageSize: 50, Total: 1, Pages: 1,
-		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{row}}}}
-	app := newApp(t, f)
-	tt := newTester(app)
-	click(t, tt, "Search tasks")
-	tt.Type("login")
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if app.Screen != desktop.TasksScreen {
-		t.Fatalf("screen = %v, want the tasks page", app.Screen)
-	}
-	mustText(t, tt, `Search “login”`, "Fix login")
+func TestTheTasksPageSearchFieldShowsTheResultsOfItsQuery(t *testing.T) {
+	inBothThemes(t, "query", func(t *testing.T, dark bool) {
+		f := searchFixture(t)
+		row := taskSearchRow("t1", "Fix login", "hand", "active", "waiting")
+		row.UpdatedAt = "2026-11-01T09:00:00Z"
+		f.search[desktop.TaskSearchQuery{Q: "login", Status: "open", Page: 1}] = desktop.TaskSearch{Q: "login", Status: "open",
+			Page: 1, PageSize: 50, Total: 1, Pages: 1,
+			Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{row}}}}
+		app := newApp(t, f)
+		tt := newTester(app)
+		tt.SetDark(dark)
+		tt.Frame()
+		click(t, tt, "Tasks")
+		click(t, tt, "Search tasks")
+		tt.Type("login")
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if app.Screen != desktop.TasksScreen {
+			t.Fatalf("screen = %v, want the tasks page", app.Screen)
+		}
+		mustText(t, tt, `Search “login”`, "Fix login")
+	})
 }
 
 func TestTheTasksPageStartsWithOpenAndOffersThreeChoices(t *testing.T) {
@@ -563,8 +571,13 @@ func TestAPollRefreshesTheSearchAndKeepsItOnScreen(t *testing.T) {
 func TestTheNarrowSheetOpensTheTasksPage(t *testing.T) {
 	app := newApp(t, searchFixture(t))
 	tt := sized(t, app, 880, 760, false)
-	click(t, tt, "Menu")
-	tt.Key(0, ui.KeyTab)
+	click(t, tt, "Places")
+	for range 20 {
+		if tt.Focused("Tasks") && !tt.Focused("Pages and fleets") {
+			break
+		}
+		tt.Key(0, ui.KeyTab)
+	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if app.Screen != desktop.TasksScreen {
@@ -573,7 +586,7 @@ func TestTheNarrowSheetOpensTheTasksPage(t *testing.T) {
 	if desktop.SheetOpen(app) {
 		t.Error("the pick left the sheet open")
 	}
-	mustText(t, tt, "Fleets / golden / tasks", "Move the rail to 1024 px")
+	mustText(t, tt, "Fleets / golden / tasks", "Active")
 }
 
 func TestAFleetPageSearchStartsWithNoFilters(t *testing.T) {
@@ -596,11 +609,39 @@ func TestAFleetPageSearchStartsWithNoFilters(t *testing.T) {
 	mustNotText(t, tt, "Project web")
 }
 
+func TestATasksLinkWithNoQueryAlwaysOpensTheGroupedList(t *testing.T) {
+	inBothThemes(t, "the link", func(t *testing.T, dark bool) {
+		app := newApp(t, searchFixture(t))
+		tt := newTester(app)
+		tt.SetDark(dark)
+		tt.Frame()
+		for _, from := range []string{"the Board", "the grouped list", "search results", "the Board after a search"} {
+			switch from {
+			case "search results":
+				click(t, tt, "Search")
+				tt.Frame()
+				mustText(t, tt, "Sun 1 Nov UTC")
+			case "the Board after a search":
+				click(t, tt, "Search")
+				tt.Frame()
+				app.Show(desktop.BoardScreen)
+				tt.Frame()
+			}
+			app.OpenTaskSearch("")
+			tt.Frame()
+			if _, ok := tt.Find("Sun 1 Nov UTC"); ok {
+				t.Errorf("from %s the link opened the search results: %q", from, tt.Texts())
+			}
+		}
+	})
+}
+
 func TestTheRailStartsTheTasksPageWithNoFilters(t *testing.T) {
 	app := newApp(t, searchFixture(t))
 	app.SearchStatus, app.SearchProject = "active", "web"
 	tt := newTester(app)
 	click(t, tt, "Tasks")
+	click(t, tt, "Search")
 	tt.Frame()
 	if want := (desktop.TaskSearchQuery{Status: "open", Page: 1}); app.SearchQuery != want {
 		t.Fatalf("query = %+v, want %+v", app.SearchQuery, want)
@@ -711,7 +752,7 @@ func TestATaskOpenedFromTheTasksPageLeavesNoBoardTabs(t *testing.T) {
 	if app.Screen != desktop.TaskScreen {
 		t.Fatalf("screen = %v, want the task page", app.Screen)
 	}
-	mustNotText(t, tt, "Chat")
+	mustNotText(t, tt, "Search")
 	app.CloseViewer()
 	tt.Frame()
 	if app.Screen != desktop.TasksScreen {
@@ -740,7 +781,11 @@ func quietApp(t *testing.T, f *fixture, fresh bool) (*desktop.App, *ui.Tester) {
 	draftDir(t, app)
 	app.Boot()
 	app.Show(desktop.TasksScreen)
-	return app, newTester(app)
+	tt := newTester(app)
+	app.SearchNow()
+	tt.Frame()
+	tt.Frame()
+	return app, tt
 }
 
 func TestAnUnchangedStatusTickRetriesAProjectRead(t *testing.T) {

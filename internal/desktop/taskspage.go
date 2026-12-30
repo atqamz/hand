@@ -36,17 +36,20 @@ func (a *App) openTasks() {
 }
 
 func (a *App) OpenTaskSearch(q string) {
+	a.resetTaskForm()
 	a.SearchQ = strings.TrimSpace(q)
-	a.SearchStatus, a.SearchProject = taskStatusDefault, ""
-	a.SearchSince, a.SearchUntil = "", ""
-	if a.Screen == TasksScreen {
+	switch {
+	case a.Screen != TasksScreen:
+		a.Show(TasksScreen)
+	case a.SearchQ == "":
+		a.openTasks()
+	default:
 		a.SearchNow()
-		return
 	}
-	a.Show(TasksScreen)
 }
 
 func (a *App) SearchNow() {
+	a.searched = true
 	a.SearchQuery = a.formQuery(1)
 	a.runTaskSearch(false)
 }
@@ -224,6 +227,7 @@ func (a *App) taskChips() []taskChip {
 func (a *App) resetTaskForm() {
 	a.SearchQ, a.SearchStatus, a.SearchProject = "", taskStatusDefault, ""
 	a.SearchSince, a.SearchUntil = "", ""
+	a.searched = false
 }
 
 func (a *App) syncTaskForm() {
@@ -286,8 +290,7 @@ func (a *App) projectOptions() []kit.Option {
 }
 
 func (a *App) tasksPage(c *ui.Context, k kit.Colors, p palette) {
-	w, _ := c.Size()
-	m := max(float32(kit.Space20), (w-kit.Measure)/2)
+	m := a.pageMargin(c)
 	page := ui.Scroll(c).Key("tasks-scroll").Grow(1).Padding(kit.Space20, m, 32).
 		TrackScroll(&a.searchScroll).Focusable().FocusRing(false).Label("Tasks")
 	page.Children(func() {
@@ -295,10 +298,20 @@ func (a *App) tasksPage(c *ui.Context, k kit.Colors, p palette) {
 			ui.Text(c, "Fleets / "+fleetName(a.Fleet)+" / tasks").FontSize(kit.Body.Size).TextColor(p.neutral)
 			ui.Text(c, "Tasks").FontSize(kit.Display.Size).Bold()
 			a.taskFilters(c, k, p)
+			if a.taskListShown() {
+				a.tasksScreen(c, p)
+				return
+			}
 			a.taskSummary(c, k, p)
 			a.taskResults(c, k, p)
 		})
 	})
+}
+
+func (a *App) taskListShown() bool {
+	q := a.SearchQuery
+	return !a.searched && q.Q == "" && q.Project == "" && q.Since == "" && q.Until == "" && q.Page <= 1 &&
+		(q.Status == "" || q.Status == taskStatusDefault)
 }
 
 func (a *App) taskFilters(c *ui.Context, k kit.Colors, p palette) {
@@ -342,25 +355,26 @@ func (a *App) taskSummary(c *ui.Context, k kit.Colors, p palette) {
 		return
 	}
 	chips := a.taskChips()
-	ui.Row(c).MinHeight(24).AlignItems(ui.Center).Children(func() {
-		for _, chip := range chips {
-			item := chip
-			el := ui.ButtonBase(c.Key("tasks:chip:"+item.Key)).Height(kit.Badge+4).
-				Padding(0, kit.Space8).Gap(kit.Space6).Radius(kit.RadiusPill).
-				Background(p.accentBG).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-				Label(item.Label)
-			el.Children(func() {
-				ui.Text(c, item.Label).FontSize(kit.Meta.Size).TextColor(p.accent).SingleLine()
-				ui.Icon(c, kit.Icon("close")).Size(12, 12).TextColor(p.accent)
-			})
-			if el.Clicked() {
-				a.dropTaskChip(item.Key)
+	ui.Row(c).MinHeight(24).AlignItems(ui.Center).Gap(kit.Space8).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).GapY(kit.Space4).AlignItems(ui.Center).Wrap().Children(func() {
+			for _, chip := range chips {
+				item := chip
+				el := ui.ButtonBase(c.Key("tasks:chip:"+item.Key)).Height(kit.Badge+4).
+					Padding(0, kit.Space8).Gap(kit.Space6).Radius(kit.RadiusPill).
+					Background(p.accentBG).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+					Label(item.Label)
+				el.Children(func() {
+					ui.Text(c, item.Label).FontSize(kit.Meta.Size).TextColor(p.accent).SingleLine()
+					ui.Icon(c, kit.Icon("close")).Size(12, 12).TextColor(p.accent)
+				})
+				if el.Clicked() {
+					a.dropTaskChip(item.Key)
+				}
 			}
-		}
-		ui.Spacer(c)
+		})
 		if a.searchStale {
 			ui.Text(c, "Stale · retrying").FontSize(kit.Meta.Size).TextColor(p.wait).
-				MarginEnd(kit.Space12).Tooltip(a.searchStaleErr)
+				MarginEnd(kit.Space4).Tooltip(a.searchStaleErr)
 		}
 		if len(chips) > 0 {
 			if kit.TextButton(c, k, "tasks:clear-chips", "Clear") {
@@ -368,7 +382,7 @@ func (a *App) taskSummary(c *ui.Context, k kit.Colors, p palette) {
 			}
 		}
 		ui.Textf(c, "%d %s", a.Search.Total, taskCount(a.Search.Total)).FontSize(kit.Meta.Size).
-			TextColor(p.neutral)
+			TextColor(p.neutral).SingleLine()
 	})
 }
 

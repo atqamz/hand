@@ -256,16 +256,13 @@ func (a *App) railOnBoard() bool {
 	return a.underScreen() == BoardScreen && !a.viewerOpen() && (!a.narrow || a.tab() == tabNeeds)
 }
 
-const railMinHeight = 600
-
-func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
+func (a *App) prepareNeeds(c *ui.Context) []Need {
 	if !a.railReady() {
-		return
+		return nil
 	}
 	items := a.visibleNeeds()
 	a.noteList(items)
 	a.railOpen = ""
-	full := false
 	if a.railOnBoard() {
 		if len(items) > 0 {
 			a.railOpen = a.openNeed(items)
@@ -274,8 +271,6 @@ func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
 			a.sec.focusNext = false
 		}
 		a.aim(items, a.railOpen)
-		_, h := c.Size()
-		full = h >= railMinHeight
 		a.watchTyping(c)
 		if len(items) > 0 {
 			a.syncAnswer(items, a.railOpen)
@@ -289,25 +284,7 @@ func (a *App) needsRail(c *ui.Context, k kit.Colors, p palette) {
 			c.After(a.settlesIn())
 		}
 	}
-	if full {
-		a.fullRail(c, k, p, items)
-		return
-	}
-	a.railSeen, a.railGhosts = nil, nil
-	a.needsStrip(c, k, p, items)
-}
-
-func ticketTone(tone string) kit.TicketTone {
-	if tone == "decision" {
-		return kit.TicketAsk
-	}
-	switch toneOf(tone) {
-	case "fail":
-		return kit.TicketFail
-	case "wait":
-		return kit.TicketWait
-	}
-	return kit.TicketCalm
+	return items
 }
 
 func needAge(at string, now time.Time) string {
@@ -346,20 +323,30 @@ func (a *App) ticketSlug(n Need) string {
 	return task
 }
 
-func (a *App) ticketSpec(c *ui.Context, n Need, focus bool) kit.TicketSpec {
-	_, wasSent := a.sentNeed(n)
-	return kit.TicketSpec{
-		Key:   needKey(n),
-		Word:  a.needWord(n),
-		Ref:   n.Ref,
-		Age:   needAge(n.CreatedAt, a.now()),
-		Title: needLabel(n),
-		Slug:  a.ticketSlug(n),
-		Tone:  ticketTone(needTone(n)),
-		Focus: focus,
-		Inert: !needHasBody(n) || wasSent,
-		Label: needWord(n.Kind) + " " + n.Ref + ": " + needLabel(n),
-		Menu:  a.needMenu(c, n),
+func (a *App) rowSpec(c *ui.Context, k kit.Colors, n Need, focus bool) kit.RowSpec {
+	sent, wasSent := a.sentNeed(n)
+	state := needState(n)
+	name := stateIconName(state)
+	icon := kit.Icon("close")
+	if name != "close" {
+		icon = kit.Sign(name, 16)
+	}
+	slug := ""
+	if !wasSent {
+		slug = a.ticketSlug(n)
+	}
+	return kit.RowSpec{
+		Key:    "ticket:" + needKey(n),
+		Sign:   icon,
+		Ink:    signColor(state, k),
+		Title:  needLabel(n),
+		Strong: true,
+		Note:   sent,
+		Line:   joined(a.needWord(n)+" "+n.Ref, needAge(n.CreatedAt, a.now()), slug),
+		Focus:  focus,
+		Inert:  !needHasBody(n) || wasSent,
+		Label:  needWord(n.Kind) + " " + n.Ref + ": " + needLabel(n),
+		Menu:   a.needMenu(c, n),
 	}
 }
 
@@ -367,6 +354,7 @@ type railGhost struct {
 	need    Need
 	at      int
 	leaving bool
+	height  float32
 }
 
 func (a *App) trackRail(items []Need) {
@@ -393,14 +381,6 @@ func (a *App) trackRail(items []Need) {
 	a.railSeen = append(a.railSeen[:0], items...)
 }
 
-func (a *App) railWidth(c *ui.Context) float32 {
-	w, _ := c.Size()
-	if !a.narrow {
-		w -= kit.RailWidth
-	}
-	return max(w-2*kit.Space14, 0)
-}
-
 func (a *App) focusKey(items []Need, open string) string {
 	if open != "" {
 		return open
@@ -413,7 +393,10 @@ func (a *App) focusKey(items []Need, open string) string {
 	return needKey(items[0])
 }
 
-func (a *App) fullRail(c *ui.Context, k kit.Colors, p palette, items []Need) {
+func (a *App) waitingList(c *ui.Context, k kit.Colors, p palette, items []Need) {
+	if !a.railReady() {
+		return
+	}
 	open := a.railOpen
 	if a.narrow {
 		a.railSeen, a.railGhosts = nil, nil
@@ -425,22 +408,22 @@ func (a *App) fullRail(c *ui.Context, k kit.Colors, p palette, items []Need) {
 		focus = a.focusKey(items, open)
 		a.railFocus = focus
 	}
-	ui.Column(c).Shrink(0).Gap(kit.Space6).Padding(kit.Space8, kit.Space14, kit.Space12).
-		Background(k.Shell).BorderWidth(0, 0, 1, 0).BorderColor(k.ShellLine).Label("Waiting on you").Children(func() {
-		a.railHead(c, k, p, items, open)
+	ui.Column(c).Shrink(0).Gap(kit.Space2).Label("Waiting on you").Children(func() {
+		a.waitingHead(c, k, p, items)
 		if len(items) == 0 && len(a.railGhosts) == 0 {
 			return
 		}
-		if a.narrow {
-			a.railList(c, k, items, open, focus)
-			return
+		a.needList(c, k, items, open, focus)
+		if len(items) > 0 && a.railOnBoard() {
+			ui.Row(c).Wrap().Gap(kit.Space12).Padding(kit.Space4, kit.Space12).AlignItems(ui.Center).Children(func() {
+				a.railHints(c, k, items, open)
+			})
 		}
-		a.railTickets(c, k, items, open, focus)
 	})
 }
 
 func narrowRows(h float32) int {
-	return min(int((h-narrowRowsBase)/(kit.RowHeight+kit.RowGap)), narrowRowsMax)
+	return max(1, min(int((h-narrowRowsBase)/(kit.ListRow+kit.Space4)), narrowRowsMax))
 }
 
 const (
@@ -448,63 +431,130 @@ const (
 	narrowRowsMax  = 4
 )
 
-func (a *App) railList(c *ui.Context, k kit.Colors, items []Need, open, focus string) {
-	if len(items) == 0 {
-		return
+func (a *App) needList(c *ui.Context, k kit.Colors, items []Need, open, focus string) {
+	slots := make([]railSlot, 0, len(items)+len(a.railGhosts))
+	for _, n := range items {
+		slots = append(slots, railSlot{need: n, ghost: -1})
 	}
-	_, h := c.Size()
-	rows := a.listRows(h, len(items))
-	at := max(slices.IndexFunc(items, func(n Need) bool { return needKey(n) == focus }), 0)
-	start := max(at-rows+1, 0)
-	end := min(start+rows, len(items))
-	hidden := slices.Concat(items[:start], items[end:])
-	top := needKey(items[0])
-	ui.Column(c).Gap(kit.RowGap).AlignItems(ui.Stretch).Label("Tickets").Children(func() {
-		for i, n := range items[start:end] {
-			key := needKey(n)
-			ui.Row(c.Key("line:" + key)).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-					if kit.TicketRow(c, k, a.ticketSpec(c, n, key == focus)) && a.stood() {
+	for i, g := range a.railGhosts {
+		at := min(g.at, len(slots))
+		slots = slices.Insert(slots, at, railSlot{need: g.need, ghost: i})
+	}
+	start, end, rows := 0, len(slots), 0
+	var hidden []Need
+	if a.narrow {
+		_, h := c.Size()
+		rows = a.listRows(h, len(items))
+		at := max(slices.IndexFunc(items, func(n Need) bool { return needKey(n) == focus }), 0)
+		start = max(at-rows+1, 0)
+		end = min(start+rows, len(items))
+		hidden = slices.Concat(items[:start], items[end:])
+	}
+	top := ""
+	if len(items) > 0 {
+		top = needKey(items[0])
+	}
+	var gone []int
+	ui.Column(c).AlignItems(ui.Stretch).Padding(0, kit.Space4).Label("Tickets").Children(func() {
+		for _, s := range slots[start:end] {
+			if s.ghost >= 0 {
+				g := &a.railGhosts[s.ghost]
+				if kit.ListGhost(c, k, a.rowSpec(c, k, g.need, false), g.leaving, &g.height) {
+					gone = append(gone, s.ghost)
+				}
+				if !g.leaving {
+					g.leaving = true
+					c.Invalidate()
+				}
+				continue
+			}
+			key := needKey(s.need)
+			spec := a.rowSpec(c, k, s.need, key == focus && a.railOnBoard())
+			if a.railReveal == key {
+				spec.Reveal, a.railReveal = true, ""
+			}
+			row := func() {
+				if kit.ListItem(c, k, spec) && a.stood() {
+					a.railFocus = key
+					if a.railOnBoard() {
 						a.toggleNeed(key, top, key == open)
+					} else {
+						a.showNeed(s.need, items)
 					}
-				})
-				if i == end-start-1 {
+				}
+			}
+			if !a.narrow {
+				row()
+				continue
+			}
+			spec.Short = true
+			if spec.Note != "" {
+				spec.Line, spec.Note = joined(spec.Note, spec.Line), ""
+			}
+			ui.Row(c.Key("line:" + key)).Shrink(0).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(row)
+				if key == needKey(items[end-1]) {
 					a.moreNeeds(c, k, kit.Body.Size, hidden, items).Shrink(0)
 				}
 			})
 		}
 		for i := end - start; i < rows; i++ {
-			ui.Box(c.Key(i)).Height(kit.RowHeight)
+			ui.Box(c.Key(i)).Height(kit.ListRow + 1)
+		}
+		if !a.narrow {
+			a.moreNeeds(c, k, kit.Body.Size, hidden, items).Padding(kit.Space8, kit.Space12)
 		}
 	})
+	slices.Sort(gone)
+	if len(gone) > 0 {
+		c.Invalidate()
+	}
+	for i := len(gone) - 1; i >= 0; i-- {
+		a.railGhosts = slices.Delete(a.railGhosts, gone[i], gone[i]+1)
+	}
 }
 
-func (a *App) railHead(c *ui.Context, k kit.Colors, p palette, items []Need, open string) {
-	ui.Row(c).Gap(kit.Space14).AlignItems(ui.Center).MinHeight(kit.Control - kit.Space8).Children(func() {
-		if len(items) == 0 {
+func (a *App) waitingHead(c *ui.Context, k kit.Colors, p palette, items []Need) {
+	if len(items) == 0 {
+		ui.Column(c).Padding(kit.Space8, kit.Space12).Children(func() {
 			if n := a.waitingNeeds(); n > 0 {
 				ui.Textf(c, "%d more waiting", n).FontSize(kit.Meta.Size).TextColor(k.Muted)
 			} else {
 				a.allClear(c, k)
 			}
-		} else {
+		})
+	} else if a.narrow {
+		ui.Row(c).MinHeight(kit.Control).Padding(0, kit.Space12).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "Waiting on you").FontSize(kit.Body.Size).Bold().SingleLine()
 			a.railCounts(c, k, p, items)
-		}
-		ui.Box(c).Grow(1)
-		if news, ok := a.newsNeed(items); ok {
-			a.newsRow(c, k, p, items, news)
-			return
-		}
+			ui.Box(c).Grow(1)
+			a.waitingNews(c, k, p, items)
+		})
+		return
+	} else {
+		kit.ListHead(c, k, "Waiting on you", func() {
+			if n := a.waitingNeeds(); n > 0 {
+				bg, fg := a.needsCounts(p)
+				kit.CountPill(c, strconv.Itoa(n), bg, fg)
+			}
+		})
+		ui.Row(c).Wrap().Padding(0, kit.Space12).Gap(kit.Space8).AlignItems(ui.Center).Children(func() { a.railCounts(c, k, p, items) })
+	}
+	if _, ok := a.newsNeed(items); ok || a.Status.Needs.ClearedToday > 0 {
+		ui.Column(c).Padding(0, kit.Space12).AlignItems(ui.Stretch).Children(func() { a.waitingNews(c, k, p, items) })
+	} else {
 		a.hold.said = ""
-		a.clearedToday(c, k)
-		if len(items) > 0 && a.railWidth(c) > railHintsMin {
-			a.railHints(c, k, items, open)
-		}
-	})
+	}
 }
 
-const railHintsMin = 760
+func (a *App) waitingNews(c *ui.Context, k kit.Colors, p palette, items []Need) {
+	if news, ok := a.newsNeed(items); ok {
+		a.newsRow(c, k, p, items, news)
+		return
+	}
+	a.hold.said = ""
+	a.clearedToday(c, k)
+}
 
 func (a *App) clearedToday(c *ui.Context, k kit.Colors) {
 	if n := a.Status.Needs.ClearedToday; n > 0 {
@@ -594,74 +644,6 @@ type railSlot struct {
 	ghost int
 }
 
-func (a *App) railTickets(c *ui.Context, k kit.Colors, items []Need, open, focus string) {
-	slots := make([]railSlot, 0, len(items)+len(a.railGhosts))
-	for _, n := range items {
-		slots = append(slots, railSlot{need: n, ghost: -1})
-	}
-	for i, g := range a.railGhosts {
-		at := min(g.at, len(slots))
-		slots = slices.Insert(slots, at, railSlot{need: g.need, ghost: i})
-	}
-	width := a.railWidth(c)
-	fit := func(w float32) int {
-		return max(1, int((w+kit.TicketGap)/(kit.TicketWidth+kit.TicketGap)))
-	}
-	visible := fit(width)
-	if len(slots) > visible || a.Status.Needs.More > 0 {
-		visible = fit(width - railMoreWidth)
-	}
-	at := slices.IndexFunc(slots, func(s railSlot) bool { return s.ghost < 0 && needKey(s.need) == focus })
-	start := max(at-visible+1, 0)
-	end := min(start+visible, len(slots))
-	var hidden []Need
-	for _, s := range slices.Concat(slots[:start], slots[end:]) {
-		if s.ghost < 0 {
-			hidden = append(hidden, s.need)
-		}
-	}
-	top := ""
-	if len(items) > 0 {
-		top = needKey(items[0])
-	}
-	var gone []int
-	ui.Row(c).MinHeight(kit.TicketHeight).Gap(kit.TicketGap).AlignItems(ui.Stretch).Children(func() {
-		for _, s := range slots[start:end] {
-			if s.ghost >= 0 {
-				g := &a.railGhosts[s.ghost]
-				if kit.TicketGhost(c, k, a.ticketSpec(c, g.need, false), g.leaving) {
-					gone = append(gone, s.ghost)
-				}
-				if !g.leaving {
-					g.leaving = true
-					c.Invalidate()
-				}
-				continue
-			}
-			key := needKey(s.need)
-			if kit.Ticket(c, k, a.ticketSpec(c, s.need, key == focus)) && a.stood() {
-				a.railFocus = key
-				a.toggleNeed(key, top, key == open)
-			}
-		}
-		a.moreNeeds(c, k, kit.Body.Size, hidden, items).Padding(kit.Space8, kit.Space4)
-	})
-	for i, s := range slots {
-		if s.ghost >= 0 && (i < start || i >= end) {
-			gone = append(gone, s.ghost)
-		}
-	}
-	slices.Sort(gone)
-	if len(gone) > 0 {
-		c.Invalidate()
-	}
-	for i := len(gone) - 1; i >= 0; i-- {
-		a.railGhosts = slices.Delete(a.railGhosts, gone[i], gone[i]+1)
-	}
-}
-
-const railMoreWidth = 88
-
 func (a *App) moreNeeds(c *ui.Context, k kit.Colors, size float32, hidden, items []Need) ui.Element {
 	left := a.Status.Needs.More
 	count := len(hidden) + left
@@ -699,69 +681,6 @@ func menuLine(s string) string {
 	return s
 }
 
-func (a *App) needsStrip(c *ui.Context, k kit.Colors, p palette, items []Need) {
-	title := "Waiting"
-	if len(items) == 0 && a.waitingNeeds() == 0 {
-		title = "All clear"
-	}
-	width := a.railWidth(c)
-	news, hasNews := a.newsNeed(items)
-	fixed := float32(stripFixed)
-	if hasNews {
-		fixed += stripNewsWidth
-	}
-	fit := max(1, int((width-fixed)/stripChipWidth))
-	worded := 0
-	if n := min(len(items), 2); n > 0 && width > 700 {
-		worded = n
-		fit = min(fit, worded+max(0, int((width-stripFixed-float32(worded)*stripWordWidth)/stripChipWidth)))
-	}
-	kit.Strip(c, k, title, func() {
-		shown := 0
-		for i, n := range items {
-			if i == fit {
-				break
-			}
-			shown++
-			text := ""
-			if i < worded {
-				text = needLabel(n)
-			}
-			label := needWord(n.Kind) + " " + n.Ref
-			if text != "" {
-				label += " " + text
-			}
-			if kit.StripButton(c, k, kit.StripChip{
-				Key: needKey(n), Ref: n.Ref, Text: text, Age: needAge(n.CreatedAt, a.now()), Tone: ticketTone(needTone(n)),
-				Icon: kit.Sign(stateIconName(needState(n)), 16), Label: label, Menu: a.needMenu(c, n),
-			}) && a.stood() {
-				a.showNeed(n, items)
-			}
-		}
-		if len(items) == 0 {
-			if n := a.waitingNeeds(); n > 0 {
-				ui.Textf(c, "%d more waiting", n).FontSize(kit.Meta.Size).TextColor(k.Muted)
-			}
-		} else {
-			a.moreNeeds(c, k, kit.Meta.Size, items[shown:], items)
-		}
-	}, func() {
-		if hasNews {
-			a.newsRow(c, k, p, items, news)
-			return
-		}
-		a.hold.said = ""
-		a.clearedToday(c, k)
-	})
-}
-
-const (
-	stripFixed     = 240
-	stripChipWidth = 96
-	stripWordWidth = 300
-	stripNewsWidth = 220
-)
-
 func (a *App) showNeed(n Need, items []Need) {
 	a.Show(BoardScreen)
 	a.pickTab(tabNeeds)
@@ -795,7 +714,7 @@ func (a *App) triageHead(c *ui.Context, k kit.Colors, items []Need, at int) {
 		if a.triageButton(c, k, "triage:next", "Next", keyTicketNext.label(false), a.stepTo(items, at, 1) < 0, &a.pager[1]) {
 			a.moveNeed(items, a.railOpen, at, a.stepTo(items, at, 1))
 		}
-		if a.triageButton(c, k, "triage:tasks", "Show tasks", "Enter", false, nil) {
+		if a.triageButton(c, k, "triage:tasks", "Close", "Enter", false, nil) {
 			a.toggleNeed(a.railOpen, needKey(items[0]), true)
 		}
 	})
@@ -838,6 +757,7 @@ func (a *App) moveNeed(items []Need, open string, at, to int) {
 	}
 	next := items[to]
 	a.railFocus = needKey(next)
+	a.railReveal = a.railFocus
 	if a.needOpens(next) {
 		a.toggleNeed(needKey(next), needKey(items[0]), false)
 	} else if open != "" {
@@ -1442,6 +1362,9 @@ func (a *App) messageSupervisor() {
 	if a.narrow {
 		a.chooseTab(tabChat)
 	} else {
+		if a.viewerOpen() && !a.splitFits() {
+			a.Show(BoardScreen)
+		}
 		a.supCollapsed = false
 	}
 	a.focusComposer = true
@@ -1890,6 +1813,7 @@ func (a *App) answerForm(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 	if a.focusNote {
 		note.Focus()
 		a.focusNote = false
+		a.typingIn = typingNote
 	}
 	a.answerPictures(c, k)
 	if other && strings.TrimSpace(a.AnswerNote) == "" {

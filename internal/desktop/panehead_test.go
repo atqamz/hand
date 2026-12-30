@@ -2,9 +2,13 @@ package desktop_test
 
 import (
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/desktop"
+	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 type headCase struct {
@@ -18,21 +22,20 @@ type headCase struct {
 func headCases() []headCase {
 	return []headCase{
 		{"400-pane", 900, 700, 1, false, 0},
-		{"400-pane-page", 900, 700, 1, true, 0},
+		{"1300-page", 1300, 760, 1, true, 0},
 		{"1100", 1100, 760, 1, false, 0},
-		{"1100-page", 1100, 760, 1, true, 0},
 		{"zoom-150", 1440, 900, 1.5, false, 0},
-		{"zoom-150-page", 1440, 900, 1.5, true, 0},
-		{"chat-360", 1440, 900, 1, false, 360},
-		{"chat-459", 1440, 900, 1, false, 459},
-		{"chat-460", 1440, 900, 1, false, 460},
-		{"chat-464", 1440, 900, 1, false, 464},
-		{"chat-470", 1440, 900, 1, false, 470},
-		{"chat-464-page", 1440, 900, 1, true, 464},
-		{"chat-480-page", 1440, 900, 1, true, 480},
-		{"chat-504-page", 1440, 900, 1, true, 504},
-		{"chat-509-page", 1440, 900, 1, true, 509},
-		{"chat-510-page", 1440, 900, 1, true, 510},
+		{"zoom-150-page", 2100, 900, 1.5, true, 0},
+		{"chat-360", 1800, 900, 1, false, 360},
+		{"chat-534", 1800, 900, 1, false, 534},
+		{"chat-535", 1800, 900, 1, false, 535},
+		{"chat-540", 1800, 900, 1, false, 540},
+		{"chat-545", 1800, 900, 1, false, 545},
+		{"chat-540-page", 1800, 900, 1, true, 540},
+		{"chat-560-page", 1800, 900, 1, true, 560},
+		{"chat-580-page", 1800, 900, 1, true, 580},
+		{"chat-584-page", 1800, 900, 1, true, 584},
+		{"chat-585-page", 1800, 900, 1, true, 585},
 	}
 }
 
@@ -92,22 +95,31 @@ func TestTheModelNameStaysInTheHeadRowWhereItFits(t *testing.T) {
 		hc  headCase
 		own bool
 	}{
-		{headCase{"a", 1440, 900, 1, false, 464}, true},
-		{headCase{"b", 1440, 900, 1, false, 472}, false},
-		{headCase{"c", 1440, 900, 1, false, 640}, false},
-		{headCase{"d", 1440, 900, 1, true, 504}, true},
-		{headCase{"e", 1440, 900, 1, true, 512}, false},
-		{headCase{"f", 1440, 900, 1, true, 640}, false},
+		{headCase{"a", 2000, 900, 1, false, 540}, true},
+		{headCase{"b", 2000, 900, 1, false, 548}, false},
+		{headCase{"c", 2000, 900, 1, false, 640}, false},
+		{headCase{"d", 2000, 900, 1, true, 580}, true},
+		{headCase{"e", 2000, 900, 1, true, 588}, false},
+		{headCase{"f", 2000, 900, 1, true, 640}, false},
 	}
 	for _, c := range cases {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s-%v-%v/%s", c.hc.name, c.hc.page, c.hc.chat, theme(dark)), func(t *testing.T) {
-				wide := c.hc
-				wide.chat = 720
-				one := headHeight(t, headTester(t, wide, dark))
-				got := headHeight(t, headTester(t, c.hc, dark))
-				if own := got > one+1; own != c.own {
-					t.Errorf("head is %.1f px high against %.1f in one row: own row %v, want %v", got, one, own, c.own)
+				texts, _ := readBoxes(headTester(t, c.hc, dark))
+				var state, model float32
+				for _, b := range texts {
+					switch b.Text {
+					case "working":
+						state = b.R.Y
+					case "sonnet · low":
+						model = b.R.Y
+					}
+				}
+				if state == 0 || model == 0 {
+					t.Fatalf("no state word or model name in the head")
+				}
+				if own := model > state+kit.Control; own != c.own {
+					t.Errorf("the model name sits at y %.0f against the state word at %.0f: own row %v, want %v", model, state, own, c.own)
 				}
 			})
 		}
@@ -122,5 +134,24 @@ func TestScenesSupervisorHead(t *testing.T) {
 				shotSized(t, headTester(t, hc, dark), name, hc.w, hc.h)
 			})
 		}
+	}
+}
+
+func TestTheStatusLineCentresItsText(t *testing.T) {
+	for _, width := range []int{880, 1100} {
+		inBothThemes(t, fmt.Sprint(width), func(t *testing.T, dark bool) {
+			app := newApp(t, goldenFixture(t))
+			tt := sized(t, app, width, windowHeight, dark)
+			app.Show(desktop.TasksScreen)
+			tt.Frame()
+			row, ok := tt.Find("Supervisor")
+			text, found := tt.Find("1 queued")
+			if !ok || !found {
+				t.Fatalf("no status line in %q", tt.Texts())
+			}
+			if off := (text.Y + text.H/2) - (row.Y + row.H/2); math.Abs(float64(off)) > 1.5 {
+				t.Errorf("%d: the text sits %v from the middle of the row %v", width, off, row)
+			}
+		})
 	}
 }

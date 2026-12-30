@@ -1,8 +1,6 @@
 package kit
 
 import (
-	"fmt"
-	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -18,57 +16,41 @@ func TestTintOfMatchesTheBoard(t *testing.T) {
 	}
 }
 
-func TestContextFill(t *testing.T) {
-	for pct, want := range map[int]float32{-5: 0, 0: 0, 50: 24, 100: 48, 250: 48} {
-		if got := ContextFill(pct); got != want {
-			t.Errorf("ContextFill(%d) = %v, want %v", pct, got, want)
-		}
-	}
-}
-
-func width(t *testing.T, tt *ui.Tester, label string) float32 {
+func height(t *testing.T, tt *ui.Tester, label string) float32 {
 	t.Helper()
 	r, ok := tt.Find(label)
 	if !ok {
 		t.Fatalf("no %q in %q", label, tt.Texts())
 	}
-	return r.W
+	return r.H
 }
 
-func TestRailIsFortyEightWide(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		Rail(c, ColorsFor(false), func() {
-			Nav(c, ColorsFor(false), NavItem{Key: "a", Label: "golden", Fleet: "f1", Mono: "GO"})
-		})
-	}, 400, 300)
-	if got := width(t, tt, "Fleets"); got != 48 {
-		t.Errorf("the rail is %v wide", got)
+func TestTheTopBarIsFortyEightHighUnderItsFleetTint(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		k := ColorsFor(dark)
+		for _, id := range []string{"f00000000e0aa", "f00000000e0ab", "f00000000e00d"} {
+			tt := ui.NewTester(func(c *ui.Context) {
+				TopBar(c, k, id, "busy", nil, ui.Color{}, nil, nil)
+			}, 400, 200)
+			tt.SetDark(dark)
+			tt.Frame()
+			if h := height(t, tt, "Masthead"); h != 3+Mast+1 {
+				t.Errorf("the top bar is %v high", h)
+			}
+			want := k.Tint[TintOf(id)]
+			r, g, b, _ := tt.Image().At(200, 1).RGBA()
+			if got := [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}; got != [3]uint8{want.R, want.G, want.B} {
+				t.Errorf("dark=%v %s: rule is %v, want %v", dark, id, got, want)
+			}
+		}
 	}
 }
 
 func nav(t *testing.T, n NavItem) *ui.Tester {
 	k := ColorsFor(false)
 	return ui.NewTester(func(c *ui.Context) {
-		Rail(c, k, func() { Nav(c, k, n) })
+		Sidebar(c, k, func() { Nav(c, k, n) }, func() {})
 	}, 400, 300)
-}
-
-func TestNavBadgeShowsOnlyWithACount(t *testing.T) {
-	if tt := nav(t, NavItem{Key: "a", Label: "Board", Icon: "list", Count: 8}); !tt.HasText("8") {
-		t.Errorf("no count in %q", tt.Texts())
-	}
-	if tt := nav(t, NavItem{Key: "a", Label: "Board", Icon: "list"}); tt.HasText("0") {
-		t.Errorf("count shown in %q", tt.Texts())
-	}
-}
-
-func TestNavWorkingDotFollowsDot(t *testing.T) {
-	if _, ok := nav(t, NavItem{Key: "a", Label: "Conversation", Icon: "chat", Dot: true}).Find("Working"); !ok {
-		t.Error("no working dot")
-	}
-	if _, ok := nav(t, NavItem{Key: "a", Label: "Conversation", Icon: "chat"}).Find("Working"); ok {
-		t.Error("working dot without Dot")
-	}
 }
 
 func TestOnlyTheCurrentFleetHasAnInkBar(t *testing.T) {
@@ -80,117 +62,33 @@ func TestOnlyTheCurrentFleetHasAnInkBar(t *testing.T) {
 	}
 }
 
-func TestMastheadIsFortyEightHighWithItsFleetTint(t *testing.T) {
+func TestAFleetRowWritesItsStateAndItsLink(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		k := ColorsFor(dark)
-		for _, id := range []string{"f00000000e0aa", "f00000000e0ab", "f00000000e00d"} {
-			tt := ui.NewTester(func(c *ui.Context) {
-				MastheadTabs(c, k, id, "busy", nil, func() {}, nil, nil)
-			}, 400, 200)
-			if h := height(t, tt, "Masthead"); h != 48 {
-				t.Errorf("masthead is %v high", h)
+		tt := ui.NewTester(func(c *ui.Context) {
+			Sidebar(c, k, func() {
+				Nav(c, k, NavItem{Key: "a", Label: "lab", Fleet: "f1", Status: "blocked", Link: "Host busy", LinkIcon: SignFailed})
+			}, func() {})
+		}, 400, 300)
+		tt.SetDark(dark)
+		tt.Frame()
+		for _, want := range []string{"lab", "blocked", "Host busy"} {
+			if !tt.HasText(want) {
+				t.Errorf("dark=%v: no %q in %q", dark, want, tt.Texts())
 			}
-			want := k.Tint[TintOf(id)]
-			r, g, b, _ := tt.Image().At(200, 1).RGBA()
-			if got := [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}; got != [3]uint8{want.R, want.G, want.B} {
-				t.Errorf("dark=%v %s: rule is %v, want %v", dark, id, got, want)
-			}
+		}
+		if _, ok := tt.Find("lab, Host busy, blocked"); !ok {
+			t.Errorf("dark=%v: the row has no spoken name, in %q", dark, tt.Texts())
 		}
 	}
 }
 
-func height(t *testing.T, tt *ui.Tester, label string) float32 {
-	t.Helper()
-	r, ok := tt.Find(label)
-	if !ok {
-		t.Fatalf("no %q", label)
+func TestNavWorkingDotFollowsDot(t *testing.T) {
+	if _, ok := nav(t, NavItem{Key: "a", Label: "Conversation", Icon: Icon("list"), Dot: true}).Find("Working"); !ok {
+		t.Error("no working dot")
 	}
-	return r.H
-}
-
-func TestContextBarIsFortyEightWide(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		ContextBar(c, ColorsFor(false), 61, ColorsFor(false).Accent)
-	}, 200, 100)
-	if got := width(t, tt, "Context 61%"); got != 48 {
-		t.Errorf("bar is %v wide", got)
-	}
-}
-
-func tipShown(t *testing.T, n NavItem) bool {
-	t.Helper()
-	tt := nav(t, n)
-	r, ok := tt.Find(n.Label)
-	if !ok {
-		t.Fatalf("no %q", n.Label)
-	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
-	tt.Advance(2 * time.Second)
-	seen := 0
-	for _, s := range tt.Texts() {
-		if s == n.Label {
-			seen++
-		}
-	}
-	return seen > 1
-}
-
-func TestAClosedRailNamesEveryItemOnHoverEvenAnInertOne(t *testing.T) {
-	for _, inert := range []bool{false, true} {
-		if !tipShown(t, NavItem{Key: "a", Label: "Companion", Icon: "phone", Inert: inert}) {
-			t.Errorf("no tooltip, inert=%v", inert)
-		}
-	}
-}
-
-func inertRail(clicked *[]string) *ui.Tester {
-	k := ColorsFor(false)
-	return ui.NewTester(func(c *ui.Context) {
-		Rail(c, k, func() {
-			for _, n := range []NavItem{
-				{Key: "board", Label: "Board", Icon: "list"},
-				{Key: "phone", Label: "Companion", Icon: "phone", Inert: true},
-				{Key: "tasks", Label: "Tasks", Icon: "tasks"},
-			} {
-				if Nav(c, k, n) {
-					*clicked = append(*clicked, n.Label)
-				}
-			}
-		})
-	}, 400, 300)
-}
-
-func TestAnInertItemIsNeverClicked(t *testing.T) {
-	var clicked []string
-	tt := inertRail(&clicked)
-	if err := tt.Click("Companion"); err != nil {
-		t.Fatal(err)
-	}
-	if len(clicked) != 0 {
-		t.Errorf("clicked %v", clicked)
-	}
-	if err := tt.Click("Tasks"); err != nil || len(clicked) != 1 || clicked[0] != "Tasks" {
-		t.Errorf("a live item does not click: %v %v", clicked, err)
-	}
-}
-
-func TestTabSkipsAnInertItem(t *testing.T) {
-	var clicked []string
-	tt := inertRail(&clicked)
-	seen := map[string]bool{}
-	for range 6 {
-		tt.Key(0, ui.KeyTab)
-		for _, l := range []string{"Board", "Companion", "Tasks"} {
-			if tt.Focused(l) {
-				seen[l] = true
-			}
-		}
-	}
-	if seen["Companion"] {
-		t.Error("Tab focused the inert Companion item")
-	}
-	if !seen["Board"] || !seen["Tasks"] {
-		t.Errorf("Tab reached only %v", seen)
+	if _, ok := nav(t, NavItem{Key: "a", Label: "Conversation", Icon: Icon("list")}).Find("Working"); ok {
+		t.Error("working dot without Dot")
 	}
 }
 
@@ -204,143 +102,6 @@ func TestANavItemNameCarriesTheConnectionWordBeforeTheStatus(t *testing.T) {
 		if got := n.Name(); got != want {
 			t.Errorf("Name() = %q, want %q", got, want)
 		}
-	}
-}
-
-func TestAClosedRailDrawsTheLinkShapeAtTheLowerRightOfTheFleetMark(t *testing.T) {
-	probe := ui.RGB(255, 0, 0)
-	red := func(tt *ui.Tester, name string) (inLowerRight, elsewhere int) {
-		t.Helper()
-		r, ok := tt.Find(name)
-		if !ok {
-			t.Fatalf("no %q in %q", name, tt.Texts())
-		}
-		img := tt.Image()
-		for y := int(r.Y); y < int(r.Y+r.H); y++ {
-			for x := int(r.X); x < int(r.X+r.W); x++ {
-				if p := img.RGBAAt(x, y); p.R > 240 && p.G < 20 && p.B < 20 {
-					if x >= int(r.X+r.W/2) && y >= int(r.Y+r.H/2) {
-						inLowerRight++
-					} else {
-						elsewhere++
-					}
-				}
-			}
-		}
-		return
-	}
-	for _, dark := range []bool{false, true} {
-		k := ColorsFor(dark)
-		mk := func(link string) *ui.Tester {
-			tt := ui.NewTester(func(c *ui.Context) {
-				Rail(c, k, func() {
-					Nav(c, k, NavItem{Key: "f", Label: "lab", Fleet: "f00000000e0aa", Link: link, LinkIcon: "failed", LinkFG: probe})
-				})
-			}, 400, 300)
-			tt.SetDark(dark)
-			tt.Frame()
-			return tt
-		}
-		with := mk("Can't reach host")
-		if lr, other := red(with, "lab, Can't reach host"); lr == 0 || other != 0 {
-			t.Errorf("dark=%v: closed rail draws %d link pixels at the lower right and %d elsewhere", dark, lr, other)
-		}
-		without := mk("")
-		if lr, other := red(without, "lab"); lr+other != 0 {
-			t.Errorf("dark=%v: a fleet with no link draws %d link pixels", dark, lr+other)
-		}
-	}
-}
-
-func TestMonograms(t *testing.T) {
-	got := Monograms([]Named{{"b2", "Hand Dev"}, {"a1", "hand"}, {"c3", "Harbor"}, {"e5", "x"}, {"f6", ""}, {"g7", "日本語"}})
-	want := map[string]string{"a1": "HA", "b2": "HD", "c3": "HA", "e5": "XE", "f6": "F6", "g7": "日"}
-	if got["b2"] != "HD" || got["e5"] != "XE" || got["f6"] != "F6" || got["g7"] != "日" {
-		t.Errorf("monograms = %v, want like %v", got, want)
-	}
-	seen := map[string]string{}
-	for id, m := range got {
-		if n := len([]rune(m)); n < 1 || n > 2 {
-			t.Errorf("%s: %q is not one or two glyphs", id, m)
-		}
-		if other, dup := seen[m]; dup {
-			t.Errorf("%q used by %s and %s", m, other, id)
-		}
-		seen[m] = id
-	}
-	rev := Monograms([]Named{{"g7", "日本語"}, {"f6", ""}, {"e5", "x"}, {"c3", "Harbor"}, {"b2", "Hand Dev"}, {"a1", "hand"}})
-	if !maps.Equal(got, rev) {
-		t.Errorf("order changes marks: %v vs %v", got, rev)
-	}
-}
-
-func TestAMarkDoesNotChangeWhenAnotherFleetComesOrGoes(t *testing.T) {
-	base := []Named{{"b2", "Hand Dev"}, {"a1", "api"}, {"c3", "Harbor"}}
-	before := Monograms(base)
-	for _, extra := range [][]Named{{{"d4", "docs"}}, {{"0z", "research"}, {"d4", "docs"}}, {{"d4", "Hand Dev"}}} {
-		with := Monograms(append(append([]Named(nil), base...), extra...))
-		for id, m := range before {
-			if id == "b2" && extra[0].Name == "Hand Dev" {
-				continue
-			}
-			if with[id] != m {
-				t.Errorf("adding %v changed %s from %q to %q", extra, id, m, with[id])
-			}
-		}
-		if len(with) != len(base)+len(extra) {
-			t.Errorf("with %v: %v", extra, with)
-		}
-		back := Monograms(base)
-		if !maps.Equal(back, before) {
-			t.Errorf("removing %v changed marks: %v vs %v", extra, back, before)
-		}
-	}
-}
-
-func TestSameNamesGetDistinctMarksFromTheirOwnIDs(t *testing.T) {
-	fleets := []Named{{"a1", "hand"}, {"b2", "ha"}, {"c3", "hand"}}
-	got := Monograms(fleets)
-	if len(map[string]bool{got["a1"]: true, got["b2"]: true, got["c3"]: true}) != 3 {
-		t.Fatalf("marks collide: %v", got)
-	}
-	for id, m := range got {
-		if []rune(m)[0] != 'H' {
-			t.Errorf("%s: %q does not start with the name's letter", id, m)
-		}
-	}
-	if again := Monograms([]Named{{"c3", "hand"}, {"a1", "hand"}, {"b2", "ha"}}); !maps.Equal(got, again) {
-		t.Errorf("not deterministic: %v vs %v", got, again)
-	}
-}
-
-func TestAWideMonogramFitsTheTile(t *testing.T) {
-	k := ColorsFor(false)
-	for _, mono := range []string{"WW", "MW", "日", "AB"} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			th := ui.LightTheme()
-			th.Font = Sans
-			c.SetTheme(th)
-			Rail(c, k, func() { Nav(c, k, NavItem{Key: "f", Label: "fleet", Fleet: "f1", Mono: mono, Open: true}) })
-		}, 400, 300)
-		tt.Frame()
-		el, ok := tt.Find(mono)
-		if !ok {
-			t.Fatalf("%q not drawn in %q", mono, tt.Texts())
-		}
-		if el.W+4 > monoTile {
-			t.Errorf("%q is %.0f px wide, the %d px tile needs 2 px each side", mono, el.W, monoTile)
-		}
-	}
-}
-
-func TestANavFleetDrawsItsMonogram(t *testing.T) {
-	k := ColorsFor(false)
-	tt := ui.NewTester(func(c *ui.Context) {
-		Rail(c, k, func() { Nav(c, k, NavItem{Key: "f", Label: "golden", Fleet: "f1", Mono: "GO"}) })
-	}, 400, 300)
-	tt.Frame()
-	if !tt.HasText("GO") {
-		t.Errorf("no monogram in %q", tt.Texts())
 	}
 }
 
@@ -372,116 +133,38 @@ func hoverShows(tt *ui.Tester, target, want string) bool {
 	return shown
 }
 
-func TestTheMastheadShowsTheFleetIDOnlyInATooltipOnTheName(t *testing.T) {
-	k := ColorsFor(false)
+func TestTheFleetIDShowsOnlyInATooltipOnTheName(t *testing.T) {
 	const id = "f00000000e0b1"
-	tt := ui.NewTester(func(c *ui.Context) { MastheadTabs(c, k, id, "golden", nil, func() {}, nil, nil) }, 600, 200)
-	tt.Frame()
-	if tt.HasText(FleetTip(id)) || tt.HasText(id) {
-		t.Errorf("the fleet ID is in the masthead: %q", tt.Texts())
-	}
-	if !hoverShows(tt, "golden", FleetTip(id)) {
-		t.Errorf("no tooltip on the name, in %q", tt.Texts())
-	}
-}
-
-func TestTheMastheadOffersNoTipWithoutAFleetID(t *testing.T) {
-	k := ColorsFor(false)
-	tt := ui.NewTester(func(c *ui.Context) { MastheadTabs(c, k, "", "golden", nil, func() {}, nil, nil) }, 600, 200)
-	tt.Frame()
-	if hoverShows(tt, "golden", FleetTip("")) {
-		t.Errorf("a tooltip with no fleet ID, in %q", tt.Texts())
-	}
-}
-
-func TestEveryFleetGetsAMarkEvenPastTheFreeSlots(t *testing.T) {
-	var fleets []Named
-	for i := 0; i < 40; i++ {
-		fleets = append(fleets, Named{fmt.Sprintf("f%02d", i), "hand"})
-	}
-	got := Monograms(fleets)
-	seen := map[string]bool{}
-	for _, f := range fleets {
-		m := got[f.ID]
-		if m == "" || []rune(m)[0] != 'H' {
-			t.Errorf("%s: mark %q", f.ID, m)
-		}
-		seen[m] = true
-	}
-	if len(seen) != len(MonoAlphabet) {
-		t.Errorf("%d distinct marks, want %d", len(seen), len(MonoAlphabet))
-	}
-	if !maps.Equal(got, Monograms(fleets)) {
-		t.Error("not deterministic")
-	}
-}
-
-func TestAUniqueMarkIsNeverTakenByAClashingFleet(t *testing.T) {
-	fleets := []Named{{"u", "ha"}}
-	for i := 0; i < len(MonoAlphabet)-1; i++ {
-		fleets = append(fleets, Named{fmt.Sprintf("f%02d", i), "hx"})
-	}
-	got := Monograms(fleets)
-	if got["u"] != "HA" {
-		t.Fatalf("unique mark = %q", got["u"])
-	}
-	seen := map[string]string{}
-	for id, m := range got {
-		if other, dup := seen[m]; dup {
-			t.Errorf("%q used by %s and %s", m, other, id)
-		}
-		seen[m] = id
-	}
-}
-
-func TestTheRailIsSteelWithItsOwnEdges(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		k := ColorsFor(dark)
-		tt := ui.NewTester(func(c *ui.Context) {
-			Rail(c, k, func() {})
-		}, 400, 300)
-		tt.Frame()
-		img := tt.Image()
-		same := func(got interface{ RGBA() (r, g, b, a uint32) }, want ui.Color) bool {
-			r, g, b, _ := got.RGBA()
-			return uint8(r>>8) == want.R && uint8(g>>8) == want.G && uint8(b>>8) == want.B
-		}
-		if got := img.At(RailWidth/2, 200); !same(got, k.Shell) {
-			t.Errorf("dark=%v: the rail is %v, want the steel Shell %+v", dark, got, k.Shell)
-		}
-		if same(img.At(RailWidth-1, 200), k.Shell) || same(img.At(RailWidth/2, HeaderHeight-1), k.Shell) {
-			t.Errorf("dark=%v: the rail's edges are not told from the steel", dark)
-		}
-		if got := img.At(RailWidth-1, 200); !same(got, k.ShellLine) {
-			t.Errorf("dark=%v: the rail's edge is %v, want ShellLine %+v", dark, got, k.ShellLine)
-		}
-		if got := img.At(RailWidth/2, HeaderHeight-1); !same(got, k.ShellLine) {
-			t.Errorf("dark=%v: the rail's header rule is %v, want ShellLine %+v", dark, got, k.ShellLine)
+		for place, view := range map[string]func(c *ui.Context, id string){
+			"sidebar": func(c *ui.Context, id string) { FleetHead(c, k, id, "golden") },
+			"top bar": func(c *ui.Context, id string) { TopBar(c, k, id, "golden", nil, ui.Color{}, nil, nil) },
+		} {
+			tt := ui.NewTester(func(c *ui.Context) { view(c, id) }, 600, 200)
+			tt.SetDark(dark)
+			tt.Frame()
+			if tt.HasText(FleetTip(id)) || tt.HasText(id) {
+				t.Errorf("dark=%v %s: the fleet ID is written: %q", dark, place, tt.Texts())
+			}
+			if !hoverShows(tt, "golden", FleetTip(id)) {
+				t.Errorf("dark=%v %s: no tooltip on the name, in %q", dark, place, tt.Texts())
+			}
+			bare := ui.NewTester(func(c *ui.Context) { view(c, "") }, 600, 200)
+			bare.SetDark(dark)
+			bare.Frame()
+			if hoverShows(bare, "golden", FleetTip("")) {
+				t.Errorf("dark=%v %s: a tooltip with no fleet ID, in %q", dark, place, bare.Texts())
+			}
 		}
 	}
 }
 
-func TestTheRailEdgeIsToldFromTheSteel(t *testing.T) {
+func TestTheSidebarEdgeIsToldFromItsGround(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		k := ColorsFor(dark)
-		if r := wcagRatio(k.ShellLine, k.Shell); r < 1.15 {
-			t.Errorf("dark=%v: ShellLine on Shell is %.2f:1, want at least 1.15:1", dark, r)
-		}
-	}
-}
-
-func TestAnOpenNavItemShowsItsKeyBesideABadgeAndADot(t *testing.T) {
-	k := ColorsFor(false)
-	for name, n := range map[string]NavItem{
-		"count": {Key: "a", Label: "Board", Icon: "list", Keys: "Ctrl 1", Count: 3, CountBG: k.Panel, CountFG: k.FG},
-		"dot":   {Key: "a", Label: "Conversation", Icon: "chat", Keys: "Ctrl 5", Dot: true},
-		"plain": {Key: "a", Label: "Tasks", Icon: "tasks", Keys: "Ctrl 2"},
-	} {
-		n.Open = true
-		tt := ui.NewTester(func(c *ui.Context) { Rail(c, k, func() { Nav(c, k, n) }) }, 400, 300)
-		tt.Frame()
-		if !tt.HasText(n.Keys) {
-			t.Errorf("%s: no key %q in %q", name, n.Keys, tt.Texts())
+		if r := wcagRatio(k.Line, k.BG); r < 1.15 {
+			t.Errorf("dark=%v: Line on BG is %.2f:1, want at least 1.15:1", dark, r)
 		}
 	}
 }

@@ -15,7 +15,7 @@ import (
 )
 
 var railKeyed = []struct{ label, does string }{
-	{"Board", "Open the Board"},
+	{"Chat", "Open the Chat"},
 	{"Tasks", "Open Tasks"},
 	{"Skills", "Open Skills"},
 	{"Alerts", "Open Alerts"},
@@ -95,7 +95,7 @@ func TestARailIconWithNoShortcutShowsNoKey(t *testing.T) {
 }
 
 var railPages = map[string]desktop.Screen{
-	"Open the Board":          desktop.BoardScreen,
+	"Open the Chat":           desktop.BoardScreen,
 	"Open Tasks":              desktop.TasksScreen,
 	"Open Skills":             desktop.SkillsScreen,
 	"Open Alerts":             desktop.AlertsScreen,
@@ -188,9 +188,7 @@ func TestTheCompanionKeyDoesNothingOnARemoteFleet(t *testing.T) {
 func TestTheNarrowNavSheetShowsNoKeyItCannotHonour(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := sized(t, app, 880, windowHeight, false)
-	tt.Key(0, ui.KeyTab)
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	click(t, tt, "Places")
 	if !desktop.SheetOpen(app) {
 		t.Fatal("sheet did not open")
 	}

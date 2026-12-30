@@ -34,7 +34,7 @@ func TestTheLastFleetLeavingClearsThePageBackStackAndHeaderCount(t *testing.T) {
 	}
 	app.OpenBoardLink("no-such-page")
 	tt.Frame()
-	mustText(t, tt, "This page did not open")
+	mustText(t, tt, "This page did not open", "Waiting on you", "4")
 	setFleets(f, 0)
 	app.Refresh()
 	tt.Frame()
@@ -46,9 +46,7 @@ func TestTheLastFleetLeavingClearsThePageBackStackAndHeaderCount(t *testing.T) {
 		t.Fatalf("the departed fleet's page stayed: %v %q", app.Screen, app.Ref)
 	}
 	mustText(t, tt, "No fleet on this computer yet.")
-	if _, ok := tt.Find("Board, 4 waiting"); ok {
-		t.Fatal("the header kept the departed fleet's waiting count")
-	}
+	mustNotText(t, tt, "4")
 	app.Back()
 	tt.Frame()
 	if app.Screen != desktop.BoardScreen || app.Ref != "" {
@@ -98,6 +96,7 @@ func TestTheOfflineInstallClearsTheDepartedFleet(t *testing.T) {
 	tt.Frame()
 	app.OpenRef("a1")
 	tt.Frame()
+	mustText(t, tt, "Waiting on you", "4")
 	app.Start = func(context.Context, string) (string, error) { return "", nil }
 	f.fail = errors.New("dial tcp 127.0.0.1:7777: connect: connection refused")
 	app.Refresh()
@@ -111,9 +110,7 @@ func TestTheOfflineInstallClearsTheDepartedFleet(t *testing.T) {
 	if got := app.Status.Needs.Waiting; got != 0 {
 		t.Fatalf("the departed fleet's status stayed: %d waiting", got)
 	}
-	if _, ok := tt.Find("Board, 4 waiting"); ok {
-		t.Fatal("the header kept the departed fleet's waiting count")
-	}
+	mustNotText(t, tt, "4")
 	app.Back()
 	tt.Frame()
 	if app.Screen != desktop.BoardScreen || app.Ref != "" {

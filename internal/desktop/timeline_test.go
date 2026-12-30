@@ -270,7 +270,7 @@ func TestMessageTextIs16OnA22Line(t *testing.T) {
 func TestTheConversationSitsInTheBoardsColumn(t *testing.T) {
 	app, _ := talk(t)
 	app.Chat = 900
-	tt := sized(t, app, 1440, 900, false)
+	tt := sized(t, app, 1800, 900, false)
 	composer, _ := tt.Find("Composer")
 	sup, _ := tt.Find("Message from s1")
 	you, _ := tt.Find("Message from you")

@@ -71,8 +71,13 @@ func TestAStoppedBoardKeepsItsTickets(t *testing.T) {
 			f := goldenFixture(t)
 			app, tt, _ := polledApp(t, f, tc.width)
 			title := app.Status.Needs.Items[0].Title
+			wide, tabs := tc.width > 900, 0
+			if !wide {
+				click(t, tt, "Needs")
+				tt.Frame()
+				tabs = 2
+			}
 			mustText(t, tt, title)
-			wide := tc.width > 900
 			if wide {
 				mustText(t, tt, "since the turn began")
 			}
@@ -83,7 +88,7 @@ func TestAStoppedBoardKeepsItsTickets(t *testing.T) {
 				mustText(t, tt, "The board could not be read", "Retry", "Stale · retrying", title)
 				mustNotText(t, tt, "Reading the board")
 				mustNotText(t, tt, "since the turn began")
-				if countExact(tt, "live") != 0 || countExact(tt, "Working") != 0 {
+				if countExact(tt, "live") != 0 || countExact(tt, "Working") != tabs {
 					t.Errorf("a stopped board still says the supervisor works: %q", tt.Texts())
 				}
 			})
@@ -95,7 +100,7 @@ func TestAStoppedBoardKeepsItsTickets(t *testing.T) {
 			if wide {
 				mustText(t, tt, "since the turn began")
 			}
-			if countExact(tt, "Working") == 0 {
+			if countExact(tt, "Working") == tabs {
 				t.Errorf("the working mark did not come back: %q", tt.Texts())
 			}
 		})
@@ -389,7 +394,9 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 				h.tt.Type("keep it")
 				h.wait()
 			case search:
-				written = func() string { return h.app.TaskQuery }
+				written = func() string { return h.app.SearchQ }
+				h.app.Show(desktop.TasksScreen)
+				h.wait()
 				click(t, h.tt, search)
 				h.tt.Type("keep it")
 				h.wait()
@@ -416,7 +423,7 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 			keeps("after a failed poll", " until")
 			h.app.Retry()
 			h.wait()
-			if tc.page == "" {
+			if tc.page == "" && tc.field != search {
 				mustText(t, h.tt, "The board could not be read")
 			}
 			keeps("under the error card", " 1")
@@ -443,7 +450,7 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 		})
 	}
 	inBothThemes(t, "wide, narrow with a page open, wide", func(t *testing.T, dark bool) {
-		h := holding(t, 1100, 760, decisionNeed("d1"), otherWorker("a7"))
+		h := holding(t, splitWidth, 760, decisionNeed("d1"), otherWorker("a7"))
 		h.tt.SetDark(dark)
 		h.app.Clock = h.clock
 		h.app.StartRefresh()
@@ -459,7 +466,7 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 		click(t, h.tt, "Needs")
 		h.wait()
 		h.pick("yes", "yes from March")
-		h.tt.SetSize(1100, 760)
+		h.tt.SetSize(splitWidth, 760)
 		h.wait()
 		h.tt.Type(" on, 1 shop only")
 		h.wait()

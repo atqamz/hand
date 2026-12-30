@@ -199,13 +199,13 @@ func TestTheMarkStaysUntilEveryKeptPartIsRead(t *testing.T) {
 				answer := unanswered(t, f, posted, func() { app.Show(desktop.BoardScreen) })
 				send(app)
 				answer()
-			}, marked: true, says: []string{"Reading the tasks"}, neverIn: []string{"No tasks"}},
+			}, says: []string{"Fix login"}, neverIn: []string{"Reading the tasks", "No tasks"}},
 		{name: "a document opened and refreshed before the load ends", act: func(_ *fixture, app *desktop.App) {
 			if err := app.OpenLink("handboard://view/" + fleetID + "/doc/reports/t1/design.md"); err != nil {
 				panic(err)
 			}
 			app.Reload()
-		}, marked: true},
+		}},
 	}
 	for _, page := range []struct {
 		name   string

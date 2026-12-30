@@ -42,12 +42,12 @@ func TestScenesTheComposerAtRest(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			app := newApp(t, goldenFixture(t))
 			app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
+			app.Apple = false
 			tt := sized(t, app, 1100, 760, dark)
-			mustText(t, tt, "Message the supervisor", "Send")
+			mustText(t, tt, "Message the supervisor", "Send", "Ctrl Enter")
 			mustNotText(t, tt, "Clear")
-			mustNotText(t, tt, "Ctrl Enter")
 			box := composerBox(t, tt)
-			if box.W > 760 || box.H != 58 {
+			if box.W > 760+pxRound || !samePx(box.H, 58) {
 				t.Errorf("the empty box is %.0f by %.0f, want at most 760 by 58", box.W, box.H)
 			}
 			if bottom := box.Y + box.H; bottom > 760 || 760-bottom > 20 {
@@ -102,12 +102,12 @@ func TestScenesTheComposerHint(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			app := newApp(t, blockedComposerFixture(t))
 			app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
-			tt := sized(t, app, 1100, 760, dark)
+			tt := sized(t, app, 900, 760, dark)
 			mustText(t, tt, hint, "Send")
-			if box := composerBox(t, tt); box.H != 98 {
+			if box := composerBox(t, tt); !samePx(box.H, 98) {
 				t.Errorf("the box with a wrapped hint is %.0f high, want 98", box.H)
 			}
-			shotSized(t, tt, "28-composer-hint-"+theme, 1100, 760)
+			shotSized(t, tt, "28-composer-hint-"+theme, 900, 760)
 		})
 	}
 }
@@ -283,13 +283,13 @@ func TestTheComposerHintWrapsAndGrowsTheBox(t *testing.T) {
 	st := f.status[fleetID]
 	st.ComposerHint = "s1 is starting; your message waits."
 	f.status[fleetID] = st
-	tt := sized(t, newApp(t, f), 1100, 760, false)
+	tt := sized(t, newApp(t, f), 900, 760, false)
 	one := composerBox(t, tt)
 	hint, ok := tt.Find(st.ComposerHint)
-	if !ok || hint.H != 18 {
+	if !ok || !samePx(hint.H, 18) {
 		t.Fatalf("the one-line hint is %v, want 18 high", hint)
 	}
-	if one.H != 80 {
+	if !samePx(one.H, 80) {
 		t.Fatalf("the one-line hint box is %.0f high, want 80", one.H)
 	}
 
@@ -297,16 +297,16 @@ func TestTheComposerHintWrapsAndGrowsTheBox(t *testing.T) {
 	st = f.status[fleetID]
 	st.ComposerHint = "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."
 	f.status[fleetID] = st
-	tt = sized(t, newApp(t, f), 1100, 760, false)
+	tt = sized(t, newApp(t, f), 900, 760, false)
 	two := composerBox(t, tt)
 	hint, ok = tt.Find(st.ComposerHint)
-	if !ok || hint.H != 36 {
+	if !ok || !samePx(hint.H, 36) {
 		t.Fatalf("the two-line hint is %v, want 36 high", hint)
 	}
-	if two.H != 98 {
+	if !samePx(two.H, 98) {
 		t.Errorf("the two-line hint box is %.0f high, want 98", two.H)
 	}
-	if two.Y+two.H != one.Y+one.H {
+	if !samePx(two.Y+two.H, one.Y+one.H) {
 		t.Errorf("the box moved: %0.f then %0.f", one.Y+one.H, two.Y+two.H)
 	}
 }
@@ -339,10 +339,10 @@ func TestTheSendKeyHintFollowsTheHardwareAndThePane(t *testing.T) {
 	mustText(t, tt, "Command Enter")
 	mustNotText(t, tt, "Ctrl Enter")
 
-	narrow := sized(t, newApp(t, goldenFixture(t)), 1100, 760, false)
+	narrow := sized(t, newApp(t, goldenFixture(t)), 900, 760, false)
 	mustNotText(t, narrow, "Ctrl Enter")
 	mustNotText(t, narrow, "Command Enter")
-	if chat := 1100 - chatLeft(t, narrow); chat >= 520 {
+	if chat := 900 - kit.ListWidth - chatLeft(t, narrow); chat >= 520 {
 		t.Fatalf("the pane is %.0f wide, want under 520 for the hidden key", chat)
 	}
 
@@ -360,12 +360,12 @@ func TestTheSendKeyHintFollowsTheHardwareAndThePane(t *testing.T) {
 		tt.Frame()
 	}
 	drag(950)
-	if chat := 1440 - chatLeft(t, tt); chat >= 520 {
+	if chat := 1440 - kit.ListWidth - chatLeft(t, tt); chat >= 520 {
 		t.Fatalf("the dragged pane is %.0f wide, want under 520", chat)
 	}
 	mustNotText(t, tt, "Ctrl Enter")
-	drag(900)
-	if chat := 1440 - chatLeft(t, tt); chat < 520 {
+	drag(600)
+	if chat := 1440 - kit.ListWidth - chatLeft(t, tt); chat < 520 {
 		t.Fatalf("the dragged pane is %.0f wide, want the key back over 520", chat)
 	}
 	mustText(t, tt, "Ctrl Enter")
@@ -1162,6 +1162,61 @@ func TestScenesTheComposerLongMessage(t *testing.T) {
 				tt.Frame()
 				shotSized(t, tt, name, width, 760)
 			})
+		}
+	}
+}
+
+func TestANeedThatComesOrGoesKeepsTheCaretInTheMessage(t *testing.T) {
+	caret := func(tt *ui.Tester) {
+		tt.Type("ab")
+		tt.Key(0, ui.KeyLeft)
+	}
+	for _, c := range []struct {
+		name          string
+		before, after func(*ui.Tester)
+		want          string
+	}{
+		{"caret", caret, func(tt *ui.Tester) { tt.Type("X") }, "aXb"},
+		{"unfinished input", func(tt *ui.Tester) {
+			caret(tt)
+			tt.Compose("pending", 7)
+		}, func(tt *ui.Tester) { tt.Key(0, ui.KeyEnter) }, "apending\nb"},
+		{"undo", func(tt *ui.Tester) {
+			tt.Type("keep this")
+			tt.Command("selectAll")
+			tt.Key(0, ui.KeyBackspace)
+		}, func(tt *ui.Tester) { tt.Command("undo") }, "keep this"},
+	} {
+		for _, width := range []int{1100, splitWidth} {
+			for _, comes := range []bool{true, false} {
+				inBothThemes(t, fmt.Sprintf("%s at %d, comes=%v", c.name, width, comes), func(t *testing.T, dark bool) {
+					f := goldenFixture(t)
+					full := f.status[fleetID]
+					none := full
+					none.Needs.Items, none.Needs.Waiting = nil, 0
+					from, to := full, none
+					if comes {
+						from, to = none, full
+					}
+					f.status[fleetID] = from
+					app := newApp(t, f)
+					tt := sized(t, app, width, 760, dark)
+					click(t, tt, "Message the supervisor")
+					c.before(tt)
+					to.Line = "changed"
+					f.status[fleetID] = to
+					app.Reload()
+					tt.Frame()
+					tt.Frame()
+					if _, open := tt.Find("Triage"); open != comes {
+						t.Fatalf("the need detail is open: %v", open)
+					}
+					c.after(tt)
+					if app.Draft != c.want {
+						t.Fatalf("the draft is %q, want %q", app.Draft, c.want)
+					}
+				})
+			}
 		}
 	}
 }

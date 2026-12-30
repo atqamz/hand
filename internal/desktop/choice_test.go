@@ -351,7 +351,7 @@ func TestAnAnsweredDecisionSaysSentUntilTheStatusRemovesIt(t *testing.T) {
 	mustNotText(t, tt, "Send answer")
 
 	st := f.status[fleetID]
-	kept := st.Needs.Items[:0]
+	var kept []desktop.Need
 	for _, n := range st.Needs.Items {
 		if n.Decision != "d1" {
 			kept = append(kept, n)

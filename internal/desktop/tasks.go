@@ -14,28 +14,6 @@ func (a *App) tasksScreen(c *ui.Context, p palette) {
 }
 
 func (a *App) tasksBody(c *ui.Context, p palette) {
-	field := func() ui.Element {
-		return ui.SearchField(c, &a.TaskQuery).Label("Search tasks").Placeholder("Title, goal or ref")
-	}
-	ui.Row(c).Gap(10).Children(func() {
-		if !a.narrow {
-			ui.Text(c, "Tasks").FontSize(kit.Display.Size).Bold()
-			ui.Spacer(c)
-		}
-		search := field()
-		if a.narrow {
-			search.Grow(1)
-		} else {
-			search.Width(240)
-		}
-		if search.FocusWithin() {
-			a.typingIn = typingSearch
-			a.sec.focusNext = false
-		}
-		if search.Submitted() {
-			a.OpenTaskSearch(a.TaskQuery)
-		}
-	})
 	msg := a.tasksReadErr()
 	if msg != "" {
 		a.errorCardFor(c, p, msg)

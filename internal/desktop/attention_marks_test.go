@@ -68,7 +68,7 @@ func TestTheSelectedMarkReadsItsOwnStatusAndTheOthersTheAttentionRead(t *testing
 			mustNotMark(t, tt, "second, waiting", "second, quiet")
 			clock.Advance(desktop.FocusedRefresh)
 			mustMark(t, tt, "golden, blocked", "second, waiting")
-			mustNotMark(t, tt, "golden, waiting", "second")
+			mustNotMark(t, tt, "golden, waiting", "second, quiet")
 			if got := f.count("attention"); got != 1 {
 				t.Fatalf("%d attention reads, want 1", got)
 			}
@@ -338,7 +338,7 @@ func TestMarksShowInTheNarrowSheet(t *testing.T) {
 	app, clock, _ := markApp(t, f)
 	tt := sized(t, app, 640, windowHeight, false)
 	clock.Advance(desktop.FocusedRefresh)
-	click(t, tt, "Menu")
+	click(t, tt, "Places")
 	mustMark(t, tt, "second, waiting", "golden, blocked")
 }
 

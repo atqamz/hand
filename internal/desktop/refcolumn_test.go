@@ -77,10 +77,11 @@ func TestTaskListRefsFormOneColumn(t *testing.T) {
 		rows = append(rows, desktop.TaskRow{Ref: c.ref, Title: c.title, Status: "active", State: "idle"})
 	}
 	f.tasks[fleetID] = desktop.Tasks{Groups: []desktop.TaskGroup{{Name: "Active", Count: len(rows), Tasks: rows}}}
-	eachRefTheme(t, newApp(t, f), func(t *testing.T, tt *ui.Tester) {
-		if tt.HasText("Show tasks") {
-			showTasks(t, tt)
-		}
+	app := newApp(t, f)
+	eachRefTheme(t, app, func(t *testing.T, tt *ui.Tester) {
+		app.Show(desktop.TasksScreen)
+		tt.Frame()
+		tt.Frame()
 		mustAlignTitles(t, tt)
 	})
 }
@@ -97,6 +98,7 @@ func TestTasksPageRefsFormOneColumn(t *testing.T) {
 	}
 	app := newApp(t, f)
 	app.Show(desktop.TasksScreen)
+	app.SearchNow()
 	eachRefTheme(t, app, func(t *testing.T, tt *ui.Tester) { mustAlignTitles(t, tt) })
 }
 
@@ -138,6 +140,9 @@ func TestTheViewerPrintsAnObjectsTitleOnce(t *testing.T) {
 					t.Fatalf("no viewer strip in %q", texts)
 				}
 				strip, page := texts[back:closeAt], texts[closeAt:]
+				if list := slices.Index(page, "Needs and workers"); list >= 0 {
+					page = page[:list]
+				}
 				if !slices.Contains(strip, tc.ref) {
 					t.Errorf("the strip %q does not show %s", strip, tc.ref)
 				}
@@ -167,14 +172,14 @@ func TestAFailedNeedShowsFAILEDOnce(t *testing.T) {
 		}}
 	})
 	eachRefTheme(t, newApp(t, f), func(t *testing.T, tt *ui.Tester) {
-		if n := exactCount(tt, "FAILED"); n != 2 {
-			t.Errorf("FAILED is printed %d times, want once on the ticket and once on the open card", n)
+		if n := exactCount(tt, "FAILED"); n != 1 {
+			t.Errorf("FAILED is printed %d times alone, want once on the open card", n)
 		}
 		if !tt.HasText("kilo k9") {
 			t.Errorf("the attempt line is missing in %q", tt.Texts())
 		}
 		for _, s := range tt.Texts() {
-			if strings.Contains(s, "kilo") && strings.Contains(strings.ToLower(s), "failed") {
+			if strings.Contains(s, "kilo") && strings.Count(strings.ToLower(s), "failed") > 1 {
 				t.Errorf("the row repeats the word in %q", s)
 			}
 		}

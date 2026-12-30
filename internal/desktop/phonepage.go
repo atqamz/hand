@@ -414,8 +414,7 @@ func phoneRevokeText(done, failed []string, again string) string {
 }
 
 func (a *App) phonePage(c *ui.Context, k kit.Colors, p palette) {
-	w, _ := c.Size()
-	m := max(float32(kit.Space20), (w-kit.Measure)/2)
+	m := a.pageMargin(c)
 	page := ui.Scroll(c).Key("phone-scroll").Grow(1).Padding(kit.Space20, m, 32).
 		TrackScroll(&a.ph.scroll).Focusable().FocusRing(false).Label("Companion")
 	page.Children(func() {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -288,26 +289,46 @@ func TestEachStateHasItsWordInTheHeadAndTheMarkName(t *testing.T) {
 				r.tt.SetDark(dark)
 				r.status(c.st(r))
 				r.tt.Frame()
-				if n := occurrences(r.tt, c.word); n != 0 {
-					t.Fatalf("the mark shows %q %d times in %q", c.word, n, r.tt.Texts())
+				if n := occurrences(r.tt, c.word); n != 1 {
+					t.Fatalf("the sidebar shows %q %d times in %q", c.word, n, r.tt.Texts())
 				}
 				if !hasMark(r.tt, "n, "+c.word) {
 					t.Fatalf("no rail mark with %q in %q", c.word, r.tt.Texts())
 				}
 				r.app.SelectFleet(rtA)
 				r.tt.Frame()
-				if n := occurrences(r.tt, c.word); n != 2 {
-					t.Fatalf("mark and head show %q %d times in %q", c.word, n, r.tt.Texts())
+				if n := occurrences(r.tt, c.word); n != 3 {
+					t.Fatalf("sidebar and head show %q %d times in %q", c.word, n, r.tt.Texts())
 				}
 			})
 		}
 	}
 }
 
+func TestARemoteFleetRowShowsItsFullWordsOnHover(t *testing.T) {
+	inBothThemes(t, "the row", func(t *testing.T, dark bool) {
+		r := newRemoteUI(t, false)
+		r.tt.SetDark(dark)
+		r.status(up(r, sidecar.Unreachable))
+		r.tt.Frame()
+		texts := r.tt.Texts()
+		i := slices.IndexFunc(texts, func(s string) bool { return strings.Contains(s, ", Can't reach host") })
+		if i < 0 {
+			t.Fatalf("no sidebar row with the link word in %q", texts)
+		}
+		row := texts[i]
+		before := occurrences(r.tt, row)
+		hoverTip(t, r.tt, row)
+		if got := occurrences(r.tt, row); got <= before {
+			t.Errorf("hovering the row showed %q %d times, want more than %d: %q", row, got, before, r.tt.Texts())
+		}
+	})
+}
+
 func TestALocalFleetCarriesNoConnectionWord(t *testing.T) {
 	r := newRemoteUI(t, false)
 	r.tt.Frame()
-	if n := occurrences(r.tt, "Connected"); n != 0 {
+	if n := occurrences(r.tt, "Connected"); n != 1 {
 		t.Fatalf("Connected shown %d times for one remote fleet: %q", n, r.tt.Texts())
 	}
 	if !hasMark(r.tt, "n, quiet") || !hasMark(r.tt, "n, Connected") {
@@ -351,7 +372,7 @@ func TestARemoteFleetOfTheRichFixtureShowsNoRailScreenCompanionNorHandOpenText(t
 			t.Fatalf("a remote fleet shows %q", name)
 		}
 	}
-	mustMark(t, tt, "Board", "Tasks", "New fleet")
+	mustMark(t, tt, "Chat", "Tasks", "New fleet")
 	for _, s := range tt.Texts() {
 		if strings.Contains(s, "hand open") || strings.Contains(s, "hand board start") {
 			t.Fatalf("local action text %q", s)

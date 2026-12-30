@@ -22,7 +22,7 @@ Related: `docs/platforms.md` (support), `docs/install.md`, `docs/update.md`, `do
 ## Rules for the code
 
 - Colours come from `internal/desktop/kit`: `kit.ColorsFor(dark)` through the palette, except the Companion QR's fixed black and white (the Black On White Rule in `.impeccable/design.json`). Lengths and type come from its roles and token constants (`kit.Body`, `kit.Heading`, `kit.Message`), with a few one-off sizes literal.
-- `kit` colours and fonts are the window's own; `kit/contrast_test.go` holds its text pairs to WCAG AA. Lengths and type sizes come from `docs/tokens.json` through `go generate ./internal/desktop/kit`, which writes `kit/tokens_gen.go`, and `kit/tokens_gen_test.go` keeps the generated file in step. Structural lengths are Go constants instead, not token entries and not checked by that test: `RailWidth` 48 (`internal/desktop/kit/shell.go:14`) and `minChat` 360 (`internal/desktop/panes.go:14`). Fonts are Source Sans 3 and JetBrains Mono (`kit.Sans`, `kit.Mono`), embedded from `kit/fonts/` with their OFL texts; do not name `"monospace"`.
+- `kit` colours and fonts are the window's own; `kit/contrast_test.go` holds its text pairs to WCAG AA. Lengths and type sizes come from `docs/tokens.json` through `go generate ./internal/desktop/kit`, which writes `kit/tokens_gen.go`, and `kit/tokens_gen_test.go` keeps the generated file in step. Structural lengths are Go constants instead, not token entries and not checked by that test: `SidebarWidth` 184 and `ListWidth` 276 (`internal/desktop/kit/sidebar.go:6`), and `minChat` 360 and `minWork` 440 (`internal/desktop/panes.go:16`). Fonts are Source Sans 3 and JetBrains Mono (`kit.Sans`, `kit.Mono`), embedded from `kit/fonts/` with their OFL texts; do not name `"monospace"`.
 - A message in the conversation sits in `kit.Balloon` and its time is the last text in it, so a selection and a copy start with the message. `rowTime` draws every time in the conversation; the chat window knows from it that a selection reaches the first row.
 - Light and dark parity: every new scene and test runs both `tt.SetDark(false)` and `tt.SetDark(true)`; no state is legible in only one theme. Status uses shape or text as well as colour.
 - Elements expire each build: store data and `ui.Handle`, never an element. Slow I/O off the UI thread, results through `Window.Update`.
@@ -34,7 +34,7 @@ Related: `docs/platforms.md` (support), `docs/install.md`, `docs/update.md`, `do
 
 ## Accounts
 
-The window shows an account beside its harness as `claude (work)` and shows nothing extra for `default`: in Needs slugs, task attempt rows, the supervisor header, the attempt page and the model menu's "Running now" block. A usage limit card is keyed by harness, provider and account, so two accounts of one harness draw two cards; a named account's card says `claude (work) is at its usage limit` and `New starts on claude (work) are refused until then. Your other accounts and harnesses still work.`, while `default` keeps the old words.
+The window shows an account beside its harness as `claude (work)` and shows nothing extra for `default`: in Needs rows, Working rows, task attempt rows, the supervisor header, the attempt page and the model menu's "Running now" block. A usage limit card is keyed by harness, provider and account, so two accounts of one harness draw two cards; a named account's card says `claude (work) is at its usage limit` and `New starts on claude (work) are refused until then. Your other accounts and harnesses still work.`, while `default` keeps the old words.
 
 The supervisor start strip adds an `Account` choice only when `/api/v1/models` offers accounts for that harness. The first entry is the fleet's choice. The window sends `account` only when the Board offers accounts, never a folder, so a Board that does not know the field is not sent it.
 
@@ -47,7 +47,7 @@ The Skills screen has three views: Skills, Secrets and Accounts. The Accounts vi
 
 The window checks only that the field holds a number; the Board holds every other rule, and its refusal is shown in its own words. While `accounts.json` or `budget.json` has a fault, the view names the file and the fault and the share controls are off. A window paired to another host shows the values and draws no control. An older Board gets one line that says to update Hand. Typed text stays while the view reads again.
 
-Above the board, an account at its share draws a card like a usage limit card, with when more opens, the workers that wait and, while new workers start on the spare account, its name. Accounts with a share that is open are one quiet line each, and a fault in the two files is one line. Without a share nothing is drawn.
+An account at its share draws a card like a usage limit card, with when more opens, the workers that wait and, while new workers start on the spare account, its name. The cards head the right-hand list; below 900 px they sit over the Chat, Needs and Working tabs. Accounts with a share that is open are one quiet line each at the foot of the list, or of the Needs and Working tabs, and a fault in the two files is one line with the cards. Without a share nothing is drawn.
 
 ## Secrets
 
@@ -78,7 +78,7 @@ The window tells the OS about a need only through `App.OnTitle`, `OnBadge`, `OnF
 The notification is opt-in, off by default, one checkbox item in the overflow menu (disabled with `Notifications are not available here` when `NotifyOK` says no), kept as `notify` in `prefs.json` and never per fleet: it fires only on an edge into a blocked or worker screen (not on any rise of open items, which is what the Board's tab notification does, and not on a decision, a report or a failure) in any fleet while the window is unfocused or minimized, never on a fleet's first read, at most once per fleet per 60 s (`NotifyFleetGap`) and once per 10 s overall (`NotifyGap`), with `ID` `attn:<fleet id>` or `attn:<fleet id>:<ref>` when the body carries a ref, so a newer one replaces the older one for the same fleet and ref, a title of `Hand · <fleet name>` and a body that is only `<ref> is blocked` (a ref of the open fleet that has the shape of one, which a
 minimized window never has because the fleets read carries no ref) or `A screen is blocked` (every other case, so also the open
 fleet while the window is minimized), never the ask or a command. `OnNotificationClick` is registered before `Run` and a click is
-taken only as `attn:` plus the id of a fleet on the rail and an optional ref of the same shape (`App.OpenAttention`), then selects
+taken only as `attn:` plus the id of a fleet in the sidebar and an optional ref of the same shape (`App.OpenAttention`), then selects
 the fleet, opens the ref through `OpenRef` when it names a task, attempt, decision or report, restores and focuses the window;
 `ErrNotificationsDenied` turns the setting off and says so in the menu, and focus clears the app's notifications while the setting
 is on.
@@ -99,7 +99,7 @@ The window holds a single-instance lock; a second launch hands its arguments to 
 
 ## New fleet form
 
-One named exception to API first: the New fleet form (the zero-fleet card, or the rail item beside the fleets, whose Choose... button runs the folder dialog through the `App.PickFolder` hook) runs, wherever it shows, `hand init --name NAME FOLDER` and then `hand --home FOLDER board start`, argv without a shell, after its own checks of the form, because a fleet that does not exist yet has no Board route to ask; the exception covers only steps taken before a Board can serve them (`init`, `board start`), not any other `hand` verb: `runHand` refuses every argv but those two.
+One named exception to API first: the New fleet form (the zero-fleet card, or the New fleet button at the head of the sidebar's fleets, whose Choose... button runs the folder dialog through the `App.PickFolder` hook) runs, wherever it shows, `hand init --name NAME FOLDER` and then `hand --home FOLDER board start`, argv without a shell, after its own checks of the form, because a fleet that does not exist yet has no Board route to ask; the exception covers only steps taken before a Board can serve them (`init`, `board start`), not any other `hand` verb: `runHand` refuses every argv but those two.
 
 ## Tests and scenes
 

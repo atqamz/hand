@@ -93,7 +93,7 @@ func refPrefix(q string) bool {
 
 func (a *App) commandPages() []commandRow {
 	var out []commandRow
-	for _, s := range a.sections(paletteFor(false)) {
+	for _, s := range a.sections() {
 		screen := s.screen
 		out = append(out, commandRow{title: s.item.Label, kind: "Page", run: func() { a.goPage(screen) }})
 	}

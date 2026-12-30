@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/desktop"
-	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 func manyTaskRows(n int) []desktop.TaskRow {
@@ -38,7 +37,7 @@ func TestTheTasksTableBuildsOnlyTheRowsInView(t *testing.T) {
 		ts := f.tasks[fleetID]
 		ts.Groups = []desktop.TaskGroup{{Name: "Active", Count: n, Tasks: manyTaskRows(n)}}
 		f.tasks[fleetID] = ts
-		tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+		tt := tasksSized(t, newApp(t, f), windowWidth, windowHeight, false)
 		got := builtRows(tt)
 		built = append(built, got)
 		if got < 10 || got > 40 {
@@ -65,7 +64,7 @@ func TestTheSearchTableBuildsOnlyTheRowsInView(t *testing.T) {
 		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 500, Tasks: group}},
 	}
 	app, _ := searchApp(t, f)
-	tt := sized(t, app, windowWidth, windowHeight, false)
+	tt := tasksSized(t, app, windowWidth, windowHeight, false)
 	if got := builtRows(tt); got < 8 || got > 40 {
 		t.Errorf("500 results build %d rows, want only those in view", got)
 	}
@@ -93,7 +92,7 @@ func twoGroupSearch(t *testing.T, n int) *fixture {
 func TestAGroupRowStaysAtTheTopWhileItsRowsScroll(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		app, _ := searchApp(t, twoGroupSearch(t, 40))
-		tt := sized(t, app, windowWidth, windowHeight, dark)
+		tt := tasksSized(t, app, windowWidth, windowHeight, dark)
 		top, ok := tt.Find("group Sun 1 Nov UTC")
 		if !ok {
 			t.Fatalf("dark=%v: no group row", dark)
@@ -115,7 +114,7 @@ func TestAGroupRowStaysAtTheTopWhileItsRowsScroll(t *testing.T) {
 
 func TestTheNextGroupRowPushesTheStuckOneAway(t *testing.T) {
 	app, _ := searchApp(t, twoGroupSearch(t, 20))
-	tt := sized(t, app, windowWidth, windowHeight, false)
+	tt := tasksSized(t, app, windowWidth, windowHeight, false)
 	tt.Scroll(500, 500, 0, 900)
 	tt.Frame()
 	if _, ok := tt.Find("group Sat 31 Oct UTC"); !ok {
@@ -128,7 +127,7 @@ func TestTheNextGroupRowPushesTheStuckOneAway(t *testing.T) {
 
 func TestTheTitleColumnKeepsItsRoomAtEverySize(t *testing.T) {
 	for _, sz := range [][2]int{{windowWidth, windowHeight}, {windowWidth, desktop.MinWindowHeight}, {1440, 900}} {
-		tt := sized(t, newApp(t, taskFixture(t)), sz[0], sz[1], false)
+		tt := tasksSized(t, newApp(t, taskFixture(t)), sz[0], sz[1], false)
 		title, ok := tt.Find("task t1")
 		if !ok {
 			t.Fatalf("%v: no task t1", sz)
@@ -140,15 +139,15 @@ func TestTheTitleColumnKeepsItsRoomAtEverySize(t *testing.T) {
 }
 
 func TestActivityGivesWayToTheTitleInANarrowTable(t *testing.T) {
-	narrow := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
+	narrow := tasksSized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
 	mustNotText(t, narrow, "Activity")
-	wide := sized(t, newApp(t, taskFixture(t)), 1440, 900, false)
+	wide := tasksSized(t, newApp(t, taskFixture(t)), 1440, 900, false)
 	mustText(t, wide, "Activity")
 }
 
 func TestACutTitleNamesItselfOnHover(t *testing.T) {
 	const long = "Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump"
-	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
+	tt := tasksSized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
 	count := func() (n int) {
 		for _, x := range tt.Texts() {
 			if x == long {
@@ -180,7 +179,7 @@ func TestTheFinishedHeadIsNotCut(t *testing.T) {
 		st.Projects = projects
 		f.status[fleetID] = st
 		app, _ := searchApp(t, f)
-		tt := sized(t, app, windowWidth, windowHeight, false)
+		tt := tasksSized(t, app, 1250, windowHeight, false)
 		head, ok := tt.Find("Finished")
 		if !ok {
 			t.Fatalf("%d projects: no Finished column head", projects)
@@ -197,7 +196,7 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 		st := f.status[fleetID]
 		st.Projects = projects
 		f.status[fleetID] = st
-		tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+		tt := tasksSized(t, newApp(t, f), windowWidth, windowHeight, false)
 		least := float32(56 + 68 + 260 + 104 + 132)
 		if projects > 1 {
 			least += 96
@@ -243,7 +242,7 @@ func TestActivityAppearsWhenTheTableHoldsItAndTheTitle(t *testing.T) {
 func TestAResizedTitleKeepsActivityOutUntilItIsWideEnough(t *testing.T) {
 	has := func(titleW float32, width int) bool {
 		app := newApp(t, taskFixture(t))
-		view := sized(t, app, width, windowHeight, false)
+		view := tasksSized(t, app, width, windowHeight, false)
 		desktop.SetTaskColumnWidth(app, "title", titleW)
 		for range 4 {
 			view.Frame()
@@ -260,8 +259,8 @@ func TestAResizedTitleKeepsActivityOutUntilItIsWideEnough(t *testing.T) {
 		{259, 1700, false},
 		{300, 1700, true},
 		{300, desktop.MinWindowWidth, true},
-		{400, 1500, false},
-		{400, 1560, true},
+		{400, 1260, false},
+		{400, 1440, true},
 		{400, 1700, true},
 	} {
 		if got := has(c.title, c.width); got != c.want {
@@ -278,9 +277,9 @@ func TestThePagerIsReachableAtEverySize(t *testing.T) {
 		ts.Pages, ts.Total = 2, 160
 		f.search[q] = ts
 		app, _ := searchApp(t, f)
-		tt := sized(t, app, sz[0], sz[1], false)
+		tt := tasksSized(t, app, sz[0], sz[1], false)
 		for range 6 {
-			tt.Scroll(float32(sz[0])/2, kit.HeaderHeight+60, 0, 600)
+			tt.Scroll(float32(sz[0])/2, 120, 0, 600)
 			tt.Frame()
 		}
 		next, ok := tt.Find("Next")
@@ -299,7 +298,7 @@ func TestTheFleetTableHeightIsTheWindowLessSixRows(t *testing.T) {
 		ts := f.tasks[fleetID]
 		ts.Groups = []desktop.TaskGroup{{Name: "Active", Count: 1500, Tasks: manyTaskRows(1500)}}
 		f.tasks[fleetID] = ts
-		tt := sized(t, newApp(t, f), windowWidth, h, false)
+		tt := tasksSized(t, newApp(t, f), windowWidth, h, false)
 		want := (h - 6*int(taskRowHeight)) / int(taskRowHeight)
 		if got := builtRows(tt); got < want-1 || got > want+2 {
 			t.Errorf("at %d high the table builds %d rows, want about %d (the window less six rows)", h, got, want)
@@ -313,20 +312,22 @@ func TestTheFleetTableStartsAtTheTopAgainOnAnotherFleet(t *testing.T) {
 	ts.Groups = []desktop.TaskGroup{{Name: "Active", Count: 500, Tasks: manyTaskRows(500)}}
 	f.tasks[fleetID] = ts
 	app := newApp(t, f)
-	tt := sized(t, app, windowWidth, windowHeight, false)
+	tt := tasksSized(t, app, windowWidth, windowHeight, false)
 	row, _ := tt.Find("task t1000")
 	tt.Scroll(row.X+20, row.Y+row.H/2, 0, 2000)
 	tt.Frame()
 	mustNotText(t, tt, "Row 0")
 	app.SelectFleet(secondID)
 	app.SelectFleet(fleetID)
+	app.Show(desktop.TasksScreen)
+	tt.Frame()
 	tt.Frame()
 	mustText(t, tt, "Row 0")
 }
 
 func TestTheSearchTableStartsAtTheTopAgainOnEnteringTheTasksPage(t *testing.T) {
 	app, _ := searchApp(t, twoGroupSearch(t, 40))
-	tt := sized(t, app, windowWidth, windowHeight, false)
+	tt := tasksSized(t, app, windowWidth, windowHeight, false)
 	row, ok := tt.Find("task t1000")
 	if !ok {
 		t.Fatal("no first row")
@@ -351,7 +352,7 @@ func TestAFleetGroupRowStaysAtTheTopWhileItsRowsScroll(t *testing.T) {
 		{Name: "Done", Count: 60, Tasks: manyTaskRows(120)[60:]},
 	}
 	f.tasks[fleetID] = ts
-	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+	tt := tasksSized(t, newApp(t, f), windowWidth, windowHeight, false)
 	top, ok := tt.Find("group Active")
 	if !ok {
 		t.Fatal("no group row")
@@ -373,6 +374,6 @@ func TestARowThatIsItsOwnParentLinksUnderItself(t *testing.T) {
 	ts := f.tasks[fleetID]
 	ts.Groups[0].Tasks[2].Parent = "t3"
 	f.tasks[fleetID] = ts
-	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+	tt := tasksSized(t, newApp(t, f), windowWidth, windowHeight, false)
 	mustText(t, tt, "under t3")
 }

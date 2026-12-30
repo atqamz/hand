@@ -20,6 +20,7 @@ import (
 const (
 	windowWidth  = 1100
 	windowHeight = 760
+	splitWidth   = 1512
 )
 
 var sceneNow = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -38,15 +39,20 @@ func later(app *desktop.App, tt *ui.Tester) {
 	tt.Frame()
 }
 
-func showTasks(t *testing.T, tt *ui.Tester) {
+func closeNeed(t *testing.T, tt *ui.Tester) {
 	t.Helper()
-	click(t, tt, "Show tasks")
+	click(t, tt, "Close")
 	tt.Frame()
 }
 
 func newTester(app *desktop.App) *ui.Tester {
 	desktop.NewWindow(app)
 	return readFirstTicket(app, ui.NewTester(app.View, windowWidth, windowHeight))
+}
+
+func newSplitTester(app *desktop.App) *ui.Tester {
+	desktop.NewWindow(app)
+	return readFirstTicket(app, ui.NewTester(app.View, splitWidth, windowHeight))
 }
 
 func readFirstTicket(app *desktop.App, tt *ui.Tester) *ui.Tester {
@@ -123,8 +129,8 @@ func click(t *testing.T, tt *ui.Tester, text string) {
 		}
 		err = tt.Click(text)
 	}
-	if err != nil && tt.HasText("Show tasks") {
-		if oerr := tt.Click("Show tasks"); oerr != nil {
+	if err != nil && tt.HasText("Triage") {
+		if oerr := tt.Click("Close"); oerr != nil {
 			t.Fatalf("leave triage: %v", oerr)
 		}
 		err = tt.Click(text)
@@ -156,8 +162,7 @@ func TestFleetSwitch(t *testing.T) {
 func TestThePanesShowNeedsTasksAndTheSupervisor(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	mustText(t, tt, "Waiting on you", "Tasks", "s1", "sonnet · low", "Interrupt", "Stop", "status?", "Show tasks")
-	mustNotText(t, tt, "Fix login")
+	mustText(t, tt, "Waiting on you", "Working", "Tasks", "s1", "sonnet · low", "Interrupt", "Stop", "status?", "Close")
 	mustNotText(t, tt, "Status")
 	mustNotText(t, tt, "Controls")
 }
@@ -432,7 +437,7 @@ func TestASupervisorControlWarnsWhenTheStatusCannotBeRead(t *testing.T) {
 func TestTheBoardScreenListsTheNeeds(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	mustText(t, tt, "Waiting on you", "FAILED", "DECISION", "REPORT",
 		"Keep the old cookie name?",
 		"Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump",
@@ -447,14 +452,14 @@ func TestABlockedNeedShowsItsTitleAndItsScreen(t *testing.T) {
 	st.Needs.Waiting = len(st.Needs.Items)
 	f.status[fleetID] = st
 	tt := newTester(newApp(t, f))
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	mustText(t, tt, "Bash: rm -f x · Proceed?", rule+"\n Bash command\n  rm -f x")
 }
 
 func TestNeedsOpensADecisionInPlace(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	mustText(t, tt, "d1", "Yes, keep it", "No, rename it", "Send answer", "Open d1")
 	if app.Screen != desktop.BoardScreen {
@@ -830,14 +835,15 @@ func TestASendKeepsANewerDraft(t *testing.T) {
 func TestTasksOpenTheirDetail(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	showTasks(t, tt)
-	mustText(t, tt, "Tasks", "Fix login", "Write docs", "Active", "Inbox")
+	click(t, tt, "Tasks")
+	tt.Frame()
+	mustText(t, tt, "Fix login", "Write docs", "Active", "Inbox")
 	click(t, tt, "Fix login")
 	mustText(t, tt, "Fleets / golden / t1", "Cookie fixed",
 		"Keep the old cookie name?", "a1")
 	click(t, tt, "Close the viewer")
 	mustText(t, tt, "Write docs")
-	if app.Screen != desktop.BoardScreen {
+	if app.Screen != desktop.TasksScreen {
 		t.Fatalf("the close left %v", app.Screen)
 	}
 }
@@ -853,7 +859,7 @@ func TestAttemptScreen(t *testing.T) {
 func TestAReportCardCarriesTheTasksMarkReadAndBody(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Cookie fixed")
 	click(t, tt, "Open r1")
 	if app.Screen != desktop.TaskScreen || app.Ref != "t1" {
@@ -902,7 +908,7 @@ func TestARefusedAnswerKeepsTheItemOpenAndSaysWhy(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	before := f.count("status:" + fleetID)
 	f.action = &desktop.APIError{Status: 409, Code: "conflict", Message: "decision d1 is answered"}
@@ -1055,7 +1061,7 @@ func TestAFailedAckKeepsTheScreen(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Cookie fixed")
 	f.action = &desktop.APIError{Status: 409, Code: "conflict", Message: "report r1 is already acknowledged"}
 	click(t, tt, "Mark read")
@@ -1070,7 +1076,7 @@ func TestTheAnswerButtonIsDisabledWhileSending(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
 	posted := make(chan func(), 8)
@@ -1106,13 +1112,15 @@ func TestBackFromAttemptRestoresTheTask(t *testing.T) {
 	mustText(t, tt, "Events")
 	mustNotText(t, tt, "The board could not be read")
 	click(t, tt, "Close the viewer")
-	mustText(t, tt, "Write docs")
+	if app.Screen != desktop.BoardScreen {
+		t.Fatalf("the close left %v", app.Screen)
+	}
 }
 
 func TestBackFromTheDecisionTaskReturnsToTheDecision(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Open d1")
 	click(t, tt, "for Fix login")
@@ -1182,7 +1190,7 @@ func TestBackFromAnAttemptReportReturnsToTheAttempt(t *testing.T) {
 func TestBackToATaskAtAReportsCardKeepsTheCard(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTesterAt(app, 1100, 900)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Cookie fixed")
 	click(t, tt, "Open r1")
 	tt.Frame()
@@ -1289,10 +1297,10 @@ func TestAFailedFetchShowsTheErrorOffTheRenderPath(t *testing.T) {
 func TestEmptyStates(t *testing.T) {
 	app := newApp(t, emptyFixture())
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	mustText(t, tt, "All clear")
 	mustText(t, tt, "No messages")
-	mustText(t, tt, "No tasks")
+	mustText(t, tt, "No worker is running.")
 }
 
 func TestErrorState(t *testing.T) {
@@ -1341,16 +1349,16 @@ func TestScenes(t *testing.T) {
 			click(t, tt, "Fix login")
 		}},
 		{"07-empty", newApp(t, emptyFixture()), func(t *testing.T, tt *ui.Tester) {
-			click(t, tt, "Board")
+			click(t, tt, "Chat")
 		}},
 		{"08-error", newApp(t, errorFixture()), nil},
 		{"09-decision-answer", newApp(t, goldenFixture(t)), func(t *testing.T, tt *ui.Tester) {
-			click(t, tt, "Board")
+			click(t, tt, "Chat")
 			click(t, tt, "Keep the old cookie name?")
 			click(t, tt, "Yes, keep it")
 		}},
 		{"10-report-ack", newApp(t, goldenFixture(t)), func(t *testing.T, tt *ui.Tester) {
-			click(t, tt, "Board")
+			click(t, tt, "Chat")
 			click(t, tt, "Cookie fixed")
 		}},
 		{"11-composer", composer, func(t *testing.T, tt *ui.Tester) {
@@ -1537,13 +1545,13 @@ func TestASupersededReloadStartsNoDetailRequest(t *testing.T) {
 	tt := newTester(app)
 	before := f.count("tasks")
 	f.block, f.entered = make(chan struct{}), make(chan struct{}, 2)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	select {
 	case <-f.entered:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the window never read the board")
 	}
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	select {
 	case <-f.entered:
 	case <-time.After(5 * time.Second):
@@ -1602,7 +1610,7 @@ func TestTaskShowsDecisionHistory(t *testing.T) {
 	td := f.task[fleetID]
 	f.extra = map[string]desktop.DecisionDetail{"d0": {Decision: td.Decisions[0], Task: td.Task, Body: td.Decisions[0].Question}}
 	app := newApp(t, f)
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	click(t, tt, "Fix login")
 	mustText(t, tt, "Rename the helper?", "Yes")
 	click(t, tt, "Answer d1")
@@ -1637,7 +1645,7 @@ func TestDecisionOptionsAreShownOnce(t *testing.T) {
 	f.decision[fleetID] = dd
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	mustText(t, tt, "We made this earlier.", "Then update the docs.")
 	for _, want := range []string{"Yes, keep it", "No, rename it"} {
@@ -1662,7 +1670,7 @@ func TestARefreshErrorSurvivesAStaleLoad(t *testing.T) {
 	app.Post = func(fn func()) { posted <- fn }
 	tt := newTester(app)
 	f.block, f.entered = make(chan struct{}), make(chan struct{}, 1)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	select {
 	case <-f.entered:
 	case <-time.After(5 * time.Second):
@@ -1728,7 +1736,7 @@ func TestACSRFRefusalShowsTheBoardMessage(t *testing.T) {
 		Message: "the X-Hand-CSRF header is missing or wrong; read the session's token first"}
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
 	click(t, tt, "Send answer")
@@ -1740,7 +1748,7 @@ func TestAStaleStatusLeavesTheAnswerSent(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
 	f.fail = &desktop.APIError{Status: 503, Code: "unavailable", Message: "the board is restarting"}
@@ -1763,7 +1771,7 @@ func TestAnOtherOptionAsksForItsNote(t *testing.T) {
 	f.decision[fleetID] = d
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Other")
 	mustText(t, tt, "Write your answer: that option asks for one.")
@@ -1777,7 +1785,7 @@ func TestAnAckLeavesTheOtherFleetsNeedsAlone(t *testing.T) {
 	before := len(f.status[secondID].Needs.Items)
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Cookie fixed")
 	click(t, tt, "Mark read")
 	if got := len(f.status[secondID].Needs.Items); got != before {
@@ -1858,7 +1866,7 @@ func TestAnAnswerMovesToTheNextNeed(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
 	click(t, tt, "Send answer")
@@ -1883,7 +1891,7 @@ func TestTheLastReadReturnsToAnEmptyNeeds(t *testing.T) {
 	}
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Mark read")
 	mustText(t, tt, "All clear")
 }
@@ -1896,7 +1904,7 @@ func TestAnAnswerBeforeABlockedSupervisorRowReturnsToNeeds(t *testing.T) {
 	f.status[fleetID] = st
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
 	click(t, tt, "Send answer")
@@ -1909,7 +1917,7 @@ func TestAFailedAnswerOrReadDoesNotMove(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Yes, keep it")
 	f.action = errors.New("boom")
@@ -1933,7 +1941,7 @@ func TestAStatusStillListingTheAnsweredItemIsSkipped(t *testing.T) {
 	f.status[fleetID] = st
 	app := newApp(t, f)
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Yes, keep it")
 	click(t, tt, "Send answer")
 	mustText(t, tt, "View a2")
@@ -1969,17 +1977,21 @@ func TestTheRailCountsTheWaitingNeeds(t *testing.T) {
 }
 
 func TestTheConversationDotFollowsTheAgent(t *testing.T) {
-	if _, ok := newTester(newApp(t, goldenFixture(t))).Find("Working"); !ok {
+	dot := func(f *fixture) bool {
+		r, ok := newTester(newApp(t, f)).Find("Working")
+		return ok && samePx(r.W, 6)
+	}
+	if !dot(goldenFixture(t)) {
 		t.Error("no working dot while the agent works")
 	}
-	if _, ok := newTester(newApp(t, emptyFixture())).Find("Working"); ok {
+	if dot(emptyFixture()) {
 		t.Error("working dot while the agent is idle")
 	}
 }
 
 func TestTheMastheadContextFigureIsMutedMono(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
-	r, ok := tt.Find("610K / 1M")
+	r, ok := tt.Find("Context 61%, 610K / 1M")
 	if !ok {
 		t.Fatalf("no figure in %q", tt.Texts())
 	}
@@ -1995,7 +2007,7 @@ func TestTheMastheadContextFigureIsMutedMono(t *testing.T) {
 			}
 		}
 	}
-	if got := darkest >> 8; got < 0x50 {
+	if got := darkest >> 8; got < uint32(kit.ColorsFor(false).ChatMuted.R) {
 		t.Errorf("figure ink is %#x, darker than the muted tone", got)
 	}
 }
@@ -2022,11 +2034,6 @@ func TestTheRailBadgeIsTonedByTheWorstNeed(t *testing.T) {
 			t.Errorf("worst=%q: badge fill %v, want %v", worst, got, want)
 		}
 	}
-}
-
-func TestTheRailMarksCarryTheFleetsMonogram(t *testing.T) {
-	tt := newTester(newApp(t, goldenFixture(t)))
-	mustText(t, tt, "GO", "SE")
 }
 
 func TestTheOverflowButtonIsTheGearAndSaysWhatItHolds(t *testing.T) {
@@ -2099,14 +2106,11 @@ func abs(n int) int {
 func TestTabReachesTheFleetNameAndShowsItsID(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
-	for i := 0; i < 20 && !tt.Focused("golden"); i++ {
+	for i := 0; i < 20 && !tt.HasText(kit.FleetTip(app.Fleet.ID)); i++ {
 		tt.Key(0, ui.KeyTab)
+		tt.Advance(time.Second)
+		tt.Frame()
 	}
-	if !tt.Focused("golden") {
-		t.Fatal("no Tab stop on the fleet name")
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
 	if !tt.HasText(kit.FleetTip(app.Fleet.ID)) {
 		t.Errorf("no fleet ID tip on focus, in %q", tt.Texts())
 	}
