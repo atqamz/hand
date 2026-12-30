@@ -591,26 +591,34 @@ func TestHandTypesNothingToAWorkerOnASpareThatIsOff(t *testing.T) {
 			t.Fatalf("%d sends", sends.Load())
 		}
 	})
-	for name, code := range map[string]string{"a second try of the keys": "content_revision_conflict", "keys that Luvus asks for again": "agent_not_ready"} {
+	keys := []string{"attempt", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(promptEarly), "a1", "1"}
+	for _, c := range []struct {
+		name, method, code string
+		args               []string
+	}{
+		{"a second try of the keys", "agent.keys", "content_revision_conflict", keys},
+		{"keys that Luvus asks for again", "agent.keys", "agent_not_ready", keys},
+		{"a message that Luvus asks for again", "agent.prompt", "agent_not_ready", []string{"attempt", "send", "--text", "commit and push", "a1"}},
+	} {
 		for _, anyway := range []bool{false, true} {
-			t.Run(name+", anyway "+strconv.FormatBool(anyway), func(t *testing.T) {
+			t.Run(c.name+", anyway "+strconv.FormatBool(anyway), func(t *testing.T) {
 				t.Parallel()
 				fx := onTheSpare(t)
 				fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 9, promptLate })
-				sends := spareOffAtFirstSend(fx, openStore(t, fx.h), "agent.keys", code)
-				args := []string{"attempt", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(promptEarly), "a1", "1"}
+				sends := spareOffAtFirstSend(fx, openStore(t, fx.h), c.method, c.code)
+				args := slices.Clone(c.args)
 				if anyway {
 					args = append(args, "--anyway")
 				}
 				out, errOut, exit := fx.h.run(args...)
 				if anyway {
 					if exit != 0 || sends.Load() != 2 {
-						t.Fatalf("exit %d, %d presses: %s%s", exit, sends.Load(), out, errOut)
+						t.Fatalf("exit %d, %d sends: %s%s", exit, sends.Load(), out, errOut)
 					}
 					return
 				}
 				if exit != 3 || out != "" || sends.Load() != 1 {
-					t.Fatalf("exit %d, %d presses: %s%s", exit, sends.Load(), out, errOut)
+					t.Fatalf("exit %d, %d sends: %s%s", exit, sends.Load(), out, errOut)
 				}
 				has(t, "refusal", errOut, why+", so nothing was sent")
 			})
