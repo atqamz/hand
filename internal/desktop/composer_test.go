@@ -1040,104 +1040,106 @@ func TestADisabledSendReadsAsQuietText(t *testing.T) {
 
 func TestALongMessageTakesTheWholeBoxWithTheButtonsBelow(t *testing.T) {
 	for _, width := range []int{900, 1100} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			f := goldenFixture(t)
-			app := newApp(t, f)
-			tt := sized(t, app, width, 760, false)
-			click(t, tt, "Message the supervisor")
-			below := func() bool {
-				t.Helper()
-				tt.Frame()
-				if tt.FramePending() {
-					t.Fatalf("%q: the composer never settles", app.Draft)
-				}
-				box, text := composerBox(t, tt), composerText(t, tt)
-				send, ok := tt.Find("Send")
-				if !ok {
-					t.Fatal("no Send button")
-				}
-				if send.Y+send.H > box.Y+box.H || box.Y+box.H > 760 {
-					t.Fatalf("Send ends at %.0f, the box at %.0f", send.Y+send.H, box.Y+box.H)
-				}
-				if send.Y >= text.Y+text.H {
-					if full := box.W - 2*kit.Space4 - 2; text.W != full {
-						t.Fatalf("%q: above the buttons the text is %.0f wide, want %.0f", app.Draft, text.W, full)
+		for _, dark := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%d-%s", width, theme(dark)), func(t *testing.T) {
+				f := goldenFixture(t)
+				app := newApp(t, f)
+				tt := sized(t, app, width, 760, dark)
+				click(t, tt, "Message the supervisor")
+				below := func() bool {
+					t.Helper()
+					tt.Frame()
+					if tt.FramePending() {
+						t.Fatalf("%q: the composer never settles", app.Draft)
 					}
-					return true
+					box, text := composerBox(t, tt), composerText(t, tt)
+					send, ok := tt.Find("Send")
+					if !ok {
+						t.Fatal("no Send button")
+					}
+					if send.Y+send.H > box.Y+box.H || box.Y+box.H > 760 {
+						t.Fatalf("Send ends at %.0f, the box at %.0f", send.Y+send.H, box.Y+box.H)
+					}
+					if send.Y >= text.Y+text.H {
+						if full := box.W - 2*kit.Space4 - 2; text.W != full {
+							t.Fatalf("%q: above the buttons the text is %.0f wide, want %.0f", app.Draft, text.W, full)
+						}
+						return true
+					}
+					if text.H != 44 || text.X+text.W > send.X {
+						t.Fatalf("%q: beside the buttons the text is %.0f high and ends at %.0f, Send starts at %.0f",
+							app.Draft, text.H, text.X+text.W, send.X)
+					}
+					return false
 				}
-				if text.H != 44 || text.X+text.W > send.X {
-					t.Fatalf("%q: beside the buttons the text is %.0f high and ends at %.0f, Send starts at %.0f",
-						app.Draft, text.H, text.X+text.W, send.X)
+				const words = "merge them "
+				for i := 0; !below(); i++ {
+					if i > 200 {
+						t.Fatal("the buttons never moved below")
+					}
+					tt.Type(string(words[i%len(words)]))
 				}
-				return false
-			}
-			const words = "merge them "
-			for i := 0; !below(); i++ {
-				if i > 200 {
-					t.Fatal("the buttons never moved below")
-				}
-				tt.Type(string(words[i%len(words)]))
-			}
-			border := app.Draft
-			tt.Type("x")
-			if !below() {
-				t.Fatalf("%q went back beside the buttons", app.Draft)
-			}
-			tt.Key(0, ui.KeyBackspace)
-			if !below() || app.Draft != border {
-				t.Fatalf("%q went back beside the buttons", app.Draft)
-			}
-			tt.Key(0, ui.KeyBackspace)
-			if below() {
-				t.Fatalf("%q fits and kept the buttons below", app.Draft)
-			}
-			tt.Type(border[len(border)-1:])
-			if !below() {
-				t.Fatalf("%q does not fit and stayed beside the buttons", app.Draft)
-			}
-
-			replace := func(text string) {
-				tt.Key(ui.Cmd, ui.KeyA)
-				tt.Key(0, ui.KeyBackspace)
-				tt.Type(text)
-			}
-			replace("a\nb")
-			if !below() {
-				t.Fatal("two lines stayed beside the buttons")
-			}
-			replace("b")
-			if below() {
-				t.Fatal("a short message kept the buttons below")
-			}
-
-			for _, draft := range []string{"a\rb", "a\u2028b", "a\u2029b", strings.Repeat("a\t", 20)} {
-				app.Draft = draft
+				border := app.Draft
+				tt.Type("x")
 				if !below() {
-					t.Fatalf("%q stayed beside the buttons", draft)
+					t.Fatalf("%q went back beside the buttons", app.Draft)
 				}
-			}
-			replace("b")
+				tt.Key(0, ui.KeyBackspace)
+				if !below() || app.Draft != border {
+					t.Fatalf("%q went back beside the buttons", app.Draft)
+				}
+				tt.Key(0, ui.KeyBackspace)
+				if below() {
+					t.Fatalf("%q fits and kept the buttons below", app.Draft)
+				}
+				tt.Type(border[len(border)-1:])
+				if !below() {
+					t.Fatalf("%q does not fit and stayed beside the buttons", app.Draft)
+				}
 
-			composed := strings.Repeat("nihao ", 30)
-			tt.Compose(composed, 0)
-			tt.Frame()
-			tt.Compose(composed+"a", 0)
-			if !below() {
-				t.Fatal("a long composition stayed beside the buttons")
-			}
-			tt.Compose("", 0)
-			if below() {
-				t.Fatal("an ended composition kept the buttons below")
-			}
+				replace := func(text string) {
+					tt.Key(ui.Cmd, ui.KeyA)
+					tt.Key(0, ui.KeyBackspace)
+					tt.Type(text)
+				}
+				replace("a\nb")
+				if !below() {
+					t.Fatal("two lines stayed beside the buttons")
+				}
+				replace("b")
+				if below() {
+					t.Fatal("a short message kept the buttons below")
+				}
 
-			word := strings.Repeat("a", 200)
-			replace(word)
-			below()
-			click(t, tt, "Send")
-			if f.sentText != word {
-				t.Errorf("sent %q, want the typed word unchanged", f.sentText)
-			}
-		})
+				for _, draft := range []string{"a\rb", "a\u2028b", "a\u2029b", strings.Repeat("a\t", 20)} {
+					app.Draft = draft
+					if !below() {
+						t.Fatalf("%q stayed beside the buttons", draft)
+					}
+				}
+				replace("b")
+
+				composed := strings.Repeat("nihao ", 30)
+				tt.Compose(composed, 0)
+				tt.Frame()
+				tt.Compose(composed+"a", 0)
+				if !below() {
+					t.Fatal("a long composition stayed beside the buttons")
+				}
+				tt.Compose("", 0)
+				if below() {
+					t.Fatal("an ended composition kept the buttons below")
+				}
+
+				word := strings.Repeat("a", 200)
+				replace(word)
+				below()
+				click(t, tt, "Send")
+				if f.sentText != word {
+					t.Errorf("sent %q, want the typed word unchanged", f.sentText)
+				}
+			})
+		}
 	}
 }
 
