@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/atqamz/hand/internal/budget"
+	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/state"
 )
@@ -69,6 +70,13 @@ func (b *Board) apiShares(ctx context.Context) (shares []APIShare, fault string,
 	if err != nil {
 		return shares, accountFault(err), nil
 	}
+	if len(all) == 0 {
+		return shares, "", nil
+	}
+	listed, err := harness.LoadAccounts(getenv)
+	if err != nil {
+		return shares, accountFault(err), nil
+	}
 	for _, s := range all {
 		if s.Unlisted {
 			continue
@@ -84,13 +92,13 @@ func (b *Board) apiShares(ctx context.Context) (shares []APIShare, fault string,
 		}
 		shares = append(shares, item)
 	}
-	if err := b.nameSpare(ctx, shares); err != nil {
+	if err := b.nameSpare(ctx, shares, listed); err != nil {
 		return nil, "", err
 	}
 	return shares, "", nil
 }
 
-func (b *Board) nameSpare(ctx context.Context, shares []APIShare) error {
+func (b *Board) nameSpare(ctx context.Context, shares []APIShare, listed []harness.Account) error {
 	spare, err := b.st.AccountSpare(ctx, budget.Harness)
 	if err != nil || spare == "" {
 		return err
@@ -104,11 +112,16 @@ func (b *Board) nameSpare(ctx context.Context, shares []APIShare) error {
 	if i < 0 || slices.ContainsFunc(shares, func(s APIShare) bool { return s.Account == spare && s.Held }) {
 		return nil
 	}
-	if spare != state.DefaultAccount {
-		listed, err := harness.LoadAccounts(b.o.Harness.Getenv)
-		if err != nil || !slices.ContainsFunc(listed, func(a harness.Account) bool { return a.Harness == budget.Harness && a.Name == spare }) {
-			return nil
-		}
+	if spare != state.DefaultAccount && !slices.ContainsFunc(listed, func(a harness.Account) bool { return a.Harness == budget.Harness && a.Name == spare }) {
+		return nil
+	}
+	root, err := fleet.LookupRoot(b.o.Harness.Getenv)
+	if err != nil {
+		return err
+	}
+	week, known, err := budget.Read(root, spare, b.now())
+	if err != nil || known && week.Used >= 100 {
+		return err
 	}
 	for _, name := range []string{own, spare} {
 		if _, limited, err := b.st.ActiveLimit(ctx, budget.Harness, name); err != nil || limited {

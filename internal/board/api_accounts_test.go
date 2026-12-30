@@ -109,6 +109,17 @@ func TestAPIStatusListsTheShares(t *testing.T) {
 	if off, on, held, off2 := spareOf("", 1), spareOf("side", 1), spareOf("side", 61), spareOf("", 61); off+held+off2 != "" || on != "side" {
 		t.Fatalf("the spare of the held account: off %q, on %q, held %q, off again %q", off, on, held, off2)
 	}
+	r.write(t, "budget.json", `{"claude":{"studio":20}}`)
+	for used, want := range map[float64]string{99: "side", 100: ""} {
+		if _, err := r.fx.st.SetAccountSpare(ctx, "claude", "side"); err != nil {
+			t.Fatal(err)
+		}
+		r.used(t, "side", used)
+		if _, got := status(); len(got.Shares) != 1 || got.Shares[0].Spare != want {
+			t.Fatalf("a spare without a share at %v%% of its week: %+v, want spare %q", used, got.Shares, want)
+		}
+	}
+	r.write(t, "budget.json", `{"claude":{"studio":20,"side":20,"gone":20}}`)
 	task, err := r.fx.st.AddTask(ctx, "hand", "Fix login", "")
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +139,12 @@ func TestAPIStatusListsTheShares(t *testing.T) {
 	if _, got = status(); len(got.Shares[i].Stopped) != 0 {
 		t.Fatalf("a finished task still waits: %+v", got.Shares[i])
 	}
+	accounts := r.read(t, "accounts.json")
+	r.write(t, "accounts.json", `{"claude":`)
+	if _, got = status(); len(got.Shares) != 0 || !strings.HasPrefix(got.ShareFault, "accounts.json: ") {
+		t.Fatalf("a fault of the accounts = %+v %q", got.Shares, got.ShareFault)
+	}
+	r.write(t, "accounts.json", accounts)
 	r.write(t, "budget.json", `{"claude":{"studio":200}}`)
 	if _, got = status(); len(got.Shares) != 0 || !strings.HasPrefix(got.ShareFault, "budget.json: ") || !strings.Contains(got.ShareFault, "at most 100") {
 		t.Fatalf("a fault = %+v %q", got.Shares, got.ShareFault)
