@@ -364,7 +364,7 @@ func (a *App) message(c *ui.Context, k kit.Colors, column float32, r row) {
 	}
 	reply := &markdown.Theme{
 		FontSize: kit.Chat.Size, LineHeight: kit.Chat.Line / kit.Chat.Size,
-		Text: fg, Link: k.Accent, CodeBlockBackground: k.Chat,
+		Text: fg, Link: k.Accent, CodeBlockBackground: kit.BalloonCode(k),
 	}
 	most := min(column, float32(kit.BalloonMost))
 	var beside float32

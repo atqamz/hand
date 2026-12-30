@@ -11,6 +11,8 @@ const (
 	tailHigh      = 8
 )
 
+func BalloonCode(c Colors) ui.Color { return c.BG }
+
 func Balloon(el ui.Element, right bool, fill, line ui.Color) {
 	el.Draw(func(p *ui.Painter, b ui.Rect) {
 		path := balloonPath(ui.Rect{X: b.X + 0.5, Y: b.Y + 0.5, W: b.W - 1, H: b.H - 1}, right)

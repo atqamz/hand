@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func linear(c ui.Color, exp float64) float64 {
@@ -129,6 +130,18 @@ func TestColorsKeepWCAGContrast(t *testing.T) {
 		dark bool
 	}{{"light", false}, {"dark", true}} {
 		c := ColorsFor(theme.dark)
+		base := ui.LightTheme()
+		if theme.dark {
+			base = ui.DarkTheme()
+		}
+		for kind, token := range editor.DefaultTheme(base).Tokens {
+			if token.Color == (ui.Color{}) {
+				continue
+			}
+			if got := wcagRatio(token.Color, BalloonCode(c)); got < 4.5 {
+				t.Errorf("%s syntax colour %d on the code ground of a balloon: WCAG 2 contrast %.2f, want at least 4.5", theme.name, kind, got)
+			}
+		}
 		for _, p := range pairs {
 			got := wcagRatio(p.fg(c), p.bg(c))
 			t.Logf("%s %s: %.2f", theme.name, p.name, got)
