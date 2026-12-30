@@ -67,7 +67,7 @@ func dropSpareTasks(ctx context.Context, tx *sql.Tx, harness, spare string) erro
 	for _, l := range rows {
 		if l.Account == spare {
 			noted = l.Stopped
-		} else {
+		} else if !l.Woken {
 			others = append(others, l.Stopped...)
 		}
 	}

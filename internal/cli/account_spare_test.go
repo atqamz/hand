@@ -209,6 +209,12 @@ func TestTurningTheSpareOffDropsTheTasksThatWaitForIt(t *testing.T) {
 	if got, want := openings("side", ""), "your own share of claude (default) is open again: no worker waits; not started t2"; got != want {
 		t.Fatalf("opening of the own account = %q, want %q", got, want)
 	}
+	h.ok("account", "spare", "claude", "side")
+	refusedStart(t, h, "the spare by name after the own account opened", accountStart(fx, "t2", "--account", "side"), "claude (side) is at your own share")
+	h.ok("account", "spare", "claude", "--clear")
+	if got, want := openings("side", ""), "your own share of claude (side) is open again: no worker waits; not started t3, t2"; got != want {
+		t.Fatalf("opening after the only wake left was for the old spare = %q, want %q", got, want)
+	}
 }
 
 func TestAFaultNeverMovesAStartToTheSpare(t *testing.T) {
