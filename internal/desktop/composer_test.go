@@ -47,7 +47,7 @@ func TestScenesTheComposerAtRest(t *testing.T) {
 			mustText(t, tt, "Message the supervisor", "Send", "Ctrl Enter")
 			mustNotText(t, tt, "Clear")
 			box := composerBox(t, tt)
-			if box.W > 760 || box.H != 58 {
+			if box.W > 760+pxRound || !samePx(box.H, 58) {
 				t.Errorf("the empty box is %.0f by %.0f, want at most 760 by 58", box.W, box.H)
 			}
 			if bottom := box.Y + box.H; bottom > 760 || 760-bottom > 20 {
@@ -104,7 +104,7 @@ func TestScenesTheComposerHint(t *testing.T) {
 			app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
 			tt := sized(t, app, 900, 760, dark)
 			mustText(t, tt, hint, "Send")
-			if box := composerBox(t, tt); box.H != 98 {
+			if box := composerBox(t, tt); !samePx(box.H, 98) {
 				t.Errorf("the box with a wrapped hint is %.0f high, want 98", box.H)
 			}
 			shotSized(t, tt, "28-composer-hint-"+theme, 900, 760)
@@ -286,10 +286,10 @@ func TestTheComposerHintWrapsAndGrowsTheBox(t *testing.T) {
 	tt := sized(t, newApp(t, f), 900, 760, false)
 	one := composerBox(t, tt)
 	hint, ok := tt.Find(st.ComposerHint)
-	if !ok || hint.H != 18 {
+	if !ok || !samePx(hint.H, 18) {
 		t.Fatalf("the one-line hint is %v, want 18 high", hint)
 	}
-	if one.H != 80 {
+	if !samePx(one.H, 80) {
 		t.Fatalf("the one-line hint box is %.0f high, want 80", one.H)
 	}
 
@@ -300,13 +300,13 @@ func TestTheComposerHintWrapsAndGrowsTheBox(t *testing.T) {
 	tt = sized(t, newApp(t, f), 900, 760, false)
 	two := composerBox(t, tt)
 	hint, ok = tt.Find(st.ComposerHint)
-	if !ok || hint.H != 36 {
+	if !ok || !samePx(hint.H, 36) {
 		t.Fatalf("the two-line hint is %v, want 36 high", hint)
 	}
-	if two.H != 98 {
+	if !samePx(two.H, 98) {
 		t.Errorf("the two-line hint box is %.0f high, want 98", two.H)
 	}
-	if two.Y+two.H != one.Y+one.H {
+	if !samePx(two.Y+two.H, one.Y+one.H) {
 		t.Errorf("the box moved: %0.f then %0.f", one.Y+one.H, two.Y+two.H)
 	}
 }

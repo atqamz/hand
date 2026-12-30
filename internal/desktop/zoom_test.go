@@ -271,7 +271,7 @@ func TestScenesAZoomedWindowKeepsTheBoardsLayout(t *testing.T) {
 				if left < 16-0.01 || right < 16-0.01 {
 					t.Fatalf("the composer has %v and %v logical px beside it, want at least 16", left, right)
 				}
-				if message.W/drawn > 760 {
+				if message.W/drawn > 760+pxRound {
 					t.Fatalf("the composer is %v logical px wide, more than the Board's 760", message.W/drawn)
 				}
 				for _, s := range []string{"Waiting on you", "Tasks", "Supervisor", "Send", "More", "Composer", "Workers"} {

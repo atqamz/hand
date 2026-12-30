@@ -39,7 +39,7 @@ func TestNeedsTakeTheNarrowWindowAndTheRightColumnOfAWideOne(t *testing.T) {
 		if first.W < 600 {
 			t.Errorf("a ticket is %v px wide, want a row across the window", first.W)
 		}
-		if first.H < kit.ListRow || second.H < kit.ListRow || kit.ListRow < 40 {
+		if first.H < kit.ListRow-pxRound || second.H < kit.ListRow-pxRound || kit.ListRow < 40 {
 			t.Errorf("a ticket is %v and %v px high, want at least %v and never under 40", first.H, second.H, kit.ListRow)
 		}
 		wide := sized(t, newApp(t, goldenFixture(t)), 900, 760, dark)

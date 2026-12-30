@@ -852,7 +852,7 @@ func TestTheWaitingListShowsKeysOnlyWhereTheyWork(t *testing.T) {
 			chosen := func() (rows int) {
 				k := colorsFor(dark)
 				for _, label := range tt.Texts() {
-					if r, ok := tt.Find(label); ok && strings.Contains(label, ": ") && r.H >= kit.ListRow {
+					if r, ok := tt.Find(label); ok && strings.Contains(label, ": ") && r.H >= kit.ListRow-pxRound {
 						if sameInk(tt.Image().RGBAAt(int(r.X)+1, int(r.Y+r.H/2)), k.Accent) {
 							rows++
 						}

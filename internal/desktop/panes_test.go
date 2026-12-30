@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +25,10 @@ func sized(t *testing.T, app *desktop.App, width, height int, dark bool) *ui.Tes
 }
 
 const sideColumns = kit.SidebarWidth + kit.ListWidth
+
+const pxRound = 0.01
+
+func samePx(got, want float32) bool { return math.Abs(float64(got-want)) < pxRound }
 
 func chatLeft(t *testing.T, tt *ui.Tester) float32 {
 	t.Helper()

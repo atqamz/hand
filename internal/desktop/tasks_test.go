@@ -389,7 +389,7 @@ func TestTheWaitsLineIsCutWithAnEllipsis(t *testing.T) {
 	if line.X+line.W > next.X {
 		t.Errorf("the waits line ends at %.0f, past its column at %.0f", line.X+line.W, next.X)
 	}
-	if line.H > kit.Meta.Line {
+	if line.H > kit.Meta.Line+pxRound {
 		t.Errorf("the waits line is %.0f high, want one %.0f px line: it wrapped instead of being cut", line.H, kit.Meta.Line)
 	}
 }

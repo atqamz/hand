@@ -68,7 +68,7 @@ func TestTheAlertsPageRowsAreThirtyTwoHigh(t *testing.T) {
 		if !ok {
 			t.Fatalf("no row %q", label)
 		}
-		if r.H != 32 {
+		if !samePx(r.H, 32) {
 			t.Errorf("%s is %v high, want 32", label, r.H)
 		}
 	}

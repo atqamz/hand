@@ -172,7 +172,7 @@ func TestScenesTheComposerWithTwoChips(t *testing.T) {
 			mustNotText(t, tt, "Uploading")
 			a, b := chipBox(t, tt, attachImage), chipBox(t, tt, attachLog)
 			box := composerBox(t, tt)
-			if a.H != 46 || b.H != 46 {
+			if !samePx(a.H, 46) || !samePx(b.H, 46) {
 				t.Errorf("the chips are %.0f and %.0f high, want 46 as the Board draws them", a.H, b.H)
 			}
 			if a.Y < box.Y || b.Y+b.H > box.Y+box.H {

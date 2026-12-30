@@ -1979,7 +1979,7 @@ func TestTheRailCountsTheWaitingNeeds(t *testing.T) {
 func TestTheConversationDotFollowsTheAgent(t *testing.T) {
 	dot := func(f *fixture) bool {
 		r, ok := newTester(newApp(t, f)).Find("Working")
-		return ok && r.W == 6
+		return ok && samePx(r.W, 6)
 	}
 	if !dot(goldenFixture(t)) {
 		t.Error("no working dot while the agent works")
