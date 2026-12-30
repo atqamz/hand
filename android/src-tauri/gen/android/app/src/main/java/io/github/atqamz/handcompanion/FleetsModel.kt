@@ -148,6 +148,8 @@ fun hhmm(date: Date) = SimpleDateFormat("HH:mm", Locale.getDefault()).format(dat
 
 fun localTime(iso: String): String? = epoch(iso)?.let { hhmm(Date(it)) }
 
+fun localDay(iso: String): String? = epoch(iso)?.let { SimpleDateFormat("d MMM HH:mm", Locale.ENGLISH).format(Date(it)) }
+
 fun epoch(iso: String?): Long? =
   try {
     iso?.let {

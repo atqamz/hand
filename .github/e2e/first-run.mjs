@@ -136,6 +136,7 @@ async function board(box, srv, made) {
   equal([envelope.version, envelope.fleet.id], [1, id], 'the API envelope names v1 and the fleet');
   check(Boolean(envelope.cursor) && envelope.cursor === api.headers.get('x-hand-cursor'), 'the API response carries the same cursor header');
   equal(envelope.data.limits, [], 'status carries an empty list of usage limits');
+  equal(envelope.data.shares, [], 'status carries an empty list of shares');
   equal(envelope.data.screens_in_cursor, true, 'the status cursor covers worker screens');
   equal((await host.get(`/${id}/api/v1/status?since=${encodeURIComponent(envelope.cursor)}`)).status, 304, 'the same cursor is not modified');
   equal((await new Client(origin).get(`/${id}/api/v1/status`)).status, 401, '/api/v1 refuses a request without a session');

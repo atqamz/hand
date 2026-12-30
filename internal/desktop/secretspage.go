@@ -17,6 +17,12 @@ import (
 
 const secretsEvery = 5 * time.Second
 
+const (
+	skillsTab = iota
+	secretsTab
+	accountsTab
+)
+
 type secretsState struct {
 	data      SecretList
 	loaded    bool
@@ -130,15 +136,27 @@ func (a *App) openSecrets() {
 }
 
 func (a *App) ShowSecrets(on bool) {
-	a.secretsView = on
+	tab := skillsTab
+	if on {
+		tab = secretsTab
+	}
+	a.showSkillsTab(tab)
+}
+
+func (a *App) ShowAccounts() { a.showSkillsTab(accountsTab) }
+
+func (a *App) showSkillsTab(tab int) {
+	a.skillsTab = tab
 	if a.Screen != SkillsScreen {
 		a.Show(SkillsScreen)
 		return
 	}
 	a.clearSecrets()
 	switch {
-	case on:
+	case tab == secretsTab:
 		a.openSecrets()
+	case tab == accountsTab:
+		a.openAccounts()
 	case !a.sk.loaded:
 		a.openSkills()
 	}
@@ -212,7 +230,7 @@ func (a *App) secretPick(name, permission string) *string {
 }
 
 func (a *App) pollSecrets() {
-	if !a.secretsView || a.sec.busy || a.sec.acting != "" {
+	if a.skillsTab != secretsTab || a.sec.busy || a.sec.acting != "" {
 		return
 	}
 	a.sec.tick++
@@ -239,7 +257,7 @@ func (a *App) runSecrets(change SecretChange) {
 		return func() {
 			var unread *AppliedUnread
 			here := a.Fleet.ID == fleet && a.sec.gen == gen
-			if err != nil && !errors.As(err, &unread) && !(here && a.Screen == SkillsScreen && a.secretsView) {
+			if err != nil && !errors.As(err, &unread) && !(here && a.Screen == SkillsScreen && a.skillsTab == secretsTab) {
 				a.noticeTitle = "Secret " + shownText(change.Name) + " was not changed"
 				if change.Verb == secretAdd {
 					a.noticeTitle = "The secret was not added"

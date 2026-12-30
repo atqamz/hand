@@ -222,3 +222,42 @@ func TestOpenReadsTheSchemaOfADatabaseWhoseNewestCommitIsStillInTheLog(t *testin
 		t.Fatalf("user_version = %d, %v", v, err)
 	}
 }
+
+func TestAnOlderAttemptCountsAsTheSparesWhenItsAccountWasEverTheSpare(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hand.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := append([]string{schema}, migrations[:49-MinSchemaVersion]...)
+	stmts = append(stmts, `PRAGMA user_version = 49`,
+		`INSERT INTO project(name, repo, created_at) VALUES ('hand', '/r', 'x')`,
+		`INSERT INTO task(id, project, title, goal, status, created_at, updated_at) VALUES (1, 'hand', 'One', '', 'active', 'x', 'x')`,
+		`INSERT INTO event(at, kind, task_id, detail) VALUES ('x', 'fleet.spare_set', 0, 'claude - side'), ('x', 'fleet.spare_set', 0, 'claude side -'), ('x', 'fleet.account_set', 0, 'claude - work')`)
+	want := map[int64]bool{}
+	for i, a := range []struct {
+		harness, account string
+		spare            bool
+	}{{"claude", "side", true}, {"claude", "work", false}, {"claude", "default", false}, {"claude", "", false}, {"claude", "inside", false}, {"codex", "side", false}} {
+		want[int64(i+1)] = a.spare
+		stmts = append(stmts, fmt.Sprintf(`INSERT INTO attempt(id, task_id, harness, model, effort, account, argv, worktree, branch, status, created_at) VALUES (%d, 1, '%s', 'm', 'low', '%s', '[]', '/w', 'b', 'exited', 'x')`, i+1, a.harness, a.account))
+	}
+	for _, q := range stmts {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for id, spare := range want {
+		if a, err := s.Attempt(context.Background(), id); err != nil || a.Spare != spare {
+			t.Errorf("%s on %s %q: spare = %v, %v; want %v", AttemptRef(id), a.Harness, a.Account, a.Spare, err, spare)
+		}
+	}
+}

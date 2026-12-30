@@ -1054,7 +1054,11 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		if refused {
 			apiError = state.Refused + refusal
 		}
-		if !ok && apiError == "" && a.RunnerID == 0 && s.TerminalID == a.TerminalID && !harness.Interrupted(a.Harness, s.Text) && !harness.Waiting(a.Harness, s.Text) && w.shareHeld(a.Harness, a.Account) {
+		left, _, err := w.st.LeftSpare(ctx, a)
+		if err != nil {
+			return err
+		}
+		if !ok && left == "" && apiError == "" && a.RunnerID == 0 && s.TerminalID == a.TerminalID && !harness.Interrupted(a.Harness, s.Text) && !harness.Waiting(a.Harness, s.Text) && w.shareHeld(a.Harness, a.Account) {
 			waits, err := w.st.NoteHeldTurnEnd(ctx, a.ID)
 			if errors.Is(err, state.ErrConflict) {
 				return nil

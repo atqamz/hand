@@ -40,11 +40,19 @@ func writableAttempt(ctx context.Context, st *state.Store, id int64) (state.Atte
 	return a, err
 }
 
+func spareInput(ctx context.Context, st *state.Store, verb string, a state.Attempt) error {
+	why, own, err := st.LeftSpare(ctx, a)
+	if err != nil || why == "" {
+		return err
+	}
+	return fmt.Errorf("%w: %s: %s, so nothing was sent. Stop it with `hand attempt stop %s` and start its work fresh on %s (%s). Pass --anyway only to have it commit its work first, or when the operator said so", state.ErrConflict, verb, why, state.AttemptRef(a.ID), a.Harness, own)
+}
+
 func cmdAttemptSend(r *runner, args []string) error {
 	fs := flags("attempt send")
 	text := fs.String("text", "", "message for the worker")
 	file := fs.String("file", "", "file holding the message, or - for stdin")
-	anyway := fs.Bool("anyway", false, "send even while the worker's account is at your own share of the week")
+	anyway := fs.Bool("anyway", false, "send even while the worker's account is at your own share of the week, or is a spare account that is off")
 	pos, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -75,6 +83,12 @@ func cmdAttemptSend(r *runner, args []string) error {
 			return err
 		}
 		ref := state.AttemptRef(id)
+		if !*anyway {
+			c.BeforeSend = func() error { return spareInput(ctx, st, "attempt send", a) }
+			if err := c.BeforeSend(); err != nil {
+				return err
+			}
+		}
 		if !*anyway && !r.fromHost {
 			if share, held, _ := r.shareHold(a.Harness, a.Account); held {
 				if err := st.NoteHeldSend(ctx, id); err != nil {
@@ -188,6 +202,7 @@ func cmdAttemptKeys(r *runner, args []string) error {
 	revision := fs.Int64("revision", -1, "content revision printed by `hand attempt read`")
 	screen := fs.String("screen", "", "digest of the screen the keys answer; lets a press survive a countdown tick")
 	after := fs.Int64("after", -1, "seq of the last key press the screen showed; refuses when someone pressed since")
+	anyway := fs.Bool("anyway", false, "press even while the worker's account is a spare account that is off")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -209,6 +224,12 @@ func cmdAttemptKeys(r *runner, args []string) error {
 		a, err := writableAttempt(ctx, st, id)
 		if err != nil {
 			return err
+		}
+		if !*anyway {
+			c.BeforeSend = func() error { return spareInput(ctx, st, "attempt keys", a) }
+			if err := c.BeforeSend(); err != nil {
+				return err
+			}
 		}
 		if err := pressedSince(ctx, st, state.AttemptRef(id), *after); err != nil {
 			return err

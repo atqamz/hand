@@ -67,15 +67,16 @@ A model without that level takes its nearest, and a step up may also be a strong
 
 A wake is a message that starts with `[hand v1 wake]`, then one `KIND DETAIL` line per event. It and the operator's words from the board may come in `<pasted_content>`: both are genuine.
 
-- `attempt.reported`: `hand report show rN`. Before you act on a `done` report, check its claims as under "Finish a task". Then `hand report ack rN`. A long report is cut in the middle; use `--full` before you act on one whose middle could matter. A script it names whose text holds a host, an account or a secret goes back to the worker. A line with `sent to` is Hand's to deliver: acknowledge the report, send nothing.
+- `attempt.reported`: `hand report show rN`. Before you act on a `done` report, check its claims as under "Finish a task". Then `hand report ack rN`. A long report is cut in the middle; use `--full` when the middle could matter. A script it names whose text holds a host, an account or a secret goes back to the worker. A line with `sent to` is Hand's to deliver: acknowledge the report, send nothing.
 - `attempt.quiet` "without a new report": likely a false done or crash ("Hand reminds it": do nothing). `hand attempt read aN` once, then `hand attempt send --text "..." aN` or `hand attempt stop aN`. Never send "continue" on a refusal banner.
-- `attempt.quiet` "api error: …": the turn ended on a failed request, so nothing finished. Check the partial edit, then send "continue". Hand never resends.
-- Any detail that ends in "will not clear by itself: …": the provider refuses every request (credit, billing or key). Never send "continue". Stop the attempt and start a fresh one on another provider, or ask the operator when the fix is theirs.
+- `attempt.quiet` "api error: …": a failed request ended the turn. Check the partial edit, then send "continue". Hand never resends.
+- Any detail that ends in "will not clear by itself: …": the provider refuses every request (credit, billing or key). Never send "continue". Stop it, start fresh on another provider, or ask the operator when the fix is theirs.
 - `attempt.limited` otherwise: a usage limit. Wait for `limit.reset`; if urgent or the reset is unknown: `references/limits-and-screens.md`.
+- A worker on what "was the spare account": stop it, send nothing: `references/limits-and-screens.md`.
 - `limit.reset`: `(continues by itself)` needs nothing; `(message not sent)`: send it again; `not started tN`: start it. Others: `hand attempt send --text "continue" aN`.
 - `order.failed` (a `send`, `stop`, `clean`, report or answer failed), `attempt.unreadable` (Luvus cannot check that terminal): read `references/waiting.md` first.
-- `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Anything else is a question for the operator. For copilot and codex screens: `references/limits-and-screens.md`.
-- `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why before you start it again.
+- `attempt.blocked`: `hand attempt read aN`. Answer a trust or permission screen the task needs with `hand attempt keys --revision N aN KEY...`. Ask the operator anything else. For copilot and codex screens: `references/limits-and-screens.md`.
+- `attempt.exited`, `attempt.interrupted`, `attempt.failed`: read the latest report (`hand report list --task tN`), then start a fresh attempt or ask. After `ended twice without a finished turn`, find out why first.
 - `decision.answered`: `hand decision show dN`, then continue the task with the answer; with `sent to`, send nothing. Secret card: `references/secrets.md`.
 - `report.due`: the task that a worker's report named with `--next task:tN` finished. Read that report and act on it.
 - `attempt.capped`: its own memory or process limit: `references/limits-and-screens.md`.

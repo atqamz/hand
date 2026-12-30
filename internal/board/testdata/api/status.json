@@ -4,7 +4,7 @@
     "id": "f00000000e0aa",
     "name": "golden"
   },
-  "cursor": "ZjAwMDAwMDAwZTBhYQA0ZTM4ZjFlOGM5ODc5YWU5.Ur01yd7WBJlgKnhvNNc4zg",
+  "cursor": "ZjAwMDAwMDAwZTBhYQBmZDU4M2JlMGM3ODc5N2E5.5SMgyLo9HysgSrwGm9xeMA",
   "generated_at": "2026-11-01T05:00:00Z",
   "data": {
     "supervisor": {
@@ -104,6 +104,7 @@
     },
     "projects": 1,
     "limits": [],
+    "shares": [],
     "screens_in_cursor": true
   }
 }

@@ -112,7 +112,8 @@ data class Status(
   val needs: Needs,
   val tasks: TaskCounts,
   val projects: Int,
-  val limits: List<Limit> = emptyList()
+  val limits: List<Limit> = emptyList(),
+  val shares: List<Share> = emptyList()
 )
 
 @Serializable
@@ -123,6 +124,16 @@ data class Limit(
   val until: String? = null,
   val stopped: List<String> = emptyList(),
   val account: String = ""
+)
+
+@Serializable
+data class Share(
+  val harness: String,
+  val account: String,
+  val held: Boolean,
+  val opens: String? = null,
+  val stopped: List<String> = emptyList(),
+  val spare: String = ""
 )
 
 fun accountLabel(harness: String?, account: String?): String {

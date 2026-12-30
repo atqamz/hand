@@ -67,6 +67,7 @@ var apiRoutes = []apiRoute{
 	{http.MethodGet, "/projects", func(b *Board) http.HandlerFunc { return b.apiProjects }},
 	{http.MethodGet, "/skills", func(b *Board) http.HandlerFunc { return b.apiSkills }},
 	{http.MethodGet, "/gc", func(b *Board) http.HandlerFunc { return b.apiGC }},
+	{http.MethodGet, "/accounts", func(b *Board) http.HandlerFunc { return b.apiAccounts }},
 	{http.MethodGet, "/mcp", func(b *Board) http.HandlerFunc { return b.apiMCP }},
 	{http.MethodGet, "/secrets", func(b *Board) http.HandlerFunc { return b.apiSecrets }},
 	{http.MethodGet, "/secret/{name}/history", func(b *Board) http.HandlerFunc { return b.apiSecretHistory }},
@@ -82,6 +83,8 @@ var apiRoutes = []apiRoute{
 	{http.MethodPost, "/inbox", func(b *Board) http.HandlerFunc { return b.apiInboxUpload }},
 	{http.MethodPost, "/phone/app", func(b *Board) http.HandlerFunc { return b.apiPhoneApp }},
 	{http.MethodPost, "/phone/revoke", func(b *Board) http.HandlerFunc { return b.apiPhoneRevoke }},
+	{http.MethodPost, "/accounts/share", func(b *Board) http.HandlerFunc { return b.apiAccountShare }},
+	{http.MethodPost, "/accounts/spare", func(b *Board) http.HandlerFunc { return b.apiAccountSpare }},
 	{http.MethodPost, "/secrets", func(b *Board) http.HandlerFunc { return b.apiSecretAdd }},
 	{http.MethodPost, "/secret/{name}/value", func(b *Board) http.HandlerFunc { return b.apiSecretValue }},
 	{http.MethodPost, "/secret/{name}/allow", func(b *Board) http.HandlerFunc { return b.apiSecretAllow }},
@@ -281,6 +284,8 @@ type APIStatus struct {
 	Tasks        APITaskCounts  `json:"tasks"`
 	Projects     int            `json:"projects"`
 	Limits       []APILimit     `json:"limits"`
+	Shares       []APIShare     `json:"shares"`
+	ShareFault   string         `json:"share_fault,omitempty"`
 	Screens      bool           `json:"screens_in_cursor"`
 	workerSum    uint64
 }
@@ -2254,6 +2259,10 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 	if err != nil {
 		return APIStatus{}, err
 	}
+	shares, fault, err := b.apiShares(ctx)
+	if err != nil {
+		return APIStatus{}, err
+	}
 	out := APIStatus{
 		Screens:      !slices.ContainsFunc(needs.Waits, func(w waiting) bool { return w.Kind == "worker" && w.Digest == "" }),
 		workerSum:    needs.workerSum,
@@ -2271,8 +2280,10 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 			Done:      counts[state.StatusDone],
 			Abandoned: counts[state.StatusAbandoned],
 		},
-		Projects: len(projects),
-		Limits:   limits,
+		Projects:   len(projects),
+		Limits:     limits,
+		Shares:     shares,
+		ShareFault: fault,
 	}
 	return out, nil
 }

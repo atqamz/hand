@@ -187,5 +187,32 @@ func cmdAccountSpare(r *runner, args []string) error {
 	if name != "" {
 		d.Field("spare", name)
 	}
+	if err := formerSpareWorkers(r.ctx(), st, &d); err != nil {
+		r.warn("the workers that still run on a former spare cannot be read: " + err.Error())
+	}
+	r.fieldWarn(&d)
 	return r.print(&d)
+}
+
+func formerSpareWorkers(ctx context.Context, st *state.Store, d *toon.Doc) error {
+	live, err := st.LiveAttempts(ctx)
+	if err != nil {
+		return err
+	}
+	var rows [][]string
+	for _, a := range live {
+		why, _, err := st.LeftSpare(ctx, a)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			rows = append(rows, []string{state.AttemptRef(a.ID), state.TaskRef(a.TaskID), a.Harness + " (" + a.Account + ")"})
+		}
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	d.Rows("still_running", []string{"attempt", "task", "account"}, rows)
+	d.Help("Hand types nothing more to these workers, and their turns go on there. Stop each with `hand attempt stop aN`; `hand attempt send --anyway` first tells one to commit its work")
+	return nil
 }

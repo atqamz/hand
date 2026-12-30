@@ -46,7 +46,7 @@ hand account default --project NAME claude work   # one project's
 hand attempt start --account work …               # one start
 ```
 
-A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness, else on the project's choice, else on the fleet's, else on `default`. While the account of the last two is held at your share, a new start goes on the fleet's [spare account](#spare-account) instead, if you turned one on. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
+A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness (not on a [spare that is off](#turn-the-spare-off)), else on the project's choice, else on the fleet's, else on `default`. While the account of the last two is held at your share, a new start goes on the fleet's [spare account](#spare-account) instead, if you turned one on. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
 
 A start on a named account that cannot use it is refused, and never runs on another one: an unknown name, a missing folder, or a folder that is not signed in (`--anyway` starts that one). When the status cannot be read, it starts with a warning. `default` is the harness's own login, and Hand does not check its sign-in or folder.
 
@@ -82,6 +82,8 @@ Write `~/.secondhand/budget.json` (`$SECONDHAND_HOME/budget.json` when you set i
 
 The number is the percent of the week that each workday opens, above 0 and at most 100. Delete the entry to set no share. Without the file nothing changes.
 
+You can also set it in the Hand window on the host: open Skills, then Accounts, enter the percent beside the account and press Save, or press Turn off. The window writes the same file, for every fleet of this machine. A number that Hand refuses, or a file with a fault, changes nothing, and the window says why. A paired phone or a window paired to another host cannot change it.
+
 `default` is one name for the whole machine, so list in `accounts.json` each folder that a shell sets with `CLAUDE_CONFIG_DIR`: the numbers of two unlisted folders mix in `default`.
 
 A week runs from one weekly reset of the account to the next, cut at midnight in the host's time zone. Monday to Friday open the number, Saturday and Sunday open nothing, and a workday that the reset cuts is split by its hours. What is not used stays open until the reset; in the week of a clock change the total can end an hour short of 100%. All use of the account counts, yours included. With 20 and a reset on Wednesday at 14:00:
@@ -102,12 +104,13 @@ A worker or a supervisor on such an account starts with Hand's own status line, 
 While the use is at or over what is open, the account is held:
 
 - `hand attempt start` and `hand attempt send` on it are refused, and the message says until when: `claude (work) is at your own share: 61% of the week used, 60% open: held until Wed 00:00`. `--anyway` lets that one command through. A new worker can start on a [spare account](#spare-account) instead.
+- Hand Desktop shows a card above the work, with the time at which more opens and the workers that wait. The phone shows one line at the foot of Needs, such as `claude (work) is at your own share, opens at 30 Dec 00:00 · a12 a15`.
 - A message that Hand itself types to a worker (review findings, a fix, the answer to a decision) waits and goes out when the share opens. Hand types no [reminder](vocabulary.md#reminder).
 - A worker in a turn finishes it. When it ends the turn without a report, it waits, with no wake.
 - The supervisor goes on, and no `supervisor.stalled` wake asks it for a worker while the account that a new Claude worker would use is held and no spare can take it. The watcher asks a listed spare for its sign-in at most every 10 minutes, so after you sign it in the wake can come that much later.
 - When more opens, one `limit.reset` wake names each worker that waits, each whose message was refused, and each task whose worker was not started. One that nobody continued is named again after the next hold. When nothing was refused and no worker began to wait, no wake comes. When all of them were continued before the opening, with `--anyway` for example, the wake still comes and says `no worker waits`. A real usage limit beside the hold still ends at its own time; a refused start names the one that ends later.
 
-Hand compares the numbers each time, so a changed `budget.json` counts at once. After a reset on a Saturday or a Sunday the account is held until Monday, because those days open nothing. `hand attempt keys` and `hand attach` are your own hands on the terminal and are never held.
+Hand compares the numbers each time, so a changed `budget.json` counts at once. After a reset on a Saturday or a Sunday the account is held until Monday, because those days open nothing. `hand attempt keys` and `hand attach` are your own hands on the terminal and are never held at a share.
 
 - Without a number nothing is held. No number arrives before the first answer of a session, from a reader, or from a login without a weekly limit, such as an API key.
 - A session that ran when you added the entry sends nothing until it starts again. A [runner](vocabulary.md#runner) reads its own `budget.json` and keeps its numbers, which `hand account` shows there. It starts no watcher, so it gives no warning and no wake of its own, and it holds no work, also when `hand account` there says `held`.
@@ -123,7 +126,7 @@ hand account spare claude side      # turn it on for this fleet
 hand account spare claude --clear   # turn it off
 ```
 
-A spare is a second Claude account that a new worker or [reader](vocabulary.md#reader) starts on while the fleet's own account is held at your share. It is off until you set it, for each fleet by itself, and `hand account` shows it as `spare`. It is `default` or a name of `accounts.json`, never the fleet's own account: the one of `hand account default`, else `default`.
+A spare is a second Claude account that a new worker or [reader](vocabulary.md#reader) starts on while the fleet's own account is held at your share. It is off until you set it, for each fleet by itself, and `hand account` shows it as `spare`. The Accounts view of the Hand window on the host sets it too, and asks you to confirm before it turns one on. It is `default` or a name of `accounts.json`, never the fleet's own account: the one of `hand account default`, else `default`.
 
 **What it sends where.** The brief, the code that the worker reads and all it writes go to the subscription of the spare. Do not set a personal account as the spare of a fleet that holds company text. The worker also reads the instructions, settings and hooks in the folder of the spare, not those of your own account (see [Fill a new Claude folder](#fill-a-new-claude-folder)).
 
@@ -132,7 +135,7 @@ The start says it, as `account: side (work is at its share)`; `hand attempt show
 The spare does not serve:
 
 - a start that names an account, also the held one, or that has `--anyway`: it goes on the account it would use without a spare;
-- a start with `--continue`, a message, a worker that waits, or the supervisor: each stays on its account;
+- a start with `--continue`, a message, a worker that waits, or the supervisor: each stays on its account, until you [turn the spare off](#turn-the-spare-off);
 - a project with its own `hand account default --project`: that choice is a name too;
 - a start with `--runner`, which no share holds;
 - while the own account is at a real usage limit of the provider, or its week is used up; the refusal names the end of it. Hand knows a usage limit only from a session of this fleet that met it.
@@ -143,7 +146,18 @@ The `limit.reset` wake also comes when the share of the spare opens first, and n
 
 A fault starts nothing: with a fault in `budget.json` or `accounts.json`, or a spare that is not listed, not signed in or has no folder, the start is refused and names what is wrong. When the status of its sign-in cannot be read, the worker starts on the spare with a warning. With `default` as the spare, Hand checks neither its sign-in nor its folder, as for any start on `default`: a worker on a signed-out one stops at the login.
 
-Turning the spare off does not stop or move a worker that runs on it, and `--continue` of that worker stays on it; pass `--account` to continue on another one.
+### Turn the spare off
+
+Off means off, and naming another spare turns the old one off. Hand then continues nothing on the old spare that ran there only because it was the spare:
+
+- `hand attempt start --continue aN` is refused with the reason. That conversation is lost. Start the work fresh on the fleet's own account: the same command with `--account` and the name that the refusal gives starts a new worker there, on the branch of `aN` with all that `aN` committed. As for every `--continue`, first stop `aN`, commit its changes and clean it. A start that is under way when you turn the spare off is refused as well, unless Hand had already recorded its attempt: that one still launches on the old spare, and `hand account spare` then lists it as `still_running`.
+- A worker that runs there is not stopped or moved, and its turn goes on there. Hand types nothing more to it by itself: no review findings, fix, answer to a decision or reminder. The supervisor gets a wake instead, and the wake for a silent turn or an open share gives the reason. `hand attempt send` and `hand attempt keys`, and with them the keys in the window and on the phone, are refused too. Stop the worker with `hand attempt stop aN`. The one exception is `--anyway`: it sends that one message or key on the old subscription, for example to have the worker commit its work before you stop it.
+- `hand account spare` names the workers that still run on a former spare as `still_running`.
+- `hand attempt clean` still refuses a worktree with work that is not committed, so the refusal loses none.
+
+Work that a start put on that account with `--account`, or that a project's or the fleet's choice put there, is not affected: `--continue` of it stays there. So does work on an account that is now the one of the project or the fleet, and the work of a spare that you turn on again.
+
+Hand records which attempts ran on the spare since schema 50. An older attempt counts as one that did when its account was ever the spare of this fleet, also when you had named the account for it. To continue such work there on purpose, pass `--account` with that name.
 
 ## Fill a new Claude folder
 
