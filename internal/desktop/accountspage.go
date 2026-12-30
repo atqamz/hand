@@ -164,10 +164,15 @@ func (a *App) runAccounts(key string, change AccountChange) {
 			applied := err == nil || errors.As(err, &unread)
 			here := a.Fleet.ID == fleet && a.acc.gen == gen
 			if !applied && !(here && a.Screen == SkillsScreen && a.skillsTab == accountsTab) {
-				a.noticeTitle = "The share of " + shareLabel(change.Harness, change.Account) + " was not changed"
+				what, done := "The share of "+shareLabel(change.Harness, change.Account), " may not have been changed"
 				if change.Spare {
-					a.noticeTitle = "The spare account was not changed"
+					what = "The spare account"
 				}
+				var refused *APIError
+				if errors.As(err, &refused) {
+					done = " was not changed"
+				}
+				a.noticeTitle = what + done
 				if a.Fleet.ID != fleet {
 					a.noticeTitle += " in " + shownText(fleetName)
 				}

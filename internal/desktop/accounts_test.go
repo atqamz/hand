@@ -288,6 +288,44 @@ func TestTheAccountsPageStates(t *testing.T) {
 	})
 }
 
+func TestASaveWithoutAnAnswerIsNotCalledUnchanged(t *testing.T) {
+	lost := errors.New("made up: the connection closed")
+	for _, c := range []struct {
+		name  string
+		open  []string
+		err   error
+		title string
+	}{
+		{"share, refused", []string{studioSave}, madeUpRefusal, "The share of claude (studio) was not changed"},
+		{"share, no answer", []string{studioSave}, lost, "The share of claude (studio) may not have been changed"},
+		{"spare, refused", []string{"Spare account of this fleet: claude (side)"}, madeUpRefusal, "The spare account was not changed"},
+		{"spare, no answer", []string{"Spare account of this fleet: claude (side)"}, lost, "The spare account may not have been changed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			themes(t, func(t *testing.T, dark bool, _ string) {
+				f := accountsFixture(t)
+				f.acc.data.Spare, f.acc.runErr = "side", c.err
+				app, tt := accountsPage(t, f, dark)
+				posted := postLater(app)
+				step(t, tt, c.open...)
+				if c.open[0] != studioSave {
+					press(tt, ui.KeyHome)
+					press(tt, ui.KeyEnter)
+				}
+				answered := waitPost(t, posted)
+				app.Post = nil
+				app.Show(desktop.TasksScreen)
+				tt.Frame()
+				answered()
+				tt.Frame()
+				if !slices.Contains(tt.Texts(), c.title) {
+					t.Errorf("no notice %q in %q", c.title, tt.Texts())
+				}
+			})
+		})
+	}
+}
+
 func TestAPollKeepsWhatIsTypedOnTheAccountsPage(t *testing.T) {
 	themes(t, func(t *testing.T, dark bool, _ string) {
 		f := accountsFixture(t)
