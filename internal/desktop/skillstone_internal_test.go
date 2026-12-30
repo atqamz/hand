@@ -4,13 +4,13 @@ import "testing"
 
 func TestASkillsResultRowTakesTheToneAndIconOfItsState(t *testing.T) {
 	for _, tc := range []struct{ state, tone, icon string }{
-		{"added", "pass", "passing"},
-		{"removed", "pass", "passing"},
-		{"updated", "pass", "passing"},
-		{"review", "wait", "waiting"},
-		{"pending", "wait", "waiting"},
-		{"refused", "fail", "failure"},
-		{"conflict", "fail", "failure"},
+		{"added", "pass", "done"},
+		{"removed", "pass", "done"},
+		{"updated", "pass", "done"},
+		{"review", "wait", "wait"},
+		{"pending", "wait", "wait"},
+		{"refused", "fail", "failed"},
+		{"conflict", "fail", "failed"},
 		{"unknown", "neutral", "idle"},
 	} {
 		tone := skillResultTone(tc.state)

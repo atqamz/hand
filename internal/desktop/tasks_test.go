@@ -105,10 +105,27 @@ func TestTaskRowsAreThirtyTwoHigh(t *testing.T) {
 }
 
 func TestTheTaskIconFollowsItsState(t *testing.T) {
-	tt := sized(t, newApp(t, taskFixture(t)), windowWidth, windowHeight, false)
-	for _, want := range []string{"state waiting", "state failing", "state running", "state inbox", "state done"} {
-		if _, ok := tt.Find(want); !ok {
-			t.Errorf("no icon for %q in %q", want, tt.Texts())
+	for _, tc := range []struct{ need, waiting string }{
+		{"", "state waiting"},
+		{"report", "state report"},
+		{"decision", "state decision"},
+	} {
+		for _, dark := range []bool{false, true} {
+			f := taskFixture(t)
+			if tc.need != "" {
+				st := f.status[fleetID]
+				st.Needs.Items = []desktop.Need{{Kind: tc.need, Task: "t1", Ref: "x1"}}
+				f.status[fleetID] = st
+			}
+			tt := sized(t, newApp(t, f), windowWidth, windowHeight, dark)
+			if tc.need != "" {
+				tt.Click("Show tasks")
+			}
+			for _, want := range []string{tc.waiting, "state failing", "state running", "state inbox", "state done"} {
+				if _, ok := tt.Find(want); !ok {
+					t.Errorf("dark=%v need %q: no icon for %q in %q", dark, tc.need, want, tt.Texts())
+				}
+			}
 		}
 	}
 }

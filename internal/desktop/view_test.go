@@ -2017,7 +2017,7 @@ func railBadgeFill(t *testing.T, worst string) [3]uint8 {
 
 func TestTheRailBadgeIsTonedByTheWorstNeed(t *testing.T) {
 	k := kit.ColorsFor(false)
-	for worst, want := range map[string]ui.Color{"failure": k.FailBG, "decision": k.WaitBG, "": k.NeutralBG} {
+	for worst, want := range map[string]ui.Color{"failure": k.FailBG, "decision": k.DecisionBG, "": k.NeutralBG} {
 		if got := railBadgeFill(t, worst); got != [3]uint8{want.R, want.G, want.B} {
 			t.Errorf("worst=%q: badge fill %v, want %v", worst, got, want)
 		}

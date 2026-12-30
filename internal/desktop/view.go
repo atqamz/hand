@@ -19,6 +19,8 @@ type palette struct {
 	line, lineStrong, panel, card, hover        ui.Color
 	fail, wait, pass, neutral, accent           ui.Color
 	failBG, waitBG, passBG, neutralBG, accentBG ui.Color
+	decision, decisionBG                        ui.Color
+	dark                                        bool
 	screen, screenFG                            ui.Color
 }
 
@@ -30,6 +32,8 @@ func paletteFor(dark bool) palette {
 		fail: k.Fail, wait: k.Wait, pass: k.Pass, neutral: k.Neutral, accent: k.Accent,
 		failBG: k.FailBG, waitBG: k.WaitBG, passBG: k.PassBG, neutralBG: k.NeutralBG, accentBG: k.AccentBG,
 		screen: k.Screen, screenFG: k.ScreenFG,
+		decision: k.SignDecision, decisionBG: k.DecisionBG,
+		dark: dark,
 	}
 }
 
@@ -41,7 +45,7 @@ func boardTheme(dark bool) *ui.Theme {
 	k := kit.ColorsFor(dark)
 	p := paletteFor(dark)
 	t.Background = k.BG
-	t.Surface = p.panel
+	t.Surface = k.BG
 	t.SurfaceHover = p.hover
 	t.SurfacePressed = p.card
 	t.Border = p.lineStrong
@@ -55,7 +59,7 @@ func boardTheme(dark bool) *ui.Theme {
 	t.Warning = p.wait
 	t.Success = p.pass
 	t.Selection = p.accentBG
-	t.Focus = p.accent
+	t.Focus = k.Focus
 	t.Scrollbar = p.lineStrong
 	t.Radius = kit.RadiusMD
 	t.Spacing = kit.Space4
@@ -307,11 +311,11 @@ func (a *App) sections(p palette) []section {
 	}
 	cur := func(s Screen) bool { return !a.formShown() && a.underScreen() == s }
 	out := []section{
-		{BoardScreen, kit.NavItem{Key: "page:board", Keys: keyPageBoard.label(a.Apple), Label: "Board", Icon: "board",
+		{BoardScreen, kit.NavItem{Key: "page:board", Keys: keyPageBoard.label(a.Apple), Label: "Board", Icon: "list",
 			Current: cur(BoardScreen), Count: a.waitingNeeds(), CountBG: bg, CountFG: fg}},
 		{TasksScreen, kit.NavItem{Key: "page:tasks", Keys: keyPageTasks.label(a.Apple), Label: "Tasks", Icon: "tasks", Current: cur(TasksScreen)}},
-		{SkillsScreen, kit.NavItem{Key: "page:skills", Keys: keyPageSkills.label(a.Apple), Label: "Skills", Icon: "fleets", Current: cur(SkillsScreen)}},
-		{AlertsScreen, kit.NavItem{Key: "page:alerts", Keys: keyPageAlerts.label(a.Apple), Label: "Alerts", Icon: "waiting", Current: cur(AlertsScreen)}},
+		{SkillsScreen, kit.NavItem{Key: "page:skills", Keys: keyPageSkills.label(a.Apple), Label: "Skills", Icon: "skills", Current: cur(SkillsScreen)}},
+		{AlertsScreen, kit.NavItem{Key: "page:alerts", Keys: keyPageAlerts.label(a.Apple), Label: "Alerts", Icon: "bell", Current: cur(AlertsScreen)}},
 		{HistoryScreen, kit.NavItem{Key: "page:chat", Keys: keyPageChat.label(a.Apple), Label: "Conversation", Icon: "chat",
 			Current: cur(HistoryScreen), Dot: a.busy()}},
 	}
@@ -886,7 +890,7 @@ func statusPill(c *ui.Context, p palette, word string) {
 	}
 	bg, fg := toneColors(word, p)
 	ui.Row(c).Gap(5).Padding(1, 8).Radius(999).Background(bg).Children(func() {
-		ui.Icon(c, stateIcon(word)).TextColor(fg)
+		stateSign(c, kit.ColorsFor(p.dark), word)
 		ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(fg)
 	})
 }
@@ -897,15 +901,18 @@ func toneOf(state string) string {
 		return "fail"
 	case "wait", "warn", "waiting", "limited", "nosup", "stalled", "decision", "pending":
 		return "wait"
-	case "pass", "ready", "running", "passing", "done":
+	case "pass", "ready", "passing", "done":
 		return "pass"
-	case "accent", "working":
+	case "accent", "working", "running":
 		return "accent"
 	}
 	return "neutral"
 }
 
 func toneColors(tone string, p palette) (bg, fg ui.Color) {
+	if tone == "decision" || tone == "waiting" {
+		return p.decisionBG, p.decision
+	}
 	switch toneOf(tone) {
 	case "fail":
 		return p.failBG, p.fail
@@ -919,30 +926,73 @@ func toneColors(tone string, p palette) (bg, fg ui.Color) {
 	return p.neutralBG, p.neutral
 }
 
-func stateIcon(state string) *ui.SVG { return kit.Icon(stateIconName(state)) }
-
 func stateIconName(state string) string {
 	switch state {
-	case "running", "working":
-		return "running"
-	}
-	if state == "abandoned" {
+	case "running", "working", "accent":
+		return kit.SignWorking
+	case "blocked", "worker":
+		return kit.SignBlocked
+	case "decision":
+		return kit.SignDecision
+	case "report":
+		return kit.SignReport
+	case "nosup", "no supervisor":
+		return kit.SignNosup
+	case "abandoned":
 		return "close"
 	}
 	switch toneOf(state) {
 	case "fail":
-		return "failure"
-	case "wait":
-		return "waiting"
+		return kit.SignFailed
 	case "pass":
-		return "passing"
+		return kit.SignDone
+	case "wait":
+		return kit.SignWait
 	}
-	return "idle"
+	return kit.SignIdle
+}
+
+func signColor(state string, k kit.Colors) ui.Color {
+	name := stateIconName(state)
+	if name == "close" {
+		return k.Neutral
+	}
+	return kit.SignColor(k, name)
+}
+
+func stateSign(c *ui.Context, k kit.Colors, state string) ui.Element {
+	name := stateIconName(state)
+	icon := kit.Icon("close")
+	if name != "close" {
+		icon = kit.Sign(name, 16)
+	}
+	return ui.Icon(c, icon).TextColor(signColor(state, k))
 }
 
 func stateColor(state string, p palette) ui.Color {
 	_, fg := toneColors(state, p)
 	return fg
+}
+
+func needState(n Need) string {
+	switch n.Kind {
+	case "blocked", "worker":
+		return "blocked"
+	case "failure", "unreachable", "resume":
+		return "failed"
+	case "decision", "nosup":
+		return n.Kind
+	case "report", "kept", "artifacts":
+		return "report"
+	}
+	return n.Tone
+}
+
+func needTone(n Need) string {
+	if n.Kind == "decision" {
+		return n.Kind
+	}
+	return n.Tone
 }
 
 func stateWord(state string) string {

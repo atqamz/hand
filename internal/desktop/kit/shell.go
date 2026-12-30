@@ -132,6 +132,9 @@ func Nav(c *ui.Context, k Colors, n NavItem) bool {
 		height = RowLG
 	}
 	el.Height(height).Radius(RadiusMD).Border(1, edge).Background(bg).AlignItems(ui.Center).Label(n.Name())
+	if n.Keys != "" {
+		el.Description(KeysName(n.Keys))
+	}
 	if n.Open {
 		el.Gap(Space12).Padding(0, 11)
 	} else {
@@ -151,18 +154,18 @@ func Nav(c *ui.Context, k Colors, n NavItem) bool {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, n.Label).FontSize(Body.Size).Bold().TextColor(fg).SingleLine().Ellipsis("…")
 				ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, Icon(n.LinkIcon)).Size(12, 12).TextColor(n.LinkFG)
+					ui.Icon(c, Sign(n.LinkIcon, 16)).Size(12, 12).TextColor(n.LinkFG)
 					ui.Text(c, n.Link).FontSize(Meta.Size).TextColor(k.Muted).SingleLine().Ellipsis("…")
 				})
 			})
 		case n.Open:
 			ui.Text(c, n.Label).FontSize(Body.Size).Bold().TextColor(fg).SingleLine().Ellipsis("…").Grow(1)
 			if n.Keys != "" {
-				ui.Text(c, n.Keys).Font(Mono).FontSize(Meta.Size).TextColor(k.Muted).SingleLine().Shrink(0)
+				Keys(c, k, n.Keys)
 			}
 		case n.Link != "":
 			ui.Box(c).Absolute().Bottom(4).Right(4).Padding(1).Radius(RadiusPill).Background(k.Panel).Children(func() {
-				ui.Icon(c, Icon(n.LinkIcon)).Size(12, 12).TextColor(n.LinkFG)
+				ui.Icon(c, Sign(n.LinkIcon, 16)).Size(12, 12).TextColor(n.LinkFG)
 			})
 		}
 		switch {
@@ -303,13 +306,6 @@ func countPill(c *ui.Context, text string, bg, fg ui.Color) {
 	ui.Row(c).Height(Badge).MinWidth(Badge).Padding(0, 5).Radius(RadiusPill).Background(bg).
 		Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, text).FontSize(Meta.Size).Bold().TextColor(fg).FontFeatures("tnum")
-	})
-}
-
-func Keycap(c *ui.Context, k Colors, text string) {
-	ui.Row(c).Height(Badge).Padding(0, Space6).Radius(RadiusSM).BorderWidth(1, 1, 2, 1).
-		BorderColor(k.Line).AlignItems(ui.Center).Label(text).Children(func() {
-		ui.Text(c, text).Font(Mono).FontSize(Meta.Size).TextColor(k.Muted).SingleLine()
 	})
 }
 

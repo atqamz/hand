@@ -32,7 +32,7 @@ func TestTheEmbeddedFontsAreRegistered(t *testing.T) {
 
 func TestEachEmbeddedFontShipsItsLicence(t *testing.T) {
 	for file, holder := range map[string]string{
-		"fonts/OFL-NotoSans.txt":      "The Noto Project Authors",
+		"fonts/OFL-SourceSans3.txt":   "Adobe",
 		"fonts/OFL-JetBrainsMono.txt": "The JetBrains Mono Project Authors",
 	} {
 		b, err := fontFiles.ReadFile(file)
@@ -48,11 +48,28 @@ func TestEachEmbeddedFontShipsItsLicence(t *testing.T) {
 func TestTheFontsKeepTheirFaces(t *testing.T) {
 	var regular, bold float32
 	ui.NewTester(func(c *ui.Context) {
-		regular, _ = c.MeasureText(1e6, ui.Span{Text: "Hand", Font: Sans, Size: Body.Size})
-		bold, _ = c.MeasureText(1e6, ui.Span{Text: "Hand", Font: Sans, Size: Body.Size, Weight: 700})
+		regular, _ = c.MeasureText(1e6, ui.Span{Text: "Hand waits for you", Font: Sans, Size: Body.Size})
+		bold, _ = c.MeasureText(1e6, ui.Span{Text: "Hand waits for you", Font: Sans, Size: Body.Size, Weight: 700})
 	}, 200, 200)
 	if bold <= regular {
 		t.Errorf("bold Hand is %.1f wide and regular %.1f: the bold face is not drawn", bold, regular)
+	}
+}
+
+func TestATextWithMissingLettersStillDraws(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		draw := func(s string) []byte {
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Text(c, s).Font(Sans).FontSize(Display.Size)
+			}, 200, 60)
+			tt.SetDark(dark)
+			return tt.Image().Pix
+		}
+		missing := draw("\U0010FFFD\U0010FFFD")
+		hausa := draw("ƙƴ")
+		if bytes.Equal(hausa, draw("")) || bytes.Equal(hausa, missing) {
+			t.Errorf("dark=%v: Hausa letters that %s lacks draw as nothing or as the missing-letter mark: no system font filled in", dark, Sans)
+		}
 	}
 }
 
@@ -79,8 +96,8 @@ func utf16BE(s string) []byte {
 }
 
 func TestEachFontFileIsItsFamilyAndWeight(t *testing.T) {
-	if Sans != "Noto Sans" || Mono != "JetBrains Mono" {
-		t.Errorf("the families are %q and %q, want Noto Sans and JetBrains Mono", Sans, Mono)
+	if Sans != "Source Sans 3" || Mono != "JetBrains Mono" {
+		t.Errorf("the families are %q and %q, want Source Sans 3 and JetBrains Mono", Sans, Mono)
 	}
 	want := map[string][]uint16{}
 	for _, f := range fontList {

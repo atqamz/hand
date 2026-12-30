@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop"
+	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 const sheetTitle = "Keyboard shortcuts"
@@ -112,7 +113,9 @@ func TestTheSheetListsEveryRowOfTheTable(t *testing.T) {
 					t.Errorf("%q has no key to show", row.Does)
 				}
 				for _, parts := range caps {
-					mustText(t, tt, parts...)
+					for _, part := range parts {
+						mustText(t, tt, kit.KeyName(part))
+					}
 				}
 			}
 			for g := range groups {
@@ -273,7 +276,7 @@ func TestTheComposerHintComesFromTheTable(t *testing.T) {
 		click(t, tt, "Message the supervisor")
 		tt.Type("hi")
 		tt.Frame()
-		if want := desktop.SendHint(apple); !tt.HasText(want) {
+		if want := kit.KeysName(desktop.SendHint(apple)); !tt.HasText(want) {
 			t.Errorf("apple=%v: no %q in %q", apple, want, tt.Texts())
 		}
 	}

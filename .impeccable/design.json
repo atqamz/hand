@@ -1772,7 +1772,7 @@
     },
     "constraints": {
       "csp": "no app page: the window draws its screens with MyGo; the HTML is the file viewer's own (a file's HTML or its video page, `internal/desktop/webhost`) and the Board's landing page (`internal/board/landing.html`, served by `internal/board/gate.go`), and the viewer blocks requests outside the Board's origin (`internal/desktop/webhost`)",
-      "fonts": "Noto Sans and JetBrains Mono, embedded from internal/desktop/kit/fonts; no web font is loaded",
+      "fonts": "Source Sans 3 and JetBrains Mono, embedded from internal/desktop/kit/fonts; no web font is loaded",
       "regions": [
         "status",
         "console",
@@ -2046,7 +2046,7 @@
       "**Don't** put a lift shadow on a resting surface; the open menus (`internal/desktop/kit/shell.go:426`), the toast (`internal/desktop/view.go:142`), the keyboard shortcuts sheet (`internal/desktop/keys.go:244`) and the Go to palette (`internal/desktop/palette.go:150`) lift.",
       "**Don't** colour copy or fill a surface with the fleet tint.",
       "**Don't** bring back the newsroom words (WIRE, FLASH, BULLETIN, URGENT, ROUTINE, SERVICE, dispatch, news budget, tray) or the canary, carbon, ink band, `h-*` and `pencil` tokens.",
-      "**Don't** add a web font; Noto Sans and JetBrains Mono are embedded from `internal/desktop/kit/fonts` and registered through `ui.RegisterFont`.",
+      "**Don't** add a web font; Source Sans 3 and JetBrains Mono are embedded from `internal/desktop/kit/fonts` and registered through `ui.RegisterFont`.",
       "**Don't** draw an icon as a text glyph or pull in an icon library; add it to the `sources` map in `internal/desktop/kit/icons.go`, in the 16px, 1.5-stroke family.",
       "**Don't** show both panes below 900px or resize anything there, and don't switch tabs for the operator.",
       "**Don't** add a text sidebar or a third column beside the two panes. Navigation is the 56px icon rail, its names showing on hover, on focus or on request, and the work pane stays the widest thing on the page. Don't make a green-on-black terminal look beyond the screen excerpt.",

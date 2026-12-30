@@ -57,7 +57,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 					a.PickFiles()
 				}
 				if key := a.sendKeyHint(pane); key != "" {
-					kit.Keycap(c, k, key)
+					kit.Keys(c, k, key)
 				}
 				a.sendButton(c, k)
 			})
@@ -112,7 +112,7 @@ func (a *App) composerHintText(c *ui.Context, k kit.Colors, p palette, hint stri
 	if a.blockedHint() {
 		link := ui.ButtonBase(c.Key("composer:blocked")).Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Label(hint)
 		link.Children(func() {
-			ui.Text(c, hint).FontSize(kit.Meta.Size).LineHeight(1.5).TextColor(k.Accent).
+			ui.Text(c, hint).FontSize(kit.Meta.Size).FixedLineHeight(kit.Meta.Line).TextColor(k.Accent).
 				MinWidth(0).Grow(1).Wrap()
 		})
 		if link.Clicked() {
@@ -120,7 +120,7 @@ func (a *App) composerHintText(c *ui.Context, k kit.Colors, p palette, hint stri
 		}
 		return
 	}
-	ui.Text(c, hint).FontSize(kit.Meta.Size).LineHeight(1.5).TextColor(p.neutral).
+	ui.Text(c, hint).FontSize(kit.Meta.Size).FixedLineHeight(kit.Meta.Line).TextColor(p.neutral).
 		MinWidth(0).Grow(1).Wrap()
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/format"
+	"maps"
 	"regexp"
 	"sort"
 	"strconv"
@@ -48,6 +49,7 @@ type source struct {
 		Colors  palette            `json:"colors"`
 		Shapes  map[string]float64 `json:"shapes"`
 		Lengths map[string]float64 `json:"lengths"`
+		Type    map[string]role    `json:"type"`
 	} `json:"desktop"`
 }
 
@@ -95,9 +97,6 @@ func (s *source) check() error {
 		for k, v := range p.shared {
 			if !hex.MatchString(v) {
 				return fmt.Errorf("%s colour %s %q is not #rrggbb", mode, k, v)
-			}
-			if _, dup := p.desktop[k]; dup {
-				return fmt.Errorf("%s colour %s is both shared and desktop", mode, k)
 			}
 		}
 		for k, v := range p.desktop {
@@ -169,9 +168,11 @@ func (s *source) check() error {
 	if v := bytes.TrimSpace(s.Vectors); !bytes.HasPrefix(v, []byte("{")) {
 		return fmt.Errorf("vectors is missing or not an object")
 	}
-	for k, r := range s.Type {
-		if r.Size != float64(int(r.Size)) || r.Line != float64(int(r.Line)) {
-			return fmt.Errorf("type %s is not whole numbers", k)
+	for _, m := range []map[string]role{s.Type, s.Desktop.Type} {
+		for k, r := range m {
+			if r.Size != float64(int(r.Size)) || r.Line != float64(int(r.Line)) {
+				return fmt.Errorf("type %s is not whole numbers", k)
+			}
 		}
 	}
 	return nil
@@ -237,8 +238,10 @@ func (s *source) goFile() []byte {
 	var fields []string
 	for _, m := range []map[string]string{s.Colors.Light, s.Desktop.Colors.Light} {
 		for k := range m {
-			names[goColorName(k)] = k
-			fields = append(fields, goColorName(k))
+			if _, seen := names[goColorName(k)]; !seen {
+				names[goColorName(k)] = k
+				fields = append(fields, goColorName(k))
+			}
 		}
 	}
 	sort.Strings(fields)
@@ -257,9 +260,9 @@ func (s *source) goFile() []byte {
 		b.WriteString("\treturn Colors{\n")
 		for _, f := range fields {
 			k := names[f]
-			v, ok := shared[k]
+			v, ok := desktop[k]
 			if !ok {
-				v = desktop[k]
+				v = shared[k]
 			}
 			b.WriteString("\t" + f + ": " + goColor(v) + ",\n")
 		}
@@ -284,8 +287,10 @@ func (s *source) goFile() []byte {
 		b.WriteString("\t" + k + " = " + num(consts[k]) + "\n")
 	}
 	b.WriteString(")\n\nvar (\n")
-	for _, k := range keys(s.Type) {
-		b.WriteString("\t" + upper(k) + " = Role{" + num(s.Type[k].Size) + ", " + num(s.Type[k].Line) + "}\n")
+	roles := maps.Clone(s.Type)
+	maps.Copy(roles, s.Desktop.Type)
+	for _, k := range keys(roles) {
+		b.WriteString("\t" + upper(k) + " = Role{" + num(roles[k].Size) + ", " + num(roles[k].Line) + "}\n")
 	}
 	b.WriteString(")\n\n")
 	w := s.Words

@@ -375,10 +375,10 @@ func (a *App) newsRow(c *ui.Context, k kit.Colors, p palette, items []Need, n Ne
 		a.hold.said = key
 		c.Announce(needWord(n.Kind) + " " + n.Ref + " is waiting: " + needLabel(n))
 	}
-	bg, ink := toneColors(n.Tone, p)
+	bg, _ := toneColors(needTone(n), p)
 	ui.Row(c).Height(kit.Control-kit.Space8).Shrink(0).Gap(kit.Space8).Padding(0, 0, 0, kit.Space8).
 		AlignItems(ui.Center).Radius(kit.RadiusMD).Background(bg).Label("New ticket " + n.Ref).Children(func() {
-		ui.Icon(c, stateIcon(n.Tone)).TextColor(ink).Shrink(0)
+		stateSign(c, k, needState(n)).Shrink(0)
 		ui.Text(c, n.Ref+" is waiting").FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
 		if a.triageButton(c, k, "news:"+key, "Open "+n.Ref, "", false, nil) && a.stood() {
 			a.toggleNeed(key, needKey(items[0]), false)

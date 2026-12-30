@@ -27,6 +27,29 @@ func TestRenderIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestDesktopValuesStayOutOfAndroid(t *testing.T) {
+	src := tokensJSON(t)
+	shared, kotlin, err := Render([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := strings.Index(src, `"desktop": {`)
+	changed := strings.Replace(src[cut:], `"bg": "#ffffff"`, `"bg": "#fefefe"`, 1)
+	changed = strings.Replace(changed, `"body": {"size": 15`, `"body": {"size": 17`, 1)
+	window, android, err := Render([]byte(src[:cut] + changed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(android) != string(kotlin) {
+		t.Error("a Desktop colour or type value changed the Android theme")
+	}
+	for _, want := range []string{`ui.Hex("#fefefe")`, "Role{17, 20}"} {
+		if strings.Contains(string(shared), want) || !strings.Contains(string(window), want) {
+			t.Errorf("the window does not take Desktop's own value %s", want)
+		}
+	}
+}
+
 func TestRenderRefusesBadSource(t *testing.T) {
 	src := tokensJSON(t)
 	for name, c := range map[string]struct{ from, to, want string }{
@@ -35,7 +58,7 @@ func TestRenderRefusesBadSource(t *testing.T) {
 		"fraction":        {`"radiusLG": 10`, `"radiusLG": 10.5`, ""},
 		"tints":           {`"#407acc", `, ``, ""},
 		"mode":            {`"accentBg": "#e5edfc",`, ``, ""},
-		"alpha":           {`"rgba(20, 23, 26, 0.12)"`, `"rgba(20, 23, 26)"`, ""},
+		"alpha":           {`"rgba(26, 35, 51, 0.12)"`, `"rgba(26, 35, 51)"`, ""},
 		"alphabet":        {`"monoAlphabet": "ABC`, `"monoAlphabet": "abc`, "monoAlphabet"},
 		"alphabet repeat": {`"monoAlphabet": "ABC`, `"monoAlphabet": "AAC`, "repeats"},
 		"unknown":         {`"monoUnknown": "?"`, `"monoUnknown": "??"`, "monoUnknown"},

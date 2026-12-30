@@ -106,9 +106,7 @@ func TestColorsKeepWCAGContrast(t *testing.T) {
 		pairs = append(pairs, pair{p.fg.name + "/" + p.bg.name, p.fg.get, p.bg.get, 4.5})
 	}
 	line := tone{"LineStrong", func(c Colors) ui.Color { return c.LineStrong }}
-	for _, bg := range append(grounds[:4:4], shell) {
-		pairs = append(pairs, pair{"LineStrong/" + bg.name, line.get, bg.get, 3})
-	}
+	pairs = append(pairs, pair{"LineStrong/BG", line.get, grounds[0].get, 3})
 	for _, theme := range []struct {
 		name string
 		dark bool
@@ -155,12 +153,12 @@ func TestThePassPaletteKeepsItsRoles(t *testing.T) {
 		name := map[bool]string{false: "light", true: "dark"}[dark]
 		light := func(c ui.Color) float64 { return float64(c.R) + float64(c.G) + float64(c.B) }
 		if dark {
-			if !(light(k.Shell) > light(k.BG) && light(k.BG) > light(k.Panel)) {
-				t.Errorf("%s: want Shell > BG > Panel in lightness, got %+v %+v %+v", name, k.Shell, k.BG, k.Panel)
+			if !(light(k.Shell) > light(k.Panel) && light(k.Panel) > light(k.BG)) {
+				t.Errorf("%s: want Shell > Panel > BG in lightness, got %+v %+v %+v", name, k.Shell, k.BG, k.Panel)
 			}
 		} else {
 			if k.BG != ui.Hex("#ffffff") || !(light(k.BG) > light(k.Panel) && light(k.Panel) > light(k.Shell)) {
-				t.Errorf("%s: want white BG, then Panel, then the steel Shell, got %+v %+v %+v", name, k.BG, k.Panel, k.Shell)
+				t.Errorf("%s: want white BG, then Panel, then Shell, got %+v %+v %+v", name, k.BG, k.Panel, k.Shell)
 			}
 		}
 		for _, c := range []struct {

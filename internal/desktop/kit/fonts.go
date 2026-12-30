@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	Sans = "Noto Sans"
+	Sans = "Source Sans 3"
 	Mono = "JetBrains Mono"
 )
 
@@ -17,7 +17,7 @@ var fontFiles embed.FS
 var fontsRegistered = registerFonts()
 
 var fontList = [...]struct{ file, family string }{
-	{"NotoSans-Regular.ttf", Sans}, {"NotoSans-SemiBold.ttf", Sans},
+	{"SourceSans3-Regular.ttf", Sans}, {"SourceSans3-Semibold.ttf", Sans},
 	{"JetBrainsMono-Regular.ttf", Mono}, {"JetBrainsMono-SemiBold.ttf", Mono},
 }
 

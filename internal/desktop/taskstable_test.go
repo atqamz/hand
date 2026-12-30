@@ -185,8 +185,8 @@ func TestTheFinishedHeadIsNotCut(t *testing.T) {
 		if !ok {
 			t.Fatalf("%d projects: no Finished column head", projects)
 		}
-		if head.W < 56 {
-			t.Errorf("%d projects: the Finished head is %.0f wide, want its whole word (56 or more)", projects, head.W)
+		if head.W < 54 {
+			t.Errorf("%d projects: the Finished head is %.0f wide, want its whole word (54 or more)", projects, head.W)
 		}
 	}
 }

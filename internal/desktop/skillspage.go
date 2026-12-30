@@ -512,7 +512,7 @@ func (a *App) skillsResultRow(c *ui.Context, k kit.Colors, p palette, r SkillRes
 	tone := skillResultTone(r.State)
 	_, fg := toneColors(tone, p)
 	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Label("result " + r.Name + " " + r.State).Children(func() {
-		ui.Icon(c, stateIcon(tone)).TextColor(fg)
+		stateSign(c, k, tone)
 		ui.Text(c, r.Name).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().Shrink(0)
 		ui.Text(c, r.State).FontSize(kit.Meta.Size).TextColor(fg).Shrink(0)
 		switch {
@@ -584,7 +584,7 @@ func (a *App) skillRow(c *ui.Context, k kit.Colors, p palette, sc SkillScope, s 
 	ui.Column(c).Gap(kit.Space4).Padding(kit.Space8, kit.Space4).BorderWidth(0, 0, 1, 0).BorderColor(p.line).
 		Role(ui.RoleListItem).Label("skill " + s.Name + " " + word).Children(func() {
 		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, stateIcon(tone)).TextColor(fg).Label("state " + word)
+			stateSign(c, k, tone).Label("state " + word)
 			ui.Text(c, s.Name).Font(kit.Mono).FontSize(kit.Body.Size).Bold().Shrink(0)
 			ui.Text(c, word).FontSize(kit.Meta.Size).TextColor(fg).Shrink(0)
 			if s.Managed {

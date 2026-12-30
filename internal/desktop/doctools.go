@@ -108,7 +108,7 @@ func (a *App) findInDoc() {
 
 func (a *App) docOverflow(c *ui.Context, k kit.Colors, d Doc) {
 	more := ui.ButtonBase(c.Key("doc:tool:more")).Size(kit.Control, kit.Control).Radius(kit.RadiusMD).
-		Border(1, k.LineStrong).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Border(1, k.LineStrong).Background(k.BG).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 		Label("More document actions").Tooltip("More document actions. " + docStepTip())
 	more.Children(func() { ui.Icon(c, kit.Icon("more")).TextColor(k.Muted) })
 	more.PopoverMenuButton(func(m *ui.Menu) {

@@ -236,29 +236,29 @@ type linkMark struct{ word, icon, tone string }
 func linkFor(st sidecar.ClientStatus, refusal string) linkMark {
 	switch refusal {
 	case CodeRevoked:
-		return linkMark{"Revoked", "failure", "fail"}
+		return linkMark{"Revoked", "failed", "fail"}
 	case CodeNotRecognised:
-		return linkMark{"Not recognised", "failure", "fail"}
+		return linkMark{"Not recognised", "failed", "fail"}
 	case CodeKeyChanged:
-		return linkMark{"Key replaced", "failure", "fail"}
+		return linkMark{"Key replaced", "failed", "fail"}
 	}
 	switch {
 	case st.State == sidecar.Failed || st.State == sidecar.Stopped:
-		return linkMark{"Can't reach host", "failure", "fail"}
+		return linkMark{"Can't reach host", "failed", "fail"}
 	case st.State != sidecar.Ready:
-		return linkMark{"Connecting", "running", "accent"}
+		return linkMark{"Connecting", "working", "accent"}
 	}
 	switch st.Link {
 	case sidecar.Connected:
-		return linkMark{"Connected", "passing", "pass"}
+		return linkMark{"Connected", "done", "pass"}
 	case sidecar.Busy:
-		return linkMark{"Host busy", "waiting", "wait"}
+		return linkMark{"Host busy", "wait", "wait"}
 	case sidecar.Unreachable:
-		return linkMark{"Can't reach host", "failure", "fail"}
+		return linkMark{"Can't reach host", "failed", "fail"}
 	case sidecar.BoardDown:
-		return linkMark{"Board not running", "idle", "wait"}
+		return linkMark{"Board not running", "wait", "wait"}
 	}
-	return linkMark{"Connecting", "running", "accent"}
+	return linkMark{"Connecting", "working", "accent"}
 }
 
 func (a *App) linkOf(f Fleet) (linkMark, bool) {
@@ -304,7 +304,7 @@ func (a *App) linkPill(c *ui.Context, p palette) {
 	}
 	bg, fg := toneColors(m.tone, p)
 	ui.Row(c).Gap(5).Padding(1, 8).Radius(999).Background(bg).Label(m.word).Children(func() {
-		ui.Icon(c, kit.Icon(m.icon)).TextColor(fg)
+		ui.Icon(c, kit.Sign(m.icon, 16)).TextColor(fg)
 		ui.Text(c, m.word).FontSize(kit.Meta.Size).Bold().TextColor(fg)
 	}).Tooltip(a.pairedLine(a.Fleet.Host))
 }

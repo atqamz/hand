@@ -52,7 +52,7 @@ func ChoiceList(c *ui.Context, k Colors, choices []Choice, multi bool) (picked s
 					circle.Background(k.Accent).Border(1, k.Accent)
 					fg = k.BG
 				} else {
-					circle.Border(1, k.LineStrong)
+					circle.Background(k.BG).Border(1, k.LineStrong)
 				}
 				circle.Children(func() {
 					ui.Text(c, choice.Key).Font(Mono).FontSize(Meta.Size).Bold().TextColor(fg)

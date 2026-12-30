@@ -83,7 +83,7 @@ func TestTheOpenNeedHasTheTonedHeaderOfItsBand(t *testing.T) {
 			want  ui.Color
 		}{
 			{"Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump", k.FailBG},
-			{"Keep the old cookie name?", k.WaitBG},
+			{"Keep the old cookie name?", k.DecisionBG},
 			{"Cookie fixed", k.NeutralBG},
 		} {
 			tt := darkTester(newApp(t, goldenFixture(t)), dark)

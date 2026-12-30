@@ -10,7 +10,7 @@ import (
 	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
-func TestTheWindowsThemeFontIsNotoSans(t *testing.T) {
+func TestTheWindowsThemeFontIsTheSans(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		if got := boardTheme(dark).Font; got != kit.Sans {
 			t.Errorf("dark=%v: the theme font is %q, want %q", dark, got, kit.Sans)

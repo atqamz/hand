@@ -44,7 +44,7 @@ type tolerance struct {
 func tolerances() tolerance {
 	switch runtime.GOOS {
 	case "linux":
-		return tolerance{ink: linuxInk, linkW: 12, linkH: 16, textH: 12}
+		return tolerance{ink: linuxInk, linkW: 11, linkH: 16, textH: 12}
 	case "windows":
 		return otherTolerance(windowsInk)
 	}
@@ -52,7 +52,7 @@ func tolerances() tolerance {
 }
 
 func otherTolerance(ink float64) tolerance {
-	return tolerance{ink: ink, linkW: 11, linkH: 15, textH: 14, arc: 4, viewer: true}
+	return tolerance{ink: ink, linkW: 10.9, linkH: 15, textH: 14, arc: 4, viewer: true}
 }
 
 const (

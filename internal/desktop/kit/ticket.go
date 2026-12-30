@@ -9,7 +9,7 @@ import (
 const (
 	TicketWidth  = 212
 	TicketGap    = Space10
-	TicketHeight = 109
+	TicketHeight = 111
 	RowHeight    = Control + Space8
 	RowGap       = Space6
 	StripHeight  = 34
@@ -22,6 +22,7 @@ const (
 	TicketCalm TicketTone = iota
 	TicketWait
 	TicketFail
+	TicketAsk
 )
 
 type TicketSpec struct {
@@ -44,6 +45,8 @@ func toneInk(k Colors, t TicketTone) (fill, ink ui.Color) {
 		return k.Fail, k.Ticket
 	case TicketWait:
 		return k.WaitBG, k.Wait
+	case TicketAsk:
+		return k.DecisionBG, k.SignDecision
 	}
 	return k.NeutralBG, k.Neutral
 }
@@ -154,6 +157,8 @@ func (s StripChip) ink(k Colors) ui.Color {
 		return k.Fail
 	case TicketWait:
 		return k.Wait
+	case TicketAsk:
+		return k.SignDecision
 	}
 	return k.Neutral
 }

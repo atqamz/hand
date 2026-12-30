@@ -662,15 +662,15 @@ func (a *App) secretAddForm(c *ui.Context, k kit.Colors, p palette) {
 var secretPermissions = []kit.Option{{Value: "ask", Label: "ask"}, {Value: "always", Label: "always"}, {Value: "never", Label: "never"}}
 
 func (a *App) secretState(c *ui.Context, k kit.Colors, p palette, word string) {
-	icon, tone := "idle", p.neutral
+	icon, tone := kit.SignIdle, p.neutral
 	switch word {
 	case "set":
-		icon, tone = "passing", k.Pass
+		icon, tone = kit.SignDone, k.Pass
 	case "unreadable":
-		icon, tone = "failure", p.fail
+		icon, tone = kit.SignFailed, p.fail
 	}
 	ui.Row(c).Gap(kit.Space4).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, kit.Icon(icon)).Size(14, 14).TextColor(tone)
+		ui.Icon(c, kit.Sign(icon, 16)).TextColor(tone)
 		ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
 	})
 }
