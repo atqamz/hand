@@ -100,7 +100,7 @@ One screenshot per scene, 1100×760, under `docs/images/desktop/`, written by th
 | `21-blocked-<width>x<height>-<light or dark>.png` | a blocked supervisor's pane head, at 860×700 and 1100×760 in both themes: the state word and the link to Needs, no ask |
 | `21-blocked-other-open-1100x760-<light or dark>.png` | a blocked supervisor while another Needs item is open: the pane head's link to the collapsed blocked item |
 | `22-resumable-1100x760-<light or dark>.png` | the head of a supervisor that can be resumed: Resume, with New session in the menu |
-| `23-conversation-<light or dark>.png` | the conversation as a log: a time gutter, the supervisor's entries and the operator's entries on a wash, the hand lines, a folded wake group, a day divider and the working line |
+| `23-conversation-<light or dark>.png` | the conversation: the supervisor's balloons on the left and the operator's on the right with the time inside, the hand lines as captions, a folded wake group, a day divider and the working line |
 | `24-conversation-unfolded-<light or dark>.png` | the same with the wake group unfolded |
 | `25-conversation-scrolled-<light or dark>.png` | scrolled up, with the button that returns to the newest entry |
 | `26-tasks-1100x760-<light or dark>.png` | the task table in a narrow work pane: 32 px rows with a state icon, ref, title (at least 200 px), project badge and the deliverable each in its column, no Activity column, a sub-task indented under its parent, and the group heads |

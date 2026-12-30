@@ -3,15 +3,18 @@ package desktop
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/atqamz/hand/internal/desktop/kit"
 	"github.com/atqamz/hand/internal/inbox"
+	pictures "github.com/atqamz/hand/internal/markdown"
 )
 
 const awayBy = 48
@@ -215,86 +218,96 @@ func (a *App) timelineEntries(c *ui.Context, k kit.Colors, p palette, log ui.Ele
 			}
 		}
 	}
-	a.chatRows(c, k, p, logGutter(c, column), log, lead, older, timelineRows(a.Timeline.Entries))
+	a.chatRows(c, k, p, column, log, lead, older, timelineRows(a.Timeline.Entries))
 	a.working(c, p)
 }
 
-type gutter struct {
-	width float32
-	body  float32
-}
+const (
+	captionGap = 9
+	timeGap    = 13
+	sideInset  = 14
+)
 
-func logGutter(c *ui.Context, column float32) gutter {
-	w, _ := c.MeasureText(1e6, ui.Span{Text: "Jan 00 00:00", Font: kit.Mono, Size: kit.Meta.Size})
-	w = float32(math.Ceil(float64(w)))
-	body := min(column-w-kit.Space12, kit.MeasureOf(c))
-	return gutter{width: w, body: max(body, 0)}
-}
-
-func (a *App) logRow(c *ui.Context, p palette, g gutter, at string, dated bool, top float32, body func()) {
-	ui.Row(c).FillWidth().Gap(kit.Space12).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, clockOf(at, dated)).Font(kit.Mono).FontSize(kit.Meta.Size).FixedLineHeight(kit.Meta.Line).
-			TextColor(p.neutral).SingleLine().Width(g.width).Shrink(0).Margin(top, 0, 0)
-		body()
-	})
-}
-
-func (a *App) timelineRow(c *ui.Context, k kit.Colors, p palette, g gutter, r row) {
+func (a *App) timelineRow(c *ui.Context, k kit.Colors, p palette, column float32, r row) {
 	e := r.Entry
 	switch {
 	case r.Day != "":
 		a.dayDivider(c, p, r.Day)
 	case e.Role == "hand":
-		a.handLine(c, p, g, e.Text, e.At, r.Dated)
+		a.handLine(c, k, column, e.Text, e.At, r.Dated)
 	case e.Role == "wakes" && len(e.Wakes) > 0:
-		a.wakes(c, p, g, e, r.Dated)
+		a.wakes(c, k, column, e, r.Dated)
+	case e.Text == "" && len(e.Shots) == 0:
+		a.textless(c, k, column, r)
 	default:
-		a.logEntry(c, k, p, g, r, e.Role != "supervisor")
+		a.message(c, k, column, r)
 	}
 }
 
 func (a *App) dayDivider(c *ui.Context, p palette, day string) {
-	rule := func() { ui.Box(c).Grow(1).Height(1).Background(p.line) }
-	ui.Row(c).FillWidth().Gap(kit.Space12).Padding(kit.Space6, 0).AlignItems(ui.Center).Children(func() {
-		rule()
-		ui.Row(c).Height(kit.Badge).Padding(0, kit.Space8).Radius(kit.RadiusPill).Border(1, p.line).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, day).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral).SingleLine()
-		})
-		rule()
+	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+		ui.Text(c, day).FontSize(kit.Caption.Size).FixedLineHeight(kit.Caption.Line).TextColor(p.neutral).SingleLine()
 	})
 }
 
-func (a *App) ring(c *ui.Context, p palette) {
-	ui.Box(c).Size(8, 8).Margin(5, 0, 0).Radius(kit.RadiusPill).Border(1.5, p.lineStrong)
+func captionBox(c *ui.Context, k kit.Colors, column float32) ui.Element {
+	return ui.Row(c).AlignSelf(ui.Start).MinWidth(0).MaxWidth(column).Gap(captionGap).Padding(3, 10).Radius(kit.RadiusXS).
+		Background(k.Caption).TextColor(k.CaptionFG)
 }
 
-func (a *App) handLine(c *ui.Context, p palette, g gutter, text, at string, dated bool) {
-	a.logRow(c, p, g, at, dated, 0, func() {
-		ui.Row(c).Gap(kit.Space8).AlignItems(ui.Start).Grow(1).MinWidth(0).MaxWidth(g.body).Children(func() {
-			a.ring(c, p)
-			a.handText(c, p, text)
-		})
+func (a *App) captionText(c *ui.Context, text string) ui.Element {
+	return ui.Text(c, text).FontSize(kit.Caption.Size).FixedLineHeight(kit.Caption.Line).SingleLine()
+}
+
+func (a *App) rowTime(c *ui.Context, text string) ui.Element {
+	t := ui.Text(c, text).SingleLine().Shrink(0)
+	if a.rows.first {
+		a.rows.stamp = t.ID()
+	}
+	return t
+}
+
+func (a *App) captionTime(c *ui.Context, text string) {
+	a.rowTime(c, text).FontSize(kit.Caption.Size).FixedLineHeight(kit.Caption.Line)
+}
+
+func (a *App) handLine(c *ui.Context, k kit.Colors, column float32, text, at string, dated bool) {
+	captionBox(c, k, column).Children(func() {
+		a.captionTime(c, clockOf(at, dated))
+		a.handText(c, k, text)
 	})
 }
 
-func (a *App) handText(c *ui.Context, p palette, text string) {
-	a.plain(c, text).FontSize(kit.Meta.Size).FixedLineHeight(kit.Meta.Line).TextColor(p.neutral).MaxLines(1).MinWidth(0)
+func (a *App) handText(c *ui.Context, k kit.Colors, text string) {
+	a.plainCaption(c, k, text).FontSize(kit.Caption.Size).FixedLineHeight(kit.Caption.Line).MaxLines(1).MinWidth(0)
 }
 
-func (a *App) wakes(c *ui.Context, p palette, g gutter, e Entry, dated bool) {
+func (a *App) textless(c *ui.Context, k kit.Colors, column float32, r row) {
+	e := r.Entry
+	who := roleName(e)
+	captionBox(c, k, column).Label("Message from " + who).Children(func() {
+		a.captionTime(c, clockOf(e.At, r.Dated))
+		a.captionText(c, who)
+		if e.Role == "supervisor" && r.ModelChanged {
+			a.captionText(c, e.Model)
+		}
+	})
+}
+
+func (a *App) wakes(c *ui.Context, k kit.Colors, column float32, e Entry, dated bool) {
 	key := "wakes/" + e.Wakes[0].At
 	open := a.wakesOpen[key]
-	a.logRow(c, p, g, e.At, dated, 0, func() {
-		head := ui.ButtonBase(c.Key("wakes:" + key)).Height(kit.Meta.Line).Gap(kit.Space8).Justify(ui.Start).AlignItems(ui.Center).
+	captionBox(c, k, column).Children(func() {
+		a.captionTime(c, clockOf(e.At, dated))
+		head := ui.ButtonBase(c.Key("wakes:" + key)).Height(kit.Caption.Line).Gap(captionGap).Justify(ui.Start).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer).Label(fmt.Sprintf("%d wakes", len(e.Wakes)))
 		head.Children(func() {
-			fg := p.neutral
+			fg := k.CaptionFG
 			if head.Hovered() {
-				fg = c.Theme().Text
+				fg = k.FG
 			}
-			a.ring(c, p)
-			ui.Text(c, fmt.Sprintf("%d wakes", len(e.Wakes))).FontSize(kit.Meta.Size).TextColor(fg).SingleLine()
-			ui.Text(c, wakeSpan(e)).FontSize(kit.Meta.Size).TextColor(fg).SingleLine()
+			a.captionText(c, fmt.Sprintf("%d wakes", len(e.Wakes))).TextColor(fg)
+			a.captionText(c, wakeSpan(e)).TextColor(fg)
 		})
 		if head.Clicked() {
 			if a.wakesOpen == nil {
@@ -304,50 +317,74 @@ func (a *App) wakes(c *ui.Context, p palette, g gutter, e Entry, dated bool) {
 		}
 	})
 	if open {
-		ui.Column(c).Gap(kit.Space6).Margin(kit.Space6, 0, 0).Children(func() {
+		ui.Column(c).Gap(kit.Space6).Margin(kit.Space6, 0, 0, kit.Space14).Children(func() {
 			for _, w := range e.Wakes {
-				a.handLine(c, p, g, w.Text, w.At, dated)
+				a.handLine(c, k, column-kit.Space14, w.Text, w.At, dated)
 			}
 		})
 	}
 }
 
-func (a *App) logEntry(c *ui.Context, k kit.Colors, p palette, g gutter, r row, you bool) {
+func delivery(e Entry) string {
+	switch {
+	case e.Role == "supervisor":
+		return ""
+	case e.Queued || e.Delivery == "queued":
+		return "queued"
+	case e.Delivery != "":
+		return strings.TrimSpace(e.Delivery + " " + clockOf(e.Delivered, false))
+	}
+	return ""
+}
+
+func (a *App) message(c *ui.Context, k kit.Colors, column float32, r row) {
 	e := r.Entry
-	who, tone := roleName(e), p.neutral
+	you := e.Role != "supervisor"
+	who := roleName(e)
+	fill, fg, line, soft := k.Say, k.SayFG, k.SayLine, k.SayTime
 	if you {
-		tone = p.accent
+		fill, fg, line, soft = k.You, k.YouFG, k.YouLine, k.YouTime
+	}
+	stamp := clockOf(e.At, r.Dated)
+	if d := delivery(e); d != "" {
+		stamp += " · " + d
 	}
 	var (
 		parts  []inlinePart
 		placed []bool
 	)
-	a.logRow(c, p, g, e.At, r.Dated, kit.Space4, func() {
-		box := ui.Column(c).Gap(kit.Space2).MinWidth(0).MaxWidth(g.body).Label("Message from "+who).
-			Padding(kit.Space4, kit.Space8, kit.Space6).Radius(kit.RadiusSM)
-		if you {
-			box.Background(p.accentBG)
+	if you && e.Text != "" {
+		parts, placed = inlineParts(e.Text, e.Shots)
+	}
+	reply := &markdown.Theme{
+		FontSize: kit.Chat.Size, LineHeight: kit.Chat.Line / kit.Chat.Size,
+		Text: fg, Link: k.Accent, CodeBlockBackground: k.Chat,
+	}
+	most := min(column, float32(kit.BalloonMost))
+	var beside float32
+	if spans := a.lastLine(c, e, parts, placed, reply); spans != nil {
+		beside = besideTime(c, most-2*sideInset, spans, stamp)
+	}
+	if !you && r.ModelChanged {
+		captionBox(c, k, column).Margin(0, 0, kit.Space6).Children(func() {
+			a.captionText(c, who)
+			a.captionText(c, e.Model)
+		})
+	}
+	side := ui.Row(c).FillWidth().MinWidth(0)
+	if you {
+		side.Justify(ui.End)
+	}
+	side.Children(func() {
+		box := ui.Column(c).MinWidth(0).MaxWidth(most).Padding(kit.Space8, sideInset, 9).TextColor(fg).Label("Message from " + who)
+		if beside > 0 {
+			box.MinWidth(min(float32(math.Ceil(float64(beside)))+2*sideInset, most))
 		}
+		kit.Balloon(box, you, fill, line)
 		box.Children(func() {
-			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Baseline).Children(func() {
-				ui.Text(c, who).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
-				if !you && r.ModelChanged {
-					ui.Text(c, e.Model).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
-				}
-				ui.Spacer(c)
-				if you {
-					switch {
-					case e.Queued || e.Delivery == "queued":
-						ui.Text(c, "queued").FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
-					case e.Delivery != "":
-						ui.Text(c, strings.TrimSpace(e.Delivery+" "+clockOf(e.Delivered, false))).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
-					}
-				}
-			})
 			switch {
 			case e.Text == "":
 			case you:
-				parts, placed = inlineParts(e.Text, e.Shots)
 				for i, part := range parts {
 					if part.shot >= 0 {
 						ui.Row(c).Children(func() {
@@ -355,16 +392,79 @@ func (a *App) logEntry(c *ui.Context, k kit.Colors, p palette, g gutter, r row, 
 						})
 					} else {
 						a.written(c, part.text, func(t ui.Element) {
-							t.FontSize(kit.Message.Size).LineHeight(kit.Message.Line / kit.Message.Size)
+							t.FontSize(kit.Chat.Size).FixedLineHeight(kit.Chat.Line)
 						})
 					}
 				}
 			default:
-				a.markdownAt(c, e.Text, &markdown.Theme{CodeBlockBackground: k.BG})
+				a.markdownAt(c, e.Text, reply)
 			}
 			a.shotRow(c, k, e, placed)
+			foot := func() ui.Element {
+				return a.rowTime(c, stamp).FontSize(kit.Meta.Size).FixedLineHeight(kit.Meta.Line).TextColor(soft)
+			}
+			if beside > 0 {
+				foot().Absolute().Right(sideInset).Bottom(11)
+			} else {
+				foot().AlignSelf(ui.End)
+			}
 		})
 	})
+}
+
+func (a *App) lastLine(c *ui.Context, e Entry, parts []inlinePart, placed []bool, reply *markdown.Theme) []ui.Span {
+	if e.Text == "" || slices.Contains(placed, false) || e.Role == "supervisor" && len(e.Shots) > 0 {
+		return nil
+	}
+	if e.Role != "supervisor" {
+		if parts[len(parts)-1].shot >= 0 {
+			return nil
+		}
+		segments := pictures.Typed(parts[len(parts)-1].text)
+		if len(segments) == 0 || segments[len(segments)-1].Pictures != nil {
+			return nil
+		}
+		text := newlines.Replace(segments[len(segments)-1].Text)
+		return []ui.Span{{Text: shownText(text), Font: kit.Sans, Size: kit.Chat.Size}}
+	}
+	segments := pictures.Segments(shownText(e.Text))
+	if len(segments) == 0 || segments[len(segments)-1].Text == "" {
+		return nil
+	}
+	d := parser.Parse(a.linked(segments[len(segments)-1].Text))
+	last := 0
+	for i := 1; i < d.Block(0).Next; i = d.Block(i).Next {
+		if d.Block(i).Kind == parser.FootnoteDefinition {
+			return nil
+		}
+		last = i
+	}
+	if last == 0 || d.Block(last).Kind != parser.Paragraph {
+		return nil
+	}
+	a.md.Theme = reply
+	th := a.mdTheme(c)
+	a.md.Theme = nil
+	in := d.Inlines(last)
+	b := &mdBuild{th: &th, in: in}
+	b.inlines(0, len(in), mdStyle{}, -1)
+	var spans []ui.Span
+	for _, piece := range b.pieces {
+		spans = append(spans, piece.spans...)
+	}
+	return spans
+}
+
+func besideTime(c *ui.Context, width float32, spans []ui.Span, stamp string) float32 {
+	sw, _ := c.MeasureText(1e6, ui.Span{Text: stamp, Font: kit.Sans, Size: kit.Meta.Size})
+	_, alone := c.MeasureText(width, spans...)
+	w, with := c.MeasureText(width, append(slices.Clip(spans),
+		ui.Span{Text: " ", Font: kit.Sans, Size: kit.Chat.Size},
+		ui.Span{Text: "\uFFFC", ObjectWidth: float32(math.Ceil(float64(sw))) + timeGap, ObjectHeight: 1})...)
+	if with > alone {
+		return 0
+	}
+	return w
 }
 
 func (a *App) working(c *ui.Context, p palette) {

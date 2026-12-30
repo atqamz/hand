@@ -30,7 +30,11 @@ func (a *App) shotRow(c *ui.Context, k kit.Colors, e Entry, placed []bool) {
 	if len(e.Shots) == 0 || len(placed) == len(e.Shots) && !slices.Contains(placed, false) {
 		return
 	}
-	ui.Row(c).Wrap().Gap(kit.Space8).AlignItems(ui.Start).Margin(kit.Space8, 0, 0).Children(func() {
+	row := ui.Row(c).Wrap().Gap(kit.Space8).AlignItems(ui.Start)
+	if e.Text != "" {
+		row.Margin(kit.Space8, 0, 0)
+	}
+	row.Children(func() {
 		for i, s := range e.Shots {
 			if i < len(placed) && placed[i] {
 				continue

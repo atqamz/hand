@@ -5,7 +5,9 @@ import (
 	"image"
 	"math"
 	"reflect"
+	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -531,6 +533,18 @@ func landmark(s string) bool {
 	return named(s) || strings.HasPrefix(s, "Message from ") || strings.HasPrefix(s, "alert ")
 }
 
+var balloonTime = regexp.MustCompile(`^([A-Z][a-z]{2} \d{1,2} )?\d{2}:\d{2}( · .+)?$`)
+
+func timeAfter(texts []textBox, stamp, text textBox) bool {
+	below := text.R.Y + text.R.H
+	if !balloonTime.MatchString(stamp.Text) || stamp.R.Y < below-kit.Chat.Line-layoutSlack || stamp.R.Y+stamp.R.H > below+layoutSlack {
+		return false
+	}
+	return slices.ContainsFunc(texts, func(b textBox) bool {
+		return strings.HasPrefix(b.Text, "Message from ") && inside(stamp.R, b.R) && inside(text.R, b.R)
+	})
+}
+
 func overprinted(v layer) []string {
 	texts := v.texts
 	exempt := func(inner, outer int) bool {
@@ -551,7 +565,7 @@ func overprinted(v layer) []string {
 			if w <= 2 || h <= 2 || badge(a.Text) || badge(b.Text) || sameRect(a.R, b.R) {
 				continue
 			}
-			if inside(a.R, b.R) && exempt(i, j) || inside(b.R, a.R) && exempt(j, i) {
+			if inside(a.R, b.R) && exempt(i, j) || inside(b.R, a.R) && exempt(j, i) || timeAfter(texts, a, b) || timeAfter(texts, b, a) {
 				continue
 			}
 			out = append(out, fmt.Sprintf("%q %s overprints %q %s", shorten(a.Text), describe(a.R), shorten(b.Text), describe(b.R)))

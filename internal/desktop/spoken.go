@@ -118,13 +118,8 @@ func say(r row, open bool) []spokenPart {
 	if !you && r.ModelChanged {
 		out = spokenLines(out, e.Model)
 	}
-	if you {
-		switch {
-		case e.Queued || e.Delivery == "queued":
-			out = spokenLines(out, "queued")
-		case e.Delivery != "":
-			out = spokenLines(out, strings.TrimSpace(e.Delivery+" "+clockOf(e.Delivered, false)))
-		}
+	if d := delivery(e); d != "" {
+		out = spokenLines(out, d)
 	}
 	placed := make([]bool, len(e.Shots))
 	switch {
