@@ -457,6 +457,7 @@ func TestWorkOfASpareThatIsNoLongerTheSpareIsNotContinuedThere(t *testing.T) {
 		start, extra  []string
 		spare, own    []string
 		wants, chains string
+		unlisted      bool
 	}{
 		{name: "off", spare: off, wants: "the spare is off now"},
 		{name: "another spare", spare: []string{"other"}, wants: "the spare is claude (other) now"},
@@ -465,6 +466,8 @@ func TestWorkOfASpareThatIsNoLongerTheSpareIsNotContinuedThere(t *testing.T) {
 		{name: "off, started there by name", start: []string{"--account", "side"}, spare: off, wants: stays},
 		{name: "still the spare", spare: []string{"side"}, wants: stays, chains: "the spare is off now"},
 		{name: "now the own account", spare: off, own: []string{"side"}, wants: stays},
+		{name: "now the project's own account", spare: off, own: []string{"side", "--project", "app"}, wants: stays},
+		{name: "still the spare, no longer listed", unlisted: true, wants: "It is the spare account of this fleet: pass `--account default` to start the work fresh there, or turn the spare off with `hand account spare claude --clear`"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -489,6 +492,13 @@ func TestWorkOfASpareThatIsNoLongerTheSpareIsNotContinuedThere(t *testing.T) {
 				}
 				has(t, "continue "+prev, errOut, prev+" is on claude (side), which was the spare account of this fleet; "+want+", so Hand does not continue "+prev+" there and that conversation is lost.",
 					"Start the work fresh on claude (default)", "after you stop "+prev+", commit its changes and clean it, the same command with `--account default`", "on claude (side) all the same, pass `--account side`")
+			}
+			if c.unlisted {
+				writeAccounts(t, h, map[string]map[string]string{"claude": {"other": t.TempDir()}})
+				h.ok("attempt", "stop", "a1")
+				h.ok("attempt", "clean", "a1")
+				refusedStart(t, h, c.name, accountStart(fx, "t1", "--continue", "a1"), c.wants)
+				return
 			}
 			h.ok(append([]string{"account", "spare", "claude"}, c.spare...)...)
 			if c.own != nil {
