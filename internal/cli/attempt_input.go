@@ -224,15 +224,19 @@ func cmdAttemptKeys(r *runner, args []string) error {
 		if err != nil {
 			return err
 		}
-		if !*anyway {
-			if err := spareInput(ctx, st, "attempt keys", a); err != nil {
-				return err
+		onSpare := func() error {
+			if *anyway {
+				return nil
 			}
+			return spareInput(ctx, st, "attempt keys", a)
+		}
+		if err := onSpare(); err != nil {
+			return err
 		}
 		if err := pressedSince(ctx, st, state.AttemptRef(id), *after); err != nil {
 			return err
 		}
-		if err := pressKeys(ctx, c, a.PaneID, a.TerminalID, state.AttemptRef(id), keys, *revision, *screen); err != nil {
+		if err := pressKeys(ctx, c, a.PaneID, a.TerminalID, state.AttemptRef(id), keys, *revision, *screen, onSpare); err != nil {
 			if luvus.Code(err) == "content_revision_conflict" {
 				return fmt.Errorf("%w: the screen changed since revision %d; nothing was sent; read it again", state.ErrConflict, *revision)
 			}

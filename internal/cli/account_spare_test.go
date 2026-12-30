@@ -2,16 +2,20 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/luvus"
+	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -544,6 +548,39 @@ func TestHandTypesNothingToAWorkerOnASpareThatIsOff(t *testing.T) {
 			if typed() != before+1 {
 				t.Fatalf("--anyway typed %d", typed()-before)
 			}
+		})
+	}
+	for _, anyway := range []bool{false, true} {
+		t.Run("a second try of the keys, anyway "+strconv.FormatBool(anyway), func(t *testing.T) {
+			t.Parallel()
+			fx := onTheSpare(t)
+			st := openStore(t, fx.h)
+			fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 9, promptLate })
+			var presses atomic.Int32
+			fx.rt.srv.Handle("agent.keys", func(json.RawMessage) (any, error) {
+				if presses.Add(1) > 1 {
+					return map[string]any{}, nil
+				}
+				if _, err := st.SetAccountSpare(context.Background(), "claude", ""); err != nil {
+					return nil, err
+				}
+				return nil, fakeuhp.Fail{Code: "content_revision_conflict", Message: "terminal changed"}
+			})
+			args := []string{"attempt", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(promptEarly), "a1", "1"}
+			if anyway {
+				args = append(args, "--anyway")
+			}
+			out, errOut, code := fx.h.run(args...)
+			if anyway {
+				if code != 0 || presses.Load() != 2 {
+					t.Fatalf("exit %d, %d presses: %s%s", code, presses.Load(), out, errOut)
+				}
+				return
+			}
+			if code != 3 || out != "" || presses.Load() != 1 {
+				t.Fatalf("exit %d, %d presses: %s%s", code, presses.Load(), out, errOut)
+			}
+			has(t, "refusal", errOut, why+", so nothing was sent")
 		})
 	}
 	for name, budget := range map[string]string{"a reminder": `{}`, "a reminder at the share": `{"claude":{"side":20}}`} {
