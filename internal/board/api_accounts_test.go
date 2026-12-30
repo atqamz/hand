@@ -204,6 +204,7 @@ func TestAPIAccountsRefusesWhatTheCommandRefusesAndChangesNothing(t *testing.T) 
 			r.write(t, "budget.json", c.budget)
 			if c.accounts != "" {
 				r.write(t, "accounts.json", c.accounts)
+		{"another harness off", "share", `{"harness":"codex","account":"default","off":true}`, fine, "", 400, "only claude accounts do"},
 			}
 			e := testAPIError(t, apiPostRaw(t, h, "/api/v1/accounts/"+c.path, c.body, token, true), c.code, map[int]string{400: "bad_request", 404: "not_found"}[c.code])
 			if !strings.Contains(e.Message, c.want) || strings.Contains(e.Message, r.root) || strings.HasPrefix(e.Message, "invalid") {
