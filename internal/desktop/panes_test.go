@@ -23,6 +23,8 @@ func sized(t *testing.T, app *desktop.App, width, height int, dark bool) *ui.Tes
 	return readFirstTicket(app, tt)
 }
 
+const sideColumns = kit.SidebarWidth + kit.ListWidth
+
 func chatLeft(t *testing.T, tt *ui.Tester) float32 {
 	t.Helper()
 	r, ok := tt.Find("Supervisor")
@@ -36,7 +38,7 @@ func TestScenesTwoPanes(t *testing.T) {
 	for _, tc := range []struct {
 		width, height int
 		chat          float32
-	}{{1100, 760, 418}, {1440, 900, 547.2}} {
+	}{{1260, 760, 360}, {1440, 900, 540}} {
 		for _, dark := range []bool{false, true} {
 			name := fmt.Sprintf("%dx%d-light", tc.width, tc.height)
 			if dark {
@@ -44,14 +46,14 @@ func TestScenesTwoPanes(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				tt := sized(t, newApp(t, goldenFixture(t)), tc.width, tc.height, dark)
-				mustText(t, tt, "Waiting on you", "Tasks", "Show tasks", "s1", "sonnet · low", "Interrupt", "Stop", "All good.", "Message")
-				if got := float32(tc.width) - chatLeft(t, tt); got < tc.chat-2 || got > tc.chat+2 {
+				mustText(t, tt, "Waiting on you", "Tasks", "Close", "s1", "sonnet · low", "Interrupt", "Stop", "All good.", "Message")
+				if got := float32(tc.width) - kit.ListWidth - chatLeft(t, tt); got < tc.chat-2 || got > tc.chat+2 {
 					t.Errorf("the chat is %.0f wide, want the Board's default %.0f", got, tc.chat)
 				}
 				for _, s := range []string{"Message the supervisor", "Send", "More", "Stop"} {
 					r, ok := tt.Find(s)
-					if !ok || r.X < 0 || r.Y < 0 || r.X+r.W > float32(tc.width) || r.Y+r.H > float32(tc.height) {
-						t.Errorf("%q is at %v, outside the %dx%d window", s, r, tc.width, tc.height)
+					if !ok || r.X < 0 || r.Y < 0 || r.X+r.W > float32(tc.width)-kit.ListWidth || r.Y+r.H > float32(tc.height) {
+						t.Errorf("%q is at %v, outside the chat of a %dx%d window", s, r, tc.width, tc.height)
 					}
 				}
 				shotSized(t, tt, "20-panes-"+name, tc.width, tc.height)
@@ -64,15 +66,15 @@ func TestTheChatKeepsTheBoardsLimits(t *testing.T) {
 	for _, tc := range []struct {
 		width      int
 		chat, work float32
-	}{{900, 400, 444}, {1100, 418, 626}, {1440, 547.2, 836.8}, {2400, 720, 1624}} {
+	}{{1260, 360, 439}, {1440, 540, 439}, {2400, 720, 1219}} {
 		tt := sized(t, newApp(t, goldenFixture(t)), tc.width, 700, false)
 		drawn := drawnZoom(1, tc.width)
 		logical := float32(tc.width) / drawn
-		chat := (float32(tc.width) - chatLeft(t, tt)) / drawn
+		chat := (float32(tc.width)-chatLeft(t, tt))/drawn - kit.ListWidth
 		if chat < tc.chat-2 || chat > tc.chat+2 {
 			t.Errorf("%d wide: the chat is %.0f logical, want %.0f", tc.width, chat, tc.chat)
 		}
-		if work := logical - kit.RailWidth - chat - 1; work < tc.work-2 {
+		if work := logical - sideColumns - chat - 1; work < tc.work-2 {
 			t.Errorf("%d wide: the work pane is %.0f logical, want at least %.0f", tc.width, work, tc.work)
 		}
 	}
@@ -80,7 +82,7 @@ func TestTheChatKeepsTheBoardsLimits(t *testing.T) {
 
 func TestDraggingTheDividerResizesTheChatWithinTheLimits(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 1440, 900, false)
+	tt := sized(t, app, 1680, 900, false)
 	div, ok := tt.Find("Divider")
 	if !ok {
 		t.Fatal("no divider")
@@ -92,14 +94,14 @@ func TestDraggingTheDividerResizesTheChatWithinTheLimits(t *testing.T) {
 		tt.Release(to, y)
 		tt.Frame()
 		tt.Frame()
-		return 1440 - chatLeft(t, tt)
+		return 1680 - kit.ListWidth - chatLeft(t, tt)
 	}
-	if got := drag(x - 100); got < 640 || got > 650 {
-		t.Fatalf("dragging 100 left made the chat %.0f, want about 647", got)
+	if got := drag(x - 100); got < 733 || got > 743 {
+		t.Fatalf("dragging 100 left made the chat %.0f, want about 738", got)
 	}
 	div, _ = tt.Find("Divider")
 	x = div.X + div.W/2
-	if got := drag(x - 1000); got < 1440-kit.RailWidth-440-3 || got > 1440-kit.RailWidth-440+1 {
+	if got := drag(x - 1000); got < 1680-sideColumns-440-3 || got > 1680-sideColumns-440+1 {
 		t.Fatalf("dragging far left made the chat %.0f, want the work pane held at 440", got)
 	}
 	div, _ = tt.Find("Divider")
@@ -189,14 +191,14 @@ func chatTab(t *testing.T, tt *ui.Tester, width int) {
 }
 
 func TestTheBlockedKeysAreNotInTheChatPane(t *testing.T) {
-	for _, width := range []int{780, 860, 1100} {
+	for width, right := range map[int]float32{780: 780, 860: 860, 1260: 1260 - kit.ListWidth} {
 		tt := sized(t, newApp(t, blockedFixture(t)), width, 700, false)
 		chatTab(t, tt, width)
 		inPane(t, tt, width, 700, "Message the supervisor", "Send", "Force")
 		left := chatLeft(t, tt)
 		head, _ := tt.Find("Waiting on you")
 		for _, key := range []string{"Enter", "Esc", "1"} {
-			if r, ok := tt.Find(key); ok && r.H > 0 && r.X >= left && r.Y > head.Y+head.H {
+			if r, ok := tt.Find(key); ok && r.H > 0 && r.X >= left && r.X < right && r.Y > head.Y+head.H {
 				t.Errorf("%d wide: key %q is in the chat pane at %v", width, key, r)
 			}
 		}
@@ -365,7 +367,7 @@ func TestAFailedTimelineReadStaysInTheChatPane(t *testing.T) {
 		t.Fatalf("error %q, timeline error %q, %d of %d entries kept", app.Err, app.TimelineErr, len(app.Timeline.Entries), held)
 	}
 	tt := newTester(app)
-	mustText(t, tt, "The conversation could not be read", "Waiting on you", "Show tasks", "status?", "Retry")
+	mustText(t, tt, "The conversation could not be read", "Waiting on you", "Close", "status?", "Retry")
 	mustNotText(t, tt, "The board could not be read")
 }
 
@@ -441,7 +443,7 @@ func TestOlderMessagesSurviveOpeningATask(t *testing.T) {
 		Entries: []desktop.Entry{{Role: "operator", Text: "the earlier message", At: "2026-10-31T04:40:00Z"}},
 	}}
 	app := newApp(t, f)
-	tt := newTester(app)
+	tt := sized(t, app, 1260, 760, false)
 	click(t, tt, "Older messages")
 	mustText(t, tt, "the earlier message")
 	click(t, tt, "Fix login")
@@ -507,13 +509,15 @@ func TestSendingKeepsTheOlderMessagesLoaded(t *testing.T) {
 	}
 }
 
-func TestTheWorkPaneKeepsItsWidthAt900(t *testing.T) {
+func TestAt900TheOpenNeedStaysAboveTheFieldInTheMiddleColumn(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := sized(t, app, 900, 700, false)
-	inPane(t, tt, 900, 700, "Send")
-	left := chatLeft(t, tt)
-	if work := left - kit.RailWidth; work < 440 {
-		t.Errorf("the work pane is %.0f wide at 900 px, want at least 440", work)
+	inPane(t, tt, 900-kit.ListWidth, 700, "Send", "Message the supervisor", "The board")
+	if left := chatLeft(t, tt); left < kit.SidebarWidth || left > kit.SidebarWidth+1 {
+		t.Errorf("the middle column starts at %v at 900 px, want %v", left, kit.SidebarWidth)
+	}
+	if _, ok := tt.Find("Divider"); ok {
+		t.Error("two panes beside each other in a middle column of 440 px")
 	}
 }
 

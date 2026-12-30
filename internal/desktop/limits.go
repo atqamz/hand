@@ -11,22 +11,27 @@ import (
 	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
+func (a *App) limited() bool {
+	return a.Screen == BoardScreen && (len(a.Status.Limits) > 0 || a.Status.ShareFault != "" ||
+		slices.ContainsFunc(a.Status.Shares, func(s Share) bool { return s.Held }))
+}
+
 func (a *App) limitCards(c *ui.Context, p palette) {
-	if a.Screen != BoardScreen {
-		return
-	}
 	for _, l := range a.Status.Limits {
 		a.limitCard(c, p, l)
 	}
 	if a.Status.ShareFault != "" {
 		ui.Text(c, "The shares cannot be read: "+shownText(a.Status.ShareFault)).FontSize(kit.Body.Size).TextColor(p.wait)
 	}
-	open := slices.DeleteFunc(slices.Clone(a.Status.Shares), func(s Share) bool { return s.Held })
 	for _, s := range a.Status.Shares {
 		if s.Held {
 			a.shareCard(c, p, s)
 		}
 	}
+}
+
+func (a *App) shareLines(c *ui.Context, p palette) {
+	open := slices.DeleteFunc(slices.Clone(a.Status.Shares), func(s Share) bool { return s.Held })
 	if len(open) == 0 {
 		return
 	}

@@ -269,9 +269,7 @@ func TestLayoutNestedTasksIndentPastTheirParent(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%s", sz, theme(dark)), func(t *testing.T) {
 				tt := boardOpen(layoutNested, nil)(t, sz.w, sz.h, dark)
-				if sz.w < 900 {
-					click(t, tt, "Tasks")
-				}
+				openTasks(t, tt, sz.w)
 				x := map[string]float32{}
 				for ref, title := range map[string]string{"t10": "Ship the nightly export pipeline", "t11": "Write the nightly job", "t12": "Retry the upload when the bucket is busy"} {
 					r, ok := tt.Find(title)
@@ -402,9 +400,7 @@ func TestLayoutTheNavigationTargetsCanBeClicked(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%s", sz, theme(dark)), func(t *testing.T) {
 				app := newApp(t, goldenFixture(t))
 				tt := sized(t, app, sz.w, sz.h, dark)
-				if sz.w < 900 {
-					click(t, tt, "Tasks")
-				}
+				openTasks(t, tt, sz.w)
 				click(t, tt, "Fix login")
 				if app.Screen != desktop.TaskScreen || app.Ref != "t1" {
 					t.Fatalf("Fix login opened %v %q, want the task screen for t1", app.Screen, app.Ref)
@@ -412,6 +408,16 @@ func TestLayoutTheNavigationTargetsCanBeClicked(t *testing.T) {
 			})
 		}
 	}
+}
+
+func openTasks(t *testing.T, tt *ui.Tester, width int) {
+	t.Helper()
+	if narrow(width) {
+		click(t, tt, "Places")
+		tt.Frame()
+	}
+	click(t, tt, "Tasks")
+	tt.Frame()
 }
 
 func TestScenesLayout(t *testing.T) {
@@ -523,14 +529,14 @@ func TestLayoutDetectorsSeeWhatTheyAreMeantTo(t *testing.T) {
 		hits []hitBox
 		want int
 	}{
-		{"a 20x32 control in the supervisor head row", []hitBox{box(752, 94, 20, 32, hitClickable)}, 1},
-		{"a 32x32 control in the supervisor head row", []hitBox{box(752, 94, 32, 32, hitClickable)}, 0},
-		{"a 32x32 control in the supervisor head row with a 20 px high pill", []hitBox{box(752, 94, 32, 20, hitClickable)}, 1},
-		{"a link scrolled above its conversation viewport", []hitBox{scroll, box(752, 96, 13, 21, hitClickable)}, 0},
-		{"a link drawn above a viewport that comes later", []hitBox{box(752, 96, 13, 21, hitClickable), scroll}, 1},
+		{"a 20x32 control in the supervisor head row", []hitBox{box(752, 52, 20, 32, hitClickable)}, 1},
+		{"a 32x32 control in the supervisor head row", []hitBox{box(752, 52, 32, 32, hitClickable)}, 0},
+		{"a 32x32 control in the supervisor head row with a 20 px high pill", []hitBox{box(752, 52, 32, 20, hitClickable)}, 1},
+		{"a link scrolled above its conversation viewport", []hitBox{scroll, box(752, 60, 13, 21, hitClickable)}, 0},
+		{"a link drawn above a viewport that comes later", []hitBox{box(752, 60, 13, 21, hitClickable), scroll}, 1},
 		{"a 10x32 target below a viewport that comes first", []hitBox{scroll, box(752, 700, 10, 32, hitClickable)}, 1},
 	} {
-		if got := smallTargets(c.hits, tolerance{linkW: 12, linkH: 16}, 1024); len(got) != c.want {
+		if got := smallTargets(c.hits, tolerance{linkW: 12, linkH: 16}, desktop.MinWindowWidth); len(got) != c.want {
 			t.Fatalf("%s: %d found, want %d: %q", c.name, len(got), c.want, got)
 		}
 	}

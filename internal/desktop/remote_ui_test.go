@@ -288,16 +288,16 @@ func TestEachStateHasItsWordInTheHeadAndTheMarkName(t *testing.T) {
 				r.tt.SetDark(dark)
 				r.status(c.st(r))
 				r.tt.Frame()
-				if n := occurrences(r.tt, c.word); n != 0 {
-					t.Fatalf("the mark shows %q %d times in %q", c.word, n, r.tt.Texts())
+				if n := occurrences(r.tt, c.word); n != 1 {
+					t.Fatalf("the sidebar shows %q %d times in %q", c.word, n, r.tt.Texts())
 				}
 				if !hasMark(r.tt, "n, "+c.word) {
 					t.Fatalf("no rail mark with %q in %q", c.word, r.tt.Texts())
 				}
 				r.app.SelectFleet(rtA)
 				r.tt.Frame()
-				if n := occurrences(r.tt, c.word); n != 2 {
-					t.Fatalf("mark and head show %q %d times in %q", c.word, n, r.tt.Texts())
+				if n := occurrences(r.tt, c.word); n != 3 {
+					t.Fatalf("sidebar and head show %q %d times in %q", c.word, n, r.tt.Texts())
 				}
 			})
 		}
@@ -307,7 +307,7 @@ func TestEachStateHasItsWordInTheHeadAndTheMarkName(t *testing.T) {
 func TestALocalFleetCarriesNoConnectionWord(t *testing.T) {
 	r := newRemoteUI(t, false)
 	r.tt.Frame()
-	if n := occurrences(r.tt, "Connected"); n != 0 {
+	if n := occurrences(r.tt, "Connected"); n != 1 {
 		t.Fatalf("Connected shown %d times for one remote fleet: %q", n, r.tt.Texts())
 	}
 	if !hasMark(r.tt, "n, quiet") || !hasMark(r.tt, "n, Connected") {
@@ -351,7 +351,7 @@ func TestARemoteFleetOfTheRichFixtureShowsNoRailScreenCompanionNorHandOpenText(t
 			t.Fatalf("a remote fleet shows %q", name)
 		}
 	}
-	mustMark(t, tt, "Board", "Tasks", "New fleet")
+	mustMark(t, tt, "Chat", "Tasks", "New fleet")
 	for _, s := range tt.Texts() {
 		if strings.Contains(s, "hand open") || strings.Contains(s, "hand board start") {
 			t.Fatalf("local action text %q", s)

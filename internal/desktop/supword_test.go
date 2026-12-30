@@ -116,12 +116,8 @@ func TestEverySurfaceShowsTheSupervisorsOneStateWord(t *testing.T) {
 						got = append(got, text)
 					}
 				}
-				want := []string{c.word, c.word}
-				if c.sup == nil || c.word == "working" {
-					want = want[:1]
-				}
-				if !slices.Equal(got, want) {
-					t.Errorf("dark=%v: state words on screen %q, want %q", dark, got, want)
+				if want := []string{c.word}; !slices.Equal(got, want) {
+					t.Errorf("dark=%v: state words on screen %q, want %q", dark, got, c.word)
 				}
 				if c.need != "" {
 					head := "1 " + c.word
@@ -134,8 +130,14 @@ func TestEverySurfaceShowsTheSupervisorsOneStateWord(t *testing.T) {
 					if countExact(tt, badge) == 0 {
 						click(t, tt, c.open)
 					}
-					if n := countExact(tt, badge); n != 2 {
-						t.Errorf("dark=%v: the word %q is shown %d times, want once on the ticket and once on the open card", dark, badge, n)
+					n := 0
+					for _, text := range tt.Texts() {
+						if text == badge || strings.HasPrefix(text, badge+" ") {
+							n++
+						}
+					}
+					if n != 2 {
+						t.Errorf("dark=%v: the word %q is shown %d times, want once on the list row and once on the open card", dark, badge, n)
 					}
 				}
 				working := slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasSuffix(s, "since the turn began") })
@@ -223,4 +225,34 @@ func TestEveryStateWordHasATone(t *testing.T) {
 			t.Errorf("tone of %q = %q, want %q", word, got, want)
 		}
 	}
+}
+
+func TestTheWorkingListNamesEachRunningAttemptByItsState(t *testing.T) {
+	f := goldenFixture(t)
+	row := func(ref, attempt, status, agent string) desktop.TaskRow {
+		return desktop.TaskRow{Ref: ref, Title: "Job " + ref, Agent: agent,
+			Attempt: &desktop.Attempt{Ref: attempt, Task: ref, Harness: "claude", Status: status}}
+	}
+	f.tasks[fleetID] = desktop.Tasks{Groups: []desktop.TaskGroup{
+		{Name: "Active", Tasks: []desktop.TaskRow{
+			row("t1", "a1", "running", "working"),
+			row("t2", "a2", "running", "quiet"),
+			row("t3", "a3", "running", "limited"),
+			row("t4", "a4", "running", "blocked"),
+			row("t5", "a5", "launching", ""),
+			row("t6", "a6", "done", ""),
+		}},
+		{Name: "Waiting", Tasks: []desktop.TaskRow{row("t1", "a1", "running", "working")}},
+	}}
+	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
+	mustText(t, tt, "Working 5")
+	for _, label := range []string{
+		"Working a1 on t1: Job t1", "Quiet a2 on t2: Job t2", "Limited a3 on t3: Job t3",
+		"Blocked a4 on t4: Job t4", "Starting a5 on t5: Job t5",
+	} {
+		if n := countExact(tt, label); n != 1 {
+			t.Errorf("%q is shown %d times, want once", label, n)
+		}
+	}
+	mustNotText(t, tt, "Job t6")
 }

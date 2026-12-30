@@ -10,15 +10,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestAnOpenNeedFillsTheWorkPaneAndTheTasksWaitBehindShowTasks(t *testing.T) {
+func TestAnOpenNeedSitsUnderTheChatUntilClosed(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		tt := sized(t, newApp(t, goldenFixture(t)), windowWidth, windowHeight, dark)
-		mustText(t, tt, "Triage", "Ticket 1 of 4", "Show tasks", "View a2")
-		mustNotText(t, tt, "Fix login")
-		showTasks(t, tt)
-		mustText(t, tt, "Fix login")
+		mustText(t, tt, "Triage", "Ticket 1 of 4", "Close", "View a2", "status?")
+		click(t, tt, "Close")
+		tt.Frame()
+		mustText(t, tt, "status?")
 		mustNotText(t, tt, "Ticket 1 of 4")
-		mustNotText(t, tt, "Show tasks")
+		mustNotText(t, tt, "Close")
 	}
 }
 
@@ -26,12 +26,11 @@ func TestEnterBringsTheTasksBackAndOpensTheNeedAgain(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	mustText(t, tt, "Fix login")
-	mustNotText(t, tt, "Show tasks")
+	mustNotText(t, tt, "Ticket 1 of 4")
+	mustNotText(t, tt, "Close")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	mustText(t, tt, "Ticket 1 of 4")
-	mustNotText(t, tt, "Fix login")
 }
 
 func TestNextAndPreviousStepTheNeedInThePaneAndTheRail(t *testing.T) {
@@ -72,12 +71,12 @@ func TestThePagerStopsAtBothEnds(t *testing.T) {
 
 func TestEnterOnAFocusedPagerButtonPressesItAndDoesNotAlsoToggleTheNeed(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
-	onButton := func() bool { return tt.Focused("Show tasks") && !tt.Focused("Triage") }
+	onButton := func() bool { return tt.Focused("Close") && !tt.Focused("Triage") }
 	for i := 0; !onButton() && i < 40; i++ {
 		tt.Key(0, ui.KeyTab)
 	}
 	if !onButton() {
-		t.Fatal("Tab never reached the Show tasks button")
+		t.Fatal("Tab never reached the Close button")
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
@@ -210,7 +209,7 @@ func TestATaskPageOpenedOverAnOpenNeedHoldsOnlyThePageAndBackBringsTheNeedBack(t
 	for _, dark := range []bool{false, true} {
 		_, tt := needOverTaskPage(t, dark)
 		mustText(t, tt, "Attempts over time", "a1", "a2", "a3", "Waiting")
-		for _, gone := range []string{"Ticket 1 of 1", "Show tasks", "Waiting on you", "Search tasks", "Write docs"} {
+		for _, gone := range []string{"Ticket 1 of 1", "Search tasks", "Write docs"} {
 			mustNotText(t, tt, gone)
 		}
 		click(t, tt, "Back")
@@ -229,7 +228,6 @@ func TestKOverATaskPageLeavesTheNeedAndThePageAlone(t *testing.T) {
 		tt.Frame()
 		mustText(t, tt, "Attempts over time", "Waiting")
 		mustNotText(t, tt, "Ticket 1 of 1")
-		mustNotText(t, tt, "Waiting on you")
 		click(t, tt, "Back")
 		tt.Frame()
 		mustText(t, tt, "Ticket 1 of 1")
@@ -260,7 +258,7 @@ func TestEnterOnTheDisabledNextAtTheLastTicketDoesNothing(t *testing.T) {
 	for range 5 {
 		tt.Key(0, ui.KeyEnter)
 		tt.Frame()
-		mustText(t, tt, "Ticket 4 of 4", "Show tasks")
+		mustText(t, tt, "Ticket 4 of 4", "Close")
 	}
 }
 
@@ -278,7 +276,7 @@ func TestEnterOnThePreviousWhoseTicketIsTheFirstDoesNothing(t *testing.T) {
 	for range 5 {
 		tt.Key(0, ui.KeyEnter)
 		tt.Frame()
-		mustText(t, tt, "Ticket 1 of 4", "Show tasks")
+		mustText(t, tt, "Ticket 1 of 4", "Close")
 	}
 }
 

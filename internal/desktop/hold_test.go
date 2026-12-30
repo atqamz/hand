@@ -379,17 +379,17 @@ func TestATicketThatJustMovedIsNotClicked(t *testing.T) {
 		many = append(many, reportNeed("r"+strconv.Itoa(i+1)))
 	}
 	for name, c := range map[string]struct {
-		height         int
+		width, height  int
 		start          []desktop.Need
 		aim            func(*heldWindow) func()
 		before, chosen string
 	}{
-		"full":  {760, few, ticket("Report r1: Cookie fixed r1"), "decision:d1", "report:r1"},
-		"strip": {520, few, ticket("Report r1"), "decision:d1", "report:r1"},
-		"menu":  {760, many, menuLine("Report r12: Cookie fixed r12"), "report:r1", "report:r12"},
+		"wide":   {1100, 760, few, ticket("Report r1: Cookie fixed r1"), "decision:d1", "report:r1"},
+		"narrow": {800, 760, few, ticket("Report r1: Cookie fixed r1"), "decision:d1", "report:r1"},
+		"menu":   {800, 760, many, menuLine("Report r12: Cookie fixed r12"), "report:r1", "report:r12"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := holding(t, 1100, c.height, c.start...)
+			h := holding(t, c.width, c.height, c.start...)
 			click := c.aim(h)
 			h.put(append([]desktop.Need{reportNeed("r20")}, c.start...)...)
 			click()
@@ -666,7 +666,7 @@ func TestAnAnswerSentBeforeNextLeavesTheNextDecisionReadable(t *testing.T) {
 	close(f.actionBlock)
 	applyUntil(t, posted, "the end of the answer and the next decision", func() bool {
 		tt.Frame()
-		return !app.Busy && tt.HasText("Keep the name d2?") && tt.HasText("Send answer")
+		return !app.Busy && app.Decision.Decision.Ref == "d2" && tt.HasText("Send answer")
 	})
 	drainPosts(t, posted)
 	tt.Frame()
@@ -723,10 +723,11 @@ func TestAPictureStaysWithTheDecisionThatWasGivenIt(t *testing.T) {
 					t.Fatal("the upload never started")
 				}
 			}
+			tt.Frame()
 			click(t, tt, "Next")
 			applyUntil(t, posted, "the second decision", func() bool {
 				tt.Frame()
-				return tt.HasText("Keep the name d2?") && tt.HasText("Send answer")
+				return app.Decision.Decision.Ref == "d2" && tt.HasText("Send answer")
 			})
 			drainPosts(t, posted)
 			tt.Frame()

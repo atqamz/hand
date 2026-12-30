@@ -1,25 +1,18 @@
 package kit
 
 import (
-	"fmt"
 	"hash/fnv"
-	"sort"
-	"strings"
-	"unicode"
+	"strconv"
 
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	RailWidth    = 48
-	ContextWidth = 48
-	BoardWidth   = 900
-	Measure      = 880
-	TabHeight    = 40
-	SheetWidth   = 300
-	railPad      = 4
-	monoTile     = 30
-	RefWidth     = 52
+	BoardWidth = 900
+	Measure    = 880
+	TabHeight  = 40
+	SheetWidth = 300
+	RefWidth   = 52
 )
 
 func Ref(c *ui.Context, text string, fg ui.Color) ui.Element {
@@ -39,270 +32,9 @@ func TintOf(id string) int {
 	return int(h.Sum32() % uint32(len(Colors{}.Tint)))
 }
 
-func ContextFill(pct int) float32 {
-	return float32(min(max(pct, 0), 100)) * ContextWidth / 100
-}
-
-func ContextBar(c *ui.Context, k Colors, pct int, fill ui.Color) {
-	ui.Box(c).Width(ContextWidth).Height(6).Radius(RadiusPill).Background(k.Line).
-		Label(fmt.Sprintf("Context %d%%", pct)).Children(func() {
-		if w := ContextFill(pct); w > 0 {
-			ui.Box(c).Width(w).Height(6).Radius(RadiusPill).Background(fill)
-		}
-	})
-}
-
-func Rail(c *ui.Context, k Colors, body func()) {
-	ui.Column(c).Width(RailWidth).FillHeight().Background(k.Shell).
-		BorderWidth(0, 1, 0, 0).BorderColor(k.ShellLine).Label("Fleets").Children(func() {
-		ui.Row(c).Height(HeaderHeight).Padding(Space12, railPad, 0).Justify(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(k.ShellLine).Children(func() {
-			ui.Icon(c, Icon("mark")).Size(22, 22).TextColor(k.FG).Label("Hand")
-		})
-		ui.Scroll(c).Grow(1).Padding(Space8, railPad, Space12).Children(func() {
-			ui.Column(c).Gap(Space2).Children(body)
-		})
-	})
-}
-
-func RailHead(c *ui.Context, k Colors, open bool, text string) {
-	if open {
-		ui.Text(c, text).FontSize(Meta.Size).Bold().TextColor(k.Muted).Padding(Space16, Space12, Space6)
-		return
-	}
-	ui.Box(c).Height(1).Background(k.Line).Margin(Space10, Space4)
-}
-
-type NavItem struct {
-	Key, Label, Icon string
-	Open, Current    bool
-	Inert            bool
-	Count            int
-	CountBG, CountFG ui.Color
-	Dot              bool
-	Fleet, Mono      string
-	Keys             string
-	Tone, Status     string
-	Link, LinkIcon   string
-	LinkFG           ui.Color
-}
-
-func (n NavItem) tip() string {
-	if n.Keys == "" {
-		return n.Name()
-	}
-	return n.Name() + " · " + n.Keys
-}
-
-func (n NavItem) Name() string {
-	name := n.Label
-	if n.Link != "" {
-		name += ", " + n.Link
-	}
-	if n.Status != "" {
-		name += ", " + n.Status
-	}
-	return name
-}
-
-func Nav(c *ui.Context, k Colors, n NavItem) bool {
-	fg := k.Muted
-	if n.Inert {
-		fg = k.Muted.Alpha(.55)
-	}
-	edge := ui.Transparent
-	bg := ui.Transparent
-	if n.Current {
-		fg, edge, bg = k.FG, k.Line, k.BG
-	}
-	if n.Fleet != "" {
-		fg, bg, edge = k.Muted, ui.Transparent, ui.Transparent
-		if n.Current {
-			fg = k.FG
-		}
-	}
-	var el ui.Element
-	if n.Inert {
-		el = ui.Row(c).Cursor(ui.CursorDefault)
-	} else {
-		el = ui.ButtonBase(c.Key(n.Key)).Cursor(ui.CursorPointer)
-	}
-	height := float32(Row)
-	if n.Link != "" && n.Open {
-		height = RowLG
-	}
-	el.Height(height).Radius(RadiusMD).Border(1, edge).Background(bg).AlignItems(ui.Center).Label(n.Name())
-	if n.Keys != "" {
-		el.Description(KeysName(n.Keys))
-	}
-	if n.Open {
-		el.Gap(Space12).Padding(0, 11)
-	} else {
-		el.Width(Row).Justify(ui.Center)
-	}
-	el.Children(func() {
-		if n.Fleet != "" {
-			ui.Row(c).Size(monoTile, 24).Radius(RadiusSM).Border(1, k.Tint[TintOf(n.Fleet)]).
-				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, n.Mono).FontSize(Meta.Size).Bold().TextColor(fg).SingleLine()
-			})
-		} else {
-			ui.Icon(c, Icon(n.Icon)).TextColor(fg)
-		}
-		switch {
-		case n.Open && n.Link != "":
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, n.Label).FontSize(Body.Size).Bold().TextColor(fg).SingleLine().Ellipsis("…")
-				ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, Sign(n.LinkIcon, 16)).Size(12, 12).TextColor(n.LinkFG)
-					ui.Text(c, n.Link).FontSize(Meta.Size).TextColor(k.Muted).SingleLine().Ellipsis("…")
-				})
-			})
-		case n.Open:
-			ui.Text(c, n.Label).FontSize(Body.Size).Bold().TextColor(fg).SingleLine().Ellipsis("…").Grow(1)
-			if n.Keys != "" {
-				Keys(c, k, n.Keys)
-			}
-		case n.Link != "":
-			ui.Box(c).Absolute().Bottom(4).Right(4).Padding(1).Radius(RadiusPill).Background(k.Panel).Children(func() {
-				ui.Icon(c, Sign(n.LinkIcon, 16)).Size(12, 12).TextColor(n.LinkFG)
-			})
-		}
-		switch {
-		case n.Count > 0 && n.Open:
-			countPill(c, fmt.Sprint(n.Count), n.CountBG, n.CountFG)
-		case n.Count > 0:
-			ui.Box(c).Absolute().Top(-8).Right(-8).Padding(2).Radius(RadiusPill).Background(k.Panel).Children(func() {
-				countPill(c, fmt.Sprint(n.Count), n.CountBG, n.CountFG)
-			})
-		case n.Dot && n.Open:
-			ui.Box(c).Size(6, 6).Radius(RadiusPill).Background(k.Accent).Label("Working")
-		case n.Dot:
-			ui.Box(c).Absolute().Top(7).Right(7).Size(10, 10).Radius(RadiusPill).Background(k.Panel).Label("Working").Children(func() {
-				ui.Box(c).Absolute().Top(2).Left(2).Size(6, 6).Radius(RadiusPill).Background(k.Accent)
-			})
-		}
-		if n.Fleet != "" && n.Tone != "" {
-			attentionDot(c, k, n.Tone, n.Open)
-		}
-		if n.Fleet != "" && n.Current {
-			ui.Box(c).Absolute().Left(-railPad + 1).Top(10).Bottom(10).Width(3).
-				Background(k.FG).Label("Current fleet")
-		}
-	})
-	if !n.Open {
-		railTip(c, k, el, n.tip())
-	}
-	return el.Clicked() && !n.Inert
-}
-
-func railTip(c *ui.Context, k Colors, el ui.Element, text string) {
-	ui.TooltipBase(c, el, func(tip ui.Element) {
-		tip.AttachTo(el, ui.AnchorEnd, ui.AnchorStart).MarginStart(Space10)
-		tip.Padding(3, Space8).Radius(RadiusSM).Background(k.FG).TextColor(k.BG)
-		tip.Children(func() { ui.Text(c, text).FontSize(Meta.Size) })
-	})
-}
-
-type Named struct{ ID, Name string }
-
-func Monograms(fleets []Named) map[string]string {
-	bases := make(map[string]string, len(fleets))
-	count := make(map[string]int, len(fleets))
-	for _, f := range fleets {
-		if _, dup := bases[f.ID]; dup {
-			continue
-		}
-		bases[f.ID] = monoBase(f.Name, f.ID)
-		count[bases[f.ID]]++
-	}
-	out := make(map[string]string, len(bases))
-	taken := make(map[string]bool, len(bases))
-	var clash []string
-	for id, base := range bases {
-		if count[base] == 1 {
-			out[id], taken[base] = base, true
-		} else {
-			clash = append(clash, id)
-		}
-	}
-	sort.Strings(clash)
-	for _, id := range clash {
-		head := []rune(bases[id])[:1]
-		h := fnv.New32a()
-		_, _ = h.Write([]byte(id))
-		start := int(h.Sum32() % uint32(len(MonoAlphabet)))
-		out[id] = string(head) + string(MonoAlphabet[start])
-		for i := range MonoAlphabet {
-			m := string(head) + string(MonoAlphabet[(start+i)%len(MonoAlphabet)])
-			if !taken[m] {
-				out[id], taken[m] = m, true
-				break
-			}
-		}
-	}
-	return out
-}
-
-func wideRune(r rune) bool {
-	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
-}
-
-func monoBase(name, id string) string {
-	var words, letters []rune
-	for _, w := range strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		r := []rune(w)
-		words = append(words, unicode.ToUpper(r[0]))
-		for _, x := range r {
-			letters = append(letters, unicode.ToUpper(x))
-		}
-	}
-	pick := letters
-	if len(words) > 1 {
-		pick = words
-	}
-	if len(pick) > 0 && wideRune(pick[0]) {
-		return string(pick[:1])
-	}
-	for _, r := range strings.ToUpper(id) {
-		if len(pick) >= 2 {
-			break
-		}
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			pick = append(pick, r)
-		}
-	}
-	for len(pick) < 2 {
-		pick = append(pick, MonoUnknown)
-	}
-	return string(pick[:2])
-}
-
 func FleetTip(id string) string { return "Fleet ID " + id }
 
-func attentionDot(c *ui.Context, k Colors, tone string, open bool) {
-	shape := func() {
-		ui.Row(c).Size(10, 10).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			switch tone {
-			case "fail":
-				ui.Box(c).Size(10, 10).Radius(RadiusPill).Background(k.Fail)
-			case "wait":
-				ui.Box(c).Size(10, 10).Radius(RadiusPill).Border(2, k.Wait)
-			case "neutral":
-				ui.Box(c).Size(6, 6).Radius(RadiusPill).Background(k.Muted)
-			case "unavailable":
-				ui.Box(c).Size(8, 2).Radius(RadiusPill).Background(k.Muted)
-			}
-		})
-	}
-	if open {
-		shape()
-		return
-	}
-	ui.Box(c).Absolute().Top(-2).Right(-4).Padding(2).Radius(RadiusPill).Background(k.Panel).Children(shape)
-}
-
-func countPill(c *ui.Context, text string, bg, fg ui.Color) {
+func CountPill(c *ui.Context, text string, bg, fg ui.Color) {
 	ui.Row(c).Height(Badge).MinWidth(Badge).Padding(0, 5).Radius(RadiusPill).Background(bg).
 		Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, text).FontSize(Meta.Size).Bold().TextColor(fg).FontFeatures("tnum")
@@ -311,54 +43,15 @@ func countPill(c *ui.Context, text string, bg, fg ui.Color) {
 
 type Tab struct {
 	Key, Label, Keys string
+	Icon             *ui.SVG
+	IconColor        ui.Color
 	Current          bool
 	Count            int
 	CountBG, CountFG ui.Color
 	Dot              bool
 }
 
-func MenuButton(c *ui.Context, k Colors) bool {
-	b := ui.ButtonBase(c.Key("nav:menu")).Size(Row, Row).Radius(RadiusMD).
-		Background(ui.Transparent).Justify(ui.Center).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Label("Menu")
-	b.Children(func() { ui.Icon(c, Icon("menu")).TextColor(k.Muted) })
-	return b.Clicked()
-}
-
-func MastheadTabs(c *ui.Context, k Colors, id, name string, onMenu func(), trailing func(), tabs []Tab, pick func(string)) {
-	h := float32(Mast)
-	if len(tabs) > 0 {
-		h += TabHeight
-	}
-	ui.Column(c).Height(h).BorderWidth(0, 0, 1, 0).BorderColor(k.Line).
-		Label("Masthead").Children(func() {
-		ui.Box(c).Height(3).Background(k.Tint[TintOf(id)])
-		mastheadRow(c, k, id, name, Space12, onMenu, trailing)
-		if len(tabs) > 0 {
-			Tabs(c, k, tabs, pick)
-		}
-	})
-}
-
-func mastheadRow(c *ui.Context, k Colors, id, name string, pad float32, onMenu, trailing func()) {
-	tint := k.Tint[TintOf(id)]
-	ui.Row(c).Grow(1).Padding(0, pad).Gap(Space12).AlignItems(ui.Center).Children(func() {
-		if onMenu != nil && MenuButton(c, k) {
-			onMenu()
-		}
-		ui.Icon(c, Icon("mark")).Size(22, 22).TextColor(tint)
-		title := ui.Text(c, name).FontSize(Title.Size).LineHeight(Title.Line).Bold().SingleLine().Ellipsis("…")
-		if id != "" {
-			title.Description(FleetTip(id)).Focusable()
-			ui.TooltipBase(c, title, func(tip ui.Element) {
-				tip.Padding(3, Space8).Radius(RadiusSM).Background(k.FG).TextColor(k.BG)
-				tip.Children(func() { ui.Text(c, FleetTip(id)).Font(Mono).FontSize(Meta.Size) })
-			})
-		}
-		ui.Spacer(c)
-		trailing()
-	})
-}
+func itoa(n int) string { return strconv.Itoa(n) }
 
 func Tabs(c *ui.Context, k Colors, tabs []Tab, pick func(string)) {
 	ui.Row(c).Height(TabHeight).BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Label("Tabs").Children(func() {
@@ -374,7 +67,7 @@ func Tabs(c *ui.Context, k Colors, tabs []Tab, pick func(string)) {
 			el.Children(func() {
 				ui.Text(c, tab.Label).FontSize(Body.Size).Bold().TextColor(fg).SingleLine()
 				if tab.Count > 0 {
-					countPill(c, fmt.Sprint(tab.Count), tab.CountBG, tab.CountFG)
+					CountPill(c, itoa(tab.Count), tab.CountBG, tab.CountFG)
 				}
 				if tab.Dot {
 					ui.Box(c).Size(6, 6).Radius(RadiusPill).Background(k.Accent).Label("Working")

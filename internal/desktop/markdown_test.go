@@ -39,7 +39,7 @@ func reportAppWith(t *testing.T, body, home string, tweak func(*fixture)) (*desk
 	draftDir(t, app)
 	app.Boot()
 	tt := newTester(app)
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	click(t, tt, "Cookie fixed")
 	click(t, tt, "Open r1")
 	if app.Screen != desktop.TaskScreen || app.Ref != "t1" {
@@ -200,8 +200,10 @@ func TestEveryMarkdownBearingTextRendersTables(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := newApp(t, f)
-			tt := newTester(app)
+			tt := newSplitTester(app)
 			if tc.ref == "" {
+				click(t, tt, "Close")
+				tt.Frame()
 			} else {
 				app.OpenRef(tc.ref)
 				tt.Frame()

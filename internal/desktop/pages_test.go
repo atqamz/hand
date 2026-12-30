@@ -326,7 +326,7 @@ func TestAnUnreadDecisionAnswerSaysSoAndThePageCatchesUp(t *testing.T) {
 func TestAReportOpensItsTaskAtItsCard(t *testing.T) {
 	f := viewFixture(t)
 	app := newApp(t, f)
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	app.OpenRef("t1")
 	tt.Frame()
 	if y, _ := desktop.ViewerScroll(app); y != 0 {
@@ -364,8 +364,8 @@ func TestAReportInNeedsOpensItsTaskAtItsCard(t *testing.T) {
 	delete(f.report, fleetID)
 	app := newApp(t, f)
 	app.Task, app.Attempt = desktop.TaskDetail{}, desktop.AttemptDetail{}
-	tt := newTesterAt(app, 1800, 900)
-	click(t, tt, "Board")
+	tt := newTesterAt(app, 2248, 900)
+	click(t, tt, "Chat")
 	click(t, tt, "Cookie fixed")
 	click(t, tt, "Open r1")
 	if app.Screen != desktop.TaskScreen || app.Ref != "t1" || desktop.PageReport(app) != "r1" {
@@ -1019,7 +1019,7 @@ func TestAnOpenAttemptPageFollowsItsTranscript(t *testing.T) {
 	clock := newFakeClock()
 	app.Clock = clock
 	app.StartRefresh()
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 700)
 	app.OpenRef("a1")
 	tt.Frame()
 	mustText(t, tt, "Please fix the cookie.")
@@ -1100,7 +1100,7 @@ func TestAnOpenDecisionPageTurnsAnsweredOnAPoll(t *testing.T) {
 	clock := newFakeClock()
 	app.Clock = clock
 	app.StartRefresh()
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	app.OpenRef("d1")
 	tt.Frame()
 	mustText(t, tt, "Send answer")

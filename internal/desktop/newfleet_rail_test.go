@@ -161,7 +161,7 @@ func TestCancelLeavesTheFormAndTheNextOpenIsFresh(t *testing.T) {
 	click(t, tt, "Cancel")
 	tt.Frame()
 	mustNotText(t, tt, "Create fleet")
-	mustText(t, tt, "Show tasks")
+	mustText(t, tt, "Close")
 	if desktop.NewFleetOpen(app) || !hasMark(tt, "Current fleet") {
 		t.Fatal("cancel did not return to the fleet")
 	}
@@ -173,7 +173,7 @@ func TestCancelLeavesTheFormAndTheNextOpenIsFresh(t *testing.T) {
 }
 
 func TestPickingAFleetOrAPageClosesTheForm(t *testing.T) {
-	for _, target := range []string{"second", "Tasks", "Board"} {
+	for _, target := range []string{"second", "Tasks", "Chat"} {
 		t.Run(target, func(t *testing.T) {
 			app, tt := railApp(t, &newFleetSpy{}, &folderPicker{})
 			click(t, tt, "New fleet")
@@ -358,7 +358,7 @@ func TestOnlyNewFleetIsSelectedWhileTheFormShows(t *testing.T) {
 				app.Show(screen)
 				click(t, tt, "New fleet")
 				tt.Frame()
-				board, tasks, add := tabPixel(t, tt, "Board"), tabPixel(t, tt, "Tasks"), railPixel(t, tt)
+				board, tasks, add := tabPixel(t, tt, "Chat"), tabPixel(t, tt, "Tasks"), railPixel(t, tt)
 				if board != tasks {
 					t.Fatalf("screen %v: Board %v and Tasks %v differ under the form", screen, board, tasks)
 				}
@@ -375,7 +375,7 @@ func TestOnlyNewFleetIsSelectedWhileTheFormShows(t *testing.T) {
 				tt.SetDark(dark)
 				app.Show(screen)
 				tt.Frame()
-				if _, ok := tt.Find("Board"); ok {
+				if _, ok := tt.Find("Chat"); ok {
 					t.Fatalf("with none, screen %v: a Board tab is drawn", screen)
 				}
 				if add := railPixel(t, tt); add == idle {

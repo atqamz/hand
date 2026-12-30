@@ -469,8 +469,7 @@ func historySnippet(text string) []snippetPart {
 }
 
 func (a *App) historyPage(c *ui.Context, k kit.Colors, p palette) {
-	w, _ := c.Size()
-	m := max(float32(kit.Space20), (w-kit.Measure)/2)
+	m := a.pageMargin(c)
 	page := ui.Scroll(c).Key("history-scroll").Grow(1).Padding(kit.Space20, m, 32).
 		TrackScroll(&a.hi.scroll).Focusable().FocusRing(false).Label("Conversation")
 	page.Children(func() {

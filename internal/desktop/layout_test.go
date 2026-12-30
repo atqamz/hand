@@ -24,6 +24,7 @@ const (
 	hitClickable   = 1 << 0
 	hitFocusable   = 1 << 1
 	hitEditable    = 1 << 2
+	hitScrollX     = 1 << 4
 	hitScrollY     = 1 << 5
 	hitAbsolute    = 1 << 8
 	hitDraggable   = 1 << 12
@@ -61,7 +62,7 @@ const (
 	linuxInk   = 4.4
 	darwinInk  = 4.0
 	windowsInk = 3.3
-	chromeTop  = kit.HeaderHeight + kit.Sheet
+	chromeTop  = kit.Mast + kit.TabHeight
 )
 
 type textBox struct {
@@ -236,7 +237,11 @@ func noOverflow(tt *ui.Tester, width, height int, vertical bool, known []hitBox)
 }
 
 func inChrome(h hitBox, width int) bool {
-	return h.R.Y+h.R.H/2 < chromeTop || width >= kit.BoardWidth && inRail(h)
+	if width >= kit.BoardWidth {
+		head := width < splitFrom && h.R.Y+h.R.H/2 < kit.Sheet && h.R.X+h.R.W <= float32(width)-kit.ListWidth+layoutSlack
+		return inSidebar(h) || head
+	}
+	return h.R.Y+h.R.H/2 < chromeTop
 }
 
 func smallTargets(hits []hitBox, tol tolerance, width int) []string {
@@ -270,12 +275,17 @@ func pastClip(hits []hitBox) []string {
 			if c.Flags&hitClip == 0 || c.R.W < 100 || c.R.H < 30 {
 				continue
 			}
-			if h.R.X >= c.R.X && h.R.X < c.R.X+c.R.W && cy >= c.R.Y && cy < c.R.Y+c.R.H && h.R.X+h.R.W > c.R.X+c.R.W+layoutSlack {
+			if h.R.X >= c.R.X && h.R.X < c.R.X+c.R.W && cy >= c.R.Y && cy < c.R.Y+c.R.H && h.R.X+h.R.W > c.R.X+c.R.W+layoutSlack && !overlaid(hits[:i+1], h) {
 				out = append(out, fmt.Sprintf("hit target %s reaches past the clip %s", describe(h.R), describe(c.R)))
 			}
 		}
 	}
 	return out
+}
+
+func overlaid(hits []hitBox, h hitBox) bool {
+	const panel = hitAbsolute | hitScrollY
+	return slices.ContainsFunc(hits, func(o hitBox) bool { return o.Flags&panel == panel && inside(h.R, o.R) })
 }
 
 func scrolledAway(before []hitBox, h hitBox) bool {
@@ -296,11 +306,11 @@ func resizeGrip(h hitBox) bool {
 }
 
 const (
-	railWidth = 56
 	gripWidth = 8
+	splitFrom = 1260
 )
 
-func inRail(h hitBox) bool { return h.R.X+h.R.W <= railWidth+layoutSlack }
+func inSidebar(h hitBox) bool { return h.R.X+h.R.W <= kit.SidebarWidth+layoutSlack }
 
 func badge(s string) bool {
 	if len(s) == 0 || len(s) > 3 {
@@ -392,6 +402,9 @@ func clippedAway(x ui.Rect, hits []hitBox, width, height int) bool {
 		return true
 	}
 	for _, h := range hits {
+		if h.Flags&hitScrollX != 0 && h.R.W >= 100 && x.X >= h.R.X+h.R.W-layoutSlack && x.Y >= h.R.Y && x.Y < h.R.Y+h.R.H {
+			return true
+		}
 		if h.Flags&(hitClip|hitScrollY) == 0 || h.R.W < 100 || h.R.H < 100 || x.X < h.R.X || x.X >= h.R.X+h.R.W {
 			continue
 		}
@@ -527,7 +540,7 @@ func strayed(v layer) []string {
 
 func landmark(s string) bool {
 	switch s {
-	case "Masthead", "Tabs", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer", "Sections", "Waiting", "Waiting on you", "All clear", "Triage":
+	case "Masthead", "Tabs", "Workers", "Supervisor", "Pages and fleets", "iroh ready", "Document actions", "alert stats", "Rendered or Source", "Composer", "Sections", "Waiting", "Waiting on you", "All clear", "Triage":
 		return true
 	}
 	return named(s) || strings.HasPrefix(s, "Message from ") || strings.HasPrefix(s, "alert ")

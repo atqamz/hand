@@ -65,6 +65,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 				a.sendButton(c, k)
 			})
 		})
+		a.keepComposerFocus(message)
 		if message.FocusWithin() {
 			a.typingIn = typingChat
 			a.sec.focusNext = false
@@ -72,6 +73,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 		if a.focusComposer {
 			message.Focus()
 			a.focusComposer = false
+			a.typingIn = typingChat
 		}
 		a.chipRow(c, k, message)
 		if a.DraftErr != "" {
@@ -93,6 +95,23 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 		box.BorderColor(k.Accent).Shadow(0, 0, 0, 1, k.Accent)
 	}
 	a.composerH = box.Bounds().H
+}
+
+type composerPlace struct{ narrow, split, viewer bool }
+
+func (a *App) keepComposerFocus(message ui.Element) {
+	at := composerPlace{a.narrow, a.splitFits() && (a.viewerOpen() || a.detailOpen()), a.viewerOpen()}
+	moved := at != a.composerAt && at.viewer == a.composerAt.viewer
+	a.composerAt = at
+	switch {
+	case moved && a.composerWas:
+		message.Focus()
+		message.SetTextSelection(a.caretFrom, a.caretTo)
+		a.composerHeld = true
+	case message.FocusWithin():
+		a.composerHeld = true
+		a.caretFrom, a.caretTo = message.TextSelection()
+	}
 }
 
 func (a *App) composerBasis(c *ui.Context, message ui.Element) float32 {

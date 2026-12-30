@@ -170,7 +170,7 @@ func TestRightClickOnATicketAndAListRow(t *testing.T) {
 
 		app := newApp(t, taskFixture(t))
 		tt = sized(t, app, 1100, 760, dark)
-		tt.Frame()
+		openTasks(t, tt, 1100)
 		wanted(t, "task row menu", menuItems(t, tt, "task t1"), "Open", "Copy t1", "Copy link")
 		chooseMenu(t, tt, "task t1", "Copy t1")
 		if got := tt.Clipboard(); got != "t1" {
@@ -200,7 +200,7 @@ func TestRightClickOnATicketAndAListRow(t *testing.T) {
 func TestSelectableTextMenusKeepCopyAndSelectAll(t *testing.T) {
 	themes(t, func(t *testing.T, dark bool, _ string) {
 		tt := sized(t, newApp(t, taskFixture(t)), 1100, 760, dark)
-		tt.Frame()
+		openTasks(t, tt, 1100)
 		items := menuItems(t, tt, "t1")
 		wanted(t, "task cell menu", items, "Open", "Copy t1", "Copy link")
 		if slices.Contains(items, "-") {

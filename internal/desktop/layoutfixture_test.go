@@ -386,7 +386,7 @@ func layoutScenes() []layoutScene {
 			app, _ := skillsApp(t, goldenFixture(t))
 			return sized(t, app, w, h, dark)
 		}},
-		{name: "overflow-menu", modal: narrow, dialog: 25, web: "menu", under: boardOpen(goldenFixture, nil), open: func(t *testing.T, w, h int, dark bool) *ui.Tester {
+		{name: "overflow-menu", modal: narrow, dialog: 24, web: "menu", under: boardOpen(goldenFixture, nil), open: func(t *testing.T, w, h int, dark bool) *ui.Tester {
 			t.Helper()
 			tt := sized(t, newApp(t, goldenFixture(t)), w, h, dark)
 			click(t, tt, menuButton(w))
@@ -399,7 +399,7 @@ func narrow(width int) bool { return width < 900 }
 
 func menuButton(width int) string {
 	if width < 900 {
-		return "Menu"
+		return "Places"
 	}
 	return "More"
 }

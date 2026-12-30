@@ -1538,8 +1538,9 @@ func chevronPointsDown(t *testing.T, tt *ui.Tester, name string) bool {
 	}
 	img := tt.Image()
 	mid := int(r.Y + r.H/2)
-	const x0, x1 = 1050, 1080
-	bg := img.RGBAAt(1046, mid)
+	x0 := int(r.X+r.W) - 34
+	x1 := x0 + 30
+	bg := img.RGBAAt(x0-4, mid)
 	y0, y1 := -1, -1
 	for y := mid - 12; y <= mid+12; y++ {
 		for x := x0; x < x1; x++ {

@@ -83,8 +83,7 @@ func alertRefLink(ref string) bool {
 }
 
 func (a *App) alertsPage(c *ui.Context, k kit.Colors, p palette) {
-	w, _ := c.Size()
-	m := max(float32(kit.Space20), (w-kit.Measure)/2)
+	m := a.pageMargin(c)
 	page := ui.Scroll(c).Key("alerts-scroll").Grow(1).Padding(kit.Space20, m, 32).
 		TrackScroll(&a.al.scroll).Focusable().FocusRing(false).Label("Alerts")
 	page.Children(func() {
@@ -130,12 +129,21 @@ func (a *App) alertsBody(c *ui.Context, p palette) {
 	}
 	a.alertChart(c, p, d.Alerts, slow)
 	scale := alertScale(d.Alerts, slow)
-	ui.Column(c).Gap(0).Label("alert receipts").Children(func() {
-		a.alertHead(c, p)
-		for _, r := range d.Alerts {
-			a.alertRow(c, p, r, scale)
-		}
-	})
+	table := func() ui.Element {
+		t := ui.Column(c).Gap(0).Label("alert receipts")
+		t.Children(func() {
+			a.alertHead(c, p)
+			for _, r := range d.Alerts {
+				a.alertRow(c, p, r, scale)
+			}
+		})
+		return t
+	}
+	if a.pageWidth(c)-2*a.pageMargin(c) >= alertTableMin {
+		table()
+		return
+	}
+	ui.ScrollHorizontal(c.Key("alerts-table")).Shrink(0).Children(func() { table().Width(alertTableMin).Shrink(0) })
 }
 
 func (a *App) alertStats(c *ui.Context, p palette, s AlertStats) {
@@ -307,6 +315,8 @@ type alertCol struct {
 	title string
 	width float32
 }
+
+const alertTableMin = 772
 
 var alertCols = []alertCol{{"Sent", 104}, {"Kind", 140}, {"Ref", 40}, {"Alert", 0}, {"Delay", 140}, {"Fetched", 104}, {"Read", 104}}
 

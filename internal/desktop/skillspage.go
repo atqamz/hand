@@ -194,8 +194,7 @@ func withEntry[V any](m map[string]V, key string, v V) map[string]V {
 }
 
 func (a *App) skillsPage(c *ui.Context, k kit.Colors, p palette) {
-	w, _ := c.Size()
-	m := max(float32(kit.Space20), (w-kit.Measure)/2)
+	m := a.pageMargin(c)
 	key, label, scroll := "skills-scroll", "Skills", &a.sk.scroll
 	switch a.skillsTab {
 	case secretsTab:

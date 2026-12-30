@@ -102,7 +102,7 @@ func TestTheOpenNeedHasTheTonedHeaderOfItsBand(t *testing.T) {
 	}
 }
 
-func TestTicketsRunInTheBoardsOrderAndTheHeaderCountsEachKind(t *testing.T) {
+func TestNeedsRunDownTheRightColumnInTheBoardsOrderAndCountEachKind(t *testing.T) {
 	f := needsWith(t, func(st *desktop.Status) {
 		st.Needs.Items = []desktop.Need{
 			{Kind: "failure", Ref: "a2", Title: "Failing run", Word: "FAILED", Tone: "fail", Task: "t2", Attempt: "a2"},
@@ -122,13 +122,13 @@ func TestTicketsRunInTheBoardsOrderAndTheHeaderCountsEachKind(t *testing.T) {
 		if !ok {
 			t.Fatalf("no ticket %q in %q", label, tt.Texts())
 		}
-		if r.X <= last {
-			t.Errorf("%q is at x=%v, not right of the ticket before it (%v)", label, r.X, last)
+		if r.Y <= last {
+			t.Errorf("%q is at y=%v, not under the row before it (%v)", label, r.Y, last)
 		}
-		if r.W != kit.TicketWidth {
-			t.Errorf("%q is %v wide, want %d", label, r.W, kit.TicketWidth)
+		if r.X < 1440-kit.ListWidth || r.X+r.W > 1440 {
+			t.Errorf("%q is at %v, want it inside the right column", label, r)
 		}
-		last = r.X
+		last = r.Y
 	}
 	mustText(t, tt, "Waiting on you", "1 failed", "2 decisions", "2 reports")
 	for _, kind := range []string{"FAILED", "DECISION", "REPORT"} {

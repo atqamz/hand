@@ -401,7 +401,7 @@ func TestTheAlertsChartDrawsAnUnacknowledgedBarHollowAndASlowBarAmber(t *testing
 			if px("decision.asked d4 not acknowledged", 0.5, 0.5) {
 				t.Error("the unacknowledged bar is filled, want an outline")
 			}
-			if !px("decision.asked d4 not acknowledged", 0.02, 0.5) {
+			if !px("decision.asked d4 not acknowledged", 0.5, 0.95) {
 				t.Error("the unacknowledged bar has no outline")
 			}
 			if !amber("attempt.failed a3 1m35s") {

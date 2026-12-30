@@ -21,7 +21,7 @@ func TestScenesTasksOnlyFailureDrawsTheErrorCard(t *testing.T) {
 			app := newApp(t, f)
 			tt := sized(t, app, tc.width, tc.height, tc.dark)
 			if tc.width < 1000 {
-				click(t, tt, "Tasks")
+				clickWorkingTab(t, tt)
 			}
 			tt.Frame()
 			mustNotText(t, tt, "The board could not be read")
@@ -47,7 +47,7 @@ func TestScenesTasksOnlyFailureDrawsTheErrorCard(t *testing.T) {
 					mustNotText(t, tt, tasksFailed)
 					mustNotText(t, tt, "Retry")
 				}
-				click(t, tt, "Tasks")
+				clickWorkingTab(t, tt)
 				tt.Frame()
 			}
 			f.tasksErr = nil

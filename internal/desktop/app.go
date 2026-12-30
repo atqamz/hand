@@ -133,6 +133,7 @@ type App struct {
 	needClosedTop  string
 	needReveal     string
 	railFocus      string
+	railReveal     string
 	railOpen       string
 	railFleet      string
 	railSeen       []Need
@@ -247,12 +248,11 @@ type App struct {
 	docShown     string
 	recentDocs   []string
 
-	Draft     string
-	TaskQuery string
-	DraftDir  string
-	DraftErr  string
-	SendErr   string
-	draftAt   time.Time
+	Draft    string
+	DraftDir string
+	DraftErr string
+	SendErr  string
+	draftAt  time.Time
 
 	draftRestored bool
 	draftTimer    func()
@@ -264,6 +264,7 @@ type App struct {
 	Search         TaskSearch
 	Alerts         AlertsData
 	SearchQuery    TaskSearchQuery
+	searched       bool
 	SearchQ        string
 	SearchStatus   string
 	SearchProject  string
@@ -371,6 +372,7 @@ type App struct {
 	viewerFocus   bool
 	restore       scrollMemo
 	workW         float32
+	winW          float32
 	supCollapsed  bool
 	openerRef     string
 	focusBack     string
@@ -384,6 +386,11 @@ type App struct {
 	latestSpoken  int
 	latestSince   time.Time
 	focusComposer bool
+	composerHeld  bool
+	composerWas   bool
+	composerAt    composerPlace
+	caretFrom     int
+	caretTo       int
 	auth          bool
 	noFleets      bool
 	wantStart     bool
@@ -651,7 +658,7 @@ func (a *App) SelectFleet(id string) {
 	a.openerRef, a.boardFocus = "", false
 	a.disarmStop()
 	a.recallBoard()
-	a.Search, a.SearchQuery = TaskSearch{}, TaskSearchQuery{}
+	a.Search, a.SearchQuery, a.searched = TaskSearch{}, TaskSearchQuery{}, false
 	a.SearchQ, a.SearchStatus, a.SearchProject, a.SearchSince, a.SearchUntil = "", "", "", "", ""
 	a.SearchErr, a.SearchBusy = "", false
 	a.searchStale, a.searchStaleErr = false, ""
@@ -1101,7 +1108,7 @@ func (a *App) CloseViewer() {
 	}
 	if a.openerRef != "" && !a.liveRef(a.openerRef) || a.Screen == DocScreen && a.base == BoardScreen {
 		a.boardFocus = true
-	} else if a.taskRowRef(a.focusBack) {
+	} else if a.taskRowRef(strings.TrimPrefix(a.focusBack, workerFocus)) {
 		a.refocus, a.refocusAge = a.focusBack, 0
 	} else if a.base == BoardScreen {
 		a.boardFocus = true
@@ -2060,10 +2067,10 @@ func (a *App) Reload() {
 	}
 	id, ctx, cancel := a.nextLoad()
 	a.setErr("")
-	post, withTasks := a.Post, a.tabFor != ""
+	post := a.Post
 	if post == nil {
 		a.Loading = false
-		l := fetch(a.Model, ctx, a.Fleet.ID, a.Screen, a.Ref, withTasks)
+		l := fetch(a.Model, ctx, a.Fleet.ID, a.Screen, a.Ref)
 		cancel()
 		a.apply(l)
 		a.reloadDoc()
@@ -2073,7 +2080,7 @@ func (a *App) Reload() {
 	post(func() {})
 	model, fleet, screen, ref := a.Model, a.Fleet.ID, a.Screen, a.Ref
 	go func() {
-		l := fetch(model, ctx, fleet, screen, ref, withTasks)
+		l := fetch(model, ctx, fleet, screen, ref)
 		cancel()
 		post(func() {
 			if id != a.loadID {
@@ -2202,7 +2209,7 @@ func (a *App) pollOnce(gen, tick int) {
 	}
 	for i, rc := range cursors {
 		rs := &a.reads[i]
-		if i == readTasks && isBase(screen) {
+		if i == readTasks && screen == BoardScreen {
 			a.pollSkipped[i] = true
 			continue
 		}
@@ -2536,7 +2543,7 @@ type loaded struct {
 	TasksOK     bool
 }
 
-func fetch(model ReadModel, ctx context.Context, fleet string, screen Screen, ref string, withTasks bool) loaded {
+func fetch(model ReadModel, ctx context.Context, fleet string, screen Screen, ref string) loaded {
 	l := loaded{Screen: screen}
 	if screen == AlertsScreen {
 		l.Old = alertsOld(ctx, model, fleet)
@@ -2552,12 +2559,11 @@ func fetch(model ReadModel, ctx context.Context, fleet string, screen Screen, re
 	if ctx.Err() != nil {
 		return l
 	}
-	if screen == BoardScreen || withTasks {
-		l.Tasks, err = model.Tasks(ctx, fleet, true)
-		l.TasksOK = err == nil
-		if err != nil && ctx.Err() == nil && screen == BoardScreen {
-			l.Err = friendly(err)
-		}
+	var tasksErr error
+	l.Tasks, tasksErr = model.Tasks(ctx, fleet, true)
+	l.TasksOK = tasksErr == nil
+	if tasksErr != nil && ctx.Err() == nil && screen == BoardScreen {
+		l.Err = friendly(tasksErr)
 	}
 	switch screen {
 	case TaskScreen:

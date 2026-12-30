@@ -216,6 +216,8 @@ func TestLoadingOlderMessagesKeepsTheReaderInPlace(t *testing.T) {
 func TestAChangeAboveOrBelowKeepsTheReaderInPlace(t *testing.T) {
 	eachTheme(t, func(t *testing.T, dark bool) {
 		app, tt := conversation(t, longTalk(1000), dark)
+		tt.SetSize(1100, 1100)
+		tt.Frame()
 		for range 8 {
 			scrollChat(t, tt, -400)
 		}
@@ -247,7 +249,7 @@ func TestAChangeAboveOrBelowKeepsTheReaderInPlace(t *testing.T) {
 			}
 		}
 		before, _ := tt.Find(wrapped)
-		for _, size := range [][2]int{{900, 600}, {1400, 900}, {1100, 760}} {
+		for _, size := range [][2]int{{900, 600}, {1400, 900}, {1100, 1100}} {
 			tt.SetSize(size[0], size[1])
 			tt.Frame()
 			stays(t, tt, line, at, fmt.Sprintf("the window became %d wide", size[0]))

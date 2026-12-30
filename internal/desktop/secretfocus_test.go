@@ -192,6 +192,8 @@ func TestAnOldFocusRequestMovesNoKeysAtAnotherWidth(t *testing.T) {
 	const message, field = "Message the supervisor", "Value of deploy-key"
 	start := func(t *testing.T) *heldWindow {
 		h := secretHolding(t, theCardsPage, decisionNeed("d1"), otherWorker("a7"))
+		h.tt.SetSize(splitWidth, 760)
+		h.wait()
 		h.app.Clock = h.clock
 		h.app.StartRefresh()
 		h.app.OpenRef("t1")
@@ -223,7 +225,7 @@ func TestAnOldFocusRequestMovesNoKeysAtAnotherWidth(t *testing.T) {
 		h.click(field)
 		h.tt.Type(madeUpSecret)
 		h.wait()
-		h.tt.SetSize(1100, 760)
+		h.tt.SetSize(splitWidth, 760)
 		h.wait()
 		writes(t, h, field)
 		h.press(ui.KeyEnter)
@@ -251,7 +253,7 @@ func TestAnOldFocusRequestMovesNoKeysAtAnotherWidth(t *testing.T) {
 		h.click(message)
 		h.tt.Type("later")
 		h.wait()
-		for _, width := range []int{400, 1100} {
+		for _, width := range []int{400, splitWidth} {
 			h.tt.SetSize(width, 760)
 			h.wait()
 		}

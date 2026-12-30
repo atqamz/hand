@@ -69,7 +69,7 @@ func TestTheRailOpensTheSkillsPage(t *testing.T) {
 		t.Fatalf("screen = %v", app.Screen)
 	}
 	mustText(t, tt, "Fleets / golden / skills", "secondhand")
-	click(t, tt, "Board")
+	click(t, tt, "Chat")
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("screen = %v", app.Screen)
 	}

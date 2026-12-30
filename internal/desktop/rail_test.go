@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -62,7 +63,13 @@ func TestATicketReadsItsAgeInTheBoardsUnits(t *testing.T) {
 	tt := sized(t, newApp(t, f), 1800, 900, false)
 	tt.Frame()
 	for _, age := range []string{"<1m", "1m", "59m", "1h", "23h", "1d", "2d"} {
-		if n := countExact(tt, age); n != 1 {
+		n := 0
+		for _, text := range tt.Texts() {
+			if parts := strings.Split(text, " · "); strings.HasPrefix(text, "REPORT ") && slices.Contains(parts, age) {
+				n++
+			}
+		}
+		if n != 1 {
 			t.Errorf("age %q is shown %d times, want once in %q", age, n, tt.Texts())
 		}
 	}
@@ -113,134 +120,42 @@ func TestTheRailAndTheStripCountWhatClearedToday(t *testing.T) {
 	}
 }
 
-func TestTheBoardShowsTheRailAndEverySectionShowsTheStrip(t *testing.T) {
+func TestEveryPageKeepsTheNeedsList(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		app := newApp(t, goldenFixture(t))
 		tt := sized(t, app, windowWidth, windowHeight, dark)
 		tt.Frame()
-		mustText(t, tt, "Enter")
+		check := func(where string) {
+			for _, label := range []string{"Waiting on you", "Decision d1: " + decisionTitle, "Report r1: " + reportTitle} {
+				if _, ok := tt.Find(label); !ok {
+					t.Errorf("%s: no %q in %q", where, label, tt.Texts())
+				}
+			}
+		}
 		for _, s := range sections {
 			app.Show(s)
 			tt.Frame()
-			if !hasTextNode(tt, "Waiting") {
-				t.Errorf("screen %v: no strip in %q", s, tt.Texts())
-			}
-			for _, ref := range []string{"a2", "d1", "r1"} {
-				if !hasTextNode(tt, ref) {
-					t.Errorf("screen %v: no chip for %s", s, ref)
-				}
-			}
-			if !tt.HasText("+1 more") {
-				t.Errorf("screen %v: the hidden chip has no count in %q", s, tt.Texts())
-			}
-			mustNotText(t, tt, "Enter")
+			check(fmt.Sprintf("screen %v", s))
 		}
+		app.Show(desktop.BoardScreen)
+		app.OpenRef("t1")
+		tt.Frame()
+		check("a task page")
 	}
 }
 
-func TestAViewerOpenOverTheBoardShowsTheStrip(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
-	tt := newTester(app)
-	app.OpenRef("t1")
-	tt.Frame()
-	if !hasTextNode(tt, "Waiting") {
-		t.Fatalf("a task page over the Board shows %q, want the strip", tt.Texts())
-	}
-}
-
-func TestAStripChipOpensItsNeedOnTheBoard(t *testing.T) {
+func TestAListedNeedOpensFromAPageInTheChat(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
 	app.Show(desktop.TasksScreen)
 	tt.Frame()
-	click(t, tt, "d1")
+	click(t, tt, "Decision d1: "+decisionTitle)
 	tt.Frame()
 	if app.Screen != desktop.BoardScreen {
-		t.Fatalf("the chip left the window on %v", app.Screen)
+		t.Fatalf("the row left the window on %v", app.Screen)
 	}
 	mustText(t, tt, "Send answer")
 	mustNotText(t, tt, "View a2")
-}
-
-func TestTheWaitingStripNamesTheFirstNeedsWithTheirAge(t *testing.T) {
-	first := reportAged("r1", 29*time.Minute)
-	first.Title = "Export the invoices as CSV"
-	second := decisionNeed("d1")
-	second.Title = "Keep the old cookie name?"
-	second.CreatedAt = sceneNow.Add(-40 * time.Minute).Format(time.RFC3339)
-	third := reportAged("r3", time.Hour)
-	third.Title = "Third title stays out"
-	f := withItems(t, first, second, third)
-	app := newApp(t, f)
-	tt := sized(t, app, windowWidth, windowHeight, false)
-	app.Show(desktop.TasksScreen)
-	tt.Frame()
-	mustText(t, tt, "Export the invoices as CSV", "Keep the old cookie name?", "29m", "40m")
-	mustNotText(t, tt, "Third title stays out")
-	ref, _ := tt.Find("r1")
-	title, _ := tt.Find("Export the invoices as CSV")
-	age, _ := tt.Find("29m")
-	if !(ref.X < title.X && title.X < age.X) {
-		t.Fatalf("strip chip order is r1 %v, title %v, age %v", ref, title, age)
-	}
-}
-
-func TestTicketsAlignAtTheirTop(t *testing.T) {
-	first := reportAged("r1", time.Hour)
-	first.Task = ""
-	first.Title = "A long title that wraps over two lines in the ticket so the content is taller than its neighbour"
-	second := reportAged("r2", 2*time.Hour)
-	f := withItems(t, first, second)
-	tt := sized(t, newApp(t, f), 1440, 900, false)
-	tt.Frame()
-	a, okA := tt.Find("r1")
-	b, okB := tt.Find("r2")
-	if !okA || !okB {
-		t.Fatalf("tickets missing: r1 %v r2 %v in %q", okA, okB, tt.Texts())
-	}
-	if d := a.Y - b.Y; d < -1 || d > 1 {
-		t.Fatalf("ticket headers sit at y %.0f and %.0f, want them aligned at the top", a.Y, b.Y)
-	}
-}
-
-func TestAStripThatCannotHoldEveryChipCountsTheRest(t *testing.T) {
-	items := make([]desktop.Need, 0, 12)
-	for i := range 12 {
-		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
-	}
-	app := newApp(t, withItems(t, items...))
-	tt := sized(t, app, windowWidth, windowHeight, false)
-	app.Show(desktop.TasksScreen)
-	tt.Frame()
-	shown := 0
-	for i := range 12 {
-		if hasTextNode(tt, fmt.Sprintf("r%d", i+1)) {
-			shown++
-		}
-	}
-	if shown == 0 || shown == 12 {
-		t.Fatalf("%d of 12 chips fit; want some but not all", shown)
-	}
-	if want := fmt.Sprintf("+%d more", 12-shown); !hasTextNode(tt, want) {
-		t.Errorf("no %q for the hidden chips in %q", want, tt.Texts())
-	}
-}
-
-func TestAShortWindowKeepsTheStripWhereTheRailWouldEatTheBoard(t *testing.T) {
-	for _, tc := range []struct {
-		height int
-		rail   bool
-	}{{599, false}, {600, true}} {
-		app := newApp(t, goldenFixture(t))
-		tt := sized(t, app, windowWidth, tc.height, false)
-		tt.Frame()
-		if got := hasTextNode(tt, "Waiting on you"); got != tc.rail {
-			t.Errorf("at %d high: rail %v, want %v in %q", tc.height, got, tc.rail, tt.Texts())
-		}
-		if !tc.rail && !hasTextNode(tt, "Waiting") {
-			t.Errorf("at %d high: no strip in %q", tc.height, tt.Texts())
-		}
-	}
 }
 
 func TestJAndKMoveTheFocusAndOpenTheTicketTheyLandOn(t *testing.T) {
@@ -474,86 +389,76 @@ func TestAnAnsweredDecisionsTicketGoesInert(t *testing.T) {
 	mustNotText(t, tt, "Send answer")
 }
 
-func TestARailThatOverflowsKeepsTheFocusedTicketInViewAndCountsTheRest(t *testing.T) {
-	items := make([]desktop.Need, 0, 8)
-	for i := range 8 {
+func TestAListThatOverflowsKeepsTheFocusedNeedInView(t *testing.T) {
+	items := make([]desktop.Need, 0, 16)
+	for i := range 16 {
 		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
 	}
 	tt := sized(t, newApp(t, withItems(t, items...)), windowWidth, windowHeight, false)
 	tt.Frame()
-	title := func(i int) string { return fmt.Sprintf("Report r%d", i) }
-	if _, ok := tt.Find(title(1)); !ok {
-		t.Fatal("the first ticket is not shown")
+	inView := func(i int) bool {
+		r, ok := tt.Find(fmt.Sprintf("Report r%d: Report r%d", i, i))
+		return ok && r.H > 0 && r.Y >= 0 && r.Y+r.H <= windowHeight
 	}
-	if _, ok := tt.Find(title(8)); ok {
-		t.Fatal("the eighth ticket fits a 1100 wide window")
+	if !inView(1) || inView(16) {
+		t.Fatalf("want the first need in view and the last one below the window: %q", tt.Texts())
 	}
-	hidden := 0
-	for i := 1; i <= 8; i++ {
-		if _, ok := tt.Find(title(i)); !ok {
-			hidden++
-		}
-	}
-	mustText(t, tt, fmt.Sprintf("+%d more", hidden))
-	for range 7 {
+	for range 15 {
 		tt.Key(0, ui.KeyK)
+		tt.Frame()
 	}
-	tt.Frame()
-	if _, ok := tt.Find(title(8)); !ok {
-		t.Fatalf("the focused ticket scrolled out of the rail: %q", tt.Texts())
-	}
-	if _, ok := tt.Find(title(1)); ok {
-		t.Error("the first ticket stayed beside the eighth")
+	if !inView(16) {
+		t.Fatalf("the focused need is out of view: %q", tt.Texts())
 	}
 }
 
-func TestTheNarrowNeedsTabHoldsTheRailAndOtherTabsTheStrip(t *testing.T) {
+func TestOnlyTheNarrowNeedsTabHoldsTheList(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := sized(t, app, 780, 760, false)
 	click(t, tt, "Needs")
-	mustText(t, tt, "View a2")
-	if hasTextNode(tt, "Waiting") {
-		t.Fatalf("the Needs tab shows the strip: %q", tt.Texts())
-	}
-	click(t, tt, "Tasks")
-	if !hasTextNode(tt, "Waiting") {
-		t.Fatalf("the Tasks tab shows %q, want the strip", tt.Texts())
-	}
+	mustText(t, tt, "View a2", "Waiting on you")
+	clickWorkingTab(t, tt)
+	mustNotText(t, tt, "View a2")
+	mustNotText(t, tt, "Waiting on you")
 }
 
-func TestATicketThatLeavesSpikesOutBeforeItIsGone(t *testing.T) {
+func TestANeedThatLeavesSpikesOutWhileTheRowsBelowCloseUp(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
 	tt := newTester(app)
 	next := "Report r1: " + reportTitle
-	x0 := ticketX(t, tt, next)
-	settle := func() float32 { tt.Frame(); return ticketX(t, tt, next) }
+	gone, ok := tt.Find("Decision d1: " + decisionTitle)
+	if !ok {
+		t.Fatalf("no decision row in %q", tt.Texts())
+	}
+	y0 := rowY(t, tt, next)
+	step := y0 - gone.Y
+	settle := func() float32 { tt.Frame(); return rowY(t, tt, next) }
 	refreshWith(app, tt, f, withoutRef("d1"))
-	if x := settle(); x != x0 {
-		t.Fatalf("the next ticket moved to %v at once, want it to stay at %v while the cleared one spikes", x, x0)
+	if y := settle(); math.Abs(float64(y-y0)) > 1 {
+		t.Fatalf("the next row moved to %v at once, want it to stay at %v while the cleared one spikes", y, y0)
 	}
 	tt.Advance(kit.SpikeFor / 2)
-	mid := settle()
-	if mid >= x0 || mid <= x0-kit.TicketWidth-kit.TicketGap {
-		t.Fatalf("half way through the spike the next ticket is at %v, want between %v and %v", mid, x0-kit.TicketWidth-kit.TicketGap, x0)
+	if mid := settle(); mid >= y0-1 || mid <= y0-step+1 {
+		t.Fatalf("half way through the spike the next row is at %v, want between %v and %v", mid, y0-step, y0)
 	}
 	tt.Advance(kit.SpikeFor)
 	tt.Frame()
-	if end := settle(); end != x0-kit.TicketWidth-kit.TicketGap {
-		t.Fatalf("after the spike the next ticket is at %v, want %v", end, x0-kit.TicketWidth-kit.TicketGap)
+	if end := settle(); math.Abs(float64(end-(y0-step))) > 1 {
+		t.Fatalf("after the spike the next row is at %v, want %v", end, y0-step)
 	}
-	if hasTextNode(tt, "d1") {
-		t.Errorf("the cleared ticket is still on the rail: %q", tt.Texts())
+	if _, ok := tt.Find("Decision d1: " + decisionTitle); ok {
+		t.Errorf("the cleared need is still listed: %q", tt.Texts())
 	}
 }
 
-func ticketX(t *testing.T, tt *ui.Tester, label string) float32 {
+func rowY(t *testing.T, tt *ui.Tester, label string) float32 {
 	t.Helper()
 	r, ok := tt.Find(label)
 	if !ok {
 		t.Fatalf("no %q in %q", label, tt.Texts())
 	}
-	return r.X
+	return r.Y
 }
 
 func TestAReducedMotionTicketLeavesWithoutAMotion(t *testing.T) {
@@ -565,27 +470,12 @@ func TestAReducedMotionTicketLeavesWithoutAMotion(t *testing.T) {
 	refreshWith(app, tt, f, withoutRef("d1"))
 	tt.Frame()
 	tt.Frame()
-	if hasTextNode(tt, "d1") {
+	if tt.HasText(decisionTitle) {
 		t.Errorf("a reduced-motion ticket still lingers: %q", tt.Texts())
 	}
 }
 
-func TestATicketClearedWhileAnotherSectionShowedLeavesNoGhost(t *testing.T) {
-	f := goldenFixture(t)
-	app := newApp(t, f)
-	tt := newTester(app)
-	app.Show(desktop.TasksScreen)
-	tt.Frame()
-	refreshWith(app, tt, f, withoutRef("d1"))
-	app.Show(desktop.BoardScreen)
-	tt.Frame()
-	tt.Frame()
-	if hasTextNode(tt, "d1") {
-		t.Errorf("a ticket cleared out of sight came back as a ghost: %q", tt.Texts())
-	}
-}
-
-func TestScenesTheRailAndTheStrip(t *testing.T) {
+func TestScenesTheNeedsList(t *testing.T) {
 	many := make([]desktop.Need, 0, 9)
 	for i := range 9 {
 		many = append(many, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*40*time.Minute))
@@ -600,38 +490,28 @@ func TestScenesTheRailAndTheStrip(t *testing.T) {
 		play          func(*desktop.App, *ui.Tester)
 		want          []string
 	}{
-		{"rail-cleared-today", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.ClearedToday = 7 }, nil, []string{"Cleared 7 today", "Enter"}},
-		{"rail-overflow", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.Items = many }, func(_ *desktop.App, tt *ui.Tester) {
-			for range 6 {
+		{"list-cleared-today", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.ClearedToday = 7 }, nil, []string{"Cleared 7 today", "Enter"}},
+		{"list-overflow", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.Items = many }, func(_ *desktop.App, tt *ui.Tester) {
+			for range 8 {
 				tt.Key(0, ui.KeyK)
+				tt.Frame()
 			}
-			tt.Frame()
-		}, []string{"Report r7"}},
+		}, []string{"Report r9"}},
 		{"triage-next", windowWidth, windowHeight, nil, func(_ *desktop.App, tt *ui.Tester) { click(t, tt, "Next") }, []string{"Ticket 2 of", "Previous"}},
-		{"triage-tasks", windowWidth, windowHeight, nil, func(_ *desktop.App, tt *ui.Tester) { showTasks(t, tt) }, []string{"Fix login"}},
-		{"rail-all-clear", windowWidth, windowHeight, cleared, nil, []string{"All clear", "Cleared 4 today"}},
-		{"strip-tasks", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.ClearedToday = 2 }, func(app *desktop.App, tt *ui.Tester) {
+		{"triage-tasks", windowWidth, windowHeight, nil, func(_ *desktop.App, tt *ui.Tester) { closeNeed(t, tt) }, []string{"Fix login"}},
+		{"list-all-clear", windowWidth, windowHeight, cleared, nil, []string{"All clear", "Cleared 4 today"}},
+		{"list-tasks", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.ClearedToday = 2 }, func(app *desktop.App, tt *ui.Tester) {
 			app.Show(desktop.TasksScreen)
 			tt.Frame()
-		}, []string{"Waiting", "Cleared 2 today"}},
-		{"strip-overflow", windowWidth, windowHeight, func(st *desktop.Status) { st.Needs.Items = many }, func(app *desktop.App, tt *ui.Tester) {
-			app.Show(desktop.SkillsScreen)
-			tt.Frame()
-		}, []string{"Waiting"}},
-		{"strip-all-clear", windowWidth, windowHeight, cleared, func(app *desktop.App, tt *ui.Tester) {
-			app.Show(desktop.AlertsScreen)
-			tt.Frame()
-		}, []string{"All clear", "Cleared 4 today"}},
-		{"strip-narrow-tasks", 780, 760, nil, func(_ *desktop.App, tt *ui.Tester) { click(t, tt, "Tasks") }, []string{"Waiting"}},
-		{"rail-narrow", 780, 760, nil, nil, []string{"View a2"}},
-		{"rail-narrow-overflow", 880, 760, func(st *desktop.Status) { st.Needs.Items = many }, func(_ *desktop.App, tt *ui.Tester) {
+		}, []string{"Waiting on you", "Cleared 2 today"}},
+		{"list-narrow", 860, 760, nil, nil, []string{"View a2"}},
+		{"list-narrow-overflow", 880, 760, func(st *desktop.Status) { st.Needs.Items = many }, func(_ *desktop.App, tt *ui.Tester) {
 			for range 5 {
 				tt.Key(0, ui.KeyK)
 			}
 			tt.Frame()
 		}, []string{"Report r6"}},
-		{"rail-narrow-short", 880, 600, func(st *desktop.Status) { st.Needs.Items = many }, nil, []string{"Report r1"}},
-		{"strip-short", windowWidth, 560, nil, nil, []string{"Waiting"}},
+		{"list-narrow-short", 880, 600, func(st *desktop.Status) { st.Needs.Items = many }, nil, []string{"Report r1"}},
 	}
 	for _, sc := range scenes {
 		for _, dark := range []bool{false, true} {
@@ -668,7 +548,7 @@ func TestTheRailKeysAreInertBehindTheKeysSheet(t *testing.T) {
 	mustText(t, tt, "View a2")
 }
 
-func TestAStripThatHoldsEveryListedChipStillCountsWhatTheBoardLeftOut(t *testing.T) {
+func TestTheListCountsWhatTheBoardLeftOut(t *testing.T) {
 	f := needsWith(t, func(st *desktop.Status) {
 		st.Needs.Items = []desktop.Need{reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour)}
 		st.Needs.More = 5
@@ -677,55 +557,23 @@ func TestAStripThatHoldsEveryListedChipStillCountsWhatTheBoardLeftOut(t *testing
 	tt := sized(t, app, windowWidth, windowHeight, false)
 	app.Show(desktop.TasksScreen)
 	tt.Frame()
-	if !hasTextNode(tt, "r1") || !hasTextNode(tt, "r2") {
-		t.Fatalf("both chips should fit: %q", tt.Texts())
-	}
-	if !hasTextNode(tt, "+5 more") {
-		t.Errorf("no +5 more for the needs the Board left out of the list: %q", tt.Texts())
-	}
+	mustText(t, tt, "Report r1", "Report r2", "+5 more")
 }
 
-func TestAChipClickedOnTheFirstVisitFromAnotherSectionOpensThatNeedNotTheTop(t *testing.T) {
+func TestANeedClickedOnTheFirstVisitFromAnotherPageOpensThatNeedNotTheTop(t *testing.T) {
 	f := withItems(t, reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour))
 	app := newApp(t, f)
 	app.Show(desktop.TasksScreen)
 	tt := sized(t, app, windowWidth, windowHeight, false)
 	tt.Frame()
-	click(t, tt, "r2")
+	click(t, tt, "Report r2: Report r2")
 	tt.Frame()
 	tt.Frame()
 	if app.Screen != desktop.BoardScreen {
-		t.Fatalf("the chip left the window on %v", app.Screen)
+		t.Fatalf("the row left the window on %v", app.Screen)
 	}
 	mustText(t, tt, "Body of r2")
 	mustNotText(t, tt, "Body of r1")
-}
-
-func TestTicketsClearedOutOfViewLeaveNoGhostWhenTheRailSlidesBack(t *testing.T) {
-	items := make([]desktop.Need, 0, 8)
-	for i := range 8 {
-		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
-	}
-	f := withItems(t, items...)
-	app := newApp(t, f)
-	tt := sized(t, app, windowWidth, windowHeight, false)
-	tt.Frame()
-	for range 7 {
-		tt.Key(0, ui.KeyK)
-	}
-	tt.Frame()
-	if hasTextNode(tt, "Report r2") {
-		t.Fatal("the second ticket is still in view beside the eighth")
-	}
-	refreshWith(app, tt, f, withoutRef("r2"))
-	tt.Frame()
-	for range 7 {
-		tt.Key(0, ui.KeyJ)
-	}
-	tt.Frame()
-	if hasTextNode(tt, "Report r2") {
-		t.Errorf("a ticket cleared out of view came back as a ghost: %q", tt.Texts())
-	}
 }
 
 func TestTwoTicketsLeavingInTheOtherOrderTheyWereClearedDoNotBreakTheRail(t *testing.T) {
@@ -759,11 +607,11 @@ func TestTheSpikeLastsOneHundredAndEightyMilliseconds(t *testing.T) {
 		}
 	}
 	step(170)
-	if !hasTextNode(tt, "d1") {
+	if !tt.HasText(decisionTitle) {
 		t.Fatalf("the cleared ticket was gone after %dms: %q", elapsed, tt.Texts())
 	}
 	step(220)
-	if hasTextNode(tt, "d1") {
+	if tt.HasText(decisionTitle) {
 		t.Fatalf("the cleared ticket was still there after %dms: %q", elapsed, tt.Texts())
 	}
 }
@@ -782,38 +630,19 @@ func TestAGhostKeepsThePlaceOfTheTicketThatLeft(t *testing.T) {
 			tt := newTester(app)
 			before := map[string]float32{}
 			for ref, label := range labels {
-				before[ref] = ticketX(t, tt, label)
+				before[ref] = rowY(t, tt, label)
 			}
 			refreshWith(app, tt, f, withoutRef(gone))
 			for ref, label := range labels {
 				if ref == gone {
 					continue
 				}
-				if x := ticketX(t, tt, label); x != before[ref] {
-					t.Errorf("with %s leaving, %s moved from %v to %v", gone, ref, before[ref], x)
+				if y := rowY(t, tt, label); math.Abs(float64(y-before[ref])) > 1 {
+					t.Errorf("with %s leaving, %s moved from %v to %v", gone, ref, before[ref], y)
 				}
 			}
 		})
 	}
-}
-
-func TestTheOverflowCountKeepsRoomBesideTheLastTicket(t *testing.T) {
-	items := make([]desktop.Need, 0, 8)
-	for i := range 8 {
-		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
-	}
-	tt := sized(t, newApp(t, withItems(t, items...)), 1180, windowHeight, false)
-	tt.Frame()
-	shown := 0
-	for i := 1; i <= 8; i++ {
-		if _, ok := tt.Find(fmt.Sprintf("Report r%d", i)); ok {
-			shown++
-		}
-	}
-	if shown != 4 {
-		t.Fatalf("%d tickets shown beside the count, want 4 (a fifth would push the count out of the rail)", shown)
-	}
-	mustText(t, tt, "+4 more")
 }
 
 func busyDecision(t *testing.T, f *fixture) (*desktop.App, *ui.Tester, func()) {
@@ -938,29 +767,6 @@ func TestTheHeadHintsNameOnlyWhatTheFocusedTicketTakes(t *testing.T) {
 	}
 }
 
-func TestTheOverflowCountKeepsRoomWhenEveryListedTicketFits(t *testing.T) {
-	items := make([]desktop.Need, 0, 5)
-	for i := range 5 {
-		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
-	}
-	f := needsWith(t, func(st *desktop.Status) {
-		st.Needs.Items = items
-		st.Needs.More = 3
-	})
-	tt := sized(t, newApp(t, f), 1180, windowHeight, false)
-	tt.Frame()
-	shown := 0
-	for i := 1; i <= 5; i++ {
-		if _, ok := tt.Find(fmt.Sprintf("Report r%d", i)); ok {
-			shown++
-		}
-	}
-	if shown != 4 {
-		t.Fatalf("%d tickets shown beside the count, want 4", shown)
-	}
-	mustText(t, tt, "+4 more")
-}
-
 func TestAGhostAsksForTheFramesOfItsExit(t *testing.T) {
 	f := goldenFixture(t)
 	app := newApp(t, f)
@@ -983,23 +789,15 @@ func TestTheCountOfHiddenTicketsOpensThem(t *testing.T) {
 	for i := range 12 {
 		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
 	}
-	for name, site := range map[string]struct {
-		width  int
-		screen desktop.Screen
-	}{
-		"rail":   {windowWidth, desktop.BoardScreen},
-		"strip":  {windowWidth, desktop.TasksScreen},
-		"narrow": {500, desktop.BoardScreen},
-	} {
-		inBothThemes(t, name, func(t *testing.T, dark bool) {
+	for _, width := range []int{860, 500} {
+		inBothThemes(t, fmt.Sprintf("narrow-%d", width), func(t *testing.T, dark bool) {
 			f := withItems(t, items...)
 			st := f.status[fleetID]
 			st.Needs.More = 3
 			f.status[fleetID] = st
 			app := newApp(t, f)
-			tt := sized(t, app, site.width, windowHeight, dark)
-			app.Show(site.screen)
-			tt.Frame()
+			tt := sized(t, app, width, windowHeight, dark)
+			click(t, tt, "Needs")
 			var count string
 			for _, text := range tt.Texts() {
 				if strings.HasPrefix(text, "+") && strings.HasSuffix(text, " more") {
@@ -1010,7 +808,7 @@ func TestTheCountOfHiddenTicketsOpensThem(t *testing.T) {
 				t.Fatalf("no count of hidden tickets: %q", tt.Texts())
 			}
 			label := strings.TrimPrefix(strings.TrimSuffix(count, " more"), "+") + " more tickets"
-			for i := 0; !tt.Focused(label); i++ {
+			for i := 0; !tt.Focused(label) || tt.Focused("Waiting on you"); i++ {
 				if i == 200 {
 					t.Fatalf("Tab never reached %q in %q", label, tt.Texts())
 				}

@@ -42,6 +42,7 @@ func subtaskSearchFixture(t *testing.T) *fixture {
 	f := goldenFixture(t)
 	st := f.status[fleetID]
 	st.Projects = 1
+	st.Needs = desktop.Needs{}
 	f.status[fleetID] = st
 	f.projects[fleetID] = desktop.Projects{Projects: []string{"hand"}}
 	var group []desktop.TaskSearchRow
@@ -114,7 +115,7 @@ func eachTheme(t *testing.T, f func(t *testing.T, dark bool)) {
 func TestTheTasksListLinksUnderAndSubTasks(t *testing.T) {
 	eachTheme(t, func(t *testing.T, dark bool) {
 		app := newApp(t, subtaskTasksFixture(t))
-		tt := sized(t, app, windowWidth, windowHeight, dark)
+		tt := tasksSized(t, app, windowWidth, windowHeight, dark)
 		mustText(t, tt, "3 sub-tasks", "under t10")
 		if n := count(tt, "under t10"); n != 6 {
 			t.Errorf("under t10 appears %d times, want 3 rows with a text and a label each", n)
@@ -130,14 +131,14 @@ func TestTheTasksListLinksUnderAndSubTasks(t *testing.T) {
 
 func TestTheTasksListUnderLinkOpensTheParent(t *testing.T) {
 	app := newApp(t, subtaskTasksFixture(t))
-	tt := newTester(app)
+	tt := tasksSized(t, app, windowWidth, windowHeight, false)
 	click(t, tt, "under t10")
 	mustOpen(t, app, tt, "t10")
 }
 
 func TestAPlainTaskRowHasNoNestingMarks(t *testing.T) {
 	app := newApp(t, subtaskTasksFixture(t))
-	tt := newTester(app)
+	tt := tasksSized(t, app, windowWidth, windowHeight, false)
 	if _, ok := tt.Find("task t14"); !ok {
 		t.Fatalf("no plain row in %q", tt.Texts())
 	}
@@ -148,7 +149,7 @@ func TestAPlainTaskRowHasNoNestingMarks(t *testing.T) {
 func TestTheTasksListDrawsTheStatusNotTheAttemptState(t *testing.T) {
 	eachTheme(t, func(t *testing.T, dark bool) {
 		app := newApp(t, subtaskTasksFixture(t))
-		tt := sized(t, app, windowWidth, windowHeight, dark)
+		tt := tasksSized(t, app, windowWidth, windowHeight, dark)
 		mustText(t, tt, "state abandoned", "state inbox", "state done", "state running")
 		mustNotText(t, tt, "state idle")
 	})

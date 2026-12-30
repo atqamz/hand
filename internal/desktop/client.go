@@ -615,7 +615,7 @@ func (c *HTTPClient) Poll(ctx context.Context, fleet string, screen Screen, ref 
 	var p Poll
 	p.StatusFresh, p.StatusCursor, p.StatusRead, p.StatusErr = c.pollRead(ctx, fleet, token, "/status", since.Status, since.Worker, &p.Status)
 	p.ScreenFresh, p.ScreenCursor, p.ScreenRead, p.ScreenErr = c.pollRead(ctx, fleet, token, pollPath(screen, ref), since.Screen, false, pollData(screen, &p))
-	if !isBase(screen) {
+	if pollPath(screen, ref) != "/tasks?all=1" {
 		p.TasksFresh, p.TasksCursor, p.TasksRead, p.TasksErr = c.pollRead(ctx, fleet, token, "/tasks?all=1", since.Tasks, false, &p.Tasks)
 	}
 	p.TimelineFresh, p.TimelineCursor, p.TimelineRead, p.TimelineErr = c.pollRead(ctx, fleet, token, "/timeline", since.Timeline, false, &p.Timeline)

@@ -77,7 +77,7 @@ func rgbIs(got color.RGBA, want ui.Color) bool {
 
 func TestAnObjectOpensInTheWorkPaneBesideTheSupervisor(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	if app.Screen != desktop.TaskScreen {
 		t.Fatalf("screen %v", app.Screen)
@@ -129,7 +129,7 @@ func TestTheViewerPageIsCappedAt1200InTheWorkPane(t *testing.T) {
 
 func TestARailItemStaysLiveBesideAnOpenPage(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	click(t, tt, "Tasks")
 	if app.Screen != desktop.TasksScreen {
@@ -142,12 +142,12 @@ func TestARailItemStaysLiveBesideAnOpenPage(t *testing.T) {
 
 func TestFocusMovesIntoTheViewerAndComesBack(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	if !tt.Focused("The page") {
 		t.Fatal("the focus is not in the viewer's body")
 	}
-	if tt.Focused("task t1") {
+	if tt.Focused("Working a1 on t1: Fix login") {
 		t.Fatal("the focus stayed on the task row behind the viewer")
 	}
 	tt.Key(ui.Shift, ui.KeyTab)
@@ -159,7 +159,7 @@ func TestFocusMovesIntoTheViewerAndComesBack(t *testing.T) {
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("Escape left the viewer on %v", app.Screen)
 	}
-	if !tt.Focused("task t1") {
+	if !tt.Focused("Working a1 on t1: Fix login") {
 		t.Fatal("the focus did not come back to the task row")
 	}
 }
@@ -174,7 +174,7 @@ func TestEveryCloseClosesTheWholeStack(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := newApp(t, viewFixture(t))
-			tt := newTester(app)
+			tt := newSplitTester(app)
 			click(t, tt, "Fix login")
 			click(t, tt, "attempt bar a1, running")
 			if app.Screen != desktop.AttemptScreen {
@@ -188,7 +188,7 @@ func TestEveryCloseClosesTheWholeStack(t *testing.T) {
 			if _, ok := tt.Find("Close the viewer"); ok {
 				t.Fatal("the viewer is still open")
 			}
-			if !tt.Focused("task t1") {
+			if !tt.Focused("Working a1 on t1: Fix login") {
 				t.Fatal("the focus did not come back to the task row")
 			}
 		})
@@ -197,7 +197,7 @@ func TestEveryCloseClosesTheWholeStack(t *testing.T) {
 
 func TestBackStepsOnePageThenClosesToTheOriginalView(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	click(t, tt, "attempt bar a1, running")
 	if app.Screen != desktop.AttemptScreen {
@@ -214,7 +214,7 @@ func TestBackStepsOnePageThenClosesToTheOriginalView(t *testing.T) {
 	if _, ok := tt.Find("Close the viewer"); ok {
 		t.Fatal("the page is still open after Back from the first page")
 	}
-	if !tt.Focused("task t1") {
+	if !tt.Focused("Working a1 on t1: Fix login") {
 		t.Fatal("the focus did not come back to the task row")
 	}
 }
@@ -231,7 +231,7 @@ func TestEveryBackKeyStepsBackOnePage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := newApp(t, viewFixture(t))
-			tt := newTester(app)
+			tt := newSplitTester(app)
 			click(t, tt, "Fix login")
 			click(t, tt, "attempt bar a1, running")
 			tt.Key(tc.mods, tc.key)
@@ -250,7 +250,7 @@ func TestEveryBackKeyStepsBackOnePage(t *testing.T) {
 
 func TestBackKeysDoNotFireOutsideThePage(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	click(t, tt, "attempt bar a1, running")
 	click(t, tt, "Message the supervisor")
@@ -305,7 +305,7 @@ func TestCollapsingTheSupervisorWritesNoPreferences(t *testing.T) {
 	app.Clock = clock
 	posted := make(chan func(), 16)
 	app.Post = func(fn func()) { posted <- fn }
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	app.OpenRef("t1")
 	tt.Frame()
 	click(t, tt, "Collapse the supervisor")
@@ -407,7 +407,7 @@ func TestABoardDeliverableOpensInTheViewer(t *testing.T) {
 		desktop.Deliverable{Ref: "t3", Kind: "link", Href: "/" + fleetID + "/task/t3"})
 	f.task[fleetID] = td
 	app := newApp(t, f)
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	click(t, tt, "open t3")
 	if app.Screen != desktop.TaskScreen || app.Ref != "t3" {
@@ -423,7 +423,7 @@ func TestABoardDeliverableOpensInTheViewer(t *testing.T) {
 
 func TestTheTaskPageKeepsTwoColumnsFromAWorkPaneOf1000(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	click(t, tt, "Fix login")
 	main, ok := tt.Find("Reports")
 	if !ok {
@@ -437,7 +437,7 @@ func TestTheTaskPageKeepsTwoColumnsFromAWorkPaneOf1000(t *testing.T) {
 		t.Fatalf("main at %v, aside at %v, want two columns", main, side)
 	}
 	app2 := newApp(t, viewFixture(t))
-	tt2 := newTesterAt(app2, 1690, 900)
+	tt2 := newTesterAt(app2, 2179, 900)
 	click(t, tt2, "Fix login")
 	main2, _ := tt2.Find("Reports")
 	side2, _ := tt2.Find("Delivered")
@@ -448,7 +448,7 @@ func TestTheTaskPageKeepsTwoColumnsFromAWorkPaneOf1000(t *testing.T) {
 
 func TestTheTaskHeadUsesTheBoardsSlugType(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	r, ok := tt.Find("hand")
 	if !ok {
@@ -461,7 +461,7 @@ func TestTheTaskHeadUsesTheBoardsSlugType(t *testing.T) {
 
 func TestTheListsCarryAHairlineAboveTheirFirstRow(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTesterAt(app, 1800, 1600)
+	tt := newTesterAt(app, 2248, 1600)
 	click(t, tt, "Fix login")
 	img := tt.Image()
 	line := kit.ColorsFor(false).Line
@@ -529,7 +529,7 @@ func TestATaskWithNoDecisionsDrawsNoList(t *testing.T) {
 
 func TestTheWaitingRowsCarryTheirCodes(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	mustText(t, tt, "DECISION", "d1", "Keep the old cookie name?", "Answer d1",
 		"REPORT", "r1", "Cookie fixed")
@@ -575,7 +575,7 @@ func TestReportCardsCarryTheirTone(t *testing.T) {
 
 func TestMarkReadFromTheCardLeavesItsReceipt(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	click(t, tt, "Fix login")
 	click(t, tt, "Mark read r1")
 	mustText(t, tt, "read by operator (desktop)", "r1 marked read")
@@ -593,7 +593,7 @@ func TestMarkReadFromTheCardLeavesItsReceipt(t *testing.T) {
 func TestARefusedMarkReadShowsInTheToastAtTheScrollItActedAt(t *testing.T) {
 	f := viewFixture(t)
 	app := newApp(t, f)
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	click(t, tt, "Fix login")
 	tt.Scroll(400, 400, 0, 240)
 	tt.Frame()
@@ -621,7 +621,7 @@ func TestARefusedMarkReadShowsInTheToastAtTheScrollItActedAt(t *testing.T) {
 func TestAnUnreadAnswerSaysSoAndTheCardCatchesUp(t *testing.T) {
 	f := viewFixture(t)
 	app := newApp(t, f)
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	click(t, tt, "Fix login")
 	f.action = &desktop.AppliedUnread{Err: errors.New("the board's /report/r1/ack data: unexpected end of JSON input")}
 	td := f.task[fleetID]
@@ -642,7 +642,7 @@ func TestAnUnreadAnswerSaysSoAndTheCardCatchesUp(t *testing.T) {
 func TestMarkReadIsDisabledWhileInFlight(t *testing.T) {
 	f := viewFixture(t)
 	app := newApp(t, f)
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	click(t, tt, "Fix login")
 	posted := make(chan func(), 16)
 	app.Post = func(fn func()) { posted <- fn }
@@ -695,7 +695,7 @@ func TestAnOpenViewerFollowsItsTask(t *testing.T) {
 	clock := newFakeClock()
 	app.Clock = clock
 	app.StartRefresh()
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	click(t, tt, "Fix login")
 	button, ok := tt.Find("Mark read r1")
 	if !ok {
@@ -741,7 +741,7 @@ func TestAnOpenViewerFollowsItsTask(t *testing.T) {
 	if !tt.Focused("The page") {
 		t.Fatal("a vanished control did not give the focus to the viewer's body")
 	}
-	for _, behind := range []string{"Board", "Tasks", "Conversation"} {
+	for _, behind := range []string{"Chat", "Tasks", "Conversation"} {
 		if tt.Focused(behind) {
 			t.Fatalf("the focus left the viewer for %q", behind)
 		}
@@ -754,7 +754,7 @@ func TestThePollFollowsTheTaskAndReturnsToTheBoard(t *testing.T) {
 	clock := newFakeClock()
 	app.Clock = clock
 	app.StartRefresh()
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	if got := clock.delay(); got != desktop.FocusedRefresh {
 		t.Fatalf("the open viewer polls every %v, want %v", got, desktop.FocusedRefresh)
@@ -776,7 +776,7 @@ func TestTheViewerKeepsTheTasksRegionLive(t *testing.T) {
 	clock := newFakeClock()
 	app.Clock = clock
 	app.StartRefresh()
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	ts := f.tasks[fleetID]
 	ts.Groups = append([]desktop.TaskGroup(nil), ts.Groups...)
@@ -799,8 +799,9 @@ func TestTheViewerKeepsTheTasksRegionLive(t *testing.T) {
 func TestAPushedPageAndTheCloseStartAtTheTopAndBackRestoresTheScroll(t *testing.T) {
 	f := viewFixture(t)
 	app := newApp(t, f)
-	tt := newTesterAt(app, 1800, 420)
-	showTasks(t, tt)
+	tt := newTesterAt(app, 2248, 360)
+	click(t, tt, "Decision d1: Keep the old cookie name?")
+	tt.Frame()
 	tt.Scroll(300, 200, 0, 120)
 	boardY, boardMax := desktop.BoardScroll(app)
 	if boardMax == 0 || boardY == 0 {
@@ -809,13 +810,13 @@ func TestAPushedPageAndTheCloseStartAtTheTopAndBackRestoresTheScroll(t *testing.
 	app.OpenRef("t1")
 	scrollBoth := func() (float32, float32) {
 		tt.Frame()
-		tt.Scroll(400, 300, 0, 320)
+		tt.Scroll(400, 250, 0, 320)
 		tt.Frame()
 		y, max := desktop.ViewerScroll(app)
 		if max == 0 || y == 0 {
 			t.Fatalf("the page does not scroll: y=%v max=%v", y, max)
 		}
-		tt.Scroll(900, 300, 0, 320)
+		tt.Scroll(1036, 250, 0, 320)
 		tt.Frame()
 		ay, amax := desktop.AsideScroll(app)
 		if amax == 0 || ay == 0 {
@@ -858,7 +859,7 @@ func TestAPushedPageAndTheCloseStartAtTheTopAndBackRestoresTheScroll(t *testing.
 
 func TestTheSupervisorCollapsesToAStripAndExpandsAgain(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	before, _ := tt.Find("Close the viewer")
 	mustText(t, tt, "Message the supervisor")
@@ -870,10 +871,10 @@ func TestTheSupervisorCollapsesToAStripAndExpandsAgain(t *testing.T) {
 		t.Fatalf("the page's strip ends at %v after collapsing, was %v: the work pane did not take the room", after.X+after.W, before.X+before.W)
 	}
 	toggle, _ := tt.Find("Expand the supervisor")
-	if toggle.W > float32(kit.SupStrip) || toggle.X+toggle.W < 1090 {
+	if toggle.W > float32(kit.SupStrip) || toggle.X+toggle.W < splitWidth-kit.ListWidth-10 {
 		t.Fatalf("the toggle is %v, want it inside the 40px strip at the right edge", toggle)
 	}
-	if got := tt.Image().RGBAAt(1080, 400); !rgbIs(got, kit.ColorsFor(false).Chat) {
+	if got := tt.Image().RGBAAt(splitWidth-kit.ListWidth-20, 400); !rgbIs(got, kit.ColorsFor(false).Chat) {
 		t.Fatalf("the strip paints %v, want the chat ground", got)
 	}
 	click(t, tt, "Expand the supervisor")
@@ -886,7 +887,7 @@ func TestTheSupervisorCollapsesToAStripAndExpandsAgain(t *testing.T) {
 
 func TestTheCollapsedSupervisorIsRememberedAcrossPagesAndShowsItsState(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Fix login")
 	click(t, tt, "Collapse the supervisor")
 	click(t, tt, "attempt a1")
@@ -910,7 +911,7 @@ func TestClosingAfterTheOpenerVanishesFocusesTheBoard(t *testing.T) {
 	clock := newFakeClock()
 	app.Clock = clock
 	app.StartRefresh()
-	tt := newTester(app)
+	tt := newSplitTester(app)
 	click(t, tt, "Keep the old cookie name?")
 	click(t, tt, "Open d1")
 	st := f.status[fleetID]
@@ -1021,9 +1022,12 @@ func TestScenesViewer(t *testing.T) {
 			return nil
 		}},
 	}
-	for _, size := range []struct{ w, h int }{{1100, 760}, {1440, 900}} {
+	for _, size := range []struct{ w, h int }{{1100, 760}, {splitWidth, 900}} {
 		for _, dark := range []bool{false, true} {
 			for _, sc := range scenes {
+				if sc.name == "collapsed" && size.w < splitWidth {
+					continue
+				}
 				t.Run(fmt.Sprintf("%s-%dx%d-dark=%v", sc.name, size.w, size.h, dark), func(t *testing.T) {
 					f := viewFixture(t)
 					app := newApp(t, f)
@@ -1074,14 +1078,14 @@ func TestTheTaskPageShowsUnknownTokens(t *testing.T) {
 	td.Usage = &desktop.Usage{Known: false}
 	f.task[fleetID] = td
 	app := newApp(t, f)
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	click(t, tt, "Fix login")
 	mustText(t, tt, "Tokens", "unknown")
 }
 
 func TestTheStripNamesTheObjectOnce(t *testing.T) {
 	app := newApp(t, viewFixture(t))
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	click(t, tt, "Fix login")
 	n := 0
 	for _, s := range tt.Texts() {
@@ -1108,7 +1112,7 @@ func TestBackWaitsForAPageThatIsStillLoadingBeforeItRestoresTheScroll(t *testing
 			waitPost(t, posted)()
 		}
 	}
-	tt := newTesterAt(app, 1800, 420)
+	tt := newTesterAt(app, 2248, 420)
 	app.OpenRef("t1")
 	settle()
 	tt.Frame()
@@ -1136,7 +1140,7 @@ func TestBackWaitsForAPageThatIsStillLoadingBeforeItRestoresTheScroll(t *testing
 func TestAFailedSupervisorControlShowsOnADocumentPage(t *testing.T) {
 	f := viewFixture(t)
 	app := newApp(t, f)
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	app.OpenDoc("reports/t1/design.md")
 	tt.Frame()
 	if app.Screen != desktop.DocScreen {
@@ -1154,7 +1158,7 @@ func TestAFailedSupervisorControlShowsOnADocumentPage(t *testing.T) {
 func TestBackKeepsTheScrollWhenTheReportRevealWasPending(t *testing.T) {
 	f := viewFixture(t)
 	app := newApp(t, f)
-	tt := newTesterAt(app, 1800, 900)
+	tt := newTesterAt(app, 2248, 900)
 	app.OpenRef("t1")
 	tt.Frame()
 	tt.Scroll(400, 400, 0, 320)
@@ -1199,7 +1203,7 @@ func TestAPageOpenedWhileBackIsStillLoadingKeepsTheScrollBackWillRestore(t *test
 			waitPost(t, posted)()
 		}
 	}
-	tt := newTesterAt(app, 1800, 420)
+	tt := newTesterAt(app, 2248, 420)
 	app.OpenRef("t1")
 	settle()
 	tt.Frame()

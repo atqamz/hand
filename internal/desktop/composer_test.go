@@ -43,9 +43,8 @@ func TestScenesTheComposerAtRest(t *testing.T) {
 			app := newApp(t, goldenFixture(t))
 			app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
 			tt := sized(t, app, 1100, 760, dark)
-			mustText(t, tt, "Message the supervisor", "Send")
+			mustText(t, tt, "Message the supervisor", "Send", "Ctrl Enter")
 			mustNotText(t, tt, "Clear")
-			mustNotText(t, tt, "Ctrl Enter")
 			box := composerBox(t, tt)
 			if box.W > 760 || box.H != 58 {
 				t.Errorf("the empty box is %.0f by %.0f, want at most 760 by 58", box.W, box.H)
@@ -102,12 +101,12 @@ func TestScenesTheComposerHint(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			app := newApp(t, blockedComposerFixture(t))
 			app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
-			tt := sized(t, app, 1100, 760, dark)
+			tt := sized(t, app, 900, 760, dark)
 			mustText(t, tt, hint, "Send")
 			if box := composerBox(t, tt); box.H != 98 {
 				t.Errorf("the box with a wrapped hint is %.0f high, want 98", box.H)
 			}
-			shotSized(t, tt, "28-composer-hint-"+theme, 1100, 760)
+			shotSized(t, tt, "28-composer-hint-"+theme, 900, 760)
 		})
 	}
 }
@@ -283,7 +282,7 @@ func TestTheComposerHintWrapsAndGrowsTheBox(t *testing.T) {
 	st := f.status[fleetID]
 	st.ComposerHint = "s1 is starting; your message waits."
 	f.status[fleetID] = st
-	tt := sized(t, newApp(t, f), 1100, 760, false)
+	tt := sized(t, newApp(t, f), 900, 760, false)
 	one := composerBox(t, tt)
 	hint, ok := tt.Find(st.ComposerHint)
 	if !ok || hint.H != 18 {
@@ -297,7 +296,7 @@ func TestTheComposerHintWrapsAndGrowsTheBox(t *testing.T) {
 	st = f.status[fleetID]
 	st.ComposerHint = "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."
 	f.status[fleetID] = st
-	tt = sized(t, newApp(t, f), 1100, 760, false)
+	tt = sized(t, newApp(t, f), 900, 760, false)
 	two := composerBox(t, tt)
 	hint, ok = tt.Find(st.ComposerHint)
 	if !ok || hint.H != 36 {
@@ -339,10 +338,10 @@ func TestTheSendKeyHintFollowsTheHardwareAndThePane(t *testing.T) {
 	mustText(t, tt, "Command Enter")
 	mustNotText(t, tt, "Ctrl Enter")
 
-	narrow := sized(t, newApp(t, goldenFixture(t)), 1100, 760, false)
+	narrow := sized(t, newApp(t, goldenFixture(t)), 900, 760, false)
 	mustNotText(t, narrow, "Ctrl Enter")
 	mustNotText(t, narrow, "Command Enter")
-	if chat := 1100 - chatLeft(t, narrow); chat >= 520 {
+	if chat := 900 - kit.ListWidth - chatLeft(t, narrow); chat >= 520 {
 		t.Fatalf("the pane is %.0f wide, want under 520 for the hidden key", chat)
 	}
 
@@ -360,12 +359,12 @@ func TestTheSendKeyHintFollowsTheHardwareAndThePane(t *testing.T) {
 		tt.Frame()
 	}
 	drag(950)
-	if chat := 1440 - chatLeft(t, tt); chat >= 520 {
+	if chat := 1440 - kit.ListWidth - chatLeft(t, tt); chat >= 520 {
 		t.Fatalf("the dragged pane is %.0f wide, want under 520", chat)
 	}
 	mustNotText(t, tt, "Ctrl Enter")
-	drag(900)
-	if chat := 1440 - chatLeft(t, tt); chat < 520 {
+	drag(600)
+	if chat := 1440 - kit.ListWidth - chatLeft(t, tt); chat < 520 {
 		t.Fatalf("the dragged pane is %.0f wide, want the key back over 520", chat)
 	}
 	mustText(t, tt, "Ctrl Enter")
@@ -1163,5 +1162,32 @@ func TestScenesTheComposerLongMessage(t *testing.T) {
 				shotSized(t, tt, name, width, 760)
 			})
 		}
+	}
+}
+
+func TestANeedThatComesOrGoesKeepsTheCaretInTheMessage(t *testing.T) {
+	f := goldenFixture(t)
+	full := f.status[fleetID]
+	none := full
+	none.Needs.Items, none.Needs.Waiting = nil, 0
+	f.status[fleetID] = none
+	app := newApp(t, f)
+	tt := sized(t, app, splitWidth, 760, false)
+	click(t, tt, "Message the supervisor")
+	tt.Type("ab")
+	tt.Key(0, ui.KeyLeft)
+	for i, st := range []desktop.Status{full, none} {
+		st.Line = fmt.Sprint("changed ", i)
+		f.status[fleetID] = st
+		app.Reload()
+		tt.Frame()
+		tt.Frame()
+		if _, open := tt.Find("Triage"); open != (i == 0) {
+			t.Fatalf("step %d: the need detail is open: %v", i, open)
+		}
+		tt.Type("X")
+	}
+	if app.Draft != "aXXb" {
+		t.Fatalf("the draft is %q, want aXXb", app.Draft)
 	}
 }

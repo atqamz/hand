@@ -191,7 +191,7 @@ func TestASavedAnswerGoesWithItsDecision(t *testing.T) {
 
 func noteKeptElsewhere(t *testing.T) *heldWindow {
 	t.Helper()
-	h := holding(t, 1100, 760, decisionNeed("d1"), reportNeed("r1"))
+	h := holding(t, 1440, 760, decisionNeed("d1"), reportNeed("r1"))
 	h.pick("yes", "keep it until May")
 	h.app.Draft = "half a message"
 	d := h.f.extra["d1"]

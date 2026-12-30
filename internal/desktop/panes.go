@@ -18,7 +18,9 @@ const (
 	chatLow    = 400
 	chatHigh   = 720
 	blockedMax = 180
-	headRow    = 470
+	headRow    = 545
+	buttonsRow = 420
+	factsRow   = 680
 )
 
 func chatWidth(pref, total, viewport float32) float32 {
@@ -29,10 +31,10 @@ func chatWidth(pref, total, viewport float32) float32 {
 }
 
 func (a *App) panes(c *ui.Context, k kit.Colors, p palette, work func()) {
-	box := ui.Column(c).Grow(1).MinHeight(0)
-	total, rail := box.Bounds().W, float32(kit.RailWidth)
+	box := ui.Column(c.Key("panes")).Grow(1).MinHeight(0)
+	total, side := box.Bounds().W, float32(kit.SidebarWidth+kit.ListWidth)
 	if total <= 0 {
-		total = firstW - rail
+		total = firstW - side
 	}
 	if total != a.paneW {
 		a.paneW = total
@@ -48,12 +50,12 @@ func (a *App) panes(c *ui.Context, k kit.Colors, p palette, work func()) {
 		})
 		return
 	}
-	split := max(total-chatWidth(a.Chat, total, total+rail), 0)
+	split := max(total-chatWidth(a.Chat, total, total+side), 0)
 	a.workW = split
 	box.Children(func() {
-		sp := ui.Split(c, &split, work, func() { a.chatPane(c, k, p) }).Grow(1)
+		sp := ui.Split(c, &split, work, func() { a.chatPane(c, k, p, nil) }).Grow(1)
 		if sp.Changed() {
-			if chat := chatWidth(total-split, total, total+rail); chat != a.Chat {
+			if chat := chatWidth(total-split, total, total+side); chat != a.Chat {
 				a.Chat = chat
 				a.settlePrefs()
 			}
@@ -62,8 +64,11 @@ func (a *App) panes(c *ui.Context, k kit.Colors, p palette, work func()) {
 }
 
 func (a *App) objectLayout(c *ui.Context, k kit.Colors, p palette) {
-	if a.narrow {
-		a.workW, _ = c.Size()
+	if !a.splitFits() {
+		a.workW = a.middleWidth()
+		if a.narrow {
+			a.workW, _ = c.Size()
+		}
 		a.viewer(c, k, p)
 		return
 	}
@@ -71,7 +76,7 @@ func (a *App) objectLayout(c *ui.Context, k kit.Colors, p palette) {
 }
 
 func (a *App) collapsedSupervisor() bool {
-	return a.supCollapsed && a.viewerOpen() && !a.narrow
+	return a.supCollapsed && a.viewerOpen() && a.splitFits()
 }
 
 func (a *App) toggleSupervisor() {
@@ -107,7 +112,7 @@ func (a *App) supervisorToggle(c *ui.Context, k kit.Colors, label string) {
 	}
 }
 
-func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
+func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette, detail func(height float32) ui.Element) {
 	k.Muted, p.neutral = k.ChatMuted, k.ChatMuted
 	pane := ui.Column(c.Key("chat")).Fill().MinHeight(0).Background(k.Chat)
 	if dropped := pane.DroppedFiles(); len(dropped) > 0 {
@@ -115,10 +120,13 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 	}
 	width := pane.Bounds().W
 	if width <= 0 {
-		if a.narrow {
+		switch {
+		case a.narrow:
 			width, _ = c.Size()
-		} else {
-			width = chatWidth(a.Chat, a.paneW, a.paneW+kit.RailWidth)
+		case a.splitFits() && (a.viewerOpen() || a.detailOpen()):
+			width = chatWidth(a.Chat, a.paneW, a.paneW+kit.SidebarWidth+kit.ListWidth)
+		default:
+			width = a.middleWidth()
 		}
 	}
 	pane.Children(func() {
@@ -149,8 +157,16 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 			ui.Box(c).Absolute().Top(0).Left(m).Right(m).Height(kit.Space16).
 				Gradient(k.Chat, k.Chat.Alpha(0), 180).IgnoreInput(true)
 		})
+		var opened ui.Element
+		if detail != nil {
+			height := pane.Bounds().H
+			if height <= 0 {
+				_, height = c.Size()
+			}
+			opened = detail(height)
+		}
 		a.composer(c, k, p, width)
-		if keyAnswerPaste.pressedIn(pane) {
+		if !opened.FocusWithin() && keyAnswerPaste.pressedIn(pane) {
 			a.pasteImage(c.Services())
 		}
 		if pane.FileDragOver() && a.canAttach() {
@@ -232,13 +248,16 @@ func (a *App) needWord(n Need) string {
 	return n.Word
 }
 
-func (a *App) headWord(c *ui.Context, p palette) {
+func (a *App) headState(c *ui.Context, p palette, ref string) {
 	word := a.supWord()
-	if word == "working" {
-		return
+	if word == "" {
+		word = "unknown"
 	}
 	ui.Row(c).Gap(kit.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
 		stateSign(c, kit.ColorsFor(p.dark), word)
+		if ref != "" {
+			ui.Text(c, ref).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().SingleLine()
+		}
 		ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(stateColor(word, p)).SingleLine()
 	})
 }
@@ -252,13 +271,20 @@ func (a *App) knownSupervisor() *Supervisor {
 
 func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 	sup := a.Status.Supervisor
-	need := float32(headRow)
+	need, wide, buttons := float32(headRow), float32(factsRow), float32(buttonsRow)
 	if a.viewerOpen() && !a.narrow {
 		need += kit.Control + kit.Space8
+		wide += kit.Control + kit.Space8
+		buttons += kit.Control + kit.Space8
 	}
 	own := sup != nil && sup.Status == "running" && a.Models.Switching == "" && width < need
-	below := a.known() && (sup == nil || a.Models.Switching != "" || own)
+	factsBelow := sup != nil && !own && width < wide && a.hasFacts()
+	stacked := sup != nil && width > 0 && width < buttons
+	below := a.known() && (sup == nil || a.Models.Switching != "" || own || factsBelow || stacked)
 	head := ui.Column(c).FillWidth().MinHeight(0).Label("Supervisor")
+	if sup != nil {
+		head.Shrink(0)
+	}
 	if below {
 		head.BorderWidth(0, 0, 1, 0).BorderColor(k.Line)
 	}
@@ -271,9 +297,11 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 		row.Children(func() {
 			switch {
 			case !a.known(), sup == nil:
+				a.headState(c, p, "")
+				a.headFacts(c, p)
 				ui.Spacer(c)
 			default:
-				ui.Text(c, sup.Ref).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().Shrink(0)
+				a.headState(c, p, sup.Ref)
 				if sup.Status != "running" {
 					a.modelOpen = false
 					ui.Text(c, modelLine(sup)).FontSize(kit.Body.Size).Bold().SingleLine().Ellipsis("…").Grow(1)
@@ -284,8 +312,12 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 						}
 					})
 				}
-				a.headWord(c, p)
-				a.controls(c, k, sup)
+				if !own && !factsBelow {
+					a.headFacts(c, p)
+				}
+				if !stacked {
+					a.controls(c, k, sup)
+				}
 			}
 			if a.viewerOpen() && !a.narrow {
 				a.supervisorToggle(c, k, "Collapse the supervisor")
@@ -301,9 +333,20 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 			})
 			return
 		}
+		if factsBelow {
+			ui.Row(c).FillWidth().Wrap().Padding(0, kit.Space16, kit.Space8).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+				a.headFacts(c, p)
+			})
+		}
 		if own {
-			ui.Row(c).FillWidth().Padding(0, kit.Space16, kit.Space8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().Wrap().Padding(0, kit.Space16, kit.Space8).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
 				a.modelHead(c, k, p, sup)
+				a.headFacts(c, p)
+			})
+		}
+		if stacked {
+			ui.Row(c).FillWidth().Wrap().Justify(ui.End).Padding(0, kit.Space16, kit.Space8).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+				a.controls(c, k, sup)
 			})
 		}
 		a.blockedPointer(c, k)

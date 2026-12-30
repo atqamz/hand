@@ -44,15 +44,12 @@ type Colors struct {
 	ScreenFG     ui.Color
 	ScreenMuted  ui.Color
 	Shadow       ui.Color
-	Shell        ui.Color
-	ShellLine    ui.Color
 	SignDecision ui.Color
 	SignDone     ui.Color
 	SignFail     ui.Color
 	SignIdle     ui.Color
 	SignReport   ui.Color
 	SignWorking  ui.Color
-	Ticket       ui.Color
 	Wait         ui.Color
 	WaitBG       ui.Color
 	You          ui.Color
@@ -104,15 +101,12 @@ func ColorsFor(dark bool) Colors {
 			ScreenFG:     ui.Hex("#e8ecf3"),
 			ScreenMuted:  ui.Hex("#9ca8bc"),
 			Shadow:       ui.RGBA(0, 0, 0, 0.55),
-			Shell:        ui.Hex("#222b39"),
-			ShellLine:    ui.Hex("#3d495c"),
 			SignDecision: ui.Hex("#bda9f8"),
 			SignDone:     ui.Hex("#7fd2a0"),
 			SignFail:     ui.Hex("#ff8d76"),
 			SignIdle:     ui.Hex("#a0abc0"),
 			SignReport:   ui.Hex("#b5c4d9"),
 			SignWorking:  ui.Hex("#7fc6e8"),
-			Ticket:       ui.Hex("#283141"),
 			Wait:         ui.Hex("#f0b03a"),
 			WaitBG:       ui.Hex("#33270e"),
 			You:          ui.Hex("#2d2b2b"),
@@ -175,15 +169,12 @@ func ColorsFor(dark bool) Colors {
 		ScreenFG:     ui.Hex("#eef2f7"),
 		ScreenMuted:  ui.Hex("#b6c1d1"),
 		Shadow:       ui.RGBA(26, 35, 51, 0.12),
-		Shell:        ui.Hex("#e2ecf1"),
-		ShellLine:    ui.Hex("#c8d5dc"),
 		SignDecision: ui.Hex("#6546b8"),
 		SignDone:     ui.Hex("#1d7548"),
 		SignFail:     ui.Hex("#c5341d"),
 		SignIdle:     ui.Hex("#5d697d"),
 		SignReport:   ui.Hex("#3d4f68"),
 		SignWorking:  ui.Hex("#1a6a92"),
-		Ticket:       ui.Hex("#ffffff"),
 		Wait:         ui.Hex("#8a5200"),
 		WaitBG:       ui.Hex("#ffefcf"),
 		You:          ui.Hex("#fbe8b8"),

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"cmp"
+	"fmt"
 	"net/url"
 	"regexp"
 	"slices"
@@ -81,12 +82,13 @@ func (a *App) View(c *ui.Context) {
 	a.zoomKeys(c)
 	a.helpKeys(c)
 	if w, _ := c.Size(); w > 0 {
-		a.setNarrow(w < kit.BoardWidth)
+		a.setWidth(w)
 	}
 	if a.writingElsewhere() || a.focusComposer || a.focusNote || a.focusSend || a.doc.focusFind {
 		a.sec.focusNext = false
 	}
 	a.typingIn = typingNowhere
+	a.composerWas, a.composerHeld = a.composerHeld, false
 	due, dueSecret := a.dueFocus()
 	if a.Tab == "" && a.known() {
 		a.Tab = a.defaultTab()
@@ -125,10 +127,14 @@ func (a *App) View(c *ui.Context) {
 	a.railKeys(c)
 	ui.Row(c).Fill().HandleInput(a.pointerDown).Children(func() {
 		if !a.narrow {
-			a.rail(c, k, p)
+			a.sidebar(c, k, p)
 		}
 		ui.Column(c.Key("window")).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			a.masthead(c, k, p)
+			place(c, func() {
+				if a.narrow {
+					a.topBar(c, k, p)
+				}
+			})
 			a.body(c, k, p)
 		})
 	})
@@ -181,11 +187,14 @@ const (
 	typingForm
 )
 
-func (a *App) setNarrow(narrow bool) {
-	if narrow == a.narrow {
+func (a *App) setWidth(width float32) {
+	narrow, split := width < kit.BoardWidth, a.splitFits()
+	a.winW = width
+	crossed := narrow != a.narrow
+	a.narrow = narrow
+	if !crossed && split == a.splitFits() {
 		return
 	}
-	a.narrow = narrow
 	tab := ""
 	switch a.typingIn {
 	case typingNote:
@@ -197,7 +206,7 @@ func (a *App) setNarrow(narrow bool) {
 	case typingSecret:
 		a.sec.focus, tab = a.typingSecretAt, tabNeeds
 	}
-	if narrow && a.Screen == BoardScreen {
+	if crossed && narrow && a.Screen == BoardScreen {
 		a.pickTab(tab)
 	}
 }
@@ -209,7 +218,30 @@ func (a *App) chatOnScreen() bool {
 	if a.narrow {
 		return a.Screen == BoardScreen && a.tab() == tabChat
 	}
-	return !a.collapsedSupervisor() && (a.Screen == BoardScreen || a.viewerOpen())
+	if a.viewerOpen() {
+		return a.splitFits() && !a.supCollapsed
+	}
+	return a.Screen == BoardScreen
+}
+
+func (a *App) splitFits() bool {
+	return !a.narrow && a.middleWidth() >= minChat+minWork
+}
+
+func (a *App) middleWidth() float32 {
+	return max(a.winW-kit.SidebarWidth-kit.ListWidth, 0)
+}
+
+func (a *App) pageWidth(c *ui.Context) float32 {
+	if a.narrow {
+		w, _ := c.Size()
+		return w
+	}
+	return a.middleWidth()
+}
+
+func (a *App) pageMargin(c *ui.Context) float32 {
+	return max(float32(kit.Space20), (a.pageWidth(c)-kit.Measure)/2)
 }
 
 const noticesShown = 3
@@ -293,76 +325,119 @@ func (a *App) underScreen() Screen {
 	return a.Screen
 }
 
-func (a *App) rail(c *ui.Context, k kit.Colors, p palette) {
-	kit.Rail(c, k, func() {
-		a.navFleets(c, k, p, false, func(n kit.NavItem) bool { return kit.Nav(c, k, n) })
-	})
-}
-
 type section struct {
 	screen Screen
 	item   kit.NavItem
 }
 
-func (a *App) sections(p palette) []section {
-	bg, fg := toneColors(a.Status.Needs.Worst, p)
-	if a.Status.Needs.Worst == "" {
-		bg, fg = p.neutralBG, p.neutral
-	}
+func (a *App) sections() []section {
 	cur := func(s Screen) bool { return !a.formShown() && a.underScreen() == s }
 	out := []section{
-		{BoardScreen, kit.NavItem{Key: "page:board", Keys: keyPageBoard.label(a.Apple), Label: "Board", Icon: "list",
-			Current: cur(BoardScreen), Count: a.waitingNeeds(), CountBG: bg, CountFG: fg}},
-		{TasksScreen, kit.NavItem{Key: "page:tasks", Keys: keyPageTasks.label(a.Apple), Label: "Tasks", Icon: "tasks", Current: cur(TasksScreen)}},
-		{SkillsScreen, kit.NavItem{Key: "page:skills", Keys: keyPageSkills.label(a.Apple), Label: "Skills", Icon: "skills", Current: cur(SkillsScreen)}},
-		{AlertsScreen, kit.NavItem{Key: "page:alerts", Keys: keyPageAlerts.label(a.Apple), Label: "Alerts", Icon: "bell", Current: cur(AlertsScreen)}},
-		{HistoryScreen, kit.NavItem{Key: "page:chat", Keys: keyPageChat.label(a.Apple), Label: "Conversation", Icon: "chat",
+		{BoardScreen, kit.NavItem{Key: "page:board", Keys: keyPageBoard.label(a.Apple), Label: "Chat", Icon: kit.Icon("chat"), Current: cur(BoardScreen)}},
+		{TasksScreen, kit.NavItem{Key: "page:tasks", Keys: keyPageTasks.label(a.Apple), Label: "Tasks", Icon: kit.Icon("tasks"), Current: cur(TasksScreen)}},
+		{SkillsScreen, kit.NavItem{Key: "page:skills", Keys: keyPageSkills.label(a.Apple), Label: "Skills", Icon: kit.Icon("skills"), Current: cur(SkillsScreen)}},
+		{AlertsScreen, kit.NavItem{Key: "page:alerts", Keys: keyPageAlerts.label(a.Apple), Label: "Alerts", Icon: kit.Icon("bell"), Current: cur(AlertsScreen)}},
+		{HistoryScreen, kit.NavItem{Key: "page:chat", Keys: keyPageChat.label(a.Apple), Label: "Conversation", Icon: kit.Icon("list"),
 			Current: cur(HistoryScreen), Dot: a.busy()}},
 	}
 	if !a.remoteFleet() {
-		out = append(out, section{PhoneScreen, kit.NavItem{Key: "page:companion", Keys: keyPageCompanion.label(a.Apple), Label: "Companion", Icon: "phone", Current: cur(PhoneScreen)}})
+		out = append(out, section{PhoneScreen, kit.NavItem{Key: "page:companion", Keys: keyPageCompanion.label(a.Apple), Label: "Companion", Icon: kit.Icon("phone"), Current: cur(PhoneScreen)}})
 	}
 	return out
 }
 
-func (a *App) navPages(p palette, item func(kit.NavItem) bool) {
-	for _, s := range a.sections(p) {
-		if item(s.item) {
+type navRow func(kit.NavItem) bool
+
+func (a *App) sidebar(c *ui.Context, k kit.Colors, p palette) {
+	row := func(n kit.NavItem) bool { return kit.Nav(c, k, n) }
+	kit.Sidebar(c, k, func() {
+		if a.commandReady() && kit.CommandField(c, k, "Go to…", keyCommand.label(a.Apple)) {
+			a.openCommand()
+		}
+		a.navFleets(c, k, p, row, func() {})
+		a.navPages(c, k, row, func() {})
+	}, func() {
+		a.navComputer(c, k, row, func() {})
+	})
+}
+
+func (a *App) navPages(c *ui.Context, k kit.Colors, row navRow, picked func()) {
+	if !a.fleetOpen() {
+		return
+	}
+	kit.FleetHead(c, k, a.Fleet.ID, fleetName(a.Fleet))
+	for _, s := range a.sections() {
+		if s.screen != PhoneScreen && row(s.item) {
 			a.goPage(s.screen)
+			picked()
 		}
 	}
 }
 
-func (a *App) navFleets(c *ui.Context, k kit.Colors, p palette, open bool, item func(kit.NavItem) bool) {
-	draw := func(n kit.NavItem) bool {
-		n.Open = open
-		return item(n)
+func (a *App) navComputer(c *ui.Context, k kit.Colors, row navRow, picked func()) {
+	if !a.fleetOpen() {
+		return
 	}
-	if a.Model != nil && open {
-		kit.RailHead(c, k, open, "Fleets")
+	for _, s := range a.sections() {
+		if s.screen != PhoneScreen {
+			continue
+		}
+		kit.SectionHead(c, k, "This computer", nil)
+		if row(s.item) {
+			a.goPage(s.screen)
+			picked()
+		}
 	}
-	named := make([]kit.Named, len(a.Fleets))
-	for i, f := range a.Fleets {
-		named[i] = kit.Named{ID: f.ID, Name: fleetName(f)}
+}
+
+func fleetSign(k kit.Colors, tone, status string) (*ui.SVG, ui.Color) {
+	name := stateIconName(status)
+	switch tone {
+	case "unavailable":
+		return kit.Icon("close"), k.Neutral
+	case "fail":
+		if name != kit.SignBlocked {
+			name = kit.SignFailed
+		}
+	case "wait":
+		name = kit.SignWait
+	case "neutral":
+		name = kit.SignReport
+	default:
+		name = kit.SignIdle
+		if status == "working" {
+			name = kit.SignWorking
+		}
 	}
-	monos := kit.Monograms(named)
+	return kit.Sign(name, 16), kit.SignColor(k, name)
+}
+
+func (a *App) navFleets(c *ui.Context, k kit.Colors, p palette, row navRow, picked func()) {
+	if a.Model != nil {
+		kit.SectionHead(c, k, "Fleets", func() {
+			if kit.HeadButton(c, k, "fleet:new", "plus", "New fleet", a.formShown()) {
+				a.openNewFleet()
+				picked()
+			}
+			if a.remoteAvailable() && kit.HeadButton(c, k, "fleet:remote", "fleets", "Connect remote fleet", a.rfOpen) {
+				a.openRemoteForm(Fleet{})
+				picked()
+			}
+		})
+	}
 	for _, f := range a.Fleets {
 		fleet := f
 		tone, status := a.mark(fleet)
-		n := kit.NavItem{Key: "fleet:" + fleet.ID, Label: fleetName(fleet), Fleet: fleet.ID, Mono: monos[fleet.ID], Current: !a.formShown() && fleet.ID == a.Fleet.ID, Tone: tone, Status: status}
+		n := kit.NavItem{Key: "fleet:" + fleet.ID, Label: fleetName(fleet), Fleet: fleet.ID, Current: !a.formShown() && fleet.ID == a.Fleet.ID, Status: status}
+		n.Icon, n.IconColor = fleetSign(k, tone, status)
 		if m, ok := a.linkOf(fleet); ok {
 			_, n.LinkFG = toneColors(m.tone, p)
 			n.Link, n.LinkIcon = m.word, m.icon
 		}
-		if draw(n) {
+		if row(n) {
 			a.SelectFleet(fleet.ID)
+			picked()
 		}
-	}
-	if a.Model != nil && draw(kit.NavItem{Key: "fleet:new", Label: "New fleet", Icon: "plus", Current: a.formShown()}) {
-		a.openNewFleet()
-	}
-	if a.Model != nil && a.remoteAvailable() && draw(kit.NavItem{Key: "fleet:remote", Label: "Connect remote fleet", Icon: "fleets", Current: a.rfOpen}) {
-		a.openRemoteForm(Fleet{})
 	}
 }
 
@@ -411,17 +486,15 @@ func (a *App) railKeys(c *ui.Context) {
 
 func (a *App) sheet(c *ui.Context, k kit.Colors, p palette) {
 	open, picked := true, false
+	done := func() { picked = true }
 	dismissed := kit.NavSheet(c, k, &open, func() {
-		pick := func(n kit.NavItem) bool {
+		row := func(n kit.NavItem) bool {
 			n.Keys = ""
-			if !kit.Nav(c, k, n) {
-				return false
-			}
-			picked = true
-			return true
+			return kit.Nav(c, k, n)
 		}
-		a.navPages(p, func(n kit.NavItem) bool { n.Open = true; return pick(n) })
-		a.navFleets(c, k, p, true, pick)
+		a.navFleets(c, k, p, row, done)
+		a.navPages(c, k, row, done)
+		a.navComputer(c, k, row, done)
 	})
 	if dismissed || picked || !open {
 		a.sheetOpen = false
@@ -444,13 +517,14 @@ func (a *App) fleetOpen() bool {
 }
 
 const (
-	tabNeeds = "needs"
-	tabTasks = "tasks"
-	tabChat  = "chat"
+	tabNeeds   = "needs"
+	tabWorking = "working"
+	tabChat    = "chat"
+	tabPlaces  = "places"
 )
 
 func (a *App) defaultTab() string {
-	return tabTasks
+	return tabChat
 }
 
 func (a *App) tab() string {
@@ -461,7 +535,7 @@ func (a *App) tab() string {
 }
 
 func (a *App) pickTab(tab string) {
-	if tab != tabNeeds && tab != tabTasks && tab != tabChat || a.Tab == tab {
+	if tab != tabNeeds && tab != tabWorking && tab != tabChat || a.Tab == tab {
 		return
 	}
 	a.Tab = tab
@@ -474,16 +548,14 @@ func (a *App) chooseTab(tab string) {
 }
 
 // tabHolding is the tab an opened ref lives in: the Needs item that names
-// it, else the Tasks row, else the tab already shown.
+// it, else the Working row, else the tab already shown.
 func (a *App) tabHolding(ref string) string {
 	if a.needHolds(ref) {
 		return tabNeeds
 	}
-	for _, g := range a.Tasks.Groups {
-		for _, r := range g.Tasks {
-			if r.Ref == ref {
-				return tabTasks
-			}
+	for _, r := range a.workers() {
+		if r.Ref == ref {
+			return tabWorking
 		}
 	}
 	return a.tab()
@@ -520,84 +592,112 @@ func (a *App) busy() bool {
 	return !a.statusBehind && a.Status.AgentState == "working"
 }
 
-func (a *App) masthead(c *ui.Context, k kit.Colors, p palette) {
+func (a *App) needsCounts(p palette) (bg, fg ui.Color) {
+	if a.Status.Needs.Worst == "" {
+		return p.neutralBG, p.neutral
+	}
+	return toneColors(a.Status.Needs.Worst, p)
+}
+
+func (a *App) topBar(c *ui.Context, k kit.Colors, p palette) {
 	name := fleetName(a.Fleet)
 	if name == "" {
 		name = "Hand"
 	}
-	if a.narrow {
-		var tabs []kit.Tab
-		if a.boardShown() && a.underScreen() == BoardScreen {
-			bg, fg := toneColors(a.Status.Needs.Worst, p)
-			if a.Status.Needs.Worst == "" {
-				bg, fg = p.neutralBG, p.neutral
-			}
-			tabs = []kit.Tab{
-				{Key: tabNeeds, Label: "Needs", Current: a.tab() == tabNeeds, Count: a.waitingNeeds(), CountBG: bg, CountFG: fg},
-				{Key: tabTasks, Label: "Tasks", Current: a.tab() == tabTasks},
-				{Key: tabChat, Label: "Chat", Current: a.tab() == tabChat, Dot: a.busy()},
-			}
-		}
-		kit.MastheadTabs(c, k, a.Fleet.ID, name, a.toggleSheet, func() { a.mastheadStrip(c, k, p) }, tabs, a.chooseTab)
-		return
+	var sign *ui.SVG
+	var color ui.Color
+	if a.Fleet.ID != "" {
+		tone, status := a.mark(a.Fleet)
+		sign, color = fleetSign(k, tone, status)
 	}
 	var tabs []kit.Tab
-	if a.fleetOpen() {
-		for _, s := range a.sections(p) {
-			n := s.item
-			tabs = append(tabs, kit.Tab{Key: n.Key, Label: n.Label, Keys: n.Keys, Current: n.Current,
-				Count: n.Count, CountBG: n.CountBG, CountFG: n.CountFG, Dot: n.Dot})
+	if a.boardShown() {
+		bg, fg := a.needsCounts(p)
+		cur := func(tab string) bool { return !a.viewerOpen() && a.underScreen() == BoardScreen && a.tab() == tab }
+		need := kit.Tab{Key: tabNeeds, Label: "Needs", Current: cur(tabNeeds), Count: a.waitingNeeds(), CountBG: bg, CountFG: fg}
+		if name := stateIconName(a.Status.Needs.Worst); a.Status.Needs.Worst != "" && name != "close" {
+			need.Icon, need.IconColor = kit.Sign(name, 16), kit.SignColor(k, name)
+		}
+		tabs = []kit.Tab{
+			{Key: tabChat, Label: "Chat", Icon: kit.Icon("chat"), Current: cur(tabChat), Dot: a.busy()},
+			need,
+			{Key: tabWorking, Label: "Working", Icon: kit.Sign(kit.SignWorking, 16), IconColor: kit.SignColor(k, kit.SignWorking),
+				Current: cur(tabWorking), Count: len(a.workers()), CountBG: p.neutralBG, CountFG: p.neutral},
 		}
 	}
-	pick := func(key string) {
-		for _, s := range a.sections(p) {
-			if s.item.Key == key {
-				a.goPage(s.screen)
-			}
-		}
-	}
-	var field func()
-	if a.commandReady() {
-		field = func() {
-			if kit.CommandField(c, k, commandHint, keyCommand.label(a.Apple)) {
-				a.openCommand()
-			}
-		}
-	}
-	kit.Header(c, k, a.Fleet.ID, name, tabs, pick, field, func() { a.mastheadStrip(c, k, p) })
+	tabs = append(tabs, kit.Tab{Key: tabPlaces, Label: "Places", Icon: kit.Icon("list"), Current: a.sheetOpen})
+	kit.TopBar(c, k, a.Fleet.ID, name, sign, color, tabs, a.pickTopTab)
 }
 
-func (a *App) mastheadStrip(c *ui.Context, k kit.Colors, p palette) {
-	ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
-		if a.Model != nil && a.Fleet.ID != "" {
-			a.linkPill(c, p)
-			statusPill(c, p, a.supWord())
-			if sup := a.Status.Supervisor; sup != nil && sup.Pending > 0 {
-				ui.Textf(c, "%d queued", sup.Pending).FontSize(kit.Meta.Size).TextColor(p.neutral)
+func (a *App) pickTopTab(tab string) {
+	if tab == tabPlaces {
+		a.toggleSheet()
+		return
+	}
+	if a.viewerOpen() || a.underScreen() != BoardScreen {
+		a.Show(BoardScreen)
+	}
+	a.chooseTab(tab)
+}
+
+func (a *App) staleWord() string {
+	if a.Stale == "" && a.marked() {
+		return "Read earlier."
+	}
+	return a.Stale
+}
+
+func (a *App) statusLine(c *ui.Context, k kit.Colors, p palette) {
+	fleet := a.Model != nil && a.Fleet.ID != ""
+	if !fleet && a.staleWord() == "" {
+		return
+	}
+	ui.Row(c).Shrink(0).Wrap().MinHeight(kit.Row).Padding(kit.Space4, kit.Space16).Gap(kit.Space8).AlignItems(ui.Center).
+		BorderWidth(0, 0, 1, 0).BorderColor(k.Line).Label("Supervisor").Children(func() {
+		if fleet {
+			ref := ""
+			if sup := a.knownSupervisor(); sup != nil {
+				ref = sup.Ref
 			}
-			if g := a.Status.Gauge; g.Text != "" {
-				_, fg := toneColors(g.Level, p)
-				if g.Level == "" {
-					fg = p.accent
-				}
-				kit.ContextBar(c, k, g.Pct, fg)
-				text := ui.Text(c, g.Text).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral).FontFeatures("tnum")
-				if g.Level != "" {
-					text.TextColor(fg)
-				}
-				if g.Level == "fail" {
-					text.Bold()
-				}
-			}
+			a.headState(c, p, ref)
+			a.headFacts(c, p)
+			return
 		}
-		stale := a.Stale
-		if stale == "" && a.marked() {
-			stale = "Read earlier."
-		}
-		if stale != "" {
-			ui.Text(c, "Stale · retrying").FontSize(kit.Meta.Size).TextColor(p.wait).Tooltip(stale)
-		}
+		a.staleText(c, p)
 	})
+}
+
+func (a *App) headFacts(c *ui.Context, p palette) {
+	if g := a.Status.Gauge; g.Text != "" {
+		_, fg := toneColors(g.Level, p)
+		if g.Level == "" {
+			fg = p.neutral
+		}
+		text := ui.Text(c, g.Text).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(fg).FontFeatures("tnum").SingleLine().
+			Label(fmt.Sprintf("Context %d%%, %s", g.Pct, g.Text))
+		if g.Level == "fail" {
+			text.Bold()
+		}
+	}
+	if sup := a.Status.Supervisor; sup != nil && sup.Pending > 0 {
+		ui.Textf(c, "%d queued", sup.Pending).FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine()
+	}
+	a.linkPill(c, p)
+	a.staleText(c, p)
+}
+
+func (a *App) hasFacts() bool {
+	if _, ok := a.linkOf(a.Fleet); ok {
+		return true
+	}
+	sup := a.Status.Supervisor
+	return a.Status.Gauge.Text != "" || sup != nil && sup.Pending > 0 || a.staleWord() != ""
+}
+
+func (a *App) staleText(c *ui.Context, p palette) {
+	if stale := a.staleWord(); stale != "" {
+		ui.Text(c, "Stale · retrying").FontSize(kit.Meta.Size).TextColor(p.wait).SingleLine().Tooltip(stale)
+	}
 }
 
 func (a *App) hostsCard(c *ui.Context, p palette) {
@@ -619,6 +719,7 @@ func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
 	place(c, func() { a.hostsCard(c, p) })
 	place(c, func() { a.installedNotice(c, p) })
 	if !a.boardShown() {
+		a.statusLine(c, k, p)
 		ui.Scroll(c).Grow(1).Padding(20, 20, 32).Children(func() {
 			ui.Column(c).Gap(16).Children(func() {
 				if a.Screen == BoardScreen {
@@ -640,7 +741,20 @@ func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
 		})
 		return
 	}
-	place(c, func() { a.needsRail(c, k, p) })
+	items := a.prepareNeeds(c)
+	ui.Row(c.Key("columns")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		settled := !a.viewerOpen()
+		ui.Column(c.Key("middle")).Grow(1).MinWidth(0).Children(func() { a.middle(c, k, p, items) })
+		if !a.narrow {
+			a.listColumn(c, k, p, items, settled)
+		}
+	})
+}
+
+func (a *App) middle(c *ui.Context, k kit.Colors, p palette, items []Need) {
+	if !a.chatOnScreen() {
+		a.statusLine(c, k, p)
+	}
 	if a.viewerOpen() {
 		a.objectLayout(c, k, p)
 		return
@@ -664,94 +778,138 @@ func (a *App) body(c *ui.Context, k kit.Colors, p palette) {
 		return
 	}
 	if a.narrow {
-		a.narrowPanes(c, k, p)
+		a.narrowPanes(c, k, p, items)
 		return
 	}
-	a.panes(c, k, p, func() { a.workPane(c, k, p) })
+	a.boardMiddle(c, k, p)
 }
 
-func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette) {
+func (a *App) readingBoard() bool {
+	return (!a.statusRead || a.narrow && a.recalled && a.tab() == tabNeeds && !a.railReady()) && cmp.Or(a.Err, a.boardErr()) == ""
+}
+
+func (a *App) boardNotices(c *ui.Context, p palette) {
+	if a.Screen == BoardScreen {
+		a.openCard(c, p)
+	}
+	if msg := a.boardErr(); msg != "" {
+		a.errorCardFor(c, p, msg)
+	}
+	if a.readingBoard() {
+		a.emptyCard(c, p, "Reading the board", "")
+	}
+}
+
+func (a *App) detailOpen() bool {
+	return a.statusRead && slices.ContainsFunc(a.visibleNeeds(), func(n Need) bool { return needKey(n) == a.railOpen })
+}
+
+func (a *App) boardMiddle(c *ui.Context, k kit.Colors, p palette) {
+	if a.Screen == BoardScreen && a.openFeedback() || a.boardErr() != "" || a.readingBoard() {
+		ui.Column(c).Shrink(0).Gap(kit.Space16).Padding(kit.Space16, kit.Space16, 0).Selectable().Children(func() {
+			a.boardNotices(c, p)
+		})
+	}
+	switch {
+	case !a.detailOpen():
+		a.chatPane(c, k, p, nil)
+	case a.splitFits():
+		a.panes(c, k, p, func() { a.workPane(c, k, p) })
+	default:
+		a.chatPane(c, k, p, func(height float32) ui.Element {
+			page := a.boardScrollArea(c).Shrink(1).MinHeight(0).MaxHeight(max(height*.62, blockedMax)).
+				Padding(kit.Space12, kit.Space16).BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Background(k.BG)
+			page.DroppedFiles()
+			page.Children(func() {
+				ui.Column(c).Gap(16).Selectable().Children(func() { a.needsDetail(c, k, p) })
+			})
+			return page
+		})
+	}
+}
+
+func (a *App) boardScrollArea(c *ui.Context) ui.Element {
+	page := ui.Scroll(c).Key("board-scroll").TrackScroll(&a.boardScroll).
+		Focusable().FocusRing(false).Label("The board")
+	if a.boardFocus {
+		a.boardFocus = false
+		page.Focus()
+	}
+	return page
+}
+
+func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	box := ui.Column(c).Grow(1).MinHeight(0)
 	box.Children(func() {
 		w, _ := c.Size()
-		m := max(float32(kit.Space20), (w-kit.Measure)/2)
-		if a.Screen == BoardScreen && a.openFeedback() {
-			card := m
-			if a.tab() == tabChat {
-				card = composerMargin(w)
-			}
-			ui.Column(c).Padding(kit.Space20, card, 0).Children(func() { a.openCard(c, p) })
-		}
+		m := a.pageMargin(c)
 		if a.tab() == tabChat {
-			if a.Err != "" && !a.errScreen {
-				ui.Column(c).Padding(kit.Space20, composerMargin(w), 0).Children(func() { a.errorCard(c, p) })
+			side := composerMargin(w)
+			if a.Screen == BoardScreen && a.openFeedback() {
+				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.openCard(c, p) })
 			}
-			a.chatPane(c, k, p)
+			if a.Err != "" && !a.errScreen {
+				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.errorCard(c, p) })
+			}
+			if a.limited() {
+				ui.Scroll(c).Shrink(0).MaxHeight(blockedMax).Padding(kit.Space16, side, 0).Children(func() {
+					ui.Column(c).Gap(kit.Space8).Children(func() { a.limitCards(c, p) })
+				})
+			}
+			a.chatPane(c, k, p, nil)
 			return
 		}
-		page := ui.Scroll(c).Key("board-scroll").Grow(1).Padding(kit.Space20, m, 32).TrackScroll(&a.boardScroll).
-			Focusable().FocusRing(false).Label("The board")
-		if a.boardFocus {
+		page := a.boardScrollArea(c).Grow(1).Padding(kit.Space20, m, 32)
+		page.Children(func() {
+			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
+				a.boardNotices(c, p)
+				a.limitCards(c, p)
+				if a.tab() == tabWorking {
+					a.workingList(c, k, p)
+					a.shareLines(c, p)
+					return
+				}
+				a.waitingList(c, k, p, items)
+				if !a.detailOpen() || !a.needsDetail(c, k, p) {
+					a.workingList(c, k, p)
+				}
+				a.shareLines(c, p)
+			})
+		})
+	})
+}
+
+func (a *App) listColumn(c *ui.Context, k kit.Colors, p palette, items []Need, settled bool) {
+	ui.Column(c.Key("list")).Width(kit.ListWidth).Shrink(0).FillHeight().Background(k.BG).
+		BorderWidth(0, 0, 0, 1).BorderColor(k.Line).Children(func() {
+		page := ui.Scroll(c).Key("list-scroll").Grow(1).MinHeight(0).Padding(kit.Space8, 0).
+			Focusable().FocusRing(false).Label("Needs and workers")
+		if a.boardFocus && settled && a.underScreen() == BoardScreen && !a.viewerOpen() && !a.detailOpen() {
 			a.boardFocus = false
 			page.Focus()
 		}
 		page.Children(func() {
-			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
-				a.limitCards(c, p)
-				msg := a.boardErr()
-				if msg != "" {
-					a.errorCardFor(c, p, msg)
-				}
-				switch {
-				case !a.statusRead || a.recalled && a.tab() == tabNeeds && !a.railReady():
-					if cmp.Or(a.Err, msg) == "" {
-						a.emptyCard(c, p, "Reading the board", "")
-					}
-				case a.tab() == tabNeeds:
-					a.needsDetail(c, k, p)
-				default:
-					a.tasksScreen(c, p)
-				}
+			ui.Column(c).Gap(kit.Space12).Children(func() {
+				ui.Column(c).Gap(kit.Space8).Padding(0, kit.Space8).Children(func() { a.limitCards(c, p) })
+				a.waitingList(c, k, p, items)
+				a.workingList(c, k, p)
+				ui.Column(c).Padding(0, kit.Space12).Children(func() { a.shareLines(c, p) })
 			})
 		})
 	})
 }
 
 func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
-	page := ui.Scroll(c).Key("board-scroll").Grow(1).Padding(20, 20, 32).TrackScroll(&a.boardScroll).
-		Focusable().FocusRing(false).Label("The board")
-	if a.boardFocus {
-		a.boardFocus = false
-		page.Focus()
-	}
+	page := a.boardScrollArea(c).Grow(1).Padding(20, 20, 32)
 	page.Children(func() {
-		ui.Column(c).Gap(16).Selectable().Children(func() {
-			if a.Screen == BoardScreen {
-				a.openCard(c, p)
-			}
-			a.limitCards(c, p)
-			msg := a.boardErr()
-			if msg != "" {
-				a.errorCardFor(c, p, msg)
-			}
-			switch {
-			case !a.statusRead:
-				if cmp.Or(a.Err, msg) == "" {
-					a.emptyCard(c, p, "Reading the board", "")
-				}
-			default:
-				if shown := a.needsDetail(c, k, p); !shown || a.tasksReadErr() != "" {
-					a.tasksScreen(c, p)
-				}
-			}
-		})
+		ui.Column(c).Gap(16).Selectable().Children(func() { a.needsDetail(c, k, p) })
 	})
 }
 
 func (a *App) boardErr() string {
 	shown := len(a.visibleNeeds())
-	if a.narrow && a.tab() == tabTasks {
-		shown = len(a.Tasks.Groups)
+	if a.narrow && a.tab() == tabWorking {
+		shown = len(a.workers())
 	}
 	switch {
 	case a.errScreen:
@@ -768,6 +926,8 @@ func (a *App) errorCard(c *ui.Context, p palette) {
 
 func (a *App) tasksReadErr() string {
 	switch {
+	case a.Screen == TasksScreen:
+		return a.reads[readTasks].err
 	case a.Screen != BoardScreen:
 		return ""
 	case a.errScreen:

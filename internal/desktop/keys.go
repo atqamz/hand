@@ -71,7 +71,7 @@ var (
 
 	keySend = shortcut{Group: groupMessage, Does: "Send the message", Chords: []chord{{ui.Ctrl, ui.KeyEnter}, {ui.Super, ui.KeyEnter}}}
 
-	keyPageBoard     = shortcut{Group: groupRail, CmdApple: true, Does: "Open the Board", Chords: []chord{{ui.Ctrl, ui.Key1}, {ui.Super, ui.Key1}}}
+	keyPageBoard     = shortcut{Group: groupRail, CmdApple: true, Does: "Open the Chat", Chords: []chord{{ui.Ctrl, ui.Key1}, {ui.Super, ui.Key1}}}
 	keyPageTasks     = shortcut{Group: groupRail, CmdApple: true, Does: "Open Tasks", Chords: []chord{{ui.Ctrl, ui.Key2}, {ui.Super, ui.Key2}}}
 	keyPageSkills    = shortcut{Group: groupRail, CmdApple: true, Does: "Open Skills", Chords: []chord{{ui.Ctrl, ui.Key3}, {ui.Super, ui.Key3}}}
 	keyPageAlerts    = shortcut{Group: groupRail, CmdApple: true, Does: "Open Alerts", Chords: []chord{{ui.Ctrl, ui.Key4}, {ui.Super, ui.Key4}}}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop"
+	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 func dragDivider(t *testing.T, tt *ui.Tester, to float32) {
@@ -31,32 +33,32 @@ func dragDivider(t *testing.T, tt *ui.Tester, to float32) {
 
 func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 	for _, tc := range []struct {
-		width int
-		wide  bool
-	}{{899, false}, {900, true}} {
+		width       int
+		wide, split bool
+	}{{899, false, false}, {900, true, false}, {1259, true, false}, {1260, true, true}} {
 		t.Run(fmt.Sprint(tc.width), func(t *testing.T) {
 			tt := sized(t, newApp(t, goldenFixture(t)), tc.width, 760, false)
 			_, rail := tt.Find("Fleets")
 			_, tabs := tt.Find("Tabs")
 			_, divider := tt.Find("Divider")
-			if rail != tc.wide || tabs == tc.wide || divider != tc.wide {
-				t.Fatalf("at %d: rail %v, tabs %v, divider %v; want the rail %v, the tabs %v and the divider %v",
-					tc.width, rail, tabs, divider, tc.wide, !tc.wide, tc.wide)
+			if rail != tc.wide || tabs == tc.wide || divider != tc.split {
+				t.Fatalf("at %d: sidebar %v, tabs %v, divider %v; want the sidebar %v, the tabs %v and the divider %v",
+					tc.width, rail, tabs, divider, tc.wide, !tc.wide, tc.split)
 			}
 			if tc.wide {
-				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "Show tasks")
+				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "Close")
 				return
 			}
-			mustText(t, tt, "Needs", "Tasks", "Chat", "Fix login")
-			mustNotText(t, tt, "Supervisor")
+			mustText(t, tt, "Needs", "Working", "Chat", "Supervisor")
+			mustNotText(t, tt, "Triage")
 			mustNotText(t, tt, "FAILED")
 		})
 	}
 	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 900, 760, false)
+	tt := sized(t, app, 1260, 760, false)
 	tt.SetSize(899, 760)
 	if _, ok := tt.Find("Fleets"); ok {
-		t.Error("the rail survived 899")
+		t.Error("the sidebar survived 899")
 	}
 	if _, ok := tt.Find("Divider"); ok {
 		t.Error("the divider survived 899")
@@ -64,18 +66,18 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 	if _, ok := tt.Find("Tabs"); !ok {
 		t.Error("899 shows no tabs")
 	}
-	if tt.HasText("Supervisor") {
+	if tt.HasText("Triage") {
 		t.Error("the chat sits beside the work column below 900")
 	}
-	tt.SetSize(900, 760)
+	tt.SetSize(1260, 760)
 	if _, ok := tt.Find("Fleets"); !ok {
-		t.Error("900 shows no rail")
+		t.Error("1260 shows no sidebar")
 	}
 	if _, ok := tt.Find("Divider"); !ok {
-		t.Error("900 shows no divider")
+		t.Error("1260 shows no divider")
 	}
 	if _, ok := tt.Find("Tabs"); ok {
-		t.Error("the tabs survived 900")
+		t.Error("the tabs survived 1260")
 	}
 }
 
@@ -86,10 +88,10 @@ func TestTheTabsHoldTheirPanelAcrossARepaintAndNeverSwitchThemselves(t *testing.
 	app.Clock = clock
 	app.StartRefresh()
 	tt := sized(t, app, 880, 760, false)
-	if app.Tab != "tasks" {
-		t.Fatalf("a fresh window with something waiting opens on %q, want tasks", app.Tab)
+	if app.Tab != "chat" {
+		t.Fatalf("a fresh window with something waiting opens on %q, want chat", app.Tab)
 	}
-	mustText(t, tt, "Fix login")
+	mustText(t, tt, "Message the supervisor")
 	click(t, tt, "Needs")
 	click(t, tt, "Chat")
 	mustText(t, tt, "Message the supervisor")
@@ -112,11 +114,11 @@ func TestTheTabsHoldTheirPanelAcrossARepaintAndNeverSwitchThemselves(t *testing.
 	click(t, tt, "Needs")
 	mustText(t, tt, "FAILED")
 	mustNotText(t, tt, "Message the supervisor")
-	click(t, tt, "Tasks")
+	clickWorkingTab(t, tt)
 	mustText(t, tt, "Fix login")
 }
 
-func TestAFreshNarrowWindowOpensOnTasksWhateverWaits(t *testing.T) {
+func TestAFreshNarrowWindowOpensOnTheChatWhateverWaits(t *testing.T) {
 	for name, change := range map[string]func(*fixture){
 		"waiting": nil,
 		"quiet":   noNeeds,
@@ -128,11 +130,11 @@ func TestAFreshNarrowWindowOpensOnTasksWhateverWaits(t *testing.T) {
 			}
 			app := newApp(t, f)
 			tt := sized(t, app, 880, 760, false)
-			if app.Tab != "tasks" {
-				t.Fatalf("a fresh window opens on %q, want tasks", app.Tab)
+			if app.Tab != "chat" {
+				t.Fatalf("a fresh window opens on %q, want chat", app.Tab)
 			}
-			mustText(t, tt, "Fix login")
-			mustNotText(t, tt, "Message the supervisor")
+			mustText(t, tt, "Message the supervisor")
+			mustNotText(t, tt, "Fix login")
 		})
 	}
 }
@@ -140,9 +142,14 @@ func TestAFreshNarrowWindowOpensOnTasksWhateverWaits(t *testing.T) {
 func TestTheSheetOpensFromTheMastheadAndClosesOnEscapeOrAPick(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := sized(t, app, 880, 760, false)
-	tt.Key(0, ui.KeyTab)
-	if !tt.Focused("Menu") {
-		t.Fatalf("the first tab stop is not the menu button: %q", tt.Texts())
+	for range 8 {
+		if tt.Focused("Places") && !tt.Focused("Tabs") {
+			break
+		}
+		tt.Key(0, ui.KeyTab)
+	}
+	if !tt.Focused("Places") {
+		t.Fatalf("Tab never reaches Places: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)
 	if !desktop.SheetOpen(app) {
@@ -151,12 +158,18 @@ func TestTheSheetOpensFromTheMastheadAndClosesOnEscapeOrAPick(t *testing.T) {
 	if _, ok := tt.Find("Pages and fleets"); !ok {
 		t.Fatal("the sheet is not drawn")
 	}
-	mustText(t, tt, "Board", "Companion", "golden", "second")
+	mustText(t, tt, "Chat", "Companion", "golden", "second")
 	if _, ok := tt.Find("Show labels"); ok {
 		t.Error("the rail is drawn beside the sheet")
 	}
-	if !tt.Focused("Board") {
+	if !tt.Focused("New fleet") {
 		t.Errorf("the focus is not in the sheet: %q", tt.Texts())
+	}
+	for range 8 {
+		if tt.Focused("Chat") && !tt.Focused("Pages and fleets") {
+			break
+		}
+		tt.Key(0, ui.KeyTab)
 	}
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Tasks") {
@@ -185,7 +198,7 @@ func TestTheSheetOpensFromTheMastheadAndClosesOnEscapeOrAPick(t *testing.T) {
 	if _, ok := tt.Find("Pages and fleets"); ok {
 		t.Error("the sheet is still drawn after Escape")
 	}
-	click(t, tt, "Menu")
+	click(t, tt, "Places")
 	click(t, tt, "second")
 	if app.Fleet.ID != secondID {
 		t.Fatalf("the pick opened %s, want %s", app.Fleet.ID, secondID)
@@ -200,7 +213,7 @@ func TestTheSheetOpensFromTheMastheadAndClosesOnEscapeOrAPick(t *testing.T) {
 
 func TestTheDividerKeepsTheClampsAtTheBreakpoint(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 900, 760, false)
+	tt := sized(t, app, 1312, 760, false)
 	dragDivider(t, tt, 1439)
 	if app.Chat < 359 || app.Chat > 361 {
 		t.Fatalf("dragging far right left the chat %.0f wide, want 360", app.Chat)
@@ -219,26 +232,26 @@ func TestTheDividerKeepsTheClampsAtTheBreakpoint(t *testing.T) {
 		t.Fatalf("a stored width in a window too narrow for both gives %.0f, want the 360 floor", got)
 	}
 	app.Chat = 5000
-	tt.SetSize(900, 760)
+	tt.SetSize(1312, 760)
 	tt.Frame()
-	chat := float32(900) - chatLeft(t, tt)
+	chat := float32(1312) - kit.ListWidth - chatLeft(t, tt)
 	if chat < 411 || chat > 413 {
-		t.Fatalf("a stored 5000 px chat renders %.0f wide at 900, want the room's widest 412", chat)
+		t.Fatalf("a stored 5000 px chat renders %.0f wide at 1312, want the room's widest 412", chat)
 	}
 }
 
 func TestThePaneWidthSurvivesARestart(t *testing.T) {
 	dir := t.TempDir()
 	app := booted(t, dir)
-	tt := sized(t, app, 1440, 900, false)
+	tt := sized(t, app, 1680, 900, false)
 	div, ok := tt.Find("Divider")
 	if !ok {
 		t.Fatal("no divider")
 	}
 	dragDivider(t, tt, div.X-100)
 	want := app.Chat
-	if want < 639 || want > 649 {
-		t.Fatalf("the dragged chat is %.0f wide, want about 647", want)
+	if want < 733 || want > 743 {
+		t.Fatalf("the dragged chat is %.0f wide, want about 738", want)
 	}
 	raw, err := os.ReadFile(desktop.PrefsPath(dir))
 	if err != nil {
@@ -254,8 +267,8 @@ func TestThePaneWidthSurvivesARestart(t *testing.T) {
 	if again.Chat != want {
 		t.Fatalf("the restarted window holds the chat at %.0f, want %.0f", again.Chat, want)
 	}
-	tt = sized(t, again, 1440, 900, false)
-	if got := float32(1440) - chatLeft(t, tt); got < want-2 || got > want+2 {
+	tt = sized(t, again, 1680, 900, false)
+	if got := float32(1680) - kit.ListWidth - chatLeft(t, tt); got < want-2 || got > want+2 {
 		t.Fatalf("the restarted window's chat is %.0f wide, want %.0f", got, want)
 	}
 }
@@ -275,9 +288,9 @@ func TestAStoredWidthOutsideTheClampsIsCorrected(t *testing.T) {
 	if app.Chat != 5000 {
 		t.Fatalf("a stored chat of 5000 loads as %.0f, want it kept for a wider window", app.Chat)
 	}
-	tt := sized(t, app, 900, 760, false)
-	if chat := float32(900) - chatLeft(t, tt); chat < 411 || chat > 413 {
-		t.Fatalf("the stored 5000 px chat renders %.0f wide at 900, want 412", chat)
+	tt := sized(t, app, 1312, 760, false)
+	if chat := float32(1312) - kit.ListWidth - chatLeft(t, tt); chat < 411 || chat > 413 {
+		t.Fatalf("the stored 5000 px chat renders %.0f wide at 1312, want 412", chat)
 	}
 }
 
@@ -460,21 +473,23 @@ func TestAPreferencesFileThatCannotBeReadLeavesTheDefaults(t *testing.T) {
 }
 
 func TestAnOpenedRefOpensTheTabThatHoldsIt(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
+	f := goldenFixture(t)
+	workerOnly(f, "t3")
+	app := newApp(t, f)
 	tt := sized(t, app, 880, 760, false)
 	click(t, tt, "Chat")
-	if err := app.OpenLink("handboard://open/" + fleetID + "/task/t4"); err != nil {
+	if err := app.OpenLink("handboard://open/" + fleetID + "/task/t3"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.Tab != "tasks" {
-		t.Fatalf("a task link left the tab on %q, want tasks", app.Tab)
+	if app.Tab != "working" {
+		t.Fatalf("a task link left the tab on %q, want working", app.Tab)
 	}
 	if _, ok := tt.Find("Close the viewer"); !ok {
 		t.Fatal("the link opened no viewer")
 	}
 	click(t, tt, "Close the viewer")
-	mustText(t, tt, "Tasks", "Fix login")
+	mustText(t, tt, "Fix login")
 	mustNotText(t, tt, "Message the supervisor")
 	click(t, tt, "Chat")
 	app.OpenRef("d1")
@@ -492,7 +507,9 @@ func TestAnOpenedRefOpensTheTabThatHoldsIt(t *testing.T) {
 }
 
 func TestADeepLinkIntoARunningWindowSelectsTheTabThatHoldsIt(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
+	f := goldenFixture(t)
+	workerOnly(f, "t3")
+	app := newApp(t, f)
 	posted := make(chan func(), 16)
 	app.Post = func(fn func()) { posted <- fn }
 	tt := sized(t, app, 880, 760, false)
@@ -504,13 +521,13 @@ func TestADeepLinkIntoARunningWindowSelectsTheTabThatHoldsIt(t *testing.T) {
 			waitPost(t, posted)()
 		}
 	}
-	if err := app.OpenLink("handboard://open/" + fleetID + "/task/t4"); err != nil {
+	if err := app.OpenLink("handboard://open/" + fleetID + "/task/t3"); err != nil {
 		t.Fatal(err)
 	}
 	settle()
 	tt.Frame()
-	if app.Tab != "tasks" {
-		t.Fatalf("a task deep link into the running window left the tab on %q, want tasks", app.Tab)
+	if app.Tab != "working" {
+		t.Fatalf("a task deep link into the running window left the tab on %q, want working", app.Tab)
 	}
 	if _, ok := tt.Find("Close the viewer"); !ok {
 		t.Fatal("the link opened no viewer")
@@ -518,10 +535,10 @@ func TestADeepLinkIntoARunningWindowSelectsTheTabThatHoldsIt(t *testing.T) {
 	click(t, tt, "Close the viewer")
 	settle()
 	tt.Frame()
-	if app.Tab != "tasks" {
-		t.Fatalf("closing the viewer left the tab on %q, want tasks", app.Tab)
+	if app.Tab != "working" {
+		t.Fatalf("closing the viewer left the tab on %q, want working", app.Tab)
 	}
-	mustText(t, tt, "Tasks", "Fix login")
+	mustText(t, tt, "Fix login")
 	mustNotText(t, tt, "Message the supervisor")
 }
 
@@ -534,15 +551,17 @@ func TestAClosedViewerDropsTheDeepLinksOwedTab(t *testing.T) {
 		screen desktop.Screen
 	}{
 		{"close", func(app *desktop.App) {}, func(app *desktop.App) error {
-			return app.OpenLink("handboard://open/" + fleetID + "/task/t4")
+			return app.OpenLink("handboard://open/" + fleetID + "/task/t3")
 		}, func(app *desktop.App) { app.CloseViewer() }, desktop.BoardScreen},
 		{"back", func(app *desktop.App) { app.OpenRef("d1") }, func(app *desktop.App) error {
-			app.OpenRef("t4")
+			app.OpenRef("t3")
 			return nil
 		}, func(app *desktop.App) { app.Back() }, desktop.DecisionScreen},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			app := newApp(t, goldenFixture(t))
+			f := goldenFixture(t)
+			workerOnly(f, "t3")
+			app := newApp(t, f)
 			posted := make(chan func(), 16)
 			app.Post = func(fn func()) { posted <- fn }
 			tt := sized(t, app, 880, 760, false)
@@ -554,7 +573,8 @@ func TestAClosedViewerDropsTheDeepLinksOwedTab(t *testing.T) {
 			}
 			tc.before(app)
 			settle()
-			click(t, tt, "Chat")
+			app.Tab = "chat"
+			tt.Frame()
 			if err := tc.open(app); err != nil {
 				t.Fatal(err)
 			}
@@ -601,28 +621,29 @@ func TestAFailedTasksReadLeavesTheOpenTaskPageAlone(t *testing.T) {
 func TestAPendingTabWaitsForTheTasksReadThatFailed(t *testing.T) {
 	f := goldenFixture(t)
 	td := f.task[fleetID]
-	td.Task.Ref = "t4"
+	td.Task.Ref = "t3"
 	f.task[fleetID] = td
+	noNeeds(f)
 	app := newApp(t, f)
 	clock := newFakeClock()
 	app.Clock = clock
 	tt := sized(t, app, 880, 760, false)
 	click(t, tt, "Chat")
 	f.tasksErr = errors.New("the tasks read failed")
-	if err := app.OpenLink("handboard://open/" + fleetID + "/task/t4"); err != nil {
+	if err := app.OpenLink("handboard://open/" + fleetID + "/task/t3"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if app.Tab != "chat" {
 		t.Fatalf("a failed Tasks read moved the tab to %q, want chat", app.Tab)
 	}
-	mustText(t, tt, "Fleets / golden / t4")
+	mustText(t, tt, "Fleets / golden / t3")
 	f.tasksErr = nil
 	app.StartRefresh()
 	clock.Advance(desktop.FocusedRefresh)
 	tt.Frame()
-	if app.Tab != "tasks" {
-		t.Fatalf("the poll that restored Tasks left the tab on %q, want tasks", app.Tab)
+	if app.Tab != "working" {
+		t.Fatalf("the poll that restored Tasks left the tab on %q, want working", app.Tab)
 	}
 }
 
@@ -739,17 +760,16 @@ func TestTheOpenCardKeepsTheChatColumnsMeasure(t *testing.T) {
 
 func TestOpeningATaskKeepsTheWorkPanesScrollAboveTheBreakpoint(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 1440, 400, false)
-	showTasks(t, tt)
+	tt := sized(t, app, 1440, 240, false)
 	tt.Scroll(300, 150, 0, 400)
 	before, max := desktop.BoardScroll(app)
 	if before == 0 || max == 0 {
 		t.Fatalf("the work pane does not scroll at 1440: y=%v max=%v", before, max)
 	}
-	click(t, tt, "task t4")
+	app.OpenRef("t3")
 	tt.Frame()
-	if app.Tab != "tasks" {
-		t.Fatalf("opening t4 left the tab on %q, want tasks", app.Tab)
+	if app.Screen != desktop.TaskScreen {
+		t.Fatalf("screen = %v, want the task page", app.Screen)
 	}
 	if got, _ := desktop.BoardScroll(app); got != before {
 		t.Errorf("opening a task moved the work pane from %v to %v", before, got)
@@ -764,12 +784,12 @@ func TestOpeningATaskKeepsTheWorkPanesScrollAboveTheBreakpoint(t *testing.T) {
 func TestPickingATabResetsTheWorkPanesScroll(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := sized(t, app, 880, 300, false)
-	click(t, tt, "Tasks")
+	click(t, tt, "Needs")
 	tt.Scroll(20, 150, 0, 400)
 	if y, m := desktop.BoardScroll(app); y == 0 {
-		t.Fatalf("the narrow Tasks tab does not scroll at 880x300: max %v", m)
+		t.Fatalf("the narrow Needs tab does not scroll at 880x300: max %v", m)
 	}
-	click(t, tt, "Needs")
+	clickWorkingTab(t, tt)
 	tt.Frame()
 	if y, _ := desktop.BoardScroll(app); y != 0 {
 		t.Fatalf("picking a tab left the work pane at %v, want the top", y)
@@ -789,11 +809,13 @@ func TestScenesNarrow(t *testing.T) {
 			tab    string
 		}{
 			{"39-narrow-needs-880x760", 880, 760, "Needs"},
-			{"40-narrow-tasks-880x760", 880, 760, "Tasks"},
+			{"40-narrow-working-880x760", 880, 760, "Working"},
 			{"41-narrow-chat-820x700", 820, 700, "Chat"},
 		} {
 			tt := sized(t, newApp(t, goldenFixture(t)), tc.width, tc.height, dark)
-			if tc.tab != "" {
+			if tc.tab == "Working" {
+				clickWorkingTab(t, tt)
+			} else if tc.tab != "" {
 				click(t, tt, tc.tab)
 			}
 			if _, ok := tt.Find("Tabs"); !ok {
@@ -808,4 +830,34 @@ func TestScenesNarrow(t *testing.T) {
 			shotSized(t, tt, tc.name+"-"+theme, tc.width, tc.height)
 		}
 	}
+}
+
+func title(t *testing.T, app *desktop.App, ref string) string {
+	t.Helper()
+	for _, g := range app.Tasks.Groups {
+		for _, r := range g.Tasks {
+			if r.Ref == ref {
+				return r.Title
+			}
+		}
+	}
+	t.Fatalf("no task %s", ref)
+	return ""
+}
+
+func workerOnly(f *fixture, ref string) {
+	setStatus(f, func(st *desktop.Status) {
+		st.Needs.Items = slices.DeleteFunc(slices.Clone(st.Needs.Items), func(n desktop.Need) bool { return n.Task == ref || n.Ref == ref })
+	})
+}
+
+func clickWorkingTab(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	needs, ok := tt.Find("Needs")
+	places, last := tt.Find("Places")
+	if !ok || !last {
+		t.Fatalf("no tabs in %q", tt.Texts())
+	}
+	tt.ClickAt((needs.X+needs.W+places.X)/2, places.Y+places.H/2)
+	tt.Frame()
 }
