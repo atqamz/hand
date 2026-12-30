@@ -508,26 +508,28 @@ func TestTheCompanionTabIsNotOnARemoteFleet(t *testing.T) {
 }
 
 func TestTheSidebarHoldsTheFleetsAndThePagesAtItsOwnWidth(t *testing.T) {
-	app, _ := goldenApp(t)
-	tt := sized(t, app, 1100, 760, false)
-	tt.Frame()
-	side, ok := tt.Find("Sidebar")
-	if !ok {
-		t.Fatalf("no sidebar in %q", tt.Texts())
-	}
-	if side.W != kit.SidebarWidth || side.X != 0 {
-		t.Fatalf("the sidebar is %v", side)
-	}
-	mustText(t, tt, "Go to", "Fleets", "golden", "Chat", "Tasks", "Skills", "Alerts", "This computer", "Companion")
-	for _, name := range []string{"Tasks", "Skills", "Alerts", "Conversation", "Companion", "New fleet"} {
-		el, ok := tt.Find(name)
+	inBothThemes(t, "1100", func(t *testing.T, dark bool) {
+		app, _ := goldenApp(t)
+		tt := sized(t, app, 1100, 760, dark)
+		tt.Frame()
+		side, ok := tt.Find("Sidebar")
 		if !ok {
-			t.Fatalf("no %s", name)
+			t.Fatalf("no sidebar in %q", tt.Texts())
 		}
-		if el.X+el.W > side.W {
-			t.Fatalf("%s is at %v, outside the sidebar", name, el)
+		if side.W != kit.SidebarWidth || side.X != 0 {
+			t.Fatalf("the sidebar is %v", side)
 		}
-	}
+		mustText(t, tt, "Go to", "Fleets", "golden", "Chat", "Tasks", "Skills", "Alerts", "This computer", "Companion")
+		for _, name := range []string{"Tasks", "Skills", "Alerts", "Conversation", "Companion", "New fleet"} {
+			el, ok := tt.Find(name)
+			if !ok {
+				t.Fatalf("no %s", name)
+			}
+			if el.X+el.W > side.W {
+				t.Fatalf("%s is at %v, outside the sidebar", name, el)
+			}
+		}
+	})
 }
 
 func TestScenesGoToEmpty(t *testing.T) {

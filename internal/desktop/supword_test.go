@@ -228,31 +228,33 @@ func TestEveryStateWordHasATone(t *testing.T) {
 }
 
 func TestTheWorkingListNamesEachRunningAttemptByItsState(t *testing.T) {
-	f := goldenFixture(t)
-	row := func(ref, attempt, status, agent string) desktop.TaskRow {
-		return desktop.TaskRow{Ref: ref, Title: "Job " + ref, Agent: agent,
-			Attempt: &desktop.Attempt{Ref: attempt, Task: ref, Harness: "claude", Status: status}}
-	}
-	f.tasks[fleetID] = desktop.Tasks{Groups: []desktop.TaskGroup{
-		{Name: "Active", Tasks: []desktop.TaskRow{
-			row("t1", "a1", "running", "working"),
-			row("t2", "a2", "running", "quiet"),
-			row("t3", "a3", "running", "limited"),
-			row("t4", "a4", "running", "blocked"),
-			row("t5", "a5", "launching", ""),
-			row("t6", "a6", "done", ""),
-		}},
-		{Name: "Waiting", Tasks: []desktop.TaskRow{row("t1", "a1", "running", "working")}},
-	}}
-	tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-	mustText(t, tt, "Working 5")
-	for _, label := range []string{
-		"Working a1 on t1: Job t1", "Quiet a2 on t2: Job t2", "Limited a3 on t3: Job t3",
-		"Blocked a4 on t4: Job t4", "Starting a5 on t5: Job t5",
-	} {
-		if n := countExact(tt, label); n != 1 {
-			t.Errorf("%q is shown %d times, want once", label, n)
+	inBothThemes(t, "working", func(t *testing.T, dark bool) {
+		f := goldenFixture(t)
+		row := func(ref, attempt, status, agent string) desktop.TaskRow {
+			return desktop.TaskRow{Ref: ref, Title: "Job " + ref, Agent: agent,
+				Attempt: &desktop.Attempt{Ref: attempt, Task: ref, Harness: "claude", Status: status}}
 		}
-	}
-	mustNotText(t, tt, "Job t6")
+		f.tasks[fleetID] = desktop.Tasks{Groups: []desktop.TaskGroup{
+			{Name: "Active", Tasks: []desktop.TaskRow{
+				row("t1", "a1", "running", "working"),
+				row("t2", "a2", "running", "quiet"),
+				row("t3", "a3", "running", "limited"),
+				row("t4", "a4", "running", "blocked"),
+				row("t5", "a5", "launching", ""),
+				row("t6", "a6", "done", ""),
+			}},
+			{Name: "Waiting", Tasks: []desktop.TaskRow{row("t1", "a1", "running", "working")}},
+		}}
+		tt := sized(t, newApp(t, f), windowWidth, windowHeight, dark)
+		mustText(t, tt, "Working 5")
+		for _, label := range []string{
+			"Working a1 on t1: Job t1", "Quiet a2 on t2: Job t2", "Limited a3 on t3: Job t3",
+			"Blocked a4 on t4: Job t4", "Starting a5 on t5: Job t5",
+		} {
+			if n := countExact(tt, label); n != 1 {
+				t.Errorf("%q is shown %d times, want once", label, n)
+			}
+		}
+		mustNotText(t, tt, "Job t6")
+	})
 }

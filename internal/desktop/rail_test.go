@@ -145,17 +145,21 @@ func TestEveryPageKeepsTheNeedsList(t *testing.T) {
 }
 
 func TestAListedNeedOpensFromAPageInTheChat(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
-	tt := newTester(app)
-	app.Show(desktop.TasksScreen)
-	tt.Frame()
-	click(t, tt, "Decision d1: "+decisionTitle)
-	tt.Frame()
-	if app.Screen != desktop.BoardScreen {
-		t.Fatalf("the row left the window on %v", app.Screen)
-	}
-	mustText(t, tt, "Send answer")
-	mustNotText(t, tt, "View a2")
+	inBothThemes(t, "page", func(t *testing.T, dark bool) {
+		app := newApp(t, goldenFixture(t))
+		tt := newTester(app)
+		tt.SetDark(dark)
+		tt.Frame()
+		app.Show(desktop.TasksScreen)
+		tt.Frame()
+		click(t, tt, "Decision d1: "+decisionTitle)
+		tt.Frame()
+		if app.Screen != desktop.BoardScreen {
+			t.Fatalf("the row left the window on %v", app.Screen)
+		}
+		mustText(t, tt, "Send answer")
+		mustNotText(t, tt, "View a2")
+	})
 }
 
 func TestJAndKMoveTheFocusAndOpenTheTicketTheyLandOn(t *testing.T) {
@@ -390,66 +394,74 @@ func TestAnAnsweredDecisionsTicketGoesInert(t *testing.T) {
 }
 
 func TestAListThatOverflowsKeepsTheFocusedNeedInView(t *testing.T) {
-	items := make([]desktop.Need, 0, 16)
-	for i := range 16 {
-		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
-	}
-	tt := sized(t, newApp(t, withItems(t, items...)), windowWidth, windowHeight, false)
-	tt.Frame()
-	inView := func(i int) bool {
-		r, ok := tt.Find(fmt.Sprintf("Report r%d: Report r%d", i, i))
-		return ok && r.H > 0 && r.Y >= 0 && r.Y+r.H <= windowHeight
-	}
-	if !inView(1) || inView(16) {
-		t.Fatalf("want the first need in view and the last one below the window: %q", tt.Texts())
-	}
-	for range 15 {
-		tt.Key(0, ui.KeyK)
+	inBothThemes(t, "overflow", func(t *testing.T, dark bool) {
+		items := make([]desktop.Need, 0, 16)
+		for i := range 16 {
+			items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
+		}
+		tt := sized(t, newApp(t, withItems(t, items...)), windowWidth, windowHeight, dark)
 		tt.Frame()
-	}
-	if !inView(16) {
-		t.Fatalf("the focused need is out of view: %q", tt.Texts())
-	}
+		inView := func(i int) bool {
+			r, ok := tt.Find(fmt.Sprintf("Report r%d: Report r%d", i, i))
+			return ok && r.H > 0 && r.Y >= 0 && r.Y+r.H <= windowHeight
+		}
+		if !inView(1) || inView(16) {
+			t.Fatalf("want the first need in view and the last one below the window: %q", tt.Texts())
+		}
+		for range 15 {
+			tt.Key(0, ui.KeyK)
+			tt.Frame()
+		}
+		if !inView(16) {
+			t.Fatalf("the focused need is out of view: %q", tt.Texts())
+		}
+	})
 }
 
 func TestOnlyTheNarrowNeedsTabHoldsTheList(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 780, 760, false)
-	click(t, tt, "Needs")
-	mustText(t, tt, "View a2", "Waiting on you")
-	clickWorkingTab(t, tt)
-	mustNotText(t, tt, "View a2")
-	mustNotText(t, tt, "Waiting on you")
+	inBothThemes(t, "780", func(t *testing.T, dark bool) {
+		app := newApp(t, goldenFixture(t))
+		tt := sized(t, app, 780, 760, dark)
+		click(t, tt, "Needs")
+		mustText(t, tt, "View a2", "Waiting on you")
+		clickWorkingTab(t, tt)
+		mustNotText(t, tt, "View a2")
+		mustNotText(t, tt, "Waiting on you")
+	})
 }
 
 func TestANeedThatLeavesSpikesOutWhileTheRowsBelowCloseUp(t *testing.T) {
-	f := goldenFixture(t)
-	app := newApp(t, f)
-	tt := newTester(app)
-	next := "Report r1: " + reportTitle
-	gone, ok := tt.Find("Decision d1: " + decisionTitle)
-	if !ok {
-		t.Fatalf("no decision row in %q", tt.Texts())
-	}
-	y0 := rowY(t, tt, next)
-	step := y0 - gone.Y
-	settle := func() float32 { tt.Frame(); return rowY(t, tt, next) }
-	refreshWith(app, tt, f, withoutRef("d1"))
-	if y := settle(); math.Abs(float64(y-y0)) > 1 {
-		t.Fatalf("the next row moved to %v at once, want it to stay at %v while the cleared one spikes", y, y0)
-	}
-	tt.Advance(kit.SpikeFor / 2)
-	if mid := settle(); mid >= y0-1 || mid <= y0-step+1 {
-		t.Fatalf("half way through the spike the next row is at %v, want between %v and %v", mid, y0-step, y0)
-	}
-	tt.Advance(kit.SpikeFor)
-	tt.Frame()
-	if end := settle(); math.Abs(float64(end-(y0-step))) > 1 {
-		t.Fatalf("after the spike the next row is at %v, want %v", end, y0-step)
-	}
-	if _, ok := tt.Find("Decision d1: " + decisionTitle); ok {
-		t.Errorf("the cleared need is still listed: %q", tt.Texts())
-	}
+	inBothThemes(t, "spike", func(t *testing.T, dark bool) {
+		f := goldenFixture(t)
+		app := newApp(t, f)
+		tt := newTester(app)
+		tt.SetDark(dark)
+		tt.Frame()
+		next := "Report r1: " + reportTitle
+		gone, ok := tt.Find("Decision d1: " + decisionTitle)
+		if !ok {
+			t.Fatalf("no decision row in %q", tt.Texts())
+		}
+		y0 := rowY(t, tt, next)
+		step := y0 - gone.Y
+		settle := func() float32 { tt.Frame(); return rowY(t, tt, next) }
+		refreshWith(app, tt, f, withoutRef("d1"))
+		if y := settle(); math.Abs(float64(y-y0)) > 1 {
+			t.Fatalf("the next row moved to %v at once, want it to stay at %v while the cleared one spikes", y, y0)
+		}
+		tt.Advance(kit.SpikeFor / 2)
+		if mid := settle(); mid >= y0-1 || mid <= y0-step+1 {
+			t.Fatalf("half way through the spike the next row is at %v, want between %v and %v", mid, y0-step, y0)
+		}
+		tt.Advance(kit.SpikeFor)
+		tt.Frame()
+		if end := settle(); math.Abs(float64(end-(y0-step))) > 1 {
+			t.Fatalf("after the spike the next row is at %v, want %v", end, y0-step)
+		}
+		if _, ok := tt.Find("Decision d1: " + decisionTitle); ok {
+			t.Errorf("the cleared need is still listed: %q", tt.Texts())
+		}
+	})
 }
 
 func rowY(t *testing.T, tt *ui.Tester, label string) float32 {
@@ -549,31 +561,35 @@ func TestTheRailKeysAreInertBehindTheKeysSheet(t *testing.T) {
 }
 
 func TestTheListCountsWhatTheBoardLeftOut(t *testing.T) {
-	f := needsWith(t, func(st *desktop.Status) {
-		st.Needs.Items = []desktop.Need{reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour)}
-		st.Needs.More = 5
+	inBothThemes(t, "more", func(t *testing.T, dark bool) {
+		f := needsWith(t, func(st *desktop.Status) {
+			st.Needs.Items = []desktop.Need{reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour)}
+			st.Needs.More = 5
+		})
+		app := newApp(t, f)
+		tt := sized(t, app, windowWidth, windowHeight, dark)
+		app.Show(desktop.TasksScreen)
+		tt.Frame()
+		mustText(t, tt, "Report r1", "Report r2", "+5 more")
 	})
-	app := newApp(t, f)
-	tt := sized(t, app, windowWidth, windowHeight, false)
-	app.Show(desktop.TasksScreen)
-	tt.Frame()
-	mustText(t, tt, "Report r1", "Report r2", "+5 more")
 }
 
 func TestANeedClickedOnTheFirstVisitFromAnotherPageOpensThatNeedNotTheTop(t *testing.T) {
-	f := withItems(t, reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour))
-	app := newApp(t, f)
-	app.Show(desktop.TasksScreen)
-	tt := sized(t, app, windowWidth, windowHeight, false)
-	tt.Frame()
-	click(t, tt, "Report r2: Report r2")
-	tt.Frame()
-	tt.Frame()
-	if app.Screen != desktop.BoardScreen {
-		t.Fatalf("the row left the window on %v", app.Screen)
-	}
-	mustText(t, tt, "Body of r2")
-	mustNotText(t, tt, "Body of r1")
+	inBothThemes(t, "first visit", func(t *testing.T, dark bool) {
+		f := withItems(t, reportAged("r1", time.Hour), reportAged("r2", 2*time.Hour))
+		app := newApp(t, f)
+		app.Show(desktop.TasksScreen)
+		tt := sized(t, app, windowWidth, windowHeight, dark)
+		tt.Frame()
+		click(t, tt, "Report r2: Report r2")
+		tt.Frame()
+		tt.Frame()
+		if app.Screen != desktop.BoardScreen {
+			t.Fatalf("the row left the window on %v", app.Screen)
+		}
+		mustText(t, tt, "Body of r2")
+		mustNotText(t, tt, "Body of r1")
+	})
 }
 
 func TestTwoTicketsLeavingInTheOtherOrderTheyWereClearedDoNotBreakTheRail(t *testing.T) {

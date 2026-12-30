@@ -123,13 +123,13 @@ func TestAFreshNarrowWindowOpensOnTheChatWhateverWaits(t *testing.T) {
 		"waiting": nil,
 		"quiet":   noNeeds,
 	} {
-		t.Run(name, func(t *testing.T) {
+		inBothThemes(t, name, func(t *testing.T, dark bool) {
 			f := goldenFixture(t)
 			if change != nil {
 				change(f)
 			}
 			app := newApp(t, f)
-			tt := sized(t, app, 880, 760, false)
+			tt := sized(t, app, 880, 760, dark)
 			if app.Tab != "chat" {
 				t.Fatalf("a fresh window opens on %q, want chat", app.Tab)
 			}

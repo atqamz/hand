@@ -63,14 +63,23 @@ func TestOnlyTheCurrentFleetHasAnInkBar(t *testing.T) {
 }
 
 func TestAFleetRowWritesItsStateAndItsLink(t *testing.T) {
-	tt := nav(t, NavItem{Key: "a", Label: "lab", Fleet: "f1", Status: "blocked", Link: "Host busy", LinkIcon: SignFailed})
-	for _, want := range []string{"lab", "blocked", "Host busy"} {
-		if !tt.HasText(want) {
-			t.Errorf("no %q in %q", want, tt.Texts())
+	for _, dark := range []bool{false, true} {
+		k := ColorsFor(dark)
+		tt := ui.NewTester(func(c *ui.Context) {
+			Sidebar(c, k, func() {
+				Nav(c, k, NavItem{Key: "a", Label: "lab", Fleet: "f1", Status: "blocked", Link: "Host busy", LinkIcon: SignFailed})
+			}, func() {})
+		}, 400, 300)
+		tt.SetDark(dark)
+		tt.Frame()
+		for _, want := range []string{"lab", "blocked", "Host busy"} {
+			if !tt.HasText(want) {
+				t.Errorf("dark=%v: no %q in %q", dark, want, tt.Texts())
+			}
 		}
-	}
-	if _, ok := tt.Find("lab, Host busy, blocked"); !ok {
-		t.Errorf("the row has no spoken name, in %q", tt.Texts())
+		if _, ok := tt.Find("lab, Host busy, blocked"); !ok {
+			t.Errorf("dark=%v: the row has no spoken name, in %q", dark, tt.Texts())
+		}
 	}
 }
 
@@ -125,24 +134,28 @@ func hoverShows(tt *ui.Tester, target, want string) bool {
 }
 
 func TestTheFleetIDShowsOnlyInATooltipOnTheName(t *testing.T) {
-	k := ColorsFor(false)
 	const id = "f00000000e0b1"
-	for place, view := range map[string]func(c *ui.Context, id string){
-		"sidebar": func(c *ui.Context, id string) { FleetHead(c, k, id, "golden") },
-		"top bar": func(c *ui.Context, id string) { TopBar(c, k, id, "golden", nil, ui.Color{}, nil, nil) },
-	} {
-		tt := ui.NewTester(func(c *ui.Context) { view(c, id) }, 600, 200)
-		tt.Frame()
-		if tt.HasText(FleetTip(id)) || tt.HasText(id) {
-			t.Errorf("%s: the fleet ID is written: %q", place, tt.Texts())
-		}
-		if !hoverShows(tt, "golden", FleetTip(id)) {
-			t.Errorf("%s: no tooltip on the name, in %q", place, tt.Texts())
-		}
-		bare := ui.NewTester(func(c *ui.Context) { view(c, "") }, 600, 200)
-		bare.Frame()
-		if hoverShows(bare, "golden", FleetTip("")) {
-			t.Errorf("%s: a tooltip with no fleet ID, in %q", place, bare.Texts())
+	for _, dark := range []bool{false, true} {
+		k := ColorsFor(dark)
+		for place, view := range map[string]func(c *ui.Context, id string){
+			"sidebar": func(c *ui.Context, id string) { FleetHead(c, k, id, "golden") },
+			"top bar": func(c *ui.Context, id string) { TopBar(c, k, id, "golden", nil, ui.Color{}, nil, nil) },
+		} {
+			tt := ui.NewTester(func(c *ui.Context) { view(c, id) }, 600, 200)
+			tt.SetDark(dark)
+			tt.Frame()
+			if tt.HasText(FleetTip(id)) || tt.HasText(id) {
+				t.Errorf("dark=%v %s: the fleet ID is written: %q", dark, place, tt.Texts())
+			}
+			if !hoverShows(tt, "golden", FleetTip(id)) {
+				t.Errorf("dark=%v %s: no tooltip on the name, in %q", dark, place, tt.Texts())
+			}
+			bare := ui.NewTester(func(c *ui.Context) { view(c, "") }, 600, 200)
+			bare.SetDark(dark)
+			bare.Frame()
+			if hoverShows(bare, "golden", FleetTip("")) {
+				t.Errorf("dark=%v %s: a tooltip with no fleet ID, in %q", dark, place, bare.Texts())
+			}
 		}
 	}
 }

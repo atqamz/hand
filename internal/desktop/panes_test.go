@@ -510,15 +510,17 @@ func TestSendingKeepsTheOlderMessagesLoaded(t *testing.T) {
 }
 
 func TestAt900TheOpenNeedStaysAboveTheFieldInTheMiddleColumn(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 900, 700, false)
-	inPane(t, tt, 900-kit.ListWidth, 700, "Send", "Message the supervisor", "The board")
-	if left := chatLeft(t, tt); left < kit.SidebarWidth || left > kit.SidebarWidth+1 {
-		t.Errorf("the middle column starts at %v at 900 px, want %v", left, kit.SidebarWidth)
-	}
-	if _, ok := tt.Find("Divider"); ok {
-		t.Error("two panes beside each other in a middle column of 440 px")
-	}
+	inBothThemes(t, "900", func(t *testing.T, dark bool) {
+		app := newApp(t, goldenFixture(t))
+		tt := sized(t, app, 900, 700, dark)
+		inPane(t, tt, 900-kit.ListWidth, 700, "Send", "Message the supervisor", "The board")
+		if left := chatLeft(t, tt); left < kit.SidebarWidth || left > kit.SidebarWidth+1 {
+			t.Errorf("the middle column starts at %v at 900 px, want %v", left, kit.SidebarWidth)
+		}
+		if _, ok := tt.Find("Divider"); ok {
+			t.Error("two panes beside each other in a middle column of 440 px")
+		}
+	})
 }
 
 func TestAFailingStatusDoesNotStopTheConversation(t *testing.T) {

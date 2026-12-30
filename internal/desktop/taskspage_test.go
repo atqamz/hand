@@ -372,23 +372,27 @@ func TestTheRailOpensTheTasksPage(t *testing.T) {
 }
 
 func TestTheTasksPageSearchFieldShowsTheResultsOfItsQuery(t *testing.T) {
-	f := searchFixture(t)
-	row := taskSearchRow("t1", "Fix login", "hand", "active", "waiting")
-	row.UpdatedAt = "2026-11-01T09:00:00Z"
-	f.search[desktop.TaskSearchQuery{Q: "login", Status: "open", Page: 1}] = desktop.TaskSearch{Q: "login", Status: "open",
-		Page: 1, PageSize: 50, Total: 1, Pages: 1,
-		Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{row}}}}
-	app := newApp(t, f)
-	tt := newTester(app)
-	click(t, tt, "Tasks")
-	click(t, tt, "Search tasks")
-	tt.Type("login")
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if app.Screen != desktop.TasksScreen {
-		t.Fatalf("screen = %v, want the tasks page", app.Screen)
-	}
-	mustText(t, tt, `Search “login”`, "Fix login")
+	inBothThemes(t, "query", func(t *testing.T, dark bool) {
+		f := searchFixture(t)
+		row := taskSearchRow("t1", "Fix login", "hand", "active", "waiting")
+		row.UpdatedAt = "2026-11-01T09:00:00Z"
+		f.search[desktop.TaskSearchQuery{Q: "login", Status: "open", Page: 1}] = desktop.TaskSearch{Q: "login", Status: "open",
+			Page: 1, PageSize: 50, Total: 1, Pages: 1,
+			Groups: []desktop.TaskSearchGroup{{Name: "Sun 1 Nov UTC", Count: 1, Tasks: []desktop.TaskSearchRow{row}}}}
+		app := newApp(t, f)
+		tt := newTester(app)
+		tt.SetDark(dark)
+		tt.Frame()
+		click(t, tt, "Tasks")
+		click(t, tt, "Search tasks")
+		tt.Type("login")
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if app.Screen != desktop.TasksScreen {
+			t.Fatalf("screen = %v, want the tasks page", app.Screen)
+		}
+		mustText(t, tt, `Search “login”`, "Fix login")
+	})
 }
 
 func TestTheTasksPageStartsWithOpenAndOffersThreeChoices(t *testing.T) {
