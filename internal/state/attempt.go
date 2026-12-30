@@ -74,6 +74,7 @@ type AttemptSpec struct {
 	Model     string
 	Effort    string
 	Account   string
+	Spare     bool
 	Argv      []string
 	ArgvFor   func(worktree string) ([]string, error)
 	Continues int64
@@ -91,6 +92,7 @@ type Attempt struct {
 	Model    string
 	Effort   string
 	Account  string
+	Spare    bool
 	Argv     []string
 	Worktree string
 	Branch   string
@@ -108,7 +110,7 @@ type Attempt struct {
 
 func (a Attempt) Live() bool { return a.Status == AttemptLaunching || a.Status == AttemptRunning }
 
-const attemptColumns = `id, task_id, harness, model, effort, account, %sworktree, branch, status, server_generation, terminal_id, pane_id, pid, start_marker, socket, reason, continues, created_at, ended_at, cleaned_at, reader, kept, runner_id FROM attempt`
+const attemptColumns = `id, task_id, harness, model, effort, account, spare, %sworktree, branch, status, server_generation, terminal_id, pane_id, pid, start_marker, socket, reason, continues, created_at, ended_at, cleaned_at, reader, kept, runner_id FROM attempt`
 
 var (
 	attemptSelect    = `SELECT ` + fmt.Sprintf(attemptColumns, "argv, ")
@@ -126,7 +128,7 @@ func scanAttempt(row scanner) (Attempt, error) {
 
 func scanAttemptFields(row scanner, argv *string) (Attempt, error) {
 	var a Attempt
-	dest := []any{&a.ID, &a.TaskID, &a.Harness, &a.Model, &a.Effort, &a.Account}
+	dest := []any{&a.ID, &a.TaskID, &a.Harness, &a.Model, &a.Effort, &a.Account, &a.Spare}
 	if argv != nil {
 		dest = append(dest, argv)
 	}
@@ -135,7 +137,9 @@ func scanAttemptFields(row scanner, argv *string) (Attempt, error) {
 	return a, row.Scan(dest...)
 }
 
-func getAttempt(tx *sql.Tx, id int64) (Attempt, error) {
+func getAttempt(tx interface {
+	QueryRow(string, ...any) *sql.Row
+}, id int64) (Attempt, error) {
 	a, err := scanAttempt(tx.QueryRow(attemptSelect+` WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Attempt{}, fmt.Errorf("%w: attempt %s", ErrNotFound, AttemptRef(id))
@@ -156,7 +160,7 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 	if !slices.Contains(Harnesses, spec.Harness) {
 		return Attempt{}, fmt.Errorf("%w: harness %q must be one of %s", ErrInvalid, spec.Harness, strings.Join(Harnesses, ", "))
 	}
-	a := Attempt{TaskID: spec.TaskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: spec.Account, Argv: spec.Argv, Status: AttemptLaunching, CreatedAt: s.stamp(), RunnerID: spec.RunnerID, Reader: spec.Reader}
+	a := Attempt{TaskID: spec.TaskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: spec.Account, Spare: spec.Spare, Argv: spec.Argv, Status: AttemptLaunching, CreatedAt: s.stamp(), RunnerID: spec.RunnerID, Reader: spec.Reader}
 	if spec.RunnerID < 0 {
 		return Attempt{}, fmt.Errorf("%w: runner id %d", ErrInvalid, spec.RunnerID)
 	}
@@ -209,6 +213,11 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 		if live != 0 {
 			return fmt.Errorf("%w: task %s already has live attempt %s", ErrConflict, TaskRef(spec.TaskID), AttemptRef(live))
 		}
+		if why, _, err := leftSpare(tx, a); err != nil {
+			return err
+		} else if why != "" {
+			return fmt.Errorf("%w: %s is no longer the spare account of this fleet: it was turned off or changed during this start; run the command again", ErrConflict, shareLabel(a.Harness, a.Account))
+		}
 		var fleet string
 		if err := tx.QueryRow(`SELECT id FROM fleet`).Scan(&fleet); errors.Is(err, sql.ErrNoRows) {
 			return ErrNoFleet
@@ -237,8 +246,8 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO attempt(id, task_id, harness, model, effort, account, argv, worktree, branch, status, continues, created_at, runner_id, reader) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			a.ID, a.TaskID, a.Harness, a.Model, a.Effort, a.Account, string(argv), a.Worktree, a.Branch, a.Status, a.Continues, a.CreatedAt, a.RunnerID, a.Reader); err != nil {
+		if _, err := tx.Exec(`INSERT INTO attempt(id, task_id, harness, model, effort, account, spare, argv, worktree, branch, status, continues, created_at, runner_id, reader) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			a.ID, a.TaskID, a.Harness, a.Model, a.Effort, a.Account, a.Spare, string(argv), a.Worktree, a.Branch, a.Status, a.Continues, a.CreatedAt, a.RunnerID, a.Reader); err != nil {
 			return err
 		}
 		if err := cancelWaits(tx, a.TaskID, a.CreatedAt); err != nil {

@@ -12,6 +12,7 @@ const (
 	RuleReminded = "reminded"
 	LaunchKeys   = " at launch"
 	remindedNote = "; Hand reminds it"
+	noReminder   = "; Hand sends it no reminder: "
 	reminderSent = "reminder, "
 )
 

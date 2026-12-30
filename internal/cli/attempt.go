@@ -321,7 +321,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 		}
 		r.warnLiveAttempts(ctx, st)
 		reached = true
-		running, err := r.launchWorker(ctx, st, c, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, ArgvFor: argvFor, Continues: continues}, g, start, exe, chosen.folder, compact, noDisplay)
+		running, err := r.launchWorker(ctx, st, c, state.AttemptSpec{TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, Spare: chosen.spare, ArgvFor: argvFor, Continues: continues}, g, start, exe, chosen.folder, compact, noDisplay)
 		if err != nil {
 			return err
 		}
@@ -489,7 +489,7 @@ func (r *runner) openAccount(ctx context.Context, st *state.Store, name string, 
 			}
 		}
 		if spare.serves() {
-			return accountChoice{name: spare.name, source: share.Account + " is at its share", folder: spare.folder, listed: true}, nil
+			return accountChoice{name: spare.name, source: share.Account + " is at its share", folder: spare.folder, listed: true, spare: true}, nil
 		}
 		if err := st.NoteHeldStart(ctx, task.ID, name, chosen.name); err != nil {
 			return chosen, err

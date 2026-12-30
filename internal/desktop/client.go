@@ -83,6 +83,8 @@ type ReadModel interface {
 	SecretHistory(ctx context.Context, fleet, name string) ([]SecretUse, error)
 	SecretOutput(ctx context.Context, fleet, ref string) (string, error)
 	SecretsRun(ctx context.Context, fleet string, ch SecretChange) (SecretList, error)
+	Accounts(ctx context.Context, fleet string) (Accounts, error)
+	AccountsRun(ctx context.Context, fleet string, ch AccountChange) (Accounts, error)
 	SecretCard(ctx context.Context, fleet, ref string, value Secret) (Answered, error)
 	GC(ctx context.Context, fleet, age string) (GC, error)
 	GCRemove(ctx context.Context, fleet string, req GCRequest) (GCRemoved, error)

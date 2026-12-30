@@ -17,8 +17,11 @@ func (w *watcher) canRemind(ctx context.Context, a state.Attempt, s luvus.Screen
 		!harness.EmptyComposer(a.Harness, s.Text) || harness.Interrupted(a.Harness, s.Text) || harness.Waiting(a.Harness, s.Text) || harness.Background(a.Harness, s.Text) {
 		return false, nil
 	}
-	cache, err := w.st.RunnerCache(ctx)
-	return !cache, err
+	if cache, err := w.st.RunnerCache(ctx); err != nil || cache {
+		return false, err
+	}
+	why, _, err := w.st.LeftSpare(ctx, a)
+	return why == "", err
 }
 
 func (w *watcher) endReminder(ctx context.Context, attemptID int64, bytes int, why string) error {
@@ -26,7 +29,7 @@ func (w *watcher) endReminder(ctx context.Context, attemptID int64, bytes int, w
 }
 
 func (w *watcher) remind(ctx context.Context, c luvus.Client, a state.Attempt) error {
-	return w.endReminder(ctx, a.ID, len(reminderText), typeWorker(ctx, c, a, reminderText))
+	return w.endReminder(ctx, a.ID, len(reminderText), typeWorker(ctx, w.st, c, a, reminderText))
 }
 
 func (w *watcher) lostReminders(ctx context.Context) error {

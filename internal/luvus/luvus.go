@@ -62,10 +62,11 @@ func Code(err error) string {
 const DefaultTimeout = 30 * time.Second
 
 type Client struct {
-	Socket  string
-	Timeout time.Duration
-	Relist  func(ctx context.Context, stale string) (string, error)
-	Notice  io.Writer
+	Socket     string
+	Timeout    time.Duration
+	Relist     func(ctx context.Context, stale string) (string, error)
+	Notice     io.Writer
+	BeforeSend func() error
 }
 
 func (c Client) dial(ctx context.Context) (net.Conn, error) {

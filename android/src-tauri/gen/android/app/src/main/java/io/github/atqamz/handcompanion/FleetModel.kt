@@ -297,7 +297,7 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
     hint = status.composerHint,
     hintBlocked = status.agentState == "blocked",
     supervisor = status.supervisor,
-    limits = status.limits.map(::limitLine),
+    limits = status.limits.map(::limitLine) + status.shares.filter(Share::held).map(::shareLine),
     agentState = status.agentState,
     reachable = true,
     stopArmedUntil = if (supervisor == status.supervisor) stopArmedUntil else null
@@ -318,6 +318,14 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
 fun limitLine(limit: Limit): String {
   val reset = limit.until?.let(::localTime)?.let { "resets at $it" } ?: "reset unknown"
   return listOf("${accountLabel(limit.harness, limit.account)} is at its usage limit, $reset", limit.stopped.joinToString(" "))
+    .filter(String::isNotEmpty)
+    .joinToString(" · ")
+}
+
+fun shareLine(share: Share): String {
+  val opens = share.opens?.let(::localDay)?.let { "opens at $it" } ?: "opening time unknown"
+  val spare = if (share.spare.isEmpty()) "" else "new workers start on ${share.harness} (${share.spare})"
+  return listOf("${share.harness} (${share.account}) is at your own share, $opens", spare, share.stopped.joinToString(" "))
     .filter(String::isNotEmpty)
     .joinToString(" · ")
 }

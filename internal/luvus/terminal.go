@@ -169,6 +169,14 @@ func (c Client) scan(ctx context.Context, pane, terminalID string, tries int) (b
 }
 
 func (c Client) identified(ctx context.Context, pane, terminalID string, send func() error) error {
+	if deliver := send; c.BeforeSend != nil {
+		send = func() error {
+			if err := c.BeforeSend(); err != nil {
+				return err
+			}
+			return deliver()
+		}
+	}
 	if _, done := scanned.LoadOrStore(c.Socket+"\x00"+pane+"\x00"+terminalID, true); !done {
 		_, _ = c.scan(ctx, pane, terminalID, 1)
 	}

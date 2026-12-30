@@ -78,17 +78,20 @@ var accountSchema string
 //go:embed account_spare.sql
 var accountSpareSchema string
 
+//go:embed attempt_spare.sql
+var attemptSpareSchema string
+
 //go:embed plan_drop.sql
 var planDropSchema string
 
 //go:embed secret.sql
 var secretSchema string
 
-var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema, attemptReaderSchema, secretSchema, planDropSchema, decisionFilesSchema, accountSchema, accountSpareSchema}
+var migrations = []string{taskRetitleSchema, reportTaskSchema, mcpDefaultSchema, attemptLegacyDropSchema, alertEventSchema, decisionPRSchema, reportNextSchema, harnessLimitSchema, decisionMultiSchema, runnerSchema, supervisorHoldSchema, usageSchema, runnerOrderSchema, eventTaskSchema, runnerCacheSchema, attemptReaderSchema, secretSchema, planDropSchema, decisionFilesSchema, accountSchema, accountSpareSchema, attemptSpareSchema}
 
 const MinSchemaVersion = 28
 
-const SchemaVersion = 49
+const SchemaVersion = 50
 
 const lastMigrating = "0.16.0"
 

@@ -163,7 +163,8 @@ type App struct {
 	receiptWarn    string
 	sk             skillsState
 	sec            secretsState
-	secretsView    bool
+	skillsTab      int
+	acc            accountsState
 	secretValues   map[string]*string
 	secretSeen     map[string]bool
 	secretAt       secretPlace
@@ -662,6 +663,7 @@ func (a *App) SelectFleet(id string) {
 	a.searchScroll, a.taskList, a.searchList = ui.ScrollState{}, ui.ListState{}, ui.ListState{}
 	a.resetSkills()
 	a.resetSecrets()
+	a.resetAccounts()
 	a.resetAlerts()
 	a.resetHistory()
 	a.resetPhone()
@@ -801,9 +803,12 @@ func (a *App) Show(s Screen) {
 		a.openTasks()
 	}
 	if s == SkillsScreen {
-		if a.secretsView {
+		switch a.skillsTab {
+		case secretsTab:
 			a.openSecrets()
-		} else {
+		case accountsTab:
+			a.openAccounts()
+		default:
 			a.openSkills()
 		}
 	}
@@ -2311,6 +2316,7 @@ func (a *App) polled(gen, load int, fleet string, screen Screen, ref, key string
 	}
 	if a.Fleet.ID == fleet && a.Screen == SkillsScreen {
 		a.pollSecrets()
+		a.pollAccounts()
 	}
 	if a.Fleet.ID == fleet && a.Screen == HistoryScreen {
 		if p.TimelineErr != nil && a.hi.loaded && a.hi.stale == "" {

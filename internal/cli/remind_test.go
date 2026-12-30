@@ -30,6 +30,11 @@ func silentFixture(t *testing.T) *silent {
 	t.Helper()
 	fx := newAttemptFixture(t)
 	fx.start()
+	return silentOn(t, fx)
+}
+
+func silentOn(t *testing.T, fx *attemptFixture) *silent {
+	t.Helper()
 	st := openStore(t, fx.h)
 	seq, err := st.LastEventSeq(context.Background())
 	if err != nil {

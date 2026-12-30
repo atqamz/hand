@@ -98,7 +98,7 @@ func (s *Store) SetAccountDefault(ctx context.Context, project, harness, name st
 	return old, err
 }
 
-func accountName(tx *sql.Tx, query string, args ...any) (name string, err error) {
+func accountName(tx shareReader, query string, args ...any) (name string, err error) {
 	if err := tx.QueryRow(query, args...).Scan(&name); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
@@ -112,6 +112,32 @@ func (s *Store) AccountSpare(ctx context.Context, harness string) (string, error
 		return "", nil
 	}
 	return name, err
+}
+
+func (s *Store) LeftSpare(_ context.Context, a Attempt) (why, own string, err error) {
+	return leftSpare(s.db, a)
+}
+
+func leftSpare(tx shareReader, a Attempt) (why, own string, err error) {
+	if !a.Spare {
+		return "", "", nil
+	}
+	spare, err := accountName(tx, `SELECT name FROM account_spare WHERE harness = ?`, a.Harness)
+	if err != nil || spare == a.Account {
+		return "", "", err
+	}
+	own, err = accountName(tx, `SELECT d.name FROM account_default d WHERE d.harness = ? AND d.project IN ('', (SELECT project FROM task WHERE id = ?)) ORDER BY d.project DESC LIMIT 1`, a.Harness, a.TaskID)
+	if err != nil {
+		return "", "", err
+	}
+	if own = cmp.Or(own, DefaultAccount); own == a.Account {
+		return "", "", nil
+	}
+	now := "the spare is off now"
+	if spare != "" {
+		now = "the spare is " + shareLabel(a.Harness, spare) + " now"
+	}
+	return AttemptRef(a.ID) + " is on " + shareLabel(a.Harness, a.Account) + ", which was the spare account of this fleet; " + now, own, nil
 }
 
 func (s *Store) SetAccountSpare(ctx context.Context, harness, name string) (old string, err error) {

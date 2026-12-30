@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
@@ -128,10 +129,10 @@ func parse(b []byte) ([]Entry, error) {
 
 func Set(getenv func(string) string, harnessName, account string, daily float64) error {
 	account = named(account)
-	switch {
-	case harnessName != Harness:
-		return fmt.Errorf("%w: %q takes no share: only claude accounts do", state.ErrInvalid, harnessName)
-	case !validDaily(daily):
+	if err := takesShare(harnessName); err != nil {
+		return err
+	}
+	if !validDaily(daily) {
 		return fmt.Errorf("%w: the share of a workday is a number above 0 and at most 100", state.ErrInvalid)
 	}
 	if err := listed(getenv, harnessName, account); err != nil {
@@ -144,6 +145,13 @@ func Set(getenv func(string) string, harnessName, account string, daily float64)
 		}
 		return append(entries, Entry{harnessName, account, daily})
 	})
+}
+
+func takesShare(harnessName string) error {
+	if harnessName != Harness {
+		return fmt.Errorf("%w: %q takes no share: only claude accounts do", state.ErrInvalid, harnessName)
+	}
+	return nil
 }
 
 func listed(getenv func(string) string, harnessName, account string) error {
@@ -173,6 +181,9 @@ func SetSpare(ctx context.Context, getenv func(string) string, st *state.Store, 
 }
 
 func Remove(getenv func(string) string, harnessName, account string) error {
+	if err := takesShare(harnessName); err != nil {
+		return err
+	}
 	return update(getenv, func(entries []Entry) []Entry {
 		return slices.DeleteFunc(entries, func(e Entry) bool { return e.Harness == harnessName && e.Account == named(account) })
 	})
@@ -221,4 +232,6 @@ func locked(root string) (unlock func(), err error) {
 	return func() { _ = flock.Release(lock) }, nil
 }
 
-func percent(x float64) string { return fmt.Sprintf("%d", int(math.Floor(x+1e-6))) }
+func Percent(x float64) int { return int(math.Floor(x + 1e-6)) }
+
+func percent(x float64) string { return strconv.Itoa(Percent(x)) }

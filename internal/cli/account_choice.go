@@ -18,6 +18,7 @@ import (
 type accountChoice struct {
 	name, source, folder string
 	listed, movable      bool
+	spare                bool
 }
 
 func (c accountChoice) receipt() string {
@@ -100,6 +101,16 @@ func (r *runner) chooseAccount(ctx context.Context, st *state.Store, verb, proje
 	var c accountChoice
 	c.name, c.source = pickAccount(defaults, project, harnessName, given, prev)
 	c.movable = prev.ID == 0 && fleetsOwn(c.source)
+	if given == "" && prev.Harness == harnessName && prev.Account != "" {
+		why, own, err := st.LeftSpare(ctx, prev)
+		if err != nil {
+			return c, err
+		}
+		if why != "" {
+			return c, fmt.Errorf("%w: %s: %s, so Hand does not continue %s there and that conversation is lost. Start the work fresh on %s (%s), the account that the fleet uses for it: after you stop %[4]s, commit its changes and clean it, the same command with `--account %[6]s` starts a new worker there, on the branch of %[4]s. When the operator wants the work on %[5]s (%[7]s) all the same, pass `--account %[7]s`", state.ErrConflict, verb, why, state.AttemptRef(prev.ID), harnessName, own, prev.Account)
+		}
+		c.spare = prev.Spare
+	}
 	if c.name == state.DefaultAccount {
 		accounts, _ := harness.LoadAccounts(r.env.Getenv)
 		c.listed = slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == harnessName })
@@ -107,7 +118,11 @@ func (r *runner) chooseAccount(ctx context.Context, st *state.Store, verb, proje
 	}
 	a, err := findAccount(r.env.Getenv, harnessName, c.name)
 	if err != nil {
-		return c, fmt.Errorf("%w: %s: account %s (%s): %v", state.ErrInvalid, verb, c.name, c.source, err)
+		way := ""
+		if own, _ := pickAccount(defaults, project, harnessName, "", state.Attempt{}); c.spare && own != c.name {
+			way = fmt.Sprintf(". It is the spare account of this fleet: pass `--account %s` to start the work fresh there, or turn the spare off with `hand account spare %s --clear`", own, harnessName)
+		}
+		return c, fmt.Errorf("%w: %s: account %s (%s): %v%s", state.ErrInvalid, verb, c.name, c.source, err, way)
 	}
 	c.folder, c.listed = a.Folder, true
 	return c, r.accountReady(ctx, verb, a, anyway, orAnyway)

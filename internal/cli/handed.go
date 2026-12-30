@@ -95,9 +95,22 @@ func answerMessage(exe, home string, decision, task int64) string {
 		ref, state.TaskRef(task), toon.ShellWord(exe), toon.ShellWord(home), ref)
 }
 
-func typeWorker(ctx context.Context, c luvus.Client, a state.Attempt, text string) string {
-	err := detached(ctx, func(ctx context.Context) error { return c.Prompt(ctx, a.PaneID, a.TerminalID, text) })
+func typeWorker(ctx context.Context, st *state.Store, c luvus.Client, a state.Attempt, text string) string {
+	left := ""
+	err := detached(ctx, func(ctx context.Context) error {
+		checked := c
+		checked.BeforeSend = func() error {
+			why, _, err := st.LeftSpare(ctx, a)
+			if err == nil && why != "" {
+				left, err = why, state.ErrConflict
+			}
+			return err
+		}
+		return checked.Prompt(ctx, a.PaneID, a.TerminalID, text)
+	})
 	switch {
+	case left != "":
+		return "not sent: " + left
 	case err == nil:
 		if a.Harness == "codex" {
 			_ = detached(ctx, func(ctx context.Context) error {
@@ -236,5 +249,5 @@ func (w *watcher) sendHand(ctx context.Context, c luvus.Client, caps luvus.Capab
 		return false, end(to.ID, 0, "not sent: "+why)
 	}
 	text := message(exe, w.r.home)
-	return false, end(to.ID, len(text), typeWorker(ctx, c, to, text))
+	return false, end(to.ID, len(text), typeWorker(ctx, w.st, c, to, text))
 }

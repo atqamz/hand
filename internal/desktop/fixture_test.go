@@ -29,6 +29,7 @@ type fixture struct {
 	skillsEntered  chan struct{}
 	skillsLog      []skillsCall
 	sec            secretFake
+	acc            accountFake
 	gc             desktop.GC
 	gcErr          error
 	gcConflict     bool
