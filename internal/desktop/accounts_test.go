@@ -185,7 +185,11 @@ func TestTheSpareIsTurnedOnOnlyAfterItsWarning(t *testing.T) {
 	}
 	wantAccountChanges(t, f)
 	pick(spareOff, "claude (side)")
-	step(t, tt, "Turn on")
+	press(tt, ui.KeyTab)
+	if !tt.Focused("Turn on") {
+		t.Fatal("one Tab after the choice is not on Turn on")
+	}
+	press(tt, ui.KeyEnter)
 	want := []desktop.AccountChange{{Spare: true, Harness: "claude", Account: "side"}}
 	wantAccountChanges(t, f, want...)
 	mustNotText(t, tt, spareWarns)
