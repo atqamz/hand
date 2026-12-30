@@ -1189,7 +1189,7 @@ func TestANeedThatComesOrGoesKeepsTheCaretInTheMessage(t *testing.T) {
 	} {
 		for _, width := range []int{1100, splitWidth} {
 			for _, comes := range []bool{true, false} {
-				t.Run(fmt.Sprintf("%s at %d, comes=%v", c.name, width, comes), func(t *testing.T) {
+				inBothThemes(t, fmt.Sprintf("%s at %d, comes=%v", c.name, width, comes), func(t *testing.T, dark bool) {
 					f := goldenFixture(t)
 					full := f.status[fleetID]
 					none := full
@@ -1200,7 +1200,7 @@ func TestANeedThatComesOrGoesKeepsTheCaretInTheMessage(t *testing.T) {
 					}
 					f.status[fleetID] = from
 					app := newApp(t, f)
-					tt := sized(t, app, width, 760, false)
+					tt := sized(t, app, width, 760, dark)
 					click(t, tt, "Message the supervisor")
 					c.before(tt)
 					to.Line = "changed"

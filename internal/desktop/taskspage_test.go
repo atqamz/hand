@@ -606,26 +606,30 @@ func TestAFleetPageSearchStartsWithNoFilters(t *testing.T) {
 }
 
 func TestATasksLinkWithNoQueryAlwaysOpensTheGroupedList(t *testing.T) {
-	app := newApp(t, searchFixture(t))
-	tt := newTester(app)
-	for _, from := range []string{"the Board", "the grouped list", "search results", "the Board after a search"} {
-		switch from {
-		case "search results":
-			click(t, tt, "Search")
-			tt.Frame()
-			mustText(t, tt, "Sun 1 Nov UTC")
-		case "the Board after a search":
-			click(t, tt, "Search")
-			tt.Frame()
-			app.Show(desktop.BoardScreen)
-			tt.Frame()
-		}
-		app.OpenTaskSearch("")
+	inBothThemes(t, "the link", func(t *testing.T, dark bool) {
+		app := newApp(t, searchFixture(t))
+		tt := newTester(app)
+		tt.SetDark(dark)
 		tt.Frame()
-		if _, ok := tt.Find("Sun 1 Nov UTC"); ok {
-			t.Errorf("from %s the link opened the search results: %q", from, tt.Texts())
+		for _, from := range []string{"the Board", "the grouped list", "search results", "the Board after a search"} {
+			switch from {
+			case "search results":
+				click(t, tt, "Search")
+				tt.Frame()
+				mustText(t, tt, "Sun 1 Nov UTC")
+			case "the Board after a search":
+				click(t, tt, "Search")
+				tt.Frame()
+				app.Show(desktop.BoardScreen)
+				tt.Frame()
+			}
+			app.OpenTaskSearch("")
+			tt.Frame()
+			if _, ok := tt.Find("Sun 1 Nov UTC"); ok {
+				t.Errorf("from %s the link opened the search results: %q", from, tt.Texts())
+			}
 		}
-	}
+	})
 }
 
 func TestTheRailStartsTheTasksPageWithNoFilters(t *testing.T) {

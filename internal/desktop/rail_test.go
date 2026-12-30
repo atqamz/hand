@@ -829,10 +829,12 @@ func TestTheCountOfHiddenTicketsOpensThem(t *testing.T) {
 
 func TestTheWaitingListShowsKeysOnlyWhereTheyWork(t *testing.T) {
 	for _, page := range []string{"Tasks", "Skills", "Alerts"} {
-		t.Run(page, func(t *testing.T) {
+		inBothThemes(t, page, func(t *testing.T, dark bool) {
 			tt := newTester(newApp(t, goldenFixture(t)))
+			tt.SetDark(dark)
+			tt.Frame()
 			chosen := func() (rows int) {
-				k := colorsFor(false)
+				k := colorsFor(dark)
 				for _, label := range tt.Texts() {
 					if r, ok := tt.Find(label); ok && strings.Contains(label, ": ") && r.H >= kit.ListRow {
 						if sameInk(tt.Image().RGBAAt(int(r.X)+1, int(r.Y+r.H/2)), k.Accent) {

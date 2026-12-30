@@ -96,12 +96,12 @@ func TestATasksOnlyPollFailureDrawsTheCardAndRecovers(t *testing.T) {
 func TestAFailedTasksReadSaysSoOnEveryPage(t *testing.T) {
 	for _, page := range []string{"Chat", "Tasks", "Skills", "Alerts"} {
 		for _, path := range []string{"reload", "poll"} {
-			t.Run(page+" by "+path, func(t *testing.T) {
+			inBothThemes(t, page+" by "+path, func(t *testing.T, dark bool) {
 				f := goldenFixture(t)
 				app := newApp(t, f)
 				clock := newFakeClock()
 				app.Clock = clock
-				tt := sized(t, app, 1100, 760, false)
+				tt := sized(t, app, 1100, 760, dark)
 				click(t, tt, page)
 				read := func() {
 					if path == "reload" {
