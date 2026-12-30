@@ -80,10 +80,10 @@ func accountsFixture(t *testing.T) *fixture {
 	return f
 }
 
-func accountsPage(t *testing.T, f *fixture) (*desktop.App, *ui.Tester) {
+func accountsPage(t *testing.T, f *fixture, dark bool) (*desktop.App, *ui.Tester) {
 	t.Helper()
 	app := newApp(t, f)
-	tt := newTester(app)
+	tt := darkTester(app, dark)
 	app.Show(desktop.SkillsScreen)
 	tt.Frame()
 	step(t, tt, "Accounts")
@@ -112,192 +112,202 @@ const (
 )
 
 func TestTheAccountsPageSetsAShare(t *testing.T) {
-	f := accountsFixture(t)
-	_, tt := accountsPage(t, f)
-	mustText(t, tt, "this fleet's own account", "No share", "Opens 12.5% each workday · no reading yet, not held",
-		"Opens 20% each workday · held, 61% of the week used, 60% open. Opens Nov 2, 00:00 (in 12h)",
-		"Opens 5% each workday · not in accounts.json, so it holds nothing")
-	if _, ok := tt.Find("Save the share of claude (gone)"); ok {
-		t.Error("an unlisted account takes a new share")
-	}
-	replaceText(t, tt, studioField, "x")
-	step(t, tt, studioSave)
-	mustText(t, tt, "Enter a number above 0 and at most 100.")
-	wantAccountChanges(t, f)
-	if !tt.Focused(studioField) {
-		t.Error("a refused number does not get the focus back")
-	}
-	replaceText(t, tt, studioField, " 25.5% ")
-	press(tt, ui.KeyEnter)
-	want := []desktop.AccountChange{{Harness: "claude", Account: "studio", Daily: 25.5}}
-	wantAccountChanges(t, f, want...)
-	mustText(t, tt, "made up receipt")
-	mustNotText(t, tt, "Enter a number above 0 and at most 100.")
-	step(t, tt, "Turn off the share of claude (studio)")
-	want = append(want, desktop.AccountChange{Harness: "claude", Account: "studio", Off: true})
-	wantAccountChanges(t, f, want...)
-	if _, ok := tt.Find("Turn off the share of claude (studio)"); ok || !tt.Focused(studioField) {
-		t.Error("a share that is off can be turned off, or the focus is lost")
-	}
-	f.mu.Lock()
-	f.acc.runErr = &desktop.APIError{Status: 400, Code: "bad_request", Message: "the share of a workday is a number above 0 and at most 100"}
-	f.mu.Unlock()
-	replaceText(t, tt, studioField, "200")
-	step(t, tt, studioSave)
-	mustText(t, tt, "the share of a workday is a number above 0 and at most 100")
-	wantAccountChanges(t, f, append(want, desktop.AccountChange{Harness: "claude", Account: "studio", Daily: 200})...)
+	themes(t, func(t *testing.T, dark bool, _ string) {
+		f := accountsFixture(t)
+		_, tt := accountsPage(t, f, dark)
+		mustText(t, tt, "this fleet's own account", "No share", "Opens 12.5% each workday · no reading yet, not held",
+			"Opens 20% each workday · held, 61% of the week used, 60% open. Opens Nov 2, 00:00 (in 12h)",
+			"Opens 5% each workday · not in accounts.json, so it holds nothing")
+		if _, ok := tt.Find("Save the share of claude (gone)"); ok {
+			t.Error("an unlisted account takes a new share")
+		}
+		replaceText(t, tt, studioField, "x")
+		step(t, tt, studioSave)
+		mustText(t, tt, "Enter a number above 0 and at most 100.")
+		wantAccountChanges(t, f)
+		if !tt.Focused(studioField) {
+			t.Error("a refused number does not get the focus back")
+		}
+		replaceText(t, tt, studioField, " 25.5% ")
+		press(tt, ui.KeyEnter)
+		want := []desktop.AccountChange{{Harness: "claude", Account: "studio", Daily: 25.5}}
+		wantAccountChanges(t, f, want...)
+		mustText(t, tt, "made up receipt")
+		mustNotText(t, tt, "Enter a number above 0 and at most 100.")
+		step(t, tt, "Turn off the share of claude (studio)")
+		want = append(want, desktop.AccountChange{Harness: "claude", Account: "studio", Off: true})
+		wantAccountChanges(t, f, want...)
+		if _, ok := tt.Find("Turn off the share of claude (studio)"); ok || !tt.Focused(studioField) {
+			t.Error("a share that is off can be turned off, or the focus is lost")
+		}
+		f.mu.Lock()
+		f.acc.runErr = &desktop.APIError{Status: 400, Code: "bad_request", Message: "the share of a workday is a number above 0 and at most 100"}
+		f.mu.Unlock()
+		replaceText(t, tt, studioField, "200")
+		step(t, tt, studioSave)
+		mustText(t, tt, "the share of a workday is a number above 0 and at most 100")
+		wantAccountChanges(t, f, append(want, desktop.AccountChange{Harness: "claude", Account: "studio", Daily: 200})...)
+	})
 }
 
 func TestTheSpareIsTurnedOnOnlyAfterItsWarning(t *testing.T) {
-	f := accountsFixture(t)
-	_, tt := accountsPage(t, f)
-	before := map[string]int{}
-	for _, name := range []string{"claude (studio)", "claude (gone)", "claude (side)"} {
-		before[name] = countText(t, tt, name)
-	}
-	step(t, tt, spareOff)
-	for name, n := range before {
-		if offered := countText(t, tt, name) > n; offered != (name == "claude (side)") {
-			t.Errorf("%s is offered as the spare: %t", name, offered)
+	themes(t, func(t *testing.T, dark bool, _ string) {
+		f := accountsFixture(t)
+		_, tt := accountsPage(t, f, dark)
+		before := map[string]int{}
+		for _, name := range []string{"claude (studio)", "claude (gone)", "claude (side)"} {
+			before[name] = countText(t, tt, name)
 		}
-	}
-	press(tt, ui.KeyEscape)
-	mustNotText(t, tt, spareWarns)
-	pick := func(from, to string) {
-		t.Helper()
-		step(t, tt, from)
-		press(tt, ui.KeyHome)
-		for range map[string]int{"Off": 0, "claude (default)": 1, "claude (side)": 2}[to] {
-			press(tt, ui.KeyDown)
+		step(t, tt, spareOff)
+		for name, n := range before {
+			if offered := countText(t, tt, name) > n; offered != (name == "claude (side)") {
+				t.Errorf("%s is offered as the spare: %t", name, offered)
+			}
+		}
+		press(tt, ui.KeyEscape)
+		mustNotText(t, tt, spareWarns)
+		pick := func(from, to string) {
+			t.Helper()
+			step(t, tt, from)
+			press(tt, ui.KeyHome)
+			for range map[string]int{"Off": 0, "claude (default)": 1, "claude (side)": 2}[to] {
+				press(tt, ui.KeyDown)
+			}
+			press(tt, ui.KeyEnter)
+		}
+		pick(spareOff, "claude (side)")
+		mustText(t, tt, spareWarns)
+		if !slices.ContainsFunc(tt.Announcements(), func(s string) bool { return strings.Contains(s, spareWarns) }) {
+			t.Errorf("the warning is not announced: %q", tt.Announcements())
+		}
+		wantAccountChanges(t, f)
+		step(t, tt, "Cancel")
+		mustNotText(t, tt, spareWarns)
+		if _, ok := tt.Find(spareOff); !ok || !tt.Focused(spareOff) {
+			t.Error("Cancel does not go back to Off with the focus on the choice")
+		}
+		wantAccountChanges(t, f)
+		pick(spareOff, "claude (side)")
+		press(tt, ui.KeyTab)
+		if !tt.Focused("Turn on") {
+			t.Fatal("one Tab after the choice is not on Turn on")
 		}
 		press(tt, ui.KeyEnter)
-	}
-	pick(spareOff, "claude (side)")
-	mustText(t, tt, spareWarns)
-	if !slices.ContainsFunc(tt.Announcements(), func(s string) bool { return strings.Contains(s, spareWarns) }) {
-		t.Errorf("the warning is not announced: %q", tt.Announcements())
-	}
-	wantAccountChanges(t, f)
-	step(t, tt, "Cancel")
-	mustNotText(t, tt, spareWarns)
-	if _, ok := tt.Find(spareOff); !ok || !tt.Focused(spareOff) {
-		t.Error("Cancel does not go back to Off with the focus on the choice")
-	}
-	wantAccountChanges(t, f)
-	pick(spareOff, "claude (side)")
-	press(tt, ui.KeyTab)
-	if !tt.Focused("Turn on") {
-		t.Fatal("one Tab after the choice is not on Turn on")
-	}
-	press(tt, ui.KeyEnter)
-	want := []desktop.AccountChange{{Spare: true, Harness: "claude", Account: "side"}}
-	wantAccountChanges(t, f, want...)
-	mustNotText(t, tt, spareWarns)
-	pick("Spare account of this fleet: claude (side)", "Off")
-	want = append(want, desktop.AccountChange{Spare: true, Harness: "claude"})
-	wantAccountChanges(t, f, want...)
-	if _, ok := tt.Find(spareOff); !ok {
-		t.Error("the choice does not show Off")
-	}
+		want := []desktop.AccountChange{{Spare: true, Harness: "claude", Account: "side"}}
+		wantAccountChanges(t, f, want...)
+		mustNotText(t, tt, spareWarns)
+		pick("Spare account of this fleet: claude (side)", "Off")
+		want = append(want, desktop.AccountChange{Spare: true, Harness: "claude"})
+		wantAccountChanges(t, f, want...)
+		if _, ok := tt.Find(spareOff); !ok {
+			t.Error("the choice does not show Off")
+		}
+	})
 }
 
 func TestTurningTheSpareOffShowsWhatHolds(t *testing.T) {
-	const on = "Spare account of this fleet: claude (side)"
-	for _, c := range []struct {
-		name  string
-		err   error
-		shows string
-		text  string
-	}{
-		{"refused", madeUpRefusal, on, "made up refusal"},
-		{"answer unread", &desktop.AppliedUnread{}, spareOff, "The board took the change but its answer could not be read"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := accountsFixture(t)
-			f.acc.data.Spare, f.acc.runErr = "side", c.err
-			_, tt := accountsPage(t, f)
-			if c.shows == spareOff {
-				f.mu.Lock()
-				f.acc.data.Spare = ""
-				f.mu.Unlock()
-			}
-			step(t, tt, on)
-			press(tt, ui.KeyHome)
-			press(tt, ui.KeyEnter)
-			tt.Frame()
-			tt.Frame()
-			wantAccountChanges(t, f, desktop.AccountChange{Spare: true, Harness: "claude"})
-			mustText(t, tt, c.text)
-			if _, ok := tt.Find(c.shows); !ok {
-				t.Errorf("no %q in %q", c.shows, tt.Texts())
-			}
-		})
-	}
+	themes(t, func(t *testing.T, dark bool, _ string) {
+		const on = "Spare account of this fleet: claude (side)"
+		for _, c := range []struct {
+			name  string
+			err   error
+			shows string
+			text  string
+		}{
+			{"refused", madeUpRefusal, on, "made up refusal"},
+			{"answer unread", &desktop.AppliedUnread{}, spareOff, "The board took the change but its answer could not be read"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				f := accountsFixture(t)
+				f.acc.data.Spare, f.acc.runErr = "side", c.err
+				_, tt := accountsPage(t, f, dark)
+				if c.shows == spareOff {
+					f.mu.Lock()
+					f.acc.data.Spare = ""
+					f.mu.Unlock()
+				}
+				step(t, tt, on)
+				press(tt, ui.KeyHome)
+				press(tt, ui.KeyEnter)
+				tt.Frame()
+				tt.Frame()
+				wantAccountChanges(t, f, desktop.AccountChange{Spare: true, Harness: "claude"})
+				mustText(t, tt, c.text)
+				if _, ok := tt.Find(c.shows); !ok {
+					t.Errorf("no %q in %q", c.shows, tt.Texts())
+				}
+			})
+		}
+	})
 }
 
 func TestTheAccountsPageStates(t *testing.T) {
-	const fault = "budget.json: claude side wants a number above 0 and at most 100"
-	paired := func(f *fixture) {
-		for i := range f.fleets {
-			f.fleets[i].Host = rtHostA
+	themes(t, func(t *testing.T, dark bool, _ string) {
+		const fault = "budget.json: claude side wants a number above 0 and at most 100"
+		paired := func(f *fixture) {
+			for i := range f.fleets {
+				f.fleets[i].Host = rtHostA
+			}
+			f.acc.data.Spare = "side"
 		}
-		f.acc.data.Spare = "side"
-	}
-	for _, c := range []struct {
-		name  string
-		given func(*fixture)
-		want  []string
-		gone  []string
-	}{
-		{"fault", func(f *fixture) {
-			f.acc.data.Problem = fault
-			f.acc.data.Accounts = []desktop.Account{{Harness: "claude", Name: "default"}, {Harness: "claude", Name: "side"}}
-		}, []string{"A file has a fault", fault, "Share not known"}, []string{"No share"}},
-		{"paired", paired, []string{"Paired host · change shares and the spare account in the Hand window there", "claude (studio)", "claude (side)"},
-			[]string{studioSave, studioField, "Turn off the share of claude (studio)", "Spare account of this fleet: claude (side)"}},
-		{"old board", func(f *fixture) { f.features = []string{"skills"} }, []string{"This host has no accounts page", "this board has no accounts endpoints; update hand and restart the board"}, []string{studioSave}},
-		{"board away", func(f *fixture) { f.acc.readErr = errors.New("made up: no route to the board") }, []string{"The accounts could not be read", "Retry"}, []string{studioSave}},
-		{"one account", func(f *fixture) {
-			f.acc.data = desktop.Accounts{Own: "default", Accounts: []desktop.Account{{Harness: "claude", Name: "default"}}}
-		}, []string{"claude (default)", "Off. Hand knows no other claude account; name one in accounts.json first."}, []string{spareOff}},
-		{"windows note", func(f *fixture) { f.acc.data.Note = "made up note" }, []string{"made up note"}, nil},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := accountsFixture(t)
-			c.given(f)
-			_, tt := accountsPage(t, f)
-			mustText(t, tt, c.want...)
-			for _, gone := range c.gone {
-				if _, ok := tt.Find(gone); ok {
-					t.Errorf("shows %q", gone)
+		for _, c := range []struct {
+			name  string
+			given func(*fixture)
+			want  []string
+			gone  []string
+		}{
+			{"fault", func(f *fixture) {
+				f.acc.data.Problem = fault
+				f.acc.data.Accounts = []desktop.Account{{Harness: "claude", Name: "default"}, {Harness: "claude", Name: "side"}}
+			}, []string{"A file has a fault", fault, "Share not known"}, []string{"No share"}},
+			{"paired", paired, []string{"Paired host · change shares and the spare account in the Hand window there", "claude (studio)", "claude (side)"},
+				[]string{studioSave, studioField, "Turn off the share of claude (studio)", "Spare account of this fleet: claude (side)"}},
+			{"old board", func(f *fixture) { f.features = []string{"skills"} }, []string{"This host has no accounts page", "this board has no accounts endpoints; update hand and restart the board"}, []string{studioSave}},
+			{"board away", func(f *fixture) { f.acc.readErr = errors.New("made up: no route to the board") }, []string{"The accounts could not be read", "Retry"}, []string{studioSave}},
+			{"one account", func(f *fixture) {
+				f.acc.data = desktop.Accounts{Own: "default", Accounts: []desktop.Account{{Harness: "claude", Name: "default"}}}
+			}, []string{"claude (default)", "Off. Hand knows no other claude account; name one in accounts.json first."}, []string{spareOff}},
+			{"windows note", func(f *fixture) { f.acc.data.Note = "made up note" }, []string{"made up note"}, nil},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				f := accountsFixture(t)
+				c.given(f)
+				_, tt := accountsPage(t, f, dark)
+				mustText(t, tt, c.want...)
+				for _, gone := range c.gone {
+					if _, ok := tt.Find(gone); ok {
+						t.Errorf("shows %q", gone)
+					}
 				}
-			}
-			if c.name == "fault" {
-				step(t, tt, "Save the share of claude (side)")
-				wantAccountChanges(t, f)
-			}
-		})
-	}
+				if c.name == "fault" {
+					step(t, tt, "Save the share of claude (side)")
+					wantAccountChanges(t, f)
+				}
+			})
+		}
+	})
 }
 
 func TestAPollKeepsWhatIsTypedOnTheAccountsPage(t *testing.T) {
-	f := accountsFixture(t)
-	app, tt := accountsPage(t, f)
-	clock := newFakeClock()
-	app.Clock = clock
-	app.StartRefresh()
-	replaceText(t, tt, studioField, "33")
-	f.mu.Lock()
-	f.acc.data.Accounts = slices.Clone(f.acc.data.Accounts)
-	f.acc.data.Accounts[1].Daily, f.acc.data.Accounts[2].Daily = 40, 41
-	f.mu.Unlock()
-	for range 6 {
-		clock.Advance(desktop.FocusedRefresh)
-	}
-	tt.Frame()
-	mustText(t, tt, "Opens 40% each workday · no reading yet, not held", "Opens 41% each workday · held, 61% of the week used, 60% open. Opens Nov 2, 00:00 (in 12h)")
-	step(t, tt, studioSave, "Save the share of claude (side)")
-	wantAccountChanges(t, f, desktop.AccountChange{Harness: "claude", Account: "studio", Daily: 33}, desktop.AccountChange{Harness: "claude", Account: "side", Daily: 40})
+	themes(t, func(t *testing.T, dark bool, _ string) {
+		f := accountsFixture(t)
+		app, tt := accountsPage(t, f, dark)
+		clock := newFakeClock()
+		app.Clock = clock
+		app.StartRefresh()
+		replaceText(t, tt, studioField, "33")
+		f.mu.Lock()
+		f.acc.data.Accounts = slices.Clone(f.acc.data.Accounts)
+		f.acc.data.Accounts[1].Daily, f.acc.data.Accounts[2].Daily = 40, 41
+		f.mu.Unlock()
+		for range 6 {
+			clock.Advance(desktop.FocusedRefresh)
+		}
+		tt.Frame()
+		mustText(t, tt, "Opens 40% each workday · no reading yet, not held", "Opens 41% each workday · held, 61% of the week used, 60% open. Opens Nov 2, 00:00 (in 12h)")
+		step(t, tt, studioSave, "Save the share of claude (side)")
+		wantAccountChanges(t, f, desktop.AccountChange{Harness: "claude", Account: "studio", Daily: 33}, desktop.AccountChange{Harness: "claude", Account: "side", Daily: 40})
+	})
 }
 
 func TestHTTPClientSendsAShareAndTheSpare(t *testing.T) {
