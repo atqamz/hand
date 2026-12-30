@@ -101,7 +101,10 @@ func typeWorker(ctx context.Context, st *state.Store, c luvus.Client, a state.At
 		checked := c
 		checked.BeforeSend = func() error {
 			why, _, err := st.LeftSpare(ctx, a)
-			if err == nil && why != "" {
+			if err != nil {
+				why = err.Error()
+			}
+			if why != "" {
 				left, err = why, state.ErrConflict
 			}
 			return err

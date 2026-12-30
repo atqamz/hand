@@ -48,8 +48,8 @@ func TestCopyInNeverReadsAFileSwappedForALinkToTheFleetDatabase(t *testing.T) {
 		}
 	}()
 	r := &runner{env: Env{Now: func() time.Time { return time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC) }}, home: home}
-	copied := 0
-	for i := 0; i < 1500; i++ {
+	copied, deadline := 0, time.Now().Add(30*time.Second)
+	for i := 0; i < 1500 || copied < 100 && time.Now().Before(deadline); i++ {
 		name, err := r.copyIn(race)
 		if err != nil {
 			continue

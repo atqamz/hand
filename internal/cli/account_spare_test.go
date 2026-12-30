@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -590,31 +591,64 @@ func TestHandTypesNothingToAWorkerOnASpareThatIsOff(t *testing.T) {
 			t.Fatalf("%d sends", sends.Load())
 		}
 	})
-	for name, code := range map[string]string{"a second try of the keys": "content_revision_conflict", "keys that Luvus asks for again": "agent_not_ready"} {
+	keys := []string{"attempt", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(promptEarly), "a1", "1"}
+	for _, c := range []struct {
+		name, method, code string
+		args               []string
+	}{
+		{"a second try of the keys", "agent.keys", "content_revision_conflict", keys},
+		{"keys that Luvus asks for again", "agent.keys", "agent_not_ready", keys},
+		{"a message that Luvus asks for again", "agent.prompt", "agent_not_ready", []string{"attempt", "send", "--text", "commit and push", "a1"}},
+	} {
 		for _, anyway := range []bool{false, true} {
-			t.Run(name+", anyway "+strconv.FormatBool(anyway), func(t *testing.T) {
+			t.Run(c.name+", anyway "+strconv.FormatBool(anyway), func(t *testing.T) {
 				t.Parallel()
 				fx := onTheSpare(t)
 				fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 9, promptLate })
-				sends := spareOffAtFirstSend(fx, openStore(t, fx.h), "agent.keys", code)
-				args := []string{"attempt", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(promptEarly), "a1", "1"}
+				sends := spareOffAtFirstSend(fx, openStore(t, fx.h), c.method, c.code)
+				args := slices.Clone(c.args)
 				if anyway {
 					args = append(args, "--anyway")
 				}
 				out, errOut, exit := fx.h.run(args...)
 				if anyway {
 					if exit != 0 || sends.Load() != 2 {
-						t.Fatalf("exit %d, %d presses: %s%s", exit, sends.Load(), out, errOut)
+						t.Fatalf("exit %d, %d sends: %s%s", exit, sends.Load(), out, errOut)
 					}
 					return
 				}
 				if exit != 3 || out != "" || sends.Load() != 1 {
-					t.Fatalf("exit %d, %d presses: %s%s", exit, sends.Load(), out, errOut)
+					t.Fatalf("exit %d, %d sends: %s%s", exit, sends.Load(), out, errOut)
 				}
 				has(t, "refusal", errOut, why+", so nothing was sent")
 			})
 		}
 	}
+	t.Run("an answer when the spare cannot be read", func(t *testing.T) {
+		fx := onTheSpare(t)
+		st := openStore(t, fx.h)
+		fx.h.ok("report", "add", "--attempt", "a1", "--status", "stuck", "--text", "Which colour?")
+		fx.h.ok("decision", "ask", "--to", "a1", "t1", colours)
+		db, err := sql.Open("sqlite", filepath.Join(fx.h.home, "hand.db")+"?_pragma=busy_timeout(10000)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		fx.rt.srv.Handle("agent.prompt", func(json.RawMessage) (any, error) {
+			if _, err := db.Exec(`DROP TABLE account_spare`); err != nil {
+				return nil, err
+			}
+			return nil, fakeuhp.Fail{Code: "agent_not_ready", Message: "not now"}
+		})
+		fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+		stop := startWatchPastFirstPass(t, fx)
+		defer stop()
+		fx.h.ok("decision", "answer", "d1", "1")
+		eventually(t, func() bool {
+			got := lastDetail(t, st, "order.failed")
+			return strings.HasPrefix(got, "a1: send d1: not sent: ") && strings.Contains(got, "account_spare")
+		})
+	})
 	for name, budget := range map[string]string{"a reminder": `{}`, "a reminder at the share": `{"claude":{"side":20}}`} {
 		t.Run(name, func(t *testing.T) {
 			s := silentOn(t, onTheSpare(t))
