@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -615,6 +616,31 @@ func TestHandTypesNothingToAWorkerOnASpareThatIsOff(t *testing.T) {
 			})
 		}
 	}
+	t.Run("an answer when the spare cannot be read", func(t *testing.T) {
+		fx := onTheSpare(t)
+		st := openStore(t, fx.h)
+		fx.h.ok("report", "add", "--attempt", "a1", "--status", "stuck", "--text", "Which colour?")
+		fx.h.ok("decision", "ask", "--to", "a1", "t1", colours)
+		db, err := sql.Open("sqlite", filepath.Join(fx.h.home, "hand.db")+"?_pragma=busy_timeout(10000)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		fx.rt.srv.Handle("agent.prompt", func(json.RawMessage) (any, error) {
+			if _, err := db.Exec(`DROP TABLE account_spare`); err != nil {
+				return nil, err
+			}
+			return nil, fakeuhp.Fail{Code: "agent_not_ready", Message: "not now"}
+		})
+		fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+		stop := startWatchPastFirstPass(t, fx)
+		defer stop()
+		fx.h.ok("decision", "answer", "d1", "1")
+		eventually(t, func() bool {
+			got := lastDetail(t, st, "order.failed")
+			return strings.HasPrefix(got, "a1: send d1: not sent: ") && strings.Contains(got, "account_spare")
+		})
+	})
 	for name, budget := range map[string]string{"a reminder": `{}`, "a reminder at the share": `{"claude":{"side":20}}`} {
 		t.Run(name, func(t *testing.T) {
 			s := silentOn(t, onTheSpare(t))
