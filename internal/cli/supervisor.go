@@ -1185,7 +1185,7 @@ func cmdSupervisorKeys(r *runner, args []string) error {
 		if err := pressedSince(ctx, st, state.SupervisorRef(sup.ID), *after); err != nil {
 			return err
 		}
-		if err := pressKeys(ctx, c, sup.PaneID, sup.TerminalID, "supervisor", keys, *revision, *screen, func() error { return nil }); err != nil {
+		if err := pressKeys(ctx, c, sup.PaneID, sup.TerminalID, "supervisor", keys, *revision, *screen); err != nil {
 			if luvus.Code(err) == "content_revision_conflict" {
 				return fmt.Errorf("%w: the screen changed since revision %d; nothing was sent; check it again", state.ErrConflict, *revision)
 			}
@@ -1889,7 +1889,7 @@ func pressedSince(ctx context.Context, st *state.Store, ref string, after int64)
 	return nil
 }
 
-func pressKeys(ctx context.Context, c luvus.Client, pane, terminal, target string, keys []string, revision int64, digest string, again func() error) error {
+func pressKeys(ctx context.Context, c luvus.Client, pane, terminal, target string, keys []string, revision int64, digest string) error {
 	err := c.Keys(ctx, pane, keys, revision, terminal)
 	if digest == "" || luvus.Code(err) != "content_revision_conflict" {
 		return err
@@ -1902,9 +1902,6 @@ func pressKeys(ctx context.Context, c luvus.Client, pane, terminal, target strin
 		return fmt.Errorf("%w: the whole question is not on the screen, so --screen cannot answer it and nothing was sent; answer it with `hand attach %s`", state.ErrConflict, target)
 	}
 	if luvus.ScreenDigest(s.Text) != digest {
-		return err
-	}
-	if err := again(); err != nil {
 		return err
 	}
 	return c.Keys(ctx, pane, keys, s.ContentRevision, terminal)

@@ -513,6 +513,20 @@ func TestWorkOfASpareThatIsNoLongerTheSpareIsNotContinuedThere(t *testing.T) {
 	}
 }
 
+func spareOffAtFirstSend(fx *attemptFixture, st *state.Store, method, code string) *atomic.Int32 {
+	sends := new(atomic.Int32)
+	fx.rt.srv.Handle(method, func(json.RawMessage) (any, error) {
+		if sends.Add(1) > 1 {
+			return map[string]any{}, nil
+		}
+		if _, err := st.SetAccountSpare(context.Background(), "claude", ""); err != nil {
+			return nil, err
+		}
+		return nil, fakeuhp.Fail{Code: code, Message: "not now"}
+	})
+	return sends
+}
+
 func TestHandTypesNothingToAWorkerOnASpareThatIsOff(t *testing.T) {
 	const why = "a1 is on claude (side), which was the spare account of this fleet; the spare is off now"
 	t.Run("an answer", func(t *testing.T) {
@@ -560,38 +574,46 @@ func TestHandTypesNothingToAWorkerOnASpareThatIsOff(t *testing.T) {
 			}
 		})
 	}
-	for _, anyway := range []bool{false, true} {
-		t.Run("a second try of the keys, anyway "+strconv.FormatBool(anyway), func(t *testing.T) {
-			t.Parallel()
-			fx := onTheSpare(t)
-			st := openStore(t, fx.h)
-			fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 9, promptLate })
-			var presses atomic.Int32
-			fx.rt.srv.Handle("agent.keys", func(json.RawMessage) (any, error) {
-				if presses.Add(1) > 1 {
-					return map[string]any{}, nil
+	t.Run("an answer that Luvus asks for again", func(t *testing.T) {
+		t.Parallel()
+		fx := onTheSpare(t)
+		st := openStore(t, fx.h)
+		fx.h.ok("report", "add", "--attempt", "a1", "--status", "stuck", "--text", "Which colour?")
+		fx.h.ok("decision", "ask", "--to", "a1", "t1", colours)
+		sends := spareOffAtFirstSend(fx, st, "agent.prompt", "agent_not_ready")
+		fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
+		stop := startWatchPastFirstPass(t, fx)
+		defer stop()
+		fx.h.ok("decision", "answer", "d1", "1")
+		eventually(t, func() bool { return lastDetail(t, st, "order.failed") == "a1: send d1: not sent: "+why })
+		if sends.Load() != 1 {
+			t.Fatalf("%d sends", sends.Load())
+		}
+	})
+	for name, code := range map[string]string{"a second try of the keys": "content_revision_conflict", "keys that Luvus asks for again": "agent_not_ready"} {
+		for _, anyway := range []bool{false, true} {
+			t.Run(name+", anyway "+strconv.FormatBool(anyway), func(t *testing.T) {
+				t.Parallel()
+				fx := onTheSpare(t)
+				fx.rt.set(func(rt *fakeRuntime) { rt.revision, rt.screen = 9, promptLate })
+				sends := spareOffAtFirstSend(fx, openStore(t, fx.h), "agent.keys", code)
+				args := []string{"attempt", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(promptEarly), "a1", "1"}
+				if anyway {
+					args = append(args, "--anyway")
 				}
-				if _, err := st.SetAccountSpare(context.Background(), "claude", ""); err != nil {
-					return nil, err
+				out, errOut, exit := fx.h.run(args...)
+				if anyway {
+					if exit != 0 || sends.Load() != 2 {
+						t.Fatalf("exit %d, %d presses: %s%s", exit, sends.Load(), out, errOut)
+					}
+					return
 				}
-				return nil, fakeuhp.Fail{Code: "content_revision_conflict", Message: "terminal changed"}
+				if exit != 3 || out != "" || sends.Load() != 1 {
+					t.Fatalf("exit %d, %d presses: %s%s", exit, sends.Load(), out, errOut)
+				}
+				has(t, "refusal", errOut, why+", so nothing was sent")
 			})
-			args := []string{"attempt", "keys", "--revision", "7", "--screen", luvus.ScreenDigest(promptEarly), "a1", "1"}
-			if anyway {
-				args = append(args, "--anyway")
-			}
-			out, errOut, code := fx.h.run(args...)
-			if anyway {
-				if code != 0 || presses.Load() != 2 {
-					t.Fatalf("exit %d, %d presses: %s%s", code, presses.Load(), out, errOut)
-				}
-				return
-			}
-			if code != 3 || out != "" || presses.Load() != 1 {
-				t.Fatalf("exit %d, %d presses: %s%s", code, presses.Load(), out, errOut)
-			}
-			has(t, "refusal", errOut, why+", so nothing was sent")
-		})
+		}
 	}
 	for name, budget := range map[string]string{"a reminder": `{}`, "a reminder at the share": `{"claude":{"side":20}}`} {
 		t.Run(name, func(t *testing.T) {

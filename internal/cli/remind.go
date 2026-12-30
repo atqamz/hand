@@ -29,7 +29,7 @@ func (w *watcher) endReminder(ctx context.Context, attemptID int64, bytes int, w
 }
 
 func (w *watcher) remind(ctx context.Context, c luvus.Client, a state.Attempt) error {
-	return w.endReminder(ctx, a.ID, len(reminderText), typeWorker(ctx, c, a, reminderText))
+	return w.endReminder(ctx, a.ID, len(reminderText), typeWorker(ctx, w.st, c, a, reminderText))
 }
 
 func (w *watcher) lostReminders(ctx context.Context) error {
