@@ -439,3 +439,36 @@ func TestARemindedAttemptNeedsYouOnlyWhenTheReminderFailed(t *testing.T) {
 		t.Fatal("an attempt whose reminder failed does not need you")
 	}
 }
+
+func TestASilentWorkerOnASpareThatIsOffNeedsYou(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	fx.panes = map[string]string{"spare": "idle"}
+	ctx := t.Context()
+	task, err := fx.st.AddTask(ctx, "hand", "Round the cart total", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.Transition(ctx, task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.SetAccountSpare(ctx, "claude", "side"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := fx.st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "claude", Model: "sonnet", Effort: "medium", Account: "side", Spare: true, Argv: []string{"/bin/claude", "brief"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.AttemptRunning(ctx, a.ID, state.Terminal{ServerGeneration: "gen-1", TerminalID: "t1", PaneID: "spare", PID: 1, StartMarker: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.st.SetAccountSpare(ctx, "claude", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, reminded, err := fx.st.RecordTurnEnd(ctx, a.ID, "", true); err != nil || reminded {
+		t.Fatalf("RecordTurnEnd = %v, %v", reminded, err)
+	}
+	_, st := apiInto[board.APIStatus](t, fx.handler(), "/api/v1/status")
+	if !slices.ContainsFunc(st.Needs.Items, func(n board.APINeed) bool { return n.Ref == state.AttemptRef(a.ID) && n.Kind == "quiet" }) {
+		t.Fatalf("no quiet item for %s: %+v", state.AttemptRef(a.ID), st.Needs.Items)
+	}
+}

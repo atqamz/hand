@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -480,7 +482,7 @@ func TestWorkOfASpareThatIsNoLongerTheSpareIsNotContinuedThere(t *testing.T) {
 					t.Fatalf("continue %s: exit %d: %s%s", prev, code, out, errOut)
 				}
 				has(t, "continue "+prev, errOut, prev+" is on claude (side), which was the spare account of this fleet; "+want+", so Hand does not continue "+prev+" there and that conversation is lost.",
-					"Start the work fresh on claude (default)", "`--account default`")
+					"Start the work fresh on claude (default)", "after you stop "+prev+", commit its changes and clean it, the same command with `--account default`", "on claude (side) all the same, pass `--account side`")
 			}
 			h.ok(append([]string{"account", "spare", "claude"}, c.spare...)...)
 			if c.own != nil {
@@ -506,7 +508,7 @@ func TestHandTypesNothingToAWorkerOnASpareThatIsOff(t *testing.T) {
 		fx.rt.set(func(rt *fakeRuntime) { rt.status = "working" })
 		stop := startWatchPastFirstPass(t, fx)
 		has(t, "the spare is on", fx.h.ok("decision", "answer", "d1", "1"), "yes: Hand sends this answer to a1")
-		fx.h.ok("account", "spare", "claude", "--clear")
+		has(t, "the clear", fx.h.ok("account", "spare", "claude", "--clear"), "status: cleared\n", "still_running[1]{attempt,task,account}:\n  a1,t1,claude (side)\n", "`hand attempt stop aN`")
 		has(t, "the spare is off", fx.h.ok("decision", "answer", "d2", "1"), "no: "+why)
 		fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
 		eventually(t, func() bool { return lastDetail(t, st, "order.failed") == "a1: send d1: not sent: "+why })
@@ -517,16 +519,115 @@ func TestHandTypesNothingToAWorkerOnASpareThatIsOff(t *testing.T) {
 		if a, err := st.Attempt(context.Background(), 1); err != nil || a.Status != state.AttemptRunning {
 			t.Fatalf("a1 is %s, %v", a.Status, err)
 		}
-		has(t, "a message by command", fx.h.ok("attempt", "send", "--text", "commit and push", "a1"), "attempt: a1\n")
 	})
-	t.Run("a reminder", func(t *testing.T) {
-		s := silentOn(t, onTheSpare(t))
-		s.fx.h.ok("account", "spare", "claude", "--clear")
-		startWatch(t, s.fx)
-		s.turn()
-		eventually(t, func() bool { return s.quietWakes() == 1 })
-		if sent := s.fx.rt.prompts(); len(sent) != 0 {
-			t.Fatalf("typed to the old spare: %q", sent)
+	for _, args := range [][]string{{"attempt", "send", "--text", "commit and push", "a1"}, {"attempt", "keys", "--revision", "0", "a1", "enter"}} {
+		t.Run("hand "+args[0]+" "+args[1], func(t *testing.T) {
+			t.Parallel()
+			fx := onTheSpare(t)
+			typed := func() int { return len(fx.rt.prompts()) + len(fx.rt.keysSent()) }
+			fx.h.ok(args...)
+			fx.h.ok("account", "spare", "claude", "--clear")
+			writeBudget(t, fx.h, `{"claude":{"side":20}}`)
+			usageReading(t, fx.h, "side", 61, fx.h.clock().Add(110*time.Hour))
+			before := typed()
+			out, errOut, code := fx.h.run(args...)
+			if code != 3 || out != "" || typed() != before {
+				t.Fatalf("exit %d, %d typed: %s%s", code, typed()-before, out, errOut)
+			}
+			has(t, "refusal", errOut, why+", so nothing was sent", "`hand attempt stop a1`", "fresh on claude (default)", "--anyway")
+			if waits, err := openStore(t, fx.h).ShareWaits(context.Background(), "claude", "side"); err != nil || len(waits) != 0 {
+				t.Fatalf("a wake is promised to %q, %v", waits, err)
+			}
+			fx.h.ok(append(slices.Clone(args[:2]), append([]string{"--anyway"}, args[2:]...)...)...)
+			if typed() != before+1 {
+				t.Fatalf("--anyway typed %d", typed()-before)
+			}
+		})
+	}
+	for name, budget := range map[string]string{"a reminder": `{}`, "a reminder at the share": `{"claude":{"side":20}}`} {
+		t.Run(name, func(t *testing.T) {
+			s := silentOn(t, onTheSpare(t))
+			s.fx.h.ok("account", "spare", "claude", "--clear")
+			writeBudget(t, s.fx.h, budget)
+			usageReading(t, s.fx.h, "side", 61, s.fx.h.clock().Add(110*time.Hour))
+			startWatch(t, s.fx)
+			s.turn()
+			eventually(t, func() bool { return s.quietWakes() == 1 })
+			if sent := s.fx.rt.prompts(); len(sent) != 0 {
+				t.Fatalf("typed to the old spare: %q", sent)
+			}
+			if got := lastDetail(t, s.st, "attempt.quiet"); got != "a1: turn ended without a new report; Hand sends it no reminder: "+why {
+				t.Fatalf("the wake says %q", got)
+			}
+		})
+	}
+	t.Run("a share that opens", func(t *testing.T) {
+		t.Parallel()
+		fx := onTheSpare(t)
+		st, ctx := openStore(t, fx.h), context.Background()
+		if err := st.NoteHeldSend(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+		fx.h.ok("account", "spare", "claude", "--clear")
+		fired, err := st.FireOpenShares(ctx, func(string, string) (bool, error) { return false, nil })
+		if want := "your own share of claude (side) is open again: waiting a1 (it ran on the spare account, and the spare is off now: stop it, send nothing)"; err != nil || !slices.Contains(fired, want) {
+			t.Fatalf("opened = %q, %v; want %q", fired, err, want)
 		}
 	})
+}
+
+func TestAStartUnderWayDoesNotLaunchOnASpareThatIsTurnedOff(t *testing.T) {
+	t.Parallel()
+	for _, reader := range []bool{false, true} {
+		t.Run("reader "+strconv.FormatBool(reader), func(t *testing.T) {
+			t.Parallel()
+			if reader && runtime.GOOS == "windows" {
+				t.Skip("a reader does not run on Windows")
+			}
+			fx := newAttemptFixture(t)
+			h, calls := fx.h, filepath.Join(t.TempDir(), "calls")
+			fakebin.Install(t, h.vars["PATH"], "claude", "account", map[string]string{"log": calls, "var": "CLAUDE_CONFIG_DIR"})
+			side := spareFolders(t, h)
+			hold := filepath.Join(side, "hold")
+			for _, path := range []string{hold, filepath.Join(side, "signed")} {
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.ok("account", "spare", "claude", "side")
+			atShare(t, h)
+			args := accountStart(fx, "t1")
+			if reader {
+				input := filepath.Join(t.TempDir(), "one.txt")
+				if err := os.WriteFile(input, []byte("first"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				args = accountStart(fx, "t1", "--reader", "--input", input)
+			}
+			type result struct {
+				out, errOut string
+				code        int
+			}
+			done := make(chan result, 1)
+			go func() {
+				out, errOut, code := h.run(args...)
+				done <- result{out, errOut, code}
+			}()
+			eventually(t, func() bool {
+				b, _ := os.ReadFile(calls)
+				return strings.Contains(string(b), "auth status")
+			})
+			h.ok("account", "spare", "claude", "--clear")
+			if err := os.Remove(hold); err != nil {
+				t.Fatal(err)
+			}
+			got := <-done
+			if got.code != 3 || !strings.Contains(got.errOut, "claude (side) is no longer the spare account of this fleet") {
+				t.Fatalf("exit %d: %s%s", got.code, got.out, got.errOut)
+			}
+			if all, err := openStore(t, h).AttemptsByStatus(context.Background(), 0, nil, 10); err != nil || len(all) != 0 {
+				t.Fatalf("attempts = %+v, %v", all, err)
+			}
+		})
+	}
 }

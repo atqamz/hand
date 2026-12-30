@@ -35,6 +35,11 @@ func accountMain(args []string) int {
 	if !os.SameFile(here, there) || p["var"] == "CLAUDE_CONFIG_DIR" && os.Getenv("ANTHROPIC_CONFIG_DIR") != filepath.Join(folder, "anthropic") {
 		return 0
 	}
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(folder, "hold")); err != nil {
+			break
+		}
+	}
 	if _, err := os.Stat(filepath.Join(folder, "unreadable")); err == nil {
 		return 2
 	}

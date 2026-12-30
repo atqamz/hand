@@ -492,12 +492,20 @@ func (s *Store) RecordTurnEnd(ctx context.Context, attemptID int64, apiError str
 			var wake bool
 			if rule, wake = Decide(f); !wake {
 				kind = "attempt.idle"
-			} else if remind && silent {
-				if reminded, err = mayRemind(tx, a); err != nil {
+			} else if silent {
+				left, _, err := leftSpare(tx, a)
+				if err != nil {
 					return err
 				}
-				if reminded {
-					rule, detail = RuleReminded, detail+remindedNote
+				if left != "" {
+					detail += noReminder + left
+				} else if remind {
+					if reminded, err = mayRemind(tx, a); err != nil {
+						return err
+					}
+					if reminded {
+						rule, detail = RuleReminded, detail+remindedNote
+					}
 				}
 			}
 		}

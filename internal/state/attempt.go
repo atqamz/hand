@@ -213,6 +213,11 @@ func (s *Store) AddAttempt(ctx context.Context, spec AttemptSpec, worktreeRoot s
 		if live != 0 {
 			return fmt.Errorf("%w: task %s already has live attempt %s", ErrConflict, TaskRef(spec.TaskID), AttemptRef(live))
 		}
+		if why, _, err := leftSpare(tx, a); err != nil {
+			return err
+		} else if why != "" {
+			return fmt.Errorf("%w: %s is no longer the spare account of this fleet: it was turned off or changed during this start; run the command again", ErrConflict, shareLabel(a.Harness, a.Account))
+		}
 		var fleet string
 		if err := tx.QueryRow(`SELECT id FROM fleet`).Scan(&fleet); errors.Is(err, sql.ErrNoRows) {
 			return ErrNoFleet

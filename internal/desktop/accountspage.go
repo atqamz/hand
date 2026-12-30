@@ -383,7 +383,7 @@ func (a *App) spareSection(c *ui.Context, k kit.Colors, p palette, host bool) {
 	busy := a.acc.acting != ""
 	ui.Column(c).Gap(kit.Space8).Label("Spare account").Children(func() {
 		ui.Text(c, "Spare account of this fleet").FontSize(kit.Heading.Size).Bold()
-		ui.Text(c, "New workers start on the spare while the fleet's own account is held at its share. When you turn it off or change it, a worker that runs there is not stopped, but Hand types nothing more to it, and its next continue is refused: that work starts fresh on the fleet's own account.").
+		ui.Text(c, "New workers start on the spare while the fleet's own account is held at its share. When you turn it off or change it, a worker that runs there is not stopped, but Hand types nothing more to it, except what somebody sends with `hand attempt send --anyway` or `hand attempt keys --anyway`. Its next continue is refused: that work starts fresh on the fleet's own account.").
 			FontSize(kit.Meta.Size).TextColor(p.neutral)
 		if !host {
 			now := "Off"

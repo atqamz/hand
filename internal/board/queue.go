@@ -249,7 +249,7 @@ func (b *Board) workers(ctx context.Context, live []state.Attempt, signals map[i
 			kind = "worker"
 		case refused:
 			kind = "limited"
-		case (e.Kind == "attempt.quiet" || e.Kind == "attempt.idle") && (unsent || strings.HasSuffix(e.Detail, "without a new report") || strings.Contains(e.Detail, ": api error: ")):
+		case (e.Kind == "attempt.quiet" || e.Kind == "attempt.idle") && (unsent || e.Rule != state.RuleReminded && strings.Contains(e.Detail, ": turn ended without a new report") || strings.Contains(e.Detail, ": api error: ")):
 			kind = "quiet"
 		case e.Kind == "attempt.limited":
 			kind = "limited"

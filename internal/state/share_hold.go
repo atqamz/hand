@@ -256,12 +256,21 @@ func waitsForShare(ctx context.Context, tx shareReader, ref string, since time.T
 		a.TaskID, ref+": %", since.UTC().Format(time.RFC3339Nano), ref+": [0-9]*").Scan(&unsent); err != nil {
 		return "", err
 	}
-	if unsent > 0 {
-		return ref + " (message not sent)", nil
+	if unsent == 0 {
+		e, _, err := lastAttemptEvent(ctx, tx, id)
+		if err != nil || e.Kind != "attempt.limited" || e.Rule != RuleShare {
+			return "", err
+		}
 	}
-	e, _, err := lastAttemptEvent(ctx, tx, id)
-	if err != nil || e.Kind != "attempt.limited" || e.Rule != RuleShare {
+	why, _, err := leftSpare(tx, a)
+	switch {
+	case err != nil:
 		return "", err
+	case why != "":
+		_, now, _ := strings.Cut(why, "; ")
+		return ref + " (it ran on the spare account, and " + now + ": stop it, send nothing)", nil
+	case unsent > 0:
+		return ref + " (message not sent)", nil
 	}
 	return ref, nil
 }
