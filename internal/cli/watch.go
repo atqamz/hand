@@ -73,6 +73,7 @@ type watcher struct {
 	unstored    atomic.Int64
 	refused     said
 	shareWarned map[string]time.Time
+	spareLook   spareLook
 	snapped     string
 	pruned      string
 	reaped      atomic.Value

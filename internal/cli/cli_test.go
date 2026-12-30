@@ -13,7 +13,7 @@ import (
 func TestVersionPrintsTOON(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	if got, want := h.ok("version"), "version: 0.16.0\nchannel: source\ncommit: unknown\nschema: 48\nluvus: "+luvus.Tested+"\niroh: "+sidecar.Version+"\n"; got != want {
+	if got, want := h.ok("version"), "version: 0.16.0\nchannel: source\ncommit: unknown\nschema: 49\nluvus: "+luvus.Tested+"\niroh: "+sidecar.Version+"\n"; got != want {
 		t.Fatalf("version = %q, want %q", got, want)
 	}
 }
@@ -22,7 +22,7 @@ func TestVersionNamesItsBuild(t *testing.T) {
 	version, channel, commit := cli.Version, cli.Channel, cli.Commit
 	t.Cleanup(func() { cli.Version, cli.Channel, cli.Commit = version, channel, commit })
 	cli.Version, cli.Channel, cli.Commit = "0.9.0", "edge", "0123456789abcdef0123"
-	if got, want := newHarness(t).ok("version"), "version: 0.9.0\nchannel: edge\ncommit: 0123456789ab\nschema: 48\nluvus: "+luvus.Tested+"\niroh: "+sidecar.Version+"\n"; got != want {
+	if got, want := newHarness(t).ok("version"), "version: 0.9.0\nchannel: edge\ncommit: 0123456789ab\nschema: 49\nluvus: "+luvus.Tested+"\niroh: "+sidecar.Version+"\n"; got != want {
 		t.Fatalf("version = %q, want %q", got, want)
 	}
 }
@@ -142,7 +142,7 @@ func TestEveryCommandNamesItsArgumentsOrTakesNone(t *testing.T) {
 		delete(none, name)
 	}
 	_, list, _ := strings.Cut(strings.TrimSpace(h.ok("-h")), "; commands: ")
-	inHandler := []string{"account default", "board start", "board stop", "wake cancel", "wake list", "watch stop"}
+	inHandler := []string{"account default", "account spare", "board start", "board stop", "wake cancel", "wake list", "watch stop"}
 	for _, name := range append(strings.Split(list, ", "), inHandler...) {
 		walk(name)
 	}

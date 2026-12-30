@@ -374,6 +374,15 @@ func taskCells(ctx context.Context, st *state.Store, t state.Task, signals map[i
 	}
 	if ok {
 		c.attempt = state.AttemptRef(a.ID) + " " + a.Status
+		if a.Live() && a.Account != "" {
+			defaults, err := st.AccountDefaults(ctx)
+			if err != nil {
+				return c, err
+			}
+			if a.Account != cmp.Or(defaults.Named("", a.Harness), state.DefaultAccount) {
+				c.attempt += " on " + a.Harness + " (" + a.Account + ")"
+			}
+		}
 		e := signals[a.ID]
 		cause, refused := state.Refusal(e)
 		switch {

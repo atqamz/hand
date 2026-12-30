@@ -87,16 +87,17 @@ func (s Share) Status() string {
 
 func (s Share) String() string { return s.Label() + " " + s.Status() }
 
-func (s Share) at(t time.Time) string {
+func (s Share) At(t time.Time) string {
+	t = t.In(s.now.Location())
 	if t.Sub(s.now) >= 6*24*time.Hour {
 		return t.Format("Mon 2 Jan 15:04")
 	}
 	return t.Format("Mon 15:04")
 }
 
-func (s Share) open() string { return percent(s.Open) + "% open until " + s.at(s.Until) }
+func (s Share) open() string { return percent(s.Open) + "% open until " + s.At(s.Until) }
 
-func (s Share) held() string { return percent(s.Open) + "% open: held until " + s.at(s.Opens) }
+func (s Share) held() string { return percent(s.Open) + "% open: held until " + s.At(s.Opens) }
 
 func (s Share) Near() bool { return s.Known && s.Open >= warnBelow && s.Used >= s.Open-warnBelow }
 

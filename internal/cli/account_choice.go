@@ -17,7 +17,7 @@ import (
 
 type accountChoice struct {
 	name, source, folder string
-	listed               bool
+	listed, movable      bool
 }
 
 func (c accountChoice) receipt() string {
@@ -29,6 +29,10 @@ func (c accountChoice) receipt() string {
 	}
 	return c.name + " (" + c.source + ")"
 }
+
+const fleetDefault = "fleet default"
+
+func fleetsOwn(source string) bool { return source == "" || source == fleetDefault }
 
 func pickAccount(defaults state.AccountDefaults, project, harnessName, given string, prev state.Attempt) (string, string) {
 	switch {
@@ -43,7 +47,7 @@ func pickAccount(defaults state.AccountDefaults, project, harnessName, given str
 		return name, "project default"
 	}
 	if name := defaults.Named("", harnessName); name != "" {
-		return name, "fleet default"
+		return name, fleetDefault
 	}
 	return state.DefaultAccount, ""
 }
@@ -95,6 +99,7 @@ func (r *runner) chooseAccount(ctx context.Context, st *state.Store, verb, proje
 	}
 	var c accountChoice
 	c.name, c.source = pickAccount(defaults, project, harnessName, given, prev)
+	c.movable = prev.ID == 0 && fleetsOwn(c.source)
 	if c.name == state.DefaultAccount {
 		accounts, _ := harness.LoadAccounts(r.env.Getenv)
 		c.listed = slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == harnessName })

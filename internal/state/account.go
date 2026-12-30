@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -69,11 +70,21 @@ func (s *Store) SetAccountDefault(ctx context.Context, project, harness, name st
 				return err
 			}
 		}
-		if err := tx.QueryRow(`SELECT name FROM account_default WHERE project = ? AND harness = ?`, project, harness).Scan(&old); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		var err error
+		if old, err = accountName(tx, `SELECT name FROM account_default WHERE project = ? AND harness = ?`, project, harness); err != nil {
 			return err
 		}
 		if old == name {
 			return nil
+		}
+		if project == "" {
+			spare, err := accountName(tx, `SELECT name FROM account_spare WHERE harness = ?`, harness)
+			if err != nil {
+				return err
+			}
+			if spare != "" && spare == cmp.Or(name, DefaultAccount) {
+				return fmt.Errorf("%w: %s is the spare account of this fleet; turn the spare off first with `hand account spare %s --clear`", ErrInvalid, shareLabel(harness, spare), harness)
+			}
 		}
 		query, args := `INSERT INTO account_default(project, harness, name) VALUES (?, ?, ?) ON CONFLICT(project, harness) DO UPDATE SET name = excluded.name`, []any{project, harness, name}
 		if name == "" {
@@ -83,6 +94,54 @@ func (s *Store) SetAccountDefault(ctx context.Context, project, harness, name st
 			return err
 		}
 		return emit(tx, s.stamp(), kind, 0, detail+harness+" "+dash(old)+" "+dash(name))
+	})
+	return old, err
+}
+
+func accountName(tx *sql.Tx, query string, args ...any) (name string, err error) {
+	if err := tx.QueryRow(query, args...).Scan(&name); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	return name, nil
+}
+
+func (s *Store) AccountSpare(ctx context.Context, harness string) (string, error) {
+	var name string
+	err := s.db.QueryRowContext(ctx, `SELECT name FROM account_spare WHERE harness = ?`, harness).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return name, err
+}
+
+func (s *Store) SetAccountSpare(ctx context.Context, harness, name string) (old string, err error) {
+	if name != "" && name != DefaultAccount && !ValidProjectName(name) {
+		return "", fmt.Errorf("%w: account %q must be %s", ErrInvalid, name, projectName)
+	}
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		own, err := accountName(tx, `SELECT name FROM account_default WHERE project = '' AND harness = ?`, harness)
+		if err != nil {
+			return err
+		}
+		if name != "" && name == cmp.Or(own, DefaultAccount) {
+			return fmt.Errorf("%w: %s is the fleet's own account, so it cannot be its spare", ErrInvalid, shareLabel(harness, name))
+		}
+		if old, err = accountName(tx, `SELECT name FROM account_spare WHERE harness = ?`, harness); err != nil || old == name {
+			return err
+		}
+		query, args := `INSERT INTO account_spare(harness, name) VALUES (?, ?) ON CONFLICT(harness) DO UPDATE SET name = excluded.name`, []any{harness, name}
+		if name == "" {
+			query, args = `DELETE FROM account_spare WHERE harness = ?`, args[:1]
+		}
+		if _, err := tx.Exec(query, args...); err != nil {
+			return err
+		}
+		if old != "" {
+			if err := dropSpareTasks(ctx, tx, harness, limitAccount(old)); err != nil {
+				return err
+			}
+		}
+		return emit(tx, s.stamp(), "fleet.spare_set", 0, harness+" "+dash(old)+" "+dash(name))
 	})
 	return old, err
 }

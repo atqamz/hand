@@ -33,7 +33,7 @@ func waitForShare(ctx context.Context, tx *sql.Tx, at, harness, account, ref str
 			harness, shareProvider, account, at, ref)
 		return err
 	}
-	refs, err := stillWait(ctx, tx, rows[0], ref)
+	refs, err := stillWait(ctx, tx, rows[0])
 	if err != nil {
 		return err
 	}
@@ -44,18 +44,45 @@ func waitForShare(ctx context.Context, tx *sql.Tx, at, harness, account, ref str
 	return err
 }
 
-func stillWait(ctx context.Context, tx *sql.Tx, l Limit, keep string) ([]string, error) {
+func stillWait(ctx context.Context, tx *sql.Tx, l Limit) ([]string, error) {
 	var refs []string
 	for _, ref := range l.Stopped {
 		note, err := waitsForShare(ctx, tx, ref, l.Since)
 		if err != nil {
 			return nil, err
 		}
-		if note != "" || ref == keep {
+		if note != "" {
 			refs = append(refs, ref)
 		}
 	}
 	return refs, nil
+}
+
+func dropSpareTasks(ctx context.Context, tx *sql.Tx, harness, spare string) error {
+	rows, err := limitRows(ctx, tx, ` WHERE harness = ? AND provider = ?`, harness, shareProvider)
+	if err != nil {
+		return err
+	}
+	var noted, others []string
+	for _, l := range rows {
+		if l.Account == spare {
+			noted = l.Stopped
+		} else if !l.Woken {
+			others = append(others, l.Stopped...)
+		}
+	}
+	left := slices.DeleteFunc(slices.Clone(noted), func(ref string) bool {
+		return strings.HasPrefix(ref, "t") && slices.Contains(others, ref)
+	})
+	switch len(left) {
+	case len(noted):
+		return nil
+	case 0:
+		_, err = tx.Exec(`DELETE FROM harness_limit`+limitKey, harness, shareProvider, spare)
+	default:
+		_, err = tx.Exec(`UPDATE harness_limit SET stopped = ?`+limitKey, strings.Join(left, " "), harness, shareProvider, spare)
+	}
+	return err
 }
 
 func (s *Store) NoteHeldSend(ctx context.Context, attemptID int64) error {
@@ -134,7 +161,7 @@ func (s *Store) FireOpenShares(ctx context.Context, share func(harness, account 
 				continue
 			}
 			if held {
-				refs, err := stillWait(ctx, tx, l, "")
+				refs, err := stillWait(ctx, tx, l)
 				if err != nil {
 					return err
 				}

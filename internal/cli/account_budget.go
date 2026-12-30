@@ -114,11 +114,38 @@ func (w *watcher) startsHeld(ctx context.Context, tasks []int64) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if account, _ := pickAccount(defaults, t.Project, budget.Harness, "", state.Attempt{}); !w.shareHeld(budget.Harness, account) {
+		account, source := pickAccount(defaults, t.Project, budget.Harness, "", state.Attempt{})
+		own, held, err := budget.Held(w.r.env.Getenv, budget.Harness, account, w.r.env.Now())
+		if err != nil || !held {
 			return false, nil
+		}
+		if !fleetsOwn(source) {
+			continue
+		}
+		if spare, err := w.r.spareFor(ctx, w.st, own); err != nil || spare.serves() && !w.spareSignedOut(ctx, spare) {
+			return false, err
 		}
 	}
 	return true, nil
+}
+
+const spareLookEvery = 10 * time.Minute
+
+type spareLook struct {
+	at     time.Time
+	folder string
+	out    bool
+}
+
+func (w *watcher) spareSignedOut(ctx context.Context, s spareAccount) bool {
+	if s.folder == "" {
+		return false
+	}
+	if now := w.r.env.Now(); s.folder != w.spareLook.folder || now.Sub(w.spareLook.at) >= spareLookEvery {
+		is := w.r.accountState(ctx, harness.Account{Harness: budget.Harness, Name: s.name, Folder: s.folder})
+		w.spareLook = spareLook{now, s.folder, is.state == accountSignedOut}
+	}
+	return w.spareLook.out
 }
 
 const shareAlert = "account.share"

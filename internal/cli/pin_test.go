@@ -40,12 +40,14 @@ func asOldSchema(t *testing.T, home string, version int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	undo := []string{
-		`ALTER TABLE attempt DROP COLUMN account`,
-		`ALTER TABLE supervisor DROP COLUMN account`,
-		`DROP TABLE account_default`,
-		`DROP TABLE harness_limit`,
-		`CREATE TABLE harness_limit (harness TEXT NOT NULL, provider TEXT NOT NULL, line TEXT NOT NULL DEFAULT '', since TEXT NOT NULL, until TEXT NOT NULL DEFAULT '', stopped TEXT NOT NULL DEFAULT '', woken_at TEXT NOT NULL DEFAULT '', sup_ref TEXT NOT NULL DEFAULT '', sup_line TEXT NOT NULL DEFAULT '', sup_until TEXT NOT NULL DEFAULT '', PRIMARY KEY (harness, provider)) STRICT`,
+	undo := []string{`DROP TABLE account_spare`}
+	if version < 48 {
+		undo = append(undo,
+			`ALTER TABLE attempt DROP COLUMN account`,
+			`ALTER TABLE supervisor DROP COLUMN account`,
+			`DROP TABLE account_default`,
+			`DROP TABLE harness_limit`,
+			`CREATE TABLE harness_limit (harness TEXT NOT NULL, provider TEXT NOT NULL, line TEXT NOT NULL DEFAULT '', since TEXT NOT NULL, until TEXT NOT NULL DEFAULT '', stopped TEXT NOT NULL DEFAULT '', woken_at TEXT NOT NULL DEFAULT '', sup_ref TEXT NOT NULL DEFAULT '', sup_line TEXT NOT NULL DEFAULT '', sup_until TEXT NOT NULL DEFAULT '', PRIMARY KEY (harness, provider)) STRICT`)
 	}
 	if version < 47 {
 		undo = append(undo, `ALTER TABLE decision DROP COLUMN answer_files_only`)

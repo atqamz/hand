@@ -46,13 +46,13 @@ hand account default --project NAME claude work   # one project's
 hand attempt start --account work …               # one start
 ```
 
-A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness, else on the project's choice, else on the fleet's, else on `default`. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
+A worker or a reader starts on `--account`, else on the account of the attempt it continues on the same harness, else on the project's choice, else on the fleet's, else on `default`. While the account of the last two is held at your share, a new start goes on the fleet's [spare account](#spare-account) instead, if you turned one on. `--account default` picks the harness's own login. A [supervisor](#the-supervisor) has its own rules. When the file lists an account for the harness, the start prints which one it used and why, as `account: work (project default)`.
 
 A start on a named account that cannot use it is refused, and never runs on another one: an unknown name, a missing folder, or a folder that is not signed in (`--anyway` starts that one). When the status cannot be read, it starts with a warning. `default` is the harness's own login, and Hand does not check its sign-in or folder.
 
 With `--runner` the host sends the name. The runner looks it up in its own `accounts.json` and refuses one it cannot use.
 
-A usage limit belongs to one account: a limit on one does not stop a start on another. Hand never moves work to another account by itself. `hand usage --by account` sums the tokens of each harness and account.
+A usage limit belongs to one account: a limit on one does not stop a start on another. Hand never moves work to another account by itself, except a new worker to the [spare account](#spare-account) that you turned on. `hand usage --by account` sums the tokens of each harness and account.
 
 ## The supervisor
 
@@ -101,11 +101,11 @@ A worker or a supervisor on such an account starts with Hand's own status line, 
 
 While the use is at or over what is open, the account is held:
 
-- `hand attempt start` and `hand attempt send` on it are refused, and the message says until when: `claude (work) is at your own share: 61% of the week used, 60% open: held until Wed 00:00`. `--anyway` lets that one command through.
+- `hand attempt start` and `hand attempt send` on it are refused, and the message says until when: `claude (work) is at your own share: 61% of the week used, 60% open: held until Wed 00:00`. `--anyway` lets that one command through. A new worker can start on a [spare account](#spare-account) instead.
 - A message that Hand itself types to a worker (review findings, a fix, the answer to a decision) waits and goes out when the share opens. Hand types no [reminder](vocabulary.md#reminder).
 - A worker in a turn finishes it. When it ends the turn without a report, it waits, with no wake.
-- The supervisor goes on, and no `supervisor.stalled` wake asks it for a worker while the account that a new Claude worker would use is held.
-- When more opens, one `limit.reset` wake names each worker that waits, each whose message was refused, and each task whose worker was not started. One that nobody continued is named again after the next hold. When nothing was refused and no worker began to wait, no wake comes. A real usage limit beside the hold still ends at its own time; a refused start names the one that ends later.
+- The supervisor goes on, and no `supervisor.stalled` wake asks it for a worker while the account that a new Claude worker would use is held and no spare can take it. The watcher asks a listed spare for its sign-in at most every 10 minutes, so after you sign it in the wake can come that much later.
+- When more opens, one `limit.reset` wake names each worker that waits, each whose message was refused, and each task whose worker was not started. One that nobody continued is named again after the next hold. When nothing was refused and no worker began to wait, no wake comes. When all of them were continued before the opening, with `--anyway` for example, the wake still comes and says `no worker waits`. A real usage limit beside the hold still ends at its own time; a refused start names the one that ends later.
 
 Hand compares the numbers each time, so a changed `budget.json` counts at once. After a reset on a Saturday or a Sunday the account is held until Monday, because those days open nothing. `hand attempt keys` and `hand attach` are your own hands on the terminal and are never held.
 
@@ -115,6 +115,35 @@ Hand compares the numbers each time, so a changed `budget.json` counts at once. 
 - On Windows Hand sets no status line, so no number arrives.
 - Hand keeps the highest number of the week. When the provider lowers it inside a week, delete the `usage` folder.
 - While the file has a fault, a new Claude worker is refused with the file and the fault, unless you pass `--anyway`. Running workers, messages to them and the supervisor go on as if there were no share. A fault is no opening: the `limit.reset` wake comes once the file is repaired and more is open. It does not name a start that the fault refused: start that again after the repair. `hand account` shows the fault and `hand orient` names it.
+
+## Spare account
+
+```sh
+hand account spare claude side      # turn it on for this fleet
+hand account spare claude --clear   # turn it off
+```
+
+A spare is a second Claude account that a new worker or [reader](vocabulary.md#reader) starts on while the fleet's own account is held at your share. It is off until you set it, for each fleet by itself, and `hand account` shows it as `spare`. It is `default` or a name of `accounts.json`, never the fleet's own account: the one of `hand account default`, else `default`.
+
+**What it sends where.** The brief, the code that the worker reads and all it writes go to the subscription of the spare. Do not set a personal account as the spare of a fleet that holds company text. The worker also reads the instructions, settings and hooks in the folder of the spare, not those of your own account (see [Fill a new Claude folder](#fill-a-new-claude-folder)).
+
+The start says it, as `account: side (work is at its share)`; `hand attempt show aN` has `account: side`, and `hand orient` prints `a3 running on claude (side)`.
+
+The spare does not serve:
+
+- a start that names an account, also the held one, or that has `--anyway`: it goes on the account it would use without a spare;
+- a start with `--continue`, a message, a worker that waits, or the supervisor: each stays on its account;
+- a project with its own `hand account default --project`: that choice is a name too;
+- a start with `--runner`, which no share holds;
+- while the own account is at a real usage limit of the provider, or its week is used up; the refusal names the end of it. Hand knows a usage limit only from a session of this fleet that met it.
+
+The spare has its own limits. Its share, when `budget.json` has one, and its usage limit hold it as they hold any account, and so does a week that reads as used up. Set a share for it, or this fleet can use up its whole week. When both accounts are held, the start is refused with both reasons and the earlier time at which one opens. There is no second spare.
+
+The `limit.reset` wake also comes when the share of the spare opens first, and names the task. When a usage limit or the used-up week of the spare lasts longer than its share, no wake comes for the spare. If that still ends before the own account opens, the refusal names the time in the form that `hand wake --at` takes. After you turn the spare off or name another one, the old one's share wakes nobody for these tasks: they wait for the own account.
+
+A fault starts nothing: with a fault in `budget.json` or `accounts.json`, or a spare that is not listed, not signed in or has no folder, the start is refused and names what is wrong. When the status of its sign-in cannot be read, the worker starts on the spare with a warning. With `default` as the spare, Hand checks neither its sign-in nor its folder, as for any start on `default`: a worker on a signed-out one stops at the login.
+
+Turning the spare off does not stop or move a worker that runs on it, and `--continue` of that worker stays on it; pass `--account` to continue on another one.
 
 ## Fill a new Claude folder
 
@@ -131,7 +160,7 @@ Copy `settings.json` once and read it first: `apiKeyHelper` or a key under `env`
 
 ## Remove an account
 
-Clear the choices that name it (`hand account default … --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.claude-work claude auth logout` or `CODEX_HOME=~/.codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it.
+Clear the choices that name it (`hand account default … --clear`, `hand account spare claude --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.claude-work claude auth logout` or `CODEX_HOME=~/.codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it.
 
 ## What this does not protect
 
@@ -141,4 +170,4 @@ Clear the choices that name it (`hand account default … --clear`), sign out wi
 - `hand secret run` and MCP servers that name a secret pass neither `CLAUDE_CONFIG_DIR` nor `CODEX_HOME`, so a harness started through them uses the default login.
 - Hand trusts the name. It cannot tell which login `work` holds, or that two folders hold the same one.
 - A supervisor sees the tasks of every project in its fleet. If company text must not reach your personal account, give the company its own fleet.
-- Usage limits exist to be kept. Claude Code's [legal page](https://code.claude.com/docs/en/legal-and-compliance) lets you sign in to the unmodified program with your own subscription and says the plan limits assume ordinary, individual usage. It does not mention two accounts. Hand never moves work to another account to get past a limit.
+- Usage limits exist to be kept. Claude Code's [legal page](https://code.claude.com/docs/en/legal-and-compliance) lets you sign in to the unmodified program with your own subscription and says the plan limits assume ordinary, individual usage. It does not mention two accounts. Hand never moves work to another account to get past a limit: a [spare account](#spare-account) serves at your own share, not at a limit of the provider.

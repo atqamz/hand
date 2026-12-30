@@ -2,6 +2,7 @@ package budget
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -133,14 +134,8 @@ func Set(getenv func(string) string, harnessName, account string, daily float64)
 	case !validDaily(daily):
 		return fmt.Errorf("%w: the share of a workday is a number above 0 and at most 100", state.ErrInvalid)
 	}
-	if account != state.DefaultAccount {
-		accounts, err := harness.LoadAccounts(getenv)
-		if err != nil {
-			return err
-		}
-		if !slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == harnessName && a.Name == account }) {
-			return fmt.Errorf("%w: accounts.json has no %s account %q", state.ErrNotFound, harnessName, account)
-		}
+	if err := listed(getenv, harnessName, account); err != nil {
+		return err
 	}
 	return update(getenv, func(entries []Entry) []Entry {
 		if i := slices.IndexFunc(entries, func(e Entry) bool { return e.Account == account }); i >= 0 {
@@ -149,6 +144,32 @@ func Set(getenv func(string) string, harnessName, account string, daily float64)
 		}
 		return append(entries, Entry{harnessName, account, daily})
 	})
+}
+
+func listed(getenv func(string) string, harnessName, account string) error {
+	if account == state.DefaultAccount {
+		return nil
+	}
+	accounts, err := harness.LoadAccounts(getenv)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == harnessName && a.Name == account }) {
+		return fmt.Errorf("%w: accounts.json has no %s account %q", state.ErrNotFound, harnessName, account)
+	}
+	return nil
+}
+
+func SetSpare(ctx context.Context, getenv func(string) string, st *state.Store, harnessName, account string) (old string, err error) {
+	if harnessName != Harness {
+		return "", fmt.Errorf("%w: %q takes no spare account: only claude does", state.ErrInvalid, harnessName)
+	}
+	if account != "" {
+		if err := listed(getenv, harnessName, account); err != nil {
+			return "", err
+		}
+	}
+	return st.SetAccountSpare(ctx, harnessName, account)
 }
 
 func Remove(getenv func(string) string, harnessName, account string) error {
