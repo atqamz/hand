@@ -323,6 +323,60 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 	}
 }
 
+func TestATerminalsTextOverAnOpenQuestionHoldsNoAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		digest string
+		err    string
+		held   bool
+	}{
+		"the text alone":               {digest: screenDigest},
+		"the text with a new question": {digest: "other", held: true},
+		"the text with a failed Send":  {digest: screenDigest, err: "the message was not sent", held: true},
+	} {
+		for kind, sent := range map[string]string{"worker": "akeys:a1:1", "blocked": "keys:enter"} {
+			for by, act := range map[string]func(h *heldWindow){
+				"a click": func(h *heldWindow) { h.click("Yes") },
+				"a key":   func(h *heldWindow) { h.press(ui.Key1) },
+			} {
+				t.Run(fmt.Sprint(name, " ", kind, " ", by), func(t *testing.T) {
+					eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+						need := screenOf(kind, "Bash: rm -f build · Do you want to proceed?", "Yes", "No")
+						h := answering(t, width, height, dark, need, nil)
+						h.wait()
+						was, _ := h.tt.Find("Yes")
+						_, long := desktop.BoardScroll(h.app)
+						need.Excerpt = strings.Repeat("one more line of the screen\n", 38)
+						keys := *need.Keys
+						keys.Digest, need.Keys = tc.digest, &keys
+						setStatus(h.f, func(st *desktop.Status) {
+							if kind == "blocked" {
+								st.Supervisor.Keys = &desktop.Keys{Revision: 6, Digest: tc.digest, Pressed: 2}
+							}
+						})
+						h.app.SendErr = tc.err
+						h.put(need)
+						now, _ := h.tt.Find("Yes")
+						if _, short := desktop.BoardScroll(h.app); samePx(short, long) || samePx(now.Y, was.Y) != (tc.err == "") {
+							t.Fatalf("the text went from %v to %v and Yes from %v to %v", long, short, was, now)
+						}
+						act(h)
+						if n := h.f.count(sent); n != map[bool]int{false: 1}[tc.held] {
+							t.Errorf("%s right after sent %d answers, held: %v", by, n, tc.held)
+						}
+						if tc.held {
+							h.wait()
+							act(h)
+							if n := h.f.count(sent); n != 1 {
+								t.Errorf("%s after a second sent %d answers, want 1", by, n)
+							}
+						}
+					})
+				})
+			}
+		}
+	}
+}
+
 func TestAnAnswerButtonThatJustMovedSendsNothing(t *testing.T) {
 	for button, tc := range map[string]struct {
 		need desktop.Need

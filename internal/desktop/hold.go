@@ -197,6 +197,9 @@ func (a *App) placeOfItem(c *ui.Context) itemPlace {
 
 func (a *App) noteMove(c *ui.Context) {
 	was, is := a.hold.place, a.placeOfItem(c)
+	if kind := a.hold.was.Kind; kind == "worker" || kind == "blocked" {
+		is.body = 0
+	}
 	a.hold.place = is
 	if was.of != is.of {
 		a.hold.acted = 3
