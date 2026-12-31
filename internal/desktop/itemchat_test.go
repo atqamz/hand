@@ -203,33 +203,51 @@ func TestARowOfTheListOpensItsItemOnceInTheChat(t *testing.T) {
 }
 
 func TestAReplyThatMovesTheItemHoldsItsAnswersForASecond(t *testing.T) {
-	inBothThemes(t, "scrolled up", func(t *testing.T, dark bool) {
-		h := answering(t, 1100, 760, dark, decisionNeed("d1"), func(d *desktop.DecisionDetail) {
-			d.Body = "1. Yes, keep it\n2. No, rename it"
-			d.Decision.Question = d.Decision.Headline + "\n\n" + d.Body
+	reply := desktop.Entry{Role: "supervisor", At: "2026-11-01T05:00:01Z", Text: "A reply while away."}
+	for name, queued := range map[string]int{"the newest entry": 0, "under a queued message": 1} {
+		inBothThemes(t, name, func(t *testing.T, dark bool) {
+			h := answering(t, 1100, 760, dark, decisionNeed("d1"), func(d *desktop.DecisionDetail) {
+				d.Body = "1. Yes, keep it\n2. No, rename it"
+				d.Decision.Question = d.Decision.Headline + "\n\n" + d.Body
+			})
+			waiting := []desktop.Entry{{Role: "you", Input: 90, Queued: true, At: "2026-11-01T05:00:00Z", Text: "Still queued."}}[:queued]
+			before := h.f.timeline[fleetID].Entries
+			arrive := func(entries ...desktop.Entry) {
+				tl := h.f.timeline[fleetID]
+				tl.Entries = slices.Concat(waiting, entries, before)
+				h.f.timeline[fleetID] = tl
+				h.app.Reload()
+				h.tt.Frame()
+				h.tt.Frame()
+			}
+			arrive()
+			h.wait()
+			item, _ := h.tt.Find("The board")
+			h.tt.Scroll(item.X-8, item.Y, 0, -60)
+			h.wait()
+			pick := func() string {
+				h.click("Yes, keep it")
+				return h.app.AnswerChoice
+			}
+			arrive()
+			if pick() == "" {
+				t.Fatal("a click after a reload with nothing new picked nothing")
+			}
+			h.app.AnswerChoice = ""
+			at, _ := h.tt.Find("The board")
+			arrive(reply)
+			if now, _ := h.tt.Find("The board"); samePx(now.Y, at.Y) {
+				t.Fatal("the reply did not move the item, so the click proves nothing")
+			}
+			if got := pick(); got != "" {
+				t.Fatalf("a click on the item that just moved picked %q", got)
+			}
+			h.wait()
+			if pick() == "" {
+				t.Error("a click after a second picked nothing")
+			}
 		})
-		item, _ := h.tt.Find("The board")
-		h.tt.Scroll(item.X-8, item.Y, 0, -60)
-		h.wait()
-		tl := h.f.timeline[fleetID]
-		tl.Entries = slices.Insert(slices.Clone(tl.Entries), 0, desktop.Entry{Role: "supervisor", At: "2026-11-01T05:00:01Z", Text: "A reply while away."})
-		h.f.timeline[fleetID] = tl
-		h.app.Reload()
-		h.tt.Frame()
-		h.tt.Frame()
-		if !h.tt.HasText("A reply while away.") || !h.tt.HasText("Scroll to latest message") {
-			t.Fatal("the reply did not arrive while the chat is scrolled up")
-		}
-		h.click("Yes, keep it")
-		if h.app.AnswerChoice != "" {
-			t.Fatalf("a click on the item that just moved picked %q", h.app.AnswerChoice)
-		}
-		h.wait()
-		h.click("Yes, keep it")
-		if h.app.AnswerChoice == "" {
-			t.Error("a click after a second picked nothing")
-		}
-	})
+	}
 }
 
 func TestScenesTheItemInTheChat(t *testing.T) {

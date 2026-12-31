@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -2462,8 +2463,8 @@ func (a *App) takeTimeline(tl Timeline) {
 }
 
 func (a *App) setTimeline(next Timeline) {
-	if was := a.Timeline.Entries; a.away() && a.railOpen != "" && len(was) > 0 && len(next.Entries) > 0 &&
-		entryKey(was[0]) != entryKey(next.Entries[0]) {
+	was := a.Timeline.Entries
+	if both := min(len(was), len(next.Entries)); a.away() && a.railOpen != "" && !reflect.DeepEqual(was[:both], next.Entries[:both]) {
 		a.hold.change = a.now()
 	}
 	a.Timeline = next
