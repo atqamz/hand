@@ -242,7 +242,7 @@ func effortWord(h Harness) string {
 	return "Effort"
 }
 
-func modelOptions(h Harness, keep string) []kit.Option {
+func modelOptions(h Harness, chosen, keep string) []kit.Option {
 	var options []kit.Option
 	if keep != "" {
 		options = append(options, kit.Option{Label: keep})
@@ -252,8 +252,10 @@ func modelOptions(h Harness, keep string) []kit.Option {
 			options = append(options, kit.Option{Value: m.Name, Label: m.Text})
 		}
 	}
-	if _, listed := modelNamed(h, h.Model); h.Model != "" && !listed {
-		options = append(options, kit.Option{Value: h.Model, Label: h.Model})
+	for _, name := range [...]string{h.Model, chosen} {
+		if name != "" && !slices.ContainsFunc(options, func(o kit.Option) bool { return o.Value == name }) {
+			options = append(options, kit.Option{Value: name, Label: name})
+		}
 	}
 	return options
 }
@@ -533,7 +535,7 @@ func (a *App) modelFields(c *ui.Context, k kit.Colors, p palette, h Harness, pk 
 	}
 	fields := []formField{
 		{"Model", func() {
-			kit.SelectScrolling(c, k, &pk.model, modelOptions(h, keepModel), &pk.scroll).Description("Model")
+			kit.SelectScrolling(c, k, &pk.model, modelOptions(h, pk.model, keepModel), &pk.scroll).Description("Model")
 		}},
 		text(otherModel, &pk.other, otherModel, "other model"),
 	}

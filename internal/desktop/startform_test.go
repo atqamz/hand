@@ -664,43 +664,76 @@ func TestAModelNameTypedWhileASupervisorStartsElsewhereReachesNoReport(t *testin
 
 const unlistedModel = "claude-custom-1"
 
-func lastRan(t *testing.T, harness, effort string, list bool) *fixture {
-	t.Helper()
-	return menuFixture(t, func(f *fixture) {
+func lastRan(ref, harness, model, effort string, list bool) func(f *fixture) {
+	return func(f *fixture) {
 		setStatus(f, func(st *desktop.Status) {
 			endedSupervisor(st)
-			st.Supervisor.Harness, st.Supervisor.Model, st.Supervisor.Effort = harness, unlistedModel, effort
+			st.Supervisor.Ref, st.Supervisor.Harness, st.Supervisor.Model, st.Supervisor.Effort = ref, harness, model, effort
 		})
 		ms := firstRunModels()
 		ms.Current = harness
 		for i := range ms.Harnesses {
 			if m := &ms.Harnesses[i]; m.Name == harness {
-				m.Model, m.Effort = unlistedModel, effort
+				m.Model, m.Effort = model, effort
 				if !list {
 					m.Groups = nil
 				}
 			}
 		}
 		f.models[fleetID] = ms
-	})
+	}
 }
 
 func TestTheStartFormOffersTheLastModelTheBoardDoesNotList(t *testing.T) {
 	for name, tc := range map[string]struct {
 		harness, effort string
 		list            bool
+		another         string
 	}{
-		"beside a list":           {"claude", "high", true},
-		"without a list":          {"claude", "high", false},
-		"opencode, beside a list": {"opencode", "", true},
+		"beside a list":           {"claude", "high", true, "Opus 5.5 · opus"},
+		"without a list":          {"claude", "high", false, ""},
+		"opencode, beside a list": {"opencode", "high", true, "default"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			inBothThemes(t, "1100", func(t *testing.T, dark bool) {
-				h := opened(t, lastRan(t, tc.harness, tc.effort, tc.list), 1100, 760, dark)
+				h := opened(t, menuFixture(t, lastRan("s1", tc.harness, unlistedModel, tc.effort, tc.list)), 1100, 760, dark)
+				if tc.list {
+					mustText(t, h.tt, unlistedModel)
+					for _, label := range []string{unlistedModel, tc.another, tc.another, unlistedModel} {
+						h.click(label)
+						h.wait()
+					}
+				} else {
+					h.click(tc.harness + " model")
+					h.tt.Key(ui.Cmd, ui.KeyA)
+					h.tt.Key(ui.Cmd, ui.KeyC)
+					if got := h.tt.Clipboard(); got != unlistedModel {
+						t.Errorf("the Model field holds %q, want %q", got, unlistedModel)
+					}
+				}
 				h.click(startPress)
 				h.wait()
 				if name, model, effort := lastStart(h.f); name != tc.harness || model != unlistedModel || effort != tc.effort {
 					t.Errorf("the start took %q %q %q, want %q %q %q", name, model, effort, tc.harness, unlistedModel, tc.effort)
+				}
+			})
+		})
+	}
+}
+
+func TestTheStartFormShowsTheModelItKeepsWhenAnotherSupervisorRan(t *testing.T) {
+	for _, ran := range []string{"sonnet", "claude-other-2"} {
+		t.Run(ran, func(t *testing.T) {
+			inBothThemes(t, "1100", func(t *testing.T, dark bool) {
+				h := opened(t, menuFixture(t, lastRan("s1", "claude", unlistedModel, "high", true)), 1100, 760, dark)
+				lastRan("s2", "claude", ran, "high", true)(h.f)
+				h.poll()
+				h.wait()
+				mustText(t, h.tt, "s2", unlistedModel)
+				h.click(startPress)
+				h.wait()
+				if _, model, _ := lastStart(h.f); model != unlistedModel {
+					t.Errorf("the start took model %q, want %q as shown", model, unlistedModel)
 				}
 			})
 		})
@@ -773,7 +806,7 @@ func TestScenesNoSupervisor(t *testing.T) {
 func TestScenesNoSupervisorTheLastModelIsNotListed(t *testing.T) {
 	const name = "228-no-supervisor-unlisted-model-1100x760"
 	inBothThemes(t, name, func(t *testing.T, dark bool) {
-		h := opened(t, lastRan(t, "claude", "high", true), windowWidth, windowHeight, dark)
+		h := opened(t, menuFixture(t, lastRan("s1", "claude", unlistedModel, "high", true)), windowWidth, windowHeight, dark)
 		h.wait()
 		mustText(t, h.tt, startRow, startPress)
 		shot(t, h.tt, name+"-"+theme(dark))
