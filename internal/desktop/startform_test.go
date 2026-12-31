@@ -151,10 +151,13 @@ func TestAFailedReadKeepsTheStartFormAndStartsNothing(t *testing.T) {
 		}},
 		"the read after it": {false, reload, func(h *heldWindow, look func()) {
 			h.f.fail = nil
-			answer := unanswered(h.t, h.f, queued(h.app), h.app.Reload)
+			posted := queued(h.app)
+			answer := unanswered(h.t, h.f, posted, h.app.Reload)
 			h.tt.Frame()
 			look()
 			answer()
+			pumpUntil(h.t, posted, func() bool { return !h.app.Loading })
+			h.app.Post = nil
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,6 +207,9 @@ func TestAFailedReadKeepsTheStartFormAndStartsNothing(t *testing.T) {
 					h.click(startPress)
 					h.wait()
 					h.starts("over an old status", 0)
+					if h.app.BusyAction != "" {
+						t.Errorf("over an old status %q runs", h.app.BusyAction)
+					}
 					if n, w := desktop.ListWaits(h.app); n != waiting || w != worst {
 						t.Errorf("the list counts %d, worst %q, want %d, %q", n, w, waiting, worst)
 					}
