@@ -74,6 +74,11 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Unsetenv("HAND_HOME")
 	_ = os.Unsetenv("XDG_RUNTIME_DIR")
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" || name == "ANTHROPIC_CONFIG_DIR" || strings.HasPrefix(name, "HAND_ACCOUNT_") {
+			_ = os.Unsetenv(name)
+		}
+	}
 	os.Exit(testtmp.Run(m))
 }
 
