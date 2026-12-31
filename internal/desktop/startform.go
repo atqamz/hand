@@ -218,6 +218,9 @@ func (a *App) waitsHint() string {
 	if !a.unsupervised() {
 		return hint
 	}
+	if a.errStatus {
+		return "The board could not be read; your draft stays."
+	}
 	why, _, _ := strings.Cut(hint, "; your message waits")
 	return cmp.Or(strings.TrimSuffix(strings.TrimSpace(why), "."), "No supervisor is running") + "; your draft stays."
 }

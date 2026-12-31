@@ -243,6 +243,7 @@ func TestWithoutASupervisorTheDraftStaysAndNothingIsSent(t *testing.T) {
 				if got := desktop.ComposerAsks(h.app); got != tc.asks {
 					t.Errorf("after a failed read the field asks %q, want %q", got, tc.asks)
 				}
+				mustText(t, h.tt, "The board could not be read; your draft stays.")
 				mustNotText(t, h.tt, "your message waits")
 				st := h.f.status[fleetID]
 				st.Supervisor = &desktop.Supervisor{Ref: "s2", Harness: "claude", Status: "running", Live: true}
