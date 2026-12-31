@@ -249,13 +249,17 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 		move  func(h *heldWindow)
 		own   bool
 		still bool
+		long  bool
 	}{
-		"nothing new":           {up: 60, move: func(h *heldWindow) { h.app.Reload() }, own: true, still: true},
-		"a reply":               {up: 60, move: func(h *heldWindow) { h.reply() }},
-		"a reply over a queued": {up: 60, under: []desktop.Entry{queued}, move: func(h *heldWindow) { h.reply(queued) }},
-		"a failed Send":         {move: func(h *heldWindow) { h.app.SendErr = "the message was not sent" }},
-		"a failed read":         {up: 60, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
-		"the operator's draft":  {move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
+		"nothing new":                                {up: 60, move: func(h *heldWindow) { h.app.Reload() }, own: true, still: true},
+		"a reply":                                    {up: 60, move: func(h *heldWindow) { h.reply() }},
+		"a reply over a queued":                      {up: 60, under: []desktop.Entry{queued}, move: func(h *heldWindow) { h.reply(queued) }},
+		"a failed Send":                              {move: func(h *heldWindow) { h.app.SendErr = "the message was not sent" }},
+		"a failed read":                              {up: 60, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
+		"a failed read over a long question":         {long: true, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
+		"an error card over a long question":         {long: true, move: func(h *heldWindow) { h.app.ActionErr = "the answer was not sent" }},
+		"the operator's draft under a long question": {long: true, move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
+		"the operator's draft":                       {move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
 		"the operator's wheel": {move: func(h *heldWindow) {
 			item, _ := h.tt.Find("The board")
 			h.tt.Scroll(item.X-8, item.Y, 0, -60)
@@ -263,7 +267,7 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 	} {
 		for _, size := range [][2]int{{1100, 760}, {860, 760}} {
 			inBothThemes(t, fmt.Sprint(name, size), func(t *testing.T, dark bool) {
-				h := answering(t, size[0], size[1], dark, decisionNeed("d1"), shortQuestion(nil))
+				h := answering(t, size[0], size[1], dark, decisionNeed("d1"), map[bool]func(d *desktop.DecisionDetail){false: shortQuestion(nil)}[tc.long])
 				if tl := h.f.timeline[fleetID]; tc.under != nil {
 					tl.Entries = slices.Concat(tc.under, tl.Entries)
 					h.f.timeline[fleetID] = tl
@@ -272,6 +276,9 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 				h.wait()
 				if tc.up > 0 {
 					h.scrollUp(tc.up)
+				}
+				if tc.long {
+					h.scrollArea("The board", 9000)
 				}
 				was, _ := h.tt.Find("Yes, keep it")
 				tc.move(h)

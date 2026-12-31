@@ -37,6 +37,7 @@ type heldTicket struct {
 	place   itemPlace
 	built   time.Time
 	moved   time.Time
+	shaken  int
 }
 
 type itemPlace struct {
@@ -180,8 +181,11 @@ func (a *App) noteMove(c *ui.Context) {
 		return
 	}
 	differ := func(x, y float32) bool { return x-y > .5 || y-x > .5 }
-	under, feed := differ(was.under, is.under), differ(was.feed, is.feed)
-	if differ(was.head, is.head) && differ(was.foot, is.foot) && (under || feed || differ(was.inFeed, is.inFeed)) {
+	if differ(was.under, is.under) || differ(was.feed, is.feed) {
+		a.hold.shaken = 3
+	}
+	head, foot := differ(was.head, is.head), differ(was.foot, is.foot)
+	if a.hold.shaken > 0 && (head || foot) || head && foot && differ(was.inFeed, is.inFeed) {
 		a.hold.moved = a.hold.built
 	}
 }

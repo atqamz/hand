@@ -125,7 +125,7 @@ func (a *App) View(c *ui.Context) {
 	}
 	a.announceNotes(c)
 	a.noteMove(c)
-	a.hold.built = a.now()
+	a.hold.built, a.hold.shaken = a.now(), max(a.hold.shaken-1, 0)
 	a.railKeys(c)
 	ui.Row(c).Fill().HandleInput(a.pointerDown).Children(func() {
 		if !a.narrow {
