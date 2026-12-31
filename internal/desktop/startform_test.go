@@ -207,7 +207,7 @@ func TestAStartIsNotOfferedOverAStatusThatWasNotRead(t *testing.T) {
 	}
 }
 
-func TestTheHeadStartsNothingAfterAFailedPoll(t *testing.T) {
+func TestNoButtonStartsASupervisorAfterAFailedPoll(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		change func(*desktop.Status)
@@ -222,6 +222,8 @@ func TestTheHeadStartsNothingAfterAFailedPoll(t *testing.T) {
 			h.click("New session")
 			h.press(ui.KeyEscape)
 		}},
+		{"new session beside Resume", func(st *desktop.Status) { *st = resumableFixture(t).status[fleetID] },
+			func(h *heldWindow) { h.click("New session") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {

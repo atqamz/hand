@@ -1115,7 +1115,7 @@ func (a *App) resumeNeedBody(c *ui.Context, need Need) {
 		if ui.Button(c.Key("sup-resume:"+need.Kind+need.Ref), label).Disabled(a.locked()).Clicked() {
 			a.Supervise("resume")
 		}
-		if ui.Button(c.Key("sup-start:"+need.Kind+need.Ref), "New session").Disabled(a.locked() || sup == nil || !canSupervise(sup, "start")).Clicked() {
+		if ui.Button(c.Key("sup-start:"+need.Kind+need.Ref), "New session").Disabled(a.locked() || a.statusOld() || sup == nil || !canSupervise(sup, "start")).Clicked() {
 			a.Supervise("start")
 		}
 	})
