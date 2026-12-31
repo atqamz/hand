@@ -428,10 +428,13 @@ func TestAnAnswerIsSentRightAfterItsPictureIsRemoved(t *testing.T) {
 		h.scrollArea("Your answer", -9000)
 		h.click("Remove login-error-on-the-second-try-0.png")
 		h.tt.Frame()
+		if n := h.app.AnswerPictures(); n != 0 {
+			t.Fatalf("%d pictures stayed after Remove", n)
+		}
 		h.click("Send answer")
 		h.wait()
-		if n := h.f.count("answer:d1"); n != 1 || h.app.AnswerPictures() != 0 {
-			t.Errorf("the answer was sent %d times and %d pictures stayed", n, h.app.AnswerPictures())
+		if n := h.f.count("answer:d1"); n != 1 || len(h.f.answerFiles) != 0 {
+			t.Errorf("the answer was sent %d times, with the files %q", n, h.f.answerFiles)
 		}
 	})
 }
