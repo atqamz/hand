@@ -116,20 +116,25 @@ func (a *App) needOpens(n Need) bool {
 func (a *App) visibleNeeds() []Need {
 	items := a.Status.Needs.Items
 	a.reconcileSent()
-	if slices.ContainsFunc(items, a.needHidden) {
-		items = slices.DeleteFunc(slices.Clone(items), a.needHidden)
+	if len(a.ackDone) == 0 {
+		return a.withStart(items)
 	}
-	return a.withStart(items)
-}
-
-func (a *App) needHidden(n Need) bool {
-	return a.ackDone[needRef(n)] || n.Kind == "nosup" && a.statusOld()
+	out := make([]Need, 0, len(items))
+	for _, n := range items {
+		if !a.ackDone[needRef(n)] {
+			out = append(out, n)
+		}
+	}
+	return a.withStart(out)
 }
 
 func (a *App) waitingNeeds() int {
+	if len(a.ackDone) == 0 {
+		return a.Status.Needs.Waiting
+	}
 	hidden := 0
 	for _, n := range a.Status.Needs.Items {
-		if a.needHidden(n) {
+		if a.ackDone[needRef(n)] {
 			hidden++
 		}
 	}
@@ -732,7 +737,7 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 	case need.Kind == "report" && !(a.folded() && needKey(need) == a.railOpen) && keyTicketRead.pressed(c) && !a.settling():
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
-	case !a.settling() && (open == "" || !a.anyPick()) && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
+	case !a.settling() && (open == "" || !a.anyPick()) && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && !a.onStart(c) && keyTicketOpen.pressed(c):
 		if open == needKey(need) {
 			a.toggleNeed(open, needKey(items[0]), true)
 		} else if a.railListed() {
@@ -1232,7 +1237,7 @@ func (a *App) needAnswer(c *ui.Context, k kit.Colors, p palette, need Need) func
 	case "worker":
 		return func() { a.workerKeyButtons(c, p, need) }
 	case "nosup":
-		return func() { a.startAnswer(c, k, need) }
+		return func() { a.startAnswer(c, k, p, need) }
 	case "report":
 		return func() {
 			ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {

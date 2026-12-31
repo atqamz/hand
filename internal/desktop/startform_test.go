@@ -129,23 +129,25 @@ func TestStartASupervisorIsTheFirstRowOfTheList(t *testing.T) {
 	}
 }
 
-func TestAStartIsNotOfferedOverAStatusThatWasNotRead(t *testing.T) {
+func TestAFailedReadKeepsTheStartFormAndStartsNothing(t *testing.T) {
 	reload := func(h *heldWindow) { h.app.Reload() }
 	poll := func(h *heldWindow) { h.poll() }
+	at := func(_ *heldWindow, look func()) { look() }
 	for name, tc := range map[string]struct {
 		waits bool
 		read  func(h *heldWindow)
 		over  func(h *heldWindow, look func())
 	}{
-		"a failed read":             {false, reload, func(_ *heldWindow, look func()) { look() }},
-		"a failed read, work waits": {true, reload, func(_ *heldWindow, look func()) { look() }},
-		"a failed poll":             {false, poll, func(_ *heldWindow, look func()) { look() }},
-		"a failed poll, work waits": {true, poll, func(_ *heldWindow, look func()) { look() }},
+		"a failed read":             {false, reload, at},
+		"a failed read, work waits": {true, reload, at},
+		"a failed poll":             {false, poll, at},
+		"a failed poll, work waits": {true, poll, at},
 		"a read that brings nothing new": {false, reload, func(h *heldWindow, look func()) {
 			h.f.fail, h.f.statusSame = nil, true
 			h.poll()
 			h.tt.Frame()
 			look()
+			h.f.statusSame = false
 		}},
 		"the read after it": {false, reload, func(h *heldWindow, look func()) {
 			h.f.fail = nil
@@ -164,47 +166,98 @@ func TestAStartIsNotOfferedOverAStatusThatWasNotRead(t *testing.T) {
 						st.Needs.Worst = "nosup"
 					}
 				})
-				rest := len(h.app.Status.Needs.Items)
-				if tc.waits {
-					rest--
-				}
-				if !h.sees(startPress) {
-					t.Fatalf("no start before the read: %q", brief(h.tt))
-				}
-				if width < kit.BoardWidth {
-					h.click("Needs")
-				}
-				offered := func(when string, want bool, waiting int) {
+				rows := func(when string) {
 					t.Helper()
-					if _, ok := h.startRowAt(); ok != want {
-						t.Errorf("%s: a start row: %v, want %v in %q", when, ok, want, brief(h.tt))
+					if width < kit.BoardWidth {
+						h.click("Needs")
+						defer h.click("Chat")
 					}
-					if n, worst := desktop.ListWaits(h.app); n != waiting || tc.waits && (worst == "nosup") != want {
-						t.Errorf("%s: the list counts %d, worst %q, want %d", when, n, worst, waiting)
+					if _, ok := h.startRowAt(); !ok {
+						t.Errorf("%s: no start row in %q", when, brief(h.tt))
 					}
-				}
-				offered("before", true, rest+1)
-				h.f.fail = errStopped
-				tc.read(h)
-				h.tt.Frame()
-				tc.over(h, func() {
-					offered("over the unread status", false, rest)
 					for _, n := range h.app.Status.Needs.Items {
 						if n.Kind != "nosup" {
 							h.row(n)
 						}
 					}
-					if width < kit.BoardWidth {
-						h.click("Chat")
+				}
+				waiting, worst := desktop.ListWaits(h.app)
+				h.chooseHigh()
+				h.tabTo(startPress)
+				h.f.fail = errStopped
+				tc.read(h)
+				h.tt.Frame()
+				tc.over(h, func() {
+					h.open("nosup:")
+					says := 1
+					if h.app.Err != "" {
+						says++
 					}
+					if n := countNode(t, h.tt, "The board could not be read"); n != says {
+						t.Errorf("the reason is there %d times, want %d: once in the form", n, says)
+					}
+					for _, key := range []ui.Key{ui.KeyEnter, ui.KeySpace} {
+						h.wait()
+						h.press(key)
+						h.open("nosup:")
+					}
+					h.click(startPress)
 					h.wait()
-					if h.sees(startPress) {
-						t.Errorf("the form still offers %q", startPress)
+					h.starts("over an old status", 0)
+					if n, w := desktop.ListWaits(h.app); n != waiting || w != worst {
+						t.Errorf("the list counts %d, worst %q, want %d, %q", n, w, waiting, worst)
 					}
+					rows("over an old status")
 				})
+				h.f.fail = nil
+				h.clock.Advance(4 * desktop.FocusedRefresh)
+				h.poll()
+				h.wait()
+				rows("after a good read")
+				h.wait()
+				h.click(startPress)
+				h.wait()
+				h.starts("after a good read", 1)
+				if _, _, effort := lastStart(h.f); effort != "high" {
+					t.Errorf("the start took effort %q, want the choice kept", effort)
+				}
 			})
 		})
 	}
+}
+
+func TestAFailedReadMakesNoStartRow(t *testing.T) {
+	inBothThemes(t, "1100", func(t *testing.T, dark bool) {
+		f := menuFixture(t, func(f *fixture) { setStatus(f, noSupervisor) })
+		f.fail = errStopped
+		first := opened(t, f, 1100, 760, dark)
+		runs := opened(t, menuFixture(t, nil), 1100, 760, dark)
+		runs.f.statusErr = errStopped
+		for name, h := range map[string]*heldWindow{"the first read": first, "a supervisor ran": runs} {
+			h.poll()
+			h.wait()
+			if _, ok := h.startRowAt(); ok || h.sees(startPress) {
+				t.Errorf("%s: a start is there: %q", name, brief(h.tt))
+			}
+			if n, _ := desktop.ListWaits(h.app); n != h.app.Status.Needs.Waiting {
+				t.Errorf("%s: the list counts %d, want %d", name, n, h.app.Status.Needs.Waiting)
+			}
+		}
+	})
+}
+
+func TestAFailedPollOffersRetryAboveALoneStartRow(t *testing.T) {
+	inBothThemes(t, "860", func(t *testing.T, dark bool) {
+		h := unsupervised(t, 860, 760, dark, func(st *desktop.Status) {
+			noSupervisor(st)
+			st.Needs = desktop.Needs{}
+		})
+		h.click("Needs")
+		h.f.statusErr = errStopped
+		h.poll()
+		h.wait()
+		mustText(t, h.tt, startRow, "The board could not be read", "Retry")
+	})
 }
 
 func TestNoButtonStartsASupervisorAfterAFailedPoll(t *testing.T) {
@@ -264,7 +317,7 @@ func TestAFailedPollKeepsTheStartFormAsItWas(t *testing.T) {
 					h.f.statusErr = errStopped
 					h.poll()
 					h.wait()
-					h.open("")
+					h.open(open)
 					h.f.statusErr = nil
 					h.clock.Advance(4 * desktop.FocusedRefresh)
 					h.wait()
@@ -276,7 +329,7 @@ func TestAFailedPollKeepsTheStartFormAsItWas(t *testing.T) {
 				h.wait()
 				h.open("")
 				failed("")
-				h.press(ui.KeyJ)
+				h.press(ui.KeyEnter)
 				h.wait()
 				h.open("nosup:")
 				h.click(startPress)
@@ -482,30 +535,100 @@ func TestTheKeysOfTheStartFormDoNotReachTheList(t *testing.T) {
 	})
 }
 
-func TestAFormThatLeavesUnderTypingKeepsTheKeysFromTheList(t *testing.T) {
+func (h *heldWindow) typeName(name string) {
+	h.t.Helper()
+	for _, r := range name {
+		key := ui.KeyMinus
+		if r == '/' {
+			key = ui.KeySlash
+		} else if r != '-' {
+			key = ui.KeyA + ui.Key(r-'a')
+		}
+		h.tt.TypeKey(0, key, string(r))
+		h.clock.Advance(100 * time.Millisecond)
+		h.tt.Frame()
+	}
+}
+
+func TestAModelNameTypedAcrossAFailedPollIsWhole(t *testing.T) {
+	const pause = 1200 * time.Millisecond
+	for name, tc := range map[string]struct {
+		gap  time.Duration
+		back bool
+	}{
+		"no gap":                   {0, false},
+		"a gap":                    {pause, false},
+		"no gap, after a good one": {0, true},
+		"a gap, after a good one":  {pause, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+				reports := []desktop.Need{reportNeed("r1"), reportNeed("r2")}
+				h := opened(t, menuFixture(t, func(f *fixture) {
+					setStatus(f, func(st *desktop.Status) {
+						noSupervisor(st)
+						st.Needs.Items, st.Needs.Waiting = reports, len(reports)
+					})
+					opencodeOnly(nil, true)(f)
+				}), width, height, dark)
+				good := func() {
+					h.f.statusErr = nil
+					for range 60 {
+						h.poll()
+						h.tt.Frame()
+						if h.app.Stale == "" {
+							return
+						}
+					}
+					t.Fatal("no good read came")
+				}
+				h.click("opencode other model")
+				h.typeName("openai/")
+				h.f.statusErr = errStopped
+				h.poll()
+				h.tt.Frame()
+				if tc.back {
+					good()
+				}
+				for _, rest := range []string{"m", "ini-", "k", "a", "ppa"} {
+					h.clock.Advance(tc.gap)
+					h.tt.Frame()
+					h.typeName(rest)
+				}
+				h.open("nosup:")
+				if h.app.Draft != "" || h.f.count("ack:r1")+h.f.count("ack:r2") != 0 {
+					t.Errorf("the draft is %q, read marks %v", h.app.Draft, h.f.calls)
+				}
+				h.tt.Key(ui.Cmd, ui.KeyA)
+				h.tt.Key(ui.Cmd, ui.KeyC)
+				if got := h.tt.Clipboard(); got != "openai/mini-kappa" {
+					t.Errorf("the field holds %q, want the whole name", got)
+				}
+				good()
+				h.wait()
+				h.click(startPress)
+				h.wait()
+				if _, model, _ := lastStart(h.f); model != "openai/mini-kappa" {
+					t.Errorf("the start took model %q, want the whole name", model)
+				}
+			})
+		})
+	}
+}
+
+func TestAFailedPollKeepsTheOpenHarnessList(t *testing.T) {
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
-		h := opened(t, menuFixture(t, func(f *fixture) {
-			setStatus(f, noSupervisor)
-			opencodeOnly(nil, true)(f)
-		}), width, height, dark)
-		h.click("opencode other model")
-		h.tt.Type("openai/x")
+		h := unsupervised(t, width, height, dark, noSupervisor)
+		h.click("claude")
 		h.f.statusErr = errStopped
 		h.poll()
 		h.tt.Frame()
-		for _, key := range []ui.Key{ui.KeyA, ui.KeyJ, ui.KeyK, ui.KeyJ} {
-			h.clock.Advance(700 * time.Millisecond)
-			h.press(key)
-			h.open("")
-		}
-		h.f.statusErr = nil
-		h.clock.Advance(4 * desktop.FocusedRefresh)
+		h.press(ui.KeyDown)
+		h.press(ui.KeyEnter)
 		h.wait()
 		h.open("nosup:")
-		h.click(startPress)
-		h.wait()
-		if _, model, _ := lastStart(h.f); model != "openai/x" {
-			t.Errorf("the start took model %q, want what was typed", model)
+		if !h.sees("codex") || h.sees("claude") {
+			t.Errorf("Enter did not choose the harness: %q", brief(h.tt))
 		}
 	})
 }

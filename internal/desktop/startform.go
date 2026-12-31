@@ -23,8 +23,6 @@ func (a *App) unsupervised() bool { return a.statusRead && stopped(a.Status.Supe
 
 func (a *App) statusOld() bool { return a.errStatus || a.statusBehind }
 
-func (a *App) supervisorDown() bool { return a.unsupervised() && !a.statusOld() }
-
 func (a *App) resumeWaits(items []Need) bool {
 	sup := a.Status.Supervisor
 	return slices.ContainsFunc(items, func(n Need) bool { return n.Kind == "resume" }) ||
@@ -33,7 +31,7 @@ func (a *App) resumeWaits(items []Need) bool {
 }
 
 func (a *App) withStart(items []Need) []Need {
-	if !a.supervisorDown() || a.resumeWaits(items) {
+	if !a.unsupervised() || a.resumeWaits(items) {
 		return items
 	}
 	start := Need{Kind: "nosup", Tone: "wait", Word: "NO SUPERVISOR"}
@@ -52,7 +50,7 @@ func (a *App) withStart(items []Need) []Need {
 }
 
 func (a *App) startShown() bool {
-	return a.supervisorDown() && a.needAt(a.visibleNeeds(), startNeed) >= 0
+	return a.unsupervised() && a.needAt(a.visibleNeeds(), startNeed) >= 0
 }
 
 func (a *App) startAdded() bool {
@@ -61,14 +59,8 @@ func (a *App) startAdded() bool {
 
 func (a *App) listWaits() (n int, worst string) {
 	n, worst = a.waitingNeeds(), a.Status.Needs.Worst
-	switch {
-	case a.startAdded():
+	if a.startAdded() {
 		return n + 1, cmp.Or(worst, "nosup")
-	case worst == "nosup" && a.statusOld():
-		worst = ""
-		if items := a.visibleNeeds(); len(items) > 0 {
-			worst = items[0].Kind
-		}
 	}
 	return n, worst
 }
@@ -162,7 +154,6 @@ func (a *App) startForm(c *ui.Context, k kit.Colors, p palette) {
 		}
 		model, other, effort, account := pk.model, pk.other, pk.effort, pk.account
 		a.startGrid(c, k, fields)
-		a.hold.noted = a.hold.noted || a.typingIn == typingForm
 		if harness != h.Name || model != pk.model || other != pk.other || effort != pk.effort || account != pk.account {
 			a.hold.acted = 3
 		}
@@ -203,21 +194,32 @@ func (a *App) startGrid(c *ui.Context, k kit.Colors, fields []formField) {
 	})
 }
 
-func (a *App) startAnswer(c *ui.Context, k kit.Colors, need Need) {
+func (a *App) startAnswer(c *ui.Context, k kit.Colors, p palette, need Need) {
 	h, ok := a.startChoice()
 	sup := a.Status.Supervisor
-	off := a.locked() || !stopped(sup) || a.modelErr != "" || !ok || needsModel(h) && !hasModel(a.pickFor(h))
+	off := a.locked() || a.statusOld() || !stopped(sup) || a.modelErr != "" || !ok || needsModel(h) && !hasModel(a.pickFor(h))
 	label := "Start supervisor"
 	if a.BusyAction == "start" || sup != nil && sup.Live && sup.Status != "running" {
 		label = "Starting…"
 	}
-	b := kit.PrimaryElement(c, k, "nosup-start", label, 0, off).AlignSelf(ui.Start)
+	var b ui.Element
+	ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
+		b = kit.PrimaryElement(c, k, "nosup-start", label, 0, off).Shrink(0)
+		if a.statusOld() {
+			ui.Text(c, "The board could not be read").FontSize(kit.Meta.Size).TextColor(p.wait).Shrink(1).MinWidth(0)
+		}
+	})
 	if a.pressed(c, b, a.keysOf(need), "start", &a.answerScroll.Handle) && !off {
 		pk := a.pickFor(h)
 		model, effort := a.chosenBare(h, pk, true)
 		a.startHarness = h.Name
 		a.startSupervisor(h.Name, model, effort, a.pickAccount(h, pk))
 	}
+}
+
+func (a *App) onStart(c *ui.Context) bool {
+	h := a.view.at["start"]
+	return h != nil && c.Focused(*h)
 }
 
 func (a *App) waitsHint() string {
