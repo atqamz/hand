@@ -154,6 +154,7 @@ func (a *App) startForm(c *ui.Context, k kit.Colors, p palette) {
 		}
 		model, other, effort, account := pk.model, pk.other, pk.effort, pk.account
 		a.startGrid(c, k, fields)
+		a.hold.noted = a.hold.noted || a.typingIn == typingForm
 		if harness != h.Name || model != pk.model || other != pk.other || effort != pk.effort || account != pk.account {
 			a.hold.acted = 3
 		}

@@ -616,6 +616,46 @@ func TestAModelNameTypedAcrossAFailedPollIsWhole(t *testing.T) {
 	}
 }
 
+func TestAModelNameTypedWhileASupervisorStartsElsewhereReachesNoReport(t *testing.T) {
+	for name, items := range map[string][]desktop.Need{
+		"one report":  {reportNeed("r1")},
+		"two reports": {reportNeed("r1"), reportNeed("r2")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+				h := opened(t, menuFixture(t, func(f *fixture) {
+					setStatus(f, func(st *desktop.Status) {
+						noSupervisor(st)
+						st.Needs.Items, st.Needs.Waiting = items, len(items)
+					})
+					opencodeOnly(nil, true)(f)
+				}), width, height, dark)
+				h.click("opencode other model")
+				h.typeName("deep")
+				st := h.f.status[fleetID]
+				st.Supervisor = &desktop.Supervisor{Ref: "s2", Harness: "opencode", Status: "running", Live: true}
+				st.ComposerHint = ""
+				h.f.status[fleetID] = st
+				h.poll()
+				h.tt.Frame()
+				if h.sees(startPress) {
+					t.Fatalf("the form is still there: %q", brief(h.tt))
+				}
+				was := desktop.RailOpen(h.app)
+				for _, letter := range "seek-chat" {
+					h.clock.Advance(250 * time.Millisecond)
+					h.tt.Frame()
+					h.typeName(string(letter))
+				}
+				h.open(was)
+				if n := h.f.count("ack:r1") + h.f.count("ack:r2"); n != 0 || h.app.Screen != desktop.BoardScreen || h.app.Draft != "" {
+					t.Errorf("%d reports marked read, page %v, draft %q", n, h.app.Screen, h.app.Draft)
+				}
+			})
+		})
+	}
+}
+
 const unlistedModel = "claude-custom-1"
 
 func lastRan(t *testing.T, harness, effort string, list bool) *fixture {
