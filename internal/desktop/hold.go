@@ -93,10 +93,13 @@ func (a *App) useAnswer(ref string) {
 }
 
 func (a *App) onAnswer(key string, fn func()) {
-	shown := a.answerFor
+	shown, acted := a.answerFor, a.hold.acted
 	a.switchAnswer(key)
 	fn()
 	a.switchAnswer(shown)
+	if shown != key {
+		a.hold.acted = acted
+	}
 }
 
 func (a *App) answerFleet() string {

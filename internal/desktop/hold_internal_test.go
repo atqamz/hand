@@ -28,3 +28,11 @@ func TestAChosenTicketIsNotHeldByTheTypingIntoTheOneThatLeft(t *testing.T) {
 		t.Error("the chosen ticket is still held")
 	}
 }
+
+func TestAPictureForAnotherDecisionEndsNoPauseOfTheOpenOne(t *testing.T) {
+	a := &App{answerFor: "f\x00d2"}
+	a.onAnswer("f\x00d1", func() { a.addAnswerPic(chip{title: "login-error.png"}, &refusal{msg: "too large"}) })
+	if a.hold.acted != 0 {
+		t.Error("a picture for d1 counts as an act in d2")
+	}
+}

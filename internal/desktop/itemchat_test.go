@@ -261,17 +261,21 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 		long  bool
 		first func(app *desktop.App)
 	}{
-		"nothing new":                                {up: 60, move: func(h *heldWindow) { h.app.Reload() }, own: true, still: true},
-		"a reply":                                    {up: 60, move: func(h *heldWindow) { h.reply() }},
-		"a reply over a queued":                      {up: 60, under: []desktop.Entry{queued}, move: func(h *heldWindow) { h.reply(queued) }},
-		"a failed Send":                              {move: func(h *heldWindow) { h.app.SendErr = "the message was not sent" }},
-		"a failed read":                              {up: 60, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
-		"a failed read over a long question":         {long: true, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
-		"an error card over a long question":         {long: true, move: func(h *heldWindow) { h.app.ActionErr = "the answer was not sent" }},
-		"a line that goes":                           {up: 60, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
-		"a line that goes under a long question":     {long: true, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
-		"a line that comes to a long question":       {long: true, move: func(h *heldWindow) { pr(h.app) }},
-		"the operator's note under a long question":  {long: true, first: other, move: func(h *heldWindow) { h.app.AnswerNote = "until May" }, own: true},
+		"nothing new":                               {up: 60, move: func(h *heldWindow) { h.app.Reload() }, own: true, still: true},
+		"a reply":                                   {up: 60, move: func(h *heldWindow) { h.reply() }},
+		"a reply over a queued":                     {up: 60, under: []desktop.Entry{queued}, move: func(h *heldWindow) { h.reply(queued) }},
+		"a failed Send":                             {move: func(h *heldWindow) { h.app.SendErr = "the message was not sent" }},
+		"a failed read":                             {up: 60, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
+		"a failed read over a long question":        {long: true, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
+		"an error card over a long question":        {long: true, move: func(h *heldWindow) { h.app.ActionErr = "the answer was not sent" }},
+		"a line that goes":                          {up: 60, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
+		"a line that goes under a long question":    {long: true, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
+		"a line that comes to a long question":      {long: true, move: func(h *heldWindow) { pr(h.app) }},
+		"the operator's note under a long question": {long: true, first: other, move: func(h *heldWindow) { h.app.AnswerNote = "until May" }, own: true},
+		"the operator's picture under a long question": {long: true, move: func(h *heldWindow) {
+			h.f.features = []string{"answer_attachments"}
+			h.app.AttachAnswer(fileOf(h.t, h.t.TempDir(), "login-error.png", 1024))
+		}, own: true, still: true},
 		"the operator's shorter draft":               {long: true, first: func(app *desktop.App) { app.Draft = strings.Repeat("a line of the message\n", 3) }, move: func(h *heldWindow) { h.app.Draft = "" }, own: true},
 		"the operator's draft under a long question": {long: true, move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
 		"the operator's draft":                       {move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
