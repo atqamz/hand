@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,6 +66,15 @@ type APIRunner struct {
 	LastSeen    string `json:"last_seen,omitempty"`
 	Through     int64  `json:"through"`
 	OpenOrders  int    `json:"open_orders"`
+	NeedsUpdate bool   `json:"needs_update,omitempty"`
+}
+
+type APIMachine struct {
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Working     int    `json:"working"`
+	OpenOrders  int    `json:"open_orders"`
+	LastSeen    string `json:"last_seen,omitempty"`
 	NeedsUpdate bool   `json:"needs_update,omitempty"`
 }
 
@@ -410,6 +420,47 @@ func RunnersData(ctx context.Context, st *state.Store, build, host string) (APIR
 			OpenOrders:  len(orders),
 			NeedsUpdate: rn.Version != "" && rn.Version != build,
 		})
+	}
+	return out, nil
+}
+
+func hostName() string {
+	name, _ := os.Hostname()
+	return name
+}
+
+func (b *Board) machineNames(ctx context.Context) (map[int64]string, error) {
+	runners, err := b.st.Runners(ctx)
+	if err != nil || len(runners) == 0 {
+		return nil, err
+	}
+	names := map[int64]string{0: hostName()}
+	for _, rn := range runners {
+		names[rn.ID] = rn.Name
+	}
+	return names, nil
+}
+
+func (b *Board) apiMachines(ctx context.Context) ([]APIMachine, error) {
+	runners, err := RunnersData(ctx, b.st, b.build(), "")
+	if err != nil || len(runners.Runners) == 0 {
+		return nil, err
+	}
+	live, err := b.st.LiveAttempts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	working := map[int64]int{}
+	for _, a := range live {
+		working[a.RunnerID]++
+	}
+	out := []APIMachine{{Name: hostName(), State: state.RunnerConnected, Working: working[0]}}
+	for _, rn := range runners.Runners {
+		m := APIMachine{Name: rn.Name, State: rn.State, Working: working[rn.ID], OpenOrders: rn.OpenOrders, NeedsUpdate: rn.NeedsUpdate}
+		if rn.State == state.RunnerUnreachable {
+			m.LastSeen = rn.LastSeen
+		}
+		out = append(out, m)
 	}
 	return out, nil
 }
