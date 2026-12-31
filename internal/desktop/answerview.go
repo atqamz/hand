@@ -10,14 +10,14 @@ import (
 )
 
 const (
-	shortItem    = 352
+	shortItem    = 400
 	minAnswer    = 88
 	minItemRow   = 44
 	minNote      = 200
-	minAnswerRow = kit.Control + 2*kit.Space10 + 1
-	minItem      = kit.Space6 + kit.Space10 + 2 + minItemRow + minAnswerRow
-	minItemPane  = minItem + 2*kit.Space12 + 1
-	aroundItem   = 300
+	minAnswerRow = kit.AnswerHigh + kit.Space10 + kit.ItemInset + 1
+	minItemView  = minAnswerRow + 2*kit.Space16
+	composerRim  = 66
+	noticeLeast  = 140
 	underLabel   = kit.Space6
 
 	bodyShrinkFirst = 1e6
@@ -29,7 +29,7 @@ type answerView struct {
 	show   string
 	shown  time.Time
 	walked map[string]bool
-	y      float32
+	y      [2]float32
 
 	force   ui.Handle
 	forcing bool
@@ -51,8 +51,8 @@ func (a *App) inView(c *ui.Context, h, port *ui.Handle) bool {
 	box, view := h.Bounds(c), port.Bounds(c)
 	top, end := view.Y, view.Y+view.H
 	if port != &a.viewerPage {
-		card := a.itemCard.Bounds(c)
-		top, end = max(top, card.Y), min(end, card.Y+card.H)
+		chat := a.scroll.Bounds(c)
+		top, end = max(top, chat.Y), min(end, chat.Y+chat.H)
 	}
 	_, window := c.Size()
 	end = min(end, window+underLabel)

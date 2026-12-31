@@ -84,7 +84,7 @@ func TestTheOpenNeedHasTheTonedHeaderOfItsBand(t *testing.T) {
 		}{
 			{"Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump", k.FailBG},
 			{"Keep the old cookie name?", k.DecisionBG},
-			{"Cookie fixed", k.NeutralBG},
+			{"Cookie fixed", k.Here},
 		} {
 			tt := darkTester(newApp(t, goldenFixture(t)), dark)
 			if c.title != "Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump" {
@@ -159,7 +159,7 @@ func TestTheTopNeedStartsOpenAndClosesAgain(t *testing.T) {
 	tt := newTester(newApp(t, goldenFixture(t)))
 	title := "Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump"
 	mustText(t, tt, "View a2")
-	click(t, tt, title)
+	click(t, tt, "Failure a2: "+title)
 	mustNotText(t, tt, "View a2")
 	mustNotText(t, tt, "Send answer")
 	click(t, tt, title)
@@ -521,7 +521,7 @@ func TestAFreshTopNeedOpensAfterTheOldOneCloses(t *testing.T) {
 	app := newApp(t, f)
 	tt := newTester(app)
 	title := "Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump"
-	click(t, tt, title)
+	click(t, tt, "Failure a2: "+title)
 	mustNotText(t, tt, "View a2")
 	st := f.status[fleetID]
 	st.Needs.Items = append([]desktop.Need{{
@@ -669,7 +669,7 @@ func TestABlockedNeedOpensToTheSupervisorsKeys(t *testing.T) {
 	if n := countText(t, tt, "Esc"); n != 1 {
 		t.Fatalf("Esc shown %d times, want once in the card", n)
 	}
-	click(t, tt, "Bash: rm -f x · Proceed?")
+	click(t, tt, "Blocked s1: Bash: rm -f x · Proceed?")
 	if n := countText(t, tt, "Esc"); n != 0 {
 		t.Fatalf("Esc shown %d times after the card closed, want none", n)
 	}
@@ -816,8 +816,8 @@ func TestAnEarlierAttemptReadCannotReplaceTheNewerOne(t *testing.T) {
 	tt := newTester(app)
 	tt.Frame()
 	first := <-f.attemptIn
-	click(t, tt, title)
-	click(t, tt, title)
+	click(t, tt, "Failure a2: "+title)
+	click(t, tt, "Failure a2: "+title)
 	answerReads(t, first, f.attemptIn, posted, tt, func() bool { return tt.HasText(reason) })
 	mustNotText(t, tt, "the earlier read failed")
 	mustText(t, tt, reason)
@@ -833,8 +833,8 @@ func TestAnEarlierDecisionReadCannotReplaceTheNewerOne(t *testing.T) {
 	const title = "Keep the old cookie name?"
 	click(t, tt, title)
 	first := <-f.decisionIn
-	click(t, tt, title)
-	click(t, tt, title)
+	click(t, tt, "Decision d1: "+title)
+	click(t, tt, "Decision d1: "+title)
 	answerReads(t, first, f.decisionIn, posted, tt, func() bool { return tt.HasText("Send answer") })
 	mustNotText(t, tt, "the earlier read failed")
 	mustText(t, tt, "Yes, keep it", "Send answer")
@@ -847,8 +847,8 @@ func TestAFailedDecisionRereadShowsTheErrorNotTheCachedForm(t *testing.T) {
 	click(t, tt, title)
 	mustText(t, tt, "Yes, keep it", "Send answer")
 	f.fail = &desktop.APIError{Status: 503, Code: "unavailable", Message: "the board is restarting"}
-	click(t, tt, title)
-	click(t, tt, title)
+	click(t, tt, "Decision d1: "+title)
+	click(t, tt, "Decision d1: "+title)
 	mustText(t, tt, "the board is restarting", "Retry")
 	mustNotText(t, tt, "Yes, keep it")
 	mustNotText(t, tt, "Send answer")

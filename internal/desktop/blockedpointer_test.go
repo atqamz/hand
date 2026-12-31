@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/atqamz/hand/internal/desktop"
 	"github.com/atqamz/hand/internal/desktop/kit"
 )
@@ -22,26 +24,27 @@ func blockedWithAnotherOpen(t *testing.T) *fixture {
 	return f
 }
 
+func openWorkerRow(t *testing.T, tt *ui.Tester, width int) {
+	t.Helper()
+	if width < kit.BoardWidth {
+		click(t, tt, "Needs")
+	}
+	click(t, tt, "Worker a2: Worker a2 needs a key")
+	tt.Frame()
+}
+
 func TestTheChatTabPointsAtTheBlockedAskAndOpensIt(t *testing.T) {
 	const ask = "Do you want to proceed?"
 	for _, width := range []int{860, 1100} {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprint(width, " dark=", dark), func(t *testing.T) {
 				tt := sized(t, newApp(t, blockedWithAnotherOpen(t)), width, 760, dark)
-				if width > 900 {
-					click(t, tt, "Worker a2 needs a key")
-					if n := countExact(tt, ask); n != 0 {
-						t.Fatalf("the blocked card still shows the ask %d times behind another open item", n)
-					}
+				openWorkerRow(t, tt, width)
+				if n := countExact(tt, ask); n != 0 {
+					t.Fatalf("the blocked card still shows the ask %d times behind another open item", n)
 				}
-				chatTab(t, tt, width)
 				if n := countExact(tt, "The question is in Needs"); n != 2 {
 					t.Fatalf("the pointer is shown %d times, want its label and its text once", n)
-				}
-				if width < 900 {
-					if n := countExact(tt, ask); n != 0 {
-						t.Fatalf("the Chat tab holds the ask %d times, want a pointer only", n)
-					}
 				}
 				click(t, tt, "The question is in Needs")
 				tt.Frame()
@@ -56,6 +59,7 @@ func TestTheChatTabPointsAtTheBlockedAskAndOpensIt(t *testing.T) {
 
 func TestThePointerSaysScreenWhenThereIsNoAsk(t *testing.T) {
 	tt := sized(t, newApp(t, blockedScreen(t, false)), 1100, 760, false)
+	closeNeed(t, tt)
 	mustText(t, tt, "The screen is in Needs")
 	mustNotText(t, tt, "The question is in Needs")
 }
@@ -109,6 +113,7 @@ func TestABlockedHeldSupervisorKeepsThePointer(t *testing.T) {
 	st.Supervisor = &sup
 	f.status[fleetID] = st
 	tt := sized(t, newApp(t, f), 1100, 760, false)
+	closeNeed(t, tt)
 	mustText(t, tt, "The question is in Needs")
 }
 
@@ -137,9 +142,10 @@ func TestThePointerBringsTheBlockedItemIntoViewOnAWideWindow(t *testing.T) {
 		t.Run(fmt.Sprint("dark=", dark), func(t *testing.T) {
 			app := newApp(t, blockedWithAnotherOpen(t))
 			tt := sized(t, app, 1100, 360, dark)
-			tt.Scroll(600, 200, 0, 4000)
-			if y, max := desktop.BoardScroll(app); y == 0 || max == 0 {
-				t.Fatalf("the work pane does not scroll: y=%v max=%v", y, max)
+			openWorkerRow(t, tt, 1100)
+			scrollUpTheChat(t, tt)
+			if y, max := desktop.ChatScroll(app); y != 0 || max == 0 {
+				t.Fatalf("the conversation does not scroll to its start: y=%v max=%v", y, max)
 			}
 			click(t, tt, "The question is in Needs")
 			tt.Frame()
@@ -160,18 +166,19 @@ func TestThePointerScrollsTheBlockedItemIntoViewOnlyOnce(t *testing.T) {
 		t.Run(fmt.Sprint("dark=", dark), func(t *testing.T) {
 			app := newApp(t, blockedWithAnotherOpen(t))
 			tt := sized(t, app, 1100, 360, dark)
+			openWorkerRow(t, tt, 1100)
 			click(t, tt, "The question is in Needs")
 			tt.Frame()
 			tt.Frame()
-			if y, max := desktop.BoardScroll(app); y == 0 {
-				t.Fatalf("the pointer left the work pane at y=%v of %v", y, max)
+			if y, max := desktop.ChatScroll(app); y == 0 {
+				t.Fatalf("the pointer left the conversation at y=%v of %v", y, max)
 			}
-			tt.Scroll(600, 200, 0, -4000)
+			scrollUpTheChat(t, tt)
 			for range 5 {
 				tt.Frame()
 			}
-			if y, max := desktop.BoardScroll(app); y > 0 {
-				t.Errorf("the work pane was pulled back to y=%v of %v after the reader scrolled away", y, max)
+			if y, max := desktop.ChatScroll(app); y > 0 {
+				t.Errorf("the conversation was pulled back to y=%v of %v after the reader scrolled away", y, max)
 			}
 		})
 	}
@@ -181,10 +188,21 @@ func TestThePointerLinkIsDrawnInTheAccentColour(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint("dark=", dark), func(t *testing.T) {
 			tt := sized(t, newApp(t, blockedWithAnotherOpen(t)), windowWidth, windowHeight, dark)
+			openWorkerRow(t, tt, windowWidth)
 			link := bandRect(t, tt, "The question is in Needs")
 			if n := countNear(tt.Image(), link, kit.ColorsFor(dark).Accent, 12); n < 40 {
 				t.Errorf("%d accent pixels in the pointer link, want its text drawn in the accent", n)
 			}
 		})
 	}
+}
+
+func scrollUpTheChat(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	r, ok := tt.Find("The conversation")
+	if !ok || r.H == 0 {
+		t.Fatalf("no conversation in %q", brief(tt))
+	}
+	tt.Scroll(r.X+4, r.Y+r.H/2, 0, -4000)
+	tt.Frame()
 }

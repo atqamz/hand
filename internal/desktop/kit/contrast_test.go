@@ -112,6 +112,10 @@ func TestColorsKeepWCAGContrast(t *testing.T) {
 		{youFG, you}, {tone{"YouTime", func(c Colors) ui.Color { return c.YouTime }}, you},
 		{text[3], say}, {text[3], you}, {sayFG, chat},
 		{captionFG, caption}, {text[0], caption},
+		{text[0], you}, {text[1], you}, {text[0], say}, {text[1], say}, {text[2], say}, {text[4], say}, {text[5], say}, {text[6], say},
+		{text[0], tone{"Answer", func(c Colors) ui.Color { return c.Answer }}},
+		{text[0], tone{"Button", func(c Colors) ui.Color { return c.Button }}},
+		{tone{"SignDecision", func(c Colors) ui.Color { return c.SignDecision }}, tone{"DecisionBG", func(c Colors) ui.Color { return c.DecisionBG }}},
 	} {
 		pairs = append(pairs, pair{p.fg.name + "/" + p.bg.name, p.fg.get, p.bg.get, 4.5})
 	}

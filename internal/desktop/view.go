@@ -124,6 +124,8 @@ func (a *App) View(c *ui.Context) {
 		a.notice, a.noticeTitle, a.noticeKey, a.noticeError = "", "", "", false
 	}
 	a.announceNotes(c)
+	a.noteMove(c)
+	a.hold.built, a.hold.shaken = a.now(), max(a.hold.shaken-1, 0)
 	a.railKeys(c)
 	ui.Row(c).Fill().HandleInput(a.pointerDown).Children(func() {
 		if !a.narrow {
@@ -198,13 +200,13 @@ func (a *App) setWidth(width float32) {
 	tab := ""
 	switch a.typingIn {
 	case typingNote:
-		a.focusNote, tab = true, tabNeeds
+		a.focusNote, tab = true, tabChat
 	case typingChat:
 		a.focusComposer, tab = true, tabChat
 	case typingSearch:
 		a.hold.typing, a.hold.keyed = true, a.now()
 	case typingSecret:
-		a.sec.focus, tab = a.typingSecretAt, tabNeeds
+		a.sec.focus, tab = a.typingSecretAt, tabChat
 	}
 	if crossed && narrow && a.Screen == BoardScreen {
 		a.pickTab(tab)
@@ -551,7 +553,7 @@ func (a *App) chooseTab(tab string) {
 // it, else the Working row, else the tab already shown.
 func (a *App) tabHolding(ref string) string {
 	if a.needHolds(ref) {
-		return tabNeeds
+		return a.needTab(ref)
 	}
 	for _, r := range a.workers() {
 		if r.Ref == ref {
@@ -559,6 +561,15 @@ func (a *App) tabHolding(ref string) string {
 		}
 	}
 	return a.tab()
+}
+
+func (a *App) needTab(ref string) string {
+	for _, n := range a.Status.Needs.Items {
+		if needKey(n) == a.hold.key && (needRef(n) == ref || n.Task == ref) {
+			return tabChat
+		}
+	}
+	return tabNeeds
 }
 
 func (a *App) needHolds(ref string) bool {
@@ -584,7 +595,7 @@ func (a *App) resolveTab(tasksOK bool) {
 		a.pickTab(a.tabHolding(ref))
 	case a.needHolds(ref):
 		a.tabFor = ""
-		a.pickTab(tabNeeds)
+		a.pickTab(a.needTab(ref))
 	}
 }
 
@@ -759,7 +770,7 @@ func (a *App) middle(c *ui.Context, k kit.Colors, p palette, items []Need) {
 		a.objectLayout(c, k, p)
 		return
 	}
-	place(c, func() { a.actionCard(c, p) })
+	a.notices(c, k, p)
 	switch a.underScreen() {
 	case TasksScreen:
 		a.tasksPage(c, k, p)
@@ -788,6 +799,59 @@ func (a *App) readingBoard() bool {
 	return (!a.statusRead || a.narrow && a.recalled && a.tab() == tabNeeds && !a.railReady()) && cmp.Or(a.Err, a.boardErr()) == ""
 }
 
+func (a *App) nextNotice(c *ui.Context, k kit.Colors, page float32) {
+	b := kit.RoundDown(c, k, "notices:next", "Show the rest of the messages").Absolute().Bottom(kit.Space4).Right(kit.Space20)
+	if b.Clicked() {
+		a.noticeScroll.ScrollTo(0, a.noticeScroll.Y+page*3/4, ui.Smooth)
+	}
+}
+
+func (a *App) notices(c *ui.Context, k kit.Colors, p palette) {
+	if said := [2]string{a.ActionErr, cmp.Or(a.Err, a.boardErr())}; said != a.noticeFor {
+		if said[0] != a.noticeFor[0] {
+			a.noticeScroll = ui.ScrollState{}
+		}
+		a.noticeFor = said
+		c.Invalidate()
+	}
+	frame := ui.Column(c).Shrink(0)
+	var area ui.Element
+	frame.Children(func() {
+		area = ui.Scroll(c.Key("notices")).TrackScroll(&a.noticeScroll).Shrink(0)
+		if a.noticeScroll.MaxY-a.noticeScroll.Y > kit.Space4 {
+			a.nextNotice(c, k, area.Bounds().H)
+		}
+	})
+	chat := !slices.Contains([]Screen{TasksScreen, SkillsScreen, AlertsScreen, PhoneScreen, HistoryScreen}, a.underScreen()) &&
+		(!a.narrow || a.tab() == tabChat)
+	if chat {
+		_, window := c.Size()
+		room := area.Bounds().H + window - a.feedBox.Bounds(c).Y - a.composerRim() - kit.Tap
+		if a.detailOpen() && !a.folded() {
+			room -= minItemView
+		}
+		area.MaxHeight(max(room, noticeLeast))
+	}
+	area.Children(func() {
+		place(c, func() { a.actionCard(c, p) })
+		switch {
+		case !chat:
+		case a.narrow:
+			side := composerMargin(a.pageWidth(c))
+			if a.Screen == BoardScreen && a.openFeedback() {
+				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.openCard(c, p) })
+			}
+			if a.Err != "" && !a.errScreen {
+				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.errorCard(c, p) })
+			}
+		case a.Screen == BoardScreen && a.openFeedback() || a.boardErr() != "" || a.readingBoard():
+			ui.Column(c).Shrink(0).Gap(kit.Space16).Padding(kit.Space16, kit.Space16, 0).Selectable().Children(func() {
+				a.boardNotices(c, p)
+			})
+		}
+	})
+}
+
 func (a *App) boardNotices(c *ui.Context, p palette) {
 	if a.Screen == BoardScreen {
 		a.openCard(c, p)
@@ -805,33 +869,11 @@ func (a *App) detailOpen() bool {
 }
 
 func (a *App) boardMiddle(c *ui.Context, k kit.Colors, p palette) {
-	if a.Screen == BoardScreen && a.openFeedback() || a.boardErr() != "" || a.readingBoard() {
-		ui.Column(c).Shrink(0).Gap(kit.Space16).Padding(kit.Space16, kit.Space16, 0).Selectable().Children(func() {
-			a.boardNotices(c, p)
-		})
+	if a.splitFits() {
+		a.panes(c, k, p, nil)
+		return
 	}
-	switch {
-	case a.splitFits():
-		var work func()
-		if a.detailOpen() {
-			work = func() { a.workPane(c, k, p) }
-		}
-		a.panes(c, k, p, work)
-	case !a.detailOpen():
-		a.chatPane(c, k, p, nil)
-	default:
-		a.chatPane(c, k, p, func(height float32) ui.Element {
-			height = max(height*.58, blockedMax)
-			page := ui.Column(c.Key("item")).Shrink(1).MinHeight(minItemPane).MaxHeight(height).
-				Padding(kit.Space12, kit.Space16).BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Background(k.BG)
-			page.DroppedFiles()
-			if room := page.Bounds().H; room > 0 && room < shortItem && a.boardScroll.MaxY > 0 {
-				height = min(height, room)
-			}
-			page.Children(func() { a.needsDetail(c, k, p, height) })
-			return page
-		})
-	}
+	a.chatPane(c, k, p)
 }
 
 func (a *App) boardScrollArea(c *ui.Context) ui.Element {
@@ -851,22 +893,12 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) 
 		m := a.pageMargin(c)
 		if a.tab() == tabChat {
 			side := composerMargin(w)
-			if a.Screen == BoardScreen && a.openFeedback() {
-				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.openCard(c, p) })
-			}
-			if a.Err != "" && !a.errScreen {
-				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.errorCard(c, p) })
-			}
 			if a.limited() {
 				ui.Scroll(c).Shrink(0).MaxHeight(blockedMax).Padding(kit.Space16, side, 0).Children(func() {
 					ui.Column(c).Gap(kit.Space8).Children(func() { a.limitCards(c, p) })
 				})
 			}
-			a.chatPane(c, k, p, nil)
-			return
-		}
-		if a.tab() == tabNeeds && a.detailOpen() {
-			a.narrowItem(c, k, p, items, m)
+			a.chatPane(c, k, p)
 			return
 		}
 		page := a.boardScrollArea(c).Grow(1).Padding(kit.Space20, m, 32)
@@ -904,34 +936,6 @@ func (a *App) listColumn(c *ui.Context, k kit.Colors, p palette, items []Need, s
 				ui.Column(c).Padding(0, kit.Space12).Children(func() { a.shareLines(c, p) })
 			})
 		})
-	})
-}
-
-func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
-	page := ui.Column(c.Key("item")).Grow(1).MinHeight(0).Padding(kit.Space20)
-	height := page.Bounds().H
-	if height <= 0 {
-		_, height = c.Size()
-	}
-	page.Children(func() { a.needsDetail(c, k, p, height) })
-}
-
-func (a *App) narrowItem(c *ui.Context, k kit.Colors, p palette, items []Need, m float32) {
-	page := ui.Column(c.Key("item")).Grow(1).MinHeight(0).Padding(kit.Space12, m).Gap(kit.Space12)
-	height := page.Bounds().H
-	if height <= 0 {
-		_, height = c.Size()
-	}
-	page.Children(func() {
-		ui.Scroll(c.Key("item-list")).Label("Needs and workers").Shrink(0).MaxHeight(max(0, min(height/2, height-3*kit.Space12-minItem))).Children(func() {
-			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
-				a.boardNotices(c, p)
-				a.limitCards(c, p)
-				a.waitingList(c, k, p, items)
-				a.shareLines(c, p)
-			})
-		})
-		a.needsDetail(c, k, p, height/2)
 	})
 }
 

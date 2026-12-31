@@ -30,7 +30,9 @@ func TestTheOverflowCountIsNeverCutOrPushedPastTheEdge(t *testing.T) {
 				for i := range 14 {
 					items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
 				}
-				app := newApp(t, withItems(t, items...))
+				f := withItems(t, items...)
+				setStatus(f, func(st *desktop.Status) { st.Needs.More = 5 })
+				app := newApp(t, f)
 				tt := sized(t, app, desktop.MinWindowWidth, height, dark)
 				click(t, tt, "Needs")
 				tt.Frame()

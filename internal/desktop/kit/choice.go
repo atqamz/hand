@@ -33,7 +33,7 @@ func ChoiceList(c *ui.Context, k Colors, choices []Choice, multi bool) (picked s
 			}
 			row.MinHeight(RowLG).Padding(Space12, Space14).Gap(Space12).AlignItems(ui.Start)
 			if choice.Picked {
-				row.Background(k.AccentBG)
+				row.Background(k.You)
 			}
 			if i > 0 {
 				row.Padding(Space12-1, Space14, Space12).BorderWidth(1, 0, 0, 0).BorderColor(k.Line)
@@ -54,8 +54,8 @@ func ChoiceList(c *ui.Context, k Colors, choices []Choice, multi bool) (picked s
 					Justify(ui.Center).AlignItems(ui.Center)
 				fg := k.Muted
 				if choice.Picked {
-					circle.Background(k.Accent).Border(1, k.Accent)
-					fg = k.BG
+					circle.Background(k.Screen).Border(1, k.Screen)
+					fg = k.ScreenFG
 				} else {
 					circle.Background(k.BG).Border(1, k.LineStrong)
 				}

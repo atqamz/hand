@@ -130,7 +130,7 @@ func (a *App) pasteAnswerImage(clip ui.Services) bool {
 }
 
 func (a *App) answerTarget(c *ui.Context, el ui.Element, d DecisionDetail) (veil bool) {
-	if d.Decision.Status != "open" || a.locked() || !a.canAttach() || a.settling() {
+	if d.Decision.Status != "open" || a.locked() || !a.canAttach() || a.changing() {
 		return false
 	}
 	if keyAnswerPaste.pressed(c) {

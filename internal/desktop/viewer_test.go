@@ -798,11 +798,15 @@ func TestTheViewerKeepsTheTasksRegionLive(t *testing.T) {
 
 func TestAPushedPageAndTheCloseStartAtTheTopAndBackRestoresTheScroll(t *testing.T) {
 	f := viewFixture(t)
+	d := f.decision[fleetID]
+	d.Body = strings.Repeat("One more line of the question.\n\n", 40)
+	d.Decision.Question = d.Decision.Headline + "\n\n" + d.Body
+	f.decision[fleetID] = d
 	app := newApp(t, f)
 	tt := newTesterAt(app, 2248, 360)
 	click(t, tt, "Decision d1: Keep the old cookie name?")
 	tt.Frame()
-	tt.Scroll(300, 200, 0, 120)
+	scrollItem(t, tt, 120)
 	boardY, boardMax := desktop.BoardScroll(app)
 	if boardMax == 0 || boardY == 0 {
 		t.Fatalf("the Board does not scroll: y=%v max=%v", boardY, boardMax)

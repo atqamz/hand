@@ -108,9 +108,15 @@ type App struct {
 	tabFor      string
 	prefsTimer  func()
 	prefsGen    int
+	logBox      ui.Handle
 	paneW       float32
 	chatH       float32
 	composerH   float32
+	feedTop     float32
+	feedBox     ui.Handle
+	cardBox     ui.Handle
+	fieldBox    ui.Handle
+	noticeFor   [2]string
 	StopArmed   bool
 	TimelineErr string
 	OlderErr    string
@@ -365,9 +371,9 @@ type App struct {
 	viewerScroll  ui.ScrollState
 	asideScroll   ui.ScrollState
 	boardScroll   ui.ScrollState
+	noticeScroll  ui.ScrollState
 	boardFor      string
 	answerScroll  ui.ScrollState
-	itemCard      ui.Handle
 	view          answerView
 	viewerPage    ui.Handle
 	pager         [2]ui.Handle
@@ -393,6 +399,7 @@ type App struct {
 	focusComposer bool
 	composerHeld  bool
 	composerWas   bool
+	composing     bool
 	composerAt    composerPlace
 	caretFrom     int
 	caretTo       int
@@ -2452,7 +2459,8 @@ func (a *App) takeTimeline(tl Timeline) {
 	} else {
 		a.latestNew = 0
 	}
-	a.Timeline, a.timelineRead = next, true
+	a.timelineRead = true
+	a.Timeline = next
 }
 
 func mergeTimeline(have, next Timeline) Timeline {

@@ -33,7 +33,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float
 		_, viewport := c.Size()
 		clip := c.Services()
 		var message ui.Element
-		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Justify(ui.End).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Justify(ui.End).Bind(&a.fieldBox).Children(func() {
 			message = ui.TextAreaBase(c, &a.Draft).Label("Message the supervisor").Placeholder("Message the supervisor").
 				Lines(1, composerLines(viewport, taken)).FixedLineHeight(kit.Body.Line).
 				Grow(1).MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
@@ -65,6 +65,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float
 				a.sendButton(c, k)
 			})
 		})
+		a.composing = message.Composing()
 		a.keepComposerFocus(message)
 		if message.FocusWithin() {
 			a.typingIn = typingChat
@@ -126,6 +127,13 @@ func (a *App) composerBasis(c *ui.Context, message ui.Element) float32 {
 	return width + 2*kit.Space10
 }
 
+func (a *App) composerRim() float32 {
+	if a.Status.ComposerHint == "" {
+		return composerRim
+	}
+	return composerRim + kit.Meta.Line + kit.Space4
+}
+
 func composerLines(viewport, taken float32) int {
 	if viewport <= 0 {
 		viewport = 760
@@ -168,7 +176,7 @@ func (a *App) openBlockedNeed() {
 		a.Show(BoardScreen)
 	}
 	if a.narrow {
-		a.chooseTab(tabNeeds)
+		a.chooseTab(tabChat)
 	}
 	for _, n := range a.visibleNeeds() {
 		if n.Kind == "blocked" && a.needOpens(n) {

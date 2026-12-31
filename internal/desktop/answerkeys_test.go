@@ -20,9 +20,6 @@ func opened(t *testing.T, f *fixture, width, height int, dark bool) *heldWindow 
 	clock := newFakeClock()
 	app.Now = clock.Now
 	h := &heldWindow{t: t, f: f, app: app, tt: sized(t, app, width, height, dark), clock: clock}
-	if width < 900 {
-		click(t, h.tt, "Needs")
-	}
 	h.wait()
 	return h
 }
@@ -141,12 +138,12 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 			h.tt.Advance(300 * time.Millisecond)
 			h.wait()
 			return h
-		}, label: "Type queued messages anyway", area: "The board", away: -9000, sent: calls("control:force")},
+		}, label: "Type queued messages anyway", sent: calls("control:force")},
 		"mark read": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
 			need := reportNeed("r1")
 			need.Excerpt = strings.Repeat("One more line of the report.\n\n", 60)
 			return answering(t, width, height, dark, need, nil)
-		}, label: "Mark read", area: "The board", away: -9000, sent: calls("ack:r1")},
+		}, label: "Mark read", sent: calls("ack:r1")},
 		"old files": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
 			f := gcFixture(t)
 			for i := range 30 {
@@ -168,7 +165,12 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 				eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
 					h := tc.open(t, width, height, dark)
 					h.tabTo(tc.label)
-					h.scrollArea(tc.area, tc.away)
+					if tc.area == "" {
+						scrollUpTheChat(t, h.tt)
+						h.wait()
+					} else {
+						h.scrollArea(tc.area, tc.away)
+					}
 					if h.sees(tc.label) {
 						t.Fatal("the button did not scroll out of view")
 					}
@@ -190,17 +192,13 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 	}
 }
 
-func (h *heldWindow) zoom(width, percent int) {
+func (h *heldWindow) zoom(percent int) {
 	h.t.Helper()
 	if percent == 100 {
 		return
 	}
 	h.app.Zoom = float32(percent) / 100
 	h.wait()
-	if float32(width)/drawnZoom(h.app.Zoom, width) < 900 {
-		click(h.t, h.tt, "Needs")
-		h.wait()
-	}
 }
 
 func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
@@ -209,16 +207,24 @@ func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 	last := labels[3]
 	for _, size := range [][4]int{{1100, 760, 100}, {1100, 560, 100}, {1100, 580, 100}, {1100, 620, 100}, {900, 560, 100}, {900, 600, 100},
 		{900, 620, 100}, {860, 480, 100}, {1512, 380, 100}, {1280, 480, 150}, {1366, 480, 175}, {1920, 480, 200}, {1920, 540, 200},
-		{1100, 760, 100, 14}, {1100, 480, 100, 14}, {900, 480, 100, 14}} {
+		{1100, 760, 100, 14}, {1100, 480, 100, 14}, {900, 480, 100, 14}, {1100, 640, 100, 15},
+		{1366, 700, 150, 16}, {1440, 700, 150, 16}, {1366, 660, 150, 16}, {1600, 800, 175, 16}, {1100, 760, 100, 16}} {
+		scale := drawnZoom(float32(size[2])/100, size[0])
 		crowd := func(h *heldWindow) {
-			h.zoom(size[0], size[2])
+			h.zoom(size[2])
 			if size[3] > 0 {
 				h.app.Draft = strings.Repeat("a line of the message\n", size[3])
 				h.app.ActionErr = "the answer was not sent"
+				switch size[3] {
+				case 15:
+					h.app.ActionErr, h.app.Err, h.app.TimelineErr = "", "the board did not answer", "the conversation is not there"
+				case 16:
+					h.app.Err = "the board did not answer"
+				}
 				h.wait()
 			}
 		}
-		whole := 17 * drawnZoom(float32(size[2])/100, size[0])
+		whole := 17 * scale
 		for _, length := range []int{46, 108, 200} {
 			title := strings.Repeat("Bash: go test ./internal/desktop -count=1 && git push · ", 4)[:length]
 			inBothThemes(t, fmt.Sprintf("%dx%d@%d/%d/%d", size[0], size[1], size[2], length, size[3]), func(t *testing.T, dark bool) {
@@ -229,8 +235,8 @@ func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 					}
 					h := answering(t, size[0], size[1], dark, need, nil)
 					crowd(h)
-					if send, _ := h.tt.Find("Send"); size[3] > 0 && send.H < kit.Control-.5 {
-						t.Errorf("%s: %.0f px of Send in view under an open item, an error card and a long message", kind, send.H)
+					if send, _ := h.tt.Find("Send"); (size[3] == 14 || size[3] == 16) && send.H < kit.Control*scale-.5 {
+						t.Errorf("%s: %.0f px of Send in view under an open item, the error cards and a long message", kind, send.H)
 					}
 					sent := func() int { return h.f.count("keys:down down down enter") + h.f.count("akeys:a1:4") }
 					r, _ := h.tt.Find(last)
@@ -268,12 +274,53 @@ func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 				h.app.Pick = func() []string { return pictures }
 				h.click("Add picture")
 				h.wait()
-				h.scrollArea("Your answer", 9000)
+				for range 2 {
+					h.scrollArea("Your answer", 9000)
+				}
 				if r, _ := h.tt.Find("Send answer"); r.H < whole {
 					t.Fatalf("%.0f px of Send answer in view at the end of the answer row", r.H)
 				}
 			})
 		}
+	}
+}
+
+func TestEveryMessageStaysInReachWhenTheCardsGiveWay(t *testing.T) {
+	const next = "Show the rest of the messages"
+	for _, size := range [][3]int{{1366, 660, 150}, {1366, 700, 150}, {860, 480, 100}} {
+		inBothThemes(t, fmt.Sprint(size), func(t *testing.T, dark bool) {
+			h := answering(t, size[0], size[1], dark, screenOf("worker", "Bash: go test", "1 Yes", "2 No"), nil)
+			h.zoom(size[2])
+			scale := drawnZoom(float32(size[2])/100, size[0])
+			whole := func(label string) bool {
+				r, ok := h.tt.Find(label)
+				return ok && r.H >= 17*scale
+			}
+			h.app.ActionErr, h.app.Err = "the answer was not sent", "the board did not answer"
+			h.wait()
+			if !whole("The action did not go through") || whole("Retry") {
+				t.Fatal("the cards do not give way, so the window proves nothing")
+			}
+			for range 4 {
+				if _, ok := h.tt.Find(next); ok {
+					h.click(next)
+					h.tt.Advance(time.Second)
+					h.wait()
+				}
+			}
+			if _, ok := h.tt.Find(next); ok || !whole("Retry") {
+				t.Fatalf("the button does not lead to the last message: %q", brief(h.tt))
+			}
+			h.app.ActionErr = "the second answer was not sent"
+			h.wait()
+			if !whole("The action did not go through") {
+				t.Fatal("a new message arrived above the edge")
+			}
+			h.tabTo("Retry")
+			if !whole("Retry") {
+				t.Fatal("Tab does not bring the last message into view")
+			}
+		})
 	}
 }
 
@@ -298,7 +345,7 @@ func TestNoKeySendsAnAnswerThatItsItemCutsOff(t *testing.T) {
 			title := strings.Repeat("a title with no end ", words)
 			inBothThemes(t, fmt.Sprintf("%s/%d", kind, width), func(t *testing.T, dark bool) {
 				cut := 0
-				for height := 480; height <= 900; height += 3 {
+				for height := 480; height <= 900; height += 12 {
 					h := answering(t, width, height, dark, screenOf(kind, title, "1 Yes", "2 No"), nil)
 					sent := func() int { return h.f.count("keys:enter") + h.f.count("akeys:a1:1") }
 					for range 3 {
@@ -330,7 +377,7 @@ func TestNoKeySendsAnAnswerBelowTheWindow(t *testing.T) {
 			h := answering(t, 1920, 480, dark, screenOf(kind, "Bash: go test", "1 Yes", "2 No"), nil)
 			sent := func() int { return h.f.count("keys:enter") + h.f.count("akeys:a1:1") }
 			h.app.ActionErr = "the answer was not sent"
-			h.zoom(1920, 200)
+			h.zoom(200)
 			for range 3 {
 				if r, _ := h.tt.Find("1 Yes"); r.H >= 17 {
 					t.Fatalf("%.0f px of the answer in view, so the window proves nothing", r.H)

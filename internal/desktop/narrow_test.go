@@ -37,7 +37,13 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 		wide, split bool
 	}{{899, false, false}, {900, true, false}, {1259, true, false}, {1260, true, true}} {
 		t.Run(fmt.Sprint(tc.width), func(t *testing.T) {
-			tt := sized(t, newApp(t, goldenFixture(t)), tc.width, 760, false)
+			app := newApp(t, goldenFixture(t))
+			tt := sized(t, app, tc.width, 760, false)
+			if tc.wide {
+				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "Close")
+				app.OpenRef("t1")
+				tt.Frame()
+			}
 			_, rail := tt.Find("Fleets")
 			_, tabs := tt.Find("Tabs")
 			_, divider := tt.Find("Divider")
@@ -46,12 +52,10 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 					tc.width, rail, tabs, divider, tc.wide, !tc.wide, tc.split)
 			}
 			if tc.wide {
-				mustText(t, tt, "Waiting on you", "Tasks", "Supervisor", "Close")
 				return
 			}
 			mustText(t, tt, "Needs", "Working", "Chat", "Supervisor")
-			mustNotText(t, tt, "Triage")
-			mustNotText(t, tt, "FAILED")
+			mustNotText(t, tt, "Waiting on you")
 		})
 	}
 	app := newApp(t, goldenFixture(t))
@@ -66,10 +70,9 @@ func TestTheBoardBreakpointSitsAtNineHundred(t *testing.T) {
 	if _, ok := tt.Find("Tabs"); !ok {
 		t.Error("899 shows no tabs")
 	}
-	if tt.HasText("Triage") {
-		t.Error("the chat sits beside the work column below 900")
-	}
 	tt.SetSize(1260, 760)
+	app.OpenRef("t1")
+	tt.Frame()
 	if _, ok := tt.Find("Fleets"); !ok {
 		t.Error("1260 shows no sidebar")
 	}
@@ -107,7 +110,7 @@ func TestTheTabsHoldTheirPanelAcrossARepaintAndNeverSwitchThemselves(t *testing.
 		t.Fatalf("a waiting item moved the tab to %q, want it left on chat", app.Tab)
 	}
 	mustText(t, tt, "Message the supervisor")
-	mustNotText(t, tt, "Ticket 1 of 4")
+	mustNotText(t, tt, "Waiting on you")
 	if app.Draft != "a draft across the tick" {
 		t.Fatalf("the repaint changed the draft to %q", app.Draft)
 	}
@@ -213,6 +216,7 @@ func TestTheSheetOpensFromTheMastheadAndClosesOnEscapeOrAPick(t *testing.T) {
 
 func TestTheDividerKeepsTheClampsAtTheBreakpoint(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
+	app.OpenRef("t1")
 	tt := sized(t, app, 1312, 760, false)
 	dragDivider(t, tt, 1439)
 	if app.Chat < 359 || app.Chat > 361 {
@@ -243,6 +247,7 @@ func TestTheDividerKeepsTheClampsAtTheBreakpoint(t *testing.T) {
 func TestThePaneWidthSurvivesARestart(t *testing.T) {
 	dir := t.TempDir()
 	app := booted(t, dir)
+	app.OpenRef("t1")
 	tt := sized(t, app, 1680, 900, false)
 	div, ok := tt.Find("Divider")
 	if !ok {
@@ -267,6 +272,7 @@ func TestThePaneWidthSurvivesARestart(t *testing.T) {
 	if again.Chat != want {
 		t.Fatalf("the restarted window holds the chat at %.0f, want %.0f", again.Chat, want)
 	}
+	again.OpenRef("t1")
 	tt = sized(t, again, 1680, 900, false)
 	if got := float32(1680) - kit.ListWidth - chatLeft(t, tt); got < want-2 || got > want+2 {
 		t.Fatalf("the restarted window's chat is %.0f wide, want %.0f", got, want)
@@ -288,6 +294,7 @@ func TestAStoredWidthOutsideTheClampsIsCorrected(t *testing.T) {
 	if app.Chat != 5000 {
 		t.Fatalf("a stored chat of 5000 loads as %.0f, want it kept for a wider window", app.Chat)
 	}
+	app.OpenRef("t1")
 	tt := sized(t, app, 1312, 760, false)
 	if chat := float32(1312) - kit.ListWidth - chatLeft(t, tt); chat < 411 || chat > 413 {
 		t.Fatalf("the stored 5000 px chat renders %.0f wide at 1312, want 412", chat)
@@ -402,6 +409,7 @@ func TestAPaneOrZoomChangeIsSavedOnlyAfterItRests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			app := booted(t, dir)
+			app.OpenRef("t1")
 			tt := sized(t, app, 1440, 900, false)
 			clock := newFakeClock()
 			posted := make(chan func(), 16)
@@ -758,13 +766,13 @@ func TestTheOpenCardKeepsTheChatColumnsMeasure(t *testing.T) {
 	}
 }
 
-func TestOpeningATaskKeepsTheWorkPanesScrollAboveTheBreakpoint(t *testing.T) {
-	app := newApp(t, goldenFixture(t))
-	tt := sized(t, app, 1440, 240, false)
-	tt.Scroll(300, 150, 0, 400)
+func TestOpeningATaskKeepsTheOpenItemsScrollAboveTheBreakpoint(t *testing.T) {
+	h := answering(t, 1440, 760, false, decisionNeed("d1"), nil)
+	app, tt := h.app, h.tt
+	scrollItem(t, tt, 400)
 	before, max := desktop.BoardScroll(app)
 	if before == 0 || max == 0 {
-		t.Fatalf("the work pane does not scroll at 1440: y=%v max=%v", before, max)
+		t.Fatalf("the open item does not scroll at 1440: y=%v max=%v", before, max)
 	}
 	app.OpenRef("t3")
 	tt.Frame()
@@ -772,12 +780,12 @@ func TestOpeningATaskKeepsTheWorkPanesScrollAboveTheBreakpoint(t *testing.T) {
 		t.Fatalf("screen = %v, want the task page", app.Screen)
 	}
 	if got, _ := desktop.BoardScroll(app); got != before {
-		t.Errorf("opening a task moved the work pane from %v to %v", before, got)
+		t.Errorf("opening a task moved the open item from %v to %v", before, got)
 	}
 	click(t, tt, "Close the viewer")
 	tt.Frame()
 	if got, _ := desktop.BoardScroll(app); got != before {
-		t.Errorf("closing the task moved the work pane from %v to %v", before, got)
+		t.Errorf("closing the task moved the open item from %v to %v", before, got)
 	}
 }
 

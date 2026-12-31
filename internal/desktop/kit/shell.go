@@ -186,6 +186,14 @@ func selectField(c *ui.Context, k Colors, name string, value *string, options []
 	return trigger
 }
 
+func RoundDown(c *ui.Context, k Colors, key, label string) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Size(Control, Control).
+		Radius(RadiusPill).Border(1, k.LineStrong).Background(k.BG).Justify(ui.Center).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).KeepFocus().Label(label)
+	b.Children(func() { ui.Icon(c, Icon("down")).TextColor(k.FG) })
+	return b
+}
+
 func Button(c *ui.Context, k Colors, key, label string, width float32, disabled bool) bool {
 	return ButtonElement(c, k, key, label, width, disabled).Clicked()
 }

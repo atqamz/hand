@@ -50,8 +50,10 @@ func TestScenesTwoPanes(t *testing.T) {
 				name = fmt.Sprintf("%dx%d-dark", tc.width, tc.height)
 			}
 			t.Run(name, func(t *testing.T) {
-				tt := sized(t, newApp(t, goldenFixture(t)), tc.width, tc.height, dark)
-				mustText(t, tt, "Waiting on you", "Tasks", "Close", "s1", "sonnet · low", "Interrupt", "Stop", "All good.", "Message")
+				app := newApp(t, goldenFixture(t))
+				app.OpenRef("t1")
+				tt := sized(t, app, tc.width, tc.height, dark)
+				mustText(t, tt, "Waiting on you", "Tasks", "Close the viewer", "s1", "sonnet · low", "Interrupt", "Stop", "All good.", "Message")
 				if got := float32(tc.width) - kit.ListWidth - chatLeft(t, tt); got < tc.chat-2 || got > tc.chat+2 {
 					t.Errorf("the chat is %.0f wide, want the Board's default %.0f", got, tc.chat)
 				}
@@ -72,7 +74,9 @@ func TestTheChatKeepsTheBoardsLimits(t *testing.T) {
 		width      int
 		chat, work float32
 	}{{1260, 360, 439}, {1440, 540, 439}, {2400, 720, 1219}} {
-		tt := sized(t, newApp(t, goldenFixture(t)), tc.width, 700, false)
+		app := newApp(t, goldenFixture(t))
+		app.OpenRef("t1")
+		tt := sized(t, app, tc.width, 700, false)
 		drawn := drawnZoom(1, tc.width)
 		logical := float32(tc.width) / drawn
 		chat := (float32(tc.width)-chatLeft(t, tt))/drawn - kit.ListWidth
@@ -87,6 +91,7 @@ func TestTheChatKeepsTheBoardsLimits(t *testing.T) {
 
 func TestDraggingTheDividerResizesTheChatWithinTheLimits(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
+	app.OpenRef("t1")
 	tt := sized(t, app, 1680, 900, false)
 	div, ok := tt.Find("Divider")
 	if !ok {
@@ -195,18 +200,27 @@ func chatTab(t *testing.T, tt *ui.Tester, width int) {
 	}
 }
 
-func TestTheBlockedKeysAreNotInTheChatPane(t *testing.T) {
+func TestTheBlockedKeysSitInTheChatAboveTheMessageBox(t *testing.T) {
 	for width, right := range map[int]float32{780: 780, 860: 860, 1260: 1260 - kit.ListWidth} {
-		tt := sized(t, newApp(t, blockedFixture(t)), width, 700, false)
-		chatTab(t, tt, width)
-		inPane(t, tt, int(right), 700, "Message the supervisor", "Send", "Force")
-		left := chatLeft(t, tt)
-		head, _ := tt.Find("Waiting on you")
-		for _, key := range []string{"Enter", "Esc", "1"} {
-			if r, ok := tt.Find(key); ok && r.H > 0 && r.X >= left && r.X < right && r.Y > head.Y+head.H {
-				t.Errorf("%d wide: key %q is in the chat pane at %v", width, key, r)
+		inBothThemes(t, fmt.Sprint(width), func(t *testing.T, dark bool) {
+			f := blockedFixture(t)
+			setStatus(f, func(st *desktop.Status) {
+				st.Needs.Items = append([]desktop.Need{{Kind: "blocked", Ref: "s1", Word: "BLOCKED", Tone: "fail"}}, st.Needs.Items...)
+			})
+			tt := sized(t, newApp(t, f), width, 700, dark)
+			chatTab(t, tt, width)
+			inPane(t, tt, int(right), 700, "Message the supervisor", "Send", "Force")
+			left := chatLeft(t, tt)
+			box, _ := tt.Find("Message the supervisor")
+			for _, key := range []string{"Esc", "↑", "↓"} {
+				if n := countNode(t, tt, key); n != 1 {
+					t.Errorf("key %q is shown %d times, want once", key, n)
+				}
+				if r, ok := tt.Find(key); !ok || r.H == 0 || r.X < left || r.X+r.W > right || r.Y+r.H > box.Y {
+					t.Errorf("key %q is at %v, want it in the chat above the message box at %v", key, r, box)
+				}
 			}
-		}
+		})
 	}
 }
 
@@ -567,6 +581,7 @@ func TestAShortConversationSitsNextToTheComposer(t *testing.T) {
 		{Role: "supervisor", Ref: "s1", No: 2, At: "2026-10-31T12:02:00Z", Text: "Only one."},
 	}}
 	tt := sized(t, app, 1100, 760, false)
+	closeNeed(t, tt)
 	view, ok := tt.Find("The conversation")
 	if !ok || view.H == 0 {
 		t.Fatalf("the conversation viewport is %v", view)

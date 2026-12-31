@@ -364,17 +364,16 @@ func TestTheLatestButtonMovesTheFocusToTheMessageBoxOnAKeyboardClick(t *testing.
 		tt.Scroll(chat.X+100, chat.Y+150, 0, -400)
 		tt.Frame()
 	}
-	found := false
-	for range 40 {
+	click(t, tt, "Message the supervisor")
+	for range 3 {
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
 		if tt.Focused("Scroll to latest message") {
-			found = true
 			break
 		}
 	}
-	if !found {
-		t.Fatal("Tab never reached the latest button")
+	if !tt.Focused("Scroll to latest message") {
+		t.Fatal("Tab from the message box did not reach the latest button")
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()

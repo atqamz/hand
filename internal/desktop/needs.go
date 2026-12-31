@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -253,7 +254,13 @@ func (a *App) railReady() bool {
 }
 
 func (a *App) railOnBoard() bool {
-	return a.underScreen() == BoardScreen && !a.viewerOpen() && (!a.narrow || a.tab() == tabNeeds)
+	return a.underScreen() == BoardScreen && !a.viewerOpen() && (!a.narrow || a.tab() == tabChat)
+}
+
+func (a *App) railKeyed() bool { return a.railOnBoard() || a.railListed() }
+
+func (a *App) railListed() bool {
+	return a.narrow && a.underScreen() == BoardScreen && !a.viewerOpen() && a.tab() == tabNeeds
 }
 
 func (a *App) prepareNeeds(c *ui.Context) []Need {
@@ -263,29 +270,40 @@ func (a *App) prepareNeeds(c *ui.Context) []Need {
 	items := a.visibleNeeds()
 	a.noteList(items)
 	a.railOpen = ""
-	if a.railOnBoard() {
-		if len(items) > 0 {
-			a.railOpen = a.openNeed(items)
+	onBoard := a.railOnBoard()
+	if !onBoard && !a.railListed() {
+		return items
+	}
+	if onBoard && len(items) > 0 {
+		a.railOpen = a.openNeed(items)
+	} else if onBoard {
+		a.hold.key = ""
+	}
+	if of := a.Fleet.ID + "\x00" + a.railOpen; onBoard && of != a.boardFor {
+		a.boardFor, a.boardScroll.Y, a.answerScroll.Y = of, 0, 0
+	}
+	if a.sec.focusNext && !a.Loading && !strings.HasPrefix(a.unfolded(), "decision:") {
+		a.sec.focusNext = false
+	}
+	if i := a.needAt(items, a.hold.tell); i >= 0 && a.folded() {
+		c.Announce(waitingText(items[i]))
+	}
+	a.hold.tell = ""
+	a.aim(items, a.railOpen)
+	a.watchTyping(c)
+	if len(items) > 0 {
+		a.syncAnswer(items, a.railOpen)
+		a.holdShownDecision(a.Decision)
+		if !a.settling() {
+			a.choiceKeysFor(c, items, a.unfolded())
 		}
-		if of := a.Fleet.ID + "\x00" + a.railOpen; of != a.boardFor {
-			a.boardFor, a.boardScroll.Y, a.answerScroll.Y = of, 0, 0
-		}
-		if a.sec.focusNext && !a.Loading && !strings.HasPrefix(a.railOpen, "decision:") {
-			a.sec.focusNext = false
-		}
-		a.aim(items, a.railOpen)
-		a.watchTyping(c)
-		if len(items) > 0 {
-			a.syncAnswer(items, a.railOpen)
-			a.holdShownDecision(a.Decision)
-			if !a.settling() {
-				a.choiceKeysFor(c, items, a.railOpen)
-			}
-			a.needKeys(c, items, a.railOpen)
-		}
-		if a.settling() {
-			c.After(a.settlesIn())
-		}
+		a.needKeys(c, items, a.unfolded())
+	}
+	if a.folded() && !a.keysOpen && keyTicketUnfold.pressed(c) {
+		a.unfoldNeed()
+	}
+	if a.changing() {
+		c.After(a.settlesIn())
 	}
 	return items
 }
@@ -400,12 +418,8 @@ func (a *App) waitingList(c *ui.Context, k kit.Colors, p palette, items []Need) 
 	if !a.railReady() {
 		return
 	}
-	open := a.railOpen
-	if a.narrow {
-		a.railSeen, a.railGhosts = nil, nil
-	} else {
-		a.trackRail(items)
-	}
+	open := a.unfolded()
+	a.trackRail(items)
 	focus := ""
 	if len(items) > 0 {
 		focus = a.focusKey(items, open)
@@ -417,22 +431,13 @@ func (a *App) waitingList(c *ui.Context, k kit.Colors, p palette, items []Need) 
 			return
 		}
 		a.needList(c, k, items, open, focus)
-		if len(items) > 0 && a.railOnBoard() {
+		if len(items) > 0 && a.railKeyed() {
 			ui.Row(c).Wrap().Gap(kit.Space12).Padding(kit.Space4, kit.Space12).AlignItems(ui.Center).Children(func() {
 				a.railHints(c, k, items, open)
 			})
 		}
 	})
 }
-
-func narrowRows(h float32) int {
-	return max(1, min(int((h-narrowRowsBase)/(kit.ListRow+kit.Space4)), narrowRowsMax))
-}
-
-const (
-	narrowRowsBase = 500
-	narrowRowsMax  = 4
-)
 
 func (a *App) needList(c *ui.Context, k kit.Colors, items []Need, open, focus string) {
 	slots := make([]railSlot, 0, len(items)+len(a.railGhosts))
@@ -443,23 +448,13 @@ func (a *App) needList(c *ui.Context, k kit.Colors, items []Need, open, focus st
 		at := min(g.at, len(slots))
 		slots = slices.Insert(slots, at, railSlot{need: g.need, ghost: i})
 	}
-	start, end, rows := 0, len(slots), 0
-	var hidden []Need
-	if a.narrow {
-		_, h := c.Size()
-		rows = a.listRows(h, len(items))
-		at := max(slices.IndexFunc(items, func(n Need) bool { return needKey(n) == focus }), 0)
-		start = max(at-rows+1, 0)
-		end = min(start+rows, len(items))
-		hidden = slices.Concat(items[:start], items[end:])
-	}
 	top := ""
 	if len(items) > 0 {
 		top = needKey(items[0])
 	}
 	var gone []int
 	ui.Column(c).AlignItems(ui.Stretch).Padding(0, kit.Space4).Label("Tickets").Children(func() {
-		for _, s := range slots[start:end] {
+		for _, s := range slots {
 			if s.ghost >= 0 {
 				g := &a.railGhosts[s.ghost]
 				if kit.ListGhost(c, k, a.rowSpec(c, k, g.need, false), g.leaving, &g.height) {
@@ -472,41 +467,20 @@ func (a *App) needList(c *ui.Context, k kit.Colors, items []Need, open, focus st
 				continue
 			}
 			key := needKey(s.need)
-			spec := a.rowSpec(c, k, s.need, key == focus && a.railOnBoard())
+			spec := a.rowSpec(c, k, s.need, key == focus && a.railKeyed())
 			if a.railReveal == key {
 				spec.Reveal, a.railReveal = true, ""
 			}
-			row := func() {
-				if kit.ListItem(c, k, spec) && a.stood() {
-					a.railFocus = key
-					if a.railOnBoard() {
-						a.toggleNeed(key, top, key == open)
-					} else {
-						a.showNeed(s.need, items)
-					}
+			if kit.ListItem(c, k, spec) && a.stood() {
+				a.railFocus = key
+				if a.railOnBoard() {
+					a.toggleNeed(key, top, key == open)
+				} else {
+					a.showNeed(s.need, items)
 				}
 			}
-			if !a.narrow {
-				row()
-				continue
-			}
-			spec.Short = true
-			if spec.Note != "" {
-				spec.Line, spec.Note = joined(spec.Note, spec.Line), ""
-			}
-			ui.Row(c.Key("line:" + key)).Shrink(0).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(row)
-				if key == needKey(items[end-1]) {
-					a.moreNeeds(c, k, kit.Body.Size, hidden, items).Shrink(0)
-				}
-			})
 		}
-		for i := end - start; i < rows; i++ {
-			ui.Box(c.Key(i)).Height(kit.ListRow + 1)
-		}
-		if !a.narrow {
-			a.moreNeeds(c, k, kit.Body.Size, hidden, items).Padding(kit.Space8, kit.Space12)
-		}
+		a.moreNeeds(c, k)
 	})
 	slices.Sort(gone)
 	if len(gone) > 0 {
@@ -526,14 +500,6 @@ func (a *App) waitingHead(c *ui.Context, k kit.Colors, p palette, items []Need) 
 				a.allClear(c, k)
 			}
 		})
-	} else if a.narrow {
-		ui.Row(c).MinHeight(kit.Control).Padding(0, kit.Space12).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Waiting on you").FontSize(kit.Body.Size).Bold().SingleLine()
-			a.railCounts(c, k, p, items)
-			ui.Box(c).Grow(1)
-			a.waitingNews(c, k, p, items)
-		})
-		return
 	} else {
 		kit.ListHead(c, k, "Waiting on you", func() {
 			if n := a.waitingNeeds(); n > 0 {
@@ -595,11 +561,11 @@ func (a *App) railHints(c *ui.Context, k kit.Colors, items []Need, open string) 
 			hints = append(hints, hint{strings.Join(keys, " "), "Keys " + strings.Join(keys, ", "), "answer"})
 		}
 	}
-	if focus.Kind == "report" {
+	if focus.Kind == "report" && !(a.folded() && needKey(focus) == a.railOpen) {
 		hints = append(hints, hint{"A", "A", "mark read"})
 	}
 	switch {
-	case isOpen && focus.Kind == "decision" && (a.AnswerChoice != "" || len(a.AnswerChoices) > 0):
+	case isOpen && focus.Kind == "decision" && a.anyPick():
 		does := "send"
 		if a.Decision.Decision.Ref == focus.Decision && len(a.unseenPicks(c, a.Decision, &a.boardScroll.Handle)) > 0 {
 			does = "show answer"
@@ -651,71 +617,22 @@ type railSlot struct {
 	ghost int
 }
 
-func (a *App) moreNeeds(c *ui.Context, k kit.Colors, size float32, hidden, items []Need) ui.Element {
-	left := a.Status.Needs.More
-	count := len(hidden) + left
-	if count == 0 {
-		return ui.Element{}
+func (a *App) moreNeeds(c *ui.Context, k kit.Colors) {
+	if left := a.Status.Needs.More; left > 0 {
+		ui.Textf(c, "+%d more", left).Font(kit.Mono).FontSize(kit.Body.Size).Bold().TextColor(k.FG).SingleLine().
+			Padding(kit.Space8, kit.Space12)
 	}
-	text := func(color ui.Color) ui.Element {
-		return ui.Textf(c, "+%d more", count).Font(kit.Mono).FontSize(size).Bold().TextColor(color).SingleLine()
-	}
-	if len(hidden) == 0 {
-		return text(k.FG)
-	}
-	more := ui.ButtonBase(c.Key("needs:more")).MinHeight(kit.Control).MinWidth(kit.Control).Radius(kit.RadiusMD).
-		Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(fmt.Sprintf("%d more tickets", count))
-	more.Children(func() { text(k.Accent) })
-	more.PopoverMenuButton(func(m *ui.Menu) {
-		for _, n := range hidden {
-			if m.Item(menuLine(needWord(n.Kind)+" "+n.Ref+": "+shownText(needLabel(n)))).Chosen() && a.stood() {
-				a.showNeed(n, items)
-			}
-		}
-		if left > 0 {
-			m.Item(fmt.Sprintf("+%d more", left)).Disabled(true)
-		}
-	})
-	return more
-}
-
-const menuRunes = 72
-
-func menuLine(s string) string {
-	if short := clipRunes(s, menuRunes); short != s {
-		return short + "…"
-	}
-	return s
 }
 
 func (a *App) showNeed(n Need, items []Need) {
-	a.Show(BoardScreen)
-	a.pickTab(tabNeeds)
+	if a.Screen != BoardScreen {
+		a.Show(BoardScreen)
+	}
 	a.railFocus = needKey(n)
 	if a.needOpens(n) {
+		a.pickTab(tabChat)
 		a.toggleNeed(needKey(n), needKey(items[0]), false)
 	}
-}
-
-func (a *App) needsDetail(c *ui.Context, k kit.Colors, p palette, height float32) {
-	items := a.visibleNeeds()
-	at := slices.IndexFunc(items, func(n Need) bool { return needKey(n) == a.railOpen })
-	if at < 0 {
-		return
-	}
-	if a.view.y != a.boardScroll.Y {
-		a.view.y = a.boardScroll.Y
-		c.Invalidate()
-	}
-	short := height < shortItem
-	head := func() { a.triageHead(c, k, items, at) }
-	ui.Column(c.Key("ticket")).Gap(kit.Space16).Shrink(1).MinHeight(0).Selectable().Children(func() {
-		if !short {
-			head()
-			head = nil
-		}
-		a.needRow(c, k, p, items[at], needKey(items[0]), height, head)
-	})
 }
 
 func (a *App) triageHead(c *ui.Context, k kit.Colors, items []Need, at int) {
@@ -729,7 +646,11 @@ func (a *App) triageHead(c *ui.Context, k kit.Colors, items []Need, at int) {
 		if a.triageButton(c, k, "triage:next", "Next", keyTicketNext.label(false), a.stepTo(items, at, 1) < 0, &a.pager[1]) {
 			a.moveNeed(items, a.railOpen, at, a.stepTo(items, at, 1))
 		}
-		if a.triageButton(c, k, "triage:tasks", "Close", "Enter", false, nil) {
+		hint := "Enter"
+		if items[at].Kind == "decision" && a.anyPick() {
+			hint = ""
+		}
+		if a.triageButton(c, k, "triage:tasks", "Close", hint, false, nil) {
 			a.toggleNeed(a.railOpen, needKey(items[0]), true)
 		}
 	})
@@ -773,6 +694,11 @@ func (a *App) moveNeed(items []Need, open string, at, to int) {
 	next := items[to]
 	a.railFocus = needKey(next)
 	a.railReveal = a.railFocus
+	if a.railListed() {
+		a.takeAim(a.railFocus)
+		a.boardFocus = true
+		return
+	}
 	if a.needOpens(next) {
 		a.toggleNeed(needKey(next), needKey(items[0]), false)
 	} else if open != "" {
@@ -781,7 +707,7 @@ func (a *App) moveNeed(items []Need, open string, at, to int) {
 }
 
 func (a *App) needKeys(c *ui.Context, items []Need, open string) {
-	if a.keysOpen || a.settling() && !a.hold.own {
+	if a.keysOpen || a.changing() && !a.hold.own {
 		return
 	}
 	focus := a.focusKey(items, open)
@@ -795,17 +721,21 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 		a.moveNeed(items, open, at, a.stepTo(items, at, 1))
 	case keyTicketPrev.pressed(c) && !a.optionKeyed(need, open, keyTicketPrev):
 		a.moveNeed(items, open, at, a.stepTo(items, at, -1))
-	case need.Kind == "report" && keyTicketRead.pressed(c) && !a.settling():
+	case need.Kind == "report" && !(a.folded() && needKey(need) == a.railOpen) && keyTicketRead.pressed(c) && !a.settling():
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
-	case !a.settling() && a.AnswerChoice == "" && len(a.AnswerChoices) == 0 && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
+	case !a.settling() && (open == "" || !a.anyPick()) && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
 		if open == needKey(need) {
 			a.toggleNeed(open, needKey(items[0]), true)
+		} else if a.railListed() {
+			a.showNeed(need, items)
 		} else if a.needOpens(need) {
 			a.toggleNeed(needKey(need), needKey(items[0]), false)
 		}
 	}
 }
+
+func (a *App) anyPick() bool { return a.AnswerChoice != "" || len(a.AnswerChoices) > 0 }
 
 func (a *App) optionKeyed(need Need, open string, key shortcut) bool {
 	if needKey(need) != open || need.Kind != "decision" || a.Decision.Decision.Ref != need.Decision {
@@ -820,7 +750,7 @@ func (a *App) optionKeyed(need Need, open string, key shortcut) bool {
 }
 
 func (a *App) decisionTakes(key shortcut) bool {
-	if a.locked() || a.settling() {
+	if a.locked() || a.changing() {
 		return false
 	}
 	d := a.Decision
@@ -828,7 +758,7 @@ func (a *App) decisionTakes(key shortcut) bool {
 		return false
 	}
 	active := a.Screen == DecisionScreen && d.Decision.Ref == a.Ref
-	if !active && a.railOpen != "" {
+	if !active && a.unfolded() != "" {
 		for _, n := range a.visibleNeeds() {
 			if needKey(n) == a.railOpen && n.Kind == "decision" && n.Decision == d.Decision.Ref {
 				active = true
@@ -911,108 +841,6 @@ func (a *App) allClear(c *ui.Context, k kit.Colors) {
 	})
 }
 
-func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, top string, height float32, short func()) {
-	bg, ink := toneColors(needTone(need), p)
-	card := ui.Column(c.Key("card")).Margin(kit.Space6, 0, kit.Space10).Shrink(1).MinHeight(0).Border(1, k.Line).Radius(kit.RadiusLG).Clip().Bind(&a.itemCard)
-	veil := need.Kind == "decision" && a.Decision.Decision.Ref == need.Decision && a.answerTarget(c, card, a.Decision)
-	headRow := func() {
-		head := ui.ButtonBase(c.Key("need:"+needKey(need))).Gap(kit.Space10).Label(need.Title).Shrink(0).
-			Cursor(ui.CursorPointer).ContextMenu(a.needMenu(c, need)).
-			Background(bg).Padding(kit.Space12, 15, kit.Space10).AlignItems(ui.Start)
-		head.Children(func() {
-			stateSign(c, k, needState(need)).Margin(3, 0, 0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(kit.Space2).Children(func() {
-				ui.Text(c, needLabel(need)).FontSize(kit.Title.Size).Bold()
-				a.needSlug(c, k, p, need, bg, ink)
-			})
-			if need.DenyAt != "" {
-				a.needCountdown(c, p, need)
-			}
-			ui.Icon(c, kit.Icon("chevron")).TextColor(k.Muted).Rotate(180)
-		})
-		if head.Clicked() {
-			a.toggleNeed(needKey(need), top, true)
-		}
-	}
-	card.Children(func() {
-		if short == nil {
-			headRow()
-		}
-		a.boardScrollArea(c).Shrink(bodyShrinkFirst).MinHeight(minItemRow).Children(func() {
-			if short != nil {
-				ui.Column(c).Padding(kit.Space8, 15).Children(short)
-				headRow()
-			}
-			a.needBody(c, k, p, need)
-		})
-		if answer := a.needAnswer(c, k, p, need); answer != nil {
-			ui.Column(c.Key("answer-row")).Shrink(1).MinHeight(minAnswerRow).Children(func() {
-				ui.Scroll(c.Key("answer:"+a.Fleet.ID+":"+needKey(need))).Label("Your answer").TrackScroll(&a.answerScroll).
-					MaxHeight(max(height/2, minAnswer)).Padding(kit.Space10, 15).
-					BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Children(func() {
-					ui.Column(c.Key("answer")).Gap(kit.Space8).IgnoreInput(a.settling()).Children(answer)
-				})
-				ui.Box(c).Absolute().Top(-kit.Space8).Left(0).Right(0).Height(kit.Space8).
-					Gradient(k.BG.Alpha(0), k.BG, 180).IgnoreInput(true)
-			})
-		}
-		if veil {
-			kit.DropVeil(c, k, "")
-		}
-	})
-}
-
-func (a *App) needSlug(c *ui.Context, k kit.Colors, p palette, need Need, bg, ink ui.Color) {
-	slug := k.Muted
-	switch needTone(need) {
-	case "fail", "wait", "decision":
-		slug = ink.Mix(k.FG, 0.45)
-	}
-	meta := func(line string) {
-		if line == "" {
-			return
-		}
-		ui.Text(c, line).FontSize(kit.Meta.Size).TextColor(slug).SingleLine()
-	}
-	ref := func(text string) {
-		if text == "" {
-			return
-		}
-		ui.Text(c, text).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(slug).SingleLine()
-	}
-	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Children(func() {
-		if word := a.needWord(need); word != "" {
-			ui.Badge(c, word).Background(bg).TextColor(ink)
-		}
-		ref(need.Ref)
-		if need.Task != need.Ref {
-			ref(need.Task)
-		}
-		if a.Status.Projects > 1 && need.Project != "" && (need.Kind == "decision" || need.Kind == "report") {
-			ui.Badge(c, taskProject(need.Project)).Background(p.neutralBG).TextColor(p.neutral).
-				Label("project " + need.Project).Tooltip(need.Project).Shrink(0)
-		}
-		switch {
-		case need.Decision != "":
-			meta(at(need.CreatedAt))
-		case need.Report != "":
-			meta(joined(need.Attempt, need.Status))
-			meta(at(need.CreatedAt))
-		case need.Kind == "resume":
-			sup := a.Status.Supervisor
-			if sup == nil {
-				return
-			}
-			meta(joined(strings.TrimSpace(accountLabel(sup.Harness, sup.Account)+" "+sup.Model), a.unlessWord(need, sup.Status)))
-			meta(at(sup.EndedAt))
-		case need.AttemptMeta != nil:
-			m := need.AttemptMeta
-			meta(joined(strings.TrimSpace(accountLabel(m.Harness, m.Account)+" "+m.Model), a.unlessWord(need, m.Status)))
-			meta(at(m.EndedAt))
-		}
-	})
-}
-
 func (a *App) unlessWord(need Need, status string) string {
 	if strings.EqualFold(status, a.needWord(need)) {
 		return ""
@@ -1048,48 +876,18 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 	case "kept":
 		a.loadNeedAttempt(need.Attempt)
 	}
-	body := ui.Column(c.Key("body:" + a.Fleet.ID + ":" + needKey(need))).IgnoreInput(a.settling())
+	body := ui.Column(c.Key("body:" + a.Fleet.ID + ":" + needKey(need))).IgnoreInput(a.changing()).HandleInput(a.itemPressed(c))
 	if a.needReveal == needKey(need) {
 		a.needReveal = ""
 		body.ScrollIntoView()
 	}
-	body.Gap(kit.Space10).Padding(kit.Space10, 15, 15, 41).Children(func() {
-		link := func(ref string) {
-			if ref == "" {
-				return
-			}
-			label := "View " + ref
-			switch need.Kind {
-			case "decision":
-				label = "Open " + ref
-			case "report":
-				if need.Cut {
-					label = "read more"
-				} else {
-					label = "Open " + ref
-				}
-			}
-			el := ui.ButtonBase(c.Key("open:" + ref)).Height(kit.Control).AlignSelf(ui.Start).Cursor(ui.CursorPointer).Label(label)
-			el.Children(func() { ui.Text(c, label).FontSize(kit.Body.Size).TextColor(k.Accent) })
-			if el.Clicked() {
-				a.OpenRef(ref)
-			}
-		}
+	body.Gap(kit.Space10).Padding(kit.Space10, kit.ItemInset, kit.ItemInset).Children(func() {
+		link := func(ref string) { a.needLink(c, k, need, ref) }
 		switch need.Kind {
 		case "report":
 			if need.Excerpt != "" {
 				a.markdown(c, need.Excerpt)
 			}
-			ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
-				label := "Mark read"
-				if a.Busy {
-					label = "Marking read…"
-				}
-				if a.pressed(c, ui.Button(c.Key("ack:"+need.Report), label).Disabled(a.locked()), a.keysOf(need), "ack", &a.boardScroll.Handle) {
-					a.Ack(need.Report)
-				}
-				link(need.Report)
-			})
 		case "decision":
 			d := a.Decision
 			switch {
@@ -1110,15 +908,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 		case "worker":
 			a.workerNeedBody(c, p, need)
 		case "failure":
-			ref := need.Attempt
-			if ref == "" {
-				ref = need.Ref
-			}
-			reason := need.Reason
-			loaded := a.needAttempt.Attempt.Ref == need.Attempt
-			if reason == "" && loaded {
-				reason = a.needAttempt.Attempt.Reason
-			}
+			reason, loaded := a.failure(need)
 			switch {
 			case need.Reason != "" || loaded:
 				if reason != "" {
@@ -1127,16 +917,6 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 				if need.Next != "" {
 					a.plain(c, need.Next).FontSize(kit.Body.Size).TextColor(k.Muted)
 				}
-				ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
-					if sup := a.Status.Supervisor; sup != nil && ref != "" {
-						if kit.PrimaryButton(c, k, "failure:ask:"+ref, "Ask "+sup.Ref+" about "+ref, 0, false) {
-							a.settleKept(ref, reason)
-						}
-					}
-					if ref != "" && kit.Button(c, k, "failure:view:"+ref, "View "+ref, 0, false) {
-						a.OpenRef(ref)
-					}
-				})
 			case a.attErr != "" && a.attTried == need.Attempt:
 				a.needReadError(c, p, "retry-attempt:"+need.Attempt, a.attErr, func() { a.attTried, a.attErr = "", "" })
 				link(need.Attempt)
@@ -1419,9 +1199,6 @@ func (a *App) blockedNeedBody(c *ui.Context, k kit.Colors, p palette, need Need)
 		ui.Text(c, ask.Question).FontSize(kit.Body.Size).Bold()
 	}
 	a.screenExcerpt(c, p, need.Excerpt, need.Cut)
-	if sup != nil && sup.Blocked {
-		a.misread(c, p, need)
-	}
 }
 
 func (a *App) workerNeedBody(c *ui.Context, p palette, need Need) {
@@ -1444,14 +1221,82 @@ func (a *App) needAnswer(c *ui.Context, k kit.Colors, p palette, need Need) func
 				ask = sup.Ask
 			}
 			enabled := sup != nil && sup.Blocked && sup.Keys != nil
-			a.keyRow(c, p, need, supervisorKeyChoices(&Supervisor{Ask: ask}), !enabled, func(choice keyChoice) {
-				a.Press(choice.Label, choice.Keys...)
+			ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+				a.keyButtons(c, p, need, supervisorKeyChoices(&Supervisor{Ask: ask}), !enabled, func(choice keyChoice) {
+					a.Press(choice.Label, choice.Keys...)
+				})
+				if sup != nil && sup.Blocked {
+					ui.Spacer(c)
+					a.misreadLink(c, k, need)
+				}
 			})
+			if sup != nil && sup.Blocked && *a.misreadFor(needKey(need)) {
+				a.misread(c, k, need)
+			}
 		}
 	case "worker":
 		return func() { a.workerKeyButtons(c, p, need) }
+	case "report":
+		return func() {
+			ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
+				label := "Mark read"
+				if a.Busy {
+					label = "Marking read…"
+				}
+				if a.pressed(c, ui.Button(c.Key("ack:"+need.Report), label).Disabled(a.locked()), a.keysOf(need), "ack", &a.answerScroll.Handle) {
+					a.Ack(need.Report)
+				}
+				a.needLink(c, k, need, need.Report)
+			})
+		}
+	case "failure":
+		reason, loaded := a.failure(need)
+		ref := cmp.Or(need.Attempt, need.Ref)
+		if need.Reason == "" && !loaded || ref == "" {
+			return nil
+		}
+		return func() {
+			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+				if sup := a.Status.Supervisor; sup != nil && kit.PrimaryButton(c, k, "failure:ask:"+ref, "Ask "+sup.Ref+" about "+ref, 0, false) {
+					a.settleKept(ref, reason)
+				}
+				if kit.Button(c, k, "failure:view:"+ref, "View "+ref, 0, false) {
+					a.OpenRef(ref)
+				}
+			})
+		}
 	}
 	return nil
+}
+
+func (a *App) failure(need Need) (reason string, loaded bool) {
+	loaded = a.needAttempt.Attempt.Ref == need.Attempt
+	if need.Reason == "" && loaded {
+		return a.needAttempt.Attempt.Reason, true
+	}
+	return need.Reason, loaded
+}
+
+func (a *App) needLink(c *ui.Context, k kit.Colors, need Need, ref string) {
+	if ref == "" {
+		return
+	}
+	label := "View " + ref
+	switch need.Kind {
+	case "decision":
+		label = "Open " + ref
+	case "report":
+		if need.Cut {
+			label = "read more"
+		} else {
+			label = "Open " + ref
+		}
+	}
+	el := ui.ButtonBase(c.Key("open:" + ref)).Height(kit.Control).AlignSelf(ui.Start).Cursor(ui.CursorPointer).Label(label)
+	el.Children(func() { ui.Text(c, label).FontSize(kit.Body.Size).TextColor(k.Accent) })
+	if el.Clicked() {
+		a.OpenRef(ref)
+	}
 }
 
 func (a *App) screenExcerpt(c *ui.Context, p palette, text string, cut bool) {
@@ -1461,35 +1306,41 @@ func (a *App) screenExcerpt(c *ui.Context, p palette, text string, cut bool) {
 	if cut && !strings.HasSuffix(strings.TrimSpace(text), "…") {
 		text += "\n…"
 	}
-	ui.Column(c).Background(p.screen).Radius(kit.RadiusMD).Padding(10, 12).Border(1, p.line).Children(func() {
-		ui.Text(c, text).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.screenFG)
+	ui.Column(c).Background(p.screen).Radius(kit.RadiusMD).Padding(kit.Space10, kit.Space14).Children(func() {
+		ui.Text(c, text).Font(kit.Mono).FontSize(kit.Caption.Size).TextColor(p.screenFG)
 	})
 }
 
-func (a *App) misread(c *ui.Context, p palette, need Need) {
+func (a *App) misreadLink(c *ui.Context, k kit.Colors, need Need) {
+	const label = "Screen misread?"
 	open := a.misreadFor(needKey(need))
-	was := *open
-	ui.Collapsible(c, "Screen misread?", open, func() {
-		force := ui.Column(c).Gap(kit.Space8).Bind(&a.view.force)
-		if a.view.forcing {
-			force.ScrollIntoView()
-			a.view.forcing = !a.inView(c, &a.view.force, &a.boardScroll.Handle)
-		}
-		force.Children(func() {
-			ui.Text(c, "Types the queued messages, or else the wakes, into its prompt.").
-				FontSize(kit.Meta.Size).TextColor(p.neutral)
-			label := "Type queued messages anyway"
-			if a.BusyAction == "force" {
-				label = "Forcing…"
-			}
-			if a.pressed(c, ui.Button(c.Key("force:"+need.Ref), label).Disabled(a.locked()), a.keysOf(need), "force", &a.boardScroll.Handle) {
-				a.Supervise("force")
-			}
-		})
+	link := ui.ButtonBase(c.Key("misread:" + need.Ref)).Height(kit.Control).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Expanded(*open).Shrink(0)
+	link.Children(func() {
+		ui.Text(c, label).FontSize(kit.Meta.Size).TextColor(k.Muted).Underline().SingleLine()
 	})
-	if *open != was {
+	if link.Clicked() {
+		*open = !*open
 		a.view.forcing = *open
 	}
+}
+
+func (a *App) misread(c *ui.Context, k kit.Colors, need Need) {
+	force := ui.Column(c.Key("misread")).Gap(kit.Space8).Bind(&a.view.force)
+	if a.view.forcing {
+		force.ScrollIntoView()
+		a.view.forcing = !a.inView(c, &a.view.force, &a.answerScroll.Handle)
+	}
+	force.Children(func() {
+		ui.Text(c, "Types the queued messages, or else the wakes, into its prompt.").FontSize(kit.Meta.Size).TextColor(k.Muted)
+		label := "Type queued messages anyway"
+		if a.BusyAction == "force" {
+			label = "Forcing…"
+		}
+		if a.pressed(c, ui.Button(c.Key("force:"+need.Ref), label).AlignSelf(ui.Start).Disabled(a.locked()), a.keysOf(need), "force", &a.answerScroll.Handle) {
+			a.Supervise("force")
+		}
+	})
 }
 
 func (a *App) misreadFor(key string) *bool {
@@ -1574,7 +1425,11 @@ func sentKeyLabel(label string) string {
 
 func (a *App) reopenNeed(n Need) {
 	if a.hold.key == "" {
+		writing := a.writing()
 		a.chooseNeed(needKey(n))
+		if writing {
+			a.hold.fold = needKey(n)
+		}
 	}
 }
 
@@ -1583,9 +1438,8 @@ func (a *App) needCountdown(c *ui.Context, p palette, need Need) {
 	if !ok {
 		return
 	}
-	ui.Row(c).Height(kit.Badge).Padding(0, kit.Space6).Radius(kit.RadiusSM).
-		Background(p.bg).Border(1, p.line).AlignItems(ui.Center).Label("Auto-deny countdown").Children(func() {
-		ui.Text(c, text).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(p.fail).FontFeatures("tnum")
+	ui.Row(c).Shrink(0).AlignItems(ui.Center).Label("Auto-deny countdown").Children(func() {
+		ui.Text(c, text).FontSize(kit.Heading.Size).FixedLineHeight(kit.Heading.Line).Bold().TextColor(p.fail).FontFeatures("tnum").SingleLine()
 	})
 }
 
@@ -1777,7 +1631,9 @@ func (a *App) answerOptions(c *ui.Context, k kit.Colors, p palette, d DecisionDe
 	a.answerAsks(d)
 	if d.Secret != nil {
 		if !a.remoteFleet() {
-			a.secretCard(c, k, p, d, port)
+			if !a.folded() {
+				a.secretCard(c, k, p, d, port)
+			}
 			return
 		}
 		a.sec.focusNext = false
@@ -1831,7 +1687,7 @@ func (a *App) answerRow(c *ui.Context, k kit.Colors, p palette, d DecisionDetail
 			note = note.Lines(1, 1).MinHeight(kit.Control)
 		}
 		clip := c.Services()
-		note = note.Disabled(a.locked()).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
+		note = note.Disabled(a.locked()).HandleInput(a.pointerDown).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
 		a.hold.noted = a.hold.noted || note.Focused()
 		if note.FocusWithin() {
 			a.typingIn = typingNote
@@ -1946,7 +1802,7 @@ func (a *App) choiceKeys(c *ui.Context, d DecisionDetail, port *ui.Handle) {
 			break
 		}
 	}
-	if (a.AnswerChoice != "" || len(a.AnswerChoices) > 0) && c.Shortcut(0, ui.KeyEnter) {
+	if a.anyPick() && c.Shortcut(0, ui.KeyEnter) {
 		a.answerByKey(c, d, port)
 	}
 }

@@ -577,12 +577,12 @@ func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 		})
 		a.useAnswer(d.Decision.Ref)
 		a.holdShownDecision(d)
-		if a.settling() {
+		if a.changing() {
 			c.After(a.settlesIn())
 		} else {
 			a.choiceKeys(c, d, &a.viewerPage)
 		}
-		ui.Column(c).Gap(kit.Space14).IgnoreInput(a.settling()).Children(func() {
+		ui.Column(c).Gap(kit.Space14).IgnoreInput(a.changing()).Children(func() {
 			a.answerOptions(c, k, p, d, &a.viewerPage)
 			if a.answerOpen(d) {
 				a.answerRow(c, k, p, d, &a.viewerPage)

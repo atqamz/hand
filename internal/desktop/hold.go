@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -21,7 +22,8 @@ type heldTicket struct {
 	news    map[string]bool
 	said    string
 	aimed   string
-	rows    int
+	fold    string
+	tell    string
 	drawn   bool
 	list    []string
 	change  time.Time
@@ -32,6 +34,18 @@ type heldTicket struct {
 	noted   bool
 	typing  bool
 	keyed   time.Time
+	place   itemPlace
+	built   time.Time
+	moved   time.Time
+	shaken  int
+}
+
+type itemPlace struct {
+	of            string
+	size          [3]float32
+	head, foot    float32
+	feed          float32
+	inFeed, under float32
 }
 
 func switchedTicket() heldTicket {
@@ -134,15 +148,57 @@ func (a *App) holdShownDecision(d DecisionDetail) {
 	case a.hold.aimed == switched:
 		a.hold.aimed = a.Fleet.ID
 	case unseen:
-		a.hold.own = a.hold.own || !a.settling()
+		a.hold.own = a.hold.own || !a.changing()
 	default:
 		return
 	}
 	a.hold.change = a.now()
 }
 
-func (a *App) settling() bool {
+func (a *App) changing() bool {
 	return a.fresh(a.hold.change) || a.hold.typing && a.fresh(a.hold.keyed)
+}
+
+func (a *App) settling() bool { return a.changing() || a.fresh(a.hold.moved) }
+
+func (a *App) placeOfItem(c *ui.Context) itemPlace {
+	card := a.cardBox.Bounds(c)
+	if card.H <= 0 || a.chatH <= 0 {
+		return itemPlace{}
+	}
+	w, h := c.Size()
+	feed, field := a.feedBox.Bounds(c), a.fieldBox.Bounds(c).H
+	return itemPlace{
+		of: a.hold.aimed, size: [3]float32{w, h, card.W}, head: card.Y, foot: card.Y + card.H,
+		feed: feed.Y, inFeed: card.Y - a.logBox.Bounds(c).Y, under: feed.Y + feed.H + field,
+	}
+}
+
+func (a *App) noteMove(c *ui.Context) {
+	was, is := a.hold.place, a.placeOfItem(c)
+	a.hold.place = is
+	if was.of == "" || was.of != is.of || was.size != is.size {
+		return
+	}
+	differ := func(x, y float32) bool { return x-y > .5 || y-x > .5 }
+	if differ(was.under, is.under) || differ(was.feed, is.feed) {
+		a.hold.shaken = 3
+	}
+	head, foot := differ(was.head, is.head), differ(was.foot, is.foot)
+	if a.hold.shaken > 0 && (head || foot) || head && foot && differ(was.inFeed, is.inFeed) {
+		a.hold.moved = a.hold.built
+	}
+}
+
+func (a *App) itemPressed(c *ui.Context) func(ui.InputEvent) bool {
+	return func(ev ui.InputEvent) bool {
+		a.pointerDown(ev)
+		if ev.Kind != ui.InputPointerDown {
+			return false
+		}
+		a.noteMove(c)
+		return a.fresh(a.hold.moved)
+	}
 }
 
 func (a *App) settlesIn() time.Duration {
@@ -197,7 +253,10 @@ func (a *App) openNeed(items []Need) string {
 	a.noteArrivals(items)
 	open := a.holdNeed(items)
 	if open != a.hold.key {
-		a.hold.rows = 0
+		a.hold.fold = ""
+		if open != "" && a.writing() {
+			a.hold.fold, a.hold.tell = open, open
+		}
 	}
 	a.hold.key = open
 	delete(a.hold.news, open)
@@ -320,28 +379,38 @@ func (a *App) aim(items []Need, open string) {
 }
 
 func (a *App) chooseNeed(key string) {
-	a.hold.key = key
-	a.hold.rows = 0
+	a.hold.key, a.hold.fold = key, ""
 	a.needClosedTop = ""
 	a.takeAim(key)
+	a.scroll.Y = math.MaxFloat32
+}
+
+func (a *App) writing() bool {
+	return a.composerWas && (a.Draft != "" || a.composing)
+}
+
+func (a *App) folded() bool {
+	return a.railOpen != "" && a.hold.fold == a.railOpen
+}
+
+func (a *App) unfolded() string {
+	if a.folded() {
+		return ""
+	}
+	return a.railOpen
+}
+
+func (a *App) unfoldNeed() {
+	a.chooseNeed(a.railOpen)
+	a.boardFocus = true
 }
 
 func (a *App) takeAim(key string) {
 	a.railFocus = key
 	a.hold.aimed = a.ticketAim(a.visibleNeeds(), key)
-	a.hold.change = time.Time{}
+	a.hold.change, a.hold.moved = time.Time{}, time.Time{}
 	a.hold.typing = false
 	delete(a.hold.news, key)
-}
-
-func (a *App) listRows(h float32, items int) int {
-	if a.hold.key == "" {
-		return min(narrowRows(h), items)
-	}
-	if a.hold.rows == 0 {
-		a.hold.rows = min(narrowRows(h), items)
-	}
-	return min(a.hold.rows, narrowRows(h))
 }
 
 func (a *App) noteList(items []Need) {
@@ -369,11 +438,15 @@ func (a *App) newsNeed(items []Need) (Need, bool) {
 	return Need{}, false
 }
 
+func waitingText(n Need) string {
+	return needWord(n.Kind) + " " + n.Ref + " is waiting: " + needLabel(n)
+}
+
 func (a *App) newsRow(c *ui.Context, k kit.Colors, p palette, items []Need, n Need) {
 	key := needKey(n)
 	if a.hold.said != key {
 		a.hold.said = key
-		c.Announce(needWord(n.Kind) + " " + n.Ref + " is waiting: " + needLabel(n))
+		c.Announce(waitingText(n))
 	}
 	bg, _ := toneColors(needTone(n), p)
 	ui.Row(c).Height(kit.Control-kit.Space8).Shrink(0).Gap(kit.Space8).Padding(0, 0, 0, kit.Space8).
