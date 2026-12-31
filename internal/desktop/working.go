@@ -57,13 +57,13 @@ func (a *App) workingList(c *ui.Context, k kit.Colors, p palette) {
 				if !a.tasksRead {
 					quiet = "Reading the tasks"
 				}
-				ui.Text(c, quiet).FontSize(kit.Meta.Size).TextColor(k.Muted).Padding(0, kit.Space12)
+				ui.Text(c, quiet).FontSize(kit.Meta.Size).TextColor(k.Muted).Padding(0, kit.ListEdge)
 			}
 			return
 		}
-		ui.Column(c).AlignItems(ui.Stretch).Padding(0, kit.Space4).Children(func() {
-			for _, r := range rows {
-				a.workerRow(c, k, r)
+		ui.Column(c).AlignItems(ui.Stretch).Padding(0, kit.Space8).Children(func() {
+			for i, r := range rows {
+				a.workerRow(c, k, r, i < len(rows)-1)
 			}
 		})
 	})
@@ -79,7 +79,7 @@ func (a *App) openWorker(ref string) {
 	}
 }
 
-func (a *App) workerRow(c *ui.Context, k kit.Colors, r TaskRow) {
+func (a *App) workerRow(c *ui.Context, k kit.Colors, r TaskRow, parted bool) {
 	state, word := workerWord(r)
 	at := r.Attempt
 	grab := a.refocus == workerFocus+r.Ref
@@ -87,14 +87,16 @@ func (a *App) workerRow(c *ui.Context, k kit.Colors, r TaskRow) {
 		a.refocus = ""
 	}
 	if kit.ListItem(c, k, kit.RowSpec{
-		Key:   "work:" + r.Ref,
-		Sign:  kit.Sign(stateIconName(state), 16),
-		Ink:   signColor(state, k),
-		Title: r.Title,
-		Line:  joined(word+" "+at.Ref, strings.TrimSpace(accountLabel(at.Harness, at.Account)+" "+at.Model), needAge(at.CreatedAt, a.now())),
-		Grab:  grab,
-		Label: word + " " + at.Ref + " on " + r.Ref + ": " + r.Title,
-		Menu:  a.refMenu(c, r.Ref, ""),
+		Key:    "work:" + r.Ref,
+		Sign:   kit.Sign(stateIconName(state), kit.RowSign),
+		Ink:    signColor(state, k),
+		Title:  r.Title,
+		Word:   word,
+		Line:   joined(at.Ref, strings.TrimSpace(accountLabel(at.Harness, at.Account)+" "+at.Model), needAge(at.CreatedAt, a.now())),
+		Parted: parted,
+		Grab:   grab,
+		Label:  word + " " + at.Ref + " on " + r.Ref + ": " + r.Title,
+		Menu:   a.refMenu(c, r.Ref, ""),
 	}) {
 		a.openWorker(r.Ref)
 	}

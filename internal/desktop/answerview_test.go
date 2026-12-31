@@ -54,7 +54,7 @@ func answering(t *testing.T, width, height int, dark bool, need desktop.Need, se
 
 func scrollItem(t *testing.T, tt *ui.Tester, dy float32) {
 	t.Helper()
-	r, ok := tt.Find("The board")
+	r, ok := tt.Find("Open ticket")
 	if !ok || r.H == 0 {
 		t.Fatalf("no open item in %q", brief(tt))
 	}

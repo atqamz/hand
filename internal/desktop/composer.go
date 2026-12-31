@@ -143,7 +143,7 @@ func composerLines(viewport, taken float32) int {
 }
 
 func (a *App) composerHint(c *ui.Context, k kit.Colors, p palette) {
-	hint := a.Status.ComposerHint
+	hint := strings.Replace(a.Status.ComposerHint, " in Needs", "", 1)
 	if hint == "" {
 		return
 	}

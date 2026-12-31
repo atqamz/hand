@@ -77,7 +77,7 @@ func TestBackOnAFirstDocumentPageReturnsToTheBoard(t *testing.T) {
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("Back left %v", app.Screen)
 	}
-	if !tt.Focused("The board") {
+	if !tt.Focused("Open ticket") {
 		t.Fatal("the focus did not come back to the board")
 	}
 	if desktop.DocShown(app) != "" {
@@ -223,7 +223,7 @@ func TestEscapeAndCloseReturnFocusToTheBoardFromADocumentPage(t *testing.T) {
 			if app.Screen != desktop.BoardScreen {
 				t.Fatalf("left on %v", app.Screen)
 			}
-			if !tt.Focused("The board") {
+			if !tt.Focused("Open ticket") {
 				t.Fatal("the focus did not come back to the board")
 			}
 		})

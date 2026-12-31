@@ -931,7 +931,7 @@ func TestClosingAfterTheOpenerVanishesFocusesTheBoard(t *testing.T) {
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("Escape left the viewer on %v", app.Screen)
 	}
-	if !tt.Focused("The board") {
+	if !tt.Focused("Open ticket") {
 		t.Fatal("the focus went nowhere when the opener was gone")
 	}
 }

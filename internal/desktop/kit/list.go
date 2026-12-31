@@ -8,6 +8,9 @@ import (
 
 const (
 	ListRow  = 56
+	ListEdge = 20
+	RowSign  = 28
+	rowMark  = 30
 	SpikeFor = 180 * time.Millisecond
 )
 
@@ -18,18 +21,34 @@ type RowSpec struct {
 	Title  string
 	Strong bool
 	Note   string
+	Word   string
 	Line   string
+	Open   *RowOpen
 	Focus  bool
 	Inert  bool
 	Grab   bool
 	Reveal bool
+	Parted bool
 	Label  string
 	Menu   func(m *ui.Menu)
+	Side   func()
+	At     *ui.Handle
+}
+
+type RowOpen struct {
+	Shape      ItemShape
+	Fill, Line ui.Color
+	Ink        ui.Color
+	Tail       bool
 }
 
 func rowBody(c *ui.Context, k Colors, s RowSpec) {
+	quiet := k.Muted
+	if s.Open != nil {
+		quiet = s.Open.Ink
+	}
 	if s.Sign != nil {
-		ui.Icon(c, s.Sign).TextColor(s.Ink).Shrink(0).Margin(Space2, 0, 0)
+		ui.Icon(c, s.Sign).Size(RowSign, RowSign).TextColor(s.Ink).Shrink(0)
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Gap(Space2).AlignItems(ui.Stretch).Children(func() {
 		title := ui.Text(c, s.Title).FontSize(Body.Size).FixedLineHeight(Body.Line).MaxLines(2).Ellipsis("…")
@@ -37,39 +56,77 @@ func rowBody(c *ui.Context, k Colors, s RowSpec) {
 			title.Bold()
 		}
 		if s.Note != "" {
-			ui.Text(c, s.Note).FontSize(Meta.Size).TextColor(k.Muted).SingleLine().Ellipsis("…")
+			ui.Text(c, s.Note).FontSize(Meta.Size).TextColor(quiet).SingleLine().Ellipsis("…")
 		}
-		ui.Text(c, s.Line).FontSize(Meta.Size).TextColor(k.Muted).FontFeatures("tnum").SingleLine().Ellipsis("…")
+		line := s.Line
+		if s.Word != "" {
+			line = " " + line
+		}
+		ui.RichText(c, ui.Span{Text: s.Word, Weight: 600, Color: k.FG}, ui.Span{Text: line}).
+			FontSize(Meta.Size).TextColor(quiet).FontFeatures("tnum").SingleLine().Ellipsis("…")
 	})
 }
 
 func ListItem(c *ui.Context, k Colors, s RowSpec) bool {
 	clicked := false
 	ui.Column(c.Key("item:" + s.Key)).Shrink(0).AlignItems(ui.Stretch).Children(func() {
-		el := ui.ButtonBase(c.Key(s.Key)).MinHeight(ListRow).Padding(Space6, Space10).Gap(Space8).
-			AlignItems(ui.Start).Justify(ui.Start).Radius(RadiusMD).Label(s.Label)
-		if s.Focus {
-			el.Border(2, k.Accent)
-		} else {
-			el.Border(2, ui.Color{})
+		row := ui.Row(c).AlignItems(ui.Stretch)
+		if s.At != nil {
+			row.Bind(s.At)
 		}
-		if !s.Inert {
-			el.Cursor(ui.CursorPointer)
-		}
-		if s.Menu != nil {
-			el = el.ContextMenu(s.Menu)
-		}
-		if s.Grab {
-			el.Focus()
+		switch {
+		case s.Open != nil:
+			ItemRow(row, s.Open.Shape, s.Open.Fill, s.Open.Line, s.Open.Tail)
+		case s.Focus:
+			row.DrawOver(func(p *ui.Painter, b ui.Rect) { p.Stroke(b, k.Accent, RadiusMD, 2) })
 		}
 		if s.Reveal {
-			el.ScrollIntoView()
+			row.ScrollIntoView()
 		}
-		el.Children(func() { rowBody(c, k, s) })
-		clicked = el.Clicked() && !s.Inert
-		ui.Box(c).Height(1).Margin(0, Space12).Background(k.RowLine)
+		row.Children(func() {
+			el := ui.ButtonBase(c.Key(s.Key)).Grow(1).MinWidth(0).MinHeight(ListRow).Padding(Space8, 0, Space8, Space12).Gap(Space10).
+				AlignItems(ui.Center).Justify(ui.Start).Radius(RadiusMD).Label(s.Label)
+			if s.Side == nil {
+				el.Padding(Space8, Space12)
+			}
+			if !s.Inert {
+				el.Cursor(ui.CursorPointer)
+			}
+			if s.Menu != nil {
+				el = el.ContextMenu(s.Menu)
+			}
+			if s.Grab {
+				el.Focus()
+			}
+			el.Children(func() { rowBody(c, k, s) })
+			clicked = el.Clicked() && !s.Inert
+			if s.Side != nil {
+				s.Side()
+			}
+		})
+		line := ui.Box(c).Height(1).Margin(0, Space12, 0, Space12+RowSign+Space10)
+		if s.Parted {
+			line.Background(k.RowLine)
+		}
 	})
 	return clicked
+}
+
+func RowMark(c *ui.Context, k Colors, key, label string, off, open bool) ui.Element {
+	ground := k.Button
+	if open {
+		ground = k.BG
+	}
+	b := ui.ButtonBase(c.Key(key)).Width(Tap).MinHeight(Tap).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
+		Radius(RadiusMD).Disabled(off).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
+	if off {
+		b.Opacity(.55)
+	}
+	b.Children(func() {
+		ui.Row(c).Size(rowMark, rowMark).Radius(answerCorner).Background(ground).Justify(ui.Center).AlignItems(ui.Center).
+			Children(func() { ui.Icon(c, Icon("check")).TextColor(k.FG) })
+	})
+	return b
 }
 
 func ListGhost(c *ui.Context, k Colors, s RowSpec, leaving bool, full *float32) (done bool) {
@@ -87,13 +144,13 @@ func ListGhost(c *ui.Context, k Colors, s RowSpec, leaving bool, full *float32) 
 	}
 	holder.Opacity(1-t).Translate(Space12*t, 0)
 	holder.Children(func() {
-		ui.Row(c).Shrink(0).MinHeight(ListRow).Padding(Space8, Space12).Gap(Space8).Children(func() { rowBody(c, k, s) })
+		ui.Row(c).Shrink(0).MinHeight(ListRow).Padding(Space8, Space12).Gap(Space10).AlignItems(ui.Center).Children(func() { rowBody(c, k, s) })
 	})
 	return leaving && t >= 0.999
 }
 
 func ListHead(c *ui.Context, k Colors, title string, extra func()) {
-	ui.Row(c).Wrap().MinHeight(Control).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Wrap().MinHeight(Control).Padding(0, ListEdge).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, title).FontSize(Body.Size).Bold().SingleLine()
 		if extra != nil {
 			extra()

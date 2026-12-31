@@ -92,8 +92,12 @@ func TestScenesTheComposerFocused(t *testing.T) {
 	}
 }
 
+const (
+	sentHint  = "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."
+	shownHint = "s1 is waiting on a screen; your message waits too, and it goes out once the screen is answered."
+)
+
 func TestScenesTheComposerHint(t *testing.T) {
-	const hint = "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."
 	for _, dark := range []bool{false, true} {
 		theme := "light"
 		if dark {
@@ -103,7 +107,7 @@ func TestScenesTheComposerHint(t *testing.T) {
 			app := newApp(t, blockedComposerFixture(t))
 			app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
 			tt := sized(t, app, 900, 760, dark)
-			mustText(t, tt, hint, "Send")
+			mustText(t, tt, shownHint, "Send")
 			if box := composerBox(t, tt); !samePx(box.H, 98) {
 				t.Errorf("the box with a wrapped hint is %.0f high, want 98", box.H)
 			}
@@ -233,8 +237,7 @@ func blockedComposerFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := goldenFixture(t)
 	st := f.status[fleetID]
-	hint := "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."
-	st.ComposerHint = hint
+	st.ComposerHint = sentHint
 	sup := *st.Supervisor
 	sup.Blocked = true
 	sup.Ask = &desktop.Ask{Question: "Allow Bash?", Options: []desktop.AskOption{{Label: "1 Yes", Keys: []string{"1"}}}}
@@ -254,7 +257,7 @@ func TestTheComposerHintSaysWhyAMessageWaits(t *testing.T) {
 		{"starting", "s1 is starting; your message waits."},
 		{"stopped", "s1 stopped: test; your message waits."},
 		{"luvus", "Luvus restarted; your message waits."},
-		{"blocked", "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."},
+		{"blocked", sentHint},
 		{"switching", "s1 switches to opus high after this turn; your message waits."},
 		{"ready", ""},
 		{"working", ""},
@@ -273,7 +276,7 @@ func TestTheComposerHintSaysWhyAMessageWaits(t *testing.T) {
 				}
 				return
 			}
-			mustText(t, tt, c.hint)
+			mustText(t, tt, strings.Replace(c.hint, sentHint, shownHint, 1))
 		})
 	}
 }
@@ -295,11 +298,11 @@ func TestTheComposerHintWrapsAndGrowsTheBox(t *testing.T) {
 
 	f = goldenFixture(t)
 	st = f.status[fleetID]
-	st.ComposerHint = "s1 is waiting on a screen in Needs; your message waits too, and it goes out once the screen is answered."
+	st.ComposerHint = sentHint
 	f.status[fleetID] = st
 	tt = sized(t, newApp(t, f), 900, 760, false)
 	two := composerBox(t, tt)
-	hint, ok = tt.Find(st.ComposerHint)
+	hint, ok = tt.Find(shownHint)
 	if !ok || !samePx(hint.H, 36) {
 		t.Fatalf("the two-line hint is %v, want 36 high", hint)
 	}
@@ -315,8 +318,7 @@ func TestTheBlockedHintOpensItsItem(t *testing.T) {
 	f := blockedComposerFixture(t)
 	app := newApp(t, f)
 	tt := sized(t, app, 1100, 760, false)
-	hint := f.status[fleetID].ComposerHint
-	click(t, tt, hint)
+	click(t, tt, shownHint)
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("screen = %v, want the Board", app.Screen)
 	}

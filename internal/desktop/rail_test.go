@@ -65,7 +65,7 @@ func TestATicketReadsItsAgeInTheBoardsUnits(t *testing.T) {
 	for _, age := range []string{"<1m", "1m", "59m", "1h", "23h", "1d", "2d"} {
 		n := 0
 		for _, text := range tt.Texts() {
-			if parts := strings.Split(text, " · "); strings.HasPrefix(text, "REPORT ") && slices.Contains(parts, age) {
+			if parts := strings.Split(text, " · "); strings.HasPrefix(text, "Report ") && slices.Contains(parts, age) {
 				n++
 			}
 		}
@@ -803,16 +803,15 @@ func TestAGhostAsksForTheFramesOfItsExit(t *testing.T) {
 func TestTheWaitingListShowsKeysOnlyWhereTheyWork(t *testing.T) {
 	for _, page := range []string{"Tasks", "Skills", "Alerts"} {
 		inBothThemes(t, page, func(t *testing.T, dark bool) {
-			tt := newTester(newApp(t, goldenFixture(t)))
+			f := goldenFixture(t)
+			tt := newTester(newApp(t, f))
 			tt.SetDark(dark)
 			tt.Frame()
+			h := &heldWindow{t: t, tt: tt}
 			chosen := func() (rows int) {
-				k := colorsFor(dark)
-				for _, label := range tt.Texts() {
-					if r, ok := tt.Find(label); ok && strings.Contains(label, ": ") && r.H >= kit.ListRow-pxRound {
-						if sameInk(tt.Image().RGBAAt(int(r.X)+1, int(r.Y+r.H/2)), k.Accent) {
-							rows++
-						}
+				for _, n := range f.status[fleetID].Needs.Items {
+					if h.rowLook(h.tt.Image(), n, dark) != "plain" {
+						rows++
 					}
 				}
 				return rows

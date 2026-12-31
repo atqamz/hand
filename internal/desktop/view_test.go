@@ -438,7 +438,7 @@ func TestTheBoardScreenListsTheNeeds(t *testing.T) {
 	app := newApp(t, goldenFixture(t))
 	tt := newTester(app)
 	click(t, tt, "Chat")
-	mustText(t, tt, "Waiting on you", "FAILED", "DECISION", "REPORT",
+	mustText(t, tt, "Waiting on you", "Failed a2", "Decision d1", "Report r1",
 		"Keep the old cookie name?",
 		"Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump",
 		"Cookie fixed")
@@ -1134,7 +1134,7 @@ func TestBackFromTheDecisionTaskReturnsToTheDecision(t *testing.T) {
 	if app.Screen != desktop.BoardScreen {
 		t.Fatalf("the close left %v, want the Board screen", app.Screen)
 	}
-	mustText(t, tt, "FAILED")
+	mustText(t, tt, "Failed a2")
 	mustNotText(t, tt, "The board could not be read")
 }
 

@@ -54,11 +54,11 @@ func TestTheOpenItemIsTheLastCardAboveTheMessageField(t *testing.T) {
 				h.open(need.Kind + ":" + need.Ref)
 				field := h.within(box, 0, float32(height))
 				h.within("Send", 0, float32(height))
-				item := h.within("The board", 0, field.Y)
+				item := h.within("Open ticket", 0, field.Y)
 				if right := float32(width); item.X < chatLeft(t, h.tt) || width >= kit.BoardWidth && item.X+item.W > right-kit.ListWidth {
 					t.Errorf("the item is at %v, want it in the chat", item)
 				}
-				if n := countNode(t, h.tt, "The board"); n != 1 {
+				if n := countNode(t, h.tt, "Open ticket"); n != 1 {
 					t.Errorf("the item is drawn %d times, want once", n)
 				}
 				if y, end := desktop.ChatScroll(h.app); y != end {
@@ -70,7 +70,7 @@ func TestTheOpenItemIsTheLastCardAboveTheMessageField(t *testing.T) {
 				h.tt.Scroll(item.X-8, item.Y+item.H/2, 0, -4000)
 				h.tt.Frame()
 				h.tt.Frame()
-				if moved, _ := h.tt.Find("The board"); moved.H > 0 && moved.Y <= item.Y {
+				if moved, _ := h.tt.Find("Open ticket"); moved.H > 0 && moved.Y <= item.Y {
 					t.Errorf("the item stays at %v while the chat scrolls", moved)
 				}
 				h.within(box, 0, float32(height))
@@ -106,7 +106,7 @@ func TestAnItemThatArrivesFoldedActsOnNoKeyUntilItOpens(t *testing.T) {
 				if line, _ := h.tt.Find(title); line.H > kit.Control+2*kit.Space8+1 || line.Y > row.Y || line.Y+line.H > field.Y {
 					t.Errorf("the folded item is at %v, want one line above %v", line, field)
 				}
-				if kind == "blocked" && width >= kit.BoardWidth && !h.sees("The question is in Needs") {
+				if kind == "blocked" && width >= kit.BoardWidth && !h.sees("Open the question") {
 					t.Error("the head does not say where the folded question is")
 				}
 				if need.DenyAt != "" {
@@ -126,7 +126,7 @@ func TestAnItemThatArrivesFoldedActsOnNoKeyUntilItOpens(t *testing.T) {
 				}
 				h.press(ui.KeyEscape)
 				h.wait()
-				if h.sees("Open") || !h.sees("The board") {
+				if h.sees("Open") || !h.sees("Open ticket") {
 					t.Fatalf("Escape does not open the item: %q", brief(h.tt))
 				}
 				if h.app.Draft != "wait" {
@@ -162,7 +162,7 @@ func TestFoldingKeepsTheAnswerAndItsUndo(t *testing.T) {
 				t.Fatalf("after Enter on the head the item is open: %v, want %v", !open, open)
 			}
 		}
-		h.scrollArea("The board", -9000)
+		h.scrollArea("Open ticket", -9000)
 		h.click("Keep the name d1?")
 		h.wait()
 		fold(true)
@@ -204,7 +204,7 @@ func TestARowOfTheListOpensItsItemOnceInTheChat(t *testing.T) {
 		h := answering(t, width, height, dark, decisionNeed("d1"), nil)
 		h.put(decisionNeed("d1"), reportNeed("r1"))
 		h.wait()
-		item, _ := h.tt.Find("The board")
+		item, _ := h.tt.Find("Open ticket")
 		h.tt.Scroll(item.X-8, item.Y+item.H/2, 0, -4000)
 		h.wait()
 		if y, end := desktop.ChatScroll(h.app); y == end {
@@ -212,7 +212,7 @@ func TestARowOfTheListOpensItsItemOnceInTheChat(t *testing.T) {
 		}
 		if width < kit.BoardWidth {
 			h.click("Needs")
-			if h.sees("Send answer") || h.sees("The board") && h.sees("Note") {
+			if h.sees("Send answer") || h.sees("Open ticket") && h.sees("Note") {
 				t.Fatal("the list draws the open item a second time")
 			}
 		}
@@ -236,7 +236,7 @@ func (h *heldWindow) reply(under ...desktop.Entry) {
 
 func (h *heldWindow) scrollUp(by float32) {
 	h.t.Helper()
-	item, _ := h.tt.Find("The board")
+	item, _ := h.tt.Find("Open ticket")
 	h.tt.Scroll(item.X-8, item.Y, 0, -by)
 	h.wait()
 }
@@ -261,7 +261,7 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 		"the operator's draft under a long question": {long: true, move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
 		"the operator's draft":                       {move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
 		"the operator's wheel": {move: func(h *heldWindow) {
-			item, _ := h.tt.Find("The board")
+			item, _ := h.tt.Find("Open ticket")
 			h.tt.Scroll(item.X-8, item.Y, 0, -60)
 		}, own: true},
 	} {
@@ -278,7 +278,7 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 					h.scrollUp(tc.up)
 				}
 				if tc.long {
-					h.scrollArea("The board", 9000)
+					h.scrollArea("Open ticket", 9000)
 				}
 				was, _ := h.tt.Find("Yes, keep it")
 				tc.move(h)
@@ -356,11 +356,11 @@ func TestWhatTheOperatorTypesInTheItemStaysWholeWhenAReplyMovesIt(t *testing.T) 
 				h.tabTo(field)
 				h.tt.Type("wait ")
 				h.scrollUp(60)
-				was, _ := h.tt.Find("The board")
+				was, _ := h.tt.Find("Open ticket")
 				h.reply()
 				h.tt.Frame()
 				h.tt.Frame()
-				if now, _ := h.tt.Find("The board"); samePx(now.Y, was.Y) {
+				if now, _ := h.tt.Find("Open ticket"); samePx(now.Y, was.Y) {
 					t.Fatal("the reply did not move the item, so the typing proves nothing")
 				}
 				h.tt.Type("for 2")
