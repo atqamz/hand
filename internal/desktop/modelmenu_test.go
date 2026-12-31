@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -488,8 +489,9 @@ func TestTheStartFormStartsTheChosenHarness(t *testing.T) {
 	mustText(t, tt, "Starting the supervisor…")
 }
 
-func TestTheStartFormLeavesTheComposerInTheWindow(t *testing.T) {
+func TestTheStartFormLeavesTheConversationAndTheComposerInTheWindow(t *testing.T) {
 	const hint = "No supervisor is running; your draft stays."
+	const startSays = "It takes your messages and starts new workers. Workers that already run keep going."
 	for _, size := range []struct{ width, height int }{{1084, 712}, {1280, 729}, {1440, 900}, {840, 712}} {
 		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
 			f := menuFixture(t, func(f *fixture) {
@@ -501,6 +503,9 @@ func TestTheStartFormLeavesTheComposerInTheWindow(t *testing.T) {
 					ms.Harnesses[i].Missing = h.Name + " not found on the board's PATH; restart the board after installing it"
 				}
 				f.models[fleetID] = ms
+				tl := f.timeline[fleetID]
+				tl.Entries = append(tl.Entries, slices.Repeat(tl.Entries[:1], 14)...)
+				f.timeline[fleetID] = tl
 			})
 			tt := sized(t, newApp(t, f), size.width, size.height, false)
 			if size.width < 900 {
@@ -511,6 +516,16 @@ func TestTheStartFormLeavesTheComposerInTheWindow(t *testing.T) {
 			r, ok := tt.Find(hint)
 			if !ok || int(r.Y+r.H) > size.height {
 				t.Fatalf("the composer hint ends at %v in a window %d high", r.Y+r.H, size.height)
+			}
+			log, ok := tt.Find("The conversation")
+			if !ok || int(log.H) < size.height/2 {
+				t.Fatalf("the conversation is %v high in a window %d high", log.H, size.height)
+			}
+			before, _ := tt.Find(startSays)
+			tt.Scroll(log.X+log.W/2, log.Y+log.H/2, 0, -100)
+			tt.Frame()
+			if after, ok := tt.Find(startSays); !ok || after.Y <= before.Y {
+				t.Fatalf("the conversation does not scroll: the start form stays at %v, was %v", after.Y, before.Y)
 			}
 		})
 	}
