@@ -635,3 +635,13 @@ func TestABeatFromAnIdleRunnerChangesNothingThatAnyoneReloads(t *testing.T) {
 		t.Fatalf("a silent runner must change the cursor and write nothing: events %d to %d, alerts %d to %d, cursor changed=%t", events, events3, alerts, alerts3, v3 != v)
 	}
 }
+
+func TestAHostNamedLikeARunnerIsToldApart(t *testing.T) {
+	runners := []state.Runner{{ID: 1, Name: "studio"}, {ID: 2, Name: "attic"}}
+	for host, want := range map[string]string{"kiln": "kiln", "studio": "studio (host)"} {
+		names := namedMachines(host, runners)
+		if names[0] != want || names[1] != "studio" || names[2] != "attic" {
+			t.Errorf("host %q is listed as %q beside %q and %q, want %q", host, names[0], names[1], names[2], want)
+		}
+	}
+}

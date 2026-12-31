@@ -434,11 +434,18 @@ func (b *Board) machineNames(ctx context.Context) (map[int64]string, error) {
 	if err != nil || len(runners) == 0 {
 		return nil, err
 	}
-	names := map[int64]string{0: hostName()}
+	return namedMachines(hostName(), runners), nil
+}
+
+func namedMachines(host string, runners []state.Runner) map[int64]string {
+	names := map[int64]string{0: host}
 	for _, rn := range runners {
 		names[rn.ID] = rn.Name
+		if rn.Name == host {
+			names[0] = host + " (host)"
+		}
 	}
-	return names, nil
+	return names
 }
 
 func (b *Board) apiMachines(ctx context.Context) ([]APIMachine, error) {
@@ -450,11 +457,15 @@ func (b *Board) apiMachines(ctx context.Context) ([]APIMachine, error) {
 	if err != nil {
 		return nil, err
 	}
+	names, err := b.machineNames(ctx)
+	if err != nil {
+		return nil, err
+	}
 	working := map[int64]int{}
 	for _, a := range live {
 		working[a.RunnerID]++
 	}
-	out := []APIMachine{{Name: hostName(), State: state.RunnerConnected, Working: working[0]}}
+	out := []APIMachine{{Name: names[0], State: state.RunnerConnected, Working: working[0]}}
 	for _, rn := range runners.Runners {
 		m := APIMachine{Name: rn.Name, State: rn.State, Working: working[rn.ID], OpenOrders: rn.OpenOrders, NeedsUpdate: rn.NeedsUpdate}
 		if rn.State == state.RunnerUnreachable {
