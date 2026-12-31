@@ -154,7 +154,11 @@ func (a *App) startForm(c *ui.Context, k kit.Colors, p palette) {
 			other := fields[i]
 			fields = append(slices.Delete(fields, i, i+1), other)
 		}
+		model, other, effort, account := pk.model, pk.other, pk.effort, pk.account
 		a.startGrid(c, k, fields)
+		if harness != h.Name || model != pk.model || other != pk.other || effort != pk.effort || account != pk.account {
+			a.hold.acted = 3
+		}
 		if harness != h.Name {
 			a.startHarness, a.startErr = harness, ""
 			c.Invalidate()
