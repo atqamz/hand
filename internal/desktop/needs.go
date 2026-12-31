@@ -1218,7 +1218,7 @@ func (a *App) keptNeedBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 		if a.BusyAction == "clean" {
 			label = "Cleaning…"
 		}
-		if ui.Button(c.Key("kept-clean:"+ref), label).Disabled(a.locked() || !loaded || dirtyFiles > 0).Clicked() {
+		if a.pressed(c, ui.Button(c.Key("kept-clean:"+ref), label).Disabled(a.locked() || !loaded || dirtyFiles > 0), a.keysOf(need), "clean", &a.boardScroll.Handle) {
 			digest := ""
 			if dirty != nil {
 				digest = dirty.Digest
@@ -1771,7 +1771,7 @@ func (a *App) answerOpen(d DecisionDetail) bool {
 func (a *App) answerOptions(c *ui.Context, k kit.Colors, p palette, d DecisionDetail, port *ui.Handle) {
 	if d.Decision.Status != "open" {
 		a.answeredDecision(c, k, p, d)
-		a.keptNote(c, p, d)
+		a.keptNote(c, p, d, port)
 		return
 	}
 	a.answerAsks(d)
@@ -1850,7 +1850,7 @@ func (a *App) answerRow(c *ui.Context, k kit.Colors, p palette, d DecisionDetail
 	})
 }
 
-func (a *App) keptNote(c *ui.Context, p palette, d DecisionDetail) {
+func (a *App) keptNote(c *ui.Context, p palette, d DecisionDetail, port *ui.Handle) {
 	ref := d.Decision.Ref
 	key := answerKey(a.Fleet.ID, ref)
 	if a.answerFor != key || a.secretNotes[key] || !unsentNote(a.AnswerNote, d.Decision.Answer) {
@@ -1872,7 +1872,7 @@ func (a *App) keptNote(c *ui.Context, p palette, d DecisionDetail) {
 		}
 		ui.Text(c, "Discard this note? This is the only copy.").FontSize(kit.Body.Size).TextColor(p.fail)
 		ui.Row(c).Gap(kit.Space8).Wrap().Children(func() {
-			if ui.Button(c.Key("note-discard-yes:"+ref), "Discard it").Clicked() {
+			if a.pressed(c, ui.Button(c.Key("note-discard-yes:"+ref), "Discard it"), key, "note-discard", port) {
 				a.noteArm = ""
 				a.dropAnswer(a.Fleet.ID, ref)
 			}

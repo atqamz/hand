@@ -439,7 +439,7 @@ func (a *App) saveSecretCard(ref string) {
 	})
 }
 
-func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, problem string, disabled bool) (submit, focused bool) {
+func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, problem string, disabled bool, place func(ui.Element)) (submit, focused bool) {
 	holder := a.secretHolder(owner)
 	a.secretSeen[owner] = true
 	ui.Column(c).Gap(kit.Space4).Children(func() {
@@ -465,6 +465,9 @@ func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, 
 					Background(ui.Transparent).Padding(0).Label(label).Disabled(disabled).InputMethod(false)
 				if problem != "" {
 					in.Error(problem)
+				}
+				if place != nil {
+					place(in)
 				}
 				from, to := in.TextSelection()
 				in.OnPaste(func(text string) bool {
@@ -539,11 +542,8 @@ func (a *App) secretCard(c *ui.Context, k kit.Colors, p palette, d DecisionDetai
 		a.sec.focusNext = false
 		a.sec.focus = "value:card:" + ref
 	}
-	var submit, focused bool
-	field := ui.Column(c.Key("secret-field"))
-	a.placeAnswer(field, of, "secret-value")
-	field.Children(func() {
-		submit, focused = a.secretField(c, k, p, "card:"+ref, "Value of "+name, a.cardErr[ref], busy)
+	submit, focused := a.secretField(c, k, p, "card:"+ref, "Value of "+name, a.cardErr[ref], busy, func(in ui.Element) {
+		a.placeAnswer(in, of, "secret-value")
 	})
 	submit = submit && a.answerSeen(c, of, "secret-value", port)
 	a.hold.noted = a.hold.noted || focused || a.cardBusy == ref || *a.secretHolder("card:" + ref) != ""
@@ -667,7 +667,7 @@ func (a *App) secretAddForm(c *ui.Context, k kit.Colors, p palette) {
 		Label("Add secret").Children(func() {
 		a.secretInput(c, k, "Name", "name", &a.sec.name)
 		a.secretInput(c, k, "Note", "note", &a.sec.note)
-		submit, _ := a.secretField(c, k, p, secretAdd, "Value of the new secret", a.sec.failed[secretAdd], busy)
+		submit, _ := a.secretField(c, k, p, secretAdd, "Value of the new secret", a.sec.failed[secretAdd], busy, nil)
 		ui.Row(c).Gap(kit.Space8).Children(func() {
 			label := "Save"
 			if a.sec.acting == secretAdd {
@@ -771,7 +771,7 @@ func (a *App) secretRow(c *ui.Context, k kit.Colors, p palette, s SecretEntry, h
 		})
 		if host && a.sec.editing == name {
 			key := secretSet + ":" + name
-			submit, _ := a.secretField(c, k, p, key, "New value of "+name, a.sec.failed[key], busy)
+			submit, _ := a.secretField(c, k, p, key, "New value of "+name, a.sec.failed[key], busy, nil)
 			ui.Row(c).Gap(kit.Space8).Children(func() {
 				label := "Save value"
 				if a.sec.acting == key {

@@ -920,7 +920,7 @@ func (a *App) narrowItem(c *ui.Context, k kit.Colors, p palette, items []Need, m
 		_, height = c.Size()
 	}
 	page.Children(func() {
-		ui.Scroll(c.Key("item-list")).Label("Needs and workers").Shrink(0).MaxHeight(height / 2).Children(func() {
+		ui.Scroll(c.Key("item-list")).Label("Needs and workers").Shrink(0).MaxHeight(max(0, min(height/2, height-3*kit.Space12-minItem))).Children(func() {
 			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
 				a.boardNotices(c, p)
 				a.limitCards(c, p)

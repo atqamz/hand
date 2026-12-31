@@ -30,7 +30,7 @@ func (h *heldWindow) tabTo(label string) {
 	h.t.Helper()
 	for range 200 {
 		h.press(ui.KeyTab)
-		if h.tt.Focused(label) && !h.tt.Focused("The board") && !h.tt.Focused("Your answer") {
+		if h.tt.Focused(label) && !h.tt.Focused("The board") && !h.tt.Focused("The page") && !h.tt.Focused("Your answer") {
 			return
 		}
 	}
@@ -81,14 +81,14 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 		h.wait()
 		return h
 	}
-	saved := func(f *fixture) int { return len(cardValues(f)) }
-	calls := func(call string) func(f *fixture) int { return func(f *fixture) int { return f.count(call) } }
+	saved := func(h *heldWindow) int { return len(cardValues(h.f)) }
+	calls := func(call string) func(h *heldWindow) int { return func(h *heldWindow) int { return h.f.count(call) } }
 	for name, tc := range map[string]struct {
 		open   func(t *testing.T, width, height int, dark bool) *heldWindow
 		label  string
 		area   string
 		away   float32
-		sent   func(f *fixture) int
+		sent   func(h *heldWindow) int
 		inkeys []ui.Key
 	}{
 		"blocked":    {open: screen("blocked"), label: nine[0], area: "Your answer", away: 9000, sent: calls("keys:enter")},
@@ -108,6 +108,31 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 			h.wait()
 			return h
 		}, label: "Discard 3 files", area: "The board", away: -9000, sent: calls("clean:a2")},
+		"clean": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
+			f := keptFixture(t, nil)
+			d := f.attemptRefs["a2"]
+			d.Attempt.Kept = strings.Repeat("it has uncommitted changes, ", 120)
+			f.attemptRefs["a2"] = d
+			return opened(t, f, width, height, dark)
+		}, label: "Clean worktree", area: "The board", away: -9000, sent: calls("clean:a2")},
+		"discard note": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
+			h := answering(t, width, height, dark, reportNeed("r1"), func(d *desktop.DecisionDetail) {
+				d.Decision.Status, d.Decision.Answer = "answered", "No"
+			})
+			h.app.OpenRef("d1")
+			h.wait()
+			h.app.AnswerNote = "keep it until May"
+			h.wait()
+			h.tabTo("Discard note")
+			h.press(ui.KeyEnter)
+			h.wait()
+			return h
+		}, label: "Discard it", area: "The page", away: -9000, sent: func(h *heldWindow) int {
+			if h.app.AnswerNote == "" {
+				return 1
+			}
+			return 0
+		}},
 		"force": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
 			h := answering(t, width, height, dark, screenOf("blocked", "Bash: rm -f build · Do you want to proceed?", "1 Yes", "2 No"), nil)
 			h.tabTo("Screen misread?")
@@ -131,7 +156,7 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 			h.press(ui.KeyEnter)
 			h.wait()
 			return h
-		}, label: "Delete now", area: "The board", away: -9000, sent: func(f *fixture) int { return len(f.gcLog) }},
+		}, label: "Delete now", area: "The board", away: -9000, sent: func(h *heldWindow) int { return len(h.f.gcLog) }},
 	} {
 		keys := map[string]ui.Key{"Enter": ui.KeyEnter, "Space": ui.KeySpace}
 		if tc.inkeys != nil {
@@ -147,7 +172,7 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 						t.Fatal("the button did not scroll out of view")
 					}
 					h.press(key)
-					if n := tc.sent(h.f); n != 0 {
+					if n := tc.sent(h); n != 0 {
 						t.Fatalf("acted %d times while the button was out of view", n)
 					}
 					h.wait()
@@ -155,7 +180,7 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 						t.Fatal("the key did not bring the button into view")
 					}
 					h.press(key)
-					if n := tc.sent(h.f); n != 1 {
+					if n := tc.sent(h); n != 1 {
 						t.Fatalf("acted %d times with the button in view, want 1", n)
 					}
 				})
@@ -164,32 +189,46 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 	}
 }
 
+func (h *heldWindow) zoom(percent int) {
+	h.t.Helper()
+	if percent == 100 {
+		return
+	}
+	h.app.Zoom = float32(percent) / 100
+	h.wait()
+	click(h.t, h.tt, "Needs")
+	h.wait()
+}
+
 func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 	labels := []string{"1 Yes", "2 Yes, and don't ask again for go test commands in this folder",
 		"3 Yes, and allow all edits during this session (shift+tab)", "4 No, and tell the agent what to do differently (esc)"}
 	last := labels[3]
-	for _, size := range [][2]int{{1100, 760}, {1100, 560}, {1100, 580}, {1100, 620}, {900, 560}, {900, 600}, {900, 620}, {860, 480}, {1512, 380}} {
+	for _, size := range [][3]int{{1100, 760, 100}, {1100, 560, 100}, {1100, 580, 100}, {1100, 620, 100}, {900, 560, 100}, {900, 600, 100},
+		{900, 620, 100}, {860, 480, 100}, {1512, 380, 100}, {1280, 480, 150}, {1366, 480, 175}} {
+		whole := 17 * drawnZoom(float32(size[2])/100, size[0])
 		for _, length := range []int{46, 108, 200} {
 			title := strings.Repeat("Bash: go test ./internal/desktop -count=1 && git push · ", 4)[:length]
-			inBothThemes(t, fmt.Sprintf("%dx%d/%d", size[0], size[1], length), func(t *testing.T, dark bool) {
+			inBothThemes(t, fmt.Sprintf("%dx%d@%d/%d", size[0], size[1], size[2], length), func(t *testing.T, dark bool) {
 				for _, kind := range []string{"blocked", "worker"} {
 					need := screenOf(kind, title, labels...)
 					if length == 200 {
 						need.DenyAt = "2026-11-09T12:01:30Z"
 					}
 					h := answering(t, size[0], size[1], dark, need, nil)
+					h.zoom(size[2])
 					sent := func() int { return h.f.count("keys:down down down enter") + h.f.count("akeys:a1:4") }
 					r, _ := h.tt.Find(last)
-					if size[1] == 760 && r.H < 17 {
+					if size[1] == 760 && r.H < whole {
 						t.Fatalf("%s: %.0f px of the last answer in view in a window with room for all four", kind, r.H)
 					}
 					h.press(ui.Key4)
-					if n := sent(); n != 0 && r.H < 17 {
+					if n := sent(); n != 0 && r.H < whole {
 						t.Fatalf("%s: 4 sent an answer with %.0f px of it in view", kind, r.H)
 					}
 					if sent() == 0 {
 						h.wait()
-						if r, _ = h.tt.Find(last); r.H < 17 {
+						if r, _ = h.tt.Find(last); r.H < whole {
 							t.Fatalf("%s: 4 brought %.0f px of its answer into view", kind, r.H)
 						}
 						h.press(ui.Key4)
@@ -205,6 +244,7 @@ func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 				need.Title = title
 				setStatus(f, func(st *desktop.Status) { st.Needs.Items, st.Needs.Waiting = []desktop.Need{need}, 1 })
 				h := opened(t, f, size[0], size[1], dark)
+				h.zoom(size[2])
 				dir := t.TempDir()
 				var pictures []string
 				for i := range 4 {
@@ -214,12 +254,27 @@ func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 				h.click("Add picture")
 				h.wait()
 				h.scrollArea("Your answer", 9000)
-				if r, _ := h.tt.Find("Send answer"); r.H < 17 {
+				if r, _ := h.tt.Find("Send answer"); r.H < whole {
 					t.Fatalf("%.0f px of Send answer in view at the end of the answer row", r.H)
 				}
 			})
 		}
 	}
+}
+
+func TestTheFirstEnterInTheValueFieldSavesIt(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := answering(t, width, height, dark, decisionNeed("d1"), func(d *desktop.DecisionDetail) {
+			d.Secret = &desktop.SecretAsk{Name: "deploy-key"}
+		})
+		h.tabTo("Value of deploy-key")
+		h.tt.Type(madeUpSecret)
+		h.wait()
+		h.press(ui.KeyEnter)
+		if n := len(cardValues(h.f)); n != 1 {
+			t.Fatalf("the first Enter in the field that Tab brought into view saved %d values, want 1", n)
+		}
+	})
 }
 
 func TestNoKeySendsAnAnswerThatItsItemCutsOff(t *testing.T) {
