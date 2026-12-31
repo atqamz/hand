@@ -2,10 +2,12 @@ package desktop_test
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -86,7 +88,8 @@ func TestABoardThatDoesNotListAnswerAttachmentsGetsNoPicker(t *testing.T) {
 
 func TestAFailedAnswerPictureBlocksTheAnswerUntilRetriedOrRemoved(t *testing.T) {
 	f := answerPicFixture(t)
-	app := newApp(t, f)
+	app, now := newApp(t, f), time.Now()
+	app.Now = func() time.Time { return now }
 	pic := fileOf(t, t.TempDir(), "login-error.png", 1024)
 	f.uploadErr = errors.New("the connection dropped")
 	app.Pick = func() []string { return []string{pic} }
@@ -100,6 +103,8 @@ func TestAFailedAnswerPictureBlocksTheAnswerUntilRetriedOrRemoved(t *testing.T) 
 	}
 	f.uploadErr = nil
 	app.RetryAnswerPicture(app.AnswerPictureID(0))
+	tt.Frame()
+	now = now.Add(time.Second)
 	tt.Frame()
 	click(t, tt, "Send answer")
 	if len(f.answerFiles) != 1 {
@@ -371,6 +376,65 @@ func TestPastedAndDroppedPicturesKeepTheRulesOfTheButton(t *testing.T) {
 		mustText(t, tt, "10.0 MiB is over the 10 MiB limit. Paste its path instead.")
 		if len(f.uploaded) != 0 {
 			t.Fatal("a picture over the limit was uploaded")
+		}
+	})
+}
+
+func picturedAnswer(t *testing.T, width, height int, dark bool, pictures int) *heldWindow {
+	t.Helper()
+	h := answering(t, width, height, dark, decisionNeed("d1"), nil)
+	h.f.features = []string{"answer_attachments"}
+	dir := t.TempDir()
+	for i := range pictures {
+		h.app.AttachAnswer(fileOf(t, dir, fmt.Sprintf("login-error-on-the-second-try-%d.png", i), 1024))
+	}
+	h.wait()
+	if n := h.app.AnswerPictures(); n != pictures {
+		t.Fatalf("%d pictures, want %d", n, pictures)
+	}
+	h.scrollArea("Your answer", 9000)
+	return h
+}
+
+func TestAPictureThatJustMovedIsNotRemoved(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := picturedAnswer(t, width, height, dark, 3)
+		const remove = "Remove login-error-on-the-second-try-0.png"
+		was, _ := h.tt.Find(remove)
+		h.app.LoseAnswerPicture()
+		h.tt.Frame()
+		h.tt.Frame()
+		if now, _ := h.tt.Find(remove); samePx(now.Y+now.H, was.Y+was.H) {
+			t.Fatalf("%q stays at %v, so the click proves nothing", remove, now)
+		}
+		h.click(remove)
+		h.wait()
+		if n := h.app.AnswerPictures(); n != 2 {
+			t.Fatalf("a click right after the move left %d pictures, want 2", n)
+		}
+		h.click(remove)
+		h.wait()
+		if n := h.app.AnswerPictures(); n != 1 {
+			t.Errorf("a click after a second left %d pictures, want 1", n)
+		}
+	})
+}
+
+func TestAnAnswerIsSentRightAfterItsPictureIsRemoved(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := picturedAnswer(t, width, height, dark, 1)
+		h.app.AnswerChoice = keepIt
+		h.wait()
+		h.scrollArea("Your answer", -9000)
+		h.click("Remove login-error-on-the-second-try-0.png")
+		h.tt.Frame()
+		if n := h.app.AnswerPictures(); n != 0 {
+			t.Fatalf("%d pictures stayed after Remove", n)
+		}
+		h.click("Send answer")
+		h.wait()
+		if n := h.f.count("answer:d1"); n != 1 || len(h.f.answerFiles) != 0 {
+			t.Errorf("the answer was sent %d times, with the files %q", n, h.f.answerFiles)
 		}
 	})
 }

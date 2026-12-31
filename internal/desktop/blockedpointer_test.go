@@ -43,10 +43,10 @@ func TestTheChatTabPointsAtTheBlockedAskAndOpensIt(t *testing.T) {
 				if n := countExact(tt, ask); n != 0 {
 					t.Fatalf("the blocked card still shows the ask %d times behind another open item", n)
 				}
-				if n := countExact(tt, "The question is in Needs"); n != 2 {
+				if n := countExact(tt, "Open the question"); n != 2 {
 					t.Fatalf("the pointer is shown %d times, want its label and its text once", n)
 				}
-				click(t, tt, "The question is in Needs")
+				click(t, tt, "Open the question")
 				tt.Frame()
 				if n := countExact(tt, ask); n != 1 {
 					t.Fatalf("the ask is shown %d times after the pointer, want once", n)
@@ -60,8 +60,8 @@ func TestTheChatTabPointsAtTheBlockedAskAndOpensIt(t *testing.T) {
 func TestThePointerSaysScreenWhenThereIsNoAsk(t *testing.T) {
 	tt := sized(t, newApp(t, blockedScreen(t, false)), 1100, 760, false)
 	closeNeed(t, tt)
-	mustText(t, tt, "The screen is in Needs")
-	mustNotText(t, tt, "The question is in Needs")
+	mustText(t, tt, "Open the screen")
+	mustNotText(t, tt, "Open the question")
 }
 
 func TestNoPointerWithoutABlockedSupervisor(t *testing.T) {
@@ -70,8 +70,8 @@ func TestNoPointerWithoutABlockedSupervisor(t *testing.T) {
 			continue
 		}
 		tt := sized(t, newApp(t, c.fixture(t)), 1100, 760, false)
-		mustNotText(t, tt, "The question is in Needs")
-		mustNotText(t, tt, "The screen is in Needs")
+		mustNotText(t, tt, "Open the question")
+		mustNotText(t, tt, "Open the screen")
 	}
 }
 
@@ -91,8 +91,8 @@ func TestNoPointerWhileNeedsHoldsNoBlockedItem(t *testing.T) {
 	st.Needs.Items = slices.DeleteFunc(slices.Clone(st.Needs.Items), func(n desktop.Need) bool { return n.Kind == "blocked" })
 	f.status[fleetID] = st
 	tt := sized(t, newApp(t, f), 1100, 760, false)
-	mustNotText(t, tt, "The question is in Needs")
-	mustNotText(t, tt, "The screen is in Needs")
+	mustNotText(t, tt, "Open the question")
+	mustNotText(t, tt, "Open the screen")
 }
 
 func TestAnUnreadStatusShowsNoPointer(t *testing.T) {
@@ -102,7 +102,7 @@ func TestAnUnreadStatusShowsNoPointer(t *testing.T) {
 	app.Refresh()
 	tt := sized(t, app, 1100, 760, false)
 	mustText(t, tt, "unknown")
-	mustNotText(t, tt, "The question is in Needs")
+	mustNotText(t, tt, "Open the question")
 }
 
 func TestABlockedHeldSupervisorKeepsThePointer(t *testing.T) {
@@ -114,24 +114,23 @@ func TestABlockedHeldSupervisorKeepsThePointer(t *testing.T) {
 	f.status[fleetID] = st
 	tt := sized(t, newApp(t, f), 1100, 760, false)
 	closeNeed(t, tt)
-	mustText(t, tt, "The question is in Needs")
+	mustText(t, tt, "Open the question")
 }
 
 func TestAnUnreadBlockedStatusLeavesTheComposerHintPlain(t *testing.T) {
-	const hint = "s1 is waiting on a screen in Needs; your message waits too."
 	f := blockedScreen(t, true)
 	st := f.status[fleetID]
-	st.ComposerHint = hint
+	st.ComposerHint = sentHint
 	f.status[fleetID] = st
 	app := newApp(t, f)
 	tt := sized(t, app, 1100, 760, false)
-	if n := countExact(tt, hint); n != 2 {
+	if n := countExact(tt, shownHint); n != 2 {
 		t.Fatalf("a blocked supervisor's hint is shown %d times, want a link with its label and text", n)
 	}
 	f.fail = errors.New("the status read failed")
 	app.Refresh()
 	tt = sized(t, app, 1100, 760, false)
-	if n := countExact(tt, hint); n > 1 {
+	if n := countExact(tt, shownHint); n > 1 {
 		t.Fatalf("an unread status keeps the hint a link (%d)", n)
 	}
 }
@@ -147,7 +146,7 @@ func TestThePointerBringsTheBlockedItemIntoViewOnAWideWindow(t *testing.T) {
 			if y, max := desktop.ChatScroll(app); y != 0 || max == 0 {
 				t.Fatalf("the conversation does not scroll to its start: y=%v max=%v", y, max)
 			}
-			click(t, tt, "The question is in Needs")
+			click(t, tt, "Open the question")
 			tt.Frame()
 			tt.Frame()
 			r, ok := tt.Find(ask)
@@ -167,7 +166,7 @@ func TestThePointerScrollsTheBlockedItemIntoViewOnlyOnce(t *testing.T) {
 			app := newApp(t, blockedWithAnotherOpen(t))
 			tt := sized(t, app, 1100, 360, dark)
 			openWorkerRow(t, tt, 1100)
-			click(t, tt, "The question is in Needs")
+			click(t, tt, "Open the question")
 			tt.Frame()
 			tt.Frame()
 			if y, max := desktop.ChatScroll(app); y == 0 {
@@ -189,7 +188,7 @@ func TestThePointerLinkIsDrawnInTheAccentColour(t *testing.T) {
 		t.Run(fmt.Sprint("dark=", dark), func(t *testing.T) {
 			tt := sized(t, newApp(t, blockedWithAnotherOpen(t)), windowWidth, windowHeight, dark)
 			openWorkerRow(t, tt, windowWidth)
-			link := bandRect(t, tt, "The question is in Needs")
+			link := bandRect(t, tt, "Open the question")
 			if n := countNear(tt.Image(), link, kit.ColorsFor(dark).Accent, 12); n < 40 {
 				t.Errorf("%d accent pixels in the pointer link, want its text drawn in the accent", n)
 			}

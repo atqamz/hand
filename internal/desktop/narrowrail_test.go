@@ -87,7 +87,7 @@ func TestTheNarrowListHoldsEveryTicketAndKeepsTheFocusedOneInView(t *testing.T) 
 				}
 			}
 			mustText(t, tt, "+3 more")
-			page, ok := tt.Find("The board")
+			page, ok := tt.Find("Needs and workers")
 			if !ok {
 				t.Fatalf("no list in %q", tt.Texts())
 			}

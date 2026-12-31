@@ -90,7 +90,7 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, height 
 		if folded || short == nil {
 			a.itemHead(c, k, p, need, look, folded)
 		}
-		a.boardScrollArea(c).Shrink(bodyShrinkFirst).MinHeight(minItemRow).Hidden(folded).Children(func() {
+		a.boardScrollArea(c, "Open ticket").Shrink(bodyShrinkFirst).MinHeight(minItemRow).Hidden(folded).Children(func() {
 			if !folded && short != nil {
 				ui.Column(c).Padding(kit.Space8, kit.ItemInset).Children(short)
 				a.itemHead(c, k, p, need, look, false)

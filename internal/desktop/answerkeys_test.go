@@ -28,7 +28,7 @@ func (h *heldWindow) tabTo(label string) {
 	h.t.Helper()
 	for range 200 {
 		h.press(ui.KeyTab)
-		if h.tt.Focused(label) && !h.tt.Focused("The board") && !h.tt.Focused("The page") && !h.tt.Focused("Your answer") {
+		if h.tt.Focused(label) && !h.tt.Focused("Open ticket") && !h.tt.Focused("The page") && !h.tt.Focused("Your answer") && !h.tt.Focused("Needs and workers") {
 			return
 		}
 	}
@@ -91,9 +91,9 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 	}{
 		"blocked":    {open: screen("blocked"), label: nine[0], area: "Your answer", away: 9000, sent: calls("keys:enter")},
 		"worker":     {open: screen("worker"), label: nine[0], area: "Your answer", away: 9000, sent: calls("akeys:a1:1")},
-		"Not now":    {open: secret, label: "Not now", area: "The board", away: -9000, sent: calls("answer:d1")},
-		"Save value": {open: secret, label: "Save value", area: "The board", away: -9000, sent: saved},
-		"value field": {open: secret, label: "Value of deploy-key", area: "The board", away: -9000, sent: saved,
+		"Not now":    {open: secret, label: "Not now", area: "Open ticket", away: -9000, sent: calls("answer:d1")},
+		"Save value": {open: secret, label: "Save value", area: "Open ticket", away: -9000, sent: saved},
+		"value field": {open: secret, label: "Value of deploy-key", area: "Open ticket", away: -9000, sent: saved,
 			inkeys: []ui.Key{ui.KeyEnter}},
 		"discard": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
 			f := keptFixture(t, dirtyThree())
@@ -105,14 +105,14 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 			h.press(ui.KeyEnter)
 			h.wait()
 			return h
-		}, label: "Discard 3 files", area: "The board", away: -9000, sent: calls("clean:a2")},
+		}, label: "Discard 3 files", area: "Open ticket", away: -9000, sent: calls("clean:a2")},
 		"clean": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
 			f := keptFixture(t, nil)
 			d := f.attemptRefs["a2"]
 			d.Attempt.Kept = strings.Repeat("it has uncommitted changes, ", 120)
 			f.attemptRefs["a2"] = d
 			return opened(t, f, width, height, dark)
-		}, label: "Clean worktree", area: "The board", away: -9000, sent: calls("clean:a2")},
+		}, label: "Clean worktree", area: "Open ticket", away: -9000, sent: calls("clean:a2")},
 		"discard note": {open: func(t *testing.T, width, height int, dark bool) *heldWindow {
 			h := answering(t, width, height, dark, reportNeed("r1"), func(d *desktop.DecisionDetail) {
 				d.Decision.Status, d.Decision.Answer = "answered", "No"
@@ -154,7 +154,7 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 			h.press(ui.KeyEnter)
 			h.wait()
 			return h
-		}, label: "Delete now", area: "The board", away: -9000, sent: func(h *heldWindow) int { return len(h.f.gcLog) }},
+		}, label: "Delete now", area: "Open ticket", away: -9000, sent: func(h *heldWindow) int { return len(h.f.gcLog) }},
 	} {
 		keys := map[string]ui.Key{"Enter": ui.KeyEnter, "Space": ui.KeySpace}
 		if tc.inkeys != nil {
@@ -403,8 +403,8 @@ func TestEnterAwayFromTheSendButtonSendsNoAnswerThatIsOutOfView(t *testing.T) {
 		h := answering(t, width, height, dark, decisionNeed("d1"), nil)
 		h.press(ui.Key1)
 		h.wait()
-		h.scrollArea("The board", -9000)
-		r, _ := h.tt.Find("The board")
+		h.scrollArea("Open ticket", -9000)
+		r, _ := h.tt.Find("Open ticket")
 		h.tt.ClickAt(r.X+r.W-30, r.Y+r.H/2)
 		h.wait()
 		if h.sees("Yes, keep it") || h.tt.Focused("Send answer") {
@@ -423,8 +423,8 @@ func TestAKeySendsNoAnswerThatIsPartlyOutOfView(t *testing.T) {
 		h.press(ui.Key1)
 		h.wait()
 		whole, _ := h.tt.Find("Yes, keep it")
-		board, _ := h.tt.Find("The board")
-		h.scrollArea("The board", whole.Y+whole.H/2-board.Y-board.H)
+		board, _ := h.tt.Find("Open ticket")
+		h.scrollArea("Open ticket", whole.Y+whole.H/2-board.Y-board.H)
 		if part, _ := h.tt.Find("Yes, keep it"); part.H < 3 || part.H > whole.H-3 {
 			t.Fatalf("%.0f of %.0f px of the option in view, so the window proves nothing", part.H, whole.H)
 		}
@@ -458,6 +458,20 @@ func TestPicksTooFarApartToShowTogetherAreShownInTurn(t *testing.T) {
 		h.press(ui.KeyEnter)
 		if n := h.f.count("answer:d1"); n != 1 {
 			t.Fatalf("%d answers sent after both picks were shown, want 1", n)
+		}
+	})
+}
+
+func TestQueuedMessagesCanBeTypedRightAfterTheLinkOpensTheButton(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := answering(t, width, height, dark, screenOf("blocked", "Bash: rm -f build · Do you want to proceed?", "1 Yes", "2 No"), nil)
+		h.click("Screen misread?")
+		h.tt.Advance(300 * time.Millisecond)
+		h.tt.Frame()
+		h.click("Type queued messages anyway")
+		h.wait()
+		if n := h.f.count("control:force"); n != 1 {
+			t.Errorf("the messages were typed %d times, want once", n)
 		}
 	})
 }

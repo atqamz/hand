@@ -50,7 +50,7 @@ func TestScenesNeeds(t *testing.T) {
 		want   []string
 	}{
 		{"bands-report-open", func(*desktop.Status) {}, func(t *testing.T, tt *ui.Tester) { click(t, tt, "Cookie fixed") },
-			[]string{"FAILED", "DECISION", "REPORT", "Mark read", "Open r1", "All tests pass."}},
+			[]string{"Failed a2 · ", "Decision d1 · ", "Report r1 · ", "REPORT", "Mark read", "Open r1", "All tests pass."}},
 		{"decision-open", func(*desktop.Status) {}, func(t *testing.T, tt *ui.Tester) { click(t, tt, "Keep the old cookie name?") },
 			[]string{"Yes, keep it", "No, rename it", "Send answer", "Open d1"}},
 		{"failure-open", func(*desktop.Status) {}, nil, []string{"FAILED", reason, "View a2"}},
@@ -102,7 +102,7 @@ func TestTheOpenNeedHasTheTonedHeaderOfItsBand(t *testing.T) {
 	}
 }
 
-func TestNeedsRunDownTheRightColumnInTheBoardsOrderAndCountEachKind(t *testing.T) {
+func TestNeedsRunDownTheRightColumnInTheBoardsOrderAndNameEachKind(t *testing.T) {
 	inBothThemes(t, "1440", func(t *testing.T, dark bool) {
 		f := needsWith(t, func(st *desktop.Status) {
 			st.Needs.Items = []desktop.Need{
@@ -131,12 +131,7 @@ func TestNeedsRunDownTheRightColumnInTheBoardsOrderAndCountEachKind(t *testing.T
 			}
 			last = r.Y
 		}
-		mustText(t, tt, "Waiting on you", "1 failed", "2 decisions", "2 reports")
-		for _, kind := range []string{"FAILED", "DECISION", "REPORT"} {
-			if n := countText(t, tt, kind); n == 0 {
-				t.Errorf("no %q word on a ticket", kind)
-			}
-		}
+		mustText(t, tt, "Waiting on you", "Failed a2", "Decision d1", "Decision d2", "Report r1", "Report r2")
 	})
 }
 

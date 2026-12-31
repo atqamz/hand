@@ -115,7 +115,7 @@ func TestTheTabsHoldTheirPanelAcrossARepaintAndNeverSwitchThemselves(t *testing.
 		t.Fatalf("the repaint changed the draft to %q", app.Draft)
 	}
 	click(t, tt, "Needs")
-	mustText(t, tt, "FAILED")
+	mustText(t, tt, "Failed a2")
 	mustNotText(t, tt, "Message the supervisor")
 	clickWorkingTab(t, tt)
 	mustText(t, tt, "Fix login")
@@ -916,7 +916,11 @@ func TestClosingAFinishedWorkerLeavesTheListWithTheFocus(t *testing.T) {
 			tt.Key(0, ui.KeyEscape)
 			tt.Frame()
 			tt.Frame()
-			if !tt.Focused("The board") {
+			list := "Open ticket"
+			if width < kit.BoardWidth {
+				list = "Working list"
+			}
+			if !tt.Focused(list) {
 				t.Errorf("%d px: closing the finished %s left nothing focused: %q", width, r.Ref, tt.Texts())
 			}
 		})

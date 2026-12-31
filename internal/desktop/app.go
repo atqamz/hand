@@ -115,6 +115,9 @@ type App struct {
 	feedTop     float32
 	feedBox     ui.Handle
 	cardBox     ui.Handle
+	listPort    ui.Handle
+	listBody    ui.Handle
+	rowBoxes    map[string]*ui.Handle
 	fieldBox    ui.Handle
 	noticeFor   [2]string
 	StopArmed   bool

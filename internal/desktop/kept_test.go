@@ -94,6 +94,25 @@ func TestKeepingTheChangesDisarmsTheConfirmation(t *testing.T) {
 	}
 }
 
+func TestTheConfirmationComesBackRightAfterKeepThem(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		f := keptFixture(t, dirtyThree())
+		app, clock := newApp(t, f), newFakeClock()
+		app.Now = clock.Now
+		h := &heldWindow{t: t, f: f, app: app, tt: sized(t, app, width, height, dark), clock: clock}
+		h.wait()
+		h.scrollArea("Open ticket", 9000)
+		h.click("Discard changes and clean")
+		h.wait()
+		h.scrollArea("Open ticket", 9000)
+		h.click("Keep them")
+		h.tt.Frame()
+		h.click("Discard changes and clean")
+		h.tt.Frame()
+		mustText(t, h.tt, "Discard 3 files")
+	})
+}
+
 func TestACleanWorktreeCleansWithoutDiscard(t *testing.T) {
 	f := keptFixture(t, &desktop.Dirty{Total: 0, Digest: keptDigest})
 	tt := darkTester(newApp(t, f), false)

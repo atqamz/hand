@@ -175,6 +175,7 @@ func (a *App) AttachAnswerBytes(data []byte) {
 }
 
 func (a *App) addAnswerPic(ch chip, r *refusal) {
+	a.hold.acted = 3
 	if len(a.answerPics) >= answerPicsMax {
 		r = &refusal{"At most 10 pictures go in one answer.", false}
 	}
@@ -263,6 +264,7 @@ func (a *App) RemoveAnswerPicture(id int) {
 	}
 	a.answerPics = append(a.answerPics[:i], a.answerPics[i+1:]...)
 	a.answerWhy = ""
+	a.hold.acted = 3
 }
 
 func (a *App) answerPictures(c *ui.Context, k kit.Colors) {

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -38,6 +39,15 @@ type heldTicket struct {
 	built   time.Time
 	moved   time.Time
 	shaken  int
+	acted   int
+	rows    rowPlaces
+}
+
+type rowPlaces struct {
+	size [2]float32
+	port float32
+	end  scrollEnd
+	at   map[string]float32
 }
 
 type itemPlace struct {
@@ -46,6 +56,15 @@ type itemPlace struct {
 	head, foot    float32
 	feed          float32
 	inFeed, under float32
+	room          float32
+	says          string
+	body, answer  float32
+}
+
+type scrollEnd struct{ y, most float32 }
+
+func (was scrollEnd) pulled(is scrollEnd) bool {
+	return was.most-is.most > .5 && was.y-is.y > .5
 }
 
 func switchedTicket() heldTicket {
@@ -74,10 +93,13 @@ func (a *App) useAnswer(ref string) {
 }
 
 func (a *App) onAnswer(key string, fn func()) {
-	shown := a.answerFor
+	shown, acted := a.answerFor, a.hold.acted
 	a.switchAnswer(key)
 	fn()
 	a.switchAnswer(shown)
+	if shown != key {
+		a.hold.acted = acted
+	}
 }
 
 func (a *App) answerFleet() string {
@@ -171,21 +193,36 @@ func (a *App) placeOfItem(c *ui.Context) itemPlace {
 	return itemPlace{
 		of: a.hold.aimed, size: [3]float32{w, h, card.W}, head: card.Y, foot: card.Y + card.H,
 		feed: feed.Y, inFeed: card.Y - a.logBox.Bounds(c).Y, under: feed.Y + feed.H + field,
+		room: feed.H, says: strings.Join(a.picked(), "\x00") + "\x00\x00" + a.AnswerNote + "\x00" + a.cleanArm,
+		body: a.boardScroll.MaxY, answer: a.answerScroll.MaxY,
 	}
 }
 
 func (a *App) noteMove(c *ui.Context) {
 	was, is := a.hold.place, a.placeOfItem(c)
+	if kind := a.hold.was.Kind; kind == "worker" || kind == "blocked" {
+		is.body = 0
+	}
 	a.hold.place = is
+	if was.of != is.of {
+		a.hold.acted = 3
+	}
 	if was.of == "" || was.of != is.of || was.size != is.size {
 		return
 	}
-	differ := func(x, y float32) bool { return x-y > .5 || y-x > .5 }
 	if differ(was.under, is.under) || differ(was.feed, is.feed) {
 		a.hold.shaken = 3
 	}
+	if was.says != is.says || differ(was.room, is.room) {
+		a.hold.acted = 3
+	}
+	own := a.hold.acted > 0
+	if !own && was.foot-was.head-is.foot+is.head > .5 {
+		a.hold.shaken = 3
+	}
 	head, foot := differ(was.head, is.head), differ(was.foot, is.foot)
-	if a.hold.shaken > 0 && (head || foot) || head && foot && differ(was.inFeed, is.inFeed) {
+	slid := !own && !head && !foot && (differ(was.body, is.body) || differ(was.answer, is.answer))
+	if a.hold.shaken > 0 && (head || foot) || head && foot && differ(was.inFeed, is.inFeed) || slid {
 		a.hold.moved = a.hold.built
 	}
 }
@@ -423,6 +460,60 @@ func (a *App) noteList(items []Need) {
 	}
 	a.hold.list, a.hold.drawn = list, true
 }
+
+func (a *App) rowAt(key string) *ui.Handle {
+	h := a.rowBoxes[key]
+	if h == nil {
+		if a.rowBoxes == nil {
+			a.rowBoxes = map[string]*ui.Handle{}
+		}
+		h = &ui.Handle{}
+		a.rowBoxes[key] = h
+	}
+	return h
+}
+
+func (a *App) noteRows(c *ui.Context, items []Need) {
+	w, h := c.Size()
+	port, body := a.listPort.Bounds(c), a.listBody.Bounds(c)
+	is := rowPlaces{size: [2]float32{w, h}, port: port.Y, end: scrollEnd{port.Y - body.Y, body.H - port.H}, at: map[string]float32{}}
+	for _, n := range items {
+		if box := a.rowAt(needKey(n)).Bounds(c); box.H > 0 {
+			is.at[needKey(n)] = box.Y - body.Y
+		}
+	}
+	maps.DeleteFunc(a.rowBoxes, func(key string, _ *ui.Handle) bool { return a.needAt(items, key) < 0 })
+	was := a.hold.rows
+	a.hold.rows = is
+	if was.size != is.size || len(was.at) == 0 {
+		return
+	}
+	pulled := was.end.pulled(is.end)
+	for key, y := range is.at {
+		if old, ok := was.at[key]; ok && (pulled || differ(old+was.port, y+is.port)) {
+			a.hold.shifted = a.hold.built
+			return
+		}
+	}
+}
+
+func (a *App) rowPressed(c *ui.Context, items []Need) func(ui.InputEvent) bool {
+	return func(ev ui.InputEvent) bool {
+		a.pointerDown(ev)
+		if ev.Kind != ui.InputPointerDown || ev.Button != 0 {
+			return false
+		}
+		a.noteRows(c, items)
+		return !a.stood()
+	}
+}
+
+func (a *App) rowSeen(c *ui.Context, key string) bool {
+	box, port := a.rowAt(key).Bounds(c), a.listPort.Bounds(c)
+	return box.H > 0 && min(box.Y+box.H, port.Y+port.H)-max(box.Y, port.Y) >= min(box.H, port.H)-1
+}
+
+func differ(x, y float32) bool { return x-y > .5 || y-x > .5 }
 
 func (a *App) stood() bool { return !a.fresh(a.hold.shifted) }
 

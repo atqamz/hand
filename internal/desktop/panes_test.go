@@ -352,11 +352,11 @@ func TestALongDraftErrorKeepsTheComposerInsideThePane(t *testing.T) {
 func TestTheComposerHintFollowsTheSupervisorsState(t *testing.T) {
 	f := goldenFixture(t)
 	st := f.status[fleetID]
-	st.ComposerHint = "s1 is waiting on a screen in Needs; your message waits too."
+	st.ComposerHint = sentHint
 	f.status[fleetID] = st
 	app := newApp(t, f)
 	tt := newTester(app)
-	mustText(t, tt, st.ComposerHint)
+	mustText(t, tt, shownHint)
 	click(t, tt, "Message the supervisor")
 	tt.Type("half a message")
 	st.ComposerHint = ""
@@ -532,7 +532,7 @@ func TestAt900TheOpenNeedStaysAboveTheFieldInTheMiddleColumn(t *testing.T) {
 	inBothThemes(t, "900", func(t *testing.T, dark bool) {
 		app := newApp(t, goldenFixture(t))
 		tt := sized(t, app, 900, 700, dark)
-		inPane(t, tt, 900-kit.ListWidth, 700, "Send", "Message the supervisor", "The board")
+		inPane(t, tt, 900-kit.ListWidth, 700, "Send", "Message the supervisor", "Open ticket")
 		if left := chatLeft(t, tt); left < kit.SidebarWidth || left > kit.SidebarWidth+1 {
 			t.Errorf("the middle column starts at %v at 900 px, want %v", left, kit.SidebarWidth)
 		}

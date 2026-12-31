@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/desktop"
 )
@@ -125,7 +126,9 @@ func TestScenesTheOldFilesTicket(t *testing.T) {
 func TestOldFilesTicketReadsTheListAgainWhenTheBoardRefusesIt(t *testing.T) {
 	f := gcFixture(t)
 	f.gcConflict = true
-	tt := darkTester(newApp(t, f), false)
+	app, now := newApp(t, f), time.Now()
+	app.Now = func() time.Time { return now }
+	tt := darkTester(app, false)
 	click(t, tt, "Delete 11 files (1300.0 MiB)")
 	tt.Frame()
 	click(t, tt, "Delete now")
@@ -134,6 +137,8 @@ func TestOldFilesTicketReadsTheListAgainWhenTheBoardRefusesIt(t *testing.T) {
 	if f.calls["gc"] != 2 || len(f.gcLog) != 1 {
 		t.Fatalf("lists = %d, deletes = %d; want 2 and 1", f.calls["gc"], len(f.gcLog))
 	}
+	now = now.Add(time.Second)
+	tt.Frame()
 	click(t, tt, "Delete 11 files (1300.0 MiB)")
 	tt.Frame()
 	click(t, tt, "Delete now")

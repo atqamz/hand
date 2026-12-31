@@ -140,7 +140,7 @@ func TestLayoutAnEdgeScrolledToTheAnswerRowIsNoSecondRule(t *testing.T) {
 		}
 		inBothThemes(t, "1024x768", func(t *testing.T, dark bool) {
 			tt := sc.open(t, 1024, 768, dark)
-			board, ok := tt.Find("The board")
+			board, ok := tt.Find("Open ticket")
 			if !ok || board.H == 0 {
 				t.Fatalf("no open item in %q", brief(tt))
 			}

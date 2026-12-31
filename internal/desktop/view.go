@@ -125,7 +125,7 @@ func (a *App) View(c *ui.Context) {
 	}
 	a.announceNotes(c)
 	a.noteMove(c)
-	a.hold.built, a.hold.shaken = a.now(), max(a.hold.shaken-1, 0)
+	a.hold.built, a.hold.shaken, a.hold.acted = a.now(), max(a.hold.shaken-1, 0), max(a.hold.acted-1, 0)
 	a.railKeys(c)
 	ui.Row(c).Fill().HandleInput(a.pointerDown).Children(func() {
 		if !a.narrow {
@@ -876,9 +876,9 @@ func (a *App) boardMiddle(c *ui.Context, k kit.Colors, p palette) {
 	a.chatPane(c, k, p)
 }
 
-func (a *App) boardScrollArea(c *ui.Context) ui.Element {
+func (a *App) boardScrollArea(c *ui.Context, label string) ui.Element {
 	page := ui.Scroll(c).Key("board-scroll").TrackScroll(&a.boardScroll).
-		Focusable().FocusRing(false).Label("The board")
+		Focusable().FocusRing(false).Label(label)
 	if a.boardFocus {
 		a.boardFocus = false
 		page.Focus()
@@ -901,9 +901,13 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) 
 			a.chatPane(c, k, p)
 			return
 		}
-		page := a.boardScrollArea(c).Grow(1).Padding(kit.Space20, m, 32)
+		label := "Needs and workers"
+		if a.tab() == tabWorking {
+			label = "Working list"
+		}
+		page := a.boardScrollArea(c, label).Grow(1).Padding(kit.Space20, m, 32).Bind(&a.listPort)
 		page.Children(func() {
-			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
+			ui.Column(c).Gap(kit.Space16).Selectable().Bind(&a.listBody).Children(func() {
 				a.boardNotices(c, p)
 				a.limitCards(c, p)
 				if a.tab() == tabWorking {
@@ -923,17 +927,17 @@ func (a *App) listColumn(c *ui.Context, k kit.Colors, p palette, items []Need, s
 	ui.Column(c.Key("list")).Width(kit.ListWidth).Shrink(0).FillHeight().Background(k.BG).
 		BorderWidth(0, 0, 0, 1).BorderColor(k.Line).Children(func() {
 		page := ui.Scroll(c).Key("list-scroll").Grow(1).MinHeight(0).Padding(kit.Space8, 0).
-			Focusable().FocusRing(false).Label("Needs and workers")
+			Focusable().FocusRing(false).Label("Needs and workers").Bind(&a.listPort)
 		if a.boardFocus && settled && a.underScreen() == BoardScreen && !a.viewerOpen() && !a.detailOpen() {
 			a.boardFocus = false
 			page.Focus()
 		}
 		page.Children(func() {
-			ui.Column(c).Gap(kit.Space12).Children(func() {
+			ui.Column(c).Gap(kit.Space12).Bind(&a.listBody).Children(func() {
 				ui.Column(c).Gap(kit.Space8).Padding(0, kit.Space8).Children(func() { a.limitCards(c, p) })
 				a.waitingList(c, k, p, items)
 				a.workingList(c, k, p)
-				ui.Column(c).Padding(0, kit.Space12).Children(func() { a.shareLines(c, p) })
+				ui.Column(c).Padding(0, kit.ListEdge).Children(func() { a.shareLines(c, p) })
 			})
 		})
 	})

@@ -403,9 +403,9 @@ func (a *App) blockedPointer(c *ui.Context, k kit.Colors) {
 	}) {
 		return
 	}
-	text := "The screen is in Needs"
+	text := "Open the screen"
 	if ask := a.Status.Supervisor.Ask; ask != nil && ask.Question != "" {
-		text = "The question is in Needs"
+		text = "Open the question"
 	}
 	ui.Row(c).FillWidth().Padding(kit.Space8, kit.Space16).Children(func() {
 		link := ui.ButtonBase(c.Key("head:blocked")).Cursor(ui.CursorPointer).Label(text)

@@ -478,6 +478,18 @@ func TestTypingOnIntoALostNoteReachesNobody(t *testing.T) {
 			h.click("Ticket 1 of 2")
 			h.open("worker:a7")
 		}, false, nil},
+		"a click on a row that just moved": {workers, "worker:a7", pressed, func(h *heldWindow) {
+			h.put(otherWorker("a9"), workers[0], workers[1])
+			row := h.row(workers[1])
+			h.tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+			h.tt.Frame()
+			h.open("worker:a7")
+			for range 2 {
+				h.clock.Advance(600 * time.Millisecond)
+				h.tt.Frame()
+				h.press(ui.KeyZ)
+			}
+		}, false, nil},
 		"a decision is next":          {[]desktop.Need{decisionNeed("d2")}, "decision:d2", picked, (*heldWindow).wait, false, nil},
 		"only chords for two seconds": {workers, "worker:a7", pressed, (*heldWindow).wait, false, chords},
 	} {

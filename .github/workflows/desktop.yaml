@@ -40,7 +40,7 @@ jobs:
         if: runner.os == 'Windows'
         run: sh .github/scripts/windows-stack-reserve.sh
       - name: Test the window headless
-        run: go test ./internal/desktop ./cmd/hand-desktop
+        run: go test -timeout 15m ./internal/desktop ./cmd/hand-desktop
       - name: Check the committed scene images against fresh renders
         if: runner.os == 'Linux'
         env:

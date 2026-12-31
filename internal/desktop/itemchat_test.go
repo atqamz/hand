@@ -54,11 +54,11 @@ func TestTheOpenItemIsTheLastCardAboveTheMessageField(t *testing.T) {
 				h.open(need.Kind + ":" + need.Ref)
 				field := h.within(box, 0, float32(height))
 				h.within("Send", 0, float32(height))
-				item := h.within("The board", 0, field.Y)
+				item := h.within("Open ticket", 0, field.Y)
 				if right := float32(width); item.X < chatLeft(t, h.tt) || width >= kit.BoardWidth && item.X+item.W > right-kit.ListWidth {
 					t.Errorf("the item is at %v, want it in the chat", item)
 				}
-				if n := countNode(t, h.tt, "The board"); n != 1 {
+				if n := countNode(t, h.tt, "Open ticket"); n != 1 {
 					t.Errorf("the item is drawn %d times, want once", n)
 				}
 				if y, end := desktop.ChatScroll(h.app); y != end {
@@ -70,7 +70,7 @@ func TestTheOpenItemIsTheLastCardAboveTheMessageField(t *testing.T) {
 				h.tt.Scroll(item.X-8, item.Y+item.H/2, 0, -4000)
 				h.tt.Frame()
 				h.tt.Frame()
-				if moved, _ := h.tt.Find("The board"); moved.H > 0 && moved.Y <= item.Y {
+				if moved, _ := h.tt.Find("Open ticket"); moved.H > 0 && moved.Y <= item.Y {
 					t.Errorf("the item stays at %v while the chat scrolls", moved)
 				}
 				h.within(box, 0, float32(height))
@@ -106,7 +106,7 @@ func TestAnItemThatArrivesFoldedActsOnNoKeyUntilItOpens(t *testing.T) {
 				if line, _ := h.tt.Find(title); line.H > kit.Control+2*kit.Space8+1 || line.Y > row.Y || line.Y+line.H > field.Y {
 					t.Errorf("the folded item is at %v, want one line above %v", line, field)
 				}
-				if kind == "blocked" && width >= kit.BoardWidth && !h.sees("The question is in Needs") {
+				if kind == "blocked" && width >= kit.BoardWidth && !h.sees("Open the question") {
 					t.Error("the head does not say where the folded question is")
 				}
 				if need.DenyAt != "" {
@@ -126,7 +126,7 @@ func TestAnItemThatArrivesFoldedActsOnNoKeyUntilItOpens(t *testing.T) {
 				}
 				h.press(ui.KeyEscape)
 				h.wait()
-				if h.sees("Open") || !h.sees("The board") {
+				if h.sees("Open") || !h.sees("Open ticket") {
 					t.Fatalf("Escape does not open the item: %q", brief(h.tt))
 				}
 				if h.app.Draft != "wait" {
@@ -162,7 +162,7 @@ func TestFoldingKeepsTheAnswerAndItsUndo(t *testing.T) {
 				t.Fatalf("after Enter on the head the item is open: %v, want %v", !open, open)
 			}
 		}
-		h.scrollArea("The board", -9000)
+		h.scrollArea("Open ticket", -9000)
 		h.click("Keep the name d1?")
 		h.wait()
 		fold(true)
@@ -204,7 +204,7 @@ func TestARowOfTheListOpensItsItemOnceInTheChat(t *testing.T) {
 		h := answering(t, width, height, dark, decisionNeed("d1"), nil)
 		h.put(decisionNeed("d1"), reportNeed("r1"))
 		h.wait()
-		item, _ := h.tt.Find("The board")
+		item, _ := h.tt.Find("Open ticket")
 		h.tt.Scroll(item.X-8, item.Y+item.H/2, 0, -4000)
 		h.wait()
 		if y, end := desktop.ChatScroll(h.app); y == end {
@@ -212,7 +212,7 @@ func TestARowOfTheListOpensItsItemOnceInTheChat(t *testing.T) {
 		}
 		if width < kit.BoardWidth {
 			h.click("Needs")
-			if h.sees("Send answer") || h.sees("The board") && h.sees("Note") {
+			if h.sees("Send answer") || h.sees("Open ticket") && h.sees("Note") {
 				t.Fatal("the list draws the open item a second time")
 			}
 		}
@@ -236,12 +236,21 @@ func (h *heldWindow) reply(under ...desktop.Entry) {
 
 func (h *heldWindow) scrollUp(by float32) {
 	h.t.Helper()
-	item, _ := h.tt.Find("The board")
+	item, _ := h.tt.Find("Open ticket")
 	h.tt.Scroll(item.X-8, item.Y, 0, -by)
 	h.wait()
 }
 
 func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
+	gone := func(app *desktop.App) { app.SayWhy("image.png is no longer in inbox/") }
+	pr := func(app *desktop.App) {
+		app.Decision.Decision.PR = &desktop.PR{URL: "https://github.com/example/golden/pull/7", Checks: "passing"}
+	}
+	other := func(app *desktop.App) {
+		app.Decision.Options = slices.Clone(app.Decision.Options)
+		app.Decision.Options[1].Other = true
+		app.AnswerChoice = app.Decision.Options[1].Value
+	}
 	queued := desktop.Entry{Role: "you", Input: 90, Queued: true, At: "2026-11-01T05:00:00Z", Text: "Still queued."}
 	for name, tc := range map[string]struct {
 		up    float32
@@ -250,18 +259,28 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 		own   bool
 		still bool
 		long  bool
+		first func(app *desktop.App)
 	}{
-		"nothing new":                                {up: 60, move: func(h *heldWindow) { h.app.Reload() }, own: true, still: true},
-		"a reply":                                    {up: 60, move: func(h *heldWindow) { h.reply() }},
-		"a reply over a queued":                      {up: 60, under: []desktop.Entry{queued}, move: func(h *heldWindow) { h.reply(queued) }},
-		"a failed Send":                              {move: func(h *heldWindow) { h.app.SendErr = "the message was not sent" }},
-		"a failed read":                              {up: 60, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
-		"a failed read over a long question":         {long: true, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
-		"an error card over a long question":         {long: true, move: func(h *heldWindow) { h.app.ActionErr = "the answer was not sent" }},
+		"nothing new":                               {up: 60, move: func(h *heldWindow) { h.app.Reload() }, own: true, still: true},
+		"a reply":                                   {up: 60, move: func(h *heldWindow) { h.reply() }},
+		"a reply over a queued":                     {up: 60, under: []desktop.Entry{queued}, move: func(h *heldWindow) { h.reply(queued) }},
+		"a failed Send":                             {move: func(h *heldWindow) { h.app.SendErr = "the message was not sent" }},
+		"a failed read":                             {up: 60, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
+		"a failed read over a long question":        {long: true, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
+		"an error card over a long question":        {long: true, move: func(h *heldWindow) { h.app.ActionErr = "the answer was not sent" }},
+		"a line that goes":                          {up: 60, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
+		"a line that goes under a long question":    {long: true, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
+		"a line that comes to a long question":      {long: true, move: func(h *heldWindow) { pr(h.app) }},
+		"the operator's note under a long question": {long: true, first: other, move: func(h *heldWindow) { h.app.AnswerNote = "until May" }, own: true},
+		"the operator's picture under a long question": {long: true, move: func(h *heldWindow) {
+			h.f.features = []string{"answer_attachments"}
+			h.app.AttachAnswer(fileOf(h.t, h.t.TempDir(), "login-error.png", 1024))
+		}, own: true, still: true},
+		"the operator's shorter draft":               {long: true, first: func(app *desktop.App) { app.Draft = strings.Repeat("a line of the message\n", 3) }, move: func(h *heldWindow) { h.app.Draft = "" }, own: true},
 		"the operator's draft under a long question": {long: true, move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
 		"the operator's draft":                       {move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
 		"the operator's wheel": {move: func(h *heldWindow) {
-			item, _ := h.tt.Find("The board")
+			item, _ := h.tt.Find("Open ticket")
 			h.tt.Scroll(item.X-8, item.Y, 0, -60)
 		}, own: true},
 	} {
@@ -273,12 +292,15 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 					h.f.timeline[fleetID] = tl
 					h.app.Reload()
 				}
+				if tc.first != nil {
+					tc.first(h.app)
+				}
 				h.wait()
 				if tc.up > 0 {
 					h.scrollUp(tc.up)
 				}
 				if tc.long {
-					h.scrollArea("The board", 9000)
+					h.scrollArea("Open ticket", 9000)
 				}
 				was, _ := h.tt.Find("Yes, keep it")
 				tc.move(h)
@@ -305,6 +327,95 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 	}
 }
 
+func TestATerminalsTextOverAnOpenQuestionHoldsNoAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		digest string
+		err    string
+		held   bool
+	}{
+		"the text alone":               {digest: screenDigest},
+		"the text with a new question": {digest: "other", held: true},
+		"the text with a failed Send":  {digest: screenDigest, err: "the message was not sent", held: true},
+	} {
+		for kind, sent := range map[string]string{"worker": "akeys:a1:1", "blocked": "keys:enter"} {
+			for by, act := range map[string]func(h *heldWindow){
+				"a click": func(h *heldWindow) { h.click("Yes") },
+				"a key":   func(h *heldWindow) { h.press(ui.Key1) },
+			} {
+				t.Run(fmt.Sprint(name, " ", kind, " ", by), func(t *testing.T) {
+					eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+						need := screenOf(kind, "Bash: rm -f build · Do you want to proceed?", "Yes", "No")
+						h := answering(t, width, height, dark, need, nil)
+						h.wait()
+						was, _ := h.tt.Find("Yes")
+						_, long := desktop.BoardScroll(h.app)
+						need.Excerpt = strings.Repeat("one more line of the screen\n", 38)
+						keys := *need.Keys
+						keys.Digest, need.Keys = tc.digest, &keys
+						setStatus(h.f, func(st *desktop.Status) {
+							if kind == "blocked" {
+								st.Supervisor.Keys = &desktop.Keys{Revision: 6, Digest: tc.digest, Pressed: 2}
+							}
+						})
+						h.app.SendErr = tc.err
+						h.put(need)
+						now, _ := h.tt.Find("Yes")
+						if _, short := desktop.BoardScroll(h.app); samePx(short, long) || samePx(now.Y, was.Y) != (tc.err == "") {
+							t.Fatalf("the text went from %v to %v and Yes from %v to %v", long, short, was, now)
+						}
+						act(h)
+						if n := h.f.count(sent); n != map[bool]int{false: 1}[tc.held] {
+							t.Errorf("%s right after sent %d answers, held: %v", by, n, tc.held)
+						}
+						if tc.held {
+							h.wait()
+							act(h)
+							if n := h.f.count(sent); n != 1 {
+								t.Errorf("%s after a second sent %d answers, want 1", by, n)
+							}
+						}
+					})
+				})
+			}
+		}
+	}
+}
+
+func TestAnAnswerButtonThatJustMovedSendsNothing(t *testing.T) {
+	for button, tc := range map[string]struct {
+		need desktop.Need
+		sent string
+	}{
+		"Send answer": {decisionNeed("d1"), "answer:d1"},
+		"Mark read":   {reportNeed("r1"), "ack:r1"},
+	} {
+		t.Run(button, func(t *testing.T) {
+			eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+				h := answering(t, width, height, dark, tc.need, nil)
+				h.app.AnswerChoice = keepIt
+				h.wait()
+				was, _ := h.tt.Find(button)
+				h.app.SendErr = "the message was not sent"
+				h.tt.Frame()
+				h.tt.Frame()
+				if now, _ := h.tt.Find(button); samePx(now.Y, was.Y) {
+					t.Fatalf("%s stays at %v, so the click proves nothing", button, now)
+				}
+				h.click(button)
+				h.wait()
+				if n := h.f.count(tc.sent); n != 0 {
+					t.Fatalf("a click right after the move sent %s %d times", tc.sent, n)
+				}
+				h.click(button)
+				h.wait()
+				if n := h.f.count(tc.sent); n != 1 {
+					t.Errorf("a click after a second sent %s %d times, want once", tc.sent, n)
+				}
+			})
+		})
+	}
+}
+
 func shortQuestion(secret *desktop.SecretAsk) func(d *desktop.DecisionDetail) {
 	return func(d *desktop.DecisionDetail) {
 		d.Body = "1. Yes, keep it\n2. No, rename it"
@@ -321,11 +432,11 @@ func TestWhatTheOperatorTypesInTheItemStaysWholeWhenAReplyMovesIt(t *testing.T) 
 				h.tabTo(field)
 				h.tt.Type("wait ")
 				h.scrollUp(60)
-				was, _ := h.tt.Find("The board")
+				was, _ := h.tt.Find("Open ticket")
 				h.reply()
 				h.tt.Frame()
 				h.tt.Frame()
-				if now, _ := h.tt.Find("The board"); samePx(now.Y, was.Y) {
+				if now, _ := h.tt.Find("Open ticket"); samePx(now.Y, was.Y) {
 					t.Fatal("the reply did not move the item, so the typing proves nothing")
 				}
 				h.tt.Type("for 2")
