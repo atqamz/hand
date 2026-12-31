@@ -5,6 +5,7 @@ package cli_test
 import (
 	"os/exec"
 	"syscall"
+	"testing"
 )
 
 func killGroup(cmd *exec.Cmd) {
@@ -18,3 +19,5 @@ func reapPID(pid int) {
 func alive(pid int) bool {
 	return syscall.Kill(pid, 0) == nil
 }
+
+func keepersGone(*testing.T, string, string) {}

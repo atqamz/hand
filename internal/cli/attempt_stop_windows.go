@@ -67,5 +67,5 @@ func terminate(pid uint32, marker string) {
 }
 
 func stopRoot(pid int, marker string) error {
-	return stopTree(winProcesses{}, uint32(pid), marker, killGrace)
+	return stopTree(winProcesses{}, uint32(pid), marker, stopGrace+killGrace)
 }

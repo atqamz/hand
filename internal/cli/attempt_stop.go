@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/atqamz/hand/internal/gitcfg"
@@ -278,10 +280,17 @@ func closeTerminalsUnder(ctx context.Context, c luvus.Client, dir string) error 
 	if err != nil {
 		return runtimeErr(err)
 	}
+	terms = slices.DeleteFunc(terms, func(t luvus.Terminal) bool { return !under(roots, t.CWD) })
+	errs := make([]error, len(terms))
+	var wg sync.WaitGroup
+	for i, t := range terms {
+		wg.Go(func() { errs[i] = stopRoot(t.Root.PID, t.Root.StartMarker) })
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
 	for _, t := range terms {
-		if !under(roots, t.CWD) {
-			continue
-		}
 		if err := c.Close(ctx, t); err != nil && !alreadyClosed(err) {
 			return runtimeErr(err)
 		}

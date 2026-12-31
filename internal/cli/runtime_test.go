@@ -69,6 +69,7 @@ type fakeRuntime struct {
 	onRead       func()
 	closeFail    string
 	closeDelay   time.Duration
+	closeLeaves  bool
 	sessions     map[string]string
 	blankPane    bool
 	validations  int
@@ -245,11 +246,17 @@ func (rt *fakeRuntime) close(params json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !exited(term) {
+	rt.mu.Lock()
+	gone, leaves := term.done, rt.closeLeaves
+	rt.mu.Unlock()
+	if leaves {
+		gone = make(chan struct{})
+		close(gone)
+	} else if !exited(term) {
 		killGroup(term.cmd)
 	}
 	select {
-	case <-term.done:
+	case <-gone:
 	case <-time.After(workerReap):
 		return nil, fakeuhp.Fail{Code: "close_timeout", Message: "the terminal tree did not exit within " + workerReap.String() + "; root process " + strconv.Itoa(term.cmd.Process.Pid) + " survived"}
 	}
@@ -660,6 +667,7 @@ func newAttemptFixtureAt(t *testing.T, home string) *attemptFixture {
 	fx.h.home = home
 	t.Cleanup(func() {
 		pids := filepath.Join(bin, "pids")
+		keepersGone(t, bin, pids)
 		workersGone(t, pids)
 		worktreesGone(t, pids, filepath.Join(fx.h.vars["SECONDHAND_HOME"], "worktrees"))
 	})

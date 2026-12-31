@@ -146,3 +146,44 @@ func TestWatchStopWarnsWhileTheBoardRuns(t *testing.T) {
 		t.Fatalf("process %d survived", pid)
 	}
 }
+
+func TestCleanEndsShellsThatIgnoreTermAtTheSameTime(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	fx.start()
+	fx.h.ok("attempt", "stop", "a1")
+	said := t.TempDir()
+	var shells []string
+	for _, name := range []string{"one", "two", "three"} {
+		term, err := fx.rt.spawn(fx.h.worktree("t1-a1"), "", []string{"/bin/sh", "-c", `trap ': > "$0.term"' TERM; : > "$0.ready"; while :; do sleep 1; done`, filepath.Join(said, name)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		shells = append(shells, term.id)
+	}
+	eventually(t, func() bool {
+		ready, _ := filepath.Glob(filepath.Join(said, "*.ready"))
+		return len(ready) == len(shells)
+	})
+	fx.h.ok("attempt", "clean", "a1")
+	var first, last time.Time
+	for i, name := range []string{"one", "two", "three"} {
+		info, err := os.Stat(filepath.Join(said, name+".term"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at := info.ModTime(); i == 0 {
+			first, last = at, at
+		} else if at.Before(first) {
+			first = at
+		} else if at.After(last) {
+			last = at
+		}
+		if !fx.rt.isClosed(shells[i]) {
+			t.Errorf("the terminal of shell %s was not closed", name)
+		}
+	}
+	if apart := last.Sub(first); apart >= *cli.StopGrace {
+		t.Fatalf("the shells were asked to end %s apart, so clean waited for one after the other", apart)
+	}
+}
