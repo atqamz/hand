@@ -768,7 +768,7 @@ func (a *App) middle(c *ui.Context, k kit.Colors, p palette, items []Need) {
 		a.objectLayout(c, k, p)
 		return
 	}
-	place(c, func() { a.actionCard(c, p) })
+	a.notices(c, k, p)
 	switch a.underScreen() {
 	case TasksScreen:
 		a.tasksPage(c, k, p)
@@ -797,6 +797,59 @@ func (a *App) readingBoard() bool {
 	return (!a.statusRead || a.narrow && a.recalled && a.tab() == tabNeeds && !a.railReady()) && cmp.Or(a.Err, a.boardErr()) == ""
 }
 
+func (a *App) nextNotice(c *ui.Context, k kit.Colors, page float32) {
+	b := kit.RoundDown(c, k, "notices:next", "Show the rest of the messages").Absolute().Bottom(kit.Space4).Right(kit.Space20)
+	if b.Clicked() {
+		a.noticeScroll.ScrollTo(0, a.noticeScroll.Y+page*3/4, ui.Smooth)
+	}
+}
+
+func (a *App) notices(c *ui.Context, k kit.Colors, p palette) {
+	if said := [2]string{a.ActionErr, cmp.Or(a.Err, a.boardErr())}; said != a.noticeFor {
+		if said[0] != a.noticeFor[0] {
+			a.noticeScroll = ui.ScrollState{}
+		}
+		a.noticeFor = said
+		c.Invalidate()
+	}
+	frame := ui.Column(c).Shrink(0)
+	var area ui.Element
+	frame.Children(func() {
+		area = ui.Scroll(c.Key("notices")).TrackScroll(&a.noticeScroll).Shrink(0)
+		if a.noticeScroll.MaxY-a.noticeScroll.Y > kit.Space4 {
+			a.nextNotice(c, k, area.Bounds().H)
+		}
+	})
+	chat := !slices.Contains([]Screen{TasksScreen, SkillsScreen, AlertsScreen, PhoneScreen, HistoryScreen}, a.underScreen()) &&
+		(!a.narrow || a.tab() == tabChat)
+	if chat {
+		_, window := c.Size()
+		room := area.Bounds().H + window - a.feedBox.Bounds(c).Y - a.composerRim() - kit.Tap
+		if a.detailOpen() && !a.folded() {
+			room -= minItemView
+		}
+		area.MaxHeight(max(room, noticeLeast))
+	}
+	area.Children(func() {
+		place(c, func() { a.actionCard(c, p) })
+		switch {
+		case !chat:
+		case a.narrow:
+			side := composerMargin(a.pageWidth(c))
+			if a.Screen == BoardScreen && a.openFeedback() {
+				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.openCard(c, p) })
+			}
+			if a.Err != "" && !a.errScreen {
+				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.errorCard(c, p) })
+			}
+		case a.Screen == BoardScreen && a.openFeedback() || a.boardErr() != "" || a.readingBoard():
+			ui.Column(c).Shrink(0).Gap(kit.Space16).Padding(kit.Space16, kit.Space16, 0).Selectable().Children(func() {
+				a.boardNotices(c, p)
+			})
+		}
+	})
+}
+
 func (a *App) boardNotices(c *ui.Context, p palette) {
 	if a.Screen == BoardScreen {
 		a.openCard(c, p)
@@ -814,11 +867,6 @@ func (a *App) detailOpen() bool {
 }
 
 func (a *App) boardMiddle(c *ui.Context, k kit.Colors, p palette) {
-	if a.Screen == BoardScreen && a.openFeedback() || a.boardErr() != "" || a.readingBoard() {
-		ui.Column(c).Shrink(0).Gap(kit.Space16).Padding(kit.Space16, kit.Space16, 0).Selectable().Children(func() {
-			a.boardNotices(c, p)
-		})
-	}
 	if a.splitFits() {
 		a.panes(c, k, p, nil)
 		return
@@ -843,12 +891,6 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) 
 		m := a.pageMargin(c)
 		if a.tab() == tabChat {
 			side := composerMargin(w)
-			if a.Screen == BoardScreen && a.openFeedback() {
-				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.openCard(c, p) })
-			}
-			if a.Err != "" && !a.errScreen {
-				ui.Column(c).Padding(kit.Space20, side, 0).Children(func() { a.errorCard(c, p) })
-			}
 			if a.limited() {
 				ui.Scroll(c).Shrink(0).MaxHeight(blockedMax).Padding(kit.Space16, side, 0).Children(func() {
 					ui.Column(c).Gap(kit.Space8).Children(func() { a.limitCards(c, p) })

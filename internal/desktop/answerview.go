@@ -16,7 +16,8 @@ const (
 	minNote      = 200
 	minAnswerRow = kit.AnswerHigh + kit.Space10 + kit.ItemInset + 1
 	minItemView  = minAnswerRow + 2*kit.Space16
-	aroundItem   = 300
+	composerRim  = 66
+	noticeLeast  = 140
 	underLabel   = kit.Space6
 
 	bodyShrinkFirst = 1e6

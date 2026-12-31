@@ -164,7 +164,7 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 		m := composerMargin(width)
 		column := max(width-2*m, 0)
 		var item ui.Element
-		feed := ui.Column(c.Key("feed")).Grow(1).MinHeight(0)
+		feed := ui.Column(c.Key("feed")).Grow(1).MinHeight(0).Bind(&a.feedBox)
 		feed.Children(func() {
 			scroll := ui.Scroll(c.Key("chat-scroll")).Label("The conversation").Grow(1).Padding(kit.Space16, m, 0).TrackScroll(&a.scroll)
 			held := max(scroll.Bounds().H-32, 0)
@@ -189,9 +189,13 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 			ui.Box(c).Absolute().Top(0).Left(m).Right(m).Height(kit.Space16).
 				Gradient(k.Chat, k.Chat.Alpha(0), 180).IgnoreInput(true)
 		})
-		taken := float32(0)
+		if top := feed.Bounds().Y; top != a.feedTop {
+			a.feedTop = top
+			c.Invalidate()
+		}
+		taken := a.feedTop + a.composerRim()
 		if item != (ui.Element{}) && !a.folded() {
-			taken = minItemView + aroundItem
+			taken += minItemView
 			feed.MinHeight(minItemView)
 		}
 		a.composer(c, k, p, width, taken)

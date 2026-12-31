@@ -127,6 +127,13 @@ func (a *App) composerBasis(c *ui.Context, message ui.Element) float32 {
 	return width + 2*kit.Space10
 }
 
+func (a *App) composerRim() float32 {
+	if a.Status.ComposerHint == "" {
+		return composerRim
+	}
+	return composerRim + kit.Meta.Line + kit.Space4
+}
+
 func composerLines(viewport, taken float32) int {
 	if viewport <= 0 {
 		viewport = 760

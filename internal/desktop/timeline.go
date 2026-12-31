@@ -543,14 +543,11 @@ func (a *App) latest(c *ui.Context, k kit.Colors) {
 		case n > 1:
 			label = fmt.Sprintf("Scroll to latest, %d new messages", n)
 		}
-		b := ui.ButtonBase(c.Key("timeline:latest")).Size(kit.Control, kit.Control).
-			Radius(kit.RadiusPill).Border(1, k.LineStrong).Background(k.BG).Justify(ui.Center).AlignItems(ui.Center).
-			Cursor(ui.CursorPointer).KeepFocus().Label(label).
+		b := kit.RoundDown(c, k, "timeline:latest", label).
 			Transition(ui.ElementTransition{
 				Duration: 150 * time.Millisecond, Position: true,
 				Enter: &ui.Motion{Y: 8, Opacity: 0}, Exit: &ui.Motion{Y: 8, Opacity: 0},
 			})
-		b.Children(func() { ui.Icon(c, kit.Icon("down")).TextColor(k.FG) })
 		if b.Clicked() {
 			if b.Focused() {
 				a.focusComposer = true

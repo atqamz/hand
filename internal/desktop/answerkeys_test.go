@@ -207,19 +207,24 @@ func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 	last := labels[3]
 	for _, size := range [][4]int{{1100, 760, 100}, {1100, 560, 100}, {1100, 580, 100}, {1100, 620, 100}, {900, 560, 100}, {900, 600, 100},
 		{900, 620, 100}, {860, 480, 100}, {1512, 380, 100}, {1280, 480, 150}, {1366, 480, 175}, {1920, 480, 200}, {1920, 540, 200},
-		{1100, 760, 100, 14}, {1100, 480, 100, 14}, {900, 480, 100, 14}, {1100, 640, 100, 15}} {
+		{1100, 760, 100, 14}, {1100, 480, 100, 14}, {900, 480, 100, 14}, {1100, 640, 100, 15},
+		{1366, 700, 150, 16}, {1440, 700, 150, 16}, {1366, 660, 150, 16}, {1600, 800, 175, 16}, {1100, 760, 100, 16}} {
+		scale := drawnZoom(float32(size[2])/100, size[0])
 		crowd := func(h *heldWindow) {
 			h.zoom(size[2])
 			if size[3] > 0 {
 				h.app.Draft = strings.Repeat("a line of the message\n", size[3])
 				h.app.ActionErr = "the answer was not sent"
-				if size[3] == 15 {
+				switch size[3] {
+				case 15:
 					h.app.ActionErr, h.app.Err, h.app.TimelineErr = "", "the board did not answer", "the conversation is not there"
+				case 16:
+					h.app.Err = "the board did not answer"
 				}
 				h.wait()
 			}
 		}
-		whole := 17 * drawnZoom(float32(size[2])/100, size[0])
+		whole := 17 * scale
 		for _, length := range []int{46, 108, 200} {
 			title := strings.Repeat("Bash: go test ./internal/desktop -count=1 && git push · ", 4)[:length]
 			inBothThemes(t, fmt.Sprintf("%dx%d@%d/%d/%d", size[0], size[1], size[2], length, size[3]), func(t *testing.T, dark bool) {
@@ -230,8 +235,8 @@ func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 					}
 					h := answering(t, size[0], size[1], dark, need, nil)
 					crowd(h)
-					if send, _ := h.tt.Find("Send"); size[3] == 14 && send.H < kit.Control-.5 {
-						t.Errorf("%s: %.0f px of Send in view under an open item, an error card and a long message", kind, send.H)
+					if send, _ := h.tt.Find("Send"); (size[3] == 14 || size[3] == 16) && send.H < kit.Control*scale-.5 {
+						t.Errorf("%s: %.0f px of Send in view under an open item, the error cards and a long message", kind, send.H)
 					}
 					sent := func() int { return h.f.count("keys:down down down enter") + h.f.count("akeys:a1:4") }
 					r, _ := h.tt.Find(last)
@@ -277,6 +282,45 @@ func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestEveryMessageStaysInReachWhenTheCardsGiveWay(t *testing.T) {
+	const next = "Show the rest of the messages"
+	for _, size := range [][3]int{{1366, 660, 150}, {1366, 700, 150}, {860, 480, 100}} {
+		inBothThemes(t, fmt.Sprint(size), func(t *testing.T, dark bool) {
+			h := answering(t, size[0], size[1], dark, screenOf("worker", "Bash: go test", "1 Yes", "2 No"), nil)
+			h.zoom(size[2])
+			scale := drawnZoom(float32(size[2])/100, size[0])
+			whole := func(label string) bool {
+				r, ok := h.tt.Find(label)
+				return ok && r.H >= 17*scale
+			}
+			h.app.ActionErr, h.app.Err = "the answer was not sent", "the board did not answer"
+			h.wait()
+			if !whole("The action did not go through") || whole("Retry") {
+				t.Fatal("the cards do not give way, so the window proves nothing")
+			}
+			for range 4 {
+				if _, ok := h.tt.Find(next); ok {
+					h.click(next)
+					h.tt.Advance(time.Second)
+					h.wait()
+				}
+			}
+			if _, ok := h.tt.Find(next); ok || !whole("Retry") {
+				t.Fatalf("the button does not lead to the last message: %q", brief(h.tt))
+			}
+			h.app.ActionErr = "the second answer was not sent"
+			h.wait()
+			if !whole("The action did not go through") {
+				t.Fatal("a new message arrived above the edge")
+			}
+			h.tabTo("Retry")
+			if !whole("Retry") {
+				t.Fatal("Tab does not bring the last message into view")
+			}
+		})
 	}
 }
 

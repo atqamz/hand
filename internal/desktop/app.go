@@ -112,6 +112,9 @@ type App struct {
 	paneW       float32
 	chatH       float32
 	composerH   float32
+	feedTop     float32
+	feedBox     ui.Handle
+	noticeFor   [2]string
 	StopArmed   bool
 	TimelineErr string
 	OlderErr    string
@@ -366,6 +369,7 @@ type App struct {
 	viewerScroll  ui.ScrollState
 	asideScroll   ui.ScrollState
 	boardScroll   ui.ScrollState
+	noticeScroll  ui.ScrollState
 	boardFor      string
 	answerScroll  ui.ScrollState
 	view          answerView
