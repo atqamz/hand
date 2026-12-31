@@ -268,7 +268,7 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 		"a failed read":                             {up: 60, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
 		"a failed read over a long question":        {long: true, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
 		"an error card over a long question":        {long: true, move: func(h *heldWindow) { h.app.ActionErr = "the answer was not sent" }},
-		"a line that goes":                          {up: 60, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
+		"a line that goes":                          {up: 10, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
 		"a line that goes under a long question":    {long: true, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
 		"a line that comes to a long question":      {long: true, move: func(h *heldWindow) { pr(h.app) }},
 		"the operator's note under a long question": {long: true, first: other, move: func(h *heldWindow) { h.app.AnswerNote = "until May" }, own: true},

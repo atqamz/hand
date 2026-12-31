@@ -18,7 +18,10 @@ import (
 	pictures "github.com/atqamz/hand/internal/markdown"
 )
 
-const awayBy = 48
+const (
+	awayBy   = 48
+	endSlack = 0.1
+)
 
 type row struct {
 	Entry        Entry
@@ -527,7 +530,13 @@ func (a *App) liveNow() bool {
 	return a.Timeline.Live && a.known() && sup != nil && sup.Live
 }
 
-func (a *App) away() bool { return a.scroll.MaxY-a.scroll.Y > awayBy }
+func (a *App) away() bool {
+	slack := float32(endSlack)
+	if a.rows.toEnd && a.scroll.Scrolling() {
+		slack = awayBy
+	}
+	return a.scroll.MaxY-a.scroll.Y > slack
+}
 
 func (a *App) latest(c *ui.Context, k kit.Colors) {
 	a.speakLatest(c)

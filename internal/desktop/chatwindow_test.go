@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -706,4 +707,157 @@ func TestAMessageThatGrowsWhileTheReaderIsAwayCoversNothing(t *testing.T) {
 			t.Errorf("the grown message ends at %v over the line below at %v", end, below)
 		}
 	})
+}
+
+func atEnd(t *testing.T, app *desktop.App, when string) {
+	t.Helper()
+	if y, end := desktop.ChatScroll(app); end-y > 0.5 {
+		t.Errorf("%s: the chat is at %v of %v, not at its end", when, y, end)
+	}
+}
+
+func clickALine(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	r := middleLine(t, tt)
+	tt.ClickAt(r.X+1, r.Y+r.H/2)
+	tt.Frame()
+}
+
+func TestAShortChatScrollsUpFromItsEnd(t *testing.T) {
+	for name, up := range map[string]func(t *testing.T, tt *ui.Tester){
+		"a mouse wheel": func(t *testing.T, tt *ui.Tester) {
+			v := viewport(t, tt)
+			tt.Wheel(v.X+v.W/2, v.Y+v.H/2, 0, -100)
+			tt.Advance(time.Second)
+		},
+		"a mouse wheel with the focus in the chat": func(t *testing.T, tt *ui.Tester) {
+			clickALine(t, tt)
+			v := viewport(t, tt)
+			tt.Wheel(v.X+v.W/2, v.Y+v.H/2, 0, -100)
+			tt.Advance(time.Second)
+		},
+		"a touchpad in small moves": func(t *testing.T, tt *ui.Tester) {
+			for range 20 {
+				scrollChat(t, tt, -3)
+			}
+		},
+		"the arrow key": func(t *testing.T, tt *ui.Tester) {
+			clickALine(t, tt)
+			for range 2 {
+				tt.Key(0, ui.KeyUp)
+				tt.Frame()
+			}
+		},
+		"the keyboard focus": func(t *testing.T, tt *ui.Tester) {
+			click(t, tt, "Message the supervisor")
+			for range 80 {
+				tt.Key(ui.Shift, ui.KeyTab)
+				tt.Frame()
+				if tt.Focused("Older messages") {
+					tt.Frame()
+					return
+				}
+			}
+			t.Fatal("Shift Tab never reached the older messages")
+		},
+		"the scroll bar": func(t *testing.T, tt *ui.Tester) {
+			v := viewport(t, tt)
+			x, y := v.X+v.W-4, v.Y+v.H-10
+			tt.Move(x, y)
+			tt.Frame()
+			tt.Press(x, y)
+			tt.Move(x, v.Y)
+			tt.Release(x, v.Y)
+			tt.Frame()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tried := 0
+			for h := 768; h <= 807; h += 3 {
+				app, _ := talk(t)
+				app.Timeline = desktop.Timeline{Entries: handTalk(10), Older: 5}
+				tt := sized(t, app, 1100, 760, false)
+				tt.SetSize(1100, h)
+				_, over := desktop.ChatScroll(app)
+				if over < 1 || over > 48 {
+					continue
+				}
+				tried++
+				atEnd(t, app, fmt.Sprintf("%d high, after the window changed size", h))
+				up(t, tt)
+				tt.Frame()
+				if y, _ := desktop.ChatScroll(app); name != "the keyboard focus" && y > 0.5 {
+					t.Errorf("%d high, overflow %v: the chat went back to %v from its top", h, over, y)
+				}
+				if _, ok := seen(t, tt, "Older messages"); !ok {
+					t.Errorf("%d high, overflow %v: the older messages stay out of view", h, over)
+				}
+			}
+			if tried < 12 {
+				t.Errorf("only %d window heights overflow by 1 to 48", tried)
+			}
+		})
+	}
+}
+
+func TestAChatAtItsEndFollowsAndOneScrolledUpStays(t *testing.T) {
+	for _, focused := range []bool{false, true} {
+		app, tt := conversation(t, longTalk(40), false)
+		if focused {
+			tt.Advance(time.Second)
+			v := viewport(t, tt)
+			tt.ClickAt(v.X+v.W/2, v.Y+v.H/2)
+			tt.Frame()
+		}
+		say := func(i int) {
+			app.Timeline.Entries = append([]desktop.Entry{{Key: fmt.Sprintf("late%d", i), Role: "supervisor", Ref: "s1", At: "2026-10-31T12:31:00Z", Text: "one"}}, app.Timeline.Entries...)
+			tt.Frame()
+		}
+		grow := func() {
+			app.Timeline.Entries[0].Text += strings.Repeat(" and more of the reply", 20)
+			tt.Frame()
+		}
+		when := func(s string) string { return fmt.Sprintf("focus in the chat %v, %s", focused, s) }
+		say(1)
+		atEnd(t, app, when("after a message"))
+		grow()
+		atEnd(t, app, when("while a reply grows"))
+		tt.SetSize(1100, 600)
+		atEnd(t, app, when("in a lower window"))
+		tt.SetSize(1100, 900)
+		atEnd(t, app, when("in a higher window"))
+
+		scrollChat(t, tt, -20)
+		up, _ := desktop.ChatScroll(app)
+		say(2)
+		grow()
+		tt.SetSize(1100, 880)
+		if y, _ := desktop.ChatScroll(app); math.Abs(float64(y-up)) > 0.5 {
+			t.Errorf("%s moved from %v to %v", when("scrolled up"), up, y)
+		}
+
+		for range 4 {
+			scrollChat(t, tt, 1000)
+		}
+		say(3)
+		grow()
+		atEnd(t, app, when("back at the end"))
+	}
+}
+
+func TestTheKeyboardFocusLeavingTheViewShowsWhatItReaches(t *testing.T) {
+	app, tt := conversation(t, longTalk(200), false)
+	click(t, tt, "Message the supervisor")
+	end, _ := desktop.ChatScroll(app)
+	for range 40 {
+		tt.Key(ui.Shift, ui.KeyTab)
+		tt.Frame()
+		if y, _ := desktop.ChatScroll(app); math.Abs(float64(y-end)) > 0.5 {
+			if y < end/2 {
+				t.Fatalf("the focus jumped the chat from %v to %v", end, y)
+			}
+			return
+		}
+	}
+	t.Fatal("Shift Tab never moved the chat")
 }

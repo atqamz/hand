@@ -154,10 +154,8 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 		pinned, reading := !a.away(), a.logBox.FocusWithin(c)
 		if pinned {
 			a.latestNew = 0
-			if reading {
-				a.scroll.Y = math.MaxFloat32
-			}
 		}
+		from, last := min(a.scroll.Y, a.scroll.MaxY), a.scroll.MaxY
 		if !reading && a.scroll.Y == math.MaxFloat32 {
 			a.scroll.Y = a.scroll.MaxY
 		}
@@ -171,6 +169,15 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 			if held != a.chatH {
 				a.chatH = held
 				c.Invalidate()
+			}
+			if pinned && reading {
+				services := c.Services()
+				scroll.Draw(func(*ui.Painter, ui.Rect) {
+					if a.scroll.MaxY > last && a.scroll.Y >= from && a.scroll.Y < a.scroll.MaxY {
+						a.scroll.Y = a.scroll.MaxY
+						services.Invalidate()
+					}
+				})
 			}
 			scroll.Children(func() {
 				ui.Column(c).FillWidth().MinHeight(held).Children(func() {
