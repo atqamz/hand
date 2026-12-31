@@ -305,6 +305,41 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 	}
 }
 
+func TestAnAnswerButtonThatJustMovedSendsNothing(t *testing.T) {
+	for button, tc := range map[string]struct {
+		need desktop.Need
+		sent string
+	}{
+		"Send answer": {decisionNeed("d1"), "answer:d1"},
+		"Mark read":   {reportNeed("r1"), "ack:r1"},
+	} {
+		t.Run(button, func(t *testing.T) {
+			eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+				h := answering(t, width, height, dark, tc.need, nil)
+				h.app.AnswerChoice = keepIt
+				h.wait()
+				was, _ := h.tt.Find(button)
+				h.app.SendErr = "the message was not sent"
+				h.tt.Frame()
+				h.tt.Frame()
+				if now, _ := h.tt.Find(button); samePx(now.Y, was.Y) {
+					t.Fatalf("%s stays at %v, so the click proves nothing", button, now)
+				}
+				h.click(button)
+				h.wait()
+				if n := h.f.count(tc.sent); n != 0 {
+					t.Fatalf("a click right after the move sent %s %d times", tc.sent, n)
+				}
+				h.click(button)
+				h.wait()
+				if n := h.f.count(tc.sent); n != 1 {
+					t.Errorf("a click after a second sent %s %d times, want once", tc.sent, n)
+				}
+			})
+		})
+	}
+}
+
 func shortQuestion(secret *desktop.SecretAsk) func(d *desktop.DecisionDetail) {
 	return func(d *desktop.DecisionDetail) {
 		d.Body = "1. Yes, keep it\n2. No, rename it"
