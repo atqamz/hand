@@ -80,6 +80,11 @@ func TestScenesMachines(t *testing.T) {
 			texts:    []string{longHost, longRunner, "2 working"}},
 		{shot: "233-machines-one-1440x900-dark", width: 1440, height: 900, dark: true, third: third,
 			labels: []string{"Working a31 on t21: Draw the new price page", "Working a32 on t22: Speed up the search tests"}},
+		{shot: "234-machines-update-1084x712-light", width: 1084, height: 712, host: "studio", runner: "attic", third: third,
+			machines: []desktop.Machine{{Name: "studio", State: "connected", Working: 1},
+				{Name: "attic", State: "connected", Working: 2, OpenOrders: 1, NeedsUpdate: true}, {Name: "loft", State: "paired"}},
+			labels: []string{"Machines", "Working a32 on t22: Speed up the search tests, machine attic"},
+			texts:  []string{"1 working", "needs update · 1 order held", "loft", "paired"}},
 	} {
 		t.Run(sc.shot, func(t *testing.T) {
 			h := clearWindow(t, sc.width, sc.height, sc.dark, machinesDay(t, sc.host, sc.runner, sc.third, sc.machines, sc.need))
@@ -88,32 +93,36 @@ func TestScenesMachines(t *testing.T) {
 				h.click("Working")
 				h.wait()
 			}
-			for _, label := range sc.labels {
-				r, ok := h.tt.Find(label)
-				if !ok {
-					t.Errorf("no element is labelled %q in %q", label, h.tt.Texts())
-					continue
-				}
-				if r.X < 0 || r.X+r.W > float32(sc.width)+pxRound {
-					t.Errorf("%q spans %.0f to %.0f in a %d wide window", label, r.X, r.X+r.W, sc.width)
-				}
-			}
-			mustText(t, h.tt, sc.texts...)
-			if sc.machines == nil && slices.Contains(h.tt.Texts(), "Machines") {
-				t.Errorf("one machine draws a machine list: %q", h.tt.Texts())
-			}
-			for _, above := range []string{"Workers", "Delivered today"} {
-				if list, ok := h.tt.Find(above); ok && sc.machines != nil {
-					if under, ok := h.tt.Find("Machines"); !ok || under.Y < list.Y+list.H-pxRound {
-						t.Errorf("the machine list is at %.0f, not under %q that ends at %.0f", under.Y, above, list.Y+list.H)
+			bothThemes(h.tt, func() {
+				for _, label := range sc.labels {
+					r, ok := h.tt.Find(label)
+					if !ok {
+						t.Errorf("no element is labelled %q in %q", label, h.tt.Texts())
+						continue
+					}
+					if r.X < 0 || r.X+r.W > float32(sc.width)+pxRound {
+						t.Errorf("%q spans %.0f to %.0f in a %d wide window", label, r.X, r.X+r.W, sc.width)
 					}
 				}
-			}
-			for _, name := range []string{sc.host, sc.runner} {
-				if r, ok := h.tt.Find(name); ok && r.W > 121 {
-					t.Errorf("the name %q is %.0f wide and takes the row", name, r.W)
+				mustText(t, h.tt, sc.texts...)
+				if sc.machines == nil && slices.Contains(h.tt.Texts(), "Machines") {
+					t.Errorf("one machine draws a machine list: %q", h.tt.Texts())
 				}
-			}
+				for _, above := range []string{"Workers", "Delivered today"} {
+					if list, ok := h.tt.Find(above); ok && sc.machines != nil {
+						if under, ok := h.tt.Find("Machines"); !ok || under.Y < list.Y+list.H-pxRound {
+							t.Errorf("the machine list is at %.0f, not under %q that ends at %.0f", under.Y, above, list.Y+list.H)
+						}
+					}
+				}
+				for _, name := range []string{sc.host, sc.runner} {
+					if r, ok := h.tt.Find(name); ok && r.W > 121 {
+						t.Errorf("the name %q is %.0f wide and takes the row", name, r.W)
+					}
+				}
+			})
+			h.tt.SetDark(sc.dark)
+			h.tt.Frame()
 			shotSized(t, h.tt, sc.shot, sc.width, sc.height)
 		})
 	}
