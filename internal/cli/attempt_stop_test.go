@@ -97,6 +97,27 @@ func TestCleanProtectsLiveWorkersAndUncommittedWork(t *testing.T) {
 	}
 }
 
+func TestCleanEndsAWorkerThatOutlivesItsClosedTerminal(t *testing.T) {
+	t.Parallel()
+	fx := newAttemptFixture(t)
+	fx.start()
+	fx.awaitWorker()
+	moveExec(t, openMoveDB(t, fx.h.home), `UPDATE attempt SET status = 'failed', ended_at = ? WHERE id = 1`, "2026-09-27T00:00:00Z")
+	noneAlive := func(when string) {
+		for _, w := range recordedWorkers(filepath.Join(fx.h.vars["PATH"], "pids")) {
+			if workerAlive(w.pid, w.marker) {
+				t.Errorf("worker %d still runs when %s", w.pid, when)
+			}
+		}
+	}
+	fx.rt.set(func(rt *fakeRuntime) {
+		rt.closeLeaves = true
+		rt.onClose = func() { noneAlive("its terminal is closed") }
+	})
+	fx.h.ok("attempt", "clean", "a1")
+	noneAlive("its worktree is removed")
+}
+
 func TestCleanAfterTheWorktreeVanished(t *testing.T) {
 	t.Parallel()
 	fx := newAttemptFixture(t)
