@@ -472,3 +472,36 @@ func TestASilentWorkerOnASpareThatIsOffNeedsYou(t *testing.T) {
 		t.Fatalf("no quiet item for %s: %+v", state.AttemptRef(a.ID), st.Needs.Items)
 	}
 }
+
+func TestTheMissingSupervisorStaysListedBehindFiftyFailures(t *testing.T) {
+	fx := apiFixture(t, func() time.Time { return frozen })
+	ctx := t.Context()
+	sup, ok, err := fx.st.LatestSupervisor(ctx)
+	if err != nil || !ok {
+		t.Fatalf("latest supervisor: %v", err)
+	}
+	if _, err := fx.st.EndSupervisor(ctx, sup.ID, state.AttemptStopped, "test"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 49 {
+		task := active(t, fx.st, fmt.Sprintf("Task %d", i))
+		a, err := fx.st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "claude", Model: "sonnet", Argv: []string{"/bin/claude", "brief"}}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fx.st.EndAttempt(ctx, a.ID, state.AttemptFailed, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, st := apiInto[board.APIStatus](t, fx.handler(), "/api/v1/status")
+	n := st.Needs
+	if len(n.Items) != 50 || n.More == 0 || n.Waiting != len(n.Items)+n.More {
+		t.Fatalf("%d items, %d more, %d waiting: the list is not cut at 50", len(n.Items), n.More, n.Waiting)
+	}
+	if first, last := n.Items[0].Kind, n.Items[49].Kind; first != "failure" || last != "nosup" {
+		t.Errorf("the list runs from %q to %q, want failure to nosup", first, last)
+	}
+	if n.WorstWord != "failed" || n.WorstCount != 50 {
+		t.Errorf("the worst is %d %q, want 50 failed", n.WorstCount, n.WorstWord)
+	}
+}

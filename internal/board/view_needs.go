@@ -218,8 +218,6 @@ func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, e
 		v.Summary = strings.Join(parts, " · ")
 	}
 	slices.SortStableFunc(waits, func(x, y waiting) int { return x.Rank() - y.Rank() })
-	waits = waits[:min(len(waits), maxWaits)]
-	v.Waits, v.More, v.Waiting = waits, total-len(waits), total
 	v.WorstCount = total
 	if len(waits) > 0 {
 		v.Worst, v.WorstText, v.WorstWord = waits[0].Kind, strings.TrimSpace(waits[0].Ref+" "+waits[0].Title), "waiting"
@@ -233,6 +231,11 @@ func (b *Board) buildNeeds(ctx context.Context, sv supervisorView) (needsView, e
 			v.WorstWord, v.WorstCount = strings.ToLower(waits[0].Word()), n
 		}
 	}
+	if i := slices.IndexFunc(waits, func(w waiting) bool { return w.Kind == "nosup" }); i >= maxWaits {
+		waits[maxWaits-1] = waits[i]
+	}
+	waits = waits[:min(len(waits), maxWaits)]
+	v.Waits, v.More, v.Waiting = waits, total-len(waits), total
 	return v, nil
 }
 
