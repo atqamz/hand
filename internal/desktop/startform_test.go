@@ -151,10 +151,13 @@ func TestAFailedReadKeepsTheStartFormAndStartsNothing(t *testing.T) {
 		}},
 		"the read after it": {false, reload, func(h *heldWindow, look func()) {
 			h.f.fail = nil
-			answer := unanswered(h.t, h.f, queued(h.app), h.app.Reload)
+			posted := queued(h.app)
+			answer := unanswered(h.t, h.f, posted, h.app.Reload)
 			h.tt.Frame()
 			look()
 			answer()
+			pumpUntil(h.t, posted, func() bool { return !h.app.Loading })
+			h.app.Post = nil
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,6 +207,9 @@ func TestAFailedReadKeepsTheStartFormAndStartsNothing(t *testing.T) {
 					h.click(startPress)
 					h.wait()
 					h.starts("over an old status", 0)
+					if h.app.BusyAction != "" {
+						t.Errorf("over an old status %q runs", h.app.BusyAction)
+					}
 					if n, w := desktop.ListWaits(h.app); n != waiting || w != worst {
 						t.Errorf("the list counts %d, worst %q, want %d, %q", n, w, waiting, worst)
 					}
@@ -616,6 +622,124 @@ func TestAModelNameTypedAcrossAFailedPollIsWhole(t *testing.T) {
 	}
 }
 
+func TestAModelNameTypedWhileASupervisorStartsElsewhereReachesNoReport(t *testing.T) {
+	for name, items := range map[string][]desktop.Need{
+		"one report":  {reportNeed("r1")},
+		"two reports": {reportNeed("r1"), reportNeed("r2")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+				h := opened(t, menuFixture(t, func(f *fixture) {
+					setStatus(f, func(st *desktop.Status) {
+						noSupervisor(st)
+						st.Needs.Items, st.Needs.Waiting = items, len(items)
+					})
+					opencodeOnly(nil, true)(f)
+				}), width, height, dark)
+				h.click("opencode other model")
+				h.typeName("deep")
+				st := h.f.status[fleetID]
+				st.Supervisor = &desktop.Supervisor{Ref: "s2", Harness: "opencode", Status: "running", Live: true}
+				st.ComposerHint = ""
+				h.f.status[fleetID] = st
+				h.poll()
+				h.tt.Frame()
+				if h.sees(startPress) {
+					t.Fatalf("the form is still there: %q", brief(h.tt))
+				}
+				was := desktop.RailOpen(h.app)
+				for _, letter := range "seek-chat" {
+					h.clock.Advance(250 * time.Millisecond)
+					h.tt.Frame()
+					h.typeName(string(letter))
+				}
+				h.open(was)
+				if n := h.f.count("ack:r1") + h.f.count("ack:r2"); n != 0 || h.app.Screen != desktop.BoardScreen || h.app.Draft != "" {
+					t.Errorf("%d reports marked read, page %v, draft %q", n, h.app.Screen, h.app.Draft)
+				}
+			})
+		})
+	}
+}
+
+const unlistedModel = "claude-custom-1"
+
+func lastRan(ref, harness, model, effort string, list bool) func(f *fixture) {
+	return func(f *fixture) {
+		setStatus(f, func(st *desktop.Status) {
+			endedSupervisor(st)
+			st.Supervisor.Ref, st.Supervisor.Harness, st.Supervisor.Model, st.Supervisor.Effort = ref, harness, model, effort
+		})
+		ms := firstRunModels()
+		ms.Current = harness
+		for i := range ms.Harnesses {
+			if m := &ms.Harnesses[i]; m.Name == harness {
+				m.Model, m.Effort = model, effort
+				if !list {
+					m.Groups = nil
+				}
+			}
+		}
+		f.models[fleetID] = ms
+	}
+}
+
+func TestTheStartFormOffersTheLastModelTheBoardDoesNotList(t *testing.T) {
+	for name, tc := range map[string]struct {
+		harness, effort string
+		list            bool
+		another         string
+	}{
+		"beside a list":           {"claude", "high", true, "Opus 5.5 · opus"},
+		"without a list":          {"claude", "high", false, ""},
+		"opencode, beside a list": {"opencode", "high", true, "default"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBothThemes(t, "1100", func(t *testing.T, dark bool) {
+				h := opened(t, menuFixture(t, lastRan("s1", tc.harness, unlistedModel, tc.effort, tc.list)), 1100, 760, dark)
+				if tc.list {
+					mustText(t, h.tt, unlistedModel)
+					for _, label := range []string{unlistedModel, tc.another, tc.another, unlistedModel} {
+						h.click(label)
+						h.wait()
+					}
+				} else {
+					h.click(tc.harness + " model")
+					h.tt.Key(ui.Cmd, ui.KeyA)
+					h.tt.Key(ui.Cmd, ui.KeyC)
+					if got := h.tt.Clipboard(); got != unlistedModel {
+						t.Errorf("the Model field holds %q, want %q", got, unlistedModel)
+					}
+				}
+				h.click(startPress)
+				h.wait()
+				if name, model, effort := lastStart(h.f); name != tc.harness || model != unlistedModel || effort != tc.effort {
+					t.Errorf("the start took %q %q %q, want %q %q %q", name, model, effort, tc.harness, unlistedModel, tc.effort)
+				}
+			})
+		})
+	}
+}
+
+func TestTheStartFormShowsTheModelItKeepsWhenAnotherSupervisorRan(t *testing.T) {
+	for _, ran := range []string{"sonnet", "claude-other-2"} {
+		t.Run(ran, func(t *testing.T) {
+			inBothThemes(t, "1100", func(t *testing.T, dark bool) {
+				h := opened(t, menuFixture(t, lastRan("s1", "claude", unlistedModel, "high", true)), 1100, 760, dark)
+				lastRan("s2", "claude", ran, "high", true)(h.f)
+				h.poll()
+				h.wait()
+				mustText(t, h.tt, "s2", unlistedModel)
+				h.click(startPress)
+				h.wait()
+				if _, model, _ := lastStart(h.f); model != unlistedModel {
+					t.Errorf("the start took model %q, want %q as shown", model, unlistedModel)
+				}
+			})
+		})
+	}
+}
+
 func TestAFailedPollKeepsTheOpenHarnessList(t *testing.T) {
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
 		h := unsupervised(t, width, height, dark, noSupervisor)
@@ -677,4 +801,14 @@ func TestScenesNoSupervisor(t *testing.T) {
 			shotSized(t, h.tt, fmt.Sprintf("%s-%s", sc.name, theme(dark)), sc.width, sc.height)
 		})
 	}
+}
+
+func TestScenesNoSupervisorTheLastModelIsNotListed(t *testing.T) {
+	const name = "228-no-supervisor-unlisted-model-1100x760"
+	inBothThemes(t, name, func(t *testing.T, dark bool) {
+		h := opened(t, menuFixture(t, lastRan("s1", "claude", unlistedModel, "high", true)), windowWidth, windowHeight, dark)
+		h.wait()
+		mustText(t, h.tt, startRow, startPress)
+		shot(t, h.tt, name+"-"+theme(dark))
+	})
 }

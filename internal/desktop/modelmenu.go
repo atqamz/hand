@@ -176,9 +176,12 @@ func (a *App) pickFor(h Harness) *pick {
 	p, ok := a.picks[h.Name]
 	if !ok {
 		p = &pick{effort: h.Effort, account: firstAccount(h)}
-		if _, found := modelNamed(h, h.Model); found {
+		switch {
+		case h.Model != "" && len(h.Groups) == 0:
+			p.other = h.Model
+		case h.Model != "":
 			p.model = h.Model
-		} else if needsModel(h) {
+		case needsModel(h):
 			p.model = firstModel(h)
 		}
 		a.picks[h.Name] = p
@@ -239,7 +242,7 @@ func effortWord(h Harness) string {
 	return "Effort"
 }
 
-func modelOptions(h Harness, keep string) []kit.Option {
+func modelOptions(h Harness, chosen, keep string) []kit.Option {
 	var options []kit.Option
 	if keep != "" {
 		options = append(options, kit.Option{Label: keep})
@@ -247,6 +250,11 @@ func modelOptions(h Harness, keep string) []kit.Option {
 	for _, g := range h.Groups {
 		for _, m := range g.Models {
 			options = append(options, kit.Option{Value: m.Name, Label: m.Text})
+		}
+	}
+	for _, name := range [...]string{h.Model, chosen} {
+		if name != "" && !slices.ContainsFunc(options, func(o kit.Option) bool { return o.Value == name }) {
+			options = append(options, kit.Option{Value: name, Label: name})
 		}
 	}
 	return options
@@ -527,7 +535,7 @@ func (a *App) modelFields(c *ui.Context, k kit.Colors, p palette, h Harness, pk 
 	}
 	fields := []formField{
 		{"Model", func() {
-			kit.SelectScrolling(c, k, &pk.model, modelOptions(h, keepModel), &pk.scroll).Description("Model")
+			kit.SelectScrolling(c, k, &pk.model, modelOptions(h, pk.model, keepModel), &pk.scroll).Description("Model")
 		}},
 		text(otherModel, &pk.other, otherModel, "other model"),
 	}
