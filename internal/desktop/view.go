@@ -952,9 +952,6 @@ func (a *App) listColumn(c *ui.Context, k kit.Colors, p palette, items []Need, s
 
 func (a *App) boardErr() string {
 	shown := len(a.visibleNeeds())
-	if a.startAdded() {
-		shown--
-	}
 	if a.narrow && a.tab() == tabWorking {
 		shown = len(a.workers())
 	}

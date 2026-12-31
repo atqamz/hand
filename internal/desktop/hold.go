@@ -287,6 +287,9 @@ func (a *App) needAt(items []Need, key string) int {
 }
 
 func (a *App) openNeed(items []Need) string {
+	if a.statusOld() && (a.hold.key == startNeed || a.hold.key == "" && a.needTop == startNeed) {
+		return ""
+	}
 	a.noteArrivals(items)
 	open := a.holdNeed(items)
 	if open != a.hold.key {

@@ -21,9 +21,9 @@ func stopped(sup *Supervisor) bool { return sup == nil || !sup.Live && sup.Statu
 
 func (a *App) unsupervised() bool { return a.statusRead && stopped(a.Status.Supervisor) }
 
-func (a *App) supervisorDown() bool {
-	return a.unsupervised() && !a.errStatus && !(a.Loading && a.statusBehind)
-}
+func (a *App) statusOld() bool { return a.errStatus || a.statusBehind }
+
+func (a *App) supervisorDown() bool { return a.unsupervised() && !a.statusOld() }
 
 func (a *App) resumeWaits(items []Need) bool {
 	sup := a.Status.Supervisor
@@ -61,8 +61,14 @@ func (a *App) startAdded() bool {
 
 func (a *App) listWaits() (n int, worst string) {
 	n, worst = a.waitingNeeds(), a.Status.Needs.Worst
-	if a.startAdded() {
+	switch {
+	case a.startAdded():
 		return n + 1, cmp.Or(worst, "nosup")
+	case worst == "nosup" && a.statusOld():
+		worst = ""
+		if items := a.visibleNeeds(); len(items) > 0 {
+			worst = items[0].Kind
+		}
 	}
 	return n, worst
 }
@@ -156,6 +162,7 @@ func (a *App) startForm(c *ui.Context, k kit.Colors, p palette) {
 		}
 		model, other, effort, account := pk.model, pk.other, pk.effort, pk.account
 		a.startGrid(c, k, fields)
+		a.hold.noted = a.hold.noted || a.typingIn == typingForm
 		if harness != h.Name || model != pk.model || other != pk.other || effort != pk.effort || account != pk.account {
 			a.hold.acted = 3
 		}
@@ -218,7 +225,7 @@ func (a *App) waitsHint() string {
 	if !a.unsupervised() {
 		return hint
 	}
-	if a.errStatus {
+	if a.statusOld() {
 		return "The board could not be read; your draft stays."
 	}
 	why, _, _ := strings.Cut(hint, "; your message waits")

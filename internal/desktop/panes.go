@@ -444,7 +444,7 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		if a.BusyAction == action {
 			label = busy
 		}
-		return headButton(c, "control:"+action, label, icon, l, a.locked())
+		return headButton(c, "control:"+action, label, icon, l, a.locked() || action == "start" && a.statusOld())
 	}
 	stopWidth := headButtonWidth(c, "Press again to stop")
 	plain := look{edge: k.LineStrong, fg: k.FG, bg: k.BG}
@@ -582,7 +582,7 @@ func (a *App) overflow(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		tip.Children(func() { ui.Text(c, overflowTip).FontSize(kit.Meta.Size) })
 	})
 	more.PopoverMenuButton(func(m *ui.Menu) {
-		if sup != nil && sup.Resumable && !sup.Live && sup.Status != "running" && m.Item("New session").Disabled(a.locked()).Chosen() {
+		if sup != nil && sup.Resumable && !sup.Live && sup.Status != "running" && m.Item("New session").Disabled(a.locked() || a.statusOld()).Chosen() {
 			a.Supervise("start")
 		}
 		if m.Item("Refresh now").Chosen() {

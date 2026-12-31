@@ -116,25 +116,20 @@ func (a *App) needOpens(n Need) bool {
 func (a *App) visibleNeeds() []Need {
 	items := a.Status.Needs.Items
 	a.reconcileSent()
-	if len(a.ackDone) == 0 {
-		return a.withStart(items)
+	if slices.ContainsFunc(items, a.needHidden) {
+		items = slices.DeleteFunc(slices.Clone(items), a.needHidden)
 	}
-	out := make([]Need, 0, len(items))
-	for _, n := range items {
-		if !a.ackDone[needRef(n)] {
-			out = append(out, n)
-		}
-	}
-	return a.withStart(out)
+	return a.withStart(items)
+}
+
+func (a *App) needHidden(n Need) bool {
+	return a.ackDone[needRef(n)] || n.Kind == "nosup" && a.statusOld()
 }
 
 func (a *App) waitingNeeds() int {
-	if len(a.ackDone) == 0 {
-		return a.Status.Needs.Waiting
-	}
 	hidden := 0
 	for _, n := range a.Status.Needs.Items {
-		if a.ackDone[needRef(n)] {
+		if a.needHidden(n) {
 			hidden++
 		}
 	}
@@ -838,7 +833,7 @@ func digitKeyed(ch keyChoice) bool {
 
 func (a *App) allClear() bool {
 	sup := a.Status.Supervisor
-	return a.statusRead && !a.recalled && !a.statusBehind && !a.errStatus && a.waitingNeeds() == 0 && len(a.visibleNeeds()) == 0 &&
+	return a.statusRead && !a.recalled && !a.statusOld() && a.waitingNeeds() == 0 && len(a.visibleNeeds()) == 0 &&
 		sup != nil && sup.Status == "running" && a.Status.Line != "unreachable"
 }
 
