@@ -639,6 +639,28 @@ func lastRan(t *testing.T, harness, effort string, list bool) *fixture {
 	})
 }
 
+func TestTheStartFormOffersTheLastModelTheBoardDoesNotList(t *testing.T) {
+	for name, tc := range map[string]struct {
+		harness, effort string
+		list            bool
+	}{
+		"beside a list":           {"claude", "high", true},
+		"without a list":          {"claude", "high", false},
+		"opencode, beside a list": {"opencode", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBothThemes(t, "1100", func(t *testing.T, dark bool) {
+				h := opened(t, lastRan(t, tc.harness, tc.effort, tc.list), 1100, 760, dark)
+				h.click(startPress)
+				h.wait()
+				if name, model, effort := lastStart(h.f); name != tc.harness || model != unlistedModel || effort != tc.effort {
+					t.Errorf("the start took %q %q %q, want %q %q %q", name, model, effort, tc.harness, unlistedModel, tc.effort)
+				}
+			})
+		})
+	}
+}
+
 func TestAFailedPollKeepsTheOpenHarnessList(t *testing.T) {
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
 		h := unsupervised(t, width, height, dark, noSupervisor)

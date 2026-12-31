@@ -176,9 +176,12 @@ func (a *App) pickFor(h Harness) *pick {
 	p, ok := a.picks[h.Name]
 	if !ok {
 		p = &pick{effort: h.Effort, account: firstAccount(h)}
-		if _, found := modelNamed(h, h.Model); found {
+		switch {
+		case h.Model != "" && len(h.Groups) == 0:
+			p.other = h.Model
+		case h.Model != "":
 			p.model = h.Model
-		} else if needsModel(h) {
+		case needsModel(h):
 			p.model = firstModel(h)
 		}
 		a.picks[h.Name] = p
@@ -248,6 +251,9 @@ func modelOptions(h Harness, keep string) []kit.Option {
 		for _, m := range g.Models {
 			options = append(options, kit.Option{Value: m.Name, Label: m.Text})
 		}
+	}
+	if _, listed := modelNamed(h, h.Model); h.Model != "" && !listed {
+		options = append(options, kit.Option{Value: h.Model, Label: h.Model})
 	}
 	return options
 }
