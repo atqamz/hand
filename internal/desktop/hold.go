@@ -39,6 +39,7 @@ type heldTicket struct {
 	built   time.Time
 	moved   time.Time
 	shaken  int
+	acted   int
 	rows    rowPlaces
 }
 
@@ -55,6 +56,9 @@ type itemPlace struct {
 	head, foot    float32
 	feed          float32
 	inFeed, under float32
+	room          float32
+	says          string
+	body, answer  float32
 }
 
 type scrollEnd struct{ y, most float32 }
@@ -186,20 +190,33 @@ func (a *App) placeOfItem(c *ui.Context) itemPlace {
 	return itemPlace{
 		of: a.hold.aimed, size: [3]float32{w, h, card.W}, head: card.Y, foot: card.Y + card.H,
 		feed: feed.Y, inFeed: card.Y - a.logBox.Bounds(c).Y, under: feed.Y + feed.H + field,
+		room: feed.H, says: strings.Join(a.picked(), "\x00") + "\x00\x00" + a.AnswerNote + "\x00" + a.cleanArm,
+		body: a.boardScroll.MaxY, answer: a.answerScroll.MaxY,
 	}
 }
 
 func (a *App) noteMove(c *ui.Context) {
 	was, is := a.hold.place, a.placeOfItem(c)
 	a.hold.place = is
+	if was.of != is.of {
+		a.hold.acted = 3
+	}
 	if was.of == "" || was.of != is.of || was.size != is.size {
 		return
 	}
 	if differ(was.under, is.under) || differ(was.feed, is.feed) {
 		a.hold.shaken = 3
 	}
+	if was.says != is.says || differ(was.room, is.room) {
+		a.hold.acted = 3
+	}
+	own := a.hold.acted > 0
+	if !own && was.foot-was.head-is.foot+is.head > .5 {
+		a.hold.shaken = 3
+	}
 	head, foot := differ(was.head, is.head), differ(was.foot, is.foot)
-	if a.hold.shaken > 0 && (head || foot) || head && foot && differ(was.inFeed, is.inFeed) {
+	slid := !own && !head && !foot && (differ(was.body, is.body) || differ(was.answer, is.answer))
+	if a.hold.shaken > 0 && (head || foot) || head && foot && differ(was.inFeed, is.inFeed) || slid {
 		a.hold.moved = a.hold.built
 	}
 }

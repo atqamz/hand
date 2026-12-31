@@ -461,3 +461,17 @@ func TestPicksTooFarApartToShowTogetherAreShownInTurn(t *testing.T) {
 		}
 	})
 }
+
+func TestQueuedMessagesCanBeTypedRightAfterTheLinkOpensTheButton(t *testing.T) {
+	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := answering(t, width, height, dark, screenOf("blocked", "Bash: rm -f build · Do you want to proceed?", "1 Yes", "2 No"), nil)
+		h.click("Screen misread?")
+		h.tt.Advance(300 * time.Millisecond)
+		h.tt.Frame()
+		h.click("Type queued messages anyway")
+		h.wait()
+		if n := h.f.count("control:force"); n != 1 {
+			t.Errorf("the messages were typed %d times, want once", n)
+		}
+	})
+}

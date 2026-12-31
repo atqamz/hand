@@ -1329,6 +1329,7 @@ func (a *App) misreadLink(c *ui.Context, k kit.Colors, need Need) {
 	if link.Clicked() {
 		*open = !*open
 		a.view.forcing = *open
+		a.hold.acted = 3
 	}
 }
 

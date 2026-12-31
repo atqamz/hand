@@ -263,6 +263,7 @@ func (a *App) RemoveAnswerPicture(id int) {
 	}
 	a.answerPics = append(a.answerPics[:i], a.answerPics[i+1:]...)
 	a.answerWhy = ""
+	a.hold.acted = 3
 }
 
 func (a *App) answerPictures(c *ui.Context, k kit.Colors) {

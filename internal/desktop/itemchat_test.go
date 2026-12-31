@@ -242,6 +242,15 @@ func (h *heldWindow) scrollUp(by float32) {
 }
 
 func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
+	gone := func(app *desktop.App) { app.SayWhy("image.png is no longer in inbox/") }
+	pr := func(app *desktop.App) {
+		app.Decision.Decision.PR = &desktop.PR{URL: "https://github.com/example/golden/pull/7", Checks: "passing"}
+	}
+	other := func(app *desktop.App) {
+		app.Decision.Options = slices.Clone(app.Decision.Options)
+		app.Decision.Options[1].Other = true
+		app.AnswerChoice = app.Decision.Options[1].Value
+	}
 	queued := desktop.Entry{Role: "you", Input: 90, Queued: true, At: "2026-11-01T05:00:00Z", Text: "Still queued."}
 	for name, tc := range map[string]struct {
 		up    float32
@@ -250,6 +259,7 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 		own   bool
 		still bool
 		long  bool
+		first func(app *desktop.App)
 	}{
 		"nothing new":                                {up: 60, move: func(h *heldWindow) { h.app.Reload() }, own: true, still: true},
 		"a reply":                                    {up: 60, move: func(h *heldWindow) { h.reply() }},
@@ -258,6 +268,11 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 		"a failed read":                              {up: 60, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
 		"a failed read over a long question":         {long: true, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
 		"an error card over a long question":         {long: true, move: func(h *heldWindow) { h.app.ActionErr = "the answer was not sent" }},
+		"a line that goes":                           {up: 60, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
+		"a line that goes under a long question":     {long: true, first: gone, move: func(h *heldWindow) { h.app.SayWhy("") }},
+		"a line that comes to a long question":       {long: true, move: func(h *heldWindow) { pr(h.app) }},
+		"the operator's note under a long question":  {long: true, first: other, move: func(h *heldWindow) { h.app.AnswerNote = "until May" }, own: true},
+		"the operator's shorter draft":               {long: true, first: func(app *desktop.App) { app.Draft = strings.Repeat("a line of the message\n", 3) }, move: func(h *heldWindow) { h.app.Draft = "" }, own: true},
 		"the operator's draft under a long question": {long: true, move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
 		"the operator's draft":                       {move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
 		"the operator's wheel": {move: func(h *heldWindow) {
@@ -272,6 +287,9 @@ func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
 					tl.Entries = slices.Concat(tc.under, tl.Entries)
 					h.f.timeline[fleetID] = tl
 					h.app.Reload()
+				}
+				if tc.first != nil {
+					tc.first(h.app)
 				}
 				h.wait()
 				if tc.up > 0 {

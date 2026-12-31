@@ -161,6 +161,10 @@ func LabelOf(apple bool, chords ...chord) string { return shortcut{Chords: chord
 
 func (a *App) OpenBoardLink(dest string) { a.openBoardLink(dest) }
 
+func (a *App) SayWhy(why string) { a.answerWhy = why }
+
+func (a *App) LoseAnswerPicture() { a.answerPics = a.answerPics[:len(a.answerPics)-1] }
+
 func (a *App) AnswerPictures() int { return len(a.answerPics) }
 
 func (a *App) AnswerPictureID(i int) int {
