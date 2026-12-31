@@ -32,8 +32,8 @@ RestartApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-ConfirmUninstall=Remove %1 from this computer?%n%nYour fleets, the .secondhand folder in your user profile and the window's composer drafts are kept.
-UninstalledAll=%1 was removed. Your fleets, the .secondhand folder in your user profile and the window's composer drafts were kept; delete them yourself if you no longer want them.
+ConfirmUninstall=Remove %1 from this computer?%n%nYour fleets, Hand's .secondhand folder (or the SECONDHAND_HOME folder) and the window's composer drafts are kept.
+UninstalledAll=%1 was removed. Your fleets, Hand's .secondhand folder (or the SECONDHAND_HOME folder) and the window's composer drafts were kept; delete them yourself if you no longer want them.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "Additional icons:"; Flags: unchecked

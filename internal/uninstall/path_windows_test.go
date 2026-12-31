@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows/registry"
@@ -85,7 +86,7 @@ func TestUninstallRemovesNothingWhileTheWindowRuns(t *testing.T) {
 				Owned:    func(func(string) string) ([]string, string, error) { return nil, "", nil },
 				UserPath: func(string, bool) (bool, error) { return false, nil },
 			})
-			if !errors.Is(err, state.ErrConflict) {
+			if !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), "end hand-desktop.exe in Task Manager") {
 				t.Fatalf("uninstall with %s running = %v", name, err)
 			}
 			if _, err := os.Stat(filepath.Join(bin, "hand.ico")); err != nil {
