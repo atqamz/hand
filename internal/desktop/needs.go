@@ -302,7 +302,7 @@ func (a *App) prepareNeeds(c *ui.Context) []Need {
 	if a.folded() && !a.keysOpen && keyTicketUnfold.pressed(c) {
 		a.unfoldNeed()
 	}
-	if a.settling() {
+	if a.changing() {
 		c.After(a.settlesIn())
 	}
 	return items
@@ -561,7 +561,7 @@ func (a *App) railHints(c *ui.Context, k kit.Colors, items []Need, open string) 
 			hints = append(hints, hint{strings.Join(keys, " "), "Keys " + strings.Join(keys, ", "), "answer"})
 		}
 	}
-	if focus.Kind == "report" {
+	if focus.Kind == "report" && !(a.folded() && needKey(focus) == a.railOpen) {
 		hints = append(hints, hint{"A", "A", "mark read"})
 	}
 	switch {
@@ -707,7 +707,7 @@ func (a *App) moveNeed(items []Need, open string, at, to int) {
 }
 
 func (a *App) needKeys(c *ui.Context, items []Need, open string) {
-	if a.keysOpen || a.settling() && !a.hold.own {
+	if a.keysOpen || a.changing() && !a.hold.own {
 		return
 	}
 	focus := a.focusKey(items, open)
@@ -721,7 +721,7 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 		a.moveNeed(items, open, at, a.stepTo(items, at, 1))
 	case keyTicketPrev.pressed(c) && !a.optionKeyed(need, open, keyTicketPrev):
 		a.moveNeed(items, open, at, a.stepTo(items, at, -1))
-	case need.Kind == "report" && keyTicketRead.pressed(c) && !a.settling():
+	case need.Kind == "report" && !(a.folded() && needKey(need) == a.railOpen) && keyTicketRead.pressed(c) && !a.settling():
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
 	case !a.settling() && (open == "" || !a.anyPick()) && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
@@ -750,7 +750,7 @@ func (a *App) optionKeyed(need Need, open string, key shortcut) bool {
 }
 
 func (a *App) decisionTakes(key shortcut) bool {
-	if a.locked() || a.settling() {
+	if a.locked() || a.changing() {
 		return false
 	}
 	d := a.Decision
@@ -876,7 +876,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 	case "kept":
 		a.loadNeedAttempt(need.Attempt)
 	}
-	body := ui.Column(c.Key("body:" + a.Fleet.ID + ":" + needKey(need))).IgnoreInput(a.settling())
+	body := ui.Column(c.Key("body:" + a.Fleet.ID + ":" + needKey(need))).IgnoreInput(a.changing()).HandleInput(a.itemPressed(c))
 	if a.needReveal == needKey(need) {
 		a.needReveal = ""
 		body.ScrollIntoView()
@@ -1687,7 +1687,7 @@ func (a *App) answerRow(c *ui.Context, k kit.Colors, p palette, d DecisionDetail
 			note = note.Lines(1, 1).MinHeight(kit.Control)
 		}
 		clip := c.Services()
-		note = note.Disabled(a.locked()).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
+		note = note.Disabled(a.locked()).HandleInput(a.pointerDown).OnPaste(func(text string) bool { return text == "" && a.pasteAnswerImage(clip) })
 		a.hold.noted = a.hold.noted || note.Focused()
 		if note.FocusWithin() {
 			a.typingIn = typingNote

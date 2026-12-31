@@ -80,7 +80,7 @@ func TestTheOpenItemIsTheLastCardAboveTheMessageField(t *testing.T) {
 }
 
 func TestAnItemThatArrivesFoldedActsOnNoKeyUntilItOpens(t *testing.T) {
-	for kind, sent := range map[string]string{"decision": "answer:d1", "worker": "akeys:a1:1", "blocked": "keys:enter"} {
+	for kind, sent := range map[string]string{"decision": "answer:d1", "worker": "akeys:a1:1", "blocked": "keys:enter", "report": "ack:r1"} {
 		need := openKinds()[kind]
 		title := need.Title
 		t.Run(kind, func(t *testing.T) {
@@ -106,6 +106,9 @@ func TestAnItemThatArrivesFoldedActsOnNoKeyUntilItOpens(t *testing.T) {
 				if line, _ := h.tt.Find(title); line.H > kit.Control+2*kit.Space8+1 || line.Y > row.Y || line.Y+line.H > field.Y {
 					t.Errorf("the folded item is at %v, want one line above %v", line, field)
 				}
+				if kind == "blocked" && width >= kit.BoardWidth && !h.sees("The question is in Needs") {
+					t.Error("the head does not say where the folded question is")
+				}
 				if need.DenyAt != "" {
 					h.within("denies in 1:30", 0, field.Y)
 				}
@@ -129,7 +132,7 @@ func TestAnItemThatArrivesFoldedActsOnNoKeyUntilItOpens(t *testing.T) {
 				if h.app.Draft != "wait" {
 					t.Errorf("the draft is %q after opening", h.app.Draft)
 				}
-				for _, key := range map[string][]ui.Key{"decision": {ui.Key1, ui.KeyEnter}, "worker": {ui.Key1}, "blocked": {ui.Key1}}[kind] {
+				for _, key := range map[string][]ui.Key{"decision": {ui.Key1, ui.KeyEnter}, "worker": {ui.Key1}, "blocked": {ui.Key1}, "report": {ui.KeyA}}[kind] {
 					h.press(key)
 					h.wait()
 				}
@@ -174,6 +177,28 @@ func TestFoldingKeepsTheAnswerAndItsUndo(t *testing.T) {
 	})
 }
 
+func TestAFoldedItemLeavesItsRoomToTheErrorCard(t *testing.T) {
+	inBothThemes(t, "1100x640", func(t *testing.T, dark bool) {
+		h := answering(t, 1100, 640, dark, decisionNeed("d1"), nil)
+		h.click("Keep the name d1?")
+		h.app.ActionErr = strings.Repeat("the answer was not sent\n", 20)
+		room := func(folded bool) float32 {
+			t.Helper()
+			h.wait()
+			if h.sees("Open") != folded {
+				t.Fatalf("the item is folded: %v, want %v", !folded, folded)
+			}
+			card, _ := h.tt.Find(h.app.ActionErr)
+			return card.H
+		}
+		folded := room(true)
+		h.press(ui.KeyEscape)
+		if open := room(false); folded <= open {
+			t.Errorf("%.0f px of the error in view over a folded item, %.0f over an open one", folded, open)
+		}
+	})
+}
+
 func TestARowOfTheListOpensItsItemOnceInTheChat(t *testing.T) {
 	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
 		h := answering(t, width, height, dark, decisionNeed("d1"), nil)
@@ -202,51 +227,121 @@ func TestARowOfTheListOpensItsItemOnceInTheChat(t *testing.T) {
 	})
 }
 
-func TestAReplyThatMovesTheItemHoldsItsAnswersForASecond(t *testing.T) {
-	reply := desktop.Entry{Role: "supervisor", At: "2026-11-01T05:00:01Z", Text: "A reply while away."}
-	for name, queued := range map[string]int{"the newest entry": 0, "under a queued message": 1} {
-		inBothThemes(t, name, func(t *testing.T, dark bool) {
-			h := answering(t, 1100, 760, dark, decisionNeed("d1"), func(d *desktop.DecisionDetail) {
-				d.Body = "1. Yes, keep it\n2. No, rename it"
-				d.Decision.Question = d.Decision.Headline + "\n\n" + d.Body
-			})
-			waiting := []desktop.Entry{{Role: "you", Input: 90, Queued: true, At: "2026-11-01T05:00:00Z", Text: "Still queued."}}[:queued]
-			before := h.f.timeline[fleetID].Entries
-			arrive := func(entries ...desktop.Entry) {
-				tl := h.f.timeline[fleetID]
-				tl.Entries = slices.Concat(waiting, entries, before)
-				h.f.timeline[fleetID] = tl
-				h.app.Reload()
-				h.tt.Frame()
-				h.tt.Frame()
-			}
-			arrive()
-			h.wait()
+func (h *heldWindow) reply(under ...desktop.Entry) {
+	tl := h.f.timeline[fleetID]
+	tl.Entries = slices.Concat(under, []desktop.Entry{{Role: "supervisor", At: "2026-11-01T05:00:01Z", Text: "A reply while away."}}, tl.Entries[len(under):])
+	h.f.timeline[fleetID] = tl
+	h.app.Reload()
+}
+
+func (h *heldWindow) scrollUp(by float32) {
+	h.t.Helper()
+	item, _ := h.tt.Find("The board")
+	h.tt.Scroll(item.X-8, item.Y, 0, -by)
+	h.wait()
+}
+
+func TestAnItemThatMovesByItselfTakesNoAnswerForASecond(t *testing.T) {
+	queued := desktop.Entry{Role: "you", Input: 90, Queued: true, At: "2026-11-01T05:00:00Z", Text: "Still queued."}
+	for name, tc := range map[string]struct {
+		up    float32
+		under []desktop.Entry
+		move  func(h *heldWindow)
+		own   bool
+		still bool
+	}{
+		"nothing new":           {up: 60, move: func(h *heldWindow) { h.app.Reload() }, own: true, still: true},
+		"a reply":               {up: 60, move: func(h *heldWindow) { h.reply() }},
+		"a reply over a queued": {up: 60, under: []desktop.Entry{queued}, move: func(h *heldWindow) { h.reply(queued) }},
+		"a failed Send":         {move: func(h *heldWindow) { h.app.SendErr = "the message was not sent" }},
+		"a failed read":         {up: 60, move: func(h *heldWindow) { h.app.OlderErr = "the connection was closed" }},
+		"the operator's draft":  {move: func(h *heldWindow) { h.app.Draft = strings.Repeat("a line of the message\n", 3) }, own: true},
+		"the operator's wheel": {move: func(h *heldWindow) {
 			item, _ := h.tt.Find("The board")
 			h.tt.Scroll(item.X-8, item.Y, 0, -60)
-			h.wait()
-			pick := func() string {
-				h.click("Yes, keep it")
-				return h.app.AnswerChoice
-			}
-			arrive()
-			if pick() == "" {
-				t.Fatal("a click after a reload with nothing new picked nothing")
-			}
-			h.app.AnswerChoice = ""
-			at, _ := h.tt.Find("The board")
-			arrive(reply)
-			if now, _ := h.tt.Find("The board"); samePx(now.Y, at.Y) {
-				t.Fatal("the reply did not move the item, so the click proves nothing")
-			}
-			if got := pick(); got != "" {
-				t.Fatalf("a click on the item that just moved picked %q", got)
-			}
-			h.wait()
-			if pick() == "" {
-				t.Error("a click after a second picked nothing")
-			}
-		})
+		}, own: true},
+	} {
+		for _, size := range [][2]int{{1100, 760}, {860, 760}} {
+			inBothThemes(t, fmt.Sprint(name, size), func(t *testing.T, dark bool) {
+				h := answering(t, size[0], size[1], dark, decisionNeed("d1"), shortQuestion(nil))
+				if tl := h.f.timeline[fleetID]; tc.under != nil {
+					tl.Entries = slices.Concat(tc.under, tl.Entries)
+					h.f.timeline[fleetID] = tl
+					h.app.Reload()
+				}
+				h.wait()
+				if tc.up > 0 {
+					h.scrollUp(tc.up)
+				}
+				was, _ := h.tt.Find("Yes, keep it")
+				tc.move(h)
+				h.tt.Frame()
+				h.tt.Frame()
+				if now, _ := h.tt.Find("Yes, keep it"); samePx(now.Y, was.Y) != tc.still {
+					t.Fatalf("the item went from %v to %v", was, now)
+				}
+				acts := func(when string, want bool) {
+					t.Helper()
+					for by, act := range map[string]func(){"a click": func() { h.click("Yes, keep it") }, "a key": func() { h.press(ui.Key1) }} {
+						h.app.AnswerChoice = ""
+						act()
+						if got := h.app.AnswerChoice != ""; got != want {
+							t.Errorf("%s %s picked an answer: %v, want %v", by, when, got, want)
+						}
+					}
+				}
+				acts("right after", tc.own)
+				h.wait()
+				acts("after a second", true)
+			})
+		}
+	}
+}
+
+func shortQuestion(secret *desktop.SecretAsk) func(d *desktop.DecisionDetail) {
+	return func(d *desktop.DecisionDetail) {
+		d.Body = "1. Yes, keep it\n2. No, rename it"
+		d.Decision.Question = d.Decision.Headline + "\n\n" + d.Body
+		d.Secret = secret
+	}
+}
+
+func TestWhatTheOperatorTypesInTheItemStaysWholeWhenAReplyMovesIt(t *testing.T) {
+	for field, secret := range map[string]*desktop.SecretAsk{"Note": nil, "Value of deploy-key": {Name: "deploy-key"}} {
+		for _, size := range [][2]int{{1100, 760}, {860, 760}, {desktop.MinWindowWidth, desktop.MinWindowHeight}} {
+			inBothThemes(t, fmt.Sprint(field, size), func(t *testing.T, dark bool) {
+				h := answering(t, size[0], size[1], dark, decisionNeed("d1"), shortQuestion(secret))
+				h.tabTo(field)
+				h.tt.Type("wait ")
+				h.scrollUp(60)
+				was, _ := h.tt.Find("The board")
+				h.reply()
+				h.tt.Frame()
+				h.tt.Frame()
+				if now, _ := h.tt.Find("The board"); samePx(now.Y, was.Y) {
+					t.Fatal("the reply did not move the item, so the typing proves nothing")
+				}
+				h.tt.Type("for 2")
+				h.wait()
+				if !h.tt.Focused(field) {
+					t.Fatalf("%s lost the focus", field)
+				}
+				if h.app.AnswerChoice != "" || h.f.count("answer:d1") != 0 {
+					t.Fatalf("the typing picked %q and sent %d answers", h.app.AnswerChoice, h.f.count("answer:d1"))
+				}
+				if secret == nil {
+					h.answer("wait for 2", "")
+					return
+				}
+				h.press(ui.KeyEnter)
+				h.wait()
+				h.press(ui.KeyEnter)
+				h.wait()
+				if got := cardValues(h.f); !slices.Equal(got, []string{"d1 wait for 2"}) {
+					t.Fatalf("saved %q, want the whole value once", got)
+				}
+			})
+		}
 	}
 }
 

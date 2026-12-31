@@ -34,6 +34,17 @@ type heldTicket struct {
 	noted   bool
 	typing  bool
 	keyed   time.Time
+	place   itemPlace
+	built   time.Time
+	moved   time.Time
+}
+
+type itemPlace struct {
+	of            string
+	size          [3]float32
+	head, foot    float32
+	feed          float32
+	inFeed, under float32
 }
 
 func switchedTicket() heldTicket {
@@ -136,15 +147,54 @@ func (a *App) holdShownDecision(d DecisionDetail) {
 	case a.hold.aimed == switched:
 		a.hold.aimed = a.Fleet.ID
 	case unseen:
-		a.hold.own = a.hold.own || !a.settling()
+		a.hold.own = a.hold.own || !a.changing()
 	default:
 		return
 	}
 	a.hold.change = a.now()
 }
 
-func (a *App) settling() bool {
+func (a *App) changing() bool {
 	return a.fresh(a.hold.change) || a.hold.typing && a.fresh(a.hold.keyed)
+}
+
+func (a *App) settling() bool { return a.changing() || a.fresh(a.hold.moved) }
+
+func (a *App) placeOfItem(c *ui.Context) itemPlace {
+	card := a.cardBox.Bounds(c)
+	if card.H <= 0 || a.chatH <= 0 {
+		return itemPlace{}
+	}
+	w, h := c.Size()
+	feed, field := a.feedBox.Bounds(c), a.fieldBox.Bounds(c).H
+	return itemPlace{
+		of: a.hold.aimed, size: [3]float32{w, h, card.W}, head: card.Y, foot: card.Y + card.H,
+		feed: feed.Y, inFeed: card.Y - a.logBox.Bounds(c).Y, under: feed.Y + feed.H + field,
+	}
+}
+
+func (a *App) noteMove(c *ui.Context) {
+	was, is := a.hold.place, a.placeOfItem(c)
+	a.hold.place = is
+	if was.of == "" || was.of != is.of || was.size != is.size {
+		return
+	}
+	differ := func(x, y float32) bool { return x-y > .5 || y-x > .5 }
+	under, feed := differ(was.under, is.under), differ(was.feed, is.feed)
+	if differ(was.head, is.head) && differ(was.foot, is.foot) && (under || feed || differ(was.inFeed, is.inFeed)) {
+		a.hold.moved = a.hold.built
+	}
+}
+
+func (a *App) itemPressed(c *ui.Context) func(ui.InputEvent) bool {
+	return func(ev ui.InputEvent) bool {
+		a.pointerDown(ev)
+		if ev.Kind != ui.InputPointerDown {
+			return false
+		}
+		a.noteMove(c)
+		return a.fresh(a.hold.moved)
+	}
 }
 
 func (a *App) settlesIn() time.Duration {
@@ -354,7 +404,7 @@ func (a *App) unfoldNeed() {
 func (a *App) takeAim(key string) {
 	a.railFocus = key
 	a.hold.aimed = a.ticketAim(a.visibleNeeds(), key)
-	a.hold.change = time.Time{}
+	a.hold.change, a.hold.moved = time.Time{}, time.Time{}
 	a.hold.typing = false
 	delete(a.hold.news, key)
 }

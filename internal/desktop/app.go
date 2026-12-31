@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -115,6 +114,8 @@ type App struct {
 	composerH   float32
 	feedTop     float32
 	feedBox     ui.Handle
+	cardBox     ui.Handle
+	fieldBox    ui.Handle
 	noticeFor   [2]string
 	StopArmed   bool
 	TimelineErr string
@@ -2459,14 +2460,6 @@ func (a *App) takeTimeline(tl Timeline) {
 		a.latestNew = 0
 	}
 	a.timelineRead = true
-	a.setTimeline(next)
-}
-
-func (a *App) setTimeline(next Timeline) {
-	was := a.Timeline.Entries
-	if both := min(len(was), len(next.Entries)); a.away() && a.railOpen != "" && !reflect.DeepEqual(was[:both], next.Entries[:both]) {
-		a.hold.change = a.now()
-	}
 	a.Timeline = next
 }
 
@@ -2662,7 +2655,7 @@ func (a *App) apply(l loaded) {
 	case l.TimelineOK && len(a.Timeline.Entries) == 0:
 		a.Timeline = l.Timeline
 	case l.TimelineOK:
-		a.setTimeline(mergeTimeline(a.Timeline, l.Timeline))
+		a.Timeline = mergeTimeline(a.Timeline, l.Timeline)
 	}
 	switch l.Screen {
 	case TaskScreen:

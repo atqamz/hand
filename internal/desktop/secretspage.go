@@ -458,7 +458,7 @@ func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, 
 				line = p.fail
 			}
 			ui.Row(c).Height(kit.Control).Padding(0, kit.Space10).Gap(kit.Space8).Radius(kit.RadiusMD).
-				Border(1, line).Background(k.BG).AlignItems(ui.Center).Children(func() {
+				Border(1, line).Background(k.BG).AlignItems(ui.Center).HandleInput(a.pointerDown).Children(func() {
 				ui.Text(c, "Value").FontSize(kit.Meta.Size).Bold().TextColor(k.Muted).Shrink(0)
 				in := ui.TextInput(c.Key("secret:"+owner+":"+strconv.Itoa(a.secretGen)), holder).Password().
 					Grow(1).MinWidth(0).FontSize(kit.Body.Size).BorderWidth(0, 0, 0, 0).

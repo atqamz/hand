@@ -79,7 +79,7 @@ func (a *App) openItem(c *ui.Context, k kit.Colors, p palette, held float32) ui.
 
 func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, height float32, short func()) {
 	look, folded := lookOf(k, p, need), a.folded()
-	card := ui.Column(c.Key("card")).Shrink(1).MinHeight(0)
+	card := ui.Column(c.Key("card")).Shrink(1).MinHeight(0).Bind(&a.cardBox)
 	kit.Item(card, look.shape, k.Say, look.line)
 	veil := false
 	if !folded && need.Kind == "decision" {
@@ -106,7 +106,7 @@ func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, height 
 				ui.Scroll(c.Key("answer:"+a.Fleet.ID+":"+needKey(need))).Label(label).TrackScroll(&a.answerScroll).
 					MaxHeight(max(height/2, minAnswer)).Padding(kit.Space10, kit.ItemInset, kit.ItemInset).
 					BorderWidth(1, 0, 0, 0).BorderColor(k.RowLine).Children(func() {
-					ui.Column(c.Key("answer")).Gap(kit.Space8).IgnoreInput(a.settling()).Children(answer)
+					ui.Column(c.Key("answer")).Gap(kit.Space8).IgnoreInput(a.changing()).HandleInput(a.itemPressed(c)).Children(answer)
 				})
 				ui.Box(c).Absolute().Top(-kit.Space8).Left(0).Right(0).Height(kit.Space8).
 					Gradient(k.Say.Alpha(0), k.Say, 180).IgnoreInput(true)

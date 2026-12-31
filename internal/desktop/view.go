@@ -124,6 +124,8 @@ func (a *App) View(c *ui.Context) {
 		a.notice, a.noticeTitle, a.noticeKey, a.noticeError = "", "", "", false
 	}
 	a.announceNotes(c)
+	a.noteMove(c)
+	a.hold.built = a.now()
 	a.railKeys(c)
 	ui.Row(c).Fill().HandleInput(a.pointerDown).Children(func() {
 		if !a.narrow {

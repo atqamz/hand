@@ -33,7 +33,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float
 		_, viewport := c.Size()
 		clip := c.Services()
 		var message ui.Element
-		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Justify(ui.End).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Justify(ui.End).Bind(&a.fieldBox).Children(func() {
 			message = ui.TextAreaBase(c, &a.Draft).Label("Message the supervisor").Placeholder("Message the supervisor").
 				Lines(1, composerLines(viewport, taken)).FixedLineHeight(kit.Body.Line).
 				Grow(1).MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
