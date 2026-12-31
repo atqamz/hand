@@ -219,7 +219,7 @@ func TestAScreensAnswersStayInViewAndNoKeyPressesOneThatIsNot(t *testing.T) {
 				}
 
 				h = answering(t, width, height, dark, need, nil)
-				reached := 0
+				reached := map[string]bool{}
 				for range 40 {
 					h.tt.Key(0, ui.KeyTab)
 					h.wait()
@@ -227,13 +227,13 @@ func TestAScreensAnswersStayInViewAndNoKeyPressesOneThatIsNot(t *testing.T) {
 						if !h.tt.Focused(o.Label) {
 							continue
 						}
-						if reached++; !h.sees(o.Label) {
+						if reached[o.Label] = true; !h.sees(o.Label) {
 							t.Fatalf("Tab moved the focus to %q, which is out of view", o.Label)
 						}
 					}
 				}
-				if reached < len(need.Options) {
-					t.Fatalf("Tab reached %d of %d answers", reached, len(need.Options))
+				if len(reached) < len(need.Options) {
+					t.Fatalf("Tab reached %d of %d answers", len(reached), len(need.Options))
 				}
 			})
 		})
