@@ -109,6 +109,10 @@ func TestTheListOfDeliveriesSaysWhenItMayBeCutOff(t *testing.T) {
 				finishedAt("t14", "Publish the notes", "2026-11-09T11:00:00Z", "link", "https://example.com/notes/7/"),
 			}}}
 		}, true},
+		"none is here": {func(ts *desktop.Tasks) {
+			ts.FinishedCount = 90
+			ts.Groups = []desktop.TaskGroup{{Name: "Active", Tasks: []desktop.TaskRow{{Ref: "t2", Title: "Read the log", Status: "active", State: "working"}}}}
+		}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
@@ -227,6 +231,30 @@ func TestADeliveryOpensWhatItNamesAndClosesBackToItsRow(t *testing.T) {
 	}
 }
 
+func TestClosingADeliveryWhoseRowIsGoneKeepsTheKeysOnTheBoard(t *testing.T) {
+	inZone(t, "Asia/Bangkok")
+	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := clearWindow(t, width, height, dark, clearDay(t))
+		h.tabTo(doneDoc)
+		h.press(ui.KeyEnter)
+		h.wait()
+		h.put(reportNeed("r1"))
+		h.wait()
+		if h.app.Screen != desktop.DocScreen || len(h.delivered()) != 0 {
+			t.Fatalf("%v is open with %q", h.app.Screen, h.delivered())
+		}
+		h.app.CloseViewer()
+		h.wait()
+		want := "Open ticket"
+		if width < kit.BoardWidth {
+			want = "Needs and workers"
+		}
+		if h.app.Screen != desktop.BoardScreen || !h.tt.Focused(want) {
+			t.Errorf("closing leaves the focus elsewhere, on %v: %q", h.app.Screen, brief(h.tt))
+		}
+	})
+}
+
 func TestADeliveryWithoutAPageOpensItsTask(t *testing.T) {
 	inZone(t, "Asia/Bangkok")
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
@@ -245,32 +273,59 @@ func TestADeliveryWithoutAPageOpensItsTask(t *testing.T) {
 
 func TestADeliveryThatJustMovedIsNotOpened(t *testing.T) {
 	inZone(t, "Asia/Bangkok")
-	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
-		h := clearWindow(t, width, height, dark, clearDay(t))
-		was, _ := h.tt.Find(doneDoc)
-		ts := h.f.tasks[fleetID]
-		groups := slices.Clone(ts.Groups)
-		last := &groups[len(groups)-1]
-		last.Tasks = append(slices.Clone(last.Tasks), finishedAt("t18", "Ship it", "2026-11-09T11:59:00Z", "PR", "https://github.com/example/hand/pull/50"))
-		ts.Groups = groups
-		h.f.tasks[fleetID] = ts
-		h.app.Reload()
-		h.tt.Frame()
-		h.tt.Frame()
-		if now, _ := h.tt.Find(doneDoc); samePx(now.Y, was.Y) {
-			t.Fatalf("the row stays at %v, so the click proves nothing", now)
-		}
-		h.click(doneDoc)
-		h.wait()
-		if h.app.Screen != desktop.BoardScreen {
-			t.Fatalf("a click right after the move opened %v %q", h.app.Screen, h.app.Ref)
-		}
-		h.click(doneDoc)
-		h.wait()
-		if h.app.Screen != desktop.DocScreen {
-			t.Errorf("a click after a second opened %v", h.app.Screen)
-		}
-	})
+	const pr = "https://github.com/example/hand/pull/50"
+	for name, tc := range map[string]struct {
+		change func(h *heldWindow, done []desktop.TaskRow) []desktop.TaskRow
+		stays  bool
+	}{
+		"a new row above": {change: func(_ *heldWindow, done []desktop.TaskRow) []desktop.TaskRow {
+			return append(done, finishedAt("t18", "Ship it", "2026-11-09T11:59:00Z", "PR", pr))
+		}},
+		"a longer title above": {change: func(_ *heldWindow, done []desktop.TaskRow) []desktop.TaskRow {
+			i := slices.IndexFunc(done, func(r desktop.TaskRow) bool { return r.Ref == "t14" })
+			done[i].Title = strings.Repeat("Publish the notes ", 12)
+			return done
+		}},
+		"back after a failed read": {stays: true, change: func(h *heldWindow, done []desktop.TaskRow) []desktop.TaskRow {
+			h.f.tasksErr = errStopped
+			h.app.Reload()
+			h.wait()
+			if len(h.delivered()) != 0 {
+				h.t.Fatalf("deliveries show after a failed read: %q", h.delivered())
+			}
+			h.f.tasksErr = nil
+			return done
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+				h := clearWindow(t, width, height, dark, clearDay(t))
+				was, _ := h.tt.Find(doneDoc)
+				ts := h.f.tasks[fleetID]
+				groups := slices.Clone(ts.Groups)
+				last := &groups[len(groups)-1]
+				last.Tasks = tc.change(h, slices.Clone(last.Tasks))
+				ts.Groups = groups
+				h.f.tasks[fleetID] = ts
+				h.app.Reload()
+				h.tt.Frame()
+				h.tt.Frame()
+				if now, _ := h.tt.Find(doneDoc); samePx(now.Y, was.Y) != tc.stays {
+					t.Fatalf("the row goes from %v to %v, so the click proves nothing", was, now)
+				}
+				h.click(doneDoc)
+				h.wait()
+				if h.app.Screen != desktop.BoardScreen {
+					t.Fatalf("a click right after the move opened %v %q", h.app.Screen, h.app.Ref)
+				}
+				h.click(doneDoc)
+				h.wait()
+				if h.app.Screen != desktop.DocScreen {
+					t.Errorf("a click after a second opened %v", h.app.Screen)
+				}
+			})
+		})
+	}
 }
 
 func TestAllClearWaitsForTheFirstRead(t *testing.T) {

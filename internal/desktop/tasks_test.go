@@ -546,6 +546,7 @@ func taskLongFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := taskFixture(t)
 	ts := f.tasks[fleetID]
+	ts.FinishedCount = 0
 	ts.Groups = []desktop.TaskGroup{{Name: "Active", Count: 2, Tasks: []desktop.TaskRow{
 		{
 			Ref:     "t1",

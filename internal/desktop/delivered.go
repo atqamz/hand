@@ -15,6 +15,9 @@ import (
 const deliveredFocus = "done:"
 
 func (a *App) deliveredToday() (rows []TaskRow, more bool) {
+	if !a.allClear() || !a.tasksRead || a.tasksErr != "" {
+		return nil, false
+	}
 	y, m, d := a.now().Local().Date()
 	seen := map[string]bool{}
 	finished, today := 0, 0
@@ -61,11 +64,8 @@ func deliveredWhat(d Deliverable) string {
 }
 
 func (a *App) deliveredList(c *ui.Context, k kit.Colors) {
-	if !a.allClear() || !a.tasksRead || a.tasksErr != "" {
-		return
-	}
 	rows, more := a.deliveredToday()
-	if len(rows) == 0 {
+	if len(rows) == 0 && !more {
 		return
 	}
 	ui.Column(c).Shrink(0).Gap(kit.Space2).Label("Delivered today").Children(func() {
@@ -101,6 +101,7 @@ func (a *App) deliveredRow(c *ui.Context, k kit.Colors, r TaskRow, parted bool) 
 		Grab:   grab,
 		Label:  "Delivered " + r.Ref + " at " + at + ": " + r.Title + ", " + what,
 		Menu:   a.refMenu(c, r.Ref, ""),
+		At:     a.rowAt(key),
 	}) && a.stood() {
 		a.openDelivered(c, r)
 	}

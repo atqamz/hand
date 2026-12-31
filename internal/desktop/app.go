@@ -1575,7 +1575,7 @@ func (a *App) Send() {
 	sentIDs, names := a.readyChips()
 	failedIDs := a.failedChips()
 	prose := strings.TrimSpace(text) != ""
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" || a.supervisorDown() || a.attaching() > 0 || !prose && len(names) == 0 {
+	if a.Busy || a.Model == nil || a.Fleet.ID == "" || a.unsupervised() || a.attaching() > 0 || !prose && len(names) == 0 {
 		return
 	}
 	body := text

@@ -24,7 +24,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float
 	box := ui.Column(c).Key("composer").Label("Composer").MaxWidth(composerMax).
 		Margin(0, m, kit.Space16).Padding(kit.Space4, kit.Space4, kit.Space8).
 		Radius(kit.RadiusLG).Background(k.BG).Border(1, k.LineStrong)
-	down := a.supervisorDown()
+	down := a.unsupervised()
 	if down {
 		box.BorderStyle(ui.BorderDashed)
 	}
@@ -227,7 +227,7 @@ func (a *App) sendButton(c *ui.Context, k kit.Colors) {
 	}
 	bg, fg, edge := k.Primary, k.OnPrimary, ui.Transparent
 	_, names := a.readyChips()
-	disabled := a.Busy || a.supervisorDown() || a.attaching() > 0 || strings.TrimSpace(a.Draft) == "" && len(names) == 0
+	disabled := a.Busy || a.unsupervised() || a.attaching() > 0 || strings.TrimSpace(a.Draft) == "" && len(names) == 0
 	if disabled {
 		bg, fg, edge = k.BG, k.Muted, k.Line
 	}

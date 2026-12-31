@@ -2,6 +2,7 @@ package desktop_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -68,6 +69,16 @@ func (h *heldWindow) starts(when string, want int) {
 	}
 }
 
+func resumeCut(t *testing.T, status, hold string) desktop.Status {
+	t.Helper()
+	st := resumableFixture(t).status[fleetID]
+	sup := *st.Supervisor
+	sup.Status, sup.ResumeHold = status, hold
+	st.Supervisor = &sup
+	st.Needs.Items = slices.DeleteFunc(slices.Clone(st.Needs.Items), func(n desktop.Need) bool { return n.Kind == "resume" })
+	return st
+}
+
 func TestStartASupervisorIsTheFirstRowOfTheList(t *testing.T) {
 	waits := desktop.Need{Kind: "nosup", Title: "Work is waiting for a supervisor", Word: "NO SUPERVISOR", Tone: "wait"}
 	for name, tc := range map[string]struct {
@@ -79,6 +90,9 @@ func TestStartASupervisorIsTheFirstRowOfTheList(t *testing.T) {
 		"nothing waits":  {func(st *desktop.Status) { noSupervisor(st); st.Needs = desktop.Needs{} }, true},
 		"work waits":     {func(st *desktop.Status) { endedSupervisor(st); st.Needs.Items = append(st.Needs.Items, waits) }, true},
 		"can resume":     {func(st *desktop.Status) { *st = resumableFixture(t).status[fleetID] }, false},
+		"resume is cut":  {func(st *desktop.Status) { *st = resumeCut(t, "interrupted", "") }, false},
+		"hold is cut":    {func(st *desktop.Status) { *st = resumeCut(t, "failed", heldReason) }, false},
+		"failed, free":   {func(st *desktop.Status) { *st = resumeCut(t, "failed", "") }, true},
 		"is starting":    {func(st *desktop.Status) { st.Supervisor.Status = "launching" }, false},
 		"is running":     {func(*desktop.Status) {}, false},
 		"held, can end":  {func(st *desktop.Status) { *st = heldFixture(t).status[fleetID] }, false},
@@ -195,6 +209,7 @@ func TestWithoutASupervisorTheDraftStaysAndNothingIsSent(t *testing.T) {
 		"start":  {noSupervisor, "Start a supervisor to send a message"},
 		"ended":  {endedSupervisor, "Start a supervisor to send a message"},
 		"resume": {func(st *desktop.Status) { *st = resumableFixture(t).status[fleetID] }, "Resume the supervisor to send a message"},
+		"cut":    {func(st *desktop.Status) { *st = resumeCut(t, "interrupted", "") }, "Resume the supervisor to send a message"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
@@ -215,6 +230,20 @@ func TestWithoutASupervisorTheDraftStaysAndNothingIsSent(t *testing.T) {
 				if h.f.count("send:"+fleetID) != 0 || h.app.Draft != "go on" {
 					t.Fatalf("%d messages sent, the draft is %q", h.f.count("send:"+fleetID), h.app.Draft)
 				}
+				h.f.fail = errStopped
+				h.app.Reload()
+				h.wait()
+				h.f.fail = nil
+				h.click("Send")
+				h.wait()
+				h.app.Send()
+				if h.f.count("send:"+fleetID) != 0 || h.app.Draft != "go on" {
+					t.Fatalf("after a failed read %d messages are sent, the draft is %q", h.f.count("send:"+fleetID), h.app.Draft)
+				}
+				if got := desktop.ComposerAsks(h.app); got != tc.asks {
+					t.Errorf("after a failed read the field asks %q, want %q", got, tc.asks)
+				}
+				mustNotText(t, h.tt, "your message waits")
 				st := h.f.status[fleetID]
 				st.Supervisor = &desktop.Supervisor{Ref: "s2", Harness: "claude", Status: "running", Live: true}
 				st.ComposerHint = ""

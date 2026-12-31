@@ -432,7 +432,7 @@ func (a *App) waitingList(c *ui.Context, k kit.Colors, p palette, items []Need) 
 	if !a.railReady() {
 		return
 	}
-	a.noteRows(c, items)
+	a.noteRows(c)
 	open := a.unfolded()
 	a.trackRail(items)
 	focus := ""
@@ -470,7 +470,7 @@ func (a *App) needList(c *ui.Context, k kit.Colors, p palette, items []Need, ope
 	shown := a.shownInChat(items)
 	pointing := func(i int) bool { return i < len(slots) && slots[i].ghost < 0 && needKey(slots[i].need) == shown }
 	var gone []int
-	ui.Column(c).AlignItems(ui.Stretch).Padding(0, kit.Space8).Label("Tickets").HandleInput(a.rowPressed(c, items)).Children(func() {
+	ui.Column(c).AlignItems(ui.Stretch).Padding(0, kit.Space8).Label("Tickets").HandleInput(a.rowPressed(c)).Children(func() {
 		for i, s := range slots {
 			if s.ghost >= 0 {
 				g := &a.railGhosts[s.ghost]

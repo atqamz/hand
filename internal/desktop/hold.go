@@ -482,16 +482,16 @@ func (a *App) rowAt(key string) *ui.Handle {
 	return h
 }
 
-func (a *App) noteRows(c *ui.Context, items []Need) {
+func (a *App) noteRows(c *ui.Context) {
 	w, h := c.Size()
 	port, body := a.listPort.Bounds(c), a.listBody.Bounds(c)
 	is := rowPlaces{size: [2]float32{w, h}, port: port.Y, end: scrollEnd{port.Y - body.Y, body.H - port.H}, at: map[string]float32{}}
-	for _, n := range items {
-		if box := a.rowAt(needKey(n)).Bounds(c); box.H > 0 {
-			is.at[needKey(n)] = box.Y - body.Y
+	for key, row := range a.rowBoxes {
+		if box := row.Bounds(c); box.H > 0 && slices.Contains(a.hold.list, key) {
+			is.at[key] = box.Y - body.Y
 		}
 	}
-	maps.DeleteFunc(a.rowBoxes, func(key string, _ *ui.Handle) bool { return a.needAt(items, key) < 0 })
+	maps.DeleteFunc(a.rowBoxes, func(key string, _ *ui.Handle) bool { return !slices.Contains(a.hold.list, key) })
 	was := a.hold.rows
 	a.hold.rows = is
 	if was.size != is.size || len(was.at) == 0 {
@@ -506,13 +506,13 @@ func (a *App) noteRows(c *ui.Context, items []Need) {
 	}
 }
 
-func (a *App) rowPressed(c *ui.Context, items []Need) func(ui.InputEvent) bool {
+func (a *App) rowPressed(c *ui.Context) func(ui.InputEvent) bool {
 	return func(ev ui.InputEvent) bool {
 		a.pointerDown(ev)
 		if ev.Kind != ui.InputPointerDown || ev.Button != 0 {
 			return false
 		}
-		a.noteRows(c, items)
+		a.noteRows(c)
 		return !a.stood()
 	}
 }

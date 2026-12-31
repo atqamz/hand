@@ -19,12 +19,21 @@ const (
 
 func stopped(sup *Supervisor) bool { return sup == nil || !sup.Live && sup.Status != "running" }
 
+func (a *App) unsupervised() bool { return a.statusRead && stopped(a.Status.Supervisor) }
+
 func (a *App) supervisorDown() bool {
-	return a.statusRead && !a.errStatus && !(a.Loading && a.statusBehind) && stopped(a.Status.Supervisor)
+	return a.unsupervised() && !a.errStatus && !(a.Loading && a.statusBehind)
+}
+
+func (a *App) resumeWaits(items []Need) bool {
+	sup := a.Status.Supervisor
+	return slices.ContainsFunc(items, func(n Need) bool { return n.Kind == "resume" }) ||
+		sup != nil && !sup.Live && sup.Resumable &&
+			(sup.Status == "interrupted" || sup.Status == "exited" || sup.Status == "failed" && sup.ResumeHold != "")
 }
 
 func (a *App) withStart(items []Need) []Need {
-	if !a.supervisorDown() || slices.ContainsFunc(items, func(n Need) bool { return n.Kind == "resume" }) {
+	if !a.supervisorDown() || a.resumeWaits(items) {
 		return items
 	}
 	start := Need{Kind: "nosup", Tone: "wait", Word: "NO SUPERVISOR"}
@@ -202,7 +211,7 @@ func (a *App) startAnswer(c *ui.Context, k kit.Colors, need Need) {
 
 func (a *App) waitsHint() string {
 	hint := a.Status.ComposerHint
-	if !a.supervisorDown() {
+	if !a.unsupervised() {
 		return hint
 	}
 	why, _, _ := strings.Cut(hint, "; your message waits")
@@ -211,10 +220,10 @@ func (a *App) waitsHint() string {
 
 func (a *App) composerAsks() string {
 	switch {
-	case !a.supervisorDown():
+	case !a.unsupervised():
 		return "Message the supervisor"
-	case a.startShown():
-		return "Start a supervisor to send a message"
+	case a.resumeWaits(a.Status.Needs.Items):
+		return "Resume the supervisor to send a message"
 	}
-	return "Resume the supervisor to send a message"
+	return "Start a supervisor to send a message"
 }
