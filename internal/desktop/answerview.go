@@ -18,6 +18,7 @@ const (
 	minItem      = kit.Space6 + kit.Space10 + 2 + minItemRow + minAnswerRow
 	minItemPane  = minItem + 2*kit.Space12 + 1
 	aroundItem   = 300
+	underLabel   = kit.Space6
 
 	bodyShrinkFirst = 1e6
 )
@@ -53,6 +54,8 @@ func (a *App) inView(c *ui.Context, h, port *ui.Handle) bool {
 		card := a.itemCard.Bounds(c)
 		top, end = max(top, card.Y), min(end, card.Y+card.H)
 	}
+	_, window := c.Size()
+	end = min(end, window+underLabel)
 	if box.H <= 0 || end <= top {
 		return false
 	}

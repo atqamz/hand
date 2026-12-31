@@ -324,6 +324,33 @@ func TestNoKeySendsAnAnswerThatItsItemCutsOff(t *testing.T) {
 	}
 }
 
+func TestNoKeySendsAnAnswerBelowTheWindow(t *testing.T) {
+	for _, kind := range []string{"blocked", "worker"} {
+		inBothThemes(t, kind, func(t *testing.T, dark bool) {
+			h := answering(t, 1920, 480, dark, screenOf(kind, "Bash: go test", "1 Yes", "2 No"), nil)
+			sent := func() int { return h.f.count("keys:enter") + h.f.count("akeys:a1:1") }
+			h.app.ActionErr = "the answer was not sent"
+			h.zoom(1920, 200)
+			for range 3 {
+				if r, _ := h.tt.Find("1 Yes"); r.H >= 17 {
+					t.Fatalf("%.0f px of the answer in view, so the window proves nothing", r.H)
+				}
+				h.press(ui.Key1)
+				if n := sent(); n != 0 {
+					t.Fatalf("%d answers sent from below the window", n)
+				}
+				h.wait()
+			}
+			h.app.ActionErr = ""
+			h.wait()
+			h.press(ui.Key1)
+			if n := sent(); n != 1 {
+				t.Fatalf("%d answers sent with the answer back in view, want 1", n)
+			}
+		})
+	}
+}
+
 func TestEnterAwayFromTheSendButtonSendsNoAnswerThatIsOutOfView(t *testing.T) {
 	eachAnswerWindow(t, func(t *testing.T, width, height int, dark bool) {
 		h := answering(t, width, height, dark, decisionNeed("d1"), nil)
