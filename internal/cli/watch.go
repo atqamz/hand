@@ -53,6 +53,7 @@ type watcher struct {
 	st          *state.Store
 	notify      bool
 	every       time.Duration
+	workers     bool
 	checked     time.Time
 	seen        map[int64]string
 	limited     int64
@@ -198,11 +199,9 @@ func cmdWatch(r *runner, args []string) error {
 			fmt.Fprintf(r.env.Stderr, "warning: cannot clear %s: %v; the next host to open this fleet takes over\n", filepath.Join(r.home, fleet.HostFile), err)
 		}
 	}()
-	r.exits = &exitLog{m: map[string]exitRecord{}}
-	r.slice = &sliceWatch{}
-	r.screens = &screenLog{m: map[int64]string{}}
 	clickCtx, clickStop := context.WithCancel(ctx)
-	w := &watcher{r: r, st: st, notify: *notify, every: *every, turns: map[int64]*turn{}, kills: map[string]int64{}, unread: map[int64]time.Time{}, busyNow: make(chan busyList, 1), clickCtx: clickCtx}
+	w := newWatcher(r, st, *every)
+	w.notify, w.clickCtx = *notify, clickCtx
 	defer func() {
 		clickStop()
 		w.pending.Wait()
@@ -236,6 +235,13 @@ func cmdWatch(r *runner, args []string) error {
 		return cause
 	}
 	return nil
+}
+
+func newWatcher(r *runner, st *state.Store, every time.Duration) *watcher {
+	r.exits = &exitLog{m: map[string]exitRecord{}}
+	r.slice = &sliceWatch{}
+	r.screens = &screenLog{m: map[int64]string{}}
+	return &watcher{r: r, st: st, every: every, turns: map[int64]*turn{}, kills: map[string]int64{}, unread: map[int64]time.Time{}, busyNow: make(chan busyList, 1)}
 }
 
 func (r *runner) writePID(path string) func() {
@@ -309,7 +315,9 @@ func (w *watcher) session(ctx context.Context) error {
 	if err := w.limits(sctx, c, caps); err != nil {
 		return err
 	}
-	w.refreshModels(ctx)
+	if !w.workers {
+		w.refreshModels(ctx)
+	}
 	w.sweepModels(ctx)
 	tick := time.NewTicker(w.every)
 	defer tick.Stop()
@@ -358,11 +366,13 @@ func (w *watcher) session(ctx context.Context) error {
 				w.ended(sctx, c, caps)
 				w.rollover(sctx, c, caps)
 			}
-			if err == nil {
+			if err == nil && !w.workers {
 				w.snapshot(sctx)
 				w.pruneInbox(sctx)
 				w.reapWorktrees(sctx)
 				w.refreshModels(ctx)
+			}
+			if err == nil {
 				w.sweepModels(ctx)
 			}
 		case <-preemptTick.C:
@@ -372,8 +382,10 @@ func (w *watcher) session(ctx context.Context) error {
 			}
 			w.preempt(sctx, c, caps)
 		case <-ledger.C:
-			if err := w.silentRunners(sctx); err != nil {
-				return err
+			if !w.workers {
+				if err := w.silentRunners(sctx); err != nil {
+					return err
+				}
 			}
 			seq, err := w.st.LastEventSeq(sctx)
 			if err != nil {
@@ -1058,7 +1070,7 @@ func (w *watcher) observe(ctx context.Context, c luvus.Client, a state.Attempt, 
 		if err != nil {
 			return err
 		}
-		if !ok && left == "" && apiError == "" && a.RunnerID == 0 && s.TerminalID == a.TerminalID && !harness.Interrupted(a.Harness, s.Text) && !harness.Waiting(a.Harness, s.Text) && w.shareHeld(a.Harness, a.Account) {
+		if !ok && left == "" && apiError == "" && !w.workers && a.RunnerID == 0 && s.TerminalID == a.TerminalID && !harness.Interrupted(a.Harness, s.Text) && !harness.Waiting(a.Harness, s.Text) && w.shareHeld(a.Harness, a.Account) {
 			waits, err := w.st.NoteHeldTurnEnd(ctx, a.ID)
 			if errors.Is(err, state.ErrConflict) {
 				return nil

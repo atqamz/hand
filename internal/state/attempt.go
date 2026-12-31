@@ -489,7 +489,10 @@ func (s *Store) NoteAttempt(ctx context.Context, id int64, kind, detail string) 
 		if !a.Live() && slices.Contains([]string{"blocked", "working", "limited", "long", "context", "context_unknown"}, kind) {
 			return fmt.Errorf("%w: attempt %s is %s", ErrConflict, AttemptRef(id), a.Status)
 		}
-		return emit(tx, s.stamp(), "attempt."+kind, a.TaskID, AttemptRef(id)+": "+detail)
+		if err := emit(tx, s.stamp(), "attempt."+kind, a.TaskID, AttemptRef(id)+": "+detail); err != nil || !slices.Contains(toldKinds, kind) {
+			return err
+		}
+		return s.tell(tx, RunnerItem{Name: kind, Attempt: id, Detail: detail})
 	})
 }
 
@@ -537,7 +540,10 @@ func (s *Store) NoteAttemptCheck(ctx context.Context, a Attempt, failure string)
 		return nil
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		return emit(tx, s.stamp(), kind, a.TaskID, AttemptRef(a.ID)+": "+detail)
+		if err := emit(tx, s.stamp(), kind, a.TaskID, AttemptRef(a.ID)+": "+detail); err != nil || kind != "attempt.unreadable" && noted != "attempt.unreadable" {
+			return err
+		}
+		return s.tell(tx, RunnerItem{Name: strings.TrimPrefix(kind, "attempt."), Attempt: a.ID, Detail: detail})
 	})
 }
 

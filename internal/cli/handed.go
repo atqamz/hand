@@ -132,9 +132,11 @@ func (w *watcher) sendHanded(ctx context.Context, c luvus.Client, caps luvus.Cap
 	if err != nil {
 		return err
 	}
-	hands, err := w.st.PendingHands(ctx, w.handed)
-	if err != nil {
-		return err
+	var hands []state.Hand
+	if !w.workers {
+		if hands, err = w.st.PendingHands(ctx, w.handed); err != nil {
+			return err
+		}
 	}
 	for _, h := range hands {
 		waiting, err := w.sendHand(ctx, c, caps, h)

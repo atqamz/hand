@@ -172,6 +172,9 @@ func fireLimitResets(ctx context.Context, st *state.Store) error {
 }
 
 func (w *watcher) limits(ctx context.Context, c luvus.Client, caps luvus.Capabilities) error {
+	if w.workers {
+		return fireLimitResets(ctx, w.st)
+	}
 	sup, ok, err := w.st.LiveSupervisor(ctx)
 	if err != nil || !ok || !sup.Managed(caps.ServerGeneration) {
 		return err

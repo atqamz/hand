@@ -131,7 +131,9 @@ The last command assumes that the host fleet has a project `demo`, which `hand r
 
 `--account NAME` on such a start names an account in the runner's own [`accounts.json`](accounts.md), and `hand account` there lists them.
 
-When the host has not heard the runner for 45 seconds, as when the laptop sleeps, it shows the runner as [unreachable](vocabulary.md#unreachable-runner). Nothing is ended or moved. Orders are [held](vocabulary.md#held-order) and run when it is back. `stop` and a plain `clean` run however late; a start, a message and a `clean` that discards are refused after 24 hours. A message the runner was sending when it stopped is not sent again. When the runner refuses or fails a message, a `stop` or a `clean`, the supervisor is woken with `order.failed` and the reason.
+`hand runner run` watches the workers it started, as the host watches its own: a worker that is blocked, ends a turn without a report, reaches a usage limit or ends wakes the supervisor on the host. `attempt keys` does not reach a runner, so answer a blocked worker on that machine.
+
+When the host has not heard the runner for 45 seconds, as when the laptop sleeps, it shows the runner as [unreachable](vocabulary.md#unreachable-runner). Nothing is ended or moved. The runner goes on watching its workers, and the host hears what happened when it is back. Orders are [held](vocabulary.md#held-order) and run when it is back. `stop` and a plain `clean` run however late; a start, a message and a `clean` that discards are refused after 24 hours. A message the runner was sending when it stopped is not sent again. When the runner refuses or fails a message, a `stop` or a `clean`, the supervisor is woken with `order.failed` and the reason.
 
 After `hand update` on one machine, update the other too. Until then the host refuses the runner, and both say `needs update`. A `hand runner run` that was already started keeps the old build, so restart it.
 

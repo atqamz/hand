@@ -97,16 +97,17 @@ func (s *Store) UnwatchedSeeing(ctx context.Context, managed bool, busy map[int6
 }
 
 func (s *Store) attemptWatched(ctx context.Context, now time.Time, busy map[int64]bool, shareFault bool) (bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.harness, a.status, COALESCE((SELECT kind FROM event WHERE task_id = a.task_id AND (detail = 'a' || a.id OR detail LIKE 'a' || a.id || ':%') AND kind IN ('attempt.running', 'attempt.working', 'attempt.sent', 'attempt.keys', 'attempt.blocked', 'attempt.limited', 'attempt.idle', 'attempt.quiet') ORDER BY seq DESC LIMIT 1), '') FROM attempt a WHERE a.status IN (?, ?)`, AttemptLaunching, AttemptRunning)
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.harness, a.status, a.runner_id, COALESCE((SELECT kind FROM event WHERE task_id = a.task_id AND (detail = 'a' || a.id OR detail LIKE 'a' || a.id || ':%') AND kind IN ('attempt.running', 'attempt.working', 'attempt.sent', 'attempt.keys', 'attempt.blocked', 'attempt.limited', 'attempt.idle', 'attempt.quiet') ORDER BY seq DESC LIMIT 1), '') FROM attempt a WHERE a.status IN (?, ?)`, AttemptLaunching, AttemptRunning)
 	if err != nil {
 		return false, err
 	}
 	defer rows.Close()
 	limited := map[string]string{}
+	var remote []int64
 	for rows.Next() {
-		var id int64
+		var id, runner int64
 		var name, status, last string
-		if err := rows.Scan(&id, &name, &status, &last); err != nil {
+		if err := rows.Scan(&id, &name, &status, &runner, &last); err != nil {
 			return false, err
 		}
 		working, seen := busy[id]
@@ -114,12 +115,24 @@ func (s *Store) attemptWatched(ctx context.Context, now time.Time, busy map[int6
 		if status == AttemptLaunching || working || !seen && !ended {
 			return true, nil
 		}
-		if last == "attempt.limited" {
+		if last == "attempt.limited" && runner != 0 {
+			remote = append(remote, id)
+		} else if last == "attempt.limited" {
 			limited[AttemptRef(id)] = name
 		}
 	}
-	if err := rows.Err(); err != nil || len(limited) == 0 {
+	if err := rows.Err(); err != nil {
 		return false, err
+	}
+	for _, id := range remote {
+		if e, _, err := lastAttemptEvent(ctx, s.db, id); err != nil {
+			return false, err
+		} else if e.Kind == "attempt.limited" && now.Before(stampedReset(e.Detail)) {
+			return true, nil
+		}
+	}
+	if len(limited) == 0 {
+		return false, nil
 	}
 	limits, err := limitRows(ctx, s.db, ``)
 	if err != nil {

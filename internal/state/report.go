@@ -428,88 +428,100 @@ func (s *Store) RecordQuiet(ctx context.Context, attemptID int64, apiError strin
 }
 
 func (s *Store) RecordTurnEnd(ctx context.Context, attemptID int64, apiError string, remind bool) (kind, detail string, reminded bool, err error) {
-	detail = "turn ended without a new report"
-	refused := strings.HasPrefix(apiError, Refused)
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		a, err := getAttempt(tx, attemptID)
-		if err != nil {
+		var err error
+		if kind, detail, reminded, err = s.turnEndTx(ctx, tx, attemptID, apiError, remind); err != nil {
 			return err
 		}
-		if !a.Live() {
-			return fmt.Errorf("%w: attempt %s is %s", ErrConflict, AttemptRef(attemptID), a.Status)
+		it := RunnerItem{Name: "quiet", Attempt: attemptID, Detail: apiError}
+		if reminded {
+			it.Status = RuleReminded
 		}
-		id, status, next, untilAt, err := newReport(tx, a)
-		switch {
-		case err != nil:
-			return err
-		case id != 0:
-			detail = "turn ended; reported " + ReportRef(id) + " " + status
-		case apiError != "" && !refused:
-			detail = "api error: " + apiError
-		}
-		if refused {
-			detail += ": " + apiError
-		}
-		last, _, err := lastAttemptEvent(ctx, tx, attemptID)
-		if err != nil {
-			return err
-		}
-		// attempt.working records the move out of a turn end, not a new report.
-		worked := last.Kind == "attempt.working"
-		if worked {
-			if last, _, err = attemptEventBefore(ctx, tx, attemptID, last.Seq); err != nil {
-				return err
-			}
-		}
-		kind = "attempt.quiet"
-		if last.Kind == "attempt.quiet" && !(worked && last.Rule == RuleReminded) || last.Kind == "attempt.idle" || last.Kind == "attempt.reported" && last.Wakes() {
-			kind = "attempt.idle"
-		}
-		if remind && worked && id == 0 {
-			for last.Kind == "attempt.idle" || last.Kind == "attempt.working" {
-				if last, _, err = attemptEventBefore(ctx, tx, attemptID, last.Seq); err != nil {
-					return err
-				}
-			}
-			if last.Kind == "attempt.quiet" && last.Rule != RuleReminded {
-				if first, err := mayRemind(tx, a); err != nil {
-					return err
-				} else if first {
-					kind = "attempt.quiet"
-				}
-			}
-		}
-		rule, silent := "", id == 0
-		if kind == "attempt.quiet" && apiError == "" {
-			f, err := reportFacts(tx, a.TaskID, status, next, untilAt, false)
-			if err != nil {
-				return err
-			}
-			if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'attempt.reported' AND task_id = ? AND rule = ? AND detail = ?`,
-				a.TaskID, RuleHanded, AttemptRef(attemptID)+": "+ReportRef(id)+" "+status).Scan(&f.Handed); err != nil {
-				return err
-			}
-			var wake bool
-			if rule, wake = Decide(f); !wake {
-				kind = "attempt.idle"
-			} else if silent {
-				left, _, err := leftSpare(tx, a)
-				if err != nil {
-					return err
-				}
-				if left != "" {
-					detail += noReminder + left
-				} else if remind {
-					if reminded, err = mayRemind(tx, a); err != nil {
-						return err
-					}
-					if reminded {
-						rule, detail = RuleReminded, detail+remindedNote
-					}
-				}
-			}
-		}
-		return emitRule(tx, s.stamp(), kind, a.TaskID, AttemptRef(attemptID)+": "+detail, rule)
+		return s.tell(tx, it)
 	})
 	return kind, detail, reminded, err
+}
+
+func (s *Store) turnEndTx(ctx context.Context, tx *sql.Tx, attemptID int64, apiError string, remind bool) (kind, detail string, reminded bool, err error) {
+	detail = "turn ended without a new report"
+	refused := strings.HasPrefix(apiError, Refused)
+	a, err := getAttempt(tx, attemptID)
+	if err != nil {
+		return "", "", false, err
+	}
+	if !a.Live() {
+		return "", "", false, fmt.Errorf("%w: attempt %s is %s", ErrConflict, AttemptRef(attemptID), a.Status)
+	}
+	id, status, next, untilAt, err := newReport(tx, a)
+	switch {
+	case err != nil:
+		return "", "", false, err
+	case id != 0:
+		detail = "turn ended; reported " + ReportRef(id) + " " + status
+	case apiError != "" && !refused:
+		detail = "api error: " + apiError
+	}
+	if refused {
+		detail += ": " + apiError
+	}
+	last, _, err := lastAttemptEvent(ctx, tx, attemptID)
+	if err != nil {
+		return "", "", false, err
+	}
+	// attempt.working records the move out of a turn end, not a new report.
+	worked := last.Kind == "attempt.working"
+	if worked {
+		if last, _, err = attemptEventBefore(ctx, tx, attemptID, last.Seq); err != nil {
+			return "", "", false, err
+		}
+	}
+	kind = "attempt.quiet"
+	if last.Kind == "attempt.quiet" && !(worked && last.Rule == RuleReminded) || last.Kind == "attempt.idle" || last.Kind == "attempt.reported" && last.Wakes() {
+		kind = "attempt.idle"
+	}
+	if remind && worked && id == 0 {
+		for last.Kind == "attempt.idle" || last.Kind == "attempt.working" {
+			if last, _, err = attemptEventBefore(ctx, tx, attemptID, last.Seq); err != nil {
+				return "", "", false, err
+			}
+		}
+		if last.Kind == "attempt.quiet" && last.Rule != RuleReminded {
+			if first, err := mayRemind(tx, a); err != nil {
+				return "", "", false, err
+			} else if first {
+				kind = "attempt.quiet"
+			}
+		}
+	}
+	rule, silent := "", id == 0
+	if kind == "attempt.quiet" && apiError == "" {
+		f, err := reportFacts(tx, a.TaskID, status, next, untilAt, false)
+		if err != nil {
+			return "", "", false, err
+		}
+		if err := tx.QueryRow(`SELECT count(*) FROM event WHERE kind = 'attempt.reported' AND task_id = ? AND rule = ? AND detail = ?`,
+			a.TaskID, RuleHanded, AttemptRef(attemptID)+": "+ReportRef(id)+" "+status).Scan(&f.Handed); err != nil {
+			return "", "", false, err
+		}
+		var wake bool
+		if rule, wake = Decide(f); !wake {
+			kind = "attempt.idle"
+		} else if silent {
+			left, _, err := leftSpare(tx, a)
+			if err != nil {
+				return "", "", false, err
+			}
+			if left != "" {
+				detail += noReminder + left
+			} else if remind {
+				if reminded, err = mayRemind(tx, a); err != nil {
+					return "", "", false, err
+				}
+				if reminded {
+					rule, detail = RuleReminded, detail+remindedNote
+				}
+			}
+		}
+	}
+	return kind, detail, reminded, emitRule(tx, s.stamp(), kind, a.TaskID, AttemptRef(attemptID)+": "+detail, rule)
 }
