@@ -423,9 +423,9 @@ func TestOnlyTheNarrowNeedsTabHoldsTheList(t *testing.T) {
 		app := newApp(t, goldenFixture(t))
 		tt := sized(t, app, 780, 760, dark)
 		click(t, tt, "Needs")
-		mustText(t, tt, "View a2", "Waiting on you")
+		mustText(t, tt, "Decision d1: "+decisionTitle, "Waiting on you")
 		clickWorkingTab(t, tt)
-		mustNotText(t, tt, "View a2")
+		mustNotText(t, tt, "Decision d1: "+decisionTitle)
 		mustNotText(t, tt, "Waiting on you")
 	})
 }
@@ -516,7 +516,7 @@ func TestScenesTheNeedsList(t *testing.T) {
 			app.Show(desktop.TasksScreen)
 			tt.Frame()
 		}, []string{"Waiting on you", "Cleared 2 today"}},
-		{"list-narrow", 860, 760, nil, nil, []string{"View a2"}},
+		{"list-narrow", 860, 760, nil, nil, []string{"Decision d1: " + decisionTitle}},
 		{"list-narrow-overflow", 880, 760, func(st *desktop.Status) { st.Needs.Items = many }, func(_ *desktop.App, tt *ui.Tester) {
 			for range 5 {
 				tt.Key(0, ui.KeyK)
@@ -797,49 +797,6 @@ func TestAGhostAsksForTheFramesOfItsExit(t *testing.T) {
 	tt.Frame()
 	if !tt.FramePending() {
 		t.Fatal("no frame is pending after a ticket became a ghost, so its exit would wait for an unrelated frame")
-	}
-}
-
-func TestTheCountOfHiddenTicketsOpensThem(t *testing.T) {
-	items := make([]desktop.Need, 0, 12)
-	for i := range 12 {
-		items = append(items, reportAged(fmt.Sprintf("r%d", i+1), time.Duration(i+1)*time.Hour))
-	}
-	for _, width := range []int{860, 500} {
-		inBothThemes(t, fmt.Sprintf("narrow-%d", width), func(t *testing.T, dark bool) {
-			f := withItems(t, items...)
-			st := f.status[fleetID]
-			st.Needs.More = 3
-			f.status[fleetID] = st
-			app := newApp(t, f)
-			tt := sized(t, app, width, windowHeight, dark)
-			click(t, tt, "Needs")
-			var count string
-			for _, text := range tt.Texts() {
-				if strings.HasPrefix(text, "+") && strings.HasSuffix(text, " more") {
-					count = text
-				}
-			}
-			if count == "" {
-				t.Fatalf("no count of hidden tickets: %q", tt.Texts())
-			}
-			label := strings.TrimPrefix(strings.TrimSuffix(count, " more"), "+") + " more tickets"
-			for i := 0; !tt.Focused(label) || tt.Focused("Waiting on you"); i++ {
-				if i == 200 {
-					t.Fatalf("Tab never reached %q in %q", label, tt.Texts())
-				}
-				tt.Key(0, ui.KeyTab)
-				tt.Frame()
-			}
-			tt.Key(0, ui.KeyEnter)
-			tt.Frame()
-			mustText(t, tt, "Report r12: Report r12", "+3 more")
-			click(t, tt, "Report r12: Report r12")
-			if app.Screen != desktop.BoardScreen {
-				t.Fatalf("a chosen ticket left the window on %v", app.Screen)
-			}
-			mustText(t, tt, "Body of r12")
-		})
 	}
 }
 

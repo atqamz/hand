@@ -43,7 +43,7 @@ func TestASecretFieldKeepsTheKeysAtAnotherWidth(t *testing.T) {
 			if tc.width != 1100 {
 				h.tt.SetSize(tc.width, 760)
 				h.wait()
-				h.click("Needs")
+				h.click("Chat")
 				h.wait()
 			}
 			h.app.Clock = h.clock
@@ -205,7 +205,7 @@ func TestAnOldFocusRequestMovesNoKeysAtAnotherWidth(t *testing.T) {
 		h.wait()
 		h.app.CloseViewer()
 		h.wait()
-		h.click("Needs")
+		h.click("Chat")
 		h.wait()
 	}
 	writes := func(t *testing.T, h *heldWindow, into string) {
@@ -260,11 +260,13 @@ func TestAnOldFocusRequestMovesNoKeysAtAnotherWidth(t *testing.T) {
 		h.put(decisionNeed("d1"))
 		h.app.Reload()
 		h.wait()
-		mustText(t, h.tt, "made up refusal")
 		writes(t, h, message)
 		if h.app.Draft != "later on" {
 			t.Errorf("the message is %d bytes long", len(h.app.Draft))
 		}
+		h.click("Open")
+		h.wait()
+		mustText(t, h.tt, "made up refusal")
 	})
 }
 

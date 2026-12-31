@@ -41,13 +41,14 @@ func TestScenesTasksOnlyFailureDrawsTheErrorCard(t *testing.T) {
 				shot(t, tt, "tasks-error-"+tc.name)
 			}
 			if tc.width < 1000 {
-				for _, tab := range []string{"Needs", "Chat"} {
-					click(t, tt, tab)
-					tt.Frame()
-					mustNotText(t, tt, "The board could not be read")
-					mustNotText(t, tt, tasksFailed)
-					mustNotText(t, tt, "Retry")
-				}
+				click(t, tt, "Needs")
+				tt.Frame()
+				mustText(t, tt, "The board could not be read", tasksFailed, "Retry", "Waiting on you")
+				click(t, tt, "Chat")
+				tt.Frame()
+				mustNotText(t, tt, "The board could not be read")
+				mustNotText(t, tt, tasksFailed)
+				mustNotText(t, tt, "Retry")
 				clickWorkingTab(t, tt)
 				tt.Frame()
 			}

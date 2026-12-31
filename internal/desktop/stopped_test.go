@@ -463,7 +463,7 @@ func TestAFieldBeingWrittenKeepsTheKeys(t *testing.T) {
 		h.wait()
 		h.app.CloseViewer()
 		h.wait()
-		click(t, h.tt, "Needs")
+		click(t, h.tt, "Chat")
 		h.wait()
 		h.pick("yes", "yes from March")
 		h.tt.SetSize(splitWidth, 760)

@@ -71,41 +71,45 @@ func TestANarrowTicketClickOpensItAndJKMoveTheOpenOne(t *testing.T) {
 	mustNotText(t, tt, "Ticket 2 of 4")
 }
 
-func TestANarrowRailKeepsTheFocusedTicketInViewAndCountsTheRest(t *testing.T) {
-	f := withItems(t, manyReports(9)...)
-	app := newApp(t, f)
-	tt := sized(t, app, 880, 760, false)
-	click(t, tt, "Needs")
-	readFirstTicket(app, tt)
-	shown := func() (n int) {
-		for i := 1; i <= 9; i++ {
-			if _, ok := tt.Find(fmt.Sprintf("Report r%d: Report r%d", i, i)); ok {
-				n++
+func TestTheNarrowListHoldsEveryTicketAndKeepsTheFocusedOneInView(t *testing.T) {
+	for _, size := range [][2]int{{860, 760}, {880, 600}, {500, 520}} {
+		inBothThemes(t, fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T, dark bool) {
+			f := withItems(t, manyReports(16)...)
+			setStatus(f, func(st *desktop.Status) { st.Needs.More = 3 })
+			app := newApp(t, f)
+			tt := sized(t, app, size[0], size[1], dark)
+			click(t, tt, "Needs")
+			readFirstTicket(app, tt)
+			label := func(i int) string { return fmt.Sprintf("Report r%d: Report r%d", i, i) }
+			for i := 1; i <= 16; i++ {
+				if !tt.HasText(label(i)) {
+					t.Fatalf("the list has no %q: %q", label(i), tt.Texts())
+				}
 			}
-		}
-		return n
-	}
-	if got := shown(); got != 4 {
-		t.Fatalf("a 760 high window lists %d tickets, want 4", got)
-	}
-	mustText(t, tt, "+5 more")
-	for range 6 {
-		tt.Key(0, ui.KeyK)
-	}
-	tt.Frame()
-	if _, ok := tt.Find("Report r7: Report r7"); !ok {
-		t.Fatalf("the focused ticket left the list: %q", tt.Texts())
-	}
-	if _, ok := tt.Find("Report r1: Report r1"); ok {
-		t.Error("the first ticket stayed beside the seventh")
-	}
-	mustText(t, tt, "+5 more")
-	refreshWith(app, tt, f, func(st *desktop.Status) { st.Needs.More = 3 })
-	mustText(t, tt, "+8 more")
-	tt.SetSize(880, 620)
-	tt.Frame()
-	if got := shown(); got != 2 {
-		t.Fatalf("a 620 high window lists %d tickets, want 2", got)
+			mustText(t, tt, "+3 more")
+			page, ok := tt.Find("The board")
+			if !ok {
+				t.Fatalf("no list in %q", tt.Texts())
+			}
+			inView := func(i int) bool {
+				r, ok := tt.Find(label(i))
+				return ok && r.H > 0 && r.Y >= page.Y && r.Y+r.H <= page.Y+page.H+pxRound
+			}
+			if inView(16) {
+				t.Fatal("the last ticket is in view at once, so the window proves nothing")
+			}
+			for range 15 {
+				tt.Key(0, ui.KeyK)
+				tt.Frame()
+			}
+			if !inView(16) {
+				t.Fatalf("the focused ticket is out of view: %q", tt.Texts())
+			}
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+			tt.Frame()
+			mustText(t, tt, "Body of r16", "Message the supervisor")
+		})
 	}
 }
 
@@ -148,25 +152,6 @@ func TestANarrowTicketIsATabStopThatEnterOpens(t *testing.T) {
 	mustText(t, tt, "Ticket 2 of 4", "Send answer")
 }
 
-func TestTheNarrowListHoldsOneToFourRowsByHeight(t *testing.T) {
-	for _, tc := range []struct{ height, rows int }{{600, 1}, {619, 1}, {620, 2}, {679, 2}, {680, 3}, {739, 3}, {740, 4}, {900, 4}} {
-		inBothThemes(t, fmt.Sprint(tc.height), func(t *testing.T, dark bool) {
-			tt := sized(t, newApp(t, withItems(t, manyReports(9)...)), 880, tc.height, dark)
-			click(t, tt, "Needs")
-			tt.Frame()
-			got := 0
-			for i := 1; i <= 9; i++ {
-				if _, ok := tt.Find(fmt.Sprintf("Report r%d: Report r%d", i, i)); ok {
-					got++
-				}
-			}
-			if got != tc.rows {
-				t.Fatalf("a %d high window lists %d tickets, want %d", tc.height, got, tc.rows)
-			}
-		})
-	}
-}
-
 func TestAnAnsweredNarrowTicketStaysInertOnAClick(t *testing.T) {
 	f := goldenFixture(t)
 	f.keepNeeds = true
@@ -178,24 +163,26 @@ func TestAnAnsweredNarrowTicketStaysInertOnAClick(t *testing.T) {
 	click(t, tt, "Send answer")
 	tt.Frame()
 	mustNotText(t, tt, "Send answer")
+	click(t, tt, "Needs")
 	click(t, tt, label)
 	tt.Frame()
+	click(t, tt, "Chat")
 	mustText(t, tt, "Ticket 3 of 4")
 }
 
-func TestAClickOnTheOpenNarrowTicketClosesItAndKeepsTheFocusThere(t *testing.T) {
-	tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, false)
-	click(t, tt, "Needs")
-	label := "Report r1: " + reportTitle
-	click(t, tt, label)
-	mustText(t, tt, "Ticket 3 of 4")
-	click(t, tt, label)
-	tt.Frame()
-	mustNotText(t, tt, "Ticket 3 of 4")
-	if tt.HasText("Triage") || tt.HasText("Mark read") {
-		t.Fatalf("a second click left the ticket open: %q", tt.Texts())
-	}
-	tt.Key(0, ui.KeyK)
-	tt.Frame()
-	mustText(t, tt, "Ticket 4 of 4")
+func TestAClickOnTheOpenNarrowTicketShowsItInTheChatAgain(t *testing.T) {
+	inBothThemes(t, "880", func(t *testing.T, dark bool) {
+		tt := sized(t, newApp(t, goldenFixture(t)), 880, 760, dark)
+		label := "Report r1: " + reportTitle
+		for range 2 {
+			click(t, tt, "Needs")
+			mustNotText(t, tt, "Mark read")
+			click(t, tt, label)
+			tt.Frame()
+			mustText(t, tt, "Ticket 3 of 4", "Mark read", "Message the supervisor")
+		}
+		tt.Key(0, ui.KeyK)
+		tt.Frame()
+		mustText(t, tt, "Ticket 4 of 4")
+	})
 }

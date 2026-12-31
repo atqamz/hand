@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop"
+	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 func eachAnswerWindow(t *testing.T, run func(t *testing.T, width, height int, dark bool)) {
@@ -33,6 +34,9 @@ func answering(t *testing.T, width, height int, dark bool, need desktop.Need, se
 			st.Supervisor = &sup
 		}
 	})
+	tl := f.timeline[fleetID]
+	tl.Entries = append(slices.Repeat(tl.Entries[:1], 14), tl.Entries...)
+	f.timeline[fleetID] = tl
 	d := f.decision[fleetID]
 	d.Body = strings.Repeat("One more line of the question.\n\n", 40) + "1. Yes, keep it\n2. No, rename it"
 	d.Decision.Question = d.Decision.Headline + "\n\n" + d.Body
@@ -44,11 +48,17 @@ func answering(t *testing.T, width, height int, dark bool, need desktop.Need, se
 	clock := newFakeClock()
 	app.Now = clock.Now
 	h := &heldWindow{t: t, f: f, app: app, tt: sized(t, app, width, height, dark), clock: clock}
-	if width < 900 {
-		click(t, h.tt, "Needs")
-	}
 	h.wait()
 	return h
+}
+
+func scrollItem(t *testing.T, tt *ui.Tester, dy float32) {
+	t.Helper()
+	r, ok := tt.Find("The board")
+	if !ok || r.H == 0 {
+		t.Fatalf("no open item in %q", brief(tt))
+	}
+	tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, dy)
 }
 
 func (h *heldWindow) sees(label string) bool {
@@ -140,14 +150,18 @@ func TestTheSendButtonsKeysSendNoAnswerThatIsOutOfView(t *testing.T) {
 				if !h.tt.Focused("Send answer") {
 					t.Fatal("the picked option left the focus off Send answer")
 				}
-				mustText(t, h.tt, "send")
+				if width >= kit.BoardWidth {
+					mustText(t, h.tt, "send")
+				}
 				r, _ := h.tt.Find("Yes, keep it")
 				h.tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -9000)
 				h.wait()
 				if h.sees("Yes, keep it") {
 					t.Fatal("the option did not scroll out of view")
 				}
-				mustText(t, h.tt, "show answer")
+				if width >= kit.BoardWidth {
+					mustText(t, h.tt, "show answer")
+				}
 				h.press(key)
 				if n := h.f.count("answer:d1"); n != 0 {
 					t.Fatalf("%d answers sent while the option was out of view", n)
@@ -202,6 +216,24 @@ func TestAScreensAnswersStayInViewAndNoKeyPressesOneThatIsNot(t *testing.T) {
 				h.press(ui.Key9)
 				if n := h.f.count("keys:"+strings.Join(need.Options[8].Keys, " ")) + h.f.count("akeys:a1:9"); n != 1 {
 					t.Fatalf("%d keys pressed with the answer in view, want 1", n)
+				}
+
+				h = answering(t, width, height, dark, need, nil)
+				reached := 0
+				for range 40 {
+					h.tt.Key(0, ui.KeyTab)
+					h.wait()
+					for _, o := range need.Options {
+						if !h.tt.Focused(o.Label) {
+							continue
+						}
+						if reached++; !h.sees(o.Label) {
+							t.Fatalf("Tab moved the focus to %q, which is out of view", o.Label)
+						}
+					}
+				}
+				if reached < len(need.Options) {
+					t.Fatalf("Tab reached %d of %d answers", reached, len(need.Options))
 				}
 			})
 		})

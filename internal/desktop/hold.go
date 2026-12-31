@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -21,7 +22,8 @@ type heldTicket struct {
 	news    map[string]bool
 	said    string
 	aimed   string
-	rows    int
+	fold    string
+	tell    string
 	drawn   bool
 	list    []string
 	change  time.Time
@@ -197,7 +199,10 @@ func (a *App) openNeed(items []Need) string {
 	a.noteArrivals(items)
 	open := a.holdNeed(items)
 	if open != a.hold.key {
-		a.hold.rows = 0
+		a.hold.fold = ""
+		if open != "" && a.writing() {
+			a.hold.fold, a.hold.tell = open, open
+		}
 	}
 	a.hold.key = open
 	delete(a.hold.news, open)
@@ -320,10 +325,30 @@ func (a *App) aim(items []Need, open string) {
 }
 
 func (a *App) chooseNeed(key string) {
-	a.hold.key = key
-	a.hold.rows = 0
+	a.hold.key, a.hold.fold = key, ""
 	a.needClosedTop = ""
 	a.takeAim(key)
+	a.scroll.Y = math.MaxFloat32
+}
+
+func (a *App) writing() bool {
+	return a.composerWas && (a.Draft != "" || a.composing)
+}
+
+func (a *App) folded() bool {
+	return a.railOpen != "" && a.hold.fold == a.railOpen
+}
+
+func (a *App) unfolded() string {
+	if a.folded() {
+		return ""
+	}
+	return a.railOpen
+}
+
+func (a *App) unfoldNeed() {
+	a.chooseNeed(a.railOpen)
+	a.boardFocus = true
 }
 
 func (a *App) takeAim(key string) {
@@ -332,16 +357,6 @@ func (a *App) takeAim(key string) {
 	a.hold.change = time.Time{}
 	a.hold.typing = false
 	delete(a.hold.news, key)
-}
-
-func (a *App) listRows(h float32, items int) int {
-	if a.hold.key == "" {
-		return min(narrowRows(h), items)
-	}
-	if a.hold.rows == 0 {
-		a.hold.rows = min(narrowRows(h), items)
-	}
-	return min(a.hold.rows, narrowRows(h))
 }
 
 func (a *App) noteList(items []Need) {
@@ -369,11 +384,15 @@ func (a *App) newsNeed(items []Need) (Need, bool) {
 	return Need{}, false
 }
 
+func waitingText(n Need) string {
+	return needWord(n.Kind) + " " + n.Ref + " is waiting: " + needLabel(n)
+}
+
 func (a *App) newsRow(c *ui.Context, k kit.Colors, p palette, items []Need, n Need) {
 	key := needKey(n)
 	if a.hold.said != key {
 		a.hold.said = key
-		c.Announce(needWord(n.Kind) + " " + n.Ref + " is waiting: " + needLabel(n))
+		c.Announce(waitingText(n))
 	}
 	bg, _ := toneColors(needTone(n), p)
 	ui.Row(c).Height(kit.Control-kit.Space8).Shrink(0).Gap(kit.Space8).Padding(0, 0, 0, kit.Space8).

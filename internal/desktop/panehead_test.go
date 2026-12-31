@@ -26,11 +26,11 @@ func headCases() []headCase {
 		{"1100", 1100, 760, 1, false, 0},
 		{"zoom-150", 1440, 900, 1.5, false, 0},
 		{"zoom-150-page", 2100, 900, 1.5, true, 0},
-		{"chat-360", 1800, 900, 1, false, 360},
-		{"chat-534", 1800, 900, 1, false, 534},
-		{"chat-535", 1800, 900, 1, false, 535},
-		{"chat-540", 1800, 900, 1, false, 540},
-		{"chat-545", 1800, 900, 1, false, 545},
+		{"chat-360-page", 1800, 900, 1, true, 360},
+		{"chat-534", 994, 760, 1, false, 0},
+		{"chat-535", 995, 760, 1, false, 0},
+		{"chat-540", 1000, 760, 1, false, 0},
+		{"chat-545", 1005, 760, 1, false, 0},
 		{"chat-540-page", 1800, 900, 1, true, 540},
 		{"chat-560-page", 1800, 900, 1, true, 560},
 		{"chat-580-page", 1800, 900, 1, true, 580},
@@ -95,16 +95,16 @@ func TestTheModelNameStaysInTheHeadRowWhereItFits(t *testing.T) {
 		hc  headCase
 		own bool
 	}{
-		{headCase{"a", 2000, 900, 1, false, 540}, true},
-		{headCase{"b", 2000, 900, 1, false, 548}, false},
-		{headCase{"c", 2000, 900, 1, false, 640}, false},
+		{headCase{"a", 1000, 900, 1, false, 0}, true},
+		{headCase{"b", 1008, 900, 1, false, 0}, false},
+		{headCase{"c", 1100, 900, 1, false, 0}, false},
 		{headCase{"d", 2000, 900, 1, true, 580}, true},
 		{headCase{"e", 2000, 900, 1, true, 588}, false},
 		{headCase{"f", 2000, 900, 1, true, 640}, false},
 	}
 	for _, c := range cases {
 		for _, dark := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s-%v-%v/%s", c.hc.name, c.hc.page, c.hc.chat, theme(dark)), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s-%d-%v-%v/%s", c.hc.name, c.hc.w, c.hc.page, c.hc.chat, theme(dark)), func(t *testing.T) {
 				texts, _ := readBoxes(headTester(t, c.hc, dark))
 				var state, model float32
 				for _, b := range texts {

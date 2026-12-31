@@ -53,13 +53,13 @@ func (a *App) panes(c *ui.Context, k kit.Colors, p palette, work func()) {
 	}
 	if work == nil {
 		a.workW = 0
-		box.Children(func() { splitClosed(c, func() { a.chatPane(c, k, p, nil) }) })
+		box.Children(func() { splitClosed(c, func() { a.chatPane(c, k, p) }) })
 		return
 	}
 	split := max(total-chatWidth(a.Chat, total, total+side), 0)
 	a.workW = split
 	box.Children(func() {
-		sp := ui.Split(c, &split, work, func() { a.chatPane(c, k, p, nil) }).Grow(1)
+		sp := ui.Split(c, &split, work, func() { a.chatPane(c, k, p) }).Grow(1)
 		if sp.Changed() {
 			if chat := chatWidth(total-split, total, total+side); chat != a.Chat {
 				a.Chat = chat
@@ -128,21 +128,20 @@ func (a *App) supervisorToggle(c *ui.Context, k kit.Colors, label string) {
 	}
 }
 
-func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette, detail func(height float32) ui.Element) {
+func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette) {
 	k.Muted, p.neutral = k.ChatMuted, k.ChatMuted
 	pane := ui.Column(c.Key("chat")).Fill().MinHeight(0).Background(k.Chat)
 	if dropped := pane.DroppedFiles(); len(dropped) > 0 {
 		a.Attach(dropped...)
 	}
 	width := pane.Bounds().W
-	if width <= 0 {
-		switch {
-		case a.narrow:
-			width, _ = c.Size()
-		case a.splitFits() && (a.viewerOpen() || a.detailOpen()):
-			width = chatWidth(a.Chat, a.paneW, a.paneW+kit.SidebarWidth+kit.ListWidth)
-		default:
-			width = a.middleWidth()
+	if width <= 0 && a.narrow {
+		width, _ = c.Size()
+	}
+	if !a.narrow {
+		width = a.middleWidth()
+		if a.splitFits() && a.viewerOpen() {
+			width = chatWidth(a.Chat, width, width+kit.SidebarWidth+kit.ListWidth)
 		}
 	}
 	pane.Children(func() {
@@ -152,39 +151,51 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette, detail func(heigh
 				ui.Column(c).Gap(8).Children(func() { a.timelineError(c, p) })
 			})
 		}
-		if !a.away() {
-			a.scroll.Y = math.MaxFloat32
+		pinned, reading := !a.away(), a.logBox.FocusWithin(c)
+		if pinned {
 			a.latestNew = 0
+			if reading {
+				a.scroll.Y = math.MaxFloat32
+			}
+		}
+		if !reading && a.scroll.Y == math.MaxFloat32 {
+			a.scroll.Y = a.scroll.MaxY
 		}
 		m := composerMargin(width)
 		column := max(width-2*m, 0)
-		feed := ui.Column(c).Grow(1).MinHeight(0)
+		var item ui.Element
+		feed := ui.Column(c.Key("feed")).Grow(1).MinHeight(0)
 		feed.Children(func() {
-			scroll := ui.Scroll(c.Key("chat-scroll")).Label("The conversation").Grow(1).Padding(kit.Space16, m, kit.Space16, m).TrackScroll(&a.scroll)
+			scroll := ui.Scroll(c.Key("chat-scroll")).Label("The conversation").Grow(1).Padding(kit.Space16, m, 0).TrackScroll(&a.scroll)
 			held := max(scroll.Bounds().H-32, 0)
 			if held != a.chatH {
 				a.chatH = held
 				c.Invalidate()
 			}
 			scroll.Children(func() {
-				log := ui.Column(c).Selectable().FillWidth().MinHeight(held).Justify(ui.End)
-				log.Children(func() { a.timelineEntries(c, k, p, log, column) })
+				ui.Column(c).FillWidth().MinHeight(held).Children(func() {
+					log := ui.Column(c).Selectable().FillWidth().Grow(1).Shrink(0).Justify(ui.End).Bind(&a.logBox)
+					log.Children(func() { a.timelineEntries(c, k, p, log, column) })
+					item = a.openItem(c, k, p, held)
+				})
+				if !reading && a.scroll.Y == math.MaxFloat32 {
+					a.scroll.Y, pinned = a.scroll.MaxY, true
+				}
+				end := ui.Box(c).Height(kit.Space16).Shrink(0)
+				if pinned && !reading && (item.Bounds().H <= held || !item.FocusWithin() && a.view.shown.IsZero()) {
+					end.ScrollIntoView()
+				}
 			})
 			ui.Box(c).Absolute().Top(0).Left(m).Right(m).Height(kit.Space16).
 				Gradient(k.Chat, k.Chat.Alpha(0), 180).IgnoreInput(true)
 		})
-		var opened ui.Element
 		taken := float32(0)
-		if detail != nil {
-			taken = minItemPane + aroundItem
-			height := pane.Bounds().H
-			if height <= 0 {
-				_, height = c.Size()
-			}
-			opened = detail(height)
+		if item != (ui.Element{}) && !a.folded() {
+			taken = minItemView + aroundItem
+			feed.MinHeight(minItemView)
 		}
 		a.composer(c, k, p, width, taken)
-		if !opened.FocusWithin() && keyAnswerPaste.pressedIn(pane) {
+		if !item.FocusWithin() && keyAnswerPaste.pressedIn(pane) {
 			a.pasteImage(c.Services())
 		}
 		if pane.FileDragOver() && a.canAttach() {
@@ -384,7 +395,7 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 
 func (a *App) blockedPointer(c *ui.Context, k kit.Colors) {
 	if !a.blockedHint() || !slices.ContainsFunc(a.Status.Needs.Items, func(n Need) bool {
-		return n.Kind == "blocked" && n.Ref == a.Status.Supervisor.Ref
+		return n.Kind == "blocked" && n.Ref == a.Status.Supervisor.Ref && needKey(n) != a.unfolded()
 	}) {
 		return
 	}
@@ -537,31 +548,19 @@ func workerKeyChoices(need Need) []keyChoice {
 	return choices
 }
 
-func (a *App) keyRow(c *ui.Context, p palette, need Need, choices []keyChoice, disabled bool, act func(keyChoice)) {
-	ui.Row(c).Gap(6).Wrap().Children(func() {
-		a.keyButtons(c, p, need, choices, disabled, act)
-	})
-}
-
 func (a *App) keyButtons(c *ui.Context, p palette, need Need, choices []keyChoice, disabled bool, act func(keyChoice)) {
+	k := kit.ColorsFor(p.dark)
 	for i, choice := range choices {
 		option := choice
-		label := option.Label
-		if a.BusyAction == option.Action {
-			label = "Sending…"
-		}
-		button := ui.ButtonBase(c.Key(option.Action)).Height(kit.Control).MinWidth(42).
-			Padding(0, kit.Space10).Radius(kit.RadiusMD).BorderWidth(1, 1, 2, 1).
-			BorderColor(p.lineStrong).Background(p.bg).Justify(ui.Center).AlignItems(ui.Center).
-			Disabled(disabled || a.locked()).Cursor(ui.CursorPointer).Shrink(1)
+		of := a.keysOf(need)
+		off := disabled || a.locked()
+		button := kit.AnswerButton(c, k, option.Action, option.Label, len(option.Keys) == 1 && option.Keys[0] == option.Label[:min(len(option.Label), 1)],
+			a.BusyAction == option.Action, off)
 		name := option.Action
 		if slices.IndexFunc(choices, func(ch keyChoice) bool { return ch.Action == option.Action }) != i {
 			name += "#" + strconv.Itoa(i)
 		}
-		button.Children(func() {
-			ui.Text(c, label).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		})
-		if a.pressed(c, button, a.keysOf(need), name, &a.answerScroll.Handle) && !disabled && !a.locked() && !a.settling() {
+		if a.pressed(c, button, of, name, &a.answerScroll.Handle) && !off && !a.settling() {
 			act(option)
 		}
 	}
@@ -569,8 +568,10 @@ func (a *App) keyButtons(c *ui.Context, p palette, need Need, choices []keyChoic
 
 func (a *App) workerKeyButtons(c *ui.Context, p palette, need Need) {
 	enabled := need.Keys != nil
-	a.keyRow(c, p, need, workerKeyChoices(need), !enabled, func(choice keyChoice) {
-		a.pressWorker(need, choice)
+	ui.Row(c).Gap(6).Wrap().Children(func() {
+		a.keyButtons(c, p, need, workerKeyChoices(need), !enabled, func(choice keyChoice) {
+			a.pressWorker(need, choice)
+		})
 	})
 }
 

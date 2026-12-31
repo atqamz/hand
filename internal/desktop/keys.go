@@ -82,8 +82,9 @@ var (
 	keyTicketPrev = shortcut{Group: groupTickets, Does: "Focus the previous ticket", Chords: []chord{{0, ui.KeyJ}}}
 	keyTicketPick = shortcut{Group: groupTickets, Does: "Press the answer with that number on the open ticket", Text: "1–9",
 		Chords: []chord{{0, ui.Key1}, {0, ui.Key2}, {0, ui.Key3}, {0, ui.Key4}, {0, ui.Key5}, {0, ui.Key6}, {0, ui.Key7}, {0, ui.Key8}, {0, ui.Key9}}}
-	keyTicketRead = shortcut{Group: groupTickets, Does: "Mark the focused report read", Chords: []chord{{0, ui.KeyA}}}
-	keyTicketOpen = shortcut{Group: groupTickets, Does: "Open or close the focused ticket", Chords: []chord{{0, ui.KeyEnter}}}
+	keyTicketRead   = shortcut{Group: groupTickets, Does: "Mark the focused report read", Chords: []chord{{0, ui.KeyA}}}
+	keyTicketOpen   = shortcut{Group: groupTickets, Does: "Open or close the focused ticket", Chords: []chord{{0, ui.KeyEnter}}}
+	keyTicketUnfold = shortcut{Group: groupTickets, Does: "Open the folded ticket", Chords: []chord{{0, ui.KeyEscape}}}
 
 	keyHelpClose = shortcut{Group: groupHelp, Does: "Close this list", Chords: []chord{{ui.Shift, ui.KeySlash}, {0, ui.KeyF1}, {0, ui.KeyEscape}},
 		LinuxUnlisted: []chord{{ui.Shift, ui.KeySlash}}}
@@ -95,7 +96,7 @@ var shortcuts = []shortcut{
 	keyFindNext, keyFindPrev, keyFindClear,
 	keyGoNext, keyGoPrev, keyGoOpen,
 	keyChoose, keyAnswer, keyAnswerPaste,
-	keyTicketNext, keyTicketPrev, keyTicketPick, keyTicketRead, keyTicketOpen,
+	keyTicketNext, keyTicketPrev, keyTicketPick, keyTicketRead, keyTicketOpen, keyTicketUnfold,
 	keySend,
 	keyPageBoard, keyPageTasks, keyPageSkills, keyPageAlerts, keyPageChat, keyPageCompanion,
 	keyHelpClose,

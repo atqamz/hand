@@ -347,6 +347,8 @@ func TestTheSendKeyHintFollowsTheHardwareAndThePane(t *testing.T) {
 	}
 
 	tt, app = wide(false)
+	app.OpenRef("t1")
+	tt.Frame()
 	drag := func(to float32) {
 		div, ok := tt.Find("Divider")
 		if !ok {
@@ -1175,17 +1177,19 @@ func TestANeedThatComesOrGoesKeepsTheCaretInTheMessage(t *testing.T) {
 		name          string
 		before, after func(*ui.Tester)
 		want          string
+		folds         bool
 	}{
-		{"caret", caret, func(tt *ui.Tester) { tt.Type("X") }, "aXb"},
+		{"caret", caret, func(tt *ui.Tester) { tt.Type("X") }, "aXb", true},
 		{"unfinished input", func(tt *ui.Tester) {
 			caret(tt)
 			tt.Compose("pending", 7)
-		}, func(tt *ui.Tester) { tt.Key(0, ui.KeyEnter) }, "apending\nb"},
+		}, func(tt *ui.Tester) { tt.Key(0, ui.KeyEnter) }, "apending\nb", true},
+		{"first unfinished input", func(tt *ui.Tester) { tt.Compose("pending", 7) }, func(tt *ui.Tester) { tt.Key(0, ui.KeyEnter) }, "pending\n", true},
 		{"undo", func(tt *ui.Tester) {
 			tt.Type("keep this")
 			tt.Command("selectAll")
 			tt.Key(0, ui.KeyBackspace)
-		}, func(tt *ui.Tester) { tt.Command("undo") }, "keep this"},
+		}, func(tt *ui.Tester) { tt.Command("undo") }, "keep this", false},
 	} {
 		for _, width := range []int{1100, splitWidth} {
 			for _, comes := range []bool{true, false} {
@@ -1208,8 +1212,9 @@ func TestANeedThatComesOrGoesKeepsTheCaretInTheMessage(t *testing.T) {
 					app.Reload()
 					tt.Frame()
 					tt.Frame()
-					if _, open := tt.Find("Triage"); open != comes {
-						t.Fatalf("the need detail is open: %v", open)
+					_, open := tt.Find("Triage")
+					if _, folded := tt.Find("Open"); open != (comes && !c.folds) || folded != (comes && c.folds) {
+						t.Fatalf("the item is open: %v, folded: %v", open, folded)
 					}
 					c.after(tt)
 					if app.Draft != c.want {

@@ -181,9 +181,8 @@ func TestANoSupervisorTicketWithoutAnySupervisorOffersEachHarness(t *testing.T) 
 	mustText(t, tt, "No supervisor has run in this fleet. Start one:", "Start claude")
 }
 
-func TestTheNarrowNeedsTabPagesToo(t *testing.T) {
+func TestTheNarrowChatPagesToo(t *testing.T) {
 	tt := sized(t, newApp(t, goldenFixture(t)), 780, 760, false)
-	click(t, tt, "Needs")
 	mustText(t, tt, "Ticket 1 of 4")
 	click(t, tt, "Next")
 	tt.Frame()

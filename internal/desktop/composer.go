@@ -65,6 +65,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float
 				a.sendButton(c, k)
 			})
 		})
+		a.composing = message.Composing()
 		a.keepComposerFocus(message)
 		if message.FocusWithin() {
 			a.typingIn = typingChat
@@ -168,7 +169,7 @@ func (a *App) openBlockedNeed() {
 		a.Show(BoardScreen)
 	}
 	if a.narrow {
-		a.chooseTab(tabNeeds)
+		a.chooseTab(tabChat)
 	}
 	for _, n := range a.visibleNeeds() {
 		if n.Kind == "blocked" && a.needOpens(n) {

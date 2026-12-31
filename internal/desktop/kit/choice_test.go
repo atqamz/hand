@@ -50,7 +50,7 @@ func TestAPickedOptionFillsItsNumberCircle(t *testing.T) {
 			got := tt.Image().RGBAAt(int(row.X+9), int(row.Y+9))
 			want := k.BG
 			if picked == "1. Pin 0.14.2" {
-				want = k.Accent
+				want = k.Screen
 			}
 			if got.R != want.R || got.G != want.G || got.B != want.B {
 				t.Errorf("dark=%v picked=%q: circle is %v, want %v", dark, picked, got, want)

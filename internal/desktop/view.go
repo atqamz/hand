@@ -198,13 +198,13 @@ func (a *App) setWidth(width float32) {
 	tab := ""
 	switch a.typingIn {
 	case typingNote:
-		a.focusNote, tab = true, tabNeeds
+		a.focusNote, tab = true, tabChat
 	case typingChat:
 		a.focusComposer, tab = true, tabChat
 	case typingSearch:
 		a.hold.typing, a.hold.keyed = true, a.now()
 	case typingSecret:
-		a.sec.focus, tab = a.typingSecretAt, tabNeeds
+		a.sec.focus, tab = a.typingSecretAt, tabChat
 	}
 	if crossed && narrow && a.Screen == BoardScreen {
 		a.pickTab(tab)
@@ -551,7 +551,7 @@ func (a *App) chooseTab(tab string) {
 // it, else the Working row, else the tab already shown.
 func (a *App) tabHolding(ref string) string {
 	if a.needHolds(ref) {
-		return tabNeeds
+		return a.needTab(ref)
 	}
 	for _, r := range a.workers() {
 		if r.Ref == ref {
@@ -559,6 +559,15 @@ func (a *App) tabHolding(ref string) string {
 		}
 	}
 	return a.tab()
+}
+
+func (a *App) needTab(ref string) string {
+	for _, n := range a.Status.Needs.Items {
+		if needKey(n) == a.hold.key && (needRef(n) == ref || n.Task == ref) {
+			return tabChat
+		}
+	}
+	return tabNeeds
 }
 
 func (a *App) needHolds(ref string) bool {
@@ -584,7 +593,7 @@ func (a *App) resolveTab(tasksOK bool) {
 		a.pickTab(a.tabHolding(ref))
 	case a.needHolds(ref):
 		a.tabFor = ""
-		a.pickTab(tabNeeds)
+		a.pickTab(a.needTab(ref))
 	}
 }
 
@@ -810,28 +819,11 @@ func (a *App) boardMiddle(c *ui.Context, k kit.Colors, p palette) {
 			a.boardNotices(c, p)
 		})
 	}
-	switch {
-	case a.splitFits():
-		var work func()
-		if a.detailOpen() {
-			work = func() { a.workPane(c, k, p) }
-		}
-		a.panes(c, k, p, work)
-	case !a.detailOpen():
-		a.chatPane(c, k, p, nil)
-	default:
-		a.chatPane(c, k, p, func(height float32) ui.Element {
-			height = max(height*.58, blockedMax)
-			page := ui.Column(c.Key("item")).Shrink(1).MinHeight(minItemPane).MaxHeight(height).
-				Padding(kit.Space12, kit.Space16).BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Background(k.BG)
-			page.DroppedFiles()
-			if room := page.Bounds().H; room > 0 && room < shortItem && a.boardScroll.MaxY > 0 {
-				height = min(height, room)
-			}
-			page.Children(func() { a.needsDetail(c, k, p, height) })
-			return page
-		})
+	if a.splitFits() {
+		a.panes(c, k, p, nil)
+		return
 	}
+	a.chatPane(c, k, p)
 }
 
 func (a *App) boardScrollArea(c *ui.Context) ui.Element {
@@ -862,11 +854,7 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) 
 					ui.Column(c).Gap(kit.Space8).Children(func() { a.limitCards(c, p) })
 				})
 			}
-			a.chatPane(c, k, p, nil)
-			return
-		}
-		if a.tab() == tabNeeds && a.detailOpen() {
-			a.narrowItem(c, k, p, items, m)
+			a.chatPane(c, k, p)
 			return
 		}
 		page := a.boardScrollArea(c).Grow(1).Padding(kit.Space20, m, 32)
@@ -904,34 +892,6 @@ func (a *App) listColumn(c *ui.Context, k kit.Colors, p palette, items []Need, s
 				ui.Column(c).Padding(0, kit.Space12).Children(func() { a.shareLines(c, p) })
 			})
 		})
-	})
-}
-
-func (a *App) workPane(c *ui.Context, k kit.Colors, p palette) {
-	page := ui.Column(c.Key("item")).Grow(1).MinHeight(0).Padding(kit.Space20)
-	height := page.Bounds().H
-	if height <= 0 {
-		_, height = c.Size()
-	}
-	page.Children(func() { a.needsDetail(c, k, p, height) })
-}
-
-func (a *App) narrowItem(c *ui.Context, k kit.Colors, p palette, items []Need, m float32) {
-	page := ui.Column(c.Key("item")).Grow(1).MinHeight(0).Padding(kit.Space12, m).Gap(kit.Space12)
-	height := page.Bounds().H
-	if height <= 0 {
-		_, height = c.Size()
-	}
-	page.Children(func() {
-		ui.Scroll(c.Key("item-list")).Label("Needs and workers").Shrink(0).MaxHeight(max(0, min(height/2, height-3*kit.Space12-minItem))).Children(func() {
-			ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
-				a.boardNotices(c, p)
-				a.limitCards(c, p)
-				a.waitingList(c, k, p, items)
-				a.shareLines(c, p)
-			})
-		})
-		a.needsDetail(c, k, p, height/2)
 	})
 }
 

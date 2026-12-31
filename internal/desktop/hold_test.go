@@ -2,7 +2,6 @@ package desktop_test
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,9 +45,6 @@ func holding(t *testing.T, width, height int, items ...desktop.Need) *heldWindow
 	clock := newFakeClock()
 	app.Now = clock.Now
 	h := &heldWindow{t: t, f: f, app: app, tt: sized(t, app, width, height, false), clock: clock}
-	if width < 900 {
-		click(t, h.tt, "Needs")
-	}
 	h.wait()
 	return h
 }
@@ -356,30 +352,7 @@ func TestATicketThatJustMovedIsNotClicked(t *testing.T) {
 			return func() { h.click(label) }
 		}
 	}
-	menuLine := func(label string) func(*heldWindow) func() {
-		return func(h *heldWindow) func() {
-			for _, text := range h.tt.Texts() {
-				if n, ok := strings.CutSuffix(strings.TrimPrefix(text, "+"), " more"); ok && strings.HasPrefix(text, "+") {
-					h.click(n + " more tickets")
-					break
-				}
-			}
-			h.tt.Frame()
-			r, ok := h.tt.Find(label)
-			if !ok {
-				h.t.Fatalf("no %q in the menu: %q", label, h.tt.Texts())
-			}
-			return func() {
-				h.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-				h.tt.Frame()
-			}
-		}
-	}
 	few := []desktop.Need{decisionNeed("d1"), reportNeed("r1"), reportNeed("r2")}
-	var many []desktop.Need
-	for i := range 14 {
-		many = append(many, reportNeed("r"+strconv.Itoa(i+1)))
-	}
 	for name, c := range map[string]struct {
 		width, height  int
 		start          []desktop.Need
@@ -388,14 +361,21 @@ func TestATicketThatJustMovedIsNotClicked(t *testing.T) {
 	}{
 		"wide":   {1100, 760, few, ticket("Report r1: Cookie fixed r1"), "decision:d1", "report:r1"},
 		"narrow": {800, 760, few, ticket("Report r1: Cookie fixed r1"), "decision:d1", "report:r1"},
-		"menu":   {800, 760, many, menuLine("Report r12: Cookie fixed r12"), "report:r1", "report:r12"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := holding(t, c.width, c.height, c.start...)
+			tab := func(name string) {
+				if c.width < 900 {
+					h.click(name)
+				}
+			}
+			tab("Needs")
 			click := c.aim(h)
 			h.put(append([]desktop.Need{reportNeed("r20")}, c.start...)...)
 			click()
+			tab("Chat")
 			h.open(c.before)
+			tab("Needs")
 			h.wait()
 			c.aim(h)()
 			h.open(c.chosen)

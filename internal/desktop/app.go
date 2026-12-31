@@ -108,6 +108,7 @@ type App struct {
 	tabFor      string
 	prefsTimer  func()
 	prefsGen    int
+	logBox      ui.Handle
 	paneW       float32
 	chatH       float32
 	composerH   float32
@@ -367,7 +368,6 @@ type App struct {
 	boardScroll   ui.ScrollState
 	boardFor      string
 	answerScroll  ui.ScrollState
-	itemCard      ui.Handle
 	view          answerView
 	viewerPage    ui.Handle
 	pager         [2]ui.Handle
@@ -393,6 +393,7 @@ type App struct {
 	focusComposer bool
 	composerHeld  bool
 	composerWas   bool
+	composing     bool
 	composerAt    composerPlace
 	caretFrom     int
 	caretTo       int
@@ -2452,7 +2453,16 @@ func (a *App) takeTimeline(tl Timeline) {
 	} else {
 		a.latestNew = 0
 	}
-	a.Timeline, a.timelineRead = next, true
+	a.timelineRead = true
+	a.setTimeline(next)
+}
+
+func (a *App) setTimeline(next Timeline) {
+	if was := a.Timeline.Entries; a.away() && a.railOpen != "" && len(was) > 0 && len(next.Entries) > 0 &&
+		entryKey(was[0]) != entryKey(next.Entries[0]) {
+		a.hold.change = a.now()
+	}
+	a.Timeline = next
 }
 
 func mergeTimeline(have, next Timeline) Timeline {
@@ -2647,7 +2657,7 @@ func (a *App) apply(l loaded) {
 	case l.TimelineOK && len(a.Timeline.Entries) == 0:
 		a.Timeline = l.Timeline
 	case l.TimelineOK:
-		a.Timeline = mergeTimeline(a.Timeline, l.Timeline)
+		a.setTimeline(mergeTimeline(a.Timeline, l.Timeline))
 	}
 	switch l.Screen {
 	case TaskScreen:

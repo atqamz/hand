@@ -23,7 +23,6 @@ type RowSpec struct {
 	Inert  bool
 	Grab   bool
 	Reveal bool
-	Short  bool
 	Label  string
 	Menu   func(m *ui.Menu)
 }
@@ -33,11 +32,7 @@ func rowBody(c *ui.Context, k Colors, s RowSpec) {
 		ui.Icon(c, s.Sign).TextColor(s.Ink).Shrink(0).Margin(Space2, 0, 0)
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Gap(Space2).AlignItems(ui.Stretch).Children(func() {
-		lines := 2
-		if s.Short {
-			lines = 1
-		}
-		title := ui.Text(c, s.Title).FontSize(Body.Size).FixedLineHeight(Body.Line).MaxLines(lines).Ellipsis("…")
+		title := ui.Text(c, s.Title).FontSize(Body.Size).FixedLineHeight(Body.Line).MaxLines(2).Ellipsis("…")
 		if s.Strong {
 			title.Bold()
 		}
