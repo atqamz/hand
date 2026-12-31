@@ -58,6 +58,12 @@ func clearWindow(t *testing.T, width, height int, dark bool, f *fixture) *heldWi
 	return h
 }
 
+func (h *heldWindow) poll() {
+	h.app.Clock = h.clock
+	h.app.StartRefresh()
+	h.clock.Advance(desktop.FocusedRefresh)
+}
+
 func (h *heldWindow) delivered() []string {
 	var out []string
 	for _, text := range h.tt.Texts() {
@@ -141,6 +147,9 @@ func TestDeliveriesShowOnlyWhenAllIsClear(t *testing.T) {
 		"a need waits": func(f *fixture) {
 			setStatus(f, func(st *desktop.Status) { st.Needs.Items, st.Needs.Waiting = []desktop.Need{reportNeed("r1")}, 1 })
 		},
+		"more wait than are listed": func(f *fixture) {
+			setStatus(f, func(st *desktop.Status) { st.Needs.Items, st.Needs.Waiting = nil, 3 })
+		},
 		"no supervisor":       func(f *fixture) { setStatus(f, noSupervisor) },
 		"a supervisor starts": func(f *fixture) { setStatus(f, func(st *desktop.Status) { st.Supervisor.Status = "launching" }) },
 	} {
@@ -164,9 +173,10 @@ func TestAFailedReadIsNeitherAllClearNorADayOfDeliveries(t *testing.T) {
 		fail  func(f *fixture)
 		clear bool
 	}{
-		"the tasks":  {func(f *fixture) { f.tasksErr = errStopped }, true},
-		"the status": {func(f *fixture) { f.statusErr = errStopped }, false},
-		"the board":  {func(f *fixture) { f.fail = errStopped }, false},
+		"the tasks":                   {func(f *fixture) { f.tasksErr = errStopped }, true},
+		"the status":                  {func(f *fixture) { f.statusErr = errStopped }, false},
+		"the board":                   {func(f *fixture) { f.fail = errStopped }, false},
+		"the board, then nothing new": {func(f *fixture) { f.fail, f.statusSame = errStopped, true }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
@@ -177,10 +187,10 @@ func TestAFailedReadIsNeitherAllClearNorADayOfDeliveries(t *testing.T) {
 				tc.fail(h.f)
 				if h.f.statusErr == nil {
 					h.app.Reload()
-				} else {
-					h.app.Clock = h.clock
-					h.app.StartRefresh()
-					h.clock.Advance(desktop.FocusedRefresh)
+				}
+				if h.f.statusErr != nil || h.f.statusSame {
+					h.f.fail = nil
+					h.poll()
 				}
 				h.wait()
 				if got := h.delivered(); len(got) != 0 || h.tt.HasText("Delivered today") {
@@ -277,7 +287,11 @@ func TestADeliveryThatJustMovedIsNotOpened(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(h *heldWindow, done []desktop.TaskRow) []desktop.TaskRow
 		stays  bool
+		long   bool
 	}{
+		"the link under a list at its end goes": {long: true, change: func(_ *heldWindow, done []desktop.TaskRow) []desktop.TaskRow {
+			return append(done, finishedAt("t13", "Rename the queue", "2026-11-08T16:59:00Z", "PR", pr))
+		}},
 		"a new row above": {change: func(_ *heldWindow, done []desktop.TaskRow) []desktop.TaskRow {
 			return append(done, finishedAt("t18", "Ship it", "2026-11-09T11:59:00Z", "PR", pr))
 		}},
@@ -299,7 +313,21 @@ func TestADeliveryThatJustMovedIsNotOpened(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
-				h := clearWindow(t, width, height, dark, clearDay(t))
+				f := clearDay(t)
+				if tc.long {
+					ts := f.tasks[fleetID]
+					done := &ts.Groups[len(ts.Groups)-1]
+					done.Tasks = slices.DeleteFunc(done.Tasks, func(r desktop.TaskRow) bool { return r.Ref == "t13" })
+					for i := range 24 {
+						done.Tasks = append(done.Tasks, finishedAt(fmt.Sprintf("t%d", 60+i), "Ship it", "2026-11-09T09:00:00Z", "PR", pr))
+					}
+					ts.Groups, ts.FinishedCount = []desktop.TaskGroup{*done}, 90
+					f.tasks[fleetID] = ts
+				}
+				h := clearWindow(t, width, height, dark, f)
+				if tc.long {
+					h.wheel("Needs and workers", 9000)
+				}
 				was, _ := h.tt.Find(doneDoc)
 				ts := h.f.tasks[fleetID]
 				groups := slices.Clone(ts.Groups)

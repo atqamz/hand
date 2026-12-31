@@ -127,6 +127,45 @@ func TestStartASupervisorIsTheFirstRowOfTheList(t *testing.T) {
 	}
 }
 
+func TestAStartIsNotOfferedOverAStatusThatWasNotRead(t *testing.T) {
+	for name, over := range map[string]func(h *heldWindow, look func()){
+		"a failed read": func(_ *heldWindow, look func()) { look() },
+		"a read that brings nothing new": func(h *heldWindow, look func()) {
+			h.f.fail, h.f.statusSame = nil, true
+			h.poll()
+			h.tt.Frame()
+			look()
+		},
+		"the read after it": func(h *heldWindow, look func()) {
+			h.f.fail = nil
+			answer := unanswered(h.t, h.f, queued(h.app), h.app.Reload)
+			h.tt.Frame()
+			look()
+			answer()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+				h := unsupervised(t, width, height, dark, noSupervisor)
+				if width < kit.BoardWidth {
+					h.click("Needs")
+				}
+				offered := func(when string, want bool) {
+					t.Helper()
+					if _, ok := h.startRowAt(); ok != want {
+						t.Errorf("%s: a start row: %v, want %v in %q", when, ok, want, brief(h.tt))
+					}
+				}
+				offered("before", true)
+				h.f.fail = errStopped
+				h.app.Reload()
+				h.tt.Frame()
+				over(h, func() { offered("over the unread status", false) })
+			})
+		})
+	}
+}
+
 func TestAFailedStartSaysSoInTheCardAndKeepsTheChoices(t *testing.T) {
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
 		h := unsupervised(t, width, height, dark, noSupervisor)
