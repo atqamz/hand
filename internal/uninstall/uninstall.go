@@ -110,7 +110,7 @@ func Run(o Options) (Report, error) {
 	rep.Blocked = o.running()
 	if !shared {
 		if win && windowRuns(o.Target) {
-			rep.Blocked = append(rep.Blocked, "the window is running; close it")
+			rep.Blocked = append(rep.Blocked, "the window is running; close it, or end hand-desktop.exe in Task Manager if no window is open")
 		}
 		blocked, left := o.servers()
 		rep.Blocked = append(rep.Blocked, blocked...)
