@@ -106,6 +106,8 @@ func newHandWindow(t *testing.T) *handWindow {
 	w.app.Boot()
 	w.tt = ui.NewTester(w.app.View, 1280, 1400)
 	w.tt.Frame()
+	w.read += time.Second
+	w.tt.Frame()
 	return w
 }
 
@@ -176,10 +178,12 @@ func (w *handWindow) sends(label, path string) desktop.Switch {
 
 func (w *handWindow) start(harness string) {
 	w.t.Helper()
-	if !w.tt.HasText("Start " + harness) {
-		w.click(harness)
+	if harness != "claude" {
+		w.click("claude", harness)
 	}
-	w.sends("Start "+harness, "/supervisor/start")
+	if got := w.sends("Start supervisor", "/supervisor/start"); got.Harness != harness {
+		w.t.Fatalf("start of %s sent %+v", harness, got)
+	}
 }
 
 func (w *handWindow) openMenu() {
@@ -306,11 +310,13 @@ func TestTheWindowsSupervisorControlsAreAcceptedByTheCommand(t *testing.T) {
 	}
 	stop()
 	w.sends("Resume", "/supervisor/resume")
-	stop()
+	w.screen("idle")
 	w.click("Message the supervisor")
 	w.tt.Type("hello")
 	w.tt.Frame()
 	w.one("Ctrl+Enter", "/message", w.act("Ctrl+Enter", func() { w.tt.Key(ui.Ctrl, ui.KeyEnter) }))
 	w.screen("idle")
+	stop()
+	w.click("More")
 	w.sends("New session", "/supervisor/start")
 }
