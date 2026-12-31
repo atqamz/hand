@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"fmt"
 	"image"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -120,8 +121,13 @@ func TestOnlyTheRowOfTheItemOnScreenTakesItsShape(t *testing.T) {
 
 func ackWindow(t *testing.T, width, height int, dark bool) *heldWindow {
 	t.Helper()
-	h := answering(t, width, height, dark, decisionNeed("d1"), nil)
-	h.put(decisionNeed("d1"), reportNeed("r1"), reportNeed("r2"))
+	return ackWindowUnder(t, width, height, dark, decisionNeed("d1"))
+}
+
+func ackWindowUnder(t *testing.T, width, height int, dark bool, first desktop.Need) *heldWindow {
+	t.Helper()
+	h := answering(t, width, height, dark, first, nil)
+	h.put(first, reportNeed("r1"), reportNeed("r2"))
 	h.wait()
 	if width < kit.BoardWidth {
 		h.click("Needs")
@@ -210,6 +216,91 @@ func TestTheMarkInARowHoldsWhenTheListMoves(t *testing.T) {
 				h.acks()
 				h.click("Mark r1 read")
 				h.acks("r1")
+			})
+		})
+	}
+}
+
+func working(n int) desktop.TaskGroup {
+	g := desktop.TaskGroup{Name: "Active", Count: n}
+	for i := range n {
+		ref := fmt.Sprint(30 + i)
+		g.Tasks = append(g.Tasks, desktop.TaskRow{Ref: "t" + ref, Title: "Work number " + ref, Project: "web", Status: "active", State: "working", Agent: "working",
+			Attempt: &desktop.Attempt{Ref: "a" + ref, Status: "running", Harness: "claude"}})
+	}
+	return g
+}
+
+func (h *heldWindow) wheel(area string, by float32) {
+	h.t.Helper()
+	r, ok := h.tt.Find(area)
+	if !ok {
+		h.t.Fatalf("no %q in %q", area, brief(h.tt))
+	}
+	h.tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, by)
+	for range 6 {
+		h.tt.Advance(50 * time.Millisecond)
+		h.tt.Frame()
+	}
+}
+
+func TestTheMarkInARowHoldsWhenAScrolledListGetsShorter(t *testing.T) {
+	const list = "Needs and workers"
+	for name, tc := range map[string]struct {
+		move func(h *heldWindow)
+		own  bool
+	}{
+		"a worker goes":        {move: func(h *heldWindow) { setTasks(h.f, working(5)); h.app.Reload(); h.tt.Frame(); h.tt.Frame() }},
+		"every worker goes":    {move: func(h *heldWindow) { setTasks(h.f, working(0)); h.app.Reload(); h.tt.Frame(); h.tt.Frame() }},
+		"the operator scrolls": {move: func(h *heldWindow) { h.wheel(list, -60) }, own: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+				h := ackWindow(t, width, height, dark)
+				setTasks(h.f, working(6))
+				items := []desktop.Need{decisionNeed("d1")}
+				for i := range 20 {
+					items = append(items, reportNeed(fmt.Sprint("r", 10+i)))
+				}
+				h.put(items...)
+				h.wheel(list, 9000)
+				h.wait()
+				port, _ := h.tt.Find(list)
+				marks := map[string]ui.Rect{}
+				for _, n := range items[1:] {
+					if r, ok := h.tt.Find("Mark " + n.Ref + " read"); ok && r.H > 0 && r.Y > port.Y+60 && r.Y+r.H < port.Y+port.H-60 {
+						marks[n.Ref] = r
+					}
+				}
+				if len(marks) < 2 {
+					t.Fatalf("only %d marks are in view", len(marks))
+				}
+				aimed := slices.Max(slices.Collect(maps.Keys(marks)))
+				was := marks[aimed]
+				tc.move(h)
+				if now, _ := h.tt.Find("Mark " + aimed + " read"); samePx(now.Y, was.Y) {
+					t.Fatalf("the mark stays at %v, so the click proves nothing", now)
+				}
+				marked := func(when string, want int) {
+					t.Helper()
+					h.tt.ClickAt(was.X+was.W/2, was.Y+was.H/2)
+					h.wait()
+					got := 0
+					for _, n := range items[1:] {
+						got += h.f.count("ack:" + n.Ref)
+					}
+					if got != want {
+						t.Errorf("a click %s marked %d reports read, want %d", when, got, want)
+					}
+				}
+				if tc.own {
+					marked("right after", 1)
+					return
+				}
+				marked("right after", 0)
+				if marked("after a second", 1); h.f.count("ack:"+aimed) != 0 {
+					t.Errorf("%s was marked, but another row is under the pointer", aimed)
+				}
 			})
 		})
 	}

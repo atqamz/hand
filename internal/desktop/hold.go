@@ -45,6 +45,7 @@ type heldTicket struct {
 type rowPlaces struct {
 	size [2]float32
 	port float32
+	end  scrollEnd
 	at   map[string]float32
 }
 
@@ -54,6 +55,12 @@ type itemPlace struct {
 	head, foot    float32
 	feed          float32
 	inFeed, under float32
+}
+
+type scrollEnd struct{ y, most float32 }
+
+func (was scrollEnd) pulled(is scrollEnd) bool {
+	return was.most-is.most > .5 && was.y-is.y > .5
 }
 
 func switchedTicket() heldTicket {
@@ -445,11 +452,11 @@ func (a *App) rowAt(key string) *ui.Handle {
 
 func (a *App) noteRows(c *ui.Context, items []Need) {
 	w, h := c.Size()
-	is := rowPlaces{size: [2]float32{w, h}, port: a.listPort.Bounds(c).Y, at: map[string]float32{}}
-	body := a.listBody.Bounds(c).Y
+	port, body := a.listPort.Bounds(c), a.listBody.Bounds(c)
+	is := rowPlaces{size: [2]float32{w, h}, port: port.Y, end: scrollEnd{port.Y - body.Y, body.H - port.H}, at: map[string]float32{}}
 	for _, n := range items {
 		if box := a.rowAt(needKey(n)).Bounds(c); box.H > 0 {
-			is.at[needKey(n)] = box.Y - body
+			is.at[needKey(n)] = box.Y - body.Y
 		}
 	}
 	maps.DeleteFunc(a.rowBoxes, func(key string, _ *ui.Handle) bool { return a.needAt(items, key) < 0 })
@@ -458,8 +465,9 @@ func (a *App) noteRows(c *ui.Context, items []Need) {
 	if was.size != is.size || len(was.at) == 0 {
 		return
 	}
+	pulled := was.end.pulled(is.end)
 	for key, y := range is.at {
-		if old, ok := was.at[key]; ok && differ(old+was.port, y+is.port) {
+		if old, ok := was.at[key]; ok && (pulled || differ(old+was.port, y+is.port)) {
 			a.hold.shifted = a.hold.built
 			return
 		}
