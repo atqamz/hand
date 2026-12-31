@@ -370,6 +370,9 @@ func TestTheAttentionReadRunsOffTheWindowThread(t *testing.T) {
 func sceneFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := markFixture(t)
+	st := f.status[fleetID]
+	st.Supervisor = goldenFixture(t).status[fleetID].Supervisor
+	f.status[fleetID] = st
 	for _, extra := range []desktop.Fleet{{ID: "f00000000e0b1", Name: "docs"}, {ID: "f00000000e0b2", Name: "research"}, {ID: "f00000000e0b3", Name: "api"}} {
 		f.fleets = append(f.fleets, extra)
 		f.status[extra.ID] = desktop.Status{AgentState: "idle"}

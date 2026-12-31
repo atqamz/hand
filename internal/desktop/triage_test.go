@@ -102,7 +102,7 @@ var supervisorKinds = []struct {
 	controls []string
 }{
 	{desktop.Need{Kind: "nosup", Title: "Work is waiting for a supervisor", Word: "NO SUPERVISOR", Tone: "wait"},
-		"Work is waiting for a supervisor", []string{"New session"}},
+		"Work is waiting for a supervisor", []string{"Harness", "Model", "Effort", "Start supervisor"}},
 	{desktop.Need{Kind: "stalled", Ref: "s1", Title: "Supervisor idle 1h with 2 active tasks and no working attempt", Word: "STALLED", Tone: "wait"},
 		"Supervisor idle 1h with 2 active tasks and no working attempt", []string{"Message the supervisor", "Interrupt"}},
 	{desktop.Need{Kind: "limited", Ref: "s1", Word: "LIMITED", Tone: "wait"},
@@ -169,16 +169,6 @@ func TestASupervisorLimitTicketOpensTheModelMenu(t *testing.T) {
 	click(t, tt, "Switch model")
 	tt.Frame()
 	mustText(t, tt, "Running now")
-}
-
-func TestANoSupervisorTicketWithoutAnySupervisorOffersEachHarness(t *testing.T) {
-	f := needsWith(t, func(st *desktop.Status) {
-		st.Supervisor = nil
-		st.Needs.Items = []desktop.Need{supervisorKinds[0].need}
-	})
-	f.models[fleetID] = fullModels()
-	tt := newTester(newApp(t, f))
-	mustText(t, tt, "No supervisor has run in this fleet. Start one:", "Start claude")
 }
 
 func TestTheNarrowChatPagesToo(t *testing.T) {

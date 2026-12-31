@@ -901,6 +901,14 @@ func emptyFixture() *fixture {
 	}
 }
 
+func clearFixture() *fixture {
+	f := emptyFixture()
+	st := f.status[fleetID]
+	st.Supervisor = &desktop.Supervisor{Ref: "s1", Harness: "claude", Model: "sonnet", Effort: "low", Status: "running", Live: true}
+	f.status[fleetID] = st
+	return f
+}
+
 func errorFixture() *fixture {
 	return &fixture{fleets: []desktop.Fleet{{ID: fleetID, Name: "golden"}}, fail: &desktop.APIError{
 		Status: 401, Code: "unauthorized", Message: "this request needs the board's session cookie",

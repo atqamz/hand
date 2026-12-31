@@ -455,6 +455,15 @@ func (a *App) noteList(items []Need) {
 	for _, n := range items {
 		list = append(list, needKey(n))
 	}
+	if a.allClear() {
+		done, _ := a.deliveredToday()
+		for _, r := range a.workers() {
+			list = append(list, workerFocus+r.Ref)
+		}
+		for _, r := range done {
+			list = append(list, deliveredFocus+r.Ref)
+		}
+	}
 	if a.hold.drawn && !slices.Equal(list, a.hold.list) {
 		a.hold.shifted = a.now()
 	}
@@ -530,7 +539,10 @@ func (a *App) newsNeed(items []Need) (Need, bool) {
 }
 
 func waitingText(n Need) string {
-	return needWord(n.Kind) + " " + n.Ref + " is waiting: " + needLabel(n)
+	if n.Kind == "nosup" {
+		return needName(n) + ": " + needLabel(n)
+	}
+	return needName(n) + " is waiting: " + needLabel(n)
 }
 
 func (a *App) newsRow(c *ui.Context, k kit.Colors, p palette, items []Need, n Need) {
@@ -541,10 +553,14 @@ func (a *App) newsRow(c *ui.Context, k kit.Colors, p palette, items []Need, n Ne
 	}
 	bg, _ := toneColors(needTone(n), p)
 	ui.Row(c).Height(kit.Control-kit.Space8).Shrink(0).Gap(kit.Space8).Padding(0, 0, 0, kit.Space8).
-		AlignItems(ui.Center).Radius(kit.RadiusMD).Background(bg).Label("New ticket " + n.Ref).Children(func() {
+		AlignItems(ui.Center).Radius(kit.RadiusMD).Background(bg).Label(strings.TrimSpace("New ticket " + n.Ref)).Children(func() {
 		stateSign(c, k, needState(n)).Shrink(0)
-		ui.Text(c, n.Ref+" is waiting").FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
-		if a.triageButton(c, k, "news:"+key, "Open "+n.Ref, "", false, nil) && a.stood() {
+		said := n.Ref + " is waiting"
+		if n.Ref == "" {
+			said = needWord(n.Kind)
+		}
+		ui.Text(c, said).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
+		if a.triageButton(c, k, "news:"+key, strings.TrimSpace("Open "+n.Ref), "", false, nil) && a.stood() {
 			a.toggleNeed(key, needKey(items[0]), false)
 		}
 	})

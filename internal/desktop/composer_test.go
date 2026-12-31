@@ -3,7 +3,6 @@ package desktop_test
 import (
 	"errors"
 	"fmt"
-	"image"
 	"image/color"
 	"strings"
 	"testing"
@@ -138,40 +137,6 @@ func TestScenesTheComposerDraftNote(t *testing.T) {
 	}
 }
 
-func TestScenesTheComposerSendDefault(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		theme := "light"
-		if dark {
-			theme = "dark"
-		}
-		t.Run(theme, func(t *testing.T) {
-			k := colorsFor(dark)
-			app := newApp(t, resumableFixture(t))
-			app.Now = func() time.Time { return time.Date(2026, 11, 1, 14, 32, 0, 0, time.UTC) }
-			tt := sized(t, app, 1100, 760, dark)
-			mustText(t, tt, "Resume")
-			click(t, tt, "Message the supervisor")
-			tt.Type("a message")
-			tt.Frame()
-			send, ok := tt.Find("Send")
-			if !ok {
-				t.Fatal("no Send")
-			}
-			img := tt.Image()
-			if got := img.RGBAAt(int(send.X)+4, int(send.Y+send.H/2)); !sameInk(got, k.BG) {
-				t.Errorf("Send's fill is %v, want the ground %v", got, k.BG)
-			}
-			if got := img.RGBAAt(int(send.X+send.W/2), int(send.Y)); !sameInk(got, k.LineStrong) {
-				t.Errorf("Send's edge is %v, want the control edge %v", got, k.LineStrong)
-			}
-			if box := composerBox(t, tt); box.H != 58 {
-				t.Errorf("the box with Send default is %.0f high, want 58", box.H)
-			}
-			shotSized(t, tt, "31-composer-default-"+theme, 1100, 760)
-		})
-	}
-}
-
 func TestScenesTheComposerKeyHint(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		theme := "light"
@@ -208,6 +173,10 @@ func resumableFixture(t *testing.T) *fixture {
 	f := statusWith(t, func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "interrupted", false, true })
 	st := f.status[fleetID]
 	st.AgentState, st.Pill, st.Line = "idle", "idle", "interrupted"
+	st.Needs.Items = append([]desktop.Need{{
+		Kind: "resume", Ref: "s1", Title: "The supervisor stopped unexpectedly", Word: "INTERRUPTED", Tone: "fail",
+	}}, st.Needs.Items...)
+	st.Needs.Waiting = len(st.Needs.Items)
 	f.status[fleetID] = st
 	tl := f.timeline[fleetID]
 	tl.Live, tl.Working = false, nil
@@ -225,10 +194,7 @@ func heldFixture(t *testing.T) *fixture {
 	sup.ResumeHold = heldReason
 	st.Supervisor = &sup
 	st.Line = "interrupted"
-	st.Needs.Items = append([]desktop.Need{{
-		Kind: "resume", Ref: "s1", Title: "The supervisor is held: it " + heldReason, Word: "HELD", Tone: "fail",
-	}}, st.Needs.Items...)
-	st.Needs.Waiting = len(st.Needs.Items)
+	st.Needs.Items[0].Title, st.Needs.Items[0].Word = "The supervisor is held: it "+heldReason, "HELD"
 	f.status[fleetID] = st
 	return f
 }
@@ -778,95 +744,36 @@ func TestTheHintFollowsTheStatusOnThePollTick(t *testing.T) {
 	}
 }
 
-func TestSendIsPrimaryUntilTheHeadShowsResume(t *testing.T) {
-	cases := []struct {
+func TestSendIsPrimaryWhileASupervisorTakesMessages(t *testing.T) {
+	for _, status := range []struct {
 		name    string
 		fixture func(*testing.T) *fixture
-		primary bool
 	}{
-		{"working", goldenFixture, true},
+		{"working", goldenFixture},
 		{"running but unreachable", func(t *testing.T) *fixture {
 			return statusWith(t, func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "running", false, true })
-		}, true},
-		{"resume in the head", resumableFixture, false},
-	}
-	for _, dark := range []bool{false, true} {
-		theme := "light"
-		if dark {
-			theme = "dark"
-		}
-		k := colorsFor(dark)
-		for _, c := range cases {
-			t.Run(c.name+"/"+theme, func(t *testing.T) {
-				tt := sized(t, newApp(t, c.fixture(t)), 1100, 760, dark)
-				click(t, tt, "Message the supervisor")
-				tt.Type("x")
-				tt.Frame()
-				send, ok := tt.Find("Send")
-				if !ok {
-					t.Fatal("no Send")
-				}
-				bg, edge := k.BG, k.LineStrong
-				if c.primary {
-					bg, edge = k.Primary, k.Primary
-				}
-				img := tt.Image()
-				if got := img.RGBAAt(int(send.X)+4, int(send.Y+send.H/2)); !sameInk(got, bg) {
-					t.Errorf("Send's fill is %v, want %v", got, bg)
-				}
-				if got := img.RGBAAt(int(send.X+send.W/2), int(send.Y)); !sameInk(got, edge) {
-					t.Errorf("Send's edge is %v, want %v", got, edge)
-				}
-				if c.primary {
-					return
-				}
-				regular, bold := sendLabelInk(t, send, k, dark, false), sendLabelInk(t, send, k, dark, true)
-				if ink := inkCount(img, send, bg); abs(ink-bold) >= abs(ink-regular) {
-					t.Errorf("the default Send's label has %d ink pixels, want the bold weight's %d and not the regular's %d", ink, bold, regular)
-				}
-			})
-		}
+		}},
+	} {
+		inBothThemes(t, status.name, func(t *testing.T, dark bool) {
+			k := colorsFor(dark)
+			tt := sized(t, newApp(t, status.fixture(t)), 1100, 760, dark)
+			click(t, tt, "Message the supervisor")
+			tt.Type("x")
+			tt.Frame()
+			send, ok := tt.Find("Send")
+			if !ok {
+				t.Fatal("no Send")
+			}
+			img := tt.Image()
+			if got := img.RGBAAt(int(send.X)+4, int(send.Y+send.H/2)); !sameInk(got, k.Primary) {
+				t.Errorf("Send's fill is %v, want %v", got, k.Primary)
+			}
+		})
 	}
 }
 
 func sameInk(got color.RGBA, want ui.Color) bool {
 	return got.R == want.R && got.G == want.G && got.B == want.B
-}
-
-func sendLabelInk(t *testing.T, send ui.Rect, k kit.Colors, dark, bold bool) int {
-	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		th := ui.LightTheme()
-		if dark {
-			th = ui.DarkTheme()
-		}
-		th.Font = kit.Sans
-		c.SetTheme(th)
-		ui.Row(c).Width(send.W).Height(send.H).Background(k.BG).Justify(ui.Center).AlignItems(ui.Center).Label("ref").Children(func() {
-			txt := ui.Text(c, "Send").FontSize(kit.Body.Size).TextColor(k.FG).SingleLine()
-			if bold {
-				txt.Bold()
-			}
-		})
-	}, 300, 100)
-	tt.Frame()
-	r, ok := tt.Find("ref")
-	if !ok {
-		t.Fatal("no reference label")
-	}
-	return inkCount(tt.Image(), r, k.BG)
-}
-
-func inkCount(img *image.RGBA, r ui.Rect, bg ui.Color) int {
-	ink := 0
-	for y := int(r.Y) + 2; y < int(r.Y+r.H)-2; y++ {
-		for x := int(r.X) + 2; x < int(r.X+r.W)-2; x++ {
-			if !sameInk(img.RGBAAt(x, y), bg) {
-				ink++
-			}
-		}
-	}
-	return ink
 }
 
 func colorsFor(dark bool) kit.Colors { return kit.ColorsFor(dark) }

@@ -1,0 +1,321 @@
+package desktop_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/atqamz/hand/internal/desktop"
+	"github.com/atqamz/hand/internal/desktop/kit"
+)
+
+const (
+	startRow     = "Start a supervisor"
+	startPress   = "Start supervisor"
+	startRefusal = "claude exited 1 before its first turn"
+)
+
+func noSupervisor(st *desktop.Status) {
+	st.Supervisor, st.AgentState, st.Pill, st.Line = nil, "", "", "no supervisor"
+	st.ComposerHint = "No supervisor is running; your message waits."
+}
+
+func endedSupervisor(st *desktop.Status) {
+	noSupervisor(st)
+	st.Supervisor = &desktop.Supervisor{Ref: "s1", Harness: "claude", Model: "sonnet", Effort: "low", Status: "stopped"}
+	st.ComposerHint = "s1 stopped: done; your message waits."
+}
+
+func unsupervised(t *testing.T, width, height int, dark bool, change func(*desktop.Status)) *heldWindow {
+	t.Helper()
+	f := menuFixture(t, func(f *fixture) {
+		setStatus(f, func(st *desktop.Status) {
+			change(st)
+			st.Needs.Waiting = len(st.Needs.Items)
+		})
+		f.models[fleetID] = firstRunModels()
+	})
+	tl := f.timeline[fleetID]
+	tl.Live, tl.Working = false, nil
+	f.timeline[fleetID] = tl
+	return opened(t, f, width, height, dark)
+}
+
+func (h *heldWindow) startRowAt() (ui.Rect, bool) {
+	for _, text := range h.tt.Texts() {
+		if strings.HasPrefix(text, "No supervisor: ") {
+			if r, ok := h.tt.Find(text); ok && r.H > 0 {
+				return r, true
+			}
+		}
+	}
+	return ui.Rect{}, false
+}
+
+func (h *heldWindow) chooseHigh() {
+	h.t.Helper()
+	h.click("default")
+	h.click("high")
+	h.wait()
+}
+
+func (h *heldWindow) starts(when string, want int) {
+	h.t.Helper()
+	if n := h.f.count("start:claude"); n != want {
+		h.t.Fatalf("%s: %d starts, want %d", when, n, want)
+	}
+}
+
+func TestStartASupervisorIsTheFirstRowOfTheList(t *testing.T) {
+	waits := desktop.Need{Kind: "nosup", Title: "Work is waiting for a supervisor", Word: "NO SUPERVISOR", Tone: "wait"}
+	for name, tc := range map[string]struct {
+		change func(st *desktop.Status)
+		row    bool
+	}{
+		"never started":  {noSupervisor, true},
+		"ended":          {endedSupervisor, true},
+		"nothing waits":  {func(st *desktop.Status) { noSupervisor(st); st.Needs = desktop.Needs{} }, true},
+		"work waits":     {func(st *desktop.Status) { endedSupervisor(st); st.Needs.Items = append(st.Needs.Items, waits) }, true},
+		"can resume":     {func(st *desktop.Status) { *st = resumableFixture(t).status[fleetID] }, false},
+		"is starting":    {func(st *desktop.Status) { st.Supervisor.Status = "launching" }, false},
+		"is running":     {func(*desktop.Status) {}, false},
+		"held, can end":  {func(st *desktop.Status) { *st = heldFixture(t).status[fleetID] }, false},
+		"no work, ended": {func(st *desktop.Status) { endedSupervisor(st); st.Needs = desktop.Needs{} }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+				h := unsupervised(t, width, height, dark, tc.change)
+				if width < kit.BoardWidth {
+					h.click("Needs")
+				}
+				row, ok := h.startRowAt()
+				if ok != tc.row {
+					t.Fatalf("a start row: %v, want %v in %q", ok, tc.row, brief(h.tt))
+				}
+				if h.tt.HasText("All clear") {
+					t.Errorf("the list says all clear: %q", brief(h.tt))
+				}
+				if !ok {
+					return
+				}
+				if n := countExact(h.tt, startRow); n == 0 {
+					t.Errorf("no %q in %q", startRow, brief(h.tt))
+				}
+				for _, n := range h.app.Status.Needs.Items {
+					if n.Kind != "nosup" && h.row(n).Y <= row.Y {
+						t.Errorf("%s is above the start row", n.Ref)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestAFailedStartSaysSoInTheCardAndKeepsTheChoices(t *testing.T) {
+	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := unsupervised(t, width, height, dark, noSupervisor)
+		h.chooseHigh()
+		h.f.action = &desktop.APIError{Status: 409, Code: "conflict", Message: startRefusal}
+		h.click(startPress)
+		h.wait()
+		h.starts("a refused start", 1)
+		card := h.within("The start failed", 0, float32(height))
+		press, _ := h.tt.Find(startPress)
+		if card.X > press.X+press.W || card.X+card.W < press.X {
+			t.Errorf("the reason at %v is not in the card of %v", card, press)
+		}
+		mustText(t, h.tt, "The supervisor did not start", startRefusal)
+		if n := countText(t, h.tt, startRefusal); n != 1 {
+			t.Errorf("the reason is there %d times", n)
+		}
+		if _, _, effort := lastStart(h.f); effort != "high" {
+			t.Fatalf("the start took effort %q", effort)
+		}
+		h.f.action = nil
+		h.click(startPress)
+		h.wait()
+		h.starts("a second try", 2)
+		if _, _, effort := lastStart(h.f); effort != "high" {
+			t.Errorf("the second try took effort %q, want the choice kept", effort)
+		}
+		mustNotText(t, h.tt, startRefusal)
+	})
+}
+
+func TestAStartThatRunsIsNotStartedAgain(t *testing.T) {
+	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := unsupervised(t, width, height, dark, noSupervisor)
+		h.f.actionBlock, h.f.actionEntered = make(chan struct{}), make(chan struct{}, 4)
+		posted := queued(h.app)
+		h.click(startPress)
+		waitActionEntered(t, h.f, h.app)
+		h.wait()
+		if !h.sees("Starting…") {
+			t.Fatalf("the button does not say that the start runs: %q", brief(h.tt))
+		}
+		h.click("Starting…")
+		h.wait()
+		h.press(ui.KeyEnter)
+		h.press(ui.KeySpace)
+		h.wait()
+		h.starts("two presses", 1)
+		close(h.f.actionBlock)
+		settle(t, posted)
+		h.wait()
+		h.starts("after the answer", 1)
+	})
+}
+
+func TestASupervisorThatIsStartingEndsTheForm(t *testing.T) {
+	inBothThemes(t, "1100", func(t *testing.T, dark bool) {
+		h := unsupervised(t, 1100, 760, dark, noSupervisor)
+		st := h.f.status[fleetID]
+		st.Supervisor = &desktop.Supervisor{Ref: "s2", Harness: "claude", Status: "launching", Live: true}
+		st.ComposerHint = ""
+		h.f.controlStatus = &st
+		h.click(startPress)
+		h.wait()
+		h.starts("the press", 1)
+		if _, ok := h.startRowAt(); ok || h.sees(startPress) {
+			t.Errorf("the form stays beside a supervisor that starts: %q", brief(h.tt))
+		}
+		if got := desktop.ComposerAsks(h.app); got != "Message the supervisor" {
+			t.Errorf("the message field asks %q", got)
+		}
+	})
+}
+
+func TestWithoutASupervisorTheDraftStaysAndNothingIsSent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(st *desktop.Status)
+		asks   string
+	}{
+		"start":  {noSupervisor, "Start a supervisor to send a message"},
+		"ended":  {endedSupervisor, "Start a supervisor to send a message"},
+		"resume": {func(st *desktop.Status) { *st = resumableFixture(t).status[fleetID] }, "Resume the supervisor to send a message"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+				h := unsupervised(t, width, height, dark, tc.change)
+				if got := desktop.ComposerAsks(h.app); got != tc.asks {
+					t.Fatalf("the field asks %q, want %q", got, tc.asks)
+				}
+				mustText(t, h.tt, "your draft stays.")
+				mustNotText(t, h.tt, "your message waits")
+				h.click("Message the supervisor")
+				h.tt.Type("go on")
+				h.wait()
+				h.tt.Key(ui.Ctrl, ui.KeyEnter)
+				h.wait()
+				h.click("Send")
+				h.wait()
+				h.app.Send()
+				if h.f.count("send:"+fleetID) != 0 || h.app.Draft != "go on" {
+					t.Fatalf("%d messages sent, the draft is %q", h.f.count("send:"+fleetID), h.app.Draft)
+				}
+				st := h.f.status[fleetID]
+				st.Supervisor = &desktop.Supervisor{Ref: "s2", Harness: "claude", Status: "running", Live: true}
+				st.ComposerHint = ""
+				h.f.status[fleetID] = st
+				h.app.Reload()
+				h.wait()
+				if h.app.Draft != "go on" {
+					t.Fatalf("the draft is %q after the start", h.app.Draft)
+				}
+				h.click("Send")
+				h.wait()
+				if h.f.count("send:"+fleetID) != 1 {
+					t.Errorf("%d messages sent with a supervisor", h.f.count("send:"+fleetID))
+				}
+			})
+		})
+	}
+}
+
+func TestTheKeysOfTheStartFormDoNotReachTheList(t *testing.T) {
+	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+		f := menuFixture(t, func(f *fixture) {
+			setStatus(f, noSupervisor)
+			opencodeOnly(nil, true)(f)
+		})
+		h := opened(t, f, width, height, dark)
+		open := desktop.RailOpen(h.app)
+		if open != "nosup:" {
+			t.Fatalf("%q is open", open)
+		}
+		h.click("opencode other model")
+		h.tt.Type("openai/jk1")
+		h.press(ui.KeyJ)
+		h.press(ui.KeyK)
+		h.press(ui.Key1)
+		h.wait()
+		h.open(open)
+		h.tabTo("opencode")
+		h.press(ui.KeyEnter)
+		h.wait()
+		h.open(open)
+		h.press(ui.KeyEscape)
+		h.wait()
+		h.open(open)
+		if n := h.f.count("start:opencode"); n != 0 {
+			t.Fatalf("a key in the form started %d supervisors", n)
+		}
+		h.tabTo(startPress)
+		h.press(ui.KeyEnter)
+		h.wait()
+		if n := h.f.count("start:opencode"); n != 1 {
+			t.Errorf("Enter on the button started %d supervisors", n)
+		}
+		if _, model, _ := lastStart(h.f); model != "openai/jk1" {
+			t.Errorf("the start took model %q, want what was typed", model)
+		}
+	})
+}
+
+func TestAStartButtonThatJustMovedStartsNothing(t *testing.T) {
+	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+		h := unsupervised(t, width, height, dark, noSupervisor)
+		was, _ := h.tt.Find(startPress)
+		h.app.SendErr = "the message was not sent"
+		h.tt.Frame()
+		h.tt.Frame()
+		if now, _ := h.tt.Find(startPress); samePx(now.Y, was.Y) {
+			t.Fatalf("the button stays at %v, so the click proves nothing", now)
+		}
+		h.click(startPress)
+		h.wait()
+		h.starts("a click right after the move", 0)
+		h.click(startPress)
+		h.wait()
+		h.starts("a click after a second", 1)
+	})
+}
+
+func TestScenesNoSupervisor(t *testing.T) {
+	for _, sc := range []struct {
+		name          string
+		width, height int
+		play          func(h *heldWindow)
+	}{
+		{"226-no-supervisor-1440x900", 1440, 900, func(h *heldWindow) {
+			h.click("Message the supervisor")
+			h.tt.Type("Look at the flaky test first")
+		}},
+		{"226-no-supervisor-failed-1100x760", 1100, 760, func(h *heldWindow) {
+			h.chooseHigh()
+			h.f.action = &desktop.APIError{Status: 409, Code: "conflict", Message: startRefusal}
+			h.click(startPress)
+		}},
+		{"226-no-supervisor-narrow-860x760", 860, 760, func(*heldWindow) {}},
+	} {
+		inBothThemes(t, sc.name, func(t *testing.T, dark bool) {
+			h := unsupervised(t, sc.width, sc.height, dark, noSupervisor)
+			sc.play(h)
+			h.wait()
+			mustText(t, h.tt, startRow, startPress)
+			shotSized(t, h.tt, fmt.Sprintf("%s-%s", sc.name, theme(dark)), sc.width, sc.height)
+		})
+	}
+}

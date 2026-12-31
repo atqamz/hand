@@ -313,11 +313,8 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 	own := sup != nil && sup.Status == "running" && a.Models.Switching == "" && width < need
 	factsBelow := sup != nil && !own && width < wide && a.hasFacts()
 	stacked := sup != nil && width > 0 && width < buttons
-	below := a.known() && (sup == nil || a.Models.Switching != "" || own || factsBelow || stacked)
-	head := ui.Column(c).FillWidth().MinHeight(0).Label("Supervisor")
-	if sup != nil {
-		head.Shrink(0)
-	}
+	below := a.known() && sup != nil && (a.Models.Switching != "" || own || factsBelow || stacked)
+	head := ui.Column(c).FillWidth().MinHeight(0).Shrink(0).Label("Supervisor")
 	if below {
 		head.BorderWidth(0, 0, 1, 0).BorderColor(k.Line)
 	}
@@ -357,13 +354,7 @@ func (a *App) paneHead(c *ui.Context, k kit.Colors, p palette, width float32) {
 			}
 			a.overflow(c, k, a.knownSupervisor())
 		})
-		if !a.known() {
-			return
-		}
-		if sup == nil {
-			ui.Column(c).FillWidth().MinHeight(0).Padding(0, kit.Space16, kit.Space12).Children(func() {
-				a.startStrip(c, k, p, width)
-			})
+		if !a.known() || sup == nil {
 			return
 		}
 		if factsBelow {
@@ -482,8 +473,12 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		}
 	case sup.Live:
 		ui.Text(c, "starting…").FontSize(kit.Body.Size).TextColor(k.Muted)
-	case headShowsResume(sup):
-		if button("resume", "Resume", "Resuming…", nil, look{edge: ui.Transparent, fg: k.OnPrimary, bg: k.Primary}) {
+	case sup.Resumable:
+		resume := look{edge: ui.Transparent, fg: k.OnPrimary, bg: k.Primary}
+		if a.startShown() {
+			resume = plain
+		}
+		if button("resume", "Resume", "Resuming…", nil, resume) {
 			a.Supervise("resume")
 		}
 	default:
@@ -491,12 +486,6 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 			a.Supervise("start")
 		}
 	}
-}
-
-// headShowsResume is the head's Resume rule and the composer's default-Send
-// rule: both key on the form the head actually draws.
-func headShowsResume(sup *Supervisor) bool {
-	return sup != nil && sup.Status != "running" && !sup.Live && sup.Resumable
 }
 
 type keyChoice struct {

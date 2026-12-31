@@ -36,6 +36,12 @@ func darkTesterAt(app *desktop.App, dark bool, height int) *ui.Tester {
 }
 
 func TestScenesNeeds(t *testing.T) {
+	stoppedSup := func(st *desktop.Status) {
+		sup := *st.Supervisor
+		sup.Status, sup.Live = "stopped", false
+		st.Supervisor, st.ComposerHint = &sup, "s1 stopped: done; your message waits."
+		st.Needs.Items = []desktop.Need{supervisorKinds[0].need}
+	}
 	const reason = "launch did not finish: the worktree already exists at a path that is not ours"
 	cleared := func(st *desktop.Status) {
 		st.Needs = desktop.Needs{Cleared: "2026-11-01T04:40:00Z", Summary: "3 reports read, 1 decision answered"}
@@ -55,7 +61,7 @@ func TestScenesNeeds(t *testing.T) {
 			[]string{"Yes, keep it", "No, rename it", "Send answer", "Open d1"}},
 		{"failure-open", func(*desktop.Status) {}, nil, []string{"FAILED", reason, "View a2"}},
 		{"all-clear", cleared, nil, []string{"All clear", "since", "3 reports read, 1 decision answered"}},
-		{"nosup-open", only(supervisorKinds[0].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[0].controls...)},
+		{"nosup-open", stoppedSup, nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[0].controls...)},
 		{"stalled-open", only(supervisorKinds[1].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[1].controls...)},
 		{"limited-open", only(supervisorKinds[2].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[2].controls...)},
 		{"artifacts-open", only(supervisorKinds[3].need), nil, append([]string{"Ticket 1 of 1"}, supervisorKinds[3].controls...)},
@@ -284,41 +290,6 @@ func TestAResumeItemShowsTheSupervisorsLineAndEnd(t *testing.T) {
 	mustText(t, tt, "Starting the supervisor…")
 }
 
-func TestNeedsNewSessionFollowsWhetherTheSupervisorCanStart(t *testing.T) {
-	item := desktop.Need{Kind: "nosup", Title: "Work is waiting for a supervisor", Word: "NO SUPERVISOR", Tone: "wait"}
-	for _, tc := range []struct {
-		name string
-		sup  func(*desktop.Supervisor)
-		off  bool
-	}{
-		{"live", func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "launching", true, false }, true},
-		{"ended", func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "stopped", false, true }, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := needsWith(t, func(st *desktop.Status) {
-				sup := *st.Supervisor
-				tc.sup(&sup)
-				st.Supervisor = &sup
-				st.Needs.Items = []desktop.Need{reportAged("r1", time.Hour), item}
-			})
-			tt := sized(t, newApp(t, f), windowWidth, windowHeight, false)
-			click(t, tt, item.Title)
-			tt.Frame()
-			mustText(t, tt, "New session")
-			if got := pagerOff(t, tt, "New session"); got != tc.off {
-				t.Fatalf("New session disabled=%v, want %v", got, tc.off)
-			}
-			if !tc.off {
-				click(t, tt, "New session")
-				tt.Frame()
-				if f.count("control:start") != 1 {
-					t.Fatalf("New session ran %d starts", f.count("control:start"))
-				}
-			}
-		})
-	}
-}
-
 func TestAFailureShowsItsReasonWithoutReadingTheAttempt(t *testing.T) {
 	f := goldenFixture(t)
 	f.attemptRefs = nil
@@ -421,6 +392,7 @@ func TestAFailureWithoutASupervisorOffersOnlyTheAttempt(t *testing.T) {
 		st.Needs.Items[0].Next = "No worker runs for t2. No supervisor is running."
 	})
 	tt := newTester(newApp(t, f))
+	click(t, tt, "Flaky test in the nightly pipeline on the arm64 macOS runner after the dependency bump")
 	mustText(t, tt, "No worker runs for t2. No supervisor is running.", "View a2")
 	mustNotText(t, tt, "Ask s1 about a2")
 }

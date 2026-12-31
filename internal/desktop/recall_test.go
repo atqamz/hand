@@ -128,7 +128,7 @@ func TestNothingIsSentFromARecalledBoard(t *testing.T) {
 }
 
 func twoQuietFleets() *fixture {
-	f := emptyFixture()
+	f := clearFixture()
 	f.fleets = append(f.fleets, desktop.Fleet{ID: secondID, Name: "second"})
 	f.status[secondID], f.timeline[secondID], f.tasks[secondID] = f.status[fleetID], desktop.Timeline{}, desktop.Tasks{}
 	return f
@@ -192,7 +192,7 @@ func TestTheMarkStaysUntilEveryKeptPartIsRead(t *testing.T) {
 		{name: "a message answered without the conversation", act: func(f *fixture, app *desktop.App) {
 			f.stale = true
 			send(app)
-		}, marked: true, says: []string{"Reading the tasks", "All good."}, neverIn: []string{"No tasks", "No messages", "live"}},
+		}, marked: true, says: []string{"Reading the tasks", "All good."}, neverIn: []string{"No tasks", "No messages"}},
 		{name: "back to the Board and a message before its load ends",
 			act: func(_ *fixture, app *desktop.App) { app.Show(desktop.SkillsScreen) },
 			then: func(t *testing.T, f *fixture, app *desktop.App, posted chan func()) {
@@ -243,6 +243,10 @@ func TestTheMarkStaysUntilEveryKeptPartIsRead(t *testing.T) {
 			posted := queued(app)
 			tt := newTesterAt(app, 1400, 900)
 			answer := selectUnanswered(t, f, app, posted, fleetID)
+			tt.Frame()
+			if countExact(tt, "live") != 0 {
+				t.Errorf("a conversation kept from before says live: %q", tt.Texts())
+			}
 			tc.act(f, app)
 			answer()
 			if tc.then != nil {

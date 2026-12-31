@@ -1117,15 +1117,7 @@ func (a *App) asideHead(c *ui.Context, p palette, title string) {
 func (a *App) deliveredAside(c *ui.Context, p palette, i int, d Deliverable) {
 	ui.Column(c).Gap(kit.Space2).Children(func() {
 		dest, board := a.deliveredTarget(d)
-		open := func() {
-			switch {
-			case !board:
-				c.OpenURL(dest)
-			case a.openDocLink(dest):
-			default:
-				a.openBoardLink(dest)
-			}
-		}
+		open := func() { a.openTarget(c, dest, board) }
 		switch {
 		case d.Kind == "file" && dest != "":
 			el := ui.ButtonBase(c.Key("aside-file:" + strconv.Itoa(i))).MinHeight(kit.RowSM).
@@ -1155,6 +1147,16 @@ func (a *App) deliveredAside(c *ui.Context, p palette, i int, d Deliverable) {
 		}
 		ui.Text(c, shownText(d.Ref)).Font(kit.Mono).FontSize(kit.Meta.Size).TextColor(p.neutral)
 	})
+}
+
+func (a *App) openTarget(c *ui.Context, dest string, board bool) {
+	switch {
+	case !board:
+		c.OpenURL(dest)
+	case a.openDocLink(dest):
+	default:
+		a.openBoardLink(dest)
+	}
 }
 
 func (a *App) subtaskRow(c *ui.Context, p palette, r TaskRow) {

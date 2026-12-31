@@ -36,7 +36,7 @@ Related: `docs/platforms.md` (support), `docs/install.md`, `docs/update.md`, `do
 
 The window shows an account beside its harness as `claude (work)` and shows nothing extra for `default`: in Needs rows, Working rows, task attempt rows, the supervisor header, the attempt page and the model menu's "Running now" block. A usage limit card is keyed by harness, provider and account, so two accounts of one harness draw two cards; a named account's card says `claude (work) is at its usage limit` and `New starts on claude (work) are refused until then. Your other accounts and harnesses still work.`, while `default` keeps the old words.
 
-The supervisor start strip adds an `Account` choice only when `/api/v1/models` offers accounts for that harness. The first entry is the fleet's choice. The window sends `account` only when the Board offers accounts, never a folder, so a Board that does not know the field is not sent it.
+The start form, in the open item "Start a supervisor", adds an `Account` choice only when `/api/v1/models` offers accounts for that harness. The first entry is the fleet's choice. The window sends `account` only when the Board offers accounts, never a folder, so a Board that does not know the field is not sent it.
 
 ## Accounts view
 
