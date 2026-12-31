@@ -173,7 +173,7 @@ begin
     Exit;
   CloseWindow;
   if AnyInUse('hand-desktop.exe*') then
-    Result := 'The Hand window is still open. Close it, then ' + Again + ' again.';
+    Result := 'The Hand window is still open. Close it, or end hand-desktop.exe in Task Manager if no window is open, then ' + Again + ' again.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
