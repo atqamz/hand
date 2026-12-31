@@ -468,6 +468,7 @@ func (a *App) noteRows(c *ui.Context, items []Need) {
 
 func (a *App) rowPressed(c *ui.Context, items []Need) func(ui.InputEvent) bool {
 	return func(ev ui.InputEvent) bool {
+		a.pointerDown(ev)
 		if ev.Kind != ui.InputPointerDown || ev.Button != 0 {
 			return false
 		}

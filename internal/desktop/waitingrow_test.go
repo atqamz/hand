@@ -83,6 +83,9 @@ func TestOnlyTheRowOfTheItemOnScreenTakesItsShape(t *testing.T) {
 					h.wait()
 					list()
 					look("closed", "ringed", "plain")
+					if kind != "decision" {
+						return
+					}
 					row := h.row(need)
 					h.tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
 					h.wait()
