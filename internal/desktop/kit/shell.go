@@ -187,10 +187,18 @@ func selectField(c *ui.Context, k Colors, name string, value *string, options []
 }
 
 func Button(c *ui.Context, k Colors, key, label string, width float32, disabled bool) bool {
-	return LabeledButton(c, k, key, label, label, width, disabled)
+	return ButtonElement(c, k, key, label, width, disabled).Clicked()
+}
+
+func ButtonElement(c *ui.Context, k Colors, key, label string, width float32, disabled bool) ui.Element {
+	return labeled(c, k, key, label, label, width, disabled)
 }
 
 func LabeledButton(c *ui.Context, k Colors, key, text, label string, width float32, disabled bool) bool {
+	return labeled(c, k, key, text, label, width, disabled).Clicked()
+}
+
+func labeled(c *ui.Context, k Colors, key, text, label string, width float32, disabled bool) ui.Element {
 	el := ui.ButtonBase(c.Key(key)).Height(Control).Padding(0, Space10).Radius(RadiusMD).
 		Border(1, k.LineStrong).Background(k.BG).Justify(ui.Center).AlignItems(ui.Center).
 		Disabled(disabled).Cursor(ui.CursorPointer).Label(label)
@@ -200,7 +208,7 @@ func LabeledButton(c *ui.Context, k Colors, key, text, label string, width float
 	el.Children(func() {
 		ui.Text(c, text).FontSize(Body.Size).TextColor(k.FG).SingleLine()
 	})
-	return el.Clicked()
+	return el
 }
 
 func PrimaryButton(c *ui.Context, k Colors, key, label string, width float32, disabled bool) bool {

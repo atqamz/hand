@@ -3,6 +3,7 @@ package desktop
 import (
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -173,14 +174,16 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette, detail func(heigh
 				Gradient(k.Chat, k.Chat.Alpha(0), 180).IgnoreInput(true)
 		})
 		var opened ui.Element
+		taken := float32(0)
 		if detail != nil {
+			taken = minItemPane + aroundItem
 			height := pane.Bounds().H
 			if height <= 0 {
 				_, height = c.Size()
 			}
 			opened = detail(height)
 		}
-		a.composer(c, k, p, width)
+		a.composer(c, k, p, width, taken)
 		if !opened.FocusWithin() && keyAnswerPaste.pressedIn(pane) {
 			a.pasteImage(c.Services())
 		}
@@ -534,14 +537,14 @@ func workerKeyChoices(need Need) []keyChoice {
 	return choices
 }
 
-func (a *App) keyRow(c *ui.Context, p palette, choices []keyChoice, disabled bool, act func(keyChoice)) {
+func (a *App) keyRow(c *ui.Context, p palette, need Need, choices []keyChoice, disabled bool, act func(keyChoice)) {
 	ui.Row(c).Gap(6).Wrap().Children(func() {
-		a.keyButtons(c, p, choices, disabled, act)
+		a.keyButtons(c, p, need, choices, disabled, act)
 	})
 }
 
-func (a *App) keyButtons(c *ui.Context, p palette, choices []keyChoice, disabled bool, act func(keyChoice)) {
-	for _, choice := range choices {
+func (a *App) keyButtons(c *ui.Context, p palette, need Need, choices []keyChoice, disabled bool, act func(keyChoice)) {
+	for i, choice := range choices {
 		option := choice
 		label := option.Label
 		if a.BusyAction == option.Action {
@@ -551,10 +554,14 @@ func (a *App) keyButtons(c *ui.Context, p palette, choices []keyChoice, disabled
 			Padding(0, kit.Space10).Radius(kit.RadiusMD).BorderWidth(1, 1, 2, 1).
 			BorderColor(p.lineStrong).Background(p.bg).Justify(ui.Center).AlignItems(ui.Center).
 			Disabled(disabled || a.locked()).Cursor(ui.CursorPointer).Shrink(1)
+		name := option.Action
+		if slices.IndexFunc(choices, func(ch keyChoice) bool { return ch.Action == option.Action }) != i {
+			name += "#" + strconv.Itoa(i)
+		}
 		button.Children(func() {
 			ui.Text(c, label).Font(kit.Mono).FontSize(kit.Meta.Size).Bold().TextColor(p.neutral).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		})
-		if button.Clicked() && !disabled && !a.locked() && !a.settling() {
+		if a.pressed(c, button, a.keysOf(need), name, &a.answerScroll.Handle) && !disabled && !a.locked() && !a.settling() {
 			act(option)
 		}
 	}
@@ -562,7 +569,7 @@ func (a *App) keyButtons(c *ui.Context, p palette, choices []keyChoice, disabled
 
 func (a *App) workerKeyButtons(c *ui.Context, p palette, need Need) {
 	enabled := need.Keys != nil
-	a.keyRow(c, p, workerKeyChoices(need), !enabled, func(choice keyChoice) {
+	a.keyRow(c, p, need, workerKeyChoices(need), !enabled, func(choice keyChoice) {
 		a.pressWorker(need, choice)
 	})
 }

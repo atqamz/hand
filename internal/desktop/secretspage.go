@@ -439,7 +439,7 @@ func (a *App) saveSecretCard(ref string) {
 	})
 }
 
-func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, problem string, disabled bool) (submit, focused bool) {
+func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, problem string, disabled bool, place func(ui.Element)) (submit, focused bool) {
 	holder := a.secretHolder(owner)
 	a.secretSeen[owner] = true
 	ui.Column(c).Gap(kit.Space4).Children(func() {
@@ -465,6 +465,9 @@ func (a *App) secretField(c *ui.Context, k kit.Colors, p palette, owner, label, 
 					Background(ui.Transparent).Padding(0).Label(label).Disabled(disabled).InputMethod(false)
 				if problem != "" {
 					in.Error(problem)
+				}
+				if place != nil {
+					place(in)
 				}
 				from, to := in.TextSelection()
 				in.OnPaste(func(text string) bool {
@@ -511,7 +514,7 @@ func (a *App) cardProse(d DecisionDetail, body string) string {
 	return strings.TrimSpace(strings.Replace(body, secret.CardHow(d.Secret.Name), "", 1))
 }
 
-func (a *App) secretSave(c *ui.Context, k kit.Colors, key, owner, label string, width float32, disabled bool) bool {
+func (a *App) secretSave(c *ui.Context, k kit.Colors, key, owner, label string, width float32, disabled bool) ui.Element {
 	el := kit.PrimaryElement(c, k, key, label, width, disabled)
 	if a.sec.focus == "save:"+owner {
 		el.Focus()
@@ -521,7 +524,7 @@ func (a *App) secretSave(c *ui.Context, k kit.Colors, key, owner, label string, 
 		a.typingIn, a.typingSecretAt = typingSecret, "save:"+owner
 		a.sec.focusNext = false
 	}
-	return el.Clicked()
+	return el
 }
 
 func (a *App) focusSecretCard() {
@@ -531,24 +534,28 @@ func (a *App) focusSecretCard() {
 	}
 }
 
-func (a *App) secretCard(c *ui.Context, k kit.Colors, p palette, d DecisionDetail) {
+func (a *App) secretCard(c *ui.Context, k kit.Colors, p palette, d DecisionDetail, port *ui.Handle) {
 	ref, name := d.Decision.Ref, d.Secret.Name
+	of := answerKey(a.Fleet.ID, ref)
 	busy := a.locked() || a.cardBusy != ""
 	if a.sec.focusNext && !busy && !a.settling() && !a.writingElsewhere() && !a.focusComposer && !a.focusNote && !a.doc.focusFind {
 		a.sec.focusNext = false
 		a.sec.focus = "value:card:" + ref
 	}
-	submit, focused := a.secretField(c, k, p, "card:"+ref, "Value of "+name, a.cardErr[ref], busy)
+	submit, focused := a.secretField(c, k, p, "card:"+ref, "Value of "+name, a.cardErr[ref], busy, func(in ui.Element) {
+		a.placeAnswer(in, of, "secret-value")
+	})
+	submit = submit && a.answerSeen(c, of, "secret-value", port)
 	a.hold.noted = a.hold.noted || focused || a.cardBusy == ref || *a.secretHolder("card:" + ref) != ""
 	ui.Row(c).Gap(kit.Space8).Children(func() {
 		label := "Save value"
 		if a.cardBusy == ref {
 			label = "Saving…"
 		}
-		if a.secretSave(c, k, "secret-save:"+ref, "card:"+ref, label, 0, busy) || submit {
+		if a.pressed(c, a.secretSave(c, k, "secret-save:"+ref, "card:"+ref, label, 0, busy), of, "secret-save", port) || submit {
 			a.saveSecretCard(ref)
 		}
-		if len(d.Options) > 0 && kit.Button(c, k, "secret-later:"+ref, "Not now", 0, busy) {
+		if len(d.Options) > 0 && a.pressed(c, kit.ButtonElement(c, k, "secret-later:"+ref, "Not now", 0, busy), of, "secret-later", port) {
 			a.clearSecrets()
 			a.typingSecretAt = ""
 			a.AnswerNote, a.AnswerChoices, a.AnswerChoice = "", nil, d.Options[0].Value
@@ -660,13 +667,13 @@ func (a *App) secretAddForm(c *ui.Context, k kit.Colors, p palette) {
 		Label("Add secret").Children(func() {
 		a.secretInput(c, k, "Name", "name", &a.sec.name)
 		a.secretInput(c, k, "Note", "note", &a.sec.note)
-		submit, _ := a.secretField(c, k, p, secretAdd, "Value of the new secret", a.sec.failed[secretAdd], busy)
+		submit, _ := a.secretField(c, k, p, secretAdd, "Value of the new secret", a.sec.failed[secretAdd], busy, nil)
 		ui.Row(c).Gap(kit.Space8).Children(func() {
 			label := "Save"
 			if a.sec.acting == secretAdd {
 				label = "Saving…"
 			}
-			if (a.secretSave(c, k, "secret-add-save", secretAdd, label, 80, busy) || submit) && !busy {
+			if (a.secretSave(c, k, "secret-add-save", secretAdd, label, 80, busy).Clicked() || submit) && !busy {
 				a.runSecrets(SecretChange{Verb: secretAdd, Name: a.sec.name, Note: a.sec.note, Value: a.takeSecret(secretAdd)})
 			}
 			if kit.Button(c, k, "secret-add-cancel", "Cancel", 80, busy) {
@@ -764,13 +771,13 @@ func (a *App) secretRow(c *ui.Context, k kit.Colors, p palette, s SecretEntry, h
 		})
 		if host && a.sec.editing == name {
 			key := secretSet + ":" + name
-			submit, _ := a.secretField(c, k, p, key, "New value of "+name, a.sec.failed[key], busy)
+			submit, _ := a.secretField(c, k, p, key, "New value of "+name, a.sec.failed[key], busy, nil)
 			ui.Row(c).Gap(kit.Space8).Children(func() {
 				label := "Save value"
 				if a.sec.acting == key {
 					label = "Saving…"
 				}
-				if (a.secretSave(c, k, "secret-value-save:"+name, key, label, 0, busy) || submit) && !busy {
+				if (a.secretSave(c, k, "secret-value-save:"+name, key, label, 0, busy).Clicked() || submit) && !busy {
 					a.runSecrets(SecretChange{Verb: secretSet, Name: name, Value: a.takeSecret(key)})
 				}
 				if kit.Button(c, k, "secret-value-cancel:"+name, "Cancel", 80, busy) {

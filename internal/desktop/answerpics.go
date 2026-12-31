@@ -270,14 +270,9 @@ func (a *App) answerPictures(c *ui.Context, k kit.Colors) {
 		c.Announce(a.answerSay)
 		a.answerSay = ""
 	}
-	ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Wrap().Children(func() {
-		if kit.Button(c, k, "answer-picture", "Add picture", 0, a.locked() || a.Pick == nil) {
-			a.PickAnswerPictures()
-		}
-		if a.answerWhy != "" {
-			ui.Text(c, a.answerWhy).FontSize(kit.Meta.Size).TextColor(k.Fail)
-		}
-	})
+	if a.answerWhy != "" {
+		ui.Text(c, a.answerWhy).FontSize(kit.Meta.Size).TextColor(k.Fail)
+	}
 	if len(a.answerPics) == 0 {
 		return
 	}

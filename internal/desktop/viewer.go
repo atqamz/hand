@@ -580,10 +580,13 @@ func (a *App) decisionPage(c *ui.Context, k kit.Colors, p palette) {
 		if a.settling() {
 			c.After(a.settlesIn())
 		} else {
-			a.choiceKeys(c, d)
+			a.choiceKeys(c, d, &a.viewerPage)
 		}
 		ui.Column(c).Gap(kit.Space14).IgnoreInput(a.settling()).Children(func() {
-			a.answerForm(c, k, p, d)
+			a.answerOptions(c, k, p, d, &a.viewerPage)
+			if a.answerOpen(d) {
+				a.answerRow(c, k, p, d, &a.viewerPage)
+			}
 		})
 	})
 }
