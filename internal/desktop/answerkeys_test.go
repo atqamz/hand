@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/atqamz/hand/internal/desktop"
+	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
 func opened(t *testing.T, f *fixture, width, height int, dark bool) *heldWindow {
@@ -189,37 +190,51 @@ func TestAFocusedButtonActsByKeyOnlyWhileItIsInView(t *testing.T) {
 	}
 }
 
-func (h *heldWindow) zoom(percent int) {
+func (h *heldWindow) zoom(width, percent int) {
 	h.t.Helper()
 	if percent == 100 {
 		return
 	}
 	h.app.Zoom = float32(percent) / 100
 	h.wait()
-	click(h.t, h.tt, "Needs")
-	h.wait()
+	if float32(width)/drawnZoom(h.app.Zoom, width) < 900 {
+		click(h.t, h.tt, "Needs")
+		h.wait()
+	}
 }
 
 func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 	labels := []string{"1 Yes", "2 Yes, and don't ask again for go test commands in this folder",
 		"3 Yes, and allow all edits during this session (shift+tab)", "4 No, and tell the agent what to do differently (esc)"}
 	last := labels[3]
-	for _, size := range [][3]int{{1100, 760, 100}, {1100, 560, 100}, {1100, 580, 100}, {1100, 620, 100}, {900, 560, 100}, {900, 600, 100},
-		{900, 620, 100}, {860, 480, 100}, {1512, 380, 100}, {1280, 480, 150}, {1366, 480, 175}} {
+	for _, size := range [][4]int{{1100, 760, 100}, {1100, 560, 100}, {1100, 580, 100}, {1100, 620, 100}, {900, 560, 100}, {900, 600, 100},
+		{900, 620, 100}, {860, 480, 100}, {1512, 380, 100}, {1280, 480, 150}, {1366, 480, 175}, {1920, 480, 200}, {1920, 540, 200},
+		{1100, 760, 100, 14}, {1100, 480, 100, 14}, {900, 480, 100, 14}} {
+		crowd := func(h *heldWindow) {
+			h.zoom(size[0], size[2])
+			if size[3] > 0 {
+				h.app.Draft = strings.Repeat("a line of the message\n", size[3])
+				h.app.ActionErr = "the answer was not sent"
+				h.wait()
+			}
+		}
 		whole := 17 * drawnZoom(float32(size[2])/100, size[0])
 		for _, length := range []int{46, 108, 200} {
 			title := strings.Repeat("Bash: go test ./internal/desktop -count=1 && git push · ", 4)[:length]
-			inBothThemes(t, fmt.Sprintf("%dx%d@%d/%d", size[0], size[1], size[2], length), func(t *testing.T, dark bool) {
+			inBothThemes(t, fmt.Sprintf("%dx%d@%d/%d/%d", size[0], size[1], size[2], length, size[3]), func(t *testing.T, dark bool) {
 				for _, kind := range []string{"blocked", "worker"} {
 					need := screenOf(kind, title, labels...)
 					if length == 200 {
 						need.DenyAt = "2026-11-09T12:01:30Z"
 					}
 					h := answering(t, size[0], size[1], dark, need, nil)
-					h.zoom(size[2])
+					crowd(h)
+					if send, _ := h.tt.Find("Send"); size[3] > 0 && send.H < kit.Control-.5 {
+						t.Errorf("%s: %.0f px of Send in view under an open item, an error card and a long message", kind, send.H)
+					}
 					sent := func() int { return h.f.count("keys:down down down enter") + h.f.count("akeys:a1:4") }
 					r, _ := h.tt.Find(last)
-					if size[1] == 760 && r.H < whole {
+					if size[1] == 760 && size[3] == 0 && r.H < whole {
 						t.Fatalf("%s: %.0f px of the last answer in view in a window with room for all four", kind, r.H)
 					}
 					h.press(ui.Key4)
@@ -244,7 +259,7 @@ func TestTheAnswerRowStaysWholeInsideItsItem(t *testing.T) {
 				need.Title = title
 				setStatus(f, func(st *desktop.Status) { st.Needs.Items, st.Needs.Waiting = []desktop.Need{need}, 1 })
 				h := opened(t, f, size[0], size[1], dark)
-				h.zoom(size[2])
+				crowd(h)
 				dir := t.TempDir()
 				var pictures []string
 				for i := range 4 {

@@ -16,6 +16,8 @@ const (
 	minNote      = 200
 	minAnswerRow = kit.Control + 2*kit.Space10 + 1
 	minItem      = kit.Space6 + kit.Space10 + 2 + minItemRow + minAnswerRow
+	minItemPane  = minItem + 2*kit.Space12 + 1
+	aroundItem   = 300
 
 	bodyShrinkFirst = 1e6
 )

@@ -19,7 +19,7 @@ func composerMargin(pane float32) float32 {
 	return max(float32(kit.Space16), (pane-composerMax)/2)
 }
 
-func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
+func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float32) {
 	m := composerMargin(pane)
 	box := ui.Column(c).Key("composer").Label("Composer").MaxWidth(composerMax).
 		Margin(0, m, kit.Space16).Padding(kit.Space4, kit.Space4, kit.Space8).
@@ -35,7 +35,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane float32) {
 		var message ui.Element
 		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Justify(ui.End).Children(func() {
 			message = ui.TextAreaBase(c, &a.Draft).Label("Message the supervisor").Placeholder("Message the supervisor").
-				Lines(1, composerLines(viewport)).FixedLineHeight(kit.Body.Line).
+				Lines(1, composerLines(viewport, taken)).FixedLineHeight(kit.Body.Line).
 				Grow(1).MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
 				TextColor(k.FG).PlaceholderColor(k.Muted).
 				OnChange(func() {
@@ -126,11 +126,11 @@ func (a *App) composerBasis(c *ui.Context, message ui.Element) float32 {
 	return width + 2*kit.Space10
 }
 
-func composerLines(viewport float32) int {
+func composerLines(viewport, taken float32) int {
 	if viewport <= 0 {
 		viewport = 760
 	}
-	lines := int((viewport*.4 - 2*kit.Space8) / kit.Body.Line)
+	lines := int((min(viewport*.4, viewport-taken) - 2*kit.Space8) / kit.Body.Line)
 	return max(lines, 1)
 }
 

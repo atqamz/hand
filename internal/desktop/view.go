@@ -822,9 +822,12 @@ func (a *App) boardMiddle(c *ui.Context, k kit.Colors, p palette) {
 	default:
 		a.chatPane(c, k, p, func(height float32) ui.Element {
 			height = max(height*.58, blockedMax)
-			page := ui.Column(c.Key("item")).Shrink(1).MinHeight(0).MaxHeight(height).
+			page := ui.Column(c.Key("item")).Shrink(1).MinHeight(minItemPane).MaxHeight(height).
 				Padding(kit.Space12, kit.Space16).BorderWidth(1, 0, 0, 0).BorderColor(k.Line).Background(k.BG)
 			page.DroppedFiles()
+			if room := page.Bounds().H; room > 0 && room < shortItem && a.boardScroll.MaxY > 0 {
+				height = min(height, room)
+			}
 			page.Children(func() { a.needsDetail(c, k, p, height) })
 			return page
 		})

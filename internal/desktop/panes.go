@@ -174,14 +174,16 @@ func (a *App) chatPane(c *ui.Context, k kit.Colors, p palette, detail func(heigh
 				Gradient(k.Chat, k.Chat.Alpha(0), 180).IgnoreInput(true)
 		})
 		var opened ui.Element
+		taken := float32(0)
 		if detail != nil {
+			taken = minItemPane + aroundItem
 			height := pane.Bounds().H
 			if height <= 0 {
 				_, height = c.Size()
 			}
 			opened = detail(height)
 		}
-		a.composer(c, k, p, width)
+		a.composer(c, k, p, width, taken)
 		if !opened.FocusWithin() && keyAnswerPaste.pressedIn(pane) {
 			a.pasteImage(c.Services())
 		}
