@@ -348,6 +348,23 @@ func TestTheMarkInARowKeepsTheGuardsOfAnAnswer(t *testing.T) {
 			h.acks("r1")
 		})
 	})
+	t.Run("a key while the item in focus asks something else", func(t *testing.T) {
+		eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
+			asks := func(digest string) desktop.Need {
+				n := otherWorker("a7")
+				n.Keys = &desktop.NeedKeys{Digest: digest}
+				return n
+			}
+			h := ackWindowUnder(t, width, height, dark, asks("one"))
+			h.tabTo("Mark r1 read")
+			h.put(asks("two"), reportNeed("r1"), reportNeed("r2"))
+			h.press(ui.KeyEnter)
+			h.press(ui.KeySpace)
+			h.acks()
+			h.press(ui.KeyEnter)
+			h.acks("r1")
+		})
+	})
 	t.Run("a key on a row that is out of view", func(t *testing.T) {
 		eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
 			h := ackWindow(t, width, height, dark)
