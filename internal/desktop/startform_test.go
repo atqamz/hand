@@ -616,6 +616,29 @@ func TestAModelNameTypedAcrossAFailedPollIsWhole(t *testing.T) {
 	}
 }
 
+const unlistedModel = "claude-custom-1"
+
+func lastRan(t *testing.T, harness, effort string, list bool) *fixture {
+	t.Helper()
+	return menuFixture(t, func(f *fixture) {
+		setStatus(f, func(st *desktop.Status) {
+			endedSupervisor(st)
+			st.Supervisor.Harness, st.Supervisor.Model, st.Supervisor.Effort = harness, unlistedModel, effort
+		})
+		ms := firstRunModels()
+		ms.Current = harness
+		for i := range ms.Harnesses {
+			if m := &ms.Harnesses[i]; m.Name == harness {
+				m.Model, m.Effort = unlistedModel, effort
+				if !list {
+					m.Groups = nil
+				}
+			}
+		}
+		f.models[fleetID] = ms
+	})
+}
+
 func TestAFailedPollKeepsTheOpenHarnessList(t *testing.T) {
 	eachListWindow(t, func(t *testing.T, width, height int, dark bool) {
 		h := unsupervised(t, width, height, dark, noSupervisor)
@@ -677,4 +700,14 @@ func TestScenesNoSupervisor(t *testing.T) {
 			shotSized(t, h.tt, fmt.Sprintf("%s-%s", sc.name, theme(dark)), sc.width, sc.height)
 		})
 	}
+}
+
+func TestScenesNoSupervisorTheLastModelIsNotListed(t *testing.T) {
+	const name = "228-no-supervisor-unlisted-model-1100x760"
+	inBothThemes(t, name, func(t *testing.T, dark bool) {
+		h := opened(t, lastRan(t, "claude", "high", true), windowWidth, windowHeight, dark)
+		h.wait()
+		mustText(t, h.tt, startRow, startPress)
+		shot(t, h.tt, name+"-"+theme(dark))
+	})
 }
