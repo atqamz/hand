@@ -89,7 +89,8 @@ data class FleetState(
   val deadline: Long? = null,
   val left: String? = null,
   val finished: String? = null,
-  val tasks: TasksState = TasksState()
+  val tasks: TasksState = TasksState(),
+  val machines: List<Machine> = emptyList()
 )
 
 private fun opens(need: Need) =
@@ -178,10 +179,39 @@ fun waitsLine(waits: TaskWaits): String {
   return if (waits.note.isEmpty()) due else "$due: ${waits.note}"
 }
 
+val Machine.away
+  get() = state == "unreachable" || needsUpdate
+
+fun machineLine(machine: Machine, now: Date = Date()): String {
+  val heard =
+    epoch(machine.lastSeen)?.let {
+      val day = SimpleDateFormat("yyyyMMdd", Locale.ROOT)
+      if (day.format(Date(it)) == day.format(now)) localTime(machine.lastSeen) else localDay(machine.lastSeen)
+    }
+  val line =
+    when {
+      machine.needsUpdate -> "needs update" + heard?.let { ", not heard since $it" }.orEmpty()
+      machine.state == "unreachable" -> "unreachable" + heard?.let { " since $it" }.orEmpty()
+      machine.state == "paired" -> "paired"
+      machine.working == 0 -> "no worker"
+      else -> "${machine.working} working"
+    }
+  val held = machine.openOrders.takeIf { machine.away && it > 0 } ?: return line
+  return "$line · $held ${if (held == 1) "order" else "orders"} held"
+}
+
+fun machineOf(task: TaskRow): String =
+  task.attempt?.takeIf { it.status == "running" || it.status == "launching" }?.machine.orEmpty()
+
+fun rowState(task: TaskRow, machines: List<Machine>): String {
+  val machine = machineOf(task)
+  return if (machines.any { it.name == machine && it.state == "unreachable" }) "unreachable" else task.state
+}
+
 fun stateTone(state: String) =
   when (state) {
     "failing" -> Tone.Fail
-    "waiting" -> Tone.Wait
+    "waiting", "unreachable" -> Tone.Wait
     "running",
     "passing" -> Tone.Pass
     else -> Tone.Neutral
@@ -299,6 +329,7 @@ private fun FleetState.filled(status: Status, name: String): FleetState {
     supervisor = status.supervisor,
     limits = status.limits.map(::limitLine) + status.shares.filter(Share::held).map(::shareLine),
     agentState = status.agentState,
+    machines = status.machines,
     reachable = true,
     stopArmedUntil = if (supervisor == status.supervisor) stopArmedUntil else null
   )

@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,15 +42,16 @@ import androidx.compose.ui.unit.dp
 internal fun stateGlyph(state: String) =
   when (state) {
     "failing" -> HandIcons.Failure
-    "waiting" -> HandIcons.Waiting
+    "waiting", "unreachable" -> HandIcons.Waiting
     "running" -> HandIcons.Running
     "passing" -> HandIcons.Passing
     else -> HandIcons.Idle
   }
 
-fun taskMeta(line: TaskLine): String =
+fun taskMeta(line: TaskLine, machines: List<Machine> = emptyList()): String =
   listOfNotNull(
-    line.task.state.takeIf(String::isNotEmpty),
+    rowState(line.task, machines).takeIf(String::isNotEmpty),
+    machineOf(line.task).takeIf(String::isNotEmpty),
     line.under?.let { "under $it" },
     line.task.waits?.let(::waitsLine)
   ).joinToString(" · ")
@@ -72,8 +74,9 @@ private fun GroupHead(group: TaskGroup) {
 }
 
 @Composable
-private fun TaskLineRow(line: TaskLine, onOpen: (String) -> Unit) {
+private fun TaskLineRow(line: TaskLine, machines: List<Machine>, onOpen: (String) -> Unit) {
   val hand = LocalHand.current
+  val state = rowState(line.task, machines)
   Row(
     Modifier.fillMaxWidth()
       .heightIn(min = 48.dp)
@@ -82,16 +85,11 @@ private fun TaskLineRow(line: TaskLine, onOpen: (String) -> Unit) {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp)
   ) {
-    Icon(
-      stateGlyph(line.task.state),
-      null,
-      Modifier.size(20.dp),
-      hand.ink(stateTone(line.task.state))
-    )
+    Icon(stateGlyph(state), null, Modifier.size(20.dp), hand.ink(stateTone(state)))
     Text(line.task.ref, color = hand.muted, style = HandMono)
     Column(Modifier.weight(1f)) {
       Text(line.task.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = type.bodyLarge)
-      val meta = taskMeta(line)
+      val meta = taskMeta(line, machines)
       if (meta.isNotEmpty()) {
         Text(
           meta,
@@ -99,6 +97,39 @@ private fun TaskLineRow(line: TaskLine, onOpen: (String) -> Unit) {
           style = type.bodySmall,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun MachineRows(machines: List<Machine>) {
+  val hand = LocalHand.current
+  Column {
+    Text(
+      "Machines",
+      Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp).semantics { heading() },
+      color = hand.muted,
+      style = type.labelLarge
+    )
+    for (machine in machines) {
+      Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(16.dp, 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Text(
+          machine.name,
+          Modifier.widthIn(max = 160.dp),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          style = type.bodyMedium
+        )
+        Text(
+          machineLine(machine),
+          Modifier.weight(1f),
+          color = if (machine.away) hand.ink(Tone.Fail) else hand.muted,
+          style = type.bodyMedium
         )
       }
     }
@@ -125,10 +156,21 @@ private fun TasksEmpty() {
   }
 }
 
-private fun LazyListScope.taskItems(tasks: TasksState, onOpen: (String) -> Unit, onShowAll: () -> Unit) {
-  for (group in tasks.groups) {
+private fun LazyListScope.taskItems(
+  tasks: TasksState,
+  machines: List<Machine>,
+  onOpen: (String) -> Unit,
+  onShowAll: () -> Unit
+) {
+  val active = tasks.groups.indexOfFirst { it.name == "Active" }
+  fun machineItem() {
+    if (machines.isNotEmpty()) item(key = "machines") { MachineRows(machines) }
+  }
+  if (active < 0) machineItem()
+  for ((index, group) in tasks.groups.withIndex()) {
     item(key = "group:${group.name}") { GroupHead(group) }
-    items(lines(group), key = { "task:${it.task.ref}" }) { TaskLineRow(it, onOpen) }
+    items(lines(group), key = { "task:${it.task.ref}" }) { TaskLineRow(it, machines, onOpen) }
+    if (index == active) machineItem()
   }
   tasksHidden(tasks)?.let { label ->
     item(key = "tasks-hidden") { Box(Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp)) { Meta(label) } }
@@ -139,8 +181,8 @@ private fun LazyListScope.taskItems(tasks: TasksState, onOpen: (String) -> Unit,
 }
 
 @Composable
-private fun TaskList(tasks: TasksState, onOpen: (String) -> Unit, onShowAll: () -> Unit) {
-  LazyColumn(Modifier.fillMaxSize()) { taskItems(tasks, onOpen, onShowAll) }
+private fun TaskList(tasks: TasksState, machines: List<Machine>, onOpen: (String) -> Unit, onShowAll: () -> Unit) {
+  LazyColumn(Modifier.fillMaxSize()) { taskItems(tasks, machines, onOpen, onShowAll) }
 }
 
 internal val STATUS_CHOICES =
@@ -336,7 +378,7 @@ private fun SearchTasks(
           TasksBody.Loading -> item(key = "loading") { Loading() }
           TasksBody.Failed -> item(key = "failed") { TasksFailed(onRetry) }
           TasksBody.Empty -> item(key = "empty") { TasksEmpty() }
-          TasksBody.Rows -> taskItems(state.tasks, onOpen, onShowAll)
+          TasksBody.Rows -> taskItems(state.tasks, state.machines, onOpen, onShowAll)
         }
       SearchBody.Loading -> item(key = "searching") { Box(Modifier.padding(16.dp)) { Meta("Searching…") } }
       SearchBody.Failed -> item(key = "search-failed") { SearchFailed(search.error.orEmpty(), ui.onRetry.takeIf { search.retriable }) }
@@ -382,6 +424,6 @@ fun TasksScreen(
     TasksBody.Loading -> Loading()
     TasksBody.Failed -> TasksFailed(onRetry)
     TasksBody.Empty -> TasksEmpty()
-    TasksBody.Rows -> TaskList(tasks, onOpen, onShowAll)
+    TasksBody.Rows -> TaskList(tasks, state.machines, onOpen, onShowAll)
   }
 }

@@ -4,6 +4,7 @@ The release job takes the section of the tag's version as the release notes; a t
 
 ## 0.2.0
 
+- With a second machine paired, the Tasks tab names each worker's machine, says **unreachable** for one that is not heard, and has a **Machines** list.
 - Needs shows when a Claude account is at your own share of the week, when more opens and which workers wait.
 - A task, report, decision and attempt page has **Ask about this**: it puts `About <ref>: ` into the Chat draft and opens Chat.
 - Fixed: **Ask the supervisor** on a kept worktree no longer replaces the saved Chat draft when Chat was not yet opened.
