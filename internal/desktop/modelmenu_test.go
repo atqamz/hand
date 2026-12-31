@@ -156,8 +156,8 @@ func TestScenesTheModelMenu(t *testing.T) {
 			f.status[fleetID] = st
 			f.models[fleetID] = firstRunModels()
 			f.timeline[fleetID] = desktop.Timeline{}
-		}, nil, []string{"Other harness, model or effort", "Start claude", "codex",
-			"opencode", "agy", "omp", "omp not found on the board's PATH; restart the board after installing it"}},
+		}, nil, []string{"Harness", "Model", "Effort", "Start supervisor",
+			"omp: omp not found on the board's PATH; restart the board after installing it"}},
 		{"first-run-codex", func(f *fixture) {
 			st := f.status[fleetID]
 			st.Supervisor = nil
@@ -165,9 +165,8 @@ func TestScenesTheModelMenu(t *testing.T) {
 			f.models[fleetID] = firstRunModels()
 			f.timeline[fleetID] = desktop.Timeline{}
 		}, func(t *testing.T, tt *ui.Tester, f *fixture) {
-			click(t, tt, "codex")
-			tt.Frame()
-		}, []string{"Start codex", "claude", "opencode"}},
+			openStart(t, tt, "codex")
+		}, []string{"Start supervisor", "codex", "GPT-6 Luna · gpt-6-luna"}},
 		{"first-run-accounts", func(f *fixture) {
 			st := f.status[fleetID]
 			st.Supervisor = nil
@@ -176,7 +175,7 @@ func TestScenesTheModelMenu(t *testing.T) {
 			ms.Harnesses[0].Accounts = []string{"work", "default", "personal"}
 			f.models[fleetID] = ms
 			f.timeline[fleetID] = desktop.Timeline{}
-		}, nil, []string{"Account", "work", "Start claude"}},
+		}, nil, []string{"Account", "work", "Start supervisor"}},
 		{"stop-armed", nil, func(t *testing.T, tt *ui.Tester, f *fixture) {
 			click(t, tt, "Stop")
 			tt.Frame()
@@ -450,13 +449,21 @@ func TestTheDropSwitchPostsTheRefThePendingSwitchBelongsTo(t *testing.T) {
 
 func openStart(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
-	if !tt.HasText("Start " + name) {
-		click(t, tt, name)
-		tt.Frame()
+	for _, now := range []string{"claude", "codex", "opencode", "agy", "omp"} {
+		if _, ok := tt.Find(now); !ok {
+			continue
+		}
+		if now != name {
+			click(t, tt, now)
+			click(t, tt, name)
+			tt.Frame()
+		}
+		return
 	}
+	t.Fatalf("no harness to choose from in %q", tt.Texts())
 }
 
-func TestTheFirstRunStripStartsTheChosenHarness(t *testing.T) {
+func TestTheStartFormStartsTheChosenHarness(t *testing.T) {
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]
 		st.Supervisor = nil
@@ -464,13 +471,13 @@ func TestTheFirstRunStripStartsTheChosenHarness(t *testing.T) {
 		f.models[fleetID] = firstRunModels()
 	})
 	tt := newTester(newApp(t, f))
-	mustText(t, tt, "Other harness, model or effort", "Start claude", "codex", "opencode", "agy", "omp")
+	mustText(t, tt, "Harness", "Model", "Effort", "Start supervisor")
 	mustNotText(t, tt, "Open in browser")
 	click(t, tt, "Opus 5.5 · opus")
 	click(t, tt, "Sonnet 5.5 · sonnet")
 	click(t, tt, "default")
 	click(t, tt, "high")
-	click(t, tt, "Start claude")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	f.mu.Lock()
 	harness, model, effort, account := f.startHarness, f.startModel, f.startEffort, f.startAccount
@@ -481,13 +488,13 @@ func TestTheFirstRunStripStartsTheChosenHarness(t *testing.T) {
 	mustText(t, tt, "Starting the supervisor…")
 }
 
-func TestTheFirstRunStripLeavesTheComposerInTheWindow(t *testing.T) {
-	const hint = "No supervisor is running; your message waits."
+func TestTheStartFormLeavesTheComposerInTheWindow(t *testing.T) {
+	const hint = "No supervisor is running; your draft stays."
 	for _, size := range []struct{ width, height int }{{1084, 712}, {1280, 729}, {1440, 900}, {840, 712}} {
 		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
 			f := menuFixture(t, func(f *fixture) {
 				st := f.status[fleetID]
-				st.Supervisor, st.ComposerHint = nil, hint
+				st.Supervisor, st.ComposerHint = nil, "No supervisor is running; your message waits."
 				f.status[fleetID] = st
 				ms := firstRunModels()
 				for i, h := range ms.Harnesses {
@@ -509,7 +516,7 @@ func TestTheFirstRunStripLeavesTheComposerInTheWindow(t *testing.T) {
 	}
 }
 
-func TestTheStartStripOffersTheFleetAccountFirstAndSendsTheChosenOne(t *testing.T) {
+func TestTheStartFormOffersTheFleetAccountFirstAndSendsTheChosenOne(t *testing.T) {
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]
 		st.Supervisor = nil
@@ -521,7 +528,7 @@ func TestTheStartStripOffersTheFleetAccountFirstAndSendsTheChosenOne(t *testing.
 	tt := newTester(newApp(t, f))
 	openStart(t, tt, "claude")
 	mustText(t, tt, "Account", "work")
-	click(t, tt, "Start claude")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	f.mu.Lock()
 	account := f.startAccount
@@ -536,7 +543,7 @@ func TestTheStartStripOffersTheFleetAccountFirstAndSendsTheChosenOne(t *testing.
 	click(t, tt, "work")
 	click(t, tt, "personal")
 	tt.Frame()
-	click(t, tt, "Start claude")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	f.mu.Lock()
 	account = f.startAccount
@@ -546,8 +553,8 @@ func TestTheStartStripOffersTheFleetAccountFirstAndSendsTheChosenOne(t *testing.
 	}
 }
 
-func TestTheStartStripHasNoAccountChoiceWithoutNamedAccounts(t *testing.T) {
-	_, tt := firstRunStrip(t)
+func TestTheStartFormHasNoAccountChoiceWithoutNamedAccounts(t *testing.T) {
+	_, tt := startForm(t)
 	openStart(t, tt, "claude")
 	mustNotText(t, tt, "Account")
 }
@@ -588,7 +595,7 @@ func acceptedByStart(t *testing.T, harnessName, model, effort string) {
 	}
 }
 
-func TestTheStartStripSendsARequestStartAcceptsForEveryHarness(t *testing.T) {
+func TestTheStartFormSendsARequestStartAcceptsForEveryHarness(t *testing.T) {
 	for _, last := range []string{"first-run", "codex"} {
 		for _, name := range []string{"claude", "codex", "agy", "omp", "opencode"} {
 			t.Run(last+"-"+name, func(t *testing.T) {
@@ -600,7 +607,7 @@ func TestTheStartStripSendsARequestStartAcceptsForEveryHarness(t *testing.T) {
 				})
 				tt := newTester(newApp(t, f))
 				openStart(t, tt, name)
-				click(t, tt, "Start "+name)
+				click(t, tt, "Start supervisor")
 				tt.Frame()
 				if f.count("start:"+name) != 1 {
 					t.Fatalf("Start %s sent no request", name)
@@ -629,7 +636,7 @@ func TestTheStartStripSendsARequestStartAcceptsForEveryHarness(t *testing.T) {
 	}
 }
 
-func TestTheStartStripDoesNotStartAHarnessWithoutAModel(t *testing.T) {
+func TestTheStartFormDoesNotStartAHarnessWithoutAModel(t *testing.T) {
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]
 		st.Supervisor = nil
@@ -640,14 +647,14 @@ func TestTheStartStripDoesNotStartAHarnessWithoutAModel(t *testing.T) {
 	})
 	tt := newTester(newApp(t, f))
 	openStart(t, tt, "codex")
-	click(t, tt, "Start codex")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	if f.count("start:codex") != 0 {
 		t.Fatal("Start codex was sent without a model")
 	}
 }
 
-func TestTheFirstRunStripStartsAHarnessOnItsDefaultModel(t *testing.T) {
+func TestTheStartFormStartsAHarnessOnItsDefaultModel(t *testing.T) {
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]
 		st.Supervisor = nil
@@ -655,13 +662,8 @@ func TestTheFirstRunStripStartsAHarnessOnItsDefaultModel(t *testing.T) {
 		f.models[fleetID] = firstRunModels()
 	})
 	tt := newTester(newApp(t, f))
-	openStart(t, tt, "omp")
-	click(t, tt, "Start omp")
-	if f.count("start:omp") != 0 {
-		t.Fatal("a missing harness started")
-	}
 	openStart(t, tt, "opencode")
-	click(t, tt, "Start opencode")
+	click(t, tt, "Start supervisor")
 	f.mu.Lock()
 	harness, model, effort := f.startHarness, f.startModel, f.startEffort
 	f.mu.Unlock()
@@ -670,7 +672,7 @@ func TestTheFirstRunStripStartsAHarnessOnItsDefaultModel(t *testing.T) {
 	}
 }
 
-func TestTheStartStripSendsAVariantOnlyWithAModel(t *testing.T) {
+func TestTheStartFormSendsAVariantOnlyWithAModel(t *testing.T) {
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]
 		st.Supervisor = nil
@@ -686,7 +688,7 @@ func TestTheStartStripSendsAVariantOnlyWithAModel(t *testing.T) {
 	tt.Frame()
 	click(t, tt, "opencode variant")
 	tt.Type("thinking")
-	click(t, tt, "Start opencode")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	f.mu.Lock()
 	harnessName, model, effort := f.startHarness, f.startModel, f.startEffort
@@ -699,7 +701,7 @@ func TestTheStartStripSendsAVariantOnlyWithAModel(t *testing.T) {
 	click(t, tt, "default")
 	tt.Frame()
 	mustNotText(t, tt, "opencode variant")
-	click(t, tt, "Start opencode")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	f.mu.Lock()
 	harnessName, model, effort = f.startHarness, f.startModel, f.startEffort
@@ -774,7 +776,7 @@ func TestTheHarnessSwitchIsOfferedToAHeldSupervisor(t *testing.T) {
 	}
 }
 
-func TestTheStartStripSendsAModelTypedForAHarnessWithoutAList(t *testing.T) {
+func TestTheStartFormSendsAModelTypedForAHarnessWithoutAList(t *testing.T) {
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]
 		st.Supervisor = nil
@@ -785,12 +787,12 @@ func TestTheStartStripSendsAModelTypedForAHarnessWithoutAList(t *testing.T) {
 	})
 	tt := newTester(newApp(t, f))
 	openStart(t, tt, "codex")
-	mustText(t, tt, "Start codex")
+	mustText(t, tt, "Start supervisor")
 	click(t, tt, "codex model")
 	tt.Type("gpt-6-luna")
 	click(t, tt, "codex effort")
 	tt.Type("high")
-	click(t, tt, "Start codex")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	f.mu.Lock()
 	harness, model, effort := f.startHarness, f.startModel, f.startEffort
@@ -1122,16 +1124,16 @@ func lastStart(f *fixture) (string, string, string) {
 	return f.startHarness, f.startModel, f.startEffort
 }
 
-func TestTheStartStripOffersNoEffortSelectWithoutAModelOnRealShapedOpencodeData(t *testing.T) {
+func TestTheStartFormOffersNoEffortSelectWithoutAModelOnRealShapedOpencodeData(t *testing.T) {
 	plain := newTester(newApp(t, menuFixture(t, opencodeOnly(nil, true))))
-	mustText(t, plain, "Start opencode")
+	mustText(t, plain, "Start supervisor")
 	f := menuFixture(t, opencodeOnly([]string{"high", "max"}, true))
 	tt := newTester(newApp(t, f))
-	mustText(t, tt, "Start opencode")
+	mustText(t, tt, "Start supervisor")
 	if got, want := countText(t, tt, "default"), countText(t, plain, "default"); got != want {
 		t.Fatalf("%d default selects with the union of variants, %d without", got, want)
 	}
-	click(t, tt, "Start opencode")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	h, m, e := lastStart(f)
 	if h != "opencode" || m != "" || e != "" {
@@ -1146,7 +1148,7 @@ func TestTheStartStripOffersNoEffortSelectWithoutAModelOnRealShapedOpencodeData(
 	}
 	click(t, tt, "default")
 	click(t, tt, "max")
-	click(t, tt, "Start opencode")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	h, m, e = lastStart(f)
 	if h != "opencode" || m != "anthropic/sonnet" || e != "max" {
@@ -1187,7 +1189,7 @@ func TestTheHarnessSwitchOffersNoEffortSelectWithoutAModelOnRealShapedOpencodeDa
 	acceptedByStart(t, sw.Harness, sw.Model, sw.Effort)
 }
 
-func TestTheStartStripAsksForAnOpencodeVariantOnlyOnceAModelIsTyped(t *testing.T) {
+func TestTheStartFormAsksForAnOpencodeVariantOnlyOnceAModelIsTyped(t *testing.T) {
 	f := menuFixture(t, opencodeOnly(nil, false))
 	tt := newTester(newApp(t, f))
 	if err := tt.Click("opencode variant"); err == nil {
@@ -1198,7 +1200,7 @@ func TestTheStartStripAsksForAnOpencodeVariantOnlyOnceAModelIsTyped(t *testing.T
 	tt.Frame()
 	click(t, tt, "opencode variant")
 	tt.Type("thinking")
-	click(t, tt, "Start opencode")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	h, m, e := lastStart(f)
 	if h != "opencode" || m != "anthropic/sonnet" || e != "thinking" {
@@ -1288,7 +1290,7 @@ func TestTheSwitchOfAnOpencodeSupervisorOnAModelKeepsItsVariantField(t *testing.
 	acceptedByStart(t, "opencode", "anthropic/sonnet", sw.Effort)
 }
 
-func TestTheStartStripOffersNoDefaultModelToAHarnessThatNeedsOne(t *testing.T) {
+func TestTheStartFormOffersNoDefaultModelToAHarnessThatNeedsOne(t *testing.T) {
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]
 		st.Supervisor = nil
@@ -1393,7 +1395,7 @@ func TestTheMenuRoomIsTheSpaceOnTheRoomierSideOfTheButton(t *testing.T) {
 	}
 }
 
-func firstRunStrip(t *testing.T) (*fixture, *ui.Tester) {
+func startForm(t *testing.T) (*fixture, *ui.Tester) {
 	t.Helper()
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]
@@ -1404,42 +1406,15 @@ func firstRunStrip(t *testing.T) (*fixture, *ui.Tester) {
 	return f, newTester(newApp(t, f))
 }
 
-func TestTheStartStripOpensOneHarnessAtATime(t *testing.T) {
-	_, tt := firstRunStrip(t)
-	mustText(t, tt, "Start claude", "codex", "opencode", "agy", "omp")
-	mustNotText(t, tt, "Start codex")
-	mustNotText(t, tt, "Start opencode")
-	mustNotText(t, tt, "Start agy")
-	click(t, tt, "codex")
-	tt.Frame()
-	mustText(t, tt, "Start codex", "GPT-6 Luna · gpt-6-luna", "claude")
-	mustNotText(t, tt, "Start claude")
-	click(t, tt, "opencode")
-	tt.Frame()
-	mustText(t, tt, "Start opencode", "codex")
-	mustNotText(t, tt, "Start codex")
-	mustNotText(t, tt, "Start claude")
-	click(t, tt, "opencode")
-	tt.Frame()
-	mustNotText(t, tt, "Start opencode")
-	mustNotText(t, tt, "Start codex")
-	mustNotText(t, tt, "Start claude")
-	click(t, tt, "claude")
-	tt.Frame()
-	mustText(t, tt, "Start claude")
-	mustNotText(t, tt, "Start opencode")
-}
-
-func TestTheStartStripKeepsWhatWasChosenInAClosedHarness(t *testing.T) {
-	f, tt := firstRunStrip(t)
+func TestTheStartFormKeepsWhatWasChosenForAnotherHarness(t *testing.T) {
+	f, tt := startForm(t)
 	click(t, tt, "default")
 	click(t, tt, "high")
-	click(t, tt, "codex")
-	tt.Frame()
-	click(t, tt, "claude")
-	tt.Frame()
+	openStart(t, tt, "codex")
+	mustNotText(t, tt, "high")
+	openStart(t, tt, "claude")
 	mustText(t, tt, "high")
-	click(t, tt, "Start claude")
+	click(t, tt, "Start supervisor")
 	tt.Frame()
 	f.mu.Lock()
 	harness, effort := f.startHarness, f.startEffort
@@ -1449,12 +1424,15 @@ func TestTheStartStripKeepsWhatWasChosenInAClosedHarness(t *testing.T) {
 	}
 }
 
-func TestTheStartStripShowsWhyAHarnessCannotStartWhileItIsClosed(t *testing.T) {
-	_, tt := firstRunStrip(t)
-	mustText(t, tt, "omp not found on the board's PATH; restart the board after installing it")
-	click(t, tt, "omp")
+func TestTheStartFormSaysWhyAHarnessCannotStartAndDoesNotOfferIt(t *testing.T) {
+	_, tt := startForm(t)
+	mustText(t, tt, "Unavailable", "omp: omp not found on the board's PATH; restart the board after installing it")
+	click(t, tt, "claude")
 	tt.Frame()
-	mustText(t, tt, "Start omp", "omp not found on the board's PATH; restart the board after installing it")
+	mustText(t, tt, "agy")
+	if _, ok := tt.Find("omp"); ok {
+		t.Error("the list offers a harness that cannot start")
+	}
 }
 
 func topRight(t *testing.T, tt *ui.Tester, dark bool, text string) int {
@@ -1501,7 +1479,7 @@ func TestTheSwitchButtonSpansTheMenuAsTheFieldsDo(t *testing.T) {
 	}
 }
 
-func TestTheStartStripOpensTheFirstHarnessThatCanStart(t *testing.T) {
+func TestTheStartFormBeginsWithTheFirstHarnessThatCanStart(t *testing.T) {
 	f := menuFixture(t, func(f *fixture) {
 		st := f.status[fleetID]
 		st.Supervisor = nil
@@ -1511,9 +1489,10 @@ func TestTheStartStripOpensTheFirstHarnessThatCanStart(t *testing.T) {
 		f.models[fleetID] = ms
 	})
 	tt := newTester(newApp(t, f))
-	mustText(t, tt, "Start codex")
-	mustNotText(t, tt, "Start omp")
-	mustNotText(t, tt, "Start claude")
+	mustText(t, tt, "codex", "Start supervisor")
+	if _, ok := tt.Find("codex"); !ok {
+		t.Errorf("the form does not begin with codex: %q", tt.Texts())
+	}
 }
 
 func TestScenesTheModelMenuInAShortWindow(t *testing.T) {
@@ -1527,72 +1506,6 @@ func TestScenesTheModelMenuInAShortWindow(t *testing.T) {
 			shotSized(t, tt, "42-menu-short-1100x480-"+mode, 1100, desktop.MinWindowHeight)
 			mustText(t, tt, "Running now", "Change harness, model or effort")
 		})
-	}
-}
-
-func chevronPointsDown(t *testing.T, tt *ui.Tester, name string) bool {
-	t.Helper()
-	r, ok := tt.Find(name)
-	if !ok {
-		t.Fatalf("no %q in %q", name, tt.Texts())
-	}
-	img := tt.Image()
-	mid := int(r.Y + r.H/2)
-	x0 := int(r.X+r.W) - 34
-	x1 := x0 + 30
-	bg := img.RGBAAt(x0-4, mid)
-	y0, y1 := -1, -1
-	for y := mid - 12; y <= mid+12; y++ {
-		for x := x0; x < x1; x++ {
-			if img.RGBAAt(x, y) != bg {
-				if y0 < 0 {
-					y0 = y
-				}
-				y1 = y
-				break
-			}
-		}
-	}
-	if y0 < 0 || y1-y0 < 3 {
-		t.Fatalf("no chevron beside %q: ink rows %d to %d", name, y0, y1)
-	}
-	span := func(y int) int {
-		lo, hi := -1, -1
-		for x := x0; x < x1; x++ {
-			if img.RGBAAt(x, y) != bg {
-				if lo < 0 {
-					lo = x
-				}
-				hi = x
-			}
-		}
-		return hi - lo
-	}
-	top, bottom := span(y0)+span(y0+1), span(y1)+span(y1-1)
-	if top == bottom {
-		t.Fatalf("the chevron of %q is symmetric: %d and %d", name, top, bottom)
-	}
-	return top > bottom
-}
-
-func TestTheStartStripOpenRowTurnsItsChevron(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		f, _ := firstRunStrip(t)
-		tt := darkTester(newApp(t, f), dark)
-		if !chevronPointsDown(t, tt, "codex") {
-			t.Errorf("dark %t: the closed row's chevron does not point down", dark)
-		}
-		if chevronPointsDown(t, tt, "claude") {
-			t.Errorf("dark %t: the open row's chevron points down", dark)
-		}
-		click(t, tt, "codex")
-		tt.Frame()
-		if chevronPointsDown(t, tt, "codex") {
-			t.Errorf("dark %t: the chevron of the row that was opened points down", dark)
-		}
-		if !chevronPointsDown(t, tt, "claude") {
-			t.Errorf("dark %t: the chevron of the row that was closed does not point down", dark)
-		}
 	}
 }
 

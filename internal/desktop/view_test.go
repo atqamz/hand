@@ -193,7 +193,7 @@ func TestThePaneHeadShowsOnlyTheControlsThatApply(t *testing.T) {
 		{"blocked", func(s *desktop.Supervisor) { s.Status, s.Live, s.Blocked = "running", true, true }, "working",
 			[]string{"Force", "Stop"}, []string{"Interrupt", "Start new", "Resume"}},
 		{"resumable", func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "interrupted", false, true }, "",
-			[]string{"Resume"}, []string{"Start", "Stop", "Interrupt", "Force"}},
+			[]string{"Resume"}, []string{"Start new", "Stop", "Interrupt", "Force"}},
 		{"stopped", func(s *desktop.Supervisor) { s.Status, s.Live = "stopped", false }, "",
 			[]string{"Start new, same as s1"}, []string{"Resume", "Stop", "Interrupt", "Force"}},
 		{"starting", func(s *desktop.Supervisor) { s.Status, s.Live = "starting", true }, "",
@@ -1295,7 +1295,7 @@ func TestAFailedFetchShowsTheErrorOffTheRenderPath(t *testing.T) {
 }
 
 func TestEmptyStates(t *testing.T) {
-	app := newApp(t, emptyFixture())
+	app := newApp(t, clearFixture())
 	tt := newTester(app)
 	click(t, tt, "Chat")
 	mustText(t, tt, "All clear")

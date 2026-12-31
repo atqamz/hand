@@ -23,6 +23,7 @@ type RowSpec struct {
 	Note   string
 	Word   string
 	Line   string
+	Time   string
 	Open   *RowOpen
 	Focus  bool
 	Inert  bool
@@ -39,6 +40,7 @@ type RowOpen struct {
 	Shape      ItemShape
 	Fill, Line ui.Color
 	Ink        ui.Color
+	Dashed     bool
 	Tail       bool
 }
 
@@ -51,10 +53,15 @@ func rowBody(c *ui.Context, k Colors, s RowSpec) {
 		ui.Icon(c, s.Sign).Size(RowSign, RowSign).TextColor(s.Ink).Shrink(0)
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Gap(Space2).AlignItems(ui.Stretch).Children(func() {
-		title := ui.Text(c, s.Title).FontSize(Body.Size).FixedLineHeight(Body.Line).MaxLines(2).Ellipsis("…")
-		if s.Strong {
-			title.Bold()
-		}
+		ui.Row(c).Gap(Space8).Children(func() {
+			title := ui.Text(c, s.Title).FontSize(Body.Size).FixedLineHeight(Body.Line).MaxLines(2).Ellipsis("…").Grow(1).MinWidth(0)
+			if s.Strong {
+				title.Bold()
+			}
+			if s.Time != "" {
+				ui.Text(c, s.Time).FontSize(Meta.Size).FixedLineHeight(Body.Line).TextColor(quiet).FontFeatures("tnum").SingleLine().Shrink(0)
+			}
+		})
 		if s.Note != "" {
 			ui.Text(c, s.Note).FontSize(Meta.Size).TextColor(quiet).SingleLine().Ellipsis("…")
 		}
@@ -76,7 +83,7 @@ func ListItem(c *ui.Context, k Colors, s RowSpec) bool {
 		}
 		switch {
 		case s.Open != nil:
-			ItemRow(row, s.Open.Shape, s.Open.Fill, s.Open.Line, s.Open.Tail)
+			ItemRow(row, s.Open.Shape, s.Open.Fill, s.Open.Line, s.Open.Dashed, s.Open.Tail)
 		case s.Focus:
 			row.DrawOver(func(p *ui.Painter, b ui.Rect) { p.Stroke(b, k.Accent, RadiusMD, 2) })
 		}
@@ -104,7 +111,11 @@ func ListItem(c *ui.Context, k Colors, s RowSpec) bool {
 				s.Side()
 			}
 		})
-		line := ui.Box(c).Height(1).Margin(0, Space12, 0, Space12+RowSign+Space10)
+		inset := float32(Space12)
+		if s.Sign != nil {
+			inset += RowSign + Space10
+		}
+		line := ui.Box(c).Height(1).Margin(0, Space12, 0, inset)
 		if s.Parted {
 			line.Background(k.RowLine)
 		}

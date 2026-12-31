@@ -12,15 +12,8 @@ import (
 
 type pick struct {
 	model, other, effort, harness, account string
-	fold                                   int
 	scroll                                 ui.ScrollState
 }
-
-const (
-	foldDefault = iota
-	foldOpen
-	foldShut
-)
 
 func (a *App) modelsKey() string {
 	sup := a.Status.Supervisor
@@ -460,12 +453,7 @@ func (a *App) menuChange(c *ui.Context, k kit.Colors, p palette, width float32) 
 			ui.Text(c, target.Note).FontSize(kit.Meta.Size).TextColor(p.wait)
 		}
 	})
-	if len(unavailable) > 0 {
-		kit.FieldLabel(c, k, "Unavailable")
-		for _, h := range unavailable {
-			ui.Text(c, h.Name+": "+h.Missing).FontSize(kit.Meta.Size).TextColor(p.wait)
-		}
-	}
+	a.unavailable(c, k, p, unavailable)
 }
 
 func firstModel(h Harness) string {
@@ -509,38 +497,68 @@ func orText(value, fallback string) string {
 	return value
 }
 
+type formField struct {
+	label string
+	draw  func()
+}
+
+const otherModel = "Other model"
+
 func (a *App) menuFields(c *ui.Context, k kit.Colors, p palette, h Harness, pk *pick, keepModel, keepEffort string, bare bool) {
-	if len(h.Groups) == 0 {
-		kit.FieldLabel(c, k, "Model")
-		a.trackField(ui.TextInput(c, &pk.other).Placeholder(orText(h.Model, "model")).Label(h.Name + " model"))
-		if !noVariant(h, pk, bare) {
-			kit.FieldLabel(c, k, effortWord(h))
-			a.trackField(ui.TextInput(c, &pk.effort).Placeholder(orText(h.Effort, "effort")).Label(h.Name + " " + strings.ToLower(effortWord(h))))
-		}
-		return
+	for _, f := range a.modelFields(c, k, p, h, pk, keepModel, keepEffort, bare) {
+		kit.FieldLabel(c, k, f.label)
+		f.draw()
 	}
-	kit.FieldLabel(c, k, "Model")
-	kit.SelectScrolling(c, k, &pk.model, modelOptions(h, keepModel), &pk.scroll)
-	kit.FieldLabel(c, k, "Other model")
-	a.trackField(ui.TextInput(c, &pk.other).Placeholder("Other model").Label(h.Name + " other model"))
+}
+
+func (a *App) modelFields(c *ui.Context, k kit.Colors, p palette, h Harness, pk *pick, keepModel, keepEffort string, bare bool) []formField {
+	text := func(label string, value *string, placeholder, name string) formField {
+		return formField{label, func() {
+			a.trackField(ui.TextInput(c, value).Placeholder(placeholder).Label(h.Name + " " + name))
+		}}
+	}
+	effort := strings.ToLower(effortWord(h))
+	if len(h.Groups) == 0 {
+		fields := []formField{text("Model", &pk.other, orText(h.Model, "model"), "model")}
+		if !noVariant(h, pk, bare) {
+			fields = append(fields, text(effortWord(h), &pk.effort, orText(h.Effort, "effort"), effort))
+		}
+		return fields
+	}
+	fields := []formField{
+		{"Model", func() {
+			kit.SelectScrolling(c, k, &pk.model, modelOptions(h, keepModel), &pk.scroll).Description("Model")
+		}},
+		text(otherModel, &pk.other, otherModel, "other model"),
+	}
 	if noVariant(h, pk, bare) {
-		return
+		return fields
 	}
 	options, hidden := effortOptions(h, pk.model, keepEffort)
-	if hidden {
-		if h.Name == "opencode" {
-			kit.FieldLabel(c, k, effortWord(h))
-			a.trackField(ui.TextInput(c, &pk.effort).Placeholder("variant").Label(h.Name + " variant"))
-		} else {
-			pk.effort = ""
-		}
+	switch {
+	case !hidden:
+		pk.effort = listedEffort(h, pk.model, pk.effort)
+		fields = append(fields, formField{effortWord(h), func() {
+			kit.Select(c, k, &pk.effort, options).Description(effortWord(h))
+			if unverified(h, pk) {
+				ui.Text(c, "efforts unverified").FontSize(kit.Meta.Size).Bold().TextColor(p.wait)
+			}
+		}})
+	case h.Name == "opencode":
+		fields = append(fields, text(effortWord(h), &pk.effort, "variant", "variant"))
+	default:
+		pk.effort = ""
+	}
+	return fields
+}
+
+func (a *App) unavailable(c *ui.Context, k kit.Colors, p palette, harnesses []Harness) {
+	if len(harnesses) == 0 {
 		return
 	}
-	pk.effort = listedEffort(h, pk.model, pk.effort)
-	kit.FieldLabel(c, k, effortWord(h))
-	kit.Select(c, k, &pk.effort, options)
-	if unverified(h, pk) {
-		ui.Text(c, "efforts unverified").FontSize(kit.Meta.Size).Bold().TextColor(p.wait)
+	kit.FieldLabel(c, k, "Unavailable")
+	for _, h := range harnesses {
+		ui.Text(c, h.Name+": "+h.Missing).FontSize(kit.Meta.Size).TextColor(p.wait)
 	}
 }
 
@@ -550,161 +568,4 @@ func (a *App) modelsError(c *ui.Context, k kit.Colors, p palette) {
 	if kit.Button(c, k, "models:retry", "Retry", 0, a.modelsBusy) {
 		a.loadModels()
 	}
-}
-
-func (a *App) startStrip(c *ui.Context, k kit.Colors, p palette, width float32) {
-	if a.modelErr != "" {
-		a.modelsError(c, k, p)
-		return
-	}
-	if len(a.Models.Harnesses) == 0 {
-		more(c, p, "Reading the models…")
-		return
-	}
-	_, h := c.Size()
-	opened := a.startOpened()
-	ui.Scroll(c).FillWidth().MinHeight(0).MaxHeight(max(float32(h)-260, 200)).Children(func() {
-		ui.Column(c).FillWidth().Gap(kit.Space8).Children(func() {
-			kit.FieldLabel(c, k, "Other harness, model or effort")
-			for _, harness := range a.Models.Harnesses {
-				a.startRow(c, k, p, harness, width-2*kit.Space16, harness.Name == opened)
-			}
-		})
-	})
-}
-
-func (a *App) startOpened() string {
-	first := ""
-	for _, h := range a.Models.Harnesses {
-		pk := a.pickFor(h)
-		if pk.fold == foldOpen {
-			return h.Name
-		}
-		if first == "" && pk.fold == foldDefault && h.Missing == "" {
-			first = h.Name
-		}
-	}
-	return first
-}
-
-func (a *App) toggleStart(name string, open bool) {
-	for _, pk := range a.picks {
-		pk.fold = foldShut
-	}
-	if !open {
-		a.picks[name].fold = foldOpen
-	}
-}
-
-func (a *App) startRow(c *ui.Context, k kit.Colors, p palette, h Harness, width float32, open bool) {
-	harness := h
-	pk := a.pickFor(harness)
-	start := func(w float32) {
-		if kit.Button(c, k, "start:"+harness.Name, "Start "+harness.Name, w, a.locked() || harness.Missing != "" || needsModel(harness) && !hasModel(pk)) {
-			model, effort := a.chosenBare(harness, pk, true)
-			a.startSupervisor(harness.Name, model, effort, a.pickAccount(harness, pk))
-		}
-	}
-	ui.Column(c).Gap(kit.Space4).Children(func() {
-		head := ui.ButtonBase(c.Key("start-head:"+harness.Name)).FillWidth().Height(kit.Control).Padding(0, kit.Space10).
-			Gap(kit.Space6).Radius(kit.RadiusMD).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-			Border(1, k.Line).Label(harness.Name)
-		if open {
-			head.Background(k.Hover)
-		}
-		head.Children(func() {
-			ui.Text(c, harness.Name).FontSize(kit.Body.Size).Bold().Grow(1)
-			chevron := ui.Icon(c, kit.Icon("chevron")).TextColor(k.Muted)
-			if open {
-				chevron.Rotate(180)
-			}
-		})
-		if head.Clicked() {
-			a.toggleStart(harness.Name, open)
-		}
-		if harness.Missing != "" {
-			ui.Text(c, harness.Missing).FontSize(kit.Body.Size).TextColor(p.wait)
-		}
-		if !open {
-			return
-		}
-		ui.Row(c).FillWidth().Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
-			a.stripFields(c, k, harness, pk, width >= 520)
-			start(120)
-		})
-		a.accountField(c, k, harness, pk)
-		if unverified(harness, pk) {
-			ui.Text(c, "efforts unverified").FontSize(kit.Meta.Size).Bold().TextColor(p.wait)
-		}
-		if harness.Note != "" {
-			ui.Text(c, harness.Note).FontSize(kit.Meta.Size).TextColor(p.wait)
-		}
-	})
-}
-
-func (a *App) accountField(c *ui.Context, k kit.Colors, h Harness, pk *pick) {
-	if len(h.Accounts) == 0 {
-		return
-	}
-	a.pickAccount(h, pk)
-	ui.Row(c).FillWidth().Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			kit.SelectLabel(c, k, "Account", &pk.account, accountOptions(h))
-		})
-	})
-}
-
-func (a *App) stripFields(c *ui.Context, k kit.Colors, h Harness, pk *pick, wide bool) {
-	field := func(grow float32) ui.Element {
-		return ui.Column(c).Grow(grow).MinWidth(0)
-	}
-	effortField := func(grow float32) ui.Element {
-		if wide {
-			return field(grow)
-		}
-		return field(grow).MinWidth(96)
-	}
-	modelGrow, otherGrow, effortGrow := float32(2), float32(0), float32(1)
-	if wide {
-		modelGrow, otherGrow, effortGrow = 3, 2, 1.6
-	}
-	if len(h.Groups) == 0 {
-		field(1).Children(func() {
-			a.trackField(ui.TextInput(c, &pk.other).Placeholder("model").Label(h.Name + " model"))
-		})
-		placeholder := "effort"
-		if h.Name == "opencode" {
-			placeholder = "variant"
-		}
-		if !noVariant(h, pk, true) {
-			effortField(1).Children(func() {
-				a.trackField(ui.TextInput(c, &pk.effort).Placeholder(placeholder).Label(h.Name + " " + placeholder))
-			})
-		}
-		return
-	}
-	field(modelGrow).Children(func() {
-		kit.SelectScrolling(c, k, &pk.model, modelOptions(h, keepDefault(h)), &pk.scroll)
-	})
-	if wide {
-		field(otherGrow).Children(func() {
-			a.trackField(ui.TextInput(c, &pk.other).Placeholder("Other model").Label(h.Name + " other model"))
-		})
-	}
-	if noVariant(h, pk, true) {
-		return
-	}
-	options, hidden := effortOptions(h, pk.model, "default")
-	if hidden {
-		if h.Name != "opencode" {
-			pk.effort = ""
-			return
-		}
-		effortField(effortGrow).Children(func() {
-			a.trackField(ui.TextInput(c, &pk.effort).Placeholder("variant").Label(h.Name + " variant"))
-		})
-		return
-	}
-	pk.effort = listedEffort(h, pk.model, pk.effort)
-	effortField(effortGrow).Children(func() { kit.Select(c, k, &pk.effort, options) })
 }

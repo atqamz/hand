@@ -114,6 +114,9 @@ func layoutAsk(t *testing.T) *fixture {
 	return f
 }
 
+var startErrors = []string{"Unavailable", "omp: omp not found on the board's PATH; restart the board after installing it",
+	"commandcode: commandcode not found on the board's PATH; restart the board after installing it"}
+
 func layoutStopped(t *testing.T) *fixture {
 	f := goldenFixture(t)
 	setStatus(f, func(st *desktop.Status) {
@@ -345,11 +348,11 @@ func openRef(ref string) func(t *testing.T, app *desktop.App, tt *ui.Tester) {
 
 func layoutScenes() []layoutScene {
 	return []layoutScene{
-		{name: "empty", web: "e001", errors: []string{"omp not found on the board's PATH; restart the board after installing it"}, open: boardOpen(func(t *testing.T) *fixture { return emptyFixture() }, nil)},
+		{name: "empty", web: "e001", errors: startErrors, open: boardOpen(func(t *testing.T) *fixture { return emptyFixture() }, nil)},
 		{name: "ready", web: "e002", fresh: true, open: boardOpen(layoutReady, nil)},
 		{name: "working", web: "e003", fresh: true, open: boardOpen(layoutQueued, nil)},
 		{name: "blocked", web: "e004, e016", fresh: true, open: boardOpen(layoutBlocked, nil)},
-		{name: "stopped", web: "e005", fresh: true, open: boardOpen(layoutStopped, nil)},
+		{name: "stopped", web: "e005", fresh: true, errors: startErrors, open: boardOpen(layoutStopped, nil)},
 		{name: "many-tasks", web: "e007", fresh: true, open: boardOpen(layoutManyTasks, nil)},
 		{name: "long-task", web: "e00e", fresh: true, open: boardOpen(layoutLongTask, nil)},
 		{name: "deliverables", web: "e00f", fresh: true, open: boardOpen(layoutDeliverables, nil)},

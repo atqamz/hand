@@ -19,6 +19,7 @@ type itemLook struct {
 	head      ui.Color
 	line      ui.Color
 	ink, slug ui.Color
+	dash      bool
 }
 
 func lookOf(k kit.Colors, p palette, need Need) itemLook {
@@ -34,6 +35,10 @@ func lookOf(k kit.Colors, p palette, need Need) itemLook {
 	}
 	if tone == "decision" {
 		l.line = k.DecisionLine
+	}
+	if need.Kind == "nosup" {
+		l.head, l.ink = toneColors("fail", p)
+		l.line, l.dash = k.Fail, true
 	}
 	if l.ink != k.Muted {
 		l.slug = l.ink.Mix(k.FG, 0.45)
@@ -58,7 +63,12 @@ func (a *App) openItem(c *ui.Context, k kit.Colors, p palette, held float32) ui.
 		_, held = c.Size()
 	}
 	most := max(min(held, max(held*itemShare, itemWant)), itemLeast)
-	item := ui.Column(c.Key("item")).FillWidth().Shrink(0).Margin(kit.Space16, 0, 0).MaxHeight(most).Gap(kit.Space8).Selectable()
+	item := ui.Column(c.Key("item")).FillWidth().Shrink(0).Margin(kit.Space16, 0, 0).Gap(kit.Space8).Selectable()
+	if items[at].Kind == "nosup" {
+		most = max(held-kit.Space16, itemLeast)
+		item.MaxWidth(startCard).AlignSelf(ui.Center)
+	}
+	item.MaxHeight(most)
 	item.Children(func() {
 		if a.narrow {
 			if news, ok := a.newsNeed(items); ok {
@@ -80,7 +90,7 @@ func (a *App) openItem(c *ui.Context, k kit.Colors, p palette, held float32) ui.
 func (a *App) needRow(c *ui.Context, k kit.Colors, p palette, need Need, height float32, short func()) {
 	look, folded := lookOf(k, p, need), a.folded()
 	card := ui.Column(c.Key("card")).Shrink(1).MinHeight(0).Bind(&a.cardBox)
-	kit.Item(card, look.shape, k.Say, look.line)
+	kit.Item(card, look.shape, k.Say, look.line, look.dash)
 	veil := false
 	if !folded && need.Kind == "decision" {
 		card.DroppedFiles()
@@ -124,7 +134,7 @@ func (a *App) itemHead(c *ui.Context, k kit.Colors, p palette, need Need, look i
 	if !folded {
 		kit.ItemHead(head, look.shape, look.head)
 	} else {
-		head.Description(needWord(need.Kind) + " " + need.Ref + ", folded")
+		head.Description(needName(need) + ", folded")
 	}
 	if folded && a.boardFocus {
 		a.boardFocus = false

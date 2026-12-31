@@ -119,7 +119,7 @@ func TestAStoppedBoardIsNeverAllClear(t *testing.T) {
 		{"a retry, narrow", 400, func(app *desktop.App, _ *fakeClock) { app.Retry() }},
 	} {
 		inBothThemes(t, tc.name, func(t *testing.T, dark bool) {
-			f := emptyFixture()
+			f := clearFixture()
 			app, tt, clock := polledApp(t, f, tc.width)
 			tt.SetDark(dark)
 			app.Tab = "needs"

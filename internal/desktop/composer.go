@@ -24,6 +24,10 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float
 	box := ui.Column(c).Key("composer").Label("Composer").MaxWidth(composerMax).
 		Margin(0, m, kit.Space16).Padding(kit.Space4, kit.Space4, kit.Space8).
 		Radius(kit.RadiusLG).Background(k.BG).Border(1, k.LineStrong)
+	down := a.unsupervised()
+	if down {
+		box.BorderStyle(ui.BorderDashed)
+	}
 	if a.attachSay != "" {
 		c.Announce(a.attachSay)
 		a.attachSay = ""
@@ -34,7 +38,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float
 		clip := c.Services()
 		var message ui.Element
 		ui.Row(c).FillWidth().AlignItems(ui.End).Wrap().Justify(ui.End).Bind(&a.fieldBox).Children(func() {
-			message = ui.TextAreaBase(c, &a.Draft).Label("Message the supervisor").Placeholder("Message the supervisor").
+			message = ui.TextAreaBase(c, &a.Draft).Label("Message the supervisor").Placeholder(a.composerAsks()).
 				Lines(1, composerLines(viewport, taken)).FixedLineHeight(kit.Body.Line).
 				Grow(1).MinWidth(0).MinHeight(kit.Tap).Padding(kit.Space8, kit.Space10).Disabled(a.Busy).
 				TextColor(k.FG).PlaceholderColor(k.Muted).
@@ -59,7 +63,7 @@ func (a *App) composer(c *ui.Context, k kit.Colors, p palette, pane, taken float
 				if kit.IconButton(c, k, "composer:attach", "Attach files", "attach") {
 					a.PickFiles()
 				}
-				if key := a.sendKeyHint(pane); key != "" {
+				if key := a.sendKeyHint(pane); key != "" && !down {
 					kit.Keys(c, k, key)
 				}
 				a.sendButton(c, k)
@@ -128,7 +132,7 @@ func (a *App) composerBasis(c *ui.Context, message ui.Element) float32 {
 }
 
 func (a *App) composerRim() float32 {
-	if a.Status.ComposerHint == "" {
+	if a.waitsHint() == "" {
 		return composerRim
 	}
 	return composerRim + kit.Meta.Line + kit.Space4
@@ -143,7 +147,7 @@ func composerLines(viewport, taken float32) int {
 }
 
 func (a *App) composerHint(c *ui.Context, k kit.Colors, p palette) {
-	hint := strings.Replace(a.Status.ComposerHint, " in Needs", "", 1)
+	hint := strings.Replace(a.waitsHint(), " in Needs", "", 1)
 	if hint == "" {
 		return
 	}
@@ -216,25 +220,14 @@ func (a *App) draftNote() string {
 	return "Draft saved " + a.draftAt.Format("15:04")
 }
 
-func (a *App) startFormInHead() bool {
-	return a.known() && headShowsResume(a.Status.Supervisor)
-}
-
-func (a *App) sendStyle(k kit.Colors) (bg, fg, edge ui.Color) {
-	if a.startFormInHead() {
-		return k.BG, k.FG, k.LineStrong
-	}
-	return k.Primary, k.OnPrimary, ui.Transparent
-}
-
 func (a *App) sendButton(c *ui.Context, k kit.Colors) {
 	label := "Send"
 	if a.Busy {
 		label = "Sending…"
 	}
-	bg, fg, edge := a.sendStyle(k)
+	bg, fg, edge := k.Primary, k.OnPrimary, ui.Transparent
 	_, names := a.readyChips()
-	disabled := a.Busy || a.attaching() > 0 || strings.TrimSpace(a.Draft) == "" && len(names) == 0
+	disabled := a.Busy || a.unsupervised() || a.attaching() > 0 || strings.TrimSpace(a.Draft) == "" && len(names) == 0
 	if disabled {
 		bg, fg, edge = k.BG, k.Muted, k.Line
 	}

@@ -18,6 +18,7 @@ const (
 	receiptFor       = 4 * time.Second
 	receiptWarnFor   = 12 * time.Second
 	errorFor         = 8 * time.Second
+	clearSign        = 40
 	noteRequiredText = "Write your answer: that option asks for one."
 )
 
@@ -116,7 +117,7 @@ func (a *App) visibleNeeds() []Need {
 	items := a.Status.Needs.Items
 	a.reconcileSent()
 	if len(a.ackDone) == 0 {
-		return items
+		return a.withStart(items)
 	}
 	out := make([]Need, 0, len(items))
 	for _, n := range items {
@@ -124,7 +125,7 @@ func (a *App) visibleNeeds() []Need {
 			out = append(out, n)
 		}
 	}
-	return out
+	return a.withStart(out)
 }
 
 func (a *App) waitingNeeds() int {
@@ -334,6 +335,8 @@ func (a *App) ticketSlug(n Need) string {
 		task = n.Task
 	}
 	switch {
+	case n.Kind == "nosup" && n.Excerpt != "":
+		return "work waits"
 	case n.AttemptMeta != nil:
 		return joined(task, strings.TrimSpace(accountLabel(n.AttemptMeta.Harness, n.AttemptMeta.Account)+" "+n.AttemptMeta.Model))
 	case n.Kind == "blocked" || n.Kind == "resume":
@@ -366,7 +369,7 @@ func (a *App) rowSpec(c *ui.Context, k kit.Colors, n Need) kit.RowSpec {
 		Word:   capitalize(strings.ToLower(a.needWord(n))),
 		Line:   joined(n.Ref, needAge(n.CreatedAt, a.now()), slug),
 		Inert:  !needHasBody(n) || wasSent,
-		Label:  needWord(n.Kind) + " " + n.Ref + ": " + needLabel(n),
+		Label:  needName(n) + ": " + needLabel(n),
 		Menu:   a.needMenu(c, n),
 	}
 }
@@ -429,7 +432,7 @@ func (a *App) waitingList(c *ui.Context, k kit.Colors, p palette, items []Need) 
 	if !a.railReady() {
 		return
 	}
-	a.noteRows(c, items)
+	a.noteRows(c)
 	open := a.unfolded()
 	a.trackRail(items)
 	focus := ""
@@ -467,7 +470,7 @@ func (a *App) needList(c *ui.Context, k kit.Colors, p palette, items []Need, ope
 	shown := a.shownInChat(items)
 	pointing := func(i int) bool { return i < len(slots) && slots[i].ghost < 0 && needKey(slots[i].need) == shown }
 	var gone []int
-	ui.Column(c).AlignItems(ui.Stretch).Padding(0, kit.Space8).Label("Tickets").HandleInput(a.rowPressed(c, items)).Children(func() {
+	ui.Column(c).AlignItems(ui.Stretch).Padding(0, kit.Space8).Label("Tickets").HandleInput(a.rowPressed(c)).Children(func() {
 		for i, s := range slots {
 			if s.ghost >= 0 {
 				g := &a.railGhosts[s.ghost]
@@ -487,7 +490,7 @@ func (a *App) needList(c *ui.Context, k kit.Colors, p palette, items []Need, ope
 			spec.Parted = i < len(slots)-1 && !pointing(i) && !pointing(i+1)
 			if key == shown {
 				look := lookOf(k, p, s.need)
-				spec.Open = &kit.RowOpen{Shape: look.shape, Fill: look.head, Line: look.line, Ink: look.slug, Tail: !a.narrow}
+				spec.Open = &kit.RowOpen{Shape: look.shape, Fill: look.head, Line: look.line, Ink: look.slug, Dashed: look.dash, Tail: !a.narrow}
 			}
 			if s.need.Kind == "report" && !spec.Inert {
 				spec.Side = func() { a.rowMark(c, k, s.need, key == shown) }
@@ -535,17 +538,20 @@ func (a *App) rowMark(c *ui.Context, k kit.Colors, need Need, open bool) {
 
 func (a *App) waitingHead(c *ui.Context, k kit.Colors, p palette, items []Need) {
 	if len(items) == 0 {
-		ui.Column(c).Padding(kit.Space8, kit.ListEdge).Children(func() {
-			if n := a.waitingNeeds(); n > 0 {
+		ui.Column(c).Padding(kit.Space8, kit.ListEdge).Gap(kit.Space4).Children(func() {
+			switch n := a.waitingNeeds(); {
+			case n > 0:
 				ui.Textf(c, "%d more waiting", n).FontSize(kit.Meta.Size).TextColor(k.Muted)
-			} else {
-				a.allClear(c, k)
+			case a.allClear():
+				a.clearHead(c, k)
+			default:
+				ui.Text(c, "Nothing is waiting on you.").FontSize(kit.Body.Size).TextColor(k.Muted)
 				a.clearedToday(c, k)
 			}
 		})
 	} else {
 		kit.ListHead(c, k, "Waiting on you", func() {
-			if n := a.waitingNeeds(); n > 0 {
+			if n, _ := a.listWaits(); n > 0 {
 				bg, fg := a.needsCounts(p)
 				kit.CountPill(c, strconv.Itoa(n), bg, fg)
 			}
@@ -731,7 +737,7 @@ func (a *App) needKeys(c *ui.Context, items []Need, open string) {
 	case need.Kind == "report" && !(a.folded() && needKey(need) == a.railOpen) && keyTicketRead.pressed(c) && !a.settling():
 		a.Ack(need.Report)
 	case needKey(need) == open && a.pressNth(c, need):
-	case !a.settling() && (open == "" || !a.anyPick()) && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && keyTicketOpen.pressed(c):
+	case !a.settling() && (open == "" || !a.anyPick()) && !c.Focused(a.pager[0]) && !c.Focused(a.pager[1]) && !a.onStart(c) && keyTicketOpen.pressed(c):
 		if open == needKey(need) {
 			a.toggleNeed(open, needKey(items[0]), true)
 		} else if a.railListed() {
@@ -830,22 +836,28 @@ func digitKeyed(ch keyChoice) bool {
 	return len(ch.Keys) == 1 && len(ch.Keys[0]) == 1 && ch.Keys[0][0] >= '1' && ch.Keys[0][0] <= '9'
 }
 
-func (a *App) allClear(c *ui.Context, k kit.Colors) {
+func (a *App) allClear() bool {
+	sup := a.Status.Supervisor
+	return a.statusRead && !a.recalled && !a.statusOld() && a.waitingNeeds() == 0 && len(a.visibleNeeds()) == 0 &&
+		sup != nil && sup.Status == "running" && a.Status.Line != "unreachable"
+}
+
+func (a *App) clearHead(c *ui.Context, k kit.Colors) {
 	n := a.Status.Needs
-	rest := ""
+	since := ""
 	if n.Cleared != "" {
-		rest += " since " + stamp(n.Cleared)
+		since = "since " + stamp(n.Cleared)
 	}
-	if n.Summary != "" {
-		rest += " · " + n.Summary
-	}
-	ui.Row(c).Gap(kit.Space6).AlignItems(ui.Center).Wrap().Children(func() {
-		ui.Icon(c, kit.Sign(kit.SignDone, 16)).TextColor(k.SignDone)
-		ui.Text(c, "All clear").FontSize(kit.Body.Size).Bold()
-		if rest = strings.TrimSpace(rest); rest != "" {
-			ui.Text(c, rest).FontSize(kit.Body.Size).TextColor(k.Muted)
-		}
+	ui.Row(c).Gap(kit.Space10).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, kit.Sign(kit.SignDone, 28)).Size(clearSign, clearSign).TextColor(k.SignDone).Shrink(0)
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Text(c, "All clear").FontSize(kit.Display.Size).FixedLineHeight(kit.Display.Line).Bold().SingleLine()
+			a.clearedToday(c, k)
+		})
 	})
+	if rest := joined(since, n.Summary); rest != "" {
+		ui.Text(c, rest).FontSize(kit.Meta.Size).TextColor(k.Muted)
+	}
 }
 
 func (a *App) unlessWord(need Need, status string) string {
@@ -939,7 +951,7 @@ func (a *App) needBody(c *ui.Context, k kit.Colors, p palette, need Need) {
 		case "resume":
 			a.resumeNeedBody(c, need)
 		case "nosup":
-			a.nosupNeedBody(c, k, need)
+			a.startNeedBody(c, k, p, need)
 		case "stalled":
 			a.stalledNeedBody(c, need)
 		case "limited":
@@ -1105,30 +1117,11 @@ func (a *App) resumeNeedBody(c *ui.Context, need Need) {
 	}
 	sup := a.Status.Supervisor
 	ui.Row(c).Gap(kit.Space8).Children(func() {
-		if (need.Kind == "resume" || sup != nil && sup.Resumable) &&
-			ui.Button(c.Key("sup-resume:"+need.Kind+need.Ref), label).Disabled(a.locked()).Clicked() {
+		if ui.Button(c.Key("sup-resume:"+need.Kind+need.Ref), label).Disabled(a.locked()).Clicked() {
 			a.Supervise("resume")
 		}
-		if ui.Button(c.Key("sup-start:"+need.Kind+need.Ref), "New session").Disabled(a.locked() || sup == nil || !canSupervise(sup, "start")).Clicked() {
+		if ui.Button(c.Key("sup-start:"+need.Kind+need.Ref), "New session").Disabled(a.locked() || a.statusOld() || sup == nil || !canSupervise(sup, "start")).Clicked() {
 			a.Supervise("start")
-		}
-	})
-}
-
-func (a *App) nosupNeedBody(c *ui.Context, k kit.Colors, need Need) {
-	if a.Status.Supervisor != nil {
-		a.resumeNeedBody(c, need)
-		return
-	}
-	ui.Text(c, "No supervisor has run in this fleet. Start one:").FontSize(kit.Body.Size).TextColor(k.Muted)
-	ui.Row(c).Gap(kit.Space8).Wrap().Children(func() {
-		for _, h := range a.Models.Harnesses {
-			pk := a.pickFor(h)
-			off := a.locked() || h.Missing != "" || needsModel(h) && !hasModel(pk)
-			if ui.Button(c.Key("nosup-start:"+h.Name), "Start "+h.Name).Disabled(off).Clicked() {
-				model, effort := a.chosenBare(h, pk, true)
-				a.startSupervisor(h.Name, model, effort, a.pickAccount(h, pk))
-			}
 		}
 	})
 }
@@ -1243,6 +1236,8 @@ func (a *App) needAnswer(c *ui.Context, k kit.Colors, p palette, need Need) func
 		}
 	case "worker":
 		return func() { a.workerKeyButtons(c, p, need) }
+	case "nosup":
+		return func() { a.startAnswer(c, k, p, need) }
 	case "report":
 		return func() {
 			ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {

@@ -455,6 +455,15 @@ func (a *App) noteList(items []Need) {
 	for _, n := range items {
 		list = append(list, needKey(n))
 	}
+	if a.allClear() {
+		done, _ := a.deliveredToday()
+		for _, r := range a.workers() {
+			list = append(list, workerFocus+r.Ref)
+		}
+		for _, r := range done {
+			list = append(list, deliveredFocus+r.Ref)
+		}
+	}
 	if a.hold.drawn && !slices.Equal(list, a.hold.list) {
 		a.hold.shifted = a.now()
 	}
@@ -473,16 +482,16 @@ func (a *App) rowAt(key string) *ui.Handle {
 	return h
 }
 
-func (a *App) noteRows(c *ui.Context, items []Need) {
+func (a *App) noteRows(c *ui.Context) {
 	w, h := c.Size()
 	port, body := a.listPort.Bounds(c), a.listBody.Bounds(c)
 	is := rowPlaces{size: [2]float32{w, h}, port: port.Y, end: scrollEnd{port.Y - body.Y, body.H - port.H}, at: map[string]float32{}}
-	for _, n := range items {
-		if box := a.rowAt(needKey(n)).Bounds(c); box.H > 0 {
-			is.at[needKey(n)] = box.Y - body.Y
+	for key, row := range a.rowBoxes {
+		if box := row.Bounds(c); box.H > 0 && slices.Contains(a.hold.list, key) {
+			is.at[key] = box.Y - body.Y
 		}
 	}
-	maps.DeleteFunc(a.rowBoxes, func(key string, _ *ui.Handle) bool { return a.needAt(items, key) < 0 })
+	maps.DeleteFunc(a.rowBoxes, func(key string, _ *ui.Handle) bool { return !slices.Contains(a.hold.list, key) })
 	was := a.hold.rows
 	a.hold.rows = is
 	if was.size != is.size || len(was.at) == 0 {
@@ -497,13 +506,13 @@ func (a *App) noteRows(c *ui.Context, items []Need) {
 	}
 }
 
-func (a *App) rowPressed(c *ui.Context, items []Need) func(ui.InputEvent) bool {
+func (a *App) rowPressed(c *ui.Context) func(ui.InputEvent) bool {
 	return func(ev ui.InputEvent) bool {
 		a.pointerDown(ev)
 		if ev.Kind != ui.InputPointerDown || ev.Button != 0 {
 			return false
 		}
-		a.noteRows(c, items)
+		a.noteRows(c)
 		return !a.stood()
 	}
 }
@@ -530,7 +539,10 @@ func (a *App) newsNeed(items []Need) (Need, bool) {
 }
 
 func waitingText(n Need) string {
-	return needWord(n.Kind) + " " + n.Ref + " is waiting: " + needLabel(n)
+	if n.Kind == "nosup" {
+		return needName(n) + ": " + needLabel(n)
+	}
+	return needName(n) + " is waiting: " + needLabel(n)
 }
 
 func (a *App) newsRow(c *ui.Context, k kit.Colors, p palette, items []Need, n Need) {
@@ -541,10 +553,14 @@ func (a *App) newsRow(c *ui.Context, k kit.Colors, p palette, items []Need, n Ne
 	}
 	bg, _ := toneColors(needTone(n), p)
 	ui.Row(c).Height(kit.Control-kit.Space8).Shrink(0).Gap(kit.Space8).Padding(0, 0, 0, kit.Space8).
-		AlignItems(ui.Center).Radius(kit.RadiusMD).Background(bg).Label("New ticket " + n.Ref).Children(func() {
+		AlignItems(ui.Center).Radius(kit.RadiusMD).Background(bg).Label(strings.TrimSpace("New ticket " + n.Ref)).Children(func() {
 		stateSign(c, k, needState(n)).Shrink(0)
-		ui.Text(c, n.Ref+" is waiting").FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
-		if a.triageButton(c, k, "news:"+key, "Open "+n.Ref, "", false, nil) && a.stood() {
+		said := n.Ref + " is waiting"
+		if n.Ref == "" {
+			said = needWord(n.Kind)
+		}
+		ui.Text(c, said).FontSize(kit.Meta.Size).Bold().TextColor(k.FG).SingleLine()
+		if a.triageButton(c, k, "news:"+key, strings.TrimSpace("Open "+n.Ref), "", false, nil) && a.stood() {
 			a.toggleNeed(key, needKey(items[0]), false)
 		}
 	})

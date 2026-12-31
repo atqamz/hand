@@ -245,7 +245,7 @@ func TestALongAskCannotEatTheChatPane(t *testing.T) {
 }
 
 func TestAResumableHeadLeadsWithAPrimaryResumeAndKeepsStartInTheMenu(t *testing.T) {
-	f := statusWith(t, func(s *desktop.Supervisor) { s.Status, s.Live, s.Resumable = "interrupted", false, true })
+	f := resumableFixture(t)
 	tt := sized(t, newApp(t, f), 1100, 760, false)
 	resume, ok := tt.Find("Resume")
 	more, _ := tt.Find("More")

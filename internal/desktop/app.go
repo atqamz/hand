@@ -305,6 +305,9 @@ type App struct {
 	modelsGen      int
 	change         pick
 	picks          map[string]*pick
+	startHarness   string
+	startErr       string
+	startSay       string
 	Timeline       Timeline
 	Tasks          Tasks
 	Task           TaskDetail
@@ -692,6 +695,7 @@ func (a *App) SelectFleet(id string) {
 	a.base = BoardScreen
 	a.Models, a.modelErr, a.modelOpen, a.modelsFor = Models{}, "", false, ""
 	a.picks, a.change, a.modelsAgain, a.modelsBusy = nil, pick{}, false, false
+	a.startHarness, a.startErr, a.startSay = "", "", ""
 	a.modelsGen++
 	a.hold = heldTicket{}
 	if was != "" {
@@ -1121,7 +1125,7 @@ func (a *App) CloseViewer() {
 	if a.Screen == BoardScreen {
 		return
 	}
-	if a.openerRef != "" && !a.liveRef(a.openerRef) || a.Screen == DocScreen && a.base == BoardScreen {
+	if a.openerRef != "" && !a.liveRef(a.openerRef) || a.Screen == DocScreen && a.base == BoardScreen && !strings.HasPrefix(a.focusBack, deliveredFocus) {
 		a.boardFocus = true
 	} else if a.rowShown(a.focusBack) {
 		a.refocus, a.refocusAge = a.focusBack, 0
@@ -1148,6 +1152,10 @@ func (a *App) CloseViewer() {
 func (a *App) rowShown(key string) bool {
 	if ref, worker := strings.CutPrefix(key, workerFocus); worker {
 		return slices.ContainsFunc(a.workers(), func(r TaskRow) bool { return r.Ref == ref })
+	}
+	if ref, done := strings.CutPrefix(key, deliveredFocus); done {
+		rows, _ := a.deliveredToday()
+		return slices.ContainsFunc(rows, func(r TaskRow) bool { return r.Ref == ref })
 	}
 	return a.taskRowRef(key)
 }
@@ -1567,7 +1575,7 @@ func (a *App) Send() {
 	sentIDs, names := a.readyChips()
 	failedIDs := a.failedChips()
 	prose := strings.TrimSpace(text) != ""
-	if a.Busy || a.Model == nil || a.Fleet.ID == "" || a.attaching() > 0 || !prose && len(names) == 0 {
+	if a.Busy || a.Model == nil || a.Fleet.ID == "" || a.unsupervised() || a.attaching() > 0 || !prose && len(names) == 0 {
 		return
 	}
 	body := text
@@ -1781,6 +1789,7 @@ func (a *App) setStatus(st Status) {
 		a.statusBehind = false
 		a.Stale = cmp.Or(a.reads[readScreen].err, a.reads[readTasks].err)
 	}
+	a.settleStart()
 	a.sweepAnswers()
 	a.nameFleet(st.FleetName)
 	a.syncAttention()
@@ -1914,6 +1923,7 @@ func (a *App) runControl(name string, call func(context.Context) (Control, error
 	id, ctx, cancel := a.nextLoad()
 	post := a.Post
 	a.Busy, a.BusyAction = true, name
+	a.startErr = ""
 	a.disarmStop()
 	applied := func(c Control) {
 		if id != a.loadID {
@@ -1938,6 +1948,9 @@ func (a *App) runControl(name string, call func(context.Context) (Control, error
 		a.Busy, a.BusyAction = false, ""
 		a.ActionErr = friendly(err)
 		a.ActionWarn = false
+		if name == "start" {
+			a.startFailed()
+		}
 	}
 	fetch := func() {
 		st, err := call(ctx)

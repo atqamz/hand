@@ -604,10 +604,14 @@ func (a *App) busy() bool {
 }
 
 func (a *App) needsCounts(p palette) (bg, fg ui.Color) {
-	if a.Status.Needs.Worst == "" {
+	_, worst := a.listWaits()
+	switch worst {
+	case "":
 		return p.neutralBG, p.neutral
+	case "nosup":
+		return toneColors("fail", p)
 	}
-	return toneColors(a.Status.Needs.Worst, p)
+	return toneColors(worst, p)
 }
 
 func (a *App) topBar(c *ui.Context, k kit.Colors, p palette) {
@@ -624,9 +628,10 @@ func (a *App) topBar(c *ui.Context, k kit.Colors, p palette) {
 	var tabs []kit.Tab
 	if a.boardShown() {
 		bg, fg := a.needsCounts(p)
+		waits, worst := a.listWaits()
 		cur := func(tab string) bool { return !a.viewerOpen() && a.underScreen() == BoardScreen && a.tab() == tab }
-		need := kit.Tab{Key: tabNeeds, Label: "Needs", Current: cur(tabNeeds), Count: a.waitingNeeds(), CountBG: bg, CountFG: fg}
-		if name := stateIconName(a.Status.Needs.Worst); a.Status.Needs.Worst != "" && name != "close" {
+		need := kit.Tab{Key: tabNeeds, Label: "Needs", Current: cur(tabNeeds), Count: waits, CountBG: bg, CountFG: fg}
+		if name := stateIconName(worst); worst != "" && name != "close" {
 			need.Icon, need.IconColor = kit.Sign(name, 16), kit.SignColor(k, name)
 		}
 		tabs = []kit.Tab{
@@ -917,6 +922,7 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) 
 				}
 				a.waitingList(c, k, p, items)
 				a.workingList(c, k, p)
+				a.deliveredList(c, k)
 				a.shareLines(c, p)
 			})
 		})
@@ -937,6 +943,7 @@ func (a *App) listColumn(c *ui.Context, k kit.Colors, p palette, items []Need, s
 				ui.Column(c).Gap(kit.Space8).Padding(0, kit.Space8).Children(func() { a.limitCards(c, p) })
 				a.waitingList(c, k, p, items)
 				a.workingList(c, k, p)
+				a.deliveredList(c, k)
 				ui.Column(c).Padding(0, kit.ListEdge).Children(func() { a.shareLines(c, p) })
 			})
 		})
@@ -945,6 +952,9 @@ func (a *App) listColumn(c *ui.Context, k kit.Colors, p palette, items []Need, s
 
 func (a *App) boardErr() string {
 	shown := len(a.visibleNeeds())
+	if a.startAdded() {
+		shown--
+	}
 	if a.narrow && a.tab() == tabWorking {
 		shown = len(a.workers())
 	}
@@ -1208,6 +1218,8 @@ func capitalize(s string) string {
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
 }
+
+func needName(need Need) string { return strings.TrimSpace(needWord(need.Kind) + " " + need.Ref) }
 
 func needRef(need Need) string {
 	refs := map[string]string{"decision": need.Decision, "report": need.Report, "attempt": need.Attempt, "task": need.Task}

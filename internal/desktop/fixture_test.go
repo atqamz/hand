@@ -111,6 +111,7 @@ type fixture struct {
 	pollDone       chan struct{}
 	pollErr        error
 	statusErr      error
+	statusSame     bool
 	screenErr      error
 	pollScreen     desktop.Screen
 	pollRef        string
@@ -443,6 +444,8 @@ func (f *fixture) Poll(ctx context.Context, id string, screen desktop.Screen, re
 		p.StatusFresh, p.StatusRead = false, false
 	case f.statusErr != nil:
 		p.StatusFresh, p.StatusRead, p.StatusErr = false, false, f.statusErr
+	case f.statusSame:
+		p.StatusFresh = false
 	}
 	return p, nil
 }
@@ -899,6 +902,14 @@ func emptyFixture() *fixture {
 		decision: map[string]desktop.DecisionDetail{},
 		report:   map[string]desktop.ReportDetail{},
 	}
+}
+
+func clearFixture() *fixture {
+	f := emptyFixture()
+	st := f.status[fleetID]
+	st.Supervisor = &desktop.Supervisor{Ref: "s1", Harness: "claude", Model: "sonnet", Effort: "low", Status: "running", Live: true}
+	f.status[fleetID] = st
+	return f
 }
 
 func errorFixture() *fixture {

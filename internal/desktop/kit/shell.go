@@ -116,12 +116,12 @@ func MenuPanel(c *ui.Context, k Colors, panel ui.Element, width, height float32)
 
 type Option struct{ Value, Label string }
 
-func Select(c *ui.Context, k Colors, value *string, options []Option) {
-	selectField(c, k, "", value, options, nil)
+func Select(c *ui.Context, k Colors, value *string, options []Option) ui.Element {
+	return selectField(c, k, "", value, options, nil)
 }
 
-func SelectScrolling(c *ui.Context, k Colors, value *string, options []Option, state *ui.ScrollState) {
-	selectField(c, k, "", value, options, state)
+func SelectScrolling(c *ui.Context, k Colors, value *string, options []Option, state *ui.ScrollState) ui.Element {
+	return selectField(c, k, "", value, options, state)
 }
 
 func SelectLabel(c *ui.Context, k Colors, label string, value *string, options []Option) ui.Element {

@@ -227,6 +227,10 @@ func SetTaskColumnWidth(a *App, id string, w float32) {
 
 func RailOpen(a *App) string { return a.railOpen }
 
+func ComposerAsks(a *App) string { return a.composerAsks() }
+
+func ListWaits(a *App) (int, string) { return a.listWaits() }
+
 func DocPictureHeld(a *App) int { return a.docPictureHeld() }
 
 func ReadFirstTicket(a *App) { a.hold.change = time.Time{} }

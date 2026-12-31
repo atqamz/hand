@@ -13,6 +13,8 @@ const (
 const (
 	ItemInset    = 14
 	itemLine     = 1.5
+	itemDash     = 6
+	itemGap      = 5
 	itemCorner   = 14
 	itemPaper    = 3
 	itemTailAt   = 20
@@ -41,24 +43,30 @@ func ItemShapeOf(sign string) ItemShape {
 	return ItemPaper
 }
 
-func Item(el ui.Element, shape ItemShape, fill, line ui.Color) {
-	itemDraw(el, shape, fill, line, itemTailed)
+func Item(el ui.Element, shape ItemShape, fill, line ui.Color, dashed bool) {
+	itemDraw(el, shape, fill, line, dashed, itemTailed)
 }
 
-func ItemRow(el ui.Element, shape ItemShape, fill, line ui.Color, tail bool) {
+func ItemRow(el ui.Element, shape ItemShape, fill, line ui.Color, dashed, tail bool) {
 	edge := itemClosed
 	if tail {
 		edge = itemPointing
 	}
-	itemDraw(el, shape, fill, line, edge)
+	itemDraw(el, shape, fill, line, dashed, edge)
 }
 
-func itemDraw(el ui.Element, shape ItemShape, fill, line ui.Color, edge itemEdge) {
+func itemDraw(el ui.Element, shape ItemShape, fill, line ui.Color, dashed bool, edge itemEdge) {
 	inset := func(b ui.Rect) ui.Rect {
 		return ui.Rect{X: b.X + itemLine/2, Y: b.Y + itemLine/2, W: b.W - itemLine, H: b.H - itemLine}
 	}
 	el.Draw(func(p *ui.Painter, b ui.Rect) { p.FillPath(itemPath(inset(b), shape, edge), fill) })
-	el.DrawOver(func(p *ui.Painter, b ui.Rect) { p.StrokePath(itemPath(inset(b), shape, edge), itemLine, line) })
+	el.DrawOver(func(p *ui.Painter, b ui.Rect) {
+		path := itemPath(inset(b), shape, edge)
+		if dashed {
+			path.Dash(0, itemDash, itemGap)
+		}
+		p.StrokePath(path, itemLine, line)
+	})
 }
 
 func ItemHead(el ui.Element, shape ItemShape, fill ui.Color) {
