@@ -43,6 +43,7 @@ const (
 	signInWait  = 45 * time.Second
 	signInOpens = 5 * time.Minute
 	signInKept  = time.Minute
+	signInLost  = "the Board restarted, or another window closed the sign-in"
 )
 
 func (s SignInStep) body() map[string]string {
@@ -243,10 +244,12 @@ func (a *App) takeSignIn(got *SignIn) {
 	was := a.si.now
 	a.si.err = ""
 	if got == nil || got.ID != was.ID {
-		a.li.notice = "The sign-in of " + shareLabel(was.Harness, was.Account) + " was closed."
-		a.acc.say = a.li.notice
-		a.closeSignIn()
-		return
+		if !was.Running {
+			return
+		}
+		lost := *was
+		lost.Running, lost.Why, lost.Cursor = false, signInLost, nil
+		got = &lost
 	}
 	if got.Revision < was.Revision {
 		return
