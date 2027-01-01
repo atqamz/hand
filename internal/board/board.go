@@ -25,6 +25,7 @@ import (
 	"github.com/atqamz/hand/internal/harness"
 	"github.com/atqamz/hand/internal/luvus"
 	"github.com/atqamz/hand/internal/markdown"
+	"github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transcript"
@@ -110,6 +111,8 @@ type Board struct {
 	screenSums shared[uint64]
 	logins     loginChecks
 	signIns    signIns
+	ordered    sync.Map
+	clock      func() runner.Moment
 	usageCache tokenusage.Cache
 	computed   atomic.Int64
 	boot       int64
@@ -150,7 +153,7 @@ func New(st *state.Store, token string, o Options) http.Handler {
 	if o.Beat <= 0 {
 		o.Beat = 15 * time.Second
 	}
-	b := &Board{st: st, token: token, o: o, mux: &trackedMux{ServeMux: http.NewServeMux()}, companions: companions{codes: map[string]pairCode{}, tries: map[string]burst{}, seen: map[int64]time.Time{}, asked: map[int64]time.Time{}}, refresh: refresher{busy: map[string]bool{}, started: map[string]time.Time{}}}
+	b := &Board{st: st, token: token, o: o, clock: runner.Now, mux: &trackedMux{ServeMux: http.NewServeMux()}, companions: companions{codes: map[string]pairCode{}, tries: map[string]burst{}, seen: map[int64]time.Time{}, asked: map[int64]time.Time{}}, refresh: refresher{busy: map[string]bool{}, started: map[string]time.Time{}}}
 	b.boot = b.now().UnixNano()
 	b.mux.HandleFunc("GET /alerts/feed", b.alertFeed)
 	add := func(rt apiRoute) {

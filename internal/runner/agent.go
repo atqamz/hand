@@ -81,7 +81,15 @@ type Agent struct {
 	Note    func(link, detail string)
 	Report  time.Duration
 
-	said string
+	said  string
+	clock func() Moment
+}
+
+func (a *Agent) now() Moment {
+	if a.clock != nil {
+		return a.clock()
+	}
+	return Now()
 }
 
 func (a *Agent) note(link, detail string) {
@@ -130,16 +138,17 @@ func (a *Agent) Run(ctx context.Context) error {
 }
 
 type session struct {
-	a    *Agent
-	hc   *http.Client
-	base string
-	sent chan struct{}
+	a     *Agent
+	hc    *http.Client
+	base  string
+	sent  chan struct{}
+	asked Moment
 }
 
 type event struct {
 	name string
 	data []byte
-	read time.Time
+	read Moment
 }
 
 func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
@@ -157,7 +166,7 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 	}()
 	tr := &http.Transport{ResponseHeaderTimeout: answerWait, IdleConnTimeout: 20 * time.Second}
 	defer tr.CloseIdleConnections()
-	l := session{a: a, hc: &http.Client{Transport: tr}, base: "http://" + addr + "/" + g.Fleet + "/api/v1/runner/", sent: make(chan struct{}, 1)}
+	l := session{a: a, hc: &http.Client{Transport: tr}, base: "http://" + addr + "/" + g.Fleet + "/api/v1/runner/", sent: make(chan struct{}, 1), asked: a.now()}
 
 	quiet := time.AfterFunc(answerWait, cancel)
 	defer quiet.Stop()
@@ -195,7 +204,7 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 					}
 				}
 				if e.name != "beat" && e.name != "" {
-					e.read = time.Now().Round(0)
+					e.read = a.now()
 					select {
 					case events <- e:
 					case <-ctx.Done():
@@ -386,13 +395,14 @@ func (l session) hello(ctx context.Context, data []byte) error {
 	return l.a.Work.Rebase(ctx, h.Through)
 }
 
-func (l session) order(ctx context.Context, data []byte, read time.Time, refuse string) error {
+func (l session) order(ctx context.Context, data []byte, read Moment, refuse string) error {
 	var o struct {
 		ID        string          `json:"id"`
 		Kind      string          `json:"kind"`
 		Body      json.RawMessage `json:"body"`
 		CreatedAt string          `json:"created_at"`
 		AgeMS     int64           `json:"age_ms"`
+		SinceMS   int64           `json:"since_ms"`
 	}
 	if err := json.Unmarshal(data, &o); err != nil {
 		return errors.New("an order cannot be read")
@@ -401,7 +411,13 @@ func (l session) order(ctx context.Context, data []byte, read time.Time, refuse 
 	if err != nil || id < 1 {
 		return errors.New("an order has no readable id")
 	}
-	age := time.Duration(o.AgeMS)*time.Millisecond + max(time.Since(read), 0)
+	now := l.a.now()
+	wait, late := now.Longest(read), false
+	if strings.HasPrefix(o.Kind, "accounts.") {
+		wait = max(wait, now.Longest(l.asked)-time.Duration(max(o.SinceMS, 0))*time.Millisecond)
+		late = wait > AccountsExpiry
+	}
+	age := time.Duration(o.AgeMS)*time.Millisecond + wait
 	l.a.Log(fmt.Sprintf("order %s: %s", o.ID, o.Kind))
 	result, err := l.a.Work.Order(context.WithoutCancel(ctx), OrderGiven{ID: id, Kind: o.Kind, Body: o.Body, Created: o.CreatedAt, Age: age, Refuse: refuse})
 	if err != nil {
@@ -422,6 +438,9 @@ func (l session) order(ctx context.Context, data []byte, read time.Time, refuse 
 		l.a.Log(fmt.Sprintf("the host no longer knows order %s", o.ID))
 	case status != http.StatusOK:
 		return refused(status, raw)
+	}
+	if late {
+		return fmt.Errorf("order %s lay in the connection for %d seconds", o.ID, int(wait.Seconds()))
 	}
 	return nil
 }

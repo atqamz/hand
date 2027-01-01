@@ -103,6 +103,7 @@ type APIRunnerOrder struct {
 	Body      json.RawMessage `json:"body"`
 	CreatedAt string          `json:"created_at"`
 	AgeMS     int64           `json:"age_ms"`
+	SinceMS   int64           `json:"since_ms"`
 }
 
 type APIRunnerResult struct {
@@ -508,12 +509,20 @@ func (b *Board) runnerSeen(ctx context.Context, rs runnerSession, r *http.Reques
 	return err
 }
 
-func orderEvent(o state.Order, age time.Duration) APIRunnerOrder {
+func (b *Board) orderAge(o state.Order) time.Duration {
+	age := b.st.Age(o.CreatedAt)
+	if given, ok := b.ordered.Load(o.ID); ok {
+		age = max(age, b.clock().Longest(given.(runner.Moment)))
+	}
+	return age
+}
+
+func orderEvent(o state.Order, since, age time.Duration) APIRunnerOrder {
 	body := json.RawMessage(o.Body)
 	if !json.Valid(body) {
 		body = json.RawMessage("{}")
 	}
-	return APIRunnerOrder{ID: state.OrderRef(o.ID), Kind: o.Kind, Body: body, CreatedAt: o.CreatedAt, AgeMS: age.Milliseconds()}
+	return APIRunnerOrder{ID: state.OrderRef(o.ID), Kind: o.Kind, Body: body, CreatedAt: o.CreatedAt, AgeMS: age.Milliseconds(), SinceMS: since.Milliseconds()}
 }
 
 func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
@@ -544,6 +553,7 @@ func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
 		_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
 		return err
 	}
+	greeted := b.clock()
 	hello := APIRunnerHello{Version: apiVersion, Host: b.build(), Fleet: APIFleet{ID: f.ID, Name: f.Name}, Runner: rs.Runner.Name, Through: rs.Runner.Through, BeatMS: b.o.Beat.Milliseconds(), Now: b.now().UTC().Format(time.RFC3339Nano)}
 	if write("hello", hello) != nil || rc.Flush() != nil {
 		return
@@ -565,7 +575,8 @@ func (b *Board) apiRunnerOrders(w http.ResponseWriter, r *http.Request) {
 			if sent[o.ID] || rn.State == state.RunnerUnreachable {
 				continue
 			}
-			if write("order", orderEvent(o, b.st.Age(o.CreatedAt))) != nil {
+			since := b.clock().Shortest(greeted)
+			if write("order", orderEvent(o, since, b.orderAge(o))) != nil {
 				return
 			}
 			sent[o.ID] = true
@@ -622,6 +633,7 @@ func (b *Board) apiRunnerResult(w http.ResponseWriter, r *http.Request) {
 		b.apiFailErr(w, err)
 		return
 	}
+	b.ordered.Delete(o.ID)
 	b.apiOK(w, f, "", APIRunnerResult{Order: state.OrderRef(o.ID), Recorded: first, Result: json.RawMessage(o.Answer)})
 }
 

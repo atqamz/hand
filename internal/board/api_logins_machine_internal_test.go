@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -115,8 +118,10 @@ func TestAMachineThatCannotTakeAnAccountOrderGetsNone(t *testing.T) {
 func TestAnAnswerAboutTheAccountsOfAMachineIsData(t *testing.T) {
 	rig := newRunnerRig(t)
 	rn, _ := rig.connected(t, "attic")
-	if _, err := rig.st.SetAccountDefault(t.Context(), "", "claude", "work"); err != nil {
-		t.Fatal(err)
+	for harnessName, account := range map[string]string{"claude": "work", "codex": "gone"} {
+		if _, err := rig.st.SetAccountDefault(t.Context(), "", harnessName, account); err != nil {
+			t.Fatal(err)
+		}
 	}
 	reply := func(a runner.Answer) func(state.Order) {
 		return func(o state.Order) {
@@ -131,8 +136,10 @@ func TestAnAnswerAboutTheAccountsOfAMachineIsData(t *testing.T) {
 	}
 	out, err := json.Marshal(machineAnswer{
 		Accounts: []APILogin{
-			{Harness: "claude", Name: "default", State: "ok"},
+			{Harness: "claude", Name: "default", State: "ok", Folder: "/srv/daily"},
 			{Harness: "claude", Name: "work", State: "ok", Folder: "/srv/\x1b[31mred\u202e", Uses: []APILoginUse{{Fleet: "a\x07b", FleetID: "f0000000000aa"}, {Fleet: "forged", FleetID: rig.fleet, Project: "forged"}, {Fleet: "no id"}}},
+			{Harness: "claude", Name: "work", State: "unknown"},
+			{Harness: "codex", Name: "many", State: "ok", Uses: slices.Repeat([]APILoginUse{{FleetID: "f0000000000aa"}}, 2*machineUses)},
 			{Harness: "claude", Name: "odd", State: "\x1b]0;title\x07", Why: strings.Repeat("w", 2*machineText)},
 			{Harness: "claude", Name: "../up", State: "ok"},
 			{Harness: "gemini", Name: "work", State: "ok"},
@@ -157,15 +164,20 @@ func TestAnAnswerAboutTheAccountsOfAMachineIsData(t *testing.T) {
 	}
 	var rows []string
 	for _, l := range env.Data.Accounts {
-		rows = append(rows, fmt.Sprintf("%s/%s %s %q %d", l.Harness, l.Name, l.State, l.Folder, len([]rune(l.Why))))
+		rows = append(rows, fmt.Sprintf("%s/%s %s %q %d %d %t", l.Harness, l.Name, l.State, l.Folder, len([]rune(l.Why)), len(l.Uses), l.Unlisted))
 	}
-	want := fmt.Sprintf(`claude/default not checked "" 0|claude/work ok "/srv/ [31mred" 0|claude/odd unknown "" %d`, machineText+1)
+	want := fmt.Sprintf(`claude/default not checked "" 0 0 false|claude/odd unknown "" %d 0 false|claude/work ok "/srv/ [31mred" 0 2 false|codex/gone not checked "" 0 1 true|codex/many ok "" 0 %d false`, machineText+1, machineUses)
 	if got := strings.Join(rows, "|"); got != want || env.Data.Machine != "attic" || env.Receipt != "claude (work) is added [2J" {
 		t.Fatalf("accounts = %s\nwant %s\nreceipt %q", got, want, env.Receipt)
 	}
-	if uses := env.Data.Accounts[1].Uses; len(uses) != 2 || uses[0].Fleet != "test" || uses[0].Project != "" || uses[1].Fleet != "a b" {
+	if uses := env.Data.Accounts[2].Uses; uses[0].Fleet != "test" || uses[0].Project != "" || uses[1].Fleet != "a b" {
 		t.Fatalf("uses = %+v", uses)
 	}
+	rec = rig.ordered(t, rn, "check", `{"machine":"attic"}`, reply(runner.Answer{Output: `{"problem":"accounts.json cannot be read"}`}))
+	if got := rec.Body.String(); strings.Contains(got, "unlisted") || !strings.Contains(got, `"name":"gone"`) {
+		t.Fatalf("a list that cannot be read = %s", got)
+	}
+	var stop context.CancelFunc
 	for _, c := range []struct {
 		name   string
 		then   func(state.Order)
@@ -176,24 +188,86 @@ func TestAnAnswerAboutTheAccountsOfAMachineIsData(t *testing.T) {
 		{"an interrupted change", reply(runner.Answer{Error: "the runner stopped", Unknown: true}), 504, "may or may not have been made"},
 		{"an answer that is no list", reply(runner.Answer{Output: "pong"}), 504, "cannot be read"},
 		{"a machine that goes away", func(state.Order) { rig.later.Store(int64(2 * state.RunnerSilentAfter)) }, 504, "attic went away before it answered, so the change may or may not have been made"},
+		{"a Board that stops", func(state.Order) { stop() }, 504, "attic did not answer, so the change may or may not have been made"},
 		{"a pairing that is removed", func(state.Order) {
 			if _, _, _, err := rig.st.RemoveRunner(t.Context(), rn.ID); err != nil {
 				t.Error(err)
 			}
 		}, 504, "attic is no longer paired"},
 	} {
+		rig.b.o.Lifetime, stop = context.WithCancel(t.Context())
 		rec := rig.ordered(t, rn, "add", `{"machine":"attic","harness":"claude","account":"work"}`, c.then)
+		stop()
 		if code := errCode(t, rec, c.status); !strings.Contains(rec.Body.String(), c.want) || (code == "no_answer") != (c.status == http.StatusGatewayTimeout) {
 			t.Fatalf("%s = %s, want %q", c.name, rec.Body, c.want)
 		}
-		if rig.later.Swap(0) != 0 {
-			open, err := rig.st.OpenOrders(t.Context(), rn.ID)
-			if err != nil || len(open) != 1 {
-				t.Fatalf("%s left %+v, %v", c.name, open, err)
-			}
-			reply(runner.Answer{Error: "too old"})(open[0])
+		rig.later.Store(0)
+		open, err := rig.st.OpenOrders(t.Context(), rn.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range open {
+			reply(runner.Answer{Error: "too old"})(o)
 		}
 	}
+}
+
+func TestAnAccountOrderSaysHowLongTheHostHeldIt(t *testing.T) {
+	rig := newRunnerRig(t)
+	var clock atomic.Pointer[runner.Moment]
+	rig.b.clock = func() runner.Moment { return *clock.Load() }
+	clock.Store(&runner.Moment{})
+	rn, cookie := rig.connected(t, "attic")
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), peerKey{}, &peerConn{id: rig.peer}))
+	req := httptest.NewRequest("GET", "/api/v1/runner/orders", nil).WithContext(ctx)
+	req.AddCookie(cookie)
+	req.Header.Set(runnerVersionHead, runnerBuild)
+	w := &syncWriter{head: http.Header{}}
+	var open sync.WaitGroup
+	defer open.Wait()
+	defer cancel()
+	sent := func(o state.Order, want string) {
+		tick := time.NewTicker(time.Millisecond)
+		defer tick.Stop()
+		late := time.After(10 * time.Second)
+		for !slices.ContainsFunc(strings.Split(w.text(), "\n"), func(line string) bool {
+			return strings.Contains(line, `"created_at":"`+o.CreatedAt+`"`) && strings.Contains(line, want)
+		}) {
+			select {
+			case <-tick.C:
+			case <-late:
+				t.Errorf("no order with %s in the stream:\n%s", want, w.text())
+				return
+			}
+		}
+	}
+	answer := func(o state.Order) {
+		if _, _, err := rig.st.AnswerOrder(t.Context(), rn.ID, o.ID, o.CreatedAt, `{"error":"no"}`); err != nil {
+			t.Error(err)
+		}
+	}
+	const body = `{"machine":"attic","harness":"claude","account":"side"}`
+	rig.ordered(t, rn, "remove", body, func(o state.Order) {
+		defer answer(o)
+		rig.later.Store(int64(-time.Hour))
+		for name, now := range map[string]runner.Moment{
+			"a steady clock that stood still": {Wall: time.Minute},
+			"a wall clock that was set back":  {Steady: time.Minute, Wall: -time.Hour},
+		} {
+			clock.Store(&now)
+			if age := rig.b.orderAge(o); age != time.Minute {
+				t.Errorf("%s makes the order %s old, want a minute", name, age)
+			}
+		}
+		clock.Store(&runner.Moment{Steady: time.Minute, Wall: time.Minute})
+		open.Go(func() { rig.b.ServeHTTP(w, req) })
+		sent(o, `"age_ms":60000,"since_ms":0`)
+	})
+	clock.Store(&runner.Moment{Steady: 3 * time.Minute, Wall: time.Hour})
+	rig.ordered(t, rn, "remove", body, func(o state.Order) {
+		defer answer(o)
+		sent(o, `"since_ms":120000`)
+	})
 }
 
 func TestAMachineThatNeverAnswersIsNotWaitedForWithoutEnd(t *testing.T) {

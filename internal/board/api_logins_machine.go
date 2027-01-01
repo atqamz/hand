@@ -19,6 +19,7 @@ import (
 
 const (
 	machineText = 500
+	machineUses = 50
 	machineRoom = state.MaxOrderAnswer / 2
 )
 
@@ -141,10 +142,12 @@ func (b *Board) machineOrder(ctx context.Context, name, kind string, in apiLogin
 	if err != nil {
 		return out, err
 	}
+	given := b.clock()
 	o, err := b.st.EnqueueOrder(ctx, rn.ID, kind, string(body))
 	if err != nil {
 		return out, err
 	}
+	b.ordered.Store(o.ID, given)
 	answer, err := b.awaitMachine(ctx, rn, o)
 	if err != nil {
 		return out, err
@@ -165,6 +168,8 @@ func (b *Board) awaitMachine(ctx context.Context, rn state.Runner, o state.Order
 		}
 		return fmt.Errorf("%w: %s %s; check its accounts again", errNoAnswer, rn.Name, why)
 	}
+	ctx, cancel := b.untilStop(ctx)
+	defer cancel()
 	late := time.NewTimer(machineWait)
 	defer late.Stop()
 	tick := time.NewTicker(b.o.Tick)
@@ -174,7 +179,7 @@ func (b *Board) awaitMachine(ctx context.Context, rn state.Runner, o state.Order
 		if errors.Is(err, state.ErrNotFound) {
 			return runner.Answer{}, unknown("is no longer paired")
 		}
-		if err != nil {
+		if err != nil && ctx.Err() == nil {
 			return runner.Answer{}, unknown("gave an answer that could not be read")
 		}
 		if got.Answered() {
@@ -204,22 +209,39 @@ func (a machineAnswer) from(own fleetAccounts) machineAnswer {
 	known := []string{loginSignedIn, loginSignedOut, "no folder", "unknown"}
 	rows := []APILogin{}
 	for _, l := range a.Accounts {
-		if harness.AccountVar(l.Harness) == "" || l.Name != state.DefaultAccount && !state.ValidProjectName(l.Name) {
+		seen := slices.ContainsFunc(rows, func(r APILogin) bool { return r.Harness == l.Harness && r.Name == l.Name })
+		if seen || harness.AccountVar(l.Harness) == "" || l.Name != state.DefaultAccount && !state.ValidProjectName(l.Name) {
 			continue
 		}
 		row := APILogin{Harness: l.Harness, Name: l.Name, Folder: plainLine(l.Folder), State: l.State, Why: plainLine(l.Why), Unlisted: l.Unlisted, Uses: append([]APILoginUse{}, own.uses(l.Harness, l.Name)...)}
 		if l.Name == state.DefaultAccount {
-			row.State, row.Why = loginNotChecked, ""
+			row.Folder, row.State, row.Why = "", loginNotChecked, ""
 		} else if !slices.Contains(known, l.State) {
 			row.State = "unknown"
 		}
-		for _, u := range l.Uses {
+		for _, u := range l.Uses[:min(len(l.Uses), machineUses)] {
 			if state.FleetID.MatchString(u.FleetID) && u.FleetID != own.id {
 				row.Uses = append(row.Uses, APILoginUse{Fleet: cmp.Or(plainLine(u.Fleet), u.FleetID), FleetID: u.FleetID, Project: plainLine(u.Project), Spare: u.Spare})
 			}
 		}
 		rows = append(rows, row)
 	}
+	for _, h := range []string{"claude", "codex"} {
+		for _, name := range own.chosen(h) {
+			if !slices.ContainsFunc(rows, func(r APILogin) bool { return r.Harness == h && r.Name == name }) {
+				rows = append(rows, APILogin{Harness: h, Name: name, State: loginNotChecked, Unlisted: a.Problem == "", Uses: append([]APILoginUse{}, own.uses(h, name)...)})
+			}
+		}
+	}
+	name := func(l APILogin) string {
+		if l.Name == state.DefaultAccount {
+			return ""
+		}
+		return l.Name
+	}
+	slices.SortFunc(rows, func(a, b APILogin) int {
+		return cmp.Or(cmp.Compare(a.Harness, b.Harness), cmp.Compare(name(a), name(b)))
+	})
 	if own.err != nil {
 		a.Problem = strings.TrimPrefix(a.Problem+"; what this fleet uses could not be read", "; ")
 	}
