@@ -61,6 +61,33 @@ func (h *fileHost) report(t *testing.T, body string, files ...ItemFile) (Report,
 	return rep, got
 }
 
+func TestTheFilesThatAReportNames(t *testing.T) {
+	on := []string{"/r/a.png", "/r/b.png", "/r/my pic.png", "/r/a.png (1).png", "/my home/r/a.png", `C:\my home\a.PNG`, "/r/my note.md", "/o'neil/a.png"}
+	for _, c := range []struct {
+		body           string
+		named, unclear []string
+	}{
+		{body: "See /r/a.png, /r/b.png and /r/note.md.", named: []string{"/r/a.png", "/r/b.png"}},
+		{body: "![the window](/r/my pic.png) is new", named: []string{"/r/my pic.png"}},
+		{body: "`/r/my pic.png` and \"/r/a.png\"", named: []string{"/r/my pic.png", "/r/a.png"}},
+		{body: "See /r/my pic.png and /r/a.png (1).png.", named: []string{"/r/my pic.png", "/r/a.png (1).png"}},
+		{body: "![](/my home/r/a.png)", named: []string{"/my home/r/a.png"}},
+		{body: "See /my home/r/a.png.", named: []string{"/my home/r/a.png"}},
+		{body: `See C:\my home\a.PNG.`, named: []string{`C:\my home\a.PNG`}},
+		{body: "See '/o'neil/a.png'", named: []string{"/o'neil/a.png"}},
+		{body: "Delivered: `/r/my note.md`", named: []string{"/r/my note.md"}},
+		{body: "See /r/none.png", named: []string{"/r/none.png"}},
+		{body: "See `/r/no pic.png`\nand /my home/r/none.png.", unclear: []string{"/r/no pic.png", "/my home/r/none.png"}},
+		{body: "Delivered: `/r/my note.md` (new)", unclear: []string{"/r/my note.md` (new)"}},
+		{body: "`/r/note.md` and [the log](/r/log.md) describe icon.png\nand /usr/share\nhas icon.png"},
+	} {
+		named, unclear := NamedFiles(c.body, func(p string) bool { return slices.Contains(on, p) })
+		if !slices.Equal(named, c.named) || !slices.Equal(unclear, c.unclear) {
+			t.Errorf("%q names %q and leaves %q, want %q and %q", c.body, named, unclear, c.named, c.unclear)
+		}
+	}
+}
+
 func TestTheHostChoosesWhereARunnersFileLies(t *testing.T) {
 	h := newFileHost(t)
 	sources := []string{"/r/reports/t1/Note.md", "/r/reports/t1/x/note.MD", `C:\r\reports\t1\con.txt`, "/r/../../etc/passwd", "/r/reports/t1/." + fileSum(1) + ".part"}

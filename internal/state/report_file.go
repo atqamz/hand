@@ -35,7 +35,7 @@ const (
 
 var (
 	FileSum = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	picture = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp|bmp|svg)$`)
+	picture = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp|bmp|svg)`)
 )
 
 type ReportFile struct {
@@ -57,8 +57,7 @@ type ItemFile struct {
 	Why    string `json:"why,omitempty"`
 }
 
-func NamedFiles(body string, have func(string) bool) []string {
-	var out []string
+func NamedFiles(body string, have func(string) bool) (out, unclear []string) {
 	add := func(p string) {
 		if !slices.Contains(out, p) {
 			out = append(out, p)
@@ -70,16 +69,60 @@ func NamedFiles(body string, have func(string) bool) []string {
 			add(v)
 			continue
 		}
-		for _, p := range pathTokens(m[1]) {
+		tokens := pathTokens(m[1])
+		for _, p := range tokens {
 			add(p)
 		}
-	}
-	for _, p := range pathTokens(body) {
-		if picture.MatchString(p) {
-			add(p)
+		if len(tokens) == 0 && absolutePath.MatchString(v) && len(pictureEnds(v)) == 0 {
+			unclear = append(unclear, v)
 		}
 	}
-	return out
+	starts := absolutePathRun.FindAllStringIndex(body, -1)
+	starts = slices.DeleteFunc(starts, func(at []int) bool { return at[0] > 0 && !pathStartsHere(body[:at[0]]) })
+	for i, at := range starts {
+		text := body[at[0]:]
+		if i+1 < len(starts) {
+			text = body[at[0]:starts[i+1][0]]
+		}
+		text, _, _ = strings.Cut(text, "\n")
+		if !absolutePath.MatchString(text) {
+			continue
+		}
+		ends := pictureEnds(text)
+		if n := slices.IndexFunc(ends, func(end int) bool { return have(text[:end]) }); n >= 0 {
+			add(text[:ends[n]])
+			continue
+		}
+		if p, ok := pathToken(body, at[0], at[1]); ok && slices.Contains(pictureEnds(p), len(p)) {
+			add(p)
+			continue
+		}
+		if ends = pictureEnds(text[:closedAt(body[:at[0]], text)]); len(ends) > 0 {
+			unclear = append(unclear, text[:ends[0]])
+		}
+	}
+	return out, unclear
+}
+
+func pictureEnds(text string) (ends []int) {
+	for _, at := range picture.FindAllStringIndex(text, -1) {
+		if at[1] <= maxFilePath && pathEndsHere(text[at[1]:]) {
+			ends = append(ends, at[1])
+		}
+	}
+	slices.Reverse(ends)
+	return ends
+}
+
+func closedAt(before, text string) int {
+	opener, _ := utf8.DecodeLastRuneInString(before)
+	closer, ok := map[rune]string{'"': `"`, '\'': "'", '`': "`", '(': ")", '[': "]", '<': ">", '{': "}"}[opener]
+	for i := 0; ok && i < len(text); i++ {
+		if text[i] == closer[0] && pathEndsHere(text[i+1:]) {
+			return i
+		}
+	}
+	return len(text)
 }
 
 type FileBudget struct {

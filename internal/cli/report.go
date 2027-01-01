@@ -261,6 +261,7 @@ func cmdReportAdd(r *runner, args []string) error {
 		d.Field("direct", "no: "+why+"; the supervisor is woken")
 	}
 	namedFileRows(&d, files)
+	r.fieldWarn(&d)
 	return r.print(&d)
 }
 

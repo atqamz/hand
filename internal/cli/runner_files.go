@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/state"
@@ -59,7 +60,10 @@ func (r *runner) keepNamedFiles(ctx context.Context, st *state.Store, a state.At
 		_, err := os.Lstat(p)
 		return err == nil
 	}
-	named := state.NamedFiles(body, have)
+	named, unclear := state.NamedFiles(body, have)
+	for _, text := range unclear {
+		r.warn(fmt.Sprintf("nothing goes to the host for %q: no file has this path; if it is meant as one, correct it and report again", text))
+	}
 	budget, err := st.FileBudget(ctx, a.ID)
 	if err != nil {
 		return nil, err
@@ -90,6 +94,9 @@ func (r *runner) keepFile(f *state.ReportFile, a state.Attempt, budget *state.Fi
 	}
 	if slices.ContainsFunc(strings.Split(rel, "/"), func(p string) bool { return strings.HasPrefix(p, ".") }) {
 		return fmt.Errorf("%w: its path has a dot name", transfer.ErrRefused)
+	}
+	if strings.ContainsFunc(f.Source, unicode.IsControl) {
+		return fmt.Errorf("%w: its path has a control character; rename it", transfer.ErrRefused)
 	}
 	src, err := transfer.Open(r.home, rel)
 	if err != nil {

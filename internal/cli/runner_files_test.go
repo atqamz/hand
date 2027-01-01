@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -90,10 +91,10 @@ func randomBytes(n int) []byte {
 func TestAFileOfARunnersReportIsOpenedOnTheHost(t *testing.T) {
 	p := startFilePair(t)
 	h := p.host.h
-	shot, doc := filepath.Join(p.home, "shots", "t1", "window.png"), filepath.Join(p.home, "reports", "t1", "review.md")
+	shot, doc := filepath.Join(p.home, "shots", "t1", "main window.png"), filepath.Join(p.home, "reports", "t1", "review.md")
 	picture := randomBytes(700 << 10)
 	secret := filepath.Join(t.TempDir(), "login.md")
-	writeFiles(t, filepath.Dir(shot), map[string]string{"window.png": string(picture)})
+	writeFiles(t, filepath.Dir(shot), map[string]string{"main window.png": string(picture)})
 	writeFiles(t, filepath.Dir(doc), map[string]string{"review.md": "looks fine\n", ".hidden.md": "x"})
 	writeFiles(t, filepath.Dir(secret), map[string]string{"login.md": "invented"})
 	hidden, none := filepath.Join(p.home, "reports", "t1", ".hidden.md"), filepath.Join(p.home, "reports", "t1", "none.md")
@@ -102,7 +103,7 @@ func TestAFileOfARunnersReportIsOpenedOnTheHost(t *testing.T) {
 
 	p.proxy.set(func() { p.proxy.trip = "offset=262144" })
 	refused := []string{secret, hidden, none, other, climb}
-	out := p.report("The window: " + shot + "\n\nDelivered: " + doc + "\nDelivered: " + strings.Join(refused, "\nDelivered: "))
+	out := p.report("![The window](" + shot + ")\n\nDelivered: " + doc + "\nDelivered: " + strings.Join(refused, "\nDelivered: "))
 	if strings.Count(out, "no: ") != len(refused) {
 		t.Errorf("the worker is told %q, want %d files left out", out, len(refused))
 	}
@@ -159,5 +160,12 @@ func TestAFileOfARunnersReportIsOpenedOnTheHost(t *testing.T) {
 	p.settled(2, 1)
 	if got, err := os.ReadDir(filepath.Join(h.home, "reports", "t1", "a1")); err != nil || len(got) != 2 {
 		t.Errorf("the folder of the attempt holds %v, %v", got, err)
+	}
+
+	unclear := filepath.Join(p.home, "shots", "t1", "no window.png")
+	has(t, "an unclear picture", p.report("See "+unclear), "nothing goes to the host for", "no window.png")
+	if runtime.GOOS != "windows" {
+		writeFiles(t, filepath.Dir(doc), map[string]string{"a\x01b.md": "x"})
+		has(t, "a control character", p.report("Delivered: "+filepath.Join(filepath.Dir(doc), "a\x01b.md")), "no: its path has a control character")
 	}
 }
