@@ -21,6 +21,7 @@ type orderWork struct {
 	got   chan error
 	ages  []time.Duration
 	first func()
+	given OrderGiven
 }
 
 func (*orderWork) Items(context.Context) ([]state.RunnerItem, error) { return nil, nil }
@@ -32,7 +33,12 @@ func (*orderWork) SettleFile(context.Context, state.ReportFile, string) error {
 	return nil
 }
 
+func (*orderWork) KeepAttached(int64, AttachedFile, int64, []byte) (int64, error) {
+	return 0, nil
+}
+
 func (w *orderWork) Order(ctx context.Context, o OrderGiven) ([]byte, error) {
+	w.given = o
 	if w.first != nil && len(w.ages) == 0 {
 		w.first()
 	}
@@ -171,6 +177,35 @@ func TestAnIdleRunnerBeatsWithOneEmptyBatchAndOftenEnough(t *testing.T) {
 	for _, p := range posts {
 		if p != `batch {"items":[]}` {
 			t.Fatalf("an idle runner sent %q", posts)
+		}
+	}
+}
+
+func TestAFileThatTheHostRefusesEndsItsStart(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusGone} {
+		ctx, cancel := context.WithCancel(context.Background())
+		asked := 0
+		host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.Contains(r.URL.Path, "/files/"):
+				if asked++; asked > 1 {
+					cancel()
+				}
+				w.WriteHeader(status)
+			case r.Method == http.MethodGet:
+				fmt.Fprint(w, "event: hello\ndata: {\"host\":\"v1\"}\n\nevent: order\ndata: {\"id\":\"o1\",\"kind\":\"attempt.start\",\"body\":{\"attempt\":1,\"files\":[{\"name\":\"note.md\",\"size\":4}]}}\n\n")
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+			}
+		}))
+		work := &orderWork{stop: cancel, got: make(chan error, 1)}
+		a := &Agent{Version: "v1", Work: work, Log: func(string) {}, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
+			return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
+		}}
+		a.Run(ctx)
+		host.Close()
+		if asked != 1 || work.given.Refuse == "" {
+			t.Errorf("after a %d the file was asked for %d times and its start was refused with %q, want once and a reason", status, asked, work.given.Refuse)
 		}
 	}
 }

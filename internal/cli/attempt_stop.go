@@ -191,8 +191,8 @@ func cmdAttemptClean(r *runner, args []string) error {
 		if cached, err := st.Cached(ctx); err != nil {
 			return err
 		} else if cached {
-			if err := r.sweepKept(ctx, st, id); err != nil {
-				d.Field("warn", "a copy of a file for the host could not be removed: "+err.Error())
+			if err := errors.Join(r.sweepKept(ctx, st, id), dropAttached(r.home, id)); err != nil {
+				d.Field("warn", "a copy of an attached file or of a file for the host could not be removed: "+err.Error())
 			}
 			waiting, err := st.WaitingFiles(ctx, id)
 			if err != nil {

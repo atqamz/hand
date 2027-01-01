@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -124,6 +125,94 @@ func (l session) sendFile(ctx context.Context, f state.ReportFile) (why string, 
 		}
 		if piece = piece[:n]; n == 0 {
 			gone = "missing"
+		}
+	}
+}
+
+type heldStart struct {
+	event
+	id     string
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+type fetchedFiles struct {
+	attempt int64
+	id, why string
+}
+
+func attachedTo(e event) (id string, attempt int64, files []AttachedFile) {
+	var o struct {
+		ID    string     `json:"id"`
+		Kind  string     `json:"kind"`
+		Body  StartOrder `json:"body"`
+		AgeMS int64      `json:"age_ms"`
+	}
+	if json.Unmarshal(e.data, &o) != nil {
+		return "", 0, nil
+	}
+	switch {
+	case o.Kind == "attempt.start" && time.Duration(o.AgeMS)*time.Millisecond <= OrderExpiry:
+		return o.ID, o.Body.Attempt, o.Body.Files
+	case o.Kind == "attempt.stop":
+		return o.ID, o.Body.Attempt, nil
+	}
+	return "", 0, nil
+}
+
+func (l session) fetchFiles(ctx context.Context, order string, attempt int64, files []AttachedFile) (why string) {
+	for i, f := range files {
+		if err := l.fetchFile(ctx, order, attempt, i+1, f); err != nil {
+			return fmt.Sprintf("the attached file %s did not arrive: %v", f.Name, err)
+		}
+	}
+	return ""
+}
+
+func (l session) fetchFile(ctx context.Context, order string, attempt int64, n int, f AttachedFile) error {
+	var at int64
+	var piece []byte
+	for damaged := 0; ; {
+		have, err := l.a.Work.KeepAttached(attempt, f, at, piece)
+		switch {
+		case errors.Is(err, transfer.ErrDamaged) && damaged == 0:
+			damaged, at, piece = 1, 0, nil
+			continue
+		case err != nil:
+			return err
+		case have >= f.Size:
+			return nil
+		}
+		at = have
+		if piece, err = l.attachedPiece(ctx, order, n, at); err != nil {
+			return err
+		}
+	}
+}
+
+func (l session) attachedPiece(ctx context.Context, order string, n int, offset int64) ([]byte, error) {
+	said := false
+	for {
+		status, _, raw, err := l.call(ctx, http.MethodGet, fmt.Sprintf("orders/%s/files/%d?offset=%d", order, n, offset), "", nil)
+		switch {
+		case err == nil && status == http.StatusOK && len(raw) > 0:
+			return raw, nil
+		case err == nil && slices.Contains([]int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusGone}, status):
+			return nil, refused(status, raw)
+		case err == nil:
+			err = refused(status, raw)
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if !said {
+			said = true
+			l.a.Log(fmt.Sprintf("an attached file of order %s could not be fetched: %v; trying again", order, err))
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(ReportRetry):
 		}
 	}
 }

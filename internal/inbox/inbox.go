@@ -127,11 +127,15 @@ func IsImage(name string) bool {
 }
 
 func Line(home string, n int, name string) string {
+	return LineIn(filepath.Join(home, Folder), n, name)
+}
+
+func LineIn(dir string, n int, name string) string {
 	kind := "file"
 	if IsImage(name) {
 		kind = "image"
 	}
-	return fmt.Sprintf("[%s %d: %s]", kind, n, filepath.Join(home, Folder, name))
+	return fmt.Sprintf("[%s %d: %s]", kind, n, filepath.Join(dir, name))
 }
 
 func ParseAge(s string) (time.Duration, bool) {

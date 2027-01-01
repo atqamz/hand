@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/atqamz/hand/internal/inbox"
+	"github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/transfer"
@@ -621,6 +623,63 @@ func (b *Board) apiRunnerResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.apiOK(w, f, "", APIRunnerResult{Order: state.OrderRef(o.ID), Recorded: first, Result: json.RawMessage(o.Answer)})
+}
+
+func (b *Board) apiRunnerAttached(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := pathID(r, "o")
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	o, err := b.st.Order(ctx, runnerOf(ctx).Runner.ID, id)
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	offset, oerr := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	n, nerr := strconv.Atoi(r.PathValue("n"))
+	var start runner.StartOrder
+	if o.Kind != "attempt.start" || o.Answered() || json.Unmarshal([]byte(o.Body), &start) != nil || nerr != nil || n < 1 || n > len(start.Files) {
+		b.apiFail(w, http.StatusNotFound, "not_found", "this order has no such attached file, or it is already answered")
+		return
+	}
+	named := start.Files[n-1]
+	if oerr != nil || offset < 0 || offset >= named.Size || !inbox.Stored.MatchString(named.Name) {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", "name an offset inside the file")
+		return
+	}
+	f, err := transfer.Open(b.o.Home, inbox.Folder+"/"+named.Name)
+	if errors.Is(err, transfer.ErrRefused) {
+		b.apiFail(w, http.StatusGone, "gone", transfer.Reason(err))
+		return
+	}
+	if err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	same := err == nil && info.Size() == named.Size
+	if same && offset == 0 {
+		sum, _, err := transfer.Read(f, state.MaxReportFile, io.Discard)
+		if err != nil && !errors.Is(err, transfer.ErrRefused) {
+			b.apiFailErr(w, err)
+			return
+		}
+		same = err == nil && sum == named.SHA256
+	}
+	if !same {
+		b.apiFail(w, http.StatusGone, "gone", "it changed on the host after the start was given")
+		return
+	}
+	piece := make([]byte, min(transfer.Piece, named.Size-offset))
+	if _, err := f.ReadAt(piece, offset); err != nil {
+		b.apiFailErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(piece)
 }
 
 var goneFiles = map[string]string{

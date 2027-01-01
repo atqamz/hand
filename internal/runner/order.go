@@ -20,8 +20,16 @@ type StartOrder struct {
 	Brief   string `json:"brief"`
 	Account string `json:"account,omitempty"`
 
+	Files []AttachedFile `json:"files,omitempty"`
+
 	Continues          int64  `json:"continues,omitempty"`
 	ContinuesCreatedAt string `json:"continues_created_at,omitempty"`
+}
+
+type AttachedFile struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 type AttemptOrder struct {

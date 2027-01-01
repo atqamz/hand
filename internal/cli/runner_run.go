@@ -328,7 +328,8 @@ func (c *runnerCache) endedAgain(ctx context.Context, r *runner, kind string, o 
 	case errors.Is(err, state.ErrNotFound):
 		d.Field("cleaned", state.AttemptRef(id))
 		if other.ID == 0 {
-			d.Help("this runner has no record of the attempt, so there was nothing here to remove")
+			c.dropAttached(id)
+			d.Help("this runner has no record of the attempt, so there was no worktree here to remove")
 		}
 		items = []state.RunnerItem{{Kind: "cleaned", Attempt: id}}
 	case err != nil:
@@ -394,16 +395,25 @@ func (c *runnerCache) start(ctx context.Context, r *runner, given runnerpkg.Orde
 		return nil, err
 	}
 	if given.Age > runnerpkg.OrderExpiry {
+		c.dropAttached(o.Attempt)
 		return refused(tooOld(given))
 	}
-	err = c.launch(ctx, r, st, o)
-	if err == nil {
+	if given.Refuse != "" {
+		err = errors.New(given.Refuse)
+	} else if err = c.launch(ctx, r, st, o); err == nil {
 		return nil, nil
 	}
 	if _, gone := st.Attempt(ctx, o.Attempt); errors.Is(gone, state.ErrNotFound) {
+		c.dropAttached(o.Attempt)
 		return refused(err)
 	}
 	return nil, err
+}
+
+func (c *runnerCache) dropAttached(attempt int64) {
+	if err := dropAttached(c.home, attempt); err != nil {
+		fmt.Fprintf(c.warn, "warning: the attached files of %s are still on this runner: %v\n", state.AttemptRef(attempt), err)
+	}
 }
 
 func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o runnerpkg.StartOrder) error {
@@ -451,7 +461,11 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 	if err := makeFileFolders(c.home, o.Task); err != nil {
 		return err
 	}
-	text := o.Brief + filesNote(c.home, o.Task) + ReportFooter(exe)
+	attached, err := attachedHere(c.home, o.Attempt, o.Continues, o.Files)
+	if err != nil {
+		return err
+	}
+	text := o.Brief + attached + filesNote(c.home, o.Task) + ReportFooter(exe)
 	if err := harness.CheckPrompt(spec.Harness, text); err != nil {
 		return err
 	}
