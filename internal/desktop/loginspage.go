@@ -19,6 +19,7 @@ const (
 type loginsState struct {
 	data     Logins
 	loaded   bool
+	manage   bool
 	err      string
 	busy     bool
 	gen      int
@@ -46,9 +47,9 @@ func (a *App) resetLogins() {
 }
 
 func (a *App) openLogins() {
-	kept, loaded := a.li.data, a.li.loaded
+	kept, loaded, manage := a.li.data, a.li.loaded, a.li.manage
 	a.resetLogins()
-	a.li.data, a.li.loaded = kept, loaded
+	a.li.data, a.li.loaded, a.li.manage = kept, loaded, manage
 	a.loadLogins()
 }
 
@@ -61,7 +62,7 @@ func (a *App) loadLogins() {
 	gen := a.li.gen
 	a.li.busy = true
 	a.offThreadFor(loginsWait, func(ctx context.Context) func() {
-		err := loginsFeature(ctx, read, fleet)
+		manage, err := loginsFeature(ctx, read, fleet)
 		var got Logins
 		if err == nil {
 			got, err = read.Logins(ctx, fleet)
@@ -75,6 +76,7 @@ func (a *App) loadLogins() {
 				a.li.err = skillsFriendly(err)
 				return
 			}
+			a.li.manage = manage
 			a.takeLogins(got)
 		}
 	})
@@ -106,7 +108,7 @@ func (a *App) accountsScreen(c *ui.Context, k kit.Colors, p palette) {
 			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Accounts").FontSize(kit.Display.Size).Bold()
 				ui.Spacer(c)
-				if a.li.loaded && !a.li.adding {
+				if a.li.manage && !a.li.adding {
 					add := kit.ButtonElement(c, k, loginAddButton, "Add account", 0, a.loginRun().key != "")
 					a.loginFocus(add, loginAddButton)
 					if add.Clicked() {
@@ -244,7 +246,7 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 				ui.Icon(c, kit.Sign(sign, 16)).TextColor(tone)
 				ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
 			})
-			if l.Name == "default" || l.Unlisted {
+			if l.Name == "default" || l.Unlisted || !a.li.manage {
 				ui.Box(c).Size(kit.Control, kit.Control).Shrink(0)
 				return
 			}
