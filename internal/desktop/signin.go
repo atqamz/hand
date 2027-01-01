@@ -41,6 +41,7 @@ const (
 	signInStop  = "/stop"
 	signInPath  = "/accounts/sign-in"
 	signInWait  = 45 * time.Second
+	signInKept  = time.Minute
 )
 
 func (s SignInStep) body() map[string]string {
@@ -130,9 +131,29 @@ func (a *App) resetSignIn() { a.si = signInState{gen: a.si.gen + 1} }
 
 func (a *App) showSignIn(now *SignIn) {
 	a.si = signInState{can: a.si.can, gen: a.si.gen + 1, now: now, focus: true, reveal: true}
+	a.forgetSignIn()
 	if a.Post != nil {
 		a.watchSignIn()
 	}
+}
+
+func (a *App) forgetSignIn() {
+	if a.si.now.Running {
+		return
+	}
+	id := a.si.now.ID
+	forget := func() {
+		if now := a.si.now; now != nil && now.ID == id {
+			now.Screen, now.Cursor = "", nil
+		}
+	}
+	a.clock().After(signInKept, func() {
+		if a.Post != nil {
+			a.Post(forget)
+			return
+		}
+		forget()
+	})
 }
 
 func (a *App) closeSignIn() {
@@ -223,6 +244,7 @@ func (a *App) takeSignIn(got *SignIn) {
 		return
 	}
 	a.si.now = got
+	a.forgetSignIn()
 	if got.Cursor != nil && (was.Cursor == nil || was.Cursor.Line != got.Cursor.Line) {
 		a.si.reveal = true
 	}

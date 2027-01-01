@@ -403,6 +403,48 @@ func TestTheEndOfASignIn(t *testing.T) {
 	}
 }
 
+func endSignIn(f *fixture, signedIn bool, account string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := *f.si.now
+	now.Running, now.SignedIn, now.Account = false, signedIn, account
+	if !signedIn {
+		now.Why = "the program ended with exit status 1"
+	}
+	now.Revision++
+	f.si.now = &now
+}
+
+func TestTheLastScreenIsForgotten(t *testing.T) {
+	for _, page := range []desktop.Screen{desktop.AccountsScreen, desktop.TasksScreen} {
+		t.Run(fmt.Sprint(page), func(t *testing.T) {
+			f := signInFixture(t)
+			app, tt := signInPage(t, f)
+			clock := newFakeClock()
+			app.Clock = clock
+			app.StartRefresh()
+			endSignIn(f, false, "studio")
+			clock.Advance(desktop.FocusedRefresh)
+			tt.Frame()
+			mustText(t, tt, "Welcome to Claude Code", openSignIn)
+			app.Show(page)
+			for range 3 {
+				clock.Advance(30 * time.Second)
+			}
+			if got := desktop.ScreenOfSignIn(app); got != "" {
+				t.Errorf("the window holds %d bytes of the screen", len(got))
+			}
+			app.Show(desktop.AccountsScreen)
+			tt.Frame()
+			tt.Frame()
+			mustText(t, tt, "claude (studio) was not signed in: the program ended with exit status 1.", "Try again")
+			if _, ok := tt.Find(openSignIn); ok || tt.HasText("Welcome to Claude Code") {
+				t.Errorf("the page still shows the screen: %q", tt.Texts())
+			}
+		})
+	}
+}
+
 func TestALinkEndsBeforeTheTextBelowIt(t *testing.T) {
 	full := "https://sign-in.example/" + strings.Repeat("a1", 28)
 	for _, c := range []struct{ name, next, want string }{

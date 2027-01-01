@@ -243,6 +243,8 @@ var (
 
 func NewSecretName(a *App) string { return a.sec.name }
 
+func ScreenOfSignIn(a *App) string { return a.si.now.Screen.Reveal() }
+
 func ShowSignIn(a *App, now SignIn) {
 	a.si = signInState{now: &now, focus: true, reveal: true}
 }
