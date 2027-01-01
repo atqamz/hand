@@ -213,6 +213,7 @@ type Status struct {
 	Shares       []Share     `json:"shares"`
 	ShareFault   string      `json:"share_fault,omitempty"`
 	Screens      bool        `json:"screens_in_cursor,omitempty"`
+	Machines     []Machine   `json:"machines,omitempty"`
 }
 
 type Limit struct {
@@ -305,6 +306,16 @@ type Attempt struct {
 	EndedAt   string `json:"ended_at,omitempty"`
 	CleanedAt string `json:"cleaned_at,omitempty"`
 	Kept      string `json:"kept,omitempty"`
+	Machine   string `json:"machine,omitempty"`
+}
+
+type Machine struct {
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Working     int    `json:"working"`
+	OpenOrders  int    `json:"open_orders"`
+	LastSeen    string `json:"last_seen,omitempty"`
+	NeedsUpdate bool   `json:"needs_update,omitempty"`
 }
 
 type TaskRow struct {

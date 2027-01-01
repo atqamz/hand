@@ -2,7 +2,10 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -69,6 +72,70 @@ func (a *App) workingList(c *ui.Context, k kit.Colors, p palette) {
 	})
 }
 
+const machineNameMax = 120
+
+func (a *App) machineList(c *ui.Context, k kit.Colors) {
+	if len(a.Status.Machines) == 0 {
+		return
+	}
+	ui.Column(c).Shrink(0).Gap(kit.Space4).Label("Machines").Children(func() {
+		kit.ListHead(c, k, "Machines", nil)
+		for i, m := range a.Status.Machines {
+			ink := k.Muted
+			if m.away() {
+				ink = signColor("unreachable", k)
+			}
+			ui.Row(c.Key("machine:"+strconv.Itoa(i))).Padding(0, kit.ListEdge).Gap(kit.Space8).AlignItems(ui.Start).Children(func() {
+				ui.Text(c, m.Name).FontSize(kit.Meta.Size).SingleLine().Ellipsis("…").MaxWidth(machineNameMax)
+				ui.Text(c, m.line(a.now())).FontSize(kit.Meta.Size).TextColor(ink).FontFeatures("tnum").Grow(1).MinWidth(0)
+			})
+		}
+	})
+}
+
+func (m Machine) away() bool { return m.State == "unreachable" || m.NeedsUpdate }
+
+func (m Machine) line(now time.Time) string {
+	since := ""
+	if t, ok := parseAt(m.LastSeen); ok {
+		since = t.Format("15:04")
+		if t.Format(time.DateOnly) != now.Local().Format(time.DateOnly) {
+			since = t.Format("Jan 2 15:04")
+		}
+	}
+	var line string
+	switch {
+	case m.NeedsUpdate:
+		line = "needs update"
+		if since != "" {
+			line += ", not heard since " + since
+		}
+	case m.State == "unreachable":
+		line = "unreachable"
+		if since != "" {
+			line += " since " + since
+		}
+	case m.State == "paired":
+		line = "paired"
+	case m.Working == 0:
+		line = "no worker"
+	default:
+		line = fmt.Sprintf("%d working", m.Working)
+	}
+	switch {
+	case !m.away() || m.OpenOrders == 0:
+	case m.OpenOrders == 1:
+		line += " · 1 order held"
+	default:
+		line += fmt.Sprintf(" · %d orders held", m.OpenOrders)
+	}
+	return line
+}
+
+func (a *App) unreachable(machine string) bool {
+	return slices.ContainsFunc(a.Status.Machines, func(m Machine) bool { return m.Name == machine && m.State == "unreachable" })
+}
+
 const workerFocus = "work:"
 
 func (a *App) openWorker(ref string) {
@@ -82,6 +149,13 @@ func (a *App) openWorker(ref string) {
 func (a *App) workerRow(c *ui.Context, k kit.Colors, r TaskRow, parted bool) {
 	state, word := workerWord(r)
 	at := r.Attempt
+	label := at.Ref + " on " + r.Ref + ": " + r.Title
+	if at.Machine != "" {
+		label += ", machine " + at.Machine
+		if a.unreachable(at.Machine) {
+			state, word = "wait", "Unreachable"
+		}
+	}
 	grab := a.refocus == workerFocus+r.Ref
 	if grab {
 		a.refocus = ""
@@ -93,9 +167,10 @@ func (a *App) workerRow(c *ui.Context, k kit.Colors, r TaskRow, parted bool) {
 		Title:  r.Title,
 		Word:   word,
 		Line:   joined(at.Ref, strings.TrimSpace(accountLabel(at.Harness, at.Account)+" "+at.Model), needAge(at.CreatedAt, a.now())),
+		Time:   at.Machine,
 		Parted: parted,
 		Grab:   grab,
-		Label:  word + " " + at.Ref + " on " + r.Ref + ": " + r.Title,
+		Label:  word + " " + label,
 		Menu:   a.refMenu(c, r.Ref, ""),
 	}) {
 		a.openWorker(r.Ref)
