@@ -18,13 +18,22 @@ import (
 type loginFake struct {
 	data    desktop.Logins
 	readErr error
+	hold    chan struct{}
+	entered chan struct{}
 }
 
 func (f *fixture) Logins(ctx context.Context, id string) (desktop.Logins, error) {
 	f.note("logins")
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.li.data, f.li.readErr
+	data, err, hold, entered := f.li.data, f.li.readErr, f.li.hold, f.li.entered
+	f.mu.Unlock()
+	if entered != nil {
+		entered <- struct{}{}
+	}
+	if hold != nil {
+		<-hold
+	}
+	return data, err
 }
 
 func loginsFixture(t *testing.T) *fixture {
@@ -72,18 +81,19 @@ func TestTheAccountsPageListsTheSignIns(t *testing.T) {
 	}{
 		{"every state", func(*fixture) {}, []string{
 			listOfLogins, "not checked", "signed in", "not signed in", "not known", how,
-			"Your own login, as in a terminal. Used by fleet harbor.",
+			"The login Hand uses when no account is chosen. Used by fleet harbor.",
 			"The spare account of fleet harbor.",
 			"Used by project garden of fleet harbor, fleet orchard.",
-			"Your own login, as in a terminal. Not used.", "Not used. The folder /made/up/.codex-yard does not exist yet.",
+			"The login Hand uses when no account is chosen. Not used.", "Not used. There is no folder at /made/up/.codex-yard.",
 			"not listed", "Used by fleet orchard. accounts.json does not list it, so new work on it is refused.",
 			"Not used. made up: the status command did not end",
 		}, nil},
 		{"all signed in", func(f *fixture) { f.li.data.Accounts = f.li.data.Accounts[:2] }, []string{"signed in"}, []string{how}},
+		{"only one without a folder", func(f *fixture) { f.li.data.Accounts = f.li.data.Accounts[6:] }, []string{"not signed in", how}, nil},
 		{"text from a file", func(f *fixture) {
 			f.li.data.Accounts[4].Why = "made\x1b[31m up\u202e"
 			f.li.data.Problem = "accounts.json: made up\x07 fault"
-		}, []string{"accounts.json: made upU+0007 fault"}, []string{"made\x1b[31m up\u202e", "accounts.json: made up\x07 fault"}},
+		}, []string{"accounts.json: made upU+0007 fault", "Not used. madeU+001B[31m upU+202E"}, []string{"made\x1b[31m up\u202e", "accounts.json: made up\x07 fault"}},
 		{"sign-ins away", func(f *fixture) { f.li.readErr = errors.New("made up: no route to the board") },
 			[]string{"The sign-ins could not be read: made up: no route to the board", studioSave}, []string{listOfLogins}},
 		{"board without sign-ins", func(f *fixture) { f.features = []string{"accounts"} },
@@ -95,12 +105,109 @@ func TestTheAccountsPageListsTheSignIns(t *testing.T) {
 			_, tt := loginsPage(t, f)
 			mustText(t, tt, c.want...)
 			for _, gone := range c.gone {
-				if slices.Contains(tt.Texts(), gone) {
+				if tt.HasText(gone) {
 					t.Errorf("shows %q", gone)
 				}
 			}
 		})
 	}
+}
+
+func postedUntil(t *testing.T, tt *ui.Tester, posted <-chan func(), text string) {
+	t.Helper()
+	for tt.Frame(); !tt.HasText(text); tt.Frame() {
+		waitPost(t, posted)()
+	}
+}
+
+func TestTheShareControlsStayWhereTheyAre(t *testing.T) {
+	f := loginsFixture(t)
+	app := newApp(t, f)
+	tt := sized(t, app, windowWidth, 1500, false)
+	posted, hold := postLater(app), make(chan struct{})
+	f.li.hold = hold
+	app.Show(desktop.AccountsScreen)
+	postedUntil(t, tt, posted, "Reading the sign-ins…")
+	mustNotText(t, tt, "Reading the accounts…")
+	if _, ok := tt.Find(studioSave); ok {
+		t.Error("the share controls are there before the list above them")
+	}
+	close(hold)
+	postedUntil(t, tt, posted, studioSave)
+	before, _ := tt.Find(studioSave)
+	app.Show(desktop.TasksScreen)
+	tt.Frame()
+	hold = make(chan struct{})
+	defer close(hold)
+	f.mu.Lock()
+	f.li.hold = hold
+	f.mu.Unlock()
+	app.Show(desktop.AccountsScreen)
+	postedUntil(t, tt, posted, studioSave)
+	if again, _ := tt.Find(studioSave); again != before {
+		t.Errorf("the share controls moved from %v to %v", before, again)
+	}
+}
+
+func TestALateListOfAnotherFleetIsDropped(t *testing.T) {
+	f := loginsFixture(t)
+	away := errors.New("made up: no route to the board")
+	f.li.readErr, f.acc.readErr = away, away
+	app, tt := loginsPage(t, f)
+	posted, hold, entered := postLater(app), make(chan struct{}), make(chan struct{}, 1)
+	f.li.readErr, f.acc.readErr, f.li.hold, f.li.entered = nil, nil, hold, entered
+	step(t, tt, "Retry")
+	<-entered
+	waitPost(t, posted)()
+	app.Post = nil
+	f.li.hold, f.li.entered = nil, nil
+	f.li.data.Accounts = f.li.data.Accounts[:2]
+	app.SelectFleet(secondID)
+	app.Show(desktop.AccountsScreen)
+	tt.Frame()
+	mustText(t, tt, listOfLogins)
+	close(hold)
+	waitPost(t, posted)()
+	tt.Frame()
+	mustNotText(t, tt, "not signed in")
+}
+
+func TestALongNameHasATooltip(t *testing.T) {
+	for part, given := range map[string]func(*fixture){
+		"list":  func(f *fixture) { f.li.data.Accounts[1].Name = longLogin },
+		"share": func(f *fixture) { f.acc.data.Accounts[1].Name = longLogin },
+	} {
+		t.Run(part, func(t *testing.T) {
+			f, whole := loginsFixture(t), "claude ("+longLogin+")"
+			given(f)
+			_, tt := loginsPage(t, f)
+			shown := func() (n int) {
+				for _, s := range tt.Texts() {
+					if s == whole {
+						n++
+					}
+				}
+				return n
+			}
+			before := shown()
+			hoverTip(t, tt, whole)
+			if shown() <= before {
+				t.Errorf("no tooltip with the whole name in %q", tt.Texts())
+			}
+		})
+	}
+}
+
+func TestRetryReadsTheSignInsAgain(t *testing.T) {
+	f := loginsFixture(t)
+	away := errors.New("made up: no route to the board")
+	f.li.readErr, f.acc.readErr = away, away
+	_, tt := loginsPage(t, f)
+	mustNotText(t, tt, listOfLogins)
+	f.li.readErr, f.acc.readErr = nil, nil
+	step(t, tt, "Retry")
+	tt.Frame()
+	mustText(t, tt, listOfLogins, studioSave)
 }
 
 func TestThePagePollsTheSignIns(t *testing.T) {

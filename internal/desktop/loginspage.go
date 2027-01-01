@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -20,7 +19,6 @@ const (
 type loginsState struct {
 	data   Logins
 	loaded bool
-	old    bool
 	err    string
 	busy   bool
 	gen    int
@@ -32,7 +30,9 @@ func (a *App) resetLogins() {
 }
 
 func (a *App) openLogins() {
+	kept, loaded := a.li.data, a.li.loaded
 	a.resetLogins()
+	a.li.data, a.li.loaded = kept, loaded
 	a.loadLogins()
 }
 
@@ -55,7 +55,6 @@ func (a *App) loadLogins() {
 				return
 			}
 			a.li.busy = false
-			a.li.old = errors.Is(err, errNoLogins)
 			if err != nil {
 				a.li.err = skillsFriendly(err)
 				return
@@ -75,13 +74,6 @@ func (a *App) pollLogins() {
 	}
 }
 
-func harnessName(h string) string {
-	if h == "codex" {
-		return "Codex"
-	}
-	return "Claude"
-}
-
 func (a *App) accountsScreen(c *ui.Context, k kit.Colors, p palette) {
 	page := ui.Scroll(c).Key("accounts-scroll").Grow(1).Padding(kit.Space20, a.pageMargin(c), 32).
 		TrackScroll(&a.acc.scroll).Focusable().FocusRing(false).Label("Accounts")
@@ -91,7 +83,9 @@ func (a *App) accountsScreen(c *ui.Context, k kit.Colors, p palette) {
 			if !a.remoteFleet() && !a.acc.old {
 				a.loginsSection(c, k, p)
 			}
-			a.accountsPage(c, k, p)
+			if a.remoteFleet() || a.acc.old || a.li.loaded || a.li.err != "" {
+				a.accountsPage(c, k, p)
+			}
 		})
 	})
 }
@@ -162,7 +156,7 @@ func (l Login) about() string {
 	}
 	var out []string
 	if l.Name == "default" {
-		out = append(out, "Your own login, as in a terminal.")
+		out = append(out, "The login Hand uses when no account is chosen.")
 	}
 	if len(by) > 0 {
 		out = append(out, "Used by "+strings.Join(by, ", ")+".")
@@ -177,7 +171,7 @@ func (l Login) about() string {
 		out = append(out, "accounts.json does not list it, so new work on it is refused.")
 	}
 	if l.State == "no folder" {
-		out = append(out, "The folder "+shownText(l.Folder)+" does not exist yet.")
+		out = append(out, "There is no folder at "+shownText(l.Folder)+".")
 	}
 	if l.Why != "" {
 		out = append(out, shownText(l.Why))
@@ -186,16 +180,12 @@ func (l Login) about() string {
 }
 
 func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
-	name := shownText(l.Name)
-	who := harnessName(l.Harness) + " " + name
+	who := shareLabel(l.Harness, l.Name)
 	ui.Column(c.Key("login:"+l.Harness+":"+l.Name)).Padding(kit.Space10, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Label("account " + who).Children(func() {
 		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(kit.Space2).Grow(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(kit.Space8).AlignItems(ui.Baseline).Children(func() {
-					ui.Text(c, harnessName(l.Harness)).FontSize(kit.Body.Size).TextColor(p.neutral).SingleLine().Shrink(0)
-					ui.Text(c, name).FontSize(kit.Body.Size).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-				})
+				ui.Text(c, who).FontSize(kit.Body.Size).Bold().SingleLine().Ellipsis("…").Tooltip(who)
 				ui.Text(c, l.about()).FontSize(kit.Meta.Size).TextColor(p.neutral)
 			})
 			sign, word := l.sign()

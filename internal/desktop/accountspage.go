@@ -304,7 +304,7 @@ func (a *App) shareRow(c *ui.Context, k kit.Colors, p palette, acc Account, host
 	about := func() {
 		ui.Column(c).Gap(kit.Space4).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, label).FontSize(kit.Body.Size).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				ui.Text(c, label).FontSize(kit.Body.Size).Bold().SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Tooltip(label)
 				if acc.Name == a.acc.data.Own {
 					ui.Text(c, "this fleet's own account").FontSize(kit.Meta.Size).TextColor(p.neutral).SingleLine().Shrink(0)
 				}
