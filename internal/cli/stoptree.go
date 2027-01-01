@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/atqamz/hand/internal/state"
 )
+
+var errProcessList = errors.New("the processes could not be listed")
 
 type member struct {
 	pid, parent uint32
@@ -24,7 +27,7 @@ type processTable interface {
 func growTree(t processTable, tree []member) ([]member, error) {
 	children, err := t.snapshot()
 	if err != nil {
-		return tree, err
+		return tree, fmt.Errorf("%w: %w", errProcessList, err)
 	}
 	seen := map[uint32]bool{}
 	for _, m := range tree {
@@ -85,4 +88,11 @@ func stopTree(t processTable, pid uint32, marker string, grace time.Duration) er
 			return err
 		}
 	}
+}
+
+func secondLook(first error, stop func() error) error {
+	if err := stop(); err != nil || !errors.Is(first, errProcessList) {
+		return err
+	}
+	return first
 }
