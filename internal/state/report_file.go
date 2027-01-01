@@ -327,7 +327,7 @@ func freeName(source string, have []ReportFile) string {
 }
 
 func movedPaths(body string, files []ReportFile, home string) string {
-	files = slices.DeleteFunc(slices.Clone(files), func(f ReportFile) bool { return f.Place == "" })
+	files = slices.DeleteFunc(slices.Clone(files), func(f ReportFile) bool { return f.Source == "" })
 	slices.SortStableFunc(files, func(a, b ReportFile) int { return len(b.Source) - len(a.Source) })
 	used := make([]int, len(files))
 	var out strings.Builder
@@ -341,7 +341,11 @@ func movedPaths(body string, files []ReportFile, home string) string {
 			continue
 		}
 		used[n]++
-		out.WriteString(filepath.Join(home, filepath.FromSlash(files[n].Place)))
+		if files[n].Place == "" {
+			out.WriteString(files[n].Source)
+		} else {
+			out.WriteString(filepath.Join(home, filepath.FromSlash(files[n].Place)))
+		}
 		i += len(files[n].Source)
 	}
 	return out.String()

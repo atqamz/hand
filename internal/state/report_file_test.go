@@ -112,6 +112,12 @@ func TestTheHostChoosesWhereARunnersFileLies(t *testing.T) {
 		t.Fatalf("files = %+v, body %q", got, rep.Body)
 	}
 
+	const longer = "/r/reports/t1/Note.md b.txt"
+	rep, _ = h.report(t, "Delivered: "+sources[0]+"\nDelivered: "+longer, files[0], ItemFile{Path: longer, Why: "it is a link"})
+	if !strings.Contains(rep.Body, "\nDelivered: "+longer+"\n") || strings.Count(rep.Body, sources[0]) != 2 {
+		t.Errorf("a path that only starts like a taken one is not left as it was: %q", rep.Body)
+	}
+
 	_, again := h.report(t, "Delivered: /r/reports/t1/renamed.md", ItemFile{Path: "/r/reports/t1/renamed.md", Size: 5, SHA256: fileSum(1)})
 	if len(again) != 1 || again[0].Place != got[0].Place {
 		t.Fatalf("the same content again = %+v, want it in %s", again, got[0].Place)
