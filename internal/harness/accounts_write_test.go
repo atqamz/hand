@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -120,7 +121,7 @@ func TestOnlyAChoiceGoesOnWhereNoLockCanBeMade(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("this user can write everywhere")
 	}
-	for _, locked := range []bool{false, true} {
+	for name, mode := range map[string]os.FileMode{"none": 0, "one to read": 0o400, "one of somebody else": 0o001} {
 		store := t.TempDir()
 		r := writeRig{home: t.TempDir(), root: t.TempDir()}
 		if err := os.WriteFile(filepath.Join(store, AccountsFile), []byte(`{"claude":{"work":"/made/up"}}`), 0o600); err != nil {
@@ -129,8 +130,9 @@ func TestOnlyAChoiceGoesOnWhereNoLockCanBeMade(t *testing.T) {
 		if err := os.Symlink(filepath.Join(store, AccountsFile), r.file()); err != nil {
 			t.Fatal(err)
 		}
-		if locked {
-			if err := os.WriteFile(filepath.Join(store, AccountsFile+".lock"), nil, 0); err != nil {
+		lock := filepath.Join(store, AccountsFile+".lock")
+		if mode != 0 {
+			if err := os.WriteFile(lock, nil, mode); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -139,11 +141,14 @@ func TestOnlyAChoiceGoesOnWhereNoLockCanBeMade(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(store, 0o700) })
 		release, err := HoldAccounts(r.getenv)
-		if err == nil {
-			release()
+		if refused := mode == 0o001; refused != errors.Is(err, fs.ErrPermission) || !refused && err != nil {
+			t.Errorf("a choice, lock file %s: %v", name, err)
 		}
-		if locked != errors.Is(err, fs.ErrPermission) || !locked && err != nil {
-			t.Errorf("a choice beside a lock file of somebody else (%t): %v", locked, err)
+		if err == nil {
+			if held, err := flock.Held(lock); held != (mode == 0o400) || err != nil {
+				t.Errorf("a choice, lock file %s: held %t, %v", name, held, err)
+			}
+			release()
 		}
 		begun := false
 		begin := func(Account) error { begun = true; return nil }

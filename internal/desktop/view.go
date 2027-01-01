@@ -79,8 +79,10 @@ func (a *App) View(c *ui.Context) {
 	}
 	a.secretSeen = map[string]bool{}
 	a.holdSecretKeys(c)
-	a.zoomKeys(c)
-	a.helpKeys(c)
+	if a.signInKeys(c) {
+		a.zoomKeys(c)
+		a.helpKeys(c)
+	}
 	if w, _ := c.Size(); w > 0 {
 		a.setWidth(w)
 	}
@@ -460,7 +462,7 @@ func (a *App) goPage(s Screen) {
 }
 
 func (a *App) railKeys(c *ui.Context) {
-	if a.keysOpen {
+	if a.keysOpen || a.si.typing {
 		return
 	}
 	if (a.rfOpen || a.nfOpen) && keyClosePage.pressedOn(c, a.Apple) {

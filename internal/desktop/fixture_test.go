@@ -31,6 +31,7 @@ type fixture struct {
 	sec            secretFake
 	acc            accountFake
 	li             loginFake
+	si             signInFake
 	loginLog       []desktop.LoginChange
 	loginErr       error
 	loginWarn      string

@@ -74,7 +74,6 @@ func madeUpLogins() desktop.Logins {
 }
 
 func TestTheAccountsPageListsTheSignIns(t *testing.T) {
-	const how = "To sign in, run `hand account` in a terminal. It prints the command for each account that is not signed in."
 	for _, c := range []struct {
 		name  string
 		given func(*fixture)
@@ -82,7 +81,7 @@ func TestTheAccountsPageListsTheSignIns(t *testing.T) {
 		gone  []string
 	}{
 		{"every state", func(*fixture) {}, []string{
-			listOfLogins, "not checked", "signed in", "not signed in", "not known", how,
+			listOfLogins, "not checked", "signed in", "not signed in", "not known",
 			"The login Hand uses when no account is chosen. Used by fleet harbor.",
 			"The spare account of fleet harbor.",
 			"Used by project garden of fleet harbor, fleet orchard.",
@@ -90,8 +89,8 @@ func TestTheAccountsPageListsTheSignIns(t *testing.T) {
 			"not listed", "Used by fleet orchard. accounts.json does not list it, so new work on it is refused.",
 			"Not used. made up: the status command did not end",
 		}, nil},
-		{"all signed in", func(f *fixture) { f.li.data.Accounts = f.li.data.Accounts[:2] }, []string{"signed in"}, []string{how}},
-		{"only one without a folder", func(f *fixture) { f.li.data.Accounts = f.li.data.Accounts[6:] }, []string{"not signed in", how}, nil},
+		{"all signed in", func(f *fixture) { f.li.data.Accounts = f.li.data.Accounts[:2] }, []string{"signed in"}, []string{"not signed in"}},
+		{"only one without a folder", func(f *fixture) { f.li.data.Accounts = f.li.data.Accounts[6:] }, []string{"not signed in"}, nil},
 		{"text from a file", func(f *fixture) {
 			f.li.data.Accounts[4].Why = "made\x1b[31m up\u202e"
 			f.li.data.Problem = "accounts.json: made up\x07 fault"
@@ -100,6 +99,8 @@ func TestTheAccountsPageListsTheSignIns(t *testing.T) {
 			[]string{"The sign-ins could not be read: made up: no route to the board", studioSave}, []string{listOfLogins}},
 		{"board that cannot add or remove", func(f *fixture) { f.features = []string{"account_logins", "accounts"} },
 			[]string{listOfLogins, studioSave}, []string{"Add account", moreStudio}},
+		{"board that only signs in", func(f *fixture) { f.features = []string{"account_logins", "account_sign_in", "accounts"} },
+			[]string{"Sign in", "signed in"}, []string{"Add account", moreStudio}},
 		{"board without sign-ins", func(f *fixture) { f.features = []string{"accounts"} },
 			[]string{"The sign-ins could not be read: this board does not list the sign-ins; update hand and restart the board", studioSave}, []string{listOfLogins}},
 	} {
@@ -226,7 +227,7 @@ func pollLogins(app *desktop.App) func() {
 }
 
 func TestThePagePollsTheSignIns(t *testing.T) {
-	f := loginsFixture(t)
+	f := signInFixture(t)
 	app, tt := loginsPage(t, f)
 	poll := pollLogins(app)
 	f.mu.Lock()
@@ -237,7 +238,13 @@ func TestThePagePollsTheSignIns(t *testing.T) {
 	poll()
 	tt.Frame()
 	mustNotText(t, tt, "not known")
-	mustText(t, tt, "Add account")
+	mustText(t, tt, "Add account", "Sign in")
+	f.mu.Lock()
+	f.features, f.featuresErr = nil, nil
+	f.mu.Unlock()
+	poll()
+	tt.Frame()
+	mustNotText(t, tt, "Add account")
 }
 
 func TestARemoteFleetAsksForNoSignIns(t *testing.T) {
@@ -310,7 +317,7 @@ func TestScenesLogins(t *testing.T) {
 			{"236-accounts-long-860x480-", desktop.MinWindowWidth, desktop.MinWindowHeight},
 		} {
 			t.Run(s.name+theme(dark), func(t *testing.T) {
-				f := loginsFixture(t)
+				f := signInFixture(t)
 				f.li.data.Accounts[1].Name = longLogin
 				f.li.data.Accounts[2].Uses[0].Project = strings.Repeat("long-project-", 8)
 				app := newApp(t, f)
