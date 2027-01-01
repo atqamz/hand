@@ -71,7 +71,7 @@ func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 				ui.Text(c, why).FontSize(kit.Body.Size).TextColor(p.fail)
 			}
 		}
-		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(kit.Space12).MinHeight(2 * kit.Meta.Line).AlignItems(ui.Center).Children(func() {
 			hint := "Your keys go to " + program + ". F6 moves the focus out of the screen."
 			switch {
 			case ended:
@@ -143,8 +143,10 @@ func (a *App) signInHead(c *ui.Context, k kit.Colors, p palette) {
 	ui.Text(c, now.about()).FontSize(kit.Body.Size).MinHeight(2 * kit.Body.Line)
 }
 
+func (a *App) signInShown() bool { return a.si.now != nil && a.Screen == AccountsScreen }
+
 func (a *App) signInKeys(c *ui.Context) bool {
-	if a.si.now == nil || a.Screen != AccountsScreen {
+	if !a.signInShown() {
 		a.si.typing, a.si.onLink = false, false
 		return true
 	}

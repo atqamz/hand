@@ -37,6 +37,7 @@ type signInFake struct {
 	log     []desktop.SignInStep
 	err     error
 	readErr error
+	opens   time.Duration
 }
 
 func (f *fixture) signIn(now *desktop.SignIn) *desktop.SignIn {
@@ -64,6 +65,8 @@ func (f *fixture) SignInRun(ctx context.Context, id string, step desktop.SignInS
 	}
 	switch step.Verb {
 	case "":
+		until, _ := ctx.Deadline()
+		f.si.opens = time.Until(until)
 		now := signInRunning(signInText, 9, 31)
 		now.Harness, now.Account = step.Harness, step.Account
 		f.si.now = &now
@@ -98,6 +101,9 @@ func signInPage(t *testing.T, f *fixture) (*desktop.App, *ui.Tester) {
 	tt.Frame()
 	tt.Frame()
 	mustFocus(t, tt, claudeScreen)
+	if longest := 142 * time.Second; f.si.opens <= longest {
+		t.Errorf("the window waits %v for a start that can take %v", f.si.opens, longest)
+	}
 	f.si.log = nil
 	return app, tt
 }
@@ -324,6 +330,9 @@ func TestTheFocusLeavesASignInByF6(t *testing.T) {
 	}
 	press(tt, ui.KeyTab)
 	mustFocus(t, tt, "Cancel sign-in")
+	press(tt, ui.KeyM)
+	tt.Frame()
+	mustFocus(t, tt, "Cancel sign-in")
 	wantSteps(t, f)
 	press(tt, ui.KeyF6)
 	tt.Frame()
@@ -428,6 +437,8 @@ func TestTheFocusWhenTheProgramEnds(t *testing.T) {
 		{"signed in, from a link", true, []ui.Key{ui.KeyF6}, "Finish", []ui.Key{ui.KeyF6}, openSignIn},
 		{"not signed in, an Enter too late", false, nil, claudeScreen, []ui.Key{ui.KeyEnter, ui.KeySpace}, claudeScreen},
 		{"not signed in, from a link", false, []ui.Key{ui.KeyF6}, claudeScreen, []ui.Key{ui.KeyEnter}, claudeScreen},
+		{"signed in, a letter too late", true, nil, "Finish", []ui.Key{ui.KeyM}, "Finish"},
+		{"not signed in, a letter too late", false, nil, claudeScreen, []ui.Key{ui.KeyM}, claudeScreen},
 		{"not signed in, on by F6", false, nil, claudeScreen, []ui.Key{ui.KeyF6}, openSignIn},
 		{"not signed in, on by Tab", false, nil, claudeScreen, []ui.Key{ui.KeyTab, ui.KeyTab}, "Try again"},
 	} {
@@ -462,8 +473,12 @@ func TestTheFocusWhenTheProgramEnds(t *testing.T) {
 }
 
 func TestTheButtonsOfASignInStayInTheirPlace(t *testing.T) {
-	for _, size := range [][2]int{{windowWidth, windowHeight}, {desktop.MinWindowWidth, desktop.MinWindowHeight}, {720, 760}} {
-		for _, account := range []string{"studio", longLogin} {
+	for _, size := range [][2]int{{windowWidth, windowHeight}, {desktop.MinWindowWidth, desktop.MinWindowHeight}, {720, 760}, {900, 760}, {1020, 760}} {
+		accounts := []string{"studio", longLogin}
+		if size[0] == 900 {
+			accounts = accounts[:1]
+		}
+		for _, account := range accounts {
 			for _, signedIn := range []bool{true, false} {
 				t.Run(fmt.Sprint(size, account, signedIn), func(t *testing.T) {
 					f := signInFixture(t)
@@ -496,8 +511,11 @@ func TestTheButtonsOfASignInStayInTheirPlace(t *testing.T) {
 }
 
 func TestTheLastScreenIsForgotten(t *testing.T) {
-	for _, page := range []desktop.Screen{desktop.AccountsScreen, desktop.TasksScreen} {
-		t.Run(fmt.Sprint(page), func(t *testing.T) {
+	for _, c := range []struct {
+		page   desktop.Screen
+		onLink bool
+	}{{desktop.AccountsScreen, false}, {desktop.AccountsScreen, true}, {desktop.TasksScreen, false}} {
+		t.Run(fmt.Sprint(c.page, c.onLink), func(t *testing.T) {
 			f := signInFixture(t)
 			app, tt := signInPage(t, f)
 			clock := newFakeClock()
@@ -507,9 +525,23 @@ func TestTheLastScreenIsForgotten(t *testing.T) {
 			clock.Advance(desktop.FocusedRefresh)
 			tt.Frame()
 			mustText(t, tt, "Welcome to Claude Code", openSignIn)
-			app.Show(page)
+			app.Show(c.page)
+			tt.Frame()
+			tt.Frame()
+			focus := claudeScreen
+			if c.onLink {
+				press(tt, ui.KeyF6)
+				tt.Frame()
+				mustFocus(t, tt, openSignIn)
+				focus = "Try again"
+			}
 			for range 3 {
 				clock.Advance(30 * time.Second)
+				tt.Frame()
+			}
+			if c.page == desktop.AccountsScreen {
+				tt.Frame()
+				mustFocus(t, tt, focus)
 			}
 			if got := desktop.ScreenOfSignIn(app); got != "" {
 				t.Errorf("the window holds %d bytes of the screen", len(got))
@@ -522,6 +554,28 @@ func TestTheLastScreenIsForgotten(t *testing.T) {
 				t.Errorf("the page still shows the screen: %q", tt.Texts())
 			}
 		})
+	}
+}
+
+func TestASignInIsNotForgottenForAnEarlierOne(t *testing.T) {
+	app, _ := signInPage(t, signInFixture(t))
+	clock := newFakeClock()
+	app.Clock = clock
+	now := signInRunning(signInText, 9, 31)
+	now.Running = false
+	for _, c := range []struct {
+		id   string
+		wait time.Duration
+		kept bool
+	}{{"first", 40 * time.Second, true}, {"second", 40 * time.Second, true}, {"second", 40 * time.Second, false}} {
+		if now.ID != c.id {
+			now.ID = c.id
+			desktop.EndSignIn(app, now)
+		}
+		clock.Advance(c.wait)
+		if kept := desktop.ScreenOfSignIn(app) != ""; kept != c.kept {
+			t.Errorf("the screen of the %s is kept: %t, want %t", c.id, kept, c.kept)
+		}
 	}
 }
 

@@ -473,7 +473,7 @@ func (a *App) railKeys(c *ui.Context) {
 		}
 		return
 	}
-	if !a.decisionTakes(keyComposer) && keyComposer.pressed(c) {
+	if !a.signInShown() && !a.decisionTakes(keyComposer) && keyComposer.pressed(c) {
 		a.focusMessage()
 		return
 	}

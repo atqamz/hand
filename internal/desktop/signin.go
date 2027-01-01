@@ -41,6 +41,7 @@ const (
 	signInStop  = "/stop"
 	signInPath  = "/accounts/sign-in"
 	signInWait  = 45 * time.Second
+	signInOpens = 5 * time.Minute
 	signInKept  = time.Minute
 )
 
@@ -151,6 +152,7 @@ func (a *App) forgetSignIn() {
 	forget := func() {
 		if now := a.si.now; now != nil && now.ID == id {
 			now.Screen, now.Cursor = "", nil
+			a.si.leave = a.si.leave || a.si.onLink
 		}
 	}
 	a.clock().After(signInKept, func() {
@@ -179,7 +181,7 @@ func (a *App) startSignIn(harness, account string) {
 	gen := a.si.gen
 	a.si.starting, a.si.err = key, ""
 	delete(a.li.failed, key)
-	a.offThreadFor(loginsWait, func(ctx context.Context) func() {
+	a.offThreadFor(signInOpens, func(ctx context.Context) func() {
 		got, err := read.SignInRun(ctx, fleet, SignInStep{Verb: signInStart, Harness: harness, Account: account})
 		return func() {
 			if a.si.gen != gen {
