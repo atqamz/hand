@@ -118,11 +118,13 @@ func TestAMachineThatGoesAwayKeepsItsRowsAndIsAskedAgainWhenItIsBack(t *testing.
 	step(t, tt, moreAttic, "Remove…")
 	mustText(t, tt, askAttic)
 	setAttic(app, tt, awaySinceMorning)
-	mustText(t, tt, "away since 09:12", moreAttic, askAttic)
+	mustText(t, tt, "away since 09:12", "account claude (studio) on attic", askAttic)
 	step(t, tt, "Remove", "Sign out and remove")
 	wantLoginChanges(t, f)
 	step(t, tt, "Keep")
+	tt.Frame()
 	mustNotText(t, tt, askAttic)
+	mustFocus(t, tt, "Add account")
 	wantChecks(t, f, 1)
 	setAttic(app, tt, nil)
 	wantChecks(t, f, 2)
@@ -202,17 +204,26 @@ func TestASignInOnAMachineNamesItAndReadsItsListAgain(t *testing.T) {
 
 func TestAChangeWithoutAnAnswerIsNotCalledRefusedAndTheListIsReadAgain(t *testing.T) {
 	const unknown = "attic did not answer, so the change may or may not have been made; check its accounts again"
+	add := func(t *testing.T, tt *ui.Tester) {
+		step(t, tt, "Add account")
+		typeIn(tt, "desk")
+		pickAttic(t, tt)
+		step(t, tt, "Add and sign in")
+	}
+	remove := func(t *testing.T, tt *ui.Tester) { step(t, tt, moreAttic, "Remove…", "Remove") }
 	for _, c := range []struct {
-		name string
-		do   func(*testing.T, *ui.Tester)
+		name   string
+		do     func(*testing.T, *ui.Tester)
+		stay   bool
+		gone   bool
+		checks int
 	}{
-		{"add", func(t *testing.T, tt *ui.Tester) {
-			step(t, tt, "Add account")
-			typeIn(tt, "desk")
-			pickAttic(t, tt)
-			step(t, tt, "Add and sign in")
-		}},
-		{"remove", func(t *testing.T, tt *ui.Tester) { step(t, tt, moreAttic, "Remove…", "Remove") }},
+		{"add", add, false, false, 2},
+		{"remove", remove, false, false, 2},
+		{"add and stay on the page", add, true, false, 2},
+		{"remove and stay on the page", remove, true, false, 2},
+		{"add on a machine that is unpaired meanwhile", add, true, true, 1},
+		{"remove on a machine that is unpaired meanwhile", remove, true, true, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := atticFixture(t)
@@ -223,20 +234,81 @@ func TestAChangeWithoutAnAnswerIsNotCalledRefusedAndTheListIsReadAgain(t *testin
 			c.do(t, tt)
 			answered := waitPost(t, posted)
 			app.Post = nil
-			app.Show(desktop.TasksScreen)
+			if !c.stay {
+				app.Show(desktop.TasksScreen)
+			}
+			if c.gone {
+				app.Status.Machines = app.Status.Machines[:1]
+			}
 			tt.Frame()
 			answered()
 			tt.Frame()
 			if f.loginLog[0].Machine != "attic" {
 				t.Fatalf("sent %+v", f.loginLog)
 			}
-			mustText(t, tt, "The list of accounts of attic may not have been changed")
-			wantChecks(t, f, 1)
-			app.Show(desktop.AccountsScreen)
+			if !c.stay {
+				mustText(t, tt, "The list of accounts of attic may not have been changed")
+				wantChecks(t, f, 1)
+				app.Show(desktop.AccountsScreen)
+			}
 			tt.Frame()
 			tt.Frame()
 			mustText(t, tt, unknown)
-			wantChecks(t, f, 2)
+			wantChecks(t, f, c.checks)
+		})
+	}
+}
+
+func TestACheckThatCrossesAChangeBringsNoAccountBack(t *testing.T) {
+	t.Run("the check began first", func(t *testing.T) {
+		f := atticFixture(t)
+		app, tt := loginsPage(t, f)
+		tt.Frame()
+		posted := postLater(app)
+		step(t, tt, checkAttic)
+		late := waitPost(t, posted)
+		app.Post = nil
+		step(t, tt, moreAttic, "Remove…", "Remove")
+		tt.Frame()
+		mustNotText(t, tt, moreAttic)
+		late()
+		tt.Frame()
+		mustNotText(t, tt, moreAttic)
+	})
+	t.Run("the machine comes back during the change", func(t *testing.T) {
+		f := atticFixture(t)
+		app, tt := loginsPage(t, f)
+		tt.Frame()
+		posted := postLater(app)
+		step(t, tt, moreAttic, "Remove…", "Remove")
+		done := waitPost(t, posted)
+		app.Post = nil
+		setAttic(app, tt, awaySinceMorning)
+		setAttic(app, tt, nil)
+		wantChecks(t, f, 1)
+		mustText(t, tt, "Removing…")
+		done()
+		tt.Frame()
+		mustNotText(t, tt, moreAttic)
+	})
+}
+
+func TestNothingIsAddedOnAMachineThatWent(t *testing.T) {
+	for name, machines := range map[string][]desktop.Machine{"away": attic(awaySinceMorning), "removed": attic(nil)[:1]} {
+		t.Run(name, func(t *testing.T) {
+			f := atticFixture(t)
+			app, tt := loginsPage(t, f)
+			tt.Frame()
+			step(t, tt, "Add account")
+			typeIn(tt, "desk")
+			pickAttic(t, tt)
+			app.Status.Machines = machines
+			tt.Frame()
+			mustText(t, tt, placeOfLogin+"attic ("+name+")")
+			step(t, tt, "Add and sign in", "Name of the account")
+			press(tt, ui.KeyEnter)
+			wantLoginChanges(t, f)
+			mustText(t, tt, "Add and sign in")
 		})
 	}
 }

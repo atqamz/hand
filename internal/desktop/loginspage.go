@@ -163,6 +163,11 @@ func (a *App) loginsSection(c *ui.Context, k kit.Colors, p palette) {
 	if a.li.adding {
 		a.loginForm(c, k, p)
 	}
+	if strings.HasPrefix(a.li.removing, "login@") &&
+		!slices.ContainsFunc(a.otherMachines(), func(m Machine) bool { return strings.HasPrefix(a.li.removing, loginPrefix(m.Name)) }) {
+		a.li.removing = ""
+		a.focusLogin(loginAddButton)
+	}
 	if run := a.loginRun(); run.Verb == loginRemove && a.li.removing != run.key {
 		ui.Text(c, "Hand removes "+accountOn(run.Harness, run.Account, run.Machine)+". This can take a minute.").FontSize(kit.Body.Size).TextColor(p.wait)
 	}
@@ -265,11 +270,15 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away boo
 				ui.Icon(c, kit.Sign(sign, 16)).TextColor(tone)
 				ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
 			})
-			if l.Name == "default" || l.Unlisted {
+			if l.Name == "default" || l.Unlisted || away {
+				if strings.HasPrefix(a.li.focus, key+":") {
+					a.li.focus = ""
+					a.focusLogin(loginAddButton)
+				}
 				ui.Box(c).Size(kit.Control, kit.Control).Shrink(0)
 				return
 			}
-			busy := away || a.loginRun().key != "" || a.si.starting != ""
+			busy := a.loginRun().key != "" || a.si.starting != ""
 			if signs && (l.signedOut() || a.si.starting == key) {
 				text := "Sign in"
 				if a.si.starting == key {
