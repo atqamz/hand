@@ -53,8 +53,10 @@ func (rig *runnerRig) ordered(t *testing.T, rn state.Runner, route, body string,
 			t.Fatal(err)
 		}
 		if len(open) == 1 {
-			then(open[0])
-			return <-got
+			if _, held := rig.b.ordered.Load(open[0].ID); held {
+				then(open[0])
+				return <-got
+			}
 		}
 	}
 }

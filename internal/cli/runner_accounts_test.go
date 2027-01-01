@@ -119,7 +119,7 @@ func TestTheHostManagesTheAccountsOfARunnerWhoseClockIsHoursOff(t *testing.T) {
 	}
 	for _, root := range []string{host.home, host.vars["SECONDHAND_HOME"], root} {
 		if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == folder || filepath.Ext(path) == ".lock" {
+			if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == folder || filepath.Ext(path) == ".lock" || strings.HasSuffix(path, "-shm") {
 				return err
 			}
 			b, err := os.ReadFile(path)

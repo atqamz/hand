@@ -136,6 +136,7 @@ func TestAnAccountOrderThatLayInTheConnectionIsNotFresh(t *testing.T) {
 		{"it was read late", "accounts.remove", Moment{minute, minute}, 0, []time.Duration{given + minute, given}},
 		{"the steady clock stood still in sleep", "accounts.remove", Moment{0, minute}, 0, []time.Duration{given + minute, given}},
 		{"the wall clock was set back", "accounts.remove", Moment{minute, -time.Hour}, 0, []time.Duration{given + minute, given}},
+		{"the clock jumped by a little less than the limit", "accounts.remove", Moment{0, AccountsExpiry - given/2}, 0, []time.Duration{given/2 + AccountsExpiry, given}},
 		{"the host gave it a minute after its greeting", "accounts.remove", Moment{minute, minute}, minute, []time.Duration{given}},
 		{"another kind", "attempt.send", Moment{minute, minute}, 0, []time.Duration{given}},
 	} {

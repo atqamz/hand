@@ -412,14 +412,13 @@ func (l session) order(ctx context.Context, data []byte, read Moment, refuse str
 		return errors.New("an order has no readable id")
 	}
 	now := l.a.now()
-	wait, late := now.Longest(read), false
+	given, wait, late := time.Duration(o.AgeMS)*time.Millisecond, now.Longest(read), false
 	if strings.HasPrefix(o.Kind, "accounts.") {
 		wait = max(wait, now.Longest(l.asked)-time.Duration(max(o.SinceMS, 0))*time.Millisecond)
-		late = wait > AccountsExpiry
+		late = given <= AccountsExpiry && given+wait > AccountsExpiry
 	}
-	age := time.Duration(o.AgeMS)*time.Millisecond + wait
 	l.a.Log(fmt.Sprintf("order %s: %s", o.ID, o.Kind))
-	result, err := l.a.Work.Order(context.WithoutCancel(ctx), OrderGiven{ID: id, Kind: o.Kind, Body: o.Body, Created: o.CreatedAt, Age: age, Refuse: refuse})
+	result, err := l.a.Work.Order(context.WithoutCancel(ctx), OrderGiven{ID: id, Kind: o.Kind, Body: o.Body, Created: o.CreatedAt, Age: given + wait, Refuse: refuse})
 	if err != nil {
 		return err
 	}
