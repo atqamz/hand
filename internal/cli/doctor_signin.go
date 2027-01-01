@@ -31,7 +31,7 @@ var signInChecks = map[string]signInCheck{
 
 var signInWait = 10 * time.Second
 
-const signOutWait = 30 * time.Second
+var signOutWait = 30 * time.Second
 
 func (r *runner) signedIn(ctx context.Context, name, bin string) (string, string) {
 	sc, ok := signInChecks[name]

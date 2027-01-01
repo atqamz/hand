@@ -273,6 +273,58 @@ func TestAPILoginsAddsAndRemovesAnAccount(t *testing.T) {
 	}
 }
 
+func TestAPILoginsFinishesARemovalWhoseCallerLeft(t *testing.T) {
+	r, _ := accountsFixture(t)
+	r.write(t, "accounts.json", fmt.Sprintf(`{"claude":{"work":%q}}`, filepath.Join(r.root, ".claude-work")))
+	if err := os.Mkdir(filepath.Join(r.root, ".claude-work"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	st, home := r.otherFleet(t, "kiln")
+	kiln, err := st.Fleet(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	if err := os.Rename(home, home+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.fx.st.SetAccountSpare(t.Context(), "claude", "work"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	signedIn := "ok"
+	r.fx.options.Logins = func(context.Context, []harness.Account) []board.LoginState {
+		return []board.LoginState{{State: signedIn}}
+	}
+	r.fx.options.SignOut = func(context.Context, harness.Account) error {
+		signedIn = "not signed in"
+		leave()
+		return nil
+	}
+	h := r.fx.handler()
+	if _, got := apiInto[board.APILogins](t, h, loginsPath+"logins"); !strings.Contains(loginRows(got), "claude/work=ok") {
+		t.Fatalf("before the removal:\n%s", loginRows(got))
+	}
+	req := httptest.NewRequestWithContext(ctx, "POST", loginsPath+"remove", strings.NewReader(`{"harness":"claude","account":"work","sign_out":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Hand-CSRF", token)
+	req.AddCookie(&http.Cookie{Name: "hand_board", Value: token})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if env, _ := apiBody[board.APILogins](t, rec); !strings.Contains(env.Warn, "missing or moved: fleet "+kiln.ID) {
+		t.Errorf("warn = %q, want the fleet %s that was not read", env.Warn, kiln.ID)
+	}
+	if spare, err := r.fx.st.AccountSpare(t.Context(), "claude"); err != nil || spare != "" {
+		t.Errorf("spare %q, %v: the account it names is gone", spare, err)
+	}
+	if _, got := apiBody[board.APILogins](t, apiPostRaw(t, h, loginsPath+"add", `{"harness":"claude","account":"work"}`, token, true)); !strings.Contains(loginRows(got), "claude/work=not checked") {
+		t.Errorf("added again after a sign-out:\n%s", loginRows(got))
+	}
+	if _, got := apiInto[board.APILogins](t, h, loginsPath+"logins"); !strings.Contains(loginRows(got), "claude/work=not signed in") {
+		t.Errorf("read again after a sign-out:\n%s", loginRows(got))
+	}
+}
+
 func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
 	const removeSide, signOutSide = `{"harness":"claude","account":"side"}`, `{"harness":"claude","account":"side","sign_out":true}`
 	none := func(*testing.T, accountsRig) {}
@@ -325,7 +377,25 @@ func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, 409, "cannot be read"},
-		{"a sign-out that fails", "remove", signOutSide, none, 409, "could not be signed out, so it is not removed: no network"},
+		{"a worker that starts when the account leaves the file", "remove", signOutSide, func(t *testing.T, r accountsRig) {
+			getenv, started := r.fx.options.Harness.Getenv, false
+			r.fx.options.Harness.Getenv = func(k string) string {
+				if !started && !strings.Contains(r.read(t, "accounts.json"), "side") {
+					started = true
+					startOn(t, r.fx.st, "hand", "side")
+				}
+				return getenv(k)
+			}
+			r.fx.options.SignOut = func(context.Context, harness.Account) error {
+				t.Error("the account of a worker was signed out")
+				return nil
+			}
+		}, 409, "of fleet golden uses claude (side)"},
+		{"a sign-out that fails", "remove", signOutSide, func(t *testing.T, r accountsRig) {
+			if err := os.Mkdir(filepath.Join(r.root, "side"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, 409, "could not be signed out, so it is not removed: no network"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, _ := accountsFixture(t, "side")

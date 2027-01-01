@@ -288,7 +288,7 @@ func TestTheBoardAddsAndSignsOutAnAccount(t *testing.T) {
 	}
 	act("add", "codex", "work", false, http.StatusOK, `"receipt":"codex (work) is added"`)
 	has(t, "hand account", h.ok("account"), "claude,work,", "claude,new,", "codex,work,")
-	act("remove", "claude", "new", true, http.StatusOK, "signed out and removed")
+	act("remove", "claude", "new", true, http.StatusOK, "it had no folder to sign out")
 	act("remove", "claude", "work", true, http.StatusOK, "signed out and removed")
 	if err := os.WriteFile(filepath.Join(home, ".codex-work", "unreadable"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -306,4 +306,29 @@ func TestTheBoardAddsAndSignsOutAnAccount(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".claude-work", "signed")); err != nil {
 		t.Fatalf("the folder of a removed account: %v", err)
 	}
+}
+
+func TestTheBoardKeepsAnAccountWhoseSignOutRunsOutOfTime(t *testing.T) {
+	h := newHarness(t)
+	tools, folder := t.TempDir(), t.TempDir()
+	log, hold := filepath.Join(t.TempDir(), "calls"), filepath.Join(folder, "hold")
+	fakebin.Install(t, tools, "claude", "account", map[string]string{"log": log, "var": "CLAUDE_CONFIG_DIR"})
+	h.vars["PATH"], h.vars["HOME"], h.vars["USERPROFILE"] = tools, t.TempDir(), t.TempDir()
+	for _, path := range []string{hold, filepath.Join(folder, "signed")} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder}})
+	setWait(t, cli.SignOutWait, 500*time.Millisecond)
+	base, _ := startBoard(t, h, "127.0.0.1")
+	fleetURL, token := fleetPage(t, base, h)
+	res, _, got := hostAPI(t, "POST", fleetURL, "/accounts/remove", map[string]any{"harness": "claude", "account": "work", "sign_out": true}, token, []*http.Cookie{hostCookie(fleetURL, token)})
+	if res.StatusCode != http.StatusConflict || !strings.Contains(got, "may still finish") {
+		t.Fatalf("remove = %d: %s", res.StatusCode, got)
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	has(t, "the accounts after a sign-out that ran out of time", h.ok("account"), "claude,work,")
 }

@@ -41,7 +41,7 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 	if err != nil {
 		return Account{}, err
 	}
-	return a, updateAccounts(getenv, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
+	return a, updateAccounts(getenv, nil, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
 		for _, l := range listed {
 			switch {
 			case l.Harness == harness && l.Name == name:
@@ -51,7 +51,8 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 			}
 		}
 		for _, h := range []string{"claude", "codex"} {
-			if SameFolder(a.Folder, filepath.Join(home, "."+h)) {
+			used := getenv(accountVars[h])
+			if SameFolder(a.Folder, filepath.Join(home, "."+h)) || used != "" && SameFolder(a.Folder, used) {
 				return nil, fmt.Errorf("%w: ~/%s is the default login's folder", state.ErrConflict, base)
 			}
 		}
@@ -68,13 +69,15 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 	})
 }
 
-func RemoveAccount(getenv func(string) string, harness, name string, before func(Account) error) error {
-	return updateAccounts(getenv, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
+func RemoveAccount(getenv func(string) string, harness, name string, before, after func(Account) error) error {
+	var removed Account
+	return updateAccounts(getenv, func() error { return after(removed) }, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
 		i := slices.IndexFunc(listed, func(a Account) bool { return a.Harness == harness && a.Name == name })
 		if i < 0 {
 			return nil, fmt.Errorf("%w: accounts.json has no %s account %q", state.ErrNotFound, harness, name)
 		}
-		if err := before(listed[i]); err != nil {
+		removed = listed[i]
+		if err := before(removed); err != nil {
 			return nil, err
 		}
 		for i, e := range top {
@@ -94,19 +97,21 @@ func RemoveAccount(getenv func(string) string, harness, name string, before func
 	})
 }
 
-func updateAccounts(getenv func(string) string, change func([]Account, []accountsEntry) ([]accountsEntry, error)) error {
+func updateAccounts(getenv func(string) string, after func() error, change func([]Account, []accountsEntry) ([]accountsEntry, error)) error {
 	path, err := AccountsPath(getenv)
 	if err != nil {
 		return err
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	} else if _, lerr := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && lerr == nil {
+		return fmt.Errorf("%w: %s is a link to a file that does not exist", state.ErrConflict, path)
 	}
 	release, err := flock.Hold(path + ".lock")
 	if err != nil {
 		return err
 	}
 	defer release()
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-	}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		raw, err = []byte("{}"), nil
@@ -114,6 +119,7 @@ func updateAccounts(getenv func(string) string, change func([]Account, []account
 	if err != nil {
 		return err
 	}
+	old := raw
 	listed, top, err := knownAccounts(raw, getenv("HOME"))
 	if err == nil {
 		top, err = change(listed, top)
@@ -134,8 +140,28 @@ func updateAccounts(getenv func(string) string, change func([]Account, []account
 		return err
 	}
 	out.WriteByte('\n')
+	if err := writeAccounts(path, out.Bytes()); err != nil || after == nil {
+		return err
+	}
+	if err = after(); err == nil {
+		return nil
+	}
+	now, back := os.ReadFile(path)
+	if back == nil && !bytes.Equal(now, out.Bytes()) {
+		back = errors.New("the file was changed meanwhile")
+	}
+	if back == nil {
+		back = writeAccounts(path, old)
+	}
+	if back != nil {
+		return fmt.Errorf("%w; the account could not be put back into accounts.json and is no longer listed, so add it again: %v", err, back)
+	}
+	return err
+}
+
+func writeAccounts(path string, b []byte) error {
 	return fsx.WriteFile(path, 0o600, func(w io.Writer) error {
-		_, err := w.Write(out.Bytes())
+		_, err := w.Write(b)
 		return err
 	})
 }

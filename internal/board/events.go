@@ -120,6 +120,14 @@ func (s *shared[T]) drop() {
 	s.mu.Unlock()
 }
 
+func (s *shared[T]) forget() {
+	s.drop()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var zero T
+	s.v = zero
+}
+
 func (b *Board) sharedVersion(ctx context.Context) (versionRead, error) {
 	return b.versions.get(ctx, b.o.Tick*3/4, func(ctx context.Context) (versionRead, error) {
 		v, workers, err := b.version(ctx)

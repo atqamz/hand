@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,22 +105,26 @@ type fleetAccounts struct {
 
 type busyAccount struct{ ref, harness, account string }
 
-func (b *Board) accountFleets(ctx context.Context) ([]fleetAccounts, error) {
+func (b *Board) accountFleets(ctx context.Context) (out []fleetAccounts, away []string, err error) {
 	own, err := b.st.Fleet(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	root, err := fleet.LookupRoot(b.o.Harness.Getenv)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	entries, err := fleet.List(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := []fleetAccounts{readFleetAccounts(ctx, b.st, own.ID, own.Name)}
+	out = []fleetAccounts{readFleetAccounts(ctx, b.st, own.ID, own.Name)}
 	for _, e := range entries {
-		if e.ID == own.ID || e.State == "missing" || e.State == "moved" {
+		if e.ID == own.ID {
+			continue
+		}
+		if e.State == "missing" || e.State == "moved" {
+			away = append(away, cmp.Or(e.Name, e.ID))
 			continue
 		}
 		f := fleetAccounts{id: e.ID, name: cmp.Or(e.Name, e.ID)}
@@ -132,7 +138,7 @@ func (b *Board) accountFleets(ctx context.Context) ([]fleetAccounts, error) {
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	return out, away, nil
 }
 
 func readFleetAccounts(ctx context.Context, st *state.Store, id, name string) fleetAccounts {
@@ -209,7 +215,7 @@ func (b *Board) apiLoginsData(ctx context.Context, check bool) (APILogins, error
 	for _, d := range defaults {
 		out.Defaults = append(out.Defaults, APILoginChoice{Harness: d.Harness, Project: d.Project, Account: d.Name})
 	}
-	fleets, err := b.accountFleets(ctx)
+	fleets, _, err := b.accountFleets(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -301,7 +307,7 @@ func (b *Board) apiLoginAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
-	const want = `send one JSON object like {"harness": "claude", "account": "work"}, with "sign_out": true to sign it out first`
+	const want = `send one JSON object like {"harness": "claude", "account": "work"}, with "sign_out": true to sign it out too`
 	var in apiLoginBody
 	if !b.apiAccountsControl(w, r, loginsWhat) || !b.apiObjectStrict(w, r, &in, want, true) {
 		return
@@ -310,28 +316,38 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", want)
 		return
 	}
-	ctx, getenv, label := r.Context(), b.o.Harness.Getenv, state.AccountLabel(in.Harness, in.Account)
+	ctx, getenv, label := context.WithoutCancel(r.Context()), b.o.Harness.Getenv, state.AccountLabel(in.Harness, in.Account)
 	reply := apiReply{receipt: label + " is removed; its folder stays"}
-	err := harness.RemoveAccount(getenv, in.Harness, in.Account, func(a harness.Account) error {
-		fleets, err := b.accountFleets(ctx)
+	var away []string
+	unused := func(a harness.Account) error {
+		fleets, gone, err := b.accountFleets(ctx)
 		if err != nil {
 			return err
 		}
-		if err := loginInUse(fleets, a); err != nil {
+		away = gone
+		return loginInUse(fleets, a)
+	}
+	err := harness.RemoveAccount(getenv, in.Harness, in.Account, unused, func(a harness.Account) error {
+		if err := unused(a); err != nil || !in.SignOut {
 			return err
 		}
-		if !in.SignOut {
+		if info, err := os.Stat(a.Folder); errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
+			reply.receipt = label + " is removed; it had no folder to sign out"
 			return nil
 		}
 		if b.o.SignOut == nil {
 			return fmt.Errorf("%w: this board cannot sign an account out", state.ErrConflict)
 		}
+		defer b.logins.states.forget()
 		if err := b.o.SignOut(ctx, a); err != nil {
 			return fmt.Errorf("%w: %s could not be signed out, so it is not removed: %v", state.ErrConflict, label, err)
 		}
 		reply.receipt = label + " is signed out and removed; its folder stays"
 		return nil
 	})
+	if len(away) > 0 {
+		reply = reply.and("not checked, because the folder is missing or moved: fleet " + strings.Join(away, ", "))
+	}
 	if err == nil && in.Harness == budget.Harness {
 		if spare, serr := b.st.AccountSpare(ctx, in.Harness); serr != nil {
 			reply = reply.and(accountFault(serr))

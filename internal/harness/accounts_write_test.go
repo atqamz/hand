@@ -13,10 +13,10 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
-type writeRig struct{ home, root string }
+type writeRig struct{ home, root, login string }
 
 func (r writeRig) getenv(name string) string {
-	return map[string]string{"HOME": r.home, "SECONDHAND_HOME": r.root}[name]
+	return map[string]string{"HOME": r.home, "SECONDHAND_HOME": r.root, "CLAUDE_CONFIG_DIR": r.login}[name]
 }
 
 func (r writeRig) file() string { return filepath.Join(r.root, AccountsFile) }
@@ -43,7 +43,7 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 		return func(r writeRig) error { _, err := AddAccount(r.getenv, harness, name); return err }
 	}
 	remove := func(harness, name string, before func(Account) error) func(writeRig) error {
-		return func(r writeRig) error { return RemoveAccount(r.getenv, harness, name, before) }
+		return func(r writeRig) error { return RemoveAccount(r.getenv, harness, name, before, keepAccount) }
 	}
 	const listed = `{"note":{"z":1,"a":[2.50]},"claude":{"work":"ROOT/w","side":"ROOT/s"}}`
 	for _, c := range []struct {
@@ -75,7 +75,7 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 		{"another harness", listed, add("gemini", "work"), "", state.ErrInvalid, "not claude or codex"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := writeRig{t.TempDir(), t.TempDir()}
+			r := writeRig{home: t.TempDir(), root: t.TempDir()}
 			fill := func(s string) string {
 				for word, folder := range map[string]string{"HOME": r.home, "ROOT": r.root} {
 					q := quote(folder)
@@ -113,7 +113,7 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 
 func TestAnAddedAccountIsNotTheDefaultLogin(t *testing.T) {
 	t.Parallel()
-	r := writeRig{t.TempDir(), t.TempDir()}
+	r := writeRig{home: t.TempDir(), root: t.TempDir()}
 	if err := os.Mkdir(filepath.Join(r.home, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -125,14 +125,65 @@ func TestAnAddedAccountIsNotTheDefaultLogin(t *testing.T) {
 	}
 }
 
+func TestAnAddedAccountIsNotTheChosenDefaultLogin(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	r := writeRig{home, t.TempDir(), filepath.Join(home, ".claude-work")}
+	if _, err := AddAccount(r.getenv, "claude", "work"); !errors.Is(err, state.ErrConflict) || r.text(t) != "" {
+		t.Fatalf("the folder of CLAUDE_CONFIG_DIR: err %v, file %q", err, r.text(t))
+	}
+	if _, err := AddAccount(r.getenv, "claude", "side"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestARemovalThatEndsInAFaultPutsTheAccountBack(t *testing.T) {
+	t.Parallel()
+	const file = `{ "note":1, "claude":{"work":"ROOT/w"} }`
+	stop := errors.New("a worker uses it")
+	for _, edited := range []string{"", `{"claude":{"hand":"ROOT/h"}}`} {
+		r := writeRig{home: t.TempDir(), root: t.TempDir()}
+		root, _ := json.Marshal(r.root + string(filepath.Separator))
+		fill := func(s string) string { return strings.ReplaceAll(s, "ROOT/", string(root[1:len(root)-1])) }
+		if err := os.WriteFile(r.file(), []byte(fill(file)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := RemoveAccount(r.getenv, "claude", "work", keepAccount, func(a Account) error {
+			if listed, _ := LoadAccounts(r.getenv); len(listed) != 0 || a.Name != "work" {
+				t.Errorf("%v is listed while %v goes", listed, a)
+			}
+			if edited != "" {
+				if err := os.WriteFile(r.file(), []byte(fill(edited)), 0o600); err != nil {
+					t.Error(err)
+				}
+			}
+			return stop
+		})
+		want := fill(file)
+		if edited != "" {
+			want = fill(edited)
+		}
+		if !errors.Is(err, stop) || strings.Contains(err.Error(), "is no longer listed") != (edited != "") || r.text(t) != want {
+			t.Fatalf("edited %q: err %v, file %s, want %s", edited, err, r.text(t), want)
+		}
+	}
+}
+
 func TestTwoWritersOfTheAccountsLoseNothing(t *testing.T) {
 	t.Parallel()
-	r := writeRig{t.TempDir(), t.TempDir()}
+	r := writeRig{home: t.TempDir(), root: t.TempDir()}
+	roots := []writeRig{r, r}
+	if err := os.WriteFile(r.file(), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if linked := (writeRig{home: r.home, root: t.TempDir()}); os.Symlink(r.file(), linked.file()) == nil {
+		roots[1] = linked
+	}
 	const writers = 16
 	var wg sync.WaitGroup
 	for i := range writers {
 		wg.Go(func() {
-			if _, err := AddAccount(r.getenv, "claude", fmt.Sprintf("n%d", i)); err != nil {
+			if _, err := AddAccount(roots[i%2].getenv, "claude", fmt.Sprintf("n%d", i)); err != nil {
 				t.Error(err)
 			}
 		})
@@ -145,7 +196,7 @@ func TestTwoWritersOfTheAccountsLoseNothing(t *testing.T) {
 
 func TestAChangeOfTheAccountsFollowsALinkedFile(t *testing.T) {
 	t.Parallel()
-	r := writeRig{t.TempDir(), t.TempDir()}
+	r := writeRig{home: t.TempDir(), root: t.TempDir()}
 	kept := filepath.Join(t.TempDir(), "kept.json")
 	if err := os.WriteFile(kept, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -162,5 +213,14 @@ func TestAChangeOfTheAccountsFollowsALinkedFile(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(kept); !strings.Contains(string(b), "work") {
 		t.Fatalf("the linked file = %s", b)
+	}
+	if err := os.Remove(kept); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddAccount(r.getenv, "claude", "side"); !errors.Is(err, state.ErrConflict) {
+		t.Fatalf("a link that leads nowhere: %v", err)
+	}
+	if info, err := os.Lstat(r.file()); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link that leads nowhere was replaced: %v %v", info, err)
 	}
 }

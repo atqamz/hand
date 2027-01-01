@@ -154,9 +154,6 @@ func (r *runner) logins(ctx context.Context, accounts []harness.Account) []board
 }
 
 func (r *runner) signOut(ctx context.Context, a harness.Account) error {
-	if info, err := os.Stat(a.Folder); errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
-		return nil
-	}
 	bin, err := harness.Find(a.Harness, harness.EnvOf(r.env.Getenv))
 	if err != nil {
 		return err
@@ -168,7 +165,7 @@ func (r *runner) signOut(ctx context.Context, a harness.Account) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signOutWait)
 	defer cancel()
 	if _, err = r.signInStatus(ctx, a.Folder, bin, args, harness.AccountEnviron(r.env.Environ(), a.Harness, a.Folder)); errors.Is(err, context.DeadlineExceeded) {
-		return errors.New("it did not answer in " + signOutWait.String())
+		return errors.New("it did not answer in " + signOutWait.String() + " and may still finish, so read the status again")
 	}
 	return err
 }
