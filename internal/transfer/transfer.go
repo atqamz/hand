@@ -135,6 +135,16 @@ func below(home, dir string) (*os.Root, error) {
 	return root.OpenRoot(dir)
 }
 
+func Has(home, dir, name, sum string, size int64) bool {
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	got, n, err := hashIn(root, path.Join(dir, name), size)
+	return err == nil && got == sum && n == size
+}
+
 func Drop(home, dir, sum string) error {
 	root, err := os.OpenRoot(home)
 	if err != nil {

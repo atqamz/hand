@@ -52,6 +52,7 @@ var apiRoutes = []apiRoute{
 	{http.MethodGet, "/events", func(b *Board) http.HandlerFunc { return b.apiEvents }},
 	{http.MethodGet, "/runners", func(b *Board) http.HandlerFunc { return b.apiRunners }},
 	{http.MethodGet, "/runner/orders", func(b *Board) http.HandlerFunc { return b.apiRunnerOrders }},
+	{http.MethodGet, "/runner/orders/{id}/files/{n}", func(b *Board) http.HandlerFunc { return b.apiRunnerAttached }},
 	{http.MethodGet, "/status", func(b *Board) http.HandlerFunc { return b.apiStatus }},
 	{http.MethodGet, "/models", func(b *Board) http.HandlerFunc { return b.apiModels }},
 	{http.MethodGet, "/timeline", func(b *Board) http.HandlerFunc { return b.apiTimeline }},

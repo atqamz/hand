@@ -21,7 +21,7 @@ func sumOf(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (rig *runnerRig) runs(t *testing.T) state.Attempt {
+func (rig *runnerRig) runs(t *testing.T, startBody string) state.Attempt {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := rig.st.AddProject(ctx, "demo", t.TempDir(), ""); err != nil {
@@ -38,7 +38,12 @@ func (rig *runnerRig) runs(t *testing.T) state.Attempt {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := rig.st.AddAttempt(ctx, state.AttemptSpec{TaskID: task.ID, Harness: "claude", Argv: []string{"claude", "x"}, RunnerID: rs[0].ID}, t.TempDir())
+	spec := state.AttemptSpec{TaskID: task.ID, Harness: "claude", Argv: []string{"claude", "x"}, RunnerID: rs[0].ID}
+	if startBody != "" {
+		spec.Started = &state.Order{}
+		spec.StartBody = func(state.Attempt) (string, error) { return startBody, nil }
+	}
+	a, err := rig.st.AddAttempt(ctx, spec, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +54,7 @@ func TestAFileOfARunnersReportIsWholeOrNotThere(t *testing.T) {
 	t.Parallel()
 	rig := newRunnerRig(t)
 	cookie, other := rig.paired(t, "laptop"), rig.paired(t, "desk")
-	a := rig.runs(t)
+	a := rig.runs(t, "")
 	const content = "a whole note"
 	sums := map[string]string{"good.md": sumOf(content), "bad.md": sumOf("another note"), "taken.md": sumOf("taken " + content)}
 	var body string
@@ -119,4 +124,50 @@ func TestAFileOfARunnersReportIsWholeOrNotThere(t *testing.T) {
 			t.Errorf("%s = %d %s, want %d", c.what, rec.Code, rec.Body, c.status)
 		}
 	}
+}
+
+func TestAnAttachedFileIsGivenOnlyToTheRunnerOfItsOpenStart(t *testing.T) {
+	t.Parallel()
+	rig := newRunnerRig(t)
+	cookie, other := rig.paired(t, "laptop"), rig.paired(t, "desk")
+	const name, content = "20261201-090000-1-note.md", "an attached note"
+	inbox := filepath.Join(rig.home, "inbox")
+	if err := os.Mkdir(inbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(inbox, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	named := fmt.Sprintf(`{"name":%q,"size":%d,"sha256":%q}`, name, len(content), sumOf(content))
+	hostile := fmt.Sprintf(`{"name":"../hand.db","size":%d,"sha256":%q}`, len(content), sumOf(content))
+	rig.runs(t, `{"attempt":1,"files":[`+named+`,`+hostile+`]}`)
+	get := func(what, n string, offset int, c *http.Cookie, status int, want string) {
+		t.Helper()
+		rec := rig.call("GET", fmt.Sprintf("/api/v1/runner/orders/o1/files/%s?offset=%d", n, offset), "", c)
+		if rec.Code != status || want != "" && rec.Body.String() != want {
+			t.Errorf("%s = %d %q, want %d %q", what, rec.Code, rec.Body, status, want)
+		}
+	}
+	get("the file", "1", 0, cookie, http.StatusOK, content)
+	get("the rest of it", "1", 3, cookie, http.StatusOK, content[3:])
+	get("an offset past its end", "1", len(content), cookie, http.StatusBadRequest, "")
+	get("a file outside the inbox", "2", 0, cookie, http.StatusBadRequest, "")
+	get("a file the order does not name", "3", 0, cookie, http.StatusNotFound, "")
+	get("another runner", "1", 0, other, http.StatusNotFound, "")
+	if err := os.WriteFile(filepath.Join(inbox, name), []byte(content+", changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	get("a file that changed", "1", 0, cookie, http.StatusGone, "")
+	if err := os.WriteFile(filepath.Join(inbox, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rs, _ := rig.st.Runners(context.Background())
+	o, err := rig.st.Order(context.Background(), rs[0].ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := rig.call("POST", "/api/v1/runner/orders/o1/result", `{"created_at":"`+o.CreatedAt+`","result":{}}`, cookie); rec.Code != http.StatusOK {
+		t.Fatalf("result = %d %s", rec.Code, rec.Body)
+	}
+	get("a start that is answered", "1", 0, cookie, http.StatusNotFound, "")
 }

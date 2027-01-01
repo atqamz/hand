@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +15,8 @@ import (
 	"unicode"
 
 	"github.com/atqamz/hand/internal/fsx"
+	"github.com/atqamz/hand/internal/inbox"
+	runnerpkg "github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
 	"github.com/atqamz/hand/internal/transfer"
@@ -213,4 +217,82 @@ func (c *runnerCache) SettleFile(ctx context.Context, f state.ReportFile, why st
 		fmt.Fprintf(c.warn, "warning: the copy of a sent file could not be removed: %v\n", err)
 	}
 	return nil
+}
+
+func attachedDir(attempt int64) string { return "attached/" + state.AttemptRef(attempt) }
+
+func (r *runner) attachedFiles(ctx context.Context, st *state.Store, task int64) ([]runnerpkg.AttachedFile, error) {
+	named, err := st.TaskFiles(ctx, task)
+	if err != nil {
+		return nil, err
+	}
+	var out []runnerpkg.AttachedFile
+	var total int64
+	for _, n := range named {
+		if info, err := os.Lstat(filepath.Join(r.home, inbox.Folder, n.Name)); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		f := runnerpkg.AttachedFile{Name: n.Name}
+		src, err := transfer.Open(r.home, inbox.Folder+"/"+n.Name)
+		if err == nil {
+			f.SHA256, f.Size, err = transfer.Read(src, state.MaxReportFile, io.Discard)
+			src.Close()
+		}
+		why := ""
+		total += f.Size
+		switch {
+		case errors.Is(err, transfer.ErrRefused):
+			why = transfer.Reason(err)
+		case err != nil:
+			return nil, err
+		case len(out) == state.MaxReportFiles:
+			why = fmt.Sprintf("a start carries at most %d files", state.MaxReportFiles)
+		case total > state.MaxReportFileBytes:
+			why = fmt.Sprintf("the files of one start are at most %d MiB together", state.MaxReportFileBytes>>20)
+		}
+		if why != "" {
+			return nil, fmt.Errorf("%w: the attached file %s cannot go to a runner: %s; detach it with `hand task detach %s %s`, or start the task here", state.ErrInvalid, n.Name, why, state.TaskRef(task), n.Name)
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+func (c *runnerCache) KeepAttached(attempt int64, f runnerpkg.AttachedFile, offset int64, piece []byte) (int64, error) {
+	if attempt < 1 || !inbox.Stored.MatchString(f.Name) || !state.FileSum.MatchString(f.SHA256) || f.Size < 0 || f.Size > state.MaxReportFile {
+		return 0, errors.New("the order does not describe it well")
+	}
+	dir := attachedDir(attempt)
+	if transfer.Has(c.home, dir, f.Name, f.SHA256, f.Size) {
+		return f.Size, nil
+	}
+	have, err := transfer.Append(c.home, dir, f.SHA256, f.Size, offset, bytes.NewReader(piece))
+	if err == nil && have == f.Size {
+		err = transfer.Finish(c.home, dir, f.Name, f.SHA256, f.Size)
+	}
+	return have, err
+}
+
+func attachedHere(home string, attempt int64, files []runnerpkg.AttachedFile) (string, error) {
+	if len(files) == 0 {
+		return "", nil
+	}
+	dir := filepath.Join(home, filepath.FromSlash(attachedDir(attempt)))
+	var b strings.Builder
+	for i, f := range files {
+		if info, err := os.Lstat(filepath.Join(dir, f.Name)); err != nil || !info.Mode().IsRegular() || info.Size() != f.Size {
+			return "", fmt.Errorf("%w: the attached file %s is not on this runner; start the task again", state.ErrConflict, f.Name)
+		}
+		b.WriteString("\n" + inbox.LineIn(dir, i+1, f.Name))
+	}
+	return attachedHeader + b.String(), nil
+}
+
+func dropAttached(home string, attempt int64) error {
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.RemoveAll(attachedDir(attempt))
 }

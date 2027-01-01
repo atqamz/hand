@@ -32,6 +32,10 @@ func (*orderWork) SettleFile(context.Context, state.ReportFile, string) error {
 	return nil
 }
 
+func (*orderWork) KeepAttached(int64, AttachedFile, int64, []byte) (int64, error) {
+	return 0, nil
+}
+
 func (w *orderWork) Order(ctx context.Context, o OrderGiven) ([]byte, error) {
 	if w.first != nil && len(w.ages) == 0 {
 		w.first()

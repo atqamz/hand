@@ -24,7 +24,7 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
-var filePiece = regexp.MustCompile(`runner/file\?\S*offset=(\d+)`)
+var filePiece = regexp.MustCompile(`runner/(?:file|orders/o\d+/files/\d+)\?\S*offset=(\d+)`)
 
 type peerProxy struct {
 	mu     sync.Mutex
@@ -32,6 +32,7 @@ type peerProxy struct {
 	down   bool
 	lose   bool
 	trip   string
+	hold   string
 	pieces []string
 	addr   string
 	target string
@@ -78,6 +79,9 @@ func startPeerProxy(t *testing.T, target, preface string) *peerProxy {
 						if p.tripped(buf[:n]) {
 							p.cut(true)
 						}
+						if p.held(buf[:n]) {
+							continue
+						}
 						_, _ = out.Write(buf[:n])
 					}
 					if err != nil {
@@ -117,6 +121,12 @@ func (p *peerProxy) takeLose() bool {
 	lose := p.lose
 	p.lose = false
 	return lose
+}
+
+func (p *peerProxy) held(data []byte) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.hold != "" && bytes.Contains(data, []byte(p.hold))
 }
 
 func (p *peerProxy) tripped(data []byte) bool {

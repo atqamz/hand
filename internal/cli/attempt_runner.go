@@ -55,16 +55,16 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 		return err
 	}
 	var attached, recovery string
+	var files []runnerpkg.AttachedFile
 	if prev.ID == 0 {
-		attached, err = r.attachedBlock(taskID)
+		if attached, err = r.attachedBlock(taskID); err == nil {
+			files, err = r.attachedFiles(ctx, st, taskID)
+		}
 	} else {
 		recovery, err = r.attemptRecovery(prev.ID)
 	}
 	if err != nil {
 		return err
-	}
-	if attached != "" {
-		return fmt.Errorf("%w: task %s has attached files, which a runner cannot read; start it here, or put what the worker needs in the brief", state.ErrInvalid, state.TaskRef(taskID))
 	}
 	rules, err := r.projectRules(taskID)
 	if err != nil {
@@ -75,11 +75,11 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 		return err
 	}
 	footer := ReportFooter(exe)
-	if room := harness.BriefBytes(len(footer), len(rules)+len(recovery), harness.BriefHeadroom); len(prompt) > room {
-		return fmt.Errorf("%w: attempt start: the brief is %d bytes but only %d are left for it after the report footer, the project rules and the recovery note", state.ErrInvalid, len(prompt), max(room, 0))
+	if room := harness.BriefBytes(len(footer), len(attached)+len(rules)+len(recovery), harness.BriefHeadroom); len(prompt) > room {
+		return fmt.Errorf("%w: attempt start: the brief is %d bytes but only %d are left for it after the report footer, the attached-files block, the project rules and the recovery note", state.ErrInvalid, len(prompt), max(room, 0))
 	}
 	brief := recovery + string(prompt) + rules
-	if err := harness.CheckPrompt(spec.Harness, brief+footer); err != nil {
+	if err := harness.CheckPrompt(spec.Harness, brief+attached+footer); err != nil {
 		return err
 	}
 	g, err := repoGit(ctx, st, project)
@@ -109,10 +109,10 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 	}
 	var order state.Order
 	a, err := st.AddAttempt(ctx, state.AttemptSpec{
-		TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, Argv: []string{spec.Harness, brief}, RunnerID: rn.ID, Continues: prev.ID, Started: &order,
+		TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, Argv: []string{spec.Harness, brief + attached}, RunnerID: rn.ID, Continues: prev.ID, Started: &order,
 		StartBody: func(a state.Attempt) (string, error) {
 			b, err := json.Marshal(runnerpkg.StartOrder{Attempt: a.ID, Task: taskID, Project: project.Name, Title: task.Title, Goal: task.Goal,
-				Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Origin: origin, Brief: brief, Account: sent, Continues: onRunner, ContinuesCreatedAt: startedAt})
+				Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Origin: origin, Brief: brief, Files: files, Account: sent, Continues: onRunner, ContinuesCreatedAt: startedAt})
 			return string(b), err
 		},
 	}, fleet.Worktrees(r.root, r.fleet.ID))

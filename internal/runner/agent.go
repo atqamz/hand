@@ -57,6 +57,7 @@ type Work interface {
 	Files(context.Context) ([]state.ReportFile, error)
 	OpenFile(f state.ReportFile) (*os.File, error)
 	SettleFile(ctx context.Context, f state.ReportFile, why string) error
+	KeepAttached(attempt int64, f AttachedFile, offset int64, piece []byte) (have int64, err error)
 }
 
 type OrderGiven struct {
@@ -65,6 +66,7 @@ type OrderGiven struct {
 	Body    []byte
 	Created string
 	Age     time.Duration
+	Refuse  string
 }
 
 type Agent struct {
@@ -208,6 +210,8 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 		}
 	}()
 
+	held := map[int64]heldStart{}
+	fetched := make(chan fetchedFiles)
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()
 	for {
@@ -235,11 +239,50 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 				if !connected {
 					return false, errors.New("the host sent an order before its greeting")
 				}
-				if err := l.order(ctx, e.data, e.read); err != nil {
+				id, attempt, files := attachedTo(e)
+				if start, ok := held[attempt]; ok {
+					if id == start.id {
+						continue
+					}
+					start.cancel()
+					<-start.done
+					delete(held, attempt)
+					if err := l.order(ctx, start.data, start.read, "it was stopped before its attached files arrived"); err != nil {
+						return connected, err
+					}
+				}
+				if len(files) > 0 {
+					wait, cancel := context.WithCancel(ctx)
+					defer cancel()
+					over := make(chan struct{})
+					held[attempt] = heldStart{event: e, id: id, cancel: cancel, done: over}
+					a.Log(fmt.Sprintf("order %s: its worker starts once its attached files are here", id))
+					reporting.Go(func() {
+						defer close(over)
+						done := fetchedFiles{attempt: attempt, id: id, why: l.fetchFiles(wait, id, attempt, files)}
+						select {
+						case fetched <- done:
+						case <-wait.Done():
+						}
+					})
+					continue
+				}
+				if err := l.order(ctx, e.data, e.read, ""); err != nil {
 					return connected, err
 				}
 				continue
 			}
+		case done := <-fetched:
+			start, ok := held[done.attempt]
+			if !ok || start.id != done.id {
+				continue
+			}
+			start.cancel()
+			delete(held, done.attempt)
+			if err := l.order(ctx, start.data, start.read, done.why); err != nil {
+				return connected, err
+			}
+			continue
 		case <-tick.C:
 		}
 		if connected {
@@ -281,9 +324,13 @@ func (l session) request(ctx context.Context, method, path, kind string, body []
 }
 
 func (l session) post(ctx context.Context, path, kind string, body []byte) (int, http.Header, []byte, error) {
+	return l.call(ctx, http.MethodPost, path, kind, body)
+}
+
+func (l session) call(ctx context.Context, method, path, kind string, body []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerWait)
 	defer cancel()
-	req, err := l.request(ctx, http.MethodPost, path, kind, body)
+	req, err := l.request(ctx, method, path, kind, body)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -337,7 +384,7 @@ func (l session) hello(ctx context.Context, data []byte) error {
 	return l.a.Work.Rebase(ctx, h.Through)
 }
 
-func (l session) order(ctx context.Context, data []byte, read time.Time) error {
+func (l session) order(ctx context.Context, data []byte, read time.Time, refuse string) error {
 	var o struct {
 		ID        string          `json:"id"`
 		Kind      string          `json:"kind"`
@@ -354,7 +401,7 @@ func (l session) order(ctx context.Context, data []byte, read time.Time) error {
 	}
 	age := time.Duration(o.AgeMS)*time.Millisecond + max(time.Since(read), 0)
 	l.a.Log(fmt.Sprintf("order %s: %s", o.ID, o.Kind))
-	result, err := l.a.Work.Order(context.WithoutCancel(ctx), OrderGiven{ID: id, Kind: o.Kind, Body: o.Body, Created: o.CreatedAt, Age: age})
+	result, err := l.a.Work.Order(context.WithoutCancel(ctx), OrderGiven{ID: id, Kind: o.Kind, Body: o.Body, Created: o.CreatedAt, Age: age, Refuse: refuse})
 	if err != nil {
 		return err
 	}

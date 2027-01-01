@@ -396,11 +396,15 @@ func (c *runnerCache) start(ctx context.Context, r *runner, given runnerpkg.Orde
 	if given.Age > runnerpkg.OrderExpiry {
 		return refused(tooOld(given))
 	}
-	err = c.launch(ctx, r, st, o)
-	if err == nil {
+	if given.Refuse != "" {
+		err = errors.New(given.Refuse)
+	} else if err = c.launch(ctx, r, st, o); err == nil {
 		return nil, nil
 	}
 	if _, gone := st.Attempt(ctx, o.Attempt); errors.Is(gone, state.ErrNotFound) {
+		if derr := dropAttached(c.home, o.Attempt); derr != nil {
+			r.warn(fmt.Sprintf("the attached files of %s are still on this runner: %v", state.AttemptRef(o.Attempt), derr))
+		}
 		return refused(err)
 	}
 	return nil, err
@@ -451,7 +455,11 @@ func (c *runnerCache) launch(ctx context.Context, r *runner, st *state.Store, o 
 	if err := makeFileFolders(c.home, o.Task); err != nil {
 		return err
 	}
-	text := o.Brief + filesNote(c.home, o.Task) + ReportFooter(exe)
+	attached, err := attachedHere(c.home, o.Attempt, o.Files)
+	if err != nil {
+		return err
+	}
+	text := o.Brief + attached + filesNote(c.home, o.Task) + ReportFooter(exe)
 	if err := harness.CheckPrompt(spec.Harness, text); err != nil {
 		return err
 	}
