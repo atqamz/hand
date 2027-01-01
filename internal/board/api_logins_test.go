@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -148,7 +149,7 @@ func TestAPILoginsShareOneCheckThatAChangeDoesNotRepeat(t *testing.T) {
 	r, _ := accountsFixture(t, "side")
 	var checks atomic.Int32
 	entered, release := make(chan struct{}), make(chan struct{})
-	r.fx.options.Logins = func(ctx context.Context, _ []harness.Account) []board.LoginState {
+	r.fx.options.Logins = func(ctx context.Context, listed []harness.Account) []board.LoginState {
 		if checks.Add(1) == 1 {
 			close(entered)
 			select {
@@ -156,7 +157,7 @@ func TestAPILoginsShareOneCheckThatAChangeDoesNotRepeat(t *testing.T) {
 			case <-ctx.Done():
 			}
 		}
-		return []board.LoginState{{State: "ok"}}
+		return slices.Repeat([]board.LoginState{{State: "ok"}}, len(listed))
 	}
 	h := r.fx.handler()
 	left, leave := context.WithCancel(t.Context())
@@ -186,6 +187,11 @@ func TestAPILoginsShareOneCheckThatAChangeDoesNotRepeat(t *testing.T) {
 	}
 	if n := checks.Load(); n != 1 {
 		t.Fatalf("%d status checks, want one that the callers share and a change does not repeat", n)
+	}
+	apiPostRaw(t, h, loginsPath+"add", `{"harness":"claude","account":"work"}`, token, true)
+	_, got = apiBody[board.APILogins](t, request(h, "GET", loginsPath+"logins", nil, true))
+	if row := "claude/work=ok"; !strings.Contains(loginRows(got), row) {
+		t.Fatalf("a read after the list changed =\n%s\nwant %s", loginRows(got), row)
 	}
 }
 

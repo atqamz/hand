@@ -68,6 +68,8 @@ func madeUpLogins() desktop.Logins {
 			{Harness: "codex", Name: "old", State: "not checked", Unlisted: true, Uses: []desktop.LoginUse{{Fleet: "orchard"}}},
 			{Harness: "codex", Name: "yard", Folder: "/made/up/.codex-yard", State: "no folder"},
 		},
+		Projects: []string{"garden", "pier"},
+		Defaults: []desktop.LoginChoice{{Harness: "claude", Project: "garden", Account: "studio"}, {Harness: "codex", Account: "work"}},
 	}
 }
 
@@ -210,19 +212,26 @@ func TestRetryReadsTheSignInsAgain(t *testing.T) {
 	mustText(t, tt, listOfLogins, studioSave)
 }
 
-func TestThePagePollsTheSignIns(t *testing.T) {
-	f := loginsFixture(t)
-	app, tt := loginsPage(t, f)
+func pollLogins(app *desktop.App) func() {
 	clock := newFakeClock()
 	app.Clock = clock
 	app.StartRefresh()
+	return func() {
+		for range 30 {
+			clock.Advance(desktop.FocusedRefresh)
+		}
+	}
+}
+
+func TestThePagePollsTheSignIns(t *testing.T) {
+	f := loginsFixture(t)
+	app, tt := loginsPage(t, f)
+	poll := pollLogins(app)
 	f.mu.Lock()
 	f.li.data.Accounts = slices.Clone(f.li.data.Accounts)
 	f.li.data.Accounts[4].Why, f.li.data.Accounts[4].State = "", "ok"
 	f.mu.Unlock()
-	for range 30 {
-		clock.Advance(desktop.FocusedRefresh)
-	}
+	poll()
 	tt.Frame()
 	mustNotText(t, tt, "not known")
 }

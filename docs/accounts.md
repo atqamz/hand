@@ -32,7 +32,7 @@ On Windows, write each `\` twice:
 - A name uses a-z, 0-9 and `-`. `default` is reserved: it is the login the harness uses when Hand chooses no folder.
 - A folder is an absolute path (`~` is not expanded), is listed once, and is not `~/.claude` or `~/.codex`.
 
-The Board can add and remove a name too ([routes](api.md#accounts)). It writes the file in one step, keeps the entries it does not know, and changes nothing while the file has a fault. A name that it adds gets the folder `~/.claude-NAME` or `~/.codex-NAME`.
+The Accounts page of the Hand window on the host adds and removes a name too, through the Board ([routes](api.md#accounts)). The Board writes the file in one step, keeps the entries it does not know, and changes nothing while the file has a fault. A name that it adds gets the folder `~/.claude-NAME` or `~/.codex-NAME`.
 
 ## Check
 

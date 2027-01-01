@@ -86,6 +86,7 @@ type ReadModel interface {
 	Accounts(ctx context.Context, fleet string) (Accounts, error)
 	AccountsRun(ctx context.Context, fleet string, ch AccountChange) (Accounts, error)
 	Logins(ctx context.Context, fleet string) (Logins, error)
+	LoginsRun(ctx context.Context, fleet string, ch LoginChange) (Logins, error)
 	SecretCard(ctx context.Context, fleet, ref string, value Secret) (Answered, error)
 	GC(ctx context.Context, fleet, age string) (GC, error)
 	GCRemove(ctx context.Context, fleet string, req GCRequest) (GCRemoved, error)

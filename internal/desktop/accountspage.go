@@ -147,6 +147,31 @@ func (a *App) accountsFailed(key, why string) {
 	}
 }
 
+const changeUnread = "The board took the change but its answer could not be read"
+
+func changeResult(err error) (applied, refused bool, why string) {
+	var unread *AppliedUnread
+	if err == nil || errors.As(err, &unread) {
+		return true, false, ""
+	}
+	var api *APIError
+	if why = skillsFriendly(err); !errors.As(err, &api) {
+		return false, false, why + ". Check Accounts for what is set now."
+	}
+	return false, true, why
+}
+
+func (a *App) accountsNotice(what, key, why string, refused bool, fleet, fleetName string) {
+	a.noticeTitle = what + " may not have been changed"
+	if refused {
+		a.noticeTitle = what + " was not changed"
+	}
+	if a.Fleet.ID != fleet {
+		a.noticeTitle += " in " + shownText(fleetName)
+	}
+	a.notice, a.noticeKey, a.noticeError = why, "accounts:"+key, true
+}
+
 func (a *App) runAccounts(key string, change AccountChange) {
 	if a.Model == nil || a.Fleet.ID == "" || a.acc.acting != "" {
 		return
@@ -160,30 +185,14 @@ func (a *App) runAccounts(key string, change AccountChange) {
 	a.offThread(func(ctx context.Context) func() {
 		got, err := read.AccountsRun(ctx, fleet, change)
 		return func() {
-			var unread *AppliedUnread
-			applied := err == nil || errors.As(err, &unread)
 			here := a.Fleet.ID == fleet && a.acc.gen == gen
-			var refused *APIError
-			why := ""
-			if !applied {
-				why = skillsFriendly(err)
-				if !errors.As(err, &refused) {
-					why += ". Check Accounts for what is set now."
-				}
-			}
+			applied, refused, why := changeResult(err)
 			if !applied && !(here && a.Screen == AccountsScreen) {
-				what, done := "The share of "+shareLabel(change.Harness, change.Account), " may not have been changed"
+				what := "The share of " + shareLabel(change.Harness, change.Account)
 				if change.Spare {
 					what = "The spare account"
 				}
-				if refused != nil {
-					done = " was not changed"
-				}
-				a.noticeTitle = what + done
-				if a.Fleet.ID != fleet {
-					a.noticeTitle += " in " + shownText(fleetName)
-				}
-				a.notice, a.noticeKey, a.noticeError = why, "accounts:"+key, true
+				a.accountsNotice(what, key, why, refused, fleet, fleetName)
 			}
 			if !here {
 				return
@@ -207,7 +216,7 @@ func (a *App) runAccounts(key string, change AccountChange) {
 				*field = a.acc.kept[change.Account]
 			}
 			if err != nil {
-				a.acc.notice = "The board took the change but its answer could not be read"
+				a.acc.notice = changeUnread
 				a.acc.say = a.acc.notice
 			} else {
 				a.showReceipt(got.Receipt, got.Warn, "accounts:"+key)

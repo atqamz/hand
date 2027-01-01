@@ -17,16 +17,32 @@ const (
 )
 
 type loginsState struct {
-	data   Logins
-	loaded bool
-	err    string
-	busy   bool
-	gen    int
-	tick   int
+	data     Logins
+	loaded   bool
+	err      string
+	busy     bool
+	gen      int
+	tick     int
+	runs     map[string]loginRun
+	notice   string
+	failed   map[string]string
+	adding   bool
+	harness  string
+	name     string
+	writing  bool
+	removing string
+	picks    map[string]*string
+	focus    string
 }
 
 func (a *App) resetLogins() {
-	a.li = loginsState{gen: a.li.gen + 1}
+	a.li = loginsState{gen: a.li.gen + 1, harness: "claude", runs: a.li.runs}
+	switch run := a.loginRun(); run.Verb {
+	case loginAdd:
+		a.li.adding, a.li.harness, a.li.name = true, run.Harness, run.Account
+	case loginRemove:
+		a.li.removing = run.key
+	}
 }
 
 func (a *App) openLogins() {
@@ -37,7 +53,7 @@ func (a *App) openLogins() {
 }
 
 func (a *App) loadLogins() {
-	if a.Model == nil || a.Fleet.ID == "" || a.remoteFleet() || a.li.busy {
+	if a.Model == nil || a.Fleet.ID == "" || a.remoteFleet() || a.li.busy || a.li.loaded && a.loginRun().key != "" {
 		return
 	}
 	read, fleet := a.Model, a.Fleet.ID
@@ -59,7 +75,7 @@ func (a *App) loadLogins() {
 				a.li.err = skillsFriendly(err)
 				return
 			}
-			a.li.data, a.li.loaded, a.li.err = got, true, ""
+			a.takeLogins(got)
 		}
 	})
 }
@@ -74,12 +90,30 @@ func (a *App) pollLogins() {
 	}
 }
 
+func (a *App) takeLogins(got Logins) {
+	a.li.data, a.li.loaded, a.li.err, a.li.picks = got, true, "", nil
+	if a.li.removing != "" && !slices.ContainsFunc(got.Accounts, func(l Login) bool { return !l.Unlisted && l.key() == a.li.removing }) {
+		a.li.removing = ""
+		a.focusLogin(loginAddButton)
+	}
+}
+
 func (a *App) accountsScreen(c *ui.Context, k kit.Colors, p palette) {
 	page := ui.Scroll(c).Key("accounts-scroll").Grow(1).Padding(kit.Space20, a.pageMargin(c), 32).
 		TrackScroll(&a.acc.scroll).Focusable().FocusRing(false).Label("Accounts")
 	page.Children(func() {
 		ui.Column(c).Gap(kit.Space16).Selectable().Children(func() {
-			ui.Text(c, "Accounts").FontSize(kit.Display.Size).Bold()
+			ui.Row(c).Gap(kit.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "Accounts").FontSize(kit.Display.Size).Bold()
+				ui.Spacer(c)
+				if a.li.loaded && !a.li.adding {
+					add := kit.ButtonElement(c, k, loginAddButton, "Add account", 0, a.loginRun().key != "")
+					a.loginFocus(add, loginAddButton)
+					if add.Clicked() {
+						a.li.adding, a.li.focus = true, loginName
+					}
+				}
+			})
 			if !a.remoteFleet() && !a.acc.old {
 				a.loginsSection(c, k, p)
 			}
@@ -105,6 +139,15 @@ func (a *App) loginsSection(c *ui.Context, k kit.Colors, p palette) {
 		ui.Text(c, "Reading the sign-ins…").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		return
 	}
+	if a.li.adding {
+		a.loginForm(c, k, p)
+	}
+	if run := a.loginRun(); run.Verb == loginRemove && a.li.removing != run.key {
+		ui.Text(c, "Hand removes "+shareLabel(run.Harness, run.Account)+". This can take a minute.").FontSize(kit.Body.Size).TextColor(p.wait)
+	}
+	if a.li.notice != "" && a.li.failed[a.li.removing] != a.li.notice {
+		ui.Text(c, a.li.notice).FontSize(kit.Body.Size).TextColor(p.wait)
+	}
 	if a.li.err != "" && a.acc.err == "" {
 		ui.Text(c, "Stale · "+a.li.err).FontSize(kit.Meta.Size).TextColor(p.wait)
 	}
@@ -123,6 +166,7 @@ func (a *App) loginsSection(c *ui.Context, k kit.Colors, p palette) {
 				FontSize(kit.Meta.Size).TextColor(p.neutral)
 		}
 	})
+	a.newWork(c, k, p)
 }
 
 func (l Login) signedOut() bool { return l.State == "not signed in" || l.State == "no folder" }
@@ -139,6 +183,12 @@ func (l Login) sign() (string, string) {
 		return kit.SignWait, "not known"
 	}
 	return kit.SignIdle, shownText(l.State)
+}
+
+func (l Login) key() string { return "login:" + l.Harness + ":" + l.Name }
+
+func (l Login) spare() bool {
+	return slices.ContainsFunc(l.Uses, func(u LoginUse) bool { return u.Spare })
 }
 
 func (l Login) about() string {
@@ -180,8 +230,8 @@ func (l Login) about() string {
 }
 
 func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
-	who := shareLabel(l.Harness, l.Name)
-	ui.Column(c.Key("login:"+l.Harness+":"+l.Name)).Padding(kit.Space10, 0).
+	key, who := l.key(), shareLabel(l.Harness, l.Name)
+	ui.Column(c.Key(key)).Gap(kit.Space8).Padding(kit.Space10, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Label("account " + who).Children(func() {
 		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(kit.Space2).Grow(1).MinWidth(0).Children(func() {
@@ -194,6 +244,23 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 				ui.Icon(c, kit.Sign(sign, 16)).TextColor(tone)
 				ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
 			})
+			if l.Name == "default" || l.Unlisted {
+				ui.Box(c).Size(kit.Control, kit.Control).Shrink(0)
+				return
+			}
+			more := ui.ButtonBase(c.Key(key+":more")).Size(kit.Control, kit.Control).Radius(kit.RadiusMD).Shrink(0).
+				Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("More for " + who)
+			more.Children(func() { ui.Icon(c, kit.Icon("more")).TextColor(k.Muted) })
+			a.loginFocus(more, key+":more")
+			more.PopoverMenuButton(func(m *ui.Menu) {
+				if m.Item("Remove…").Disabled(a.loginRun().key != "").Chosen() {
+					delete(a.li.failed, key)
+					a.li.removing, a.li.focus = key, loginKeep
+				}
+			})
 		})
+		if a.li.removing == key {
+			a.loginRemoval(c, k, p, key, l)
+		}
 	})
 }
