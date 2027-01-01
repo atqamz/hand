@@ -178,3 +178,32 @@ func TestAnIdleRunnerBeatsWithOneEmptyBatchAndOftenEnough(t *testing.T) {
 		}
 	}
 }
+
+func TestAFileThatTheHostRefusesEndsItsStart(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusGone} {
+		ctx, cancel := context.WithCancel(context.Background())
+		asked := 0
+		host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.Contains(r.URL.Path, "/files/"):
+				if asked++; asked > 1 {
+					cancel()
+				}
+				w.WriteHeader(status)
+			case r.Method == http.MethodGet:
+				fmt.Fprint(w, "event: hello\ndata: {\"host\":\"v1\"}\n\nevent: order\ndata: {\"id\":\"o1\",\"kind\":\"attempt.start\",\"body\":{\"attempt\":1,\"files\":[{\"name\":\"note.md\",\"size\":4}]}}\n\n")
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+			}
+		}))
+		work := &orderWork{stop: cancel, got: make(chan error, 1)}
+		a := &Agent{Version: "v1", Work: work, Log: func(string) {}, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
+			return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
+		}}
+		a.Run(ctx)
+		host.Close()
+		if len(work.got) != 1 {
+			t.Errorf("after a %d the file was asked for again and its start was not refused", status)
+		}
+	}
+}

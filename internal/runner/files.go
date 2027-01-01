@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -196,7 +197,7 @@ func (l session) attachedPiece(ctx context.Context, order string, n int, offset 
 		switch {
 		case err == nil && status == http.StatusOK && len(raw) > 0:
 			return raw, nil
-		case err == nil && (status == http.StatusNotFound || status == http.StatusGone):
+		case err == nil && slices.Contains([]int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusGone}, status):
 			return nil, refused(status, raw)
 		case err == nil:
 			err = refused(status, raw)
