@@ -71,15 +71,18 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 
 func RemoveAccount(getenv func(string) string, harness, name string, before, after func(Account) error) error {
 	var removed Account
-	return updateAccounts(getenv, &removed, after, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
+	unnamed := func(a Account) error {
+		if used := getenv(accountVars[harness]); used != "" && SameFolder(a.Folder, used) {
+			return fmt.Errorf("%w: %s names the folder of %s, so the folder would become the default login; start the Board without that variable first", state.ErrConflict, accountVars[harness], state.AccountLabel(harness, name))
+		}
+		return after(a)
+	}
+	return updateAccounts(getenv, &removed, unnamed, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
 		i := slices.IndexFunc(listed, func(a Account) bool { return a.Harness == harness && a.Name == name })
 		if i < 0 {
 			return nil, fmt.Errorf("%w: accounts.json has no %s account %q", state.ErrNotFound, harness, name)
 		}
 		removed = listed[i]
-		if used := getenv(accountVars[harness]); used != "" && SameFolder(removed.Folder, used) {
-			return nil, fmt.Errorf("%w: %s names the folder of %s, so the folder would become the default login; start the Board without that variable first", state.ErrConflict, accountVars[harness], state.AccountLabel(harness, name))
-		}
 		if err := before(removed); err != nil {
 			return nil, err
 		}

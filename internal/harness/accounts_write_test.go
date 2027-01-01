@@ -13,10 +13,10 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
-type writeRig struct{ home, root, login string }
+type writeRig struct{ home, root, claude, codex string }
 
 func (r writeRig) getenv(name string) string {
-	return map[string]string{"HOME": r.home, "SECONDHAND_HOME": r.root, "CLAUDE_CONFIG_DIR": r.login}[name]
+	return map[string]string{"HOME": r.home, "SECONDHAND_HOME": r.root, "CLAUDE_CONFIG_DIR": r.claude, "CODEX_HOME": r.codex}[name]
 }
 
 func (r writeRig) file() string { return filepath.Join(r.root, AccountsFile) }
@@ -128,7 +128,7 @@ func TestAnAddedAccountIsNotTheDefaultLogin(t *testing.T) {
 func TestAnAddedAccountIsNotTheChosenDefaultLogin(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	r := writeRig{home, t.TempDir(), filepath.Join(home, ".claude-work")}
+	r := writeRig{home: home, root: t.TempDir(), claude: filepath.Join(home, ".claude-work")}
 	if _, err := AddAccount(r.getenv, "claude", "work"); !errors.Is(err, state.ErrConflict) || r.text(t) != "" {
 		t.Fatalf("the folder of CLAUDE_CONFIG_DIR: err %v, file %q", err, r.text(t))
 	}
@@ -144,24 +144,27 @@ func TestTheChosenDefaultLoginIsNotRemoved(t *testing.T) {
 	if os.Symlink(folder, link) == nil {
 		named = append(named, link)
 	}
-	file, err := json.Marshal(map[string]map[string]string{"claude": {"work": folder, "side": t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, login := range named {
-		r := writeRig{t.TempDir(), t.TempDir(), login}
-		if err := os.WriteFile(r.file(), file, 0o600); err != nil {
+	for harness, variable := range accountVars {
+		file, err := json.Marshal(map[string]map[string]string{harness: {"work": folder, "side": t.TempDir()}})
+		if err != nil {
 			t.Fatal(err)
 		}
-		err := RemoveAccount(r.getenv, "claude", "work", keepAccount, func(Account) error {
-			t.Error("the removal went on")
-			return nil
-		})
-		if !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), "CLAUDE_CONFIG_DIR names the folder of claude (work)") || r.text(t) != string(file) {
-			t.Errorf("CLAUDE_CONFIG_DIR=%s: err %v, file %s", login, err, r.text(t))
-		}
-		if err := RemoveAccount(r.getenv, "claude", "side", keepAccount, keepAccount); err != nil {
-			t.Errorf("another account: %v", err)
+		for _, login := range named {
+			r := writeRig{t.TempDir(), t.TempDir(), login, login}
+			if err := os.WriteFile(r.file(), file, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			getenv, _ := DefaultEnv(r.getenv, func() []string { return nil })
+			err := RemoveAccount(getenv, harness, "work", keepAccount, func(Account) error {
+				t.Error("the removal went on")
+				return nil
+			})
+			if !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), variable+" names the folder of "+state.AccountLabel(harness, "work")) || r.text(t) != string(file) {
+				t.Errorf("%s=%s: err %v, file %s", variable, login, err, r.text(t))
+			}
+			if err := RemoveAccount(getenv, harness, "side", keepAccount, keepAccount); err != nil {
+				t.Errorf("another account: %v", err)
+			}
 		}
 	}
 }

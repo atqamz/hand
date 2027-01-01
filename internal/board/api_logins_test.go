@@ -2,6 +2,7 @@ package board_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -334,13 +335,23 @@ func TestAPILoginsFinishesARemovalWhoseCallerLeft(t *testing.T) {
 func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
 	const removeSide, signOutSide = `{"harness":"claude","account":"side"}`, `{"harness":"claude","account":"side","sign_out":true}`
 	none := func(*testing.T, accountsRig) {}
-	loginVariable := func(_ *testing.T, r accountsRig) {
-		getenv := r.fx.options.Harness.Getenv
-		r.fx.options.Harness.Getenv = func(k string) string {
-			if k == "CLAUDE_CONFIG_DIR" {
-				return filepath.Join(r.root, "side")
+	loginVariable := func(program, variable string) func(*testing.T, accountsRig) {
+		return func(t *testing.T, r accountsRig) {
+			folder, getenv := filepath.Join(r.root, "side"), r.fx.options.Harness.Getenv
+			file, err := json.Marshal(map[string]map[string]string{program: {"side": folder}})
+			if err != nil {
+				t.Fatal(err)
 			}
-			return getenv(k)
+			if err := os.Mkdir(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			r.write(t, "accounts.json", string(file))
+			r.fx.options.Harness.Getenv, _ = harness.DefaultEnv(func(k string) string {
+				if k == variable {
+					return folder
+				}
+				return getenv(k)
+			}, func() []string { return nil })
 		}
 	}
 	for _, c := range []struct {
@@ -406,8 +417,9 @@ func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
 				return nil
 			}
 		}, 409, "of fleet golden uses claude (side)"},
-		{"the default login that a variable names", "remove", removeSide, loginVariable, 409, "CLAUDE_CONFIG_DIR names the folder of claude (side)"},
-		{"the default login that a variable names, signed out", "remove", signOutSide, loginVariable, 409, "CLAUDE_CONFIG_DIR names the folder of claude (side)"},
+		{"the default login that a variable names", "remove", removeSide, loginVariable("claude", "CLAUDE_CONFIG_DIR"), 409, "CLAUDE_CONFIG_DIR names the folder of claude (side)"},
+		{"the default login that a variable names, signed out", "remove", signOutSide, loginVariable("claude", "CLAUDE_CONFIG_DIR"), 409, "CLAUDE_CONFIG_DIR names the folder of claude (side)"},
+		{"Codex's default login that a variable names, signed out", "remove", `{"harness":"codex","account":"side","sign_out":true}`, loginVariable("codex", "CODEX_HOME"), 409, "CODEX_HOME names the folder of codex (side)"},
 		{"a sign-out that fails", "remove", signOutSide, func(t *testing.T, r accountsRig) {
 			if err := os.Mkdir(filepath.Join(r.root, "side"), 0o700); err != nil {
 				t.Fatal(err)
