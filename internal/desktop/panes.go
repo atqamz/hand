@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strconv"
@@ -453,7 +454,7 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		}
 		return headButton(c, "control:"+action, label, icon, l, a.locked() || action == "start" && a.statusOld())
 	}
-	stopWidth := headButtonWidth(c, "Press again to stop")
+	stopWidth := max(headButtonWidth(c, "Confirm"), headButtonWidth(c, "Stopping…")) + 16 + kit.Space6
 	plain := look{edge: k.LineStrong, fg: k.FG, bg: k.BG}
 	danger := look{edge: k.Fail, fg: k.Fail, bg: k.BG}
 	if !sup.Live && a.Models.Drop != "" {
@@ -467,15 +468,15 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 			button("interrupt", "Interrupt", "Interrupting…", kit.Icon("stop"), danger) {
 			a.Supervise("interrupt")
 		}
-		if sup.Blocked && button("force", "Force", "Forcing…", nil, plain) {
+		if sup.Blocked && button("force", "Force", "Forcing…", kit.Icon("send"), plain) {
 			a.Supervise("force")
 		}
 		stop, label := look{edge: k.LineStrong, fg: k.Muted, bg: k.BG}, "Stop"
 		if a.StopArmed && a.stopRef == sup.Ref {
-			stop, label = look{edge: k.Fail, fg: k.Fail, bg: k.FailBG}, "Press again to stop"
+			stop, label = look{edge: k.Fail, fg: k.Fail, bg: k.FailBG, spoken: "Press again to stop"}, "Confirm"
 		}
 		stop.width = stopWidth
-		if button("stop", label, "Stopping…", nil, stop) {
+		if button("stop", label, "Stopping…", kit.Icon("power"), stop) {
 			a.PressStop()
 		}
 	case sup.Live:
@@ -485,11 +486,11 @@ func (a *App) controls(c *ui.Context, k kit.Colors, sup *Supervisor) {
 		if a.startShown() {
 			resume = plain
 		}
-		if button("resume", "Resume", "Resuming…", nil, resume) {
+		if button("resume", "Resume", "Resuming…", kit.Icon("play"), resume) {
 			a.Supervise("resume")
 		}
 	default:
-		if button("start", "Start new, same as "+sup.Ref, "Starting…", nil, plain) {
+		if button("start", "Start new, same as "+sup.Ref, "Starting…", kit.Icon("plus"), plain) {
 			a.Supervise("start")
 		}
 	}
@@ -617,6 +618,7 @@ func (a *App) overflow(c *ui.Context, k kit.Colors, sup *Supervisor) {
 type look struct {
 	edge, fg, bg ui.Color
 	width        float32
+	spoken       string
 }
 
 func headButtonWidth(c *ui.Context, label string) float32 {
@@ -627,7 +629,7 @@ func headButtonWidth(c *ui.Context, label string) float32 {
 func headButton(c *ui.Context, key, label string, icon *ui.SVG, l look, disabled bool) bool {
 	el := ui.ButtonBase(c.Key(key)).Height(kit.Control).Padding(0, kit.Space10).Gap(kit.Space6).
 		Radius(kit.RadiusMD).Border(1, l.edge).Background(l.bg).Justify(ui.Center).AlignItems(ui.Center).
-		Disabled(disabled).Cursor(ui.CursorPointer).Label(label)
+		Disabled(disabled).Cursor(ui.CursorPointer).Label(cmp.Or(l.spoken, label))
 	if l.width > 0 {
 		el.Width(l.width)
 	}

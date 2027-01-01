@@ -17,7 +17,7 @@ func TestIconNames(t *testing.T) {
 	for _, page := range []string{"bell", "chat", "key", "list", "person", "phone", "skills", "tasks"} {
 		want = append(want, page+"-20")
 	}
-	for _, control := range []string{"attach", "back", "check", "chevron", "close", "down", "fleets", "fold", "gear", "lock", "mark", "menu", "more", "note", "open", "plus", "search", "send", "sidebar", "stop", "unfold", "zoom"} {
+	for _, control := range []string{"attach", "back", "check", "chevron", "close", "down", "fleets", "fold", "gear", "lock", "mark", "menu", "more", "note", "open", "play", "plus", "power", "search", "send", "sidebar", "stop", "unfold", "zoom"} {
 		want = append(want, control+"-16")
 	}
 	for _, key := range []string{"command", "ctrl", "down", "enter", "esc", "left", "right", "shift", "space", "up"} {

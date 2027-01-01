@@ -239,6 +239,62 @@ func TestStopNeedsASecondPressWithinTheWindow(t *testing.T) {
 	mustNotText(t, tt, "Press again to stop")
 }
 
+func TestTheHeadsButtonsStartWithAnIcon(t *testing.T) {
+	ended := func(resumable bool) func(*desktop.Supervisor) {
+		return func(sup *desktop.Supervisor) {
+			sup.Status, sup.Live, sup.Resumable, sup.Blocked, sup.Keys = "interrupted", false, resumable, false, nil
+		}
+	}
+	for _, tc := range []struct {
+		f       *fixture
+		buttons []string
+	}{
+		{blockedFixture(t), []string{"Force", "Stop"}},
+		{statusWith(t, ended(true)), []string{"Resume"}},
+		{statusWith(t, ended(false)), []string{"Start new, same as s1"}},
+	} {
+		tt := sized(t, newApp(t, tc.f), 1100, 760, false)
+		for _, label := range tc.buttons {
+			if w := firstInk(tt.Image(), buttonRect(t, tt, label)); w < 6 || w > 16 {
+				t.Errorf("%q starts with a mark %d wide, want an icon of at most 16", label, w)
+			}
+		}
+	}
+	tt := sized(t, newApp(t, goldenFixture(t)), 1100, 760, false)
+	click(t, tt, "Stop")
+	tt.Frame()
+	armed := buttonRect(t, tt, "Press again to stop")
+	if w := firstInk(tt.Image(), armed); w < 6 || w > 16 {
+		t.Errorf("armed Stop starts with a mark %d wide, want an icon of at most 16", w)
+	}
+	if armed.W > 130 {
+		t.Errorf("Stop keeps %.0f for a short label", armed.W)
+	}
+}
+
+func firstInk(img *image.RGBA, r ui.Rect) int {
+	x0, x1 := int(r.X)+3, int(r.X+r.W)-3
+	y0, y1 := int(r.Y)+3, int(r.Y+r.H)-3
+	fill := img.RGBAAt(x0, y0+(y1-y0)/2)
+	first, last := -1, -1
+	for x := x0; x < x1; x++ {
+		for y := y0; y < y1; y++ {
+			if img.RGBAAt(x, y) == fill {
+				continue
+			}
+			if first >= 0 && x-last > 4 {
+				return last - first + 1
+			}
+			if first < 0 {
+				first = x
+			}
+			last = x
+			break
+		}
+	}
+	return last - first + 1
+}
+
 func TestAResumeRunsOnOnePress(t *testing.T) {
 	f := statusWith(t, func(sup *desktop.Supervisor) {
 		sup.Status, sup.Live, sup.Resumable, sup.Blocked, sup.Keys = "interrupted", false, true, false, nil
