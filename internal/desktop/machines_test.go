@@ -120,6 +120,26 @@ func TestScenesMachines(t *testing.T) {
 						t.Errorf("the name %q is %.0f wide and takes the row", name, r.W)
 					}
 				}
+				if sc.machines != nil {
+					named := 0
+					for _, text := range h.tt.Texts() {
+						if text == sc.runner {
+							named++
+						}
+					}
+					want := 3
+					if sc.need != "" {
+						want++
+					}
+					if named != want {
+						t.Errorf("%q is written %d times, want %d: the list, its two rows and any need", sc.runner, named, want)
+					}
+				}
+				if line, ok := h.tt.Find("2 working"); ok {
+					if list, _ := h.tt.Find("Machines"); line.X-list.X > kit.ListEdge+121+kit.Space8 {
+						t.Errorf("the line starts %.0f into the machine list, so the name is not cut", line.X-list.X)
+					}
+				}
 			})
 			h.tt.SetDark(sc.dark)
 			h.tt.Frame()
