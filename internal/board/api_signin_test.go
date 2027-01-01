@@ -151,6 +151,33 @@ func TestAPISignInShowsTheScreenAndPassesTheKeys(t *testing.T) {
 	}
 }
 
+func TestAnAccountIsNotRemovedWhileItsSignInStarts(t *testing.T) {
+	s := newSignInRig(t)
+	starting, fail := make(chan struct{}), make(chan error)
+	s.fx.options.SignIn = func(context.Context, harness.Account) (board.SignInTerminal, error) {
+		close(starting)
+		return nil, <-fail
+	}
+	s.h = s.fx.handler()
+	remove := func(name string) *httptest.ResponseRecorder {
+		return apiPostRaw(t, s.h, loginsPath+"remove", `{"harness":"claude","account":"`+name+`","sign_out":true}`, token, true)
+	}
+	answer := make(chan *httptest.ResponseRecorder)
+	go func() { answer <- s.post(t, "", map[string]string{"harness": "claude", "account": "work"}) }()
+	<-starting
+	refused, other := remove("work"), remove("side")
+	fail <- errors.New("made up")
+	testAPIError(t, <-answer, http.StatusConflict, "conflict")
+	if e := testAPIError(t, refused, http.StatusConflict, "conflict"); !strings.Contains(e.Message, "is being signed in") {
+		t.Errorf("a removal while the sign-in starts: %q", e.Message)
+	}
+	for name, got := range map[string]*httptest.ResponseRecorder{"another account": other, "after a start that failed": remove("work")} {
+		if got.Code != http.StatusOK {
+			t.Errorf("a removal, %s: %d %s", name, got.Code, got.Body)
+		}
+	}
+}
+
 func TestAPISignInRefuses(t *testing.T) {
 	s := newSignInRig(t)
 	id := s.start(t).ID

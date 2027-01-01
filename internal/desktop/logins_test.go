@@ -232,10 +232,12 @@ func TestThePagePollsTheSignIns(t *testing.T) {
 	f.mu.Lock()
 	f.li.data.Accounts = slices.Clone(f.li.data.Accounts)
 	f.li.data.Accounts[4].Why, f.li.data.Accounts[4].State = "", "ok"
+	f.featuresErr = errors.New("made up: one read without an answer")
 	f.mu.Unlock()
 	poll()
 	tt.Frame()
 	mustNotText(t, tt, "not known")
+	mustText(t, tt, "Add account")
 }
 
 func TestARemoteFleetAsksForNoSignIns(t *testing.T) {

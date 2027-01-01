@@ -176,7 +176,7 @@ Copy `settings.json` once and read it first: `apiKeyHelper` or a key under `env`
 
 ## Remove an account
 
-Clear the choices that name it (`hand account default … --clear`, `hand account spare claude --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.claude-work claude auth logout` or `CODEX_HOME=~/.codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it. The Board's [removal](api.md#accounts) takes the entry, the share and this fleet's spare away, and signs the account out when asked to. It refuses while a worker, a supervisor, a choice or another fleet's spare uses the account.
+Clear the choices that name it (`hand account default … --clear`, `hand account spare claude --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.claude-work claude auth logout` or `CODEX_HOME=~/.codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it. The Board's [removal](api.md#accounts) takes the entry, the share and this fleet's spare away, and signs the account out when asked to. Its answer carries a warning when the share or the spare could not be cleared. It refuses while a worker, a supervisor, a choice or another fleet's spare uses the account.
 
 ## What this does not protect
 

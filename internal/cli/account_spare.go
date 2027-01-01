@@ -169,6 +169,7 @@ func cmdAccountSpare(r *runner, args []string) error {
 	name := ""
 	if !*clear {
 		name = pos[1]
+		r.sayAccountsHeld()
 	}
 	old, err := budget.SetSpare(r.ctx(), r.env.Getenv, st, pos[0], name)
 	if err != nil {

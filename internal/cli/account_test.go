@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -341,6 +342,9 @@ func TestTheBoardEndsASignOutThatRunsOutOfTimeBeforeItKeepsTheAccount(t *testing
 	if pid, err := strconv.Atoi(strings.TrimSpace(string(ran))); err != nil || alive(pid) {
 		t.Fatalf("the sign-out %q still runs while its account is back, %v", ran, err)
 	}
+	if err := os.Remove(filepath.Join(folder, "hold")); err != nil {
+		t.Fatal(err)
+	}
 	has(t, "the accounts after a sign-out that ran out of time", h.ok("account"), "claude,work,")
 }
 
@@ -406,6 +410,32 @@ func TestAStatusCommandThatHangsIsNotStartedAgain(t *testing.T) {
 		got, err := os.ReadFile(log)
 		return err == nil && string(got) == "auth status\nauth status\n"
 	})
+}
+
+func TestAChoiceSaysThatItWaitsForARemoval(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []string{"default", "spare"} {
+		h := newHarness(t)
+		h.ok("init")
+		h.vars["HOME"] = t.TempDir()
+		writeAccounts(t, h, map[string]map[string]string{"claude": {"work": t.TempDir()}})
+		release, err := flock.Hold(filepath.Join(h.vars["SECONDHAND_HOME"], "accounts.json.lock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		free := sync.OnceFunc(release)
+		t.Cleanup(free)
+		said, ended := &syncBuffer{}, make(chan int, 1)
+		go func() { ended <- cli.Run([]string{"account", choice, "claude", "work"}, h.env(io.Discard, said)) }()
+		eventually(t, func() bool { return strings.Contains(said.String(), "waiting for an account") })
+		free()
+		if code := <-ended; code != 0 || strings.Count(said.String(), "\n") != 1 {
+			t.Fatalf("account %s: exit %d: %s", choice, code, said)
+		}
+		if _, errOut, code := h.run("account", choice, "claude", "work"); code != 0 || errOut != "" {
+			t.Fatalf("account %s without a removal: exit %d: %s", choice, code, errOut)
+		}
+	}
 }
 
 func TestAnAccountIsNotChosenWhileItIsRemoved(t *testing.T) {
