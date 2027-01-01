@@ -62,6 +62,7 @@ type runnerCall struct {
 	peer               string
 	cookie             *http.Cookie
 	version            string
+	csrf               string
 	host               bool
 }
 
@@ -78,6 +79,9 @@ func (rig *runnerRig) do(c runnerCall) *httptest.ResponseRecorder {
 	}
 	if c.version != "" {
 		req.Header.Set(runnerVersionHead, c.version)
+	}
+	if c.csrf != "" {
+		req.Header.Set("X-Hand-CSRF", c.csrf)
 	}
 	if c.host {
 		req.AddCookie(&http.Cookie{Name: cookieFor(rig.b.o.Base), Value: rig.b.token})

@@ -77,6 +77,7 @@ type Options struct {
 	Lifetime   context.Context
 	Skills     func(context.Context, SkillsQuery) (APISkills, error)
 	SkillsRun  func(context.Context, SkillsAction) (APISkillsRun, error)
+	Logins     func(context.Context, []harness.Account) []LoginState
 }
 
 type trackedMux struct {
