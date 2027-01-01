@@ -221,7 +221,7 @@ func TestASignInNoticeWaitsForTheGreetingAndForNoOrder(t *testing.T) {
 	a := &Agent{Version: "v1", Work: work, Log: func(string) {}, SignIn: func(id string) { told <- id }, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
 		return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
 	}, clock: func() Moment {
-		if clock.Add(1) == 3 {
+		if clock.Add(1) == 4 {
 			close(read)
 		}
 		return Moment{}
