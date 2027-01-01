@@ -15,6 +15,7 @@ import (
 
 	"github.com/atqamz/hand/internal/board"
 	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/proc"
 	"github.com/atqamz/hand/internal/toon"
 )
 
@@ -105,6 +106,8 @@ func (r *runner) accountsRefusal() error {
 
 type accountState struct{ state, why string }
 
+var leftChecks sync.Map
+
 func (r *runner) accountStates(ctx context.Context, accounts []harness.Account) []accountState {
 	states := make([]accountState, len(accounts))
 	var wg sync.WaitGroup
@@ -130,8 +133,19 @@ func (r *runner) accountState(ctx context.Context, a harness.Account) accountSta
 	ctx, cancel := context.WithTimeout(ctx, signInWait)
 	defer cancel()
 	status := signInChecks[a.Harness].status
-	_, err = r.signInStatus(ctx, a.Folder, bin, status, harness.AccountEnviron(r.env.Environ(), a.Harness, a.Folder))
 	ran := "`" + bin + " " + strings.Join(status, " ") + "`"
+	if gone, ok := leftChecks.Load(a.Folder); ok {
+		select {
+		case <-gone.(<-chan struct{}):
+		default:
+			return accountState{accountUnknown, ran + " from an earlier check still runs"}
+		}
+	}
+	_, err = r.signInStatus(ctx, a.Folder, bin, status, harness.AccountEnviron(r.env.Environ(), a.Harness, a.Folder))
+	var left proc.Left
+	if errors.As(err, &left) {
+		leftChecks.Store(a.Folder, left.Gone)
+	}
 	var exit *exec.ExitError
 	switch {
 	case err == nil:

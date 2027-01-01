@@ -67,6 +67,7 @@ type apiLoginDefaultBody struct {
 const (
 	loginNotChecked = "not checked"
 	loginSignedIn   = "ok"
+	loginSignedOut  = "not signed in"
 	loginsAge       = 15 * time.Second
 )
 

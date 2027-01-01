@@ -50,6 +50,8 @@ func TestASignInEndsByItself(t *testing.T) {
 		window   bool
 		why      string
 		signedIn bool
+		first    []string
+		asks     int
 	}{
 		{name: "no window", lives: 2 * time.Minute, signed: -1, why: "no window"},
 		{name: "a window that stays", lives: 15 * time.Minute, signed: -1, window: true, why: "15 minutes"},
@@ -58,11 +60,18 @@ func TestASignInEndsByItself(t *testing.T) {
 		{name: "a second sign-in that fails", lives: 2 * time.Minute, signed: 0, ends: code(1), why: "no window"},
 		{name: "a first sign-in that the status does not show", lives: 2 * time.Minute, signed: -1, ends: code(0), why: "no window"},
 		{name: "the program is ended from outside", lives: 2 * time.Minute, signed: 0, ends: luvus.Exit{}, why: "no window"},
+		{name: "one slow answer about an account that was signed in", lives: 2 * time.Minute, signed: 0, why: "no window", first: []string{"unknown"}, asks: 1},
+		{name: "one slow answer and a sign-in that fails", lives: 2 * time.Minute, signed: 0, ends: code(1), why: "no window", first: []string{"unknown"}, asks: 1},
+		{name: "one slow answer and a sign-in that ends well", lives: 2 * time.Minute, signed: 0, ends: code(0), why: "no window", signedIn: true, first: []string{"unknown"}, asks: 2},
+		{name: "a status command that hangs later", lives: 2 * time.Minute, signed: 0, why: "no window", first: []string{loginSignedOut, "unknown"}, asks: 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				start := time.Now()
+				start, asked := time.Now(), 0
 				b := &Board{o: Options{Logins: func(context.Context, []harness.Account) []LoginState {
+					if asked++; asked <= len(c.first) {
+						return []LoginState{{State: c.first[asked-1]}}
+					}
 					if c.signed >= 0 && time.Since(start) >= c.signed {
 						return []LoginState{{State: loginSignedIn}}
 					}
@@ -96,6 +105,9 @@ func TestASignInEndsByItself(t *testing.T) {
 				case <-term.closed:
 				default:
 					t.Fatalf("still open after %v", time.Since(start))
+				}
+				if c.asks > 0 && asked != c.asks {
+					t.Errorf("the status command ran %d times, want %d", asked, c.asks)
 				}
 				now, _ := s.read()
 				if now.Running || now.Screen != "" || now.Cursor != nil || !strings.Contains(now.Why, c.why) || now.SignedIn != c.signedIn {

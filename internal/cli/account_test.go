@@ -332,3 +332,29 @@ func TestTheBoardKeepsAnAccountWhoseSignOutRunsOutOfTime(t *testing.T) {
 	}
 	has(t, "the accounts after a sign-out that ran out of time", h.ok("account"), "claude,work,")
 }
+
+func TestAStatusCommandThatHangsIsNotStartedAgain(t *testing.T) {
+	h := newHarness(t)
+	tools, folder := t.TempDir(), t.TempDir()
+	log, hold := filepath.Join(t.TempDir(), "calls"), filepath.Join(folder, "hold")
+	fakebin.Install(t, tools, "claude", "account", map[string]string{"log": log, "var": "CLAUDE_CONFIG_DIR"})
+	h.vars["PATH"], h.vars["HOME"], h.vars["USERPROFILE"] = tools, t.TempDir(), t.TempDir()
+	for _, path := range []string{hold, filepath.Join(folder, "signed")} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder}})
+	setWait(t, cli.SignInWait, time.Second)
+	has(t, "the first look", h.ok("account"), "did not answer in 1s")
+	has(t, "the second look", h.ok("account"), "an earlier check still runs")
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	setWait(t, cli.SignInWait, 10*time.Second)
+	eventually(t, func() bool { return rowState(h.ok("account"), "claude,work") == "ok" })
+	eventually(t, func() bool {
+		got, err := os.ReadFile(log)
+		return err == nil && string(got) == "auth status\nauth status\n"
+	})
+}

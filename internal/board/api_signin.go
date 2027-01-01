@@ -173,17 +173,20 @@ func (b *Board) watchSignIn(ctx context.Context, s *signIn) string {
 			s.update(func(v *APISignIn) { v.Screen, v.Cursor = signInScreen(f) })
 		}
 	}()
-	signedIn := func() bool {
+	status := func() string {
 		if b.o.Logins == nil {
-			return false
+			return ""
 		}
 		states := b.o.Logins(ctx, []harness.Account{s.account})
-		return len(states) == 1 && states[0].State == loginSignedIn
+		if len(states) != 1 {
+			return ""
+		}
+		return states[0].State
 	}
-	before := signedIn()
+	first := status()
 	check := time.NewTicker(signInEvery)
 	defer check.Stop()
-	if before {
+	if first != loginSignedOut {
 		check.Stop()
 	}
 	arrived := func() {
@@ -202,14 +205,18 @@ func (b *Board) watchSignIn(ctx context.Context, s *signIn) string {
 		case <-s.seen:
 			idle.Reset(signInIdle)
 		case <-check.C:
-			if signedIn() {
+			switch status() {
+			case loginSignedOut:
+			case loginSignedIn:
 				arrived()
+			default:
+				check.Stop()
 			}
 		case err := <-ended:
 			check.Stop()
 			var exit luvus.Exit
 			done := errors.As(err, &exit) && exit.Code != nil && *exit.Code == 0
-			if v, _ := s.read(); !v.SignedIn && (before && done || !before && signedIn()) {
+			if v, _ := s.read(); !v.SignedIn && (first == loginSignedIn && done || first != loginSignedIn && (done || first == loginSignedOut) && status() == loginSignedIn) {
 				arrived()
 			}
 			s.update(func(v *APISignIn) {
