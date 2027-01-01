@@ -26,6 +26,10 @@ type Stream struct {
 }
 
 func (c Client) Subscribe(ctx context.Context) (*Stream, error) {
+	return c.stream(ctx, "events.subscribe", struct{}{})
+}
+
+func (c Client) stream(ctx context.Context, method string, params any) (*Stream, error) {
 	timeout := c.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout
@@ -37,7 +41,7 @@ func (c Client) Subscribe(ctx context.Context) (*Stream, error) {
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	s, err := subscribe(conn, timeout)
+	s, err := subscribe(conn, timeout, method, params)
 	if err != nil {
 		stop()
 		_ = conn.Close()
@@ -46,8 +50,8 @@ func (c Client) Subscribe(ctx context.Context) (*Stream, error) {
 	return s, nil
 }
 
-func subscribe(conn net.Conn, timeout time.Duration) (*Stream, error) {
-	req, err := json.Marshal(map[string]any{"id": "hand-" + strconv.FormatUint(requests.Add(1), 10), "method": "events.subscribe", "params": struct{}{}})
+func subscribe(conn net.Conn, timeout time.Duration, method string, params any) (*Stream, error) {
+	req, err := json.Marshal(map[string]any{"id": "hand-" + strconv.FormatUint(requests.Add(1), 10), "method": method, "params": params})
 	if err != nil {
 		return nil, err
 	}
@@ -58,10 +62,10 @@ func subscribe(conn net.Conn, timeout time.Duration) (*Stream, error) {
 	lines := bufio.NewReaderSize(conn, maxEvent)
 	line, err := lines.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
-		return nil, fmt.Errorf("luvus events.subscribe: ack exceeds %d bytes", maxEvent)
+		return nil, fmt.Errorf("luvus %s: ack exceeds %d bytes", method, maxEvent)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("luvus events.subscribe: no ack: %w", err)
+		return nil, fmt.Errorf("luvus %s: no ack: %w", method, err)
 	}
 	var resp struct {
 		Result struct {
@@ -70,7 +74,7 @@ func subscribe(conn net.Conn, timeout time.Duration) (*Stream, error) {
 		Error *Error `json:"error"`
 	}
 	if err := json.Unmarshal(line, &resp); err != nil {
-		return nil, fmt.Errorf("luvus events.subscribe: bad ack: %w", err)
+		return nil, fmt.Errorf("luvus %s: bad ack: %w", method, err)
 	}
 	if resp.Error != nil {
 		return nil, resp.Error

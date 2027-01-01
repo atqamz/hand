@@ -142,7 +142,7 @@ func (s *Server) reply(c conn) {
 	default:
 		resp["result"] = result
 	}
-	if method != "events.subscribe" || err != nil {
+	if method != "events.subscribe" && method != "terminal.backend.observe" || err != nil {
 		b, _ := json.Marshal(resp)
 		_, _ = c.Write(append(b, '\n'))
 		_ = c.Close()
