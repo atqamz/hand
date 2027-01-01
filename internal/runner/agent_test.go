@@ -21,6 +21,7 @@ type orderWork struct {
 	got   chan error
 	ages  []time.Duration
 	first func()
+	given OrderGiven
 }
 
 func (*orderWork) Items(context.Context) ([]state.RunnerItem, error) { return nil, nil }
@@ -37,6 +38,7 @@ func (*orderWork) KeepAttached(int64, AttachedFile, int64, []byte) (int64, error
 }
 
 func (w *orderWork) Order(ctx context.Context, o OrderGiven) ([]byte, error) {
+	w.given = o
 	if w.first != nil && len(w.ages) == 0 {
 		w.first()
 	}
@@ -202,8 +204,8 @@ func TestAFileThatTheHostRefusesEndsItsStart(t *testing.T) {
 		}}
 		a.Run(ctx)
 		host.Close()
-		if len(work.got) != 1 {
-			t.Errorf("after a %d the file was asked for again and its start was not refused", status)
+		if asked != 1 || work.given.Refuse == "" {
+			t.Errorf("after a %d the file was asked for %d times and its start was refused with %q, want once and a reason", status, asked, work.given.Refuse)
 		}
 	}
 }
