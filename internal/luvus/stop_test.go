@@ -78,9 +78,9 @@ func newFakeServer(t *testing.T) *fakeServer {
 	}
 	s.writePID(t, s.marker)
 	s.uhp.Handle("ping", func(json.RawMessage) (any, error) { return map[string]any{"version": "0.14.3"}, nil })
-	old, oldMute := *luvus.ServerExitBy, *luvus.MuteAfter
-	*luvus.ServerExitBy, *luvus.MuteAfter = 400*time.Millisecond, 2*time.Second
-	t.Cleanup(func() { *luvus.ServerExitBy, *luvus.MuteAfter = old, oldMute })
+	old, oldMute := luvus.ServerExitBy, luvus.MuteAfter
+	luvus.ServerExitBy, luvus.MuteAfter = 400*time.Millisecond, 2*time.Second
+	t.Cleanup(func() { luvus.ServerExitBy, luvus.MuteAfter = old, oldMute })
 	return s
 }
 
@@ -102,7 +102,7 @@ func (s *fakeServer) alive() bool {
 
 func TestStopServerWaitsForThePIDAndItsMarker(t *testing.T) {
 	s := newFakeServer(t)
-	*luvus.ServerExitBy = 5 * time.Second
+	luvus.ServerExitBy = 5 * time.Second
 	s.uhp.Handle("server.stop", func(json.RawMessage) (any, error) {
 		go func() {
 			time.Sleep(300 * time.Millisecond)
@@ -209,7 +209,7 @@ func TestStopServerForcesOnlyAnAcknowledgedOrMuteServer(t *testing.T) {
 			*luvus.PingWait = 50 * time.Millisecond
 			t.Cleanup(func() { *luvus.PingWait = old })
 			if c.waited {
-				*luvus.MuteAfter = 0
+				luvus.MuteAfter = 0
 			}
 			s.uhp.Handle("server.stop", c.stop)
 			if c.ping != nil {
@@ -295,7 +295,7 @@ func TestStopServerDoesNotTrustAnUnusablePIDFile(t *testing.T) {
 
 func TestStopServerReturnsAtOnceForALeftoverPIDFile(t *testing.T) {
 	s := newFakeServer(t)
-	*luvus.ServerExitBy = 5 * time.Second
+	luvus.ServerExitBy = 5 * time.Second
 	s.kill()
 	gone := luvus.Client{Socket: sock(t)}
 	began := time.Now()

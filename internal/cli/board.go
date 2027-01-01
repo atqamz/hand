@@ -326,6 +326,7 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 		_ = st.Close()
 		return nil, nil, rootErr
 	}
+	signIns := newSignIns(r.env, r.caller, home, id)
 	fb := &fleetBoard{home: home, st: st, opts: board.Options{
 		Controls:   loopback,
 		Control:    control(r.env, home, r.generation),
@@ -347,6 +348,7 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 		SkillsRun:  skillsAct(r.env, home, r.generation),
 		Logins:     r.logins,
 		SignOut:    r.signOut,
+		SignIn:     signIns.start,
 	}}
 	if err == nil {
 		_, err = fb.current()
@@ -355,7 +357,18 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 		_ = st.Close()
 		return nil, nil, err
 	}
-	return fb, st, nil
+	signIns.sweep()
+	return fb, closers{signIns, st}, nil
+}
+
+type closers []io.Closer
+
+func (c closers) Close() error {
+	var errs []error
+	for _, one := range c {
+		errs = append(errs, one.Close())
+	}
+	return errors.Join(errs...)
 }
 
 type fleetBoard struct {

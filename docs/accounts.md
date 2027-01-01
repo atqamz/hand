@@ -1,6 +1,6 @@
 # Accounts
 
-An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads, copies or prints a login.
+An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads or copies the files of a login. When you sign in through the window, the Board passes the screen of the harness and what you type or paste through its memory and keeps none of it.
 
 ## Sign in
 

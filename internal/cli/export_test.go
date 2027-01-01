@@ -96,6 +96,7 @@ var (
 	MCPNextBackoff     = mcpNextBackoff
 	CodexListWait      = &codexListWait
 	SignInWait         = &signInWait
+	SignInStopWait     = &signInStopWait
 	SignOutWait        = &signOutWait
 	MCPOtherAddrs      = mcpOtherAddrs
 	MCPAnyAnswers      = mcpAnyAnswers
@@ -103,6 +104,16 @@ var (
 	SlotPoll           = &slotPoll
 	SlotNotice         = &slotNotice
 )
+
+type SignIns struct{ *signIns }
+
+type SignInTerminal = board.SignInTerminal
+
+func NewSignIns(env Env, home, id string) SignIns { return SignIns{newSignIns(env, "", home, id)} }
+
+func (s SignIns) Start(ctx context.Context, a harness.Account) (SignInTerminal, error) {
+	return s.start(ctx, a)
+}
 
 func MCPScrub(home, fleetID, name string, err error) error {
 	r := &runner{home: home, fleet: state.Fleet{ID: fleetID}}

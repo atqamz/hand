@@ -338,6 +338,12 @@ func boardChecks(t *testing.T, b *box, m made) {
 	refused(t, host.post(t, fb.api("/accounts/add"), `{"harness":"claude","account":"../x"}`, csrf), 400, "bad_request", "an account name that is a path is refused")
 	refused(t, host.post(t, fb.api("/accounts/remove"), `{"harness":"claude","account":"absent"}`, csrf), 404, "not_found", "the removal of an account that no file lists is refused")
 	refused(t, host.post(t, fb.api("/accounts/default"), `{"harness":"claude","account":"default"}`, ""), 403, "csrf_required", "a choice without the form token is refused")
+	signIn := dataOf(t, host.get(t, fb.api("/accounts/sign-in")), "/api/v1/accounts/sign-in answers with the board session")
+	fields, _ := signIn.(obj)
+	open, given := fields["sign_in"]
+	check(t, given && open == nil, "no sign-in is open on a fresh computer, and sign_in says so as null")
+	refused(t, anon.get(t, fb.api("/accounts/sign-in")), 401, "unauthorized", "/api/v1/accounts/sign-in refuses a request without a session")
+	refused(t, host.post(t, fb.api("/accounts/sign-in"), `{"harness":"claude","account":"absent"}`, csrf), 404, "not_found", "the sign-in of an account that no file lists is refused")
 	secrets := dataOf(t, host.get(t, fb.api("/secrets")), "/api/v1/secrets answers with the board session")
 	kept, isList := at(secrets, "secrets").([]any)
 	check(t, isList && len(kept) == 0, "a fresh fleet lists no secret, as an empty list")

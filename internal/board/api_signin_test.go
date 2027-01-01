@@ -113,8 +113,9 @@ func (s *signInRig) after(t *testing.T, revision int64) board.APISignIn {
 
 func TestAPISignInShowsTheScreenAndPassesTheKeys(t *testing.T) {
 	s := newSignInRig(t)
-	if _, got := apiInto[board.APISignIns](t, s.h, signInPath); got.SignIn != nil {
-		t.Fatalf("before the start = %+v", got.SignIn)
+	_, before := apiInto[map[string]any](t, s.h, signInPath)
+	if open, given := before["sign_in"]; !given || open != nil {
+		t.Fatalf("before the start = %v, want a sign_in that is null", before)
 	}
 	first := s.start(t)
 	term := s.terms[0]
