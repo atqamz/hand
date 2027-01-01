@@ -1,0 +1,166 @@
+package harness
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/atqamz/hand/internal/state"
+)
+
+type writeRig struct{ home, root string }
+
+func (r writeRig) getenv(name string) string {
+	return map[string]string{"HOME": r.home, "SECONDHAND_HOME": r.root}[name]
+}
+
+func (r writeRig) file() string { return filepath.Join(r.root, AccountsFile) }
+
+func (r writeRig) text(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(r.file())
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func keepAccount(Account) error { return nil }
+
+func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
+	t.Parallel()
+	quote := func(path string) string {
+		b, _ := json.Marshal(path)
+		return string(b)
+	}
+	stop := errors.New("a worker uses it")
+	add := func(harness, name string) func(writeRig) error {
+		return func(r writeRig) error { _, err := AddAccount(r.getenv, harness, name); return err }
+	}
+	remove := func(harness, name string, before func(Account) error) func(writeRig) error {
+		return func(r writeRig) error { return RemoveAccount(r.getenv, harness, name, before) }
+	}
+	const listed = `{"note":{"z":1,"a":[2.50]},"claude":{"work":"ROOT/w","side":"ROOT/s"}}`
+	for _, c := range []struct {
+		name, before string
+		change       func(writeRig) error
+		want         string
+		fails        error
+		says         string
+	}{
+		{"add without a file", "", add("codex", "work"), `{"codex":{"work":"HOME/.codex-work"}}`, nil, ""},
+		{"add beside what Hand does not know", listed, add("claude", "new"), `{"note":{"z":1,"a":[2.50]},"claude":{"work":"ROOT/w","side":"ROOT/s","new":"HOME/.claude-new"}}`, nil, ""},
+		{"add after a byte order mark", "\ufeff" + `{"claude":{}}`, add("claude", "new"), `{"claude":{"new":"HOME/.claude-new"}}`, nil, ""},
+		{"remove", listed, remove("claude", "work", keepAccount), `{"note":{"z":1,"a":[2.50]},"claude":{"side":"ROOT/s"}}`, nil, ""},
+		{"remove a used one", listed, remove("claude", "work", func(Account) error { return stop }), "", stop, "a worker uses it"},
+		{"remove an unlisted one", listed, remove("codex", "work", keepAccount), "", state.ErrNotFound, `no codex account "work"`},
+		{"add a listed name", listed, add("claude", "work"), "", state.ErrConflict, "listed already"},
+		{"add a listed folder", `{"claude":{"other":"HOME/.claude-new"}}`, add("claude", "new"), "", state.ErrConflict, "folder of claude (other)"},
+		{"add over a file", listed, add("claude", "file"), "", state.ErrConflict, "not a folder"},
+		{"add to a cut file", `{"claude":{"work":`, add("claude", "new"), "", state.ErrInvalid, "not JSON"},
+		{"remove from a cut file", `{"claude":{"work":`, remove("claude", "work", keepAccount), "", state.ErrInvalid, "not JSON"},
+		{"add beside a bad folder", `{"claude":{"work":"~/w"}}`, add("claude", "new"), "", state.ErrInvalid, "absolute path"},
+		{"add beside a name listed twice", `{"claude":{"work":"ROOT/w","work":"ROOT/s"}}`, add("claude", "new"), "", state.ErrInvalid, "listed twice"},
+		{"a parent folder", listed, add("claude", "../../etc"), "", state.ErrInvalid, "cannot name"},
+		{"a folder below", listed, add("claude", "a/b"), "", state.ErrInvalid, "cannot name"},
+		{"a backslash", listed, add("claude", `a\b`), "", state.ErrInvalid, "cannot name"},
+		{"dots", listed, add("claude", ".."), "", state.ErrInvalid, "cannot name"},
+		{"no name", listed, add("claude", ""), "", state.ErrInvalid, "cannot name"},
+		{"the default login", listed, add("claude", "default"), "", state.ErrInvalid, "cannot name"},
+		{"another harness", listed, add("gemini", "work"), "", state.ErrInvalid, "not claude or codex"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := writeRig{t.TempDir(), t.TempDir()}
+			fill := func(s string) string {
+				for word, folder := range map[string]string{"HOME": r.home, "ROOT": r.root} {
+					q := quote(folder)
+					s = strings.ReplaceAll(s, word+"/", q[1:len(q)-1]+strings.Trim(quote(string(filepath.Separator)), `"`))
+				}
+				return s
+			}
+			if err := os.WriteFile(filepath.Join(r.home, ".claude-file"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before := fill(c.before)
+			if before != "" {
+				if err := os.WriteFile(r.file(), []byte(before), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := c.change(r)
+			got := r.text(t)
+			if c.fails != nil {
+				if !errors.Is(err, c.fails) || !strings.Contains(err.Error(), c.says) || got != before {
+					t.Fatalf("err %v, file %s", err, got)
+				}
+				return
+			}
+			if err != nil || strings.Join(strings.Fields(got), "") != fill(c.want) {
+				t.Fatalf("err %v, file %s, want %s", err, got, fill(c.want))
+			}
+			left, _ := filepath.Glob(r.file() + "*")
+			if len(left) != 2 {
+				t.Fatalf("files = %q, want the file and its lock", left)
+			}
+		})
+	}
+}
+
+func TestAnAddedAccountIsNotTheDefaultLogin(t *testing.T) {
+	t.Parallel()
+	r := writeRig{t.TempDir(), t.TempDir()}
+	if err := os.Mkdir(filepath.Join(r.home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(r.home, ".claude"), filepath.Join(r.home, ".claude-work")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := AddAccount(r.getenv, "claude", "work"); !errors.Is(err, state.ErrConflict) || r.text(t) != "" {
+		t.Fatalf("err %v, file %q", err, r.text(t))
+	}
+}
+
+func TestTwoWritersOfTheAccountsLoseNothing(t *testing.T) {
+	t.Parallel()
+	r := writeRig{t.TempDir(), t.TempDir()}
+	const writers = 16
+	var wg sync.WaitGroup
+	for i := range writers {
+		wg.Go(func() {
+			if _, err := AddAccount(r.getenv, "claude", fmt.Sprintf("n%d", i)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if listed, err := LoadAccounts(r.getenv); err != nil || len(listed) != writers {
+		t.Fatalf("%d of %d accounts are listed, %v", len(listed), writers, err)
+	}
+}
+
+func TestAChangeOfTheAccountsFollowsALinkedFile(t *testing.T) {
+	t.Parallel()
+	r := writeRig{t.TempDir(), t.TempDir()}
+	kept := filepath.Join(t.TempDir(), "kept.json")
+	if err := os.WriteFile(kept, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(kept, r.file()); err != nil {
+		t.Skip(err)
+	}
+	if _, err := AddAccount(r.getenv, "claude", "work"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(r.file())
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link was replaced: %v %v", info, err)
+	}
+	if b, _ := os.ReadFile(kept); !strings.Contains(string(b), "work") {
+		t.Fatalf("the linked file = %s", b)
+	}
+}

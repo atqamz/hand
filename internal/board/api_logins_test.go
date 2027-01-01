@@ -2,6 +2,7 @@ package board_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +22,7 @@ import (
 
 const loginsPath = "/api/v1/accounts/"
 
-func (r accountsRig) otherFleet(t *testing.T, name string) *state.Store {
+func (r accountsRig) otherFleet(t *testing.T, name string) (*state.Store, string) {
 	t.Helper()
 	home := t.TempDir()
 	st, err := state.Open(filepath.Join(home, "hand.db"), time.Now)
@@ -36,7 +37,21 @@ func (r accountsRig) otherFleet(t *testing.T, name string) *state.Store {
 	if _, err := fleet.Register(r.root, f.ID, home); err != nil {
 		t.Fatal(err)
 	}
-	return st
+	return st, home
+}
+
+func startOn(t *testing.T, st *state.Store, project, account string) {
+	t.Helper()
+	task, err := st.AddTask(t.Context(), project, "Fix login", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Transition(t.Context(), task.ID, state.StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddAttempt(t.Context(), state.AttemptSpec{TaskID: task.ID, Harness: "claude", Account: account, Argv: []string{"claude"}}, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func loginRows(d board.APILogins) string {
@@ -70,7 +85,7 @@ func TestAPILoginsListsStatusAndUseOverTheFleets(t *testing.T) {
 		return out
 	}
 	h := r.fx.handler()
-	other := r.otherFleet(t, "kiln")
+	other, _ := r.otherFleet(t, "kiln")
 	ctx := t.Context()
 	for _, set := range []func() (string, error){
 		func() (string, error) { return r.fx.st.SetAccountDefault(ctx, "hand", "claude", "side") },
@@ -218,4 +233,122 @@ func TestAPILoginsChoosesAnAccount(t *testing.T) {
 	testAPIError(t, apiPostRaw(t, h, loginsPath+"default", body, "", true), http.StatusForbidden, "csrf_required")
 	r.fx.options.Control = nil
 	testAPIError(t, apiPostRaw(t, r.fx.handler(), loginsPath+"default", body, token, true), http.StatusForbidden, "forbidden")
+}
+
+func TestAPILoginsAddsAndRemovesAnAccount(t *testing.T) {
+	r, h := accountsFixture(t)
+	var signedOut []string
+	r.fx.options.SignOut = func(_ context.Context, a harness.Account) error {
+		signedOut = append(signedOut, a.Folder)
+		return nil
+	}
+	h = r.fx.handler()
+	folder := filepath.Join(r.root, ".claude-work")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path, body, receipt, row string
+	}{
+		{"add", `{"harness":"claude","account":"work"}`, "claude (work) is added", "claude/work=not checked"},
+		{"default", `{"harness":"claude","account":"work"}`, "New work of this fleet uses claude (work)", "claude/work=not checked golden:"},
+		{"default", `{"harness":"claude","account":"default"}`, "New work of this fleet uses claude (default)", "claude/default=not checked golden:"},
+		{"spare", `{"harness":"claude","account":"work"}`, "The spare account of this fleet is claude (work)", ""},
+		{"share", `{"harness":"claude","account":"work","daily":20}`, "claude (work) opens 20% of its week each workday", ""},
+	} {
+		env, got := apiBody[board.APILogins](t, apiPostRaw(t, h, loginsPath+c.path, c.body, token, true))
+		if env.Receipt != c.receipt || c.row != "" && !strings.Contains(loginRows(got)+"\n", c.row+"\n") {
+			t.Fatalf("%s %s = %q\n%s", c.path, c.body, env.Receipt, loginRows(got))
+		}
+	}
+	env, got := apiBody[board.APILogins](t, apiPostRaw(t, h, loginsPath+"remove", `{"harness":"claude","account":"work","sign_out":true}`, token, true))
+	if env.Receipt != "claude (work) is signed out and removed; its folder stays" || strings.Contains(loginRows(got), "work") || fmt.Sprint(signedOut) != "["+folder+"]" {
+		t.Fatalf("remove = %q, signed out %q\n%s", env.Receipt, signedOut, loginRows(got))
+	}
+	if _, err := os.Stat(folder); err != nil {
+		t.Fatalf("the folder went: %v", err)
+	}
+	if spare, err := r.fx.st.AccountSpare(t.Context(), "claude"); err != nil || spare != "" || strings.Contains(r.read(t, "budget.json"), "work") {
+		t.Fatalf("spare %q, %v, budget %s", spare, err, r.read(t, "budget.json"))
+	}
+}
+
+func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
+	const removeSide, signOutSide = `{"harness":"claude","account":"side"}`, `{"harness":"claude","account":"side","sign_out":true}`
+	none := func(*testing.T, accountsRig) {}
+	for _, c := range []struct {
+		name, path, body string
+		before           func(*testing.T, accountsRig)
+		code             int
+		want             string
+	}{
+		{"a name that leaves the home folder", "add", `{"harness":"claude","account":"../x"}`, none, 400, "cannot name an account"},
+		{"a listed name", "add", removeSide, none, 409, "listed already"},
+		{"no name", "add", `{"harness":"claude"}`, none, 400, "send one JSON object"},
+		{"a folder of the caller's choice", "add", `{"harness":"claude","account":"new","folder":"/etc"}`, none, 400, "send one JSON object"},
+		{"a broken file", "add", `{"harness":"claude","account":"new"}`, func(t *testing.T, r accountsRig) { r.write(t, "accounts.json", `{"claude":`) }, 400, "accounts.json"},
+		{"an unlisted account", "remove", `{"harness":"claude","account":"gone"}`, none, 404, `no claude account "gone"`},
+		{"a worker's account", "remove", removeSide, func(t *testing.T, r accountsRig) { startOn(t, r.fx.st, "hand", "side") }, 409, "of fleet golden uses claude (side)"},
+		{"a worker's account in another fleet", "remove", removeSide, func(t *testing.T, r accountsRig) {
+			st, _ := r.otherFleet(t, "kiln")
+			if _, err := st.AddProject(t.Context(), "glaze", t.TempDir(), ""); err != nil {
+				t.Fatal(err)
+			}
+			startOn(t, st, "glaze", "side")
+		}, 409, "of fleet kiln uses claude (side)"},
+		{"a supervisor's account", "remove", removeSide, func(t *testing.T, r accountsRig) {
+			st, _ := r.otherFleet(t, "kiln")
+			if _, err := st.AddSupervisor(t.Context(), state.SupervisorSpec{Harness: "claude", Account: "side", Argv: []string{"claude"}}); err != nil {
+				t.Fatal(err)
+			}
+		}, 409, "supervisor s1 of fleet kiln uses claude (side)"},
+		{"a fleet's choice", "remove", removeSide, func(t *testing.T, r accountsRig) {
+			if _, err := r.fx.st.SetAccountDefault(t.Context(), "", "claude", "side"); err != nil {
+				t.Fatal(err)
+			}
+		}, 409, "fleet golden starts new work on claude (side)"},
+		{"a project's choice", "remove", removeSide, func(t *testing.T, r accountsRig) {
+			if _, err := r.fx.st.SetAccountDefault(t.Context(), "hand", "claude", "side"); err != nil {
+				t.Fatal(err)
+			}
+		}, 409, "project hand of fleet golden starts new work on claude (side)"},
+		{"another fleet's spare", "remove", removeSide, func(t *testing.T, r accountsRig) {
+			st, _ := r.otherFleet(t, "kiln")
+			if _, err := st.SetAccountSpare(t.Context(), "claude", "side"); err != nil {
+				t.Fatal(err)
+			}
+		}, 409, "spare account of fleet kiln"},
+		{"a fleet that cannot be read", "remove", removeSide, func(t *testing.T, r accountsRig) {
+			st, home := r.otherFleet(t, "kiln")
+			_ = st.Close()
+			if err := os.WriteFile(filepath.Join(home, "hand.db"), []byte("not a database, and long enough to be read as one"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, 409, "cannot be read"},
+		{"a sign-out that fails", "remove", signOutSide, none, 409, "could not be signed out, so it is not removed: no network"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, _ := accountsFixture(t, "side")
+			r.fx.options.SignOut = func(context.Context, harness.Account) error { return errors.New("no network") }
+			c.before(t, r)
+			file := r.read(t, "accounts.json")
+			defaults, err := r.fx.st.AccountDefaults(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := testAPIError(t, apiPostRaw(t, r.fx.handler(), loginsPath+c.path, c.body, token, true), c.code, map[int]string{400: "bad_request", 404: "not_found", 409: "conflict"}[c.code])
+			if !strings.Contains(e.Message, c.want) || strings.Contains(e.Message, r.root) {
+				t.Errorf("message = %q, want %q", e.Message, c.want)
+			}
+			if after, err := r.fx.st.AccountDefaults(t.Context()); err != nil || fmt.Sprint(after) != fmt.Sprint(defaults) || r.read(t, "accounts.json") != file {
+				t.Errorf("a refused change was written: %v, %v, %s", after, err, r.read(t, "accounts.json"))
+			}
+		})
+	}
+	r, _ := accountsFixture(t, "side")
+	r.fx.options.Control = nil
+	for _, path := range []string{"add", "remove"} {
+		testAPIError(t, apiPostRaw(t, r.fx.handler(), loginsPath+path, removeSide, token, true), http.StatusForbidden, "forbidden")
+		testAPIError(t, apiPostRaw(t, r.fx.handler(), loginsPath+path, removeSide, "", true), http.StatusForbidden, "csrf_required")
+	}
 }

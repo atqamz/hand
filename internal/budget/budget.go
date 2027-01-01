@@ -218,18 +218,7 @@ func update(getenv func(string) string, change func([]Entry) []Entry) error {
 }
 
 func locked(root string) (unlock func(), err error) {
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return nil, err
-	}
-	lock, err := os.OpenFile(filepath.Join(root, File+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := flock.Lock(lock, true); err != nil {
-		_ = lock.Close()
-		return nil, err
-	}
-	return func() { _ = flock.Release(lock) }, nil
+	return flock.Hold(filepath.Join(root, File+".lock"))
 }
 
 func Percent(x float64) int { return int(math.Floor(x + 1e-6)) }

@@ -1,0 +1,190 @@
+package harness
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/atqamz/hand/internal/flock"
+	"github.com/atqamz/hand/internal/fsx"
+	"github.com/atqamz/hand/internal/state"
+)
+
+type accountsEntry struct {
+	key   string
+	value json.RawMessage
+}
+
+func AddAccount(getenv func(string) string, harness, name string) (Account, error) {
+	if accountVars[harness] == "" {
+		return Account{}, fmt.Errorf("%w: %q is not claude or codex", state.ErrInvalid, harness)
+	}
+	if name == state.DefaultAccount || !state.ValidProjectName(name) {
+		return Account{}, fmt.Errorf("%w: %q cannot name an account: use a-z, 0-9 and -, and not default", state.ErrInvalid, name)
+	}
+	home := getenv("HOME")
+	if !filepath.IsAbs(home) {
+		return Account{}, fmt.Errorf("%w: set HOME to an absolute path", state.ErrInvalid)
+	}
+	base := "." + harness + "-" + name
+	a := Account{harness, name, filepath.Join(home, base)}
+	if info, err := os.Stat(a.Folder); err == nil && !info.IsDir() {
+		return Account{}, fmt.Errorf("%w: ~/%s is not a folder", state.ErrConflict, base)
+	}
+	folder, err := json.Marshal(a.Folder)
+	if err != nil {
+		return Account{}, err
+	}
+	return a, updateAccounts(getenv, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
+		for _, l := range listed {
+			switch {
+			case l.Harness == harness && l.Name == name:
+				return nil, fmt.Errorf("%w: %s is listed already", state.ErrConflict, state.AccountLabel(harness, name))
+			case SameFolder(l.Folder, a.Folder):
+				return nil, fmt.Errorf("%w: ~/%s is the folder of %s already", state.ErrConflict, base, state.AccountLabel(l.Harness, l.Name))
+			}
+		}
+		for _, h := range []string{"claude", "codex"} {
+			if SameFolder(a.Folder, filepath.Join(home, "."+h)) {
+				return nil, fmt.Errorf("%w: ~/%s is the default login's folder", state.ErrConflict, base)
+			}
+		}
+		i := slices.IndexFunc(top, func(e accountsEntry) bool { return e.key == harness })
+		if i < 0 {
+			i, top = len(top), append(top, accountsEntry{harness, json.RawMessage("{}")})
+		}
+		names, err := accountsEntries(top[i].value)
+		if err != nil {
+			return nil, err
+		}
+		top[i].value, err = joinAccounts(append(names, accountsEntry{name, folder}))
+		return top, err
+	})
+}
+
+func RemoveAccount(getenv func(string) string, harness, name string, before func(Account) error) error {
+	return updateAccounts(getenv, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
+		i := slices.IndexFunc(listed, func(a Account) bool { return a.Harness == harness && a.Name == name })
+		if i < 0 {
+			return nil, fmt.Errorf("%w: accounts.json has no %s account %q", state.ErrNotFound, harness, name)
+		}
+		if err := before(listed[i]); err != nil {
+			return nil, err
+		}
+		for i, e := range top {
+			if e.key != harness {
+				continue
+			}
+			names, err := accountsEntries(e.value)
+			if err != nil {
+				return nil, err
+			}
+			top[i].value, err = joinAccounts(slices.DeleteFunc(names, func(e accountsEntry) bool { return e.key == name }))
+			if err != nil {
+				return nil, err
+			}
+		}
+		return top, nil
+	})
+}
+
+func updateAccounts(getenv func(string) string, change func([]Account, []accountsEntry) ([]accountsEntry, error)) error {
+	path, err := AccountsPath(getenv)
+	if err != nil {
+		return err
+	}
+	release, err := flock.Hold(path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer release()
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		raw, err = []byte("{}"), nil
+	}
+	if err != nil {
+		return err
+	}
+	listed, top, err := knownAccounts(raw, getenv("HOME"))
+	if err == nil {
+		top, err = change(listed, top)
+	} else {
+		err = fmt.Errorf("%w: %s: %v", state.ErrInvalid, path, err)
+	}
+	if err != nil {
+		return err
+	}
+	if raw, err = joinAccounts(top); err != nil {
+		return err
+	}
+	if _, _, err := knownAccounts(raw, getenv("HOME")); err != nil {
+		return fmt.Errorf("%w: %s would have a fault: %v", state.ErrConflict, path, err)
+	}
+	var out bytes.Buffer
+	if err := json.Indent(&out, raw, "", "  "); err != nil {
+		return err
+	}
+	out.WriteByte('\n')
+	return fsx.WriteFile(path, 0o600, func(w io.Writer) error {
+		_, err := w.Write(out.Bytes())
+		return err
+	})
+}
+
+func knownAccounts(raw []byte, home string) ([]Account, []accountsEntry, error) {
+	top, err := accountsEntries(bytes.TrimPrefix(raw, []byte("\ufeff")))
+	if err != nil {
+		return nil, nil, err
+	}
+	known, err := joinAccounts(slices.DeleteFunc(slices.Clone(top), func(e accountsEntry) bool { return accountVars[e.key] == "" }))
+	if err != nil {
+		return nil, nil, err
+	}
+	listed, err := parseAccounts(known, home)
+	return listed, top, err
+}
+
+func accountsEntries(raw []byte) ([]accountsEntry, error) {
+	if !json.Valid(raw) {
+		return nil, errors.New("not JSON")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if t, _ := dec.Token(); t != json.Delim('{') {
+		return nil, errors.New(`want {"claude":{"NAME":"FOLDER"}}`)
+	}
+	var out []accountsEntry
+	for dec.More() {
+		t, _ := dec.Token()
+		e := accountsEntry{}
+		e.key, _ = t.(string)
+		if err := dec.Decode(&e.value); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+func joinAccounts(entries []accountsEntry) ([]byte, error) {
+	out := []byte{'{'}
+	for i, e := range entries {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		key, err := json.Marshal(e.key)
+		if err != nil {
+			return nil, err
+		}
+		out = append(append(append(out, key...), ':'), e.value...)
+	}
+	return append(out, '}'), nil
+}
