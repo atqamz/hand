@@ -711,13 +711,22 @@ func TestTheRestOfACodeStaysOnASignInThatIsLost(t *testing.T) {
 				tt.SetSize(width, windowHeight)
 				app.DraftDir = t.TempDir()
 				poll := pollLogins(app)
-				typeIn(tt, "co")
-				wantSteps(t, f, typed("co"))
+				posted := postLater(app)
+				typeIn(tt, "c")
+				answered := waitPost(t, posted)
+				typeIn(tt, "o")
+				wantSteps(t, f, typed("c"))
+				later := app.Post
+				app.Post = nil
 				f.mu.Lock()
 				f.si.now, f.si.log = now, nil
 				f.mu.Unlock()
 				poll()
+				app.Post = later
+				answered()
+				app.Post = nil
 				tt.Frame()
+				mustText(t, tt, "the Board restarted, or another window closed the sign-in")
 				typeIn(tt, "m-rest")
 				poll()
 				press(tt, ui.KeyM)

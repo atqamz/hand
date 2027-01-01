@@ -74,6 +74,15 @@ async function cli(box, srv) {
   const state = (name) => checks.find((c) => c.check === name)?.state;
   for (const name of ['luvus pin', 'hand.version', 'schema', 'fleet', 'routing.json', 'memory', 'project alpha', 'project beta']) equal(state(name), 'ok', `hand doctor: ${name} is ok`);
   if (!win) check(['ok', 'warn'].includes(state('modes')), 'hand doctor: the mode check reports a state');
+  if (state('modes') === 'ok') {
+    const logins = path.join(box.root, 'accounts');
+    fs.mkdirSync(logins);
+    fs.chmodSync(logins, 0o755);
+    const open = await box.hand(['doctor']);
+    fs.rmdirSync(logins);
+    const modes = toon(open.out).tables.checks.find((c) => c.check === 'modes');
+    check(modes?.state === 'warn' && modes.fix.includes('chmod 700'), 'hand doctor: the mode check warns when others can reach the logins of added accounts');
+  }
   equal(state('visual c++ runtime'), win ? 'ok' : undefined, `hand doctor: the Visual C++ runtime row ${win ? 'is ok' : 'is Windows only'}`);
   const git = checks.find((c) => c.check === 'git');
   equal([git.state, git.fix], win ? ['warn', 'core.longpaths is off; run `git config --global core.longpaths true`'] : ['ok', ''], `hand doctor: git is ${win ? 'a warning for core.longpaths on Windows' : 'ok'}`);

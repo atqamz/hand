@@ -1,6 +1,7 @@
 package e2eapi_test
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -147,6 +148,18 @@ func cliChecks(t *testing.T, b *box) made {
 	}
 	if !win {
 		check(t, state("modes") == "ok" || state("modes") == "warn", "hand doctor: the mode check reports a state")
+	}
+	if state("modes") == "ok" {
+		logins := filepath.Join(b.root, "accounts")
+		if err := errors.Join(os.Mkdir(logins, 0o755), os.Chmod(logins, 0o755)); err != nil {
+			t.Fatal(err)
+		}
+		open := b.hand(t, "doctor")
+		if err := os.Remove(logins); err != nil {
+			t.Fatal(err)
+		}
+		modes := checkRow(toon(open.out).tables["checks"], "modes")
+		check(t, modes["state"] == "warn" && strings.Contains(modes["fix"], "chmod 700"), "hand doctor: the mode check warns when others can reach the logins of added accounts")
 	}
 	wantRuntime := "(absent)"
 	if win {

@@ -159,7 +159,9 @@ func HoldSignIn(getenv func(string) string, harness, name string) (a Account, re
 	}
 	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if errors.Is(err, syscall.EROFS) || errors.Is(err, fs.ErrPermission) {
-		return a, func() {}, nil
+		if lock, err = os.Open(path); err != nil {
+			return a, func() {}, nil
+		}
 	}
 	if err != nil {
 		return Account{}, nil, err

@@ -250,6 +250,8 @@ func (a *App) takeSignIn(got *SignIn) {
 		lost := *was
 		lost.Running, lost.Why, lost.Cursor = false, signInLost, nil
 		got = &lost
+		a.si.gen++
+		a.si.queue = nil
 	}
 	if got.Revision < was.Revision {
 		return

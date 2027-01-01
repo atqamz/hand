@@ -116,7 +116,7 @@ func TestAChangeOfTheAccountsKeepsTheRestOfTheFile(t *testing.T) {
 	}
 }
 
-func TestOnlyAChoiceGoesOnWhereNoLockCanBeMade(t *testing.T) {
+func TestAChoiceAndASignInGoOnWhereNoLockCanBeMade(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("this user can write everywhere")
@@ -131,8 +131,11 @@ func TestOnlyAChoiceGoesOnWhereNoLockCanBeMade(t *testing.T) {
 			t.Fatal(err)
 		}
 		lock := filepath.Join(store, AccountsFile+".lock")
-		if mode != 0 {
-			if err := os.WriteFile(lock, nil, mode); err != nil {
+		for _, file := range []string{lock, filepath.Join(store, AccountsFile+".claude-work.lock")} {
+			if mode == 0 {
+				continue
+			}
+			if err := os.WriteFile(file, nil, mode); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -147,6 +150,16 @@ func TestOnlyAChoiceGoesOnWhereNoLockCanBeMade(t *testing.T) {
 		if err == nil {
 			if held, err := flock.Held(lock); held != (mode == 0o400) || err != nil {
 				t.Errorf("a choice, lock file %s: held %t, %v", name, held, err)
+			}
+			release()
+		}
+		a, release, err := HoldSignIn(r.getenv, "claude", "work")
+		if err != nil {
+			t.Fatalf("a sign-in, lock file %s: %v", name, err)
+		}
+		for _, want := range []bool{mode == 0o400, false} {
+			if held, err := SignInHeld(r.getenv, a); held != want || errors.Is(err, fs.ErrPermission) != (mode == 0o001) {
+				t.Errorf("a sign-in, lock file %s: held %t, want %t, %v", name, held, want, err)
 			}
 			release()
 		}
