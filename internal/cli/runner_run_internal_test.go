@@ -47,8 +47,10 @@ func TestARunnerRunsAnOrderOnceAndNeverAStaleOrInterruptedSend(t *testing.T) {
 	if left, err := os.ReadDir(newer); err != nil || len(left) != 1 {
 		t.Fatalf("a refused cache holds %v, %v", left, err)
 	}
-	if err := c.with(func(st *state.Store) error { _, _, err := st.ClaimOrder(ctx, 1, "then"); return err }); err != nil {
-		t.Fatal(err)
+	for _, id := range []int64{1, 21} {
+		if err := c.with(func(st *state.Store) error { _, _, err := st.ClaimOrder(ctx, id, "then"); return err }); err != nil {
+			t.Fatal(err)
+		}
 	}
 	repo := t.TempDir()
 	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/atqamz/hand"}} {
@@ -79,6 +81,8 @@ func TestARunnerRunsAnOrderOnceAndNeverAStaleOrInterruptedSend(t *testing.T) {
 		{8, "attempt.send", `{"attempt":9,"text":"go"}`, "luvus not found", day},
 		{9, "attempt.stop", `{"attempt":9,"start_created_at":"then"}`, "no record of the attempt", old},
 		{10, "attempt.clean", `{"attempt":9,"discard":true,"start_created_at":"then"}`, "cleaned: a9", old},
+		{21, "accounts.add", `{"harness":"claude","account":"desk"}`, `"unknown":true`, 0},
+		{22, "accounts.add", `{"harness":"claude","account":"desk"}`, "this took 31 seconds to arrive", 31 * time.Second},
 	} {
 		given := runnerpkg.OrderGiven{ID: o.id, Created: "then", Kind: o.kind, Body: []byte(o.body), Age: o.age}
 		first, err := c.Order(ctx, given)

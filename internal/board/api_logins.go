@@ -17,6 +17,7 @@ import (
 	"github.com/atqamz/hand/internal/budget"
 	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/harness"
+	"github.com/atqamz/hand/internal/runner"
 	"github.com/atqamz/hand/internal/state"
 )
 
@@ -56,6 +57,11 @@ type apiLoginBody struct {
 	Harness string `json:"harness"`
 	Account string `json:"account"`
 	SignOut bool   `json:"sign_out"`
+}
+
+type apiMachineLoginBody struct {
+	apiLoginBody
+	Machine string `json:"machine"`
 }
 
 type apiLoginDefaultBody struct {
@@ -104,6 +110,8 @@ type fleetAccounts struct {
 	spare    string
 	busy     []busyAccount
 	err      error
+	own      bool
+	joined   bool
 }
 
 type busyAccount struct{ ref, harness, account string }
@@ -113,7 +121,17 @@ func (b *Board) accountFleets(ctx context.Context) (out []fleetAccounts, away []
 	if err != nil {
 		return nil, nil, err
 	}
-	root, err := fleet.LookupRoot(b.o.Harness.Getenv)
+	others, away, err := otherFleets(ctx, b.o.Harness.Getenv, own.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	mine := readFleetAccounts(ctx, b.st, own.ID, own.Name, 0)
+	mine.own = true
+	return append([]fleetAccounts{mine}, others...), away, nil
+}
+
+func otherFleets(ctx context.Context, getenv func(string) string, own string) (out []fleetAccounts, away []string, err error) {
+	root, err := fleet.LookupRoot(getenv)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -121,9 +139,8 @@ func (b *Board) accountFleets(ctx context.Context) (out []fleetAccounts, away []
 	if err != nil {
 		return nil, nil, err
 	}
-	out = []fleetAccounts{readFleetAccounts(ctx, b.st, own.ID, own.Name)}
 	for _, e := range entries {
-		if e.ID == own.ID {
+		if e.ID == own {
 			continue
 		}
 		if e.State == "missing" || e.State == "moved" {
@@ -133,18 +150,44 @@ func (b *Board) accountFleets(ctx context.Context) (out []fleetAccounts, away []
 		f := fleetAccounts{id: e.ID, name: cmp.Or(e.Name, e.ID)}
 		if e.State != "ok" {
 			f.err = errors.New(e.State)
-		} else if st, err := state.OpenRead(filepath.Join(e.Home, "hand.db")); err != nil {
-			f.err = err
 		} else {
-			f = readFleetAccounts(ctx, st, f.id, f.name)
-			_ = st.Close()
+			f = openFleetAccounts(ctx, e.Home, f.id, f.name)
 		}
+		out = append(out, f)
+	}
+	joined, err := os.ReadDir(filepath.Join(root, "runner"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, err
+	}
+	for _, e := range joined {
+		home := filepath.Join(runner.Dir(root, e.Name()), "home")
+		if _, err := os.Stat(filepath.Join(home, "hand.db")); !state.FleetID.MatchString(e.Name()) || errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		f := openFleetAccounts(ctx, home, e.Name(), "")
+		f.joined = true
 		out = append(out, f)
 	}
 	return out, away, nil
 }
 
-func readFleetAccounts(ctx context.Context, st *state.Store, id, name string) fleetAccounts {
+func openFleetAccounts(ctx context.Context, home, id, name string) fleetAccounts {
+	st, err := state.OpenRead(filepath.Join(home, "hand.db"))
+	if err != nil {
+		return fleetAccounts{id: id, name: cmp.Or(name, id), err: err}
+	}
+	defer st.Close()
+	if name == "" {
+		f, err := st.Fleet(ctx)
+		if err != nil {
+			return fleetAccounts{id: id, name: id, err: err}
+		}
+		name = cmp.Or(f.Name, id)
+	}
+	return readFleetAccounts(ctx, st, id, name, 0)
+}
+
+func readFleetAccounts(ctx context.Context, st *state.Store, id, name string, runnerID int64) fleetAccounts {
 	f := fleetAccounts{id: id, name: name}
 	if f.defaults, f.err = st.AccountDefaults(ctx); f.err != nil {
 		return f
@@ -158,9 +201,13 @@ func readFleetAccounts(ctx context.Context, st *state.Store, id, name string) fl
 		return f
 	}
 	for _, a := range attempts {
-		if a.RunnerID == 0 {
+		if a.RunnerID == runnerID {
 			f.busy = append(f.busy, busyAccount{"worker " + state.AttemptRef(a.ID), a.Harness, a.Account})
 		}
+	}
+	if runnerID != 0 {
+		f.spare = ""
+		return f
 	}
 	sup, live, err := st.LiveSupervisor(ctx)
 	if live {
@@ -172,7 +219,7 @@ func readFleetAccounts(ctx context.Context, st *state.Store, id, name string) fl
 
 func (f fleetAccounts) uses(harnessName, account string) []APILoginUse {
 	var out []APILoginUse
-	if f.err != nil {
+	if f.err != nil || f.joined {
 		return out
 	}
 	if cmp.Or(f.defaults.Named("", harnessName), state.DefaultAccount) == account {
@@ -222,22 +269,26 @@ func (b *Board) apiLoginsData(ctx context.Context, check bool) (APILogins, error
 	if err != nil {
 		return out, err
 	}
+	listed, listFault := harness.LoadAccounts(b.o.Harness.Getenv)
+	states := b.logins.states.last()
+	if check {
+		if states, err = b.loginStates(ctx, listed); err != nil {
+			return out, err
+		}
+	}
+	out.Accounts, out.Problem = listLogins(fleets, listed, listFault, states)
+	return out, nil
+}
+
+func listLogins(fleets []fleetAccounts, listed []harness.Account, listFault error, states map[harness.Account]LoginState) (out []APILogin, problem string) {
 	var problems []string
 	for _, f := range fleets {
 		if f.err != nil {
 			problems = append(problems, "fleet "+f.name+" cannot be read, so what it uses is not shown")
 		}
 	}
-	listed, listFault := harness.LoadAccounts(b.o.Harness.Getenv)
 	if listFault != nil {
 		problems = append(problems, accountFault(listFault))
-	}
-	out.Problem = strings.Join(problems, "; ")
-	states := b.logins.states.last()
-	if check {
-		if states, err = b.loginStates(ctx, listed); err != nil {
-			return out, err
-		}
 	}
 	for _, h := range []string{"claude", "codex"} {
 		rows := []APILogin{{Harness: h, Name: state.DefaultAccount, State: loginNotChecked}}
@@ -264,9 +315,9 @@ func (b *Board) apiLoginsData(ctx context.Context, check bool) (APILogins, error
 				rows[i].Uses = append(rows[i].Uses, f.uses(h, rows[i].Name)...)
 			}
 		}
-		out.Accounts = append(out.Accounts, rows...)
+		out = append(out, rows...)
 	}
-	return out, nil
+	return out, strings.Join(problems, "; ")
 }
 
 const loginsWhat = "see or change the accounts of this computer"
@@ -297,7 +348,7 @@ func (b *Board) apiLoginsChanged(w http.ResponseWriter, ctx context.Context, rep
 
 func (b *Board) apiLoginAdd(w http.ResponseWriter, r *http.Request) {
 	const want = `send one JSON object like {"harness": "claude", "account": "work"}`
-	var in apiLoginBody
+	var in apiMachineLoginBody
 	if !b.apiAccountsControl(w, r, loginsWhat) || !b.apiObjectStrict(w, r, &in, want, true) {
 		return
 	}
@@ -305,13 +356,22 @@ func (b *Board) apiLoginAdd(w http.ResponseWriter, r *http.Request) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", want)
 		return
 	}
-	_, err := harness.AddAccount(b.o.Harness.Getenv, in.Harness, in.Account)
-	b.apiLoginsChanged(w, r.Context(), apiReply{receipt: state.AccountLabel(in.Harness, in.Account) + " is added"}, err)
+	if in.Machine != "" {
+		b.apiMachine(w, r, in.Machine, "accounts.add", in.apiLoginBody)
+		return
+	}
+	reply, err := addLogin(b.o.Harness.Getenv, in.apiLoginBody)
+	b.apiLoginsChanged(w, r.Context(), reply, err)
+}
+
+func addLogin(getenv func(string) string, in apiLoginBody) (apiReply, error) {
+	_, err := harness.AddAccount(getenv, in.Harness, in.Account)
+	return apiReply{receipt: state.AccountLabel(in.Harness, in.Account) + " is added"}, err
 }
 
 func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 	const want = `send one JSON object like {"harness": "claude", "account": "work"}, with "sign_out": true to sign it out too`
-	var in apiLoginBody
+	var in apiMachineLoginBody
 	if !b.apiAccountsControl(w, r, loginsWhat) || !b.apiObjectStrict(w, r, &in, want, true) {
 		return
 	}
@@ -319,7 +379,29 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 		b.apiFail(w, http.StatusBadRequest, "bad_request", want)
 		return
 	}
-	ctx, getenv, label := context.WithoutCancel(r.Context()), b.o.Harness.Getenv, state.AccountLabel(in.Harness, in.Account)
+	if in.Machine != "" {
+		b.apiMachine(w, r, in.Machine, "accounts.remove", in.apiLoginBody)
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	signOut := b.o.SignOut
+	if signOut != nil {
+		signOut = func(ctx context.Context, a harness.Account) error {
+			defer b.logins.states.forget()
+			return b.o.SignOut(ctx, a)
+		}
+	}
+	reply, err := removeLogin(ctx, b.o.Harness.Getenv, signOut, in.apiLoginBody, b.accountFleets)
+	if err == nil && in.Harness == budget.Harness {
+		if serr := b.st.DropAccountSpare(ctx, in.Harness, in.Account); serr != nil {
+			reply = reply.and("the spare account could not be turned off: " + accountFault(serr))
+		}
+	}
+	b.apiLoginsChanged(w, ctx, reply, err)
+}
+
+func removeLogin(ctx context.Context, getenv func(string) string, signOut func(context.Context, harness.Account) error, in apiLoginBody, read func(context.Context) ([]fleetAccounts, []string, error)) (apiReply, error) {
+	label := state.AccountLabel(in.Harness, in.Account)
 	reply := apiReply{receipt: label + " is removed; its folder stays"}
 	var away []string
 	unused := func(a harness.Account) error {
@@ -328,7 +410,7 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 		} else if held {
 			return fmt.Errorf("%w: %s is being signed in by this fleet or another one; cancel that sign-in first, or try again when it has started", state.ErrConflict, label)
 		}
-		fleets, gone, err := b.accountFleets(ctx)
+		fleets, gone, err := read(ctx)
 		if err != nil {
 			return err
 		}
@@ -343,11 +425,10 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 			reply.receipt = label + " is removed; it had no folder to sign out"
 			return nil
 		}
-		if b.o.SignOut == nil {
+		if signOut == nil {
 			return fmt.Errorf("%w: this board cannot sign an account out", state.ErrConflict)
 		}
-		defer b.logins.states.forget()
-		if err := b.o.SignOut(ctx, a); err != nil {
+		if err := signOut(ctx, a); err != nil {
 			return fmt.Errorf("%w: %s could not be signed out, so it is not removed: %v", state.ErrConflict, label, err)
 		}
 		reply.receipt = label + " is signed out and removed; its folder stays"
@@ -357,9 +438,6 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 		reply = reply.and("not checked, because the folder is missing or moved: fleet " + strings.Join(away, ", "))
 	}
 	if err == nil && in.Harness == budget.Harness {
-		if serr := b.st.DropAccountSpare(ctx, in.Harness, in.Account); serr != nil {
-			reply = reply.and("the spare account could not be turned off: " + accountFault(serr))
-		}
 		shares, serr := budget.Load(getenv)
 		if _, has := budget.Find(shares, in.Harness, in.Account); has {
 			serr = budget.Remove(getenv, in.Harness, in.Account)
@@ -368,12 +446,12 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 			reply = reply.and("its share could not be removed: " + accountFault(serr))
 		}
 	}
-	b.apiLoginsChanged(w, ctx, reply, err)
+	return reply, err
 }
 
 func loginInUse(fleets []fleetAccounts, a harness.Account) error {
 	label := state.AccountLabel(a.Harness, a.Name)
-	for i, f := range fleets {
+	for _, f := range fleets {
 		if f.err != nil {
 			return fmt.Errorf("%w: fleet %s cannot be read, so Hand cannot tell whether a worker uses %s", state.ErrConflict, f.name, label)
 		}
@@ -388,7 +466,7 @@ func loginInUse(fleets []fleetAccounts, a harness.Account) error {
 				return fmt.Errorf("%w: project %s of fleet %s starts new work on %s; choose another account for it first", state.ErrConflict, u.Project, f.name, label)
 			case !u.Spare:
 				return fmt.Errorf("%w: fleet %s starts new work on %s; choose another account for it first", state.ErrConflict, f.name, label)
-			case i > 0:
+			case !f.own:
 				return fmt.Errorf("%w: %s is the spare account of fleet %s; turn it off there first", state.ErrConflict, label, f.name)
 			}
 		}

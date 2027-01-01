@@ -129,7 +129,7 @@ The last command assumes that the host fleet has a project `demo`, which `hand r
 
 `hand doctor` on the host has a `runner NAME` row for each paired runner. On the runner it has a `runner of fleet ID` row and one row for each added checkout, beside its own `signed in` rows.
 
-`--account NAME` on such a start names an account in the runner's own [`accounts.json`](accounts.md), and `hand account` there lists them.
+`--account NAME` on such a start names an account in the runner's own [`accounts.json`](accounts.md), and `hand account` there lists them. While `hand runner run` runs there, the Board of the host can [list, add and remove them](api.md#accounts) too. The logins stay on the runner: only names, folders and states come to the host.
 
 To let a worker there repair its pull request after a review, clean its attempt and start with `--continue`. The new worker runs on the same runner, on the same branch, and `--runner` is not needed:
 

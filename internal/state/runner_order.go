@@ -22,7 +22,7 @@ const (
 	maxLimitReset  = 40 * 24 * time.Hour
 )
 
-var OrderKinds = []string{"attempt.start", "attempt.send", "attempt.keys", "attempt.read", "attempt.stop", "attempt.clean", "roster", "ping"}
+var OrderKinds = []string{"attempt.start", "attempt.send", "attempt.keys", "attempt.read", "attempt.stop", "attempt.clean", "accounts.list", "accounts.add", "accounts.remove", "roster", "ping"}
 
 var ErrGap = errors.New("a runner batch starts after the host's watermark")
 

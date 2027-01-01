@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -119,6 +120,50 @@ func TestAnOrderIsAsOldAsTheHostSaysPlusItsWaitOnTheRunner(t *testing.T) {
 				if age < c.atLeast || age > time.Minute {
 					t.Fatalf("ages = %v, want each after the first from %s to a minute", work.ages, c.atLeast)
 				}
+			}
+		})
+	}
+}
+
+func TestAnAccountOrderThatLayInTheConnectionIsNotFresh(t *testing.T) {
+	const given, minute = time.Second, time.Minute
+	for _, c := range []struct {
+		name, kind string
+		later      Moment
+		since      time.Duration
+		ages       []time.Duration
+	}{
+		{"it was read late", "accounts.remove", Moment{minute, minute}, 0, []time.Duration{given + minute, given}},
+		{"the steady clock stood still in sleep", "accounts.remove", Moment{0, minute}, 0, []time.Duration{given + minute, given}},
+		{"the wall clock was set back", "accounts.remove", Moment{minute, -time.Hour}, 0, []time.Duration{given + minute, given}},
+		{"the clock jumped by a little less than the limit", "accounts.remove", Moment{0, AccountsExpiry - given/2}, 0, []time.Duration{given/2 + AccountsExpiry, given}},
+		{"the host gave it a minute after its greeting", "accounts.remove", Moment{minute, minute}, minute, []time.Duration{given}},
+		{"another kind", "attempt.send", Moment{minute, minute}, 0, []time.Duration{given}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					fmt.Fprintf(w, "event: hello\ndata: {\"host\":\"v1\"}\n\nevent: order\ndata: {\"id\":\"o1\",\"kind\":%q,\"body\":{},\"age_ms\":%d,\"since_ms\":%d}\n\n", c.kind, given.Milliseconds(), c.since.Milliseconds())
+					w.(http.Flusher).Flush()
+					<-r.Context().Done()
+				}
+			}))
+			t.Cleanup(host.Close)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			work := &orderWork{stop: cancel, got: make(chan error, len(c.ages))}
+			asked := false
+			a := &Agent{Version: "v1", Work: work, Log: func(string) {}, Dial: func(context.Context, remote.Link, string) (string, func(), error) {
+				return strings.TrimPrefix(host.URL, "http://"), func() {}, nil
+			}, clock: func() Moment {
+				if !asked {
+					asked = true
+					return Moment{}
+				}
+				return c.later
+			}}
+			a.Run(ctx)
+			if !slices.Equal(work.ages, c.ages) {
+				t.Fatalf("ages = %v, want %v", work.ages, c.ages)
 			}
 		})
 	}
