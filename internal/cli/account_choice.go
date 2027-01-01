@@ -180,6 +180,12 @@ func (r *runner) rowAccount(harnessName, account, source string) string {
 	return c.receipt()
 }
 
+func (r *runner) sayAccountsHeld() {
+	if harness.AccountsHeld(r.env.Getenv) {
+		fmt.Fprintln(r.env.Stderr, "hand: waiting for an account to be added or removed; a removal that signs out can take 1m30s")
+	}
+}
+
 func cmdAccountDefault(r *runner, args []string) error {
 	fs := flags("account default")
 	project := fs.String("project", "", "set the default of this project instead of the fleet's")
@@ -223,6 +229,7 @@ func cmdAccountDefault(r *runner, args []string) error {
 	name := ""
 	if !*clear {
 		if name = pos[1]; name != state.DefaultAccount {
+			r.sayAccountsHeld()
 			release, err := harness.HoldAccounts(r.env.Getenv)
 			if err != nil {
 				return err
