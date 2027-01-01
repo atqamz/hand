@@ -359,15 +359,15 @@ func TestTheEndOfASignIn(t *testing.T) {
 			"The sign-in could not be closed: made up refusal", true},
 		{"signed in, still open", func(s *desktop.SignIn) { s.SignedIn = true }, nil,
 			"claude (studio) is signed in. Answer what Claude still asks, or press Finish.", claudeScreen, "Finish", stop, listOfLogins, false},
-		{"signed in", func(s *desktop.SignIn) { s.SignedIn, s.Running, s.Screen = true, false, "Done" }, nil, "claude (studio) is signed in.", "Finish", "Finish", stop, listOfLogins, false},
+		{"signed in", func(s *desktop.SignIn) { s.SignedIn, s.Running = true, false }, nil, "claude (studio) is signed in.", "Finish", "Finish", stop, listOfLogins, false},
 		{"not signed in", func(s *desktop.SignIn) {
-			s.Running, s.Why, s.Screen = false, "the program ended with exit status 1", "Done"
+			s.Running, s.Why = false, "the program ended with exit status 1"
 		}, nil,
-			"claude (studio) was not signed in: the program ended with exit status 1.", "Try again", "Close", stop, listOfLogins, false},
-		{"not signed in, tried again", func(s *desktop.SignIn) { s.Running, s.Why, s.Screen = false, "made up", "Done" }, nil,
-			"claude (studio) was not signed in: made up.", "Try again", "Try again", again, "Cancel sign-in", true},
-		{"not signed in, tried again in vain", func(s *desktop.SignIn) { s.Running, s.Why, s.Screen = false, "made up", "Done" }, madeUpRefusal,
-			"claude (studio) was not signed in: made up.", "Try again", "Try again", again, "made up refusal", true},
+			"claude (studio) was not signed in: the program ended with exit status 1.", claudeScreen, "Close", stop, listOfLogins, false},
+		{"not signed in, tried again", func(s *desktop.SignIn) { s.Running, s.Why = false, "made up" }, nil,
+			"claude (studio) was not signed in: made up.", claudeScreen, "Try again", again, "Cancel sign-in", true},
+		{"not signed in, tried again in vain", func(s *desktop.SignIn) { s.Running, s.Why = false, "made up" }, madeUpRefusal,
+			"claude (studio) was not signed in: made up.", claudeScreen, "Try again", again, "made up refusal", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := signInFixture(t)
@@ -413,6 +413,86 @@ func endSignIn(f *fixture, signedIn bool, account string) {
 	}
 	now.Revision++
 	f.si.now = &now
+}
+
+func TestTheFocusWhenTheProgramEnds(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		signedIn bool
+		first    []ui.Key
+		focus    string
+		then     []ui.Key
+		next     string
+	}{
+		{"signed in", true, nil, "Finish", []ui.Key{ui.KeyF6}, openSignIn},
+		{"signed in, from a link", true, []ui.Key{ui.KeyF6}, "Finish", []ui.Key{ui.KeyF6}, openSignIn},
+		{"not signed in, an Enter too late", false, nil, claudeScreen, []ui.Key{ui.KeyEnter, ui.KeySpace}, claudeScreen},
+		{"not signed in, from a link", false, []ui.Key{ui.KeyF6}, claudeScreen, []ui.Key{ui.KeyEnter}, claudeScreen},
+		{"not signed in, on by F6", false, nil, claudeScreen, []ui.Key{ui.KeyF6}, openSignIn},
+		{"not signed in, on by Tab", false, nil, claudeScreen, []ui.Key{ui.KeyTab, ui.KeyTab}, "Try again"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := signInFixture(t)
+			app, tt := signInPage(t, f)
+			keys := func(keys []ui.Key) {
+				for _, key := range keys {
+					press(tt, key)
+					tt.Frame()
+				}
+			}
+			keys(c.first)
+			endSignIn(f, c.signedIn, "studio")
+			tt.Announcements()
+			pollLogins(app)()
+			tt.Frame()
+			tt.Frame()
+			mustFocus(t, tt, c.focus)
+			said, want := strings.Join(tt.Announcements(), " "), "Your keys no longer go to Claude. Tab moves on to the buttons."
+			if strings.Contains(said, want) == c.signedIn || !c.signedIn && !tt.HasText(want) {
+				t.Errorf("said %q", said)
+			}
+			keys(c.then)
+			mustFocus(t, tt, c.next)
+			wantSteps(t, f)
+			if got := tt.OpenedURLs(); len(got) > 0 {
+				t.Errorf("opened %q", got)
+			}
+		})
+	}
+}
+
+func TestTheButtonsOfASignInStayInTheirPlace(t *testing.T) {
+	for _, size := range [][2]int{{windowWidth, windowHeight}, {desktop.MinWindowWidth, desktop.MinWindowHeight}, {720, 760}} {
+		for _, account := range []string{"studio", longLogin} {
+			for _, signedIn := range []bool{true, false} {
+				t.Run(fmt.Sprint(size, account, signedIn), func(t *testing.T) {
+					f := signInFixture(t)
+					app := newApp(t, f)
+					tt := sized(t, app, size[0], size[1], false)
+					app.Show(desktop.AccountsScreen)
+					tt.Frame()
+					now := signInRunning(signInText, 9, 31)
+					now.Account = account
+					f.si.now = &now
+					desktop.ShowSignIn(app, now)
+					tt.Frame()
+					tt.Frame()
+					was, found := tt.Find("Cancel sign-in")
+					endSignIn(f, signedIn, account)
+					pollLogins(app)()
+					tt.Frame()
+					tt.Frame()
+					is, ended := tt.Find(map[bool]string{true: "Finish", false: "Close"}[signedIn])
+					if !found || !ended || was != is {
+						t.Errorf("the button went from %+v to %+v", was, is)
+					}
+					if again, ok := tt.Find("Try again"); ok == signedIn || ok && again.X+again.W > was.X {
+						t.Errorf("Try again is at %+v, over %+v", again, was)
+					}
+				})
+			}
+		}
+	}
 }
 
 func TestTheLastScreenIsForgotten(t *testing.T) {

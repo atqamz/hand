@@ -10,8 +10,11 @@ import (
 	"github.com/atqamz/hand/internal/desktop/kit"
 )
 
+const signInStopWidth = 112
+
 func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 	now := a.si.now
+	ended := !now.Running && !now.SignedIn
 	c.Announce(a.si.say)
 	a.si.say = ""
 	grid := signInScreen(now.Screen)
@@ -23,14 +26,12 @@ func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 			a.signInHead(c, k, p)
 			screen := ui.ScrollHorizontal(c).Key("sign-in-screen").Background(p.screen).Radius(kit.RadiusMD).Border(2, p.screen).
 				Padding(kit.Space10).Label(program + "'s sign-in screen")
-			if now.Running {
-				screen.Focusable().FocusRing(false)
-			} else if a.si.typing {
-				a.si.leave = true
+			if now.Running || ended {
+				screen.Focusable().FocusRing(ended)
 			}
 			if a.si.focus {
 				a.si.focus = false
-				if now.Running {
+				if now.Running || ended && !a.si.toLink {
 					screen.Focus()
 				} else {
 					a.si.leave = true
@@ -73,24 +74,23 @@ func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
 			hint := "Your keys go to " + program + ". F6 moves the focus out of the screen."
 			switch {
+			case ended:
+				hint = now.ended()
 			case !now.Running:
 				hint = ""
 			case !a.si.typing:
 				hint = "F6 moves the focus into the screen."
 			}
 			ui.Text(c, hint).FontSize(kit.Meta.Size).TextColor(p.neutral).Grow(1).MinWidth(0)
-			first := link
-			if !now.Running && !now.SignedIn {
+			var again ui.Element
+			if ended {
 				text := "Try again"
 				if a.si.starting != "" {
 					text = "Starting…"
 				}
-				again := kit.ButtonElement(c, k, "sign-in-again", text, 0, a.si.starting != "" || a.si.ending)
+				again = kit.ButtonElement(c, k, "sign-in-again", text, 0, a.si.starting != "" || a.si.ending)
 				if again.Clicked() {
 					a.startSignIn(now.Harness, now.Account)
-				}
-				if !linked {
-					first, linked = again, true
 				}
 			}
 			end := "Cancel sign-in"
@@ -102,16 +102,20 @@ func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 			case !now.Running:
 				end = "Close"
 			}
-			stop := kit.ButtonElement(c, k, "sign-in-stop", end, 0, a.si.ending || a.si.starting != "")
+			stop := kit.ButtonElement(c, k, "sign-in-stop", end, signInStopWidth, a.si.ending || a.si.starting != "")
 			if stop.Clicked() {
 				a.stopSignIn()
 			}
-			if !linked {
-				first = stop
-			}
 			if a.si.leave {
-				a.si.leave = false
-				first.Focus()
+				switch {
+				case a.si.toLink && linked:
+					link.Focus()
+				case ended:
+					again.Focus()
+				default:
+					stop.Focus()
+				}
+				a.si.leave, a.si.toLink = false, false
 			}
 		})
 		ui.Text(c, "Hand passes your keys on and keeps nothing of this screen: no file, no log, no history.").
@@ -136,19 +140,19 @@ func (a *App) signInHead(c *ui.Context, k kit.Colors, p palette) {
 			ui.Text(c, word).FontSize(kit.Meta.Size).Bold().TextColor(tone).SingleLine()
 		})
 	})
-	ui.Text(c, now.about()).FontSize(kit.Body.Size)
+	ui.Text(c, now.about()).FontSize(kit.Body.Size).MinHeight(2 * kit.Body.Line)
 }
 
 func (a *App) signInKeys(c *ui.Context) bool {
 	if a.si.now == nil || a.Screen != AccountsScreen {
-		a.si.typing = false
+		a.si.typing, a.si.onLink = false, false
 		return true
 	}
 	if keySignIn.pressed(c) {
 		if a.si.typing {
-			a.si.leave = true
+			a.si.leave, a.si.toLink = true, true
 		} else {
-			a.si.focus = true
+			a.si.focus, a.si.toLink = true, !a.si.now.Running
 		}
 	}
 	return !a.si.typing

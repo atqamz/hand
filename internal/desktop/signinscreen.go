@@ -363,6 +363,7 @@ func (a *App) drawSignInScreen(c *ui.Context, p palette, g signInGrid, cursor *S
 			}
 		})
 	}
+	a.si.onLink = marked >= 0
 	return link, linked
 }
 

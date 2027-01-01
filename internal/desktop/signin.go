@@ -105,6 +105,10 @@ func (s *SignIn) about() string {
 	return "This is " + program + "'s own screen. Type in it as in a terminal. A link opens with a click, and a code is pasted right here."
 }
 
+func (s *SignIn) ended() string {
+	return "Your keys no longer go to " + harnessName(s.Harness) + ". Tab moves on to the buttons."
+}
+
 type signInState struct {
 	can      bool
 	now      *SignIn
@@ -121,6 +125,8 @@ type signInState struct {
 	focus  bool
 	typing bool
 	leave  bool
+	toLink bool
+	onLink bool
 	reveal bool
 
 	press, mark [2]int
@@ -192,7 +198,7 @@ func (a *App) startSignIn(harness, account string) {
 			case a.Screen != AccountsScreen:
 				a.accountsNotice("The sign-in of "+who, key, why, true, fleet, fleetName)
 			case a.si.now != nil:
-				a.si.err, a.si.say, a.si.focus = why, why, true
+				a.si.err, a.si.say, a.si.leave = why, why, true
 			default:
 				a.li.failed = withEntry(a.li.failed, key, why)
 				a.acc.say = why
@@ -248,8 +254,14 @@ func (a *App) takeSignIn(got *SignIn) {
 	if got.Cursor != nil && (was.Cursor == nil || was.Cursor.Line != got.Cursor.Line) {
 		a.si.reveal = true
 	}
+	if was.Running && !got.Running && (a.si.typing || a.si.onLink) {
+		a.si.focus, a.si.toLink = true, false
+	}
 	if got.SignedIn != was.SignedIn || got.Running != was.Running {
 		a.si.say = got.about()
+		if !got.Running && !got.SignedIn {
+			a.si.say += " " + got.ended()
+		}
 		a.loadLogins()
 	}
 }
