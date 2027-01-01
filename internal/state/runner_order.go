@@ -328,7 +328,10 @@ func (s *Store) applyNoted(ctx context.Context, tx *sql.Tx, r Runner, a Attempt,
 			return fmt.Errorf("%w: until %q is not an RFC 3339 time", ErrInvalid, it.Until)
 		}
 		if until.Sub(s.now()) > maxLimitReset {
-			return fmt.Errorf("%w: until %q is more than %d days ahead", ErrInvalid, it.Until, int(maxLimitReset.Hours())/24)
+			if it.Name != "limited" {
+				return fmt.Errorf("%w: until %q is more than %d days ahead", ErrInvalid, it.Until, int(maxLimitReset.Hours())/24)
+			}
+			until = time.Time{}
 		}
 	}
 	kind, detail := "attempt."+it.Name, cleanDetail(it.Detail)
@@ -343,7 +346,7 @@ func (s *Store) applyNoted(ctx context.Context, tx *sql.Tx, r Runner, a Attempt,
 	case "unsent":
 		kind, detail = "order.failed", "send reminder: "+detail
 	case "limited":
-		if detail = cutStamp(detail); !until.IsZero() {
+		if detail = strings.TrimSpace(cutStamp(" " + detail)); !until.IsZero() {
 			detail += " (~" + until.UTC().Format(time.RFC3339) + ")"
 		}
 	case "reset":

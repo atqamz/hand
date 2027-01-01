@@ -107,7 +107,7 @@ func TestAFactAboutARunnersWorkerIsTheEventTheHostWritesItself(t *testing.T) {
 		{"another start of the attempt", []RunnerItem{{Name: "blocked", Detail: "old", StartCreatedAt: "2000-01-01T00:00:00Z"}}, 1, []string{}, 0},
 		{"an attempt nobody made", []RunnerItem{{Name: "blocked", Detail: "x", Attempt: 99}}, 1, []string{}, 0},
 		{"values that are not allowed", []RunnerItem{{Name: "reported", Detail: "r1 done"}, {Name: ""}, {Name: "sent", Detail: "rm -rf"}, {Name: "limited", Detail: "limit", Until: "tomorrow"}, {Name: "reset"}}, 5, []string{}, 0},
-		{"a reset no limit has", []RunnerItem{{Name: "limited", Detail: "limit", Until: "9999-12-31T23:59:59Z"}, {Name: "limited", Detail: "limit", Until: "2026-11-11T00:00:00Z"}, {Name: "reset", Until: "9999-12-31T23:59:59Z"}}, 3, []string{}, 0},
+		{"a reset no limit has", []RunnerItem{{Name: "limited", Detail: "limit (~9999-12-31T23:59:59Z)", Until: "9999-12-31T23:59:59Z"}, {Name: "limited", Detail: "limit", Until: "2026-11-11T00:00:00Z"}, {Name: "limited", Detail: "(~9999-12-31T23:59:59Z)", Until: "9999-12-31T23:59:59Z"}, {Name: "limited", Detail: "(~9999-12-31T23:59:59Z)"}, {Name: "reset", Until: "9999-12-31T23:59:59Z"}}, 1, []string{"attempt.limited a1: limit", "attempt.limited a1: limit", "attempt.limited a1:", "attempt.limited a1:"}, 4},
 		{"a detail that is too long", []RunnerItem{{Name: "blocked", Detail: strings.Repeat("é", 2*maxItemDetail)}}, 0, []string{"attempt.blocked a1: " + strings.Repeat("é", maxItemDetail)}, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -250,5 +250,7 @@ func TestAHostActsOnARunnersFactsWithoutDoingTheRunnersWork(t *testing.T) {
 	alerts("attempt.limited a1: limit (~" + reset + ")")
 	unwatched(0)
 	*f.now = f.now.Add(time.Hour)
+	unwatched(1)
+	f.apply(t, RunnerItem{Name: "working"}, RunnerItem{Name: "limited", Detail: "limit", Until: "9999-12-31T23:59:59Z"})
 	unwatched(1)
 }
