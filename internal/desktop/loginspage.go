@@ -13,7 +13,7 @@ import (
 
 const (
 	loginsEvery = 30 * time.Second
-	loginsWait  = 90 * time.Second
+	loginsWait  = 2 * time.Minute
 )
 
 type loginsState struct {

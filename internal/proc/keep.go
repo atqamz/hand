@@ -16,7 +16,7 @@ import (
 
 const (
 	keepArg     = "__keep"
-	keptStopped = 124
+	KeptStopped = 124
 	keptNoStart = 126
 	noStart     = "hand could not start it: "
 )
@@ -147,10 +147,10 @@ func keep(hold, grace string, argv []string) int {
 	program.ask()
 	for end := time.Now().Add(rest); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if len(done) > 0 && !program.left() {
-			return keptStopped
+			return KeptStopped
 		}
 	}
 	program.kill()
 	<-done
-	return keptStopped
+	return KeptStopped
 }

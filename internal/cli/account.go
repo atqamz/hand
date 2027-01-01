@@ -176,10 +176,10 @@ func (r *runner) signOut(ctx context.Context, a harness.Account) error {
 	if a.Harness == "codex" {
 		args = []string{"logout"}
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signOutWait)
-	defer cancel()
-	if _, err = r.signInStatus(ctx, a.Folder, bin, args, harness.AccountEnviron(r.env.Environ(), a.Harness, a.Folder)); errors.Is(err, context.DeadlineExceeded) {
-		return errors.New("it did not answer in " + signOutWait.String() + " and may still finish, so read the status again")
+	_, err = r.signInStatus(context.WithoutCancel(ctx), a.Folder, bin, args, harness.AccountEnviron(r.env.Environ(), a.Harness, a.Folder))
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == proc.KeptStopped {
+		return errors.New("it did not end in " + proc.Linger.String() + " and was stopped, so read the status again")
 	}
 	return err
 }

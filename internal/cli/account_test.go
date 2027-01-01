@@ -13,17 +13,22 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/atqamz/hand/internal/cli"
 	"github.com/atqamz/hand/internal/fakebin"
+	"github.com/atqamz/hand/internal/proc"
 )
 
 func accountMain(args []string) int {
 	p := fakebin.Params()
 	fakebin.Append(p["log"], strings.Join(args, " "))
+	if p["pids"] != "" {
+		fakebin.Append(p["pids"], strconv.Itoa(os.Getpid()))
+	}
 	for _, name := range strings.Fields(p["keys"]) {
 		if os.Getenv(name) != "" {
 			return 0
@@ -308,27 +313,30 @@ func TestTheBoardAddsAndSignsOutAnAccount(t *testing.T) {
 	}
 }
 
-func TestTheBoardKeepsAnAccountWhoseSignOutRunsOutOfTime(t *testing.T) {
+func TestTheBoardEndsASignOutThatRunsOutOfTimeBeforeItKeepsTheAccount(t *testing.T) {
 	h := newHarness(t)
 	tools, folder := t.TempDir(), t.TempDir()
-	log, hold := filepath.Join(t.TempDir(), "calls"), filepath.Join(folder, "hold")
-	fakebin.Install(t, tools, "claude", "account", map[string]string{"log": log, "var": "CLAUDE_CONFIG_DIR"})
+	pids := filepath.Join(t.TempDir(), "pids")
+	fakebin.Install(t, tools, "claude", "account", map[string]string{"log": filepath.Join(t.TempDir(), "calls"), "pids": pids, "var": "CLAUDE_CONFIG_DIR"})
 	h.vars["PATH"], h.vars["HOME"], h.vars["USERPROFILE"] = tools, t.TempDir(), t.TempDir()
-	for _, path := range []string{hold, filepath.Join(folder, "signed")} {
-		if err := os.WriteFile(path, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(folder, "hold"), nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder}})
-	setWait(t, cli.SignOutWait, 500*time.Millisecond)
+	setWait(t, &proc.Linger, 2*time.Second)
+	setWait(t, &proc.Grace, 500*time.Millisecond)
 	base, _ := startBoard(t, h, "127.0.0.1")
 	fleetURL, token := fleetPage(t, base, h)
 	res, _, got := hostAPI(t, "POST", fleetURL, "/accounts/remove", map[string]any{"harness": "claude", "account": "work", "sign_out": true}, token, []*http.Cookie{hostCookie(fleetURL, token)})
-	if res.StatusCode != http.StatusConflict || !strings.Contains(got, "may still finish") {
+	if res.StatusCode != http.StatusConflict || !strings.Contains(got, "was stopped") {
 		t.Fatalf("remove = %d: %s", res.StatusCode, got)
 	}
-	if err := os.Remove(hold); err != nil {
+	ran, err := os.ReadFile(pids)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if pid, err := strconv.Atoi(strings.TrimSpace(string(ran))); err != nil || alive(pid) {
+		t.Fatalf("the sign-out %q still runs while its account is back, %v", ran, err)
 	}
 	has(t, "the accounts after a sign-out that ran out of time", h.ok("account"), "claude,work,")
 }

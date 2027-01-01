@@ -37,7 +37,7 @@ func (t tree) left() bool { return false }
 
 func (t tree) kill() {
 	if t.job != 0 {
-		_ = windows.TerminateJobObject(t.job, keptStopped)
+		_ = windows.TerminateJobObject(t.job, KeptStopped)
 	}
 	_ = t.root.Kill()
 }
