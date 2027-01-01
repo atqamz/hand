@@ -11,6 +11,7 @@ const (
 	ListEdge = 20
 	RowSign  = 28
 	rowMark  = 30
+	rowSide  = 96
 	SpikeFor = 180 * time.Millisecond
 )
 
@@ -59,7 +60,7 @@ func rowBody(c *ui.Context, k Colors, s RowSpec) {
 				title.Bold()
 			}
 			if s.Time != "" {
-				ui.Text(c, s.Time).FontSize(Meta.Size).FixedLineHeight(Body.Line).TextColor(quiet).FontFeatures("tnum").SingleLine().Shrink(0)
+				ui.Text(c, s.Time).FontSize(Meta.Size).FixedLineHeight(Body.Line).TextColor(quiet).FontFeatures("tnum").SingleLine().Ellipsis("…").MaxWidth(rowSide).Shrink(0)
 			}
 		})
 		if s.Note != "" {

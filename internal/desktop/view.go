@@ -917,12 +917,14 @@ func (a *App) narrowPanes(c *ui.Context, k kit.Colors, p palette, items []Need) 
 				a.limitCards(c, p)
 				if a.tab() == tabWorking {
 					a.workingList(c, k, p)
+					a.machineList(c, k)
 					a.shareLines(c, p)
 					return
 				}
 				a.waitingList(c, k, p, items)
 				a.workingList(c, k, p)
 				a.deliveredList(c, k)
+				a.machineList(c, k)
 				a.shareLines(c, p)
 			})
 		})
@@ -944,6 +946,7 @@ func (a *App) listColumn(c *ui.Context, k kit.Colors, p palette, items []Need, s
 				a.waitingList(c, k, p, items)
 				a.workingList(c, k, p)
 				a.deliveredList(c, k)
+				a.machineList(c, k)
 				ui.Column(c).Padding(0, kit.ListEdge).Children(func() { a.shareLines(c, p) })
 			})
 		})

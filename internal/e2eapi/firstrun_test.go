@@ -447,6 +447,10 @@ func secondFleet(t *testing.T, b *box, fb fleetBox) fleetBox {
 }
 
 func runnerChecks(t *testing.T, b *box, fb fleetBox, host, rn *client, csrf string) {
+	machines := func() any {
+		return at(dataOf(t, host.get(t, fb.api("/status")), "the host reads the status"), "machines")
+	}
+	check(t, machines() == nil, "the status lists no machines without a runner")
 	link := dataOf(t, host.post(t, fb.api("/runners/link"), ``, csrf), "the host asks for a runner link")
 	code := regexp.MustCompile(`[#&]c=([0-9A-Z]{10})&`).FindStringSubmatch(str(at(link, "link")))
 	check(t, code != nil, "the runner link carries a pairing code")
@@ -463,6 +467,8 @@ func runnerChecks(t *testing.T, b *box, fb fleetBox, host, rn *client, csrf stri
 	}
 	equal(t, batch().status, 200, "the paired runner reports")
 	equal(t, row()["state"], "ok", "hand doctor: a connected runner is ok")
+	listed := machines()
+	equal(t, []any{len(list(listed)), str(at(listed, "1.name")), str(at(listed, "1.state"))}, []any{2, "laptop", "connected"}, "the status lists the host and then the runner")
 	equal(t, toon(ok(t, b.hand(t, "runner", "remove", "laptop"), "hand runner remove without --yes").out).fields["removed"], "no", "remove without --yes changes nothing")
 	equal(t, batch().status, 200, "the runner stays paired")
 	equal(t, toon(ok(t, b.hand(t, "runner", "remove", "laptop", "--yes"), "hand runner remove").out).fields["removed"], "yes", "the host removes the runner")
@@ -470,6 +476,7 @@ func runnerChecks(t *testing.T, b *box, fb fleetBox, host, rn *client, csrf stri
 	refused(t, gone, 403, "revoked", "a removed runner is refused over the peer listener")
 	check(t, gone.header.Get("X-Hand-Error") != "", "a removed runner is told why in X-Hand-Error")
 	check(t, row() == nil, "hand doctor: the removed runner has no row")
+	check(t, machines() == nil, "the status lists no machines once the runner is removed")
 }
 
 func companionChecks(t *testing.T, b *box, m made) {

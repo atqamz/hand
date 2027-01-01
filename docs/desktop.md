@@ -38,6 +38,10 @@ The window shows an account beside its harness as `claude (work)` and shows noth
 
 The start form, in the open item "Start a supervisor", adds an `Account` choice only when `/api/v1/models` offers accounts for that harness. The first entry is the fleet's choice. The window sends `account` only when the Board offers accounts, never a folder, so a Board that does not know the field is not sent it.
 
+## Machines
+
+With a paired [runner](vocabulary.md#runner), `status` carries [`machines`](api.md#statusdata) and each attempt names its `machine`. A Working row then ends its title line with that name, cut at 96 px, and its accessibility label ends `, machine NAME`. A row on an unreachable machine says `Unreachable` in place of `Working`. A "Machines" list at the end of the workers column, below the day's deliveries, gives each machine `N working`, `no worker` or `paired`, or in the colour of a fault `unreachable since TIME` or `needs update`, with the number of held orders. Without a runner none of this is drawn.
+
 ## Accounts view
 
 The Skills screen has three views: Skills, Secrets and Accounts. The Accounts view sets what [accounts](accounts.md) describes, through the [Accounts routes](api.md#accounts):

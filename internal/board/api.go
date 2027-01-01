@@ -287,6 +287,7 @@ type APIStatus struct {
 	Shares       []APIShare     `json:"shares"`
 	ShareFault   string         `json:"share_fault,omitempty"`
 	Screens      bool           `json:"screens_in_cursor"`
+	Machines     []APIMachine   `json:"machines,omitempty"`
 	workerSum    uint64
 }
 
@@ -378,6 +379,7 @@ type APIAttempt struct {
 	EndedAt   string `json:"ended_at,omitempty"`
 	CleanedAt string `json:"cleaned_at,omitempty"`
 	Kept      string `json:"kept,omitempty"`
+	Machine   string `json:"machine,omitempty"`
 }
 
 type APITaskRow struct {
@@ -2263,7 +2265,12 @@ func (b *Board) apiStatusData(ctx context.Context) (APIStatus, error) {
 	if err != nil {
 		return APIStatus{}, err
 	}
+	machines, err := b.apiMachines(ctx)
+	if err != nil {
+		return APIStatus{}, err
+	}
 	out := APIStatus{
+		Machines:     machines,
 		Screens:      !slices.ContainsFunc(needs.Waits, func(w waiting) bool { return w.Kind == "worker" && w.Digest == "" }),
 		workerSum:    needs.workerSum,
 		Supervisor:   apiSupervisor(sv, pressed),
@@ -2420,11 +2427,15 @@ func (b *Board) apiTasksData(ctx context.Context, q url.Values) (APITasks, error
 	if err != nil {
 		return APITasks{}, err
 	}
+	names, err := b.machineNames(ctx)
+	if err != nil {
+		return APITasks{}, err
+	}
 	out := APITasks{All: v.All, Hidden: v.Hidden, FinishedCount: v.FinishedCount, Groups: make([]APITaskGroup, 0, len(v.Groups))}
 	for _, g := range v.Groups {
 		group := APITaskGroup{Name: g.Name, Count: g.Count, Tasks: make([]APITaskRow, 0, len(g.Checks))}
 		for _, c := range g.Checks {
-			group.Tasks = append(group.Tasks, apiRow(c))
+			group.Tasks = append(group.Tasks, apiRow(c, names))
 		}
 		out.Groups = append(out.Groups, group)
 	}
@@ -2437,6 +2448,10 @@ func (b *Board) apiTaskSearchData(ctx context.Context, q url.Values) (APITaskSea
 		return APITaskSearch{}, err
 	}
 	subs, err := b.st.ChildCounts(ctx)
+	if err != nil {
+		return APITaskSearch{}, err
+	}
+	names, err := b.machineNames(ctx)
 	if err != nil {
 		return APITaskSearch{}, err
 	}
@@ -2457,7 +2472,7 @@ func (b *Board) apiTaskSearchData(ctx context.Context, q url.Values) (APITaskSea
 		for _, c := range g.Checks {
 			c.Subs = subs[c.Task.ID]
 			group.Tasks = append(group.Tasks, APITaskSearchRow{
-				APITaskRow:    apiRow(c),
+				APITaskRow:    apiRow(c, names),
 				UpdatedAt:     c.Task.UpdatedAt,
 				OpenDecisions: c.Asked,
 			})
@@ -2501,6 +2516,10 @@ func (b *Board) apiTaskData(ctx context.Context, id int64, u state.Usage) (APITa
 	if err != nil {
 		return APITaskDetail{}, err
 	}
+	names, err := b.machineNames(ctx)
+	if err != nil {
+		return APITaskDetail{}, err
+	}
 	out := APITaskDetail{
 		Task:          apiTask(t),
 		Pill:          v.Pill,
@@ -2534,10 +2553,10 @@ func (b *Board) apiTaskData(ctx context.Context, id int64, u state.Usage) (APITa
 		out.Reports = append(out.Reports, apiReport(r))
 	}
 	for _, c := range v.Attempts {
-		out.Attempts = append(out.Attempts, apiAttemptRow(c))
+		out.Attempts = append(out.Attempts, apiAttemptRow(c, names))
 	}
 	for _, c := range v.Children {
-		out.Children = append(out.Children, apiRow(c))
+		out.Children = append(out.Children, apiRow(c, names))
 	}
 	for _, e := range v.Events {
 		out.Events = append(out.Events, apiEvent(e))
@@ -2566,8 +2585,12 @@ func (b *Board) apiAttemptDetail(ctx context.Context, a state.Attempt, live atte
 	if err != nil {
 		return APIAttemptDetail{}, err
 	}
+	names, err := b.machineNames(ctx)
+	if err != nil {
+		return APIAttemptDetail{}, err
+	}
 	out := APIAttemptDetail{
-		Attempt:     apiAttempt(v.Attempt),
+		Attempt:     apiAttempt(v.Attempt, names),
 		Task:        apiTask(v.Task),
 		State:       v.State,
 		Brief:       v.Brief,
@@ -2904,7 +2927,7 @@ func apiEntry(c chatItem) APIEntry {
 	return out
 }
 
-func apiRow(c check) APITaskRow {
+func apiRow(c check, machines map[int64]string) APITaskRow {
 	out := APITaskRow{
 		Ref:        state.TaskRef(c.Task.ID),
 		Title:      c.Task.Title,
@@ -2917,7 +2940,7 @@ func apiRow(c check) APITaskRow {
 		Children:   c.Subs,
 	}
 	if c.Attempt != nil {
-		a := apiAttempt(*c.Attempt)
+		a := apiAttempt(*c.Attempt, machines)
 		out.Attempt = &a
 	}
 	if c.Delivered != nil {
@@ -2931,10 +2954,10 @@ func apiRow(c check) APITaskRow {
 	return out
 }
 
-func apiAttemptRow(c check) APIAttemptRow {
+func apiAttemptRow(c check, machines map[int64]string) APIAttemptRow {
 	out := APIAttemptRow{State: c.State}
 	if c.Attempt != nil {
-		out.APIAttempt = apiAttempt(*c.Attempt)
+		out.APIAttempt = apiAttempt(*c.Attempt, machines)
 	}
 	return out
 }
@@ -2967,7 +2990,7 @@ func namedAccount(account string) string {
 	return account
 }
 
-func apiAttempt(a state.Attempt) APIAttempt {
+func apiAttempt(a state.Attempt, machines map[int64]string) APIAttempt {
 	out := APIAttempt{
 		Ref:       state.AttemptRef(a.ID),
 		Task:      state.TaskRef(a.TaskID),
@@ -2981,6 +3004,7 @@ func apiAttempt(a state.Attempt) APIAttempt {
 		CreatedAt: a.CreatedAt,
 		EndedAt:   a.EndedAt,
 		CleanedAt: a.CleanedAt,
+		Machine:   machines[a.RunnerID],
 	}
 	if a.CleanedAt == "" {
 		out.Kept = a.Kept

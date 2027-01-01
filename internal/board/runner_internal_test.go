@@ -600,7 +600,20 @@ func TestABeatFromAnIdleRunnerChangesNothingThatAnyoneReloads(t *testing.T) {
 		}
 		return events, alerts, v, rig.b.versions.gen, rn.LastSeen
 	}
+	machines := func() string {
+		t.Helper()
+		data, err := rig.b.apiStatusData(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(data.Machines)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
 	events, alerts, v, drops, seen := read()
+	listed := machines()
 	for range 3 {
 		if rec := rig.call("POST", "/api/v1/runner/batch", `{"items":[]}`, cookie); rec.Code != http.StatusOK {
 			t.Fatalf("beat = %d: %s", rec.Code, rec.Body)
@@ -613,9 +626,22 @@ func TestABeatFromAnIdleRunnerChangesNothingThatAnyoneReloads(t *testing.T) {
 	if seen2 <= seen {
 		t.Fatalf("a beat did not count as heard: %s then %s", seen, seen2)
 	}
+	if got := machines(); got != listed {
+		t.Fatalf("a beat changed the machines in the status: %s then %s", listed, got)
+	}
 	rig.later.Store(int64(state.RunnerSilentAfter))
 	events3, alerts3, v3, _, _ := read()
 	if v3 == v || events3 != events || alerts3 != alerts {
 		t.Fatalf("a silent runner must change the cursor and write nothing: events %d to %d, alerts %d to %d, cursor changed=%t", events, events3, alerts, alerts3, v3 != v)
+	}
+}
+
+func TestAHostNamedLikeARunnerIsToldApart(t *testing.T) {
+	runners := []state.Runner{{ID: 1, Name: "studio"}, {ID: 2, Name: "attic"}}
+	for host, want := range map[string]string{"kiln": "kiln", "studio": "studio (host)"} {
+		names := namedMachines(host, runners)
+		if names[0] != want || names[1] != "studio" || names[2] != "attic" {
+			t.Errorf("host %q is listed as %q beside %q and %q, want %q", host, names[0], names[1], names[2], want)
+		}
 	}
 }
