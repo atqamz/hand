@@ -84,7 +84,7 @@ func (w *watcher) sweepModels(ctx context.Context) {
 				continue
 			}
 			running[a.ID] = true
-			if a.Status == state.AttemptRunning && !contextHarness(a.Harness) {
+			if a.Status == state.AttemptRunning && !w.workers && !contextHarness(a.Harness) {
 				w.noteContextUnknown(ctx, a)
 			}
 			src := w.sources[a.Harness]
@@ -105,7 +105,7 @@ func (w *watcher) sweepModels(ctx context.Context) {
 				model, effort = settle(a.Harness, a.Model, a.Effort, model, effort)
 				_ = w.st.SetAttemptModel(ctx, a.ID, model, effort)
 			}
-			if a.Status == state.AttemptRunning && contextHarness(a.Harness) {
+			if a.Status == state.AttemptRunning && !w.workers && contextHarness(a.Harness) {
 				w.noteContext(ctx, a, w.transcripts.Status(a.Harness, id).Context)
 			}
 		}

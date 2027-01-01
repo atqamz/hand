@@ -114,6 +114,9 @@ func (w *watcher) countMemory(ctx context.Context, live []state.Attempt) {
 			continue
 		}
 		w.r.slice.group = path.Dir(group)
+		if w.workers {
+			continue
+		}
 		w.noteCapped(ctx, a, group)
 		e, ok := readMemoryEvents(group)
 		if !ok || e.kills == 0 || e.kills == w.kills[group] {

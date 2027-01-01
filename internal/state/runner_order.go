@@ -19,6 +19,7 @@ const (
 	MaxOrderAnswer = 64 << 10
 	MaxRunnerBatch = 500
 	maxItemDetail  = 500
+	maxLimitReset  = 40 * 24 * time.Hour
 )
 
 var OrderKinds = []string{"attempt.start", "attempt.send", "attempt.keys", "attempt.read", "attempt.stop", "attempt.clean", "roster", "ping"}
@@ -325,6 +326,9 @@ func (s *Store) applyNoted(ctx context.Context, tx *sql.Tx, r Runner, a Attempt,
 		var err error
 		if until, err = time.Parse(time.RFC3339, it.Until); err != nil {
 			return fmt.Errorf("%w: until %q is not an RFC 3339 time", ErrInvalid, it.Until)
+		}
+		if until.Sub(s.now()) > maxLimitReset {
+			return fmt.Errorf("%w: until %q is more than %d days ahead", ErrInvalid, it.Until, int(maxLimitReset.Hours())/24)
 		}
 	}
 	kind, detail := "attempt."+it.Name, cleanDetail(it.Detail)
