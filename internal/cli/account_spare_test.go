@@ -389,7 +389,7 @@ func TestTheStallWakeAsksForAWorkerWhileTheSpareIsOpen(t *testing.T) {
 		t.Fatalf("%d stall wakes while the held account is the choice of the project", n)
 	}
 	h.ok("account", "default", "--project", "app", "claude", "--clear")
-	h.advance(time.Hour)
+	h.advance(30 * time.Minute)
 	eventually(t, func() bool { return stalls(fx) == 1 })
 }
 
