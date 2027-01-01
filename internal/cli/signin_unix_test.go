@@ -22,7 +22,7 @@ import (
 	"github.com/atqamz/hand/internal/luvus/fakeuhp"
 )
 
-func rootProcess(t *testing.T) luvus.Root {
+func rootProcess(t *testing.T, collect func(*exec.Cmd)) luvus.Root {
 	t.Helper()
 	cmd := exec.Command("sleep", "60")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -33,7 +33,7 @@ func rootProcess(t *testing.T) luvus.Root {
 	reaped := make(chan struct{})
 	go func() {
 		defer close(reaped)
-		_ = cmd.Wait()
+		collect(cmd)
 	}()
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
@@ -55,6 +55,8 @@ func TestASignInServerThatNeverAnswersIsEnded(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setWait(t, cli.LuvusTimeout, time.Second)
+			setWait(t, cli.StopGrace, 300*time.Millisecond)
+			setWait(t, cli.KillGrace, 300*time.Millisecond)
 			setWait(t, &luvus.ServerExitBy, 100*time.Millisecond)
 			setWait(t, &luvus.MuteAfter, 300*time.Millisecond)
 			setWait(t, cli.SignInStopWait, luvus.ServerExitBy+luvus.MuteAfter)
@@ -68,7 +70,9 @@ func TestASignInServerThatNeverAnswersIsEnded(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			server, program := rootProcess(t), rootProcess(t)
+			gone := make(chan struct{})
+			program := rootProcess(t, func(cmd *exec.Cmd) { <-gone; _ = cmd.Wait() })
+			server := rootProcess(t, func(cmd *exec.Cmd) { _ = cmd.Wait(); close(gone) })
 			uhp := fakeuhp.Start(t, socket)
 			uhp.Handle("uhp.capabilities", func(json.RawMessage) (any, error) {
 				return map[string]any{"protocol": map[string]any{"name": "luvus-uhp", "major": 1}, "methods": slices.Concat(luvus.Required, luvus.Typed)}, nil
