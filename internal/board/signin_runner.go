@@ -98,11 +98,10 @@ func (m *MachineSignIns) talk(ctx context.Context, s *signIn) {
 	talking.Wait()
 	last, _ := s.read()
 	m.Log("the sign-in of " + state.AccountLabel(last.Harness, last.Account) + " ended")
-	end := machineSignInScreen{APISignIn: last, Closed: true}
 	if s.left != nil {
-		end.Left = "the sign-in could not be closed: " + accountFault(s.left)
+		m.Log("the sign-in could not be closed: " + accountFault(s.left))
 	}
-	_ = m.tell(ctx, end)
+	_ = m.tell(ctx, machineSignInScreen{APISignIn: last, Closed: true})
 }
 
 func (m *MachineSignIns) show(ctx context.Context, s *signIn) {

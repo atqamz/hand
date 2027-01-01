@@ -346,6 +346,11 @@ func TestASignInOnAMachineStartsOnceOrNotAtAll(t *testing.T) {
 		{"a notice that is not claimed in time", func(t *testing.T, rig *machineRig) {
 			rig.listen(t)
 			began := time.Now()
+			time.AfterFunc(time.Second, func() {
+				if rec := rig.call("POST", "/api/v1/runner/sign-in/screen", `{"id":"`+rig.notices()[0]+`","running":true,"revision":1}`, rig.cookie); rec.Code != http.StatusNotFound {
+					t.Errorf("a screen before the claim = %d: %s", rec.Code, rec.Body)
+				}
+			})
 			refused(t, rig, work, "attic did not answer")
 			if since := time.Since(began); since != signInTake {
 				t.Errorf("told after %v", since)
@@ -355,6 +360,37 @@ func TestASignInOnAMachineStartsOnceOrNotAtAll(t *testing.T) {
 			if rig.term(0) != nil || len(rig.notices()) != 1 {
 				t.Error("a late claim started the program")
 			}
+		}},
+		{"a machine that claims it and is gone", func(t *testing.T, rig *machineRig) {
+			rig.listen(t)
+			began := time.Now()
+			time.AfterFunc(time.Second, func() {
+				rig.call("POST", "/api/v1/runner/sign-in/open", `{"id":"`+rig.notices()[0]+`"}`, rig.cookie)
+			})
+			refused(t, rig, work, "attic did not open it")
+			if since := time.Since(began); since != time.Second+machineWait {
+				t.Errorf("told after %v", since)
+			}
+			rig.listen(t)
+			rig.run(t)
+			rig.start(t)
+		}},
+		{"a machine that gives a reason with control characters", func(t *testing.T, rig *machineRig) {
+			rig.listen(t)
+			time.AfterFunc(time.Second, func() {
+				id := `{"id":"` + rig.notices()[0] + `"`
+				rig.call("POST", "/api/v1/runner/sign-in/open", id+`}`, rig.cookie)
+				rig.call("POST", "/api/v1/runner/sign-in/screen", id+`,"closed":true,"why":"bad\u001b[2J"}`, rig.cookie)
+			})
+			refused(t, rig, work, "attic: bad [2J")
+		}},
+		{"an older stream that ends after the new one", func(t *testing.T, rig *machineRig) {
+			rig.listen(t)
+			hangUp := rig.hangUp
+			rig.listen(t)
+			hangUp()
+			rig.run(t)
+			rig.start(t)
 		}},
 		{"a notice that is repeated", func(t *testing.T, rig *machineRig) {
 			rig.listen(t)
@@ -414,6 +450,14 @@ func TestASignInOnAMachineStartsOnceOrNotAtAll(t *testing.T) {
 			rig.listen(t)
 			rig.run(t)
 			refused(t, rig, work, "attic: claude is not installed")
+			a, release, err := harness.HoldSignIn(rig.channel.Getenv, "claude", "work")
+			if err != nil {
+				t.Fatal(err)
+			}
+			release()
+			if held, err := harness.SignInHeld(rig.channel.Getenv, a); err != nil || held {
+				t.Errorf("the account is still held: %t, %v", held, err)
+			}
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -471,15 +515,16 @@ func TestASignInOnAMachineTakesAStepOnceAndOnlyFromItsHost(t *testing.T) {
 		far := func(path, body string) *httptest.ResponseRecorder {
 			return rig.call("POST", "/api/v1/runner/sign-in/"+path, body, rig.cookie)
 		}
-		if rec := far("screen", `{"id":"`+id+`","running":true,"signed_in":true,"screen":"ok\u001b[2J\u202e","cursor":{"line":-1,"column":0}}`); rec.Code != http.StatusOK {
+		if rec := far("screen", `{"id":"`+id+`","running":true,"revision":100,"signed_in":true,"screen":"ok\u001b[2J\u202e","cursor":{"line":-1,"column":0}}`); rec.Code != http.StatusOK {
 			t.Fatalf("screen = %d: %s", rec.Code, rec.Body)
 		}
 		if got := rig.shown(); got.Screen != "ok" || !got.SignedIn || got.Cursor != nil {
 			t.Errorf("the host shows %q, %v, signed in %t", string(got.Screen), got.Cursor, got.SignedIn)
 		}
-		far("screen", `{"id":"`+id+`","running":true,"screen":"ok"}`)
-		if !rig.shown().SignedIn {
-			t.Error("a later screen took the sign-in back")
+		far("screen", `{"id":"`+id+`","running":true,"revision":102,"screen":"ok"}`)
+		far("screen", `{"id":"`+id+`","running":true,"revision":101,"screen":"old"}`)
+		if got := rig.shown(); !got.SignedIn || got.Screen != "ok" {
+			t.Errorf("after a later and an older screen the host shows %q, signed in %t", string(got.Screen), got.SignedIn)
 		}
 
 		big := strings.Repeat("x", signInBytes)
@@ -513,6 +558,46 @@ func TestASignInOnAMachineTakesAStepOnceAndOnlyFromItsHost(t *testing.T) {
 			t.Errorf("the host shows %q", string(got.Screen))
 		}
 		rig.peer = peerIDOf('a')
+
+		rig.cut.Store(true)
+		time.Sleep(signInPoll + time.Second)
+		poll := func() chan *httptest.ResponseRecorder {
+			answer := make(chan *httptest.ResponseRecorder, 1)
+			go func() { answer <- far("input", `{"id":"`+id+`","took":0}`) }()
+			synctest.Wait()
+			return answer
+		}
+		older, newer := poll(), poll()
+		if len(older) != 1 || len(newer) != 0 {
+			t.Fatal("a newer request did not replace the older one")
+		}
+		m := rig.b.signIns.far
+		m.change(func() {
+			m.polls++
+			m.waiting = &machineSignInStep{Step: m.steps + 1, apiSignInBody: apiSignInBody{Key: "up"}}
+		})
+		for _, answer := range []chan *httptest.ResponseRecorder{older, newer} {
+			if rec := <-answer; rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "step") {
+				t.Errorf("a replaced request = %d: %s", rec.Code, rec.Body)
+			}
+		}
+		m.change(func() { m.waiting = nil })
+
+		for _, body := range []string{`"running":false,"revision":103,"why":"bad\u001b[2J"`, `"running":true,"revision":104,"screen":"again"`} {
+			far("screen", `{"id":"`+id+`",`+body+`}`)
+			if got := rig.shown(); got.Running || got.Screen != "" || got.Why != "bad [2J" {
+				t.Errorf("after the end the host shows %q, running %t, why %q", string(got.Screen), got.Running, got.Why)
+			}
+		}
+
+		last := poll()
+		if _, _, _, err := rig.st.RemoveRunner(t.Context(), rig.rn.ID); err != nil {
+			t.Fatal(err)
+		}
+		m.change(func() { m.waiting = &machineSignInStep{Step: m.steps + 1, apiSignInBody: apiSignInBody{Text: "M4RK"}} })
+		if rec := <-last; rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "revoked") || strings.Contains(rec.Body.String(), "M4RK") {
+			t.Errorf("a step for a removed machine = %d: %s", rec.Code, rec.Body)
+		}
 	})
 }
 
