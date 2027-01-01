@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"syscall"
 
 	"github.com/atqamz/hand/internal/fleet"
@@ -146,6 +147,57 @@ func AccountsHeld(getenv func(string) string) bool {
 	}
 	held, err := flock.Held(path + ".lock")
 	return held && err == nil
+}
+
+func HoldSignIn(getenv func(string) string, harness, name string) (a Account, release func(), err error) {
+	if a, err = listedAccount(getenv, harness, name); err != nil {
+		return Account{}, nil, err
+	}
+	path, err := signInFile(getenv, a)
+	if err != nil {
+		return Account{}, nil, err
+	}
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if errors.Is(err, syscall.EROFS) || errors.Is(err, fs.ErrPermission) {
+		return a, func() {}, nil
+	}
+	if err != nil {
+		return Account{}, nil, err
+	}
+	if err = flock.Share(lock); err == nil {
+		a, err = listedAccount(getenv, harness, name)
+	}
+	if err != nil {
+		_ = flock.Release(lock)
+		return Account{}, nil, err
+	}
+	return a, sync.OnceFunc(func() { _ = flock.Release(lock) }), nil
+}
+
+func listedAccount(getenv func(string) string, harness, name string) (Account, error) {
+	listed, err := LoadAccounts(getenv)
+	if err != nil {
+		return Account{}, err
+	}
+	for _, a := range listed {
+		if a.Harness == harness && a.Name == name {
+			return a, nil
+		}
+	}
+	return Account{}, fmt.Errorf("%w: accounts.json has no account %s", state.ErrNotFound, state.AccountLabel(harness, name))
+}
+
+func SignInHeld(getenv func(string) string, a Account) (bool, error) {
+	path, err := signInFile(getenv, a)
+	if err != nil {
+		return false, err
+	}
+	return flock.Held(path)
+}
+
+func signInFile(getenv func(string) string, a Account) (string, error) {
+	path, err := accountsFile(getenv)
+	return path + "." + a.Harness + "-" + a.Name + ".lock", err
 }
 
 func accountsFile(getenv func(string) string) (string, error) {

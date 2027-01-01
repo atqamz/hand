@@ -78,7 +78,7 @@ func TestASignInEndsByItself(t *testing.T) {
 					return []LoginState{{State: "not signed in"}}
 				}}}
 				term := &quietTerminal{frames: make(chan luvus.Frame), ended: make(chan error, 1), closed: make(chan struct{})}
-				s := b.startSignIn(harness.Account{Harness: "claude", Name: "work"}, "id", term)
+				s := b.startSignIn(harness.Account{Harness: "claude", Name: "work"}, "id", term, func() {})
 				term.frames <- luvus.Frame{Text: "secret"}
 				synctest.Wait()
 				if c.ends != nil {

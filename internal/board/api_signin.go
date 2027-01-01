@@ -77,7 +77,6 @@ type signIns struct {
 	starting sync.Mutex
 	mu       sync.Mutex
 	live     *signIn
-	next     harness.Account
 }
 
 type signIn struct {
@@ -85,6 +84,7 @@ type signIn struct {
 	account  harness.Account
 	terminal SignInTerminal
 	cancel   context.CancelFunc
+	release  func()
 	seen     chan struct{}
 	done     chan struct{}
 	left     error
@@ -109,26 +109,6 @@ func (s *signIns) swap(from, to *signIn) {
 	}
 }
 
-func (s *signIns) begin(harnessName, name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.next = harness.Account{Harness: harnessName, Name: name}
-}
-
-func (s *signIns) uses(a harness.Account) bool {
-	s.mu.Lock()
-	live, next := s.live, s.next
-	s.mu.Unlock()
-	if next.Harness == a.Harness && next.Name == a.Name {
-		return true
-	}
-	if live == nil || live.account != a {
-		return false
-	}
-	now, _ := live.read()
-	return now.Running
-}
-
 func (s *signIn) read() (APISignIn, <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -151,13 +131,13 @@ func (s *signIn) present() {
 	}
 }
 
-func (b *Board) startSignIn(a harness.Account, id string, t SignInTerminal) *signIn {
+func (b *Board) startSignIn(a harness.Account, id string, t SignInTerminal, release func()) *signIn {
 	parent := b.o.Lifetime
 	if parent == nil {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &signIn{id: id, account: a, terminal: t, cancel: cancel, seen: make(chan struct{}, 1), done: make(chan struct{}), changed: make(chan struct{})}
+	s := &signIn{id: id, account: a, terminal: t, cancel: cancel, release: release, seen: make(chan struct{}, 1), done: make(chan struct{}), changed: make(chan struct{})}
 	s.now = APISignIn{ID: id, Harness: a.Harness, Account: a.Name, Running: true, Revision: 1}
 	go func() {
 		defer close(s.done)
@@ -165,6 +145,7 @@ func (b *Board) startSignIn(a harness.Account, id string, t SignInTerminal) *sig
 		why := b.watchSignIn(ctx, s)
 		s.left = t.Close()
 		b.logins.states.forget()
+		release()
 		s.update(func(v *APISignIn) { v.Running, v.Why, v.Screen, v.Cursor = false, why, "", nil })
 	}()
 	return s
@@ -231,6 +212,7 @@ func (b *Board) watchSignIn(ctx context.Context, s *signIn) string {
 			if v, _ := s.read(); !v.SignedIn && (first == loginSignedIn && done || first != loginSignedIn && (done || first == loginSignedOut) && status() == loginSignedIn) {
 				arrived()
 			}
+			s.release()
 			s.update(func(v *APISignIn) {
 				v.Running, v.Cursor = false, nil
 				switch {
@@ -377,18 +359,21 @@ func (b *Board) apiSignInStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer b.signIns.starting.Unlock()
-	b.signIns.begin(in.Harness, in.Account)
-	defer b.signIns.begin("", "")
-	accounts, err := harness.LoadAccounts(b.o.Harness.Getenv)
+	account, release, err := harness.HoldSignIn(b.o.Harness.Getenv, in.Harness, in.Account)
+	if errors.Is(err, state.ErrNotFound) {
+		b.apiFail(w, http.StatusNotFound, "not_found", accountFault(err))
+		return
+	}
 	if err != nil {
 		b.apiFail(w, http.StatusConflict, "conflict", accountFault(err))
 		return
 	}
-	i := slices.IndexFunc(accounts, func(a harness.Account) bool { return a.Harness == in.Harness && a.Name == in.Account })
-	if i < 0 {
-		b.apiFail(w, http.StatusNotFound, "not_found", "accounts.json has no account "+label)
-		return
-	}
+	started := false
+	defer func() {
+		if !started {
+			release()
+		}
+	}()
 	live := b.signIns.get()
 	if live != nil {
 		now, _ := live.read()
@@ -396,7 +381,7 @@ func (b *Board) apiSignInStart(w http.ResponseWriter, r *http.Request) {
 		case !now.Running:
 			live.cancel()
 			<-live.done
-		case live.account == accounts[i]:
+		case live.account == account:
 			live.present()
 			b.apiSignInReply(w, r.Context(), live)
 			return
@@ -405,12 +390,13 @@ func (b *Board) apiSignInStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	t, err := b.o.SignIn(context.WithoutCancel(r.Context()), accounts[i])
+	t, err := b.o.SignIn(context.WithoutCancel(r.Context()), account)
 	if err != nil {
 		b.apiFail(w, http.StatusConflict, "conflict", "the sign-in of "+label+" did not start: "+accountFault(err))
 		return
 	}
-	s := b.startSignIn(accounts[i], rand.Text(), t)
+	s := b.startSignIn(account, rand.Text(), t, release)
+	started = true
 	b.signIns.swap(live, s)
 	b.apiSignInReply(w, r.Context(), s)
 }
