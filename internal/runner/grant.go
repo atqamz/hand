@@ -42,7 +42,7 @@ func (g Grant) Format(f fmt.State, _ rune) { _, _ = fmt.Fprint(f, g.String()) }
 func Dir(root, fleet string) string { return filepath.Join(root, "runner", fleet) }
 
 func ReadGrant(dir string) (Grant, bool, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, grantFile))
+	raw, err := fsx.ReadFile(filepath.Join(dir, grantFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Grant{}, false, nil
 	}
@@ -88,7 +88,7 @@ type LinkState struct {
 }
 
 func ReadLinkState(dir string) (LinkState, bool, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, stateFile))
+	raw, err := fsx.ReadFile(filepath.Join(dir, stateFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return LinkState{}, false, nil
 	}
