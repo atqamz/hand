@@ -23,6 +23,7 @@ type Login struct {
 	Why      string     `json:"why,omitempty"`
 	Unlisted bool       `json:"unlisted,omitempty"`
 	Uses     []LoginUse `json:"uses"`
+	Machine  string     `json:"-"`
 }
 
 type LoginUse struct {
@@ -43,11 +44,13 @@ type LoginChange struct {
 	Account string
 	Project string
 	SignOut bool
+	Machine string
 }
 
 const (
 	loginAdd     = "add"
 	loginRemove  = "remove"
+	loginCheck   = "check"
 	loginDefault = "default"
 )
 
@@ -82,6 +85,12 @@ func (c *HTTPClient) LoginsRun(ctx context.Context, fleet string, ch LoginChange
 		return out, errLoginsPaired
 	}
 	body := map[string]any{"harness": ch.Harness, "account": ch.Account}
+	if ch.Verb == loginCheck {
+		body = map[string]any{}
+	}
+	if ch.Machine != "" {
+		body["machine"] = ch.Machine
+	}
 	if ch.Project != "" {
 		body["project"] = ch.Project
 	}

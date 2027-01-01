@@ -20,6 +20,10 @@ func (f *fixture) LoginsRun(ctx context.Context, id string, ch desktop.LoginChan
 	f.note("logins:run")
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if ch.Verb == "check" {
+		f.li.checks = append(f.li.checks, ch.Machine)
+		return madeUpCopy(f.li.far[ch.Machine]), f.li.readErr
+	}
 	f.loginLog = append(f.loginLog, ch)
 	if f.loginErr != nil {
 		return desktop.Logins{}, f.loginErr
@@ -28,6 +32,11 @@ func (f *fixture) LoginsRun(ctx context.Context, id string, ch desktop.LoginChan
 		return desktop.Logins{Receipt: "made up receipt", Warn: "made up: not read back"}, nil
 	}
 	d := &f.li.data
+	if ch.Machine != "" {
+		far := f.li.far[ch.Machine]
+		d = &far
+		defer func() { f.li.far[ch.Machine] = far }()
+	}
 	switch ch.Verb {
 	case "add":
 		d.Accounts = append(slices.Clone(d.Accounts), desktop.Login{Harness: ch.Harness, Name: ch.Account, State: "not signed in"})
@@ -39,13 +48,20 @@ func (f *fixture) LoginsRun(ctx context.Context, id string, ch desktop.LoginChan
 			d.Defaults = append(d.Defaults, desktop.LoginChoice{Harness: ch.Harness, Project: ch.Project, Account: ch.Account})
 		}
 	}
-	out := f.li.data
+	out := madeUpCopy(*d)
 	out.Receipt, out.Warn = "made up receipt", f.loginWarn
-	out.Accounts = slices.Clone(out.Accounts)
+	if ch.Machine != "" {
+		return out, nil
+	}
 	for i := range out.Accounts {
 		out.Accounts[i].State = "not checked"
 	}
 	return out, nil
+}
+
+func madeUpCopy(d desktop.Logins) desktop.Logins {
+	d.Accounts = slices.Clone(d.Accounts)
+	return d
 }
 
 func wantLoginChanges(t *testing.T, f *fixture, want ...desktop.LoginChange) {
@@ -459,6 +475,8 @@ func TestHTTPClientChangesTheAccounts(t *testing.T) {
 		{Verb: "remove", Harness: "codex", Account: "work", SignOut: true},
 		{Verb: "default", Harness: "codex", Account: "work", Project: "pier"},
 		{Verb: "default", Harness: "codex"},
+		{Verb: "check", Machine: "attic"},
+		{Verb: "add", Harness: "codex", Account: "work", Machine: "attic"},
 	} {
 		if got, err := c.LoginsRun(t.Context(), fleetID, ch); err != nil || !slices.Equal(got.Projects, []string{"pier"}) || got.Receipt != "made up receipt" || got.Warn != "made up warning" {
 			t.Fatalf("%+v = %+v, %v", ch, got, err)
@@ -470,8 +488,10 @@ func TestHTTPClientChangesTheAccounts(t *testing.T) {
 		`POST /accounts/remove {"account":"work","harness":"codex","sign_out":true}`,
 		`POST /accounts/default {"account":"work","harness":"codex","project":"pier"}`,
 		`POST /accounts/default {"account":"","harness":"codex"}`,
+		`POST /accounts/check {"machine":"attic"}`,
+		`POST /accounts/add {"account":"work","harness":"codex","machine":"attic"}`,
 	}
-	for verb, want := range map[string]bool{"add": false, "remove": false, "default": true} {
+	for verb, want := range map[string]bool{"add": false, "check": false, "remove": false, "default": true} {
 		if _, limited := limits["/"+fleetID+"/api/v1/accounts/"+verb]; limited != want {
 			t.Errorf("%s is held to the client's own limit: %t, want %t", verb, limited, want)
 		}

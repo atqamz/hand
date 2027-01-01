@@ -95,14 +95,19 @@ func (a *App) machineList(c *ui.Context, k kit.Colors) {
 
 func (m Machine) away() bool { return m.State == "unreachable" || m.NeedsUpdate }
 
-func (m Machine) line(now time.Time) string {
-	since := ""
-	if t, ok := parseAt(m.LastSeen); ok {
-		since = t.Format("15:04")
-		if t.Format(time.DateOnly) != now.Local().Format(time.DateOnly) {
-			since = t.Format("Jan 2 15:04")
-		}
+func (m Machine) since(now time.Time) string {
+	t, ok := parseAt(m.LastSeen)
+	switch {
+	case !ok:
+		return ""
+	case t.Format(time.DateOnly) != now.Local().Format(time.DateOnly):
+		return t.Format("Jan 2 15:04")
 	}
+	return t.Format("15:04")
+}
+
+func (m Machine) line(now time.Time) string {
+	since := m.since(now)
 	var line string
 	switch {
 	case m.NeedsUpdate:

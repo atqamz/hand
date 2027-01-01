@@ -158,7 +158,7 @@ func changeResult(err error) (applied, refused bool, why string) {
 	if why = skillsFriendly(err); !errors.As(err, &api) {
 		return false, false, why + ". Check Accounts for what is set now."
 	}
-	return false, true, why
+	return false, api.Code != "no_answer", why
 }
 
 func (a *App) accountsNotice(what, key, why string, refused bool, fleet, fleetName string) {

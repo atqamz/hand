@@ -21,6 +21,8 @@ type loginFake struct {
 	readErr error
 	hold    chan struct{}
 	entered chan struct{}
+	far     map[string]desktop.Logins
+	checks  []string
 }
 
 func (f *fixture) Logins(ctx context.Context, id string) (desktop.Logins, error) {
