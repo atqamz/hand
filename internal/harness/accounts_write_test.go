@@ -137,6 +137,35 @@ func TestAnAddedAccountIsNotTheChosenDefaultLogin(t *testing.T) {
 	}
 }
 
+func TestTheChosenDefaultLoginIsNotRemoved(t *testing.T) {
+	t.Parallel()
+	folder, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
+	named := []string{folder, folder + string(filepath.Separator)}
+	if os.Symlink(folder, link) == nil {
+		named = append(named, link)
+	}
+	file, err := json.Marshal(map[string]map[string]string{"claude": {"work": folder, "side": t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, login := range named {
+		r := writeRig{t.TempDir(), t.TempDir(), login}
+		if err := os.WriteFile(r.file(), file, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := RemoveAccount(r.getenv, "claude", "work", keepAccount, func(Account) error {
+			t.Error("the removal went on")
+			return nil
+		})
+		if !errors.Is(err, state.ErrConflict) || !strings.Contains(err.Error(), "CLAUDE_CONFIG_DIR names the folder of claude (work)") || r.text(t) != string(file) {
+			t.Errorf("CLAUDE_CONFIG_DIR=%s: err %v, file %s", login, err, r.text(t))
+		}
+		if err := RemoveAccount(r.getenv, "claude", "side", keepAccount, keepAccount); err != nil {
+			t.Errorf("another account: %v", err)
+		}
+	}
+}
+
 func TestARemovalThatEndsInAFaultPutsTheAccountBack(t *testing.T) {
 	t.Parallel()
 	const file = `{ "note":1, "claude":{"work":"ROOT/w"} }`
@@ -163,7 +192,8 @@ func TestARemovalThatEndsInAFaultPutsTheAccountBack(t *testing.T) {
 		if edited != "" {
 			want = fill(edited)
 		}
-		if !errors.Is(err, stop) || strings.Contains(err.Error(), "is no longer listed") != (edited != "") || r.text(t) != want {
+		lost := "claude (work) could not be put back into accounts.json and is no longer listed, so write it into the file again with its folder " + filepath.Join(r.root, "w")
+		if !errors.Is(err, stop) || strings.Contains(err.Error(), lost) != (edited != "") || r.text(t) != want {
 			t.Fatalf("edited %q: err %v, file %s, want %s", edited, err, r.text(t), want)
 		}
 	}

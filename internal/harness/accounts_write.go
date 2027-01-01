@@ -41,7 +41,7 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 	if err != nil {
 		return Account{}, err
 	}
-	return a, updateAccounts(getenv, nil, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
+	return a, updateAccounts(getenv, nil, nil, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
 		for _, l := range listed {
 			switch {
 			case l.Harness == harness && l.Name == name:
@@ -71,12 +71,15 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 
 func RemoveAccount(getenv func(string) string, harness, name string, before, after func(Account) error) error {
 	var removed Account
-	return updateAccounts(getenv, func() error { return after(removed) }, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
+	return updateAccounts(getenv, &removed, after, func(listed []Account, top []accountsEntry) ([]accountsEntry, error) {
 		i := slices.IndexFunc(listed, func(a Account) bool { return a.Harness == harness && a.Name == name })
 		if i < 0 {
 			return nil, fmt.Errorf("%w: accounts.json has no %s account %q", state.ErrNotFound, harness, name)
 		}
 		removed = listed[i]
+		if used := getenv(accountVars[harness]); used != "" && SameFolder(removed.Folder, used) {
+			return nil, fmt.Errorf("%w: %s names the folder of %s, so the folder would become the default login; start the Board without that variable first", state.ErrConflict, accountVars[harness], state.AccountLabel(harness, name))
+		}
 		if err := before(removed); err != nil {
 			return nil, err
 		}
@@ -97,7 +100,7 @@ func RemoveAccount(getenv func(string) string, harness, name string, before, aft
 	})
 }
 
-func updateAccounts(getenv func(string) string, after func() error, change func([]Account, []accountsEntry) ([]accountsEntry, error)) error {
+func updateAccounts(getenv func(string) string, removed *Account, after func(Account) error, change func([]Account, []accountsEntry) ([]accountsEntry, error)) error {
 	path, err := AccountsPath(getenv)
 	if err != nil {
 		return err
@@ -143,7 +146,7 @@ func updateAccounts(getenv func(string) string, after func() error, change func(
 	if err := writeAccounts(path, out.Bytes()); err != nil || after == nil {
 		return err
 	}
-	if err = after(); err == nil {
+	if err = after(*removed); err == nil {
 		return nil
 	}
 	now, back := os.ReadFile(path)
@@ -154,7 +157,7 @@ func updateAccounts(getenv func(string) string, after func() error, change func(
 		back = writeAccounts(path, old)
 	}
 	if back != nil {
-		return fmt.Errorf("%w; the account could not be put back into accounts.json and is no longer listed, so add it again: %v", err, back)
+		return fmt.Errorf("%w; %s could not be put back into accounts.json and is no longer listed, so write it into the file again with its folder %s: %v", err, state.AccountLabel(removed.Harness, removed.Name), removed.Folder, back)
 	}
 	return err
 }
