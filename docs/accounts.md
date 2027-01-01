@@ -34,6 +34,8 @@ On Windows, write each `\` twice:
 
 The Accounts page of the Hand window on the host adds and removes a name too, through the Board ([routes](api.md#accounts)). The Board writes the file in one step, keeps the entries it does not know, and changes nothing while the file has a fault. A name that it adds gets the folder `accounts/claude-NAME` or `accounts/codex-NAME` beside the other files of `~/.secondhand`, so every fleet of this computer can use it. Hand makes `accounts/` and a new folder in it for you only (mode `0700`; on Windows they take the rights of the folder that `.secondhand` lies in: those of your profile, unless `SECONDHAND_HOME` or `HOME` names a place outside it). A folder that is there already in that place is used as it is, with its login. A folder `~/.claude-NAME` or `~/.codex-NAME` that you made earlier is neither used nor changed: to keep its login, write it into the file yourself under a name that is not listed yet.
 
+The page also lists the accounts of each [second machine](second-host.md#workers-on-a-second-machine) that runs workers for the host, and adds and removes them in that machine's own `accounts.json`. The login stays on that machine: only names, folders and states come to the host. Sign in to such an account on the machine itself, as above.
+
 ## Check
 
 `hand account` lists each account as `ok`, `not signed in`, `no folder` or `unknown` (the status command could not be run or did not answer in time). `hand doctor` has one `signed in HARNESS (NAME)` row per account. Both run `claude auth status` or `codex login status` in the folder and use only the exit status. A wrong path is not created.

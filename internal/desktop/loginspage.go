@@ -20,6 +20,8 @@ type loginsState struct {
 	data     Logins
 	loaded   bool
 	manage   bool
+	machines bool
+	far      map[string]*machineLogins
 	err      string
 	busy     bool
 	gen      int
@@ -30,6 +32,7 @@ type loginsState struct {
 	adding   bool
 	harness  string
 	name     string
+	machine  string
 	writing  bool
 	removing string
 	picks    map[string]*string
@@ -40,16 +43,20 @@ func (a *App) resetLogins() {
 	a.li = loginsState{gen: a.li.gen + 1, harness: "claude", runs: a.li.runs}
 	switch run := a.loginRun(); run.Verb {
 	case loginAdd:
-		a.li.adding, a.li.harness, a.li.name = true, run.Harness, run.Account
+		a.li.adding, a.li.harness, a.li.name, a.li.machine = true, run.Harness, run.Account, run.Machine
 	case loginRemove:
 		a.li.removing = run.key
 	}
 }
 
 func (a *App) openLogins() {
-	kept, loaded, manage := a.li.data, a.li.loaded, a.li.manage
+	was := a.li
 	a.resetLogins()
-	a.li.data, a.li.loaded, a.li.manage, a.si.focus = kept, loaded, manage, a.si.now != nil
+	a.li.data, a.li.loaded, a.li.manage, a.si.focus = was.data, was.loaded, was.manage, a.si.now != nil
+	a.li.machines, a.li.far = was.machines, was.far
+	for _, far := range a.li.far {
+		far.fresh = false
+	}
 	a.loadLogins()
 }
 
@@ -78,6 +85,7 @@ func (a *App) loadLogins() {
 			a.li.busy = false
 			if features != nil {
 				a.li.manage, a.si.can = slices.Contains(features, "accounts_manage"), slices.Contains(features, "account_sign_in")
+				a.li.machines = slices.Contains(features, "runner_accounts")
 			}
 			if open != nil && open.Running && a.si.now == nil && a.si.gen == signInGen {
 				a.showSignIn(open)
@@ -103,10 +111,7 @@ func (a *App) pollLogins() {
 
 func (a *App) takeLogins(got Logins) {
 	a.li.data, a.li.loaded, a.li.err, a.li.picks = got, true, "", nil
-	if a.li.removing != "" && !slices.ContainsFunc(got.Accounts, func(l Login) bool { return !l.Unlisted && l.key() == a.li.removing }) {
-		a.li.removing = ""
-		a.focusLogin(loginAddButton)
-	}
+	a.closeRemoval("", got.Accounts)
 }
 
 func (a *App) accountsScreen(c *ui.Context, k kit.Colors, p palette) {
@@ -158,7 +163,7 @@ func (a *App) loginsSection(c *ui.Context, k kit.Colors, p palette) {
 		a.loginForm(c, k, p)
 	}
 	if run := a.loginRun(); run.Verb == loginRemove && a.li.removing != run.key {
-		ui.Text(c, "Hand removes "+shareLabel(run.Harness, run.Account)+". This can take a minute.").FontSize(kit.Body.Size).TextColor(p.wait)
+		ui.Text(c, "Hand removes "+accountOn(run.Harness, run.Account, run.Machine)+". This can take a minute.").FontSize(kit.Body.Size).TextColor(p.wait)
 	}
 	if a.li.notice != "" && a.li.failed[a.li.removing] != a.li.notice {
 		ui.Text(c, a.li.notice).FontSize(kit.Body.Size).TextColor(p.wait)
@@ -173,10 +178,13 @@ func (a *App) loginsSection(c *ui.Context, k kit.Colors, p palette) {
 		ui.Text(c, "This computer").FontSize(kit.Heading.Size).Bold()
 		ui.Column(c).Gap(0).BorderWidth(1, 0, 0, 0).BorderColor(p.line).Children(func() {
 			for _, l := range d.Accounts {
-				a.loginRow(c, k, p, l)
+				a.loginRow(c, k, p, l, false)
 			}
 		})
 	})
+	for _, m := range a.otherMachines() {
+		a.machineSection(c, k, p, m)
+	}
 	a.newWork(c, k, p)
 }
 
@@ -196,7 +204,7 @@ func (l Login) sign() (string, string) {
 	return kit.SignIdle, shownText(l.State)
 }
 
-func (l Login) key() string { return "login:" + l.Harness + ":" + l.Name }
+func (l Login) key() string { return loginPrefix(l.Machine) + l.Harness + ":" + l.Name }
 
 func (l Login) spare() bool {
 	return slices.ContainsFunc(l.Uses, func(u LoginUse) bool { return u.Spare })
@@ -240,13 +248,14 @@ func (l Login) about() string {
 	return strings.Join(out, " ")
 }
 
-func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
-	key, who := l.key(), shareLabel(l.Harness, l.Name)
+func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login, away bool) {
+	key, name, who := l.key(), shareLabel(l.Harness, l.Name), l.who()
+	signs := a.si.can && l.Machine == ""
 	ui.Column(c.Key(key)).Gap(kit.Space8).Padding(kit.Space10, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Label("account " + who).Children(func() {
 		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(kit.Space2).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, who).FontSize(kit.Body.Size).Bold().SingleLine().Ellipsis("…").Tooltip(who)
+				ui.Text(c, name).FontSize(kit.Body.Size).Bold().SingleLine().Ellipsis("…").Tooltip(name)
 				ui.Text(c, l.about()).FontSize(kit.Meta.Size).TextColor(p.neutral)
 			})
 			sign, word := l.sign()
@@ -259,8 +268,8 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 				ui.Box(c).Size(kit.Control, kit.Control).Shrink(0)
 				return
 			}
-			busy := a.loginRun().key != "" || a.si.starting != ""
-			if a.si.can && (l.signedOut() || a.si.starting == key) {
+			busy := away || a.loginRun().key != "" || a.si.starting != ""
+			if signs && (l.signedOut() || a.si.starting == key) {
 				text := "Sign in"
 				if a.si.starting == key {
 					text = "Starting…"
@@ -271,7 +280,7 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 					a.startSignIn(l.Harness, l.Name)
 				}
 			}
-			if !a.li.manage && (!a.si.can || l.signedOut()) {
+			if !a.li.manage && (!signs || l.signedOut()) {
 				ui.Box(c).Size(kit.Control, kit.Control).Shrink(0)
 				return
 			}
@@ -279,11 +288,11 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 				Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("More for " + who)
 			more.Children(func() { ui.Icon(c, kit.Icon("more")).TextColor(k.Muted) })
 			a.loginFocus(more, key+":more")
-			if !a.si.can || !l.signedOut() {
+			if !signs || !l.signedOut() {
 				a.loginFocus(more, key+":sign-in")
 			}
 			more.PopoverMenuButton(func(m *ui.Menu) {
-				if a.si.can && !l.signedOut() && m.Item("Sign in again").Disabled(busy).Chosen() {
+				if signs && !l.signedOut() && m.Item("Sign in again").Disabled(busy).Chosen() {
 					a.startSignIn(l.Harness, l.Name)
 				}
 				if a.li.manage && m.Item("Remove…").Disabled(busy).Chosen() {
@@ -293,7 +302,7 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 			})
 		})
 		if a.li.removing == key {
-			a.loginRemoval(c, k, p, key, l)
+			a.loginRemoval(c, k, p, key, l, away)
 		} else if why := a.li.failed[key]; why != "" {
 			ui.Text(c, why).FontSize(kit.Meta.Size).TextColor(p.fail)
 		}

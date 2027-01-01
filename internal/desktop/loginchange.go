@@ -38,7 +38,14 @@ func (a *App) runLogins(key string, ch LoginChange) {
 	read, fleet, fleetName := a.Model, a.Fleet.ID, a.Fleet.Name
 	a.li.gen++
 	a.li.runs = withEntry(a.li.runs, fleet, loginRun{key, ch})
-	a.li.busy, a.li.notice = false, ""
+	if ch.Machine == "" {
+		a.li.busy = false
+	} else {
+		far := a.machineLogins(ch.Machine)
+		far.gen++
+		far.busy = false
+	}
+	a.li.notice = ""
 	delete(a.li.failed, key)
 	a.offThreadFor(loginsWait, func(ctx context.Context) func() {
 		got, err := read.LoginsRun(ctx, fleet, ch)
@@ -51,6 +58,9 @@ func (a *App) runLogins(key string, ch LoginChange) {
 				if ch.Verb == loginDefault {
 					what = "The account for new work"
 				}
+				if ch.Machine != "" {
+					what += " of " + shownText(ch.Machine)
+				}
 				a.accountsNotice(what, key, why, refused, fleet, fleetName)
 			}
 			if !here {
@@ -58,6 +68,9 @@ func (a *App) runLogins(key string, ch LoginChange) {
 			}
 			a.li.gen++
 			a.li.busy, a.li.picks = false, nil
+			if ch.Machine != "" {
+				a.machineLogins(ch.Machine).fresh = false
+			}
 			if !applied {
 				if ch.Verb == loginRemove {
 					a.li.removing = key
@@ -74,7 +87,7 @@ func (a *App) runLogins(key string, ch LoginChange) {
 			switch ch.Verb {
 			case loginAdd:
 				a.focusLogin(loginAddButton)
-				a.li.adding, a.li.name = false, ""
+				a.li.adding, a.li.name, a.li.machine = false, "", ""
 			case loginRemove:
 				a.li.removing = ""
 				a.focusLogin(loginAddButton)
@@ -86,13 +99,15 @@ func (a *App) runLogins(key string, ch LoginChange) {
 				a.loadLogins()
 			} else {
 				a.showReceipt(got.Receipt, got.Warn, "accounts:"+key)
-				if len(got.Accounts) > 0 {
+				if len(got.Accounts) > 0 && ch.Machine != "" {
+					a.takeMachine(ch.Machine, got)
+				} else if len(got.Accounts) > 0 {
 					a.takeLogins(got)
 				}
 				a.loadLogins()
 			}
 			a.loadAccounts()
-			if ch.Verb == loginAdd && a.si.can {
+			if ch.Verb == loginAdd && ch.Machine == "" && a.si.can {
 				a.startSignIn(ch.Harness, ch.Account)
 			}
 		}
@@ -112,12 +127,16 @@ func (a *App) loginFocus(el ui.Element, key string) {
 	}
 }
 
-func (a *App) loginRemoval(c *ui.Context, k kit.Colors, p palette, key string, l Login) {
-	run, ask := a.loginRun(), "Remove "+shareLabel(l.Harness, l.Name)+" from Hand?"
+func (a *App) loginRemoval(c *ui.Context, k kit.Colors, p palette, key string, l Login, away bool) {
+	run, ask := a.loginRun(), "Remove "+l.who()+" from Hand?"
 	busy := run.key != ""
 	ui.Column(c).Gap(kit.Space8).Padding(kit.Space12).Radius(kit.RadiusLG).Background(p.waitBG).Border(1, p.wait).
 		Label(ask).Children(func() {
-		say := "Hand forgets the name. The folder " + shownText(l.Folder) + " stays, and its login too unless you sign out."
+		folder := shownText(l.Folder)
+		if l.Machine != "" {
+			folder += " on " + shownText(l.Machine)
+		}
+		say := "Hand forgets the name. The folder " + folder + " stays, and its login too unless you sign out."
 		if l.spare() {
 			say += " The spare account is then off."
 		}
@@ -141,12 +160,12 @@ func (a *App) loginRemoval(c *ui.Context, k kit.Colors, p palette, key string, l
 				a.li.removing, a.li.focus = "", key+":more"
 				delete(a.li.failed, key)
 			}
-			change := LoginChange{Verb: loginRemove, Harness: l.Harness, Account: l.Name}
-			if kit.Button(c, k, "login-out", out, 0, busy) {
+			change := LoginChange{Verb: loginRemove, Harness: l.Harness, Account: l.Name, Machine: l.Machine}
+			if kit.Button(c, k, "login-out", out, 0, busy || away) {
 				change.SignOut = true
 				a.runLogins(key, change)
 			}
-			if kit.Button(c, k, "login-remove", remove, 0, busy) {
+			if kit.Button(c, k, "login-remove", remove, 0, busy || away) {
 				a.runLogins(key, change)
 			}
 		})
@@ -161,6 +180,10 @@ func (a *App) loginForm(c *ui.Context, k kit.Colors, p palette) {
 		ui.Row(c).Gap(kit.Space8).Wrap().Children(func() {
 			kit.SelectLabel(c, k, "For", &a.li.harness, []kit.Option{{Value: "claude", Label: "Claude"}, {Value: "codex", Label: "Codex"}}).
 				Label("Account for " + harnessName(a.li.harness)).MinWidth(130)
+			if places := a.loginPlaces(); len(places) > 1 {
+				place := places[slices.IndexFunc(places, func(o kit.Option) bool { return o.Value == a.li.machine })].Label
+				kit.SelectLabel(c, k, "On", &a.li.machine, places).Label("Computer of the account: " + place).MinWidth(150)
+			}
 			line := k.LineStrong
 			if why != "" {
 				line = p.fail
@@ -182,23 +205,26 @@ func (a *App) loginForm(c *ui.Context, k kit.Colors, p palette) {
 		if why != "" {
 			ui.Text(c, why).FontSize(kit.Meta.Size).TextColor(p.fail)
 		}
-		name := strings.TrimSpace(a.li.name)
-		ui.Text(c, "A short name such as work: a–z, 0–9 and -. Hand keeps the account in its own folder, as accounts/"+a.li.harness+"-"+cmp.Or(shownText(name), "NAME")+
-			", and adds it to accounts.json. A folder that is there already is used as it is.").FontSize(kit.Meta.Size).TextColor(p.neutral)
+		name, where, there := strings.TrimSpace(a.li.name), "", ""
+		if a.li.machine != "" {
+			where, there = " on "+shownText(a.li.machine), " there"
+		}
+		ui.Text(c, "A short name such as work: a–z, 0–9 and -. Hand keeps the account in its own folder"+where+", as accounts/"+a.li.harness+"-"+cmp.Or(shownText(name), "NAME")+
+			", and adds it to accounts.json"+there+". A folder that is there already is used as it is.").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		ui.Row(c).Gap(kit.Space8).Children(func() {
 			text, width := "Add", float32(80)
-			if a.si.can {
+			if a.si.can && a.li.machine == "" {
 				text, width = "Add and sign in", 132
 			}
 			if a.loginRun().key == loginName {
 				text = "Adding…"
 			}
-			off := busy || name == ""
+			off := busy || name == "" || !a.machineReady(a.li.machine)
 			if (kit.PrimaryButton(c, k, "login-save", text, width, off) || submit) && !off {
-				a.runLogins(loginName, LoginChange{Verb: loginAdd, Harness: a.li.harness, Account: name})
+				a.runLogins(loginName, LoginChange{Verb: loginAdd, Harness: a.li.harness, Account: name, Machine: a.li.machine})
 			}
 			if kit.Button(c, k, "login-cancel", "Cancel", 80, busy) {
-				a.li.adding, a.li.name, a.li.focus = false, "", loginAddButton
+				a.li.adding, a.li.name, a.li.machine, a.li.focus = false, "", "", loginAddButton
 				delete(a.li.failed, loginName)
 			}
 		})
