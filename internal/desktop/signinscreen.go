@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,16 +26,70 @@ type screenInk struct {
 }
 
 type screenCell struct {
-	r   rune
-	ink screenInk
+	r    rune
+	ink  screenInk
+	link int
 }
 
-func signInScreen(text Secret) [][]screenCell {
+type screenLink struct {
+	url   string
+	first [2]int
+}
+
+type signInGrid struct {
+	rows  [][]screenCell
+	links []screenLink
+}
+
+func signInScreen(text Secret) signInGrid {
 	rows := screenCells(text.Reveal())
+	links := linkScreen(rows)
 	for len(rows) < signInRows {
 		rows = append(rows, nil)
 	}
-	return rows
+	return signInGrid{rows, links}
+}
+
+func (g signInGrid) link(at [2]int) string {
+	if row := g.rows[at[0]]; at[1] < len(row) && row[at[1]].link >= 0 {
+		return g.links[row[at[1]].link].url
+	}
+	return ""
+}
+
+func inMark(from, to, at [2]int) bool {
+	return slices.Compare(from[:], at[:]) <= 0 && slices.Compare(at[:], to[:]) <= 0
+}
+
+func (g signInGrid) text(from, to [2]int) string {
+	var out strings.Builder
+	link := -1
+	for y := from[0]; y <= to[0]; y++ {
+		var marked []rune
+		started := false
+		for x, cell := range g.rows[y] {
+			if !started && cell.r != ' ' {
+				started = true
+				if y > from[0] && (link < 0 || cell.link != link) {
+					marked = append([]rune{'\n'}, marked...)
+				} else if y > from[0] {
+					marked = nil
+				}
+			}
+			if inMark(from, to, [2]int{y, x}) {
+				marked = append(marked, cell.r)
+			}
+		}
+		if !started && y > from[0] {
+			marked = []rune{'\n'}
+		}
+		out.WriteString(strings.TrimRight(string(marked), " "))
+		link = -1
+		if n := len(g.rows[y]); n > 0 {
+			link = g.rows[y][n-1].link
+		}
+	}
+	return out.String()
 }
 
 var ansi16 = [16]string{
@@ -134,7 +189,7 @@ func screenCells(text string) [][]screenCell {
 			case r == '\n':
 				rows = append(rows, nil)
 			case r >= ' ' && r != 0x7f:
-				rows[len(rows)-1] = append(rows[len(rows)-1], screenCell{r: r, ink: ink})
+				rows[len(rows)-1] = append(rows[len(rows)-1], screenCell{r: r, ink: ink, link: -1})
 			}
 			if len(text) == len(string(r)) {
 				text = ""
@@ -142,6 +197,54 @@ func screenCells(text string) [][]screenCell {
 		}
 	}
 	return rows
+}
+
+func inLink(r rune) bool {
+	return r > ' ' && r < 0x7f && !strings.ContainsRune("\"<>\\^`{|}", r)
+}
+
+func linkScreen(rows [][]screenCell) []screenLink {
+	var out []screenLink
+	const head = "https://"
+	for y := range rows {
+		for x := 0; x+len(head) <= len(rows[y]); x++ {
+			if rows[y][x].link >= 0 || !startsAt(rows[y][x:], head) || x > 0 && inLink(rows[y][x-1].r) && rows[y][x-1].r != '(' {
+				continue
+			}
+			var text []rune
+			var at [][2]int
+			for ly, lx := y, x; ; {
+				for ; lx < len(rows[ly]) && inLink(rows[ly][lx].r); lx++ {
+					text, at = append(text, rows[ly][lx].r), append(at, [2]int{ly, lx})
+				}
+				if lx < len(rows[ly]) || lx < signInCols-2 || ly+1 == len(rows) {
+					break
+				}
+				ly, lx = ly+1, 0
+				for lx < len(rows[ly]) && rows[ly][lx].r == ' ' {
+					lx++
+				}
+			}
+			link := strings.TrimRight(string(text), ".,;:!?)'")
+			if u, err := url.Parse(link); err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+				continue
+			}
+			for _, p := range at[:len(link)] {
+				rows[p[0]][p[1]].link = len(out)
+			}
+			out = append(out, screenLink{link, at[0]})
+		}
+	}
+	return out
+}
+
+func startsAt(row []screenCell, head string) bool {
+	for i, r := range head {
+		if i >= len(row) || row[i].r != r {
+			return false
+		}
+	}
+	return true
 }
 
 func (cell screenCell) span(p palette) ui.Span {
@@ -157,6 +260,9 @@ func (cell screenCell) span(p palette) ui.Span {
 	}
 	if cell.ink.bold {
 		s.Weight = 600
+	}
+	if cell.link >= 0 {
+		s.Underline = true
 	}
 	return s
 }
@@ -176,11 +282,23 @@ func screenSpans(p palette, cells []screenCell) []ui.Span {
 	return out
 }
 
-func (a *App) drawSignInScreen(c *ui.Context, p palette, rows [][]screenCell, cursor *SignInCursor, focused bool) {
+func (a *App) drawSignInScreen(c *ui.Context, p palette, g signInGrid, cursor *SignInCursor, focused bool) (link ui.Element, linked bool) {
+	rows, links := slices.Clone(g.rows), g.links
+	if a.si.marked {
+		from, to := a.signInMark()
+		for y := from[0]; y <= to[0]; y++ {
+			rows[y] = slices.Clone(rows[y])
+			for x := range rows[y] {
+				if inMark(from, to, [2]int{y, x}) {
+					rows[y][x].ink.inverse = !rows[y][x].ink.inverse
+				}
+			}
+		}
+	}
 	if cursor != nil && focused && cursor.Line >= 0 && cursor.Line < len(rows) && cursor.Column >= 0 && cursor.Column <= signInCols {
 		row := slices.Clone(rows[cursor.Line])
 		for len(row) <= cursor.Column {
-			row = append(row, screenCell{r: ' '})
+			row = append(row, screenCell{r: ' ', link: -1})
 		}
 		if row[cursor.Column].r == ' ' {
 			ui.Box(c).Absolute().Left(screenWidth(c, cursor.Column)).Top(float32(cursor.Line) * signInLine).
@@ -189,19 +307,72 @@ func (a *App) drawSignInScreen(c *ui.Context, p palette, rows [][]screenCell, cu
 		row[cursor.Column].ink.inverse = !row[cursor.Column].ink.inverse
 		rows[cursor.Line] = row
 	}
+	marked := -1
 	for y, row := range rows {
 		line := ui.RichText(c.Key(y)).Font(kit.Mono).FontSize(signInFont).FixedLineHeight(signInLine).Height(signInLine).SingleLine()
 		if cursor != nil && cursor.Line == y && a.si.reveal {
 			a.si.reveal = false
 			line.ScrollIntoView()
 		}
-		if len(row) > 0 {
-			line.Children(func() { ui.RichText(c, screenSpans(p, row)...) })
+		if len(row) == 0 {
+			continue
 		}
+		line.Children(func() {
+			for from := 0; from < len(row); {
+				to := from
+				for to < len(row) && row[to].link == row[from].link {
+					to++
+				}
+				n := row[from].link
+				if n < 0 {
+					ui.RichText(c, screenSpans(p, row[from:to])...)
+					from = to
+					continue
+				}
+				key, opened := c.Key([2]int{y, from}), false
+				var el ui.Element
+				if links[n].first == [2]int{y, from} {
+					el = ui.Link(key, "", "").Label("Open " + linkHost(links[n].url))
+					if el.Focused() {
+						marked = n
+					}
+					el.Children(func() { ui.RichText(c, linkSpans(p, row[from:to], marked == n)...) })
+					opened = keySignInLink.pressedIn(el)
+					if !linked {
+						link, linked = el, true
+					}
+				} else {
+					el = ui.RichText(key, linkSpans(p, row[from:to], marked == n)...)
+				}
+				if el.Cursor(ui.CursorPointer).Clicked() || opened {
+					c.OpenURL(links[n].url)
+				}
+				from = to
+			}
+		})
 	}
+	return link, linked
 }
 
 func screenWidth(c *ui.Context, columns int) float32 {
 	w, _ := c.MeasureText(1e6, ui.Span{Text: strings.Repeat("0", columns), Font: kit.Mono, Size: signInFont})
 	return w
+}
+
+func linkSpans(p palette, cells []screenCell, marked bool) []ui.Span {
+	spans := screenSpans(p, cells)
+	for i := range spans {
+		if marked {
+			spans[i].Color, spans[i].Background = p.screen, p.screenFG
+		}
+	}
+	return spans
+}
+
+func linkHost(link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return "the link"
+	}
+	return u.Host
 }

@@ -91,6 +91,9 @@ var (
 	keySignInPaste = shortcut{Group: groupSignIn, Does: "Paste into the screen",
 		Chords:    []chord{{ui.Ctrl, ui.KeyV}, {ui.Super, ui.KeyV}, {ui.Ctrl | ui.Shift, ui.KeyV}, {ui.Shift, ui.KeyInsert}},
 		OtherOnly: []chord{{ui.Ctrl | ui.Shift, ui.KeyV}, {ui.Shift, ui.KeyInsert}}}
+	keySignInCopy = shortcut{Group: groupSignIn, Does: "Copy the marked text", Chords: []chord{{ui.Ctrl | ui.Shift, ui.KeyC}, {ui.Super, ui.KeyC}},
+		AppleOnly: []chord{{ui.Super, ui.KeyC}}, OtherOnly: []chord{{ui.Ctrl | ui.Shift, ui.KeyC}}}
+	keySignInLink = shortcut{Group: groupSignIn, Does: "Open the focused link", Chords: []chord{{0, ui.KeyEnter}}}
 
 	keyHelpClose = shortcut{Group: groupHelp, Does: "Close this list", Chords: []chord{{ui.Shift, ui.KeySlash}, {0, ui.KeyF1}, {0, ui.KeyEscape}},
 		LinuxUnlisted: []chord{{ui.Shift, ui.KeySlash}}}
@@ -105,7 +108,7 @@ var shortcuts = []shortcut{
 	keyTicketNext, keyTicketPrev, keyTicketPick, keyTicketRead, keyTicketOpen, keyTicketUnfold,
 	keySend,
 	keyPageBoard, keyPageTasks, keyPageSkills, keyPageAlerts, keyPageChat, keyPageCompanion,
-	keySignIn, keySignInPaste,
+	keySignIn, keySignInPaste, keySignInCopy, keySignInLink,
 	keyHelpClose,
 }
 

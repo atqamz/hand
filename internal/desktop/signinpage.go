@@ -14,46 +14,53 @@ func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 	now := a.si.now
 	c.Announce(a.si.say)
 	a.si.say = ""
-	screen := signInScreen(now.Screen)
+	grid := signInScreen(now.Screen)
 	program := harnessName(now.Harness)
+	var link ui.Element
+	linked := false
 	ui.Scroll(c).Key("sign-in-scroll").Shrink(1).MinHeight(0).Padding(kit.Space20, a.pageMargin(c), 0).Children(func() {
 		ui.Column(c).Gap(kit.Space16).Children(func() {
 			a.signInHead(c, k, p)
-			box := ui.ScrollHorizontal(c).Key("sign-in-screen").Background(p.screen).Radius(kit.RadiusMD).Border(2, p.screen).
+			screen := ui.ScrollHorizontal(c).Key("sign-in-screen").Background(p.screen).Radius(kit.RadiusMD).Border(2, p.screen).
 				Padding(kit.Space10).Label(program + "'s sign-in screen")
 			if now.Running {
-				box.Focusable().FocusRing(false)
+				screen.Focusable().FocusRing(false)
 			} else if a.si.typing {
 				a.si.leave = true
 			}
 			if a.si.focus {
 				a.si.focus = false
 				if now.Running {
-					box.Focus()
+					screen.Focus()
 				} else {
 					a.si.leave = true
 				}
 			}
-			a.si.typing = now.Running && box.Focused()
+			a.si.typing = now.Running && screen.Focused()
 			if a.si.typing {
 				a.typingIn = typingForm
-				box.Border(2, k.Accent)
+				screen.Border(2, k.Accent)
 			}
 			svc := c.Services()
 			if now.Running {
-				box.HandleInput(func(ev ui.InputEvent) bool { return a.signInTyped(svc, ev) })
+				screen.HandleInput(func(ev ui.InputEvent) bool { return a.signInTyped(svc, grid, ev) })
 				caret := ui.Rect{X: kit.Space10, Y: kit.Space10, W: 1, H: signInLine}
 				if at := now.Cursor; at != nil {
 					caret.X, caret.Y = caret.X+screenWidth(c, at.Column), caret.Y+float32(at.Line)*signInLine
 				}
-				box.TextCaret(caret)
+				screen.TextCaret(caret)
 			}
-			box.Children(func() {
+			screen.Children(func() {
 				cells := ui.Column(c).Shrink(0).MinWidth(screenWidth(c, signInCols))
-				if !now.Running {
+				if now.Running {
+					width := screenWidth(c, 1)
+					cells.HandleInput(func(ev ui.InputEvent) bool { return a.signInPointed(svc, grid, width, ev) })
+				} else {
 					cells.Selectable()
 				}
-				cells.Children(func() { a.drawSignInScreen(c, p, screen, now.Cursor, a.si.typing) })
+				cells.Children(func() {
+					link, linked = a.drawSignInScreen(c, p, grid, now.Cursor, a.si.typing)
+				})
 			})
 		})
 	})
@@ -72,16 +79,18 @@ func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 				hint = "F6 moves the focus into the screen."
 			}
 			ui.Text(c, hint).FontSize(kit.Meta.Size).TextColor(p.neutral).Grow(1).MinWidth(0)
-			var first ui.Element
-			again := !now.Running && !now.SignedIn
-			if again {
+			first := link
+			if !now.Running && !now.SignedIn {
 				text := "Try again"
 				if a.si.starting != "" {
 					text = "Starting…"
 				}
-				first = kit.ButtonElement(c, k, "sign-in-again", text, 0, a.si.starting != "" || a.si.ending)
-				if first.Clicked() {
+				again := kit.ButtonElement(c, k, "sign-in-again", text, 0, a.si.starting != "" || a.si.ending)
+				if again.Clicked() {
 					a.startSignIn(now.Harness, now.Account)
+				}
+				if !linked {
+					first, linked = again, true
 				}
 			}
 			end := "Cancel sign-in"
@@ -97,7 +106,7 @@ func (a *App) signInView(c *ui.Context, k kit.Colors, p palette) {
 			if stop.Clicked() {
 				a.stopSignIn()
 			}
-			if !again {
+			if !linked {
 				first = stop
 			}
 			if a.si.leave {
@@ -151,7 +160,7 @@ var signInKeyNames = map[ui.Key]string{
 	ui.KeyHome: "home", ui.KeyEnd: "end", ui.KeyPageUp: "pageup", ui.KeyPageDown: "pagedown",
 }
 
-func (a *App) signInTyped(svc ui.Services, ev ui.InputEvent) bool {
+func (a *App) signInTyped(svc ui.Services, g signInGrid, ev ui.InputEvent) bool {
 	switch ev.Kind {
 	case ui.InputText:
 		a.typeSignIn(SignInStep{Text: Secret(plainKeys(ev.Text))})
@@ -159,10 +168,15 @@ func (a *App) signInTyped(svc ui.Services, ev ui.InputEvent) bool {
 	case ui.InputCompose:
 		return true
 	case ui.InputCommand:
-		if ev.Text == "paste" {
+		switch ev.Text {
+		case "copy":
+			a.copySignIn(svc, g)
+		case "paste":
 			a.typeSignIn(SignInStep{Paste: Secret(svc.ReadClipboard())})
+		default:
+			return false
 		}
-		return ev.Text == "paste"
+		return true
 	case ui.InputKeyDown:
 	default:
 		return false
@@ -171,6 +185,9 @@ func (a *App) signInTyped(svc ui.Services, ev ui.InputEvent) bool {
 	switch {
 	case slices.Contains(keySignInPaste.shown(a.Apple), pressed):
 		a.typeSignIn(SignInStep{Paste: Secret(svc.ReadClipboard())})
+		return true
+	case slices.Contains(keySignInCopy.shown(a.Apple), pressed):
+		a.copySignIn(svc, g)
 		return true
 	case ev.Mods&ui.Super != 0, ev.Mods&(ui.Ctrl|ui.Alt) == ui.Ctrl|ui.Alt:
 		return false
@@ -195,4 +212,40 @@ func plainKeys(text string) string {
 		}
 		return r
 	}, text)
+}
+
+func (a *App) signInMark() (from, to [2]int) {
+	from, to = a.si.press, a.si.mark
+	if slices.Compare(from[:], to[:]) > 0 {
+		from, to = to, from
+	}
+	return from, to
+}
+
+func (a *App) copySignIn(svc ui.Services, g signInGrid) {
+	if a.si.marked {
+		svc.WriteClipboard(g.text(a.signInMark()))
+	}
+}
+
+func (a *App) signInPointed(svc ui.Services, g signInGrid, width float32, ev ui.InputEvent) bool {
+	at := [2]int{min(max(int(ev.Y/signInLine), 0), signInRows-1), min(max(int(ev.X/width), 0), signInCols-1)}
+	switch {
+	case ev.Kind == ui.InputPointerDown && ev.Button == 0:
+		a.si.press, a.si.mark, a.si.marked, a.si.focus = at, at, false, true
+		return true
+	case ev.Kind == ui.InputPointerDown && ev.Button == 2 && a.Linux:
+		a.si.focus = true
+		a.typeSignIn(SignInStep{Paste: Secret(svc.ReadClipboard())})
+		return true
+	case ev.Kind == ui.InputPointerMove && ev.Button == 0:
+		a.si.mark, a.si.marked = at, a.si.marked || at != a.si.press
+		return true
+	case ev.Kind == ui.InputPointerUp && ev.Button == 0:
+		if link := g.link(at); link != "" && !a.si.marked {
+			svc.OpenURL(link)
+		}
+		return true
+	}
+	return false
 }
