@@ -205,7 +205,8 @@ fun machineOf(task: TaskRow): String =
 
 fun rowState(task: TaskRow, machines: List<Machine>): String {
   val machine = machineOf(task)
-  return if (machines.any { it.name == machine && it.state == "unreachable" }) "unreachable" else task.state
+  val away = task.state == "running" && machines.any { it.name == machine && it.state == "unreachable" }
+  return if (away) "unreachable" else task.state
 }
 
 fun stateTone(state: String) =

@@ -95,7 +95,7 @@ private fun TaskLineRow(line: TaskLine, machines: List<Machine>, onOpen: (String
           meta,
           color = hand.muted,
           style = type.bodySmall,
-          maxLines = 1,
+          maxLines = if (machineOf(line.task).isEmpty()) 1 else 2,
           overflow = TextOverflow.Ellipsis
         )
       }

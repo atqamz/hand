@@ -31,14 +31,15 @@ class MachinesModelTest {
   @Test
   fun aTaskRowNamesTheMachineOfItsLiveWorkerOnly() {
     val machines = listOf(Machine("studio", "connected"), Machine("attic", "unreachable"))
-    fun row(status: String, machine: String) =
+    fun row(status: String, machine: String, state: String = "running") =
       boardJson.decodeFromString<TaskRow>(
-        """{"ref":"t22","title":"Speed up the tests","state":"running","attempt":{"ref":"a32","status":"$status","machine":"$machine"}}"""
+        """{"ref":"t22","title":"Speed up the tests","state":"$state","attempt":{"ref":"a32","status":"$status","machine":"$machine"}}"""
       )
     listOf(
       row("running", "studio") to "running · studio",
       row("running", "attic") to "unreachable · attic",
       row("launching", "attic") to "unreachable · attic",
+      row("running", "attic", "waiting") to "waiting · attic",
       row("done", "attic") to "running",
       row("running", "") to "running"
     ).forEach { (task, meta) -> assertEquals(meta, taskMeta(TaskLine(task, 0), machines)) }
