@@ -105,6 +105,7 @@ type Board struct {
 	links      linkSet
 	versions   shared[versionRead]
 	screenSums shared[uint64]
+	logins     loginChecks
 	usageCache tokenusage.Cache
 	computed   atomic.Int64
 	boot       int64
@@ -349,7 +350,7 @@ func failure(err error) (int, string) {
 	return status, msg
 }
 
-var absPath = regexp.MustCompile(`(^|[\s"'(=])(?:/|[A-Za-z]:[\\/]|\\\\[?]\\[A-Za-z]:[\\/]|\\\\)(?:[^\s"'():,/\\]+(?: [^\s"'():,/\\]+)*[/\\])*[^\s"'():,]+`)
+var absPath = regexp.MustCompile("(^|[\\s\"'(=`])" + `(?:/|[A-Za-z]:[\\/]|\\\\[?]\\[A-Za-z]:[\\/]|\\\\)(?:[^\s"'():,/\\]+(?: [^\s"'():,/\\]+)*[/\\])*[^\s"'():,]+`)
 
 func Scrub(msg string) string {
 	return absPath.ReplaceAllStringFunc(msg, func(m string) string {

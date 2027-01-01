@@ -107,6 +107,12 @@ func (s *shared[T]) compute(c *sharedCall[T], gen uint64, read func(context.Cont
 	close(c.done)
 }
 
+func (s *shared[T]) last() T {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.v
+}
+
 func (s *shared[T]) drop() {
 	s.mu.Lock()
 	s.ok, s.call = false, nil
