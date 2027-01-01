@@ -33,7 +33,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 ConfirmUninstall=Remove %1 from this computer?%n%nYour fleets, Hand's .secondhand folder (or the SECONDHAND_HOME folder) and the window's composer drafts are kept.
-UninstalledAll=%1 was removed. Your fleets, Hand's .secondhand folder (or the SECONDHAND_HOME folder) and the window's composer drafts were kept; delete them yourself if you no longer want them.
+UninstalledAll=%1 was removed. Your fleets, Hand's .secondhand folder (or the SECONDHAND_HOME folder) and the window's composer drafts were kept; delete them yourself if you no longer want them. The .secondhand folder can hold logins of accounts that you added in Hand: sign those out first.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "Additional icons:"; Flags: unchecked

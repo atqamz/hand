@@ -83,7 +83,7 @@ func TestASignInServerThatNeverAnswersIsEnded(t *testing.T) {
 			uhp.Handle("terminal.backend.inventory", func(json.RawMessage) (any, error) { return map[string]any{}, nil })
 			s := cli.NewSignIns(env, h.home, "f1")
 			if !c.left {
-				if _, err := s.Start(context.Background(), hh.Account{Harness: "claude", Name: "work", Folder: filepath.Join(h.vars["HOME"], ".claude-work")}); err != nil {
+				if _, err := s.Start(context.Background(), hh.Account{Harness: "claude", Name: "work", Folder: filepath.Join(h.vars["SECONDHAND_HOME"], "accounts", "claude-work")}); err != nil {
 					t.Fatal(err)
 				}
 			}

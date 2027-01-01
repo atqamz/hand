@@ -86,7 +86,7 @@ func TestAnAccountIsAddedByKeyboard(t *testing.T) {
 	press(tt, ui.KeyEnter)
 	wantLoginChanges(t, f)
 	typeIn(tt, " desk ")
-	mustText(t, tt, "A short name such as work: a–z, 0–9 and -. Hand keeps the account in ~/.claude-desk and adds it to accounts.json. A folder that is there already is used as it is.")
+	mustText(t, tt, "A short name such as work: a–z, 0–9 and -. Hand keeps the account in its own folder, as accounts/claude-desk, and adds it to accounts.json. A folder that is there already is used as it is.")
 	f.loginErr = madeUpRefusal
 	press(tt, ui.KeyEnter)
 	tt.Frame()
@@ -119,7 +119,7 @@ func TestAnAccountIsRemovedOnlyAfterTheQuestion(t *testing.T) {
 			f := loginsFixture(t)
 			_, tt := loginsPage(t, f)
 			removeStudio(t, tt)
-			mustText(t, tt, askStudio, "Hand forgets the name. The folder /made/up/.claude-studio stays, and its login too unless you sign out.")
+			mustText(t, tt, askStudio, "Hand forgets the name. The folder /made/up/accounts/claude-studio stays, and its login too unless you sign out.")
 			wantLoginChanges(t, f)
 			if labels := slices.DeleteFunc(tt.Texts(), func(s string) bool { return s != askStudio }); len(labels) != 2 {
 				t.Errorf("the card is not called %q in %q", askStudio, tt.Texts())
@@ -150,7 +150,7 @@ func TestAnAccountIsRemovedOnlyAfterTheQuestion(t *testing.T) {
 	t.Run("the spare", func(t *testing.T) {
 		_, tt := loginsPage(t, loginsFixture(t))
 		step(t, tt, "More for claude (side)", "Remove…")
-		mustText(t, tt, "Hand forgets the name. The folder /made/up/.claude-side stays, and its login too unless you sign out. The spare account is then off.")
+		mustText(t, tt, "Hand forgets the name. The folder /made/up/accounts/claude-side stays, and its login too unless you sign out. The spare account is then off.")
 	})
 	t.Run("removed elsewhere and added again", func(t *testing.T) {
 		f := loginsFixture(t)

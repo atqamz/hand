@@ -257,8 +257,8 @@ func TestAPILoginsAddsAndRemovesAnAccount(t *testing.T) {
 		return nil
 	}
 	h = r.fx.handler()
-	folder := filepath.Join(r.root, ".claude-work")
-	if err := os.Mkdir(folder, 0o700); err != nil {
+	folder := filepath.Join(r.root, "accounts", "claude-work")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -289,8 +289,8 @@ func TestAPILoginsAddsAndRemovesAnAccount(t *testing.T) {
 
 func TestAPILoginsFinishesARemovalWhoseCallerLeft(t *testing.T) {
 	r, _ := accountsFixture(t)
-	r.write(t, "accounts.json", fmt.Sprintf(`{"claude":{"work":%q}}`, filepath.Join(r.root, ".claude-work")))
-	if err := os.Mkdir(filepath.Join(r.root, ".claude-work"), 0o700); err != nil {
+	r.write(t, "accounts.json", fmt.Sprintf(`{"claude":{"work":%q}}`, filepath.Join(r.root, "accounts", "claude-work")))
+	if err := os.MkdirAll(filepath.Join(r.root, "accounts", "claude-work"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	st, home := r.otherFleet(t, "kiln")
@@ -349,7 +349,7 @@ func TestAPILoginsRefusesToAddOrRemove(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Mkdir(folder, 0o700); err != nil {
+			if err := os.MkdirAll(folder, 0o700); err != nil {
 				t.Fatal(err)
 			}
 			r.write(t, "accounts.json", string(file))

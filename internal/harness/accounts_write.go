@@ -12,6 +12,7 @@ import (
 	"slices"
 	"syscall"
 
+	"github.com/atqamz/hand/internal/fleet"
 	"github.com/atqamz/hand/internal/flock"
 	"github.com/atqamz/hand/internal/fsx"
 	"github.com/atqamz/hand/internal/state"
@@ -33,10 +34,13 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 	if !filepath.IsAbs(home) {
 		return Account{}, fmt.Errorf("%w: set HOME to an absolute path", state.ErrInvalid)
 	}
-	base := "." + harness + "-" + name
-	a := Account{harness, name, filepath.Join(home, base)}
+	root, err := fleet.LookupRoot(getenv)
+	if err != nil {
+		return Account{}, err
+	}
+	a := Account{harness, name, filepath.Join(root, "accounts", harness+"-"+name)}
 	if info, err := os.Stat(a.Folder); err == nil && !info.IsDir() {
-		return Account{}, fmt.Errorf("%w: ~/%s is not a folder", state.ErrConflict, base)
+		return Account{}, fmt.Errorf("%w: %s is not a folder", state.ErrConflict, a.Folder)
 	}
 	folder, err := json.Marshal(a.Folder)
 	if err != nil {
@@ -48,13 +52,13 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 			case l.Harness == harness && l.Name == name:
 				return nil, fmt.Errorf("%w: %s is listed already", state.ErrConflict, state.AccountLabel(harness, name))
 			case SameFolder(l.Folder, a.Folder):
-				return nil, fmt.Errorf("%w: ~/%s is the folder of %s already", state.ErrConflict, base, state.AccountLabel(l.Harness, l.Name))
+				return nil, fmt.Errorf("%w: %s is the folder of %s already", state.ErrConflict, a.Folder, state.AccountLabel(l.Harness, l.Name))
 			}
 		}
 		for _, h := range []string{"claude", "codex"} {
 			used := getenv(accountVars[h])
 			if SameFolder(a.Folder, filepath.Join(home, "."+h)) || used != "" && SameFolder(a.Folder, used) {
-				return nil, fmt.Errorf("%w: ~/%s is the default login's folder", state.ErrConflict, base)
+				return nil, fmt.Errorf("%w: %s is the default login's folder", state.ErrConflict, a.Folder)
 			}
 		}
 		i := slices.IndexFunc(top, func(e accountsEntry) bool { return e.key == harness })
@@ -65,8 +69,14 @@ func AddAccount(getenv func(string) string, harness, name string) (Account, erro
 		if err != nil {
 			return nil, err
 		}
-		top[i].value, err = joinAccounts(append(names, accountsEntry{name, folder}))
-		return top, err
+		if top[i].value, err = joinAccounts(append(names, accountsEntry{name, folder})); err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(a.Folder, 0o700); err != nil {
+			return nil, err
+		}
+		_ = os.Chmod(filepath.Dir(a.Folder), 0o700)
+		return top, nil
 	})
 }
 

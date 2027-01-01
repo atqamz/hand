@@ -183,8 +183,8 @@ func (a *App) loginForm(c *ui.Context, k kit.Colors, p palette) {
 			ui.Text(c, why).FontSize(kit.Meta.Size).TextColor(p.fail)
 		}
 		name := strings.TrimSpace(a.li.name)
-		ui.Text(c, "A short name such as work: a–z, 0–9 and -. Hand keeps the account in ~/."+a.li.harness+"-"+cmp.Or(shownText(name), "NAME")+
-			" and adds it to accounts.json. A folder that is there already is used as it is.").FontSize(kit.Meta.Size).TextColor(p.neutral)
+		ui.Text(c, "A short name such as work: a–z, 0–9 and -. Hand keeps the account in its own folder, as accounts/"+a.li.harness+"-"+cmp.Or(shownText(name), "NAME")+
+			", and adds it to accounts.json. A folder that is there already is used as it is.").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		ui.Row(c).Gap(kit.Space8).Children(func() {
 			text, width := "Add", float32(80)
 			if a.si.can {

@@ -1,15 +1,15 @@
 # Accounts
 
-An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads or copies the files of a login. When you sign in through the window, the Board passes the screen of the harness and what you type or paste through its memory and keeps none of it.
+An account is a name for one folder in which you signed in to Claude or Codex, so that several logins can live side by side. Hand knows the name and the folder. It never reads, copies or deletes the files of a login. When you sign in through the window, the Board passes the screen of the harness and what you type or paste through its memory and keeps none of it.
 
 ## Sign in
 
-Sign in with the harness, in a folder of its own.
+"Add account" on the Accounts page of the Hand window makes the folder, names it and opens the sign-in. By hand, run `hand init` first, because it makes Hand's folder `~/.secondhand` (or `$SECONDHAND_HOME`) for you only. Then sign in with the harness, in a folder of its own.
 
 | Harness | Linux and macOS | PowerShell |
 |---|---|---|
-| Claude | `CLAUDE_CONFIG_DIR=~/.claude-work claude`, follow the login and the first questions, then `/exit` | `$env:CLAUDE_CONFIG_DIR="$HOME\.claude-work"; claude` |
-| Codex | `mkdir -p ~/.codex-work`, then `CODEX_HOME=~/.codex-work codex login` | `mkdir "$HOME\.codex-work"; $env:CODEX_HOME="$HOME\.codex-work"; codex login` |
+| Claude | `CLAUDE_CONFIG_DIR=~/.secondhand/accounts/claude-work claude`, follow the login and the first questions, then `/exit` | `$env:CLAUDE_CONFIG_DIR="$HOME\.secondhand\accounts\claude-work"; claude` |
+| Codex | `mkdir -p ~/.secondhand/accounts/codex-work`, then `CODEX_HOME=~/.secondhand/accounts/codex-work codex login` | `mkdir "$HOME\.secondhand\accounts\codex-work"; $env:CODEX_HOME="$HOME\.secondhand\accounts\codex-work"; codex login` |
 
 Start Claude in full, not with `claude auth login`, so that its first-run questions are answered before a worker meets them. A new folder also asks to accept the bypass permissions warning, which a supervisor meets among its first questions. PowerShell keeps the variable, so close that window afterwards.
 
@@ -20,19 +20,19 @@ A Claude Console sign-in without an API key cannot be an account for now.
 Write `~/.secondhand/accounts.json` (`$SECONDHAND_HOME/accounts.json` when you set it):
 
 ```json
-{"claude": {"work": "/home/you/.claude-work"}, "codex": {"work": "/home/you/.codex-work"}}
+{"claude": {"work": "/home/you/.secondhand/accounts/claude-work"}, "codex": {"work": "/home/you/.secondhand/accounts/codex-work"}}
 ```
 
 On Windows, write each `\` twice:
 
 ```json
-{"claude": {"work": "C:\\Users\\you\\.claude-work"}}
+{"claude": {"work": "C:\\Users\\you\\.secondhand\\accounts\\claude-work"}}
 ```
 
 - A name uses a-z, 0-9 and `-`. `default` is reserved: it is the login the harness uses when Hand chooses no folder.
-- A folder is an absolute path (`~` is not expanded), is listed once, and is not `~/.claude` or `~/.codex`.
+- A folder is an absolute path (`~` is not expanded), is listed once, and is not `~/.claude` or `~/.codex`. It can be anywhere: an entry with a folder outside `accounts/` works the same.
 
-The Accounts page of the Hand window on the host adds and removes a name too, through the Board ([routes](api.md#accounts)). The Board writes the file in one step, keeps the entries it does not know, and changes nothing while the file has a fault. A name that it adds gets the folder `~/.claude-NAME` or `~/.codex-NAME`.
+The Accounts page of the Hand window on the host adds and removes a name too, through the Board ([routes](api.md#accounts)). The Board writes the file in one step, keeps the entries it does not know, and changes nothing while the file has a fault. A name that it adds gets the folder `accounts/claude-NAME` or `accounts/codex-NAME` beside the other files of `~/.secondhand`, so every fleet of this computer can use it. Hand makes `accounts/` and a new folder in it for you only (mode `0700`; on Windows they take the rights of your profile). A folder that is there already in that place is used as it is, with its login. A folder `~/.claude-NAME` or `~/.codex-NAME` that you made earlier is neither used nor changed: to keep its login, write it into the file yourself under a name that is not listed yet.
 
 ## Check
 
@@ -166,17 +166,17 @@ Hand records which attempts ran on the spare since schema 50. An older attempt c
 It starts empty: none of your `CLAUDE.md`, rules, skills, settings or hooks, including any hook that keeps secrets out of transcripts.
 
 ```sh
-echo '@~/.claude/CLAUDE.md' >> ~/.claude-work/CLAUDE.md
-ln -s ~/.claude/rules ~/.claude-work/rules
-mkdir -p ~/.claude-work/skills
-ln -s ~/.claude/skills/NAME ~/.claude-work/skills/NAME
+echo '@~/.claude/CLAUDE.md' >> ~/.secondhand/accounts/claude-work/CLAUDE.md
+ln -s ~/.claude/rules ~/.secondhand/accounts/claude-work/rules
+mkdir -p ~/.secondhand/accounts/claude-work/skills
+ln -s ~/.claude/skills/NAME ~/.secondhand/accounts/claude-work/skills/NAME
 ```
 
 Copy `settings.json` once and read it first: `apiKeyHelper` or a key under `env` makes the new folder use the old account. Codex keeps its settings in `config.toml`, `AGENTS.md` and `skills/` of its folder. Expect to sign in to MCP servers again.
 
 ## Remove an account
 
-Clear the choices that name it (`hand account default … --clear`, `hand account spare claude --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.claude-work claude auth logout` or `CODEX_HOME=~/.codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it. The Board's [removal](api.md#accounts) takes the entry, the share and this fleet's spare away, and signs the account out when asked to. Its answer carries a warning when the share or the spare could not be cleared. It refuses while a worker, a supervisor, a choice or another fleet's spare uses the account.
+Clear the choices that name it (`hand account default … --clear`, `hand account spare claude --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.secondhand/accounts/claude-work claude auth logout` or `CODEX_HOME=~/.secondhand/accounts/codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it. The Board's [removal](api.md#accounts) takes the entry, the share and this fleet's spare away, and signs the account out when asked to. Its answer carries a warning when the share or the spare could not be cleared. It refuses while a worker, a supervisor, a choice or another fleet's spare uses the account.
 
 ## What this does not protect
 

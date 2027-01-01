@@ -269,11 +269,12 @@ func TestTheBoardAddsAndSignsOutAnAccount(t *testing.T) {
 		fakebin.Install(t, tools, name, "account", map[string]string{"log": calls, "var": variable})
 	}
 	h.vars["PATH"], h.vars["HOME"], h.vars["USERPROFILE"] = tools, home, home
-	for _, folder := range []string{".claude-work", ".codex-work"} {
-		if err := os.Mkdir(filepath.Join(home, folder), 0o700); err != nil {
+	accounts := filepath.Join(h.vars["SECONDHAND_HOME"], "accounts")
+	for _, folder := range []string{"claude-work", "codex-work"} {
+		if err := os.MkdirAll(filepath.Join(accounts, folder), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(home, folder, "signed"), nil, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(accounts, folder, "signed"), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -292,14 +293,17 @@ func TestTheBoardAddsAndSignsOutAnAccount(t *testing.T) {
 	}
 	act("add", "claude", "work", false, http.StatusOK, `"name":"work"`)
 	act("add", "claude", "new", false, http.StatusOK, `"state":"not checked"`)
-	if res, _, got := hostAPI(t, "GET", fleetURL, "/accounts/logins", nil, "", cookies); res.StatusCode != http.StatusOK || !strings.Contains(got, `"state":"no folder"`) {
+	if res, _, got := hostAPI(t, "GET", fleetURL, "/accounts/logins", nil, "", cookies); res.StatusCode != http.StatusOK || !strings.Contains(got, `"state":"not signed in"`) {
 		t.Fatalf("logins = %d: %s", res.StatusCode, got)
 	}
 	act("add", "codex", "work", false, http.StatusOK, `"receipt":"codex (work) is added"`)
 	has(t, "hand account", h.ok("account"), "claude,work,", "claude,new,", "codex,work,")
+	if err := os.Remove(filepath.Join(accounts, "claude-new")); err != nil {
+		t.Fatal(err)
+	}
 	act("remove", "claude", "new", true, http.StatusOK, "it had no folder to sign out")
 	act("remove", "claude", "work", true, http.StatusOK, "signed out and removed")
-	if err := os.WriteFile(filepath.Join(home, ".codex-work", "unreadable"), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(accounts, "codex-work", "unreadable"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	act("remove", "codex", "work", true, http.StatusConflict, "could not be signed out")
@@ -312,7 +316,7 @@ func TestTheBoardAddsAndSignsOutAnAccount(t *testing.T) {
 	if seen["auth logout"] != 1 || seen["logout"] != 1 || seen["auth status"] == 0 || seen["login status"] == 0 || len(seen) != 4 {
 		t.Fatalf("calls = %v", seen)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".claude-work", "signed")); err != nil {
+	if _, err := os.Stat(filepath.Join(accounts, "claude-work", "signed")); err != nil {
 		t.Fatalf("the folder of a removed account: %v", err)
 	}
 }

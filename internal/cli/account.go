@@ -56,7 +56,7 @@ func cmdAccount(r *runner, args []string) error {
 	var d toon.Doc
 	var help []string
 	if len(accounts) == 0 {
-		example, err := json.Marshal(map[string]map[string]string{"claude": {"work": filepath.Join(r.env.Getenv("HOME"), ".claude-work")}})
+		example, err := json.Marshal(map[string]map[string]string{"claude": {"work": filepath.Join(filepath.Dir(path), "accounts", "claude-work")}})
 		if err != nil {
 			return err
 		}
