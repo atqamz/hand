@@ -372,6 +372,22 @@ func TestAFailedReadOfTheRecordedMarksRecordsNothingAndRepeatsNothing(t *testing
 	}
 }
 
+func TestTheSweepOfARunnerRecordsNoContext(t *testing.T) {
+	t.Parallel()
+	f := newContextFixture(t)
+	a, _ := f.claude(110_000)
+	unknown := f.attempt("copilot", []string{"copilot", "--session-id", harness.NewSessionID()}, t.TempDir())
+	w := f.watcher()
+	w.workers = true
+	f.sweep(w)
+	if got := append(f.events(a, "attempt.context"), f.events(unknown, "attempt.context_unknown")...); len(got) != 0 {
+		t.Fatalf("events on a runner: %v", got)
+	}
+	if now, err := f.st.Attempt(context.Background(), a.ID); err != nil || now.Model != "claude-sonnet-5-5" {
+		t.Fatalf("the sweep did not read the worker: %+v, %v", now, err)
+	}
+}
+
 func TestACancelledSweepRecordsNoContext(t *testing.T) {
 	t.Parallel()
 	f := newContextFixture(t)

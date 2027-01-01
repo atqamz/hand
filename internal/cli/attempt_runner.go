@@ -24,7 +24,7 @@ var (
 	orderPoll = 200 * time.Millisecond
 )
 
-func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prompt []byte, account string) error {
+func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prompt []byte, account string, prev state.Attempt) error {
 	if account != "" && (harness.AccountVar(spec.Harness) == "" || !state.ValidProjectName(account)) {
 		return usageError{"attempt start: --account takes the name of a claude or codex account"}
 	}
@@ -54,7 +54,12 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 	if err != nil {
 		return err
 	}
-	attached, err := r.attachedBlock(taskID)
+	var attached, recovery string
+	if prev.ID == 0 {
+		attached, err = r.attachedBlock(taskID)
+	} else {
+		recovery, err = r.attemptRecovery(prev.ID)
+	}
 	if err != nil {
 		return err
 	}
@@ -70,10 +75,10 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 		return err
 	}
 	footer := ReportFooter(exe)
-	if room := harness.BriefBytes(len(footer), len(rules), harness.BriefHeadroom); len(prompt) > room {
-		return fmt.Errorf("%w: attempt start: the brief is %d bytes but only %d are left for it after the report footer and the project rules", state.ErrInvalid, len(prompt), max(room, 0))
+	if room := harness.BriefBytes(len(footer), len(rules)+len(recovery), harness.BriefHeadroom); len(prompt) > room {
+		return fmt.Errorf("%w: attempt start: the brief is %d bytes but only %d are left for it after the report footer, the project rules and the recovery note", state.ErrInvalid, len(prompt), max(room, 0))
 	}
-	brief := string(prompt) + rules
+	brief := recovery + string(prompt) + rules
 	if err := harness.CheckPrompt(spec.Harness, brief+footer); err != nil {
 		return err
 	}
@@ -91,19 +96,23 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 		return err
 	}
 	var chosen accountChoice
-	chosen.name, chosen.source = pickAccount(defaults, project.Name, spec.Harness, account, state.Attempt{})
+	chosen.name, chosen.source = pickAccount(defaults, project.Name, spec.Harness, account, prev)
 	accounts, _ := harness.LoadAccounts(r.env.Getenv)
 	chosen.listed = slices.ContainsFunc(accounts, func(a harness.Account) bool { return a.Harness == spec.Harness })
 	sent := chosen.name
 	if sent == state.DefaultAccount {
 		sent = ""
 	}
+	onRunner, startedAt, err := runnersOwn(ctx, st, prev)
+	if err != nil {
+		return err
+	}
 	var order state.Order
 	a, err := st.AddAttempt(ctx, state.AttemptSpec{
-		TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, Argv: []string{spec.Harness, brief}, RunnerID: rn.ID, Started: &order,
+		TaskID: taskID, Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Account: chosen.name, Argv: []string{spec.Harness, brief}, RunnerID: rn.ID, Continues: prev.ID, Started: &order,
 		StartBody: func(a state.Attempt) (string, error) {
 			b, err := json.Marshal(runnerpkg.StartOrder{Attempt: a.ID, Task: taskID, Project: project.Name, Title: task.Title, Goal: task.Goal,
-				Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Origin: origin, Brief: brief, Account: sent})
+				Harness: spec.Harness, Model: spec.Model, Effort: spec.Effort, Origin: origin, Brief: brief, Account: sent, Continues: onRunner, ContinuesCreatedAt: startedAt})
 			return string(b), err
 		},
 	}, fleet.Worktrees(r.root, r.fleet.ID))
@@ -111,6 +120,9 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 		return startedNothing(err)
 	}
 	fmt.Fprintf(r.env.Stdout, "attempt: %s\nrunner: %s\n", state.AttemptRef(a.ID), rn.Name)
+	if a.Continues != 0 {
+		fmt.Fprintf(r.env.Stdout, "continues: %s\n", state.AttemptRef(a.Continues))
+	}
 	if receipt := chosen.receipt(); receipt != "" {
 		var d toon.Doc
 		d.Field("account", receipt)
@@ -119,6 +131,48 @@ func startOnRunner(r *runner, name string, taskID int64, spec harness.Spec, prom
 		}
 	}
 	return r.awaitOrder(ctx, st, rn, order)
+}
+
+func (r *runner) continued(id int64, onName string) (state.Attempt, string, error) {
+	st, err := r.store()
+	if err != nil {
+		return state.Attempt{}, "", err
+	}
+	defer st.Close()
+	prev, err := st.Attempt(r.ctx(), id)
+	if err != nil {
+		return prev, "", err
+	}
+	ref := state.AttemptRef(id)
+	if prev.RunnerID == 0 {
+		if onName != "" {
+			return prev, "", fmt.Errorf("%w: attempt %s ran on this machine and its branch is here; leave out --runner to continue it here", state.ErrInvalid, ref)
+		}
+		return prev, "", nil
+	}
+	rn, err := st.Runner(r.ctx(), prev.RunnerID)
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		return prev, "", fmt.Errorf("%w: the runner of attempt %s was removed, and its branch %s stays on that machine; start a fresh attempt, with `--base origin/%s` if that branch was pushed", state.ErrConflict, ref, prev.Branch, prev.Branch)
+	case err != nil:
+		return prev, "", err
+	case onName != "" && onName != rn.Name:
+		return prev, "", fmt.Errorf("%w: attempt %s ran on runner %s and its branch is there; leave out --runner to continue it there", state.ErrInvalid, ref, rn.Name)
+	}
+	return prev, rn.Name, nil
+}
+
+func runnersOwn(ctx context.Context, st *state.Store, prev state.Attempt) (id int64, startedAt string, err error) {
+	if prev.ID == 0 {
+		return 0, "", nil
+	}
+	for prev.Status == state.AttemptFailed && prev.Continues != 0 {
+		if prev, err = st.Attempt(ctx, prev.Continues); err != nil {
+			return 0, "", err
+		}
+	}
+	startedAt, err = st.StartCreatedAt(ctx, prev.RunnerID, prev.ID)
+	return prev.ID, startedAt, err
 }
 
 func (r *runner) onRunner(kind string, body runnerpkg.AttemptOrder) (done bool, err error) {

@@ -108,6 +108,23 @@ func TestARunnerRunsAnOrderOnceAndNeverAStaleOrInterruptedSend(t *testing.T) {
 		if _, err := st.AddAttempt(ctx, state.AttemptSpec{ID: 5, TaskID: 1, Harness: "claude", Argv: []string{"claude"}}, t.TempDir()); err != nil {
 			return err
 		}
+		for _, o := range []struct {
+			continues int64
+			created   string
+			want      string
+		}{
+			{5, "then", ""},
+			{5, "now", "is another attempt, from before the host's database was restored"},
+			{5, "", "does not say which attempt"},
+			{-5, "then", "does not say which attempt"},
+			{6, "then", "does not say which attempt"},
+			{4, "then", "no record of attempt a4"},
+		} {
+			prev, err := c.continued(ctx, st, runnerpkg.StartOrder{Attempt: 6, Task: 1, Continues: o.continues, ContinuesCreatedAt: o.created})
+			if o.want == "" && (err != nil || prev.ID != 5) || o.want != "" && (err == nil || !strings.Contains(err.Error(), o.want)) {
+				t.Errorf("continue %d of %q = %d, %v, want %q", o.continues, o.created, prev.ID, err, o.want)
+			}
+		}
 		kept, err = st.EndAttempt(ctx, 5, state.AttemptFailed, "no start")
 		return err
 	}); err != nil {

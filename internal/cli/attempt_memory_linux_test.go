@@ -113,7 +113,7 @@ func TestTheWatcherSaysEachMemoryKillOfAWorkerOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	count := cli.MemoryCounter(fleetID, st)
+	count := cli.MemoryCounter(fleetID, st, false)
 	read := func(want ...string) {
 		t.Helper()
 		count([]state.Attempt{a})
@@ -137,10 +137,14 @@ func TestTheWatcherSaysEachMemoryKillOfAWorkerOnce(t *testing.T) {
 	if got := memoryEventCounts(t, st); len(got) != 0 {
 		t.Fatalf("an attempt on a runner got %v", got)
 	}
+	cli.MemoryCounter(fleetID, st, true)([]state.Attempt{a})
+	if got := memoryEventCounts(t, st); len(got) != 0 {
+		t.Fatalf("the watcher of a runner counted %v", got)
+	}
 
 	read("3")
 	read("3")
-	count = cli.MemoryCounter(fleetID, st)
+	count = cli.MemoryCounter(fleetID, st, false)
 	read("3")
 	memoryFile(t, group, 1, 1)
 	read("3")
@@ -225,10 +229,10 @@ func TestTheWatcherWakesOnceForEachLimitOfAWorker(t *testing.T) {
 			if err := st.NoteAttemptCapped(ctx, 1, a.PID+1, state.CappedTasks, " of a process that is gone"); err != nil {
 				t.Fatal(err)
 			}
-			count := cli.MemoryCounter(fleetID, st)
+			count := cli.MemoryCounter(fleetID, st, false)
 			count([]state.Attempt{a})
 			count([]state.Attempt{a})
-			cli.MemoryCounter(fleetID, st)([]state.Attempt{a})
+			cli.MemoryCounter(fleetID, st, false)([]state.Attempt{a})
 			if got := wakes(t, st); !slices.Equal(got, tc.want) {
 				t.Fatalf("wakes = %q, want %q", got, tc.want)
 			}

@@ -81,7 +81,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 	mcpFile := fs.String("mcp", "", "claude and codex only: a set name (mcp/NAME.json in the fleet home), a path to an MCP config inside it, or none; claude starts with --strict-mcp-config, codex with the set's servers as -c overrides and every global server disabled")
 	account := fs.String("account", "", "claude and codex only: the account of accounts.json to start on, or default (without it: the continued attempt's, then `hand account default`)")
 	anyway := fs.Bool("anyway", false, "start even when the harness is at a usage limit, the account is not signed in, or available memory is below worker.min_free_mib")
-	onName := fs.String("runner", "", "start the worker on this paired runner instead of on this machine")
+	onName := fs.String("runner", "", "start the worker on this paired runner instead of on this machine (--continue needs no --runner: it goes where the attempt ran)")
 	reader := fs.Bool("reader", false, "claude only: start a reader, which reads copies of the --input files, can do nothing else, and reports its answer as data")
 	var inputs fileList
 	fs.Var(&inputs, "input", "with --reader: a text file of a stranger to copy for the reader; repeatable")
@@ -109,10 +109,8 @@ func cmdAttemptStart(r *runner, args []string) error {
 	if given["account"] && *account == "" {
 		return usageError{"attempt start: --account needs a name"}
 	}
-	if *onName != "" && (*base != "" || *cont != "" || *mcpFile != "" || *anyway) {
-		return usageError{"attempt start: --base, --continue, --mcp and --anyway do not apply with --runner"}
-	}
 	var continues int64
+	var prev state.Attempt
 	if *cont != "" {
 		if *base != "" {
 			return usageError{"attempt start: --continue checks out an existing branch, so --base does not apply"}
@@ -120,6 +118,12 @@ func cmdAttemptStart(r *runner, args []string) error {
 		if continues, err = parseID("a", *cont); err != nil {
 			return err
 		}
+		if prev, *onName, err = r.continued(continues, *onName); err != nil {
+			return err
+		}
+	}
+	if *onName != "" && (*base != "" || *mcpFile != "" || *anyway) {
+		return usageError{"attempt start: --base, --mcp and --anyway do not apply on a runner"}
 	}
 	prompt, err := os.ReadFile(*promptFile)
 	if err != nil {
@@ -127,17 +131,6 @@ func cmdAttemptStart(r *runner, args []string) error {
 	}
 	var inherited, noRoute bool
 	if continues != 0 && (!given["harness"] || !given["model"] || !given["effort"]) {
-		prev, err := func() (state.Attempt, error) {
-			st, err := r.store()
-			if err != nil {
-				return state.Attempt{}, err
-			}
-			defer st.Close()
-			return st.Attempt(r.ctx(), continues)
-		}()
-		if err != nil {
-			return err
-		}
 		if prev.Harness == "" {
 			noRoute = true
 		} else {
@@ -168,7 +161,7 @@ func cmdAttemptStart(r *runner, args []string) error {
 		return startReader(r, taskID, spec, prompt, inputs, *account, *anyway)
 	}
 	if *onName != "" {
-		return startOnRunner(r, *onName, taskID, spec, prompt, *account)
+		return startOnRunner(r, *onName, taskID, spec, prompt, *account, prev)
 	}
 	bin, err := harnessBin(r, spec)
 	if err != nil {
@@ -261,12 +254,6 @@ func cmdAttemptStart(r *runner, args []string) error {
 		g, err := repoGit(ctx, st, project)
 		if err != nil {
 			return err
-		}
-		var prev state.Attempt
-		if continues != 0 {
-			if prev, err = st.Attempt(ctx, continues); err != nil {
-				return err
-			}
 		}
 		chosen, err := r.chooseAccount(ctx, st, "attempt start", project.Name, spec.Harness, *account, prev, *anyway)
 		if err != nil {
