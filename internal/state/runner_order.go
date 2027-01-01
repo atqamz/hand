@@ -25,6 +25,8 @@ var OrderKinds = []string{"attempt.start", "attempt.send", "attempt.keys", "atte
 
 var ErrGap = errors.New("a runner batch starts after the host's watermark")
 
+var sentDetail = regexp.MustCompile(`^(` + reminderSent + `)?[0-9]{1,9} bytes$`)
+
 var itemName = regexp.MustCompile(`^[a-z][a-z0-9_.]{0,31}$`)
 
 type Order struct {
@@ -230,7 +232,7 @@ func rejectable(err error) bool {
 	return errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict)
 }
 
-func (s *Store) applyItem(tx *sql.Tx, r Runner, it RunnerItem) error {
+func (s *Store) applyItem(ctx context.Context, tx *sql.Tx, r Runner, it RunnerItem) error {
 	switch it.Kind {
 	case "event":
 		if !itemName.MatchString(it.Name) {
@@ -248,13 +250,13 @@ func (s *Store) applyItem(tx *sql.Tx, r Runner, it RunnerItem) error {
 			}
 		}
 		return emit(tx, s.stamp(), "runner.event", it.Task, r.detail()+" "+it.Name+": "+cleanDetail(it.Detail))
-	case "running", "report", "ended", "cleaned":
-		return s.applyAttemptItem(tx, r, it)
+	case "running", "report", "noted", "ended", "cleaned":
+		return s.applyAttemptItem(ctx, tx, r, it)
 	}
-	return fmt.Errorf("%w: an item is an event, a report, running, ended or cleaned", ErrInvalid)
+	return fmt.Errorf("%w: an item is an event, a report, running, noted, ended or cleaned", ErrInvalid)
 }
 
-func (s *Store) applyAttemptItem(tx *sql.Tx, r Runner, it RunnerItem) error {
+func (s *Store) applyAttemptItem(ctx context.Context, tx *sql.Tx, r Runner, it RunnerItem) error {
 	a, err := getAttempt(tx, it.Attempt)
 	if err != nil {
 		return err
@@ -296,6 +298,8 @@ func (s *Store) applyAttemptItem(tx *sql.Tx, r Runner, it RunnerItem) error {
 		}
 		_, err = s.addReportTx(tx, a.ID, it.Status, it.Body, it.Next, until, false, "")
 		return err
+	case "noted":
+		return s.applyNoted(ctx, tx, r, a, it)
 	case "ended":
 		if !a.Live() {
 			return nil
@@ -313,6 +317,57 @@ func (s *Store) applyAttemptItem(tx *sql.Tx, r Runner, it RunnerItem) error {
 	}
 	_, err = s.cleanTx(tx, a.ID, "on runner "+r.Name)
 	return err
+}
+
+func (s *Store) applyNoted(ctx context.Context, tx *sql.Tx, r Runner, a Attempt, it RunnerItem) error {
+	var until time.Time
+	if it.Until != "" {
+		var err error
+		if until, err = time.Parse(time.RFC3339, it.Until); err != nil {
+			return fmt.Errorf("%w: until %q is not an RFC 3339 time", ErrInvalid, it.Until)
+		}
+	}
+	kind, detail := "attempt."+it.Name, cleanDetail(it.Detail)
+	switch it.Name {
+	case "blocked", "long", "keys", "unreadable", "checked", "quiet":
+	case "working", "turn_started":
+		detail = ""
+	case "sent":
+		if !sentDetail.MatchString(detail) {
+			return fmt.Errorf("%w: a sent item says how many bytes were sent", ErrInvalid)
+		}
+	case "unsent":
+		kind, detail = "order.failed", "send reminder: "+detail
+	case "limited":
+		if detail = cutStamp(detail); !until.IsZero() {
+			detail += " (~" + until.UTC().Format(time.RFC3339) + ")"
+		}
+	case "reset":
+		if until.IsZero() {
+			return fmt.Errorf("%w: a reset item needs its time", ErrInvalid)
+		}
+	default:
+		return fmt.Errorf("%w: a noted item is %s, unsent, unreadable, checked, quiet or reset", ErrInvalid, strings.Join(toldKinds, ", "))
+	}
+	if !a.Live() {
+		return nil
+	}
+	ref := AttemptRef(a.ID)
+	switch it.Name {
+	case "quiet":
+		_, _, _, err := s.turnEndTx(ctx, tx, a.ID, detail, it.Status == RuleReminded)
+		return err
+	case "reset":
+		last, _, err := lastAttemptEvent(ctx, tx, a.ID)
+		if err != nil || last.Kind != "attempt.limited" {
+			return err
+		}
+		if it.Status == "continues" {
+			ref += continuesNote
+		}
+		return emit(tx, s.stamp(), "limit.reset", 0, AccountLabel(a.Harness, a.Account)+" on runner "+r.Name+" reset at "+until.UTC().Format(time.RFC3339)+": waiting "+ref)
+	}
+	return emit(tx, s.stamp(), kind, a.TaskID, ref+": "+detail)
 }
 
 func (s *Store) ApplyRunnerBatch(ctx context.Context, runnerID int64, items []RunnerItem) (BatchResult, error) {
@@ -339,7 +394,7 @@ func (s *Store) ApplyRunnerBatch(ctx context.Context, runnerID int64, items []Ru
 			if _, err := tx.Exec(`SAVEPOINT item`); err != nil {
 				return err
 			}
-			err := s.applyItem(tx, r, it)
+			err := s.applyItem(ctx, tx, r, it)
 			switch {
 			case err == nil:
 				res.Applied++

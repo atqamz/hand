@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -142,6 +143,12 @@ func (s *Store) AckAlerts(ctx context.Context, upTo int64) error {
 
 var AlertEventKinds = []string{"decision.asked", "attempt.exited", "attempt.interrupted", "attempt.failed", "supervisor.resume_held"}
 
+var runnerAlertKinds = []string{"attempt.blocked", "attempt.limited", "attempt.quiet"}
+
+const runnerAlerts = ` AND (kind NOT IN ('attempt.blocked', 'attempt.limited', 'attempt.quiet') OR rule != '` + RuleReminded + `' AND EXISTS (
+	SELECT 1 FROM attempt a WHERE a.id = CAST(substr(event.detail, 2) AS INTEGER) AND a.runner_id != 0 AND a.status IN ('launching', 'running')
+	AND NOT (event.kind = 'attempt.blocked' AND ` + workedSince + `)))`
+
 func (s *Store) AlertEventsAfterCursor(ctx context.Context, limit int) ([]Event, error) {
 	window := s.now().UTC().Add(-AlertWindow).Format(time.RFC3339Nano)
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -155,7 +162,7 @@ func (s *Store) AlertEventsAfterCursor(ctx context.Context, limit int) ([]Event,
 	if err := s.db.QueryRowContext(ctx, `SELECT event_seq FROM alert_cursor`).Scan(&after); err != nil {
 		return nil, err
 	}
-	return s.EventsAfter(ctx, after, AlertEventKinds, limit)
+	return s.eventsAfter(ctx, runnerAlerts, after, slices.Concat(AlertEventKinds, runnerAlertKinds), limit)
 }
 
 func (s *Store) RecordEventAlert(ctx context.Context, seq int64, kind, ref, text, link string) (bool, error) {

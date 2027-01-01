@@ -17,6 +17,8 @@ const UnknownHold = time.Hour
 
 const everyModel = "*"
 
+const continuesNote = " (continues by itself)"
+
 var (
 	accountLimit = lazy.MustCompile(`^You['’]ve hit your (?:(?:session|weekly|usage) )?limit(?:$|\.| ·| \(~)`)
 	modelLimit   = lazy.MustCompile(`^You've hit your (Opus|Sonnet|Haiku|Fable) (?:(?:session|weekly|usage) )?limit`)
@@ -169,8 +171,14 @@ func (s *Store) NoteAttemptLimited(ctx context.Context, id int64, line, provider
 		if err := emit(tx, s.stamp(), "attempt.limited", a.TaskID, AttemptRef(id)+": "+line); err != nil {
 			return err
 		}
-		_, err = noteLimit(ctx, tx, s.now(), a.Harness, provider, AttemptRef(id), line, until)
-		return err
+		if _, err = noteLimit(ctx, tx, s.now(), a.Harness, provider, AttemptRef(id), line, until); err != nil {
+			return err
+		}
+		it := RunnerItem{Name: "limited", Attempt: id, Detail: line}
+		if !until.IsZero() {
+			it.Until = until.UTC().Format(time.RFC3339)
+		}
+		return s.tell(tx, it)
 	})
 }
 
@@ -285,6 +293,12 @@ func (s *Store) EndedLimit(ctx context.Context, harness, account string) (time.T
 	return end, len(rows) > 0, nil
 }
 
+func stampedReset(line string) time.Time {
+	_, stamp, _ := strings.Cut(line, " (~")
+	t, _ := time.Parse(time.RFC3339, strings.TrimSuffix(stamp, ")"))
+	return t
+}
+
 func cutStamp(line string) string {
 	line, _, _ = strings.Cut(line, " (~")
 	return line
@@ -388,8 +402,13 @@ func (s *Store) FireLimitResets(ctx context.Context, continues func(harness stri
 						if !ok || e.Kind != "attempt.limited" || e.Rule == RuleShare {
 							continue
 						}
+						told := RunnerItem{Name: "reset", Attempt: id, Until: l.Until.UTC().Format(time.RFC3339)}
 						if lifted == 0 && continues != nil && continues(a.Harness) {
-							ref += " (continues by itself)"
+							ref += continuesNote
+							told.Status = "continues"
+						}
+						if err := s.tell(tx, told); err != nil {
+							return err
 						}
 						waiting = append(waiting, ref)
 					case strings.HasPrefix(ref, "s"):

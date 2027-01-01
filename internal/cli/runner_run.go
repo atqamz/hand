@@ -138,22 +138,54 @@ func (c *runnerCache) with(fn func(*state.Store) error) error {
 
 func (c *runnerCache) Items(ctx context.Context) (items []state.RunnerItem, err error) {
 	err = c.with(func(st *state.Store) error {
-		live, err := st.LiveAttempts(ctx)
-		if err != nil {
-			return err
-		}
-		if len(live) > 0 {
-			if err := c.cli(io.Discard).withAttempts(func(context.Context, *state.Store, luvus.Client) error { return nil }); err != nil {
-				fmt.Fprintf(c.warn, "warning: the workers could not be checked: %v\n", err)
-			}
-		}
 		if err := st.Collect(ctx); err != nil {
 			return err
 		}
+		var err error
 		items, err = st.Outbox(ctx)
 		return err
 	})
 	return items, err
+}
+
+var runnerWatchEvery = 30 * time.Second
+
+func (c *runnerCache) watcher() (*watcher, error) {
+	r := c.cli(io.Discard)
+	st, err := r.store()
+	if err != nil {
+		return nil, err
+	}
+	w := newWatcher(r, st, runnerWatchEvery)
+	w.workers = true
+	return w, nil
+}
+
+func (c *runnerCache) watch(ctx context.Context, w *watcher) {
+	defer w.pending.Wait()
+	said := ""
+	for ctx.Err() == nil {
+		live, err := w.st.LiveAttempts(ctx)
+		if err == nil && len(live) == 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(reconnectDelay):
+			}
+			continue
+		}
+		if err == nil {
+			err = w.session(ctx)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if text := err.Error(); text != said || !w.out.reached.IsZero() {
+			said = text
+			fmt.Fprintf(c.warn, "warning: the workers could not be checked: %v\n", err)
+		}
+		w.lost(ctx, err)
+		w.retry(ctx)
+	}
 }
 
 func (c *runnerCache) Trim(ctx context.Context, kept int64) error {
@@ -487,6 +519,8 @@ func cmdRunnerRun(r *runner, args []string) error {
 	}
 	out := &lockedWriter{w: r.env.Stderr}
 	var agents []*runnerpkg.Agent
+	var caches []*runnerCache
+	var watchers []*watcher
 	var locks []*os.File
 	for _, j := range joined {
 		cache, err := r.openCache(ctx, j)
@@ -506,8 +540,13 @@ func cmdRunnerRun(r *runner, args []string) error {
 		if !held {
 			return fmt.Errorf("%w: another `hand runner run` already serves fleet %s", state.ErrConflict, j.grant.Fleet)
 		}
+		w, err := cache.watcher()
+		if err != nil {
+			return err
+		}
+		defer w.st.Close()
 		name := j.grant.FleetName
-		locks = append(locks, lock)
+		locks, caches, watchers = append(locks, lock), append(caches, cache), append(watchers, w)
 		agents = append(agents, &runnerpkg.Agent{Grant: j.grant, KeyDir: filepath.Join(cache.dir, "key"), Version: buildID(), Dial: dial, Work: cache, Report: runnerReport,
 			Note: func(link, detail string) {
 				if err := runnerpkg.NoteLinkState(cache.dir, link, detail, r.env.Now()); err != nil {
@@ -522,7 +561,13 @@ func cmdRunnerRun(r *runner, args []string) error {
 	gone := make([]error, len(agents))
 	for i, a := range agents {
 		wg.Go(func() {
-			if err := a.Run(ctx); err != nil {
+			watched, stop := context.WithCancel(ctx)
+			var watch sync.WaitGroup
+			watch.Go(func() { caches[i].watch(watched, watchers[i]) })
+			err := a.Run(ctx)
+			stop()
+			watch.Wait()
+			if err != nil {
 				_ = flock.Release(locks[i])
 				gone[i] = fmt.Errorf("%w: fleet %s no longer takes this runner: %v; `hand runner status` shows what is left here", state.ErrConflict, a.Grant.FleetName, err)
 			}

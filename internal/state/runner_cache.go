@@ -150,6 +150,26 @@ func (s *Store) queue(tx *sql.Tx, last int64, items []RunnerItem) error {
 	return emit(tx, s.stamp(), "cache.queued", 0, "through #"+strconv.FormatInt(last, 10))
 }
 
+var toldKinds = []string{"blocked", "working", "long", "limited", "turn_started", "sent", "keys"}
+
+func (s *Store) tell(tx *sql.Tx, it RunnerItem) error {
+	var one int
+	if err := tx.QueryRow(`SELECT 1 FROM cache`).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := s.collect(tx); err != nil {
+		return err
+	}
+	var last int64
+	if err := tx.QueryRow(`SELECT last, COALESCE((SELECT created_at FROM start_order WHERE attempt = ?), '') FROM cache`, it.Attempt).Scan(&last, &it.StartCreatedAt); err != nil {
+		return err
+	}
+	it.Kind = "noted"
+	return s.queue(tx, last, []RunnerItem{it})
+}
+
 func outboxItems(tx *sql.Tx) ([]RunnerItem, error) {
 	rows, err := tx.Query(`SELECT item FROM outbox ORDER BY seq`)
 	if err != nil {

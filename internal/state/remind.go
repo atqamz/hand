@@ -46,15 +46,23 @@ func (s *Store) EndReminder(ctx context.Context, attemptID int64, bytes int, why
 			return err
 		}
 		if why != "" {
-			return emit(tx, s.stamp(), "order.failed", a.TaskID, AttemptRef(attemptID)+": send reminder: "+why)
+			if err := emit(tx, s.stamp(), "order.failed", a.TaskID, AttemptRef(attemptID)+": send reminder: "+why); err != nil {
+				return err
+			}
+			return s.tell(tx, RunnerItem{Name: "unsent", Attempt: attemptID, Detail: why})
 		}
-		return emit(tx, s.stamp(), "attempt.sent", a.TaskID, AttemptRef(attemptID)+": "+reminderSent+strconv.Itoa(bytes)+" bytes")
+		detail := reminderSent + strconv.Itoa(bytes) + " bytes"
+		if err := emit(tx, s.stamp(), "attempt.sent", a.TaskID, AttemptRef(attemptID)+": "+detail); err != nil {
+			return err
+		}
+		return s.tell(tx, RunnerItem{Name: "sent", Attempt: attemptID, Detail: detail})
 	})
 }
 
 func (s *Store) LostReminders(ctx context.Context, after int64) ([]Reminder, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT CAST(substr(h.detail, 2, instr(h.detail, ':') - 2) AS INTEGER), h.seq FROM event h
-		WHERE h.seq > ? AND +h.kind = 'attempt.quiet' AND h.rule = ? AND NOT EXISTS (SELECT 1 FROM event d
+		WHERE h.seq > ? AND +h.kind = 'attempt.quiet' AND h.rule = ? AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.id = CAST(substr(h.detail, 2) AS INTEGER) AND a.runner_id != 0)
+		AND NOT EXISTS (SELECT 1 FROM event d
 			WHERE d.task_id = h.task_id AND d.seq > h.seq AND d.kind IN ('attempt.sent', 'order.failed')
 			AND d.detail LIKE substr(h.detail, 1, instr(h.detail, ':')) || '% reminder%')
 		ORDER BY h.seq`, after, RuleReminded)

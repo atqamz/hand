@@ -17,9 +17,6 @@ func (w *watcher) canRemind(ctx context.Context, a state.Attempt, s luvus.Screen
 		!harness.EmptyComposer(a.Harness, s.Text) || harness.Interrupted(a.Harness, s.Text) || harness.Waiting(a.Harness, s.Text) || harness.Background(a.Harness, s.Text) {
 		return false, nil
 	}
-	if cache, err := w.st.RunnerCache(ctx); err != nil || cache {
-		return false, err
-	}
 	why, _, err := w.st.LeftSpare(ctx, a)
 	return why == "", err
 }

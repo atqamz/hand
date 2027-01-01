@@ -139,7 +139,6 @@ func TestASilentTurnThatGetsNoReminderWakesAtOnce(t *testing.T) {
 		{name: "keys", keys: "esc"},
 		{name: "a usage limit seen before", screen: "  ⎿  " + limit + "\n" + emptyBox, limited: limit},
 		{name: "another machine", sql: "UPDATE attempt SET runner_id = 7"},
-		{name: "a runner's cache", sql: "INSERT INTO cache (only) VALUES (1)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := silentFixture(t)

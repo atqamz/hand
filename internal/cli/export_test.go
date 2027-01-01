@@ -81,6 +81,7 @@ var (
 	RolloverStill      = &rolloverStill
 	EventHandled       = &eventHandled
 	RunnersLooked      = &runnersLooked
+	RunnerWatchEvery   = &runnerWatchEvery
 	OrderWait          = &orderWait
 	ReapRemoved        = &reapRemoved
 	ModelsDue          = &modelsDue
