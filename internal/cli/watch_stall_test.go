@@ -361,6 +361,7 @@ func TestAWakeThatStartsNoTurnIsTypedOnceMore(t *testing.T) {
 	for _, c := range []struct {
 		name, screen, turn string
 		asked, restarted   bool
+		slept              bool
 		typed, alerts      int
 	}{
 		{name: "no turn", screen: empty, asked: true, typed: 2, alerts: 1},
@@ -369,6 +370,7 @@ func TestAWakeThatStartsNoTurnIsTypedOnceMore(t *testing.T) {
 		{name: "no turn and no open question", screen: empty, typed: 2, alerts: 1},
 		{name: "the operator's text and no open question", screen: drafted, typed: 1, alerts: 1},
 		{name: "the watcher restarted after the wake", screen: empty, asked: true, restarted: true, typed: 1},
+		{name: "the clock jumped before the watcher saw the turn", screen: empty, turn: "working", asked: true, slept: true, typed: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -393,13 +395,23 @@ func TestAWakeThatStartsNoTurnIsTypedOnceMore(t *testing.T) {
 				stop()
 				stop = startWatch(t, fx, "--every", "30ms")
 			}
+			if c.slept {
+				stallTick(t, fx)
+				fx.h.advance(3 * time.Hour)
+				stallTick(t, fx)
+			}
 			if c.turn != "" {
 				fx.rt.set(func(rt *fakeRuntime) { rt.status = c.turn })
 				stallTick(t, fx)
 				fx.rt.set(func(rt *fakeRuntime) { rt.status = "idle" })
 			}
-			stallTick(t, fx)
-			fx.h.advance(5 * time.Minute)
+			fiveMinutes := func() {
+				stallTick(t, fx)
+				fx.h.advance(5 * time.Minute)
+				stallTick(t, fx)
+				fx.h.advance(30 * time.Second)
+			}
+			fiveMinutes()
 			if c.typed == 2 {
 				eventually(t, func() bool { return typed() == 2 })
 			}
@@ -410,7 +422,7 @@ func TestAWakeThatStartsNoTurnIsTypedOnceMore(t *testing.T) {
 			if a := stallAlerts(log); len(a) != 0 {
 				t.Fatalf("alerted at 5m: %q", a)
 			}
-			fx.h.advance(5 * time.Minute)
+			fiveMinutes()
 			eventually(t, func() bool { return len(stallAlerts(log)) >= c.alerts })
 			fx.h.advance(time.Hour)
 			stallTick(t, fx)

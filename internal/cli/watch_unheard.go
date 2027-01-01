@@ -15,6 +15,7 @@ type unheardWake struct {
 	from, resent int64
 	alerted, rev int64
 	still        time.Time
+	looked       time.Time
 }
 
 func (w *watcher) turnSeen(ctx context.Context, status string) error {
@@ -55,9 +56,10 @@ func (w *watcher) unansweredWake(ctx context.Context, c luvus.Client, caps luvus
 		return nil
 	}
 	now := w.r.env.Now()
-	if w.unheard.still.IsZero() || s.ContentRevision != w.unheard.rev {
+	if w.unheard.still.IsZero() || s.ContentRevision != w.unheard.rev || now.Sub(w.unheard.looked) > w.every+uncheckedGap {
 		w.unheard.rev, w.unheard.still = s.ContentRevision, now
 	}
+	w.unheard.looked = now.Round(0)
 	again := w.unheard.resent != 0 && wake.From == w.unheard.from
 	_, limited := harness.Limit(sup.Harness, s.Text)
 	if limited || now.Sub(wake.At) < stuckWakeAfter || now.Sub(w.unheard.still) < update.StillFor {

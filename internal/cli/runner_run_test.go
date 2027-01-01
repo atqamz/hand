@@ -28,7 +28,7 @@ var filePiece = regexp.MustCompile(`runner/(?:file|orders/o\d+/files/\d+)\?\S*of
 
 type peerProxy struct {
 	mu     sync.Mutex
-	conns  []net.Conn
+	conns  []proxied
 	down   bool
 	lose   bool
 	trip   string
@@ -36,6 +36,12 @@ type peerProxy struct {
 	pieces []string
 	addr   string
 	target string
+}
+
+type proxied struct {
+	in   net.Conn
+	out  *net.TCPConn
+	over chan struct{}
 }
 
 func startPeerProxy(t *testing.T, target, preface string) *peerProxy {
@@ -55,17 +61,23 @@ func startPeerProxy(t *testing.T, target, preface string) *peerProxy {
 			if err != nil {
 				return
 			}
-			p.mu.Lock()
-			down := p.down
-			p.mu.Unlock()
-			out, err := net.Dial("tcp", p.target)
-			if down || err != nil {
+			host, err := net.Dial("tcp", p.target)
+			if err != nil {
 				_ = in.Close()
 				continue
 			}
+			out, over := host.(*net.TCPConn), make(chan struct{})
 			p.mu.Lock()
-			p.conns = append(p.conns, in, out)
+			down := p.down
+			if !down {
+				p.conns = append(p.conns, proxied{in, out, over})
+			}
 			p.mu.Unlock()
+			if down {
+				_ = in.Close()
+				_ = out.Close()
+				continue
+			}
 			_, _ = io.WriteString(out, preface)
 			deaf := make(chan struct{})
 			go func() {
@@ -85,12 +97,13 @@ func startPeerProxy(t *testing.T, target, preface string) *peerProxy {
 						_, _ = out.Write(buf[:n])
 					}
 					if err != nil {
-						_ = out.Close()
+						_ = out.CloseWrite()
 						return
 					}
 				}
 			}()
 			go func() {
+				defer close(over)
 				buf := make([]byte, 32<<10)
 				for {
 					n, err := out.Read(buf)
@@ -106,6 +119,7 @@ func startPeerProxy(t *testing.T, target, preface string) *peerProxy {
 					}
 					if err != nil {
 						_ = in.Close()
+						_ = out.Close()
 						return
 					}
 				}
@@ -159,7 +173,11 @@ func (p *peerProxy) cut(down bool) {
 	defer p.mu.Unlock()
 	p.down = down
 	for _, c := range p.conns {
-		_ = c.Close()
+		_ = c.in.Close()
+		_ = c.out.CloseWrite()
+	}
+	for _, c := range p.conns {
+		<-c.over
 	}
 	p.conns = nil
 }
