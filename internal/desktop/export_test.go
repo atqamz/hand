@@ -246,3 +246,7 @@ func NewSecretName(a *App) string { return a.sec.name }
 func ShowSignIn(a *App, now SignIn) {
 	a.si = signInState{now: &now, focus: true, reveal: true}
 }
+
+func MiddleClickSignIn(a *App, svc ui.Services) bool {
+	return a.signInPointed(svc, signInGrid{}, 1, ui.InputEvent{Kind: ui.InputPointerDown, Button: 2})
+}

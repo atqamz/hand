@@ -28,6 +28,7 @@ import (
 var signInQuestion string
 
 const (
+	signInURL  = "https://sign-in.example/oauth/authorize?code=true&client_id=pretend&response_type=code&redirect_uri=https%3A%2F%2Fsign-in.example%2Fcallback&scope=user%3Aprofile&state=pretend"
 	signInText = "\x1b[1mWelcome to Claude Code\x1b[0m\n\n Browser didn't open? Use the url below to sign in\n\nhttps://sign-in.example/oauth/authorize?code=true&client_id=pretend&response_typ\ne=code&redirect_uri=https%3A%2F%2Fsign-in.example%2Fcallback&scope=user%3Aprofil\ne&state=pretend\n\n\n \x1b[36mPaste code here if prompted >\x1b[0m "
 )
 
@@ -87,6 +88,7 @@ func signInFixture(t *testing.T) *fixture {
 const (
 	claudeScreen = "Claude's sign-in screen"
 	signInStudio = "Sign in to claude (studio)"
+	openSignIn   = "Open sign-in.example"
 )
 
 func signInPage(t *testing.T, f *fixture) (*desktop.App, *ui.Tester) {
@@ -221,20 +223,110 @@ func TestFastKeysKeepTheirOrder(t *testing.T) {
 	}
 }
 
+func TestTheMouseOnASignIn(t *testing.T) {
+	at := func(t *testing.T, tt *ui.Tester, line, column int) (float32, float32) {
+		t.Helper()
+		r, ok := tt.Find(openSignIn)
+		if !ok {
+			t.Fatalf("no link in %q", tt.Texts())
+		}
+		if box, _ := tt.Find(claudeScreen); r.Y < box.Y || r.Y+r.H > box.Y+box.H {
+			t.Fatalf("the text %+v is outside its screen %+v", r, box)
+		}
+		return r.X + (float32(column)+0.5)*r.W/80, r.Y + 8 + float32(line-4)*17
+	}
+	drag := func(t *testing.T, tt *ui.Tester, l1, c1, l2, c2 int) {
+		x, y := at(t, tt, l1, c1)
+		tt.Press(x, y)
+		x, y = at(t, tt, l2, c2)
+		tt.Move(x, y)
+		tt.Release(x, y)
+		tt.Frame()
+	}
+	for _, c := range []struct {
+		name   string
+		do     func(t *testing.T, tt *ui.Tester)
+		opened []string
+		copied string
+		apple  bool
+	}{
+		{"a click on a link", func(t *testing.T, tt *ui.Tester) { x, y := at(t, tt, 4, 3); tt.ClickAt(x, y) }, []string{signInURL}, "kept", false},
+		{"a click on its last row", func(t *testing.T, tt *ui.Tester) { x, y := at(t, tt, 6, 3); tt.ClickAt(x, y) }, []string{signInURL}, "kept", false},
+		{"a click beside it", func(t *testing.T, tt *ui.Tester) { x, y := at(t, tt, 2, 3); tt.ClickAt(x, y) }, nil, "kept", false},
+		{"a link marked and copied", func(t *testing.T, tt *ui.Tester) {
+			drag(t, tt, 4, 0, 6, 14)
+			tt.Key(ui.Ctrl|ui.Shift, ui.KeyC)
+		}, nil, signInURL, false},
+		{"lines marked from below and copied", func(t *testing.T, tt *ui.Tester) {
+			drag(t, tt, 2, 7, 0, 11)
+			tt.Key(ui.Ctrl|ui.Shift, ui.KeyC)
+		}, nil, "Claude Code\n\n Browser", false},
+		{"the copy of the menu", func(t *testing.T, tt *ui.Tester) {
+			drag(t, tt, 0, 0, 0, 6)
+			tt.Command("copy")
+		}, nil, "Welcome", false},
+		{"a row with blanks at its end", func(t *testing.T, tt *ui.Tester) {
+			drag(t, tt, 9, 1, 9, 79)
+			tt.Key(ui.Ctrl|ui.Shift, ui.KeyC)
+		}, nil, "Paste code here if prompted >", false},
+		{"Cmd+C on Apple", func(t *testing.T, tt *ui.Tester) {
+			drag(t, tt, 0, 0, 0, 6)
+			tt.Key(ui.Super, ui.KeyC)
+		}, nil, "Welcome", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := signInFixture(t)
+			app, tt := signInPage(t, f)
+			app.Apple = c.apple
+			tt.Frame()
+			tt.SetClipboard("kept")
+			c.do(t, tt)
+			tt.Frame()
+			tt.Frame()
+			if !slices.Equal(tt.OpenedURLs(), c.opened) || tt.Clipboard() != c.copied {
+				t.Errorf("opened %q, want %q; copied %q, want %q", tt.OpenedURLs(), c.opened, tt.Clipboard(), c.copied)
+			}
+			wantSteps(t, f)
+			mustFocus(t, tt, claudeScreen)
+		})
+	}
+}
+
+func TestTheMiddleClickPastesOnLinuxOnly(t *testing.T) {
+	for _, linux := range []bool{true, false} {
+		f := signInFixture(t)
+		app, tt := signInPage(t, f)
+		app.Linux = linux
+		var svc ui.Services
+		tt = ui.NewTester(func(c *ui.Context) { svc = c.Services(); app.View(c) }, windowWidth, windowHeight)
+		tt.SetClipboard("pretend-code")
+		desktop.MiddleClickSignIn(app, svc)
+		tt.Frame()
+		if linux {
+			wantSteps(t, f, pasted("pretend-code"))
+		} else {
+			wantSteps(t, f)
+		}
+	}
+}
+
 func TestTheFocusLeavesASignInByF6(t *testing.T) {
 	f := signInFixture(t)
 	app, tt := signInPage(t, f)
 	mustText(t, tt, "Your keys go to Claude. F6 moves the focus out of the screen.")
 	press(tt, ui.KeyF6)
 	tt.Frame()
-	mustFocus(t, tt, "Cancel sign-in")
+	mustFocus(t, tt, openSignIn)
 	mustText(t, tt, "F6 moves the focus into the screen.")
+	press(tt, ui.KeyEnter)
+	if got := tt.OpenedURLs(); !slices.Equal(got, []string{signInURL}) {
+		t.Errorf("Enter on the link opened %q", got)
+	}
+	press(tt, ui.KeyTab)
+	mustFocus(t, tt, "Cancel sign-in")
+	wantSteps(t, f)
 	press(tt, ui.KeyF6)
 	tt.Frame()
-	mustFocus(t, tt, claudeScreen)
-	press(tt, ui.KeyF6)
-	tt.Frame()
-	step(t, tt, claudeScreen)
 	mustFocus(t, tt, claudeScreen)
 	app.Show(desktop.TasksScreen)
 	tt.Frame()
@@ -489,7 +581,7 @@ func TestNothingOfASignInIsKept(t *testing.T) {
 func TestTheTextOfAProgramIsOnlyText(t *testing.T) {
 	f := signInFixture(t)
 	app, tt := signInPage(t, f)
-	now := signInRunning("a\x1b]8;;https://hidden.example\x07b\x1b[2J\x1b[31mred\x1b[0m\x00\x07\nx\x1b[", 0, 0)
+	now := signInRunning("a\x1b]8;;https://hidden.example\x07b\x1b[2J\x1b[31mred\x1b[0m\x00\x07\nhttp://plain.example/x\njavascript:alert(1)\nhttps://user@other.example/x\n(https://good.example/x).  \nx\x1b[", 0, 0)
 	now.Revision = 2
 	f.si.now = &now
 	pollLogins(app)()
@@ -499,7 +591,15 @@ func TestTheTextOfAProgramIsOnlyText(t *testing.T) {
 			t.Errorf("a control character is in %q", text)
 		}
 	}
-	mustText(t, tt, "red")
+	for host, want := range map[string]bool{"hidden.example": false, "plain.example": false, "other.example": false, "user@other.example": false, "good.example": true} {
+		if _, ok := tt.Find("Open " + host); ok != want {
+			t.Errorf("a link to %s: %t, want %t", host, ok, want)
+		}
+	}
+	step(t, tt, "Open good.example")
+	if got := tt.OpenedURLs(); !slices.Equal(got, []string{"https://good.example/x"}) {
+		t.Errorf("opened %q", got)
+	}
 }
 
 func TestHTTPClientSignsIn(t *testing.T) {
@@ -567,10 +667,14 @@ func TestScenesSignIn(t *testing.T) {
 	for _, s := range []struct {
 		name string
 		now  desktop.SignIn
+		do   func(tt *ui.Tester)
 	}{
-		{"241-sign-in-question", signInRunning(signInQuestion, 8, 1)},
-		{"245-sign-in-done", done},
-		{"246-sign-in-ended", ended},
+		{"241-sign-in-question", signInRunning(signInQuestion, 8, 1), nil},
+		{"242-sign-in-link", signInRunning(signInText, 9, 31), nil},
+		{"243-sign-in-link-focused", signInRunning(signInText, 9, 31), func(tt *ui.Tester) { tt.Key(0, ui.KeyF6) }},
+		{"244-sign-in-code", signInRunning(signInText+"pretend-code-0001", 9, 48), nil},
+		{"245-sign-in-done", done, nil},
+		{"246-sign-in-ended", ended, nil},
 	} {
 		for _, size := range [][2]int{{windowWidth, windowHeight}, {desktop.MinWindowWidth, desktop.MinWindowHeight}, {720, 760}} {
 			if size[0] != windowWidth && s.name != "241-sign-in-question" && s.name != "246-sign-in-ended" {
@@ -586,6 +690,11 @@ func TestScenesSignIn(t *testing.T) {
 					desktop.ShowSignIn(app, s.now)
 					tt.Frame()
 					tt.Frame()
+					if s.do != nil {
+						s.do(tt)
+						tt.Frame()
+						tt.Frame()
+					}
 					shotSized(t, tt, name, size[0], size[1])
 				})
 			}

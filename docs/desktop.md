@@ -60,15 +60,15 @@ An account at its share draws a card like a usage limit card, with when more ope
 
 A sign-in takes the place of the Accounts page. It shows the screen of `claude` or `codex` itself, 80 columns by 24 rows, through the [sign-in routes](api.md#accounts). The screen is a terminal that the person types into, for this one program only: there is no shell in it and no scrollback.
 
-- The screen has the focus when it opens, and a ring shows it. Letters, Enter, Esc, Tab, the arrows and Ctrl with a letter go to the program and not to the window. F6 moves the focus out of the screen and back; the line under the screen says so.
-- Ctrl+V, Ctrl+Shift+V or Shift+Insert (Cmd+V on Apple hardware) paste the clipboard as one paste.
-- The text of the program is drawn as coloured text: no other control sequence has an effect.
+- The screen has the focus when it opens, and a ring shows it. Letters, Enter, Esc, Tab, the arrows and Ctrl with a letter go to the program and not to the window. F6 moves the focus out of the screen, first to a link in it, and back; the line under the screen says so.
+- Ctrl+V, Ctrl+Shift+V or Shift+Insert (Cmd+V on Apple hardware) and, on Linux, the middle click paste the clipboard as one paste. A drag marks text, and Ctrl+Shift+C (Cmd+C) copies it; a link that runs over several rows is copied as one line.
+- A link opens in the browser on a click, or on Enter when it has the focus, and only when it starts with `https://`. All other text of the program is drawn as coloured text: no other control sequence has an effect.
 - "Cancel sign-in" ends the program. It reads "Finish" once the account is signed in, and "Close" when the program ended without a sign-in; "Try again" then starts it once more.
 - One request is on its way at a time, so keys arrive in the order they were typed. When one fails, the keys behind it are dropped and the page says so.
 
 The window keeps the screen, the keys and a pasted code in memory only while the sign-in is open, as `Secret` values that print as nothing. They reach no file, log, notice or announcement. A visit to another page leaves the sign-in open, and it is there on return; the Board ends it after 2 minutes without a window and after 15 minutes in any case. A window paired to another host offers no sign-in, and neither does an older Board.
 
-Known limits: a link in the screen does not open from the window, and its text cannot be marked while the program runs; dim, italic and struck text is drawn as plain text, a character two columns wide can move the rest of its row, text of an input method shows only once it is committed, and Alt with a letter is not sent.
+Known limits: dim, italic and struck text is drawn as plain text, a character two columns wide can move the rest of its row, text of an input method shows only once it is committed, and Alt with a letter is not sent.
 
 ## Secrets
 

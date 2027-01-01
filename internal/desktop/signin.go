@@ -101,7 +101,7 @@ func (s *SignIn) about() string {
 	case !s.Running:
 		return who + " was not signed in: " + shownText(s.Why) + "."
 	}
-	return "This is " + program + "'s own screen. Type in it as in a terminal, and paste a code right here."
+	return "This is " + program + "'s own screen. Type in it as in a terminal. A link opens with a click, and a code is pasted right here."
 }
 
 type signInState struct {
@@ -121,6 +121,9 @@ type signInState struct {
 	typing bool
 	leave  bool
 	reveal bool
+
+	press, mark [2]int
+	marked      bool
 }
 
 func (a *App) resetSignIn() { a.si = signInState{gen: a.si.gen + 1} }
@@ -234,7 +237,7 @@ func (a *App) typeSignIn(step SignInStep) {
 	if now == nil || !now.Running || a.si.ending || step.Text == "" && step.Paste == "" && step.Key == "" {
 		return
 	}
-	a.si.reveal, a.si.refused = true, ""
+	a.si.marked, a.si.reveal, a.si.refused = false, true, ""
 	if last := len(a.si.queue) - 1; last >= 0 && step.Text != "" && a.si.queue[last].Text != "" {
 		a.si.queue[last].Text += step.Text
 	} else {
