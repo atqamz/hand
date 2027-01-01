@@ -79,6 +79,7 @@ type Options struct {
 	SkillsRun  func(context.Context, SkillsAction) (APISkillsRun, error)
 	Logins     func(context.Context, []harness.Account) []LoginState
 	SignOut    func(context.Context, harness.Account) error
+	SignIn     func(context.Context, harness.Account) (SignInTerminal, error)
 }
 
 type trackedMux struct {
@@ -108,6 +109,7 @@ type Board struct {
 	versions   shared[versionRead]
 	screenSums shared[uint64]
 	logins     loginChecks
+	signIns    signIns
 	usageCache tokenusage.Cache
 	computed   atomic.Int64
 	boot       int64

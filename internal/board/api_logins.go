@@ -66,6 +66,7 @@ type apiLoginDefaultBody struct {
 
 const (
 	loginNotChecked = "not checked"
+	loginSignedIn   = "ok"
 	loginsAge       = 15 * time.Second
 )
 
@@ -321,6 +322,9 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 	reply := apiReply{receipt: label + " is removed; its folder stays"}
 	var away []string
 	unused := func(a harness.Account) error {
+		if b.signIns.uses(a) {
+			return fmt.Errorf("%w: %s is being signed in; cancel the sign-in first", state.ErrConflict, label)
+		}
 		fleets, gone, err := b.accountFleets(ctx)
 		if err != nil {
 			return err
