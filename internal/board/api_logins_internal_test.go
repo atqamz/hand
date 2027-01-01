@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/atqamz/hand/internal/harness"
 )
@@ -58,4 +60,26 @@ func TestAStatusCheckAnswersForTheListOfItsCaller(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestAForgottenValueIsNotCountedAsRead(t *testing.T) {
+	read := func(context.Context) (int, error) { return 1, nil }
+	for range 20000 {
+		s := &shared[int]{}
+		var forgotten atomic.Bool
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				for !forgotten.Load() {
+					_, _ = s.get(t.Context(), time.Minute, read)
+				}
+			})
+		}
+		s.forget()
+		forgotten.Store(true)
+		wg.Wait()
+		if got, err := s.get(t.Context(), time.Minute, read); err != nil || got != 1 {
+			t.Fatalf("read after forget = %d, %v", got, err)
+		}
+	}
 }
