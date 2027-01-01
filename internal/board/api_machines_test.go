@@ -21,7 +21,7 @@ func TestTheStatusAndTheAttemptsNameTheirMachinesOnlyWithAPairedRunner(t *testin
 			t.Fatal(err)
 		}
 	}
-	_, err := rig.st.AddProject(ctx, "hand", "/repo", "")
+	_, err := rig.st.AddProject(ctx, "hand", t.TempDir(), "")
 	must(err)
 	start := func(title string, runner int64) {
 		t.Helper()
