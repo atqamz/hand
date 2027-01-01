@@ -219,6 +219,7 @@ type RunnerHoldings struct {
 	Live      []Attempt
 	Uncleaned []Attempt
 	Orders    []Order
+	Files     []ReportFile
 }
 
 func (s *Store) RunnerHoldings(ctx context.Context, id int64) (RunnerHoldings, error) {
@@ -234,7 +235,10 @@ func (s *Store) RunnerHoldings(ctx context.Context, id int64) (RunnerHoldings, e
 			h.Uncleaned = append(h.Uncleaned, a)
 		}
 	}
-	h.Orders, err = s.OpenOrders(ctx, id)
+	if h.Orders, err = s.OpenOrders(ctx, id); err != nil {
+		return h, err
+	}
+	h.Files, err = reportFiles(dbQueryer{ctx, s.db}, `f.state = ? AND (SELECT runner_id FROM attempt WHERE id = r.attempt_id) = ?`, FileWaiting, id)
 	return h, err
 }
 
@@ -274,6 +278,9 @@ func (s *Store) RemoveRunner(ctx context.Context, id int64) (Runner, []Attempt, 
 				return err
 			}
 			ended = append(ended, a)
+		}
+		if err := s.loseFilesTx(tx, r); err != nil {
+			return err
 		}
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM runner_order WHERE runner = ? AND answered_at = ''`, id).Scan(&dropped); err != nil {
 			return err

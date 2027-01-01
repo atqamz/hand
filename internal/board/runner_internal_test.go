@@ -26,13 +26,14 @@ type runnerRig struct {
 	fleet string
 	now   *time.Time
 	peer  string
+	home  string
 	later atomic.Int64
 }
 
 func newRunnerRig(t *testing.T) *runnerRig {
 	t.Helper()
-	rig := &runnerRig{peer: peerIDOf('a')}
-	st, err := state.Open(filepath.Join(t.TempDir(), "hand.db"), func() time.Time { return time.Now().Add(time.Duration(rig.later.Load())) })
+	rig := &runnerRig{peer: peerIDOf('a'), home: t.TempDir()}
+	st, err := state.Open(filepath.Join(rig.home, "hand.db"), func() time.Time { return time.Now().Add(time.Duration(rig.later.Load())) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +46,7 @@ func newRunnerRig(t *testing.T) *runnerRig {
 	rig.st, rig.fleet, rig.now = st, f.ID, &now
 	rig.b = New(st, "board-token", Options{
 		Base:     "/" + f.ID,
+		Home:     rig.home,
 		Controls: true,
 		Version:  runnerBuild,
 		Beat:     60 * time.Millisecond,

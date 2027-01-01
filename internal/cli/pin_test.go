@@ -40,7 +40,10 @@ func asOldSchema(t *testing.T, home string, version int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	undo := []string{`ALTER TABLE attempt DROP COLUMN spare`}
+	undo := []string{`DROP TABLE report_file`}
+	if version < 50 {
+		undo = append(undo, `ALTER TABLE attempt DROP COLUMN spare`)
+	}
 	if version < 49 {
 		undo = append(undo, `DROP TABLE account_spare`)
 	}

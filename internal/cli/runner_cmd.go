@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/atqamz/hand/internal/sidecar"
 	"github.com/atqamz/hand/internal/state"
 	"github.com/atqamz/hand/internal/toon"
+	"github.com/atqamz/hand/internal/transfer"
 )
 
 const (
@@ -192,6 +194,7 @@ func cmdRunnerRemove(r *runner, args []string) error {
 	if !*yes {
 		d.Rows("attempts", []string{"attempt", "task", "becomes", "branch_on_runner"}, rows)
 		d.Rows("held_orders_dropped", []string{"order", "kind", "given"}, orders)
+		waitingRows(&d, "files_not_arrived", held.Files)
 		d.Field("work_on_that_machine", lost)
 		d.Field("removed", "no")
 		d.Help("remove it with `hand runner remove " + rn.Name + " --yes`; it cannot be undone, and the machine has to pair again")
@@ -200,6 +203,11 @@ func cmdRunnerRemove(r *runner, args []string) error {
 	_, ended, dropped, err := st.RemoveRunner(ctx, rn.ID)
 	if err != nil {
 		return err
+	}
+	for _, f := range held.Files {
+		if err := transfer.Drop(r.home, path.Dir(f.Place), f.SHA256); err != nil {
+			r.warn(fmt.Sprintf("the part of %s that had arrived is still there: %v", f.Place, err))
+		}
 	}
 	refs := make([]string, 0, len(ended))
 	for _, a := range ended {
@@ -211,6 +219,7 @@ func cmdRunnerRemove(r *runner, args []string) error {
 		d.Field("ended", strings.Join(refs, ", "))
 	}
 	d.Field("orders_dropped", strconv.Itoa(dropped))
+	waitingRows(&d, "files_lost", held.Files)
 	d.Field("work_on_that_machine", lost)
 	d.Help("a task with an ended attempt can start again here or on another runner; on that machine, `hand runner status` says why it was refused")
 	return r.print(&d)

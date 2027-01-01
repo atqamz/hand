@@ -102,6 +102,7 @@ type Board struct {
 	refresh    refresher
 	skillsBusy sync.Mutex
 	gcBusy     sync.Mutex
+	filesMu    sync.Mutex
 	artifacts  artifactCache
 	links      linkSet
 	versions   shared[versionRead]

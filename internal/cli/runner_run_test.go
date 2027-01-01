@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,11 +24,15 @@ import (
 	"github.com/atqamz/hand/internal/state"
 )
 
+var filePiece = regexp.MustCompile(`runner/file\?\S*offset=(\d+)`)
+
 type peerProxy struct {
 	mu     sync.Mutex
 	conns  []net.Conn
 	down   bool
 	lose   bool
+	trip   string
+	pieces []string
 	addr   string
 	target string
 }
@@ -70,6 +75,9 @@ func startPeerProxy(t *testing.T, target, preface string) *peerProxy {
 						if bytes.Contains(buf[:n], []byte("/api/v1/runner/batch")) && p.takeLose() {
 							close(deaf)
 						}
+						if p.tripped(buf[:n]) {
+							p.cut(true)
+						}
 						_, _ = out.Write(buf[:n])
 					}
 					if err != nil {
@@ -109,6 +117,19 @@ func (p *peerProxy) takeLose() bool {
 	lose := p.lose
 	p.lose = false
 	return lose
+}
+
+func (p *peerProxy) tripped(data []byte) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if m := filePiece.FindSubmatch(data); m != nil {
+		p.pieces = append(p.pieces, string(m[1]))
+	}
+	if p.trip == "" || !bytes.Contains(data, []byte(p.trip)) {
+		return false
+	}
+	p.trip = ""
+	return true
 }
 
 func (p *peerProxy) set(fn func()) {
@@ -598,7 +619,7 @@ func TestRunnerStatusShowsARefusedCacheInItsRowAndGoesOn(t *testing.T) {
 		id, rest, _ := strings.Cut(strings.TrimSpace(line), ",")
 		rows[id] = rest
 	}
-	if !strings.Contains(rows[broken], "99.0.0") || !strings.Contains(rows[good], ",false,0,not running,") || strings.Contains(rows[good], "99.0.0") {
+	if !strings.Contains(rows[broken], "99.0.0") || !strings.Contains(rows[good], ",false,0,0,not running,") || strings.Contains(rows[good], "99.0.0") {
 		t.Fatalf("status = %q", out)
 	}
 
@@ -610,7 +631,7 @@ func TestRunnerStatusShowsARefusedCacheInItsRowAndGoesOn(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO outbox(seq, item) VALUES (1, '{')`); err != nil {
 		t.Fatal(err)
 	}
-	if out = h.ok("runner", "status"); !strings.Contains(out, good+",good,laptop,"+strings.Repeat("a", 64)+`,false,"",not running,`) {
+	if out = h.ok("runner", "status"); !strings.Contains(out, good+",good,laptop,"+strings.Repeat("a", 64)+`,false,"","",not running,`) {
 		t.Fatalf("an outbox that cannot be read has no count: %q", out)
 	}
 }

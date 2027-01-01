@@ -193,6 +193,8 @@ type RunnerItem struct {
 	Next    string `json:"next,omitempty"`
 	Until   string `json:"until,omitempty"`
 
+	Files []ItemFile `json:"files,omitempty"`
+
 	StartCreatedAt string `json:"start_created_at,omitempty"`
 }
 
@@ -297,8 +299,11 @@ func (s *Store) applyAttemptItem(ctx context.Context, tx *sql.Tx, r Runner, it R
 				return err
 			}
 		}
-		_, err = s.addReportTx(tx, a.ID, it.Status, it.Body, it.Next, until, false, "")
-		return err
+		rep, err := s.addReportTx(tx, a.ID, it.Status, it.Body, it.Next, until, false, "")
+		if err != nil {
+			return err
+		}
+		return s.takeFiles(tx, r, rep, it.Files)
 	case "noted":
 		return s.applyNoted(ctx, tx, r, a, it)
 	case "ended":

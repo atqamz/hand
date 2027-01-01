@@ -10,6 +10,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ const (
 	missedBeats  = 3
 	sweepEvery   = time.Second
 	responseSize = 1 << 20
+	jsonBody     = "application/json"
 
 	ReportEvery = 20 * time.Second
 	ReportRetry = 2 * time.Second
@@ -52,6 +54,9 @@ type Work interface {
 	Trim(ctx context.Context, kept int64) error
 	Rebase(ctx context.Context, through int64) error
 	Order(ctx context.Context, o OrderGiven) ([]byte, error)
+	Files(context.Context) ([]state.ReportFile, error)
+	OpenFile(f state.ReportFile) (*os.File, error)
+	SettleFile(ctx context.Context, f state.ReportFile, why string) error
 }
 
 type OrderGiven struct {
@@ -124,6 +129,7 @@ type session struct {
 	a    *Agent
 	hc   *http.Client
 	base string
+	sent chan struct{}
 }
 
 type event struct {
@@ -147,11 +153,11 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 	}()
 	tr := &http.Transport{ResponseHeaderTimeout: answerWait, IdleConnTimeout: 20 * time.Second}
 	defer tr.CloseIdleConnections()
-	l := session{a: a, hc: &http.Client{Transport: tr}, base: "http://" + addr + "/" + g.Fleet + "/api/v1/runner/"}
+	l := session{a: a, hc: &http.Client{Transport: tr}, base: "http://" + addr + "/" + g.Fleet + "/api/v1/runner/", sent: make(chan struct{}, 1)}
 
 	quiet := time.AfterFunc(answerWait, cancel)
 	defer quiet.Stop()
-	req, err := l.request(ctx, http.MethodGet, "orders", nil)
+	req, err := l.request(ctx, http.MethodGet, "orders", "", nil)
 	if err != nil {
 		return false, err
 	}
@@ -219,6 +225,7 @@ func (a *Agent) connect(ctx context.Context) (connected bool, err error) {
 				}
 				if !connected {
 					reporting.Go(func() { l.report(ctx) })
+					reporting.Go(func() { l.sendFiles(ctx) })
 				}
 				connected = true
 				a.note(LinkConnected, "")
@@ -260,7 +267,7 @@ func refused(status int, raw []byte) error {
 	return errors.New("the host refused: " + e.Error.Message)
 }
 
-func (l session) request(ctx context.Context, method, path string, body []byte) (*http.Request, error) {
+func (l session) request(ctx context.Context, method, path, kind string, body []byte) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, method, l.base+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, errors.New("the request to the host could not be made")
@@ -268,15 +275,15 @@ func (l session) request(ctx context.Context, method, path string, body []byte) 
 	req.Header.Set("Cookie", l.a.Grant.CookieName+"="+l.a.Grant.CookieValue)
 	req.Header.Set("X-Hand-Version", l.a.Version)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", kind)
 	}
 	return req, nil
 }
 
-func (l session) post(ctx context.Context, path string, body []byte) (int, http.Header, []byte, error) {
+func (l session) post(ctx context.Context, path, kind string, body []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerWait)
 	defer cancel()
-	req, err := l.request(ctx, http.MethodPost, path, body)
+	req, err := l.request(ctx, http.MethodPost, path, kind, body)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -306,7 +313,7 @@ func (l session) report(ctx context.Context) {
 		case <-next.C:
 		}
 		once, done := context.WithTimeout(ctx, ReportWait)
-		status, _, _, err := l.post(once, "batch", []byte(`{"items":[]}`))
+		status, _, _, err := l.post(once, "batch", jsonBody, []byte(`{"items":[]}`))
 		done()
 		wait := every
 		if err != nil || status != http.StatusOK {
@@ -358,7 +365,7 @@ func (l session) order(ctx context.Context, data []byte, read time.Time) error {
 	if err != nil {
 		return err
 	}
-	status, _, raw, err := l.post(ctx, "orders/"+o.ID+"/result", body)
+	status, _, raw, err := l.post(ctx, "orders/"+o.ID+"/result", jsonBody, body)
 	switch {
 	case err != nil:
 		return err
@@ -391,7 +398,7 @@ func (l session) flush(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		status, head, raw, err := l.post(ctx, "batch", body)
+		status, head, raw, err := l.post(ctx, "batch", jsonBody, body)
 		if err != nil {
 			return err
 		}
@@ -420,6 +427,10 @@ func (l session) flush(ctx context.Context) error {
 		}
 		if err := l.a.Work.Trim(ctx, ans.Data.Kept); err != nil {
 			return err
+		}
+		select {
+		case l.sent <- struct{}{}:
+		default:
 		}
 		items = items[len(batch):]
 	}
