@@ -112,11 +112,21 @@ func HoldAccounts(getenv func(string) string) (release func(), err error) {
 		return nil, err
 	}
 	release, err = flock.Hold(path + ".lock")
-	_, missing := os.Lstat(path + ".lock")
-	if errors.Is(err, syscall.EROFS) || errors.Is(err, fs.ErrPermission) && errors.Is(missing, fs.ErrNotExist) {
+	if !errors.Is(err, syscall.EROFS) && !errors.Is(err, fs.ErrPermission) {
+		return release, err
+	}
+	lock, rerr := os.Open(path + ".lock")
+	if errors.Is(rerr, fs.ErrNotExist) {
 		return func() {}, nil
 	}
-	return release, err
+	if rerr != nil {
+		return nil, err
+	}
+	if _, err := flock.Lock(lock, true); err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return func() { _ = flock.Release(lock) }, nil
 }
 
 func AccountsHeld(getenv func(string) string) bool {

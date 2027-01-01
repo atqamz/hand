@@ -427,7 +427,7 @@ func TestAChoiceSaysThatItWaitsForARemoval(t *testing.T) {
 		t.Cleanup(free)
 		said, ended := &syncBuffer{}, make(chan int, 1)
 		go func() { ended <- cli.Run([]string{"account", choice, "claude", "work"}, h.env(io.Discard, said)) }()
-		eventually(t, func() bool { return strings.Contains(said.String(), "waiting for an account") })
+		eventually(t, func() bool { return strings.Contains(said.String(), "waiting for another change") })
 		free()
 		if code := <-ended; code != 0 || strings.Count(said.String(), "\n") != 1 {
 			t.Fatalf("account %s: exit %d: %s", choice, code, said)

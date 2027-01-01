@@ -239,6 +239,12 @@ func TestThePagePollsTheSignIns(t *testing.T) {
 	tt.Frame()
 	mustNotText(t, tt, "not known")
 	mustText(t, tt, "Add account", "Sign in")
+	f.mu.Lock()
+	f.features, f.featuresErr = nil, nil
+	f.mu.Unlock()
+	poll()
+	tt.Frame()
+	mustNotText(t, tt, "Add account")
 }
 
 func TestARemoteFleetAsksForNoSignIns(t *testing.T) {

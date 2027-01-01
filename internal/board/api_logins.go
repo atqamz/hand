@@ -324,7 +324,7 @@ func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
 	var away []string
 	unused := func(a harness.Account) error {
 		if b.signIns.uses(a) {
-			return fmt.Errorf("%w: %s is being signed in; cancel the sign-in first", state.ErrConflict, label)
+			return fmt.Errorf("%w: %s is being signed in; cancel the sign-in first, or try again when it has started", state.ErrConflict, label)
 		}
 		fleets, gone, err := b.accountFleets(ctx)
 		if err != nil {

@@ -182,7 +182,7 @@ func (r *runner) rowAccount(harnessName, account, source string) string {
 
 func (r *runner) sayAccountsHeld() {
 	if harness.AccountsHeld(r.env.Getenv) {
-		fmt.Fprintln(r.env.Stderr, "hand: waiting for an account to be added or removed; a removal that signs out can take 1m30s")
+		fmt.Fprintln(r.env.Stderr, "hand: waiting for another change of the accounts; a removal that signs out can take 1m30s")
 	}
 }
 

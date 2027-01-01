@@ -62,7 +62,7 @@ func loginsFeatures(ctx context.Context, read ReadModel, fleet string) ([]string
 		return nil, nil
 	}
 	if !slices.Contains(fs, "account_logins") {
-		return fs, errNoLogins
+		return []string{}, errNoLogins
 	}
 	return fs, nil
 }
