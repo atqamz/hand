@@ -23,26 +23,29 @@ type loginsState struct {
 	busy     bool
 	gen      int
 	tick     int
-	acting   string
+	runs     map[string]loginRun
+	notice   string
 	failed   map[string]string
 	adding   bool
 	harness  string
 	name     string
 	writing  bool
 	removing string
-	leaving  bool
 	picks    map[string]*string
 	focus    string
 }
 
 func (a *App) resetLogins() {
-	a.li = loginsState{gen: a.li.gen + 1, harness: "claude"}
+	a.li = loginsState{gen: a.li.gen + 1, harness: "claude", runs: a.li.runs}
+	switch run := a.loginRun(); run.Verb {
+	case loginAdd:
+		a.li.adding, a.li.harness, a.li.name = true, run.Harness, run.Account
+	case loginRemove:
+		a.li.removing = run.key
+	}
 }
 
 func (a *App) openLogins() {
-	if a.li.acting != "" {
-		return
-	}
 	kept, loaded := a.li.data, a.li.loaded
 	a.resetLogins()
 	a.li.data, a.li.loaded = kept, loaded
@@ -50,7 +53,7 @@ func (a *App) openLogins() {
 }
 
 func (a *App) loadLogins() {
-	if a.Model == nil || a.Fleet.ID == "" || a.remoteFleet() || a.li.busy || a.li.acting != "" {
+	if a.Model == nil || a.Fleet.ID == "" || a.remoteFleet() || a.li.busy || a.li.loaded && a.loginRun().key != "" {
 		return
 	}
 	read, fleet := a.Model, a.Fleet.ID
@@ -78,7 +81,7 @@ func (a *App) loadLogins() {
 }
 
 func (a *App) pollLogins() {
-	if a.li.busy || a.li.acting != "" {
+	if a.li.busy {
 		return
 	}
 	a.li.tick++
@@ -89,13 +92,10 @@ func (a *App) pollLogins() {
 
 func (a *App) takeLogins(got Logins) {
 	a.li.data, a.li.loaded, a.li.err, a.li.picks = got, true, "", nil
-}
-
-func harnessName(h string) string {
-	if h == "codex" {
-		return "Codex"
+	if a.li.removing != "" && !slices.ContainsFunc(got.Accounts, func(l Login) bool { return !l.Unlisted && l.key() == a.li.removing }) {
+		a.li.removing = ""
+		a.focusLogin(loginAddButton)
 	}
-	return "Claude"
 }
 
 func (a *App) accountsScreen(c *ui.Context, k kit.Colors, p palette) {
@@ -107,7 +107,7 @@ func (a *App) accountsScreen(c *ui.Context, k kit.Colors, p palette) {
 				ui.Text(c, "Accounts").FontSize(kit.Display.Size).Bold()
 				ui.Spacer(c)
 				if a.li.loaded && !a.li.adding {
-					add := kit.ButtonElement(c, k, loginAddButton, "Add account", 0, a.li.acting != "")
+					add := kit.ButtonElement(c, k, loginAddButton, "Add account", 0, a.loginRun().key != "")
 					a.loginFocus(add, loginAddButton)
 					if add.Clicked() {
 						a.li.adding, a.li.focus = true, loginName
@@ -141,6 +141,12 @@ func (a *App) loginsSection(c *ui.Context, k kit.Colors, p palette) {
 	}
 	if a.li.adding {
 		a.loginForm(c, k, p)
+	}
+	if run := a.loginRun(); run.Verb == loginRemove && a.li.removing != run.key {
+		ui.Text(c, "Hand removes "+shareLabel(run.Harness, run.Account)+". This can take a minute.").FontSize(kit.Body.Size).TextColor(p.wait)
+	}
+	if a.li.notice != "" && a.li.failed[a.li.removing] != a.li.notice {
+		ui.Text(c, a.li.notice).FontSize(kit.Body.Size).TextColor(p.wait)
 	}
 	if a.li.err != "" && a.acc.err == "" {
 		ui.Text(c, "Stale · "+a.li.err).FontSize(kit.Meta.Size).TextColor(p.wait)
@@ -178,6 +184,8 @@ func (l Login) sign() (string, string) {
 	}
 	return kit.SignIdle, shownText(l.State)
 }
+
+func (l Login) key() string { return "login:" + l.Harness + ":" + l.Name }
 
 func (l Login) spare() bool {
 	return slices.ContainsFunc(l.Uses, func(u LoginUse) bool { return u.Spare })
@@ -222,7 +230,7 @@ func (l Login) about() string {
 }
 
 func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
-	key, who := "login:"+l.Harness+":"+l.Name, shareLabel(l.Harness, l.Name)
+	key, who := l.key(), shareLabel(l.Harness, l.Name)
 	ui.Column(c.Key(key)).Gap(kit.Space8).Padding(kit.Space10, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Label("account " + who).Children(func() {
 		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
@@ -245,7 +253,7 @@ func (a *App) loginRow(c *ui.Context, k kit.Colors, p palette, l Login) {
 			more.Children(func() { ui.Icon(c, kit.Icon("more")).TextColor(k.Muted) })
 			a.loginFocus(more, key+":more")
 			more.PopoverMenuButton(func(m *ui.Menu) {
-				if m.Item("Remove…").Disabled(a.li.acting != "").Chosen() {
+				if m.Item("Remove…").Disabled(a.loginRun().key != "").Chosen() {
 					delete(a.li.failed, key)
 					a.li.removing, a.li.focus = key, loginKeep
 				}

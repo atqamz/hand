@@ -17,19 +17,34 @@ const (
 	loginKeep      = "login-keep"
 )
 
+type loginRun struct {
+	key string
+	LoginChange
+}
+
+func (a *App) loginRun() loginRun { return a.li.runs[a.Fleet.ID] }
+
+func harnessName(h string) string {
+	if h == "codex" {
+		return "Codex"
+	}
+	return "Claude"
+}
+
 func (a *App) runLogins(key string, ch LoginChange) {
-	if a.Model == nil || a.Fleet.ID == "" || a.li.acting != "" {
+	if a.Model == nil || a.Fleet.ID == "" || a.loginRun().key != "" {
 		return
 	}
 	read, fleet, fleetName := a.Model, a.Fleet.ID, a.Fleet.Name
 	a.li.gen++
-	gen := a.li.gen
-	a.li.acting, a.li.leaving, a.li.busy, a.acc.notice = key, ch.SignOut, false, ""
+	a.li.runs = withEntry(a.li.runs, fleet, loginRun{key, ch})
+	a.li.busy, a.li.notice = false, ""
 	delete(a.li.failed, key)
 	a.offThreadFor(loginsWait, func(ctx context.Context) func() {
 		got, err := read.LoginsRun(ctx, fleet, ch)
 		return func() {
-			here := a.Fleet.ID == fleet && a.li.gen == gen
+			delete(a.li.runs, fleet)
+			here := a.Fleet.ID == fleet
 			applied, refused, why := changeResult(err)
 			if !applied && !(here && a.Screen == AccountsScreen) {
 				what := "The list of accounts"
@@ -41,9 +56,15 @@ func (a *App) runLogins(key string, ch LoginChange) {
 			if !here {
 				return
 			}
-			a.li.acting = ""
+			a.li.gen++
+			a.li.busy, a.li.picks = false, nil
 			if !applied {
-				a.li.picks = nil
+				if ch.Verb == loginRemove {
+					a.li.removing = key
+					if !refused {
+						a.li.notice = why
+					}
+				}
 				a.li.failed = withEntry(a.li.failed, key, why)
 				a.acc.say = why
 				a.focusLogin(key)
@@ -61,8 +82,7 @@ func (a *App) runLogins(key string, ch LoginChange) {
 				a.focusLogin(key)
 			}
 			if err != nil {
-				a.acc.notice = changeUnread
-				a.acc.say = a.acc.notice
+				a.li.notice, a.acc.say = changeUnread, changeUnread
 				a.loadLogins()
 			} else {
 				a.showReceipt(got.Receipt, got.Warn, "accounts:"+key)
@@ -88,23 +108,24 @@ func (a *App) loginFocus(el ui.Element, key string) {
 }
 
 func (a *App) loginRemoval(c *ui.Context, k kit.Colors, p palette, key string, l Login) {
-	busy := a.li.acting != ""
+	run, ask := a.loginRun(), "Remove "+shareLabel(l.Harness, l.Name)+" from Hand?"
+	busy := run.key != ""
 	ui.Column(c).Gap(kit.Space8).Padding(kit.Space12).Radius(kit.RadiusLG).Background(p.waitBG).Border(1, p.wait).
-		Label("Remove account").Children(func() {
+		Label(ask).Children(func() {
 		say := "Hand forgets the name. The folder " + shownText(l.Folder) + " stays, and its login too unless you sign out."
 		if l.spare() {
 			say += " The spare account is then off."
 		}
-		ui.Text(c, "Remove "+shownText(l.Name)+" from Hand?").FontSize(kit.Body.Size).Bold()
+		ui.Text(c, ask).FontSize(kit.Body.Size).Bold()
 		ui.Text(c, say).FontSize(kit.Meta.Size)
 		if why := a.li.failed[key]; why != "" {
 			ui.Text(c, why).FontSize(kit.Body.Size).TextColor(p.fail)
 		}
 		out, remove := "Sign out and remove", "Remove"
-		if a.li.acting == key && a.li.leaving {
+		if run.key == key && run.SignOut {
 			out = "Signing out…"
 			ui.Text(c, "Hand signs the account out. This can take a minute.").FontSize(kit.Meta.Size).TextColor(p.neutral)
-		} else if a.li.acting == key {
+		} else if run.key == key {
 			remove = "Removing…"
 		}
 		ui.Row(c).Gap(kit.Space8).Wrap().Children(func() {
@@ -127,7 +148,7 @@ func (a *App) loginRemoval(c *ui.Context, k kit.Colors, p palette, key string, l
 }
 
 func (a *App) loginForm(c *ui.Context, k kit.Colors, p palette) {
-	busy, why := a.li.acting != "", a.li.failed[loginName]
+	busy, why := a.loginRun().key != "", a.li.failed[loginName]
 	ui.Column(c).Gap(kit.Space12).Padding(kit.Space12).Radius(kit.RadiusLG).Border(1, p.line).
 		Label("Add account").Children(func() {
 		submit := false
@@ -160,7 +181,7 @@ func (a *App) loginForm(c *ui.Context, k kit.Colors, p palette) {
 			" and adds it to accounts.json. A folder that is there already is used as it is.").FontSize(kit.Meta.Size).TextColor(p.neutral)
 		ui.Row(c).Gap(kit.Space8).Children(func() {
 			text := "Add"
-			if a.li.acting == loginName {
+			if a.loginRun().key == loginName {
 				text = "Adding…"
 			}
 			off := busy || name == ""
@@ -218,8 +239,8 @@ func (a *App) newWorkRow(c *ui.Context, k kit.Colors, p palette, project string)
 	}
 	ui.Column(c.Key("work:"+project)).Gap(kit.Space4).Padding(kit.Space8, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.line).Label(who).Children(func() {
-		ui.Row(c).Gap(kit.Space12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, who).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Text(c, who).FontSize(kit.Body.Size).SingleLine().Ellipsis("…").Tooltip(who)
+		ui.Row(c).Gap(kit.Space12).Wrap().Children(func() {
 			for _, h := range []string{"claude", "codex"} {
 				a.newWorkChoice(c, k, project, h, who)
 			}
@@ -243,10 +264,10 @@ func (a *App) newWorkChoice(c *ui.Context, k kit.Colors, project, harness, who s
 	}
 	options := a.loginOptions(project, harness, chosen)
 	picked := options[max(0, slices.IndexFunc(options, func(o kit.Option) bool { return o.Value == *pick }))].Label
-	sel := kit.SelectLabel(c, k, harnessName(harness), pick, options).Width(190).Shrink(0).Disabled(a.li.acting != "").
+	sel := kit.SelectLabel(c, k, harnessName(harness), pick, options).Width(190).Shrink(0).Disabled(a.loginRun().key != "").
 		Label(harnessName(harness) + " account of " + who + ": " + picked)
 	a.loginFocus(sel, key)
-	if *pick != chosen && a.li.acting == "" {
+	if *pick != chosen && a.loginRun().key == "" {
 		a.runLogins(key, LoginChange{Verb: loginDefault, Harness: harness, Account: *pick, Project: project})
 	}
 }

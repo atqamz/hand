@@ -33,6 +33,7 @@ type fixture struct {
 	li             loginFake
 	loginLog       []desktop.LoginChange
 	loginErr       error
+	loginWarn      string
 	gc             desktop.GC
 	gcErr          error
 	gcConflict     bool

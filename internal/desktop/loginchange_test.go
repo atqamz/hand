@@ -37,7 +37,7 @@ func (f *fixture) LoginsRun(ctx context.Context, id string, ch desktop.LoginChan
 		}
 	}
 	out := f.li.data
-	out.Receipt = "made up receipt"
+	out.Receipt, out.Warn = "made up receipt", f.loginWarn
 	out.Accounts = slices.Clone(out.Accounts)
 	for i := range out.Accounts {
 		out.Accounts[i].State = "not checked"
@@ -56,13 +56,14 @@ func wantLoginChanges(t *testing.T, f *fixture, want ...desktop.LoginChange) {
 
 func mustFocus(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
-	if !tt.Focused(label) {
+	if !tt.Focused(label) || tt.Focused(listOfLogins) {
 		t.Errorf("the focus is not on %q in %q", label, tt.Texts())
 	}
 }
 
 const (
-	moreStudio  = "More for Claude studio"
+	askStudio   = "Remove claude (studio) from Hand?"
+	moreStudio  = "More for claude (studio)"
 	studioWork  = "Claude account of Project garden: studio"
 	fleetCodex  = "Codex account of Fleet golden: work"
 	nameOfLogin = "Name of the account"
@@ -115,14 +116,21 @@ func TestAnAccountIsRemovedOnlyAfterTheQuestion(t *testing.T) {
 			f := loginsFixture(t)
 			_, tt := loginsPage(t, f)
 			removeStudio(t, tt)
-			mustText(t, tt, "Remove studio from Hand?", "Hand forgets the name. The folder /made/up/.claude-studio stays, and its login too unless you sign out.")
+			mustText(t, tt, askStudio, "Hand forgets the name. The folder /made/up/.claude-studio stays, and its login too unless you sign out.")
 			wantLoginChanges(t, f)
+			if labels := slices.DeleteFunc(tt.Texts(), func(s string) bool { return s != askStudio }); len(labels) != 2 {
+				t.Errorf("the card is not called %q in %q", askStudio, tt.Texts())
+			}
+			f.loginWarn = "made up warning"
 			step(t, tt, c.press)
 			tt.Frame()
 			wantLoginChanges(t, f, c.want...)
 			mustFocus(t, tt, c.focus)
 			if _, ok := tt.Find(moreStudio); ok == (len(c.want) > 0) {
 				t.Errorf("lists studio = %t", ok)
+			}
+			if len(c.want) > 0 {
+				mustText(t, tt, "made up receipt", "made up warning")
 			}
 		})
 	}
@@ -133,12 +141,42 @@ func TestAnAccountIsRemovedOnlyAfterTheQuestion(t *testing.T) {
 		removeStudio(t, tt)
 		step(t, tt, "Remove")
 		tt.Frame()
-		mustText(t, tt, "Remove studio from Hand?", "made up refusal")
+		mustText(t, tt, askStudio, "made up refusal")
 		mustFocus(t, tt, "Keep")
+	})
+	t.Run("the spare", func(t *testing.T) {
+		_, tt := loginsPage(t, loginsFixture(t))
+		step(t, tt, "More for claude (side)", "Remove…")
+		mustText(t, tt, "Hand forgets the name. The folder /made/up/.claude-side stays, and its login too unless you sign out. The spare account is then off.")
+	})
+	t.Run("removed elsewhere and added again", func(t *testing.T) {
+		f := loginsFixture(t)
+		app, tt := loginsPage(t, f)
+		poll := pollLogins(app)
+		removeStudio(t, tt)
+		all := f.li.data.Accounts
+		for _, listed := range [][]desktop.Login{slices.Delete(slices.Clone(all), 2, 3), all} {
+			f.li.data.Accounts = listed
+			poll()
+			tt.Frame()
+			mustNotText(t, tt, askStudio)
+		}
+		mustFocus(t, tt, "Add account")
+	})
+	t.Run("gone without an answer", func(t *testing.T) {
+		f := loginsFixture(t)
+		_, tt := loginsPage(t, f)
+		removeStudio(t, tt)
+		f.loginErr = errors.New("made up: the connection closed")
+		f.li.data.Accounts = slices.Delete(slices.Clone(f.li.data.Accounts), 2, 3)
+		step(t, tt, "Remove")
+		tt.Frame()
+		mustNotText(t, tt, askStudio)
+		mustText(t, tt, "made up: the connection closed. Check Accounts for what is set now.")
 	})
 	t.Run("the login of the terminal and a name that is not listed", func(t *testing.T) {
 		_, tt := loginsPage(t, loginsFixture(t))
-		for _, label := range []string{"More for Claude default", "More for Codex old"} {
+		for _, label := range []string{"More for claude (default)", "More for codex (old)"} {
 			if _, ok := tt.Find(label); ok {
 				t.Errorf("shows %q", label)
 			}
@@ -190,6 +228,120 @@ func TestNewWorkUsesTheChosenAccount(t *testing.T) {
 	})
 }
 
+func TestAChoiceIsSentOnceWhateverTheAnswer(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"refused", madeUpRefusal, "made up refusal"},
+		{"lost", errors.New("made up: the connection closed"), "made up: the connection closed. Check Accounts for what is set now."},
+		{"not readable", &desktop.AppliedUnread{}, "The board took the change but its answer could not be read"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := loginsFixture(t)
+			f.loginErr = c.err
+			app, tt := loginsPage(t, f)
+			posted := postLater(app)
+			step(t, tt, studioWork)
+			press(tt, ui.KeyHome)
+			press(tt, ui.KeyEnter)
+			waitPost(t, posted)()
+			tt.Frame()
+			tt.Frame()
+			mustText(t, tt, c.want, studioWork)
+			waitPost(t, posted)()
+			tt.Frame()
+			mustText(t, tt, c.want)
+			wantLoginChanges(t, f, desktop.LoginChange{Verb: "default", Harness: "claude", Project: "garden"})
+		})
+	}
+}
+
+func TestAnotherFleetAndBackDuringARemoval(t *testing.T) {
+	remove := desktop.LoginChange{Verb: "remove", Harness: "claude", Account: "studio", SignOut: true}
+	for _, listed := range []bool{true, false} {
+		for _, fail := range []error{nil, madeUpRefusal} {
+			f := loginsFixture(t)
+			all := f.li.data.Accounts
+			f.loginErr = fail
+			app, tt := loginsPage(t, f)
+			removeStudio(t, tt)
+			posted := postLater(app)
+			step(t, tt, "Sign out and remove")
+			answered := waitPost(t, posted)
+			app.Post = nil
+			f.li.data.Accounts = all
+			if !listed {
+				f.li.data.Accounts = slices.Delete(slices.Clone(all), 2, 3)
+			}
+			app.SelectFleet(secondID)
+			app.Show(desktop.AccountsScreen)
+			tt.Frame()
+			mustNotText(t, tt, "Signing out…")
+			app.SelectFleet(fleetID)
+			app.Show(desktop.AccountsScreen)
+			tt.Frame()
+			if listed {
+				mustText(t, tt, askStudio, "Signing out…")
+				step(t, tt, "Remove")
+			} else {
+				mustText(t, tt, "Hand removes claude (studio). This can take a minute.")
+			}
+			step(t, tt, "Add account")
+			mustNotText(t, tt, nameOfLogin)
+			wantLoginChanges(t, f, remove)
+			if fail != nil {
+				f.li.data.Accounts = all
+			} else {
+				f.li.data.Accounts = slices.Delete(slices.Clone(all), 2, 3)
+			}
+			answered()
+			tt.Frame()
+			mustNotText(t, tt, "Signing out…")
+			mustNotText(t, tt, "Hand removes")
+			if fail != nil {
+				mustText(t, tt, askStudio, "made up refusal")
+			} else {
+				mustNotText(t, tt, askStudio)
+			}
+			wantLoginChanges(t, f, remove)
+		}
+	}
+}
+
+func TestALateAnswerToAChangeOfAnotherFleetIsDropped(t *testing.T) {
+	f := loginsFixture(t)
+	app, tt := loginsPage(t, f)
+	removeStudio(t, tt)
+	posted := postLater(app)
+	step(t, tt, "Remove")
+	answered := waitPost(t, posted)
+	app.Post = nil
+	app.SelectFleet(secondID)
+	app.Show(desktop.AccountsScreen)
+	tt.Frame()
+	reads := f.calls["logins"]
+	answered()
+	tt.Frame()
+	mustNotText(t, tt, "made up receipt")
+	if n := f.calls["logins"]; n != reads {
+		t.Errorf("the answer for another fleet led to %d reads here", n-reads)
+	}
+}
+
+func TestTheChoicesStandUnderTheNameOfTheProject(t *testing.T) {
+	app := newApp(t, loginsFixture(t))
+	tt := sized(t, app, 960, 1500, false)
+	app.Show(desktop.AccountsScreen)
+	tt.Frame()
+	row, _ := tt.Find("Project garden")
+	choice, ok := tt.Find(studioWork)
+	if !ok || choice.X != row.X || choice.Y < row.Y+20 {
+		t.Errorf("the choice at %v leaves no line for the name of the row at %v", choice, row)
+	}
+}
+
 func TestOneChangeOfTheAccountsAtATime(t *testing.T) {
 	lost := errors.New("made up: the connection closed")
 	for _, c := range []struct {
@@ -206,7 +358,7 @@ func TestOneChangeOfTheAccountsAtATime(t *testing.T) {
 		posted := postLater(app)
 		step(t, tt, c.press)
 		tt.Frame()
-		mustText(t, tt, "Remove studio from Hand?", c.busy)
+		mustText(t, tt, askStudio, c.busy)
 		for _, name := range []string{"Remove", "Sign out and remove", "Keep"} {
 			if name != c.press {
 				step(t, tt, name)
@@ -214,8 +366,16 @@ func TestOneChangeOfTheAccountsAtATime(t *testing.T) {
 		}
 		answered := waitPost(t, posted)
 		wantLoginChanges(t, f, desktop.LoginChange{Verb: "remove", Harness: "claude", Account: "studio", SignOut: c.busy == "Signing out…"})
-		mustText(t, tt, "Remove studio from Hand?", c.busy)
+		mustText(t, tt, askStudio, c.busy)
 		app.Post = nil
+		reads := f.calls["logins"]
+		app.Show(desktop.AccountsScreen)
+		pollLogins(app)()
+		tt.Frame()
+		mustText(t, tt, askStudio, c.busy)
+		if n := f.calls["logins"]; n != reads {
+			t.Errorf("read the list %d times while a change runs", n-reads)
+		}
 		app.Show(desktop.TasksScreen)
 		tt.Frame()
 		answered()
@@ -284,13 +444,16 @@ func TestScenesLoginChanges(t *testing.T) {
 				removeStudio(t, tt)
 				step(t, tt, "Sign out and remove")
 			}},
+			{"240-accounts-work-960x1000-", 960, 1000, func(*testing.T, *ui.Tester) {}},
 			{"238-accounts-add-720x700-", 720, 700, func(t *testing.T, tt *ui.Tester) {
 				step(t, tt, "Add account")
 				typeIn(tt, "desk")
 			}},
 		} {
 			t.Run(s.name+theme(dark), func(t *testing.T) {
-				app := newApp(t, loginsFixture(t))
+				f := loginsFixture(t)
+				f.li.data.Projects = []string{"garden", strings.Repeat("long-project-", 8)}
+				app := newApp(t, f)
 				tt := sized(t, app, s.width, s.height, dark)
 				app.Show(desktop.AccountsScreen)
 				tt.Frame()
