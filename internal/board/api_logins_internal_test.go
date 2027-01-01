@@ -1,9 +1,13 @@
 package board
 
 import (
+	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/atqamz/hand/internal/harness"
 )
 
 func TestOnlyTheHostReachesTheAccountsOfTheComputer(t *testing.T) {
@@ -31,7 +35,27 @@ func TestOnlyTheHostReachesTheAccountsOfTheComputer(t *testing.T) {
 			t.Errorf("a runner on %s %s = %d: %s", rt.method, rt.path, rec.Code, rec.Body)
 		}
 	}
-	if walked < 4 {
+	if walked < 6 {
 		t.Fatalf("%d routes walked", walked)
 	}
+}
+
+func TestAStatusCheckAnswersForTheListOfItsCaller(t *testing.T) {
+	b := &Board{o: Options{Logins: func(_ context.Context, listed []harness.Account) []LoginState {
+		return make([]LoginState, len(listed))
+	}}}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		listed := []harness.Account{{Harness: "claude", Name: "work", Folder: itoa(int64(i % 2))}}
+		wg.Go(func() {
+			for range 20000 {
+				got, err := b.loginStates(t.Context(), listed)
+				if _, ok := got[listed[0]]; err != nil || !ok {
+					t.Errorf("the check of %v answered %v, %v", listed, got, err)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }

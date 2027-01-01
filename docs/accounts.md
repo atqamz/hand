@@ -32,6 +32,8 @@ On Windows, write each `\` twice:
 - A name uses a-z, 0-9 and `-`. `default` is reserved: it is the login the harness uses when Hand chooses no folder.
 - A folder is an absolute path (`~` is not expanded), is listed once, and is not `~/.claude` or `~/.codex`.
 
+The Board can add and remove a name too ([routes](api.md#accounts)). It writes the file in one step, keeps the entries it does not know, and changes nothing while the file has a fault. A name that it adds gets the folder `~/.claude-NAME` or `~/.codex-NAME`.
+
 ## Check
 
 `hand account` lists each account as `ok`, `not signed in`, `no folder` or `unknown` (the status command could not be run or did not answer in time). `hand doctor` has one `signed in HARNESS (NAME)` row per account. Both run `claude auth status` or `codex login status` in the folder and use only the exit status. A wrong path is not created.
@@ -174,7 +176,7 @@ Copy `settings.json` once and read it first: `apiKeyHelper` or a key under `env`
 
 ## Remove an account
 
-Clear the choices that name it (`hand account default … --clear`, `hand account spare claude --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.claude-work claude auth logout` or `CODEX_HOME=~/.codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it.
+Clear the choices that name it (`hand account default … --clear`, `hand account spare claude --clear`), sign out with `CLAUDE_CONFIG_DIR=~/.claude-work claude auth logout` or `CODEX_HOME=~/.codex-work codex logout`, delete the entry in the file, then delete the folder yourself. Hand never removes it. The Board's [removal](api.md#accounts) takes the entry, the share and this fleet's spare away, and signs the account out when asked to. It refuses while a worker, a supervisor, a choice or another fleet's spare uses the account.
 
 ## What this does not protect
 

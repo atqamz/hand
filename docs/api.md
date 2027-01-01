@@ -121,7 +121,7 @@ Every `200` and `304` of a fleet's endpoints carries `X-Hand-Cursor`; a client m
 | `POST /api/v1/skills/remove` | the same `SkillsRun`, one `removed` or `refused` row | none yet; `hand skills remove` |
 | `POST /api/v1/mcp/default` | the same `MCP` the GET returns, after the change | none; `hand mcp default` |
 | `POST /api/v1/accounts/share`, `POST /api/v1/accounts/spare` | the same `Accounts` the GET returns, after the change; host session only; see [Accounts](#accounts) | the Desktop Accounts view |
-| `POST /api/v1/accounts/default` | the same `Logins` the GET returns, after the change; host session only; see [Accounts](#accounts) | none yet; `hand account default` |
+| `POST /api/v1/accounts/add`, `POST /api/v1/accounts/remove`, `POST /api/v1/accounts/default` | the same `Logins` the GET returns, after the change; host session only; see [Accounts](#accounts) | none yet; `hand account default` for the last |
 | `POST /api/v1/models/refresh` | the same `Models` the GET returns, after the refresh started | the overflow menu's Refresh models |
 | `POST /api/v1/attempt/{aN}/keys` | the same `AttemptDetail` the GET returns, after the key press | the attempt detail's key buttons |
 | `POST /api/v1/attempt/{aN}/clean` | the same `AttemptDetail` the GET returns, after the worktree was removed | the Kept ticket's clean buttons |
@@ -759,7 +759,7 @@ A caller on the Board's own address, such as Hand Desktop or a host session, rec
 
 | Feature | Means |
 |---|---|
-| `account_logins` | `GET /api/v1/accounts/logins` and `POST /api/v1/accounts/default`, both for the host only; see [Accounts](#accounts) |
+| `account_logins` | `GET /api/v1/accounts/logins` and the `add`, `remove` and `default` actions of the accounts, all for the host only; see [Accounts](#accounts) |
 | `accounts` | `GET /api/v1/accounts` and, for the host, its `share` and `spare` actions; see [Accounts](#accounts) |
 | `alerts` | `GET /api/v1/alerts` |
 | `answer_attachments` | `attachments` in the body of `POST /api/v1/decision/{ref}/answer` |
@@ -986,9 +986,11 @@ The accounts themselves have routes of their own, in `meta.features` as `account
 
 | Route | Body |
 |---|---|
+| `POST /api/v1/accounts/add` | `{"harness": "claude" or "codex", "account": NAME}`; the folder is `~/.claude-NAME` or `~/.codex-NAME`, and Hand does not make it |
+| `POST /api/v1/accounts/remove` | `{"harness": HARNESS, "account": NAME}`, and `"sign_out": true` to run `claude auth logout` or `codex logout` in the folder too |
 | `POST /api/v1/accounts/default` | `{"harness": HARNESS, "account": NAME}` for this fleet, and `"project": NAME` for one project; `""` as the account clears the choice |
 
-A choice that is refused stores nothing: `404 not_found` answers an account that `accounts.json` does not list and an unknown project, and `409 conflict` the choice of the fleet's spare account.
+A removal takes the name out of `accounts.json`, turns this fleet's spare off when it was that account, and removes its share. The folder stays, with the sign-in in it unless `sign_out` ended it. It is refused with `409 conflict` while a worker or a supervisor of any fleet on this computer runs on the account, a fleet or a project starts new work on it, another fleet has it as its spare, a fleet cannot be read, or `CLAUDE_CONFIG_DIR` or `CODEX_HOME` of the Board names its folder, which would become the default login without the name. The Board takes the name out, asks the fleets once more, and only then signs the account out, so no new work starts on it meanwhile. When that second look finds a use, or the sign-out fails or takes longer than 30 s, it puts the name back and answers `409 conflict`. A sign-out that took too long may still finish, so read the status again. When the name cannot be put back, the message names the account and its folder. The removal goes on when the caller leaves, and a client should wait longer than 30 s for it, and for an `add` that waits behind it. `warn` names each fleet whose folder is missing or moved, because what it uses was not checked. `409 conflict` also answers a name or a folder that is listed already, a folder that `CLAUDE_CONFIG_DIR` or `CODEX_HOME` of the Board names, an `accounts.json` that is a link to a missing file, and a choice of the fleet's spare account, listed or not. `400 bad_request` answers a name that is not allowed and an `accounts.json` with a fault, which is never overwritten. `404 not_found` answers an account that the file does not list and an unknown project.
 
 ### Secrets
 

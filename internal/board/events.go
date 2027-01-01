@@ -63,10 +63,15 @@ type sharedCall[T any] struct {
 const versionBudget = 30 * time.Second
 
 func (s *shared[T]) get(ctx context.Context, maxAge time.Duration, read func(context.Context) (T, error)) (T, error) {
+	return s.join(maxAge, read)(ctx)
+}
+
+func (s *shared[T]) join(maxAge time.Duration, read func(context.Context) (T, error)) func(context.Context) (T, error) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.ok && time.Since(s.at) < maxAge {
-		defer s.mu.Unlock()
-		return s.v, nil
+		v := s.v
+		return func(context.Context) (T, error) { return v, nil }
 	}
 	c := s.call
 	if c == nil {
@@ -74,13 +79,14 @@ func (s *shared[T]) get(ctx context.Context, maxAge time.Duration, read func(con
 		s.call = c
 		go s.compute(c, s.gen, read)
 	}
-	s.mu.Unlock()
-	select {
-	case <-c.done:
-		return c.v, c.err
-	case <-ctx.Done():
-		var zero T
-		return zero, ctx.Err()
+	return func(ctx context.Context) (T, error) {
+		select {
+		case <-c.done:
+			return c.v, c.err
+		case <-ctx.Done():
+			var zero T
+			return zero, ctx.Err()
+		}
 	}
 }
 
@@ -118,6 +124,14 @@ func (s *shared[T]) drop() {
 	s.ok, s.call = false, nil
 	s.gen++
 	s.mu.Unlock()
+}
+
+func (s *shared[T]) forget() {
+	s.drop()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var zero T
+	s.v = zero
 }
 
 func (b *Board) sharedVersion(ctx context.Context) (versionRead, error) {

@@ -346,6 +346,7 @@ func (r *runner) openBoard(ctx context.Context, id, home, local string, loopback
 		Skills:     skillsRead(r.env, home, r.generation, st),
 		SkillsRun:  skillsAct(r.env, home, r.generation),
 		Logins:     r.logins,
+		SignOut:    r.signOut,
 	}}
 	if err == nil {
 		_, err = fb.current()

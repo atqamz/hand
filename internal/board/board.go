@@ -78,6 +78,7 @@ type Options struct {
 	Skills     func(context.Context, SkillsQuery) (APISkills, error)
 	SkillsRun  func(context.Context, SkillsAction) (APISkillsRun, error)
 	Logins     func(context.Context, []harness.Account) []LoginState
+	SignOut    func(context.Context, harness.Account) error
 }
 
 type trackedMux struct {

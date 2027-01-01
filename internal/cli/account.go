@@ -153,6 +153,23 @@ func (r *runner) logins(ctx context.Context, accounts []harness.Account) []board
 	return states
 }
 
+func (r *runner) signOut(ctx context.Context, a harness.Account) error {
+	bin, err := harness.Find(a.Harness, harness.EnvOf(r.env.Getenv))
+	if err != nil {
+		return err
+	}
+	args := []string{"auth", "logout"}
+	if a.Harness == "codex" {
+		args = []string{"logout"}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signOutWait)
+	defer cancel()
+	if _, err = r.signInStatus(ctx, a.Folder, bin, args, harness.AccountEnviron(r.env.Environ(), a.Harness, a.Folder)); errors.Is(err, context.DeadlineExceeded) {
+		return errors.New("it did not answer in " + signOutWait.String() + " and may still finish, so read the status again")
+	}
+	return err
+}
+
 var plainFolder = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 
 func signInCommand(goos string, a harness.Account, state string) string {

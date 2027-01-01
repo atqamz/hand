@@ -251,3 +251,84 @@ func TestTheBoardReadsEachSignInThroughTheHarness(t *testing.T) {
 		t.Fatalf("calls = %q", ran)
 	}
 }
+
+func TestTheBoardAddsAndSignsOutAnAccount(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	tools, home, calls := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	for name, variable := range map[string]string{"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"} {
+		fakebin.Install(t, tools, name, "account", map[string]string{"log": calls, "var": variable})
+	}
+	h.vars["PATH"], h.vars["HOME"], h.vars["USERPROFILE"] = tools, home, home
+	for _, folder := range []string{".claude-work", ".codex-work"} {
+		if err := os.Mkdir(filepath.Join(home, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, folder, "signed"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base, _ := startBoard(t, h, "127.0.0.1")
+	fleetURL, token := fleetPage(t, base, h)
+	cookies := []*http.Cookie{hostCookie(fleetURL, token)}
+	act := func(route, harness, account string, signOut bool, status int, want string) {
+		t.Helper()
+		body := map[string]any{"harness": harness, "account": account}
+		if signOut {
+			body["sign_out"] = true
+		}
+		if res, _, got := hostAPI(t, "POST", fleetURL, "/accounts/"+route, body, token, cookies); res.StatusCode != status || !strings.Contains(got, want) {
+			t.Fatalf("%s %v = %d, want %d %q: %s", route, body, res.StatusCode, status, want, got)
+		}
+	}
+	act("add", "claude", "work", false, http.StatusOK, `"name":"work"`)
+	act("add", "claude", "new", false, http.StatusOK, `"state":"not checked"`)
+	if res, _, got := hostAPI(t, "GET", fleetURL, "/accounts/logins", nil, "", cookies); res.StatusCode != http.StatusOK || !strings.Contains(got, `"state":"no folder"`) {
+		t.Fatalf("logins = %d: %s", res.StatusCode, got)
+	}
+	act("add", "codex", "work", false, http.StatusOK, `"receipt":"codex (work) is added"`)
+	has(t, "hand account", h.ok("account"), "claude,work,", "claude,new,", "codex,work,")
+	act("remove", "claude", "new", true, http.StatusOK, "it had no folder to sign out")
+	act("remove", "claude", "work", true, http.StatusOK, "signed out and removed")
+	if err := os.WriteFile(filepath.Join(home, ".codex-work", "unreadable"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	act("remove", "codex", "work", true, http.StatusConflict, "could not be signed out")
+	lacks(t, "the file after the removals", h.ok("account"), "claude")
+	got, _ := os.ReadFile(calls)
+	seen := map[string]int{}
+	for _, call := range strings.Split(strings.TrimSpace(string(got)), "\n") {
+		seen[call]++
+	}
+	if seen["auth logout"] != 1 || seen["logout"] != 1 || seen["auth status"] == 0 || seen["login status"] == 0 || len(seen) != 4 {
+		t.Fatalf("calls = %v", seen)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude-work", "signed")); err != nil {
+		t.Fatalf("the folder of a removed account: %v", err)
+	}
+}
+
+func TestTheBoardKeepsAnAccountWhoseSignOutRunsOutOfTime(t *testing.T) {
+	h := newHarness(t)
+	tools, folder := t.TempDir(), t.TempDir()
+	log, hold := filepath.Join(t.TempDir(), "calls"), filepath.Join(folder, "hold")
+	fakebin.Install(t, tools, "claude", "account", map[string]string{"log": log, "var": "CLAUDE_CONFIG_DIR"})
+	h.vars["PATH"], h.vars["HOME"], h.vars["USERPROFILE"] = tools, t.TempDir(), t.TempDir()
+	for _, path := range []string{hold, filepath.Join(folder, "signed")} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAccounts(t, h, map[string]map[string]string{"claude": {"work": folder}})
+	setWait(t, cli.SignOutWait, 500*time.Millisecond)
+	base, _ := startBoard(t, h, "127.0.0.1")
+	fleetURL, token := fleetPage(t, base, h)
+	res, _, got := hostAPI(t, "POST", fleetURL, "/accounts/remove", map[string]any{"harness": "claude", "account": "work", "sign_out": true}, token, []*http.Cookie{hostCookie(fleetURL, token)})
+	if res.StatusCode != http.StatusConflict || !strings.Contains(got, "may still finish") {
+		t.Fatalf("remove = %d: %s", res.StatusCode, got)
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	has(t, "the accounts after a sign-out that ran out of time", h.ok("account"), "claude,work,")
+}

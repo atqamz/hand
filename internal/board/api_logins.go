@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -50,6 +52,12 @@ type APILoginChoice struct {
 	Account string `json:"account"`
 }
 
+type apiLoginBody struct {
+	Harness string `json:"harness"`
+	Account string `json:"account"`
+	SignOut bool   `json:"sign_out"`
+}
+
 type apiLoginDefaultBody struct {
 	Harness string  `json:"harness"`
 	Account *string `json:"account"`
@@ -77,39 +85,47 @@ func (b *Board) loginStates(ctx context.Context, listed []harness.Account) (map[
 		c.listed = listed
 		c.states.drop()
 	}
-	c.mu.Unlock()
-	return c.states.get(ctx, loginsAge, func(ctx context.Context) (map[harness.Account]LoginState, error) {
+	wait := c.states.join(loginsAge, func(ctx context.Context) (map[harness.Account]LoginState, error) {
 		out := map[harness.Account]LoginState{}
 		for i, s := range b.o.Logins(ctx, listed) {
 			out[listed[i]] = s
 		}
 		return out, nil
 	})
+	c.mu.Unlock()
+	return wait(ctx)
 }
 
 type fleetAccounts struct {
 	id, name string
 	defaults state.AccountDefaults
 	spare    string
+	busy     []busyAccount
 	err      error
 }
 
-func (b *Board) accountFleets(ctx context.Context) ([]fleetAccounts, error) {
+type busyAccount struct{ ref, harness, account string }
+
+func (b *Board) accountFleets(ctx context.Context) (out []fleetAccounts, away []string, err error) {
 	own, err := b.st.Fleet(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	root, err := fleet.LookupRoot(b.o.Harness.Getenv)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	entries, err := fleet.List(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := []fleetAccounts{readFleetAccounts(ctx, b.st, own.ID, own.Name)}
+	out = []fleetAccounts{readFleetAccounts(ctx, b.st, own.ID, own.Name)}
 	for _, e := range entries {
-		if e.ID == own.ID || e.State == "missing" || e.State == "moved" {
+		if e.ID == own.ID {
+			continue
+		}
+		if e.State == "missing" || e.State == "moved" {
+			away = append(away, cmp.Or(e.Name, e.ID))
 			continue
 		}
 		f := fleetAccounts{id: e.ID, name: cmp.Or(e.Name, e.ID)}
@@ -123,7 +139,7 @@ func (b *Board) accountFleets(ctx context.Context) ([]fleetAccounts, error) {
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	return out, away, nil
 }
 
 func readFleetAccounts(ctx context.Context, st *state.Store, id, name string) fleetAccounts {
@@ -131,7 +147,24 @@ func readFleetAccounts(ctx context.Context, st *state.Store, id, name string) fl
 	if f.defaults, f.err = st.AccountDefaults(ctx); f.err != nil {
 		return f
 	}
-	f.spare, f.err = st.AccountSpare(ctx, budget.Harness)
+	if f.spare, f.err = st.AccountSpare(ctx, budget.Harness); f.err != nil {
+		return f
+	}
+	attempts, err := st.LiveAttempts(ctx)
+	if err != nil {
+		f.err = err
+		return f
+	}
+	for _, a := range attempts {
+		if a.RunnerID == 0 {
+			f.busy = append(f.busy, busyAccount{"worker " + state.AttemptRef(a.ID), a.Harness, a.Account})
+		}
+	}
+	sup, live, err := st.LiveSupervisor(ctx)
+	if live {
+		f.busy = append(f.busy, busyAccount{"supervisor " + state.SupervisorRef(sup.ID), sup.Harness, sup.Account})
+	}
+	f.err = err
 	return f
 }
 
@@ -183,7 +216,7 @@ func (b *Board) apiLoginsData(ctx context.Context, check bool) (APILogins, error
 	for _, d := range defaults {
 		out.Defaults = append(out.Defaults, APILoginChoice{Harness: d.Harness, Project: d.Project, Account: d.Name})
 	}
-	fleets, err := b.accountFleets(ctx)
+	fleets, _, err := b.accountFleets(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -260,6 +293,106 @@ func (b *Board) apiLoginsChanged(w http.ResponseWriter, ctx context.Context, rep
 	b.apiAccountsReply(w, ctx, reply, err, func() (any, error) { return b.apiLoginsData(ctx, false) })
 }
 
+func (b *Board) apiLoginAdd(w http.ResponseWriter, r *http.Request) {
+	const want = `send one JSON object like {"harness": "claude", "account": "work"}`
+	var in apiLoginBody
+	if !b.apiAccountsControl(w, r, loginsWhat) || !b.apiObjectStrict(w, r, &in, want, true) {
+		return
+	}
+	if in.Account == "" || in.SignOut {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", want)
+		return
+	}
+	_, err := harness.AddAccount(b.o.Harness.Getenv, in.Harness, in.Account)
+	b.apiLoginsChanged(w, r.Context(), apiReply{receipt: state.AccountLabel(in.Harness, in.Account) + " is added"}, err)
+}
+
+func (b *Board) apiLoginRemove(w http.ResponseWriter, r *http.Request) {
+	const want = `send one JSON object like {"harness": "claude", "account": "work"}, with "sign_out": true to sign it out too`
+	var in apiLoginBody
+	if !b.apiAccountsControl(w, r, loginsWhat) || !b.apiObjectStrict(w, r, &in, want, true) {
+		return
+	}
+	if in.Account == "" {
+		b.apiFail(w, http.StatusBadRequest, "bad_request", want)
+		return
+	}
+	ctx, getenv, label := context.WithoutCancel(r.Context()), b.o.Harness.Getenv, state.AccountLabel(in.Harness, in.Account)
+	reply := apiReply{receipt: label + " is removed; its folder stays"}
+	var away []string
+	unused := func(a harness.Account) error {
+		fleets, gone, err := b.accountFleets(ctx)
+		if err != nil {
+			return err
+		}
+		away = gone
+		return loginInUse(fleets, a)
+	}
+	err := harness.RemoveAccount(getenv, in.Harness, in.Account, unused, func(a harness.Account) error {
+		if err := unused(a); err != nil || !in.SignOut {
+			return err
+		}
+		if info, err := os.Stat(a.Folder); errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
+			reply.receipt = label + " is removed; it had no folder to sign out"
+			return nil
+		}
+		if b.o.SignOut == nil {
+			return fmt.Errorf("%w: this board cannot sign an account out", state.ErrConflict)
+		}
+		defer b.logins.states.forget()
+		if err := b.o.SignOut(ctx, a); err != nil {
+			return fmt.Errorf("%w: %s could not be signed out, so it is not removed: %v", state.ErrConflict, label, err)
+		}
+		reply.receipt = label + " is signed out and removed; its folder stays"
+		return nil
+	})
+	if len(away) > 0 {
+		reply = reply.and("not checked, because the folder is missing or moved: fleet " + strings.Join(away, ", "))
+	}
+	if err == nil && in.Harness == budget.Harness {
+		if spare, serr := b.st.AccountSpare(ctx, in.Harness); serr != nil {
+			reply = reply.and(accountFault(serr))
+		} else if spare == in.Account {
+			if _, serr := b.st.SetAccountSpare(ctx, in.Harness, ""); serr != nil {
+				reply = reply.and("the spare account could not be turned off: " + accountFault(serr))
+			}
+		}
+		shares, serr := budget.Load(getenv)
+		if _, has := budget.Find(shares, in.Harness, in.Account); has {
+			serr = budget.Remove(getenv, in.Harness, in.Account)
+		}
+		if serr != nil {
+			reply = reply.and("its share could not be removed: " + accountFault(serr))
+		}
+	}
+	b.apiLoginsChanged(w, ctx, reply, err)
+}
+
+func loginInUse(fleets []fleetAccounts, a harness.Account) error {
+	label := state.AccountLabel(a.Harness, a.Name)
+	for i, f := range fleets {
+		if f.err != nil {
+			return fmt.Errorf("%w: fleet %s cannot be read, so Hand cannot tell whether a worker uses %s", state.ErrConflict, f.name, label)
+		}
+		for _, busy := range f.busy {
+			if busy.harness == a.Harness && busy.account == a.Name {
+				return fmt.Errorf("%w: %s of fleet %s uses %s; stop it first", state.ErrConflict, busy.ref, f.name, label)
+			}
+		}
+		for _, u := range f.uses(a.Harness, a.Name) {
+			switch {
+			case u.Project != "":
+				return fmt.Errorf("%w: project %s of fleet %s starts new work on %s; choose another account for it first", state.ErrConflict, u.Project, f.name, label)
+			case !u.Spare:
+				return fmt.Errorf("%w: fleet %s starts new work on %s; choose another account for it first", state.ErrConflict, f.name, label)
+			case i > 0:
+				return fmt.Errorf("%w: %s is the spare account of fleet %s; turn it off there first", state.ErrConflict, label, f.name)
+			}
+		}
+	}
+	return nil
+}
+
 func (b *Board) apiLoginDefault(w http.ResponseWriter, r *http.Request) {
 	const want = `send one JSON object like {"harness": "claude", "account": "work"}, with "project" for one project and "" as the account to clear the choice`
 	var in apiLoginDefaultBody
@@ -283,6 +416,15 @@ func (b *Board) apiLoginDefault(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *Board) chooseLogin(ctx context.Context, project, harnessName, name string) error {
+	if project == "" {
+		spare, err := b.st.AccountSpare(ctx, harnessName)
+		if err != nil {
+			return err
+		}
+		if spare != "" && spare == cmp.Or(name, state.DefaultAccount) {
+			return fmt.Errorf("%w: %s (%s) is the spare account of this fleet; turn the spare off first", state.ErrConflict, harnessName, spare)
+		}
+	}
 	if name != "" && name != state.DefaultAccount {
 		listed, err := harness.LoadAccounts(b.o.Harness.Getenv)
 		if err != nil {
@@ -293,11 +435,5 @@ func (b *Board) chooseLogin(ctx context.Context, project, harnessName, name stri
 		}
 	}
 	_, err := b.st.SetAccountDefault(ctx, project, harnessName, name)
-	if errors.Is(err, state.ErrInvalid) {
-		spare, spareErr := b.st.AccountSpare(ctx, harnessName)
-		if spareErr == nil && spare != "" && spare == cmp.Or(name, state.DefaultAccount) {
-			return fmt.Errorf("%w: %s (%s) is the spare account of this fleet; turn the spare off first", state.ErrConflict, harnessName, spare)
-		}
-	}
 	return err
 }

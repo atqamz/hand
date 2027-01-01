@@ -86,6 +86,8 @@ var apiRoutes = []apiRoute{
 	{http.MethodPost, "/phone/revoke", func(b *Board) http.HandlerFunc { return b.apiPhoneRevoke }},
 	{http.MethodPost, "/accounts/share", func(b *Board) http.HandlerFunc { return b.apiAccountShare }},
 	{http.MethodPost, "/accounts/spare", func(b *Board) http.HandlerFunc { return b.apiAccountSpare }},
+	{http.MethodPost, "/accounts/add", func(b *Board) http.HandlerFunc { return b.apiLoginAdd }},
+	{http.MethodPost, "/accounts/remove", func(b *Board) http.HandlerFunc { return b.apiLoginRemove }},
 	{http.MethodPost, "/accounts/default", func(b *Board) http.HandlerFunc { return b.apiLoginDefault }},
 	{http.MethodPost, "/secrets", func(b *Board) http.HandlerFunc { return b.apiSecretAdd }},
 	{http.MethodPost, "/secret/{name}/value", func(b *Board) http.HandlerFunc { return b.apiSecretValue }},
