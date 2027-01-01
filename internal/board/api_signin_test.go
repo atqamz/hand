@@ -118,9 +118,9 @@ func TestAPISignInShowsTheScreenAndPassesTheKeys(t *testing.T) {
 	}
 	first := s.start(t)
 	term := s.terms[0]
-	term.frames <- luvus.Frame{Text: "\x1b[32mCode\x1b[0m?\n\x1b[2Jé", Cursor: &luvus.Cursor{Offset: 21, Padding: 1}}
+	term.frames <- luvus.Frame{Text: "\x1b[32mCodé\x1b[0m?\n\x1b[2Jé", Cursor: &luvus.Cursor{Offset: 7, Padding: 1}}
 	shown := s.after(t, first.Revision)
-	if string(shown.Screen) != "\x1b[32mCode\x1b[0m?\né" || shown.Cursor == nil || *shown.Cursor != (board.SignInCursor{Line: 1, Column: 2}) {
+	if string(shown.Screen) != "\x1b[32mCodé\x1b[0m?\né" || shown.Cursor == nil || *shown.Cursor != (board.SignInCursor{Line: 1, Column: 2}) {
 		t.Fatalf("the screen = %q, cursor %+v", string(shown.Screen), shown.Cursor)
 	}
 	if again := s.start(t); again.ID != first.ID || len(s.terms) != 1 {

@@ -230,14 +230,13 @@ var signInColour = regexp.MustCompile(`^\x1b\[[0-9;:]*m`)
 func signInScreen(f luvus.Frame) (hiddenText, *SignInCursor) {
 	var out strings.Builder
 	var at *SignInCursor
-	line, column := 0, 0
-	mark := func(i int) {
-		if at == nil && f.Cursor != nil && i >= f.Cursor.Offset {
+	line, column, read := 0, 0, 0
+	mark := func() {
+		if at == nil && f.Cursor != nil && read >= f.Cursor.Offset {
 			at = &SignInCursor{line, column + max(f.Cursor.Padding, 0)}
 		}
 	}
 	for i := 0; i < len(f.Text); {
-		mark(i)
 		rest := f.Text[i:]
 		if sgr := signInColour.FindString(rest); sgr != "" {
 			out.WriteString(sgr)
@@ -248,8 +247,10 @@ func signInScreen(f luvus.Frame) (hiddenText, *SignInCursor) {
 			i += len(esc)
 			continue
 		}
+		mark()
 		r, size := utf8.DecodeRuneInString(rest)
 		i += size
+		read++
 		switch {
 		case r == '\n':
 			out.WriteByte('\n')
@@ -260,7 +261,7 @@ func signInScreen(f luvus.Frame) (hiddenText, *SignInCursor) {
 			column++
 		}
 	}
-	mark(len(f.Text))
+	mark()
 	return hiddenText(out.String()), at
 }
 

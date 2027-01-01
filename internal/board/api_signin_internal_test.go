@@ -125,29 +125,47 @@ func FuzzSignInScreen(f *testing.F) {
 	f.Add("\u202eevil\u2066\u200b\x9b31m\r\t\x00\xff", 99, 0)
 	f.Fuzz(func(t *testing.T, text string, offset, padding int) {
 		got, at := signInScreen(luvus.Frame{Text: text, Cursor: &luvus.Cursor{Offset: offset, Padding: padding}})
-		rest := string(got)
-		var plain strings.Builder
+		plain := func(rest string) (out string) {
+			for rest != "" {
+				if sgr := signInColour.FindString(rest); sgr != "" {
+					rest = rest[len(sgr):]
+					continue
+				}
+				r, size := utf8.DecodeRuneInString(rest)
+				if r != '\n' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf)) {
+					t.Fatalf("%q lets %U through", text, r)
+				}
+				out += string(r)
+				rest = rest[size:]
+			}
+			return out
+		}
+		plain(string(got))
+		if !utf8.ValidString(text) {
+			return
+		}
+		count, before, rest := 0, "", text
 		for rest != "" {
-			if sgr := signInColour.FindString(rest); sgr != "" {
-				rest = rest[len(sgr):]
+			if esc := signInEscape.FindString(rest); esc != "" {
+				rest = rest[len(esc):]
 				continue
 			}
-			r, size := utf8.DecodeRuneInString(rest)
-			if r != '\n' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf)) {
-				t.Fatalf("%q lets %U through", text, r)
+			_, size := utf8.DecodeRuneInString(rest)
+			if count < offset {
+				before += rest[:size]
 			}
-			plain.WriteRune(r)
-			rest = rest[size:]
+			count, rest = count+1, rest[size:]
 		}
-		if at == nil {
-			if offset <= len(text) {
-				t.Fatalf("the cursor at %d of %q is lost", offset, text)
+		if offset > count {
+			if at != nil {
+				t.Fatalf("the cursor at %d of the %d characters of %q is %+v", offset, count, text, *at)
 			}
 			return
 		}
-		lines := strings.Split(plain.String(), "\n")
-		if at.Line >= len(lines) || at.Column-max(padding, 0) > len([]rune(lines[at.Line])) {
-			t.Fatalf("the cursor %+v is outside of %q", *at, plain.String())
+		shown, _ := signInScreen(luvus.Frame{Text: before})
+		lines := strings.Split(plain(string(shown)), "\n")
+		if want := (SignInCursor{len(lines) - 1, len([]rune(lines[len(lines)-1])) + max(padding, 0)}); at == nil || *at != want {
+			t.Fatalf("the cursor at %d of %q is %+v, want %+v", offset, text, at, want)
 		}
 	})
 }
